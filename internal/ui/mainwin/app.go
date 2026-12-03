@@ -77,10 +77,11 @@ type App struct {
 	cats      []store.Category
 
 	// Preview state
-	previewPlan preview.Plan
-	previewURL  string
-	editMode    bool
-	dirSummary  string
+	previewPlan    preview.Plan
+	previewURL     string
+	editMode       bool
+	dirSummary     string
+	nativeTextBody string
 
 	// Quick-Jump fuzzy search modal state
 	quickOpen     bool
@@ -339,9 +340,19 @@ func (a *App) syncPreview() {
 	plan := a.eng.Preview.Resolve(ent)
 	a.previewPlan = plan
 	a.editMode = false
+	a.nativeTextBody = ""
 	if (plan.Kind == preview.KindWebView || plan.Kind == preview.KindCLI) && a.wv != nil && plan.URL != a.previewURL {
 		a.previewURL = plan.URL
 		_ = a.wv.Page().LoadURL(plan.URL)
+	} else if a.wv == nil && (strings.HasPrefix(ent.MimeType, "text/") || ent.MimeType == "application/json") {
+		if p, ok := a.eng.Registry.Get(ent.HostID); ok {
+			if rc, _, err := p.OpenRead(context.Background(), ent.Path, provider.ReadRange{Length: 8192}); err == nil {
+				buf := make([]byte, 8192)
+				n, _ := rc.Read(buf)
+				rc.Close()
+				a.nativeTextBody = string(buf[:n])
+			}
+		}
 	}
 }
 
@@ -443,7 +454,7 @@ func (a *App) View(c *ui.Context) {
 	if a.quickOpen {
 		ui.Modal(c, &a.quickOpen, func() {
 			a.viewQuickJumpModal(c)
-		})
+		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
 	}
 }
 
@@ -796,7 +807,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, primary bool) {
 	p := a.palette
 	ui.Column(c).Fill().Padding(10, 14, 0, 14).Gap(8).Children(func() {
 		// Breadcrumb bar
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+		ui.Row(c).FillWidth().Height(26).AlignItems(ui.Center).Gap(4).Children(func() {
 			if t.CategoryID != "" {
 				ui.Text(c, "AI Category").FontSize(12).TextColor(p.TextMuted)
 				ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
@@ -812,7 +823,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, primary bool) {
 						col = p.TextPrimary
 					}
 					btn := ui.Box(c).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer).Children(func() {
-						ui.Text(c, seg.label).FontSize(12.5).TextColor(col)
+						ui.Text(c, seg.label).FontSize(12.5).TextColor(col).SingleLine()
 					})
 					if btn.Clicked() {
 						a.navigateTo(t, t.HostID, seg.path, "")
@@ -830,7 +841,9 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, primary bool) {
 			Background(p.BgInput).Border(1, p.BorderDefault).Radius(7).Children(func() {
 			ui.Icon(c, theme.IconSearch).Size(14, 14).TextColor(p.TextMuted)
 			prev := t.FilterText
-			inp := ui.TextInput(c, &t.FilterText).Grow(1).Placeholder("Filter folder, or press ⌘K for fuzzy jump (/ # ? @)...")
+			inp := ui.TextInput(c, &t.FilterText).Grow(1).
+				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
+				Placeholder("Filter folder, or press ⌘K for fuzzy jump (/ # ? @)...")
 			if t.FilterText != prev {
 				a.applyFilter(t)
 				if primary {
@@ -848,13 +861,19 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, primary bool) {
 			}
 		})
 
+		compactCols := a.dualPane
+
 		// Column header
 		ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			ui.Text(c, "Name").FontSize(11.5).TextColor(p.TextMuted).Grow(1)
-			ui.Text(c, "Tag").FontSize(11.5).TextColor(p.TextMuted).Width(74)
-			ui.Text(c, "Size").FontSize(11.5).TextColor(p.TextMuted).Width(68).TextAlign(ui.End)
-			ui.Text(c, "Modified").FontSize(11.5).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
+			if !compactCols {
+				ui.Text(c, "Tag").FontSize(11.5).TextColor(p.TextMuted).Width(74)
+			}
+			ui.Text(c, "Size").FontSize(11.5).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
+			if !compactCols {
+				ui.Text(c, "Modified").FontSize(11.5).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
+			}
 		})
 
 		if t.ErrMsg != "" {
@@ -887,22 +906,26 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, primary bool) {
 				ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
 				ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
 
-				// Subtle monochrome tag pill
-				tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
-				tagBox.Children(func() {
-					if tag := entryTag(ent); tag != "" {
-						ui.Box(c).Padding(1, 6).Radius(99).Border(1, p.BorderDefault).Children(func() {
-							ui.Text(c, "#"+tag).FontSize(10.5).TextColor(p.TextSecondary)
-						})
-					}
-				})
+				if !compactCols {
+					// Subtle monochrome tag pill
+					tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
+					tagBox.Children(func() {
+						if tag := entryTag(ent); tag != "" {
+							ui.Box(c).Padding(1, 6).Radius(99).Border(1, p.BorderDefault).Children(func() {
+								ui.Text(c, "#"+tag).FontSize(10.5).TextColor(p.TextSecondary)
+							})
+						}
+					})
+				}
 
 				sizeTxt := "--"
 				if !ent.IsDir {
 					sizeTxt = formatSize(ent.Size)
 				}
-				ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(68).TextAlign(ui.End)
-				ui.Text(c, formatRelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
+				ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
+				if !compactCols {
+					ui.Text(c, formatRelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
+				}
 			})
 			if row.DoubleClicked() {
 				t.SelectedIdx = i
@@ -979,6 +1002,25 @@ func (a *App) viewPreviewPane(c *ui.Context) {
 
 func (a *App) viewNativePreviewFallback(c *ui.Context, ent provider.Entry) {
 	p := a.palette
+	if a.nativeTextBody != "" {
+		// Native text/code preview fallback when running without an OS WebView (e.g. minimal Linux/headless).
+		lines := strings.Split(a.nativeTextBody, "\n")
+		if len(lines) > 40 {
+			lines = lines[:40]
+		}
+		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Padding(12, 14).Gap(2).Children(func() {
+				for idx, line := range lines {
+					ui.Row(c).FillWidth().Gap(12).Children(func() {
+						ui.Text(c, fmt.Sprintf("%3d", idx+1)).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextMuted).Width(28).TextAlign(ui.End)
+						ui.Text(c, strings.ReplaceAll(line, "\t", "    ")).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextPrimary).SingleLine().Grow(1)
+					})
+				}
+			})
+		})
+		return
+	}
+
 	ui.Column(c).Grow(1).FillWidth().Padding(24).Gap(12).AlignItems(ui.Start).Children(func() {
 		if ent.Path == "" {
 			ui.Text(c, "Select a file to preview").FontSize(13).TextColor(p.TextMuted)
@@ -1011,13 +1053,14 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 	p := a.palette
 	pq := search.ParseQuery(a.quickQuery)
 
-	ui.Column(c).Width(640).MaxHeight(450).Background(p.BgElevated).
-		Border(1, p.BorderDefault).Radius(12).Clip().Children(func() {
+	ui.Column(c).Width(640).MaxHeight(450).Background(p.BgElevated).Children(func() {
 		// Top Search Input + Mode Pills
 		ui.Row(c).FillWidth().Height(48).PaddingX(14).AlignItems(ui.Center).Gap(10).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			ui.Icon(c, theme.IconSearch).Size(16, 16).TextColor(p.TextSecondary)
-			inp := ui.TextInput(c, &a.quickQuery).Grow(1).Placeholder("Fuzzy jump path (e.g. sf/int/pv)...")
+			inp := ui.TextInput(c, &a.quickQuery).Grow(1).
+				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
+				Placeholder("Fuzzy jump path (e.g. sf/int/pv)...")
 			if a.quickQuery != a.quickLastQ {
 				a.quickSelected = 0
 				a.runQuickSearch()
@@ -1045,7 +1088,7 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			ui.List(c, &a.quickList, len(a.quickHits), func(i int) {
 				hit := a.quickHits[i]
 				sel := i == a.quickSelected
-				row := ui.Row(c).FillWidth().Height(38).PaddingX(12).MarginX(6).Gap(8).
+				row := ui.Row(c).FillWidth().Height(36).PaddingX(10).Gap(8).
 					AlignItems(ui.Center).Radius(7).Cursor(ui.CursorPointer)
 				if sel {
 					row.Background(p.BgActive)
@@ -1069,11 +1112,11 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 				if row.Clicked() {
 					a.activateQuickHit(hit)
 				}
-			}).Height(296).FillWidth()
+			}).Height(296).FillWidth().PaddingX(8).PaddingY(4)
 		}
 
 		// Footer shortcut hints
-		ui.Row(c).FillWidth().Height(32).PaddingX(14).AlignItems(ui.Center).Gap(14).
+		ui.Row(c).FillWidth().Height(34).PaddingX(14).AlignItems(ui.Center).Gap(14).
 			Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
 			a.kbdHint(c, "↵", "Jump to Folder")
 			a.kbdHint(c, "⌘↵", "Open")

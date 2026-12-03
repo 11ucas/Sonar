@@ -2,6 +2,7 @@ package mainwin
 
 import (
 	"context"
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -61,4 +62,71 @@ func TestMainWindowHeadlessRenderAndQuickJump(t *testing.T) {
 	app.toggleTheme()
 	app.dualPane = true
 	tt.Frame()
+}
+
+func TestRenderSnapshots(t *testing.T) {
+	outDir := os.Getenv("SF_SNAPSHOT_DIR")
+	if outDir == "" {
+		t.Skip("set SF_SNAPSHOT_DIR to render visual UI snapshots")
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	rootDir, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previewDir := filepath.Join(rootDir, "internal", "preview")
+
+	cfg := config.Default()
+	cfg.IndexRoots = []string{rootDir}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	eng.Indexer.ScanAll(context.Background())
+	if err := eng.Search.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	app := NewApp(eng, previewDir)
+	tt := ui.NewTester(app.View, 1320, 840)
+	tt.SetScale(2)
+	tt.Frame()
+
+	savePNG := func(name string) {
+		img := tt.Image()
+		f, err := os.Create(filepath.Join(outDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, img); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. Main Dark Monochrome 3-pane window
+	savePNG("main-dark.png")
+
+	// 2. Quick-Jump Fuzzy Search Modal ("sf/int/pv")
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	app.quickQuery = "sf/int/pv"
+	app.runQuickSearch()
+	tt.Frame()
+	savePNG("quick-jump-dark.png")
+
+	// 3. Light Monochrome + Dual-Pane Split
+	tt.Key(0, ui.KeyEscape)
+	app.toggleTheme()
+	app.dualPane = true
+	tt.Frame()
+	savePNG("main-light-split.png")
 }
