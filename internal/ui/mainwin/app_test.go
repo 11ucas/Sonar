@@ -157,6 +157,40 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	if formatPermSymbolic(app.inspectInfo.Mode) != "rwxr--r--" {
 		t.Fatalf("expected rwxr--r-- after toggle, got %s", formatPermSymbolic(app.inspectInfo.Mode))
 	}
+
+	// Editable breadcrumb address bar (Cmd+L -> enter dir path / file path / invalid path / Esc)
+	tt.Key(ui.Cmd, ui.KeyL)
+	tt.Frame()
+	if !app.curTab().PathEditing {
+		t.Fatalf("expected PathEditing=true after Cmd+L")
+	}
+	// Relative subdir navigation
+	app.curTab().PathInput = "subdir"
+	app.submitPathInput(app.curTab())
+	tt.Frame()
+	if app.curTab().PathEditing || filepath.Base(app.curTab().Dir) != "subdir" {
+		t.Fatalf("expected direct path jump to subdir, got dir=%q editing=%v", app.curTab().Dir, app.curTab().PathEditing)
+	}
+	// Direct file path jumps to parent and selects that file
+	app.startPathEdit(app.curTab())
+	app.curTab().PathInput = filepath.Join(tmp, "zeta.md")
+	app.submitPathInput(app.curTab())
+	tt.Frame()
+	if ent, ok := app.selectedEntry(app.curTab()); !ok || ent.Name != "zeta.md" {
+		t.Fatalf("expected direct file path to select zeta.md, got %+v ok=%v", ent, ok)
+	}
+	// Invalid path keeps editing open with error feedback, Esc cancels
+	app.startPathEdit(app.curTab())
+	app.curTab().PathInput = filepath.Join(tmp, "does-not-exist-xyz")
+	app.submitPathInput(app.curTab())
+	if !app.curTab().PathEditing || app.curTab().PathErr == "" {
+		t.Fatalf("expected invalid path to stay in PathEditing with error")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if app.curTab().PathEditing {
+		t.Fatalf("expected Escape to exit PathEditing")
+	}
 }
 
 func TestRenderSnapshots(t *testing.T) {
@@ -209,6 +243,13 @@ func TestRenderSnapshots(t *testing.T) {
 
 	// 1. Main Dark Monochrome 3-pane window
 	savePNG("main-dark.png")
+
+	// 1b. Editable Breadcrumb Address Bar state
+	app.startPathEdit(app.curTab())
+	tt.Frame()
+	savePNG("address-edit-dark.png")
+	app.cancelPathEdit(app.curTab())
+	tt.Frame()
 
 	// 2. Right-click Popover Context Menu on archive.go
 	_ = tt.RightClick("archive.go")

@@ -304,8 +304,8 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 
 	paneCol := ui.Column(c).Fill().Padding(10, 14, 0, 14).Gap(8)
 	paneCol.Children(func() {
-		// Back / Forward + Breadcrumb + Quick Actions
-		ui.Row(c).FillWidth().Height(26).AlignItems(ui.Center).Gap(4).Children(func() {
+		// Back / Forward + Breadcrumb (click empty area, active segment, or ⌘L to edit path directly) + Quick Actions
+		ui.Row(c).FillWidth().Height(28).AlignItems(ui.Center).Gap(4).Children(func() {
 			if a.navArrowBtn(c, theme.IconBack, "Back (⌘[)", len(t.BackStack) > 0).Clicked() {
 				focusPane()
 				a.goBack(t)
@@ -315,30 +315,74 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 				a.goForward(t)
 			}
 
-			if t.CategoryID != "" {
-				ui.Text(c, "AI Category").FontSize(12).TextColor(p.TextMuted).SingleLine()
-				ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
-				ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-			} else {
-				segs := breadcrumbSegments(t.Dir, a.homeDir)
-				for i, seg := range segs {
-					if i > 0 {
-						ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
+			if t.PathEditing {
+				borderC := p.BorderStrong
+				if t.PathErr != "" {
+					borderC = p.AccentDanger
+				}
+				ui.Row(c).Grow(1).Height(26).PaddingX(8).AlignItems(ui.Center).Gap(6).
+					Background(p.BgInput).Border(1, borderC).Radius(6).Children(func() {
+					inp := ui.TextInput(c, &t.PathInput).Grow(1).
+						Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
+						Placeholder("Enter path (e.g. ~/Documents or /etc)...")
+					if t.PathFocusReq {
+						inp.Focus(ui.FocusOptions{PreventScroll: true})
+						inp.SetTextSelection(0, len([]rune(t.PathInput)))
+						t.PathFocusReq = false
 					}
-					col := p.TextSecondary
-					if i == len(segs)-1 {
-						col = p.TextPrimary
-					}
-					btn := ui.Box(c).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer).Children(func() {
-						ui.Text(c, seg.label).FontSize(12.5).TextColor(col).SingleLine()
-					})
-					if btn.Clicked() {
+					if inp.Submitted() {
 						focusPane()
-						a.navigateTo(t, t.HostID, seg.path, "")
+						a.submitPathInput(t)
+					} else if inp.FocusLeft() {
+						a.cancelPathEdit(t)
+					}
+					goBtn := ui.Box(c).Padding(1, 6).Radius(4).Background(p.BgActive).Cursor(ui.CursorPointer).Tooltip("Go to path (Enter)").Children(func() {
+						ui.Text(c, "↵").FontSize(11).TextColor(p.TextPrimary)
+					})
+					if goBtn.Clicked() {
+						focusPane()
+						a.submitPathInput(t)
+					}
+				})
+			} else {
+				if t.CategoryID != "" {
+					ui.Text(c, "AI Category").FontSize(12).TextColor(p.TextMuted).SingleLine()
+					ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
+					ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+				} else {
+					segs := breadcrumbSegments(t.Dir, a.homeDir)
+					for i, seg := range segs {
+						if i > 0 {
+							ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
+						}
+						isLast := i == len(segs)-1
+						col := p.TextSecondary
+						tip := "Open " + seg.path
+						if isLast {
+							col = p.TextPrimary
+							tip = "Click to type path (⌘L)"
+						}
+						btn := ui.Box(c).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer).Tooltip(tip).Children(func() {
+							ui.Text(c, seg.label).FontSize(12.5).TextColor(col).SingleLine()
+						})
+						if btn.Clicked() {
+							focusPane()
+							if isLast {
+								a.startPathEdit(t)
+							} else {
+								a.navigateTo(t, t.HostID, seg.path, "")
+							}
+						}
 					}
 				}
+				// Clickable blank strip to enter direct path input (like Finder/Explorer address bar)
+				editStrip := ui.Box(c).Grow(1).Height(26).Cursor(ui.CursorText).Tooltip("Click to edit path (⌘L)")
+				if editStrip.Clicked() {
+					focusPane()
+					a.startPathEdit(t)
+				}
 			}
-			ui.Spacer(c)
+
 			if t.CategoryID == "" {
 				if a.iconBtn(c, theme.IconSparkles, "Organize Folder with AI").Clicked() {
 					focusPane()

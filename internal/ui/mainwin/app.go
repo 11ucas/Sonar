@@ -61,6 +61,10 @@ type Tab struct {
 	Filtered     []provider.Entry
 	SelectedIdx  int
 	FilterText   string
+	PathEditing  bool
+	PathInput    string
+	PathFocusReq bool
+	PathErr      string
 	ListState    ui.ListState
 	GridState    ui.GridState
 	BackStack    []string
@@ -444,6 +448,8 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.CategoryID = ""
 	t.CategoryLbl = ""
 	t.FilterText = ""
+	t.PathEditing = false
+	t.PathErr = ""
 	t.SelectedIdx = 0
 	a.loadTab(t)
 	if selectFile != "" {
@@ -490,9 +496,79 @@ func (a *App) navigateCategory(t *Tab, cat store.Category) {
 	t.CategoryID = cat.ID
 	t.CategoryLbl = cat.Name
 	t.FilterText = ""
+	t.PathEditing = false
+	t.PathErr = ""
 	t.SelectedIdx = 0
 	a.loadTab(t)
 	a.syncPreview()
+}
+
+func (a *App) startPathEdit(t *Tab) {
+	if t == nil {
+		return
+	}
+	disp := t.Dir
+	if disp == "" {
+		disp = a.homeDir
+	}
+	if a.homeDir != "" && (disp == a.homeDir || strings.HasPrefix(disp, a.homeDir+string(os.PathSeparator))) {
+		disp = "~" + disp[len(a.homeDir):]
+	}
+	t.PathInput = disp
+	t.PathErr = ""
+	t.PathEditing = true
+	t.PathFocusReq = true
+}
+
+func (a *App) cancelPathEdit(t *Tab) {
+	if t == nil {
+		return
+	}
+	t.PathEditing = false
+	t.PathFocusReq = false
+	t.PathErr = ""
+}
+
+func (a *App) submitPathInput(t *Tab) {
+	if t == nil {
+		return
+	}
+	raw := strings.TrimSpace(t.PathInput)
+	if raw == "" {
+		a.cancelPathEdit(t)
+		return
+	}
+	resolved := raw
+	if resolved == "~" {
+		if a.homeDir != "" {
+			resolved = a.homeDir
+		}
+	} else if strings.HasPrefix(resolved, "~/") && a.homeDir != "" {
+		resolved = filepath.Join(a.homeDir, resolved[2:])
+	} else if !filepath.IsAbs(resolved) && t.Dir != "" {
+		resolved = filepath.Join(t.Dir, resolved)
+	}
+	resolved = filepath.Clean(resolved)
+
+	p, ok := a.eng.Registry.Get(t.HostID)
+	if !ok {
+		t.PathErr = "Host unavailable"
+		return
+	}
+	ent, err := p.Stat(context.Background(), resolved)
+	if err != nil {
+		t.PathErr = "Path not found: " + raw
+		a.statusNote = t.PathErr
+		return
+	}
+	t.PathEditing = false
+	t.PathFocusReq = false
+	t.PathErr = ""
+	if ent.IsDir {
+		a.navigateTo(t, t.HostID, resolved, "")
+	} else {
+		a.navigateTo(t, t.HostID, filepath.Dir(resolved), resolved)
+	}
 }
 
 func (a *App) selectedEntry(t *Tab) (provider.Entry, bool) {
@@ -787,6 +863,17 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {
 		a.openAISettingsModal()
 		return
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyL) {
+		a.quickOpen = false
+		a.startPathEdit(a.activePaneTab())
+		return
+	}
+	if at := a.activePaneTab(); at != nil && at.PathEditing {
+		if c.Shortcut(0, ui.KeyEscape) {
+			a.cancelPathEdit(at)
+			return
+		}
 	}
 
 	// Global app shortcuts
