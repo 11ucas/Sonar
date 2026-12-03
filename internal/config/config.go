@@ -18,7 +18,7 @@ type CLIAdapterConfig struct {
 	MaxOutputBytes int64    `toml:"max_output_bytes"`
 }
 
-// Config holds user-configurable runtime settings for Smart Finder.
+// Config holds user-configurable runtime settings for Sonar.
 type Config struct {
 	Theme          string             `toml:"theme"`           // "dark" | "light"
 	VimMode        bool               `toml:"vim_mode"`
@@ -66,25 +66,25 @@ func Default() *Config {
 	}
 }
 
-// ConfigDir returns the OS-appropriate config directory for Smart Finder.
+// ConfigDir returns the OS-appropriate config directory for Sonar.
 func ConfigDir() string {
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		return filepath.Join(xdg, "smart-finder")
+		return filepath.Join(xdg, "sonar")
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "smart-finder")
+	return filepath.Join(home, ".config", "sonar")
 }
 
 // DataDir returns the OS-appropriate persistent data directory (SQLite DB, logs).
 func DataDir() string {
 	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
-		return filepath.Join(xdg, "smart-finder")
+		return filepath.Join(xdg, "sonar")
 	}
 	home, _ := os.UserHomeDir()
 	if runtime.GOOS == "darwin" {
-		return filepath.Join(home, "Library", "Application Support", "smart-finder")
+		return filepath.Join(home, "Library", "Application Support", "sonar")
 	}
-	return filepath.Join(home, ".local", "share", "smart-finder")
+	return filepath.Join(home, ".local", "share", "sonar")
 }
 
 // PluginsDir returns the user third-party preview plugins directory.

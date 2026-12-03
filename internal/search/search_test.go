@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/smart-finder/smart-finder/internal/provider"
-	"github.com/smart-finder/smart-finder/internal/store"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/store"
 )
 
 func TestParseQueryPrefixes(t *testing.T) {
@@ -41,8 +41,8 @@ func TestFuzzyPathSearchAndFrecency(t *testing.T) {
 
 	now := time.Now().Unix()
 	records := []store.FileRecord{
-		{HostID: "local", Path: "/home/u/projects/smart-finder/internal/preview", ParentPath: "/home/u/projects/smart-finder/internal", Name: "preview", IsDir: true, IndexedAt: now},
-		{HostID: "local", Path: "/home/u/projects/smart-finder/internal/preview/manager.go", ParentPath: "/home/u/projects/smart-finder/internal/preview", Name: "manager.go", Ext: ".go", IsDir: false, Size: 1200, IndexedAt: now},
+		{HostID: "local", Path: "/home/u/projects/sonar/internal/preview", ParentPath: "/home/u/projects/sonar/internal", Name: "preview", IsDir: true, IndexedAt: now},
+		{HostID: "local", Path: "/home/u/projects/sonar/internal/preview/manager.go", ParentPath: "/home/u/projects/sonar/internal/preview", Name: "manager.go", Ext: ".go", IsDir: false, Size: 1200, IndexedAt: now},
 		{HostID: "local", Path: "/home/u/Documents/2026_invoice.pdf", ParentPath: "/home/u/Documents", Name: "2026_invoice.pdf", Ext: ".pdf", IsDir: false, Size: 4096, IndexedAt: now},
 	}
 	if err := st.UpsertFiles(context.Background(), records); err != nil {
@@ -57,12 +57,12 @@ func TestFuzzyPathSearchAndFrecency(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Fuzzy path segment match: "sf/int/pv" should hit preview directory first.
-	hits := eng.Search(context.Background(), "sf/int/pv", 10)
+	// Fuzzy path segment match: "snr/int/pv" should hit preview directory first.
+	hits := eng.Search(context.Background(), "snr/int/pv", 10)
 	if len(hits) == 0 {
-		t.Fatalf("expected hits for sf/int/pv, got 0")
+		t.Fatalf("expected hits for snr/int/pv, got 0")
 	}
-	if hits[0].Path != "/home/u/projects/smart-finder/internal/preview" {
+	if hits[0].Path != "/home/u/projects/sonar/internal/preview" {
 		t.Fatalf("expected preview dir first, got %s", hits[0].Path)
 	}
 
@@ -86,7 +86,7 @@ func TestFuzzyPathSearchAndFrecency(t *testing.T) {
 
 	// Frecency boost should elevate repeatedly visited file.
 	for range 5 {
-		eng.RecordVisit(context.Background(), provider.LocalHostID, "/home/u/projects/smart-finder/internal/preview/manager.go")
+		eng.RecordVisit(context.Background(), provider.LocalHostID, "/home/u/projects/sonar/internal/preview/manager.go")
 	}
 	boosted := eng.Search(context.Background(), "preview", 10)
 	if len(boosted) < 2 || boosted[0].Name != "manager.go" {

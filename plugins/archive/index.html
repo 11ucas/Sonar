@@ -37,7 +37,7 @@ function fmtSize(n) {
 }
 (async () => {
   try {
-    const entries = await window.smartFinder.listArchive();
+    const entries = await window.sonar.listArchive();
     const total = entries.reduce((acc, e) => acc + (e.size || 0), 0);
     document.getElementById("summary").textContent = entries.length + " entries · " + fmtSize(total) + " uncompressed";
     const list = document.getElementById("list");
@@ -53,7 +53,7 @@ function fmtSize(n) {
           drawer.style.display = "block";
           drawer.textContent = "Loading " + e.path + "...";
           try {
-            const res = await window.smartFinder.readArchiveEntry(e.path);
+            const res = await window.sonar.readArchiveEntry(e.path);
             drawer.textContent = res.text + (res.truncated ? "\n\n... (truncated)" : "");
           } catch (err) {
             drawer.textContent = "Cannot preview entry: " + err.message;

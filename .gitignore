@@ -6,7 +6,7 @@
 *.so
 *.dylib
 *.app
-/smart-finder
+/sonar
 
 # Go test & coverage
 *.test
@@ -21,7 +21,7 @@ Thumbs.db
 *.swp
 
 # Local runtime data
-.smart-finder/
+.sonar/
 *.db
 *.db-shm
 *.db-wal

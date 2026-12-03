@@ -9,8 +9,8 @@ import (
 	"sync"
 	"unicode"
 
-	"github.com/smart-finder/smart-finder/internal/provider"
-	"github.com/smart-finder/smart-finder/internal/store"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/store"
 )
 
 // QueryMode denotes the parsed search scope prefix.

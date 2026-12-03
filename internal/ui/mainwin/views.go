@@ -9,9 +9,9 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/smart-finder/smart-finder/internal/preview"
-	"github.com/smart-finder/smart-finder/internal/provider"
-	"github.com/smart-finder/smart-finder/internal/ui/theme"
+	"github.com/11ucas/sonar/internal/preview"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/ui/theme"
 )
 
 func (a *App) viewSidebar(c *ui.Context) {
@@ -22,7 +22,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 		// Brand header
 		ui.Row(c).Height(42).PaddingX(12).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Icon(c, theme.IconLogo).Size(16, 16).TextColor(p.TextPrimary)
-			ui.Text(c, "Smart Finder").FontSize(13).FontWeight(600).TextColor(p.TextPrimary)
+			ui.Text(c, "Sonar").FontSize(13).FontWeight(600).TextColor(p.TextPrimary)
 			ui.Spacer(c)
 			if a.iconBtn(c, theme.IconSidebar, "Toggle sidebar (⌘B)").Clicked() {
 				a.showSidebar = false

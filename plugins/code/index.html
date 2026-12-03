@@ -120,7 +120,7 @@ async function doSave() {
   const editor = document.getElementById("editor");
   saveState.textContent = "Saving...";
   try {
-    const res = await window.smartFinder.saveText(editor.value, fileMeta.modTimeUnix);
+    const res = await window.sonar.saveText(editor.value, fileMeta.modTimeUnix);
     rawText = editor.value;
     if (res.modTimeUnix) fileMeta.modTimeUnix = res.modTimeUnix;
     saveState.textContent = "Saved";
@@ -130,11 +130,11 @@ async function doSave() {
   }
 }
 
-window.sfSetEditMode = applyEditMode;
+window.sonarSetEditMode = applyEditMode;
 
 async function init() {
-  fileMeta = await window.smartFinder.getMeta();
-  const data = await window.smartFinder.readText(512 * 1024);
+  fileMeta = await window.sonar.getMeta();
+  const data = await window.sonar.readText(512 * 1024);
   rawText = data.text;
   const lines = rawText.split("\n").length;
   document.getElementById("meta").textContent = lines + " lines" + (data.truncated ? " (truncated at 512KB)" : "");

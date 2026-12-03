@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/smart-finder/smart-finder/internal/provider"
-	"github.com/smart-finder/smart-finder/internal/provider/local"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/provider/local"
 )
 
 func TestPreviewBridgeSecurityRangeAndEdit(t *testing.T) {
@@ -36,7 +36,7 @@ func TestPreviewBridgeSecurityRangeAndEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := mgr.Resolve(ent)
-	if plan.Kind != KindWebView || plan.PluginID != "smart-finder.code" || !plan.Editable {
+	if plan.Kind != KindWebView || plan.PluginID != "sonar.code" || !plan.Editable {
 		t.Fatalf("unexpected plan: %+v", plan)
 	}
 
@@ -92,7 +92,7 @@ func TestPreviewBridgeSecurityRangeAndEdit(t *testing.T) {
 	// 5. Enabling edit mode allows save with matching mtime, and rejects stale mtime (409).
 	mgr.SetEditEnabled(true)
 	req, _ = http.NewRequest(http.MethodPost, saveURL, strings.NewReader("package updated\n"))
-	req.Header.Set("X-SF-Expected-Mtime", "12345") // stale
+	req.Header.Set("X-Sonar-Expected-Mtime", "12345") // stale
 	resp, err = http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestPreviewBridgeSecurityRangeAndEdit(t *testing.T) {
 	}
 
 	req, _ = http.NewRequest(http.MethodPost, saveURL, strings.NewReader("package updated\n"))
-	req.Header.Set("X-SF-Expected-Mtime", "")
+	req.Header.Set("X-Sonar-Expected-Mtime", "")
 	resp, err = http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

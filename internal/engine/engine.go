@@ -6,17 +6,17 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/smart-finder/smart-finder/internal/config"
-	"github.com/smart-finder/smart-finder/internal/fileops"
-	"github.com/smart-finder/smart-finder/internal/index"
-	"github.com/smart-finder/smart-finder/internal/preview"
-	"github.com/smart-finder/smart-finder/internal/provider"
-	"github.com/smart-finder/smart-finder/internal/provider/local"
-	"github.com/smart-finder/smart-finder/internal/search"
-	"github.com/smart-finder/smart-finder/internal/store"
+	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/fileops"
+	"github.com/11ucas/sonar/internal/index"
+	"github.com/11ucas/sonar/internal/preview"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/provider/local"
+	"github.com/11ucas/sonar/internal/search"
+	"github.com/11ucas/sonar/internal/store"
 )
 
-// Engine is the unified Smart Finder core used by both the desktop UI and the future headless daemon.
+// Engine is the unified Sonar core used by both the desktop UI and the future headless daemon.
 type Engine struct {
 	Config   *config.Config
 	Store    *store.Store

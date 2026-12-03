@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
-	"github.com/smart-finder/smart-finder/internal/provider"
-	"github.com/smart-finder/smart-finder/internal/store"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/store"
 )
 
 // Status describes the live state of the local indexer.

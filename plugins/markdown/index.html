@@ -110,7 +110,7 @@ async function doSave() {
   const st = document.getElementById("status");
   st.textContent = "Saving...";
   try {
-    const res = await window.smartFinder.saveText(ed.value, fileMeta.modTimeUnix);
+    const res = await window.sonar.saveText(ed.value, fileMeta.modTimeUnix);
     rawText = ed.value;
     if (res.modTimeUnix) fileMeta.modTimeUnix = res.modTimeUnix;
     st.textContent = "Saved";
@@ -120,7 +120,7 @@ async function doSave() {
   }
 }
 
-window.sfSetEditMode = applyEditMode;
+window.sonarSetEditMode = applyEditMode;
 document.getElementById("saveBtn").addEventListener("click", doSave);
 window.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && fileMeta && fileMeta.editEnabled) {
@@ -129,8 +129,8 @@ window.addEventListener("keydown", (e) => {
 });
 
 (async () => {
-  fileMeta = await window.smartFinder.getMeta();
-  const data = await window.smartFinder.readText(512 * 1024);
+  fileMeta = await window.sonar.getMeta();
+  const data = await window.sonar.readText(512 * 1024);
   rawText = data.text;
   applyEditMode(!!fileMeta.editEnabled);
 })();

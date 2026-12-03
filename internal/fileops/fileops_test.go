@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/smart-finder/smart-finder/internal/provider"
-	"github.com/smart-finder/smart-finder/internal/provider/local"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/provider/local"
 )
 
 func TestFileOpsAndUndoStack(t *testing.T) {

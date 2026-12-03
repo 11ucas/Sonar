@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/smart-finder/smart-finder/internal/provider"
-	"github.com/smart-finder/smart-finder/internal/search"
-	"github.com/smart-finder/smart-finder/internal/ui/theme"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/search"
+	"github.com/11ucas/sonar/internal/ui/theme"
 )
 
 func (a *App) openRenameDialog(t *Tab, ent provider.Entry) {
@@ -219,7 +219,7 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			ui.Icon(c, theme.IconSearch).Size(16, 16).TextColor(p.TextSecondary)
 			inp := ui.TextInput(c, &a.quickQuery).Grow(1).
 				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
-				Placeholder("Fuzzy jump path (e.g. sf/int/pv)...")
+				Placeholder("Fuzzy jump path (e.g. snr/int/pv)...")
 			if a.quickQuery != a.quickLastQ {
 				a.quickSelected = 0
 				a.runQuickSearch()

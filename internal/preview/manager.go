@@ -23,9 +23,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/smart-finder/smart-finder/internal/config"
-	"github.com/smart-finder/smart-finder/internal/provider"
-	"github.com/smart-finder/smart-finder/plugins"
+	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/plugins"
 )
 
 // Kind determines how the right preview pane renders the current selection.
@@ -369,7 +369,7 @@ func (m *Manager) withSecurityHeaders(next http.Handler) http.Handler {
 		// Authenticate every request using the per-session loopback nonce.
 		nonce := r.URL.Query().Get("nonce")
 		if nonce == "" {
-			nonce = r.Header.Get("X-SF-Nonce")
+			nonce = r.Header.Get("X-Sonar-Nonce")
 		}
 		if nonce != m.sessionNonce {
 			http.Error(w, "unauthorized", http.StatusForbidden)
@@ -386,7 +386,7 @@ func (m *Manager) withSecurityHeaders(next http.Handler) http.Handler {
 func (m *Manager) checkFileToken(r *http.Request) (ActiveTarget, bool) {
 	tok := r.URL.Query().Get("file")
 	if tok == "" {
-		tok = r.Header.Get("X-SF-File")
+		tok = r.Header.Get("X-Sonar-File")
 	}
 	m.mu.RLock()
 	active := m.active
@@ -521,7 +521,7 @@ func (m *Manager) handleFileStream(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Accept-Ranges", "bytes")
-	w.Header().Set("X-SF-Total-Size", strconv.FormatInt(totalSize, 10))
+	w.Header().Set("X-Sonar-Total-Size", strconv.FormatInt(totalSize, 10))
 
 	if hasRange && totalSize > 0 {
 		if start >= totalSize {
@@ -567,7 +567,7 @@ func (m *Manager) handleFileSave(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var expectedMod time.Time
-	if msStr := r.Header.Get("X-SF-Expected-Mtime"); msStr != "" {
+	if msStr := r.Header.Get("X-Sonar-Expected-Mtime"); msStr != "" {
 		if ms, err := strconv.ParseInt(msStr, 10, 64); err == nil && ms > 0 {
 			expectedMod = time.UnixMilli(ms)
 		}
@@ -691,7 +691,7 @@ func (m *Manager) handleCLIView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	escaped := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(string(out))
-	fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/shared/theme.css?nonce=%s&theme=%s"></head><body><pre class="sf-cli-out">%s</pre></body></html>`,
+	fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/shared/theme.css?nonce=%s&theme=%s"></head><body><pre class="sonar-cli-out">%s</pre></body></html>`,
 		m.sessionNonce, m.Theme(), escaped)
 }
 
@@ -736,7 +736,7 @@ code, pre, .mono { font-family: "JetBrains Mono", "SF Mono", ui-monospace, monos
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 999px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.24); }
-.sf-cli-out { margin: 0; padding: 16px; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; }
+.sonar-cli-out { margin: 0; padding: 16px; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; }
 `
 
 const lightThemeCSS = `:root {
@@ -773,7 +773,7 @@ code, pre, .mono { font-family: "JetBrains Mono", "SF Mono", ui-monospace, monos
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.16); border-radius: 999px; }
-.sf-cli-out { margin: 0; padding: 16px; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; }
+.sonar-cli-out { margin: 0; padding: 16px; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; }
 `
 
 const previewSDKJS = `(function() {
@@ -795,7 +795,7 @@ const previewSDKJS = `(function() {
     return path + "?" + q.toString();
   }
 
-  window.smartFinder = {
+  window.sonar = {
     theme,
     streamURL(extra) {
       return authURL("/api/file/stream", extra);
@@ -808,7 +808,7 @@ const previewSDKJS = `(function() {
     async readText(maxBytes = 512 * 1024) {
       const res = await fetch(authURL("/api/file/stream", { maxBytes: String(maxBytes) }));
       if (!res.ok) throw new Error(await res.text());
-      const total = Number(res.headers.get("X-SF-Total-Size") || "0");
+      const total = Number(res.headers.get("X-Sonar-Total-Size") || "0");
       const text = await res.text();
       return { text, totalSize: total, truncated: total > maxBytes };
     },
@@ -817,7 +817,7 @@ const previewSDKJS = `(function() {
         method: "POST",
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
-          "X-SF-Expected-Mtime": String(expectedModTimeUnix || 0),
+          "X-Sonar-Expected-Mtime": String(expectedModTimeUnix || 0),
         },
         body: text,
       });

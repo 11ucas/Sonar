@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/smart-finder/smart-finder/internal/provider"
+	"github.com/11ucas/sonar/internal/provider"
 )
 
 type opKind int

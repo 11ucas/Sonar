@@ -1,5 +1,5 @@
 {
-  "id": "smart-finder.table",
+  "id": "sonar.table",
   "name": "Table / JSON",
   "version": "0.1.0",
   "entry": "index.html",

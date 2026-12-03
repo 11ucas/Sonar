@@ -1,4 +1,4 @@
-# Smart Finder 架构设计文档
+# Sonar 架构设计文档
 
 > **定位**：面向 macOS 与 Linux（远期扩展至 Android）的跨平台智能文件管理器。以 **全栈 Go + MyGo** 构建原生级流畅体验，围绕「路径模糊直达」「类 VSCode 插件化多格式预览」「本地索引与 AI 自动分类」「去中心化跨主机互搜」四大核心能力设计。
 
@@ -14,7 +14,7 @@
 
 ### 1.2 核心架构原则
 * **纯 Go 零 CGO 优先**：基于 [MyGo](https://mygo.run/zh)（`purego` + GPU 原生 UI）与纯 Go SQLite（`modernc.org/sqlite`），默认保持 `CGO_ENABLED=0`，最大化简化 macOS/Linux 交叉编译与单文件分发。
-* **单一代码库，双运行模式**：核心引擎（索引、监听、搜索、文件操作、AI 调度）与桌面 UI 解耦；桌面端常驻托盘内嵌引擎，远程服务器通过 `smart-finder daemon` 无头模式运行。
+* **单一代码库，双运行模式**：核心引擎（索引、监听、搜索、文件操作、AI 调度）与桌面 UI 解耦；桌面端常驻托盘内嵌引擎，远程服务器通过 `sonar daemon` 无头模式运行。
 * **原生壳 + 按需 WebView**：主界面（目录树、文件列表、多标签、全局快搜浮窗）纯原生 GPU 渲染；仅在预览富媒体或插件格式时在右侧预览区挂载内嵌 `ui.WebView`，兼顾极致性能与生态扩展。
 * **安全与无损默认**：AI 分类永不静默移动磁盘文件；预览插件默认禁网、仅授权访问当前文件且默认只读；文件删除默认走系统回收站并保留操作撤销栈。
 
@@ -49,7 +49,7 @@ flowchart TB
     end
 
     subgraph Remote["远程设备 / 移动端 (v0.3)"]
-        LinuxDaemon["Linux / macOS\nsmart-finder daemon"]
+        LinuxDaemon["Linux / macOS\nsonar daemon"]
         SSHHost["任意 SSH 服务器"]
         AndroidApp["Android App\n(gomobile 复用 Core)"]
     end
@@ -77,9 +77,9 @@ flowchart TB
 ## 3. 代码仓库与模块划分
 
 ```text
-smart-finder/
+sonar/
 ├── cmd/
-│   ├── smart-finder/          # 桌面主程序入口（支持子命令：gui / daemon / cli）
+│   ├── sonar/          # 桌面主程序入口（支持子命令：gui / daemon / cli）
 │   └── mobile/                # (v0.3) gomobile 导出桥接层
 ├── internal/
 │   ├── app/                   # 应用生命周期、配置加载、单实例锁、系统托盘与全局快捷键
@@ -101,7 +101,7 @@ smart-finder/
 │       ├── components/        # 虚拟滚动文件列表、面包屑、目录树、弹窗、键位/Vim 处理器
 │       └── theme/             # 深浅主题与跨平台字体/图标规范
 ├── plugins/                   # 内置 WebView 预览插件源码（构建后 embed 进二进制）
-│   ├── sdk/                   # TypeScript 插件 SDK (@smart-finder/preview-sdk)
+│   ├── sdk/                   # TypeScript 插件 SDK (@sonar/preview-sdk)
 │   ├── code/                  # 代码高亮 / 搜索 / 可选轻量编辑（CodeMirror 6）
 │   ├── markdown/              # Markdown 实时渲染（含 Mermaid/KaTeX）+ 可选源码编辑
 │   ├── pdf/                   # PDF.js 分页浏览与文本搜索
@@ -219,7 +219,7 @@ type SearchProvider interface {
 ### 6.1 分层索引管线
 1. **基础层（Path & Metadata Layer）**：
    * **覆盖范围**：默认索引 `$HOME`（用户可增减根路径）。
-   * **默认排除规则**：内置高性能忽略规则（`.git`、`node_modules`、`target`、`dist`、`.cache`、`Library/Caches`、`Trash` 等），并支持遵循 `.gitignore` 或自定义 `.sfignore`。
+   * **默认排除规则**：内置高性能忽略规则（`.git`、`node_modules`、`target`、`dist`、`.cache`、`Library/Caches`、`Trash` 等），并支持遵循 `.gitignore` 或自定义 `.sonarignore`。
    * **增量同步**：首次启动使用并发目录遍历建立基线快照；运行期间通过 OS 事件监听器（macOS FSEvents / Linux inotify + 目录重扫兜底）防抖批处理更新（每 200ms 批量事务写入 SQLite，同时刷新内存路径索引）。
 2. **内容层（Content Extraction Layer）**：
    * 仅针对用户启用的目录（如 `~/Documents`、`~/Downloads`、`~/Desktop` 及自定义工作区）与白名单文本/文档类型（`.md`, `.txt`, `.pdf`, `.docx`, `.csv`, `.json`, 常见代码文件）执行后台低优先级增量提取。
@@ -324,7 +324,7 @@ CREATE TABLE ai_jobs (
 
 ### 6.3 模糊匹配算法、排序与前缀语法
 * **内存路径索引加速**：桌面引擎启动后将活跃路径表加载至轻量内存结构（约 20 万条路径仅占用 ~30MB 内存），按键输入 10ms 内完成全量路径段模糊匹配。
-* **路径段模糊匹配**：支持斜杠分段与跨词匹配（例如输入 `sf/int/pv` 可命中 `~/projects/smart-finder/internal/preview`；输入 `inv 2026` 可命中 `~/Documents/2026_Q1_invoice.pdf`）。
+* **路径段模糊匹配**：支持斜杠分段与跨词匹配（例如输入 `sf/int/pv` 可命中 `~/projects/sonar/internal/preview`；输入 `inv 2026` 可命中 `~/Documents/2026_Q1_invoice.pdf`）。
 * **综合打分公式**：
   $$\text{TotalScore} = 0.55 \cdot \text{FuzzyMatchScore} + 0.30 \cdot \text{FrecencyDecayScore} + 0.10 \cdot \text{DirBonus} + 0.05 \cdot \text{ShallowPathBonus}$$
   其中 `FrecencyDecayScore` 采用半衰期衰减（如 7 天半衰期），用户高频直达的目录会自动排在首位。
@@ -353,11 +353,11 @@ CREATE TABLE ai_jobs (
 ### 7.2 WebView 插件协议（类 VSCode Custom Editor）
 
 #### 目录与清单（`manifest.json`）
-用户第三方插件存放于 `~/.config/smart-finder/plugins/<plugin-id>/`，内置插件在编译时通过 `//go:embed` 打包进主程序。
+用户第三方插件存放于 `~/.config/sonar/plugins/<plugin-id>/`，内置插件在编译时通过 `//go:embed` 打包进主程序。
 
 ```json
 {
-  "id": "smart-finder.code-preview",
+  "id": "sonar.code-preview",
   "name": "Code & Text Preview",
   "version": "0.1.0",
   "entry": "index.html",
@@ -380,7 +380,7 @@ CREATE TABLE ai_jobs (
 #### 安全沙箱与宿主 Bridge
 * **本地 Loopback 托管 + 会话令牌**：Go 宿主在 `127.0.0.1:<ephemeral-port>` 启动受保护的本地资源服务，每次启动生成随机 `Session Nonce` 校验请求来源，防止本机其他进程访问插件或文件流。
 * **严格 CSP 策略**：默认注入 `Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self';`，默认**彻底禁止插件外连互联网**。
-* **最小文件权限与流式读取**：插件永远拿不到真实磁盘全盘权限，只能通过宿主注入的 `window.smartFinder` SDK 请求**当前选中文件的句柄（`token`）**：
+* **最小文件权限与流式读取**：插件永远拿不到真实磁盘全盘权限，只能通过宿主注入的 `window.sonar` SDK 请求**当前选中文件的句柄（`token`）**：
   * `getFileMeta()` → 返回文件名、大小、MIME、只读/可写状态、HostID；
   * `readRange(offset, length)` → 支持 HTTP Range 分片流式拉取（预览 2GB 日志、4K 视频或远程主机大文件时零全量内存加载）；
   * `listArchiveEntries(path)` / `readArchiveEntry(innerPath)` → 专供压缩包插件展开内部目录树；
@@ -449,11 +449,11 @@ flowchart LR
 ## 9. 远程主机与多端互联设计（v0.3）
 
 ### 9.1 去中心化双接入模式
-1. **`smart-finder daemon`（全功能高速节点）**：
-   * 在目标 Linux / macOS 主机运行 `smart-finder daemon`，复用同一份索引器与搜索核心。
+1. **`sonar daemon`（全功能高速节点）**：
+   * 在目标 Linux / macOS 主机运行 `sonar daemon`，复用同一份索引器与搜索核心。
    * **传输与接口**：基于 HTTP/2 的 ConnectRPC / gRPC，流式支持大文件分片读写与实时联邦搜索。
    * **鉴权与加密**：首次接入采用「一次性 6 位配对码 / QR 码 + 设备 Ed25519 公钥交换」，随后建立 **mTLS 双向证书加密连接**，全程无中心账号服务器。
-   * **网络发现**：局域网通过 mDNS（`_smart-finder._tcp.local`）自动发现同网段设备；跨外网推荐直接绑定 Tailscale / WireGuard / 自建内网 IP 或域名。
+   * **网络发现**：局域网通过 mDNS（`_sonar._tcp.local`）自动发现同网段设备；跨外网推荐直接绑定 Tailscale / WireGuard / 自建内网 IP 或域名。
 2. **SSH / SFTP Provider（零部署兜底）**：
    * 直接复用本机 `~/.ssh/config` 与 SSH Agent / 密钥，免去在远程生产服务器或跳板机安装任何守护进程，即可享受与本机一致的三栏浏览与右侧 WebView 流式预览。
 
@@ -472,7 +472,7 @@ flowchart LR
 | 平台/领域 | 关键适配点与对策 |
 | :--- | :--- |
 | **macOS** | • 首次启动引导授予「完全磁盘访问权限（Full Disk Access）」与「辅助功能（全局快捷键）」；<br>• 回收站调用 macOS 原生 Trash API / `~/.Trash` 语义；<br>• WebView 底层为系统 `WKWebView`，需注意大视频 Range 请求响应头（`Accept-Ranges: bytes`、`206 Partial Content`）规范。 |
-| **Linux** | • 遵循 XDG Base Directory（配置 `~/.config/smart-finder`，数据 `~/.local/share/smart-finder`，缓存 `~/.cache/smart-finder`）与 FreeDesktop Trash 规范；<br>• WebView 依赖 `WebKitGTK 4.1`，系统托盘需检测 `libayatana-appindicator3`（缺失时优雅降级不崩溃）；<br>• **Wayland 全局快捷键限制**：X11 可直接用 `GlobalShortcut.Register`，Wayland 下优先尝试 XDG Desktop Portal `GlobalShortcuts`，并提供 CLI 触发命令 `smart-finder toggle-search` 供用户在 GNOME/KDE/Hyprland 系统快捷键中一键绑定。 |
+| **Linux** | • 遵循 XDG Base Directory（配置 `~/.config/sonar`，数据 `~/.local/share/sonar`，缓存 `~/.cache/sonar`）与 FreeDesktop Trash 规范；<br>• WebView 依赖 `WebKitGTK 4.1`，系统托盘需检测 `libayatana-appindicator3`（缺失时优雅降级不崩溃）；<br>• **Wayland 全局快捷键限制**：X11 可直接用 `GlobalShortcut.Register`，Wayland 下优先尝试 XDG Desktop Portal `GlobalShortcuts`，并提供 CLI 触发命令 `sonar toggle-search` 供用户在 GNOME/KDE/Hyprland 系统快捷键中一键绑定。 |
 | **大目录与大文件保护** | • 目录列表严格使用虚拟滚动，单目录 10 万文件渲染耗时 < 16ms；<br>• 预览与内容提取均有大小与超时阈值，防止打开数 GB 日志或异常压缩包导致 OOM。 |
 | **操作安全与撤销** | • 文件复制/移动/重命名/移入回收站均记录到持久化操作日志，支持 `Cmd/Ctrl+Z` 多步撤销；<br>• WebView 插件写回文件必须做 `mtime` 冲突检测，冲突时弹窗提供「另存为 / 覆盖 / 放弃」。 |
 
@@ -501,7 +501,7 @@ flowchart LR
 ### 阶段三：v0.3 — 远程主机互联与移动端扩展
 * **目标**：打通 macOS / Linux / Android 跨设备查找与流式预览。
 * **交付物**：
-  1. `smart-finder daemon` 无头模式、mTLS 配对、mDNS 局域网发现；
+  1. `sonar daemon` 无头模式、mTLS 配对、mDNS 局域网发现；
   2. `RemoteDaemonProvider` 与 `SSHProvider`（免部署 SFTP 接入）；
   3. `@host` / `@all` 实时联邦搜索 + 离线元数据快照缓存 + 跨主机拖拽传输；
   4. `gomobile` 核心导出与 Android 客户端原型。

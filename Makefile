@@ -1,5 +1,5 @@
-BINARY := smart-finder
-PKG    := ./cmd/smart-finder
+BINARY := sonar
+PKG    := ./cmd/sonar
 
 .PHONY: all test build build-linux build-macos-arm64 build-macos-amd64 screenshots clean
 

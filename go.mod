@@ -1,4 +1,4 @@
-module github.com/smart-finder/smart-finder
+module github.com/11ucas/sonar
 
 go 1.27.4
 

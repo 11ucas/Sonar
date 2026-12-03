@@ -80,8 +80,8 @@ function renderTable(q = "") {
 }
 
 (async () => {
-  const meta = await window.smartFinder.getMeta();
-  const data = await window.smartFinder.readText(512 * 1024);
+  const meta = await window.sonar.getMeta();
+  const data = await window.sonar.readText(512 * 1024);
   if (meta.ext === ".json") {
     document.getElementById("filter").style.display = "none";
     const pre = document.createElement("pre");

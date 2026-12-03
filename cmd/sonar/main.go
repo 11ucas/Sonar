@@ -12,10 +12,10 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/smart-finder/smart-finder/internal/config"
-	"github.com/smart-finder/smart-finder/internal/engine"
-	"github.com/smart-finder/smart-finder/internal/ui/mainwin"
-	"github.com/smart-finder/smart-finder/internal/ui/theme"
+	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/ui/mainwin"
+	"github.com/11ucas/sonar/internal/ui/theme"
 )
 
 func main() {
@@ -28,7 +28,7 @@ func main() {
 			runCLISearch(strings.Join(os.Args[2:], " "))
 			return
 		case "daemon":
-			fmt.Println("smart-finder daemon mode is scheduled for v0.3 (see docs/architecture.md)")
+			fmt.Println("sonar daemon mode is scheduled for v0.3 (see docs/architecture.md)")
 			return
 		case "-h", "--help", "help":
 			printUsage()
@@ -67,7 +67,7 @@ func runGUI() {
 
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "Smart Finder",
+			Title:     "Sonar",
 			Width:     1320,
 			Height:    840,
 			MinWidth:  920,
@@ -87,7 +87,7 @@ func runGUI() {
 		// Register system tray (gracefully skipped on Linux desktops without appindicator3).
 		trayMenu := mygo.NewMenu([]*mygo.MenuItem{
 			{
-				Label: "Open Smart Finder",
+				Label: "Open Sonar",
 				Click: func(*mygo.MenuItem, *mygo.Window) { app.ShowWindow() },
 			},
 			{
@@ -101,14 +101,14 @@ func runGUI() {
 			},
 			mygo.Separator(),
 			{
-				Label: "Quit Smart Finder",
+				Label: "Quit Sonar",
 				Role:  mygo.RoleQuit,
 			},
 		})
 		t, err := mygo.NewTray(mygo.TrayOptions{
 			Icon:           renderTrayIconPNG(),
 			IconIsTemplate: true,
-			ToolTip:        "Smart Finder",
+			ToolTip:        "Sonar",
 			Menu:           trayMenu,
 		})
 		if err != nil {
@@ -168,11 +168,11 @@ func runCLISearch(query string) {
 }
 
 func printUsage() {
-	fmt.Println(`Smart Finder — Cross-platform monochrome file manager (Go + MyGo)
+	fmt.Println(`Sonar — Cross-platform monochrome file manager (Go + MyGo)
 
 Usage:
-  smart-finder [dir]         Launch the desktop GUI (optional initial directory)
-  smart-finder index         Run a one-shot local path index scan
-  smart-finder search <q>    Fuzzy search indexed paths (supports /, #, ?, @ prefixes)
-  smart-finder daemon        (v0.3) Run headless remote host daemon`)
+  sonar [dir]         Launch the desktop GUI (optional initial directory)
+  sonar index         Run a one-shot local path index scan
+  sonar search <q>    Fuzzy search indexed paths (supports /, #, ?, @ prefixes)
+  sonar daemon        (v0.3) Run headless remote host daemon`)
 }

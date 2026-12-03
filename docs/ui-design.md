@@ -1,4 +1,4 @@
-# Smart Finder UI 设计规范（Monochrome Minimalist）
+# Sonar UI 设计规范（Monochrome Minimalist）
 
 > **设计语言**：极简现代黑白灰（Monochrome Dark First，同步提供高质感浅色黑白灰主题），借鉴 Linear / Raycast / Enobase 的克制美学——**95% 黑白灰中性层级 + 5% 极低饱和语义微点缀**，用精致的灰度明度阶梯、1px 极细描边、圆角炭灰选中胶囊与清晰的排版节奏取代花哨装饰。
 
@@ -91,9 +91,9 @@
 
 ```text
 ┌───────────────────┬─────────────────────────────────────────┬──────────────────────────────┐
-│ ❖ Smart Finder ◧ ⌕│ [smart-finder ×] [Downloads ×] [+]   ◫ │ bridge.go   [Preview|Edit] ↗ │
+│ ❖ Sonar ◧ ⌕│ [sonar ×] [Downloads ×] [+]   ◫ │ bridge.go   [Preview|Edit] ↗ │
 ├───────────────────┼─────────────────────────────────────────┼──────────────────────────────┤
-│ FAVORITES         │ ~/projects / smart-finder / internal /… │ Code · Go · 4.2 KB · UTF-8   │
+│ FAVORITES         │ ~/projects / sonar / internal /… │ Code · Go · 4.2 KB · UTF-8   │
 │  ⌂  Home          ├─────────────────────────────────────────┼──────────────────────────────┤
 │  ▤  Desktop       │ ⌕ Filter or type / # ? @...         ⌘K │  1  package preview          │
 │  ↓  Downloads     ├─────────────────────────────────────────┤  2                           │
@@ -111,7 +111,7 @@
 │  ○ dev-server     │                                         │    seamless #0D0E10 bg)      │
 │                   │                                         │                              │
 │ FOLDERS           │                                         │                              │
-│  ▾ smart-finder   │                                         │                              │
+│  ▾ sonar   │                                         │                              │
 │    ▸ cmd          │                                         │                              │
 │    ▾ internal     │                                         │                              │
 │      • preview    │                                         │                              │
@@ -157,7 +157,7 @@
 
 为了杜绝右侧内嵌 `ui.WebView` 出现「白屏闪烁」或「配色与原生壳脱节」，预览宿主采用以下同步协议：
 1. **初始背景色同步**：创建 `ui.WebView` 时即设定原生背景色为当前 `--bg-canvas`（Dark `#0D0E10` / Light `#FFFFFF`），确保页面加载前零白闪。
-2. **Design Tokens 注入**：Loopback Bridge 在下发插件 HTML 时自动注入 `/shared/theme.css`（包含本规范全部 CSS Variables），切换主题时通过 `window.smartFinder.onThemeChange(tokens)` 实时无刷新更新。
+2. **Design Tokens 注入**：Loopback Bridge 在下发插件 HTML 时自动注入 `/shared/theme.css`（包含本规范全部 CSS Variables），切换主题时通过 `window.sonar.onThemeChange(tokens)` 实时无刷新更新。
 3. **代码预览专属单色友好配色**：内置 `code` 插件默认采用**低饱和单色友好暗色语法主题**（标识符/正文为柔和白灰，注释为深灰，仅对关键字/字符串/数字施加极低饱和的冷石板蓝与柔沙灰），与整机黑白灰审美浑然一体（同时允许用户在设置中切换常见代码主题）。
 4. **滚动条统一**：WebView 内自定义 `6px` 极细圆角半透明深灰滚动条，与 MyGo 原生列表滚动条保持视觉一致。
 

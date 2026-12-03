@@ -1,5 +1,5 @@
 {
-  "id": "smart-finder.code",
+  "id": "sonar.code",
   "name": "Code",
   "version": "0.1.0",
   "entry": "index.html",

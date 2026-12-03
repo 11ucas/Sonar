@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/smart-finder/smart-finder/internal/config"
-	"github.com/smart-finder/smart-finder/internal/engine"
+	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/engine"
 )
 
 func TestMainWindowHeadlessInteractions(t *testing.T) {
@@ -47,8 +47,8 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	if len(app.curTab().Filtered) != 3 {
 		t.Fatalf("expected 3 entries in temp dir, got %d", len(app.curTab().Filtered))
 	}
-	if !tt.HasText("Smart Finder") || !tt.HasText("alpha.go") {
-		t.Fatalf("expected rendered UI to contain Smart Finder and alpha.go")
+	if !tt.HasText("Sonar") || !tt.HasText("alpha.go") {
+		t.Fatalf("expected rendered UI to contain Sonar and alpha.go")
 	}
 
 	// Sort descending by name -> dirs still stay first, zeta.md before alpha.go
@@ -183,12 +183,12 @@ func TestRenderSnapshots(t *testing.T) {
 	tt.Frame()
 	savePNG("grid-view-dark.png")
 
-	// 4. Quick-Jump Fuzzy Search Modal with matched character highlights ("sf/int/pv")
+	// 4. Quick-Jump Fuzzy Search Modal with matched character highlights ("int/pv")
 	app.viewMode = ViewList
 	app.navigateTo(app.curTab(), app.curTab().HostID, previewDir, "")
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
-	app.quickQuery = "sf/int/pv"
+	app.quickQuery = "int/pv"
 	app.runQuickSearch()
 	tt.Frame()
 	savePNG("quick-jump-dark.png")

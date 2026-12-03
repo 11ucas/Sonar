@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/smart-finder/smart-finder/internal/provider"
+	"github.com/11ucas/sonar/internal/provider"
 )
 
 // TrashFunc optionally delegates trashing to the desktop shell (e.g. mygo.Shell.TrashItemResult).
@@ -192,7 +192,7 @@ func (p *Provider) WriteFile(ctx context.Context, path string, r io.Reader, expe
 	}
 
 	dir := filepath.Dir(clean)
-	tmp, err := os.CreateTemp(dir, ".sf-write-*")
+	tmp, err := os.CreateTemp(dir, ".sonar-write-*")
 	if err != nil {
 		return err
 	}

@@ -11,14 +11,14 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/smart-finder/smart-finder/internal/config"
-	"github.com/smart-finder/smart-finder/internal/engine"
-	"github.com/smart-finder/smart-finder/internal/fileops"
-	"github.com/smart-finder/smart-finder/internal/preview"
-	"github.com/smart-finder/smart-finder/internal/provider"
-	"github.com/smart-finder/smart-finder/internal/search"
-	"github.com/smart-finder/smart-finder/internal/store"
-	"github.com/smart-finder/smart-finder/internal/ui/theme"
+	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/fileops"
+	"github.com/11ucas/sonar/internal/preview"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/search"
+	"github.com/11ucas/sonar/internal/store"
+	"github.com/11ucas/sonar/internal/ui/theme"
 )
 
 type SortField int
@@ -84,7 +84,7 @@ type favoriteItem struct {
 	Icon  *ui.SVG
 }
 
-// App holds the full reactive state of the Smart Finder main desktop window.
+// App holds the full reactive state of the Sonar main desktop window.
 type App struct {
 	eng *engine.Engine
 	win *mygo.Window
@@ -536,7 +536,7 @@ func (a *App) setEditMode(enabled bool) {
 		if enabled {
 			flag = "true"
 		}
-		_, _ = a.wv.Page().Eval("window.sfSetEditMode && window.sfSetEditMode(" + flag + ")")
+		_, _ = a.wv.Page().Eval("window.sonarSetEditMode && window.sonarSetEditMode(" + flag + ")")
 	}
 }
 

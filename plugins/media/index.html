@@ -36,9 +36,9 @@
 <script>
 let zoom = 1;
 (async () => {
-  const meta = await window.smartFinder.getMeta();
+  const meta = await window.sonar.getMeta();
   const stage = document.getElementById("stage");
-  const url = window.smartFinder.streamURL();
+  const url = window.sonar.streamURL();
   const mime = (meta.mimeType || "").toLowerCase();
   document.getElementById("info").textContent = meta.name + " · " + mime;
 
