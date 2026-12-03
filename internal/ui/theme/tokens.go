@@ -26,6 +26,17 @@ type Palette struct {
 	AccentSuccess ui.Color
 	AccentWarning ui.Color
 	AccentDanger  ui.Color
+
+	// Curated low-saturation sidebar icon tints (monochrome-friendly)
+	IconBrand   ui.Color
+	IconBlue    ui.Color
+	IconIndigo  ui.Color
+	IconViolet  ui.Color
+	IconTeal    ui.Color
+	IconAmber   ui.Color
+	IconRose    ui.Color
+	IconCyan    ui.Color
+	IconFolderT ui.Color
 }
 
 var Dark = Palette{
@@ -51,6 +62,15 @@ var Dark = Palette{
 	AccentSuccess: ui.Hex("#3FB978"),
 	AccentWarning: ui.Hex("#D4A72C"),
 	AccentDanger:  ui.Hex("#E04F5F"),
+	IconBrand:     ui.Hex("#7AA2F7"),
+	IconBlue:      ui.Hex("#6EA8F5"),
+	IconIndigo:    ui.Hex("#8B9CF4"),
+	IconViolet:    ui.Hex("#A58DF5"),
+	IconTeal:      ui.Hex("#52BF9E"),
+	IconAmber:     ui.Hex("#DCA754"),
+	IconRose:      ui.Hex("#E07E98"),
+	IconCyan:      ui.Hex("#74B2C9"),
+	IconFolderT:   ui.Hex("#7D93B3"),
 }
 
 var Light = Palette{
@@ -76,6 +96,15 @@ var Light = Palette{
 	AccentSuccess: ui.Hex("#2C9760"),
 	AccentWarning: ui.Hex("#B58916"),
 	AccentDanger:  ui.Hex("#C93A4B"),
+	IconBrand:     ui.Hex("#476CE0"),
+	IconBlue:      ui.Hex("#2E6CD4"),
+	IconIndigo:    ui.Hex("#5264CC"),
+	IconViolet:    ui.Hex("#7052CE"),
+	IconTeal:      ui.Hex("#218A6E"),
+	IconAmber:     ui.Hex("#B57D20"),
+	IconRose:      ui.Hex("#C24C6B"),
+	IconCyan:      ui.Hex("#2D748D"),
+	IconFolderT:   ui.Hex("#586F91"),
 }
 
 func ForName(name string) Palette {

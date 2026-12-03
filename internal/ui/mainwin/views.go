@@ -21,7 +21,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 	ui.Column(c).Fill().Background(p.BgSidebar).Children(func() {
 		// Brand header
 		ui.Row(c).Height(42).PaddingX(12).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Icon(c, theme.IconLogo).Size(16, 16).TextColor(p.TextPrimary)
+			ui.Icon(c, theme.IconLogo).Size(16, 16).TextColor(p.IconBrand)
 			ui.Text(c, "Sonar").FontSize(13).FontWeight(600).TextColor(p.TextPrimary)
 			ui.Spacer(c)
 			if a.iconBtn(c, theme.IconSidebar, "Toggle sidebar (⌘B)").Clicked() {
@@ -40,7 +40,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 				a.sidebarSectionLabel(c, "Favorites")
 				for _, fav := range a.favorites {
 					active := t.CategoryID == "" && t.Dir == fav.Path
-					if a.sidebarRow(c, fav.Icon, fav.Label, 0, active, ui.Color{}).Clicked() {
+					if a.sidebarRow(c, fav.Icon, a.favoriteIconColor(fav.Label), fav.Label, 0, active, ui.Color{}).Clicked() {
 						a.navigateTo(t, provider.LocalHostID, fav.Path, "")
 					}
 				}
@@ -58,7 +58,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 				for _, cat := range a.cats {
 					active := t.CategoryID == cat.ID
 					ic := categoryIcon(cat.Icon)
-					if a.sidebarRow(c, ic, cat.Name, cat.Count, active, ui.Color{}).Clicked() {
+					if a.sidebarRow(c, ic, a.categoryIconColor(cat.ID), cat.Name, cat.Count, active, ui.Color{}).Clicked() {
 						a.navigateCategory(t, cat)
 					}
 				}
@@ -71,7 +71,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 						dotColor = p.AccentSuccess
 					}
 					active := t.HostID == h.ID && t.CategoryID == "" && t.Dir == a.homeDir
-					if a.sidebarRow(c, theme.IconDevice, h.Name, 0, active, dotColor).Clicked() {
+					if a.sidebarRow(c, theme.IconDevice, p.IconCyan, h.Name, 0, active, dotColor).Clicked() {
 						a.navigateTo(t, h.ID, a.homeDir, "")
 					}
 				}
@@ -81,7 +81,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 					a.sidebarSectionLabel(c, "Folders")
 					parent := filepath.Dir(t.Dir)
 					if parent != t.Dir {
-						if a.sidebarRow(c, theme.IconFolder, ".. ("+filepath.Base(parent)+")", 0, false, ui.Color{}).Clicked() {
+						if a.sidebarRow(c, theme.IconFolder, p.IconFolderT, ".. ("+filepath.Base(parent)+")", 0, false, ui.Color{}).Clicked() {
 							a.navigateTo(t, t.HostID, parent, t.Dir)
 						}
 					}
@@ -94,7 +94,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 							break
 						}
 						shown++
-						if a.sidebarRow(c, theme.IconFolder, e.Name, 0, false, ui.Color{}).Clicked() {
+						if a.sidebarRow(c, theme.IconFolder, p.IconFolderT, e.Name, 0, false, ui.Color{}).Clicked() {
 							a.navigateTo(t, t.HostID, e.Path, "")
 						}
 					}
@@ -104,17 +104,56 @@ func (a *App) viewSidebar(c *ui.Context) {
 	})
 }
 
+func (a *App) favoriteIconColor(label string) ui.Color {
+	p := a.palette
+	switch strings.ToLower(label) {
+	case "home":
+		return p.IconBlue
+	case "desktop":
+		return p.IconIndigo
+	case "downloads":
+		return p.IconTeal
+	case "documents":
+		return p.IconAmber
+	case "projects":
+		return p.IconViolet
+	default:
+		return p.TextSecondary
+	}
+}
+
+func (a *App) categoryIconColor(catID string) ui.Color {
+	p := a.palette
+	switch catID {
+	case "work_docs":
+		return p.IconBlue
+	case "finance":
+		return p.IconAmber
+	case "code":
+		return p.IconViolet
+	case "media":
+		return p.IconRose
+	case "archives":
+		return p.IconTeal
+	default:
+		return p.TextSecondary
+	}
+}
+
 func (a *App) sidebarSectionLabel(c *ui.Context, title string) {
 	ui.Box(c).Padding(12, 8, 4, 8).Children(func() {
 		ui.Text(c, title).FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted)
 	})
 }
 
-func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, label string, count int, active bool, statusDot ui.Color) ui.Element {
+func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label string, count int, active bool, statusDot ui.Color) ui.Element {
 	p := a.palette
 	textCol := p.TextSecondary
 	if active {
 		textCol = p.TextPrimary
+	}
+	if iconColor == (ui.Color{}) {
+		iconColor = textCol
 	}
 	row := ui.Row(c).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
 	if active {
@@ -122,7 +161,7 @@ func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, label string, count int, a
 	}
 	return row.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(15, 15).TextColor(textCol)
+			ui.Icon(c, icon).Size(15, 15).TextColor(iconColor)
 		}
 		ui.Text(c, label).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
 		if count > 0 {
