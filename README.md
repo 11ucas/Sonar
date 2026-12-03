@@ -2,13 +2,14 @@
 
 面向 macOS 与 Linux（远期扩展至 Android）的极简黑白灰跨平台智能文件管理器，基于 **全栈 Go + [MyGo](https://mygo.run/zh)** 构建。
 
-## 核心特性（v0.1 + v0.2）
+## 核心特性（v0.1 – v0.3）
 
-- **原生 GPU 三栏界面 + 按需内嵌 WebView**：侧边栏、多标签/双栏文件列表、虚拟网格视图与全局快搜浮窗均由 MyGo GPU 原生 UI 绘制；右侧预览区按文件格式按需挂载内嵌 `ui.WebView`，兼顾原生流畅与 Web 生态扩展。
-- **本地分层索引 & 模糊路径直达**：纯 Go SQLite（`modernc.org/sqlite` + FTS5）+ 内存路径模糊匹配 + Frecency 访问热度排序，支持 `/`（仅目录）、`#`（分类/标签）、`?`（全文内容）、`@`（主机）前缀语法与全局快捷键呼出。
-- **类 VSCode 插件化多格式预览**：内置代码（支持显式开关轻量编辑与 `mtime` 冲突检测）、Markdown、图片/音视频（HTTP Range 流式播放）、PDF、CSV/JSON 表格、Zip/Tar 压缩包目录树 6 个插件，同时支持 `~/.config/sonar/plugins/` 第三方插件与 `config.toml` CLI 适配器。
+- **原生 GPU 三栏界面 + 按需内嵌 WebView**：侧边栏（低饱和点缀色图标）、多标签/双栏文件列表、真实 GPU 缩略图网格画廊、可点击编辑的面包屑地址栏（`⌘L`）与全局快搜浮窗均由 MyGo GPU 原生 UI 绘制；右侧预览区为图片提供秒开原生检视器（含可交互 `General` / `Permissions` `chmod` 矩阵），并对富媒体格式按需挂载内嵌 `ui.WebView`。
+- **本地分层索引 & 模糊路径直达**：纯 Go SQLite（`modernc.org/sqlite` + FTS5）+ 内存路径模糊匹配 + Frecency 访问热度排序，支持 `/`（仅目录）、`#`（分类/标签）、`?`（全文内容）、`@`（远程主机/联邦搜索）前缀语法与全局快捷键呼出。
+- **类 VSCode 插件化多格式预览**：内置代码（支持显式开关轻量编辑与 `mtime` 冲突检测）、Markdown、图片/音视频（滚轮缩放/拖拽平移/旋转/棋盘格 + HTTP Range 流式播放）、PDF、CSV/JSON 表格、Zip/Tar 压缩包目录树 6 个插件，同时支持 `~/.config/sonar/plugins/` 第三方插件与 `config.toml` CLI 适配器。
 - **内容层增量索引 & AI 自动分类（v0.2）**：纯 Go 文本/Markdown/HTML/DOCX/PDF 增量提取写入 FTS5；规则引擎预分类 + 可插拔 OpenAI 兼容模型（默认本地 Ollama，可选云端 API，支持 `Local Only` 与敏感目录 `never_upload_paths` 隐私围栏）；支持右键手动修正并锁定分类、以及杂乱目录「整理方案 Diff 预览 → 确认执行 → `⌘Z` 整批撤销」。
-- **纯 Go 零 CGO 构建**：默认 `CGO_ENABLED=0`，简化 macOS / Linux 跨平台编译分发。
+- **去中心化远程主机互联与移动端核心（v0.3）**：支持无头 mTLS `sonar daemon`（6 位一次性配对码 + Ed25519 证书指纹钉扎）与零部署 `SSH / SFTP` 双接入；支持 `@host` / `@all` 实时跨机联邦搜索、离线元数据快照缓存、跨主机流式传输拷贝，并提供 Android `gomobile` 导出层（`cmd/mobile`）。
+- **纯 Go 零 CGO 构建**：默认 `CGO_ENABLED=0`，单二进制 18–20 MB 跨平台编译分发。
 
 ## 文档
 
@@ -27,11 +28,12 @@ CGO_ENABLED=0 go build -o bin/sonar ./cmd/sonar
 # 启动桌面端
 ./bin/sonar
 
-# CLI 索引、搜索、内容分类与目录整理预览
+# CLI 索引、搜索、内容分类、目录整理预览与远程无头守护进程
 ./bin/sonar index
 ./bin/sonar search "snr/int/pv"
 ./bin/sonar classify ~/Documents
 ./bin/sonar organize ~/Downloads
+./bin/sonar daemon --listen 0.0.0.0:9842 --name linux-nas --pair
 ```
 
 ### Linux 运行时依赖

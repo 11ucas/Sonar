@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/11ucas/sonar/internal/provider"
@@ -101,9 +102,10 @@ type memEntry struct {
 	tagsLower   string
 }
 
-// Engine executes fast in-memory fuzzy path searches + FTS5 content lookups.
+// Engine executes fast in-memory fuzzy path searches, FTS5 content lookups, and federated remote queries.
 type Engine struct {
 	store    *store.Store
+	reg      *provider.Registry
 	homeDir  string
 	mu       sync.RWMutex
 	entries  []memEntry
@@ -117,6 +119,13 @@ func New(st *store.Store) *Engine {
 		homeDir:  home,
 		frecency: make(map[string]float64),
 	}
+}
+
+// SetRegistry binds the provider registry to enable federated cross-host queries (@host / @all).
+func (e *Engine) SetRegistry(reg *provider.Registry) {
+	e.mu.Lock()
+	e.reg = reg
+	e.mu.Unlock()
 }
 
 // Reload refreshes the in-memory path & frecency snapshot from SQLite.
@@ -169,8 +178,100 @@ func (e *Engine) RecordVisit(ctx context.Context, hostID provider.HostID, path s
 	e.mu.Unlock()
 }
 
-// Search executes a query and returns top-N ranked hits.
+// Search executes a query across local index, offline snapshots, and (for @host/@all) live federated remote daemons.
 func (e *Engine) Search(ctx context.Context, rawQuery string, limit int) []Hit {
+	if limit <= 0 {
+		limit = 30
+	}
+	pq := ParseQuery(rawQuery)
+
+	if pq.Mode != ModeHost {
+		return e.SearchLocalOnly(ctx, rawQuery, limit)
+	}
+
+	// Federated search: fan out in parallel to matching online remote daemons (800ms budget)
+	// and merge with local / cached offline snapshot hits.
+	e.mu.RLock()
+	reg := e.reg
+	e.mu.RUnlock()
+
+	liveHosts := make(map[provider.HostID]bool)
+	var remoteHits []Hit
+
+	if reg != nil {
+		sps := reg.SearchProviders()
+		var matching []provider.SearchProvider
+		for _, sp := range sps {
+			if pq.Host == "" || pq.Host == "all" ||
+				strings.Contains(strings.ToLower(string(sp.HostID())), pq.Host) ||
+				strings.Contains(strings.ToLower(sp.DisplayName()), pq.Host) {
+				matching = append(matching, sp)
+			}
+		}
+
+		if len(matching) > 0 {
+			fctx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
+			defer cancel()
+
+			var wg sync.WaitGroup
+			var mu sync.Mutex
+			for _, sp := range matching {
+				wg.Add(1)
+				go func(p provider.SearchProvider) {
+					defer wg.Done()
+					rh, err := p.RemoteSearch(fctx, pq.Terms, limit)
+					if err != nil {
+						return
+					}
+					mu.Lock()
+					liveHosts[p.HostID()] = true
+					for _, h := range rh {
+						remoteHits = append(remoteHits, Hit{
+							HostID:       h.HostID,
+							Path:         h.Path,
+							DisplayPath:  h.DisplayPath,
+							Name:         h.Name,
+							IsDir:        h.IsDir,
+							Size:         h.Size,
+							CategoryID:   h.CategoryID,
+							Tags:         h.Tags,
+							Snippet:      h.Snippet,
+							Score:        h.Score,
+							MatchIndices: h.MatchIndices,
+						})
+					}
+					mu.Unlock()
+				}(sp)
+			}
+			wg.Wait()
+		}
+	}
+
+	// Include local hits (when @all or @local) and offline cached snapshots for hosts that didn't respond live.
+	localAndSnapshots := e.SearchLocalOnly(ctx, rawQuery, limit)
+	merged := make([]Hit, 0, len(remoteHits)+len(localAndSnapshots))
+	merged = append(merged, remoteHits...)
+	for _, h := range localAndSnapshots {
+		if liveHosts[h.HostID] {
+			continue // prefer live results over cached snapshot for the same online host
+		}
+		merged = append(merged, h)
+	}
+
+	sort.Slice(merged, func(i, j int) bool {
+		if merged[i].Score != merged[j].Score {
+			return merged[i].Score > merged[j].Score
+		}
+		return len(merged[i].DisplayPath) < len(merged[j].DisplayPath)
+	})
+	if len(merged) > limit {
+		merged = merged[:limit]
+	}
+	return merged
+}
+
+// SearchLocalOnly searches only this node's SQLite/in-memory index (no remote fan-out).
+func (e *Engine) SearchLocalOnly(ctx context.Context, rawQuery string, limit int) []Hit {
 	if limit <= 0 {
 		limit = 30
 	}
@@ -186,14 +287,12 @@ func (e *Engine) Search(ctx context.Context, rawQuery string, limit int) []Hit {
 	e.mu.RUnlock()
 
 	terms := strings.ToLower(pq.Terms)
-	// Support space-separated multi-token fuzzy search (e.g. "sf preview" or "sf/int/pv").
 	tokens := strings.Fields(terms)
 
 	hits := make([]Hit, 0, min(limit*2, 128))
 	for i := range entries {
 		ent := &entries[i]
 
-		// Filter by mode.
 		switch pq.Mode {
 		case ModeDirsOnly:
 			if !ent.isDir {

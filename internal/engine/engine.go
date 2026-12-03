@@ -2,24 +2,31 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/11ucas/sonar/internal/ai"
 	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/local"
+	"github.com/11ucas/sonar/internal/provider/remote"
+	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/store"
 )
 
-// Engine is the unified Sonar core used by both the desktop UI and the future headless daemon.
+// Engine is the unified Sonar core used by the desktop UI, headless daemon, and Android client.
 type Engine struct {
 	Config   *config.Config
+	Identity *daemon.Identity
 	Store    *store.Store
 	Registry *provider.Registry
 	Indexer  *index.Indexer
@@ -35,6 +42,7 @@ type Engine struct {
 
 type Options struct {
 	DBPath         string
+	IdentityDir    string
 	UserPluginsDir string
 	TrashFn        local.TrashFunc
 	DisableWatcher bool
@@ -53,10 +61,21 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		return nil, err
 	}
 
+	idDir := opts.IdentityDir
+	if idDir == "" {
+		idDir = filepath.Join(config.ConfigDir(), "identity")
+	}
+	id, err := daemon.LoadOrCreateIdentity(idDir)
+	if err != nil {
+		st.Close()
+		return nil, err
+	}
+
 	reg := provider.NewRegistry()
 	reg.Register(local.New(opts.TrashFn))
 
 	searchEng := search.New(st)
+	searchEng.SetRegistry(reg)
 	fops := fileops.New(reg)
 
 	pluginsDir := opts.UserPluginsDir
@@ -71,6 +90,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 
 	e := &Engine{
 		Config:   cfg,
+		Identity: id,
 		Store:    st,
 		Registry: reg,
 		Search:   searchEng,
@@ -91,7 +111,10 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	e.AI = ai.NewService(st, cfg.AI, notifySync)
 	e.Indexer = index.New(st, cfg.IndexRoots, cfg.IgnoreNames, notifySync)
 
-	// Preload any existing SQLite index immediately for instant startup search.
+	// Restore any previously paired remote daemons or SSH hosts.
+	e.loadSavedRemoteHosts(context.Background())
+
+	// Preload existing SQLite index immediately for instant startup search.
 	_ = e.Search.Reload(context.Background())
 
 	if !opts.DisableWatcher {
@@ -99,7 +122,6 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		e.cancel = cancel
 		go func() {
 			e.Indexer.ScanAll(ctx)
-			// Kick off incremental content extraction after baseline scan finishes.
 			if cfg.AI.Enabled && len(cfg.AI.ContentRoots) > 0 {
 				go e.AI.ScanContentAndEnqueue(ctx, cfg.AI.ContentRoots)
 			}
@@ -109,6 +131,127 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	}
 
 	return e, nil
+}
+
+func (e *Engine) loadSavedRemoteHosts(ctx context.Context) {
+	hosts, err := e.Store.ListHosts(ctx)
+	if err != nil {
+		return
+	}
+	for _, h := range hosts {
+		switch h.Kind {
+		case "daemon":
+			var dc remote.DaemonConfig
+			if err := json.Unmarshal([]byte(h.ConfigJSON), &dc); err == nil && dc.Endpoint != "" {
+				dc.HostID = h.ID
+				dc.Name = h.Name
+				dc.Fingerprint = h.Fingerprint
+				dp := remote.NewDaemonProvider(dc, e.Identity)
+				e.Registry.Register(dp)
+			}
+		case "ssh":
+			var sc sshprov.Config
+			if err := json.Unmarshal([]byte(h.ConfigJSON), &sc); err == nil && sc.Addr != "" {
+				sc.HostID = h.ID
+				sc.Name = h.Name
+				sp := sshprov.New(sc)
+				e.Registry.Register(sp)
+			}
+		}
+	}
+}
+
+// PairAndAddDaemon pairs with a remote sonar daemon using a 6-digit code, persists it, and fetches an initial snapshot.
+func (e *Engine) PairAndAddDaemon(ctx context.Context, displayName, endpoint, pairingCode string) (*remote.DaemonProvider, error) {
+	localName, _ := os.Hostname()
+	dc, err := remote.PairWithDaemon(ctx, endpoint, pairingCode, localName, e.Identity)
+	if err != nil {
+		return nil, err
+	}
+	if displayName != "" {
+		dc.Name = displayName
+	}
+	dp := remote.NewDaemonProvider(dc, e.Identity)
+	e.Registry.Register(dp)
+
+	cfgBytes, _ := json.Marshal(dc)
+	if err := e.Store.UpsertHost(ctx, store.HostRecord{
+		ID:          dc.HostID,
+		Name:        dc.Name,
+		Kind:        "daemon",
+		Endpoint:    dc.Endpoint,
+		Fingerprint: dc.Fingerprint,
+		LastSeenAt:  time.Now().Unix(),
+		ConfigJSON:  string(cfgBytes),
+	}); err != nil {
+		return nil, err
+	}
+
+	// Best-effort initial offline metadata snapshot.
+	_, _ = e.SyncHostSnapshot(ctx, dp.HostID())
+	return dp, nil
+}
+
+// AddSSHHost verifies connectivity to an SSH/SFTP server, registers it, and persists its configuration.
+func (e *Engine) AddSSHHost(ctx context.Context, cfg sshprov.Config) (*sshprov.Provider, error) {
+	sp := sshprov.New(cfg)
+	if err := sp.Connect(ctx); err != nil {
+		return nil, err
+	}
+	e.Registry.Register(sp)
+	savedCfg := sp.Config()
+	savedCfg.RootDir = sp.HomeDir()
+	cfgBytes, _ := json.Marshal(savedCfg)
+	if err := e.Store.UpsertHost(ctx, store.HostRecord{
+		ID:         string(sp.HostID()),
+		Name:       sp.DisplayName(),
+		Kind:       "ssh",
+		Endpoint:   savedCfg.Addr,
+		LastSeenAt: time.Now().Unix(),
+		ConfigJSON: string(cfgBytes),
+	}); err != nil {
+		return nil, err
+	}
+	return sp, nil
+}
+
+// SyncHostSnapshot pulls the gzipped metadata snapshot from a paired remote daemon for offline search.
+func (e *Engine) SyncHostSnapshot(ctx context.Context, hostID provider.HostID) (int, error) {
+	p, ok := e.Registry.Get(hostID)
+	if !ok {
+		return 0, fmt.Errorf("unknown host %s", hostID)
+	}
+	dp, ok := p.(*remote.DaemonProvider)
+	if !ok {
+		return 0, fmt.Errorf("host %s does not support metadata snapshots", hostID)
+	}
+	recs, err := dp.FetchSnapshot(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if err := e.Store.ReplaceHostSnapshot(ctx, string(hostID), recs); err != nil {
+		return 0, err
+	}
+	_ = e.Search.Reload(ctx)
+	return len(recs), nil
+}
+
+// RemoveHost disconnects and removes a remote host and its cached offline snapshot.
+func (e *Engine) RemoveHost(ctx context.Context, hostID provider.HostID) error {
+	if hostID == provider.LocalHostID {
+		return fmt.Errorf("cannot remove local host")
+	}
+	if p, ok := e.Registry.Get(hostID); ok {
+		if sp, ok := p.(*sshprov.Provider); ok {
+			_ = sp.Close()
+		}
+	}
+	e.Registry.Unregister(hostID)
+	if err := e.Store.DeleteHost(ctx, string(hostID)); err != nil {
+		return err
+	}
+	_ = e.Search.Reload(ctx)
+	return nil
 }
 
 func (e *Engine) SetOnIndexSync(fn func()) {
@@ -130,7 +273,7 @@ func (e *Engine) Close() error {
 	return nil
 }
 
-// DefaultStartDir returns the best initial directory (cwd if non-root, otherwise $HOME).
+// DefaultStartDir returns the best initial directory ($HOME if available).
 func DefaultStartDir() string {
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		return filepath.Clean(home)

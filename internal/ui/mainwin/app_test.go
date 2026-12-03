@@ -191,6 +191,13 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	if app.curTab().PathEditing {
 		t.Fatalf("expected Escape to exit PathEditing")
 	}
+
+	// Open Add Remote Host modal (v0.3)
+	app.openAddHostModal()
+	tt.Frame()
+	if !app.addHostOpen || !tt.HasText("Add Remote Host") {
+		t.Fatalf("expected Add Remote Host modal to render")
+	}
 }
 
 func TestRenderSnapshots(t *testing.T) {
@@ -287,6 +294,13 @@ func TestRenderSnapshots(t *testing.T) {
 	app.openAISettingsModal()
 	tt.Frame()
 	savePNG("ai-settings-dark.png")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// 6b. v0.3 Add Remote Host Modal (Daemon / SSH)
+	app.openAddHostModal()
+	tt.Frame()
+	savePNG("add-host-modal-dark.png")
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 

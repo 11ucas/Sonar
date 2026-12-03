@@ -1,0 +1,493 @@
+package daemon
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/search"
+	"github.com/11ucas/sonar/internal/store"
+)
+
+// PairRequest is sent by a client presenting a one-time 6-digit pairing code and its PEM certificate.
+type PairRequest struct {
+	Code       string `json:"code"`
+	ClientName string `json:"clientName"`
+	CertPEM    string `json:"certPem"`
+}
+
+// PairResponse returns daemon metadata and pinned certificate fingerprint after successful pairing.
+type PairResponse struct {
+	HostID      string `json:"hostId"`
+	Name        string `json:"name"`
+	HomeDir     string `json:"homeDir"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// InfoResponse describes a live daemon's capabilities and stats.
+type InfoResponse struct {
+	HostID       string                `json:"hostId"`
+	Name         string                `json:"name"`
+	HomeDir      string                `json:"homeDir"`
+	Fingerprint  string                `json:"fingerprint"`
+	IndexedCount int                   `json:"indexedCount"`
+	Capabilities provider.Capabilities `json:"capabilities"`
+}
+
+type pathOpReq struct {
+	Path    string `json:"path"`
+	OldPath string `json:"oldPath,omitempty"`
+	NewPath string `json:"newPath,omitempty"`
+	SrcPath string `json:"srcPath,omitempty"`
+	DstPath string `json:"dstPath,omitempty"`
+}
+
+// Server is the headless mTLS Sonar remote host daemon.
+type Server struct {
+	identity *Identity
+	trust    *PeerTrustStore
+	localFS  provider.FileProvider
+	store    *store.Store
+	search   *search.Engine
+	name     string
+
+	mu        sync.Mutex
+	pairCode  string
+	pairExpAt time.Time
+
+	addr   string
+	server *http.Server
+}
+
+type Options struct {
+	IdentityDir string
+	DisplayName string
+	LocalFS     provider.FileProvider
+	Store       *store.Store
+	Search      *search.Engine
+}
+
+func NewServer(opts Options) (*Server, error) {
+	if opts.LocalFS == nil || opts.Store == nil || opts.Search == nil {
+		return nil, errors.New("daemon requires LocalFS, Store, and Search")
+	}
+	id, err := LoadOrCreateIdentity(opts.IdentityDir)
+	if err != nil {
+		return nil, err
+	}
+	name := opts.DisplayName
+	if name == "" {
+		name, _ = os.Hostname()
+		if name == "" {
+			name = "sonar-daemon"
+		}
+	}
+	trustPath := ""
+	if opts.IdentityDir != "" {
+		trustPath = opts.IdentityDir + "/trusted_peers.json"
+	}
+	return &Server{
+		identity: id,
+		trust:    NewPeerTrustStore(trustPath),
+		localFS:  opts.LocalFS,
+		store:    opts.Store,
+		search:   opts.Search,
+		name:     name,
+	}, nil
+}
+
+func (s *Server) Identity() *Identity { return s.identity }
+func (s *Server) Addr() string        { return s.addr }
+
+// GeneratePairingCode creates a single-use 6-digit pairing code valid for ttl.
+func (s *Server) GeneratePairingCode(ttl time.Duration) (string, error) {
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	if err != nil {
+		return "", err
+	}
+	code := fmt.Sprintf("%06d", n.Int64())
+	s.mu.Lock()
+	s.pairCode = code
+	s.pairExpAt = time.Now().Add(ttl)
+	s.mu.Unlock()
+	return code, nil
+}
+
+// Start binds an mTLS TLS 1.3 listener on listenAddr (e.g. "0.0.0.0:9842" or "127.0.0.1:0").
+func (s *Server) Start(listenAddr string) error {
+	ln, err := net.Listen("tcp", listenAddr)
+	if err != nil {
+		return err
+	}
+	s.addr = ln.Addr().String()
+
+	tlsCfg := &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{s.identity.TLSCert},
+		// Request client certificate without failing TLS handshake so /v1/pair can run before trust is established.
+		// Every non-pairing route strictly enforces trusted client certificate verification in requirePeer().
+		ClientAuth: tls.RequestClientCert,
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/pair", s.handlePair)
+	mux.HandleFunc("/v1/info", s.requirePeer(s.handleInfo))
+	mux.HandleFunc("/v1/fs/list", s.requirePeer(s.handleListDir))
+	mux.HandleFunc("/v1/fs/stat", s.requirePeer(s.handleStat))
+	mux.HandleFunc("/v1/fs/read", s.requirePeer(s.handleRead))
+	mux.HandleFunc("/v1/fs/write", s.requirePeer(s.handleWrite))
+	mux.HandleFunc("/v1/fs/mkdir", s.requirePeer(s.handleMkdir))
+	mux.HandleFunc("/v1/fs/rename", s.requirePeer(s.handleRename))
+	mux.HandleFunc("/v1/fs/copy", s.requirePeer(s.handleCopy))
+	mux.HandleFunc("/v1/fs/trash", s.requirePeer(s.handleTrash))
+	mux.HandleFunc("/v1/fs/delete", s.requirePeer(s.handleDelete))
+	mux.HandleFunc("/v1/search", s.requirePeer(s.handleSearch))
+	mux.HandleFunc("/v1/snapshot", s.requirePeer(s.handleSnapshot))
+
+	s.server = &http.Server{
+		Handler:           mux,
+		TLSConfig:         tlsCfg,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	tlsLn := tls.NewListener(ln, tlsCfg)
+	go func() {
+		_ = s.server.Serve(tlsLn)
+	}()
+	return nil
+}
+
+func (s *Server) Close() error {
+	if s.server == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return s.server.Shutdown(ctx)
+}
+
+func (s *Server) requirePeer(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+			http.Error(w, "mTLS client certificate required", http.StatusUnauthorized)
+			return
+		}
+		fp := CertFingerprint(r.TLS.PeerCertificates[0].Raw)
+		if !s.trust.IsTrusted(fp) {
+			http.Error(w, "untrusted peer certificate", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req PairRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	s.mu.Lock()
+	activeCode := s.pairCode
+	exp := s.pairExpAt
+	valid := activeCode != "" && time.Now().Before(exp) &&
+		subtle.ConstantTimeCompare([]byte(strings.TrimSpace(req.Code)), []byte(activeCode)) == 1
+	if valid {
+		s.pairCode = "" // single-use
+	}
+	s.mu.Unlock()
+
+	if !valid {
+		http.Error(w, "invalid or expired pairing code", http.StatusForbidden)
+		return
+	}
+
+	var clientFP string
+	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+		clientFP = CertFingerprint(r.TLS.PeerCertificates[0].Raw)
+	} else if req.CertPEM != "" {
+		fp, err := ParseCertFingerprint([]byte(req.CertPEM))
+		if err != nil {
+			http.Error(w, "invalid client certificate PEM", http.StatusBadRequest)
+			return
+		}
+		clientFP = fp
+	} else {
+		http.Error(w, "client certificate missing", http.StatusBadRequest)
+		return
+	}
+
+	peerName := strings.TrimSpace(req.ClientName)
+	if peerName == "" {
+		peerName = "peer-" + clientFP[:8]
+	}
+	if err := s.trust.Trust(clientFP, peerName); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(PairResponse{
+		HostID:      s.identity.ShortID,
+		Name:        s.name,
+		HomeDir:     s.localFS.HomeDir(),
+		Fingerprint: s.identity.Fingerprint,
+	})
+}
+
+func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(InfoResponse{
+		HostID:       s.identity.ShortID,
+		Name:         s.name,
+		HomeDir:      s.localFS.HomeDir(),
+		Fingerprint:  s.identity.Fingerprint,
+		IndexedCount: s.store.TotalFiles(r.Context(), string(provider.LocalHostID)),
+		Capabilities: s.localFS.Capabilities(),
+	})
+}
+
+func (s *Server) handleListDir(w http.ResponseWriter, r *http.Request) {
+	dir := r.URL.Query().Get("path")
+	if dir == "" {
+		dir = s.localFS.HomeDir()
+	}
+	entries, err := s.localFS.ListDir(r.Context(), dir)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	for i := range entries {
+		entries[i].HostID = provider.HostID(s.identity.ShortID)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(entries)
+}
+
+func (s *Server) handleStat(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Query().Get("path")
+	ent, err := s.localFS.Stat(r.Context(), p)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	ent.HostID = provider.HostID(s.identity.ShortID)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(ent)
+}
+
+func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Query().Get("path")
+	var rng provider.ReadRange
+	rangeHdr := r.Header.Get("Range")
+	hasRange := false
+	var start, end int64
+	if strings.HasPrefix(rangeHdr, "bytes=") {
+		parts := strings.SplitN(strings.TrimPrefix(rangeHdr, "bytes="), "-", 2)
+		if len(parts) == 2 {
+			if st, err := strconv.ParseInt(parts[0], 10, 64); err == nil && st >= 0 {
+				start = st
+				hasRange = true
+				rng.Offset = start
+				if parts[1] != "" {
+					if en, err := strconv.ParseInt(parts[1], 10, 64); err == nil && en >= start {
+						end = en
+						rng.Length = end - start + 1
+					}
+				}
+			}
+		}
+	}
+
+	rc, totalSize, err := s.localFS.OpenRead(r.Context(), p, rng)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	defer rc.Close()
+
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("X-Sonar-Total-Size", strconv.FormatInt(totalSize, 10))
+
+	if hasRange && totalSize > 0 {
+		if start >= totalSize {
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", totalSize))
+			http.Error(w, "range not satisfiable", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		if end == 0 || end >= totalSize {
+			end = totalSize - 1
+		}
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, totalSize))
+		w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = io.CopyN(w, rc, end-start+1)
+		return
+	}
+	_, _ = io.Copy(w, rc)
+}
+
+func (s *Server) handleWrite(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	p := r.URL.Query().Get("path")
+	var expectedMod time.Time
+	if msStr := r.Header.Get("X-Sonar-Expected-Mtime"); msStr != "" {
+		if ms, err := strconv.ParseInt(msStr, 10, 64); err == nil && ms > 0 {
+			expectedMod = time.UnixMilli(ms)
+		}
+	}
+	if err := s.localFS.WriteFile(r.Context(), p, r.Body, expectedMod); err != nil {
+		if errors.Is(err, provider.ErrConflict) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleMkdir(w http.ResponseWriter, r *http.Request) {
+	var req pathOpReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := s.localFS.Mkdir(r.Context(), req.Path); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleRename(w http.ResponseWriter, r *http.Request) {
+	var req pathOpReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := s.localFS.Rename(r.Context(), req.OldPath, req.NewPath); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleCopy(w http.ResponseWriter, r *http.Request) {
+	var req pathOpReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := s.localFS.Copy(r.Context(), req.SrcPath, req.DstPath); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleTrash(w http.ResponseWriter, r *http.Request) {
+	var req pathOpReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	trashed, err := s.localFS.MoveToTrash(r.Context(), req.Path)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"trashedPath": trashed})
+}
+
+func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
+	var req pathOpReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := s.localFS.DeletePermanent(r.Context(), req.Path); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	limit := 20
+	if lStr := r.URL.Query().Get("limit"); lStr != "" {
+		if n, err := strconv.Atoi(lStr); err == nil && n > 0 && n <= 100 {
+			limit = n
+		}
+	}
+	hits := s.search.SearchLocalOnly(r.Context(), q, limit)
+	out := make([]provider.RemoteSearchHit, 0, len(hits))
+	for _, h := range hits {
+		out = append(out, provider.RemoteSearchHit{
+			HostID:       provider.HostID(s.identity.ShortID),
+			Path:         h.Path,
+			DisplayPath:  h.DisplayPath,
+			Name:         h.Name,
+			IsDir:        h.IsDir,
+			Size:         h.Size,
+			CategoryID:   h.CategoryID,
+			Tags:         h.Tags,
+			Snippet:      h.Snippet,
+			Score:        h.Score,
+			MatchIndices: h.MatchIndices,
+		})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
+	recs, err := s.store.LoadAllPaths(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	// Strip hostID so client binds it cleanly under the paired daemon's HostID.
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	if err := json.NewEncoder(gz).Encode(recs); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := gz.Close(); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Encoding", "gzip")
+	_, _ = w.Write(buf.Bytes())
+}

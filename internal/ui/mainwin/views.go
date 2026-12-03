@@ -63,16 +63,46 @@ func (a *App) viewSidebar(c *ui.Context) {
 					}
 				}
 
-				// DEVICES (local + future remote hosts)
-				a.sidebarSectionLabel(c, "Devices")
+				// DEVICES (local + paired remote daemons + SSH servers)
+				ui.Row(c).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "Devices").FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted).Grow(1)
+					addBtn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer).Tooltip("Add Remote Host (Daemon / SSH)").Children(func() {
+						ui.Icon(c, theme.IconPlus).Size(12, 12).TextColor(a.palette.TextMuted)
+					})
+					if addBtn.Clicked() {
+						a.openAddHostModal()
+					}
+				})
 				for _, h := range a.eng.Registry.Hosts() {
+					host := h
 					dotColor := p.TextMuted
-					if h.Online {
+					if host.Online {
 						dotColor = p.AccentSuccess
 					}
-					active := t.HostID == h.ID && t.CategoryID == "" && t.Dir == a.homeDir
-					if a.sidebarRow(c, theme.IconDevice, p.IconCyan, h.Name, 0, active, dotColor).Clicked() {
-						a.navigateTo(t, h.ID, a.homeDir, "")
+					targetHome := host.HomeDir
+					if targetHome == "" {
+						targetHome = a.homeDir
+					}
+					active := t.HostID == host.ID && t.CategoryID == ""
+					row := a.sidebarRow(c, theme.IconDevice, p.IconCyan, host.Name, 0, active, dotColor)
+					if row.Clicked() {
+						a.navigateTo(t, host.ID, targetHome, "")
+					}
+					if host.ID != provider.LocalHostID {
+						row.ContextMenu(func(m *ui.Menu) {
+							if m.Item("Browse Home").Chosen() {
+								a.navigateTo(t, host.ID, targetHome, "")
+							}
+							if host.Kind == "daemon" {
+								if m.Item("Sync Offline Snapshot").Chosen() {
+									a.syncRemoteSnapshotAsync(host.ID, host.Name)
+								}
+							}
+							m.Separator()
+							if m.Item("Remove Host").Danger().Chosen() {
+								a.removeRemoteHost(host.ID, host.Name)
+							}
+						})
 					}
 				}
 

@@ -878,6 +878,135 @@ func (s *Store) SearchContent(ctx context.Context, query string, limit int) ([]C
 	return hits, rows.Err()
 }
 
+// HostRecord mirrors a row in the `hosts` table for persisted remote daemons and SSH servers.
+type HostRecord struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"` // "daemon" | "ssh"
+	Endpoint    string `json:"endpoint"`
+	Fingerprint string `json:"fingerprint"`
+	LastSeenAt  int64  `json:"lastSeenAt"`
+	ConfigJSON  string `json:"configJson"`
+}
+
+// UpsertHost saves or updates a remote host configuration.
+func (s *Store) UpsertHost(ctx context.Context, h HostRecord) error {
+	if h.ConfigJSON == "" {
+		h.ConfigJSON = "{}"
+	}
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO hosts(id, name, kind, endpoint, fingerprint, last_seen_at, config_json)
+		VALUES(?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			name = excluded.name,
+			kind = excluded.kind,
+			endpoint = excluded.endpoint,
+			fingerprint = excluded.fingerprint,
+			last_seen_at = excluded.last_seen_at,
+			config_json = excluded.config_json
+	`, h.ID, h.Name, h.Kind, h.Endpoint, h.Fingerprint, h.LastSeenAt, h.ConfigJSON)
+	return err
+}
+
+// ListHosts returns all persisted remote hosts.
+func (s *Store) ListHosts(ctx context.Context) ([]HostRecord, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, kind, endpoint, fingerprint, last_seen_at, config_json FROM hosts ORDER BY name ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []HostRecord
+	for rows.Next() {
+		var h HostRecord
+		if err := rows.Scan(&h.ID, &h.Name, &h.Kind, &h.Endpoint, &h.Fingerprint, &h.LastSeenAt, &h.ConfigJSON); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// DeleteHost removes a remote host and its cached offline metadata snapshot.
+func (s *Store) DeleteHost(ctx context.Context, hostID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM files WHERE host_id = ?`, hostID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM content_fts WHERE host_id = ?`, hostID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM hosts WHERE id = ?`, hostID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ReplaceHostSnapshot replaces the cached offline metadata snapshot for a remote host in one transaction.
+func (s *Store) ReplaceHostSnapshot(ctx context.Context, hostID string, records []FileRecord) error {
+	if hostID == "" || hostID == "local" {
+		return fmt.Errorf("refusing to replace snapshot for host %q", hostID)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM files WHERE host_id = ?`, hostID); err != nil {
+		return err
+	}
+	fileStmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO files(host_id, path, parent_path, name, ext, is_dir, size, mtime_ns, mime_type, content_hash, indexed_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)
+		RETURNING id
+	`)
+	if err != nil {
+		return err
+	}
+	defer fileStmt.Close()
+
+	aiStmt, err := tx.PrepareContext(ctx, `
+		INSERT OR REPLACE INTO file_ai_meta(file_id, category_id, summary, source, confidence, is_locked, classified_at)
+		VALUES(?, ?, ?, 'snapshot', 0.9, 0, ?)
+	`)
+	if err != nil {
+		return err
+	}
+	defer aiStmt.Close()
+
+	tagStmt, err := tx.PrepareContext(ctx, `INSERT OR IGNORE INTO file_tags(file_id, tag) VALUES(?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer tagStmt.Close()
+
+	now := time.Now().Unix()
+	for _, r := range records {
+		isDir := 0
+		if r.IsDir {
+			isDir = 1
+		}
+		var fid int64
+		if err := fileStmt.QueryRowContext(ctx, hostID, r.Path, r.ParentPath, r.Name, r.Ext, isDir, r.Size, r.ModTimeNs, r.MimeType, now).Scan(&fid); err != nil {
+			return err
+		}
+		if r.CategoryID != "" {
+			_, _ = aiStmt.ExecContext(ctx, fid, r.CategoryID, r.Summary, now)
+		}
+		for _, tag := range r.Tags {
+			if tag != "" {
+				_, _ = tagStmt.ExecContext(ctx, fid, tag)
+			}
+		}
+	}
+	_, _ = tx.ExecContext(ctx, `UPDATE hosts SET last_seen_at = ? WHERE id = ?`, now, hostID)
+	return tx.Commit()
+}
+
 // TotalFiles returns the count of indexed entries for a host.
 func (s *Store) TotalFiles(ctx context.Context, hostID string) int {
 	var n int

@@ -164,6 +164,19 @@ type App struct {
 	aiCfgDraft       config.AIConfig
 	aiNeverUploadCSV string
 
+	// v0.3 Add Remote Host modal state
+	addHostOpen     bool
+	addHostKind     string // "daemon" | "ssh"
+	addHostName     string
+	addHostEndpoint string
+	addHostCode     string
+	addHostSSHUser  string
+	addHostSSHKey   string
+	addHostSSHPass  string
+	addHostSSHRoot  string
+	addHostErr      string
+	addHostBusy     bool
+
 	// Inline status bar feedback
 	statusNote string
 }
@@ -739,7 +752,17 @@ func (a *App) pasteClipboard(t *Tab) {
 	}
 	cb := a.clipboard
 	if cb.HostID != t.HostID {
-		a.statusNote = "Cross-host paste will be supported in v0.3"
+		dstPath := filepath.Join(t.Dir, filepath.Base(cb.Path))
+		if err := a.eng.FileOps.CrossHostCopy(context.Background(), cb.HostID, cb.Path, t.HostID, dstPath); err != nil {
+			a.statusNote = "Cross-host transfer failed: " + err.Error()
+			return
+		}
+		if cb.IsCut {
+			_ = a.eng.FileOps.Trash(context.Background(), cb.HostID, cb.Path)
+			a.clipboard = nil
+		}
+		a.statusNote = fmt.Sprintf("Transferred %s to @%s", filepath.Base(dstPath), t.HostID)
+		a.reloadVisibleTabs()
 		return
 	}
 	dstPath := uniqueTargetPath(t.Dir, filepath.Base(cb.Path))
@@ -847,6 +870,13 @@ func (a *App) View(c *ui.Context) {
 			a.viewAISettingsModal(c)
 		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
 	}
+
+	// Add Remote Host Modal (v0.3)
+	if a.addHostOpen {
+		ui.Modal(c, &a.addHostOpen, func() {
+			a.viewAddHostModal(c)
+		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
+	}
 }
 
 func (a *App) handleShortcuts(c *ui.Context) {
@@ -857,7 +887,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if a.organizeOpen || a.aiSettingsOpen {
+	if a.organizeOpen || a.aiSettingsOpen || a.addHostOpen {
 		return
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {

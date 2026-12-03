@@ -1,0 +1,353 @@
+package remote
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/11ucas/sonar/internal/daemon"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/store"
+)
+
+// DaemonConfig stores persisted connection parameters for a paired Sonar daemon.
+type DaemonConfig struct {
+	HostID      string `json:"hostId"`
+	Name        string `json:"name"`
+	Endpoint    string `json:"endpoint"`    // e.g. "192.168.1.20:9842" or "https://192.168.1.20:9842"
+	Fingerprint string `json:"fingerprint"` // pinned SHA-256 hex digest
+	HomeDir     string `json:"homeDir"`
+}
+
+// PairWithDaemon performs a one-time 6-digit code pairing handshake against a remote Sonar daemon
+// and returns the pinned DaemonConfig ready to persist and connect.
+func PairWithDaemon(ctx context.Context, endpoint, pairingCode, clientName string, localID *daemon.Identity) (DaemonConfig, error) {
+	baseURL := normalizeEndpoint(endpoint)
+	httpClient := &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				MinVersion:         tls.VersionTLS13,
+				Certificates:       []tls.Certificate{localID.TLSCert},
+				InsecureSkipVerify: true, // Pairing captures and pins the server's cert fingerprint on first contact.
+			},
+		},
+	}
+
+	payload, _ := json.Marshal(daemon.PairRequest{
+		Code:       strings.TrimSpace(pairingCode),
+		ClientName: clientName,
+		CertPEM:    string(localID.CertPEM),
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1/pair", bytes.NewReader(payload))
+	if err != nil {
+		return DaemonConfig{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return DaemonConfig{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return DaemonConfig{}, fmt.Errorf("pair failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+
+	var pr daemon.PairResponse
+	if err := json.NewDecoder(resp.Body).Decode(&pr); err != nil {
+		return DaemonConfig{}, err
+	}
+	// Verify server certificate matches the fingerprint claimed in PairResponse!
+	if resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
+		actualFP := daemon.CertFingerprint(resp.TLS.PeerCertificates[0].Raw)
+		if actualFP != strings.ToLower(pr.Fingerprint) {
+			return DaemonConfig{}, errors.New("server TLS certificate fingerprint mismatch during pairing")
+		}
+	}
+
+	return DaemonConfig{
+		HostID:      pr.HostID,
+		Name:        pr.Name,
+		Endpoint:    baseURL,
+		Fingerprint: strings.ToLower(pr.Fingerprint),
+		HomeDir:     pr.HomeDir,
+	}, nil
+}
+
+// DaemonProvider connects to a paired remote Sonar daemon over mTLS with pinned certificate verification.
+// Implements both provider.FileProvider and provider.SearchProvider.
+type DaemonProvider struct {
+	cfg    DaemonConfig
+	client *http.Client
+	online atomic.Bool
+}
+
+func NewDaemonProvider(cfg DaemonConfig, localID *daemon.Identity) *DaemonProvider {
+	cfg.Endpoint = normalizeEndpoint(cfg.Endpoint)
+	transport := &http.Transport{
+		TLSClientConfig: &tls.Config{
+			MinVersion:            tls.VersionTLS13,
+			Certificates:          []tls.Certificate{localID.TLSCert},
+			InsecureSkipVerify:    true, // Verified strictly by VerifyPinnedCert below (decentralized mTLS without central CA).
+			VerifyPeerCertificate: daemon.VerifyPinnedCert(cfg.Fingerprint),
+		},
+		MaxIdleConnsPerHost: 8,
+	}
+	dp := &DaemonProvider{
+		cfg: cfg,
+		client: &http.Client{
+			Transport: transport,
+			Timeout:   20 * time.Second,
+		},
+	}
+	dp.online.Store(true)
+	return dp
+}
+
+func (p *DaemonProvider) HostID() provider.HostID { return provider.HostID(p.cfg.HostID) }
+func (p *DaemonProvider) DisplayName() string     { return p.cfg.Name }
+func (p *DaemonProvider) Kind() string            { return "daemon" }
+func (p *DaemonProvider) HomeDir() string         { return p.cfg.HomeDir }
+func (p *DaemonProvider) Online() bool            { return p.online.Load() }
+func (p *DaemonProvider) Config() DaemonConfig    { return p.cfg }
+
+func (p *DaemonProvider) Capabilities() provider.Capabilities {
+	return provider.Capabilities{
+		Readable:  true,
+		Writable:  true,
+		Indexed:   true,
+		AISearch:  true,
+		Watchable: false,
+	}
+}
+
+// Ping checks connectivity and refreshes home/online state.
+func (p *DaemonProvider) Ping(ctx context.Context) (daemon.InfoResponse, error) {
+	var info daemon.InfoResponse
+	if err := p.getJSON(ctx, "/v1/info", &info); err != nil {
+		p.online.Store(false)
+		return daemon.InfoResponse{}, err
+	}
+	p.online.Store(true)
+	if info.HomeDir != "" {
+		p.cfg.HomeDir = info.HomeDir
+	}
+	return info, nil
+}
+
+func (p *DaemonProvider) ListDir(ctx context.Context, path string) ([]provider.Entry, error) {
+	var entries []provider.Entry
+	err := p.getJSON(ctx, "/v1/fs/list?path="+url.QueryEscape(path), &entries)
+	if err != nil {
+		return nil, err
+	}
+	for i := range entries {
+		entries[i].HostID = p.HostID()
+	}
+	return entries, nil
+}
+
+func (p *DaemonProvider) Stat(ctx context.Context, path string) (provider.Entry, error) {
+	var ent provider.Entry
+	if err := p.getJSON(ctx, "/v1/fs/stat?path="+url.QueryEscape(path), &ent); err != nil {
+		return provider.Entry{}, err
+	}
+	ent.HostID = p.HostID()
+	return ent, nil
+}
+
+func (p *DaemonProvider) OpenRead(ctx context.Context, path string, r provider.ReadRange) (io.ReadCloser, int64, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.cfg.Endpoint+"/v1/fs/read?path="+url.QueryEscape(path), nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	if r.Offset > 0 || r.Length > 0 {
+		if r.Length > 0 {
+			req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", r.Offset, r.Offset+r.Length-1))
+		} else {
+			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", r.Offset))
+		}
+	}
+	resp, err := p.client.Do(req)
+	if err != nil {
+		p.online.Store(false)
+		return nil, 0, err
+	}
+	p.online.Store(true)
+	if resp.StatusCode >= 400 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		resp.Body.Close()
+		return nil, 0, fmt.Errorf("remote read (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	total, _ := strconv.ParseInt(resp.Header.Get("X-Sonar-Total-Size"), 10, 64)
+	return resp.Body, total, nil
+}
+
+func (p *DaemonProvider) WriteFile(ctx context.Context, path string, r io.Reader, expectedModTime time.Time) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.Endpoint+"/v1/fs/write?path="+url.QueryEscape(path), r)
+	if err != nil {
+		return err
+	}
+	if !expectedModTime.IsZero() {
+		req.Header.Set("X-Sonar-Expected-Mtime", strconv.FormatInt(expectedModTime.UnixMilli(), 10))
+	}
+	resp, err := p.client.Do(req)
+	if err != nil {
+		p.online.Store(false)
+		return err
+	}
+	defer resp.Body.Close()
+	p.online.Store(true)
+	if resp.StatusCode == http.StatusConflict {
+		return provider.ErrConflict
+	}
+	if resp.StatusCode >= 400 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("remote write (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	return nil
+}
+
+func (p *DaemonProvider) Mkdir(ctx context.Context, path string) error {
+	return p.postJSON(ctx, "/v1/fs/mkdir", map[string]string{"path": path}, nil)
+}
+
+func (p *DaemonProvider) Rename(ctx context.Context, oldPath, newPath string) error {
+	return p.postJSON(ctx, "/v1/fs/rename", map[string]string{"oldPath": oldPath, "newPath": newPath}, nil)
+}
+
+func (p *DaemonProvider) Copy(ctx context.Context, srcPath, dstPath string) error {
+	return p.postJSON(ctx, "/v1/fs/copy", map[string]string{"srcPath": srcPath, "dstPath": dstPath}, nil)
+}
+
+func (p *DaemonProvider) MoveToTrash(ctx context.Context, path string) (string, error) {
+	var resp struct {
+		TrashedPath string `json:"trashedPath"`
+	}
+	if err := p.postJSON(ctx, "/v1/fs/trash", map[string]string{"path": path}, &resp); err != nil {
+		return "", err
+	}
+	return resp.TrashedPath, nil
+}
+
+func (p *DaemonProvider) DeletePermanent(ctx context.Context, path string) error {
+	return p.postJSON(ctx, "/v1/fs/delete", map[string]string{"path": path}, nil)
+}
+
+// RemoteSearch executes a live federated search query on the remote daemon.
+func (p *DaemonProvider) RemoteSearch(ctx context.Context, query string, limit int) ([]provider.RemoteSearchHit, error) {
+	var hits []provider.RemoteSearchHit
+	endpoint := fmt.Sprintf("/v1/search?q=%s&limit=%d", url.QueryEscape(query), limit)
+	if err := p.getJSON(ctx, endpoint, &hits); err != nil {
+		return nil, err
+	}
+	for i := range hits {
+		hits[i].HostID = p.HostID()
+	}
+	return hits, nil
+}
+
+// FetchSnapshot downloads the gzipped metadata snapshot from the remote daemon for offline caching.
+func (p *DaemonProvider) FetchSnapshot(ctx context.Context) ([]store.FileRecord, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.cfg.Endpoint+"/v1/snapshot", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, err := p.client.Do(req)
+	if err != nil {
+		p.online.Store(false)
+		return nil, err
+	}
+	defer resp.Body.Close()
+	p.online.Store(true)
+	if resp.StatusCode >= 400 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, fmt.Errorf("snapshot (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+
+	var rd io.Reader = resp.Body
+	if strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+		gr, err := gzip.NewReader(resp.Body)
+		if err != nil {
+			return nil, err
+		}
+		defer gr.Close()
+		rd = gr
+	}
+	var recs []store.FileRecord
+	if err := json.NewDecoder(rd).Decode(&recs); err != nil {
+		return nil, err
+	}
+	return recs, nil
+}
+
+func (p *DaemonProvider) getJSON(ctx context.Context, pathAndQuery string, dst any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.cfg.Endpoint+pathAndQuery, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := p.client.Do(req)
+	if err != nil {
+		p.online.Store(false)
+		return err
+	}
+	defer resp.Body.Close()
+	p.online.Store(true)
+	if resp.StatusCode >= 400 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("remote HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	if dst != nil {
+		return json.NewDecoder(resp.Body).Decode(dst)
+	}
+	return nil
+}
+
+func (p *DaemonProvider) postJSON(ctx context.Context, path string, body any, dst any) error {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.Endpoint+path, bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := p.client.Do(req)
+	if err != nil {
+		p.online.Store(false)
+		return err
+	}
+	defer resp.Body.Close()
+	p.online.Store(true)
+	if resp.StatusCode >= 400 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("remote HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	if dst != nil {
+		return json.NewDecoder(resp.Body).Decode(dst)
+	}
+	return nil
+}
+
+func normalizeEndpoint(raw string) string {
+	s := strings.TrimSpace(raw)
+	if !strings.HasPrefix(s, "https://") && !strings.HasPrefix(s, "http://") {
+		s = "https://" + s
+	}
+	return strings.TrimRight(s, "/")
+}

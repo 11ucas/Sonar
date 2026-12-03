@@ -44,6 +44,21 @@ func (p *Provider) DisplayName() string {
 	return p.displayName
 }
 
+func (p *Provider) Kind() string {
+	return "local"
+}
+
+func (p *Provider) HomeDir() string {
+	if h, err := os.UserHomeDir(); err == nil && h != "" {
+		return filepath.Clean(h)
+	}
+	return "/"
+}
+
+func (p *Provider) Online() bool {
+	return true
+}
+
 func (p *Provider) Capabilities() provider.Capabilities {
 	return provider.Capabilities{
 		Readable:  true,

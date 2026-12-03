@@ -110,6 +110,61 @@ func (m *Manager) Copy(ctx context.Context, hostID provider.HostID, srcPath, dst
 	return nil
 }
 
+// CrossHostCopy streams a file or directory recursively between any two registered hosts
+// (e.g. local <-> remote daemon <-> SSH server).
+func (m *Manager) CrossHostCopy(ctx context.Context, srcHost provider.HostID, srcPath string, dstHost provider.HostID, dstPath string) error {
+	if srcHost == dstHost {
+		return m.Copy(ctx, srcHost, srcPath, dstPath)
+	}
+	sp, ok := m.reg.Get(srcHost)
+	if !ok {
+		return fmt.Errorf("unknown source host: %s", srcHost)
+	}
+	dp, ok := m.reg.Get(dstHost)
+	if !ok {
+		return fmt.Errorf("unknown destination host: %s", dstHost)
+	}
+	if err := streamCopyRecursive(ctx, sp, srcPath, dp, dstPath); err != nil {
+		return err
+	}
+	m.pushUndo(undoItem{
+		kind:   opCopy,
+		hostID: dstHost,
+		src:    srcPath,
+		dst:    dstPath,
+		label:  fmt.Sprintf("Transfer %s -> @%s", filepath.Base(srcPath), dstHost),
+	})
+	return nil
+}
+
+func streamCopyRecursive(ctx context.Context, sp provider.FileProvider, srcPath string, dp provider.FileProvider, dstPath string) error {
+	st, err := sp.Stat(ctx, srcPath)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir {
+		rc, _, err := sp.OpenRead(ctx, srcPath, provider.ReadRange{})
+		if err != nil {
+			return err
+		}
+		defer rc.Close()
+		return dp.WriteFile(ctx, dstPath, rc, time.Time{})
+	}
+	if err := dp.Mkdir(ctx, dstPath); err != nil {
+		return err
+	}
+	children, err := sp.ListDir(ctx, srcPath)
+	if err != nil {
+		return err
+	}
+	for _, ch := range children {
+		if err := streamCopyRecursive(ctx, sp, ch.Path, dp, filepath.Join(dstPath, ch.Name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (m *Manager) Mkdir(ctx context.Context, hostID provider.HostID, dirPath string) error {
 	p, ok := m.reg.Get(hostID)
 	if !ok {

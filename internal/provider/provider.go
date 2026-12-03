@@ -18,11 +18,11 @@ var ErrConflict = errors.New("provider: file modified externally")
 
 // Capabilities describes which operations a provider supports.
 type Capabilities struct {
-	Readable  bool
-	Writable  bool
-	Indexed   bool
-	AISearch  bool
-	Watchable bool
+	Readable  bool `json:"readable"`
+	Writable  bool `json:"writable"`
+	Indexed   bool `json:"indexed"`
+	AISearch  bool `json:"aiSearch"`
+	Watchable bool `json:"watchable"`
 }
 
 // Entry represents a file or directory on any host.
@@ -47,10 +47,28 @@ type ReadRange struct {
 	Length int64 // <= 0 reads to EOF
 }
 
+// RemoteSearchHit represents a search match returned by a remote SearchProvider.
+type RemoteSearchHit struct {
+	HostID       HostID   `json:"hostId"`
+	Path         string   `json:"path"`
+	DisplayPath  string   `json:"displayPath"`
+	Name         string   `json:"name"`
+	IsDir        bool     `json:"isDir"`
+	Size         int64    `json:"size"`
+	CategoryID   string   `json:"categoryId,omitempty"`
+	Tags         []string `json:"tags,omitempty"`
+	Snippet      string   `json:"snippet,omitempty"`
+	Score        float64  `json:"score"`
+	MatchIndices []int    `json:"matchIndices,omitempty"`
+}
+
 // FileProvider abstracts file operations across local, daemon, and SSH hosts.
 type FileProvider interface {
 	HostID() HostID
 	DisplayName() string
+	Kind() string // "local" | "daemon" | "ssh"
+	HomeDir() string
+	Online() bool
 	Capabilities() Capabilities
 
 	ListDir(ctx context.Context, path string) ([]Entry, error)
@@ -65,16 +83,25 @@ type FileProvider interface {
 	DeletePermanent(ctx context.Context, path string) error
 }
 
+// SearchProvider is optionally implemented by providers supporting live server-side federated search.
+type SearchProvider interface {
+	HostID() HostID
+	DisplayName() string
+	Online() bool
+	RemoteSearch(ctx context.Context, query string, limit int) ([]RemoteSearchHit, error)
+}
+
 // HostInfo describes a registered host for UI display.
 type HostInfo struct {
 	ID           HostID
 	Name         string
 	Kind         string // "local" | "daemon" | "ssh"
+	HomeDir      string
 	Online       bool
 	Capabilities Capabilities
 }
 
-// Registry manages all active FileProviders (local + future remote hosts).
+// Registry manages all active FileProviders (local + remote daemons + SSH servers).
 type Registry struct {
 	mu        sync.RWMutex
 	providers map[HostID]FileProvider
@@ -97,6 +124,22 @@ func (r *Registry) Register(p FileProvider) {
 	r.providers[id] = p
 }
 
+func (r *Registry) Unregister(id HostID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if id == LocalHostID {
+		return
+	}
+	delete(r.providers, id)
+	filtered := r.order[:0]
+	for _, oid := range r.order {
+		if oid != id {
+			filtered = append(filtered, oid)
+		}
+	}
+	r.order = filtered
+}
+
 func (r *Registry) Get(id HostID) (FileProvider, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -109,21 +152,30 @@ func (r *Registry) Local() FileProvider {
 	return p
 }
 
+func (r *Registry) SearchProviders() []SearchProvider {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []SearchProvider
+	for _, id := range r.order {
+		if sp, ok := r.providers[id].(SearchProvider); ok {
+			out = append(out, sp)
+		}
+	}
+	return out
+}
+
 func (r *Registry) Hosts() []HostInfo {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	out := make([]HostInfo, 0, len(r.order))
 	for _, id := range r.order {
 		p := r.providers[id]
-		kind := "remote"
-		if id == LocalHostID {
-			kind = "local"
-		}
 		out = append(out, HostInfo{
 			ID:           id,
 			Name:         p.DisplayName(),
-			Kind:         kind,
-			Online:       true,
+			Kind:         p.Kind(),
+			HomeDir:      p.HomeDir(),
+			Online:       p.Online(),
 			Capabilities: p.Capabilities(),
 		})
 	}

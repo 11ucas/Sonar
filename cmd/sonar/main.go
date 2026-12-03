@@ -3,20 +3,26 @@ package main
 import (
 	"bytes"
 	"context"
+	"flag"
 	"fmt"
 	"image/color"
 	"image/png"
 	"log"
 	"os"
+	"os/signal"
+	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
-	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/mainwin"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 func main() {
@@ -43,7 +49,7 @@ func main() {
 			runCLIOrganize(target)
 			return
 		case "daemon":
-			fmt.Println("sonar daemon mode is scheduled for v0.3 (see docs/architecture.md)")
+			runDaemon(os.Args[2:])
 			return
 		case "-h", "--help", "help":
 			printUsage()
@@ -223,14 +229,58 @@ func runCLIOrganize(dir string) {
 	}
 }
 
+func runDaemon(args []string) {
+	fs := flag.NewFlagSet("daemon", flag.ExitOnError)
+	listen := fs.String("listen", "0.0.0.0:9842", "TLS listen address")
+	name := fs.String("name", "", "display name advertised to paired clients")
+	pair := fs.Bool("pair", true, "generate and print a one-time 6-digit pairing code on startup")
+	_ = fs.Parse(args)
+
+	cfg, _ := config.Load()
+	eng, err := engine.New(cfg, engine.Options{})
+	if err != nil {
+		log.Fatalf("failed to start sonar engine: %v", err)
+	}
+	defer eng.Close()
+
+	srv, err := daemon.NewServer(daemon.Options{
+		IdentityDir: filepath.Join(config.ConfigDir(), "identity"),
+		DisplayName: *name,
+		LocalFS:     eng.Registry.Local(),
+		Store:       eng.Store,
+		Search:      eng.Search,
+	})
+	if err != nil {
+		log.Fatalf("failed to initialize daemon: %v", err)
+	}
+	if err := srv.Start(*listen); err != nil {
+		log.Fatalf("failed to bind mTLS listener on %s: %v", *listen, err)
+	}
+	defer srv.Close()
+
+	fmt.Printf("Sonar Daemon listening on https://%s (TLS 1.3 mTLS)\n", srv.Addr())
+	fmt.Printf("Device ID:   %s\n", srv.Identity().ShortID)
+	fmt.Printf("Fingerprint: %s\n", srv.Identity().Fingerprint)
+	if *pair {
+		if code, err := srv.GeneratePairingCode(10 * time.Minute); err == nil {
+			fmt.Printf("Pairing Code (valid 10m, single-use): %s\n", code)
+		}
+	}
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	<-sigCh
+	fmt.Println("\nShutting down Sonar daemon...")
+}
+
 func printUsage() {
 	fmt.Println(`Sonar — Cross-platform monochrome file manager (Go + MyGo)
 
 Usage:
-  sonar [dir]         Launch the desktop GUI (optional initial directory)
-  sonar index         Run a one-shot local path index scan
-  sonar search <q>    Fuzzy search indexed paths (supports /, #, ?, @ prefixes)
-  sonar classify [d]  Extract content into FTS5 and run rule/AI classification
-  sonar organize <d>  Preview non-destructive folder organize plan (dry-run)
-  sonar daemon        (v0.3) Run headless remote host daemon`)
+  sonar [dir]                Launch the desktop GUI (optional initial directory)
+  sonar index                Run a one-shot local path index scan
+  sonar search <q>           Fuzzy search indexed paths (supports /, #, ?, @ prefixes)
+  sonar classify [dir]       Extract content into FTS5 and run rule/AI classification
+  sonar organize <dir>       Preview non-destructive folder organize plan (dry-run)
+  sonar daemon [flags]       Run headless mTLS remote host daemon (--listen, --name, --pair)`)
 }
