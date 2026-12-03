@@ -1,0 +1,19 @@
+{
+  "id": "smart-finder.media",
+  "name": "Media",
+  "version": "0.1.0",
+  "entry": "index.html",
+  "priority": 115,
+  "match": {
+    "extensions": [
+      ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico",
+      ".mp4", ".webm", ".mov", ".m4v", ".mp3", ".wav", ".ogg", ".flac", ".m4a"
+    ],
+    "mimePrefixes": ["image/", "video/", "audio/"]
+  },
+  "capabilities": {
+    "editable": false,
+    "streaming": true
+  },
+  "permissions": ["fs:read-current"]
+}

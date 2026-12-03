@@ -1,0 +1,107 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="/shared/sdk.js"></script>
+<style>
+  .wrap { display: flex; flex-direction: column; height: 100vh; }
+  .bar {
+    display: flex; align-items: center; gap: 8px; padding: 6px 12px;
+    border-bottom: 1px solid var(--border-subtle); font-size: 12px; color: var(--text-secondary);
+  }
+  .bar input {
+    background: var(--bg-input); border: 1px solid var(--border-default); color: var(--text-primary);
+    border-radius: 5px; padding: 3px 8px; font-size: 12px; outline: none; width: 200px;
+  }
+  .body { flex: 1; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td {
+    padding: 6px 10px; border-bottom: 1px solid var(--border-subtle);
+    text-align: left; white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis;
+  }
+  th { position: sticky; top: 0; background: var(--bg-sidebar); color: var(--text-secondary); cursor: pointer; font-weight: 500; }
+  tr:hover td { background: var(--bg-hover); }
+  pre { margin: 0; padding: 14px 18px; font-size: 12.5px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <input id="filter" type="text" placeholder="Filter rows...">
+    <span id="meta" class="mono"></span>
+  </div>
+  <div id="body" class="body"></div>
+</div>
+<script>
+let headers = [], rows = [], sortCol = -1, sortAsc = true;
+
+function parseDelimited(text, sep) {
+  const lines = text.trim().split(/\r?\n/).slice(0, 500);
+  if (!lines.length) return { headers: [], rows: [] };
+  const split = (l) => l.split(sep).map((c) => c.replace(/^"|"$/g, ""));
+  return { headers: split(lines[0]), rows: lines.slice(1).map(split) };
+}
+
+function renderTable(q = "") {
+  const needle = q.toLowerCase();
+  let filtered = rows.filter((r) => !needle || r.some((c) => c.toLowerCase().includes(needle)));
+  if (sortCol >= 0) {
+    filtered = [...filtered].sort((a, b) => {
+      const av = a[sortCol] || "", bv = b[sortCol] || "";
+      return sortAsc ? av.localeCompare(bv, undefined, { numeric: true }) : bv.localeCompare(av, undefined, { numeric: true });
+    });
+  }
+  const tbl = document.createElement("table");
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  headers.forEach((h, idx) => {
+    const th = document.createElement("th");
+    th.textContent = h + (sortCol === idx ? (sortAsc ? " ↑" : " ↓") : "");
+    th.onclick = () => { if (sortCol === idx) sortAsc = !sortAsc; else { sortCol = idx; sortAsc = true; } renderTable(document.getElementById("filter").value); };
+    hr.appendChild(th);
+  });
+  thead.appendChild(hr);
+  tbl.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  for (const r of filtered) {
+    const tr = document.createElement("tr");
+    for (let i = 0; i < headers.length; i++) {
+      const td = document.createElement("td");
+      td.textContent = r[i] ?? "";
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  tbl.appendChild(tbody);
+  const body = document.getElementById("body");
+  body.innerHTML = "";
+  body.appendChild(tbl);
+  document.getElementById("meta").textContent = filtered.length + " rows · " + headers.length + " cols";
+}
+
+(async () => {
+  const meta = await window.smartFinder.getMeta();
+  const data = await window.smartFinder.readText(512 * 1024);
+  if (meta.ext === ".json") {
+    document.getElementById("filter").style.display = "none";
+    const pre = document.createElement("pre");
+    pre.className = "mono";
+    try {
+      pre.textContent = JSON.stringify(JSON.parse(data.text), null, 2);
+      document.getElementById("meta").textContent = "Formatted JSON";
+    } catch {
+      pre.textContent = data.text;
+      document.getElementById("meta").textContent = "Raw JSON";
+    }
+    document.getElementById("body").appendChild(pre);
+    return;
+  }
+  const parsed = parseDelimited(data.text, meta.ext === ".tsv" ? "\t" : ",");
+  headers = parsed.headers;
+  rows = parsed.rows;
+  renderTable();
+  document.getElementById("filter").addEventListener("input", (e) => renderTable(e.target.value));
+})();
+</script>
+</body>
+</html>

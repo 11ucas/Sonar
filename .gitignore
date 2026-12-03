@@ -1,0 +1,27 @@
+# Binaries and build outputs
+/bin/
+/dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.app
+/smart-finder
+
+# Go test & coverage
+*.test
+*.out
+coverage.html
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Local runtime data
+.smart-finder/
+*.db
+*.db-shm
+*.db-wal

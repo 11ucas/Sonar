@@ -1,0 +1,372 @@
+package search
+
+import (
+	"context"
+	"math"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"unicode"
+
+	"github.com/smart-finder/smart-finder/internal/provider"
+	"github.com/smart-finder/smart-finder/internal/store"
+)
+
+// QueryMode denotes the parsed search scope prefix.
+type QueryMode int
+
+const (
+	ModeAll      QueryMode = iota // Default: paths & filenames
+	ModeDirsOnly                  // Prefix "/"
+	ModeCategory                  // Prefix "#"
+	ModeContent                   // Prefix "?"
+	ModeHost                      // Prefix "@host"
+)
+
+// ParsedQuery represents a user query split into mode, optional filter, and search terms.
+type ParsedQuery struct {
+	Raw      string
+	Mode     QueryMode
+	Host     string
+	Category string
+	Terms    string
+}
+
+// ParseQuery interprets prefix syntax: `/`, `#`, `?`, `@host`.
+func ParseQuery(raw string) ParsedQuery {
+	s := strings.TrimSpace(raw)
+	q := ParsedQuery{Raw: raw, Mode: ModeAll, Terms: s}
+	if s == "" {
+		return q
+	}
+	switch s[0] {
+	case '/':
+		q.Mode = ModeDirsOnly
+		q.Terms = strings.TrimSpace(s[1:])
+	case '#':
+		q.Mode = ModeCategory
+		rest := strings.TrimSpace(s[1:])
+		if sp := strings.IndexByte(rest, ' '); sp >= 0 {
+			q.Category = strings.ToLower(rest[:sp])
+			q.Terms = strings.TrimSpace(rest[sp+1:])
+		} else {
+			q.Category = strings.ToLower(rest)
+			q.Terms = ""
+		}
+	case '?':
+		q.Mode = ModeContent
+		q.Terms = strings.TrimSpace(s[1:])
+	case '@':
+		q.Mode = ModeHost
+		rest := strings.TrimSpace(s[1:])
+		if sp := strings.IndexByte(rest, ' '); sp >= 0 {
+			q.Host = strings.ToLower(rest[:sp])
+			q.Terms = strings.TrimSpace(rest[sp+1:])
+		} else {
+			q.Host = strings.ToLower(rest)
+			q.Terms = ""
+		}
+	}
+	return q
+}
+
+// Hit represents a ranked search match ready for UI display.
+type Hit struct {
+	HostID        provider.HostID
+	Path          string
+	DisplayPath   string
+	Name          string
+	IsDir         bool
+	Size          int64
+	CategoryID    string
+	Tags          []string
+	Snippet       string
+	Score         float64
+	MatchIndices  []int // rune offsets matched inside DisplayPath
+}
+
+type memEntry struct {
+	hostID      string
+	path        string
+	displayPath string
+	lowerPath   string
+	lowerName   string
+	name        string
+	isDir       bool
+	size        int64
+	depth       int
+	categoryID  string
+	tags        []string
+	tagsLower   string
+}
+
+// Engine executes fast in-memory fuzzy path searches + FTS5 content lookups.
+type Engine struct {
+	store    *store.Store
+	homeDir  string
+	mu       sync.RWMutex
+	entries  []memEntry
+	frecency map[string]float64
+}
+
+func New(st *store.Store) *Engine {
+	home, _ := os.UserHomeDir()
+	return &Engine{
+		store:    st,
+		homeDir:  home,
+		frecency: make(map[string]float64),
+	}
+}
+
+// Reload refreshes the in-memory path & frecency snapshot from SQLite.
+func (e *Engine) Reload(ctx context.Context) error {
+	records, err := e.store.LoadAllPaths(ctx)
+	if err != nil {
+		return err
+	}
+	frec, err := e.store.LoadFrecency(ctx)
+	if err != nil {
+		return err
+	}
+
+	entries := make([]memEntry, 0, len(records))
+	for _, r := range records {
+		disp := r.Path
+		if e.homeDir != "" && strings.HasPrefix(disp, e.homeDir) {
+			disp = "~" + disp[len(e.homeDir):]
+		}
+		tagsLower := strings.ToLower(strings.Join(r.Tags, " "))
+		entries = append(entries, memEntry{
+			hostID:      r.HostID,
+			path:        r.Path,
+			displayPath: disp,
+			lowerPath:   strings.ToLower(disp),
+			lowerName:   strings.ToLower(r.Name),
+			name:        r.Name,
+			isDir:       r.IsDir,
+			size:        r.Size,
+			depth:       strings.Count(disp, "/"),
+			categoryID:  strings.ToLower(r.CategoryID),
+			tags:        r.Tags,
+			tagsLower:   tagsLower,
+		})
+	}
+
+	e.mu.Lock()
+	e.entries = entries
+	e.frecency = frec
+	e.mu.Unlock()
+	return nil
+}
+
+// RecordVisit persists a frecency bump and updates the in-memory cache immediately.
+func (e *Engine) RecordVisit(ctx context.Context, hostID provider.HostID, path string) {
+	_ = e.store.RecordVisit(ctx, string(hostID), path)
+	key := string(hostID) + "\x00" + path
+	e.mu.Lock()
+	e.frecency[key] = e.frecency[key] + 1.0
+	e.mu.Unlock()
+}
+
+// Search executes a query and returns top-N ranked hits.
+func (e *Engine) Search(ctx context.Context, rawQuery string, limit int) []Hit {
+	if limit <= 0 {
+		limit = 30
+	}
+	pq := ParseQuery(rawQuery)
+
+	if pq.Mode == ModeContent {
+		return e.searchContent(ctx, pq.Terms, limit)
+	}
+
+	e.mu.RLock()
+	entries := e.entries
+	frec := e.frecency
+	e.mu.RUnlock()
+
+	terms := strings.ToLower(pq.Terms)
+	// Support space-separated multi-token fuzzy search (e.g. "sf preview" or "sf/int/pv").
+	tokens := strings.Fields(terms)
+
+	hits := make([]Hit, 0, min(limit*2, 128))
+	for i := range entries {
+		ent := &entries[i]
+
+		// Filter by mode.
+		switch pq.Mode {
+		case ModeDirsOnly:
+			if !ent.isDir {
+				continue
+			}
+		case ModeCategory:
+			if pq.Category != "" && !strings.Contains(ent.categoryID, pq.Category) && !strings.Contains(ent.tagsLower, pq.Category) {
+				continue
+			}
+		case ModeHost:
+			if pq.Host != "" && pq.Host != "all" && !strings.Contains(strings.ToLower(ent.hostID), pq.Host) {
+				continue
+			}
+		}
+
+		var fuzzyScore float64
+		var matchedIdx []int
+		if len(tokens) == 0 {
+			// No search terms: rank by frecency & shallow depth.
+			fuzzyScore = 0.5
+		} else {
+			ok := true
+			totalTokenScore := 0.0
+			for _, tok := range tokens {
+				sc, idxs, matched := fuzzyMatchPath(ent.lowerPath, ent.displayPath, tok)
+				if !matched {
+					ok = false
+					break
+				}
+				totalTokenScore += sc
+				matchedIdx = append(matchedIdx, idxs...)
+			}
+			if !ok {
+				continue
+			}
+			fuzzyScore = totalTokenScore / float64(len(tokens))
+		}
+
+		// Compute composite score:
+		// 0.55*Fuzzy + 0.30*Frecency + 0.10*DirBonus + 0.05*ShallowBonus
+		frecRaw := frec[ent.hostID+"\x00"+ent.path]
+		frecNorm := 0.0
+		if frecRaw > 0 {
+			frecNorm = math.Min(1.0, math.Log1p(frecRaw)/math.Log1p(25.0))
+		}
+		dirBonus := 0.0
+		if ent.isDir {
+			dirBonus = 1.0
+		}
+		shallowBonus := 1.0 / float64(1+ent.depth)
+		total := 0.55*fuzzyScore + 0.30*frecNorm + 0.10*dirBonus + 0.05*shallowBonus
+
+		hits = append(hits, Hit{
+			HostID:       provider.HostID(ent.hostID),
+			Path:         ent.path,
+			DisplayPath:  ent.displayPath,
+			Name:         ent.name,
+			IsDir:        ent.isDir,
+			Size:         ent.size,
+			CategoryID:   ent.categoryID,
+			Tags:         ent.tags,
+			Score:        total,
+			MatchIndices: matchedIdx,
+		})
+	}
+
+	sort.Slice(hits, func(i, j int) bool {
+		if hits[i].Score != hits[j].Score {
+			return hits[i].Score > hits[j].Score
+		}
+		return len(hits[i].DisplayPath) < len(hits[j].DisplayPath)
+	})
+
+	if len(hits) > limit {
+		hits = hits[:limit]
+	}
+	return hits
+}
+
+func (e *Engine) searchContent(ctx context.Context, terms string, limit int) []Hit {
+	contentHits, err := e.store.SearchContent(ctx, terms, limit)
+	if err != nil {
+		return nil
+	}
+	out := make([]Hit, 0, len(contentHits))
+	for _, ch := range contentHits {
+		disp := ch.Path
+		if e.homeDir != "" && strings.HasPrefix(disp, e.homeDir) {
+			disp = "~" + disp[len(e.homeDir):]
+		}
+		out = append(out, Hit{
+			HostID:      provider.HostID(ch.HostID),
+			Path:        ch.Path,
+			DisplayPath: disp,
+			Name:        ch.Title,
+			Snippet:     ch.Snippet,
+			Score:       1.0 / (1.0 + math.Abs(ch.Rank)),
+		})
+	}
+	return out
+}
+
+// fuzzyMatchPath performs path-aware subsequence matching (great for queries like "sf/int/pv").
+// Returns normalized score in (0, 1], matched rune positions, and match boolean.
+func fuzzyMatchPath(lowerTarget, origTarget, lowerPattern string) (float64, []int, bool) {
+	if lowerPattern == "" {
+		return 0.5, nil, true
+	}
+	tRunes := []rune(lowerTarget)
+	oRunes := []rune(origTarget)
+	pRunes := []rune(lowerPattern)
+	if len(pRunes) > len(tRunes) {
+		return 0, nil, false
+	}
+
+	// Fast subsequence check & greedy boundary-aware match.
+	idxs := make([]int, 0, len(pRunes))
+	pIdx := 0
+	for i := 0; i < len(tRunes) && pIdx < len(pRunes); i++ {
+		if tRunes[i] == pRunes[pIdx] {
+			idxs = append(idxs, i)
+			pIdx++
+		}
+	}
+	if pIdx < len(pRunes) {
+		return 0, nil, false
+	}
+
+	// Score rewards: consecutive matches, word/path boundary hits, basename hits, compactness.
+	lastSlash := -1
+	for i := len(tRunes) - 1; i >= 0; i-- {
+		if tRunes[i] == '/' {
+			lastSlash = i
+			break
+		}
+	}
+
+	points := 0.0
+	maxPossible := float64(len(pRunes)) * 10.0
+	for k, pos := range idxs {
+		points += 2.0
+		// Consecutive match bonus.
+		if k > 0 && pos == idxs[k-1]+1 {
+			points += 4.0
+		}
+		// Path / word boundary bonus.
+		if pos == 0 || isBoundary(oRunes, pos) {
+			points += 3.0
+		}
+		// Basename match bonus.
+		if pos > lastSlash {
+			points += 1.0
+		}
+	}
+
+	// Penalize huge spread across the path.
+	span := float64(idxs[len(idxs)-1] - idxs[0] + 1)
+	compactness := float64(len(pRunes)) / span
+	norm := (points / maxPossible) * (0.7 + 0.3*compactness)
+	if norm > 1.0 {
+		norm = 1.0
+	}
+	return norm, idxs, true
+}
+
+func isBoundary(runes []rune, pos int) bool {
+	prev := runes[pos-1]
+	cur := runes[pos]
+	if prev == '/' || prev == '-' || prev == '_' || prev == '.' || prev == ' ' {
+		return true
+	}
+	if unicode.IsLower(prev) && unicode.IsUpper(cur) {
+		return true
+	}
+	return false
+}

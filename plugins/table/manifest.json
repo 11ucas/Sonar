@@ -1,0 +1,16 @@
+{
+  "id": "smart-finder.table",
+  "name": "Table / JSON",
+  "version": "0.1.0",
+  "entry": "index.html",
+  "priority": 118,
+  "match": {
+    "extensions": [".csv", ".tsv", ".json"],
+    "mimePrefixes": ["text/csv", "application/json"]
+  },
+  "capabilities": {
+    "editable": false,
+    "streaming": true
+  },
+  "permissions": ["fs:read-current"]
+}

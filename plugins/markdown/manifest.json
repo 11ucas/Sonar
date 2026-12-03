@@ -1,0 +1,16 @@
+{
+  "id": "smart-finder.markdown",
+  "name": "Markdown",
+  "version": "0.1.0",
+  "entry": "index.html",
+  "priority": 120,
+  "match": {
+    "extensions": [".md", ".markdown", ".mdx"],
+    "mimePrefixes": ["text/markdown"]
+  },
+  "capabilities": {
+    "editable": true,
+    "streaming": true
+  },
+  "permissions": ["fs:read-current", "fs:write-current"]
+}

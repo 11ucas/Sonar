@@ -1,0 +1,23 @@
+{
+  "id": "smart-finder.code",
+  "name": "Code",
+  "version": "0.1.0",
+  "entry": "index.html",
+  "priority": 100,
+  "match": {
+    "extensions": [
+      ".go", ".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
+      ".py", ".rb", ".java", ".kt", ".c", ".h", ".cpp", ".hpp",
+      ".sh", ".zsh", ".bash", ".sql", ".yaml", ".yml", ".toml",
+      ".ini", ".conf", ".env", ".txt", ".log", ".css", ".scss",
+      ".html", ".xml", ".mod", ".sum", ".gitignore", ".dockerignore"
+    ],
+    "filenames": ["Makefile", "Dockerfile", "LICENSE", "README", ".env", ".gitignore"],
+    "mimePrefixes": ["text/plain", "text/x-"]
+  },
+  "capabilities": {
+    "editable": true,
+    "streaming": true
+  },
+  "permissions": ["fs:read-current", "fs:write-current"]
+}

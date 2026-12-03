@@ -1,0 +1,16 @@
+{
+  "id": "smart-finder.pdf",
+  "name": "PDF",
+  "version": "0.1.0",
+  "entry": "index.html",
+  "priority": 125,
+  "match": {
+    "extensions": [".pdf"],
+    "mimePrefixes": ["application/pdf"]
+  },
+  "capabilities": {
+    "editable": false,
+    "streaming": true
+  },
+  "permissions": ["fs:read-current"]
+}

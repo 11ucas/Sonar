@@ -1,0 +1,139 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="/shared/sdk.js"></script>
+<style>
+  .wrap { display: flex; flex-direction: column; height: 100vh; }
+  .bar {
+    display: none; align-items: center; gap: 8px; padding: 6px 14px;
+    border-bottom: 1px solid var(--border-subtle); font-size: 12px;
+  }
+  .btn {
+    background: var(--text-primary); color: var(--bg-canvas); border: none;
+    border-radius: 5px; padding: 4px 10px; font-size: 12px; font-weight: 500; cursor: pointer;
+  }
+  .doc {
+    flex: 1; overflow: auto; padding: 20px 26px; max-width: 780px;
+  }
+  .doc h1 { font-size: 20px; font-weight: 600; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border-subtle); }
+  .doc h2 { font-size: 16px; font-weight: 600; margin: 22px 0 8px; }
+  .doc h3 { font-size: 14px; font-weight: 600; margin: 16px 0 6px; }
+  .doc p { margin: 8px 0; color: var(--text-primary); }
+  .doc ul, .doc ol { padding-left: 20px; margin: 8px 0; }
+  .doc li { margin: 4px 0; }
+  .doc blockquote {
+    margin: 10px 0; padding: 4px 12px; border-left: 2px solid var(--border-strong); color: var(--text-secondary);
+  }
+  .doc code {
+    background: var(--bg-active); padding: 1px 5px; border-radius: 4px; font-size: 12px;
+  }
+  .doc pre {
+    background: var(--bg-sidebar); border: 1px solid var(--border-subtle);
+    border-radius: 6px; padding: 12px; overflow-x: auto;
+  }
+  .doc pre code { background: transparent; padding: 0; }
+  .doc hr { border: none; border-top: 1px solid var(--border-subtle); margin: 16px 0; }
+  textarea.editor {
+    display: none; flex: 1; border: none; outline: none; resize: none;
+    background: var(--bg-canvas); color: var(--text-primary);
+    padding: 16px 20px; font-size: 13px; line-height: 1.65;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="editBar" class="bar">
+    <button id="saveBtn" class="btn">Save Markdown (⌘S)</button>
+    <span id="status" style="color: var(--text-muted)"></span>
+  </div>
+  <article id="doc" class="doc"></article>
+  <textarea id="editor" class="editor mono" spellcheck="false"></textarea>
+</div>
+<script>
+let fileMeta = null;
+let rawText = "";
+
+function esc(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function inline(s) {
+  return esc(s)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+}
+
+function renderMarkdown(md) {
+  const lines = md.split("\n");
+  let html = "";
+  let inCode = false;
+  let inList = false;
+  for (const line of lines) {
+    if (line.trim().startsWith("```")) {
+      if (inList) { html += "</ul>"; inList = false; }
+      html += inCode ? "</code></pre>" : "<pre><code>";
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) { html += esc(line) + "\n"; continue; }
+    if (/^\s*[-*]\s+/.test(line)) {
+      if (!inList) { html += "<ul>"; inList = true; }
+      html += "<li>" + inline(line.replace(/^\s*[-*]\s+/, "")) + "</li>";
+      continue;
+    }
+    if (inList) { html += "</ul>"; inList = false; }
+    if (/^###\s+/.test(line)) html += "<h3>" + inline(line.slice(4)) + "</h3>";
+    else if (/^##\s+/.test(line)) html += "<h2>" + inline(line.slice(3)) + "</h2>";
+    else if (/^#\s+/.test(line)) html += "<h1>" + inline(line.slice(2)) + "</h1>";
+    else if (/^>\s?/.test(line)) html += "<blockquote>" + inline(line.replace(/^>\s?/, "")) + "</blockquote>";
+    else if (/^---+$/.test(line.trim())) html += "<hr>";
+    else if (line.trim() !== "") html += "<p>" + inline(line) + "</p>";
+  }
+  if (inList) html += "</ul>";
+  if (inCode) html += "</code></pre>";
+  document.getElementById("doc").innerHTML = html;
+}
+
+function applyEditMode(enabled) {
+  document.getElementById("editBar").style.display = enabled ? "flex" : "none";
+  document.getElementById("doc").style.display = enabled ? "none" : "block";
+  const ed = document.getElementById("editor");
+  ed.style.display = enabled ? "block" : "none";
+  if (enabled) { ed.value = rawText; ed.focus(); }
+  else renderMarkdown(rawText);
+}
+
+async function doSave() {
+  const ed = document.getElementById("editor");
+  const st = document.getElementById("status");
+  st.textContent = "Saving...";
+  try {
+    const res = await window.smartFinder.saveText(ed.value, fileMeta.modTimeUnix);
+    rawText = ed.value;
+    if (res.modTimeUnix) fileMeta.modTimeUnix = res.modTimeUnix;
+    st.textContent = "Saved";
+    setTimeout(() => { st.textContent = ""; }, 2000);
+  } catch (e) {
+    st.textContent = "Error: " + e.message;
+  }
+}
+
+window.sfSetEditMode = applyEditMode;
+document.getElementById("saveBtn").addEventListener("click", doSave);
+window.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && fileMeta && fileMeta.editEnabled) {
+    e.preventDefault(); doSave();
+  }
+});
+
+(async () => {
+  fileMeta = await window.smartFinder.getMeta();
+  const data = await window.smartFinder.readText(512 * 1024);
+  rawText = data.text;
+  applyEditMode(!!fileMeta.editEnabled);
+})();
+</script>
+</body>
+</html>

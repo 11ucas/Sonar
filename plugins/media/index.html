@@ -1,0 +1,68 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="/shared/sdk.js"></script>
+<style>
+  .wrap { display: flex; flex-direction: column; height: 100vh; }
+  .bar {
+    display: flex; align-items: center; gap: 8px; padding: 6px 12px;
+    border-bottom: 1px solid var(--border-subtle); font-size: 12px; color: var(--text-secondary);
+  }
+  .btn {
+    background: var(--bg-active); color: var(--text-primary); border: 1px solid var(--border-default);
+    border-radius: 5px; padding: 2px 8px; font-size: 12px; cursor: pointer;
+  }
+  .stage {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    overflow: auto; padding: 20px;
+  }
+  img { max-width: 100%; max-height: 100%; border-radius: 6px; transition: transform 0.12s ease; }
+  video { max-width: 100%; max-height: 100%; border-radius: 6px; outline: none; }
+  audio { width: min(420px, 90%); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <span id="info" class="mono"></span>
+    <span style="flex:1"></span>
+    <button id="zoomOut" class="btn" style="display:none">−</button>
+    <button id="zoomReset" class="btn" style="display:none">Fit</button>
+    <button id="zoomIn" class="btn" style="display:none">+</button>
+  </div>
+  <div id="stage" class="stage"></div>
+</div>
+<script>
+let zoom = 1;
+(async () => {
+  const meta = await window.smartFinder.getMeta();
+  const stage = document.getElementById("stage");
+  const url = window.smartFinder.streamURL();
+  const mime = (meta.mimeType || "").toLowerCase();
+  document.getElementById("info").textContent = meta.name + " · " + mime;
+
+  if (mime.startsWith("video/")) {
+    const v = document.createElement("video");
+    v.src = url; v.controls = true; v.preload = "metadata";
+    stage.appendChild(v);
+  } else if (mime.startsWith("audio/")) {
+    const a = document.createElement("audio");
+    a.src = url; a.controls = true;
+    stage.appendChild(a);
+  } else {
+    const img = document.createElement("img");
+    img.src = url;
+    img.onload = () => {
+      document.getElementById("info").textContent = meta.name + " · " + img.naturalWidth + " × " + img.naturalHeight;
+    };
+    stage.appendChild(img);
+    ["zoomOut", "zoomReset", "zoomIn"].forEach((id) => document.getElementById(id).style.display = "inline-block");
+    document.getElementById("zoomOut").onclick = () => { zoom = Math.max(0.25, zoom - 0.25); img.style.transform = `scale(${zoom})`; };
+    document.getElementById("zoomReset").onclick = () => { zoom = 1; img.style.transform = "scale(1)"; };
+    document.getElementById("zoomIn").onclick = () => { zoom = Math.min(4, zoom + 0.25); img.style.transform = `scale(${zoom})`; };
+  }
+})();
+</script>
+</body>
+</html>

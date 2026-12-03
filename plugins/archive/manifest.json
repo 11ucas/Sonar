@@ -1,0 +1,16 @@
+{
+  "id": "smart-finder.archive",
+  "name": "Archive",
+  "version": "0.1.0",
+  "entry": "index.html",
+  "priority": 120,
+  "match": {
+    "extensions": [".zip", ".tar", ".tgz", ".gz"],
+    "mimePrefixes": ["application/zip", "application/x-tar", "application/gzip"]
+  },
+  "capabilities": {
+    "editable": false,
+    "streaming": false
+  },
+  "permissions": ["fs:read-current"]
+}

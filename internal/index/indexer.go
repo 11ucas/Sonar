@@ -1,0 +1,273 @@
+package index
+
+import (
+	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+	"github.com/smart-finder/smart-finder/internal/provider"
+	"github.com/smart-finder/smart-finder/internal/store"
+)
+
+// Status describes the live state of the local indexer.
+type Status struct {
+	Indexing    bool
+	Indexed     int
+	LastScanAt  time.Time
+	WatchingCnt int
+}
+
+// Indexer maintains the base-layer path & metadata index and real-time fsnotify watcher.
+type Indexer struct {
+	store      *store.Store
+	roots      []string
+	ignoreSet  map[string]struct{}
+	onUpdated  func()
+	mu         sync.RWMutex
+	status     Status
+	maxWatches int
+}
+
+func New(st *store.Store, roots []string, ignoreNames []string, onUpdated func()) *Indexer {
+	ig := make(map[string]struct{}, len(ignoreNames))
+	for _, n := range ignoreNames {
+		ig[n] = struct{}{}
+	}
+	return &Indexer{
+		store:      st,
+		roots:      roots,
+		ignoreSet:  ig,
+		onUpdated:  onUpdated,
+		maxWatches: 2048, // safe cap for Linux inotify limits
+	}
+}
+
+func (idx *Indexer) Status() Status {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	return idx.status
+}
+
+func (idx *Indexer) shouldIgnore(name string) bool {
+	if _, ok := idx.ignoreSet[name]; ok {
+		return true
+	}
+	return false
+}
+
+// Run performs an initial baseline scan and then listens for incremental filesystem events.
+func (idx *Indexer) Run(ctx context.Context) {
+	idx.ScanAll(ctx)
+	idx.watch(ctx)
+}
+
+// ScanAll scans all configured roots concurrently in batched SQLite transactions.
+func (idx *Indexer) ScanAll(ctx context.Context) {
+	idx.mu.Lock()
+	idx.status.Indexing = true
+	idx.mu.Unlock()
+	idx.notify()
+
+	scanStart := time.Now().Unix()
+	const batchSize = 512
+	batch := make([]store.FileRecord, 0, batchSize)
+
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		_ = idx.store.UpsertFiles(ctx, batch)
+		batch = batch[:0]
+	}
+
+	for _, root := range idx.roots {
+		if root == "" {
+			continue
+		}
+		cleanRoot := filepath.Clean(root)
+		_ = filepath.WalkDir(cleanRoot, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			name := d.Name()
+			if path != cleanRoot && idx.shouldIgnore(name) {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			ext := ""
+			if !d.IsDir() {
+				ext = strings.ToLower(filepath.Ext(name))
+			}
+			batch = append(batch, store.FileRecord{
+				HostID:     string(provider.LocalHostID),
+				Path:       path,
+				ParentPath: filepath.Dir(path),
+				Name:       name,
+				Ext:        ext,
+				IsDir:      d.IsDir(),
+				Size:       info.Size(),
+				ModTimeNs:  info.ModTime().UnixNano(),
+				IndexedAt:  scanStart,
+			})
+			if len(batch) >= batchSize {
+				flush()
+			}
+			return nil
+		})
+		flush()
+		if ctx.Err() == nil {
+			_ = idx.store.PruneStale(ctx, string(provider.LocalHostID), cleanRoot, scanStart)
+		}
+	}
+
+	total := idx.store.TotalFiles(ctx, string(provider.LocalHostID))
+	idx.mu.Lock()
+	idx.status.Indexing = false
+	idx.status.Indexed = total
+	idx.status.LastScanAt = time.Now()
+	idx.mu.Unlock()
+	idx.notify()
+}
+
+func (idx *Indexer) watch(ctx context.Context) {
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		return
+	}
+	defer watcher.Close()
+
+	watched := 0
+	for _, root := range idx.roots {
+		if root == "" {
+			continue
+		}
+		cleanRoot := filepath.Clean(root)
+		_ = filepath.WalkDir(cleanRoot, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
+				return nil
+			}
+			if path != cleanRoot && idx.shouldIgnore(d.Name()) {
+				return filepath.SkipDir
+			}
+			if watched >= idx.maxWatches {
+				return filepath.SkipDir
+			}
+			// Prioritize top 3 directory levels so watcher slots stay useful.
+			rel, _ := filepath.Rel(cleanRoot, path)
+			if rel != "." && strings.Count(rel, string(os.PathSeparator)) >= 3 {
+				return filepath.SkipDir
+			}
+			if err := watcher.Add(path); err == nil {
+				watched++
+			}
+			return nil
+		})
+	}
+
+	idx.mu.Lock()
+	idx.status.WatchingCnt = watched
+	idx.mu.Unlock()
+
+	pendingUpserts := make(map[string]struct{})
+	pendingDeletes := make(map[string]struct{})
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+
+	flushPending := func() {
+		if len(pendingUpserts) == 0 && len(pendingDeletes) == 0 {
+			return
+		}
+		now := time.Now().Unix()
+		var upserts []store.FileRecord
+		for p := range pendingUpserts {
+			delete(pendingUpserts, p)
+			info, err := os.Stat(p)
+			if err != nil {
+				pendingDeletes[p] = struct{}{}
+				continue
+			}
+			name := filepath.Base(p)
+			if idx.shouldIgnore(name) {
+				continue
+			}
+			ext := ""
+			if !info.IsDir() {
+				ext = strings.ToLower(filepath.Ext(name))
+			} else if watched < idx.maxWatches {
+				if err := watcher.Add(p); err == nil {
+					watched++
+				}
+			}
+			upserts = append(upserts, store.FileRecord{
+				HostID:     string(provider.LocalHostID),
+				Path:       p,
+				ParentPath: filepath.Dir(p),
+				Name:       name,
+				Ext:        ext,
+				IsDir:      info.IsDir(),
+				Size:       info.Size(),
+				ModTimeNs:  info.ModTime().UnixNano(),
+				IndexedAt:  now,
+			})
+		}
+		if len(upserts) > 0 {
+			_ = idx.store.UpsertFiles(ctx, upserts)
+		}
+		for p := range pendingDeletes {
+			delete(pendingDeletes, p)
+			_ = idx.store.DeletePath(ctx, string(provider.LocalHostID), p)
+		}
+		total := idx.store.TotalFiles(ctx, string(provider.LocalHostID))
+		idx.mu.Lock()
+		idx.status.Indexed = total
+		idx.mu.Unlock()
+		idx.notify()
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev, ok := <-watcher.Events:
+			if !ok {
+				return
+			}
+			name := filepath.Base(ev.Name)
+			if idx.shouldIgnore(name) {
+				continue
+			}
+			if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
+				pendingDeletes[ev.Name] = struct{}{}
+				delete(pendingUpserts, ev.Name)
+			}
+			if ev.Op&(fsnotify.Create|fsnotify.Write) != 0 {
+				pendingUpserts[ev.Name] = struct{}{}
+				delete(pendingDeletes, ev.Name)
+			}
+		case <-watcher.Errors:
+			// Ignore transient watch errors.
+		case <-ticker.C:
+			flushPending()
+		}
+	}
+}
+
+func (idx *Indexer) notify() {
+	if idx.onUpdated != nil {
+		idx.onUpdated()
+	}
+}
