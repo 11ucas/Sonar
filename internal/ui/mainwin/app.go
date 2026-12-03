@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/smart-finder/smart-finder/internal/config"
 	"github.com/smart-finder/smart-finder/internal/engine"
 	"github.com/smart-finder/smart-finder/internal/fileops"
 	"github.com/smart-finder/smart-finder/internal/preview"
@@ -19,18 +21,50 @@ import (
 	"github.com/smart-finder/smart-finder/internal/ui/theme"
 )
 
+type SortField int
+
+const (
+	SortName SortField = iota
+	SortSize
+	SortModified
+)
+
+type ViewMode int
+
+const (
+	ViewList ViewMode = iota
+	ViewGrid
+)
+
+type DialogKind int
+
+const (
+	DialogNone DialogKind = iota
+	DialogRename
+	DialogNewFolder
+	DialogNewFile
+)
+
+type FileClipboard struct {
+	HostID provider.HostID
+	Path   string
+	IsCut  bool
+}
+
 type Tab struct {
-	HostID      provider.HostID
-	Dir         string
-	CategoryID  string // non-empty when viewing an AI smart category
-	CategoryLbl string
-	Entries     []provider.Entry
-	Filtered    []provider.Entry
-	SelectedIdx int
-	FilterText  string
-	ListState   ui.ListState
-	History     []string
-	ErrMsg      string
+	HostID       provider.HostID
+	Dir          string
+	CategoryID   string // non-empty when viewing an AI smart category
+	CategoryLbl  string
+	Entries      []provider.Entry
+	Filtered     []provider.Entry
+	SelectedIdx  int
+	FilterText   string
+	ListState    ui.ListState
+	GridState    ui.GridState
+	BackStack    []string
+	ForwardStack []string
+	ErrMsg       string
 }
 
 func (t *Tab) Title() string {
@@ -59,22 +93,30 @@ type App struct {
 	palette theme.Palette
 	uiTheme *ui.Theme
 
-	// Layout state
+	// Layout & preferences
 	sidebarWidth float32
 	previewWidth float32
 	showSidebar  bool
 	showPreview  bool
 	dualPane     bool
+	rightFocused bool // when dualPane is true, tracks which pane is active
+	viewMode     ViewMode
+	sortField    SortField
+	sortDesc     bool
 	vimMode      bool
 	showHidden   bool
+	persistCfg   bool
 
 	// Navigation & Tabs
 	tabs      []*Tab
 	activeTab int
-	rightTab  *Tab // used when dualPane is true
+	rightTab  *Tab
 	homeDir   string
 	favorites []favoriteItem
 	cats      []store.Category
+
+	// In-app file clipboard
+	clipboard *FileClipboard
 
 	// Preview state
 	previewPlan    preview.Plan
@@ -91,7 +133,15 @@ type App struct {
 	quickSelected int
 	quickList     ui.ListState
 
-	// Inline status toast
+	// File action modal state (Rename / New Folder / New File)
+	dialogOpen   bool
+	dialogKind   DialogKind
+	dialogTarget *Tab
+	dialogEntry  provider.Entry
+	dialogInput  string
+	dialogErr    string
+
+	// Inline status bar feedback
 	statusNote string
 }
 
@@ -126,6 +176,24 @@ func NewApp(eng *engine.Engine, startDir string) *App {
 	return a
 }
 
+// EnableConfigPersistence enables saving UI preference toggles to config.toml.
+func (a *App) EnableConfigPersistence() {
+	a.persistCfg = true
+}
+
+func (a *App) saveConfigAsync() {
+	if !a.persistCfg {
+		return
+	}
+	a.eng.Config.Theme = a.palette.Name
+	a.eng.Config.VimMode = a.vimMode
+	a.eng.Config.ShowHidden = a.showHidden
+	cfgCopy := *a.eng.Config
+	go func() {
+		_ = config.Save(&cfgCopy)
+	}()
+}
+
 // AttachWindow binds the live MyGo Window and initializes the reusable embedded preview WebView.
 func (a *App) AttachWindow(win *mygo.Window) {
 	a.win = win
@@ -152,14 +220,14 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		if a.win != nil {
 			a.win.Update(func() {
 				a.statusNote = "Saved " + filepath.Base(path)
-				a.loadTab(a.curTab())
+				a.reloadVisibleTabs()
 			})
 		}
 	})
 	a.syncPreview()
 }
 
-// OpenQuickJump opens the fuzzy search overlay (callable from global hotkey or menu).
+// OpenQuickJump opens the fuzzy search overlay (callable from global hotkey or tray menu).
 func (a *App) OpenQuickJump() {
 	if a.win != nil {
 		a.win.Update(func() {
@@ -176,11 +244,39 @@ func (a *App) OpenQuickJump() {
 	a.runQuickSearch()
 }
 
+// ShowWindow brings the main window to the foreground (used by tray menu).
+func (a *App) ShowWindow() {
+	if a.win != nil {
+		a.win.Show()
+		a.win.Focus()
+	}
+}
+
+// ReindexAsync triggers a background full re-index (used by tray menu).
+func (a *App) ReindexAsync() {
+	go a.eng.Indexer.ScanAll(context.Background())
+}
+
 func (a *App) curTab() *Tab {
 	if a.activeTab < 0 || a.activeTab >= len(a.tabs) {
 		a.activeTab = 0
 	}
 	return a.tabs[a.activeTab]
+}
+
+// activePaneTab returns whichever pane currently has focus (left active tab or right split pane).
+func (a *App) activePaneTab() *Tab {
+	if a.dualPane && a.rightFocused && a.rightTab != nil {
+		return a.rightTab
+	}
+	return a.curTab()
+}
+
+func (a *App) reloadVisibleTabs() {
+	a.loadTab(a.curTab())
+	if a.dualPane && a.rightTab != nil {
+		a.loadTab(a.rightTab)
+	}
 }
 
 func (a *App) refreshCategories() {
@@ -221,7 +317,7 @@ func (a *App) loadTab(t *Tab) {
 			})
 		}
 		t.Entries = entries
-		a.applyFilter(t)
+		a.applyFilterAndSort(t)
 		return
 	}
 
@@ -238,13 +334,13 @@ func (a *App) loadTab(t *Tab) {
 		return
 	}
 	t.Entries = entries
-	a.applyFilter(t)
-	if t == a.curTab() {
+	a.applyFilterAndSort(t)
+	if t == a.activePaneTab() {
 		a.syncPreview()
 	}
 }
 
-func (a *App) applyFilter(t *Tab) {
+func (a *App) applyFilterAndSort(t *Tab) {
 	q := strings.ToLower(strings.TrimSpace(t.FilterText))
 	out := make([]provider.Entry, 0, len(t.Entries))
 	for _, e := range t.Entries {
@@ -256,19 +352,66 @@ func (a *App) applyFilter(t *Tab) {
 		}
 		out = append(out, e)
 	}
+
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].IsDir != out[j].IsDir {
+			return out[i].IsDir
+		}
+		var less bool
+		switch a.sortField {
+		case SortSize:
+			if out[i].Size != out[j].Size {
+				less = out[i].Size < out[j].Size
+			} else {
+				less = strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+			}
+		case SortModified:
+			if !out[i].ModTime.Equal(out[j].ModTime) {
+				less = out[i].ModTime.Before(out[j].ModTime)
+			} else {
+				less = strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+			}
+		default:
+			less = strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+		}
+		if a.sortDesc {
+			return !less
+		}
+		return less
+	})
+
 	t.Filtered = out
 	if t.SelectedIdx >= len(t.Filtered) {
 		t.SelectedIdx = max(0, len(t.Filtered)-1)
 	}
 }
 
-func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile string) {
-	if t.Dir != "" && t.Dir != dir {
-		t.History = append(t.History, t.Dir)
-		if len(t.History) > 30 {
-			t.History = t.History[1:]
-		}
+func (a *App) toggleSort(field SortField) {
+	if a.sortField == field {
+		a.sortDesc = !a.sortDesc
+	} else {
+		a.sortField = field
+		a.sortDesc = field == SortModified || field == SortSize // newest/largest first by default
 	}
+	a.applyFilterAndSort(a.curTab())
+	if a.dualPane && a.rightTab != nil {
+		a.applyFilterAndSort(a.rightTab)
+	}
+}
+
+func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile string) {
+	cleanDir := filepath.Clean(dir)
+	if t.Dir != "" && t.Dir != cleanDir && t.CategoryID == "" {
+		t.BackStack = append(t.BackStack, t.Dir)
+		if len(t.BackStack) > 40 {
+			t.BackStack = t.BackStack[1:]
+		}
+		t.ForwardStack = nil
+	}
+	a.loadDirInternal(t, hostID, cleanDir, selectFile)
+}
+
+func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, selectFile string) {
 	t.HostID = hostID
 	t.Dir = filepath.Clean(dir)
 	t.CategoryID = ""
@@ -281,14 +424,39 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 			if e.Path == selectFile || e.Name == filepath.Base(selectFile) {
 				t.SelectedIdx = i
 				t.ListState.ScrollIntoView(i)
+				t.GridState.ScrollIntoView(i)
 				break
 			}
 		}
 	}
 	a.eng.Search.RecordVisit(context.Background(), hostID, t.Dir)
-	if t == a.curTab() {
+	if t == a.activePaneTab() {
 		a.syncPreview()
 	}
+}
+
+func (a *App) goBack(t *Tab) {
+	if len(t.BackStack) == 0 {
+		return
+	}
+	prev := t.BackStack[len(t.BackStack)-1]
+	t.BackStack = t.BackStack[:len(t.BackStack)-1]
+	if t.Dir != "" {
+		t.ForwardStack = append(t.ForwardStack, t.Dir)
+	}
+	a.loadDirInternal(t, t.HostID, prev, "")
+}
+
+func (a *App) goForward(t *Tab) {
+	if len(t.ForwardStack) == 0 {
+		return
+	}
+	next := t.ForwardStack[len(t.ForwardStack)-1]
+	t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
+	if t.Dir != "" {
+		t.BackStack = append(t.BackStack, t.Dir)
+	}
+	a.loadDirInternal(t, t.HostID, next, "")
 }
 
 func (a *App) navigateCategory(t *Tab, cat store.Category) {
@@ -311,16 +479,18 @@ func (a *App) syncPreview() {
 	if !a.showPreview {
 		return
 	}
-	ent, ok := a.selectedEntry(a.curTab())
+	ent, ok := a.selectedEntry(a.activePaneTab())
 	if !ok {
 		a.previewPlan = preview.Plan{Kind: preview.KindNative}
 		a.editMode = false
 		a.dirSummary = ""
+		a.nativeTextBody = ""
 		return
 	}
 	if ent.IsDir {
 		a.previewPlan = preview.Plan{Kind: preview.KindNative, Entry: ent}
 		a.editMode = false
+		a.nativeTextBody = ""
 		if p, ok := a.eng.Registry.Get(ent.HostID); ok {
 			if sub, err := p.ListDir(context.Background(), ent.Path); err == nil {
 				a.dirSummary = fmt.Sprintf("%d items inside", len(sub))
@@ -331,7 +501,6 @@ func (a *App) syncPreview() {
 		return
 	}
 
-	// Ensure full stat with MIME sniffing for accurate plugin routing.
 	if p, ok := a.eng.Registry.Get(ent.HostID); ok {
 		if full, err := p.Stat(context.Background(), ent.Path); err == nil {
 			ent = full
@@ -378,8 +547,8 @@ func (a *App) toggleTheme() {
 		a.palette = theme.Dark
 	}
 	a.uiTheme = theme.MyGoTheme(a.palette)
-	a.eng.Config.Theme = a.palette.Name
 	a.eng.Preview.SetTheme(a.palette.Name)
+	a.saveConfigAsync()
 	if a.wv != nil {
 		_ = a.wv.SetBackgroundColor(a.palette.CanvasHex)
 		a.previewURL = ""
@@ -403,18 +572,32 @@ func (a *App) activateQuickHit(hit search.Hit) {
 		targetDir = filepath.Dir(hit.Path)
 		selectPath = hit.Path
 	}
-	a.navigateTo(a.curTab(), hit.HostID, targetDir, selectPath)
+	a.navigateTo(a.activePaneTab(), hit.HostID, targetDir, selectPath)
 	a.eng.Search.RecordVisit(context.Background(), hit.HostID, hit.Path)
 }
 
-func (a *App) openEntry(ent provider.Entry) {
+func (a *App) openEntry(t *Tab, ent provider.Entry) {
 	if ent.IsDir {
-		a.navigateTo(a.curTab(), ent.HostID, ent.Path, "")
+		a.navigateTo(t, ent.HostID, ent.Path, "")
 		return
 	}
 	if ent.HostID == provider.LocalHostID {
 		_ = mygo.Shell.OpenPath(ent.Path)
 	}
+}
+
+func (a *App) openInNewTab(ent provider.Entry) {
+	dir := ent.Path
+	sel := ""
+	if !ent.IsDir {
+		dir = filepath.Dir(ent.Path)
+		sel = ent.Path
+	}
+	nt := &Tab{HostID: ent.HostID, Dir: dir}
+	a.tabs = append(a.tabs, nt)
+	a.activeTab = len(a.tabs) - 1
+	a.rightFocused = false
+	a.loadDirInternal(nt, ent.HostID, dir, sel)
 }
 
 func (a *App) openInTerminal(path string, isDir bool) {
@@ -427,9 +610,90 @@ func (a *App) openInTerminal(path string, isDir bool) {
 	}
 }
 
+func (a *App) copySelectedToClipboard(t *Tab, cut bool) {
+	ent, ok := a.selectedEntry(t)
+	if !ok {
+		return
+	}
+	a.clipboard = &FileClipboard{
+		HostID: ent.HostID,
+		Path:   ent.Path,
+		IsCut:  cut,
+	}
+	verb := "Copied"
+	if cut {
+		verb = "Cut"
+	}
+	a.statusNote = fmt.Sprintf("%s %s", verb, ent.Name)
+}
+
+func (a *App) pasteClipboard(t *Tab) {
+	if a.clipboard == nil || t == nil || t.CategoryID != "" {
+		return
+	}
+	cb := a.clipboard
+	if cb.HostID != t.HostID {
+		a.statusNote = "Cross-host paste will be supported in v0.3"
+		return
+	}
+	dstPath := uniqueTargetPath(t.Dir, filepath.Base(cb.Path))
+	var err error
+	if cb.IsCut {
+		err = a.eng.FileOps.Rename(context.Background(), t.HostID, cb.Path, dstPath)
+		if err == nil {
+			a.clipboard = nil
+			a.statusNote = "Moved " + filepath.Base(dstPath)
+		}
+	} else {
+		err = a.eng.FileOps.Copy(context.Background(), t.HostID, cb.Path, dstPath)
+		if err == nil {
+			a.statusNote = "Pasted " + filepath.Base(dstPath)
+		}
+	}
+	if err != nil {
+		a.statusNote = "Paste failed: " + err.Error()
+		return
+	}
+	a.reloadVisibleTabs()
+}
+
+func uniqueTargetPath(dir, name string) string {
+	dst := filepath.Join(dir, name)
+	if _, err := os.Stat(dst); os.IsNotExist(err) {
+		return dst
+	}
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	for n := 1; n < 1000; n++ {
+		suffix := " copy"
+		if n > 1 {
+			suffix = fmt.Sprintf(" copy %d", n)
+		}
+		cand := filepath.Join(dir, stem+suffix+ext)
+		if _, err := os.Stat(cand); os.IsNotExist(err) {
+			return cand
+		}
+	}
+	return filepath.Join(dir, fmt.Sprintf("%s_%d%s", stem, time.Now().UnixNano(), ext))
+}
+
+func (a *App) trashSelected(t *Tab) {
+	ent, ok := a.selectedEntry(t)
+	if !ok {
+		return
+	}
+	if err := a.eng.FileOps.Trash(context.Background(), ent.HostID, ent.Path); err != nil {
+		a.statusNote = "Trash failed: " + err.Error()
+		return
+	}
+	a.statusNote = "Moved to Trash: " + ent.Name
+	a.reloadVisibleTabs()
+}
+
 // View builds the full MyGo Native UI frame.
 func (a *App) View(c *ui.Context) {
 	c.SetTheme(a.uiTheme)
+	c.SetMenuPresentation(ui.PopoverMenus)
 	a.handleShortcuts(c)
 
 	p := a.palette
@@ -456,10 +720,25 @@ func (a *App) View(c *ui.Context) {
 			a.viewQuickJumpModal(c)
 		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
 	}
+
+	// File Action Modal (Rename / New Folder / New File)
+	if a.dialogOpen {
+		ui.Modal(c, &a.dialogOpen, func() {
+			a.viewActionDialog(c)
+		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
+	}
 }
 
 func (a *App) handleShortcuts(c *ui.Context) {
-	// Global app shortcuts (always active)
+	// If Rename / New Folder / New File dialog is open, handle Enter / Escape only.
+	if a.dialogOpen {
+		if c.Shortcut(0, ui.KeyEnter) {
+			a.submitDialog()
+		}
+		return
+	}
+
+	// Global app shortcuts
 	if c.Shortcut(ui.Cmd, ui.KeyK) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF) {
 		a.quickOpen = !a.quickOpen
 		if a.quickOpen {
@@ -479,11 +758,21 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyBackslash) {
 		a.dualPane = !a.dualPane
+		if !a.dualPane {
+			a.rightFocused = false
+		}
+	}
+	if c.Shortcut(ui.Cmd, ui.Key1) {
+		a.viewMode = ViewList
+	}
+	if c.Shortcut(ui.Cmd, ui.Key2) {
+		a.viewMode = ViewGrid
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyT) {
 		t := &Tab{HostID: a.curTab().HostID, Dir: a.curTab().Dir}
 		a.tabs = append(a.tabs, t)
 		a.activeTab = len(a.tabs) - 1
+		a.rightFocused = false
 		a.loadTab(t)
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyW) && len(a.tabs) > 1 {
@@ -496,12 +785,16 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyZ) {
 		if lbl, err := a.eng.FileOps.Undo(context.Background()); err == nil {
 			a.statusNote = "Undid: " + lbl
-			a.loadTab(a.curTab())
+			a.reloadVisibleTabs()
 		}
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyPeriod) {
 		a.showHidden = !a.showHidden
-		a.applyFilter(a.curTab())
+		a.applyFilterAndSort(a.curTab())
+		if a.dualPane && a.rightTab != nil {
+			a.applyFilterAndSort(a.rightTab)
+		}
+		a.saveConfigAsync()
 	}
 
 	// Quick-Jump navigation shortcuts
@@ -536,11 +829,63 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 
-	// File list navigation (skip bare keys when typing in a text field)
+	// Skip file shortcuts while typing in a TextInput
 	if c.FocusTakesText() {
 		return
 	}
-	t := a.curTab()
+
+	t := a.activePaneTab()
+
+	// History Back / Forward
+	if c.Shortcut(ui.Cmd, ui.KeyBracketLeft) || c.Shortcut(0, ui.KeyBack) {
+		a.goBack(t)
+		return
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyBracketRight) || c.Shortcut(0, ui.KeyForward) {
+		a.goForward(t)
+		return
+	}
+
+	// File operations shortcuts
+	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN) {
+		a.openNewFolderDialog(t)
+		return
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyN) {
+		a.openNewFileDialog(t)
+		return
+	}
+	if c.Shortcut(0, ui.KeyF2) || c.Shortcut(ui.Cmd, ui.KeyR) {
+		if ent, ok := a.selectedEntry(t); ok {
+			a.openRenameDialog(t, ent)
+		}
+		return
+	}
+	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyC) {
+		if ent, ok := a.selectedEntry(t); ok {
+			c.WriteClipboard(ent.Path)
+			a.statusNote = "Copied path"
+		}
+		return
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyC) {
+		a.copySelectedToClipboard(t, false)
+		return
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyX) {
+		a.copySelectedToClipboard(t, true)
+		return
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyV) {
+		a.pasteClipboard(t)
+		return
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyBackspace) || c.Shortcut(0, ui.KeyDelete) {
+		a.trashSelected(t)
+		return
+	}
+
+	// List / Grid navigation (+ optional Vim keys)
 	moveDown := c.Shortcut(0, ui.KeyDown) || (a.vimMode && c.Shortcut(0, ui.KeyJ))
 	moveUp := c.Shortcut(0, ui.KeyUp) || (a.vimMode && c.Shortcut(0, ui.KeyK))
 	goParent := c.Shortcut(0, ui.KeyBackspace) || (a.vimMode && c.Shortcut(0, ui.KeyH))
@@ -549,11 +894,13 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if moveDown && t.SelectedIdx+1 < len(t.Filtered) {
 		t.SelectedIdx++
 		t.ListState.ScrollIntoView(t.SelectedIdx)
+		t.GridState.ScrollIntoView(t.SelectedIdx)
 		a.syncPreview()
 	}
 	if moveUp && t.SelectedIdx > 0 {
 		t.SelectedIdx--
 		t.ListState.ScrollIntoView(t.SelectedIdx)
+		t.GridState.ScrollIntoView(t.SelectedIdx)
 		a.syncPreview()
 	}
 	if goParent && t.CategoryID == "" {
@@ -564,7 +911,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if openSel {
 		if ent, ok := a.selectedEntry(t); ok {
-			a.openEntry(ent)
+			a.openEntry(t, ent)
 		}
 	}
 	if c.Shortcut(0, ui.KeySpace) {
@@ -572,792 +919,5 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		if a.showPreview {
 			a.syncPreview()
 		}
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyBackspace) || c.Shortcut(0, ui.KeyDelete) {
-		if ent, ok := a.selectedEntry(t); ok {
-			if err := a.eng.FileOps.Trash(context.Background(), ent.HostID, ent.Path); err == nil {
-				a.statusNote = "Moved to Trash: " + ent.Name
-				a.loadTab(t)
-			} else {
-				a.statusNote = "Trash failed: " + err.Error()
-			}
-		}
-	}
-}
-
-func (a *App) viewSidebar(c *ui.Context) {
-	p := a.palette
-	t := a.curTab()
-
-	ui.Column(c).Fill().Background(p.BgSidebar).Children(func() {
-		// Brand header
-		ui.Row(c).Height(42).PaddingX(12).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Icon(c, theme.IconLogo).Size(16, 16).TextColor(p.TextPrimary)
-			ui.Text(c, "Smart Finder").FontSize(13).FontWeight(600).TextColor(p.TextPrimary)
-			ui.Spacer(c)
-			if a.iconBtn(c, theme.IconSidebar, "Toggle sidebar (⌘B)").Clicked() {
-				a.showSidebar = false
-			}
-			if a.iconBtn(c, theme.IconSearch, "Quick Jump (⌘K)").Clicked() {
-				a.quickOpen = true
-				a.quickSelected = 0
-				a.runQuickSearch()
-			}
-		})
-
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(6, 8, 16, 8).Gap(2).Children(func() {
-				// FAVORITES
-				a.sidebarSectionLabel(c, "Favorites")
-				for _, fav := range a.favorites {
-					active := t.CategoryID == "" && t.Dir == fav.Path
-					if a.sidebarRow(c, fav.Icon, fav.Label, 0, active, ui.Color{}).Clicked() {
-						a.navigateTo(t, provider.LocalHostID, fav.Path, "")
-					}
-				}
-
-				// AI CATEGORIES
-				a.sidebarSectionLabel(c, "AI Categories")
-				for _, cat := range a.cats {
-					active := t.CategoryID == cat.ID
-					ic := categoryIcon(cat.Icon)
-					if a.sidebarRow(c, ic, cat.Name, cat.Count, active, ui.Color{}).Clicked() {
-						a.navigateCategory(t, cat)
-					}
-				}
-
-				// DEVICES (local + future remote hosts)
-				a.sidebarSectionLabel(c, "Devices")
-				for _, h := range a.eng.Registry.Hosts() {
-					dotColor := p.TextMuted
-					if h.Online {
-						dotColor = p.AccentSuccess
-					}
-					active := t.HostID == h.ID && t.CategoryID == "" && t.Dir == a.homeDir
-					if a.sidebarRow(c, theme.IconDevice, h.Name, 0, active, dotColor).Clicked() {
-						a.navigateTo(t, h.ID, a.homeDir, "")
-					}
-				}
-
-				// COMPACT DIRECTORY TREE (siblings/children of active directory)
-				if t.CategoryID == "" {
-					a.sidebarSectionLabel(c, "Folders")
-					parent := filepath.Dir(t.Dir)
-					if parent != t.Dir {
-						if a.sidebarRow(c, theme.IconFolder, ".. ("+filepath.Base(parent)+")", 0, false, ui.Color{}).Clicked() {
-							a.navigateTo(t, t.HostID, parent, t.Dir)
-						}
-					}
-					shown := 0
-					for _, e := range t.Entries {
-						if !e.IsDir || (!a.showHidden && e.IsHidden) {
-							continue
-						}
-						if shown >= 12 {
-							break
-						}
-						shown++
-						if a.sidebarRow(c, theme.IconFolder, e.Name, 0, false, ui.Color{}).Clicked() {
-							a.navigateTo(t, t.HostID, e.Path, "")
-						}
-					}
-				}
-			})
-		})
-	})
-}
-
-func (a *App) sidebarSectionLabel(c *ui.Context, title string) {
-	ui.Box(c).Padding(12, 8, 4, 8).Children(func() {
-		ui.Text(c, title).FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted)
-	})
-}
-
-func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, label string, count int, active bool, statusDot ui.Color) ui.Element {
-	p := a.palette
-	bg := ui.Color{}
-	textCol := p.TextSecondary
-	if active {
-		bg = p.BgActive
-		textCol = p.TextPrimary
-	}
-	row := ui.Row(c).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
-	if active {
-		row.Background(bg)
-	}
-	return row.Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(15, 15).TextColor(textCol)
-		}
-		ui.Text(c, label).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
-		if count > 0 {
-			ui.Box(c).Padding(1, 6).Radius(4).Background(p.AccentInfoBg).Children(func() {
-				ui.Text(c, fmt.Sprint(count)).FontSize(11).FontWeight(500).TextColor(p.AccentInfo)
-			})
-		}
-		if statusDot != (ui.Color{}) {
-			ui.Box(c).Size(6, 6).Radius(99).Background(statusDot)
-		}
-	})
-}
-
-func (a *App) viewCenterAndPreview(c *ui.Context) {
-	if a.showPreview {
-		ui.Split(c, &a.previewWidth,
-			func() { a.viewWorkspace(c) },
-			func() { a.viewPreviewPane(c) },
-		).Fill().SplitSecond().SplitLimits(ui.SplitLimits{FirstMin: 320, SecondMin: 280, SecondMax: 720}).SplitReset(400)
-	} else {
-		a.viewWorkspace(c)
-	}
-}
-
-func (a *App) viewWorkspace(c *ui.Context) {
-	p := a.palette
-	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
-		// Top Tab Bar
-		ui.Row(c).FillWidth().Height(42).PaddingX(10).AlignItems(ui.Center).Gap(6).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-			if !a.showSidebar {
-				if a.iconBtn(c, theme.IconSidebar, "Show sidebar (⌘B)").Clicked() {
-					a.showSidebar = true
-				}
-			}
-			for i, tab := range a.tabs {
-				idx := i
-				active := idx == a.activeTab
-				bg := ui.Color{}
-				fg := p.TextSecondary
-				if active {
-					bg = p.BgActive
-					fg = p.TextPrimary
-				}
-				el := ui.Row(c).Height(28).PaddingX(10).Gap(6).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
-				if active {
-					el.Background(bg)
-				}
-				el.Children(func() {
-					ui.Icon(c, theme.IconFolder).Size(13, 13).TextColor(fg)
-					ui.Text(c, tab.Title()).FontSize(12.5).TextColor(fg).SingleLine()
-					if len(a.tabs) > 1 {
-						closeBtn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer).Children(func() {
-							ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(p.TextMuted)
-						})
-						if closeBtn.Clicked() {
-							a.tabs = append(a.tabs[:idx], a.tabs[idx+1:]...)
-							if a.activeTab >= len(a.tabs) {
-								a.activeTab = len(a.tabs) - 1
-							}
-							a.syncPreview()
-						}
-					}
-				})
-				if el.Clicked() {
-					a.activeTab = idx
-					a.syncPreview()
-				}
-			}
-			if a.iconBtn(c, theme.IconPlus, "New Tab (⌘T)").Clicked() {
-				nt := &Tab{HostID: a.curTab().HostID, Dir: a.curTab().Dir}
-				a.tabs = append(a.tabs, nt)
-				a.activeTab = len(a.tabs) - 1
-				a.loadTab(nt)
-			}
-			ui.Spacer(c)
-			if a.pillToggle(c, "Split", a.dualPane).Clicked() {
-				a.dualPane = !a.dualPane
-			}
-			if a.pillToggle(c, "Vim", a.vimMode).Clicked() {
-				a.vimMode = !a.vimMode
-			}
-			themeLabel := "Light"
-			if !a.palette.Dark {
-				themeLabel = "Dark"
-			}
-			if a.pillToggle(c, themeLabel, false).Clicked() {
-				a.toggleTheme()
-			}
-			if a.iconBtn(c, theme.IconPreview, "Toggle Preview (Space)").Clicked() {
-				a.showPreview = !a.showPreview
-				if a.showPreview {
-					a.syncPreview()
-				}
-			}
-		})
-
-		// File Pane(s): single or optional dual-pane split
-		if a.dualPane {
-			ui.Row(c).Grow(1).FillWidth().Children(func() {
-				ui.Box(c).Grow(1).FillHeight().BorderWidth(0, 1, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-					a.viewFilePane(c, a.curTab(), true)
-				})
-				ui.Box(c).Grow(1).FillHeight().Children(func() {
-					a.viewFilePane(c, a.rightTab, false)
-				})
-			})
-		} else {
-			ui.Box(c).Grow(1).FillWidth().Children(func() {
-				a.viewFilePane(c, a.curTab(), true)
-			})
-		}
-	})
-}
-
-func (a *App) viewFilePane(c *ui.Context, t *Tab, primary bool) {
-	p := a.palette
-	ui.Column(c).Fill().Padding(10, 14, 0, 14).Gap(8).Children(func() {
-		// Breadcrumb bar
-		ui.Row(c).FillWidth().Height(26).AlignItems(ui.Center).Gap(4).Children(func() {
-			if t.CategoryID != "" {
-				ui.Text(c, "AI Category").FontSize(12).TextColor(p.TextMuted)
-				ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
-				ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary)
-			} else {
-				segs := breadcrumbSegments(t.Dir, a.homeDir)
-				for i, seg := range segs {
-					if i > 0 {
-						ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
-					}
-					col := p.TextSecondary
-					if i == len(segs)-1 {
-						col = p.TextPrimary
-					}
-					btn := ui.Box(c).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer).Children(func() {
-						ui.Text(c, seg.label).FontSize(12.5).TextColor(col).SingleLine()
-					})
-					if btn.Clicked() {
-						a.navigateTo(t, t.HostID, seg.path, "")
-					}
-				}
-			}
-			ui.Spacer(c)
-			if primary && a.iconBtn(c, theme.IconTerminal, "Open folder in Terminal").Clicked() {
-				a.openInTerminal(t.Dir, true)
-			}
-		})
-
-		// Inline filter / quick-jump trigger input
-		ui.Row(c).FillWidth().Height(34).PaddingX(10).AlignItems(ui.Center).Gap(8).
-			Background(p.BgInput).Border(1, p.BorderDefault).Radius(7).Children(func() {
-			ui.Icon(c, theme.IconSearch).Size(14, 14).TextColor(p.TextMuted)
-			prev := t.FilterText
-			inp := ui.TextInput(c, &t.FilterText).Grow(1).
-				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
-				Placeholder("Filter folder, or press ⌘K for fuzzy jump (/ # ? @)...")
-			if t.FilterText != prev {
-				a.applyFilter(t)
-				if primary {
-					a.syncPreview()
-				}
-			}
-			_ = inp
-			kbd := ui.Box(c).Padding(2, 6).Radius(4).Background(p.BgKbd).Cursor(ui.CursorPointer).Children(func() {
-				ui.Text(c, "⌘K").FontSize(11).TextColor(p.TextMuted)
-			})
-			if kbd.Clicked() {
-				a.quickOpen = true
-				a.quickSelected = 0
-				a.runQuickSearch()
-			}
-		})
-
-		compactCols := a.dualPane
-
-		// Column header
-		ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-			ui.Text(c, "Name").FontSize(11.5).TextColor(p.TextMuted).Grow(1)
-			if !compactCols {
-				ui.Text(c, "Tag").FontSize(11.5).TextColor(p.TextMuted).Width(74)
-			}
-			ui.Text(c, "Size").FontSize(11.5).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
-			if !compactCols {
-				ui.Text(c, "Modified").FontSize(11.5).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
-			}
-		})
-
-		if t.ErrMsg != "" {
-			ui.Box(c).Padding(16).Children(func() {
-				ui.Text(c, "Error: "+t.ErrMsg).FontSize(12.5).TextColor(p.AccentDanger)
-			})
-			return
-		}
-		if len(t.Filtered) == 0 {
-			ui.Box(c).Padding(24).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Empty directory or no matching files").FontSize(13).TextColor(p.TextMuted)
-			})
-			return
-		}
-
-		// Virtualized File List
-		ui.List(c, &t.ListState, len(t.Filtered), func(i int) {
-			ent := t.Filtered[i]
-			selected := i == t.SelectedIdx
-			row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
-			if selected {
-				row.Background(p.BgActive)
-			}
-			row.Children(func() {
-				ic := entryIcon(ent)
-				icCol := p.TextSecondary
-				if selected {
-					icCol = p.TextPrimary
-				}
-				ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
-				ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
-
-				if !compactCols {
-					// Subtle monochrome tag pill
-					tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
-					tagBox.Children(func() {
-						if tag := entryTag(ent); tag != "" {
-							ui.Box(c).Padding(1, 6).Radius(99).Border(1, p.BorderDefault).Children(func() {
-								ui.Text(c, "#"+tag).FontSize(10.5).TextColor(p.TextSecondary)
-							})
-						}
-					})
-				}
-
-				sizeTxt := "--"
-				if !ent.IsDir {
-					sizeTxt = formatSize(ent.Size)
-				}
-				ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
-				if !compactCols {
-					ui.Text(c, formatRelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
-				}
-			})
-			if row.DoubleClicked() {
-				t.SelectedIdx = i
-				a.openEntry(ent)
-			} else if row.Clicked() {
-				t.SelectedIdx = i
-				if primary {
-					a.syncPreview()
-				}
-			}
-		}).Grow(1).FillWidth()
-	})
-}
-
-func (a *App) viewPreviewPane(c *ui.Context) {
-	p := a.palette
-	plan := a.previewPlan
-	ent := plan.Entry
-
-	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
-		// Top Preview Header
-		ui.Row(c).FillWidth().Height(42).PaddingX(14).AlignItems(ui.Center).Gap(8).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-			title := "Preview"
-			if ent.Name != "" {
-				title = ent.Name
-			}
-			ui.Text(c, title).FontSize(13).FontWeight(500).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
-			if plan.PluginName != "" {
-				ui.Box(c).Padding(2, 7).Radius(5).Border(1, p.BorderDefault).Children(func() {
-					ui.Text(c, plan.PluginName).FontSize(11).TextColor(p.TextSecondary)
-				})
-			}
-		})
-
-		// Secondary Action Strip (Preview/Edit segmented toggle + Open/Terminal)
-		if ent.Path != "" {
-			ui.Row(c).FillWidth().Height(36).PaddingX(14).AlignItems(ui.Center).Gap(8).
-				BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-				if plan.Editable {
-					ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-						if a.segBtn(c, "Preview", !a.editMode).Clicked() {
-							a.setEditMode(false)
-						}
-						if a.segBtn(c, "Edit", a.editMode).Clicked() {
-							a.setEditMode(true)
-						}
-					})
-				} else {
-					meta := ent.MimeType
-					if !ent.IsDir {
-						meta = fmt.Sprintf("%s · %s", formatSize(ent.Size), ent.MimeType)
-					}
-					ui.Text(c, meta).FontSize(11.5).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
-				}
-				ui.Spacer(c)
-				if a.iconBtn(c, theme.IconExternal, "Open in default app").Clicked() && ent.HostID == provider.LocalHostID {
-					_ = mygo.Shell.OpenPath(ent.Path)
-				}
-				if a.iconBtn(c, theme.IconTerminal, "Open in Terminal").Clicked() {
-					a.openInTerminal(ent.Path, ent.IsDir)
-				}
-			})
-		}
-
-		// Preview Content Area: Hybrid Native UI vs Embedded ui.WebView
-		if (plan.Kind == preview.KindWebView || plan.Kind == preview.KindCLI) && a.wv != nil {
-			ui.WebView(c, a.wv).Grow(1).FillWidth()
-		} else {
-			a.viewNativePreviewFallback(c, ent)
-		}
-	})
-}
-
-func (a *App) viewNativePreviewFallback(c *ui.Context, ent provider.Entry) {
-	p := a.palette
-	if a.nativeTextBody != "" {
-		// Native text/code preview fallback when running without an OS WebView (e.g. minimal Linux/headless).
-		lines := strings.Split(a.nativeTextBody, "\n")
-		if len(lines) > 40 {
-			lines = lines[:40]
-		}
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(12, 14).Gap(2).Children(func() {
-				for idx, line := range lines {
-					ui.Row(c).FillWidth().Gap(12).Children(func() {
-						ui.Text(c, fmt.Sprintf("%3d", idx+1)).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextMuted).Width(28).TextAlign(ui.End)
-						ui.Text(c, strings.ReplaceAll(line, "\t", "    ")).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextPrimary).SingleLine().Grow(1)
-					})
-				}
-			})
-		})
-		return
-	}
-
-	ui.Column(c).Grow(1).FillWidth().Padding(24).Gap(12).AlignItems(ui.Start).Children(func() {
-		if ent.Path == "" {
-			ui.Text(c, "Select a file to preview").FontSize(13).TextColor(p.TextMuted)
-			return
-		}
-		ui.Box(c).Padding(12).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-			ui.Icon(c, entryIcon(ent)).Size(28, 28).TextColor(p.TextSecondary)
-		})
-		ui.Text(c, ent.Name).FontSize(15).FontWeight(500).TextColor(p.TextPrimary)
-		if ent.IsDir && a.dirSummary != "" {
-			ui.Text(c, a.dirSummary).FontSize(12.5).TextColor(p.TextSecondary)
-		}
-		a.kvRow(c, "Path", ent.Path)
-		if !ent.IsDir {
-			a.kvRow(c, "Size", formatSize(ent.Size))
-		}
-		a.kvRow(c, "Type", ent.MimeType)
-		a.kvRow(c, "Modified", ent.ModTime.Format("2006-01-02 15:04:05"))
-	})
-}
-
-func (a *App) kvRow(c *ui.Context, k, v string) {
-	ui.Row(c).FillWidth().Gap(12).Children(func() {
-		ui.Text(c, k).FontSize(12).TextColor(a.palette.TextMuted).Width(68)
-		ui.Text(c, v).FontSize(12).TextColor(a.palette.TextSecondary).Grow(1)
-	})
-}
-
-func (a *App) viewQuickJumpModal(c *ui.Context) {
-	p := a.palette
-	pq := search.ParseQuery(a.quickQuery)
-
-	ui.Column(c).Width(640).MaxHeight(450).Background(p.BgElevated).Children(func() {
-		// Top Search Input + Mode Pills
-		ui.Row(c).FillWidth().Height(48).PaddingX(14).AlignItems(ui.Center).Gap(10).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-			ui.Icon(c, theme.IconSearch).Size(16, 16).TextColor(p.TextSecondary)
-			inp := ui.TextInput(c, &a.quickQuery).Grow(1).
-				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
-				Placeholder("Fuzzy jump path (e.g. sf/int/pv)...")
-			if a.quickQuery != a.quickLastQ {
-				a.quickSelected = 0
-				a.runQuickSearch()
-			}
-			_ = inp
-			a.modePill(c, "/ Dirs", pq.Mode == search.ModeDirsOnly, "/")
-			a.modePill(c, "# AI", pq.Mode == search.ModeCategory, "#")
-			a.modePill(c, "? Content", pq.Mode == search.ModeContent, "?")
-			a.modePill(c, "@ Host", pq.Mode == search.ModeHost, "@")
-		})
-
-		// Section header
-		ui.Row(c).FillWidth().Padding(8, 14, 4, 14).Children(func() {
-			ui.Text(c, "BEST MATCHES · FRECENCY").FontSize(10.5).FontWeight(500).TextColor(p.TextMuted)
-			ui.Spacer(c)
-			ui.Text(c, fmt.Sprintf("%d hits", len(a.quickHits))).FontSize(10.5).TextColor(p.TextMuted)
-		})
-
-		// Results list
-		if len(a.quickHits) == 0 {
-			ui.Box(c).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "No matching paths in index").FontSize(13).TextColor(p.TextMuted)
-			})
-		} else {
-			ui.List(c, &a.quickList, len(a.quickHits), func(i int) {
-				hit := a.quickHits[i]
-				sel := i == a.quickSelected
-				row := ui.Row(c).FillWidth().Height(36).PaddingX(10).Gap(8).
-					AlignItems(ui.Center).Radius(7).Cursor(ui.CursorPointer)
-				if sel {
-					row.Background(p.BgActive)
-				}
-				row.Children(func() {
-					ic := theme.IconFile
-					if hit.IsDir {
-						ic = theme.IconFolder
-					}
-					ui.Icon(c, ic).Size(15, 15).TextColor(p.TextSecondary)
-					ui.Text(c, hit.DisplayPath).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateStart().Grow(1)
-					if len(hit.Tags) > 0 {
-						ui.Box(c).Padding(1, 6).Radius(4).Border(1, p.BorderDefault).Children(func() {
-							ui.Text(c, "#"+hit.Tags[0]).FontSize(10.5).TextColor(p.TextSecondary)
-						})
-					}
-					ui.Box(c).Padding(1, 6).Radius(4).Background(p.BgKbd).Children(func() {
-						ui.Text(c, "@"+string(hit.HostID)).FontSize(10.5).TextColor(p.TextMuted)
-					})
-				})
-				if row.Clicked() {
-					a.activateQuickHit(hit)
-				}
-			}).Height(296).FillWidth().PaddingX(8).PaddingY(4)
-		}
-
-		// Footer shortcut hints
-		ui.Row(c).FillWidth().Height(34).PaddingX(14).AlignItems(ui.Center).Gap(14).
-			Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-			a.kbdHint(c, "↵", "Jump to Folder")
-			a.kbdHint(c, "⌘↵", "Open")
-			a.kbdHint(c, "⌥↵", "Terminal")
-			ui.Spacer(c)
-			a.kbdHint(c, "Esc", "Close")
-		})
-	})
-}
-
-func (a *App) modePill(c *ui.Context, label string, active bool, prefix string) {
-	p := a.palette
-	bg := p.BgInput
-	fg := p.TextMuted
-	if active {
-		bg = p.BgActive
-		fg = p.TextPrimary
-	}
-	b := ui.Box(c).Padding(2, 6).Radius(5).Background(bg).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).Children(func() {
-		ui.Text(c, label).FontSize(11).TextColor(fg)
-	})
-	if b.Clicked() {
-		a.quickQuery = prefix
-		a.runQuickSearch()
-	}
-}
-
-func (a *App) kbdHint(c *ui.Context, key, label string) {
-	p := a.palette
-	ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-		ui.Box(c).Padding(1, 5).Radius(4).Background(p.BgKbd).Children(func() {
-			ui.Text(c, key).FontSize(10.5).TextColor(p.TextSecondary)
-		})
-		ui.Text(c, label).FontSize(11).TextColor(p.TextMuted)
-	})
-}
-
-func (a *App) viewStatusBar(c *ui.Context) {
-	p := a.palette
-	t := a.curTab()
-	st := a.eng.Indexer.Status()
-
-	idxTxt := fmt.Sprintf("Index Ready · %d paths", st.Indexed)
-	if st.Indexing {
-		idxTxt = "Indexing..."
-	}
-	vimTxt := "VIM: OFF"
-	if a.vimMode {
-		vimTxt = "VIM: ON"
-	}
-
-	ui.Row(c).FillWidth().Height(26).PaddingX(12).AlignItems(ui.Center).Gap(12).
-		Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-		ui.Text(c, fmt.Sprintf("%d items", len(t.Filtered))).FontSize(11).TextColor(p.TextMuted)
-		if ent, ok := a.selectedEntry(t); ok && !ent.IsDir {
-			ui.Text(c, "· "+formatSize(ent.Size)).FontSize(11).TextColor(p.TextMuted)
-		}
-		ui.Text(c, "· "+idxTxt).FontSize(11).TextColor(p.TextMuted)
-		if a.statusNote != "" {
-			ui.Text(c, "· "+a.statusNote).FontSize(11).TextColor(p.TextSecondary)
-		}
-		ui.Spacer(c)
-		ui.Text(c, vimTxt).FontSize(11).TextColor(p.TextMuted)
-		ui.Text(c, "⌘K Quick Jump").FontSize(11).TextColor(p.TextMuted)
-	})
-}
-
-func (a *App) iconBtn(c *ui.Context, icon *ui.SVG, tip string) ui.Element {
-	return ui.Box(c).Padding(5).Radius(6).Cursor(ui.CursorPointer).Tooltip(tip).Children(func() {
-		ui.Icon(c, icon).Size(15, 15).TextColor(a.palette.TextSecondary)
-	})
-}
-
-func (a *App) pillToggle(c *ui.Context, label string, active bool) ui.Element {
-	p := a.palette
-	bg := ui.Color{}
-	fg := p.TextMuted
-	if active {
-		bg = p.BgActive
-		fg = p.TextPrimary
-	}
-	b := ui.Box(c).Padding(3, 8).Radius(5).Border(1, p.BorderSubtle).Cursor(ui.CursorPointer)
-	if active {
-		b.Background(bg)
-	}
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(11.5).TextColor(fg)
-	})
-}
-
-func (a *App) segBtn(c *ui.Context, label string, active bool) ui.Element {
-	p := a.palette
-	b := ui.Box(c).Padding(2, 9).Radius(5).Cursor(ui.CursorPointer)
-	fg := p.TextMuted
-	if active {
-		b.Background(p.BgActive)
-		fg = p.TextPrimary
-	}
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(fg)
-	})
-}
-
-type crumb struct {
-	label string
-	path  string
-}
-
-func breadcrumbSegments(dir, home string) []crumb {
-	clean := filepath.Clean(dir)
-	var out []crumb
-	if home != "" && strings.HasPrefix(clean, home) {
-		out = append(out, crumb{label: "~", path: home})
-		rest := strings.TrimPrefix(clean[len(home):], string(os.PathSeparator))
-		cur := home
-		if rest != "" {
-			for _, part := range strings.Split(rest, string(os.PathSeparator)) {
-				cur = filepath.Join(cur, part)
-				out = append(out, crumb{label: part, path: cur})
-			}
-		}
-		return out
-	}
-	parts := strings.Split(strings.TrimPrefix(clean, "/"), "/")
-	cur := "/"
-	out = append(out, crumb{label: "/", path: "/"})
-	for _, part := range parts {
-		if part == "" {
-			continue
-		}
-		cur = filepath.Join(cur, part)
-		out = append(out, crumb{label: part, path: cur})
-	}
-	return out
-}
-
-func buildFavorites(home string) []favoriteItem {
-	items := []favoriteItem{}
-	if home != "" {
-		items = append(items, favoriteItem{Label: "Home", Path: home, Icon: theme.IconHome})
-		for _, sub := range []struct {
-			name string
-			icon *ui.SVG
-		}{
-			{"Desktop", theme.IconDevice},
-			{"Downloads", theme.IconDownload},
-			{"Documents", theme.IconDoc},
-			{"projects", theme.IconCode},
-			{"Projects", theme.IconCode},
-		} {
-			p := filepath.Join(home, sub.name)
-			if st, err := os.Stat(p); err == nil && st.IsDir() {
-				items = append(items, favoriteItem{Label: sub.name, Path: p, Icon: sub.icon})
-			}
-		}
-	}
-	return items
-}
-
-func categoryIcon(icon string) *ui.SVG {
-	switch icon {
-	case "code":
-		return theme.IconCode
-	case "image":
-		return theme.IconImage
-	case "archive":
-		return theme.IconArchive
-	default:
-		return theme.IconDoc
-	}
-}
-
-func entryIcon(e provider.Entry) *ui.SVG {
-	if e.IsDir {
-		return theme.IconFolder
-	}
-	switch e.Ext {
-	case ".go", ".rs", ".ts", ".tsx", ".js", ".py", ".json", ".yaml", ".yml", ".toml", ".sh":
-		return theme.IconCode
-	case ".md", ".txt", ".pdf", ".csv", ".tsv":
-		return theme.IconDoc
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".mp4", ".mov":
-		return theme.IconImage
-	case ".zip", ".tar", ".gz", ".tgz", ".7z":
-		return theme.IconArchive
-	default:
-		return theme.IconFile
-	}
-}
-
-func entryTag(e provider.Entry) string {
-	if len(e.Tags) > 0 {
-		return e.Tags[0]
-	}
-	if e.IsDir {
-		return ""
-	}
-	switch e.Ext {
-	case ".go", ".rs", ".ts", ".js", ".py", ".sh":
-		return "code"
-	case ".json", ".yaml", ".yml", ".toml":
-		return "conf"
-	case ".md", ".txt", ".pdf", ".csv":
-		return "docs"
-	case ".png", ".jpg", ".jpeg", ".webp", ".svg":
-		return "media"
-	case ".zip", ".tar", ".gz", ".tgz":
-		return "arch"
-	default:
-		return ""
-	}
-}
-
-func formatSize(n int64) string {
-	switch {
-	case n < 1024:
-		return fmt.Sprintf("%d B", n)
-	case n < 1024*1024:
-		return fmt.Sprintf("%.1f KB", float64(n)/1024)
-	case n < 1024*1024*1024:
-		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
-	default:
-		return fmt.Sprintf("%.2f GB", float64(n)/(1024*1024*1024))
-	}
-}
-
-func formatRelTime(t time.Time) string {
-	if t.IsZero() {
-		return "--"
-	}
-	d := time.Since(t)
-	switch {
-	case d < time.Minute:
-		return "just now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
-	case d < 30*24*time.Hour:
-		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
-	default:
-		return t.Format("2006-01-02")
 	}
 }

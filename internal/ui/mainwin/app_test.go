@@ -12,9 +12,12 @@ import (
 	"github.com/smart-finder/smart-finder/internal/engine"
 )
 
-func TestMainWindowHeadlessRenderAndQuickJump(t *testing.T) {
+func TestMainWindowHeadlessInteractions(t *testing.T) {
 	tmp := t.TempDir()
-	if err := os.WriteFile(filepath.Join(tmp, "main.go"), []byte("package main\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(tmp, "alpha.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "zeta.md"), []byte("# Z\nhello world\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(filepath.Join(tmp, "subdir"), 0o755); err != nil {
@@ -41,27 +44,79 @@ func TestMainWindowHeadlessRenderAndQuickJump(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	if len(app.curTab().Filtered) != 2 {
-		t.Fatalf("expected 2 entries in temp dir, got %d", len(app.curTab().Filtered))
+	if len(app.curTab().Filtered) != 3 {
+		t.Fatalf("expected 3 entries in temp dir, got %d", len(app.curTab().Filtered))
 	}
-	if !tt.HasText("Smart Finder") || !tt.HasText("main.go") {
-		t.Fatalf("expected rendered UI to contain Smart Finder and main.go, got texts: %v", tt.Texts())
+	if !tt.HasText("Smart Finder") || !tt.HasText("alpha.go") {
+		t.Fatalf("expected rendered UI to contain Smart Finder and alpha.go")
 	}
 
-	// Open Quick-Jump via Cmd+K and verify modal renders cleanly.
+	// Sort descending by name -> dirs still stay first, zeta.md before alpha.go
+	app.toggleSort(SortName)
+	tt.Frame()
+	if app.curTab().Filtered[0].Name != "subdir" || app.curTab().Filtered[1].Name != "zeta.md" {
+		t.Fatalf("unexpected sort order: %+v", app.curTab().Filtered)
+	}
+
+	// Switch to Grid view (Cmd+2) and back to List (Cmd+1)
+	tt.Key(ui.Cmd, ui.Key2)
+	tt.Frame()
+	if app.viewMode != ViewGrid {
+		t.Fatalf("expected ViewGrid after Cmd+2")
+	}
+	tt.Key(ui.Cmd, ui.Key1)
+	tt.Frame()
+	if app.viewMode != ViewList {
+		t.Fatalf("expected ViewList after Cmd+1")
+	}
+
+	// New Folder modal via Cmd+Shift+N
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyN)
+	tt.Frame()
+	if !app.dialogOpen || app.dialogKind != DialogNewFolder {
+		t.Fatalf("expected New Folder dialog to open")
+	}
+	app.dialogInput = "created-dir"
+	app.submitDialog()
+	tt.Frame()
+	if _, err := os.Stat(filepath.Join(tmp, "created-dir")); err != nil {
+		t.Fatalf("expected created-dir on disk: %v", err)
+	}
+
+	// Copy & Paste file via clipboard helpers
+	for i, e := range app.curTab().Filtered {
+		if e.Name == "alpha.go" {
+			app.curTab().SelectedIdx = i
+			break
+		}
+	}
+	app.copySelectedToClipboard(app.curTab(), false)
+	app.pasteClipboard(app.curTab())
+	tt.Frame()
+	if _, err := os.Stat(filepath.Join(tmp, "alpha copy.go")); err != nil {
+		t.Fatalf("expected pasted copy 'alpha copy.go': %v", err)
+	}
+
+	// Navigate into subdir and test Back/Forward history
+	app.navigateTo(app.curTab(), app.curTab().HostID, filepath.Join(tmp, "subdir"), "")
+	if filepath.Base(app.curTab().Dir) != "subdir" {
+		t.Fatalf("expected dir subdir, got %s", app.curTab().Dir)
+	}
+	app.goBack(app.curTab())
+	if app.curTab().Dir != tmp {
+		t.Fatalf("expected Back to return to %s, got %s", tmp, app.curTab().Dir)
+	}
+	app.goForward(app.curTab())
+	if filepath.Base(app.curTab().Dir) != "subdir" {
+		t.Fatalf("expected Forward to return to subdir, got %s", app.curTab().Dir)
+	}
+
+	// Open Quick-Jump via Cmd+K
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
-	if !app.quickOpen {
-		t.Fatalf("expected quickOpen=true after Cmd+K")
+	if !app.quickOpen || !tt.HasText("BEST MATCHES · FRECENCY") {
+		t.Fatalf("expected Quick-Jump modal to render")
 	}
-	if !tt.HasText("BEST MATCHES · FRECENCY") {
-		t.Fatalf("expected Quick-Jump modal header to render")
-	}
-
-	// Toggle theme & split pane without panics.
-	app.toggleTheme()
-	app.dualPane = true
-	tt.Frame()
 }
 
 func TestRenderSnapshots(t *testing.T) {
@@ -115,7 +170,22 @@ func TestRenderSnapshots(t *testing.T) {
 	// 1. Main Dark Monochrome 3-pane window
 	savePNG("main-dark.png")
 
-	// 2. Quick-Jump Fuzzy Search Modal ("sf/int/pv")
+	// 2. Right-click Popover Context Menu on archive.go
+	_ = tt.RightClick("archive.go")
+	tt.Frame()
+	savePNG("context-menu-dark.png")
+	tt.CloseMenu()
+	tt.Frame()
+
+	// 3. Grid View in dark monochrome (browsing internal/)
+	app.navigateTo(app.curTab(), app.curTab().HostID, filepath.Join(rootDir, "internal"), "")
+	app.viewMode = ViewGrid
+	tt.Frame()
+	savePNG("grid-view-dark.png")
+
+	// 4. Quick-Jump Fuzzy Search Modal with matched character highlights ("sf/int/pv")
+	app.viewMode = ViewList
+	app.navigateTo(app.curTab(), app.curTab().HostID, previewDir, "")
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
 	app.quickQuery = "sf/int/pv"
@@ -123,7 +193,7 @@ func TestRenderSnapshots(t *testing.T) {
 	tt.Frame()
 	savePNG("quick-jump-dark.png")
 
-	// 3. Light Monochrome + Dual-Pane Split
+	// 5. Light Monochrome + Dual-Pane Split
 	tt.Key(0, ui.KeyEscape)
 	app.toggleTheme()
 	app.dualPane = true

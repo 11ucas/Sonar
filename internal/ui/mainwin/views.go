@@ -1,0 +1,837 @@
+package mainwin
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/smart-finder/smart-finder/internal/preview"
+	"github.com/smart-finder/smart-finder/internal/provider"
+	"github.com/smart-finder/smart-finder/internal/ui/theme"
+)
+
+func (a *App) viewSidebar(c *ui.Context) {
+	p := a.palette
+	t := a.activePaneTab()
+
+	ui.Column(c).Fill().Background(p.BgSidebar).Children(func() {
+		// Brand header
+		ui.Row(c).Height(42).PaddingX(12).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Icon(c, theme.IconLogo).Size(16, 16).TextColor(p.TextPrimary)
+			ui.Text(c, "Smart Finder").FontSize(13).FontWeight(600).TextColor(p.TextPrimary)
+			ui.Spacer(c)
+			if a.iconBtn(c, theme.IconSidebar, "Toggle sidebar (⌘B)").Clicked() {
+				a.showSidebar = false
+			}
+			if a.iconBtn(c, theme.IconSearch, "Quick Jump (⌘K)").Clicked() {
+				a.quickOpen = true
+				a.quickSelected = 0
+				a.runQuickSearch()
+			}
+		})
+
+		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Padding(6, 8, 16, 8).Gap(2).Children(func() {
+				// FAVORITES
+				a.sidebarSectionLabel(c, "Favorites")
+				for _, fav := range a.favorites {
+					active := t.CategoryID == "" && t.Dir == fav.Path
+					if a.sidebarRow(c, fav.Icon, fav.Label, 0, active, ui.Color{}).Clicked() {
+						a.navigateTo(t, provider.LocalHostID, fav.Path, "")
+					}
+				}
+
+				// AI CATEGORIES
+				a.sidebarSectionLabel(c, "AI Categories")
+				for _, cat := range a.cats {
+					active := t.CategoryID == cat.ID
+					ic := categoryIcon(cat.Icon)
+					if a.sidebarRow(c, ic, cat.Name, cat.Count, active, ui.Color{}).Clicked() {
+						a.navigateCategory(t, cat)
+					}
+				}
+
+				// DEVICES (local + future remote hosts)
+				a.sidebarSectionLabel(c, "Devices")
+				for _, h := range a.eng.Registry.Hosts() {
+					dotColor := p.TextMuted
+					if h.Online {
+						dotColor = p.AccentSuccess
+					}
+					active := t.HostID == h.ID && t.CategoryID == "" && t.Dir == a.homeDir
+					if a.sidebarRow(c, theme.IconDevice, h.Name, 0, active, dotColor).Clicked() {
+						a.navigateTo(t, h.ID, a.homeDir, "")
+					}
+				}
+
+				// COMPACT DIRECTORY TREE
+				if t.CategoryID == "" {
+					a.sidebarSectionLabel(c, "Folders")
+					parent := filepath.Dir(t.Dir)
+					if parent != t.Dir {
+						if a.sidebarRow(c, theme.IconFolder, ".. ("+filepath.Base(parent)+")", 0, false, ui.Color{}).Clicked() {
+							a.navigateTo(t, t.HostID, parent, t.Dir)
+						}
+					}
+					shown := 0
+					for _, e := range t.Entries {
+						if !e.IsDir || (!a.showHidden && e.IsHidden) {
+							continue
+						}
+						if shown >= 12 {
+							break
+						}
+						shown++
+						if a.sidebarRow(c, theme.IconFolder, e.Name, 0, false, ui.Color{}).Clicked() {
+							a.navigateTo(t, t.HostID, e.Path, "")
+						}
+					}
+				}
+			})
+		})
+	})
+}
+
+func (a *App) sidebarSectionLabel(c *ui.Context, title string) {
+	ui.Box(c).Padding(12, 8, 4, 8).Children(func() {
+		ui.Text(c, title).FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted)
+	})
+}
+
+func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, label string, count int, active bool, statusDot ui.Color) ui.Element {
+	p := a.palette
+	textCol := p.TextSecondary
+	if active {
+		textCol = p.TextPrimary
+	}
+	row := ui.Row(c).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+	if active {
+		row.Background(p.BgActive)
+	}
+	return row.Children(func() {
+		if icon != nil {
+			ui.Icon(c, icon).Size(15, 15).TextColor(textCol)
+		}
+		ui.Text(c, label).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
+		if count > 0 {
+			ui.Box(c).Padding(1, 6).Radius(4).Background(p.AccentInfoBg).Children(func() {
+				ui.Text(c, fmt.Sprint(count)).FontSize(11).FontWeight(500).TextColor(p.AccentInfo)
+			})
+		}
+		if statusDot != (ui.Color{}) {
+			ui.Box(c).Size(6, 6).Radius(99).Background(statusDot)
+		}
+	})
+}
+
+func (a *App) viewCenterAndPreview(c *ui.Context) {
+	if a.showPreview {
+		ui.Split(c, &a.previewWidth,
+			func() { a.viewWorkspace(c) },
+			func() { a.viewPreviewPane(c) },
+		).Fill().SplitSecond().SplitLimits(ui.SplitLimits{FirstMin: 320, SecondMin: 280, SecondMax: 720}).SplitReset(400)
+	} else {
+		a.viewWorkspace(c)
+	}
+}
+
+func (a *App) viewWorkspace(c *ui.Context) {
+	p := a.palette
+	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
+		// Top Tab Bar + View Controls
+		ui.Row(c).FillWidth().Height(42).PaddingX(10).AlignItems(ui.Center).Gap(6).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
+			if !a.showSidebar {
+				if a.iconBtn(c, theme.IconSidebar, "Show sidebar (⌘B)").Clicked() {
+					a.showSidebar = true
+				}
+			}
+			for i, tab := range a.tabs {
+				idx := i
+				active := idx == a.activeTab
+				fg := p.TextSecondary
+				if active {
+					fg = p.TextPrimary
+				}
+				el := ui.Row(c).Height(28).PaddingX(10).Gap(6).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+				if active {
+					el.Background(p.BgActive)
+				}
+				el.Children(func() {
+					ui.Icon(c, theme.IconFolder).Size(13, 13).TextColor(fg)
+					ui.Text(c, tab.Title()).FontSize(12.5).TextColor(fg).SingleLine()
+					if len(a.tabs) > 1 {
+						closeBtn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer).Children(func() {
+							ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(p.TextMuted)
+						})
+						if closeBtn.Clicked() {
+							a.tabs = append(a.tabs[:idx], a.tabs[idx+1:]...)
+							if a.activeTab >= len(a.tabs) {
+								a.activeTab = len(a.tabs) - 1
+							}
+							a.syncPreview()
+						}
+					}
+				})
+				if el.Clicked() {
+					a.activeTab = idx
+					a.rightFocused = false
+					a.syncPreview()
+				}
+			}
+			if a.iconBtn(c, theme.IconPlus, "New Tab (⌘T)").Clicked() {
+				nt := &Tab{HostID: a.curTab().HostID, Dir: a.curTab().Dir}
+				a.tabs = append(a.tabs, nt)
+				a.activeTab = len(a.tabs) - 1
+				a.rightFocused = false
+				a.loadTab(nt)
+			}
+			ui.Spacer(c)
+
+			// List / Grid segmented icon toggle
+			ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
+				if a.segIconBtn(c, theme.IconList, "List view (⌘1)", a.viewMode == ViewList).Clicked() {
+					a.viewMode = ViewList
+				}
+				if a.segIconBtn(c, theme.IconGrid, "Grid view (⌘2)", a.viewMode == ViewGrid).Clicked() {
+					a.viewMode = ViewGrid
+				}
+			})
+
+			if a.pillToggle(c, "Split", a.dualPane).Clicked() {
+				a.dualPane = !a.dualPane
+				if !a.dualPane {
+					a.rightFocused = false
+				}
+			}
+			if a.pillToggle(c, "Vim", a.vimMode).Clicked() {
+				a.vimMode = !a.vimMode
+				a.saveConfigAsync()
+			}
+			themeLabel := "Light"
+			if !a.palette.Dark {
+				themeLabel = "Dark"
+			}
+			if a.pillToggle(c, themeLabel, false).Clicked() {
+				a.toggleTheme()
+			}
+			if a.iconBtn(c, theme.IconPreview, "Toggle Preview (Space)").Clicked() {
+				a.showPreview = !a.showPreview
+				if a.showPreview {
+					a.syncPreview()
+				}
+			}
+		})
+
+		// File Pane(s): single or optional dual-pane split
+		if a.dualPane {
+			ui.Row(c).Grow(1).FillWidth().Children(func() {
+				ui.Box(c).Grow(1).FillHeight().BorderWidth(0, 1, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
+					a.viewFilePane(c, a.curTab(), false)
+				})
+				ui.Box(c).Grow(1).FillHeight().Children(func() {
+					a.viewFilePane(c, a.rightTab, true)
+				})
+			})
+		} else {
+			ui.Box(c).Grow(1).FillWidth().Children(func() {
+				a.viewFilePane(c, a.curTab(), false)
+			})
+		}
+	})
+}
+
+func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
+	p := a.palette
+	isFocusedPane := (!a.dualPane && !isRightPane) || (a.dualPane && a.rightFocused == isRightPane)
+
+	focusPane := func() {
+		if a.dualPane {
+			a.rightFocused = isRightPane
+		}
+	}
+
+	paneCol := ui.Column(c).Fill().Padding(10, 14, 0, 14).Gap(8)
+	paneCol.Children(func() {
+		// Back / Forward + Breadcrumb + Quick Actions
+		ui.Row(c).FillWidth().Height(26).AlignItems(ui.Center).Gap(4).Children(func() {
+			if a.navArrowBtn(c, theme.IconBack, "Back (⌘[)", len(t.BackStack) > 0).Clicked() {
+				focusPane()
+				a.goBack(t)
+			}
+			if a.navArrowBtn(c, theme.IconForward, "Forward (⌘])", len(t.ForwardStack) > 0).Clicked() {
+				focusPane()
+				a.goForward(t)
+			}
+
+			if t.CategoryID != "" {
+				ui.Text(c, "AI Category").FontSize(12).TextColor(p.TextMuted).SingleLine()
+				ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
+				ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+			} else {
+				segs := breadcrumbSegments(t.Dir, a.homeDir)
+				for i, seg := range segs {
+					if i > 0 {
+						ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
+					}
+					col := p.TextSecondary
+					if i == len(segs)-1 {
+						col = p.TextPrimary
+					}
+					btn := ui.Box(c).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer).Children(func() {
+						ui.Text(c, seg.label).FontSize(12.5).TextColor(col).SingleLine()
+					})
+					if btn.Clicked() {
+						focusPane()
+						a.navigateTo(t, t.HostID, seg.path, "")
+					}
+				}
+			}
+			ui.Spacer(c)
+			if t.CategoryID == "" {
+				if a.iconBtn(c, theme.IconFolderPlus, "New Folder (⌘⇧N)").Clicked() {
+					focusPane()
+					a.openNewFolderDialog(t)
+				}
+				if a.iconBtn(c, theme.IconTerminal, "Open folder in Terminal").Clicked() {
+					a.openInTerminal(t.Dir, true)
+				}
+			}
+		})
+
+		// Inline filter / quick-jump trigger input
+		borderCol := p.BorderDefault
+		if a.dualPane && isFocusedPane {
+			borderCol = p.BorderStrong
+		}
+		ui.Row(c).FillWidth().Height(34).PaddingX(10).AlignItems(ui.Center).Gap(8).
+			Background(p.BgInput).Border(1, borderCol).Radius(7).Children(func() {
+			ui.Icon(c, theme.IconSearch).Size(14, 14).TextColor(p.TextMuted)
+			prev := t.FilterText
+			inp := ui.TextInput(c, &t.FilterText).Grow(1).
+				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
+				Placeholder("Filter folder, or press ⌘K for fuzzy jump (/ # ? @)...")
+			if t.FilterText != prev {
+				focusPane()
+				a.applyFilterAndSort(t)
+				a.syncPreview()
+			}
+			_ = inp
+			kbd := ui.Box(c).Padding(2, 6).Radius(4).Background(p.BgKbd).Cursor(ui.CursorPointer).Children(func() {
+				ui.Text(c, "⌘K").FontSize(11).TextColor(p.TextMuted)
+			})
+			if kbd.Clicked() {
+				focusPane()
+				a.quickOpen = true
+				a.quickSelected = 0
+				a.runQuickSearch()
+			}
+		})
+
+		if t.ErrMsg != "" {
+			ui.Box(c).Padding(16).Children(func() {
+				ui.Text(c, "Error: "+t.ErrMsg).FontSize(12.5).TextColor(p.AccentDanger)
+			})
+			return
+		}
+		if len(t.Filtered) == 0 {
+			emptyBox := ui.Box(c).Grow(1).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "Empty directory or no matching files").FontSize(13).TextColor(p.TextMuted)
+			})
+			emptyBox.ContextMenu(func(m *ui.Menu) {
+				a.buildDirContextMenu(m, t)
+			})
+			return
+		}
+
+		if a.viewMode == ViewGrid {
+			a.viewGridEntries(c, t, focusPane)
+			return
+		}
+
+		// List view: clickable sort headers + virtual list
+		compactCols := a.dualPane
+		ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
+			if a.sortHeaderBtn(c, "Name", SortName, ui.Start).Grow(1).Clicked() {
+				a.toggleSort(SortName)
+			}
+			if !compactCols {
+				ui.Text(c, "Tag").FontSize(11.5).TextColor(p.TextMuted).Width(74)
+			}
+			if a.sortHeaderBtn(c, "Size", SortSize, ui.End).Width(64).Clicked() {
+				a.toggleSort(SortSize)
+			}
+			if !compactCols {
+				if a.sortHeaderBtn(c, "Modified", SortModified, ui.End).Width(78).Clicked() {
+					a.toggleSort(SortModified)
+				}
+			}
+		})
+
+		ui.List(c, &t.ListState, len(t.Filtered), func(i int) {
+			ent := t.Filtered[i]
+			selected := i == t.SelectedIdx
+			row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+			if selected {
+				row.Background(p.BgActive)
+			}
+			row.Children(func() {
+				ic := entryIcon(ent)
+				icCol := p.TextSecondary
+				if selected {
+					icCol = p.TextPrimary
+				}
+				ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
+				ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+
+				if !compactCols {
+					tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
+					tagBox.Children(func() {
+						if tag := entryTag(ent); tag != "" {
+							ui.Box(c).Padding(1, 6).Radius(99).Border(1, p.BorderDefault).Children(func() {
+								ui.Text(c, "#"+tag).FontSize(10.5).TextColor(p.TextSecondary)
+							})
+						}
+					})
+				}
+
+				sizeTxt := "--"
+				if !ent.IsDir {
+					sizeTxt = formatSize(ent.Size)
+				}
+				ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
+				if !compactCols {
+					ui.Text(c, formatRelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
+				}
+			})
+			row.ContextMenu(func(m *ui.Menu) {
+				focusPane()
+				t.SelectedIdx = i
+				a.syncPreview()
+				a.buildEntryContextMenu(c, m, t, ent)
+			})
+			if row.DoubleClicked() {
+				focusPane()
+				t.SelectedIdx = i
+				a.openEntry(t, ent)
+			} else if row.Clicked() {
+				focusPane()
+				t.SelectedIdx = i
+				a.syncPreview()
+			}
+		}).Grow(1).FillWidth()
+	})
+}
+
+func (a *App) viewGridEntries(c *ui.Context, t *Tab, focusPane func()) {
+	p := a.palette
+	ui.GridView(c, &t.GridState, len(t.Filtered), 124, 108, func(i int) {
+		ent := t.Filtered[i]
+		selected := i == t.SelectedIdx
+		card := ui.Column(c).Fill().Padding(10, 8).Gap(8).AlignItems(ui.Center).Justify(ui.Center).
+			Radius(8).Cursor(ui.CursorPointer)
+		if selected {
+			card.Background(p.BgActive).Border(1, p.BorderDefault)
+		} else {
+			card.Background(p.BgSidebar).Border(1, p.BorderSubtle)
+		}
+		card.Children(func() {
+			icCol := p.TextSecondary
+			if selected {
+				icCol = p.TextPrimary
+			}
+			ui.Icon(c, entryIcon(ent)).Size(28, 28).TextColor(icCol)
+			ui.Text(c, ent.Name).FontSize(12).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().TextAlign(ui.Center).FillWidth()
+			meta := "Folder"
+			if !ent.IsDir {
+				meta = formatSize(ent.Size)
+			}
+			ui.Text(c, meta).FontSize(10.5).TextColor(p.TextMuted).SingleLine()
+		})
+		card.ContextMenu(func(m *ui.Menu) {
+			focusPane()
+			t.SelectedIdx = i
+			a.syncPreview()
+			a.buildEntryContextMenu(c, m, t, ent)
+		})
+		if card.DoubleClicked() {
+			focusPane()
+			t.SelectedIdx = i
+			a.openEntry(t, ent)
+		} else if card.Clicked() {
+			focusPane()
+			t.SelectedIdx = i
+			a.syncPreview()
+		}
+	}).Grow(1).FillWidth().Gap(8).PaddingY(4)
+}
+
+func (a *App) sortHeaderBtn(c *ui.Context, label string, field SortField, align ui.Align) ui.Element {
+	p := a.palette
+	txt := label
+	col := p.TextMuted
+	if a.sortField == field {
+		col = p.TextSecondary
+		if a.sortDesc {
+			txt = label + " ↓"
+		} else {
+			txt = label + " ↑"
+		}
+	}
+	return ui.Box(c).Cursor(ui.CursorPointer).Children(func() {
+		ui.Text(c, txt).FontSize(11.5).TextColor(col).TextAlign(align).FillWidth()
+	})
+}
+
+func (a *App) viewPreviewPane(c *ui.Context) {
+	p := a.palette
+	plan := a.previewPlan
+	ent := plan.Entry
+
+	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
+		// Top Preview Header
+		ui.Row(c).FillWidth().Height(42).PaddingX(14).AlignItems(ui.Center).Gap(8).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
+			title := "Preview"
+			if ent.Name != "" {
+				title = ent.Name
+			}
+			ui.Text(c, title).FontSize(13).FontWeight(500).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+			if plan.PluginName != "" {
+				ui.Box(c).Padding(2, 7).Radius(5).Border(1, p.BorderDefault).Children(func() {
+					ui.Text(c, plan.PluginName).FontSize(11).TextColor(p.TextSecondary)
+				})
+			}
+		})
+
+		// Secondary Action Strip
+		if ent.Path != "" {
+			ui.Row(c).FillWidth().Height(36).PaddingX(14).AlignItems(ui.Center).Gap(8).
+				BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
+				if plan.Editable {
+					ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
+						if a.segBtn(c, "Preview", !a.editMode).Clicked() {
+							a.setEditMode(false)
+						}
+						if a.segBtn(c, "Edit", a.editMode).Clicked() {
+							a.setEditMode(true)
+						}
+					})
+				} else {
+					meta := ent.MimeType
+					if !ent.IsDir {
+						meta = fmt.Sprintf("%s · %s", formatSize(ent.Size), ent.MimeType)
+					}
+					ui.Text(c, meta).FontSize(11.5).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
+				}
+				ui.Spacer(c)
+				if a.iconBtn(c, theme.IconExternal, "Open in default app").Clicked() && ent.HostID == provider.LocalHostID {
+					_ = mygo.Shell.OpenPath(ent.Path)
+				}
+				if a.iconBtn(c, theme.IconTerminal, "Open in Terminal").Clicked() {
+					a.openInTerminal(ent.Path, ent.IsDir)
+				}
+			})
+		}
+
+		// Preview Content Area: Hybrid Native UI vs Embedded ui.WebView
+		if (plan.Kind == preview.KindWebView || plan.Kind == preview.KindCLI) && a.wv != nil {
+			ui.WebView(c, a.wv).Grow(1).FillWidth()
+		} else {
+			a.viewNativePreviewFallback(c, ent)
+		}
+	})
+}
+
+func (a *App) viewNativePreviewFallback(c *ui.Context, ent provider.Entry) {
+	p := a.palette
+	if a.nativeTextBody != "" {
+		lines := strings.Split(a.nativeTextBody, "\n")
+		if len(lines) > 40 {
+			lines = lines[:40]
+		}
+		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Padding(12, 14).Gap(2).Children(func() {
+				for idx, line := range lines {
+					ui.Row(c).FillWidth().Gap(12).Children(func() {
+						ui.Text(c, fmt.Sprintf("%3d", idx+1)).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextMuted).Width(28).TextAlign(ui.End)
+						ui.Text(c, strings.ReplaceAll(line, "\t", "    ")).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextPrimary).SingleLine().Grow(1)
+					})
+				}
+			})
+		})
+		return
+	}
+
+	ui.Column(c).Grow(1).FillWidth().Padding(24).Gap(12).AlignItems(ui.Start).Children(func() {
+		if ent.Path == "" {
+			ui.Text(c, "Select a file to preview").FontSize(13).TextColor(p.TextMuted)
+			return
+		}
+		ui.Box(c).Padding(12).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
+			ui.Icon(c, entryIcon(ent)).Size(28, 28).TextColor(p.TextSecondary)
+		})
+		ui.Text(c, ent.Name).FontSize(15).FontWeight(500).TextColor(p.TextPrimary)
+		if ent.IsDir && a.dirSummary != "" {
+			ui.Text(c, a.dirSummary).FontSize(12.5).TextColor(p.TextSecondary)
+		}
+		a.kvRow(c, "Path", ent.Path)
+		if !ent.IsDir {
+			a.kvRow(c, "Size", formatSize(ent.Size))
+		}
+		a.kvRow(c, "Type", ent.MimeType)
+		a.kvRow(c, "Modified", ent.ModTime.Format("2006-01-02 15:04:05"))
+	})
+}
+
+func (a *App) kvRow(c *ui.Context, k, v string) {
+	ui.Row(c).FillWidth().Gap(12).Children(func() {
+		ui.Text(c, k).FontSize(12).TextColor(a.palette.TextMuted).Width(68)
+		ui.Text(c, v).FontSize(12).TextColor(a.palette.TextSecondary).Grow(1)
+	})
+}
+
+func (a *App) viewStatusBar(c *ui.Context) {
+	p := a.palette
+	t := a.activePaneTab()
+	st := a.eng.Indexer.Status()
+
+	idxTxt := fmt.Sprintf("Index Ready · %d paths", st.Indexed)
+	if st.Indexing {
+		idxTxt = "Indexing..."
+	}
+	vimTxt := "VIM: OFF"
+	if a.vimMode {
+		vimTxt = "VIM: ON"
+	}
+
+	ui.Row(c).FillWidth().Height(26).PaddingX(12).AlignItems(ui.Center).Gap(12).
+		Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
+		ui.Text(c, fmt.Sprintf("%d items", len(t.Filtered))).FontSize(11).TextColor(p.TextMuted)
+		if ent, ok := a.selectedEntry(t); ok && !ent.IsDir {
+			ui.Text(c, "· "+formatSize(ent.Size)).FontSize(11).TextColor(p.TextMuted)
+		}
+		ui.Text(c, "· "+idxTxt).FontSize(11).TextColor(p.TextMuted)
+		if a.clipboard != nil {
+			mode := "Copied"
+			if a.clipboard.IsCut {
+				mode = "Cut"
+			}
+			ui.Text(c, fmt.Sprintf("· %s: %s", mode, filepath.Base(a.clipboard.Path))).FontSize(11).TextColor(p.TextSecondary)
+		}
+		if a.statusNote != "" {
+			ui.Text(c, "· "+a.statusNote).FontSize(11).TextColor(p.TextSecondary)
+		}
+		ui.Spacer(c)
+		ui.Text(c, vimTxt).FontSize(11).TextColor(p.TextMuted)
+		ui.Text(c, "⌘K Quick Jump").FontSize(11).TextColor(p.TextMuted)
+	})
+}
+
+func (a *App) iconBtn(c *ui.Context, icon *ui.SVG, tip string) ui.Element {
+	return ui.Box(c).Padding(5).Radius(6).Cursor(ui.CursorPointer).Tooltip(tip).Children(func() {
+		ui.Icon(c, icon).Size(15, 15).TextColor(a.palette.TextSecondary)
+	})
+}
+
+func (a *App) navArrowBtn(c *ui.Context, icon *ui.SVG, tip string, enabled bool) ui.Element {
+	col := a.palette.TextSecondary
+	if !enabled {
+		col = a.palette.BorderStrong
+	}
+	b := ui.Box(c).Padding(3).Radius(5).Tooltip(tip)
+	if enabled {
+		b.Cursor(ui.CursorPointer)
+	}
+	return b.Children(func() {
+		ui.Icon(c, icon).Size(14, 14).TextColor(col)
+	})
+}
+
+func (a *App) segIconBtn(c *ui.Context, icon *ui.SVG, tip string, active bool) ui.Element {
+	p := a.palette
+	b := ui.Box(c).Padding(4, 6).Radius(4).Cursor(ui.CursorPointer).Tooltip(tip)
+	col := p.TextMuted
+	if active {
+		b.Background(p.BgActive)
+		col = p.TextPrimary
+	}
+	return b.Children(func() {
+		ui.Icon(c, icon).Size(13, 13).TextColor(col)
+	})
+}
+
+func (a *App) pillToggle(c *ui.Context, label string, active bool) ui.Element {
+	p := a.palette
+	fg := p.TextMuted
+	if active {
+		fg = p.TextPrimary
+	}
+	b := ui.Box(c).Padding(3, 8).Radius(5).Border(1, p.BorderSubtle).Cursor(ui.CursorPointer)
+	if active {
+		b.Background(p.BgActive)
+	}
+	return b.Children(func() {
+		ui.Text(c, label).FontSize(11.5).TextColor(fg)
+	})
+}
+
+func (a *App) segBtn(c *ui.Context, label string, active bool) ui.Element {
+	p := a.palette
+	b := ui.Box(c).Padding(2, 9).Radius(5).Cursor(ui.CursorPointer)
+	fg := p.TextMuted
+	if active {
+		b.Background(p.BgActive)
+		fg = p.TextPrimary
+	}
+	return b.Children(func() {
+		ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(fg)
+	})
+}
+
+type crumb struct {
+	label string
+	path  string
+}
+
+func breadcrumbSegments(dir, home string) []crumb {
+	clean := filepath.Clean(dir)
+	var out []crumb
+	if home != "" && strings.HasPrefix(clean, home) {
+		out = append(out, crumb{label: "~", path: home})
+		rest := strings.TrimPrefix(clean[len(home):], string(os.PathSeparator))
+		cur := home
+		if rest != "" {
+			for _, part := range strings.Split(rest, string(os.PathSeparator)) {
+				cur = filepath.Join(cur, part)
+				out = append(out, crumb{label: part, path: cur})
+			}
+		}
+		return out
+	}
+	parts := strings.Split(strings.TrimPrefix(clean, "/"), "/")
+	cur := "/"
+	out = append(out, crumb{label: "/", path: "/"})
+	for _, part := range parts {
+		if part == "" {
+			continue
+		}
+		cur = filepath.Join(cur, part)
+		out = append(out, crumb{label: part, path: cur})
+	}
+	return out
+}
+
+func buildFavorites(home string) []favoriteItem {
+	items := []favoriteItem{}
+	if home != "" {
+		items = append(items, favoriteItem{Label: "Home", Path: home, Icon: theme.IconHome})
+		for _, sub := range []struct {
+			name string
+			icon *ui.SVG
+		}{
+			{"Desktop", theme.IconDevice},
+			{"Downloads", theme.IconDownload},
+			{"Documents", theme.IconDoc},
+			{"projects", theme.IconCode},
+			{"Projects", theme.IconCode},
+		} {
+			p := filepath.Join(home, sub.name)
+			if st, err := os.Stat(p); err == nil && st.IsDir() {
+				items = append(items, favoriteItem{Label: sub.name, Path: p, Icon: sub.icon})
+			}
+		}
+	}
+	return items
+}
+
+func categoryIcon(icon string) *ui.SVG {
+	switch icon {
+	case "code":
+		return theme.IconCode
+	case "image":
+		return theme.IconImage
+	case "archive":
+		return theme.IconArchive
+	default:
+		return theme.IconDoc
+	}
+}
+
+func entryIcon(e provider.Entry) *ui.SVG {
+	if e.IsDir {
+		return theme.IconFolder
+	}
+	switch e.Ext {
+	case ".go", ".rs", ".ts", ".tsx", ".js", ".py", ".json", ".yaml", ".yml", ".toml", ".sh":
+		return theme.IconCode
+	case ".md", ".txt", ".pdf", ".csv", ".tsv":
+		return theme.IconDoc
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".mp4", ".mov":
+		return theme.IconImage
+	case ".zip", ".tar", ".gz", ".tgz", ".7z":
+		return theme.IconArchive
+	default:
+		return theme.IconFile
+	}
+}
+
+func entryTag(e provider.Entry) string {
+	if len(e.Tags) > 0 {
+		return e.Tags[0]
+	}
+	if e.IsDir {
+		return ""
+	}
+	switch e.Ext {
+	case ".go", ".rs", ".ts", ".js", ".py", ".sh":
+		return "code"
+	case ".json", ".yaml", ".yml", ".toml":
+		return "conf"
+	case ".md", ".txt", ".pdf", ".csv":
+		return "docs"
+	case ".png", ".jpg", ".jpeg", ".webp", ".svg":
+		return "media"
+	case ".zip", ".tar", ".gz", ".tgz":
+		return "arch"
+	default:
+		return ""
+	}
+}
+
+func formatSize(n int64) string {
+	switch {
+	case n < 1024:
+		return fmt.Sprintf("%d B", n)
+	case n < 1024*1024:
+		return fmt.Sprintf("%.1f KB", float64(n)/1024)
+	case n < 1024*1024*1024:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+	default:
+		return fmt.Sprintf("%.2f GB", float64(n)/(1024*1024*1024))
+	}
+}
+
+func formatRelTime(t time.Time) string {
+	if t.IsZero() {
+		return "--"
+	}
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	case d < 30*24*time.Hour:
+		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+	default:
+		return t.Format("2006-01-02")
+	}
+}

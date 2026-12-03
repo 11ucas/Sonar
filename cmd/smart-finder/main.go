@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image/color"
+	"image/png"
 	"log"
 	"os"
 	"strings"
@@ -12,6 +15,7 @@ import (
 	"github.com/smart-finder/smart-finder/internal/config"
 	"github.com/smart-finder/smart-finder/internal/engine"
 	"github.com/smart-finder/smart-finder/internal/ui/mainwin"
+	"github.com/smart-finder/smart-finder/internal/ui/theme"
 )
 
 func main() {
@@ -57,6 +61,9 @@ func runGUI() {
 	}
 
 	app := mainwin.NewApp(eng, startDir)
+	app.EnableConfigPersistence()
+
+	var tray *mygo.Tray
 
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
@@ -76,11 +83,57 @@ func runGUI() {
 				log.Printf("global shortcut (%s) unavailable: %v", cfg.GlobalShortcut, err)
 			}
 		}
+
+		// Register system tray (gracefully skipped on Linux desktops without appindicator3).
+		trayMenu := mygo.NewMenu([]*mygo.MenuItem{
+			{
+				Label: "Open Smart Finder",
+				Click: func(*mygo.MenuItem, *mygo.Window) { app.ShowWindow() },
+			},
+			{
+				Label:       "Quick Jump",
+				Accelerator: cfg.GlobalShortcut,
+				Click:       func(*mygo.MenuItem, *mygo.Window) { app.OpenQuickJump() },
+			},
+			{
+				Label: "Re-index Now",
+				Click: func(*mygo.MenuItem, *mygo.Window) { app.ReindexAsync() },
+			},
+			mygo.Separator(),
+			{
+				Label: "Quit Smart Finder",
+				Role:  mygo.RoleQuit,
+			},
+		})
+		t, err := mygo.NewTray(mygo.TrayOptions{
+			Icon:           renderTrayIconPNG(),
+			IconIsTemplate: true,
+			ToolTip:        "Smart Finder",
+			Menu:           trayMenu,
+		})
+		if err != nil {
+			log.Printf("system tray unavailable: %v", err)
+		} else {
+			tray = t
+			_ = tray
+		}
 	})
 
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func renderTrayIconPNG() []byte {
+	img := theme.IconLogo.Image(32, 32, color.Black)
+	if img == nil {
+		return nil
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil
+	}
+	return buf.Bytes()
 }
 
 func runCLIIndex() {

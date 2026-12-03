@@ -1,6 +1,7 @@
 package fileops
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/smart-finder/smart-finder/internal/provider"
 )
@@ -112,6 +114,23 @@ func (m *Manager) Mkdir(ctx context.Context, hostID provider.HostID, dirPath str
 		hostID: hostID,
 		dst:    dirPath,
 		label:  "New folder " + filepath.Base(dirPath),
+	})
+	return nil
+}
+
+func (m *Manager) CreateFile(ctx context.Context, hostID provider.HostID, filePath string) error {
+	p, ok := m.reg.Get(hostID)
+	if !ok {
+		return fmt.Errorf("unknown host: %s", hostID)
+	}
+	if err := p.WriteFile(ctx, filePath, bytes.NewReader(nil), time.Time{}); err != nil {
+		return err
+	}
+	m.pushUndo(undoItem{
+		kind:   opCopy, // undo deletes the newly created file
+		hostID: hostID,
+		dst:    filePath,
+		label:  "New file " + filepath.Base(filePath),
 	})
 	return nil
 }
