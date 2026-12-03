@@ -135,6 +135,28 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	if !app.aiSettingsOpen || !tt.HasText("AI Auto-Categorization & Privacy") {
 		t.Fatalf("expected AI Settings modal to render")
 	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// Verify permission toggle updates real file mode & symbolic string
+	app.goBack(app.curTab())
+	alphaPath := filepath.Join(tmp, "alpha.go")
+	if err := os.Chmod(alphaPath, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range app.curTab().Entries {
+		if e.Name == "alpha.go" {
+			app.loadFileInspectInfo(e)
+			break
+		}
+	}
+	if formatPermSymbolic(app.inspectInfo.Mode) != "rw-r--r--" {
+		t.Fatalf("unexpected initial mode: %s", formatPermSymbolic(app.inspectInfo.Mode))
+	}
+	app.togglePermissionBit(0o100) // toggle owner X
+	if formatPermSymbolic(app.inspectInfo.Mode) != "rwxr--r--" {
+		t.Fatalf("expected rwxr--r-- after toggle, got %s", formatPermSymbolic(app.inspectInfo.Mode))
+	}
 }
 
 func TestRenderSnapshots(t *testing.T) {
@@ -227,7 +249,16 @@ func TestRenderSnapshots(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
-	// 7. Light Monochrome + Dual-Pane Split
+	// 7. Image Gallery Grid View + Right-Pane Native Image Inspector (browsing docs/screenshots/)
+	shotsDir := filepath.Join(rootDir, "docs", "screenshots")
+	app.navigateTo(app.curTab(), app.curTab().HostID, shotsDir, "")
+	app.viewMode = ViewGrid
+	tt.Frame()
+	savePNG("image-gallery-dark.png")
+
+	// 8. Light Monochrome + Dual-Pane Split
+	app.viewMode = ViewList
+	app.navigateTo(app.curTab(), app.curTab().HostID, previewDir, "")
 	app.toggleTheme()
 	app.dualPane = true
 	tt.Frame()

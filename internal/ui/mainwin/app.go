@@ -119,14 +119,19 @@ type App struct {
 	// In-app file clipboard
 	clipboard *FileClipboard
 
-	// Preview state
-	previewPlan    preview.Plan
-	previewURL     string
-	editMode       bool
-	dirSummary     string
-	nativeTextBody string
-	previewAIMeta  store.AIMeta
-	previewHasAI   bool
+	// Preview & Image Inspector state
+	thumbs             *ThumbCache
+	previewPlan        preview.Plan
+	previewURL         string
+	editMode           bool
+	imageZoomWebView   bool
+	dirSummary         string
+	nativeTextBody     string
+	previewAIMeta      store.AIMeta
+	previewHasAI       bool
+	inspectInfo        FileInspectInfo
+	inspectGeneralOpen bool
+	inspectPermsOpen   bool
 
 	// Quick-Jump fuzzy search modal state
 	quickOpen     bool
@@ -166,16 +171,19 @@ func NewApp(eng *engine.Engine, startDir string) *App {
 	}
 	p := theme.ForName(eng.Config.Theme)
 	a := &App{
-		eng:          eng,
-		palette:      p,
-		uiTheme:      theme.MyGoTheme(p),
-		sidebarWidth: 224,
-		previewWidth: 400,
-		showSidebar:  true,
-		showPreview:  true,
-		vimMode:      eng.Config.VimMode,
-		showHidden:   eng.Config.ShowHidden,
-		homeDir:      home,
+		eng:                eng,
+		palette:            p,
+		uiTheme:            theme.MyGoTheme(p),
+		sidebarWidth:       224,
+		previewWidth:       400,
+		showSidebar:        true,
+		showPreview:        true,
+		vimMode:            eng.Config.VimMode,
+		showHidden:         eng.Config.ShowHidden,
+		homeDir:            home,
+		thumbs:             NewThumbCache(220, nil),
+		inspectGeneralOpen: true,
+		inspectPermsOpen:   true,
 	}
 
 	a.favorites = buildFavorites(home)
@@ -220,6 +228,11 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	if err == nil {
 		a.wv = wv
 	}
+	a.thumbs.SetOnReady(func() {
+		if a.win != nil {
+			a.win.Invalidate()
+		}
+	})
 	a.eng.SetOnIndexSync(func() {
 		if a.win != nil {
 			a.win.Update(func() {
@@ -523,8 +536,10 @@ func (a *App) syncPreview() {
 	plan := a.eng.Preview.Resolve(ent)
 	a.previewPlan = plan
 	a.editMode = false
+	a.imageZoomWebView = false
 	a.nativeTextBody = ""
 	a.loadPreviewAIMeta(ent)
+	a.loadFileInspectInfo(ent)
 	if (plan.Kind == preview.KindWebView || plan.Kind == preview.KindCLI) && a.wv != nil && plan.URL != a.previewURL {
 		a.previewURL = plan.URL
 		_ = a.wv.Page().LoadURL(plan.URL)

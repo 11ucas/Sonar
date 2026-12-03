@@ -393,12 +393,20 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 				row.Background(p.BgActive)
 			}
 			row.Children(func() {
-				ic := entryIcon(ent)
-				icCol := p.TextSecondary
-				if selected {
-					icCol = p.TextPrimary
+				if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext) {
+					if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
+						ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
+					} else {
+						ui.Icon(c, theme.IconImage).Size(15, 15).TextColor(p.TextSecondary)
+					}
+				} else {
+					ic := entryIcon(ent)
+					icCol := p.TextSecondary
+					if selected {
+						icCol = p.TextPrimary
+					}
+					ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
 				}
-				ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
 				ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
 
 				if !compactCols {
@@ -442,28 +450,54 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 
 func (a *App) viewGridEntries(c *ui.Context, t *Tab, focusPane func()) {
 	p := a.palette
-	ui.GridView(c, &t.GridState, len(t.Filtered), 124, 108, func(i int) {
+	syncLoad := a.win == nil
+	ui.GridView(c, &t.GridState, len(t.Filtered), 152, 138, func(i int) {
 		ent := t.Filtered[i]
 		selected := i == t.SelectedIdx
-		card := ui.Column(c).Fill().Padding(10, 8).Gap(8).AlignItems(ui.Center).Justify(ui.Center).
-			Radius(8).Cursor(ui.CursorPointer)
+		isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext)
+
+		card := ui.Column(c).Fill().Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
+			Radius(9).Cursor(ui.CursorPointer)
 		if selected {
 			card.Background(p.BgActive).Border(1, p.BorderDefault)
 		} else {
-			card.Background(p.BgSidebar).Border(1, p.BorderSubtle)
+			card.Background(ui.Color{}).Border(1, ui.Color{})
 		}
 		card.Children(func() {
-			icCol := p.TextSecondary
+			if isImg {
+				thumbFrame := ui.Box(c).FillWidth().Height(86).Radius(7).
+					Background(p.BgSidebar).Border(1, p.BorderSubtle).
+					AlignItems(ui.Center).Justify(ui.Center).Clip()
+				thumbFrame.Children(func() {
+					if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 320, syncLoad); asset != nil && asset.Bitmap != nil {
+						ui.Image(c, asset.Bitmap).Fill().Fit(ui.Cover).Radius(6)
+					} else {
+						ui.Icon(c, theme.IconImage).Size(24, 24).TextColor(p.TextMuted)
+					}
+				})
+			} else {
+				iconBox := ui.Box(c).FillWidth().Height(86).Radius(7).
+					Background(p.BgSidebar).Border(1, p.BorderSubtle).
+					AlignItems(ui.Center).Justify(ui.Center)
+				iconBox.Children(func() {
+					icCol := p.TextSecondary
+					if selected {
+						icCol = p.TextPrimary
+					}
+					ui.Icon(c, entryIcon(ent)).Size(30, 30).TextColor(icCol)
+				})
+			}
+
+			// Crisp filename pill below thumbnail
+			nameCol := p.TextPrimary
+			lblWrap := ui.Box(c).Padding(1, 7).Radius(5).MaxWidthPercent(100)
 			if selected {
-				icCol = p.TextPrimary
+				lblWrap.Background(p.TextPrimary)
+				nameCol = p.BgCanvas
 			}
-			ui.Icon(c, entryIcon(ent)).Size(28, 28).TextColor(icCol)
-			ui.Text(c, ent.Name).FontSize(12).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().TextAlign(ui.Center).FillWidth()
-			meta := "Folder"
-			if !ent.IsDir {
-				meta = formatSize(ent.Size)
-			}
-			ui.Text(c, meta).FontSize(10.5).TextColor(p.TextMuted).SingleLine()
+			lblWrap.Children(func() {
+				ui.Text(c, ent.Name).FontSize(12).FontWeight(500).TextColor(nameCol).SingleLine().TruncateMiddle().TextAlign(ui.Center)
+			})
 		})
 		card.ContextMenu(func(m *ui.Menu) {
 			focusPane()
@@ -480,7 +514,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, focusPane func()) {
 			t.SelectedIdx = i
 			a.syncPreview()
 		}
-	}).Grow(1).FillWidth().Gap(8).PaddingY(4)
+	}).Grow(1).FillWidth().Gap(10).PaddingY(6)
 }
 
 func (a *App) sortHeaderBtn(c *ui.Context, label string, field SortField, align ui.Align) ui.Element {
@@ -521,6 +555,8 @@ func (a *App) viewPreviewPane(c *ui.Context) {
 			}
 		})
 
+		isRasterImg := ent.Path != "" && !ent.IsDir && ent.HostID == provider.LocalHostID && IsRasterImageExt(ent.Ext)
+
 		// Secondary Action Strip
 		if ent.Path != "" {
 			ui.Row(c).FillWidth().Height(36).PaddingX(14).AlignItems(ui.Center).Gap(8).
@@ -532,6 +568,15 @@ func (a *App) viewPreviewPane(c *ui.Context) {
 						}
 						if a.segBtn(c, "Edit", a.editMode).Clicked() {
 							a.setEditMode(true)
+						}
+					})
+				} else if isRasterImg {
+					ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
+						if a.segBtn(c, "Inspector", !a.imageZoomWebView).Clicked() {
+							a.imageZoomWebView = false
+						}
+						if a.segBtn(c, "Zoom", a.imageZoomWebView).Clicked() {
+							a.imageZoomWebView = true
 						}
 					})
 				} else {
@@ -556,8 +601,13 @@ func (a *App) viewPreviewPane(c *ui.Context) {
 			a.viewPreviewAIMetaStrip(c, ent)
 		}
 
-		// Preview Content Area: Hybrid Native UI vs Embedded ui.WebView
-		if (plan.Kind == preview.KindWebView || plan.Kind == preview.KindCLI) && a.wv != nil {
+		// Preview Content Area:
+		// - Raster images default to instant native GPU Image Preview + General/Permissions Inspector
+		//   (and switch to WebView interactive Zoom/Pan/Rotate when "Zoom" is selected).
+		// - Other rich formats mount the reused embedded ui.WebView.
+		if isRasterImg && (!a.imageZoomWebView || a.wv == nil) {
+			a.viewNativeImageInspector(c, ent)
+		} else if (plan.Kind == preview.KindWebView || plan.Kind == preview.KindCLI) && a.wv != nil {
 			ui.WebView(c, a.wv).Grow(1).FillWidth()
 		} else {
 			a.viewNativePreviewFallback(c, ent)
