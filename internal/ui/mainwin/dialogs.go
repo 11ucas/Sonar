@@ -187,6 +187,31 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		}
 	}
 	m.Separator()
+	if !ent.IsDir {
+		curCat := a.currentEntryCategoryID(ent)
+		locked := a.isCurrentEntryLocked(ent)
+		m.Submenu("AI Category", func(sub *ui.Menu) {
+			for _, cat := range a.cats {
+				catID := cat.ID
+				if sub.Item(cat.Name).Checked(curCat == catID).Chosen() {
+					a.setManualCategory(t, ent, catID)
+				}
+			}
+			sub.Separator()
+			if sub.Item("Re-classify Now").Chosen() {
+				a.reclassifyFileNow(ent)
+			}
+			if sub.Item("Unlock Manual Lock").Disabled(!locked).Chosen() {
+				a.unlockFileCategory(ent)
+			}
+		})
+	} else {
+		if m.Item("Organize Folder...").Chosen() {
+			subTab := &Tab{HostID: ent.HostID, Dir: ent.Path}
+			a.openOrganizeModal(subTab)
+		}
+	}
+	m.Separator()
 	if m.Item("Move to Trash").Shortcut(ui.Cmd, ui.KeyBackspace).Danger().Chosen() {
 		a.trashSelected(t)
 	}
@@ -203,6 +228,9 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 		a.pasteClipboard(t)
 	}
 	m.Separator()
+	if m.Item("Organize Folder...").Disabled(t.CategoryID != "").Chosen() {
+		a.openOrganizeModal(t)
+	}
 	if m.Item("Open in Terminal").Disabled(t.CategoryID != "").Chosen() {
 		a.openInTerminal(t.Dir, true)
 	}

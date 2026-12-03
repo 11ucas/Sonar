@@ -45,8 +45,16 @@ func (a *App) viewSidebar(c *ui.Context) {
 					}
 				}
 
-				// AI CATEGORIES
-				a.sidebarSectionLabel(c, "AI Categories")
+				// AI CATEGORIES + Settings button
+				ui.Row(c).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "AI Categories").FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted).Grow(1)
+					btn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer).Tooltip("AI Settings (⌘,)").Children(func() {
+						ui.Icon(c, theme.IconSettings).Size(12, 12).TextColor(a.palette.TextMuted)
+					})
+					if btn.Clicked() {
+						a.openAISettingsModal()
+					}
+				})
 				for _, cat := range a.cats {
 					active := t.CategoryID == cat.ID
 					ic := categoryIcon(cat.Icon)
@@ -293,6 +301,10 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 			}
 			ui.Spacer(c)
 			if t.CategoryID == "" {
+				if a.iconBtn(c, theme.IconSparkles, "Organize Folder with AI").Clicked() {
+					focusPane()
+					a.openOrganizeModal(t)
+				}
 				if a.iconBtn(c, theme.IconFolderPlus, "New Folder (⌘⇧N)").Clicked() {
 					focusPane()
 					a.openNewFolderDialog(t)
@@ -537,6 +549,11 @@ func (a *App) viewPreviewPane(c *ui.Context) {
 					a.openInTerminal(ent.Path, ent.IsDir)
 				}
 			})
+		}
+
+		// AI Classification & Summary strip (v0.2)
+		if ent.Path != "" && !ent.IsDir {
+			a.viewPreviewAIMetaStrip(c, ent)
 		}
 
 		// Preview Content Area: Hybrid Native UI vs Embedded ui.WebView

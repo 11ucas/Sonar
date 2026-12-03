@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/mainwin"
 	"github.com/11ucas/sonar/internal/ui/theme"
 )
@@ -26,6 +27,20 @@ func main() {
 			return
 		case "search":
 			runCLISearch(strings.Join(os.Args[2:], " "))
+			return
+		case "classify":
+			target := ""
+			if len(os.Args) > 2 {
+				target = os.Args[2]
+			}
+			runCLIClassify(target)
+			return
+		case "organize":
+			target := "."
+			if len(os.Args) > 2 {
+				target = os.Args[2]
+			}
+			runCLIOrganize(target)
 			return
 		case "daemon":
 			fmt.Println("sonar daemon mode is scheduled for v0.3 (see docs/architecture.md)")
@@ -167,6 +182,47 @@ func runCLISearch(query string) {
 	}
 }
 
+func runCLIClassify(dir string) {
+	cfg, _ := config.Load()
+	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer eng.Close()
+
+	roots := cfg.AI.ContentRoots
+	if dir != "" {
+		roots = []string{dir}
+	}
+	ctx := context.Background()
+	stats := eng.AI.ScanContentAndEnqueue(ctx, roots)
+	processed := eng.AI.ProcessBatch(ctx, 100)
+	fmt.Printf("Content scan: scanned=%d extracted=%d skipped=%d enqueued=%d | classified=%d\n",
+		stats.Scanned, stats.Extracted, stats.Skipped, stats.Enqueued, processed)
+}
+
+func runCLIOrganize(dir string) {
+	cfg, _ := config.Load()
+	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer eng.Close()
+
+	plan, err := eng.AI.BuildOrganizePlan(context.Background(), provider.LocalHostID, dir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if len(plan.Proposals) == 0 {
+		fmt.Printf("No files need organizing in %s\n", plan.RootDir)
+		return
+	}
+	fmt.Printf("Organize Plan (dry-run) for %s (%d files):\n", plan.RootDir, len(plan.Proposals))
+	for _, p := range plan.Proposals {
+		fmt.Printf("  %-32s -> %-18s  [%s]\n", p.FileName, p.TargetFolder+"/"+p.FileName, p.Reason)
+	}
+}
+
 func printUsage() {
 	fmt.Println(`Sonar — Cross-platform monochrome file manager (Go + MyGo)
 
@@ -174,5 +230,7 @@ Usage:
   sonar [dir]         Launch the desktop GUI (optional initial directory)
   sonar index         Run a one-shot local path index scan
   sonar search <q>    Fuzzy search indexed paths (supports /, #, ?, @ prefixes)
+  sonar classify [d]  Extract content into FTS5 and run rule/AI classification
+  sonar organize <d>  Preview non-destructive folder organize plan (dry-run)
   sonar daemon        (v0.3) Run headless remote host daemon`)
 }

@@ -21,14 +21,23 @@ const (
 	opTrash
 	opMkdir
 	opCopy
+	opBatchMove
 )
 
+// MovePair describes a single source -> destination move in a batch.
+type MovePair struct {
+	Src string
+	Dst string
+}
+
 type undoItem struct {
-	kind   opKind
-	hostID provider.HostID
-	src    string
-	dst    string
-	label  string
+	kind        opKind
+	hostID      provider.HostID
+	src         string
+	dst         string
+	moves       []MovePair
+	createdDirs []string
+	label       string
 }
 
 // Manager performs file operations through ProviderRegistry and maintains an undo stack.
@@ -156,6 +165,51 @@ func (m *Manager) Trash(ctx context.Context, hostID provider.HostID, path string
 	return nil
 }
 
+// BatchMove executes multiple file moves (creating missing destination directories) as a single undoable step.
+func (m *Manager) BatchMove(ctx context.Context, hostID provider.HostID, pairs []MovePair, label string) (int, error) {
+	p, ok := m.reg.Get(hostID)
+	if !ok {
+		return 0, fmt.Errorf("unknown host: %s", hostID)
+	}
+	var done []MovePair
+	createdDirSet := make(map[string]struct{})
+	var createdDirs []string
+
+	for _, pair := range pairs {
+		dstDir := filepath.Dir(pair.Dst)
+		if _, seen := createdDirSet[dstDir]; !seen {
+			if _, statErr := p.Stat(ctx, dstDir); statErr != nil {
+				if err := p.Mkdir(ctx, dstDir); err != nil {
+					return len(done), err
+				}
+				createdDirSet[dstDir] = struct{}{}
+				createdDirs = append(createdDirs, dstDir)
+			}
+		}
+		if err := p.Rename(ctx, pair.Src, pair.Dst); err != nil {
+			// Roll back partial moves on error.
+			for i := len(done) - 1; i >= 0; i-- {
+				_ = p.Rename(ctx, done[i].Dst, done[i].Src)
+			}
+			return 0, err
+		}
+		done = append(done, pair)
+	}
+	if len(done) > 0 {
+		if label == "" {
+			label = fmt.Sprintf("Organize %d files", len(done))
+		}
+		m.pushUndo(undoItem{
+			kind:        opBatchMove,
+			hostID:      hostID,
+			moves:       done,
+			createdDirs: createdDirs,
+			label:       label,
+		})
+	}
+	return len(done), nil
+}
+
 // Undo reverses the most recent undoable file operation.
 func (m *Manager) Undo(ctx context.Context) (string, error) {
 	m.mu.Lock()
@@ -179,6 +233,18 @@ func (m *Manager) Undo(ctx context.Context) (string, error) {
 	case opCopy, opMkdir:
 		if err := p.DeletePermanent(ctx, it.dst); err != nil {
 			return "", err
+		}
+	case opBatchMove:
+		for i := len(it.moves) - 1; i >= 0; i-- {
+			if err := p.Rename(ctx, it.moves[i].Dst, it.moves[i].Src); err != nil {
+				return "", err
+			}
+		}
+		// Remove newly created folders only if they are now empty.
+		for i := len(it.createdDirs) - 1; i >= 0; i-- {
+			if entries, err := p.ListDir(ctx, it.createdDirs[i]); err == nil && len(entries) == 0 {
+				_ = p.DeletePermanent(ctx, it.createdDirs[i])
+			}
 		}
 	}
 	return it.label, nil

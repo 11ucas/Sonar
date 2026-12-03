@@ -13,7 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// FileRecord mirrors a row in the `files` table.
+// FileRecord mirrors a row in the `files` table joined with optional AI metadata.
 type FileRecord struct {
 	ID          int64
 	HostID      string
@@ -28,7 +28,46 @@ type FileRecord struct {
 	ContentHash string
 	IndexedAt   int64
 	CategoryID  string
+	Summary     string
+	AISource    string
+	IsLocked    bool
 	Tags        []string
+}
+
+// AIMeta holds classification metadata for a single file.
+type AIMeta struct {
+	FileID       int64
+	CategoryID   string
+	Summary      string
+	Source       string // "rule" | "local_llm" | "cloud_llm" | "manual"
+	Confidence   float64
+	IsLocked     bool
+	Tags         []string
+	ClassifiedAt int64
+}
+
+// AIJob represents a queued file awaiting background classification.
+type AIJob struct {
+	JobID      int64
+	FileID     int64
+	HostID     string
+	Path       string
+	Name       string
+	Ext        string
+	Size       int64
+	ModTimeNs  int64
+	Attempts   int
+	IsLocked   bool
+	CategoryID string
+}
+
+// AIQueueStats summarizes the background AI job queue state.
+type AIQueueStats struct {
+	Pending int
+	Running int
+	Done    int
+	Failed  int
+	Skipped int
 }
 
 // Category represents a sidebar AI/rule category with its item count.
@@ -79,7 +118,6 @@ func Open(dbPath string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	// SQLite works best with a single writer connection in WAL mode.
 	db.SetMaxOpenConns(1)
 
 	s := &Store{db: db}
@@ -179,7 +217,6 @@ func (s *Store) migrate() error {
 		}
 	}
 
-	// Seed default built-in categories.
 	builtins := []Category{
 		{ID: "work_docs", Name: "Work Docs", Icon: "file-text", IsBuiltin: true, SortOrder: 10},
 		{ID: "finance", Name: "Invoices", Icon: "receipt", IsBuiltin: true, SortOrder: 20},
@@ -200,7 +237,7 @@ func (s *Store) migrate() error {
 }
 
 // UpsertFiles inserts or updates a batch of file metadata records in one transaction,
-// applying lightweight deterministic rule-based categories for immediate v0.1 UX.
+// applying lightweight deterministic rule-based categories for immediate UX.
 func (s *Store) UpsertFiles(ctx context.Context, records []FileRecord) error {
 	if len(records) == 0 {
 		return nil
@@ -275,10 +312,322 @@ func (s *Store) UpsertFiles(ctx context.Context, records []FileRecord) error {
 	return tx.Commit()
 }
 
+// EnsureFile ensures a file row exists in SQLite and returns its file_id.
+func (s *Store) EnsureFile(ctx context.Context, r FileRecord) (int64, error) {
+	isDir := 0
+	if r.IsDir {
+		isDir = 1
+	}
+	var id int64
+	err := s.db.QueryRowContext(ctx, `
+		INSERT INTO files(host_id, path, parent_path, name, ext, is_dir, size, mtime_ns, mime_type, content_hash, indexed_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(host_id, path) DO UPDATE SET
+			size = excluded.size,
+			mtime_ns = excluded.mtime_ns,
+			indexed_at = excluded.indexed_at
+		RETURNING id
+	`, r.HostID, r.Path, r.ParentPath, r.Name, r.Ext, isDir, r.Size, r.ModTimeNs, r.MimeType, r.ContentHash, r.IndexedAt).Scan(&id)
+	return id, err
+}
+
+// GetFileByPath looks up a single file record along with its AI metadata and tags.
+func (s *Store) GetFileByPath(ctx context.Context, hostID, path string) (FileRecord, bool, error) {
+	var r FileRecord
+	var isDir, isLocked int
+	var tagsCSV string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type, f.content_hash,
+		       COALESCE(m.category_id, ''), COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
+		       COALESCE(GROUP_CONCAT(t.tag, ','), '')
+		FROM files f
+		LEFT JOIN file_ai_meta m ON m.file_id = f.id
+		LEFT JOIN file_tags t ON t.file_id = f.id
+		WHERE f.host_id = ? AND f.path = ?
+		GROUP BY f.id
+	`, hostID, path).Scan(
+		&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.MimeType, &r.ContentHash,
+		&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV,
+	)
+	if err == sql.ErrNoRows {
+		return FileRecord{}, false, nil
+	}
+	if err != nil {
+		return FileRecord{}, false, err
+	}
+	r.IsDir = isDir == 1
+	r.IsLocked = isLocked == 1
+	if tagsCSV != "" {
+		r.Tags = strings.Split(tagsCSV, ",")
+	}
+	return r, true, nil
+}
+
+// GetFileAIMeta retrieves the AI metadata for a host+path.
+func (s *Store) GetFileAIMeta(ctx context.Context, hostID, path string) (AIMeta, bool, error) {
+	var m AIMeta
+	var locked int
+	var tagsCSV string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT m.file_id, COALESCE(m.category_id, ''), m.summary, m.source, m.confidence, m.is_locked, m.classified_at,
+		       COALESCE(GROUP_CONCAT(t.tag, ','), '')
+		FROM files f
+		INNER JOIN file_ai_meta m ON m.file_id = f.id
+		LEFT JOIN file_tags t ON t.file_id = f.id
+		WHERE f.host_id = ? AND f.path = ?
+		GROUP BY m.file_id
+	`, hostID, path).Scan(&m.FileID, &m.CategoryID, &m.Summary, &m.Source, &m.Confidence, &locked, &m.ClassifiedAt, &tagsCSV)
+	if err == sql.ErrNoRows {
+		return AIMeta{}, false, nil
+	}
+	if err != nil {
+		return AIMeta{}, false, err
+	}
+	m.IsLocked = locked == 1
+	if tagsCSV != "" {
+		m.Tags = strings.Split(tagsCSV, ",")
+	}
+	return m, true, nil
+}
+
+// UpsertAIMeta writes AI/rule/manual classification for a file.
+// If the existing record has is_locked = 1 and forceLock == false, the update is ignored to protect manual overrides.
+func (s *Store) UpsertAIMeta(ctx context.Context, meta AIMeta, forceLock bool) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if !forceLock {
+		var locked int
+		err := tx.QueryRowContext(ctx, `SELECT is_locked FROM file_ai_meta WHERE file_id = ?`, meta.FileID).Scan(&locked)
+		if err == nil && locked == 1 {
+			return nil // respect manual lock
+		}
+	}
+
+	now := meta.ClassifiedAt
+	if now == 0 {
+		now = time.Now().Unix()
+	}
+	lockedInt := 0
+	if meta.IsLocked || forceLock {
+		lockedInt = 1
+	}
+
+	var catParam any = nil
+	if meta.CategoryID != "" {
+		catParam = meta.CategoryID
+	}
+
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO file_ai_meta(file_id, category_id, summary, source, confidence, is_locked, classified_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(file_id) DO UPDATE SET
+			category_id = excluded.category_id,
+			summary = excluded.summary,
+			source = excluded.source,
+			confidence = excluded.confidence,
+			is_locked = excluded.is_locked,
+			classified_at = excluded.classified_at
+	`, meta.FileID, catParam, meta.Summary, meta.Source, meta.Confidence, lockedInt, now)
+	if err != nil {
+		return err
+	}
+
+	if meta.Tags != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM file_tags WHERE file_id = ?`, meta.FileID); err != nil {
+			return err
+		}
+		for _, tag := range meta.Tags {
+			clean := strings.TrimSpace(strings.TrimPrefix(strings.ToLower(tag), "#"))
+			if clean == "" {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO file_tags(file_id, tag) VALUES(?, ?)`, meta.FileID, clean); err != nil {
+				return err
+			}
+		}
+	}
+
+	return tx.Commit()
+}
+
+// SetManualCategory sets a user-chosen category on a path and locks it against automatic overwrites.
+func (s *Store) SetManualCategory(ctx context.Context, hostID, path, categoryID string) error {
+	rec, ok, err := s.GetFileByPath(ctx, hostID, path)
+	if err != nil {
+		return err
+	}
+	var fileID int64
+	if !ok {
+		info, statErr := os.Stat(path)
+		if statErr != nil {
+			return statErr
+		}
+		fileID, err = s.EnsureFile(ctx, FileRecord{
+			HostID:     hostID,
+			Path:       path,
+			ParentPath: filepath.Dir(path),
+			Name:       filepath.Base(path),
+			Ext:        strings.ToLower(filepath.Ext(path)),
+			IsDir:      info.IsDir(),
+			Size:       info.Size(),
+			ModTimeNs:  info.ModTime().UnixNano(),
+			IndexedAt:  time.Now().Unix(),
+		})
+		if err != nil {
+			return err
+		}
+	} else {
+		fileID = rec.ID
+	}
+
+	return s.UpsertAIMeta(ctx, AIMeta{
+		FileID:     fileID,
+		CategoryID: categoryID,
+		Summary:    rec.Summary,
+		Source:     "manual",
+		Confidence: 1.0,
+		IsLocked:   true,
+	}, true)
+}
+
+// UnlockAIMeta clears the manual lock so the file can be re-classified automatically.
+func (s *Store) UnlockAIMeta(ctx context.Context, hostID, path string) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE file_ai_meta SET is_locked = 0
+		WHERE file_id = (SELECT id FROM files WHERE host_id = ? AND path = ?)
+	`, hostID, path)
+	return err
+}
+
+// UpdateFileContentHash saves the extracted content hash to skip unchanged files on future scans.
+func (s *Store) UpdateFileContentHash(ctx context.Context, fileID int64, hash string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE files SET content_hash = ? WHERE id = ?`, hash, fileID)
+	return err
+}
+
+// EnqueueAIJob inserts or resets a pending AI classification job for fileID.
+func (s *Store) EnqueueAIJob(ctx context.Context, fileID int64) error {
+	now := time.Now().Unix()
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO ai_jobs(file_id, status, attempts, last_error, updated_at)
+		VALUES(?, 'pending', 0, '', ?)
+		ON CONFLICT(file_id) DO UPDATE SET
+			status = 'pending',
+			last_error = '',
+			updated_at = excluded.updated_at
+		WHERE ai_jobs.status != 'running'
+	`, fileID, now)
+	return err
+}
+
+// ClaimPendingAIJobs atomically marks up to limit pending jobs as 'running' and returns them.
+func (s *Store) ClaimPendingAIJobs(ctx context.Context, limit int) ([]AIJob, error) {
+	if limit <= 0 {
+		limit = 4
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.QueryContext(ctx, `
+		SELECT j.id, f.id, f.host_id, f.path, f.name, f.ext, f.size, f.mtime_ns, j.attempts,
+		       COALESCE(m.is_locked, 0), COALESCE(m.category_id, '')
+		FROM ai_jobs j
+		INNER JOIN files f ON f.id = j.file_id
+		LEFT JOIN file_ai_meta m ON m.file_id = f.id
+		WHERE j.status = 'pending' AND f.is_dir = 0
+		ORDER BY j.updated_at ASC
+		LIMIT ?
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	var jobs []AIJob
+	for rows.Next() {
+		var jb AIJob
+		var locked int
+		if err := rows.Scan(&jb.JobID, &jb.FileID, &jb.HostID, &jb.Path, &jb.Name, &jb.Ext, &jb.Size, &jb.ModTimeNs, &jb.Attempts, &locked, &jb.CategoryID); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		jb.IsLocked = locked == 1
+		jobs = append(jobs, jb)
+	}
+	rows.Close()
+
+	now := time.Now().Unix()
+	for _, jb := range jobs {
+		if _, err := tx.ExecContext(ctx, `UPDATE ai_jobs SET status = 'running', attempts = attempts + 1, updated_at = ? WHERE id = ?`, now, jb.JobID); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return jobs, nil
+}
+
+// CompleteAIJob updates a job's terminal status ('done' | 'failed' | 'skipped').
+func (s *Store) CompleteAIJob(ctx context.Context, jobID int64, status, lastErr string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE ai_jobs SET status = ?, last_error = ?, updated_at = ? WHERE id = ?`,
+		status, lastErr, time.Now().Unix(), jobID)
+	return err
+}
+
+// AIQueueStats returns counts per job status.
+func (s *Store) AIQueueStats(ctx context.Context) AIQueueStats {
+	var st AIQueueStats
+	rows, err := s.db.QueryContext(ctx, `SELECT status, COUNT(*) FROM ai_jobs GROUP BY status`)
+	if err != nil {
+		return st
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var status string
+		var cnt int
+		if err := rows.Scan(&status, &cnt); err == nil {
+			switch status {
+			case "pending":
+				st.Pending = cnt
+			case "running":
+				st.Running = cnt
+			case "done":
+				st.Done = cnt
+			case "failed":
+				st.Failed = cnt
+			case "skipped":
+				st.Skipped = cnt
+			}
+		}
+	}
+	return st
+}
+
+// UpsertCategory creates or updates a custom or built-in category.
+func (s *Store) UpsertCategory(ctx context.Context, cat Category) error {
+	builtin := 0
+	if cat.IsBuiltin {
+		builtin = 1
+	}
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO categories(id, name, icon, is_builtin, sort_order)
+		VALUES(?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET name = excluded.name, icon = excluded.icon, sort_order = excluded.sort_order
+	`, cat.ID, cat.Name, cat.Icon, builtin, cat.SortOrder)
+	return err
+}
+
 // DeletePath removes a file or directory subtree from the index.
 func (s *Store) DeletePath(ctx context.Context, hostID, path string) error {
 	prefix := strings.TrimRight(path, "/") + "/%"
 	_, err := s.db.ExecContext(ctx, `DELETE FROM files WHERE host_id = ? AND (path = ? OR path LIKE ?)`, hostID, path, prefix)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM content_fts WHERE host_id = ? AND (path = ? OR path LIKE ?)`, hostID, path, prefix)
 	return err
 }
 
@@ -292,8 +641,9 @@ func (s *Store) PruneStale(ctx context.Context, hostID, root string, scanStart i
 // LoadAllPaths loads all indexed files for building the fast in-memory fuzzy search index.
 func (s *Store) LoadAllPaths(ctx context.Context) ([]FileRecord, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type,
-		       COALESCE(m.category_id, ''), COALESCE(GROUP_CONCAT(t.tag, ','), '')
+		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type, f.content_hash,
+		       COALESCE(m.category_id, ''), COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
+		       COALESCE(GROUP_CONCAT(t.tag, ','), '')
 		FROM files f
 		LEFT JOIN file_ai_meta m ON m.file_id = f.id
 		LEFT JOIN file_tags t ON t.file_id = f.id
@@ -307,12 +657,57 @@ func (s *Store) LoadAllPaths(ctx context.Context) ([]FileRecord, error) {
 	var out []FileRecord
 	for rows.Next() {
 		var r FileRecord
-		var isDir int
+		var isDir, isLocked int
 		var tagsCSV string
-		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.MimeType, &r.CategoryID, &tagsCSV); err != nil {
+		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.MimeType, &r.ContentHash,
+			&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV); err != nil {
 			return nil, err
 		}
 		r.IsDir = isDir == 1
+		r.IsLocked = isLocked == 1
+		if tagsCSV != "" {
+			r.Tags = strings.Split(tagsCSV, ",")
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ListFilesUnderPrefix returns non-directory files under a root directory for content extraction / classification.
+func (s *Store) ListFilesUnderPrefix(ctx context.Context, hostID, rootDir string, limit int) ([]FileRecord, error) {
+	if limit <= 0 {
+		limit = 2000
+	}
+	clean := strings.TrimRight(filepath.Clean(rootDir), "/")
+	prefix := clean + "/%"
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type, f.content_hash,
+		       COALESCE(m.category_id, ''), COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
+		       COALESCE(GROUP_CONCAT(t.tag, ','), '')
+		FROM files f
+		LEFT JOIN file_ai_meta m ON m.file_id = f.id
+		LEFT JOIN file_tags t ON t.file_id = f.id
+		WHERE f.host_id = ? AND f.is_dir = 0 AND f.path LIKE ?
+		GROUP BY f.id
+		ORDER BY f.mtime_ns DESC
+		LIMIT ?
+	`, hostID, prefix, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []FileRecord
+	for rows.Next() {
+		var r FileRecord
+		var isDir, isLocked int
+		var tagsCSV string
+		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.MimeType, &r.ContentHash,
+			&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV); err != nil {
+			return nil, err
+		}
+		r.IsDir = isDir == 1
+		r.IsLocked = isLocked == 1
 		if tagsCSV != "" {
 			r.Tags = strings.Split(tagsCSV, ",")
 		}
@@ -336,7 +731,6 @@ func (s *Store) RecordVisit(ctx context.Context, hostID, path string) error {
 	if err != nil {
 		return err
 	}
-	// Exponential decay with 7-day half-life.
 	days := float64(max(0, now-lastVisit)) / 86400.0
 	decayed := prevScore * math.Pow(0.5, days/7.0)
 	newScore := decayed + 1.0
@@ -401,8 +795,9 @@ func (s *Store) FilesByCategory(ctx context.Context, categoryID string, limit in
 		limit = 500
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type,
-		       COALESCE(m.category_id, ''), COALESCE(GROUP_CONCAT(t.tag, ','), '')
+		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type, f.content_hash,
+		       COALESCE(m.category_id, ''), COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
+		       COALESCE(GROUP_CONCAT(t.tag, ','), '')
 		FROM files f
 		INNER JOIN file_ai_meta m ON m.file_id = f.id
 		LEFT JOIN file_tags t ON t.file_id = f.id
@@ -419,12 +814,14 @@ func (s *Store) FilesByCategory(ctx context.Context, categoryID string, limit in
 	var out []FileRecord
 	for rows.Next() {
 		var r FileRecord
-		var isDir int
+		var isDir, isLocked int
 		var tagsCSV string
-		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.MimeType, &r.CategoryID, &tagsCSV); err != nil {
+		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.MimeType, &r.ContentHash,
+			&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV); err != nil {
 			return nil, err
 		}
 		r.IsDir = isDir == 1
+		r.IsLocked = isLocked == 1
 		if tagsCSV != "" {
 			r.Tags = strings.Split(tagsCSV, ",")
 		}

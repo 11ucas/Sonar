@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/11ucas/sonar/internal/ai"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/index"
@@ -25,6 +26,7 @@ type Engine struct {
 	Search   *search.Engine
 	FileOps  *fileops.Manager
 	Preview  *preview.Manager
+	AI       *ai.Service
 
 	mu          sync.RWMutex
 	onIndexSync func()
@@ -76,7 +78,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		Preview:  prevMgr,
 	}
 
-	e.Indexer = index.New(st, cfg.IndexRoots, cfg.IgnoreNames, func() {
+	notifySync := func() {
 		_ = e.Search.Reload(context.Background())
 		e.mu.RLock()
 		cb := e.onIndexSync
@@ -84,7 +86,10 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		if cb != nil {
 			cb()
 		}
-	})
+	}
+
+	e.AI = ai.NewService(st, cfg.AI, notifySync)
+	e.Indexer = index.New(st, cfg.IndexRoots, cfg.IgnoreNames, notifySync)
 
 	// Preload any existing SQLite index immediately for instant startup search.
 	_ = e.Search.Reload(context.Background())
@@ -92,7 +97,15 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	if !opts.DisableWatcher {
 		ctx, cancel := context.WithCancel(context.Background())
 		e.cancel = cancel
-		go e.Indexer.Run(ctx)
+		go func() {
+			e.Indexer.ScanAll(ctx)
+			// Kick off incremental content extraction after baseline scan finishes.
+			if cfg.AI.Enabled && len(cfg.AI.ContentRoots) > 0 {
+				go e.AI.ScanContentAndEnqueue(ctx, cfg.AI.ContentRoots)
+			}
+			e.Indexer.Run(ctx)
+		}()
+		go e.AI.Run(ctx)
 	}
 
 	return e, nil

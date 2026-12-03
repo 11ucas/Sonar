@@ -117,6 +117,24 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	if !app.quickOpen || !tt.HasText("BEST MATCHES · FRECENCY") {
 		t.Fatalf("expected Quick-Jump modal to render")
 	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// Open Organize Folder modal and verify proposals render cleanly
+	app.openOrganizeModal(app.curTab())
+	tt.Frame()
+	if !app.organizeOpen || app.organizePlan == nil {
+		t.Fatalf("expected Organize modal to open")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// Open AI Settings modal via Cmd+,
+	tt.Key(ui.Cmd, ui.KeyComma)
+	tt.Frame()
+	if !app.aiSettingsOpen || !tt.HasText("AI Auto-Categorization & Privacy") {
+		t.Fatalf("expected AI Settings modal to render")
+	}
 }
 
 func TestRenderSnapshots(t *testing.T) {
@@ -192,9 +210,24 @@ func TestRenderSnapshots(t *testing.T) {
 	app.runQuickSearch()
 	tt.Frame()
 	savePNG("quick-jump-dark.png")
-
-	// 5. Light Monochrome + Dual-Pane Split
 	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// 5. v0.2 Organize Folder Diff Modal
+	app.openOrganizeModal(app.curTab())
+	tt.Frame()
+	savePNG("organize-modal-dark.png")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// 6. v0.2 AI Settings & Privacy Modal
+	app.openAISettingsModal()
+	tt.Frame()
+	savePNG("ai-settings-dark.png")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// 7. Light Monochrome + Dual-Pane Split
 	app.toggleTheme()
 	app.dualPane = true
 	tt.Frame()

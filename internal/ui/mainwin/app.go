@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/11ucas/sonar/internal/ai"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/fileops"
@@ -124,6 +125,8 @@ type App struct {
 	editMode       bool
 	dirSummary     string
 	nativeTextBody string
+	previewAIMeta  store.AIMeta
+	previewHasAI   bool
 
 	// Quick-Jump fuzzy search modal state
 	quickOpen     bool
@@ -140,6 +143,17 @@ type App struct {
 	dialogEntry  provider.Entry
 	dialogInput  string
 	dialogErr    string
+
+	// v0.2 Organize Folder Diff modal state
+	organizeOpen bool
+	organizePlan *ai.OrganizePlan
+	organizeList ui.ListState
+	organizeErr  string
+
+	// v0.2 AI Settings modal state
+	aiSettingsOpen   bool
+	aiCfgDraft       config.AIConfig
+	aiNeverUploadCSV string
 
 	// Inline status bar feedback
 	statusNote string
@@ -510,6 +524,7 @@ func (a *App) syncPreview() {
 	a.previewPlan = plan
 	a.editMode = false
 	a.nativeTextBody = ""
+	a.loadPreviewAIMeta(ent)
 	if (plan.Kind == preview.KindWebView || plan.Kind == preview.KindCLI) && a.wv != nil && plan.URL != a.previewURL {
 		a.previewURL = plan.URL
 		_ = a.wv.Page().LoadURL(plan.URL)
@@ -727,6 +742,20 @@ func (a *App) View(c *ui.Context) {
 			a.viewActionDialog(c)
 		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
 	}
+
+	// Organize Folder Diff Modal (v0.2)
+	if a.organizeOpen {
+		ui.Modal(c, &a.organizeOpen, func() {
+			a.viewOrganizeModal(c)
+		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
+	}
+
+	// AI Settings Modal (v0.2)
+	if a.aiSettingsOpen {
+		ui.Modal(c, &a.aiSettingsOpen, func() {
+			a.viewAISettingsModal(c)
+		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
+	}
 }
 
 func (a *App) handleShortcuts(c *ui.Context) {
@@ -735,6 +764,13 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		if c.Shortcut(0, ui.KeyEnter) {
 			a.submitDialog()
 		}
+		return
+	}
+	if a.organizeOpen || a.aiSettingsOpen {
+		return
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyComma) {
+		a.openAISettingsModal()
 		return
 	}
 
