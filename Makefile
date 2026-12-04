@@ -1,7 +1,11 @@
-BINARY := sonar
-PKG    := ./cmd/sonar
+BINARY     := sonar
+PKG        := ./cmd/sonar
+VERSION    ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.3.0-dev)
+COMMIT     ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
+BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+LDFLAGS    := -s -w -X github.com/11ucas/sonar/internal/version.Version=$(VERSION) -X github.com/11ucas/sonar/internal/version.Commit=$(COMMIT) -X github.com/11ucas/sonar/internal/version.BuildDate=$(BUILD_DATE)
 
-.PHONY: all test build build-linux build-macos-arm64 build-macos-amd64 screenshots clean
+.PHONY: all test build build-linux build-macos-arm64 build-macos-amd64 package-macos package-linux package-all screenshots clean
 
 all: test build
 
@@ -10,19 +14,30 @@ test:
 
 build:
 	mkdir -p bin
-	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/$(BINARY) $(PKG)
+	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o bin/$(BINARY) $(PKG)
 
 build-linux:
 	mkdir -p dist
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/$(BINARY)-linux-amd64 $(PKG)
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-linux-amd64 $(PKG)
 
 build-macos-arm64:
 	mkdir -p dist
-	GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/$(BINARY)-darwin-arm64 $(PKG)
+	GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-darwin-arm64 $(PKG)
 
 build-macos-amd64:
 	mkdir -p dist
-	GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/$(BINARY)-darwin-amd64 $(PKG)
+	GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-darwin-amd64 $(PKG)
+
+package-macos:
+	./packaging/macos/build-app.sh arm64 $(VERSION)
+	./packaging/macos/build-app.sh amd64 $(VERSION)
+
+package-linux:
+	./packaging/linux/build-tarball.sh amd64 $(VERSION)
+	./packaging/linux/build-tarball.sh arm64 $(VERSION)
+
+package-all: package-macos package-linux
+	cd dist && sha256sum *.tar.gz > SHA256SUMS.txt
 
 screenshots:
 	SF_SNAPSHOT_DIR=$(CURDIR)/docs/screenshots CGO_ENABLED=0 go test -v -run TestRenderSnapshots ./internal/ui/mainwin

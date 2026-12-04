@@ -80,4 +80,29 @@ func TestFileOpsAndUndoStack(t *testing.T) {
 	if _, err := os.Stat(copied); err != nil {
 		t.Fatalf("expected undo rename to restore %s: %v", copied, err)
 	}
+
+	// 3. BatchTrash + single-step compound Undo
+	b1 := filepath.Join(tmp, "b1.txt")
+	b2 := filepath.Join(tmp, "b2.txt")
+	_ = os.WriteFile(b1, []byte("1"), 0o644)
+	_ = os.WriteFile(b2, []byte("2"), 0o644)
+	n, err := mgr.BatchTrash(ctx, provider.LocalHostID, []string{b1, b2})
+	if err != nil || n != 2 {
+		t.Fatalf("expected BatchTrash 2 items, got %d err=%v", n, err)
+	}
+	if _, err := os.Stat(b1); !os.IsNotExist(err) {
+		t.Fatalf("expected b1 trashed")
+	}
+	if _, err := os.Stat(b2); !os.IsNotExist(err) {
+		t.Fatalf("expected b2 trashed")
+	}
+	if _, err := mgr.Undo(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(b1); err != nil {
+		t.Fatalf("expected b1 restored on single undo: %v", err)
+	}
+	if _, err := os.Stat(b2); err != nil {
+		t.Fatalf("expected b2 restored on single undo: %v", err)
+	}
 }

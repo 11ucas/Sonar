@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Sonar
+GenericName=Smart File Manager
+Comment=Monochrome cross-platform file manager with fuzzy path jump, plugin previews, AI categorization, and remote host search
+Exec=sonar %F
+Icon=sonar
+Terminal=false
+Categories=System;FileTools;FileManager;Utility;
+MimeType=inode/directory;
+StartupNotify=true
+StartupWMClass=sonar
+Keywords=files;finder;search;fuzzy;remote;ssh;

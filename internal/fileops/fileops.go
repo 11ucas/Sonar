@@ -220,6 +220,42 @@ func (m *Manager) Trash(ctx context.Context, hostID provider.HostID, path string
 	return nil
 }
 
+// BatchTrash moves multiple files to Trash as a single compound undoable operation.
+func (m *Manager) BatchTrash(ctx context.Context, hostID provider.HostID, paths []string) (int, error) {
+	if len(paths) == 0 {
+		return 0, nil
+	}
+	if len(paths) == 1 {
+		if err := m.Trash(ctx, hostID, paths[0]); err != nil {
+			return 0, err
+		}
+		return 1, nil
+	}
+	p, ok := m.reg.Get(hostID)
+	if !ok {
+		return 0, fmt.Errorf("unknown host: %s", hostID)
+	}
+	var moved []MovePair
+	for _, src := range paths {
+		trashedPath, err := p.MoveToTrash(ctx, src)
+		if err != nil {
+			return len(moved), err
+		}
+		if trashedPath != "" {
+			moved = append(moved, MovePair{Src: src, Dst: trashedPath})
+		}
+	}
+	if len(moved) > 0 {
+		m.pushUndo(undoItem{
+			kind:   opBatchMove,
+			hostID: hostID,
+			moves:  moved,
+			label:  fmt.Sprintf("Trash %d items", len(moved)),
+		})
+	}
+	return len(moved), nil
+}
+
 // BatchMove executes multiple file moves (creating missing destination directories) as a single undoable step.
 func (m *Manager) BatchMove(ctx context.Context, hostID provider.HostID, pairs []MovePair, label string) (int, error) {
 	p, ok := m.reg.Get(hostID)

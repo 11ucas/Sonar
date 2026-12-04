@@ -1,0 +1,15 @@
+[Unit]
+Description=Sonar Headless Remote File Indexer & mTLS Daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/sonar daemon --listen 0.0.0.0:9842 --pair=false
+Restart=on-failure
+RestartSec=3
+Environment=XDG_CONFIG_HOME=%h/.config
+Environment=XDG_DATA_HOME=%h/.local/share
+
+[Install]
+WantedBy=default.target

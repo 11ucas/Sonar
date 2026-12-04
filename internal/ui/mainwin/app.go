@@ -48,7 +48,7 @@ const (
 
 type FileClipboard struct {
 	HostID provider.HostID
-	Path   string
+	Paths  []string
 	IsCut  bool
 }
 
@@ -60,6 +60,8 @@ type Tab struct {
 	Entries      []provider.Entry
 	Filtered     []provider.Entry
 	SelectedIdx  int
+	AnchorIdx    int
+	SelectedSet  map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
 	FilterText   string
 	PathEditing  bool
 	PathInput    string
@@ -70,6 +72,27 @@ type Tab struct {
 	BackStack    []string
 	ForwardStack []string
 	ErrMsg       string
+}
+
+func (t *Tab) isPathSelected(path string, idx int) bool {
+	if len(t.SelectedSet) > 0 {
+		return t.SelectedSet[path]
+	}
+	return idx == t.SelectedIdx
+}
+
+func (t *Tab) selectedCount() int {
+	if len(t.SelectedSet) > 0 {
+		return len(t.SelectedSet)
+	}
+	if len(t.Filtered) > 0 && t.SelectedIdx >= 0 && t.SelectedIdx < len(t.Filtered) {
+		return 1
+	}
+	return 0
+}
+
+func (t *Tab) clearSelection() {
+	t.SelectedSet = nil
 }
 
 func (t *Tab) Title() string {
@@ -177,6 +200,9 @@ type App struct {
 	addHostErr      string
 	addHostBusy     bool
 
+	// Keyboard shortcuts cheat sheet modal
+	shortcutsOpen bool
+
 	// Inline status bar feedback
 	statusNote string
 }
@@ -254,6 +280,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		if a.win != nil {
 			a.win.Update(func() {
 				a.refreshCategories()
+				a.refreshLiveLocalTabs()
 				if a.quickOpen {
 					a.runQuickSearch()
 				}
@@ -317,9 +344,58 @@ func (a *App) activePaneTab() *Tab {
 }
 
 func (a *App) reloadVisibleTabs() {
-	a.loadTab(a.curTab())
+	a.refreshTabPreserveSelection(a.curTab())
 	if a.dualPane && a.rightTab != nil {
-		a.loadTab(a.rightTab)
+		a.refreshTabPreserveSelection(a.rightTab)
+	}
+}
+
+// refreshLiveLocalTabs auto-refreshes visible local directories on real-time fsnotify index updates
+// without disturbing the user's current selection or active path input.
+func (a *App) refreshLiveLocalTabs() {
+	refreshIfLocal := func(t *Tab) {
+		if t == nil || t.HostID != provider.LocalHostID || t.CategoryID != "" {
+			return
+		}
+		a.refreshTabPreserveSelection(t)
+	}
+	refreshIfLocal(a.curTab())
+	if a.dualPane {
+		refreshIfLocal(a.rightTab)
+	}
+}
+
+func (a *App) refreshTabPreserveSelection(t *Tab) {
+	if t == nil {
+		return
+	}
+	var prevPath string
+	if ent, ok := a.selectedEntry(t); ok {
+		prevPath = ent.Path
+	}
+	a.loadTab(t)
+	if prevPath != "" {
+		for i, e := range t.Filtered {
+			if e.Path == prevPath {
+				t.SelectedIdx = i
+				break
+			}
+		}
+	}
+	// Prune deleted paths from SelectedSet.
+	if len(t.SelectedSet) > 0 {
+		present := make(map[string]bool, len(t.Filtered))
+		for _, e := range t.Filtered {
+			present[e.Path] = true
+		}
+		for p := range t.SelectedSet {
+			if !present[p] {
+				delete(t.SelectedSet, p)
+			}
+		}
+	}
+	if t == a.activePaneTab() {
+		a.syncPreview()
 	}
 }
 
@@ -464,6 +540,8 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.PathEditing = false
 	t.PathErr = ""
 	t.SelectedIdx = 0
+	t.AnchorIdx = 0
+	t.clearSelection()
 	a.loadTab(t)
 	if selectFile != "" {
 		for i, e := range t.Filtered {
@@ -512,6 +590,8 @@ func (a *App) navigateCategory(t *Tab, cat store.Category) {
 	t.PathEditing = false
 	t.PathErr = ""
 	t.SelectedIdx = 0
+	t.AnchorIdx = 0
+	t.clearSelection()
 	a.loadTab(t)
 	a.syncPreview()
 }
@@ -729,59 +809,172 @@ func (a *App) openInTerminal(path string, isDir bool) {
 	}
 }
 
-func (a *App) copySelectedToClipboard(t *Tab, cut bool) {
-	ent, ok := a.selectedEntry(t)
-	if !ok {
+func (a *App) selectedEntries(t *Tab) []provider.Entry {
+	if t == nil || len(t.Filtered) == 0 {
+		return nil
+	}
+	if len(t.SelectedSet) > 0 {
+		out := make([]provider.Entry, 0, len(t.SelectedSet))
+		for _, e := range t.Filtered {
+			if t.SelectedSet[e.Path] {
+				out = append(out, e)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	if ent, ok := a.selectedEntry(t); ok {
+		return []provider.Entry{ent}
+	}
+	return nil
+}
+
+func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
+	if t == nil || idx < 0 || idx >= len(t.Filtered) {
 		return
 	}
+	ent := t.Filtered[idx]
+	switch {
+	case mods&ui.Shift != 0:
+		lo, hi := t.AnchorIdx, idx
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		if lo < 0 {
+			lo = 0
+		}
+		if hi >= len(t.Filtered) {
+			hi = len(t.Filtered) - 1
+		}
+		t.SelectedSet = make(map[string]bool, hi-lo+1)
+		for k := lo; k <= hi; k++ {
+			t.SelectedSet[t.Filtered[k].Path] = true
+		}
+		t.SelectedIdx = idx
+	case mods&(ui.Cmd|ui.Ctrl) != 0:
+		if t.SelectedSet == nil {
+			t.SelectedSet = make(map[string]bool)
+			if prev, ok := a.selectedEntry(t); ok {
+				t.SelectedSet[prev.Path] = true
+			}
+		}
+		if t.SelectedSet[ent.Path] {
+			delete(t.SelectedSet, ent.Path)
+		} else {
+			t.SelectedSet[ent.Path] = true
+		}
+		t.SelectedIdx = idx
+		t.AnchorIdx = idx
+	default:
+		t.clearSelection()
+		t.SelectedIdx = idx
+		t.AnchorIdx = idx
+	}
+	a.syncPreview()
+}
+
+func (a *App) selectAllInTab(t *Tab) {
+	if t == nil || len(t.Filtered) == 0 {
+		return
+	}
+	t.SelectedSet = make(map[string]bool, len(t.Filtered))
+	for _, e := range t.Filtered {
+		t.SelectedSet[e.Path] = true
+	}
+	a.statusNote = fmt.Sprintf("Selected all %d items", len(t.Filtered))
+}
+
+func (a *App) copySelectedToClipboard(t *Tab, cut bool) {
+	ents := a.selectedEntries(t)
+	if len(ents) == 0 {
+		return
+	}
+	paths := make([]string, 0, len(ents))
+	for _, e := range ents {
+		paths = append(paths, e.Path)
+	}
 	a.clipboard = &FileClipboard{
-		HostID: ent.HostID,
-		Path:   ent.Path,
+		HostID: ents[0].HostID,
+		Paths:  paths,
 		IsCut:  cut,
 	}
 	verb := "Copied"
 	if cut {
 		verb = "Cut"
 	}
-	a.statusNote = fmt.Sprintf("%s %s", verb, ent.Name)
+	if len(paths) == 1 {
+		a.statusNote = fmt.Sprintf("%s %s", verb, ents[0].Name)
+	} else {
+		a.statusNote = fmt.Sprintf("%s %d items", verb, len(paths))
+	}
 }
 
 func (a *App) pasteClipboard(t *Tab) {
-	if a.clipboard == nil || t == nil || t.CategoryID != "" {
+	if a.clipboard == nil || len(a.clipboard.Paths) == 0 || t == nil || t.CategoryID != "" {
 		return
 	}
 	cb := a.clipboard
-	if cb.HostID != t.HostID {
-		dstPath := filepath.Join(t.Dir, filepath.Base(cb.Path))
-		if err := a.eng.FileOps.CrossHostCopy(context.Background(), cb.HostID, cb.Path, t.HostID, dstPath); err != nil {
-			a.statusNote = "Cross-host transfer failed: " + err.Error()
+	ctx := context.Background()
+	pasted := 0
+	for _, src := range cb.Paths {
+		if cb.HostID != t.HostID {
+			dstPath := filepath.Join(t.Dir, filepath.Base(src))
+			if err := a.eng.FileOps.CrossHostCopy(ctx, cb.HostID, src, t.HostID, dstPath); err != nil {
+				a.statusNote = "Cross-host transfer failed: " + err.Error()
+				return
+			}
+			if cb.IsCut {
+				_ = a.eng.FileOps.Trash(ctx, cb.HostID, src)
+			}
+			pasted++
+			continue
+		}
+		dstPath := uniqueTargetPath(t.Dir, filepath.Base(src))
+		var err error
+		if cb.IsCut {
+			err = a.eng.FileOps.Rename(ctx, t.HostID, src, dstPath)
+		} else {
+			err = a.eng.FileOps.Copy(ctx, t.HostID, src, dstPath)
+		}
+		if err != nil {
+			a.statusNote = "Paste failed: " + err.Error()
 			return
 		}
-		if cb.IsCut {
-			_ = a.eng.FileOps.Trash(context.Background(), cb.HostID, cb.Path)
-			a.clipboard = nil
-		}
-		a.statusNote = fmt.Sprintf("Transferred %s to @%s", filepath.Base(dstPath), t.HostID)
-		a.reloadVisibleTabs()
-		return
+		pasted++
 	}
-	dstPath := uniqueTargetPath(t.Dir, filepath.Base(cb.Path))
-	var err error
 	if cb.IsCut {
-		err = a.eng.FileOps.Rename(context.Background(), t.HostID, cb.Path, dstPath)
-		if err == nil {
-			a.clipboard = nil
-			a.statusNote = "Moved " + filepath.Base(dstPath)
-		}
-	} else {
-		err = a.eng.FileOps.Copy(context.Background(), t.HostID, cb.Path, dstPath)
-		if err == nil {
-			a.statusNote = "Pasted " + filepath.Base(dstPath)
-		}
+		a.clipboard = nil
 	}
-	if err != nil {
-		a.statusNote = "Paste failed: " + err.Error()
+	if cb.HostID != t.HostID {
+		a.statusNote = fmt.Sprintf("Transferred %d item(s) to @%s", pasted, t.HostID)
+	} else if cb.IsCut {
+		a.statusNote = fmt.Sprintf("Moved %d item(s)", pasted)
+	} else {
+		a.statusNote = fmt.Sprintf("Pasted %d item(s)", pasted)
+	}
+	a.reloadVisibleTabs()
+}
+
+func (a *App) trashSelected(t *Tab) {
+	ents := a.selectedEntries(t)
+	if len(ents) == 0 {
 		return
+	}
+	paths := make([]string, 0, len(ents))
+	for _, e := range ents {
+		paths = append(paths, e.Path)
+	}
+	n, err := a.eng.FileOps.BatchTrash(context.Background(), ents[0].HostID, paths)
+	if err != nil {
+		a.statusNote = "Trash failed: " + err.Error()
+		return
+	}
+	t.clearSelection()
+	if n == 1 {
+		a.statusNote = "Moved to Trash: " + ents[0].Name
+	} else {
+		a.statusNote = fmt.Sprintf("Moved %d items to Trash (⌘Z to undo)", n)
 	}
 	a.reloadVisibleTabs()
 }
@@ -804,19 +997,6 @@ func uniqueTargetPath(dir, name string) string {
 		}
 	}
 	return filepath.Join(dir, fmt.Sprintf("%s_%d%s", stem, time.Now().UnixNano(), ext))
-}
-
-func (a *App) trashSelected(t *Tab) {
-	ent, ok := a.selectedEntry(t)
-	if !ok {
-		return
-	}
-	if err := a.eng.FileOps.Trash(context.Background(), ent.HostID, ent.Path); err != nil {
-		a.statusNote = "Trash failed: " + err.Error()
-		return
-	}
-	a.statusNote = "Moved to Trash: " + ent.Name
-	a.reloadVisibleTabs()
 }
 
 // View builds the full MyGo Native UI frame.
@@ -877,6 +1057,13 @@ func (a *App) View(c *ui.Context) {
 			a.viewAddHostModal(c)
 		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
 	}
+
+	// Keyboard Shortcuts Cheat Sheet Modal
+	if a.shortcutsOpen {
+		ui.Modal(c, &a.shortcutsOpen, func() {
+			a.viewShortcutsModal(c)
+		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
+	}
 }
 
 func (a *App) handleShortcuts(c *ui.Context) {
@@ -887,7 +1074,11 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if a.organizeOpen || a.aiSettingsOpen || a.addHostOpen {
+	if c.Shortcut(ui.Cmd, ui.KeySlash) {
+		a.shortcutsOpen = !a.shortcutsOpen
+		return
+	}
+	if a.organizeOpen || a.aiSettingsOpen || a.addHostOpen || a.shortcutsOpen {
 		return
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {
@@ -1014,7 +1205,19 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 
-	// File operations shortcuts
+	// File operations & multi-select shortcuts
+	if c.Shortcut(ui.Cmd, ui.KeyA) {
+		a.selectAllInTab(t)
+		return
+	}
+	if c.Shortcut(0, ui.KeyEscape) && len(t.SelectedSet) > 0 {
+		t.clearSelection()
+		return
+	}
+	if c.Shortcut(ui.Shift, ui.KeySlash) {
+		a.shortcutsOpen = true
+		return
+	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN) {
 		a.openNewFolderDialog(t)
 		return
@@ -1060,13 +1263,17 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	openSel := c.Shortcut(0, ui.KeyEnter) || (a.vimMode && c.Shortcut(0, ui.KeyL))
 
 	if moveDown && t.SelectedIdx+1 < len(t.Filtered) {
+		t.clearSelection()
 		t.SelectedIdx++
+		t.AnchorIdx = t.SelectedIdx
 		t.ListState.ScrollIntoView(t.SelectedIdx)
 		t.GridState.ScrollIntoView(t.SelectedIdx)
 		a.syncPreview()
 	}
 	if moveUp && t.SelectedIdx > 0 {
+		t.clearSelection()
 		t.SelectedIdx--
+		t.AnchorIdx = t.SelectedIdx
 		t.ListState.ScrollIntoView(t.SelectedIdx)
 		t.GridState.ScrollIntoView(t.SelectedIdx)
 		a.syncPreview()

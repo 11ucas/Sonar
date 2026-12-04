@@ -151,32 +151,48 @@ func (a *App) viewActionDialog(c *ui.Context) {
 }
 
 func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provider.Entry) {
-	if m.Item("Open").Shortcut(0, ui.KeyEnter).Chosen() {
-		a.openEntry(t, ent)
+	selCount := len(a.selectedEntries(t))
+	multi := selCount > 1
+
+	if !multi {
+		if m.Item("Open").Shortcut(0, ui.KeyEnter).Chosen() {
+			a.openEntry(t, ent)
+		}
+		if m.Item("Open in New Tab").Chosen() {
+			a.openInNewTab(ent)
+		}
+		if m.Item("Open in Terminal").Chosen() {
+			a.openInTerminal(ent.Path, ent.IsDir)
+		}
+		m.Separator()
 	}
-	if m.Item("Open in New Tab").Chosen() {
-		a.openInNewTab(ent)
+
+	copyLbl, cutLbl, trashLbl := "Copy", "Cut", "Move to Trash"
+	if multi {
+		copyLbl = fmt.Sprintf("Copy %d Items", selCount)
+		cutLbl = fmt.Sprintf("Cut %d Items", selCount)
+		trashLbl = fmt.Sprintf("Move %d Items to Trash", selCount)
 	}
-	if m.Item("Open in Terminal").Chosen() {
-		a.openInTerminal(ent.Path, ent.IsDir)
-	}
-	m.Separator()
-	if m.Item("Copy").Shortcut(ui.Cmd, ui.KeyC).Chosen() {
+	if m.Item(copyLbl).Shortcut(ui.Cmd, ui.KeyC).Chosen() {
 		a.copySelectedToClipboard(t, false)
 	}
-	if m.Item("Cut").Shortcut(ui.Cmd, ui.KeyX).Chosen() {
+	if m.Item(cutLbl).Shortcut(ui.Cmd, ui.KeyX).Chosen() {
 		a.copySelectedToClipboard(t, true)
 	}
-	if m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).Disabled(a.clipboard == nil || t.CategoryID != "").Chosen() {
+	if m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).Disabled(a.clipboard == nil || len(a.clipboard.Paths) == 0 || t.CategoryID != "").Chosen() {
 		a.pasteClipboard(t)
 	}
-	if m.Item("Copy Full Path").Shortcut(ui.Cmd|ui.Shift, ui.KeyC).Chosen() {
-		c.WriteClipboard(ent.Path)
-		a.statusNote = "Copied path"
+	if !multi {
+		if m.Item("Copy Full Path").Shortcut(ui.Cmd|ui.Shift, ui.KeyC).Chosen() {
+			c.WriteClipboard(ent.Path)
+			a.statusNote = "Copied path"
+		}
 	}
 	m.Separator()
-	if m.Item("Rename...").Shortcut(0, ui.KeyF2).Chosen() {
-		a.openRenameDialog(t, ent)
+	if !multi {
+		if m.Item("Rename...").Shortcut(0, ui.KeyF2).Chosen() {
+			a.openRenameDialog(t, ent)
+		}
 	}
 	if t.CategoryID == "" {
 		if m.Item("New Folder...").Shortcut(ui.Cmd|ui.Shift, ui.KeyN).Chosen() {
@@ -187,7 +203,20 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		}
 	}
 	m.Separator()
-	if !ent.IsDir {
+	if multi {
+		m.Submenu(fmt.Sprintf("AI Category (%d Items)", selCount), func(sub *ui.Menu) {
+			for _, cat := range a.cats {
+				catID := cat.ID
+				if sub.Item(cat.Name).Chosen() {
+					for _, e := range a.selectedEntries(t) {
+						if !e.IsDir {
+							a.setManualCategory(t, e, catID)
+						}
+					}
+				}
+			}
+		})
+	} else if !ent.IsDir {
 		curCat := a.currentEntryCategoryID(ent)
 		locked := a.isCurrentEntryLocked(ent)
 		m.Submenu("AI Category", func(sub *ui.Menu) {
@@ -212,7 +241,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		}
 	}
 	m.Separator()
-	if m.Item("Move to Trash").Shortcut(ui.Cmd, ui.KeyBackspace).Danger().Chosen() {
+	if m.Item(trashLbl).Shortcut(ui.Cmd, ui.KeyBackspace).Danger().Chosen() {
 		a.trashSelected(t)
 	}
 }

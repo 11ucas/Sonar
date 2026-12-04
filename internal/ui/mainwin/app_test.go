@@ -198,6 +198,36 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	if !app.addHostOpen || !tt.HasText("Add Remote Host") {
 		t.Fatalf("expected Add Remote Host modal to render")
 	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// Multi-select (Cmd+A), live directory refresh preserving selection, and batch copy/paste
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Frame()
+	if len(app.selectedEntries(app.curTab())) < 2 {
+		t.Fatalf("expected multi-select to select all entries after Cmd+A")
+	}
+	// Live refresh should pick up an externally created file without losing current selection
+	extFile := filepath.Join(tmp, "external_live.txt")
+	_ = os.WriteFile(extFile, []byte("from terminal"), 0o644)
+	app.refreshLiveLocalTabs()
+	tt.Frame()
+	if !tt.HasText("external_live.txt") {
+		t.Fatalf("expected live refresh to surface external_live.txt")
+	}
+	// Escape clears multi-select
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if len(app.curTab().SelectedSet) != 0 {
+		t.Fatalf("expected Escape to clear multi-select")
+	}
+
+	// Keyboard Shortcuts Cheat Sheet modal via Cmd+/
+	tt.Key(ui.Cmd, ui.KeySlash)
+	tt.Frame()
+	if !app.shortcutsOpen || !tt.HasText("Keyboard Shortcuts") {
+		t.Fatalf("expected Keyboard Shortcuts modal to open via Cmd+/")
+	}
 }
 
 func TestRenderSnapshots(t *testing.T) {
@@ -302,6 +332,18 @@ func TestRenderSnapshots(t *testing.T) {
 	tt.Frame()
 	savePNG("add-host-modal-dark.png")
 	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// 6c. Multi-Select & Keyboard Shortcuts Cheat Sheet Modal
+	app.selectAllInTab(app.curTab())
+	tt.Frame()
+	savePNG("multiselect-dark.png")
+	app.curTab().clearSelection()
+
+	app.shortcutsOpen = true
+	tt.Frame()
+	savePNG("shortcuts-modal-dark.png")
+	app.shortcutsOpen = false
 	tt.Frame()
 
 	// 7. Image Gallery Grid View + Right-Pane Native Image Inspector (browsing docs/screenshots/)

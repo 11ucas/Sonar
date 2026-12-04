@@ -500,12 +500,23 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 
 		ui.List(c, &t.ListState, len(t.Filtered), func(i int) {
 			ent := t.Filtered[i]
-			selected := i == t.SelectedIdx
+			selected := t.isPathSelected(ent.Path, i)
+			multiActive := len(t.SelectedSet) > 1
 			row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
 			if selected {
 				row.Background(p.BgActive)
 			}
 			row.Children(func() {
+				if multiActive {
+					chk := ui.Box(c).Size(14, 14).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
+					if selected {
+						chk.Background(p.TextPrimary).Children(func() {
+							ui.Text(c, "✓").FontSize(9.5).FontWeight(700).TextColor(p.BgCanvas)
+						})
+					} else {
+						chk.Border(1, p.BorderDefault)
+					}
+				}
 				if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext) {
 					if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
 						ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
@@ -544,18 +555,22 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 			})
 			row.ContextMenu(func(m *ui.Menu) {
 				focusPane()
-				t.SelectedIdx = i
-				a.syncPreview()
+				if !t.isPathSelected(ent.Path, i) {
+					t.clearSelection()
+					t.SelectedIdx = i
+					t.AnchorIdx = i
+					a.syncPreview()
+				}
 				a.buildEntryContextMenu(c, m, t, ent)
 			})
 			if row.DoubleClicked() {
 				focusPane()
+				t.clearSelection()
 				t.SelectedIdx = i
 				a.openEntry(t, ent)
 			} else if row.Clicked() {
 				focusPane()
-				t.SelectedIdx = i
-				a.syncPreview()
+				a.handleRowClick(t, i, row.ClickModifiers())
 			}
 		}).Grow(1).FillWidth()
 	})
@@ -566,7 +581,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, focusPane func()) {
 	syncLoad := a.win == nil
 	ui.GridView(c, &t.GridState, len(t.Filtered), 152, 138, func(i int) {
 		ent := t.Filtered[i]
-		selected := i == t.SelectedIdx
+		selected := t.isPathSelected(ent.Path, i)
 		isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext)
 
 		card := ui.Column(c).Fill().Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
@@ -614,18 +629,22 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, focusPane func()) {
 		})
 		card.ContextMenu(func(m *ui.Menu) {
 			focusPane()
-			t.SelectedIdx = i
-			a.syncPreview()
+			if !t.isPathSelected(ent.Path, i) {
+				t.clearSelection()
+				t.SelectedIdx = i
+				t.AnchorIdx = i
+				a.syncPreview()
+			}
 			a.buildEntryContextMenu(c, m, t, ent)
 		})
 		if card.DoubleClicked() {
 			focusPane()
+			t.clearSelection()
 			t.SelectedIdx = i
 			a.openEntry(t, ent)
 		} else if card.Clicked() {
 			focusPane()
-			t.SelectedIdx = i
-			a.syncPreview()
+			a.handleRowClick(t, i, card.ClickModifiers())
 		}
 	}).Grow(1).FillWidth().Gap(10).PaddingY(6)
 }
@@ -793,22 +812,41 @@ func (a *App) viewStatusBar(c *ui.Context) {
 	ui.Row(c).FillWidth().Height(26).PaddingX(12).AlignItems(ui.Center).Gap(12).
 		Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
 		ui.Text(c, fmt.Sprintf("%d items", len(t.Filtered))).FontSize(11).TextColor(p.TextMuted)
-		if ent, ok := a.selectedEntry(t); ok && !ent.IsDir {
-			ui.Text(c, "· "+formatSize(ent.Size)).FontSize(11).TextColor(p.TextMuted)
+		selEnts := a.selectedEntries(t)
+		if len(selEnts) > 1 {
+			var totalSz int64
+			for _, e := range selEnts {
+				if !e.IsDir {
+					totalSz += e.Size
+				}
+			}
+			ui.Text(c, fmt.Sprintf("· %d selected (%s)", len(selEnts), formatSize(totalSz))).FontSize(11).FontWeight(500).TextColor(p.TextPrimary)
+		} else if len(selEnts) == 1 && !selEnts[0].IsDir {
+			ui.Text(c, "· "+formatSize(selEnts[0].Size)).FontSize(11).TextColor(p.TextMuted)
 		}
 		ui.Text(c, "· "+idxTxt).FontSize(11).TextColor(p.TextMuted)
-		if a.clipboard != nil {
+		if a.clipboard != nil && len(a.clipboard.Paths) > 0 {
 			mode := "Copied"
 			if a.clipboard.IsCut {
 				mode = "Cut"
 			}
-			ui.Text(c, fmt.Sprintf("· %s: %s", mode, filepath.Base(a.clipboard.Path))).FontSize(11).TextColor(p.TextSecondary)
+			lbl := filepath.Base(a.clipboard.Paths[0])
+			if len(a.clipboard.Paths) > 1 {
+				lbl = fmt.Sprintf("%d items", len(a.clipboard.Paths))
+			}
+			ui.Text(c, fmt.Sprintf("· %s: %s", mode, lbl)).FontSize(11).TextColor(p.TextSecondary)
 		}
 		if a.statusNote != "" {
 			ui.Text(c, "· "+a.statusNote).FontSize(11).TextColor(p.TextSecondary)
 		}
 		ui.Spacer(c)
 		ui.Text(c, vimTxt).FontSize(11).TextColor(p.TextMuted)
+		helpBtn := ui.Box(c).Padding(1, 6).Radius(4).Background(p.BgKbd).Cursor(ui.CursorPointer).Tooltip("Keyboard Shortcuts (⌘/)").Children(func() {
+			ui.Text(c, "⌘/ Shortcuts").FontSize(10.5).TextColor(p.TextSecondary)
+		})
+		if helpBtn.Clicked() {
+			a.shortcutsOpen = true
+		}
 		ui.Text(c, "⌘K Quick Jump").FontSize(11).TextColor(p.TextMuted)
 	})
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/mainwin"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/11ucas/sonar/internal/version"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -50,6 +51,9 @@ func main() {
 			return
 		case "daemon":
 			runDaemon(os.Args[2:])
+			return
+		case "-v", "--version", "version":
+			fmt.Println(version.String())
 			return
 		case "-h", "--help", "help":
 			printUsage()
