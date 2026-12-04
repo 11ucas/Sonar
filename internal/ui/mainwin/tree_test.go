@@ -458,6 +458,102 @@ func TestTreeSymlinkCycleProtection(t *testing.T) {
 	}
 }
 
+func TestDoubleClickAndCollapseDoNotPanic(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alphaDir := filepath.Join(root, "alpha")
+	emptyDir := filepath.Join(root, "empty")
+	if err := os.MkdirAll(alphaDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(emptyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(alphaDir, "child1.go"), []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(alphaDir, "child2.go"), []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "zzz.txt"), []byte("tail\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	app, _ := newTestAppForTree(t, root)
+	app.showSidebar = false
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	// 1. Tree Mode: expand alpha (index 0) and then collapse it via single click while siblings exist below.
+	if err := tt.Click("alpha"); err != nil {
+		t.Fatalf("click expand alpha failed: %v", err)
+	}
+	tt.Frame()
+	if !app.curTab().TreeExpanded[alphaDir] || len(app.curTab().TreeRows) != 5 {
+		t.Fatalf("expected alpha expanded with 5 rows, got expanded=%v rows=%d",
+			app.curTab().TreeExpanded[alphaDir], len(app.curTab().TreeRows))
+	}
+	tt.Advance(600 * time.Millisecond) // ensure next click is a fresh single-click, not double-click
+	if err := tt.Click("alpha"); err != nil {
+		t.Fatalf("click collapse alpha failed: %v", err)
+	}
+	tt.Frame()
+	if app.curTab().TreeExpanded[alphaDir] || len(app.curTab().TreeRows) != 3 {
+		t.Fatalf("expected alpha collapsed cleanly with 3 rows, got expanded=%v rows=%d",
+			app.curTab().TreeExpanded[alphaDir], len(app.curTab().TreeRows))
+	}
+
+	// 2. Tree Mode: double-click empty folder (index 1, followed by zzz.txt) enters non-git empty dir without panic.
+	tt.Advance(600 * time.Millisecond)
+	if err := tt.Click("empty"); err != nil {
+		t.Fatalf("first click on empty failed: %v", err)
+	}
+	tt.Advance(50 * time.Millisecond)
+	if err := tt.Click("empty"); err != nil {
+		t.Fatalf("second click (double-click) on empty failed: %v", err)
+	}
+	tt.Frame()
+	if app.curTab().Dir != emptyDir {
+		t.Fatalf("expected Tree Mode double-click to navigate into %s, got %s", emptyDir, app.curTab().Dir)
+	}
+
+	// 3. List Mode: navigate back to root, switch to List Mode, double-click empty dir without panic.
+	app.goBack(app.curTab())
+	app.SetViewMode(ViewList)
+	tt.Frame()
+	tt.Advance(600 * time.Millisecond)
+	if err := tt.Click("empty"); err != nil {
+		t.Fatalf("list first click failed: %v", err)
+	}
+	tt.Advance(50 * time.Millisecond)
+	if err := tt.Click("empty"); err != nil {
+		t.Fatalf("list double-click failed: %v", err)
+	}
+	tt.Frame()
+	if app.curTab().Dir != emptyDir {
+		t.Fatalf("expected List Mode double-click to navigate into %s, got %s", emptyDir, app.curTab().Dir)
+	}
+
+	// 4. Grid Mode: navigate back to root, switch to Grid Mode, double-click empty dir without panic.
+	app.goBack(app.curTab())
+	app.SetViewMode(ViewGrid)
+	tt.Frame()
+	tt.Advance(600 * time.Millisecond)
+	if err := tt.Click("empty"); err != nil {
+		t.Fatalf("grid first click failed: %v", err)
+	}
+	tt.Advance(50 * time.Millisecond)
+	if err := tt.Click("empty"); err != nil {
+		t.Fatalf("grid double-click failed: %v", err)
+	}
+	tt.Frame()
+	if app.curTab().Dir != emptyDir {
+		t.Fatalf("expected Grid Mode double-click to navigate into %s, got %s", emptyDir, app.curTab().Dir)
+	}
+}
+
 func TestRenderTreeSnapshots(t *testing.T) {
 	outDir := os.Getenv("SF_TREE_SNAPSHOT_DIR")
 	if outDir == "" {

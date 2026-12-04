@@ -377,8 +377,10 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 				ui.Text(c, a.t("quick.empty")).FontSize(13).TextColor(p.TextMuted)
 			})
 		} else {
-			ui.List(c, &a.quickList, len(a.quickHits), func(i int) {
-				hit := a.quickHits[i]
+			hits := a.quickHits
+			var pendingHit *search.Hit
+			ui.List(c, &a.quickList, len(hits), func(i int) {
+				hit := hits[i]
 				sel := i == a.quickSelected
 				row := ui.Row(c).FillWidth().Height(36).PaddingX(10).Gap(8).
 					AlignItems(ui.Center).Radius(7).Cursor(ui.CursorPointer)
@@ -407,9 +409,13 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 					})
 				})
 				if row.Clicked() {
-					a.activateQuickHit(hit)
+					h := hit
+					pendingHit = &h
 				}
 			}).Height(296).FillWidth().PaddingX(8).PaddingY(4)
+			if pendingHit != nil {
+				a.activateQuickHit(*pendingHit)
+			}
 		}
 
 		// Footer shortcut hints

@@ -746,8 +746,10 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 			return
 		}
 
-		ui.List(c, &t.ListState, len(t.Filtered), func(i int) {
-			ent := t.Filtered[i]
+		items := t.Filtered
+		var pendingAction func()
+		ui.List(c, &t.ListState, len(items), func(i int) {
+			ent := items[i]
 			selected := t.isPathSelected(ent.Path, i)
 			multiActive := len(t.SelectedSet) > 1
 			row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
@@ -760,7 +762,10 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 					row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 				}
 				if payload, ok := ui.Drop[DragPayload](row); ok {
-					a.handleDropToDir(payload, ent.HostID, ent.Path)
+					dstHost, dstPath := ent.HostID, ent.Path
+					pendingAction = func() {
+						a.handleDropToDir(payload, dstHost, dstPath)
+					}
 				}
 			}
 			row.Children(func() {
@@ -817,21 +822,32 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				a.buildEntryContextMenu(c, m, t, ent)
 			})
 			if row.DoubleClicked() {
-				t.clearSelection()
-				t.SelectedIdx = i
-				a.openEntry(t, ent)
+				idx, target := i, ent
+				pendingAction = func() {
+					t.clearSelection()
+					t.SelectedIdx = idx
+					a.openEntry(t, target)
+				}
 			} else if row.Clicked() {
-				a.handleRowClick(t, i, row.ClickModifiers())
+				idx, mods := i, row.ClickModifiers()
+				pendingAction = func() {
+					a.handleRowClick(t, idx, mods)
+				}
 			}
 		}).Grow(1).FillWidth()
+		if pendingAction != nil {
+			pendingAction()
+		}
 	})
 }
 
 func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 	p := a.palette
+	rows := t.TreeRows
 	multiActive := len(t.SelectedSet) > 1
-	listEl := ui.List(c, &t.TreeState, len(t.TreeRows), func(i int) {
-		tr := t.TreeRows[i]
+	var pendingAction func()
+	listEl := ui.List(c, &t.TreeState, len(rows), func(i int) {
+		tr := rows[i]
 		if tr.Kind == TreeRowLoading || tr.Kind == TreeRowError {
 			ui.Row(c).FillWidth().Height(28).PaddingX(10).AlignItems(ui.Center).Children(func() {
 				for d := 0; d < tr.Depth; d++ {
@@ -861,7 +877,10 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 				row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 			}
 			if payload, ok := ui.Drop[DragPayload](row); ok {
-				a.handleDropToDir(payload, ent.HostID, ent.Path)
+				dstHost, dstPath := ent.HostID, ent.Path
+				pendingAction = func() {
+					a.handleDropToDir(payload, dstHost, dstPath)
+				}
 			}
 		}
 		row.Children(func() {
@@ -950,27 +969,37 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 			a.buildEntryContextMenu(c, m, t, ent)
 		})
 		if row.DoubleClicked() {
-			t.clearSelection()
-			t.SelectedIdx = i
-			a.openEntry(t, ent)
+			idx, target := i, ent
+			pendingAction = func() {
+				t.clearSelection()
+				t.SelectedIdx = idx
+				a.openEntry(t, target)
+			}
 		} else if row.Clicked() {
-			mods := row.ClickModifiers()
-			a.handleRowClick(t, i, mods)
-			if ent.IsDir && mods == 0 {
-				a.toggleTreeDir(t, ent.Path)
+			idx, mods, target := i, row.ClickModifiers(), ent
+			pendingAction = func() {
+				a.handleRowClick(t, idx, mods)
+				if target.IsDir && mods == 0 {
+					a.toggleTreeDir(t, target.Path)
+				}
 			}
 		}
 	}).Grow(1).FillWidth()
 	listEl.ContextMenu(func(m *ui.Menu) {
 		a.buildDirContextMenu(m, t)
 	})
+	if pendingAction != nil {
+		pendingAction()
+	}
 }
 
 func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 	p := a.palette
 	syncLoad := a.win == nil
-	ui.GridView(c, &t.GridState, len(t.Filtered), 152, 138, func(i int) {
-		ent := t.Filtered[i]
+	items := t.Filtered
+	var pendingAction func()
+	ui.GridView(c, &t.GridState, len(items), 152, 138, func(i int) {
+		ent := items[i]
 		selected := t.isPathSelected(ent.Path, i)
 		isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext)
 
@@ -987,7 +1016,10 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 				card.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 			}
 			if payload, ok := ui.Drop[DragPayload](card); ok {
-				a.handleDropToDir(payload, ent.HostID, ent.Path)
+				dstHost, dstPath := ent.HostID, ent.Path
+				pendingAction = func() {
+					a.handleDropToDir(payload, dstHost, dstPath)
+				}
 			}
 		}
 		card.Children(func() {
@@ -1037,13 +1069,22 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 			a.buildEntryContextMenu(c, m, t, ent)
 		})
 		if card.DoubleClicked() {
-			t.clearSelection()
-			t.SelectedIdx = i
-			a.openEntry(t, ent)
+			idx, target := i, ent
+			pendingAction = func() {
+				t.clearSelection()
+				t.SelectedIdx = idx
+				a.openEntry(t, target)
+			}
 		} else if card.Clicked() {
-			a.handleRowClick(t, i, card.ClickModifiers())
+			idx, mods := i, card.ClickModifiers()
+			pendingAction = func() {
+				a.handleRowClick(t, idx, mods)
+			}
 		}
 	}).Grow(1).FillWidth().Gap(10).PaddingY(6)
+	if pendingAction != nil {
+		pendingAction()
+	}
 }
 
 func (a *App) sortHeaderBtn(c *ui.Context, label string, field SortField, align ui.Align) ui.Element {
