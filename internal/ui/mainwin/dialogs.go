@@ -2,7 +2,6 @@ package mainwin
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -22,12 +21,23 @@ func (a *App) openRenameDialog(t *Tab, ent provider.Entry) {
 }
 
 func (a *App) openNewFolderDialog(t *Tab) {
+	if t == nil {
+		return
+	}
+	a.openNewFolderDialogInDir(t, t.Dir)
+}
+
+func (a *App) openNewFolderDialogInDir(t *Tab, targetDir string) {
 	if t == nil || t.CategoryID != "" {
 		return
+	}
+	if targetDir == "" {
+		targetDir = t.Dir
 	}
 	a.markWindowInteracted()
 	a.dialogKind = DialogNewFolder
 	a.dialogTarget = t
+	a.dialogDir = targetDir
 	a.dialogEntry = provider.Entry{}
 	a.dialogInput = ""
 	a.dialogErr = ""
@@ -35,12 +45,23 @@ func (a *App) openNewFolderDialog(t *Tab) {
 }
 
 func (a *App) openNewFileDialog(t *Tab) {
+	if t == nil {
+		return
+	}
+	a.openNewFileDialogInDir(t, t.Dir)
+}
+
+func (a *App) openNewFileDialogInDir(t *Tab, targetDir string) {
 	if t == nil || t.CategoryID != "" {
 		return
+	}
+	if targetDir == "" {
+		targetDir = t.Dir
 	}
 	a.markWindowInteracted()
 	a.dialogKind = DialogNewFile
 	a.dialogTarget = t
+	a.dialogDir = targetDir
 	a.dialogEntry = provider.Entry{}
 	a.dialogInput = ""
 	a.dialogErr = ""
@@ -58,28 +79,41 @@ func (a *App) submitDialog() {
 		a.dialogOpen = false
 		return
 	}
+	targetDir := a.dialogDir
+	if targetDir == "" {
+		targetDir = t.Dir
+	}
 	ctx := context.Background()
 	var err error
 	switch a.dialogKind {
 	case DialogRename:
-		newPath := filepath.Join(filepath.Dir(a.dialogEntry.Path), name)
+		newPath := joinPathForHost(a.dialogEntry.HostID, dirPathForHost(a.dialogEntry.HostID, a.dialogEntry.Path), name)
 		if newPath == a.dialogEntry.Path {
 			a.dialogOpen = false
 			return
 		}
 		err = a.eng.FileOps.Rename(ctx, a.dialogEntry.HostID, a.dialogEntry.Path, newPath)
 		if err == nil {
+			if a.dialogEntry.IsDir {
+				oldClean := cleanPathForHost(a.dialogEntry.HostID, a.dialogEntry.Path)
+				newClean := cleanPathForHost(a.dialogEntry.HostID, newPath)
+				if t.TreeExpanded[oldClean] {
+					delete(t.TreeExpanded, oldClean)
+					t.TreeExpanded[newClean] = true
+				}
+				delete(t.TreeChildren, oldClean)
+			}
 			a.syncPreviewTabsOnRename(a.dialogEntry.HostID, a.dialogEntry.Path, newPath)
 			a.statusNote = a.tf("note.renamed", name)
 		}
 	case DialogNewFolder:
-		dirPath := filepath.Join(t.Dir, name)
+		dirPath := joinPathForHost(t.HostID, targetDir, name)
 		err = a.eng.FileOps.Mkdir(ctx, t.HostID, dirPath)
 		if err == nil {
 			a.statusNote = a.tf("note.created_folder", name)
 		}
 	case DialogNewFile:
-		filePath := filepath.Join(t.Dir, name)
+		filePath := joinPathForHost(t.HostID, targetDir, name)
 		err = a.eng.FileOps.CreateFile(ctx, t.HostID, filePath)
 		if err == nil {
 			a.statusNote = a.tf("note.created_file", name)
@@ -89,8 +123,15 @@ func (a *App) submitDialog() {
 		a.dialogErr = err.Error()
 		return
 	}
+	if (a.dialogKind == DialogNewFolder || a.dialogKind == DialogNewFile) &&
+		a.effectiveViewMode(t) == ViewTree &&
+		cleanPathForHost(t.HostID, targetDir) != cleanPathForHost(t.HostID, t.Dir) {
+		t.ensureTreeMaps()
+		t.TreeExpanded[cleanPathForHost(t.HostID, targetDir)] = true
+	}
 	a.dialogOpen = false
 	a.dialogKind = DialogNone
+	a.dialogDir = ""
 	a.reloadVisibleTabs()
 }
 
@@ -118,6 +159,8 @@ func (a *App) viewActionDialog(c *ui.Context) {
 		ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
 		if a.dialogKind == DialogRename {
 			ui.Text(c, a.dialogEntry.Path).FontSize(11.5).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
+		} else if a.dialogDir != "" {
+			ui.Text(c, a.dialogDir).FontSize(11.5).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
 		} else if a.dialogTarget != nil {
 			ui.Text(c, a.dialogTarget.Dir).FontSize(11.5).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
 		}
@@ -157,9 +200,24 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 	selCount := len(a.selectedEntries(t))
 	multi := selCount > 1
 
+	inTree := a.effectiveViewMode(t) == ViewTree
 	if !multi {
-		if m.Item(a.t("menu.open")).Shortcut(0, ui.KeyEnter).Chosen() {
-			a.openEntry(t, ent)
+		if inTree && ent.IsDir {
+			clean := cleanPathForHost(ent.HostID, ent.Path)
+			toggleLbl := a.t("menu.expand_folder")
+			if t.TreeExpanded[clean] {
+				toggleLbl = a.t("menu.collapse_folder")
+			}
+			if m.Item(toggleLbl).Shortcut(0, ui.KeyEnter).Chosen() {
+				a.toggleTreeDir(t, ent.Path)
+			}
+			if m.Item(a.t("menu.enter_folder")).Chosen() {
+				a.openEntry(t, ent)
+			}
+		} else {
+			if m.Item(a.t("menu.open")).Shortcut(0, ui.KeyEnter).Chosen() {
+				a.openEntry(t, ent)
+			}
 		}
 		if !ent.IsDir {
 			if m.Item(a.t("menu.open_preview_tab")).Chosen() {
@@ -206,11 +264,12 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		}
 	}
 	if t.CategoryID == "" {
+		actionDir := a.targetDirForAction(t, true)
 		if m.Item(a.t("menu.new_folder")).Shortcut(ui.Cmd|ui.Shift, ui.KeyN).Chosen() {
-			a.openNewFolderDialog(t)
+			a.openNewFolderDialogInDir(t, actionDir)
 		}
 		if m.Item(a.t("menu.new_file")).Shortcut(ui.Cmd, ui.KeyN).Chosen() {
-			a.openNewFileDialog(t)
+			a.openNewFileDialogInDir(t, actionDir)
 		}
 	}
 	m.Separator()
@@ -265,7 +324,13 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 		a.openNewFileDialog(t)
 	}
 	if m.Item(a.t("menu.paste")).Shortcut(ui.Cmd, ui.KeyV).Disabled(a.clipboard == nil || t.CategoryID != "").Chosen() {
-		a.pasteClipboard(t)
+		a.pasteClipboardInDir(t, t.Dir)
+	}
+	if a.effectiveViewMode(t) == ViewTree && len(t.TreeExpanded) > 0 {
+		m.Separator()
+		if m.Item(a.t("menu.collapse_all")).Chosen() {
+			a.collapseAllTreeDirs(t)
+		}
 	}
 	m.Separator()
 	if m.Item(a.t("menu.organize_folder")).Disabled(t.CategoryID != "").Chosen() {

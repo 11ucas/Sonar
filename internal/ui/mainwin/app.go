@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"time"
 
@@ -37,6 +36,7 @@ type ViewMode int
 const (
 	ViewList ViewMode = iota
 	ViewGrid
+	ViewTree
 )
 
 type DialogKind int
@@ -77,6 +77,15 @@ type Tab struct {
 	PathErr      string
 	ListState    ui.ListState
 	GridState    ui.GridState
+	TreeState    ui.ListState
+	ViewMode     ViewMode
+	IsGitRepo    bool
+	TreeGen      uint64
+	TreeExpanded map[string]bool
+	TreeChildren map[string][]provider.Entry
+	TreeLoading  map[string]bool
+	TreeErrors   map[string]string
+	TreeRows     []TreeRow
 	BackStack    []string
 	ForwardStack []string
 	ErrMsg       string
@@ -97,6 +106,12 @@ func (t *Tab) isPathSelected(path string, idx int) bool {
 func (t *Tab) selectedCount() int {
 	if len(t.SelectedSet) > 0 {
 		return len(t.SelectedSet)
+	}
+	if t.ViewMode == ViewTree && t.CategoryID == "" {
+		if len(t.TreeRows) > 0 && t.SelectedIdx >= 0 && t.SelectedIdx < len(t.TreeRows) && t.TreeRows[t.SelectedIdx].Kind == TreeRowEntry {
+			return 1
+		}
+		return 0
 	}
 	if len(t.Filtered) > 0 && t.SelectedIdx >= 0 && t.SelectedIdx < len(t.Filtered) {
 		return 1
@@ -137,15 +152,15 @@ type App struct {
 	systemDarkFn func() bool
 
 	// Layout & preferences
-	sidebarWidth float32
-	showSidebar  bool
-	showPreview  bool
-	viewMode     ViewMode
-	sortField    SortField
-	sortDesc     bool
-	vimMode      bool
-	showHidden   bool
-	persistCfg   bool
+	sidebarWidth      float32
+	showSidebar       bool
+	showPreview       bool
+	preferredViewMode ViewMode
+	sortField         SortField
+	sortDesc          bool
+	vimMode           bool
+	showHidden        bool
+	persistCfg        bool
 
 	// Navigation & Tabs
 	tabs      []*Tab
@@ -177,6 +192,7 @@ type App struct {
 	dialogOpen   bool
 	dialogKind   DialogKind
 	dialogTarget *Tab
+	dialogDir    string
 	dialogEntry  provider.Entry
 	dialogInput  string
 	dialogErr    string
@@ -228,6 +244,9 @@ type App struct {
 
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
 	dirWatcher *index.DirWatcher
+
+	// Optional hook used in tests to control async Tree Mode directory loading
+	treeLoadAsyncFn func(fn func())
 
 	// Inline status bar feedback
 	statusNote string
@@ -388,6 +407,7 @@ func (a *App) SyncFromConfig() {
 		if a.settingsOpen && !a.isAIDraftDirty() {
 			a.loadAIDraftFromEngine()
 		}
+		a.applyGitAutoTreeToOpenTabs(a.eng.Config.GitAutoTree)
 		if a.win != nil {
 			a.win.Invalidate()
 		}
@@ -788,8 +808,28 @@ func (a *App) refreshDirsIfVisible(dirs []string) {
 		dirty[filepath.Clean(d)] = true
 	}
 	t := a.curTab()
-	if t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" && dirty[filepath.Clean(t.Dir)] {
+	if t == nil || t.HostID != provider.LocalHostID || t.CategoryID != "" {
+		return
+	}
+	rootDirty := dirty[filepath.Clean(t.Dir)]
+	var dirtyExpanded map[string]bool
+	if a.effectiveViewMode(t) == ViewTree && len(t.TreeExpanded) > 0 {
+		for exp := range t.TreeExpanded {
+			if dirty[exp] {
+				if dirtyExpanded == nil {
+					dirtyExpanded = make(map[string]bool)
+				}
+				dirtyExpanded[exp] = true
+			}
+		}
+	}
+	if rootDirty {
 		a.refreshTabPreserveSelection(t)
+		return
+	}
+	if len(dirtyExpanded) > 0 {
+		a.refreshExpandedTreeDirs(t, dirtyExpanded)
+		a.syncPreview()
 	}
 }
 
@@ -800,6 +840,15 @@ func (a *App) syncActiveDirWatches() {
 	var dirs []string
 	if t := a.curTab(); t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" && t.Dir != "" {
 		dirs = append(dirs, t.Dir)
+		if a.effectiveViewMode(t) == ViewTree && len(t.TreeExpanded) > 0 {
+			const maxWatchedExpanded = 64
+			for exp := range t.TreeExpanded {
+				if len(dirs) >= maxWatchedExpanded+1 {
+					break
+				}
+				dirs = append(dirs, exp)
+			}
+		}
 	}
 	a.dirWatcher.SetDirs(dirs...)
 }
@@ -812,27 +861,14 @@ func (a *App) refreshTabPreserveSelection(t *Tab) {
 	if ent, ok := a.selectedEntry(t); ok {
 		prevPath = ent.Path
 	}
-	a.loadTab(t)
+	a.loadTabInternal(t, false)
+	if a.effectiveViewMode(t) == ViewTree {
+		a.refreshExpandedTreeDirs(t, nil)
+	}
 	if prevPath != "" {
-		for i, e := range t.Filtered {
-			if e.Path == prevPath {
-				t.SelectedIdx = i
-				break
-			}
-		}
+		a.selectPathInTab(t, prevPath)
 	}
-	// Prune deleted paths from SelectedSet.
-	if len(t.SelectedSet) > 0 {
-		present := make(map[string]bool, len(t.Filtered))
-		for _, e := range t.Filtered {
-			present[e.Path] = true
-		}
-		for p := range t.SelectedSet {
-			if !present[p] {
-				delete(t.SelectedSet, p)
-			}
-		}
-	}
+	a.pruneSelectionSet(t)
 	if t == a.curTab() {
 		a.syncPreview()
 	}
@@ -846,6 +882,10 @@ func (a *App) refreshCategories() {
 }
 
 func (a *App) loadTab(t *Tab) {
+	a.loadTabInternal(t, true)
+}
+
+func (a *App) loadTabInternal(t *Tab, resetView bool) {
 	if t == nil {
 		return
 	}
@@ -853,11 +893,17 @@ func (a *App) loadTab(t *Tab) {
 	t.ErrMsg = ""
 
 	if t.CategoryID != "" {
+		t.IsGitRepo = false
+		if resetView {
+			t.resetTreeState()
+			a.applyAutoViewMode(t)
+		}
 		recs, err := a.eng.Store.FilesByCategory(ctx, t.CategoryID, 500)
 		if err != nil {
 			t.ErrMsg = err.Error()
 			t.Entries = nil
 			t.Filtered = nil
+			t.TreeRows = nil
 			return
 		}
 		entries := make([]provider.Entry, 0, len(recs))
@@ -880,9 +926,17 @@ func (a *App) loadTab(t *Tab) {
 		return
 	}
 
+	if resetView {
+		t.resetTreeState()
+	}
+
 	p, ok := a.eng.Registry.Get(t.HostID)
 	if !ok {
 		t.ErrMsg = a.t("note.host_unavailable")
+		t.IsGitRepo = false
+		if resetView {
+			a.applyAutoViewMode(t)
+		}
 		return
 	}
 	entries, err := p.ListDir(ctx, t.Dir)
@@ -890,9 +944,18 @@ func (a *App) loadTab(t *Tab) {
 		t.ErrMsg = err.Error()
 		t.Entries = nil
 		t.Filtered = nil
+		t.TreeRows = nil
+		t.IsGitRepo = false
+		if resetView {
+			a.applyAutoViewMode(t)
+		}
 		return
 	}
 	t.Entries = entries
+	t.IsGitRepo = hasGitMarker(entries)
+	if resetView {
+		a.applyAutoViewMode(t)
+	}
 	a.applyFilterAndSort(t)
 	if t == a.curTab() {
 		a.syncPreview()
@@ -912,34 +975,13 @@ func (a *App) applyFilterAndSort(t *Tab) {
 		out = append(out, e)
 	}
 
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].IsDir != out[j].IsDir {
-			return out[i].IsDir
-		}
-		var less bool
-		switch a.sortField {
-		case SortSize:
-			if out[i].Size != out[j].Size {
-				less = out[i].Size < out[j].Size
-			} else {
-				less = strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
-			}
-		case SortModified:
-			if !out[i].ModTime.Equal(out[j].ModTime) {
-				less = out[i].ModTime.Before(out[j].ModTime)
-			} else {
-				less = strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
-			}
-		default:
-			less = strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
-		}
-		if a.sortDesc {
-			return !less
-		}
-		return less
-	})
+	a.sortEntries(out)
 
 	t.Filtered = out
+	if a.effectiveViewMode(t) == ViewTree {
+		a.rebuildTreeRows(t)
+		return
+	}
 	if t.SelectedIdx >= len(t.Filtered) {
 		t.SelectedIdx = max(0, len(t.Filtered)-1)
 	}
@@ -958,7 +1000,7 @@ func (a *App) toggleSort(field SortField) {
 
 func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile string) {
 	a.markWindowInteracted()
-	cleanDir := filepath.Clean(dir)
+	cleanDir := cleanPathForHost(hostID, dir)
 	if t.Dir != "" && (t.Dir != cleanDir || t.HostID != hostID) && t.CategoryID == "" {
 		t.BackStack = append(t.BackStack, t.Dir)
 		if len(t.BackStack) > 40 {
@@ -972,7 +1014,7 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 
 func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, selectFile string) {
 	t.HostID = hostID
-	t.Dir = filepath.Clean(dir)
+	t.Dir = cleanPathForHost(hostID, dir)
 	t.CategoryID = ""
 	t.CategoryLbl = ""
 	t.FilterText = ""
@@ -983,14 +1025,7 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.clearSelection()
 	a.loadTab(t)
 	if selectFile != "" {
-		for i, e := range t.Filtered {
-			if e.Path == selectFile || e.Name == filepath.Base(selectFile) {
-				t.SelectedIdx = i
-				t.ListState.ScrollIntoView(i)
-				t.GridState.ScrollIntoView(i)
-				break
-			}
-		}
+		a.selectPathInTab(t, selectFile)
 	}
 	a.eng.Search.RecordVisit(context.Background(), hostID, t.Dir)
 	a.syncActiveDirWatches()
@@ -1109,7 +1144,19 @@ func (a *App) submitPathInput(t *Tab) {
 }
 
 func (a *App) selectedEntry(t *Tab) (provider.Entry, bool) {
-	if t == nil || len(t.Filtered) == 0 || t.SelectedIdx < 0 || t.SelectedIdx >= len(t.Filtered) {
+	if t == nil {
+		return provider.Entry{}, false
+	}
+	if a.effectiveViewMode(t) == ViewTree {
+		if len(t.TreeRows) == 0 || t.SelectedIdx < 0 || t.SelectedIdx >= len(t.TreeRows) {
+			return provider.Entry{}, false
+		}
+		if t.TreeRows[t.SelectedIdx].Kind != TreeRowEntry {
+			return provider.Entry{}, false
+		}
+		return t.TreeRows[t.SelectedIdx].Entry, true
+	}
+	if len(t.Filtered) == 0 || t.SelectedIdx < 0 || t.SelectedIdx >= len(t.Filtered) {
 		return provider.Entry{}, false
 	}
 	return t.Filtered[t.SelectedIdx], true
@@ -1180,7 +1227,30 @@ func (a *App) openInTerminal(path string, isDir bool) {
 }
 
 func (a *App) selectedEntries(t *Tab) []provider.Entry {
-	if t == nil || len(t.Filtered) == 0 {
+	if t == nil {
+		return nil
+	}
+	if a.effectiveViewMode(t) == ViewTree {
+		if len(t.TreeRows) == 0 {
+			return nil
+		}
+		if len(t.SelectedSet) > 0 {
+			out := make([]provider.Entry, 0, len(t.SelectedSet))
+			for _, r := range t.TreeRows {
+				if r.Kind == TreeRowEntry && t.SelectedSet[r.Entry.Path] {
+					out = append(out, r.Entry)
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
+		if ent, ok := a.selectedEntry(t); ok {
+			return []provider.Entry{ent}
+		}
+		return nil
+	}
+	if len(t.Filtered) == 0 {
 		return nil
 	}
 	if len(t.SelectedSet) > 0 {
@@ -1201,7 +1271,58 @@ func (a *App) selectedEntries(t *Tab) []provider.Entry {
 }
 
 func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
-	if t == nil || idx < 0 || idx >= len(t.Filtered) {
+	if t == nil {
+		return
+	}
+	if a.effectiveViewMode(t) == ViewTree {
+		if idx < 0 || idx >= len(t.TreeRows) || t.TreeRows[idx].Kind != TreeRowEntry {
+			return
+		}
+		a.markWindowInteracted()
+		ent := t.TreeRows[idx].Entry
+		switch {
+		case mods&ui.Shift != 0:
+			lo, hi := t.AnchorIdx, idx
+			if lo > hi {
+				lo, hi = hi, lo
+			}
+			if lo < 0 {
+				lo = 0
+			}
+			if hi >= len(t.TreeRows) {
+				hi = len(t.TreeRows) - 1
+			}
+			t.SelectedSet = make(map[string]bool, hi-lo+1)
+			for k := lo; k <= hi; k++ {
+				if t.TreeRows[k].Kind == TreeRowEntry {
+					t.SelectedSet[t.TreeRows[k].Entry.Path] = true
+				}
+			}
+			t.SelectedIdx = idx
+		case mods&(ui.Cmd|ui.Ctrl) != 0:
+			if t.SelectedSet == nil {
+				t.SelectedSet = make(map[string]bool)
+				if prev, ok := a.selectedEntry(t); ok {
+					t.SelectedSet[prev.Path] = true
+				}
+			}
+			if t.SelectedSet[ent.Path] {
+				delete(t.SelectedSet, ent.Path)
+			} else {
+				t.SelectedSet[ent.Path] = true
+			}
+			t.SelectedIdx = idx
+			t.AnchorIdx = idx
+		default:
+			t.clearSelection()
+			t.SelectedIdx = idx
+			t.AnchorIdx = idx
+		}
+		a.syncPreview()
+		return
+	}
+
+	if idx < 0 || idx >= len(t.Filtered) {
 		return
 	}
 	a.markWindowInteracted()
@@ -1246,7 +1367,25 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 }
 
 func (a *App) selectAllInTab(t *Tab) {
-	if t == nil || len(t.Filtered) == 0 {
+	if t == nil {
+		return
+	}
+	if a.effectiveViewMode(t) == ViewTree {
+		n := t.visibleTreeEntryCount()
+		if n == 0 {
+			return
+		}
+		a.markWindowInteracted()
+		t.SelectedSet = make(map[string]bool, n)
+		for _, r := range t.TreeRows {
+			if r.Kind == TreeRowEntry {
+				t.SelectedSet[r.Entry.Path] = true
+			}
+		}
+		a.statusNote = a.tf("note.selected_all", n)
+		return
+	}
+	if len(t.Filtered) == 0 {
 		return
 	}
 	a.markWindowInteracted()
@@ -1258,7 +1397,43 @@ func (a *App) selectAllInTab(t *Tab) {
 }
 
 func (a *App) extendSelectionByDelta(t *Tab, delta int) {
-	if t == nil || len(t.Filtered) == 0 {
+	if t == nil {
+		return
+	}
+	if a.effectiveViewMode(t) == ViewTree {
+		if len(t.TreeRows) == 0 {
+			return
+		}
+		next, ok := a.nextSelectableTreeIdx(t, t.SelectedIdx, delta)
+		if !ok {
+			return
+		}
+		a.markWindowInteracted()
+		if len(t.SelectedSet) == 0 {
+			t.AnchorIdx = t.SelectedIdx
+		}
+		lo, hi := t.AnchorIdx, next
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		if lo < 0 {
+			lo = 0
+		}
+		if hi >= len(t.TreeRows) {
+			hi = len(t.TreeRows) - 1
+		}
+		t.SelectedSet = make(map[string]bool, hi-lo+1)
+		for k := lo; k <= hi; k++ {
+			if t.TreeRows[k].Kind == TreeRowEntry {
+				t.SelectedSet[t.TreeRows[k].Entry.Path] = true
+			}
+		}
+		t.SelectedIdx = next
+		t.TreeState.ScrollIntoView(next)
+		a.syncPreview()
+		return
+	}
+	if len(t.Filtered) == 0 {
 		return
 	}
 	a.markWindowInteracted()
@@ -1432,8 +1607,15 @@ func (a *App) copySelectedToClipboard(t *Tab, cut bool) {
 }
 
 func (a *App) pasteClipboard(t *Tab) {
+	a.pasteClipboardInDir(t, a.targetDirForAction(t, true))
+}
+
+func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 	if a.clipboard == nil || len(a.clipboard.Paths) == 0 || t == nil || t.CategoryID != "" {
 		return
+	}
+	if targetDir == "" {
+		targetDir = t.Dir
 	}
 	a.markWindowInteracted()
 	cb := a.clipboard
@@ -1441,7 +1623,7 @@ func (a *App) pasteClipboard(t *Tab) {
 	pasted := 0
 	for _, src := range cb.Paths {
 		if cb.HostID != t.HostID {
-			dstPath := filepath.Join(t.Dir, filepath.Base(src))
+			dstPath := joinPathForHost(t.HostID, targetDir, filepath.Base(src))
 			if err := a.eng.FileOps.CrossHostCopy(ctx, cb.HostID, src, t.HostID, dstPath); err != nil {
 				a.statusNote = a.tf("note.transfer_failed", err.Error())
 				return
@@ -1452,7 +1634,12 @@ func (a *App) pasteClipboard(t *Tab) {
 			pasted++
 			continue
 		}
-		dstPath := uniqueTargetPath(t.Dir, filepath.Base(src))
+		var dstPath string
+		if t.HostID == provider.LocalHostID {
+			dstPath = uniqueTargetPath(targetDir, filepath.Base(src))
+		} else {
+			dstPath = joinPathForHost(t.HostID, targetDir, filepath.Base(src))
+		}
 		var err error
 		if cb.IsCut {
 			err = a.eng.FileOps.Rename(ctx, t.HostID, src, dstPath)
@@ -1474,6 +1661,10 @@ func (a *App) pasteClipboard(t *Tab) {
 		a.statusNote = a.tf("note.moved_items", pasted)
 	} else {
 		a.statusNote = a.tf("note.pasted_items", pasted)
+	}
+	if a.effectiveViewMode(t) == ViewTree && cleanPathForHost(t.HostID, targetDir) != cleanPathForHost(t.HostID, t.Dir) {
+		t.ensureTreeMaps()
+		t.TreeExpanded[cleanPathForHost(t.HostID, targetDir)] = true
 	}
 	a.reloadVisibleTabs()
 }
@@ -1664,11 +1855,15 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd, ui.Key1) {
 		a.markWindowInteracted()
-		a.viewMode = ViewList
+		a.SetViewMode(ViewList)
 	}
 	if c.Shortcut(ui.Cmd, ui.Key2) {
 		a.markWindowInteracted()
-		a.viewMode = ViewGrid
+		a.SetViewMode(ViewGrid)
+	}
+	if c.Shortcut(ui.Cmd, ui.Key3) {
+		a.markWindowInteracted()
+		a.SetViewMode(ViewTree)
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyT) {
 		a.markWindowInteracted()
@@ -1759,11 +1954,11 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN) {
-		a.openNewFolderDialog(t)
+		a.openNewFolderDialogInDir(t, a.targetDirForAction(t, true))
 		return
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyN) {
-		a.openNewFileDialog(t)
+		a.openNewFileDialogInDir(t, a.targetDirForAction(t, true))
 		return
 	}
 	if c.Shortcut(0, ui.KeyF2) || c.Shortcut(ui.Cmd, ui.KeyR) {
@@ -1806,39 +2001,84 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 
-	// List / Grid navigation (+ optional Vim keys)
+	// List / Grid / Tree navigation (+ optional Vim keys)
 	moveDown := c.Shortcut(0, ui.KeyDown) || (a.vimMode && c.Shortcut(0, ui.KeyJ))
 	moveUp := c.Shortcut(0, ui.KeyUp) || (a.vimMode && c.Shortcut(0, ui.KeyK))
-	goParent := c.Shortcut(0, ui.KeyBackspace) || (a.vimMode && c.Shortcut(0, ui.KeyH))
-	openSel := c.Shortcut(0, ui.KeyEnter) || (a.vimMode && c.Shortcut(0, ui.KeyL))
 
-	if moveDown && t.SelectedIdx+1 < len(t.Filtered) {
-		a.markWindowInteracted()
-		t.clearSelection()
-		t.SelectedIdx++
-		t.AnchorIdx = t.SelectedIdx
-		t.ListState.ScrollIntoView(t.SelectedIdx)
-		t.GridState.ScrollIntoView(t.SelectedIdx)
-		a.syncPreview()
-	}
-	if moveUp && t.SelectedIdx > 0 {
-		a.markWindowInteracted()
-		t.clearSelection()
-		t.SelectedIdx--
-		t.AnchorIdx = t.SelectedIdx
-		t.ListState.ScrollIntoView(t.SelectedIdx)
-		t.GridState.ScrollIntoView(t.SelectedIdx)
-		a.syncPreview()
-	}
-	if goParent && t.CategoryID == "" {
-		parent := filepath.Dir(t.Dir)
-		if parent != t.Dir {
-			a.navigateTo(t, t.HostID, parent, t.Dir)
+	if a.effectiveViewMode(t) == ViewTree {
+		if moveDown {
+			if next, ok := a.nextSelectableTreeIdx(t, t.SelectedIdx, 1); ok {
+				a.markWindowInteracted()
+				t.clearSelection()
+				t.SelectedIdx = next
+				t.AnchorIdx = next
+				t.TreeState.ScrollIntoView(next)
+				a.syncPreview()
+			}
 		}
-	}
-	if openSel {
-		if ent, ok := a.selectedEntry(t); ok {
-			a.openEntry(t, ent)
+		if moveUp {
+			if prev, ok := a.nextSelectableTreeIdx(t, t.SelectedIdx, -1); ok {
+				a.markWindowInteracted()
+				t.clearSelection()
+				t.SelectedIdx = prev
+				t.AnchorIdx = prev
+				t.TreeState.ScrollIntoView(prev)
+				a.syncPreview()
+			}
+		}
+		if c.Shortcut(0, ui.KeyRight) || (a.vimMode && c.Shortcut(0, ui.KeyL)) {
+			a.treeNavigateRight(t)
+		}
+		if c.Shortcut(0, ui.KeyLeft) || (a.vimMode && c.Shortcut(0, ui.KeyH)) {
+			a.treeNavigateLeft(t)
+		}
+		if c.Shortcut(0, ui.KeyBackspace) && t.CategoryID == "" {
+			parent := dirPathForHost(t.HostID, t.Dir)
+			if parent != t.Dir {
+				a.navigateTo(t, t.HostID, parent, t.Dir)
+			}
+		}
+		if c.Shortcut(0, ui.KeyEnter) {
+			if ent, ok := a.selectedEntry(t); ok {
+				if ent.IsDir {
+					a.toggleTreeDir(t, ent.Path)
+				} else {
+					a.openEntry(t, ent)
+				}
+			}
+		}
+	} else {
+		goParent := c.Shortcut(0, ui.KeyBackspace) || (a.vimMode && c.Shortcut(0, ui.KeyH))
+		openSel := c.Shortcut(0, ui.KeyEnter) || (a.vimMode && c.Shortcut(0, ui.KeyL))
+
+		if moveDown && t.SelectedIdx+1 < len(t.Filtered) {
+			a.markWindowInteracted()
+			t.clearSelection()
+			t.SelectedIdx++
+			t.AnchorIdx = t.SelectedIdx
+			t.ListState.ScrollIntoView(t.SelectedIdx)
+			t.GridState.ScrollIntoView(t.SelectedIdx)
+			a.syncPreview()
+		}
+		if moveUp && t.SelectedIdx > 0 {
+			a.markWindowInteracted()
+			t.clearSelection()
+			t.SelectedIdx--
+			t.AnchorIdx = t.SelectedIdx
+			t.ListState.ScrollIntoView(t.SelectedIdx)
+			t.GridState.ScrollIntoView(t.SelectedIdx)
+			a.syncPreview()
+		}
+		if goParent && t.CategoryID == "" {
+			parent := dirPathForHost(t.HostID, t.Dir)
+			if parent != t.Dir {
+				a.navigateTo(t, t.HostID, parent, t.Dir)
+			}
+		}
+		if openSel {
+			if ent, ok := a.selectedEntry(t); ok {
+				a.openEntry(t, ent)
+			}
 		}
 	}
 	if c.Shortcut(0, ui.KeySpace) {

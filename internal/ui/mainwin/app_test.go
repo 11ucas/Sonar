@@ -70,15 +70,20 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 		t.Fatalf("unexpected sort order: %+v", app.curTab().Filtered)
 	}
 
-	// Switch to Grid view (Cmd+2) and back to List (Cmd+1)
+	// Switch to Grid view (Cmd+2), Tree view (Cmd+3), and back to List (Cmd+1)
 	tt.Key(ui.Cmd, ui.Key2)
 	tt.Frame()
-	if app.viewMode != ViewGrid {
+	if app.curViewMode() != ViewGrid {
 		t.Fatalf("expected ViewGrid after Cmd+2")
+	}
+	tt.Key(ui.Cmd, ui.Key3)
+	tt.Frame()
+	if app.curViewMode() != ViewTree {
+		t.Fatalf("expected ViewTree after Cmd+3")
 	}
 	tt.Key(ui.Cmd, ui.Key1)
 	tt.Frame()
-	if app.viewMode != ViewList {
+	if app.curViewMode() != ViewList {
 		t.Fatalf("expected ViewList after Cmd+1")
 	}
 
@@ -742,12 +747,12 @@ func TestRenderSnapshots(t *testing.T) {
 
 	// 3. Grid View in dark monochrome (browsing internal/)
 	app.navigateTo(app.curTab(), app.curTab().HostID, filepath.Join(rootDir, "internal"), "")
-	app.viewMode = ViewGrid
+	app.SetViewMode(ViewGrid)
 	tt.Frame()
 	savePNG("grid-view-dark.png")
 
 	// 4. Quick-Jump Fuzzy Search Modal with matched character highlights ("int/pv")
-	app.viewMode = ViewList
+	app.SetViewMode(ViewList)
 	app.navigateTo(app.curTab(), app.curTab().HostID, previewDir, "")
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
@@ -794,12 +799,12 @@ func TestRenderSnapshots(t *testing.T) {
 	// 7. Image Gallery Grid View + Right-Pane Native Image Inspector (browsing docs/screenshots/)
 	shotsDir := filepath.Join(rootDir, "docs", "screenshots")
 	app.navigateTo(app.curTab(), app.curTab().HostID, shotsDir, "")
-	app.viewMode = ViewGrid
+	app.SetViewMode(ViewGrid)
 	tt.Frame()
 	savePNG("image-gallery-dark.png")
 
 	// 8. Light Monochrome + Split Preview
-	app.viewMode = ViewList
+	app.SetViewMode(ViewList)
 	app.navigateTo(app.curTab(), app.curTab().HostID, previewDir, "")
 	app.toggleTheme()
 	app.splitPreviewTab(0, 0, SplitHorizontal)

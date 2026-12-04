@@ -261,6 +261,25 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 				})
 				ui.Text(c, a.t(hintKey)).FontSize(11.5).TextColor(p.TextMuted)
 			})
+
+			// Divider
+			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+
+			// Git Repository Tree View toggle row
+			gitAuto := a.GitAutoTree()
+			ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
+				ui.Column(c).Grow(1).Gap(2).Children(func() {
+					ui.Text(c, a.t("settings.git_auto_tree")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+					ui.Text(c, a.t("settings.git_auto_tree_desc")).FontSize(11.5).TextColor(p.TextMuted)
+				})
+				statusLbl := a.t("settings.enabled")
+				if !gitAuto {
+					statusLbl = a.t("settings.disabled")
+				}
+				if a.pillToggle(c, statusLbl, gitAuto).Clicked() {
+					a.SetGitAutoTree(!gitAuto)
+				}
+			})
 		})
 
 		ui.Spacer(c)

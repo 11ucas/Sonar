@@ -25,6 +25,7 @@ var shortcutGroups = []shortcutGroup{
 			{"⌘ L", "shortcuts.item.edit_path"},
 			{"⌘ [ / ⌘ ]", "shortcuts.item.history"},
 			{"Backspace", "shortcuts.item.parent_dir"},
+			{"← / →", "shortcuts.item.tree_nav"},
 			{"Space / ⌘ P", "shortcuts.item.toggle_preview"},
 			{"⌘ B", "shortcuts.item.toggle_sidebar"},
 		},
@@ -47,7 +48,7 @@ var shortcutGroups = []shortcutGroup{
 	{
 		titleKey: "shortcuts.group.views",
 		items: []shortcutRow{
-			{"⌘ 1 / ⌘ 2", "shortcuts.item.view_mode"},
+			{"⌘ 1 / ⌘ 2 / ⌘ 3", "shortcuts.item.view_mode"},
 			{"⌘ \\ / ⌘ ⇧ \\", "shortcuts.item.split_pane"},
 			{"⌘ ⇧ W", "shortcuts.item.close_preview_tab"},
 			{"⌘ T / ⌘ W", "shortcuts.item.tabs"},

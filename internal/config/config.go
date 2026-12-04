@@ -73,6 +73,7 @@ type Config struct {
 	DeviceSwitchMode string             `toml:"device_switch_mode"` // "auto" | "current_window" | "new_window"
 	VimMode          bool               `toml:"vim_mode"`
 	ShowHidden       bool               `toml:"show_hidden"`
+	GitAutoTree      bool               `toml:"git_auto_tree"`
 	GlobalShortcut   string             `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
 	IndexRoots       []string           `toml:"index_roots"`
 	IgnoreNames      []string           `toml:"ignore_names"`
@@ -104,8 +105,9 @@ func Default() *Config {
 		Language:         "auto",
 		DeviceSwitchMode: DeviceSwitchAuto,
 		VimMode:          false,
-		ShowHidden:     false,
-		GlobalShortcut: shortcut,
+		ShowHidden:       false,
+		GitAutoTree:      true,
+		GlobalShortcut:   shortcut,
 		IndexRoots:     roots,
 		IgnoreNames: []string{
 			".git",

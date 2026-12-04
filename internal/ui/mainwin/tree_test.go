@@ -1,0 +1,530 @@
+package mainwin
+
+import (
+	"context"
+	"errors"
+	"image/png"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/i18n"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/egoist/mygo/ui"
+)
+
+type stubTreeRemoteProvider struct {
+	id      provider.HostID
+	name    string
+	homeDir string
+	mu      sync.Mutex
+	dirs    map[string][]provider.Entry
+	calls   map[string]int
+	errs    map[string]error
+}
+
+func (s *stubTreeRemoteProvider) HostID() provider.HostID { return s.id }
+func (s *stubTreeRemoteProvider) DisplayName() string     { return s.name }
+func (s *stubTreeRemoteProvider) Kind() string            { return "ssh" }
+func (s *stubTreeRemoteProvider) HomeDir() string         { return s.homeDir }
+func (s *stubTreeRemoteProvider) Online() bool            { return true }
+func (s *stubTreeRemoteProvider) Capabilities() provider.Capabilities {
+	return provider.Capabilities{Readable: true, Writable: true}
+}
+func (s *stubTreeRemoteProvider) ListDir(_ context.Context, dirPath string) ([]provider.Entry, error) {
+	clean := path.Clean(dirPath)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.calls == nil {
+		s.calls = make(map[string]int)
+	}
+	s.calls[clean]++
+	if err := s.errs[clean]; err != nil {
+		return nil, err
+	}
+	ents := s.dirs[clean]
+	out := make([]provider.Entry, len(ents))
+	copy(out, ents)
+	return out, nil
+}
+func (s *stubTreeRemoteProvider) callCount(dirPath string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls[path.Clean(dirPath)]
+}
+func (s *stubTreeRemoteProvider) Stat(_ context.Context, p string) (provider.Entry, error) {
+	return provider.Entry{HostID: s.id, Path: p, Name: path.Base(p), IsDir: true}, nil
+}
+func (s *stubTreeRemoteProvider) OpenRead(_ context.Context, _ string, _ provider.ReadRange) (io.ReadCloser, int64, error) {
+	return nil, 0, os.ErrNotExist
+}
+func (s *stubTreeRemoteProvider) WriteFile(_ context.Context, _ string, _ io.Reader, _ time.Time) error {
+	return nil
+}
+func (s *stubTreeRemoteProvider) Mkdir(_ context.Context, _ string) error          { return nil }
+func (s *stubTreeRemoteProvider) Rename(_ context.Context, _, _ string) error      { return nil }
+func (s *stubTreeRemoteProvider) Copy(_ context.Context, _, _ string) error        { return nil }
+func (s *stubTreeRemoteProvider) MoveToTrash(_ context.Context, _ string) (string, error) {
+	return "", nil
+}
+func (s *stubTreeRemoteProvider) DeletePermanent(_ context.Context, _ string) error { return nil }
+
+func newTestAppForTree(t *testing.T, startDir string) (*App, *engine.Engine) {
+	t.Helper()
+	cfg := config.Default()
+	cfg.Language = i18n.LangEN
+	cfg.ShowHidden = false
+	cfg.IndexRoots = []string{startDir}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = eng.Close() })
+	return NewApp(eng, startDir), eng
+}
+
+func TestGitRepoAutoTreeAndPreferenceRules(t *testing.T) {
+	root := t.TempDir()
+	plainDir := filepath.Join(root, "plain")
+	gitRepo := filepath.Join(root, "myrepo")
+	gitSubdir := filepath.Join(gitRepo, "pkg")
+	worktreeRepo := filepath.Join(root, "wt-repo")
+
+	for _, d := range []string{plainDir, filepath.Join(gitRepo, ".git"), gitSubdir, worktreeRepo} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(worktreeRepo, ".git"), []byte("gitdir: ../myrepo/.git/worktrees/wt\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(plainDir, "readme.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitSubdir, "mod.go"), []byte("package pkg\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	app, _ := newTestAppForTree(t, plainDir)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	// Non-git dir starts in default List view.
+	if app.curViewMode() != ViewList {
+		t.Fatalf("expected plainDir to start in ViewList, got %v", app.curViewMode())
+	}
+
+	// Manually switch non-git dir to Grid -> updates preferredViewMode.
+	tt.Key(ui.Cmd, ui.Key2)
+	tt.Frame()
+	if app.curViewMode() != ViewGrid || app.preferredViewMode != ViewGrid {
+		t.Fatalf("expected ViewGrid preference, got cur=%v pref=%v", app.curViewMode(), app.preferredViewMode)
+	}
+
+	// Enter Git repo root -> auto switches to ViewTree even though showHidden is false.
+	app.navigateTo(app.curTab(), provider.LocalHostID, gitRepo, "")
+	tt.Frame()
+	if !app.curTab().IsGitRepo || app.curViewMode() != ViewTree {
+		t.Fatalf("expected git repo root to auto-switch to ViewTree, isGit=%v mode=%v", app.curTab().IsGitRepo, app.curViewMode())
+	}
+
+	// Manual switch inside Git repo overrides only current directory, not preferredViewMode.
+	tt.Key(ui.Cmd, ui.Key1)
+	tt.Frame()
+	if app.curViewMode() != ViewList {
+		t.Fatalf("expected manual override to ViewList inside git repo, got %v", app.curViewMode())
+	}
+	if app.preferredViewMode != ViewGrid {
+		t.Fatalf("manual override inside git repo should not change preferredViewMode; got %v", app.preferredViewMode)
+	}
+
+	// Entering subdirectory inside git repo (no .git in subdir) reverts to preferredViewMode (ViewGrid).
+	app.navigateTo(app.curTab(), provider.LocalHostID, gitSubdir, "")
+	tt.Frame()
+	if app.curTab().IsGitRepo {
+		t.Fatalf("expected subdir without .git not to be treated as git root")
+	}
+	if app.curViewMode() != ViewGrid {
+		t.Fatalf("expected subdir to restore preferred ViewGrid, got %v", app.curViewMode())
+	}
+
+	// Entering worktree repo (with .git file) also triggers Tree Mode.
+	app.navigateTo(app.curTab(), provider.LocalHostID, worktreeRepo, "")
+	tt.Frame()
+	if !app.curTab().IsGitRepo || app.curViewMode() != ViewTree {
+		t.Fatalf("expected .git file worktree repo to auto-switch to ViewTree")
+	}
+
+	// Per-tab independence: open second tab in plainDir -> List/Grid while tab 0 remains Tree.
+	nt := app.newWorkspaceTab(provider.LocalHostID, plainDir)
+	app.tabs = append(app.tabs, nt)
+	app.activeTab = 1
+	app.loadTab(nt)
+	tt.Frame()
+	if app.tabs[0].ViewMode != ViewTree || app.tabs[1].ViewMode != ViewGrid {
+		t.Fatalf("expected per-tab view modes [Tree, Grid], got [%v, %v]", app.tabs[0].ViewMode, app.tabs[1].ViewMode)
+	}
+
+	// Toggle General setting GitAutoTree off -> immediately switches open git tab off Tree Mode.
+	app.OpenSettingsModal(SettingsTabGeneral)
+	tt.Frame()
+	if !tt.HasText("Git Repository Tree View") {
+		t.Fatalf("expected General settings modal to show Git Repository Tree View toggle")
+	}
+	app.SetLanguage(i18n.LangZH)
+	tt.Frame()
+	if !tt.HasText("Git 仓库默认树形视图") {
+		t.Fatalf("expected Chinese General settings modal to show Git 仓库默认树形视图")
+	}
+	app.SetLanguage(i18n.LangEN)
+	app.CloseSettingsModal()
+
+	app.SetGitAutoTree(false)
+	tt.Frame()
+	if app.tabs[0].ViewMode != ViewGrid {
+		t.Fatalf("expected disabling GitAutoTree to revert open git tab to preferred ViewGrid, got %v", app.tabs[0].ViewMode)
+	}
+	// Re-navigating into gitRepo with GitAutoTree disabled stays in preferredViewMode.
+	app.navigateTo(app.curTab(), provider.LocalHostID, gitRepo, "")
+	tt.Frame()
+	if app.curViewMode() != ViewGrid {
+		t.Fatalf("expected git repo to stay in ViewGrid when GitAutoTree is false, got %v", app.curViewMode())
+	}
+
+	// AI category falls back from ViewTree to ViewList.
+	app.SetViewMode(ViewTree)
+	app.curTab().CategoryID = "code"
+	if app.effectiveViewMode(app.curTab()) != ViewList {
+		t.Fatalf("expected AI category view to fall back from ViewTree to ViewList")
+	}
+}
+
+func TestTreeInteractionsKeyboardFilterAndFileOps(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	srcDir := filepath.Join(root, "src")
+	compDir := filepath.Join(srcDir, "components")
+	docsDir := filepath.Join(root, "docs")
+	for _, d := range []string{compDir, docsDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "app.go"), []byte("package src\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(compDir, "button.tsx"), []byte("export const B = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(docsDir, "guide.md"), []byte("# Guide\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	app, _ := newTestAppForTree(t, root)
+	app.showSidebar = false // ensure tt.Click targets Tree View rows rather than sidebar folder shortcuts
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	// Root is a git repo -> starts in Tree Mode with top-level entries: docs, src, main.go
+	if app.curViewMode() != ViewTree {
+		t.Fatalf("expected ViewTree")
+	}
+	if len(app.curTab().TreeRows) != 3 {
+		t.Fatalf("expected 3 top-level tree rows, got %d", len(app.curTab().TreeRows))
+	}
+
+	// Single-click "src" selects and expands it (VSCode style).
+	if err := tt.Click("src"); err != nil {
+		t.Fatalf("failed to click src row: %v", err)
+	}
+	tt.Frame()
+	if !app.curTab().TreeExpanded[srcDir] {
+		t.Fatalf("expected single-click on folder to expand src")
+	}
+	if !tt.HasText("components") || !tt.HasText("app.go") {
+		t.Fatalf("expected children of src (components, app.go) to render after expand")
+	}
+
+	// Keyboard Right on already-expanded src moves to first child (components).
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	ent, ok := app.selectedEntry(app.curTab())
+	if !ok || ent.Name != "components" {
+		t.Fatalf("expected Right on expanded src to select components, got %+v", ent)
+	}
+
+	// Keyboard Enter on collapsed folder toggles expand.
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !app.curTab().TreeExpanded[compDir] || !tt.HasText("button.tsx") {
+		t.Fatalf("expected Enter to expand components and show button.tsx")
+	}
+
+	// Move down to button.tsx; Cmd+N creates a new file inside components/ (parent of selected nested file).
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	ent, _ = app.selectedEntry(app.curTab())
+	if ent.Name != "button.tsx" {
+		t.Fatalf("expected button.tsx selected, got %s", ent.Name)
+	}
+	tt.Key(ui.Cmd, ui.KeyN)
+	tt.Frame()
+	if !app.dialogOpen || app.dialogDir != compDir {
+		t.Fatalf("expected Cmd+N target dir to be %s, got %s", compDir, app.dialogDir)
+	}
+	app.dialogInput = "input.tsx"
+	app.submitDialog()
+	tt.Frame()
+	if _, err := os.Stat(filepath.Join(compDir, "input.tsx")); err != nil {
+		t.Fatalf("expected input.tsx to be created inside components/: %v", err)
+	}
+	if !tt.HasText("input.tsx") {
+		t.Fatalf("expected newly created input.tsx to appear in expanded tree")
+	}
+
+	// Inline filter for "button" keeps src -> components -> button.tsx and hides docs & main.go.
+	app.curTab().FilterText = "button"
+	app.applyFilterAndSort(app.curTab())
+	tt.Frame()
+	if len(app.curTab().TreeRows) != 3 {
+		t.Fatalf("expected 3 filtered tree rows (src, components, button.tsx), got %d", len(app.curTab().TreeRows))
+	}
+	if app.curTab().TreeRows[0].Entry.Name != "src" ||
+		app.curTab().TreeRows[1].Entry.Name != "components" ||
+		app.curTab().TreeRows[2].Entry.Name != "button.tsx" {
+		t.Fatalf("unexpected filtered tree rows: %+v", app.curTab().TreeRows)
+	}
+	app.curTab().FilterText = ""
+	app.applyFilterAndSort(app.curTab())
+	tt.Frame()
+
+	// Keyboard Left on nested file jumps to parent folder (components), then second Left collapses components.
+	app.selectPathInTab(app.curTab(), filepath.Join(compDir, "button.tsx"))
+	tt.Frame()
+	tt.Key(0, ui.KeyLeft)
+	tt.Frame()
+	ent, _ = app.selectedEntry(app.curTab())
+	if ent.Name != "components" {
+		t.Fatalf("expected Left from button.tsx to jump to parent components, got %s", ent.Name)
+	}
+	tt.Key(0, ui.KeyLeft)
+	tt.Frame()
+	if app.curTab().TreeExpanded[compDir] {
+		t.Fatalf("expected second Left to collapse components")
+	}
+
+	// Switching Tree -> List -> Tree preserves expanded state (src remains expanded).
+	tt.Key(ui.Cmd, ui.Key1)
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.Key3)
+	tt.Frame()
+	if !app.curTab().TreeExpanded[srcDir] {
+		t.Fatalf("expected switching List/Tree in same dir to preserve expanded state")
+	}
+
+	// Double-click docs enters docs as new root.
+	app.selectPathInTab(app.curTab(), docsDir)
+	app.openEntry(app.curTab(), provider.Entry{HostID: provider.LocalHostID, Path: docsDir, Name: "docs", IsDir: true})
+	tt.Frame()
+	if app.curTab().Dir != docsDir {
+		t.Fatalf("expected double-click/openEntry to navigate into docs, got %s", app.curTab().Dir)
+	}
+}
+
+func TestTreeRemoteOnDemandLoadingAndCaching(t *testing.T) {
+	root := t.TempDir()
+	app, eng := newTestAppForTree(t, root)
+
+	remoteID := provider.HostID("ssh-prod")
+	stub := &stubTreeRemoteProvider{
+		id:      remoteID,
+		name:    "prod-box",
+		homeDir: "/srv/app",
+		dirs: map[string][]provider.Entry{
+			"/srv/app": {
+				{HostID: remoteID, Path: "/srv/app/.git", Name: ".git", IsDir: true, IsHidden: true},
+				{HostID: remoteID, Path: "/srv/app/cmd", Name: "cmd", IsDir: true},
+				{HostID: remoteID, Path: "/srv/app/broken", Name: "broken", IsDir: true},
+				{HostID: remoteID, Path: "/srv/app/go.mod", Name: "go.mod", Ext: ".mod", Size: 120},
+			},
+			"/srv/app/cmd": {
+				{HostID: remoteID, Path: "/srv/app/cmd/main.go", Name: "main.go", Ext: ".go", Size: 400},
+			},
+		},
+		errs: map[string]error{
+			"/srv/app/broken": errors.New("permission denied"),
+		},
+	}
+	eng.Registry.Register(stub)
+
+	var pending []func()
+	app.treeLoadAsyncFn = func(fn func()) {
+		pending = append(pending, fn)
+	}
+
+	app.navigateTo(app.curTab(), remoteID, "/srv/app", "")
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	// Git auto-tree detected from initial ListDir with zero extra remote calls.
+	if app.curViewMode() != ViewTree {
+		t.Fatalf("expected remote git repo to enter ViewTree")
+	}
+	if stub.callCount("/srv/app") != 1 || stub.callCount("/srv/app/cmd") != 0 {
+		t.Fatalf("expected lazy loading: root=1 cmd=0, got root=%d cmd=%d",
+			stub.callCount("/srv/app"), stub.callCount("/srv/app/cmd"))
+	}
+
+	// Expanding /srv/app/cmd shows inline loading state before async completes.
+	app.expandTreeDir(app.curTab(), "/srv/app/cmd")
+	tt.Frame()
+	if !app.curTab().TreeLoading["/srv/app/cmd"] {
+		t.Fatalf("expected /srv/app/cmd to be in loading state")
+	}
+	if !tt.HasText("Loading...") {
+		t.Fatalf("expected Loading... row while remote directory fetch is in flight")
+	}
+	if len(pending) != 1 {
+		t.Fatalf("expected 1 pending async load, got %d", len(pending))
+	}
+
+	// Complete async fetch -> main.go appears.
+	pending[0]()
+	pending = nil
+	tt.Frame()
+	if app.curTab().TreeLoading["/srv/app/cmd"] {
+		t.Fatalf("expected loading state cleared after fetch")
+	}
+	if !tt.HasText("main.go") {
+		t.Fatalf("expected remote child main.go after fetch completes")
+	}
+	if stub.callCount("/srv/app/cmd") != 1 {
+		t.Fatalf("expected exactly 1 ListDir call for /srv/app/cmd, got %d", stub.callCount("/srv/app/cmd"))
+	}
+
+	// Collapse and re-expand -> served from cache without calling ListDir again.
+	app.collapseTreeDir(app.curTab(), "/srv/app/cmd")
+	tt.Frame()
+	app.expandTreeDir(app.curTab(), "/srv/app/cmd")
+	tt.Frame()
+	if stub.callCount("/srv/app/cmd") != 1 || len(pending) != 0 {
+		t.Fatalf("expected cached re-expand with 0 new network calls, got calls=%d pending=%d",
+			stub.callCount("/srv/app/cmd"), len(pending))
+	}
+
+	// Expanding error directory renders inline error row.
+	app.expandTreeDir(app.curTab(), "/srv/app/broken")
+	pending[0]()
+	pending = nil
+	tt.Frame()
+	if !tt.HasText("Failed to load: permission denied") {
+		t.Fatalf("expected inline error row for failed remote expand")
+	}
+}
+
+func TestTreeSymlinkCycleProtection(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	loopLink := filepath.Join(sub, "loop")
+	if err := os.Symlink(root, loopLink); err != nil {
+		t.Skipf("symlinks unsupported on this platform: %v", err)
+	}
+
+	app, _ := newTestAppForTree(t, root)
+	app.SetViewMode(ViewTree)
+	app.expandTreeDir(app.curTab(), sub)
+	app.expandTreeDir(app.curTab(), loopLink)
+
+	// Should terminate immediately without exploding row count.
+	if len(app.curTab().TreeRows) > 10 {
+		t.Fatalf("expected symlink cycle guard to prevent infinite expansion, got %d rows", len(app.curTab().TreeRows))
+	}
+}
+
+func TestRenderTreeSnapshots(t *testing.T) {
+	outDir := os.Getenv("SF_TREE_SNAPSHOT_DIR")
+	if outDir == "" {
+		t.Skip("set SF_TREE_SNAPSHOT_DIR to render Tree Mode snapshots")
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	rootDir, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default()
+	cfg.Language = i18n.LangZH
+	cfg.Theme = config.ThemeDark
+	cfg.IndexRoots = []string{rootDir}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	app := NewApp(eng, rootDir)
+	app.SetChromePlatform("darwin")
+	tt := ui.NewTester(app.View, 1320, 840)
+	tt.SetScale(2)
+	tt.Frame()
+
+	// Root is a git repo -> automatically in Tree Mode; expand nested dirs to showcase hierarchy.
+	internalDir := filepath.Join(rootDir, "internal")
+	configDir := filepath.Join(internalDir, "config")
+	uiDir := filepath.Join(internalDir, "ui")
+	mainwinDir := filepath.Join(uiDir, "mainwin")
+	app.expandTreeDir(app.curTab(), internalDir)
+	app.expandTreeDir(app.curTab(), configDir)
+	app.expandTreeDir(app.curTab(), uiDir)
+	app.expandTreeDir(app.curTab(), mainwinDir)
+	app.selectPathInTab(app.curTab(), filepath.Join(mainwinDir, "tree.go"))
+	app.syncPreview()
+	tt.Frame()
+
+	savePNG := func(name string) {
+		img := tt.Image()
+		f, err := os.Create(filepath.Join(outDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, img); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	savePNG("tree-mode-dark.png")
+
+	app.SetThemeMode(config.ThemeLight)
+	tt.Frame()
+	savePNG("tree-mode-light.png")
+
+	app.SetThemeMode(config.ThemeDark)
+	app.OpenSettingsModal(SettingsTabGeneral)
+	tt.Frame()
+	savePNG("settings-general-tree.png")
+}
+

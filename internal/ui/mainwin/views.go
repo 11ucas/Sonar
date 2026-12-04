@@ -515,15 +515,20 @@ func (a *App) viewWorkspace(c *ui.Context) {
 			}
 			ui.Box(c).Grow(1).FillHeight().DragWindow()
 
-			// List / Grid segmented icon toggle
+			// List / Grid / Tree segmented icon toggle
+			curMode := a.curViewMode()
 			ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-				if a.segIconBtn(c, theme.IconList, a.t("toolbar.list_view"), a.viewMode == ViewList).Clicked() {
+				if a.segIconBtn(c, theme.IconList, a.t("toolbar.list_view"), curMode == ViewList).Clicked() {
 					a.markWindowInteracted()
-					a.viewMode = ViewList
+					a.SetViewMode(ViewList)
 				}
-				if a.segIconBtn(c, theme.IconGrid, a.t("toolbar.grid_view"), a.viewMode == ViewGrid).Clicked() {
+				if a.segIconBtn(c, theme.IconGrid, a.t("toolbar.grid_view"), curMode == ViewGrid).Clicked() {
 					a.markWindowInteracted()
-					a.viewMode = ViewGrid
+					a.SetViewMode(ViewGrid)
+				}
+				if a.segIconBtn(c, theme.IconTree, a.t("toolbar.tree_view"), curMode == ViewTree).Clicked() {
+					a.markWindowInteracted()
+					a.SetViewMode(ViewTree)
 				}
 			})
 
@@ -701,7 +706,12 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 			})
 			return
 		}
-		if len(t.Filtered) == 0 {
+		mode := a.effectiveViewMode(t)
+		isEmpty := len(t.Filtered) == 0
+		if mode == ViewTree {
+			isEmpty = len(t.TreeRows) == 0
+		}
+		if isEmpty {
 			emptyBox := ui.Box(c).Grow(1).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, a.t("pane.empty")).FontSize(13).TextColor(p.TextMuted)
 			})
@@ -711,12 +721,12 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 			return
 		}
 
-		if a.viewMode == ViewGrid {
+		if mode == ViewGrid {
 			a.viewGridEntries(c, t)
 			return
 		}
 
-		// List view: clickable sort headers + virtual list
+		// List & Tree view shared clickable sort headers
 		ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			if a.sortHeaderBtn(c, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Clicked() {
@@ -730,6 +740,11 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				a.toggleSort(SortModified)
 			}
 		})
+
+		if mode == ViewTree {
+			a.viewTreeEntries(c, t)
+			return
+		}
 
 		ui.List(c, &t.ListState, len(t.Filtered), func(i int) {
 			ent := t.Filtered[i]
@@ -809,6 +824,145 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				a.handleRowClick(t, i, row.ClickModifiers())
 			}
 		}).Grow(1).FillWidth()
+	})
+}
+
+func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
+	p := a.palette
+	multiActive := len(t.SelectedSet) > 1
+	listEl := ui.List(c, &t.TreeState, len(t.TreeRows), func(i int) {
+		tr := t.TreeRows[i]
+		if tr.Kind == TreeRowLoading || tr.Kind == TreeRowError {
+			ui.Row(c).FillWidth().Height(28).PaddingX(10).AlignItems(ui.Center).Children(func() {
+				for d := 0; d < tr.Depth; d++ {
+					ui.Box(c).Width(16).FillHeight().Padding(0, 0, 0, 7).Children(func() {
+						ui.Box(c).Width(1).FillHeight().Background(p.BorderSubtle)
+					})
+				}
+				ui.Box(c).Width(16).Height(16)
+				if tr.Kind == TreeRowLoading {
+					ui.Text(c, a.t("tree.loading")).FontSize(12).TextColor(p.TextMuted).SingleLine()
+				} else {
+					ui.Text(c, a.tf("tree.load_error", tr.Message)).FontSize(12).TextColor(p.AccentDanger).SingleLine().TruncateMiddle()
+				}
+			})
+			return
+		}
+
+		ent := tr.Entry
+		selected := t.isPathSelected(ent.Path, i)
+		row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
+			Drag(a.dragPayloadFor(t, ent, i))
+		if selected {
+			row.Background(p.BgActive)
+		}
+		if ent.IsDir {
+			if _, over := ui.DragOver[DragPayload](row); over {
+				row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+			}
+			if payload, ok := ui.Drop[DragPayload](row); ok {
+				a.handleDropToDir(payload, ent.HostID, ent.Path)
+			}
+		}
+		row.Children(func() {
+			// Name column (checkbox + indent guides + disclosure chevron + icon + filename)
+			ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {
+				if multiActive {
+					chk := ui.Box(c).Size(14, 14).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
+					if selected {
+						chk.Background(p.TextPrimary).Children(func() {
+							ui.Text(c, "✓").FontSize(9.5).FontWeight(700).TextColor(p.BgCanvas)
+						})
+					} else {
+						chk.Border(1, p.BorderDefault)
+					}
+				}
+
+				// Indent guides + disclosure chevron slot (zero gap so each guide sits dead-center under its parent chevron)
+				ui.Row(c).FillHeight().AlignItems(ui.Center).Children(func() {
+					for d := 0; d < tr.Depth; d++ {
+						ui.Box(c).Width(16).FillHeight().Padding(0, 0, 0, 7).Children(func() {
+							ui.Box(c).Width(1).FillHeight().Background(p.BorderSubtle)
+						})
+					}
+					chevSlot := ui.Box(c).Size(16, 16).AlignItems(ui.Center).Justify(ui.Center)
+					if ent.IsDir {
+						chevIcon := theme.IconChevronRight
+						if tr.IsExpanded {
+							chevIcon = theme.IconChevronDown
+						}
+						chevCol := p.TextMuted
+						if selected {
+							chevCol = p.TextSecondary
+						}
+						chevSlot.Children(func() {
+							ui.Icon(c, chevIcon).Size(11, 11).TextColor(chevCol)
+						})
+					}
+				})
+
+				if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext) {
+					if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
+						ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
+					} else {
+						ui.Icon(c, theme.IconImage).Size(15, 15).TextColor(p.TextSecondary)
+					}
+				} else {
+					ic := entryIcon(ent)
+					icCol := p.TextSecondary
+					if selected {
+						icCol = p.TextPrimary
+					}
+					ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
+				}
+
+				ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+
+				if tr.IsLoading {
+					ui.Text(c, a.t("tree.loading")).FontSize(11).TextColor(p.TextMuted).SingleLine()
+				}
+			})
+
+			tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
+			tagBox.Children(func() {
+				if tag := entryTag(ent); tag != "" {
+					ui.Box(c).Padding(1, 6).Radius(99).Border(1, p.BorderDefault).Children(func() {
+						ui.Text(c, "#"+tag).FontSize(10.5).TextColor(p.TextSecondary)
+					})
+				}
+			})
+
+			sizeTxt := "--"
+			if !ent.IsDir {
+				sizeTxt = formatSize(ent.Size)
+			}
+			ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
+			ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
+		})
+		row.ContextMenu(func(m *ui.Menu) {
+			a.markWindowInteracted()
+			if !t.isPathSelected(ent.Path, i) {
+				t.clearSelection()
+				t.SelectedIdx = i
+				t.AnchorIdx = i
+				a.syncPreview()
+			}
+			a.buildEntryContextMenu(c, m, t, ent)
+		})
+		if row.DoubleClicked() {
+			t.clearSelection()
+			t.SelectedIdx = i
+			a.openEntry(t, ent)
+		} else if row.Clicked() {
+			mods := row.ClickModifiers()
+			a.handleRowClick(t, i, mods)
+			if ent.IsDir && mods == 0 {
+				a.toggleTreeDir(t, ent.Path)
+			}
+		}
+	}).Grow(1).FillWidth()
+	listEl.ContextMenu(func(m *ui.Menu) {
+		a.buildDirContextMenu(m, t)
 	})
 }
 
@@ -932,7 +1086,11 @@ func (a *App) viewStatusBar(c *ui.Context) {
 
 	ui.Row(c).FillWidth().Height(26).PaddingX(12).AlignItems(ui.Center).Gap(12).
 		Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-		ui.Text(c, a.tf("status.items", len(t.Filtered))).FontSize(11).TextColor(p.TextMuted)
+		itemCount := len(t.Filtered)
+		if a.effectiveViewMode(t) == ViewTree {
+			itemCount = t.visibleTreeEntryCount()
+		}
+		ui.Text(c, a.tf("status.items", itemCount)).FontSize(11).TextColor(p.TextMuted)
 		selEnts := a.selectedEntries(t)
 		if len(selEnts) > 1 {
 			var totalSz int64
