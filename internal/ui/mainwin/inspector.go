@@ -157,6 +157,89 @@ func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
 	})
 }
 
+// viewNativeFileInspector renders the unified General metadata & OS permissions inspector
+// used both for unsupported file types (default fallback) and the Info toggle on supported files.
+func (a *App) viewNativeFileInspector(c *ui.Context, pt *PreviewTab) {
+	if pt == nil {
+		return
+	}
+	ent := pt.Plan.Entry
+	p := a.palette
+
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).FillWidth().Padding(16, 18, 24, 18).Gap(14).Children(func() {
+			// 1. Header Icon + File Name & Quick Summary
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+				ui.Box(c).Padding(12).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
+					ui.Icon(c, entryIcon(ent)).Size(28, 28).TextColor(p.TextSecondary)
+				})
+				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+					ui.Text(c, ent.Name).FontSize(15).FontWeight(600).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
+					var subParts []string
+					if ext := strings.ToUpper(strings.TrimPrefix(ent.Ext, ".")); ext != "" {
+						subParts = append(subParts, ext)
+					}
+					subParts = append(subParts, formatSize(ent.Size))
+					if ent.MimeType != "" {
+						subParts = append(subParts, ent.MimeType)
+					}
+					ui.Text(c, strings.Join(subParts, " · ")).FontSize(12).TextColor(p.TextSecondary).SingleLine().TruncateMiddle()
+				})
+			})
+
+			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+
+			// 2. Collapsible General Metadata Section
+			a.inspectorSectionHeader(c, a.t("inspector.general"), &pt.InspectGeneralOpen)
+			if pt.InspectGeneralOpen {
+				ui.Column(c).FillWidth().Gap(7).Children(func() {
+					dispParent := pt.InspectInfo.ParentDir
+					if dispParent == "" && ent.Path != "" {
+						dispParent = filepath.Dir(ent.Path)
+					}
+					if a.homeDir != "" && strings.HasPrefix(dispParent, a.homeDir) {
+						dispParent = "~" + dispParent[len(a.homeDir):]
+					}
+					a.inspectorKV(c, a.t("inspector.path"), dispParent)
+					a.inspectorKV(c, a.t("inspector.size"), a.tf("inspector.size_bytes", formatSize(ent.Size), formatCommas(ent.Size)))
+					a.inspectorKV(c, a.t("inspector.modified"), ent.ModTime.Format("2006-01-02, 15:04"))
+					if ext := pt.InspectInfo.Ext; ext != "" {
+						a.inspectorKV(c, a.t("inspector.extension"), ext)
+					}
+					if ent.MimeType != "" {
+						a.inspectorKV(c, a.t("inspector.type"), ent.MimeType)
+					}
+				})
+			}
+
+			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+
+			// 3. Collapsible Permissions Section (Owner/Group/Others R/W/X + Octal)
+			if pt.InspectInfo.HasMode {
+				a.inspectorSectionHeader(c, a.t("inspector.permissions"), &pt.InspectPermsOpen)
+				if pt.InspectPermsOpen {
+					a.viewPermissionsMatrix(c, pt)
+				}
+			} else if pt.MetaSkeleton {
+				a.inspectorSectionHeader(c, a.t("inspector.permissions"), &pt.InspectPermsOpen)
+				if pt.InspectPermsOpen {
+					ui.Column(c).FillWidth().Gap(8).Children(func() {
+						for _, w := range []float32{64, 56, 60} {
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+								a.skeletonBar(c, 4).Width(w).Height(10)
+								ui.Spacer(c)
+								a.skeletonBar(c, 4).Size(16, 16)
+								a.skeletonBar(c, 4).Size(16, 16)
+								a.skeletonBar(c, 4).Size(16, 16)
+							})
+						}
+					})
+				}
+			}
+		})
+	})
+}
+
 func (a *App) inspectorSectionHeader(c *ui.Context, title string, open *bool) {
 	p := a.palette
 	chevron := "▾"

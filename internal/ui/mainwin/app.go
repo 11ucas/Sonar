@@ -319,13 +319,15 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 
 	themeMode := config.NormalizeThemeMode(eng.Config.Theme)
 	p := theme.Resolve(themeMode, true)
+	tr := i18n.New(eng.Config.Language)
 	eng.Preview.SetTheme(p.Name)
+	eng.Preview.SetLang(tr.Lang())
 	a := &App{
 		eng:            eng,
 		themeMode:      themeMode,
 		palette:        p,
 		uiTheme:        theme.MyGoTheme(p),
-		tr:             i18n.New(eng.Config.Language),
+		tr:             tr,
 		sidebarWidth:   224,
 		showSidebar:    true,
 		showPreview:    true,
@@ -473,13 +475,14 @@ func (a *App) SyncFromConfig() {
 		newTR := i18n.New(a.eng.Config.Language)
 		if newTR.Lang() != a.tr.Lang() {
 			a.tr = newTR
+			a.eng.Preview.SetLang(newTR.Lang())
 			a.cancelQuickSearch()
-	for _, tab := range a.tabs {
+			for _, tab := range a.tabs {
 				if tab.CategoryID != "" {
 					tab.CategoryLbl = a.categoryDisplayName(tab.CategoryID)
 				}
 			}
-			a.syncPreview()
+			a.refreshAllPreviewLanguages()
 		}
 		if a.settingsOpen && !a.isAIDraftDirty() {
 			a.loadAIDraftFromEngine()
@@ -759,6 +762,7 @@ func (a *App) Language() string {
 func (a *App) SetLanguage(lang string) {
 	a.tr = i18n.New(lang)
 	a.eng.Config.Language = a.tr.Lang()
+	a.eng.Preview.SetLang(a.tr.Lang())
 	a.cancelQuickSearch()
 	for _, tab := range a.tabs {
 		if tab.CategoryID != "" {
@@ -768,7 +772,7 @@ func (a *App) SetLanguage(lang string) {
 	a.statusNote = a.t("note.lang_switched")
 	a.saveConfigAsync()
 	a.notifyPrefsChanged()
-	a.syncPreview()
+	a.refreshAllPreviewLanguages()
 }
 
 func (a *App) toggleLanguage() {
@@ -848,6 +852,40 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		if a.win != nil {
 			a.win.Update(func() {
 				a.statusNote = a.tf("note.saved", filepath.Base(path))
+				a.reloadVisibleTabs()
+			})
+		}
+	})
+	a.eng.Preview.SetOnOpenExternal(func(rawURL string) {
+		_ = mygo.Shell.OpenExternal(rawURL)
+	})
+	a.eng.Preview.SetOnOpenRelative(func(hostID provider.HostID, absPath string) {
+		if a.win == nil {
+			return
+		}
+		if ent, ok := a.statEntryForPreview(hostID, absPath); ok {
+			a.win.Update(func() {
+				a.openFileInNewPreviewTab(ent)
+			})
+		}
+	})
+	a.eng.Preview.SetOnPickExtractDir(func(defaultDir, name string) (string, bool) {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:            win,
+			Title:             a.tf("preview.extract_pick_title", name),
+			DefaultPath:       defaultDir,
+			Directory:         true,
+			CreateDirectories: true,
+		})
+		if err != nil || len(paths) == 0 || paths[0] == "" {
+			return "", false
+		}
+		return paths[0], true
+	})
+	a.eng.Preview.SetOnExtracted(func(destDir string, count int) {
+		if a.win != nil {
+			a.win.Update(func() {
+				a.statusNote = a.tf("note.extracted", count, filepath.Base(destDir))
 				a.reloadVisibleTabs()
 			})
 		}

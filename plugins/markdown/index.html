@@ -3,149 +3,393 @@
 <head>
 <meta charset="utf-8">
 <script src="/shared/sdk.js"></script>
+<link rel="stylesheet" href="/shared/vendor/katex/katex.min.css">
+<script src="/shared/vendor/marked.min.js"></script>
+<script src="/shared/vendor/hljs/highlight.min.js"></script>
+<script src="/shared/vendor/hljs/languages/dockerfile.min.js"></script>
+<script src="/shared/vendor/hljs/languages/nginx.min.js"></script>
+<script src="/shared/vendor/hljs/languages/protobuf.min.js"></script>
+<script src="/shared/vendor/katex/katex.min.js"></script>
 <style>
   .wrap { display: flex; flex-direction: column; height: 100vh; }
   .bar {
-    display: none; align-items: center; gap: 8px; padding: 6px 14px;
-    border-bottom: 1px solid var(--border-subtle); font-size: 12px;
+    display: flex; align-items: center; gap: 8px; padding: 6px 12px;
+    border-bottom: 1px solid var(--border-subtle); background: var(--bg-canvas);
+    font-size: 12px; color: var(--text-secondary); flex-shrink: 0;
   }
-  .btn {
-    background: var(--text-primary); color: var(--bg-canvas); border: none;
-    border-radius: 5px; padding: 4px 10px; font-size: 12px; font-weight: 500; cursor: pointer;
+  .spacer { flex: 1; }
+  .main { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+  .toc {
+    width: 210px; flex-shrink: 0; border-right: 1px solid var(--border-subtle);
+    background: var(--bg-sidebar); overflow: auto; padding: 12px 10px;
+    display: none;
   }
-  .doc {
-    flex: 1; overflow: auto; padding: 20px 26px; max-width: 780px;
+  .toc.open { display: block; }
+  .toc-title {
+    font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+    color: var(--text-muted); padding: 0 6px 8px;
   }
-  .doc h1 { font-size: 20px; font-weight: 600; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border-subtle); }
-  .doc h2 { font-size: 16px; font-weight: 600; margin: 22px 0 8px; }
-  .doc h3 { font-size: 14px; font-weight: 600; margin: 16px 0 6px; }
-  .doc p { margin: 8px 0; color: var(--text-primary); }
-  .doc ul, .doc ol { padding-left: 20px; margin: 8px 0; }
-  .doc li { margin: 4px 0; }
+  .toc-item {
+    display: block; padding: 4px 6px; border-radius: 5px; font-size: 12px;
+    color: var(--text-secondary); text-decoration: none; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .toc-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .toc-item.lvl-2 { padding-left: 16px; }
+  .toc-item.lvl-3 { padding-left: 26px; font-size: 11.5px; }
+  .toc-item.lvl-4 { padding-left: 36px; font-size: 11px; }
+  .doc-scroll { flex: 1; overflow: auto; min-width: 0; }
+  .doc { padding: 22px 28px 48px; max-width: 860px; margin: 0 auto; word-wrap: break-word; }
+  .doc h1 { font-size: 22px; font-weight: 650; margin: 0 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--border-subtle); }
+  .doc h2 { font-size: 17px; font-weight: 600; margin: 26px 0 10px; padding-bottom: 5px; border-bottom: 1px solid var(--border-subtle); }
+  .doc h3 { font-size: 14.5px; font-weight: 600; margin: 20px 0 8px; }
+  .doc h4, .doc h5, .doc h6 { font-size: 13.5px; font-weight: 600; margin: 16px 0 6px; color: var(--text-secondary); }
+  .doc p { margin: 10px 0; color: var(--text-primary); line-height: 1.68; }
+  .doc a { color: var(--accent-info); text-decoration: none; cursor: pointer; }
+  .doc a:hover { text-decoration: underline; }
+  .doc ul, .doc ol { padding-left: 22px; margin: 10px 0; }
+  .doc li { margin: 4px 0; line-height: 1.62; }
+  .doc li input[type="checkbox"] { margin-right: 6px; accent-color: var(--accent-info); }
   .doc blockquote {
-    margin: 10px 0; padding: 4px 12px; border-left: 2px solid var(--border-strong); color: var(--text-secondary);
+    margin: 12px 0; padding: 6px 14px; border-left: 3px solid var(--accent-info);
+    background: var(--bg-sidebar); border-radius: 0 6px 6px 0; color: var(--text-secondary);
   }
+  .doc blockquote p { margin: 4px 0; color: var(--text-secondary); }
   .doc code {
-    background: var(--bg-active); padding: 1px 5px; border-radius: 4px; font-size: 12px;
+    background: var(--bg-active); padding: 1.5px 5px; border-radius: 4px; font-size: 12px;
   }
+  .doc .code-block {
+    position: relative; margin: 14px 0; border-radius: 8px; overflow: hidden;
+    border: 1px solid var(--border-subtle); background: var(--bg-sidebar);
+  }
+  .doc .code-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 5px 10px; background: var(--bg-elevated); border-bottom: 1px solid var(--border-subtle);
+    font-size: 11px; color: var(--text-muted);
+  }
+  .doc .code-copy {
+    background: transparent; border: 1px solid var(--border-default); color: var(--text-secondary);
+    border-radius: 4px; padding: 1px 7px; font-size: 11px; cursor: pointer;
+  }
+  .doc .code-copy:hover { background: var(--bg-hover); color: var(--text-primary); }
   .doc pre {
-    background: var(--bg-sidebar); border: 1px solid var(--border-subtle);
-    border-radius: 6px; padding: 12px; overflow-x: auto;
+    margin: 0; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.6;
   }
-  .doc pre code { background: transparent; padding: 0; }
-  .doc hr { border: none; border-top: 1px solid var(--border-subtle); margin: 16px 0; }
+  .doc pre code { background: transparent; padding: 0; font-size: inherit; }
+  .doc hr { border: none; border-top: 1px solid var(--border-subtle); margin: 20px 0; }
+  .doc table {
+    border-collapse: collapse; width: 100%; margin: 14px 0; font-size: 12.5px;
+    display: block; overflow-x: auto;
+  }
+  .doc th, .doc td {
+    border: 1px solid var(--border-default); padding: 7px 11px; text-align: left;
+  }
+  .doc th { background: var(--bg-sidebar); font-weight: 600; color: var(--text-primary); }
+  .doc tr:nth-child(even) td { background: var(--bg-sidebar); }
+  .doc img {
+    max-width: 100%; height: auto; border-radius: 6px; margin: 8px 0;
+    border: 1px solid var(--border-subtle);
+  }
+  .doc .katex-block { overflow-x: auto; padding: 8px 0; text-align: center; }
   textarea.editor {
-    display: none; flex: 1; border: none; outline: none; resize: none;
+    display: none; flex: 1; width: 100%; border: none; outline: none; resize: none;
     background: var(--bg-canvas); color: var(--text-primary);
-    padding: 16px 20px; font-size: 13px; line-height: 1.65;
+    padding: 16px 22px; font-size: 13px; line-height: 1.68; tab-size: 4;
   }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div id="editBar" class="bar">
-    <button id="saveBtn" class="btn">Save Markdown (⌘S)</button>
-    <span id="status" style="color: var(--text-muted)"></span>
+  <div class="bar">
+    <button id="tocBtn" class="sonar-btn" title="Outline">☰ <span id="tocLbl">Outline</span></button>
+    <span id="encBadge" class="sonar-badge mono" style="display:none"></span>
+    <span id="truncNote" class="mono" style="font-size:11.5px;color:var(--accent-warning);display:none"></span>
+    <button id="loadMoreBtn" class="sonar-btn" style="display:none">Load more</button>
+    <span class="spacer"></span>
+    <span id="status" style="color:var(--text-muted);font-size:11.5px"></span>
+    <button id="saveBtn" class="sonar-btn primary" style="display:none">Save (⌘S)</button>
   </div>
-  <article id="doc" class="doc">
-    <div class="sonar-skel-stack" style="padding:0">
-      <div class="sonar-skel" style="width:58%;height:20px;border-radius:5px"></div>
-      <div class="sonar-skel" style="width:34%;height:11px"></div>
-      <div style="height:1px;background:var(--border-subtle);margin:4px 0"></div>
-      <div class="sonar-skel" style="width:94%;height:11px"></div>
-      <div class="sonar-skel" style="width:88%;height:11px"></div>
-      <div class="sonar-skel" style="width:74%;height:11px"></div>
-      <div class="sonar-skel" style="width:100%;height:120px;border-radius:8px;margin:4px 0"></div>
-      <div class="sonar-skel" style="width:90%;height:11px"></div>
-      <div class="sonar-skel" style="width:66%;height:11px"></div>
+  <div id="main" class="main">
+    <aside id="toc" class="toc"></aside>
+    <div id="docScroll" class="doc-scroll">
+      <article id="doc" class="doc">
+        <div class="sonar-skel-stack" style="padding:0">
+          <div class="sonar-skel" style="width:58%;height:20px;border-radius:5px"></div>
+          <div class="sonar-skel" style="width:34%;height:11px"></div>
+          <div style="height:1px;background:var(--border-subtle);margin:4px 0"></div>
+          <div class="sonar-skel" style="width:94%;height:11px"></div>
+          <div class="sonar-skel" style="width:88%;height:11px"></div>
+          <div class="sonar-skel" style="width:74%;height:11px"></div>
+          <div class="sonar-skel" style="width:100%;height:120px;border-radius:8px;margin:4px 0"></div>
+        </div>
+      </article>
     </div>
-  </article>
-  <textarea id="editor" class="editor mono" spellcheck="false"></textarea>
+    <textarea id="editor" class="editor mono" spellcheck="false"></textarea>
+  </div>
 </div>
 <script>
 let fileMeta = null;
 let rawText = "";
+let currentMaxBytes = 512 * 1024;
+let editMode = false;
+let tocOpen = false;
 
-function esc(s) {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function updateLabels() {
+  document.getElementById("tocLbl").textContent = window.sonar.t("toc");
+  document.getElementById("saveBtn").textContent = window.sonar.t("save") + " (⌘S)";
+  document.getElementById("loadMoreBtn").textContent = window.sonar.t("loadMore");
+  const tocTitle = document.querySelector(".toc-title");
+  if (tocTitle) tocTitle.textContent = window.sonar.t("toc");
+  document.querySelectorAll(".code-copy").forEach((b) => {
+    if (!b.dataset.copied) b.textContent = window.sonar.t("copy");
+  });
 }
 
-function inline(s) {
-  return esc(s)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+function escapeHTML(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+// Protect fenced/inline code before KaTeX substitution so $ inside code stays untouched.
+function renderMathPlaceholders(md) {
+  const codeTokens = [];
+  const mathTokens = [];
+  let out = md.replace(/```[\s\S]*?```|`[^`\n]+`/g, (m) => {
+    const id = codeTokens.push(m) - 1;
+    return "SONAR_CODE_TOK_" + id + "_END";
+  });
+
+  if (window.katex) {
+    // Block math $$...$$
+    out = out.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr) => {
+      try {
+        const rendered = window.katex.renderToString(expr.trim(), { displayMode: true, throwOnError: false });
+        const id = mathTokens.push('<div class="katex-block">' + rendered + '</div>') - 1;
+        return "\nSONAR_MATH_TOK_" + id + "_END\n";
+      } catch {
+        return "$$" + expr + "$$";
+      }
+    });
+    // Inline math $...$ (avoid matching currency like $5 and $10)
+    out = out.replace(/(^|[^\\$])\$([^\s$][^$\n]*?[^\s$\\]|[^\s$\\])\$/g, (full, pre, expr) => {
+      try {
+        const rendered = window.katex.renderToString(expr.trim(), { displayMode: false, throwOnError: false });
+        const id = mathTokens.push(rendered) - 1;
+        return pre + "SONAR_MATH_TOK_" + id + "_END";
+      } catch {
+        return full;
+      }
+    });
+  }
+
+  out = out.replace(/SONAR_CODE_TOK_(\d+)_END/g, (_, i) => codeTokens[Number(i)]);
+  return { text: out, mathTokens };
+}
+
+function sanitizeHref(href) {
+  const s = (href || "").trim();
+  if (/^\s*(javascript|vbscript|data):/i.test(s)) return "";
+  return s;
 }
 
 function renderMarkdown(md) {
-  const lines = md.split("\n");
-  let html = "";
-  let inCode = false;
-  let inList = false;
-  for (const line of lines) {
-    if (line.trim().startsWith("```")) {
-      if (inList) { html += "</ul>"; inList = false; }
-      html += inCode ? "</code></pre>" : "<pre><code>";
-      inCode = !inCode;
-      continue;
+  const { text, mathTokens } = renderMathPlaceholders(md);
+  const renderer = new marked.Renderer();
+
+  renderer.code = function(tokenOrCode, infostring) {
+    const code = typeof tokenOrCode === "object" ? (tokenOrCode.text || "") : String(tokenOrCode || "");
+    const lang = (typeof tokenOrCode === "object" ? (tokenOrCode.lang || "") : String(infostring || "")).trim().split(/\s+/)[0];
+    let highlighted = escapeHTML(code);
+    if (window.hljs) {
+      try {
+        if (lang && hljs.getLanguage(lang)) {
+          highlighted = hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
+        } else {
+          highlighted = hljs.highlightAuto(code).value;
+        }
+      } catch (_) {}
     }
-    if (inCode) { html += esc(line) + "\n"; continue; }
-    if (/^\s*[-*]\s+/.test(line)) {
-      if (!inList) { html += "<ul>"; inList = true; }
-      html += "<li>" + inline(line.replace(/^\s*[-*]\s+/, "")) + "</li>";
-      continue;
+    const label = lang ? escapeHTML(lang) : "text";
+    return '<div class="code-block">' +
+      '<div class="code-head"><span class="mono">' + label + '</span>' +
+      '<button class="code-copy" type="button">' + window.sonar.t("copy") + '</button></div>' +
+      '<pre><code class="hljs">' + highlighted + '</code></pre></div>';
+  };
+
+  renderer.image = function(tokenOrHref, title, text) {
+    const href = typeof tokenOrHref === "object" ? (tokenOrHref.href || "") : String(tokenOrHref || "");
+    const alt = typeof tokenOrHref === "object" ? (tokenOrHref.text || "") : String(text || "");
+    const ttl = typeof tokenOrHref === "object" ? (tokenOrHref.title || "") : String(title || "");
+    let src = href.trim();
+    if (src && !/^(https?:|data:|blob:)/i.test(src)) {
+      src = window.sonar.relativeURL(src);
+    } else if (/^https?:/i.test(src)) {
+      // Blocked by zero-network CSP; keep alt text visible cleanly.
+      return '<span class="sonar-badge">🖼 ' + escapeHTML(alt || src) + '</span>';
     }
-    if (inList) { html += "</ul>"; inList = false; }
-    if (/^###\s+/.test(line)) html += "<h3>" + inline(line.slice(4)) + "</h3>";
-    else if (/^##\s+/.test(line)) html += "<h2>" + inline(line.slice(3)) + "</h2>";
-    else if (/^#\s+/.test(line)) html += "<h1>" + inline(line.slice(2)) + "</h1>";
-    else if (/^>\s?/.test(line)) html += "<blockquote>" + inline(line.replace(/^>\s?/, "")) + "</blockquote>";
-    else if (/^---+$/.test(line.trim())) html += "<hr>";
-    else if (line.trim() !== "") html += "<p>" + inline(line) + "</p>";
+    return '<img src="' + escapeHTML(src) + '" alt="' + escapeHTML(alt) + '"' + (ttl ? ' title="' + escapeHTML(ttl) + '"' : '') + ' loading="lazy">';
+  };
+
+  marked.setOptions({ gfm: true, breaks: false, renderer });
+  let html = marked.parse(text);
+  html = html.replace(/SONAR_MATH_TOK_(\d+)_END/g, (_, i) => mathTokens[Number(i)] || "");
+
+  const doc = document.getElementById("doc");
+  doc.innerHTML = html;
+
+  // Strip potentially unsafe raw HTML scripts/event handlers if present in markdown source.
+  doc.querySelectorAll("script, iframe, object, embed").forEach((n) => n.remove());
+  doc.querySelectorAll("*").forEach((el) => {
+    for (const attr of Array.from(el.attributes)) {
+      if (attr.name.toLowerCase().startsWith("on")) el.removeAttribute(attr.name);
+    }
+  });
+
+  // Wire code copy buttons.
+  doc.querySelectorAll(".code-copy").forEach((btn) => {
+    btn.onclick = async () => {
+      const codeEl = btn.closest(".code-block")?.querySelector("pre code");
+      if (!codeEl) return;
+      await window.sonar.copyText(codeEl.textContent || "");
+      btn.dataset.copied = "1";
+      btn.textContent = window.sonar.t("copied");
+      setTimeout(() => { delete btn.dataset.copied; btn.textContent = window.sonar.t("copy"); }, 1400);
+    };
+  });
+
+  // Wire link clicks (external -> OS browser, relative -> Sonar preview, anchor -> scroll).
+  doc.querySelectorAll("a[href]").forEach((a) => {
+    const rawHref = sanitizeHref(a.getAttribute("href"));
+    if (!rawHref) { a.removeAttribute("href"); return; }
+    a.onclick = (e) => {
+      e.preventDefault();
+      if (rawHref.startsWith("#")) {
+        const id = decodeURIComponent(rawHref.slice(1));
+        const target = document.getElementById(id) || doc.querySelector('[data-slug="' + CSS.escape(id.toLowerCase()) + '"]');
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+      if (/^(https?:|mailto:)/i.test(rawHref)) {
+        window.sonar.openExternal(rawHref);
+        return;
+      }
+      window.sonar.openRelative(rawHref);
+    };
+  });
+
+  buildTOC();
+}
+
+function buildTOC() {
+  const doc = document.getElementById("doc");
+  const toc = document.getElementById("toc");
+  const headings = Array.from(doc.querySelectorAll("h1, h2, h3, h4"));
+  toc.innerHTML = '<div class="toc-title">' + window.sonar.t("toc") + '</div>';
+  if (!headings.length) {
+    const empty = document.createElement("div");
+    empty.style.cssText = "padding:6px;font-size:12px;color:var(--text-muted)";
+    empty.textContent = window.sonar.t("noOutline");
+    toc.appendChild(empty);
+    return;
   }
-  if (inList) html += "</ul>";
-  if (inCode) html += "</code></pre>";
-  document.getElementById("doc").innerHTML = html;
+  headings.forEach((h, idx) => {
+    const slug = (h.textContent || "").trim().toLowerCase().replace(/[^\w\u4e00-\u9fa5-]+/g, "-").replace(/^-|-$/g, "");
+    const id = "md-h-" + idx;
+    h.id = id;
+    if (slug) h.dataset.slug = slug;
+    const lvl = Number(h.tagName.slice(1)) || 1;
+    const item = document.createElement("a");
+    item.className = "toc-item lvl-" + lvl;
+    item.textContent = h.textContent;
+    item.title = h.textContent;
+    item.onclick = () => h.scrollIntoView({ behavior: "smooth", block: "start" });
+    toc.appendChild(item);
+  });
 }
 
 function applyEditMode(enabled) {
-  document.getElementById("editBar").style.display = enabled ? "flex" : "none";
-  document.getElementById("doc").style.display = enabled ? "none" : "block";
+  editMode = !!enabled;
+  if (fileMeta) fileMeta.editEnabled = editMode;
+  document.getElementById("saveBtn").style.display = editMode ? "inline-flex" : "none";
+  document.getElementById("tocBtn").style.display = editMode ? "none" : "inline-flex";
+  document.getElementById("toc").classList.toggle("open", !editMode && tocOpen);
+  document.getElementById("docScroll").style.display = editMode ? "none" : "block";
   const ed = document.getElementById("editor");
-  ed.style.display = enabled ? "block" : "none";
-  if (enabled) { ed.value = rawText; ed.focus(); }
-  else renderMarkdown(rawText);
+  ed.style.display = editMode ? "block" : "none";
+  if (editMode) {
+    ed.value = rawText;
+    ed.focus();
+  } else {
+    renderMarkdown(rawText);
+  }
 }
 
 async function doSave() {
+  if (!fileMeta) return;
   const ed = document.getElementById("editor");
   const st = document.getElementById("status");
-  st.textContent = "Saving...";
+  st.textContent = window.sonar.t("saving");
   try {
     const res = await window.sonar.saveText(ed.value, fileMeta.modTimeUnix);
     rawText = ed.value;
     if (res.modTimeUnix) fileMeta.modTimeUnix = res.modTimeUnix;
-    st.textContent = "Saved";
+    st.textContent = window.sonar.t("saved");
     setTimeout(() => { st.textContent = ""; }, 2000);
   } catch (e) {
-    st.textContent = "Error: " + e.message;
+    st.textContent = window.sonar.t("error") + ": " + e.message;
   }
 }
 
+async function loadContent(maxBytes) {
+  const data = await window.sonar.readText(maxBytes);
+  rawText = data.text;
+  const encBadge = document.getElementById("encBadge");
+  if (data.encoding && data.encoding !== "UTF-8") {
+    encBadge.textContent = data.encoding;
+    encBadge.style.display = "inline-flex";
+  } else {
+    encBadge.style.display = "none";
+  }
+  const truncNote = document.getElementById("truncNote");
+  const loadMoreBtn = document.getElementById("loadMoreBtn");
+  if (data.truncated) {
+    truncNote.textContent = window.sonar.fmtSize(data.loadedBytes) + " / " + window.sonar.fmtSize(data.totalSize);
+    truncNote.style.display = "inline";
+    loadMoreBtn.style.display = data.canLoadMore ? "inline-flex" : "none";
+  } else {
+    truncNote.style.display = "none";
+    loadMoreBtn.style.display = "none";
+  }
+  applyEditMode(editMode);
+}
+
 window.sonarSetEditMode = applyEditMode;
-document.getElementById("saveBtn").addEventListener("click", doSave);
+window.sonar.onLangChange(updateLabels);
+
+document.getElementById("tocBtn").onclick = () => {
+  tocOpen = !tocOpen;
+  document.getElementById("toc").classList.toggle("open", tocOpen);
+  document.getElementById("tocBtn").classList.toggle("active", tocOpen);
+};
+document.getElementById("loadMoreBtn").onclick = async () => {
+  currentMaxBytes = Math.min(16 * 1024 * 1024, currentMaxBytes * 4);
+  await loadContent(currentMaxBytes);
+};
+document.getElementById("saveBtn").onclick = doSave;
 window.addEventListener("keydown", (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && fileMeta && fileMeta.editEnabled) {
-    e.preventDefault(); doSave();
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && editMode) {
+    e.preventDefault();
+    doSave();
   }
 });
 
 (async () => {
   fileMeta = await window.sonar.getMeta();
-  const data = await window.sonar.readText(512 * 1024);
-  rawText = data.text;
-  applyEditMode(!!fileMeta.editEnabled);
-})();
+  editMode = !!fileMeta.editEnabled;
+  updateLabels();
+  await loadContent(currentMaxBytes);
+})().catch((err) => {
+  document.getElementById("doc").textContent = "Failed to load Markdown: " + err.message;
+});
 </script>
 </body>
 </html>

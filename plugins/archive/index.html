@@ -3,78 +3,401 @@
 <head>
 <meta charset="utf-8">
 <script src="/shared/sdk.js"></script>
+<script src="/shared/vendor/marked.min.js"></script>
+<script src="/shared/vendor/hljs/highlight.min.js"></script>
 <style>
-  .wrap { display: flex; flex-direction: column; height: 100vh; }
+  .wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
   .bar {
-    display: flex; align-items: center; gap: 8px; padding: 8px 12px;
-    border-bottom: 1px solid var(--border-subtle); font-size: 12px; color: var(--text-secondary);
+    display: flex; align-items: center; gap: 6px; padding: 6px 12px;
+    border-bottom: 1px solid var(--border-subtle); background: var(--bg-canvas);
+    font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; flex-shrink: 0;
   }
-  .list { flex: 1; overflow: auto; padding: 6px; }
-  .item {
-    display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 6px;
-    cursor: pointer; font-size: 12.5px;
+  .spacer { flex: 1; }
+  .summary-bar {
+    display: flex; align-items: center; gap: 8px; padding: 5px 12px;
+    border-bottom: 1px solid var(--border-subtle); background: var(--bg-sidebar);
+    font-size: 11.5px; color: var(--text-muted); flex-shrink: 0;
   }
-  .item:hover { background: var(--bg-hover); }
-  .item.active { background: var(--bg-active); }
-  .size { margin-left: auto; color: var(--text-muted); font-size: 11.5px; }
+  .split { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .tree { flex: 1; overflow: auto; padding: 6px; min-height: 120px; }
+  .trow {
+    display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px;
+    cursor: pointer; font-size: 12.5px; user-select: none;
+  }
+  .trow:hover { background: var(--bg-hover); }
+  .trow.active { background: var(--bg-active); }
+  .trow:hover .row-act { opacity: 1; }
+  .twisty { width: 14px; text-align: center; color: var(--text-muted); flex-shrink: 0; }
+  .ico { width: 15px; text-align: center; flex-shrink: 0; color: var(--text-secondary); }
+  .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta-size { color: var(--text-muted); font-size: 11.5px; white-space: nowrap; }
+  .row-act {
+    opacity: 0; font-size: 11px; padding: 1px 6px; border-radius: 4px;
+    background: var(--bg-elevated); border: 1px solid var(--border-default); color: var(--text-secondary);
+    cursor: pointer;
+  }
+  .row-act:hover { color: var(--text-primary); border-color: var(--border-strong); }
   .drawer {
-    display: none; height: 42%; border-top: 1px solid var(--border-default);
-    background: var(--bg-sidebar); overflow: auto; padding: 12px 14px; font-size: 12px;
+    display: none; height: 46%; min-height: 140px; border-top: 1px solid var(--border-default);
+    background: var(--bg-sidebar); flex-direction: column; overflow: hidden; flex-shrink: 0;
+  }
+  .drawer.open { display: flex; }
+  .drawer-head {
+    display: flex; align-items: center; gap: 8px; padding: 6px 12px;
+    border-bottom: 1px solid var(--border-subtle); background: var(--bg-elevated);
+    font-size: 12px; color: var(--text-secondary); flex-shrink: 0;
+  }
+  .drawer-body { flex: 1; overflow: auto; padding: 12px 14px; font-size: 12.5px; }
+  .drawer-body pre { margin: 0; line-height: 1.6; white-space: pre; tab-size: 4; }
+  .drawer-body img { max-width: 100%; max-height: 100%; border-radius: 6px; display: block; margin: 0 auto; }
+  .drawer-body table { border-collapse: collapse; font-size: 12px; width: 100%; }
+  .drawer-body th, .drawer-body td { border: 1px solid var(--border-subtle); padding: 4px 8px; text-align: left; }
+  .drawer-body th { background: var(--bg-elevated); }
+  .md-inner h1 { font-size: 18px; margin: 0 0 10px; }
+  .md-inner h2 { font-size: 15px; margin: 16px 0 8px; }
+  .md-inner p { margin: 6px 0; }
+  .md-inner code { background: var(--bg-active); padding: 1px 4px; border-radius: 3px; }
+  .toast {
+    position: fixed; bottom: 14px; right: 14px; padding: 8px 12px; border-radius: 7px;
+    background: var(--bg-elevated); border: 1px solid var(--border-strong);
+    color: var(--text-primary); font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+    display: none; z-index: 20; max-width: 80%;
   }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="bar"><span id="summary" class="mono"><span class="sonar-skel" style="width:148px;height:11px"></span></span></div>
-  <div id="list" class="list mono">
-    <div class="sonar-skel-stack" style="padding:8px 10px;gap:12px">
-      <div class="sonar-skel-row"><div class="sonar-skel" style="width:48%;height:10px"></div><div class="sonar-skel" style="width:42px;height:10px;margin-left:auto"></div></div>
-      <div class="sonar-skel-row"><div class="sonar-skel" style="width:62%;height:10px;margin-left:14px"></div><div class="sonar-skel" style="width:38px;height:10px;margin-left:auto"></div></div>
-      <div class="sonar-skel-row"><div class="sonar-skel" style="width:54%;height:10px;margin-left:14px"></div><div class="sonar-skel" style="width:46px;height:10px;margin-left:auto"></div></div>
-      <div class="sonar-skel-row"><div class="sonar-skel" style="width:44%;height:10px"></div><div class="sonar-skel" style="width:40px;height:10px;margin-left:auto"></div></div>
-      <div class="sonar-skel-row"><div class="sonar-skel" style="width:66%;height:10px;margin-left:14px"></div><div class="sonar-skel" style="width:44px;height:10px;margin-left:auto"></div></div>
+  <div class="bar">
+    <input id="filter" class="sonar-input" type="text" placeholder="Search files..." style="width:175px">
+    <span id="fmtBadge" class="sonar-badge mono" style="display:none"></span>
+    <span class="spacer"></span>
+    <button id="extractHereBtn" class="sonar-btn primary" style="display:none">Extract to Folder</button>
+    <button id="extractToBtn" class="sonar-btn">Extract to...</button>
+  </div>
+  <div class="summary-bar">
+    <span id="summary" class="mono"><span class="sonar-skel" style="width:180px;height:10px"></span></span>
+  </div>
+  <div id="split" class="split">
+    <div id="tree" class="tree mono">
+      <div class="sonar-skel-stack" style="padding:8px 10px;gap:12px">
+        <div class="sonar-skel-row"><div class="sonar-skel" style="width:48%;height:10px"></div><div class="sonar-skel" style="width:42px;height:10px;margin-left:auto"></div></div>
+        <div class="sonar-skel-row"><div class="sonar-skel" style="width:62%;height:10px;margin-left:14px"></div><div class="sonar-skel" style="width:38px;height:10px;margin-left:auto"></div></div>
+        <div class="sonar-skel-row"><div class="sonar-skel" style="width:54%;height:10px;margin-left:14px"></div><div class="sonar-skel" style="width:46px;height:10px;margin-left:auto"></div></div>
+      </div>
+    </div>
+    <div id="drawer" class="drawer">
+      <div class="drawer-head">
+        <span id="drawerPath" class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+        <span id="drawerBadge" class="sonar-badge mono"></span>
+        <span class="spacer"></span>
+        <button id="drawerExtract" class="sonar-btn" style="padding:2px 8px">Extract File</button>
+        <button id="drawerClose" class="sonar-btn" style="padding:2px 7px">×</button>
+      </div>
+      <div id="drawerBody" class="drawer-body"></div>
     </div>
   </div>
-  <pre id="drawer" class="drawer mono"></pre>
 </div>
+<div id="toast" class="toast"></div>
 <script>
-function fmtSize(n) {
-  if (n < 1024) return n + " B";
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
-  return (n / (1024 * 1024)).toFixed(1) + " MB";
+let fileMeta = null;
+let archiveData = null;
+let treeRoot = null;
+let expandedDirs = new Set();
+let selectedInner = "";
+let confirmedRemote = false;
+
+function updateLabels() {
+  document.getElementById("filter").placeholder = window.sonar.t("searchTree");
+  document.getElementById("extractHereBtn").textContent = window.sonar.t("extractHere");
+  document.getElementById("extractToBtn").textContent = window.sonar.t("extractTo");
+  document.getElementById("drawerExtract").textContent = window.sonar.t("extractFile");
+  if (archiveData) updateSummary();
 }
-(async () => {
-  try {
-    const entries = await window.sonar.listArchive();
-    const total = entries.reduce((acc, e) => acc + (e.size || 0), 0);
-    document.getElementById("summary").textContent = entries.length + " entries · " + fmtSize(total) + " uncompressed";
-    const list = document.getElementById("list");
-    list.innerHTML = "";
-    const drawer = document.getElementById("drawer");
-    for (const e of entries) {
-      const row = document.createElement("div");
-      row.className = "item";
-      row.innerHTML = '<span>' + (e.isDir ? "▸ " : "  ") + e.path + '</span><span class="size">' + (e.isDir ? "--" : fmtSize(e.size)) + '</span>';
-      if (!e.isDir) {
-        row.onclick = async () => {
-          document.querySelectorAll(".item.active").forEach((n) => n.classList.remove("active"));
-          row.classList.add("active");
-          drawer.style.display = "block";
-          drawer.textContent = "Loading " + e.path + "...";
-          try {
-            const res = await window.sonar.readArchiveEntry(e.path);
-            drawer.textContent = res.text + (res.truncated ? "\n\n... (truncated)" : "");
-          } catch (err) {
-            drawer.textContent = "Cannot preview entry: " + err.message;
-          }
-        };
-      }
-      list.appendChild(row);
-    }
-  } catch (err) {
-    document.getElementById("summary").textContent = "Archive preview unavailable: " + err.message;
+
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.style.display = "block";
+  clearTimeout(t._tm);
+  t._tm = setTimeout(() => { t.style.display = "none"; }, 3600);
+}
+
+function updateSummary() {
+  const d = archiveData;
+  let ratioStr = "";
+  if (d.totalSize > 0 && d.archiveFileSize > 0) {
+    const pct = Math.max(0, Math.round((1 - d.archiveFileSize / d.totalSize) * 100));
+    ratioStr = " · " + pct + "% " + window.sonar.t("ratio");
   }
-})();
+  document.getElementById("summary").textContent =
+    d.totalFiles + " " + window.sonar.t("files") + " · " +
+    d.totalDirs + " " + window.sonar.t("dirs") + " · " +
+    window.sonar.fmtSize(d.totalSize) + " " + window.sonar.t("uncompressed") + ratioStr +
+    (d.truncated ? " (" + window.sonar.t("truncated") + ")" : "");
+}
+
+function buildTree(entries) {
+  const root = { name: "", path: "", isDir: true, children: new Map(), size: 0, files: 0 };
+  for (const e of entries) {
+    const parts = e.path.split("/").filter(Boolean);
+    let cur = root;
+    let acc = "";
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      acc = acc ? (acc + "/" + part) : part;
+      const isLast = i === parts.length - 1;
+      const dir = isLast ? e.isDir : true;
+      if (!cur.children.has(part)) {
+        cur.children.set(part, {
+          name: part, path: acc, isDir: dir, children: new Map(),
+          size: isLast ? (e.size || 0) : 0,
+          compressedSize: isLast ? (e.compressedSize || 0) : 0,
+          encrypted: isLast ? !!e.encrypted : false,
+          files: 0
+        });
+      } else if (isLast && !e.isDir) {
+        const node = cur.children.get(part);
+        node.isDir = false;
+        node.size = e.size || 0;
+        node.compressedSize = e.compressedSize || 0;
+        node.encrypted = !!e.encrypted;
+      }
+      cur = cur.children.get(part);
+    }
+  }
+  function rollUp(node) {
+    if (!node.isDir) return { size: node.size, files: 1 };
+    let totalSize = 0, totalFiles = 0;
+    for (const ch of node.children.values()) {
+      const r = rollUp(ch);
+      totalSize += r.size;
+      totalFiles += r.files;
+    }
+    node.size = totalSize;
+    node.files = totalFiles;
+    return { size: totalSize, files: totalFiles };
+  }
+  rollUp(root);
+  // Auto-expand first level if concise
+  if (root.children.size <= 3) {
+    for (const ch of root.children.values()) {
+      if (ch.isDir) expandedDirs.add(ch.path);
+    }
+  }
+  return root;
+}
+
+function renderTree() {
+  const container = document.getElementById("tree");
+  container.innerHTML = "";
+  if (!archiveData) return;
+
+  if (archiveData.encrypted && (!archiveData.entries || archiveData.entries.length === 0)) {
+    container.innerHTML = '<div class="sonar-card"><div class="sonar-card-title">🔒 Encrypted</div><div class="sonar-card-desc">' + window.sonar.t("encryptedArchive") + '</div></div>';
+    return;
+  }
+
+  const needle = document.getElementById("filter").value.trim().toLowerCase();
+  const frag = document.createDocumentFragment();
+
+  if (needle) {
+    const matches = (archiveData.entries || []).filter((e) => !e.isDir && e.path.toLowerCase().includes(needle)).slice(0, 500);
+    if (!matches.length) {
+      container.innerHTML = '<div style="padding:14px;color:var(--text-muted)">' + window.sonar.t("noMatch") + '</div>';
+      return;
+    }
+    for (const e of matches) {
+      frag.appendChild(createRow({ name: e.path, path: e.path, isDir: false, size: e.size, encrypted: e.encrypted }, 0));
+    }
+    container.appendChild(frag);
+    return;
+  }
+
+  function walk(node, depth) {
+    const list = Array.from(node.children.values()).sort((a, b) => {
+      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    for (const ch of list) {
+      frag.appendChild(createRow(ch, depth));
+      if (ch.isDir && expandedDirs.has(ch.path)) {
+        walk(ch, depth + 1);
+      }
+    }
+  }
+  walk(treeRoot, 0);
+  container.appendChild(frag);
+}
+
+function createRow(node, depth) {
+  const row = document.createElement("div");
+  row.className = "trow" + (selectedInner === node.path ? " active" : "");
+  row.style.paddingLeft = (8 + depth * 16) + "px";
+
+  const tw = document.createElement("span");
+  tw.className = "twisty";
+  tw.textContent = node.isDir ? (expandedDirs.has(node.path) ? "▾" : "▸") : "";
+  row.appendChild(tw);
+
+  const ico = document.createElement("span");
+  ico.className = "ico";
+  ico.textContent = node.isDir ? "📁" : (node.encrypted ? "🔒" : "📄");
+  row.appendChild(ico);
+
+  const nm = document.createElement("span");
+  nm.className = "name";
+  nm.textContent = node.name;
+  nm.title = node.path;
+  row.appendChild(nm);
+
+  if (!node.isDir) {
+    const btn = document.createElement("button");
+    btn.className = "row-act";
+    btn.textContent = window.sonar.t("extractFile");
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      doExtract(node.path, fileMeta && fileMeta.isRemote ? "pick" : "sibling");
+    };
+    row.appendChild(btn);
+  }
+
+  const sz = document.createElement("span");
+  sz.className = "meta-size";
+  sz.textContent = node.isDir ? (node.files + " · " + window.sonar.fmtSize(node.size)) : window.sonar.fmtSize(node.size);
+  row.appendChild(sz);
+
+  row.onclick = () => {
+    if (node.isDir) {
+      if (expandedDirs.has(node.path)) expandedDirs.delete(node.path);
+      else expandedDirs.add(node.path);
+      renderTree();
+    } else {
+      selectedInner = node.path;
+      renderTree();
+      openInnerPreview(node.path);
+    }
+  };
+  return row;
+}
+
+async function openInnerPreview(innerPath) {
+  const drawer = document.getElementById("drawer");
+  const body = document.getElementById("drawerBody");
+  drawer.classList.add("open");
+  document.getElementById("drawerPath").textContent = innerPath;
+  document.getElementById("drawerBadge").textContent = window.sonar.t("loading");
+  body.innerHTML = '<div class="sonar-skel-stack"><div class="sonar-skel" style="width:70%;height:11px"></div><div class="sonar-skel" style="width:55%;height:11px"></div></div>';
+
+  try {
+    const res = await window.sonar.readArchiveEntry(innerPath);
+    document.getElementById("drawerBadge").textContent = (res.kind || "file").toUpperCase() + (res.encoding ? (" · " + res.encoding) : "");
+    body.innerHTML = "";
+    if (res.kind === "encrypted") {
+      body.textContent = window.sonar.t("encryptedArchive");
+      return;
+    }
+    if (res.kind === "image") {
+      const img = document.createElement("img");
+      img.src = window.sonar.archiveRawURL(innerPath);
+      body.appendChild(img);
+      return;
+    }
+    if (res.kind === "markdown" && window.marked) {
+      const div = document.createElement("div");
+      div.className = "md-inner";
+      div.innerHTML = marked.parse(res.text || "");
+      div.querySelectorAll("script, iframe").forEach((n) => n.remove());
+      body.appendChild(div);
+      return;
+    }
+    if (res.kind === "csv") {
+      const lines = (res.text || "").trim().split(/\r?\n/).slice(0, 120);
+      const sep = res.ext === ".tsv" ? "\t" : ",";
+      const tbl = document.createElement("table");
+      lines.forEach((l, idx) => {
+        const tr = document.createElement("tr");
+        l.split(sep).slice(0, 30).forEach((cell) => {
+          const el = document.createElement(idx === 0 ? "th" : "td");
+          el.textContent = cell.replace(/^"|"$/g, "");
+          tr.appendChild(el);
+        });
+        tbl.appendChild(tr);
+      });
+      body.appendChild(tbl);
+      return;
+    }
+    const pre = document.createElement("pre");
+    pre.className = "mono";
+    const code = document.createElement("code");
+    if (res.kind === "code" && window.hljs && (res.text || "").length < 300000) {
+      try {
+        code.className = "hljs";
+        code.innerHTML = hljs.highlightAuto(res.text || "").value;
+      } catch { code.textContent = res.text || ""; }
+    } else {
+      code.textContent = res.text || "";
+    }
+    pre.appendChild(code);
+    body.appendChild(pre);
+  } catch (err) {
+    document.getElementById("drawerBadge").textContent = "ERROR";
+    body.textContent = err.message;
+  }
+}
+
+async function doExtract(inner, mode) {
+  try {
+    const res = await window.sonar.extractArchive({ inner: inner || "", mode });
+    if (res.cancelled) return;
+    showToast(window.sonar.t("extractedTo") + ": " + res.destDir + " (" + res.extractedFiles + " " + window.sonar.t("files") + ")");
+  } catch (err) {
+    showToast(window.sonar.t("error") + ": " + err.message);
+  }
+}
+
+async function initArchive() {
+  const res = await window.sonar.listArchive(confirmedRemote);
+  if (res.needsConfirm) {
+    window.sonar.renderRemoteConfirm(document.getElementById("tree"), res.size, res.limitBytes, async () => {
+      confirmedRemote = true;
+      await initArchive();
+    });
+    return;
+  }
+  archiveData = res;
+  const badge = document.getElementById("fmtBadge");
+  if (res.format) {
+    badge.textContent = res.format.toUpperCase();
+    badge.style.display = "inline-flex";
+  }
+  updateSummary();
+  treeRoot = buildTree(res.entries || []);
+  renderTree();
+}
+
+window.sonar.onLangChange(() => { updateLabels(); renderTree(); });
+let fTimer = null;
+document.getElementById("filter").addEventListener("input", () => {
+  clearTimeout(fTimer);
+  fTimer = setTimeout(renderTree, 140);
+});
+document.getElementById("extractHereBtn").onclick = () => doExtract("", "sibling");
+document.getElementById("extractToBtn").onclick = () => doExtract("", "pick");
+document.getElementById("drawerExtract").onclick = () => {
+  if (selectedInner) doExtract(selectedInner, fileMeta && fileMeta.isRemote ? "pick" : "sibling");
+};
+document.getElementById("drawerClose").onclick = () => document.getElementById("drawer").classList.remove("open");
+
+(async () => {
+  fileMeta = await window.sonar.getMeta();
+  if (!fileMeta.isRemote) {
+    document.getElementById("extractHereBtn").style.display = "inline-flex";
+  }
+  updateLabels();
+  await initArchive();
+})().catch((err) => {
+  document.getElementById("summary").textContent = "Archive Error: " + err.message;
+});
 </script>
 </body>
 </html>

@@ -3,18 +3,460 @@
 <head>
 <meta charset="utf-8">
 <script src="/shared/sdk.js"></script>
+<script src="/shared/vendor/pdfjs/pdf.min.js"></script>
 <style>
-  html, body { height: 100%; overflow: hidden; }
-  embed { width: 100%; height: 100vh; border: none; display: block; background: var(--bg-canvas); }
+  .wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .bar {
+    display: flex; align-items: center; gap: 5px; padding: 6px 10px;
+    border-bottom: 1px solid var(--border-subtle); background: var(--bg-canvas);
+    font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; flex-shrink: 0;
+  }
+  .sep { width: 1px; height: 16px; background: var(--border-subtle); margin: 0 2px; }
+  .page-input { width: 44px; text-align: center; padding: 3px 4px; }
+  .spacer { flex: 1; }
+  .main { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+  .side {
+    width: 196px; flex-shrink: 0; border-right: 1px solid var(--border-subtle);
+    background: var(--bg-sidebar); display: none; flex-direction: column; overflow: hidden;
+  }
+  .side.open { display: flex; }
+  .side-tabs {
+    display: flex; border-bottom: 1px solid var(--border-subtle); padding: 4px; gap: 4px;
+  }
+  .side-tabs button {
+    flex: 1; background: transparent; border: none; color: var(--text-secondary);
+    padding: 4px 6px; border-radius: 5px; font-size: 11.5px; cursor: pointer;
+  }
+  .side-tabs button.active { background: var(--bg-active); color: var(--text-primary); font-weight: 500; }
+  .side-body { flex: 1; overflow: auto; padding: 8px; }
+  .thumb-item {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 6px; border-radius: 6px; cursor: pointer; margin-bottom: 6px;
+    border: 1px solid transparent;
+  }
+  .thumb-item:hover { background: var(--bg-hover); }
+  .thumb-item.active { border-color: var(--accent-info); background: var(--bg-active); }
+  .thumb-item canvas { max-width: 100%; border-radius: 3px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.22); }
+  .thumb-lbl { font-size: 11px; color: var(--text-muted); }
+  .outline-item {
+    display: block; padding: 4px 6px; border-radius: 5px; font-size: 12px;
+    color: var(--text-secondary); cursor: pointer; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .outline-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .viewport {
+    flex: 1; overflow: auto; background: var(--bg-sidebar);
+    padding: 16px 12px 36px; display: flex; flex-direction: column; align-items: center; gap: 14px;
+  }
+  .page-shell {
+    position: relative; background: #fff; box-shadow: 0 3px 14px rgba(0,0,0,0.26);
+    border-radius: 3px; overflow: hidden; flex-shrink: 0;
+  }
+  .page-shell canvas { display: block; width: 100%; height: 100%; }
+  .viewport.dark-invert .page-shell canvas { filter: invert(0.88) hue-rotate(180deg); }
+  .text-layer {
+    position: absolute; inset: 0; overflow: hidden; opacity: 0.28; line-height: 1;
+    user-select: text; -webkit-user-select: text;
+  }
+  .text-layer span {
+    position: absolute; white-space: pre; color: transparent; transform-origin: 0% 0%;
+  }
+  .text-layer span::selection { background: var(--accent-info); color: transparent; }
+  .text-layer span.pdf-hit { background: rgba(255, 200, 0, 0.72); color: transparent; border-radius: 2px; }
+  .text-layer span.pdf-hit.cur { background: rgba(76, 123, 240, 0.85); }
+  .find-wrap { display: flex; align-items: center; gap: 3px; }
+  .find-wrap input { width: 130px; }
 </style>
 </head>
 <body>
-<embed id="pdf" type="application/pdf">
+<div class="wrap">
+  <div class="bar">
+    <button id="sideBtn" class="sonar-btn" title="Sidebar">☰</button>
+    <div class="sep"></div>
+    <button id="prevBtn" class="sonar-btn" style="padding:3px 7px">‹</button>
+    <input id="pageInput" class="sonar-input page-input mono" value="1">
+    <span id="pageTotal" class="mono" style="font-size:11.5px;color:var(--text-muted)">/ -</span>
+    <button id="nextBtn" class="sonar-btn" style="padding:3px 7px">›</button>
+    <div class="sep"></div>
+    <button id="zoomOut" class="sonar-btn" style="padding:3px 7px">−</button>
+    <span id="zoomLbl" class="mono" style="min-width:42px;text-align:center;font-size:11.5px">100%</span>
+    <button id="zoomIn" class="sonar-btn" style="padding:3px 7px">+</button>
+    <button id="fitWBtn" class="sonar-btn">Fit W</button>
+    <button id="fitPBtn" class="sonar-btn">Fit P</button>
+    <button id="invertBtn" class="sonar-btn">Invert</button>
+    <span class="spacer"></span>
+    <div class="find-wrap">
+      <input id="findInput" class="sonar-input" placeholder="Find...">
+      <span id="findCnt" class="mono" style="font-size:11px;color:var(--text-muted);min-width:34px;text-align:center"></span>
+      <button id="findPrev" class="sonar-btn" style="padding:3px 6px">↑</button>
+      <button id="findNext" class="sonar-btn" style="padding:3px 6px">↓</button>
+    </div>
+  </div>
+  <div class="main">
+    <aside id="side" class="side">
+      <div class="side-tabs">
+        <button id="tabThumbs" class="active">Pages</button>
+        <button id="tabOutline">Outline</button>
+      </div>
+      <div id="sideBody" class="side-body"></div>
+    </aside>
+    <div id="viewport" class="viewport">
+      <div class="sonar-skel-stack" style="width:min(520px,90%)">
+        <div class="sonar-skel" style="width:100%;height:340px;border-radius:8px"></div>
+        <div class="sonar-skel" style="width:100%;height:200px;border-radius:8px"></div>
+      </div>
+    </div>
+  </div>
+</div>
 <script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = "/shared/vendor/pdfjs/pdf.worker.min.js";
+
+let pdfDoc = null;
+let numPages = 0;
+let currentPage = 1;
+let scale = 1.15;
+let fitMode = "width"; // "width" | "page" | "custom"
+let sideOpen = false;
+let sideTab = "thumbs"; // "thumbs" | "outline"
+let pageSlots = [];
+let observer = null;
+let renderGen = 0;
+let searchMatches = []; // [{ pageNum, spanIdx }]
+let curSearchIdx = -1;
+let pageTextCache = new Map();
+
+function updateLabels() {
+  document.getElementById("fitWBtn").textContent = window.sonar.t("fitWidth");
+  document.getElementById("fitPBtn").textContent = window.sonar.t("fitPage");
+  document.getElementById("invertBtn").textContent = window.sonar.t("darkInvert");
+  document.getElementById("tabThumbs").textContent = window.sonar.t("thumbnails");
+  document.getElementById("tabOutline").textContent = window.sonar.t("outline");
+  document.getElementById("findInput").placeholder = window.sonar.t("find");
+}
+
+async function computeAutoScale() {
+  if (!pdfDoc) return;
+  const page = await pdfDoc.getPage(1);
+  const base = page.getViewport({ scale: 1 });
+  const vp = document.getElementById("viewport");
+  const availW = Math.max(240, vp.clientWidth - 36);
+  const availH = Math.max(240, vp.clientHeight - 36);
+  if (fitMode === "width") {
+    scale = Math.min(3, Math.max(0.4, availW / base.width));
+  } else if (fitMode === "page") {
+    scale = Math.min(3, Math.max(0.4, Math.min(availW / base.width, availH / base.height)));
+  }
+  document.getElementById("zoomLbl").textContent = Math.round(scale * 100) + "%";
+}
+
+async function buildPageSlots() {
+  if (!pdfDoc) return;
+  renderGen++;
+  const myGen = renderGen;
+  if (observer) observer.disconnect();
+  const vp = document.getElementById("viewport");
+  const prevScrollRatio = vp.scrollHeight > 0 ? vp.scrollTop / vp.scrollHeight : 0;
+  vp.innerHTML = "";
+  pageSlots = [];
+
+  const firstPage = await pdfDoc.getPage(1);
+  const defVP = firstPage.getViewport({ scale });
+
+  for (let i = 1; i <= numPages; i++) {
+    const shell = document.createElement("div");
+    shell.className = "page-shell";
+    shell.dataset.page = String(i);
+    shell.style.width = Math.round(defVP.width) + "px";
+    shell.style.height = Math.round(defVP.height) + "px";
+    vp.appendChild(shell);
+    pageSlots.push({ pageNum: i, shell, renderedGen: 0, rendering: false });
+  }
+
+  observer = new IntersectionObserver((entries) => {
+    for (const ent of entries) {
+      if (ent.isIntersecting) {
+        const pn = Number(ent.target.dataset.page);
+        renderPage(pn, myGen);
+      }
+    }
+  }, { root: vp, rootMargin: "320px 0px" });
+
+  for (const s of pageSlots) observer.observe(s.shell);
+  if (prevScrollRatio > 0) vp.scrollTop = Math.round(prevScrollRatio * vp.scrollHeight);
+  renderPage(currentPage, myGen);
+}
+
+async function renderPage(pageNum, gen) {
+  const slot = pageSlots[pageNum - 1];
+  if (!slot || slot.renderedGen === gen || slot.rendering || gen !== renderGen) return;
+  slot.rendering = true;
+  try {
+    const page = await pdfDoc.getPage(pageNum);
+    if (gen !== renderGen) return;
+    const viewport = page.getViewport({ scale });
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    slot.shell.style.width = Math.round(viewport.width) + "px";
+    slot.shell.style.height = Math.round(viewport.height) + "px";
+    slot.shell.innerHTML = "";
+
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(viewport.width * dpr);
+    canvas.height = Math.floor(viewport.height * dpr);
+    slot.shell.appendChild(canvas);
+
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    if (gen !== renderGen) return;
+
+    // Text selection & search layer
+    const textLayer = document.createElement("div");
+    textLayer.className = "text-layer";
+    slot.shell.appendChild(textLayer);
+
+    const textContent = await page.getTextContent();
+    if (gen !== renderGen) return;
+    const q = document.getElementById("findInput").value.trim().toLowerCase();
+    for (const item of textContent.items) {
+      if (!item.str) continue;
+      const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+      const fontH = Math.hypot(tx[2], tx[3]) || (12 * scale);
+      const span = document.createElement("span");
+      span.textContent = item.str;
+      span.style.left = tx[4] + "px";
+      span.style.top = (tx[5] - fontH) + "px";
+      span.style.fontSize = fontH + "px";
+      span.style.fontFamily = item.fontName || "sans-serif";
+      if (q && item.str.toLowerCase().includes(q)) {
+        span.classList.add("pdf-hit");
+      }
+      textLayer.appendChild(span);
+    }
+
+    slot.renderedGen = gen;
+  } finally {
+    slot.rendering = false;
+  }
+}
+
+function scrollToPage(p) {
+  p = Math.max(1, Math.min(numPages, p));
+  currentPage = p;
+  document.getElementById("pageInput").value = String(p);
+  const slot = pageSlots[p - 1];
+  if (slot) slot.shell.scrollIntoView({ behavior: "smooth", block: "start" });
+  highlightThumb(p);
+}
+
+function highlightThumb(p) {
+  document.querySelectorAll(".thumb-item.active").forEach((n) => n.classList.remove("active"));
+  const el = document.querySelector('.thumb-item[data-page="' + p + '"]');
+  if (el) el.classList.add("active");
+}
+
+async function renderSidebar() {
+  const body = document.getElementById("sideBody");
+  body.innerHTML = "";
+  if (!pdfDoc) return;
+  if (sideTab === "thumbs") {
+    const limit = Math.min(numPages, 200);
+    for (let i = 1; i <= limit; i++) {
+      const item = document.createElement("div");
+      item.className = "thumb-item" + (i === currentPage ? " active" : "");
+      item.dataset.page = String(i);
+      const c = document.createElement("canvas");
+      const lbl = document.createElement("div");
+      lbl.className = "thumb-lbl mono";
+      lbl.textContent = String(i);
+      item.appendChild(c);
+      item.appendChild(lbl);
+      item.onclick = () => scrollToPage(i);
+      body.appendChild(item);
+
+      // Render thumbnail asynchronously
+      (async (pn, canvas) => {
+        const page = await pdfDoc.getPage(pn);
+        const vp = page.getViewport({ scale: 0.24 });
+        canvas.width = Math.max(1, Math.floor(vp.width));
+        canvas.height = Math.max(1, Math.floor(vp.height));
+        await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+      })(i, c);
+    }
+  } else {
+    const outline = await pdfDoc.getOutline();
+    if (!outline || !outline.length) {
+      body.innerHTML = '<div style="padding:10px;color:var(--text-muted);font-size:12px">' + window.sonar.t("noOutline") + '</div>';
+      return;
+    }
+    async function walk(items, depth) {
+      for (const it of items) {
+        const a = document.createElement("a");
+        a.className = "outline-item";
+        a.style.paddingLeft = (8 + depth * 12) + "px";
+        a.textContent = it.title || "(Untitled)";
+        a.title = it.title || "";
+        a.onclick = async () => {
+          try {
+            let dest = it.dest;
+            if (typeof dest === "string") dest = await pdfDoc.getDestination(dest);
+            if (Array.isArray(dest) && dest[0]) {
+              const idx = await pdfDoc.getPageIndex(dest[0]);
+              scrollToPage(idx + 1);
+            }
+          } catch (_) {}
+        };
+        body.appendChild(a);
+        if (it.items && it.items.length) await walk(it.items, depth + 1);
+      }
+    }
+    await walk(outline, 0);
+  }
+}
+
+async function runSearch(query) {
+  searchMatches = [];
+  curSearchIdx = -1;
+  const q = query.trim().toLowerCase();
+  const cnt = document.getElementById("findCnt");
+  document.querySelectorAll(".text-layer span.pdf-hit").forEach((s) => s.classList.remove("pdf-hit", "cur"));
+  if (!q || !pdfDoc) { cnt.textContent = ""; return; }
+
+  for (let i = 1; i <= numPages; i++) {
+    let text = pageTextCache.get(i);
+    if (text == null) {
+      const page = await pdfDoc.getPage(i);
+      const tc = await page.getTextContent();
+      text = tc.items.map((it) => it.str).join(" ").toLowerCase();
+      pageTextCache.set(i, text);
+    }
+    if (text.includes(q)) {
+      searchMatches.push(i);
+    }
+    // Highlight already-rendered pages immediately
+    const slot = pageSlots[i - 1];
+    if (slot) {
+      slot.shell.querySelectorAll(".text-layer span").forEach((sp) => {
+        if (sp.textContent.toLowerCase().includes(q)) sp.classList.add("pdf-hit");
+      });
+    }
+  }
+  if (!searchMatches.length) {
+    cnt.textContent = "0/0";
+    return;
+  }
+  curSearchIdx = 0;
+  jumpSearch(0);
+}
+
+function jumpSearch(delta) {
+  if (!searchMatches.length) return;
+  curSearchIdx = (curSearchIdx + delta + searchMatches.length) % searchMatches.length;
+  const pn = searchMatches[curSearchIdx];
+  document.getElementById("findCnt").textContent = (curSearchIdx + 1) + "/" + searchMatches.length;
+  scrollToPage(pn);
+}
+
+// Track current visible page on scroll
+document.getElementById("viewport").addEventListener("scroll", () => {
+  const vp = document.getElementById("viewport");
+  const mid = vp.scrollTop + vp.clientHeight * 0.35;
+  for (const s of pageSlots) {
+    if (s.shell.offsetTop + s.shell.offsetHeight >= mid) {
+      if (currentPage !== s.pageNum) {
+        currentPage = s.pageNum;
+        document.getElementById("pageInput").value = String(currentPage);
+        highlightThumb(currentPage);
+      }
+      break;
+    }
+  }
+}, { passive: true });
+
+document.getElementById("sideBtn").onclick = () => {
+  sideOpen = !sideOpen;
+  document.getElementById("side").classList.toggle("open", sideOpen);
+  document.getElementById("sideBtn").classList.toggle("active", sideOpen);
+  if (sideOpen) renderSidebar();
+};
+document.getElementById("tabThumbs").onclick = () => {
+  sideTab = "thumbs";
+  document.getElementById("tabThumbs").classList.add("active");
+  document.getElementById("tabOutline").classList.remove("active");
+  renderSidebar();
+};
+document.getElementById("tabOutline").onclick = () => {
+  sideTab = "outline";
+  document.getElementById("tabOutline").classList.add("active");
+  document.getElementById("tabThumbs").classList.remove("active");
+  renderSidebar();
+};
+document.getElementById("prevBtn").onclick = () => scrollToPage(currentPage - 1);
+document.getElementById("nextBtn").onclick = () => scrollToPage(currentPage + 1);
+document.getElementById("pageInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    const n = parseInt(e.target.value, 10);
+    if (!isNaN(n)) scrollToPage(n);
+  }
+});
+document.getElementById("zoomOut").onclick = async () => {
+  fitMode = "custom";
+  scale = Math.max(0.4, scale / 1.2);
+  document.getElementById("zoomLbl").textContent = Math.round(scale * 100) + "%";
+  await buildPageSlots();
+};
+document.getElementById("zoomIn").onclick = async () => {
+  fitMode = "custom";
+  scale = Math.min(3.5, scale * 1.2);
+  document.getElementById("zoomLbl").textContent = Math.round(scale * 100) + "%";
+  await buildPageSlots();
+};
+document.getElementById("fitWBtn").onclick = async () => { fitMode = "width"; await computeAutoScale(); await buildPageSlots(); };
+document.getElementById("fitPBtn").onclick = async () => { fitMode = "page"; await computeAutoScale(); await buildPageSlots(); };
+document.getElementById("invertBtn").onclick = (e) => {
+  const on = document.getElementById("viewport").classList.toggle("dark-invert");
+  e.target.classList.toggle("active", on);
+};
+
+let findTimer = null;
+document.getElementById("findInput").addEventListener("input", (e) => {
+  clearTimeout(findTimer);
+  findTimer = setTimeout(() => runSearch(e.target.value), 220);
+});
+document.getElementById("findInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); jumpSearch(e.shiftKey ? -1 : 1); }
+});
+document.getElementById("findPrev").onclick = () => jumpSearch(-1);
+document.getElementById("findNext").onclick = () => jumpSearch(1);
+
+window.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+    e.preventDefault();
+    const f = document.getElementById("findInput");
+    f.focus(); f.select();
+  }
+});
+
+window.sonar.onLangChange(updateLabels);
+
 (async () => {
   await window.sonar.getMeta();
-  document.getElementById("pdf").src = window.sonar.streamURL();
-})();
+  updateLabels();
+  const loadingTask = pdfjsLib.getDocument({
+    url: window.sonar.streamURL(),
+    cMapUrl: "/shared/vendor/pdfjs/cmaps/",
+    cMapPacked: true,
+    disableRange: false,
+    disableStream: false,
+  });
+  pdfDoc = await loadingTask.promise;
+  numPages = pdfDoc.numPages;
+  document.getElementById("pageTotal").textContent = "/ " + numPages;
+  await computeAutoScale();
+  await buildPageSlots();
+})().catch((err) => {
+  document.getElementById("viewport").innerHTML = '<div class="sonar-card"><div class="sonar-card-title">PDF Error</div><div class="sonar-card-desc">' + err.message + '</div></div>';
+});
 </script>
 </body>
 </html>

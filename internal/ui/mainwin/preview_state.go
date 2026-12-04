@@ -56,6 +56,7 @@ type PreviewTab struct {
 	Pinned             bool // false = ephemeral italic preview tab; true = pinned permanent tab
 	Plan               preview.Plan
 	EditMode           bool
+	ShowInspector      bool
 	ImageZoomWebView   bool
 	DirSummary         string
 	NativeTextBody     string
@@ -112,6 +113,9 @@ func (pt *PreviewTab) isRasterImage() bool {
 
 func (pt *PreviewTab) needsWebView() bool {
 	if pt == nil {
+		return false
+	}
+	if pt.ShowInspector {
 		return false
 	}
 	if pt.isRasterImage() && !pt.ImageZoomWebView {
@@ -470,6 +474,7 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 	pt.HostID = ent.HostID
 	pt.Path = filepath.Clean(ent.Path)
 	pt.EditMode = false
+	pt.ShowInspector = false
 	pt.ImageZoomWebView = false
 	pt.DirSummary = ""
 	pt.NativeTextBody = ""
@@ -838,36 +843,69 @@ func (a *App) destroyAllPreviewWebViews() {
 	}
 }
 
+func replaceURLQueryParam(rawURL, key, val string) string {
+	if rawURL == "" {
+		return rawURL
+	}
+	prefix := key + "="
+	idx := strings.Index(rawURL, "?"+prefix)
+	if idx < 0 {
+		idx = strings.Index(rawURL, "&"+prefix)
+	}
+	if idx < 0 {
+		sep := "?"
+		if strings.Contains(rawURL, "?") {
+			sep = "&"
+		}
+		return rawURL + sep + prefix + val
+	}
+	start := idx + 1 + len(prefix)
+	end := strings.IndexByte(rawURL[start:], '&')
+	if end < 0 {
+		return rawURL[:start] + val
+	}
+	return rawURL[:start] + val + rawURL[start+end:]
+}
+
 func (a *App) refreshAllPreviewThemes() {
-	visible := make(map[uint64]bool)
-	if cur := a.curTab(); cur != nil && cur.PreviewRoot != nil {
-		cur.PreviewRoot.walkPanes(func(pp *PreviewPane) {
-			if act := pp.activeTab(); act != nil {
-				visible[act.ID] = true
-			}
-		})
+	themeName := a.palette.Name
+	if themeName != "light" {
+		themeName = "dark"
 	}
 	for _, dirTab := range a.tabs {
 		if dirTab == nil || dirTab.PreviewRoot == nil {
 			continue
 		}
 		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
-			if pt.Plan.Entry.Path != "" && !pt.Plan.Entry.IsDir {
-				wasEdit := pt.EditMode
-				plan := a.eng.Preview.Resolve(pt.Plan.Entry)
-				pt.Plan = plan
-				pt.EditMode = wasEdit && plan.Editable
-				if pt.EditMode {
-					a.eng.Preview.SetEditEnabledForToken(pt.Plan.Token, true)
-				}
+			if pt.Plan.URL != "" {
+				pt.Plan.URL = replaceURLQueryParam(pt.Plan.URL, "theme", themeName)
 			}
 			if pt.WV != nil && !pt.WV.IsDestroyed() {
 				_ = pt.WV.SetBackgroundColor(a.palette.CanvasHex)
-				pt.LoadedURL = ""
-				if visible[pt.ID] && pt.needsWebView() && pt.Plan.URL != "" {
-					pt.LoadedURL = pt.Plan.URL
-					_ = pt.WV.Page().LoadURL(pt.Plan.URL)
-				}
+				pt.LoadedURL = pt.Plan.URL
+				_, _ = pt.WV.Page().Eval(`window.sonarSetTheme && window.sonarSetTheme("` + themeName + `")`)
+			}
+		})
+	}
+}
+
+func (a *App) refreshAllPreviewLanguages() {
+	lang := a.tr.Lang()
+	for _, dirTab := range a.tabs {
+		if dirTab == nil || dirTab.PreviewRoot == nil {
+			continue
+		}
+		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+			if pt.Plan.Entry.IsDir && pt.Path != "" {
+				a.loadPreviewTabEntry(pt, pt.Plan.Entry)
+				return
+			}
+			if pt.Plan.URL != "" {
+				pt.Plan.URL = replaceURLQueryParam(pt.Plan.URL, "lang", lang)
+			}
+			if pt.WV != nil && !pt.WV.IsDestroyed() {
+				pt.LoadedURL = pt.Plan.URL
+				_, _ = pt.WV.Page().Eval(`window.sonarSetLang && window.sonarSetLang("` + lang + `")`)
 			}
 		})
 	}

@@ -1,0 +1,16 @@
+{
+  "id": "sonar.json",
+  "name": "JSON",
+  "version": "0.2.0",
+  "entry": "index.html",
+  "priority": 122,
+  "match": {
+    "extensions": [".json", ".jsonc", ".geojson"],
+    "mimePrefixes": ["application/json"]
+  },
+  "capabilities": {
+    "editable": true,
+    "streaming": true
+  },
+  "permissions": ["fs:read-current", "fs:write-current"]
+}

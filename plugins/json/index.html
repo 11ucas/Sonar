@@ -1,0 +1,420 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="/shared/sdk.js"></script>
+<script src="/shared/vendor/hljs/highlight.min.js"></script>
+<style>
+  .wrap { display: flex; flex-direction: column; height: 100vh; }
+  .bar {
+    display: flex; align-items: center; gap: 6px; padding: 6px 12px;
+    border-bottom: 1px solid var(--border-subtle); background: var(--bg-canvas);
+    font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; flex-shrink: 0;
+  }
+  .seg {
+    display: inline-flex; padding: 2px; border-radius: 6px;
+    background: var(--bg-sidebar); border: 1px solid var(--border-subtle); gap: 2px;
+  }
+  .seg button {
+    background: transparent; border: none; color: var(--text-secondary);
+    border-radius: 4px; padding: 3px 9px; font-size: 11.5px; cursor: pointer;
+  }
+  .seg button.active { background: var(--bg-active); color: var(--text-primary); font-weight: 500; }
+  .spacer { flex: 1; }
+  .body { flex: 1; overflow: auto; padding: 12px 16px 28px; font-size: 12.5px; line-height: 1.6; }
+  .node { margin-left: 16px; }
+  .node.root { margin-left: 0; }
+  .row {
+    display: inline-flex; align-items: baseline; gap: 4px; padding: 1px 6px 1px 2px;
+    border-radius: 4px; max-width: 100%;
+  }
+  .row:hover { background: var(--bg-hover); }
+  .row:hover .acts { opacity: 1; }
+  .twisty {
+    display: inline-block; width: 14px; text-align: center; cursor: pointer;
+    color: var(--text-muted); user-select: none; flex-shrink: 0;
+  }
+  .k { color: var(--code-var); }
+  .colon { color: var(--text-muted); margin-right: 3px; }
+  .v-str { color: var(--code-str); word-break: break-word; }
+  .v-num { color: var(--code-num); }
+  .v-bool { color: var(--code-kw); font-weight: 500; }
+  .v-null { color: var(--text-muted); font-style: italic; }
+  .brace { color: var(--text-secondary); cursor: pointer; }
+  .summary { color: var(--text-muted); font-size: 11.5px; cursor: pointer; }
+  .acts {
+    opacity: 0; display: inline-flex; gap: 4px; margin-left: 8px; transition: opacity 0.1s;
+  }
+  .mini-btn {
+    background: var(--bg-active); border: 1px solid var(--border-default); color: var(--text-secondary);
+    border-radius: 4px; padding: 0 5px; font-size: 10.5px; cursor: pointer;
+  }
+  .mini-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
+  .match-row { background: rgba(76, 123, 240, 0.16) !important; }
+  pre.raw { margin: 0; font-size: 12.5px; line-height: 1.62; white-space: pre; tab-size: 2; }
+  textarea.editor {
+    display: none; flex: 1; width: 100%; border: none; outline: none; resize: none;
+    background: var(--bg-canvas); color: var(--text-primary);
+    padding: 14px 18px; font-size: 12.5px; line-height: 1.62; tab-size: 2;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="seg">
+      <button id="treeBtn" class="active">Tree</button>
+      <button id="rawBtn">Raw</button>
+    </div>
+    <input id="filter" class="sonar-input" type="text" placeholder="Filter..." style="width:160px">
+    <button id="expandBtn" class="sonar-btn">Expand All</button>
+    <button id="collapseBtn" class="sonar-btn">Collapse All</button>
+    <button id="fmtBtn" class="sonar-btn" style="display:none">Format</button>
+    <button id="minBtn" class="sonar-btn" style="display:none">Minify</button>
+    <span id="meta" class="mono" style="font-size:11.5px;color:var(--text-muted)"></span>
+    <span class="spacer"></span>
+    <button id="copyBtn" class="sonar-btn">Copy</button>
+    <span id="status" style="font-size:11.5px;color:var(--text-muted)"></span>
+    <button id="saveBtn" class="sonar-btn primary" style="display:none">Save (⌘S)</button>
+  </div>
+  <div id="body" class="body mono">
+    <div class="sonar-skel-stack">
+      <div class="sonar-skel" style="width:45%;height:11px"></div>
+      <div class="sonar-skel" style="width:68%;height:11px;margin-left:18px"></div>
+      <div class="sonar-skel" style="width:54%;height:11px;margin-left:18px"></div>
+      <div class="sonar-skel" style="width:62%;height:11px;margin-left:36px"></div>
+    </div>
+  </div>
+  <textarea id="editor" class="editor mono" spellcheck="false"></textarea>
+</div>
+<script>
+let fileMeta = null;
+let rawText = "";
+let parsedJSON = undefined;
+let parseErr = "";
+let viewMode = "tree"; // "tree" | "raw"
+let editMode = false;
+let minified = false;
+
+function updateLabels() {
+  document.getElementById("treeBtn").textContent = window.sonar.t("treeView");
+  document.getElementById("rawBtn").textContent = window.sonar.t("rawView");
+  document.getElementById("filter").placeholder = window.sonar.t("find");
+  document.getElementById("expandBtn").textContent = window.sonar.t("expandAll");
+  document.getElementById("collapseBtn").textContent = window.sonar.t("collapseAll");
+  document.getElementById("fmtBtn").textContent = window.sonar.t("format");
+  document.getElementById("minBtn").textContent = window.sonar.t("minify");
+  document.getElementById("copyBtn").textContent = window.sonar.t("copy");
+  document.getElementById("saveBtn").textContent = window.sonar.t("save") + " (⌘S)";
+}
+
+function tryParse(text) {
+  parseErr = "";
+  try {
+    parsedJSON = JSON.parse(text);
+    return true;
+  } catch (e) {
+    parsedJSON = undefined;
+    parseErr = e.message;
+    return false;
+  }
+}
+
+function jsonPathJoin(parent, key, isArr) {
+  if (isArr) return parent + "[" + key + "]";
+  if (/^[A-Za-z_$][\w$]*$/.test(key)) return parent + "." + key;
+  return parent + "[" + JSON.stringify(key) + "]";
+}
+
+function renderTree(defaultDepth = 2, filterText = "") {
+  const body = document.getElementById("body");
+  body.innerHTML = "";
+  if (parseErr) {
+    viewMode = "raw";
+    syncToolbar();
+    renderRaw();
+    return;
+  }
+  const needle = filterText.trim().toLowerCase();
+  let nodeBudget = 5000;
+
+  function buildNode(key, val, path, depth, isArrItem) {
+    if (nodeBudget <= 0) return null;
+    nodeBudget--;
+    const isObj = val !== null && typeof val === "object";
+    const isArr = Array.isArray(val);
+    const wrap = document.createElement("div");
+    wrap.className = "node" + (depth === 0 ? " root" : "");
+
+    const row = document.createElement("div");
+    row.className = "row";
+
+    const keyStr = key === null ? "" : (isArrItem ? String(key) : JSON.stringify(key));
+    const valStr = isObj ? "" : JSON.stringify(val);
+    const hit = needle && ((keyStr && keyStr.toLowerCase().includes(needle)) || (!isObj && valStr.toLowerCase().includes(needle)));
+    if (hit) row.classList.add("match-row");
+
+    if (isObj) {
+      const entries = isArr ? val.map((v, i) => [i, v]) : Object.entries(val);
+      const openByDefault = depth < defaultDepth || Boolean(needle);
+      let expanded = openByDefault;
+
+      const twisty = document.createElement("span");
+      twisty.className = "twisty";
+      twisty.textContent = expanded ? "▾" : "▸";
+      row.appendChild(twisty);
+
+      if (key !== null) {
+        const ks = document.createElement("span");
+        ks.className = "k";
+        ks.textContent = isArrItem ? "[" + key + "]" : JSON.stringify(key);
+        row.appendChild(ks);
+        const col = document.createElement("span");
+        col.className = "colon";
+        col.textContent = ":";
+        row.appendChild(col);
+      }
+
+      const openBr = document.createElement("span");
+      openBr.className = "brace";
+      openBr.textContent = isArr ? "[" : "{";
+      row.appendChild(openBr);
+
+      const sum = document.createElement("span");
+      sum.className = "summary";
+      sum.textContent = isArr ? (" " + entries.length + " items ]") : (" " + entries.length + " keys }");
+      sum.style.display = expanded ? "none" : "inline";
+      row.appendChild(sum);
+
+      appendCopyActions(row, path, val);
+      wrap.appendChild(row);
+
+      const children = document.createElement("div");
+      children.style.display = expanded ? "block" : "none";
+      const closeBr = document.createElement("div");
+      closeBr.className = "brace";
+      closeBr.style.paddingLeft = "18px";
+      closeBr.textContent = isArr ? "]" : "}";
+      closeBr.style.display = expanded ? "block" : "none";
+
+      let renderedChildren = false;
+      function ensureChildren() {
+        if (renderedChildren) return;
+        renderedChildren = true;
+        for (const [ck, cv] of entries) {
+          const child = buildNode(ck, cv, jsonPathJoin(path, ck, isArr), depth + 1, isArr);
+          if (child) children.appendChild(child);
+        }
+      }
+      if (expanded) ensureChildren();
+
+      const toggle = () => {
+        expanded = !expanded;
+        if (expanded) ensureChildren();
+        twisty.textContent = expanded ? "▾" : "▸";
+        children.style.display = expanded ? "block" : "none";
+        closeBr.style.display = expanded ? "block" : "none";
+        sum.style.display = expanded ? "none" : "inline";
+      };
+      twisty.onclick = toggle;
+      openBr.onclick = toggle;
+      sum.onclick = toggle;
+
+      wrap.appendChild(children);
+      wrap.appendChild(closeBr);
+    } else {
+      const sp = document.createElement("span");
+      sp.className = "twisty";
+      sp.textContent = " ";
+      row.appendChild(sp);
+
+      if (key !== null) {
+        const ks = document.createElement("span");
+        ks.className = "k";
+        ks.textContent = isArrItem ? "[" + key + "]" : JSON.stringify(key);
+        row.appendChild(ks);
+        const col = document.createElement("span");
+        col.className = "colon";
+        col.textContent = ":";
+        row.appendChild(col);
+      }
+
+      const vs = document.createElement("span");
+      if (val === null) { vs.className = "v-null"; vs.textContent = "null"; }
+      else if (typeof val === "string") { vs.className = "v-str"; vs.textContent = JSON.stringify(val); }
+      else if (typeof val === "number") { vs.className = "v-num"; vs.textContent = String(val); }
+      else if (typeof val === "boolean") { vs.className = "v-bool"; vs.textContent = String(val); }
+      row.appendChild(vs);
+
+      appendCopyActions(row, path, val);
+      wrap.appendChild(row);
+    }
+    return wrap;
+  }
+
+  const rootEl = buildNode(null, parsedJSON, "$", 0, false);
+  if (rootEl) body.appendChild(rootEl);
+}
+
+function appendCopyActions(row, path, val) {
+  const acts = document.createElement("span");
+  acts.className = "acts";
+  const bp = document.createElement("button");
+  bp.className = "mini-btn";
+  bp.textContent = window.sonar.t("copyPath");
+  bp.onclick = async (e) => {
+    e.stopPropagation();
+    await window.sonar.copyText(path);
+    bp.textContent = window.sonar.t("copied");
+    setTimeout(() => { bp.textContent = window.sonar.t("copyPath"); }, 1100);
+  };
+  const bv = document.createElement("button");
+  bv.className = "mini-btn";
+  bv.textContent = window.sonar.t("copyVal");
+  bv.onclick = async (e) => {
+    e.stopPropagation();
+    const s = typeof val === "string" ? val : JSON.stringify(val, null, 2);
+    await window.sonar.copyText(s);
+    bv.textContent = window.sonar.t("copied");
+    setTimeout(() => { bv.textContent = window.sonar.t("copyVal"); }, 1100);
+  };
+  acts.appendChild(bp);
+  acts.appendChild(bv);
+  row.appendChild(acts);
+}
+
+function renderRaw() {
+  const body = document.getElementById("body");
+  let src = rawText;
+  if (!parseErr && parsedJSON !== undefined) {
+    src = minified ? JSON.stringify(parsedJSON) : JSON.stringify(parsedJSON, null, 2);
+  }
+  const pre = document.createElement("pre");
+  pre.className = "raw";
+  const code = document.createElement("code");
+  code.className = "hljs";
+  if (window.hljs && src.length < 1500000) {
+    try {
+      code.innerHTML = hljs.highlight(src, { language: "json", ignoreIllegals: true }).value;
+    } catch { code.textContent = src; }
+  } else {
+    code.textContent = src;
+  }
+  pre.appendChild(code);
+  body.innerHTML = "";
+  body.appendChild(pre);
+}
+
+function syncToolbar() {
+  const isTree = viewMode === "tree" && !editMode;
+  const isRaw = viewMode === "raw" && !editMode;
+  document.getElementById("treeBtn").classList.toggle("active", viewMode === "tree");
+  document.getElementById("rawBtn").classList.toggle("active", viewMode === "raw");
+  document.getElementById("treeBtn").disabled = !!parseErr;
+  document.getElementById("filter").style.display = isTree ? "inline-block" : "none";
+  document.getElementById("expandBtn").style.display = isTree ? "inline-flex" : "none";
+  document.getElementById("collapseBtn").style.display = isTree ? "inline-flex" : "none";
+  document.getElementById("fmtBtn").style.display = (isRaw || editMode) && !parseErr ? "inline-flex" : "none";
+  document.getElementById("minBtn").style.display = (isRaw || editMode) && !parseErr ? "inline-flex" : "none";
+  document.getElementById("saveBtn").style.display = editMode ? "inline-flex" : "none";
+}
+
+function renderCurrent(depth = 2) {
+  syncToolbar();
+  if (editMode) return;
+  if (viewMode === "tree" && !parseErr) renderTree(depth, document.getElementById("filter").value);
+  else renderRaw();
+}
+
+function applyEditMode(enabled) {
+  editMode = !!enabled;
+  if (fileMeta) fileMeta.editEnabled = editMode;
+  const body = document.getElementById("body");
+  const editor = document.getElementById("editor");
+  if (editMode) {
+    editor.value = rawText;
+    body.style.display = "none";
+    editor.style.display = "block";
+    syncToolbar();
+    editor.focus();
+  } else {
+    body.style.display = "block";
+    editor.style.display = "none";
+    renderCurrent(2);
+  }
+}
+
+async function doSave() {
+  const ed = document.getElementById("editor");
+  const st = document.getElementById("status");
+  st.textContent = window.sonar.t("saving");
+  try {
+    const res = await window.sonar.saveText(ed.value, fileMeta.modTimeUnix);
+    rawText = ed.value;
+    if (res.modTimeUnix) fileMeta.modTimeUnix = res.modTimeUnix;
+    tryParse(rawText);
+    st.textContent = parseErr ? (window.sonar.t("saved") + " (invalid JSON)") : window.sonar.t("saved");
+    setTimeout(() => { st.textContent = ""; }, 2200);
+  } catch (e) {
+    st.textContent = window.sonar.t("error") + ": " + e.message;
+  }
+}
+
+window.sonarSetEditMode = applyEditMode;
+window.sonar.onLangChange(() => { updateLabels(); renderCurrent(2); });
+
+document.getElementById("treeBtn").onclick = () => { viewMode = "tree"; renderCurrent(2); };
+document.getElementById("rawBtn").onclick = () => { viewMode = "raw"; renderCurrent(); };
+document.getElementById("expandBtn").onclick = () => renderTree(99, document.getElementById("filter").value);
+document.getElementById("collapseBtn").onclick = () => renderTree(1, document.getElementById("filter").value);
+document.getElementById("fmtBtn").onclick = () => {
+  minified = false;
+  if (editMode && tryParse(document.getElementById("editor").value)) {
+    document.getElementById("editor").value = JSON.stringify(parsedJSON, null, 2);
+  } else renderRaw();
+};
+document.getElementById("minBtn").onclick = () => {
+  minified = true;
+  if (editMode && tryParse(document.getElementById("editor").value)) {
+    document.getElementById("editor").value = JSON.stringify(parsedJSON);
+  } else renderRaw();
+};
+document.getElementById("copyBtn").onclick = async (e) => {
+  const txt = editMode ? document.getElementById("editor").value : (!parseErr && !minified ? JSON.stringify(parsedJSON, null, 2) : rawText);
+  await window.sonar.copyText(txt);
+  e.target.textContent = window.sonar.t("copied");
+  setTimeout(() => { e.target.textContent = window.sonar.t("copy"); }, 1200);
+};
+let fTimer = null;
+document.getElementById("filter").addEventListener("input", (e) => {
+  clearTimeout(fTimer);
+  fTimer = setTimeout(() => renderTree(2, e.target.value), 160);
+});
+document.getElementById("saveBtn").onclick = doSave;
+window.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && editMode) {
+    e.preventDefault(); doSave();
+  }
+});
+
+(async () => {
+  fileMeta = await window.sonar.getMeta();
+  editMode = !!fileMeta.editEnabled;
+  updateLabels();
+  const data = await window.sonar.readText(2 * 1024 * 1024);
+  rawText = data.text || "";
+  const ok = tryParse(rawText);
+  if (!ok) {
+    viewMode = "raw";
+    document.getElementById("meta").textContent = "Raw (" + parseErr + ")";
+  } else {
+    const kind = Array.isArray(parsedJSON) ? ("Array[" + parsedJSON.length + "]") : (parsedJSON && typeof parsedJSON === "object" ? ("Object{" + Object.keys(parsedJSON).length + "}") : typeof parsedJSON);
+    document.getElementById("meta").textContent = kind + " · " + window.sonar.fmtSize(data.totalSize);
+  }
+  applyEditMode(editMode);
+})().catch((err) => {
+  document.getElementById("body").textContent = "Failed to load JSON: " + err.message;
+});
+</script>
+</body>
+</html>

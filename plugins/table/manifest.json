@@ -1,12 +1,12 @@
 {
   "id": "sonar.table",
-  "name": "Table / JSON",
-  "version": "0.1.0",
+  "name": "CSV / TSV",
+  "version": "0.2.0",
   "entry": "index.html",
   "priority": 118,
   "match": {
-    "extensions": [".csv", ".tsv", ".json"],
-    "mimePrefixes": ["text/csv", "application/json"]
+    "extensions": [".csv", ".tsv"],
+    "mimePrefixes": ["text/csv", "text/tab-separated-values"]
   },
   "capabilities": {
     "editable": false,

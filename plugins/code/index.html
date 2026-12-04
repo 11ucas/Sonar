@@ -3,56 +3,77 @@
 <head>
 <meta charset="utf-8">
 <script src="/shared/sdk.js"></script>
+<script src="/shared/vendor/hljs/highlight.min.js"></script>
+<script src="/shared/vendor/hljs/languages/dockerfile.min.js"></script>
+<script src="/shared/vendor/hljs/languages/nginx.min.js"></script>
+<script src="/shared/vendor/hljs/languages/protobuf.min.js"></script>
+<script src="/shared/vendor/hljs/languages/cmake.min.js"></script>
+<script src="/shared/vendor/hljs/languages/powershell.min.js"></script>
+<script src="/shared/vendor/hljs/languages/dart.min.js"></script>
+<script src="/shared/vendor/hljs/languages/scala.min.js"></script>
+<script src="/shared/vendor/hljs/languages/elixir.min.js"></script>
+<script src="/shared/vendor/hljs/languages/nix.min.js"></script>
+<script src="/shared/vendor/hljs/languages/gradle.min.js"></script>
+<script src="/shared/vendor/hljs/languages/groovy.min.js"></script>
 <style>
   .wrap { display: flex; flex-direction: column; height: 100vh; }
   .bar {
-    display: flex; align-items: center; gap: 8px; padding: 6px 12px;
+    display: flex; align-items: center; gap: 6px; padding: 6px 12px;
     border-bottom: 1px solid var(--border-subtle); background: var(--bg-canvas);
-    font-size: 12px; color: var(--text-secondary);
+    font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; flex-shrink: 0;
   }
-  .bar input {
-    background: var(--bg-input); border: 1px solid var(--border-default); color: var(--text-primary);
-    border-radius: 5px; padding: 3px 8px; font-size: 12px; outline: none; width: 170px;
-  }
-  .bar input:focus { border-color: var(--border-strong); }
-  .btn {
-    background: var(--bg-active); color: var(--text-primary); border: 1px solid var(--border-default);
-    border-radius: 5px; padding: 3px 10px; font-size: 12px; cursor: pointer;
-  }
-  .btn:hover { border-color: var(--border-strong); }
-  .btn.primary { background: var(--text-primary); color: var(--bg-canvas); border-color: transparent; font-weight: 500; }
+  .find-box { display: flex; align-items: center; gap: 4px; }
+  .find-box input { width: 170px; }
+  .match-cnt { font-size: 11px; color: var(--text-muted); min-width: 44px; text-align: center; }
   .spacer { flex: 1; }
-  .status { color: var(--text-muted); font-size: 11px; }
-  .viewer {
-    flex: 1; overflow: auto; padding: 12px 0; font-size: 12.5px; line-height: 1.65;
+  .status { color: var(--text-muted); font-size: 11.5px; }
+  .banner {
+    display: none; align-items: center; gap: 10px; padding: 6px 14px;
+    background: var(--bg-sidebar); border-bottom: 1px solid var(--border-subtle);
+    font-size: 12px; color: var(--text-secondary); flex-shrink: 0;
   }
-  .line { display: flex; padding: 0 14px; }
+  .viewer {
+    flex: 1; overflow: auto; padding: 10px 0 24px; font-size: 12.5px; line-height: 1.62;
+  }
+  .line { display: flex; padding: 0 14px 0 8px; }
   .line:hover { background: var(--bg-hover); }
+  .line.hit-active { background: rgba(76, 123, 240, 0.14); }
   .ln {
-    width: 44px; flex-shrink: 0; text-align: right; padding-right: 16px;
+    min-width: 48px; flex-shrink: 0; text-align: right; padding-right: 14px;
     color: var(--text-muted); user-select: none; font-variant-numeric: tabular-nums;
   }
-  .code { white-space: pre; tab-size: 4; color: var(--text-primary); }
-  .kw { color: var(--code-kw); }
-  .str { color: var(--code-str); }
-  .num { color: var(--code-num); }
-  .com { color: var(--code-com); font-style: italic; }
-  mark { background: rgba(255,255,255,0.22); color: inherit; border-radius: 2px; padding: 0 1px; }
+  .code { white-space: pre; tab-size: 4; color: var(--text-primary); flex: 1; min-width: 0; }
+  .viewer.wrapped .code { white-space: pre-wrap; word-break: break-word; }
+  mark.find-hit { background: rgba(212, 167, 44, 0.35); color: inherit; border-radius: 2px; padding: 0 1px; }
+  mark.find-hit.cur { background: var(--accent-info); color: #fff; }
   textarea.editor {
     display: none; flex: 1; width: 100%; border: none; outline: none; resize: none;
     background: var(--bg-canvas); color: var(--text-primary);
-    padding: 14px 18px; font-size: 12.5px; line-height: 1.65; tab-size: 4;
+    padding: 14px 18px; font-size: 12.5px; line-height: 1.62; tab-size: 4;
   }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="bar">
-    <input id="find" type="text" placeholder="Find in file...">
+    <div class="find-box">
+      <input id="find" class="sonar-input" type="text" placeholder="Find in file...">
+      <span id="matchCnt" class="match-cnt mono"></span>
+      <button id="prevMatch" class="sonar-btn" style="padding:3px 7px" title="Previous">↑</button>
+      <button id="nextMatch" class="sonar-btn" style="padding:3px 7px" title="Next">↓</button>
+    </div>
+    <span id="langBadge" class="sonar-badge mono" style="display:none"></span>
+    <span id="encBadge" class="sonar-badge mono" style="display:none"></span>
     <span id="meta" class="status mono"></span>
     <span class="spacer"></span>
+    <button id="wrapBtn" class="sonar-btn">Wrap</button>
+    <button id="copyBtn" class="sonar-btn">Copy</button>
     <span id="saveState" class="status"></span>
-    <button id="saveBtn" class="btn primary" style="display:none">Save (⌘S)</button>
+    <button id="saveBtn" class="sonar-btn primary" style="display:none">Save (⌘S)</button>
+  </div>
+  <div id="banner" class="banner">
+    <span id="bannerMsg"></span>
+    <button id="loadMoreBtn" class="sonar-btn" style="display:none">Load more</button>
   </div>
   <div id="viewer" class="viewer mono">
     <div class="sonar-skel-stack">
@@ -61,9 +82,6 @@
       <div class="sonar-skel-row"><div class="sonar-skel" style="width:24px;height:10px"></div><div class="sonar-skel" style="width:52%;height:10px;margin-left:16px"></div></div>
       <div class="sonar-skel-row"><div class="sonar-skel" style="width:24px;height:10px"></div><div class="sonar-skel" style="width:70%;height:10px;margin-left:16px"></div></div>
       <div class="sonar-skel-row"><div class="sonar-skel" style="width:24px;height:10px"></div><div class="sonar-skel" style="width:48%;height:10px;margin-left:32px"></div></div>
-      <div class="sonar-skel-row"><div class="sonar-skel" style="width:24px;height:10px"></div><div class="sonar-skel" style="width:58%;height:10px;margin-left:16px"></div></div>
-      <div class="sonar-skel-row"><div class="sonar-skel" style="width:24px;height:10px"></div><div class="sonar-skel" style="width:32%;height:10px"></div></div>
-      <div class="sonar-skel-row"><div class="sonar-skel" style="width:24px;height:10px"></div><div class="sonar-skel" style="width:62%;height:10px;margin-left:16px"></div></div>
     </div>
   </div>
   <textarea id="editor" class="editor mono" spellcheck="false"></textarea>
@@ -71,51 +89,211 @@
 <script>
 let fileMeta = null;
 let rawText = "";
-const KW = /\b(package|import|func|type|struct|interface|return|if|else|for|range|switch|case|default|defer|go|select|var|const|map|chan|nil|true|false|fn|let|mut|pub|impl|match|async|await|class|export|from|def|elif|pass|with|try|except|SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|CREATE|TABLE)\b/g;
+let highlightedLines = [];
+let detectedLang = "";
+let isBinary = false;
+let editMode = false;
+let currentMaxBytes = 512 * 1024;
+let matchMarks = [];
+let curMatchIdx = -1;
+
+const EXT_LANG = {
+  ".go": "go", ".rs": "rust", ".ts": "typescript", ".tsx": "typescript",
+  ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript",
+  ".py": "python", ".pyi": "python", ".rb": "ruby", ".java": "java",
+  ".kt": "kotlin", ".kts": "kotlin", ".c": "c", ".h": "c",
+  ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".hpp": "cpp", ".hh": "cpp",
+  ".cs": "csharp", ".swift": "swift", ".m": "objectivec", ".mm": "objectivec",
+  ".php": "php", ".lua": "lua", ".r": "r", ".pl": "perl", ".pm": "perl",
+  ".dart": "dart", ".scala": "scala", ".ex": "elixir", ".exs": "elixir",
+  ".sh": "bash", ".bash": "bash", ".zsh": "bash", ".fish": "bash",
+  ".ps1": "powershell", ".sql": "sql", ".graphql": "graphql", ".gql": "graphql",
+  ".proto": "protobuf", ".nix": "nix", ".cmake": "cmake", ".gradle": "gradle", ".groovy": "groovy",
+  ".yaml": "yaml", ".yml": "yaml", ".toml": "ini", ".ini": "ini", ".conf": "nginx", ".cfg": "ini",
+  ".css": "css", ".scss": "scss", ".less": "less",
+  ".html": "xml", ".htm": "xml", ".xml": "xml", ".xsl": "xml", ".plist": "xml", ".vue": "xml", ".svelte": "xml",
+  ".json": "json", ".diff": "diff", ".patch": "diff", ".md": "markdown",
+  ".txt": "plaintext", ".log": "plaintext"
+};
+
+const FILE_LANG = {
+  "dockerfile": "dockerfile", "containerfile": "dockerfile",
+  "makefile": "makefile", "gnumakefile": "makefile",
+  "cmakelists.txt": "cmake", "cargo.toml": "ini", "go.mod": "plaintext"
+};
+
+function updateLabels() {
+  document.getElementById("find").placeholder = window.sonar.t("find");
+  document.getElementById("wrapBtn").textContent = window.sonar.t("wrap");
+  if (!document.getElementById("copyBtn").dataset.copied) {
+    document.getElementById("copyBtn").textContent = window.sonar.t("copy");
+  }
+  document.getElementById("saveBtn").textContent = window.sonar.t("save") + " (⌘S)";
+  document.getElementById("loadMoreBtn").textContent = window.sonar.t("loadMore");
+  updateMetaLine();
+}
+
+function updateMetaLine() {
+  const lines = rawText ? rawText.split("\n").length : 0;
+  document.getElementById("meta").textContent = lines + " " + window.sonar.t("lines");
+}
 
 function esc(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function highlightLine(line, needle) {
-  let out = esc(line);
-  if (/^\s*(\/\/|#|--)/.test(line)) {
-    out = '<span class="com">' + out + '</span>';
-  } else {
-    out = out.replace(/("([^"\\]|\\.)*"|'([^'\\]|\\.)*'|`[^`]*`)/g, '<span class="str">$1</span>');
-    out = out.replace(KW, '<span class="kw">$1</span>');
-    out = out.replace(/\b(\d+(\.\d+)?)\b/g, '<span class="num">$1</span>');
-  }
-  if (needle) {
-    const safe = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    out = out.replace(new RegExp("(" + safe + ")", "gi"), "<mark>$1</mark>");
+// Splits highlight.js HTML by newline while keeping open <span ...> tags balanced across lines.
+function splitHighlightedHTML(html) {
+  const rawLines = html.split("\n");
+  const out = [];
+  const stack = [];
+  const tagRe = /<\/?span[^>]*>/g;
+  for (const line of rawLines) {
+    const prefix = stack.join("");
+    tagRe.lastIndex = 0;
+    let m;
+    while ((m = tagRe.exec(line)) !== null) {
+      if (m[0].startsWith("</")) {
+        stack.pop();
+      } else {
+        stack.push(m[0]);
+      }
+    }
+    const suffix = "</span>".repeat(stack.length);
+    out.push(prefix + line + suffix);
   }
   return out;
 }
 
+function computeHighlight() {
+  if (isBinary || !window.hljs) {
+    detectedLang = isBinary ? "hex" : "plaintext";
+    highlightedLines = rawText.split("\n").map(esc);
+    return;
+  }
+  const nameLower = (fileMeta?.name || "").toLowerCase();
+  const extLower = (fileMeta?.ext || "").toLowerCase();
+  let lang = FILE_LANG[nameLower] || EXT_LANG[extLower] || "";
+  // Skip expensive highlight.js on very large (>1.5MB) files to stay silky fast.
+  if (rawText.length > 1500000) {
+    detectedLang = lang || "plaintext";
+    highlightedLines = rawText.split("\n").map(esc);
+    return;
+  }
+  try {
+    let res;
+    if (lang && hljs.getLanguage(lang)) {
+      res = hljs.highlight(rawText, { language: lang, ignoreIllegals: true });
+      detectedLang = lang;
+    } else if (extLower === ".txt" || extLower === ".log") {
+      detectedLang = "plaintext";
+      highlightedLines = rawText.split("\n").map(esc);
+      return;
+    } else {
+      res = hljs.highlightAuto(rawText.slice(0, 65536));
+      if (res.language && hljs.getLanguage(res.language) && rawText.length > 65536) {
+        res = hljs.highlight(rawText, { language: res.language, ignoreIllegals: true });
+      }
+      detectedLang = res.language || "plaintext";
+    }
+    highlightedLines = splitHighlightedHTML(res.value);
+  } catch (_) {
+    detectedLang = "plaintext";
+    highlightedLines = rawText.split("\n").map(esc);
+  }
+}
+
 function renderLines(needle = "") {
   const viewer = document.getElementById("viewer");
-  const lines = rawText.split("\n");
   const frag = document.createDocumentFragment();
-  for (let i = 0; i < lines.length; i++) {
+  const q = needle.trim();
+  let regex = null;
+  if (q) {
+    const safe = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    regex = new RegExp(safe, "gi");
+  }
+
+  for (let i = 0; i < highlightedLines.length; i++) {
     const row = document.createElement("div");
     row.className = "line";
-    row.innerHTML = '<span class="ln">' + (i + 1) + '</span><span class="code">' + highlightLine(lines[i], needle) + '</span>';
+    const ln = document.createElement("span");
+    ln.className = "ln";
+    ln.textContent = String(i + 1);
+    const code = document.createElement("span");
+    code.className = "code";
+    code.innerHTML = highlightedLines[i] || " ";
+    if (regex) {
+      highlightTextNodes(code, regex);
+    }
+    row.appendChild(ln);
+    row.appendChild(code);
     frag.appendChild(row);
   }
   viewer.innerHTML = "";
   viewer.appendChild(frag);
+
+  matchMarks = Array.from(viewer.querySelectorAll("mark.find-hit"));
+  curMatchIdx = matchMarks.length > 0 ? 0 : -1;
+  updateMatchHighlight(false);
+}
+
+function highlightTextNodes(root, regex) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  let n;
+  while ((n = walker.nextNode())) nodes.push(n);
+  for (const node of nodes) {
+    const val = node.nodeValue;
+    regex.lastIndex = 0;
+    if (!regex.test(val)) continue;
+    regex.lastIndex = 0;
+    const frag = document.createDocumentFragment();
+    let last = 0, m;
+    while ((m = regex.exec(val)) !== null) {
+      if (m.index > last) frag.appendChild(document.createTextNode(val.slice(last, m.index)));
+      const mk = document.createElement("mark");
+      mk.className = "find-hit";
+      mk.textContent = m[0];
+      frag.appendChild(mk);
+      last = m.index + m[0].length;
+      if (m[0].length === 0) break;
+    }
+    if (last < val.length) frag.appendChild(document.createTextNode(val.slice(last)));
+    node.parentNode.replaceChild(frag, node);
+  }
+}
+
+function updateMatchHighlight(scroll = true) {
+  const cnt = document.getElementById("matchCnt");
+  const q = document.getElementById("find").value.trim();
+  document.querySelectorAll("mark.find-hit.cur").forEach((m) => m.classList.remove("cur"));
+  document.querySelectorAll(".line.hit-active").forEach((l) => l.classList.remove("hit-active"));
+  if (!q) { cnt.textContent = ""; return; }
+  if (!matchMarks.length) { cnt.textContent = "0/0"; return; }
+  const cur = matchMarks[curMatchIdx];
+  cur.classList.add("cur");
+  cur.closest(".line")?.classList.add("hit-active");
+  cnt.textContent = (curMatchIdx + 1) + "/" + matchMarks.length;
+  if (scroll) cur.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function jumpMatch(delta) {
+  if (!matchMarks.length) return;
+  curMatchIdx = (curMatchIdx + delta + matchMarks.length) % matchMarks.length;
+  updateMatchHighlight(true);
 }
 
 function applyEditMode(enabled) {
+  editMode = !!enabled && !isBinary;
+  if (fileMeta) fileMeta.editEnabled = editMode;
   const viewer = document.getElementById("viewer");
   const editor = document.getElementById("editor");
   const saveBtn = document.getElementById("saveBtn");
-  if (enabled) {
+  if (editMode) {
     editor.value = rawText;
     viewer.style.display = "none";
     editor.style.display = "block";
-    saveBtn.style.display = "inline-block";
+    saveBtn.style.display = "inline-flex";
     editor.focus();
   } else {
     viewer.style.display = "block";
@@ -129,39 +307,103 @@ async function doSave() {
   if (!fileMeta) return;
   const saveState = document.getElementById("saveState");
   const editor = document.getElementById("editor");
-  saveState.textContent = "Saving...";
+  saveState.textContent = window.sonar.t("saving");
   try {
     const res = await window.sonar.saveText(editor.value, fileMeta.modTimeUnix);
     rawText = editor.value;
     if (res.modTimeUnix) fileMeta.modTimeUnix = res.modTimeUnix;
-    saveState.textContent = "Saved";
+    computeHighlight();
+    updateMetaLine();
+    saveState.textContent = window.sonar.t("saved");
     setTimeout(() => { saveState.textContent = ""; }, 2000);
   } catch (err) {
-    saveState.textContent = "Error: " + err.message;
+    saveState.textContent = window.sonar.t("error") + ": " + err.message;
   }
+}
+
+async function loadContent(maxBytes) {
+  const data = await window.sonar.readText(maxBytes);
+  rawText = data.text || "";
+  isBinary = !!data.isBinary;
+  computeHighlight();
+
+  const langBadge = document.getElementById("langBadge");
+  if (detectedLang && detectedLang !== "plaintext") {
+    langBadge.textContent = detectedLang;
+    langBadge.style.display = "inline-flex";
+  } else {
+    langBadge.style.display = "none";
+  }
+  const encBadge = document.getElementById("encBadge");
+  if (data.encoding) {
+    encBadge.textContent = data.encoding;
+    encBadge.style.display = "inline-flex";
+  }
+
+  const banner = document.getElementById("banner");
+  const bannerMsg = document.getElementById("bannerMsg");
+  const loadMoreBtn = document.getElementById("loadMoreBtn");
+  if (isBinary) {
+    banner.style.display = "flex";
+    bannerMsg.textContent = window.sonar.t("binaryFile");
+    loadMoreBtn.style.display = "none";
+  } else if (data.truncated) {
+    banner.style.display = "flex";
+    bannerMsg.textContent = window.sonar.t("truncated") + ": " + window.sonar.fmtSize(data.loadedBytes) + " / " + window.sonar.fmtSize(data.totalSize);
+    loadMoreBtn.style.display = data.canLoadMore ? "inline-flex" : "none";
+  } else {
+    banner.style.display = "none";
+  }
+
+  updateMetaLine();
+  applyEditMode(editMode);
 }
 
 window.sonarSetEditMode = applyEditMode;
+window.sonar.onLangChange(updateLabels);
 
-async function init() {
-  fileMeta = await window.sonar.getMeta();
-  const data = await window.sonar.readText(512 * 1024);
-  rawText = data.text;
-  const lines = rawText.split("\n").length;
-  document.getElementById("meta").textContent = lines + " lines" + (data.truncated ? " (truncated at 512KB)" : "");
-  applyEditMode(!!fileMeta.editEnabled);
-}
+let findTimer = null;
+document.getElementById("find").addEventListener("input", (e) => {
+  clearTimeout(findTimer);
+  findTimer = setTimeout(() => renderLines(e.target.value), 120);
+});
+document.getElementById("find").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); jumpMatch(e.shiftKey ? -1 : 1); }
+});
+document.getElementById("prevMatch").onclick = () => jumpMatch(-1);
+document.getElementById("nextMatch").onclick = () => jumpMatch(1);
+document.getElementById("wrapBtn").onclick = (e) => {
+  const on = document.getElementById("viewer").classList.toggle("wrapped");
+  e.target.classList.toggle("active", on);
+};
+document.getElementById("copyBtn").onclick = async (e) => {
+  await window.sonar.copyText(rawText);
+  e.target.dataset.copied = "1";
+  e.target.textContent = window.sonar.t("copied");
+  setTimeout(() => { delete e.target.dataset.copied; e.target.textContent = window.sonar.t("copy"); }, 1400);
+};
+document.getElementById("loadMoreBtn").onclick = async () => {
+  currentMaxBytes = Math.min(16 * 1024 * 1024, currentMaxBytes * 4);
+  await loadContent(currentMaxBytes);
+};
+document.getElementById("saveBtn").onclick = doSave;
 
-document.getElementById("find").addEventListener("input", (e) => renderLines(e.target.value));
-document.getElementById("saveBtn").addEventListener("click", doSave);
 window.addEventListener("keydown", (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && fileMeta && fileMeta.editEnabled) {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && editMode) {
+    e.preventDefault(); doSave();
+  } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !editMode) {
     e.preventDefault();
-    doSave();
+    const f = document.getElementById("find");
+    f.focus(); f.select();
   }
 });
 
-init().catch((err) => {
+(async () => {
+  fileMeta = await window.sonar.getMeta();
+  editMode = !!fileMeta.editEnabled;
+  updateLabels();
+  await loadContent(currentMaxBytes);
+})().catch((err) => {
   document.getElementById("viewer").textContent = "Failed to load preview: " + err.message;
 });
 </script>

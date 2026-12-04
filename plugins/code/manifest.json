@@ -1,18 +1,28 @@
 {
   "id": "sonar.code",
   "name": "Code",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "entry": "index.html",
   "priority": 100,
   "match": {
     "extensions": [
       ".go", ".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
-      ".py", ".rb", ".java", ".kt", ".c", ".h", ".cpp", ".hpp",
-      ".sh", ".zsh", ".bash", ".sql", ".yaml", ".yml", ".toml",
-      ".ini", ".conf", ".env", ".txt", ".log", ".css", ".scss",
-      ".html", ".xml", ".mod", ".sum", ".gitignore", ".dockerignore"
+      ".py", ".pyi", ".rb", ".java", ".kt", ".kts", ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hh",
+      ".cs", ".swift", ".m", ".mm", ".php", ".lua", ".r", ".pl", ".pm", ".dart", ".scala", ".ex", ".exs",
+      ".sh", ".zsh", ".bash", ".fish", ".ps1", ".bat", ".cmd",
+      ".sql", ".graphql", ".gql", ".proto", ".nix", ".cmake", ".gradle", ".groovy",
+      ".yaml", ".yml", ".toml", ".ini", ".conf", ".cfg", ".properties", ".env",
+      ".txt", ".log", ".diff", ".patch",
+      ".css", ".scss", ".sass", ".less", ".html", ".htm", ".xml", ".xsl", ".plist", ".vue", ".svelte",
+      ".mod", ".sum", ".work", ".gitignore", ".dockerignore", ".editorconfig", ".npmrc", ".eslintrc", ".prettierrc"
     ],
-    "filenames": ["Makefile", "Dockerfile", "LICENSE", "README", ".env", ".gitignore"],
+    "filenames": [
+      "Makefile", "GNUmakefile", "Dockerfile", "Containerfile", "Jenkinsfile", "Vagrantfile",
+      "LICENSE", "COPYING", "README", "CHANGELOG", "AUTHORS", "NOTICE",
+      "CMakeLists.txt", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock",
+      "Gemfile", "Rakefile", "Procfile", "Brewfile",
+      ".env", ".gitignore", ".gitattributes", ".gitmodules", ".dockerignore", ".editorconfig", ".bashrc", ".zshrc", ".profile"
+    ],
     "mimePrefixes": ["text/plain", "text/x-"]
   },
   "capabilities": {

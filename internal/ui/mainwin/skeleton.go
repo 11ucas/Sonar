@@ -308,7 +308,7 @@ func (a *App) viewPreviewWebViewSkeleton(c *ui.Context, pluginID string) {
 
 	ov.Children(func() {
 		switch pluginID {
-		case "builtin.code":
+		case "sonar.code", "sonar.json", "builtin.code":
 			// Code toolbar + numbered code lines with indentation
 			ui.Row(c).FillWidth().Height(36).PaddingX(12).AlignItems(ui.Center).Gap(8).
 				BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
@@ -333,7 +333,7 @@ func (a *App) viewPreviewWebViewSkeleton(c *ui.Context, pluginID string) {
 					})
 				}
 			})
-		case "builtin.table":
+		case "sonar.table", "sonar.excel", "builtin.table":
 			// Filter bar + sticky header + tabular rows
 			ui.Row(c).FillWidth().Height(36).PaddingX(12).AlignItems(ui.Center).Gap(8).
 				BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {

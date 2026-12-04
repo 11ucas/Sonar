@@ -2,7 +2,7 @@ package plugins
 
 import "embed"
 
-// BuiltinFS embeds all built-in WebView preview plugin bundles.
+// BuiltinFS embeds all built-in WebView preview plugin bundles and shared offline vendor assets.
 //
-//go:embed code/* markdown/* media/* pdf/* table/* archive/*
+//go:embed code/* markdown/* json/* media/* pdf/* table/* excel/* archive/* vendor/*
 var BuiltinFS embed.FS

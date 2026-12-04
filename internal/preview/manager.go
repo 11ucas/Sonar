@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -39,12 +40,12 @@ const (
 
 // Manifest defines a VSCode-style WebView preview plugin.
 type Manifest struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Version      string `json:"version"`
-	Entry        string `json:"entry"`
-	Priority     int    `json:"priority"`
-	Match        struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Entry    string `json:"entry"`
+	Priority int    `json:"priority"`
+	Match    struct {
 		Extensions   []string `json:"extensions"`
 		MimePrefixes []string `json:"mimePrefixes"`
 		Filenames    []string `json:"filenames"`
@@ -104,15 +105,23 @@ type Manager struct {
 	sessionNonce string
 	addr         string
 	server       *http.Server
+	remoteCache  *RemoteCache
+	excelCache   *excelCache
+	safeHomeDir  string
 
-	mu           sync.RWMutex
-	theme        string // "dark" | "light"
-	active       ActiveTarget
-	targets      map[string]ActiveTarget
-	targetOrder  []string
-	onSaved      func(hostID provider.HostID, path string)
-	nextSavedID  uint64
-	onSavedHooks map[uint64]func(hostID provider.HostID, path string)
+	mu               sync.RWMutex
+	theme            string // "dark" | "light"
+	lang             string // "en" | "zh-CN"
+	active           ActiveTarget
+	targets          map[string]ActiveTarget
+	targetOrder      []string
+	onSaved          func(hostID provider.HostID, path string)
+	nextSavedID      uint64
+	onSavedHooks     map[uint64]func(hostID provider.HostID, path string)
+	onOpenExternal   func(rawURL string)
+	onOpenRelative   func(hostID provider.HostID, absPath string)
+	onPickExtractDir func(defaultDir, title string) (string, bool)
+	onExtracted      func(destDir string, count int)
 }
 
 func NewManager(reg *provider.Registry, userPluginsDir string, cliAdapters []config.CLIAdapterConfig, initialTheme string) (*Manager, error) {
@@ -123,12 +132,20 @@ func NewManager(reg *provider.Registry, userPluginsDir string, cliAdapters []con
 	if initialTheme != "light" {
 		initialTheme = "dark"
 	}
+	nonceHex := hex.EncodeToString(nonceBytes)
+	rc, _ := NewRemoteCache(nonceHex)
+	homeDir, _ := os.UserHomeDir()
+
 	m := &Manager{
 		reg:          reg,
 		byID:         make(map[string]*loadedPlugin),
 		cliAdapters:  cliAdapters,
-		sessionNonce: hex.EncodeToString(nonceBytes),
+		sessionNonce: nonceHex,
+		remoteCache:  rc,
+		excelCache:   newExcelCache(),
+		safeHomeDir:  filepath.Clean(homeDir),
 		theme:        initialTheme,
+		lang:         "en",
 		targets:      make(map[string]ActiveTarget),
 		onSavedHooks: make(map[uint64]func(hostID provider.HostID, path string)),
 	}
@@ -140,6 +157,9 @@ func NewManager(reg *provider.Registry, userPluginsDir string, cliAdapters []con
 		return m.plugins[i].manifest.Priority > m.plugins[j].manifest.Priority
 	})
 	if err := m.startServer(); err != nil {
+		if rc != nil {
+			_ = rc.Close()
+		}
 		return nil, err
 	}
 	return m, nil
@@ -171,6 +191,30 @@ func (m *Manager) AddOnSaved(fn func(hostID provider.HostID, path string)) func(
 	}
 }
 
+func (m *Manager) SetOnOpenExternal(fn func(rawURL string)) {
+	m.mu.Lock()
+	m.onOpenExternal = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) SetOnOpenRelative(fn func(hostID provider.HostID, absPath string)) {
+	m.mu.Lock()
+	m.onOpenRelative = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) SetOnPickExtractDir(fn func(defaultDir, title string) (string, bool)) {
+	m.mu.Lock()
+	m.onPickExtractDir = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) SetOnExtracted(fn func(destDir string, count int)) {
+	m.mu.Lock()
+	m.onExtracted = fn
+	m.mu.Unlock()
+}
+
 func (m *Manager) SetTheme(theme string) {
 	if theme != "light" {
 		theme = "dark"
@@ -184,6 +228,26 @@ func (m *Manager) Theme() string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.theme
+}
+
+func (m *Manager) SetLang(lang string) {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "zh") {
+		lang = "zh-CN"
+	} else {
+		lang = "en"
+	}
+	m.mu.Lock()
+	m.lang = lang
+	m.mu.Unlock()
+}
+
+func (m *Manager) Lang() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.lang == "" {
+		return "en"
+	}
+	return m.lang
 }
 
 func (m *Manager) SetEditEnabled(enabled bool) {
@@ -245,6 +309,9 @@ func (m *Manager) BaseURL() string {
 }
 
 func (m *Manager) Close() error {
+	if m.remoteCache != nil {
+		_ = m.remoteCache.Close()
+	}
 	if m.server != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
@@ -259,7 +326,7 @@ func (m *Manager) loadBuiltinPlugins() {
 		return
 	}
 	for _, de := range entries {
-		if !de.IsDir() {
+		if !de.IsDir() || de.Name() == "vendor" {
 			continue
 		}
 		sub, err := fs.Sub(plugins.BuiltinFS, de.Name())
@@ -294,7 +361,6 @@ func (m *Manager) registerPluginFS(fsys fs.FS, builtin bool) {
 	}
 	lp := &loadedPlugin{manifest: man, fsys: fsys, builtin: builtin}
 	if _, exists := m.byID[man.ID]; exists {
-		// User plugin with same ID overrides built-in.
 		for i, p := range m.plugins {
 			if p.manifest.ID == man.ID {
 				m.plugins[i] = lp
@@ -331,15 +397,20 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 				EditEnabled: false,
 			})
 			theme := m.theme
+			lang := m.lang
+			if lang == "" {
+				lang = "en"
+			}
 			m.mu.Unlock()
 
-			u := fmt.Sprintf("http://%s/plugins/%s/%s?nonce=%s&file=%s&theme=%s",
+			u := fmt.Sprintf("http://%s/plugins/%s/%s?nonce=%s&file=%s&theme=%s&lang=%s",
 				m.addr,
 				url.PathEscape(lp.manifest.ID),
 				strings.TrimPrefix(lp.manifest.Entry, "/"),
 				m.sessionNonce,
 				fileToken,
 				theme,
+				url.QueryEscape(lang),
 			)
 			return Plan{
 				Kind:       KindWebView,
@@ -368,10 +439,14 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 					CLIAdapter: adapter,
 				})
 				theme := m.theme
+				lang := m.lang
+				if lang == "" {
+					lang = "en"
+				}
 				m.mu.Unlock()
 
-				u := fmt.Sprintf("http://%s/cli/view?nonce=%s&file=%s&theme=%s",
-					m.addr, m.sessionNonce, fileToken, theme)
+				u := fmt.Sprintf("http://%s/cli/view?nonce=%s&file=%s&theme=%s&lang=%s",
+					m.addr, m.sessionNonce, fileToken, theme, url.QueryEscape(lang))
 				return Plan{
 					Kind:       KindCLI,
 					PluginID:   "cli." + adapter.Name,
@@ -417,12 +492,23 @@ func (m *Manager) startServer() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/shared/theme.css", m.handleThemeCSS)
 	mux.HandleFunc("/shared/sdk.js", m.handleSDKJS)
+	mux.HandleFunc("/shared/vendor/", m.handleVendorAsset)
 	mux.HandleFunc("/plugins/", m.handlePluginAsset)
 	mux.HandleFunc("/api/file/meta", m.handleFileMeta)
 	mux.HandleFunc("/api/file/stream", m.handleFileStream)
+	mux.HandleFunc("/api/file/text", m.handleFileText)
 	mux.HandleFunc("/api/file/save", m.handleFileSave)
+	mux.HandleFunc("/api/file/relative", m.handleFileRelative)
+	mux.HandleFunc("/api/cache/progress", m.handleCacheProgress)
+	mux.HandleFunc("/api/csv/parse", m.handleCSVParse)
+	mux.HandleFunc("/api/excel/meta", m.handleExcelMeta)
+	mux.HandleFunc("/api/excel/sheet", m.handleExcelSheet)
 	mux.HandleFunc("/api/archive/list", m.handleArchiveList)
 	mux.HandleFunc("/api/archive/read", m.handleArchiveRead)
+	mux.HandleFunc("/api/archive/raw", m.handleArchiveRaw)
+	mux.HandleFunc("/api/archive/extract", m.handleArchiveExtract)
+	mux.HandleFunc("/api/action/open-external", m.handleOpenExternal)
+	mux.HandleFunc("/api/action/open-relative", m.handleOpenRelative)
 	mux.HandleFunc("/cli/view", m.handleCLIView)
 
 	m.server = &http.Server{
@@ -435,21 +521,48 @@ func (m *Manager) startServer() error {
 	return nil
 }
 
+func isPublicStaticShared(urlPath string) bool {
+	return urlPath == "/shared/sdk.js" || urlPath == "/shared/theme.css" || strings.HasPrefix(urlPath, "/shared/vendor/")
+}
+
 func (m *Manager) withSecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Authenticate every request using the per-session loopback nonce.
+		// Strict offline CSP: zero external network access from preview plugins.
+		w.Header().Set("Content-Security-Policy",
+			"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob:; object-src 'self' blob:; font-src 'self' data:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self';")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+
+		// Embedded read-only static shared libraries/CSS contain zero user data and are served without query nonce.
+		if isPublicStaticShared(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		// Authenticate every plugin/API request using the per-session loopback nonce
+		// (query param, header, or HttpOnly cookie established when loading the plugin entry URL).
 		nonce := r.URL.Query().Get("nonce")
 		if nonce == "" {
 			nonce = r.Header.Get("X-Sonar-Nonce")
+		}
+		if nonce == "" {
+			if ck, err := r.Cookie("sonar_nonce"); err == nil {
+				nonce = ck.Value
+			}
 		}
 		if nonce != m.sessionNonce {
 			http.Error(w, "unauthorized", http.StatusForbidden)
 			return
 		}
-		// Strict CSP: zero external network access from preview plugins.
-		w.Header().Set("Content-Security-Policy",
-			"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob:; object-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self';")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// Establish HttpOnly session cookie when authenticated via query param on plugin entry page.
+		if r.URL.Query().Get("nonce") == m.sessionNonce && strings.HasPrefix(r.URL.Path, "/plugins/") {
+			http.SetCookie(w, &http.Cookie{
+				Name:     "sonar_nonce",
+				Value:    m.sessionNonce,
+				Path:     "/",
+				HttpOnly: true,
+				SameSite: http.SameSiteStrictMode,
+			})
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -495,8 +608,37 @@ func (m *Manager) handleSDKJS(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, previewSDKJS)
 }
 
+func (m *Manager) handleVendorAsset(w http.ResponseWriter, r *http.Request) {
+	rel := path.Clean("/" + strings.TrimPrefix(r.URL.Path, "/shared/vendor/"))
+	rel = strings.TrimPrefix(rel, "/")
+	if rel == "" || strings.HasPrefix(rel, "..") {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := fs.ReadFile(plugins.BuiltinFS, "vendor/"+rel)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	switch strings.ToLower(path.Ext(rel)) {
+	case ".js", ".mjs":
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	case ".css":
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	case ".woff2":
+		w.Header().Set("Content-Type", "font/woff2")
+	case ".bcmap":
+		w.Header().Set("Content-Type", "application/octet-stream")
+	default:
+		if ct := mime.TypeByExtension(path.Ext(rel)); ct != "" {
+			w.Header().Set("Content-Type", ct)
+		}
+	}
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	_, _ = w.Write(data)
+}
+
 func (m *Manager) handlePluginAsset(w http.ResponseWriter, r *http.Request) {
-	// Path: /plugins/<plugin-id>/<asset...>
 	trimmed := strings.TrimPrefix(r.URL.Path, "/plugins/")
 	slash := strings.IndexByte(trimmed, '/')
 	if slash <= 0 {
@@ -531,15 +673,18 @@ func (m *Manager) handleFileMeta(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := map[string]any{
-		"hostId":      active.HostID,
-		"path":        active.Path,
-		"name":        active.Entry.Name,
-		"ext":         active.Entry.Ext,
-		"size":        active.Entry.Size,
-		"mimeType":    active.Entry.MimeType,
-		"modTimeUnix": active.Entry.ModTime.UnixMilli(),
-		"editEnabled": active.EditEnabled,
-		"theme":       m.Theme(),
+		"hostId":               active.HostID,
+		"isRemote":             active.HostID != provider.LocalHostID,
+		"path":                 active.Path,
+		"name":                 active.Entry.Name,
+		"ext":                  active.Entry.Ext,
+		"size":                 active.Entry.Size,
+		"mimeType":             active.Entry.MimeType,
+		"modTimeUnix":          active.Entry.ModTime.UnixMilli(),
+		"editEnabled":          active.EditEnabled,
+		"theme":                m.Theme(),
+		"lang":                 m.Lang(),
+		"remoteAutoCacheLimit": RemoteAutoCacheLimit,
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(resp)
@@ -557,7 +702,6 @@ func (m *Manager) handleFileStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Parse optional HTTP Range header ("bytes=start-end") for streaming large media/logs/PDF.
 	var rng provider.ReadRange
 	rangeHdr := r.Header.Get("Range")
 	hasRange := false
@@ -579,7 +723,6 @@ func (m *Manager) handleFileStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// Also allow ?maxBytes= for text previews so multi-GB logs don't OOM the WebView.
 	if maxQ := r.URL.Query().Get("maxBytes"); maxQ != "" && rng.Length == 0 {
 		if n, err := strconv.ParseInt(maxQ, 10, 64); err == nil && n > 0 {
 			rng.Length = n
@@ -616,7 +759,64 @@ func (m *Manager) handleFileStream(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.CopyN(w, rc, end-start+1)
 		return
 	}
+	if totalSize > 0 && rng.Length == 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(totalSize, 10))
+	}
 	_, _ = io.Copy(w, rc)
+}
+
+func (m *Manager) handleFileText(w http.ResponseWriter, r *http.Request) {
+	active, ok := m.checkFileToken(r)
+	if !ok {
+		http.Error(w, "invalid file token", http.StatusForbidden)
+		return
+	}
+	p, ok := m.reg.Get(active.HostID)
+	if !ok {
+		http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
+	maxBytes := int64(512 * 1024)
+	if v, err := strconv.ParseInt(r.URL.Query().Get("maxBytes"), 10, 64); err == nil && v > 0 {
+		maxBytes = v
+	}
+	const hardTextCap = 16 * 1024 * 1024
+	if maxBytes > hardTextCap {
+		maxBytes = hardTextCap
+	}
+
+	rc, totalSize, err := p.OpenRead(r.Context(), active.Path, provider.ReadRange{Offset: 0, Length: maxBytes + 1})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer rc.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(rc, maxBytes+1))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	truncated := int64(len(raw)) > maxBytes || (totalSize > 0 && int64(len(raw)) < totalSize)
+	if int64(len(raw)) > maxBytes {
+		raw = raw[:maxBytes]
+	}
+	if totalSize <= 0 {
+		totalSize = int64(len(raw))
+	}
+
+	dec := DecodeTextBytes(raw, truncated)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"text":        dec.Text,
+		"encoding":    dec.Encoding,
+		"isBinary":    dec.IsBinary,
+		"totalSize":   totalSize,
+		"loadedBytes": int64(len(raw)),
+		"truncated":   truncated,
+		"canLoadMore": truncated && int64(len(raw)) < hardTextCap,
+	})
 }
 
 func (m *Manager) handleFileSave(w http.ResponseWriter, r *http.Request) {
@@ -665,7 +865,6 @@ func (m *Manager) handleFileSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Refresh cached Entry mtime after save.
 	if st, err := p.Stat(r.Context(), active.Path); err == nil {
 		m.mu.Lock()
 		if m.active.Token == active.Token {
@@ -702,23 +901,295 @@ func (m *Manager) handleFileSave(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, `{"ok":true}`)
 }
 
+// resolveSafeRelativePath resolves a Markdown relative reference (./ or ../) against activeFilePath
+// while ensuring it does not traverse into sensitive system directories or outside the safe root.
+func (m *Manager) resolveSafeRelativePath(hostID provider.HostID, activeFilePath, rel string) (string, error) {
+	rel = strings.TrimSpace(rel)
+	if rel == "" || strings.Contains(rel, "\x00") {
+		return "", errors.New("empty relative path")
+	}
+	if u, err := url.Parse(rel); err == nil {
+		if u.Scheme != "" {
+			return "", errors.New("external scheme not allowed")
+		}
+		rel = u.Path
+	}
+	if unesc, err := url.PathUnescape(rel); err == nil {
+		rel = unesc
+	}
+	if strings.HasPrefix(rel, "/") || filepath.IsAbs(rel) {
+		return "", errors.New("absolute paths not allowed")
+	}
+	// Limit upward traversal depth to at most 4 parent levels.
+	upCount := 0
+	for _, seg := range strings.Split(strings.ReplaceAll(rel, "\\", "/"), "/") {
+		if seg == ".." {
+			upCount++
+		}
+	}
+	if upCount > 4 {
+		return "", errors.New("relative path traverses too many parent directories")
+	}
+
+	var target string
+	if hostID == provider.LocalHostID {
+		baseDir := filepath.Dir(activeFilePath)
+		target = filepath.Clean(filepath.Join(baseDir, filepath.FromSlash(rel)))
+		// If the active file lives inside homeDir or tempDir, keep resolved path inside that root.
+		if m.safeHomeDir != "" && isSubpath(m.safeHomeDir, baseDir) && !isSubpath(m.safeHomeDir, target) {
+			return "", errors.New("relative path escapes user home directory")
+		}
+		tmpRoot := filepath.Clean(os.TempDir())
+		if tmpRoot != "" && isSubpath(tmpRoot, baseDir) && !isSubpath(tmpRoot, target) {
+			return "", errors.New("relative path escapes temp directory")
+		}
+		if isSensitiveSystemPath(target) {
+			return "", errors.New("access to sensitive path denied")
+		}
+	} else {
+		baseDir := path.Dir(activeFilePath)
+		target = path.Clean(path.Join(baseDir, rel))
+		if isSensitiveSystemPath(target) {
+			return "", errors.New("access to sensitive path denied")
+		}
+	}
+	return target, nil
+}
+
+func isSubpath(root, target string) bool {
+	rel, err := filepath.Rel(root, target)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func isSensitiveSystemPath(p string) bool {
+	slash := filepath.ToSlash(filepath.Clean(p))
+	for _, blocked := range []string{"/etc/", "/proc/", "/sys/", "/dev/", "/var/run/"} {
+		if strings.HasPrefix(slash, blocked) || slash == strings.TrimSuffix(blocked, "/") {
+			return true
+		}
+	}
+	for _, seg := range strings.Split(slash, "/") {
+		if seg == ".ssh" || seg == ".gnupg" || seg == ".aws" {
+			return true
+		}
+	}
+	return false
+}
+
+func isAllowedRelativeImageExt(ext string) bool {
+	switch strings.ToLower(ext) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif":
+		return true
+	}
+	return false
+}
+
+func (m *Manager) handleFileRelative(w http.ResponseWriter, r *http.Request) {
+	active, ok := m.checkFileToken(r)
+	if !ok {
+		http.Error(w, "invalid file token", http.StatusForbidden)
+		return
+	}
+	rel := r.URL.Query().Get("rel")
+	target, err := m.resolveSafeRelativePath(active.HostID, active.Path, rel)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(target))
+	if !isAllowedRelativeImageExt(ext) {
+		http.Error(w, "only image assets may be loaded via relative endpoint", http.StatusForbidden)
+		return
+	}
+	p, ok := m.reg.Get(active.HostID)
+	if !ok {
+		http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	rc, _, err := p.OpenRead(r.Context(), target, provider.ReadRange{Length: 16 * 1024 * 1024})
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer rc.Close()
+
+	ct := mime.TypeByExtension(ext)
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "private, max-age=60")
+	_, _ = io.Copy(w, io.LimitReader(rc, 16*1024*1024))
+}
+
+func (m *Manager) handleCacheProgress(w http.ResponseWriter, r *http.Request) {
+	active, ok := m.checkFileToken(r)
+	if !ok {
+		http.Error(w, "invalid file token", http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(m.remoteCache.Progress(active))
+}
+
+func (m *Manager) ensureLocalOrConfirm(w http.ResponseWriter, r *http.Request, active ActiveTarget) (string, bool) {
+	confirm := r.URL.Query().Get("confirm") == "1" || r.URL.Query().Get("confirm") == "true"
+	localPath, err := m.remoteCache.EnsureLocal(r.Context(), m.reg, active, confirm)
+	if err != nil {
+		if errors.Is(err, ErrRemoteConfirmRequired) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"needsConfirm": true,
+				"size":         active.Entry.Size,
+				"limitBytes":   RemoteAutoCacheLimit,
+			})
+			return "", false
+		}
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return "", false
+	}
+	return localPath, true
+}
+
+func (m *Manager) handleCSVParse(w http.ResponseWriter, r *http.Request) {
+	active, ok := m.checkFileToken(r)
+	if !ok {
+		http.Error(w, "invalid file token", http.StatusForbidden)
+		return
+	}
+	p, ok := m.reg.Get(active.HostID)
+	if !ok {
+		http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
+	maxBytes := int64(defaultCSVMaxBytes)
+	if v, err := strconv.ParseInt(r.URL.Query().Get("maxBytes"), 10, 64); err == nil && v > 0 {
+		maxBytes = v
+	}
+	if maxBytes > hardCSVMaxBytes {
+		maxBytes = hardCSVMaxBytes
+	}
+
+	var forcedSep rune
+	switch r.URL.Query().Get("delimiter") {
+	case ",":
+		forcedSep = ','
+	case ";":
+		forcedSep = ';'
+	case "\t", "tab":
+		forcedSep = '\t'
+	default:
+		if strings.EqualFold(active.Entry.Ext, ".tsv") {
+			forcedSep = '\t'
+		}
+	}
+
+	rc, totalSize, err := p.OpenRead(r.Context(), active.Path, provider.ReadRange{Offset: 0, Length: maxBytes + 1})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer rc.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(rc, maxBytes+1))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	truncated := int64(len(raw)) > maxBytes || (totalSize > 0 && int64(len(raw)) < totalSize)
+	if int64(len(raw)) > maxBytes {
+		raw = raw[:maxBytes]
+	}
+	if totalSize <= 0 {
+		totalSize = int64(len(raw))
+	}
+
+	resp := ParseCSVBytes(raw, totalSize, forcedSep, truncated)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func (m *Manager) handleExcelMeta(w http.ResponseWriter, r *http.Request) {
+	active, ok := m.checkFileToken(r)
+	if !ok {
+		http.Error(w, "invalid file token", http.StatusForbidden)
+		return
+	}
+	localPath, ready := m.ensureLocalOrConfirm(w, r, active)
+	if !ready {
+		return
+	}
+	cacheID := fmt.Sprintf("%s|%s|%d|%d", active.HostID, active.Path, active.Entry.ModTime.UnixNano(), active.Entry.Size)
+	book, err := m.excelCache.getOrParse(cacheID, localPath)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(book.metaResponse())
+}
+
+func (m *Manager) handleExcelSheet(w http.ResponseWriter, r *http.Request) {
+	active, ok := m.checkFileToken(r)
+	if !ok {
+		http.Error(w, "invalid file token", http.StatusForbidden)
+		return
+	}
+	localPath, ready := m.ensureLocalOrConfirm(w, r, active)
+	if !ready {
+		return
+	}
+	cacheID := fmt.Sprintf("%s|%s|%d|%d", active.HostID, active.Path, active.Entry.ModTime.UnixNano(), active.Entry.Size)
+	book, err := m.excelCache.getOrParse(cacheID, localPath)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	q := r.URL.Query()
+	sheet := q.Get("sheet")
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	filter := q.Get("q")
+	sortCol := -1
+	if sc := q.Get("sortCol"); sc != "" {
+		if v, err := strconv.Atoi(sc); err == nil {
+			sortCol = v
+		}
+	}
+	sortAsc := q.Get("sortAsc") != "false" && q.Get("sortAsc") != "0"
+	freezeHeader := q.Get("freezeHeader") == "1" || q.Get("freezeHeader") == "true"
+
+	page, err := book.querySheet(sheet, offset, limit, filter, sortCol, sortAsc, freezeHeader)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(page)
+}
+
 func (m *Manager) handleArchiveList(w http.ResponseWriter, r *http.Request) {
 	active, ok := m.checkFileToken(r)
 	if !ok {
 		http.Error(w, "invalid file token", http.StatusForbidden)
 		return
 	}
-	if active.HostID != provider.LocalHostID {
-		http.Error(w, "remote archive inspection not yet implemented", http.StatusNotImplemented)
+	localPath, ready := m.ensureLocalOrConfirm(w, r, active)
+	if !ready {
 		return
 	}
-	entries, err := ListArchive(active.Path)
+	res, err := InspectArchive(localPath, active.Entry.Name)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(entries)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(res)
 }
 
 func (m *Manager) handleArchiveRead(w http.ResponseWriter, r *http.Request) {
@@ -727,17 +1198,190 @@ func (m *Manager) handleArchiveRead(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid file token", http.StatusForbidden)
 		return
 	}
+	localPath, ready := m.ensureLocalOrConfirm(w, r, active)
+	if !ready {
+		return
+	}
 	inner := r.URL.Query().Get("inner")
-	data, truncated, err := ReadArchiveEntry(active.Path, inner)
+	prev, err := PreviewArchiveEntry(localPath, active.Entry.Name, inner)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"text":      string(data),
-		"truncated": truncated,
-	})
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(prev)
+}
+
+func (m *Manager) handleArchiveRaw(w http.ResponseWriter, r *http.Request) {
+	active, ok := m.checkFileToken(r)
+	if !ok {
+		http.Error(w, "invalid file token", http.StatusForbidden)
+		return
+	}
+	localPath, ready := m.ensureLocalOrConfirm(w, r, active)
+	if !ready {
+		return
+	}
+	inner := r.URL.Query().Get("inner")
+	data, _, err := ReadArchiveEntryWithLimit(localPath, active.Entry.Name, inner, maxInnerRawBytes)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	ct := mime.TypeByExtension(strings.ToLower(filepath.Ext(inner)))
+	if ct == "" {
+		ct = http.DetectContentType(data)
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
+}
+
+func (m *Manager) handleArchiveExtract(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	active, ok := m.checkFileToken(r)
+	if !ok {
+		http.Error(w, "invalid file token", http.StatusForbidden)
+		return
+	}
+	localPath, ready := m.ensureLocalOrConfirm(w, r, active)
+	if !ready {
+		return
+	}
+
+	var req struct {
+		Inner string `json:"inner"`
+		Mode  string `json:"mode"` // "sibling" | "pick"
+		Dest  string `json:"dest"` // optional explicit destination (mainly for tests)
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	isRemote := active.HostID != provider.LocalHostID
+	destDir := req.Dest
+	if destDir == "" {
+		if req.Mode == "pick" || isRemote {
+			m.mu.RLock()
+			picker := m.onPickExtractDir
+			m.mu.RUnlock()
+			if picker == nil {
+				http.Error(w, "directory picker unavailable", http.StatusNotImplemented)
+				return
+			}
+			defaultDir := filepath.Dir(active.Path)
+			if isRemote {
+				if m.safeHomeDir != "" {
+					dl := filepath.Join(m.safeHomeDir, "Downloads")
+					if st, err := os.Stat(dl); err == nil && st.IsDir() {
+						defaultDir = dl
+					} else {
+						defaultDir = m.safeHomeDir
+					}
+				}
+			}
+			picked, chosen := picker(defaultDir, active.Entry.Name)
+			if !chosen || picked == "" {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				_ = json.NewEncoder(w).Encode(map[string]any{"cancelled": true})
+				return
+			}
+			if req.Inner == "" {
+				destDir = ResolveSiblingExtractDir(filepath.Join(picked, active.Entry.Name))
+			} else {
+				destDir = picked
+			}
+		} else {
+			if req.Inner == "" {
+				destDir = ResolveSiblingExtractDir(active.Path)
+			} else {
+				destDir = filepath.Dir(active.Path)
+			}
+		}
+	}
+
+	res, err := ExtractArchive(localPath, active.Entry.Name, req.Inner, destDir)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	m.mu.RLock()
+	cb := m.onExtracted
+	m.mu.RUnlock()
+	if cb != nil {
+		go cb(res.DestDir, res.ExtractedFiles)
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(res)
+}
+
+func (m *Manager) handleOpenExternal(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if _, ok := m.checkFileToken(r); !ok {
+		http.Error(w, "invalid file token", http.StatusForbidden)
+		return
+	}
+	var req struct {
+		URL string `json:"url"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8*1024)).Decode(&req); err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	u, err := url.Parse(strings.TrimSpace(req.URL))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "mailto") {
+		http.Error(w, "unsupported external URL scheme", http.StatusBadRequest)
+		return
+	}
+	m.mu.RLock()
+	cb := m.onOpenExternal
+	m.mu.RUnlock()
+	if cb != nil {
+		go cb(u.String())
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_, _ = io.WriteString(w, `{"ok":true}`)
+}
+
+func (m *Manager) handleOpenRelative(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	active, ok := m.checkFileToken(r)
+	if !ok {
+		http.Error(w, "invalid file token", http.StatusForbidden)
+		return
+	}
+	var req struct {
+		Rel string `json:"rel"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8*1024)).Decode(&req); err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	target, err := m.resolveSafeRelativePath(active.HostID, active.Path, req.Rel)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	m.mu.RLock()
+	cb := m.onOpenRelative
+	m.mu.RUnlock()
+	if cb != nil {
+		go cb(active.HostID, target)
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": target})
 }
 
 func (m *Manager) handleCLIView(w http.ResponseWriter, r *http.Request) {
@@ -783,8 +1427,8 @@ func (m *Manager) handleCLIView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	escaped := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(string(out))
-	fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/shared/theme.css?nonce=%s&theme=%s"></head><body><pre class="sonar-cli-out">%s</pre></body></html>`,
-		m.sessionNonce, m.Theme(), escaped)
+	fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/shared/theme.css?theme=%s"></head><body><pre class="sonar-cli-out">%s</pre></body></html>`,
+		m.Theme(), escaped)
 }
 
 func randomHex(nBytes int) string {
@@ -793,7 +1437,82 @@ func randomHex(nBytes int) string {
 	return hex.EncodeToString(b)
 }
 
+const sharedBaseCSS = `
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%; width: 100%;
+  background: var(--bg-canvas); color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  font-size: 13px; line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+code, pre, .mono { font-family: "JetBrains Mono", "SF Mono", "DejaVu Sans Mono", ui-monospace, monospace; }
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+.sonar-cli-out { margin: 0; padding: 16px; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; }
+
+/* Unified highlight.js token palette synced with Sonar Dark/Light theme */
+.hljs { color: var(--text-primary); background: transparent; }
+.hljs-comment, .hljs-quote { color: var(--code-com); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-meta .hljs-keyword { color: var(--code-kw); font-weight: 500; }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute, .hljs-meta .hljs-string { color: var(--code-str); }
+.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet { color: var(--code-num); }
+.hljs-title, .hljs-section, .hljs-title\.function_, .hljs-function .hljs-title { color: var(--code-fn); }
+.hljs-type, .hljs-built_in, .hljs-class .hljs-title, .hljs-title\.class_ { color: var(--code-type); }
+.hljs-attr, .hljs-variable, .hljs-template-variable, .hljs-property { color: var(--code-var); }
+.hljs-tag, .hljs-name { color: var(--code-tag); }
+.hljs-deletion { color: var(--accent-danger); }
+.hljs-meta, .hljs-doctag { color: var(--code-meta); }
+
+@keyframes sonar-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.sonar-skel {
+  display: block; border-radius: 4px;
+  background: linear-gradient(90deg, var(--skel-base) 25%, var(--skel-hi) 50%, var(--skel-base) 75%);
+  background-size: 220% 100%;
+  animation: sonar-shimmer 1.5s linear infinite;
+}
+.sonar-skel-stack { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }
+.sonar-skel-row { display: flex; align-items: center; gap: 12px; }
+.sonar-card {
+  max-width: 420px; margin: 48px auto; padding: 20px 22px; border-radius: 10px;
+  background: var(--bg-sidebar); border: 1px solid var(--border-default);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.sonar-card-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.sonar-card-desc { font-size: 12.5px; color: var(--text-secondary); line-height: 1.5; }
+.sonar-progress { height: 6px; border-radius: 99px; background: var(--bg-active); overflow: hidden; }
+.sonar-progress-bar { height: 100%; background: var(--accent-info); width: 0%; transition: width 0.15s ease; }
+.sonar-btn {
+  background: var(--bg-active); color: var(--text-primary); border: 1px solid var(--border-default);
+  border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; display: inline-flex;
+  align-items: center; gap: 5px; white-space: nowrap;
+}
+.sonar-btn:hover { border-color: var(--border-strong); background: var(--bg-hover); }
+.sonar-btn.primary { background: var(--text-primary); color: var(--bg-canvas); border-color: transparent; font-weight: 500; }
+.sonar-btn.primary:hover { opacity: 0.9; }
+.sonar-btn.active { background: var(--accent-info); color: #fff; border-color: transparent; }
+.sonar-btn:disabled { opacity: 0.45; cursor: default; }
+.sonar-input {
+  background: var(--bg-input); border: 1px solid var(--border-default); color: var(--text-primary);
+  border-radius: 6px; padding: 4px 9px; font-size: 12px; outline: none;
+}
+.sonar-input:focus { border-color: var(--accent-info); }
+.sonar-badge {
+  display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px;
+  font-size: 11px; background: var(--bg-active); color: var(--text-secondary); border: 1px solid var(--border-subtle);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sonar-skel { animation: none; background: var(--skel-base); }
+}
+`
+
 const darkThemeCSS = `:root {
+  color-scheme: dark;
   --bg-canvas: #0D0E10;
   --bg-sidebar: #141517;
   --bg-elevated: #1A1B1E;
@@ -810,45 +1529,23 @@ const darkThemeCSS = `:root {
   --accent-success: #3FB978;
   --accent-warning: #D4A72C;
   --accent-danger: #E04F5F;
-  --code-kw: #93B4E8;
-  --code-str: #C8BFA8;
-  --code-num: #B8C4D4;
-  --code-com: #5E636E;
+  --code-kw: #C792EA;
+  --code-str: #A5D6A7;
+  --code-num: #F78C6C;
+  --code-fn: #82AAFF;
+  --code-type: #FFCB6B;
+  --code-var: #89DDFF;
+  --code-tag: #F07178;
+  --code-meta: #7C8599;
+  --code-com: #636B7B;
+  --scroll-thumb: rgba(255,255,255,0.14);
+  --scroll-thumb-hover: rgba(255,255,255,0.26);
   --skel-base: #1C1E23;
   --skel-hi: #2C303A;
-}
-* { box-sizing: border-box; }
-html, body {
-  margin: 0; padding: 0; height: 100%; width: 100%;
-  background: var(--bg-canvas); color: var(--text-primary);
-  font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "PingFang SC", sans-serif;
-  font-size: 13px; line-height: 1.55;
-  -webkit-font-smoothing: antialiased;
-}
-code, pre, .mono { font-family: "JetBrains Mono", "SF Mono", ui-monospace, monospace; }
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 999px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.24); }
-.sonar-cli-out { margin: 0; padding: 16px; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; }
-@keyframes sonar-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-.sonar-skel {
-  display: block; border-radius: 4px;
-  background: linear-gradient(90deg, var(--skel-base) 25%, var(--skel-hi) 50%, var(--skel-base) 75%);
-  background-size: 220% 100%;
-  animation: sonar-shimmer 1.5s linear infinite;
-}
-.sonar-skel-stack { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }
-.sonar-skel-row { display: flex; align-items: center; gap: 12px; }
-@media (prefers-reduced-motion: reduce) {
-  .sonar-skel { animation: none; background: var(--skel-base); }
-}
-`
+}` + sharedBaseCSS
 
 const lightThemeCSS = `:root {
+  color-scheme: light;
   --bg-canvas: #FFFFFF;
   --bg-sidebar: #F6F7F8;
   --bg-elevated: #FFFFFF;
@@ -865,78 +1562,171 @@ const lightThemeCSS = `:root {
   --accent-success: #2C9760;
   --accent-warning: #B58916;
   --accent-danger: #C93A4B;
-  --code-kw: #345C9C;
-  --code-str: #6D5D43;
-  --code-num: #445368;
-  --code-com: #959AA6;
+  --code-kw: #8250DF;
+  --code-str: #116329;
+  --code-num: #C2410C;
+  --code-fn: #0550AE;
+  --code-type: #953800;
+  --code-var: #0969DA;
+  --code-tag: #CF222E;
+  --code-meta: #57606A;
+  --code-com: #8B949E;
+  --scroll-thumb: rgba(0,0,0,0.16);
+  --scroll-thumb-hover: rgba(0,0,0,0.28);
   --skel-base: #E9ECEF;
   --skel-hi: #F7F8FA;
-}
-* { box-sizing: border-box; }
-html, body {
-  margin: 0; padding: 0; height: 100%; width: 100%;
-  background: var(--bg-canvas); color: var(--text-primary);
-  font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "PingFang SC", sans-serif;
-  font-size: 13px; line-height: 1.55;
-  -webkit-font-smoothing: antialiased;
-}
-code, pre, .mono { font-family: "JetBrains Mono", "SF Mono", ui-monospace, monospace; }
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.16); border-radius: 999px; }
-.sonar-cli-out { margin: 0; padding: 16px; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; }
-@keyframes sonar-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-.sonar-skel {
-  display: block; border-radius: 4px;
-  background: linear-gradient(90deg, var(--skel-base) 25%, var(--skel-hi) 50%, var(--skel-base) 75%);
-  background-size: 220% 100%;
-  animation: sonar-shimmer 1.5s linear infinite;
-}
-.sonar-skel-stack { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }
-.sonar-skel-row { display: flex; align-items: center; gap: 12px; }
-@media (prefers-reduced-motion: reduce) {
-  .sonar-skel { animation: none; background: var(--skel-base); }
-}
-`
+}` + sharedBaseCSS
 
 const previewSDKJS = `(function() {
   const params = new URLSearchParams(window.location.search);
   const nonce = params.get("nonce") || "";
   const fileToken = params.get("file") || "";
-  const theme = params.get("theme") || "dark";
+  let currentTheme = params.get("theme") === "light" ? "light" : "dark";
+  let currentLang = (params.get("lang") || "en").toLowerCase().startsWith("zh") ? "zh-CN" : "en";
 
-  // Inject shared theme stylesheet seamlessly.
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  link.href = "/shared/theme.css?nonce=" + encodeURIComponent(nonce) + "&theme=" + encodeURIComponent(theme);
-  document.head.appendChild(link);
+  const themeListeners = [];
+  const langListeners = [];
 
-  function authURL(path, extra) {
+  const themeLink = document.createElement("link");
+  themeLink.id = "sonar-theme-css";
+  themeLink.rel = "stylesheet";
+  themeLink.href = "/shared/theme.css?theme=" + encodeURIComponent(currentTheme);
+  document.head.appendChild(themeLink);
+  document.documentElement.dataset.theme = currentTheme;
+  document.documentElement.lang = currentLang;
+
+  function authURL(p, extra) {
     const q = new URLSearchParams(extra || {});
     q.set("nonce", nonce);
     q.set("file", fileToken);
-    return path + "?" + q.toString();
+    return p + "?" + q.toString();
+  }
+
+  function applyTheme(nextTheme) {
+    currentTheme = nextTheme === "light" ? "light" : "dark";
+    themeLink.href = "/shared/theme.css?theme=" + encodeURIComponent(currentTheme) + "&t=" + Date.now();
+    document.documentElement.dataset.theme = currentTheme;
+    window.sonar.theme = currentTheme;
+    for (const fn of themeListeners) {
+      try { fn(currentTheme); } catch (_) {}
+    }
+  }
+
+  function applyLang(nextLang) {
+    currentLang = (nextLang || "").toLowerCase().startsWith("zh") ? "zh-CN" : "en";
+    document.documentElement.lang = currentLang;
+    window.sonar.lang = currentLang;
+    for (const fn of langListeners) {
+      try { fn(currentLang); } catch (_) {}
+    }
+  }
+
+  window.sonarSetTheme = applyTheme;
+  window.sonarSetLang = applyLang;
+
+  const I18N = {
+    en: {
+      save: "Save", saving: "Saving...", saved: "Saved", copy: "Copy", copied: "Copied",
+      find: "Find in file...", wrap: "Wrap", toc: "Outline", lines: "lines",
+      loadMore: "Load more", truncated: "Truncated", loading: "Loading...",
+      error: "Error", filterRows: "Filter rows...", rows: "rows", cols: "cols",
+      delimiter: "Delimiter", encoding: "Encoding", freezeHeader: "Freeze 1st row",
+      prev: "Prev", next: "Next", page: "Page", of: "of",
+      fitWidth: "Fit Width", fitPage: "Fit Page", darkInvert: "Dark Invert",
+      thumbnails: "Pages", outline: "Outline", noOutline: "No outline",
+      treeView: "Tree", rawView: "Raw", expandAll: "Expand All", collapseAll: "Collapse All",
+      copyPath: "Copy Path", copyVal: "Copy Value", format: "Format", minify: "Minify",
+      searchTree: "Search files...", files: "files", dirs: "folders",
+      uncompressed: "uncompressed", ratio: "ratio",
+      extractHere: "Extract to Folder", extractTo: "Extract to...",
+      extractFile: "Extract File", extractedTo: "Extracted to",
+      encryptedArchive: "This archive is password-protected and cannot be previewed.",
+      binaryFile: "Binary file preview (hex dump)",
+      remoteConfirmTitle: "Large Remote File",
+      remoteConfirmDesc: "This remote file is {size} (exceeds {limit} auto-cache limit). Download to temporary cache for preview?",
+      downloadPreview: "Download & Preview",
+      downloading: "Downloading remote file...",
+      cellDetail: "Cell Content", close: "Close",
+      rowNum: "Row", colNum: "Col",
+      sheetTruncated: "Sheet capped at 50,000 rows",
+      noMatch: "No matches",
+      allLoaded: "All loaded"
+    },
+    "zh-CN": {
+      save: "保存", saving: "正在保存...", saved: "已保存", copy: "复制", copied: "已复制",
+      find: "页内查找...", wrap: "自动换行", toc: "目录大纲", lines: "行",
+      loadMore: "加载更多", truncated: "已截断", loading: "加载中...",
+      error: "错误", filterRows: "筛选行...", rows: "行", cols: "列",
+      delimiter: "分隔符", encoding: "编码", freezeHeader: "冻结首行",
+      prev: "上一页", next: "下一页", page: "页", of: "/",
+      fitWidth: "适应宽度", fitPage: "适应整页", darkInvert: "深色反色",
+      thumbnails: "缩略图", outline: "目录", noOutline: "无目录大纲",
+      treeView: "树形视图", rawView: "高亮源码", expandAll: "全部展开", collapseAll: "全部折叠",
+      copyPath: "复制路径", copyVal: "复制值", format: "格式化", minify: "压缩",
+      searchTree: "搜索包内文件...", files: "个文件", dirs: "个目录",
+      uncompressed: "解压后", ratio: "压缩率",
+      extractHere: "解压到同名目录", extractTo: "解压到...",
+      extractFile: "解压此文件", extractedTo: "已解压至",
+      encryptedArchive: "该压缩包已加密（受密码保护），暂不支持预览。",
+      binaryFile: "二进制文件（十六进制摘要）",
+      remoteConfirmTitle: "远程大文件确认",
+      remoteConfirmDesc: "该远程文件大小为 {size}（超过 {limit} 自动缓存阈值），是否下载到本地临时缓存进行预览？",
+      downloadPreview: "下载并预览",
+      downloading: "正在拉取远程文件...",
+      cellDetail: "单元格详情", close: "关闭",
+      rowNum: "行", colNum: "列",
+      sheetTruncated: "工作表已限制最多显示 50,000 行",
+      noMatch: "无匹配结果",
+      allLoaded: "已全部加载"
+    }
+  };
+
+  function fmtSize(n) {
+    if (n == null || isNaN(n)) return "0 B";
+    if (n < 1024) return n + " B";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+    if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+    return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
   }
 
   window.sonar = {
-    theme,
+    theme: currentTheme,
+    lang: currentLang,
+    t(key, vars) {
+      const dict = I18N[currentLang] || I18N.en;
+      let s = dict[key] || I18N.en[key] || key;
+      if (vars) {
+        for (const [k, v] of Object.entries(vars)) {
+          s = s.replace("{" + k + "}", String(v));
+        }
+      }
+      return s;
+    },
+    fmtSize,
+    onThemeChange(fn) { themeListeners.push(fn); },
+    onLangChange(fn) { langListeners.push(fn); },
+    authURL,
     streamURL(extra) {
       return authURL("/api/file/stream", extra);
+    },
+    relativeURL(rel) {
+      return authURL("/api/file/relative", { rel });
+    },
+    archiveRawURL(inner) {
+      return authURL("/api/archive/raw", { inner });
     },
     async getMeta() {
       const res = await fetch(authURL("/api/file/meta"));
       if (!res.ok) throw new Error(await res.text());
-      return res.json();
+      const m = await res.json();
+      if (m.lang) applyLang(m.lang);
+      if (m.theme && m.theme !== currentTheme) applyTheme(m.theme);
+      return m;
     },
     async readText(maxBytes = 512 * 1024) {
-      const res = await fetch(authURL("/api/file/stream", { maxBytes: String(maxBytes) }));
+      const res = await fetch(authURL("/api/file/text", { maxBytes: String(maxBytes) }));
       if (!res.ok) throw new Error(await res.text());
-      const total = Number(res.headers.get("X-Sonar-Total-Size") || "0");
-      const text = await res.text();
-      return { text, totalSize: total, truncated: total > maxBytes };
+      return res.json();
     },
     async saveText(text, expectedModTimeUnix) {
       const res = await fetch(authURL("/api/file/save"), {
@@ -950,8 +1740,35 @@ const previewSDKJS = `(function() {
       if (!res.ok) throw new Error(await res.text());
       return res.json();
     },
-    async listArchive() {
-      const res = await fetch(authURL("/api/archive/list"));
+    async parseCSV(opts = {}) {
+      const q = {};
+      if (opts.maxBytes) q.maxBytes = String(opts.maxBytes);
+      if (opts.delimiter) q.delimiter = opts.delimiter;
+      const res = await fetch(authURL("/api/csv/parse", q));
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    async getExcelMeta(confirm = false) {
+      const res = await fetch(authURL("/api/excel/meta", confirm ? { confirm: "1" } : {}));
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    async getExcelSheet(opts = {}) {
+      const q = {};
+      if (opts.sheet) q.sheet = opts.sheet;
+      if (opts.offset != null) q.offset = String(opts.offset);
+      if (opts.limit != null) q.limit = String(opts.limit);
+      if (opts.q) q.q = opts.q;
+      if (opts.sortCol != null && opts.sortCol >= 0) q.sortCol = String(opts.sortCol);
+      if (opts.sortAsc != null) q.sortAsc = opts.sortAsc ? "1" : "0";
+      if (opts.freezeHeader) q.freezeHeader = "1";
+      if (opts.confirm) q.confirm = "1";
+      const res = await fetch(authURL("/api/excel/sheet", q));
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    async listArchive(confirm = false) {
+      const res = await fetch(authURL("/api/archive/list", confirm ? { confirm: "1" } : {}));
       if (!res.ok) throw new Error(await res.text());
       return res.json();
     },
@@ -960,6 +1777,86 @@ const previewSDKJS = `(function() {
       if (!res.ok) throw new Error(await res.text());
       return res.json();
     },
+    async extractArchive(opts) {
+      const res = await fetch(authURL("/api/archive/extract"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(opts || {}),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    async cacheProgress() {
+      const res = await fetch(authURL("/api/cache/progress"));
+      if (!res.ok) return { state: "idle", bytesDone: 0, bytesTotal: 0 };
+      return res.json();
+    },
+    async openExternal(url) {
+      await fetch(authURL("/api/action/open-external"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+    },
+    async openRelative(rel) {
+      await fetch(authURL("/api/action/open-relative"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rel }),
+      });
+    },
+    async copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        return ok;
+      }
+    },
+    renderRemoteConfirm(container, size, limitBytes, onConfirm) {
+      container.innerHTML = "";
+      const card = document.createElement("div");
+      card.className = "sonar-card";
+      card.innerHTML =
+        '<div class="sonar-card-title">' + window.sonar.t("remoteConfirmTitle") + '</div>' +
+        '<div class="sonar-card-desc">' + window.sonar.t("remoteConfirmDesc", { size: fmtSize(size), limit: fmtSize(limitBytes) }) + '</div>' +
+        '<div class="sonar-progress" style="display:none"><div class="sonar-progress-bar"></div></div>' +
+        '<div style="display:flex;align-items:center;gap:10px">' +
+          '<button class="sonar-btn primary" id="sonarConfirmBtn">' + window.sonar.t("downloadPreview") + '</button>' +
+          '<span id="sonarProgText" class="mono" style="font-size:11.5px;color:var(--text-muted)"></span>' +
+        '</div>';
+      container.appendChild(card);
+      const btn = card.querySelector("#sonarConfirmBtn");
+      const progWrap = card.querySelector(".sonar-progress");
+      const progBar = card.querySelector(".sonar-progress-bar");
+      const progText = card.querySelector("#sonarProgText");
+      btn.onclick = async () => {
+        btn.disabled = true;
+        progWrap.style.display = "block";
+        progText.textContent = window.sonar.t("downloading");
+        const timer = setInterval(async () => {
+          const p = await window.sonar.cacheProgress();
+          if (p.bytesTotal > 0) {
+            const pct = Math.min(100, Math.round((p.bytesDone / p.bytesTotal) * 100));
+            progBar.style.width = pct + "%";
+            progText.textContent = fmtSize(p.bytesDone) + " / " + fmtSize(p.bytesTotal) + " (" + pct + "%)";
+          }
+        }, 250);
+        try {
+          await onConfirm();
+        } finally {
+          clearInterval(timer);
+        }
+      };
+    }
   };
 })();
 `

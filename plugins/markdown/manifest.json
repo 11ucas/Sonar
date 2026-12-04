@@ -1,11 +1,11 @@
 {
   "id": "sonar.markdown",
   "name": "Markdown",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "entry": "index.html",
   "priority": 120,
   "match": {
-    "extensions": [".md", ".markdown", ".mdx"],
+    "extensions": [".md", ".markdown", ".mdx", ".mkd"],
     "mimePrefixes": ["text/markdown"]
   },
   "capabilities": {

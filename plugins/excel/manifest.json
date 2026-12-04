@@ -1,0 +1,19 @@
+{
+  "id": "sonar.excel",
+  "name": "Excel",
+  "version": "0.1.0",
+  "entry": "index.html",
+  "priority": 124,
+  "match": {
+    "extensions": [".xlsx", ".xlsm", ".xls", ".xltx", ".xltm"],
+    "mimePrefixes": [
+      "application/vnd.openxmlformats-officedocument.spreadsheetml",
+      "application/vnd.ms-excel"
+    ]
+  },
+  "capabilities": {
+    "editable": false,
+    "streaming": false
+  },
+  "permissions": ["fs:read-current"]
+}

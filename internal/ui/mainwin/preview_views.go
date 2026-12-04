@@ -305,6 +305,28 @@ func (a *App) viewPreviewActionStrip(c *ui.Context, dirTab *Tab, pane *PreviewPa
 				ui.Text(c, plan.PluginName).FontSize(10.5).TextColor(p.TextSecondary)
 			})
 		}
+		if !ent.IsDir && !isRasterImg && plan.PluginName != "" {
+			infoBtn := ui.Box(c).Padding(4).Radius(5).Cursor(ui.CursorPointer).Tooltip(a.t("preview.toggle_inspector"))
+			infoCol := p.TextSecondary
+			if pt.ShowInspector {
+				infoBtn.Background(p.BgActive)
+				infoCol = p.AccentInfo
+			} else if infoBtn.Hovered() {
+				infoBtn.Background(p.BgHover)
+				infoCol = p.TextPrimary
+			}
+			infoBtn.Children(func() {
+				ui.Icon(c, theme.IconInfo).Size(14, 14).TextColor(infoCol)
+			})
+			if infoBtn.Clicked() {
+				a.markWindowInteracted()
+				dirTab.ActivePreviewPaneID = pane.ID
+				pt.ShowInspector = !pt.ShowInspector
+				if !pt.ShowInspector && pt.needsWebView() && a.win != nil {
+					a.ensureTabWebView(pt)
+				}
+			}
+		}
 		if a.previewBarIconBtn(c, theme.IconExternal, a.t("preview.open_default_app")).Clicked() && ent.HostID == provider.LocalHostID {
 			a.markWindowInteracted()
 			dirTab.ActivePreviewPaneID = pane.ID
@@ -394,6 +416,8 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 		} else {
 			if pt.isRasterImage() && (!pt.ImageZoomWebView || a.win == nil) {
 				a.viewNativeImageInspector(c, pt)
+			} else if pt.ShowInspector && !pt.Plan.Entry.IsDir {
+				a.viewNativeFileInspector(c, pt)
 			} else if pt.needsWebView() && a.win != nil {
 				a.ensureTabWebView(pt)
 				if pt.WV != nil && !pt.WV.IsDestroyed() {
@@ -490,6 +514,11 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, pt *PreviewTab) {
 				}
 			})
 		})
+		return
+	}
+
+	if ent.Path != "" && !ent.IsDir {
+		a.viewNativeFileInspector(c, pt)
 		return
 	}
 

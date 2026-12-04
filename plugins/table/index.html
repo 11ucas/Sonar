@@ -6,112 +6,259 @@
 <style>
   .wrap { display: flex; flex-direction: column; height: 100vh; }
   .bar {
-    display: flex; align-items: center; gap: 8px; padding: 6px 12px;
-    border-bottom: 1px solid var(--border-subtle); font-size: 12px; color: var(--text-secondary);
+    display: flex; align-items: center; gap: 6px; padding: 6px 12px;
+    border-bottom: 1px solid var(--border-subtle); background: var(--bg-canvas);
+    font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; flex-shrink: 0;
   }
-  .bar input {
-    background: var(--bg-input); border: 1px solid var(--border-default); color: var(--text-primary);
-    border-radius: 5px; padding: 3px 8px; font-size: 12px; outline: none; width: 200px;
-  }
-  .body { flex: 1; overflow: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  select.sonar-input { cursor: pointer; }
+  .spacer { flex: 1; }
+  .viewport { flex: 1; overflow: auto; position: relative; }
+  table { border-collapse: separate; border-spacing: 0; font-size: 12px; table-layout: fixed; min-width: 100%; }
   th, td {
-    padding: 6px 10px; border-bottom: 1px solid var(--border-subtle);
-    text-align: left; white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis;
+    padding: 5px 10px; border-right: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle);
+    text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    height: 28px; box-sizing: border-box;
   }
-  th { position: sticky; top: 0; background: var(--bg-sidebar); color: var(--text-secondary); cursor: pointer; font-weight: 500; }
-  tr:hover td { background: var(--bg-hover); }
-  pre { margin: 0; padding: 14px 18px; font-size: 12.5px; line-height: 1.6; }
+  th {
+    position: sticky; top: 0; z-index: 3; background: var(--bg-sidebar);
+    color: var(--text-primary); font-weight: 500; cursor: pointer; user-select: none;
+  }
+  th.rn, td.rn {
+    position: sticky; left: 0; width: 52px; min-width: 52px; max-width: 52px;
+    text-align: right; color: var(--text-muted); background: var(--bg-sidebar); z-index: 2;
+    font-variant-numeric: tabular-nums;
+  }
+  th.rn { z-index: 4; cursor: default; }
+  tr:hover td:not(.rn) { background: var(--bg-hover); }
+  td.selected { outline: 1.5px solid var(--accent-info); outline-offset: -1.5px; background: rgba(76,123,240,0.08); }
+  .resizer {
+    position: absolute; top: 0; right: 0; width: 6px; height: 100%; cursor: col-resize;
+  }
+  .resizer:hover { background: var(--accent-info); opacity: 0.6; }
+  .cell-bar {
+    display: none; align-items: flex-start; gap: 10px; padding: 8px 12px;
+    border-top: 1px solid var(--border-default); background: var(--bg-sidebar);
+    max-height: 120px; overflow: auto; flex-shrink: 0;
+  }
+  .cell-bar.open { display: flex; }
+  .cell-val { flex: 1; margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; color: var(--text-primary); }
+  .foot {
+    display: flex; align-items: center; gap: 8px; padding: 5px 12px;
+    border-top: 1px solid var(--border-subtle); background: var(--bg-sidebar);
+    font-size: 11.5px; color: var(--text-muted); flex-shrink: 0;
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="bar">
-    <input id="filter" type="text" placeholder="Filter rows...">
-    <span id="meta" class="mono"></span>
+    <input id="filter" class="sonar-input" type="text" placeholder="Filter rows..." style="width:185px">
+    <select id="delimSel" class="sonar-input">
+      <option value="">Auto</option>
+      <option value=",">Comma (,)</option>
+      <option value=";">Semicolon (;)</option>
+      <option value="tab">Tab (\t)</option>
+    </select>
+    <span id="encBadge" class="sonar-badge mono"></span>
+    <span id="meta" class="mono" style="font-size:11.5px"></span>
+    <span class="spacer"></span>
+    <button id="loadMoreBtn" class="sonar-btn" style="display:none">Load more</button>
   </div>
-  <div id="body" class="body">
+  <div id="viewport" class="viewport">
     <div class="sonar-skel-stack">
-      <div class="sonar-skel-row"><div class="sonar-skel" style="width:24%;height:11px"></div><div class="sonar-skel" style="width:30%;height:11px"></div><div class="sonar-skel" style="width:20%;height:11px"></div><div class="sonar-skel" style="width:16%;height:11px"></div></div>
-      <div class="sonar-skel-row"><div class="sonar-skel" style="width:22%;height:10px"></div><div class="sonar-skel" style="width:34%;height:10px"></div><div class="sonar-skel" style="width:18%;height:10px"></div><div class="sonar-skel" style="width:14%;height:10px"></div></div>
-      <div class="sonar-skel-row"><div class="sonar-skel" style="width:28%;height:10px"></div><div class="sonar-skel" style="width:26%;height:10px"></div><div class="sonar-skel" style="width:22%;height:10px"></div><div class="sonar-skel" style="width:14%;height:10px"></div></div>
-      <div class="sonar-skel-row"><div class="sonar-skel" style="width:20%;height:10px"></div><div class="sonar-skel" style="width:32%;height:10px"></div><div class="sonar-skel" style="width:20%;height:10px"></div><div class="sonar-skel" style="width:16%;height:10px"></div></div>
-      <div class="sonar-skel-row"><div class="sonar-skel" style="width:26%;height:10px"></div><div class="sonar-skel" style="width:28%;height:10px"></div><div class="sonar-skel" style="width:18%;height:10px"></div><div class="sonar-skel" style="width:15%;height:10px"></div></div>
+      <div class="sonar-skel-row"><div class="sonar-skel" style="width:24%;height:11px"></div><div class="sonar-skel" style="width:30%;height:11px"></div><div class="sonar-skel" style="width:20%;height:11px"></div></div>
+      <div class="sonar-skel-row"><div class="sonar-skel" style="width:22%;height:10px"></div><div class="sonar-skel" style="width:34%;height:10px"></div><div class="sonar-skel" style="width:18%;height:10px"></div></div>
+      <div class="sonar-skel-row"><div class="sonar-skel" style="width:28%;height:10px"></div><div class="sonar-skel" style="width:26%;height:10px"></div><div class="sonar-skel" style="width:22%;height:10px"></div></div>
     </div>
+  </div>
+  <div id="cellBar" class="cell-bar">
+    <span id="cellPos" class="sonar-badge mono"></span>
+    <pre id="cellVal" class="cell-val mono"></pre>
+    <button id="cellCopy" class="sonar-btn">Copy</button>
+    <button id="cellClose" class="sonar-btn">×</button>
+  </div>
+  <div class="foot">
+    <span id="pageInfo" class="mono"></span>
+    <span class="spacer"></span>
+    <button id="prevPage" class="sonar-btn" style="padding:2px 8px">Prev</button>
+    <button id="nextPage" class="sonar-btn" style="padding:2px 8px">Next</button>
   </div>
 </div>
 <script>
-let headers = [], rows = [], sortCol = -1, sortAsc = true;
+const PAGE_SIZE = 250;
+let headers = [], allRows = [], viewRows = [];
+let colWidths = [];
+let sortCol = -1, sortAsc = true;
+let pageIdx = 0;
+let currentMaxBytes = 512 * 1024;
+let csvData = null;
 
-function parseDelimited(text, sep) {
-  const lines = text.trim().split(/\r?\n/).slice(0, 500);
-  if (!lines.length) return { headers: [], rows: [] };
-  const split = (l) => l.split(sep).map((c) => c.replace(/^"|"$/g, ""));
-  return { headers: split(lines[0]), rows: lines.slice(1).map(split) };
+function updateLabels() {
+  document.getElementById("filter").placeholder = window.sonar.t("filterRows");
+  document.getElementById("loadMoreBtn").textContent = window.sonar.t("loadMore");
+  document.getElementById("prevPage").textContent = window.sonar.t("prev");
+  document.getElementById("nextPage").textContent = window.sonar.t("next");
+  document.getElementById("cellCopy").textContent = window.sonar.t("copy");
+  updateMeta();
 }
 
-function renderTable(q = "") {
-  const needle = q.toLowerCase();
-  let filtered = rows.filter((r) => !needle || r.some((c) => c.toLowerCase().includes(needle)));
+function updateMeta() {
+  if (!csvData) return;
+  const delimLabel = csvData.delimiter === "\t" ? "TAB" : csvData.delimiter;
+  document.getElementById("encBadge").textContent = csvData.encoding + " · " + delimLabel;
+  let txt = viewRows.length + " " + window.sonar.t("rows") + " · " + headers.length + " " + window.sonar.t("cols");
+  if (csvData.truncated) {
+    txt += " (" + window.sonar.fmtSize(csvData.loadedBytes) + " / " + window.sonar.fmtSize(csvData.totalSize) + ")";
+  }
+  document.getElementById("meta").textContent = txt;
+}
+
+function applyFilterSort(resetPage = true) {
+  const needle = document.getElementById("filter").value.trim().toLowerCase();
+  viewRows = [];
+  for (let i = 0; i < allRows.length; i++) {
+    const r = allRows[i];
+    if (!needle || r.some((c) => (c || "").toLowerCase().includes(needle))) {
+      viewRows.push({ origIdx: i + 1, cells: r });
+    }
+  }
   if (sortCol >= 0) {
-    filtered = [...filtered].sort((a, b) => {
-      const av = a[sortCol] || "", bv = b[sortCol] || "";
-      return sortAsc ? av.localeCompare(bv, undefined, { numeric: true }) : bv.localeCompare(av, undefined, { numeric: true });
+    viewRows.sort((a, b) => {
+      const av = a.cells[sortCol] || "";
+      const bv = b.cells[sortCol] || "";
+      const cmp = av.localeCompare(bv, undefined, { numeric: true, sensitivity: "base" });
+      return sortAsc ? cmp : -cmp;
     });
   }
+  if (resetPage) pageIdx = 0;
+  updateMeta();
+  renderPage();
+}
+
+function renderPage() {
+  const vp = document.getElementById("viewport");
+  const totalPages = Math.max(1, Math.ceil(viewRows.length / PAGE_SIZE));
+  pageIdx = Math.max(0, Math.min(pageIdx, totalPages - 1));
+  const start = pageIdx * PAGE_SIZE;
+  const slice = viewRows.slice(start, start + PAGE_SIZE);
+
+  if (colWidths.length !== headers.length) {
+    colWidths = headers.map((h, ci) => {
+      let maxLen = Math.max(6, (h || "").length);
+      for (let i = 0; i < Math.min(30, allRows.length); i++) {
+        maxLen = Math.max(maxLen, ((allRows[i] && allRows[i][ci]) || "").length);
+      }
+      return Math.min(280, Math.max(92, maxLen * 8 + 24));
+    });
+  }
+
   const tbl = document.createElement("table");
+  const colgroup = document.createElement("colgroup");
+  const c0 = document.createElement("col"); c0.style.width = "52px"; colgroup.appendChild(c0);
+  colWidths.forEach((w) => { const c = document.createElement("col"); c.style.width = w + "px"; colgroup.appendChild(c); });
+  tbl.appendChild(colgroup);
+
   const thead = document.createElement("thead");
   const hr = document.createElement("tr");
+  const th0 = document.createElement("th"); th0.className = "rn"; th0.textContent = "#"; hr.appendChild(th0);
+
   headers.forEach((h, idx) => {
     const th = document.createElement("th");
+    th.style.position = "sticky";
     th.textContent = h + (sortCol === idx ? (sortAsc ? " ↑" : " ↓") : "");
-    th.onclick = () => { if (sortCol === idx) sortAsc = !sortAsc; else { sortCol = idx; sortAsc = true; } renderTable(document.getElementById("filter").value); };
+    th.title = h;
+    th.onclick = (e) => {
+      if (e.target.classList.contains("resizer")) return;
+      if (sortCol === idx) sortAsc = !sortAsc; else { sortCol = idx; sortAsc = true; }
+      applyFilterSort(false);
+    };
+    const res = document.createElement("div");
+    res.className = "resizer";
+    res.onmousedown = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const sx = e.clientX, sw = colWidths[idx];
+      const onMove = (me) => {
+        const nw = Math.max(56, sw + (me.clientX - sx));
+        colWidths[idx] = nw;
+        colgroup.children[idx + 1].style.width = nw + "px";
+      };
+      const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    };
+    th.appendChild(res);
     hr.appendChild(th);
   });
   thead.appendChild(hr);
   tbl.appendChild(thead);
+
   const tbody = document.createElement("tbody");
-  for (const r of filtered) {
+  for (const item of slice) {
     const tr = document.createElement("tr");
+    const td0 = document.createElement("td"); td0.className = "rn mono"; td0.textContent = String(item.origIdx); tr.appendChild(td0);
     for (let i = 0; i < headers.length; i++) {
       const td = document.createElement("td");
-      td.textContent = r[i] ?? "";
+      const val = item.cells[i] ?? "";
+      td.textContent = val;
+      td.title = val;
+      td.onclick = () => {
+        tbody.querySelectorAll("td.selected").forEach((n) => n.classList.remove("selected"));
+        td.classList.add("selected");
+        showCell(item.origIdx, headers[i], val);
+      };
       tr.appendChild(td);
     }
     tbody.appendChild(tr);
   }
   tbl.appendChild(tbody);
-  const body = document.getElementById("body");
-  body.innerHTML = "";
-  body.appendChild(tbl);
-  document.getElementById("meta").textContent = filtered.length + " rows · " + headers.length + " cols";
+  vp.innerHTML = "";
+  vp.appendChild(tbl);
+  vp.scrollTop = 0;
+
+  document.getElementById("pageInfo").textContent =
+    window.sonar.t("page") + " " + (pageIdx + 1) + " " + window.sonar.t("of") + " " + totalPages +
+    " (" + (slice.length ? (start + 1) + "-" + (start + slice.length) : "0") + " / " + viewRows.length + ")";
+  document.getElementById("prevPage").disabled = pageIdx <= 0;
+  document.getElementById("nextPage").disabled = pageIdx >= totalPages - 1;
 }
 
+function showCell(rowNum, colName, val) {
+  document.getElementById("cellPos").textContent = "R" + rowNum + " · " + colName;
+  document.getElementById("cellVal").textContent = val;
+  document.getElementById("cellBar").classList.add("open");
+}
+
+async function loadCSV() {
+  const delimiter = document.getElementById("delimSel").value;
+  csvData = await window.sonar.parseCSV({ maxBytes: currentMaxBytes, delimiter });
+  headers = csvData.headers || [];
+  allRows = csvData.rows || [];
+  colWidths = [];
+  document.getElementById("loadMoreBtn").style.display = (csvData.truncated && currentMaxBytes < 20 * 1024 * 1024) ? "inline-flex" : "none";
+  applyFilterSort(true);
+}
+
+window.sonar.onLangChange(updateLabels);
+let fTimer = null;
+document.getElementById("filter").addEventListener("input", () => { clearTimeout(fTimer); fTimer = setTimeout(() => applyFilterSort(true), 140); });
+document.getElementById("delimSel").addEventListener("change", () => loadCSV());
+document.getElementById("loadMoreBtn").onclick = () => { currentMaxBytes = Math.min(20 * 1024 * 1024, currentMaxBytes * 4); loadCSV(); };
+document.getElementById("prevPage").onclick = () => { pageIdx--; renderPage(); };
+document.getElementById("nextPage").onclick = () => { pageIdx++; renderPage(); };
+document.getElementById("cellCopy").onclick = async (e) => {
+  await window.sonar.copyText(document.getElementById("cellVal").textContent);
+  e.target.textContent = window.sonar.t("copied");
+  setTimeout(() => { e.target.textContent = window.sonar.t("copy"); }, 1200);
+};
+document.getElementById("cellClose").onclick = () => document.getElementById("cellBar").classList.remove("open");
+
 (async () => {
-  const meta = await window.sonar.getMeta();
-  const data = await window.sonar.readText(512 * 1024);
-  if (meta.ext === ".json") {
-    document.getElementById("filter").style.display = "none";
-    const pre = document.createElement("pre");
-    pre.className = "mono";
-    try {
-      pre.textContent = JSON.stringify(JSON.parse(data.text), null, 2);
-      document.getElementById("meta").textContent = "Formatted JSON";
-    } catch {
-      pre.textContent = data.text;
-      document.getElementById("meta").textContent = "Raw JSON";
-    }
-    const bodyEl = document.getElementById("body");
-    bodyEl.innerHTML = "";
-    bodyEl.appendChild(pre);
-    return;
-  }
-  const parsed = parseDelimited(data.text, meta.ext === ".tsv" ? "\t" : ",");
-  headers = parsed.headers;
-  rows = parsed.rows;
-  renderTable();
-  document.getElementById("filter").addEventListener("input", (e) => renderTable(e.target.value));
-})();
+  await window.sonar.getMeta();
+  updateLabels();
+  await loadCSV();
+})().catch((err) => {
+  document.getElementById("viewport").innerHTML = '<div class="sonar-card"><div class="sonar-card-title">CSV Error</div><div class="sonar-card-desc">' + err.message + '</div></div>';
+});
 </script>
 </body>
 </html>
