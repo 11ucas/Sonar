@@ -36,6 +36,22 @@ CGO_ENABLED=0 go build -o bin/sonar ./cmd/sonar
 ./bin/sonar daemon --listen 0.0.0.0:9842 --name linux-nas --pair
 ```
 
+## 快捷键自定义
+
+打开 **设置 → 快捷键** 即可搜索、录制、清空或恢复单个命令的快捷键。修改会立即生效并写入 `config.toml`；全局 Quick Jump 热键注册失败时会保留原绑定并在设置页显示错误。`Cmd/Ctrl+/` 速查面板保持只读，但会实时显示当前绑定，并可跳转到快捷键设置。
+
+配置中的 `[shortcuts]` 表按动作 ID 保存别名槽位，数组下标对应现有槽位；空字符串表示清空该槽位，缺少的槽位会回退到默认绑定：
+
+```toml
+[shortcuts]
+quick_jump = ["CmdOrCtrl+K", "CmdOrCtrl+Shift+F"]
+quick_jump_global = ["CmdOrCtrl+Shift+Space"]
+view_grid = ["CmdOrCtrl+2"]
+rename = ["F2", ""]
+```
+
+`CmdOrCtrl` 在 macOS 上表示 `Command`，在 Linux/Windows 上表示 `Control`；也可以显式使用 `Cmd`、`Ctrl`、`Alt`、`Shift`、F1–F12 及常用特殊键。旧配置中的顶层 `global_shortcut` 仍受支持；若 `[shortcuts]` 中存在 `quick_jump_global`，则以新配置为准。系统编辑键、方向键、Enter/Esc、Vim 导航和鼠标手势保持固定，不在可编辑范围内。
+
 ## 安装
 
 ### macOS（推荐一键安装，自动识别 Apple Silicon / Intel 且无浏览器 Gatekeeper 隔离）

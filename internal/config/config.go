@@ -76,20 +76,21 @@ type FavoriteConfig struct {
 
 // Config holds user-configurable runtime settings for Sonar.
 type Config struct {
-	Theme                string             `toml:"theme"`              // "system" | "dark" | "light"
-	Language             string             `toml:"language"`           // "auto" | "en" | "zh-CN"
-	DeviceSwitchMode     string             `toml:"device_switch_mode"` // "auto" | "current_window" | "new_window"
-	VimMode              bool               `toml:"vim_mode"`
-	ShowHidden           bool               `toml:"show_hidden"`
-	GitAutoTree          bool               `toml:"git_auto_tree"`
-	GlobalShortcut       string             `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
-	IndexRoots           []string           `toml:"index_roots"`
-	IgnoreNames          []string           `toml:"ignore_names"`
-	CLIAdapters          []CLIAdapterConfig `toml:"cli_adapters"`
-	TerminalCmd          string             `toml:"terminal_cmd"`
-	Favorites            []FavoriteConfig   `toml:"favorites,omitempty"`
-	FavoritesInitialized bool               `toml:"favorites_initialized,omitempty"`
-	AI                   AIConfig           `toml:"ai"`
+	Theme                string              `toml:"theme"`              // "system" | "dark" | "light"
+	Language             string              `toml:"language"`           // "auto" | "en" | "zh-CN"
+	DeviceSwitchMode     string              `toml:"device_switch_mode"` // "auto" | "current_window" | "new_window"
+	VimMode              bool                `toml:"vim_mode"`
+	ShowHidden           bool                `toml:"show_hidden"`
+	GitAutoTree          bool                `toml:"git_auto_tree"`
+	GlobalShortcut       string              `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
+	Shortcuts            map[string][]string `toml:"shortcuts,omitempty"`
+	IndexRoots           []string            `toml:"index_roots"`
+	IgnoreNames          []string            `toml:"ignore_names"`
+	CLIAdapters          []CLIAdapterConfig  `toml:"cli_adapters"`
+	TerminalCmd          string              `toml:"terminal_cmd"`
+	Favorites            []FavoriteConfig    `toml:"favorites,omitempty"`
+	FavoritesInitialized bool                `toml:"favorites_initialized,omitempty"`
+	AI                   AIConfig            `toml:"ai"`
 }
 
 // DefaultIgnoreNames returns the built-in directory and file names excluded from indexing.
@@ -263,7 +264,7 @@ func Default() *Config {
 	}
 	shortcut := "Alt+Shift+Space"
 	if runtime.GOOS == "darwin" {
-		shortcut = "Cmd+Shift+F"
+		shortcut = "CmdOrCtrl+Shift+F"
 	}
 	return &Config{
 		Theme:            ThemeSystem,
@@ -275,7 +276,7 @@ func Default() *Config {
 		GlobalShortcut:   shortcut,
 		IndexRoots:       roots,
 		IgnoreNames:      DefaultIgnoreNames(),
-		CLIAdapters: []CLIAdapterConfig{},
+		CLIAdapters:      []CLIAdapterConfig{},
 		AI: AIConfig{
 			Enabled:     true,
 			Provider:    "ollama",

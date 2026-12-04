@@ -7,6 +7,7 @@ import (
 
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
+	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
@@ -238,7 +239,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			if m.Item(a.t("menu.open_preview_tab")).Chosen() {
 				a.openFileInNewPreviewTab(ent)
 			}
-			if m.Item(a.t("menu.split_preview_right")).Shortcut(ui.Cmd, ui.KeyBackslash).Chosen() {
+			if a.menuShortcut(m.Item(a.t("menu.split_preview_right")), shortcut.ActionSplitPreviewRight).Chosen() {
 				a.splitEntryRight(ent)
 			}
 		}
@@ -268,33 +269,33 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		cutLbl = a.tf("menu.cut_n", selCount)
 		trashLbl = a.tf("menu.trash_n", selCount)
 	}
-	if m.Item(copyLbl).Shortcut(ui.Cmd, ui.KeyC).Chosen() {
+	if a.menuShortcut(m.Item(copyLbl), shortcut.ActionCopy).Chosen() {
 		a.copySelectedToClipboard(t, false)
 	}
-	if m.Item(cutLbl).Shortcut(ui.Cmd, ui.KeyX).Chosen() {
+	if a.menuShortcut(m.Item(cutLbl), shortcut.ActionCut).Chosen() {
 		a.copySelectedToClipboard(t, true)
 	}
-	if m.Item(a.t("menu.paste")).Shortcut(ui.Cmd, ui.KeyV).Disabled(a.clipboard == nil || len(a.clipboard.Paths) == 0 || t.CategoryID != "").Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboard == nil || len(a.clipboard.Paths) == 0 || t.CategoryID != "").Chosen() {
 		a.pasteClipboard(t)
 	}
 	if !multi {
-		if m.Item(a.t("menu.copy_path")).Shortcut(ui.Cmd|ui.Shift, ui.KeyC).Chosen() {
+		if a.menuShortcut(m.Item(a.t("menu.copy_path")), shortcut.ActionCopyPath).Chosen() {
 			c.WriteClipboard(ent.Path)
 			a.statusNote = a.t("note.copied_path")
 		}
 	}
 	m.Separator()
 	if !multi {
-		if m.Item(a.t("menu.rename")).Shortcut(0, ui.KeyF2).Chosen() {
+		if a.menuShortcut(m.Item(a.t("menu.rename")), shortcut.ActionRename).Chosen() {
 			a.openRenameDialog(t, ent)
 		}
 	}
 	if t.CategoryID == "" {
 		actionDir := a.targetDirForAction(t, true)
-		if m.Item(a.t("menu.new_folder")).Shortcut(ui.Cmd|ui.Shift, ui.KeyN).Chosen() {
+		if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Chosen() {
 			a.openNewFolderDialogInDir(t, actionDir)
 		}
-		if m.Item(a.t("menu.new_file")).Shortcut(ui.Cmd, ui.KeyN).Chosen() {
+		if a.menuShortcut(m.Item(a.t("menu.new_file")), shortcut.ActionNewFile).Chosen() {
 			a.openNewFileDialogInDir(t, actionDir)
 		}
 	}
@@ -337,19 +338,19 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		}
 	}
 	m.Separator()
-	if m.Item(trashLbl).Shortcut(ui.Cmd, ui.KeyBackspace).Danger().Chosen() {
+	if a.menuShortcut(m.Item(trashLbl), shortcut.ActionTrash).Danger().Chosen() {
 		a.trashSelected(t)
 	}
 }
 
 func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
-	if m.Item(a.t("menu.new_folder")).Shortcut(ui.Cmd|ui.Shift, ui.KeyN).Disabled(t.CategoryID != "").Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Disabled(t.CategoryID != "").Chosen() {
 		a.openNewFolderDialog(t)
 	}
-	if m.Item(a.t("menu.new_file")).Shortcut(ui.Cmd, ui.KeyN).Disabled(t.CategoryID != "").Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.new_file")), shortcut.ActionNewFile).Disabled(t.CategoryID != "").Chosen() {
 		a.openNewFileDialog(t)
 	}
-	if m.Item(a.t("menu.paste")).Shortcut(ui.Cmd, ui.KeyV).Disabled(a.clipboard == nil || t.CategoryID != "").Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboard == nil || t.CategoryID != "").Chosen() {
 		a.pasteClipboardInDir(t, t.Dir)
 	}
 	if a.effectiveViewMode(t) == ViewTree && len(t.TreeExpanded) > 0 {
@@ -446,8 +447,7 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 
 		// Register all Quick-Jump shortcuts unconditionally inside the modal scope
 		// so every key stays registered across frames without short-circuiting.
-		toggleClose := c.Shortcut(ui.Cmd, ui.KeyK)
-		toggleCloseF := c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF)
+		toggleClose := a.shortcut(c, shortcut.ActionQuickJump)
 		moveDown := c.Shortcut(0, ui.KeyDown)
 		moveDownCtrl := c.Shortcut(ui.Ctrl, ui.KeyN)
 		moveUp := c.Shortcut(0, ui.KeyUp)
@@ -458,7 +458,7 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 
 		var keyAction func()
 		switch {
-		case toggleClose || toggleCloseF:
+		case toggleClose:
 			keyAction = func() { a.closeQuickJump() }
 		case moveDown || moveDownCtrl:
 			a.moveQuickSelection(1)

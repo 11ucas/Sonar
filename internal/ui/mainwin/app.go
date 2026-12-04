@@ -18,6 +18,7 @@ import (
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
+	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/11ucas/sonar/internal/updater"
@@ -254,6 +255,18 @@ type App struct {
 	shortcutsOpen  bool
 	shortcutsQuery string
 
+	// Configurable keyboard shortcuts
+	keymap                  *shortcut.Keymap
+	shortcutFilter          string
+	shortcutRecordingAction string
+	shortcutRecordingSlot   int
+	shortcutErr             error
+	shortcutErrAction       string
+	shortcutErrSlot         int
+	shortcutPageErr         error
+	onShortcutCapture       func(bool)
+	onGlobalShortcutChange  func(string) error
+
 	// Top-left device selector, interaction tracking, and multi-window support
 	chromePlatform    string // defaults to runtime.GOOS ("darwin" | "linux" | "windows")
 	initialHostID     provider.HostID
@@ -347,6 +360,7 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		thumbs:         NewThumbCache(360, nil),
 		deferredInit:   deferLoad,
 	}
+	a.keymap = shortcut.NewKeymap(eng.Config.Shortcuts, eng.Config.GlobalShortcut)
 
 	first := a.newWorkspaceTab(hostID, startDir)
 	a.tabs = []*Tab{first}
@@ -394,7 +408,7 @@ func (a *App) SetCloseWindowHandler(fn func()) {
 	a.closeWindowFn = fn
 }
 
-// SetOnPrefsChanged configures a callback notified when shared settings (theme/language/AI/device-switch) change.
+// SetOnPrefsChanged configures a callback notified when shared settings (theme/language/AI/device-switch/shortcuts) change.
 func (a *App) SetOnPrefsChanged(fn func()) {
 	a.onPrefsChanged = fn
 }
@@ -475,6 +489,7 @@ func (a *App) applyResolvedTheme() {
 // SyncFromConfig pulls updated shared preferences (theme, language, AI) into this window.
 func (a *App) SyncFromConfig() {
 	apply := func() {
+		a.refreshShortcutKeymap()
 		a.themeMode = config.NormalizeThemeMode(a.eng.Config.Theme)
 		a.applyResolvedTheme()
 
@@ -796,6 +811,7 @@ func (a *App) saveConfigAsync() {
 	a.eng.Config.ShowHidden = a.showHidden
 	cfgCopy := *a.eng.Config
 	cfgCopy.Favorites = slices.Clone(a.eng.Config.Favorites)
+	cfgCopy.Shortcuts = cloneShortcuts(a.eng.Config.Shortcuts)
 	go func() {
 		_ = config.Save(&cfgCopy)
 	}()
@@ -2771,6 +2787,10 @@ func (a *App) View(c *ui.Context) {
 }
 
 func (a *App) handleShortcuts(c *ui.Context) {
+	// The focused shortcut recorder consumes every key while active.
+	if a.shortcutRecordingAction != "" {
+		return
+	}
 	// If Rename / New Folder / New File dialog is open, handle Enter / Escape only.
 	if a.dialogOpen {
 		if c.Shortcut(0, ui.KeyEnter) {
@@ -2778,14 +2798,14 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeySlash) {
+	if a.shortcut(c, shortcut.ActionShowShortcuts) {
 		a.shortcutsOpen = !a.shortcutsOpen
 		if a.shortcutsOpen {
 			a.shortcutsQuery = ""
 		}
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyComma) {
+	if a.shortcut(c, shortcut.ActionOpenSettings) {
 		if a.settingsOpen {
 			a.CloseSettingsModal()
 		} else if !a.organizeOpen && !a.addHostOpen && !a.shortcutsOpen {
@@ -2799,7 +2819,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.deviceMenuOpen {
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyL) {
+	if a.shortcut(c, shortcut.ActionEditPath) {
 		a.closeQuickJump()
 		a.startPathEdit(a.curTab())
 		return
@@ -2812,7 +2832,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 
 	// Global app shortcuts
-	if c.Shortcut(ui.Cmd, ui.KeyK) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF) {
+	if a.shortcut(c, shortcut.ActionQuickJump) {
 		if a.quickOpen {
 			a.closeQuickJump()
 		} else {
@@ -2821,46 +2841,49 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyB) {
+	if a.shortcut(c, shortcut.ActionToggleSidebar) {
 		a.setSidebarOpen(!a.showSidebar)
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyP) {
+	if a.shortcutWithoutPlainSpace(c, shortcut.ActionTogglePreview) {
 		a.markWindowInteracted()
 		a.setPreviewOpen(!a.showPreview)
 	}
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBackslash) {
+	if a.shortcut(c, shortcut.ActionSplitPreviewDown) {
 		a.splitPreviewTab(0, 0, SplitVertical)
-	} else if c.Shortcut(ui.Cmd, ui.KeyBackslash) {
+	} else if a.shortcut(c, shortcut.ActionSplitPreviewRight) {
 		a.splitPreviewTab(0, 0, SplitHorizontal)
 	}
-	if c.Shortcut(ui.Cmd, ui.Key1) {
+	if a.shortcut(c, shortcut.ActionViewList) {
 		a.markWindowInteracted()
 		a.SetViewMode(ViewList)
 	}
-	if c.Shortcut(ui.Cmd, ui.Key2) {
+	if a.shortcut(c, shortcut.ActionViewGrid) {
 		a.markWindowInteracted()
 		a.SetViewMode(ViewGrid)
 	}
-	if c.Shortcut(ui.Cmd, ui.Key3) {
+	if a.shortcut(c, shortcut.ActionViewTree) {
 		a.markWindowInteracted()
 		a.SetViewMode(ViewTree)
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyT) {
+	if a.shortcut(c, shortcut.ActionNewTab) {
 		a.openNewTab()
 	}
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyW) {
+	if a.shortcut(c, shortcut.ActionClosePreviewTab) {
 		a.closeActivePreviewTab()
-	} else if c.Shortcut(ui.Cmd, ui.KeyW) {
+	} else if a.shortcut(c, shortcut.ActionCloseTabOrWindow) {
 		a.closeActiveTabOrWindow()
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyZ) {
+	if a.shortcut(c, shortcut.ActionCloseWindow) {
+		a.closeWindow()
+	}
+	if a.shortcut(c, shortcut.ActionUndo) {
 		a.markWindowInteracted()
 		if lbl, err := a.eng.FileOps.Undo(context.Background()); err == nil {
 			a.statusNote = a.tf("note.undid", lbl)
 			a.reloadVisibleTabs()
 		}
 	}
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyPeriod) {
+	if a.shortcut(c, shortcut.ActionHiddenFiles) {
 		a.showHidden = !a.showHidden
 		a.applyFilterAndSort(a.curTab())
 		a.saveConfigAsync()
@@ -2880,17 +2903,17 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	t := a.curTab()
 
 	// History Back / Forward
-	if c.Shortcut(ui.Cmd, ui.KeyBracketLeft) || c.Shortcut(0, ui.KeyBack) {
+	if a.shortcut(c, shortcut.ActionHistoryBack) || c.Shortcut(0, ui.KeyBack) {
 		a.goBack(t)
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyBracketRight) || c.Shortcut(0, ui.KeyForward) {
+	if a.shortcut(c, shortcut.ActionHistoryForward) || c.Shortcut(0, ui.KeyForward) {
 		a.goForward(t)
 		return
 	}
 
 	// File operations & multi-select shortcuts
-	if c.Shortcut(ui.Cmd, ui.KeyA) {
+	if a.shortcut(c, shortcut.ActionSelectAll) {
 		a.selectAllInTab(t)
 		return
 	}
@@ -2898,26 +2921,21 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		t.clearSelection()
 		return
 	}
-	if c.Shortcut(ui.Shift, ui.KeySlash) {
-		a.shortcutsQuery = ""
-		a.shortcutsOpen = true
-		return
-	}
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN) {
+	if a.shortcut(c, shortcut.ActionNewFolder) {
 		a.openNewFolderDialogInDir(t, a.targetDirForAction(t, true))
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyN) {
+	if a.shortcut(c, shortcut.ActionNewFile) {
 		a.openNewFileDialogInDir(t, a.targetDirForAction(t, true))
 		return
 	}
-	if c.Shortcut(0, ui.KeyF2) || c.Shortcut(ui.Cmd, ui.KeyR) {
+	if a.shortcut(c, shortcut.ActionRename) {
 		if ent, ok := a.selectedEntry(t); ok {
 			a.openRenameDialog(t, ent)
 		}
 		return
 	}
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyC) {
+	if a.shortcut(c, shortcut.ActionCopyPath) {
 		if ent, ok := a.selectedEntry(t); ok {
 			a.markWindowInteracted()
 			c.WriteClipboard(ent.Path)
@@ -2925,19 +2943,19 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyC) {
+	if a.shortcut(c, shortcut.ActionCopy) {
 		a.copySelectedToClipboard(t, false)
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyX) {
+	if a.shortcut(c, shortcut.ActionCut) {
 		a.copySelectedToClipboard(t, true)
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyV) {
+	if a.shortcut(c, shortcut.ActionPaste) {
 		a.pasteClipboard(t)
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyBackspace) || c.Shortcut(0, ui.KeyDelete) {
+	if a.shortcut(c, shortcut.ActionTrash) {
 		a.trashSelected(t)
 		return
 	}
@@ -2982,7 +3000,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		if c.Shortcut(0, ui.KeyLeft) || (a.vimMode && c.Shortcut(0, ui.KeyH)) {
 			a.treeNavigateLeft(t)
 		}
-		if c.Shortcut(0, ui.KeyBackspace) && t.CategoryID == "" {
+		if a.shortcut(c, shortcut.ActionGoParent) && t.CategoryID == "" {
 			parent := dirPathForHost(t.HostID, t.Dir)
 			if parent != t.Dir {
 				a.navigateTo(t, t.HostID, parent, t.Dir)
@@ -2998,7 +3016,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			}
 		}
 	} else {
-		goParent := c.Shortcut(0, ui.KeyBackspace) || (a.vimMode && c.Shortcut(0, ui.KeyH))
+		goParent := a.shortcut(c, shortcut.ActionGoParent) || (a.vimMode && c.Shortcut(0, ui.KeyH))
 		openSel := c.Shortcut(0, ui.KeyEnter) || (a.vimMode && c.Shortcut(0, ui.KeyL))
 
 		if moveDown && t.SelectedIdx+1 < len(t.Filtered) {
@@ -3034,7 +3052,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			}
 		}
 	}
-	if c.Shortcut(0, ui.KeySpace) {
+	if a.shortcutPlainSpace(c, shortcut.ActionTogglePreview) {
 		a.markWindowInteracted()
 		a.setPreviewOpen(!a.showPreview)
 	}

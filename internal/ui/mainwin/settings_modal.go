@@ -19,13 +19,14 @@ import (
 const (
 	SettingsTabGeneral    = "general"
 	SettingsTabAppearance = "appearance"
+	SettingsTabShortcuts  = "shortcuts"
 	SettingsTabAI         = "ai"
 	SettingsTabAbout      = "about"
 )
 
 func normalizeSettingsTab(tab string) string {
 	switch tab {
-	case SettingsTabAppearance, SettingsTabAI, SettingsTabAbout, SettingsTabGeneral:
+	case SettingsTabAppearance, SettingsTabShortcuts, SettingsTabAI, SettingsTabAbout, SettingsTabGeneral:
 		return tab
 	default:
 		return SettingsTabGeneral
@@ -58,6 +59,11 @@ func (a *App) CloseSettingsModal() {
 }
 
 func (a *App) onSettingsModalClosed() {
+	a.stopShortcutCapture()
+	a.shortcutErr = nil
+	a.shortcutErrAction = ""
+	a.shortcutErrSlot = -1
+	a.shortcutPageErr = nil
 	a.settingsLangOpen = false
 	a.commitAIDraftIfDirty()
 }
@@ -140,13 +146,14 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 			}{
 				{SettingsTabGeneral, a.t("settings.cat_general"), theme.IconSliders, false},
 				{SettingsTabAppearance, a.t("settings.cat_appearance"), theme.IconPalette, false},
+				{SettingsTabShortcuts, a.t("settings.cat_shortcuts"), theme.IconKeyboard, false},
 				{SettingsTabAI, a.t("settings.cat_ai"), theme.IconSparkles, false},
 				{SettingsTabAbout, a.t("settings.cat_about"), theme.IconInfo, a.updateState().HasUpdate()},
 			}
 			for _, cat := range cats {
 				item := cat
 				active := tab == item.id
-				row := ui.Row(c.Key("settings-nav:"+item.id)).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).
+				row := ui.Row(c.Key("settings-nav:" + item.id)).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).
 					Radius(7).Cursor(ui.CursorPointer)
 				targetBg := transparentOf(p.BgHover)
 				targetFg := p.TextSecondary
@@ -182,6 +189,13 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 					}
 				})
 				if row.Clicked() {
+					if a.settingsTab == SettingsTabShortcuts && item.id != SettingsTabShortcuts {
+						a.stopShortcutCapture()
+						a.shortcutErr = nil
+						a.shortcutErrAction = ""
+						a.shortcutErrSlot = -1
+						a.shortcutPageErr = nil
+					}
 					if a.settingsTab == SettingsTabAI && item.id != SettingsTabAI {
 						a.commitAIDraftIfDirty()
 					}
@@ -202,6 +216,9 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 			case SettingsTabAppearance:
 				titleKey = "settings.cat_appearance"
 				descKey = "settings.appearance_desc"
+			case SettingsTabShortcuts:
+				titleKey = "settings.cat_shortcuts"
+				descKey = "settings.shortcuts_desc"
 			case SettingsTabAI:
 				titleKey = "settings.cat_ai"
 				descKey = "settings.ai_desc"
@@ -250,6 +267,8 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 					switch tab {
 					case SettingsTabAppearance:
 						a.viewSettingsAppearance(c)
+					case SettingsTabShortcuts:
+						a.viewSettingsShortcuts(c)
 					case SettingsTabAI:
 						a.viewSettingsAI(c)
 					case SettingsTabAbout:

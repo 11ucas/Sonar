@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
@@ -235,14 +236,14 @@ func (a *App) buildPreviewTabContextMenu(m *ui.Menu, dirTab *Tab, pane *PreviewP
 	}
 	m.Separator()
 	canSplit := dirTab.PreviewRoot.leafCount() < maxPreviewPanes
-	if m.Item(a.t("preview.menu_split_right")).Shortcut(ui.Cmd, ui.KeyBackslash).Disabled(!canSplit).Chosen() {
+	if a.menuShortcut(m.Item(a.t("preview.menu_split_right")), shortcut.ActionSplitPreviewRight).Disabled(!canSplit).Chosen() {
 		a.splitPreviewTab(pane.ID, pt.ID, SplitHorizontal)
 	}
-	if m.Item(a.t("preview.menu_split_down")).Shortcut(ui.Cmd|ui.Shift, ui.KeyBackslash).Disabled(!canSplit).Chosen() {
+	if a.menuShortcut(m.Item(a.t("preview.menu_split_down")), shortcut.ActionSplitPreviewDown).Disabled(!canSplit).Chosen() {
 		a.splitPreviewTab(pane.ID, pt.ID, SplitVertical)
 	}
 	m.Separator()
-	if m.Item(a.t("preview.menu_close")).Shortcut(ui.Cmd|ui.Shift, ui.KeyW).Chosen() {
+	if a.menuShortcut(m.Item(a.t("preview.menu_close")), shortcut.ActionClosePreviewTab).Chosen() {
 		a.closePreviewTab(pane.ID, pt.ID)
 	}
 	if m.Item(a.t("preview.menu_close_others")).Disabled(len(pane.Tabs) <= 1).Chosen() {

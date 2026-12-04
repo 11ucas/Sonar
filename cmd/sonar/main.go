@@ -22,6 +22,7 @@ import (
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/mainwin"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/11ucas/sonar/internal/version"
@@ -127,6 +128,7 @@ func runGUI() {
 	if err != nil {
 		log.Printf("config load warning: %v (using defaults)", err)
 	}
+	cfg.GlobalShortcut = shortcut.EffectiveGlobalShortcut(cfg.Shortcuts, cfg.GlobalShortcut)
 	prof.mark("config.Load", time.Since(tCfg))
 
 	mygo.Theme.SetSource(mainwin.ThemeSourceForMode(cfg.Theme))
@@ -164,12 +166,16 @@ func runGUI() {
 	}()
 
 	var (
-		tray         *mygo.Tray
-		winMu        sync.Mutex
-		initialReady bool
-		openApps     []*mainwin.App
-		appsByWindow = make(map[*mygo.Window]*mainwin.App)
-		menuLang     string
+		tray             *mygo.Tray
+		trayQuickJump    *mygo.MenuItem
+		winMu            sync.Mutex
+		initialReady     bool
+		openApps         []*mainwin.App
+		appsByWindow     = make(map[*mygo.Window]*mainwin.App)
+		menuLang         string
+		menuKey          string
+		registeredGlobal string
+		captureSuspended bool
 	)
 
 	appForWindow := func(win *mygo.Window) *mainwin.App {
@@ -203,13 +209,25 @@ func runGUI() {
 			return
 		}
 		norm := i18n.Normalize(lang)
-		winMu.Lock()
-		same := menuLang == norm && mygo.App.Menu() != nil
-		if !same {
-			menuLang = norm
+		km := shortcut.NewKeymap(nil, "")
+		if eng != nil {
+			km = shortcut.NewKeymap(eng.Config.Shortcuts, eng.Config.GlobalShortcut)
 		}
+		newTab := km.Accelerator(shortcut.ActionNewTab)
+		closeTab := km.Accelerator(shortcut.ActionCloseTabOrWindow)
+		closeWindow := km.Accelerator(shortcut.ActionCloseWindow)
+		winMu.Lock()
+		suspended := captureSuspended
+		key := fmt.Sprintf("%s|%s|%s|%s|%t", norm, newTab, closeTab, closeWindow, suspended)
+		same := menuLang == norm && menuKey == key && mygo.App.Menu() != nil
+		menuLang = norm
+		menuKey = key
 		winMu.Unlock()
 		if same {
+			return
+		}
+		if suspended {
+			mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{{Role: mygo.RoleAppMenu}}))
 			return
 		}
 		tr := i18n.New(norm)
@@ -226,7 +244,7 @@ func runGUI() {
 					},
 					{
 						Label:       tr.T("appmenu.new_tab"),
-						Accelerator: "Cmd+T",
+						Accelerator: newTab,
 						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
 							if cur := appForWindow(win); cur != nil {
 								cur.OpenNewTab()
@@ -238,7 +256,7 @@ func runGUI() {
 					mygo.Separator(),
 					{
 						Label:       tr.T("appmenu.close_tab"),
-						Accelerator: "Cmd+W",
+						Accelerator: closeTab,
 						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
 							if cur := appForWindow(win); cur != nil {
 								cur.CloseActiveTabOrWindow()
@@ -247,7 +265,7 @@ func runGUI() {
 					},
 					{
 						Label:       tr.T("appmenu.close_window"),
-						Accelerator: "Alt+Cmd+W",
+						Accelerator: closeWindow,
 						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
 							if win != nil {
 								win.Close()
@@ -262,6 +280,98 @@ func runGUI() {
 		}))
 	}
 
+	globalHotkeyCallback := func() {
+		if cur := activeApp(); cur != nil {
+			cur.OpenQuickJump()
+			return
+		}
+		go func() {
+			a := openWindow(provider.LocalHostID, startDir, false)
+			a.OpenQuickJump()
+		}()
+	}
+
+	effectiveGlobalShortcut := func() string {
+		if eng == nil {
+			return cfg.GlobalShortcut
+		}
+		return shortcut.NewKeymap(eng.Config.Shortcuts, eng.Config.GlobalShortcut).
+			Accelerator(shortcut.ActionGlobalQuickJump)
+	}
+
+	updateTrayQuickJumpAccelerator := func(acc string) {
+		if trayQuickJump != nil {
+			trayQuickJump.SetAccelerator(acc)
+		}
+	}
+
+	applyGlobalShortcut := func(acc string) error {
+		acc = strings.TrimSpace(acc)
+		winMu.Lock()
+		old := registeredGlobal
+		winMu.Unlock()
+
+		if old != "" {
+			mygo.GlobalShortcut.Unregister(old)
+		}
+		if acc == "" {
+			winMu.Lock()
+			registeredGlobal = ""
+			winMu.Unlock()
+			updateTrayQuickJumpAccelerator("")
+			return nil
+		}
+		if err := mygo.GlobalShortcut.Register(acc, globalHotkeyCallback); err != nil {
+			if old != "" {
+				if restoreErr := mygo.GlobalShortcut.Register(old, globalHotkeyCallback); restoreErr != nil {
+					log.Printf("global shortcut restore (%s) failed: %v", old, restoreErr)
+					old = ""
+				}
+			}
+			winMu.Lock()
+			registeredGlobal = old
+			winMu.Unlock()
+			return err
+		}
+		winMu.Lock()
+		registeredGlobal = acc
+		winMu.Unlock()
+		updateTrayQuickJumpAccelerator(acc)
+		return nil
+	}
+
+	suspendShortcutCapture := func(active bool) {
+		winMu.Lock()
+		if captureSuspended == active {
+			winMu.Unlock()
+			return
+		}
+		captureSuspended = active
+		old := registeredGlobal
+		winMu.Unlock()
+
+		if active {
+			if old != "" {
+				mygo.GlobalShortcut.Unregister(old)
+			}
+			applyMacAppMenu(eng.Config.Language)
+			return
+		}
+
+		desired := effectiveGlobalShortcut()
+		if desired != "" {
+			if err := mygo.GlobalShortcut.Register(desired, globalHotkeyCallback); err != nil {
+				log.Printf("global shortcut restore (%s) failed: %v", desired, err)
+				desired = ""
+			}
+		}
+		winMu.Lock()
+		registeredGlobal = desired
+		winMu.Unlock()
+		updateTrayQuickJumpAccelerator(desired)
+		applyMacAppMenu(eng.Config.Language)
+	}
+
 	openWindow = func(hostID provider.HostID, dir string, isInitial bool) *mainwin.App {
 		tWin := time.Now()
 		winApp := mainwin.NewAppForHostDeferred(eng, hostID, dir)
@@ -269,6 +379,8 @@ func runGUI() {
 		winApp.SetOpenWindowHandler(func(h provider.HostID, targetDir string) {
 			go openWindow(h, targetDir, false)
 		})
+		winApp.SetShortcutCaptureHandler(suspendShortcutCapture)
+		winApp.SetGlobalShortcutHandler(applyGlobalShortcut)
 		winApp.SetOnPrefsChanged(func() {
 			winMu.Lock()
 			peers := append([]*mainwin.App(nil), openApps...)
@@ -279,6 +391,7 @@ func runGUI() {
 				}
 			}
 			applyMacAppMenu(eng.Config.Language)
+			updateTrayQuickJumpAccelerator(effectiveGlobalShortcut())
 		})
 
 		firstFrameCh := make(chan struct{})
@@ -353,27 +466,25 @@ func runGUI() {
 					eng.Updater.Start(context.Background())
 				}
 
-				if cfg.GlobalShortcut != "" {
-					tHot := time.Now()
-					if err := mygo.GlobalShortcut.Register(cfg.GlobalShortcut, func() {
-						if cur := activeApp(); cur != nil {
-							cur.OpenQuickJump()
-						} else {
-							go func() {
-								a := openWindow(provider.LocalHostID, startDir, false)
-								a.OpenQuickJump()
-							}()
-						}
-					}); err != nil {
-						log.Printf("global shortcut (%s) unavailable: %v", cfg.GlobalShortcut, err)
+				tHot := time.Now()
+				if acc := effectiveGlobalShortcut(); acc != "" {
+					if err := applyGlobalShortcut(acc); err != nil {
+						log.Printf("global shortcut (%s) unavailable: %v", acc, err)
 					}
-					prof.mark("global_shortcut.register", time.Since(tHot))
 				}
+				prof.mark("global_shortcut.register", time.Since(tHot))
 
 				// Register system tray (gracefully skipped on Linux desktops without appindicator3).
 				tTray := time.Now()
 				tr := i18n.New(cfg.Language)
 				trayIcon := renderTrayIconPNG()
+				trayQuickJump = &mygo.MenuItem{
+					Label:       tr.T("tray.quick_jump"),
+					Accelerator: effectiveGlobalShortcut(),
+					Click: func(*mygo.MenuItem, *mygo.Window) {
+						globalHotkeyCallback()
+					},
+				}
 				trayMenu := mygo.NewMenu([]*mygo.MenuItem{
 					{
 						Label: tr.T("tray.open"),
@@ -385,20 +496,7 @@ func runGUI() {
 							}
 						},
 					},
-					{
-						Label:       tr.T("tray.quick_jump"),
-						Accelerator: cfg.GlobalShortcut,
-						Click: func(*mygo.MenuItem, *mygo.Window) {
-							if cur := activeApp(); cur != nil {
-								cur.OpenQuickJump()
-							} else {
-								go func() {
-									a := openWindow(provider.LocalHostID, startDir, false)
-									a.OpenQuickJump()
-								}()
-							}
-						},
-					},
+					trayQuickJump,
 					{
 						Label: tr.T("tray.reindex"),
 						Click: func(*mygo.MenuItem, *mygo.Window) {

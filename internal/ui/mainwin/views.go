@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
@@ -1429,7 +1430,16 @@ func (a *App) viewStatusBar(c *ui.Context) {
 		}
 		ui.Spacer(c)
 		ui.Text(c, vimTxt).FontSize(11).TextColor(p.TextMuted)
-		helpBtn := ui.Box(c.Key("status:shortcuts-btn")).Padding(1, 6).Radius(4).Cursor(ui.CursorPointer).Tooltip(a.t("status.shortcuts_tip"))
+		shortcutKeys := a.ShortcutDisplay(shortcut.ActionShowShortcuts)
+		helpLabel := a.t("status.shortcuts_btn")
+		if shortcutKeys != "" {
+			helpLabel = shortcutKeys + " " + helpLabel
+		}
+		helpTip := a.t("shortcuts.title")
+		if shortcutKeys != "" {
+			helpTip = a.tf("status.shortcuts_tip", shortcutKeys)
+		}
+		helpBtn := ui.Box(c.Key("status:shortcuts-btn")).Padding(1, 6).Radius(4).Cursor(ui.CursorPointer).Tooltip(helpTip)
 		targetHelpBg := p.BgKbd
 		targetHelpFg := p.TextSecondary
 		if helpBtn.Hovered() {
@@ -1439,7 +1449,7 @@ func (a *App) viewStatusBar(c *ui.Context) {
 		helpBg := helpBtn.AnimateColor("bg", targetHelpBg, hoverColorAnim)
 		helpFg := helpBtn.AnimateColor("fg", targetHelpFg, hoverColorAnim)
 		helpBtn.Background(helpBg).Children(func() {
-			ui.Text(c, a.t("status.shortcuts_btn")).FontSize(10.5).TextColor(helpFg)
+			ui.Text(c, helpLabel).FontSize(10.5).TextColor(helpFg)
 		})
 		if helpBtn.Clicked() {
 			a.shortcutsQuery = ""

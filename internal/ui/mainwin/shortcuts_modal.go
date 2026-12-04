@@ -3,11 +3,13 @@ package mainwin
 import (
 	"strings"
 
+	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
 
 type shortcutRow struct {
+	actionID string
 	keys     string
 	labelKey string
 }
@@ -17,53 +19,72 @@ type shortcutGroup struct {
 	items    []shortcutRow
 }
 
-var shortcutGroups = []shortcutGroup{
-	{
-		titleKey: "shortcuts.group.nav",
-		items: []shortcutRow{
-			{"⌘ K / ⌘ ⇧ F", "shortcuts.item.quick_jump"},
-			{"⌘ L", "shortcuts.item.edit_path"},
-			{"⌘ [ / ⌘ ]", "shortcuts.item.history"},
-			{"Backspace", "shortcuts.item.parent_dir"},
-			{"← / →", "shortcuts.item.tree_nav"},
-			{"Space / ⌘ P", "shortcuts.item.toggle_preview"},
-			{"⌘ B", "shortcuts.item.toggle_sidebar"},
+func (a *App) cheatSheetGroups() []shortcutGroup {
+	return []shortcutGroup{
+		{
+			titleKey: "shortcuts.group.nav",
+			items: []shortcutRow{
+				{actionID: shortcut.ActionQuickJump},
+				{actionID: shortcut.ActionEditPath},
+				{actionID: shortcut.ActionHistoryBack},
+				{actionID: shortcut.ActionHistoryForward},
+				{actionID: shortcut.ActionGoParent},
+				{actionID: shortcut.ActionToggleSidebar},
+				{actionID: shortcut.ActionTogglePreview},
+				{actionID: shortcut.ActionOpenSettings},
+				{actionID: shortcut.ActionShowShortcuts},
+				{keys: "← / →", labelKey: "shortcuts.item.tree_nav"},
+			},
 		},
-	},
-	{
-		titleKey: "shortcuts.group.ops",
-		items: []shortcutRow{
-			{"⌘ A", "shortcuts.item.select_all"},
-			{"⇧ ↑ / ⇧ ↓", "shortcuts.item.shift_arrows"},
-			{"⇧ Click / ⌘ Click", "shortcuts.item.multi_click"},
-			{"Drag & Drop", "shortcuts.item.drag_drop"},
-			{"⌘ C / ⌘ X / ⌘ V", "shortcuts.item.clipboard"},
-			{"⌘ ⇧ C", "shortcuts.item.copy_path"},
-			{"F2 / ⌘ R", "shortcuts.item.rename"},
-			{"⌘ ⇧ N / ⌘ N", "shortcuts.item.new_item"},
-			{"⌘ ⌫ / Del", "shortcuts.item.trash"},
-			{"⌘ Z", "shortcuts.item.undo"},
+		{
+			titleKey: "shortcuts.group.ops",
+			items: []shortcutRow{
+				{actionID: shortcut.ActionNewFolder},
+				{actionID: shortcut.ActionNewFile},
+				{actionID: shortcut.ActionRename},
+				{actionID: shortcut.ActionCopyPath},
+				{actionID: shortcut.ActionTrash},
+				{actionID: shortcut.ActionHiddenFiles},
+				{keys: "⇧ Click / ⌘ Click", labelKey: "shortcuts.item.multi_click"},
+				{keys: "Drag & Drop", labelKey: "shortcuts.item.drag_drop"},
+				{keys: "/  #  ?  @", labelKey: "shortcuts.item.prefixes"},
+			},
 		},
-	},
-	{
-		titleKey: "shortcuts.group.views",
-		items: []shortcutRow{
-			{"⌘ 1 / ⌘ 2 / ⌘ 3", "shortcuts.item.view_mode"},
-			{"⌘ \\ / ⌘ ⇧ \\", "shortcuts.item.split_pane"},
-			{"⌘ ⇧ W", "shortcuts.item.close_preview_tab"},
-			{"⌘ T / ⌘ W", "shortcuts.item.tabs"},
-			{"⌘ ⇧ .", "shortcuts.item.hidden_files"},
+		{
+			titleKey: "shortcuts.group.views",
+			items: []shortcutRow{
+				{actionID: shortcut.ActionViewList},
+				{actionID: shortcut.ActionViewGrid},
+				{actionID: shortcut.ActionViewTree},
+				{actionID: shortcut.ActionSplitPreviewRight},
+				{actionID: shortcut.ActionSplitPreviewDown},
+				{actionID: shortcut.ActionClosePreviewTab},
+				{actionID: shortcut.ActionNewTab},
+				{actionID: shortcut.ActionCloseTabOrWindow},
+				{actionID: shortcut.ActionCloseWindow},
+			},
 		},
-	},
-	{
-		titleKey: "shortcuts.group.ai_vim",
-		items: []shortcutRow{
-			{"⌘ ,", "shortcuts.item.ai_settings"},
-			{"/  #  ?  @", "shortcuts.item.prefixes"},
-			{"j / k / h / l", "shortcuts.item.vim_nav"},
-			{"⌘ /  or  ?", "shortcuts.item.cheat_sheet"},
+		{
+			titleKey: "shortcuts.group.global",
+			items: []shortcutRow{
+				{actionID: shortcut.ActionGlobalQuickJump},
+			},
 		},
-	},
+		{
+			titleKey: "shortcuts.group.system",
+			items: []shortcutRow{
+				{actionID: shortcut.ActionCopy},
+				{actionID: shortcut.ActionCut},
+				{actionID: shortcut.ActionPaste},
+				{actionID: shortcut.ActionSelectAll},
+				{actionID: shortcut.ActionUndo},
+				{actionID: shortcut.ActionOpenSelected},
+				{actionID: shortcut.ActionClearSelection},
+				{actionID: shortcut.ActionExtendSelection},
+				{actionID: shortcut.ActionVimNavigation},
+			},
+		},
+	}
 }
 
 type renderedShortcutGroup struct {
@@ -77,7 +98,7 @@ type renderedShortcutRow struct {
 }
 
 func (a *App) viewShortcutsModal(c *ui.Context) {
-	if c.Shortcut(ui.Cmd, ui.KeySlash) {
+	if a.shortcut(c, shortcut.ActionShowShortcuts) {
 		a.shortcutsOpen = false
 		return
 	}
@@ -88,61 +109,90 @@ func (a *App) viewShortcutsModal(c *ui.Context) {
 		title := a.t(g.titleKey)
 		out := renderedShortcutGroup{title: title}
 		for _, it := range g.items {
-			lbl := a.t(it.labelKey)
+			labelKey := it.labelKey
+			keys := it.keys
+			if it.actionID != "" {
+				action, ok := shortcut.ActionByID(it.actionID)
+				if !ok || !action.ShowInCheatSheet {
+					continue
+				}
+				labelKey = action.LabelKey
+				keys = a.ShortcutDisplay(it.actionID)
+				if keys == "" {
+					keys = a.t("settings.shortcuts_unassigned")
+				}
+			}
+			label := a.t(labelKey)
 			if needle == "" ||
-				strings.Contains(strings.ToLower(lbl), needle) ||
-				strings.Contains(strings.ToLower(it.keys), needle) ||
+				strings.Contains(strings.ToLower(label), needle) ||
+				strings.Contains(strings.ToLower(keys), needle) ||
 				strings.Contains(strings.ToLower(title), needle) {
-				out.items = append(out.items, renderedShortcutRow{keys: it.keys, label: lbl})
+				out.items = append(out.items, renderedShortcutRow{keys: keys, label: label})
 			}
 		}
 		return out
 	}
 
-	g0 := filterGroup(shortcutGroups[0])
-	g1 := filterGroup(shortcutGroups[1])
-	g2 := filterGroup(shortcutGroups[2])
-	g3 := filterGroup(shortcutGroups[3])
+	var groups []renderedShortcutGroup
+	total := 0
+	for _, g := range a.cheatSheetGroups() {
+		r := filterGroup(g)
+		total += len(r.items)
+		groups = append(groups, r)
+	}
 
 	ui.Column(c).Width(748).MaxHeight(560).Background(p.BgElevated).Children(func() {
-		// Header + inline filter input
 		ui.Row(c).FillWidth().Padding(12, 18).AlignItems(ui.Center).Gap(10).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			ui.Icon(c, theme.IconLogo).Size(16, 16).TextColor(p.IconBrand)
 			ui.Text(c, a.t("shortcuts.title")).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
 			ui.Spacer(c)
-			ui.Row(c).Width(220).Height(28).PaddingX(8).AlignItems(ui.Center).Gap(6).
+			ui.Row(c).Width(200).Height(28).PaddingX(8).AlignItems(ui.Center).Gap(6).
 				Background(p.BgInput).Border(1, p.BorderDefault).Radius(6).Children(func() {
 				ui.Icon(c, theme.IconSearch).Size(13, 13).TextColor(p.TextMuted)
 				ui.TextInput(c, &a.shortcutsQuery).Grow(1).
 					Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
 					Placeholder(a.t("shortcuts.filter_placeholder"))
 			})
+			customize := ui.Row(c).Height(28).PaddingX(9).Radius(6).
+				Border(1, p.BorderDefault).AlignItems(ui.Center).Gap(5).Cursor(ui.CursorPointer)
+			if customize.Hovered() {
+				customize.Background(p.BgHover).Border(1, p.BorderStrong)
+			}
+			customize.Children(func() {
+				ui.Icon(c, theme.IconKeyboard).Size(12, 12).TextColor(p.TextSecondary)
+				ui.Text(c, a.t("settings.shortcuts_customize")).FontSize(11.5).
+					FontWeight(500).TextColor(p.TextSecondary).SingleLine()
+			})
+			if customize.Clicked() {
+				a.shortcutsOpen = false
+				a.OpenSettingsModal(SettingsTabShortcuts)
+			}
 			a.kbdHint(c, "Esc", a.t("quick.hint_close"))
 		})
 
-		// Two-column grid of shortcut groups
-		if len(g0.items)+len(g1.items)+len(g2.items)+len(g3.items) == 0 {
+		if total == 0 {
 			ui.Box(c).FillWidth().Padding(32).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, a.t("shortcuts.no_matches")).FontSize(13).TextColor(p.TextMuted)
 			})
 		} else {
-			ui.Row(c).FillWidth().Padding(14, 18, 18, 18).Gap(22).AlignItems(ui.Start).Children(func() {
-				ui.Column(c).Grow(1).Gap(16).Children(func() {
-					if len(g0.items) > 0 {
-						a.renderShortcutGroup(c, g0)
-					}
-					if len(g2.items) > 0 {
-						a.renderShortcutGroup(c, g2)
-					}
-				})
-				ui.Column(c).Grow(1).Gap(16).Children(func() {
-					if len(g1.items) > 0 {
-						a.renderShortcutGroup(c, g1)
-					}
-					if len(g3.items) > 0 {
-						a.renderShortcutGroup(c, g3)
-					}
+			ui.Scroll(c).FillWidth().MaxHeight(486).Children(func() {
+				ui.Row(c).FillWidth().Padding(14, 18, 18, 18).Gap(22).AlignItems(ui.Start).Children(func() {
+					mid := (len(groups) + 1) / 2
+					ui.Column(c).Grow(1).Gap(16).Children(func() {
+						for _, g := range groups[:mid] {
+							if len(g.items) > 0 {
+								a.renderShortcutGroup(c, g)
+							}
+						}
+					})
+					ui.Column(c).Grow(1).Gap(16).Children(func() {
+						for _, g := range groups[mid:] {
+							if len(g.items) > 0 {
+								a.renderShortcutGroup(c, g)
+							}
+						}
+					})
 				})
 			})
 		}
