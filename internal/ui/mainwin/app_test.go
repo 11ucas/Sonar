@@ -1521,3 +1521,140 @@ func TestQuickJumpAsyncSearchNonBlockingAndStaleDiscard(t *testing.T) {
 		t.Fatalf("closed modal must ignore late search completion")
 	}
 }
+
+func TestQuickJumpKeyboardNavigationAndSelection(t *testing.T) {
+	tmp := t.TempDir()
+	for _, dir := range []string{"dir_alpha", "dir_beta", "dir_gamma"} {
+		if err := os.MkdirAll(filepath.Join(tmp, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cfg := config.Default()
+	cfg.Language = i18n.LangEN
+	cfg.IndexRoots = []string{tmp}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		IdentityDir:    filepath.Join(t.TempDir(), "id"),
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	eng.Indexer.ScanAll(context.Background())
+	if err := eng.Search.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	app := NewApp(eng, tmp)
+	defer app.Close()
+
+	var launchedPath string
+	app.openPathFn = func(path string) error {
+		launchedPath = path
+		return nil
+	}
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	// 1. Open Quick-Jump via Cmd+K and type query directly into auto-focused input.
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	if !app.quickOpen || app.quickSelected != 0 {
+		t.Fatalf("expected Quick-Jump open with selection 0, open=%v sel=%d", app.quickOpen, app.quickSelected)
+	}
+
+	tt.Type("dir_")
+	tt.Frame()
+	if app.quickQuery != "dir_" {
+		t.Fatalf("expected Quick-Jump input to receive typed query 'dir_', got %q", app.quickQuery)
+	}
+	if len(app.quickHits) < 3 {
+		t.Fatalf("expected at least 3 directory hits for 'dir_', got %d", len(app.quickHits))
+	}
+	if app.quickSelected != 0 {
+		t.Fatalf("expected query update to reset quickSelected to 0, got %d", app.quickSelected)
+	}
+
+	// 2. Navigate down and up with Arrow keys and Ctrl+N / Ctrl+P.
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	if app.quickSelected != 1 {
+		t.Fatalf("expected KeyDown to move selection to 1, got %d", app.quickSelected)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	if app.quickSelected != 2 {
+		t.Fatalf("expected second KeyDown to move selection to 2, got %d", app.quickSelected)
+	}
+	tt.Key(0, ui.KeyUp)
+	tt.Frame()
+	if app.quickSelected != 1 {
+		t.Fatalf("expected KeyUp to move selection back to 1, got %d", app.quickSelected)
+	}
+	tt.Key(ui.Ctrl, ui.KeyP)
+	tt.Frame()
+	if app.quickSelected != 0 {
+		t.Fatalf("expected Ctrl+P to move selection to 0, got %d", app.quickSelected)
+	}
+	tt.Key(0, ui.KeyUp)
+	tt.Frame()
+	if app.quickSelected != 0 {
+		t.Fatalf("expected KeyUp at top to clamp at 0, got %d", app.quickSelected)
+	}
+	tt.Key(ui.Ctrl, ui.KeyN)
+	tt.Frame()
+	if app.quickSelected != 1 {
+		t.Fatalf("expected Ctrl+N to move selection to 1, got %d", app.quickSelected)
+	}
+
+	// 3. Press Enter while TextInput is focused to jump to the selected hit.
+	chosen := app.quickHits[1]
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if app.quickOpen {
+		t.Fatalf("expected Enter to close Quick-Jump modal")
+	}
+	wantDir := chosen.Path
+	if !chosen.IsDir {
+		wantDir = filepath.Dir(chosen.Path)
+	}
+	if app.curTab().Dir != wantDir {
+		t.Fatalf("expected Enter to navigate to %q, got %q", wantDir, app.curTab().Dir)
+	}
+
+	// 4. Reopen, move down, and press Cmd+Enter to launch the selected local hit.
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	if !app.quickOpen || app.quickSelected != 0 {
+		t.Fatalf("expected Quick-Jump reopened at selection 0, open=%v sel=%d", app.quickOpen, app.quickSelected)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	if app.quickSelected != 1 {
+		t.Fatalf("expected KeyDown after reopen to select 1, got %d", app.quickSelected)
+	}
+	launchHit := app.quickHits[1]
+	tt.Key(ui.Cmd, ui.KeyEnter)
+	tt.Frame()
+	if app.quickOpen {
+		t.Fatalf("expected Cmd+Enter to close Quick-Jump modal")
+	}
+	if launchedPath != launchHit.Path {
+		t.Fatalf("expected Cmd+Enter to launch %q, got %q", launchHit.Path, launchedPath)
+	}
+
+	// 5. Cmd+K while open toggles Quick-Jump closed.
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	if !app.quickOpen {
+		t.Fatalf("expected Cmd+K to open Quick-Jump")
+	}
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	if app.quickOpen {
+		t.Fatalf("expected second Cmd+K to toggle Quick-Jump closed")
+	}
+}
