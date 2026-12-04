@@ -33,6 +33,6 @@ cp "${ROOT_DIR}/packaging/linux/install.sh" "${STAGE}/packaging/linux/"
 cp "${ROOT_DIR}/README.md" "${STAGE}/"
 
 ARCHIVE="${ROOT_DIR}/dist/sonar-${VERSION}-linux-${ARCH}.tar.gz"
-tar -C "${ROOT_DIR}/dist" -czf "${ARCHIVE}" "sonar-${VERSION}-linux-${ARCH}"
+COPYFILE_DISABLE=1 tar -C "${ROOT_DIR}/dist" -czf "${ARCHIVE}" "sonar-${VERSION}-linux-${ARCH}"
 rm -rf "${STAGE}"
 echo "==> Packaged ${ARCHIVE}"

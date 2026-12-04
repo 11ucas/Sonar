@@ -76,8 +76,9 @@ jobs:
         if: steps.meta.outputs.should_release == 'true'
         run: CGO_ENABLED=0 go test ./...
 
-  # 2. Build native macOS Sonar.app (.icns + ad-hoc codesign + .dmg + clean .zip) for arm64 & amd64.
-  build-macos:
+  # 2. Build macOS (.dmg/.zip) + Linux (.tar.gz) and publish directly to GitHub Release
+  # without using Actions Artifacts (avoids private-repo artifact storage quota limits).
+  release:
     needs: prepare
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: macos-latest
@@ -91,69 +92,20 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Package macOS arm64 & amd64 (.dmg and .zip)
+      - name: Package macOS & Linux release artifacts
         run: |
+          rm -rf dist
           VERSION="${{ needs.prepare.outputs.version }}"
           ./packaging/macos/build-app.sh arm64 "${VERSION}"
           ./packaging/macos/build-app.sh amd64 "${VERSION}"
-          ls -lh dist/*.dmg dist/*.zip
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos-artifacts
-          path: |
-            dist/*.dmg
-            dist/*.zip
-          if-no-files-found: error
-
-  # 3. Build Linux zero-CGO release tarballs for amd64 & arm64.
-  build-linux:
-    needs: prepare
-    if: needs.prepare.outputs.should_release == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.commit }}
-          fetch-depth: 0
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
-      - name: Package Linux amd64 & arm64 (.tar.gz)
-        run: |
-          VERSION="${{ needs.prepare.outputs.version }}"
           ./packaging/linux/build-tarball.sh amd64 "${VERSION}"
           ./packaging/linux/build-tarball.sh arm64 "${VERSION}"
-          ls -lh dist/*.tar.gz
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux-artifacts
-          path: dist/*.tar.gz
-          if-no-files-found: error
-
-  # 4. Publish unified GitHub Release (prerelease for feat/* PR, stable Latest for main).
-  publish:
-    needs: [prepare, build-macos, build-linux]
-    if: needs.prepare.outputs.should_release == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: macos-artifacts
-          path: dist
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: linux-artifacts
-          path: dist
+          ls -lh dist/*.dmg dist/*.zip dist/*.tar.gz
 
       - name: Generate SHA256SUMS.txt
         run: |
           cd dist
-          sha256sum *.dmg *.zip *.tar.gz > SHA256SUMS.txt
+          shasum -a 256 *.dmg *.zip *.tar.gz > SHA256SUMS.txt
           ls -lh
           cat SHA256SUMS.txt
 
