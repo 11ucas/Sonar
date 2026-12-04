@@ -306,3 +306,176 @@ func TestMacAppTreeModeEnglishMenuAndNonMacPlatform(t *testing.T) {
 		t.Fatalf("expected double-clicking Sample.app on linux to enter directory %q, got %q", sampleApp, app.curTab().Dir)
 	}
 }
+
+func TestWindowsExeAndLnkIconsAndLaunch(t *testing.T) {
+	tmp := t.TempDir()
+	exePath := filepath.Join(tmp, "Sonar.exe")
+	lnkPath := filepath.Join(tmp, "Code.lnk")
+	txtPath := filepath.Join(tmp, "readme.txt")
+	for _, p := range []string{exePath, lnkPath, txtPath} {
+		if err := os.WriteFile(p, []byte("stub"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cfg := config.Default()
+	cfg.IndexRoots = []string{tmp}
+	cfg.Language = i18n.LangEN
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         filepath.Join(tmp, "test.db"),
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = eng.Close() })
+
+	app := NewApp(eng, tmp)
+	t.Cleanup(func() { app.Close() })
+	app.SetChromePlatform("windows")
+	app.showSidebar = false
+
+	markerColor := color.RGBA{R: 0, G: 122, B: 255, A: 255}
+	var mu sync.Mutex
+	requested := map[string]bool{}
+	app.thumbs.SetAppIconLoader(func(path string, size int) ([]byte, error) {
+		mu.Lock()
+		requested[path] = true
+		mu.Unlock()
+		return encodeSolidPNG(t, size, markerColor), nil
+	})
+
+	var launched []string
+	app.openPathFn = func(path string) error {
+		launched = append(launched, path)
+		return nil
+	}
+
+	tt := ui.NewTester(app.View, 1200, 760)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+
+	if !hasColorNear(tt.Image(), markerColor, 12) {
+		t.Fatalf("expected Windows List View to paint native icons for .exe/.lnk")
+	}
+	mu.Lock()
+	if !requested[exePath] || !requested[lnkPath] {
+		t.Fatalf("expected icon loader calls for %q and %q, got %v", exePath, lnkPath, requested)
+	}
+	if requested[txtPath] {
+		t.Fatalf("did not expect app icon loader to be called for plain text file %q", txtPath)
+	}
+	mu.Unlock()
+
+	// Double-click Sonar.exe launches via OpenPath.
+	rect, ok := tt.Find("Sonar.exe")
+	if !ok {
+		t.Fatalf("could not find Sonar.exe")
+	}
+	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.Frame()
+	if len(launched) != 1 || launched[0] != exePath {
+		t.Fatalf("expected double-clicking Sonar.exe to launch %q, got %v", exePath, launched)
+	}
+
+	// Right-click on Sonar.exe must NOT show macOS-only "Show Package Contents".
+	if err := tt.RightClick("Sonar.exe"); err != nil {
+		t.Fatalf("right-click Sonar.exe: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(220 * time.Millisecond)
+	if tt.HasText("Show Package Contents") {
+		t.Fatalf("expected Windows .exe context menu not to show 'Show Package Contents'")
+	}
+}
+
+func TestLinuxDesktopEntryIconsAndLaunch(t *testing.T) {
+	tmp := t.TempDir()
+	desktopPath := filepath.Join(tmp, "sonar.desktop")
+	txtPath := filepath.Join(tmp, "notes.txt")
+	if err := os.WriteFile(desktopPath, []byte("[Desktop Entry]\nType=Application\nName=Sonar\nExec=sonar\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(txtPath, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default()
+	cfg.IndexRoots = []string{tmp}
+	cfg.Language = i18n.LangEN
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         filepath.Join(tmp, "test.db"),
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = eng.Close() })
+
+	app := NewApp(eng, tmp)
+	t.Cleanup(func() { app.Close() })
+	app.SetChromePlatform("linux")
+	app.showSidebar = false
+
+	markerColor := color.RGBA{R: 52, G: 199, B: 89, A: 255}
+	var mu sync.Mutex
+	requested := map[string]bool{}
+	app.thumbs.SetAppIconLoader(func(path string, size int) ([]byte, error) {
+		mu.Lock()
+		requested[path] = true
+		mu.Unlock()
+		return encodeSolidPNG(t, size, markerColor), nil
+	})
+
+	var launchedApps []string
+	var openedPaths []string
+	app.launchAppFn = func(path string) error {
+		launchedApps = append(launchedApps, path)
+		return nil
+	}
+	app.openPathFn = func(path string) error {
+		openedPaths = append(openedPaths, path)
+		return nil
+	}
+
+	tt := ui.NewTester(app.View, 1200, 760)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+
+	if !hasColorNear(tt.Image(), markerColor, 12) {
+		t.Fatalf("expected Linux List View to paint native icon for .desktop entry")
+	}
+	mu.Lock()
+	if !requested[desktopPath] || requested[txtPath] {
+		t.Fatalf("expected icon loader only for %q, got %v", desktopPath, requested)
+	}
+	mu.Unlock()
+
+	// Double-click sonar.desktop launches via LaunchApp (not plain text OpenPath).
+	rect, ok := tt.Find("sonar.desktop")
+	if !ok {
+		t.Fatalf("could not find sonar.desktop")
+	}
+	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.Frame()
+	if len(launchedApps) != 1 || launchedApps[0] != desktopPath {
+		t.Fatalf("expected double-clicking sonar.desktop to call LaunchApp(%q), got %v", desktopPath, launchedApps)
+	}
+	if len(openedPaths) != 0 {
+		t.Fatalf("expected double-clicking valid .desktop not to fall back to OpenPath, got %v", openedPaths)
+	}
+
+	// If LaunchApp fails (e.g. non-application .desktop), fall back to OpenPath.
+	tt.Advance(600 * time.Millisecond)
+	app.launchAppFn = func(path string) error {
+		return os.ErrInvalid
+	}
+	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.Frame()
+	if len(openedPaths) != 1 || openedPaths[0] != desktopPath {
+		t.Fatalf("expected failed LaunchApp on .desktop to fall back to OpenPath(%q), got %v", desktopPath, openedPaths)
+	}
+}

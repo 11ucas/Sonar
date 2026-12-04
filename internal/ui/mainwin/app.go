@@ -277,6 +277,7 @@ type App struct {
 	categoryLoadAsyncFn func(fn func())
 	dirLoadAsyncFn      func(fn func())
 	openPathFn          func(path string) error
+	launchAppFn         func(path string) error
 
 	// Startup optimization, skeleton loading state & instrumentation
 	deferredInit     bool
@@ -742,6 +743,7 @@ func (a *App) SelectDevice(hostID provider.HostID, targetDir string) {
 	} else {
 		a.navigateTo(t, hostID, targetDir, "")
 	}
+	a.refreshCategoriesAsync()
 	a.updateWindowTitle()
 }
 
@@ -828,20 +830,13 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		if a.win == nil {
 			return
 		}
-		// Fetch updated category counts off the UI thread before updating window state.
-		cats, err := a.eng.Store.ListCategories(context.Background())
-		if a.win != nil {
-			a.win.Update(func() {
-				if err == nil {
-					a.cats = cats
-					a.syncOpenCategoryTotals()
-				}
-				a.refreshLiveLocalTabs()
-				if a.quickOpen && !a.quickSearching {
-					a.runQuickSearch()
-				}
-			})
-		}
+		a.win.Update(func() {
+			a.refreshCategoriesAsync()
+			a.refreshLiveLocalTabs()
+			if a.quickOpen && !a.quickSearching {
+				a.runQuickSearch()
+			}
+		})
 	})
 	if a.unsubIndexStatus != nil {
 		a.unsubIndexStatus()
@@ -992,7 +987,7 @@ func (a *App) startDeferredInit() {
 	go func() {
 		t0 := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		cats, err := a.eng.Store.ListCategories(ctx)
+		cats, err := a.eng.Store.ListCategoriesForHost(ctx, string(hostID))
 		cancel()
 		if a.onStartupTiming != nil {
 			a.onStartupTiming("categories_load", time.Since(t0))
@@ -1001,6 +996,9 @@ func (a *App) startDeferredInit() {
 			return
 		}
 		a.win.Update(func() {
+			if a.activeCategoryHostID() != string(hostID) {
+				return
+			}
 			a.catsLoading = false
 			if err == nil {
 				a.cats = cats
@@ -1014,17 +1012,13 @@ func (a *App) startDeferredInit() {
 func (a *App) OpenQuickJump() {
 	if a.win != nil {
 		a.win.Update(func() {
-			a.quickOpen = true
-			a.quickSelected = 0
-			a.runQuickSearch()
+			a.openQuickJump()
 		})
 		a.win.Show()
 		a.win.Focus()
 		return
 	}
-	a.quickOpen = true
-	a.quickSelected = 0
-	a.runQuickSearch()
+	a.openQuickJump()
 }
 
 // ShowWindow brings the main window to the foreground (used by tray menu).
@@ -1175,21 +1169,90 @@ func (a *App) refreshTabPreserveSelection(t *Tab) {
 	}
 }
 
+func (a *App) activeCategoryHostID() string {
+	if t := a.curTab(); t != nil && t.HostID != "" {
+		return string(t.HostID)
+	}
+	if a.initialHostID != "" {
+		return string(a.initialHostID)
+	}
+	return string(provider.LocalHostID)
+}
+
+func (a *App) compactDisplayPath(hostID provider.HostID, fullPath string) string {
+	if fullPath == "" {
+		return ""
+	}
+	clean := cleanPathForHost(hostID, fullPath)
+	home := a.hostHomeDir(hostID)
+	if home != "" {
+		cleanHome := cleanPathForHost(hostID, home)
+		if clean == cleanHome {
+			return "~"
+		}
+		sep := "/"
+		if hostID == provider.LocalHostID {
+			sep = string(os.PathSeparator)
+		}
+		if strings.HasPrefix(clean, cleanHome+sep) {
+			return "~" + clean[len(cleanHome):]
+		}
+	}
+	return clean
+}
+
+func (a *App) compactParentPath(hostID provider.HostID, fullPath string) string {
+	if fullPath == "" {
+		return ""
+	}
+	return a.compactDisplayPath(hostID, dirPathForHost(hostID, fullPath))
+}
+
 func (a *App) refreshCategories() {
-	cats, err := a.eng.Store.ListCategories(context.Background())
+	cats, err := a.eng.Store.ListCategoriesForHost(context.Background(), a.activeCategoryHostID())
 	if err == nil {
 		a.cats = cats
 		a.syncOpenCategoryTotals()
 	}
 }
 
+func (a *App) refreshCategoriesAsync() {
+	hostID := a.activeCategoryHostID()
+	if a.win == nil {
+		a.refreshCategories()
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		cats, err := a.eng.Store.ListCategoriesForHost(ctx, hostID)
+		cancel()
+		if err != nil || a.win == nil {
+			return
+		}
+		a.win.Update(func() {
+			if a.activeCategoryHostID() != hostID {
+				return
+			}
+			prevCurTotal := -1
+			cur := a.curTab()
+			if cur != nil && cur.CategoryID != "" {
+				prevCurTotal = cur.CategoryTotal
+			}
+			a.cats = cats
+			a.syncOpenCategoryTotals()
+			if cur != nil && cur.CategoryID != "" && !cur.CategoryLoading && !cur.CategoryLoadingMore &&
+				strings.TrimSpace(cur.FilterText) == "" && prevCurTotal >= 0 && cur.CategoryTotal != prevCurTotal {
+				a.loadCategoryPage(cur, false, false)
+			}
+		})
+	}()
+}
+
 func (a *App) syncOpenCategoryTotals() {
 	a.cancelQuickSearch()
 	for _, tab := range a.tabs {
 		if tab != nil && tab.CategoryID != "" && strings.TrimSpace(tab.FilterText) == "" {
-			if cnt := a.categoryTotalCount(tab.CategoryID); cnt > 0 {
-				tab.CategoryTotal = cnt
-			}
+			tab.CategoryTotal = a.categoryTotalCount(tab.CategoryID)
 		}
 	}
 }
@@ -1335,11 +1398,16 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 
 	gen := t.CategoryGen
 	catID := t.CategoryID
+	hostID := string(t.HostID)
+	if hostID == "" {
+		hostID = a.activeCategoryHostID()
+	}
 	offset := 0
 	if appendPage {
 		offset = len(t.Entries)
 	}
 	opts := store.CategoryPageOptions{
+		HostID:     hostID,
 		CategoryID: catID,
 		Filter:     strings.TrimSpace(t.FilterText),
 		SortBy:     a.categorySortField(),
@@ -1891,9 +1959,33 @@ func (a *App) cancelQuickSearch() {
 	a.quickSearching = false
 }
 
+func (a *App) openQuickJump() {
+	a.quickOpen = true
+	a.quickSelected = 0
+	a.quickList.ScrollIntoView(0)
+	a.runQuickSearch()
+}
+
 func (a *App) closeQuickJump() {
 	a.quickOpen = false
 	a.cancelQuickSearch()
+}
+
+func (a *App) moveQuickSelection(delta int) {
+	if len(a.quickHits) == 0 {
+		a.quickSelected = 0
+		return
+	}
+	next := a.quickSelected + delta
+	if next < 0 {
+		next = 0
+	} else if next >= len(a.quickHits) {
+		next = len(a.quickHits) - 1
+	}
+	if next != a.quickSelected {
+		a.quickSelected = next
+		a.quickList.ScrollIntoView(a.quickSelected)
+	}
 }
 
 func (a *App) runQuickSearch() {
@@ -1960,6 +2052,13 @@ func (a *App) runQuickSearch() {
 	}()
 }
 
+func (a *App) effectivePlatform() string {
+	if a.chromePlatform != "" {
+		return a.chromePlatform
+	}
+	return runtime.GOOS
+}
+
 func isMacAppName(name string) bool {
 	trimmed := strings.TrimRight(name, "/\\")
 	return len(trimmed) > 4 && strings.EqualFold(filepath.Ext(trimmed), ".app")
@@ -1969,9 +2068,38 @@ func isMacAppBundle(ent provider.Entry) bool {
 	return ent.IsDir && isMacAppName(ent.Name)
 }
 
-// isLocalMacApp reports whether ent is a local macOS .app application bundle.
+func isWindowsAppName(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	switch ext {
+	case ".exe", ".lnk", ".msi":
+		return len(name) > len(ext)
+	}
+	return false
+}
+
+func isLinuxDesktopName(name string) bool {
+	return len(name) > len(".desktop") && strings.EqualFold(filepath.Ext(name), ".desktop")
+}
+
+// isLocalMacApp reports whether ent is a local macOS .app application bundle directory.
 func (a *App) isLocalMacApp(ent provider.Entry) bool {
-	return a.isMacChrome() && ent.HostID == provider.LocalHostID && isMacAppBundle(ent)
+	return a.effectivePlatform() == "darwin" && ent.HostID == provider.LocalHostID && isMacAppBundle(ent)
+}
+
+// isLocalWinApp reports whether ent is a local Windows executable, shortcut, or installer (.exe/.lnk/.msi).
+func (a *App) isLocalWinApp(ent provider.Entry) bool {
+	return a.effectivePlatform() == "windows" && ent.HostID == provider.LocalHostID && !ent.IsDir && isWindowsAppName(ent.Name)
+}
+
+// isLocalLinuxDesktopApp reports whether ent is a local Linux .desktop application entry.
+func (a *App) isLocalLinuxDesktopApp(ent provider.Entry) bool {
+	return a.effectivePlatform() == "linux" && ent.HostID == provider.LocalHostID && !ent.IsDir && isLinuxDesktopName(ent.Name)
+}
+
+// isLocalAppEntry reports whether ent is a native local application/launcher whose icon
+// should be fetched via mygo.Shell.FileIcon on the active platform.
+func (a *App) isLocalAppEntry(ent provider.Entry) bool {
+	return a.isLocalMacApp(ent) || a.isLocalWinApp(ent) || a.isLocalLinuxDesktopApp(ent)
 }
 
 func (a *App) launchLocalPath(path string) {
@@ -1985,6 +2113,33 @@ func (a *App) launchLocalPath(path string) {
 	if a.win != nil {
 		_ = mygo.Shell.OpenPath(path)
 	}
+}
+
+func (a *App) launchDesktopEntry(path string) {
+	if path == "" {
+		return
+	}
+	if a.launchAppFn != nil {
+		if err := a.launchAppFn(path); err == nil {
+			return
+		}
+	} else if a.win != nil {
+		if err := mygo.Shell.LaunchApp(mygo.InstalledApp{Path: path}); err == nil {
+			return
+		}
+	}
+	a.launchLocalPath(path)
+}
+
+func (a *App) openLocalEntryWithOS(ent provider.Entry) {
+	if ent.HostID != provider.LocalHostID {
+		return
+	}
+	if a.isLocalLinuxDesktopApp(ent) {
+		a.launchDesktopEntry(ent.Path)
+		return
+	}
+	a.launchLocalPath(ent.Path)
 }
 
 func (a *App) activateQuickHit(hit search.Hit) {
@@ -2010,9 +2165,7 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 		a.navigateTo(t, ent.HostID, ent.Path, "")
 		return
 	}
-	if ent.HostID == provider.LocalHostID {
-		a.launchLocalPath(ent.Path)
-	}
+	a.openLocalEntryWithOS(ent)
 }
 
 func (a *App) openPackageContents(t *Tab, ent provider.Entry) {
@@ -2664,9 +2817,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			a.closeQuickJump()
 		} else {
 			a.markWindowInteracted()
-			a.quickOpen = true
-			a.quickSelected = 0
-			a.runQuickSearch()
+			a.openQuickJump()
 		}
 		return
 	}
@@ -2715,35 +2866,9 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		a.saveConfigAsync()
 	}
 
-	// Quick-Jump navigation shortcuts
+	// Quick-Jump keyboard navigation is handled inside viewQuickJumpModal
+	// because window shortcuts outside a Modal() are inert while it is open.
 	if a.quickOpen {
-		if c.Shortcut(0, ui.KeyDown) || c.Shortcut(ui.Ctrl, ui.KeyN) {
-			if a.quickSelected+1 < len(a.quickHits) {
-				a.quickSelected++
-				a.quickList.ScrollIntoView(a.quickSelected)
-			}
-		}
-		if c.Shortcut(0, ui.KeyUp) || c.Shortcut(ui.Ctrl, ui.KeyP) {
-			if a.quickSelected > 0 {
-				a.quickSelected--
-				a.quickList.ScrollIntoView(a.quickSelected)
-			}
-		}
-		if c.Shortcut(0, ui.KeyEnter) && a.quickSelected < len(a.quickHits) {
-			a.activateQuickHit(a.quickHits[a.quickSelected])
-		}
-		if c.Shortcut(ui.Cmd, ui.KeyEnter) && a.quickSelected < len(a.quickHits) {
-			hit := a.quickHits[a.quickSelected]
-			a.closeQuickJump()
-			if hit.HostID == provider.LocalHostID {
-				a.launchLocalPath(hit.Path)
-			}
-		}
-		if c.Shortcut(ui.Alt, ui.KeyEnter) && a.quickSelected < len(a.quickHits) {
-			hit := a.quickHits[a.quickSelected]
-			a.closeQuickJump()
-			a.openInTerminal(hit.Path, hit.IsDir)
-		}
 		return
 	}
 

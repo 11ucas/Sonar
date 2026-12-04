@@ -170,9 +170,15 @@ func (a *App) viewNativeFileInspector(c *ui.Context, pt *PreviewTab) {
 		ui.Column(c).FillWidth().Padding(16, 18, 24, 18).Gap(14).Children(func() {
 			// 1. Header Icon + File Name & Quick Summary
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-				ui.Box(c).Padding(12).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-					ui.Icon(c, entryIcon(ent)).Size(28, 28).TextColor(p.TextSecondary)
-				})
+				if a.isLocalAppEntry(ent) {
+					ui.Box(c).Padding(8).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
+						a.viewAppIcon(c, ent, 40, 128, p.TextSecondary)
+					})
+				} else {
+					ui.Box(c).Padding(12).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
+						ui.Icon(c, entryIcon(ent)).Size(28, 28).TextColor(p.TextSecondary)
+					})
+				}
 				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 					ui.Text(c, ent.Name).FontSize(15).FontWeight(600).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
 					var subParts []string

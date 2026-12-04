@@ -228,6 +228,12 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 				a.openEntry(t, ent)
 			}
 		}
+		if t.CategoryID != "" {
+			if m.Item(a.t("menu.reveal_in_folder")).Chosen() {
+				parentDir := dirPathForHost(ent.HostID, ent.Path)
+				a.navigateTo(t, ent.HostID, parentDir, ent.Name)
+			}
+		}
 		if !ent.IsDir {
 			if m.Item(a.t("menu.open_preview_tab")).Chosen() {
 				a.openFileInNewPreviewTab(ent)
@@ -406,23 +412,88 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 	pq := search.ParseQuery(a.quickQuery)
 
 	ui.Column(c).Width(640).MaxHeight(450).Background(p.BgElevated).Children(func() {
+		var submitted bool
 		// Top Search Input + Mode Pills
 		ui.Row(c).FillWidth().Height(48).PaddingX(14).AlignItems(ui.Center).Gap(10).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			ui.Icon(c, theme.IconSearch).Size(16, 16).TextColor(p.TextSecondary)
 			inp := ui.TextInput(c, &a.quickQuery).Grow(1).
 				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
-				Placeholder(a.t("quick.placeholder"))
+				Placeholder(a.t("quick.placeholder")).
+				AutoFocus().
+				OnTextKey(func(k ui.TextKey) bool {
+					switch {
+					case k.Mods == ui.Ctrl && k.Key == ui.KeyN:
+						a.moveQuickSelection(1)
+						return true
+					case k.Mods == ui.Ctrl && k.Key == ui.KeyP:
+						a.moveQuickSelection(-1)
+						return true
+					}
+					return false
+				})
 			if a.quickQuery != a.quickLastQ {
 				a.quickSelected = 0
+				a.quickList.ScrollIntoView(0)
 				a.runQuickSearch()
 			}
-			_ = inp
+			submitted = inp.Submitted()
 			a.modePill(c, a.t("quick.pill_dirs"), pq.Mode == search.ModeDirsOnly, "/")
 			a.modePill(c, a.t("quick.pill_ai"), pq.Mode == search.ModeCategory, "#")
 			a.modePill(c, a.t("quick.pill_text"), pq.Mode == search.ModeContent, "?")
 			a.modePill(c, a.t("quick.pill_host"), pq.Mode == search.ModeHost, "@")
 		})
+
+		// Register all Quick-Jump shortcuts unconditionally inside the modal scope
+		// so every key stays registered across frames without short-circuiting.
+		toggleClose := c.Shortcut(ui.Cmd, ui.KeyK)
+		toggleCloseF := c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF)
+		moveDown := c.Shortcut(0, ui.KeyDown)
+		moveDownCtrl := c.Shortcut(ui.Ctrl, ui.KeyN)
+		moveUp := c.Shortcut(0, ui.KeyUp)
+		moveUpCtrl := c.Shortcut(ui.Ctrl, ui.KeyP)
+		enterKey := c.Shortcut(0, ui.KeyEnter)
+		cmdEnter := c.Shortcut(ui.Cmd, ui.KeyEnter)
+		altEnter := c.Shortcut(ui.Alt, ui.KeyEnter)
+
+		var keyAction func()
+		switch {
+		case toggleClose || toggleCloseF:
+			keyAction = func() { a.closeQuickJump() }
+		case moveDown || moveDownCtrl:
+			a.moveQuickSelection(1)
+		case moveUp || moveUpCtrl:
+			a.moveQuickSelection(-1)
+		}
+		if keyAction == nil && len(a.quickHits) > 0 {
+			if a.quickSelected < 0 {
+				a.quickSelected = 0
+			} else if a.quickSelected >= len(a.quickHits) {
+				a.quickSelected = len(a.quickHits) - 1
+			}
+			hit := a.quickHits[a.quickSelected]
+			switch {
+			case submitted || enterKey:
+				keyAction = func() { a.activateQuickHit(hit) }
+			case cmdEnter:
+				keyAction = func() {
+					a.closeQuickJump()
+					if hit.HostID == provider.LocalHostID {
+						a.openLocalEntryWithOS(provider.Entry{
+							HostID: hit.HostID,
+							Path:   hit.Path,
+							Name:   filepath.Base(hit.Path),
+							IsDir:  hit.IsDir,
+						})
+					}
+				}
+			case altEnter:
+				keyAction = func() {
+					a.closeQuickJump()
+					a.openInTerminal(hit.Path, hit.IsDir)
+				}
+			}
+		}
 
 		// Section header
 		ui.Row(c).FillWidth().Padding(8, 14, 4, 14).Children(func() {
@@ -432,6 +503,7 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 		})
 
 		// Results list with character-level fuzzy match highlighting
+		var pendingHit *search.Hit
 		if len(a.quickHits) == 0 && a.quickSearching {
 			a.viewQuickSearchSkeleton(c)
 		} else if len(a.quickHits) == 0 {
@@ -440,12 +512,11 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			})
 		} else {
 			hits := a.quickHits
-			var pendingHit *search.Hit
 			ui.List(c, &a.quickList, len(hits), func(i int) {
 				hit := hits[i]
 				sel := i == a.quickSelected
 				row := ui.Row(c).FillWidth().Height(36).PaddingX(10).Gap(8).
-					AlignItems(ui.Center).Radius(7).Cursor(ui.CursorPointer)
+					AlignItems(ui.Center).Radius(7).Cursor(ui.CursorPointer).KeepFocus()
 				hovered := row.Hovered()
 				if sel {
 					row.Background(p.BgActive)
@@ -457,14 +528,14 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 					if sel || hovered {
 						icCol = p.TextPrimary
 					}
-					if a.isMacChrome() && hit.HostID == provider.LocalHostID && hit.IsDir && isMacAppName(filepath.Base(hit.Path)) {
-						appEnt := provider.Entry{
-							HostID: hit.HostID,
-							Path:   hit.Path,
-							Name:   filepath.Base(hit.Path),
-							IsDir:  true,
-						}
-						a.viewMacAppIcon(c, appEnt, 18, 64, icCol)
+					appEnt := provider.Entry{
+						HostID: hit.HostID,
+						Path:   hit.Path,
+						Name:   filepath.Base(hit.Path),
+						IsDir:  hit.IsDir,
+					}
+					if a.isLocalAppEntry(appEnt) {
+						a.viewAppIcon(c, appEnt, 18, 64, icCol)
 					} else {
 						ic := theme.IconFile
 						if hit.IsDir {
@@ -488,20 +559,24 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 					pendingHit = &h
 				}
 			}).Height(296).FillWidth().PaddingX(8).PaddingY(4)
-			if pendingHit != nil {
-				a.activateQuickHit(*pendingHit)
-			}
 		}
 
 		// Footer shortcut hints
 		ui.Row(c).FillWidth().Height(34).PaddingX(14).AlignItems(ui.Center).Gap(14).
 			Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
+			a.kbdHint(c, "↑↓", a.t("quick.hint_nav"))
 			a.kbdHint(c, "↵", a.t("quick.hint_jump"))
 			a.kbdHint(c, "⌘↵", a.t("quick.hint_open"))
 			a.kbdHint(c, "⌥↵", a.t("quick.hint_term"))
 			ui.Spacer(c)
 			a.kbdHint(c, "Esc", a.t("quick.hint_close"))
 		})
+
+		if keyAction != nil {
+			keyAction()
+		} else if pendingHit != nil {
+			a.activateQuickHit(*pendingHit)
+		}
 	})
 }
 
@@ -544,7 +619,7 @@ func buildMatchSpans(displayPath string, matchIndices []int, p theme.Palette) []
 
 func (a *App) modePill(c *ui.Context, label string, active bool, prefix string) {
 	p := a.palette
-	b := ui.Box(c).Padding(2, 6).Radius(5).Cursor(ui.CursorPointer)
+	b := ui.Box(c).Padding(2, 6).Radius(5).Cursor(ui.CursorPointer).KeepFocus()
 	targetBg := p.BgInput
 	targetBorder := p.BorderDefault
 	targetFg := p.TextMuted
@@ -565,6 +640,8 @@ func (a *App) modePill(c *ui.Context, label string, active bool, prefix string) 
 	})
 	if b.Clicked() {
 		a.quickQuery = prefix
+		a.quickSelected = 0
+		a.quickList.ScrollIntoView(0)
 		a.runQuickSearch()
 	}
 }

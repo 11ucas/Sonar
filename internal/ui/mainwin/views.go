@@ -28,9 +28,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 			}
 			if a.iconBtn(c, theme.IconSearch, a.t("sidebar.quick_jump")).Clicked() {
 				a.markWindowInteracted()
-				a.quickOpen = true
-				a.quickSelected = 0
-				a.runQuickSearch()
+				a.openQuickJump()
 			}
 		})
 
@@ -867,9 +865,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 			})
 			if kbd.Clicked() {
 				a.markWindowInteracted()
-				a.quickOpen = true
-				a.quickSelected = 0
-				a.runQuickSearch()
+				a.openQuickJump()
 			}
 		})
 
@@ -940,8 +936,15 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				ent := items[i]
 				selected := t.isPathSelected(ent.Path, i)
 				multiActive := len(t.SelectedSet) > 1
-				row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
+				rowHeight := float32(32)
+				if t.CategoryID != "" {
+					rowHeight = 44
+				}
+				row := ui.Row(c).FillWidth().Height(rowHeight).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
 					Drag(a.dragPayloadFor(t, ent, i))
+				if t.CategoryID != "" {
+					row.Tooltip(a.compactDisplayPath(ent.HostID, ent.Path))
+				}
 				hovered := row.Hovered()
 				if selected {
 					row.Background(p.BgActive)
@@ -974,8 +977,8 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 					if selected || hovered {
 						icCol = p.TextPrimary
 					}
-					if a.isLocalMacApp(ent) {
-						a.viewMacAppIcon(c, ent, 20, 64, icCol)
+					if a.isLocalAppEntry(ent) {
+						a.viewAppIcon(c, ent, 20, 64, icCol)
 					} else if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext) {
 						if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
 							ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
@@ -986,7 +989,16 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 						ic := entryIcon(ent)
 						ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
 					}
-					ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+					if t.CategoryID != "" {
+						ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+							ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
+							if parentDisp := a.compactParentPath(ent.HostID, ent.Path); parentDisp != "" {
+								ui.Text(c, parentDisp).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
+							}
+						})
+					} else {
+						ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+					}
 
 					tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
 					tagBox.Children(func() {
@@ -1128,8 +1140,8 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 				if selected || hovered {
 					icCol = p.TextPrimary
 				}
-				if isMacApp {
-					a.viewMacAppIcon(c, ent, 20, 64, icCol)
+				if a.isLocalAppEntry(ent) {
+					a.viewAppIcon(c, ent, 20, 64, icCol)
 				} else if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext) {
 					if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
 						ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
@@ -1212,11 +1224,15 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 		ent := items[i]
 		selected := t.isPathSelected(ent.Path, i)
 		isMacApp := a.isLocalMacApp(ent)
+		isAppIcon := a.isLocalAppEntry(ent)
 		isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext)
 
 		card := ui.Column(c.Key("grid:"+ent.Path)).Fill().Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
 			Radius(9).Cursor(ui.CursorPointer).
 			Drag(a.dragPayloadFor(t, ent, i))
+		if t.CategoryID != "" {
+			card.Tooltip(a.compactDisplayPath(ent.HostID, ent.Path))
+		}
 		hovered := card.Hovered()
 		targetCardBg := transparentOf(p.BgHover)
 		targetCardBorder := transparentOf(p.BorderSubtle)
@@ -1250,12 +1266,12 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 			}
 		}
 		card.Children(func() {
-			if isMacApp {
+			if isAppIcon {
 				iconBox := ui.Box(c).FillWidth().Height(86).Radius(7).
 					Background(p.BgSidebar).Border(1, frameBorder).
 					AlignItems(ui.Center).Justify(ui.Center)
 				iconBox.Children(func() {
-					a.viewMacAppIcon(c, ent, 54, 128, icCol)
+					a.viewAppIcon(c, ent, 54, 128, icCol)
 				})
 			} else if isImg {
 				thumbFrame := ui.Box(c).FillWidth().Height(86).Radius(7).
@@ -1604,7 +1620,7 @@ func categoryIcon(icon string) *ui.SVG {
 	}
 }
 
-func (a *App) viewMacAppIcon(c *ui.Context, ent provider.Entry, displaySize float32, pixelSize int, fallbackCol ui.Color) {
+func (a *App) viewAppIcon(c *ui.Context, ent provider.Entry, displaySize float32, pixelSize int, fallbackCol ui.Color) {
 	if asset := a.thumbs.GetAppIcon(ent.Path, ent.ModTime.UnixNano(), pixelSize, a.win == nil); asset != nil && asset.Bitmap != nil {
 		ui.Image(c, asset.Bitmap).Size(displaySize, displaySize).Fit(ui.Contain)
 		return

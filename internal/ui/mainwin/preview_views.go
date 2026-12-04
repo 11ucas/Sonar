@@ -171,8 +171,8 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	pillHovered := pill.Hovered()
 
 	pill.Children(func() {
-		if a.isLocalMacApp(pt.Plan.Entry) {
-			a.viewMacAppIcon(c, pt.Plan.Entry, 14, 64, fg)
+		if a.isLocalAppEntry(pt.Plan.Entry) {
+			a.viewAppIcon(c, pt.Plan.Entry, 14, 64, fg)
 		} else {
 			ui.Icon(c, entryIcon(pt.Plan.Entry)).Size(12, 12).TextColor(fg)
 		}
@@ -333,7 +333,7 @@ func (a *App) viewPreviewActionStrip(c *ui.Context, dirTab *Tab, pane *PreviewPa
 		if a.previewBarIconBtn(c, theme.IconExternal, a.t("preview.open_default_app")).Clicked() && ent.HostID == provider.LocalHostID {
 			a.markWindowInteracted()
 			dirTab.ActivePreviewPaneID = pane.ID
-			a.launchLocalPath(ent.Path)
+			a.openLocalEntryWithOS(ent)
 		}
 		if a.previewBarIconBtn(c, theme.IconTerminal, a.t("preview.open_terminal")).Clicked() {
 			dirTab.ActivePreviewPaneID = pane.ID
@@ -530,9 +530,9 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, pt *PreviewTab) {
 			ui.Text(c, a.t("preview.no_selection")).FontSize(13).TextColor(p.TextMuted)
 			return
 		}
-		if a.isLocalMacApp(ent) {
+		if a.isLocalAppEntry(ent) {
 			ui.Box(c).Padding(10).Radius(12).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-				a.viewMacAppIcon(c, ent, 48, 128, p.TextSecondary)
+				a.viewAppIcon(c, ent, 48, 128, p.TextSecondary)
 			})
 		} else {
 			ui.Box(c).Padding(12).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
