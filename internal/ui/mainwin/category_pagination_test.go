@@ -157,3 +157,89 @@ func TestCategoryPaginationLoadMoreSortFilterAndAsyncGuard(t *testing.T) {
 		t.Fatalf("stale async load corrupted active category: id=%s len=%d hasMore=%v", tab.CategoryID, len(tab.Filtered), tab.CategoryHasMore)
 	}
 }
+
+func TestCategoryViewShowsParentPathAndScopesByHost(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Default()
+	cfg.Language = "zh-CN"
+	cfg.IndexRoots = []string{dir}
+	cfg.AI.Enabled = false
+
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		IdentityDir:    t.TempDir(),
+		UserPluginsDir: t.TempDir(),
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	now := time.Now().Unix()
+	if err := eng.Store.UpsertFiles(context.Background(), []store.FileRecord{
+		{
+			HostID:     "local",
+			Path:       dir + "/repo-alpha/docs/0002-runtime-soft-quota.md",
+			ParentPath: dir + "/repo-alpha/docs",
+			Name:       "0002-runtime-soft-quota.md",
+			Ext:        ".md",
+			Size:       2800,
+			ModTimeNs:  1700000000000000000,
+			IndexedAt:  now,
+		},
+		{
+			HostID:     "local",
+			Path:       dir + "/repo-beta/docs/0002-runtime-soft-quota.md",
+			ParentPath: dir + "/repo-beta/docs",
+			Name:       "0002-runtime-soft-quota.md",
+			Ext:        ".md",
+			Size:       2800,
+			ModTimeNs:  1700000100000000000,
+			IndexedAt:  now,
+		},
+		{
+			HostID:     "remote-daemon-1",
+			Path:       "/srv/remote-only/docs/0002-runtime-soft-quota.md",
+			ParentPath: "/srv/remote-only/docs",
+			Name:       "0002-runtime-soft-quota.md",
+			Ext:        ".md",
+			Size:       2800,
+			ModTimeNs:  1700000200000000000,
+			IndexedAt:  now,
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	app := NewApp(eng, dir)
+	defer app.Close()
+
+	var docsCat store.Category
+	for _, c := range app.cats {
+		if c.ID == "work_docs" {
+			docsCat = c
+		}
+	}
+	if docsCat.Count != 2 {
+		t.Fatalf("expected local host work_docs count=2 (excluding remote host), got %d", docsCat.Count)
+	}
+
+	tab := app.curTab()
+	app.navigateCategory(tab, docsCat)
+	if len(tab.Filtered) != 2 {
+		t.Fatalf("expected 2 local category entries, got %d", len(tab.Filtered))
+	}
+
+	tt := ui.NewTester(app.View, 1280, 820)
+	tt.Frame()
+	if !tt.HasText(dir + "/repo-alpha/docs") {
+		t.Fatalf("expected category list row to render parent path for repo-alpha")
+	}
+	if !tt.HasText(dir + "/repo-beta/docs") {
+		t.Fatalf("expected category list row to render parent path for repo-beta")
+	}
+	if tt.HasText("/srv/remote-only/docs") {
+		t.Fatalf("did not expect remote host entry in local host category view")
+	}
+}

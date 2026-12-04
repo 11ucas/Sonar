@@ -92,6 +92,161 @@ type Config struct {
 	AI                   AIConfig           `toml:"ai"`
 }
 
+// DefaultIgnoreNames returns the built-in directory and file names excluded from indexing.
+func DefaultIgnoreNames() []string {
+	return []string{
+		".git",
+		".hg",
+		".svn",
+		".bzr",
+		"node_modules",
+		"bower_components",
+		"jspm_packages",
+		".pnp",
+		"vendor",
+		"Carthage",
+		"target",
+		"dist",
+		"build",
+		"_build",
+		".output",
+		"coverage",
+		".nyc_output",
+		"htmlcov",
+		".hypothesis",
+		"storybook-static",
+		"playwright-report",
+		"test-results",
+		".next",
+		".nuxt",
+		".svelte-kit",
+		".astro",
+		".turbo",
+		".nx",
+		".vercel",
+		".netlify",
+		".expo",
+		".docusaurus",
+		".parcel-cache",
+		".webpack",
+		".angular",
+		".dart_tool",
+		".terragrunt-cache",
+		".serverless",
+		"cmake-build-debug",
+		"cmake-build-release",
+		"bazel-bin",
+		"bazel-out",
+		"bazel-testlogs",
+		"zig-cache",
+		"zig-out",
+		"elm-stuff",
+		".stack-work",
+		"dist-newstyle",
+		".cache",
+		".local",
+		".npm",
+		".pnpm-store",
+		".yarn",
+		".bun",
+		".cargo",
+		".rustup",
+		".go",
+		".nvm",
+		".pyenv",
+		".asdf",
+		".mise",
+		".rbenv",
+		".nodenv",
+		".jenv",
+		".sdkman",
+		".conda",
+		".miniconda3",
+		".anaconda3",
+		".mamba",
+		".virtualenvs",
+		".poetry",
+		".uv",
+		".pip",
+		".pipx",
+		".gradle",
+		".m2",
+		".sbt",
+		".ivy2",
+		".composer",
+		".pub-cache",
+		".nuget",
+		".android",
+		".cocoapods",
+		".swiftpm",
+		".terraform",
+		".pulumi",
+		".oh-my-zsh",
+		".ollama",
+		".docker",
+		".colima",
+		".orbstack",
+		".claude",
+		".codex",
+		".gemini",
+		".cursor",
+		".antigravity",
+		".conductor",
+		".windsurf",
+		".aider",
+		".copilot",
+		".continue",
+		".vscode",
+		".vscode-insiders",
+		".vscode-server",
+		".idea",
+		".zed",
+		".worktrees",
+		"worktrees",
+		".Trash",
+		"Trash",
+		"__pycache__",
+		"site-packages",
+		".venv",
+		"venv",
+		".tox",
+		".pytest_cache",
+		".mypy_cache",
+		".ruff_cache",
+		"Library",
+		"Caches",
+		"CachedData",
+		"DerivedData",
+		"Pods",
+		".DS_Store",
+		".Spotlight-V100",
+		".fseventsd",
+	}
+}
+
+func mergeDefaultIgnoreNames(existing []string) []string {
+	seen := make(map[string]struct{}, len(existing)+96)
+	out := make([]string, 0, len(existing)+96)
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return
+		}
+		if _, ok := seen[name]; ok {
+			return
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	for _, n := range existing {
+		add(n)
+	}
+	for _, n := range DefaultIgnoreNames() {
+		add(n)
+	}
+	return out
+}
+
 // Default returns sensible cross-platform defaults.
 func Default() *Config {
 	home, _ := os.UserHomeDir()
@@ -118,46 +273,8 @@ func Default() *Config {
 		ShowHidden:       false,
 		GitAutoTree:      true,
 		GlobalShortcut:   shortcut,
-		IndexRoots:     roots,
-		IgnoreNames: []string{
-			".git",
-			"node_modules",
-			"target",
-			"dist",
-			"build",
-			".next",
-			".nuxt",
-			".cache",
-			".npm",
-			".pnpm-store",
-			".yarn",
-			".bun",
-			".cargo",
-			".rustup",
-			".nvm",
-			".pyenv",
-			".gradle",
-			".m2",
-			".ollama",
-			".docker",
-			".colima",
-			".orbstack",
-			".Trash",
-			"Trash",
-			"__pycache__",
-			".venv",
-			"venv",
-			".tox",
-			".pytest_cache",
-			".mypy_cache",
-			".ruff_cache",
-			"Library",
-			"DerivedData",
-			"Pods",
-			".DS_Store",
-			".Spotlight-V100",
-			".fseventsd",
-		},
+		IndexRoots:       roots,
+		IgnoreNames:      DefaultIgnoreNames(),
 		CLIAdapters: []CLIAdapterConfig{},
 		AI: AIConfig{
 			Enabled:     true,
@@ -243,6 +360,7 @@ func Load() (*Config, error) {
 	}
 	cfg.Theme = NormalizeThemeMode(cfg.Theme)
 	cfg.DeviceSwitchMode = NormalizeDeviceSwitchMode(cfg.DeviceSwitchMode)
+	cfg.IgnoreNames = mergeDefaultIgnoreNames(cfg.IgnoreNames)
 	if len(cfg.Favorites) > 0 {
 		cleaned := make([]FavoriteConfig, 0, len(cfg.Favorites))
 		for _, fav := range cfg.Favorites {

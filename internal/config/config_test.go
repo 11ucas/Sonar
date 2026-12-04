@@ -90,3 +90,32 @@ func TestFavoritesConfigPersistence(t *testing.T) {
 		t.Fatalf("unexpected second favorite: %+v", reloaded.Favorites[1])
 	}
 }
+
+func TestLoadMergesDefaultIgnoreNames(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	dir := ConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an older config.toml with only a legacy subset plus a custom user entry.
+	legacy := "ignore_names = [\".git\", \"node_modules\", \"my_custom_scratch\"]\n"
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	has := make(map[string]bool, len(cfg.IgnoreNames))
+	for _, n := range cfg.IgnoreNames {
+		has[n] = true
+	}
+	for _, want := range []string{"my_custom_scratch", ".git", "node_modules", ".codex", ".claude", ".worktrees", "worktrees", "vendor"} {
+		if !has[want] {
+			t.Fatalf("expected %q in merged IgnoreNames", want)
+		}
+	}
+}

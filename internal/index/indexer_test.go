@@ -84,3 +84,94 @@ func TestScanAllIncrementalDiffAndIgnorePrefixes(t *testing.T) {
 		t.Fatalf("expected new gamma.py to be indexed")
 	}
 }
+
+func TestScanAllSkipsLinkedGitWorktreesAndGoPkgMod(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	dbPath := filepath.Join(t.TempDir(), "index.db")
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	// Primary repo (.git is a directory) -> should be indexed.
+	primaryRepo := filepath.Join(root, "projects", "gymhub")
+	if err := os.MkdirAll(filepath.Join(primaryRepo, ".git", "worktrees", "wt1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(primaryRepo, "docs", "adr"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	primaryDoc := filepath.Join(primaryRepo, "docs", "adr", "0002-runtime-soft-quota.md")
+	if err := os.WriteFile(primaryDoc, []byte("# ADR"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Submodule inside repo (.git file points into /.git/modules/) -> should still be indexed.
+	subMod := filepath.Join(primaryRepo, "submod")
+	if err := os.MkdirAll(subMod, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subMod, ".git"), []byte("gitdir: ../.git/modules/submod\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	subDoc := filepath.Join(subMod, "README.md")
+	if err := os.WriteFile(subDoc, []byte("# submod"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Linked git worktree (.git file points into /.git/worktrees/) -> must be skipped!
+	wtDir := filepath.Join(root, "gymhub_wt_20260924")
+	if err := os.MkdirAll(filepath.Join(wtDir, "docs", "adr"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wtGitFile := "gitdir: " + filepath.Join(primaryRepo, ".git", "worktrees", "wt1") + "\n"
+	if err := os.WriteFile(filepath.Join(wtDir, ".git"), []byte(wtGitFile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wtDoc := filepath.Join(wtDir, "docs", "adr", "0002-runtime-soft-quota.md")
+	if err := os.WriteFile(wtDoc, []byte("# ADR copy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Go module cache under go/pkg/mod -> must be skipped!
+	goModDir := filepath.Join(root, "go", "pkg", "mod", "example.com@v1.0.0")
+	if err := os.MkdirAll(goModDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goModDoc := filepath.Join(goModDir, "README.md")
+	if err := os.WriteFile(goModDoc, []byte("# mod"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed a stale DB row from an older scan inside the worktree to verify ScanAll prunes it.
+	if err := st.UpsertFiles(ctx, []store.FileRecord{{
+		HostID:     "local",
+		Path:       wtDoc,
+		ParentPath: filepath.Dir(wtDoc),
+		Name:       filepath.Base(wtDoc),
+		Ext:        ".md",
+		Size:       10,
+		ModTimeNs:  1000,
+		IndexedAt:  1,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	idx := New(st, []string{root}, []string{".git"}, nil)
+	idx.ScanAll(ctx)
+
+	if _, ok, _ := st.GetFileByPath(ctx, "local", primaryDoc); !ok {
+		t.Fatalf("expected primary repo doc to be indexed")
+	}
+	if _, ok, _ := st.GetFileByPath(ctx, "local", subDoc); !ok {
+		t.Fatalf("expected git submodule doc to be indexed")
+	}
+	if _, ok, _ := st.GetFileByPath(ctx, "local", wtDoc); ok {
+		t.Fatalf("expected linked git worktree doc to be excluded and pruned")
+	}
+	if _, ok, _ := st.GetFileByPath(ctx, "local", goModDoc); ok {
+		t.Fatalf("expected go/pkg/mod doc to be excluded")
+	}
+}

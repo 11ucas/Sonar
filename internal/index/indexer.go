@@ -98,19 +98,48 @@ func (idx *Indexer) shouldIgnorePath(fullPath, name string) bool {
 	if idx.shouldIgnore(name) {
 		return true
 	}
+	clean := filepath.Clean(fullPath)
+	slash := filepath.ToSlash(clean)
+	if strings.HasSuffix(slash, "/go/pkg/mod") || strings.Contains(slash, "/go/pkg/mod/") {
+		return true
+	}
 	idx.mu.RLock()
 	prefixes := idx.ignorePrefixes
 	idx.mu.RUnlock()
 	if len(prefixes) == 0 {
 		return false
 	}
-	clean := filepath.Clean(fullPath)
 	for _, pref := range prefixes {
 		if clean == pref || strings.HasPrefix(clean, pref+string(os.PathSeparator)) {
 			return true
 		}
 	}
 	return false
+}
+
+// isGitWorktreeDir reports whether dir is a linked Git worktree checkout
+// (identified by a regular `.git` file whose gitdir points into `/.git/worktrees/`).
+// Primary repositories have a `.git` directory and submodules point into `/.git/modules/`,
+// so only duplicate worktree checkouts are skipped.
+func isGitWorktreeDir(dir string) bool {
+	gitPath := filepath.Join(dir, ".git")
+	info, err := os.Lstat(gitPath)
+	if err != nil || info.IsDir() || !info.Mode().IsRegular() {
+		return false
+	}
+	if info.Size() <= 0 || info.Size() > 4096 {
+		return false
+	}
+	data, err := os.ReadFile(gitPath)
+	if err != nil {
+		return false
+	}
+	line := strings.TrimSpace(string(data))
+	if !strings.HasPrefix(line, "gitdir:") {
+		return false
+	}
+	target := filepath.ToSlash(strings.TrimSpace(strings.TrimPrefix(line, "gitdir:")))
+	return strings.Contains(target, "/.git/worktrees/")
 }
 
 // Run performs an initial baseline scan and then listens for incremental filesystem events.
@@ -168,6 +197,7 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 		}
 		cleanRoot := filepath.Clean(root)
 		existing, fpErr := idx.store.ListFileFingerprints(ctx, string(provider.LocalHostID), cleanRoot)
+		igStack := newIgnoreStack(cleanRoot)
 
 		_ = filepath.WalkDir(cleanRoot, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -177,17 +207,22 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 				return ctx.Err()
 			}
 			name := d.Name()
-			if path != cleanRoot && idx.shouldIgnorePath(path, name) {
-				if d.IsDir() {
-					return filepath.SkipDir
+			isDir := d.IsDir()
+			if path != cleanRoot {
+				if idx.shouldIgnorePath(path, name) || (isDir && isGitWorktreeDir(path)) || igStack.Match(path, name, isDir) {
+					if isDir {
+						return filepath.SkipDir
+					}
+					return nil
 				}
-				return nil
+			}
+			if isDir {
+				igStack.EnterDir(path)
 			}
 			info, err := d.Info()
 			if err != nil {
 				return nil
 			}
-			isDir := d.IsDir()
 			size := info.Size()
 			mtimeNs := info.ModTime().UnixNano()
 
@@ -262,13 +297,15 @@ func (idx *Indexer) watch(ctx context.Context) {
 			continue
 		}
 		cleanRoot := filepath.Clean(root)
+		igStack := newIgnoreStack(cleanRoot)
 		_ = filepath.WalkDir(cleanRoot, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || !d.IsDir() {
 				return nil
 			}
-			if path != cleanRoot && idx.shouldIgnorePath(path, d.Name()) {
+			if path != cleanRoot && (idx.shouldIgnorePath(path, d.Name()) || isGitWorktreeDir(path) || igStack.Match(path, d.Name(), true)) {
 				return filepath.SkipDir
 			}
+			igStack.EnterDir(path)
 			if watched >= idx.maxWatches {
 				return filepath.SkipDir
 			}
@@ -308,6 +345,9 @@ func (idx *Indexer) watch(ctx context.Context) {
 			info, err := os.Stat(p)
 			if err != nil {
 				pendingDeletes[p] = struct{}{}
+				continue
+			}
+			if idx.shouldIgnoreEventPath(p, info.IsDir()) {
 				continue
 			}
 			ext := ""
@@ -380,6 +420,23 @@ func (idx *Indexer) watch(ctx context.Context) {
 			flushPending()
 		}
 	}
+}
+
+func (idx *Indexer) shouldIgnoreEventPath(fullPath string, isDir bool) bool {
+	cleanPath := filepath.Clean(fullPath)
+	for _, root := range idx.roots {
+		if root == "" {
+			continue
+		}
+		cleanRoot := filepath.Clean(root)
+		if cleanPath == cleanRoot || strings.HasPrefix(cleanPath, cleanRoot+string(os.PathSeparator)) {
+			if isDir && cleanPath != cleanRoot && isGitWorktreeDir(cleanPath) {
+				return true
+			}
+			return isIgnoredByRepoRules(cleanRoot, cleanPath, isDir)
+		}
+	}
+	return false
 }
 
 func (idx *Indexer) notify() {

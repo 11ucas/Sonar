@@ -208,7 +208,7 @@ func (e *Engine) buildMemEntry(r store.FileRecord, frecRaw float64) memEntry {
 	catID := r.CategoryID
 	tags := r.Tags
 	if !r.IsDir && catID == "" {
-		if rc, rt := store.RuleClassify(r.Name, r.Ext); rc != "" {
+		if rc, rt := store.RuleClassifyPath(r.Path, r.Name, r.Ext); rc != "" {
 			catID = rc
 			if len(tags) == 0 && rt != "" {
 				tags = []string{rt}

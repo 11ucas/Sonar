@@ -341,3 +341,193 @@ func TestOpenSetsSchemaVersionAndReopensWithoutWrites(t *testing.T) {
 		t.Fatalf("expected %d builtin categories, got %d", len(BuiltinCategories()), len(cats))
 	}
 }
+
+func TestRuleClassifyExcludesHiddenWorktreeAndCachePaths(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "noise.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	now := time.Now().Unix()
+	recs := []FileRecord{
+		{HostID: "local", Path: "/Users/alice/projects/gymhub/docs/0002-runtime-soft-quota.md", ParentPath: "/Users/alice/projects/gymhub/docs", Name: "0002-runtime-soft-quota.md", Ext: ".md", Size: 2800, ModTimeNs: 100, IndexedAt: now},
+		{HostID: "local", Path: "/Users/alice/.codex/worktrees/wt1/gymhub/docs/0002-runtime-soft-quota.md", ParentPath: "/Users/alice/.codex/worktrees/wt1/gymhub/docs", Name: "0002-runtime-soft-quota.md", Ext: ".md", Size: 2800, ModTimeNs: 200, IndexedAt: now},
+		{HostID: "local", Path: "/Users/alice/worktrees/wt2/gymhub/docs/0002-runtime-soft-quota.md", ParentPath: "/Users/alice/worktrees/wt2/gymhub/docs", Name: "0002-runtime-soft-quota.md", Ext: ".md", Size: 2800, ModTimeNs: 300, IndexedAt: now},
+		{HostID: "local", Path: "/Users/alice/projects/app/vendor/pkg/README.md", ParentPath: "/Users/alice/projects/app/vendor/pkg", Name: "README.md", Ext: ".md", Size: 100, ModTimeNs: 400, IndexedAt: now},
+		{HostID: "local", Path: "/Users/alice/go/pkg/mod/foo@v1/README.md", ParentPath: "/Users/alice/go/pkg/mod/foo@v1", Name: "README.md", Ext: ".md", Size: 100, ModTimeNs: 500, IndexedAt: now},
+		{HostID: "local", Path: "/Users/alice/docs/.hidden-note.md", ParentPath: "/Users/alice/docs", Name: ".hidden-note.md", Ext: ".md", Size: 100, ModTimeNs: 600, IndexedAt: now},
+	}
+	if err := st.UpsertFiles(ctx, recs); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
+		HostID:     "local",
+		CategoryID: "work_docs",
+		Limit:      20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Records) != 1 || page.Records[0].Path != recs[0].Path {
+		t.Fatalf("expected only primary repo doc in work_docs, got %+v", page.Records)
+	}
+
+	// Manual user lock on a hidden path must still be honored.
+	if err := st.SetManualCategory(ctx, "local", recs[5].Path, "work_docs"); err != nil {
+		t.Fatal(err)
+	}
+	page2, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
+		HostID:     "local",
+		CategoryID: "work_docs",
+		Limit:      20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page2.Records) != 2 {
+		t.Fatalf("expected locked hidden doc to appear after manual assignment, got %d", len(page2.Records))
+	}
+}
+
+func TestMigrationV3PrunesNoisyRuleCategoriesAndPreservesLocked(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "v2.db")
+
+	// Open fresh DB then downgrade user_version to 2 and inject noisy rule rows directly.
+	st, err := Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO files(id, host_id, path, parent_path, name, ext, is_dir, size, mtime_ns, indexed_at, category_id) VALUES
+			(1, 'local', '/Users/alice/projects/gymhub/docs/adr.md', '/Users/alice/projects/gymhub/docs', 'adr.md', '.md', 0, 100, 10, 1, 'work_docs'),
+			(2, 'local', '/Users/alice/.codex/worktrees/a/docs/adr.md', '/Users/alice/.codex/worktrees/a/docs', 'adr.md', '.md', 0, 100, 20, 1, 'work_docs'),
+			(3, 'local', '/Users/alice/worktrees/b/docs/adr.md', '/Users/alice/worktrees/b/docs', 'adr.md', '.md', 0, 100, 30, 1, 'work_docs'),
+			(4, 'local', '/Users/alice/.codex/pinned.md', '/Users/alice/.codex', 'pinned.md', '.md', 0, 100, 40, 1, 'work_docs');`,
+		`INSERT INTO file_ai_meta(file_id, category_id, source, is_locked, classified_at) VALUES
+			(1, 'work_docs', 'rule', 0, 1),
+			(2, 'work_docs', 'rule', 0, 1),
+			(3, 'work_docs', 'rule', 0, 1),
+			(4, 'work_docs', 'manual', 1, 1);`,
+		`PRAGMA user_version = 2;`,
+	} {
+		if _, err := st.db.Exec(q); err != nil {
+			st.Close()
+			t.Fatalf("seed v2 db failed: %v", err)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st2, err := Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st2.Close()
+
+	page, err := st2.FilesByCategoryPage(ctx, CategoryPageOptions{
+		HostID:     "local",
+		CategoryID: "work_docs",
+		SortBy:     CategorySortName,
+		Limit:      20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Records) != 2 {
+		t.Fatalf("expected 2 records (normal + manual locked) after v3 migration, got %d: %+v", len(page.Records), page.Records)
+	}
+	if page.Records[0].Path != "/Users/alice/projects/gymhub/docs/adr.md" || page.Records[1].Path != "/Users/alice/.codex/pinned.md" {
+		t.Fatalf("unexpected remaining records after v3 migration: %+v", page.Records)
+	}
+}
+
+func TestCategoryHostScopingAndParentPathFilter(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "hosts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	now := time.Now().Unix()
+	if err := st.UpsertFiles(ctx, []FileRecord{
+		{HostID: "local", Path: "/work/alpha/adr.md", ParentPath: "/work/alpha", Name: "adr.md", Ext: ".md", Size: 100, ModTimeNs: 100, IndexedAt: now},
+		{HostID: "local", Path: "/work/beta/adr.md", ParentPath: "/work/beta", Name: "adr.md", Ext: ".md", Size: 100, ModTimeNs: 200, IndexedAt: now},
+		{HostID: "remote-1", Path: "/srv/alpha/adr.md", ParentPath: "/srv/alpha", Name: "adr.md", Ext: ".md", Size: 100, ModTimeNs: 300, IndexedAt: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	localCats, err := st.ListCategoriesForHost(ctx, "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var localDocs int
+	for _, c := range localCats {
+		if c.ID == "work_docs" {
+			localDocs = c.Count
+		}
+	}
+	if localDocs != 2 {
+		t.Fatalf("expected 2 local work_docs, got %d", localDocs)
+	}
+
+	remotePage, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
+		HostID:     "remote-1",
+		CategoryID: "work_docs",
+		Limit:      10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remotePage.Records) != 1 || remotePage.Records[0].HostID != "remote-1" {
+		t.Fatalf("expected 1 remote-1 work_docs entry, got %+v", remotePage.Records)
+	}
+
+	// Filtering by parent folder name finds only the matching copy.
+	betaOnly, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
+		HostID:     "local",
+		CategoryID: "work_docs",
+		Filter:     "beta",
+		Limit:      10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(betaOnly.Records) != 1 || betaOnly.Records[0].Path != "/work/beta/adr.md" {
+		t.Fatalf("expected parent-path filter 'beta' to match /work/beta/adr.md, got %+v", betaOnly.Records)
+	}
+
+	// Verify host-scoped query uses idx_files_host_cat_name without temp B-tree sort.
+	rows, err := st.readDB.QueryContext(ctx, `
+		EXPLAIN QUERY PLAN
+		SELECT f.id FROM files f
+		WHERE f.host_id = ? AND f.category_id != '' AND f.category_id = ?
+		ORDER BY f.name COLLATE NOCASE ASC, f.id ASC
+		LIMIT 100 OFFSET 0
+	`, "local", "work_docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var planLines []string
+	for rows.Next() {
+		var a, b, c int
+		var detail string
+		if err := rows.Scan(&a, &b, &c, &detail); err == nil {
+			planLines = append(planLines, detail)
+		}
+	}
+	planText := strings.Join(planLines, " | ")
+	if !strings.Contains(planText, "idx_files_host_cat_name") {
+		t.Fatalf("expected query plan to use idx_files_host_cat_name, got: %s", planText)
+	}
+	if strings.Contains(planText, "USE TEMP B-TREE") {
+		t.Fatalf("expected query plan without temp B-tree sort, got: %s", planText)
+	}
+}

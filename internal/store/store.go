@@ -124,6 +124,7 @@ const (
 
 // CategoryPageOptions configures a paginated, indexed category file query.
 type CategoryPageOptions struct {
+	HostID     string
 	CategoryID string
 	Filter     string
 	SortBy     CategorySort
@@ -138,7 +139,7 @@ type CategoryPageResult struct {
 	HasMore bool
 }
 
-const currentSchemaVersion = 2
+const currentSchemaVersion = 3
 
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
 func Open(dbPath string) (*Store, error) {
@@ -288,7 +289,7 @@ func (s *Store) migrate(fileBacked bool) error {
 		}
 	}
 
-	if err := s.migrateCategoryIndexes(); err != nil {
+	if err := s.migrateCategoryIndexes(userVer); err != nil {
 		return err
 	}
 
@@ -337,7 +338,7 @@ func (s *Store) hasColumn(table, col string) (bool, error) {
 	return false, rows.Err()
 }
 
-func (s *Store) migrateCategoryIndexes() error {
+func (s *Store) migrateCategoryIndexes(fromVer int) error {
 	hasCat, err := s.hasColumn("files", "category_id")
 	if err != nil {
 		return err
@@ -377,10 +378,40 @@ func (s *Store) migrateCategoryIndexes() error {
 		`CREATE INDEX IF NOT EXISTS idx_files_cat_mtime ON files(category_id, mtime_ns DESC, id DESC) WHERE category_id != '';`,
 		`CREATE INDEX IF NOT EXISTS idx_files_cat_name ON files(category_id, name COLLATE NOCASE ASC, id ASC) WHERE category_id != '';`,
 		`CREATE INDEX IF NOT EXISTS idx_files_cat_size ON files(category_id, size DESC, id DESC) WHERE category_id != '';`,
+		`CREATE INDEX IF NOT EXISTS idx_files_host_cat_mtime ON files(host_id, category_id, mtime_ns DESC, id DESC) WHERE category_id != '';`,
+		`CREATE INDEX IF NOT EXISTS idx_files_host_cat_name ON files(host_id, category_id, name COLLATE NOCASE ASC, id ASC) WHERE category_id != '';`,
+		`CREATE INDEX IF NOT EXISTS idx_files_host_cat_size ON files(host_id, category_id, size DESC, id DESC) WHERE category_id != '';`,
 	}
 	for _, stmt := range postStmts {
 		if _, err := s.db.Exec(stmt); err != nil {
 			return fmt.Errorf("migrate category index failed on %q: %w", stmt[:min(48, len(stmt))], err)
+		}
+	}
+
+	// v3 cleanup: strip auto-rule categories from hidden/worktree/cache/dependency noise paths
+	// while preserving user-locked manual overrides and LLM classifications.
+	if fromVer > 0 && fromVer < 3 {
+		if _, err := s.db.Exec(`
+			DELETE FROM file_ai_meta
+			WHERE is_locked = 0 AND source = 'rule' AND file_id IN (
+				SELECT id FROM files
+				WHERE path LIKE '%/.%'
+				   OR path LIKE '%/worktrees/%'
+				   OR path LIKE '%/node_modules/%'
+				   OR path LIKE '%/vendor/%'
+				   OR path LIKE '%/bower_components/%'
+				   OR path LIKE '%/site-packages/%'
+				   OR path LIKE '%/go/pkg/mod/%'
+				   OR path LIKE '%/Library/%'
+				   OR path LIKE '%/Caches/%'
+				   OR path LIKE '%/CachedData/%'
+				   OR path LIKE '%/DerivedData/%'
+				   OR path LIKE '%/Pods/%'
+				   OR path LIKE '%/Trash/%'
+				   OR path LIKE '%/__pycache__/%'
+			)
+		`); err != nil {
+			return fmt.Errorf("prune noisy rule categories: %w", err)
 		}
 	}
 	return nil
@@ -436,6 +467,12 @@ func (s *Store) UpsertFiles(ctx context.Context, records []FileRecord) error {
 	}
 	defer tagStmt.Close()
 
+	clearRuleAIStmt, err := tx.PrepareContext(ctx, `DELETE FROM file_ai_meta WHERE file_id = ? AND is_locked = 0 AND source = 'rule'`)
+	if err != nil {
+		return err
+	}
+	defer clearRuleAIStmt.Close()
+
 	now := time.Now().Unix()
 	for _, r := range records {
 		isDir := 0
@@ -450,11 +487,13 @@ func (s *Store) UpsertFiles(ctx context.Context, records []FileRecord) error {
 			return err
 		}
 		if !r.IsDir {
-			if catID, tag := classifyByRule(r.Name, r.Ext); catID != "" {
+			if catID, tag := classifyByRulePath(r.Path, r.Name, r.Ext); catID != "" {
 				_, _ = aiStmt.ExecContext(ctx, fileID, catID, now)
 				if tag != "" {
 					_, _ = tagStmt.ExecContext(ctx, fileID, tag)
 				}
+			} else if isExcludedFromRuleCategory(r.Path) {
+				_, _ = clearRuleAIStmt.ExecContext(ctx, fileID)
 			}
 		}
 	}
@@ -1001,15 +1040,43 @@ func BuiltinCategories() []Category {
 	}
 }
 
-// ListCategories returns all categories with live file counts.
+// ListCategories returns all categories with live file counts across all hosts.
 func (s *Store) ListCategories(ctx context.Context) ([]Category, error) {
-	rows, err := s.readDB.QueryContext(ctx, `
-		SELECT c.id, c.name, c.icon, c.is_builtin, c.sort_order, COUNT(m.file_id)
-		FROM categories c
-		LEFT JOIN file_ai_meta m ON m.category_id = c.id
-		GROUP BY c.id
-		ORDER BY c.sort_order ASC, c.name ASC
-	`)
+	return s.ListCategoriesForHost(ctx, "")
+}
+
+// ListCategoriesForHost returns all categories with live file counts scoped to hostID
+// (or across all hosts when hostID is empty).
+func (s *Store) ListCategoriesForHost(ctx context.Context, hostID string) ([]Category, error) {
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if hostID != "" {
+		rows, err = s.readDB.QueryContext(ctx, `
+			SELECT c.id, c.name, c.icon, c.is_builtin, c.sort_order, COALESCE(fc.cnt, 0)
+			FROM categories c
+			LEFT JOIN (
+				SELECT category_id, COUNT(*) AS cnt
+				FROM files
+				WHERE host_id = ? AND category_id != ''
+				GROUP BY category_id
+			) fc ON fc.category_id = c.id
+			ORDER BY c.sort_order ASC, c.name ASC
+		`, hostID)
+	} else {
+		rows, err = s.readDB.QueryContext(ctx, `
+			SELECT c.id, c.name, c.icon, c.is_builtin, c.sort_order, COALESCE(fc.cnt, 0)
+			FROM categories c
+			LEFT JOIN (
+				SELECT category_id, COUNT(*) AS cnt
+				FROM files
+				WHERE category_id != ''
+				GROUP BY category_id
+			) fc ON fc.category_id = c.id
+			ORDER BY c.sort_order ASC, c.name ASC
+		`)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1081,10 +1148,16 @@ func (s *Store) FilesByCategoryPage(ctx context.Context, opts CategoryPageOption
 	}
 
 	whereClause := `f.category_id != '' AND f.category_id = ?`
-	args := []any{opts.CategoryID}
+	args := make([]any, 0, 6)
+	if opts.HostID != "" {
+		whereClause = `f.host_id = ? AND f.category_id != '' AND f.category_id = ?`
+		args = append(args, opts.HostID)
+	}
+	args = append(args, opts.CategoryID)
 	if q := strings.TrimSpace(opts.Filter); q != "" {
-		whereClause += ` AND f.name LIKE ? ESCAPE '\'`
-		args = append(args, "%"+escapeLikePattern(q)+"%")
+		pattern := "%" + escapeLikePattern(q) + "%"
+		whereClause += ` AND (f.name LIKE ? ESCAPE '\' OR f.parent_path LIKE ? ESCAPE '\')`
+		args = append(args, pattern, pattern)
 	}
 	args = append(args, limit+1, offset)
 
@@ -1327,6 +1400,46 @@ func (s *Store) TotalFiles(ctx context.Context, hostID string) int {
 // RuleClassify returns the deterministic rule-based category ID and tag for a filename/extension.
 func RuleClassify(name, ext string) (categoryID, tag string) {
 	return classifyByRule(name, ext)
+}
+
+// RuleClassifyPath returns the deterministic rule-based category ID and tag for a file path,
+// excluding hidden directories/files, worktrees, and cache/dependency folders from auto-categorization.
+func RuleClassifyPath(path, name, ext string) (categoryID, tag string) {
+	return classifyByRulePath(path, name, ext)
+}
+
+func classifyByRulePath(path, name, ext string) (categoryID, tag string) {
+	if isExcludedFromRuleCategory(path) {
+		return "", ""
+	}
+	return classifyByRule(name, ext)
+}
+
+// isExcludedFromRuleCategory reports whether a path lies inside hidden, worktree, cache,
+// or package/dependency directories that should not pollute AI smart categories.
+func isExcludedFromRuleCategory(path string) bool {
+	if path == "" {
+		return false
+	}
+	slash := filepath.ToSlash(path)
+	if strings.Contains(slash, "/go/pkg/mod/") {
+		return true
+	}
+	for _, seg := range strings.Split(slash, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			continue
+		}
+		if strings.HasPrefix(seg, ".") {
+			return true
+		}
+		switch seg {
+		case "worktrees", "node_modules", "vendor", "bower_components",
+			"site-packages", "Library", "Caches", "CachedData",
+			"DerivedData", "Pods", "Trash", "__pycache__":
+			return true
+		}
+	}
+	return false
 }
 
 // classifyByRule is the zero-cost deterministic pre-classifier used during indexing.
