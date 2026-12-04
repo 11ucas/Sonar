@@ -2,6 +2,9 @@ package search
 
 import (
 	"context"
+	"fmt"
+	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -130,5 +133,143 @@ func TestSearchApplyDeltaIncrementalUpdates(t *testing.T) {
 	}
 	if keep := eng.Search(context.Background(), "notes.md", 10); len(keep) != 1 {
 		t.Fatalf("expected unrelated notes.md to remain in search index, got %+v", keep)
+	}
+}
+
+func TestFuzzyScoreASCIIMatchesRuneScorer(t *testing.T) {
+	pairs := [][2]string{
+		{"~/projects/sonar/internal/preview/manager.go", "snr/int/pv"},
+		{"~/projects/sonar/internal/ui/mainwin/views.go", "views"},
+		{"~/Codebases/MyCamelCaseFile.ts", "mccf"},
+		{"~/Documents/2026_invoice.pdf", "inv"},
+		{"~/short.txt", "zzzzz"},
+		{"~/a/b/c", "abc"},
+	}
+	for _, pair := range pairs {
+		orig := pair[0]
+		lower := strings.ToLower(orig)
+		pat := pair[1]
+		wantScore, wantIdx, wantOK := fuzzyMatchPath(lower, orig, pat)
+		gotScore, gotOK := fuzzyScoreASCII(lower, orig, strings.LastIndexByte(orig, '/'), pat)
+		if gotOK != wantOK || math.Abs(gotScore-wantScore) > 1e-12 {
+			t.Fatalf("fuzzyScoreASCII(%q, %q) = (%v, %v), want (%v, %v)", orig, pat, gotScore, gotOK, wantScore, wantOK)
+		}
+		if gotOK {
+			gotIdx := appendASCIIIndices(nil, lower, pat)
+			if len(gotIdx) != len(wantIdx) {
+				t.Fatalf("indices len mismatch for %q/%q: got %v want %v", orig, pat, gotIdx, wantIdx)
+			}
+			for i := range wantIdx {
+				if gotIdx[i] != wantIdx[i] {
+					t.Fatalf("indices mismatch for %q/%q: got %v want %v", orig, pat, gotIdx, wantIdx)
+				}
+			}
+		}
+	}
+}
+
+func buildSyntheticEngine(n int) *Engine {
+	eng := New(nil)
+	entries := make([]memEntry, n)
+	pathIdx := make(map[string]int, n)
+	for i := 0; i < n; i++ {
+		dirIdx := i / 20
+		isDir := i%20 == 0
+		var p, name string
+		if isDir {
+			p = fmt.Sprintf("/home/u/code/pkg_%04d", dirIdx)
+			name = fmt.Sprintf("pkg_%04d", dirIdx)
+		} else {
+			p = fmt.Sprintf("/home/u/code/pkg_%04d/file_%06d.go", dirIdx, i)
+			name = fmt.Sprintf("file_%06d.go", i)
+		}
+		r := store.FileRecord{
+			HostID: "local",
+			Path:   p,
+			Name:   name,
+			Ext:    ".go",
+			IsDir:  isDir,
+			Size:   1024,
+		}
+		key := "local\x00" + p
+		entries[i] = eng.buildMemEntry(r, 0)
+		pathIdx[key] = i
+	}
+	topAll, topDirs := buildDefaultTopCaches(entries, defaultTopCacheCap)
+	eng.entries = entries
+	eng.pathIndex = pathIdx
+	eng.defaultTopAll = topAll
+	eng.defaultTopDirs = topDirs
+	eng.defaultTopValid = true
+	return eng
+}
+
+func TestFastDefaultHitsAndTopKRanking(t *testing.T) {
+	eng := buildSyntheticEngine(10_000)
+
+	hits, ok := eng.FastDefaultHits("", 24)
+	if !ok || len(hits) != 24 {
+		t.Fatalf("expected 24 cached default hits, got ok=%v len=%d", ok, len(hits))
+	}
+	for i := 1; i < len(hits); i++ {
+		if hits[i].Score > hits[i-1].Score {
+			t.Fatalf("default hits not sorted descending at %d: %v > %v", i, hits[i].Score, hits[i-1].Score)
+		}
+	}
+
+	dirHits, ok := eng.FastDefaultHits("/", 24)
+	if !ok || len(dirHits) != 24 {
+		t.Fatalf("expected 24 cached dir hits, got ok=%v len=%d", ok, len(dirHits))
+	}
+	for _, h := range dirHits {
+		if !h.IsDir {
+			t.Fatalf("expected dir-only hit, got file %s", h.Path)
+		}
+	}
+
+	// Fuzzy query returns matching indices only for the top winners.
+	qHits := eng.SearchLocalOnly(context.Background(), "pkg_0042/file_000845", 24)
+	if len(qHits) == 0 || qHits[0].Name != "file_000845.go" || len(qHits[0].MatchIndices) == 0 {
+		t.Fatalf("expected file_000845.go with MatchIndices, got %+v", qHits)
+	}
+
+	// Cancelled context aborts cleanly.
+	cctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := eng.SearchLocalOnly(cctx, "file", 24); got != nil {
+		t.Fatalf("expected nil hits on cancelled context, got %d", len(got))
+	}
+}
+
+func BenchmarkSearchEmpty500K(b *testing.B) {
+	eng := buildSyntheticEngine(500_000)
+	ctx := context.Background()
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_ = eng.SearchLocalOnly(ctx, "", 24)
+	}
+}
+
+func BenchmarkSearchEmptyCold500K(b *testing.B) {
+	eng := buildSyntheticEngine(500_000)
+	ctx := context.Background()
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		eng.mu.Lock()
+		eng.defaultTopValid = false
+		eng.mu.Unlock()
+		_ = eng.SearchLocalOnly(ctx, "", 24)
+	}
+}
+
+func BenchmarkSearchFuzzy500K(b *testing.B) {
+	eng := buildSyntheticEngine(500_000)
+	ctx := context.Background()
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_ = eng.SearchLocalOnly(ctx, "pkg_0123/file", 24)
 	}
 }

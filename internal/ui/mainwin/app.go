@@ -202,12 +202,16 @@ type App struct {
 	lastDropZone    PreviewDropZone
 
 	// Quick-Jump fuzzy search modal state
-	quickOpen     bool
-	quickQuery    string
-	quickLastQ    string
-	quickHits     []search.Hit
-	quickSelected int
-	quickList     ui.ListState
+	quickOpen          bool
+	quickQuery         string
+	quickLastQ         string
+	quickHits          []search.Hit
+	quickSelected      int
+	quickList          ui.ListState
+	quickSearchGen     uint64
+	quickSearching     bool
+	quickSearchCancel  context.CancelFunc
+	quickSearchAsyncFn func(fn func())
 
 	// File action modal state (Rename / New Folder / New File)
 	dialogOpen   bool
@@ -474,7 +478,8 @@ func (a *App) SyncFromConfig() {
 		newTR := i18n.New(a.eng.Config.Language)
 		if newTR.Lang() != a.tr.Lang() {
 			a.tr = newTR
-			for _, tab := range a.tabs {
+			a.cancelQuickSearch()
+	for _, tab := range a.tabs {
 				if tab.CategoryID != "" {
 					tab.CategoryLbl = a.categoryDisplayName(tab.CategoryID)
 				}
@@ -758,6 +763,7 @@ func (a *App) Language() string {
 func (a *App) SetLanguage(lang string) {
 	a.tr = i18n.New(lang)
 	a.eng.Config.Language = a.tr.Lang()
+	a.cancelQuickSearch()
 	for _, tab := range a.tabs {
 		if tab.CategoryID != "" {
 			tab.CategoryLbl = a.categoryDisplayName(tab.CategoryID)
@@ -824,7 +830,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 					a.syncOpenCategoryTotals()
 				}
 				a.refreshLiveLocalTabs()
-				if a.quickOpen {
+				if a.quickOpen && !a.quickSearching {
 					a.runQuickSearch()
 				}
 			})
@@ -995,6 +1001,7 @@ func (a *App) Close() {
 		a.unsubIndexStatus()
 		a.unsubIndexStatus = nil
 	}
+	a.cancelQuickSearch()
 	for _, tab := range a.tabs {
 		if tab != nil {
 			tab.resetDirLoading()
@@ -1131,6 +1138,7 @@ func (a *App) refreshCategories() {
 }
 
 func (a *App) syncOpenCategoryTotals() {
+	a.cancelQuickSearch()
 	for _, tab := range a.tabs {
 		if tab != nil && tab.CategoryID != "" && strings.TrimSpace(tab.FilterText) == "" {
 			if cnt := a.categoryTotalCount(tab.CategoryID); cnt > 0 {
@@ -1828,16 +1836,86 @@ func (a *App) toggleTheme() {
 	}
 }
 
-func (a *App) runQuickSearch() {
-	a.quickLastQ = a.quickQuery
-	a.quickHits = a.eng.Search.Search(context.Background(), a.quickQuery, 24)
-	if a.quickSelected >= len(a.quickHits) {
-		a.quickSelected = max(0, len(a.quickHits)-1)
+func (a *App) cancelQuickSearch() {
+	a.quickSearchGen++
+	if a.quickSearchCancel != nil {
+		a.quickSearchCancel()
+		a.quickSearchCancel = nil
 	}
+	a.quickSearching = false
+}
+
+func (a *App) closeQuickJump() {
+	a.quickOpen = false
+	a.cancelQuickSearch()
+}
+
+func (a *App) runQuickSearch() {
+	a.cancelQuickSearch()
+	q := a.quickQuery
+	a.quickLastQ = q
+	gen := a.quickSearchGen
+
+	// Instant O(K) (~microseconds) path when default empty/dirs top-K cache is hot.
+	if cached, ok := a.eng.Search.FastDefaultHits(q, 24); ok {
+		a.quickHits = cached
+		if a.quickSelected >= len(a.quickHits) {
+			a.quickSelected = max(0, len(a.quickHits)-1)
+		}
+		return
+	}
+
+	// Deterministic synchronous fallback in headless unit tests without an async hook.
+	if a.win == nil && a.quickSearchAsyncFn == nil {
+		a.quickHits = a.eng.Search.Search(context.Background(), q, 24)
+		if a.quickSelected >= len(a.quickHits) {
+			a.quickSelected = max(0, len(a.quickHits)-1)
+		}
+		return
+	}
+
+	a.quickSearching = true
+	ctx, cancel := context.WithCancel(context.Background())
+	a.quickSearchCancel = cancel
+
+	apply := func(hits []search.Hit) {
+		cancel()
+		if a.quickSearchGen != gen || !a.quickOpen {
+			return
+		}
+		a.quickSearchCancel = nil
+		a.quickSearching = false
+		a.quickHits = hits
+		if a.quickSelected >= len(a.quickHits) {
+			a.quickSelected = max(0, len(a.quickHits)-1)
+		}
+	}
+
+	if a.quickSearchAsyncFn != nil {
+		a.quickSearchAsyncFn(func() {
+			hits := a.eng.Search.Search(ctx, q, 24)
+			apply(hits)
+		})
+		return
+	}
+
+	go func() {
+		hits := a.eng.Search.Search(ctx, q, 24)
+		if ctx.Err() != nil {
+			return
+		}
+		if a.win != nil {
+			a.win.Update(func() {
+				apply(hits)
+			})
+		} else {
+			cancel()
+		}
+	}()
 }
 
 func (a *App) activateQuickHit(hit search.Hit) {
-	a.quickOpen = false
+	a.closeQuickJump()
 	targetDir := hit.Path
 	selectPath := ""
 	if !hit.IsDir {
@@ -2411,9 +2489,11 @@ func (a *App) View(c *ui.Context) {
 	})
 
 	// Quick-Jump fuzzy search modal overlay (faster command-palette drop-in)
-	a.viewModal(c, "modal:quick-jump", &a.quickOpen, true, func() {
+	if a.viewModal(c, "modal:quick-jump", &a.quickOpen, true, func() {
 		a.viewQuickJumpModal(c)
-	})
+	}) {
+		a.cancelQuickSearch()
+	}
 
 	// File Action Modal (Rename / New Folder / New File)
 	a.viewModal(c, "modal:action-dialog", &a.dialogOpen, false, func() {
@@ -2473,7 +2553,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyL) {
-		a.quickOpen = false
+		a.closeQuickJump()
 		a.startPathEdit(a.curTab())
 		return
 	}
@@ -2486,9 +2566,11 @@ func (a *App) handleShortcuts(c *ui.Context) {
 
 	// Global app shortcuts
 	if c.Shortcut(ui.Cmd, ui.KeyK) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF) {
-		a.quickOpen = !a.quickOpen
 		if a.quickOpen {
+			a.closeQuickJump()
+		} else {
 			a.markWindowInteracted()
+			a.quickOpen = true
 			a.quickSelected = 0
 			a.runQuickSearch()
 		}
@@ -2561,14 +2643,14 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		if c.Shortcut(ui.Cmd, ui.KeyEnter) && a.quickSelected < len(a.quickHits) {
 			hit := a.quickHits[a.quickSelected]
-			a.quickOpen = false
+			a.closeQuickJump()
 			if hit.HostID == provider.LocalHostID {
 				_ = mygo.Shell.OpenPath(hit.Path)
 			}
 		}
 		if c.Shortcut(ui.Alt, ui.KeyEnter) && a.quickSelected < len(a.quickHits) {
 			hit := a.quickHits[a.quickSelected]
-			a.quickOpen = false
+			a.closeQuickJump()
 			a.openInTerminal(hit.Path, hit.IsDir)
 		}
 		return

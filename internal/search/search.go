@@ -89,28 +89,65 @@ type Hit struct {
 
 type memEntry struct {
 	hostID      string
+	hostLower   string
 	path        string
 	displayPath string
 	lowerPath   string
 	lowerName   string
 	name        string
 	isDir       bool
+	isASCII     bool
 	size        int64
 	depth       int
+	lastSlash   int
 	categoryID  string
 	tags        []string
 	tagsLower   string
+	frecNorm    float64
+	baseScore   float64
+}
+
+const defaultTopCacheCap = 64
+
+var log1p25 = math.Log1p(25.0)
+
+func isASCIIString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func computeFrecNorm(raw float64) float64 {
+	if raw <= 0 {
+		return 0
+	}
+	return math.Min(1.0, math.Log1p(raw)/log1p25)
+}
+
+func computeBaseScore(frecNorm float64, isDir bool, depth int) float64 {
+	dirBonus := 0.0
+	if isDir {
+		dirBonus = 1.0
+	}
+	shallowBonus := 1.0 / float64(1+depth)
+	return 0.30*frecNorm + 0.10*dirBonus + 0.05*shallowBonus
 }
 
 // Engine executes fast in-memory fuzzy path searches, FTS5 content lookups, and federated remote queries.
 type Engine struct {
-	store     *store.Store
-	reg       *provider.Registry
-	homeDir   string
-	mu        sync.RWMutex
-	entries   []memEntry
-	pathIndex map[string]int // "hostID\x00path" -> index in entries
-	frecency  map[string]float64
+	store           *store.Store
+	reg             *provider.Registry
+	homeDir         string
+	mu              sync.RWMutex
+	entries         []memEntry
+	pathIndex       map[string]int // "hostID\x00path" -> index in entries
+	frecency        map[string]float64
+	defaultTopAll   []Hit
+	defaultTopDirs  []Hit
+	defaultTopValid bool
 }
 
 func New(st *store.Store) *Engine {
@@ -144,20 +181,26 @@ func (e *Engine) Reload(ctx context.Context) error {
 	entries := make([]memEntry, 0, len(records))
 	pathIdx := make(map[string]int, len(records))
 	for _, r := range records {
-		me := e.buildMemEntry(r)
-		pathIdx[r.HostID+"\x00"+r.Path] = len(entries)
+		key := r.HostID + "\x00" + r.Path
+		me := e.buildMemEntry(r, frec[key])
+		pathIdx[key] = len(entries)
 		entries = append(entries, me)
 	}
+
+	topAll, topDirs := buildDefaultTopCaches(entries, defaultTopCacheCap)
 
 	e.mu.Lock()
 	e.entries = entries
 	e.pathIndex = pathIdx
 	e.frecency = frec
+	e.defaultTopAll = topAll
+	e.defaultTopDirs = topDirs
+	e.defaultTopValid = true
 	e.mu.Unlock()
 	return nil
 }
 
-func (e *Engine) buildMemEntry(r store.FileRecord) memEntry {
+func (e *Engine) buildMemEntry(r store.FileRecord, frecRaw float64) memEntry {
 	disp := r.Path
 	if e.homeDir != "" && strings.HasPrefix(disp, e.homeDir) {
 		disp = "~" + disp[len(e.homeDir):]
@@ -172,19 +215,27 @@ func (e *Engine) buildMemEntry(r store.FileRecord) memEntry {
 			}
 		}
 	}
+	depth := strings.Count(disp, "/")
+	frecNorm := computeFrecNorm(frecRaw)
+	ascii := isASCIIString(disp)
 	return memEntry{
 		hostID:      r.HostID,
+		hostLower:   strings.ToLower(r.HostID),
 		path:        r.Path,
 		displayPath: disp,
 		lowerPath:   strings.ToLower(disp),
 		lowerName:   strings.ToLower(r.Name),
 		name:        r.Name,
 		isDir:       r.IsDir,
+		isASCII:     ascii,
 		size:        r.Size,
-		depth:       strings.Count(disp, "/"),
+		depth:       depth,
+		lastSlash:   strings.LastIndexByte(disp, '/'),
 		categoryID:  strings.ToLower(catID),
 		tags:        tags,
 		tagsLower:   strings.ToLower(strings.Join(tags, " ")),
+		frecNorm:    frecNorm,
+		baseScore:   computeBaseScore(frecNorm, r.IsDir, depth),
 	}
 }
 
@@ -209,7 +260,7 @@ func (e *Engine) ApplyDelta(hostID string, upserts []store.FileRecord, deletedPa
 			r.HostID = hostID
 		}
 		key := r.HostID + "\x00" + r.Path
-		me := e.buildMemEntry(r)
+		me := e.buildMemEntry(r, e.frecency[key])
 		if idx, ok := e.pathIndex[key]; ok {
 			// Preserve existing AI category/tags when watcher only observed a file stat update.
 			if r.CategoryID == "" && e.entries[idx].categoryID != "" {
@@ -273,6 +324,17 @@ func (e *Engine) ApplyDelta(hostID string, upserts []store.FileRecord, deletedPa
 			}
 		}
 	}
+
+	e.defaultTopValid = false
+}
+
+func (e *Engine) updateEntryFrecencyLocked(key string, raw float64) {
+	if idx, ok := e.pathIndex[key]; ok && idx >= 0 && idx < len(e.entries) {
+		ent := &e.entries[idx]
+		ent.frecNorm = computeFrecNorm(raw)
+		ent.baseScore = computeBaseScore(ent.frecNorm, ent.isDir, ent.depth)
+	}
+	e.defaultTopValid = false
 }
 
 // RecordVisit persists a frecency bump and updates the in-memory cache immediately.
@@ -280,21 +342,54 @@ func (e *Engine) RecordVisit(ctx context.Context, hostID provider.HostID, path s
 	_ = e.store.RecordVisit(ctx, string(hostID), path)
 	key := string(hostID) + "\x00" + path
 	e.mu.Lock()
-	e.frecency[key] = e.frecency[key] + 1.0
+	next := e.frecency[key] + 1.0
+	e.frecency[key] = next
+	e.updateEntryFrecencyLocked(key, next)
 	e.mu.Unlock()
 }
 
-// RecordVisitAsync updates the in-memory frecency cache immediately and persists to SQLite off the UI thread.
+// RecordVisitAsync updates the in-memory frecency cache and persists to SQLite off the UI thread.
 func (e *Engine) RecordVisitAsync(hostID provider.HostID, path string) {
-	key := string(hostID) + "\x00" + path
-	e.mu.Lock()
-	e.frecency[key] = e.frecency[key] + 1.0
-	e.mu.Unlock()
 	go func() {
+		key := string(hostID) + "\x00" + path
+		e.mu.Lock()
+		next := e.frecency[key] + 1.0
+		e.frecency[key] = next
+		e.updateEntryFrecencyLocked(key, next)
+		e.mu.Unlock()
+
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = e.store.RecordVisit(ctx, string(hostID), path)
 	}()
+}
+
+// FastDefaultHits returns cached top frecency/shallow hits in O(K) (~microseconds)
+// when the precomputed cache is valid and rawQuery has no search terms ("" or "/").
+func (e *Engine) FastDefaultHits(rawQuery string, limit int) ([]Hit, bool) {
+	if limit <= 0 {
+		limit = 30
+	}
+	if limit > defaultTopCacheCap {
+		return nil, false
+	}
+	pq := ParseQuery(rawQuery)
+	if pq.Terms != "" || (pq.Mode != ModeAll && pq.Mode != ModeDirsOnly) {
+		return nil, false
+	}
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if !e.defaultTopValid {
+		return nil, false
+	}
+	src := e.defaultTopAll
+	if pq.Mode == ModeDirsOnly {
+		src = e.defaultTopDirs
+	}
+	n := min(limit, len(src))
+	out := make([]Hit, n)
+	copy(out, src[:n])
+	return out, true
 }
 
 // Search executes a query across local index, offline snapshots, and (for @host/@all) live federated remote daemons.
@@ -389,6 +484,144 @@ func (e *Engine) Search(ctx context.Context, rawQuery string, limit int) []Hit {
 	return merged
 }
 
+type scoredCandidate struct {
+	idx     int
+	score   float64
+	dispLen int
+}
+
+// worseCandidate reports whether a ranks strictly lower than b (so a belongs closer to the min-heap root).
+func worseCandidate(a, b scoredCandidate) bool {
+	if a.score != b.score {
+		return a.score < b.score
+	}
+	return a.dispLen > b.dispLen
+}
+
+type topKHeap struct {
+	items []scoredCandidate
+	limit int
+}
+
+func newTopKHeap(limit int) topKHeap {
+	return topKHeap{
+		items: make([]scoredCandidate, 0, limit),
+		limit: limit,
+	}
+}
+
+func (h *topKHeap) full() bool {
+	return len(h.items) >= h.limit
+}
+
+func (h *topKHeap) minScore() float64 {
+	return h.items[0].score
+}
+
+func (h *topKHeap) push(cand scoredCandidate) {
+	if len(h.items) < h.limit {
+		h.items = append(h.items, cand)
+		h.siftUp(len(h.items) - 1)
+		return
+	}
+	if worseCandidate(h.items[0], cand) {
+		h.items[0] = cand
+		h.siftDown(0)
+	}
+}
+
+func (h *topKHeap) siftUp(i int) {
+	for i > 0 {
+		parent := (i - 1) / 2
+		if !worseCandidate(h.items[i], h.items[parent]) {
+			break
+		}
+		h.items[i], h.items[parent] = h.items[parent], h.items[i]
+		i = parent
+	}
+}
+
+func (h *topKHeap) siftDown(i int) {
+	n := len(h.items)
+	for {
+		left := 2*i + 1
+		if left >= n {
+			break
+		}
+		worst := left
+		if right := left + 1; right < n && worseCandidate(h.items[right], h.items[left]) {
+			worst = right
+		}
+		if !worseCandidate(h.items[worst], h.items[i]) {
+			break
+		}
+		h.items[i], h.items[worst] = h.items[worst], h.items[i]
+		i = worst
+	}
+}
+
+func (h *topKHeap) sortedDesc() []scoredCandidate {
+	out := h.items
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].score != out[j].score {
+			return out[i].score > out[j].score
+		}
+		return out[i].dispLen < out[j].dispLen
+	})
+	return out
+}
+
+func hitFromEntry(ent *memEntry, score float64, matchIdx []int) Hit {
+	return Hit{
+		HostID:       provider.HostID(ent.hostID),
+		Path:         ent.path,
+		DisplayPath:  ent.displayPath,
+		Name:         ent.name,
+		IsDir:        ent.isDir,
+		Size:         ent.size,
+		CategoryID:   ent.categoryID,
+		Tags:         ent.tags,
+		Score:        score,
+		MatchIndices: matchIdx,
+	}
+}
+
+func buildDefaultTopCaches(entries []memEntry, capK int) ([]Hit, []Hit) {
+	hAll := newTopKHeap(capK)
+	hDirs := newTopKHeap(capK)
+	const emptyFuzzyPart = 0.55 * 0.5
+
+	for i := range entries {
+		ent := &entries[i]
+		score := emptyFuzzyPart + ent.baseScore
+		cand := scoredCandidate{idx: i, score: score, dispLen: len(ent.displayPath)}
+		if !hAll.full() || worseCandidate(hAll.items[0], cand) {
+			hAll.push(cand)
+		}
+		if ent.isDir && (!hDirs.full() || worseCandidate(hDirs.items[0], cand)) {
+			hDirs.push(cand)
+		}
+	}
+
+	allSorted := hAll.sortedDesc()
+	topAll := make([]Hit, len(allSorted))
+	for i, c := range allSorted {
+		topAll[i] = hitFromEntry(&entries[c.idx], c.score, nil)
+	}
+	dirsSorted := hDirs.sortedDesc()
+	topDirs := make([]Hit, len(dirsSorted))
+	for i, c := range dirsSorted {
+		topDirs[i] = hitFromEntry(&entries[c.idx], c.score, nil)
+	}
+	return topAll, topDirs
+}
+
+type compiledToken struct {
+	raw     string
+	runes   []rune
+	isASCII bool
+}
+
 // SearchLocalOnly searches only this node's SQLite/in-memory index (no remote fan-out).
 func (e *Engine) SearchLocalOnly(ctx context.Context, rawQuery string, limit int) []Hit {
 	if limit <= 0 {
@@ -400,16 +633,76 @@ func (e *Engine) SearchLocalOnly(ctx context.Context, rawQuery string, limit int
 		return e.searchContent(ctx, pq.Terms, limit)
 	}
 
+	terms := strings.ToLower(pq.Terms)
+	rawTokens := strings.Fields(terms)
+
+	// Fast O(K) path when the precomputed top-K cache for "" or "/" is valid.
+	if len(rawTokens) == 0 && limit <= defaultTopCacheCap && (pq.Mode == ModeAll || pq.Mode == ModeDirsOnly) {
+		if cached, ok := e.FastDefaultHits(rawQuery, limit); ok {
+			return cached
+		}
+	}
+
+	var tokens []compiledToken
+	if len(rawTokens) > 0 {
+		tokens = make([]compiledToken, len(rawTokens))
+		for i, tok := range rawTokens {
+			ascii := isASCIIString(tok)
+			var runes []rune
+			if !ascii {
+				runes = []rune(tok)
+			}
+			tokens[i] = compiledToken{raw: tok, runes: runes, isASCII: ascii}
+		}
+	}
+
 	e.mu.RLock()
 	entries := e.entries
-	frec := e.frecency
-	e.mu.RUnlock()
 
-	terms := strings.ToLower(pq.Terms)
-	tokens := strings.Fields(terms)
+	// If this is an empty-terms default query and cache was invalidated, rebuild and cache it.
+	if len(tokens) == 0 && (pq.Mode == ModeAll || pq.Mode == ModeDirsOnly) && !e.defaultTopValid {
+		topAll, topDirs := buildDefaultTopCaches(entries, defaultTopCacheCap)
+		src := topAll
+		if pq.Mode == ModeDirsOnly {
+			src = topDirs
+		}
+		var out []Hit
+		if limit <= defaultTopCacheCap {
+			n := min(limit, len(src))
+			out = make([]Hit, n)
+			copy(out, src[:n])
+		}
+		e.mu.RUnlock()
 
-	hits := make([]Hit, 0, min(limit*2, 128))
+		// Populate cache opportunistically under write lock if entries slice wasn't replaced concurrently.
+		e.mu.Lock()
+		if !e.defaultTopValid && len(e.entries) == len(entries) {
+			e.defaultTopAll = topAll
+			e.defaultTopDirs = topDirs
+			e.defaultTopValid = true
+		}
+		e.mu.Unlock()
+
+		if out != nil {
+			return out
+		}
+		// Fallback for limit > defaultTopCacheCap: re-acquire RLock and run general top-K scan below.
+		e.mu.RLock()
+		entries = e.entries
+	}
+
+	h := newTopKHeap(limit)
+	const emptyFuzzyPart = 0.55 * 0.5
+	invTokens := 0.0
+	if len(tokens) > 0 {
+		invTokens = 0.55 / float64(len(tokens))
+	}
+
 	for i := range entries {
+		if i&8191 == 0 && ctx.Err() != nil {
+			e.mu.RUnlock()
+			return nil
+		}
 		ent := &entries[i]
 
 		switch pq.Mode {
@@ -422,72 +715,80 @@ func (e *Engine) SearchLocalOnly(ctx context.Context, rawQuery string, limit int
 				continue
 			}
 		case ModeHost:
-			if pq.Host != "" && pq.Host != "all" && !strings.Contains(strings.ToLower(ent.hostID), pq.Host) {
+			if pq.Host != "" && pq.Host != "all" && !strings.Contains(ent.hostLower, pq.Host) {
 				continue
 			}
 		}
 
-		var fuzzyScore float64
-		var matchedIdx []int
 		if len(tokens) == 0 {
-			// No search terms: rank by frecency & shallow depth.
-			fuzzyScore = 0.5
-		} else {
-			ok := true
-			totalTokenScore := 0.0
-			for _, tok := range tokens {
-				sc, idxs, matched := fuzzyMatchPath(ent.lowerPath, ent.displayPath, tok)
-				if !matched {
-					ok = false
-					break
+			score := emptyFuzzyPart + ent.baseScore
+			cand := scoredCandidate{idx: i, score: score, dispLen: len(ent.displayPath)}
+			if !h.full() || worseCandidate(h.items[0], cand) {
+				h.push(cand)
+			}
+			continue
+		}
+
+		// Upper-bound pruning: fuzzyScore <= 1.0 so total <= 0.55 + ent.baseScore.
+		if h.full() && 0.55+ent.baseScore < h.minScore() {
+			continue
+		}
+
+		ok := true
+		totalTokenScore := 0.0
+		for k := range tokens {
+			tok := &tokens[k]
+			var sc float64
+			var matched bool
+			if ent.isASCII && tok.isASCII {
+				sc, matched = fuzzyScoreASCII(ent.lowerPath, ent.displayPath, ent.lastSlash, tok.raw)
+			} else {
+				pRunes := tok.runes
+				if pRunes == nil {
+					pRunes = []rune(tok.raw)
 				}
-				totalTokenScore += sc
-				matchedIdx = append(matchedIdx, idxs...)
+				sc, _, matched = fuzzyMatchPathRunes(ent.lowerPath, ent.displayPath, pRunes, false)
 			}
-			if !ok {
-				continue
+			if !matched {
+				ok = false
+				break
 			}
-			fuzzyScore = totalTokenScore / float64(len(tokens))
+			totalTokenScore += sc
+		}
+		if !ok {
+			continue
 		}
 
-		// Compute composite score:
-		// 0.55*Fuzzy + 0.30*Frecency + 0.10*DirBonus + 0.05*ShallowBonus
-		frecRaw := frec[ent.hostID+"\x00"+ent.path]
-		frecNorm := 0.0
-		if frecRaw > 0 {
-			frecNorm = math.Min(1.0, math.Log1p(frecRaw)/math.Log1p(25.0))
+		total := totalTokenScore*invTokens + ent.baseScore
+		cand := scoredCandidate{idx: i, score: total, dispLen: len(ent.displayPath)}
+		if !h.full() || worseCandidate(h.items[0], cand) {
+			h.push(cand)
 		}
-		dirBonus := 0.0
-		if ent.isDir {
-			dirBonus = 1.0
-		}
-		shallowBonus := 1.0 / float64(1+ent.depth)
-		total := 0.55*fuzzyScore + 0.30*frecNorm + 0.10*dirBonus + 0.05*shallowBonus
-
-		hits = append(hits, Hit{
-			HostID:       provider.HostID(ent.hostID),
-			Path:         ent.path,
-			DisplayPath:  ent.displayPath,
-			Name:         ent.name,
-			IsDir:        ent.isDir,
-			Size:         ent.size,
-			CategoryID:   ent.categoryID,
-			Tags:         ent.tags,
-			Score:        total,
-			MatchIndices: matchedIdx,
-		})
 	}
 
-	sort.Slice(hits, func(i, j int) bool {
-		if hits[i].Score != hits[j].Score {
-			return hits[i].Score > hits[j].Score
+	winners := h.sortedDesc()
+	hits := make([]Hit, len(winners))
+	for i, w := range winners {
+		ent := &entries[w.idx]
+		var matchedIdx []int
+		if len(tokens) > 0 {
+			for k := range tokens {
+				tok := &tokens[k]
+				if ent.isASCII && tok.isASCII {
+					matchedIdx = appendASCIIIndices(matchedIdx, ent.lowerPath, tok.raw)
+				} else {
+					pRunes := tok.runes
+					if pRunes == nil {
+						pRunes = []rune(tok.raw)
+					}
+					_, idxs, _ := fuzzyMatchPathRunes(ent.lowerPath, ent.displayPath, pRunes, true)
+					matchedIdx = append(matchedIdx, idxs...)
+				}
+			}
 		}
-		return len(hits[i].DisplayPath) < len(hits[j].DisplayPath)
-	})
-
-	if len(hits) > limit {
-		hits = hits[:limit]
+		hits[i] = hitFromEntry(ent, w.score, matchedIdx)
 	}
+	e.mu.RUnlock()
 	return hits
 }
 
@@ -514,33 +815,103 @@ func (e *Engine) searchContent(ctx context.Context, terms string, limit int) []H
 	return out
 }
 
+// fuzzyScoreASCII performs zero-allocation path-aware subsequence scoring for pure ASCII
+// targets and patterns, matching the exact scoring formula of fuzzyMatchPath.
+func fuzzyScoreASCII(lowerTarget, origTarget string, lastSlash int, lowerPattern string) (float64, bool) {
+	pLen := len(lowerPattern)
+	if pLen == 0 {
+		return 0.5, true
+	}
+	tLen := len(lowerTarget)
+	if pLen > tLen {
+		return 0, false
+	}
+
+	pIdx := 0
+	firstPos := -1
+	prevPos := -2
+	points := 0.0
+
+	for i := 0; i < tLen && pIdx < pLen; i++ {
+		if tLen-i < pLen-pIdx {
+			return 0, false
+		}
+		if lowerTarget[i] == lowerPattern[pIdx] {
+			points += 2.0
+			if pIdx == 0 {
+				firstPos = i
+			} else if i == prevPos+1 {
+				points += 4.0
+			}
+			if i == 0 || isBoundaryASCII(origTarget[i-1], origTarget[i]) {
+				points += 3.0
+			}
+			if i > lastSlash {
+				points += 1.0
+			}
+			prevPos = i
+			pIdx++
+		}
+	}
+	if pIdx < pLen {
+		return 0, false
+	}
+
+	maxPossible := float64(pLen) * 10.0
+	span := float64(prevPos - firstPos + 1)
+	compactness := float64(pLen) / span
+	norm := (points / maxPossible) * (0.7 + 0.3*compactness)
+	if norm > 1.0 {
+		norm = 1.0
+	}
+	return norm, true
+}
+
+func appendASCIIIndices(dst []int, lowerTarget, lowerPattern string) []int {
+	pIdx := 0
+	for i := 0; i < len(lowerTarget) && pIdx < len(lowerPattern); i++ {
+		if lowerTarget[i] == lowerPattern[pIdx] {
+			dst = append(dst, i)
+			pIdx++
+		}
+	}
+	return dst
+}
+
+func isBoundaryASCII(prev, cur byte) bool {
+	if prev == '/' || prev == '-' || prev == '_' || prev == '.' || prev == ' ' {
+		return true
+	}
+	return prev >= 'a' && prev <= 'z' && cur >= 'A' && cur <= 'Z'
+}
+
 // fuzzyMatchPath performs path-aware subsequence matching (great for queries like "sf/int/pv").
 // Returns normalized score in (0, 1], matched rune positions, and match boolean.
 func fuzzyMatchPath(lowerTarget, origTarget, lowerPattern string) (float64, []int, bool) {
 	if lowerPattern == "" {
 		return 0.5, nil, true
 	}
+	return fuzzyMatchPathRunes(lowerTarget, origTarget, []rune(lowerPattern), true)
+}
+
+func fuzzyMatchPathRunes(lowerTarget, origTarget string, pRunes []rune, needIndices bool) (float64, []int, bool) {
+	if len(pRunes) == 0 {
+		return 0.5, nil, true
+	}
 	tRunes := []rune(lowerTarget)
-	oRunes := []rune(origTarget)
-	pRunes := []rune(lowerPattern)
 	if len(pRunes) > len(tRunes) {
 		return 0, nil, false
 	}
 
-	// Fast subsequence check & greedy boundary-aware match.
-	idxs := make([]int, 0, len(pRunes))
-	pIdx := 0
-	for i := 0; i < len(tRunes) && pIdx < len(pRunes); i++ {
-		if tRunes[i] == pRunes[pIdx] {
-			idxs = append(idxs, i)
-			pIdx++
-		}
+	var idxs []int
+	if needIndices {
+		idxs = make([]int, 0, len(pRunes))
 	}
-	if pIdx < len(pRunes) {
-		return 0, nil, false
-	}
+	oRunes := []rune(origTarget)
 
-	// Score rewards: consecutive matches, word/path boundary hits, basename hits, compactness.
+	pIdx := 0
+	firstPos := -1
+	prevPos := -2
 	lastSlash := -1
 	for i := len(tRunes) - 1; i >= 0; i-- {
 		if tRunes[i] == '/' {
@@ -550,25 +921,36 @@ func fuzzyMatchPath(lowerTarget, origTarget, lowerPattern string) (float64, []in
 	}
 
 	points := 0.0
-	maxPossible := float64(len(pRunes)) * 10.0
-	for k, pos := range idxs {
-		points += 2.0
-		// Consecutive match bonus.
-		if k > 0 && pos == idxs[k-1]+1 {
-			points += 4.0
+	for i := 0; i < len(tRunes) && pIdx < len(pRunes); i++ {
+		if len(tRunes)-i < len(pRunes)-pIdx {
+			return 0, nil, false
 		}
-		// Path / word boundary bonus.
-		if pos == 0 || isBoundary(oRunes, pos) {
-			points += 3.0
-		}
-		// Basename match bonus.
-		if pos > lastSlash {
-			points += 1.0
+		if tRunes[i] == pRunes[pIdx] {
+			if needIndices {
+				idxs = append(idxs, i)
+			}
+			points += 2.0
+			if pIdx == 0 {
+				firstPos = i
+			} else if i == prevPos+1 {
+				points += 4.0
+			}
+			if i == 0 || isBoundary(oRunes, i) {
+				points += 3.0
+			}
+			if i > lastSlash {
+				points += 1.0
+			}
+			prevPos = i
+			pIdx++
 		}
 	}
+	if pIdx < len(pRunes) {
+		return 0, nil, false
+	}
 
-	// Penalize huge spread across the path.
-	span := float64(idxs[len(idxs)-1] - idxs[0] + 1)
+	maxPossible := float64(len(pRunes)) * 10.0
+	span := float64(prevPos - firstPos + 1)
 	compactness := float64(len(pRunes)) / span
 	norm := (points / maxPossible) * (0.7 + 0.3*compactness)
 	if norm > 1.0 {
@@ -578,6 +960,9 @@ func fuzzyMatchPath(lowerTarget, origTarget, lowerPattern string) (float64, []in
 }
 
 func isBoundary(runes []rune, pos int) bool {
+	if pos <= 0 || pos >= len(runes) {
+		return false
+	}
 	prev := runes[pos-1]
 	cur := runes[pos]
 	if prev == '/' || prev == '-' || prev == '_' || prev == '.' || prev == ' ' {

@@ -1427,3 +1427,97 @@ func TestFormatCompactCountAndSidebarPill(t *testing.T) {
 		t.Fatalf("expected clicking count pill to select category docs, got %q", app.curTab().CategoryID)
 	}
 }
+
+func TestQuickJumpAsyncSearchNonBlockingAndStaleDiscard(t *testing.T) {
+	tmp := t.TempDir()
+	alpha := filepath.Join(tmp, "alpha_report.md")
+	beta := filepath.Join(tmp, "beta_service.go")
+	if err := os.WriteFile(alpha, []byte("# Alpha\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(beta, []byte("package beta\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default()
+	cfg.Language = i18n.LangEN
+	cfg.IndexRoots = []string{tmp}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		IdentityDir:    filepath.Join(t.TempDir(), "id"),
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	eng.Indexer.ScanAll(context.Background())
+	if err := eng.Search.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	app := NewApp(eng, tmp)
+	defer app.Close()
+
+	var queued []func()
+	app.quickSearchAsyncFn = func(fn func()) {
+		queued = append(queued, fn)
+	}
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	// 1. Opening Quick-Jump with empty query hits O(K) cached FastDefaultHits immediately
+	// without queuing an async job or blocking the enter animation.
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	if !app.quickOpen {
+		t.Fatalf("expected Cmd+K to open Quick-Jump")
+	}
+	if len(queued) != 0 || app.quickSearching {
+		t.Fatalf("expected cached empty query to resolve immediately without async queue, queued=%d searching=%v", len(queued), app.quickSearching)
+	}
+	if len(app.quickHits) == 0 {
+		t.Fatalf("expected immediate cached default hits on modal open")
+	}
+
+	// 2. Typing non-empty queries runs asynchronously and discards stale superseded responses.
+	app.quickHits = nil
+	app.quickQuery = "alpha"
+	tt.Frame()
+	if !app.quickSearching || len(queued) != 1 {
+		t.Fatalf("expected async search queued for alpha, searching=%v queued=%d", app.quickSearching, len(queued))
+	}
+
+	// Supersede with "beta" before "alpha" resolves.
+	app.quickQuery = "beta"
+	tt.Frame()
+	if len(queued) != 2 {
+		t.Fatalf("expected 2nd async search queued for beta, got %d", len(queued))
+	}
+
+	// Flushing stale "alpha" must NOT populate hits or clear quickSearching.
+	queued[0]()
+	if !app.quickSearching || len(app.quickHits) != 0 {
+		t.Fatalf("stale alpha result must be ignored: searching=%v hits=%d", app.quickSearching, len(app.quickHits))
+	}
+
+	// Flushing current "beta" resolves hits cleanly.
+	queued[1]()
+	tt.Frame()
+	if app.quickSearching || len(app.quickHits) == 0 || app.quickHits[0].Name != "beta_service.go" {
+		t.Fatalf("expected beta_service.go hit after flush, searching=%v hits=%+v", app.quickSearching, app.quickHits)
+	}
+
+	// 3. Closing Quick-Jump cancels in-flight searches so late completions do not mutate state.
+	app.quickQuery = "alpha"
+	tt.Frame()
+	if len(queued) != 3 {
+		t.Fatalf("expected 3rd async search queued, got %d", len(queued))
+	}
+	app.closeQuickJump()
+	queued[2]()
+	if app.quickSearching || app.quickHits[0].Name != "beta_service.go" {
+		t.Fatalf("closed modal must ignore late search completion")
+	}
+}

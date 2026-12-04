@@ -372,7 +372,9 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 		})
 
 		// Results list with character-level fuzzy match highlighting
-		if len(a.quickHits) == 0 {
+		if len(a.quickHits) == 0 && a.quickSearching {
+			a.viewQuickSearchSkeleton(c)
+		} else if len(a.quickHits) == 0 {
 			ui.Box(c).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, a.t("quick.empty")).FontSize(13).TextColor(p.TextMuted)
 			})

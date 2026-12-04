@@ -71,6 +71,21 @@ func (a *App) viewSidebarCountPillSkeleton(c *ui.Context) {
 	a.skeletonBar(c, 4).Size(24, 15)
 }
 
+func (a *App) viewQuickSearchSkeleton(c *ui.Context) {
+	widths := []float32{62, 48, 74, 56, 44}
+	ui.Column(c).FillWidth().Height(296).Padding(6, 12).Gap(4).Clip().Children(func() {
+		for _, pct := range widths {
+			ui.Row(c).FillWidth().Height(36).PaddingX(10).Gap(10).AlignItems(ui.Center).Children(func() {
+				a.skeletonBar(c, 4).Size(15, 15)
+				ui.Box(c).Grow(1).AlignItems(ui.Start).Children(func() {
+					a.skeletonBar(c, 4).WidthPercent(pct).Height(11)
+				})
+				a.skeletonBar(c, 4).Width(42).Height(15)
+			})
+		}
+	})
+}
+
 // --- Folder Pane Skeletons (List / Grid / Tree / Incremental) ---
 
 func (a *App) viewFolderSkeleton(c *ui.Context, t *Tab) {
