@@ -35,6 +35,7 @@ type AIConfig struct {
 // Config holds user-configurable runtime settings for Sonar.
 type Config struct {
 	Theme          string             `toml:"theme"`           // "dark" | "light"
+	Language       string             `toml:"language"`        // "auto" | "en" | "zh-CN"
 	VimMode        bool               `toml:"vim_mode"`
 	ShowHidden     bool               `toml:"show_hidden"`
 	GlobalShortcut string             `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
@@ -65,6 +66,7 @@ func Default() *Config {
 	}
 	return &Config{
 		Theme:          "dark",
+		Language:       "auto",
 		VimMode:        false,
 		ShowHidden:     false,
 		GlobalShortcut: shortcut,

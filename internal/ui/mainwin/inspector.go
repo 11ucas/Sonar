@@ -47,11 +47,11 @@ func (a *App) togglePermissionBit(bit os.FileMode) {
 	}
 	newMode := a.inspectInfo.Mode ^ bit
 	if err := os.Chmod(a.inspectInfo.Path, newMode); err != nil {
-		a.statusNote = "chmod failed: " + err.Error()
+		a.statusNote = a.tf("note.chmod_failed", err.Error())
 		return
 	}
 	a.inspectInfo.Mode = newMode
-	a.statusNote = fmt.Sprintf("Permissions updated to %03o", uint32(newMode))
+	a.statusNote = a.tf("note.perms_updated", uint32(newMode))
 }
 
 func (a *App) viewNativeImageInspector(c *ui.Context, ent provider.Entry) {
@@ -69,7 +69,7 @@ func (a *App) viewNativeImageInspector(c *ui.Context, ent provider.Entry) {
 				Background(p.BgSidebar).Border(1, p.BorderSubtle).
 				AlignItems(ui.Center).Justify(ui.Center).Clip()
 			if a.wv != nil {
-				hero.Cursor(ui.CursorPointer).Tooltip("Click to open interactive Zoom / Pan view")
+				hero.Cursor(ui.CursorPointer).Tooltip(a.t("inspector.zoom_tip"))
 			}
 			hero.Children(func() {
 				if asset != nil && asset.Bitmap != nil {
@@ -77,7 +77,7 @@ func (a *App) viewNativeImageInspector(c *ui.Context, ent provider.Entry) {
 				} else {
 					ui.Column(c).AlignItems(ui.Center).Gap(6).Children(func() {
 						ui.Icon(c, entryIcon(ent)).Size(32, 32).TextColor(p.TextMuted)
-						ui.Text(c, "Loading preview...").FontSize(11.5).TextColor(p.TextMuted)
+						ui.Text(c, a.t("inspector.loading")).FontSize(11.5).TextColor(p.TextMuted)
 					})
 				}
 			})
@@ -88,33 +88,33 @@ func (a *App) viewNativeImageInspector(c *ui.Context, ent provider.Entry) {
 			// 2. Title & Format/Resolution Subtitle
 			ui.Column(c).FillWidth().Gap(3).Children(func() {
 				ui.Text(c, ent.Name).FontSize(15).FontWeight(600).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
-				sub := imageSubtitle(ent, asset)
+				sub := a.imageSubtitle(ent, asset)
 				ui.Text(c, sub).FontSize(12).TextColor(p.TextSecondary).SingleLine().TruncateMiddle()
 			})
 
 			// 3. Collapsible General Section
-			a.inspectorSectionHeader(c, "General", &a.inspectGeneralOpen)
+			a.inspectorSectionHeader(c, a.t("inspector.general"), &a.inspectGeneralOpen)
 			if a.inspectGeneralOpen {
 				ui.Column(c).FillWidth().Gap(7).Children(func() {
 					dispParent := a.inspectInfo.ParentDir
 					if a.homeDir != "" && strings.HasPrefix(dispParent, a.homeDir) {
 						dispParent = "~" + dispParent[len(a.homeDir):]
 					}
-					a.inspectorKV(c, "Path", dispParent)
+					a.inspectorKV(c, a.t("inspector.path"), dispParent)
 					if asset != nil && asset.OrigWidth > 0 && asset.OrigHeight > 0 {
 						mp := float64(asset.OrigWidth*asset.OrigHeight) / 1_000_000.0
 						dim := fmt.Sprintf("%d × %d px", asset.OrigWidth, asset.OrigHeight)
 						if mp >= 0.1 {
 							dim = fmt.Sprintf("%d × %d px (%.1f MP)", asset.OrigWidth, asset.OrigHeight, mp)
 						}
-						a.inspectorKV(c, "Dimensions", dim)
+						a.inspectorKV(c, a.t("inspector.dimensions"), dim)
 					}
-					a.inspectorKV(c, "Size", fmt.Sprintf("%s (%s bytes)", formatSize(ent.Size), formatCommas(ent.Size)))
-					a.inspectorKV(c, "Modified", ent.ModTime.Format("2006-01-02, 15:04"))
+					a.inspectorKV(c, a.t("inspector.size"), a.tf("inspector.size_bytes", formatSize(ent.Size), formatCommas(ent.Size)))
+					a.inspectorKV(c, a.t("inspector.modified"), ent.ModTime.Format("2006-01-02, 15:04"))
 					if a.inspectInfo.Ext != "" {
-						a.inspectorKV(c, "Extension", a.inspectInfo.Ext)
+						a.inspectorKV(c, a.t("inspector.extension"), a.inspectInfo.Ext)
 					}
-					a.inspectorKV(c, "Type", ent.MimeType)
+					a.inspectorKV(c, a.t("inspector.type"), ent.MimeType)
 				})
 			}
 
@@ -123,7 +123,7 @@ func (a *App) viewNativeImageInspector(c *ui.Context, ent provider.Entry) {
 
 			// 4. Collapsible Permissions Section (Owner/Group/Others R/W/X + Octal)
 			if a.inspectInfo.HasMode {
-				a.inspectorSectionHeader(c, "Permissions", &a.inspectPermsOpen)
+				a.inspectorSectionHeader(c, a.t("inspector.permissions"), &a.inspectPermsOpen)
 				if a.inspectPermsOpen {
 					a.viewPermissionsMatrix(c)
 				}
@@ -169,12 +169,12 @@ func (a *App) viewPermissionsMatrix(c *ui.Context) {
 		})
 
 		rows := []struct {
-			label string
+			label   string
 			r, w, x os.FileMode
 		}{
-			{"Owner", 0o400, 0o200, 0o100},
-			{"Group", 0o040, 0o020, 0o010},
-			{"Others", 0o004, 0o002, 0o001},
+			{a.t("inspector.owner"), 0o400, 0o200, 0o100},
+			{a.t("inspector.group"), 0o040, 0o020, 0o010},
+			{a.t("inspector.others"), 0o004, 0o002, 0o001},
 		}
 		for _, row := range rows {
 			rBit, wBit, xBit := row.r, row.w, row.x
@@ -188,7 +188,7 @@ func (a *App) viewPermissionsMatrix(c *ui.Context) {
 
 		// Octal + symbolic row
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).PaddingTop(4).Children(func() {
-			ui.Text(c, "Octal").FontSize(12).TextColor(p.TextMuted).Grow(1)
+			ui.Text(c, a.t("inspector.octal")).FontSize(12).TextColor(p.TextMuted).Grow(1)
 			ui.Text(c, formatPermSymbolic(mode)).Font("DejaVu Sans Mono").FontSize(11.5).TextColor(p.TextSecondary)
 			ui.Box(c).Padding(2, 7).Radius(5).Background(p.BgActive).Border(1, p.BorderDefault).Children(func() {
 				ui.Text(c, fmt.Sprintf("%03o", uint32(mode&0o777))).Font("DejaVu Sans Mono").FontSize(11.5).FontWeight(500).TextColor(p.TextPrimary)
@@ -196,10 +196,10 @@ func (a *App) viewPermissionsMatrix(c *ui.Context) {
 		})
 
 		if a.inspectInfo.Owner != "" {
-			a.inspectorKV(c, "Owner", a.inspectInfo.Owner)
+			a.inspectorKV(c, a.t("inspector.owner"), a.inspectInfo.Owner)
 		}
 		if a.inspectInfo.Group != "" {
-			a.inspectorKV(c, "Group", a.inspectInfo.Group)
+			a.inspectorKV(c, a.t("inspector.group"), a.inspectInfo.Group)
 		}
 	})
 }
@@ -221,12 +221,12 @@ func (a *App) permCheckCell(c *ui.Context, checked bool, onToggle func()) {
 	})
 }
 
-func imageSubtitle(ent provider.Entry, asset *ImageAsset) string {
-	kind := "Image"
+func (a *App) imageSubtitle(ent provider.Entry, asset *ImageAsset) string {
+	kind := a.t("inspector.image_kind")
 	if asset != nil && asset.Format != "" {
-		kind = asset.Format + " image"
+		kind = a.tf("inspector.image_kind_fmt", asset.Format)
 	} else if ext := strings.ToUpper(strings.TrimPrefix(ent.Ext, ".")); ext != "" {
-		kind = ext + " image"
+		kind = a.tf("inspector.image_kind_fmt", ext)
 	}
 	parts := []string{kind}
 	if asset != nil && asset.OrigWidth > 0 && asset.OrigHeight > 0 {

@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -24,10 +23,10 @@ func (a *App) viewSidebar(c *ui.Context) {
 			ui.Icon(c, theme.IconLogo).Size(16, 16).TextColor(p.IconBrand)
 			ui.Text(c, "Sonar").FontSize(13).FontWeight(600).TextColor(p.TextPrimary)
 			ui.Spacer(c)
-			if a.iconBtn(c, theme.IconSidebar, "Toggle sidebar (⌘B)").Clicked() {
+			if a.iconBtn(c, theme.IconSidebar, a.t("sidebar.toggle_hide")).Clicked() {
 				a.showSidebar = false
 			}
-			if a.iconBtn(c, theme.IconSearch, "Quick Jump (⌘K)").Clicked() {
+			if a.iconBtn(c, theme.IconSearch, a.t("sidebar.quick_jump")).Clicked() {
 				a.quickOpen = true
 				a.quickSelected = 0
 				a.runQuickSearch()
@@ -37,11 +36,11 @@ func (a *App) viewSidebar(c *ui.Context) {
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(6, 8, 16, 8).Gap(2).Children(func() {
 				// FAVORITES (also drag-and-drop move/transfer targets!)
-				a.sidebarSectionLabel(c, "Favorites")
+				a.sidebarSectionLabel(c, a.t("sidebar.favorites"))
 				for _, fav := range a.favorites {
 					favItem := fav
 					active := t.CategoryID == "" && t.Dir == favItem.Path
-					row := a.sidebarRow(c, favItem.Icon, a.favoriteIconColor(favItem.Label), favItem.Label, 0, active, ui.Color{})
+					row := a.sidebarRow(c, favItem.Icon, a.favoriteIconColor(favItem.Label), a.tr.FavoriteLabel(favItem.Label), 0, active, ui.Color{})
 					if _, over := ui.DragOver[DragPayload](row); over {
 						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 					}
@@ -55,8 +54,8 @@ func (a *App) viewSidebar(c *ui.Context) {
 
 				// AI CATEGORIES + Settings button (drag files onto any category to batch-assign & lock!)
 				ui.Row(c).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "AI Categories").FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted).Grow(1)
-					btn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer).Tooltip("AI Settings (⌘,)").Children(func() {
+					ui.Text(c, a.t("sidebar.ai_categories")).FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted).Grow(1)
+					btn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.ai_settings")).Children(func() {
 						ui.Icon(c, theme.IconSettings).Size(12, 12).TextColor(a.palette.TextMuted)
 					})
 					if btn.Clicked() {
@@ -67,7 +66,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 					catItem := cat
 					active := t.CategoryID == catItem.ID
 					ic := categoryIcon(catItem.Icon)
-					row := a.sidebarRow(c, ic, a.categoryIconColor(catItem.ID), catItem.Name, catItem.Count, active, ui.Color{})
+					row := a.sidebarRow(c, ic, a.categoryIconColor(catItem.ID), a.tr.CategoryName(catItem.ID, catItem.Name), catItem.Count, active, ui.Color{})
 					if _, over := ui.DragOver[DragPayload](row); over {
 						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 					}
@@ -81,8 +80,8 @@ func (a *App) viewSidebar(c *ui.Context) {
 
 				// DEVICES (local + paired remote daemons + SSH servers; also cross-host drop targets!)
 				ui.Row(c).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "Devices").FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted).Grow(1)
-					addBtn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer).Tooltip("Add Remote Host (Daemon / SSH)").Children(func() {
+					ui.Text(c, a.t("sidebar.devices")).FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted).Grow(1)
+					addBtn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.add_host")).Children(func() {
 						ui.Icon(c, theme.IconPlus).Size(12, 12).TextColor(a.palette.TextMuted)
 					})
 					if addBtn.Clicked() {
@@ -112,16 +111,16 @@ func (a *App) viewSidebar(c *ui.Context) {
 					}
 					if host.ID != provider.LocalHostID {
 						row.ContextMenu(func(m *ui.Menu) {
-							if m.Item("Browse Home").Chosen() {
+							if m.Item(a.t("sidebar.browse_home")).Chosen() {
 								a.navigateTo(t, host.ID, targetHome, "")
 							}
 							if host.Kind == "daemon" {
-								if m.Item("Sync Offline Snapshot").Chosen() {
+								if m.Item(a.t("sidebar.sync_snapshot")).Chosen() {
 									a.syncRemoteSnapshotAsync(host.ID, host.Name)
 								}
 							}
 							m.Separator()
-							if m.Item("Remove Host").Danger().Chosen() {
+							if m.Item(a.t("sidebar.remove_host")).Danger().Chosen() {
 								a.removeRemoteHost(host.ID, host.Name)
 							}
 						})
@@ -130,7 +129,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 
 				// COMPACT DIRECTORY TREE (also drop targets for dragging up to parent or into child folders)
 				if t.CategoryID == "" {
-					a.sidebarSectionLabel(c, "Folders")
+					a.sidebarSectionLabel(c, a.t("sidebar.folders"))
 					parent := filepath.Dir(t.Dir)
 					if parent != t.Dir {
 						pRow := a.sidebarRow(c, theme.IconFolder, p.IconFolderT, ".. ("+filepath.Base(parent)+")", 0, false, ui.Color{})
@@ -260,7 +259,7 @@ func (a *App) viewWorkspace(c *ui.Context) {
 		ui.Row(c).FillWidth().Height(42).PaddingX(10).AlignItems(ui.Center).Gap(6).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			if !a.showSidebar {
-				if a.iconBtn(c, theme.IconSidebar, "Show sidebar (⌘B)").Clicked() {
+				if a.iconBtn(c, theme.IconSidebar, a.t("sidebar.toggle_show")).Clicked() {
 					a.showSidebar = true
 				}
 			}
@@ -299,7 +298,7 @@ func (a *App) viewWorkspace(c *ui.Context) {
 					a.syncPreview()
 				}
 			}
-			if a.iconBtn(c, theme.IconPlus, "New Tab (⌘T)").Clicked() {
+			if a.iconBtn(c, theme.IconPlus, a.t("toolbar.new_tab")).Clicked() {
 				nt := &Tab{HostID: a.curTab().HostID, Dir: a.curTab().Dir}
 				a.tabs = append(a.tabs, nt)
 				a.activeTab = len(a.tabs) - 1
@@ -310,33 +309,36 @@ func (a *App) viewWorkspace(c *ui.Context) {
 
 			// List / Grid segmented icon toggle
 			ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-				if a.segIconBtn(c, theme.IconList, "List view (⌘1)", a.viewMode == ViewList).Clicked() {
+				if a.segIconBtn(c, theme.IconList, a.t("toolbar.list_view"), a.viewMode == ViewList).Clicked() {
 					a.viewMode = ViewList
 				}
-				if a.segIconBtn(c, theme.IconGrid, "Grid view (⌘2)", a.viewMode == ViewGrid).Clicked() {
+				if a.segIconBtn(c, theme.IconGrid, a.t("toolbar.grid_view"), a.viewMode == ViewGrid).Clicked() {
 					a.viewMode = ViewGrid
 				}
 			})
 
-			if a.pillToggle(c, "Split", a.dualPane).Clicked() {
+			if a.pillToggle(c, a.t("toolbar.split"), a.dualPane).Clicked() {
 				a.dualPane = !a.dualPane
 				if !a.dualPane {
 					a.rightFocused = false
 				}
 				a.syncActiveDirWatches()
 			}
-			if a.pillToggle(c, "Vim", a.vimMode).Clicked() {
+			if a.pillToggle(c, a.t("toolbar.vim"), a.vimMode).Clicked() {
 				a.vimMode = !a.vimMode
 				a.saveConfigAsync()
 			}
-			themeLabel := "Light"
+			themeLabel := a.t("toolbar.theme_light")
 			if !a.palette.Dark {
-				themeLabel = "Dark"
+				themeLabel = a.t("toolbar.theme_dark")
 			}
 			if a.pillToggle(c, themeLabel, false).Clicked() {
 				a.toggleTheme()
 			}
-			if a.iconBtn(c, theme.IconPreview, "Toggle Preview (Space)").Clicked() {
+			if a.pillToggle(c, a.t("toolbar.lang_pill"), false).Tooltip(a.t("toolbar.lang_tip")).Clicked() {
+				a.toggleLanguage()
+			}
+			if a.iconBtn(c, theme.IconPreview, a.t("toolbar.toggle_preview")).Clicked() {
 				a.showPreview = !a.showPreview
 				if a.showPreview {
 					a.syncPreview()
@@ -392,11 +394,11 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 	paneCol.Children(func() {
 		// Back / Forward + Breadcrumb (click empty area, active segment, or ⌘L to edit path directly) + Quick Actions
 		ui.Row(c).FillWidth().Height(28).AlignItems(ui.Center).Gap(4).Children(func() {
-			if a.navArrowBtn(c, theme.IconBack, "Back (⌘[)", len(t.BackStack) > 0).Clicked() {
+			if a.navArrowBtn(c, theme.IconBack, a.t("pane.back"), len(t.BackStack) > 0).Clicked() {
 				focusPane()
 				a.goBack(t)
 			}
-			if a.navArrowBtn(c, theme.IconForward, "Forward (⌘])", len(t.ForwardStack) > 0).Clicked() {
+			if a.navArrowBtn(c, theme.IconForward, a.t("pane.forward"), len(t.ForwardStack) > 0).Clicked() {
 				focusPane()
 				a.goForward(t)
 			}
@@ -410,7 +412,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 					Background(p.BgInput).Border(1, borderC).Radius(6).Children(func() {
 					inp := ui.TextInput(c, &t.PathInput).Grow(1).
 						Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
-						Placeholder("Enter path (e.g. ~/Documents or /etc)...")
+						Placeholder(a.t("pane.path_placeholder"))
 					if t.PathFocusReq {
 						inp.Focus(ui.FocusOptions{PreventScroll: true})
 						inp.SetTextSelection(0, len([]rune(t.PathInput)))
@@ -422,7 +424,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 					} else if inp.FocusLeft() {
 						a.cancelPathEdit(t)
 					}
-					goBtn := ui.Box(c).Padding(1, 6).Radius(4).Background(p.BgActive).Cursor(ui.CursorPointer).Tooltip("Go to path (Enter)").Children(func() {
+					goBtn := ui.Box(c).Padding(1, 6).Radius(4).Background(p.BgActive).Cursor(ui.CursorPointer).Tooltip(a.t("pane.go_path")).Children(func() {
 						ui.Text(c, "↵").FontSize(11).TextColor(p.TextPrimary)
 					})
 					if goBtn.Clicked() {
@@ -432,7 +434,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 				})
 			} else {
 				if t.CategoryID != "" {
-					ui.Text(c, "AI Category").FontSize(12).TextColor(p.TextMuted).SingleLine()
+					ui.Text(c, a.t("pane.ai_category")).FontSize(12).TextColor(p.TextMuted).SingleLine()
 					ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
 					ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
 				} else {
@@ -443,10 +445,10 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 						}
 						isLast := i == len(segs)-1
 						col := p.TextSecondary
-						tip := "Open " + seg.path
+						tip := a.tf("pane.open_path", seg.path)
 						if isLast {
 							col = p.TextPrimary
-							tip = "Click to type path (⌘L)"
+							tip = a.t("pane.click_edit_path")
 						}
 						btn := ui.Box(c).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer).Tooltip(tip).Children(func() {
 							ui.Text(c, seg.label).FontSize(12.5).TextColor(col).SingleLine()
@@ -471,7 +473,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 					}
 				}
 				// Clickable blank strip to enter direct path input (like Finder/Explorer address bar)
-				editStrip := ui.Box(c).Grow(1).Height(26).Cursor(ui.CursorText).Tooltip("Click to edit path (⌘L)")
+				editStrip := ui.Box(c).Grow(1).Height(26).Cursor(ui.CursorText).Tooltip(a.t("pane.click_edit_strip"))
 				if editStrip.Clicked() {
 					focusPane()
 					a.startPathEdit(t)
@@ -479,15 +481,15 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 			}
 
 			if t.CategoryID == "" {
-				if a.iconBtn(c, theme.IconSparkles, "Organize Folder with AI").Clicked() {
+				if a.iconBtn(c, theme.IconSparkles, a.t("pane.organize_ai")).Clicked() {
 					focusPane()
 					a.openOrganizeModal(t)
 				}
-				if a.iconBtn(c, theme.IconFolderPlus, "New Folder (⌘⇧N)").Clicked() {
+				if a.iconBtn(c, theme.IconFolderPlus, a.t("pane.new_folder_tip")).Clicked() {
 					focusPane()
 					a.openNewFolderDialog(t)
 				}
-				if a.iconBtn(c, theme.IconTerminal, "Open folder in Terminal").Clicked() {
+				if a.iconBtn(c, theme.IconTerminal, a.t("pane.open_terminal_dir")).Clicked() {
 					a.openInTerminal(t.Dir, true)
 				}
 			}
@@ -504,7 +506,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 			prev := t.FilterText
 			inp := ui.TextInput(c, &t.FilterText).Grow(1).
 				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
-				Placeholder("Filter folder, or press ⌘K for fuzzy jump (/ # ? @)...")
+				Placeholder(a.t("pane.filter_placeholder"))
 			if t.FilterText != prev {
 				focusPane()
 				a.applyFilterAndSort(t)
@@ -524,13 +526,13 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 
 		if t.ErrMsg != "" {
 			ui.Box(c).Padding(16).Children(func() {
-				ui.Text(c, "Error: "+t.ErrMsg).FontSize(12.5).TextColor(p.AccentDanger)
+				ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)
 			})
 			return
 		}
 		if len(t.Filtered) == 0 {
 			emptyBox := ui.Box(c).Grow(1).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Empty directory or no matching files").FontSize(13).TextColor(p.TextMuted)
+				ui.Text(c, a.t("pane.empty")).FontSize(13).TextColor(p.TextMuted)
 			})
 			emptyBox.ContextMenu(func(m *ui.Menu) {
 				a.buildDirContextMenu(m, t)
@@ -547,17 +549,17 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 		compactCols := a.dualPane
 		ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-			if a.sortHeaderBtn(c, "Name", SortName, ui.Start).Grow(1).Clicked() {
+			if a.sortHeaderBtn(c, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Clicked() {
 				a.toggleSort(SortName)
 			}
 			if !compactCols {
-				ui.Text(c, "Tag").FontSize(11.5).TextColor(p.TextMuted).Width(74)
+				ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(74)
 			}
-			if a.sortHeaderBtn(c, "Size", SortSize, ui.End).Width(64).Clicked() {
+			if a.sortHeaderBtn(c, a.t("pane.col_size"), SortSize, ui.End).Width(64).Clicked() {
 				a.toggleSort(SortSize)
 			}
 			if !compactCols {
-				if a.sortHeaderBtn(c, "Modified", SortModified, ui.End).Width(78).Clicked() {
+				if a.sortHeaderBtn(c, a.t("pane.col_modified"), SortModified, ui.End).Width(78).Clicked() {
 					a.toggleSort(SortModified)
 				}
 			}
@@ -624,7 +626,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 				}
 				ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
 				if !compactCols {
-					ui.Text(c, formatRelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
+					ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
 				}
 			})
 			row.ContextMenu(func(m *ui.Menu) {
@@ -758,7 +760,7 @@ func (a *App) viewPreviewPane(c *ui.Context) {
 		// Top Preview Header
 		ui.Row(c).FillWidth().Height(42).PaddingX(14).AlignItems(ui.Center).Gap(8).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-			title := "Preview"
+			title := a.t("preview.title")
 			if ent.Name != "" {
 				title = ent.Name
 			}
@@ -778,19 +780,19 @@ func (a *App) viewPreviewPane(c *ui.Context) {
 				BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 				if plan.Editable {
 					ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-						if a.segBtn(c, "Preview", !a.editMode).Clicked() {
+						if a.segBtn(c, a.t("preview.tab_preview"), !a.editMode).Clicked() {
 							a.setEditMode(false)
 						}
-						if a.segBtn(c, "Edit", a.editMode).Clicked() {
+						if a.segBtn(c, a.t("preview.tab_edit"), a.editMode).Clicked() {
 							a.setEditMode(true)
 						}
 					})
 				} else if isRasterImg {
 					ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-						if a.segBtn(c, "Inspector", !a.imageZoomWebView).Clicked() {
+						if a.segBtn(c, a.t("preview.tab_inspector"), !a.imageZoomWebView).Clicked() {
 							a.imageZoomWebView = false
 						}
-						if a.segBtn(c, "Zoom", a.imageZoomWebView).Clicked() {
+						if a.segBtn(c, a.t("preview.tab_zoom"), a.imageZoomWebView).Clicked() {
 							a.imageZoomWebView = true
 						}
 					})
@@ -802,10 +804,10 @@ func (a *App) viewPreviewPane(c *ui.Context) {
 					ui.Text(c, meta).FontSize(11.5).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
 				}
 				ui.Spacer(c)
-				if a.iconBtn(c, theme.IconExternal, "Open in default app").Clicked() && ent.HostID == provider.LocalHostID {
+				if a.iconBtn(c, theme.IconExternal, a.t("preview.open_default_app")).Clicked() && ent.HostID == provider.LocalHostID {
 					_ = mygo.Shell.OpenPath(ent.Path)
 				}
-				if a.iconBtn(c, theme.IconTerminal, "Open in Terminal").Clicked() {
+				if a.iconBtn(c, theme.IconTerminal, a.t("preview.open_terminal")).Clicked() {
 					a.openInTerminal(ent.Path, ent.IsDir)
 				}
 			})
@@ -852,7 +854,7 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, ent provider.Entry) {
 
 	ui.Column(c).Grow(1).FillWidth().Padding(24).Gap(12).AlignItems(ui.Start).Children(func() {
 		if ent.Path == "" {
-			ui.Text(c, "Select a file to preview").FontSize(13).TextColor(p.TextMuted)
+			ui.Text(c, a.t("preview.no_selection")).FontSize(13).TextColor(p.TextMuted)
 			return
 		}
 		ui.Box(c).Padding(12).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
@@ -862,12 +864,12 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, ent provider.Entry) {
 		if ent.IsDir && a.dirSummary != "" {
 			ui.Text(c, a.dirSummary).FontSize(12.5).TextColor(p.TextSecondary)
 		}
-		a.kvRow(c, "Path", ent.Path)
+		a.kvRow(c, a.t("inspector.path"), ent.Path)
 		if !ent.IsDir {
-			a.kvRow(c, "Size", formatSize(ent.Size))
+			a.kvRow(c, a.t("inspector.size"), formatSize(ent.Size))
 		}
-		a.kvRow(c, "Type", ent.MimeType)
-		a.kvRow(c, "Modified", ent.ModTime.Format("2006-01-02 15:04:05"))
+		a.kvRow(c, a.t("inspector.type"), ent.MimeType)
+		a.kvRow(c, a.t("inspector.modified"), ent.ModTime.Format("2006-01-02 15:04:05"))
 	})
 }
 
@@ -883,18 +885,18 @@ func (a *App) viewStatusBar(c *ui.Context) {
 	t := a.activePaneTab()
 	st := a.eng.Indexer.Status()
 
-	idxTxt := fmt.Sprintf("Index Ready · %d paths", st.Indexed)
+	idxTxt := a.tf("status.index_ready", st.Indexed)
 	if st.Indexing {
-		idxTxt = "Indexing..."
+		idxTxt = a.t("status.indexing")
 	}
-	vimTxt := "VIM: OFF"
+	vimTxt := a.t("status.vim_off")
 	if a.vimMode {
-		vimTxt = "VIM: ON"
+		vimTxt = a.t("status.vim_on")
 	}
 
 	ui.Row(c).FillWidth().Height(26).PaddingX(12).AlignItems(ui.Center).Gap(12).
 		Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-		ui.Text(c, fmt.Sprintf("%d items", len(t.Filtered))).FontSize(11).TextColor(p.TextMuted)
+		ui.Text(c, a.tf("status.items", len(t.Filtered))).FontSize(11).TextColor(p.TextMuted)
 		selEnts := a.selectedEntries(t)
 		if len(selEnts) > 1 {
 			var totalSz int64
@@ -903,19 +905,19 @@ func (a *App) viewStatusBar(c *ui.Context) {
 					totalSz += e.Size
 				}
 			}
-			ui.Text(c, fmt.Sprintf("· %d selected (%s)", len(selEnts), formatSize(totalSz))).FontSize(11).FontWeight(500).TextColor(p.TextPrimary)
+			ui.Text(c, a.tf("status.selected", len(selEnts), formatSize(totalSz))).FontSize(11).FontWeight(500).TextColor(p.TextPrimary)
 		} else if len(selEnts) == 1 && !selEnts[0].IsDir {
 			ui.Text(c, "· "+formatSize(selEnts[0].Size)).FontSize(11).TextColor(p.TextMuted)
 		}
 		ui.Text(c, "· "+idxTxt).FontSize(11).TextColor(p.TextMuted)
 		if a.clipboard != nil && len(a.clipboard.Paths) > 0 {
-			mode := "Copied"
+			mode := a.t("status.clip_copied")
 			if a.clipboard.IsCut {
-				mode = "Cut"
+				mode = a.t("status.clip_cut")
 			}
 			lbl := filepath.Base(a.clipboard.Paths[0])
 			if len(a.clipboard.Paths) > 1 {
-				lbl = fmt.Sprintf("%d items", len(a.clipboard.Paths))
+				lbl = a.tf("status.items", len(a.clipboard.Paths))
 			}
 			ui.Text(c, fmt.Sprintf("· %s: %s", mode, lbl)).FontSize(11).TextColor(p.TextSecondary)
 		}
@@ -924,14 +926,14 @@ func (a *App) viewStatusBar(c *ui.Context) {
 		}
 		ui.Spacer(c)
 		ui.Text(c, vimTxt).FontSize(11).TextColor(p.TextMuted)
-		helpBtn := ui.Box(c).Padding(1, 6).Radius(4).Background(p.BgKbd).Cursor(ui.CursorPointer).Tooltip("Keyboard Shortcuts (⌘/)").Children(func() {
-			ui.Text(c, "⌘/ Shortcuts").FontSize(10.5).TextColor(p.TextSecondary)
+		helpBtn := ui.Box(c).Padding(1, 6).Radius(4).Background(p.BgKbd).Cursor(ui.CursorPointer).Tooltip(a.t("status.shortcuts_tip")).Children(func() {
+			ui.Text(c, a.t("status.shortcuts_btn")).FontSize(10.5).TextColor(p.TextSecondary)
 		})
 		if helpBtn.Clicked() {
 			a.shortcutsQuery = ""
 			a.shortcutsOpen = true
 		}
-		ui.Text(c, "⌘K Quick Jump").FontSize(11).TextColor(p.TextMuted)
+		ui.Text(c, a.t("status.quick_jump")).FontSize(11).TextColor(p.TextMuted)
 	})
 }
 
@@ -1116,24 +1118,5 @@ func formatSize(n int64) string {
 		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
 	default:
 		return fmt.Sprintf("%.2f GB", float64(n)/(1024*1024*1024))
-	}
-}
-
-func formatRelTime(t time.Time) string {
-	if t.IsZero() {
-		return "--"
-	}
-	d := time.Since(t)
-	switch {
-	case d < time.Minute:
-		return "just now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
-	case d < 30*24*time.Hour:
-		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
-	default:
-		return t.Format("2006-01-02")
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/mainwin"
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -111,23 +112,24 @@ func runGUI() {
 		}
 
 		// Register system tray (gracefully skipped on Linux desktops without appindicator3).
+		tr := i18n.New(cfg.Language)
 		trayMenu := mygo.NewMenu([]*mygo.MenuItem{
 			{
-				Label: "Open Sonar",
+				Label: tr.T("tray.open"),
 				Click: func(*mygo.MenuItem, *mygo.Window) { app.ShowWindow() },
 			},
 			{
-				Label:       "Quick Jump",
+				Label:       tr.T("tray.quick_jump"),
 				Accelerator: cfg.GlobalShortcut,
 				Click:       func(*mygo.MenuItem, *mygo.Window) { app.OpenQuickJump() },
 			},
 			{
-				Label: "Re-index Now",
+				Label: tr.T("tray.reindex"),
 				Click: func(*mygo.MenuItem, *mygo.Window) { app.ReindexAsync() },
 			},
 			mygo.Separator(),
 			{
-				Label: "Quit Sonar",
+				Label: tr.T("tray.quit"),
 				Role:  mygo.RoleQuit,
 			},
 		})

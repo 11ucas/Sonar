@@ -2,7 +2,6 @@ package mainwin
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/11ucas/sonar/internal/provider"
@@ -32,7 +31,7 @@ func (a *App) submitAddHost() {
 	a.addHostErr = ""
 	endpoint := strings.TrimSpace(a.addHostEndpoint)
 	if endpoint == "" {
-		a.addHostErr = "Endpoint / host address is required"
+		a.addHostErr = a.t("remote.err_endpoint")
 		return
 	}
 
@@ -44,7 +43,7 @@ func (a *App) submitAddHost() {
 	if a.addHostKind == "daemon" {
 		code := strings.TrimSpace(a.addHostCode)
 		if code == "" {
-			a.addHostErr = "6-digit pairing code from `sonar daemon --pair` is required"
+			a.addHostErr = a.t("remote.err_pairing_code")
 			return
 		}
 		a.addHostBusy = true
@@ -57,7 +56,7 @@ func (a *App) submitAddHost() {
 					return
 				}
 				a.addHostOpen = false
-				a.statusNote = fmt.Sprintf("Paired with @%s (%s)", dp.DisplayName(), dp.HostID())
+				a.statusNote = a.tf("note.paired_host", dp.DisplayName(), dp.HostID())
 				a.navigateTo(a.activePaneTab(), dp.HostID(), dp.HomeDir(), "")
 			}
 			if a.win != nil {
@@ -72,7 +71,7 @@ func (a *App) submitAddHost() {
 	// SSH / SFTP mode
 	user := strings.TrimSpace(a.addHostSSHUser)
 	if user == "" {
-		a.addHostErr = "SSH username is required"
+		a.addHostErr = a.t("remote.err_ssh_user")
 		return
 	}
 	cfg := sshprov.Config{
@@ -93,7 +92,7 @@ func (a *App) submitAddHost() {
 				return
 			}
 			a.addHostOpen = false
-			a.statusNote = fmt.Sprintf("Connected SSH host %s", sp.DisplayName())
+			a.statusNote = a.tf("note.connected_ssh", sp.DisplayName())
 			a.navigateTo(a.activePaneTab(), sp.HostID(), sp.HomeDir(), "")
 		}
 		if a.win != nil {
@@ -105,15 +104,15 @@ func (a *App) submitAddHost() {
 }
 
 func (a *App) syncRemoteSnapshotAsync(hostID provider.HostID, name string) {
-	a.statusNote = "Syncing offline snapshot from " + name + "..."
+	a.statusNote = a.tf("note.syncing_snapshot", name)
 	go func() {
 		n, err := a.eng.SyncHostSnapshot(context.Background(), hostID)
 		finish := func() {
 			if err != nil {
-				a.statusNote = "Snapshot sync failed: " + err.Error()
+				a.statusNote = a.tf("note.snapshot_failed", err.Error())
 				return
 			}
-			a.statusNote = fmt.Sprintf("Cached %d paths from %s for offline search", n, name)
+			a.statusNote = a.tf("note.snapshot_cached", n, name)
 		}
 		if a.win != nil {
 			a.win.Update(finish)
@@ -125,13 +124,13 @@ func (a *App) syncRemoteSnapshotAsync(hostID provider.HostID, name string) {
 
 func (a *App) removeRemoteHost(hostID provider.HostID, name string) {
 	if err := a.eng.RemoveHost(context.Background(), hostID); err != nil {
-		a.statusNote = "Remove failed: " + err.Error()
+		a.statusNote = a.tf("note.remove_host_failed", err.Error())
 		return
 	}
 	if a.curTab().HostID == hostID {
 		a.navigateTo(a.curTab(), provider.LocalHostID, a.homeDir, "")
 	}
-	a.statusNote = "Removed remote host " + name
+	a.statusNote = a.tf("note.removed_host", name)
 }
 
 func (a *App) viewAddHostModal(c *ui.Context) {
@@ -142,14 +141,14 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 		ui.Row(c).FillWidth().Padding(14, 18).AlignItems(ui.Center).Gap(10).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			ui.Icon(c, theme.IconDevice).Size(16, 16).TextColor(p.IconCyan)
-			ui.Text(c, "Add Remote Host").FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
+			ui.Text(c, a.t("remote.title")).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
 			ui.Spacer(c)
 			ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-				if a.segBtn(c, "Sonar Daemon", a.addHostKind == "daemon").Clicked() {
+				if a.segBtn(c, a.t("remote.daemon"), a.addHostKind == "daemon").Clicked() {
 					a.addHostKind = "daemon"
 					a.addHostErr = ""
 				}
-				if a.segBtn(c, "SSH / SFTP", a.addHostKind == "ssh").Clicked() {
+				if a.segBtn(c, a.t("remote.ssh"), a.addHostKind == "ssh").Clicked() {
 					a.addHostKind = "ssh"
 					a.addHostErr = ""
 				}
@@ -158,20 +157,20 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 
 		// Body
 		ui.Column(c).FillWidth().Padding(16, 18).Gap(11).Children(func() {
-			a.formFieldRow(c, "Display Name", &a.addHostName, "e.g. linux-nas or prod-box")
+			a.formFieldRow(c, a.t("remote.display_name"), &a.addHostName, a.t("remote.display_name_ph"))
 			if a.addHostKind == "daemon" {
-				a.formFieldRow(c, "Endpoint", &a.addHostEndpoint, "e.g. 192.168.1.20:9842 or tailscale-ip:9842")
-				a.formFieldRow(c, "Pairing Code", &a.addHostCode, "6-digit code from `sonar daemon --pair`")
+				a.formFieldRow(c, a.t("remote.endpoint"), &a.addHostEndpoint, a.t("remote.endpoint_ph"))
+				a.formFieldRow(c, a.t("remote.pairing_code"), &a.addHostCode, a.t("remote.pairing_code_ph"))
 				ui.Box(c).FillWidth().Padding(8, 10).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-					ui.Text(c, "Mutual TLS 1.3 with pinned Ed25519 certificate · Supports live @host federated search & offline snapshots.").
+					ui.Text(c, a.t("remote.daemon_hint")).
 						FontSize(11).TextColor(p.TextMuted)
 				})
 			} else {
-				a.formFieldRow(c, "Host : Port", &a.addHostEndpoint, "e.g. 10.0.0.5:22")
-				a.formFieldRow(c, "Username", &a.addHostSSHUser, "e.g. root or ubuntu")
-				a.formFieldRow(c, "Private Key", &a.addHostSSHKey, "~/.ssh/id_ed25519 (optional if using password)")
-				a.formFieldRow(c, "Password", &a.addHostSSHPass, "optional password auth")
-				a.formFieldRow(c, "Root Path", &a.addHostSSHRoot, "optional initial directory (defaults to home)")
+				a.formFieldRow(c, a.t("remote.host_port"), &a.addHostEndpoint, a.t("remote.host_port_ph"))
+				a.formFieldRow(c, a.t("remote.username"), &a.addHostSSHUser, a.t("remote.username_ph"))
+				a.formFieldRow(c, a.t("remote.private_key"), &a.addHostSSHKey, a.t("remote.private_key_ph"))
+				a.formFieldRow(c, a.t("remote.password"), &a.addHostSSHPass, a.t("remote.password_ph"))
+				a.formFieldRow(c, a.t("remote.root_path"), &a.addHostSSHRoot, a.t("remote.root_path_ph"))
 			}
 
 			if a.addHostErr != "" {
@@ -183,21 +182,21 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 		ui.Row(c).FillWidth().Padding(12, 18).AlignItems(ui.Center).Gap(8).
 			Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
 			if a.eng.Identity != nil {
-				ui.Text(c, "Device ID: "+a.eng.Identity.ShortID).Font("DejaVu Sans Mono").FontSize(11).TextColor(p.TextMuted)
+				ui.Text(c, a.tf("remote.device_id", a.eng.Identity.ShortID)).Font("DejaVu Sans Mono").FontSize(11).TextColor(p.TextMuted)
 			}
 			ui.Spacer(c)
 			cancelBtn := ui.Box(c).Padding(6, 12).Radius(6).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).Children(func() {
-				ui.Text(c, "Cancel").FontSize(12.5).TextColor(p.TextSecondary)
+				ui.Text(c, a.t("dialog.cancel")).FontSize(12.5).TextColor(p.TextSecondary)
 			})
 			if cancelBtn.Clicked() {
 				a.addHostOpen = false
 			}
-			ctaLabel := "Pair & Connect"
+			ctaLabel := a.t("remote.pair_connect")
 			if a.addHostKind == "ssh" {
-				ctaLabel = "Connect SSH"
+				ctaLabel = a.t("remote.connect_ssh")
 			}
 			if a.addHostBusy {
-				ctaLabel = "Connecting..."
+				ctaLabel = a.t("remote.connecting")
 			}
 			okBtn := ui.Box(c).Padding(6, 14).Radius(6).Background(p.TextPrimary).Cursor(ui.CursorPointer).Children(func() {
 				ui.Text(c, ctaLabel).FontSize(12.5).FontWeight(500).TextColor(p.BgCanvas)

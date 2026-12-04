@@ -2,7 +2,6 @@ package mainwin
 
 import (
 	"context"
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -48,7 +47,7 @@ func (a *App) openNewFileDialog(t *Tab) {
 func (a *App) submitDialog() {
 	name := strings.TrimSpace(a.dialogInput)
 	if name == "" || strings.ContainsAny(name, `/\`) {
-		a.dialogErr = "Please enter a valid name without path separators"
+		a.dialogErr = a.t("dialog.err_invalid_name")
 		return
 	}
 	t := a.dialogTarget
@@ -67,19 +66,19 @@ func (a *App) submitDialog() {
 		}
 		err = a.eng.FileOps.Rename(ctx, a.dialogEntry.HostID, a.dialogEntry.Path, newPath)
 		if err == nil {
-			a.statusNote = "Renamed to " + name
+			a.statusNote = a.tf("note.renamed", name)
 		}
 	case DialogNewFolder:
 		dirPath := filepath.Join(t.Dir, name)
 		err = a.eng.FileOps.Mkdir(ctx, t.HostID, dirPath)
 		if err == nil {
-			a.statusNote = "Created folder " + name
+			a.statusNote = a.tf("note.created_folder", name)
 		}
 	case DialogNewFile:
 		filePath := filepath.Join(t.Dir, name)
 		err = a.eng.FileOps.CreateFile(ctx, t.HostID, filePath)
 		if err == nil {
-			a.statusNote = "Created file " + name
+			a.statusNote = a.tf("note.created_file", name)
 		}
 	}
 	if err != nil {
@@ -93,22 +92,22 @@ func (a *App) submitDialog() {
 
 func (a *App) viewActionDialog(c *ui.Context) {
 	p := a.palette
-	title := "Action"
-	placeholder := "Enter name..."
-	confirmLabel := "Confirm"
+	title := a.t("dialog.action")
+	placeholder := a.t("dialog.enter_name")
+	confirmLabel := a.t("dialog.confirm")
 	switch a.dialogKind {
 	case DialogRename:
-		title = "Rename"
-		placeholder = "New name"
-		confirmLabel = "Rename"
+		title = a.t("dialog.rename_title")
+		placeholder = a.t("dialog.rename_placeholder")
+		confirmLabel = a.t("dialog.rename_confirm")
 	case DialogNewFolder:
-		title = "New Folder"
-		placeholder = "Folder name"
-		confirmLabel = "Create"
+		title = a.t("dialog.new_folder_title")
+		placeholder = a.t("dialog.new_folder_placeholder")
+		confirmLabel = a.t("dialog.create")
 	case DialogNewFile:
-		title = "New File"
-		placeholder = "File name (e.g. notes.md)"
-		confirmLabel = "Create"
+		title = a.t("dialog.new_file_title")
+		placeholder = a.t("dialog.new_file_placeholder")
+		confirmLabel = a.t("dialog.create")
 	}
 
 	ui.Column(c).Width(420).Background(p.BgElevated).Padding(18).Gap(12).Children(func() {
@@ -135,7 +134,7 @@ func (a *App) viewActionDialog(c *ui.Context) {
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
 			cancelBtn := ui.Box(c).Padding(6, 12).Radius(6).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).Children(func() {
-				ui.Text(c, "Cancel").FontSize(12.5).TextColor(p.TextSecondary)
+				ui.Text(c, a.t("dialog.cancel")).FontSize(12.5).TextColor(p.TextSecondary)
 			})
 			if cancelBtn.Clicked() {
 				a.dialogOpen = false
@@ -155,23 +154,23 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 	multi := selCount > 1
 
 	if !multi {
-		if m.Item("Open").Shortcut(0, ui.KeyEnter).Chosen() {
+		if m.Item(a.t("menu.open")).Shortcut(0, ui.KeyEnter).Chosen() {
 			a.openEntry(t, ent)
 		}
-		if m.Item("Open in New Tab").Chosen() {
+		if m.Item(a.t("menu.open_new_tab")).Chosen() {
 			a.openInNewTab(ent)
 		}
-		if m.Item("Open in Terminal").Chosen() {
+		if m.Item(a.t("menu.open_terminal")).Chosen() {
 			a.openInTerminal(ent.Path, ent.IsDir)
 		}
 		m.Separator()
 	}
 
-	copyLbl, cutLbl, trashLbl := "Copy", "Cut", "Move to Trash"
+	copyLbl, cutLbl, trashLbl := a.t("menu.copy"), a.t("menu.cut"), a.t("menu.trash")
 	if multi {
-		copyLbl = fmt.Sprintf("Copy %d Items", selCount)
-		cutLbl = fmt.Sprintf("Cut %d Items", selCount)
-		trashLbl = fmt.Sprintf("Move %d Items to Trash", selCount)
+		copyLbl = a.tf("menu.copy_n", selCount)
+		cutLbl = a.tf("menu.cut_n", selCount)
+		trashLbl = a.tf("menu.trash_n", selCount)
 	}
 	if m.Item(copyLbl).Shortcut(ui.Cmd, ui.KeyC).Chosen() {
 		a.copySelectedToClipboard(t, false)
@@ -179,35 +178,35 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 	if m.Item(cutLbl).Shortcut(ui.Cmd, ui.KeyX).Chosen() {
 		a.copySelectedToClipboard(t, true)
 	}
-	if m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).Disabled(a.clipboard == nil || len(a.clipboard.Paths) == 0 || t.CategoryID != "").Chosen() {
+	if m.Item(a.t("menu.paste")).Shortcut(ui.Cmd, ui.KeyV).Disabled(a.clipboard == nil || len(a.clipboard.Paths) == 0 || t.CategoryID != "").Chosen() {
 		a.pasteClipboard(t)
 	}
 	if !multi {
-		if m.Item("Copy Full Path").Shortcut(ui.Cmd|ui.Shift, ui.KeyC).Chosen() {
+		if m.Item(a.t("menu.copy_path")).Shortcut(ui.Cmd|ui.Shift, ui.KeyC).Chosen() {
 			c.WriteClipboard(ent.Path)
-			a.statusNote = "Copied path"
+			a.statusNote = a.t("note.copied_path")
 		}
 	}
 	m.Separator()
 	if !multi {
-		if m.Item("Rename...").Shortcut(0, ui.KeyF2).Chosen() {
+		if m.Item(a.t("menu.rename")).Shortcut(0, ui.KeyF2).Chosen() {
 			a.openRenameDialog(t, ent)
 		}
 	}
 	if t.CategoryID == "" {
-		if m.Item("New Folder...").Shortcut(ui.Cmd|ui.Shift, ui.KeyN).Chosen() {
+		if m.Item(a.t("menu.new_folder")).Shortcut(ui.Cmd|ui.Shift, ui.KeyN).Chosen() {
 			a.openNewFolderDialog(t)
 		}
-		if m.Item("New File...").Shortcut(ui.Cmd, ui.KeyN).Chosen() {
+		if m.Item(a.t("menu.new_file")).Shortcut(ui.Cmd, ui.KeyN).Chosen() {
 			a.openNewFileDialog(t)
 		}
 	}
 	m.Separator()
 	if multi {
-		m.Submenu(fmt.Sprintf("AI Category (%d Items)", selCount), func(sub *ui.Menu) {
+		m.Submenu(a.tf("menu.ai_category_n", selCount), func(sub *ui.Menu) {
 			for _, cat := range a.cats {
 				catID := cat.ID
-				if sub.Item(cat.Name).Chosen() {
+				if sub.Item(a.tr.CategoryName(cat.ID, cat.Name)).Chosen() {
 					for _, e := range a.selectedEntries(t) {
 						if !e.IsDir {
 							a.setManualCategory(t, e, catID)
@@ -219,23 +218,23 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 	} else if !ent.IsDir {
 		curCat := a.currentEntryCategoryID(ent)
 		locked := a.isCurrentEntryLocked(ent)
-		m.Submenu("AI Category", func(sub *ui.Menu) {
+		m.Submenu(a.t("menu.ai_category"), func(sub *ui.Menu) {
 			for _, cat := range a.cats {
 				catID := cat.ID
-				if sub.Item(cat.Name).Checked(curCat == catID).Chosen() {
+				if sub.Item(a.tr.CategoryName(cat.ID, cat.Name)).Checked(curCat == catID).Chosen() {
 					a.setManualCategory(t, ent, catID)
 				}
 			}
 			sub.Separator()
-			if sub.Item("Re-classify Now").Chosen() {
+			if sub.Item(a.t("menu.reclassify_now")).Chosen() {
 				a.reclassifyFileNow(ent)
 			}
-			if sub.Item("Unlock Manual Lock").Disabled(!locked).Chosen() {
+			if sub.Item(a.t("menu.unlock_manual_lock")).Disabled(!locked).Chosen() {
 				a.unlockFileCategory(ent)
 			}
 		})
 	} else {
-		if m.Item("Organize Folder...").Chosen() {
+		if m.Item(a.t("menu.organize_folder")).Chosen() {
 			subTab := &Tab{HostID: ent.HostID, Dir: ent.Path}
 			a.openOrganizeModal(subTab)
 		}
@@ -247,20 +246,20 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 }
 
 func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
-	if m.Item("New Folder...").Shortcut(ui.Cmd|ui.Shift, ui.KeyN).Disabled(t.CategoryID != "").Chosen() {
+	if m.Item(a.t("menu.new_folder")).Shortcut(ui.Cmd|ui.Shift, ui.KeyN).Disabled(t.CategoryID != "").Chosen() {
 		a.openNewFolderDialog(t)
 	}
-	if m.Item("New File...").Shortcut(ui.Cmd, ui.KeyN).Disabled(t.CategoryID != "").Chosen() {
+	if m.Item(a.t("menu.new_file")).Shortcut(ui.Cmd, ui.KeyN).Disabled(t.CategoryID != "").Chosen() {
 		a.openNewFileDialog(t)
 	}
-	if m.Item("Paste").Shortcut(ui.Cmd, ui.KeyV).Disabled(a.clipboard == nil || t.CategoryID != "").Chosen() {
+	if m.Item(a.t("menu.paste")).Shortcut(ui.Cmd, ui.KeyV).Disabled(a.clipboard == nil || t.CategoryID != "").Chosen() {
 		a.pasteClipboard(t)
 	}
 	m.Separator()
-	if m.Item("Organize Folder...").Disabled(t.CategoryID != "").Chosen() {
+	if m.Item(a.t("menu.organize_folder")).Disabled(t.CategoryID != "").Chosen() {
 		a.openOrganizeModal(t)
 	}
-	if m.Item("Open in Terminal").Disabled(t.CategoryID != "").Chosen() {
+	if m.Item(a.t("menu.open_terminal")).Disabled(t.CategoryID != "").Chosen() {
 		a.openInTerminal(t.Dir, true)
 	}
 }
@@ -276,29 +275,29 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			ui.Icon(c, theme.IconSearch).Size(16, 16).TextColor(p.TextSecondary)
 			inp := ui.TextInput(c, &a.quickQuery).Grow(1).
 				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
-				Placeholder("Fuzzy jump path (e.g. snr/int/pv)...")
+				Placeholder(a.t("quick.placeholder"))
 			if a.quickQuery != a.quickLastQ {
 				a.quickSelected = 0
 				a.runQuickSearch()
 			}
 			_ = inp
-			a.modePill(c, "/ Dirs", pq.Mode == search.ModeDirsOnly, "/")
-			a.modePill(c, "# AI", pq.Mode == search.ModeCategory, "#")
-			a.modePill(c, "? Content", pq.Mode == search.ModeContent, "?")
-			a.modePill(c, "@ Host", pq.Mode == search.ModeHost, "@")
+			a.modePill(c, a.t("quick.pill_dirs"), pq.Mode == search.ModeDirsOnly, "/")
+			a.modePill(c, a.t("quick.pill_ai"), pq.Mode == search.ModeCategory, "#")
+			a.modePill(c, a.t("quick.pill_text"), pq.Mode == search.ModeContent, "?")
+			a.modePill(c, a.t("quick.pill_host"), pq.Mode == search.ModeHost, "@")
 		})
 
 		// Section header
 		ui.Row(c).FillWidth().Padding(8, 14, 4, 14).Children(func() {
-			ui.Text(c, "BEST MATCHES · FRECENCY").FontSize(10.5).FontWeight(500).TextColor(p.TextMuted)
+			ui.Text(c, a.t("quick.header")).FontSize(10.5).FontWeight(500).TextColor(p.TextMuted)
 			ui.Spacer(c)
-			ui.Text(c, fmt.Sprintf("%d hits", len(a.quickHits))).FontSize(10.5).TextColor(p.TextMuted)
+			ui.Text(c, a.tf("quick.hits", len(a.quickHits))).FontSize(10.5).TextColor(p.TextMuted)
 		})
 
 		// Results list with character-level fuzzy match highlighting
 		if len(a.quickHits) == 0 {
 			ui.Box(c).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "No matching paths in index").FontSize(13).TextColor(p.TextMuted)
+				ui.Text(c, a.t("quick.empty")).FontSize(13).TextColor(p.TextMuted)
 			})
 		} else {
 			ui.List(c, &a.quickList, len(a.quickHits), func(i int) {
@@ -339,11 +338,11 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 		// Footer shortcut hints
 		ui.Row(c).FillWidth().Height(34).PaddingX(14).AlignItems(ui.Center).Gap(14).
 			Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-			a.kbdHint(c, "↵", "Jump to Folder")
-			a.kbdHint(c, "⌘↵", "Open")
-			a.kbdHint(c, "⌥↵", "Terminal")
+			a.kbdHint(c, "↵", a.t("quick.hint_jump"))
+			a.kbdHint(c, "⌘↵", a.t("quick.hint_open"))
+			a.kbdHint(c, "⌥↵", a.t("quick.hint_term"))
 			ui.Spacer(c)
-			a.kbdHint(c, "Esc", "Close")
+			a.kbdHint(c, "Esc", a.t("quick.hint_close"))
 		})
 	})
 }

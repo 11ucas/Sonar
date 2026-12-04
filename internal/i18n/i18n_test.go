@@ -1,0 +1,62 @@
+package i18n
+
+import (
+	"testing"
+	"time"
+)
+
+func TestTranslationKeyParity(t *testing.T) {
+	for k := range enMessages {
+		if _, ok := zhMessages[k]; !ok {
+			t.Errorf("missing zh-CN translation for key %q", k)
+		}
+	}
+	for k := range zhMessages {
+		if _, ok := enMessages[k]; !ok {
+			t.Errorf("extra zh-CN key %q not present in enMessages", k)
+		}
+	}
+}
+
+func TestNormalizeAndDetectSystem(t *testing.T) {
+	if got := Normalize("zh"); got != LangZH {
+		t.Fatalf("expected %s, got %s", LangZH, got)
+	}
+	if got := Normalize("zh_CN.UTF-8"); got != LangZH {
+		t.Fatalf("expected %s, got %s", LangZH, got)
+	}
+	if got := Normalize("en-US"); got != LangEN {
+		t.Fatalf("expected %s, got %s", LangEN, got)
+	}
+
+	t.Setenv("SONAR_LANG", "zh_CN.UTF-8")
+	if got := Normalize("auto"); got != LangZH {
+		t.Fatalf("expected auto to detect %s from SONAR_LANG, got %s", LangZH, got)
+	}
+
+	t.Setenv("SONAR_LANG", "en_US.UTF-8")
+	if got := Normalize(""); got != LangEN {
+		t.Fatalf("expected empty to detect %s from SONAR_LANG, got %s", LangEN, got)
+	}
+}
+
+func TestBundleHelpers(t *testing.T) {
+	en := New(LangEN)
+	zh := New(LangZH)
+
+	if en.CategoryName("code", "Code Projects") != "Code Projects" {
+		t.Fatalf("unexpected EN category name")
+	}
+	if zh.CategoryName("code", "Code Projects") != "代码项目" {
+		t.Fatalf("unexpected ZH category name: %s", zh.CategoryName("code", "Code Projects"))
+	}
+	if zh.FavoriteLabel("Downloads") != "下载" {
+		t.Fatalf("unexpected ZH favorite label: %s", zh.FavoriteLabel("Downloads"))
+	}
+	if got := zh.RelTime(time.Now().Add(-5 * time.Minute)); got != "5分钟前" {
+		t.Fatalf("unexpected ZH relative time: %s", got)
+	}
+	if en.ToggleLang() != LangZH || zh.ToggleLang() != LangEN {
+		t.Fatalf("unexpected ToggleLang behavior")
+	}
+}

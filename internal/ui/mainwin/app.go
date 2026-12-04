@@ -15,6 +15,7 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/fileops"
+	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
@@ -127,6 +128,7 @@ type App struct {
 
 	palette theme.Palette
 	uiTheme *ui.Theme
+	tr      *i18n.Bundle
 
 	// Layout & preferences
 	sidebarWidth float32
@@ -228,6 +230,7 @@ func NewApp(eng *engine.Engine, startDir string) *App {
 		eng:                eng,
 		palette:            p,
 		uiTheme:            theme.MyGoTheme(p),
+		tr:                 i18n.New(eng.Config.Language),
 		sidebarWidth:       224,
 		previewWidth:       400,
 		showSidebar:        true,
@@ -257,11 +260,46 @@ func (a *App) EnableConfigPersistence() {
 	a.persistCfg = true
 }
 
+func (a *App) t(key string) string {
+	return a.tr.T(key)
+}
+
+func (a *App) tf(key string, args ...any) string {
+	return a.tr.Tf(key, args...)
+}
+
+// Language returns the active normalized language code ("en" or "zh-CN").
+func (a *App) Language() string {
+	return a.tr.Lang()
+}
+
+// SetLanguage hot-switches the UI language without restarting and persists it to config.toml.
+func (a *App) SetLanguage(lang string) {
+	a.tr = i18n.New(lang)
+	a.eng.Config.Language = a.tr.Lang()
+	for _, tab := range a.tabs {
+		if tab.CategoryID != "" {
+			tab.CategoryLbl = a.categoryDisplayName(tab.CategoryID)
+		}
+	}
+	if a.rightTab != nil && a.rightTab.CategoryID != "" {
+		a.rightTab.CategoryLbl = a.categoryDisplayName(a.rightTab.CategoryID)
+	}
+	a.statusNote = a.t("note.lang_switched")
+	a.saveConfigAsync()
+	a.syncPreview()
+}
+
+func (a *App) toggleLanguage() {
+	a.SetLanguage(a.tr.ToggleLang())
+}
+
 func (a *App) saveConfigAsync() {
 	if !a.persistCfg {
 		return
 	}
 	a.eng.Config.Theme = a.palette.Name
+	a.eng.Config.Language = a.tr.Lang()
 	a.eng.Config.VimMode = a.vimMode
 	a.eng.Config.ShowHidden = a.showHidden
 	cfgCopy := *a.eng.Config
@@ -311,7 +349,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	a.eng.Preview.SetOnSaved(func(hostID provider.HostID, path string) {
 		if a.win != nil {
 			a.win.Update(func() {
-				a.statusNote = "Saved " + filepath.Base(path)
+				a.statusNote = a.tf("note.saved", filepath.Base(path))
 				a.reloadVisibleTabs()
 			})
 		}
@@ -502,7 +540,7 @@ func (a *App) loadTab(t *Tab) {
 
 	p, ok := a.eng.Registry.Get(t.HostID)
 	if !ok {
-		t.ErrMsg = "Host unavailable"
+		t.ErrMsg = a.t("note.host_unavailable")
 		return
 	}
 	entries, err := p.ListDir(ctx, t.Dir)
@@ -645,7 +683,7 @@ func (a *App) goForward(t *Tab) {
 
 func (a *App) navigateCategory(t *Tab, cat store.Category) {
 	t.CategoryID = cat.ID
-	t.CategoryLbl = cat.Name
+	t.CategoryLbl = a.tr.CategoryName(cat.ID, cat.Name)
 	t.FilterText = ""
 	t.PathEditing = false
 	t.PathErr = ""
@@ -705,12 +743,12 @@ func (a *App) submitPathInput(t *Tab) {
 
 	p, ok := a.eng.Registry.Get(t.HostID)
 	if !ok {
-		t.PathErr = "Host unavailable"
+		t.PathErr = a.t("note.host_unavailable")
 		return
 	}
 	ent, err := p.Stat(context.Background(), resolved)
 	if err != nil {
-		t.PathErr = "Path not found: " + raw
+		t.PathErr = a.tf("note.path_not_found", raw)
 		a.statusNote = t.PathErr
 		return
 	}
@@ -749,9 +787,9 @@ func (a *App) syncPreview() {
 		a.nativeTextBody = ""
 		if p, ok := a.eng.Registry.Get(ent.HostID); ok {
 			if sub, err := p.ListDir(context.Background(), ent.Path); err == nil {
-				a.dirSummary = fmt.Sprintf("%d items inside", len(sub))
+				a.dirSummary = a.tf("preview.dir_items", len(sub))
 			} else {
-				a.dirSummary = "Unable to inspect directory"
+				a.dirSummary = a.t("preview.dir_inspect_err")
 			}
 		}
 		return
@@ -942,7 +980,7 @@ func (a *App) selectAllInTab(t *Tab) {
 	for _, e := range t.Filtered {
 		t.SelectedSet[e.Path] = true
 	}
-	a.statusNote = fmt.Sprintf("Selected all %d items", len(t.Filtered))
+	a.statusNote = a.tf("note.selected_all", len(t.Filtered))
 }
 
 func (a *App) extendSelectionByDelta(t *Tab, delta int) {
@@ -1009,17 +1047,17 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 		if len(pairs) == 0 {
 			return
 		}
-		lbl := fmt.Sprintf("Move %d item(s) to %s", len(pairs), filepath.Base(cleanDst))
+		lbl := a.tf("note.drop_move_label", len(pairs), filepath.Base(cleanDst))
 		moved, err := a.eng.FileOps.BatchMove(ctx, dstHost, pairs, lbl)
 		if err != nil {
-			a.statusNote = "Drop move failed: " + err.Error()
+			a.statusNote = a.tf("note.drop_move_failed", err.Error())
 			return
 		}
 		a.curTab().clearSelection()
 		if a.rightTab != nil {
 			a.rightTab.clearSelection()
 		}
-		a.statusNote = fmt.Sprintf("Moved %d item(s) into %s (⌘Z to undo)", moved, filepath.Base(cleanDst))
+		a.statusNote = a.tf("note.drop_moved", moved, filepath.Base(cleanDst))
 		a.reloadVisibleTabs()
 		return
 	}
@@ -1029,12 +1067,12 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 	for _, src := range payload.Paths {
 		dstPath := filepath.Join(cleanDst, filepath.Base(src))
 		if err := a.eng.FileOps.CrossHostCopy(ctx, payload.HostID, src, dstHost, dstPath); err != nil {
-			a.statusNote = "Cross-host drop failed: " + err.Error()
+			a.statusNote = a.tf("note.cross_host_drop_err", err.Error())
 			return
 		}
 		transferred++
 	}
-	a.statusNote = fmt.Sprintf("Transferred %d item(s) to @%s", transferred, dstHost)
+	a.statusNote = a.tf("note.transferred_host", transferred, dstHost)
 	a.reloadVisibleTabs()
 }
 
@@ -1052,7 +1090,7 @@ func (a *App) handleDropToCategory(payload DragPayload, catID string) {
 	if updated > 0 {
 		_ = a.eng.Search.Reload(context.Background())
 		a.refreshCategories()
-		a.statusNote = fmt.Sprintf("Assigned %d item(s) to '%s' (locked)", updated, a.categoryDisplayName(catID))
+		a.statusNote = a.tf("note.assigned_category", updated, a.categoryDisplayName(catID))
 	}
 }
 
@@ -1071,19 +1109,19 @@ func (a *App) handleExternalOSDrop(t *Tab, externalPaths []string) {
 		dst := uniqueTargetPath(t.Dir, filepath.Base(cleanSrc))
 		if t.HostID == provider.LocalHostID {
 			if err := a.eng.FileOps.Copy(ctx, provider.LocalHostID, cleanSrc, dst); err != nil {
-				a.statusNote = "Import failed: " + err.Error()
+				a.statusNote = a.tf("note.import_failed", err.Error())
 				return
 			}
 		} else {
 			if err := a.eng.FileOps.CrossHostCopy(ctx, provider.LocalHostID, cleanSrc, t.HostID, dst); err != nil {
-				a.statusNote = "Remote upload failed: " + err.Error()
+				a.statusNote = a.tf("note.remote_upload_failed", err.Error())
 				return
 			}
 		}
 		copied++
 	}
 	if copied > 0 {
-		a.statusNote = fmt.Sprintf("Imported %d external item(s)", copied)
+		a.statusNote = a.tf("note.imported_external", copied)
 		a.reloadVisibleTabs()
 	}
 }
@@ -1102,14 +1140,18 @@ func (a *App) copySelectedToClipboard(t *Tab, cut bool) {
 		Paths:  paths,
 		IsCut:  cut,
 	}
-	verb := "Copied"
 	if cut {
-		verb = "Cut"
-	}
-	if len(paths) == 1 {
-		a.statusNote = fmt.Sprintf("%s %s", verb, ents[0].Name)
+		if len(paths) == 1 {
+			a.statusNote = a.tf("note.cut_one", ents[0].Name)
+		} else {
+			a.statusNote = a.tf("note.cut_many", len(paths))
+		}
 	} else {
-		a.statusNote = fmt.Sprintf("%s %d items", verb, len(paths))
+		if len(paths) == 1 {
+			a.statusNote = a.tf("note.copied_one", ents[0].Name)
+		} else {
+			a.statusNote = a.tf("note.copied_many", len(paths))
+		}
 	}
 }
 
@@ -1124,7 +1166,7 @@ func (a *App) pasteClipboard(t *Tab) {
 		if cb.HostID != t.HostID {
 			dstPath := filepath.Join(t.Dir, filepath.Base(src))
 			if err := a.eng.FileOps.CrossHostCopy(ctx, cb.HostID, src, t.HostID, dstPath); err != nil {
-				a.statusNote = "Cross-host transfer failed: " + err.Error()
+				a.statusNote = a.tf("note.transfer_failed", err.Error())
 				return
 			}
 			if cb.IsCut {
@@ -1141,7 +1183,7 @@ func (a *App) pasteClipboard(t *Tab) {
 			err = a.eng.FileOps.Copy(ctx, t.HostID, src, dstPath)
 		}
 		if err != nil {
-			a.statusNote = "Paste failed: " + err.Error()
+			a.statusNote = a.tf("note.paste_failed", err.Error())
 			return
 		}
 		pasted++
@@ -1150,11 +1192,11 @@ func (a *App) pasteClipboard(t *Tab) {
 		a.clipboard = nil
 	}
 	if cb.HostID != t.HostID {
-		a.statusNote = fmt.Sprintf("Transferred %d item(s) to @%s", pasted, t.HostID)
+		a.statusNote = a.tf("note.transferred_host", pasted, t.HostID)
 	} else if cb.IsCut {
-		a.statusNote = fmt.Sprintf("Moved %d item(s)", pasted)
+		a.statusNote = a.tf("note.moved_items", pasted)
 	} else {
-		a.statusNote = fmt.Sprintf("Pasted %d item(s)", pasted)
+		a.statusNote = a.tf("note.pasted_items", pasted)
 	}
 	a.reloadVisibleTabs()
 }
@@ -1170,14 +1212,14 @@ func (a *App) trashSelected(t *Tab) {
 	}
 	n, err := a.eng.FileOps.BatchTrash(context.Background(), ents[0].HostID, paths)
 	if err != nil {
-		a.statusNote = "Trash failed: " + err.Error()
+		a.statusNote = a.tf("note.trash_failed", err.Error())
 		return
 	}
 	t.clearSelection()
 	if n == 1 {
-		a.statusNote = "Moved to Trash: " + ents[0].Name
+		a.statusNote = a.tf("note.trashed_one", ents[0].Name)
 	} else {
-		a.statusNote = fmt.Sprintf("Moved %d items to Trash (⌘Z to undo)", n)
+		a.statusNote = a.tf("note.trashed_many", n)
 	}
 	a.reloadVisibleTabs()
 }
@@ -1351,7 +1393,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyZ) {
 		if lbl, err := a.eng.FileOps.Undo(context.Background()); err == nil {
-			a.statusNote = "Undid: " + lbl
+			a.statusNote = a.tf("note.undid", lbl)
 			a.reloadVisibleTabs()
 		}
 	}
@@ -1444,7 +1486,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyC) {
 		if ent, ok := a.selectedEntry(t); ok {
 			c.WriteClipboard(ent.Path)
-			a.statusNote = "Copied path"
+			a.statusNote = a.t("note.copied_path")
 		}
 		return
 	}

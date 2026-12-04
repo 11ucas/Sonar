@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
 )
 
@@ -26,6 +27,7 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	}
 
 	cfg := config.Default()
+	cfg.Language = i18n.LangEN
 	cfg.IndexRoots = []string{tmp}
 	eng, err := engine.New(cfg, engine.Options{
 		DBPath:         ":memory:",
@@ -133,7 +135,7 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	// Open AI Settings modal via Cmd+,
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
-	if !app.aiSettingsOpen || !tt.HasText("AI Auto-Categorization & Privacy") {
+	if !app.aiSettingsOpen || !tt.HasText("AI Auto-Categorization & Preferences") {
 		t.Fatalf("expected AI Settings modal to render")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -263,6 +265,7 @@ func TestMultiSelectDragDropAndExternalImport(t *testing.T) {
 	}
 
 	cfg := config.Default()
+	cfg.Language = i18n.LangEN
 	cfg.IndexRoots = []string{tmp}
 	eng, err := engine.New(cfg, engine.Options{
 		DBPath:         ":memory:",
@@ -353,6 +356,63 @@ func TestMultiSelectDragDropAndExternalImport(t *testing.T) {
 	}
 }
 
+func TestLanguageHotSwitchENAndZH(t *testing.T) {
+	tmp := t.TempDir()
+	_ = os.WriteFile(filepath.Join(tmp, "readme.md"), []byte("# Hi\n"), 0o644)
+
+	cfg := config.Default()
+	cfg.Language = i18n.LangEN
+	cfg.IndexRoots = []string{tmp}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	app := NewApp(eng, tmp)
+	defer app.Close()
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	if !tt.HasText("Favorites") || !tt.HasText("AI Categories") {
+		t.Fatalf("expected English sidebar labels initially")
+	}
+
+	// Switch to Simplified Chinese at runtime
+	app.SetLanguage(i18n.LangZH)
+	tt.Frame()
+	if app.Language() != i18n.LangZH {
+		t.Fatalf("expected active language %s, got %s", i18n.LangZH, app.Language())
+	}
+	if !tt.HasText("常用位置") || !tt.HasText("AI 智能分类") || !tt.HasText("代码项目") {
+		t.Fatalf("expected Chinese sidebar labels after SetLanguage(zh-CN)")
+	}
+
+	// Open Shortcuts modal and filter by Chinese keyword "拖拽"
+	tt.Key(ui.Cmd, ui.KeySlash)
+	tt.Frame()
+	if !tt.HasText("键盘快捷键") {
+		t.Fatalf("expected Chinese shortcuts modal title")
+	}
+	app.shortcutsQuery = "拖拽"
+	tt.Frame()
+	if !tt.HasText("Drag & Drop") || tt.HasText("显示 / 隐藏侧边栏") {
+		t.Fatalf("expected Chinese keyword '拖拽' to filter shortcuts cleanly")
+	}
+	tt.Key(ui.Cmd, ui.KeySlash)
+	tt.Frame()
+
+	// Toggle back to English
+	app.toggleLanguage()
+	tt.Frame()
+	if app.Language() != i18n.LangEN || !tt.HasText("Favorites") {
+		t.Fatalf("expected toggleLanguage to restore English UI")
+	}
+}
+
 func TestRenderSnapshots(t *testing.T) {
 	outDir := os.Getenv("SF_SNAPSHOT_DIR")
 	if outDir == "" {
@@ -369,6 +429,7 @@ func TestRenderSnapshots(t *testing.T) {
 	previewDir := filepath.Join(rootDir, "internal", "preview")
 
 	cfg := config.Default()
+	cfg.Language = i18n.LangEN
 	cfg.IndexRoots = []string{rootDir}
 	eng, err := engine.New(cfg, engine.Options{
 		DBPath:         ":memory:",
@@ -483,4 +544,16 @@ func TestRenderSnapshots(t *testing.T) {
 	app.dualPane = true
 	tt.Frame()
 	savePNG("main-light-split.png")
+
+	// 9. Simplified Chinese (zh-CN) Dark Mode + Shortcuts Modal
+	app.dualPane = false
+	app.toggleTheme() // back to dark
+	app.SetLanguage(i18n.LangZH)
+	tt.Frame()
+	savePNG("main-zh-dark.png")
+	app.shortcutsQuery = ""
+	app.shortcutsOpen = true
+	tt.Frame()
+	savePNG("shortcuts-zh-dark.png")
+	app.shortcutsOpen = false
 }

@@ -1,0 +1,767 @@
+package i18n
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+)
+
+const (
+	LangEN = "en"
+	LangZH = "zh-CN"
+)
+
+// Bundle resolves localized UI strings for a single active language.
+type Bundle struct {
+	lang string
+}
+
+// New creates a Bundle for the requested language ("en", "zh-CN", or "auto").
+func New(lang string) *Bundle {
+	return &Bundle{lang: Normalize(lang)}
+}
+
+// Normalize canonicalizes a language code into LangEN or LangZH.
+// Empty or "auto" falls back to OS locale detection.
+func Normalize(lang string) string {
+	s := strings.ToLower(strings.TrimSpace(lang))
+	if s == "" || s == "auto" {
+		return DetectSystem()
+	}
+	if strings.HasPrefix(s, "zh") || s == "cn" || strings.Contains(s, "chinese") {
+		return LangZH
+	}
+	return LangEN
+}
+
+// DetectSystem inspects standard POSIX/macOS locale environment variables.
+func DetectSystem() string {
+	for _, env := range []string{"SONAR_LANG", "LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"} {
+		if v := strings.TrimSpace(os.Getenv(env)); v != "" {
+			lv := strings.ToLower(v)
+			if strings.HasPrefix(lv, "zh") {
+				return LangZH
+			}
+			if lv != "c" && lv != "posix" {
+				return LangEN
+			}
+		}
+	}
+	return LangEN
+}
+
+func (b *Bundle) Lang() string {
+	if b == nil || b.lang == "" {
+		return LangEN
+	}
+	return b.lang
+}
+
+func (b *Bundle) IsZH() bool {
+	return b.Lang() == LangZH
+}
+
+// ToggleLang returns the opposite supported language code.
+func (b *Bundle) ToggleLang() string {
+	if b.IsZH() {
+		return LangEN
+	}
+	return LangZH
+}
+
+// T looks up a translation key, falling back to English and finally the key itself.
+func (b *Bundle) T(key string) string {
+	if b.IsZH() {
+		if v, ok := zhMessages[key]; ok {
+			return v
+		}
+	}
+	if v, ok := enMessages[key]; ok {
+		return v
+	}
+	return key
+}
+
+// Tf formats a localized template string with fmt.Sprintf.
+func (b *Bundle) Tf(key string, args ...any) string {
+	return fmt.Sprintf(b.T(key), args...)
+}
+
+// CategoryName returns the localized name for built-in AI categories, or fallback for custom ones.
+func (b *Bundle) CategoryName(id, fallback string) string {
+	key := "cat." + id
+	if b.IsZH() {
+		if v, ok := zhMessages[key]; ok {
+			return v
+		}
+	} else {
+		if v, ok := enMessages[key]; ok {
+			return v
+		}
+	}
+	if fallback != "" {
+		return fallback
+	}
+	return id
+}
+
+// FavoriteLabel localizes standard OS favorite folder labels while keeping custom names intact.
+func (b *Bundle) FavoriteLabel(label string) string {
+	switch strings.ToLower(label) {
+	case "home":
+		return b.T("fav.home")
+	case "desktop":
+		return b.T("fav.desktop")
+	case "downloads":
+		return b.T("fav.downloads")
+	case "documents":
+		return b.T("fav.documents")
+	case "projects":
+		return b.T("fav.projects")
+	default:
+		return label
+	}
+}
+
+// RelTime formats a timestamp as a concise localized relative time string.
+func (b *Bundle) RelTime(t time.Time) string {
+	if t.IsZero() {
+		return "--"
+	}
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return b.T("time.just_now")
+	case d < time.Hour:
+		return b.Tf("time.mins_ago", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return b.Tf("time.hours_ago", int(d.Hours()))
+	case d < 30*24*time.Hour:
+		return b.Tf("time.days_ago", int(d.Hours()/24))
+	default:
+		return t.Format("2006-01-02")
+	}
+}
+
+var enMessages = map[string]string{
+	// Built-in categories & favorites
+	"cat.work_docs": "Work Docs",
+	"cat.finance":   "Invoices",
+	"cat.code":      "Code Projects",
+	"cat.media":     "Media & Images",
+	"cat.archives":  "Archives",
+	"fav.home":      "Home",
+	"fav.desktop":   "Desktop",
+	"fav.downloads": "Downloads",
+	"fav.documents": "Documents",
+	"fav.projects":  "Projects",
+
+	// Relative time
+	"time.just_now":  "just now",
+	"time.mins_ago":  "%dm ago",
+	"time.hours_ago": "%dh ago",
+	"time.days_ago":  "%dd ago",
+
+	// Sidebar
+	"sidebar.favorites":     "Favorites",
+	"sidebar.ai_categories": "AI Categories",
+	"sidebar.devices":       "Devices",
+	"sidebar.folders":       "Folders",
+	"sidebar.toggle_hide":   "Toggle sidebar (⌘B)",
+	"sidebar.toggle_show":   "Show sidebar (⌘B)",
+	"sidebar.quick_jump":    "Quick Jump (⌘K)",
+	"sidebar.ai_settings":   "AI Settings (⌘,)",
+	"sidebar.add_host":      "Add Remote Host (Daemon / SSH)",
+	"sidebar.browse_home":   "Browse Home",
+	"sidebar.sync_snapshot": "Sync Offline Snapshot",
+	"sidebar.remove_host":   "Remove Host",
+
+	// Top workspace toolbar
+	"toolbar.new_tab":        "New Tab (⌘T)",
+	"toolbar.list_view":      "List view (⌘1)",
+	"toolbar.grid_view":      "Grid view (⌘2)",
+	"toolbar.split":          "Split",
+	"toolbar.vim":            "Vim",
+	"toolbar.theme_light":    "Light",
+	"toolbar.theme_dark":     "Dark",
+	"toolbar.lang_pill":      "中文",
+	"toolbar.lang_tip":       "Switch language to 简体中文",
+	"toolbar.toggle_preview": "Toggle Preview (Space)",
+
+	// File pane & breadcrumbs
+	"pane.back":               "Back (⌘[)",
+	"pane.forward":            "Forward (⌘])",
+	"pane.path_placeholder":   "Enter path (e.g. ~/Documents or /etc)...",
+	"pane.go_path":            "Go to path (Enter)",
+	"pane.ai_category":        "AI Category",
+	"pane.open_path":          "Open %s",
+	"pane.click_edit_path":    "Click to type path (⌘L)",
+	"pane.click_edit_strip":   "Click to edit path (⌘L)",
+	"pane.organize_ai":        "Organize Folder with AI",
+	"pane.new_folder_tip":     "New Folder (⌘⇧N)",
+	"pane.open_terminal_dir":  "Open folder in Terminal",
+	"pane.filter_placeholder": "Filter folder, or press ⌘K for fuzzy jump (/ # ? @)...",
+	"pane.error_prefix":       "Error: %s",
+	"pane.empty":              "Empty directory or no matching files",
+	"pane.col_name":           "Name",
+	"pane.col_tag":            "Tag",
+	"pane.col_size":           "Size",
+	"pane.col_modified":       "Modified",
+
+	// Preview pane & native image inspector
+	"preview.title":             "Preview",
+	"preview.tab_preview":       "Preview",
+	"preview.tab_edit":          "Edit",
+	"preview.tab_inspector":     "Inspector",
+	"preview.tab_zoom":          "Zoom",
+	"preview.open_default_app":  "Open in default app",
+	"preview.open_terminal":     "Open in Terminal",
+	"preview.no_selection":      "Select a file to preview",
+	"preview.dir_items":         "%d items inside",
+	"preview.dir_inspect_err":   "Unable to inspect directory",
+	"preview.locked":            "Locked",
+	"inspector.zoom_tip":        "Click to open interactive Zoom / Pan view",
+	"inspector.loading":         "Loading preview...",
+	"inspector.general":         "General",
+	"inspector.path":            "Path",
+	"inspector.dimensions":      "Dimensions",
+	"inspector.size":            "Size",
+	"inspector.size_bytes":      "%s (%s bytes)",
+	"inspector.modified":        "Modified",
+	"inspector.extension":       "Extension",
+	"inspector.type":            "Type",
+	"inspector.permissions":     "Permissions",
+	"inspector.owner":           "Owner",
+	"inspector.group":           "Group",
+	"inspector.others":          "Others",
+	"inspector.octal":           "Octal",
+	"inspector.image_kind":      "Image",
+	"inspector.image_kind_fmt":  "%s image",
+
+	// Status bar
+	"status.items":         "%d items",
+	"status.selected":      "· %d selected (%s)",
+	"status.index_ready":   "Index Ready · %d paths",
+	"status.indexing":      "Indexing...",
+	"status.vim_on":        "VIM: ON",
+	"status.vim_off":       "VIM: OFF",
+	"status.clip_copied":   "Copied",
+	"status.clip_cut":      "Cut",
+	"status.shortcuts_btn": "⌘/ Shortcuts",
+	"status.shortcuts_tip": "Keyboard Shortcuts (⌘/)",
+	"status.quick_jump":    "⌘K Quick Jump",
+
+	// Context menu
+	"menu.open":                 "Open",
+	"menu.open_new_tab":         "Open in New Tab",
+	"menu.open_terminal":        "Open in Terminal",
+	"menu.copy":                 "Copy",
+	"menu.copy_n":               "Copy %d Items",
+	"menu.cut":                  "Cut",
+	"menu.cut_n":                "Cut %d Items",
+	"menu.paste":                "Paste",
+	"menu.copy_path":            "Copy Full Path",
+	"menu.rename":               "Rename...",
+	"menu.new_folder":           "New Folder...",
+	"menu.new_file":             "New File...",
+	"menu.ai_category":          "AI Category",
+	"menu.ai_category_n":        "AI Category (%d Items)",
+	"menu.reclassify_now":       "Re-classify Now",
+	"menu.unlock_manual_lock":   "Unlock Manual Lock",
+	"menu.organize_folder":      "Organize Folder...",
+	"menu.trash":                "Move to Trash",
+	"menu.trash_n":              "Move %d Items to Trash",
+
+	// Action dialogs
+	"dialog.action":                 "Action",
+	"dialog.enter_name":             "Enter name...",
+	"dialog.confirm":                "Confirm",
+	"dialog.cancel":                 "Cancel",
+	"dialog.rename_title":           "Rename",
+	"dialog.rename_placeholder":     "New name",
+	"dialog.rename_confirm":         "Rename",
+	"dialog.new_folder_title":       "New Folder",
+	"dialog.new_folder_placeholder": "Folder name",
+	"dialog.new_file_title":         "New File",
+	"dialog.new_file_placeholder":   "File name (e.g. notes.md)",
+	"dialog.create":                 "Create",
+	"dialog.err_invalid_name":       "Please enter a valid name without path separators",
+
+	// Quick Jump modal
+	"quick.placeholder": "Fuzzy jump path (e.g. snr/int/pv)...",
+	"quick.pill_dirs":   "/ Dirs",
+	"quick.pill_ai":     "# AI",
+	"quick.pill_text":   "? Content",
+	"quick.pill_host":   "@ Host",
+	"quick.header":      "BEST MATCHES · FRECENCY",
+	"quick.hits":        "%d hits",
+	"quick.empty":       "No matching paths in index",
+	"quick.hint_jump":   "Jump to Folder",
+	"quick.hint_open":   "Open",
+	"quick.hint_term":   "Terminal",
+	"quick.hint_close":  "Close",
+
+	// Organize Folder modal
+	"organize.folder_default": "Folder",
+	"organize.title":          "Organize %s",
+	"organize.subtitle":       "%s · Non-destructive preview (⌘Z undoable)",
+	"organize.all":            "All",
+	"organize.empty":          "No top-level files need organizing in this folder.",
+	"organize.col_original":   "ORIGINAL FILE",
+	"organize.col_dest":       "PROPOSED DESTINATION",
+	"organize.col_category":   "CATEGORY",
+	"organize.selected_count": "%d of %d selected",
+	"organize.move_files":     "Move %d Files",
+
+	// AI & App Settings modal
+	"settings.title":             "AI Auto-Categorization & Preferences",
+	"settings.enabled":           "Enabled",
+	"settings.paused":            "Paused",
+	"settings.language":          "Language",
+	"settings.lang_en":           "English",
+	"settings.lang_zh":           "简体中文",
+	"settings.privacy_mode":      "Privacy Mode",
+	"settings.local_only":        "Local Only",
+	"settings.hybrid":            "Hybrid (Local + Cloud)",
+	"settings.api_endpoint":      "API Endpoint",
+	"settings.ollama_local":      "Ollama Local",
+	"settings.openai_api":        "OpenAI API",
+	"settings.model":             "Model",
+	"settings.never_upload":      "Never Upload",
+	"settings.queue_stats":       "Queue: %d done · %d pending · %d skipped · %d failed",
+	"settings.scan_folder":       "Scan Current Folder",
+	"settings.save":              "Save Settings",
+
+	// Add Remote Host modal
+	"remote.title":             "Add Remote Host",
+	"remote.daemon":            "Sonar Daemon",
+	"remote.ssh":               "SSH / SFTP",
+	"remote.display_name":      "Display Name",
+	"remote.display_name_ph":   "e.g. linux-nas or prod-box",
+	"remote.endpoint":          "Endpoint",
+	"remote.endpoint_ph":       "e.g. 192.168.1.20:9842 or tailscale-ip:9842",
+	"remote.pairing_code":      "Pairing Code",
+	"remote.pairing_code_ph":   "6-digit code from `sonar daemon --pair`",
+	"remote.daemon_hint":       "Mutual TLS 1.3 with pinned Ed25519 certificate · Supports live @host federated search & offline snapshots.",
+	"remote.host_port":         "Host : Port",
+	"remote.host_port_ph":      "e.g. 10.0.0.5:22",
+	"remote.username":          "Username",
+	"remote.username_ph":       "e.g. root or ubuntu",
+	"remote.private_key":       "Private Key",
+	"remote.private_key_ph":    "~/.ssh/id_ed25519 (optional if using password)",
+	"remote.password":          "Password",
+	"remote.password_ph":       "optional password auth",
+	"remote.root_path":         "Root Path",
+	"remote.root_path_ph":      "optional initial directory (defaults to home)",
+	"remote.device_id":         "Device ID: %s",
+	"remote.pair_connect":      "Pair & Connect",
+	"remote.connect_ssh":       "Connect SSH",
+	"remote.connecting":        "Connecting...",
+	"remote.err_endpoint":      "Endpoint / host address is required",
+	"remote.err_pairing_code":  "6-digit pairing code from `sonar daemon --pair` is required",
+	"remote.err_ssh_user":      "SSH username is required",
+
+	// Keyboard Shortcuts modal
+	"shortcuts.title":                "Keyboard Shortcuts",
+	"shortcuts.filter_placeholder":   "Filter shortcuts...",
+	"shortcuts.no_matches":           "No matching shortcuts",
+	"shortcuts.group.nav":            "NAVIGATION & SEARCH",
+	"shortcuts.group.ops":            "MULTI-SELECT, DRAG & FILE OPS",
+	"shortcuts.group.views":          "VIEWS & WORKSPACE",
+	"shortcuts.group.ai_vim":         "AI, QUICK JUMP & VIM",
+	"shortcuts.item.quick_jump":      "Quick Jump fuzzy search",
+	"shortcuts.item.edit_path":       "Edit path address bar",
+	"shortcuts.item.history":         "History back / forward",
+	"shortcuts.item.parent_dir":      "Parent directory",
+	"shortcuts.item.toggle_preview":  "Toggle preview pane",
+	"shortcuts.item.toggle_sidebar":  "Toggle sidebar",
+	"shortcuts.item.select_all":      "Select all items",
+	"shortcuts.item.shift_arrows":    "Extend selection with keyboard",
+	"shortcuts.item.multi_click":     "Range / toggle multi-select",
+	"shortcuts.item.drag_drop":       "Move to folder, split pane, or AI",
+	"shortcuts.item.clipboard":       "Copy / Cut / Paste (cross-host)",
+	"shortcuts.item.copy_path":       "Copy full path",
+	"shortcuts.item.rename":          "Rename selected",
+	"shortcuts.item.new_item":        "New folder / New file",
+	"shortcuts.item.trash":           "Move selected to Trash (undoable)",
+	"shortcuts.item.undo":            "Undo last operation or batch",
+	"shortcuts.item.view_mode":       "List view / Image grid view",
+	"shortcuts.item.split_pane":      "Toggle dual-pane split",
+	"shortcuts.item.tabs":            "New tab / Close tab",
+	"shortcuts.item.hidden_files":    "Toggle hidden files",
+	"shortcuts.item.ai_settings":     "AI & privacy settings",
+	"shortcuts.item.prefixes":        "Dirs / AI / Content / Host",
+	"shortcuts.item.vim_nav":         "Vim navigation (when enabled)",
+	"shortcuts.item.cheat_sheet":     "Show / hide this cheat sheet",
+
+	// Status notes & toast feedback
+	"note.saved":                 "Saved %s",
+	"note.host_unavailable":      "Host unavailable",
+	"note.path_not_found":        "Path not found: %s",
+	"note.selected_all":          "Selected all %d items",
+	"note.copied_path":           "Copied path",
+	"note.copied_one":            "Copied %s",
+	"note.copied_many":           "Copied %d items",
+	"note.cut_one":               "Cut %s",
+	"note.cut_many":              "Cut %d items",
+	"note.transfer_failed":       "Cross-host transfer failed: %s",
+	"note.paste_failed":          "Paste failed: %s",
+	"note.transferred_host":      "Transferred %d item(s) to @%s",
+	"note.moved_items":           "Moved %d item(s)",
+	"note.pasted_items":          "Pasted %d item(s)",
+	"note.trash_failed":          "Trash failed: %s",
+	"note.trashed_one":           "Moved to Trash: %s",
+	"note.trashed_many":          "Moved %d items to Trash (⌘Z to undo)",
+	"note.drop_move_label":       "Move %d item(s) to %s",
+	"note.drop_move_failed":      "Drop move failed: %s",
+	"note.drop_moved":            "Moved %d item(s) into %s (⌘Z to undo)",
+	"note.cross_host_drop_err":   "Cross-host drop failed: %s",
+	"note.assigned_category":     "Assigned %d item(s) to '%s' (locked)",
+	"note.import_failed":         "Import failed: %s",
+	"note.remote_upload_failed":  "Remote upload failed: %s",
+	"note.imported_external":     "Imported %d external item(s)",
+	"note.undid":                 "Undid: %s",
+	"note.renamed":               "Renamed to %s",
+	"note.created_folder":        "Created folder %s",
+	"note.created_file":          "Created file %s",
+	"note.organize_scan_failed":  "Organize scan failed: %s",
+	"note.organized_files":       "Organized %d files (⌘Z to undo)",
+	"note.organize_none":         "No files selected to organize",
+	"note.ai_settings_saved":     "AI settings saved",
+	"note.ai_extracted":          "Extracted %d files, enqueued %d AI jobs",
+	"note.ai_scanning":           "Scanning content & classifying...",
+	"note.cat_update_failed":     "Category update failed: %s",
+	"note.cat_set_locked":        "Set category '%s' (locked)",
+	"note.unlock_failed":         "Unlock failed: %s",
+	"note.unlocked_cat":          "Unlocked AI category for %s",
+	"note.classified":            "Classified %s",
+	"note.classifying":           "Classifying %s...",
+	"note.chmod_failed":          "chmod failed: %s",
+	"note.perms_updated":         "Permissions updated to %03o",
+	"note.paired_host":           "Paired with @%s (%s)",
+	"note.connected_ssh":         "Connected SSH host %s",
+	"note.syncing_snapshot":      "Syncing offline snapshot from %s...",
+	"note.snapshot_failed":       "Snapshot sync failed: %s",
+	"note.snapshot_cached":       "Cached %d paths from %s for offline search",
+	"note.remove_host_failed":    "Remove failed: %s",
+	"note.removed_host":          "Removed remote host %s",
+	"note.lang_switched":         "Language switched to English",
+
+	// System tray
+	"tray.open":       "Open Sonar",
+	"tray.quick_jump": "Quick Jump",
+	"tray.reindex":    "Re-index Now",
+	"tray.quit":       "Quit Sonar",
+}
+
+var zhMessages = map[string]string{
+	// Built-in categories & favorites
+	"cat.work_docs": "工作文档",
+	"cat.finance":   "财务票据",
+	"cat.code":      "代码项目",
+	"cat.media":     "图片媒体",
+	"cat.archives":  "归档压缩",
+	"fav.home":      "主目录",
+	"fav.desktop":   "桌面",
+	"fav.downloads": "下载",
+	"fav.documents": "文稿",
+	"fav.projects":  "项目",
+
+	// Relative time
+	"time.just_now":  "刚刚",
+	"time.mins_ago":  "%d分钟前",
+	"time.hours_ago": "%d小时前",
+	"time.days_ago":  "%d天前",
+
+	// Sidebar
+	"sidebar.favorites":     "常用位置",
+	"sidebar.ai_categories": "AI 智能分类",
+	"sidebar.devices":       "设备与远程",
+	"sidebar.folders":       "目录树",
+	"sidebar.toggle_hide":   "隐藏侧边栏 (⌘B)",
+	"sidebar.toggle_show":   "显示侧边栏 (⌘B)",
+	"sidebar.quick_jump":    "快速跳转 (⌘K)",
+	"sidebar.ai_settings":   "AI 与偏好设置 (⌘,)",
+	"sidebar.add_host":      "添加远程主机 (Daemon / SSH)",
+	"sidebar.browse_home":   "浏览主目录",
+	"sidebar.sync_snapshot": "同步离线索引快照",
+	"sidebar.remove_host":   "移除主机",
+
+	// Top workspace toolbar
+	"toolbar.new_tab":        "新建标签页 (⌘T)",
+	"toolbar.list_view":      "列表视图 (⌘1)",
+	"toolbar.grid_view":      "网格视图 (⌘2)",
+	"toolbar.split":          "分屏",
+	"toolbar.vim":            "Vim",
+	"toolbar.theme_light":    "浅色",
+	"toolbar.theme_dark":     "深色",
+	"toolbar.lang_pill":      "EN",
+	"toolbar.lang_tip":       "Switch language to English",
+	"toolbar.toggle_preview": "切换预览面板 (Space)",
+
+	// File pane & breadcrumbs
+	"pane.back":               "后退 (⌘[)",
+	"pane.forward":            "前进 (⌘])",
+	"pane.path_placeholder":   "输入路径（如 ~/Documents 或 /etc）...",
+	"pane.go_path":            "跳转到路径 (Enter)",
+	"pane.ai_category":        "AI 分类",
+	"pane.open_path":          "打开 %s",
+	"pane.click_edit_path":    "点击输入路径 (⌘L)",
+	"pane.click_edit_strip":   "点击编辑路径 (⌘L)",
+	"pane.organize_ai":        "AI 智能整理目录",
+	"pane.new_folder_tip":     "新建文件夹 (⌘⇧N)",
+	"pane.open_terminal_dir":  "在终端中打开目录",
+	"pane.filter_placeholder": "筛选当前目录，或按 ⌘K 全局模糊跳转 (/ # ? @)...",
+	"pane.error_prefix":       "错误：%s",
+	"pane.empty":              "空目录或没有匹配的文件",
+	"pane.col_name":           "名称",
+	"pane.col_tag":            "标签",
+	"pane.col_size":           "大小",
+	"pane.col_modified":       "修改时间",
+
+	// Preview pane & native image inspector
+	"preview.title":             "预览",
+	"preview.tab_preview":       "预览",
+	"preview.tab_edit":          "编辑",
+	"preview.tab_inspector":     "信息",
+	"preview.tab_zoom":          "缩放",
+	"preview.open_default_app":  "用默认应用打开",
+	"preview.open_terminal":     "在终端中打开",
+	"preview.no_selection":      "选择一个文件进行预览",
+	"preview.dir_items":         "包含 %d 个项目",
+	"preview.dir_inspect_err":   "无法读取目录内容",
+	"preview.locked":            "已锁定",
+	"inspector.zoom_tip":        "点击进入交互式缩放 / 平移视图",
+	"inspector.loading":         "正在加载预览...",
+	"inspector.general":         "基本信息",
+	"inspector.path":            "路径",
+	"inspector.dimensions":      "分辨率",
+	"inspector.size":            "大小",
+	"inspector.size_bytes":      "%s（%s 字节）",
+	"inspector.modified":        "修改时间",
+	"inspector.extension":       "扩展名",
+	"inspector.type":            "类型",
+	"inspector.permissions":     "文件权限",
+	"inspector.owner":           "所有者",
+	"inspector.group":           "用户组",
+	"inspector.others":          "其他用户",
+	"inspector.octal":           "八进制",
+	"inspector.image_kind":      "图片",
+	"inspector.image_kind_fmt":  "%s 图片",
+
+	// Status bar
+	"status.items":         "%d 项",
+	"status.selected":      "· 已选 %d 项 (%s)",
+	"status.index_ready":   "索引就绪 · %d 条路径",
+	"status.indexing":      "正在索引...",
+	"status.vim_on":        "VIM: 开",
+	"status.vim_off":       "VIM: 关",
+	"status.clip_copied":   "已复制",
+	"status.clip_cut":      "已剪切",
+	"status.shortcuts_btn": "⌘/ 快捷键",
+	"status.shortcuts_tip": "键盘快捷键 (⌘/)",
+	"status.quick_jump":    "⌘K 快速跳转",
+
+	// Context menu
+	"menu.open":                 "打开",
+	"menu.open_new_tab":         "在新标签页中打开",
+	"menu.open_terminal":        "在终端中打开",
+	"menu.copy":                 "复制",
+	"menu.copy_n":               "复制 %d 项",
+	"menu.cut":                  "剪切",
+	"menu.cut_n":                "剪切 %d 项",
+	"menu.paste":                "粘贴",
+	"menu.copy_path":            "复制完整路径",
+	"menu.rename":               "重命名...",
+	"menu.new_folder":           "新建文件夹...",
+	"menu.new_file":             "新建文件...",
+	"menu.ai_category":          "AI 分类",
+	"menu.ai_category_n":        "AI 分类 (%d 项)",
+	"menu.reclassify_now":       "立即重新分类",
+	"menu.unlock_manual_lock":   "解除手动锁定",
+	"menu.organize_folder":      "AI 整理目录...",
+	"menu.trash":                "移至废纸篓",
+	"menu.trash_n":              "将 %d 项移至废纸篓",
+
+	// Action dialogs
+	"dialog.action":                 "操作",
+	"dialog.enter_name":             "请输入名称...",
+	"dialog.confirm":                "确定",
+	"dialog.cancel":                 "取消",
+	"dialog.rename_title":           "重命名",
+	"dialog.rename_placeholder":     "输入新名称",
+	"dialog.rename_confirm":         "重命名",
+	"dialog.new_folder_title":       "新建文件夹",
+	"dialog.new_folder_placeholder": "文件夹名称",
+	"dialog.new_file_title":         "新建文件",
+	"dialog.new_file_placeholder":   "文件名（例如 notes.md）",
+	"dialog.create":                 "创建",
+	"dialog.err_invalid_name":       "请输入不含路径分隔符的有效名称",
+
+	// Quick Jump modal
+	"quick.placeholder": "模糊跳转路径（例如 snr/int/pv）...",
+	"quick.pill_dirs":   "/ 目录",
+	"quick.pill_ai":     "# 分类",
+	"quick.pill_text":   "? 内容",
+	"quick.pill_host":   "@ 主机",
+	"quick.header":      "最佳匹配 · 频次加权",
+	"quick.hits":        "%d 条结果",
+	"quick.empty":       "索引中没有匹配的路径",
+	"quick.hint_jump":   "跳转到目录",
+	"quick.hint_open":   "打开",
+	"quick.hint_term":   "终端",
+	"quick.hint_close":  "关闭",
+
+	// Organize Folder modal
+	"organize.folder_default": "文件夹",
+	"organize.title":          "整理 %s",
+	"organize.subtitle":       "%s · 无损变更预览（支持 ⌘Z 撤销）",
+	"organize.all":            "全选",
+	"organize.empty":          "当前目录顶层没有需要整理的文件。",
+	"organize.col_original":   "原文件",
+	"organize.col_dest":       "建议目标位置",
+	"organize.col_category":   "分类",
+	"organize.selected_count": "已选择 %d / %d 项",
+	"organize.move_files":     "移动 %d 个文件",
+
+	// AI & App Settings modal
+	"settings.title":             "AI 自动分类与偏好设置",
+	"settings.enabled":           "已启用",
+	"settings.paused":            "已暂停",
+	"settings.language":          "界面语言",
+	"settings.lang_en":           "English",
+	"settings.lang_zh":           "简体中文",
+	"settings.privacy_mode":      "隐私模式",
+	"settings.local_only":        "仅限本地",
+	"settings.hybrid":            "混合（本地 + 云端）",
+	"settings.api_endpoint":      "API 地址",
+	"settings.ollama_local":      "本地 Ollama",
+	"settings.openai_api":        "OpenAI API",
+	"settings.model":             "模型名称",
+	"settings.never_upload":      "禁止上传路径",
+	"settings.queue_stats":       "队列：%d 完成 · %d 待处理 · %d 跳过 · %d 失败",
+	"settings.scan_folder":       "扫描当前目录",
+	"settings.save":              "保存设置",
+
+	// Add Remote Host modal
+	"remote.title":             "添加远程主机",
+	"remote.daemon":            "Sonar Daemon",
+	"remote.ssh":               "SSH / SFTP",
+	"remote.display_name":      "显示名称",
+	"remote.display_name_ph":   "例如 linux-nas 或 prod-box",
+	"remote.endpoint":          "服务地址",
+	"remote.endpoint_ph":       "例如 192.168.1.20:9842 或 tailscale-ip:9842",
+	"remote.pairing_code":      "配对码",
+	"remote.pairing_code_ph":   "运行 `sonar daemon --pair` 获取 6 位配对码",
+	"remote.daemon_hint":       "基于 mTLS 1.3 与 Ed25519 证书固定 · 支持 @主机 实时联邦检索与离线快照。",
+	"remote.host_port":         "主机 : 端口",
+	"remote.host_port_ph":      "例如 10.0.0.5:22",
+	"remote.username":          "用户名",
+	"remote.username_ph":       "例如 root 或 ubuntu",
+	"remote.private_key":       "私钥路径",
+	"remote.private_key_ph":    "~/.ssh/id_ed25519（使用密码时可留空）",
+	"remote.password":          "密码",
+	"remote.password_ph":       "可选密码认证",
+	"remote.root_path":         "初始目录",
+	"remote.root_path_ph":      "可选起始路径（默认为主目录）",
+	"remote.device_id":         "本机 ID: %s",
+	"remote.pair_connect":      "配对并连接",
+	"remote.connect_ssh":       "连接 SSH",
+	"remote.connecting":        "正在连接...",
+	"remote.err_endpoint":      "请填写服务地址或主机地址",
+	"remote.err_pairing_code":  "请填写 `sonar daemon --pair` 生成的 6 位配对码",
+	"remote.err_ssh_user":      "请填写 SSH 用户名",
+
+	// Keyboard Shortcuts modal
+	"shortcuts.title":                "键盘快捷键",
+	"shortcuts.filter_placeholder":   "搜索快捷键...",
+	"shortcuts.no_matches":           "没有匹配的快捷键",
+	"shortcuts.group.nav":            "导航与搜索",
+	"shortcuts.group.ops":            "多选、拖拽与文件操作",
+	"shortcuts.group.views":          "视图与工作区",
+	"shortcuts.group.ai_vim":         "AI、快速跳转与 Vim",
+	"shortcuts.item.quick_jump":      "快速模糊跳转",
+	"shortcuts.item.edit_path":       "编辑路径地址栏",
+	"shortcuts.item.history":         "历史记录后退 / 前进",
+	"shortcuts.item.parent_dir":      "返回上级目录",
+	"shortcuts.item.toggle_preview":  "显示 / 隐藏预览面板",
+	"shortcuts.item.toggle_sidebar":  "显示 / 隐藏侧边栏",
+	"shortcuts.item.select_all":      "全选当前列表",
+	"shortcuts.item.shift_arrows":    "键盘连续扩展多选",
+	"shortcuts.item.multi_click":     "范围多选 / 切换单选",
+	"shortcuts.item.drag_drop":       "拖拽至目录、分屏或 AI 分类",
+	"shortcuts.item.clipboard":       "复制 / 剪切 / 粘贴（支持跨主机）",
+	"shortcuts.item.copy_path":       "复制完整路径",
+	"shortcuts.item.rename":          "重命名选中项",
+	"shortcuts.item.new_item":        "新建文件夹 / 新建文件",
+	"shortcuts.item.trash":           "移至废纸篓（支持批量撤销）",
+	"shortcuts.item.undo":            "撤销上次或批量操作",
+	"shortcuts.item.view_mode":       "列表视图 / 图片网格视图",
+	"shortcuts.item.split_pane":      "开关双栏分屏",
+	"shortcuts.item.tabs":            "新建标签页 / 关闭标签页",
+	"shortcuts.item.hidden_files":    "显示 / 隐藏隐藏文件",
+	"shortcuts.item.ai_settings":     "AI 与偏好设置",
+	"shortcuts.item.prefixes":        "目录 / 分类 / 内容 / 主机",
+	"shortcuts.item.vim_nav":         "Vim 导航（开启时生效）",
+	"shortcuts.item.cheat_sheet":     "打开 / 关闭快捷键面板",
+
+	// Status notes & toast feedback
+	"note.saved":                 "已保存 %s",
+	"note.host_unavailable":      "主机不可用",
+	"note.path_not_found":        "路径不存在：%s",
+	"note.selected_all":          "已全选 %d 项",
+	"note.copied_path":           "已复制路径",
+	"note.copied_one":            "已复制 %s",
+	"note.copied_many":           "已复制 %d 项",
+	"note.cut_one":               "已剪切 %s",
+	"note.cut_many":              "已剪切 %d 项",
+	"note.transfer_failed":       "跨主机传输失败：%s",
+	"note.paste_failed":          "粘贴失败：%s",
+	"note.transferred_host":      "已传输 %d 项到 @%s",
+	"note.moved_items":           "已移动 %d 项",
+	"note.pasted_items":          "已粘贴 %d 项",
+	"note.trash_failed":          "移至废纸篓失败：%s",
+	"note.trashed_one":           "已移至废纸篓：%s",
+	"note.trashed_many":          "已将 %d 项移至废纸篓（⌘Z 撤销）",
+	"note.drop_move_label":       "移动 %d 项到 %s",
+	"note.drop_move_failed":      "拖拽移动失败：%s",
+	"note.drop_moved":            "已将 %d 项移入 %s（⌘Z 撤销）",
+	"note.cross_host_drop_err":   "跨主机拖拽传输失败：%s",
+	"note.assigned_category":     "已将 %d 项归类至“%s”（已锁定）",
+	"note.import_failed":         "导入失败：%s",
+	"note.remote_upload_failed":  "上传至远程主机失败：%s",
+	"note.imported_external":     "已导入 %d 个外部项目",
+	"note.undid":                 "已撤销：%s",
+	"note.renamed":               "已重命名为 %s",
+	"note.created_folder":        "已创建文件夹 %s",
+	"note.created_file":          "已创建文件 %s",
+	"note.organize_scan_failed":  "目录整理扫描失败：%s",
+	"note.organized_files":       "已整理 %d 个文件（⌘Z 撤销）",
+	"note.organize_none":         "未选择需要整理的文件",
+	"note.ai_settings_saved":     "设置已保存",
+	"note.ai_extracted":          "已提取 %d 个文件，入队 %d 个 AI 任务",
+	"note.ai_scanning":           "正在扫描文件内容并分类...",
+	"note.cat_update_failed":     "分类更新失败：%s",
+	"note.cat_set_locked":        "已设为分类“%s”（已锁定）",
+	"note.unlock_failed":         "解除锁定失败：%s",
+	"note.unlocked_cat":          "已解除 %s 的 AI 分类锁定",
+	"note.classified":            "已完成分类：%s",
+	"note.classifying":           "正在分类 %s...",
+	"note.chmod_failed":          "修改权限失败：%s",
+	"note.perms_updated":         "权限已更新为 %03o",
+	"note.paired_host":           "已与 @%s（%s）配对成功",
+	"note.connected_ssh":         "已连接 SSH 主机 %s",
+	"note.syncing_snapshot":      "正在同步 %s 的离线索引快照...",
+	"note.snapshot_failed":       "离线快照同步失败：%s",
+	"note.snapshot_cached":       "已缓存 %d 条离线搜索路径（来自 %s）",
+	"note.remove_host_failed":    "移除主机失败：%s",
+	"note.removed_host":          "已移除远程主机 %s",
+	"note.lang_switched":         "界面语言已切换为简体中文",
+
+	// System tray
+	"tray.open":       "打开 Sonar",
+	"tray.quick_jump": "快速跳转",
+	"tray.reindex":    "立即重建索引",
+	"tray.quit":       "退出 Sonar",
+}
