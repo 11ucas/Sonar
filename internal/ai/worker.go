@@ -115,8 +115,12 @@ func (s *Service) ScanContentAndEnqueue(ctx context.Context, roots []string) ind
 	s.lastRunAt = time.Now()
 	s.lastNote = ""
 	s.mu.Unlock()
-	s.Wake()
-	s.notify()
+	if stats.Enqueued > 0 {
+		s.Wake()
+	}
+	if stats.Extracted > 0 {
+		s.notify()
+	}
 	return stats
 }
 
@@ -132,6 +136,7 @@ func (s *Service) ProcessBatch(ctx context.Context, limit int) int {
 		return 0
 	}
 
+	processed := 0
 	s.mu.Lock()
 	s.running = true
 	s.mu.Unlock()
@@ -140,7 +145,9 @@ func (s *Service) ProcessBatch(ctx context.Context, limit int) int {
 		s.running = false
 		s.lastRunAt = time.Now()
 		s.mu.Unlock()
-		s.notify()
+		if processed > 0 {
+			s.notify()
+		}
 	}()
 
 	cats, err := s.store.ListCategories(ctx)
@@ -148,7 +155,6 @@ func (s *Service) ProcessBatch(ctx context.Context, limit int) int {
 		return 0
 	}
 
-	processed := 0
 	for _, jb := range jobs {
 		if ctx.Err() != nil {
 			_ = s.store.CompleteAIJob(context.Background(), jb.JobID, "pending", "")

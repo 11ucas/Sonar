@@ -93,3 +93,42 @@ func TestFuzzyPathSearchAndFrecency(t *testing.T) {
 		t.Fatalf("expected frecency-boosted manager.go at top, got %+v", boosted)
 	}
 }
+
+func TestSearchApplyDeltaIncrementalUpdates(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	eng := New(st)
+	now := time.Now().Unix()
+	eng.ApplyDelta("local", []store.FileRecord{
+		{HostID: "local", Path: "/ws/proj", ParentPath: "/ws", Name: "proj", IsDir: true, IndexedAt: now},
+		{HostID: "local", Path: "/ws/proj/server.go", ParentPath: "/ws/proj", Name: "server.go", Ext: ".go", Size: 200, IndexedAt: now},
+		{HostID: "local", Path: "/ws/notes.md", ParentPath: "/ws", Name: "notes.md", Ext: ".md", Size: 100, CategoryID: "finance", Tags: []string{"manual"}, IndexedAt: now},
+	}, nil)
+
+	hits := eng.Search(context.Background(), "#code server", 10)
+	if len(hits) != 1 || hits[0].Path != "/ws/proj/server.go" {
+		t.Fatalf("expected rule-classified server.go via ApplyDelta, got %+v", hits)
+	}
+
+	// Updating notes.md without CategoryID must preserve existing AI/manual category.
+	eng.ApplyDelta("local", []store.FileRecord{
+		{HostID: "local", Path: "/ws/notes.md", ParentPath: "/ws", Name: "notes.md", Ext: ".md", Size: 250, IndexedAt: now},
+	}, nil)
+	finHits := eng.Search(context.Background(), "#finance notes", 10)
+	if len(finHits) != 1 || finHits[0].Size != 250 {
+		t.Fatalf("expected preserved finance category and updated size=250, got %+v", finHits)
+	}
+
+	// Deleting directory /ws/proj must remove both /ws/proj and descendant /ws/proj/server.go.
+	eng.ApplyDelta("local", nil, []string{"/ws/proj"})
+	if rem := eng.Search(context.Background(), "server.go", 10); len(rem) != 0 {
+		t.Fatalf("expected deleted subtree to be removed from search index, got %+v", rem)
+	}
+	if keep := eng.Search(context.Background(), "notes.md", 10); len(keep) != 1 {
+		t.Fatalf("expected unrelated notes.md to remain in search index, got %+v", keep)
+	}
+}

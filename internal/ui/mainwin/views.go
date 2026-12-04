@@ -45,7 +45,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 				for _, fav := range a.favorites {
 					favItem := fav
 					active := t.HostID == provider.LocalHostID && t.CategoryID == "" && t.Dir == favItem.Path
-					row := a.sidebarRow(c, favItem.Icon, a.favoriteIconColor(favItem.Label), a.tr.FavoriteLabel(favItem.Label), 0, active, ui.Color{})
+					row := a.sidebarRow(c.Key("sidebar:fav:"+favItem.Path), favItem.Icon, a.favoriteIconColor(favItem.Label), a.tr.FavoriteLabel(favItem.Label), 0, active, ui.Color{})
 					if _, over := ui.DragOver[DragPayload](row); over {
 						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 					}
@@ -60,8 +60,20 @@ func (a *App) viewSidebar(c *ui.Context) {
 				// AI CATEGORIES + Settings button (drag files onto any category to batch-assign & lock!)
 				ui.Row(c).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, a.t("sidebar.ai_categories")).FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted).Grow(1)
-					btn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.ai_settings")).Children(func() {
-						ui.Icon(c, theme.IconSettings).Size(12, 12).TextColor(a.palette.TextMuted)
+					btn := ui.Box(c.Key("sidebar:ai-settings")).Padding(3).Radius(5).Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.ai_settings"))
+					targetBtnBg := transparentOf(p.BgHover)
+					targetBtnCol := p.TextMuted
+					if btn.Hovered() {
+						targetBtnBg = p.BgHover
+						targetBtnCol = p.TextPrimary
+					}
+					btnBg := btn.AnimateColor("bg", targetBtnBg, hoverColorAnim)
+					btnCol := btn.AnimateColor("fg", targetBtnCol, hoverColorAnim)
+					if btnBg.A > 0 {
+						btn.Background(btnBg)
+					}
+					btn.Children(func() {
+						ui.Icon(c, theme.IconSettings).Size(12, 12).TextColor(btnCol)
 					})
 					if btn.Clicked() {
 						a.OpenSettingsModal(SettingsTabAI)
@@ -71,7 +83,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 					catItem := cat
 					active := t.CategoryID == catItem.ID
 					ic := categoryIcon(catItem.Icon)
-					row := a.sidebarRow(c, ic, a.categoryIconColor(catItem.ID), a.tr.CategoryName(catItem.ID, catItem.Name), catItem.Count, active, ui.Color{})
+					row := a.sidebarRow(c.Key("sidebar:cat:"+catItem.ID), ic, a.categoryIconColor(catItem.ID), a.tr.CategoryName(catItem.ID, catItem.Name), catItem.Count, active, ui.Color{})
 					if _, over := ui.DragOver[DragPayload](row); over {
 						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 					}
@@ -88,7 +100,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 					a.sidebarSectionLabel(c, a.t("sidebar.folders"))
 					parent := filepath.Dir(t.Dir)
 					if parent != t.Dir {
-						pRow := a.sidebarRow(c, theme.IconFolder, p.IconFolderT, ".. ("+filepath.Base(parent)+")", 0, false, ui.Color{})
+						pRow := a.sidebarRow(c.Key("sidebar:parent:"+parent), theme.IconFolder, p.IconFolderT, ".. ("+filepath.Base(parent)+")", 0, false, ui.Color{})
 						if _, over := ui.DragOver[DragPayload](pRow); over {
 							pRow.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 						}
@@ -109,7 +121,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 						}
 						shown++
 						sub := e
-						sRow := a.sidebarRow(c, theme.IconFolder, p.IconFolderT, sub.Name, 0, false, ui.Color{})
+						sRow := a.sidebarRow(c.Key("sidebar:dir:"+sub.Path), theme.IconFolder, p.IconFolderT, sub.Name, 0, false, ui.Color{})
 						if _, over := ui.DragOver[DragPayload](sRow); over {
 							sRow.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 						}
@@ -129,28 +141,36 @@ func (a *App) viewSidebar(c *ui.Context) {
 			BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
 			upd := a.updateState()
 			hasUpdate := upd.HasUpdate()
-			btn := ui.Row(c).FillWidth().Height(32).PaddingX(8).Gap(7).
+			btn := ui.Row(c.Key("sidebar:settings-btn")).FillWidth().Height(32).PaddingX(8).Gap(7).
 				AlignItems(ui.Center).Justify(ui.Center).Radius(6).
 				Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.settings_tip"))
-			fg := p.TextSecondary
+			targetBtnBg := transparentOf(p.BgHover)
+			targetBtnFg := p.TextSecondary
 			if a.settingsOpen {
-				btn.Background(p.BgActive)
-				fg = p.TextPrimary
+				targetBtnBg = p.BgActive
+				targetBtnFg = p.TextPrimary
 			} else if btn.Hovered() {
-				btn.Background(p.BgHover)
-				fg = p.TextPrimary
+				targetBtnBg = p.BgHover
+				targetBtnFg = p.TextPrimary
+			}
+			btnBg := btn.AnimateColor("bg", targetBtnBg, hoverColorAnim)
+			fg := btn.AnimateColor("fg", targetBtnFg, hoverColorAnim)
+			if btnBg.A > 0 {
+				btn.Background(btnBg)
 			}
 			var pillClicked bool
 			btn.Children(func() {
 				ui.Icon(c, theme.IconSettings).Size(15, 15).TextColor(fg)
 				ui.Text(c, a.t("sidebar.settings")).FontSize(13).FontWeight(500).TextColor(fg).SingleLine()
 				if hasUpdate {
-					pill := ui.Box(c).Padding(2, 7).Radius(99).
-						Background(p.TechBlue).Cursor(ui.CursorPointer).
+					pill := ui.Box(c.Key("sidebar:update-pill")).Padding(2, 7).Radius(99).
+						Cursor(ui.CursorPointer).
 						Tooltip(a.t("sidebar.new_version_tip"))
+					targetPillBg := p.TechBlue
 					if pill.Hovered() {
-						pill.Background(p.TechBlueHover)
+						targetPillBg = p.TechBlueHover
 					}
+					pill.Background(pill.AnimateColor("bg", targetPillBg, hoverColorAnim))
 					pill.Children(func() {
 						ui.Text(c, a.t("sidebar.new_version")).FontSize(10).FontWeight(600).
 							TextColor(ui.Hex("#FFFFFF")).SingleLine()
@@ -308,8 +328,9 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 	targetBorder := p.BorderSubtle
 	if a.deviceMenuOpen {
 		targetBg = p.BgActive
-		targetBorder = p.BorderDefault
+		targetBorder = p.BorderStrong
 	} else if selectorBtn.Hovered() {
+		targetBg = p.BgActive
 		targetBorder = p.BorderDefault
 	}
 	triggerBg := selectorBtn.AnimateColor("bg", targetBg, hoverColorAnim)
@@ -474,16 +495,23 @@ func (a *App) sidebarSectionLabel(c *ui.Context, title string) {
 
 func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label string, count int, active bool, statusDot ui.Color) ui.Element {
 	p := a.palette
-	textCol := p.TextSecondary
+	row := ui.Row(c).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+	targetBg := transparentOf(p.BgHover)
+	targetText := p.TextSecondary
 	if active {
-		textCol = p.TextPrimary
+		targetBg = p.BgActive
+		targetText = p.TextPrimary
+	} else if row.Hovered() {
+		targetBg = p.BgHover
+		targetText = p.TextPrimary
+	}
+	bg := row.AnimateColor("bg", targetBg, hoverColorAnim)
+	textCol := row.AnimateColor("fg", targetText, hoverColorAnim)
+	if bg.A > 0 {
+		row.Background(bg)
 	}
 	if iconColor == (ui.Color{}) {
 		iconColor = textCol
-	}
-	row := ui.Row(c).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
-	if active {
-		row.Background(p.BgActive)
 	}
 	return row.Children(func() {
 		if icon != nil {
@@ -529,20 +557,39 @@ func (a *App) viewWorkspace(c *ui.Context) {
 			for i, tab := range a.tabs {
 				idx := i
 				active := idx == a.activeTab
-				fg := p.TextSecondary
+				el := ui.Row(c.Key(fmt.Sprintf("ws-tab:%d", idx))).Height(28).PaddingX(10).Gap(6).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+				targetBg := transparentOf(p.BgHover)
+				targetFg := p.TextSecondary
 				if active {
-					fg = p.TextPrimary
+					targetBg = p.BgActive
+					targetFg = p.TextPrimary
+				} else if el.Hovered() {
+					targetBg = p.BgHover
+					targetFg = p.TextPrimary
 				}
-				el := ui.Row(c).Height(28).PaddingX(10).Gap(6).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
-				if active {
-					el.Background(p.BgActive)
+				bg := el.AnimateColor("bg", targetBg, hoverColorAnim)
+				fg := el.AnimateColor("fg", targetFg, hoverColorAnim)
+				if bg.A > 0 {
+					el.Background(bg)
 				}
 				el.Children(func() {
 					ui.Icon(c, theme.IconFolder).Size(13, 13).TextColor(fg)
 					ui.Text(c, tab.Title()).FontSize(12.5).TextColor(fg).SingleLine()
 					if len(a.tabs) > 1 {
-						closeBtn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer).Children(func() {
-							ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(p.TextMuted)
+						closeBtn := ui.Box(c.Key("close")).Padding(2).Radius(4).Cursor(ui.CursorPointer)
+						targetCloseBg := transparentOf(p.BgHover)
+						targetCloseFg := p.TextMuted
+						if closeBtn.Hovered() {
+							targetCloseBg = p.BorderDefault
+							targetCloseFg = p.TextPrimary
+						}
+						closeBg := closeBtn.AnimateColor("bg", targetCloseBg, hoverColorAnim)
+						closeFg := closeBtn.AnimateColor("fg", targetCloseFg, hoverColorAnim)
+						if closeBg.A > 0 {
+							closeBtn.Background(closeBg)
+						}
+						closeBtn.Children(func() {
+							ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(closeFg)
 						})
 						if closeBtn.Clicked() {
 							a.closeWorkspaceTab(idx)
@@ -657,7 +704,12 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 					} else if inp.FocusLeft() {
 						a.cancelPathEdit(t)
 					}
-					goBtn := ui.Box(c).Padding(1, 6).Radius(4).Background(p.BgActive).Cursor(ui.CursorPointer).Tooltip(a.t("pane.go_path")).Children(func() {
+					goBtn := ui.Box(c.Key("path-go-btn")).Padding(1, 6).Radius(4).Cursor(ui.CursorPointer).Tooltip(a.t("pane.go_path"))
+					targetGoBg := p.BgActive
+					if goBtn.Hovered() {
+						targetGoBg = p.BorderStrong
+					}
+					goBtn.Background(goBtn.AnimateColor("bg", targetGoBg, hoverColorAnim)).Children(func() {
 						ui.Text(c, "↵").FontSize(11).TextColor(p.TextPrimary)
 					})
 					if goBtn.Clicked() {
@@ -676,13 +728,24 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 							ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
 						}
 						isLast := i == len(segs)-1
-						col := p.TextSecondary
+						targetCol := p.TextSecondary
 						tip := a.tf("pane.open_path", seg.path)
 						if isLast {
-							col = p.TextPrimary
+							targetCol = p.TextPrimary
 							tip = a.t("pane.click_edit_path")
 						}
-						btn := ui.Box(c).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer).Tooltip(tip).Children(func() {
+						btn := ui.Box(c.Key("crumb:"+seg.path)).Padding(2, 5).Radius(4).Cursor(ui.CursorPointer).Tooltip(tip)
+						targetBg := transparentOf(p.BgHover)
+						if btn.Hovered() {
+							targetBg = p.BgHover
+							targetCol = p.TextPrimary
+						}
+						bg := btn.AnimateColor("bg", targetBg, hoverColorAnim)
+						col := btn.AnimateColor("fg", targetCol, hoverColorAnim)
+						if bg.A > 0 {
+							btn.Background(bg)
+						}
+						btn.Children(func() {
 							ui.Text(c, seg.label).FontSize(12.5).TextColor(col).SingleLine()
 						})
 						if !isLast {
@@ -732,12 +795,25 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				Placeholder(a.t("pane.filter_placeholder"))
 			if t.FilterText != prev {
 				a.markWindowInteracted()
-				a.applyFilterAndSort(t)
-				a.syncPreview()
+				if t.CategoryID != "" {
+					a.scheduleCategoryFilter(t)
+				} else {
+					a.applyFilterAndSort(t)
+					a.syncPreview()
+				}
 			}
 			_ = inp
-			kbd := ui.Box(c).Padding(2, 6).Radius(4).Background(p.BgKbd).Cursor(ui.CursorPointer).Children(func() {
-				ui.Text(c, "⌘K").FontSize(11).TextColor(p.TextMuted)
+			kbd := ui.Box(c.Key("filter:kbd-trigger")).Padding(2, 6).Radius(4).Cursor(ui.CursorPointer)
+			targetKbdBg := p.BgKbd
+			targetKbdFg := p.TextMuted
+			if kbd.Hovered() {
+				targetKbdBg = p.BgActive
+				targetKbdFg = p.TextPrimary
+			}
+			kbdBg := kbd.AnimateColor("bg", targetKbdBg, hoverColorAnim)
+			kbdFg := kbd.AnimateColor("fg", targetKbdFg, hoverColorAnim)
+			kbd.Background(kbdBg).Children(func() {
+				ui.Text(c, "⌘K").FontSize(11).TextColor(kbdFg)
 			})
 			if kbd.Clicked() {
 				a.markWindowInteracted()
@@ -750,6 +826,12 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 		if t.ErrMsg != "" {
 			ui.Box(c).Padding(16).Children(func() {
 				ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)
+			})
+			return
+		}
+		if t.CategoryID != "" && t.CategoryLoading && len(t.Filtered) == 0 {
+			ui.Box(c).Grow(1).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, a.t("pane.loading")).FontSize(13).TextColor(p.TextMuted)
 			})
 			return
 		}
@@ -794,6 +876,14 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 		}
 
 		items := t.Filtered
+		if t.CategoryID != "" {
+			t.ListState.NearEnd = 20
+			t.ListState.EndReached = func(int) {
+				a.loadMoreCategoryEntries(t)
+			}
+		} else {
+			t.ListState.EndReached = nil
+		}
 		var pendingAction func()
 		ui.List(c, &t.ListState, len(items), func(i int) {
 			ent := items[i]
@@ -801,8 +891,11 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 			multiActive := len(t.SelectedSet) > 1
 			row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
 				Drag(a.dragPayloadFor(t, ent, i))
+			hovered := row.Hovered()
 			if selected {
 				row.Background(p.BgActive)
+			} else if hovered {
+				row.Background(p.BgHover)
 			}
 			if ent.IsDir {
 				if _, over := ui.DragOver[DragPayload](row); over {
@@ -835,7 +928,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				} else {
 					ic := entryIcon(ent)
 					icCol := p.TextSecondary
-					if selected {
+					if selected || hovered {
 						icCol = p.TextPrimary
 					}
 					ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
@@ -882,8 +975,40 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				}
 			}
 		}).Grow(1).FillWidth()
+		if t.CategoryID != "" && (t.CategoryHasMore || t.CategoryLoadingMore) {
+			a.viewCategoryLoadMoreBar(c, t)
+		}
 		if pendingAction != nil {
 			pendingAction()
+		}
+	})
+}
+
+func (a *App) viewCategoryLoadMoreBar(c *ui.Context, t *Tab) {
+	p := a.palette
+	var summary string
+	if strings.TrimSpace(t.FilterText) == "" && t.CategoryTotal > len(t.Filtered) {
+		summary = a.tf("status.items_loaded_of", len(t.Filtered), t.CategoryTotal)
+	} else {
+		summary = a.tf("status.items_loaded_more", len(t.Filtered))
+	}
+
+	ui.Row(c).FillWidth().Height(32).PaddingX(10).AlignItems(ui.Center).Gap(8).
+		BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
+		ui.Text(c, summary).FontSize(11.5).TextColor(p.TextMuted).SingleLine().Grow(1)
+		if t.CategoryLoadingMore {
+			ui.Text(c, a.t("pane.loading_more")).FontSize(11.5).TextColor(p.TextMuted).SingleLine()
+		} else if t.CategoryHasMore {
+			btn := ui.Box(c).Padding(3, 10).Radius(5).Background(p.BgHover).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
+			if btn.Hovered() {
+				btn.Background(p.BgActive)
+			}
+			btn.Children(func() {
+				ui.Text(c, a.tf("pane.load_more", categoryPageSize)).FontSize(11.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+			})
+			if btn.Clicked() {
+				a.loadMoreCategoryEntries(t)
+			}
 		}
 	})
 }
@@ -916,8 +1041,11 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 		selected := t.isPathSelected(ent.Path, i)
 		row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
 			Drag(a.dragPayloadFor(t, ent, i))
+		hovered := row.Hovered()
 		if selected {
 			row.Background(p.BgActive)
+		} else if hovered {
+			row.Background(p.BgHover)
 		}
 		if ent.IsDir {
 			if _, over := ui.DragOver[DragPayload](row); over {
@@ -958,7 +1086,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 							chevIcon = theme.IconChevronDown
 						}
 						chevCol := p.TextMuted
-						if selected {
+						if selected || hovered {
 							chevCol = p.TextSecondary
 						}
 						chevSlot.Children(func() {
@@ -976,7 +1104,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 				} else {
 					ic := entryIcon(ent)
 					icCol := p.TextSecondary
-					if selected {
+					if selected || hovered {
 						icCol = p.TextPrimary
 					}
 					ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
@@ -1045,19 +1173,39 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 	syncLoad := a.win == nil
 	items := t.Filtered
 	var pendingAction func()
+	nearGridEnd := false
 	ui.GridView(c, &t.GridState, len(items), 152, 138, func(i int) {
+		if t.CategoryID != "" && t.CategoryHasMore && !t.CategoryLoadingMore && len(items) >= categoryPageSize && i >= len(items)-6 {
+			nearGridEnd = true
+		}
 		ent := items[i]
 		selected := t.isPathSelected(ent.Path, i)
 		isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext)
 
-		card := ui.Column(c).Fill().Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
+		card := ui.Column(c.Key("grid:"+ent.Path)).Fill().Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
 			Radius(9).Cursor(ui.CursorPointer).
 			Drag(a.dragPayloadFor(t, ent, i))
+		hovered := card.Hovered()
+		targetCardBg := transparentOf(p.BgHover)
+		targetCardBorder := transparentOf(p.BorderSubtle)
+		targetFrameBorder := p.BorderSubtle
+		targetIcCol := p.TextSecondary
 		if selected {
-			card.Background(p.BgActive).Border(1, p.BorderDefault)
-		} else {
-			card.Background(ui.Color{}).Border(1, ui.Color{})
+			targetCardBg = p.BgActive
+			targetCardBorder = p.BorderDefault
+			targetFrameBorder = p.BorderDefault
+			targetIcCol = p.TextPrimary
+		} else if hovered {
+			targetCardBg = p.BgHover
+			targetCardBorder = p.BorderSubtle
+			targetFrameBorder = p.BorderDefault
+			targetIcCol = p.TextPrimary
 		}
+		cardBg := card.AnimateColor("bg", targetCardBg, hoverColorAnim)
+		cardBorder := card.AnimateColor("border", targetCardBorder, hoverColorAnim)
+		frameBorder := card.AnimateColor("frameBorder", targetFrameBorder, hoverColorAnim)
+		icCol := card.AnimateColor("ic", targetIcCol, hoverColorAnim)
+		card.Background(cardBg).Border(1, cardBorder)
 		if ent.IsDir {
 			if _, over := ui.DragOver[DragPayload](card); over {
 				card.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
@@ -1072,7 +1220,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 		card.Children(func() {
 			if isImg {
 				thumbFrame := ui.Box(c).FillWidth().Height(86).Radius(7).
-					Background(p.BgSidebar).Border(1, p.BorderSubtle).
+					Background(p.BgSidebar).Border(1, frameBorder).
 					AlignItems(ui.Center).Justify(ui.Center).Clip()
 				thumbFrame.Children(func() {
 					if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 320, syncLoad); asset != nil && asset.Bitmap != nil {
@@ -1083,13 +1231,9 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 				})
 			} else {
 				iconBox := ui.Box(c).FillWidth().Height(86).Radius(7).
-					Background(p.BgSidebar).Border(1, p.BorderSubtle).
+					Background(p.BgSidebar).Border(1, frameBorder).
 					AlignItems(ui.Center).Justify(ui.Center)
 				iconBox.Children(func() {
-					icCol := p.TextSecondary
-					if selected {
-						icCol = p.TextPrimary
-					}
 					ui.Icon(c, entryIcon(ent)).Size(30, 30).TextColor(icCol)
 				})
 			}
@@ -1129,6 +1273,12 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 			}
 		}
 	}).Grow(1).FillWidth().Gap(10).PaddingY(6)
+	if t.CategoryID != "" && (t.CategoryHasMore || t.CategoryLoadingMore) {
+		a.viewCategoryLoadMoreBar(c, t)
+	}
+	if nearGridEnd {
+		a.loadMoreCategoryEntries(t)
+	}
 	if pendingAction != nil {
 		pendingAction()
 	}
@@ -1137,16 +1287,21 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 func (a *App) sortHeaderBtn(c *ui.Context, label string, field SortField, align ui.Align) ui.Element {
 	p := a.palette
 	txt := label
-	col := p.TextMuted
+	targetCol := p.TextMuted
 	if a.sortField == field {
-		col = p.TextSecondary
+		targetCol = p.TextSecondary
 		if a.sortDesc {
 			txt = label + " ↓"
 		} else {
 			txt = label + " ↑"
 		}
 	}
-	return ui.Box(c).Cursor(ui.CursorPointer).Children(func() {
+	b := ui.Box(c).Cursor(ui.CursorPointer)
+	if b.Hovered() {
+		targetCol = p.TextPrimary
+	}
+	col := b.AnimateColor("fg", targetCol, hoverColorAnim)
+	return b.Children(func() {
 		ui.Text(c, txt).FontSize(11.5).TextColor(col).TextAlign(align).FillWidth()
 	})
 }
@@ -1178,7 +1333,17 @@ func (a *App) viewStatusBar(c *ui.Context) {
 		if a.effectiveViewMode(t) == ViewTree {
 			itemCount = t.visibleTreeEntryCount()
 		}
-		ui.Text(c, a.tf("status.items", itemCount)).FontSize(11).TextColor(p.TextMuted)
+		itemsTxt := a.tf("status.items", itemCount)
+		if t.CategoryID != "" {
+			if t.CategoryLoading && itemCount == 0 {
+				itemsTxt = a.t("pane.loading")
+			} else if strings.TrimSpace(t.FilterText) == "" && t.CategoryTotal > itemCount {
+				itemsTxt = a.tf("status.items_loaded_of", itemCount, t.CategoryTotal)
+			} else if t.CategoryHasMore {
+				itemsTxt = a.tf("status.items_loaded_more", itemCount)
+			}
+		}
+		ui.Text(c, itemsTxt).FontSize(11).TextColor(p.TextMuted)
 		selEnts := a.selectedEntries(t)
 		if len(selEnts) > 1 {
 			var totalSz int64
@@ -1208,8 +1373,17 @@ func (a *App) viewStatusBar(c *ui.Context) {
 		}
 		ui.Spacer(c)
 		ui.Text(c, vimTxt).FontSize(11).TextColor(p.TextMuted)
-		helpBtn := ui.Box(c).Padding(1, 6).Radius(4).Background(p.BgKbd).Cursor(ui.CursorPointer).Tooltip(a.t("status.shortcuts_tip")).Children(func() {
-			ui.Text(c, a.t("status.shortcuts_btn")).FontSize(10.5).TextColor(p.TextSecondary)
+		helpBtn := ui.Box(c.Key("status:shortcuts-btn")).Padding(1, 6).Radius(4).Cursor(ui.CursorPointer).Tooltip(a.t("status.shortcuts_tip"))
+		targetHelpBg := p.BgKbd
+		targetHelpFg := p.TextSecondary
+		if helpBtn.Hovered() {
+			targetHelpBg = p.BgActive
+			targetHelpFg = p.TextPrimary
+		}
+		helpBg := helpBtn.AnimateColor("bg", targetHelpBg, hoverColorAnim)
+		helpFg := helpBtn.AnimateColor("fg", targetHelpFg, hoverColorAnim)
+		helpBtn.Background(helpBg).Children(func() {
+			ui.Text(c, a.t("status.shortcuts_btn")).FontSize(10.5).TextColor(helpFg)
 		})
 		if helpBtn.Clicked() {
 			a.shortcutsQuery = ""
@@ -1220,19 +1394,41 @@ func (a *App) viewStatusBar(c *ui.Context) {
 }
 
 func (a *App) iconBtn(c *ui.Context, icon *ui.SVG, tip string) ui.Element {
-	return ui.Box(c).Padding(5).Radius(6).Cursor(ui.CursorPointer).Tooltip(tip).Children(func() {
-		ui.Icon(c, icon).Size(15, 15).TextColor(a.palette.TextSecondary)
+	p := a.palette
+	b := ui.Box(c).Padding(5).Radius(6).Cursor(ui.CursorPointer).Tooltip(tip)
+	targetBg := transparentOf(p.BgHover)
+	targetCol := p.TextSecondary
+	if b.Hovered() {
+		targetBg = p.BgHover
+		targetCol = p.TextPrimary
+	}
+	bg := b.AnimateColor("bg", targetBg, hoverColorAnim)
+	col := b.AnimateColor("fg", targetCol, hoverColorAnim)
+	if bg.A > 0 {
+		b.Background(bg)
+	}
+	return b.Children(func() {
+		ui.Icon(c, icon).Size(15, 15).TextColor(col)
 	})
 }
 
 func (a *App) navArrowBtn(c *ui.Context, icon *ui.SVG, tip string, enabled bool) ui.Element {
-	col := a.palette.TextSecondary
-	if !enabled {
-		col = a.palette.BorderStrong
-	}
+	p := a.palette
 	b := ui.Box(c).Padding(3).Radius(5).Tooltip(tip)
+	targetBg := transparentOf(p.BgHover)
+	targetCol := p.BorderStrong
 	if enabled {
 		b.Cursor(ui.CursorPointer)
+		targetCol = p.TextSecondary
+		if b.Hovered() {
+			targetBg = p.BgHover
+			targetCol = p.TextPrimary
+		}
+	}
+	bg := b.AnimateColor("bg", targetBg, hoverColorAnim)
+	col := b.AnimateColor("fg", targetCol, hoverColorAnim)
+	if bg.A > 0 {
+		b.Background(bg)
 	}
 	return b.Children(func() {
 		ui.Icon(c, icon).Size(14, 14).TextColor(col)

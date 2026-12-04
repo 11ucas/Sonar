@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,11 +38,12 @@ type Engine struct {
 	AI       *ai.Service
 	Updater  *updater.Manager
 
-	mu             sync.RWMutex
-	onIndexSync    func()
-	nextListenerID uint64
-	indexSyncHooks map[uint64]func()
-	cancel         context.CancelFunc
+	mu               sync.RWMutex
+	onIndexSync      func()
+	nextListenerID   uint64
+	indexSyncHooks   map[uint64]func()
+	indexStatusHooks map[uint64]func()
+	cancel           context.CancelFunc
 }
 
 type Options struct {
@@ -103,8 +105,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		Updater:  updater.New(updater.Options{}),
 	}
 
-	notifySync := func() {
-		_ = e.Search.Reload(context.Background())
+	fireSyncCallbacks := func() {
 		e.mu.RLock()
 		cbs := make([]func(), 0, 1+len(e.indexSyncHooks))
 		if e.onIndexSync != nil {
@@ -121,24 +122,77 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		}
 	}
 
+	fireStatusCallbacks := func() {
+		e.mu.RLock()
+		cbs := make([]func(), 0, len(e.indexStatusHooks))
+		for _, fn := range e.indexStatusHooks {
+			if fn != nil {
+				cbs = append(cbs, fn)
+			}
+		}
+		e.mu.RUnlock()
+		for _, cb := range cbs {
+			cb()
+		}
+	}
+
+	notifySync := func() {
+		_ = e.Search.Reload(context.Background())
+		fireSyncCallbacks()
+	}
+
 	e.AI = ai.NewService(st, cfg.AI, notifySync)
 	e.Indexer = index.New(st, cfg.IndexRoots, cfg.IgnoreNames, notifySync)
+	e.Indexer.SetOnStatusChanged(fireStatusCallbacks)
+	e.Indexer.SetOnDelta(func(upserts []store.FileRecord, deletedPaths []string) {
+		e.Search.ApplyDelta(string(provider.LocalHostID), upserts, deletedPaths)
+		fireSyncCallbacks()
+	})
+	if dbPath != ":memory:" {
+		var ignorePrefs []string
+		for _, cand := range []string{config.DataDir(), config.ConfigDir()} {
+			cleanCand := filepath.Clean(cand)
+			conflict := false
+			for _, root := range cfg.IndexRoots {
+				cleanRoot := filepath.Clean(root)
+				if cleanCand == cleanRoot || strings.HasPrefix(cleanRoot, cleanCand+string(os.PathSeparator)) {
+					conflict = true
+					break
+				}
+			}
+			if !conflict {
+				ignorePrefs = append(ignorePrefs, cleanCand)
+			}
+		}
+		e.Indexer.SetIgnorePrefixes(ignorePrefs...)
+	}
 
 	// Restore any previously paired remote daemons or SSH hosts.
 	e.loadSavedRemoteHosts(context.Background())
 
-	// Preload existing SQLite index immediately for instant startup search.
-	_ = e.Search.Reload(context.Background())
-
-	if !opts.DisableWatcher {
+	if opts.DisableWatcher {
+		// Preload existing SQLite index synchronously for CLI tools and deterministic tests.
+		_ = e.Search.Reload(context.Background())
+	} else {
 		ctx, cancel := context.WithCancel(context.Background())
 		e.cancel = cancel
 		go func() {
+			// Preload existing SQLite index asynchronously so the desktop window launches instantly.
+			_ = e.Search.Reload(ctx)
+			fireSyncCallbacks()
+
+			// Let initial UI rendering settle before walking the filesystem.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(1500 * time.Millisecond):
+			}
+
 			e.Indexer.ScanAll(ctx)
 			if cfg.AI.Enabled && len(cfg.AI.ContentRoots) > 0 {
 				go e.AI.ScanContentAndEnqueue(ctx, cfg.AI.ContentRoots)
 			}
-			e.Indexer.Run(ctx)
+			e.Indexer.Watch(ctx)
 		}()
 		go e.AI.Run(ctx)
 	}
@@ -289,6 +343,27 @@ func (e *Engine) AddOnIndexSync(fn func()) func() {
 	return func() {
 		e.mu.Lock()
 		delete(e.indexSyncHooks, id)
+		e.mu.Unlock()
+	}
+}
+
+// AddOnIndexStatus registers a lightweight callback fired when the indexer's busy/idle status
+// changes, without running any database or search reloads.
+func (e *Engine) AddOnIndexStatus(fn func()) func() {
+	if fn == nil {
+		return func() {}
+	}
+	e.mu.Lock()
+	if e.indexStatusHooks == nil {
+		e.indexStatusHooks = make(map[uint64]func())
+	}
+	e.nextListenerID++
+	id := e.nextListenerID
+	e.indexStatusHooks[id] = fn
+	e.mu.Unlock()
+	return func() {
+		e.mu.Lock()
+		delete(e.indexStatusHooks, id)
 		e.mu.Unlock()
 	}
 }

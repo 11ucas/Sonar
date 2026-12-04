@@ -216,7 +216,11 @@ func (a *App) setManualCategory(t *Tab, ent provider.Entry, catID string) {
 		a.statusNote = a.tf("note.cat_update_failed", err.Error())
 		return
 	}
-	_ = a.eng.Search.Reload(context.Background())
+	if a.win != nil {
+		go func() { _ = a.eng.Search.Reload(context.Background()) }()
+	} else {
+		_ = a.eng.Search.Reload(context.Background())
+	}
 	a.refreshCategories()
 	a.refreshAIMetaForPath(ent)
 	a.statusNote = a.tf("note.cat_set_locked", a.categoryDisplayName(catID))

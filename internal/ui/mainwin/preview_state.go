@@ -305,6 +305,7 @@ func (a *App) closeWorkspaceTab(idx int) {
 	}
 	a.markWindowInteracted()
 	closing := a.tabs[idx]
+	closing.resetCategoryLoading()
 	a.destroyTabPreviewWebViews(closing)
 	a.tabs = append(a.tabs[:idx], a.tabs[idx+1:]...)
 	if a.activeTab >= len(a.tabs) {

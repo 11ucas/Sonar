@@ -99,8 +99,43 @@ type ContentHit struct {
 }
 
 // Store wraps the pure-Go SQLite index database.
+// For file-backed databases in WAL mode, writes serialize through db while reads
+// run concurrently on readDB so UI queries never stall behind background indexing.
 type Store struct {
-	db *sql.DB
+	db     *sql.DB
+	readDB *sql.DB
+}
+
+// FileFingerprint holds lightweight change-detection metadata for incremental directory scans.
+type FileFingerprint struct {
+	Size      int64
+	ModTimeNs int64
+	IsDir     bool
+}
+
+// CategorySort identifies the sort column for paginated AI category queries.
+type CategorySort int
+
+const (
+	CategorySortName CategorySort = iota
+	CategorySortSize
+	CategorySortModified
+)
+
+// CategoryPageOptions configures a paginated, indexed category file query.
+type CategoryPageOptions struct {
+	CategoryID string
+	Filter     string
+	SortBy     CategorySort
+	SortDesc   bool
+	Offset     int
+	Limit      int
+}
+
+// CategoryPageResult holds one page of category files and whether more pages exist.
+type CategoryPageResult struct {
+	Records []FileRecord
+	HasMore bool
 }
 
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
@@ -112,7 +147,7 @@ func Open(dbPath string) (*Store, error) {
 	}
 	dsn := dbPath
 	if dbPath != ":memory:" {
-		dsn = fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)", dbPath)
+		dsn = fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)&_pragma=cache_size(-16000)", dbPath)
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -120,16 +155,36 @@ func Open(dbPath string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	s := &Store{db: db}
+	s := &Store{db: db, readDB: db}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
+	}
+
+	if dbPath != ":memory:" {
+		readDSN := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=query_only(ON)&_pragma=cache_size(-16000)", dbPath)
+		rdb, err := sql.Open("sqlite", readDSN)
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+		rdb.SetMaxOpenConns(4)
+		rdb.SetMaxIdleConns(4)
+		s.readDB = rdb
 	}
 	return s, nil
 }
 
 func (s *Store) Close() error {
-	return s.db.Close()
+	var rErr error
+	if s.readDB != nil && s.readDB != s.db {
+		rErr = s.readDB.Close()
+	}
+	wErr := s.db.Close()
+	if wErr != nil {
+		return wErr
+	}
+	return rErr
 }
 
 func (s *Store) migrate() error {
@@ -148,6 +203,7 @@ func (s *Store) migrate() error {
 			mime_type     TEXT NOT NULL DEFAULT '',
 			content_hash  TEXT NOT NULL DEFAULT '',
 			indexed_at    INTEGER NOT NULL,
+			category_id   TEXT NOT NULL DEFAULT '',
 			UNIQUE(host_id, path)
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_files_parent ON files(host_id, parent_path);`,
@@ -217,6 +273,10 @@ func (s *Store) migrate() error {
 		}
 	}
 
+	if err := s.migrateCategoryIndexes(); err != nil {
+		return err
+	}
+
 	builtins := []Category{
 		{ID: "work_docs", Name: "Work Docs", Icon: "file-text", IsBuiltin: true, SortOrder: 10},
 		{ID: "finance", Name: "Invoices", Icon: "receipt", IsBuiltin: true, SortOrder: 20},
@@ -231,6 +291,77 @@ func (s *Store) migrate() error {
 		)
 		if err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) hasColumn(table, col string) (bool, error) {
+	rows, err := s.db.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull int
+		var dflt sql.NullString
+		var pk int
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == col {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+func (s *Store) migrateCategoryIndexes() error {
+	hasCat, err := s.hasColumn("files", "category_id")
+	if err != nil {
+		return err
+	}
+	if !hasCat {
+		if _, err := s.db.Exec(`ALTER TABLE files ADD COLUMN category_id TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("add files.category_id: %w", err)
+		}
+		if _, err := s.db.Exec(`
+			UPDATE files
+			SET category_id = COALESCE((SELECT m.category_id FROM file_ai_meta m WHERE m.file_id = files.id), '')
+			WHERE id IN (SELECT file_id FROM file_ai_meta WHERE category_id IS NOT NULL AND category_id != '')
+		`); err != nil {
+			return fmt.Errorf("backfill files.category_id: %w", err)
+		}
+	}
+
+	postStmts := []string{
+		`CREATE TRIGGER IF NOT EXISTS trg_file_ai_meta_insert
+		 AFTER INSERT ON file_ai_meta
+		 WHEN NEW.category_id IS NOT NULL AND NEW.category_id != ''
+		 BEGIN
+		     UPDATE files SET category_id = NEW.category_id WHERE id = NEW.file_id;
+		 END;`,
+		`CREATE TRIGGER IF NOT EXISTS trg_file_ai_meta_update
+		 AFTER UPDATE OF category_id ON file_ai_meta
+		 WHEN COALESCE(OLD.category_id, '') != COALESCE(NEW.category_id, '')
+		 BEGIN
+		     UPDATE files SET category_id = COALESCE(NEW.category_id, '') WHERE id = NEW.file_id;
+		 END;`,
+		`CREATE TRIGGER IF NOT EXISTS trg_file_ai_meta_delete
+		 AFTER DELETE ON file_ai_meta
+		 WHEN OLD.category_id IS NOT NULL AND OLD.category_id != ''
+		 BEGIN
+		     UPDATE files SET category_id = '' WHERE id = OLD.file_id;
+		 END;`,
+		`CREATE INDEX IF NOT EXISTS idx_files_cat_mtime ON files(category_id, mtime_ns DESC, id DESC) WHERE category_id != '';`,
+		`CREATE INDEX IF NOT EXISTS idx_files_cat_name ON files(category_id, name COLLATE NOCASE ASC, id ASC) WHERE category_id != '';`,
+		`CREATE INDEX IF NOT EXISTS idx_files_cat_size ON files(category_id, size DESC, id DESC) WHERE category_id != '';`,
+	}
+	for _, stmt := range postStmts {
+		if _, err := s.db.Exec(stmt); err != nil {
+			return fmt.Errorf("migrate category index failed on %q: %w", stmt[:min(48, len(stmt))], err)
 		}
 	}
 	return nil
@@ -336,15 +467,13 @@ func (s *Store) GetFileByPath(ctx context.Context, hostID, path string) (FileRec
 	var r FileRecord
 	var isDir, isLocked int
 	var tagsCSV string
-	err := s.db.QueryRowContext(ctx, `
+	err := s.readDB.QueryRowContext(ctx, `
 		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type, f.content_hash,
 		       COALESCE(m.category_id, ''), COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
-		       COALESCE(GROUP_CONCAT(t.tag, ','), '')
+		       COALESCE((SELECT GROUP_CONCAT(t.tag, ',') FROM file_tags t WHERE t.file_id = f.id), '')
 		FROM files f
 		LEFT JOIN file_ai_meta m ON m.file_id = f.id
-		LEFT JOIN file_tags t ON t.file_id = f.id
 		WHERE f.host_id = ? AND f.path = ?
-		GROUP BY f.id
 	`, hostID, path).Scan(
 		&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.MimeType, &r.ContentHash,
 		&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV,
@@ -368,14 +497,12 @@ func (s *Store) GetFileAIMeta(ctx context.Context, hostID, path string) (AIMeta,
 	var m AIMeta
 	var locked int
 	var tagsCSV string
-	err := s.db.QueryRowContext(ctx, `
+	err := s.readDB.QueryRowContext(ctx, `
 		SELECT m.file_id, COALESCE(m.category_id, ''), m.summary, m.source, m.confidence, m.is_locked, m.classified_at,
-		       COALESCE(GROUP_CONCAT(t.tag, ','), '')
+		       COALESCE((SELECT GROUP_CONCAT(t.tag, ',') FROM file_tags t WHERE t.file_id = m.file_id), '')
 		FROM files f
 		INNER JOIN file_ai_meta m ON m.file_id = f.id
-		LEFT JOIN file_tags t ON t.file_id = f.id
 		WHERE f.host_id = ? AND f.path = ?
-		GROUP BY m.file_id
 	`, hostID, path).Scan(&m.FileID, &m.CategoryID, &m.Summary, &m.Source, &m.Confidence, &locked, &m.ClassifiedAt, &tagsCSV)
 	if err == sql.ErrNoRows {
 		return AIMeta{}, false, nil
@@ -583,7 +710,7 @@ func (s *Store) CompleteAIJob(ctx context.Context, jobID int64, status, lastErr 
 // AIQueueStats returns counts per job status.
 func (s *Store) AIQueueStats(ctx context.Context) AIQueueStats {
 	var st AIQueueStats
-	rows, err := s.db.QueryContext(ctx, `SELECT status, COUNT(*) FROM ai_jobs GROUP BY status`)
+	rows, err := s.readDB.QueryContext(ctx, `SELECT status, COUNT(*) FROM ai_jobs GROUP BY status`)
 	if err != nil {
 		return st
 	}
@@ -638,16 +765,83 @@ func (s *Store) PruneStale(ctx context.Context, hostID, root string, scanStart i
 	return err
 }
 
+// ListFileFingerprints returns existing size/mtime/is_dir metadata for all indexed paths under root.
+// Used by the indexer for diff-based incremental scans that avoid rewriting unchanged rows.
+func (s *Store) ListFileFingerprints(ctx context.Context, hostID, root string) (map[string]FileFingerprint, error) {
+	clean := filepath.Clean(root)
+	prefix := strings.TrimRight(clean, "/") + "/%"
+	rows, err := s.readDB.QueryContext(ctx, `
+		SELECT path, size, mtime_ns, is_dir
+		FROM files
+		WHERE host_id = ? AND (path = ? OR path LIKE ?)
+	`, hostID, clean, prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[string]FileFingerprint)
+	for rows.Next() {
+		var p string
+		var fp FileFingerprint
+		var isDir int
+		if err := rows.Scan(&p, &fp.Size, &fp.ModTimeNs, &isDir); err != nil {
+			return nil, err
+		}
+		fp.IsDir = isDir == 1
+		out[p] = fp
+	}
+	return out, rows.Err()
+}
+
+// DeletePathsBatch removes a list of exact file/directory paths in batched transactions.
+func (s *Store) DeletePathsBatch(ctx context.Context, hostID string, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	const batchSize = 500
+	for start := 0; start < len(paths); start += batchSize {
+		end := min(start+batchSize, len(paths))
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		delFile, err := tx.PrepareContext(ctx, `DELETE FROM files WHERE host_id = ? AND path = ?`)
+		if err != nil {
+			tx.Rollback()
+			return err
+		}
+		delFTS, err := tx.PrepareContext(ctx, `DELETE FROM content_fts WHERE host_id = ? AND path = ?`)
+		if err != nil {
+			delFile.Close()
+			tx.Rollback()
+			return err
+		}
+		for _, p := range paths[start:end] {
+			if _, err := delFile.ExecContext(ctx, hostID, p); err != nil {
+				delFile.Close()
+				delFTS.Close()
+				tx.Rollback()
+				return err
+			}
+			_, _ = delFTS.ExecContext(ctx, hostID, p)
+		}
+		delFile.Close()
+		delFTS.Close()
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // LoadAllPaths loads all indexed files for building the fast in-memory fuzzy search index.
 func (s *Store) LoadAllPaths(ctx context.Context) ([]FileRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type, f.content_hash,
-		       COALESCE(m.category_id, ''), COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
-		       COALESCE(GROUP_CONCAT(t.tag, ','), '')
+		       f.category_id, COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0)
 		FROM files f
 		LEFT JOIN file_ai_meta m ON m.file_id = f.id
-		LEFT JOIN file_tags t ON t.file_id = f.id
-		GROUP BY f.id
 	`)
 	if err != nil {
 		return nil, err
@@ -655,22 +849,38 @@ func (s *Store) LoadAllPaths(ctx context.Context) ([]FileRecord, error) {
 	defer rows.Close()
 
 	var out []FileRecord
+	idToIdx := make(map[int64]int)
 	for rows.Next() {
 		var r FileRecord
 		var isDir, isLocked int
-		var tagsCSV string
 		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.MimeType, &r.ContentHash,
-			&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV); err != nil {
+			&r.CategoryID, &r.Summary, &r.AISource, &isLocked); err != nil {
 			return nil, err
 		}
 		r.IsDir = isDir == 1
 		r.IsLocked = isLocked == 1
-		if tagsCSV != "" {
-			r.Tags = strings.Split(tagsCSV, ",")
-		}
+		idToIdx[r.ID] = len(out)
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	tagRows, err := s.readDB.QueryContext(ctx, `SELECT file_id, tag FROM file_tags`)
+	if err != nil {
+		return out, nil
+	}
+	defer tagRows.Close()
+	for tagRows.Next() {
+		var fid int64
+		var tag string
+		if err := tagRows.Scan(&fid, &tag); err == nil {
+			if idx, ok := idToIdx[fid]; ok {
+				out[idx].Tags = append(out[idx].Tags, tag)
+			}
+		}
+	}
+	return out, tagRows.Err()
 }
 
 // ListFilesUnderPrefix returns non-directory files under a root directory for content extraction / classification.
@@ -680,15 +890,13 @@ func (s *Store) ListFilesUnderPrefix(ctx context.Context, hostID, rootDir string
 	}
 	clean := strings.TrimRight(filepath.Clean(rootDir), "/")
 	prefix := clean + "/%"
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type, f.content_hash,
-		       COALESCE(m.category_id, ''), COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
-		       COALESCE(GROUP_CONCAT(t.tag, ','), '')
+		       f.category_id, COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
+		       COALESCE((SELECT GROUP_CONCAT(t.tag, ',') FROM file_tags t WHERE t.file_id = f.id), '')
 		FROM files f
 		LEFT JOIN file_ai_meta m ON m.file_id = f.id
-		LEFT JOIN file_tags t ON t.file_id = f.id
 		WHERE f.host_id = ? AND f.is_dir = 0 AND f.path LIKE ?
-		GROUP BY f.id
 		ORDER BY f.mtime_ns DESC
 		LIMIT ?
 	`, hostID, prefix, limit)
@@ -741,7 +949,7 @@ func (s *Store) RecordVisit(ctx context.Context, hostID, path string) error {
 
 // LoadFrecency returns a map of "hostID\x00path" -> decayed frecency score.
 func (s *Store) LoadFrecency(ctx context.Context) (map[string]float64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT host_id, path, score, last_visit_at FROM frecency`)
+	rows, err := s.readDB.QueryContext(ctx, `SELECT host_id, path, score, last_visit_at FROM frecency`)
 	if err != nil {
 		return nil, err
 	}
@@ -764,7 +972,7 @@ func (s *Store) LoadFrecency(ctx context.Context) (map[string]float64, error) {
 
 // ListCategories returns all categories with live file counts.
 func (s *Store) ListCategories(ctx context.Context) ([]Category, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT c.id, c.name, c.icon, c.is_builtin, c.sort_order, COUNT(m.file_id)
 		FROM categories c
 		LEFT JOIN file_ai_meta m ON m.category_id = c.id
@@ -789,36 +997,91 @@ func (s *Store) ListCategories(ctx context.Context) ([]Category, error) {
 	return out, rows.Err()
 }
 
-// FilesByCategory returns files assigned to a given category ID.
+// FilesByCategory returns files assigned to a given category ID, newest first.
 func (s *Store) FilesByCategory(ctx context.Context, categoryID string, limit int) ([]FileRecord, error) {
 	if limit <= 0 {
 		limit = 500
 	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type, f.content_hash,
-		       COALESCE(m.category_id, ''), COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
-		       COALESCE(GROUP_CONCAT(t.tag, ','), '')
-		FROM files f
-		INNER JOIN file_ai_meta m ON m.file_id = f.id
-		LEFT JOIN file_tags t ON t.file_id = f.id
-		WHERE m.category_id = ?
-		GROUP BY f.id
-		ORDER BY f.mtime_ns DESC
-		LIMIT ?
-	`, categoryID, limit)
+	res, err := s.FilesByCategoryPage(ctx, CategoryPageOptions{
+		CategoryID: categoryID,
+		SortBy:     CategorySortModified,
+		SortDesc:   true,
+		Offset:     0,
+		Limit:      limit,
+	})
 	if err != nil {
 		return nil, err
 	}
+	return res.Records, nil
+}
+
+// FilesByCategoryPage returns a single indexed page of files in a category,
+// avoiding full-category joins, GROUP BY temp B-trees, and full sorts.
+func (s *Store) FilesByCategoryPage(ctx context.Context, opts CategoryPageOptions) (CategoryPageResult, error) {
+	limit := opts.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	offset := opts.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	var orderClause string
+	switch opts.SortBy {
+	case CategorySortSize:
+		if opts.SortDesc {
+			orderClause = `f.size DESC, f.id DESC`
+		} else {
+			orderClause = `f.size ASC, f.id ASC`
+		}
+	case CategorySortModified:
+		if opts.SortDesc {
+			orderClause = `f.mtime_ns DESC, f.id DESC`
+		} else {
+			orderClause = `f.mtime_ns ASC, f.id ASC`
+		}
+	default:
+		if opts.SortDesc {
+			orderClause = `f.name COLLATE NOCASE DESC, f.id DESC`
+		} else {
+			orderClause = `f.name COLLATE NOCASE ASC, f.id ASC`
+		}
+	}
+
+	whereClause := `f.category_id != '' AND f.category_id = ?`
+	args := []any{opts.CategoryID}
+	if q := strings.TrimSpace(opts.Filter); q != "" {
+		whereClause += ` AND f.name LIKE ? ESCAPE '\'`
+		args = append(args, "%"+escapeLikePattern(q)+"%")
+	}
+	args = append(args, limit+1, offset)
+
+	query := fmt.Sprintf(`
+		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type, f.content_hash,
+		       f.category_id, COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
+		       COALESCE((SELECT GROUP_CONCAT(t.tag, ',') FROM file_tags t WHERE t.file_id = f.id), '')
+		FROM files f
+		LEFT JOIN file_ai_meta m ON m.file_id = f.id
+		WHERE %s
+		ORDER BY %s
+		LIMIT ? OFFSET ?
+	`, whereClause, orderClause)
+
+	rows, err := s.readDB.QueryContext(ctx, query, args...)
+	if err != nil {
+		return CategoryPageResult{}, err
+	}
 	defer rows.Close()
 
-	var out []FileRecord
+	out := make([]FileRecord, 0, min(limit, 128))
 	for rows.Next() {
 		var r FileRecord
 		var isDir, isLocked int
 		var tagsCSV string
 		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.MimeType, &r.ContentHash,
 			&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV); err != nil {
-			return nil, err
+			return CategoryPageResult{}, err
 		}
 		r.IsDir = isDir == 1
 		r.IsLocked = isLocked == 1
@@ -827,7 +1090,23 @@ func (s *Store) FilesByCategory(ctx context.Context, categoryID string, limit in
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return CategoryPageResult{}, err
+	}
+
+	hasMore := len(out) > limit
+	if hasMore {
+		out = out[:limit]
+	}
+	return CategoryPageResult{
+		Records: out,
+		HasMore: hasMore,
+	}, nil
+}
+
+func escapeLikePattern(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(s)
 }
 
 // UpsertContentFTS updates the full-text index entry for a file.
@@ -855,7 +1134,7 @@ func (s *Store) SearchContent(ctx context.Context, query string, limit int) ([]C
 	if q == "" {
 		return nil, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT host_id, path, title, snippet(content_fts, 3, '[', ']', '...', 12), bm25(content_fts)
 		FROM content_fts
 		WHERE content_fts MATCH ?
@@ -910,7 +1189,7 @@ func (s *Store) UpsertHost(ctx context.Context, h HostRecord) error {
 
 // ListHosts returns all persisted remote hosts.
 func (s *Store) ListHosts(ctx context.Context) ([]HostRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, kind, endpoint, fingerprint, last_seen_at, config_json FROM hosts ORDER BY name ASC`)
+	rows, err := s.readDB.QueryContext(ctx, `SELECT id, name, kind, endpoint, fingerprint, last_seen_at, config_json FROM hosts ORDER BY name ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -1010,8 +1289,13 @@ func (s *Store) ReplaceHostSnapshot(ctx context.Context, hostID string, records 
 // TotalFiles returns the count of indexed entries for a host.
 func (s *Store) TotalFiles(ctx context.Context, hostID string) int {
 	var n int
-	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM files WHERE host_id = ?`, hostID).Scan(&n)
+	_ = s.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM files WHERE host_id = ?`, hostID).Scan(&n)
 	return n
+}
+
+// RuleClassify returns the deterministic rule-based category ID and tag for a filename/extension.
+func RuleClassify(name, ext string) (categoryID, tag string) {
+	return classifyByRule(name, ext)
 }
 
 // classifyByRule is the zero-cost deterministic pre-classifier used during indexing.

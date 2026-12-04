@@ -24,13 +24,17 @@ type Status struct {
 
 // Indexer maintains the base-layer path & metadata index and real-time fsnotify watcher.
 type Indexer struct {
-	store      *store.Store
-	roots      []string
-	ignoreSet  map[string]struct{}
-	onUpdated  func()
-	mu         sync.RWMutex
-	status     Status
-	maxWatches int
+	store           *store.Store
+	roots           []string
+	ignoreSet       map[string]struct{}
+	ignorePrefixes  []string
+	onUpdated       func()
+	onStatusChanged func()
+	onDelta         func(upserts []store.FileRecord, deletedPaths []string)
+	mu              sync.RWMutex
+	status          Status
+	maxWatches      int
+	scannedOnce     bool
 }
 
 func New(st *store.Store, roots []string, ignoreNames []string, onUpdated func()) *Indexer {
@@ -47,6 +51,36 @@ func New(st *store.Store, roots []string, ignoreNames []string, onUpdated func()
 	}
 }
 
+// SetIgnorePrefixes registers absolute directory prefixes (such as Sonar's own DB directory)
+// that are skipped during both scanning and fsnotify watching.
+func (idx *Indexer) SetIgnorePrefixes(prefixes ...string) {
+	cleaned := make([]string, 0, len(prefixes))
+	for _, p := range prefixes {
+		if p = strings.TrimSpace(p); p != "" {
+			cleaned = append(cleaned, filepath.Clean(p))
+		}
+	}
+	idx.mu.Lock()
+	idx.ignorePrefixes = cleaned
+	idx.mu.Unlock()
+}
+
+// SetOnStatusChanged registers a lightweight callback fired when Indexing starts/finishes
+// without triggering a full search index reload.
+func (idx *Indexer) SetOnStatusChanged(fn func()) {
+	idx.mu.Lock()
+	idx.onStatusChanged = fn
+	idx.mu.Unlock()
+}
+
+// SetOnDelta registers an incremental callback fired when the fsnotify watcher flushes
+// small batches of file upserts/deletions, avoiding a full SQLite reload.
+func (idx *Indexer) SetOnDelta(fn func(upserts []store.FileRecord, deletedPaths []string)) {
+	idx.mu.Lock()
+	idx.onDelta = fn
+	idx.mu.Unlock()
+}
+
 func (idx *Indexer) Status() Status {
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
@@ -60,29 +94,72 @@ func (idx *Indexer) shouldIgnore(name string) bool {
 	return false
 }
 
+func (idx *Indexer) shouldIgnorePath(fullPath, name string) bool {
+	if idx.shouldIgnore(name) {
+		return true
+	}
+	idx.mu.RLock()
+	prefixes := idx.ignorePrefixes
+	idx.mu.RUnlock()
+	if len(prefixes) == 0 {
+		return false
+	}
+	clean := filepath.Clean(fullPath)
+	for _, pref := range prefixes {
+		if clean == pref || strings.HasPrefix(clean, pref+string(os.PathSeparator)) {
+			return true
+		}
+	}
+	return false
+}
+
 // Run performs an initial baseline scan and then listens for incremental filesystem events.
 func (idx *Indexer) Run(ctx context.Context) {
 	idx.ScanAll(ctx)
+	idx.Watch(ctx)
+}
+
+// Watch listens for incremental filesystem events under the configured roots.
+func (idx *Indexer) Watch(ctx context.Context) {
 	idx.watch(ctx)
 }
 
-// ScanAll scans all configured roots concurrently in batched SQLite transactions.
+// ScanAll incrementally scans all configured roots, skipping unchanged files and only
+// writing added/modified rows or removing deleted paths in batched SQLite transactions.
 func (idx *Indexer) ScanAll(ctx context.Context) {
 	idx.mu.Lock()
+	if idx.status.Indexing {
+		idx.mu.Unlock()
+		return
+	}
 	idx.status.Indexing = true
+	hadInitial := idx.scannedOnce
 	idx.mu.Unlock()
-	idx.notify()
+	idx.notifyStatus()
 
 	scanStart := time.Now().Unix()
 	const batchSize = 512
 	batch := make([]store.FileRecord, 0, batchSize)
+	upsertedCount := 0
+	deletedCount := 0
+	batchesFlushed := 0
 
 	flush := func() {
 		if len(batch) == 0 {
 			return
 		}
-		_ = idx.store.UpsertFiles(ctx, batch)
+		if err := idx.store.UpsertFiles(ctx, batch); err == nil {
+			upsertedCount += len(batch)
+		}
 		batch = batch[:0]
+		batchesFlushed++
+		// Yield briefly between write batches on large scans to keep desktop UI & SSD responsive.
+		if batchesFlushed > 1 {
+			select {
+			case <-ctx.Done():
+			case <-time.After(2 * time.Millisecond):
+			}
+		}
 	}
 
 	for _, root := range idx.roots {
@@ -90,6 +167,8 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 			continue
 		}
 		cleanRoot := filepath.Clean(root)
+		existing, fpErr := idx.store.ListFileFingerprints(ctx, string(provider.LocalHostID), cleanRoot)
+
 		_ = filepath.WalkDir(cleanRoot, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return nil
@@ -98,7 +177,7 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 				return ctx.Err()
 			}
 			name := d.Name()
-			if path != cleanRoot && idx.shouldIgnore(name) {
+			if path != cleanRoot && idx.shouldIgnorePath(path, name) {
 				if d.IsDir() {
 					return filepath.SkipDir
 				}
@@ -108,8 +187,21 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 			if err != nil {
 				return nil
 			}
+			isDir := d.IsDir()
+			size := info.Size()
+			mtimeNs := info.ModTime().UnixNano()
+
+			if fpErr == nil && existing != nil {
+				if fp, ok := existing[path]; ok {
+					delete(existing, path)
+					if fp.Size == size && fp.ModTimeNs == mtimeNs && fp.IsDir == isDir {
+						return nil // unchanged: skip SQLite write completely
+					}
+				}
+			}
+
 			ext := ""
-			if !d.IsDir() {
+			if !isDir {
 				ext = strings.ToLower(filepath.Ext(name))
 			}
 			batch = append(batch, store.FileRecord{
@@ -118,9 +210,9 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 				ParentPath: filepath.Dir(path),
 				Name:       name,
 				Ext:        ext,
-				IsDir:      d.IsDir(),
-				Size:       info.Size(),
-				ModTimeNs:  info.ModTime().UnixNano(),
+				IsDir:      isDir,
+				Size:       size,
+				ModTimeNs:  mtimeNs,
 				IndexedAt:  scanStart,
 			})
 			if len(batch) >= batchSize {
@@ -130,7 +222,17 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 		})
 		flush()
 		if ctx.Err() == nil {
-			_ = idx.store.PruneStale(ctx, string(provider.LocalHostID), cleanRoot, scanStart)
+			if fpErr == nil && len(existing) > 0 {
+				stale := make([]string, 0, len(existing))
+				for p := range existing {
+					stale = append(stale, p)
+				}
+				if err := idx.store.DeletePathsBatch(ctx, string(provider.LocalHostID), stale); err == nil {
+					deletedCount += len(stale)
+				}
+			} else if fpErr != nil {
+				_ = idx.store.PruneStale(ctx, string(provider.LocalHostID), cleanRoot, scanStart)
+			}
 		}
 	}
 
@@ -139,8 +241,12 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 	idx.status.Indexing = false
 	idx.status.Indexed = total
 	idx.status.LastScanAt = time.Now()
+	idx.scannedOnce = true
 	idx.mu.Unlock()
-	idx.notify()
+	idx.notifyStatus()
+	if upsertedCount > 0 || deletedCount > 0 || !hadInitial {
+		idx.notify()
+	}
 }
 
 func (idx *Indexer) watch(ctx context.Context) {
@@ -160,7 +266,7 @@ func (idx *Indexer) watch(ctx context.Context) {
 			if err != nil || !d.IsDir() {
 				return nil
 			}
-			if path != cleanRoot && idx.shouldIgnore(d.Name()) {
+			if path != cleanRoot && idx.shouldIgnorePath(path, d.Name()) {
 				return filepath.SkipDir
 			}
 			if watched >= idx.maxWatches {
@@ -184,7 +290,7 @@ func (idx *Indexer) watch(ctx context.Context) {
 
 	pendingUpserts := make(map[string]struct{})
 	pendingDeletes := make(map[string]struct{})
-	ticker := time.NewTicker(250 * time.Millisecond)
+	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 
 	flushPending := func() {
@@ -195,13 +301,13 @@ func (idx *Indexer) watch(ctx context.Context) {
 		var upserts []store.FileRecord
 		for p := range pendingUpserts {
 			delete(pendingUpserts, p)
+			name := filepath.Base(p)
+			if idx.shouldIgnorePath(p, name) {
+				continue
+			}
 			info, err := os.Stat(p)
 			if err != nil {
 				pendingDeletes[p] = struct{}{}
-				continue
-			}
-			name := filepath.Base(p)
-			if idx.shouldIgnore(name) {
 				continue
 			}
 			ext := ""
@@ -227,15 +333,25 @@ func (idx *Indexer) watch(ctx context.Context) {
 		if len(upserts) > 0 {
 			_ = idx.store.UpsertFiles(ctx, upserts)
 		}
+		var deletedPaths []string
 		for p := range pendingDeletes {
 			delete(pendingDeletes, p)
+			deletedPaths = append(deletedPaths, p)
 			_ = idx.store.DeletePath(ctx, string(provider.LocalHostID), p)
+		}
+		if len(upserts) == 0 && len(deletedPaths) == 0 {
+			return
 		}
 		total := idx.store.TotalFiles(ctx, string(provider.LocalHostID))
 		idx.mu.Lock()
 		idx.status.Indexed = total
+		deltaFn := idx.onDelta
 		idx.mu.Unlock()
-		idx.notify()
+		if deltaFn != nil {
+			deltaFn(upserts, deletedPaths)
+		} else {
+			idx.notify()
+		}
 	}
 
 	for {
@@ -247,7 +363,7 @@ func (idx *Indexer) watch(ctx context.Context) {
 				return
 			}
 			name := filepath.Base(ev.Name)
-			if idx.shouldIgnore(name) {
+			if idx.shouldIgnorePath(ev.Name, name) {
 				continue
 			}
 			if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
@@ -269,5 +385,14 @@ func (idx *Indexer) watch(ctx context.Context) {
 func (idx *Indexer) notify() {
 	if idx.onUpdated != nil {
 		idx.onUpdated()
+	}
+}
+
+func (idx *Indexer) notifyStatus() {
+	idx.mu.RLock()
+	fn := idx.onStatusChanged
+	idx.mu.RUnlock()
+	if fn != nil {
+		fn()
 	}
 }

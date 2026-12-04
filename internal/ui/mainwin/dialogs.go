@@ -384,8 +384,11 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 				sel := i == a.quickSelected
 				row := ui.Row(c).FillWidth().Height(36).PaddingX(10).Gap(8).
 					AlignItems(ui.Center).Radius(7).Cursor(ui.CursorPointer)
+				hovered := row.Hovered()
 				if sel {
 					row.Background(p.BgActive)
+				} else if hovered {
+					row.Background(p.BgHover)
 				}
 				row.Children(func() {
 					ic := theme.IconFile
@@ -393,7 +396,7 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 						ic = theme.IconFolder
 					}
 					icCol := p.TextSecondary
-					if sel {
+					if sel || hovered {
 						icCol = p.TextPrimary
 					}
 					ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
@@ -469,13 +472,23 @@ func buildMatchSpans(displayPath string, matchIndices []int, p theme.Palette) []
 
 func (a *App) modePill(c *ui.Context, label string, active bool, prefix string) {
 	p := a.palette
-	bg := p.BgInput
-	fg := p.TextMuted
+	b := ui.Box(c).Padding(2, 6).Radius(5).Cursor(ui.CursorPointer)
+	targetBg := p.BgInput
+	targetBorder := p.BorderDefault
+	targetFg := p.TextMuted
 	if active {
-		bg = p.BgActive
-		fg = p.TextPrimary
+		targetBg = p.BgActive
+		targetBorder = p.BorderStrong
+		targetFg = p.TextPrimary
+	} else if b.Hovered() {
+		targetBg = p.BgHover
+		targetBorder = p.BorderStrong
+		targetFg = p.TextPrimary
 	}
-	b := ui.Box(c).Padding(2, 6).Radius(5).Background(bg).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).Children(func() {
+	bg := b.AnimateColor("bg", targetBg, hoverColorAnim)
+	border := b.AnimateColor("border", targetBorder, hoverColorAnim)
+	fg := b.AnimateColor("fg", targetFg, hoverColorAnim)
+	b.Background(bg).Border(1, border).Children(func() {
 		ui.Text(c, label).FontSize(11).TextColor(fg)
 	})
 	if b.Clicked() {

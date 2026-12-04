@@ -305,3 +305,125 @@ func TestMotionRespectsSystemReduceMotion(t *testing.T) {
 		t.Fatalf("expected all animations to settle under ReduceMotion")
 	}
 }
+
+func TestSidebarAndEntryHoverStyles(t *testing.T) {
+	app, tt, tmp := newMotionTestApp(t)
+	subDir := filepath.Join(tmp, "docs")
+	_ = os.MkdirAll(subDir, 0o755)
+	_ = os.WriteFile(filepath.Join(subDir, "guide.md"), []byte("# Guide\n"), 0o644)
+	app.loadTab(app.curTab())
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	// Park pointer in neutral corner first.
+	tt.Move(0, 0)
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	restImg := cloneImage(tt.Image())
+
+	// 1. Sidebar item hover (100ms smooth color transition).
+	favRect, ok := tt.Find("Home")
+	if !ok {
+		t.Fatalf("expected sidebar 'Home' item to be rendered")
+	}
+	tt.Move(favRect.X+favRect.W/2, favRect.Y+favRect.H/2)
+	tt.Frame()
+	if !tt.FramePending() {
+		t.Fatalf("expected sidebar item hover to run 100ms color transition")
+	}
+	tt.Advance(180 * time.Millisecond)
+	favHoverImg := cloneImage(tt.Image())
+	if imagesEqual(restImg, favHoverImg) {
+		t.Fatalf("expected sidebar item hover to visually highlight row")
+	}
+	tt.Move(0, 0)
+	tt.Frame()
+	tt.Advance(180 * time.Millisecond)
+	if !imagesEqual(restImg, tt.Image()) {
+		t.Fatalf("expected sidebar item hover to restore resting appearance on leave")
+	}
+
+	// 2. List view unselected file row hover (0ms instant, no trailing animation).
+	betaRect, ok := tt.Find("beta.go")
+	if !ok {
+		t.Fatalf("expected 'beta.go' in list view")
+	}
+	tt.Move(betaRect.X+betaRect.W/2, betaRect.Y+betaRect.H/2)
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatalf("expected list row hover to be instant (0ms) with no trailing animation")
+	}
+	listHoverImg := cloneImage(tt.Image())
+	if imagesEqual(restImg, listHoverImg) {
+		t.Fatalf("expected list row hover to visually change unselected row")
+	}
+	tt.Move(0, 0)
+	tt.Frame()
+	if !imagesEqual(restImg, tt.Image()) {
+		t.Fatalf("expected list row hover to clear immediately on pointer leave")
+	}
+
+	// 3. Tree view unselected row hover (0ms instant).
+	app.SetViewMode(ViewTree)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	treeRestImg := cloneImage(tt.Image())
+	betaTreeRect, ok := tt.Find("beta.go")
+	if !ok {
+		t.Fatalf("expected 'beta.go' in tree view")
+	}
+	tt.Move(betaTreeRect.X+betaTreeRect.W/2, betaTreeRect.Y+betaTreeRect.H/2)
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatalf("expected tree row hover to be instant (0ms)")
+	}
+	if imagesEqual(treeRestImg, tt.Image()) {
+		t.Fatalf("expected tree row hover to visually change unselected row")
+	}
+	tt.Move(0, 0)
+	tt.Frame()
+
+	// 4. Grid view unselected card hover (100ms smooth transition).
+	app.SetViewMode(ViewGrid)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	gridRestImg := cloneImage(tt.Image())
+	betaGridRect, ok := tt.Find("beta.go")
+	if !ok {
+		t.Fatalf("expected 'beta.go' card in grid view")
+	}
+	tt.Move(betaGridRect.X+betaGridRect.W/2, betaGridRect.Y+betaGridRect.H/2)
+	tt.Frame()
+	if !tt.FramePending() {
+		t.Fatalf("expected grid card hover to animate over 100ms")
+	}
+	tt.Advance(180 * time.Millisecond)
+	if imagesEqual(gridRestImg, tt.Image()) {
+		t.Fatalf("expected grid card hover to visually highlight unselected card")
+	}
+	tt.Move(0, 0)
+	tt.Frame()
+	tt.Advance(180 * time.Millisecond)
+	if !imagesEqual(gridRestImg, tt.Image()) {
+		t.Fatalf("expected grid card hover to restore resting appearance cleanly")
+	}
+
+	// 5. Quick-Jump unselected hit hover (0ms instant, does not hijack keyboard selection).
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	if len(app.quickHits) >= 2 {
+		qjRestImg := cloneImage(tt.Image())
+		secondHit := app.quickHits[1]
+		if r, found := tt.Find(secondHit.DisplayPath); found {
+			tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			tt.Frame()
+			if app.quickSelected != 0 {
+				t.Fatalf("expected Quick-Jump mouse hover not to hijack keyboard selection, got %d", app.quickSelected)
+			}
+			if imagesEqual(qjRestImg, tt.Image()) {
+				t.Fatalf("expected Quick-Jump unselected row hover to show highlight")
+			}
+		}
+	}
+}

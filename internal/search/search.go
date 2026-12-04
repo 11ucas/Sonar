@@ -104,20 +104,22 @@ type memEntry struct {
 
 // Engine executes fast in-memory fuzzy path searches, FTS5 content lookups, and federated remote queries.
 type Engine struct {
-	store    *store.Store
-	reg      *provider.Registry
-	homeDir  string
-	mu       sync.RWMutex
-	entries  []memEntry
-	frecency map[string]float64
+	store     *store.Store
+	reg       *provider.Registry
+	homeDir   string
+	mu        sync.RWMutex
+	entries   []memEntry
+	pathIndex map[string]int // "hostID\x00path" -> index in entries
+	frecency  map[string]float64
 }
 
 func New(st *store.Store) *Engine {
 	home, _ := os.UserHomeDir()
 	return &Engine{
-		store:    st,
-		homeDir:  home,
-		frecency: make(map[string]float64),
+		store:     st,
+		homeDir:   home,
+		pathIndex: make(map[string]int),
+		frecency:  make(map[string]float64),
 	}
 }
 
@@ -140,33 +142,137 @@ func (e *Engine) Reload(ctx context.Context) error {
 	}
 
 	entries := make([]memEntry, 0, len(records))
+	pathIdx := make(map[string]int, len(records))
 	for _, r := range records {
-		disp := r.Path
-		if e.homeDir != "" && strings.HasPrefix(disp, e.homeDir) {
-			disp = "~" + disp[len(e.homeDir):]
-		}
-		tagsLower := strings.ToLower(strings.Join(r.Tags, " "))
-		entries = append(entries, memEntry{
-			hostID:      r.HostID,
-			path:        r.Path,
-			displayPath: disp,
-			lowerPath:   strings.ToLower(disp),
-			lowerName:   strings.ToLower(r.Name),
-			name:        r.Name,
-			isDir:       r.IsDir,
-			size:        r.Size,
-			depth:       strings.Count(disp, "/"),
-			categoryID:  strings.ToLower(r.CategoryID),
-			tags:        r.Tags,
-			tagsLower:   tagsLower,
-		})
+		me := e.buildMemEntry(r)
+		pathIdx[r.HostID+"\x00"+r.Path] = len(entries)
+		entries = append(entries, me)
 	}
 
 	e.mu.Lock()
 	e.entries = entries
+	e.pathIndex = pathIdx
 	e.frecency = frec
 	e.mu.Unlock()
 	return nil
+}
+
+func (e *Engine) buildMemEntry(r store.FileRecord) memEntry {
+	disp := r.Path
+	if e.homeDir != "" && strings.HasPrefix(disp, e.homeDir) {
+		disp = "~" + disp[len(e.homeDir):]
+	}
+	catID := r.CategoryID
+	tags := r.Tags
+	if !r.IsDir && catID == "" {
+		if rc, rt := store.RuleClassify(r.Name, r.Ext); rc != "" {
+			catID = rc
+			if len(tags) == 0 && rt != "" {
+				tags = []string{rt}
+			}
+		}
+	}
+	return memEntry{
+		hostID:      r.HostID,
+		path:        r.Path,
+		displayPath: disp,
+		lowerPath:   strings.ToLower(disp),
+		lowerName:   strings.ToLower(r.Name),
+		name:        r.Name,
+		isDir:       r.IsDir,
+		size:        r.Size,
+		depth:       strings.Count(disp, "/"),
+		categoryID:  strings.ToLower(catID),
+		tags:        tags,
+		tagsLower:   strings.ToLower(strings.Join(tags, " ")),
+	}
+}
+
+// ApplyDelta incrementally applies filesystem upserts and deletions to the in-memory
+// search index in O(K) without reloading all paths from SQLite.
+func (e *Engine) ApplyDelta(hostID string, upserts []store.FileRecord, deletedPaths []string) {
+	if len(upserts) == 0 && len(deletedPaths) == 0 {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.pathIndex == nil {
+		e.pathIndex = make(map[string]int, len(e.entries))
+		for i, ent := range e.entries {
+			e.pathIndex[ent.hostID+"\x00"+ent.path] = i
+		}
+	}
+
+	for _, r := range upserts {
+		if r.HostID == "" {
+			r.HostID = hostID
+		}
+		key := r.HostID + "\x00" + r.Path
+		me := e.buildMemEntry(r)
+		if idx, ok := e.pathIndex[key]; ok {
+			// Preserve existing AI category/tags when watcher only observed a file stat update.
+			if r.CategoryID == "" && e.entries[idx].categoryID != "" {
+				me.categoryID = e.entries[idx].categoryID
+				me.tags = e.entries[idx].tags
+				me.tagsLower = e.entries[idx].tagsLower
+			}
+			e.entries[idx] = me
+		} else {
+			e.pathIndex[key] = len(e.entries)
+			e.entries = append(e.entries, me)
+		}
+	}
+
+	if len(deletedPaths) > 0 {
+		var dirPrefixes []string
+		for _, p := range deletedPaths {
+			key := hostID + "\x00" + p
+			if idx, ok := e.pathIndex[key]; ok {
+				wasDir := e.entries[idx].isDir
+				delete(e.pathIndex, key)
+				last := len(e.entries) - 1
+				if idx != last {
+					moved := e.entries[last]
+					e.entries[idx] = moved
+					e.pathIndex[moved.hostID+"\x00"+moved.path] = idx
+				}
+				e.entries = e.entries[:last]
+				if wasDir {
+					dirPrefixes = append(dirPrefixes, strings.TrimRight(p, "/")+"/")
+				}
+			} else {
+				dirPrefixes = append(dirPrefixes, strings.TrimRight(p, "/")+"/")
+			}
+		}
+		if len(dirPrefixes) > 0 {
+			for i := len(e.entries) - 1; i >= 0; i-- {
+				ent := e.entries[i]
+				if ent.hostID != hostID {
+					continue
+				}
+				matched := false
+				for _, pref := range dirPrefixes {
+					if strings.HasPrefix(ent.path, pref) {
+						matched = true
+						break
+					}
+				}
+				if !matched {
+					continue
+				}
+				key := ent.hostID + "\x00" + ent.path
+				delete(e.pathIndex, key)
+				last := len(e.entries) - 1
+				if i != last {
+					moved := e.entries[last]
+					e.entries[i] = moved
+					e.pathIndex[moved.hostID+"\x00"+moved.path] = i
+				}
+				e.entries = e.entries[:last]
+			}
+		}
+	}
 }
 
 // RecordVisit persists a frecency bump and updates the in-memory cache immediately.
@@ -176,6 +282,19 @@ func (e *Engine) RecordVisit(ctx context.Context, hostID provider.HostID, path s
 	e.mu.Lock()
 	e.frecency[key] = e.frecency[key] + 1.0
 	e.mu.Unlock()
+}
+
+// RecordVisitAsync updates the in-memory frecency cache immediately and persists to SQLite off the UI thread.
+func (e *Engine) RecordVisitAsync(hostID provider.HostID, path string) {
+	key := string(hostID) + "\x00" + path
+	e.mu.Lock()
+	e.frecency[key] = e.frecency[key] + 1.0
+	e.mu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = e.store.RecordVisit(ctx, string(hostID), path)
+	}()
 }
 
 // Search executes a query across local index, offline snapshots, and (for @host/@all) live federated remote daemons.

@@ -61,12 +61,21 @@ type DragPayload struct {
 	Paths  []string
 }
 
+const categoryPageSize = 100
+
 type Tab struct {
-	HostID       provider.HostID
-	Dir          string
-	CategoryID   string // non-empty when viewing an AI smart category
-	CategoryLbl  string
-	Entries      []provider.Entry
+	HostID              provider.HostID
+	Dir                 string
+	CategoryID          string // non-empty when viewing an AI smart category
+	CategoryLbl         string
+	CategoryGen         uint64
+	CategoryTotal       int
+	CategoryHasMore     bool
+	CategoryLoading     bool
+	CategoryLoadingMore bool
+	categoryCancel      context.CancelFunc
+	categoryFilterTimer *time.Timer
+	Entries             []provider.Entry
 	Filtered     []provider.Entry
 	SelectedIdx  int
 	AnchorIdx    int
@@ -240,6 +249,7 @@ type App struct {
 	openWindowFn      func(hostID provider.HostID, startDir string)
 	onPrefsChanged    func()
 	unsubIndexSync    func()
+	unsubIndexStatus  func()
 	unsubPreviewSaved func()
 	unsubTheme        func()
 	unsubUpdater      func()
@@ -247,8 +257,9 @@ type App struct {
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
 	dirWatcher *index.DirWatcher
 
-	// Optional hook used in tests to control async Tree Mode directory loading
-	treeLoadAsyncFn func(fn func())
+	// Optional hooks used in tests to control async Tree Mode / AI Category loading
+	treeLoadAsyncFn     func(fn func())
+	categoryLoadAsyncFn func(fn func())
 
 	// Inline status bar feedback
 	statusNote string
@@ -694,14 +705,30 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		a.unsubIndexSync()
 	}
 	a.unsubIndexSync = a.eng.AddOnIndexSync(func() {
+		if a.win == nil {
+			return
+		}
+		// Fetch updated category counts off the UI thread before updating window state.
+		cats, err := a.eng.Store.ListCategories(context.Background())
 		if a.win != nil {
 			a.win.Update(func() {
-				a.refreshCategories()
+				if err == nil {
+					a.cats = cats
+					a.syncOpenCategoryTotals()
+				}
 				a.refreshLiveLocalTabs()
 				if a.quickOpen {
 					a.runQuickSearch()
 				}
 			})
+		}
+	})
+	if a.unsubIndexStatus != nil {
+		a.unsubIndexStatus()
+	}
+	a.unsubIndexStatus = a.eng.AddOnIndexStatus(func() {
+		if a.win != nil {
+			a.win.Invalidate()
 		}
 	})
 	if a.unsubPreviewSaved != nil {
@@ -772,6 +799,15 @@ func (a *App) Close() {
 	if a.unsubIndexSync != nil {
 		a.unsubIndexSync()
 		a.unsubIndexSync = nil
+	}
+	if a.unsubIndexStatus != nil {
+		a.unsubIndexStatus()
+		a.unsubIndexStatus = nil
+	}
+	for _, tab := range a.tabs {
+		if tab != nil {
+			tab.resetCategoryLoading()
+		}
 	}
 	if a.unsubPreviewSaved != nil {
 		a.unsubPreviewSaved()
@@ -895,7 +931,252 @@ func (a *App) refreshCategories() {
 	cats, err := a.eng.Store.ListCategories(context.Background())
 	if err == nil {
 		a.cats = cats
+		a.syncOpenCategoryTotals()
 	}
+}
+
+func (a *App) syncOpenCategoryTotals() {
+	for _, tab := range a.tabs {
+		if tab != nil && tab.CategoryID != "" && strings.TrimSpace(tab.FilterText) == "" {
+			if cnt := a.categoryTotalCount(tab.CategoryID); cnt > 0 {
+				tab.CategoryTotal = cnt
+			}
+		}
+	}
+}
+
+func (a *App) categoryTotalCount(catID string) int {
+	for _, c := range a.cats {
+		if c.ID == catID {
+			return c.Count
+		}
+	}
+	return 0
+}
+
+func (a *App) categorySortField() store.CategorySort {
+	switch a.sortField {
+	case SortSize:
+		return store.CategorySortSize
+	case SortModified:
+		return store.CategorySortModified
+	default:
+		return store.CategorySortName
+	}
+}
+
+func (t *Tab) resetCategoryLoading() {
+	if t == nil {
+		return
+	}
+	t.CategoryGen++
+	if t.categoryCancel != nil {
+		t.categoryCancel()
+		t.categoryCancel = nil
+	}
+	if t.categoryFilterTimer != nil {
+		t.categoryFilterTimer.Stop()
+		t.categoryFilterTimer = nil
+	}
+	t.CategoryLoading = false
+	t.CategoryLoadingMore = false
+	t.CategoryHasMore = false
+	t.CategoryTotal = 0
+}
+
+func entriesFromStoreRecords(recs []store.FileRecord) []provider.Entry {
+	entries := make([]provider.Entry, 0, len(recs))
+	for _, r := range recs {
+		entries = append(entries, provider.Entry{
+			HostID:   provider.HostID(r.HostID),
+			Path:     r.Path,
+			Name:     r.Name,
+			Ext:      r.Ext,
+			IsDir:    r.IsDir,
+			Size:     r.Size,
+			ModTime:  time.Unix(0, r.ModTimeNs),
+			MimeType: r.MimeType,
+			Category: r.CategoryID,
+			Tags:     r.Tags,
+		})
+	}
+	return entries
+}
+
+func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
+	if t == nil || t.CategoryID == "" {
+		return
+	}
+	if appendPage {
+		if t.CategoryLoading || t.CategoryLoadingMore || !t.CategoryHasMore {
+			return
+		}
+		t.CategoryLoadingMore = true
+	} else {
+		if t.categoryCancel != nil {
+			t.categoryCancel()
+			t.categoryCancel = nil
+		}
+		if t.categoryFilterTimer != nil {
+			t.categoryFilterTimer.Stop()
+			t.categoryFilterTimer = nil
+		}
+		t.CategoryGen++
+		t.CategoryLoading = true
+		t.CategoryLoadingMore = false
+		t.CategoryHasMore = false
+		t.CategoryTotal = a.categoryTotalCount(t.CategoryID)
+		t.ErrMsg = ""
+		if resetScroll {
+			t.Entries = nil
+			t.Filtered = nil
+			t.TreeRows = nil
+			t.SelectedIdx = 0
+			t.AnchorIdx = 0
+			t.clearSelection()
+			t.ListState = ui.ListState{}
+			t.GridState = ui.GridState{}
+		}
+	}
+
+	gen := t.CategoryGen
+	catID := t.CategoryID
+	offset := 0
+	if appendPage {
+		offset = len(t.Entries)
+	}
+	opts := store.CategoryPageOptions{
+		CategoryID: catID,
+		Filter:     strings.TrimSpace(t.FilterText),
+		SortBy:     a.categorySortField(),
+		SortDesc:   a.sortDesc,
+		Offset:     offset,
+		Limit:      categoryPageSize,
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	if !appendPage {
+		t.categoryCancel = cancel
+	}
+
+	applyResult := func(res store.CategoryPageResult, err error) {
+		cancel()
+		if t.CategoryGen != gen || t.CategoryID != catID {
+			return
+		}
+		if !appendPage {
+			t.categoryCancel = nil
+		}
+		t.CategoryLoading = false
+		t.CategoryLoadingMore = false
+		if err != nil {
+			if ctx.Err() == context.Canceled {
+				return
+			}
+			if !appendPage {
+				t.ErrMsg = err.Error()
+				t.Entries = nil
+				t.Filtered = nil
+				t.TreeRows = nil
+			} else {
+				a.statusNote = a.tf("pane.error_prefix", err.Error())
+			}
+			return
+		}
+
+		pageEntries := entriesFromStoreRecords(res.Records)
+		if appendPage {
+			if len(pageEntries) > 0 {
+				existing := make(map[string]struct{}, len(t.Entries))
+				for _, e := range t.Entries {
+					existing[string(e.HostID)+"\x00"+e.Path] = struct{}{}
+				}
+				for _, e := range pageEntries {
+					k := string(e.HostID) + "\x00" + e.Path
+					if _, dup := existing[k]; dup {
+						continue
+					}
+					existing[k] = struct{}{}
+					t.Entries = append(t.Entries, e)
+					t.Filtered = append(t.Filtered, e)
+				}
+			}
+		} else {
+			t.Entries = pageEntries
+			t.Filtered = pageEntries
+			if t.SelectedIdx >= len(t.Filtered) {
+				t.SelectedIdx = max(0, len(t.Filtered)-1)
+			}
+		}
+
+		t.CategoryHasMore = res.HasMore
+		if opts.Filter == "" {
+			if !res.HasMore {
+				t.CategoryTotal = len(t.Filtered)
+			} else if cnt := a.categoryTotalCount(catID); cnt > len(t.Filtered) {
+				t.CategoryTotal = cnt
+			} else {
+				t.CategoryTotal = len(t.Filtered)
+			}
+		}
+		if !appendPage && t == a.curTab() {
+			a.syncPreview()
+		}
+	}
+
+	if a.categoryLoadAsyncFn != nil {
+		a.categoryLoadAsyncFn(func() {
+			res, err := a.eng.Store.FilesByCategoryPage(ctx, opts)
+			applyResult(res, err)
+		})
+		return
+	}
+
+	if a.win != nil {
+		go func() {
+			res, err := a.eng.Store.FilesByCategoryPage(ctx, opts)
+			if a.win != nil {
+				a.win.Update(func() {
+					applyResult(res, err)
+				})
+			} else {
+				cancel()
+			}
+		}()
+		return
+	}
+
+	res, err := a.eng.Store.FilesByCategoryPage(ctx, opts)
+	applyResult(res, err)
+}
+
+func (a *App) loadMoreCategoryEntries(t *Tab) {
+	a.loadCategoryPage(t, true, false)
+}
+
+func (a *App) scheduleCategoryFilter(t *Tab) {
+	if t == nil || t.CategoryID == "" {
+		return
+	}
+	if t.categoryFilterTimer != nil {
+		t.categoryFilterTimer.Stop()
+		t.categoryFilterTimer = nil
+	}
+	if a.win == nil || a.categoryLoadAsyncFn != nil {
+		a.loadCategoryPage(t, false, true)
+		return
+	}
+	catID := t.CategoryID
+	gen := t.CategoryGen
+	t.categoryFilterTimer = time.AfterFunc(120*time.Millisecond, func() {
+		if a.win != nil {
+			a.win.Update(func() {
+				if t.CategoryID == catID && t.CategoryGen == gen {
+					a.loadCategoryPage(t, false, true)
+				}
+			})
+		}
+	})
 }
 
 func (a *App) loadTab(t *Tab) {
@@ -915,31 +1196,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 			t.resetTreeState()
 			a.applyAutoViewMode(t)
 		}
-		recs, err := a.eng.Store.FilesByCategory(ctx, t.CategoryID, 500)
-		if err != nil {
-			t.ErrMsg = err.Error()
-			t.Entries = nil
-			t.Filtered = nil
-			t.TreeRows = nil
-			return
-		}
-		entries := make([]provider.Entry, 0, len(recs))
-		for _, r := range recs {
-			entries = append(entries, provider.Entry{
-				HostID:   provider.HostID(r.HostID),
-				Path:     r.Path,
-				Name:     r.Name,
-				Ext:      r.Ext,
-				IsDir:    r.IsDir,
-				Size:     r.Size,
-				ModTime:  time.Unix(0, r.ModTimeNs),
-				MimeType: r.MimeType,
-				Category: r.CategoryID,
-				Tags:     r.Tags,
-			})
-		}
-		t.Entries = entries
-		a.applyFilterAndSort(t)
+		a.loadCategoryPage(t, false, resetView)
 		return
 	}
 
@@ -1012,7 +1269,12 @@ func (a *App) toggleSort(field SortField) {
 		a.sortField = field
 		a.sortDesc = field == SortModified || field == SortSize // newest/largest first by default
 	}
-	a.applyFilterAndSort(a.curTab())
+	t := a.curTab()
+	if t != nil && t.CategoryID != "" {
+		a.loadCategoryPage(t, false, true)
+		return
+	}
+	a.applyFilterAndSort(t)
 }
 
 func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile string) {
@@ -1030,6 +1292,7 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 }
 
 func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, selectFile string) {
+	t.resetCategoryLoading()
 	t.HostID = hostID
 	t.Dir = cleanPathForHost(hostID, dir)
 	t.CategoryID = ""
@@ -1044,7 +1307,7 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	if selectFile != "" {
 		a.selectPathInTab(t, selectFile)
 	}
-	a.eng.Search.RecordVisit(context.Background(), hostID, t.Dir)
+	a.eng.Search.RecordVisitAsync(hostID, t.Dir)
 	a.syncActiveDirWatches()
 	if t == a.curTab() {
 		a.syncPreview()
@@ -1079,16 +1342,18 @@ func (a *App) goForward(t *Tab) {
 
 func (a *App) navigateCategory(t *Tab, cat store.Category) {
 	a.markWindowInteracted()
+	t.resetCategoryLoading()
 	t.CategoryID = cat.ID
 	t.CategoryLbl = a.tr.CategoryName(cat.ID, cat.Name)
+	t.CategoryTotal = cat.Count
 	t.FilterText = ""
 	t.PathEditing = false
 	t.PathErr = ""
 	t.SelectedIdx = 0
 	t.AnchorIdx = 0
 	t.clearSelection()
+	a.syncActiveDirWatches()
 	a.loadTab(t)
-	a.syncPreview()
 }
 
 func (a *App) startPathEdit(t *Tab) {
@@ -1204,7 +1469,7 @@ func (a *App) activateQuickHit(hit search.Hit) {
 		selectPath = hit.Path
 	}
 	a.navigateTo(a.curTab(), hit.HostID, targetDir, selectPath)
-	a.eng.Search.RecordVisit(context.Background(), hit.HostID, hit.Path)
+	a.eng.Search.RecordVisitAsync(hit.HostID, hit.Path)
 }
 
 func (a *App) openEntry(t *Tab, ent provider.Entry) {
@@ -1554,7 +1819,11 @@ func (a *App) handleDropToCategory(payload DragPayload, catID string) {
 		}
 	}
 	if updated > 0 {
-		_ = a.eng.Search.Reload(context.Background())
+		if a.win != nil {
+			go func() { _ = a.eng.Search.Reload(context.Background()) }()
+		} else {
+			_ = a.eng.Search.Reload(context.Background())
+		}
 		a.refreshCategories()
 		a.statusNote = a.tf("note.assigned_category", updated, a.categoryDisplayName(catID))
 	}
@@ -2063,6 +2332,9 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			t.ListState.ScrollIntoView(t.SelectedIdx)
 			t.GridState.ScrollIntoView(t.SelectedIdx)
 			a.syncPreview()
+			if t.CategoryID != "" && t.CategoryHasMore && !t.CategoryLoadingMore && t.SelectedIdx >= len(t.Filtered)-15 {
+				a.loadMoreCategoryEntries(t)
+			}
 		}
 		if moveUp && t.SelectedIdx > 0 {
 			a.markWindowInteracted()
