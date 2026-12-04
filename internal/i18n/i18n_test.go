@@ -53,6 +53,24 @@ func TestBundleHelpers(t *testing.T) {
 	if zh.FavoriteLabel("Downloads") != "下载" {
 		t.Fatalf("unexpected ZH favorite label: %s", zh.FavoriteLabel("Downloads"))
 	}
+	if zh.FavoriteLabelForKindOnPlatform("documents", "Documents", "darwin") != "文稿" {
+		t.Fatalf("expected macOS ZH documents label '文稿', got %s", zh.FavoriteLabelForKindOnPlatform("documents", "Documents", "darwin"))
+	}
+	if zh.FavoriteLabelForKindOnPlatform("documents", "Documents", "windows") != "文档" {
+		t.Fatalf("expected Windows ZH documents label '文档', got %s", zh.FavoriteLabelForKindOnPlatform("documents", "Documents", "windows"))
+	}
+	if zh.FavoriteLabelForKindOnPlatform("documents", "Documents", "linux") != "文档" {
+		t.Fatalf("expected Linux ZH documents label '文档', got %s", zh.FavoriteLabelForKindOnPlatform("documents", "Documents", "linux"))
+	}
+	if zh.FavoriteLabelForKindOnPlatform("applications", "Applications", "darwin") != "应用程序" {
+		t.Fatalf("unexpected ZH applications label: %s", zh.FavoriteLabelForKindOnPlatform("applications", "Applications", "darwin"))
+	}
+	if zh.FavoriteLabelForKindOnPlatform("pictures", "Pictures", "linux") != "图片" {
+		t.Fatalf("unexpected ZH pictures label: %s", zh.FavoriteLabelForKindOnPlatform("pictures", "Pictures", "linux"))
+	}
+	if zh.FavoriteLabelForKindOnPlatform("custom", "Downloads", "linux") != "Downloads" {
+		t.Fatalf("expected custom folder label kept verbatim, got %s", zh.FavoriteLabelForKindOnPlatform("custom", "Downloads", "linux"))
+	}
 	if got := zh.RelTime(time.Now().Add(-5 * time.Minute)); got != "5分钟前" {
 		t.Fatalf("unexpected ZH relative time: %s", got)
 	}

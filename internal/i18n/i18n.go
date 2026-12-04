@@ -143,9 +143,10 @@ func (b *Bundle) CategoryName(id, fallback string) string {
 	return id
 }
 
-// FavoriteLabel localizes standard OS favorite folder labels while keeping custom names intact.
-func (b *Bundle) FavoriteLabel(label string) string {
-	switch strings.ToLower(label) {
+// FavoriteLabelForKindOnPlatform localizes built-in favorite kinds using OS-specific terminology
+// (e.g. macOS "文稿" vs Windows/Linux "文档"), returning fallback verbatim for custom folders.
+func (b *Bundle) FavoriteLabelForKindOnPlatform(kind, fallback, goos string) string {
+	switch strings.ToLower(kind) {
 	case "home":
 		return b.T("fav.home")
 	case "desktop":
@@ -153,12 +154,27 @@ func (b *Bundle) FavoriteLabel(label string) string {
 	case "downloads":
 		return b.T("fav.downloads")
 	case "documents":
+		if goos == "darwin" {
+			return b.T("fav.documents_darwin")
+		}
 		return b.T("fav.documents")
+	case "pictures":
+		return b.T("fav.pictures")
+	case "applications":
+		return b.T("fav.applications")
 	case "projects":
 		return b.T("fav.projects")
 	default:
-		return label
+		if fallback != "" {
+			return fallback
+		}
+		return kind
 	}
+}
+
+// FavoriteLabel localizes standard OS favorite folder labels while keeping custom names intact.
+func (b *Bundle) FavoriteLabel(label string) string {
+	return b.FavoriteLabelForKindOnPlatform(strings.ToLower(label), label, runtime.GOOS)
 }
 
 // RelTime formats a timestamp as a concise localized relative time string.
@@ -188,11 +204,14 @@ var enMessages = map[string]string{
 	"cat.code":      "Code Projects",
 	"cat.media":     "Media & Images",
 	"cat.archives":  "Archives",
-	"fav.home":      "Home",
-	"fav.desktop":   "Desktop",
-	"fav.downloads": "Downloads",
-	"fav.documents": "Documents",
-	"fav.projects":  "Projects",
+	"fav.home":             "Home",
+	"fav.desktop":          "Desktop",
+	"fav.downloads":        "Downloads",
+	"fav.documents":        "Documents",
+	"fav.documents_darwin": "Documents",
+	"fav.pictures":         "Pictures",
+	"fav.applications":     "Applications",
+	"fav.projects":         "Projects",
 
 	// Relative time
 	"time.just_now":  "just now",
@@ -218,7 +237,9 @@ var enMessages = map[string]string{
 	"device.opened_new_window": "Opened %s in a new window",
 
 	// Sidebar
-	"sidebar.favorites":     "Favorites",
+	"sidebar.favorites":       "Favorites",
+	"sidebar.favorites_empty": "No favorites",
+	"sidebar.favorites_reset": "Reset Defaults",
 	"sidebar.ai_categories": "AI Categories",
 	"sidebar.devices":       "Devices",
 	"sidebar.toggle_hide":   "Toggle sidebar (⌘B)",
@@ -343,6 +364,11 @@ var enMessages = map[string]string{
 	"menu.split_preview_right":  "Split Preview Right",
 	"menu.open_new_tab":         "Open in New Tab",
 	"menu.open_terminal":        "Open in Terminal",
+	"menu.add_favorite":         "Add to Favorites",
+	"menu.remove_favorite":      "Remove from Favorites",
+	"menu.move_up":              "Move Up",
+	"menu.move_down":            "Move Down",
+	"menu.reset_favorites":      "Reset Default Favorites",
 	"menu.copy":                 "Copy",
 	"menu.copy_n":               "Copy %d Items",
 	"menu.cut":                  "Cut",
@@ -592,6 +618,10 @@ var enMessages = map[string]string{
 	"note.lang_switched":         "Language switched to English",
 	"note.preview_files_only":    "Only files can be opened in preview splits",
 	"note.preview_max_splits":    "Maximum of 4 preview splits reached",
+	"note.favorite_added":        "Added %s to Favorites",
+	"note.favorite_exists":       "%s is already in Favorites",
+	"note.favorite_removed":      "Removed %s from Favorites",
+	"note.favorites_reset":       "Reset Favorites to defaults",
 
 	// Application menu (macOS)
 	"appmenu.file":         "File",
@@ -614,11 +644,14 @@ var zhMessages = map[string]string{
 	"cat.code":      "代码项目",
 	"cat.media":     "图片媒体",
 	"cat.archives":  "归档压缩",
-	"fav.home":      "主目录",
-	"fav.desktop":   "桌面",
-	"fav.downloads": "下载",
-	"fav.documents": "文稿",
-	"fav.projects":  "项目",
+	"fav.home":             "主目录",
+	"fav.desktop":          "桌面",
+	"fav.downloads":        "下载",
+	"fav.documents":        "文档",
+	"fav.documents_darwin": "文稿",
+	"fav.pictures":         "图片",
+	"fav.applications":     "应用程序",
+	"fav.projects":         "项目",
 
 	// Relative time
 	"time.just_now":  "刚刚",
@@ -644,7 +677,9 @@ var zhMessages = map[string]string{
 	"device.opened_new_window": "已在新窗口中打开 %s",
 
 	// Sidebar
-	"sidebar.favorites":     "常用位置",
+	"sidebar.favorites":       "常用位置",
+	"sidebar.favorites_empty": "暂无常用位置",
+	"sidebar.favorites_reset": "恢复默认",
 	"sidebar.ai_categories": "AI 智能分类",
 	"sidebar.devices":       "设备与远程",
 	"sidebar.toggle_hide":   "隐藏侧边栏 (⌘B)",
@@ -769,6 +804,11 @@ var zhMessages = map[string]string{
 	"menu.split_preview_right":  "向右分屏预览",
 	"menu.open_new_tab":         "在新标签页中打开",
 	"menu.open_terminal":        "在终端中打开",
+	"menu.add_favorite":         "添加到常用位置",
+	"menu.remove_favorite":      "从常用位置移除",
+	"menu.move_up":              "上移",
+	"menu.move_down":            "下移",
+	"menu.reset_favorites":      "恢复默认常用位置",
 	"menu.copy":                 "复制",
 	"menu.copy_n":               "复制 %d 项",
 	"menu.cut":                  "剪切",
@@ -1018,6 +1058,10 @@ var zhMessages = map[string]string{
 	"note.lang_switched":         "界面语言已切换为简体中文",
 	"note.preview_files_only":    "仅支持将文件拖入预览区打开或分屏",
 	"note.preview_max_splits":    "已达到最多 4 个预览分屏上限",
+	"note.favorite_added":        "已将 %s 添加到常用位置",
+	"note.favorite_exists":       "%s 已在常用位置中",
+	"note.favorite_removed":      "已从常用位置移除 %s",
+	"note.favorites_reset":       "已恢复默认常用位置",
 
 	// Application menu (macOS)
 	"appmenu.file":         "文件",

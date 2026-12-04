@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 )
@@ -66,20 +67,29 @@ func NormalizeDeviceSwitchMode(mode string) string {
 	}
 }
 
+// FavoriteConfig represents a persisted sidebar favorite directory entry.
+type FavoriteConfig struct {
+	Path  string `toml:"path"`
+	Label string `toml:"label,omitempty"` // optional custom display name; empty uses built-in label or folder basename
+	Kind  string `toml:"kind,omitempty"`  // "home"|"desktop"|"downloads"|"documents"|"pictures"|"applications"|"projects"|"custom"
+}
+
 // Config holds user-configurable runtime settings for Sonar.
 type Config struct {
-	Theme            string             `toml:"theme"`              // "system" | "dark" | "light"
-	Language         string             `toml:"language"`           // "auto" | "en" | "zh-CN"
-	DeviceSwitchMode string             `toml:"device_switch_mode"` // "auto" | "current_window" | "new_window"
-	VimMode          bool               `toml:"vim_mode"`
-	ShowHidden       bool               `toml:"show_hidden"`
-	GitAutoTree      bool               `toml:"git_auto_tree"`
-	GlobalShortcut   string             `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
-	IndexRoots       []string           `toml:"index_roots"`
-	IgnoreNames      []string           `toml:"ignore_names"`
-	CLIAdapters      []CLIAdapterConfig `toml:"cli_adapters"`
-	TerminalCmd      string             `toml:"terminal_cmd"`
-	AI               AIConfig           `toml:"ai"`
+	Theme                string             `toml:"theme"`              // "system" | "dark" | "light"
+	Language             string             `toml:"language"`           // "auto" | "en" | "zh-CN"
+	DeviceSwitchMode     string             `toml:"device_switch_mode"` // "auto" | "current_window" | "new_window"
+	VimMode              bool               `toml:"vim_mode"`
+	ShowHidden           bool               `toml:"show_hidden"`
+	GitAutoTree          bool               `toml:"git_auto_tree"`
+	GlobalShortcut       string             `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
+	IndexRoots           []string           `toml:"index_roots"`
+	IgnoreNames          []string           `toml:"ignore_names"`
+	CLIAdapters          []CLIAdapterConfig `toml:"cli_adapters"`
+	TerminalCmd          string             `toml:"terminal_cmd"`
+	Favorites            []FavoriteConfig   `toml:"favorites,omitempty"`
+	FavoritesInitialized bool               `toml:"favorites_initialized,omitempty"`
+	AI                   AIConfig           `toml:"ai"`
 }
 
 // Default returns sensible cross-platform defaults.
@@ -233,6 +243,20 @@ func Load() (*Config, error) {
 	}
 	cfg.Theme = NormalizeThemeMode(cfg.Theme)
 	cfg.DeviceSwitchMode = NormalizeDeviceSwitchMode(cfg.DeviceSwitchMode)
+	if len(cfg.Favorites) > 0 {
+		cleaned := make([]FavoriteConfig, 0, len(cfg.Favorites))
+		for _, fav := range cfg.Favorites {
+			p := strings.TrimSpace(fav.Path)
+			if p == "" {
+				continue
+			}
+			fav.Path = filepath.Clean(p)
+			fav.Label = strings.TrimSpace(fav.Label)
+			fav.Kind = strings.TrimSpace(strings.ToLower(fav.Kind))
+			cleaned = append(cleaned, fav)
+		}
+		cfg.Favorites = cleaned
+	}
 	return cfg, nil
 }
 

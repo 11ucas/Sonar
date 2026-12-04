@@ -233,6 +233,17 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		if m.Item(a.t("menu.open_terminal")).Chosen() {
 			a.openInTerminal(ent.Path, ent.IsDir)
 		}
+		if ent.IsDir && ent.HostID == provider.LocalHostID {
+			if a.isFavoritePath(ent.Path) {
+				if m.Item(a.t("menu.remove_favorite")).Chosen() {
+					a.removeFavorite(ent.Path)
+				}
+			} else {
+				if m.Item(a.t("menu.add_favorite")).Chosen() {
+					a.addFavorite(ent.Path)
+				}
+			}
+		}
 		m.Separator()
 	}
 
@@ -338,6 +349,46 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 	}
 	if m.Item(a.t("menu.open_terminal")).Disabled(t.CategoryID != "").Chosen() {
 		a.openInTerminal(t.Dir, true)
+	}
+	if t.CategoryID == "" && t.HostID == provider.LocalHostID && t.Dir != "" {
+		m.Separator()
+		if a.isFavoritePath(t.Dir) {
+			if m.Item(a.t("menu.remove_favorite")).Chosen() {
+				a.removeFavorite(t.Dir)
+			}
+		} else {
+			if m.Item(a.t("menu.add_favorite")).Chosen() {
+				a.addFavorite(t.Dir)
+			}
+		}
+	}
+}
+
+func (a *App) buildFavoriteContextMenu(m *ui.Menu, fav favoriteItem, idx, total int) {
+	if m.Item(a.t("menu.open_new_tab")).Chosen() {
+		a.openInNewTab(provider.Entry{
+			HostID: provider.LocalHostID,
+			Path:   fav.Path,
+			Name:   a.favoriteDisplayLabel(fav),
+			IsDir:  true,
+		})
+	}
+	if m.Item(a.t("menu.open_terminal")).Chosen() {
+		a.openInTerminal(fav.Path, true)
+	}
+	m.Separator()
+	if m.Item(a.t("menu.move_up")).Disabled(idx <= 0).Chosen() {
+		a.moveFavorite(fav.Path, -1)
+	}
+	if m.Item(a.t("menu.move_down")).Disabled(idx >= total-1).Chosen() {
+		a.moveFavorite(fav.Path, 1)
+	}
+	m.Separator()
+	if m.Item(a.t("menu.remove_favorite")).Danger().Chosen() {
+		a.removeFavorite(fav.Path)
+	}
+	if m.Item(a.t("menu.reset_favorites")).Chosen() {
+		a.resetDefaultFavorites()
 	}
 }
 

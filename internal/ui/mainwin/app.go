@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -153,12 +154,6 @@ func (t *Tab) Title() string {
 		return t.Dir
 	}
 	return base
-}
-
-type favoriteItem struct {
-	Label string
-	Path  string
-	Icon  *ui.SVG
 }
 
 // App holds the full reactive state of the Sonar main desktop window.
@@ -359,7 +354,7 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		return a
 	}
 
-	a.favorites = buildFavorites(home)
+	a.favorites = resolveFavorites(home, a.snapshotFavoritesConfig())
 	a.refreshCategories()
 	a.loadTab(first)
 	return a
@@ -490,6 +485,7 @@ func (a *App) SyncFromConfig() {
 			a.loadAIDraftFromEngine()
 		}
 		a.applyGitAutoTreeToOpenTabs(a.eng.Config.GitAutoTree)
+		a.rebuildFavoritesFromConfig()
 		if a.win != nil {
 			a.win.Invalidate()
 		}
@@ -788,6 +784,7 @@ func (a *App) saveConfigAsync() {
 	a.eng.Config.VimMode = a.vimMode
 	a.eng.Config.ShowHidden = a.showHidden
 	cfgCopy := *a.eng.Config
+	cfgCopy.Favorites = slices.Clone(a.eng.Config.Favorites)
 	go func() {
 		_ = config.Save(&cfgCopy)
 	}()
@@ -895,11 +892,12 @@ func (a *App) startDeferredInit() {
 	hostID := first.HostID
 	dir := first.Dir
 	home := a.homeDir
+	favSnap := a.snapshotFavoritesConfig()
 
 	// 1. Load favorites and initial directory off the UI thread so the window shows immediately.
 	go func() {
 		t0 := time.Now()
-		favs := buildFavorites(home)
+		favs := resolveFavorites(home, favSnap)
 		var entries []provider.Entry
 		var listErr error
 		if p, ok := a.eng.Registry.Get(hostID); ok {
@@ -916,8 +914,10 @@ func (a *App) startDeferredInit() {
 			return
 		}
 		a.win.Update(func() {
-			a.favorites = favs
-			a.favoritesLoading = false
+			if a.favoritesLoading {
+				a.favorites = favs
+				a.favoritesLoading = false
+			}
 			if first.HostID != hostID || first.Dir != dir || first.CategoryID != "" || !first.DirLoading {
 				return
 			}

@@ -41,24 +41,57 @@ func (a *App) viewSidebar(c *ui.Context) {
 
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(2, 8, 16, 8).Gap(2).Children(func() {
-				// FAVORITES (also drag-and-drop move/transfer targets!)
-				a.sidebarSectionLabel(c, a.t("sidebar.favorites"))
-				for _, fav := range a.favorites {
+				// FAVORITES (also drag-and-drop move/transfer targets; drop local folders onto header to pin!)
+				favHeader := a.sidebarSectionLabel(c.Key("sidebar:fav-header"), a.t("sidebar.favorites"))
+				if payload, over := ui.DragOver[DragPayload](favHeader); over && len(a.payloadLocalDirs(payload)) > 0 {
+					favHeader.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+				}
+				if payload, ok := ui.Drop[DragPayload](favHeader); ok {
+					for _, dir := range a.payloadLocalDirs(payload) {
+						a.addFavorite(dir)
+					}
+				}
+				favHeader.PopoverMenu(func(m *ui.Menu) {
+					if m.Item(a.t("menu.reset_favorites")).Chosen() {
+						a.resetDefaultFavorites()
+					}
+				}, a.contextMenuOptions())
+
+				cleanCurDir := filepath.Clean(t.Dir)
+				for idx, fav := range a.favorites {
+					favIdx := idx
 					favItem := fav
-					active := t.HostID == provider.LocalHostID && t.CategoryID == "" && t.Dir == favItem.Path
-					row := a.sidebarRow(c.Key("sidebar:fav:"+favItem.Path), favItem.Icon, a.favoriteIconColor(favItem.Label), a.tr.FavoriteLabel(favItem.Label), 0, false, active, ui.Color{})
+					active := t.HostID == provider.LocalHostID && t.CategoryID == "" && cleanCurDir == favItem.Path
+					row := a.sidebarRow(c.Key("sidebar:fav:"+favItem.Path), favItem.Icon, favoriteIconColorForKind(p, favItem.Kind), a.favoriteDisplayLabel(favItem), 0, false, active, ui.Color{})
 					if _, over := ui.DragOver[DragPayload](row); over {
 						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 					}
 					if payload, ok := ui.Drop[DragPayload](row); ok {
 						a.handleDropToDir(payload, provider.LocalHostID, favItem.Path)
 					}
+					row.PopoverMenu(func(m *ui.Menu) {
+						a.buildFavoriteContextMenu(m, favItem, favIdx, len(a.favorites))
+					}, a.contextMenuOptions())
 					if row.Clicked() {
 						a.navigateTo(t, provider.LocalHostID, favItem.Path, "")
 					}
 				}
 				if a.favoritesLoading {
 					a.viewSidebarFavoritesSkeleton(c)
+				} else if len(a.favorites) == 0 {
+					ui.Row(c.Key("sidebar:fav-empty")).FillWidth().Padding(4, 8).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, a.t("sidebar.favorites_empty")).FontSize(12).TextColor(p.TextMuted).Grow(1)
+						resetBtn := ui.Box(c.Key("sidebar:fav-reset")).Padding(2, 6).Radius(5).Cursor(ui.CursorPointer)
+						if resetBtn.Hovered() {
+							resetBtn.Background(p.BgHover)
+						}
+						resetBtn.Children(func() {
+							ui.Text(c, a.t("sidebar.favorites_reset")).FontSize(11).FontWeight(500).TextColor(p.AccentInfo)
+						})
+						if resetBtn.Clicked() {
+							a.resetDefaultFavorites()
+						}
+					})
 				}
 
 				// AI CATEGORIES + Settings button (drag files onto any category to batch-assign & lock!)
@@ -416,24 +449,6 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 	})
 }
 
-func (a *App) favoriteIconColor(label string) ui.Color {
-	p := a.palette
-	switch strings.ToLower(label) {
-	case "home":
-		return p.IconBlue
-	case "desktop":
-		return p.IconIndigo
-	case "downloads":
-		return p.IconTeal
-	case "documents":
-		return p.IconAmber
-	case "projects":
-		return p.IconViolet
-	default:
-		return p.TextSecondary
-	}
-}
-
 func (a *App) categoryIconColor(catID string) ui.Color {
 	p := a.palette
 	switch catID {
@@ -452,8 +467,8 @@ func (a *App) categoryIconColor(catID string) ui.Color {
 	}
 }
 
-func (a *App) sidebarSectionLabel(c *ui.Context, title string) {
-	ui.Box(c).Padding(12, 8, 4, 8).Children(func() {
+func (a *App) sidebarSectionLabel(c *ui.Context, title string) ui.Element {
+	return ui.Box(c).FillWidth().Padding(12, 8, 4, 8).Radius(6).Children(func() {
 		ui.Text(c, title).FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted)
 	})
 }
@@ -1493,36 +1508,6 @@ func breadcrumbSegments(dir, home string) []crumb {
 		out = append(out, crumb{label: part, path: cur})
 	}
 	return out
-}
-
-func initialFavorites(home string) []favoriteItem {
-	if home == "" {
-		return []favoriteItem{}
-	}
-	return []favoriteItem{{Label: "Home", Path: home, Icon: theme.IconHome}}
-}
-
-func buildFavorites(home string) []favoriteItem {
-	items := []favoriteItem{}
-	if home != "" {
-		items = append(items, favoriteItem{Label: "Home", Path: home, Icon: theme.IconHome})
-		for _, sub := range []struct {
-			name string
-			icon *ui.SVG
-		}{
-			{"Desktop", theme.IconDevice},
-			{"Downloads", theme.IconDownload},
-			{"Documents", theme.IconDoc},
-			{"projects", theme.IconCode},
-			{"Projects", theme.IconCode},
-		} {
-			p := filepath.Join(home, sub.name)
-			if st, err := os.Stat(p); err == nil && st.IsDir() {
-				items = append(items, favoriteItem{Label: sub.name, Path: p, Icon: sub.icon})
-			}
-		}
-	}
-	return items
 }
 
 func categoryIcon(icon string) *ui.SVG {

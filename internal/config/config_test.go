@@ -48,3 +48,45 @@ func TestGitAutoTreeConfigPersistence(t *testing.T) {
 		t.Fatalf("expected reloaded GitAutoTree to be false")
 	}
 }
+
+func TestFavoritesConfigPersistence(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load default failed: %v", err)
+	}
+	if cfg.FavoritesInitialized || len(cfg.Favorites) != 0 {
+		t.Fatalf("expected fresh config favorites uninitialized and empty, got init=%v len=%d", cfg.FavoritesInitialized, len(cfg.Favorites))
+	}
+
+	dirA := filepath.Join(t.TempDir(), "alpha")
+	dirB := filepath.Join(t.TempDir(), "beta")
+	cfg.FavoritesInitialized = true
+	cfg.Favorites = []FavoriteConfig{
+		{Path: dirA + string(filepath.Separator), Kind: "Home"},
+		{Path: "   ", Kind: "custom"},
+		{Path: dirB, Label: " My Beta ", Kind: "custom"},
+	}
+	if err := Save(cfg); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+
+	reloaded, err := Load()
+	if err != nil {
+		t.Fatalf("Load saved config failed: %v", err)
+	}
+	if !reloaded.FavoritesInitialized {
+		t.Fatalf("expected FavoritesInitialized=true after reload")
+	}
+	if len(reloaded.Favorites) != 2 {
+		t.Fatalf("expected 2 sanitized favorites, got %+v", reloaded.Favorites)
+	}
+	if reloaded.Favorites[0].Path != filepath.Clean(dirA) || reloaded.Favorites[0].Kind != "home" {
+		t.Fatalf("unexpected first favorite: %+v", reloaded.Favorites[0])
+	}
+	if reloaded.Favorites[1].Path != filepath.Clean(dirB) || reloaded.Favorites[1].Label != "My Beta" || reloaded.Favorites[1].Kind != "custom" {
+		t.Fatalf("unexpected second favorite: %+v", reloaded.Favorites[1])
+	}
+}
