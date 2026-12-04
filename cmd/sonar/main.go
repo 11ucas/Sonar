@@ -174,6 +174,13 @@ func runGUI() {
 	mygo.App.WhenReady(func() {
 		openWindow(provider.LocalHostID, startDir)
 
+		if eng.Updater != nil {
+			eng.Updater.SetRelaunchHandler(func() {
+				mygo.App.Relaunch()
+			})
+			eng.Updater.Start(context.Background())
+		}
+
 		if cfg.GlobalShortcut != "" {
 			if err := mygo.GlobalShortcut.Register(cfg.GlobalShortcut, func() {
 				if cur := activeApp(); cur != nil {

@@ -145,11 +145,11 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 			ui.Text(c, a.t("remote.title")).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
 			ui.Spacer(c)
 			ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-				if a.segBtn(c, a.t("remote.daemon"), a.addHostKind == "daemon").Clicked() {
+				if a.segBtn(c, "add-host-kind", "daemon", a.t("remote.daemon"), a.addHostKind == "daemon").Clicked() {
 					a.addHostKind = "daemon"
 					a.addHostErr = ""
 				}
-				if a.segBtn(c, a.t("remote.ssh"), a.addHostKind == "ssh").Clicked() {
+				if a.segBtn(c, "add-host-kind", "ssh", a.t("remote.ssh"), a.addHostKind == "ssh").Clicked() {
 					a.addHostKind = "ssh"
 					a.addHostErr = ""
 				}

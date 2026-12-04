@@ -1,0 +1,1143 @@
+package updater
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bufio"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/11ucas/sonar/internal/version"
+)
+
+const (
+	DefaultRepo          = "11ucas/Sonar"
+	DefaultAPIURL        = "https://api.github.com/repos/" + DefaultRepo + "/releases/latest"
+	DefaultInitialDelay  = 4 * time.Second
+	DefaultCheckInterval = 6 * time.Hour
+	DefaultReloadDelay   = 450 * time.Millisecond
+)
+
+// Status represents the lifecycle stage of the in-app updater.
+type Status int
+
+const (
+	StatusIdle Status = iota
+	StatusChecking
+	StatusUpToDate
+	StatusAvailable
+	StatusDownloading
+	StatusInstalling
+	StatusRestarting
+	StatusError
+)
+
+// ReleaseInfo describes a verified remote stable release matching this platform.
+type ReleaseInfo struct {
+	Version     string
+	Tag         string
+	ReleaseURL  string
+	PublishedAt time.Time
+	AssetName   string
+	AssetURL    string
+	AssetSize   int64
+	ChecksumURL string
+}
+
+// State is an immutable snapshot of the updater's current state for UI rendering.
+type State struct {
+	Status          Status
+	CurrentVersion  string
+	Latest          *ReleaseInfo
+	Progress        float64 // 0.0 to 1.0 during StatusDownloading
+	DownloadedBytes int64
+	TotalBytes      int64
+	LastCheckedAt   time.Time
+	Err             string
+	ManualError     bool
+}
+
+// HasUpdate reports whether a newer release has been discovered and is awaiting or undergoing installation.
+func (s State) HasUpdate() bool {
+	if s.Latest == nil {
+		return false
+	}
+	switch s.Status {
+	case StatusAvailable, StatusDownloading, StatusInstalling, StatusRestarting:
+		return true
+	case StatusError:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsBusy reports whether an update check, download, install, or restart is actively running.
+func (s State) IsBusy() bool {
+	switch s.Status {
+	case StatusChecking, StatusDownloading, StatusInstalling, StatusRestarting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Options configures a Manager instance. Zero values use production defaults.
+type Options struct {
+	CurrentVersion string
+	APIURL         string
+	GOOS           string
+	GOARCH         string
+	HTTPClient     *http.Client
+	InitialDelay   time.Duration
+	CheckInterval  time.Duration
+	ReloadDelay    time.Duration
+	ExecPathFn     func() (string, error)
+	RelaunchFn     func()
+	InstallFn      func(ctx context.Context, archivePath, execPath string) error
+}
+
+// Manager coordinates background/manual release checks, verified downloads, atomic replacement, and reload.
+type Manager struct {
+	opts Options
+
+	mu        sync.RWMutex
+	state     State
+	nextSubID uint64
+	subs      map[uint64]func(State)
+
+	bgMu     sync.Mutex
+	bgCancel context.CancelFunc
+}
+
+// New creates a new updater Manager. Call Start() to begin background periodic checks.
+func New(opts Options) *Manager {
+	if strings.TrimSpace(opts.CurrentVersion) == "" {
+		opts.CurrentVersion = version.Version
+	}
+	if strings.TrimSpace(opts.APIURL) == "" {
+		if envURL := strings.TrimSpace(os.Getenv("SONAR_UPDATE_API_URL")); envURL != "" {
+			opts.APIURL = envURL
+		} else {
+			opts.APIURL = DefaultAPIURL
+		}
+	}
+	if opts.GOOS == "" {
+		opts.GOOS = runtime.GOOS
+	}
+	if opts.GOARCH == "" {
+		opts.GOARCH = runtime.GOARCH
+	}
+	if opts.HTTPClient == nil {
+		opts.HTTPClient = &http.Client{Timeout: 0} // per-request context controls timeout
+	}
+	if opts.InitialDelay == 0 {
+		opts.InitialDelay = DefaultInitialDelay
+	}
+	if opts.CheckInterval == 0 {
+		opts.CheckInterval = DefaultCheckInterval
+	}
+	if opts.ReloadDelay == 0 {
+		opts.ReloadDelay = DefaultReloadDelay
+	}
+	if opts.ExecPathFn == nil {
+		opts.ExecPathFn = resolvedExecutablePath
+	}
+
+	return &Manager{
+		opts: opts,
+		state: State{
+			Status:         StatusIdle,
+			CurrentVersion: opts.CurrentVersion,
+		},
+		subs: make(map[uint64]func(State)),
+	}
+}
+
+// SetRelaunchHandler sets the callback invoked to restart the application after an update installs.
+func (m *Manager) SetRelaunchHandler(fn func()) {
+	m.mu.Lock()
+	m.opts.RelaunchFn = fn
+	m.mu.Unlock()
+}
+
+// State returns a snapshot copy of the current updater state.
+func (m *Manager) State() State {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return cloneState(m.state)
+}
+
+// SetStateForTesting overwrites the updater state and notifies subscribers (intended for UI tests).
+func (m *Manager) SetStateForTesting(st State) {
+	m.mu.Lock()
+	if st.CurrentVersion == "" {
+		st.CurrentVersion = m.opts.CurrentVersion
+	}
+	m.state = cloneState(st)
+	snap := cloneState(m.state)
+	cbs := m.collectSubsLocked()
+	m.mu.Unlock()
+	for _, cb := range cbs {
+		cb(snap)
+	}
+}
+
+// Subscribe registers a listener invoked whenever updater state changes.
+func (m *Manager) Subscribe(fn func(State)) func() {
+	if fn == nil {
+		return func() {}
+	}
+	m.mu.Lock()
+	m.nextSubID++
+	id := m.nextSubID
+	m.subs[id] = fn
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		delete(m.subs, id)
+		m.mu.Unlock()
+	}
+}
+
+// Start launches the delayed initial silent check and periodic background checks.
+// Safe to call once; subsequent calls are no-ops until Stop is called.
+func (m *Manager) Start(parent context.Context) {
+	m.bgMu.Lock()
+	if m.bgCancel != nil {
+		m.bgMu.Unlock()
+		return
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	m.bgCancel = cancel
+	m.bgMu.Unlock()
+
+	go func() {
+		if m.opts.InitialDelay > 0 {
+			timer := time.NewTimer(m.opts.InitialDelay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+		}
+		_, _ = m.Check(ctx, false)
+
+		if m.opts.CheckInterval <= 0 {
+			return
+		}
+		ticker := time.NewTicker(m.opts.CheckInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				_, _ = m.Check(ctx, false)
+			}
+		}
+	}()
+}
+
+// Stop halts any active background polling loop.
+func (m *Manager) Stop() {
+	m.bgMu.Lock()
+	cancel := m.bgCancel
+	m.bgCancel = nil
+	m.bgMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// CheckNow asynchronously triggers a user-initiated check for updates.
+func (m *Manager) CheckNow() {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		_, _ = m.Check(ctx, true)
+	}()
+}
+
+// Check queries GitHub Releases for the latest stable release.
+// When manual is false, errors do not overwrite an existing known update or surface error banners.
+func (m *Manager) Check(ctx context.Context, manual bool) (*ReleaseInfo, error) {
+	m.mu.Lock()
+	if m.state.Status == StatusDownloading || m.state.Status == StatusInstalling || m.state.Status == StatusRestarting || m.state.Status == StatusChecking {
+		m.mu.Unlock()
+		return nil, nil
+	}
+	prevStatus := m.state.Status
+	prevLatest := cloneRelease(m.state.Latest)
+	if manual {
+		m.state.Status = StatusChecking
+		m.state.Err = ""
+		m.state.ManualError = false
+		snap, cbs := m.snapshotForNotifyLocked()
+		m.mu.Unlock()
+		dispatchNotify(snap, cbs)
+	} else {
+		m.mu.Unlock()
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	rel, err := m.fetchLatestRelease(reqCtx)
+	now := time.Now()
+	if err != nil {
+		m.mu.Lock()
+		if manual {
+			m.state.Status = StatusError
+			m.state.Err = err.Error()
+			m.state.ManualError = true
+			m.state.LastCheckedAt = now
+			snap, cbs := m.snapshotForNotifyLocked()
+			m.mu.Unlock()
+			dispatchNotify(snap, cbs)
+		} else {
+			// Restore previous state silently on background failure.
+			m.state.Status = prevStatus
+			m.state.Latest = prevLatest
+			m.mu.Unlock()
+		}
+		return nil, err
+	}
+
+	if IsNewerVersion(m.opts.CurrentVersion, rel.Version) {
+		m.mu.Lock()
+		m.state.Status = StatusAvailable
+		m.state.Latest = cloneRelease(rel)
+		m.state.LastCheckedAt = now
+		m.state.Err = ""
+		m.state.ManualError = false
+		m.state.Progress = 0
+		m.state.DownloadedBytes = 0
+		m.state.TotalBytes = rel.AssetSize
+		snap, cbs := m.snapshotForNotifyLocked()
+		m.mu.Unlock()
+		dispatchNotify(snap, cbs)
+		return rel, nil
+	}
+
+	m.mu.Lock()
+	m.state.Status = StatusUpToDate
+	m.state.Latest = nil
+	m.state.LastCheckedAt = now
+	m.state.Err = ""
+	m.state.ManualError = false
+	m.state.Progress = 0
+	m.state.DownloadedBytes = 0
+	m.state.TotalBytes = 0
+	snap, cbs := m.snapshotForNotifyLocked()
+	m.mu.Unlock()
+	dispatchNotify(snap, cbs)
+	return nil, nil
+}
+
+// StartUpdate asynchronously downloads, verifies, installs, and reloads into the latest available release.
+func (m *Manager) StartUpdate() {
+	go func() {
+		_ = m.ApplyUpdate(context.Background())
+	}()
+}
+
+// ApplyUpdate synchronously downloads, SHA256-verifies, atomically installs, and triggers relaunch.
+func (m *Manager) ApplyUpdate(ctx context.Context) error {
+	m.mu.Lock()
+	if m.state.Latest == nil {
+		m.mu.Unlock()
+		return errors.New("no update available")
+	}
+	if m.state.Status == StatusDownloading || m.state.Status == StatusInstalling || m.state.Status == StatusRestarting {
+		m.mu.Unlock()
+		return nil
+	}
+	rel := cloneRelease(m.state.Latest)
+	m.state.Status = StatusDownloading
+	m.state.Progress = 0
+	m.state.DownloadedBytes = 0
+	m.state.TotalBytes = rel.AssetSize
+	m.state.Err = ""
+	m.state.ManualError = false
+	snap, cbs := m.snapshotForNotifyLocked()
+	m.mu.Unlock()
+	dispatchNotify(snap, cbs)
+
+	fail := func(err error) error {
+		m.mu.Lock()
+		m.state.Status = StatusError
+		m.state.Err = err.Error()
+		m.state.ManualError = true
+		snap, cbs := m.snapshotForNotifyLocked()
+		m.mu.Unlock()
+		dispatchNotify(snap, cbs)
+		return err
+	}
+
+	if rel.ChecksumURL == "" {
+		return fail(errors.New("release is missing SHA256SUMS.txt"))
+	}
+
+	// 1. Fetch expected SHA256 digest from SHA256SUMS.txt
+	sumCtx, sumCancel := context.WithTimeout(ctx, 20*time.Second)
+	expectedHash, err := m.fetchExpectedChecksum(sumCtx, rel.ChecksumURL, rel.AssetName)
+	sumCancel()
+	if err != nil {
+		return fail(fmt.Errorf("fetch checksum: %w", err))
+	}
+
+	// 2. Download release asset to a temporary directory while computing SHA256
+	tmpDir, err := os.MkdirTemp("", "sonar-update-*")
+	if err != nil {
+		return fail(fmt.Errorf("create temp dir: %w", err))
+	}
+	defer os.RemoveAll(tmpDir)
+
+	archivePath := filepath.Join(tmpDir, rel.AssetName)
+	dlCtx, dlCancel := context.WithTimeout(ctx, 15*time.Minute)
+	actualHash, err := m.downloadWithProgress(dlCtx, rel.AssetURL, archivePath, rel.AssetSize)
+	dlCancel()
+	if err != nil {
+		return fail(fmt.Errorf("download update: %w", err))
+	}
+
+	if !strings.EqualFold(actualHash, expectedHash) {
+		return fail(fmt.Errorf("checksum mismatch for %s", rel.AssetName))
+	}
+
+	// 3. Transition to Installing & perform atomic replacement
+	m.mu.Lock()
+	m.state.Status = StatusInstalling
+	m.state.Progress = 1
+	snap, cbs = m.snapshotForNotifyLocked()
+	m.mu.Unlock()
+	dispatchNotify(snap, cbs)
+
+	execPath, err := m.opts.ExecPathFn()
+	if err != nil {
+		return fail(fmt.Errorf("locate executable: %w", err))
+	}
+
+	if m.opts.InstallFn != nil {
+		err = m.opts.InstallFn(ctx, archivePath, execPath)
+	} else {
+		switch m.opts.GOOS {
+		case "darwin":
+			err = installDarwinZip(archivePath, execPath, tmpDir)
+		case "linux":
+			err = installLinuxTarGz(archivePath, execPath)
+		default:
+			err = fmt.Errorf("automatic self-update is not supported on %s", m.opts.GOOS)
+		}
+	}
+	if err != nil {
+		return fail(fmt.Errorf("install update: %w", err))
+	}
+
+	// 4. Mark complete and reload
+	m.mu.Lock()
+	m.state.Status = StatusRestarting
+	m.state.Progress = 1
+	relaunch := m.opts.RelaunchFn
+	reloadDelay := m.opts.ReloadDelay
+	snap, cbs = m.snapshotForNotifyLocked()
+	m.mu.Unlock()
+	dispatchNotify(snap, cbs)
+
+	if reloadDelay > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(reloadDelay):
+		}
+	}
+	if relaunch != nil {
+		relaunch()
+	}
+	return nil
+}
+
+// --- GitHub Releases & Download Helpers ---
+
+type ghRelease struct {
+	TagName     string    `json:"tag_name"`
+	HTMLURL     string    `json:"html_url"`
+	Draft       bool      `json:"draft"`
+	Prerelease  bool      `json:"prerelease"`
+	PublishedAt time.Time `json:"published_at"`
+	Assets      []ghAsset `json:"assets"`
+}
+
+type ghAsset struct {
+	Name               string `json:"name"`
+	Size               int64  `json:"size"`
+	BrowserDownloadURL string `json:"browser_download_url"`
+}
+
+func (m *Manager) newRequest(ctx context.Context, url string) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Sonar/"+strings.TrimSpace(m.opts.CurrentVersion))
+	req.Header.Set("Accept", "application/vnd.github+json")
+	return req, nil
+}
+
+func (m *Manager) fetchLatestRelease(ctx context.Context) (*ReleaseInfo, error) {
+	req, err := m.newRequest(ctx, m.opts.APIURL)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := m.opts.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GitHub API returned HTTP %d", resp.StatusCode)
+	}
+
+	var gh ghRelease
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&gh); err != nil {
+		return nil, fmt.Errorf("decode release metadata: %w", err)
+	}
+	if gh.Draft || gh.Prerelease {
+		return nil, errors.New("latest release is not a stable release")
+	}
+	ver := strings.TrimPrefix(strings.TrimSpace(gh.TagName), "v")
+	if ver == "" {
+		return nil, errors.New("empty release tag")
+	}
+
+	wantAsset, err := ExpectedAssetName(ver, m.opts.GOOS, m.opts.GOARCH)
+	if err != nil {
+		return nil, err
+	}
+
+	var asset *ghAsset
+	var checksumURL string
+	for i := range gh.Assets {
+		a := &gh.Assets[i]
+		if a.Name == wantAsset {
+			asset = a
+		} else if a.Name == "SHA256SUMS.txt" {
+			checksumURL = a.BrowserDownloadURL
+		}
+	}
+	if asset == nil {
+		return nil, fmt.Errorf("release %s does not include asset %s", gh.TagName, wantAsset)
+	}
+	if checksumURL == "" {
+		return nil, fmt.Errorf("release %s is missing SHA256SUMS.txt", gh.TagName)
+	}
+
+	return &ReleaseInfo{
+		Version:     ver,
+		Tag:         gh.TagName,
+		ReleaseURL:  gh.HTMLURL,
+		PublishedAt: gh.PublishedAt,
+		AssetName:   asset.Name,
+		AssetURL:    asset.BrowserDownloadURL,
+		AssetSize:   asset.Size,
+		ChecksumURL: checksumURL,
+	}, nil
+}
+
+// ExpectedAssetName returns the platform-specific release archive filename matching release.yml.
+func ExpectedAssetName(ver, goos, goarch string) (string, error) {
+	v := strings.TrimPrefix(strings.TrimSpace(ver), "v")
+	switch goos {
+	case "darwin":
+		if goarch != "arm64" && goarch != "amd64" {
+			return "", fmt.Errorf("unsupported macOS arch: %s", goarch)
+		}
+		return fmt.Sprintf("Sonar-%s-darwin-%s.zip", v, goarch), nil
+	case "linux":
+		if goarch != "amd64" && goarch != "arm64" {
+			return "", fmt.Errorf("unsupported Linux arch: %s", goarch)
+		}
+		return fmt.Sprintf("sonar-%s-linux-%s.tar.gz", v, goarch), nil
+	default:
+		return "", fmt.Errorf("unsupported platform %s/%s", goos, goarch)
+	}
+}
+
+func (m *Manager) fetchExpectedChecksum(ctx context.Context, url, assetName string) (string, error) {
+	req, err := m.newRequest(ctx, url)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Accept", "application/octet-stream")
+	resp, err := m.opts.HTTPClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("checksum HTTP %d", resp.StatusCode)
+	}
+	return ParseChecksumForAsset(io.LimitReader(resp.Body, 1<<20), assetName)
+}
+
+// ParseChecksumForAsset parses a shasum/sha256sum manifest and returns the hex digest for assetName.
+func ParseChecksumForAsset(r io.Reader, assetName string) (string, error) {
+	scanner := bufio.NewScanner(r)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		hash := strings.TrimSpace(fields[0])
+		name := strings.TrimPrefix(strings.TrimSpace(fields[1]), "*")
+		name = filepath.Base(name)
+		if name == assetName {
+			if len(hash) != 64 {
+				return "", fmt.Errorf("invalid sha256 digest length for %s", assetName)
+			}
+			if _, err := hex.DecodeString(hash); err != nil {
+				return "", fmt.Errorf("invalid sha256 hex for %s", assetName)
+			}
+			return strings.ToLower(hash), nil
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return "", err
+	}
+	return "", fmt.Errorf("checksum entry for %s not found in SHA256SUMS.txt", assetName)
+}
+
+func (m *Manager) downloadWithProgress(ctx context.Context, url, dstPath string, expectedSize int64) (string, error) {
+	req, err := m.newRequest(ctx, url)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Accept", "application/octet-stream")
+	resp, err := m.opts.HTTPClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("download HTTP %d", resp.StatusCode)
+	}
+
+	total := resp.ContentLength
+	if total <= 0 {
+		total = expectedSize
+	}
+
+	out, err := os.Create(dstPath)
+	if err != nil {
+		return "", err
+	}
+	defer out.Close()
+
+	hasher := sha256.New()
+	writer := io.MultiWriter(out, hasher)
+
+	buf := make([]byte, 32*1024)
+	var downloaded int64
+	lastEmit := time.Now()
+	lastPct := -1.0
+
+	emit := func(force bool) {
+		var pct float64
+		if total > 0 {
+			pct = float64(downloaded) / float64(total)
+			if pct > 1 {
+				pct = 1
+			}
+		}
+		if !force && time.Since(lastEmit) < 40*time.Millisecond && pct-lastPct < 0.01 {
+			return
+		}
+		lastEmit = time.Now()
+		lastPct = pct
+
+		m.mu.Lock()
+		m.state.DownloadedBytes = downloaded
+		m.state.TotalBytes = total
+		m.state.Progress = pct
+		snap, cbs := m.snapshotForNotifyLocked()
+		m.mu.Unlock()
+		dispatchNotify(snap, cbs)
+	}
+
+	emit(true)
+	for {
+		n, readErr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, wErr := writer.Write(buf[:n]); wErr != nil {
+				return "", wErr
+			}
+			downloaded += int64(n)
+			emit(false)
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return "", readErr
+		}
+	}
+	if err := out.Sync(); err != nil {
+		return "", err
+	}
+	emit(true)
+
+	return hex.EncodeToString(hasher.Sum(nil)), nil
+}
+
+// --- Platform Installation & Atomic Replacement ---
+
+func resolvedExecutablePath() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil && resolved != "" {
+		return resolved, nil
+	}
+	return exe, nil
+}
+
+// findAppBundle returns the enclosing *.app directory if execPath is inside "<Name>.app/Contents/MacOS/<bin>".
+func findAppBundle(execPath string) string {
+	clean := filepath.Clean(execPath)
+	macOSDir := filepath.Dir(clean)
+	if filepath.Base(macOSDir) != "MacOS" {
+		return ""
+	}
+	contentsDir := filepath.Dir(macOSDir)
+	if filepath.Base(contentsDir) != "Contents" {
+		return ""
+	}
+	appDir := filepath.Dir(contentsDir)
+	if strings.HasSuffix(appDir, ".app") {
+		return appDir
+	}
+	return ""
+}
+
+func installDarwinZip(zipPath, execPath, workDir string) error {
+	extractDir := filepath.Join(workDir, "extracted")
+	if err := os.MkdirAll(extractDir, 0o755); err != nil {
+		return err
+	}
+
+	// Prefer native ditto on macOS to preserve signatures and resource forks cleanly.
+	usedDitto := false
+	if runtime.GOOS == "darwin" {
+		if dittoPath, err := exec.LookPath("ditto"); err == nil {
+			cmd := exec.Command(dittoPath, "-x", "-k", zipPath, extractDir)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				return fmt.Errorf("ditto extract failed: %v (%s)", err, strings.TrimSpace(string(out)))
+			}
+			usedDitto = true
+		}
+	}
+	if !usedDitto {
+		if err := extractZipSafe(zipPath, extractDir); err != nil {
+			return err
+		}
+	}
+
+	newApp := filepath.Join(extractDir, "Sonar.app")
+	newBin := filepath.Join(newApp, "Contents", "MacOS", "sonar")
+	if st, err := os.Stat(newBin); err != nil || st.IsDir() {
+		return errors.New("Sonar.app/Contents/MacOS/sonar not found in release archive")
+	}
+
+	if runtime.GOOS == "darwin" {
+		if xattrPath, err := exec.LookPath("xattr"); err == nil {
+			_ = exec.Command(xattrPath, "-cr", newApp).Run()
+		}
+	}
+
+	targetApp := findAppBundle(execPath)
+	if targetApp == "" {
+		// Standalone macOS binary outside an .app bundle: atomically replace the executable.
+		return atomicReplaceBinary(newBin, execPath)
+	}
+
+	return atomicReplaceAppBundle(newApp, targetApp)
+}
+
+func atomicReplaceAppBundle(newApp, targetApp string) error {
+	parent := filepath.Dir(targetApp)
+	base := filepath.Base(targetApp)
+
+	stageDir, err := os.MkdirTemp(parent, "."+base+".new-*")
+	if err != nil {
+		return fmt.Errorf("cannot write to %s: %w", parent, err)
+	}
+	stagedApp := filepath.Join(stageDir, base)
+	cleanupStage := true
+	defer func() {
+		if cleanupStage {
+			_ = os.RemoveAll(stageDir)
+		}
+	}()
+
+	// Stage the extracted bundle onto the same filesystem as targetApp.
+	if err := copyBundle(newApp, stagedApp); err != nil {
+		return fmt.Errorf("stage app bundle: %w", err)
+	}
+	if runtime.GOOS == "darwin" {
+		if xattrPath, err := exec.LookPath("xattr"); err == nil {
+			_ = exec.Command(xattrPath, "-cr", stagedApp).Run()
+		}
+	}
+
+	backupPath := filepath.Join(parent, fmt.Sprintf(".%s.old-%d", base, time.Now().UnixNano()))
+	if err := os.Rename(targetApp, backupPath); err != nil {
+		return fmt.Errorf("backup existing %s: %w", targetApp, err)
+	}
+	if err := os.Rename(stagedApp, targetApp); err != nil {
+		// Roll back to previous working app bundle.
+		_ = os.Rename(backupPath, targetApp)
+		return fmt.Errorf("activate new %s: %w", targetApp, err)
+	}
+
+	_ = os.RemoveAll(backupPath)
+	_ = os.RemoveAll(stageDir)
+	cleanupStage = false
+	return nil
+}
+
+func copyBundle(src, dst string) error {
+	if runtime.GOOS == "darwin" {
+		if dittoPath, err := exec.LookPath("ditto"); err == nil {
+			if out, err := exec.Command(dittoPath, src, dst).CombinedOutput(); err != nil {
+				return fmt.Errorf("ditto copy failed: %v (%s)", err, strings.TrimSpace(string(out)))
+			}
+			return nil
+		}
+	}
+	return copyDirRecursive(src, dst)
+}
+
+func copyDirRecursive(src, dst string) error {
+	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+
+		if info.Mode()&os.ModeSymlink != 0 {
+			linkTarget, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(linkTarget, target)
+		}
+		if info.IsDir() {
+			return os.MkdirAll(target, info.Mode().Perm())
+		}
+		return copyFileWithMode(path, target, info.Mode().Perm())
+	})
+}
+
+func copyFileWithMode(src, dst string, mode os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+func extractZipSafe(zipPath, dstDir string) error {
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+
+	cleanDst := filepath.Clean(dstDir) + string(os.PathSeparator)
+	for _, f := range zr.File {
+		target := filepath.Join(dstDir, filepath.FromSlash(f.Name))
+		cleanTarget := filepath.Clean(target)
+		if cleanTarget != filepath.Clean(dstDir) && !strings.HasPrefix(cleanTarget, cleanDst) {
+			return fmt.Errorf("illegal path in zip archive: %s", f.Name)
+		}
+
+		mode := f.Mode()
+		if f.FileInfo().IsDir() {
+			if err := os.MkdirAll(cleanTarget, 0o755); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(cleanTarget), 0o755); err != nil {
+			return err
+		}
+
+		if mode&os.ModeSymlink != 0 {
+			rc, err := f.Open()
+			if err != nil {
+				return err
+			}
+			linkBytes, err := io.ReadAll(io.LimitReader(rc, 4096))
+			rc.Close()
+			if err != nil {
+				return err
+			}
+			if err := os.Symlink(string(linkBytes), cleanTarget); err != nil {
+				return err
+			}
+			continue
+		}
+
+		perm := mode.Perm()
+		if perm == 0 {
+			perm = 0o644
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return err
+		}
+		out, err := os.OpenFile(cleanTarget, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+		if err != nil {
+			rc.Close()
+			return err
+		}
+		_, copyErr := io.Copy(out, rc)
+		rc.Close()
+		closeErr := out.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+	}
+	return nil
+}
+
+func installLinuxTarGz(archivePath, execPath string) error {
+	f, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return fmt.Errorf("open gzip archive: %w", err)
+	}
+	defer gz.Close()
+
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("read tar archive: %w", err)
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		clean := filepath.ToSlash(filepath.Clean(hdr.Name))
+		if strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") {
+			return fmt.Errorf("illegal path in tar archive: %s", hdr.Name)
+		}
+		if clean == "bin/sonar" || strings.HasSuffix(clean, "/bin/sonar") {
+			return atomicWriteBinaryFromReader(tr, execPath)
+		}
+	}
+	return errors.New("bin/sonar not found in Linux release archive")
+}
+
+func atomicReplaceBinary(srcBin, execPath string) error {
+	f, err := os.Open(srcBin)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return atomicWriteBinaryFromReader(f, execPath)
+}
+
+func atomicWriteBinaryFromReader(r io.Reader, execPath string) error {
+	dir := filepath.Dir(execPath)
+	tmp, err := os.CreateTemp(dir, ".sonar-update-*")
+	if err != nil {
+		return fmt.Errorf("cannot write to %s: %w", dir, err)
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := io.Copy(tmp, r); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o755); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, execPath); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+// --- SemVer Parsing & Comparison ---
+
+type semver struct {
+	major  int
+	minor  int
+	patch  int
+	pre    string
+	hasPre bool
+}
+
+func parseSemver(raw string) (semver, bool) {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimPrefix(strings.TrimPrefix(s, "v"), "V")
+	if idx := strings.IndexByte(s, '+'); idx >= 0 {
+		s = s[:idx]
+	}
+	var pre string
+	var hasPre bool
+	if idx := strings.IndexByte(s, '-'); idx >= 0 {
+		pre = s[idx+1:]
+		hasPre = true
+		s = s[:idx]
+	}
+	parts := strings.Split(s, ".")
+	if len(parts) != 3 {
+		return semver{}, false
+	}
+	maj, err1 := strconv.Atoi(parts[0])
+	min, err2 := strconv.Atoi(parts[1])
+	pat, err3 := strconv.Atoi(parts[2])
+	if err1 != nil || err2 != nil || err3 != nil || maj < 0 || min < 0 || pat < 0 {
+		return semver{}, false
+	}
+	return semver{
+		major:  maj,
+		minor:  min,
+		patch:  pat,
+		pre:    pre,
+		hasPre: hasPre,
+	}, true
+}
+
+// IsNewerVersion returns true when candidate represents a strictly newer SemVer than current.
+func IsNewerVersion(current, candidate string) bool {
+	c, okC := parseSemver(current)
+	n, okN := parseSemver(candidate)
+	if !okN {
+		return false
+	}
+	if !okC {
+		return true
+	}
+	if n.major != c.major {
+		return n.major > c.major
+	}
+	if n.minor != c.minor {
+		return n.minor > c.minor
+	}
+	if n.patch != c.patch {
+		return n.patch > c.patch
+	}
+	// Equal numeric triple: a stable release is newer than a prerelease/dev build.
+	if c.hasPre && !n.hasPre {
+		return true
+	}
+	return false
+}
+
+// --- Internal helpers ---
+
+func (m *Manager) collectSubsLocked() []func(State) {
+	cbs := make([]func(State), 0, len(m.subs))
+	for _, cb := range m.subs {
+		cbs = append(cbs, cb)
+	}
+	return cbs
+}
+
+func (m *Manager) snapshotForNotifyLocked() (State, []func(State)) {
+	return cloneState(m.state), m.collectSubsLocked()
+}
+
+func dispatchNotify(snap State, cbs []func(State)) {
+	for _, cb := range cbs {
+		cb(snap)
+	}
+}
+
+func cloneState(s State) State {
+	cp := s
+	cp.Latest = cloneRelease(s.Latest)
+	return cp
+}
+
+func cloneRelease(r *ReleaseInfo) *ReleaseInfo {
+	if r == nil {
+		return nil
+	}
+	cp := *r
+	return &cp
+}

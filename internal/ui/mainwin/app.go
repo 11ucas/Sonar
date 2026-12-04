@@ -21,6 +21,7 @@ import (
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/11ucas/sonar/internal/updater"
 )
 
 type SortField int
@@ -241,6 +242,7 @@ type App struct {
 	unsubIndexSync    func()
 	unsubPreviewSaved func()
 	unsubTheme        func()
+	unsubUpdater      func()
 
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
 	dirWatcher *index.DirWatcher
@@ -725,6 +727,17 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			})
 		}
 	})
+	if a.unsubUpdater != nil {
+		a.unsubUpdater()
+		a.unsubUpdater = nil
+	}
+	if a.eng != nil && a.eng.Updater != nil {
+		a.unsubUpdater = a.eng.Updater.Subscribe(func(updater.State) {
+			if a.win != nil {
+				a.win.Invalidate()
+			}
+		})
+	}
 	a.updateWindowTitle()
 	a.syncPreview()
 }
@@ -767,6 +780,10 @@ func (a *App) Close() {
 	if a.unsubTheme != nil {
 		a.unsubTheme()
 		a.unsubTheme = nil
+	}
+	if a.unsubUpdater != nil {
+		a.unsubUpdater()
+		a.unsubUpdater = nil
 	}
 	if a.dirWatcher != nil {
 		_ = a.dirWatcher.Close()
@@ -1741,50 +1758,37 @@ func (a *App) View(c *ui.Context) {
 		a.viewStatusBar(c)
 	})
 
-	// Quick-Jump fuzzy search modal overlay
-	if a.quickOpen {
-		ui.Modal(c, &a.quickOpen, func() {
-			a.viewQuickJumpModal(c)
-		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
-	}
+	// Quick-Jump fuzzy search modal overlay (faster command-palette drop-in)
+	a.viewModal(c, "modal:quick-jump", &a.quickOpen, true, func() {
+		a.viewQuickJumpModal(c)
+	})
 
 	// File Action Modal (Rename / New Folder / New File)
-	if a.dialogOpen {
-		ui.Modal(c, &a.dialogOpen, func() {
-			a.viewActionDialog(c)
-		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
-	}
+	a.viewModal(c, "modal:action-dialog", &a.dialogOpen, false, func() {
+		a.viewActionDialog(c)
+	})
 
 	// Organize Folder Diff Modal (v0.2)
-	if a.organizeOpen {
-		ui.Modal(c, &a.organizeOpen, func() {
-			a.viewOrganizeModal(c)
-		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
-	}
+	a.viewModal(c, "modal:organize", &a.organizeOpen, false, func() {
+		a.viewOrganizeModal(c)
+	})
 
-	// Unified Settings Modal (General / Appearance / AI)
-	if a.settingsOpen {
-		m := ui.Modal(c, &a.settingsOpen, func() {
-			a.viewSettingsModal(c)
-		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
-		if m.Dismissed() {
-			a.onSettingsModalClosed()
-		}
+	// Unified Settings Modal (General / Appearance / AI / About)
+	if a.viewModal(c, "modal:settings", &a.settingsOpen, false, func() {
+		a.viewSettingsModal(c)
+	}) {
+		a.onSettingsModalClosed()
 	}
 
 	// Add Remote Host Modal (v0.3)
-	if a.addHostOpen {
-		ui.Modal(c, &a.addHostOpen, func() {
-			a.viewAddHostModal(c)
-		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
-	}
+	a.viewModal(c, "modal:add-host", &a.addHostOpen, false, func() {
+		a.viewAddHostModal(c)
+	})
 
 	// Keyboard Shortcuts Cheat Sheet Modal
-	if a.shortcutsOpen {
-		ui.Modal(c, &a.shortcutsOpen, func() {
-			a.viewShortcutsModal(c)
-		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
-	}
+	a.viewModal(c, "modal:shortcuts", &a.shortcutsOpen, false, func() {
+		a.viewShortcutsModal(c)
+	})
 }
 
 func (a *App) handleShortcuts(c *ui.Context) {

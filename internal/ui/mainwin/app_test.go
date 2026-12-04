@@ -1,19 +1,30 @@
 package mainwin
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"image/png"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/updater"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestMainWindowHeadlessInteractions(t *testing.T) {
@@ -694,6 +705,7 @@ func TestRenderSnapshots(t *testing.T) {
 	tt.Frame()
 
 	savePNG := func(name string) {
+		tt.Advance(300 * time.Millisecond)
 		img := tt.Image()
 		f, err := os.Create(filepath.Join(outDir, name))
 		if err != nil {
@@ -909,17 +921,11 @@ func TestSettingsModalGeneralAppearanceAndAI(t *testing.T) {
 	if !app.settingsOpen || app.settingsTab != SettingsTabGeneral {
 		t.Fatalf("expected Settings modal open on General, got open=%v tab=%q", app.settingsOpen, app.settingsTab)
 	}
-	if !tt.HasText("General") || !tt.HasText("Appearance") || !tt.HasText("AI") || !tt.HasText("Version") || !tt.HasText(formattedVersionShort()) {
-		t.Fatalf("expected General settings categories, language, and bottom version info")
+	if !tt.HasText("General") || !tt.HasText("Appearance") || !tt.HasText("AI") || !tt.HasText("About") {
+		t.Fatalf("expected General, Appearance, AI, and About settings categories")
 	}
-
-	// Click version row -> copies full version string
-	if err := tt.Click(formattedVersionShort()); err != nil {
-		t.Fatalf("expected version row to be clickable: %v", err)
-	}
-	tt.Frame()
-	if app.statusNote != "Copied version info" {
-		t.Fatalf("expected copied version status note, got %q", app.statusNote)
+	if tt.HasText(formattedVersionShort()) {
+		t.Fatalf("expected version info to be moved out of General into About")
 	}
 
 	// Open language select dropdown and switch to 中文 (fixed native option label)
@@ -937,8 +943,24 @@ func TestSettingsModalGeneralAppearanceAndAI(t *testing.T) {
 	if app.Language() != i18n.LangZH || peer.Language() != i18n.LangZH {
 		t.Fatalf("expected both app and peer window to switch to zh-CN, got app=%s peer=%s", app.Language(), peer.Language())
 	}
-	if !tt.HasText("通用") || !tt.HasText("外观") || !tt.HasText("版本") {
+	if !tt.HasText("通用") || !tt.HasText("外观") || !tt.HasText("关于") {
 		t.Fatalf("expected Chinese labels after selecting 中文")
+	}
+
+	// Switch to About (关于) category and verify moved version row + copy action
+	if err := tt.Click("关于"); err != nil {
+		t.Fatalf("expected '关于' category to be clickable: %v", err)
+	}
+	tt.Frame()
+	if app.settingsTab != SettingsTabAbout || !tt.HasText("版本") || !tt.HasText(formattedVersionShort()) {
+		t.Fatalf("expected About tab with moved version info")
+	}
+	if err := tt.Click(formattedVersionShort()); err != nil {
+		t.Fatalf("expected version row in About to be clickable: %v", err)
+	}
+	tt.Frame()
+	if app.statusNote != "已复制版本信息" {
+		t.Fatalf("expected copied version status note, got %q", app.statusNote)
 	}
 
 	// Switch to Appearance (外观) category and test System / Light / Dark
@@ -998,5 +1020,187 @@ func TestSettingsModalGeneralAppearanceAndAI(t *testing.T) {
 	}
 	if got := eng.AI.Config().Model; got != "llama3.2:latest" {
 		t.Fatalf("expected AI draft to auto-save on modal close, got model=%q", got)
+	}
+}
+
+func TestSettingsAboutAndUpdateFlow(t *testing.T) {
+	tmp := t.TempDir()
+	_ = os.WriteFile(filepath.Join(tmp, "readme.txt"), []byte("hello"), 0o644)
+
+	// Build a fake Linux release tarball served by httptest
+	newBin := []byte("#!/bin/sh\necho sonar-0.4.0\n")
+	var tarBuf bytes.Buffer
+	gz := gzip.NewWriter(&tarBuf)
+	tw := tar.NewWriter(gz)
+	_ = tw.WriteHeader(&tar.Header{
+		Name:     "sonar-0.4.0-linux-amd64/bin/sonar",
+		Mode:     0o755,
+		Size:     int64(len(newBin)),
+		Typeflag: tar.TypeReg,
+	})
+	_, _ = tw.Write(newBin)
+	_ = tw.Close()
+	_ = gz.Close()
+	archive := tarBuf.Bytes()
+	sumArr := sha256.Sum256(archive)
+	sumHex := hex.EncodeToString(sumArr[:])
+	assetName := "sonar-0.4.0-linux-amd64.tar.gz"
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"tag_name": "v0.4.0",
+				"html_url": "https://github.com/11ucas/Sonar/releases/tag/v0.4.0",
+				"assets": []map[string]any{
+					{"name": assetName, "size": len(archive), "browser_download_url": srv.URL + "/asset"},
+					{"name": "SHA256SUMS.txt", "browser_download_url": srv.URL + "/sums"},
+				},
+			})
+		case "/sums":
+			fmt.Fprintf(w, "%s  %s\n", sumHex, assetName)
+		case "/asset":
+			w.Header().Set("Content-Length", fmt.Sprintf("%d", len(archive)))
+			_, _ = w.Write(archive)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	fakeExec := filepath.Join(tmp, "sonar-bin")
+	_ = os.WriteFile(fakeExec, []byte("old-0.3.0"), 0o755)
+	var relaunched atomic.Bool
+
+	cfg := config.Default()
+	cfg.Language = i18n.LangZH
+	cfg.IndexRoots = []string{tmp}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	eng.Updater = updater.New(updater.Options{
+		CurrentVersion: "0.3.0",
+		APIURL:         srv.URL + "/latest",
+		GOOS:           "linux",
+		GOARCH:         "amd64",
+		HTTPClient:     srv.Client(),
+		ReloadDelay:    -1,
+		ExecPathFn:     func() (string, error) { return fakeExec, nil },
+		RelaunchFn:     func() { relaunched.Store(true) },
+	})
+
+	app := NewApp(eng, tmp)
+	defer app.Close()
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	// Before update check: no "新版本" capsule next to "设置"
+	if !tt.HasText("设置") {
+		t.Fatalf("expected sidebar Settings button in zh-CN")
+	}
+	if tt.HasText("新版本") {
+		t.Fatalf("did not expect '新版本' capsule before an update is available")
+	}
+
+	saveShot := func(name string) {
+		dir := os.Getenv("SONAR_UPDATE_SHOT_DIR")
+		if dir == "" {
+			return
+		}
+		_ = os.MkdirAll(dir, 0o755)
+		f, err := os.Create(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatalf("create shot %s: %v", name, err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, tt.Image()); err != nil {
+			t.Fatalf("encode shot %s: %v", name, err)
+		}
+	}
+
+	// Discover new version v0.4.0 -> sidebar displays tech-blue "新版本" capsule
+	if _, err := eng.Updater.Check(context.Background(), false); err != nil {
+		t.Fatalf("updater Check failed: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("新版本") {
+		t.Fatalf("expected '新版本' capsule next to '设置' when update is available")
+	}
+	saveShot("01-sidebar-new-version-pill.png")
+
+	// Clicking "设置" opens General tab
+	if err := tt.Click("设置"); err != nil {
+		t.Fatalf("click 设置: %v", err)
+	}
+	tt.Frame()
+	if !app.settingsOpen || app.settingsTab != SettingsTabGeneral {
+		t.Fatalf("expected clicking 设置 to open General tab, got open=%v tab=%q", app.settingsOpen, app.settingsTab)
+	}
+	app.CloseSettingsModal()
+	tt.Frame()
+
+	// Clicking "新版本" capsule opens About tab directly with Update button
+	if err := tt.Click("新版本"); err != nil {
+		t.Fatalf("click 新版本 capsule: %v", err)
+	}
+	tt.Frame()
+	if !app.settingsOpen || app.settingsTab != SettingsTabAbout {
+		t.Fatalf("expected clicking 新版本 capsule to open About tab, got open=%v tab=%q", app.settingsOpen, app.settingsTab)
+	}
+	if !tt.HasText("发现新版本 v0.4.0") || !tt.HasText("立即更新") {
+		t.Fatalf("expected new version title and update button in About tab")
+	}
+	saveShot("02-settings-about-available.png")
+
+	// Verify circular progress ring renders cleanly during download state (64%)
+	savedAvailable := eng.Updater.State()
+	eng.Updater.SetStateForTesting(updater.State{
+		Status:          updater.StatusDownloading,
+		CurrentVersion:  "0.3.0",
+		Latest:          savedAvailable.Latest,
+		Progress:        0.64,
+		DownloadedBytes: 12800000,
+		TotalBytes:      20000000,
+	})
+	tt.Frame()
+	if !tt.HasText("正在下载 v0.4.0…") || !tt.HasText("64%") {
+		t.Fatalf("expected circular progress ring with 64%% and download label")
+	}
+	// Render raster snapshot to ensure custom Draw circular progress ring paints cleanly without panic
+	if img := tt.Image(); img == nil || img.Bounds().Empty() {
+		t.Fatalf("expected non-empty rendered image for circular progress ring")
+	}
+	saveShot("03-settings-about-downloading-ring.png")
+
+	// Restore available state, click "立即更新" -> downloads, verifies SHA256, replaces binary, reloads
+	eng.Updater.SetStateForTesting(savedAvailable)
+	tt.Frame()
+	if err := tt.Click("立即更新"); err != nil {
+		t.Fatalf("click 立即更新: %v", err)
+	}
+	tt.Frame()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for !relaunched.Load() && time.Now().Before(deadline) {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !relaunched.Load() {
+		t.Fatalf("expected relaunch callback to fire after clicking update, state=%+v", eng.Updater.State())
+	}
+	tt.Frame()
+	if !tt.HasText("更新完毕，正在重启…") {
+		t.Fatalf("expected restarting completion UI state")
+	}
+	gotBin, err := os.ReadFile(fakeExec)
+	if err != nil || !bytes.Equal(gotBin, newBin) {
+		t.Fatalf("expected replaced binary after UI-triggered update, err=%v", err)
 	}
 }

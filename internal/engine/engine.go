@@ -21,6 +21,7 @@ import (
 	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/store"
+	"github.com/11ucas/sonar/internal/updater"
 )
 
 // Engine is the unified Sonar core used by the desktop UI, headless daemon, and Android client.
@@ -34,6 +35,7 @@ type Engine struct {
 	FileOps  *fileops.Manager
 	Preview  *preview.Manager
 	AI       *ai.Service
+	Updater  *updater.Manager
 
 	mu             sync.RWMutex
 	onIndexSync    func()
@@ -98,6 +100,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		Search:   searchEng,
 		FileOps:  fops,
 		Preview:  prevMgr,
+		Updater:  updater.New(updater.Options{}),
 	}
 
 	notifySync := func() {
@@ -291,6 +294,9 @@ func (e *Engine) AddOnIndexSync(fn func()) func() {
 }
 
 func (e *Engine) Close() error {
+	if e.Updater != nil {
+		e.Updater.Stop()
+	}
 	if e.cancel != nil {
 		e.cancel()
 	}

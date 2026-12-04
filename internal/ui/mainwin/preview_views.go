@@ -199,10 +199,10 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 		}
 	})
 
-	pill.ContextMenu(func(m *ui.Menu) {
+	pill.PopoverMenu(func(m *ui.Menu) {
 		dirTab.ActivePreviewPaneID = pane.ID
 		a.buildPreviewTabContextMenu(m, dirTab, pane, pt, idx)
-	})
+	}, a.contextMenuOptions())
 
 	if pill.DoubleClicked() {
 		dirTab.ActivePreviewPaneID = pane.ID
@@ -262,24 +262,26 @@ func (a *App) viewPreviewActionStrip(c *ui.Context, dirTab *Tab, pane *PreviewPa
 	ui.Row(c).FillWidth().Height(34).PaddingX(12).AlignItems(ui.Center).Gap(6).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 		if plan.Editable {
+			grp := fmt.Sprintf("preview-edit:%d", pane.ID)
 			ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-				if a.segIconBtn(c, theme.IconPreview, a.t("preview.tab_preview"), !pt.EditMode).Clicked() {
+				if a.segIconBtn(c, grp, "preview", theme.IconPreview, a.t("preview.tab_preview"), !pt.EditMode).Clicked() {
 					dirTab.ActivePreviewPaneID = pane.ID
 					a.setPreviewTabEditMode(pt, false)
 				}
-				if a.segIconBtn(c, theme.IconEdit, a.t("preview.tab_edit"), pt.EditMode).Clicked() {
+				if a.segIconBtn(c, grp, "edit", theme.IconEdit, a.t("preview.tab_edit"), pt.EditMode).Clicked() {
 					dirTab.ActivePreviewPaneID = pane.ID
 					a.setPreviewTabEditMode(pt, true)
 				}
 			})
 		} else if isRasterImg {
+			grp := fmt.Sprintf("preview-img:%d", pane.ID)
 			ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-				if a.segIconBtn(c, theme.IconInfo, a.t("preview.tab_inspector"), !pt.ImageZoomWebView).Clicked() {
+				if a.segIconBtn(c, grp, "inspector", theme.IconInfo, a.t("preview.tab_inspector"), !pt.ImageZoomWebView).Clicked() {
 					a.markWindowInteracted()
 					dirTab.ActivePreviewPaneID = pane.ID
 					pt.ImageZoomWebView = false
 				}
-				if a.segIconBtn(c, theme.IconZoomIn, a.t("preview.tab_zoom"), pt.ImageZoomWebView).Clicked() {
+				if a.segIconBtn(c, grp, "zoom", theme.IconZoomIn, a.t("preview.tab_zoom"), pt.ImageZoomWebView).Clicked() {
 					a.markWindowInteracted()
 					dirTab.ActivePreviewPaneID = pane.ID
 					pt.ImageZoomWebView = true

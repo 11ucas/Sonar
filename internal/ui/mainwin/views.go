@@ -124,9 +124,11 @@ func (a *App) viewSidebar(c *ui.Context) {
 			})
 		})
 
-		// Bottom-pinned Settings button (matches menu-item width, centered icon + label)
+		// Bottom-pinned Settings button (matches menu-item width, centered icon + label + optional tech-blue update capsule)
 		ui.Box(c).FillWidth().Padding(8, 8, 10, 8).
 			BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
+			upd := a.updateState()
+			hasUpdate := upd.HasUpdate()
 			btn := ui.Row(c).FillWidth().Height(32).PaddingX(8).Gap(7).
 				AlignItems(ui.Center).Justify(ui.Center).Radius(6).
 				Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.settings_tip"))
@@ -138,11 +140,29 @@ func (a *App) viewSidebar(c *ui.Context) {
 				btn.Background(p.BgHover)
 				fg = p.TextPrimary
 			}
+			var pillClicked bool
 			btn.Children(func() {
 				ui.Icon(c, theme.IconSettings).Size(15, 15).TextColor(fg)
 				ui.Text(c, a.t("sidebar.settings")).FontSize(13).FontWeight(500).TextColor(fg).SingleLine()
+				if hasUpdate {
+					pill := ui.Box(c).Padding(2, 7).Radius(99).
+						Background(p.TechBlue).Cursor(ui.CursorPointer).
+						Tooltip(a.t("sidebar.new_version_tip"))
+					if pill.Hovered() {
+						pill.Background(p.TechBlueHover)
+					}
+					pill.Children(func() {
+						ui.Text(c, a.t("sidebar.new_version")).FontSize(10).FontWeight(600).
+							TextColor(ui.Hex("#FFFFFF")).SingleLine()
+					})
+					if pill.Clicked() {
+						pillClicked = true
+					}
+				}
 			})
-			if btn.Clicked() {
+			if pillClicked {
+				a.OpenSettingsModal(SettingsTabAbout)
+			} else if btn.Clicked() {
 				a.OpenSettingsModal(SettingsTabGeneral)
 			}
 		})
@@ -280,107 +300,134 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 	p := a.palette
 	curHost := a.currentHostInfo()
 
-	triggerBg := p.BgHover
-	triggerBorder := p.BorderSubtle
-	if a.deviceMenuOpen {
-		triggerBg = p.BgActive
-		triggerBorder = p.BorderDefault
-	}
+	selectorBtn := ui.Row(c.Key("device-selector-trigger")).FillWidth().Height(32).PaddingX(9).Gap(7).
+		AlignItems(ui.Center).Radius(7).
+		Cursor(ui.CursorPointer).Tooltip(a.t("device.selector_tip"))
 
-	selectorBtn := ui.Row(c).FillWidth().Height(32).PaddingX(9).Gap(7).
-		AlignItems(ui.Center).Radius(7).Background(triggerBg).Border(1, triggerBorder).
-		Cursor(ui.CursorPointer).Tooltip(a.t("device.selector_tip")).Children(func() {
+	targetBg := p.BgHover
+	targetBorder := p.BorderSubtle
+	if a.deviceMenuOpen {
+		targetBg = p.BgActive
+		targetBorder = p.BorderDefault
+	} else if selectorBtn.Hovered() {
+		targetBorder = p.BorderDefault
+	}
+	triggerBg := selectorBtn.AnimateColor("bg", targetBg, hoverColorAnim)
+	triggerBorder := selectorBtn.AnimateColor("border", targetBorder, hoverColorAnim)
+
+	selectorBtn.Background(triggerBg).Border(1, triggerBorder).Children(func() {
 		ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
 		ui.Text(c, a.hostDisplayName(curHost)).FontSize(12.5).FontWeight(600).
 			TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
-		ui.Icon(c, theme.IconChevronDown).Size(12, 12).TextColor(p.TextMuted)
+		a.viewAnimatedChevron(c, "device-selector-chevron", a.deviceMenuOpen, 12, p.TextMuted)
 	})
 	if selectorBtn.Clicked() {
 		a.deviceMenuOpen = !a.deviceMenuOpen
 	}
 
-	if a.deviceMenuOpen {
-		ui.Popover(c, selectorBtn, &a.deviceMenuOpen, func() {
-			ui.Column(c).MinWidth(220).MaxWidth(280).Gap(2).Children(func() {
-				for _, h := range a.eng.Registry.Hosts() {
-					host := h
-					isActive := host.ID == curHost.ID
-					dotColor := p.TextMuted
-					if host.Online {
-						dotColor = p.AccentSuccess
-					}
-					badge := a.t("device.local_badge")
-					switch host.Kind {
-					case "daemon":
-						badge = a.t("device.daemon_badge")
-					case "ssh":
-						badge = a.t("device.ssh_badge")
-					}
-					rowBg := ui.Color{}
-					textCol := p.TextSecondary
-					weight := 400
-					if isActive {
-						rowBg = p.BgActive
-						textCol = p.TextPrimary
-						weight = 500
-					}
-					ui.Row(c).FillWidth().Height(32).PaddingX(6).Gap(4).AlignItems(ui.Center).
-						Radius(6).Background(rowBg).Children(func() {
-						itemBtn := ui.Row(c).Grow(1).MinWidth(0).FillHeight().Gap(7).
-							AlignItems(ui.Center).Cursor(ui.CursorPointer).Children(func() {
-							ui.Box(c).Size(6, 6).Radius(99).Background(dotColor)
-							ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
-							ui.Text(c, a.hostDisplayName(host)).FontSize(12.5).FontWeight(weight).
-								TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
-							ui.Box(c).Padding(1, 5).Radius(4).Background(p.BgKbd).Children(func() {
-								ui.Text(c, badge).FontSize(10).TextColor(p.TextMuted)
-							})
-							if isActive {
-								ui.Text(c, "✓").FontSize(11.5).FontWeight(600).TextColor(p.TextPrimary)
-							}
-						})
-						if itemBtn.Clicked() {
-							a.SelectDevice(host.ID, host.HomeDir)
-						}
+	ui.PopoverBase(c, selectorBtn, &a.deviceMenuOpen, func(panel ui.Element) {
+		panel.MinWidth(max(selectorBtn.Bounds().W, 220)).MaxWidth(280).
+			Margin(4, 0, 0, 0).Padding(5).Radius(8).
+			Background(p.BgElevated).Border(1, p.BorderDefault).
+			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.24)).
+			Transition(dropdownTransition)
 
-						if host.ID != provider.LocalHostID {
-							if host.Kind == "daemon" {
-								syncBtn := ui.Box(c).Padding(3).Radius(4).Cursor(ui.CursorPointer).
-									Tooltip(a.t("device.sync_snapshot")).Children(func() {
-									ui.Icon(c, theme.IconRefresh).Size(12, 12).TextColor(p.TextMuted)
-								})
-								if syncBtn.Clicked() {
-									a.deviceMenuOpen = false
-									a.syncRemoteSnapshotAsync(host.ID, a.hostDisplayName(host))
-								}
-							}
-							rmBtn := ui.Box(c).Padding(3).Radius(4).Cursor(ui.CursorPointer).
-								Tooltip(a.t("device.remove_host")).Children(func() {
-								ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(p.TextMuted)
-							})
-							if rmBtn.Clicked() {
-								a.removeRemoteHost(host.ID, a.hostDisplayName(host))
-							}
+		ui.Column(c).FillWidth().Gap(2).Children(func() {
+			for _, h := range a.eng.Registry.Hosts() {
+				host := h
+				isActive := host.ID == curHost.ID
+				dotColor := p.TextMuted
+				if host.Online {
+					dotColor = p.AccentSuccess
+				}
+				badge := a.t("device.local_badge")
+				switch host.Kind {
+				case "daemon":
+					badge = a.t("device.daemon_badge")
+				case "ssh":
+					badge = a.t("device.ssh_badge")
+				}
+				row := ui.Row(c.Key("device-row:"+host.ID)).FillWidth().Height(32).PaddingX(6).Gap(4).AlignItems(ui.Center).Radius(6)
+				targetRowBg := transparentOf(p.BgHover)
+				targetTextCol := p.TextSecondary
+				weight := 400
+				if isActive {
+					targetRowBg = p.BgActive
+					targetTextCol = p.TextPrimary
+					weight = 500
+				} else if row.Hovered() {
+					targetRowBg = p.BgHover
+					targetTextCol = p.TextPrimary
+				}
+				rowBg := row.AnimateColor("bg", targetRowBg, hoverColorAnim)
+				textCol := row.AnimateColor("fg", targetTextCol, hoverColorAnim)
+				if rowBg.A > 0 {
+					row.Background(rowBg)
+				}
+				row.Children(func() {
+					itemBtn := ui.Row(c).Grow(1).MinWidth(0).FillHeight().Gap(7).
+						AlignItems(ui.Center).Cursor(ui.CursorPointer).Children(func() {
+						ui.Box(c).Size(6, 6).Radius(99).Background(dotColor)
+						ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
+						ui.Text(c, a.hostDisplayName(host)).FontSize(12.5).FontWeight(weight).
+							TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
+						ui.Box(c).Padding(1, 5).Radius(4).Background(p.BgKbd).Children(func() {
+							ui.Text(c, badge).FontSize(10).TextColor(p.TextMuted)
+						})
+						if isActive {
+							ui.Text(c, "✓").FontSize(11.5).FontWeight(600).TextColor(p.TextPrimary)
 						}
 					})
-				}
+					if itemBtn.Clicked() {
+						a.SelectDevice(host.ID, host.HomeDir)
+					}
 
-				// Divider
-				ui.Box(c).FillWidth().Height(1).Margin(3, 4).Background(p.BorderSubtle)
-
-				// Bottom option: Add Device
-				addRow := ui.Row(c).FillWidth().Height(30).PaddingX(8).Gap(8).
-					AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).Children(func() {
-					ui.Icon(c, theme.IconPlus).Size(14, 14).TextColor(p.TextSecondary)
-					ui.Text(c, a.t("device.add_device")).FontSize(12.5).TextColor(p.TextPrimary).SingleLine().Grow(1)
+					if host.ID != provider.LocalHostID {
+						if host.Kind == "daemon" {
+							syncBtn := ui.Box(c).Padding(3).Radius(4).Cursor(ui.CursorPointer).
+								Tooltip(a.t("device.sync_snapshot")).Children(func() {
+								ui.Icon(c, theme.IconRefresh).Size(12, 12).TextColor(p.TextMuted)
+							})
+							if syncBtn.Clicked() {
+								a.deviceMenuOpen = false
+								a.syncRemoteSnapshotAsync(host.ID, a.hostDisplayName(host))
+							}
+						}
+						rmBtn := ui.Box(c).Padding(3).Radius(4).Cursor(ui.CursorPointer).
+							Tooltip(a.t("device.remove_host")).Children(func() {
+							ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(p.TextMuted)
+						})
+						if rmBtn.Clicked() {
+							a.removeRemoteHost(host.ID, a.hostDisplayName(host))
+						}
+					}
 				})
-				if addRow.Clicked() {
-					a.deviceMenuOpen = false
-					a.openAddHostModal()
-				}
+			}
+
+			// Divider
+			ui.Box(c).FillWidth().Height(1).Margin(3, 4).Background(p.BorderSubtle)
+
+			// Bottom option: Add Device
+			addRow := ui.Row(c.Key("device-add-row")).FillWidth().Height(30).PaddingX(8).Gap(8).
+				AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+			targetAddBg := transparentOf(p.BgHover)
+			if addRow.Hovered() {
+				targetAddBg = p.BgHover
+			}
+			addBg := addRow.AnimateColor("bg", targetAddBg, hoverColorAnim)
+			if addBg.A > 0 {
+				addRow.Background(addBg)
+			}
+			addRow.Children(func() {
+				ui.Icon(c, theme.IconPlus).Size(14, 14).TextColor(p.TextSecondary)
+				ui.Text(c, a.t("device.add_device")).FontSize(12.5).TextColor(p.TextPrimary).SingleLine().Grow(1)
 			})
-		}).Padding(5).Radius(8).Background(p.BgElevated).Border(1, p.BorderDefault)
-	}
+			if addRow.Clicked() {
+				a.deviceMenuOpen = false
+				a.openAddHostModal()
+			}
+		})
+	})
 }
 
 func (a *App) favoriteIconColor(label string) ui.Color {
@@ -518,15 +565,15 @@ func (a *App) viewWorkspace(c *ui.Context) {
 			// List / Grid / Tree segmented icon toggle
 			curMode := a.curViewMode()
 			ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-				if a.segIconBtn(c, theme.IconList, a.t("toolbar.list_view"), curMode == ViewList).Clicked() {
+				if a.segIconBtn(c, "view-mode", "list", theme.IconList, a.t("toolbar.list_view"), curMode == ViewList).Clicked() {
 					a.markWindowInteracted()
 					a.SetViewMode(ViewList)
 				}
-				if a.segIconBtn(c, theme.IconGrid, a.t("toolbar.grid_view"), curMode == ViewGrid).Clicked() {
+				if a.segIconBtn(c, "view-mode", "grid", theme.IconGrid, a.t("toolbar.grid_view"), curMode == ViewGrid).Clicked() {
 					a.markWindowInteracted()
 					a.SetViewMode(ViewGrid)
 				}
-				if a.segIconBtn(c, theme.IconTree, a.t("toolbar.tree_view"), curMode == ViewTree).Clicked() {
+				if a.segIconBtn(c, "view-mode", "tree", theme.IconTree, a.t("toolbar.tree_view"), curMode == ViewTree).Clicked() {
 					a.markWindowInteracted()
 					a.SetViewMode(ViewTree)
 				}
@@ -715,9 +762,9 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 			emptyBox := ui.Box(c).Grow(1).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, a.t("pane.empty")).FontSize(13).TextColor(p.TextMuted)
 			})
-			emptyBox.ContextMenu(func(m *ui.Menu) {
+			emptyBox.PopoverMenu(func(m *ui.Menu) {
 				a.buildDirContextMenu(m, t)
-			})
+			}, a.contextMenuOptions())
 			return
 		}
 
@@ -811,7 +858,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
 				ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
 			})
-			row.ContextMenu(func(m *ui.Menu) {
+			row.PopoverMenu(func(m *ui.Menu) {
 				a.markWindowInteracted()
 				if !t.isPathSelected(ent.Path, i) {
 					t.clearSelection()
@@ -820,7 +867,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 					a.syncPreview()
 				}
 				a.buildEntryContextMenu(c, m, t, ent)
-			})
+			}, a.contextMenuOptions())
 			if row.DoubleClicked() {
 				idx, target := i, ent
 				pendingAction = func() {
@@ -958,7 +1005,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 			ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
 			ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
 		})
-		row.ContextMenu(func(m *ui.Menu) {
+		row.PopoverMenu(func(m *ui.Menu) {
 			a.markWindowInteracted()
 			if !t.isPathSelected(ent.Path, i) {
 				t.clearSelection()
@@ -967,7 +1014,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 				a.syncPreview()
 			}
 			a.buildEntryContextMenu(c, m, t, ent)
-		})
+		}, a.contextMenuOptions())
 		if row.DoubleClicked() {
 			idx, target := i, ent
 			pendingAction = func() {
@@ -985,9 +1032,9 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 			}
 		}
 	}).Grow(1).FillWidth()
-	listEl.ContextMenu(func(m *ui.Menu) {
+	listEl.PopoverMenu(func(m *ui.Menu) {
 		a.buildDirContextMenu(m, t)
-	})
+	}, a.contextMenuOptions())
 	if pendingAction != nil {
 		pendingAction()
 	}
@@ -1058,7 +1105,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 				ui.Text(c, ent.Name).FontSize(12).FontWeight(500).TextColor(nameCol).SingleLine().TruncateMiddle().TextAlign(ui.Center)
 			})
 		})
-		card.ContextMenu(func(m *ui.Menu) {
+		card.PopoverMenu(func(m *ui.Menu) {
 			a.markWindowInteracted()
 			if !t.isPathSelected(ent.Path, i) {
 				t.clearSelection()
@@ -1067,7 +1114,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 				a.syncPreview()
 			}
 			a.buildEntryContextMenu(c, m, t, ent)
-		})
+		}, a.contextMenuOptions())
 		if card.DoubleClicked() {
 			idx, target := i, ent
 			pendingAction = func() {
@@ -1192,43 +1239,85 @@ func (a *App) navArrowBtn(c *ui.Context, icon *ui.SVG, tip string, enabled bool)
 	})
 }
 
-func (a *App) segIconBtn(c *ui.Context, icon *ui.SVG, tip string, active bool) ui.Element {
+func (a *App) segIconBtn(c *ui.Context, group, itemKey string, icon *ui.SVG, tip string, active bool) ui.Element {
 	p := a.palette
-	b := ui.Box(c).Padding(4, 6).Radius(4).Cursor(ui.CursorPointer).Tooltip(tip)
-	col := p.TextMuted
+	b := ui.Box(c.Key("seg-icon:" + group + ":" + itemKey)).Padding(4, 6).Radius(4).Cursor(ui.CursorPointer).Tooltip(tip)
+	targetCol := p.TextMuted
+	targetBg := transparentOf(p.BgHover)
 	if active {
-		b.Background(p.BgActive)
-		col = p.TextPrimary
+		targetCol = p.TextPrimary
+	} else if b.Hovered() {
+		targetCol = p.TextPrimary
+		targetBg = p.BgHover
+	}
+	col := b.AnimateColor("fg", targetCol, hoverColorAnim)
+	bg := b.AnimateColor("bg", targetBg, hoverColorAnim)
+	if bg.A > 0 {
+		b.Background(bg)
 	}
 	return b.Children(func() {
+		if active {
+			ui.Box(c.Key("indicator")).
+				Absolute().Left(0).Top(0).Right(0).Bottom(0).
+				Radius(4).Background(p.BgActive).
+				ZIndex(-1).PassThrough().
+				Transition(segIndicatorTransition(group))
+		}
 		ui.Icon(c, icon).Size(13, 13).TextColor(col)
 	})
 }
 
 func (a *App) pillToggle(c *ui.Context, label string, active bool) ui.Element {
 	p := a.palette
-	fg := p.TextMuted
+	b := ui.Box(c).Padding(3, 8).Radius(5).Cursor(ui.CursorPointer)
+	targetFg := p.TextMuted
+	targetBg := transparentOf(p.BgActive)
+	targetBorder := p.BorderSubtle
 	if active {
-		fg = p.TextPrimary
+		targetFg = p.TextPrimary
+		targetBg = p.BgActive
+		targetBorder = p.BorderDefault
+	} else if b.Hovered() {
+		targetFg = p.TextPrimary
+		targetBg = p.BgHover
+		targetBorder = p.BorderDefault
 	}
-	b := ui.Box(c).Padding(3, 8).Radius(5).Border(1, p.BorderSubtle).Cursor(ui.CursorPointer)
-	if active {
-		b.Background(p.BgActive)
+	fg := b.AnimateColor("fg", targetFg, hoverColorAnim)
+	bg := b.AnimateColor("bg", targetBg, hoverColorAnim)
+	border := b.AnimateColor("border", targetBorder, hoverColorAnim)
+	if bg.A > 0 {
+		b.Background(bg)
 	}
+	b.Border(1, border)
 	return b.Children(func() {
 		ui.Text(c, label).FontSize(11.5).TextColor(fg)
 	})
 }
 
-func (a *App) segBtn(c *ui.Context, label string, active bool) ui.Element {
+func (a *App) segBtn(c *ui.Context, group, itemKey, label string, active bool) ui.Element {
 	p := a.palette
-	b := ui.Box(c).Padding(2, 9).Radius(5).Cursor(ui.CursorPointer)
-	fg := p.TextMuted
+	b := ui.Box(c.Key("seg:" + group + ":" + itemKey)).Padding(2, 9).Radius(5).Cursor(ui.CursorPointer)
+	targetFg := p.TextMuted
+	targetBg := transparentOf(p.BgHover)
 	if active {
-		b.Background(p.BgActive)
-		fg = p.TextPrimary
+		targetFg = p.TextPrimary
+	} else if b.Hovered() {
+		targetFg = p.TextPrimary
+		targetBg = p.BgHover
+	}
+	fg := b.AnimateColor("fg", targetFg, hoverColorAnim)
+	bg := b.AnimateColor("bg", targetBg, hoverColorAnim)
+	if bg.A > 0 {
+		b.Background(bg)
 	}
 	return b.Children(func() {
+		if active {
+			ui.Box(c.Key("indicator")).
+				Absolute().Left(0).Top(0).Right(0).Bottom(0).
+				Radius(5).Background(p.BgActive).
+				ZIndex(-1).PassThrough().
+				Transition(segIndicatorTransition(group))
+		}
 		ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(fg)
 	})
 }

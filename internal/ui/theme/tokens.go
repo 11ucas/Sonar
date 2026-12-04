@@ -27,6 +27,12 @@ type Palette struct {
 	AccentWarning ui.Color
 	AccentDanger  ui.Color
 
+	// Tech-blue tokens for new-version capsule, update actions, and circular progress ring
+	TechBlue      ui.Color
+	TechBlueHover ui.Color
+	TechBlueBg    ui.Color
+	TechBlueText  ui.Color
+
 	// Curated low-saturation sidebar icon tints (monochrome-friendly)
 	IconBrand   ui.Color
 	IconBlue    ui.Color
@@ -62,6 +68,10 @@ var Dark = Palette{
 	AccentSuccess: ui.Hex("#3FB978"),
 	AccentWarning: ui.Hex("#D4A72C"),
 	AccentDanger:  ui.Hex("#E04F5F"),
+	TechBlue:      ui.Hex("#1E88FF"),
+	TechBlueHover: ui.Hex("#3B9BFF"),
+	TechBlueBg:    ui.Hex("#1E88FF26"),
+	TechBlueText:  ui.Hex("#60B2FF"),
 	IconBrand:     ui.Hex("#7AA2F7"),
 	IconBlue:      ui.Hex("#6EA8F5"),
 	IconIndigo:    ui.Hex("#8B9CF4"),
@@ -96,6 +106,10 @@ var Light = Palette{
 	AccentSuccess: ui.Hex("#2C9760"),
 	AccentWarning: ui.Hex("#B58916"),
 	AccentDanger:  ui.Hex("#C93A4B"),
+	TechBlue:      ui.Hex("#1677FF"),
+	TechBlueHover: ui.Hex("#2F88FF"),
+	TechBlueBg:    ui.Hex("#1677FF1A"),
+	TechBlueText:  ui.Hex("#1677FF"),
 	IconBrand:     ui.Hex("#476CE0"),
 	IconBlue:      ui.Hex("#2E6CD4"),
 	IconIndigo:    ui.Hex("#5264CC"),

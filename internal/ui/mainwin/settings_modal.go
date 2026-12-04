@@ -3,6 +3,7 @@ package mainwin
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/11ucas/sonar/internal/updater"
 	"github.com/11ucas/sonar/internal/version"
 	"github.com/egoist/mygo/ui"
 )
@@ -18,14 +20,25 @@ const (
 	SettingsTabGeneral    = "general"
 	SettingsTabAppearance = "appearance"
 	SettingsTabAI         = "ai"
+	SettingsTabAbout      = "about"
 )
 
 func normalizeSettingsTab(tab string) string {
 	switch tab {
-	case SettingsTabAppearance, SettingsTabAI, SettingsTabGeneral:
+	case SettingsTabAppearance, SettingsTabAI, SettingsTabAbout, SettingsTabGeneral:
 		return tab
 	default:
 		return SettingsTabGeneral
+	}
+}
+
+func (a *App) updateState() updater.State {
+	if a.eng != nil && a.eng.Updater != nil {
+		return a.eng.Updater.State()
+	}
+	return updater.State{
+		Status:         updater.StatusIdle,
+		CurrentVersion: version.Version,
 	}
 }
 
@@ -123,32 +136,50 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				id    string
 				label string
 				icon  *ui.SVG
+				dot   bool
 			}{
-				{SettingsTabGeneral, a.t("settings.cat_general"), theme.IconSliders},
-				{SettingsTabAppearance, a.t("settings.cat_appearance"), theme.IconPalette},
-				{SettingsTabAI, a.t("settings.cat_ai"), theme.IconSparkles},
+				{SettingsTabGeneral, a.t("settings.cat_general"), theme.IconSliders, false},
+				{SettingsTabAppearance, a.t("settings.cat_appearance"), theme.IconPalette, false},
+				{SettingsTabAI, a.t("settings.cat_ai"), theme.IconSparkles, false},
+				{SettingsTabAbout, a.t("settings.cat_about"), theme.IconInfo, a.updateState().HasUpdate()},
 			}
 			for _, cat := range cats {
 				item := cat
 				active := tab == item.id
-				row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).
+				row := ui.Row(c.Key("settings-nav:"+item.id)).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).
 					Radius(7).Cursor(ui.CursorPointer)
-				fg := p.TextSecondary
-				iconCol := p.TextMuted
+				targetBg := transparentOf(p.BgHover)
+				targetFg := p.TextSecondary
+				targetIcon := p.TextMuted
 				weight := 400
 				if active {
-					row.Background(p.BgActive)
-					fg = p.TextPrimary
-					iconCol = p.TextPrimary
+					targetFg = p.TextPrimary
+					targetIcon = p.TextPrimary
 					weight = 500
 				} else if row.Hovered() {
-					row.Background(p.BgHover)
-					fg = p.TextPrimary
-					iconCol = p.TextSecondary
+					targetBg = p.BgHover
+					targetFg = p.TextPrimary
+					targetIcon = p.TextSecondary
+				}
+				bg := row.AnimateColor("bg", targetBg, hoverColorAnim)
+				fg := row.AnimateColor("fg", targetFg, hoverColorAnim)
+				iconCol := row.AnimateColor("icon", targetIcon, hoverColorAnim)
+				if bg.A > 0 {
+					row.Background(bg)
 				}
 				row.Children(func() {
+					if active {
+						ui.Box(c.Key("indicator")).
+							Absolute().Left(0).Top(0).Right(0).Bottom(0).
+							Radius(7).Background(p.BgActive).
+							ZIndex(-1).PassThrough().
+							Transition(settingsNavIndicatorTransition)
+					}
 					ui.Icon(c, item.icon).Size(15, 15).TextColor(iconCol)
 					ui.Text(c, item.label).FontSize(13).FontWeight(weight).TextColor(fg).SingleLine().Grow(1)
+					if item.dot {
+						ui.Box(c).Size(6, 6).Radius(99).Background(p.TechBlue)
+					}
 				})
 				if row.Clicked() {
 					if a.settingsTab == SettingsTabAI && item.id != SettingsTabAI {
@@ -174,6 +205,9 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 			case SettingsTabAI:
 				titleKey = "settings.cat_ai"
 				descKey = "settings.ai_desc"
+			case SettingsTabAbout:
+				titleKey = "settings.cat_about"
+				descKey = "settings.about_desc"
 			default:
 				titleKey = "settings.cat_general"
 				descKey = "settings.general_desc"
@@ -185,15 +219,24 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 					ui.Text(c, a.t(descKey)).FontSize(12.5).TextColor(p.TextMuted)
 				})
 
-				closeBtn := ui.Box(c).Size(30, 30).Radius(99).
-					Border(1, p.BorderDefault).AlignItems(ui.Center).Justify(ui.Center).
+				closeBtn := ui.Box(c.Key("settings-close")).Size(30, 30).Radius(99).
+					AlignItems(ui.Center).Justify(ui.Center).
 					Cursor(ui.CursorPointer).Tooltip(a.t("settings.close"))
-				closeFg := p.TextSecondary
+				targetCloseBg := transparentOf(p.BgHover)
+				targetCloseBorder := p.BorderDefault
+				targetCloseFg := p.TextSecondary
 				if closeBtn.Hovered() {
-					closeBtn.Background(p.BgHover).Border(1, p.BorderStrong)
-					closeFg = p.TextPrimary
+					targetCloseBg = p.BgHover
+					targetCloseBorder = p.BorderStrong
+					targetCloseFg = p.TextPrimary
 				}
-				closeBtn.Children(func() {
+				closeBg := closeBtn.AnimateColor("bg", targetCloseBg, hoverColorAnim)
+				closeBorder := closeBtn.AnimateColor("border", targetCloseBorder, hoverColorAnim)
+				closeFg := closeBtn.AnimateColor("fg", targetCloseFg, hoverColorAnim)
+				if closeBg.A > 0 {
+					closeBtn.Background(closeBg)
+				}
+				closeBtn.Border(1, closeBorder).Children(func() {
 					ui.Icon(c, theme.IconClose).Size(14, 14).TextColor(closeFg)
 				})
 				if closeBtn.Clicked() {
@@ -203,14 +246,18 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 
 			// Category page body
 			ui.Box(c).Grow(1).FillWidth().Children(func() {
-				switch tab {
-				case SettingsTabAppearance:
-					a.viewSettingsAppearance(c)
-				case SettingsTabAI:
-					a.viewSettingsAI(c)
-				default:
-					a.viewSettingsGeneral(c)
-				}
+				ui.Box(c.Key("settings-page:" + tab)).Fill().Transition(settingsTabTransition).Children(func() {
+					switch tab {
+					case SettingsTabAppearance:
+						a.viewSettingsAppearance(c)
+					case SettingsTabAI:
+						a.viewSettingsAI(c)
+					case SettingsTabAbout:
+						a.viewSettingsAbout(c)
+					default:
+						a.viewSettingsGeneral(c)
+					}
+				})
 			})
 		})
 	})
@@ -248,13 +295,13 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 					ui.Text(c, a.t("settings.device_switch")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary).Grow(1)
 					ui.Row(c).Padding(2).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-						if a.segBtn(c, a.t("settings.device_switch_auto"), switchMode == config.DeviceSwitchAuto).Clicked() {
+						if a.segBtn(c, "device-switch", "auto", a.t("settings.device_switch_auto"), switchMode == config.DeviceSwitchAuto).Clicked() {
 							a.SetDeviceSwitchMode(config.DeviceSwitchAuto)
 						}
-						if a.segBtn(c, a.t("settings.device_switch_current"), switchMode == config.DeviceSwitchCurrentWindow).Clicked() {
+						if a.segBtn(c, "device-switch", "current", a.t("settings.device_switch_current"), switchMode == config.DeviceSwitchCurrentWindow).Clicked() {
 							a.SetDeviceSwitchMode(config.DeviceSwitchCurrentWindow)
 						}
-						if a.segBtn(c, a.t("settings.device_switch_new"), switchMode == config.DeviceSwitchNewWindow).Clicked() {
+						if a.segBtn(c, "device-switch", "new", a.t("settings.device_switch_new"), switchMode == config.DeviceSwitchNewWindow).Clicked() {
 							a.SetDeviceSwitchMode(config.DeviceSwitchNewWindow)
 						}
 					})
@@ -272,42 +319,11 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 					ui.Text(c, a.t("settings.git_auto_tree")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
 					ui.Text(c, a.t("settings.git_auto_tree_desc")).FontSize(11.5).TextColor(p.TextMuted)
 				})
-				statusLbl := a.t("settings.enabled")
-				if !gitAuto {
-					statusLbl = a.t("settings.disabled")
-				}
-				if a.pillToggle(c, statusLbl, gitAuto).Clicked() {
-					a.SetGitAutoTree(!gitAuto)
+				if next, changed := a.viewSwitch(c, "switch:git-auto-tree", a.t("settings.git_auto_tree"), gitAuto); changed {
+					a.SetGitAutoTree(next)
 				}
 			})
 		})
-
-		ui.Spacer(c)
-
-		// Version info pinned at the bottom of General settings
-		verShort := formattedVersionShort()
-		verRow := ui.Row(c).FillWidth().Padding(11, 16).Radius(9).
-			Background(p.BgSidebar).Border(1, p.BorderSubtle).
-			AlignItems(ui.Center).Gap(10).Cursor(ui.CursorPointer).
-			Tooltip(a.t("settings.version_copy_tip"))
-		if verRow.Hovered() {
-			verRow.Background(p.BgHover).Border(1, p.BorderDefault)
-		}
-		verRow.Children(func() {
-			ui.Text(c, a.t("settings.version")).FontSize(12.5).FontWeight(500).TextColor(p.TextSecondary)
-			ui.Spacer(c)
-			if !a.versionCopiedAt.IsZero() && time.Since(a.versionCopiedAt) < 2*time.Second {
-				ui.Box(c).Padding(1, 7).Radius(4).Background(p.BgActive).Children(func() {
-					ui.Text(c, a.t("settings.version_copied")).FontSize(10.5).FontWeight(500).TextColor(p.AccentSuccess)
-				})
-			}
-			ui.Text(c, verShort).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextMuted).SingleLine()
-		})
-		if verRow.Clicked() {
-			c.WriteClipboard(version.String())
-			a.versionCopiedAt = time.Now()
-			a.statusNote = a.t("note.copied_version")
-		}
 	})
 }
 
@@ -325,40 +341,51 @@ func (a *App) viewLanguageSelect(c *ui.Context) {
 
 	sel := ui.SelectBaseOpen(c, &langVal, &a.settingsLangOpen)
 
-	triggerBg := p.BgHover
-	triggerBorder := p.BorderDefault
+	targetTriggerBg := p.BgHover
+	targetTriggerBorder := p.BorderDefault
 	if a.settingsLangOpen {
-		triggerBg = p.BgActive
-		triggerBorder = p.BorderStrong
+		targetTriggerBg = p.BgActive
+		targetTriggerBorder = p.BorderStrong
 	} else if sel.Trigger.Hovered() {
-		triggerBorder = p.BorderStrong
+		targetTriggerBorder = p.BorderStrong
 	}
+	triggerBg := sel.Trigger.AnimateColor("bg", targetTriggerBg, hoverColorAnim)
+	triggerBorder := sel.Trigger.AnimateColor("border", targetTriggerBorder, hoverColorAnim)
 
 	sel.Trigger.Width(136).Height(30).PaddingX(10).Radius(7).
 		Background(triggerBg).Border(1, triggerBorder).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
 		Cursor(ui.CursorPointer).Children(func() {
 		ui.Text(c, labelFor(curLang)).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-		ui.Icon(c, theme.IconChevronDown).Size(12, 12).TextColor(p.TextMuted)
+		a.viewAnimatedChevron(c, "lang-select-chevron", a.settingsLangOpen, 12, p.TextMuted)
 	})
 
 	sel.Popup(func(panel ui.Element) {
-		panel.Width(136).Padding(4).Radius(8).Background(p.BgElevated).Border(1, p.BorderDefault)
+		panel.Width(136).Margin(4, 0, 0, 0).Padding(4).Radius(8).
+			Background(p.BgElevated).Border(1, p.BorderDefault).
+			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.24)).
+			Transition(dropdownTransition)
 		options := []string{i18n.LangZH, i18n.LangEN}
 		for _, code := range options {
 			optCode := code
 			isSelected := optCode == curLang
 			item := sel.Item(optCode).FillWidth().Height(28).PaddingX(9).Radius(6).
 				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Cursor(ui.CursorPointer)
-			fg := p.TextSecondary
+			targetBg := transparentOf(p.BgHover)
+			targetFg := p.TextSecondary
 			weight := 400
 			if isSelected {
-				item.Background(p.BgActive)
-				fg = p.TextPrimary
+				targetBg = p.BgActive
+				targetFg = p.TextPrimary
 				weight = 500
 			} else if item.Highlighted() || item.Hovered() {
-				item.Background(p.BgHover)
-				fg = p.TextPrimary
+				targetBg = p.BgHover
+				targetFg = p.TextPrimary
+			}
+			bg := item.AnimateColor("bg", targetBg, hoverColorAnim)
+			fg := item.AnimateColor("fg", targetFg, hoverColorAnim)
+			if bg.A > 0 {
+				item.Background(bg)
 			}
 			item.Children(func() {
 				ui.Text(c, labelFor(optCode)).FontSize(12.5).FontWeight(weight).TextColor(fg).SingleLine()
@@ -387,13 +414,13 @@ func (a *App) viewSettingsAppearance(c *ui.Context) {
 				})
 
 				ui.Row(c).Padding(2).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-					if a.segBtn(c, a.t("settings.theme_system"), mode == config.ThemeSystem).Clicked() {
+					if a.segBtn(c, "theme-mode", "system", a.t("settings.theme_system"), mode == config.ThemeSystem).Clicked() {
 						a.SetThemeMode(config.ThemeSystem)
 					}
-					if a.segBtn(c, a.t("settings.theme_dark"), mode == config.ThemeDark).Clicked() {
+					if a.segBtn(c, "theme-mode", "dark", a.t("settings.theme_dark"), mode == config.ThemeDark).Clicked() {
 						a.SetThemeMode(config.ThemeDark)
 					}
-					if a.segBtn(c, a.t("settings.theme_light"), mode == config.ThemeLight).Clicked() {
+					if a.segBtn(c, "theme-mode", "light", a.t("settings.theme_light"), mode == config.ThemeLight).Clicked() {
 						a.SetThemeMode(config.ThemeLight)
 					}
 				})
@@ -415,12 +442,8 @@ func (a *App) viewSettingsAI(c *ui.Context) {
 						ui.Text(c, a.t("settings.ai_auto_cat")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
 						ui.Text(c, a.t("settings.ai_auto_cat_desc")).FontSize(11.5).TextColor(p.TextMuted)
 					})
-					statusLbl := a.t("settings.enabled")
-					if !a.aiCfgDraft.Enabled {
-						statusLbl = a.t("settings.paused")
-					}
-					if a.pillToggle(c, statusLbl, a.aiCfgDraft.Enabled).Clicked() {
-						a.aiCfgDraft.Enabled = !a.aiCfgDraft.Enabled
+					if next, changed := a.viewSwitch(c, "switch:ai-auto-cat", a.t("settings.ai_auto_cat"), a.aiCfgDraft.Enabled); changed {
+						a.aiCfgDraft.Enabled = next
 						a.commitAIDraftIfDirty()
 					}
 				})
@@ -433,11 +456,11 @@ func (a *App) viewSettingsAI(c *ui.Context) {
 						ui.Text(c, a.t("settings.privacy_mode_desc")).FontSize(11.5).TextColor(p.TextMuted)
 					})
 					ui.Row(c).Padding(2).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-						if a.segBtn(c, a.t("settings.local_only"), a.aiCfgDraft.PrivacyMode != "hybrid").Clicked() {
+						if a.segBtn(c, "ai-privacy", "local_only", a.t("settings.local_only"), a.aiCfgDraft.PrivacyMode != "hybrid").Clicked() {
 							a.aiCfgDraft.PrivacyMode = "local_only"
 							a.commitAIDraftIfDirty()
 						}
-						if a.segBtn(c, a.t("settings.hybrid"), a.aiCfgDraft.PrivacyMode == "hybrid").Clicked() {
+						if a.segBtn(c, "ai-privacy", "hybrid", a.t("settings.hybrid"), a.aiCfgDraft.PrivacyMode == "hybrid").Clicked() {
 							a.aiCfgDraft.PrivacyMode = "hybrid"
 							a.commitAIDraftIfDirty()
 						}
@@ -541,4 +564,284 @@ func (a *App) viewSettingsAI(c *ui.Context) {
 			})
 		})
 	})
+}
+
+func (a *App) viewSettingsAbout(c *ui.Context) {
+	p := a.palette
+	upd := a.updateState()
+	verShort := formattedVersionShort()
+
+	ui.Column(c).Fill().Padding(6, 28, 22, 28).Gap(14).Children(func() {
+		// Card 1: App identity + moved Version row (with click-to-copy)
+		ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+			// App Identity Header
+			ui.Row(c).FillWidth().Padding(16, 16).AlignItems(ui.Center).Gap(12).Children(func() {
+				ui.Box(c).Size(38, 38).Radius(9).Background(p.BgSidebar).Border(1, p.BorderDefault).
+					AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					ui.Icon(c, theme.IconLogo).Size(20, 20).TextColor(p.IconBrand)
+				})
+				ui.Column(c).Grow(1).Gap(2).Children(func() {
+					ui.Text(c, "Sonar").FontSize(15).FontWeight(600).TextColor(p.TextPrimary)
+					ui.Text(c, a.t("about.tagline")).FontSize(11.5).TextColor(p.TextMuted)
+				})
+			})
+
+			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+
+			// Version row (moved from General, click to copy full version info)
+			verRow := ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(10).
+				Cursor(ui.CursorPointer).Tooltip(a.t("settings.version_copy_tip"))
+			if verRow.Hovered() {
+				verRow.Background(p.BgHover)
+			}
+			verRow.Children(func() {
+				ui.Text(c, a.t("settings.version")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+				ui.Spacer(c)
+				if !a.versionCopiedAt.IsZero() && time.Since(a.versionCopiedAt) < 2*time.Second {
+					ui.Box(c).Padding(1, 7).Radius(4).Background(p.BgActive).Children(func() {
+						ui.Text(c, a.t("settings.version_copied")).FontSize(10.5).FontWeight(500).TextColor(p.AccentSuccess)
+					})
+				}
+				ui.Text(c, verShort).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextMuted).SingleLine()
+			})
+			if verRow.Clicked() {
+				c.WriteClipboard(version.String())
+				a.versionCopiedAt = time.Now()
+				a.statusNote = a.t("note.copied_version")
+			}
+		})
+
+		// Card 2: Software Update status, Update button, and Circular Progress Ring
+		ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+			ui.Row(c).FillWidth().Padding(15, 16).AlignItems(ui.Center).Gap(14).Children(func() {
+				switch upd.Status {
+				case updater.StatusAvailable:
+					latestTag := formatReleaseTag(upd.Latest)
+					ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+						ui.Row(c).AlignItems(ui.Center).Gap(7).Children(func() {
+							ui.Text(c, a.tf("about.new_version_title", latestTag)).FontSize(13).FontWeight(600).TextColor(p.TextPrimary).SingleLine()
+							ui.Box(c).Padding(1, 6).Radius(99).Background(p.TechBlueBg).Children(func() {
+								ui.Text(c, a.t("sidebar.new_version")).FontSize(10).FontWeight(600).TextColor(p.TechBlueText).SingleLine()
+							})
+						})
+						ui.Text(c, a.t("about.new_version_desc")).FontSize(11.5).TextColor(p.TextMuted)
+					})
+					updateBtn := ui.Row(c).Height(32).PaddingX(14).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+						Radius(7).Background(p.TechBlue).Cursor(ui.CursorPointer)
+					if updateBtn.Hovered() {
+						updateBtn.Background(p.TechBlueHover)
+					}
+					updateBtn.Children(func() {
+						ui.Icon(c, theme.IconDownload).Size(13, 13).TextColor(ui.Hex("#FFFFFF"))
+						ui.Text(c, a.t("about.update_btn")).FontSize(12.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
+					})
+					if updateBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
+						a.eng.Updater.StartUpdate()
+					}
+
+				case updater.StatusDownloading:
+					latestTag := formatReleaseTag(upd.Latest)
+					sub := a.t("about.downloading_unknown")
+					if upd.TotalBytes > 0 {
+						sub = fmt.Sprintf("%s / %s", formatUpdateBytes(upd.DownloadedBytes), formatUpdateBytes(upd.TotalBytes))
+					} else if upd.DownloadedBytes > 0 {
+						sub = formatUpdateBytes(upd.DownloadedBytes)
+					}
+					ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+						ui.Text(c, a.tf("about.downloading_title", latestTag)).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+						ui.Text(c, sub).Font("DejaVu Sans Mono").FontSize(11.5).TextColor(p.TextMuted)
+					})
+					a.viewCircularProgressRing(c, 42, 3.2, upd.Progress, upd.TotalBytes <= 0, false)
+
+				case updater.StatusInstalling:
+					ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+						ui.Text(c, a.t("about.installing_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+						ui.Text(c, a.t("about.installing_desc")).FontSize(11.5).TextColor(p.TextMuted)
+					})
+					a.viewCircularProgressRing(c, 42, 3.2, 1.0, true, false)
+
+				case updater.StatusRestarting:
+					latestTag := formatReleaseTag(upd.Latest)
+					ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+						ui.Text(c, a.t("about.restarting_title")).FontSize(13).FontWeight(600).TextColor(p.AccentSuccess)
+						ui.Text(c, a.tf("about.restarting_desc", latestTag)).FontSize(11.5).TextColor(p.TextMuted)
+					})
+					a.viewCircularProgressRing(c, 42, 3.2, 1.0, false, true)
+
+				case updater.StatusChecking:
+					ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+						ui.Text(c, a.t("about.update_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+						ui.Text(c, a.t("about.checking")).FontSize(11.5).TextColor(p.TextMuted)
+					})
+					a.viewCircularProgressRing(c, 26, 2.5, 0, true, false)
+
+				case updater.StatusError:
+					errText := upd.Err
+					if errText == "" {
+						errText = a.t("about.error_title")
+					}
+					ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+						ui.Text(c, a.t("about.error_title")).FontSize(13).FontWeight(500).TextColor(p.AccentDanger)
+						ui.Text(c, errText).FontSize(11.5).TextColor(p.TextMuted)
+					})
+					if upd.Latest != nil {
+						retryBtn := ui.Row(c).Height(30).PaddingX(12).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+							Radius(7).Background(p.TechBlue).Cursor(ui.CursorPointer)
+						if retryBtn.Hovered() {
+							retryBtn.Background(p.TechBlueHover)
+						}
+						retryBtn.Children(func() {
+							ui.Text(c, a.t("about.retry_update")).FontSize(12).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
+						})
+						if retryBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
+							a.eng.Updater.StartUpdate()
+						}
+					} else {
+						retryBtn := ui.Row(c).Height(30).PaddingX(12).AlignItems(ui.Center).Justify(ui.Center).
+							Radius(7).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
+						if retryBtn.Hovered() {
+							retryBtn.Background(p.BgHover).Border(1, p.BorderStrong)
+						}
+						retryBtn.Children(func() {
+							ui.Text(c, a.t("about.retry_check")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+						})
+						if retryBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
+							a.eng.Updater.CheckNow()
+						}
+					}
+
+				default: // StatusIdle or StatusUpToDate
+					desc := a.t("about.update_idle_desc")
+					if upd.Status == updater.StatusUpToDate {
+						desc = a.t("about.up_to_date")
+					}
+					ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+						ui.Text(c, a.t("about.update_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+						ui.Text(c, desc).FontSize(11.5).TextColor(p.TextMuted)
+					})
+					checkBtn := ui.Row(c).Height(30).PaddingX(12).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+						Radius(7).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
+					if checkBtn.Hovered() {
+						checkBtn.Background(p.BgHover).Border(1, p.BorderStrong)
+					}
+					checkBtn.Children(func() {
+						ui.Icon(c, theme.IconRefresh).Size(12, 12).TextColor(p.TextSecondary)
+						ui.Text(c, a.t("about.check_btn")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+					})
+					if checkBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
+						a.eng.Updater.CheckNow()
+					}
+				}
+			})
+		})
+	})
+}
+
+// viewCircularProgressRing renders a GPU-stroked circular progress ring with centered percentage or completion check.
+func (a *App) viewCircularProgressRing(c *ui.Context, size, strokeWidth float32, progress float64, indeterminate, done bool) {
+	p := a.palette
+	clamped := math.Max(0, math.Min(1, progress))
+	trackColor := p.BorderDefault
+	arcColor := p.TechBlue
+	if done {
+		arcColor = p.AccentSuccess
+	}
+
+	ring := ui.Box(c).Size(size, size).AlignItems(ui.Center).Justify(ui.Center).Draw(func(painter *ui.Painter, r ui.Rect) {
+		cx := r.X + r.W/2
+		cy := r.Y + r.H/2
+		rad := r.W / 2
+		if r.H/2 < rad {
+			rad = r.H / 2
+		}
+		rad = rad - strokeWidth/2 - 1
+		if rad <= 1 {
+			return
+		}
+
+		// Background track ring
+		track := (&ui.Path{}).Circle(cx, cy, rad)
+		painter.StrokePath(track, strokeWidth, trackColor)
+
+		if done || (!indeterminate && clamped >= 0.999) {
+			full := (&ui.Path{}).Circle(cx, cy, rad)
+			painter.StrokePath(full, strokeWidth, arcColor)
+			return
+		}
+
+		var startAngle, sweep float64
+		if indeterminate {
+			painter.AnimationFrame()
+			sec := float64(painter.Now().UnixNano()) / float64(time.Second)
+			startAngle = -math.Pi/2 + math.Mod(sec*4.2, 2*math.Pi)
+			sweep = 0.28 * 2 * math.Pi
+		} else {
+			if clamped <= 0.001 {
+				return
+			}
+			startAngle = -math.Pi / 2
+			sweep = clamped * 2 * math.Pi
+		}
+
+		steps := int(math.Ceil(sweep * 20))
+		if steps < 12 {
+			steps = 12
+		}
+		arc := (&ui.Path{}).Cap(ui.RoundCap)
+		for i := 0; i <= steps; i++ {
+			ang := startAngle + sweep*(float64(i)/float64(steps))
+			x := cx + rad*float32(math.Cos(ang))
+			y := cy + rad*float32(math.Sin(ang))
+			if i == 0 {
+				arc.MoveTo(x, y)
+			} else {
+				arc.LineTo(x, y)
+			}
+		}
+		painter.StrokePath(arc, strokeWidth, arcColor)
+	})
+
+	ring.Children(func() {
+		if done {
+			ui.Text(c, "✓").FontSize(13).FontWeight(700).TextColor(p.AccentSuccess)
+		} else if !indeterminate && size >= 34 {
+			pct := int(math.Round(clamped * 100))
+			ui.Text(c, fmt.Sprintf("%d%%", pct)).Font("DejaVu Sans Mono").FontSize(9.5).FontWeight(600).TextColor(p.TextPrimary).SingleLine()
+		}
+	})
+}
+
+func formatReleaseTag(rel *updater.ReleaseInfo) string {
+	if rel == nil {
+		return ""
+	}
+	if strings.TrimSpace(rel.Tag) != "" {
+		return rel.Tag
+	}
+	v := strings.TrimSpace(rel.Version)
+	if v == "" {
+		return ""
+	}
+	if !strings.HasPrefix(v, "v") && !strings.HasPrefix(v, "V") {
+		return "v" + v
+	}
+	return v
+}
+
+func formatUpdateBytes(n int64) string {
+	if n < 0 {
+		n = 0
+	}
+	const (
+		kb = 1024.0
+		mb = 1024.0 * 1024.0
+	)
+	switch {
+	case float64(n) >= mb:
+		return fmt.Sprintf("%.1f MB", float64(n)/mb)
+	case float64(n) >= kb:
+		return fmt.Sprintf("%.0f KB", float64(n)/kb)
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
 }
