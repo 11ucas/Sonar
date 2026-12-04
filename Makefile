@@ -37,7 +37,7 @@ package-linux:
 	./packaging/linux/build-tarball.sh arm64 $(VERSION)
 
 package-all: package-macos package-linux
-	cd dist && sha256sum *.tar.gz > SHA256SUMS.txt
+	cd dist && sha256sum $$(ls -1 *.dmg *.zip *.tar.gz 2>/dev/null) > SHA256SUMS.txt
 
 screenshots:
 	SF_SNAPSHOT_DIR=$(CURDIR)/docs/screenshots CGO_ENABLED=0 go test -v -run TestRenderSnapshots ./internal/ui/mainwin

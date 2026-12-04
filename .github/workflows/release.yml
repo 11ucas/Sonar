@@ -16,83 +16,205 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 1. Every update on a feat/* PR builds and publishes an Alpha prerelease + PR download comment.
-  alpha-release:
+  # 1. Validate tests and compute release metadata for feat/* PR alphas and main stable releases.
+  prepare:
     if: >-
-      github.event_name == 'pull_request' &&
-      startsWith(github.head_ref, 'feat/') &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      (github.event_name == 'pull_request' &&
+       startsWith(github.head_ref, 'feat/') &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.meta.outputs.should_release }}
+      channel: ${{ steps.meta.outputs.channel }}
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      sha: ${{ steps.meta.outputs.sha }}
+      commit: ${{ steps.meta.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           fetch-tags: true
+
+      - name: Determine release metadata
+        id: meta
+        run: |
+          COMMIT="$(git rev-parse HEAD)"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            VERSION="$(./packaging/next-version.sh alpha "${{ github.head_ref }}" "${SHORT_SHA}")"
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "channel=alpha" >> "$GITHUB_OUTPUT"
+            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+            echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          else
+            EXISTING="$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+            if [[ -n "${EXISTING}" ]]; then
+              echo "HEAD already tagged with ${EXISTING}; skipping duplicate release."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              echo "channel=main" >> "$GITHUB_OUTPUT"
+            else
+              VERSION="$(./packaging/next-version.sh main)"
+              echo "should_release=true" >> "$GITHUB_OUTPUT"
+              echo "channel=main" >> "$GITHUB_OUTPUT"
+              echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+              echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - uses: actions/setup-go@v5
+        if: steps.meta.outputs.should_release == 'true'
+        with:
+          go-version-file: go.mod
+
+      - name: Run full pure-Go test suite
+        if: steps.meta.outputs.should_release == 'true'
+        run: CGO_ENABLED=0 go test ./...
+
+  # 2. Build native macOS Sonar.app (.icns + ad-hoc codesign + .dmg + clean .zip) for arm64 & amd64.
+  build-macos:
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 0
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
 
-      - name: Run full pure-Go test suite
-        run: CGO_ENABLED=0 go test ./...
-
-      - name: Compute Alpha version
-        id: meta
+      - name: Package macOS arm64 & amd64 (.dmg and .zip)
         run: |
-          SHORT_SHA="$(git rev-parse --short HEAD)"
-          VERSION="$(./packaging/next-version.sh alpha "${{ github.head_ref }}" "${SHORT_SHA}")"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-
-      - name: Package macOS & Linux Alpha artifacts (zero-CGO)
-        run: |
-          VERSION="${{ steps.meta.outputs.version }}"
+          VERSION="${{ needs.prepare.outputs.version }}"
           ./packaging/macos/build-app.sh arm64 "${VERSION}"
           ./packaging/macos/build-app.sh amd64 "${VERSION}"
+          ls -lh dist/*.dmg dist/*.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-artifacts
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+
+  # 3. Build Linux zero-CGO release tarballs for amd64 & arm64.
+  build-linux:
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Package Linux amd64 & arm64 (.tar.gz)
+        run: |
+          VERSION="${{ needs.prepare.outputs.version }}"
           ./packaging/linux/build-tarball.sh amd64 "${VERSION}"
           ./packaging/linux/build-tarball.sh arm64 "${VERSION}"
-          (cd dist && sha256sum *.tar.gz > SHA256SUMS.txt)
-          ls -lh dist/*.tar.gz dist/SHA256SUMS.txt
+          ls -lh dist/*.tar.gz
 
-      - name: Publish Alpha Prerelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifacts
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  # 4. Publish unified GitHub Release (prerelease for feat/* PR, stable Latest for main).
+  publish:
+    needs: [prepare, build-macos, build-linux]
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-artifacts
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-artifacts
+          path: dist
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd dist
+          sha256sum *.dmg *.zip *.tar.gz > SHA256SUMS.txt
+          ls -lh
+          cat SHA256SUMS.txt
+
+      - name: Publish Alpha Prerelease (feat/* PR)
+        if: needs.prepare.outputs.channel == 'alpha'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          target_commitish: ${{ github.event.pull_request.head.sha }}
-          name: "Sonar ${{ steps.meta.outputs.tag }} (PR #${{ github.event.pull_request.number }})"
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ needs.prepare.outputs.commit }}
+          name: "Sonar ${{ needs.prepare.outputs.tag }} (PR #${{ github.event.pull_request.number }})"
           prerelease: true
           make_latest: false
           body: |
-            Alpha build automatically published from PR #${{ github.event.pull_request.number }} (`${{ github.head_ref }}` @ `${{ steps.meta.outputs.sha }}`).
+            Alpha build automatically published from PR #${{ github.event.pull_request.number }} (`${{ github.head_ref }}` @ `${{ needs.prepare.outputs.sha }}`).
 
-            ### Artifacts
-            - macOS Apple Silicon (`arm64`): `Sonar-${{ steps.meta.outputs.version }}-darwin-arm64.app.tar.gz`
-            - macOS Intel (`amd64`): `Sonar-${{ steps.meta.outputs.version }}-darwin-amd64.app.tar.gz`
-            - Linux `amd64`: `sonar-${{ steps.meta.outputs.version }}-linux-amd64.tar.gz`
-            - Linux `arm64`: `sonar-${{ steps.meta.outputs.version }}-linux-arm64.tar.gz`
+            ### Quick Install on macOS (recommended, no Gatekeeper quarantine)
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/${{ needs.prepare.outputs.commit }}/packaging/macos/install.sh | bash -s -- --version ${{ needs.prepare.outputs.tag }}
+            ```
+
+            ### Manual Downloads
+            - macOS Apple Silicon (`arm64`): `Sonar-${{ needs.prepare.outputs.version }}-darwin-arm64.dmg` / `.zip`
+            - macOS Intel (`amd64`): `Sonar-${{ needs.prepare.outputs.version }}-darwin-amd64.dmg` / `.zip`
+            - Linux `amd64`: `sonar-${{ needs.prepare.outputs.version }}-linux-amd64.tar.gz`
+            - Linux `arm64`: `sonar-${{ needs.prepare.outputs.version }}-linux-arm64.tar.gz`
+
+            > **macOS note (ad-hoc signed build)**: If you download `.dmg` or `.zip` via a browser, drag `Sonar.app` to `/Applications` and run once:
+            > ```bash
+            > xattr -cr /Applications/Sonar.app
+            > ```
           files: |
+            dist/*.dmg
+            dist/*.zip
             dist/*.tar.gz
             dist/SHA256SUMS.txt
 
-      - name: Comment Alpha release link on PR
+      - name: Comment Alpha release links on PR
+        if: needs.prepare.outputs.channel == 'alpha'
         uses: actions/github-script@v7
         with:
           script: |
-            const tag = '${{ steps.meta.outputs.tag }}';
-            const ver = '${{ steps.meta.outputs.version }}';
-            const sha = '${{ steps.meta.outputs.sha }}';
+            const tag = '${{ needs.prepare.outputs.tag }}';
+            const ver = '${{ needs.prepare.outputs.version }}';
+            const sha = '${{ needs.prepare.outputs.sha }}';
+            const commit = '${{ needs.prepare.outputs.commit }}';
             const repo = `${context.repo.owner}/${context.repo.repo}`;
             const releaseUrl = `https://github.com/${repo}/releases/tag/${tag}`;
+            const dl = (name) => `https://github.com/${repo}/releases/download/${tag}/${name}`;
             const body = [
               `### Alpha Release Published: [\`${tag}\`](${releaseUrl})`,
               ``,
               `- Branch: \`${{ github.head_ref }}\` (\`${sha}\`)`,
-              `- macOS (Apple Silicon): [\`Sonar-${ver}-darwin-arm64.app.tar.gz\`](https://github.com/${repo}/releases/download/${tag}/Sonar-${ver}-darwin-arm64.app.tar.gz)`,
-              `- macOS (Intel): [\`Sonar-${ver}-darwin-amd64.app.tar.gz\`](https://github.com/${repo}/releases/download/${tag}/Sonar-${ver}-darwin-amd64.app.tar.gz)`,
-              `- Linux (amd64): [\`sonar-${ver}-linux-amd64.tar.gz\`](https://github.com/${repo}/releases/download/${tag}/sonar-${ver}-linux-amd64.tar.gz)`,
-              `- Linux (arm64): [\`sonar-${ver}-linux-arm64.tar.gz\`](https://github.com/${repo}/releases/download/${tag}/sonar-${ver}-linux-arm64.tar.gz)`,
+              `- macOS Apple Silicon (\`arm64\`): [\`.dmg\`](${dl(`Sonar-${ver}-darwin-arm64.dmg`)}) · [\`.zip\`](${dl(`Sonar-${ver}-darwin-arm64.zip`)})`,
+              `- macOS Intel (\`amd64\`): [\`.dmg\`](${dl(`Sonar-${ver}-darwin-amd64.dmg`)}) · [\`.zip\`](${dl(`Sonar-${ver}-darwin-amd64.zip`)})`,
+              `- Linux (\`amd64\`): [\`sonar-${ver}-linux-amd64.tar.gz\`](${dl(`sonar-${ver}-linux-amd64.tar.gz`)})`,
+              `- Linux (\`arm64\`): [\`sonar-${ver}-linux-arm64.tar.gz\`](${dl(`sonar-${ver}-linux-arm64.tar.gz`)})`,
+              ``,
+              `Quick install on macOS (no browser quarantine):`,
+              '```bash',
+              `curl -fsSL https://raw.githubusercontent.com/${repo}/${commit}/packaging/macos/install.sh | bash -s -- --version ${tag}`,
+              '```',
             ].join('\n');
             await github.rest.issues.createComment({
               owner: context.repo.owner,
@@ -101,64 +223,28 @@ jobs:
               body,
             });
 
-  # 2. Every merge / push to main automatically builds and publishes a stable release.
-  main-release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
-      - name: Check if HEAD already has a stable release tag
-        id: check
-        run: |
-          EXISTING="$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
-          if [[ -n "${EXISTING}" ]]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "HEAD already tagged with ${EXISTING}; skipping duplicate release."
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Run full pure-Go test suite
-        if: steps.check.outputs.skip != 'true'
-        run: CGO_ENABLED=0 go test ./...
-
-      - name: Compute next stable SemVer
-        if: steps.check.outputs.skip != 'true'
-        id: meta
-        run: |
-          VERSION="$(./packaging/next-version.sh main)"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
-
-      - name: Package macOS & Linux release artifacts (zero-CGO)
-        if: steps.check.outputs.skip != 'true'
-        run: |
-          VERSION="${{ steps.meta.outputs.version }}"
-          ./packaging/macos/build-app.sh arm64 "${VERSION}"
-          ./packaging/macos/build-app.sh amd64 "${VERSION}"
-          ./packaging/linux/build-tarball.sh amd64 "${VERSION}"
-          ./packaging/linux/build-tarball.sh arm64 "${VERSION}"
-          (cd dist && sha256sum *.tar.gz > SHA256SUMS.txt)
-          ls -lh dist/*.tar.gz dist/SHA256SUMS.txt
-
-      - name: Publish Main Release
-        if: steps.check.outputs.skip != 'true'
+      - name: Publish Stable Release (main)
+        if: needs.prepare.outputs.channel == 'main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          name: "Sonar ${{ steps.meta.outputs.tag }}"
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ needs.prepare.outputs.commit }}
+          name: "Sonar ${{ needs.prepare.outputs.tag }}"
           prerelease: false
           make_latest: true
           generate_release_notes: true
+          body: |
+            ### Quick Install on macOS (recommended, no Gatekeeper quarantine)
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/packaging/macos/install.sh | bash -s -- --version ${{ needs.prepare.outputs.tag }}
+            ```
+
+            > **Manual `.dmg` / `.zip` install on macOS**: Drag `Sonar.app` to `/Applications`. Because builds are ad-hoc signed without Apple Notarization, if macOS Gatekeeper blocks first launch after browser download, run once:
+            > ```bash
+            > xattr -cr /Applications/Sonar.app
+            > ```
           files: |
+            dist/*.dmg
+            dist/*.zip
             dist/*.tar.gz
             dist/SHA256SUMS.txt

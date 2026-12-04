@@ -36,10 +36,28 @@ CGO_ENABLED=0 go build -o bin/sonar ./cmd/sonar
 ./bin/sonar daemon --listen 0.0.0.0:9842 --name linux-nas --pair
 ```
 
+## 安装
+
+### macOS（推荐一键安装，自动识别 Apple Silicon / Intel 且无浏览器 Gatekeeper 隔离）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash
+```
+
+也可以在 [GitHub Releases](https://github.com/11ucas/Sonar/releases) 下载对应架构的 `.dmg`（拖拽 `Sonar.app` 到 `Applications`）或 `.zip`。若通过浏览器下载后首次打开被 macOS Gatekeeper 拦截（当前为 ad-hoc 签名），执行一次：
+
+```bash
+xattr -cr /Applications/Sonar.app
+```
+
+### Linux
+
+从 [GitHub Releases](https://github.com/11ucas/Sonar/releases) 下载 `sonar-<ver>-linux-<arch>.tar.gz`，解压后执行 `./install.sh`（可选 `--with-daemon` 启用 `systemd --user` 守护进程）。
+
 ### Linux 运行时依赖
 - GTK 3 与 WebKitGTK 4.1（Debian/Ubuntu：`sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0`）
 
 ## 自动构建与发布流程（GitHub Actions）
 
-- **`feat/*` 分支 PR**：每次向 `feat/*` 分支推送代码更新，自动跑全量测试并构建 macOS（`arm64`/`amd64`）与 Linux（`amd64`/`arm64`）产物，发布 `v<next>-alpha.<slug>.<sha>` **Alpha Prerelease**，并在 PR 下自动评论直达下载链接。
+- **`feat/*` 分支 PR**：每次向 `feat/*` 分支推送代码更新，自动跑全量测试并在原生 `macos-latest` 与 `ubuntu-latest` 上构建 macOS（`arm64`/`amd64` `.dmg` + `.zip` + `.icns` + ad-hoc `codesign`）与 Linux（`amd64`/`arm64` `.tar.gz`）产物，发布 `v<next>-alpha.<slug>.<sha>` **Alpha Prerelease**，并在 PR 下自动评论直达下载链接。
 - **合并到 `main` 分支**：自动按 `VERSION` 与最新稳定标签递增正式 SemVer（如 `v0.3.0` → `v0.3.1`），构建全平台产物 + `SHA256SUMS.txt` 并发布正式 **Latest Release**（如需升大/中版本，更新根目录 `VERSION` 文件即可）。
