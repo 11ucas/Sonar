@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/provider"
 )
 
 func TestMainWindowHeadlessInteractions(t *testing.T) {
@@ -222,11 +223,133 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 		t.Fatalf("expected Escape to clear multi-select")
 	}
 
-	// Keyboard Shortcuts Cheat Sheet modal via Cmd+/
+	// Keyboard Shortcuts Cheat Sheet modal via Cmd+/ + live query filtering
 	tt.Key(ui.Cmd, ui.KeySlash)
 	tt.Frame()
 	if !app.shortcutsOpen || !tt.HasText("Keyboard Shortcuts") {
 		t.Fatalf("expected Keyboard Shortcuts modal to open via Cmd+/")
+	}
+	app.shortcutsQuery = "drag"
+	tt.Frame()
+	if !tt.HasText("Drag & Drop") || tt.HasText("Toggle sidebar") {
+		t.Fatalf("expected shortcuts filter 'drag' to show Drag & Drop and hide unrelated shortcuts")
+	}
+	app.shortcutsQuery = ""
+	tt.Key(ui.Cmd, ui.KeySlash)
+	tt.Frame()
+	if app.shortcutsOpen {
+		t.Fatalf("expected second Cmd+/ to close Keyboard Shortcuts modal")
+	}
+}
+
+func TestMultiSelectDragDropAndExternalImport(t *testing.T) {
+	tmp := t.TempDir()
+	extDir := t.TempDir()
+	targetDir := filepath.Join(tmp, "dest")
+	if err := os.Mkdir(targetDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f1 := filepath.Join(tmp, "a_report.md")
+	f2 := filepath.Join(tmp, "b_notes.txt")
+	f3 := filepath.Join(tmp, "c_script.go")
+	for _, p := range []string{f1, f2, f3} {
+		if err := os.WriteFile(p, []byte("sample content"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	extFile := filepath.Join(extDir, "from_finder.txt")
+	if err := os.WriteFile(extFile, []byte("dropped from OS"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default()
+	cfg.IndexRoots = []string{tmp}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	eng.Indexer.ScanAll(context.Background())
+	if err := eng.Search.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	app := NewApp(eng, tmp)
+	defer app.Close()
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	// Filtered order (dirs first, alpha asc): [0]=dest, [1]=a_report.md, [2]=b_notes.txt, [3]=c_script.go
+	tab := app.curTab()
+	tab.SelectedIdx = 1
+	tab.AnchorIdx = 1
+
+	// Keyboard Shift+Down extends multi-selection from index 1 -> 2 -> 3
+	tt.Key(ui.Shift, ui.KeyDown)
+	tt.Frame()
+	if got := len(app.selectedEntries(tab)); got != 2 {
+		t.Fatalf("expected 2 selected items after Shift+Down, got %d", got)
+	}
+	tt.Key(ui.Shift, ui.KeyDown)
+	tt.Frame()
+	if got := len(app.selectedEntries(tab)); got != 3 {
+		t.Fatalf("expected 3 selected items after second Shift+Down, got %d", got)
+	}
+	// Shift+Up shrinks back to 2 selected items (a_report.md, b_notes.txt)
+	tt.Key(ui.Shift, ui.KeyUp)
+	tt.Frame()
+	if got := len(app.selectedEntries(tab)); got != 2 {
+		t.Fatalf("expected 2 selected items after Shift+Up, got %d", got)
+	}
+
+	// Build DragPayload from one of the selected items -> carries both selected paths
+	payload := app.dragPayloadFor(tab, tab.Filtered[1], 1)
+	if len(payload.Paths) != 2 {
+		t.Fatalf("expected drag payload to carry 2 selected files, got %d", len(payload.Paths))
+	}
+
+	// Self-drop guard: dropping dest onto dest is a no-op
+	app.handleDropToDir(DragPayload{HostID: provider.LocalHostID, Paths: []string{targetDir}}, provider.LocalHostID, targetDir)
+	if _, err := os.Stat(targetDir); err != nil {
+		t.Fatalf("self-drop should not disturb dest: %v", err)
+	}
+
+	// Drop the 2 selected files into dest/
+	app.handleDropToDir(payload, provider.LocalHostID, targetDir)
+	tt.Frame()
+	if _, err := os.Stat(filepath.Join(targetDir, "a_report.md")); err != nil {
+		t.Fatalf("expected a_report.md in dest/: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(targetDir, "b_notes.txt")); err != nil {
+		t.Fatalf("expected b_notes.txt in dest/: %v", err)
+	}
+
+	// Single Cmd+Z undoes the entire multi-file drag-drop move!
+	tt.Key(ui.Cmd, ui.KeyZ)
+	tt.Frame()
+	if _, err := os.Stat(f1); err != nil {
+		t.Fatalf("expected Undo to restore a_report.md: %v", err)
+	}
+	if _, err := os.Stat(f2); err != nil {
+		t.Fatalf("expected Undo to restore b_notes.txt: %v", err)
+	}
+
+	// Drop onto an AI category locks that category for dragged files
+	app.handleDropToCategory(DragPayload{HostID: provider.LocalHostID, Paths: []string{f1, f2}}, "finance")
+	meta, ok, err := eng.Store.GetFileAIMeta(context.Background(), string(provider.LocalHostID), f1)
+	if err != nil || !ok || meta.CategoryID != "finance" || !meta.IsLocked {
+		t.Fatalf("expected locked finance category after drop, got meta=%+v ok=%v err=%v", meta, ok, err)
+	}
+
+	// External OS file drop imports file into current directory
+	app.handleExternalOSDrop(tab, []string{extFile})
+	tt.Frame()
+	if _, err := os.Stat(filepath.Join(tmp, "from_finder.txt")); err != nil {
+		t.Fatalf("expected external OS drop to import from_finder.txt: %v", err)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/fileops"
+	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
@@ -50,6 +51,12 @@ type FileClipboard struct {
 	HostID provider.HostID
 	Paths  []string
 	IsCut  bool
+}
+
+// DragPayload carries one or more selected paths dragged within Sonar.
+type DragPayload struct {
+	HostID provider.HostID
+	Paths  []string
 }
 
 type Tab struct {
@@ -201,7 +208,11 @@ type App struct {
 	addHostBusy     bool
 
 	// Keyboard shortcuts cheat sheet modal
-	shortcutsOpen bool
+	shortcutsOpen  bool
+	shortcutsQuery string
+
+	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
+	dirWatcher *index.DirWatcher
 
 	// Inline status bar feedback
 	statusNote string
@@ -276,6 +287,16 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			a.win.Invalidate()
 		}
 	})
+	if dw, err := index.NewDirWatcher(func(dirs []string) {
+		if a.win != nil {
+			a.win.Update(func() {
+				a.refreshDirsIfVisible(dirs)
+			})
+		}
+	}); err == nil {
+		a.dirWatcher = dw
+		a.syncActiveDirWatches()
+	}
 	a.eng.SetOnIndexSync(func() {
 		if a.win != nil {
 			a.win.Update(func() {
@@ -323,6 +344,14 @@ func (a *App) ShowWindow() {
 	}
 }
 
+// Close releases background UI resources such as the active-directory watcher.
+func (a *App) Close() {
+	if a.dirWatcher != nil {
+		_ = a.dirWatcher.Close()
+		a.dirWatcher = nil
+	}
+}
+
 // ReindexAsync triggers a background full re-index (used by tray menu).
 func (a *App) ReindexAsync() {
 	go a.eng.Indexer.ScanAll(context.Background())
@@ -363,6 +392,36 @@ func (a *App) refreshLiveLocalTabs() {
 	if a.dualPane {
 		refreshIfLocal(a.rightTab)
 	}
+}
+
+func (a *App) refreshDirsIfVisible(dirs []string) {
+	dirty := make(map[string]bool, len(dirs))
+	for _, d := range dirs {
+		dirty[filepath.Clean(d)] = true
+	}
+	check := func(t *Tab) {
+		if t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" && dirty[filepath.Clean(t.Dir)] {
+			a.refreshTabPreserveSelection(t)
+		}
+	}
+	check(a.curTab())
+	if a.dualPane {
+		check(a.rightTab)
+	}
+}
+
+func (a *App) syncActiveDirWatches() {
+	if a.dirWatcher == nil {
+		return
+	}
+	var dirs []string
+	if t := a.curTab(); t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" && t.Dir != "" {
+		dirs = append(dirs, t.Dir)
+	}
+	if a.dualPane && a.rightTab != nil && a.rightTab.HostID == provider.LocalHostID && a.rightTab.CategoryID == "" && a.rightTab.Dir != "" {
+		dirs = append(dirs, a.rightTab.Dir)
+	}
+	a.dirWatcher.SetDirs(dirs...)
 }
 
 func (a *App) refreshTabPreserveSelection(t *Tab) {
@@ -554,6 +613,7 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 		}
 	}
 	a.eng.Search.RecordVisit(context.Background(), hostID, t.Dir)
+	a.syncActiveDirWatches()
 	if t == a.activePaneTab() {
 		a.syncPreview()
 	}
@@ -885,6 +945,149 @@ func (a *App) selectAllInTab(t *Tab) {
 	a.statusNote = fmt.Sprintf("Selected all %d items", len(t.Filtered))
 }
 
+func (a *App) extendSelectionByDelta(t *Tab, delta int) {
+	if t == nil || len(t.Filtered) == 0 {
+		return
+	}
+	next := t.SelectedIdx + delta
+	if next < 0 {
+		next = 0
+	}
+	if next >= len(t.Filtered) {
+		next = len(t.Filtered) - 1
+	}
+	if len(t.SelectedSet) == 0 {
+		t.AnchorIdx = t.SelectedIdx
+	}
+	lo, hi := t.AnchorIdx, next
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	t.SelectedSet = make(map[string]bool, hi-lo+1)
+	for k := lo; k <= hi; k++ {
+		t.SelectedSet[t.Filtered[k].Path] = true
+	}
+	t.SelectedIdx = next
+	t.ListState.ScrollIntoView(next)
+	t.GridState.ScrollIntoView(next)
+	a.syncPreview()
+}
+
+func (a *App) dragPayloadFor(t *Tab, ent provider.Entry, idx int) DragPayload {
+	if t.isPathSelected(ent.Path, idx) && len(t.SelectedSet) > 1 {
+		ents := a.selectedEntries(t)
+		paths := make([]string, 0, len(ents))
+		for _, e := range ents {
+			paths = append(paths, e.Path)
+		}
+		return DragPayload{HostID: ent.HostID, Paths: paths}
+	}
+	return DragPayload{HostID: ent.HostID, Paths: []string{ent.Path}}
+}
+
+// handleDropToDir moves (same-host, single undoable batch) or copies (cross-host) dragged items into dstDir.
+func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstDir string) {
+	if len(payload.Paths) == 0 || dstDir == "" {
+		return
+	}
+	cleanDst := filepath.Clean(dstDir)
+	ctx := context.Background()
+
+	if payload.HostID == dstHost {
+		var pairs []fileops.MovePair
+		for _, src := range payload.Paths {
+			cleanSrc := filepath.Clean(src)
+			// Skip self-drop, descendant drop, or already in destination directory.
+			if cleanSrc == cleanDst ||
+				strings.HasPrefix(cleanDst, cleanSrc+string(os.PathSeparator)) ||
+				filepath.Dir(cleanSrc) == cleanDst {
+				continue
+			}
+			target := uniqueTargetPath(cleanDst, filepath.Base(cleanSrc))
+			pairs = append(pairs, fileops.MovePair{Src: cleanSrc, Dst: target})
+		}
+		if len(pairs) == 0 {
+			return
+		}
+		lbl := fmt.Sprintf("Move %d item(s) to %s", len(pairs), filepath.Base(cleanDst))
+		moved, err := a.eng.FileOps.BatchMove(ctx, dstHost, pairs, lbl)
+		if err != nil {
+			a.statusNote = "Drop move failed: " + err.Error()
+			return
+		}
+		a.curTab().clearSelection()
+		if a.rightTab != nil {
+			a.rightTab.clearSelection()
+		}
+		a.statusNote = fmt.Sprintf("Moved %d item(s) into %s (⌘Z to undo)", moved, filepath.Base(cleanDst))
+		a.reloadVisibleTabs()
+		return
+	}
+
+	// Cross-host drag & drop transfer
+	transferred := 0
+	for _, src := range payload.Paths {
+		dstPath := filepath.Join(cleanDst, filepath.Base(src))
+		if err := a.eng.FileOps.CrossHostCopy(ctx, payload.HostID, src, dstHost, dstPath); err != nil {
+			a.statusNote = "Cross-host drop failed: " + err.Error()
+			return
+		}
+		transferred++
+	}
+	a.statusNote = fmt.Sprintf("Transferred %d item(s) to @%s", transferred, dstHost)
+	a.reloadVisibleTabs()
+}
+
+// handleDropToCategory batch-assigns & locks dragged files to an AI Category in the sidebar.
+func (a *App) handleDropToCategory(payload DragPayload, catID string) {
+	if len(payload.Paths) == 0 || catID == "" {
+		return
+	}
+	updated := 0
+	for _, p := range payload.Paths {
+		if err := a.eng.Store.SetManualCategory(context.Background(), string(payload.HostID), p, catID); err == nil {
+			updated++
+		}
+	}
+	if updated > 0 {
+		_ = a.eng.Search.Reload(context.Background())
+		a.refreshCategories()
+		a.statusNote = fmt.Sprintf("Assigned %d item(s) to '%s' (locked)", updated, a.categoryDisplayName(catID))
+	}
+}
+
+// handleExternalOSDrop imports files dropped from the OS (Finder / Desktop) into the active directory.
+func (a *App) handleExternalOSDrop(t *Tab, externalPaths []string) {
+	if t == nil || t.CategoryID != "" || len(externalPaths) == 0 {
+		return
+	}
+	ctx := context.Background()
+	copied := 0
+	for _, src := range externalPaths {
+		cleanSrc := filepath.Clean(src)
+		if t.HostID == provider.LocalHostID && filepath.Dir(cleanSrc) == filepath.Clean(t.Dir) {
+			continue
+		}
+		dst := uniqueTargetPath(t.Dir, filepath.Base(cleanSrc))
+		if t.HostID == provider.LocalHostID {
+			if err := a.eng.FileOps.Copy(ctx, provider.LocalHostID, cleanSrc, dst); err != nil {
+				a.statusNote = "Import failed: " + err.Error()
+				return
+			}
+		} else {
+			if err := a.eng.FileOps.CrossHostCopy(ctx, provider.LocalHostID, cleanSrc, t.HostID, dst); err != nil {
+				a.statusNote = "Remote upload failed: " + err.Error()
+				return
+			}
+		}
+		copied++
+	}
+	if copied > 0 {
+		a.statusNote = fmt.Sprintf("Imported %d external item(s)", copied)
+		a.reloadVisibleTabs()
+	}
+}
+
 func (a *App) copySelectedToClipboard(t *Tab, cut bool) {
 	ents := a.selectedEntries(t)
 	if len(ents) == 0 {
@@ -1076,6 +1279,9 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd, ui.KeySlash) {
 		a.shortcutsOpen = !a.shortcutsOpen
+		if a.shortcutsOpen {
+			a.shortcutsQuery = ""
+		}
 		return
 	}
 	if a.organizeOpen || a.aiSettingsOpen || a.addHostOpen || a.shortcutsOpen {
@@ -1120,6 +1326,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		if !a.dualPane {
 			a.rightFocused = false
 		}
+		a.syncActiveDirWatches()
 	}
 	if c.Shortcut(ui.Cmd, ui.Key1) {
 		a.viewMode = ViewList
@@ -1139,6 +1346,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		if a.activeTab >= len(a.tabs) {
 			a.activeTab = len(a.tabs) - 1
 		}
+		a.syncActiveDirWatches()
 		a.syncPreview()
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyZ) {
@@ -1215,6 +1423,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 	if c.Shortcut(ui.Shift, ui.KeySlash) {
+		a.shortcutsQuery = ""
 		a.shortcutsOpen = true
 		return
 	}
@@ -1253,6 +1462,15 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyBackspace) || c.Shortcut(0, ui.KeyDelete) {
 		a.trashSelected(t)
+		return
+	}
+
+	if c.Shortcut(ui.Shift, ui.KeyDown) {
+		a.extendSelectionByDelta(t, 1)
+		return
+	}
+	if c.Shortcut(ui.Shift, ui.KeyUp) {
+		a.extendSelectionByDelta(t, -1)
 		return
 	}
 

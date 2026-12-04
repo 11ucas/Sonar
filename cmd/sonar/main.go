@@ -86,6 +86,7 @@ func runGUI() {
 	}
 
 	app := mainwin.NewApp(eng, startDir)
+	defer app.Close()
 	app.EnableConfigPersistence()
 
 	var tray *mygo.Tray

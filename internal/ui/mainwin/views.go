@@ -36,16 +36,24 @@ func (a *App) viewSidebar(c *ui.Context) {
 
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(6, 8, 16, 8).Gap(2).Children(func() {
-				// FAVORITES
+				// FAVORITES (also drag-and-drop move/transfer targets!)
 				a.sidebarSectionLabel(c, "Favorites")
 				for _, fav := range a.favorites {
-					active := t.CategoryID == "" && t.Dir == fav.Path
-					if a.sidebarRow(c, fav.Icon, a.favoriteIconColor(fav.Label), fav.Label, 0, active, ui.Color{}).Clicked() {
-						a.navigateTo(t, provider.LocalHostID, fav.Path, "")
+					favItem := fav
+					active := t.CategoryID == "" && t.Dir == favItem.Path
+					row := a.sidebarRow(c, favItem.Icon, a.favoriteIconColor(favItem.Label), favItem.Label, 0, active, ui.Color{})
+					if _, over := ui.DragOver[DragPayload](row); over {
+						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+					}
+					if payload, ok := ui.Drop[DragPayload](row); ok {
+						a.handleDropToDir(payload, provider.LocalHostID, favItem.Path)
+					}
+					if row.Clicked() {
+						a.navigateTo(t, provider.LocalHostID, favItem.Path, "")
 					}
 				}
 
-				// AI CATEGORIES + Settings button
+				// AI CATEGORIES + Settings button (drag files onto any category to batch-assign & lock!)
 				ui.Row(c).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, "AI Categories").FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted).Grow(1)
 					btn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer).Tooltip("AI Settings (⌘,)").Children(func() {
@@ -56,14 +64,22 @@ func (a *App) viewSidebar(c *ui.Context) {
 					}
 				})
 				for _, cat := range a.cats {
-					active := t.CategoryID == cat.ID
-					ic := categoryIcon(cat.Icon)
-					if a.sidebarRow(c, ic, a.categoryIconColor(cat.ID), cat.Name, cat.Count, active, ui.Color{}).Clicked() {
-						a.navigateCategory(t, cat)
+					catItem := cat
+					active := t.CategoryID == catItem.ID
+					ic := categoryIcon(catItem.Icon)
+					row := a.sidebarRow(c, ic, a.categoryIconColor(catItem.ID), catItem.Name, catItem.Count, active, ui.Color{})
+					if _, over := ui.DragOver[DragPayload](row); over {
+						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+					}
+					if payload, ok := ui.Drop[DragPayload](row); ok {
+						a.handleDropToCategory(payload, catItem.ID)
+					}
+					if row.Clicked() {
+						a.navigateCategory(t, catItem)
 					}
 				}
 
-				// DEVICES (local + paired remote daemons + SSH servers)
+				// DEVICES (local + paired remote daemons + SSH servers; also cross-host drop targets!)
 				ui.Row(c).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, "Devices").FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted).Grow(1)
 					addBtn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer).Tooltip("Add Remote Host (Daemon / SSH)").Children(func() {
@@ -85,6 +101,12 @@ func (a *App) viewSidebar(c *ui.Context) {
 					}
 					active := t.HostID == host.ID && t.CategoryID == ""
 					row := a.sidebarRow(c, theme.IconDevice, p.IconCyan, host.Name, 0, active, dotColor)
+					if _, over := ui.DragOver[DragPayload](row); over {
+						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+					}
+					if payload, ok := ui.Drop[DragPayload](row); ok {
+						a.handleDropToDir(payload, host.ID, targetHome)
+					}
 					if row.Clicked() {
 						a.navigateTo(t, host.ID, targetHome, "")
 					}
@@ -106,12 +128,19 @@ func (a *App) viewSidebar(c *ui.Context) {
 					}
 				}
 
-				// COMPACT DIRECTORY TREE
+				// COMPACT DIRECTORY TREE (also drop targets for dragging up to parent or into child folders)
 				if t.CategoryID == "" {
 					a.sidebarSectionLabel(c, "Folders")
 					parent := filepath.Dir(t.Dir)
 					if parent != t.Dir {
-						if a.sidebarRow(c, theme.IconFolder, p.IconFolderT, ".. ("+filepath.Base(parent)+")", 0, false, ui.Color{}).Clicked() {
+						pRow := a.sidebarRow(c, theme.IconFolder, p.IconFolderT, ".. ("+filepath.Base(parent)+")", 0, false, ui.Color{})
+						if _, over := ui.DragOver[DragPayload](pRow); over {
+							pRow.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+						}
+						if payload, ok := ui.Drop[DragPayload](pRow); ok {
+							a.handleDropToDir(payload, t.HostID, parent)
+						}
+						if pRow.Clicked() {
 							a.navigateTo(t, t.HostID, parent, t.Dir)
 						}
 					}
@@ -124,8 +153,16 @@ func (a *App) viewSidebar(c *ui.Context) {
 							break
 						}
 						shown++
-						if a.sidebarRow(c, theme.IconFolder, p.IconFolderT, e.Name, 0, false, ui.Color{}).Clicked() {
-							a.navigateTo(t, t.HostID, e.Path, "")
+						sub := e
+						sRow := a.sidebarRow(c, theme.IconFolder, p.IconFolderT, sub.Name, 0, false, ui.Color{})
+						if _, over := ui.DragOver[DragPayload](sRow); over {
+							sRow.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+						}
+						if payload, ok := ui.Drop[DragPayload](sRow); ok {
+							a.handleDropToDir(payload, sub.HostID, sub.Path)
+						}
+						if sRow.Clicked() {
+							a.navigateTo(t, t.HostID, sub.Path, "")
 						}
 					}
 				}
@@ -250,6 +287,7 @@ func (a *App) viewWorkspace(c *ui.Context) {
 							if a.activeTab >= len(a.tabs) {
 								a.activeTab = len(a.tabs) - 1
 							}
+							a.syncActiveDirWatches()
 							a.syncPreview()
 						}
 					}
@@ -257,6 +295,7 @@ func (a *App) viewWorkspace(c *ui.Context) {
 				if el.Clicked() {
 					a.activeTab = idx
 					a.rightFocused = false
+					a.syncActiveDirWatches()
 					a.syncPreview()
 				}
 			}
@@ -284,6 +323,7 @@ func (a *App) viewWorkspace(c *ui.Context) {
 				if !a.dualPane {
 					a.rightFocused = false
 				}
+				a.syncActiveDirWatches()
 			}
 			if a.pillToggle(c, "Vim", a.vimMode).Clicked() {
 				a.vimMode = !a.vimMode
@@ -333,6 +373,22 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 	}
 
 	paneCol := ui.Column(c).Fill().Padding(10, 14, 0, 14).Gap(8)
+	if t.CategoryID == "" {
+		if _, over := ui.DragOver[DragPayload](paneCol); over {
+			paneCol.Border(1, p.AccentInfo)
+		}
+		if paneCol.FileDragOver() {
+			paneCol.Border(1, p.AccentInfo)
+		}
+		if payload, ok := ui.Drop[DragPayload](paneCol); ok {
+			focusPane()
+			a.handleDropToDir(payload, t.HostID, t.Dir)
+		}
+		if extFiles := paneCol.DroppedFiles(); len(extFiles) > 0 {
+			focusPane()
+			a.handleExternalOSDrop(t, extFiles)
+		}
+	}
 	paneCol.Children(func() {
 		// Back / Forward + Breadcrumb (click empty area, active segment, or ⌘L to edit path directly) + Quick Actions
 		ui.Row(c).FillWidth().Height(28).AlignItems(ui.Center).Gap(4).Children(func() {
@@ -395,6 +451,15 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 						btn := ui.Box(c).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer).Tooltip(tip).Children(func() {
 							ui.Text(c, seg.label).FontSize(12.5).TextColor(col).SingleLine()
 						})
+						if !isLast {
+							if _, over := ui.DragOver[DragPayload](btn); over {
+								btn.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+							}
+							if payload, ok := ui.Drop[DragPayload](btn); ok {
+								focusPane()
+								a.handleDropToDir(payload, t.HostID, seg.path)
+							}
+						}
 						if btn.Clicked() {
 							focusPane()
 							if isLast {
@@ -502,9 +567,18 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 			ent := t.Filtered[i]
 			selected := t.isPathSelected(ent.Path, i)
 			multiActive := len(t.SelectedSet) > 1
-			row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+			row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
+				Drag(a.dragPayloadFor(t, ent, i))
 			if selected {
 				row.Background(p.BgActive)
+			}
+			if ent.IsDir {
+				if _, over := ui.DragOver[DragPayload](row); over {
+					row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+				}
+				if payload, ok := ui.Drop[DragPayload](row); ok {
+					a.handleDropToDir(payload, ent.HostID, ent.Path)
+				}
 			}
 			row.Children(func() {
 				if multiActive {
@@ -585,11 +659,20 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, focusPane func()) {
 		isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext)
 
 		card := ui.Column(c).Fill().Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
-			Radius(9).Cursor(ui.CursorPointer)
+			Radius(9).Cursor(ui.CursorPointer).
+			Drag(a.dragPayloadFor(t, ent, i))
 		if selected {
 			card.Background(p.BgActive).Border(1, p.BorderDefault)
 		} else {
 			card.Background(ui.Color{}).Border(1, ui.Color{})
+		}
+		if ent.IsDir {
+			if _, over := ui.DragOver[DragPayload](card); over {
+				card.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+			}
+			if payload, ok := ui.Drop[DragPayload](card); ok {
+				a.handleDropToDir(payload, ent.HostID, ent.Path)
+			}
 		}
 		card.Children(func() {
 			if isImg {
@@ -845,6 +928,7 @@ func (a *App) viewStatusBar(c *ui.Context) {
 			ui.Text(c, "⌘/ Shortcuts").FontSize(10.5).TextColor(p.TextSecondary)
 		})
 		if helpBtn.Clicked() {
+			a.shortcutsQuery = ""
 			a.shortcutsOpen = true
 		}
 		ui.Text(c, "⌘K Quick Jump").FontSize(11).TextColor(p.TextMuted)
