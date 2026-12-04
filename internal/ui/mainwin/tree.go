@@ -55,7 +55,7 @@ func joinPathForHost(hostID provider.HostID, dir, name string) string {
 
 func hasGitMarker(entries []provider.Entry) bool {
 	for _, e := range entries {
-		if e.Name == ".git" {
+		if strings.EqualFold(e.Name, ".git") {
 			return true
 		}
 	}

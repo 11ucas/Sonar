@@ -1041,7 +1041,7 @@ func (a *App) reloadVisibleTabs() {
 // without disturbing the user's current selection or active path input.
 func (a *App) refreshLiveLocalTabs() {
 	t := a.curTab()
-	if t == nil || t.HostID != provider.LocalHostID || t.CategoryID != "" {
+	if t == nil || t.HostID != provider.LocalHostID || t.CategoryID != "" || t.DirLoading {
 		return
 	}
 	a.refreshTabPreserveSelection(t)
@@ -1053,7 +1053,7 @@ func (a *App) refreshDirsIfVisible(dirs []string) {
 		dirty[filepath.Clean(d)] = true
 	}
 	t := a.curTab()
-	if t == nil || t.HostID != provider.LocalHostID || t.CategoryID != "" {
+	if t == nil || t.HostID != provider.LocalHostID || t.CategoryID != "" || t.DirLoading {
 		return
 	}
 	rootDirty := dirty[filepath.Clean(t.Dir)]
@@ -1102,11 +1102,14 @@ func (a *App) refreshTabPreserveSelection(t *Tab) {
 	if t == nil {
 		return
 	}
+	wasLoading := t.DirLoading
 	var prevPath string
-	if ent, ok := a.selectedEntry(t); ok {
-		prevPath = ent.Path
+	if !wasLoading {
+		if ent, ok := a.selectedEntry(t); ok {
+			prevPath = ent.Path
+		}
 	}
-	a.loadTabInternal(t, false)
+	a.loadTabInternal(t, wasLoading)
 	if a.effectiveViewMode(t) == ViewTree {
 		a.refreshExpandedTreeDirs(t, nil)
 	}
@@ -1555,6 +1558,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 		t.clearSelection()
 		t.ListState = ui.ListState{}
 		t.GridState = ui.GridState{}
+		t.TreeState = ui.ListState{}
 
 		if listErr != nil {
 			if ctx.Err() == context.Canceled {

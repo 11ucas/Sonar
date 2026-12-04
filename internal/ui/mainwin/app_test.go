@@ -75,6 +75,9 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	if tt.HasText("Devices") {
 		t.Fatalf("expected old sidebar 'Devices' section to be removed")
 	}
+	if tt.HasText("Folders") || tt.HasText(".. (") {
+		t.Fatalf("expected sidebar 'Folders' section to be removed")
+	}
 
 	// Sort descending by name -> dirs still stay first, zeta.md before alpha.go
 	app.toggleSort(SortName)
@@ -1343,5 +1346,84 @@ func TestDeferredStartupAndFastDirCount(t *testing.T) {
 	}
 	if got := app.formatDirSummary(10000, true); !strings.Contains(got, "10,000+") {
 		t.Fatalf("expected truncated dir summary to contain 10,000+, got %q", got)
+	}
+}
+
+func TestFormatCompactCountAndSidebarPill(t *testing.T) {
+	cases := []struct {
+		in   int
+		want string
+	}{
+		{0, "0"},
+		{259, "259"},
+		{999, "999"},
+		{1_000, "1K"},
+		{1_049, "1K"},
+		{1_050, "1.1K"},
+		{5_799, "5.8K"},
+		{9_950, "10K"},
+		{24_718, "24.7K"},
+		{99_949, "99.9K"},
+		{99_950, "100K"},
+		{204_883, "205K"},
+		{688_477, "688K"},
+		{999_499, "999K"},
+		{999_500, "1M"},
+		{1_234_567, "1.2M"},
+		{24_700_000, "24.7M"},
+		{204_883_000, "205M"},
+		{999_500_000, "1B"},
+		{1_500_000_000, "1.5B"},
+		{2_000_000_000, "2B"},
+	}
+	for _, tc := range cases {
+		if got := formatCompactCount(tc.in); got != tc.want {
+			t.Errorf("formatCompactCount(%d) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	tmp := t.TempDir()
+	cfg := config.Default()
+	cfg.Language = i18n.LangZH
+	cfg.IndexRoots = []string{tmp}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		IdentityDir:    filepath.Join(t.TempDir(), "id"),
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	app := NewApp(eng, tmp)
+	defer app.Close()
+	app.catsLoading = false
+	app.cats = []store.Category{
+		{ID: "docs", Name: "Work Docs", Icon: "file-text", Count: 204883},
+		{ID: "finance", Name: "Finance", Icon: "receipt", Count: 259},
+		{ID: "code", Name: "Code Projects", Icon: "code", Count: 1_250_000},
+		{ID: "media", Name: "Media", Icon: "image", Count: 2_300_000_000},
+	}
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	for _, want := range []string{"205K", "259", "1.3M", "2.3B"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected sidebar category count pill %q to be rendered", want)
+		}
+	}
+	if tt.HasText("204883") || tt.HasText("1250000") {
+		t.Fatalf("expected raw large category counts not to be rendered directly in sidebar")
+	}
+
+	// Clicking directly on the formatted count pill must still navigate to that category.
+	if err := tt.Click("205K"); err != nil {
+		t.Fatalf("expected count pill to be clickable: %v", err)
+	}
+	tt.Frame()
+	if app.curTab().CategoryID != "docs" {
+		t.Fatalf("expected clicking count pill to select category docs, got %q", app.curTab().CategoryID)
 	}
 }

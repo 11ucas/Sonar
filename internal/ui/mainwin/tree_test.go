@@ -634,3 +634,64 @@ func TestRenderTreeSnapshots(t *testing.T) {
 	savePNG("settings-general-tree.png")
 }
 
+func TestGitAutoTreeDuringAsyncNavigationAndLiveRefresh(t *testing.T) {
+	root := t.TempDir()
+	plainDir := filepath.Join(root, "plain")
+	gitRepo := filepath.Join(root, "repo")
+	if err := os.MkdirAll(plainDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(gitRepo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitRepo, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	app, _ := newTestAppForTree(t, plainDir)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if app.curViewMode() != ViewList {
+		t.Fatalf("expected initial plainDir in ViewList, got %v", app.curViewMode())
+	}
+
+	var queued []func()
+	app.dirLoadAsyncFn = func(fn func()) {
+		queued = append(queued, fn)
+	}
+
+	// 1. Navigate asynchronously into a Git repo while live index/watcher refreshes fire mid-flight.
+	app.navigateTo(app.curTab(), provider.LocalHostID, gitRepo, "")
+	if !app.curTab().DirLoading || len(queued) != 1 {
+		t.Fatalf("expected async dir load queued for gitRepo")
+	}
+
+	app.refreshLiveLocalTabs()
+	app.refreshDirsIfVisible([]string{gitRepo})
+	if !app.curTab().DirLoading {
+		t.Fatalf("live refresh must not cancel an in-flight async directory navigation")
+	}
+
+	// Complete the async load -> must detect .git and auto-switch to ViewTree.
+	queued[0]()
+	tt.Frame()
+	if !app.curTab().IsGitRepo || app.curViewMode() != ViewTree {
+		t.Fatalf("expected async gitRepo navigation to auto-switch to ViewTree, isGit=%v mode=%v", app.curTab().IsGitRepo, app.curViewMode())
+	}
+
+	// 2. Navigate back to plainDir and then into gitRepo again; even an explicit reloadVisibleTabs
+	// while DirLoading=true must still apply auto view mode.
+	app.navigateTo(app.curTab(), provider.LocalHostID, plainDir, "")
+	queued[1]()
+	if app.curViewMode() != ViewList {
+		t.Fatalf("expected plainDir to restore ViewList, got %v", app.curViewMode())
+	}
+
+	app.navigateTo(app.curTab(), provider.LocalHostID, gitRepo, "")
+	app.reloadVisibleTabs()
+	tt.Frame()
+	if !app.curTab().IsGitRepo || app.curViewMode() != ViewTree {
+		t.Fatalf("expected explicit reload during in-flight gitRepo load to still switch to ViewTree, isGit=%v mode=%v", app.curTab().IsGitRepo, app.curViewMode())
+	}
+}
+

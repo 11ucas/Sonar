@@ -71,16 +71,6 @@ func (a *App) viewSidebarCountPillSkeleton(c *ui.Context) {
 	a.skeletonBar(c, 4).Size(24, 15)
 }
 
-func (a *App) viewSidebarFoldersSkeleton(c *ui.Context) {
-	widths := []float32{92, 114, 76, 102, 84, 98}
-	for _, w := range widths {
-		ui.Row(c).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Children(func() {
-			a.skeletonBar(c, 4).Size(15, 15)
-			a.skeletonBar(c, 4).Width(w).Height(11)
-		})
-	}
-}
-
 // --- Folder Pane Skeletons (List / Grid / Tree / Incremental) ---
 
 func (a *App) viewFolderSkeleton(c *ui.Context, t *Tab) {

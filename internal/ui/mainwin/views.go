@@ -2,6 +2,7 @@ package mainwin
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,49 +96,6 @@ func (a *App) viewSidebar(c *ui.Context) {
 					}
 					if row.Clicked() {
 						a.navigateCategory(t, catItem)
-					}
-				}
-
-				// COMPACT DIRECTORY TREE (also drop targets for dragging up to parent or into child folders)
-				if t.CategoryID == "" {
-					a.sidebarSectionLabel(c, a.t("sidebar.folders"))
-					if t.DirSkeleton {
-						a.viewSidebarFoldersSkeleton(c)
-					} else {
-						parent := filepath.Dir(t.Dir)
-						if parent != t.Dir {
-							pRow := a.sidebarRow(c.Key("sidebar:parent:"+parent), theme.IconFolder, p.IconFolderT, ".. ("+filepath.Base(parent)+")", 0, false, false, ui.Color{})
-							if _, over := ui.DragOver[DragPayload](pRow); over {
-								pRow.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-							}
-							if payload, ok := ui.Drop[DragPayload](pRow); ok {
-								a.handleDropToDir(payload, t.HostID, parent)
-							}
-							if pRow.Clicked() {
-								a.navigateTo(t, t.HostID, parent, t.Dir)
-							}
-						}
-						shown := 0
-						for _, e := range t.Entries {
-							if !e.IsDir || (!a.showHidden && e.IsHidden) {
-								continue
-							}
-							if shown >= 12 {
-								break
-							}
-							shown++
-							sub := e
-							sRow := a.sidebarRow(c.Key("sidebar:dir:"+sub.Path), theme.IconFolder, p.IconFolderT, sub.Name, 0, false, false, ui.Color{})
-							if _, over := ui.DragOver[DragPayload](sRow); over {
-								sRow.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-							}
-							if payload, ok := ui.Drop[DragPayload](sRow); ok {
-								a.handleDropToDir(payload, sub.HostID, sub.Path)
-							}
-							if sRow.Clicked() {
-								a.navigateTo(t, t.HostID, sub.Path, "")
-							}
-						}
 					}
 				}
 			})
@@ -528,8 +486,12 @@ func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label 
 		if countLoading {
 			a.viewSidebarCountPillSkeleton(c)
 		} else if count > 0 {
-			ui.Box(c).Padding(1, 6).Radius(4).Background(p.AccentInfoBg).Children(func() {
-				ui.Text(c, fmt.Sprint(count)).FontSize(11).FontWeight(500).TextColor(p.AccentInfo)
+			pill := ui.Box(c).Padding(1, 6).Radius(4).Background(p.AccentInfoBg)
+			if count >= 1000 {
+				pill.Tooltip(formatCommas(int64(count)))
+			}
+			pill.Children(func() {
+				ui.Text(c, formatCompactCount(count)).FontSize(11).FontWeight(500).TextColor(p.AccentInfo).SingleLine()
 			})
 		}
 		if statusDot != (ui.Color{}) {
@@ -891,7 +853,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				t.ListState.EndReached = nil
 			}
 			var pendingAction func()
-			ui.List(c, &t.ListState, len(items), func(i int) {
+			ui.List(c.Key("folder:plain-list"), &t.ListState, len(items), func(i int) {
 				ent := items[i]
 				selected := t.isPathSelected(ent.Path, i)
 				multiActive := len(t.SelectedSet) > 1
@@ -996,7 +958,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 	rows := t.TreeRows
 	multiActive := len(t.SelectedSet) > 1
 	var pendingAction func()
-	listEl := ui.List(c, &t.TreeState, len(rows), func(i int) {
+	listEl := ui.List(c.Key("folder:tree-list"), &t.TreeState, len(rows), func(i int) {
 		tr := rows[i]
 		if tr.Kind == TreeRowLoading {
 			ui.Column(c).FillWidth().Gap(2).Children(func() {
@@ -1615,6 +1577,34 @@ func entryTag(e provider.Entry) string {
 	default:
 		return ""
 	}
+}
+
+func formatCompactCount(n int) string {
+	if n < 1000 {
+		return fmt.Sprint(n)
+	}
+	units := []struct {
+		div    float64
+		suffix string
+	}{
+		{1_000, "K"},
+		{1_000_000, "M"},
+		{1_000_000_000, "B"},
+	}
+	v := float64(n)
+	for i, u := range units {
+		scaled := v / u.div
+		if scaled >= 999.5 && i < len(units)-1 {
+			continue
+		}
+		if scaled >= 100 {
+			return fmt.Sprintf("%.0f%s", math.Round(scaled), u.suffix)
+		}
+		s := fmt.Sprintf("%.1f", math.Round(scaled*10)/10)
+		s = strings.TrimSuffix(s, ".0")
+		return s + u.suffix
+	}
+	return fmt.Sprintf("%.0fB", math.Round(v/1_000_000_000))
 }
 
 func formatSize(n int64) string {
