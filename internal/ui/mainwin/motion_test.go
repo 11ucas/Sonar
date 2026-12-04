@@ -427,3 +427,269 @@ func TestSidebarAndEntryHoverStyles(t *testing.T) {
 		}
 	}
 }
+
+func TestSidebarAndPreviewExpandCollapseAnimations(t *testing.T) {
+	for _, platform := range []string{"darwin", "linux"} {
+		t.Run(platform, func(t *testing.T) {
+			app, tt, _ := newMotionTestApp(t)
+			app.SetChromePlatform(platform)
+			tt.Frame()
+			tt.Advance(300 * time.Millisecond)
+
+			openImg := cloneImage(tt.Image())
+
+			// 1. Sidebar collapse via Cmd+B.
+			app.deviceMenuOpen = true
+			app.setSidebarOpen(false)
+			if app.deviceMenuOpen {
+				t.Fatalf("expected setSidebarOpen(false) to close open device popover")
+			}
+			app.showSidebar = true
+			tt.Frame()
+
+			tt.Key(ui.Cmd, ui.KeyB)
+			tt.Frame()
+			if app.showSidebar {
+				t.Fatalf("expected Cmd+B to set showSidebar=false")
+			}
+			if !tt.FramePending() {
+				t.Fatalf("expected sidebar collapse to schedule transition frames")
+			}
+
+			tt.Advance(70 * time.Millisecond)
+			midCollapseProgress := app.sidebarOpenProgress
+			if midCollapseProgress <= 0 || midCollapseProgress >= 1 {
+				t.Fatalf("expected mid-collapse sidebar progress in (0,1), got %v", midCollapseProgress)
+			}
+			midCollapseImg := cloneImage(tt.Image())
+			if imagesEqual(openImg, midCollapseImg) {
+				t.Fatalf("expected mid-collapse sidebar frame to differ from open state")
+			}
+
+			tt.Advance(250 * time.Millisecond)
+			if tt.FramePending() {
+				t.Fatalf("expected sidebar collapse animation to settle (progress=%v span=%v)", app.sidebarOpenProgress, app.sidebarRenderedSpan)
+			}
+			if app.sidebarOpenProgress != 0 || app.sidebarRenderedSpan != 0 {
+				t.Fatalf("expected settled collapsed sidebar progress=0 span=0, got progress=%v span=%v", app.sidebarOpenProgress, app.sidebarRenderedSpan)
+			}
+			if tt.HasText("Home") {
+				t.Fatalf("expected collapsed sidebar content ('Home') to be unmounted after settle")
+			}
+			closedSidebarImg := cloneImage(tt.Image())
+			if imagesEqual(midCollapseImg, closedSidebarImg) {
+				t.Fatalf("expected settled collapsed sidebar frame to differ from mid-collapse frame")
+			}
+
+			// 2. Sidebar expand via Cmd+B.
+			tt.Key(ui.Cmd, ui.KeyB)
+			tt.Frame()
+			if !app.showSidebar {
+				t.Fatalf("expected Cmd+B to set showSidebar=true")
+			}
+			if !tt.FramePending() {
+				t.Fatalf("expected sidebar expand to schedule transition frames")
+			}
+
+			tt.Advance(90 * time.Millisecond)
+			midExpandProgress := app.sidebarOpenProgress
+			if midExpandProgress <= 0 || midExpandProgress >= 1 {
+				t.Fatalf("expected mid-expand sidebar progress in (0,1), got %v", midExpandProgress)
+			}
+			midExpandImg := cloneImage(tt.Image())
+			if imagesEqual(closedSidebarImg, midExpandImg) || imagesEqual(openImg, midExpandImg) {
+				t.Fatalf("expected mid-expand sidebar frame to differ from both closed and open frames")
+			}
+
+			tt.Advance(280 * time.Millisecond)
+			if tt.FramePending() {
+				t.Fatalf("expected sidebar expand animation to settle")
+			}
+			if app.sidebarOpenProgress != 1 {
+				t.Fatalf("expected settled expanded sidebar progress=1, got %v", app.sidebarOpenProgress)
+			}
+			if !imagesEqual(openImg, tt.Image()) {
+				t.Fatalf("expected window to return cleanly to open appearance after sidebar expand")
+			}
+
+			// 3. Sidebar mid-flight reversal (rapid Cmd+B while collapsing).
+			tt.Key(ui.Cmd, ui.KeyB)
+			tt.Frame()
+			tt.Advance(60 * time.Millisecond)
+			revStart := app.sidebarOpenProgress
+			if revStart <= 0 || revStart >= 1 {
+				t.Fatalf("expected mid-flight sidebar progress in (0,1), got %v", revStart)
+			}
+			tt.Key(ui.Cmd, ui.KeyB)
+			tt.Frame()
+			if !tt.FramePending() {
+				t.Fatalf("expected reversing sidebar mid-collapse to continue animating")
+			}
+			tt.Advance(60 * time.Millisecond)
+			if app.sidebarOpenProgress <= revStart {
+				t.Fatalf("expected reversed sidebar progress to increase past %v, got %v", revStart, app.sidebarOpenProgress)
+			}
+			tt.Advance(280 * time.Millisecond)
+			if tt.FramePending() || !imagesEqual(openImg, tt.Image()) {
+				t.Fatalf("expected reversed sidebar animation to settle cleanly back to open state (pending=%v progress=%v span=%v imgEq=%v)",
+					tt.FramePending(), app.sidebarOpenProgress, app.sidebarRenderedSpan, imagesEqual(openImg, tt.Image()))
+			}
+
+			// 4. Preview collapse via Space and expand via Cmd+P.
+			tt.Key(0, ui.KeySpace)
+			tt.Frame()
+			if app.showPreview {
+				t.Fatalf("expected Space to set showPreview=false")
+			}
+			if !tt.FramePending() {
+				t.Fatalf("expected preview collapse to schedule transition frames")
+			}
+			tt.Advance(70 * time.Millisecond)
+			midPrevCloseImg := cloneImage(tt.Image())
+			if imagesEqual(openImg, midPrevCloseImg) {
+				t.Fatalf("expected mid-collapse preview frame to differ from open state")
+			}
+			tt.Advance(250 * time.Millisecond)
+			if tt.FramePending() {
+				t.Fatalf("expected preview collapse animation to settle")
+			}
+			closedPrevImg := cloneImage(tt.Image())
+			if imagesEqual(midPrevCloseImg, closedPrevImg) {
+				t.Fatalf("expected settled collapsed preview frame to differ from mid-collapse frame")
+			}
+
+			// Expand preview via Cmd+P.
+			tt.Key(ui.Cmd, ui.KeyP)
+			tt.Frame()
+			if !app.showPreview {
+				t.Fatalf("expected Cmd+P to set showPreview=true")
+			}
+			if !tt.FramePending() {
+				t.Fatalf("expected preview expand to schedule transition frames")
+			}
+			tt.Advance(90 * time.Millisecond)
+			midPrevOpenImg := cloneImage(tt.Image())
+			if imagesEqual(closedPrevImg, midPrevOpenImg) || imagesEqual(openImg, midPrevOpenImg) {
+				t.Fatalf("expected mid-expand preview frame to differ from both closed and open frames")
+			}
+			tt.Advance(280 * time.Millisecond)
+			if tt.FramePending() {
+				t.Fatalf("expected preview expand animation to settle")
+			}
+			if !imagesEqual(openImg, tt.Image()) {
+				t.Fatalf("expected window to return cleanly to open appearance after preview expand")
+			}
+
+			// 5. Preview mid-flight reversal + simultaneous sidebar & preview toggle.
+			tt.Key(0, ui.KeySpace)
+			tt.Frame()
+			tt.Advance(60 * time.Millisecond)
+			tt.Key(0, ui.KeySpace)
+			tt.Frame()
+			if !tt.FramePending() {
+				t.Fatalf("expected reversing preview mid-collapse to animate back")
+			}
+			tt.Advance(280 * time.Millisecond)
+			if tt.FramePending() || !imagesEqual(openImg, tt.Image()) {
+				t.Fatalf("expected reversed preview animation to settle back to open state")
+			}
+
+			// Simultaneous collapse & expand of both panels.
+			tt.Key(ui.Cmd, ui.KeyB)
+			tt.Key(ui.Cmd, ui.KeyP)
+			tt.Frame()
+			if app.showSidebar || app.showPreview {
+				t.Fatalf("expected both panels closed after Cmd+B and Cmd+P")
+			}
+			tt.Advance(300 * time.Millisecond)
+			if tt.FramePending() {
+				t.Fatalf("expected simultaneous collapse of sidebar & preview to settle")
+			}
+			tt.Key(ui.Cmd, ui.KeyB)
+			tt.Key(ui.Cmd, ui.KeyP)
+			tt.Frame()
+			tt.Advance(320 * time.Millisecond)
+			if tt.FramePending() || !imagesEqual(openImg, tt.Image()) {
+				t.Fatalf("expected simultaneous expand of sidebar & preview to settle back to open state")
+			}
+		})
+	}
+}
+
+func TestCollapsibleSplitDividerDragAndReset(t *testing.T) {
+	app, tt, _ := newMotionTestApp(t)
+
+	drag := func(x1, y1, x2, y2 float32) {
+		tt.Press(x1, y1)
+		tt.Move(x2, y2)
+		tt.Release(x2, y2)
+		tt.Frame()
+	}
+
+	// 1. Drag sidebar divider right from x=224.5 by +40px -> sidebarWidth becomes ~264, then clamp at 320.
+	drag(224.5, 300, 264.5, 300)
+	if app.sidebarWidth < 255 || app.sidebarWidth > 275 {
+		t.Fatalf("expected dragging sidebar divider +40px to widen sidebarWidth near 264, got %v", app.sidebarWidth)
+	}
+	drag(app.sidebarWidth+0.5, 300, 500, 300)
+	if app.sidebarWidth != 320 {
+		t.Fatalf("expected sidebarWidth to clamp at max 320, got %v", app.sidebarWidth)
+	}
+	// Double-click sidebar divider resets to 224.
+	tt.ClickAt(app.sidebarWidth+0.5, 300)
+	tt.ClickAt(app.sidebarWidth+0.5, 300)
+	tt.Frame()
+	if app.sidebarWidth != 224 {
+		t.Fatalf("expected double-clicking sidebar divider to reset width to 224, got %v", app.sidebarWidth)
+	}
+
+	// 2. Drag preview divider left from x=(1200-400-0.5)=799.5 by -60px -> PreviewWidth increases to ~460.
+	prevDivX := 1200 - app.curTab().PreviewWidth - 0.5
+	drag(prevDivX, 300, prevDivX-60, 300)
+	if app.curTab().PreviewWidth < 450 || app.curTab().PreviewWidth > 470 {
+		t.Fatalf("expected dragging preview divider -60px to widen PreviewWidth near 460, got %v", app.curTab().PreviewWidth)
+	}
+	// Double-click preview divider resets to defaultPreviewWidth (400).
+	resetX := 1200 - app.curTab().PreviewWidth - 0.5
+	tt.ClickAt(resetX, 300)
+	tt.ClickAt(resetX, 300)
+	tt.Frame()
+	if app.curTab().PreviewWidth != defaultPreviewWidth {
+		t.Fatalf("expected double-clicking preview divider to reset PreviewWidth to %v, got %v", defaultPreviewWidth, app.curTab().PreviewWidth)
+	}
+}
+
+func TestSidebarAndPreviewRespectReduceMotion(t *testing.T) {
+	app, tt, _ := newMotionTestApp(t)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+
+	openImg := cloneImage(tt.Image())
+
+	tt.Key(ui.Cmd, ui.KeyB)
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatalf("expected sidebar collapse under ReduceMotion to settle immediately without pending frames")
+	}
+	if app.sidebarOpenProgress != 0 || tt.HasText("Home") {
+		t.Fatalf("expected sidebar to collapse immediately under ReduceMotion, progress=%v", app.sidebarOpenProgress)
+	}
+
+	tt.Key(ui.Cmd, ui.KeyB)
+	tt.Frame()
+	if tt.FramePending() || app.sidebarOpenProgress != 1 || !imagesEqual(openImg, tt.Image()) {
+		t.Fatalf("expected sidebar to expand immediately under ReduceMotion")
+	}
+
+	tt.Key(ui.Cmd, ui.KeyP)
+	tt.Frame()
+	if tt.FramePending() || imagesEqual(openImg, tt.Image()) {
+		t.Fatalf("expected preview to collapse immediately under ReduceMotion")
+	}
+
+	tt.Key(ui.Cmd, ui.KeyP)
+	tt.Frame()
+	if tt.FramePending() || !imagesEqual(openImg, tt.Image()) {
+		t.Fatalf("expected preview to expand immediately under ReduceMotion")
+	}
+}

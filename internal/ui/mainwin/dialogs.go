@@ -2,12 +2,13 @@ package mainwin
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo/ui"
 )
 
 func (a *App) openRenameDialog(t *Tab, ent provider.Entry) {
@@ -201,8 +202,16 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 	multi := selCount > 1
 
 	inTree := a.effectiveViewMode(t) == ViewTree
+	isMacApp := a.isLocalMacApp(ent)
 	if !multi {
-		if inTree && ent.IsDir {
+		if isMacApp {
+			if m.Item(a.t("menu.open")).Shortcut(0, ui.KeyEnter).Chosen() {
+				a.openEntry(t, ent)
+			}
+			if m.Item(a.t("menu.show_package_contents")).Chosen() {
+				a.openPackageContents(t, ent)
+			}
+		} else if inTree && ent.IsDir {
 			clean := cleanPathForHost(ent.HostID, ent.Path)
 			toggleLbl := a.t("menu.expand_folder")
 			if t.TreeExpanded[clean] {
@@ -233,7 +242,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		if m.Item(a.t("menu.open_terminal")).Chosen() {
 			a.openInTerminal(ent.Path, ent.IsDir)
 		}
-		if ent.IsDir && ent.HostID == provider.LocalHostID {
+		if ent.IsDir && !isMacApp && ent.HostID == provider.LocalHostID {
 			if a.isFavoritePath(ent.Path) {
 				if m.Item(a.t("menu.remove_favorite")).Chosen() {
 					a.removeFavorite(ent.Path)
@@ -315,7 +324,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 				a.unlockFileCategory(ent)
 			}
 		})
-	} else {
+	} else if !isMacApp {
 		if m.Item(a.t("menu.organize_folder")).Chosen() {
 			subTab := &Tab{HostID: ent.HostID, Dir: ent.Path}
 			a.openOrganizeModal(subTab)
@@ -444,15 +453,25 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 					row.Background(p.BgHover)
 				}
 				row.Children(func() {
-					ic := theme.IconFile
-					if hit.IsDir {
-						ic = theme.IconFolder
-					}
 					icCol := p.TextSecondary
 					if sel || hovered {
 						icCol = p.TextPrimary
 					}
-					ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
+					if a.isMacChrome() && hit.HostID == provider.LocalHostID && hit.IsDir && isMacAppName(filepath.Base(hit.Path)) {
+						appEnt := provider.Entry{
+							HostID: hit.HostID,
+							Path:   hit.Path,
+							Name:   filepath.Base(hit.Path),
+							IsDir:  true,
+						}
+						a.viewMacAppIcon(c, appEnt, 18, 64, icCol)
+					} else {
+						ic := theme.IconFile
+						if hit.IsDir {
+							ic = theme.IconFolder
+						}
+						ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
+					}
 					spans := buildMatchSpans(hit.DisplayPath, hit.MatchIndices, p)
 					ui.RichText(c, spans...).FontSize(13).SingleLine().TruncateStart().Grow(1)
 					if len(hit.Tags) > 0 {

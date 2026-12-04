@@ -6,7 +6,6 @@ import (
 
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -172,7 +171,11 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	pillHovered := pill.Hovered()
 
 	pill.Children(func() {
-		ui.Icon(c, entryIcon(pt.Plan.Entry)).Size(12, 12).TextColor(fg)
+		if a.isLocalMacApp(pt.Plan.Entry) {
+			a.viewMacAppIcon(c, pt.Plan.Entry, 14, 64, fg)
+		} else {
+			ui.Icon(c, entryIcon(pt.Plan.Entry)).Size(12, 12).TextColor(fg)
+		}
 		lbl := ui.Text(c, pt.Title()).FontSize(12).TextColor(fg).SingleLine().TruncateMiddle().Grow(1)
 		if !pt.Pinned {
 			lbl.Italic()
@@ -330,7 +333,7 @@ func (a *App) viewPreviewActionStrip(c *ui.Context, dirTab *Tab, pane *PreviewPa
 		if a.previewBarIconBtn(c, theme.IconExternal, a.t("preview.open_default_app")).Clicked() && ent.HostID == provider.LocalHostID {
 			a.markWindowInteracted()
 			dirTab.ActivePreviewPaneID = pane.ID
-			_ = mygo.Shell.OpenPath(ent.Path)
+			a.launchLocalPath(ent.Path)
 		}
 		if a.previewBarIconBtn(c, theme.IconTerminal, a.t("preview.open_terminal")).Clicked() {
 			dirTab.ActivePreviewPaneID = pane.ID
@@ -527,9 +530,15 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, pt *PreviewTab) {
 			ui.Text(c, a.t("preview.no_selection")).FontSize(13).TextColor(p.TextMuted)
 			return
 		}
-		ui.Box(c).Padding(12).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-			ui.Icon(c, entryIcon(ent)).Size(28, 28).TextColor(p.TextSecondary)
-		})
+		if a.isLocalMacApp(ent) {
+			ui.Box(c).Padding(10).Radius(12).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
+				a.viewMacAppIcon(c, ent, 48, 128, p.TextSecondary)
+			})
+		} else {
+			ui.Box(c).Padding(12).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
+				ui.Icon(c, entryIcon(ent)).Size(28, 28).TextColor(p.TextSecondary)
+			})
+		}
 		ui.Text(c, ent.Name).FontSize(15).FontWeight(500).TextColor(p.TextPrimary)
 		if ent.IsDir {
 			if pt.DirSummary != "" {

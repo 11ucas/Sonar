@@ -727,7 +727,7 @@ func (a *App) targetDirForAction(t *Tab, useSelection bool) string {
 	if !ok {
 		return t.Dir
 	}
-	if ent.IsDir {
+	if ent.IsDir && !a.isLocalMacApp(ent) {
 		return ent.Path
 	}
 	parent := dirPathForHost(t.HostID, ent.Path)
@@ -742,7 +742,7 @@ func (a *App) treeNavigateRight(t *Tab) {
 		return
 	}
 	row := t.TreeRows[t.SelectedIdx]
-	if row.Kind != TreeRowEntry || !row.Entry.IsDir {
+	if row.Kind != TreeRowEntry || !row.Entry.IsDir || a.isLocalMacApp(row.Entry) {
 		return
 	}
 	if !row.IsExpanded {

@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo/ui"
 )
 
 func (a *App) viewSidebar(c *ui.Context) {
@@ -24,7 +24,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 			}
 			ui.Box(c).Grow(1).FillHeight().DragWindow()
 			if a.iconBtn(c, theme.IconSidebar, a.t("sidebar.toggle_hide")).Clicked() {
-				a.showSidebar = false
+				a.setSidebarOpen(false)
 			}
 			if a.iconBtn(c, theme.IconSearch, a.t("sidebar.quick_jump")).Clicked() {
 				a.markWindowInteracted()
@@ -366,7 +366,7 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 				case "ssh":
 					badge = a.t("device.ssh_badge")
 				}
-				row := ui.Row(c.Key("device-row:"+host.ID)).FillWidth().Height(32).PaddingX(6).Gap(4).AlignItems(ui.Center).Radius(6)
+				row := ui.Row(c.Key("device-row:" + host.ID)).FillWidth().Height(32).PaddingX(6).Gap(4).AlignItems(ui.Center).Radius(6)
 				targetRowBg := transparentOf(p.BgHover)
 				targetTextCol := p.TextSecondary
 				weight := 400
@@ -515,6 +515,77 @@ func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label 
 	})
 }
 
+func (a *App) macTrafficLightInset(c *ui.Context) float32 {
+	if a.win != nil {
+		tb := c.TitleBar()
+		if tb.Left > 0 {
+			return tb.Left + 4
+		}
+		if a.win.IsFullScreen() {
+			return 12
+		}
+	}
+	// Simulated macOS traffic lights width: 14 left pad + 3*12 dots + 2*8 gaps + 6 right pad = 72.
+	return 72
+}
+
+func (a *App) viewCollapsedSidebarControls(c *ui.Context, wsPadLeft float32) {
+	const (
+		btnW = float32(25) // iconBtn: 5px pad + 15px icon + 5px pad
+		gap  = float32(6)
+	)
+	if a.isMacChrome() {
+		macInset := a.macTrafficLightInset(c)
+		fullW := macInset + gap + btnW + gap
+		slotW := fullW - a.sidebarRenderedSpan - wsPadLeft
+		if slotW <= 0.5 {
+			return
+		}
+		if slotW > fullW {
+			slotW = fullW
+		}
+		alpha := slotW / fullW
+		if alpha > 1 {
+			alpha = 1
+		}
+		slot := ui.Row(c.Key("ws:collapsed-lead")).Width(slotW).FillHeight().
+			AlignItems(ui.Center).Justify(ui.End).Shrink(0).Clip()
+		if alpha < 1 {
+			slot.Opacity(alpha)
+		}
+		slot.Children(func() {
+			ui.Row(c.Key("inner")).Width(fullW).FillHeight().
+				Padding(0, gap, 0, 0).AlignItems(ui.Center).Gap(gap).Shrink(0).Children(func() {
+				a.viewMacTrafficLights(c)
+				if a.iconBtn(c, theme.IconSidebar, a.t("sidebar.toggle_show")).Clicked() {
+					a.setSidebarOpen(true)
+				}
+			})
+		})
+		return
+	}
+
+	rev := 1 - a.sidebarOpenProgress
+	if rev <= 0.001 {
+		return
+	}
+	fullW := btnW + gap
+	slotW := fullW * rev
+	slot := ui.Row(c.Key("ws:collapsed-lead")).Width(slotW).FillHeight().
+		AlignItems(ui.Center).Justify(ui.Start).Shrink(0).Clip()
+	if rev < 1 {
+		slot.Opacity(rev)
+	}
+	slot.Children(func() {
+		ui.Row(c.Key("inner")).Width(fullW).FillHeight().
+			Padding(0, gap, 0, 0).AlignItems(ui.Center).Shrink(0).Children(func() {
+			if a.iconBtn(c, theme.IconSidebar, a.t("sidebar.toggle_show")).Clicked() {
+				a.setSidebarOpen(true)
+			}
+		})
+	})
+}
+
 func (a *App) viewWorkspace(c *ui.Context) {
 	p := a.palette
 	t := a.curTab()
@@ -524,116 +595,113 @@ func (a *App) viewWorkspace(c *ui.Context) {
 		// Top Tab Bar + View Controls (42px tall, spans full width above File Pane + Preview Area)
 		wsPadLeft := float32(10)
 		wsPadRight := float32(10)
-		if !a.showSidebar && a.isMacChrome() {
-			wsPadLeft = 0
+		if a.isMacChrome() {
+			wsPadLeft = 10 * a.sidebarOpenProgress
 		}
 		if !a.isMacChrome() {
 			wsPadRight = 8
 		}
-		ui.Row(c).FillWidth().Height(42).Padding(0, wsPadRight, 0, wsPadLeft).AlignItems(ui.Center).Gap(6).
+		ui.Row(c).FillWidth().Height(42).Padding(0, wsPadRight, 0, wsPadLeft).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-			if !a.showSidebar {
-				if a.isMacChrome() {
-					a.viewMacTrafficLights(c)
-				}
-				if a.iconBtn(c, theme.IconSidebar, a.t("sidebar.toggle_show")).Clicked() {
-					a.showSidebar = true
-				}
-			}
-			for i, tab := range a.tabs {
-				idx := i
-				active := idx == a.activeTab
-				el := ui.Row(c.Key(fmt.Sprintf("ws-tab:%d", idx))).Height(28).PaddingX(10).Gap(6).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
-				targetBg := transparentOf(p.BgHover)
-				targetFg := p.TextSecondary
-				if active {
-					targetBg = p.BgActive
-					targetFg = p.TextPrimary
-				} else if el.Hovered() {
-					targetBg = p.BgHover
-					targetFg = p.TextPrimary
-				}
-				bg := el.AnimateColor("bg", targetBg, hoverColorAnim)
-				fg := el.AnimateColor("fg", targetFg, hoverColorAnim)
-				if bg.A > 0 {
-					el.Background(bg)
-				}
-				el.Children(func() {
-					ui.Icon(c, theme.IconFolder).Size(13, 13).TextColor(fg)
-					ui.Text(c, tab.Title()).FontSize(12.5).TextColor(fg).SingleLine()
-					if len(a.tabs) > 1 {
-						closeBtn := ui.Box(c.Key("close")).Padding(2).Radius(4).Cursor(ui.CursorPointer)
-						targetCloseBg := transparentOf(p.BgHover)
-						targetCloseFg := p.TextMuted
-						if closeBtn.Hovered() {
-							targetCloseBg = p.BorderDefault
-							targetCloseFg = p.TextPrimary
+			a.viewCollapsedSidebarControls(c, wsPadLeft)
+			ui.Row(c.Key("ws:topbar-main")).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {
+				for i, tab := range a.tabs {
+					idx := i
+					active := idx == a.activeTab
+					el := ui.Row(c.Key(fmt.Sprintf("ws-tab:%d", idx))).Height(28).PaddingX(10).Gap(6).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+					targetBg := transparentOf(p.BgHover)
+					targetFg := p.TextSecondary
+					if active {
+						targetBg = p.BgActive
+						targetFg = p.TextPrimary
+					} else if el.Hovered() {
+						targetBg = p.BgHover
+						targetFg = p.TextPrimary
+					}
+					bg := el.AnimateColor("bg", targetBg, hoverColorAnim)
+					fg := el.AnimateColor("fg", targetFg, hoverColorAnim)
+					if bg.A > 0 {
+						el.Background(bg)
+					}
+					el.Children(func() {
+						ui.Icon(c, theme.IconFolder).Size(13, 13).TextColor(fg)
+						ui.Text(c, tab.Title()).FontSize(12.5).TextColor(fg).SingleLine()
+						if len(a.tabs) > 1 {
+							closeBtn := ui.Box(c.Key("close")).Padding(2).Radius(4).Cursor(ui.CursorPointer)
+							targetCloseBg := transparentOf(p.BgHover)
+							targetCloseFg := p.TextMuted
+							if closeBtn.Hovered() {
+								targetCloseBg = p.BorderDefault
+								targetCloseFg = p.TextPrimary
+							}
+							closeBg := closeBtn.AnimateColor("bg", targetCloseBg, hoverColorAnim)
+							closeFg := closeBtn.AnimateColor("fg", targetCloseFg, hoverColorAnim)
+							if closeBg.A > 0 {
+								closeBtn.Background(closeBg)
+							}
+							closeBtn.Children(func() {
+								ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(closeFg)
+							})
+							if closeBtn.Clicked() {
+								a.closeWorkspaceTab(idx)
+							}
 						}
-						closeBg := closeBtn.AnimateColor("bg", targetCloseBg, hoverColorAnim)
-						closeFg := closeBtn.AnimateColor("fg", targetCloseFg, hoverColorAnim)
-						if closeBg.A > 0 {
-							closeBtn.Background(closeBg)
-						}
-						closeBtn.Children(func() {
-							ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(closeFg)
-						})
-						if closeBtn.Clicked() {
-							a.closeWorkspaceTab(idx)
-						}
+					})
+					if el.Clicked() {
+						a.switchWorkspaceTab(idx)
+					}
+				}
+				if a.iconBtn(c, theme.IconPlus, a.t("toolbar.new_tab")).Clicked() {
+					a.openNewTab()
+				}
+				ui.Box(c).Grow(1).FillHeight().DragWindow()
+
+				// List / Grid / Tree segmented icon toggle
+				curMode := a.curViewMode()
+				ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
+					if a.segIconBtn(c, "view-mode", "list", theme.IconList, a.t("toolbar.list_view"), curMode == ViewList).Clicked() {
+						a.markWindowInteracted()
+						a.SetViewMode(ViewList)
+					}
+					if a.segIconBtn(c, "view-mode", "grid", theme.IconGrid, a.t("toolbar.grid_view"), curMode == ViewGrid).Clicked() {
+						a.markWindowInteracted()
+						a.SetViewMode(ViewGrid)
+					}
+					if a.segIconBtn(c, "view-mode", "tree", theme.IconTree, a.t("toolbar.tree_view"), curMode == ViewTree).Clicked() {
+						a.markWindowInteracted()
+						a.SetViewMode(ViewTree)
 					}
 				})
-				if el.Clicked() {
-					a.switchWorkspaceTab(idx)
-				}
-			}
-			if a.iconBtn(c, theme.IconPlus, a.t("toolbar.new_tab")).Clicked() {
-				a.openNewTab()
-			}
-			ui.Box(c).Grow(1).FillHeight().DragWindow()
 
-			// List / Grid / Tree segmented icon toggle
-			curMode := a.curViewMode()
-			ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-				if a.segIconBtn(c, "view-mode", "list", theme.IconList, a.t("toolbar.list_view"), curMode == ViewList).Clicked() {
-					a.markWindowInteracted()
-					a.SetViewMode(ViewList)
+				if a.pillToggle(c, a.t("toolbar.vim"), a.vimMode).Clicked() {
+					a.vimMode = !a.vimMode
+					a.saveConfigAsync()
 				}
-				if a.segIconBtn(c, "view-mode", "grid", theme.IconGrid, a.t("toolbar.grid_view"), curMode == ViewGrid).Clicked() {
+				if a.iconBtn(c, theme.IconPreview, a.t("toolbar.toggle_preview")).Clicked() {
 					a.markWindowInteracted()
-					a.SetViewMode(ViewGrid)
+					a.setPreviewOpen(!a.showPreview)
 				}
-				if a.segIconBtn(c, "view-mode", "tree", theme.IconTree, a.t("toolbar.tree_view"), curMode == ViewTree).Clicked() {
-					a.markWindowInteracted()
-					a.SetViewMode(ViewTree)
+				if !a.isMacChrome() {
+					a.viewWinLinuxControls(c)
 				}
 			})
-
-			if a.pillToggle(c, a.t("toolbar.vim"), a.vimMode).Clicked() {
-				a.vimMode = !a.vimMode
-				a.saveConfigAsync()
-			}
-			if a.iconBtn(c, theme.IconPreview, a.t("toolbar.toggle_preview")).Clicked() {
-				a.markWindowInteracted()
-				a.showPreview = !a.showPreview
-				if a.showPreview {
-					a.syncPreview()
-				}
-			}
-			if !a.isMacChrome() {
-				a.viewWinLinuxControls(c)
-			}
 		})
 
 		// Active Directory Tab Body: File Pane + per-Tab Preview Area
 		ui.Box(c).Grow(1).FillWidth().Children(func() {
-			if a.showPreview {
-				ui.Split(c, &t.PreviewWidth,
-					func() { a.viewFilePane(c, t) },
-					func() { a.viewPreviewArea(c, t) },
-				).Fill().SplitSecond().SplitLimits(ui.SplitLimits{FirstMin: 280, SecondMin: 240}).SplitReset(defaultPreviewWidth)
-			} else {
-				a.viewFilePane(c, t)
-			}
+			a.viewCollapsibleSplit(c, collapsibleSplitConfig{
+				key:         "split:preview",
+				open:        a.showPreview,
+				splitSecond: true,
+				size:        &t.PreviewWidth,
+				overshoot:   &a.previewDragOvershoot,
+				sideMin:     240,
+				mainMin:     280,
+				resetSize:   defaultPreviewWidth,
+			},
+				func() { a.viewFilePane(c, t) },
+				func() { a.viewPreviewArea(c, t) },
+			)
 		})
 	})
 }
@@ -880,7 +948,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				} else if hovered {
 					row.Background(p.BgHover)
 				}
-				if ent.IsDir {
+				if ent.IsDir && !a.isLocalMacApp(ent) {
 					if _, over := ui.DragOver[DragPayload](row); over {
 						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 					}
@@ -902,7 +970,13 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 							chk.Border(1, p.BorderDefault)
 						}
 					}
-					if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext) {
+					icCol := p.TextSecondary
+					if selected || hovered {
+						icCol = p.TextPrimary
+					}
+					if a.isLocalMacApp(ent) {
+						a.viewMacAppIcon(c, ent, 20, 64, icCol)
+					} else if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext) {
 						if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
 							ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
 						} else {
@@ -910,10 +984,6 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 						}
 					} else {
 						ic := entryIcon(ent)
-						icCol := p.TextSecondary
-						if selected || hovered {
-							icCol = p.TextPrimary
-						}
 						ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
 					}
 					ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
@@ -1005,7 +1075,8 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 		} else if hovered {
 			row.Background(p.BgHover)
 		}
-		if ent.IsDir {
+		isMacApp := a.isLocalMacApp(ent)
+		if ent.IsDir && !isMacApp {
 			if _, over := ui.DragOver[DragPayload](row); over {
 				row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 			}
@@ -1038,7 +1109,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 						})
 					}
 					chevSlot := ui.Box(c).Size(16, 16).AlignItems(ui.Center).Justify(ui.Center)
-					if ent.IsDir {
+					if ent.IsDir && !isMacApp {
 						chevIcon := theme.IconChevronRight
 						if tr.IsExpanded {
 							chevIcon = theme.IconChevronDown
@@ -1053,7 +1124,13 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 					}
 				})
 
-				if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext) {
+				icCol := p.TextSecondary
+				if selected || hovered {
+					icCol = p.TextPrimary
+				}
+				if isMacApp {
+					a.viewMacAppIcon(c, ent, 20, 64, icCol)
+				} else if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext) {
 					if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
 						ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
 					} else {
@@ -1061,10 +1138,6 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 					}
 				} else {
 					ic := entryIcon(ent)
-					icCol := p.TextSecondary
-					if selected || hovered {
-						icCol = p.TextPrimary
-					}
 					ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
 				}
 
@@ -1112,7 +1185,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 			idx, mods, target := i, row.ClickModifiers(), ent
 			pendingAction = func() {
 				a.handleRowClick(t, idx, mods)
-				if target.IsDir && mods == 0 {
+				if target.IsDir && !a.isLocalMacApp(target) && mods == 0 {
 					a.toggleTreeDir(t, target.Path)
 				}
 			}
@@ -1138,6 +1211,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 		}
 		ent := items[i]
 		selected := t.isPathSelected(ent.Path, i)
+		isMacApp := a.isLocalMacApp(ent)
 		isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext)
 
 		card := ui.Column(c.Key("grid:"+ent.Path)).Fill().Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
@@ -1164,7 +1238,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 		frameBorder := card.AnimateColor("frameBorder", targetFrameBorder, hoverColorAnim)
 		icCol := card.AnimateColor("ic", targetIcCol, hoverColorAnim)
 		card.Background(cardBg).Border(1, cardBorder)
-		if ent.IsDir {
+		if ent.IsDir && !isMacApp {
 			if _, over := ui.DragOver[DragPayload](card); over {
 				card.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 			}
@@ -1176,7 +1250,14 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 			}
 		}
 		card.Children(func() {
-			if isImg {
+			if isMacApp {
+				iconBox := ui.Box(c).FillWidth().Height(86).Radius(7).
+					Background(p.BgSidebar).Border(1, frameBorder).
+					AlignItems(ui.Center).Justify(ui.Center)
+				iconBox.Children(func() {
+					a.viewMacAppIcon(c, ent, 54, 128, icCol)
+				})
+			} else if isImg {
 				thumbFrame := ui.Box(c).FillWidth().Height(86).Radius(7).
 					Background(p.BgSidebar).Border(1, frameBorder).
 					AlignItems(ui.Center).Justify(ui.Center).Clip()
@@ -1396,7 +1477,7 @@ func (a *App) navArrowBtn(c *ui.Context, icon *ui.SVG, tip string, enabled bool)
 
 func (a *App) segIconBtn(c *ui.Context, group, itemKey string, icon *ui.SVG, tip string, active bool) ui.Element {
 	p := a.palette
-	b := ui.Box(c.Key("seg-icon:" + group + ":" + itemKey)).Padding(4, 6).Radius(4).Cursor(ui.CursorPointer).Tooltip(tip)
+	b := ui.Box(c.Key("seg-icon:"+group+":"+itemKey)).Padding(4, 6).Radius(4).Cursor(ui.CursorPointer).Tooltip(tip)
 	targetCol := p.TextMuted
 	targetBg := transparentOf(p.BgHover)
 	if active {
@@ -1451,7 +1532,7 @@ func (a *App) pillToggle(c *ui.Context, label string, active bool) ui.Element {
 
 func (a *App) segBtn(c *ui.Context, group, itemKey, label string, active bool) ui.Element {
 	p := a.palette
-	b := ui.Box(c.Key("seg:" + group + ":" + itemKey)).Padding(2, 9).Radius(5).Cursor(ui.CursorPointer)
+	b := ui.Box(c.Key("seg:"+group+":"+itemKey)).Padding(2, 9).Radius(5).Cursor(ui.CursorPointer)
 	targetFg := p.TextMuted
 	targetBg := transparentOf(p.BgHover)
 	if active {
@@ -1521,6 +1602,25 @@ func categoryIcon(icon string) *ui.SVG {
 	default:
 		return theme.IconDoc
 	}
+}
+
+func (a *App) viewMacAppIcon(c *ui.Context, ent provider.Entry, displaySize float32, pixelSize int, fallbackCol ui.Color) {
+	if asset := a.thumbs.GetAppIcon(ent.Path, ent.ModTime.UnixNano(), pixelSize, a.win == nil); asset != nil && asset.Bitmap != nil {
+		ui.Image(c, asset.Bitmap).Size(displaySize, displaySize).Fit(ui.Contain)
+		return
+	}
+	// Reserve the exact displaySize slot while loading or when native icons are unavailable
+	// so adjacent filenames never shift horizontally once the bitmap arrives.
+	fallbackSz := displaySize * 0.72
+	if fallbackSz < 15 {
+		fallbackSz = 15
+	}
+	if fallbackSz > 30 {
+		fallbackSz = 30
+	}
+	ui.Box(c).Size(displaySize, displaySize).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		ui.Icon(c, theme.IconGrid).Size(fallbackSz, fallbackSz).TextColor(fallbackCol)
+	})
 }
 
 func entryIcon(e provider.Entry) *ui.SVG {

@@ -26,6 +26,9 @@ const (
 	contentRevealDur     = 120 * time.Millisecond
 	hoverColorDuration   = 100 * time.Millisecond
 	chevronDuration      = 150 * time.Millisecond
+
+	panelExpandDuration   = 220 * time.Millisecond
+	panelCollapseDuration = 180 * time.Millisecond
 )
 
 var (
@@ -83,6 +86,7 @@ var (
 	contentRevealTransition = ui.ElementTransition{
 		Duration: contentRevealDur,
 		Ease:     ui.EaseOut,
+		Colors:   true,
 		Enter:    &ui.Motion{Opacity: 0},
 	}
 
@@ -117,6 +121,16 @@ var (
 
 	chevronAnim = ui.Animation{
 		Duration: chevronDuration,
+		Ease:     ui.EaseOut,
+	}
+
+	panelExpandAnim = ui.Animation{
+		Duration: panelExpandDuration,
+		Ease:     ui.EaseOut,
+	}
+
+	panelCollapseAnim = ui.Animation{
+		Duration: panelCollapseDuration,
 		Ease:     ui.EaseOut,
 	}
 )
@@ -177,13 +191,13 @@ func (a *App) viewModal(c *ui.Context, key string, open *bool, quick bool, conte
 
 	dismissed := false
 	ui.Overlay(c, func() {
-		ui.Box(c.Key(key+":backdrop")).
+		ui.Box(c.Key(key + ":backdrop")).
 			Absolute().Left(0).Top(0).Right(0).Bottom(0).
 			Background(ui.RGBA(0, 0, 0, 0.42)).
 			PassThrough().
 			Transition(backdropTr)
 
-		stage := ui.Box(c.Key(key+":stage")).
+		stage := ui.Box(c.Key(key + ":stage")).
 			Absolute().Left(0).Top(0).Right(0).Bottom(0).
 			Center().Modal().
 			Transition(panelTr)
@@ -272,4 +286,186 @@ func (a *App) contextMenuOptions() ui.PopoverMenuOptions {
 			item.Transition(hoverColorTransition)
 		},
 	}
+}
+
+type collapsibleSplitConfig struct {
+	key         string
+	open        bool
+	splitSecond bool // false: collapsible pane on left (sidebar); true: collapsible pane on right (preview)
+	size        *float32
+	overshoot   *float32
+	sideMin     float32
+	sideMax     float32
+	mainMin     float32
+	resetSize   float32
+	onProgress  func(progress, renderedSpan float32)
+}
+
+func fitCollapsibleSplitSize(size, total, gap, sideMin, sideMax, mainMin float32) float32 {
+	const minPane = float32(40)
+	if sideMin < minPane {
+		sideMin = minPane
+	}
+	if mainMin < minPane {
+		mainMin = minPane
+	}
+	v := size
+	if sideMax > 0 {
+		v = min(v, max(sideMax, sideMin))
+	}
+	if total > 0 {
+		room := total - gap
+		v = min(v, room-mainMin)
+	}
+	return max(v, sideMin)
+}
+
+// viewCollapsibleSplit renders a resizable horizontal split whose collapsible
+// side pane (left when !splitSecond, right when splitSecond) smoothly slides
+// open and closed without reflowing its inner content or remounting the main pane.
+func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, mainFn, sideFn func()) {
+	const (
+		gap     = float32(1)
+		grip    = float32(6)
+		keyStep = float32(10)
+	)
+	p := a.palette
+	root := ui.Row(c.Key(cfg.key)).Fill().AlignItems(ui.Stretch)
+
+	anim := panelCollapseAnim
+	target := float32(0)
+	if cfg.open {
+		anim = panelExpandAnim
+		target = 1
+	}
+	progress := root.AnimateTo("open", target, anim)
+	if progress < 0 {
+		progress = 0
+	} else if progress > 1 {
+		progress = 1
+	}
+	settledOpen := cfg.open && root.Settled("open") && progress >= 0.999
+	visible := cfg.open || !root.Settled("open") || progress > 0
+
+	total := root.Bounds().W
+	shownW := fitCollapsibleSplitSize(*cfg.size, total, gap, cfg.sideMin, cfg.sideMax, cfg.mainMin)
+	curW := float32(0)
+	divW := float32(0)
+	if visible {
+		curW = shownW * progress
+		divW = gap
+	}
+	if cfg.onProgress != nil {
+		cfg.onProgress(progress, curW+divW)
+	}
+
+	toward := float32(1)
+	if cfg.splitSecond {
+		toward = -1
+	}
+	applyWidth := func(want float32) {
+		clamped := fitCollapsibleSplitSize(want, total, gap, cfg.sideMin, cfg.sideMax, cfg.mainMin)
+		if cfg.overshoot != nil {
+			*cfg.overshoot = want - clamped
+		}
+		*cfg.size = clamped
+	}
+
+	root.Children(func() {
+		dividerActive := false
+
+		renderSide := func() {
+			slot := ui.Row(c.Key("side")).Width(curW).FillHeight().Shrink(0).Clip()
+			if cfg.splitSecond {
+				slot.Justify(ui.Start)
+			} else {
+				// Anchor left sidebar content to the right edge of its clipping slot
+				// so it glides smoothly off to the left without squishing text.
+				slot.Justify(ui.End)
+			}
+			if !visible {
+				return
+			}
+			slot.Children(func() {
+				ui.Box(c.Key("inner")).Width(shownW).FillHeight().Shrink(0).Children(sideFn)
+			})
+		}
+
+		renderDivider := func() {
+			div := ui.Box(c.Key("div")).Width(divW).FillHeight().Shrink(0)
+			if settledOpen {
+				div.Focusable().Role(ui.RoleSplitter)
+				if div.Shortcut(0, ui.KeyLeft) {
+					if cfg.overshoot != nil {
+						*cfg.overshoot = 0
+					}
+					applyWidth(shownW - toward*keyStep)
+				}
+				if div.Shortcut(0, ui.KeyRight) {
+					if cfg.overshoot != nil {
+						*cfg.overshoot = 0
+					}
+					applyWidth(shownW + toward*keyStep)
+				}
+			}
+			if visible {
+				div.Draw(func(painter *ui.Painter, r ui.Rect) {
+					if r.W <= 0 || r.H <= 0 {
+						return
+					}
+					col := p.BorderDefault
+					if dividerActive {
+						col = p.BorderStrong
+					}
+					if progress < 1 {
+						col = col.Alpha(progress)
+					}
+					painter.Fill(r, col, 0)
+				})
+			}
+		}
+
+		renderMain := func() {
+			ui.Box(c.Key("main")).Grow(1).MinWidth(0).FillHeight().Shrink(1).Clip().Children(mainFn)
+		}
+
+		if cfg.splitSecond {
+			renderMain()
+			renderDivider()
+			renderSide()
+		} else {
+			renderSide()
+			renderDivider()
+			renderMain()
+		}
+
+		if settledOpen {
+			handle := ui.Box(c.Key("handle")).Absolute().Top(0).Bottom(0).Width(grip).Cursor(ui.CursorResizeEW)
+			if cfg.splitSecond {
+				handle.Right(curW - (grip-gap)/2)
+			} else {
+				handle.Left(curW - (grip-gap)/2)
+			}
+			dx, _, held := handle.Dragged()
+			dividerActive = held || handle.Hovered()
+			if handle.DoubleClicked() && cfg.resetSize > 0 {
+				if cfg.overshoot != nil {
+					*cfg.overshoot = 0
+				}
+				*cfg.size = fitCollapsibleSplitSize(cfg.resetSize, 0, gap, cfg.sideMin, cfg.sideMax, cfg.mainMin)
+			} else if !held {
+				if cfg.overshoot != nil {
+					*cfg.overshoot = 0
+				}
+			} else if dx != 0 {
+				over := float32(0)
+				if cfg.overshoot != nil {
+					over = *cfg.overshoot
+				}
+				applyWidth(shownW + dx*toward + over)
+			}
+		} else if cfg.overshoot != nil {
+			*cfg.overshoot = 0
+		}
+	})
 }

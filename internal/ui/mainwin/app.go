@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 	"github.com/11ucas/sonar/internal/ai"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
@@ -23,6 +21,8 @@ import (
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/11ucas/sonar/internal/updater"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 type SortField int
@@ -63,9 +63,9 @@ type DragPayload struct {
 }
 
 const (
-	categoryPageSize     = 100
-	skeletonRevealDelay  = 120 * time.Millisecond
-	webViewLoadFallback  = 2 * time.Second
+	categoryPageSize    = 100
+	skeletonRevealDelay = 120 * time.Millisecond
+	webViewLoadFallback = 2 * time.Second
 )
 
 type Tab struct {
@@ -88,29 +88,29 @@ type Tab struct {
 	categoryFilterTimer   *time.Timer
 	categorySkeletonTimer *time.Timer
 	Entries               []provider.Entry
-	Filtered     []provider.Entry
-	SelectedIdx  int
-	AnchorIdx    int
-	SelectedSet  map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
-	FilterText   string
-	PathEditing  bool
-	PathInput    string
-	PathFocusReq bool
-	PathErr      string
-	ListState    ui.ListState
-	GridState    ui.GridState
-	TreeState    ui.ListState
-	ViewMode     ViewMode
-	IsGitRepo    bool
-	TreeGen      uint64
-	TreeExpanded map[string]bool
-	TreeChildren map[string][]provider.Entry
-	TreeLoading  map[string]bool
-	TreeErrors   map[string]string
-	TreeRows     []TreeRow
-	BackStack    []string
-	ForwardStack []string
-	ErrMsg       string
+	Filtered              []provider.Entry
+	SelectedIdx           int
+	AnchorIdx             int
+	SelectedSet           map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
+	FilterText            string
+	PathEditing           bool
+	PathInput             string
+	PathFocusReq          bool
+	PathErr               string
+	ListState             ui.ListState
+	GridState             ui.GridState
+	TreeState             ui.ListState
+	ViewMode              ViewMode
+	IsGitRepo             bool
+	TreeGen               uint64
+	TreeExpanded          map[string]bool
+	TreeChildren          map[string][]provider.Entry
+	TreeLoading           map[string]bool
+	TreeErrors            map[string]string
+	TreeRows              []TreeRow
+	BackStack             []string
+	ForwardStack          []string
+	ErrMsg                string
 
 	// Per-directory-tab Preview Tabs & Recursive Split Tree
 	PreviewRoot         *PreviewSplitNode
@@ -168,15 +168,19 @@ type App struct {
 	systemDarkFn func() bool
 
 	// Layout & preferences
-	sidebarWidth      float32
-	showSidebar       bool
-	showPreview       bool
-	preferredViewMode ViewMode
-	sortField         SortField
-	sortDesc          bool
-	vimMode           bool
-	showHidden        bool
-	persistCfg        bool
+	sidebarWidth         float32
+	sidebarOpenProgress  float32
+	sidebarRenderedSpan  float32
+	sidebarDragOvershoot float32
+	previewDragOvershoot float32
+	showSidebar          bool
+	showPreview          bool
+	preferredViewMode    ViewMode
+	sortField            SortField
+	sortDesc             bool
+	vimMode              bool
+	showHidden           bool
+	persistCfg           bool
 
 	// Navigation & Tabs
 	tabs      []*Tab
@@ -268,10 +272,11 @@ type App struct {
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
 	dirWatcher *index.DirWatcher
 
-	// Optional hooks used in tests to control async Tree Mode / AI Category / Directory loading
+	// Optional hooks used in tests to control async Tree Mode / AI Category / Directory loading & OS launch
 	treeLoadAsyncFn     func(fn func())
 	categoryLoadAsyncFn func(fn func())
 	dirLoadAsyncFn      func(fn func())
+	openPathFn          func(path string) error
 
 	// Startup optimization, skeleton loading state & instrumentation
 	deferredInit     bool
@@ -338,7 +343,7 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		initialHostID:  hostID,
 		initialDir:     startDir,
 		settingsTab:    SettingsTabGeneral,
-		thumbs:         NewThumbCache(220, nil),
+		thumbs:         NewThumbCache(360, nil),
 		deferredInit:   deferLoad,
 	}
 
@@ -805,6 +810,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			a.win.Invalidate()
 		}
 	})
+	a.thumbs.SetAppIconLoader(mygo.Shell.FileIcon)
 	if dw, err := index.NewDirWatcher(func(dirs []string) {
 		if a.win != nil {
 			a.win.Update(func() {
@@ -1062,6 +1068,8 @@ func (a *App) Close() {
 		_ = a.dirWatcher.Close()
 		a.dirWatcher = nil
 	}
+	a.thumbs.SetAppIconLoader(nil)
+	a.thumbs.SetOnReady(nil)
 	a.destroyAllPreviewWebViews()
 	a.win = nil
 }
@@ -1952,11 +1960,39 @@ func (a *App) runQuickSearch() {
 	}()
 }
 
+func isMacAppName(name string) bool {
+	trimmed := strings.TrimRight(name, "/\\")
+	return len(trimmed) > 4 && strings.EqualFold(filepath.Ext(trimmed), ".app")
+}
+
+func isMacAppBundle(ent provider.Entry) bool {
+	return ent.IsDir && isMacAppName(ent.Name)
+}
+
+// isLocalMacApp reports whether ent is a local macOS .app application bundle.
+func (a *App) isLocalMacApp(ent provider.Entry) bool {
+	return a.isMacChrome() && ent.HostID == provider.LocalHostID && isMacAppBundle(ent)
+}
+
+func (a *App) launchLocalPath(path string) {
+	if path == "" {
+		return
+	}
+	if a.openPathFn != nil {
+		_ = a.openPathFn(path)
+		return
+	}
+	if a.win != nil {
+		_ = mygo.Shell.OpenPath(path)
+	}
+}
+
 func (a *App) activateQuickHit(hit search.Hit) {
 	a.closeQuickJump()
 	targetDir := hit.Path
 	selectPath := ""
-	if !hit.IsDir {
+	isApp := a.isMacChrome() && hit.HostID == provider.LocalHostID && hit.IsDir && isMacAppName(filepath.Base(hit.Path))
+	if !hit.IsDir || isApp {
 		targetDir = filepath.Dir(hit.Path)
 		selectPath = hit.Path
 	}
@@ -1966,13 +2002,25 @@ func (a *App) activateQuickHit(hit search.Hit) {
 
 func (a *App) openEntry(t *Tab, ent provider.Entry) {
 	a.markWindowInteracted()
+	if a.isLocalMacApp(ent) {
+		a.launchLocalPath(ent.Path)
+		return
+	}
 	if ent.IsDir {
 		a.navigateTo(t, ent.HostID, ent.Path, "")
 		return
 	}
 	if ent.HostID == provider.LocalHostID {
-		_ = mygo.Shell.OpenPath(ent.Path)
+		a.launchLocalPath(ent.Path)
 	}
+}
+
+func (a *App) openPackageContents(t *Tab, ent provider.Entry) {
+	if !ent.IsDir {
+		return
+	}
+	a.markWindowInteracted()
+	a.navigateTo(t, ent.HostID, ent.Path, "")
 }
 
 func (a *App) openInNewTab(ent provider.Entry) {
@@ -2512,14 +2560,22 @@ func (a *App) View(c *ui.Context) {
 	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
 		// Main body: Sidebar + Unified Workspace (Top Tab Bar spanning File Pane & Preview Area)
 		ui.Box(c).Grow(1).FillWidth().Children(func() {
-			if a.showSidebar {
-				ui.Split(c, &a.sidebarWidth,
-					func() { a.viewSidebar(c) },
-					func() { a.viewWorkspace(c) },
-				).Fill().SplitLimits(ui.SplitLimits{FirstMin: 180, FirstMax: 320}).SplitReset(224)
-			} else {
-				a.viewWorkspace(c)
-			}
+			a.viewCollapsibleSplit(c, collapsibleSplitConfig{
+				key:       "split:sidebar",
+				open:      a.showSidebar,
+				size:      &a.sidebarWidth,
+				overshoot: &a.sidebarDragOvershoot,
+				sideMin:   180,
+				sideMax:   320,
+				resetSize: 224,
+				onProgress: func(progress, span float32) {
+					a.sidebarOpenProgress = progress
+					a.sidebarRenderedSpan = span
+				},
+			},
+				func() { a.viewWorkspace(c) },
+				func() { a.viewSidebar(c) },
+			)
 		})
 
 		// Status bar
@@ -2615,14 +2671,11 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyB) {
-		a.showSidebar = !a.showSidebar
+		a.setSidebarOpen(!a.showSidebar)
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyP) {
 		a.markWindowInteracted()
-		a.showPreview = !a.showPreview
-		if a.showPreview {
-			a.syncPreview()
-		}
+		a.setPreviewOpen(!a.showPreview)
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBackslash) {
 		a.splitPreviewTab(0, 0, SplitVertical)
@@ -2683,7 +2736,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			hit := a.quickHits[a.quickSelected]
 			a.closeQuickJump()
 			if hit.HostID == provider.LocalHostID {
-				_ = mygo.Shell.OpenPath(hit.Path)
+				a.launchLocalPath(hit.Path)
 			}
 		}
 		if c.Shortcut(ui.Alt, ui.KeyEnter) && a.quickSelected < len(a.quickHits) {
@@ -2812,7 +2865,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		if c.Shortcut(0, ui.KeyEnter) {
 			if ent, ok := a.selectedEntry(t); ok {
-				if ent.IsDir {
+				if ent.IsDir && !a.isLocalMacApp(ent) {
 					a.toggleTreeDir(t, ent.Path)
 				} else {
 					a.openEntry(t, ent)
@@ -2858,9 +2911,20 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(0, ui.KeySpace) {
 		a.markWindowInteracted()
-		a.showPreview = !a.showPreview
-		if a.showPreview {
-			a.syncPreview()
-		}
+		a.setPreviewOpen(!a.showPreview)
+	}
+}
+
+func (a *App) setSidebarOpen(open bool) {
+	a.showSidebar = open
+	if !open {
+		a.deviceMenuOpen = false
+	}
+}
+
+func (a *App) setPreviewOpen(open bool) {
+	a.showPreview = open
+	if open {
+		a.syncPreview()
 	}
 }
