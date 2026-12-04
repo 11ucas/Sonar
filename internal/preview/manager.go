@@ -814,6 +814,8 @@ const darkThemeCSS = `:root {
   --code-str: #C8BFA8;
   --code-num: #B8C4D4;
   --code-com: #5E636E;
+  --skel-base: #1C1E23;
+  --skel-hi: #2C303A;
 }
 * { box-sizing: border-box; }
 html, body {
@@ -829,6 +831,21 @@ code, pre, .mono { font-family: "JetBrains Mono", "SF Mono", ui-monospace, monos
 ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 999px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.24); }
 .sonar-cli-out { margin: 0; padding: 16px; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; }
+@keyframes sonar-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.sonar-skel {
+  display: block; border-radius: 4px;
+  background: linear-gradient(90deg, var(--skel-base) 25%, var(--skel-hi) 50%, var(--skel-base) 75%);
+  background-size: 220% 100%;
+  animation: sonar-shimmer 1.5s linear infinite;
+}
+.sonar-skel-stack { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }
+.sonar-skel-row { display: flex; align-items: center; gap: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .sonar-skel { animation: none; background: var(--skel-base); }
+}
 `
 
 const lightThemeCSS = `:root {
@@ -852,6 +869,8 @@ const lightThemeCSS = `:root {
   --code-str: #6D5D43;
   --code-num: #445368;
   --code-com: #959AA6;
+  --skel-base: #E9ECEF;
+  --skel-hi: #F7F8FA;
 }
 * { box-sizing: border-box; }
 html, body {
@@ -866,6 +885,21 @@ code, pre, .mono { font-family: "JetBrains Mono", "SF Mono", ui-monospace, monos
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.16); border-radius: 999px; }
 .sonar-cli-out { margin: 0; padding: 16px; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; }
+@keyframes sonar-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.sonar-skel {
+  display: block; border-radius: 4px;
+  background: linear-gradient(90deg, var(--skel-base) 25%, var(--skel-hi) 50%, var(--skel-base) 75%);
+  background-size: 220% 100%;
+  animation: sonar-shimmer 1.5s linear infinite;
+}
+.sonar-skel-stack { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }
+.sonar-skel-row { display: flex; align-items: center; gap: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .sonar-skel { animation: none; background: var(--skel-base); }
+}
 `
 
 const previewSDKJS = `(function() {

@@ -51,7 +51,7 @@
     <button id="zoom100" class="btn" style="display:none">1:1</button>
     <button id="zoomIn" class="btn" style="display:none">+</button>
   </div>
-  <div id="stage" class="stage"></div>
+  <div id="stage" class="stage"><div id="mediaSkel" class="sonar-skel" style="width:min(360px,78%);height:min(240px,56%);border-radius:10px"></div></div>
 </div>
 <script>
 let zoom = 1, rot = 0, tx = 0, ty = 0, dragging = false, sx = 0, sy = 0;
@@ -71,13 +71,17 @@ function updateInfo() {
   const mime = (meta.mimeType || "").toLowerCase();
   document.getElementById("info").textContent = meta.name + " · " + mime;
 
+  const clearSkel = () => { const sk = document.getElementById("mediaSkel"); if (sk) sk.remove(); };
+
   if (mime.startsWith("video/")) {
+    clearSkel();
     const v = document.createElement("video");
     v.src = url; v.controls = true; v.preload = "metadata";
     stage.appendChild(v);
     return;
   }
   if (mime.startsWith("audio/")) {
+    clearSkel();
     const a = document.createElement("audio");
     a.src = url; a.controls = true;
     stage.appendChild(a);
@@ -85,6 +89,7 @@ function updateInfo() {
   }
 
   const img = document.createElement("img");
+  img.style.display = "none";
   img.src = url;
   function apply() {
     img.style.transform = `translate(${tx}px, ${ty}px) scale(${zoom}) rotate(${rot}deg)`;
@@ -92,10 +97,13 @@ function updateInfo() {
     updateInfo();
   }
   img.onload = () => {
+    clearSkel();
+    img.style.display = "block";
     naturalW = img.naturalWidth;
     naturalH = img.naturalHeight;
     updateInfo();
   };
+  img.onerror = clearSkel;
   stage.appendChild(img);
 
   ["checkerBtn", "rotBtn", "zoomOut", "zoomFit", "zoom100", "zoomIn"].forEach((id) => {

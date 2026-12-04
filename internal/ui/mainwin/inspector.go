@@ -77,12 +77,9 @@ func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
 			}
 			hero.Children(func() {
 				if asset != nil && asset.Bitmap != nil {
-					ui.Image(c, asset.Bitmap).Fill().Fit(ui.Contain).Radius(9)
+					ui.Image(c, asset.Bitmap).Fill().Fit(ui.Contain).Radius(9).Transition(contentRevealTransition)
 				} else {
-					ui.Column(c).AlignItems(ui.Center).Gap(6).Children(func() {
-						ui.Icon(c, entryIcon(ent)).Size(32, 32).TextColor(p.TextMuted)
-						ui.Text(c, a.t("inspector.loading")).FontSize(11.5).TextColor(p.TextMuted)
-					})
+					a.viewPreviewImageHeroSkeleton(c)
 				}
 			})
 			if hero.Clicked() && a.win != nil {
@@ -114,6 +111,13 @@ func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
 							dim = fmt.Sprintf("%d × %d px (%.1f MP)", asset.OrigWidth, asset.OrigHeight, mp)
 						}
 						a.inspectorKV(c, a.t("inspector.dimensions"), dim)
+					} else if asset == nil {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+							ui.Text(c, a.t("inspector.dimensions")).FontSize(12).TextColor(p.TextMuted).Width(78)
+							ui.Box(c).Grow(1).AlignItems(ui.End).Children(func() {
+								a.skeletonBar(c, 4).Width(104).Height(11)
+							})
+						})
 					}
 					a.inspectorKV(c, a.t("inspector.size"), a.tf("inspector.size_bytes", formatSize(ent.Size), formatCommas(ent.Size)))
 					a.inspectorKV(c, a.t("inspector.modified"), ent.ModTime.Format("2006-01-02, 15:04"))
@@ -132,6 +136,21 @@ func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
 				a.inspectorSectionHeader(c, a.t("inspector.permissions"), &pt.InspectPermsOpen)
 				if pt.InspectPermsOpen {
 					a.viewPermissionsMatrix(c, pt)
+				}
+			} else if pt.MetaSkeleton {
+				a.inspectorSectionHeader(c, a.t("inspector.permissions"), &pt.InspectPermsOpen)
+				if pt.InspectPermsOpen {
+					ui.Column(c).FillWidth().Gap(8).Children(func() {
+						for _, w := range []float32{64, 56, 60} {
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+								a.skeletonBar(c, 4).Width(w).Height(10)
+								ui.Spacer(c)
+								a.skeletonBar(c, 4).Size(16, 16)
+								a.skeletonBar(c, 4).Size(16, 16)
+								a.skeletonBar(c, 4).Size(16, 16)
+							})
+						}
+					})
 				}
 			}
 		})

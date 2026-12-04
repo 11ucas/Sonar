@@ -23,6 +23,7 @@ const (
 	switchPressDuration  = 100 * time.Millisecond
 	segIndicatorDuration = 160 * time.Millisecond
 	settingsTabDuration  = 120 * time.Millisecond
+	contentRevealDur     = 120 * time.Millisecond
 	hoverColorDuration   = 100 * time.Millisecond
 	chevronDuration      = 150 * time.Millisecond
 )
@@ -77,6 +78,12 @@ var (
 		Duration: settingsTabDuration,
 		Ease:     ui.EaseOut,
 		Enter:    &ui.Motion{Y: 4, Opacity: 0},
+	}
+
+	contentRevealTransition = ui.ElementTransition{
+		Duration: contentRevealDur,
+		Ease:     ui.EaseOut,
+		Enter:    &ui.Motion{Opacity: 0},
 	}
 
 	hoverColorTransition = ui.ElementTransition{

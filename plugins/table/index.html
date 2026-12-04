@@ -30,7 +30,15 @@
     <input id="filter" type="text" placeholder="Filter rows...">
     <span id="meta" class="mono"></span>
   </div>
-  <div id="body" class="body"></div>
+  <div id="body" class="body">
+    <div class="sonar-skel-stack">
+      <div class="sonar-skel-row"><div class="sonar-skel" style="width:24%;height:11px"></div><div class="sonar-skel" style="width:30%;height:11px"></div><div class="sonar-skel" style="width:20%;height:11px"></div><div class="sonar-skel" style="width:16%;height:11px"></div></div>
+      <div class="sonar-skel-row"><div class="sonar-skel" style="width:22%;height:10px"></div><div class="sonar-skel" style="width:34%;height:10px"></div><div class="sonar-skel" style="width:18%;height:10px"></div><div class="sonar-skel" style="width:14%;height:10px"></div></div>
+      <div class="sonar-skel-row"><div class="sonar-skel" style="width:28%;height:10px"></div><div class="sonar-skel" style="width:26%;height:10px"></div><div class="sonar-skel" style="width:22%;height:10px"></div><div class="sonar-skel" style="width:14%;height:10px"></div></div>
+      <div class="sonar-skel-row"><div class="sonar-skel" style="width:20%;height:10px"></div><div class="sonar-skel" style="width:32%;height:10px"></div><div class="sonar-skel" style="width:20%;height:10px"></div><div class="sonar-skel" style="width:16%;height:10px"></div></div>
+      <div class="sonar-skel-row"><div class="sonar-skel" style="width:26%;height:10px"></div><div class="sonar-skel" style="width:28%;height:10px"></div><div class="sonar-skel" style="width:18%;height:10px"></div><div class="sonar-skel" style="width:15%;height:10px"></div></div>
+    </div>
+  </div>
 </div>
 <script>
 let headers = [], rows = [], sortCol = -1, sortAsc = true;
@@ -93,7 +101,9 @@ function renderTable(q = "") {
       pre.textContent = data.text;
       document.getElementById("meta").textContent = "Raw JSON";
     }
-    document.getElementById("body").appendChild(pre);
+    const bodyEl = document.getElementById("body");
+    bodyEl.innerHTML = "";
+    bodyEl.appendChild(pre);
     return;
   }
   const parsed = parseDelimited(data.text, meta.ext === ".tsv" ? "\t" : ",");

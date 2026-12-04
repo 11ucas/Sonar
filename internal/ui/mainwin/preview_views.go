@@ -386,7 +386,10 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 	}
 
 	content.Children(func() {
-		if pt == nil || pt.Path == "" {
+		tabLoadingSkeleton := (dirTab.CategoryID == "" && dirTab.DirSkeleton) || (dirTab.CategoryID != "" && dirTab.CategorySkeleton)
+		if tabLoadingSkeleton && (pt == nil || pt.Path == "" || !pt.Pinned) {
+			a.viewPreviewStartupSkeleton(c)
+		} else if pt == nil || pt.Path == "" {
 			a.viewPreviewEmptyPlaceholder(c)
 		} else {
 			if pt.isRasterImage() && (!pt.ImageZoomWebView || a.win == nil) {
@@ -395,9 +398,14 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 				a.ensureTabWebView(pt)
 				if pt.WV != nil && !pt.WV.IsDestroyed() {
 					ui.WebView(c, pt.WV).Fill()
+					if pt.WVSkeleton {
+						a.viewPreviewWebViewSkeleton(c, pt.Plan.PluginID)
+					}
 				} else {
 					a.viewNativePreviewFallback(c, pt)
 				}
+			} else if pt.needsWebView() && pt.WVSkeleton {
+				a.viewPreviewWebViewSkeleton(c, pt.Plan.PluginID)
 			} else {
 				a.viewNativePreviewFallback(c, pt)
 			}
@@ -494,8 +502,12 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, pt *PreviewTab) {
 			ui.Icon(c, entryIcon(ent)).Size(28, 28).TextColor(p.TextSecondary)
 		})
 		ui.Text(c, ent.Name).FontSize(15).FontWeight(500).TextColor(p.TextPrimary)
-		if ent.IsDir && pt.DirSummary != "" {
-			ui.Text(c, pt.DirSummary).FontSize(12.5).TextColor(p.TextSecondary)
+		if ent.IsDir {
+			if pt.DirSummary != "" {
+				ui.Text(c, pt.DirSummary).FontSize(12.5).TextColor(p.TextSecondary)
+			} else if pt.MetaSkeleton {
+				a.skeletonBar(c, 4).Width(112).Height(12)
+			}
 		}
 		a.kvRow(c, a.t("inspector.path"), ent.Path)
 		if !ent.IsDir {

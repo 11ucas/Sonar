@@ -45,7 +45,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 				for _, fav := range a.favorites {
 					favItem := fav
 					active := t.HostID == provider.LocalHostID && t.CategoryID == "" && t.Dir == favItem.Path
-					row := a.sidebarRow(c.Key("sidebar:fav:"+favItem.Path), favItem.Icon, a.favoriteIconColor(favItem.Label), a.tr.FavoriteLabel(favItem.Label), 0, active, ui.Color{})
+					row := a.sidebarRow(c.Key("sidebar:fav:"+favItem.Path), favItem.Icon, a.favoriteIconColor(favItem.Label), a.tr.FavoriteLabel(favItem.Label), 0, false, active, ui.Color{})
 					if _, over := ui.DragOver[DragPayload](row); over {
 						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 					}
@@ -55,6 +55,9 @@ func (a *App) viewSidebar(c *ui.Context) {
 					if row.Clicked() {
 						a.navigateTo(t, provider.LocalHostID, favItem.Path, "")
 					}
+				}
+				if a.favoritesLoading {
+					a.viewSidebarFavoritesSkeleton(c)
 				}
 
 				// AI CATEGORIES + Settings button (drag files onto any category to batch-assign & lock!)
@@ -83,7 +86,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 					catItem := cat
 					active := t.CategoryID == catItem.ID
 					ic := categoryIcon(catItem.Icon)
-					row := a.sidebarRow(c.Key("sidebar:cat:"+catItem.ID), ic, a.categoryIconColor(catItem.ID), a.tr.CategoryName(catItem.ID, catItem.Name), catItem.Count, active, ui.Color{})
+					row := a.sidebarRow(c.Key("sidebar:cat:"+catItem.ID), ic, a.categoryIconColor(catItem.ID), a.tr.CategoryName(catItem.ID, catItem.Name), catItem.Count, a.catsLoading, active, ui.Color{})
 					if _, over := ui.DragOver[DragPayload](row); over {
 						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 					}
@@ -98,38 +101,42 @@ func (a *App) viewSidebar(c *ui.Context) {
 				// COMPACT DIRECTORY TREE (also drop targets for dragging up to parent or into child folders)
 				if t.CategoryID == "" {
 					a.sidebarSectionLabel(c, a.t("sidebar.folders"))
-					parent := filepath.Dir(t.Dir)
-					if parent != t.Dir {
-						pRow := a.sidebarRow(c.Key("sidebar:parent:"+parent), theme.IconFolder, p.IconFolderT, ".. ("+filepath.Base(parent)+")", 0, false, ui.Color{})
-						if _, over := ui.DragOver[DragPayload](pRow); over {
-							pRow.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+					if t.DirSkeleton {
+						a.viewSidebarFoldersSkeleton(c)
+					} else {
+						parent := filepath.Dir(t.Dir)
+						if parent != t.Dir {
+							pRow := a.sidebarRow(c.Key("sidebar:parent:"+parent), theme.IconFolder, p.IconFolderT, ".. ("+filepath.Base(parent)+")", 0, false, false, ui.Color{})
+							if _, over := ui.DragOver[DragPayload](pRow); over {
+								pRow.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+							}
+							if payload, ok := ui.Drop[DragPayload](pRow); ok {
+								a.handleDropToDir(payload, t.HostID, parent)
+							}
+							if pRow.Clicked() {
+								a.navigateTo(t, t.HostID, parent, t.Dir)
+							}
 						}
-						if payload, ok := ui.Drop[DragPayload](pRow); ok {
-							a.handleDropToDir(payload, t.HostID, parent)
-						}
-						if pRow.Clicked() {
-							a.navigateTo(t, t.HostID, parent, t.Dir)
-						}
-					}
-					shown := 0
-					for _, e := range t.Entries {
-						if !e.IsDir || (!a.showHidden && e.IsHidden) {
-							continue
-						}
-						if shown >= 12 {
-							break
-						}
-						shown++
-						sub := e
-						sRow := a.sidebarRow(c.Key("sidebar:dir:"+sub.Path), theme.IconFolder, p.IconFolderT, sub.Name, 0, false, ui.Color{})
-						if _, over := ui.DragOver[DragPayload](sRow); over {
-							sRow.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-						}
-						if payload, ok := ui.Drop[DragPayload](sRow); ok {
-							a.handleDropToDir(payload, sub.HostID, sub.Path)
-						}
-						if sRow.Clicked() {
-							a.navigateTo(t, t.HostID, sub.Path, "")
+						shown := 0
+						for _, e := range t.Entries {
+							if !e.IsDir || (!a.showHidden && e.IsHidden) {
+								continue
+							}
+							if shown >= 12 {
+								break
+							}
+							shown++
+							sub := e
+							sRow := a.sidebarRow(c.Key("sidebar:dir:"+sub.Path), theme.IconFolder, p.IconFolderT, sub.Name, 0, false, false, ui.Color{})
+							if _, over := ui.DragOver[DragPayload](sRow); over {
+								sRow.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+							}
+							if payload, ok := ui.Drop[DragPayload](sRow); ok {
+								a.handleDropToDir(payload, sub.HostID, sub.Path)
+							}
+							if sRow.Clicked() {
+								a.navigateTo(t, t.HostID, sub.Path, "")
+							}
 						}
 					}
 				}
@@ -493,7 +500,7 @@ func (a *App) sidebarSectionLabel(c *ui.Context, title string) {
 	})
 }
 
-func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label string, count int, active bool, statusDot ui.Color) ui.Element {
+func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label string, count int, countLoading bool, active bool, statusDot ui.Color) ui.Element {
 	p := a.palette
 	row := ui.Row(c).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
 	targetBg := transparentOf(p.BgHover)
@@ -518,7 +525,9 @@ func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label 
 			ui.Icon(c, icon).Size(15, 15).TextColor(iconColor)
 		}
 		ui.Text(c, label).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
-		if count > 0 {
+		if countLoading {
+			a.viewSidebarCountPillSkeleton(c)
+		} else if count > 0 {
 			ui.Box(c).Padding(1, 6).Radius(4).Background(p.AccentInfoBg).Children(func() {
 				ui.Text(c, fmt.Sprint(count)).FontSize(11).FontWeight(500).TextColor(p.AccentInfo)
 			})
@@ -825,10 +834,8 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 			})
 			return
 		}
-		if t.CategoryID != "" && t.CategoryLoading && len(t.Filtered) == 0 {
-			ui.Box(c).Grow(1).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, a.t("pane.loading")).FontSize(13).TextColor(p.TextMuted)
-			})
+		if (t.CategoryID != "" && t.CategorySkeleton) || (t.CategoryID == "" && t.DirSkeleton) {
+			a.viewFolderSkeleton(c, t)
 			return
 		}
 		mode := a.effectiveViewMode(t)
@@ -847,136 +854,143 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 		}
 
 		if mode == ViewGrid {
-			a.viewGridEntries(c, t)
+			ui.Column(c.Key("folder:grid-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
+				a.viewGridEntries(c, t)
+			})
 			return
 		}
 
 		// List & Tree view shared clickable sort headers
-		ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-			if a.sortHeaderBtn(c, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Clicked() {
-				a.toggleSort(SortName)
+		ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
+			ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
+				BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
+				if a.sortHeaderBtn(c, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Clicked() {
+					a.toggleSort(SortName)
+				}
+				ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(74)
+				if a.sortHeaderBtn(c, a.t("pane.col_size"), SortSize, ui.End).Width(64).Clicked() {
+					a.toggleSort(SortSize)
+				}
+				if a.sortHeaderBtn(c, a.t("pane.col_modified"), SortModified, ui.End).Width(78).Clicked() {
+					a.toggleSort(SortModified)
+				}
+			})
+
+			if mode == ViewTree {
+				a.viewTreeEntries(c, t)
+				return
 			}
-			ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(74)
-			if a.sortHeaderBtn(c, a.t("pane.col_size"), SortSize, ui.End).Width(64).Clicked() {
-				a.toggleSort(SortSize)
+
+			items := t.Filtered
+			if t.CategoryID != "" {
+				t.ListState.NearEnd = 20
+				t.ListState.EndReached = func(int) {
+					a.loadMoreCategoryEntries(t)
+				}
+			} else {
+				t.ListState.EndReached = nil
 			}
-			if a.sortHeaderBtn(c, a.t("pane.col_modified"), SortModified, ui.End).Width(78).Clicked() {
-				a.toggleSort(SortModified)
+			var pendingAction func()
+			ui.List(c, &t.ListState, len(items), func(i int) {
+				ent := items[i]
+				selected := t.isPathSelected(ent.Path, i)
+				multiActive := len(t.SelectedSet) > 1
+				row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
+					Drag(a.dragPayloadFor(t, ent, i))
+				hovered := row.Hovered()
+				if selected {
+					row.Background(p.BgActive)
+				} else if hovered {
+					row.Background(p.BgHover)
+				}
+				if ent.IsDir {
+					if _, over := ui.DragOver[DragPayload](row); over {
+						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+					}
+					if payload, ok := ui.Drop[DragPayload](row); ok {
+						dstHost, dstPath := ent.HostID, ent.Path
+						pendingAction = func() {
+							a.handleDropToDir(payload, dstHost, dstPath)
+						}
+					}
+				}
+				row.Children(func() {
+					if multiActive {
+						chk := ui.Box(c).Size(14, 14).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
+						if selected {
+							chk.Background(p.TextPrimary).Children(func() {
+								ui.Text(c, "✓").FontSize(9.5).FontWeight(700).TextColor(p.BgCanvas)
+							})
+						} else {
+							chk.Border(1, p.BorderDefault)
+						}
+					}
+					if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext) {
+						if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
+							ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
+						} else {
+							a.skeletonBar(c, 4).Size(20, 20)
+						}
+					} else {
+						ic := entryIcon(ent)
+						icCol := p.TextSecondary
+						if selected || hovered {
+							icCol = p.TextPrimary
+						}
+						ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
+					}
+					ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+
+					tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
+					tagBox.Children(func() {
+						if tag := entryTag(ent); tag != "" {
+							ui.Box(c).Padding(1, 6).Radius(99).Border(1, p.BorderDefault).Children(func() {
+								ui.Text(c, "#"+tag).FontSize(10.5).TextColor(p.TextSecondary)
+							})
+						}
+					})
+
+					sizeTxt := "--"
+					if !ent.IsDir {
+						sizeTxt = formatSize(ent.Size)
+					}
+					ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
+					ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
+				})
+				row.PopoverMenu(func(m *ui.Menu) {
+					a.markWindowInteracted()
+					if !t.isPathSelected(ent.Path, i) {
+						t.clearSelection()
+						t.SelectedIdx = i
+						t.AnchorIdx = i
+						a.syncPreview()
+					}
+					a.buildEntryContextMenu(c, m, t, ent)
+				}, a.contextMenuOptions())
+				if row.DoubleClicked() {
+					idx, target := i, ent
+					pendingAction = func() {
+						t.clearSelection()
+						t.SelectedIdx = idx
+						a.openEntry(t, target)
+					}
+				} else if row.Clicked() {
+					idx, mods := i, row.ClickModifiers()
+					pendingAction = func() {
+						a.handleRowClick(t, idx, mods)
+					}
+				}
+			}).Grow(1).FillWidth()
+			if t.CategoryID != "" && t.CategoryLoadingMore {
+				a.viewCategoryLoadMoreSkeleton(c)
+			}
+			if t.CategoryID != "" && (t.CategoryHasMore || t.CategoryLoadingMore) {
+				a.viewCategoryLoadMoreBar(c, t)
+			}
+			if pendingAction != nil {
+				pendingAction()
 			}
 		})
-
-		if mode == ViewTree {
-			a.viewTreeEntries(c, t)
-			return
-		}
-
-		items := t.Filtered
-		if t.CategoryID != "" {
-			t.ListState.NearEnd = 20
-			t.ListState.EndReached = func(int) {
-				a.loadMoreCategoryEntries(t)
-			}
-		} else {
-			t.ListState.EndReached = nil
-		}
-		var pendingAction func()
-		ui.List(c, &t.ListState, len(items), func(i int) {
-			ent := items[i]
-			selected := t.isPathSelected(ent.Path, i)
-			multiActive := len(t.SelectedSet) > 1
-			row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
-				Drag(a.dragPayloadFor(t, ent, i))
-			hovered := row.Hovered()
-			if selected {
-				row.Background(p.BgActive)
-			} else if hovered {
-				row.Background(p.BgHover)
-			}
-			if ent.IsDir {
-				if _, over := ui.DragOver[DragPayload](row); over {
-					row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-				}
-				if payload, ok := ui.Drop[DragPayload](row); ok {
-					dstHost, dstPath := ent.HostID, ent.Path
-					pendingAction = func() {
-						a.handleDropToDir(payload, dstHost, dstPath)
-					}
-				}
-			}
-			row.Children(func() {
-				if multiActive {
-					chk := ui.Box(c).Size(14, 14).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
-					if selected {
-						chk.Background(p.TextPrimary).Children(func() {
-							ui.Text(c, "✓").FontSize(9.5).FontWeight(700).TextColor(p.BgCanvas)
-						})
-					} else {
-						chk.Border(1, p.BorderDefault)
-					}
-				}
-				if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext) {
-					if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
-						ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
-					} else {
-						ui.Icon(c, theme.IconImage).Size(15, 15).TextColor(p.TextSecondary)
-					}
-				} else {
-					ic := entryIcon(ent)
-					icCol := p.TextSecondary
-					if selected || hovered {
-						icCol = p.TextPrimary
-					}
-					ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
-				}
-				ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
-
-				tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
-				tagBox.Children(func() {
-					if tag := entryTag(ent); tag != "" {
-						ui.Box(c).Padding(1, 6).Radius(99).Border(1, p.BorderDefault).Children(func() {
-							ui.Text(c, "#"+tag).FontSize(10.5).TextColor(p.TextSecondary)
-						})
-					}
-				})
-
-				sizeTxt := "--"
-				if !ent.IsDir {
-					sizeTxt = formatSize(ent.Size)
-				}
-				ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
-				ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
-			})
-			row.PopoverMenu(func(m *ui.Menu) {
-				a.markWindowInteracted()
-				if !t.isPathSelected(ent.Path, i) {
-					t.clearSelection()
-					t.SelectedIdx = i
-					t.AnchorIdx = i
-					a.syncPreview()
-				}
-				a.buildEntryContextMenu(c, m, t, ent)
-			}, a.contextMenuOptions())
-			if row.DoubleClicked() {
-				idx, target := i, ent
-				pendingAction = func() {
-					t.clearSelection()
-					t.SelectedIdx = idx
-					a.openEntry(t, target)
-				}
-			} else if row.Clicked() {
-				idx, mods := i, row.ClickModifiers()
-				pendingAction = func() {
-					a.handleRowClick(t, idx, mods)
-				}
-			}
-		}).Grow(1).FillWidth()
-		if t.CategoryID != "" && (t.CategoryHasMore || t.CategoryLoadingMore) {
-			a.viewCategoryLoadMoreBar(c, t)
-		}
-		if pendingAction != nil {
-			pendingAction()
-		}
 	})
 }
 
@@ -1016,7 +1030,14 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 	var pendingAction func()
 	listEl := ui.List(c, &t.TreeState, len(rows), func(i int) {
 		tr := rows[i]
-		if tr.Kind == TreeRowLoading || tr.Kind == TreeRowError {
+		if tr.Kind == TreeRowLoading {
+			ui.Column(c).FillWidth().Gap(2).Children(func() {
+				a.viewTreeChildLoadingSkeletonRow(c, tr.Depth, 0)
+				a.viewTreeChildLoadingSkeletonRow(c, tr.Depth, 1)
+			})
+			return
+		}
+		if tr.Kind == TreeRowError {
 			ui.Row(c).FillWidth().Height(28).PaddingX(10).AlignItems(ui.Center).Children(func() {
 				for d := 0; d < tr.Depth; d++ {
 					ui.Box(c).Width(16).FillHeight().Padding(0, 0, 0, 7).Children(func() {
@@ -1024,11 +1045,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 					})
 				}
 				ui.Box(c).Width(16).Height(16)
-				if tr.Kind == TreeRowLoading {
-					ui.Text(c, a.t("tree.loading")).FontSize(12).TextColor(p.TextMuted).SingleLine()
-				} else {
-					ui.Text(c, a.tf("tree.load_error", tr.Message)).FontSize(12).TextColor(p.AccentDanger).SingleLine().TruncateMiddle()
-				}
+				ui.Text(c, a.tf("tree.load_error", tr.Message)).FontSize(12).TextColor(p.AccentDanger).SingleLine().TruncateMiddle()
 			})
 			return
 		}
@@ -1109,7 +1126,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 				ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
 
 				if tr.IsLoading {
-					ui.Text(c, a.t("tree.loading")).FontSize(11).TextColor(p.TextMuted).SingleLine()
+					a.skeletonBar(c, 99).Size(28, 10)
 				}
 			})
 
@@ -1222,7 +1239,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 					if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 320, syncLoad); asset != nil && asset.Bitmap != nil {
 						ui.Image(c, asset.Bitmap).Fill().Fit(ui.Cover).Radius(6)
 					} else {
-						ui.Icon(c, theme.IconImage).Size(24, 24).TextColor(p.TextMuted)
+						a.skeletonBar(c, 6).Fill()
 					}
 				})
 			} else {
@@ -1339,7 +1356,11 @@ func (a *App) viewStatusBar(c *ui.Context) {
 				itemsTxt = a.tf("status.items_loaded_more", itemCount)
 			}
 		}
-		ui.Text(c, itemsTxt).FontSize(11).TextColor(p.TextMuted)
+		if (t.CategoryID == "" && t.DirSkeleton) || (t.CategoryID != "" && t.CategorySkeleton) {
+			a.skeletonBar(c, 4).Width(52).Height(10)
+		} else {
+			ui.Text(c, itemsTxt).FontSize(11).TextColor(p.TextMuted)
+		}
 		selEnts := a.selectedEntries(t)
 		if len(selEnts) > 1 {
 			var totalSz int64
@@ -1545,6 +1566,13 @@ func breadcrumbSegments(dir, home string) []crumb {
 		out = append(out, crumb{label: part, path: cur})
 	}
 	return out
+}
+
+func initialFavorites(home string) []favoriteItem {
+	if home == "" {
+		return []favoriteItem{}
+	}
+	return []favoriteItem{{Label: "Home", Path: home, Icon: theme.IconHome}}
 }
 
 func buildFavorites(home string) []favoriteItem {

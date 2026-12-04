@@ -61,21 +61,32 @@ type DragPayload struct {
 	Paths  []string
 }
 
-const categoryPageSize = 100
+const (
+	categoryPageSize     = 100
+	skeletonRevealDelay  = 120 * time.Millisecond
+	webViewLoadFallback  = 2 * time.Second
+)
 
 type Tab struct {
-	HostID              provider.HostID
-	Dir                 string
-	CategoryID          string // non-empty when viewing an AI smart category
-	CategoryLbl         string
-	CategoryGen         uint64
-	CategoryTotal       int
-	CategoryHasMore     bool
-	CategoryLoading     bool
-	CategoryLoadingMore bool
-	categoryCancel      context.CancelFunc
-	categoryFilterTimer *time.Timer
-	Entries             []provider.Entry
+	HostID                provider.HostID
+	Dir                   string
+	DirGen                uint64
+	DirLoading            bool
+	DirSkeleton           bool
+	dirCancel             context.CancelFunc
+	dirSkeletonTimer      *time.Timer
+	CategoryID            string // non-empty when viewing an AI smart category
+	CategoryLbl           string
+	CategoryGen           uint64
+	CategoryTotal         int
+	CategoryHasMore       bool
+	CategoryLoading       bool
+	CategorySkeleton      bool
+	CategoryLoadingMore   bool
+	categoryCancel        context.CancelFunc
+	categoryFilterTimer   *time.Timer
+	categorySkeletonTimer *time.Timer
+	Entries               []provider.Entry
 	Filtered     []provider.Entry
 	SelectedIdx  int
 	AnchorIdx    int
@@ -258,9 +269,18 @@ type App struct {
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
 	dirWatcher *index.DirWatcher
 
-	// Optional hooks used in tests to control async Tree Mode / AI Category loading
+	// Optional hooks used in tests to control async Tree Mode / AI Category / Directory loading
 	treeLoadAsyncFn     func(fn func())
 	categoryLoadAsyncFn func(fn func())
+	dirLoadAsyncFn      func(fn func())
+
+	// Startup optimization, skeleton loading state & instrumentation
+	deferredInit     bool
+	favoritesLoading bool
+	catsLoading      bool
+	firstFrameFired  bool
+	onFirstFrame     func()
+	onStartupTiming  func(stage string, dur time.Duration)
 
 	// Inline status bar feedback
 	statusNote string
@@ -270,8 +290,19 @@ func NewApp(eng *engine.Engine, startDir string) *App {
 	return NewAppForHost(eng, provider.LocalHostID, startDir)
 }
 
-// NewAppForHost initializes a Sonar window bound to a specific host (defaulting to LocalHostID).
+// NewAppForHost initializes a Sonar window bound to a specific host (defaulting to LocalHostID),
+// synchronously loading the initial directory and categories (ideal for deterministic tests).
 func NewAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string) *App {
+	return newAppForHost(eng, hostID, startDir, false)
+}
+
+// NewAppForHostDeferred initializes a Sonar window immediately without blocking on filesystem
+// listing or SQLite category counts; AttachWindow triggers background loading after the window opens.
+func NewAppForHostDeferred(eng *engine.Engine, hostID provider.HostID, startDir string) *App {
+	return newAppForHost(eng, hostID, startDir, true)
+}
+
+func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, deferLoad bool) *App {
 	home, _ := os.UserHomeDir()
 	if hostID == "" {
 		hostID = provider.LocalHostID
@@ -307,16 +338,43 @@ func NewAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string) 
 		initialDir:     startDir,
 		settingsTab:    SettingsTabGeneral,
 		thumbs:         NewThumbCache(220, nil),
+		deferredInit:   deferLoad,
 	}
 
-	a.favorites = buildFavorites(home)
 	first := a.newWorkspaceTab(hostID, startDir)
 	a.tabs = []*Tab{first}
 	a.activeTab = 0
 
+	if deferLoad {
+		a.favorites = initialFavorites(home)
+		a.favoritesLoading = true
+		a.cats = store.BuiltinCategories()
+		a.catsLoading = true
+		first.DirLoading = true
+		first.DirSkeleton = true
+		return a
+	}
+
+	a.favorites = buildFavorites(home)
 	a.refreshCategories()
 	a.loadTab(first)
 	return a
+}
+
+// CanvasBackgroundHex returns the current palette's canvas color as a CSS hex string
+// for setting the native window background before the first frame renders.
+func (a *App) CanvasBackgroundHex() string {
+	return a.palette.CanvasHex
+}
+
+// SetOnFirstFrame registers a one-shot callback invoked on the first UI View render.
+func (a *App) SetOnFirstFrame(fn func()) {
+	a.onFirstFrame = fn
+}
+
+// SetOnStartupTiming registers a callback for recording async startup stage durations.
+func (a *App) SetOnStartupTiming(fn func(stage string, dur time.Duration)) {
+	a.onStartupTiming = fn
 }
 
 // SetOpenWindowHandler configures the callback used to open another device in a new OS window.
@@ -815,7 +873,91 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		})
 	}
 	a.updateWindowTitle()
+	if a.deferredInit {
+		a.deferredInit = false
+		a.startDeferredInit()
+		return
+	}
 	a.syncPreview()
+}
+
+func (a *App) startDeferredInit() {
+	first := a.curTab()
+	if first == nil {
+		return
+	}
+	hostID := first.HostID
+	dir := first.Dir
+	home := a.homeDir
+
+	// 1. Load favorites and initial directory off the UI thread so the window shows immediately.
+	go func() {
+		t0 := time.Now()
+		favs := buildFavorites(home)
+		var entries []provider.Entry
+		var listErr error
+		if p, ok := a.eng.Registry.Get(hostID); ok {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			entries, listErr = p.ListDir(ctx, dir)
+			cancel()
+		} else {
+			listErr = fmt.Errorf("%s", a.t("note.host_unavailable"))
+		}
+		if a.onStartupTiming != nil {
+			a.onStartupTiming("initial_dir_load", time.Since(t0))
+		}
+		if a.win == nil {
+			return
+		}
+		a.win.Update(func() {
+			a.favorites = favs
+			a.favoritesLoading = false
+			if first.HostID != hostID || first.Dir != dir || first.CategoryID != "" || !first.DirLoading {
+				return
+			}
+			first.DirLoading = false
+			first.DirSkeleton = false
+			if listErr != nil {
+				first.ErrMsg = listErr.Error()
+				first.Entries = nil
+				first.Filtered = nil
+				first.TreeRows = nil
+				first.IsGitRepo = false
+				a.applyAutoViewMode(first)
+				return
+			}
+			first.ErrMsg = ""
+			first.Entries = entries
+			first.IsGitRepo = hasGitMarker(entries)
+			a.applyAutoViewMode(first)
+			a.applyFilterAndSort(first)
+			a.syncActiveDirWatches()
+			if first == a.curTab() {
+				a.syncPreview()
+			}
+		})
+	}()
+
+	// 2. Load live SQLite category counts asynchronously without blocking the first frame.
+	go func() {
+		t0 := time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		cats, err := a.eng.Store.ListCategories(ctx)
+		cancel()
+		if a.onStartupTiming != nil {
+			a.onStartupTiming("categories_load", time.Since(t0))
+		}
+		if a.win == nil {
+			return
+		}
+		a.win.Update(func() {
+			a.catsLoading = false
+			if err == nil {
+				a.cats = cats
+				a.syncOpenCategoryTotals()
+			}
+		})
+	}()
 }
 
 // OpenQuickJump opens the fuzzy search overlay (callable from global hotkey or tray menu).
@@ -855,6 +997,7 @@ func (a *App) Close() {
 	}
 	for _, tab := range a.tabs {
 		if tab != nil {
+			tab.resetDirLoading()
 			tab.resetCategoryLoading()
 		}
 	}
@@ -1014,6 +1157,23 @@ func (a *App) categorySortField() store.CategorySort {
 	}
 }
 
+func (t *Tab) resetDirLoading() {
+	if t == nil {
+		return
+	}
+	t.DirGen++
+	if t.dirCancel != nil {
+		t.dirCancel()
+		t.dirCancel = nil
+	}
+	if t.dirSkeletonTimer != nil {
+		t.dirSkeletonTimer.Stop()
+		t.dirSkeletonTimer = nil
+	}
+	t.DirLoading = false
+	t.DirSkeleton = false
+}
+
 func (t *Tab) resetCategoryLoading() {
 	if t == nil {
 		return
@@ -1027,7 +1187,12 @@ func (t *Tab) resetCategoryLoading() {
 		t.categoryFilterTimer.Stop()
 		t.categoryFilterTimer = nil
 	}
+	if t.categorySkeletonTimer != nil {
+		t.categorySkeletonTimer.Stop()
+		t.categorySkeletonTimer = nil
+	}
 	t.CategoryLoading = false
+	t.CategorySkeleton = false
 	t.CategoryLoadingMore = false
 	t.CategoryHasMore = false
 	t.CategoryTotal = 0
@@ -1070,21 +1235,44 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 			t.categoryFilterTimer.Stop()
 			t.categoryFilterTimer = nil
 		}
+		if t.categorySkeletonTimer != nil {
+			t.categorySkeletonTimer.Stop()
+			t.categorySkeletonTimer = nil
+		}
 		t.CategoryGen++
+		hadEntries := len(t.Filtered) > 0
 		t.CategoryLoading = true
 		t.CategoryLoadingMore = false
 		t.CategoryHasMore = false
 		t.CategoryTotal = a.categoryTotalCount(t.CategoryID)
 		t.ErrMsg = ""
-		if resetScroll {
-			t.Entries = nil
-			t.Filtered = nil
-			t.TreeRows = nil
-			t.SelectedIdx = 0
-			t.AnchorIdx = 0
-			t.clearSelection()
-			t.ListState = ui.ListState{}
-			t.GridState = ui.GridState{}
+		if !hadEntries || a.win == nil {
+			t.CategorySkeleton = true
+			if resetScroll {
+				t.Entries = nil
+				t.Filtered = nil
+				t.TreeRows = nil
+				t.SelectedIdx = 0
+				t.AnchorIdx = 0
+				t.clearSelection()
+				t.ListState = ui.ListState{}
+				t.GridState = ui.GridState{}
+			}
+		} else {
+			t.CategorySkeleton = false
+			catGen := t.CategoryGen
+			catIDSnap := t.CategoryID
+			t.categorySkeletonTimer = time.AfterFunc(skeletonRevealDelay, func() {
+				if a.win == nil {
+					return
+				}
+				a.win.Update(func() {
+					if t.CategoryGen != catGen || t.CategoryID != catIDSnap || !t.CategoryLoading {
+						return
+					}
+					t.CategorySkeleton = true
+				})
+			})
 		}
 	}
 
@@ -1115,8 +1303,13 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 		}
 		if !appendPage {
 			t.categoryCancel = nil
+			if t.categorySkeletonTimer != nil {
+				t.categorySkeletonTimer.Stop()
+				t.categorySkeletonTimer = nil
+			}
 		}
 		t.CategoryLoading = false
+		t.CategorySkeleton = false
 		t.CategoryLoadingMore = false
 		if err != nil {
 			if ctx.Err() == context.Canceled {
@@ -1153,6 +1346,14 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 		} else {
 			t.Entries = pageEntries
 			t.Filtered = pageEntries
+			if resetScroll {
+				t.TreeRows = nil
+				t.SelectedIdx = 0
+				t.AnchorIdx = 0
+				t.clearSelection()
+				t.ListState = ui.ListState{}
+				t.GridState = ui.GridState{}
+			}
 			if t.SelectedIdx >= len(t.Filtered) {
 				t.SelectedIdx = max(0, len(t.Filtered)-1)
 			}
@@ -1237,6 +1438,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		return
 	}
 	ctx := context.Background()
+	t.resetDirLoading()
 	t.ErrMsg = ""
 
 	if t.CategoryID != "" {
@@ -1283,6 +1485,123 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 	if t == a.curTab() {
 		a.syncPreview()
 	}
+}
+
+// loadDirAsync asynchronously lists dir on hostID with generation tracking and
+// a ~120ms anti-flicker window so fast local SSD navigation replaces entries
+// seamlessly while slow/remote directories smoothly transition into skeletons.
+func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFile string) {
+	if t == nil {
+		return
+	}
+	hadEntries := len(t.Filtered) > 0
+	t.resetDirLoading()
+	gen := t.DirGen
+	t.ErrMsg = ""
+
+	p, ok := a.eng.Registry.Get(hostID)
+	if !ok {
+		t.ErrMsg = a.t("note.host_unavailable")
+		t.Entries = nil
+		t.Filtered = nil
+		t.TreeRows = nil
+		t.IsGitRepo = false
+		t.resetTreeState()
+		a.applyAutoViewMode(t)
+		return
+	}
+
+	t.DirLoading = true
+	if !hadEntries {
+		t.DirSkeleton = true
+	} else {
+		t.DirSkeleton = false
+		if a.win != nil {
+			t.dirSkeletonTimer = time.AfterFunc(skeletonRevealDelay, func() {
+				if a.win == nil {
+					return
+				}
+				a.win.Update(func() {
+					if t.DirGen != gen || !t.DirLoading {
+						return
+					}
+					t.DirSkeleton = true
+				})
+			})
+		} else {
+			// Deterministic test mode with dirLoadAsyncFn: expose skeleton state immediately.
+			t.DirSkeleton = true
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	t.dirCancel = cancel
+
+	applyResult := func(entries []provider.Entry, listErr error) {
+		cancel()
+		if t.DirGen != gen || t.HostID != hostID || t.Dir != dir || t.CategoryID != "" {
+			return
+		}
+		t.dirCancel = nil
+		if t.dirSkeletonTimer != nil {
+			t.dirSkeletonTimer.Stop()
+			t.dirSkeletonTimer = nil
+		}
+		t.DirLoading = false
+		t.DirSkeleton = false
+		t.resetTreeState()
+		t.SelectedIdx = 0
+		t.AnchorIdx = 0
+		t.clearSelection()
+		t.ListState = ui.ListState{}
+		t.GridState = ui.GridState{}
+
+		if listErr != nil {
+			if ctx.Err() == context.Canceled {
+				return
+			}
+			t.ErrMsg = listErr.Error()
+			t.Entries = nil
+			t.Filtered = nil
+			t.TreeRows = nil
+			t.IsGitRepo = false
+			a.applyAutoViewMode(t)
+			return
+		}
+
+		t.ErrMsg = ""
+		t.Entries = entries
+		t.IsGitRepo = hasGitMarker(entries)
+		a.applyAutoViewMode(t)
+		a.applyFilterAndSort(t)
+		if selectFile != "" {
+			a.selectPathInTab(t, selectFile)
+		}
+		a.eng.Search.RecordVisitAsync(hostID, t.Dir)
+		a.syncActiveDirWatches()
+		if t == a.curTab() {
+			a.syncPreview()
+		}
+	}
+
+	if a.dirLoadAsyncFn != nil {
+		a.dirLoadAsyncFn(func() {
+			entries, err := p.ListDir(ctx, dir)
+			applyResult(entries, err)
+		})
+		return
+	}
+
+	go func() {
+		entries, err := p.ListDir(ctx, dir)
+		if a.win != nil {
+			a.win.Update(func() {
+				applyResult(entries, err)
+			})
+		} else {
+			cancel()
+		}
+	}()
 }
 
 func (a *App) applyFilterAndSort(t *Tab) {
@@ -1349,6 +1668,10 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.FilterText = ""
 	t.PathEditing = false
 	t.PathErr = ""
+	if a.win != nil || a.dirLoadAsyncFn != nil {
+		a.loadDirAsync(t, hostID, t.Dir, selectFile)
+		return
+	}
 	t.SelectedIdx = 0
 	t.AnchorIdx = 0
 	t.clearSelection()
@@ -2051,6 +2374,13 @@ func uniqueTargetPath(dir, name string) string {
 
 // View builds the full MyGo Native UI frame.
 func (a *App) View(c *ui.Context) {
+	if !a.firstFrameFired {
+		a.firstFrameFired = true
+		if fn := a.onFirstFrame; fn != nil {
+			a.onFirstFrame = nil
+			fn()
+		}
+	}
 	if w, _ := c.Size(); w > 0 {
 		a.lastWindowWidth = w
 	}

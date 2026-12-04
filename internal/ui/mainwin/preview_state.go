@@ -2,8 +2,12 @@ package mainwin
 
 import (
 	"context"
+	"io"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
@@ -60,11 +64,25 @@ type PreviewTab struct {
 	InspectInfo        FileInspectInfo
 	InspectGeneralOpen bool
 	InspectPermsOpen   bool
+	LoadGen            uint64
+
+	// Async metadata & WebView skeleton loading state
+	MetaLoading       bool
+	MetaSkeleton      bool
+	metaSkeletonTimer *time.Timer
 
 	// Lazy per-tab embedded WebView with LRU eviction support
-	WV        *mygo.WebView
-	LoadedURL string
-	LastUsed  uint64
+	WV              *mygo.WebView
+	LoadedURL       string
+	LastUsed        uint64
+	WVLoading       bool
+	WVSkeleton      bool
+	wvLoadGen       uint64
+	wvLoadBound     bool
+	wvOffFinish     func()
+	wvOffFail       func()
+	wvSkeletonTimer *time.Timer
+	wvFallbackTimer *time.Timer
 }
 
 func (pt *PreviewTab) Title() string {
@@ -102,8 +120,48 @@ func (pt *PreviewTab) needsWebView() bool {
 	return pt.Plan.Kind == preview.KindWebView || pt.Plan.Kind == preview.KindCLI
 }
 
+func (pt *PreviewTab) stopMetaTimer() {
+	if pt == nil {
+		return
+	}
+	if pt.metaSkeletonTimer != nil {
+		pt.metaSkeletonTimer.Stop()
+		pt.metaSkeletonTimer = nil
+	}
+}
+
+func (pt *PreviewTab) stopWVTimers() {
+	if pt == nil {
+		return
+	}
+	if pt.wvSkeletonTimer != nil {
+		pt.wvSkeletonTimer.Stop()
+		pt.wvSkeletonTimer = nil
+	}
+	if pt.wvFallbackTimer != nil {
+		pt.wvFallbackTimer.Stop()
+		pt.wvFallbackTimer = nil
+	}
+}
+
 func (pt *PreviewTab) destroyWebView() {
-	if pt == nil || pt.WV == nil {
+	if pt == nil {
+		return
+	}
+	pt.stopMetaTimer()
+	pt.stopWVTimers()
+	if pt.wvOffFinish != nil {
+		pt.wvOffFinish()
+		pt.wvOffFinish = nil
+	}
+	if pt.wvOffFail != nil {
+		pt.wvOffFail()
+		pt.wvOffFail = nil
+	}
+	pt.wvLoadBound = false
+	pt.WVLoading = false
+	pt.WVSkeleton = false
+	if pt.WV == nil {
 		return
 	}
 	if !pt.WV.IsDestroyed() {
@@ -305,6 +363,7 @@ func (a *App) closeWorkspaceTab(idx int) {
 	}
 	a.markWindowInteracted()
 	closing := a.tabs[idx]
+	closing.resetDirLoading()
 	closing.resetCategoryLoading()
 	a.destroyTabPreviewWebViews(closing)
 	a.tabs = append(a.tabs[:idx], a.tabs[idx+1:]...)
@@ -360,11 +419,54 @@ func (a *App) newPreviewTab(pinned bool) *PreviewTab {
 	}
 }
 
+const maxDirCountProbe = 10001
+
+// countDirEntriesFast counts entries inside dirPath without statting every child on local disks.
+func countDirEntriesFast(ctx context.Context, p provider.FileProvider, hostID provider.HostID, dirPath string) (count int, truncated bool, err error) {
+	if hostID == provider.LocalHostID {
+		f, openErr := os.Open(dirPath)
+		if openErr != nil {
+			return 0, false, openErr
+		}
+		defer f.Close()
+		names, readErr := f.Readdirnames(maxDirCountProbe)
+		if readErr != nil && readErr != io.EOF {
+			return 0, false, readErr
+		}
+		if len(names) >= maxDirCountProbe {
+			return maxDirCountProbe - 1, true, nil
+		}
+		return len(names), false, nil
+	}
+	if p == nil {
+		return 0, false, os.ErrNotExist
+	}
+	sub, listErr := p.ListDir(ctx, dirPath)
+	if listErr != nil {
+		return 0, false, listErr
+	}
+	return len(sub), false, nil
+}
+
+func (a *App) formatDirSummary(count int, truncated bool) string {
+	if !truncated {
+		return a.tf("preview.dir_items", count)
+	}
+	base := a.tf("preview.dir_items", count)
+	return strings.Replace(base, strconv.Itoa(count), formatCommas(int64(count))+"+", 1)
+}
+
 // loadPreviewTabEntry resolves preview plan, metadata, inspector info, and fallback/WebView content for pt.
 func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 	if pt == nil {
 		return
 	}
+	pt.LoadGen++
+	gen := pt.LoadGen
+	hadPrev := pt.Path != ""
+	pt.stopMetaTimer()
+	pt.MetaLoading = false
+	pt.MetaSkeleton = false
 	pt.HostID = ent.HostID
 	pt.Path = filepath.Clean(ent.Path)
 	pt.EditMode = false
@@ -382,41 +484,169 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 
 	if ent.IsDir {
 		pt.Plan = preview.Plan{Kind: preview.KindNative, Entry: ent}
-		pt.InspectInfo = a.buildFileInspectInfo(ent)
+		if a.win == nil {
+			pt.InspectInfo = a.buildFileInspectInfo(ent)
+			if p, ok := a.eng.Registry.Get(ent.HostID); ok {
+				if cnt, trunc, err := countDirEntriesFast(context.Background(), p, ent.HostID, ent.Path); err == nil {
+					pt.DirSummary = a.formatDirSummary(cnt, trunc)
+				} else {
+					pt.DirSummary = a.t("preview.dir_inspect_err")
+				}
+			}
+			return
+		}
+		pt.InspectInfo = FileInspectInfo{
+			Path:      ent.Path,
+			ParentDir: filepath.Dir(ent.Path),
+		}
+		pt.MetaLoading = true
+		if !hadPrev {
+			pt.MetaSkeleton = true
+		} else {
+			pt.metaSkeletonTimer = time.AfterFunc(skeletonRevealDelay, func() {
+				if a.win == nil {
+					return
+				}
+				a.win.Update(func() {
+					if pt.LoadGen != gen || !pt.MetaLoading {
+						return
+					}
+					pt.MetaSkeleton = true
+				})
+			})
+		}
+		p, _ := a.eng.Registry.Get(ent.HostID)
+		go func() {
+			info := a.buildFileInspectInfo(ent)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			cnt, trunc, countErr := countDirEntriesFast(ctx, p, ent.HostID, ent.Path)
+			cancel()
+			if a.win == nil {
+				return
+			}
+			a.win.Update(func() {
+				if pt.LoadGen != gen {
+					return
+				}
+				pt.stopMetaTimer()
+				pt.MetaLoading = false
+				pt.MetaSkeleton = false
+				pt.InspectInfo = info
+				if countErr == nil {
+					pt.DirSummary = a.formatDirSummary(cnt, trunc)
+				} else {
+					pt.DirSummary = a.t("preview.dir_inspect_err")
+				}
+			})
+		}()
+		return
+	}
+
+	if a.win == nil {
 		if p, ok := a.eng.Registry.Get(ent.HostID); ok {
-			if sub, err := p.ListDir(context.Background(), ent.Path); err == nil {
-				pt.DirSummary = a.tf("preview.dir_items", len(sub))
-			} else {
-				pt.DirSummary = a.t("preview.dir_inspect_err")
+			if full, err := p.Stat(context.Background(), ent.Path); err == nil {
+				ent = full
+			}
+		}
+		plan := a.eng.Preview.Resolve(ent)
+		pt.Plan = plan
+		pt.InspectInfo = a.buildFileInspectInfo(ent)
+		a.loadPreviewTabAIMeta(pt, ent)
+
+		if strings.HasPrefix(ent.MimeType, "text/") || ent.MimeType == "application/json" {
+			if p, ok := a.eng.Registry.Get(ent.HostID); ok {
+				if rc, _, err := p.OpenRead(context.Background(), ent.Path, provider.ReadRange{Length: 8192}); err == nil {
+					buf := make([]byte, 8192)
+					n, _ := rc.Read(buf)
+					rc.Close()
+					pt.NativeTextBody = string(buf[:n])
+				}
 			}
 		}
 		return
 	}
 
-	if p, ok := a.eng.Registry.Get(ent.HostID); ok {
-		if full, err := p.Stat(context.Background(), ent.Path); err == nil {
-			ent = full
-		}
-	}
+	// Live GUI path: resolve fast in-memory preview plan immediately, and load
+	// OS permissions / MIME sniffing / SQLite AI metadata asynchronously off the UI thread.
 	plan := a.eng.Preview.Resolve(ent)
 	pt.Plan = plan
-	pt.InspectInfo = a.buildFileInspectInfo(ent)
-	a.loadPreviewTabAIMeta(pt, ent)
-
-	if a.win == nil && (strings.HasPrefix(ent.MimeType, "text/") || ent.MimeType == "application/json") {
-		if p, ok := a.eng.Registry.Get(ent.HostID); ok {
-			if rc, _, err := p.OpenRead(context.Background(), ent.Path, provider.ReadRange{Length: 8192}); err == nil {
-				buf := make([]byte, 8192)
-				n, _ := rc.Read(buf)
-				rc.Close()
-				pt.NativeTextBody = string(buf[:n])
-			}
-		}
+	pt.InspectInfo = FileInspectInfo{
+		Path:      ent.Path,
+		ParentDir: filepath.Dir(ent.Path),
+		Ext:       strings.TrimPrefix(strings.ToLower(ent.Ext), "."),
 	}
-
-	if pt.needsWebView() && a.win != nil {
+	pt.MetaLoading = true
+	if !hadPrev {
+		pt.MetaSkeleton = true
+	} else {
+		pt.metaSkeletonTimer = time.AfterFunc(skeletonRevealDelay, func() {
+			if a.win == nil {
+				return
+			}
+			a.win.Update(func() {
+				if pt.LoadGen != gen || !pt.MetaLoading {
+					return
+				}
+				pt.MetaSkeleton = true
+			})
+		})
+	}
+	if pt.needsWebView() {
 		a.ensureTabWebView(pt)
 	}
+
+	p, hasProv := a.eng.Registry.Get(ent.HostID)
+	needSniff := hasProv && (ent.MimeType == "" || ent.MimeType == "application/octet-stream")
+	initialKind := plan.Kind
+	initialPluginID := plan.PluginID
+	go func() {
+		resolvedEnt := ent
+		if needSniff {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if full, err := p.Stat(ctx, ent.Path); err == nil {
+				resolvedEnt = full
+			}
+			cancel()
+		}
+		info := a.buildFileInspectInfo(resolvedEnt)
+		metaCtx, metaCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		meta, hasAI, err := a.eng.Store.GetFileAIMeta(metaCtx, string(resolvedEnt.HostID), resolvedEnt.Path)
+		metaCancel()
+		if err != nil {
+			hasAI = false
+		}
+		var upgradedPlan *preview.Plan
+		if needSniff && resolvedEnt.MimeType != ent.MimeType {
+			next := a.eng.Preview.Resolve(resolvedEnt)
+			if next.Kind != initialKind || next.PluginID != initialPluginID {
+				upgradedPlan = &next
+			}
+		}
+		if a.win == nil {
+			return
+		}
+		a.win.Update(func() {
+			if pt.LoadGen != gen {
+				return
+			}
+			pt.stopMetaTimer()
+			pt.MetaLoading = false
+			pt.MetaSkeleton = false
+			pt.InspectInfo = info
+			if hasAI {
+				pt.AIMeta = meta
+				pt.HasAI = true
+			}
+			if upgradedPlan != nil {
+				pt.Plan = *upgradedPlan
+				if pt.needsWebView() {
+					a.ensureTabWebView(pt)
+				}
+			} else if needSniff {
+				pt.Plan.Entry = resolvedEnt
+			}
+		})
+	}()
 }
 
 func (a *App) loadPreviewTabAIMeta(pt *PreviewTab, ent provider.Entry) {
@@ -471,6 +701,7 @@ func (a *App) ensureTabWebView(pt *PreviewTab) {
 	a.wvClock++
 	pt.LastUsed = a.wvClock
 
+	freshWV := false
 	if pt.WV == nil || pt.WV.IsDestroyed() {
 		a.evictWebViewsIfNeeded(pt)
 		wv, err := a.win.NewWebView(mygo.WebViewOptions{
@@ -481,9 +712,59 @@ func (a *App) ensureTabWebView(pt *PreviewTab) {
 		}
 		pt.WV = wv
 		pt.LoadedURL = ""
+		pt.wvLoadBound = false
+		freshWV = true
+	}
+	if pt.WV != nil && !pt.wvLoadBound {
+		pt.wvLoadBound = true
+		finish := func() {
+			if a.win == nil {
+				return
+			}
+			a.win.Update(func() {
+				pt.stopWVTimers()
+				pt.WVLoading = false
+				pt.WVSkeleton = false
+			})
+		}
+		pt.wvOffFinish = pt.WV.Page().OnDidFinishLoad(finish)
+		pt.wvOffFail = pt.WV.Page().OnDidFailLoad(func(*mygo.LoadError) { finish() })
 	}
 	if pt.WV != nil && pt.Plan.URL != "" && pt.LoadedURL != pt.Plan.URL {
 		pt.LoadedURL = pt.Plan.URL
+		pt.wvLoadGen++
+		loadGen := pt.wvLoadGen
+		pt.stopWVTimers()
+		pt.WVLoading = true
+		if freshWV {
+			pt.WVSkeleton = true
+		} else {
+			pt.WVSkeleton = false
+			pt.wvSkeletonTimer = time.AfterFunc(skeletonRevealDelay, func() {
+				if a.win == nil {
+					return
+				}
+				a.win.Update(func() {
+					if pt.wvLoadGen != loadGen || !pt.WVLoading {
+						return
+					}
+					pt.WVSkeleton = true
+				})
+			})
+		}
+		pt.wvFallbackTimer = time.AfterFunc(webViewLoadFallback, func() {
+			if a.win == nil {
+				return
+			}
+			a.win.Update(func() {
+				if pt.wvLoadGen != loadGen || !pt.WVLoading {
+					return
+				}
+				pt.stopWVTimers()
+				pt.WVLoading = false
+				pt.WVSkeleton = false
+			})
+		})
 		_ = pt.WV.Page().LoadURL(pt.Plan.URL)
 	}
 }

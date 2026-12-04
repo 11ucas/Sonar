@@ -389,14 +389,24 @@ func TestTreeRemoteOnDemandLoadingAndCaching(t *testing.T) {
 			stub.callCount("/srv/app"), stub.callCount("/srv/app/cmd"))
 	}
 
-	// Expanding /srv/app/cmd shows inline loading state before async completes.
+	// Expanding /srv/app/cmd shows inline skeleton loading state before async completes.
 	app.expandTreeDir(app.curTab(), "/srv/app/cmd")
 	tt.Frame()
 	if !app.curTab().TreeLoading["/srv/app/cmd"] {
 		t.Fatalf("expected /srv/app/cmd to be in loading state")
 	}
-	if !tt.HasText("Loading...") {
-		t.Fatalf("expected Loading... row while remote directory fetch is in flight")
+	hasLoadingRow := false
+	for _, r := range app.curTab().TreeRows {
+		if r.Kind == TreeRowLoading && r.ParentPath == "/srv/app/cmd" {
+			hasLoadingRow = true
+			break
+		}
+	}
+	if !hasLoadingRow {
+		t.Fatalf("expected TreeRowLoading skeleton row while remote directory fetch is in flight")
+	}
+	if tt.HasText("Loading...") {
+		t.Fatalf("expected skeleton placeholder instead of literal Loading... text")
 	}
 	if len(pending) != 1 {
 		t.Fatalf("expected 1 pending async load, got %d", len(pending))

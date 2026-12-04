@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/store"
 	"github.com/11ucas/sonar/internal/updater"
 	"github.com/egoist/mygo/ui"
 )
@@ -1279,5 +1281,67 @@ func TestCloseTabThenWindowShortcutAndMenu(t *testing.T) {
 	app.CloseActiveTabOrWindow()
 	if closedCount != 2 {
 		t.Fatalf("expected CloseActiveTabOrWindow on last tab to close window, got closed=%d", closedCount)
+	}
+}
+
+func TestDeferredStartupAndFastDirCount(t *testing.T) {
+	tmp := t.TempDir()
+	sub := filepath.Join(tmp, "many")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 12; i++ {
+		if err := os.WriteFile(filepath.Join(sub, fmt.Sprintf("f_%02d.txt", i)), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cfg := config.Default()
+	cfg.IndexRoots = []string{tmp}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		IdentityDir:    filepath.Join(t.TempDir(), "id"),
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	// Deferred startup must construct immediately with builtin categories and DirLoading=true
+	// without synchronously listing the initial directory.
+	app := NewAppForHostDeferred(eng, provider.LocalHostID, tmp)
+	if len(app.cats) != len(store.BuiltinCategories()) {
+		t.Fatalf("expected %d builtin categories immediately, got %d", len(store.BuiltinCategories()), len(app.cats))
+	}
+	if !app.curTab().DirLoading {
+		t.Fatalf("expected initial tab DirLoading=true before deferred load")
+	}
+	if len(app.curTab().Entries) != 0 {
+		t.Fatalf("expected no synchronous dir listing during deferred construction, got %d entries", len(app.curTab().Entries))
+	}
+	if app.CanvasBackgroundHex() == "" {
+		t.Fatalf("expected non-empty CanvasBackgroundHex")
+	}
+
+	firstFrames := 0
+	app.SetOnFirstFrame(func() { firstFrames++ })
+	tt := ui.NewTester(app.View, 1280, 760)
+	tt.Frame()
+	tt.Frame()
+	if firstFrames != 1 {
+		t.Fatalf("expected SetOnFirstFrame to fire exactly once, got %d", firstFrames)
+	}
+
+	// Fast directory item counter counts local entries without statting children.
+	cnt, trunc, err := countDirEntriesFast(context.Background(), nil, provider.LocalHostID, sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cnt != 12 || trunc {
+		t.Fatalf("expected count=12 trunc=false, got count=%d trunc=%v", cnt, trunc)
+	}
+	if got := app.formatDirSummary(10000, true); !strings.Contains(got, "10,000+") {
+		t.Fatalf("expected truncated dir summary to contain 10,000+, got %q", got)
 	}
 }

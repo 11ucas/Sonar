@@ -52,6 +52,7 @@ type Options struct {
 	UserPluginsDir string
 	TrashFn        local.TrashFunc
 	DisableWatcher bool
+	OnTiming       func(stage string, dur time.Duration)
 }
 
 func New(cfg *config.Config, opts Options) (*Engine, error) {
@@ -62,20 +63,30 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	if dbPath == "" {
 		dbPath = config.DBPath()
 	}
+	recordTiming := func(stage string, start time.Time) {
+		if opts.OnTiming != nil {
+			opts.OnTiming(stage, time.Since(start))
+		}
+	}
+
+	tStore := time.Now()
 	st, err := store.Open(dbPath)
 	if err != nil {
 		return nil, err
 	}
+	recordTiming("store.Open", tStore)
 
 	idDir := opts.IdentityDir
 	if idDir == "" {
 		idDir = filepath.Join(config.ConfigDir(), "identity")
 	}
+	tID := time.Now()
 	id, err := daemon.LoadOrCreateIdentity(idDir)
 	if err != nil {
 		st.Close()
 		return nil, err
 	}
+	recordTiming("daemon.Identity", tID)
 
 	reg := provider.NewRegistry()
 	reg.Register(local.New(opts.TrashFn))
@@ -88,11 +99,13 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	if pluginsDir == "" {
 		pluginsDir = config.PluginsDir()
 	}
+	tPrev := time.Now()
 	prevMgr, err := preview.NewManager(reg, pluginsDir, cfg.CLIAdapters, cfg.Theme)
 	if err != nil {
 		st.Close()
 		return nil, err
 	}
+	recordTiming("preview.NewManager", tPrev)
 
 	e := &Engine{
 		Config:   cfg,
@@ -168,7 +181,9 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	}
 
 	// Restore any previously paired remote daemons or SSH hosts.
+	tHosts := time.Now()
 	e.loadSavedRemoteHosts(context.Background())
+	recordTiming("loadSavedRemoteHosts", tHosts)
 
 	if opts.DisableWatcher {
 		// Preload existing SQLite index synchronously for CLI tools and deterministic tests.
@@ -177,8 +192,18 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		ctx, cancel := context.WithCancel(context.Background())
 		e.cancel = cancel
 		go func() {
-			// Preload existing SQLite index asynchronously so the desktop window launches instantly.
+			// Let the desktop window open and paint its first frame before running a full
+			// SQLite index preload (which can scan hundreds of thousands of rows and compete
+			// for disk I/O and CPU during launch).
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(350 * time.Millisecond):
+			}
+
+			tReload := time.Now()
 			_ = e.Search.Reload(ctx)
+			recordTiming("search.Reload", tReload)
 			fireSyncCallbacks()
 
 			// Let initial UI rendering settle before walking the filesystem.

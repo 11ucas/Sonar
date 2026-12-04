@@ -305,3 +305,39 @@ func TestWALConcurrentReadsDuringWrites(t *testing.T) {
 		t.Fatalf("concurrent WAL read/write error: %v", err)
 	}
 }
+
+func TestOpenSetsSchemaVersionAndReopensWithoutWrites(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "fastopen.db")
+
+	st, err := Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ver int
+	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
+		st.Close()
+		t.Fatal(err)
+	}
+	if ver != currentSchemaVersion {
+		st.Close()
+		t.Fatalf("expected user_version=%d, got %d", currentSchemaVersion, ver)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reopening an already-migrated DB should hit the user_version fast path.
+	st2, err := Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st2.Close()
+
+	cats, err := st2.ListCategories(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cats) != len(BuiltinCategories()) {
+		t.Fatalf("expected %d builtin categories, got %d", len(BuiltinCategories()), len(cats))
+	}
+}

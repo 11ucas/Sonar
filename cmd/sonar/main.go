@@ -67,19 +67,67 @@ func main() {
 	runGUI()
 }
 
+type startupProfiler struct {
+	start   time.Time
+	verbose bool
+
+	mu      sync.Mutex
+	entries []string
+}
+
+func newStartupProfiler() *startupProfiler {
+	return &startupProfiler{
+		start:   time.Now(),
+		verbose: os.Getenv("SONAR_STARTUP_PROFILE") != "",
+	}
+}
+
+func (p *startupProfiler) mark(stage string, dur time.Duration) {
+	if p == nil {
+		return
+	}
+	since := time.Since(p.start).Round(time.Millisecond)
+	var line string
+	if dur > 0 {
+		line = fmt.Sprintf("+%6dms  %-26s (dur=%v)", since.Milliseconds(), stage, dur.Round(time.Microsecond))
+	} else {
+		line = fmt.Sprintf("+%6dms  %s", since.Milliseconds(), stage)
+	}
+	p.mu.Lock()
+	p.entries = append(p.entries, line)
+	p.mu.Unlock()
+	if p.verbose {
+		log.Printf("[startup] %s", line)
+	}
+}
+
+func (p *startupProfiler) flushToFile(path string) {
+	if p == nil || path == "" {
+		return
+	}
+	p.mu.Lock()
+	lines := append([]string(nil), p.entries...)
+	p.mu.Unlock()
+	if len(lines) == 0 {
+		return
+	}
+	header := fmt.Sprintf("Sonar %s (%s/%s) startup profile @ %s\n",
+		version.Version, runtime.GOOS, runtime.GOARCH, p.start.Format(time.RFC3339))
+	content := header + strings.Join(lines, "\n") + "\n"
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	_ = os.WriteFile(path, []byte(content), 0o644)
+}
+
 func runGUI() {
+	prof := newStartupProfiler()
+	prof.mark("main.start", 0)
+
+	tCfg := time.Now()
 	cfg, err := config.Load()
 	if err != nil {
 		log.Printf("config load warning: %v (using defaults)", err)
 	}
-
-	eng, err := engine.New(cfg, engine.Options{
-		TrashFn: mygo.Shell.TrashItemResult,
-	})
-	if err != nil {
-		log.Fatalf("failed to initialize engine: %v", err)
-	}
-	defer eng.Close()
+	prof.mark("config.Load", time.Since(tCfg))
 
 	mygo.Theme.SetSource(mainwin.ThemeSourceForMode(cfg.Theme))
 
@@ -90,9 +138,35 @@ func runGUI() {
 		}
 	}
 
+	// Initialize Engine concurrently with AppKit/GTK bootstrap so SQLite open,
+	// identity loading, and loopback server setup overlap with native GUI startup.
+	var (
+		eng      *engine.Engine
+		engErr   error
+		engReady = make(chan struct{})
+	)
+	go func() {
+		defer close(engReady)
+		tEng := time.Now()
+		eng, engErr = engine.New(cfg, engine.Options{
+			TrashFn: mygo.Shell.TrashItemResult,
+			OnTiming: func(stage string, dur time.Duration) {
+				prof.mark("engine."+stage, dur)
+			},
+		})
+		prof.mark("engine.New.total", time.Since(tEng))
+	}()
+	defer func() {
+		<-engReady
+		if eng != nil {
+			_ = eng.Close()
+		}
+	}()
+
 	var (
 		tray         *mygo.Tray
 		winMu        sync.Mutex
+		initialReady bool
 		openApps     []*mainwin.App
 		appsByWindow = make(map[*mygo.Window]*mainwin.App)
 		menuLang     string
@@ -119,7 +193,7 @@ func runGUI() {
 		return openApps[len(openApps)-1]
 	}
 
-	var openWindow func(hostID provider.HostID, dir string) *mainwin.App
+	var openWindow func(hostID provider.HostID, dir string, isInitial bool) *mainwin.App
 
 	// On macOS, replace MyGo's default File -> Close Window (Cmd+W -> performClose:)
 	// with tab-aware Close Tab (Cmd+W) so pressing Cmd+W closes tabs one by one
@@ -147,7 +221,7 @@ func runGUI() {
 					{
 						Label: tr.T("appmenu.new_window"),
 						Click: func(*mygo.MenuItem, *mygo.Window) {
-							go openWindow(provider.LocalHostID, startDir)
+							go openWindow(provider.LocalHostID, startDir, false)
 						},
 					},
 					{
@@ -157,7 +231,7 @@ func runGUI() {
 							if cur := appForWindow(win); cur != nil {
 								cur.OpenNewTab()
 							} else {
-								go openWindow(provider.LocalHostID, startDir)
+								go openWindow(provider.LocalHostID, startDir, false)
 							}
 						},
 					},
@@ -188,11 +262,12 @@ func runGUI() {
 		}))
 	}
 
-	openWindow = func(hostID provider.HostID, dir string) *mainwin.App {
-		winApp := mainwin.NewAppForHost(eng, hostID, dir)
+	openWindow = func(hostID provider.HostID, dir string, isInitial bool) *mainwin.App {
+		tWin := time.Now()
+		winApp := mainwin.NewAppForHostDeferred(eng, hostID, dir)
 		winApp.EnableConfigPersistence()
 		winApp.SetOpenWindowHandler(func(h provider.HostID, targetDir string) {
-			go openWindow(h, targetDir)
+			go openWindow(h, targetDir, false)
 		})
 		winApp.SetOnPrefsChanged(func() {
 			winMu.Lock()
@@ -206,15 +281,30 @@ func runGUI() {
 			applyMacAppMenu(eng.Config.Language)
 		})
 
+		firstFrameCh := make(chan struct{})
+		if isInitial {
+			var firstOnce sync.Once
+			winApp.SetOnFirstFrame(func() {
+				firstOnce.Do(func() {
+					prof.mark("ui.first_frame", 0)
+					close(firstFrameCh)
+				})
+			})
+			winApp.SetOnStartupTiming(func(stage string, dur time.Duration) {
+				prof.mark("ui."+stage, dur)
+			})
+		}
+
 		winOpts := mygo.WindowOptions{
-			Title:          winApp.WindowTitle(),
-			Width:          1320,
-			Height:         840,
-			MinWidth:       920,
-			MinHeight:      580,
-			TitleBarStyle:  mygo.TitleBarHidden,
-			TitleBarHeight: 42,
-			Content:        ui.View(winApp.View),
+			Title:           winApp.WindowTitle(),
+			Width:           1320,
+			Height:          840,
+			MinWidth:        920,
+			MinHeight:       580,
+			TitleBarStyle:   mygo.TitleBarHidden,
+			TitleBarHeight:  42,
+			BackgroundColor: winApp.CanvasBackgroundHex(),
+			Content:         ui.View(winApp.View),
 		}
 		if runtime.GOOS == "darwin" {
 			// Center 12pt macOS traffic lights inside the 42px top bar: (42 - 12) / 2 = 15.
@@ -225,6 +315,9 @@ func runGUI() {
 		}
 		win := mygo.NewWindow(winOpts)
 		winApp.AttachWindow(win)
+		if isInitial {
+			prof.mark("window.created", time.Since(tWin))
+		}
 
 		winMu.Lock()
 		openApps = append(openApps, winApp)
@@ -243,6 +336,108 @@ func runGUI() {
 			}
 			winMu.Unlock()
 		})
+
+		if isInitial {
+			// Defer non-critical OS integrations (updater, global shortcut, tray icon) until
+			// after the initial window paints its first frame so launch never stalls behind them.
+			go func() {
+				select {
+				case <-firstFrameCh:
+				case <-time.After(150 * time.Millisecond):
+				}
+
+				if eng.Updater != nil {
+					eng.Updater.SetRelaunchHandler(func() {
+						mygo.App.Relaunch()
+					})
+					eng.Updater.Start(context.Background())
+				}
+
+				if cfg.GlobalShortcut != "" {
+					tHot := time.Now()
+					if err := mygo.GlobalShortcut.Register(cfg.GlobalShortcut, func() {
+						if cur := activeApp(); cur != nil {
+							cur.OpenQuickJump()
+						} else {
+							go func() {
+								a := openWindow(provider.LocalHostID, startDir, false)
+								a.OpenQuickJump()
+							}()
+						}
+					}); err != nil {
+						log.Printf("global shortcut (%s) unavailable: %v", cfg.GlobalShortcut, err)
+					}
+					prof.mark("global_shortcut.register", time.Since(tHot))
+				}
+
+				// Register system tray (gracefully skipped on Linux desktops without appindicator3).
+				tTray := time.Now()
+				tr := i18n.New(cfg.Language)
+				trayIcon := renderTrayIconPNG()
+				trayMenu := mygo.NewMenu([]*mygo.MenuItem{
+					{
+						Label: tr.T("tray.open"),
+						Click: func(*mygo.MenuItem, *mygo.Window) {
+							if cur := activeApp(); cur != nil {
+								cur.ShowWindow()
+							} else {
+								go openWindow(provider.LocalHostID, startDir, false)
+							}
+						},
+					},
+					{
+						Label:       tr.T("tray.quick_jump"),
+						Accelerator: cfg.GlobalShortcut,
+						Click: func(*mygo.MenuItem, *mygo.Window) {
+							if cur := activeApp(); cur != nil {
+								cur.OpenQuickJump()
+							} else {
+								go func() {
+									a := openWindow(provider.LocalHostID, startDir, false)
+									a.OpenQuickJump()
+								}()
+							}
+						},
+					},
+					{
+						Label: tr.T("tray.reindex"),
+						Click: func(*mygo.MenuItem, *mygo.Window) {
+							if cur := activeApp(); cur != nil {
+								cur.ReindexAsync()
+							} else {
+								go eng.Indexer.ScanAll(context.Background())
+							}
+						},
+					},
+					mygo.Separator(),
+					{
+						Label: tr.T("tray.quit"),
+						Role:  mygo.RoleQuit,
+					},
+				})
+				t, err := mygo.NewTray(mygo.TrayOptions{
+					Icon:           trayIcon,
+					IconIsTemplate: true,
+					ToolTip:        "Sonar",
+					Menu:           trayMenu,
+				})
+				if err != nil {
+					log.Printf("system tray unavailable: %v", err)
+				} else {
+					winMu.Lock()
+					tray = t
+					winMu.Unlock()
+				}
+				prof.mark("tray.created", time.Since(tTray))
+
+				startupLogPath := filepath.Join(config.DataDir(), "startup.log")
+				prof.flushToFile(startupLogPath)
+				time.AfterFunc(1200*time.Millisecond, func() {
+					prof.flushToFile(startupLogPath)
+				})
+			}()
+		}
+
 		return winApp
 	}
 
@@ -261,7 +456,10 @@ func runGUI() {
 	// Windows/Linux while the system tray is active). Only explicit Quit (Cmd+Q /
 	// Tray Quit) terminates the app.
 	mygo.App.OnWindowAllClosed(func() {
-		if runtime.GOOS != "darwin" && tray == nil {
+		winMu.Lock()
+		hasTray := tray != nil
+		winMu.Unlock()
+		if runtime.GOOS != "darwin" && !hasTray {
 			mygo.App.Quit()
 		}
 	})
@@ -271,96 +469,36 @@ func runGUI() {
 		if hasVisibleWindows {
 			return
 		}
+		winMu.Lock()
+		ready := initialReady
+		winMu.Unlock()
+		if !ready {
+			return
+		}
 		if cur := activeApp(); cur != nil {
 			cur.ShowWindow()
 			return
 		}
-		openWindow(provider.LocalHostID, startDir)
+		<-engReady
+		if engErr == nil && eng != nil {
+			openWindow(provider.LocalHostID, startDir, false)
+		}
 	})
 
 	mygo.App.WhenReady(func() {
+		prof.mark("mygo.WhenReady", 0)
+		<-engReady
+		if engErr != nil {
+			log.Fatalf("failed to initialize engine: %v", engErr)
+		}
+		openWindow(provider.LocalHostID, startDir, true)
+		winMu.Lock()
+		initialReady = true
+		winMu.Unlock()
 		applyMacAppMenu(cfg.Language)
-		openWindow(provider.LocalHostID, startDir)
-
-		if eng.Updater != nil {
-			eng.Updater.SetRelaunchHandler(func() {
-				mygo.App.Relaunch()
-			})
-			eng.Updater.Start(context.Background())
-		}
-
-		if cfg.GlobalShortcut != "" {
-			if err := mygo.GlobalShortcut.Register(cfg.GlobalShortcut, func() {
-				if cur := activeApp(); cur != nil {
-					cur.OpenQuickJump()
-				} else {
-					go func() {
-						a := openWindow(provider.LocalHostID, startDir)
-						a.OpenQuickJump()
-					}()
-				}
-			}); err != nil {
-				log.Printf("global shortcut (%s) unavailable: %v", cfg.GlobalShortcut, err)
-			}
-		}
-
-		// Register system tray (gracefully skipped on Linux desktops without appindicator3).
-		tr := i18n.New(cfg.Language)
-		trayMenu := mygo.NewMenu([]*mygo.MenuItem{
-			{
-				Label: tr.T("tray.open"),
-				Click: func(*mygo.MenuItem, *mygo.Window) {
-					if cur := activeApp(); cur != nil {
-						cur.ShowWindow()
-					} else {
-						go openWindow(provider.LocalHostID, startDir)
-					}
-				},
-			},
-			{
-				Label:       tr.T("tray.quick_jump"),
-				Accelerator: cfg.GlobalShortcut,
-				Click: func(*mygo.MenuItem, *mygo.Window) {
-					if cur := activeApp(); cur != nil {
-						cur.OpenQuickJump()
-					} else {
-						go func() {
-							a := openWindow(provider.LocalHostID, startDir)
-							a.OpenQuickJump()
-						}()
-					}
-				},
-			},
-			{
-				Label: tr.T("tray.reindex"),
-				Click: func(*mygo.MenuItem, *mygo.Window) {
-					if cur := activeApp(); cur != nil {
-						cur.ReindexAsync()
-					} else {
-						go eng.Indexer.ScanAll(context.Background())
-					}
-				},
-			},
-			mygo.Separator(),
-			{
-				Label: tr.T("tray.quit"),
-				Role:  mygo.RoleQuit,
-			},
-		})
-		t, err := mygo.NewTray(mygo.TrayOptions{
-			Icon:           renderTrayIconPNG(),
-			IconIsTemplate: true,
-			ToolTip:        "Sonar",
-			Menu:           trayMenu,
-		})
-		if err != nil {
-			log.Printf("system tray unavailable: %v", err)
-		} else {
-			tray = t
-			_ = tray
-		}
 	})
 
+	prof.mark("mygo.App.Run.enter", 0)
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}

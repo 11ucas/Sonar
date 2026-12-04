@@ -138,6 +138,8 @@ type CategoryPageResult struct {
 	HasMore bool
 }
 
+const currentSchemaVersion = 2
+
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
 func Open(dbPath string) (*Store, error) {
 	if dbPath != ":memory:" {
@@ -147,7 +149,9 @@ func Open(dbPath string) (*Store, error) {
 	}
 	dsn := dbPath
 	if dbPath != ":memory:" {
-		dsn = fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)&_pragma=cache_size(-16000)", dbPath)
+		// Avoid forcing PRAGMA journal_mode(WAL) on every connection open when already migrated,
+		// because journal_mode(WAL) acquires a write lock and can block behind checkpoints or other readers.
+		dsn = fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)&_pragma=cache_size(-16000)", dbPath)
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -156,7 +160,7 @@ func Open(dbPath string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 
 	s := &Store{db: db, readDB: db}
-	if err := s.migrate(); err != nil {
+	if err := s.migrate(dbPath != ":memory:"); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -187,7 +191,18 @@ func (s *Store) Close() error {
 	return rErr
 }
 
-func (s *Store) migrate() error {
+func (s *Store) migrate(fileBacked bool) error {
+	var userVer int
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&userVer); err == nil && userVer >= currentSchemaVersion {
+		return nil
+	}
+
+	if fileBacked {
+		if _, err := s.db.Exec(`PRAGMA journal_mode = WAL;`); err != nil {
+			return fmt.Errorf("enable WAL mode: %w", err)
+		}
+	}
+
 	stmts := []string{
 		`PRAGMA foreign_keys = ON;`,
 		`CREATE TABLE IF NOT EXISTS files (
@@ -277,21 +292,25 @@ func (s *Store) migrate() error {
 		return err
 	}
 
-	builtins := []Category{
-		{ID: "work_docs", Name: "Work Docs", Icon: "file-text", IsBuiltin: true, SortOrder: 10},
-		{ID: "finance", Name: "Invoices", Icon: "receipt", IsBuiltin: true, SortOrder: 20},
-		{ID: "code", Name: "Code Projects", Icon: "code", IsBuiltin: true, SortOrder: 30},
-		{ID: "media", Name: "Media & Images", Icon: "image", IsBuiltin: true, SortOrder: 40},
-		{ID: "archives", Name: "Archives", Icon: "archive", IsBuiltin: true, SortOrder: 50},
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
 	}
-	for _, cat := range builtins {
-		_, err := s.db.Exec(
+	for _, cat := range BuiltinCategories() {
+		_, err := tx.Exec(
 			`INSERT OR IGNORE INTO categories(id, name, icon, is_builtin, sort_order) VALUES(?, ?, ?, 1, ?)`,
 			cat.ID, cat.Name, cat.Icon, cat.SortOrder,
 		)
 		if err != nil {
+			_ = tx.Rollback()
 			return err
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d;`, currentSchemaVersion)); err != nil {
+		return fmt.Errorf("set user_version: %w", err)
 	}
 	return nil
 }
@@ -968,6 +987,18 @@ func (s *Store) LoadFrecency(ctx context.Context) (map[string]float64, error) {
 		out[hostID+"\x00"+path] = score * math.Pow(0.5, days/7.0)
 	}
 	return out, rows.Err()
+}
+
+// BuiltinCategories returns the default sidebar categories without touching SQLite,
+// allowing the UI to render immediately before live counts finish loading.
+func BuiltinCategories() []Category {
+	return []Category{
+		{ID: "work_docs", Name: "Work Docs", Icon: "file-text", IsBuiltin: true, SortOrder: 10},
+		{ID: "finance", Name: "Invoices", Icon: "receipt", IsBuiltin: true, SortOrder: 20},
+		{ID: "code", Name: "Code Projects", Icon: "code", IsBuiltin: true, SortOrder: 30},
+		{ID: "media", Name: "Media & Images", Icon: "image", IsBuiltin: true, SortOrder: 40},
+		{ID: "archives", Name: "Archives", Icon: "archive", IsBuiltin: true, SortOrder: 50},
+	}
 }
 
 // ListCategories returns all categories with live file counts.
