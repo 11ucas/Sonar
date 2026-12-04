@@ -408,3 +408,123 @@ func TestBackgroundCheckFailureIsSilent(t *testing.T) {
 		t.Fatalf("expected manual failure to set StatusError, got %+v", st)
 	}
 }
+
+func TestCheckAndApplyViaReleasesRedirect(t *testing.T) {
+	newBin := []byte("new-darwin-arm64-binary-0.3.5")
+	newPlist := "<plist>0.3.5</plist>"
+	archive := makeDarwinAppZip(t, newBin, newPlist)
+	assetName := "Sonar-0.3.5-darwin-arm64.zip"
+	sums := fmt.Sprintf("%s  %s\n", sha256Hex(archive), assetName)
+
+	var sumsHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/11ucas/Sonar/releases/latest":
+			http.Redirect(w, r, "/11ucas/Sonar/releases/tag/v0.3.5", http.StatusFound)
+		case "/11ucas/Sonar/releases/download/v0.3.5/SHA256SUMS.txt":
+			sumsHits.Add(1)
+			_, _ = w.Write([]byte(sums))
+		case "/11ucas/Sonar/releases/download/v0.3.5/" + assetName:
+			w.Header().Set("Content-Length", fmt.Sprintf("%d", len(archive)))
+			_, _ = w.Write(archive)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	// 1. Already up to date: only the 302 redirect is needed (no SHA256SUMS.txt fetch)
+	upToDateMgr := New(Options{
+		CurrentVersion: "0.3.5",
+		ReleasesURL:    srv.URL + "/11ucas/Sonar/releases/latest",
+		GOOS:           "darwin",
+		GOARCH:         "arm64",
+		HTTPClient:     srv.Client(),
+	})
+	rel, err := upToDateMgr.Check(context.Background(), true)
+	if err != nil {
+		t.Fatalf("up-to-date redirect check failed: %v", err)
+	}
+	if rel != nil || upToDateMgr.State().Status != StatusUpToDate {
+		t.Fatalf("expected StatusUpToDate, got rel=%+v state=%+v", rel, upToDateMgr.State())
+	}
+	if sumsHits.Load() != 0 {
+		t.Fatalf("expected 0 SHA256SUMS.txt requests when already up to date, got %d", sumsHits.Load())
+	}
+
+	// 2. Older version: discovers v0.3.5 via 302 redirect, verifies SHA256SUMS, downloads & replaces app
+	tmp := t.TempDir()
+	appDir := filepath.Join(tmp, "Sonar.app")
+	binPath := filepath.Join(appDir, "Contents", "MacOS", "sonar")
+	plistPath := filepath.Join(appDir, "Contents", "Info.plist")
+	if err := os.MkdirAll(filepath.Dir(binPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(binPath, []byte("old-0.3.3"), 0o755)
+	_ = os.WriteFile(plistPath, []byte("<plist>0.3.3</plist>"), 0o644)
+
+	var relaunched atomic.Bool
+	mgr := New(Options{
+		CurrentVersion: "0.3.3",
+		ReleasesURL:    srv.URL + "/11ucas/Sonar/releases/latest",
+		GOOS:           "darwin",
+		GOARCH:         "arm64",
+		HTTPClient:     srv.Client(),
+		ReloadDelay:    -1,
+		ExecPathFn:     func() (string, error) { return binPath, nil },
+		RelaunchFn:     func() { relaunched.Store(true) },
+	})
+
+	rel, err = mgr.Check(context.Background(), true)
+	if err != nil {
+		t.Fatalf("Check via redirect failed: %v", err)
+	}
+	if rel == nil || rel.Version != "0.3.5" || rel.AssetName != assetName {
+		t.Fatalf("unexpected release info: %+v", rel)
+	}
+	if err := mgr.ApplyUpdate(context.Background()); err != nil {
+		t.Fatalf("ApplyUpdate via redirect failed: %v", err)
+	}
+	if !relaunched.Load() {
+		t.Fatalf("expected relaunch callback after redirect update")
+	}
+	if got, _ := os.ReadFile(binPath); !bytes.Equal(got, newBin) {
+		t.Fatalf("expected replaced binary, got %q", string(got))
+	}
+}
+
+func TestFallbackToReleasesRedirectOnAPI403(t *testing.T) {
+	assetName := "Sonar-0.3.5-darwin-arm64.zip"
+	sums := fmt.Sprintf("%s  %s\n", strings.Repeat("a", 64), assetName)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/latest":
+			http.Error(w, "API rate limit exceeded", http.StatusForbidden)
+		case "/11ucas/Sonar/releases/latest":
+			http.Redirect(w, r, "/11ucas/Sonar/releases/tag/v0.3.5", http.StatusFound)
+		case "/11ucas/Sonar/releases/download/v0.3.5/SHA256SUMS.txt":
+			_, _ = w.Write([]byte(sums))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	mgr := New(Options{
+		CurrentVersion: "0.3.3",
+		APIURL:         srv.URL + "/api/latest",
+		ReleasesURL:    srv.URL + "/11ucas/Sonar/releases/latest",
+		GOOS:           "darwin",
+		GOARCH:         "arm64",
+		HTTPClient:     srv.Client(),
+	})
+
+	rel, err := mgr.Check(context.Background(), true)
+	if err != nil {
+		t.Fatalf("expected fallback to redirect on API 403, got error: %v", err)
+	}
+	if rel == nil || rel.Version != "0.3.5" {
+		t.Fatalf("expected v0.3.5 via fallback, got %+v", rel)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +29,7 @@ import (
 const (
 	DefaultRepo          = "11ucas/Sonar"
 	DefaultAPIURL        = "https://api.github.com/repos/" + DefaultRepo + "/releases/latest"
+	DefaultReleasesURL   = "https://github.com/" + DefaultRepo + "/releases/latest"
 	DefaultInitialDelay  = 4 * time.Second
 	DefaultCheckInterval = 6 * time.Hour
 	DefaultReloadDelay   = 450 * time.Millisecond
@@ -101,6 +103,7 @@ func (s State) IsBusy() bool {
 type Options struct {
 	CurrentVersion string
 	APIURL         string
+	ReleasesURL    string
 	GOOS           string
 	GOARCH         string
 	HTTPClient     *http.Client
@@ -130,12 +133,23 @@ func New(opts Options) *Manager {
 	if strings.TrimSpace(opts.CurrentVersion) == "" {
 		opts.CurrentVersion = version.Version
 	}
-	if strings.TrimSpace(opts.APIURL) == "" {
+	opts.APIURL = strings.TrimSpace(opts.APIURL)
+	opts.ReleasesURL = strings.TrimSpace(opts.ReleasesURL)
+	if opts.APIURL == "" {
 		if envURL := strings.TrimSpace(os.Getenv("SONAR_UPDATE_API_URL")); envURL != "" {
 			opts.APIURL = envURL
-		} else {
-			opts.APIURL = DefaultAPIURL
 		}
+	}
+	if opts.ReleasesURL == "" {
+		if envURL := strings.TrimSpace(os.Getenv("SONAR_UPDATE_RELEASES_URL")); envURL != "" {
+			opts.ReleasesURL = envURL
+		}
+	}
+	// Production default: resolve the latest release via GitHub's web redirect
+	// (no REST API 60 req/hr IP rate limit) and fall back to the REST API only if needed.
+	if opts.APIURL == "" && opts.ReleasesURL == "" {
+		opts.ReleasesURL = DefaultReleasesURL
+		opts.APIURL = DefaultAPIURL
 	}
 	if opts.GOOS == "" {
 		opts.GOOS = runtime.GOOS
@@ -505,7 +519,115 @@ func (m *Manager) newRequest(ctx context.Context, url string) (*http.Request, er
 }
 
 func (m *Manager) fetchLatestRelease(ctx context.Context) (*ReleaseInfo, error) {
-	req, err := m.newRequest(ctx, m.opts.APIURL)
+	// Prefer the rate-limit-free GitHub Releases redirect when configured as default (or solely configured).
+	if m.opts.ReleasesURL != "" && (m.opts.APIURL == "" || m.opts.APIURL == DefaultAPIURL) {
+		rel, redirectErr := m.fetchLatestReleaseViaRedirect(ctx, m.opts.ReleasesURL)
+		if redirectErr == nil {
+			return rel, nil
+		}
+		if m.opts.APIURL != "" {
+			if apiRel, apiErr := m.fetchLatestReleaseFromAPI(ctx, m.opts.APIURL); apiErr == nil {
+				return apiRel, nil
+			}
+		}
+		return nil, redirectErr
+	}
+
+	rel, apiErr := m.fetchLatestReleaseFromAPI(ctx, m.opts.APIURL)
+	if apiErr == nil {
+		return rel, nil
+	}
+	if m.opts.ReleasesURL != "" {
+		if redirectRel, redirectErr := m.fetchLatestReleaseViaRedirect(ctx, m.opts.ReleasesURL); redirectErr == nil {
+			return redirectRel, nil
+		}
+	}
+	return nil, apiErr
+}
+
+func (m *Manager) fetchLatestReleaseViaRedirect(ctx context.Context, latestURL string) (*ReleaseInfo, error) {
+	req, err := m.newRequest(ctx, latestURL)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "text/html,application/xhtml+xml")
+
+	noRedirectClient := *m.opts.HTTPClient
+	noRedirectClient.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+
+	resp, err := noRedirectClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+
+	var targetURL *url.URL
+	switch {
+	case resp.StatusCode >= 300 && resp.StatusCode < 400:
+		loc, err := resp.Location()
+		if err != nil {
+			return nil, fmt.Errorf("resolve release redirect: %w", err)
+		}
+		targetURL = loc
+	case resp.StatusCode == http.StatusOK && resp.Request != nil && resp.Request.URL != nil:
+		targetURL = resp.Request.URL
+	default:
+		return nil, fmt.Errorf("GitHub Releases returned HTTP %d", resp.StatusCode)
+	}
+
+	const tagMarker = "/releases/tag/"
+	idx := strings.Index(targetURL.Path, tagMarker)
+	if idx < 0 {
+		return nil, fmt.Errorf("no stable release found at %s", targetURL.String())
+	}
+	rawTag := strings.Trim(targetURL.Path[idx+len(tagMarker):], "/")
+	if slash := strings.IndexByte(rawTag, '/'); slash >= 0 {
+		rawTag = rawTag[:slash]
+	}
+	tag, err := url.PathUnescape(rawTag)
+	if err != nil {
+		tag = rawTag
+	}
+	tag = strings.TrimSpace(tag)
+	ver := strings.TrimPrefix(tag, "v")
+	if ver == "" {
+		return nil, errors.New("empty release tag")
+	}
+
+	wantAsset, err := ExpectedAssetName(ver, m.opts.GOOS, m.opts.GOARCH)
+	if err != nil {
+		return nil, err
+	}
+
+	releasesBase := fmt.Sprintf("%s://%s%s/releases", targetURL.Scheme, targetURL.Host, targetURL.Path[:idx])
+	escapedTag := url.PathEscape(tag)
+	releaseURL := releasesBase + "/tag/" + escapedTag
+	checksumURL := releasesBase + "/download/" + escapedTag + "/SHA256SUMS.txt"
+	assetURL := releasesBase + "/download/" + escapedTag + "/" + url.PathEscape(wantAsset)
+
+	// Verify the checksum manifest actually includes this platform's asset before advertising an update,
+	// so partially uploaded releases are never offered. Skip the extra fetch when already up to date.
+	if IsNewerVersion(m.opts.CurrentVersion, ver) {
+		if _, err := m.fetchExpectedChecksum(ctx, checksumURL, wantAsset); err != nil {
+			return nil, fmt.Errorf("verify release %s assets: %w", tag, err)
+		}
+	}
+
+	return &ReleaseInfo{
+		Version:     ver,
+		Tag:         tag,
+		ReleaseURL:  releaseURL,
+		AssetName:   wantAsset,
+		AssetURL:    assetURL,
+		ChecksumURL: checksumURL,
+	}, nil
+}
+
+func (m *Manager) fetchLatestReleaseFromAPI(ctx context.Context, apiURL string) (*ReleaseInfo, error) {
+	req, err := m.newRequest(ctx, apiURL)
 	if err != nil {
 		return nil, err
 	}
