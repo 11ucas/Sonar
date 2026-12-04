@@ -984,42 +984,10 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 			if t.CategoryID != "" && t.CategoryLoadingMore {
 				a.viewCategoryLoadMoreSkeleton(c)
 			}
-			if t.CategoryID != "" && (t.CategoryHasMore || t.CategoryLoadingMore) {
-				a.viewCategoryLoadMoreBar(c, t)
-			}
 			if pendingAction != nil {
 				pendingAction()
 			}
 		})
-	})
-}
-
-func (a *App) viewCategoryLoadMoreBar(c *ui.Context, t *Tab) {
-	p := a.palette
-	var summary string
-	if strings.TrimSpace(t.FilterText) == "" && t.CategoryTotal > len(t.Filtered) {
-		summary = a.tf("status.items_loaded_of", len(t.Filtered), t.CategoryTotal)
-	} else {
-		summary = a.tf("status.items_loaded_more", len(t.Filtered))
-	}
-
-	ui.Row(c).FillWidth().Height(32).PaddingX(10).AlignItems(ui.Center).Gap(8).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-		ui.Text(c, summary).FontSize(11.5).TextColor(p.TextMuted).SingleLine().Grow(1)
-		if t.CategoryLoadingMore {
-			ui.Text(c, a.t("pane.loading_more")).FontSize(11.5).TextColor(p.TextMuted).SingleLine()
-		} else if t.CategoryHasMore {
-			btn := ui.Box(c).Padding(3, 10).Radius(5).Background(p.BgHover).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-			if btn.Hovered() {
-				btn.Background(p.BgActive)
-			}
-			btn.Children(func() {
-				ui.Text(c, a.tf("pane.load_more", categoryPageSize)).FontSize(11.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-			})
-			if btn.Clicked() {
-				a.loadMoreCategoryEntries(t)
-			}
-		}
 	})
 }
 
@@ -1286,9 +1254,6 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 			}
 		}
 	}).Grow(1).FillWidth().Gap(10).PaddingY(6)
-	if t.CategoryID != "" && (t.CategoryHasMore || t.CategoryLoadingMore) {
-		a.viewCategoryLoadMoreBar(c, t)
-	}
 	if nearGridEnd {
 		a.loadMoreCategoryEntries(t)
 	}

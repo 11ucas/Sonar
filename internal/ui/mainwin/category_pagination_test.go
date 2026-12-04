@@ -95,15 +95,21 @@ func TestCategoryPaginationLoadMoreSortFilterAndAsyncGuard(t *testing.T) {
 		t.Fatalf("expected default Name ASC first item mod_000.go, got %s", tab.Filtered[0].Name)
 	}
 
-	// Render frame in headless test harness and click the Load More button.
+	// Render frame in headless test harness: status bar shows loaded count, without an extra Load More button.
 	tt := ui.NewTester(app.View, 1280, 820)
 	tt.Frame()
 	if !tt.HasText("已加载 100 / 240 项") {
-		t.Fatalf("expected loaded count summary in footer/status bar")
+		t.Fatalf("expected loaded count summary in status bar")
 	}
-	if err := tt.Click(fmt.Sprintf("加载更多 (+%d)", categoryPageSize)); err != nil {
-		t.Fatalf("expected clickable Load More button in category footer: %v", err)
+	if tt.HasText(fmt.Sprintf("加载更多 (+%d)", categoryPageSize)) {
+		t.Fatalf("expected no Load More button in category footer")
 	}
+
+	// Scrolling to end triggers automatic page 2 loading via EndReached.
+	if tab.ListState.EndReached == nil {
+		t.Fatalf("expected ListState.EndReached callback to be wired for category pagination")
+	}
+	tab.ListState.EndReached(len(tab.Filtered) - 1)
 	tt.Frame()
 	if len(tab.Filtered) != 200 || !tab.CategoryHasMore {
 		t.Fatalf("after page 2: expected 200 items with hasMore=true, got len=%d hasMore=%v", len(tab.Filtered), tab.CategoryHasMore)
