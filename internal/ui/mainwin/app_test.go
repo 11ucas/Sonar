@@ -141,14 +141,17 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
-	// Open AI Settings modal via Cmd+,
+	// Open unified Settings modal via Cmd+,
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
-	if !app.aiSettingsOpen || !tt.HasText("AI Auto-Categorization & Preferences") {
-		t.Fatalf("expected AI Settings modal to render")
+	if !app.settingsOpen || app.settingsTab != SettingsTabGeneral || !tt.HasText("General") || !tt.HasText("Appearance") {
+		t.Fatalf("expected unified Settings modal to render on General tab")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
+	if app.settingsOpen {
+		t.Fatalf("expected Escape to close Settings modal")
+	}
 
 	// Verify permission toggle updates real file mode & symbolic string
 	app.goBack(app.curTab())
@@ -156,18 +159,20 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	if err := os.Chmod(alphaPath, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, e := range app.curTab().Entries {
+	for i, e := range app.curTab().Filtered {
 		if e.Name == "alpha.go" {
-			app.loadFileInspectInfo(e)
+			app.curTab().SelectedIdx = i
+			app.syncPreview()
 			break
 		}
 	}
-	if formatPermSymbolic(app.inspectInfo.Mode) != "rw-r--r--" {
-		t.Fatalf("unexpected initial mode: %s", formatPermSymbolic(app.inspectInfo.Mode))
+	actPrev := app.activePreviewTab()
+	if actPrev == nil || formatPermSymbolic(actPrev.InspectInfo.Mode) != "rw-r--r--" {
+		t.Fatalf("unexpected initial mode: %+v", actPrev)
 	}
-	app.togglePermissionBit(0o100) // toggle owner X
-	if formatPermSymbolic(app.inspectInfo.Mode) != "rwxr--r--" {
-		t.Fatalf("expected rwxr--r-- after toggle, got %s", formatPermSymbolic(app.inspectInfo.Mode))
+	app.toggleTabPermissionBit(actPrev, 0o100) // toggle owner X
+	if formatPermSymbolic(actPrev.InspectInfo.Mode) != "rwxr--r--" {
+		t.Fatalf("expected rwxr--r-- after toggle, got %s", formatPermSymbolic(actPrev.InspectInfo.Mode))
 	}
 
 	// Editable breadcrumb address bar (Cmd+L -> enter dir path / file path / invalid path / Esc)
@@ -601,7 +606,7 @@ func TestDeviceSelectorAndSwitchLogic(t *testing.T) {
 	// 4. Settings customization: Current Window mode always switches in-place even after interaction
 	aCur, ttCur := newTestApp()
 	defer aCur.Close()
-	aCur.openAISettingsModal()
+	aCur.OpenSettingsModal(SettingsTabGeneral)
 	ttCur.Frame()
 	if !ttCur.HasText("Device Switch") || !ttCur.HasText("Smart (Default)") || !ttCur.HasText("Current Window") || !ttCur.HasText("New Window") {
 		t.Fatalf("expected settings modal to display device switch customization options")
@@ -613,7 +618,7 @@ func TestDeviceSelectorAndSwitchLogic(t *testing.T) {
 	if aCur.DeviceSwitchMode() != config.DeviceSwitchCurrentWindow {
 		t.Fatalf("expected DeviceSwitchMode=%q after click, got %q", config.DeviceSwitchCurrentWindow, aCur.DeviceSwitchMode())
 	}
-	aCur.aiSettingsOpen = false
+	aCur.CloseSettingsModal()
 	aCur.handleRowClick(aCur.curTab(), 0, 0) // interact
 	aCur.SelectDevice(nas.id, nas.homeDir)
 	if len(opened) != 0 || aCur.curTab().HostID != nas.id {
@@ -624,7 +629,7 @@ func TestDeviceSelectorAndSwitchLogic(t *testing.T) {
 	aNew, ttNew := newTestApp()
 	defer aNew.Close()
 	aNew.SetLanguage(i18n.LangZH)
-	aNew.openAISettingsModal()
+	aNew.OpenSettingsModal(SettingsTabGeneral)
 	ttNew.Frame()
 	if !ttNew.HasText("设备切换") || !ttNew.HasText("智能（默认）") || !ttNew.HasText("新窗口") {
 		t.Fatalf("expected Chinese settings labels for device switch mode")
@@ -633,7 +638,7 @@ func TestDeviceSelectorAndSwitchLogic(t *testing.T) {
 		t.Fatalf("expected '新窗口' option to be clickable: %v", err)
 	}
 	ttNew.Frame()
-	aNew.aiSettingsOpen = false
+	aNew.CloseSettingsModal()
 	if aNew.DeviceSwitchMode() != config.DeviceSwitchNewWindow {
 		t.Fatalf("expected DeviceSwitchMode=%q, got %q", config.DeviceSwitchNewWindow, aNew.DeviceSwitchMode())
 	}
@@ -760,11 +765,11 @@ func TestRenderSnapshots(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
-	// 6. v0.2 AI Settings & Privacy Modal
-	app.openAISettingsModal()
+	// 6. Unified Settings Modal (General / AI)
+	app.OpenSettingsModal(SettingsTabAI)
 	tt.Frame()
 	savePNG("ai-settings-dark.png")
-	tt.Key(0, ui.KeyEscape)
+	app.CloseSettingsModal()
 	tt.Frame()
 
 	// 6b. v0.3 Add Remote Host Modal (Daemon / SSH)
@@ -793,16 +798,16 @@ func TestRenderSnapshots(t *testing.T) {
 	tt.Frame()
 	savePNG("image-gallery-dark.png")
 
-	// 8. Light Monochrome + Dual-Pane Split
+	// 8. Light Monochrome + Split Preview
 	app.viewMode = ViewList
 	app.navigateTo(app.curTab(), app.curTab().HostID, previewDir, "")
 	app.toggleTheme()
-	app.dualPane = true
+	app.splitPreviewTab(0, 0, SplitHorizontal)
 	tt.Frame()
 	savePNG("main-light-split.png")
 
 	// 9. Simplified Chinese (zh-CN) Dark Mode + Device Dropdown + Settings + Shortcuts Modal
-	app.dualPane = false
+	app.closeActivePreviewTab()
 	app.toggleTheme() // back to dark
 	app.SetLanguage(i18n.LangZH)
 	app.SetChromePlatform("darwin")
@@ -816,13 +821,177 @@ func TestRenderSnapshots(t *testing.T) {
 	tt.Frame()
 	savePNG("main-zh-win-linux-dark.png")
 	app.SetChromePlatform("darwin")
-	app.openAISettingsModal()
+	app.OpenSettingsModal(SettingsTabGeneral)
+	tt.Frame()
+	savePNG("settings-general-zh-dark.png")
+	app.settingsLangOpen = true
+	tt.Frame()
+	savePNG("settings-lang-open-zh-dark.png")
+	app.settingsLangOpen = false
+	app.settingsTab = SettingsTabAppearance
+	tt.Frame()
+	savePNG("settings-appearance-zh-dark.png")
+	app.SetThemeMode(config.ThemeLight)
+	tt.Frame()
+	savePNG("settings-appearance-zh-light.png")
+	app.SetThemeMode(config.ThemeDark)
+	app.settingsTab = SettingsTabAI
 	tt.Frame()
 	savePNG("ai-settings-zh-dark.png")
-	app.aiSettingsOpen = false
+	app.CloseSettingsModal()
 	app.shortcutsQuery = ""
 	app.shortcutsOpen = true
 	tt.Frame()
 	savePNG("shortcuts-zh-dark.png")
 	app.shortcutsOpen = false
+}
+
+func TestSettingsModalGeneralAppearanceAndAI(t *testing.T) {
+	tmp := t.TempDir()
+	_ = os.WriteFile(filepath.Join(tmp, "note.txt"), []byte("hello"), 0o644)
+
+	// Verify system language default (zh) and fallback (en)
+	t.Setenv("SONAR_LANG", "zh_CN.UTF-8")
+	if got := i18n.New(config.Default().Language).Lang(); got != i18n.LangZH {
+		t.Fatalf("expected default language to resolve from system locale to %s, got %s", i18n.LangZH, got)
+	}
+	t.Setenv("SONAR_LANG", "fr_FR.UTF-8")
+	if got := i18n.New(config.Default().Language).Lang(); got != i18n.LangEN {
+		t.Fatalf("expected unsupported system locale to fall back to %s, got %s", i18n.LangEN, got)
+	}
+
+	cfg := config.Default()
+	cfg.IndexRoots = []string{tmp}
+	if cfg.Theme != config.ThemeSystem {
+		t.Fatalf("expected config.Default().Theme=%q, got %q", config.ThemeSystem, cfg.Theme)
+	}
+
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	sysDark := true
+	app := NewApp(eng, tmp)
+	defer app.Close()
+	app.SetSystemDarkProvider(func() bool { return sysDark })
+
+	peer := NewApp(eng, tmp)
+	defer peer.Close()
+	peer.SetSystemDarkProvider(func() bool { return sysDark })
+	app.SetOnPrefsChanged(func() { peer.SyncFromConfig() })
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	// Top toolbar should not contain removed theme/language pills; sidebar should have Settings button
+	if tt.HasText("Light") || tt.HasText("Dark") || tt.HasText("中文") {
+		t.Fatalf("expected theme/language quick pills to be removed from main toolbar")
+	}
+	if !tt.HasText("Settings") {
+		t.Fatalf("expected bottom-left Settings button in sidebar")
+	}
+
+	// Click bottom-left Settings button to open modal on General
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatalf("expected sidebar Settings button to be clickable: %v", err)
+	}
+	tt.Frame()
+	if !app.settingsOpen || app.settingsTab != SettingsTabGeneral {
+		t.Fatalf("expected Settings modal open on General, got open=%v tab=%q", app.settingsOpen, app.settingsTab)
+	}
+	if !tt.HasText("General") || !tt.HasText("Appearance") || !tt.HasText("AI") || !tt.HasText("Version") || !tt.HasText(formattedVersionShort()) {
+		t.Fatalf("expected General settings categories, language, and bottom version info")
+	}
+
+	// Click version row -> copies full version string
+	if err := tt.Click(formattedVersionShort()); err != nil {
+		t.Fatalf("expected version row to be clickable: %v", err)
+	}
+	tt.Frame()
+	if app.statusNote != "Copied version info" {
+		t.Fatalf("expected copied version status note, got %q", app.statusNote)
+	}
+
+	// Open language select dropdown and switch to 中文 (fixed native option label)
+	if err := tt.Click("English"); err != nil {
+		t.Fatalf("expected language Select trigger 'English' to be clickable: %v", err)
+	}
+	tt.Frame()
+	if !app.settingsLangOpen || !tt.HasText("中文") {
+		t.Fatalf("expected language Select dropdown to open with native '中文' option")
+	}
+	if err := tt.Click("中文"); err != nil {
+		t.Fatalf("expected '中文' option to be selectable: %v", err)
+	}
+	tt.Frame()
+	if app.Language() != i18n.LangZH || peer.Language() != i18n.LangZH {
+		t.Fatalf("expected both app and peer window to switch to zh-CN, got app=%s peer=%s", app.Language(), peer.Language())
+	}
+	if !tt.HasText("通用") || !tt.HasText("外观") || !tt.HasText("版本") {
+		t.Fatalf("expected Chinese labels after selecting 中文")
+	}
+
+	// Switch to Appearance (外观) category and test System / Light / Dark
+	if err := tt.Click("外观"); err != nil {
+		t.Fatalf("expected '外观' category to be clickable: %v", err)
+	}
+	tt.Frame()
+	if app.settingsTab != SettingsTabAppearance || !tt.HasText("跟随系统") || !tt.HasText("深色") || !tt.HasText("浅色") {
+		t.Fatalf("expected Appearance tab with System/Dark/Light theme options")
+	}
+
+	// System mode dynamically follows OS appearance
+	sysDark = false
+	app.RefreshSystemTheme()
+	tt.Frame()
+	if app.palette.Dark {
+		t.Fatalf("expected system mode to resolve to light palette when OS is light")
+	}
+	sysDark = true
+	app.RefreshSystemTheme()
+	tt.Frame()
+	if !app.palette.Dark {
+		t.Fatalf("expected system mode to resolve to dark palette when OS is dark")
+	}
+
+	// Click explicit Light (浅色) and verify peer sync
+	if err := tt.Click("浅色"); err != nil {
+		t.Fatalf("expected '浅色' button to be clickable: %v", err)
+	}
+	tt.Frame()
+	if app.ThemeMode() != config.ThemeLight || app.palette.Dark || peer.ThemeMode() != config.ThemeLight || peer.palette.Dark {
+		t.Fatalf("expected explicit light theme synced across windows")
+	}
+
+	// Click explicit System (跟随系统) again
+	if err := tt.Click("跟随系统"); err != nil {
+		t.Fatalf("expected '跟随系统' button to be clickable: %v", err)
+	}
+	tt.Frame()
+	if app.ThemeMode() != config.ThemeSystem || !app.palette.Dark {
+		t.Fatalf("expected theme mode back to system (dark), got mode=%q dark=%v", app.ThemeMode(), app.palette.Dark)
+	}
+
+	// Switch to AI category, edit model draft, close modal -> auto-saves to engine
+	if err := tt.Click("AI"); err != nil {
+		t.Fatalf("expected 'AI' category to be clickable: %v", err)
+	}
+	tt.Frame()
+	if app.settingsTab != SettingsTabAI || !tt.HasText("AI 自动分类") {
+		t.Fatalf("expected AI settings page to render")
+	}
+	app.aiCfgDraft.Model = "llama3.2:latest"
+	app.CloseSettingsModal()
+	tt.Frame()
+	if app.settingsOpen {
+		t.Fatalf("expected settings modal to be closed")
+	}
+	if got := eng.AI.Config().Model; got != "llama3.2:latest" {
+		t.Fatalf("expected AI draft to auto-save on modal close, got model=%q", got)
+	}
 }

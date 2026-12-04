@@ -114,6 +114,21 @@ func ForName(name string) Palette {
 	return Dark
 }
 
+// Resolve picks the concrete Palette for a theme mode ("system" | "dark" | "light").
+func Resolve(mode string, systemDark bool) Palette {
+	switch mode {
+	case "light":
+		return Light
+	case "dark":
+		return Dark
+	default:
+		if systemDark {
+			return Dark
+		}
+		return Light
+	}
+}
+
 // MyGoTheme produces a *ui.Theme synchronized with our monochrome palette.
 func MyGoTheme(p Palette) *ui.Theme {
 	var base *ui.Theme

@@ -69,6 +69,7 @@ func (a *App) submitDialog() {
 		}
 		err = a.eng.FileOps.Rename(ctx, a.dialogEntry.HostID, a.dialogEntry.Path, newPath)
 		if err == nil {
+			a.syncPreviewTabsOnRename(a.dialogEntry.HostID, a.dialogEntry.Path, newPath)
 			a.statusNote = a.tf("note.renamed", name)
 		}
 	case DialogNewFolder:
@@ -159,6 +160,14 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 	if !multi {
 		if m.Item(a.t("menu.open")).Shortcut(0, ui.KeyEnter).Chosen() {
 			a.openEntry(t, ent)
+		}
+		if !ent.IsDir {
+			if m.Item(a.t("menu.open_preview_tab")).Chosen() {
+				a.openFileInNewPreviewTab(ent)
+			}
+			if m.Item(a.t("menu.split_preview_right")).Shortcut(ui.Cmd, ui.KeyBackslash).Chosen() {
+				a.splitEntryRight(ent)
+			}
 		}
 		if m.Item(a.t("menu.open_new_tab")).Chosen() {
 			a.openInNewTab(ent)

@@ -18,7 +18,6 @@ import (
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/index"
-	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/store"
@@ -81,6 +80,11 @@ type Tab struct {
 	BackStack    []string
 	ForwardStack []string
 	ErrMsg       string
+
+	// Per-directory-tab Preview Tabs & Recursive Split Tree
+	PreviewRoot         *PreviewSplitNode
+	ActivePreviewPaneID uint64
+	PreviewWidth        float32
 }
 
 func (t *Tab) isPathSelected(path string, idx int) bool {
@@ -125,19 +129,17 @@ type favoriteItem struct {
 type App struct {
 	eng *engine.Engine
 	win *mygo.Window
-	wv  *mygo.WebView // single reused embedded WebView for right preview pane
 
-	palette theme.Palette
-	uiTheme *ui.Theme
-	tr      *i18n.Bundle
+	themeMode    string // "system" | "dark" | "light"
+	palette      theme.Palette
+	uiTheme      *ui.Theme
+	tr           *i18n.Bundle
+	systemDarkFn func() bool
 
 	// Layout & preferences
 	sidebarWidth float32
-	previewWidth float32
 	showSidebar  bool
 	showPreview  bool
-	dualPane     bool
-	rightFocused bool // when dualPane is true, tracks which pane is active
 	viewMode     ViewMode
 	sortField    SortField
 	sortDesc     bool
@@ -148,7 +150,6 @@ type App struct {
 	// Navigation & Tabs
 	tabs      []*Tab
 	activeTab int
-	rightTab  *Tab
 	homeDir   string
 	favorites []favoriteItem
 	cats      []store.Category
@@ -156,19 +157,13 @@ type App struct {
 	// In-app file clipboard
 	clipboard *FileClipboard
 
-	// Preview & Image Inspector state
-	thumbs             *ThumbCache
-	previewPlan        preview.Plan
-	previewURL         string
-	editMode           bool
-	imageZoomWebView   bool
-	dirSummary         string
-	nativeTextBody     string
-	previewAIMeta      store.AIMeta
-	previewHasAI       bool
-	inspectInfo        FileInspectInfo
-	inspectGeneralOpen bool
-	inspectPermsOpen   bool
+	// Shared Preview counters & transient drag-drop state (split trees live per directory Tab)
+	thumbs          *ThumbCache
+	nextPreviewID   uint64
+	wvClock         uint64
+	lastWindowWidth float32
+	lastDropPaneID  uint64
+	lastDropZone    PreviewDropZone
 
 	// Quick-Jump fuzzy search modal state
 	quickOpen     bool
@@ -192,10 +187,15 @@ type App struct {
 	organizeList ui.ListState
 	organizeErr  string
 
-	// v0.2 AI Settings modal state
-	aiSettingsOpen   bool
-	aiCfgDraft       config.AIConfig
-	aiNeverUploadCSV string
+	// Unified Settings modal state (General / Appearance / AI)
+	settingsOpen       bool
+	settingsTab        string
+	settingsLangOpen   bool
+	versionCopiedAt    time.Time
+	aiCfgDraft         config.AIConfig
+	aiNeverUploadCSV   string
+	aiSavedSnapshot    config.AIConfig
+	aiSavedNeverUpload string
 
 	// v0.3 Add Remote Host modal state
 	addHostOpen     bool
@@ -221,8 +221,10 @@ type App struct {
 	windowInteracted  bool
 	deviceMenuOpen    bool
 	openWindowFn      func(hostID provider.HostID, startDir string)
+	onPrefsChanged    func()
 	unsubIndexSync    func()
 	unsubPreviewSaved func()
+	unsubTheme        func()
 
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
 	dirWatcher *index.DirWatcher
@@ -252,42 +254,149 @@ func NewAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string) 
 	}
 	startDir = filepath.Clean(startDir)
 
-	p := theme.ForName(eng.Config.Theme)
+	themeMode := config.NormalizeThemeMode(eng.Config.Theme)
+	p := theme.Resolve(themeMode, true)
+	eng.Preview.SetTheme(p.Name)
 	a := &App{
-		eng:                eng,
-		palette:            p,
-		uiTheme:            theme.MyGoTheme(p),
-		tr:                 i18n.New(eng.Config.Language),
-		sidebarWidth:       224,
-		previewWidth:       400,
-		showSidebar:        true,
-		showPreview:        true,
-		vimMode:            eng.Config.VimMode,
-		showHidden:         eng.Config.ShowHidden,
-		homeDir:            home,
-		chromePlatform:     runtime.GOOS,
-		initialHostID:      hostID,
-		initialDir:         startDir,
-		thumbs:             NewThumbCache(220, nil),
-		inspectGeneralOpen: true,
-		inspectPermsOpen:   true,
+		eng:            eng,
+		themeMode:      themeMode,
+		palette:        p,
+		uiTheme:        theme.MyGoTheme(p),
+		tr:             i18n.New(eng.Config.Language),
+		sidebarWidth:   224,
+		showSidebar:    true,
+		showPreview:    true,
+		vimMode:        eng.Config.VimMode,
+		showHidden:     eng.Config.ShowHidden,
+		homeDir:        home,
+		chromePlatform: runtime.GOOS,
+		initialHostID:  hostID,
+		initialDir:     startDir,
+		settingsTab:    SettingsTabGeneral,
+		thumbs:         NewThumbCache(220, nil),
 	}
 
 	a.favorites = buildFavorites(home)
-	first := &Tab{HostID: hostID, Dir: startDir}
+	first := a.newWorkspaceTab(hostID, startDir)
 	a.tabs = []*Tab{first}
 	a.activeTab = 0
-	a.rightTab = &Tab{HostID: hostID, Dir: startDir}
 
 	a.refreshCategories()
 	a.loadTab(first)
-	a.loadTab(a.rightTab)
 	return a
 }
 
 // SetOpenWindowHandler configures the callback used to open another device in a new OS window.
 func (a *App) SetOpenWindowHandler(fn func(hostID provider.HostID, startDir string)) {
 	a.openWindowFn = fn
+}
+
+// SetOnPrefsChanged configures a callback notified when shared settings (theme/language/AI/device-switch) change.
+func (a *App) SetOnPrefsChanged(fn func()) {
+	a.onPrefsChanged = fn
+}
+
+func (a *App) notifyPrefsChanged() {
+	if a.onPrefsChanged != nil {
+		a.onPrefsChanged()
+	}
+}
+
+// ThemeSourceForMode maps a Sonar theme mode to MyGo's native ThemeSource.
+func ThemeSourceForMode(mode string) mygo.ThemeSource {
+	switch config.NormalizeThemeMode(mode) {
+	case config.ThemeDark:
+		return mygo.ThemeDark
+	case config.ThemeLight:
+		return mygo.ThemeLight
+	default:
+		return mygo.ThemeSystem
+	}
+}
+
+// SetSystemDarkProvider injects a custom OS dark-mode detector (primarily for tests) and refreshes if following system.
+func (a *App) SetSystemDarkProvider(fn func() bool) {
+	a.systemDarkFn = fn
+	a.applyResolvedTheme()
+}
+
+func (a *App) isSystemDark() bool {
+	if a.systemDarkFn != nil {
+		return a.systemDarkFn()
+	}
+	if a.win != nil {
+		return mygo.Theme.IsDark()
+	}
+	return true
+}
+
+// ThemeMode returns the active normalized theme mode ("system" | "dark" | "light").
+func (a *App) ThemeMode() string {
+	return config.NormalizeThemeMode(a.themeMode)
+}
+
+// SetThemeMode switches the theme preference ("system" | "dark" | "light"), persists it, and updates previews.
+func (a *App) SetThemeMode(mode string) {
+	norm := config.NormalizeThemeMode(mode)
+	a.themeMode = norm
+	a.eng.Config.Theme = norm
+	if a.win != nil {
+		mygo.Theme.SetSource(ThemeSourceForMode(norm))
+	}
+	a.applyResolvedTheme()
+	a.saveConfigAsync()
+	a.notifyPrefsChanged()
+}
+
+// RefreshSystemTheme re-resolves the palette when OS appearance changes under "system" mode.
+func (a *App) RefreshSystemTheme() {
+	if a.ThemeMode() == config.ThemeSystem {
+		a.applyResolvedTheme()
+	}
+}
+
+func (a *App) applyResolvedTheme() {
+	resolved := theme.Resolve(a.ThemeMode(), a.isSystemDark())
+	changed := resolved.Name != a.palette.Name || a.uiTheme == nil
+	a.palette = resolved
+	a.uiTheme = theme.MyGoTheme(resolved)
+	a.eng.Preview.SetTheme(resolved.Name)
+	if changed {
+		a.refreshAllPreviewThemes()
+	}
+	if a.win != nil {
+		a.win.Invalidate()
+	}
+}
+
+// SyncFromConfig pulls updated shared preferences (theme, language, AI) into this window.
+func (a *App) SyncFromConfig() {
+	apply := func() {
+		a.themeMode = config.NormalizeThemeMode(a.eng.Config.Theme)
+		a.applyResolvedTheme()
+
+		newTR := i18n.New(a.eng.Config.Language)
+		if newTR.Lang() != a.tr.Lang() {
+			a.tr = newTR
+			for _, tab := range a.tabs {
+				if tab.CategoryID != "" {
+					tab.CategoryLbl = a.categoryDisplayName(tab.CategoryID)
+				}
+			}
+			a.syncPreview()
+		}
+		if a.settingsOpen && !a.isAIDraftDirty() {
+			a.loadAIDraftFromEngine()
+		}
+		if a.win != nil {
+			a.win.Invalidate()
+		}
+	}
+	if a.win != nil {
+		a.win.Update(apply)
+		return
+	}
+	apply()
 }
 
 // SetChromePlatform overrides the platform window-chrome layout ("darwin", "linux", "windows")
@@ -350,7 +459,7 @@ func (a *App) updateWindowTitle() {
 
 func (a *App) currentHostInfo() provider.HostInfo {
 	hostID := provider.LocalHostID
-	if t := a.activePaneTab(); t != nil && t.HostID != "" {
+	if t := a.curTab(); t != nil && t.HostID != "" {
 		hostID = t.HostID
 	}
 	hosts := a.eng.Registry.Hosts()
@@ -402,7 +511,7 @@ func (a *App) IsCleanInitialState() bool {
 	if a.windowInteracted {
 		return false
 	}
-	if len(a.tabs) != 1 || a.dualPane {
+	if len(a.tabs) != 1 {
 		return false
 	}
 	t := a.curTab()
@@ -433,6 +542,7 @@ func (a *App) DeviceSwitchMode() string {
 func (a *App) SetDeviceSwitchMode(mode string) {
 	a.eng.Config.DeviceSwitchMode = config.NormalizeDeviceSwitchMode(mode)
 	a.saveConfigAsync()
+	a.notifyPrefsChanged()
 }
 
 func (a *App) shouldOpenDeviceInNewWindow() bool {
@@ -458,7 +568,7 @@ func (a *App) SelectDevice(hostID provider.HostID, targetDir string) {
 	}
 	targetDir = filepath.Clean(targetDir)
 
-	t := a.activePaneTab()
+	t := a.curTab()
 	if t != nil && t.HostID == hostID && t.CategoryID == "" {
 		return
 	}
@@ -479,11 +589,6 @@ func (a *App) SelectDevice(hostID provider.HostID, targetDir string) {
 		t.BackStack = nil
 		t.ForwardStack = nil
 		a.loadDirInternal(t, hostID, targetDir, "")
-		if !a.dualPane && a.rightTab != nil {
-			a.rightTab.BackStack = nil
-			a.rightTab.ForwardStack = nil
-			a.loadDirInternal(a.rightTab, hostID, targetDir, "")
-		}
 		a.windowInteracted = false
 	} else {
 		a.navigateTo(t, hostID, targetDir, "")
@@ -518,11 +623,9 @@ func (a *App) SetLanguage(lang string) {
 			tab.CategoryLbl = a.categoryDisplayName(tab.CategoryID)
 		}
 	}
-	if a.rightTab != nil && a.rightTab.CategoryID != "" {
-		a.rightTab.CategoryLbl = a.categoryDisplayName(a.rightTab.CategoryID)
-	}
 	a.statusNote = a.t("note.lang_switched")
 	a.saveConfigAsync()
+	a.notifyPrefsChanged()
 	a.syncPreview()
 }
 
@@ -534,8 +637,7 @@ func (a *App) saveConfigAsync() {
 	if !a.persistCfg {
 		return
 	}
-	a.eng.Config.Theme = a.palette.Name
-	a.eng.Config.Language = a.tr.Lang()
+	a.eng.Config.Theme = a.ThemeMode()
 	a.eng.Config.DeviceSwitchMode = a.DeviceSwitchMode()
 	a.eng.Config.VimMode = a.vimMode
 	a.eng.Config.ShowHidden = a.showHidden
@@ -545,17 +647,11 @@ func (a *App) saveConfigAsync() {
 	}()
 }
 
-// AttachWindow binds the live MyGo Window and initializes the reusable embedded preview WebView.
+// AttachWindow binds the live MyGo Window and initializes watchers and preview WebViews.
 func (a *App) AttachWindow(win *mygo.Window) {
 	a.win = win
 	if win == nil {
 		return
-	}
-	wv, err := win.NewWebView(mygo.WebViewOptions{
-		BackgroundColor: a.palette.CanvasHex,
-	})
-	if err == nil {
-		a.wv = wv
 	}
 	a.thumbs.SetOnReady(func() {
 		if a.win != nil {
@@ -594,6 +690,18 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			a.win.Update(func() {
 				a.statusNote = a.tf("note.saved", filepath.Base(path))
 				a.reloadVisibleTabs()
+			})
+		}
+	})
+	if a.unsubTheme != nil {
+		a.unsubTheme()
+	}
+	mygo.Theme.SetSource(ThemeSourceForMode(a.themeMode))
+	a.applyResolvedTheme()
+	a.unsubTheme = mygo.Theme.OnUpdated(func() {
+		if a.win != nil {
+			a.win.Update(func() {
+				a.RefreshSystemTheme()
 			})
 		}
 	})
@@ -636,10 +744,15 @@ func (a *App) Close() {
 		a.unsubPreviewSaved()
 		a.unsubPreviewSaved = nil
 	}
+	if a.unsubTheme != nil {
+		a.unsubTheme()
+		a.unsubTheme = nil
+	}
 	if a.dirWatcher != nil {
 		_ = a.dirWatcher.Close()
 		a.dirWatcher = nil
 	}
+	a.destroyAllPreviewWebViews()
 	a.win = nil
 }
 
@@ -655,34 +768,18 @@ func (a *App) curTab() *Tab {
 	return a.tabs[a.activeTab]
 }
 
-// activePaneTab returns whichever pane currently has focus (left active tab or right split pane).
-func (a *App) activePaneTab() *Tab {
-	if a.dualPane && a.rightFocused && a.rightTab != nil {
-		return a.rightTab
-	}
-	return a.curTab()
-}
-
 func (a *App) reloadVisibleTabs() {
 	a.refreshTabPreserveSelection(a.curTab())
-	if a.dualPane && a.rightTab != nil {
-		a.refreshTabPreserveSelection(a.rightTab)
-	}
 }
 
 // refreshLiveLocalTabs auto-refreshes visible local directories on real-time fsnotify index updates
 // without disturbing the user's current selection or active path input.
 func (a *App) refreshLiveLocalTabs() {
-	refreshIfLocal := func(t *Tab) {
-		if t == nil || t.HostID != provider.LocalHostID || t.CategoryID != "" {
-			return
-		}
-		a.refreshTabPreserveSelection(t)
+	t := a.curTab()
+	if t == nil || t.HostID != provider.LocalHostID || t.CategoryID != "" {
+		return
 	}
-	refreshIfLocal(a.curTab())
-	if a.dualPane {
-		refreshIfLocal(a.rightTab)
-	}
+	a.refreshTabPreserveSelection(t)
 }
 
 func (a *App) refreshDirsIfVisible(dirs []string) {
@@ -690,14 +787,9 @@ func (a *App) refreshDirsIfVisible(dirs []string) {
 	for _, d := range dirs {
 		dirty[filepath.Clean(d)] = true
 	}
-	check := func(t *Tab) {
-		if t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" && dirty[filepath.Clean(t.Dir)] {
-			a.refreshTabPreserveSelection(t)
-		}
-	}
-	check(a.curTab())
-	if a.dualPane {
-		check(a.rightTab)
+	t := a.curTab()
+	if t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" && dirty[filepath.Clean(t.Dir)] {
+		a.refreshTabPreserveSelection(t)
 	}
 }
 
@@ -708,9 +800,6 @@ func (a *App) syncActiveDirWatches() {
 	var dirs []string
 	if t := a.curTab(); t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" && t.Dir != "" {
 		dirs = append(dirs, t.Dir)
-	}
-	if a.dualPane && a.rightTab != nil && a.rightTab.HostID == provider.LocalHostID && a.rightTab.CategoryID == "" && a.rightTab.Dir != "" {
-		dirs = append(dirs, a.rightTab.Dir)
 	}
 	a.dirWatcher.SetDirs(dirs...)
 }
@@ -744,7 +833,7 @@ func (a *App) refreshTabPreserveSelection(t *Tab) {
 			}
 		}
 	}
-	if t == a.activePaneTab() {
+	if t == a.curTab() {
 		a.syncPreview()
 	}
 }
@@ -805,7 +894,7 @@ func (a *App) loadTab(t *Tab) {
 	}
 	t.Entries = entries
 	a.applyFilterAndSort(t)
-	if t == a.activePaneTab() {
+	if t == a.curTab() {
 		a.syncPreview()
 	}
 }
@@ -865,9 +954,6 @@ func (a *App) toggleSort(field SortField) {
 		a.sortDesc = field == SortModified || field == SortSize // newest/largest first by default
 	}
 	a.applyFilterAndSort(a.curTab())
-	if a.dualPane && a.rightTab != nil {
-		a.applyFilterAndSort(a.rightTab)
-	}
 }
 
 func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile string) {
@@ -908,7 +994,7 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	}
 	a.eng.Search.RecordVisit(context.Background(), hostID, t.Dir)
 	a.syncActiveDirWatches()
-	if t == a.activePaneTab() {
+	if t == a.curTab() {
 		a.syncPreview()
 	}
 }
@@ -1029,88 +1115,11 @@ func (a *App) selectedEntry(t *Tab) (provider.Entry, bool) {
 	return t.Filtered[t.SelectedIdx], true
 }
 
-func (a *App) syncPreview() {
-	if !a.showPreview {
-		return
-	}
-	ent, ok := a.selectedEntry(a.activePaneTab())
-	if !ok {
-		a.previewPlan = preview.Plan{Kind: preview.KindNative}
-		a.editMode = false
-		a.dirSummary = ""
-		a.nativeTextBody = ""
-		return
-	}
-	if ent.IsDir {
-		a.previewPlan = preview.Plan{Kind: preview.KindNative, Entry: ent}
-		a.editMode = false
-		a.nativeTextBody = ""
-		if p, ok := a.eng.Registry.Get(ent.HostID); ok {
-			if sub, err := p.ListDir(context.Background(), ent.Path); err == nil {
-				a.dirSummary = a.tf("preview.dir_items", len(sub))
-			} else {
-				a.dirSummary = a.t("preview.dir_inspect_err")
-			}
-		}
-		return
-	}
-
-	if p, ok := a.eng.Registry.Get(ent.HostID); ok {
-		if full, err := p.Stat(context.Background(), ent.Path); err == nil {
-			ent = full
-		}
-	}
-	plan := a.eng.Preview.Resolve(ent)
-	a.previewPlan = plan
-	a.editMode = false
-	a.imageZoomWebView = false
-	a.nativeTextBody = ""
-	a.loadPreviewAIMeta(ent)
-	a.loadFileInspectInfo(ent)
-	if (plan.Kind == preview.KindWebView || plan.Kind == preview.KindCLI) && a.wv != nil && plan.URL != a.previewURL {
-		a.previewURL = plan.URL
-		_ = a.wv.Page().LoadURL(plan.URL)
-	} else if a.wv == nil && (strings.HasPrefix(ent.MimeType, "text/") || ent.MimeType == "application/json") {
-		if p, ok := a.eng.Registry.Get(ent.HostID); ok {
-			if rc, _, err := p.OpenRead(context.Background(), ent.Path, provider.ReadRange{Length: 8192}); err == nil {
-				buf := make([]byte, 8192)
-				n, _ := rc.Read(buf)
-				rc.Close()
-				a.nativeTextBody = string(buf[:n])
-			}
-		}
-	}
-}
-
-func (a *App) setEditMode(enabled bool) {
-	if !a.previewPlan.Editable {
-		return
-	}
-	a.markWindowInteracted()
-	a.editMode = enabled
-	a.eng.Preview.SetEditEnabledForToken(a.previewPlan.Token, enabled)
-	if a.wv != nil {
-		flag := "false"
-		if enabled {
-			flag = "true"
-		}
-		_, _ = a.wv.Page().Eval("window.sonarSetEditMode && window.sonarSetEditMode(" + flag + ")")
-	}
-}
-
 func (a *App) toggleTheme() {
 	if a.palette.Dark {
-		a.palette = theme.Light
+		a.SetThemeMode(config.ThemeLight)
 	} else {
-		a.palette = theme.Dark
-	}
-	a.uiTheme = theme.MyGoTheme(a.palette)
-	a.eng.Preview.SetTheme(a.palette.Name)
-	a.saveConfigAsync()
-	if a.wv != nil {
-		_ = a.wv.SetBackgroundColor(a.palette.CanvasHex)
-		a.previewURL = ""
-		a.syncPreview()
+		a.SetThemeMode(config.ThemeDark)
 	}
 }
 
@@ -1130,7 +1139,7 @@ func (a *App) activateQuickHit(hit search.Hit) {
 		targetDir = filepath.Dir(hit.Path)
 		selectPath = hit.Path
 	}
-	a.navigateTo(a.activePaneTab(), hit.HostID, targetDir, selectPath)
+	a.navigateTo(a.curTab(), hit.HostID, targetDir, selectPath)
 	a.eng.Search.RecordVisit(context.Background(), hit.HostID, hit.Path)
 }
 
@@ -1153,10 +1162,9 @@ func (a *App) openInNewTab(ent provider.Entry) {
 		dir = filepath.Dir(ent.Path)
 		sel = ent.Path
 	}
-	nt := &Tab{HostID: ent.HostID, Dir: dir}
+	nt := a.newWorkspaceTab(ent.HostID, dir)
 	a.tabs = append(a.tabs, nt)
 	a.activeTab = len(a.tabs) - 1
-	a.rightFocused = false
 	a.loadDirInternal(nt, ent.HostID, dir, sel)
 }
 
@@ -1322,9 +1330,6 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 			return
 		}
 		a.curTab().clearSelection()
-		if a.rightTab != nil {
-			a.rightTab.clearSelection()
-		}
 		a.statusNote = a.tf("note.drop_moved", moved, filepath.Base(cleanDst))
 		a.reloadVisibleTabs()
 		return
@@ -1489,6 +1494,7 @@ func (a *App) trashSelected(t *Tab) {
 		return
 	}
 	t.clearSelection()
+	a.syncPreviewTabsOnTrash(ents[0].HostID, paths)
 	if n == 1 {
 		a.statusNote = a.tf("note.trashed_one", ents[0].Name)
 	} else {
@@ -1519,21 +1525,24 @@ func uniqueTargetPath(dir, name string) string {
 
 // View builds the full MyGo Native UI frame.
 func (a *App) View(c *ui.Context) {
+	if w, _ := c.Size(); w > 0 {
+		a.lastWindowWidth = w
+	}
 	c.SetTheme(a.uiTheme)
 	c.SetMenuPresentation(ui.PopoverMenus)
 	a.handleShortcuts(c)
 
 	p := a.palette
 	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
-		// Main 3-pane body
+		// Main body: Sidebar + Unified Workspace (Top Tab Bar spanning File Pane & Preview Area)
 		ui.Box(c).Grow(1).FillWidth().Children(func() {
 			if a.showSidebar {
 				ui.Split(c, &a.sidebarWidth,
 					func() { a.viewSidebar(c) },
-					func() { a.viewCenterAndPreview(c) },
+					func() { a.viewWorkspace(c) },
 				).Fill().SplitLimits(ui.SplitLimits{FirstMin: 180, FirstMax: 320}).SplitReset(224)
 			} else {
-				a.viewCenterAndPreview(c)
+				a.viewWorkspace(c)
 			}
 		})
 
@@ -1562,11 +1571,14 @@ func (a *App) View(c *ui.Context) {
 		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
 	}
 
-	// AI Settings Modal (v0.2)
-	if a.aiSettingsOpen {
-		ui.Modal(c, &a.aiSettingsOpen, func() {
-			a.viewAISettingsModal(c)
+	// Unified Settings Modal (General / Appearance / AI)
+	if a.settingsOpen {
+		m := ui.Modal(c, &a.settingsOpen, func() {
+			a.viewSettingsModal(c)
 		}).Padding(0).Radius(12).Background(p.BgElevated).Border(1, p.BorderDefault).Clip()
+		if m.Dismissed() {
+			a.onSettingsModalClosed()
+		}
 	}
 
 	// Add Remote Host Modal (v0.3)
@@ -1599,12 +1611,15 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if a.organizeOpen || a.aiSettingsOpen || a.addHostOpen || a.shortcutsOpen {
+	if c.Shortcut(ui.Cmd, ui.KeyComma) {
+		if a.settingsOpen {
+			a.CloseSettingsModal()
+		} else if !a.organizeOpen && !a.addHostOpen && !a.shortcutsOpen {
+			a.OpenSettingsModal(SettingsTabGeneral)
+		}
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyComma) {
-		a.deviceMenuOpen = false
-		a.openAISettingsModal()
+	if a.organizeOpen || a.settingsOpen || a.addHostOpen || a.shortcutsOpen {
 		return
 	}
 	if a.deviceMenuOpen {
@@ -1612,10 +1627,10 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyL) {
 		a.quickOpen = false
-		a.startPathEdit(a.activePaneTab())
+		a.startPathEdit(a.curTab())
 		return
 	}
-	if at := a.activePaneTab(); at != nil && at.PathEditing {
+	if at := a.curTab(); at != nil && at.PathEditing {
 		if c.Shortcut(0, ui.KeyEscape) {
 			a.cancelPathEdit(at)
 			return
@@ -1642,13 +1657,10 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			a.syncPreview()
 		}
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyBackslash) {
-		a.markWindowInteracted()
-		a.dualPane = !a.dualPane
-		if !a.dualPane {
-			a.rightFocused = false
-		}
-		a.syncActiveDirWatches()
+	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBackslash) {
+		a.splitPreviewTab(0, 0, SplitVertical)
+	} else if c.Shortcut(ui.Cmd, ui.KeyBackslash) {
+		a.splitPreviewTab(0, 0, SplitHorizontal)
 	}
 	if c.Shortcut(ui.Cmd, ui.Key1) {
 		a.markWindowInteracted()
@@ -1660,20 +1672,15 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyT) {
 		a.markWindowInteracted()
-		t := &Tab{HostID: a.curTab().HostID, Dir: a.curTab().Dir}
+		t := a.newWorkspaceTab(a.curTab().HostID, a.curTab().Dir)
 		a.tabs = append(a.tabs, t)
 		a.activeTab = len(a.tabs) - 1
-		a.rightFocused = false
 		a.loadTab(t)
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyW) && len(a.tabs) > 1 {
-		a.markWindowInteracted()
-		a.tabs = append(a.tabs[:a.activeTab], a.tabs[a.activeTab+1:]...)
-		if a.activeTab >= len(a.tabs) {
-			a.activeTab = len(a.tabs) - 1
-		}
-		a.syncActiveDirWatches()
-		a.syncPreview()
+	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyW) {
+		a.closeActivePreviewTab()
+	} else if c.Shortcut(ui.Cmd, ui.KeyW) && len(a.tabs) > 1 {
+		a.closeWorkspaceTab(a.activeTab)
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyZ) {
 		a.markWindowInteracted()
@@ -1685,9 +1692,6 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyPeriod) {
 		a.showHidden = !a.showHidden
 		a.applyFilterAndSort(a.curTab())
-		if a.dualPane && a.rightTab != nil {
-			a.applyFilterAndSort(a.rightTab)
-		}
 		a.saveConfigAsync()
 	}
 
@@ -1728,7 +1732,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 
-	t := a.activePaneTab()
+	t := a.curTab()
 
 	// History Back / Forward
 	if c.Shortcut(ui.Cmd, ui.KeyBracketLeft) || c.Shortcut(0, ui.KeyBack) {

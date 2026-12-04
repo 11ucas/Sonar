@@ -81,6 +81,8 @@ func runGUI() {
 	}
 	defer eng.Close()
 
+	mygo.Theme.SetSource(mainwin.ThemeSourceForMode(cfg.Theme))
+
 	startDir := engine.DefaultStartDir()
 	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
 		if st, err := os.Stat(os.Args[1]); err == nil && st.IsDir() {
@@ -100,6 +102,16 @@ func runGUI() {
 		winApp.EnableConfigPersistence()
 		winApp.SetOpenWindowHandler(func(h provider.HostID, targetDir string) {
 			go openWindow(h, targetDir)
+		})
+		winApp.SetOnPrefsChanged(func() {
+			winMu.Lock()
+			peers := append([]*mainwin.App(nil), openApps...)
+			winMu.Unlock()
+			for _, peer := range peers {
+				if peer != winApp {
+					peer.SyncFromConfig()
+				}
+			}
 		})
 
 		winOpts := mygo.WindowOptions{

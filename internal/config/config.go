@@ -32,6 +32,23 @@ type AIConfig struct {
 	MaxConcurrentJobs int      `toml:"max_concurrent_jobs"` // default 2
 }
 
+// Theme display modes.
+const (
+	ThemeSystem = "system" // Follow the operating system's light/dark appearance
+	ThemeDark   = "dark"   // Always use dark monochrome theme
+	ThemeLight  = "light"  // Always use light monochrome theme
+)
+
+// NormalizeThemeMode returns a valid theme mode, defaulting to ThemeSystem.
+func NormalizeThemeMode(mode string) string {
+	switch mode {
+	case ThemeDark, ThemeLight, ThemeSystem:
+		return mode
+	default:
+		return ThemeSystem
+	}
+}
+
 // Device switching behavior modes when selecting another device in the top-left selector.
 const (
 	DeviceSwitchAuto          = "auto"           // Current window if untouched at initial root; otherwise new window
@@ -51,7 +68,7 @@ func NormalizeDeviceSwitchMode(mode string) string {
 
 // Config holds user-configurable runtime settings for Sonar.
 type Config struct {
-	Theme            string             `toml:"theme"`              // "dark" | "light"
+	Theme            string             `toml:"theme"`              // "system" | "dark" | "light"
 	Language         string             `toml:"language"`           // "auto" | "en" | "zh-CN"
 	DeviceSwitchMode string             `toml:"device_switch_mode"` // "auto" | "current_window" | "new_window"
 	VimMode          bool               `toml:"vim_mode"`
@@ -83,7 +100,7 @@ func Default() *Config {
 		shortcut = "Cmd+Shift+F"
 	}
 	return &Config{
-		Theme:            "dark",
+		Theme:            ThemeSystem,
 		Language:         "auto",
 		DeviceSwitchMode: DeviceSwitchAuto,
 		VimMode:          false,
@@ -188,6 +205,7 @@ func Load() (*Config, error) {
 	if cfg.AI.PrivacyMode == "" {
 		cfg.AI.PrivacyMode = "local_only"
 	}
+	cfg.Theme = NormalizeThemeMode(cfg.Theme)
 	cfg.DeviceSwitchMode = NormalizeDeviceSwitchMode(cfg.DeviceSwitchMode)
 	return cfg, nil
 }

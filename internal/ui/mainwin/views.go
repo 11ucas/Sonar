@@ -6,16 +6,14 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
 )
 
 func (a *App) viewSidebar(c *ui.Context) {
 	p := a.palette
-	t := a.activePaneTab()
+	t := a.curTab()
 
 	ui.Column(c).Fill().Background(p.BgSidebar).Children(func() {
 		// Top window chrome band (42px, aligned with workspace tab bar & preview header)
@@ -66,7 +64,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 						ui.Icon(c, theme.IconSettings).Size(12, 12).TextColor(a.palette.TextMuted)
 					})
 					if btn.Clicked() {
-						a.openAISettingsModal()
+						a.OpenSettingsModal(SettingsTabAI)
 					}
 				})
 				for _, cat := range a.cats {
@@ -124,6 +122,29 @@ func (a *App) viewSidebar(c *ui.Context) {
 					}
 				}
 			})
+		})
+
+		// Bottom-pinned Settings button (matches menu-item width, centered icon + label)
+		ui.Box(c).FillWidth().Padding(8, 8, 10, 8).
+			BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
+			btn := ui.Row(c).FillWidth().Height(32).PaddingX(8).Gap(7).
+				AlignItems(ui.Center).Justify(ui.Center).Radius(6).
+				Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.settings_tip"))
+			fg := p.TextSecondary
+			if a.settingsOpen {
+				btn.Background(p.BgActive)
+				fg = p.TextPrimary
+			} else if btn.Hovered() {
+				btn.Background(p.BgHover)
+				fg = p.TextPrimary
+			}
+			btn.Children(func() {
+				ui.Icon(c, theme.IconSettings).Size(15, 15).TextColor(fg)
+				ui.Text(c, a.t("sidebar.settings")).FontSize(13).FontWeight(500).TextColor(fg).SingleLine()
+			})
+			if btn.Clicked() {
+				a.OpenSettingsModal(SettingsTabGeneral)
+			}
 		})
 	})
 }
@@ -433,27 +454,19 @@ func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label 
 	})
 }
 
-func (a *App) viewCenterAndPreview(c *ui.Context) {
-	if a.showPreview {
-		ui.Split(c, &a.previewWidth,
-			func() { a.viewWorkspace(c) },
-			func() { a.viewPreviewPane(c) },
-		).Fill().SplitSecond().SplitLimits(ui.SplitLimits{FirstMin: 320, SecondMin: 280, SecondMax: 720}).SplitReset(400)
-	} else {
-		a.viewWorkspace(c)
-	}
-}
-
 func (a *App) viewWorkspace(c *ui.Context) {
 	p := a.palette
+	t := a.curTab()
+	a.ensureTabPreviewTree(t)
+
 	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
-		// Top Tab Bar + View Controls (42px tall, vertically centered with window controls)
+		// Top Tab Bar + View Controls (42px tall, spans full width above File Pane + Preview Area)
 		wsPadLeft := float32(10)
 		wsPadRight := float32(10)
 		if !a.showSidebar && a.isMacChrome() {
 			wsPadLeft = 0
 		}
-		if !a.showPreview && !a.isMacChrome() {
+		if !a.isMacChrome() {
 			wsPadRight = 8
 		}
 		ui.Row(c).FillWidth().Height(42).Padding(0, wsPadRight, 0, wsPadLeft).AlignItems(ui.Center).Gap(6).
@@ -485,32 +498,19 @@ func (a *App) viewWorkspace(c *ui.Context) {
 							ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(p.TextMuted)
 						})
 						if closeBtn.Clicked() {
-							a.markWindowInteracted()
-							a.tabs = append(a.tabs[:idx], a.tabs[idx+1:]...)
-							if a.activeTab >= len(a.tabs) {
-								a.activeTab = len(a.tabs) - 1
-							}
-							a.syncActiveDirWatches()
-							a.syncPreview()
+							a.closeWorkspaceTab(idx)
 						}
 					}
 				})
 				if el.Clicked() {
-					if a.activeTab != idx || a.rightFocused {
-						a.markWindowInteracted()
-					}
-					a.activeTab = idx
-					a.rightFocused = false
-					a.syncActiveDirWatches()
-					a.syncPreview()
+					a.switchWorkspaceTab(idx)
 				}
 			}
 			if a.iconBtn(c, theme.IconPlus, a.t("toolbar.new_tab")).Clicked() {
 				a.markWindowInteracted()
-				nt := &Tab{HostID: a.curTab().HostID, Dir: a.curTab().Dir}
+				nt := a.newWorkspaceTab(a.curTab().HostID, a.curTab().Dir)
 				a.tabs = append(a.tabs, nt)
 				a.activeTab = len(a.tabs) - 1
-				a.rightFocused = false
 				a.loadTab(nt)
 			}
 			ui.Box(c).Grow(1).FillHeight().DragWindow()
@@ -527,27 +527,9 @@ func (a *App) viewWorkspace(c *ui.Context) {
 				}
 			})
 
-			if a.pillToggle(c, a.t("toolbar.split"), a.dualPane).Clicked() {
-				a.markWindowInteracted()
-				a.dualPane = !a.dualPane
-				if !a.dualPane {
-					a.rightFocused = false
-				}
-				a.syncActiveDirWatches()
-			}
 			if a.pillToggle(c, a.t("toolbar.vim"), a.vimMode).Clicked() {
 				a.vimMode = !a.vimMode
 				a.saveConfigAsync()
-			}
-			themeLabel := a.t("toolbar.theme_light")
-			if !a.palette.Dark {
-				themeLabel = a.t("toolbar.theme_dark")
-			}
-			if a.pillToggle(c, themeLabel, false).Clicked() {
-				a.toggleTheme()
-			}
-			if a.pillToggle(c, a.t("toolbar.lang_pill"), false).Tooltip(a.t("toolbar.lang_tip")).Clicked() {
-				a.toggleLanguage()
 			}
 			if a.iconBtn(c, theme.IconPreview, a.t("toolbar.toggle_preview")).Clicked() {
 				a.markWindowInteracted()
@@ -556,38 +538,27 @@ func (a *App) viewWorkspace(c *ui.Context) {
 					a.syncPreview()
 				}
 			}
-			if !a.showPreview && !a.isMacChrome() {
+			if !a.isMacChrome() {
 				a.viewWinLinuxControls(c)
 			}
 		})
 
-		// File Pane(s): single or optional dual-pane split
-		if a.dualPane {
-			ui.Row(c).Grow(1).FillWidth().Children(func() {
-				ui.Box(c).Grow(1).FillHeight().BorderWidth(0, 1, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-					a.viewFilePane(c, a.curTab(), false)
-				})
-				ui.Box(c).Grow(1).FillHeight().Children(func() {
-					a.viewFilePane(c, a.rightTab, true)
-				})
-			})
-		} else {
-			ui.Box(c).Grow(1).FillWidth().Children(func() {
-				a.viewFilePane(c, a.curTab(), false)
-			})
-		}
+		// Active Directory Tab Body: File Pane + per-Tab Preview Area
+		ui.Box(c).Grow(1).FillWidth().Children(func() {
+			if a.showPreview {
+				ui.Split(c, &t.PreviewWidth,
+					func() { a.viewFilePane(c, t) },
+					func() { a.viewPreviewArea(c, t) },
+				).Fill().SplitSecond().SplitLimits(ui.SplitLimits{FirstMin: 280, SecondMin: 240}).SplitReset(defaultPreviewWidth)
+			} else {
+				a.viewFilePane(c, t)
+			}
+		})
 	})
 }
 
-func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
+func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 	p := a.palette
-	isFocusedPane := (!a.dualPane && !isRightPane) || (a.dualPane && a.rightFocused == isRightPane)
-
-	focusPane := func() {
-		if a.dualPane {
-			a.rightFocused = isRightPane
-		}
-	}
 
 	paneCol := ui.Column(c).Fill().Padding(10, 14, 0, 14).Gap(8)
 	if t.CategoryID == "" {
@@ -598,11 +569,9 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 			paneCol.Border(1, p.AccentInfo)
 		}
 		if payload, ok := ui.Drop[DragPayload](paneCol); ok {
-			focusPane()
 			a.handleDropToDir(payload, t.HostID, t.Dir)
 		}
 		if extFiles := paneCol.DroppedFiles(); len(extFiles) > 0 {
-			focusPane()
 			a.handleExternalOSDrop(t, extFiles)
 		}
 	}
@@ -610,11 +579,9 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 		// Back / Forward + Breadcrumb (click empty area, active segment, or ⌘L to edit path directly) + Quick Actions
 		ui.Row(c).FillWidth().Height(28).AlignItems(ui.Center).Gap(4).Children(func() {
 			if a.navArrowBtn(c, theme.IconBack, a.t("pane.back"), len(t.BackStack) > 0).Clicked() {
-				focusPane()
 				a.goBack(t)
 			}
 			if a.navArrowBtn(c, theme.IconForward, a.t("pane.forward"), len(t.ForwardStack) > 0).Clicked() {
-				focusPane()
 				a.goForward(t)
 			}
 
@@ -634,7 +601,6 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 						t.PathFocusReq = false
 					}
 					if inp.Submitted() {
-						focusPane()
 						a.submitPathInput(t)
 					} else if inp.FocusLeft() {
 						a.cancelPathEdit(t)
@@ -643,7 +609,6 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 						ui.Text(c, "↵").FontSize(11).TextColor(p.TextPrimary)
 					})
 					if goBtn.Clicked() {
-						focusPane()
 						a.submitPathInput(t)
 					}
 				})
@@ -673,12 +638,10 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 								btn.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 							}
 							if payload, ok := ui.Drop[DragPayload](btn); ok {
-								focusPane()
 								a.handleDropToDir(payload, t.HostID, seg.path)
 							}
 						}
 						if btn.Clicked() {
-							focusPane()
 							if isLast {
 								a.startPathEdit(t)
 							} else {
@@ -690,18 +653,15 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 				// Clickable blank strip to enter direct path input (like Finder/Explorer address bar)
 				editStrip := ui.Box(c).Grow(1).Height(26).Cursor(ui.CursorText).Tooltip(a.t("pane.click_edit_strip"))
 				if editStrip.Clicked() {
-					focusPane()
 					a.startPathEdit(t)
 				}
 			}
 
 			if t.CategoryID == "" {
 				if a.iconBtn(c, theme.IconSparkles, a.t("pane.organize_ai")).Clicked() {
-					focusPane()
 					a.openOrganizeModal(t)
 				}
 				if a.iconBtn(c, theme.IconFolderPlus, a.t("pane.new_folder_tip")).Clicked() {
-					focusPane()
 					a.openNewFolderDialog(t)
 				}
 				if a.iconBtn(c, theme.IconTerminal, a.t("pane.open_terminal_dir")).Clicked() {
@@ -711,12 +671,8 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 		})
 
 		// Inline filter / quick-jump trigger input
-		borderCol := p.BorderDefault
-		if a.dualPane && isFocusedPane {
-			borderCol = p.BorderStrong
-		}
 		ui.Row(c).FillWidth().Height(34).PaddingX(10).AlignItems(ui.Center).Gap(8).
-			Background(p.BgInput).Border(1, borderCol).Radius(7).Children(func() {
+			Background(p.BgInput).Border(1, p.BorderDefault).Radius(7).Children(func() {
 			ui.Icon(c, theme.IconSearch).Size(14, 14).TextColor(p.TextMuted)
 			prev := t.FilterText
 			inp := ui.TextInput(c, &t.FilterText).Grow(1).
@@ -724,7 +680,6 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 				Placeholder(a.t("pane.filter_placeholder"))
 			if t.FilterText != prev {
 				a.markWindowInteracted()
-				focusPane()
 				a.applyFilterAndSort(t)
 				a.syncPreview()
 			}
@@ -734,7 +689,6 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 			})
 			if kbd.Clicked() {
 				a.markWindowInteracted()
-				focusPane()
 				a.quickOpen = true
 				a.quickSelected = 0
 				a.runQuickSearch()
@@ -758,27 +712,22 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 		}
 
 		if a.viewMode == ViewGrid {
-			a.viewGridEntries(c, t, focusPane)
+			a.viewGridEntries(c, t)
 			return
 		}
 
 		// List view: clickable sort headers + virtual list
-		compactCols := a.dualPane
 		ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			if a.sortHeaderBtn(c, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Clicked() {
 				a.toggleSort(SortName)
 			}
-			if !compactCols {
-				ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(74)
-			}
+			ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(74)
 			if a.sortHeaderBtn(c, a.t("pane.col_size"), SortSize, ui.End).Width(64).Clicked() {
 				a.toggleSort(SortSize)
 			}
-			if !compactCols {
-				if a.sortHeaderBtn(c, a.t("pane.col_modified"), SortModified, ui.End).Width(78).Clicked() {
-					a.toggleSort(SortModified)
-				}
+			if a.sortHeaderBtn(c, a.t("pane.col_modified"), SortModified, ui.End).Width(78).Clicked() {
+				a.toggleSort(SortModified)
 			}
 		})
 
@@ -826,29 +775,24 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 				}
 				ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
 
-				if !compactCols {
-					tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
-					tagBox.Children(func() {
-						if tag := entryTag(ent); tag != "" {
-							ui.Box(c).Padding(1, 6).Radius(99).Border(1, p.BorderDefault).Children(func() {
-								ui.Text(c, "#"+tag).FontSize(10.5).TextColor(p.TextSecondary)
-							})
-						}
-					})
-				}
+				tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
+				tagBox.Children(func() {
+					if tag := entryTag(ent); tag != "" {
+						ui.Box(c).Padding(1, 6).Radius(99).Border(1, p.BorderDefault).Children(func() {
+							ui.Text(c, "#"+tag).FontSize(10.5).TextColor(p.TextSecondary)
+						})
+					}
+				})
 
 				sizeTxt := "--"
 				if !ent.IsDir {
 					sizeTxt = formatSize(ent.Size)
 				}
 				ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
-				if !compactCols {
-					ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
-				}
+				ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
 			})
 			row.ContextMenu(func(m *ui.Menu) {
 				a.markWindowInteracted()
-				focusPane()
 				if !t.isPathSelected(ent.Path, i) {
 					t.clearSelection()
 					t.SelectedIdx = i
@@ -858,19 +802,17 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 				a.buildEntryContextMenu(c, m, t, ent)
 			})
 			if row.DoubleClicked() {
-				focusPane()
 				t.clearSelection()
 				t.SelectedIdx = i
 				a.openEntry(t, ent)
 			} else if row.Clicked() {
-				focusPane()
 				a.handleRowClick(t, i, row.ClickModifiers())
 			}
 		}).Grow(1).FillWidth()
 	})
 }
 
-func (a *App) viewGridEntries(c *ui.Context, t *Tab, focusPane func()) {
+func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 	p := a.palette
 	syncLoad := a.win == nil
 	ui.GridView(c, &t.GridState, len(t.Filtered), 152, 138, func(i int) {
@@ -932,7 +874,6 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, focusPane func()) {
 		})
 		card.ContextMenu(func(m *ui.Menu) {
 			a.markWindowInteracted()
-			focusPane()
 			if !t.isPathSelected(ent.Path, i) {
 				t.clearSelection()
 				t.SelectedIdx = i
@@ -942,12 +883,10 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, focusPane func()) {
 			a.buildEntryContextMenu(c, m, t, ent)
 		})
 		if card.DoubleClicked() {
-			focusPane()
 			t.clearSelection()
 			t.SelectedIdx = i
 			a.openEntry(t, ent)
 		} else if card.Clicked() {
-			focusPane()
 			a.handleRowClick(t, i, card.ClickModifiers())
 		}
 	}).Grow(1).FillWidth().Gap(10).PaddingY(6)
@@ -970,140 +909,6 @@ func (a *App) sortHeaderBtn(c *ui.Context, label string, field SortField, align 
 	})
 }
 
-func (a *App) viewPreviewPane(c *ui.Context) {
-	p := a.palette
-	plan := a.previewPlan
-	ent := plan.Entry
-
-	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
-		// Top Preview Header (42px tall, aligned with workspace tab bar & window controls)
-		pvPadRight := float32(14)
-		if !a.isMacChrome() {
-			pvPadRight = 8
-		}
-		ui.Row(c).FillWidth().Height(42).Padding(0, pvPadRight, 0, 14).AlignItems(ui.Center).Gap(8).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-			title := a.t("preview.title")
-			if ent.Name != "" {
-				title = ent.Name
-			}
-			ui.Row(c).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).DragWindow().Children(func() {
-				ui.Text(c, title).FontSize(13).FontWeight(500).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
-			})
-			if plan.PluginName != "" {
-				ui.Box(c).Padding(2, 7).Radius(5).Border(1, p.BorderDefault).Children(func() {
-					ui.Text(c, plan.PluginName).FontSize(11).TextColor(p.TextSecondary)
-				})
-			}
-			if !a.isMacChrome() {
-				a.viewWinLinuxControls(c)
-			}
-		})
-
-		isRasterImg := ent.Path != "" && !ent.IsDir && ent.HostID == provider.LocalHostID && IsRasterImageExt(ent.Ext)
-
-		// Secondary Action Strip
-		if ent.Path != "" {
-			ui.Row(c).FillWidth().Height(36).PaddingX(14).AlignItems(ui.Center).Gap(8).
-				BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-				if plan.Editable {
-					ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-						if a.segBtn(c, a.t("preview.tab_preview"), !a.editMode).Clicked() {
-							a.setEditMode(false)
-						}
-						if a.segBtn(c, a.t("preview.tab_edit"), a.editMode).Clicked() {
-							a.setEditMode(true)
-						}
-					})
-				} else if isRasterImg {
-					ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-						if a.segBtn(c, a.t("preview.tab_inspector"), !a.imageZoomWebView).Clicked() {
-							a.markWindowInteracted()
-							a.imageZoomWebView = false
-						}
-						if a.segBtn(c, a.t("preview.tab_zoom"), a.imageZoomWebView).Clicked() {
-							a.markWindowInteracted()
-							a.imageZoomWebView = true
-						}
-					})
-				} else {
-					meta := ent.MimeType
-					if !ent.IsDir {
-						meta = fmt.Sprintf("%s · %s", formatSize(ent.Size), ent.MimeType)
-					}
-					ui.Text(c, meta).FontSize(11.5).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
-				}
-				ui.Spacer(c)
-				if a.iconBtn(c, theme.IconExternal, a.t("preview.open_default_app")).Clicked() && ent.HostID == provider.LocalHostID {
-					a.markWindowInteracted()
-					_ = mygo.Shell.OpenPath(ent.Path)
-				}
-				if a.iconBtn(c, theme.IconTerminal, a.t("preview.open_terminal")).Clicked() {
-					a.openInTerminal(ent.Path, ent.IsDir)
-				}
-			})
-		}
-
-		// AI Classification & Summary strip (v0.2)
-		if ent.Path != "" && !ent.IsDir {
-			a.viewPreviewAIMetaStrip(c, ent)
-		}
-
-		// Preview Content Area:
-		// - Raster images default to instant native GPU Image Preview + General/Permissions Inspector
-		//   (and switch to WebView interactive Zoom/Pan/Rotate when "Zoom" is selected).
-		// - Other rich formats mount the reused embedded ui.WebView.
-		if isRasterImg && (!a.imageZoomWebView || a.wv == nil) {
-			a.viewNativeImageInspector(c, ent)
-		} else if (plan.Kind == preview.KindWebView || plan.Kind == preview.KindCLI) && a.wv != nil {
-			ui.WebView(c, a.wv).Grow(1).FillWidth()
-		} else {
-			a.viewNativePreviewFallback(c, ent)
-		}
-	})
-}
-
-func (a *App) viewNativePreviewFallback(c *ui.Context, ent provider.Entry) {
-	p := a.palette
-	if a.nativeTextBody != "" {
-		lines := strings.Split(a.nativeTextBody, "\n")
-		if len(lines) > 40 {
-			lines = lines[:40]
-		}
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(12, 14).Gap(2).Children(func() {
-				for idx, line := range lines {
-					ui.Row(c).FillWidth().Gap(12).Children(func() {
-						ui.Text(c, fmt.Sprintf("%3d", idx+1)).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextMuted).Width(28).TextAlign(ui.End)
-						ui.Text(c, strings.ReplaceAll(line, "\t", "    ")).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextPrimary).SingleLine().Grow(1)
-					})
-				}
-			})
-		})
-		return
-	}
-
-	ui.Column(c).Grow(1).FillWidth().Padding(24).Gap(12).AlignItems(ui.Start).Children(func() {
-		if ent.Path == "" {
-			ui.Text(c, a.t("preview.no_selection")).FontSize(13).TextColor(p.TextMuted)
-			return
-		}
-		ui.Box(c).Padding(12).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-			ui.Icon(c, entryIcon(ent)).Size(28, 28).TextColor(p.TextSecondary)
-		})
-		ui.Text(c, ent.Name).FontSize(15).FontWeight(500).TextColor(p.TextPrimary)
-		if ent.IsDir && a.dirSummary != "" {
-			ui.Text(c, a.dirSummary).FontSize(12.5).TextColor(p.TextSecondary)
-		}
-		a.kvRow(c, a.t("inspector.path"), ent.Path)
-		if !ent.IsDir {
-			a.kvRow(c, a.t("inspector.size"), formatSize(ent.Size))
-		}
-		a.kvRow(c, a.t("inspector.type"), ent.MimeType)
-		a.kvRow(c, a.t("inspector.modified"), ent.ModTime.Format("2006-01-02 15:04:05"))
-	})
-}
-
 func (a *App) kvRow(c *ui.Context, k, v string) {
 	ui.Row(c).FillWidth().Gap(12).Children(func() {
 		ui.Text(c, k).FontSize(12).TextColor(a.palette.TextMuted).Width(68)
@@ -1113,7 +918,7 @@ func (a *App) kvRow(c *ui.Context, k, v string) {
 
 func (a *App) viewStatusBar(c *ui.Context) {
 	p := a.palette
-	t := a.activePaneTab()
+	t := a.curTab()
 	st := a.eng.Indexer.Status()
 
 	idxTxt := a.tf("status.index_ready", st.Indexed)

@@ -48,7 +48,8 @@ var shortcutGroups = []shortcutGroup{
 		titleKey: "shortcuts.group.views",
 		items: []shortcutRow{
 			{"⌘ 1 / ⌘ 2", "shortcuts.item.view_mode"},
-			{"⌘ \\", "shortcuts.item.split_pane"},
+			{"⌘ \\ / ⌘ ⇧ \\", "shortcuts.item.split_pane"},
+			{"⌘ ⇧ W", "shortcuts.item.close_preview_tab"},
 			{"⌘ T / ⌘ W", "shortcuts.item.tabs"},
 			{"⌘ ⇧ .", "shortcuts.item.hidden_files"},
 		},

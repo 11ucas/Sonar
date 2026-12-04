@@ -3,6 +3,8 @@ package i18n
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -35,7 +37,8 @@ func Normalize(lang string) string {
 	return LangEN
 }
 
-// DetectSystem inspects standard POSIX/macOS locale environment variables.
+// DetectSystem inspects standard POSIX/macOS locale environment variables
+// (and macOS AppleLanguages when launched as a GUI app), falling back to English.
 func DetectSystem() string {
 	for _, env := range []string{"SONAR_LANG", "LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"} {
 		if v := strings.TrimSpace(os.Getenv(env)); v != "" {
@@ -44,6 +47,21 @@ func DetectSystem() string {
 				return LangZH
 			}
 			if lv != "c" && lv != "posix" {
+				return LangEN
+			}
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		if out, err := exec.Command("defaults", "read", "-g", "AppleLanguages").Output(); err == nil {
+			for _, line := range strings.Split(string(out), "\n") {
+				s := strings.Trim(strings.TrimSpace(line), `",()`)
+				if s == "" {
+					continue
+				}
+				ls := strings.ToLower(s)
+				if strings.HasPrefix(ls, "zh") {
+					return LangZH
+				}
 				return LangEN
 			}
 		}
@@ -188,7 +206,9 @@ var enMessages = map[string]string{
 	"sidebar.toggle_hide":   "Toggle sidebar (⌘B)",
 	"sidebar.toggle_show":   "Show sidebar (⌘B)",
 	"sidebar.quick_jump":    "Quick Jump (⌘K)",
-	"sidebar.ai_settings":   "AI Settings (⌘,)",
+	"sidebar.settings":      "Settings",
+	"sidebar.settings_tip":  "Settings (⌘,)",
+	"sidebar.ai_settings":   "AI Settings",
 	"sidebar.add_host":      "Add Remote Host (Daemon / SSH)",
 	"sidebar.browse_home":   "Browse Home",
 	"sidebar.sync_snapshot": "Sync Offline Snapshot",
@@ -198,7 +218,6 @@ var enMessages = map[string]string{
 	"toolbar.new_tab":        "New Tab (⌘T)",
 	"toolbar.list_view":      "List view (⌘1)",
 	"toolbar.grid_view":      "Grid view (⌘2)",
-	"toolbar.split":          "Split",
 	"toolbar.vim":            "Vim",
 	"toolbar.theme_light":    "Light",
 	"toolbar.theme_dark":     "Dark",
@@ -238,6 +257,25 @@ var enMessages = map[string]string{
 	"preview.dir_items":         "%d items inside",
 	"preview.dir_inspect_err":   "Unable to inspect directory",
 	"preview.locked":            "Locked",
+	"preview.split_right_tip":   "Split Preview Right (⌘\\)",
+	"preview.split_down_tip":    "Split Preview Down (⌘⇧\\)",
+	"preview.close_tab":         "Close preview tab (⌘⇧W)",
+	"preview.menu_pin":          "Pin Tab",
+	"preview.menu_unpin":        "Unpin Tab",
+	"preview.menu_split_right":  "Split Right",
+	"preview.menu_split_down":   "Split Down",
+	"preview.menu_close":        "Close",
+	"preview.menu_close_others": "Close Others",
+	"preview.menu_close_right":  "Close to Right",
+	"preview.menu_close_all":    "Close All",
+	"preview.drop_split_left":   "Split Left",
+	"preview.drop_split_right":  "Split Right",
+	"preview.drop_split_top":    "Split Up",
+	"preview.drop_split_bottom": "Split Down",
+	"preview.drop_new_tab":      "Open as New Tab",
+	"preview.drop_move_tab":     "Move Tab Here",
+	"preview.empty_title":       "No open preview tabs",
+	"preview.empty_hint":        "Click a file or drag files here to preview or split",
 	"inspector.zoom_tip":        "Click to open interactive Zoom / Pan view",
 	"inspector.loading":         "Loading preview...",
 	"inspector.general":         "General",
@@ -271,6 +309,8 @@ var enMessages = map[string]string{
 
 	// Context menu
 	"menu.open":                 "Open",
+	"menu.open_preview_tab":     "Open in New Preview Tab",
+	"menu.split_preview_right":  "Split Preview Right",
 	"menu.open_new_tab":         "Open in New Tab",
 	"menu.open_terminal":        "Open in Terminal",
 	"menu.copy":                 "Copy",
@@ -331,13 +371,22 @@ var enMessages = map[string]string{
 	"organize.selected_count": "%d of %d selected",
 	"organize.move_files":     "Move %d Files",
 
-	// AI & App Settings modal
-	"settings.title":             "AI Auto-Categorization & Preferences",
-	"settings.enabled":           "Enabled",
-	"settings.paused":            "Paused",
-	"settings.language":          "Language",
+	// Unified Settings modal
+	"settings.title":                    "Settings",
+	"settings.nav_title":                "Settings",
+	"settings.close":                    "Close",
+	"settings.cat_general":              "General",
+	"settings.cat_appearance":           "Appearance",
+	"settings.cat_ai":                   "AI",
+	"settings.general_desc":             "Language, window behavior, and version information.",
+	"settings.appearance_desc":          "Customize color theme and visual appearance.",
+	"settings.ai_desc":                  "Configure local or cloud models for smart file categorization.",
+	"settings.enabled":                  "Enabled",
+	"settings.paused":                   "Paused",
+	"settings.language":                 "Language",
+	"settings.language_desc":            "Choose the display language for the interface.",
 	"settings.lang_en":                  "English",
-	"settings.lang_zh":                  "简体中文",
+	"settings.lang_zh":                  "中文",
 	"settings.device_switch":            "Device Switch",
 	"settings.device_switch_auto":       "Smart (Default)",
 	"settings.device_switch_current":    "Current Window",
@@ -345,17 +394,31 @@ var enMessages = map[string]string{
 	"settings.device_switch_hint_auto":  "Switches in current window if untouched at initial root; otherwise opens a new window.",
 	"settings.device_switch_hint_cur":   "Always switch devices inside the current window.",
 	"settings.device_switch_hint_new":   "Always open the selected device in a new window.",
+	"settings.version":                  "Version",
+	"settings.version_copy_tip":         "Click to copy version info",
+	"settings.version_copied":           "Copied",
+	"settings.theme":                    "Theme",
+	"settings.theme_desc":               "Follow your system appearance or choose a fixed theme.",
+	"settings.theme_system":             "System",
+	"settings.theme_dark":               "Dark",
+	"settings.theme_light":              "Light",
+	"settings.ai_auto_cat":              "AI Auto-Categorization",
+	"settings.ai_auto_cat_desc":         "Automatically classify indexed files in the background.",
 	"settings.privacy_mode":             "Privacy Mode",
-	"settings.local_only":        "Local Only",
-	"settings.hybrid":            "Hybrid (Local + Cloud)",
-	"settings.api_endpoint":      "API Endpoint",
-	"settings.ollama_local":      "Ollama Local",
-	"settings.openai_api":        "OpenAI API",
-	"settings.model":             "Model",
-	"settings.never_upload":      "Never Upload",
-	"settings.queue_stats":       "Queue: %d done · %d pending · %d skipped · %d failed",
-	"settings.scan_folder":       "Scan Current Folder",
-	"settings.save":              "Save Settings",
+	"settings.privacy_mode_desc":        "Control whether file snippets may be sent to cloud endpoints.",
+	"settings.local_only":               "Local Only",
+	"settings.hybrid":                   "Hybrid (Local + Cloud)",
+	"settings.api_endpoint":             "API Endpoint",
+	"settings.api_endpoint_desc":        "OpenAI-compatible API base URL.",
+	"settings.ollama_local":             "Ollama Local",
+	"settings.openai_api":               "OpenAI API",
+	"settings.model":                    "Model",
+	"settings.model_desc":               "Model identifier used for classification.",
+	"settings.never_upload":             "Never Upload",
+	"settings.never_upload_desc":        "Comma-separated paths excluded from non-local endpoints.",
+	"settings.queue_stats":              "Queue: %d done · %d pending · %d skipped · %d failed",
+	"settings.scan_folder":              "Scan Current Folder",
+	"settings.save":                     "Save Settings",
 
 	// Add Remote Host modal
 	"remote.title":             "Add Remote Host",
@@ -403,18 +466,19 @@ var enMessages = map[string]string{
 	"shortcuts.item.select_all":      "Select all items",
 	"shortcuts.item.shift_arrows":    "Extend selection with keyboard",
 	"shortcuts.item.multi_click":     "Range / toggle multi-select",
-	"shortcuts.item.drag_drop":       "Move to folder, split pane, or AI",
-	"shortcuts.item.clipboard":       "Copy / Cut / Paste (cross-host)",
-	"shortcuts.item.copy_path":       "Copy full path",
-	"shortcuts.item.rename":          "Rename selected",
-	"shortcuts.item.new_item":        "New folder / New file",
-	"shortcuts.item.trash":           "Move selected to Trash (undoable)",
-	"shortcuts.item.undo":            "Undo last operation or batch",
-	"shortcuts.item.view_mode":       "List view / Image grid view",
-	"shortcuts.item.split_pane":      "Toggle dual-pane split",
+	"shortcuts.item.drag_drop":         "Move to folder, preview split, or AI",
+	"shortcuts.item.clipboard":         "Copy / Cut / Paste (cross-host)",
+	"shortcuts.item.copy_path":         "Copy full path",
+	"shortcuts.item.rename":            "Rename selected",
+	"shortcuts.item.new_item":          "New folder / New file",
+	"shortcuts.item.trash":             "Move selected to Trash (undoable)",
+	"shortcuts.item.undo":              "Undo last operation or batch",
+	"shortcuts.item.view_mode":         "List view / Image grid view",
+	"shortcuts.item.split_pane":        "Split preview right / down",
+	"shortcuts.item.close_preview_tab": "Close active preview tab",
 	"shortcuts.item.tabs":            "New tab / Close tab",
 	"shortcuts.item.hidden_files":    "Toggle hidden files",
-	"shortcuts.item.ai_settings":     "AI & privacy settings",
+	"shortcuts.item.ai_settings":     "Open settings",
 	"shortcuts.item.prefixes":        "Dirs / AI / Content / Host",
 	"shortcuts.item.vim_nav":         "Vim navigation (when enabled)",
 	"shortcuts.item.cheat_sheet":     "Show / hide this cheat sheet",
@@ -425,6 +489,7 @@ var enMessages = map[string]string{
 	"note.path_not_found":        "Path not found: %s",
 	"note.selected_all":          "Selected all %d items",
 	"note.copied_path":           "Copied path",
+	"note.copied_version":        "Copied version info",
 	"note.copied_one":            "Copied %s",
 	"note.copied_many":           "Copied %d items",
 	"note.cut_one":               "Cut %s",
@@ -471,6 +536,8 @@ var enMessages = map[string]string{
 	"note.remove_host_failed":    "Remove failed: %s",
 	"note.removed_host":          "Removed remote host %s",
 	"note.lang_switched":         "Language switched to English",
+	"note.preview_files_only":    "Only files can be opened in preview splits",
+	"note.preview_max_splits":    "Maximum of 4 preview splits reached",
 
 	// System tray
 	"tray.open":       "Open Sonar",
@@ -523,7 +590,9 @@ var zhMessages = map[string]string{
 	"sidebar.toggle_hide":   "隐藏侧边栏 (⌘B)",
 	"sidebar.toggle_show":   "显示侧边栏 (⌘B)",
 	"sidebar.quick_jump":    "快速跳转 (⌘K)",
-	"sidebar.ai_settings":   "AI 与偏好设置 (⌘,)",
+	"sidebar.settings":      "设置",
+	"sidebar.settings_tip":  "设置 (⌘,)",
+	"sidebar.ai_settings":   "AI 设置",
 	"sidebar.add_host":      "添加远程主机 (Daemon / SSH)",
 	"sidebar.browse_home":   "浏览主目录",
 	"sidebar.sync_snapshot": "同步离线索引快照",
@@ -533,7 +602,6 @@ var zhMessages = map[string]string{
 	"toolbar.new_tab":        "新建标签页 (⌘T)",
 	"toolbar.list_view":      "列表视图 (⌘1)",
 	"toolbar.grid_view":      "网格视图 (⌘2)",
-	"toolbar.split":          "分屏",
 	"toolbar.vim":            "Vim",
 	"toolbar.theme_light":    "浅色",
 	"toolbar.theme_dark":     "深色",
@@ -573,6 +641,25 @@ var zhMessages = map[string]string{
 	"preview.dir_items":         "包含 %d 个项目",
 	"preview.dir_inspect_err":   "无法读取目录内容",
 	"preview.locked":            "已锁定",
+	"preview.split_right_tip":   "向右分屏预览 (⌘\\)",
+	"preview.split_down_tip":    "向下分屏预览 (⌘⇧\\)",
+	"preview.close_tab":         "关闭预览标签 (⌘⇧W)",
+	"preview.menu_pin":          "固定标签",
+	"preview.menu_unpin":        "取消固定",
+	"preview.menu_split_right":  "向右分屏",
+	"preview.menu_split_down":   "向下分屏",
+	"preview.menu_close":        "关闭",
+	"preview.menu_close_others": "关闭其他标签",
+	"preview.menu_close_right":  "关闭右侧标签",
+	"preview.menu_close_all":    "关闭全部标签",
+	"preview.drop_split_left":   "向左分屏",
+	"preview.drop_split_right":  "向右分屏",
+	"preview.drop_split_top":    "向上分屏",
+	"preview.drop_split_bottom": "向下分屏",
+	"preview.drop_new_tab":      "作为新标签打开",
+	"preview.drop_move_tab":     "移入此窗格",
+	"preview.empty_title":       "暂无打开的预览标签",
+	"preview.empty_hint":        "点击文件或将文件拖拽至此处即可预览或分屏",
 	"inspector.zoom_tip":        "点击进入交互式缩放 / 平移视图",
 	"inspector.loading":         "正在加载预览...",
 	"inspector.general":         "基本信息",
@@ -606,6 +693,8 @@ var zhMessages = map[string]string{
 
 	// Context menu
 	"menu.open":                 "打开",
+	"menu.open_preview_tab":     "在新预览标签中打开",
+	"menu.split_preview_right":  "向右分屏预览",
 	"menu.open_new_tab":         "在新标签页中打开",
 	"menu.open_terminal":        "在终端中打开",
 	"menu.copy":                 "复制",
@@ -666,13 +755,22 @@ var zhMessages = map[string]string{
 	"organize.selected_count": "已选择 %d / %d 项",
 	"organize.move_files":     "移动 %d 个文件",
 
-	// AI & App Settings modal
-	"settings.title":             "AI 自动分类与偏好设置",
-	"settings.enabled":           "已启用",
-	"settings.paused":            "已暂停",
-	"settings.language":          "界面语言",
+	// Unified Settings modal
+	"settings.title":                    "设置",
+	"settings.nav_title":                "设置",
+	"settings.close":                    "关闭",
+	"settings.cat_general":              "通用",
+	"settings.cat_appearance":           "外观",
+	"settings.cat_ai":                   "AI",
+	"settings.general_desc":             "配置界面语言、窗口行为与应用版本信息。",
+	"settings.appearance_desc":          "自定义应用主题与界面外观。",
+	"settings.ai_desc":                  "配置智能文件分类所用的本地或云端模型与隐私规则。",
+	"settings.enabled":                  "已启用",
+	"settings.paused":                   "已暂停",
+	"settings.language":                 "语言",
+	"settings.language_desc":            "选择应用界面的显示语言。",
 	"settings.lang_en":                  "English",
-	"settings.lang_zh":                  "简体中文",
+	"settings.lang_zh":                  "中文",
 	"settings.device_switch":            "设备切换",
 	"settings.device_switch_auto":       "智能（默认）",
 	"settings.device_switch_current":    "当前窗口",
@@ -680,17 +778,31 @@ var zhMessages = map[string]string{
 	"settings.device_switch_hint_auto":  "未操作且在初始路径时在当前窗口切换，已操作过则默认以新窗口打开。",
 	"settings.device_switch_hint_cur":   "始终在当前窗口中切换设备。",
 	"settings.device_switch_hint_new":   "始终以新窗口形式打开所选设备。",
+	"settings.version":                  "版本",
+	"settings.version_copy_tip":         "点击复制版本信息",
+	"settings.version_copied":           "已复制",
+	"settings.theme":                    "主题",
+	"settings.theme_desc":               "跟随系统外观自动切换，或固定使用深色 / 浅色主题。",
+	"settings.theme_system":             "跟随系统",
+	"settings.theme_dark":               "深色",
+	"settings.theme_light":              "浅色",
+	"settings.ai_auto_cat":              "AI 自动分类",
+	"settings.ai_auto_cat_desc":         "在后台自动为已索引文件进行智能归类。",
 	"settings.privacy_mode":             "隐私模式",
-	"settings.local_only":        "仅限本地",
-	"settings.hybrid":            "混合（本地 + 云端）",
-	"settings.api_endpoint":      "API 地址",
-	"settings.ollama_local":      "本地 Ollama",
-	"settings.openai_api":        "OpenAI API",
-	"settings.model":             "模型名称",
-	"settings.never_upload":      "禁止上传路径",
-	"settings.queue_stats":       "队列：%d 完成 · %d 待处理 · %d 跳过 · %d 失败",
-	"settings.scan_folder":       "扫描当前目录",
-	"settings.save":              "保存设置",
+	"settings.privacy_mode_desc":        "控制是否允许将文件内容摘要发送至云端接口。",
+	"settings.local_only":               "仅限本地",
+	"settings.hybrid":                   "混合（本地 + 云端）",
+	"settings.api_endpoint":             "API 地址",
+	"settings.api_endpoint_desc":        "兼容 OpenAI 协议的接口基础地址。",
+	"settings.ollama_local":             "本地 Ollama",
+	"settings.openai_api":               "OpenAI API",
+	"settings.model":                    "模型名称",
+	"settings.model_desc":               "用于文件分类的模型名称。",
+	"settings.never_upload":             "禁止上传路径",
+	"settings.never_upload_desc":        "禁止上传到非本地接口的路径列表（英文逗号分隔）。",
+	"settings.queue_stats":              "队列：%d 完成 · %d 待处理 · %d 跳过 · %d 失败",
+	"settings.scan_folder":              "扫描当前目录",
+	"settings.save":                     "保存设置",
 
 	// Add Remote Host modal
 	"remote.title":             "添加远程主机",
@@ -738,18 +850,19 @@ var zhMessages = map[string]string{
 	"shortcuts.item.select_all":      "全选当前列表",
 	"shortcuts.item.shift_arrows":    "键盘连续扩展多选",
 	"shortcuts.item.multi_click":     "范围多选 / 切换单选",
-	"shortcuts.item.drag_drop":       "拖拽至目录、分屏或 AI 分类",
-	"shortcuts.item.clipboard":       "复制 / 剪切 / 粘贴（支持跨主机）",
-	"shortcuts.item.copy_path":       "复制完整路径",
-	"shortcuts.item.rename":          "重命名选中项",
-	"shortcuts.item.new_item":        "新建文件夹 / 新建文件",
-	"shortcuts.item.trash":           "移至废纸篓（支持批量撤销）",
-	"shortcuts.item.undo":            "撤销上次或批量操作",
-	"shortcuts.item.view_mode":       "列表视图 / 图片网格视图",
-	"shortcuts.item.split_pane":      "开关双栏分屏",
+	"shortcuts.item.drag_drop":         "拖拽至目录、预览分屏或 AI 分类",
+	"shortcuts.item.clipboard":         "复制 / 剪切 / 粘贴（支持跨主机）",
+	"shortcuts.item.copy_path":         "复制完整路径",
+	"shortcuts.item.rename":            "重命名选中项",
+	"shortcuts.item.new_item":          "新建文件夹 / 新建文件",
+	"shortcuts.item.trash":             "移至废纸篓（支持批量撤销）",
+	"shortcuts.item.undo":              "撤销上次或批量操作",
+	"shortcuts.item.view_mode":         "列表视图 / 图片网格视图",
+	"shortcuts.item.split_pane":        "预览向右 / 向下分屏",
+	"shortcuts.item.close_preview_tab": "关闭当前预览标签",
 	"shortcuts.item.tabs":            "新建标签页 / 关闭标签页",
 	"shortcuts.item.hidden_files":    "显示 / 隐藏隐藏文件",
-	"shortcuts.item.ai_settings":     "AI 与偏好设置",
+	"shortcuts.item.ai_settings":     "打开设置",
 	"shortcuts.item.prefixes":        "目录 / 分类 / 内容 / 主机",
 	"shortcuts.item.vim_nav":         "Vim 导航（开启时生效）",
 	"shortcuts.item.cheat_sheet":     "打开 / 关闭快捷键面板",
@@ -760,6 +873,7 @@ var zhMessages = map[string]string{
 	"note.path_not_found":        "路径不存在：%s",
 	"note.selected_all":          "已全选 %d 项",
 	"note.copied_path":           "已复制路径",
+	"note.copied_version":        "已复制版本信息",
 	"note.copied_one":            "已复制 %s",
 	"note.copied_many":           "已复制 %d 项",
 	"note.cut_one":               "已剪切 %s",
@@ -806,6 +920,8 @@ var zhMessages = map[string]string{
 	"note.remove_host_failed":    "移除主机失败：%s",
 	"note.removed_host":          "已移除远程主机 %s",
 	"note.lang_switched":         "界面语言已切换为简体中文",
+	"note.preview_files_only":    "仅支持将文件拖入预览区打开或分屏",
+	"note.preview_max_splits":    "已达到最多 4 个预览分屏上限",
 
 	// System tray
 	"tray.open":       "打开 Sonar",

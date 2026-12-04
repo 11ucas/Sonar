@@ -224,7 +224,7 @@ func (m *Manager) registerTargetLocked(at ActiveTarget) {
 	}
 	m.targets[at.Token] = at
 	m.targetOrder = append(m.targetOrder, at.Token)
-	const maxTargets = 32
+	const maxTargets = 128
 	if len(m.targetOrder) > maxTargets {
 		evict := m.targetOrder[0]
 		m.targetOrder = m.targetOrder[1:]

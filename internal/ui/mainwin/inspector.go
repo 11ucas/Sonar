@@ -21,10 +21,9 @@ type FileInspectInfo struct {
 	Group     string
 }
 
-func (a *App) loadFileInspectInfo(ent provider.Entry) {
+func (a *App) buildFileInspectInfo(ent provider.Entry) FileInspectInfo {
 	if ent.Path == "" {
-		a.inspectInfo = FileInspectInfo{}
-		return
+		return FileInspectInfo{}
 	}
 	fi := FileInspectInfo{
 		Path:      ent.Path,
@@ -38,24 +37,28 @@ func (a *App) loadFileInspectInfo(ent provider.Entry) {
 			fi.Owner, fi.Group = lookupFileOwnerGroup(st)
 		}
 	}
-	a.inspectInfo = fi
+	return fi
 }
 
-func (a *App) togglePermissionBit(bit os.FileMode) {
-	if !a.inspectInfo.HasMode || a.inspectInfo.Path == "" {
+func (a *App) toggleTabPermissionBit(pt *PreviewTab, bit os.FileMode) {
+	if pt == nil || !pt.InspectInfo.HasMode || pt.InspectInfo.Path == "" {
 		return
 	}
 	a.markWindowInteracted()
-	newMode := a.inspectInfo.Mode ^ bit
-	if err := os.Chmod(a.inspectInfo.Path, newMode); err != nil {
+	newMode := pt.InspectInfo.Mode ^ bit
+	if err := os.Chmod(pt.InspectInfo.Path, newMode); err != nil {
 		a.statusNote = a.tf("note.chmod_failed", err.Error())
 		return
 	}
-	a.inspectInfo.Mode = newMode
+	pt.InspectInfo.Mode = newMode
 	a.statusNote = a.tf("note.perms_updated", uint32(newMode))
 }
 
-func (a *App) viewNativeImageInspector(c *ui.Context, ent provider.Entry) {
+func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
+	if pt == nil {
+		return
+	}
+	ent := pt.Plan.Entry
 	p := a.palette
 	syncLoad := a.win == nil
 	var asset *ImageAsset
@@ -63,13 +66,13 @@ func (a *App) viewNativeImageInspector(c *ui.Context, ent provider.Entry) {
 		asset = a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 1024, syncLoad)
 	}
 
-	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(14, 16, 20, 16).Gap(14).Children(func() {
 			// 1. Hero Rounded Native Image Preview
 			hero := ui.Box(c).FillWidth().Height(228).Radius(10).
 				Background(p.BgSidebar).Border(1, p.BorderSubtle).
 				AlignItems(ui.Center).Justify(ui.Center).Clip()
-			if a.wv != nil {
+			if a.win != nil {
 				hero.Cursor(ui.CursorPointer).Tooltip(a.t("inspector.zoom_tip"))
 			}
 			hero.Children(func() {
@@ -82,9 +85,10 @@ func (a *App) viewNativeImageInspector(c *ui.Context, ent provider.Entry) {
 					})
 				}
 			})
-			if hero.Clicked() && a.wv != nil {
+			if hero.Clicked() && a.win != nil {
 				a.markWindowInteracted()
-				a.imageZoomWebView = true
+				pt.ImageZoomWebView = true
+				a.ensureTabWebView(pt)
 			}
 
 			// 2. Title & Format/Resolution Subtitle
@@ -95,10 +99,10 @@ func (a *App) viewNativeImageInspector(c *ui.Context, ent provider.Entry) {
 			})
 
 			// 3. Collapsible General Section
-			a.inspectorSectionHeader(c, a.t("inspector.general"), &a.inspectGeneralOpen)
-			if a.inspectGeneralOpen {
+			a.inspectorSectionHeader(c, a.t("inspector.general"), &pt.InspectGeneralOpen)
+			if pt.InspectGeneralOpen {
 				ui.Column(c).FillWidth().Gap(7).Children(func() {
-					dispParent := a.inspectInfo.ParentDir
+					dispParent := pt.InspectInfo.ParentDir
 					if a.homeDir != "" && strings.HasPrefix(dispParent, a.homeDir) {
 						dispParent = "~" + dispParent[len(a.homeDir):]
 					}
@@ -113,8 +117,8 @@ func (a *App) viewNativeImageInspector(c *ui.Context, ent provider.Entry) {
 					}
 					a.inspectorKV(c, a.t("inspector.size"), a.tf("inspector.size_bytes", formatSize(ent.Size), formatCommas(ent.Size)))
 					a.inspectorKV(c, a.t("inspector.modified"), ent.ModTime.Format("2006-01-02, 15:04"))
-					if a.inspectInfo.Ext != "" {
-						a.inspectorKV(c, a.t("inspector.extension"), a.inspectInfo.Ext)
+					if pt.InspectInfo.Ext != "" {
+						a.inspectorKV(c, a.t("inspector.extension"), pt.InspectInfo.Ext)
 					}
 					a.inspectorKV(c, a.t("inspector.type"), ent.MimeType)
 				})
@@ -124,10 +128,10 @@ func (a *App) viewNativeImageInspector(c *ui.Context, ent provider.Entry) {
 			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 
 			// 4. Collapsible Permissions Section (Owner/Group/Others R/W/X + Octal)
-			if a.inspectInfo.HasMode {
-				a.inspectorSectionHeader(c, a.t("inspector.permissions"), &a.inspectPermsOpen)
-				if a.inspectPermsOpen {
-					a.viewPermissionsMatrix(c)
+			if pt.InspectInfo.HasMode {
+				a.inspectorSectionHeader(c, a.t("inspector.permissions"), &pt.InspectPermsOpen)
+				if pt.InspectPermsOpen {
+					a.viewPermissionsMatrix(c, pt)
 				}
 			}
 		})
@@ -158,9 +162,9 @@ func (a *App) inspectorKV(c *ui.Context, label, value string) {
 	})
 }
 
-func (a *App) viewPermissionsMatrix(c *ui.Context) {
+func (a *App) viewPermissionsMatrix(c *ui.Context, pt *PreviewTab) {
 	p := a.palette
-	mode := a.inspectInfo.Mode
+	mode := pt.InspectInfo.Mode
 
 	ui.Column(c).FillWidth().Gap(8).Children(func() {
 		// R / W / X column labels
@@ -183,9 +187,9 @@ func (a *App) viewPermissionsMatrix(c *ui.Context) {
 			rBit, wBit, xBit := row.r, row.w, row.x
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Text(c, row.label).FontSize(12).TextColor(p.TextSecondary).Grow(1)
-				a.permCheckCell(c, mode&rBit != 0, func() { a.togglePermissionBit(rBit) })
-				a.permCheckCell(c, mode&wBit != 0, func() { a.togglePermissionBit(wBit) })
-				a.permCheckCell(c, mode&xBit != 0, func() { a.togglePermissionBit(xBit) })
+				a.permCheckCell(c, mode&rBit != 0, func() { a.toggleTabPermissionBit(pt, rBit) })
+				a.permCheckCell(c, mode&wBit != 0, func() { a.toggleTabPermissionBit(pt, wBit) })
+				a.permCheckCell(c, mode&xBit != 0, func() { a.toggleTabPermissionBit(pt, xBit) })
 			})
 		}
 
@@ -198,11 +202,11 @@ func (a *App) viewPermissionsMatrix(c *ui.Context) {
 			})
 		})
 
-		if a.inspectInfo.Owner != "" {
-			a.inspectorKV(c, a.t("inspector.owner"), a.inspectInfo.Owner)
+		if pt.InspectInfo.Owner != "" {
+			a.inspectorKV(c, a.t("inspector.owner"), pt.InspectInfo.Owner)
 		}
-		if a.inspectInfo.Group != "" {
-			a.inspectorKV(c, a.t("inspector.group"), a.inspectInfo.Group)
+		if pt.InspectInfo.Group != "" {
+			a.inspectorKV(c, a.t("inspector.group"), pt.InspectInfo.Group)
 		}
 	})
 }
