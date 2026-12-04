@@ -1,29 +1,54 @@
 name: Release
 
 on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
   push:
-    tags:
-      - "v*"
+    branches: [main]
 
 permissions:
   contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
+  # 1. Every update on a feat/* PR builds and publishes an Alpha prerelease + PR download comment.
+  alpha-release:
+    if: >-
+      github.event_name == 'pull_request' &&
+      startsWith(github.head_ref, 'feat/') &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          fetch-tags: true
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
 
-      - name: Run full test suite before release
+      - name: Run full pure-Go test suite
         run: CGO_ENABLED=0 go test ./...
 
-      - name: Package macOS & Linux release artifacts (zero-CGO)
+      - name: Compute Alpha version
+        id: meta
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          VERSION="$(./packaging/next-version.sh alpha "${{ github.head_ref }}" "${SHORT_SHA}")"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Package macOS & Linux Alpha artifacts (zero-CGO)
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
           ./packaging/macos/build-app.sh arm64 "${VERSION}"
           ./packaging/macos/build-app.sh amd64 "${VERSION}"
           ./packaging/linux/build-tarball.sh amd64 "${VERSION}"
@@ -31,9 +56,108 @@ jobs:
           (cd dist && sha256sum *.tar.gz > SHA256SUMS.txt)
           ls -lh dist/*.tar.gz dist/SHA256SUMS.txt
 
-      - name: Publish GitHub Release
+      - name: Publish Alpha Prerelease
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.event.pull_request.head.sha }}
+          name: "Sonar ${{ steps.meta.outputs.tag }} (PR #${{ github.event.pull_request.number }})"
+          prerelease: true
+          make_latest: false
+          body: |
+            Alpha build automatically published from PR #${{ github.event.pull_request.number }} (`${{ github.head_ref }}` @ `${{ steps.meta.outputs.sha }}`).
+
+            ### Artifacts
+            - macOS Apple Silicon (`arm64`): `Sonar-${{ steps.meta.outputs.version }}-darwin-arm64.app.tar.gz`
+            - macOS Intel (`amd64`): `Sonar-${{ steps.meta.outputs.version }}-darwin-amd64.app.tar.gz`
+            - Linux `amd64`: `sonar-${{ steps.meta.outputs.version }}-linux-amd64.tar.gz`
+            - Linux `arm64`: `sonar-${{ steps.meta.outputs.version }}-linux-arm64.tar.gz`
+          files: |
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+
+      - name: Comment Alpha release link on PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const tag = '${{ steps.meta.outputs.tag }}';
+            const ver = '${{ steps.meta.outputs.version }}';
+            const sha = '${{ steps.meta.outputs.sha }}';
+            const repo = `${context.repo.owner}/${context.repo.repo}`;
+            const releaseUrl = `https://github.com/${repo}/releases/tag/${tag}`;
+            const body = [
+              `### Alpha Release Published: [\`${tag}\`](${releaseUrl})`,
+              ``,
+              `- Branch: \`${{ github.head_ref }}\` (\`${sha}\`)`,
+              `- macOS (Apple Silicon): [\`Sonar-${ver}-darwin-arm64.app.tar.gz\`](https://github.com/${repo}/releases/download/${tag}/Sonar-${ver}-darwin-arm64.app.tar.gz)`,
+              `- macOS (Intel): [\`Sonar-${ver}-darwin-amd64.app.tar.gz\`](https://github.com/${repo}/releases/download/${tag}/Sonar-${ver}-darwin-amd64.app.tar.gz)`,
+              `- Linux (amd64): [\`sonar-${ver}-linux-amd64.tar.gz\`](https://github.com/${repo}/releases/download/${tag}/sonar-${ver}-linux-amd64.tar.gz)`,
+              `- Linux (arm64): [\`sonar-${ver}-linux-arm64.tar.gz\`](https://github.com/${repo}/releases/download/${tag}/sonar-${ver}-linux-arm64.tar.gz)`,
+            ].join('\n');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });
+
+  # 2. Every merge / push to main automatically builds and publishes a stable release.
+  main-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Check if HEAD already has a stable release tag
+        id: check
+        run: |
+          EXISTING="$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+          if [[ -n "${EXISTING}" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "HEAD already tagged with ${EXISTING}; skipping duplicate release."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run full pure-Go test suite
+        if: steps.check.outputs.skip != 'true'
+        run: CGO_ENABLED=0 go test ./...
+
+      - name: Compute next stable SemVer
+        if: steps.check.outputs.skip != 'true'
+        id: meta
+        run: |
+          VERSION="$(./packaging/next-version.sh main)"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Package macOS & Linux release artifacts (zero-CGO)
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          ./packaging/macos/build-app.sh arm64 "${VERSION}"
+          ./packaging/macos/build-app.sh amd64 "${VERSION}"
+          ./packaging/linux/build-tarball.sh amd64 "${VERSION}"
+          ./packaging/linux/build-tarball.sh arm64 "${VERSION}"
+          (cd dist && sha256sum *.tar.gz > SHA256SUMS.txt)
+          ls -lh dist/*.tar.gz dist/SHA256SUMS.txt
+
+      - name: Publish Main Release
+        if: steps.check.outputs.skip != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: "Sonar ${{ steps.meta.outputs.tag }}"
+          prerelease: false
+          make_latest: true
           generate_release_notes: true
           files: |
             dist/*.tar.gz

@@ -1,6 +1,6 @@
 BINARY     := sonar
 PKG        := ./cmd/sonar
-VERSION    ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.3.0-dev)
+VERSION    ?= $(shell tr -d '[:space:]' < VERSION 2>/dev/null || echo 0.3.0)
 COMMIT     ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS    := -s -w -X github.com/11ucas/sonar/internal/version.Version=$(VERSION) -X github.com/11ucas/sonar/internal/version.Commit=$(COMMIT) -X github.com/11ucas/sonar/internal/version.BuildDate=$(BUILD_DATE)

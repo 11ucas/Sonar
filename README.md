@@ -38,3 +38,8 @@ CGO_ENABLED=0 go build -o bin/sonar ./cmd/sonar
 
 ### Linux 运行时依赖
 - GTK 3 与 WebKitGTK 4.1（Debian/Ubuntu：`sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0`）
+
+## 自动构建与发布流程（GitHub Actions）
+
+- **`feat/*` 分支 PR**：每次向 `feat/*` 分支推送代码更新，自动跑全量测试并构建 macOS（`arm64`/`amd64`）与 Linux（`amd64`/`arm64`）产物，发布 `v<next>-alpha.<slug>.<sha>` **Alpha Prerelease**，并在 PR 下自动评论直达下载链接。
+- **合并到 `main` 分支**：自动按 `VERSION` 与最新稳定标签递增正式 SemVer（如 `v0.3.0` → `v0.3.1`），构建全平台产物 + `SHA256SUMS.txt` 并发布正式 **Latest Release**（如需升大/中版本，更新根目录 `VERSION` 文件即可）。
