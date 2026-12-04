@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/11ucas/sonar/internal/ai"
+	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/store"
@@ -17,6 +18,7 @@ func (a *App) openOrganizeModal(t *Tab) {
 	if t == nil || t.CategoryID != "" {
 		return
 	}
+	a.markWindowInteracted()
 	plan, err := a.eng.AI.BuildOrganizePlan(context.Background(), t.HostID, t.Dir)
 	if err != nil {
 		a.statusNote = a.tf("note.organize_scan_failed", err.Error())
@@ -288,6 +290,36 @@ func (a *App) viewAISettingsModal(c *ui.Context) {
 				})
 			})
 
+			// Device switching behavior selector (auto / current window / new window)
+			switchMode := a.DeviceSwitchMode()
+			ui.Column(c).FillWidth().Gap(5).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+					ui.Text(c, a.t("settings.device_switch")).FontSize(12.5).TextColor(p.TextSecondary).Width(130)
+					ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
+						if a.segBtn(c, a.t("settings.device_switch_auto"), switchMode == config.DeviceSwitchAuto).Clicked() {
+							a.SetDeviceSwitchMode(config.DeviceSwitchAuto)
+						}
+						if a.segBtn(c, a.t("settings.device_switch_current"), switchMode == config.DeviceSwitchCurrentWindow).Clicked() {
+							a.SetDeviceSwitchMode(config.DeviceSwitchCurrentWindow)
+						}
+						if a.segBtn(c, a.t("settings.device_switch_new"), switchMode == config.DeviceSwitchNewWindow).Clicked() {
+							a.SetDeviceSwitchMode(config.DeviceSwitchNewWindow)
+						}
+					})
+				})
+				hintKey := "settings.device_switch_hint_auto"
+				switch switchMode {
+				case config.DeviceSwitchCurrentWindow:
+					hintKey = "settings.device_switch_hint_cur"
+				case config.DeviceSwitchNewWindow:
+					hintKey = "settings.device_switch_hint_new"
+				}
+				ui.Row(c).FillWidth().Gap(10).Children(func() {
+					ui.Box(c).Width(130)
+					ui.Text(c, a.t(hintKey)).FontSize(11).TextColor(p.TextMuted).Grow(1)
+				})
+			})
+
 			// Privacy mode selector
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 				ui.Text(c, a.t("settings.privacy_mode")).FontSize(12.5).TextColor(p.TextSecondary).Width(130)
@@ -396,6 +428,7 @@ func (a *App) viewAISettingsModal(c *ui.Context) {
 }
 
 func (a *App) setManualCategory(t *Tab, ent provider.Entry, catID string) {
+	a.markWindowInteracted()
 	if err := a.eng.Store.SetManualCategory(context.Background(), string(ent.HostID), ent.Path, catID); err != nil {
 		a.statusNote = a.tf("note.cat_update_failed", err.Error())
 		return
@@ -410,6 +443,7 @@ func (a *App) setManualCategory(t *Tab, ent provider.Entry, catID string) {
 }
 
 func (a *App) unlockFileCategory(ent provider.Entry) {
+	a.markWindowInteracted()
 	if err := a.eng.Store.UnlockAIMeta(context.Background(), string(ent.HostID), ent.Path); err != nil {
 		a.statusNote = a.tf("note.unlock_failed", err.Error())
 		return
@@ -419,6 +453,7 @@ func (a *App) unlockFileCategory(ent provider.Entry) {
 }
 
 func (a *App) reclassifyFileNow(ent provider.Entry) {
+	a.markWindowInteracted()
 	go func() {
 		_, _ = a.eng.AI.ClassifyPath(context.Background(), ent.HostID, ent.Path)
 		if a.win != nil {

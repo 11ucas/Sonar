@@ -144,3 +144,81 @@ func TestArchiveListAndRead(t *testing.T) {
 	}
 	_ = time.Now()
 }
+
+func TestMultiWindowPreviewTokensAndSavedListeners(t *testing.T) {
+	tmp := t.TempDir()
+	f1 := filepath.Join(tmp, "win1.go")
+	f2 := filepath.Join(tmp, "win2.go")
+	_ = os.WriteFile(f1, []byte("package one\n"), 0o644)
+	_ = os.WriteFile(f2, []byte("package two\n"), 0o644)
+
+	reg := provider.NewRegistry()
+	reg.Register(local.New(nil))
+	mgr, err := NewManager(reg, "", nil, "dark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+
+	e1, _ := reg.Local().Stat(context.Background(), f1)
+	e2, _ := reg.Local().Stat(context.Background(), f2)
+	p1 := mgr.Resolve(e1)
+	p2 := mgr.Resolve(e2)
+	if p1.Token == "" || p2.Token == "" || p1.Token == p2.Token {
+		t.Fatalf("expected distinct non-empty tokens, got %q and %q", p1.Token, p2.Token)
+	}
+
+	// Both window tokens remain readable concurrently.
+	for _, tc := range []struct {
+		tok  string
+		want string
+	}{
+		{p1.Token, "package one\n"},
+		{p2.Token, "package two\n"},
+	} {
+		resp, err := http.Get(mgr.BaseURL() + "/api/file/stream?nonce=" + mgr.sessionNonce + "&file=" + tc.tok)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || string(body) != tc.want {
+			t.Fatalf("token %s: got %d %q, want %q", tc.tok, resp.StatusCode, string(body), tc.want)
+		}
+	}
+
+	// Per-token edit mode isolation + multiple AddOnSaved listeners with unsubscribe.
+	var hits1, hits2 int
+	unsub1 := mgr.AddOnSaved(func(provider.HostID, string) { hits1++ })
+	unsub2 := mgr.AddOnSaved(func(provider.HostID, string) { hits2++ })
+	defer unsub2()
+
+	mgr.SetEditEnabledForToken(p1.Token, true)
+	resp, err := http.Post(mgr.BaseURL()+"/api/file/save?nonce="+mgr.sessionNonce+"&file="+p2.Token, "text/plain", strings.NewReader("blocked"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected p2 save to stay forbidden when only p1 edit is enabled, got %d", resp.StatusCode)
+	}
+
+	resp, err = http.Post(mgr.BaseURL()+"/api/file/save?nonce="+mgr.sessionNonce+"&file="+p1.Token, "text/plain", strings.NewReader("package one_v2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || hits1 != 1 || hits2 != 1 {
+		t.Fatalf("expected p1 save 200 and both listeners called once, got status=%d hits=(%d,%d)", resp.StatusCode, hits1, hits2)
+	}
+
+	unsub1()
+	resp, err = http.Post(mgr.BaseURL()+"/api/file/save?nonce="+mgr.sessionNonce+"&file="+p1.Token, "text/plain", strings.NewReader("package one_v3\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if hits1 != 1 || hits2 != 2 {
+		t.Fatalf("expected unsubscribed listener 1 not to fire, got hits=(%d,%d)", hits1, hits2)
+	}
+}

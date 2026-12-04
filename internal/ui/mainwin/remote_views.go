@@ -57,7 +57,7 @@ func (a *App) submitAddHost() {
 				}
 				a.addHostOpen = false
 				a.statusNote = a.tf("note.paired_host", dp.DisplayName(), dp.HostID())
-				a.navigateTo(a.activePaneTab(), dp.HostID(), dp.HomeDir(), "")
+				a.SelectDevice(dp.HostID(), dp.HomeDir())
 			}
 			if a.win != nil {
 				a.win.Update(finish)
@@ -93,7 +93,7 @@ func (a *App) submitAddHost() {
 			}
 			a.addHostOpen = false
 			a.statusNote = a.tf("note.connected_ssh", sp.DisplayName())
-			a.navigateTo(a.activePaneTab(), sp.HostID(), sp.HomeDir(), "")
+			a.SelectDevice(sp.HostID(), sp.HomeDir())
 		}
 		if a.win != nil {
 			a.win.Update(finish)
@@ -128,6 +128,7 @@ func (a *App) removeRemoteHost(hostID provider.HostID, name string) {
 		return
 	}
 	if a.curTab().HostID == hostID {
+		a.deviceMenuOpen = false
 		a.navigateTo(a.curTab(), provider.LocalHostID, a.homeDir, "")
 	}
 	a.statusNote = a.tf("note.removed_host", name)

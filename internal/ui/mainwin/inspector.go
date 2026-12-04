@@ -45,6 +45,7 @@ func (a *App) togglePermissionBit(bit os.FileMode) {
 	if !a.inspectInfo.HasMode || a.inspectInfo.Path == "" {
 		return
 	}
+	a.markWindowInteracted()
 	newMode := a.inspectInfo.Mode ^ bit
 	if err := os.Chmod(a.inspectInfo.Path, newMode); err != nil {
 		a.statusNote = a.tf("note.chmod_failed", err.Error())
@@ -82,6 +83,7 @@ func (a *App) viewNativeImageInspector(c *ui.Context, ent provider.Entry) {
 				}
 			})
 			if hero.Clicked() && a.wv != nil {
+				a.markWindowInteracted()
 				a.imageZoomWebView = true
 			}
 
@@ -143,6 +145,7 @@ func (a *App) inspectorSectionHeader(c *ui.Context, title string, open *bool) {
 		ui.Text(c, chevron).FontSize(12).TextColor(p.TextMuted)
 	})
 	if hdr.Clicked() {
+		a.markWindowInteracted()
 		*open = !*open
 	}
 }

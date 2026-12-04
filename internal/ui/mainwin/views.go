@@ -18,28 +18,35 @@ func (a *App) viewSidebar(c *ui.Context) {
 	t := a.activePaneTab()
 
 	ui.Column(c).Fill().Background(p.BgSidebar).Children(func() {
-		// Brand header
-		ui.Row(c).Height(42).PaddingX(12).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Icon(c, theme.IconLogo).Size(16, 16).TextColor(p.IconBrand)
-			ui.Text(c, "Sonar").FontSize(13).FontWeight(600).TextColor(p.TextPrimary)
-			ui.Spacer(c)
+		// Top window chrome band (42px, aligned with workspace tab bar & preview header)
+		ui.Row(c).FillWidth().Height(42).Padding(0, 8, 0, 0).AlignItems(ui.Center).Gap(4).Children(func() {
+			if a.isMacChrome() {
+				a.viewMacTrafficLights(c)
+			}
+			ui.Box(c).Grow(1).FillHeight().DragWindow()
 			if a.iconBtn(c, theme.IconSidebar, a.t("sidebar.toggle_hide")).Clicked() {
 				a.showSidebar = false
 			}
 			if a.iconBtn(c, theme.IconSearch, a.t("sidebar.quick_jump")).Clicked() {
+				a.markWindowInteracted()
 				a.quickOpen = true
 				a.quickSelected = 0
 				a.runQuickSearch()
 			}
 		})
 
+		// Pinned Device Selector positioned cleanly below the window chrome bar
+		ui.Box(c).FillWidth().Padding(4, 10, 6, 10).Children(func() {
+			a.viewDeviceSelector(c)
+		})
+
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(6, 8, 16, 8).Gap(2).Children(func() {
+			ui.Column(c).FillWidth().Padding(2, 8, 16, 8).Gap(2).Children(func() {
 				// FAVORITES (also drag-and-drop move/transfer targets!)
 				a.sidebarSectionLabel(c, a.t("sidebar.favorites"))
 				for _, fav := range a.favorites {
 					favItem := fav
-					active := t.CategoryID == "" && t.Dir == favItem.Path
+					active := t.HostID == provider.LocalHostID && t.CategoryID == "" && t.Dir == favItem.Path
 					row := a.sidebarRow(c, favItem.Icon, a.favoriteIconColor(favItem.Label), a.tr.FavoriteLabel(favItem.Label), 0, active, ui.Color{})
 					if _, over := ui.DragOver[DragPayload](row); over {
 						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
@@ -75,55 +82,6 @@ func (a *App) viewSidebar(c *ui.Context) {
 					}
 					if row.Clicked() {
 						a.navigateCategory(t, catItem)
-					}
-				}
-
-				// DEVICES (local + paired remote daemons + SSH servers; also cross-host drop targets!)
-				ui.Row(c).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, a.t("sidebar.devices")).FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted).Grow(1)
-					addBtn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.add_host")).Children(func() {
-						ui.Icon(c, theme.IconPlus).Size(12, 12).TextColor(a.palette.TextMuted)
-					})
-					if addBtn.Clicked() {
-						a.openAddHostModal()
-					}
-				})
-				for _, h := range a.eng.Registry.Hosts() {
-					host := h
-					dotColor := p.TextMuted
-					if host.Online {
-						dotColor = p.AccentSuccess
-					}
-					targetHome := host.HomeDir
-					if targetHome == "" {
-						targetHome = a.homeDir
-					}
-					active := t.HostID == host.ID && t.CategoryID == ""
-					row := a.sidebarRow(c, theme.IconDevice, p.IconCyan, host.Name, 0, active, dotColor)
-					if _, over := ui.DragOver[DragPayload](row); over {
-						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-					}
-					if payload, ok := ui.Drop[DragPayload](row); ok {
-						a.handleDropToDir(payload, host.ID, targetHome)
-					}
-					if row.Clicked() {
-						a.navigateTo(t, host.ID, targetHome, "")
-					}
-					if host.ID != provider.LocalHostID {
-						row.ContextMenu(func(m *ui.Menu) {
-							if m.Item(a.t("sidebar.browse_home")).Chosen() {
-								a.navigateTo(t, host.ID, targetHome, "")
-							}
-							if host.Kind == "daemon" {
-								if m.Item(a.t("sidebar.sync_snapshot")).Chosen() {
-									a.syncRemoteSnapshotAsync(host.ID, host.Name)
-								}
-							}
-							m.Separator()
-							if m.Item(a.t("sidebar.remove_host")).Danger().Chosen() {
-								a.removeRemoteHost(host.ID, host.Name)
-							}
-						})
 					}
 				}
 
@@ -168,6 +126,240 @@ func (a *App) viewSidebar(c *ui.Context) {
 			})
 		})
 	})
+}
+
+func (a *App) viewMacTrafficLights(c *ui.Context) {
+	// When running inside a real macOS window with native AppKit traffic lights,
+	// reserve their exact inset width so no UI element overlaps them.
+	if a.win != nil {
+		tb := c.TitleBar()
+		if tb.Left > 0 {
+			ui.Box(c).Width(tb.Left + 4).FillHeight().DragWindow()
+			return
+		}
+		if a.win.IsFullScreen() {
+			ui.Box(c).Width(12).FillHeight().DragWindow()
+			return
+		}
+	}
+
+	// Render macOS 3-color traffic lights vertically centered inside the 42px top bar.
+	var grpHovered bool
+	grp := ui.Row(c).FillHeight().Padding(0, 6, 0, 14).AlignItems(ui.Center).Gap(8)
+	grpHovered = grp.Hovered()
+	grp.Children(func() {
+		lights := []struct {
+			fill    ui.Color
+			border  ui.Color
+			glyph   string
+			glyphFg ui.Color
+			tip     string
+			onClick func()
+		}{
+			{
+				fill:    ui.Hex("#FF5F57"),
+				border:  ui.Hex("#E0443E"),
+				glyph:   "×",
+				glyphFg: ui.Hex("#4D0000"),
+				tip:     a.t("window.close"),
+				onClick: a.closeWindow,
+			},
+			{
+				fill:    ui.Hex("#FEBC2E"),
+				border:  ui.Hex("#DEA123"),
+				glyph:   "−",
+				glyphFg: ui.Hex("#995700"),
+				tip:     a.t("window.minimize"),
+				onClick: a.minimizeWindow,
+			},
+			{
+				fill:    ui.Hex("#28C840"),
+				border:  ui.Hex("#1AAB29"),
+				glyph:   "+",
+				glyphFg: ui.Hex("#006500"),
+				tip:     a.t("window.maximize"),
+				onClick: a.toggleFullScreenWindow,
+			},
+		}
+		for _, l := range lights {
+			light := l
+			dot := ui.Box(c).Size(12, 12).Radius(99).Background(light.fill).Border(1, light.border).
+				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).Tooltip(light.tip).Children(func() {
+				if grpHovered {
+					ui.Text(c, light.glyph).FontSize(9).FontWeight(700).TextColor(light.glyphFg)
+				}
+			})
+			if dot.Clicked() {
+				light.onClick()
+			}
+		}
+	})
+}
+
+func (a *App) viewWinLinuxControls(c *ui.Context) {
+	p := a.palette
+	ui.Row(c).FillHeight().AlignItems(ui.Center).Gap(2).Children(func() {
+		// Subtle vertical divider separating toolbar/badge from window controls
+		ui.Box(c).Width(1).Height(16).Margin(0, 6, 0, 2).Background(p.BorderSubtle)
+
+		// Minimize button
+		minBtn := ui.Box(c).Size(28, 28).Radius(6).AlignItems(ui.Center).Justify(ui.Center).
+			Cursor(ui.CursorPointer).Tooltip(a.t("window.minimize"))
+		minCol := p.TextSecondary
+		if minBtn.Hovered() {
+			minBtn.Background(p.BgHover)
+			minCol = p.TextPrimary
+		}
+		minBtn.Children(func() {
+			ui.Icon(c, theme.IconWinMinimize).Size(13, 13).TextColor(minCol)
+		})
+		if minBtn.Clicked() {
+			a.minimizeWindow()
+		}
+
+		// Maximize / Restore button (supports Windows 11 Snap Layouts via MaximizeButton)
+		maxIcon := theme.IconWinMaximize
+		maxTip := a.t("window.maximize")
+		if a.isWindowMaximized() {
+			maxIcon = theme.IconWinRestore
+			maxTip = a.t("window.restore")
+		}
+		maxBtn := ui.Box(c).Size(28, 28).Radius(6).AlignItems(ui.Center).Justify(ui.Center).
+			Cursor(ui.CursorPointer).Tooltip(maxTip).MaximizeButton()
+		maxCol := p.TextSecondary
+		if maxBtn.Hovered() {
+			maxBtn.Background(p.BgHover)
+			maxCol = p.TextPrimary
+		}
+		maxBtn.Children(func() {
+			ui.Icon(c, maxIcon).Size(12, 12).TextColor(maxCol)
+		})
+		if maxBtn.Clicked() {
+			a.toggleMaximizeWindow()
+		}
+
+		// Close button
+		closeBtn := ui.Box(c).Size(28, 28).Radius(6).AlignItems(ui.Center).Justify(ui.Center).
+			Cursor(ui.CursorPointer).Tooltip(a.t("window.close"))
+		closeCol := p.TextSecondary
+		if closeBtn.Hovered() {
+			closeBtn.Background(p.AccentDanger)
+			closeCol = ui.Hex("#FFFFFF")
+		}
+		closeBtn.Children(func() {
+			ui.Icon(c, theme.IconWinClose).Size(13, 13).TextColor(closeCol)
+		})
+		if closeBtn.Clicked() {
+			a.closeWindow()
+		}
+	})
+}
+
+func (a *App) viewDeviceSelector(c *ui.Context) {
+	p := a.palette
+	curHost := a.currentHostInfo()
+
+	triggerBg := p.BgHover
+	triggerBorder := p.BorderSubtle
+	if a.deviceMenuOpen {
+		triggerBg = p.BgActive
+		triggerBorder = p.BorderDefault
+	}
+
+	selectorBtn := ui.Row(c).FillWidth().Height(32).PaddingX(9).Gap(7).
+		AlignItems(ui.Center).Radius(7).Background(triggerBg).Border(1, triggerBorder).
+		Cursor(ui.CursorPointer).Tooltip(a.t("device.selector_tip")).Children(func() {
+		ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
+		ui.Text(c, a.hostDisplayName(curHost)).FontSize(12.5).FontWeight(600).
+			TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+		ui.Icon(c, theme.IconChevronDown).Size(12, 12).TextColor(p.TextMuted)
+	})
+	if selectorBtn.Clicked() {
+		a.deviceMenuOpen = !a.deviceMenuOpen
+	}
+
+	if a.deviceMenuOpen {
+		ui.Popover(c, selectorBtn, &a.deviceMenuOpen, func() {
+			ui.Column(c).MinWidth(220).MaxWidth(280).Gap(2).Children(func() {
+				for _, h := range a.eng.Registry.Hosts() {
+					host := h
+					isActive := host.ID == curHost.ID
+					dotColor := p.TextMuted
+					if host.Online {
+						dotColor = p.AccentSuccess
+					}
+					badge := a.t("device.local_badge")
+					switch host.Kind {
+					case "daemon":
+						badge = a.t("device.daemon_badge")
+					case "ssh":
+						badge = a.t("device.ssh_badge")
+					}
+					rowBg := ui.Color{}
+					textCol := p.TextSecondary
+					weight := 400
+					if isActive {
+						rowBg = p.BgActive
+						textCol = p.TextPrimary
+						weight = 500
+					}
+					ui.Row(c).FillWidth().Height(32).PaddingX(6).Gap(4).AlignItems(ui.Center).
+						Radius(6).Background(rowBg).Children(func() {
+						itemBtn := ui.Row(c).Grow(1).MinWidth(0).FillHeight().Gap(7).
+							AlignItems(ui.Center).Cursor(ui.CursorPointer).Children(func() {
+							ui.Box(c).Size(6, 6).Radius(99).Background(dotColor)
+							ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
+							ui.Text(c, a.hostDisplayName(host)).FontSize(12.5).FontWeight(weight).
+								TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
+							ui.Box(c).Padding(1, 5).Radius(4).Background(p.BgKbd).Children(func() {
+								ui.Text(c, badge).FontSize(10).TextColor(p.TextMuted)
+							})
+							if isActive {
+								ui.Text(c, "✓").FontSize(11.5).FontWeight(600).TextColor(p.TextPrimary)
+							}
+						})
+						if itemBtn.Clicked() {
+							a.SelectDevice(host.ID, host.HomeDir)
+						}
+
+						if host.ID != provider.LocalHostID {
+							if host.Kind == "daemon" {
+								syncBtn := ui.Box(c).Padding(3).Radius(4).Cursor(ui.CursorPointer).
+									Tooltip(a.t("device.sync_snapshot")).Children(func() {
+									ui.Icon(c, theme.IconRefresh).Size(12, 12).TextColor(p.TextMuted)
+								})
+								if syncBtn.Clicked() {
+									a.deviceMenuOpen = false
+									a.syncRemoteSnapshotAsync(host.ID, a.hostDisplayName(host))
+								}
+							}
+							rmBtn := ui.Box(c).Padding(3).Radius(4).Cursor(ui.CursorPointer).
+								Tooltip(a.t("device.remove_host")).Children(func() {
+								ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(p.TextMuted)
+							})
+							if rmBtn.Clicked() {
+								a.removeRemoteHost(host.ID, a.hostDisplayName(host))
+							}
+						}
+					})
+				}
+
+				// Divider
+				ui.Box(c).FillWidth().Height(1).Margin(3, 4).Background(p.BorderSubtle)
+
+				// Bottom option: Add Device
+				addRow := ui.Row(c).FillWidth().Height(30).PaddingX(8).Gap(8).
+					AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).Children(func() {
+					ui.Icon(c, theme.IconPlus).Size(14, 14).TextColor(p.TextSecondary)
+					ui.Text(c, a.t("device.add_device")).FontSize(12.5).TextColor(p.TextPrimary).SingleLine().Grow(1)
+				})
+				if addRow.Clicked() {
+					a.deviceMenuOpen = false
+					a.openAddHostModal()
+				}
+			})
+		}).Padding(5).Radius(8).Background(p.BgElevated).Border(1, p.BorderDefault)
+	}
 }
 
 func (a *App) favoriteIconColor(label string) ui.Color {
@@ -255,10 +447,21 @@ func (a *App) viewCenterAndPreview(c *ui.Context) {
 func (a *App) viewWorkspace(c *ui.Context) {
 	p := a.palette
 	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
-		// Top Tab Bar + View Controls
-		ui.Row(c).FillWidth().Height(42).PaddingX(10).AlignItems(ui.Center).Gap(6).
+		// Top Tab Bar + View Controls (42px tall, vertically centered with window controls)
+		wsPadLeft := float32(10)
+		wsPadRight := float32(10)
+		if !a.showSidebar && a.isMacChrome() {
+			wsPadLeft = 0
+		}
+		if !a.showPreview && !a.isMacChrome() {
+			wsPadRight = 8
+		}
+		ui.Row(c).FillWidth().Height(42).Padding(0, wsPadRight, 0, wsPadLeft).AlignItems(ui.Center).Gap(6).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			if !a.showSidebar {
+				if a.isMacChrome() {
+					a.viewMacTrafficLights(c)
+				}
 				if a.iconBtn(c, theme.IconSidebar, a.t("sidebar.toggle_show")).Clicked() {
 					a.showSidebar = true
 				}
@@ -282,6 +485,7 @@ func (a *App) viewWorkspace(c *ui.Context) {
 							ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(p.TextMuted)
 						})
 						if closeBtn.Clicked() {
+							a.markWindowInteracted()
 							a.tabs = append(a.tabs[:idx], a.tabs[idx+1:]...)
 							if a.activeTab >= len(a.tabs) {
 								a.activeTab = len(a.tabs) - 1
@@ -292,6 +496,9 @@ func (a *App) viewWorkspace(c *ui.Context) {
 					}
 				})
 				if el.Clicked() {
+					if a.activeTab != idx || a.rightFocused {
+						a.markWindowInteracted()
+					}
 					a.activeTab = idx
 					a.rightFocused = false
 					a.syncActiveDirWatches()
@@ -299,25 +506,29 @@ func (a *App) viewWorkspace(c *ui.Context) {
 				}
 			}
 			if a.iconBtn(c, theme.IconPlus, a.t("toolbar.new_tab")).Clicked() {
+				a.markWindowInteracted()
 				nt := &Tab{HostID: a.curTab().HostID, Dir: a.curTab().Dir}
 				a.tabs = append(a.tabs, nt)
 				a.activeTab = len(a.tabs) - 1
 				a.rightFocused = false
 				a.loadTab(nt)
 			}
-			ui.Spacer(c)
+			ui.Box(c).Grow(1).FillHeight().DragWindow()
 
 			// List / Grid segmented icon toggle
 			ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
 				if a.segIconBtn(c, theme.IconList, a.t("toolbar.list_view"), a.viewMode == ViewList).Clicked() {
+					a.markWindowInteracted()
 					a.viewMode = ViewList
 				}
 				if a.segIconBtn(c, theme.IconGrid, a.t("toolbar.grid_view"), a.viewMode == ViewGrid).Clicked() {
+					a.markWindowInteracted()
 					a.viewMode = ViewGrid
 				}
 			})
 
 			if a.pillToggle(c, a.t("toolbar.split"), a.dualPane).Clicked() {
+				a.markWindowInteracted()
 				a.dualPane = !a.dualPane
 				if !a.dualPane {
 					a.rightFocused = false
@@ -339,10 +550,14 @@ func (a *App) viewWorkspace(c *ui.Context) {
 				a.toggleLanguage()
 			}
 			if a.iconBtn(c, theme.IconPreview, a.t("toolbar.toggle_preview")).Clicked() {
+				a.markWindowInteracted()
 				a.showPreview = !a.showPreview
 				if a.showPreview {
 					a.syncPreview()
 				}
+			}
+			if !a.showPreview && !a.isMacChrome() {
+				a.viewWinLinuxControls(c)
 			}
 		})
 
@@ -438,7 +653,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 					ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
 					ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
 				} else {
-					segs := breadcrumbSegments(t.Dir, a.homeDir)
+					segs := breadcrumbSegments(t.Dir, a.hostHomeDir(t.HostID))
 					for i, seg := range segs {
 						if i > 0 {
 							ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
@@ -508,6 +723,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
 				Placeholder(a.t("pane.filter_placeholder"))
 			if t.FilterText != prev {
+				a.markWindowInteracted()
 				focusPane()
 				a.applyFilterAndSort(t)
 				a.syncPreview()
@@ -517,6 +733,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 				ui.Text(c, "⌘K").FontSize(11).TextColor(p.TextMuted)
 			})
 			if kbd.Clicked() {
+				a.markWindowInteracted()
 				focusPane()
 				a.quickOpen = true
 				a.quickSelected = 0
@@ -630,6 +847,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, isRightPane bool) {
 				}
 			})
 			row.ContextMenu(func(m *ui.Menu) {
+				a.markWindowInteracted()
 				focusPane()
 				if !t.isPathSelected(ent.Path, i) {
 					t.clearSelection()
@@ -713,6 +931,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, focusPane func()) {
 			})
 		})
 		card.ContextMenu(func(m *ui.Menu) {
+			a.markWindowInteracted()
 			focusPane()
 			if !t.isPathSelected(ent.Path, i) {
 				t.clearSelection()
@@ -757,18 +976,27 @@ func (a *App) viewPreviewPane(c *ui.Context) {
 	ent := plan.Entry
 
 	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
-		// Top Preview Header
-		ui.Row(c).FillWidth().Height(42).PaddingX(14).AlignItems(ui.Center).Gap(8).
+		// Top Preview Header (42px tall, aligned with workspace tab bar & window controls)
+		pvPadRight := float32(14)
+		if !a.isMacChrome() {
+			pvPadRight = 8
+		}
+		ui.Row(c).FillWidth().Height(42).Padding(0, pvPadRight, 0, 14).AlignItems(ui.Center).Gap(8).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			title := a.t("preview.title")
 			if ent.Name != "" {
 				title = ent.Name
 			}
-			ui.Text(c, title).FontSize(13).FontWeight(500).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+			ui.Row(c).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).DragWindow().Children(func() {
+				ui.Text(c, title).FontSize(13).FontWeight(500).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+			})
 			if plan.PluginName != "" {
 				ui.Box(c).Padding(2, 7).Radius(5).Border(1, p.BorderDefault).Children(func() {
 					ui.Text(c, plan.PluginName).FontSize(11).TextColor(p.TextSecondary)
 				})
+			}
+			if !a.isMacChrome() {
+				a.viewWinLinuxControls(c)
 			}
 		})
 
@@ -790,9 +1018,11 @@ func (a *App) viewPreviewPane(c *ui.Context) {
 				} else if isRasterImg {
 					ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
 						if a.segBtn(c, a.t("preview.tab_inspector"), !a.imageZoomWebView).Clicked() {
+							a.markWindowInteracted()
 							a.imageZoomWebView = false
 						}
 						if a.segBtn(c, a.t("preview.tab_zoom"), a.imageZoomWebView).Clicked() {
+							a.markWindowInteracted()
 							a.imageZoomWebView = true
 						}
 					})
@@ -805,6 +1035,7 @@ func (a *App) viewPreviewPane(c *ui.Context) {
 				}
 				ui.Spacer(c)
 				if a.iconBtn(c, theme.IconExternal, a.t("preview.open_default_app")).Clicked() && ent.HostID == provider.LocalHostID {
+					a.markWindowInteracted()
 					_ = mygo.Shell.OpenPath(ent.Path)
 				}
 				if a.iconBtn(c, theme.IconTerminal, a.t("preview.open_terminal")).Clicked() {

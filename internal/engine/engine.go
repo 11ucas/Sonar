@@ -35,9 +35,11 @@ type Engine struct {
 	Preview  *preview.Manager
 	AI       *ai.Service
 
-	mu          sync.RWMutex
-	onIndexSync func()
-	cancel      context.CancelFunc
+	mu             sync.RWMutex
+	onIndexSync    func()
+	nextListenerID uint64
+	indexSyncHooks map[uint64]func()
+	cancel         context.CancelFunc
 }
 
 type Options struct {
@@ -101,9 +103,17 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	notifySync := func() {
 		_ = e.Search.Reload(context.Background())
 		e.mu.RLock()
-		cb := e.onIndexSync
+		cbs := make([]func(), 0, 1+len(e.indexSyncHooks))
+		if e.onIndexSync != nil {
+			cbs = append(cbs, e.onIndexSync)
+		}
+		for _, fn := range e.indexSyncHooks {
+			if fn != nil {
+				cbs = append(cbs, fn)
+			}
+		}
 		e.mu.RUnlock()
-		if cb != nil {
+		for _, cb := range cbs {
 			cb()
 		}
 	}
@@ -258,6 +268,26 @@ func (e *Engine) SetOnIndexSync(fn func()) {
 	e.mu.Lock()
 	e.onIndexSync = fn
 	e.mu.Unlock()
+}
+
+// AddOnIndexSync registers an index-sync callback for a window and returns an unsubscribe function.
+func (e *Engine) AddOnIndexSync(fn func()) func() {
+	if fn == nil {
+		return func() {}
+	}
+	e.mu.Lock()
+	if e.indexSyncHooks == nil {
+		e.indexSyncHooks = make(map[uint64]func())
+	}
+	e.nextListenerID++
+	id := e.nextListenerID
+	e.indexSyncHooks[id] = fn
+	e.mu.Unlock()
+	return func() {
+		e.mu.Lock()
+		delete(e.indexSyncHooks, id)
+		e.mu.Unlock()
+	}
 }
 
 func (e *Engine) Close() error {

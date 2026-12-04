@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -213,6 +214,16 @@ type App struct {
 	shortcutsOpen  bool
 	shortcutsQuery string
 
+	// Top-left device selector, interaction tracking, and multi-window support
+	chromePlatform    string // defaults to runtime.GOOS ("darwin" | "linux" | "windows")
+	initialHostID     provider.HostID
+	initialDir        string
+	windowInteracted  bool
+	deviceMenuOpen    bool
+	openWindowFn      func(hostID provider.HostID, startDir string)
+	unsubIndexSync    func()
+	unsubPreviewSaved func()
+
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
 	dirWatcher *index.DirWatcher
 
@@ -221,10 +232,26 @@ type App struct {
 }
 
 func NewApp(eng *engine.Engine, startDir string) *App {
+	return NewAppForHost(eng, provider.LocalHostID, startDir)
+}
+
+// NewAppForHost initializes a Sonar window bound to a specific host (defaulting to LocalHostID).
+func NewAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string) *App {
 	home, _ := os.UserHomeDir()
-	if startDir == "" {
-		startDir = engine.DefaultStartDir()
+	if hostID == "" {
+		hostID = provider.LocalHostID
 	}
+	if startDir == "" {
+		if hostID == provider.LocalHostID {
+			startDir = engine.DefaultStartDir()
+		} else if p, ok := eng.Registry.Get(hostID); ok && p.HomeDir() != "" {
+			startDir = p.HomeDir()
+		} else {
+			startDir = "/"
+		}
+	}
+	startDir = filepath.Clean(startDir)
+
 	p := theme.ForName(eng.Config.Theme)
 	a := &App{
 		eng:                eng,
@@ -238,21 +265,230 @@ func NewApp(eng *engine.Engine, startDir string) *App {
 		vimMode:            eng.Config.VimMode,
 		showHidden:         eng.Config.ShowHidden,
 		homeDir:            home,
+		chromePlatform:     runtime.GOOS,
+		initialHostID:      hostID,
+		initialDir:         startDir,
 		thumbs:             NewThumbCache(220, nil),
 		inspectGeneralOpen: true,
 		inspectPermsOpen:   true,
 	}
 
 	a.favorites = buildFavorites(home)
-	first := &Tab{HostID: provider.LocalHostID, Dir: startDir}
+	first := &Tab{HostID: hostID, Dir: startDir}
 	a.tabs = []*Tab{first}
 	a.activeTab = 0
-	a.rightTab = &Tab{HostID: provider.LocalHostID, Dir: startDir}
+	a.rightTab = &Tab{HostID: hostID, Dir: startDir}
 
 	a.refreshCategories()
 	a.loadTab(first)
 	a.loadTab(a.rightTab)
 	return a
+}
+
+// SetOpenWindowHandler configures the callback used to open another device in a new OS window.
+func (a *App) SetOpenWindowHandler(fn func(hostID provider.HostID, startDir string)) {
+	a.openWindowFn = fn
+}
+
+// SetChromePlatform overrides the platform window-chrome layout ("darwin", "linux", "windows")
+// for testing and cross-platform visual snapshots.
+func (a *App) SetChromePlatform(platform string) {
+	if platform != "" {
+		a.chromePlatform = platform
+	}
+}
+
+func (a *App) isMacChrome() bool {
+	if a.chromePlatform != "" {
+		return a.chromePlatform == "darwin"
+	}
+	return runtime.GOOS == "darwin"
+}
+
+func (a *App) minimizeWindow() {
+	if a.win != nil {
+		a.win.Minimize()
+	}
+}
+
+func (a *App) toggleMaximizeWindow() {
+	if a.win != nil {
+		a.win.ToggleMaximize()
+	}
+}
+
+func (a *App) toggleFullScreenWindow() {
+	if a.win != nil {
+		a.win.ToggleFullScreen()
+	}
+}
+
+func (a *App) closeWindow() {
+	if a.win != nil {
+		a.win.Close()
+	}
+}
+
+func (a *App) isWindowMaximized() bool {
+	return a.win != nil && a.win.IsMaximized()
+}
+
+// WindowTitle returns the native OS title for this window.
+func (a *App) WindowTitle() string {
+	h := a.currentHostInfo()
+	if h.ID != provider.LocalHostID && h.Name != "" {
+		return "Sonar — " + h.Name
+	}
+	return "Sonar"
+}
+
+func (a *App) updateWindowTitle() {
+	if a.win != nil {
+		a.win.SetTitle(a.WindowTitle())
+	}
+}
+
+func (a *App) currentHostInfo() provider.HostInfo {
+	hostID := provider.LocalHostID
+	if t := a.activePaneTab(); t != nil && t.HostID != "" {
+		hostID = t.HostID
+	}
+	hosts := a.eng.Registry.Hosts()
+	for _, h := range hosts {
+		if h.ID == hostID {
+			return h
+		}
+	}
+	for _, h := range hosts {
+		if h.ID == provider.LocalHostID {
+			return h
+		}
+	}
+	return provider.HostInfo{
+		ID:      provider.LocalHostID,
+		Name:    a.t("device.this_machine"),
+		Kind:    "local",
+		HomeDir: a.homeDir,
+		Online:  true,
+	}
+}
+
+func (a *App) hostDisplayName(h provider.HostInfo) string {
+	if strings.TrimSpace(h.Name) != "" {
+		return h.Name
+	}
+	if h.ID == provider.LocalHostID {
+		return a.t("device.this_machine")
+	}
+	return string(h.ID)
+}
+
+func (a *App) hostHomeDir(hostID provider.HostID) string {
+	if p, ok := a.eng.Registry.Get(hostID); ok && p.HomeDir() != "" {
+		return filepath.Clean(p.HomeDir())
+	}
+	if hostID == provider.LocalHostID && a.homeDir != "" {
+		return filepath.Clean(a.homeDir)
+	}
+	return "/"
+}
+
+func (a *App) markWindowInteracted() {
+	a.windowInteracted = true
+}
+
+// IsCleanInitialState reports whether this window is still untouched at its initial root path.
+func (a *App) IsCleanInitialState() bool {
+	if a.windowInteracted {
+		return false
+	}
+	if len(a.tabs) != 1 || a.dualPane {
+		return false
+	}
+	t := a.curTab()
+	if t == nil {
+		return false
+	}
+	if t.CategoryID != "" || t.PathEditing {
+		return false
+	}
+	if strings.TrimSpace(t.FilterText) != "" {
+		return false
+	}
+	if len(t.BackStack) > 0 || len(t.ForwardStack) > 0 || len(t.SelectedSet) > 0 {
+		return false
+	}
+	if t.HostID != a.initialHostID {
+		return false
+	}
+	return filepath.Clean(t.Dir) == a.initialDir
+}
+
+// DeviceSwitchMode returns the active normalized device switching policy.
+func (a *App) DeviceSwitchMode() string {
+	return config.NormalizeDeviceSwitchMode(a.eng.Config.DeviceSwitchMode)
+}
+
+// SetDeviceSwitchMode updates and persists the device switching policy.
+func (a *App) SetDeviceSwitchMode(mode string) {
+	a.eng.Config.DeviceSwitchMode = config.NormalizeDeviceSwitchMode(mode)
+	a.saveConfigAsync()
+}
+
+func (a *App) shouldOpenDeviceInNewWindow() bool {
+	switch a.DeviceSwitchMode() {
+	case config.DeviceSwitchCurrentWindow:
+		return false
+	case config.DeviceSwitchNewWindow:
+		return true
+	default:
+		return !a.IsCleanInitialState()
+	}
+}
+
+// SelectDevice switches to hostID either in the current window or in a new window
+// according to the configured DeviceSwitchMode and window interaction state.
+func (a *App) SelectDevice(hostID provider.HostID, targetDir string) {
+	a.deviceMenuOpen = false
+	if hostID == "" {
+		hostID = provider.LocalHostID
+	}
+	if targetDir == "" {
+		targetDir = a.hostHomeDir(hostID)
+	}
+	targetDir = filepath.Clean(targetDir)
+
+	t := a.activePaneTab()
+	if t != nil && t.HostID == hostID && t.CategoryID == "" {
+		return
+	}
+
+	if a.shouldOpenDeviceInNewWindow() && a.openWindowFn != nil {
+		a.openWindowFn(hostID, targetDir)
+		name := string(hostID)
+		if p, ok := a.eng.Registry.Get(hostID); ok && p.DisplayName() != "" {
+			name = p.DisplayName()
+		}
+		a.statusNote = a.tf("device.opened_new_window", name)
+		return
+	}
+
+	if a.IsCleanInitialState() {
+		a.initialHostID = hostID
+		a.initialDir = targetDir
+		t.BackStack = nil
+		t.ForwardStack = nil
+		a.loadDirInternal(t, hostID, targetDir, "")
+		if !a.dualPane && a.rightTab != nil {
+			a.rightTab.BackStack = nil
+			a.rightTab.ForwardStack = nil
+			a.loadDirInternal(a.rightTab, hostID, targetDir, "")
+		}
+		a.windowInteracted = false
+	} else {
+		a.navigateTo(t, hostID, targetDir, "")
+	}
+	a.updateWindowTitle()
 }
 
 // EnableConfigPersistence enables saving UI preference toggles to config.toml.
@@ -300,6 +536,7 @@ func (a *App) saveConfigAsync() {
 	}
 	a.eng.Config.Theme = a.palette.Name
 	a.eng.Config.Language = a.tr.Lang()
+	a.eng.Config.DeviceSwitchMode = a.DeviceSwitchMode()
 	a.eng.Config.VimMode = a.vimMode
 	a.eng.Config.ShowHidden = a.showHidden
 	cfgCopy := *a.eng.Config
@@ -335,7 +572,10 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		a.dirWatcher = dw
 		a.syncActiveDirWatches()
 	}
-	a.eng.SetOnIndexSync(func() {
+	if a.unsubIndexSync != nil {
+		a.unsubIndexSync()
+	}
+	a.unsubIndexSync = a.eng.AddOnIndexSync(func() {
 		if a.win != nil {
 			a.win.Update(func() {
 				a.refreshCategories()
@@ -346,7 +586,10 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			})
 		}
 	})
-	a.eng.Preview.SetOnSaved(func(hostID provider.HostID, path string) {
+	if a.unsubPreviewSaved != nil {
+		a.unsubPreviewSaved()
+	}
+	a.unsubPreviewSaved = a.eng.Preview.AddOnSaved(func(hostID provider.HostID, path string) {
 		if a.win != nil {
 			a.win.Update(func() {
 				a.statusNote = a.tf("note.saved", filepath.Base(path))
@@ -354,6 +597,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			})
 		}
 	})
+	a.updateWindowTitle()
 	a.syncPreview()
 }
 
@@ -384,10 +628,19 @@ func (a *App) ShowWindow() {
 
 // Close releases background UI resources such as the active-directory watcher.
 func (a *App) Close() {
+	if a.unsubIndexSync != nil {
+		a.unsubIndexSync()
+		a.unsubIndexSync = nil
+	}
+	if a.unsubPreviewSaved != nil {
+		a.unsubPreviewSaved()
+		a.unsubPreviewSaved = nil
+	}
 	if a.dirWatcher != nil {
 		_ = a.dirWatcher.Close()
 		a.dirWatcher = nil
 	}
+	a.win = nil
 }
 
 // ReindexAsync triggers a background full re-index (used by tray menu).
@@ -604,6 +857,7 @@ func (a *App) applyFilterAndSort(t *Tab) {
 }
 
 func (a *App) toggleSort(field SortField) {
+	a.markWindowInteracted()
 	if a.sortField == field {
 		a.sortDesc = !a.sortDesc
 	} else {
@@ -617,8 +871,9 @@ func (a *App) toggleSort(field SortField) {
 }
 
 func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile string) {
+	a.markWindowInteracted()
 	cleanDir := filepath.Clean(dir)
-	if t.Dir != "" && t.Dir != cleanDir && t.CategoryID == "" {
+	if t.Dir != "" && (t.Dir != cleanDir || t.HostID != hostID) && t.CategoryID == "" {
 		t.BackStack = append(t.BackStack, t.Dir)
 		if len(t.BackStack) > 40 {
 			t.BackStack = t.BackStack[1:]
@@ -626,6 +881,7 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 		t.ForwardStack = nil
 	}
 	a.loadDirInternal(t, hostID, cleanDir, selectFile)
+	a.updateWindowTitle()
 }
 
 func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, selectFile string) {
@@ -661,6 +917,7 @@ func (a *App) goBack(t *Tab) {
 	if len(t.BackStack) == 0 {
 		return
 	}
+	a.markWindowInteracted()
 	prev := t.BackStack[len(t.BackStack)-1]
 	t.BackStack = t.BackStack[:len(t.BackStack)-1]
 	if t.Dir != "" {
@@ -673,6 +930,7 @@ func (a *App) goForward(t *Tab) {
 	if len(t.ForwardStack) == 0 {
 		return
 	}
+	a.markWindowInteracted()
 	next := t.ForwardStack[len(t.ForwardStack)-1]
 	t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
 	if t.Dir != "" {
@@ -682,6 +940,7 @@ func (a *App) goForward(t *Tab) {
 }
 
 func (a *App) navigateCategory(t *Tab, cat store.Category) {
+	a.markWindowInteracted()
 	t.CategoryID = cat.ID
 	t.CategoryLbl = a.tr.CategoryName(cat.ID, cat.Name)
 	t.FilterText = ""
@@ -698,6 +957,7 @@ func (a *App) startPathEdit(t *Tab) {
 	if t == nil {
 		return
 	}
+	a.markWindowInteracted()
 	disp := t.Dir
 	if disp == "" {
 		disp = a.homeDir
@@ -826,8 +1086,9 @@ func (a *App) setEditMode(enabled bool) {
 	if !a.previewPlan.Editable {
 		return
 	}
+	a.markWindowInteracted()
 	a.editMode = enabled
-	a.eng.Preview.SetEditEnabled(enabled)
+	a.eng.Preview.SetEditEnabledForToken(a.previewPlan.Token, enabled)
 	if a.wv != nil {
 		flag := "false"
 		if enabled {
@@ -874,6 +1135,7 @@ func (a *App) activateQuickHit(hit search.Hit) {
 }
 
 func (a *App) openEntry(t *Tab, ent provider.Entry) {
+	a.markWindowInteracted()
 	if ent.IsDir {
 		a.navigateTo(t, ent.HostID, ent.Path, "")
 		return
@@ -884,6 +1146,7 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 }
 
 func (a *App) openInNewTab(ent provider.Entry) {
+	a.markWindowInteracted()
 	dir := ent.Path
 	sel := ""
 	if !ent.IsDir {
@@ -898,6 +1161,7 @@ func (a *App) openInNewTab(ent provider.Entry) {
 }
 
 func (a *App) openInTerminal(path string, isDir bool) {
+	a.markWindowInteracted()
 	dir := path
 	if !isDir {
 		dir = filepath.Dir(path)
@@ -932,6 +1196,7 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 	if t == nil || idx < 0 || idx >= len(t.Filtered) {
 		return
 	}
+	a.markWindowInteracted()
 	ent := t.Filtered[idx]
 	switch {
 	case mods&ui.Shift != 0:
@@ -976,6 +1241,7 @@ func (a *App) selectAllInTab(t *Tab) {
 	if t == nil || len(t.Filtered) == 0 {
 		return
 	}
+	a.markWindowInteracted()
 	t.SelectedSet = make(map[string]bool, len(t.Filtered))
 	for _, e := range t.Filtered {
 		t.SelectedSet[e.Path] = true
@@ -987,6 +1253,7 @@ func (a *App) extendSelectionByDelta(t *Tab, delta int) {
 	if t == nil || len(t.Filtered) == 0 {
 		return
 	}
+	a.markWindowInteracted()
 	next := t.SelectedIdx + delta
 	if next < 0 {
 		next = 0
@@ -1028,6 +1295,7 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 	if len(payload.Paths) == 0 || dstDir == "" {
 		return
 	}
+	a.markWindowInteracted()
 	cleanDst := filepath.Clean(dstDir)
 	ctx := context.Background()
 
@@ -1081,6 +1349,7 @@ func (a *App) handleDropToCategory(payload DragPayload, catID string) {
 	if len(payload.Paths) == 0 || catID == "" {
 		return
 	}
+	a.markWindowInteracted()
 	updated := 0
 	for _, p := range payload.Paths {
 		if err := a.eng.Store.SetManualCategory(context.Background(), string(payload.HostID), p, catID); err == nil {
@@ -1099,6 +1368,7 @@ func (a *App) handleExternalOSDrop(t *Tab, externalPaths []string) {
 	if t == nil || t.CategoryID != "" || len(externalPaths) == 0 {
 		return
 	}
+	a.markWindowInteracted()
 	ctx := context.Background()
 	copied := 0
 	for _, src := range externalPaths {
@@ -1131,6 +1401,7 @@ func (a *App) copySelectedToClipboard(t *Tab, cut bool) {
 	if len(ents) == 0 {
 		return
 	}
+	a.markWindowInteracted()
 	paths := make([]string, 0, len(ents))
 	for _, e := range ents {
 		paths = append(paths, e.Path)
@@ -1159,6 +1430,7 @@ func (a *App) pasteClipboard(t *Tab) {
 	if a.clipboard == nil || len(a.clipboard.Paths) == 0 || t == nil || t.CategoryID != "" {
 		return
 	}
+	a.markWindowInteracted()
 	cb := a.clipboard
 	ctx := context.Background()
 	pasted := 0
@@ -1206,6 +1478,7 @@ func (a *App) trashSelected(t *Tab) {
 	if len(ents) == 0 {
 		return
 	}
+	a.markWindowInteracted()
 	paths := make([]string, 0, len(ents))
 	for _, e := range ents {
 		paths = append(paths, e.Path)
@@ -1330,7 +1603,11 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {
+		a.deviceMenuOpen = false
 		a.openAISettingsModal()
+		return
+	}
+	if a.deviceMenuOpen {
 		return
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyL) {
@@ -1349,6 +1626,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyK) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF) {
 		a.quickOpen = !a.quickOpen
 		if a.quickOpen {
+			a.markWindowInteracted()
 			a.quickSelected = 0
 			a.runQuickSearch()
 		}
@@ -1358,12 +1636,14 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		a.showSidebar = !a.showSidebar
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyP) {
+		a.markWindowInteracted()
 		a.showPreview = !a.showPreview
 		if a.showPreview {
 			a.syncPreview()
 		}
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyBackslash) {
+		a.markWindowInteracted()
 		a.dualPane = !a.dualPane
 		if !a.dualPane {
 			a.rightFocused = false
@@ -1371,12 +1651,15 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		a.syncActiveDirWatches()
 	}
 	if c.Shortcut(ui.Cmd, ui.Key1) {
+		a.markWindowInteracted()
 		a.viewMode = ViewList
 	}
 	if c.Shortcut(ui.Cmd, ui.Key2) {
+		a.markWindowInteracted()
 		a.viewMode = ViewGrid
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyT) {
+		a.markWindowInteracted()
 		t := &Tab{HostID: a.curTab().HostID, Dir: a.curTab().Dir}
 		a.tabs = append(a.tabs, t)
 		a.activeTab = len(a.tabs) - 1
@@ -1384,6 +1667,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		a.loadTab(t)
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyW) && len(a.tabs) > 1 {
+		a.markWindowInteracted()
 		a.tabs = append(a.tabs[:a.activeTab], a.tabs[a.activeTab+1:]...)
 		if a.activeTab >= len(a.tabs) {
 			a.activeTab = len(a.tabs) - 1
@@ -1392,6 +1676,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		a.syncPreview()
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyZ) {
+		a.markWindowInteracted()
 		if lbl, err := a.eng.FileOps.Undo(context.Background()); err == nil {
 			a.statusNote = a.tf("note.undid", lbl)
 			a.reloadVisibleTabs()
@@ -1485,6 +1770,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyC) {
 		if ent, ok := a.selectedEntry(t); ok {
+			a.markWindowInteracted()
 			c.WriteClipboard(ent.Path)
 			a.statusNote = a.t("note.copied_path")
 		}
@@ -1523,6 +1809,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	openSel := c.Shortcut(0, ui.KeyEnter) || (a.vimMode && c.Shortcut(0, ui.KeyL))
 
 	if moveDown && t.SelectedIdx+1 < len(t.Filtered) {
+		a.markWindowInteracted()
 		t.clearSelection()
 		t.SelectedIdx++
 		t.AnchorIdx = t.SelectedIdx
@@ -1531,6 +1818,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		a.syncPreview()
 	}
 	if moveUp && t.SelectedIdx > 0 {
+		a.markWindowInteracted()
 		t.clearSelection()
 		t.SelectedIdx--
 		t.AnchorIdx = t.SelectedIdx
@@ -1550,6 +1838,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 	}
 	if c.Shortcut(0, ui.KeySpace) {
+		a.markWindowInteracted()
 		a.showPreview = !a.showPreview
 		if a.showPreview {
 			a.syncPreview()

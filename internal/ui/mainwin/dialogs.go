@@ -12,6 +12,7 @@ import (
 )
 
 func (a *App) openRenameDialog(t *Tab, ent provider.Entry) {
+	a.markWindowInteracted()
 	a.dialogKind = DialogRename
 	a.dialogTarget = t
 	a.dialogEntry = ent
@@ -24,6 +25,7 @@ func (a *App) openNewFolderDialog(t *Tab) {
 	if t == nil || t.CategoryID != "" {
 		return
 	}
+	a.markWindowInteracted()
 	a.dialogKind = DialogNewFolder
 	a.dialogTarget = t
 	a.dialogEntry = provider.Entry{}
@@ -36,6 +38,7 @@ func (a *App) openNewFileDialog(t *Tab) {
 	if t == nil || t.CategoryID != "" {
 		return
 	}
+	a.markWindowInteracted()
 	a.dialogKind = DialogNewFile
 	a.dialogTarget = t
 	a.dialogEntry = provider.Entry{}

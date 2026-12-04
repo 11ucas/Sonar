@@ -32,18 +32,36 @@ type AIConfig struct {
 	MaxConcurrentJobs int      `toml:"max_concurrent_jobs"` // default 2
 }
 
+// Device switching behavior modes when selecting another device in the top-left selector.
+const (
+	DeviceSwitchAuto          = "auto"           // Current window if untouched at initial root; otherwise new window
+	DeviceSwitchCurrentWindow = "current_window" // Always switch in the current window
+	DeviceSwitchNewWindow     = "new_window"     // Always open the selected device in a new window
+)
+
+// NormalizeDeviceSwitchMode returns a valid device switch mode, defaulting to DeviceSwitchAuto.
+func NormalizeDeviceSwitchMode(mode string) string {
+	switch mode {
+	case DeviceSwitchCurrentWindow, DeviceSwitchNewWindow, DeviceSwitchAuto:
+		return mode
+	default:
+		return DeviceSwitchAuto
+	}
+}
+
 // Config holds user-configurable runtime settings for Sonar.
 type Config struct {
-	Theme          string             `toml:"theme"`           // "dark" | "light"
-	Language       string             `toml:"language"`        // "auto" | "en" | "zh-CN"
-	VimMode        bool               `toml:"vim_mode"`
-	ShowHidden     bool               `toml:"show_hidden"`
-	GlobalShortcut string             `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
-	IndexRoots     []string           `toml:"index_roots"`
-	IgnoreNames    []string           `toml:"ignore_names"`
-	CLIAdapters    []CLIAdapterConfig `toml:"cli_adapters"`
-	TerminalCmd    string             `toml:"terminal_cmd"`
-	AI             AIConfig           `toml:"ai"`
+	Theme            string             `toml:"theme"`              // "dark" | "light"
+	Language         string             `toml:"language"`           // "auto" | "en" | "zh-CN"
+	DeviceSwitchMode string             `toml:"device_switch_mode"` // "auto" | "current_window" | "new_window"
+	VimMode          bool               `toml:"vim_mode"`
+	ShowHidden       bool               `toml:"show_hidden"`
+	GlobalShortcut   string             `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
+	IndexRoots       []string           `toml:"index_roots"`
+	IgnoreNames      []string           `toml:"ignore_names"`
+	CLIAdapters      []CLIAdapterConfig `toml:"cli_adapters"`
+	TerminalCmd      string             `toml:"terminal_cmd"`
+	AI               AIConfig           `toml:"ai"`
 }
 
 // Default returns sensible cross-platform defaults.
@@ -65,9 +83,10 @@ func Default() *Config {
 		shortcut = "Cmd+Shift+F"
 	}
 	return &Config{
-		Theme:          "dark",
-		Language:       "auto",
-		VimMode:        false,
+		Theme:            "dark",
+		Language:         "auto",
+		DeviceSwitchMode: DeviceSwitchAuto,
+		VimMode:          false,
 		ShowHidden:     false,
 		GlobalShortcut: shortcut,
 		IndexRoots:     roots,
@@ -169,6 +188,7 @@ func Load() (*Config, error) {
 	if cfg.AI.PrivacyMode == "" {
 		cfg.AI.PrivacyMode = "local_only"
 	}
+	cfg.DeviceSwitchMode = NormalizeDeviceSwitchMode(cfg.DeviceSwitchMode)
 	return cfg, nil
 }
 

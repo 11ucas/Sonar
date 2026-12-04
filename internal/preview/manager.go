@@ -77,6 +77,7 @@ type Plan struct {
 	PluginID   string
 	PluginName string
 	Editable   bool
+	Token      string
 	URL        string
 	Entry      provider.Entry
 	CLIAdapter *config.CLIAdapterConfig
@@ -104,10 +105,14 @@ type Manager struct {
 	addr         string
 	server       *http.Server
 
-	mu       sync.RWMutex
-	theme    string // "dark" | "light"
-	active   ActiveTarget
-	onSaved  func(hostID provider.HostID, path string)
+	mu           sync.RWMutex
+	theme        string // "dark" | "light"
+	active       ActiveTarget
+	targets      map[string]ActiveTarget
+	targetOrder  []string
+	onSaved      func(hostID provider.HostID, path string)
+	nextSavedID  uint64
+	onSavedHooks map[uint64]func(hostID provider.HostID, path string)
 }
 
 func NewManager(reg *provider.Registry, userPluginsDir string, cliAdapters []config.CLIAdapterConfig, initialTheme string) (*Manager, error) {
@@ -124,6 +129,8 @@ func NewManager(reg *provider.Registry, userPluginsDir string, cliAdapters []con
 		cliAdapters:  cliAdapters,
 		sessionNonce: hex.EncodeToString(nonceBytes),
 		theme:        initialTheme,
+		targets:      make(map[string]ActiveTarget),
+		onSavedHooks: make(map[uint64]func(hostID provider.HostID, path string)),
 	}
 	m.loadBuiltinPlugins()
 	if userPluginsDir != "" {
@@ -144,6 +151,26 @@ func (m *Manager) SetOnSaved(fn func(hostID provider.HostID, path string)) {
 	m.mu.Unlock()
 }
 
+// AddOnSaved registers a save notification listener for a window and returns an unsubscribe function.
+func (m *Manager) AddOnSaved(fn func(hostID provider.HostID, path string)) func() {
+	if fn == nil {
+		return func() {}
+	}
+	m.mu.Lock()
+	if m.onSavedHooks == nil {
+		m.onSavedHooks = make(map[uint64]func(hostID provider.HostID, path string))
+	}
+	m.nextSavedID++
+	id := m.nextSavedID
+	m.onSavedHooks[id] = fn
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		delete(m.onSavedHooks, id)
+		m.mu.Unlock()
+	}
+}
+
 func (m *Manager) SetTheme(theme string) {
 	if theme != "light" {
 		theme = "dark"
@@ -162,7 +189,49 @@ func (m *Manager) Theme() string {
 func (m *Manager) SetEditEnabled(enabled bool) {
 	m.mu.Lock()
 	m.active.EditEnabled = enabled
+	if m.active.Token != "" && m.targets != nil {
+		if t, ok := m.targets[m.active.Token]; ok {
+			t.EditEnabled = enabled
+			m.targets[m.active.Token] = t
+		}
+	}
 	m.mu.Unlock()
+}
+
+// SetEditEnabledForToken toggles edit mode for a specific window's active preview token.
+func (m *Manager) SetEditEnabledForToken(token string, enabled bool) {
+	if token == "" {
+		m.SetEditEnabled(enabled)
+		return
+	}
+	m.mu.Lock()
+	if m.active.Token == token {
+		m.active.EditEnabled = enabled
+	}
+	if m.targets != nil {
+		if t, ok := m.targets[token]; ok {
+			t.EditEnabled = enabled
+			m.targets[token] = t
+		}
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) registerTargetLocked(at ActiveTarget) {
+	m.active = at
+	if m.targets == nil {
+		m.targets = make(map[string]ActiveTarget)
+	}
+	m.targets[at.Token] = at
+	m.targetOrder = append(m.targetOrder, at.Token)
+	const maxTargets = 32
+	if len(m.targetOrder) > maxTargets {
+		evict := m.targetOrder[0]
+		m.targetOrder = m.targetOrder[1:]
+		if evict != at.Token {
+			delete(m.targets, evict)
+		}
+	}
 }
 
 func (m *Manager) EditEnabled() bool {
@@ -253,14 +322,14 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 		if matchesPlugin(&lp.manifest, nameLower, ext, mimeLower) {
 			fileToken := randomHex(12)
 			m.mu.Lock()
-			m.active = ActiveTarget{
+			m.registerTargetLocked(ActiveTarget{
 				Token:       fileToken,
 				HostID:      entry.HostID,
 				Path:        entry.Path,
 				Entry:       entry,
 				PluginID:    lp.manifest.ID,
 				EditEnabled: false,
-			}
+			})
 			theme := m.theme
 			m.mu.Unlock()
 
@@ -277,6 +346,7 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 				PluginID:   lp.manifest.ID,
 				PluginName: lp.manifest.Name,
 				Editable:   lp.manifest.Capabilities.Editable && lp.manifest.HasPermission("fs:write-current"),
+				Token:      fileToken,
 				URL:        u,
 				Entry:      entry,
 			}
@@ -290,13 +360,13 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 			if strings.ToLower(aext) == ext {
 				fileToken := randomHex(12)
 				m.mu.Lock()
-				m.active = ActiveTarget{
+				m.registerTargetLocked(ActiveTarget{
 					Token:      fileToken,
 					HostID:     entry.HostID,
 					Path:       entry.Path,
 					Entry:      entry,
 					CLIAdapter: adapter,
-				}
+				})
 				theme := m.theme
 				m.mu.Unlock()
 
@@ -306,6 +376,7 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 					Kind:       KindCLI,
 					PluginID:   "cli." + adapter.Name,
 					PluginName: "CLI: " + adapter.Name,
+					Token:      fileToken,
 					URL:        u,
 					Entry:      entry,
 					CLIAdapter: adapter,
@@ -388,13 +459,20 @@ func (m *Manager) checkFileToken(r *http.Request) (ActiveTarget, bool) {
 	if tok == "" {
 		tok = r.Header.Get("X-Sonar-File")
 	}
-	m.mu.RLock()
-	active := m.active
-	m.mu.RUnlock()
-	if tok == "" || tok != active.Token {
+	if tok == "" {
 		return ActiveTarget{}, false
 	}
-	return active, true
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.targets != nil {
+		if at, ok := m.targets[tok]; ok {
+			return at, true
+		}
+	}
+	if tok == m.active.Token {
+		return m.active, true
+	}
+	return ActiveTarget{}, false
 }
 
 func (m *Manager) handleThemeCSS(w http.ResponseWriter, r *http.Request) {
@@ -593,9 +671,23 @@ func (m *Manager) handleFileSave(w http.ResponseWriter, r *http.Request) {
 		if m.active.Token == active.Token {
 			m.active.Entry = st
 		}
-		cb := m.onSaved
+		if m.targets != nil {
+			if t, ok := m.targets[active.Token]; ok {
+				t.Entry = st
+				m.targets[active.Token] = t
+			}
+		}
+		cbs := make([]func(provider.HostID, string), 0, 1+len(m.onSavedHooks))
+		if m.onSaved != nil {
+			cbs = append(cbs, m.onSaved)
+		}
+		for _, fn := range m.onSavedHooks {
+			if fn != nil {
+				cbs = append(cbs, fn)
+			}
+		}
 		m.mu.Unlock()
-		if cb != nil {
+		for _, cb := range cbs {
 			cb(active.HostID, active.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")

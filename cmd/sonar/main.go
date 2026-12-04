@@ -11,7 +11,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -86,26 +88,90 @@ func runGUI() {
 		}
 	}
 
-	app := mainwin.NewApp(eng, startDir)
-	defer app.Close()
-	app.EnableConfigPersistence()
+	var (
+		tray     *mygo.Tray
+		winMu    sync.Mutex
+		openApps []*mainwin.App
+	)
 
-	var tray *mygo.Tray
+	var openWindow func(hostID provider.HostID, dir string) *mainwin.App
+	openWindow = func(hostID provider.HostID, dir string) *mainwin.App {
+		winApp := mainwin.NewAppForHost(eng, hostID, dir)
+		winApp.EnableConfigPersistence()
+		winApp.SetOpenWindowHandler(func(h provider.HostID, targetDir string) {
+			go openWindow(h, targetDir)
+		})
+
+		winOpts := mygo.WindowOptions{
+			Title:          winApp.WindowTitle(),
+			Width:          1320,
+			Height:         840,
+			MinWidth:       920,
+			MinHeight:      580,
+			TitleBarStyle:  mygo.TitleBarHidden,
+			TitleBarHeight: 42,
+			Content:        ui.View(winApp.View),
+		}
+		if runtime.GOOS == "darwin" {
+			// Center 12pt macOS traffic lights inside the 42px top bar: (42 - 12) / 2 = 15.
+			winOpts.TrafficLightPosition = &mygo.Point{X: 14, Y: 15}
+		} else {
+			// On Linux and Windows, draw unified top-right window controls vertically centered in the 42px top bar.
+			winOpts.HideWindowButtons = true
+		}
+		win := mygo.NewWindow(winOpts)
+		winApp.AttachWindow(win)
+
+		winMu.Lock()
+		openApps = append(openApps, winApp)
+		winMu.Unlock()
+
+		win.OnClose(func(*mygo.CloseEvent) {
+			winApp.Close()
+			winMu.Lock()
+			for i, existing := range openApps {
+				if existing == winApp {
+					openApps = append(openApps[:i], openApps[i+1:]...)
+					break
+				}
+			}
+			winMu.Unlock()
+		})
+		return winApp
+	}
+
+	defer func() {
+		winMu.Lock()
+		remaining := append([]*mainwin.App(nil), openApps...)
+		openApps = nil
+		winMu.Unlock()
+		for _, a := range remaining {
+			a.Close()
+		}
+	}()
+
+	activeApp := func() *mainwin.App {
+		winMu.Lock()
+		defer winMu.Unlock()
+		if len(openApps) == 0 {
+			return nil
+		}
+		return openApps[len(openApps)-1]
+	}
 
 	mygo.App.WhenReady(func() {
-		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "Sonar",
-			Width:     1320,
-			Height:    840,
-			MinWidth:  920,
-			MinHeight: 580,
-			Content:   ui.View(app.View),
-		})
-		app.AttachWindow(win)
+		openWindow(provider.LocalHostID, startDir)
 
 		if cfg.GlobalShortcut != "" {
 			if err := mygo.GlobalShortcut.Register(cfg.GlobalShortcut, func() {
-				app.OpenQuickJump()
+				if cur := activeApp(); cur != nil {
+					cur.OpenQuickJump()
+				} else {
+					go func() {
+						a := openWindow(provider.LocalHostID, startDir)
+						a.OpenQuickJump()
+					}()
+				}
 			}); err != nil {
 				log.Printf("global shortcut (%s) unavailable: %v", cfg.GlobalShortcut, err)
 			}
@@ -116,16 +182,37 @@ func runGUI() {
 		trayMenu := mygo.NewMenu([]*mygo.MenuItem{
 			{
 				Label: tr.T("tray.open"),
-				Click: func(*mygo.MenuItem, *mygo.Window) { app.ShowWindow() },
+				Click: func(*mygo.MenuItem, *mygo.Window) {
+					if cur := activeApp(); cur != nil {
+						cur.ShowWindow()
+					} else {
+						go openWindow(provider.LocalHostID, startDir)
+					}
+				},
 			},
 			{
 				Label:       tr.T("tray.quick_jump"),
 				Accelerator: cfg.GlobalShortcut,
-				Click:       func(*mygo.MenuItem, *mygo.Window) { app.OpenQuickJump() },
+				Click: func(*mygo.MenuItem, *mygo.Window) {
+					if cur := activeApp(); cur != nil {
+						cur.OpenQuickJump()
+					} else {
+						go func() {
+							a := openWindow(provider.LocalHostID, startDir)
+							a.OpenQuickJump()
+						}()
+					}
+				},
 			},
 			{
 				Label: tr.T("tray.reindex"),
-				Click: func(*mygo.MenuItem, *mygo.Window) { app.ReindexAsync() },
+				Click: func(*mygo.MenuItem, *mygo.Window) {
+					if cur := activeApp(); cur != nil {
+						cur.ReindexAsync()
+					} else {
+						go eng.Indexer.ScanAll(context.Background())
+					}
+				},
 			},
 			mygo.Separator(),
 			{
