@@ -91,12 +91,103 @@ func runGUI() {
 	}
 
 	var (
-		tray     *mygo.Tray
-		winMu    sync.Mutex
-		openApps []*mainwin.App
+		tray         *mygo.Tray
+		winMu        sync.Mutex
+		openApps     []*mainwin.App
+		appsByWindow = make(map[*mygo.Window]*mainwin.App)
+		menuLang     string
 	)
 
+	appForWindow := func(win *mygo.Window) *mainwin.App {
+		if win == nil {
+			return nil
+		}
+		winMu.Lock()
+		defer winMu.Unlock()
+		return appsByWindow[win]
+	}
+
+	activeApp := func() *mainwin.App {
+		if cur := appForWindow(mygo.FocusedWindow()); cur != nil {
+			return cur
+		}
+		winMu.Lock()
+		defer winMu.Unlock()
+		if len(openApps) == 0 {
+			return nil
+		}
+		return openApps[len(openApps)-1]
+	}
+
 	var openWindow func(hostID provider.HostID, dir string) *mainwin.App
+
+	// On macOS, replace MyGo's default File -> Close Window (Cmd+W -> performClose:)
+	// with tab-aware Close Tab (Cmd+W) so pressing Cmd+W closes tabs one by one
+	// before closing the window, without quitting the application.
+	applyMacAppMenu := func(lang string) {
+		if runtime.GOOS != "darwin" {
+			return
+		}
+		norm := i18n.Normalize(lang)
+		winMu.Lock()
+		same := menuLang == norm && mygo.App.Menu() != nil
+		if !same {
+			menuLang = norm
+		}
+		winMu.Unlock()
+		if same {
+			return
+		}
+		tr := i18n.New(norm)
+		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+			{Role: mygo.RoleAppMenu},
+			{
+				Label: tr.T("appmenu.file"),
+				Submenu: []*mygo.MenuItem{
+					{
+						Label: tr.T("appmenu.new_window"),
+						Click: func(*mygo.MenuItem, *mygo.Window) {
+							go openWindow(provider.LocalHostID, startDir)
+						},
+					},
+					{
+						Label:       tr.T("appmenu.new_tab"),
+						Accelerator: "Cmd+T",
+						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+							if cur := appForWindow(win); cur != nil {
+								cur.OpenNewTab()
+							} else {
+								go openWindow(provider.LocalHostID, startDir)
+							}
+						},
+					},
+					mygo.Separator(),
+					{
+						Label:       tr.T("appmenu.close_tab"),
+						Accelerator: "Cmd+W",
+						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+							if cur := appForWindow(win); cur != nil {
+								cur.CloseActiveTabOrWindow()
+							}
+						},
+					},
+					{
+						Label:       tr.T("appmenu.close_window"),
+						Accelerator: "Alt+Cmd+W",
+						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+							if win != nil {
+								win.Close()
+							}
+						},
+					},
+				},
+			},
+			{Role: mygo.RoleEditMenu},
+			{Role: mygo.RoleViewMenu},
+			{Role: mygo.RoleWindowMenu},
+		}))
+	}
+
 	openWindow = func(hostID provider.HostID, dir string) *mainwin.App {
 		winApp := mainwin.NewAppForHost(eng, hostID, dir)
 		winApp.EnableConfigPersistence()
@@ -112,6 +203,7 @@ func runGUI() {
 					peer.SyncFromConfig()
 				}
 			}
+			applyMacAppMenu(eng.Config.Language)
 		})
 
 		winOpts := mygo.WindowOptions{
@@ -136,11 +228,13 @@ func runGUI() {
 
 		winMu.Lock()
 		openApps = append(openApps, winApp)
+		appsByWindow[win] = winApp
 		winMu.Unlock()
 
 		win.OnClose(func(*mygo.CloseEvent) {
 			winApp.Close()
 			winMu.Lock()
+			delete(appsByWindow, win)
 			for i, existing := range openApps {
 				if existing == winApp {
 					openApps = append(openApps[:i], openApps[i+1:]...)
@@ -156,22 +250,36 @@ func runGUI() {
 		winMu.Lock()
 		remaining := append([]*mainwin.App(nil), openApps...)
 		openApps = nil
+		clear(appsByWindow)
 		winMu.Unlock()
 		for _, a := range remaining {
 			a.Close()
 		}
 	}()
 
-	activeApp := func() *mainwin.App {
-		winMu.Lock()
-		defer winMu.Unlock()
-		if len(openApps) == 0 {
-			return nil
+	// Keep the application running when all windows are closed on macOS (and on
+	// Windows/Linux while the system tray is active). Only explicit Quit (Cmd+Q /
+	// Tray Quit) terminates the app.
+	mygo.App.OnWindowAllClosed(func() {
+		if runtime.GOOS != "darwin" && tray == nil {
+			mygo.App.Quit()
 		}
-		return openApps[len(openApps)-1]
-	}
+	})
+
+	// Re-open or show a window when the user clicks the macOS Dock icon with no visible windows.
+	mygo.App.OnActivate(func(hasVisibleWindows bool) {
+		if hasVisibleWindows {
+			return
+		}
+		if cur := activeApp(); cur != nil {
+			cur.ShowWindow()
+			return
+		}
+		openWindow(provider.LocalHostID, startDir)
+	})
 
 	mygo.App.WhenReady(func() {
+		applyMacAppMenu(cfg.Language)
 		openWindow(provider.LocalHostID, startDir)
 
 		if eng.Updater != nil {

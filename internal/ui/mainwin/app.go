@@ -247,6 +247,7 @@ type App struct {
 	windowInteracted  bool
 	deviceMenuOpen    bool
 	openWindowFn      func(hostID provider.HostID, startDir string)
+	closeWindowFn     func()
 	onPrefsChanged    func()
 	unsubIndexSync    func()
 	unsubIndexStatus  func()
@@ -321,6 +322,11 @@ func NewAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string) 
 // SetOpenWindowHandler configures the callback used to open another device in a new OS window.
 func (a *App) SetOpenWindowHandler(fn func(hostID provider.HostID, startDir string)) {
 	a.openWindowFn = fn
+}
+
+// SetCloseWindowHandler overrides how this App closes its OS window (primarily for tests).
+func (a *App) SetCloseWindowHandler(fn func()) {
+	a.closeWindowFn = fn
 }
 
 // SetOnPrefsChanged configures a callback notified when shared settings (theme/language/AI/device-switch) change.
@@ -466,9 +472,52 @@ func (a *App) toggleFullScreenWindow() {
 }
 
 func (a *App) closeWindow() {
-	if a.win != nil {
-		a.win.Close()
+	if a.closeWindowFn != nil {
+		a.closeWindowFn()
+		return
 	}
+	if w := a.win; w != nil {
+		// Defer native close out of any active View frame so widgets finish laying out cleanly.
+		go w.Close()
+	}
+}
+
+func (a *App) openNewTab() {
+	cur := a.curTab()
+	if cur == nil {
+		return
+	}
+	a.markWindowInteracted()
+	t := a.newWorkspaceTab(cur.HostID, cur.Dir)
+	a.tabs = append(a.tabs, t)
+	a.activeTab = len(a.tabs) - 1
+	a.loadTab(t)
+}
+
+// OpenNewTab opens a new workspace tab in this window (safe to call from OS menu handlers).
+func (a *App) OpenNewTab() {
+	if a.win != nil {
+		a.win.Update(a.openNewTab)
+		return
+	}
+	a.openNewTab()
+}
+
+func (a *App) closeActiveTabOrWindow() {
+	if len(a.tabs) > 1 {
+		a.closeWorkspaceTab(a.activeTab)
+		return
+	}
+	a.closeWindow()
+}
+
+// CloseActiveTabOrWindow closes the active workspace tab, or closes the window when only one tab remains.
+func (a *App) CloseActiveTabOrWindow() {
+	if a.win != nil {
+		a.win.Update(a.closeActiveTabOrWindow)
+		return
+	}
+	a.closeActiveTabOrWindow()
 }
 
 func (a *App) isWindowMaximized() bool {
@@ -2139,16 +2188,12 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		a.SetViewMode(ViewTree)
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyT) {
-		a.markWindowInteracted()
-		t := a.newWorkspaceTab(a.curTab().HostID, a.curTab().Dir)
-		a.tabs = append(a.tabs, t)
-		a.activeTab = len(a.tabs) - 1
-		a.loadTab(t)
+		a.openNewTab()
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyW) {
 		a.closeActivePreviewTab()
-	} else if c.Shortcut(ui.Cmd, ui.KeyW) && len(a.tabs) > 1 {
-		a.closeWorkspaceTab(a.activeTab)
+	} else if c.Shortcut(ui.Cmd, ui.KeyW) {
+		a.closeActiveTabOrWindow()
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyZ) {
 		a.markWindowInteracted()

@@ -1204,3 +1204,80 @@ func TestSettingsAboutAndUpdateFlow(t *testing.T) {
 		t.Fatalf("expected replaced binary after UI-triggered update, err=%v", err)
 	}
 }
+
+func TestCloseTabThenWindowShortcutAndMenu(t *testing.T) {
+	tmp := t.TempDir()
+	_ = os.WriteFile(filepath.Join(tmp, "hello.txt"), []byte("hello"), 0o644)
+
+	cfg := config.Default()
+	cfg.IndexRoots = []string{tmp}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	app := NewApp(eng, tmp)
+	defer app.Close()
+
+	closedCount := 0
+	app.SetCloseWindowHandler(func() {
+		closedCount++
+	})
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	// Start with 1 tab -> Cmd+T twice -> 3 tabs
+	tt.Key(ui.Cmd, ui.KeyT)
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyT)
+	tt.Frame()
+	if len(app.tabs) != 3 {
+		t.Fatalf("expected 3 tabs after two Cmd+T presses, got %d", len(app.tabs))
+	}
+
+	// Cmd+Shift+W closes active preview tab only, never workspace tab or window
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyW)
+	tt.Frame()
+	if len(app.tabs) != 3 || closedCount != 0 {
+		t.Fatalf("expected Cmd+Shift+W not to close workspace tab or window, got tabs=%d closed=%d", len(app.tabs), closedCount)
+	}
+
+	// Cmd+W closes active tab (3 -> 2 -> 1) without closing the window
+	tt.Key(ui.Cmd, ui.KeyW)
+	tt.Frame()
+	if len(app.tabs) != 2 || closedCount != 0 {
+		t.Fatalf("expected 2 tabs and window still open, got tabs=%d closed=%d", len(app.tabs), closedCount)
+	}
+
+	tt.Key(ui.Cmd, ui.KeyW)
+	tt.Frame()
+	if len(app.tabs) != 1 || closedCount != 0 {
+		t.Fatalf("expected 1 tab and window still open, got tabs=%d closed=%d", len(app.tabs), closedCount)
+	}
+
+	// Cmd+W on the last remaining tab closes the window
+	tt.Key(ui.Cmd, ui.KeyW)
+	tt.Frame()
+	if len(app.tabs) != 1 || closedCount != 1 {
+		t.Fatalf("expected Cmd+W on last tab to close window once, got tabs=%d closed=%d", len(app.tabs), closedCount)
+	}
+
+	// Same progression via macOS File menu handlers: OpenNewTab + CloseActiveTabOrWindow
+	app.OpenNewTab()
+	if len(app.tabs) != 2 {
+		t.Fatalf("expected 2 tabs after OpenNewTab, got %d", len(app.tabs))
+	}
+	app.CloseActiveTabOrWindow()
+	if len(app.tabs) != 1 || closedCount != 1 {
+		t.Fatalf("expected CloseActiveTabOrWindow with 2 tabs to close only tab, got tabs=%d closed=%d", len(app.tabs), closedCount)
+	}
+	app.CloseActiveTabOrWindow()
+	if closedCount != 2 {
+		t.Fatalf("expected CloseActiveTabOrWindow on last tab to close window, got closed=%d", closedCount)
+	}
+}

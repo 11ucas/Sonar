@@ -1,11 +1,13 @@
 package i18n
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -37,6 +39,35 @@ func Normalize(lang string) string {
 	return LangEN
 }
 
+var (
+	darwinLocaleOnce sync.Once
+	darwinLocaleVal  string
+)
+
+func detectDarwinAppleLanguages() string {
+	darwinLocaleOnce.Do(func() {
+		darwinLocaleVal = LangEN
+		ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
+		defer cancel()
+		if out, err := exec.CommandContext(ctx, "defaults", "read", "-g", "AppleLanguages").Output(); err == nil {
+			for _, line := range strings.Split(string(out), "\n") {
+				s := strings.Trim(strings.TrimSpace(line), `",()`)
+				if s == "" {
+					continue
+				}
+				ls := strings.ToLower(s)
+				if strings.HasPrefix(ls, "zh") {
+					darwinLocaleVal = LangZH
+					return
+				}
+				darwinLocaleVal = LangEN
+				return
+			}
+		}
+	})
+	return darwinLocaleVal
+}
+
 // DetectSystem inspects standard POSIX/macOS locale environment variables
 // (and macOS AppleLanguages when launched as a GUI app), falling back to English.
 func DetectSystem() string {
@@ -52,19 +83,7 @@ func DetectSystem() string {
 		}
 	}
 	if runtime.GOOS == "darwin" {
-		if out, err := exec.Command("defaults", "read", "-g", "AppleLanguages").Output(); err == nil {
-			for _, line := range strings.Split(string(out), "\n") {
-				s := strings.Trim(strings.TrimSpace(line), `",()`)
-				if s == "" {
-					continue
-				}
-				ls := strings.ToLower(s)
-				if strings.HasPrefix(ls, "zh") {
-					return LangZH
-				}
-				return LangEN
-			}
-		}
+		return detectDarwinAppleLanguages()
 	}
 	return LangEN
 }
@@ -514,7 +533,7 @@ var enMessages = map[string]string{
 	"shortcuts.item.tree_nav":          "Expand / collapse tree folder",
 	"shortcuts.item.split_pane":        "Split preview right / down",
 	"shortcuts.item.close_preview_tab": "Close active preview tab",
-	"shortcuts.item.tabs":            "New tab / Close tab",
+	"shortcuts.item.tabs":            "New tab / Close tab or window",
 	"shortcuts.item.hidden_files":    "Toggle hidden files",
 	"shortcuts.item.ai_settings":     "Open settings",
 	"shortcuts.item.prefixes":        "Dirs / AI / Content / Host",
@@ -576,6 +595,13 @@ var enMessages = map[string]string{
 	"note.lang_switched":         "Language switched to English",
 	"note.preview_files_only":    "Only files can be opened in preview splits",
 	"note.preview_max_splits":    "Maximum of 4 preview splits reached",
+
+	// Application menu (macOS)
+	"appmenu.file":         "File",
+	"appmenu.new_window":   "New Window",
+	"appmenu.new_tab":      "New Tab",
+	"appmenu.close_tab":    "Close Tab",
+	"appmenu.close_window": "Close Window",
 
 	// System tray
 	"tray.open":       "Open Sonar",
@@ -936,7 +962,7 @@ var zhMessages = map[string]string{
 	"shortcuts.item.tree_nav":          "树形视图展开 / 折叠目录",
 	"shortcuts.item.split_pane":        "预览向右 / 向下分屏",
 	"shortcuts.item.close_preview_tab": "关闭当前预览标签",
-	"shortcuts.item.tabs":            "新建标签页 / 关闭标签页",
+	"shortcuts.item.tabs":            "新建标签页 / 关闭标签页或窗口",
 	"shortcuts.item.hidden_files":    "显示 / 隐藏隐藏文件",
 	"shortcuts.item.ai_settings":     "打开设置",
 	"shortcuts.item.prefixes":        "目录 / 分类 / 内容 / 主机",
@@ -998,6 +1024,13 @@ var zhMessages = map[string]string{
 	"note.lang_switched":         "界面语言已切换为简体中文",
 	"note.preview_files_only":    "仅支持将文件拖入预览区打开或分屏",
 	"note.preview_max_splits":    "已达到最多 4 个预览分屏上限",
+
+	// Application menu (macOS)
+	"appmenu.file":         "文件",
+	"appmenu.new_window":   "新建窗口",
+	"appmenu.new_tab":      "新建标签页",
+	"appmenu.close_tab":    "关闭标签页",
+	"appmenu.close_window": "关闭窗口",
 
 	// System tray
 	"tray.open":       "打开 Sonar",

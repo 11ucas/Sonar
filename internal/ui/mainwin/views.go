@@ -601,11 +601,7 @@ func (a *App) viewWorkspace(c *ui.Context) {
 				}
 			}
 			if a.iconBtn(c, theme.IconPlus, a.t("toolbar.new_tab")).Clicked() {
-				a.markWindowInteracted()
-				nt := a.newWorkspaceTab(a.curTab().HostID, a.curTab().Dir)
-				a.tabs = append(a.tabs, nt)
-				a.activeTab = len(a.tabs) - 1
-				a.loadTab(nt)
+				a.openNewTab()
 			}
 			ui.Box(c).Grow(1).FillHeight().DragWindow()
 
