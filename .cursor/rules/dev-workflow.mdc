@@ -1,0 +1,18 @@
+---
+description: Sonar 研发流程。先建 Issue，用 feat/<slug>-日期 分支，写 changeset，推送后由 Actions 开 PR。
+alwaysApply: true
+---
+
+# 研发流程
+
+每次改代码都按这个顺序做。不要跳步，也不要直接推 `main`。
+
+1. 需求还没有 Issue 时，先用 `gh issue create --repo 11ucas/Sonar` 建 Issue。正文写需求和验收标准，记下编号。
+2. 从最新的 `origin/main` 开分支 `feat/<slug>-$(TZ=Asia/Shanghai date +%F)`。`<slug>` 是小写英文 kebab-case。工作区里别的未提交改动不要带进这个分支。
+3. 实现并测试。
+4. 第一次推送前新增 `.changesets/<slug>.md`。frontmatter 写 `issue: <编号>`。第一行是一句话摘要，会成为 PR 标题；后面的段落写入 GitHub Release。
+5. `git push -u origin HEAD`。不要自己执行 `gh pr create`。`Open PR` workflow 会开 PR，正文含单独一行的 `Closes #<编号>`。同一次推送会跑 CI、changeset 检查和 Alpha 包。
+6. 用 `gh run list` 和 `gh pr list` 看结果。检查失败就补齐后重新推送。PR 已存在时，后续推送不覆盖正文；changeset 改了就用 `gh pr edit` 更新，并保留 `Closes #<编号>`。
+7. PR 合并后 Issue 会自动关闭。不要手动关。
+
+完整命令和 changeset 格式见 `AGENTS.md`。

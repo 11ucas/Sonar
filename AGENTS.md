@@ -1,0 +1,63 @@
+# 研发流程
+
+每次改代码都按这个顺序做。不要跳步，也不要直接推 `main`。
+
+1. 从最新的 `origin/main` 确认需求还没有对应的 Issue。没有就先建：
+
+   ```bash
+   gh issue create --repo 11ucas/Sonar --title "一句话需求" --body "$(cat <<'EOF'
+   ## 需求
+
+   ...
+
+   ## 验收
+
+   - [ ] ...
+   EOF
+   )"
+   ```
+
+   正文写需求或当时的 plan，并写上验收标准。记下编号。
+
+2. 开分支。`<slug>` 是小写英文 kebab-case，只含 `a-z`、`0-9` 和 `-`。日期用上海时区的当天：
+
+   ```bash
+   git fetch origin
+   git checkout -b "feat/<slug>-$(TZ=Asia/Shanghai date +%F)" origin/main
+   ```
+
+   工作区里如果还有别的未提交改动，不要把它们带进这个分支。
+
+3. 实现需求，并跑相关测试。
+
+4. 在第一次推送前新增 `.changesets/<slug>.md`：
+
+   ```markdown
+   ---
+   issue: 123
+   ---
+   一句话摘要。这一行会成为 PR 标题。
+
+   需要时再写给用户看的补充。整段会进入 GitHub Release。
+   ```
+
+   摘要写用户能看懂的变化。`issue` 必须是第 1 步那个仍然打开的 Issue。
+
+5. 提交并推送：
+
+   ```bash
+   git push -u origin HEAD
+   ```
+
+   不要自己执行 `gh pr create`。推送后 `Open PR` workflow 会开向 `main` 的 PR，正文包含单独一行的 `Closes #<编号>`，并在 Issue 下评论 PR 链接。同一次推送会跑 CI、changeset 检查，并构建 Alpha 包。
+
+6. 看结果：
+
+   ```bash
+   gh run list --repo 11ucas/Sonar --branch "$(git branch --show-current)" --limit 5
+   gh pr list --repo 11ucas/Sonar --head "11ucas:$(git branch --show-current)" --state open
+   ```
+
+   检查失败时，按日志补 Issue、分支名或 changeset，再推一次。PR 已经存在时，后续推送不会覆盖 PR 正文。changeset 有改动的话，用 `gh pr edit` 更新正文，并保留 `Closes #<编号>` 单独成行。
+
+7. PR 合并进 `main` 后，GitHub 会关闭 Issue。不要手动关。正式版 Release 的「更新」一节收录上一个稳定标签之后新增的 changeset，官网之后也用这份说明。

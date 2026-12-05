@@ -1,0 +1,55 @@
+name: Open PR
+
+on:
+  push:
+    branches:
+      - "feat/**"
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: open-pr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  open-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check branch and changeset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin main
+          ./packaging/changesets.sh check \
+            --base origin/main \
+            --head HEAD \
+            --branch "${{ github.ref_name }}" \
+            --repo "${{ github.repository }}" \
+            --online
+
+      - name: Open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch="${{ github.ref_name }}"
+          repo="$GITHUB_REPOSITORY"
+          owner="${{ github.repository_owner }}"
+          existing="$(gh pr list --repo "$repo" --head "${owner}:${branch}" --base main --state open --json url --jq '.[0].url // empty')"
+          if [[ -n "$existing" ]]; then
+            echo "PR already open: $existing"
+            exit 0
+          fi
+          title="$(./packaging/changesets.sh pr-title --base origin/main --head HEAD --branch "$branch")"
+          ./packaging/changesets.sh pr-body --base origin/main --head HEAD --branch "$branch" > "$RUNNER_TEMP/pr-body.md"
+          url="$(gh pr create --repo "$repo" --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md")"
+          echo "Opened $url"
+          issue="$(./packaging/changesets.sh issues --base origin/main --head HEAD --branch "$branch")"
+          gh issue comment "$issue" --repo "$repo" --body "开发已提交：${url}"

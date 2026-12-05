@@ -118,7 +118,11 @@ tccutil reset All com.11ucas.sonar
 ### Linux 运行时依赖
 - GTK 3 与 WebKitGTK 4.1（Debian/Ubuntu：`sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0`）
 
+## 研发流程
+
+开发按 `AGENTS.md` 里的顺序走：先建 Issue，再从最新的 `main` 开 `feat/<功能>-YYYY-MM-DD` 分支，做完并测试后新增 `.changesets/<功能>.md`。推送到远端后，Actions 自动开 PR（正文含 `Closes #<issue>`）、跑 CI，并给这个分支打 Alpha 包。PR 合并后 Issue 自动关闭。
+
 ## 自动构建与发布流程（GitHub Actions）
 
-- **`feat/*` 分支 PR**：每次向 `feat/*` 分支推送代码更新，自动跑全量测试并在原生 `macos-latest` 与 `ubuntu-latest` 上构建 macOS（`arm64`/`amd64` `.dmg` + `.zip` + `.icns` + ad-hoc `codesign`）与 Linux（`amd64`/`arm64` `.tar.gz`）产物，发布 `v<next>-alpha.<slug>.<sha>` **Alpha Prerelease**，并在 PR 下自动评论直达下载链接。
-- **合并到 `main` 分支**：自动按 `VERSION` 与最新稳定标签递增正式 SemVer（如 `v0.3.0` → `v0.3.1`），构建全平台产物 + `SHA256SUMS.txt` 并发布正式 **Latest Release**（如需升大/中版本，更新根目录 `VERSION` 文件即可）。
+- **`feat/<功能>-YYYY-MM-DD` 分支**：每次推送跑全量测试，并在原生 `macos-latest` 上构建 macOS（`arm64`/`amd64` `.dmg` + `.zip` + `.icns` + ad-hoc `codesign`）与 Linux（`amd64`/`arm64` `.tar.gz`）产物，发布 `v<next>-alpha.<功能>.<sha>` **Alpha Prerelease**，并在 PR 下自动评论直达下载链接。版本号里的分支标识不含日期。
+- **合并到 `main` 分支**：自动按 `VERSION` 与最新稳定标签递增正式 SemVer（如 `v0.3.0` → `v0.3.1`），构建全平台产物 + `SHA256SUMS.txt` 并发布正式 **Latest Release**。更新日志收录上一个稳定标签之后新增的 `.changesets/` 说明，供 GitHub Release 和后续官网使用。升大版本或中版本时，更新根目录 `VERSION`。

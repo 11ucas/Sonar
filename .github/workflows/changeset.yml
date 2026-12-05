@@ -1,0 +1,37 @@
+name: Changeset
+
+on:
+  push:
+    branches:
+      - "feat/**"
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  changeset:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Test changeset tooling
+        run: ./packaging/changesets_test.sh
+
+      - name: Require branch name and changeset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base_ref="${{ github.event_name == 'pull_request' && github.base_ref || 'main' }}"
+          branch="${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}"
+          git fetch origin "$base_ref"
+          ./packaging/changesets.sh check \
+            --base "origin/${base_ref}" \
+            --head HEAD \
+            --branch "$branch" \
+            --repo "${{ github.repository }}" \
+            --online

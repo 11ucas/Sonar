@@ -47,8 +47,9 @@ case "${MODE}" in
   alpha)
     BRANCH="${2:-feat}"
     SHA="${3:-$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo dev)}"
-    # Strip leading feat/ and sanitize into a SemVer-safe identifier.
+    # Strip leading feat/ and a trailing -YYYY-MM-DD so the date does not eat the slug.
     SLUG="${BRANCH#feat/}"
+    SLUG="${SLUG%-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]}"
     SLUG="$(echo "${SLUG}" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//; s/-+/-/g' | cut -c1-24)"
     [[ -z "${SLUG}" ]] && SLUG="feat"
     echo "${NEXT_VER}-alpha.${SLUG}.${SHA}"
