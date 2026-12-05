@@ -60,4 +60,6 @@
 
    检查失败时，按日志补 Issue、分支名或 changeset，再推一次。PR 已经存在时，后续推送不会覆盖 PR 正文。changeset 有改动的话，用 `gh pr edit` 更新正文，并保留 `Closes #<编号>` 单独成行。
 
-7. PR 合并进 `main` 后，GitHub 会关闭 Issue。不要手动关。正式版 Release 的「更新」一节收录上一个稳定标签之后新增的 changeset，官网之后也用这份说明。
+7. PR 合并进 `main` 后，GitHub 会关闭 Issue。不要手动关。这次合并不会打正式版。
+
+8. 正式版攒一批再发。`main` 上有上次正式版之后的 changeset 时，Actions 会开或更新 `release/next` 这个 PR，正文是将要发布的更新日志。后面再有变更合进来，这个 PR 会自动更新。这一批可以发了就合并它，合并后才打 tag 并发布。升中版本或大版本时，先改根目录 `VERSION`。不要自己推 `release/next`。

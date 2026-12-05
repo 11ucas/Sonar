@@ -145,4 +145,5 @@ tccutil reset All com.11ucas.sonar
 ## 自动构建与发布流程（GitHub Actions）
 
 - **`feat/<功能>-YYYY-MM-DD` 分支**：每次推送跑全量测试，并在原生 `macos-latest` 上构建 macOS（`arm64`/`amd64` `.dmg` + `.zip` + `.icns` + ad-hoc `codesign`）与 Linux（`amd64`/`arm64` `.tar.gz`）产物，发布 `v<next>-alpha.<功能>.<sha>` **Alpha Prerelease**，并在 PR 下自动评论直达下载链接。版本号里的分支标识不含日期。
-- **合并到 `main` 分支**：自动按 `VERSION` 与最新稳定标签递增正式 SemVer（如 `v0.3.0` → `v0.3.1`），构建全平台产物 + `SHA256SUMS.txt` 并发布正式 **Latest Release**。更新日志收录上一个稳定标签之后新增的 `.changesets/` 说明，供 GitHub Release 和后续官网使用。升大版本或中版本时，更新根目录 `VERSION`。
+- **合并到 `main` 分支**：不打正式版。有未发布的 changeset 时，Actions 会开或更新 `release/next` PR，正文是这一批的更新日志。
+- **合并 `release/next`**：按 `VERSION` 与最新稳定标签递增正式 SemVer（如 `v0.3.0` → `v0.3.1`），构建全平台产物 + `SHA256SUMS.txt` 并发布正式 **Latest Release**。更新日志收录上一个稳定标签之后新增的 `.changesets/` 说明，供 GitHub Release 和后续官网使用。升大版本或中版本时，更新根目录 `VERSION`。

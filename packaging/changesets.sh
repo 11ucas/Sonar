@@ -138,6 +138,23 @@ emit_notes() {
   done
 }
 
+# Previous changelog sections, without a top section for the version being rewritten.
+previous_changelog() {
+  local head="$1" version="$2" raw
+  PREV_CHANGELOG=""
+  git -C "$ROOT" cat-file -e "$head:CHANGELOG.md" 2>/dev/null || return 0
+  raw="$(git -C "$ROOT" show "$head:CHANGELOG.md")"
+  PREV_CHANGELOG="$(printf '%s\n' "$raw" | awk -v ver="$version" '
+    BEGIN { phase = "head" }
+    phase == "head" && ($0 == "# 更新日志" || $0 == "") { next }
+    phase == "head" { phase = "body" }
+    phase == "body" && !skipping && $0 == "## v" ver { skipping = 1; next }
+    skipping && $0 ~ /^## / { skipping = 0 }
+    skipping { next }
+    { print }
+  ')"
+}
+
 first_line() {
   local line
   while IFS= read -r line || [[ -n "$line" ]]; do
@@ -262,6 +279,29 @@ case "$cmd" in
     require_feature_note "$branch"
     read_changeset "$ROOT/$NOTE"
     echo "$ISSUE"
+    ;;
+  pending)
+    [[ -n "$head" ]] || die "pending needs --head"
+    added_notes "$base" "$head"
+    notes_newest_first "$head"
+    if [[ "${#ORDERED[@]}" -eq 0 ]]; then
+      exit 2
+    fi
+    emit_notes "$repo"
+    ;;
+  changelog)
+    [[ -n "$head" && -n "$version" ]] || die "changelog needs --head and --version"
+    added_notes "$base" "$head"
+    notes_newest_first "$head"
+    if [[ "${#ORDERED[@]}" -eq 0 ]]; then
+      exit 2
+    fi
+    previous_changelog "$head" "$version"
+    printf '# 更新日志\n\n## v%s\n\n' "$version"
+    emit_notes "$repo"
+    if [[ "${PREV_CHANGELOG:-}" =~ [^[:space:]] ]]; then
+      printf '%s\n' "$PREV_CHANGELOG"
+    fi
     ;;
   notes)
     [[ -n "$head" && -n "$channel" && -n "$repo" && -n "$version" && -n "$tag" && -n "$sha" && -n "$commit" ]] || die "notes needs --channel, --head, --repo, --version, --tag, --sha, and --commit"

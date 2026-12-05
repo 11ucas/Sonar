@@ -17,9 +17,8 @@ concurrency:
 
 jobs:
   # 1. Validate the changeset, run tests, and compute release metadata.
-  # Feature-branch pushes publish alphas. Pushes to main publish stable releases.
-  # The push itself starts this workflow, so a pull request opened with the
-  # default token does not have to trigger a second build.
+  # Feature-branch pushes publish alphas. A stable release is published only
+  # when main updates CHANGELOG.md, which is the release/next pull request.
   prepare:
     if: startsWith(github.ref, 'refs/heads/feat/') || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -55,6 +54,7 @@ jobs:
         env:
           RELEASE_REF: ${{ github.ref }}
           RELEASE_BRANCH: ${{ github.ref_name }}
+          RELEASE_BEFORE: ${{ github.event.before }}
         run: |
           COMMIT="$(git rev-parse HEAD)"
           SHORT_SHA="$(git rev-parse --short HEAD)"
@@ -68,17 +68,38 @@ jobs:
             echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
             echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
           else
-            EXISTING="$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
-            if [[ -n "${EXISTING}" ]]; then
-              echo "HEAD already tagged with ${EXISTING}; skipping duplicate release."
+            CHANGED=false
+            if [[ "$RELEASE_BEFORE" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${RELEASE_BEFORE}^{commit}" 2>/dev/null; then
+              if git diff --name-only "$RELEASE_BEFORE" HEAD | grep -qx 'CHANGELOG.md'; then
+                CHANGED=true
+              fi
+            fi
+            LATEST="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+            PENDING_STATUS=0
+            ./packaging/changesets.sh pending --base "$LATEST" --head HEAD --repo "$GITHUB_REPOSITORY" >/dev/null || PENDING_STATUS=$?
+            if [[ "$CHANGED" != true ]]; then
+              echo "main push does not update CHANGELOG.md; stable release waits for release/next."
               echo "should_release=false" >> "$GITHUB_OUTPUT"
               echo "channel=main" >> "$GITHUB_OUTPUT"
-            else
-              VERSION="$(./packaging/next-version.sh main)"
-              echo "should_release=true" >> "$GITHUB_OUTPUT"
+            elif [[ "$PENDING_STATUS" -eq 2 ]]; then
+              echo "CHANGELOG.md changed, but there is no unreleased changeset."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
               echo "channel=main" >> "$GITHUB_OUTPUT"
-              echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-              echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+            elif [[ "$PENDING_STATUS" -ne 0 ]]; then
+              exit "$PENDING_STATUS"
+            else
+              EXISTING="$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+              if [[ -n "${EXISTING}" ]]; then
+                echo "HEAD already tagged with ${EXISTING}; skipping duplicate release."
+                echo "should_release=false" >> "$GITHUB_OUTPUT"
+                echo "channel=main" >> "$GITHUB_OUTPUT"
+              else
+                VERSION="$(./packaging/next-version.sh main)"
+                echo "should_release=true" >> "$GITHUB_OUTPUT"
+                echo "channel=main" >> "$GITHUB_OUTPUT"
+                echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+                echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+              fi
             fi
           fi
 
