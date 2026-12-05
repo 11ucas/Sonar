@@ -74,6 +74,39 @@ type FavoriteConfig struct {
 	Kind  string `toml:"kind,omitempty"`  // "home"|"desktop"|"downloads"|"documents"|"pictures"|"applications"|"projects"|"custom"
 }
 
+// DefaultConnectRelayURL is the hosted relay used when no override is configured.
+const DefaultConnectRelayURL = "https://sonar-connect.sonar-connect-relay.workers.dev"
+
+// ConnectConfig configures the optional Cloudflare-backed Sonar Connect host.
+type ConnectConfig struct {
+	Enabled  bool   `toml:"enabled"`
+	RelayURL string `toml:"relay_url,omitempty"`
+}
+
+// EffectiveRelayURL returns the configured relay or the hosted default.
+func (c ConnectConfig) EffectiveRelayURL() string {
+	return NormalizeConnectRelayURL(c.RelayURL)
+}
+
+// NormalizeConnectRelayOverride trims a user-supplied relay URL. Empty means
+// the built-in relay, so the default address is never persisted in config.toml.
+func NormalizeConnectRelayOverride(raw string) string {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if raw == DefaultConnectRelayURL {
+		return ""
+	}
+	return raw
+}
+
+// NormalizeConnectRelayURL trims user input and falls back to the hosted relay.
+func NormalizeConnectRelayURL(raw string) string {
+	raw = NormalizeConnectRelayOverride(raw)
+	if raw == "" {
+		return DefaultConnectRelayURL
+	}
+	return raw
+}
+
 // Config holds user-configurable runtime settings for Sonar.
 type Config struct {
 	Theme                string              `toml:"theme"`              // "system" | "dark" | "light"
@@ -93,6 +126,7 @@ type Config struct {
 	FavoritesInitialized bool                `toml:"favorites_initialized,omitempty"`
 	MacOSFDAPrompted     bool                `toml:"macos_fda_prompted,omitempty"`
 	AI                   AIConfig            `toml:"ai"`
+	Connect              ConnectConfig       `toml:"connect"`
 }
 
 // DefaultIgnoreNames returns the built-in directory and file names excluded from indexing.
@@ -370,6 +404,7 @@ func Load() (*Config, error) {
 	}
 	cfg.Theme = NormalizeThemeMode(cfg.Theme)
 	cfg.DeviceSwitchMode = NormalizeDeviceSwitchMode(cfg.DeviceSwitchMode)
+	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
 	cfg.IgnoreNames = mergeDefaultIgnoreNames(cfg.IgnoreNames)
 	if len(cfg.Favorites) > 0 {
 		cleaned := make([]FavoriteConfig, 0, len(cfg.Favorites))
@@ -390,6 +425,7 @@ func Load() (*Config, error) {
 
 // Save writes the current config to config.toml.
 func Save(cfg *Config) error {
+	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
 	dir := ConfigDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

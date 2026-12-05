@@ -34,11 +34,29 @@ type PairRequest struct {
 
 // PairResponse returns daemon metadata and pinned certificate fingerprint after successful pairing.
 type PairResponse struct {
-	HostID      string `json:"hostId"`
-	Name        string `json:"name"`
-	HomeDir     string `json:"homeDir"`
-	Fingerprint string `json:"fingerprint"`
+	HostID           string `json:"hostId"`
+	Name             string `json:"name"`
+	HomeDir          string `json:"homeDir"`
+	Fingerprint      string `json:"fingerprint"`
+	RelayClientToken string `json:"relayClientToken,omitempty"`
 }
+
+// PairContext describes a client that has presented a valid one-time pairing code.
+type PairContext struct {
+	Code              string
+	ClientFingerprint string
+	ClientName        string
+	RemoteAddr        string
+}
+
+// PairResult lets an embedder register relay state before trust is committed.
+type PairResult struct {
+	RelayClientToken string
+	ClientTokenHash  string
+}
+
+// PairHook runs after code validation but before the client certificate is trusted.
+type PairHook func(context.Context, PairContext) (PairResult, error)
 
 // InfoResponse describes a live daemon's capabilities and stats.
 type InfoResponse struct {
@@ -69,8 +87,10 @@ type Server struct {
 	name     string
 
 	mu        sync.Mutex
+	pairMu    sync.Mutex
 	pairCode  string
 	pairExpAt time.Time
+	pairHook  PairHook
 
 	addr   string
 	server *http.Server
@@ -82,6 +102,7 @@ type Options struct {
 	LocalFS     provider.FileProvider
 	Store       *store.Store
 	Search      *search.Engine
+	PairHook    PairHook
 }
 
 func NewServer(opts Options) (*Server, error) {
@@ -110,11 +131,13 @@ func NewServer(opts Options) (*Server, error) {
 		store:    opts.Store,
 		search:   opts.Search,
 		name:     name,
+		pairHook: opts.PairHook,
 	}, nil
 }
 
-func (s *Server) Identity() *Identity { return s.identity }
-func (s *Server) Addr() string        { return s.addr }
+func (s *Server) Identity() *Identity         { return s.identity }
+func (s *Server) Addr() string                { return s.addr }
+func (s *Server) TrustStore() *PeerTrustStore { return s.trust }
 
 // GeneratePairingCode creates a single-use 6-digit pairing code valid for ttl.
 func (s *Server) GeneratePairingCode(ttl time.Duration) (string, error) {
@@ -131,6 +154,25 @@ func (s *Server) GeneratePairingCode(ttl time.Duration) (string, error) {
 	s.pairExpAt = time.Now().Add(ttl)
 	s.mu.Unlock()
 	return code, nil
+}
+
+// SetPairingCode installs a caller-generated single-use code, used by Sonar Connect invites.
+func (s *Server) SetPairingCode(code string, ttl time.Duration) {
+	if ttl <= 0 {
+		ttl = 10 * time.Minute
+	}
+	s.mu.Lock()
+	s.pairCode = strings.TrimSpace(code)
+	s.pairExpAt = time.Now().Add(ttl)
+	s.mu.Unlock()
+}
+
+// ClearPairingCode invalidates any active direct or Sonar Connect invitation.
+func (s *Server) ClearPairingCode() {
+	s.mu.Lock()
+	s.pairCode = ""
+	s.pairExpAt = time.Time{}
+	s.mu.Unlock()
 }
 
 // Start binds an mTLS TLS 1.3 listener on listenAddr (e.g. "0.0.0.0:9842" or "127.0.0.1:0").
@@ -203,6 +245,9 @@ func (s *Server) requirePeer(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
+	s.pairMu.Lock()
+	defer s.pairMu.Unlock()
+
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -218,9 +263,6 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	exp := s.pairExpAt
 	valid := activeCode != "" && time.Now().Before(exp) &&
 		subtle.ConstantTimeCompare([]byte(strings.TrimSpace(req.Code)), []byte(activeCode)) == 1
-	if valid {
-		s.pairCode = "" // single-use
-	}
 	s.mu.Unlock()
 
 	if !valid {
@@ -247,17 +289,46 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	if peerName == "" {
 		peerName = "peer-" + clientFP[:8]
 	}
-	if err := s.trust.Trust(clientFP, peerName); err != nil {
+
+	pairResult := PairResult{}
+	if s.pairHook != nil {
+		result, hookErr := s.pairHook(r.Context(), PairContext{
+			Code:              strings.TrimSpace(req.Code),
+			ClientFingerprint: clientFP,
+			ClientName:        peerName,
+			RemoteAddr:        r.RemoteAddr,
+		})
+		if hookErr != nil {
+			http.Error(w, hookErr.Error(), http.StatusForbidden)
+			return
+		}
+		pairResult = result
+	}
+
+	now := time.Now().Unix()
+	if err := s.trust.TrustPeer(PeerRecord{
+		Fingerprint: clientFP,
+		Name:        peerName,
+		PairedAt:    now,
+		LastSeenAt:  now,
+		TokenHash:   pairResult.ClientTokenHash,
+	}); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.mu.Lock()
+	if s.pairCode == activeCode {
+		s.pairCode = ""
+	}
+	s.mu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(PairResponse{
-		HostID:      s.identity.ShortID,
-		Name:        s.name,
-		HomeDir:     s.localFS.HomeDir(),
-		Fingerprint: s.identity.Fingerprint,
+		HostID:           s.identity.ShortID,
+		Name:             s.name,
+		HomeDir:          s.localFS.HomeDir(),
+		Fingerprint:      s.identity.Fingerprint,
+		RelayClientToken: pairResult.RelayClientToken,
 	})
 }
 

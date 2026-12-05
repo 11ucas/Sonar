@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -181,5 +182,98 @@ func TestMacOSFDAPromptedPersistence(t *testing.T) {
 	}
 	if !reloaded.MacOSFDAPrompted {
 		t.Fatal("expected macos_fda_prompted to persist")
+	}
+}
+
+func TestConnectConfigDefaultsOffWithHostedRelayAndPersists(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Connect.Enabled || cfg.Connect.RelayURL != "" {
+		t.Fatalf("expected Sonar Connect to default off, got %+v", cfg.Connect)
+	}
+	if cfg.Connect.EffectiveRelayURL() != DefaultConnectRelayURL {
+		t.Fatalf("effective relay = %q", cfg.Connect.EffectiveRelayURL())
+	}
+	cfg.Connect.Enabled = true
+	cfg.Connect.RelayURL = "https://connect.example.com/"
+	if err := Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reloaded.Connect.Enabled || reloaded.Connect.RelayURL != "https://connect.example.com" {
+		t.Fatalf("unexpected persisted Connect config: %+v", reloaded.Connect)
+	}
+}
+
+func TestConnectConfigEmptyRelayFallsBackToHostedDefault(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	dir := ConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte("[connect]\nenabled = true\nrelay_url = \"\"\n")
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Connect.Enabled || cfg.Connect.RelayURL != "" {
+		t.Fatalf("expected the hosted relay fallback, got %+v", cfg.Connect)
+	}
+	if cfg.Connect.EffectiveRelayURL() != DefaultConnectRelayURL {
+		t.Fatalf("effective relay = %q", cfg.Connect.EffectiveRelayURL())
+	}
+}
+
+func TestConnectConfigDoesNotPersistBuiltInRelay(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Connect.Enabled = true
+	if err := Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(ConfigDir(), "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), DefaultConnectRelayURL) || strings.Contains(string(raw), "relay_url") {
+		t.Fatalf("built-in relay leaked into config.toml:\n%s", raw)
+	}
+}
+
+func TestConnectConfigDropsPersistedBuiltInRelay(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	dir := ConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte("[connect]\nenabled = true\nrelay_url = \"" + DefaultConnectRelayURL + "\"\n")
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Connect.RelayURL != "" {
+		t.Fatalf("expected the built-in relay override to be dropped, got %q", cfg.Connect.RelayURL)
+	}
+	if cfg.Connect.EffectiveRelayURL() != DefaultConnectRelayURL {
+		t.Fatalf("effective relay = %q", cfg.Connect.EffectiveRelayURL())
 	}
 }

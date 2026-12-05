@@ -1,0 +1,2 @@
+# Optional deployment password checked when creating rooms.
+CONNECT_HOST_SECRET=replace-with-a-long-random-value

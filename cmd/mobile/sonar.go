@@ -30,6 +30,7 @@ func NewClient(appDataDir string) (*Client, error) {
 		DBPath:         filepath.Join(appDataDir, "sonar-mobile.db"),
 		IdentityDir:    filepath.Join(appDataDir, "identity"),
 		DisableWatcher: true,
+		DisableConnect: true,
 	})
 	if err != nil {
 		return nil, err
