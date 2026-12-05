@@ -1,0 +1,47 @@
+package theme
+
+import "github.com/egoist/mygo/ui"
+
+// File and folder artwork uses explicit colors so selection and theme text
+// colors do not tint the illustrations.
+var (
+	FileFolder = folderArtwork()
+
+	FileGeneric = paperArtwork("#64748b", "")
+	FileText    = paperArtwork("#285f9f", `<path d="M8.5 11.5h7m-7 3h7m-7 3h4.5"/>`)
+	FilePDF     = paperArtwork("#bd304a", `<path d="M9 17.5c3-3 3.5-7 2.5-6.5-1.5 1 1.5 6 4 5.5 2-1-3-2-6.5 1z"/>`)
+	FileSheet   = paperArtwork("#15734f", `<rect x="8" y="11" width="8" height="7" rx=".5"/><path d="M8 14.5h8m-4-3.5v7"/>`)
+	FileSlides  = paperArtwork("#a44917", `<rect x="7.5" y="11" width="9" height="6" rx=".7"/><path d="M12 17v2"/>`)
+	FileCode    = paperArtwork("#7145ad", `<path d="m10 11.5-3 3 3 3m4-6 3 3-3 3"/>`)
+	FileConfig  = paperArtwork("#08747b", `<circle cx="12" cy="14.5" r="2.2"/><path d="M12 10.5v1.6m0 4.8v1.6m-4-4h1.6m4.8 0H16m-6.8-2.8 1.2 1.2m3.2 3.2 1.2 1.2m0-5.6-1.2 1.2m-3.2 3.2-1.2 1.2"/>`)
+	FileImage   = tileArtwork("#267abd", "#124a8c", `<circle cx="8" cy="8" r="1.45"/><path d="m5 17 4-4 2 2 4-5 4 7z"/>`)
+	FileVideo   = tileArtwork("#8555bc", "#513189", `<path d="M9 6.5v11l8-5.5z"/>`)
+	FileAudio   = tileArtwork("#c74880", "#992659", `<path d="M10 15.5V7l7-1.5v2.7l-5 1.1v6c0 2.6-5.5 4-5.5 1.4 0-1.2 1.8-2 3.5-1.2z"/>`)
+	FileArchive = tileArtwork("#aa6c39", "#754521", `<path d="M11 3h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2z"/><rect x="10" y="13" width="4" height="5" rx="1.5"/>`)
+	FileApp     = tileArtwork("#3b91d5", "#2456ae", `<rect x="6" y="6" width="5" height="5" rx="1"/><rect x="13" y="6" width="5" height="5" rx="1"/><rect x="6" y="13" width="5" height="5" rx="1"/><rect x="13" y="13" width="5" height="5" rx="1"/>`)
+)
+
+func folderArtwork() *ui.SVG {
+	return mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+		<defs><linearGradient id="front" x2="0" y2="1"><stop stop-color="#81dafa"/><stop offset="1" stop-color="#42abe9"/></linearGradient></defs>
+		<path fill="#3286ce" d="M2 6.5A2.5 2.5 0 0 1 4.5 4H9l2.5 2.5h8A2.5 2.5 0 0 1 22 9v9H2z"/>
+		<rect x="1.5" y="8" width="21" height="12.5" rx="2.6" fill="url(#front)" stroke="#368bc9" stroke-width=".6"/>
+		<path d="M4 8.7h16" fill="none" stroke="#b6ebff" stroke-linecap="round"/>
+	</svg>`)
+}
+
+func paperArtwork(accent, symbol string) *ui.SVG {
+	return mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+		<path d="M6.5 2h8L20 7.5v12a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#f0f5fb" stroke="` + accent + `" stroke-width="1.1"/>
+		<path d="M14.5 2v4a1.5 1.5 0 0 0 1.5 1.5h4z" fill="` + accent + `"/>
+		<g fill="none" stroke="` + accent + `" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">` + symbol + `</g>
+	</svg>`)
+}
+
+func tileArtwork(light, dark, symbol string) *ui.SVG {
+	return mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+		<defs><linearGradient id="tile" x2="0" y2="1"><stop stop-color="` + light + `"/><stop offset="1" stop-color="` + dark + `"/></linearGradient></defs>
+		<rect x="2.5" y="2.5" width="19" height="19" rx="4.5" fill="url(#tile)" stroke="` + dark + `" stroke-width=".75"/>
+		<g fill="#fff">` + symbol + `</g>
+	</svg>`)
+}

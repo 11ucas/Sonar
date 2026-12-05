@@ -877,7 +877,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			a.win.Invalidate()
 		}
 	})
-	a.thumbs.SetAppIconLoader(mygo.Shell.FileIcon)
+	a.thumbs.SetFileIconLoader(mygo.Shell.FileIcon)
 	if a.appNames != nil {
 		a.appNames.SetOnReady(func() {
 			if a.win != nil {
@@ -1148,7 +1148,7 @@ func (a *App) Close() {
 		_ = a.dirWatcher.Close()
 		a.dirWatcher = nil
 	}
-	a.thumbs.SetAppIconLoader(nil)
+	a.thumbs.SetFileIconLoader(nil)
 	a.thumbs.SetOnReady(nil)
 	if a.appNames != nil {
 		a.appNames.Close()
@@ -2266,10 +2266,9 @@ func (a *App) isLocalLinuxDesktopApp(ent provider.Entry) bool {
 	return a.effectivePlatform() == "linux" && ent.HostID == provider.LocalHostID && !ent.IsDir && isLinuxDesktopName(ent.Name)
 }
 
-// isLocalAppEntry reports whether ent is a native local application/launcher whose icon
-// should be fetched via mygo.Shell.FileIcon on the active platform.
-func (a *App) isLocalAppEntry(ent provider.Entry) bool {
-	return a.isLocalMacApp(ent) || a.isLocalWinApp(ent) || a.isLocalLinuxDesktopApp(ent)
+// usesNativeFileIcon is limited to paths the macOS workspace can resolve locally.
+func (a *App) usesNativeFileIcon(ent provider.Entry) bool {
+	return a.effectivePlatform() == "darwin" && ent.HostID == provider.LocalHostID && ent.Path != ""
 }
 
 func (a *App) launchLocalPath(path string) {

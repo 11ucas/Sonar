@@ -172,11 +172,7 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	pillHovered := pill.Hovered()
 
 	pill.Children(func() {
-		if a.isLocalAppEntry(pt.Plan.Entry) {
-			a.viewAppIcon(c, pt.Plan.Entry, 14, 64, fg)
-		} else {
-			ui.Icon(c, entryIcon(pt.Plan.Entry)).Size(12, 12).TextColor(fg)
-		}
+		a.viewFileIcon(c, pt.Plan.Entry, 12, 64)
 		lbl := ui.Text(c, a.previewTabTitle(pt)).FontSize(12).TextColor(fg).SingleLine().TruncateMiddle().Grow(1)
 		if !pt.Pinned {
 			lbl.Italic()
@@ -531,13 +527,13 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, pt *PreviewTab) {
 			ui.Text(c, a.t("preview.no_selection")).FontSize(13).TextColor(p.TextMuted)
 			return
 		}
-		if a.isLocalAppEntry(ent) {
+		if a.isLocalMacApp(ent) {
 			ui.Box(c).Padding(10).Radius(12).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-				a.viewAppIcon(c, ent, 48, 128, p.TextSecondary)
+				a.viewFileIcon(c, ent, 48, 128)
 			})
 		} else {
 			ui.Box(c).Padding(12).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-				ui.Icon(c, entryIcon(ent)).Size(28, 28).TextColor(p.TextSecondary)
+				a.viewFileIcon(c, ent, 28, 64)
 			})
 		}
 		ui.Text(c, a.entryDisplayName(ent)).FontSize(15).FontWeight(500).TextColor(p.TextPrimary)

@@ -594,25 +594,16 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 					row.Background(p.BgHover)
 				}
 				row.Children(func() {
-					icCol := p.TextSecondary
-					if sel || hovered {
-						icCol = p.TextPrimary
-					}
-					appEnt := provider.Entry{
+					ent := provider.Entry{
 						HostID: hit.HostID,
 						Path:   hit.Path,
-						Name:   filepath.Base(hit.Path),
+						Name:   hit.Name,
 						IsDir:  hit.IsDir,
 					}
-					if a.isLocalAppEntry(appEnt) {
-						a.viewAppIcon(c, appEnt, 18, 64, icCol)
-					} else {
-						ic := theme.IconFile
-						if hit.IsDir {
-							ic = theme.IconFolder
-						}
-						ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
+					if ent.Name == "" {
+						ent.Name = filepath.Base(hit.Path)
 					}
+					a.viewFileIcon(c, ent, 15, 64)
 					spans := buildMatchSpans(hit.DisplayPath, hit.MatchIndices, p)
 					ui.RichText(c, spans...).FontSize(13).SingleLine().TruncateStart().Grow(1)
 					if len(hit.Tags) > 0 {

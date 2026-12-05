@@ -96,20 +96,32 @@ func newMacAppTestApp(t *testing.T, lang string) (*App, *ui.Tester, string, stri
 
 func TestMacAppIconRenderingLaunchAndContextMenu(t *testing.T) {
 	app, tt, rootDir, sampleApp, regularDir := newMacAppTestApp(t, i18n.LangZH)
+	regularFile := filepath.Join(rootDir, "readme.txt")
+	if err := os.WriteFile(regularFile, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.refreshTabPreserveSelection(app.curTab())
 
 	markerColor := color.RGBA{R: 255, G: 59, B: 48, A: 255}
+	dirColor := color.RGBA{R: 49, G: 224, B: 118, A: 255}
 	var mu sync.Mutex
 	var requested []struct {
 		path string
 		size int
 	}
-	app.thumbs.SetAppIconLoader(func(path string, size int) ([]byte, error) {
+	app.thumbs.SetFileIconLoader(func(path string, size int) ([]byte, error) {
 		mu.Lock()
 		requested = append(requested, struct {
 			path string
 			size int
 		}{path: path, size: size})
 		mu.Unlock()
+		switch path {
+		case regularFile:
+			return nil, os.ErrNotExist
+		case regularDir:
+			return encodeSolidPNG(t, size, dirColor), nil
+		}
 		return encodeSolidPNG(t, size, markerColor), nil
 	})
 
@@ -119,21 +131,24 @@ func TestMacAppIconRenderingLaunchAndContextMenu(t *testing.T) {
 		return nil
 	}
 
-	// 1. List View renders the native macOS app icon bitmap for Sample.app (and not RegularDir).
 	tt.Frame()
-	if !hasColorNear(tt.Image(), markerColor, 12) {
-		t.Fatalf("expected List View to paint macOS app icon bitmap for Sample.app")
+	if !hasColorNear(tt.Image(), markerColor, 12) || !hasColorNear(tt.Image(), dirColor, 12) {
+		t.Fatal("expected native application and directory icons in List View")
 	}
 	mu.Lock()
+	listPaths := make(map[string]bool)
 	for _, r := range requested {
-		if r.path != sampleApp {
-			t.Fatalf("expected app icon loader to only be called for Sample.app, got %q", r.path)
-		}
-	}
-	if len(requested) == 0 {
-		t.Fatalf("expected app icon loader to be called for Sample.app")
+		listPaths[r.path] = true
 	}
 	mu.Unlock()
+	for _, path := range []string{sampleApp, regularDir, regularFile} {
+		if !listPaths[path] {
+			t.Errorf("expected a native file icon lookup for %q", path)
+		}
+	}
+	if !hasColorNear(tt.Image(), color.RGBA{R: 0x28, G: 0x5f, B: 0x9f, A: 0xff}, 18) {
+		t.Fatal("expected the text file's custom artwork after a failed native lookup")
+	}
 
 	// 2. Grid View requests 128px app icon and paints it.
 	app.SetViewMode(ViewGrid)
@@ -338,7 +353,7 @@ func TestWindowsExeAndLnkIconsAndLaunch(t *testing.T) {
 	markerColor := color.RGBA{R: 0, G: 122, B: 255, A: 255}
 	var mu sync.Mutex
 	requested := map[string]bool{}
-	app.thumbs.SetAppIconLoader(func(path string, size int) ([]byte, error) {
+	app.thumbs.SetFileIconLoader(func(path string, size int) ([]byte, error) {
 		mu.Lock()
 		requested[path] = true
 		mu.Unlock()
@@ -355,15 +370,9 @@ func TestWindowsExeAndLnkIconsAndLaunch(t *testing.T) {
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
 
-	if !hasColorNear(tt.Image(), markerColor, 12) {
-		t.Fatalf("expected Windows List View to paint native icons for .exe/.lnk")
-	}
 	mu.Lock()
-	if !requested[exePath] || !requested[lnkPath] {
-		t.Fatalf("expected icon loader calls for %q and %q, got %v", exePath, lnkPath, requested)
-	}
-	if requested[txtPath] {
-		t.Fatalf("did not expect app icon loader to be called for plain text file %q", txtPath)
+	if len(requested) != 0 {
+		t.Errorf("expected Windows to use custom artwork without asking for native icons, got %v", requested)
 	}
 	mu.Unlock()
 
@@ -426,7 +435,7 @@ func TestLinuxDesktopEntryIconsAndLaunch(t *testing.T) {
 	markerColor := color.RGBA{R: 52, G: 199, B: 89, A: 255}
 	var mu sync.Mutex
 	requested := map[string]bool{}
-	app.thumbs.SetAppIconLoader(func(path string, size int) ([]byte, error) {
+	app.thumbs.SetFileIconLoader(func(path string, size int) ([]byte, error) {
 		mu.Lock()
 		requested[path] = true
 		mu.Unlock()
@@ -448,12 +457,9 @@ func TestLinuxDesktopEntryIconsAndLaunch(t *testing.T) {
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
 
-	if !hasColorNear(tt.Image(), markerColor, 12) {
-		t.Fatalf("expected Linux List View to paint native icon for .desktop entry")
-	}
 	mu.Lock()
-	if !requested[desktopPath] || requested[txtPath] {
-		t.Fatalf("expected icon loader only for %q, got %v", desktopPath, requested)
+	if len(requested) != 0 {
+		t.Errorf("expected Linux to use custom artwork without asking for native icons, got %v", requested)
 	}
 	mu.Unlock()
 

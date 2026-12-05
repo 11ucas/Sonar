@@ -1040,22 +1040,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 							chk.Border(1, p.BorderDefault)
 						}
 					}
-					icCol := p.TextSecondary
-					if selected || hovered {
-						icCol = p.TextPrimary
-					}
-					if a.isLocalAppEntry(ent) {
-						a.viewAppIcon(c, ent, 20, 64, icCol)
-					} else if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext) {
-						if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
-							ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
-						} else {
-							a.skeletonBar(c, 4).Size(20, 20)
-						}
-					} else {
-						ic := entryIcon(ent)
-						ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
-					}
+					a.viewEntryRowIcon(c, ent)
 					dispName := a.entryDisplayName(ent)
 					if t.CategoryID != "" {
 						ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
@@ -1229,22 +1214,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 					}
 				})
 
-				icCol := p.TextSecondary
-				if selected || hovered {
-					icCol = p.TextPrimary
-				}
-				if a.isLocalAppEntry(ent) {
-					a.viewAppIcon(c, ent, 20, 64, icCol)
-				} else if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext) {
-					if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
-						ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
-					} else {
-						ui.Icon(c, theme.IconImage).Size(15, 15).TextColor(p.TextSecondary)
-					}
-				} else {
-					ic := entryIcon(ent)
-					ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
-				}
+				a.viewEntryRowIcon(c, ent)
 
 				ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
 
@@ -1323,8 +1293,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 		ent := items[i]
 		selected := t.isPathSelected(ent.Path, i)
 		isMacApp := a.isLocalMacApp(ent)
-		isAppIcon := a.isLocalAppEntry(ent)
-		isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext)
+		isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(entryIconExtension(ent))
 
 		card := ui.Column(c.Key("grid:"+string(ent.HostID)+":"+ent.Path)).Fill().Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
 			Radius(9).Cursor(ui.CursorPointer).
@@ -1340,22 +1309,18 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 		targetCardBg := transparentOf(p.BgHover)
 		targetCardBorder := transparentOf(p.BorderSubtle)
 		targetFrameBorder := p.BorderSubtle
-		targetIcCol := p.TextSecondary
 		if selected {
 			targetCardBg = p.BgActive
 			targetCardBorder = p.BorderDefault
 			targetFrameBorder = p.BorderDefault
-			targetIcCol = p.TextPrimary
 		} else if hovered {
 			targetCardBg = p.BgHover
 			targetCardBorder = p.BorderSubtle
 			targetFrameBorder = p.BorderDefault
-			targetIcCol = p.TextPrimary
 		}
 		cardBg := card.AnimateColor("bg", targetCardBg, hoverColorAnim)
 		cardBorder := card.AnimateColor("border", targetCardBorder, hoverColorAnim)
 		frameBorder := card.AnimateColor("frameBorder", targetFrameBorder, hoverColorAnim)
-		icCol := card.AnimateColor("ic", targetIcCol, hoverColorAnim)
 		card.Background(cardBg).Border(1, cardBorder)
 		if ent.IsDir && !isMacApp {
 			if _, over := ui.DragOver[DragPayload](card); over {
@@ -1369,32 +1334,22 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 			}
 		}
 		card.Children(func() {
-			if isAppIcon {
-				iconBox := ui.Box(c).FillWidth().Height(86).Radius(7).
-					Background(p.BgSidebar).Border(1, frameBorder).
-					AlignItems(ui.Center).Justify(ui.Center)
-				iconBox.Children(func() {
-					a.viewAppIcon(c, ent, 54, 128, icCol)
-				})
-			} else if isImg {
-				thumbFrame := ui.Box(c).FillWidth().Height(86).Radius(7).
-					Background(p.BgSidebar).Border(1, frameBorder).
-					AlignItems(ui.Center).Justify(ui.Center).Clip()
-				thumbFrame.Children(func() {
+			iconBox := ui.Box(c).FillWidth().Height(86).Radius(7).
+				Background(p.BgSidebar).Border(1, frameBorder).
+				AlignItems(ui.Center).Justify(ui.Center).Clip()
+			iconBox.Children(func() {
+				if isImg {
 					if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 320, syncLoad); asset != nil && asset.Bitmap != nil {
 						ui.Image(c, asset.Bitmap).Fill().Fit(ui.Cover).Radius(6)
-					} else {
-						a.skeletonBar(c, 6).Fill()
+						return
 					}
-				})
-			} else {
-				iconBox := ui.Box(c).FillWidth().Height(86).Radius(7).
-					Background(p.BgSidebar).Border(1, frameBorder).
-					AlignItems(ui.Center).Justify(ui.Center)
-				iconBox.Children(func() {
-					ui.Icon(c, entryIcon(ent)).Size(30, 30).TextColor(icCol)
-				})
-			}
+				}
+				if isMacApp {
+					a.viewFileIcon(c, ent, 54, 128)
+				} else {
+					a.viewFileIcon(c, ent, 30, 64)
+				}
+			})
 
 			// Crisp filename pill below thumbnail
 			nameCol := p.TextPrimary
@@ -1752,40 +1707,73 @@ func categoryIcon(icon string) *ui.SVG {
 	}
 }
 
-func (a *App) viewAppIcon(c *ui.Context, ent provider.Entry, displaySize float32, pixelSize int, fallbackCol ui.Color) {
-	if asset := a.thumbs.GetAppIcon(ent.Path, ent.ModTime.UnixNano(), pixelSize, a.win == nil); asset != nil && asset.Bitmap != nil {
-		ui.Image(c, asset.Bitmap).Size(displaySize, displaySize).Fit(ui.Contain)
-		return
+func (a *App) viewFileIcon(c *ui.Context, ent provider.Entry, displaySize float32, pixelSize int) {
+	if a.usesNativeFileIcon(ent) {
+		if asset := a.thumbs.GetFileIcon(ent.Path, ent.ModTime.UnixNano(), pixelSize, a.win == nil); asset != nil && asset.Bitmap != nil {
+			ui.Image(c, asset.Bitmap).Size(displaySize, displaySize).Fit(ui.Contain)
+			return
+		}
 	}
-	// Reserve the exact displaySize slot while loading or when native icons are unavailable
-	// so adjacent filenames never shift horizontally once the bitmap arrives.
-	fallbackSz := displaySize * 0.72
-	if fallbackSz < 15 {
-		fallbackSz = 15
-	}
-	if fallbackSz > 30 {
-		fallbackSz = 30
-	}
+	fallbackSize := min(displaySize, 30)
 	ui.Box(c).Size(displaySize, displaySize).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Icon(c, theme.IconGrid).Size(fallbackSz, fallbackSz).TextColor(fallbackCol)
+		ui.Image(c, entryIcon(ent)).Size(fallbackSize, fallbackSize)
 	})
 }
 
-func entryIcon(e provider.Entry) *ui.SVG {
-	if e.IsDir {
-		return theme.IconFolder
+func (a *App) viewEntryRowIcon(c *ui.Context, ent provider.Entry) {
+	if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(entryIconExtension(ent)) {
+		if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
+			ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
+		} else {
+			ui.Box(c).Size(20, 20).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				a.viewFileIcon(c, ent, 15, 64)
+			})
+		}
+		return
 	}
-	switch e.Ext {
-	case ".go", ".rs", ".ts", ".tsx", ".js", ".py", ".json", ".yaml", ".yml", ".toml", ".sh":
-		return theme.IconCode
-	case ".md", ".txt", ".pdf", ".csv", ".tsv":
-		return theme.IconDoc
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".mp4", ".mov":
-		return theme.IconImage
-	case ".zip", ".tar", ".gz", ".tgz", ".7z":
-		return theme.IconArchive
+	a.viewFileIcon(c, ent, 15, 64)
+}
+
+func entryIconExtension(ent provider.Entry) string {
+	ext := ent.Ext
+	if ext == "" {
+		ext = filepath.Ext(ent.Name)
+	}
+	return strings.ToLower(ext)
+}
+
+func entryIcon(ent provider.Entry) *ui.SVG {
+	if isMacAppBundle(ent) {
+		return theme.FileApp
+	}
+	if ent.IsDir {
+		return theme.FileFolder
+	}
+	switch entryIconExtension(ent) {
+	case ".txt", ".md", ".markdown", ".rtf", ".doc", ".docx", ".odt", ".pages", ".log":
+		return theme.FileText
+	case ".pdf":
+		return theme.FilePDF
+	case ".csv", ".tsv", ".xls", ".xlsx", ".xlsm", ".ods", ".numbers":
+		return theme.FileSheet
+	case ".ppt", ".pptx", ".odp", ".key":
+		return theme.FileSlides
+	case ".go", ".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".py", ".sh", ".bash", ".zsh", ".c", ".h", ".cpp", ".cs", ".java", ".kt", ".swift", ".rb", ".php", ".html", ".css", ".scss", ".sql", ".vue", ".svelte", ".lua":
+		return theme.FileCode
+	case ".json", ".jsonc", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".env", ".xml", ".plist":
+		return theme.FileConfig
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".tif", ".tiff", ".heic", ".heif", ".avif", ".ico":
+		return theme.FileImage
+	case ".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".mpeg", ".mpg", ".wmv":
+		return theme.FileVideo
+	case ".mp3", ".wav", ".flac", ".aac", ".m4a", ".ogg", ".opus", ".aiff", ".wma":
+		return theme.FileAudio
+	case ".zip", ".tar", ".gz", ".tgz", ".7z", ".rar", ".bz2", ".xz", ".tbz", ".tbz2", ".txz", ".zst":
+		return theme.FileArchive
+	case ".app", ".exe", ".msi", ".lnk", ".desktop", ".appimage", ".dmg", ".pkg", ".deb", ".rpm":
+		return theme.FileApp
 	default:
-		return theme.IconFile
+		return theme.FileGeneric
 	}
 }
 

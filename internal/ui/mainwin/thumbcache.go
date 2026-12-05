@@ -30,7 +30,7 @@ type thumbKind uint8
 
 const (
 	thumbKindImage thumbKind = iota
-	thumbKindAppIcon
+	thumbKindFileIcon
 )
 
 type thumbKey struct {
@@ -49,11 +49,11 @@ type decodeJob struct {
 	key thumbKey
 }
 
-// AppIconLoader loads a native OS application/file icon as PNG bytes at size×size pixels.
-type AppIconLoader func(path string, size int) ([]byte, error)
+// FileIconLoader loads a native OS application/file icon as PNG bytes at size×size pixels.
+type FileIconLoader func(path string, size int) ([]byte, error)
 
 // ThumbCache is a bounded, thread-safe async LRU cache for native MyGo image thumbnails,
-// previews, and OS application bundle icons.
+// previews, and native file icons.
 type ThumbCache struct {
 	mu         sync.Mutex
 	capacity   int
@@ -62,7 +62,7 @@ type ThumbCache struct {
 	inflight   map[thumbKey]bool
 	jobs       chan decodeJob
 	onReady    func()
-	iconLoader AppIconLoader
+	iconLoader FileIconLoader
 }
 
 func NewThumbCache(capacity int, onReady func()) *ThumbCache {
@@ -89,7 +89,7 @@ func (tc *ThumbCache) SetOnReady(fn func()) {
 	tc.mu.Unlock()
 }
 
-func (tc *ThumbCache) SetAppIconLoader(fn AppIconLoader) {
+func (tc *ThumbCache) SetFileIconLoader(fn FileIconLoader) {
 	tc.mu.Lock()
 	tc.iconLoader = fn
 	tc.mu.Unlock()
@@ -112,9 +112,9 @@ func (tc *ThumbCache) Get(path string, modNs int64, maxSide int, syncLoad bool) 
 	return tc.getByKey(key, syncLoad)
 }
 
-// GetAppIcon returns a cached native OS icon for an application bundle at size×size pixels.
-// Returns nil while loading asynchronously or when no AppIconLoader is configured.
-func (tc *ThumbCache) GetAppIcon(path string, modNs int64, size int, syncLoad bool) *ImageAsset {
+// GetFileIcon returns a cached native OS icon for a local file or directory at size×size pixels.
+// Returns nil while loading asynchronously or when no FileIconLoader is configured.
+func (tc *ThumbCache) GetFileIcon(path string, modNs int64, size int, syncLoad bool) *ImageAsset {
 	if path == "" || size <= 0 {
 		return nil
 	}
@@ -124,7 +124,7 @@ func (tc *ThumbCache) GetAppIcon(path string, modNs int64, size int, syncLoad bo
 	if !hasLoader {
 		return nil
 	}
-	key := thumbKey{kind: thumbKindAppIcon, path: path, modNs: modNs, maxSide: size}
+	key := thumbKey{kind: thumbKindFileIcon, path: path, modNs: modNs, maxSide: size}
 	return tc.getByKey(key, syncLoad)
 }
 
@@ -192,23 +192,23 @@ func (tc *ThumbCache) worker() {
 	}
 }
 
-func decodeThumbJob(key thumbKey, iconLoader AppIconLoader) *ImageAsset {
-	if key.kind == thumbKindAppIcon {
-		return decodeAppIcon(iconLoader, key.path, key.maxSide)
+func decodeThumbJob(key thumbKey, iconLoader FileIconLoader) *ImageAsset {
+	if key.kind == thumbKindFileIcon {
+		return decodeFileIcon(iconLoader, key.path, key.maxSide)
 	}
 	return decodeImageFile(key.path, key.maxSide)
 }
 
-func decodeAppIcon(loader AppIconLoader, path string, size int) *ImageAsset {
+func decodeFileIcon(loader FileIconLoader, path string, size int) *ImageAsset {
 	if loader == nil {
-		return &ImageAsset{Err: fmt.Errorf("app icon loader unavailable")}
+		return &ImageAsset{Err: fmt.Errorf("file icon loader unavailable")}
 	}
 	data, err := loader(path, size)
 	if err != nil {
 		return &ImageAsset{Err: err}
 	}
 	if len(data) == 0 {
-		return &ImageAsset{Err: fmt.Errorf("empty app icon data")}
+		return &ImageAsset{Err: fmt.Errorf("empty file icon data")}
 	}
 	bmp, err := ui.DecodeBitmapScaled(data, size)
 	if err != nil {
