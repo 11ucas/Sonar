@@ -353,6 +353,7 @@ func (a *App) switchWorkspaceTab(idx int) {
 	}
 	if a.activeTab != idx {
 		a.markWindowInteracted()
+		a.marquee = marqueeState{}
 	}
 	a.activeTab = idx
 	t := a.curTab()
@@ -367,6 +368,13 @@ func (a *App) closeWorkspaceTab(idx int) {
 	}
 	a.markWindowInteracted()
 	closing := a.tabs[idx]
+	if a.dragHoverTab == closing {
+		a.dragHoverTab = nil
+		a.dragHoverSince = time.Time{}
+	}
+	if a.marquee.Tab == closing {
+		a.marquee = marqueeState{}
+	}
 	closing.resetDirLoading()
 	closing.resetCategoryLoading()
 	a.destroyTabPreviewWebViews(closing)

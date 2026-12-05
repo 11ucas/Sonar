@@ -231,6 +231,13 @@ type App struct {
 	dialogInput  string
 	dialogErr    string
 
+	// Multi-selection marquee, top-tab drag hover auto-switch, and move conflict modal
+	marquee          marqueeState
+	dragHoverTab     *Tab
+	dragHoverSince   time.Time
+	moveConflictOpen bool
+	moveConflict     *moveConflictState
+
 	// v0.2 Organize Folder Diff modal state
 	organizeOpen bool
 	organizePlan *ai.OrganizePlan
@@ -2535,7 +2542,7 @@ func (a *App) dragPayloadFor(t *Tab, ent provider.Entry, idx int) DragPayload {
 	return DragPayload{HostID: ent.HostID, Paths: []string{ent.Path}}
 }
 
-// handleDropToDir moves (same-host, single undoable batch) or copies (cross-host) dragged items into dstDir.
+// handleDropToDir moves (same-host, single undoable batch with conflict resolution) or copies (cross-host) dragged items into dstDir.
 func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstDir string) {
 	if len(payload.Paths) == 0 || dstDir == "" {
 		return
@@ -2547,42 +2554,18 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 	if isS3Host(dstHost) || isS3Host(payload.HostID) {
 		return
 	}
-	a.markWindowInteracted()
-	cleanDst := filepath.Clean(dstDir)
-	ctx := context.Background()
-
 	if payload.HostID == dstHost {
-		var pairs []fileops.MovePair
-		for _, src := range payload.Paths {
-			cleanSrc := filepath.Clean(src)
-			// Skip self-drop, descendant drop, or already in destination directory.
-			if cleanSrc == cleanDst ||
-				strings.HasPrefix(cleanDst, cleanSrc+string(os.PathSeparator)) ||
-				filepath.Dir(cleanSrc) == cleanDst {
-				continue
-			}
-			target := uniqueTargetPath(cleanDst, filepath.Base(cleanSrc))
-			pairs = append(pairs, fileops.MovePair{Src: cleanSrc, Dst: target})
-		}
-		if len(pairs) == 0 {
-			return
-		}
-		lbl := a.tf("note.drop_move_label", len(pairs), filepath.Base(cleanDst))
-		moved, err := a.eng.FileOps.BatchMove(ctx, dstHost, pairs, lbl)
-		if err != nil {
-			a.statusNote = a.tf("note.drop_move_failed", err.Error())
-			return
-		}
-		a.curTab().clearSelection()
-		a.statusNote = a.tf("note.drop_moved", moved, filepath.Base(cleanDst))
-		a.reloadVisibleTabs()
+		a.initiateSameHostMove(dstHost, payload.Paths, dstDir)
 		return
 	}
+	a.markWindowInteracted()
+	cleanDst := cleanPathForHost(dstHost, dstDir)
+	ctx := context.Background()
 
 	// Cross-host drag & drop transfer
 	transferred := 0
 	for _, src := range payload.Paths {
-		dstPath := filepath.Join(cleanDst, filepath.Base(src))
+		dstPath := joinPathForHost(dstHost, cleanDst, basePathForHost(payload.HostID, src))
 		if err := a.eng.FileOps.CrossHostCopy(ctx, payload.HostID, src, dstHost, dstPath); err != nil {
 			a.statusNote = a.tf("note.cross_host_drop_err", err.Error())
 			return
@@ -2590,7 +2573,7 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 		transferred++
 	}
 	a.statusNote = a.tf("note.transferred_host", transferred, dstHost)
-	a.reloadVisibleTabs()
+	a.reloadAffectedTabs(dstHost, map[string]bool{cleanDst: true})
 }
 
 // handleDropToCategory batch-assigns & locks dragged files to an AI Category in the sidebar.
@@ -2858,6 +2841,13 @@ func (a *App) View(c *ui.Context) {
 		a.viewActionDialog(c)
 	})
 
+	// Move Name-Conflict Resolution Modal (Overwrite / Rename / Skip)
+	if a.viewModal(c, "modal:move-conflict", &a.moveConflictOpen, false, func() {
+		a.viewMoveConflictDialog(c)
+	}) {
+		a.cancelMoveConflict()
+	}
+
 	// Organize Folder Diff Modal (v0.2)
 	a.viewModal(c, "modal:organize", &a.organizeOpen, false, func() {
 		a.viewOrganizeModal(c)
@@ -2906,6 +2896,9 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		} else if !a.organizeOpen && !a.addHostOpen && !a.shortcutsOpen {
 			a.OpenSettingsModal(SettingsTabGeneral)
 		}
+		return
+	}
+	if a.moveConflictOpen {
 		return
 	}
 	if a.organizeOpen || a.settingsOpen || a.addHostOpen || a.shortcutsOpen {
@@ -2975,7 +2968,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		a.markWindowInteracted()
 		if lbl, err := a.eng.FileOps.Undo(context.Background()); err == nil {
 			a.statusNote = a.tf("note.undid", lbl)
-			a.reloadVisibleTabs()
+			a.reloadAllOpenTabs()
 		}
 	}
 	if a.shortcut(c, shortcut.ActionHiddenFiles) {

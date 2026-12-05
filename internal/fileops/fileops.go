@@ -26,8 +26,9 @@ const (
 
 // MovePair describes a single source -> destination move in a batch.
 type MovePair struct {
-	Src string
-	Dst string
+	Src       string
+	Dst       string
+	Overwrite bool // when true, safely MoveToTrash an existing Dst before renaming Src -> Dst
 }
 
 type undoItem struct {
@@ -36,6 +37,7 @@ type undoItem struct {
 	src         string
 	dst         string
 	moves       []MovePair
+	replaced    []MovePair // Src=original Dst path, Dst=trashedPath for safe-overwritten items
 	createdDirs []string
 	label       string
 }
@@ -257,31 +259,60 @@ func (m *Manager) BatchTrash(ctx context.Context, hostID provider.HostID, paths 
 }
 
 // BatchMove executes multiple file moves (creating missing destination directories) as a single undoable step.
+// For any pair with Overwrite=true whose Dst already exists, the existing Dst is safely moved to Trash first
+// and restored automatically on error rollback or Undo.
 func (m *Manager) BatchMove(ctx context.Context, hostID provider.HostID, pairs []MovePair, label string) (int, error) {
 	p, ok := m.reg.Get(hostID)
 	if !ok {
 		return 0, fmt.Errorf("unknown host: %s", hostID)
 	}
 	var done []MovePair
+	var replaced []MovePair
 	createdDirSet := make(map[string]struct{})
 	var createdDirs []string
+
+	rollback := func() {
+		for i := len(done) - 1; i >= 0; i-- {
+			_ = p.Rename(ctx, done[i].Dst, done[i].Src)
+		}
+		for i := len(replaced) - 1; i >= 0; i-- {
+			if replaced[i].Dst != "" {
+				_ = p.Rename(ctx, replaced[i].Dst, replaced[i].Src)
+			}
+		}
+		for i := len(createdDirs) - 1; i >= 0; i-- {
+			if entries, err := p.ListDir(ctx, createdDirs[i]); err == nil && len(entries) == 0 {
+				_ = p.DeletePermanent(ctx, createdDirs[i])
+			}
+		}
+	}
 
 	for _, pair := range pairs {
 		dstDir := filepath.Dir(pair.Dst)
 		if _, seen := createdDirSet[dstDir]; !seen {
 			if _, statErr := p.Stat(ctx, dstDir); statErr != nil {
 				if err := p.Mkdir(ctx, dstDir); err != nil {
-					return len(done), err
+					rollback()
+					return 0, err
 				}
 				createdDirSet[dstDir] = struct{}{}
 				createdDirs = append(createdDirs, dstDir)
 			}
 		}
-		if err := p.Rename(ctx, pair.Src, pair.Dst); err != nil {
-			// Roll back partial moves on error.
-			for i := len(done) - 1; i >= 0; i-- {
-				_ = p.Rename(ctx, done[i].Dst, done[i].Src)
+		if pair.Overwrite {
+			if _, statErr := p.Stat(ctx, pair.Dst); statErr == nil {
+				trashedPath, trashErr := p.MoveToTrash(ctx, pair.Dst)
+				if trashErr != nil {
+					rollback()
+					return 0, trashErr
+				}
+				if trashedPath != "" {
+					replaced = append(replaced, MovePair{Src: pair.Dst, Dst: trashedPath})
+				}
 			}
+		}
+		if err := p.Rename(ctx, pair.Src, pair.Dst); err != nil {
+			rollback()
 			return 0, err
 		}
 		done = append(done, pair)
@@ -294,6 +325,7 @@ func (m *Manager) BatchMove(ctx context.Context, hostID provider.HostID, pairs [
 			kind:        opBatchMove,
 			hostID:      hostID,
 			moves:       done,
+			replaced:    replaced,
 			createdDirs: createdDirs,
 			label:       label,
 		})
@@ -329,6 +361,13 @@ func (m *Manager) Undo(ctx context.Context) (string, error) {
 		for i := len(it.moves) - 1; i >= 0; i-- {
 			if err := p.Rename(ctx, it.moves[i].Dst, it.moves[i].Src); err != nil {
 				return "", err
+			}
+		}
+		for i := len(it.replaced) - 1; i >= 0; i-- {
+			if it.replaced[i].Dst != "" {
+				if err := p.Rename(ctx, it.replaced[i].Dst, it.replaced[i].Src); err != nil {
+					return "", err
+				}
 			}
 		}
 		// Remove newly created folders only if they are now empty.
