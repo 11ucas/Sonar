@@ -538,10 +538,13 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 					}
 					return false
 				})
-			if a.quickQuery != a.quickLastQ {
-				a.quickSelected = 0
-				a.quickList.ScrollIntoView(0)
-				a.runQuickSearch()
+			if a.quickQuery != a.quickPendingQ {
+				a.quickPendingQ = a.quickQuery
+				if a.quickQuery != a.quickLastQ {
+					a.scheduleQuickSearch()
+				} else {
+					a.stopQuickSearchTimer()
+				}
 			}
 			submitted = inp.Submitted()
 			a.modePill(c, a.t("quick.pill_dirs"), pq.Mode == search.ModeDirsOnly, "/")
@@ -608,13 +611,18 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			ui.Text(c, a.tf("quick.hits", len(a.quickHits))).FontSize(10.5).TextColor(p.TextMuted)
 		})
 
-		// Results list with character-level fuzzy match highlighting
+		// Results list with character-level fuzzy match highlighting.
+		// No hits stay in one compact block while the search is in flight,
+		// so the palette does not grow into the loading skeleton and then
+		// shrink back when nothing matches.
 		var pendingHit *search.Hit
-		if len(a.quickHits) == 0 && a.quickSearching {
-			a.viewQuickSearchSkeleton(c)
-		} else if len(a.quickHits) == 0 {
+		if len(a.quickHits) == 0 {
+			label := a.t("quick.empty")
+			if a.quickSearching {
+				label = a.t("quick.searching")
+			}
 			ui.Box(c).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, a.t("quick.empty")).FontSize(13).TextColor(p.TextMuted)
+				ui.Text(c, label).FontSize(13).TextColor(p.TextMuted)
 			})
 		} else {
 			hits := a.quickHits
