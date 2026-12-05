@@ -11,7 +11,7 @@ import (
 )
 
 func (a *App) openOrganizeModal(t *Tab) {
-	if t == nil || t.CategoryID != "" {
+	if t == nil || t.CategoryID != "" || isS3Host(t.HostID) {
 		return
 	}
 	a.markWindowInteracted()

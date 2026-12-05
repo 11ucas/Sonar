@@ -364,6 +364,8 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 					badge = a.t("device.daemon_badge")
 				case "ssh":
 					badge = a.t("device.ssh_badge")
+				case "s3":
+					badge = "S3"
 				}
 				row := ui.Row(c.Key("device-row:" + host.ID)).FillWidth().Height(32).PaddingX(6).Gap(4).AlignItems(ui.Center).Radius(6)
 				targetRowBg := transparentOf(p.BgHover)
@@ -772,6 +774,9 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 					ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
 				} else {
 					segs := breadcrumbSegments(t.Dir, a.hostHomeDir(t.HostID))
+					if s3, ok := a.s3Provider(t.HostID); ok {
+						segs = s3Breadcrumbs(t.Dir, s3.Bucket()+"/"+s3.Prefix())
+					}
 					for i, seg := range segs {
 						if i > 0 {
 							ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
@@ -821,7 +826,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				}
 			}
 
-			if t.CategoryID == "" {
+			if t.CategoryID == "" && !isS3Host(t.HostID) {
 				if a.iconBtn(c, theme.IconSparkles, a.t("pane.organize_ai")).Clicked() {
 					a.openOrganizeModal(t)
 				}
@@ -834,14 +839,22 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 			}
 		})
 
+		s3, isS3 := a.s3Provider(t.HostID)
+		if isS3 && t.CategoryID == "" {
+			a.viewS3Controls(c, t, s3)
+		}
 		// Inline filter / quick-jump trigger input
 		ui.Row(c).FillWidth().Height(34).PaddingX(10).AlignItems(ui.Center).Gap(8).
 			Background(p.BgInput).Border(1, p.BorderDefault).Radius(7).Children(func() {
 			ui.Icon(c, theme.IconSearch).Size(14, 14).TextColor(p.TextMuted)
+			plh := a.t("pane.filter_placeholder")
+			if isS3 && t.CategoryID == "" {
+				plh = a.t("s3.filter_loaded")
+			}
 			prev := t.FilterText
 			inp := ui.TextInput(c, &t.FilterText).Grow(1).
 				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
-				Placeholder(a.t("pane.filter_placeholder"))
+				Placeholder(plh)
 			if t.FilterText != prev {
 				a.markWindowInteracted()
 				if t.CategoryID != "" {
@@ -1079,6 +1092,19 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 			return
 		}
 
+		if tr.Kind == TreeRowMore {
+			ui.Row(c).FillWidth().Padding(2, 10+16*float32(tr.Depth)).Children(func() {
+				if t.TreeLoading[tr.ParentPath] {
+					ui.Text(c, a.t("pane.loading")).FontSize(11)
+				} else if a.s3Button(c, "s3-tree-more:"+tr.ParentPath, a.t("s3.more")).Clicked() {
+					a.fetchTreeDirPage(t, tr.ParentPath, t.s3TreeNext[tr.ParentPath])
+				}
+				if message := t.TreeErrors[tr.ParentPath]; message != "" {
+					ui.Text(c, message).FontSize(11).TextColor(p.AccentDanger).SingleLine()
+				}
+			})
+			return
+		}
 		ent := tr.Entry
 		selected := t.isPathSelected(ent.Path, i)
 		row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
@@ -1414,7 +1440,10 @@ func (a *App) viewStatusBar(c *ui.Context) {
 		} else if len(selEnts) == 1 && !selEnts[0].IsDir {
 			ui.Text(c, "· "+formatSize(selEnts[0].Size)).FontSize(11).TextColor(p.TextMuted)
 		}
-		ui.Text(c, "· "+idxTxt).FontSize(11).TextColor(p.TextMuted)
+		if !isS3Host(t.HostID) {
+			ui.Text(c, "· "+idxTxt).FontSize(11).TextColor(p.TextMuted)
+		}
+		a.viewS3Task(c)
 		if a.clipboard != nil && len(a.clipboard.Paths) > 0 {
 			mode := a.t("status.clip_copied")
 			if a.clipboard.IsCut {

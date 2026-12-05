@@ -16,6 +16,20 @@
 - 架构设计：[docs/architecture.md](docs/architecture.md)
 - UI 设计规范与概念图：[docs/ui-design.md](docs/ui-design.md)
 
+## S3 兼容对象存储
+
+从设备菜单打开「添加远程主机」，选择「S3」以及 AWS S3、Cloudflare R2 或自定义端点。每个连接指向一个已知桶，可限定起始前缀，也可选用只读模式。AWS 可使用本地 Profile。手动凭据含可选的 Session Token，由系统凭据库保存。如果凭据库不可用，连接仅在当前会话中有效。
+
+桶按前缀分页浏览，文件名过滤覆盖已加载的项目。可预览、下载、新建对象、上传、替换及删除。已确认支持条件写入的端点可安全替换现有对象及新建空文件夹。其他端点可用随机后缀上传新对象。删除空文件夹只移除目录标记。S3 连接不建立索引，也不提供应用内删除撤销。
+
+真实桶验收使用临时前缀写入并清理测试对象。仅对专用测试桶运行：
+
+```bash
+go test -v ./internal/provider/s3 -run '^TestLiveS3$'
+```
+
+AWS 测试读取 `SONAR_S3_TEST_AWS_BUCKET`、`SONAR_S3_TEST_AWS_REGION` 和可选的 `SONAR_S3_TEST_AWS_PROFILE`。R2 测试读取 `SONAR_S3_TEST_R2_BUCKET` 和 `SONAR_S3_TEST_R2_ENDPOINT`。两者都支持同前缀的 `ACCESS_KEY`、`SECRET_KEY` 和 `SESSION_TOKEN` 环境变量。未指定桶的用例会跳过。
+
 ## 开发与运行
 
 ```bash

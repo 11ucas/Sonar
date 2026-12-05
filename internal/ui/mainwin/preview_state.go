@@ -211,9 +211,9 @@ func (pp *PreviewPane) findTabByPath(hostID provider.HostID, path string) (int, 
 	if pp == nil {
 		return -1, nil
 	}
-	clean := filepath.Clean(path)
+	clean := cleanPathForHost(hostID, path)
 	for i, t := range pp.Tabs {
-		if t.HostID == hostID && filepath.Clean(t.Path) == clean {
+		if t.HostID == hostID && cleanPathForHost(hostID, t.Path) == clean {
 			return i, t
 		}
 	}
@@ -445,11 +445,8 @@ func countDirEntriesFast(ctx context.Context, p provider.FileProvider, hostID pr
 	if p == nil {
 		return 0, false, os.ErrNotExist
 	}
-	sub, listErr := p.ListDir(ctx, dirPath)
-	if listErr != nil {
-		return 0, false, listErr
-	}
-	return len(sub), false, nil
+	sub, next, listErr := listDirectoryPage(ctx, p, dirPath, "")
+	return len(sub), next != "", listErr
 }
 
 func (a *App) formatDirSummary(count int, truncated bool) string {
@@ -472,7 +469,7 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 	pt.MetaLoading = false
 	pt.MetaSkeleton = false
 	pt.HostID = ent.HostID
-	pt.Path = filepath.Clean(ent.Path)
+	pt.Path = cleanPathForHost(ent.HostID, ent.Path)
 	pt.EditMode = false
 	pt.ShowInspector = false
 	pt.ImageZoomWebView = false
@@ -502,7 +499,7 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 		}
 		pt.InspectInfo = FileInspectInfo{
 			Path:      ent.Path,
-			ParentDir: filepath.Dir(ent.Path),
+			ParentDir: dirPathForHost(ent.HostID, ent.Path),
 		}
 		pt.MetaLoading = true
 		if !hadPrev {
@@ -577,7 +574,7 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 	pt.Plan = plan
 	pt.InspectInfo = FileInspectInfo{
 		Path:      ent.Path,
-		ParentDir: filepath.Dir(ent.Path),
+		ParentDir: dirPathForHost(ent.HostID, ent.Path),
 		Ext:       strings.TrimPrefix(strings.ToLower(ent.Ext), "."),
 	}
 	pt.MetaLoading = true
@@ -614,11 +611,12 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 			cancel()
 		}
 		info := a.buildFileInspectInfo(resolvedEnt)
-		metaCtx, metaCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		meta, hasAI, err := a.eng.Store.GetFileAIMeta(metaCtx, string(resolvedEnt.HostID), resolvedEnt.Path)
-		metaCancel()
-		if err != nil {
-			hasAI = false
+		var meta store.AIMeta
+		var hasAI bool
+		if !isS3Host(resolvedEnt.HostID) {
+			metaCtx, metaCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer metaCancel()
+			meta, hasAI, _ = a.eng.Store.GetFileAIMeta(metaCtx, string(resolvedEnt.HostID), resolvedEnt.Path)
 		}
 		var upgradedPlan *preview.Plan
 		if needSniff && resolvedEnt.MimeType != ent.MimeType {
@@ -655,7 +653,7 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 }
 
 func (a *App) loadPreviewTabAIMeta(pt *PreviewTab, ent provider.Entry) {
-	if pt == nil || ent.Path == "" || ent.IsDir {
+	if pt == nil || ent.Path == "" || ent.IsDir || isS3Host(ent.HostID) {
 		if pt != nil {
 			pt.AIMeta = store.AIMeta{}
 			pt.HasAI = false
@@ -674,13 +672,13 @@ func (a *App) loadPreviewTabAIMeta(pt *PreviewTab, ent provider.Entry) {
 
 // refreshAIMetaForPath updates AI metadata on every open preview tab across all directory tabs.
 func (a *App) refreshAIMetaForPath(ent provider.Entry) {
-	clean := filepath.Clean(ent.Path)
+	clean := cleanPathForHost(ent.HostID, ent.Path)
 	for _, dirTab := range a.tabs {
 		if dirTab == nil || dirTab.PreviewRoot == nil {
 			continue
 		}
 		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
-			if pt.HostID == ent.HostID && filepath.Clean(pt.Path) == clean {
+			if pt.HostID == ent.HostID && cleanPathForHost(ent.HostID, pt.Path) == clean {
 				a.loadPreviewTabAIMeta(pt, ent)
 			}
 		})
@@ -1482,7 +1480,7 @@ func (a *App) syncPreviewTabsOnTrash(hostID provider.HostID, trashedPaths []stri
 	}
 	trashed := make(map[string]bool, len(trashedPaths))
 	for _, p := range trashedPaths {
-		trashed[filepath.Clean(p)] = true
+		trashed[cleanPathForHost(hostID, p)] = true
 	}
 	type tabRef struct {
 		dirTab *Tab
@@ -1495,7 +1493,7 @@ func (a *App) syncPreviewTabsOnTrash(hostID provider.HostID, trashedPaths []stri
 			continue
 		}
 		dirTab.PreviewRoot.walkTabs(func(pp *PreviewPane, pt *PreviewTab) {
-			if pt.HostID == hostID && trashed[filepath.Clean(pt.Path)] {
+			if pt.HostID == hostID && trashed[cleanPathForHost(hostID, pt.Path)] {
 				toClose = append(toClose, tabRef{dirTab: dirTab, paneID: pp.ID, tabID: pt.ID})
 			}
 		})

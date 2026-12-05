@@ -2,7 +2,10 @@ package mainwin
 
 import (
 	"context"
+	s3prov "github.com/11ucas/sonar/internal/provider/s3"
+	"net/url"
 	"strings"
+	"time"
 
 	"github.com/11ucas/sonar/internal/provider"
 	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
@@ -22,6 +25,9 @@ func (a *App) openAddHostModal() {
 	a.addHostSSHRoot = ""
 	a.addHostErr = ""
 	a.addHostBusy = false
+	a.s3Config = s3prov.Config{Region: "us-east-1", ConditionalWrites: true}
+	a.s3Credentials = s3prov.Credentials{}
+	a.s3Preset = "aws"
 }
 
 func (a *App) submitAddHost() {
@@ -29,6 +35,10 @@ func (a *App) submitAddHost() {
 		return
 	}
 	a.addHostErr = ""
+	if a.addHostKind == "s3" {
+		a.submitS3Host()
+		return
+	}
 	endpoint := strings.TrimSpace(a.addHostEndpoint)
 	if endpoint == "" {
 		a.addHostErr = a.t("remote.err_endpoint")
@@ -145,11 +155,14 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 			ui.Text(c, a.t("remote.title")).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
 			ui.Spacer(c)
 			ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-				if a.segBtn(c, "add-host-kind", "daemon", a.t("remote.daemon"), a.addHostKind == "daemon").Clicked() {
+				if a.segBtn(c, "add-host-kind", "daemon", a.t("remote.daemon"), a.addHostKind == "daemon").Clicked() && !a.addHostBusy {
 					a.addHostKind = "daemon"
 					a.addHostErr = ""
 				}
-				if a.segBtn(c, "add-host-kind", "ssh", a.t("remote.ssh"), a.addHostKind == "ssh").Clicked() {
+				if a.segBtn(c, "add-host-kind", "s3", "S3", a.addHostKind == "s3").Clicked() && !a.addHostBusy {
+					a.addHostKind, a.addHostErr = "s3", ""
+				}
+				if a.segBtn(c, "add-host-kind", "ssh", a.t("remote.ssh"), a.addHostKind == "ssh").Clicked() && !a.addHostBusy {
 					a.addHostKind = "ssh"
 					a.addHostErr = ""
 				}
@@ -166,6 +179,8 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 					ui.Text(c, a.t("remote.daemon_hint")).
 						FontSize(11).TextColor(p.TextMuted)
 				})
+			} else if a.addHostKind == "s3" {
+				a.viewS3ConnectionFields(c)
 			} else {
 				a.formFieldRow(c, a.t("remote.host_port"), &a.addHostEndpoint, a.t("remote.host_port_ph"))
 				a.formFieldRow(c, a.t("remote.username"), &a.addHostSSHUser, a.t("remote.username_ph"))
@@ -189,11 +204,12 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 			cancelBtn := ui.Box(c).Padding(6, 12).Radius(6).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).Children(func() {
 				ui.Text(c, a.t("dialog.cancel")).FontSize(12.5).TextColor(p.TextSecondary)
 			})
-			if cancelBtn.Clicked() {
+			if cancelBtn.Clicked() && !a.addHostBusy {
+				a.s3Credentials = s3prov.Credentials{}
 				a.addHostOpen = false
 			}
 			ctaLabel := a.t("remote.pair_connect")
-			if a.addHostKind == "ssh" {
+			if a.addHostKind != "daemon" {
 				ctaLabel = a.t("remote.connect_ssh")
 			}
 			if a.addHostBusy {
@@ -219,5 +235,109 @@ func (a *App) formFieldRow(c *ui.Context, label string, val *string, placeholder
 				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
 				Placeholder(placeholder)
 		})
+	})
+}
+
+func (a *App) submitS3Host() {
+	cfg := a.s3Config
+	cfg.Name = strings.TrimSpace(a.addHostName)
+	cfg.Bucket = strings.TrimSpace(cfg.Bucket)
+	cfg.Region = strings.TrimSpace(cfg.Region)
+	cfg.Profile = strings.TrimSpace(cfg.Profile)
+	cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
+	if a.s3Preset != "aws" && cfg.Endpoint == "" {
+		a.addHostErr = a.t("remote.err_endpoint")
+		return
+	}
+	if a.s3Preset == "r2" {
+		endpoint, err := url.Parse(cfg.Endpoint)
+		if err != nil || endpoint.Scheme != "https" || !strings.HasSuffix(strings.ToLower(endpoint.Hostname()), ".r2.cloudflarestorage.com") {
+			a.addHostErr = a.t("s3.r2_endpoint")
+			return
+		}
+	}
+	creds := a.s3Credentials
+	a.addHostBusy = true
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		p, session, err := a.eng.AddS3(ctx, cfg, &creds)
+		finish := func() {
+			a.addHostBusy = false
+			if err != nil {
+				a.addHostErr = err.Error()
+				return
+			}
+			a.s3Credentials = s3prov.Credentials{}
+			a.addHostOpen = false
+			a.SelectDevice(p.HostID(), p.HomeDir())
+			if session {
+				a.statusNote = a.t("s3.session_only")
+			}
+		}
+		if a.win != nil {
+			a.win.Update(finish)
+		} else {
+			finish()
+		}
+	}()
+}
+
+func (a *App) viewS3ConnectionFields(c *ui.Context) {
+	cfg := &a.s3Config
+	ui.Row(c).Gap(5).Children(func() {
+		for _, choice := range []struct{ id, label, region string }{
+			{"aws", "AWS S3", "us-east-1"},
+			{"r2", "Cloudflare R2", "auto"},
+			{"custom", a.t("s3.custom"), "us-east-1"},
+		} {
+			if a.segBtn(c, "s3-preset", choice.id, choice.label, a.s3Preset == choice.id).Clicked() && !a.addHostBusy {
+				a.s3Preset, cfg.Region = choice.id, choice.region
+				cfg.Endpoint = ""
+				cfg.PathStyle = choice.id != "aws"
+				cfg.ConditionalWrites = choice.id != "custom"
+			}
+		}
+	})
+	a.formFieldRow(c, a.t("s3.bucket"), &cfg.Bucket, "my-bucket")
+	a.formFieldRow(c, a.t("s3.prefix"), &cfg.Prefix, "photos/")
+	a.formFieldRow(c, a.t("s3.region"), &cfg.Region, "us-east-1")
+	if a.s3Preset != "aws" {
+		a.formFieldRow(c, "Endpoint", &cfg.Endpoint, "https://…")
+	}
+	ui.Row(c).Gap(5).Children(func() {
+		a.s3Toggle(c, "path-style", a.t("s3.path_style"), &cfg.PathStyle)
+		a.s3Toggle(c, "read-only", a.t("s3.read_only"), &cfg.ReadOnly)
+		if a.s3Preset == "custom" {
+			a.s3Toggle(c, "conditional", a.t("s3.conditional"), &cfg.ConditionalWrites)
+		}
+	})
+	ui.Row(c).Gap(5).Children(func() {
+		if a.segBtn(c, "s3-auth", "profile", "AWS Profile", !cfg.Manual).Clicked() && !a.addHostBusy {
+			cfg.Manual = false
+		}
+		if a.segBtn(c, "s3-auth", "manual", a.t("s3.manual"), cfg.Manual).Clicked() && !a.addHostBusy {
+			cfg.Manual = true
+		}
+	})
+	if cfg.Manual {
+		a.formFieldRow(c, "Access Key", &a.s3Credentials.AccessKey, "")
+		a.s3SecretField(c, "Secret Key", &a.s3Credentials.SecretKey)
+		a.s3SecretField(c, "Session Token", &a.s3Credentials.SessionToken)
+	} else {
+		a.formFieldRow(c, "AWS Profile", &cfg.Profile, "default")
+	}
+}
+
+func (a *App) s3Toggle(c *ui.Context, id, label string, value *bool) {
+	if a.segBtn(c, "s3-options", id, label, *value).Clicked() && !a.addHostBusy {
+		*value = !*value
+	}
+}
+
+func (a *App) s3SecretField(c *ui.Context, label string, value *string) {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+		ui.Text(c, label).Width(104).FontSize(12.5).TextColor(a.palette.TextSecondary)
+		ui.TextInput(c, value).Password().Grow(1).Height(32).Background(a.palette.BgInput)
 	})
 }

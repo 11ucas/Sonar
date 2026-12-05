@@ -1,0 +1,169 @@
+package mainwin
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/provider"
+	s3prov "github.com/11ucas/sonar/internal/provider/s3"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestS3DesktopListsPagesAndExactPrefixes(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("list-type") != "2" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+			w.WriteHeader(404)
+			return
+		}
+		fmt.Fprint(w, "<ListBucketResult>")
+		switch q.Get("prefix") {
+		case "start/":
+			if q.Get("continuation-token") == "root-next" {
+				fmt.Fprint(w, "<Contents><Key>start/later.txt</Key><Size>5</Size></Contents>")
+			} else {
+				fmt.Fprint(w, "<IsTruncated>true</IsTruncated><NextContinuationToken>root-next</NextContinuationToken><CommonPrefixes><Prefix>start/docs/</Prefix></CommonPrefixes><Contents><Key>start/docs</Key><Size>5</Size></Contents>")
+			}
+		case "start/docs/":
+			if q.Get("continuation-token") == "child-next" {
+				fmt.Fprint(w, "<Contents><Key>start/docs/later-child</Key><Size>5</Size></Contents>")
+			} else {
+				fmt.Fprint(w, "<IsTruncated>true</IsTruncated><NextContinuationToken>child-next</NextContinuationToken><CommonPrefixes><Prefix>start/docs/./</Prefix></CommonPrefixes>")
+			}
+		default:
+			t.Errorf("unexpected prefix %q", q.Get("prefix"))
+		}
+		fmt.Fprint(w, "</ListBucketResult>")
+	}))
+	defer server.Close()
+	cfg := config.Default()
+	cfg.Language = "en"
+	cfg.IndexRoots = []string{t.TempDir()}
+	e, err := engine.New(cfg, engine.Options{DBPath: ":memory:", IdentityDir: t.TempDir(), DisableWatcher: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	p, err := s3prov.New(t.Context(), s3prov.Config{
+		ID: "s3-ui", Bucket: "test-bucket", Prefix: "start/", Region: "auto", PathStyle: true, Manual: true, ReadOnly: true,
+		Endpoint: server.URL,
+	}, &s3prov.Credentials{AccessKey: "test", SecretKey: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Registry.Register(p)
+	a := NewAppForHost(e, p.HostID(), "/")
+	defer a.Close()
+	a.setPreviewOpen(false)
+	a.dirLoadAsyncFn = func(fn func()) { fn() }
+	a.treeLoadAsyncFn = func(fn func()) { fn() }
+	tab := a.curTab()
+	if len(tab.Entries) != 2 || tab.s3Next != "root-next" {
+		t.Fatalf("unexpected root page %#v, %q", tab.Entries, tab.s3Next)
+	}
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Frame()
+	if !tt.HasText("Read only") || !tt.HasText("Load more") || tt.HasText("Upload files") {
+		t.Fatal("read-only S3 controls are incorrect")
+	}
+	a.loadMoreS3(tab)
+	if len(tab.Entries) != 3 || tab.s3Next != "" {
+		t.Fatalf("unexpected final root page %#v, %q", tab.Entries, tab.s3Next)
+	}
+	a.SetViewMode(ViewTree)
+	dir, _ := s3prov.Child("/", "docs", true)
+	a.toggleTreeDir(tab, dir)
+	if tab.s3TreeNext[dir] != "child-next" {
+		t.Fatalf("missing child page token, rows: %#v", tab.TreeRows)
+	}
+	a.fetchTreeDirPage(tab, dir, tab.s3TreeNext[dir])
+	if entries := tab.TreeChildren[dir]; len(entries) != 2 || entries[0].Name != "." || tab.s3TreeNext[dir] != "" {
+		t.Fatalf("unexpected child page %#v", entries)
+	}
+}
+
+func TestS3DownloadPublishesOnlyCompleteFiles(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "4")
+		if r.URL.Path == "/test-bucket/truncated" {
+			io.WriteString(w, "bad")
+			return
+		}
+		io.WriteString(w, "good")
+	}))
+	defer server.Close()
+	p, err := s3prov.New(t.Context(), s3prov.Config{
+		ID: "s3-ui", Bucket: "test-bucket", Region: "auto", PathStyle: true, Manual: true, Endpoint: server.URL,
+	}, &s3prov.Credentials{AccessKey: "test", SecretKey: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "download.txt")
+	bad, _ := s3prov.Child("/", "truncated", false)
+	ok, _ := s3prov.Child("/", "good", false)
+	progress := func(string) {}
+	if err := downloadS3File(t.Context(), p, bad, dest, false, progress); err == nil {
+		t.Fatal("expected truncated stream error")
+	}
+	if names, err := os.ReadDir(dir); err != nil || len(names) != 0 {
+		t.Fatalf("partial download left a file: %v, %v", names, err)
+	}
+	if err := downloadS3File(t.Context(), p, ok, dest, false, progress); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(dest); err != nil || string(data) != "good" {
+		t.Fatalf("data=%q err=%v", data, err)
+	}
+	if err := downloadS3File(t.Context(), p, ok, dest, false, progress); err == nil {
+		t.Fatal("existing file replaced without permission")
+	}
+}
+
+func TestS3DeleteBatchRetriesOnlyFailedObjects(t *testing.T) {
+	var goodRequests, deniedRequests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/test-bucket/good":
+			goodRequests.Add(1)
+		case "/test-bucket/denied":
+			if deniedRequests.Add(1) == 1 {
+				w.WriteHeader(403)
+				fmt.Fprint(w, "<Error><Code>AccessDenied</Code></Error>")
+				return
+			}
+		default:
+			t.Errorf("unexpected deletion %s", r.URL)
+		}
+		w.WriteHeader(204)
+	}))
+	defer server.Close()
+	p, err := s3prov.New(t.Context(), s3prov.Config{
+		ID: "s3-ui", Bucket: "test-bucket", Region: "auto", PathStyle: true, Manual: true, Endpoint: server.URL,
+	}, &s3prov.Credentials{AccessKey: "test", SecretKey: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	good, _ := s3prov.Child("/", "good", false)
+	denied, _ := s3prov.Child("/", "denied", false)
+	entries := []provider.Entry{{Path: good}, {Path: denied}}
+	progress := func(string) {}
+	deleted, failed, detail, err := deleteS3Entries(t.Context(), p, entries, progress)
+	if err != nil || len(deleted) != 1 || deleted[0] != good || len(failed) != 1 || failed[0].Path != denied || !strings.Contains(strings.Join(detail, ""), "AccessDenied") {
+		t.Fatalf("deleted=%v, failed=%v, detail=%v, err=%v", deleted, failed, detail, err)
+	}
+	deleted, failed, detail, err = deleteS3Entries(t.Context(), p, failed, progress)
+	if err != nil || len(deleted) != 1 || deleted[0] != denied || len(failed) != 0 || len(detail) != 0 || goodRequests.Load() != 1 || deniedRequests.Load() != 2 {
+		t.Fatalf("retry did not isolate the failure: deleted=%v, failed=%v, detail=%v, err=%v", deleted, failed, detail, err)
+	}
+}

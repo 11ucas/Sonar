@@ -3,7 +3,6 @@ package mainwin
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/11ucas/sonar/internal/provider"
@@ -27,7 +26,7 @@ func (a *App) buildFileInspectInfo(ent provider.Entry) FileInspectInfo {
 	}
 	fi := FileInspectInfo{
 		Path:      ent.Path,
-		ParentDir: filepath.Dir(ent.Path),
+		ParentDir: dirPathForHost(ent.HostID, ent.Path),
 		Ext:       strings.TrimPrefix(strings.ToLower(ent.Ext), "."),
 	}
 	if ent.HostID == provider.LocalHostID {
@@ -100,7 +99,9 @@ func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
 			if pt.InspectGeneralOpen {
 				ui.Column(c).FillWidth().Gap(7).Children(func() {
 					dispParent := pt.InspectInfo.ParentDir
-					if a.homeDir != "" && strings.HasPrefix(dispParent, a.homeDir) {
+					if isS3Host(ent.HostID) {
+						dispParent = a.compactDisplayPath(ent.HostID, dispParent)
+					} else if a.homeDir != "" && strings.HasPrefix(dispParent, a.homeDir) {
 						dispParent = "~" + dispParent[len(a.homeDir):]
 					}
 					a.inspectorKV(c, a.t("inspector.path"), dispParent)
@@ -201,9 +202,11 @@ func (a *App) viewNativeFileInspector(c *ui.Context, pt *PreviewTab) {
 				ui.Column(c).FillWidth().Gap(7).Children(func() {
 					dispParent := pt.InspectInfo.ParentDir
 					if dispParent == "" && ent.Path != "" {
-						dispParent = filepath.Dir(ent.Path)
+						dispParent = dirPathForHost(ent.HostID, ent.Path)
 					}
-					if a.homeDir != "" && strings.HasPrefix(dispParent, a.homeDir) {
+					if isS3Host(ent.HostID) {
+						dispParent = a.compactDisplayPath(ent.HostID, dispParent)
+					} else if a.homeDir != "" && strings.HasPrefix(dispParent, a.homeDir) {
 						dispParent = "~" + dispParent[len(a.homeDir):]
 					}
 					a.inspectorKV(c, a.t("inspector.path"), dispParent)

@@ -412,11 +412,12 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 				theme,
 				url.QueryEscape(lang),
 			)
+			p, _ := m.reg.Get(entry.HostID)
 			return Plan{
 				Kind:       KindWebView,
 				PluginID:   lp.manifest.ID,
 				PluginName: lp.manifest.Name,
-				Editable:   lp.manifest.Capabilities.Editable && lp.manifest.HasPermission("fs:write-current"),
+				Editable:   lp.manifest.Capabilities.Editable && lp.manifest.HasPermission("fs:write-current") && (p == nil || p.Kind() != "s3"),
 				Token:      fileToken,
 				URL:        u,
 				Entry:      entry,
@@ -705,6 +706,7 @@ func (m *Manager) handleFileStream(w http.ResponseWriter, r *http.Request) {
 	var rng provider.ReadRange
 	rangeHdr := r.Header.Get("Range")
 	hasRange := false
+	hasEnd := false
 	var start, end int64
 	if strings.HasPrefix(rangeHdr, "bytes=") {
 		spec := strings.TrimPrefix(rangeHdr, "bytes=")
@@ -717,6 +719,7 @@ func (m *Manager) handleFileStream(w http.ResponseWriter, r *http.Request) {
 				if parts[1] != "" {
 					if e, err := strconv.ParseInt(parts[1], 10, 64); err == nil && e >= start {
 						end = e
+						hasEnd = true
 						rng.Length = end - start + 1
 					}
 				}
@@ -744,13 +747,13 @@ func (m *Manager) handleFileStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("X-Sonar-Total-Size", strconv.FormatInt(totalSize, 10))
 
-	if hasRange && totalSize > 0 {
+	if hasRange && totalSize >= 0 {
 		if start >= totalSize {
 			w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", totalSize))
 			http.Error(w, "range not satisfiable", http.StatusRequestedRangeNotSatisfiable)
 			return
 		}
-		if end == 0 || end >= totalSize {
+		if !hasEnd || end >= totalSize {
 			end = totalSize - 1
 		}
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, totalSize))
@@ -841,6 +844,11 @@ func (m *Manager) handleFileSave(w http.ResponseWriter, r *http.Request) {
 	p, ok := m.reg.Get(active.HostID)
 	if !ok {
 		http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
+	if p.Kind() == "s3" {
+		http.Error(w, "S3 preview is read-only", http.StatusForbidden)
 		return
 	}
 

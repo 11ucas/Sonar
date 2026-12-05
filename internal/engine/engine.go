@@ -19,6 +19,7 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/local"
 	"github.com/11ucas/sonar/internal/provider/remote"
+	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/store"
@@ -232,6 +233,8 @@ func (e *Engine) loadSavedRemoteHosts(ctx context.Context) {
 	}
 	for _, h := range hosts {
 		switch h.Kind {
+		case "s3":
+			e.restoreS3(ctx, h)
 		case "daemon":
 			var dc remote.DaemonConfig
 			if err := json.Unmarshal([]byte(h.ConfigJSON), &dc); err == nil && dc.Endpoint != "" {
@@ -337,11 +340,16 @@ func (e *Engine) RemoveHost(ctx context.Context, hostID provider.HostID) error {
 		if sp, ok := p.(*sshprov.Provider); ok {
 			_ = sp.Close()
 		}
+		if sp, ok := p.(*s3prov.Provider); ok && sp.HasStoredCredentials() {
+			if err := deleteS3Credential(string(hostID)); err != nil {
+				return err
+			}
+		}
 	}
-	e.Registry.Unregister(hostID)
 	if err := e.Store.DeleteHost(ctx, string(hostID)); err != nil {
 		return err
 	}
+	e.Registry.Unregister(hostID)
 	_ = e.Search.Reload(ctx)
 	return nil
 }

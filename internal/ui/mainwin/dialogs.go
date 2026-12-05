@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/11ucas/sonar/internal/provider"
+	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -13,6 +14,9 @@ import (
 )
 
 func (a *App) openRenameDialog(t *Tab, ent provider.Entry) {
+	if isS3Host(ent.HostID) {
+		return
+	}
 	a.markWindowInteracted()
 	a.dialogKind = DialogRename
 	a.dialogTarget = t
@@ -35,6 +39,10 @@ func (a *App) openNewFolderDialogInDir(t *Tab, targetDir string) {
 	}
 	if targetDir == "" {
 		targetDir = t.Dir
+	}
+	if p, ok := a.s3Provider(t.HostID); ok && !p.ConditionalWrites() {
+		a.statusNote = a.t("s3.write_unavailable")
+		return
 	}
 	a.markWindowInteracted()
 	a.dialogKind = DialogNewFolder
@@ -60,6 +68,10 @@ func (a *App) openNewFileDialogInDir(t *Tab, targetDir string) {
 	if targetDir == "" {
 		targetDir = t.Dir
 	}
+	if p, ok := a.s3Provider(t.HostID); ok && !p.Capabilities().Writable {
+		a.statusNote = a.t("s3.write_unavailable")
+		return
+	}
 	a.markWindowInteracted()
 	a.dialogKind = DialogNewFile
 	a.dialogTarget = t
@@ -84,6 +96,23 @@ func (a *App) submitDialog() {
 	targetDir := a.dialogDir
 	if targetDir == "" {
 		targetDir = t.Dir
+	}
+	if p, ok := a.s3Provider(t.HostID); ok {
+		if a.s3Task != nil {
+			a.dialogErr = a.t("s3.busy")
+			return
+		}
+		folder := a.dialogKind == DialogNewFolder
+		target, err := s3prov.Child(targetDir, name, folder)
+		if err != nil {
+			a.dialogErr = err.Error()
+			return
+		}
+		a.dialogOpen = false
+		a.dialogKind = DialogNone
+		a.dialogDir = ""
+		a.startS3Create(p, target, folder)
+		return
 	}
 	ctx := context.Background()
 	var err error
@@ -199,6 +228,10 @@ func (a *App) viewActionDialog(c *ui.Context) {
 }
 
 func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provider.Entry) {
+	if p, ok := a.s3Provider(ent.HostID); ok {
+		a.buildS3EntryMenu(c, m, t, p, ent)
+		return
+	}
 	selCount := len(a.selectedEntries(t))
 	multi := selCount > 1
 
@@ -344,6 +377,10 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 }
 
 func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
+	if p, ok := a.s3Provider(t.HostID); ok {
+		a.buildS3DirMenu(m, t, p, t.Dir)
+		return
+	}
 	if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Disabled(t.CategoryID != "").Chosen() {
 		a.openNewFolderDialog(t)
 	}

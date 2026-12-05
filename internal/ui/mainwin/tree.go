@@ -19,6 +19,7 @@ const (
 	TreeRowEntry TreeRowKind = iota
 	TreeRowLoading
 	TreeRowError
+	TreeRowMore
 )
 
 // TreeRow is a single flattened visual row rendered by the virtual list in Tree Mode.
@@ -67,6 +68,11 @@ func (t *Tab) resetTreeState() {
 		return
 	}
 	t.TreeGen++
+	t.s3TreeNext = nil
+	for _, cancel := range t.s3TreeCancel {
+		cancel()
+	}
+	t.s3TreeCancel = nil
 	t.TreeExpanded = nil
 	t.TreeChildren = nil
 	t.TreeLoading = nil
@@ -447,6 +453,10 @@ func (a *App) rebuildTreeRows(t *Tab) {
 			anyMatch = true
 		}
 
+		if t.s3TreeNext[parentClean] != "" {
+			rows = append(rows, TreeRow{Kind: TreeRowMore, ParentPath: parentClean, Depth: depth})
+			anyMatch = true
+		}
 		return rows, anyMatch
 	}
 
@@ -522,7 +532,7 @@ func (a *App) selectPathInTab(t *Tab, targetPath string) bool {
 	}
 	if a.effectiveViewMode(t) == ViewTree {
 		for i, r := range t.TreeRows {
-			if r.Kind == TreeRowEntry && (r.Entry.Path == targetPath || r.Entry.Name == filepath.Base(targetPath)) {
+			if r.Kind == TreeRowEntry && (r.Entry.Path == targetPath || (!isS3Host(t.HostID) && r.Entry.Name == filepath.Base(targetPath))) {
 				t.SelectedIdx = i
 				t.AnchorIdx = i
 				t.TreeState.ScrollIntoView(i)
@@ -532,7 +542,7 @@ func (a *App) selectPathInTab(t *Tab, targetPath string) bool {
 		return false
 	}
 	for i, e := range t.Filtered {
-		if e.Path == targetPath || e.Name == filepath.Base(targetPath) {
+		if e.Path == targetPath || (!isS3Host(t.HostID) && e.Name == filepath.Base(targetPath)) {
 			t.SelectedIdx = i
 			t.AnchorIdx = i
 			t.ListState.ScrollIntoView(i)
@@ -632,7 +642,11 @@ func (a *App) collapseAllTreeDirs(t *Tab) {
 }
 
 func (a *App) fetchTreeDir(t *Tab, clean string) {
-	if t == nil {
+	a.fetchTreeDirPage(t, clean, "")
+}
+
+func (a *App) fetchTreeDirPage(t *Tab, clean, token string) {
+	if t == nil || t.TreeLoading[clean] {
 		return
 	}
 	t.ensureTreeMaps()
@@ -648,17 +662,37 @@ func (a *App) fetchTreeDir(t *Tab, clean string) {
 
 	gen := t.TreeGen
 	hostID := t.HostID
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	if isS3Host(hostID) {
+		if t.s3TreeCancel == nil {
+			t.s3TreeCancel = make(map[string]context.CancelFunc)
+		}
+		t.s3TreeCancel[clean] = cancel
+	}
 
-	applyResult := func(entries []provider.Entry, err error) {
+	applyResult := func(entries []provider.Entry, next string, err error) {
 		if t.TreeGen != gen || t.HostID != hostID {
 			return
 		}
+		delete(t.s3TreeCancel, clean)
 		delete(t.TreeLoading, clean)
 		if err != nil {
 			t.TreeErrors[clean] = err.Error()
 		} else {
 			delete(t.TreeErrors, clean)
-			t.TreeChildren[clean] = entries
+			if token == "" {
+				t.TreeChildren[clean] = entries
+			} else {
+				t.TreeChildren[clean] = appendNewEntries(t.TreeChildren[clean], entries)
+			}
+			if next != "" {
+				if t.s3TreeNext == nil {
+					t.s3TreeNext = make(map[string]string)
+				}
+				t.s3TreeNext[clean] = next
+			} else {
+				delete(t.s3TreeNext, clean)
+			}
 		}
 		a.rebuildTreeRows(t)
 		a.syncActiveDirWatches()
@@ -669,30 +703,29 @@ func (a *App) fetchTreeDir(t *Tab, clean string) {
 
 	if a.treeLoadAsyncFn != nil {
 		a.treeLoadAsyncFn(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			entries, err := p.ListDir(ctx, clean)
-			applyResult(entries, err)
+			entries, next, err := listDirectoryPage(ctx, p, clean, token)
+			applyResult(entries, next, err)
 		})
 		return
 	}
 
 	if a.win != nil {
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			entries, err := p.ListDir(ctx, clean)
+			entries, next, err := listDirectoryPage(ctx, p, clean, token)
 			if a.win != nil {
 				a.win.Update(func() {
-					applyResult(entries, err)
+					applyResult(entries, next, err)
 				})
 			}
 		}()
 		return
 	}
 
-	entries, err := p.ListDir(context.Background(), clean)
-	applyResult(entries, err)
+	defer cancel()
+	entries, next, err := listDirectoryPage(ctx, p, clean, token)
+	applyResult(entries, next, err)
 }
 
 // refreshExpandedTreeDirs reloads expanded subdirectories (all of them if onlyDirs == nil,

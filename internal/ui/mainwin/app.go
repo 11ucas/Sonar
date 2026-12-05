@@ -17,6 +17,7 @@ import (
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/provider"
+	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/store"
@@ -73,6 +74,10 @@ type Tab struct {
 	HostID                provider.HostID
 	Dir                   string
 	DirGen                uint64
+	s3Next                string
+	s3LoadingMore         bool
+	s3TreeNext            map[string]string
+	s3TreeCancel          map[string]context.CancelFunc
 	DirLoading            bool
 	DirSkeleton           bool
 	dirCancel             context.CancelFunc
@@ -149,6 +154,9 @@ func (t *Tab) clearSelection() {
 func (t *Tab) Title() string {
 	if t.CategoryID != "" {
 		return t.CategoryLbl
+	}
+	if isS3Host(t.HostID) {
+		return s3prov.DisplayPath(t.Dir)
 	}
 	base := filepath.Base(t.Dir)
 	if base == "" || base == "." {
@@ -238,6 +246,11 @@ type App struct {
 	aiNeverUploadCSV   string
 	aiSavedSnapshot    config.AIConfig
 	aiSavedNeverUpload string
+
+	s3Config      s3prov.Config
+	s3Credentials s3prov.Credentials
+	s3Preset      string
+	s3Task        *s3Task
 
 	// v0.3 Add Remote Host modal state
 	addHostOpen     bool
@@ -335,7 +348,7 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 			startDir = "/"
 		}
 	}
-	startDir = filepath.Clean(startDir)
+	startDir = cleanPathForHost(hostID, startDir)
 
 	themeMode := config.NormalizeThemeMode(eng.Config.Theme)
 	p := theme.Resolve(themeMode, true)
@@ -663,7 +676,7 @@ func (a *App) hostDisplayName(h provider.HostInfo) string {
 
 func (a *App) hostHomeDir(hostID provider.HostID) string {
 	if p, ok := a.eng.Registry.Get(hostID); ok && p.HomeDir() != "" {
-		return filepath.Clean(p.HomeDir())
+		return cleanPathForHost(hostID, p.HomeDir())
 	}
 	if hostID == provider.LocalHostID && a.homeDir != "" {
 		return filepath.Clean(a.homeDir)
@@ -699,7 +712,7 @@ func (a *App) IsCleanInitialState() bool {
 	if t.HostID != a.initialHostID {
 		return false
 	}
-	return filepath.Clean(t.Dir) == a.initialDir
+	return cleanPathForHost(t.HostID, t.Dir) == a.initialDir
 }
 
 // DeviceSwitchMode returns the active normalized device switching policy.
@@ -735,7 +748,7 @@ func (a *App) SelectDevice(hostID provider.HostID, targetDir string) {
 	if targetDir == "" {
 		targetDir = a.hostHomeDir(hostID)
 	}
-	targetDir = filepath.Clean(targetDir)
+	targetDir = cleanPathForHost(hostID, targetDir)
 
 	t := a.curTab()
 	if t != nil && t.HostID == hostID && t.CategoryID == "" {
@@ -972,9 +985,10 @@ func (a *App) startDeferredInit() {
 		favs := resolveFavorites(home, favSnap)
 		var entries []provider.Entry
 		var listErr error
+		var next string
 		if p, ok := a.eng.Registry.Get(hostID); ok {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			entries, listErr = p.ListDir(ctx, dir)
+			entries, next, listErr = listDirectoryPage(ctx, p, dir, "")
 			cancel()
 		} else {
 			listErr = fmt.Errorf("%s", a.t("note.host_unavailable"))
@@ -1006,7 +1020,8 @@ func (a *App) startDeferredInit() {
 			}
 			first.ErrMsg = ""
 			first.Entries = entries
-			first.IsGitRepo = hasGitMarker(entries)
+			first.s3Next = next
+			first.IsGitRepo = !isS3Host(hostID) && hasGitMarker(entries)
 			a.applyAutoViewMode(first)
 			a.applyFilterAndSort(first)
 			a.syncActiveDirWatches()
@@ -1064,6 +1079,9 @@ func (a *App) ShowWindow() {
 
 // Close releases background UI resources such as the active-directory watcher.
 func (a *App) Close() {
+	if a.s3Task != nil {
+		a.s3Task.cancel()
+	}
 	if a.unsubIndexSync != nil {
 		a.unsubIndexSync()
 		a.unsubIndexSync = nil
@@ -1077,6 +1095,7 @@ func (a *App) Close() {
 		if tab != nil {
 			tab.resetDirLoading()
 			tab.resetCategoryLoading()
+			tab.resetTreeState()
 		}
 	}
 	if a.unsubPreviewSaved != nil {
@@ -1185,6 +1204,10 @@ func (a *App) refreshTabPreserveSelection(t *Tab) {
 	if t == nil {
 		return
 	}
+	if isS3Host(t.HostID) && t.CategoryID == "" && a.win != nil {
+		a.loadDirAsync(t, t.HostID, t.Dir, "")
+		return
+	}
 	wasLoading := t.DirLoading
 	var prevPath string
 	if !wasLoading {
@@ -1218,6 +1241,9 @@ func (a *App) activeCategoryHostID() string {
 func (a *App) compactDisplayPath(hostID provider.HostID, fullPath string) string {
 	if fullPath == "" {
 		return ""
+	}
+	if isS3Host(hostID) {
+		return s3prov.DisplayPath(fullPath)
 	}
 	clean := cleanPathForHost(hostID, fullPath)
 	home := a.hostHomeDir(hostID)
@@ -1318,6 +1344,8 @@ func (t *Tab) resetDirLoading() {
 		return
 	}
 	t.DirGen++
+	t.s3Next = ""
+	t.s3LoadingMore = false
 	if t.dirCancel != nil {
 		t.dirCancel()
 		t.dirCancel = nil
@@ -1625,7 +1653,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		}
 		return
 	}
-	entries, err := p.ListDir(ctx, t.Dir)
+	entries, next, err := listDirectoryPage(ctx, p, t.Dir, "")
 	if err != nil {
 		t.ErrMsg = err.Error()
 		t.Entries = nil
@@ -1638,7 +1666,8 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		return
 	}
 	t.Entries = entries
-	t.IsGitRepo = hasGitMarker(entries)
+	t.s3Next = next
+	t.IsGitRepo = !isS3Host(t.HostID) && hasGitMarker(entries)
 	if resetView {
 		a.applyAutoViewMode(t)
 	}
@@ -1698,8 +1727,8 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.dirCancel = cancel
 
-	applyResult := func(entries []provider.Entry, listErr error) {
-		cancel()
+	applyResult := func(entries []provider.Entry, next string, listErr error) {
+		defer cancel()
 		if t.DirGen != gen || t.HostID != hostID || t.Dir != dir || t.CategoryID != "" {
 			return
 		}
@@ -1733,13 +1762,16 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 
 		t.ErrMsg = ""
 		t.Entries = entries
-		t.IsGitRepo = hasGitMarker(entries)
+		t.s3Next = next
+		t.IsGitRepo = !isS3Host(t.HostID) && hasGitMarker(entries)
 		a.applyAutoViewMode(t)
 		a.applyFilterAndSort(t)
 		if selectFile != "" {
 			a.selectPathInTab(t, selectFile)
 		}
-		a.eng.Search.RecordVisitAsync(hostID, t.Dir)
+		if !isS3Host(hostID) {
+			a.eng.Search.RecordVisitAsync(hostID, t.Dir)
+		}
 		a.syncActiveDirWatches()
 		if t == a.curTab() {
 			a.syncPreview()
@@ -1748,17 +1780,17 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 
 	if a.dirLoadAsyncFn != nil {
 		a.dirLoadAsyncFn(func() {
-			entries, err := p.ListDir(ctx, dir)
-			applyResult(entries, err)
+			entries, next, err := listDirectoryPage(ctx, p, dir, "")
+			applyResult(entries, next, err)
 		})
 		return
 	}
 
 	go func() {
-		entries, err := p.ListDir(ctx, dir)
+		entries, next, err := listDirectoryPage(ctx, p, dir, "")
 		if a.win != nil {
 			a.win.Update(func() {
-				applyResult(entries, err)
+				applyResult(entries, next, err)
 			})
 		} else {
 			cancel()
@@ -1810,7 +1842,9 @@ func (a *App) toggleSort(field SortField) {
 func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile string) {
 	a.markWindowInteracted()
 	cleanDir := cleanPathForHost(hostID, dir)
-	if t.Dir != "" && (t.Dir != cleanDir || t.HostID != hostID) && t.CategoryID == "" {
+	if t.HostID != hostID && (isS3Host(t.HostID) || isS3Host(hostID)) {
+		t.BackStack, t.ForwardStack = nil, nil
+	} else if t.Dir != "" && (t.Dir != cleanDir || t.HostID != hostID) && t.CategoryID == "" {
 		t.BackStack = append(t.BackStack, t.Dir)
 		if len(t.BackStack) > 40 {
 			t.BackStack = t.BackStack[1:]
@@ -1823,6 +1857,9 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 
 func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, selectFile string) {
 	t.resetCategoryLoading()
+	if isS3Host(t.HostID) || isS3Host(hostID) {
+		t.resetTreeState()
+	}
 	t.HostID = hostID
 	t.Dir = cleanPathForHost(hostID, dir)
 	t.CategoryID = ""
@@ -1841,7 +1878,9 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	if selectFile != "" {
 		a.selectPathInTab(t, selectFile)
 	}
-	a.eng.Search.RecordVisitAsync(hostID, t.Dir)
+	if !isS3Host(hostID) {
+		a.eng.Search.RecordVisitAsync(hostID, t.Dir)
+	}
 	a.syncActiveDirWatches()
 	if t == a.curTab() {
 		a.syncPreview()
@@ -1896,10 +1935,13 @@ func (a *App) startPathEdit(t *Tab) {
 	}
 	a.markWindowInteracted()
 	disp := t.Dir
+	if isS3Host(t.HostID) {
+		disp = s3prov.DisplayPath(t.Dir)
+	}
 	if disp == "" {
 		disp = a.homeDir
 	}
-	if a.homeDir != "" && (disp == a.homeDir || strings.HasPrefix(disp, a.homeDir+string(os.PathSeparator))) {
+	if !isS3Host(t.HostID) && a.homeDir != "" && (disp == a.homeDir || strings.HasPrefix(disp, a.homeDir+string(os.PathSeparator))) {
 		disp = "~" + disp[len(a.homeDir):]
 	}
 	t.PathInput = disp
@@ -1919,6 +1961,11 @@ func (a *App) cancelPathEdit(t *Tab) {
 
 func (a *App) submitPathInput(t *Tab) {
 	if t == nil {
+		return
+	}
+	if p, ok := a.s3Provider(t.HostID); ok {
+		raw := t.PathInput
+		a.submitS3DirectoryPath(t, p, raw)
 		return
 	}
 	raw := strings.TrimSpace(t.PathInput)
@@ -2201,6 +2248,10 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 		a.navigateTo(t, ent.HostID, ent.Path, "")
 		return
 	}
+	if isS3Host(ent.HostID) {
+		a.openFileInNewPreviewTab(ent)
+		return
+	}
 	a.openLocalEntryWithOS(ent)
 }
 
@@ -2217,7 +2268,7 @@ func (a *App) openInNewTab(ent provider.Entry) {
 	dir := ent.Path
 	sel := ""
 	if !ent.IsDir {
-		dir = filepath.Dir(ent.Path)
+		dir = dirPathForHost(ent.HostID, ent.Path)
 		sel = ent.Path
 	}
 	nt := a.newWorkspaceTab(ent.HostID, dir)
@@ -2489,6 +2540,13 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 	if len(payload.Paths) == 0 || dstDir == "" {
 		return
 	}
+	if p, ok := a.s3Provider(dstHost); ok && payload.HostID == provider.LocalHostID {
+		a.startS3Upload(p, dstDir, payload.Paths, "")
+		return
+	}
+	if isS3Host(dstHost) || isS3Host(payload.HostID) {
+		return
+	}
 	a.markWindowInteracted()
 	cleanDst := filepath.Clean(dstDir)
 	ctx := context.Background()
@@ -2537,6 +2595,9 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 
 // handleDropToCategory batch-assigns & locks dragged files to an AI Category in the sidebar.
 func (a *App) handleDropToCategory(payload DragPayload, catID string) {
+	if isS3Host(payload.HostID) {
+		return
+	}
 	if len(payload.Paths) == 0 || catID == "" {
 		return
 	}
@@ -2561,6 +2622,10 @@ func (a *App) handleDropToCategory(payload DragPayload, catID string) {
 // handleExternalOSDrop imports files dropped from the OS (Finder / Desktop) into the active directory.
 func (a *App) handleExternalOSDrop(t *Tab, externalPaths []string) {
 	if t == nil || t.CategoryID != "" || len(externalPaths) == 0 {
+		return
+	}
+	if p, ok := a.s3Provider(t.HostID); ok {
+		a.startS3Upload(p, t.Dir, externalPaths, "")
 		return
 	}
 	a.markWindowInteracted()
@@ -2592,6 +2657,9 @@ func (a *App) handleExternalOSDrop(t *Tab, externalPaths []string) {
 }
 
 func (a *App) copySelectedToClipboard(t *Tab, cut bool) {
+	if t != nil && isS3Host(t.HostID) {
+		return
+	}
 	ents := a.selectedEntries(t)
 	if len(ents) == 0 {
 		return
@@ -2626,6 +2694,9 @@ func (a *App) pasteClipboard(t *Tab) {
 }
 
 func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
+	if t != nil && isS3Host(t.HostID) {
+		return
+	}
 	if a.clipboard == nil || len(a.clipboard.Paths) == 0 || t == nil || t.CategoryID != "" {
 		return
 	}
@@ -2687,6 +2758,10 @@ func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 func (a *App) trashSelected(t *Tab) {
 	ents := a.selectedEntries(t)
 	if len(ents) == 0 {
+		return
+	}
+	if p, ok := a.s3Provider(ents[0].HostID); ok {
+		a.startS3Delete(p, ents)
 		return
 	}
 	a.markWindowInteracted()
@@ -2958,7 +3033,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.shortcut(c, shortcut.ActionCopyPath) {
 		if ent, ok := a.selectedEntry(t); ok {
 			a.markWindowInteracted()
-			c.WriteClipboard(ent.Path)
+			c.WriteClipboard(a.externalEntryPath(ent))
 			a.statusNote = a.t("note.copied_path")
 		}
 		return

@@ -78,6 +78,17 @@ func TestPreviewBridgeSecurityRangeAndEdit(t *testing.T) {
 		t.Fatalf("expected 206 'package', got %d %q", resp.StatusCode, string(part))
 	}
 
+	req.Header.Set("Range", "bytes=0-0")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != http.StatusPartialContent || string(part) != "p" {
+		t.Fatalf("single-byte range: status=%d body=%q err=%v", resp.StatusCode, part, err)
+	}
+
 	// 4. Saving while edit mode is disabled must be blocked (403).
 	saveURL := mgr.BaseURL() + "/api/file/save?nonce=" + mgr.sessionNonce + "&file=" + token
 	resp, err = http.Post(saveURL, "text/plain", strings.NewReader("changed"))

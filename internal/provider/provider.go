@@ -62,11 +62,11 @@ type RemoteSearchHit struct {
 	MatchIndices []int    `json:"matchIndices,omitempty"`
 }
 
-// FileProvider abstracts file operations across local, daemon, and SSH hosts.
+// FileProvider abstracts file operations across local and remote locations.
 type FileProvider interface {
 	HostID() HostID
 	DisplayName() string
-	Kind() string // "local" | "daemon" | "ssh"
+	Kind() string // "local" | "daemon" | "ssh" | "s3"
 	HomeDir() string
 	Online() bool
 	Capabilities() Capabilities
@@ -95,13 +95,13 @@ type SearchProvider interface {
 type HostInfo struct {
 	ID           HostID
 	Name         string
-	Kind         string // "local" | "daemon" | "ssh"
+	Kind         string // "local" | "daemon" | "ssh" | "s3"
 	HomeDir      string
 	Online       bool
 	Capabilities Capabilities
 }
 
-// Registry manages all active FileProviders (local + remote daemons + SSH servers).
+// Registry manages all active FileProviders.
 type Registry struct {
 	mu        sync.RWMutex
 	providers map[HostID]FileProvider
