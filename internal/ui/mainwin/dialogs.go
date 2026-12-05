@@ -235,12 +235,33 @@ func (a *App) viewActionDialog(c *ui.Context) {
 	})
 }
 
-func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provider.Entry) {
+func (a *App) entryContextMenu(c *ui.Context, trigger ui.Element, t *Tab, ent provider.Entry, selected bool) bool {
+	open := false
+	options := a.contextMenuOptions()
+	stylePanel := options.Panel
+	// MyGo styles the panel only while it is drawn, so the highlight follows dismissal.
+	options.Panel = func(panel ui.Element) {
+		open = true
+		stylePanel(panel)
+	}
+	trigger.PopoverMenu(func(m *ui.Menu) {
+		a.markWindowInteracted()
+		entries := []provider.Entry{ent}
+		actionDir := a.targetDirForEntry(t, ent)
+		if selected {
+			entries = a.selectedEntries(t)
+			actionDir = a.targetDirForAction(t, true)
+		}
+		a.buildEntryContextMenu(c, m, t, ent, entries, actionDir)
+	}, options)
+	return open
+}
+
+func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provider.Entry, selEnts []provider.Entry, actionDir string) {
 	if p, ok := a.s3Provider(ent.HostID); ok {
-		a.buildS3EntryMenu(c, m, t, p, ent)
+		a.buildS3EntryMenu(c, m, t, p, ent, selEnts)
 		return
 	}
-	selEnts := a.selectedEntries(t)
 	selCount := len(selEnts)
 	multi := selCount > 1
 
@@ -354,15 +375,15 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		trashLbl = a.tf("menu.trash_n", selCount)
 	}
 	if a.menuShortcut(m.Item(copyLbl), shortcut.ActionCopy).Chosen() {
-		a.copySelectedToClipboard(t, false)
+		a.copyEntriesToClipboard(t, selEnts, false)
 	}
 	if !allProtectedApps {
 		if a.menuShortcut(m.Item(cutLbl), shortcut.ActionCut).Chosen() {
-			a.copySelectedToClipboard(t, true)
+			a.copyEntriesToClipboard(t, selEnts, true)
 		}
 	}
 	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboard == nil || len(a.clipboard.Paths) == 0 || t.CategoryID != "").Chosen() {
-		a.pasteClipboard(t)
+		a.pasteClipboardInDir(t, actionDir)
 	}
 	if len(selEnts) > 0 {
 		selPaths := make([]string, 0, len(selEnts))
@@ -398,7 +419,6 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		}
 	}
 	if t.CategoryID == "" {
-		actionDir := a.targetDirForAction(t, true)
 		if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Chosen() {
 			a.openNewFolderDialogInDir(t, actionDir)
 		}
@@ -415,7 +435,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			for _, cat := range a.cats {
 				catID := cat.ID
 				if sub.Item(a.tr.CategoryName(cat.ID, cat.Name)).Chosen() {
-					for _, e := range a.selectedEntries(t) {
+					for _, e := range selEnts {
 						if !e.IsDir {
 							a.setManualCategory(t, e, catID)
 						}
@@ -454,7 +474,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			m.Separator()
 		}
 		if a.menuShortcut(m.Item(trashLbl), shortcut.ActionTrash).Danger().Chosen() {
-			a.trashSelected(t)
+			a.trashEntries(t, selEnts)
 		}
 	}
 }

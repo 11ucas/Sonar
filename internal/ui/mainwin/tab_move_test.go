@@ -2,6 +2,7 @@ package mainwin
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -219,6 +220,156 @@ func TestMarqueeSelectionAndBlankClickDeselect(t *testing.T) {
 	tt.Frame()
 	if !tab.SelectedSet[filepath.Join(tmp, "alpha_dir")] || !tab.SelectedSet[filepath.Join(tmp, "gamma.txt")] {
 		t.Fatalf("additive marquee: expected alpha_dir + gamma.txt both selected, got %v", tab.SelectedSet)
+	}
+}
+
+func TestMarqueeFromBottomPaddingAfterScrolling(t *testing.T) {
+	for _, view := range []struct {
+		name string
+		mode ViewMode
+	}{
+		{"list", ViewList},
+		{"tree", ViewTree},
+		{"grid", ViewGrid},
+	} {
+		t.Run(view.name, func(t *testing.T) {
+			dir := t.TempDir()
+			const fileCount = 40
+			for i := range fileCount {
+				if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("file-%02d.txt", i)), nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			app, _, _ := newTabMoveTestApp(t, dir, i18n.LangEN)
+			app.SetViewMode(view.mode)
+			tab := app.curTab()
+			handle := &tab.ListState.Handle
+			scrollToEnd := tab.ListState.ScrollToEnd
+			switch view.mode {
+			case ViewTree:
+				handle = &tab.TreeState.Handle
+				scrollToEnd = tab.TreeState.ScrollToEnd
+			case ViewGrid:
+				handle = &tab.GridState.Handle
+				scrollToEnd = func() { tab.GridState.ScrollTo(fileCount-1, ui.End) }
+			}
+			var bounds ui.Rect
+			tt := ui.NewTester(func(c *ui.Context) {
+				app.View(c)
+				bounds = handle.Bounds(c)
+			}, 1280, 600)
+			tt.Frame()
+			scrollToEnd()
+			tt.Frame()
+			last, ok := tt.Find("file-39.txt")
+			if !ok {
+				t.Fatal("last file missing at scroll end")
+			}
+			previous, ok := tt.Find("file-38.txt")
+			if !ok {
+				t.Fatal("second to last file missing at scroll end")
+			}
+
+			x, y := last.X+10, bounds.Y+bounds.H-14
+			dstX, dstY := previous.X+20, previous.Y+previous.H/2
+			tt.Press(x, y)
+			tt.Frame()
+			if !app.marquee.Tracking {
+				t.Fatalf("marquee did not start at (%v, %v) in viewport %v", x, y, bounds)
+			}
+			tt.Move(dstX, dstY)
+			tt.Frame()
+			tt.Release(dstX, dstY)
+			tt.Frame()
+			selected := app.curTab().SelectedSet
+			if !selected[filepath.Join(dir, "file-38.txt")] || !selected[filepath.Join(dir, "file-39.txt")] {
+				t.Fatalf("expected marquee from below the last item to select both files, got %v", selected)
+			}
+		})
+	}
+}
+
+func TestFileContextMenuPreservesSelectionAndPreview(t *testing.T) {
+	for _, view := range []struct {
+		name string
+		mode ViewMode
+	}{
+		{"list", ViewList},
+		{"tree", ViewTree},
+		{"grid", ViewGrid},
+	} {
+		t.Run(view.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, name := range []string{"alpha.txt", "beta.txt", "gamma.txt"} {
+				if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			app, _, _ := newTabMoveTestApp(t, dir, i18n.LangEN)
+			app.SetViewMode(view.mode)
+			app.showPreview = true
+			tab := app.curTab()
+			alphaPath := filepath.Join(dir, "alpha.txt")
+			gammaPath := filepath.Join(dir, "gamma.txt")
+			tab.SelectedIdx, tab.AnchorIdx = 0, 2
+			tab.SelectedSet = map[string]bool{alphaPath: true, gammaPath: true}
+			app.syncPreview()
+
+			tt := ui.NewTester(app.View, 1280, 800)
+			tt.Frame()
+			checkSelection := func() {
+				t.Helper()
+				if tab.SelectedIdx != 0 || tab.AnchorIdx != 2 || len(tab.SelectedSet) != 2 || !tab.SelectedSet[alphaPath] || !tab.SelectedSet[gammaPath] {
+					t.Fatalf("selection changed: index=%d anchor=%d set=%v", tab.SelectedIdx, tab.AnchorIdx, tab.SelectedSet)
+				}
+				if pt := app.activePreviewPane().activeTab(); pt == nil || pt.Path != alphaPath {
+					t.Fatalf("expected alpha.txt to stay in preview, got %+v", pt)
+				}
+			}
+			openMenu := func() {
+				t.Helper()
+				if err := tt.RightClick("beta.txt"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if len(tt.Menu()) == 0 {
+					t.Fatal("file context menu did not open")
+				}
+			}
+			beta, ok := tt.Find("beta.txt")
+			if !ok {
+				t.Fatal("beta.txt missing")
+			}
+			x, y := int(beta.X)-3, int(beta.Y)-3
+			background := tt.Image().RGBAAt(x, y)
+			openMenu()
+			tt.Move(0, 0)
+			tt.Advance(time.Second)
+			checkSelection()
+			if tt.Image().RGBAAt(x, y) == background {
+				t.Fatal("expected the menu target to be highlighted")
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			if len(tt.Menu()) != 0 {
+				t.Fatal("file context menu did not close")
+			}
+			checkSelection()
+			tt.Advance(time.Second)
+			if tt.Image().RGBAAt(x, y) != background {
+				t.Fatal("expected the temporary highlight to disappear")
+			}
+
+			openMenu()
+			if err := tt.ChooseMenuItem(app.t("menu.copy")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if cb := app.clipboard; cb == nil || len(cb.Paths) != 1 || cb.Paths[0] != filepath.Join(dir, "beta.txt") {
+				t.Fatalf("expected Copy to target beta.txt, got %+v", cb)
+			}
+			checkSelection()
+		})
 	}
 }
 

@@ -871,11 +871,18 @@ func (a *App) targetDirForAction(t *Tab, useSelection bool) string {
 	if t == nil {
 		return ""
 	}
-	if !useSelection || a.effectiveViewMode(t) != ViewTree {
+	if !useSelection {
 		return t.Dir
 	}
 	ent, ok := a.selectedEntry(t)
 	if !ok {
+		return t.Dir
+	}
+	return a.targetDirForEntry(t, ent)
+}
+
+func (a *App) targetDirForEntry(t *Tab, ent provider.Entry) string {
+	if a.effectiveViewMode(t) != ViewTree {
 		return t.Dir
 	}
 	if ent.IsDir && !a.isLocalMacApp(ent) {
