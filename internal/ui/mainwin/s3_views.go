@@ -259,7 +259,7 @@ func (a *App) viewS3DirectoryFooter(c *ui.Context, t *Tab) {
 		return
 	}
 	palette := a.palette
-	ui.Row(c.Key("s3-directory-footer")).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
+	ui.Row(c.Key("s3-directory-footer")).FillWidth().PaddingRight(filePaneEdgeInset).AlignItems(ui.Center).Gap(5).Children(func() {
 		if readOnly {
 			ui.Text(c, a.t("s3.read_only")).FontSize(11).TextColor(palette.TextMuted)
 		}

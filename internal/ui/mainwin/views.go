@@ -762,10 +762,21 @@ func (a *App) viewWorkspace(c *ui.Context) {
 	})
 }
 
+// filePaneEdgeInset keeps the path bar and other chrome off the file pane's
+// right edge. The file list itself runs to that edge so its scrollbar sits
+// flush against it.
+const filePaneEdgeInset float32 = 14
+
+// fileTreeScrollbarStyle draws the thumb on the outer edge of its track,
+// with no gap at either end, so the bar meets the pane edge.
+func fileTreeScrollbarStyle() ui.ScrollbarStyle {
+	return ui.ScrollbarStyle{TrackWidth: 6, ThumbWidth: 6, Flush: true}
+}
+
 func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 	p := a.palette
 
-	paneCol := ui.Column(c).Fill().Padding(10, 14, 0, 14).Gap(8)
+	paneCol := ui.Column(c).Fill().Padding(10, 0, 0, filePaneEdgeInset).Gap(8)
 	if t.CategoryID == "" {
 		if _, over := ui.DragOver[DragPayload](paneCol); over {
 			paneCol.Border(1, p.AccentInfo)
@@ -782,7 +793,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 	}
 	paneCol.Children(func() {
 		// Back / Forward + Breadcrumb (click empty area, active segment, or ⌘L to edit path directly) + Quick Actions
-		ui.Row(c).FillWidth().Height(28).AlignItems(ui.Center).Gap(4).Children(func() {
+		ui.Row(c).FillWidth().Height(28).PaddingRight(filePaneEdgeInset).AlignItems(ui.Center).Gap(4).Children(func() {
 			if a.navArrowBtn(c, theme.IconBack, a.t("pane.back"), len(t.BackStack) > 0).Clicked() {
 				a.goBack(t)
 			}
@@ -1057,7 +1068,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 					a.handleRowClick(t, idx, mods)
 				}
 			}
-		}).Grow(1).FillWidth()
+		}).Grow(1).FillWidth().ScrollbarStyle(fileTreeScrollbarStyle())
 		listEl.PopoverMenu(func(m *ui.Menu) {
 			a.buildDirContextMenu(m, t)
 		}, a.contextMenuOptions())
@@ -1224,7 +1235,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 				}
 			}
 		}
-	}).Grow(1).FillWidth()
+	}).Grow(1).FillWidth().ScrollbarStyle(fileTreeScrollbarStyle())
 	listEl.PopoverMenu(func(m *ui.Menu) {
 		a.buildDirContextMenu(m, t)
 	}, a.contextMenuOptions())
@@ -1356,7 +1367,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 				a.handleRowClick(t, idx, mods)
 			}
 		}
-	}).Grow(1).FillWidth().Gap(10).PaddingY(6)
+	}).Grow(1).FillWidth().Gap(10).Padding(6, filePaneEdgeInset, 6, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 	gridEl.PopoverMenu(func(m *ui.Menu) {
 		a.buildDirContextMenu(m, t)
 	}, a.contextMenuOptions())

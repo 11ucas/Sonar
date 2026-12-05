@@ -164,7 +164,7 @@ func (a *App) viewGridSkeleton(c *ui.Context) {
 	p := a.palette
 	titleWidths := []float32{74, 60, 82, 66, 70, 56, 78, 64, 72, 62, 80, 68}
 	subWidths := []float32{44, 38, 48, 40, 46, 36, 42, 44, 38, 46, 40, 42}
-	ui.Row(c).Grow(1).FillWidth().Wrap().Padding(10).Gap(10).AlignItems(ui.Start).Clip().Children(func() {
+	ui.Row(c).Grow(1).FillWidth().Wrap().Padding(10, 10+filePaneEdgeInset, 10, 10).Gap(10).AlignItems(ui.Start).Clip().Children(func() {
 		for i := range titleWidths {
 			tw, sw := titleWidths[i], subWidths[i]
 			ui.Column(c).Width(142).Height(130).Padding(8, 8, 6, 8).Gap(7).

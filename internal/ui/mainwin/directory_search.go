@@ -72,7 +72,7 @@ func (a *App) directoryIconButton(c *ui.Context, key string, icon *ui.SVG, tip s
 
 func (a *App) viewDirectoryFilter(c *ui.Context, t *Tab) {
 	p := a.palette
-	field := ui.Row(c.Key("directory:filter")).FillWidth().Height(34).PaddingX(10).AlignItems(ui.Center).Gap(8).
+	field := ui.Row(c.Key("directory:filter")).FillWidth().Height(34).MarginRight(filePaneEdgeInset).PaddingX(10).AlignItems(ui.Center).Gap(8).
 		Background(p.BgInput).Border(1, p.BorderDefault).Radius(7)
 	field.Children(func() {
 		ui.Icon(c, theme.IconSearch).Size(14, 14).TextColor(p.TextMuted)
