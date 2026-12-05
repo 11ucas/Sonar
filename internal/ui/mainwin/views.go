@@ -762,9 +762,8 @@ func (a *App) viewWorkspace(c *ui.Context) {
 	})
 }
 
-// filePaneEdgeInset keeps the path bar and other chrome off the file pane's
-// right edge. The file list itself runs to that edge so its scrollbar sits
-// flush against it.
+// filePaneEdgeInset keeps file pane content away from the pane edges.
+// Scroll containers extend to the right edge to keep their scrollbars flush.
 const filePaneEdgeInset float32 = 14
 
 // fileTreeScrollbarStyle draws the thumb on the outer edge of its track,
@@ -934,7 +933,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 	showAdded := t.CategoryID == ""
 	// List & Tree view shared clickable sort headers
 	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
-		header := ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
+		header := ui.Row(c).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(10).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
 		if showAdded {
 			header.Gap(8)
@@ -1068,7 +1067,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 					a.handleRowClick(t, idx, mods)
 				}
 			}
-		}).Grow(1).FillWidth().ScrollbarStyle(fileTreeScrollbarStyle())
+		}).Grow(1).FillWidth().PaddingRight(filePaneEdgeInset).ScrollbarStyle(fileTreeScrollbarStyle())
 		listEl.PopoverMenu(func(m *ui.Menu) {
 			a.buildDirContextMenu(m, t)
 		}, a.contextMenuOptions())
@@ -1235,7 +1234,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 				}
 			}
 		}
-	}).Grow(1).FillWidth().ScrollbarStyle(fileTreeScrollbarStyle())
+	}).Grow(1).FillWidth().PaddingRight(filePaneEdgeInset).ScrollbarStyle(fileTreeScrollbarStyle())
 	listEl.PopoverMenu(func(m *ui.Menu) {
 		a.buildDirContextMenu(m, t)
 	}, a.contextMenuOptions())
