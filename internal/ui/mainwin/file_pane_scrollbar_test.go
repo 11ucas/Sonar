@@ -89,6 +89,14 @@ func TestFilePaneContentInsetsAndScrollbar(t *testing.T) {
 						mode, leftGutter, selected, rightRow, rightGutter)
 				}
 
+				headerY := list.Y - 1
+				headerRule := pixelAt(tt, winW, right-inset-2, headerY)
+				headerGutter := pixelAt(tt, winW, right-inset+2, headerY)
+				if headerRule == headerGutter || headerGutter != leftGutter {
+					t.Fatalf("%v: header divider does not end at the row inset: divider %v gutter %v",
+						mode, headerRule, headerGutter)
+				}
+
 				edge := pixelAt(tt, winW, right-2, y)
 				if scenario.overflow && lum(edge) >= lum(rightGutter)-8 {
 					t.Fatalf("%v: scrollbar is not flush on the pane edge: edge %v gutter %v", mode, edge, rightGutter)

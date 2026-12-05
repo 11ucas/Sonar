@@ -933,7 +933,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 	showAdded := t.CategoryID == ""
 	// List & Tree view shared clickable sort headers
 	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
-		header := ui.Row(c).FillWidth().Height(26).MarginRight(filePaneEdgeInset).PaddingX(10).AlignItems(ui.Center).
+		header := ui.Row(c).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(10).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
 		if showAdded {
 			header.Gap(8)
