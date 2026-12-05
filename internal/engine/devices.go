@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/remote"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
@@ -356,11 +357,11 @@ func (e *Engine) UpdateDaemonHost(ctx context.Context, hostID provider.HostID, n
 
 	name = strings.TrimSpace(name)
 	endpoint = strings.TrimSpace(endpoint)
-	if endpoint == "" {
-		return nil, fmt.Errorf("daemon endpoint is required")
-	}
 	if name == "" {
-		name = endpoint
+		name = strings.TrimSpace(current.Name)
+		if name == "" {
+			name = current.Endpoint
+		}
 	}
 	if e.Identity == nil {
 		return nil, fmt.Errorf("daemon identity is unavailable")
@@ -369,6 +370,43 @@ func (e *Engine) UpdateDaemonHost(ctx context.Context, hostID provider.HostID, n
 	next := current
 	next.HostID = string(hostID)
 	next.Name = name
+	if current.IsRelay() {
+		if endpoint != "" && normalizeDaemonEndpoint(endpoint) != normalizeDaemonEndpoint(current.Endpoint) {
+			return nil, fmt.Errorf("Sonar Connect URLs are fixed; remove and re-pair to use a different URL")
+		}
+		token, err := connectivity.LoadClientToken(e.identityDir, string(hostID))
+		if err != nil {
+			return nil, fmt.Errorf("load Sonar Connect credentials: %w", err)
+		}
+		candidate, err := remote.NewDaemonProviderWithToken(next, e.Identity, token.Token)
+		if err != nil {
+			return nil, err
+		}
+		if existing, ok := e.activeProvider(hostID).(*remote.DaemonProvider); ok {
+			candidate.SetOnline(existing.Online())
+		}
+		configJSON, err := json.Marshal(next)
+		if err != nil {
+			return nil, err
+		}
+		if err := e.Store.UpsertHost(ctx, store.HostRecord{
+			ID:          string(hostID),
+			Name:        name,
+			Kind:        "daemon",
+			Endpoint:    next.Endpoint,
+			Fingerprint: next.Fingerprint,
+			LastSeenAt:  record.LastSeenAt,
+			ConfigJSON:  string(configJSON),
+		}); err != nil {
+			return nil, err
+		}
+		e.Registry.Register(candidate)
+		e.notifyHostChange(HostChangeUpdated, hostID)
+		return candidate, nil
+	}
+	if endpoint == "" {
+		return nil, fmt.Errorf("daemon endpoint is required")
+	}
 	next.Endpoint = endpoint
 	connectionChanged := normalizeDaemonEndpoint(current.Endpoint) != normalizeDaemonEndpoint(endpoint)
 	existing, _ := e.activeProvider(hostID).(*remote.DaemonProvider)

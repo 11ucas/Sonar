@@ -16,6 +16,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -130,24 +131,66 @@ func generateSelfSignedEd25519() (certPEM, keyPEM []byte, err error) {
 	return certPEM, keyPEM, nil
 }
 
+// PeerRecord describes one client certificate trusted by a Sonar host.
+type PeerRecord struct {
+	Fingerprint string `json:"fingerprint"`
+	Name        string `json:"name"`
+	PairedAt    int64  `json:"pairedAt,omitempty"`
+	LastSeenAt  int64  `json:"lastSeenAt,omitempty"`
+	TokenHash   string `json:"tokenHash,omitempty"`
+}
+
+// IsRelayPeer reports whether the peer was paired through Sonar Connect.
+func (r PeerRecord) IsRelayPeer() bool {
+	return strings.TrimSpace(r.TokenHash) != ""
+}
+
 // PeerTrustStore tracks paired client certificate fingerprints allowed to access this daemon.
 type PeerTrustStore struct {
 	mu      sync.RWMutex
 	path    string
-	trusted map[string]string // fingerprint -> peer display name
+	trusted map[string]PeerRecord
 }
 
 func NewPeerTrustStore(path string) *PeerTrustStore {
 	pts := &PeerTrustStore{
 		path:    path,
-		trusted: make(map[string]string),
+		trusted: make(map[string]PeerRecord),
 	}
 	if path != "" {
 		if data, err := os.ReadFile(path); err == nil {
-			_ = json.Unmarshal(data, &pts.trusted)
+			pts.load(data)
 		}
 	}
 	return pts
+}
+
+func (p *PeerTrustStore) load(data []byte) {
+	var records map[string]PeerRecord
+	if err := json.Unmarshal(data, &records); err == nil {
+		for fp, record := range records {
+			fp = strings.ToLower(strings.TrimSpace(fp))
+			if fp == "" {
+				continue
+			}
+			record.Fingerprint = fp
+			p.trusted[fp] = record
+		}
+		return
+	}
+
+	// Legacy files stored a fingerprint-to-name object.
+	var legacy map[string]string
+	if err := json.Unmarshal(data, &legacy); err != nil {
+		return
+	}
+	for fp, name := range legacy {
+		fp = strings.ToLower(strings.TrimSpace(fp))
+		if fp == "" {
+			continue
+		}
+		p.trusted[fp] = PeerRecord{Fingerprint: fp, Name: name}
+	}
 }
 
 func (p *PeerTrustStore) IsTrusted(fingerprint string) bool {
@@ -158,8 +201,34 @@ func (p *PeerTrustStore) IsTrusted(fingerprint string) bool {
 }
 
 func (p *PeerTrustStore) Trust(fingerprint, name string) error {
+	now := time.Now().Unix()
+	return p.TrustPeer(PeerRecord{
+		Fingerprint: fingerprint,
+		Name:        name,
+		PairedAt:    now,
+		LastSeenAt:  now,
+	})
+}
+
+func (p *PeerTrustStore) TrustPeer(record PeerRecord) error {
+	fp := strings.ToLower(strings.TrimSpace(record.Fingerprint))
+	if fp == "" {
+		return errors.New("peer fingerprint is required")
+	}
+	record.Fingerprint = fp
+	record.Name = strings.TrimSpace(record.Name)
+	if record.Name == "" {
+		record.Name = "peer-" + fp[:min(8, len(fp))]
+	}
+	if record.PairedAt == 0 {
+		record.PairedAt = time.Now().Unix()
+	}
+	if record.LastSeenAt == 0 {
+		record.LastSeenAt = record.PairedAt
+	}
+
 	p.mu.Lock()
-	p.trusted[strings.ToLower(fingerprint)] = name
+	p.trusted[fp] = record
 	var data []byte
 	var err error
 	if p.path != "" {
@@ -168,6 +237,74 @@ func (p *PeerTrustStore) Trust(fingerprint, name string) error {
 	path := p.path
 	p.mu.Unlock()
 
+	if err != nil || path == "" {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+
+// Peers returns a stable snapshot ordered by pairing time and then name.
+func (p *PeerTrustStore) Peers() []PeerRecord {
+	p.mu.RLock()
+	out := make([]PeerRecord, 0, len(p.trusted))
+	for _, record := range p.trusted {
+		out = append(out, record)
+	}
+	p.mu.RUnlock()
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].PairedAt != out[j].PairedAt {
+			return out[i].PairedAt < out[j].PairedAt
+		}
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].Fingerprint < out[j].Fingerprint
+	})
+	return out
+}
+
+// Peer returns one trusted peer by fingerprint.
+func (p *PeerTrustStore) Peer(fingerprint string) (PeerRecord, bool) {
+	p.mu.RLock()
+	record, ok := p.trusted[strings.ToLower(strings.TrimSpace(fingerprint))]
+	p.mu.RUnlock()
+	return record, ok
+}
+
+// RevokePeer removes a trusted fingerprint and persists the result.
+func (p *PeerTrustStore) RevokePeer(fingerprint string) error {
+	p.mu.Lock()
+	delete(p.trusted, strings.ToLower(strings.TrimSpace(fingerprint)))
+	var data []byte
+	var err error
+	if p.path != "" {
+		data, err = json.MarshalIndent(p.trusted, "", "  ")
+	}
+	path := p.path
+	p.mu.Unlock()
+	if err != nil || path == "" {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+
+// RevokeAll removes every trusted peer.
+func (p *PeerTrustStore) RevokeAll() error {
+	p.mu.Lock()
+	p.trusted = make(map[string]PeerRecord)
+	var data []byte
+	var err error
+	if p.path != "" {
+		data, err = json.MarshalIndent(p.trusted, "", "  ")
+	}
+	path := p.path
+	p.mu.Unlock()
 	if err != nil || path == "" {
 		return err
 	}

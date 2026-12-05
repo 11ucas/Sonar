@@ -8,7 +8,7 @@
 - **本地分层索引 & 模糊路径直达**：纯 Go SQLite（`modernc.org/sqlite` + FTS5）+ 内存路径模糊匹配 + Frecency 访问热度排序，支持 `/`（仅目录）、`#`（分类/标签）、`?`（全文内容）、`@`（远程主机/联邦搜索）前缀语法与全局快捷键呼出。
 - **类 VSCode 插件化多格式预览**：内置代码（支持显式开关轻量编辑与 `mtime` 冲突检测）、Markdown、图片/音视频（滚轮缩放/拖拽平移/旋转/棋盘格 + HTTP Range 流式播放）、PDF、CSV/JSON 表格、Zip/Tar 压缩包目录树 6 个插件，同时支持 `~/.config/sonar/plugins/` 第三方插件与 `config.toml` CLI 适配器。
 - **内容层增量索引 & AI 自动分类（v0.2）**：纯 Go 文本/Markdown/HTML/DOCX/PDF 增量提取写入 FTS5；规则引擎预分类 + 可插拔 OpenAI 兼容模型（默认本地 Ollama，可选云端 API，支持 `Local Only` 与敏感目录 `never_upload_paths` 隐私围栏）；支持右键手动修正并锁定分类、以及杂乱目录「整理方案 Diff 预览 → 确认执行 → `⌘Z` 整批撤销」。
-- **去中心化远程主机互联与移动端核心（v0.3）**：支持无头 mTLS `sonar daemon`（6 位一次性配对码 + Ed25519 证书指纹钉扎）与零部署 `SSH / SFTP` 双接入；支持 `@host` / `@all` 实时跨机联邦搜索、离线元数据快照缓存、跨主机流式传输拷贝，并提供 Android `gomobile` 导出层（`cmd/mobile`）。
+- **去中心化远程主机互联与移动端核心（v0.3）**：支持无头 mTLS `sonar daemon`（6 位一次性配对码 + Ed25519 证书指纹钉扎）、Cloudflare Sonar Connect 一次性 URL/二维码接入与零部署 `SSH / SFTP`；支持 `@host` / `@all` 实时跨机联邦搜索、离线元数据快照缓存、跨主机流式传输拷贝，并提供 Android `gomobile` 导出层（`cmd/mobile`）。
 - **纯 Go 零 CGO 构建**：默认 `CGO_ENABLED=0`，单二进制 18–20 MB 跨平台编译分发。
 
 ## 文档
@@ -20,7 +20,7 @@
 
 打开 **设置 → 设备** 可集中管理本机、已持久化的远程 Daemon、SSH 与 S3 主机，以及仅当前会话有效的 S3 连接。设备页只负责管理，不负责切换；切换设备仍从左上角设备选择器完成。本机行只读，远程行会显示在线状态、类型、位置以及离线、缺少凭据或仅会话状态。
 
-添加与编辑共用同一个弹窗。编辑时会锁定主机类型：Daemon 仅可修改名称与地址，但继续使用原证书指纹验证，连接另一台 Daemon 需移除后重新配对；SSH 可修改连接与 Root 信息，已保存密码不会回显，留空保持并可显式清除；S3 可修改 Bucket、Prefix、区域、端点、认证方式与写入选项，手动凭据留空保持，填写则整体替换。名称修改可离线保存；地址、Root、Bucket、认证方式或凭据发生变化时会先验证连接。
+添加与编辑共用同一个弹窗。新设备通过 **Sonar Connect URL** 接入：粘贴另一台设备生成的一次性邀请 URL，连接成功后自动采用对端设备名，重名时追加短 Host ID。Sonar Connect 设备的中转 URL 固定，只能改名；移除后重新配对才能换主机。旧直连 Daemon 记录仍可加载并编辑地址，但新 UI 不再创建普通 Daemon。SSH 可修改连接与 Root 信息，已保存密码不会回显，留空保持并可显式清除；S3 可修改 Bucket、Prefix、区域、端点、认证方式与写入选项，手动凭据留空保持，填写则整体替换。名称修改可离线保存；地址、Root、Bucket、认证方式或凭据发生变化时会先验证连接。
 
 删除前会显示原生破坏性确认。确认后会清除该主机的离线索引快照与已保存凭据，所有位于该主机的窗口和标签页会回到本机目录；设置页保持打开。此操作不可撤销。
 
@@ -37,6 +37,25 @@ go test -v ./internal/provider/s3 -run '^TestLiveS3$'
 ```
 
 AWS 测试读取 `SONAR_S3_TEST_AWS_BUCKET`、`SONAR_S3_TEST_AWS_REGION` 和可选的 `SONAR_S3_TEST_AWS_PROFILE`。R2 测试读取 `SONAR_S3_TEST_R2_BUCKET` 和 `SONAR_S3_TEST_R2_ENDPOINT`。两者都支持同前缀的 `ACCESS_KEY`、`SECRET_KEY` 和 `SESSION_TOKEN` 环境变量。未指定桶的用例会跳过。
+
+## Sonar Connect 中转
+
+在 **设置 → Sonar Connect** 直接打开开关即可使用内置中转，无需填写地址；如需自建服务，可在高级设置中覆盖中转地址。上线后点击 **添加设备** 会生成 10 分钟有效、单次使用的 URL 与二维码；另一台桌面端在 **添加远程主机 → Sonar Connect** 粘贴该 URL 即可连接。移动端本期尚未实现，但 URL 和 Worker 路由可供之后的 Universal Link / App Link 复用。
+
+CLI 主机使用同一套能力：
+
+```bash
+./bin/sonar daemon --connect
+# 自建中转时覆盖默认地址：
+./bin/sonar daemon --connect --relay https://connect.example.com
+# 主机停止后管理客户端：
+./bin/sonar connect clients list
+./bin/sonar connect clients revoke <fingerprint>|--all
+```
+
+中转 Relay URL 的优先级为 `--relay` > `SONAR_CONNECT_BASE_URL` > `config.toml` 的 `[connect] relay_url` > 内置官方地址。部署口令为 `--host-secret-file` > `SONAR_CONNECT_HOST_SECRET` > 系统钥匙串；仅当中转部署时设置了 `CONNECT_HOST_SECRET` 才需要填写，它不参与端到端文件访问认证。除本地 Wrangler 开发可用的 `http://127.0.0.1:<port>` 外，只接受 HTTPS。
+
+中转服务位于 `connectivity/`，部署、测试、API 与安全说明见 [connectivity/README.md](connectivity/README.md)。
 
 ## 开发与运行
 
@@ -56,6 +75,7 @@ CGO_ENABLED=0 go build -o bin/sonar ./cmd/sonar
 ./bin/sonar classify ~/Documents
 ./bin/sonar organize ~/Downloads
 ./bin/sonar daemon --listen 0.0.0.0:9842 --name linux-nas --pair
+./bin/sonar daemon --connect
 ```
 
 ## 快捷键自定义

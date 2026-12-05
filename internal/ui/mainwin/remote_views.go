@@ -39,6 +39,7 @@ func (a *App) openEditHostModal(hostID provider.HostID) {
 		if state.Daemon != nil {
 			a.addHostName = state.Daemon.Name
 			a.addHostEndpoint = state.Daemon.Endpoint
+			a.addHostIsRelay = state.Daemon.IsRelay()
 		}
 	case "ssh":
 		if state.SSH != nil {
@@ -70,6 +71,7 @@ func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.Hos
 	a.addHostFromSettings = fromSettings
 	a.addHostEditID = editID
 	a.addHostKind = kind
+	a.addHostIsRelay = false
 	a.addHostName = ""
 	a.addHostEndpoint = ""
 	a.addHostCode = ""
@@ -132,21 +134,16 @@ func (a *App) submitAddHost() {
 	}
 
 	if a.addHostKind == "daemon" {
-		code := strings.TrimSpace(a.addHostCode)
-		if code == "" {
-			a.addHostErr = a.t("remote.err_pairing_code")
-			return
-		}
 		a.addHostBusy = true
 		go func() {
-			dp, err := a.eng.PairAndAddDaemon(context.Background(), name, endpoint, code)
+			dp, err := a.eng.AddConnectHost(context.Background(), endpoint)
 			finish := func() {
 				a.addHostBusy = false
 				if err != nil {
 					a.addHostErr = err.Error()
 					return
 				}
-				a.statusNote = a.tf("note.paired_host", dp.DisplayName(), dp.HostID())
+				a.statusNote = a.tf("note.connected_host", dp.DisplayName(), dp.HostID())
 				a.completeHostAdd(dp.HostID(), dp.HomeDir())
 			}
 			if a.win != nil {
@@ -198,7 +195,7 @@ func (a *App) submitEditHost() {
 	switch a.addHostKind {
 	case "daemon":
 		endpoint := strings.TrimSpace(a.addHostEndpoint)
-		if endpoint == "" {
+		if endpoint == "" && !a.addHostIsRelay {
 			a.addHostErr = a.t("remote.err_endpoint")
 			return
 		}
@@ -361,23 +358,41 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 
 		// Body
 		ui.Column(c).FillWidth().Padding(16, 18).Gap(11).Children(func() {
-			a.formFieldRow(c, a.t("remote.display_name"), &a.addHostName, a.t("remote.display_name_ph"))
 			if a.addHostKind == "daemon" {
-				a.formFieldRow(c, a.t("remote.endpoint"), &a.addHostEndpoint, a.t("remote.endpoint_ph"))
-				if a.addHostMode != "edit" {
-					a.formFieldRow(c, a.t("remote.pairing_code"), &a.addHostCode, a.t("remote.pairing_code_ph"))
+				if a.addHostMode == "edit" {
+					a.formFieldRow(c, a.t("remote.display_name"), &a.addHostName, a.t("remote.display_name_ph"))
+				}
+				if a.addHostIsRelay && a.addHostMode == "edit" {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+						ui.Text(c, a.t("remote.connect_url")).FontSize(12.5).TextColor(p.TextSecondary).Width(104)
+						ui.Text(c, a.addHostEndpoint).Font("DejaVu Sans Mono").FontSize(10).
+							TextColor(p.TextMuted).Grow(1).SingleLine().TruncateMiddle()
+					})
+				} else {
+					label := a.t("remote.connect_url")
+					placeholder := a.t("remote.connect_url_ph")
+					if a.addHostMode == "edit" && !a.addHostIsRelay {
+						label = a.t("remote.endpoint")
+						placeholder = a.t("remote.endpoint_ph")
+					}
+					a.formFieldRow(c, label, &a.addHostEndpoint, placeholder)
 				}
 				ui.Box(c).FillWidth().Padding(8, 10).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-					hintKey := "remote.daemon_hint"
+					hintKey := "remote.connect_hint"
 					if a.addHostMode == "edit" {
-						hintKey = "remote.daemon_edit_hint"
+						hintKey = "remote.connect_edit_hint"
+						if !a.addHostIsRelay {
+							hintKey = "remote.daemon_edit_hint"
+						}
 					}
 					ui.Text(c, a.t(hintKey)).
 						FontSize(11).TextColor(p.TextMuted)
 				})
 			} else if a.addHostKind == "s3" {
+				a.formFieldRow(c, a.t("remote.display_name"), &a.addHostName, a.t("remote.display_name_ph"))
 				a.viewS3ConnectionFields(c)
 			} else {
+				a.formFieldRow(c, a.t("remote.display_name"), &a.addHostName, a.t("remote.display_name_ph"))
 				a.formFieldRow(c, a.t("remote.host_port"), &a.addHostEndpoint, a.t("remote.host_port_ph"))
 				a.formFieldRow(c, a.t("remote.username"), &a.addHostSSHUser, a.t("remote.username_ph"))
 				a.formFieldRow(c, a.t("remote.private_key"), &a.addHostSSHKey, a.t("remote.private_key_ph"))
@@ -420,6 +435,8 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 			}
 			ctaLabel := a.t("remote.pair_connect")
 			switch a.addHostKind {
+			case "daemon":
+				ctaLabel = a.t("remote.connect")
 			case "ssh":
 				ctaLabel = a.t("remote.connect_ssh")
 			case "s3":

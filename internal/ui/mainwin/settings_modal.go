@@ -20,6 +20,7 @@ const (
 	SettingsTabGeneral    = "general"
 	SettingsTabAppearance = "appearance"
 	SettingsTabDevices    = "devices"
+	SettingsTabConnect    = "connect"
 	SettingsTabShortcuts  = "shortcuts"
 	SettingsTabAI         = "ai"
 	SettingsTabAbout      = "about"
@@ -27,7 +28,7 @@ const (
 
 func normalizeSettingsTab(tab string) string {
 	switch tab {
-	case SettingsTabAppearance, SettingsTabDevices, SettingsTabShortcuts, SettingsTabAI, SettingsTabAbout, SettingsTabGeneral:
+	case SettingsTabAppearance, SettingsTabDevices, SettingsTabConnect, SettingsTabShortcuts, SettingsTabAI, SettingsTabAbout, SettingsTabGeneral:
 		return tab
 	default:
 		return SettingsTabGeneral
@@ -53,6 +54,10 @@ func (a *App) OpenSettingsModal(tab string) {
 	a.settingsOpen = true
 	if a.settingsTab == SettingsTabDevices {
 		a.refreshSettingsDevices()
+	}
+	if a.settingsTab == SettingsTabConnect {
+		a.loadConnectDrafts()
+		a.refreshSettingsConnect()
 	}
 }
 
@@ -151,6 +156,7 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				{SettingsTabGeneral, a.t("settings.cat_general"), theme.IconSliders, false},
 				{SettingsTabAppearance, a.t("settings.cat_appearance"), theme.IconPalette, false},
 				{SettingsTabDevices, a.t("settings.cat_devices"), theme.IconDevice, false},
+				{SettingsTabConnect, a.t("settings.cat_connect"), theme.IconConnect, false},
 				{SettingsTabShortcuts, a.t("settings.cat_shortcuts"), theme.IconKeyboard, false},
 				{SettingsTabAI, a.t("settings.cat_ai"), theme.IconSparkles, false},
 				{SettingsTabAbout, a.t("settings.cat_about"), theme.IconInfo, a.updateState().HasUpdate()},
@@ -212,6 +218,10 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 					if item.id == SettingsTabDevices {
 						a.refreshSettingsDevices()
 					}
+					if item.id == SettingsTabConnect {
+						a.loadConnectDrafts()
+						a.refreshSettingsConnect()
+					}
 				}
 			}
 		})
@@ -227,6 +237,9 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 			case SettingsTabDevices:
 				titleKey = "settings.cat_devices"
 				descKey = "settings.devices_desc"
+			case SettingsTabConnect:
+				titleKey = "settings.cat_connect"
+				descKey = "settings.connect_desc"
 			case SettingsTabShortcuts:
 				titleKey = "settings.cat_shortcuts"
 				descKey = "settings.shortcuts_desc"
@@ -280,6 +293,8 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						a.viewSettingsAppearance(c)
 					case SettingsTabDevices:
 						a.viewSettingsDevices(c)
+					case SettingsTabConnect:
+						a.viewSettingsConnect(c)
 					case SettingsTabShortcuts:
 						a.viewSettingsShortcuts(c)
 					case SettingsTabAI:
