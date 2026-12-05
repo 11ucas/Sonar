@@ -26,7 +26,6 @@ func TestSettingsConnectTabShowsOffStateAndRelayControls(t *testing.T) {
 	for _, text := range []string{
 		app.t("settings.cat_connect"),
 		app.t("settings.connect_enable"),
-		app.t("settings.connect_relay_url"),
 		app.t("settings.connect_relay_default_hint"),
 		app.t("settings.connect_state_off"),
 		app.t("settings.connect_off_hint"),
@@ -38,8 +37,35 @@ func TestSettingsConnectTabShowsOffStateAndRelayControls(t *testing.T) {
 	if app.settingsTab != SettingsTabConnect || !app.connectDraftsLoaded {
 		t.Fatalf("expected the Connect tab and loaded drafts, tab=%q loaded=%v", app.settingsTab, app.connectDraftsLoaded)
 	}
-	if app.connectRelayDraft != config.DefaultConnectRelayURL {
-		t.Fatalf("expected the hosted relay draft, got %q", app.connectRelayDraft)
+	if app.connectRelayDraft != "" {
+		t.Fatalf("expected the built-in relay to stay implicit, got %q", app.connectRelayDraft)
+	}
+	if tt.HasText(config.DefaultConnectRelayURL) {
+		t.Fatal("default relay URL must not be shown in settings")
+	}
+}
+
+func TestSettingsConnectAdvancedShowsCustomRelayOverride(t *testing.T) {
+	app, _, _ := newSettingsDevicesTestApp(t)
+	app.connectAdvanced = true
+	app.OpenSettingsModal(SettingsTabConnect)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	for _, text := range []string{
+		app.t("settings.connect_relay_url"),
+		app.t("settings.connect_relay_override_hint"),
+		app.t("settings.connect_host_secret"),
+	} {
+		if !tt.HasText(text) {
+			t.Fatalf("expected advanced Connect settings to show %q", text)
+		}
+	}
+	if app.connectRelayDraft != "" {
+		t.Fatalf("expected an empty custom relay draft, got %q", app.connectRelayDraft)
+	}
+	if tt.HasText(config.DefaultConnectRelayURL) {
+		t.Fatal("default relay URL must not be shown in advanced settings")
 	}
 }
 

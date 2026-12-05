@@ -88,9 +88,19 @@ func (c ConnectConfig) EffectiveRelayURL() string {
 	return NormalizeConnectRelayURL(c.RelayURL)
 }
 
+// NormalizeConnectRelayOverride trims a user-supplied relay URL. Empty means
+// the built-in relay, so the default address is never persisted in config.toml.
+func NormalizeConnectRelayOverride(raw string) string {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if raw == DefaultConnectRelayURL {
+		return ""
+	}
+	return raw
+}
+
 // NormalizeConnectRelayURL trims user input and falls back to the hosted relay.
 func NormalizeConnectRelayURL(raw string) string {
-	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	raw = NormalizeConnectRelayOverride(raw)
 	if raw == "" {
 		return DefaultConnectRelayURL
 	}
@@ -327,9 +337,6 @@ func Default() *Config {
 			MaxContentBytes:   64 * 1024,
 			MaxConcurrentJobs: 2,
 		},
-		Connect: ConnectConfig{
-			RelayURL: DefaultConnectRelayURL,
-		},
 	}
 }
 
@@ -397,7 +404,7 @@ func Load() (*Config, error) {
 	}
 	cfg.Theme = NormalizeThemeMode(cfg.Theme)
 	cfg.DeviceSwitchMode = NormalizeDeviceSwitchMode(cfg.DeviceSwitchMode)
-	cfg.Connect.RelayURL = NormalizeConnectRelayURL(cfg.Connect.RelayURL)
+	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
 	cfg.IgnoreNames = mergeDefaultIgnoreNames(cfg.IgnoreNames)
 	if len(cfg.Favorites) > 0 {
 		cleaned := make([]FavoriteConfig, 0, len(cfg.Favorites))
@@ -418,7 +425,7 @@ func Load() (*Config, error) {
 
 // Save writes the current config to config.toml.
 func Save(cfg *Config) error {
-	cfg.Connect.RelayURL = NormalizeConnectRelayURL(cfg.Connect.RelayURL)
+	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
 	dir := ConfigDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

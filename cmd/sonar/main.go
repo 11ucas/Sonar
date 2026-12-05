@@ -745,7 +745,11 @@ func runDaemon(args []string) {
 		if err := eng.StartConnectHostNamed(context.Background(), relayURL, secret, listenAddr, *name); err != nil {
 			log.Fatalf("failed to start Sonar Connect host: %v", err)
 		}
-		fmt.Printf("Sonar Connect host relay: %s\n", relayURL)
+		relayLabel := "built-in"
+		if relayURL != config.DefaultConnectRelayURL {
+			relayLabel = relayURL
+		}
+		fmt.Printf("Sonar Connect host relay: %s\n", relayLabel)
 		fmt.Printf("Device ID:   %s\n", eng.Identity.ShortID)
 		fmt.Printf("Fingerprint: %s\n", eng.Identity.Fingerprint)
 

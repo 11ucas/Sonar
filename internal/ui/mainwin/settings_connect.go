@@ -19,7 +19,7 @@ func (a *App) loadConnectDrafts() {
 	if a.eng == nil || a.eng.Config == nil {
 		return
 	}
-	a.connectRelayDraft = a.eng.Config.Connect.EffectiveRelayURL()
+	a.connectRelayDraft = config.NormalizeConnectRelayOverride(a.eng.Config.Connect.RelayURL)
 	if secret, err := engine.LoadConnectHostSecret(); err == nil {
 		a.connectSecretDraft = secret
 	}
@@ -104,7 +104,7 @@ func (a *App) applyConnectSettings(enable bool) {
 		return
 	}
 	a.connectErr = ""
-	relayURL := config.NormalizeConnectRelayURL(a.connectRelayDraft)
+	relayURL := config.NormalizeConnectRelayOverride(a.connectRelayDraft)
 	if err := engine.SaveConnectHostSecret(a.connectSecretDraft); err != nil && strings.TrimSpace(a.connectSecretDraft) != "" {
 		a.connectErr = a.tf("settings.connect_secret_store_failed", err)
 		return
@@ -309,7 +309,6 @@ func (a *App) viewSettingsConnect(c *ui.Context) {
 				})
 				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 				ui.Column(c).FillWidth().Padding(13, 16).Gap(10).Children(func() {
-					a.formFieldRow(c, a.t("settings.connect_relay_url"), &a.connectRelayDraft, config.DefaultConnectRelayURL)
 					ui.Text(c, a.t("settings.connect_relay_default_hint")).FontSize(10.5).TextColor(p.TextMuted)
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 						ui.Text(c, a.connectHint(status)).FontSize(11).TextColor(p.TextMuted).Grow(1)
@@ -335,6 +334,9 @@ func (a *App) viewSettingsConnect(c *ui.Context) {
 						a.connectAdvanced = !a.connectAdvanced
 					}
 					if a.connectAdvanced {
+						a.formFieldRow(c, a.t("settings.connect_relay_url"), &a.connectRelayDraft,
+							a.t("settings.connect_relay_override_ph"))
+						ui.Text(c, a.t("settings.connect_relay_override_hint")).FontSize(10.5).TextColor(p.TextMuted)
 						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 							ui.Text(c, a.t("settings.connect_host_secret")).Width(104).FontSize(12).TextColor(p.TextSecondary)
 							field := ui.Row(c).Grow(1).Height(32).PaddingX(10).AlignItems(ui.Center).

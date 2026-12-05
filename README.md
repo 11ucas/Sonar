@@ -8,7 +8,7 @@
 - **本地分层索引 & 模糊路径直达**：纯 Go SQLite（`modernc.org/sqlite` + FTS5）+ 内存路径模糊匹配 + Frecency 访问热度排序，支持 `/`（仅目录）、`#`（分类/标签）、`?`（全文内容）、`@`（远程主机/联邦搜索）前缀语法与全局快捷键呼出。
 - **类 VSCode 插件化多格式预览**：内置代码（支持显式开关轻量编辑与 `mtime` 冲突检测）、Markdown、图片/音视频（滚轮缩放/拖拽平移/旋转/棋盘格 + HTTP Range 流式播放）、PDF、CSV/JSON 表格、Zip/Tar 压缩包目录树 6 个插件，同时支持 `~/.config/sonar/plugins/` 第三方插件与 `config.toml` CLI 适配器。
 - **内容层增量索引 & AI 自动分类（v0.2）**：纯 Go 文本/Markdown/HTML/DOCX/PDF 增量提取写入 FTS5；规则引擎预分类 + 可插拔 OpenAI 兼容模型（默认本地 Ollama，可选云端 API，支持 `Local Only` 与敏感目录 `never_upload_paths` 隐私围栏）；支持右键手动修正并锁定分类、以及杂乱目录「整理方案 Diff 预览 → 确认执行 → `⌘Z` 整批撤销」。
-- **去中心化远程主机互联与移动端核心（v0.3）**：支持无头 mTLS `sonar daemon`（6 位一次性配对码 + Ed25519 证书指纹钉扎）、自建 Cloudflare Sonar Connect 一次性 URL/二维码接入与零部署 `SSH / SFTP`；支持 `@host` / `@all` 实时跨机联邦搜索、离线元数据快照缓存、跨主机流式传输拷贝，并提供 Android `gomobile` 导出层（`cmd/mobile`）。
+- **去中心化远程主机互联与移动端核心（v0.3）**：支持无头 mTLS `sonar daemon`（6 位一次性配对码 + Ed25519 证书指纹钉扎）、Cloudflare Sonar Connect 一次性 URL/二维码接入与零部署 `SSH / SFTP`；支持 `@host` / `@all` 实时跨机联邦搜索、离线元数据快照缓存、跨主机流式传输拷贝，并提供 Android `gomobile` 导出层（`cmd/mobile`）。
 - **纯 Go 零 CGO 构建**：默认 `CGO_ENABLED=0`，单二进制 18–20 MB 跨平台编译分发。
 
 ## 文档
@@ -40,7 +40,7 @@ AWS 测试读取 `SONAR_S3_TEST_AWS_BUCKET`、`SONAR_S3_TEST_AWS_REGION` 和可�
 
 ## Sonar Connect 中转
 
-在 **设置 → Sonar Connect** 直接打开开关即可使用内置的官方中转 `https://sonar-connect.sonar-connect-relay.workers.dev`；如需自建服务，可在同一页覆盖中转地址。上线后点击 **添加设备** 会生成 10 分钟有效、单次使用的 URL 与二维码；另一台桌面端在 **添加远程主机 → Sonar Connect** 粘贴该 URL 即可连接。移动端本期尚未实现，但 URL 和 Worker 路由可供之后的 Universal Link / App Link 复用。
+在 **设置 → Sonar Connect** 直接打开开关即可使用内置中转，无需填写地址；如需自建服务，可在高级设置中覆盖中转地址。上线后点击 **添加设备** 会生成 10 分钟有效、单次使用的 URL 与二维码；另一台桌面端在 **添加远程主机 → Sonar Connect** 粘贴该 URL 即可连接。移动端本期尚未实现，但 URL 和 Worker 路由可供之后的 Universal Link / App Link 复用。
 
 CLI 主机使用同一套能力：
 
