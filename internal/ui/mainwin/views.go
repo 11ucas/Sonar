@@ -1062,10 +1062,11 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 				}
 			}
 		}).Grow(1).FillWidth().Padding(0, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+		listEl.TrackScroll(&t.listScroll)
 		listEl.PopoverMenu(func(m *ui.Menu) {
 			a.buildDirContextMenu(m, t)
 		}, a.contextMenuOptions())
-		a.updateMarqueeSelection(c, t, listEl, itemRects, anyItemInteracted)
+		a.updateMarqueeSelection(c, t, listEl, &t.listScroll, itemRects, anyItemInteracted)
 		if t.CategoryID != "" && t.CategoryLoadingMore {
 			a.viewCategoryLoadMoreSkeleton(c)
 		}
@@ -1220,10 +1221,11 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 			}
 		}
 	}).Grow(1).FillWidth().Padding(0, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+	listEl.TrackScroll(&t.treeScroll)
 	listEl.PopoverMenu(func(m *ui.Menu) {
 		a.buildDirContextMenu(m, t)
 	}, a.contextMenuOptions())
-	a.updateMarqueeSelection(c, t, listEl, itemRects, anyItemInteracted)
+	a.updateMarqueeSelection(c, t, listEl, &t.treeScroll, itemRects, anyItemInteracted)
 	if pendingAction != nil {
 		pendingAction()
 	}
@@ -1343,10 +1345,11 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 			}
 		}
 	}).Grow(1).FillWidth().Gap(10).Padding(6, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+	gridEl.TrackScroll(&t.gridScroll)
 	gridEl.PopoverMenu(func(m *ui.Menu) {
 		a.buildDirContextMenu(m, t)
 	}, a.contextMenuOptions())
-	a.updateMarqueeSelection(c, t, gridEl, itemRects, anyItemInteracted)
+	a.updateMarqueeSelection(c, t, gridEl, &t.gridScroll, itemRects, anyItemInteracted)
 	if nearGridEnd {
 		a.loadMoreCategoryEntries(t)
 	}

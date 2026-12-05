@@ -121,6 +121,9 @@ type Tab struct {
 	ListState             ui.ListState
 	GridState             ui.GridState
 	TreeState             ui.ListState
+	listScroll            ui.ScrollState
+	gridScroll            ui.ScrollState
+	treeScroll            ui.ScrollState
 	ViewMode              ViewMode
 	IsGitRepo             bool
 	ImagePrimary          bool // listing is mostly images; auto-grid does not change the preferred view
