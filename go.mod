@@ -10,6 +10,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
 	github.com/aws/smithy-go v1.28.11
 	github.com/bodgit/sevenzip v1.6.5
+	github.com/creatorKoo/zipcrypt v0.1.1
 	github.com/egoist/mygo v0.11.1
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/klauspost/compress v1.19.0

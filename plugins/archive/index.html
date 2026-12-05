@@ -55,6 +55,20 @@
     color: var(--text-primary); font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.3);
     display: none; z-index: 20; max-width: 80%;
   }
+  .password-overlay {
+    position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+    padding: 20px; background: rgba(0,0,0,0.42);
+  }
+  .password-overlay[hidden] { display: none; }
+  .password-dialog {
+    width: min(360px, 100%); padding: 18px; border: 1px solid var(--border-strong);
+    border-radius: 10px; background: var(--bg-elevated); box-shadow: 0 12px 36px rgba(0,0,0,0.35);
+  }
+  .password-dialog h2 { margin: 0 0 6px; font-size: 15px; color: var(--text-primary); }
+  .password-dialog p { margin: 0 0 12px; font-size: 12px; color: var(--text-secondary); }
+  .password-dialog input { width: 100%; box-sizing: border-box; }
+  .password-error { display: none; margin-top: 8px; color: var(--accent-danger, #e06c75); font-size: 11.5px; }
+  .password-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 </style>
 </head>
 <body>
@@ -83,6 +97,18 @@
   </div>
 </div>
 <div id="toast" class="toast"></div>
+<div id="passwordOverlay" class="password-overlay" role="dialog" aria-modal="true" aria-labelledby="passwordTitle" hidden>
+  <div class="password-dialog">
+    <h2 id="passwordTitle"></h2>
+    <p id="passwordDesc"></p>
+    <input id="passwordInput" class="sonar-input mono" type="password" autocomplete="off" spellcheck="false">
+    <div id="passwordError" class="password-error" role="alert"></div>
+    <div class="password-actions">
+      <button id="passwordCancel" class="sonar-btn" type="button"></button>
+      <button id="passwordSubmit" class="sonar-btn primary" type="button"></button>
+    </div>
+  </div>
+</div>
 <script>
 let fileMeta = null;
 let archiveData = null;
@@ -92,6 +118,7 @@ let selectedInner = "";
 let confirmedRemote = false;
 let filterQuery = "";
 let archiveFormat = "";
+let extractInFlight = false;
 
 function setIconButton(id, icon, label) {
   const btn = document.getElementById(id);
@@ -137,6 +164,15 @@ function syncToolbar() {
 function updateLabels() {
   setIconButton("drawerExtract", "extract", window.sonar.t("extractFile"));
   setIconButton("drawerClose", "close", window.sonar.t("close"));
+  const input = document.getElementById("passwordInput");
+  if (input) input.setAttribute("aria-label", window.sonar.t("archivePassword"));
+  if (!document.getElementById("passwordOverlay").hidden) {
+    document.getElementById("passwordTitle").textContent = window.sonar.t("archivePassword");
+    document.getElementById("passwordDesc").textContent = window.sonar.t("archivePasswordDesc");
+    document.getElementById("passwordError").textContent = window.sonar.t("archivePasswordInvalid");
+    document.getElementById("passwordCancel").textContent = window.sonar.t("extractCancel");
+    document.getElementById("passwordSubmit").textContent = window.sonar.t("extractSubmit");
+  }
   syncToolbar();
   if (archiveData) updateSummary();
 }
@@ -220,7 +256,21 @@ function renderTree() {
   if (!archiveData) return;
 
   if (archiveData.encrypted && (!archiveData.entries || archiveData.entries.length === 0)) {
-    container.innerHTML = '<div class="sonar-card"><div class="sonar-card-title">🔒 Encrypted</div><div class="sonar-card-desc">' + window.sonar.t("encryptedArchive") + '</div></div>';
+    const card = document.createElement("div");
+    card.className = "sonar-card";
+    const title = document.createElement("div");
+    title.className = "sonar-card-title";
+    title.textContent = "🔒 " + window.sonar.t("archivePassword");
+    const desc = document.createElement("div");
+    desc.className = "sonar-card-desc";
+    desc.textContent = window.sonar.t("encryptedArchive");
+    const button = document.createElement("button");
+    button.className = "sonar-btn primary";
+    button.type = "button";
+    button.textContent = window.sonar.t("extractAll");
+    button.onclick = () => doExtract("", fileMeta && fileMeta.isRemote ? "pick" : "sibling");
+    card.append(title, desc, button);
+    container.appendChild(card);
     return;
   }
 
@@ -375,13 +425,91 @@ async function openInnerPreview(innerPath) {
   }
 }
 
-async function doExtract(inner, mode) {
+function requestPassword(invalid) {
+  const overlay = document.getElementById("passwordOverlay");
+  const input = document.getElementById("passwordInput");
+  const error = document.getElementById("passwordError");
+  const workspace = document.querySelector(".wrap");
+  workspace.inert = true;
+  overlay.hidden = false;
+  document.getElementById("passwordTitle").textContent = window.sonar.t("archivePassword");
+  document.getElementById("passwordDesc").textContent = window.sonar.t("archivePasswordDesc");
+  document.getElementById("passwordCancel").textContent = window.sonar.t("extractCancel");
+  document.getElementById("passwordSubmit").textContent = window.sonar.t("extractSubmit");
+  error.style.display = invalid ? "block" : "none";
+  error.textContent = window.sonar.t("archivePasswordInvalid");
+  input.value = "";
+  setTimeout(() => input.focus(), 0);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      overlay.hidden = true;
+      workspace.inert = false;
+      overlay.onkeydown = null;
+      document.getElementById("passwordSubmit").onclick = null;
+      document.getElementById("passwordCancel").onclick = null;
+      overlay.onclick = null;
+      resolve(value);
+    };
+    overlay.onkeydown = (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        finish(input.value);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        finish(null);
+      }
+    };
+    document.getElementById("passwordSubmit").onclick = () => finish(input.value);
+    document.getElementById("passwordCancel").onclick = () => finish(null);
+    overlay.onclick = (event) => {
+      if (event.target === overlay) finish(null);
+    };
+  });
+}
+
+async function doExtract(inner, mode, remoteConfirmed) {
+  if (extractInFlight) return;
+  extractInFlight = true;
+  let password = null;
+  let preserveLock = false;
   try {
-    const res = await window.sonar.extractArchive({ inner: inner || "", mode });
-    if (res.cancelled) return;
-    showToast(window.sonar.t("extractedTo") + ": " + res.destDir + " (" + res.extractedFiles + " " + window.sonar.t("files") + ")");
+    while (true) {
+      const opts = { inner: inner || "", mode };
+      if (password !== null) opts.password = password;
+      const res = await window.sonar.extractArchive(opts, !!remoteConfirmed);
+      if (res.needsConfirm) {
+        preserveLock = true;
+        window.sonar.renderRemoteConfirm(document.getElementById("tree"), res.size, res.limitBytes, async () => {
+          confirmedRemote = true;
+          try {
+            await initArchive();
+          } catch (err) {
+            showToast(window.sonar.t("error") + ": " + err.message);
+            return;
+          } finally {
+            extractInFlight = false;
+          }
+          await doExtract(inner, mode, true);
+        });
+        return;
+      }
+      if (res.passwordError) {
+        const nextPassword = await requestPassword(res.passwordError === "password_invalid");
+        if (nextPassword === null) return;
+        password = nextPassword;
+        continue;
+      }
+      if (res.cancelled) return;
+      showToast(window.sonar.t("extractedTo") + ": " + res.destDir + " (" + res.extractedFiles + " " + window.sonar.t("files") + ")");
+      return;
+    }
   } catch (err) {
     showToast(window.sonar.t("error") + ": " + err.message);
+  } finally {
+    if (!preserveLock) extractInFlight = false;
   }
 }
 

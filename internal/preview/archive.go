@@ -5,9 +5,16 @@ import (
 	"archive/zip"
 	"compress/bzip2"
 	"compress/gzip"
+	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha1"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
+	"io/fs"
 	"mime"
 	"os"
 	"path/filepath"
@@ -15,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/bodgit/sevenzip"
+	"github.com/creatorKoo/zipcrypt"
 	"github.com/klauspost/compress/zstd"
 	"github.com/nwaples/rardecode/v2"
 	"github.com/ulikunitz/xz"
@@ -62,15 +70,17 @@ type ArchiveExtractResult struct {
 }
 
 const (
-	maxArchiveEntries      = 10000
-	maxInnerReadBytes      = 512 * 1024
-	maxInnerRawBytes       = 8 * 1024 * 1024
-	maxExtractTotalBytes   = 2 * 1024 * 1024 * 1024 // 2 GB zip-bomb guard
-	maxExtractFileCount    = 50000
+	maxArchiveEntries    = 10000
+	maxInnerReadBytes    = 512 * 1024
+	maxInnerRawBytes     = 8 * 1024 * 1024
+	maxExtractTotalBytes = 2 * 1024 * 1024 * 1024 // 2 GB zip-bomb guard
+	maxExtractFileCount  = 50000
 )
 
 // ErrArchiveEncrypted signals that the archive (or entry) is password-protected.
 var ErrArchiveEncrypted = errors.New("archive is password-protected (encrypted)")
+
+var errArchivePasswordInvalid = errors.New("incorrect password or damaged archive")
 
 type archiveFormat string
 
@@ -331,13 +341,21 @@ func ExtractArchive(filePath, origName, innerPath, destDir string) (ArchiveExtra
 	if destDir == "" {
 		return ArchiveExtractResult{}, errors.New("destination directory is required")
 	}
+	return extractArchive(filePath, origName, innerPath, destDir, nil)
+}
+
+func extractionFormat(filePath, origName string) archiveFormat {
+	if format := detectArchiveFormat(origName); format != "" {
+		return format
+	}
+	return detectArchiveFormat(filePath)
+}
+
+func extractArchive(filePath, origName, innerPath, destDir string, password *string) (ArchiveExtractResult, error) {
 	if origName == "" {
 		origName = filepath.Base(filePath)
 	}
-	afmt := detectArchiveFormat(origName)
-	if afmt == "" {
-		afmt = detectArchiveFormat(filePath)
-	}
+	afmt := extractionFormat(filePath, origName)
 	if afmt == "" {
 		return ArchiveExtractResult{}, errors.New("unsupported archive format")
 	}
@@ -353,7 +371,7 @@ func ExtractArchive(filePath, origName, innerPath, destDir string) (ArchiveExtra
 	cleanInner := normalizeArchivePath(innerPath)
 	res := ArchiveExtractResult{DestDir: absDest}
 
-	writeOne := func(entryPath string, isDir bool, r io.Reader) error {
+	writeOne := func(entryPath string, isDir bool, r io.Reader, verify func(int64, error) error) error {
 		norm := normalizeArchivePath(entryPath)
 		if norm == "" {
 			return nil
@@ -364,6 +382,9 @@ func ExtractArchive(filePath, origName, innerPath, destDir string) (ArchiveExtra
 				return nil
 			}
 			// Single-file extraction lands directly in destDir using its base name.
+			if _, err := safeExtractTarget(absDest, norm); err != nil {
+				return err
+			}
 			target, err = safeExtractTarget(absDest, filepath.Base(norm))
 		} else {
 			target, err = safeExtractTarget(absDest, norm)
@@ -391,6 +412,9 @@ func ExtractArchive(filePath, origName, innerPath, destDir string) (ArchiveExtra
 		}
 		n, copyErr := io.Copy(out, io.LimitReader(r, rem+1))
 		closeErr := out.Close()
+		if verify != nil && n <= rem {
+			copyErr = verify(n, copyErr)
+		}
 		if copyErr != nil {
 			_ = os.Remove(target)
 			return copyErr
@@ -418,24 +442,44 @@ func ExtractArchive(filePath, origName, innerPath, destDir string) (ArchiveExtra
 			if cleanInner != "" && normalizeArchivePath(f.Name) != cleanInner {
 				continue
 			}
-			if f.Flags&0x1 != 0 {
-				return res, ErrArchiveEncrypted
+			if f.Mode()&os.ModeSymlink != 0 {
+				continue
 			}
 			if f.FileInfo().IsDir() {
-				if err := writeOne(f.Name, true, nil); err != nil {
+				if err := writeOne(f.Name, true, nil, nil); err != nil {
 					return res, err
 				}
 				continue
 			}
-			// Skip symlinks for safety.
-			if f.Mode()&os.ModeSymlink != 0 {
-				continue
+			var rc io.ReadCloser
+			var verify func(int64, error) error
+			if f.Flags&1 == 0 {
+				rc, err = f.Open()
+			} else {
+				if password == nil {
+					return res, ErrArchiveEncrypted
+				}
+				rc, err = zipcrypt.Open(f, *password)
+				if errors.Is(err, zipcrypt.ErrPassword) {
+					return res, errArchivePasswordInvalid
+				}
+				verify = func(size int64, err error) error {
+					if err != nil {
+						return archivePasswordError(password, err)
+					}
+					if uint64(size) != f.UncompressedSize64 {
+						return errArchivePasswordInvalid
+					}
+					if f.Method == zipWinZipAES {
+						return verifyZipAES(f, *password)
+					}
+					return nil
+				}
 			}
-			rc, err := f.Open()
 			if err != nil {
 				return res, err
 			}
-			werr := writeOne(f.Name, false, rc)
+			werr := writeOne(f.Name, false, rc, verify)
 			rc.Close()
 			if werr != nil {
 				return res, werr
@@ -471,7 +515,7 @@ func ExtractArchive(filePath, origName, innerPath, destDir string) (ArchiveExtra
 			if hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink {
 				continue
 			}
-			if err := writeOne(hdr.Name, hdr.Typeflag == tar.TypeDir, tr); err != nil {
+			if err := writeOne(hdr.Name, hdr.Typeflag == tar.TypeDir, tr, nil); err != nil {
 				return res, err
 			}
 		}
@@ -483,17 +527,18 @@ func ExtractArchive(filePath, origName, innerPath, destDir string) (ArchiveExtra
 		}
 		defer closer()
 		inner := singleStreamInnerName(filePath, origName)
-		if err := writeOne(inner, false, rd); err != nil {
+		if err := writeOne(inner, false, rd, nil); err != nil {
 			return res, err
 		}
 
 	case fmt7z:
-		zr, err := sevenzip.OpenReader(filePath)
+		var pass string
+		if password != nil {
+			pass = *password
+		}
+		zr, err := sevenzip.OpenReaderWithPassword(filePath, pass)
 		if err != nil {
-			if isLikelyEncryptedErr(err) {
-				return res, ErrArchiveEncrypted
-			}
-			return res, err
+			return res, sevenZipPasswordError(password, err)
 		}
 		defer zr.Close()
 		for _, f := range zr.File {
@@ -501,33 +546,47 @@ func ExtractArchive(filePath, origName, innerPath, destDir string) (ArchiveExtra
 				continue
 			}
 			fi := f.FileInfo()
+			if fi.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
 			if fi.IsDir() {
-				if err := writeOne(f.Name, true, nil); err != nil {
+				if err := writeOne(f.Name, true, nil, nil); err != nil {
 					return res, err
 				}
 				continue
 			}
 			rc, err := f.Open()
 			if err != nil {
-				if isLikelyEncryptedErr(err) {
-					return res, ErrArchiveEncrypted
-				}
-				return res, err
+				return res, sevenZipPasswordError(password, err)
 			}
-			werr := writeOne(f.Name, false, rc)
-			rc.Close()
+			checksum := crc32.NewIEEE()
+			werr := writeOne(f.Name, false, io.TeeReader(rc, checksum), func(size int64, err error) error {
+				if err != nil {
+					return sevenZipPasswordError(password, err)
+				}
+				// The reader does not expose whether a checksum was defined.
+				if uint64(size) != f.UncompressedSize || (f.CRC32 != 0 && checksum.Sum32() != f.CRC32) {
+					return archivePasswordError(password, errArchivePasswordInvalid)
+				}
+				return nil
+			})
+			closeErr := rc.Close()
 			if werr != nil {
 				return res, werr
+			}
+			if closeErr != nil {
+				return res, sevenZipPasswordError(password, closeErr)
 			}
 		}
 
 	case fmtRar:
-		rr, err := rardecode.OpenReader(filePath)
+		var opts []rardecode.Option
+		if password != nil {
+			opts = append(opts, rardecode.Password(*password))
+		}
+		rr, err := rardecode.OpenReader(filePath, opts...)
 		if err != nil {
-			if isLikelyEncryptedErr(err) {
-				return res, ErrArchiveEncrypted
-			}
-			return res, err
+			return res, rarPasswordError(password, err)
 		}
 		defer rr.Close()
 		for {
@@ -536,19 +595,25 @@ func ExtractArchive(filePath, origName, innerPath, destDir string) (ArchiveExtra
 				break
 			}
 			if err != nil {
-				if isLikelyEncryptedErr(err) {
-					return res, ErrArchiveEncrypted
-				}
-				return res, err
+				return res, rarPasswordError(password, err)
 			}
-			if hdr.Encrypted {
-				return res, ErrArchiveEncrypted
-			}
-			if hdr.LinkType != 0 {
+			if hdr.LinkType != 0 || (cleanInner != "" && normalizeArchivePath(hdr.Name) != cleanInner) {
 				continue
 			}
-			if err := writeOne(hdr.Name, hdr.IsDir, rr); err != nil {
+			if hdr.Encrypted && password == nil {
+				return res, ErrArchiveEncrypted
+			}
+			var verify func(int64, error) error
+			if hdr.Encrypted {
+				verify = func(_ int64, err error) error {
+					return archivePasswordError(password, err)
+				}
+			}
+			if err := writeOne(hdr.Name, hdr.IsDir, rr, verify); err != nil {
 				return res, err
+			}
+			if cleanInner != "" && res.ExtractedFiles > 0 {
+				break
 			}
 		}
 	}
@@ -557,6 +622,145 @@ func ExtractArchive(filePath, origName, innerPath, destDir string) (ArchiveExtra
 		return res, os.ErrNotExist
 	}
 	return res, nil
+}
+
+// archivePasswordError leaves filesystem errors from the extraction writer intact.
+func archivePasswordError(password *string, err error) error {
+	var pathErr *os.PathError
+	if err == nil || errors.As(err, &pathErr) {
+		return err
+	}
+	if password == nil {
+		return ErrArchiveEncrypted
+	}
+	return errArchivePasswordInvalid
+}
+
+func sevenZipPasswordError(password *string, err error) error {
+	var readErr *sevenzip.ReadError
+	if errors.As(err, &readErr) && readErr.Encrypted {
+		return archivePasswordError(password, err)
+	}
+	return err
+}
+
+func rarPasswordError(password *string, err error) error {
+	if errors.Is(err, rardecode.ErrArchiveEncrypted) ||
+		errors.Is(err, rardecode.ErrArchivedFileEncrypted) ||
+		errors.Is(err, rardecode.ErrBadPassword) ||
+		(password != nil && (errors.Is(err, rardecode.ErrBadHeaderCRC) ||
+			errors.Is(err, rardecode.ErrCorruptBlockHeader) ||
+			errors.Is(err, rardecode.ErrCorruptFileHeader) ||
+			errors.Is(err, io.ErrUnexpectedEOF))) {
+		return archivePasswordError(password, err)
+	}
+	return err
+}
+
+const zipWinZipAES = 99
+
+// zipcrypt v0.1.1 checks the authentication code on ciphertext EOF. A
+// deflate stream can finish without reading that EOF, so verify the tag
+// directly from the raw ZIP entry before publishing the staged data.
+func verifyZipAES(file *zip.File, password string) error {
+	const aesExtraID = 0x9901
+	const tagSize = 10
+	extra := file.Extra
+	for len(extra) >= 4 {
+		id := binary.LittleEndian.Uint16(extra)
+		size := int(binary.LittleEndian.Uint16(extra[2:]))
+		extra = extra[4:]
+		if size > len(extra) {
+			break
+		}
+		if id != aesExtraID || size < 7 {
+			extra = extra[size:]
+			continue
+		}
+		strength := int(extra[4])
+		if strength < 1 || strength > 3 {
+			break
+		}
+		keySize := 8 + 8*strength
+		saltSize := keySize / 2
+		prefix := make([]byte, saltSize+2) // salt and password verifier
+		if file.CompressedSize64 < uint64(len(prefix)+tagSize) {
+			break
+		}
+		raw, err := file.OpenRaw()
+		if err != nil {
+			return err
+		}
+		if _, err := io.ReadFull(raw, prefix); err != nil {
+			return errArchivePasswordInvalid
+		}
+		key, err := pbkdf2.Key(sha1.New, password, prefix[:saltSize], 1000, 2*keySize+2)
+		if err != nil {
+			return err
+		}
+		mac := hmac.New(sha1.New, key[keySize:2*keySize])
+		ciphertextSize := int64(file.CompressedSize64) - int64(len(prefix)+tagSize)
+		if _, err := io.CopyN(mac, raw, ciphertextSize); err != nil {
+			return archivePasswordError(&password, err)
+		}
+		var tag [tagSize]byte
+		if _, err := io.ReadFull(raw, tag[:]); err != nil || !hmac.Equal(tag[:], mac.Sum(nil)[:tagSize]) {
+			return errArchivePasswordInvalid
+		}
+		return nil
+	}
+	return zip.ErrFormat
+}
+
+// publishArchive copies verified files into the chosen destination, which may be
+// on a different filesystem. Root confines writes even if it contains symlinks.
+func publishArchive(stage, destDir string) (string, error) {
+	absDest, err := filepath.Abs(destDir)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(absDest, 0o755); err != nil {
+		return "", err
+	}
+	dest, err := os.OpenRoot(absDest)
+	if err != nil {
+		return "", err
+	}
+	defer dest.Close()
+	scratch := ".sonar-extract-" + rand.Text()
+	if err := dest.Mkdir(scratch, 0o700); err != nil {
+		return "", err
+	}
+	defer dest.RemoveAll(scratch)
+	pending := filepath.Join(scratch, "file")
+	err = fs.WalkDir(os.DirFS(stage), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || name == "." {
+			return err
+		}
+		rel := filepath.FromSlash(name)
+		if entry.IsDir() {
+			return dest.MkdirAll(rel, 0o755)
+		}
+		src, err := os.Open(filepath.Join(stage, rel))
+		if err != nil {
+			return err
+		}
+		defer src.Close()
+		mode := os.FileMode(0o644)
+		if existing, err := dest.Lstat(rel); err == nil && existing.Mode().IsRegular() {
+			mode = existing.Mode().Perm()
+		}
+		out, err := dest.OpenFile(pending, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(out, src)
+		if err := errors.Join(err, out.Close()); err != nil {
+			return err
+		}
+		return dest.Rename(pending, rel)
+	})
+	return absDest, err
 }
 
 // ResolveSiblingExtractDir returns a non-colliding sibling folder name for extracting an archive
@@ -802,7 +1006,7 @@ func readSingleCompressed(filePath, comp string, maxBytes int64) ([]byte, bool, 
 func list7z(filePath string) ([]ArchiveEntry, bool, bool, error) {
 	zr, err := sevenzip.OpenReader(filePath)
 	if err != nil {
-		if isLikelyEncryptedErr(err) {
+		if errors.Is(sevenZipPasswordError(nil, err), ErrArchiveEncrypted) || isLikelyEncryptedErr(err) {
 			return nil, false, true, ErrArchiveEncrypted
 		}
 		return nil, false, false, err

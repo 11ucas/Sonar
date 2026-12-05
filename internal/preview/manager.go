@@ -126,6 +126,7 @@ type Manager struct {
 	onOpenRelative   func(hostID provider.HostID, absPath string)
 	onPickExtractDir func(defaultDir, title string) (string, bool)
 	onExtracted      func(destDir string, count int)
+	extracting       sync.Map // active preview token -> in-flight extraction
 
 	toolbars       map[string]ToolbarSpec
 	onToolbarHooks map[uint64]func(token string)
@@ -1283,18 +1284,58 @@ func (m *Manager) handleArchiveExtract(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid file token", http.StatusForbidden)
 		return
 	}
+	if _, busy := m.extracting.LoadOrStore(active.Token, struct{}{}); busy {
+		http.Error(w, "extraction already in progress", http.StatusConflict)
+		return
+	}
+	defer m.extracting.Delete(active.Token)
 	localPath, ready := m.ensureLocalOrConfirm(w, r, active)
 	if !ready {
 		return
 	}
 
 	var req struct {
-		Inner string `json:"inner"`
-		Mode  string `json:"mode"` // "sibling" | "pick"
-		Dest  string `json:"dest"` // optional explicit destination (mainly for tests)
+		Inner    string  `json:"inner"`
+		Mode     string  `json:"mode"` // "sibling" | "pick"
+		Dest     string  `json:"dest"` // optional explicit destination (mainly for tests)
+		Password *string `json:"password"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	var res ArchiveExtractResult
+	var err error
+	var stage string
+	switch extractionFormat(localPath, active.Entry.Name) {
+	case fmtZip, fmt7z, fmtRar:
+		stage, err = os.MkdirTemp("", "sonar-extract-")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		defer os.RemoveAll(stage)
+		res, err = extractArchive(localPath, active.Entry.Name, req.Inner, stage, req.Password)
+		if err != nil {
+			var code string
+			switch {
+			case errors.Is(err, ErrArchiveEncrypted):
+				code = "password_required"
+			case errors.Is(err, errArchivePasswordInvalid):
+				code = "password_invalid"
+			default:
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_ = json.NewEncoder(w).Encode(map[string]string{"code": code})
+			return
+		}
+	}
+	if r.Context().Err() != nil {
 		return
 	}
 
@@ -1340,7 +1381,27 @@ func (m *Manager) handleArchiveExtract(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	res, err := ExtractArchive(localPath, active.Entry.Name, req.Inner, destDir)
+	if r.Context().Err() != nil {
+		return
+	}
+	if stage == "" {
+		res, err = ExtractArchive(localPath, active.Entry.Name, req.Inner, destDir)
+	} else {
+		createdDest := false
+		if req.Dest == "" && req.Inner == "" {
+			// Reserve the chosen name before publishing so another extraction
+			// cannot populate the same new sibling directory.
+			if err := os.Mkdir(destDir, 0o755); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			createdDest = true
+		}
+		res.DestDir, err = publishArchive(stage, destDir)
+		if err != nil && createdDest {
+			_ = os.Remove(destDir)
+		}
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -1766,6 +1827,9 @@ const previewSDKJS = `(function() {
       uncompressed: "uncompressed", ratio: "ratio",
       extractHere: "Extract to Folder", extractTo: "Extract to...",
       extractFile: "Extract File", extractedTo: "Extracted to",
+      archivePassword: "Archive password", archivePasswordDesc: "Enter the password to extract this archive.",
+      archivePasswordInvalid: "Incorrect password or damaged archive.",
+      extractAll: "Extract All", extractSubmit: "Extract", extractCancel: "Cancel",
       encryptedArchive: "This archive is password-protected and cannot be previewed.",
       binaryFile: "Binary file preview (hex dump)",
       remoteConfirmTitle: "Large Remote File",
@@ -1799,6 +1863,9 @@ const previewSDKJS = `(function() {
       uncompressed: "解压后", ratio: "压缩率",
       extractHere: "解压到同名目录", extractTo: "解压到...",
       extractFile: "解压此文件", extractedTo: "已解压至",
+      archivePassword: "压缩包密码", archivePasswordDesc: "请输入密码以解压此压缩包。",
+      archivePasswordInvalid: "密码错误或压缩包已损坏。",
+      extractAll: "解压全部", extractSubmit: "解压", extractCancel: "取消",
       encryptedArchive: "该压缩包已加密（受密码保护），暂不支持预览。",
       binaryFile: "二进制文件（十六进制摘要）",
       remoteConfirmTitle: "远程大文件确认",
@@ -1919,12 +1986,19 @@ const previewSDKJS = `(function() {
       if (!res.ok) throw new Error(await res.text());
       return res.json();
     },
-    async extractArchive(opts) {
-      const res = await fetch(authURL("/api/archive/extract"), {
+    async extractArchive(opts, confirm) {
+      const res = await fetch(authURL("/api/archive/extract", confirm ? { confirm: "1" } : {}), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(opts || {}),
       });
+      if (res.status === 422) {
+        const { code } = await res.json();
+        if (code === "password_required" || code === "password_invalid") {
+          return { passwordError: code };
+        }
+        throw new Error(code);
+      }
       if (!res.ok) throw new Error(await res.text());
       return res.json();
     },

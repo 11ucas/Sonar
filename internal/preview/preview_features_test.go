@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/local"
+	"github.com/creatorKoo/zipcrypt"
 	"github.com/klauspost/compress/zstd"
 	"github.com/ulikunitz/xz"
 	"github.com/xuri/excelize/v2"
@@ -131,6 +134,7 @@ func TestPluginRoutingAndUnsupportedFallback(t *testing.T) {
 		{"backup.tar.zst", []byte{0x28, 0xB5, 0x2F, 0xFD}, KindWebView, "sonar.archive", false},
 		{"pack.7z", []byte("7z\xBC\xAF\x27\x1C"), KindWebView, "sonar.archive", false},
 		{"pack.rar", []byte("Rar!\x1A\x07\x00"), KindWebView, "sonar.archive", false},
+		{"photo.png", []byte{0x89, 'P', 'N', 'G'}, KindWebView, "sonar.media", false},
 		// Unsupported files must fall back to KindNative (default file metadata view)
 		{"installer.dmg", []byte{0x00, 0x01, 0x02, 0x03, 0x04}, KindNative, "", false},
 		{"document.docx", []byte("PK\x03\x04not-a-zip-archive"), KindNative, "", false},
@@ -406,6 +410,204 @@ func TestArchiveMultiFormatExtractAndZipSlipGuard(t *testing.T) {
 	}
 }
 
+func TestEncryptedZipExtractionRequiresCorrectPassword(t *testing.T) {
+	for _, method := range []zipcrypt.Method{zipcrypt.ZipCrypto, zipcrypt.AES256} {
+		t.Run(method.String(), func(t *testing.T) {
+			var archive bytes.Buffer
+			writer := zipcrypt.NewWriter(&archive)
+			for name, content := range map[string]string{
+				"docs/readme.txt": "encrypted archive",
+				"docs/other.txt":  "other file",
+			} {
+				entry, err := writer.CreateWith(
+					&zip.FileHeader{Name: name, Method: zip.Deflate},
+					zipcrypt.Options{Method: method, Password: "correct"},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := io.WriteString(entry, content); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := writer.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			archivePath := filepath.Join(t.TempDir(), "encrypted.zip")
+			if err := os.WriteFile(archivePath, archive.Bytes(), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			stage := t.TempDir()
+			if _, err := extractArchive(archivePath, "encrypted.zip", "", stage, nil); !errors.Is(err, ErrArchiveEncrypted) {
+				t.Fatalf("missing password: got %v", err)
+			}
+			stage = t.TempDir()
+			wrong := "wrong"
+			if _, err := extractArchive(archivePath, "encrypted.zip", "", stage, &wrong); !errors.Is(err, errArchivePasswordInvalid) {
+				t.Fatalf("wrong password: got %v", err)
+			}
+			if entries, err := os.ReadDir(stage); err != nil || len(entries) != 0 {
+				t.Fatalf("wrong password wrote staged files: entries=%v err=%v", entries, err)
+			}
+
+			stage = t.TempDir()
+			correct := "correct"
+			result, err := extractArchive(archivePath, "encrypted.zip", "docs/readme.txt", stage, &correct)
+			if err != nil || result.ExtractedFiles != 1 {
+				t.Fatalf("correct password: result=%+v err=%v", result, err)
+			}
+			got, err := os.ReadFile(filepath.Join(stage, "readme.txt"))
+			if err != nil || string(got) != "encrypted archive" {
+				t.Fatalf("extracted content=%q err=%v", got, err)
+			}
+			if _, err := os.Stat(filepath.Join(stage, "other.txt")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("single-file extraction emitted another file: %v", err)
+			}
+		})
+	}
+}
+
+func TestEncryptedSevenZipAndRarExtraction(t *testing.T) {
+	decodeFixture := func(t *testing.T, encoded string) []byte {
+		t.Helper()
+		data, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+
+	fixtures := []struct {
+		name     string
+		filename string
+		password string
+		archive  string
+		files    int
+	}{
+		{
+			name:     "7z encrypted header",
+			filename: "encrypted.7z",
+			password: "password",
+			archive:  "N3q8ryccAAQJpVtxoAAAAAAAAAA1AAAAAAAAAGpdD2lo3+LBgWt+bICrwItLQ2+0Yl25JIP5KXxEvF+SbXkFvgbvgY77KmEkWULbPMid6c3kpJbZ9/JcSviwYtB9a7gjF6m35rkQUcfKq1rfXNe053l16pwTb8/+NKO2/an/A2CngTqTXmEE7C4n+Ee7PFechsuO2VOYxhy2wb3kuRo5EERA2rn0pSXOkDBPIRJa/LBfHXszpQg0FADyreGj4hQvFwYgAQmAgAAHCwEAAiQG8QcBClMHY6InleDO1I0jAwEBBV0AEAAAAQAMeICWCgFMZsenAAA=",
+			files:    2,
+		},
+		{
+			name:     "RAR5 encrypted header",
+			filename: "encrypted.rar",
+			password: "hello",
+			archive:  "UmFyIRoHAQAzkrXlCgEFBgAFAQGAgABXoMDVVgIDPKAABJcAIBl0LymAAAAJaGVsbG8udHh0MAEAAw8+js9RiKDOrjLMD9/Jq5mAgllSQRRFuGEMy+az6wW4FZEXnjUkWhFcN4EWgwoDAr8rIP8eE9IBmA5ZpIC8BCwOVo6C8KU5xm177LJKQQZfKQm3PN7CzhAdd1ZRAwUEAA==",
+			files:    1,
+		},
+	}
+
+	for _, fixture := range fixtures {
+		t.Run(fixture.name, func(t *testing.T) {
+			archivePath := filepath.Join(t.TempDir(), fixture.filename)
+			if err := os.WriteFile(archivePath, decodeFixture(t, fixture.archive), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			stage := t.TempDir()
+			if _, err := extractArchive(archivePath, fixture.filename, "", stage, nil); !errors.Is(err, ErrArchiveEncrypted) {
+				t.Fatalf("missing password: got %v", err)
+			}
+			stage = t.TempDir()
+			wrong := "wrong"
+			if _, err := extractArchive(archivePath, fixture.filename, "", stage, &wrong); !errors.Is(err, errArchivePasswordInvalid) {
+				t.Fatalf("wrong password: got %v", err)
+			}
+			if entries, err := os.ReadDir(stage); err != nil || len(entries) != 0 {
+				t.Fatalf("wrong password wrote staged files: entries=%v err=%v", entries, err)
+			}
+
+			stage = t.TempDir()
+			correct := fixture.password
+			result, err := extractArchive(archivePath, fixture.filename, "", stage, &correct)
+			if err != nil || result.ExtractedFiles != fixture.files {
+				t.Fatalf("correct password: result=%+v err=%v", result, err)
+			}
+		})
+	}
+}
+
+func TestArchiveExtractAPIPasswordErrors(t *testing.T) {
+	var archive bytes.Buffer
+	writer := zipcrypt.NewWriter(&archive)
+	entry, err := writer.CreateWith(
+		&zip.FileHeader{Name: "secret.txt", Method: zip.Deflate},
+		zipcrypt.Options{Method: zipcrypt.AES256, Password: "correct"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(entry, "protected content"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	tmp := t.TempDir()
+	archivePath := filepath.Join(tmp, "secret.zip")
+	if err := os.WriteFile(archivePath, archive.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg := provider.NewRegistry()
+	reg.Register(local.New(nil))
+	mgr, err := NewManager(reg, "", nil, "dark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+	entryMeta, err := reg.Local().Stat(context.Background(), archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := mgr.Resolve(entryMeta)
+	endpoint := mgr.BaseURL() + "/api/archive/extract?nonce=" + mgr.sessionNonce + "&file=" + plan.Token
+	destination := filepath.Join(tmp, "output")
+
+	request := func(t *testing.T, password *string) (int, map[string]any) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"inner": "", "dest": destination, "password": password})
+		resp, err := http.Post(endpoint, "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var result map[string]any
+		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, result
+	}
+
+	status, result := request(t, nil)
+	if status != http.StatusUnprocessableEntity || result["code"] != "password_required" {
+		t.Fatalf("missing password: status=%d result=%v", status, result)
+	}
+	wrong := "wrong"
+	status, result = request(t, &wrong)
+	if status != http.StatusUnprocessableEntity || result["code"] != "password_invalid" {
+		t.Fatalf("wrong password: status=%d result=%v", status, result)
+	}
+	if _, err := os.Stat(destination); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("password failures created destination: %v", err)
+	}
+
+	correct := "correct"
+	status, result = request(t, &correct)
+	if status != http.StatusOK || result["destDir"] != destination {
+		t.Fatalf("correct password: status=%d result=%v", status, result)
+	}
+	got, err := os.ReadFile(filepath.Join(destination, "secret.txt"))
+	if err != nil || string(got) != "protected content" {
+		t.Fatalf("extracted content=%q err=%v", got, err)
+	}
+}
+
 func TestMarkdownRelativeImageAndActionsSecurity(t *testing.T) {
 	tmp := t.TempDir()
 	imgDir := filepath.Join(tmp, "assets")
@@ -472,13 +674,17 @@ type mockRemoteProvider struct {
 	sizes  map[string]int64
 }
 
-func (m *mockRemoteProvider) HostID() provider.HostID                { return m.hostID }
-func (m *mockRemoteProvider) DisplayName() string                    { return "MockRemote" }
-func (m *mockRemoteProvider) Kind() string                           { return "ssh" }
-func (m *mockRemoteProvider) HomeDir() string                        { return "/srv" }
-func (m *mockRemoteProvider) Online() bool                           { return true }
-func (m *mockRemoteProvider) Capabilities() provider.Capabilities    { return provider.Capabilities{Readable: true} }
-func (m *mockRemoteProvider) ListDir(context.Context, string) ([]provider.Entry, error) { return nil, nil }
+func (m *mockRemoteProvider) HostID() provider.HostID { return m.hostID }
+func (m *mockRemoteProvider) DisplayName() string     { return "MockRemote" }
+func (m *mockRemoteProvider) Kind() string            { return "ssh" }
+func (m *mockRemoteProvider) HomeDir() string         { return "/srv" }
+func (m *mockRemoteProvider) Online() bool            { return true }
+func (m *mockRemoteProvider) Capabilities() provider.Capabilities {
+	return provider.Capabilities{Readable: true}
+}
+func (m *mockRemoteProvider) ListDir(context.Context, string) ([]provider.Entry, error) {
+	return nil, nil
+}
 func (m *mockRemoteProvider) Stat(_ context.Context, p string) (provider.Entry, error) {
 	sz := m.sizes[p]
 	if sz == 0 {
@@ -509,12 +715,14 @@ func (m *mockRemoteProvider) OpenRead(_ context.Context, p string, r provider.Re
 	}
 	return io.NopCloser(bytes.NewReader(data[start:end])), sz, nil
 }
-func (m *mockRemoteProvider) WriteFile(context.Context, string, io.Reader, time.Time) error { return nil }
-func (m *mockRemoteProvider) Mkdir(context.Context, string) error                           { return nil }
-func (m *mockRemoteProvider) Rename(context.Context, string, string) error                  { return nil }
-func (m *mockRemoteProvider) Copy(context.Context, string, string) error                    { return nil }
-func (m *mockRemoteProvider) MoveToTrash(context.Context, string) (string, error)           { return "", nil }
-func (m *mockRemoteProvider) DeletePermanent(context.Context, string) error                 { return nil }
+func (m *mockRemoteProvider) WriteFile(context.Context, string, io.Reader, time.Time) error {
+	return nil
+}
+func (m *mockRemoteProvider) Mkdir(context.Context, string) error                 { return nil }
+func (m *mockRemoteProvider) Rename(context.Context, string, string) error        { return nil }
+func (m *mockRemoteProvider) Copy(context.Context, string, string) error          { return nil }
+func (m *mockRemoteProvider) MoveToTrash(context.Context, string) (string, error) { return "", nil }
+func (m *mockRemoteProvider) DeletePermanent(context.Context, string) error       { return nil }
 
 func TestRemoteArchiveAutoCacheAndLargeConfirmGate(t *testing.T) {
 	var zipBuf bytes.Buffer
