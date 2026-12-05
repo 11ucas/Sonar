@@ -169,6 +169,53 @@ func TestFolderSortByAddedTime(t *testing.T) {
 	}
 }
 
+func TestMissingModifiedTimeUsesPlaceholder(t *testing.T) {
+	root := t.TempDir()
+	app, _ := newTestAppForTree(t, root)
+	app.showSidebar = false
+	tab := app.curTab()
+	tab.ViewMode = ViewList
+	tab.DirSkeleton = false
+	tab.Entries = []provider.Entry{
+		{
+			HostID:    provider.LocalHostID,
+			Path:      filepath.Join(root, "missing.md"),
+			Name:      "missing.md",
+			Ext:       ".md",
+			Size:      1,
+			ModTime:   time.Unix(0, 0),
+			AddedTime: time.Now().Add(-time.Hour),
+		},
+		{
+			HostID:    provider.LocalHostID,
+			Path:      filepath.Join(root, "valid.md"),
+			Name:      "valid.md",
+			Ext:       ".md",
+			Size:      1,
+			ModTime:   time.Date(2024, 3, 4, 5, 6, 0, 0, time.UTC),
+			AddedTime: time.Now().Add(-time.Hour),
+		},
+	}
+	app.applyFilterAndSort(tab)
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	assertRendered := func(view string) {
+		t.Helper()
+		tt.Frame()
+		if tt.HasText("1970-01-01") {
+			t.Fatalf("%s view rendered the Unix epoch as a modified time", view)
+		}
+		if !tt.HasText("--") || !tt.HasText("2024-03-04") {
+			t.Fatalf("%s view missing placeholder or valid modified date: %q", view, tt.Texts())
+		}
+	}
+
+	assertRendered("list")
+	tab.ViewMode = ViewTree
+	app.applyFilterAndSort(tab)
+	assertRendered("tree")
+}
+
 func TestGitRepoAutoTreeAndPreferenceRules(t *testing.T) {
 	root := t.TempDir()
 	plainDir := filepath.Join(root, "plain")

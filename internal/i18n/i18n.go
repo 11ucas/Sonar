@@ -177,9 +177,21 @@ func (b *Bundle) FavoriteLabel(label string) string {
 	return b.FavoriteLabelForKindOnPlatform(strings.ToLower(label), label, runtime.GOOS)
 }
 
+func isMissingTimestamp(t time.Time) bool {
+	return t.IsZero() || t.Equal(time.Unix(0, 0))
+}
+
+// AbsTime formats a timestamp with the given layout, or "--" when it is missing.
+func (b *Bundle) AbsTime(t time.Time, layout string) string {
+	if isMissingTimestamp(t) {
+		return "--"
+	}
+	return t.Format(layout)
+}
+
 // RelTime formats a timestamp as a concise localized relative time string.
 func (b *Bundle) RelTime(t time.Time) string {
-	if t.IsZero() {
+	if isMissingTimestamp(t) {
 		return "--"
 	}
 	d := time.Since(t)

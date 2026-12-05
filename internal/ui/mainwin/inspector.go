@@ -121,7 +121,7 @@ func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
 						})
 					}
 					a.inspectorKV(c, a.t("inspector.size"), a.tf("inspector.size_bytes", formatSize(ent.Size), formatCommas(ent.Size)))
-					a.inspectorKV(c, a.t("inspector.modified"), ent.ModTime.Format("2006-01-02, 15:04"))
+					a.inspectorKV(c, a.t("inspector.modified"), a.tr.AbsTime(ent.ModTime, "2006-01-02, 15:04"))
 					if pt.InspectInfo.Ext != "" {
 						a.inspectorKV(c, a.t("inspector.extension"), pt.InspectInfo.Ext)
 					}
@@ -215,7 +215,7 @@ func (a *App) viewNativeFileInspector(c *ui.Context, pt *PreviewTab) {
 					}
 					a.inspectorKV(c, a.t("inspector.path"), dispParent)
 					a.inspectorKV(c, a.t("inspector.size"), a.tf("inspector.size_bytes", formatSize(ent.Size), formatCommas(ent.Size)))
-					a.inspectorKV(c, a.t("inspector.modified"), ent.ModTime.Format("2006-01-02, 15:04"))
+					a.inspectorKV(c, a.t("inspector.modified"), a.tr.AbsTime(ent.ModTime, "2006-01-02, 15:04"))
 					if ext := pt.InspectInfo.Ext; ext != "" {
 						a.inspectorKV(c, a.t("inspector.extension"), ext)
 					}
