@@ -1,0 +1,18 @@
+name: Bug
+description: 问题修复
+type: Bug
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 现象
+      description: 实际行为，以及期望的行为。
+    validations:
+      required: true
+  - type: textarea
+    id: accept
+    attributes:
+      label: 验收
+      description: 怎样算修好。
+    validations:
+      required: true
