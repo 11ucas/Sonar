@@ -1,12 +1,13 @@
 name: CI
 
 on:
+  # Push starts CI. The pull request is opened by this repo's own token, and
+  # that event does not run workflows, so a pull_request trigger would sit at
+  # "action required" without testing anything.
   push:
     branches:
       - main
       - "feat/**"
-  pull_request:
-    branches: [main]
 
 jobs:
   test-and-build:

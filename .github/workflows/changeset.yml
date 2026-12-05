@@ -1,11 +1,10 @@
 name: Changeset
 
 on:
+  # Same reason as CI: the PR is opened by GitHub Actions, so only the push runs.
   push:
     branches:
       - "feat/**"
-  pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -26,8 +25,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          base_ref="${{ github.event_name == 'pull_request' && github.base_ref || 'main' }}"
-          branch="${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}"
+          base_ref="main"
+          branch="${{ github.ref_name }}"
           git fetch origin "$base_ref"
           ./packaging/changesets.sh check \
             --base "origin/${base_ref}" \
