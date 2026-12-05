@@ -33,6 +33,7 @@ const (
 	SortName SortField = iota
 	SortSize
 	SortModified
+	SortAdded
 )
 
 type ViewMode int
@@ -1408,6 +1409,13 @@ func (a *App) categoryTotalCount(catID string) int {
 	return 0
 }
 
+func (a *App) folderSort(category bool) (SortField, bool) {
+	if category && a.sortField == SortAdded {
+		return SortName, false
+	}
+	return a.sortField, a.sortDesc
+}
+
 func (a *App) categorySortField() store.CategorySort {
 	switch a.sortField {
 	case SortSize:
@@ -1550,12 +1558,13 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 	if appendPage {
 		offset = len(t.Entries)
 	}
+	_, sortDesc := a.folderSort(true)
 	opts := store.CategoryPageOptions{
 		HostID:     hostID,
 		CategoryID: catID,
 		Filter:     strings.TrimSpace(t.FilterText),
 		SortBy:     a.categorySortField(),
-		SortDesc:   a.sortDesc,
+		SortDesc:   sortDesc,
 		Offset:     offset,
 		Limit:      categoryPageSize,
 	}
@@ -1905,13 +1914,14 @@ func (a *App) applyFilterAndSort(t *Tab) {
 
 func (a *App) toggleSort(field SortField) {
 	a.markWindowInteracted()
-	if a.sortField == field {
-		a.sortDesc = !a.sortDesc
-	} else {
-		a.sortField = field
-		a.sortDesc = field == SortModified || field == SortSize // newest/largest first by default
-	}
 	t := a.curTab()
+	currentField, currentDesc := a.folderSort(t != nil && t.CategoryID != "")
+	a.sortField = field
+	if currentField == field {
+		a.sortDesc = !currentDesc
+	} else {
+		a.sortDesc = field == SortModified || field == SortSize || field == SortAdded
+	}
 	if t != nil && t.CategoryID != "" {
 		a.loadCategoryPage(t, false, true)
 		return

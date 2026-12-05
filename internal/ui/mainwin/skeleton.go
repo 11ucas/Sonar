@@ -95,23 +95,30 @@ func (a *App) viewFolderSkeleton(c *ui.Context, t *Tab) {
 	case ViewTree:
 		a.viewTreeSkeleton(c)
 	default:
-		a.viewListSkeleton(c)
+		a.viewListSkeleton(c, t.CategoryID == "")
 	}
 }
 
-func (a *App) viewSkeletonColumnHeader(c *ui.Context) {
+func (a *App) viewSkeletonColumnHeader(c *ui.Context, showAdded bool) {
 	p := a.palette
-	ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
+	header := ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
+		BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+	if showAdded {
+		header.Gap(8)
+	}
+	header.Children(func() {
 		ui.Text(c, a.t("pane.col_name")).FontSize(11.5).FontWeight(500).TextColor(p.TextMuted).Grow(1)
 		ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(74)
 		ui.Text(c, a.t("pane.col_size")).FontSize(11.5).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
 		ui.Text(c, a.t("pane.col_modified")).FontSize(11.5).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
+		if showAdded {
+			ui.Text(c, a.t("pane.col_added")).FontSize(11.5).TextColor(p.TextMuted).Width(addedTimeColumnWidth).TextAlign(ui.End)
+		}
 	})
 }
 
-func (a *App) viewListSkeleton(c *ui.Context) {
-	a.viewSkeletonColumnHeader(c)
+func (a *App) viewListSkeleton(c *ui.Context, showAdded bool) {
+	a.viewSkeletonColumnHeader(c, showAdded)
 	rows := []struct {
 		namePct float32
 		hasTag  bool
@@ -132,12 +139,12 @@ func (a *App) viewListSkeleton(c *ui.Context) {
 	}
 	ui.Column(c).Grow(1).FillWidth().Padding(4, 0).Gap(2).Clip().Children(func() {
 		for _, spec := range rows {
-			a.viewListSkeletonRow(c, spec.namePct, spec.hasTag, spec.sizeW, spec.timeW)
+			a.viewListSkeletonRow(c, spec.namePct, spec.hasTag, spec.sizeW, spec.timeW, showAdded)
 		}
 	})
 }
 
-func (a *App) viewListSkeletonRow(c *ui.Context, namePct float32, hasTag bool, sizeW, timeW float32) {
+func (a *App) viewListSkeletonRow(c *ui.Context, namePct float32, hasTag bool, sizeW, timeW float32, showAdded bool) {
 	ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Children(func() {
 		a.skeletonBar(c, 4).Size(15, 15)
 		ui.Box(c).Grow(1).AlignItems(ui.Start).Children(func() {
@@ -154,14 +161,17 @@ func (a *App) viewListSkeletonRow(c *ui.Context, namePct float32, hasTag bool, s
 		ui.Box(c).Width(78).AlignItems(ui.End).Children(func() {
 			a.skeletonBar(c, 4).Width(timeW).Height(10)
 		})
+		if showAdded {
+			a.viewAddedTimeSkeleton(c, timeW, 10)
+		}
 	})
 }
 
 func (a *App) viewCategoryLoadMoreSkeleton(c *ui.Context) {
 	ui.Column(c).FillWidth().Padding(2, 0).Gap(2).Children(func() {
-		a.viewListSkeletonRow(c, 58, true, 44, 54)
-		a.viewListSkeletonRow(c, 46, true, 38, 48)
-		a.viewListSkeletonRow(c, 64, true, 48, 52)
+		a.viewListSkeletonRow(c, 58, true, 44, 54, false)
+		a.viewListSkeletonRow(c, 46, true, 38, 48, false)
+		a.viewListSkeletonRow(c, 64, true, 48, 52, false)
 	})
 }
 
@@ -184,7 +194,7 @@ func (a *App) viewGridSkeleton(c *ui.Context) {
 
 func (a *App) viewTreeSkeleton(c *ui.Context) {
 	p := a.palette
-	a.viewSkeletonColumnHeader(c)
+	a.viewSkeletonColumnHeader(c, true)
 	rows := []struct {
 		depth   int
 		namePct float32
@@ -232,6 +242,7 @@ func (a *App) viewTreeSkeleton(c *ui.Context) {
 				ui.Box(c).Width(78).AlignItems(ui.End).Children(func() {
 					a.skeletonBar(c, 4).Width(spec.timeW).Height(10)
 				})
+				a.viewAddedTimeSkeleton(c, spec.timeW, 10)
 			})
 		}
 	})
@@ -263,6 +274,13 @@ func (a *App) viewTreeChildLoadingSkeletonRow(c *ui.Context, depth int, variant 
 		ui.Box(c).Width(78).AlignItems(ui.End).Children(func() {
 			a.skeletonBar(c, 4).Width(46).Height(9)
 		})
+		a.viewAddedTimeSkeleton(c, 46, 9)
+	})
+}
+
+func (a *App) viewAddedTimeSkeleton(c *ui.Context, width, height float32) {
+	ui.Box(c).Width(addedTimeColumnWidth).AlignItems(ui.End).Children(func() {
+		a.skeletonBar(c, 4).Width(width).Height(height)
 	})
 }
 

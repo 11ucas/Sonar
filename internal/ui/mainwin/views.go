@@ -962,19 +962,27 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 			return
 		}
 
+		showAdded := t.CategoryID == ""
 		// List & Tree view shared clickable sort headers
 		ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
-			ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
-				BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-				if a.sortHeaderBtn(c, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Clicked() {
+			header := ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
+				BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+			if showAdded {
+				header.Gap(8)
+			}
+			header.Children(func() {
+				if a.sortHeaderBtn(c, t, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Clicked() {
 					a.toggleSort(SortName)
 				}
 				ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(74)
-				if a.sortHeaderBtn(c, a.t("pane.col_size"), SortSize, ui.End).Width(64).Clicked() {
+				if a.sortHeaderBtn(c, t, a.t("pane.col_size"), SortSize, ui.End).Width(64).Clicked() {
 					a.toggleSort(SortSize)
 				}
-				if a.sortHeaderBtn(c, a.t("pane.col_modified"), SortModified, ui.End).Width(78).Clicked() {
+				if a.sortHeaderBtn(c, t, a.t("pane.col_modified"), SortModified, ui.End).Width(78).Clicked() {
 					a.toggleSort(SortModified)
+				}
+				if showAdded && a.sortHeaderBtn(c, t, a.t("pane.col_added"), SortAdded, ui.End).Width(addedTimeColumnWidth).Clicked() {
+					a.toggleSort(SortAdded)
 				}
 			})
 
@@ -1068,6 +1076,9 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 					}
 					ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
 					ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
+					if showAdded {
+						a.viewAddedTime(c, ent)
+					}
 				})
 				row.PopoverMenu(func(m *ui.Menu) {
 					a.markWindowInteracted()
@@ -1238,6 +1249,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 			}
 			ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
 			ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
+			a.viewAddedTime(c, ent)
 		})
 		row.PopoverMenu(func(m *ui.Menu) {
 			a.markWindowInteracted()
@@ -1411,13 +1423,20 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 	}
 }
 
-func (a *App) sortHeaderBtn(c *ui.Context, label string, field SortField, align ui.Align) ui.Element {
+const addedTimeColumnWidth = 78
+
+func (a *App) viewAddedTime(c *ui.Context, ent provider.Entry) {
+	ui.Text(c, a.tr.RelTime(ent.AddedTime)).FontSize(12).TextColor(a.palette.TextMuted).Width(addedTimeColumnWidth).TextAlign(ui.End)
+}
+
+func (a *App) sortHeaderBtn(c *ui.Context, t *Tab, label string, field SortField, align ui.Align) ui.Element {
 	p := a.palette
 	txt := label
 	targetCol := p.TextMuted
-	if a.sortField == field {
+	sortField, sortDesc := a.folderSort(t.CategoryID != "")
+	if sortField == field {
 		targetCol = p.TextSecondary
-		if a.sortDesc {
+		if sortDesc {
 			txt = label + " ↓"
 		} else {
 			txt = label + " ↑"

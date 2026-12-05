@@ -108,16 +108,17 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 			mimeType = detectMimeByExt(ext)
 		}
 		entries = append(entries, provider.Entry{
-			HostID:   provider.LocalHostID,
-			Path:     full,
-			Name:     name,
-			Ext:      ext,
-			IsDir:    isDir,
-			Size:     info.Size(),
-			ModTime:  info.ModTime(),
-			MimeType: mimeType,
-			IsHidden: strings.HasPrefix(name, "."),
-			Symlink:  symlink,
+			HostID:    provider.LocalHostID,
+			Path:      full,
+			Name:      name,
+			Ext:       ext,
+			IsDir:     isDir,
+			Size:      info.Size(),
+			ModTime:   info.ModTime(),
+			AddedTime: directoryAddedTime(full),
+			MimeType:  mimeType,
+			IsHidden:  strings.HasPrefix(name, "."),
+			Symlink:   symlink,
 		})
 	}
 

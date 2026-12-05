@@ -27,18 +27,19 @@ type Capabilities struct {
 
 // Entry represents a file or directory on any host.
 type Entry struct {
-	HostID   HostID    `json:"hostId"`
-	Path     string    `json:"path"`
-	Name     string    `json:"name"`
-	Ext      string    `json:"ext"`
-	IsDir    bool      `json:"isDir"`
-	Size     int64     `json:"size"`
-	ModTime  time.Time `json:"modTime"`
-	MimeType string    `json:"mimeType"`
-	IsHidden bool      `json:"isHidden"`
-	Symlink  string    `json:"symlink,omitempty"`
-	Category string    `json:"category,omitempty"`
-	Tags     []string  `json:"tags,omitempty"`
+	HostID    HostID    `json:"hostId"`
+	Path      string    `json:"path"`
+	Name      string    `json:"name"`
+	Ext       string    `json:"ext"`
+	IsDir     bool      `json:"isDir"`
+	Size      int64     `json:"size"`
+	ModTime   time.Time `json:"modTime"`
+	AddedTime time.Time `json:"addedTime,omitzero"` // Time this entry was added to its parent directory.
+	MimeType  string    `json:"mimeType"`
+	IsHidden  bool      `json:"isHidden"`
+	Symlink   string    `json:"symlink,omitempty"`
+	Category  string    `json:"category,omitempty"`
+	Tags      []string  `json:"tags,omitempty"`
 }
 
 // ReadRange specifies a byte range for streaming file reads.

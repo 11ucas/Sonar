@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -67,9 +68,9 @@ func (s *stubTreeRemoteProvider) OpenRead(_ context.Context, _ string, _ provide
 func (s *stubTreeRemoteProvider) WriteFile(_ context.Context, _ string, _ io.Reader, _ time.Time) error {
 	return nil
 }
-func (s *stubTreeRemoteProvider) Mkdir(_ context.Context, _ string) error          { return nil }
-func (s *stubTreeRemoteProvider) Rename(_ context.Context, _, _ string) error      { return nil }
-func (s *stubTreeRemoteProvider) Copy(_ context.Context, _, _ string) error        { return nil }
+func (s *stubTreeRemoteProvider) Mkdir(_ context.Context, _ string) error     { return nil }
+func (s *stubTreeRemoteProvider) Rename(_ context.Context, _, _ string) error { return nil }
+func (s *stubTreeRemoteProvider) Copy(_ context.Context, _, _ string) error   { return nil }
 func (s *stubTreeRemoteProvider) MoveToTrash(_ context.Context, _ string) (string, error) {
 	return "", nil
 }
@@ -90,6 +91,82 @@ func newTestAppForTree(t *testing.T, startDir string) (*App, *engine.Engine) {
 	}
 	t.Cleanup(func() { _ = eng.Close() })
 	return NewApp(eng, startDir), eng
+}
+
+func TestFolderSortByAddedTime(t *testing.T) {
+	root := t.TempDir()
+	app, _ := newTestAppForTree(t, root)
+	app.showSidebar = false
+	tab := app.curTab()
+	tab.ViewMode = ViewList
+	tab.DirSkeleton = false
+	older := time.Now().Add(-48 * time.Hour)
+	newer := older.Add(time.Hour)
+	folder := filepath.Join(root, "folder")
+	tab.Entries = []provider.Entry{
+		{Path: filepath.Join(root, "unknown"), Name: "unknown"},
+		{Path: filepath.Join(root, "z-new"), Name: "z-new", AddedTime: newer},
+		{Path: folder, Name: "folder", IsDir: true},
+		{Path: filepath.Join(root, "a-new"), Name: "a-new", AddedTime: newer},
+		{Path: filepath.Join(root, "old"), Name: "old", AddedTime: older},
+	}
+	app.applyFilterAndSort(tab)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	assertList := func(want ...string) {
+		t.Helper()
+		var got []string
+		for _, entry := range tab.Filtered {
+			got = append(got, entry.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("list order = %v, want %v", got, want)
+		}
+	}
+
+	click("Date Added")
+	assertList("folder", "a-new", "z-new", "old", "unknown")
+	if !tt.HasText("Date Added ↓") || !tt.HasText(app.tr.RelTime(newer)) || !tt.HasText("--") {
+		t.Fatal("expected descending sort indicator, relative time, and missing-time placeholder")
+	}
+	click("Date Added ↓")
+	assertList("folder", "old", "a-new", "z-new", "unknown")
+
+	tab.ViewMode = ViewTree
+	tab.TreeExpanded = map[string]bool{folder: true}
+	tab.TreeChildren = map[string][]provider.Entry{
+		folder: {
+			{Path: filepath.Join(folder, "child-new"), Name: "child-new", AddedTime: newer},
+			{Path: filepath.Join(folder, "child-unknown"), Name: "child-unknown"},
+			{Path: filepath.Join(folder, "child-old"), Name: "child-old", AddedTime: older},
+		},
+	}
+	app.applyFilterAndSort(tab)
+	tt.Frame()
+	assertTree := func(want ...string) {
+		t.Helper()
+		var got []string
+		for _, row := range tab.TreeRows {
+			got = append(got, row.Entry.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("tree order = %v, want %v", got, want)
+		}
+	}
+	assertTree("folder", "child-old", "child-new", "child-unknown", "old", "a-new", "z-new", "unknown")
+	click("Date Added ↑")
+	assertTree("folder", "child-new", "child-old", "child-unknown", "a-new", "z-new", "old", "unknown")
+	if field, desc := app.folderSort(true); field != SortName || desc {
+		t.Fatalf("category sort = (%v, %v), want ascending name", field, desc)
+	}
 }
 
 func TestGitRepoAutoTreeAndPreferenceRules(t *testing.T) {
@@ -694,4 +771,3 @@ func TestGitAutoTreeDuringAsyncNavigationAndLiveRefresh(t *testing.T) {
 		t.Fatalf("expected explicit reload during in-flight gitRepo load to still switch to ViewTree, isGit=%v mode=%v", app.curTab().IsGitRepo, app.curViewMode())
 	}
 }
-

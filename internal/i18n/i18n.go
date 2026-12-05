@@ -320,6 +320,7 @@ var enMessages = map[string]string{
 	"pane.col_tag":            "Tag",
 	"pane.col_size":           "Size",
 	"pane.col_modified":       "Modified",
+	"pane.col_added":          "Date Added",
 	"tree.loading":            "Loading...",
 	"tree.load_error":         "Failed to load: %s",
 
@@ -891,6 +892,7 @@ var zhMessages = map[string]string{
 	"pane.col_tag":            "标签",
 	"pane.col_size":           "大小",
 	"pane.col_modified":       "修改时间",
+	"pane.col_added":          "添加时间",
 	"tree.loading":            "正在加载...",
 	"tree.load_error":         "加载失败：%s",
 

@@ -278,6 +278,18 @@ func (a *App) sortEntries(out []provider.Entry) {
 			} else {
 				less = compareName(items[i], items[j])
 			}
+		case SortAdded:
+			x, y := items[i].entry.AddedTime, items[j].entry.AddedTime
+			if x.IsZero() != y.IsZero() {
+				return !x.IsZero()
+			}
+			if x.Equal(y) {
+				return compareName(items[i], items[j])
+			}
+			if a.sortDesc {
+				return x.After(y)
+			}
+			return x.Before(y)
 		case SortModified:
 			if !items[i].entry.ModTime.Equal(items[j].entry.ModTime) {
 				less = items[i].entry.ModTime.Before(items[j].entry.ModTime)
