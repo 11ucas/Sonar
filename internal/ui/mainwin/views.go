@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/shortcut"
@@ -606,8 +607,11 @@ func (a *App) viewWorkspace(c *ui.Context) {
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			a.viewCollapsedSidebarControls(c, wsPadLeft)
 			ui.Row(c.Key("ws:topbar-main")).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {
+				var hoveredDragTab *Tab
+				var pendingTabDrop func()
 				for i, tab := range a.tabs {
 					idx := i
+					curTabItem := tab
 					active := idx == a.activeTab
 					el := ui.Row(c.Key(fmt.Sprintf("ws-tab:%d", idx))).Height(28).PaddingX(10).Gap(6).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
 					targetBg := transparentOf(p.BgHover)
@@ -624,9 +628,26 @@ func (a *App) viewWorkspace(c *ui.Context) {
 					if bg.A > 0 {
 						el.Background(bg)
 					}
+					if curTabItem.CategoryID == "" && curTabItem.Dir != "" && !isS3Host(curTabItem.HostID) {
+						if payload, over := ui.DragOver[DragPayload](el); over {
+							if a.canMovePayloadToTab(payload, curTabItem) {
+								el.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+							}
+							if !active && payload.HostID == curTabItem.HostID && len(payload.Paths) > 0 {
+								hoveredDragTab = curTabItem
+							}
+						}
+						if payload, ok := ui.Drop[DragPayload](el); ok && a.canMovePayloadToTab(payload, curTabItem) {
+							dropPayload := payload
+							dstDir := curTabItem.Dir
+							pendingTabDrop = func() {
+								a.initiateSameHostMove(dropPayload.HostID, dropPayload.Paths, dstDir)
+							}
+						}
+					}
 					el.Children(func() {
 						ui.Icon(c, theme.IconFolder).Size(13, 13).TextColor(fg)
-						ui.Text(c, tab.Title()).FontSize(12.5).TextColor(fg).SingleLine()
+						ui.Text(c, curTabItem.Title()).FontSize(12.5).TextColor(fg).SingleLine()
 						if len(a.tabs) > 1 {
 							closeBtn := ui.Box(c.Key("close")).Padding(2).Radius(4).Cursor(ui.CursorPointer)
 							targetCloseBg := transparentOf(p.BgHover)
@@ -651,6 +672,32 @@ func (a *App) viewWorkspace(c *ui.Context) {
 					if el.Clicked() {
 						a.switchWorkspaceTab(idx)
 					}
+				}
+				if pendingTabDrop != nil {
+					a.dragHoverTab = nil
+					a.dragHoverSince = time.Time{}
+					pendingTabDrop()
+				} else if hoveredDragTab != nil {
+					now := c.Now()
+					if a.dragHoverTab != hoveredDragTab {
+						a.dragHoverTab = hoveredDragTab
+						a.dragHoverSince = now
+						c.After(tabDragHoverSwitchDelay)
+					} else {
+						elapsed := now.Sub(a.dragHoverSince)
+						if elapsed >= tabDragHoverSwitchDelay {
+							if targetIdx := a.indexOfTab(hoveredDragTab); targetIdx >= 0 && targetIdx != a.activeTab {
+								a.switchWorkspaceTab(targetIdx)
+							}
+							a.dragHoverTab = nil
+							a.dragHoverSince = time.Time{}
+						} else {
+							c.After(tabDragHoverSwitchDelay - elapsed)
+						}
+					}
+				} else if a.dragHoverTab != nil {
+					a.dragHoverTab = nil
+					a.dragHoverSince = time.Time{}
 				}
 				if a.iconBtn(c, theme.IconPlus, a.t("toolbar.new_tab")).Clicked() {
 					a.openNewTab()
@@ -946,7 +993,9 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				t.ListState.EndReached = nil
 			}
 			var pendingAction func()
-			ui.List(c.Key("folder:plain-list"), &t.ListState, len(items), func(i int) {
+			var itemRects []marqueeItemRect
+			anyItemInteracted := false
+			listEl := ui.List(c.Key("folder:plain-list"), &t.ListState, len(items), func(i int) {
 				ent := items[i]
 				selected := t.isPathSelected(ent.Path, i)
 				multiActive := len(t.SelectedSet) > 1
@@ -954,8 +1003,12 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				if t.CategoryID != "" {
 					rowHeight = 44
 				}
-				row := ui.Row(c).FillWidth().Height(rowHeight).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
+				row := ui.Row(c.Key("row:"+string(ent.HostID)+":"+ent.Path)).FillWidth().Height(rowHeight).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
 					Drag(a.dragPayloadFor(t, ent, i))
+				itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: row.Bounds()})
+				if row.Pressed() || row.Dragging() {
+					anyItemInteracted = true
+				}
 				if t.CategoryID != "" {
 					row.Tooltip(a.compactDisplayPath(ent.HostID, ent.Path))
 				}
@@ -1042,6 +1095,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 					a.buildEntryContextMenu(c, m, t, ent)
 				}, a.contextMenuOptions())
 				if row.DoubleClicked() {
+					anyItemInteracted = true
 					idx, target := i, ent
 					pendingAction = func() {
 						t.clearSelection()
@@ -1049,12 +1103,17 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 						a.openEntry(t, target)
 					}
 				} else if row.Clicked() {
+					anyItemInteracted = true
 					idx, mods := i, row.ClickModifiers()
 					pendingAction = func() {
 						a.handleRowClick(t, idx, mods)
 					}
 				}
 			}).Grow(1).FillWidth()
+			listEl.PopoverMenu(func(m *ui.Menu) {
+				a.buildDirContextMenu(m, t)
+			}, a.contextMenuOptions())
+			a.updateMarqueeSelection(c, t, listEl, itemRects, anyItemInteracted)
 			if t.CategoryID != "" && t.CategoryLoadingMore {
 				a.viewCategoryLoadMoreSkeleton(c)
 			}
@@ -1070,6 +1129,8 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 	rows := t.TreeRows
 	multiActive := len(t.SelectedSet) > 1
 	var pendingAction func()
+	var itemRects []marqueeItemRect
+	anyItemInteracted := false
 	listEl := ui.List(c.Key("folder:tree-list"), &t.TreeState, len(rows), func(i int) {
 		tr := rows[i]
 		if tr.Kind == TreeRowLoading {
@@ -1107,8 +1168,12 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 		}
 		ent := tr.Entry
 		selected := t.isPathSelected(ent.Path, i)
-		row := ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
+		row := ui.Row(c.Key("trow:"+string(ent.HostID)+":"+ent.Path)).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
 			Drag(a.dragPayloadFor(t, ent, i))
+		itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: row.Bounds()})
+		if row.Pressed() || row.Dragging() {
+			anyItemInteracted = true
+		}
 		hovered := row.Hovered()
 		if selected {
 			row.Background(p.BgActive)
@@ -1215,6 +1280,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 			a.buildEntryContextMenu(c, m, t, ent)
 		}, a.contextMenuOptions())
 		if row.DoubleClicked() {
+			anyItemInteracted = true
 			idx, target := i, ent
 			pendingAction = func() {
 				t.clearSelection()
@@ -1222,6 +1288,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 				a.openEntry(t, target)
 			}
 		} else if row.Clicked() {
+			anyItemInteracted = true
 			idx, mods, target := i, row.ClickModifiers(), ent
 			pendingAction = func() {
 				a.handleRowClick(t, idx, mods)
@@ -1234,6 +1301,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 	listEl.PopoverMenu(func(m *ui.Menu) {
 		a.buildDirContextMenu(m, t)
 	}, a.contextMenuOptions())
+	a.updateMarqueeSelection(c, t, listEl, itemRects, anyItemInteracted)
 	if pendingAction != nil {
 		pendingAction()
 	}
@@ -1244,8 +1312,11 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 	syncLoad := a.win == nil
 	items := t.Filtered
 	var pendingAction func()
+	var itemRects []marqueeItemRect
+	anyItemInteracted := false
 	nearGridEnd := false
-	ui.GridView(c, &t.GridState, len(items), 152, 138, func(i int) {
+	multiActive := len(t.SelectedSet) > 1
+	gridEl := ui.GridView(c, &t.GridState, len(items), 152, 138, func(i int) {
 		if t.CategoryID != "" && t.CategoryHasMore && !t.CategoryLoadingMore && len(items) >= categoryPageSize && i >= len(items)-6 {
 			nearGridEnd = true
 		}
@@ -1255,9 +1326,13 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 		isAppIcon := a.isLocalAppEntry(ent)
 		isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(ent.Ext)
 
-		card := ui.Column(c.Key("grid:"+ent.Path)).Fill().Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
+		card := ui.Column(c.Key("grid:"+string(ent.HostID)+":"+ent.Path)).Fill().Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
 			Radius(9).Cursor(ui.CursorPointer).
 			Drag(a.dragPayloadFor(t, ent, i))
+		itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: card.Bounds()})
+		if card.Pressed() || card.Dragging() {
+			anyItemInteracted = true
+		}
 		if t.CategoryID != "" {
 			card.Tooltip(a.compactDisplayPath(ent.HostID, ent.Path))
 		}
@@ -1331,6 +1406,17 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 			lblWrap.Children(func() {
 				ui.Text(c, a.entryDisplayName(ent)).FontSize(12).FontWeight(500).TextColor(nameCol).SingleLine().TruncateMiddle().TextAlign(ui.Center)
 			})
+
+			if multiActive {
+				chk := ui.Box(c).Absolute().Left(12).Top(12).Size(16, 16).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
+				if selected {
+					chk.Background(p.TextPrimary).Children(func() {
+						ui.Text(c, "✓").FontSize(10).FontWeight(700).TextColor(p.BgCanvas)
+					})
+				} else {
+					chk.Background(p.BgCanvas.Alpha(0.75)).Border(1, p.BorderDefault)
+				}
+			}
 		})
 		card.PopoverMenu(func(m *ui.Menu) {
 			a.markWindowInteracted()
@@ -1343,6 +1429,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 			a.buildEntryContextMenu(c, m, t, ent)
 		}, a.contextMenuOptions())
 		if card.DoubleClicked() {
+			anyItemInteracted = true
 			idx, target := i, ent
 			pendingAction = func() {
 				t.clearSelection()
@@ -1350,12 +1437,17 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 				a.openEntry(t, target)
 			}
 		} else if card.Clicked() {
+			anyItemInteracted = true
 			idx, mods := i, card.ClickModifiers()
 			pendingAction = func() {
 				a.handleRowClick(t, idx, mods)
 			}
 		}
 	}).Grow(1).FillWidth().Gap(10).PaddingY(6)
+	gridEl.PopoverMenu(func(m *ui.Menu) {
+		a.buildDirContextMenu(m, t)
+	}, a.contextMenuOptions())
+	a.updateMarqueeSelection(c, t, gridEl, itemRects, anyItemInteracted)
 	if nearGridEnd {
 		a.loadMoreCategoryEntries(t)
 	}

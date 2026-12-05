@@ -232,7 +232,8 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		a.buildS3EntryMenu(c, m, t, p, ent)
 		return
 	}
-	selCount := len(a.selectedEntries(t))
+	selEnts := a.selectedEntries(t)
+	selCount := len(selEnts)
 	multi := selCount > 1
 
 	inTree := a.effectiveViewMode(t) == ViewTree
@@ -310,6 +311,27 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 	}
 	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboard == nil || len(a.clipboard.Paths) == 0 || t.CategoryID != "").Chosen() {
 		a.pasteClipboard(t)
+	}
+	if len(selEnts) > 0 {
+		selPaths := make([]string, 0, len(selEnts))
+		for _, e := range selEnts {
+			selPaths = append(selPaths, e.Path)
+		}
+		hostID := selEnts[0].HostID
+		if tabTargets := a.moveToTabTargets(hostID, selPaths); len(tabTargets) > 0 {
+			moveLbl := a.t("menu.move_to_tab")
+			if multi {
+				moveLbl = a.tf("menu.move_to_tab_n", selCount)
+			}
+			m.Submenu(moveLbl, func(sub *ui.Menu) {
+				for _, target := range tabTargets {
+					dstDir := target.Tab.Dir
+					if sub.Item(target.Label).Chosen() {
+						a.initiateSameHostMove(hostID, selPaths, dstDir)
+					}
+				}
+			})
+		}
 	}
 	if !multi {
 		if a.menuShortcut(m.Item(a.t("menu.copy_path")), shortcut.ActionCopyPath).Chosen() {
