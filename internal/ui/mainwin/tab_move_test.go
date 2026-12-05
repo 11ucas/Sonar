@@ -242,13 +242,24 @@ func TestMarqueeFromBottomPaddingAfterScrolling(t *testing.T) {
 			}
 			app, _, _ := newTabMoveTestApp(t, dir, i18n.LangEN)
 			app.SetViewMode(view.mode)
-			tt := ui.NewTester(app.View, 1280, 600)
-			tt.Frame()
-			first, ok := tt.Find("file-00.txt")
-			if !ok {
-				t.Fatal("first file missing")
+			tab := app.curTab()
+			handle := &tab.ListState.Handle
+			scrollToEnd := tab.ListState.ScrollToEnd
+			switch view.mode {
+			case ViewTree:
+				handle = &tab.TreeState.Handle
+				scrollToEnd = tab.TreeState.ScrollToEnd
+			case ViewGrid:
+				handle = &tab.GridState.Handle
+				scrollToEnd = func() { tab.GridState.ScrollTo(fileCount-1, ui.End) }
 			}
-			tt.Scroll(first.X+10, first.Y+first.H/2, 0, 1e6)
+			var bounds ui.Rect
+			tt := ui.NewTester(func(c *ui.Context) {
+				app.View(c)
+				bounds = handle.Bounds(c)
+			}, 1280, 600)
+			tt.Frame()
+			scrollToEnd()
 			tt.Frame()
 			last, ok := tt.Find("file-39.txt")
 			if !ok {
@@ -259,10 +270,13 @@ func TestMarqueeFromBottomPaddingAfterScrolling(t *testing.T) {
 				t.Fatal("second to last file missing at scroll end")
 			}
 
-			x, y := last.X+10, last.Y+last.H+16
+			x, y := last.X+10, bounds.Y+bounds.H-14
 			dstX, dstY := previous.X+20, previous.Y+previous.H/2
 			tt.Press(x, y)
 			tt.Frame()
+			if !app.marquee.Tracking {
+				t.Fatalf("marquee did not start at (%v, %v) in viewport %v", x, y, bounds)
+			}
 			tt.Move(dstX, dstY)
 			tt.Frame()
 			tt.Release(dstX, dstY)
