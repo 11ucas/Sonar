@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/11ucas/sonar/internal/preview"
+	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
@@ -320,7 +321,9 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 		} else if pt == nil || pt.Path == "" {
 			a.viewPreviewEmptyPlaceholder(c)
 		} else {
-			if pt.Plan.Kind == preview.KindIncompatible {
+			if pt.Plan.Entry.IsCloudOnly() || a.entryCloudState(pt.Plan.Entry) != provider.CloudNone {
+				a.viewICloudPlaceholderPreview(c, dirTab, pt)
+			} else if pt.Plan.Kind == preview.KindIncompatible {
 				a.viewPreviewIncompatiblePlugin(c, pt)
 			} else if pt.isRasterImage() && (!pt.ImageZoomWebView || a.win == nil) {
 				a.viewNativeImageInspector(c, pt)

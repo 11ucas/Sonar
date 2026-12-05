@@ -4,12 +4,16 @@ import (
 	"context"
 	"math"
 	"os"
+	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 
+	"github.com/11ucas/sonar/internal/i18n"
+	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/store"
 )
@@ -138,26 +142,44 @@ func computeBaseScore(frecNorm float64, isDir bool, depth int) float64 {
 
 // Engine executes fast in-memory fuzzy path searches, FTS5 content lookups, and federated remote queries.
 type Engine struct {
-	store           *store.Store
-	reg             *provider.Registry
-	homeDir         string
-	mu              sync.RWMutex
-	entries         []memEntry
-	pathIndex       map[string]int // "hostID\x00path" -> index in entries
-	frecency        map[string]float64
-	defaultTopAll   []Hit
-	defaultTopDirs  []Hit
-	defaultTopValid bool
+	store            *store.Store
+	reg              *provider.Registry
+	homeDir          string
+	icloudMobileDocs string
+	mu               sync.RWMutex
+	entries          []memEntry
+	pathIndex        map[string]int // "hostID\x00path" -> index in entries
+	frecency         map[string]float64
+	defaultTopAll    []Hit
+	defaultTopDirs   []Hit
+	defaultTopValid  bool
 }
 
 func New(st *store.Store) *Engine {
 	home, _ := os.UserHomeDir()
-	return &Engine{
-		store:     st,
-		homeDir:   home,
-		pathIndex: make(map[string]int),
-		frecency:  make(map[string]float64),
+	var icloudMD string
+	if runtime.GOOS == "darwin" && home != "" {
+		icloudMD = icloud.MobileDocsDir(home)
 	}
+	return &Engine{
+		store:            st,
+		homeDir:          home,
+		icloudMobileDocs: icloudMD,
+		pathIndex:        make(map[string]int),
+		frecency:         make(map[string]float64),
+	}
+}
+
+// SetICloudMobileDocs configures the Mobile Documents path used to format friendly
+// iCloud Drive display paths in Quick Jump search results.
+func (e *Engine) SetICloudMobileDocs(dir string) {
+	e.mu.Lock()
+	if strings.TrimSpace(dir) == "" {
+		e.icloudMobileDocs = ""
+	} else {
+		e.icloudMobileDocs = filepath.Clean(dir)
+	}
+	e.mu.Unlock()
 }
 
 // SetRegistry binds the provider registry to enable federated cross-host queries (@host / @all).
@@ -202,12 +224,18 @@ func (e *Engine) Reload(ctx context.Context) error {
 
 func (e *Engine) buildMemEntry(r store.FileRecord, frecRaw float64) memEntry {
 	disp := r.Path
-	if e.homeDir != "" && strings.HasPrefix(disp, e.homeDir) {
+	if r.HostID == string(provider.LocalHostID) && e.icloudMobileDocs != "" {
+		if compact, ok := icloud.CompactDisplayPath(e.icloudMobileDocs, r.Path, "iCloud Drive", i18n.LangEN); ok {
+			disp = compact
+		}
+	}
+	if disp == r.Path && e.homeDir != "" && strings.HasPrefix(disp, e.homeDir) {
 		disp = "~" + disp[len(e.homeDir):]
 	}
+	isCloudStub := r.HostID == string(provider.LocalHostID) && icloud.IsPlaceholderName(filepath.Base(r.Path))
 	catID := r.CategoryID
 	tags := r.Tags
-	if !r.IsDir && catID == "" {
+	if !r.IsDir && catID == "" && !isCloudStub {
 		if rc, rt := store.RuleClassifyPath(r.Path, r.Name, r.Ext); rc != "" {
 			catID = rc
 			if len(tags) == 0 && rt != "" {

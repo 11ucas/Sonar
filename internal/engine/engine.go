@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/fileops"
+	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
@@ -164,6 +166,13 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 
 	e.AI = ai.NewService(st, cfg.AI, notifySync)
 	e.Indexer = index.New(st, cfg.IndexRoots, cfg.IgnoreNames, notifySync)
+	if runtime.GOOS == "darwin" {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			md := icloud.MobileDocsDir(home)
+			e.Indexer.SetICloudMobileDocs(md)
+			e.Search.SetICloudMobileDocs(md)
+		}
+	}
 	e.Indexer.SetOnStatusChanged(fireStatusCallbacks)
 	e.Indexer.SetOnDelta(func(upserts []store.FileRecord, deletedPaths []string) {
 		e.Search.ApplyDelta(string(provider.LocalHostID), upserts, deletedPaths)

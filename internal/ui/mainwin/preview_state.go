@@ -115,11 +115,14 @@ func (pt *PreviewTab) isRasterImage() bool {
 		return false
 	}
 	ent := pt.Plan.Entry
-	return ent.Path != "" && !ent.IsDir && ent.HostID == provider.LocalHostID && IsRasterImageExt(ent.Ext)
+	return ent.Path != "" && !ent.IsDir && !ent.IsCloudOnly() && ent.HostID == provider.LocalHostID && IsRasterImageExt(ent.Ext)
 }
 
 func (pt *PreviewTab) needsWebView() bool {
 	if pt == nil {
+		return false
+	}
+	if pt.Plan.Entry.IsCloudOnly() {
 		return false
 	}
 	if pt.ShowInspector {
@@ -520,6 +523,20 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 	if ent.Path == "" {
 		pt.Plan = preview.Plan{Kind: preview.KindNative}
 		pt.InspectInfo = FileInspectInfo{}
+		return
+	}
+
+	// Guardrail: never stat-sniff, open, thumbnail, or spawn a WebView for undownloaded iCloud files.
+	if ent.IsCloudOnly() {
+		pt.destroyWebView()
+		pt.Plan = preview.Plan{Kind: preview.KindNative, Entry: ent}
+		pt.InspectInfo = FileInspectInfo{
+			Path:      ent.Path,
+			ParentDir: dirPathForHost(ent.HostID, ent.Path),
+			Ext:       strings.TrimPrefix(strings.ToLower(ent.Ext), "."),
+		}
+		pt.MetaLoading = false
+		pt.MetaSkeleton = false
 		return
 	}
 

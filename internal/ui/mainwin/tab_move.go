@@ -140,6 +140,9 @@ func (a *App) filterMovablePaths(hostID provider.HostID, rawPaths []string, dstD
 	deduped := dedupeMovePaths(hostID, rawPaths)
 	out := make([]string, 0, len(deduped))
 	for _, src := range deduped {
+		if hostID == provider.LocalHostID && a.isProtectedICloudAppContainerPath(src) {
+			continue
+		}
 		if src == cleanDst ||
 			isDescendantPathForHost(hostID, cleanDst, src) ||
 			dirPathForHost(hostID, src) == cleanDst {
@@ -187,14 +190,14 @@ func (a *App) moveToTabTargets(hostID provider.HostID, rawPaths []string) []move
 			continue
 		}
 		eligible = append(eligible, tab)
-		titleCount[tab.Title()]++
+		titleCount[a.tabDisplayTitle(tab)]++
 	}
 	if len(eligible) == 0 {
 		return nil
 	}
 	targets := make([]moveTabTarget, 0, len(eligible))
 	for _, tab := range eligible {
-		lbl := tab.Title()
+		lbl := a.tabDisplayTitle(tab)
 		if titleCount[lbl] > 1 {
 			lbl = fmt.Sprintf("%s (%s)", lbl, a.compactDisplayPath(tab.HostID, tab.Dir))
 		}

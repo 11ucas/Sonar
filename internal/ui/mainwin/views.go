@@ -100,6 +100,8 @@ func (a *App) viewSidebar(c *ui.Context) {
 					})
 				}
 
+				a.viewSidebarICloudSection(c, t)
+
 				if a.hostSupportsAICategories(t.HostID) {
 					// AI CATEGORIES + Settings button (drag files onto any category to batch-assign & lock!)
 					ui.Row(c).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Children(func() {
@@ -643,8 +645,13 @@ func (a *App) viewWorkspace(c *ui.Context) {
 						}
 					}
 					el.Children(func() {
-						ui.Icon(c, theme.IconFolder).Size(13, 13).TextColor(fg)
-						ui.Text(c, curTabItem.Title()).FontSize(12.5).TextColor(fg).SingleLine()
+						tabIcon := theme.IconFolder
+						if curTabItem.CategoryID == "" && curTabItem.HostID == provider.LocalHostID && a.icloudStatus.Available &&
+							cleanPathForHost(curTabItem.HostID, curTabItem.Dir) == cleanPathForHost(curTabItem.HostID, a.icloudRootDir()) {
+							tabIcon = theme.IconCloud
+						}
+						ui.Icon(c, tabIcon).Size(13, 13).TextColor(fg)
+						ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(12.5).TextColor(fg).SingleLine()
 						if len(a.tabs) > 1 {
 							closeBtn := ui.Box(c.Key("close")).Padding(2).Radius(4).Cursor(ui.CursorPointer)
 							targetCloseBg := transparentOf(p.BgHover)
@@ -813,10 +820,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 						ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
 						ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
 					} else {
-						segs := breadcrumbSegments(t.Dir, a.hostHomeDir(t.HostID))
-						if s3, ok := a.s3Provider(t.HostID); ok {
-							segs = s3Breadcrumbs(t.Dir, s3.Bucket()+"/"+s3.Prefix())
-						}
+						segs := a.breadcrumbsForTab(t)
 						a.viewDirectoryBreadcrumbs(c, t, segs)
 					}
 					editStrip := ui.Box(c.Key("directory:edit-strip")).Grow(1).Height(26).Cursor(ui.CursorText).Tooltip(a.t("pane.click_edit_strip"))
@@ -1006,6 +1010,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 				} else {
 					ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
 				}
+				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 
 				tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
 				tagBox.Children(func() {
@@ -1173,6 +1178,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 				a.viewEntryRowIcon(c, ent)
 
 				ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 
 				if tr.IsLoading {
 					a.skeletonBar(c, 99).Size(28, 10)
@@ -1250,7 +1256,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 		ent := items[i]
 		selected := t.isPathSelected(ent.Path, i)
 		isMacApp := a.isLocalMacApp(ent)
-		isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(entryIconExtension(ent))
+		isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && !ent.IsCloudOnly() && IsRasterImageExt(entryIconExtension(ent))
 
 		card := ui.Column(c.Key("grid:"+string(ent.HostID)+":"+ent.Path)).Fill().Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
 			Radius(9).Cursor(ui.CursorPointer).
@@ -1306,6 +1312,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 				} else {
 					a.viewFileIcon(c, ent, 30, 64)
 				}
+				a.viewGridCloudBadge(c, ent)
 			})
 
 			// Crisp filename pill below thumbnail
@@ -1689,7 +1696,7 @@ func (a *App) viewFileIcon(c *ui.Context, ent provider.Entry, displaySize float3
 }
 
 func (a *App) viewEntryRowIcon(c *ui.Context, ent provider.Entry) {
-	if ent.HostID == provider.LocalHostID && !ent.IsDir && IsRasterImageExt(entryIconExtension(ent)) {
+	if ent.HostID == provider.LocalHostID && !ent.IsDir && !ent.IsCloudOnly() && IsRasterImageExt(entryIconExtension(ent)) {
 		if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
 			ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
 		} else {

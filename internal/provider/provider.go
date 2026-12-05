@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -25,21 +26,52 @@ type Capabilities struct {
 	Watchable bool `json:"watchable"`
 }
 
+// CloudState describes the local materialization state of an iCloud Drive file.
+type CloudState uint8
+
+const (
+	CloudNone        CloudState = iota // Local or regular remote file (not a cloud-only placeholder)
+	CloudOnly                          // Stored only in iCloud (legacy .icloud stub or macOS SF_DATALESS)
+	CloudDownloading                   // Currently downloading via brctl download
+)
+
 // Entry represents a file or directory on any host.
 type Entry struct {
-	HostID    HostID    `json:"hostId"`
-	Path      string    `json:"path"`
-	Name      string    `json:"name"`
-	Ext       string    `json:"ext"`
-	IsDir     bool      `json:"isDir"`
-	Size      int64     `json:"size"`
-	ModTime   time.Time `json:"modTime"`
-	AddedTime time.Time `json:"addedTime,omitzero"` // Time this entry was added to its parent directory.
-	MimeType  string    `json:"mimeType"`
-	IsHidden  bool      `json:"isHidden"`
-	Symlink   string    `json:"symlink,omitempty"`
-	Category  string    `json:"category,omitempty"`
-	Tags      []string  `json:"tags,omitempty"`
+	HostID      HostID     `json:"hostId"`
+	Path        string     `json:"path"`
+	Name        string     `json:"name"`
+	Ext         string     `json:"ext"`
+	IsDir       bool       `json:"isDir"`
+	Size        int64      `json:"size"`
+	ModTime     time.Time  `json:"modTime"`
+	AddedTime   time.Time  `json:"addedTime,omitzero"` // Time this entry was added to its parent directory.
+	MimeType    string     `json:"mimeType"`
+	IsHidden    bool       `json:"isHidden"`
+	Symlink     string     `json:"symlink,omitempty"`
+	Category    string     `json:"category,omitempty"`
+	Tags        []string   `json:"tags,omitempty"`
+	CloudState  CloudState `json:"cloudState,omitempty"`
+	CloudStub   string     `json:"cloudStub,omitempty"`   // On-disk path for legacy .name.icloud stub files.
+	CloudAppDir bool       `json:"cloudAppDir,omitempty"` // True for top-level aggregated iCloud App container folders.
+}
+
+// IsCloudOnly reports whether this entry is not yet downloaded locally.
+func (e Entry) IsCloudOnly() bool {
+	return e.CloudState != CloudNone
+}
+
+// IsLegacyCloudStub reports whether this entry is backed by a legacy `.xxx.icloud` stub file.
+func (e Entry) IsLegacyCloudStub() bool {
+	return e.CloudStub != ""
+}
+
+// LogicalPath returns the user-facing materialized path for a legacy `.icloud` stub,
+// or e.Path for all other entries.
+func (e Entry) LogicalPath() string {
+	if e.CloudStub != "" && e.Name != "" {
+		return filepath.Join(filepath.Dir(e.CloudStub), e.Name)
+	}
+	return e.Path
 }
 
 // ReadRange specifies a byte range for streaming file reads.
