@@ -4,8 +4,10 @@
 
 1. 从最新的 `origin/main` 确认需求还没有对应的 Issue。没有就先建：
 
+   类型只有两种：问题修复用 `Bug`，功能或优化用 `Feature`。不要留空，也不要选 `Task`。
+
    ```bash
-   gh issue create --repo 11ucas/Sonar --title "一句话需求" --body "$(cat <<'EOF'
+   gh issue create --repo 11ucas/Sonar --type Feature --title "一句话需求" --body "$(cat <<'EOF'
    ## 需求
 
    ...
@@ -17,7 +19,7 @@
    )"
    ```
 
-   正文写需求或当时的 plan，并写上验收标准。记下编号。
+   修复问题时把 `--type Feature` 换成 `--type Bug`。正文写需求或当时的 plan，并写上验收标准。记下编号。
 
 2. 开分支。`<slug>` 是小写英文 kebab-case，只含 `a-z`、`0-9` 和 `-`。日期用上海时区的当天：
 

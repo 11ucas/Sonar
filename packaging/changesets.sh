@@ -233,8 +233,16 @@ case "$cmd" in
       [[ -n "$repo" ]] || die "--online needs --repo"
       state="$(gh issue view "$ISSUE" --repo "$repo" --json state --jq .state)" || die "issue #$ISSUE was not found in $repo"
       [[ "$state" == "OPEN" ]] || die "issue #$ISSUE is $state; expected OPEN"
+      issue_type="$(gh issue view "$ISSUE" --repo "$repo" --json issueType --jq '.issueType.name // ""')" || die "issue #$ISSUE was not found in $repo"
+      case "$issue_type" in
+        Bug|Feature) ;;
+        "") die "issue #$ISSUE has no type. Bug fixes use Bug; features and improvements use Feature. Example: gh issue edit $ISSUE --repo $repo --type Feature" ;;
+        *) die "issue #$ISSUE has type $issue_type; expected Bug or Feature" ;;
+      esac
+      echo "ok $NOTE issue #$ISSUE ($issue_type)"
+    else
+      echo "ok $NOTE issue #$ISSUE"
     fi
-    echo "ok $NOTE issue #$ISSUE"
     ;;
   collect)
     [[ -n "$head" ]] || die "collect needs --head"

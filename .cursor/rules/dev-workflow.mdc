@@ -7,7 +7,7 @@ alwaysApply: true
 
 每次改代码都按这个顺序做。不要跳步，也不要直接推 `main`。
 
-1. 需求还没有 Issue 时，先用 `gh issue create --repo 11ucas/Sonar` 建 Issue。正文写需求和验收标准，记下编号。
+1. 需求还没有 Issue 时，先用 `gh issue create --repo 11ucas/Sonar --type Feature` 建 Issue。问题修复把类型换成 `Bug`，功能或优化用 `Feature`。不要留空，也不要选 `Task`。正文写需求和验收标准，记下编号。
 2. 从最新的 `origin/main` 开分支 `feat/<slug>-$(TZ=Asia/Shanghai date +%F)`。`<slug>` 是小写英文 kebab-case。工作区里别的未提交改动不要带进这个分支。
 3. 实现并测试。
 4. 第一次推送前新增 `.changesets/<slug>.md`。frontmatter 写 `issue: <编号>`。第一行是一句话摘要，会成为 PR 标题；后面的段落写入 GitHub Release。

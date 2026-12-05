@@ -1,0 +1,18 @@
+name: Feature
+description: 功能或优化
+type: Feature
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 需求
+      description: 要做的功能或优化，可以贴当时的 plan。
+    validations:
+      required: true
+  - type: textarea
+    id: accept
+    attributes:
+      label: 验收
+      description: 怎样算做完。
+    validations:
+      required: true
