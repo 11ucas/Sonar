@@ -15,6 +15,7 @@ import (
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/i18n"
+	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
@@ -356,6 +357,19 @@ type App struct {
 	macPermissionBusy    bool
 	macPermissionOpen    bool
 
+	// macOS iCloud Drive state, sync ops, and safety modals
+	icloudStatus          icloud.Status
+	icloudOps             icloud.SyncOps
+	icloudAsyncFn         func(fn func())
+	icloudDownloading     map[string]bool
+	icloudDeleteOpen      bool
+	icloudDeleteTab       *Tab
+	icloudDeleteEntries   []provider.Entry
+	icloudStubGuardOpen   bool
+	icloudStubGuardTab    *Tab
+	icloudStubGuardEntry  provider.Entry
+	icloudStubGuardAction string // "rename" | "copy"
+
 	// Inline status bar feedback
 	statusNote string
 }
@@ -436,6 +450,7 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		return a
 	}
 
+	a.refreshICloudStatus()
 	a.favorites = resolveFavorites(home, a.snapshotFavoritesConfig())
 	a.refreshCategories()
 	a.loadTab(first)
@@ -589,6 +604,7 @@ func (a *App) SyncFromConfig() {
 func (a *App) SetChromePlatform(platform string) {
 	if platform != "" {
 		a.chromePlatform = platform
+		a.refreshICloudStatus()
 	}
 }
 
@@ -1031,12 +1047,14 @@ func (a *App) startDeferredInit() {
 	hostID := first.HostID
 	dir := first.Dir
 	home := a.homeDir
+	platformOS := a.effectivePlatform()
 	favSnap := a.snapshotFavoritesConfig()
 
-	// 1. Load favorites and initial directory off the UI thread so the window shows immediately.
+	// 1. Load favorites, iCloud Drive status, and initial directory off the UI thread so the window shows immediately.
 	go func() {
 		t0 := time.Now()
 		favs := resolveFavorites(home, favSnap)
+		icStatus := icloud.Detect(home, platformOS)
 		var entries []provider.Entry
 		var listErr error
 		var next string
@@ -1054,6 +1072,7 @@ func (a *App) startDeferredInit() {
 			return
 		}
 		a.win.Update(func() {
+			a.icloudStatus = icStatus
 			if a.favoritesLoading {
 				a.favorites = favs
 				a.favoritesLoading = false
@@ -1236,6 +1255,9 @@ func (a *App) refreshDirsIfVisible(dirs []string) {
 		return
 	}
 	rootDirty := dirty[filepath.Clean(t.Dir)]
+	if !rootDirty && a.icloudStatus.Available && icloud.IsDriveRoot(a.icloudStatus.MobileDocsDir, t.Dir) && dirty[filepath.Clean(a.icloudStatus.MobileDocsDir)] {
+		rootDirty = true
+	}
 	var dirtyExpanded map[string]bool
 	if a.effectiveViewMode(t) == ViewTree && len(t.TreeExpanded) > 0 {
 		for exp := range t.TreeExpanded {
@@ -1264,6 +1286,9 @@ func (a *App) syncActiveDirWatches() {
 	var dirs []string
 	if t := a.curTab(); t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" && t.Dir != "" {
 		dirs = append(dirs, t.Dir)
+		if a.icloudStatus.Available && icloud.IsDriveRoot(a.icloudStatus.MobileDocsDir, t.Dir) {
+			dirs = append(dirs, a.icloudStatus.MobileDocsDir)
+		}
 		if a.effectiveViewMode(t) == ViewTree && len(t.TreeExpanded) > 0 {
 			const maxWatchedExpanded = 64
 			for exp := range t.TreeExpanded {
@@ -1329,6 +1354,11 @@ func (a *App) compactDisplayPath(hostID provider.HostID, fullPath string) string
 	}
 	if isS3Host(hostID) {
 		return s3prov.DisplayPath(fullPath)
+	}
+	if hostID == provider.LocalHostID && a.icloudStatus.Available {
+		if compact, ok := icloud.CompactDisplayPath(a.icloudStatus.MobileDocsDir, fullPath, a.icloudDriveLabel(), a.currentLang()); ok {
+			return compact
+		}
 	}
 	clean := cleanPathForHost(hostID, fullPath)
 	home := a.hostHomeDir(hostID)
@@ -1769,6 +1799,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 	}
 	entries, next, err := listDirectoryPage(ctx, p, t.Dir, "")
 	if err != nil {
+		a.handleICloudDirError(t.HostID, t.Dir, err)
 		t.ErrMsg = err.Error()
 		t.Entries = nil
 		t.Filtered = nil
@@ -1865,6 +1896,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 			if ctx.Err() == context.Canceled {
 				return
 			}
+			a.handleICloudDirError(hostID, dir, listErr)
 			t.ErrMsg = listErr.Error()
 			t.Entries = nil
 			t.Filtered = nil
@@ -2303,7 +2335,11 @@ func (a *App) isLocalLinuxDesktopApp(ent provider.Entry) bool {
 }
 
 // usesNativeFileIcon is limited to paths the macOS workspace can resolve locally.
+// Cloud-only placeholders use vector file-type icons so icon resolution never triggers downloads.
 func (a *App) usesNativeFileIcon(ent provider.Entry) bool {
+	if ent.IsCloudOnly() {
+		return false
+	}
 	return a.effectivePlatform() == "darwin" && ent.HostID == provider.LocalHostID && ent.Path != ""
 }
 
@@ -2368,6 +2404,10 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 	}
 	if ent.IsDir {
 		a.navigateTo(t, ent.HostID, ent.Path, "")
+		return
+	}
+	if !ent.IsDir && ent.HostID == provider.LocalHostID && a.entryCloudState(ent) != provider.CloudNone {
+		a.downloadICloudEntry(t, ent, true)
 		return
 	}
 	if isS3Host(ent.HostID) {
@@ -2769,6 +2809,31 @@ func (a *App) copySelectedToClipboard(t *Tab, cut bool) {
 	if len(ents) == 0 {
 		return
 	}
+	if cut {
+		filtered := make([]provider.Entry, 0, len(ents))
+		blockedContainer := false
+		for _, e := range ents {
+			if a.isProtectedICloudAppContainer(e) {
+				blockedContainer = true
+				continue
+			}
+			filtered = append(filtered, e)
+		}
+		if len(filtered) == 0 {
+			if blockedContainer {
+				a.statusNote = a.t("icloud.note_container_protected")
+			}
+			return
+		}
+		ents = filtered
+	} else {
+		for _, e := range ents {
+			if a.isLegacyICloudStubEntry(e) {
+				a.openICloudStubGuardModal(t, e, "copy")
+				return
+			}
+		}
+	}
 	a.markWindowInteracted()
 	paths := make([]string, 0, len(ents))
 	for _, e := range ents {
@@ -2813,6 +2878,14 @@ func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 	ctx := context.Background()
 	pasted := 0
 	for _, src := range cb.Paths {
+		if cb.IsCut && cb.HostID == provider.LocalHostID && a.isProtectedICloudAppContainerPath(src) {
+			a.statusNote = a.t("icloud.note_container_protected")
+			continue
+		}
+		if !cb.IsCut && a.isLegacyICloudStubPath(cb.HostID, src) {
+			a.statusNote = a.t("icloud.note_download_before_action")
+			return
+		}
 		if cb.HostID != t.HostID {
 			dstPath := joinPathForHost(t.HostID, targetDir, filepath.Base(src))
 			if err := a.eng.FileOps.CrossHostCopy(ctx, cb.HostID, src, t.HostID, dstPath); err != nil {
@@ -2867,6 +2940,38 @@ func (a *App) trashSelected(t *Tab) {
 	}
 	if p, ok := a.s3Provider(ents[0].HostID); ok {
 		a.startS3Delete(p, ents)
+		return
+	}
+
+	// Protect top-level aggregated iCloud App container directories from deletion.
+	deletable := make([]provider.Entry, 0, len(ents))
+	blockedContainer := false
+	hasICloud := false
+	for _, e := range ents {
+		if a.isProtectedICloudAppContainer(e) {
+			blockedContainer = true
+			continue
+		}
+		if e.HostID == provider.LocalHostID && a.isICloudPath(e.Path) {
+			hasICloud = true
+		}
+		deletable = append(deletable, e)
+	}
+	if len(deletable) == 0 {
+		if blockedContainer {
+			a.statusNote = a.t("icloud.note_container_protected")
+		}
+		return
+	}
+	if hasICloud {
+		a.requestICloudDelete(t, deletable)
+		return
+	}
+	a.executeTrashEntries(t, deletable)
+}
+
+func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) {
+	if len(ents) == 0 {
 		return
 	}
 	a.markWindowInteracted()
@@ -2998,6 +3103,20 @@ func (a *App) View(c *ui.Context) {
 	a.viewModal(c, "modal:macos-fda", &a.macPermissionOpen, false, func() {
 		a.viewMacOSPermissionModal(c)
 	})
+
+	// iCloud Drive delete confirmation (warns that item will be removed from all iCloud devices).
+	if a.viewModal(c, "modal:icloud-delete", &a.icloudDeleteOpen, false, func() {
+		a.viewICloudDeleteModal(c)
+	}) {
+		a.cancelICloudDelete()
+	}
+
+	// Legacy .icloud placeholder guardrail before rename/copy.
+	if a.viewModal(c, "modal:icloud-stub-guard", &a.icloudStubGuardOpen, false, func() {
+		a.viewICloudStubGuardModal(c)
+	}) {
+		a.cancelICloudStubGuard()
+	}
 }
 
 func (a *App) handleShortcuts(c *ui.Context) {
@@ -3024,6 +3143,18 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			a.CloseSettingsModal()
 		} else if !a.organizeOpen && !a.addHostOpen && !a.shortcutsOpen {
 			a.OpenSettingsModal(SettingsTabGeneral)
+		}
+		return
+	}
+	if a.icloudDeleteOpen {
+		if c.Shortcut(0, ui.KeyEnter) {
+			a.confirmICloudDelete()
+		}
+		return
+	}
+	if a.icloudStubGuardOpen {
+		if c.Shortcut(0, ui.KeyEnter) {
+			a.confirmICloudStubDownload()
 		}
 		return
 	}
@@ -3221,7 +3352,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			a.treeNavigateLeft(t)
 		}
 		if a.shortcut(c, shortcut.ActionGoParent) && t.CategoryID == "" {
-			parent := dirPathForHost(t.HostID, t.Dir)
+			parent := a.parentDirForTab(t)
 			if parent != t.Dir {
 				a.navigateTo(t, t.HostID, parent, t.Dir)
 			}
@@ -3261,7 +3392,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			a.syncPreview()
 		}
 		if goParent && t.CategoryID == "" {
-			parent := dirPathForHost(t.HostID, t.Dir)
+			parent := a.parentDirForTab(t)
 			if parent != t.Dir {
 				a.navigateTo(t, t.HostID, parent, t.Dir)
 			}

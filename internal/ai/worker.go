@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/store"
@@ -179,6 +180,9 @@ func (s *Service) ProcessBatch(ctx context.Context, limit int) int {
 
 // ClassifyPath runs immediate rule + (optional) LLM classification for a single local file.
 func (s *Service) ClassifyPath(ctx context.Context, hostID provider.HostID, fullPath string) (store.AIMeta, error) {
+	if hostID == provider.LocalHostID && icloud.IsCloudOnlyPath(fullPath) {
+		return store.AIMeta{}, nil
+	}
 	rec, ok, err := s.store.GetFileByPath(ctx, string(hostID), fullPath)
 	if err != nil {
 		return store.AIMeta{}, err
@@ -225,6 +229,11 @@ func (s *Service) ClassifyPath(ctx context.Context, hostID provider.HostID, full
 }
 
 func (s *Service) classifyOne(ctx context.Context, cfg config.AIConfig, cats []store.Category, fileID int64, hostID, fullPath, name, ext string) (string, string) {
+	// Never read or classify undownloaded iCloud files.
+	if hostID == string(provider.LocalHostID) && icloud.IsCloudOnlyPath(fullPath) {
+		return "skipped", "iCloud file not downloaded"
+	}
+
 	// Stage 1: Deterministic rule pre-classifier (zero tokens)
 	rule := ClassifyByRule(fullPath, name, ext)
 	if rule.CategoryID != "" && !rule.NeedsLLM {

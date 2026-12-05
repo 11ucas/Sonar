@@ -263,6 +263,12 @@ func Default() *Config {
 				contentRoots = append(contentRoots, p)
 			}
 		}
+		if runtime.GOOS == "darwin" {
+			icloudDrive := filepath.Join(home, "Library", "Mobile Documents", "com~apple~CloudDocs")
+			if st, err := os.Stat(icloudDrive); err == nil && st.IsDir() {
+				contentRoots = append(contentRoots, icloudDrive)
+			}
+		}
 	}
 	shortcut := "Alt+Shift+Space"
 	if runtime.GOOS == "darwin" {

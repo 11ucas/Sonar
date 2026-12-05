@@ -15,6 +15,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/11ucas/sonar/internal/i18n"
+	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/provider"
 )
 
@@ -251,6 +252,12 @@ func (a *App) entryDisplayName(ent provider.Entry) string {
 	lang := i18n.LangEN
 	if a.tr != nil {
 		lang = a.tr.Lang()
+	}
+
+	if ent.CloudAppDir && ent.HostID == provider.LocalHostID && a.icloudStatus.Available {
+		if app, ok := icloud.MatchAppContainerRoot(a.icloudStatus.MobileDocsDir, ent.Path, lang); ok && app.DisplayName != "" {
+			return app.DisplayName
+		}
 	}
 
 	if a.isLocalMacApp(ent) {

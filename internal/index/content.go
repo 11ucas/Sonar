@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/store"
 )
@@ -31,7 +32,11 @@ func IsExtractableExt(ext string) bool {
 }
 
 // ExtractText reads up to maxBytes of searchable plain text from a local file without CGO or external binaries.
+// Undownloaded iCloud files (.icloud stubs or SF_DATALESS) are strictly skipped to avoid triggering downloads.
 func ExtractText(path string, maxBytes int64) (string, error) {
+	if icloud.IsCloudOnlyPath(path) {
+		return "", nil
+	}
 	if maxBytes <= 0 {
 		maxBytes = defaultMaxContentBytes
 	}
@@ -223,6 +228,13 @@ func ScanContentRoots(ctx context.Context, st *store.Store, roots []string, maxB
 			}
 			seen[rec.ID] = struct{}{}
 			stats.Scanned++
+
+			// Strictly skip undownloaded iCloud files (both .icloud stubs and SF_DATALESS)
+			// so background scanning never triggers cloud downloads or classifies placeholder stubs.
+			if icloud.IsCloudOnlyPath(rec.Path) {
+				stats.Skipped++
+				continue
+			}
 
 			// Fast incremental fingerprint: skip unchanged files already extracted.
 			fp := fmt.Sprintf("%d:%d", rec.Size, rec.ModTimeNs)

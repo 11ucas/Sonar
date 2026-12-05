@@ -168,11 +168,12 @@ func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *Pr
 	if width < 180 {
 		width = 180
 	}
+	cloudOnly := pt.Plan.Entry.IsCloudOnly() || a.entryCloudState(pt.Plan.Entry) != provider.CloudNone
 	layout := previewToolbarLayout{
 		width:        width,
-		showAI:       pt.HasAI && pt.AIMeta.CategoryID != "",
-		showInfo:     !pt.isRasterImage() && !pt.Plan.Entry.IsDir && width >= 240,
-		showExternal: pt.Plan.Entry.HostID == provider.LocalHostID && width >= 320,
+		showAI:       !cloudOnly && pt.HasAI && pt.AIMeta.CategoryID != "",
+		showInfo:     !cloudOnly && !pt.isRasterImage() && !pt.Plan.Entry.IsDir && width >= 240,
+		showExternal: !cloudOnly && pt.Plan.Entry.HostID == provider.LocalHostID && width >= 320,
 	}
 	if len(spec.Meta) > 0 && width >= 360 {
 		layout.meta = append([]string(nil), spec.Meta...)

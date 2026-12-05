@@ -17,6 +17,14 @@ func (a *App) openRenameDialog(t *Tab, ent provider.Entry) {
 	if isS3Host(ent.HostID) {
 		return
 	}
+	if a.isProtectedICloudAppContainer(ent) {
+		a.statusNote = a.t("icloud.note_container_protected")
+		return
+	}
+	if a.isLegacyICloudStubEntry(ent) {
+		a.openICloudStubGuardModal(t, ent, "rename")
+		return
+	}
 	a.markWindowInteracted()
 	a.dialogKind = DialogRename
 	a.dialogTarget = t
@@ -238,6 +246,14 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 
 	inTree := a.effectiveViewMode(t) == ViewTree
 	isMacApp := a.isLocalMacApp(ent)
+	isProtectedApp := a.isProtectedICloudAppContainer(ent)
+	allProtectedApps := len(selEnts) > 0
+	for _, se := range selEnts {
+		if !a.isProtectedICloudAppContainer(se) {
+			allProtectedApps = false
+			break
+		}
+	}
 	if !multi {
 		if isMacApp {
 			if m.Item(a.t("menu.open")).Shortcut(0, ui.KeyEnter).Chosen() {
@@ -261,6 +277,22 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		} else {
 			if m.Item(a.t("menu.open")).Shortcut(0, ui.KeyEnter).Chosen() {
 				a.openEntry(t, ent)
+			}
+		}
+		if !ent.IsDir && ent.HostID == provider.LocalHostID {
+			switch a.entryCloudState(ent) {
+			case provider.CloudOnly:
+				if m.Item(a.t("icloud.menu_download")).Chosen() {
+					a.downloadICloudEntry(t, ent, false)
+				}
+			case provider.CloudDownloading:
+				m.Item(a.t("icloud.downloading")).Disabled(true)
+			default:
+				if a.isICloudPath(ent.Path) {
+					if m.Item(a.t("icloud.menu_evict")).Chosen() {
+						a.evictICloudEntry(t, ent)
+					}
+				}
 			}
 		}
 		if t.CategoryID != "" {
@@ -306,8 +338,10 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 	if a.menuShortcut(m.Item(copyLbl), shortcut.ActionCopy).Chosen() {
 		a.copySelectedToClipboard(t, false)
 	}
-	if a.menuShortcut(m.Item(cutLbl), shortcut.ActionCut).Chosen() {
-		a.copySelectedToClipboard(t, true)
+	if !allProtectedApps {
+		if a.menuShortcut(m.Item(cutLbl), shortcut.ActionCut).Chosen() {
+			a.copySelectedToClipboard(t, true)
+		}
 	}
 	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboard == nil || len(a.clipboard.Paths) == 0 || t.CategoryID != "").Chosen() {
 		a.pasteClipboard(t)
@@ -340,7 +374,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		}
 	}
 	m.Separator()
-	if !multi {
+	if !multi && !isProtectedApp {
 		if a.menuShortcut(m.Item(a.t("menu.rename")), shortcut.ActionRename).Chosen() {
 			a.openRenameDialog(t, ent)
 		}
@@ -383,7 +417,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 				}
 			}
 			sub.Separator()
-			if sub.Item(a.t("menu.reclassify_now")).Chosen() {
+			if sub.Item(a.t("menu.reclassify_now")).Disabled(ent.IsCloudOnly()).Chosen() {
 				a.reclassifyFileNow(ent)
 			}
 			if sub.Item(a.t("menu.unlock_manual_lock")).Disabled(!locked).Chosen() {
@@ -397,11 +431,13 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			a.openOrganizeModal(subTab)
 		}
 	}
-	if renderedSection {
-		m.Separator()
-	}
-	if a.menuShortcut(m.Item(trashLbl), shortcut.ActionTrash).Danger().Chosen() {
-		a.trashSelected(t)
+	if !allProtectedApps {
+		if renderedSection {
+			m.Separator()
+		}
+		if a.menuShortcut(m.Item(trashLbl), shortcut.ActionTrash).Danger().Chosen() {
+			a.trashSelected(t)
+		}
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/store"
 )
@@ -24,17 +25,18 @@ type Status struct {
 
 // Indexer maintains the base-layer path & metadata index and real-time fsnotify watcher.
 type Indexer struct {
-	store           *store.Store
-	roots           []string
-	ignoreSet       map[string]struct{}
-	ignorePrefixes  []string
-	onUpdated       func()
-	onStatusChanged func()
-	onDelta         func(upserts []store.FileRecord, deletedPaths []string)
-	mu              sync.RWMutex
-	status          Status
-	maxWatches      int
-	scannedOnce     bool
+	store            *store.Store
+	roots            []string
+	icloudMobileDocs string
+	ignoreSet        map[string]struct{}
+	ignorePrefixes   []string
+	onUpdated        func()
+	onStatusChanged  func()
+	onDelta          func(upserts []store.FileRecord, deletedPaths []string)
+	mu               sync.RWMutex
+	status           Status
+	maxWatches       int
+	scannedOnce      bool
 }
 
 func New(st *store.Store, roots []string, ignoreNames []string, onUpdated func()) *Indexer {
@@ -49,6 +51,48 @@ func New(st *store.Store, roots []string, ignoreNames []string, onUpdated func()
 		onUpdated:  onUpdated,
 		maxWatches: 2048, // safe cap for Linux inotify limits
 	}
+}
+
+// SetICloudMobileDocs registers the macOS ~/Library/Mobile Documents directory so that
+// iCloud Drive (com~apple~CloudDocs) and App container Documents folders are scanned and watched
+// while bypassing the default "Library" ignore entry.
+func (idx *Indexer) SetICloudMobileDocs(dir string) {
+	idx.mu.Lock()
+	if strings.TrimSpace(dir) == "" {
+		idx.icloudMobileDocs = ""
+	} else {
+		idx.icloudMobileDocs = filepath.Clean(dir)
+	}
+	idx.mu.Unlock()
+}
+
+func (idx *Indexer) effectiveRoots() []string {
+	idx.mu.RLock()
+	md := idx.icloudMobileDocs
+	idx.mu.RUnlock()
+
+	seen := make(map[string]struct{}, len(idx.roots)+8)
+	out := make([]string, 0, len(idx.roots)+8)
+	add := func(r string) {
+		if strings.TrimSpace(r) == "" {
+			return
+		}
+		c := filepath.Clean(r)
+		if _, ok := seen[c]; ok {
+			return
+		}
+		seen[c] = struct{}{}
+		out = append(out, c)
+	}
+	for _, r := range idx.roots {
+		add(r)
+	}
+	if md != "" {
+		for _, r := range icloud.IndexRoots(md) {
+			add(r)
+		}
+	}
+	return out
 }
 
 // SetIgnorePrefixes registers absolute directory prefixes (such as Sonar's own DB directory)
@@ -191,7 +235,8 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 		}
 	}
 
-	for _, root := range idx.roots {
+	visitedDirs := make(map[dirIdentity]struct{}, 256)
+	for _, root := range idx.effectiveRoots() {
 		if root == "" {
 			continue
 		}
@@ -216,15 +261,32 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 					return nil
 				}
 			}
-			if isDir {
-				igStack.EnterDir(path)
-			}
 			info, err := d.Info()
 			if err != nil {
 				return nil
 			}
+			if isDir {
+				// Deduplicate synced physical directories (e.g., iCloud Desktop & Documents)
+				// so Quick Jump never surfaces duplicate entries for the same folder.
+				if id, ok := physicalDirID(info); ok {
+					if _, dup := visitedDirs[id]; dup {
+						return filepath.SkipDir
+					}
+					visitedDirs[id] = struct{}{}
+				}
+				igStack.EnterDir(path)
+			}
+
+			recordName := name
 			size := info.Size()
 			mtimeNs := info.ModTime().UnixNano()
+			if !isDir && icloud.IsPlaceholderName(name) {
+				stubInfo, _ := icloud.ParsePlaceholderPath(path)
+				if stubInfo.LogicalName != "" {
+					recordName = stubInfo.LogicalName
+				}
+				size = stubInfo.LogicalSize
+			}
 
 			if fpErr == nil && existing != nil {
 				if fp, ok := existing[path]; ok {
@@ -237,13 +299,13 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 
 			ext := ""
 			if !isDir {
-				ext = strings.ToLower(filepath.Ext(name))
+				ext = strings.ToLower(filepath.Ext(recordName))
 			}
 			batch = append(batch, store.FileRecord{
 				HostID:     string(provider.LocalHostID),
 				Path:       path,
 				ParentPath: filepath.Dir(path),
-				Name:       name,
+				Name:       recordName,
 				Ext:        ext,
 				IsDir:      isDir,
 				Size:       size,
@@ -292,7 +354,8 @@ func (idx *Indexer) watch(ctx context.Context) {
 	defer watcher.Close()
 
 	watched := 0
-	for _, root := range idx.roots {
+	watchedDirs := make(map[dirIdentity]struct{}, 256)
+	for _, root := range idx.effectiveRoots() {
 		if root == "" {
 			continue
 		}
@@ -304,6 +367,14 @@ func (idx *Indexer) watch(ctx context.Context) {
 			}
 			if path != cleanRoot && (idx.shouldIgnorePath(path, d.Name()) || isGitWorktreeDir(path) || igStack.Match(path, d.Name(), true)) {
 				return filepath.SkipDir
+			}
+			if info, statErr := d.Info(); statErr == nil {
+				if id, ok := physicalDirID(info); ok {
+					if _, dup := watchedDirs[id]; dup {
+						return filepath.SkipDir
+					}
+					watchedDirs[id] = struct{}{}
+				}
 			}
 			igStack.EnterDir(path)
 			if watched >= idx.maxWatches {
@@ -350,9 +421,18 @@ func (idx *Indexer) watch(ctx context.Context) {
 			if idx.shouldIgnoreEventPath(p, info.IsDir()) {
 				continue
 			}
+			recordName := name
+			size := info.Size()
+			if !info.IsDir() && icloud.IsPlaceholderName(name) {
+				stubInfo, _ := icloud.ParsePlaceholderPath(p)
+				if stubInfo.LogicalName != "" {
+					recordName = stubInfo.LogicalName
+				}
+				size = stubInfo.LogicalSize
+			}
 			ext := ""
 			if !info.IsDir() {
-				ext = strings.ToLower(filepath.Ext(name))
+				ext = strings.ToLower(filepath.Ext(recordName))
 			} else if watched < idx.maxWatches {
 				if err := watcher.Add(p); err == nil {
 					watched++
@@ -362,10 +442,10 @@ func (idx *Indexer) watch(ctx context.Context) {
 				HostID:     string(provider.LocalHostID),
 				Path:       p,
 				ParentPath: filepath.Dir(p),
-				Name:       name,
+				Name:       recordName,
 				Ext:        ext,
 				IsDir:      info.IsDir(),
-				Size:       info.Size(),
+				Size:       size,
 				ModTimeNs:  info.ModTime().UnixNano(),
 				IndexedAt:  now,
 			})
@@ -424,7 +504,7 @@ func (idx *Indexer) watch(ctx context.Context) {
 
 func (idx *Indexer) shouldIgnoreEventPath(fullPath string, isDir bool) bool {
 	cleanPath := filepath.Clean(fullPath)
-	for _, root := range idx.roots {
+	for _, root := range idx.effectiveRoots() {
 		if root == "" {
 			continue
 		}
