@@ -65,6 +65,32 @@ notes="$(SONAR_ROOT="$tmp" "$SCRIPT" notes --channel alpha --base "$base" --head
 empty="$(SONAR_ROOT="$tmp" "$SCRIPT" collect --base "$head_sha" --head "$head_sha" --repo 11ucas/Sonar)"
 [[ "$empty" == *"没有新的变更说明"* ]] || fail "empty collect was: $empty"
 
+expect_fail "nothing pending" \
+  env SONAR_ROOT="$tmp" "$SCRIPT" pending --base "$head_sha" --head "$head_sha" --repo 11ucas/Sonar
+
+cat > "$tmp/CHANGELOG.md" <<'EOF'
+# 更新日志
+
+## v0.3.0
+
+旧说明
+EOF
+git -C "$tmp" add CHANGELOG.md
+git -C "$tmp" commit -qm "old changelog"
+clog_head="$(git -C "$tmp" rev-parse HEAD)"
+clog="$(SONAR_ROOT="$tmp" "$SCRIPT" changelog --base "$base" --head "$clog_head" --version 0.3.1 --repo 11ucas/Sonar)"
+[[ "$clog" == *"## v0.3.1"* ]] || fail "changelog missing new version"
+[[ "$clog" == *"## v0.3.0"* ]] || fail "changelog dropped history"
+[[ "$clog" == *"旧说明"* ]] || fail "changelog missing old notes"
+[[ "$clog" == *"推送后自动开 PR。"* ]] || fail "changelog missing changeset"
+printf '%s\n' "$clog" > "$tmp/CHANGELOG.md"
+git -C "$tmp" add CHANGELOG.md
+git -C "$tmp" commit -qm "rewrite changelog"
+rewrite_head="$(git -C "$tmp" rev-parse HEAD)"
+rewritten="$(SONAR_ROOT="$tmp" "$SCRIPT" changelog --base "$base" --head "$rewrite_head" --version 0.3.1 --repo 11ucas/Sonar)"
+count="$(printf '%s\n' "$rewritten" | grep -c '## v0.3.1' || true)"
+[[ "$count" -eq 1 ]] || fail "changelog duplicated the new version ($count)"
+
 # A file that already exists on the base is not a new changeset.
 expect_fail "modified existing changeset" \
   env SONAR_ROOT="$tmp" "$SCRIPT" check --base "$head_sha" --head "$head_sha" --branch feat/dev-workflow-2026-12-05
