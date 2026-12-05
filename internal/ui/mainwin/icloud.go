@@ -341,9 +341,7 @@ func (a *App) viewICloudPlaceholderPreview(c *ui.Context, dirTab *Tab, pt *Previ
 					if ent.MimeType != "" {
 						a.inspectorKV(c, a.t("inspector.type"), ent.MimeType)
 					}
-					if !ent.ModTime.IsZero() {
-						a.inspectorKV(c, a.t("inspector.modified"), ent.ModTime.Format("2006-01-02, 15:04"))
-					}
+					a.inspectorKV(c, a.t("inspector.modified"), a.tr.AbsTime(ent.ModTime, "2006-01-02, 15:04"))
 				})
 
 				// Primary Download Now button

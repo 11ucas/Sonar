@@ -492,6 +492,6 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, pt *PreviewTab) {
 			a.kvRow(c, a.t("inspector.size"), formatSize(ent.Size))
 		}
 		a.kvRow(c, a.t("inspector.type"), ent.MimeType)
-		a.kvRow(c, a.t("inspector.modified"), ent.ModTime.Format("2006-01-02 15:04:05"))
+		a.kvRow(c, a.t("inspector.modified"), a.tr.AbsTime(ent.ModTime, "2006-01-02 15:04:05"))
 	})
 }
