@@ -1525,6 +1525,89 @@ func TestQuickJumpAsyncSearchNonBlockingAndStaleDiscard(t *testing.T) {
 	}
 }
 
+func TestQuickSearchDebounceCoalescesTyping(t *testing.T) {
+	tmp := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tmp, "alpha_report.md"), []byte("# Alpha\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default()
+	cfg.Language = i18n.LangEN
+	cfg.IndexRoots = []string{tmp}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		IdentityDir:    filepath.Join(t.TempDir(), "id"),
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	eng.Indexer.ScanAll(context.Background())
+	if err := eng.Search.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	app := NewApp(eng, tmp)
+	defer app.Close()
+	app.quickSearchDelay = 40 * time.Millisecond
+
+	var queued []func()
+	app.quickSearchAsyncFn = func(fn func()) {
+		queued = append(queued, fn)
+	}
+	fired := make(chan struct{}, 4)
+	app.quickSearchWake = func(fn func()) {
+		fn()
+		fired <- struct{}{}
+	}
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	if !app.quickOpen || len(app.quickHits) == 0 {
+		t.Fatalf("expected Quick-Jump to open with default hits, open=%v hits=%d", app.quickOpen, len(app.quickHits))
+	}
+	settled := len(app.quickHits)
+
+	// Deleting back to the last committed query before the delay must not search.
+	app.quickQuery = "a"
+	tt.Frame()
+	app.quickQuery = ""
+	tt.Frame()
+	select {
+	case <-fired:
+		t.Fatal("reverted query still searched")
+	case <-time.After(80 * time.Millisecond):
+	}
+	if len(queued) != 0 || app.quickSearching || len(app.quickHits) != settled {
+		t.Fatalf("reverted query searched early: queued=%d searching=%v hits=%d", len(queued), app.quickSearching, len(app.quickHits))
+	}
+
+	app.quickQuery = "a"
+	tt.Frame()
+	app.quickQuery = "al"
+	tt.Frame()
+	if len(queued) != 0 || app.quickSearching || len(app.quickHits) != settled {
+		t.Fatalf("typing must keep the current results until the pause: queued=%d searching=%v hits=%d", len(queued), app.quickSearching, len(app.quickHits))
+	}
+
+	select {
+	case <-fired:
+	case <-time.After(time.Second):
+		t.Fatal("debounced search did not run")
+	}
+	if len(queued) != 1 || app.quickLastQ != "al" {
+		t.Fatalf("expected one coalesced search for %q, queued=%d last=%q", "al", len(queued), app.quickLastQ)
+	}
+	select {
+	case <-fired:
+		t.Fatal("debounce fired twice for one typing burst")
+	case <-time.After(80 * time.Millisecond):
+	}
+}
+
 func TestQuickJumpKeyboardNavigationAndSelection(t *testing.T) {
 	tmp := t.TempDir()
 	for _, dir := range []string{"dir_alpha", "dir_beta", "dir_gamma"} {

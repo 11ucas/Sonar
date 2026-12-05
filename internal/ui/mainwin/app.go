@@ -69,6 +69,7 @@ const (
 	categoryPageSize    = 100
 	skeletonRevealDelay = 120 * time.Millisecond
 	webViewLoadFallback = 2 * time.Second
+	quickSearchDebounce = 200 * time.Millisecond
 )
 
 type Tab struct {
@@ -233,6 +234,11 @@ type App struct {
 	quickSearching     bool
 	quickSearchCancel  context.CancelFunc
 	quickSearchAsyncFn func(fn func())
+	quickSearchTimer   *time.Timer
+	quickSearchSched   uint64
+	quickPendingQ      string
+	quickSearchDelay   time.Duration // tests set this to force a debounce delay; 0 uses the default
+	quickSearchWake    func(fn func())
 
 	// File action modal state (Rename / New Folder / New File)
 	dialogOpen   bool
@@ -2157,12 +2163,71 @@ func (a *App) toggleTheme() {
 }
 
 func (a *App) cancelQuickSearch() {
+	a.stopQuickSearchTimer()
+	a.quickPendingQ = a.quickQuery
+	a.cancelInFlightQuickSearch()
+}
+
+func (a *App) cancelInFlightQuickSearch() {
 	a.quickSearchGen++
 	if a.quickSearchCancel != nil {
 		a.quickSearchCancel()
 		a.quickSearchCancel = nil
 	}
 	a.quickSearching = false
+}
+
+func (a *App) stopQuickSearchTimer() {
+	a.quickSearchSched++
+	if a.quickSearchTimer != nil {
+		a.quickSearchTimer.Stop()
+		a.quickSearchTimer = nil
+	}
+}
+
+func (a *App) quickSearchDebounceDelay() time.Duration {
+	if a.quickSearchDelay > 0 {
+		return a.quickSearchDelay
+	}
+	if a.win == nil {
+		return 0
+	}
+	return quickSearchDebounce
+}
+
+func (a *App) deliverQuickSearch(fn func()) {
+	if a.quickSearchWake != nil {
+		a.quickSearchWake(fn)
+		return
+	}
+	if a.win != nil {
+		a.win.Update(fn)
+		return
+	}
+	fn()
+}
+
+// scheduleQuickSearch waits until typing pauses before running a query.
+// A search on every keystroke flips the palette between the compact empty
+// state and the result list. Headless tests keep the immediate path.
+func (a *App) scheduleQuickSearch() {
+	a.stopQuickSearchTimer()
+	a.cancelInFlightQuickSearch()
+	delay := a.quickSearchDebounceDelay()
+	if delay <= 0 {
+		a.runQuickSearch()
+		return
+	}
+	q := a.quickQuery
+	sched := a.quickSearchSched
+	a.quickSearchTimer = time.AfterFunc(delay, func() {
+		a.deliverQuickSearch(func() {
+			if sched != a.quickSearchSched || !a.quickOpen || a.quickQuery != q {
+				return
+			}
+			a.runQuickSearch()
+		})
+	})
 }
 
 func (a *App) openQuickJump() {
@@ -2195,8 +2260,14 @@ func (a *App) moveQuickSelection(delta int) {
 }
 
 func (a *App) runQuickSearch() {
-	a.cancelQuickSearch()
+	a.stopQuickSearchTimer()
 	q := a.quickQuery
+	if q != a.quickLastQ {
+		a.quickSelected = 0
+		a.quickList.ScrollIntoView(0)
+	}
+	a.quickPendingQ = q
+	a.cancelInFlightQuickSearch()
 	a.quickLastQ = q
 	gen := a.quickSearchGen
 
