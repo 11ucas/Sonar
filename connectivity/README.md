@@ -49,9 +49,10 @@ page.
    ```
 
 2. Optionally set a deployment password. This blocks unauthenticated room
-   creation. Enter the same value in Sonar's **Settings → Sonar Connect →
-   Advanced → Deployment Password**, or export
-   `SONAR_CONNECT_HOST_SECRET` for a CLI host:
+   creation. It is not used for file access or pairing inside the tunnel.
+   Enter the same value in Sonar's **Settings → Sonar Connect → Advanced →
+   Deployment Password**, or export `SONAR_CONNECT_HOST_SECRET` for a CLI
+   host:
 
    ```bash
    npx wrangler secret put CONNECT_HOST_SECRET
@@ -63,8 +64,10 @@ page.
    npm run deploy
    ```
 
-4. Use the resulting HTTPS origin, such as `https://connect.example.com`, as
-   the relay URL. Do not include `/c/<room>`; Sonar adds the room path itself.
+4. For a self-hosted relay, pass the resulting HTTPS origin, such as
+   `https://connect.example.com`, with `--relay` or in Sonar's Sonar Connect
+   settings. The desktop app and CLI use the hosted relay by default. Do not
+   include `/c/<room>`; Sonar adds the room path itself.
 
 The `CONNECT_RATE_LIMITER` binding in `wrangler.jsonc` rate-limits room
 creation and room API traffic. Durable Object SQLite state and migrations are

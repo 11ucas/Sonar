@@ -505,17 +505,17 @@ Sonar Connect 让处于 NAT、防火墙或不同网络后的两台 Sonar 设备�
 1. **Cloudflare Worker + 每个房间一个 Durable Object**：
    * `connectivity/` 是可独立部署的 TypeScript Worker。创建房间时生成随机 room ID 与 host token；Durable Object 以 SQLite 保存 host-token hash、受信 client-token hash、访客窗口、30 秒 session ticket 和早到帧缓冲。
    * 主机保持一条控制 WebSocket。每个内层 HTTP/TLS 连接使用一条独立隧道 WebSocket；Durable Object 将客户端与主机的临时隧道配对，只转发不透明二进制帧（每帧上限 64 KiB），不解析 HTTP、文件内容或搜索词。
-   * WebSocket 使用 Hibernatable API 与 attachment/tag，Durable Object 休眠后仍能恢复控制连接和隧道。可选 `CONNECT_HOST_SECRET` 限制房间创建，`CONNECT_RATE_LIMITER` 限制公网滥用。
+   * WebSocket 使用 Hibernatable API 与 attachment/tag，Durable Object 休眠后仍能恢复控制连接和隧道。可选 `CONNECT_HOST_SECRET` 只限制房间创建，不参与隧道内 mTLS；`CONNECT_RATE_LIMITER` 限制公网滥用。
 2. **配对与证书固定**：
    * 主机在设置页或 `sonar daemon --connect` 中以 `127.0.0.1` 随机端口启动现有 mTLS daemon，再将中转隧道接入该 loopback 服务。显式 `--listen` 仍可额外开放局域网。
    * 邀请 URL 形如 `https://relay.example.com/c/<room>#invite=<secret>&fp=<host-fingerprint>`。secret 与指纹只存在于 fragment，不发送给 Worker。
    * 客户端先经中转建立 WebSocket，再在隧道内完成原有 Ed25519 mTLS 与证书指纹校验；配对请求、token 下发与后续文件操作全部位于内层 TLS 中。
    * 邀请 10 分钟有效且单次使用。成功配对后主机登记 client-token hash，客户端将原始 reconnect token 存入 identity 目录下独立 `0600` JSON 文件；Worker 只保存 hash。
 3. **生命周期与设备管理**：
-   * 设置页新增 Sonar Connect 分类，默认关闭；显示 Off / Reconnecting / Online / Error、Relay URL、邀请二维码与完整 URL、倒计时、已配对客户端及撤销操作。关闭开关会暂停服务但保留配对，重新开启自动恢复。
+   * 设置页新增 Sonar Connect 分类，默认关闭；显示 Off / Reconnecting / Online / Error、邀请二维码与完整 URL、倒计时、已配对客户端及撤销操作。默认使用内置的官方 Relay，自建部署可覆盖 Relay URL。关闭开关会暂停服务但保留配对，重新开启自动恢复。
    * 修改 Relay URL 会重建主机；中转拒绝已保存房间时进入显式错误状态，由用户重置房间并重新配对客户端。
    * 撤销客户端时先删除本地证书信任并断开现有隧道，再尽力删除 Worker token；直连 daemon 的信任记录不受影响。
-   * CLI 主机使用 `sonar daemon --connect --relay <url>`，启动后打印邀请 URL 与终端二维码，`SIGHUP` 生成新邀请；`sonar connect clients list|revoke` 在主机停止时管理客户端。
+   * CLI 主机使用 `sonar daemon --connect`，默认连接官方 Relay；自建部署可追加 `--relay <url>`。启动后打印邀请 URL 与终端二维码，`SIGHUP` 生成新邀请；`sonar connect clients list|revoke` 在主机停止时管理客户端。
 
 ### 9.3 跨主机联邦搜索与离线快照
 * **实时联邦查询**：搜索 `@all <关键词>` 或 `@<host> <关键词>` 时，本地 `SearchRouter` 并发向所有在线 `RemoteDaemonProvider` 派发查询（设 800ms 超时预算），结果返回后结合主机权重与匹配分实时流式归并展示。

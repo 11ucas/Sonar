@@ -40,18 +40,20 @@ AWS 测试读取 `SONAR_S3_TEST_AWS_BUCKET`、`SONAR_S3_TEST_AWS_REGION` 和可�
 
 ## Sonar Connect 中转
 
-在 **设置 → Sonar Connect** 打开开关并填写自建中转的 HTTPS 地址。上线后点击 **添加设备** 会生成 10 分钟有效、单次使用的 URL 与二维码；另一台桌面端在 **添加远程主机 → Sonar Connect** 粘贴该 URL 即可连接。移动端本期尚未实现，但 URL 和 Worker 路由可供之后的 Universal Link / App Link 复用。
+在 **设置 → Sonar Connect** 直接打开开关即可使用内置的官方中转 `https://sonar-connect.sonar-connect-relay.workers.dev`；如需自建服务，可在同一页覆盖中转地址。上线后点击 **添加设备** 会生成 10 分钟有效、单次使用的 URL 与二维码；另一台桌面端在 **添加远程主机 → Sonar Connect** 粘贴该 URL 即可连接。移动端本期尚未实现，但 URL 和 Worker 路由可供之后的 Universal Link / App Link 复用。
 
 CLI 主机使用同一套能力：
 
 ```bash
+./bin/sonar daemon --connect
+# 自建中转时覆盖默认地址：
 ./bin/sonar daemon --connect --relay https://connect.example.com
 # 主机停止后管理客户端：
 ./bin/sonar connect clients list
 ./bin/sonar connect clients revoke <fingerprint>|--all
 ```
 
-中转 Relay URL 的优先级为 `--relay` > `SONAR_CONNECT_BASE_URL` > `config.toml` 的 `[connect] relay_url`；部署口令为 `--host-secret-file` > `SONAR_CONNECT_HOST_SECRET` > 系统钥匙串。除本地 Wrangler 开发可用的 `http://127.0.0.1:<port>` 外，只接受 HTTPS。
+中转 Relay URL 的优先级为 `--relay` > `SONAR_CONNECT_BASE_URL` > `config.toml` 的 `[connect] relay_url` > 内置官方地址。部署口令为 `--host-secret-file` > `SONAR_CONNECT_HOST_SECRET` > 系统钥匙串；仅当中转部署时设置了 `CONNECT_HOST_SECRET` 才需要填写，它不参与端到端文件访问认证。除本地 Wrangler 开发可用的 `http://127.0.0.1:<port>` 外，只接受 HTTPS。
 
 中转服务位于 `connectivity/`，部署、测试、API 与安全说明见 [connectivity/README.md](connectivity/README.md)。
 
@@ -73,7 +75,7 @@ CGO_ENABLED=0 go build -o bin/sonar ./cmd/sonar
 ./bin/sonar classify ~/Documents
 ./bin/sonar organize ~/Downloads
 ./bin/sonar daemon --listen 0.0.0.0:9842 --name linux-nas --pair
-./bin/sonar daemon --connect --relay https://connect.example.com
+./bin/sonar daemon --connect
 ```
 
 ## 快捷键自定义

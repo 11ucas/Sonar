@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -18,7 +19,7 @@ func (a *App) loadConnectDrafts() {
 	if a.eng == nil || a.eng.Config == nil {
 		return
 	}
-	a.connectRelayDraft = strings.TrimSpace(a.eng.Config.Connect.RelayURL)
+	a.connectRelayDraft = a.eng.Config.Connect.EffectiveRelayURL()
 	if secret, err := engine.LoadConnectHostSecret(); err == nil {
 		a.connectSecretDraft = secret
 	}
@@ -103,11 +104,7 @@ func (a *App) applyConnectSettings(enable bool) {
 		return
 	}
 	a.connectErr = ""
-	relayURL := strings.TrimRight(strings.TrimSpace(a.connectRelayDraft), "/")
-	if enable && relayURL == "" {
-		a.connectErr = a.t("settings.connect_relay_required")
-		return
-	}
+	relayURL := config.NormalizeConnectRelayURL(a.connectRelayDraft)
 	if err := engine.SaveConnectHostSecret(a.connectSecretDraft); err != nil && strings.TrimSpace(a.connectSecretDraft) != "" {
 		a.connectErr = a.tf("settings.connect_secret_store_failed", err)
 		return
@@ -312,7 +309,8 @@ func (a *App) viewSettingsConnect(c *ui.Context) {
 				})
 				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 				ui.Column(c).FillWidth().Padding(13, 16).Gap(10).Children(func() {
-					a.formFieldRow(c, a.t("settings.connect_relay_url"), &a.connectRelayDraft, "https://connect.example.com")
+					a.formFieldRow(c, a.t("settings.connect_relay_url"), &a.connectRelayDraft, config.DefaultConnectRelayURL)
+					ui.Text(c, a.t("settings.connect_relay_default_hint")).FontSize(10.5).TextColor(p.TextMuted)
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 						ui.Text(c, a.connectHint(status)).FontSize(11).TextColor(p.TextMuted).Grow(1)
 						if status.NeedsReset &&

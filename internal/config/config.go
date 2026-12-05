@@ -74,10 +74,27 @@ type FavoriteConfig struct {
 	Kind  string `toml:"kind,omitempty"`  // "home"|"desktop"|"downloads"|"documents"|"pictures"|"applications"|"projects"|"custom"
 }
 
+// DefaultConnectRelayURL is the hosted relay used when no override is configured.
+const DefaultConnectRelayURL = "https://sonar-connect.sonar-connect-relay.workers.dev"
+
 // ConnectConfig configures the optional Cloudflare-backed Sonar Connect host.
 type ConnectConfig struct {
 	Enabled  bool   `toml:"enabled"`
 	RelayURL string `toml:"relay_url,omitempty"`
+}
+
+// EffectiveRelayURL returns the configured relay or the hosted default.
+func (c ConnectConfig) EffectiveRelayURL() string {
+	return NormalizeConnectRelayURL(c.RelayURL)
+}
+
+// NormalizeConnectRelayURL trims user input and falls back to the hosted relay.
+func NormalizeConnectRelayURL(raw string) string {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if raw == "" {
+		return DefaultConnectRelayURL
+	}
+	return raw
 }
 
 // Config holds user-configurable runtime settings for Sonar.
@@ -310,6 +327,9 @@ func Default() *Config {
 			MaxContentBytes:   64 * 1024,
 			MaxConcurrentJobs: 2,
 		},
+		Connect: ConnectConfig{
+			RelayURL: DefaultConnectRelayURL,
+		},
 	}
 }
 
@@ -377,6 +397,7 @@ func Load() (*Config, error) {
 	}
 	cfg.Theme = NormalizeThemeMode(cfg.Theme)
 	cfg.DeviceSwitchMode = NormalizeDeviceSwitchMode(cfg.DeviceSwitchMode)
+	cfg.Connect.RelayURL = NormalizeConnectRelayURL(cfg.Connect.RelayURL)
 	cfg.IgnoreNames = mergeDefaultIgnoreNames(cfg.IgnoreNames)
 	if len(cfg.Favorites) > 0 {
 		cleaned := make([]FavoriteConfig, 0, len(cfg.Favorites))
@@ -397,6 +418,7 @@ func Load() (*Config, error) {
 
 // Save writes the current config to config.toml.
 func Save(cfg *Config) error {
+	cfg.Connect.RelayURL = NormalizeConnectRelayURL(cfg.Connect.RelayURL)
 	dir := ConfigDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

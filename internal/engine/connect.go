@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/provider/remote"
@@ -61,7 +62,7 @@ func (e *Engine) startAutoConnectHost(ctx context.Context) error {
 			secret = stored
 		}
 	}
-	return e.StartConnectHost(ctx, e.Config.Connect.RelayURL, secret, "127.0.0.1:0")
+	return e.StartConnectHost(ctx, e.Config.Connect.EffectiveRelayURL(), secret, "127.0.0.1:0")
 }
 
 // StartConnectHost starts the local mTLS daemon and maintains its relay room.
@@ -75,9 +76,7 @@ func (e *Engine) StartConnectHostNamed(ctx context.Context, relayURL, hostSecret
 	if e.Store == nil || e.Search == nil || e.Registry == nil || e.Identity == nil {
 		return errors.New("engine is not ready for Sonar Connect")
 	}
-	if strings.TrimSpace(relayURL) == "" {
-		return errors.New("relay URL is required")
-	}
+	relayURL = config.NormalizeConnectRelayURL(relayURL)
 	if strings.TrimSpace(listenAddr) == "" {
 		listenAddr = "127.0.0.1:0"
 	}
@@ -152,7 +151,7 @@ func (e *Engine) ConnectStatus() ConnectStatus {
 	}
 	if e.Config != nil {
 		status.Enabled = e.Config.Connect.Enabled
-		status.RelayURL = e.Config.Connect.RelayURL
+		status.RelayURL = e.Config.Connect.EffectiveRelayURL()
 	}
 	if host == nil {
 		return status

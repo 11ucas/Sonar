@@ -184,18 +184,18 @@ func TestMacOSFDAPromptedPersistence(t *testing.T) {
 	}
 }
 
-func TestConnectConfigDefaultsOffAndPersists(t *testing.T) {
+func TestConnectConfigDefaultsOffWithHostedRelayAndPersists(t *testing.T) {
 	xdg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdg)
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Connect.Enabled || cfg.Connect.RelayURL != "" {
+	if cfg.Connect.Enabled || cfg.Connect.RelayURL != DefaultConnectRelayURL {
 		t.Fatalf("expected Sonar Connect to default off, got %+v", cfg.Connect)
 	}
 	cfg.Connect.Enabled = true
-	cfg.Connect.RelayURL = "https://connect.example.com"
+	cfg.Connect.RelayURL = "https://connect.example.com/"
 	if err := Save(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,27 @@ func TestConnectConfigDefaultsOffAndPersists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reloaded.Connect.Enabled || reloaded.Connect.RelayURL != cfg.Connect.RelayURL {
+	if !reloaded.Connect.Enabled || reloaded.Connect.RelayURL != "https://connect.example.com" {
 		t.Fatalf("unexpected persisted Connect config: %+v", reloaded.Connect)
+	}
+}
+
+func TestConnectConfigEmptyRelayFallsBackToHostedDefault(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	dir := ConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte("[connect]\nenabled = true\nrelay_url = \"\"\n")
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Connect.Enabled || cfg.Connect.RelayURL != DefaultConnectRelayURL {
+		t.Fatalf("expected the hosted relay fallback, got %+v", cfg.Connect)
 	}
 }

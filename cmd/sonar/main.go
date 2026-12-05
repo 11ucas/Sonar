@@ -734,9 +734,6 @@ func runDaemon(args []string) {
 
 	if *connectMode {
 		relayURL := resolveConnectRelayURL(*relay, cfg)
-		if relayURL == "" {
-			log.Fatal("Sonar Connect relay URL is required (use --relay, SONAR_CONNECT_BASE_URL, or [connect] relay_url)")
-		}
 		secret, err := resolveConnectHostSecret(*hostSecretFile)
 		if err != nil {
 			log.Fatal(err)
@@ -837,9 +834,9 @@ func resolveConnectRelayURL(cliValue string, cfg *config.Config) string {
 		return value
 	}
 	if cfg != nil {
-		return strings.TrimSpace(cfg.Connect.RelayURL)
+		return cfg.Connect.EffectiveRelayURL()
 	}
-	return ""
+	return config.DefaultConnectRelayURL
 }
 
 func resolveConnectHostSecret(filePath string) (string, error) {

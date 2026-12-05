@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/engine"
@@ -26,6 +27,7 @@ func TestSettingsConnectTabShowsOffStateAndRelayControls(t *testing.T) {
 		app.t("settings.cat_connect"),
 		app.t("settings.connect_enable"),
 		app.t("settings.connect_relay_url"),
+		app.t("settings.connect_relay_default_hint"),
 		app.t("settings.connect_state_off"),
 		app.t("settings.connect_off_hint"),
 	} {
@@ -35,6 +37,9 @@ func TestSettingsConnectTabShowsOffStateAndRelayControls(t *testing.T) {
 	}
 	if app.settingsTab != SettingsTabConnect || !app.connectDraftsLoaded {
 		t.Fatalf("expected the Connect tab and loaded drafts, tab=%q loaded=%v", app.settingsTab, app.connectDraftsLoaded)
+	}
+	if app.connectRelayDraft != config.DefaultConnectRelayURL {
+		t.Fatalf("expected the hosted relay draft, got %q", app.connectRelayDraft)
 	}
 }
 

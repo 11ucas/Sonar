@@ -224,7 +224,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	} else if !opts.DeferIndexing {
 		e.StartIndexing(context.Background())
 	}
-	if cfg.Connect.Enabled && strings.TrimSpace(cfg.Connect.RelayURL) != "" && !opts.DisableConnect {
+	if cfg.Connect.Enabled && !opts.DisableConnect {
 		if err := e.startAutoConnectHost(context.Background()); err != nil {
 			e.connectMu.Lock()
 			e.connectStartErr = err.Error()
