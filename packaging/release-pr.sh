@@ -60,6 +60,9 @@ fi
 
 git -C "$WORKDIR" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Release v${VERSION}" >/dev/null
 git -C "$WORKDIR" push --force origin HEAD:release/next
+# The push above uses GITHUB_TOKEN, which does not start push workflows.
+# main requires these CI checks before the release pull request can merge.
+gh workflow run ci.yml --repo "$REPO" --ref release/next
 
 BODY_FILE="$(mktemp)"
 {
