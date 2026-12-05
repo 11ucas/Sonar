@@ -289,6 +289,95 @@ func TestMarqueeFromBottomPaddingAfterScrolling(t *testing.T) {
 	}
 }
 
+func TestMarqueeAutoScroll(t *testing.T) {
+	dir := t.TempDir()
+	const fileCount = 120
+	fileName := func(i int) string { return fmt.Sprintf("file-%03d.txt", i) }
+	for i := range fileCount {
+		if err := os.WriteFile(filepath.Join(dir, fileName(i)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, view := range []struct {
+		name string
+		mode ViewMode
+	}{
+		{"list", ViewList},
+		{"tree", ViewTree},
+		{"grid", ViewGrid},
+	} {
+		for _, direction := range []string{"up", "down"} {
+			t.Run(view.name+"/"+direction, func(t *testing.T) {
+				app, _, _ := newTabMoveTestApp(t, dir, i18n.LangEN)
+				app.SetViewMode(view.mode)
+				tab := app.curTab()
+				handle, scroll, scrollTo := &tab.ListState.Handle, &tab.listScroll, tab.ListState.ScrollTo
+				switch view.mode {
+				case ViewTree:
+					handle, scroll, scrollTo = &tab.TreeState.Handle, &tab.treeScroll, tab.TreeState.ScrollTo
+				case ViewGrid:
+					handle, scroll, scrollTo = &tab.GridState.Handle, &tab.gridScroll, tab.GridState.ScrollTo
+				}
+				var bounds ui.Rect
+				tt := ui.NewTester(func(c *ui.Context) {
+					app.View(c)
+					bounds = handle.Bounds(c)
+				}, 1280, 600)
+				scrollTo(fileCount/2, ui.Center)
+				tt.Frame()
+				startOffset := scroll.Y
+
+				anchorY := bounds.Y + bounds.H/2
+				anchorPath := filepath.Join(dir, fileName(fileCount/2))
+				edgeY, step := bounds.Y-2, -1
+				if direction == "down" {
+					edgeY, step = bounds.Y+bounds.H-1, 1
+				}
+				offscreenName := fileName(fileCount/2 + step*16)
+				offscreenPath := filepath.Join(dir, offscreenName)
+				if box, found := tt.Find(offscreenName); found && rectsIntersect(bounds, box) {
+					t.Fatalf("%s should start outside the viewport (item %v, viewport %v, offset %v)", offscreenName, box, bounds, startOffset)
+				}
+				// Start in the right padding, just inside the scrollbar track.
+				tt.Press(bounds.X+bounds.W-10, anchorY-float32(step)*20)
+				tt.Frame()
+				if !app.marquee.Tracking {
+					t.Fatal("marquee did not start in right padding")
+				}
+				tt.Move(bounds.X+1, edgeY)
+				tt.Frame()
+				initialCount := len(tab.SelectedSet)
+				if !tab.SelectedSet[anchorPath] {
+					t.Fatalf("file at drag origin missing from initial selection (%d files)", initialCount)
+				}
+				tt.Advance(time.Second)
+				if moved := (scroll.Y - startOffset) * float32(step); moved < bounds.H {
+					t.Fatalf("stationary pointer scrolled %.1f DIPs, want at least one viewport (%.1f)", moved, bounds.H)
+				}
+				if !tab.SelectedSet[offscreenPath] || !tab.SelectedSet[anchorPath] {
+					t.Fatalf("scrolling should select %s and retain the anchor file (%d → %d selected)", offscreenName, initialCount, len(tab.SelectedSet))
+				}
+				tt.Move(bounds.X+1, bounds.Y+bounds.H/2)
+				tt.Frame()
+				stoppedOffset := scroll.Y
+				tt.Advance(200 * time.Millisecond)
+				if scroll.Y != stoppedOffset {
+					t.Fatal("scrolling continued after leaving the edge")
+				}
+				tt.Move(bounds.X+1, edgeY)
+				tt.Advance(100 * time.Millisecond)
+				tt.Release(bounds.X+1, edgeY)
+				tt.Frame()
+				stoppedOffset = scroll.Y
+				tt.Advance(200 * time.Millisecond)
+				if scroll.Y != stoppedOffset || app.marquee.Tracking || !tab.SelectedSet[offscreenPath] || !tab.SelectedSet[anchorPath] {
+					t.Fatal("releasing at the edge should stop scrolling and preserve the selection")
+				}
+			})
+		}
+	}
+}
+
 func TestFileContextMenuPreservesSelectionAndPreview(t *testing.T) {
 	for _, view := range []struct {
 		name string

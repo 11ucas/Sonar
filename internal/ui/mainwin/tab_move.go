@@ -3,6 +3,7 @@ package mainwin
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path"
@@ -56,15 +57,16 @@ type marqueeItemRect struct {
 }
 
 type marqueeState struct {
-	Tracking bool
-	Active   bool
-	Tab      *Tab
-	AnchorX  float32
-	AnchorY  float32
-	CurX     float32
-	CurY     float32
-	Additive bool
-	BaseSet  map[string]bool
+	Tracking     bool
+	Active       bool
+	Tab          *Tab
+	ContainerID  uint64
+	AnchorX      float32
+	AnchorY      float32
+	PressY       float32
+	BaseSet      map[string]bool
+	SeenItems    map[int]marqueeItemRect
+	LastScrollAt time.Time
 }
 
 func basePathForHost(hostID provider.HostID, p string) string {
@@ -546,16 +548,16 @@ func rectsIntersect(a, b ui.Rect) bool {
 
 // updateMarqueeSelection handles blank-area rubber-band (marquee) multi-selection
 // and blank-area click-to-deselect for List, Tree, and Grid containers.
-func (a *App) updateMarqueeSelection(c *ui.Context, t *Tab, container ui.Element, items []marqueeItemRect, anyItemInteracted bool) {
+func (a *App) updateMarqueeSelection(c *ui.Context, t *Tab, container ui.Element, scroll *ui.ScrollState, items []marqueeItemRect, anyItemInteracted bool) {
 	if t == nil {
 		return
 	}
 	cb := container.Bounds()
-	lx, ly, ptrOver := container.PointerPosition()
-	px, py := cb.X+lx, cb.Y+ly
+	px, py, ptrOver := container.PointerPosition()
+	pressed := container.Pressed()
 
 	if !a.marquee.Tracking {
-		if container.Pressed() && !anyItemInteracted && cb.W > 0 && cb.H > 0 {
+		if pressed && ptrOver && !anyItemInteracted && cb.W > 0 && cb.H > 0 {
 			additive := c.Modifiers()&(ui.Cmd|ui.Ctrl|ui.Shift) != 0
 			var baseSet map[string]bool
 			if additive {
@@ -572,15 +574,14 @@ func (a *App) updateMarqueeSelection(c *ui.Context, t *Tab, container ui.Element
 				}
 			}
 			a.marquee = marqueeState{
-				Tracking: true,
-				Active:   false,
-				Tab:      t,
-				AnchorX:  px,
-				AnchorY:  py,
-				CurX:     px,
-				CurY:     py,
-				Additive: additive,
-				BaseSet:  baseSet,
+				Tracking:    true,
+				Tab:         t,
+				ContainerID: container.ID(),
+				AnchorX:     px,
+				AnchorY:     py + scroll.Y,
+				PressY:      py,
+				BaseSet:     baseSet,
+				SeenItems:   make(map[int]marqueeItemRect),
 			}
 		} else if !anyItemInteracted && container.Clicked() && len(t.SelectedSet) > 0 {
 			t.clearSelection()
@@ -588,47 +589,44 @@ func (a *App) updateMarqueeSelection(c *ui.Context, t *Tab, container ui.Element
 		return
 	}
 
-	if a.marquee.Tab != t || container.PressCanceled() {
+	m := &a.marquee
+	if m.Tab != t || m.ContainerID != container.ID() || container.PressCanceled() {
 		a.marquee = marqueeState{}
 		return
 	}
 
-	if container.Pressed() {
-		if dx, dy, dragged := container.Dragged(); dragged {
-			if ptrOver {
-				a.marquee.CurX, a.marquee.CurY = px, py
-			} else {
-				a.marquee.CurX += dx
-				a.marquee.CurY += dy
-			}
-		} else if ptrOver {
-			a.marquee.CurX, a.marquee.CurY = px, py
+	// Dragged follows the captured press beyond the viewport.
+	if _, _, held := container.Dragged(); held {
+		if !m.Active && (math.Abs(float64(px-m.AnchorX)) >= 4 || math.Abs(float64(py-m.PressY)) >= 4) {
+			m.Active = true
+			a.markWindowInteracted()
 		}
 
-		if !a.marquee.Active {
-			if math.Abs(float64(a.marquee.CurX-a.marquee.AnchorX)) >= 4 ||
-				math.Abs(float64(a.marquee.CurY-a.marquee.AnchorY)) >= 4 {
-				a.marquee.Active = true
-				a.markWindowInteracted()
-			}
-		}
+		if m.Active {
+			endX := max(0, min(px, cb.W))
+			endY := max(0, min(py, cb.H))
+			selRect := normalizedMarqueeRect(m.AnchorX, m.AnchorY, endX, endY+scroll.Y)
 
-		if a.marquee.Active {
-			selRect := normalizedMarqueeRect(a.marquee.AnchorX, a.marquee.AnchorY, a.marquee.CurX, a.marquee.CurY)
-			nextSet := make(map[string]bool)
-			if a.marquee.Additive {
-				for k, v := range a.marquee.BaseSet {
-					if v {
-						nextSet[k] = true
-					}
+			// Virtualized rows disappear as they scroll away. Keep the bounds
+			// of rows the gesture has seen so it can also shrink on reversal.
+			for _, it := range items {
+				if rectsIntersect(cb, it.Bounds) {
+					it.Bounds.X -= cb.X
+					it.Bounds.Y += scroll.Y - cb.Y
+					m.SeenItems[it.Idx] = it
 				}
 			}
+			nextSet := make(map[string]bool, len(m.BaseSet))
+			maps.Copy(nextSet, m.BaseSet)
 			lastIdx := -1
-			for _, it := range items {
+			for _, it := range m.SeenItems {
 				if rectsIntersect(selRect, it.Bounds) {
 					nextSet[it.Path] = true
-					lastIdx = it.Idx
+					lastIdx = max(lastIdx, it.Idx)
 				}
+			}
+			if !maps.Equal(t.SelectedSet, nextSet) {
+				c.AnimationFrame()
 			}
 			if len(nextSet) > 0 {
 				t.SelectedSet = nextSet
@@ -642,12 +640,15 @@ func (a *App) updateMarqueeSelection(c *ui.Context, t *Tab, container ui.Element
 
 			accent := a.palette.AccentInfo
 			fill := accent.Alpha(0.16)
+			anchorX, anchorY := m.AnchorX, m.AnchorY
 			container.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+				overlay := normalizedMarqueeRect(r.X+anchorX, r.Y+anchorY-scroll.Y, r.X+endX, r.Y+endY)
 				pt.Clip(r, 0, func() {
-					pt.Fill(selRect, fill, 3)
-					pt.Stroke(selRect, accent, 3, 1)
+					pt.Fill(overlay, fill, 3)
+					pt.Stroke(overlay, accent, 3, 1)
 				})
 			})
+			m.scrollAtEdge(c, container, scroll, py, cb.H)
 		}
 		return
 	}
@@ -663,4 +664,32 @@ func (a *App) updateMarqueeSelection(c *ui.Context, t *Tab, container ui.Element
 	} else if !anyItemInteracted && container.Clicked() && len(t.SelectedSet) > 0 {
 		t.clearSelection()
 	}
+}
+
+func (m *marqueeState) scrollAtEdge(c *ui.Context, container ui.Element, scroll *ui.ScrollState, y, height float32) {
+	const (
+		edgeSize = 28
+		maxSpeed = 720 // DIPs per second
+	)
+	edge := min(float32(edgeSize), height/2)
+	var speed float32
+	switch {
+	case y < edge && scroll.Y > 0:
+		speed = -maxSpeed * min(1, (edge-y)/edge)
+	case y > height-edge && scroll.Y < scroll.MaxY:
+		speed = maxSpeed * min(1, (y-height+edge)/edge)
+	default:
+		m.LastScrollAt = time.Time{}
+		return
+	}
+
+	now := c.Now()
+	if !m.LastScrollAt.IsZero() && now.After(m.LastScrollAt) {
+		elapsed := min(now.Sub(m.LastScrollAt), 32*time.Millisecond)
+		scroll.Y = max(0, min(scroll.Y+speed*float32(elapsed.Seconds()), scroll.MaxY))
+		// Apply the offset before the List lays out and writes back its position.
+		container.TrackScroll(scroll)
+	}
+	m.LastScrollAt = now
+	c.AnimationFrame()
 }
