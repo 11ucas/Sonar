@@ -124,6 +124,9 @@ func (p *DaemonProvider) HomeDir() string         { return p.cfg.HomeDir }
 func (p *DaemonProvider) Online() bool            { return p.online.Load() }
 func (p *DaemonProvider) Config() DaemonConfig    { return p.cfg }
 
+// SetOnline updates the cached connectivity state without performing a network request.
+func (p *DaemonProvider) SetOnline(online bool) { p.online.Store(online) }
+
 func (p *DaemonProvider) Capabilities() provider.Capabilities {
 	return provider.Capabilities{
 		Readable:  true,

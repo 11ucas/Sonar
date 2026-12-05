@@ -43,7 +43,7 @@ func (a *App) executeOrganizePlan() {
 		a.statusNote = a.t("note.organize_none")
 	}
 	a.reloadVisibleTabs()
-	go a.eng.Indexer.ScanAll(context.Background())
+	a.refreshIndexAsync()
 }
 
 func (a *App) categoryDisplayName(id string) string {

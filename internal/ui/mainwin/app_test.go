@@ -454,16 +454,17 @@ type stubRemoteProvider struct {
 	kind    string
 	homeDir string
 	online  bool
+	ai      bool
 	entries []provider.Entry
 }
 
-func (s *stubRemoteProvider) HostID() provider.HostID         { return s.id }
-func (s *stubRemoteProvider) DisplayName() string             { return s.name }
-func (s *stubRemoteProvider) Kind() string                    { return s.kind }
-func (s *stubRemoteProvider) HomeDir() string                 { return s.homeDir }
-func (s *stubRemoteProvider) Online() bool                    { return s.online }
+func (s *stubRemoteProvider) HostID() provider.HostID { return s.id }
+func (s *stubRemoteProvider) DisplayName() string     { return s.name }
+func (s *stubRemoteProvider) Kind() string            { return s.kind }
+func (s *stubRemoteProvider) HomeDir() string         { return s.homeDir }
+func (s *stubRemoteProvider) Online() bool            { return s.online }
 func (s *stubRemoteProvider) Capabilities() provider.Capabilities {
-	return provider.Capabilities{Readable: true, Writable: true}
+	return provider.Capabilities{Readable: true, Writable: true, Indexed: s.ai, AISearch: s.ai}
 }
 func (s *stubRemoteProvider) ListDir(_ context.Context, _ string) ([]provider.Entry, error) {
 	return append([]provider.Entry(nil), s.entries...), nil
@@ -474,12 +475,14 @@ func (s *stubRemoteProvider) Stat(_ context.Context, p string) (provider.Entry, 
 func (s *stubRemoteProvider) OpenRead(context.Context, string, provider.ReadRange) (io.ReadCloser, int64, error) {
 	return nil, 0, os.ErrNotExist
 }
-func (s *stubRemoteProvider) WriteFile(context.Context, string, io.Reader, time.Time) error { return nil }
-func (s *stubRemoteProvider) Mkdir(context.Context, string) error                           { return nil }
-func (s *stubRemoteProvider) Rename(context.Context, string, string) error                  { return nil }
-func (s *stubRemoteProvider) Copy(context.Context, string, string) error                    { return nil }
-func (s *stubRemoteProvider) MoveToTrash(context.Context, string) (string, error)           { return "", nil }
-func (s *stubRemoteProvider) DeletePermanent(context.Context, string) error                 { return nil }
+func (s *stubRemoteProvider) WriteFile(context.Context, string, io.Reader, time.Time) error {
+	return nil
+}
+func (s *stubRemoteProvider) Mkdir(context.Context, string) error                 { return nil }
+func (s *stubRemoteProvider) Rename(context.Context, string, string) error        { return nil }
+func (s *stubRemoteProvider) Copy(context.Context, string, string) error          { return nil }
+func (s *stubRemoteProvider) MoveToTrash(context.Context, string) (string, error) { return "", nil }
+func (s *stubRemoteProvider) DeletePermanent(context.Context, string) error       { return nil }
 
 func TestDeviceSelectorAndSwitchLogic(t *testing.T) {
 	tmp := t.TempDir()

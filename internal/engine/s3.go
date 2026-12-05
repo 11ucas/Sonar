@@ -58,7 +58,9 @@ func (e *Engine) AddS3(ctx context.Context, cfg s3prov.Config, creds *s3prov.Cre
 		}
 		if err := keyring.Set(s3CredentialService, cfg.ID, string(value)); err != nil {
 			p.SessionOnly = true
+			e.setSessionS3Credentials(cfg.ID, *creds)
 			e.Registry.Register(p)
+			e.notifyHostChange(HostChangeAdded, p.HostID())
 			return p, true, nil
 		}
 	}
@@ -76,6 +78,8 @@ func (e *Engine) AddS3(ctx context.Context, cfg s3prov.Config, creds *s3prov.Cre
 		return nil, false, err
 	}
 	e.Registry.Register(p)
+	e.clearSessionS3Credentials(cfg.ID)
+	e.notifyHostChange(HostChangeAdded, p.HostID())
 	return p, false, nil
 }
 

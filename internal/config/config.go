@@ -90,6 +90,7 @@ type Config struct {
 	TerminalCmd          string              `toml:"terminal_cmd"`
 	Favorites            []FavoriteConfig    `toml:"favorites,omitempty"`
 	FavoritesInitialized bool                `toml:"favorites_initialized,omitempty"`
+	MacOSFDAPrompted     bool                `toml:"macos_fda_prompted,omitempty"`
 	AI                   AIConfig            `toml:"ai"`
 }
 

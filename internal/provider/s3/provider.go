@@ -80,6 +80,7 @@ func New(ctx context.Context, cfg Config, creds *Credentials) (*Provider, error)
 func (p *Provider) HostID() provider.HostID    { return provider.HostID(p.cfg.ID) }
 func (p *Provider) DisplayName() string        { return p.cfg.Name }
 func (p *Provider) Kind() string               { return "s3" }
+func (p *Provider) Config() Config             { return p.cfg }
 func (p *Provider) HasStoredCredentials() bool { return p.cfg.Manual && !p.SessionOnly }
 func (p *Provider) HomeDir() string            { return "/" }
 func (p *Provider) Online() bool               { return p.online.Load() }

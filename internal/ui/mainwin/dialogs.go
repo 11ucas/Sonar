@@ -196,15 +196,15 @@ func (a *App) viewActionDialog(c *ui.Context) {
 			ui.Text(c, a.dialogTarget.Dir).FontSize(11.5).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
 		}
 
-		ui.Row(c).FillWidth().Height(36).PaddingX(10).AlignItems(ui.Center).
-			Background(p.BgInput).Border(1, p.BorderStrong).Radius(7).Children(func() {
-			inp := ui.TextInput(c, &a.dialogInput).Grow(1).
-				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
-				Placeholder(placeholder)
+		dialogField := ui.Row(c).FillWidth().Height(36).PaddingX(10).AlignItems(ui.Center).
+			Background(p.BgInput).Border(1, p.BorderStrong).Radius(7)
+		dialogField.Children(func() {
+			inp := a.styledTextInput(c, &a.dialogInput).Placeholder(placeholder)
 			if inp.Submitted() {
 				a.submitDialog()
 			}
 		})
+		a.highlightFocusedInputFrame(dialogField)
 
 		if a.dialogErr != "" {
 			ui.Text(c, a.dialogErr).FontSize(11.5).TextColor(p.AccentDanger)
@@ -355,7 +355,10 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		}
 	}
 	m.Separator()
-	if multi {
+	supportsAICategories := a.hostSupportsAICategories(t.HostID)
+	renderedSection := false
+	if multi && supportsAICategories {
+		renderedSection = true
 		m.Submenu(a.tf("menu.ai_category_n", selCount), func(sub *ui.Menu) {
 			for _, cat := range a.cats {
 				catID := cat.ID
@@ -368,7 +371,8 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 				}
 			}
 		})
-	} else if !ent.IsDir {
+	} else if !ent.IsDir && supportsAICategories {
+		renderedSection = true
 		curCat := a.currentEntryCategoryID(ent)
 		locked := a.isCurrentEntryLocked(ent)
 		m.Submenu(a.t("menu.ai_category"), func(sub *ui.Menu) {
@@ -386,13 +390,16 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 				a.unlockFileCategory(ent)
 			}
 		})
-	} else if !isMacApp {
+	} else if !multi && ent.IsDir && !isMacApp {
+		renderedSection = true
 		if m.Item(a.t("menu.organize_folder")).Chosen() {
 			subTab := &Tab{HostID: ent.HostID, Dir: ent.Path}
 			a.openOrganizeModal(subTab)
 		}
 	}
-	m.Separator()
+	if renderedSection {
+		m.Separator()
+	}
 	if a.menuShortcut(m.Item(trashLbl), shortcut.ActionTrash).Danger().Chosen() {
 		a.trashSelected(t)
 	}
@@ -439,14 +446,17 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 	}
 }
 
-func (a *App) buildFavoriteContextMenu(m *ui.Menu, fav favoriteItem, idx, total int) {
+func (a *App) buildFavoriteContextMenu(m *ui.Menu, fav favoriteItem, hostID provider.HostID, idx, total int) {
 	if m.Item(a.t("menu.open_new_tab")).Chosen() {
 		a.openInNewTab(provider.Entry{
-			HostID: provider.LocalHostID,
+			HostID: hostID,
 			Path:   fav.Path,
 			Name:   a.favoriteDisplayLabel(fav),
 			IsDir:  true,
 		})
+	}
+	if hostID != provider.LocalHostID {
+		return
 	}
 	if m.Item(a.t("menu.open_terminal")).Chosen() {
 		a.openInTerminal(fav.Path, true)
@@ -474,11 +484,11 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 	ui.Column(c).Width(640).MaxHeight(450).Background(p.BgElevated).Children(func() {
 		var submitted bool
 		// Top Search Input + Mode Pills
-		ui.Row(c).FillWidth().Height(48).PaddingX(14).AlignItems(ui.Center).Gap(10).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
+		quickField := ui.Row(c).FillWidth().Height(48).PaddingX(14).AlignItems(ui.Center).Gap(10).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+		quickField.Children(func() {
 			ui.Icon(c, theme.IconSearch).Size(16, 16).TextColor(p.TextSecondary)
-			inp := ui.TextInput(c, &a.quickQuery).Grow(1).
-				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
+			inp := a.styledTextInput(c, &a.quickQuery).
 				Placeholder(a.t("quick.placeholder")).
 				AutoFocus().
 				OnTextKey(func(k ui.TextKey) bool {
@@ -503,6 +513,7 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			a.modePill(c, a.t("quick.pill_text"), pq.Mode == search.ModeContent, "?")
 			a.modePill(c, a.t("quick.pill_host"), pq.Mode == search.ModeHost, "@")
 		})
+		a.highlightFocusedInputUnderline(quickField)
 
 		// Register all Quick-Jump shortcuts unconditionally inside the modal scope
 		// so every key stays registered across frames without short-circuiting.

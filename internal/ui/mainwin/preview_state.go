@@ -351,12 +351,16 @@ func (a *App) switchWorkspaceTab(idx int) {
 	if idx < 0 || idx >= len(a.tabs) {
 		return
 	}
+	previousHostID := a.curTab().HostID
 	if a.activeTab != idx {
 		a.markWindowInteracted()
 		a.marquee = marqueeState{}
 	}
 	a.activeTab = idx
 	t := a.curTab()
+	if t.HostID != previousHostID {
+		a.refreshCategoriesAsync()
+	}
 	a.ensureTabPreviewTree(t)
 	a.syncActiveDirWatches()
 	a.ensureVisiblePreviewWebViews(t)
@@ -366,6 +370,7 @@ func (a *App) closeWorkspaceTab(idx int) {
 	if len(a.tabs) <= 1 || idx < 0 || idx >= len(a.tabs) {
 		return
 	}
+	previousHostID := a.curTab().HostID
 	a.markWindowInteracted()
 	closing := a.tabs[idx]
 	if a.dragHoverTab == closing {
@@ -381,6 +386,9 @@ func (a *App) closeWorkspaceTab(idx int) {
 	a.tabs = append(a.tabs[:idx], a.tabs[idx+1:]...)
 	if a.activeTab >= len(a.tabs) {
 		a.activeTab = len(a.tabs) - 1
+	}
+	if a.curTab().HostID != previousHostID {
+		a.refreshCategoriesAsync()
 	}
 	a.syncActiveDirWatches()
 	a.ensureVisiblePreviewWebViews(a.curTab())

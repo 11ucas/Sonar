@@ -3,6 +3,11 @@ set -euo pipefail
 
 # Builds a clean, self-contained macOS Sonar.app bundle, .zip archive, and (on macOS) signed .dmg installer.
 # Usage: ./packaging/macos/build-app.sh [arm64|amd64] [version]
+#
+# On macOS this requires a stable code-signing identity so TCC permissions survive
+# rebuilds. Run packaging/macos/setup-local-signing.sh once, or set
+# SONAR_CODESIGN_IDENTITY. SONAR_ALLOW_ADHOC=1 explicitly permits an unstable
+# ad-hoc build (used for public releases until Developer ID signing is available).
 
 ARCH="${1:-arm64}"
 VERSION="${2:-0.3.0}"
@@ -12,16 +17,44 @@ BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT_DIR="${ROOT_DIR}/dist/macos-${ARCH}"
 APP_DIR="${OUT_DIR}/Sonar.app"
+LOCAL_SIGN_IDENTITY="Sonar Local Signing"
+SIGN_IDENTITY="${SONAR_CODESIGN_IDENTITY:-}"
+ALLOW_ADHOC="${SONAR_ALLOW_ADHOC:-0}"
+SIGNING_MODE="${SONAR_SIGNING_MODE:-release}"
+
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  if [[ -z "${SIGN_IDENTITY}" ]] && security find-identity -v -p codesigning 2>/dev/null | grep -Fq "\"${LOCAL_SIGN_IDENTITY}\""; then
+    SIGN_IDENTITY="${LOCAL_SIGN_IDENTITY}"
+  fi
+  if [[ -z "${SIGN_IDENTITY}" && "${ALLOW_ADHOC}" != "1" ]]; then
+    cat >&2 <<EOF
+Error: no stable macOS code-signing identity was found.
+
+Run packaging/macos/setup-local-signing.sh once, then rebuild. This keeps the
+app identity stable so macOS can retain Files & Folders and Full Disk Access
+permissions across launches.
+
+For an intentionally ad-hoc public build, set SONAR_ALLOW_ADHOC=1.
+EOF
+    exit 1
+  fi
+  if [[ -n "${SIGN_IDENTITY}" && -z "${SONAR_SIGNING_MODE:-}" ]]; then
+    case "${SIGN_IDENTITY}" in
+      "Developer ID Application:"*) SIGNING_MODE="release" ;;
+      *) SIGNING_MODE="local" ;;
+    esac
+  fi
+fi
 
 rm -rf "${OUT_DIR}"
 mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
 
-echo "==> Building Sonar binary for darwin/${ARCH} (CGO_ENABLED=0)..."
+echo "==> Building Sonar binary for darwin/${ARCH} (CGO_ENABLED=0, signing_mode=${SIGNING_MODE})..."
 (
   cd "${ROOT_DIR}"
   GOOS=darwin GOARCH="${ARCH}" CGO_ENABLED=0 go build \
     -trimpath \
-    -ldflags="-s -w -X github.com/11ucas/sonar/internal/version.Version=${VERSION} -X github.com/11ucas/sonar/internal/version.Commit=${COMMIT} -X github.com/11ucas/sonar/internal/version.BuildDate=${BUILD_DATE}" \
+    -ldflags="-s -w -X github.com/11ucas/sonar/internal/version.Version=${VERSION} -X github.com/11ucas/sonar/internal/version.Commit=${COMMIT} -X github.com/11ucas/sonar/internal/version.BuildDate=${BUILD_DATE} -X github.com/11ucas/sonar/internal/version.SigningMode=${SIGNING_MODE}" \
     -o "${APP_DIR}/Contents/MacOS/sonar" \
     ./cmd/sonar
 )
@@ -52,10 +85,17 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     rm -rf "${ICONSET}"
   fi
 
-  # Strip any stray extended attributes and apply a clean ad-hoc bundle signature.
+  # Strip any stray extended attributes before signing.
   xattr -cr "${APP_DIR}" 2>/dev/null || true
-  echo "==> Applying ad-hoc codesign to Sonar.app..."
-  codesign --force --deep --sign - "${APP_DIR}"
+  if [[ -n "${SIGN_IDENTITY}" ]]; then
+    echo "==> Signing Sonar.app with stable identity: ${SIGN_IDENTITY}"
+    codesign --force --sign "${SIGN_IDENTITY}" "${APP_DIR}/Contents/MacOS/sonar"
+    codesign --force --sign "${SIGN_IDENTITY}" "${APP_DIR}"
+  else
+    echo "==> WARNING: applying ad-hoc signature; macOS privacy permissions will not be stable."
+    codesign --force --sign - "${APP_DIR}/Contents/MacOS/sonar"
+    codesign --force --sign - "${APP_DIR}"
+  fi
   codesign --verify --deep --strict --verbose=2 "${APP_DIR}"
 
   # Package a clean .zip containing ONLY Sonar.app at top level (preserving signatures & metadata).
