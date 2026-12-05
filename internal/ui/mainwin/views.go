@@ -766,6 +766,9 @@ func (a *App) viewWorkspace(c *ui.Context) {
 // Scroll containers extend to the right edge to keep their scrollbars flush.
 const filePaneEdgeInset float32 = 14
 
+// filePaneBottomInset leaves room to start a marquee below the last item.
+const filePaneBottomInset float32 = 24
+
 // fileTreeScrollbarStyle draws the thumb on the outer edge of its track,
 // with no gap at either end, so the bar meets the pane edge.
 func fileTreeScrollbarStyle() ui.ScrollbarStyle {
@@ -988,8 +991,9 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 			if t.CategoryID != "" {
 				row.Tooltip(a.compactDisplayPath(ent.HostID, ent.Path))
 			}
+			menuOpen := a.entryContextMenu(c, row, t, ent, selected)
 			hovered := row.Hovered()
-			if selected {
+			if selected || menuOpen {
 				row.Background(p.BgActive)
 			} else if hovered {
 				row.Background(p.BgHover)
@@ -1042,16 +1046,6 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 					a.viewAddedTime(c, ent)
 				}
 			})
-			row.PopoverMenu(func(m *ui.Menu) {
-				a.markWindowInteracted()
-				if !t.isPathSelected(ent.Path, i) {
-					t.clearSelection()
-					t.SelectedIdx = i
-					t.AnchorIdx = i
-					a.syncPreview()
-				}
-				a.buildEntryContextMenu(c, m, t, ent)
-			}, a.contextMenuOptions())
 			if row.DoubleClicked() {
 				anyItemInteracted = true
 				idx, target := i, ent
@@ -1067,7 +1061,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 					a.handleRowClick(t, idx, mods)
 				}
 			}
-		}).Grow(1).FillWidth().PaddingRight(filePaneEdgeInset).ScrollbarStyle(fileTreeScrollbarStyle())
+		}).Grow(1).FillWidth().Padding(0, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 		listEl.PopoverMenu(func(m *ui.Menu) {
 			a.buildDirContextMenu(m, t)
 		}, a.contextMenuOptions())
@@ -1131,8 +1125,9 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 		if row.Pressed() || row.Dragging() {
 			anyItemInteracted = true
 		}
+		menuOpen := a.entryContextMenu(c, row, t, ent, selected)
 		hovered := row.Hovered()
-		if selected {
+		if selected || menuOpen {
 			row.Background(p.BgActive)
 		} else if hovered {
 			row.Background(p.BgHover)
@@ -1206,16 +1201,6 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 			ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
 			a.viewAddedTime(c, ent)
 		})
-		row.PopoverMenu(func(m *ui.Menu) {
-			a.markWindowInteracted()
-			if !t.isPathSelected(ent.Path, i) {
-				t.clearSelection()
-				t.SelectedIdx = i
-				t.AnchorIdx = i
-				a.syncPreview()
-			}
-			a.buildEntryContextMenu(c, m, t, ent)
-		}, a.contextMenuOptions())
 		if row.DoubleClicked() {
 			anyItemInteracted = true
 			idx, target := i, ent
@@ -1234,7 +1219,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 				}
 			}
 		}
-	}).Grow(1).FillWidth().PaddingRight(filePaneEdgeInset).ScrollbarStyle(fileTreeScrollbarStyle())
+	}).Grow(1).FillWidth().Padding(0, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 	listEl.PopoverMenu(func(m *ui.Menu) {
 		a.buildDirContextMenu(m, t)
 	}, a.contextMenuOptions())
@@ -1272,11 +1257,12 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 		if t.CategoryID != "" {
 			card.Tooltip(a.compactDisplayPath(ent.HostID, ent.Path))
 		}
+		menuOpen := a.entryContextMenu(c, card, t, ent, selected)
 		hovered := card.Hovered()
 		targetCardBg := transparentOf(p.BgHover)
 		targetCardBorder := transparentOf(p.BorderSubtle)
 		targetFrameBorder := p.BorderSubtle
-		if selected {
+		if selected || menuOpen {
 			targetCardBg = p.BgActive
 			targetCardBorder = p.BorderDefault
 			targetFrameBorder = p.BorderDefault
@@ -1341,16 +1327,6 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 				}
 			}
 		})
-		card.PopoverMenu(func(m *ui.Menu) {
-			a.markWindowInteracted()
-			if !t.isPathSelected(ent.Path, i) {
-				t.clearSelection()
-				t.SelectedIdx = i
-				t.AnchorIdx = i
-				a.syncPreview()
-			}
-			a.buildEntryContextMenu(c, m, t, ent)
-		}, a.contextMenuOptions())
 		if card.DoubleClicked() {
 			anyItemInteracted = true
 			idx, target := i, ent
@@ -1366,7 +1342,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 				a.handleRowClick(t, idx, mods)
 			}
 		}
-	}).Grow(1).FillWidth().Gap(10).Padding(6, filePaneEdgeInset, 6, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+	}).Grow(1).FillWidth().Gap(10).Padding(6, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 	gridEl.PopoverMenu(func(m *ui.Menu) {
 		a.buildDirContextMenu(m, t)
 	}, a.contextMenuOptions())

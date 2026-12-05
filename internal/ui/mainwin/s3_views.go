@@ -561,8 +561,7 @@ func (a *App) buildS3DirMenu(m *ui.Menu, t *Tab, p *s3prov.Provider, dir string)
 	}
 }
 
-func (a *App) buildS3EntryMenu(c *ui.Context, m *ui.Menu, t *Tab, p *s3prov.Provider, ent provider.Entry) {
-	entries := a.selectedEntries(t)
+func (a *App) buildS3EntryMenu(c *ui.Context, m *ui.Menu, t *Tab, p *s3prov.Provider, ent provider.Entry, entries []provider.Entry) {
 	if len(entries) <= 1 {
 		if m.Item(a.t("menu.open")).Chosen() {
 			a.openEntry(t, ent)

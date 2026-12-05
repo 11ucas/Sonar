@@ -2965,10 +2965,13 @@ func (a *App) handleExternalOSDrop(t *Tab, externalPaths []string) {
 }
 
 func (a *App) copySelectedToClipboard(t *Tab, cut bool) {
+	a.copyEntriesToClipboard(t, a.selectedEntries(t), cut)
+}
+
+func (a *App) copyEntriesToClipboard(t *Tab, ents []provider.Entry, cut bool) {
 	if t != nil && isS3Host(t.HostID) {
 		return
 	}
-	ents := a.selectedEntries(t)
 	if len(ents) == 0 {
 		return
 	}
@@ -3097,7 +3100,10 @@ func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 }
 
 func (a *App) trashSelected(t *Tab) {
-	ents := a.selectedEntries(t)
+	a.trashEntries(t, a.selectedEntries(t))
+}
+
+func (a *App) trashEntries(t *Tab, ents []provider.Entry) {
 	if len(ents) == 0 {
 		return
 	}
