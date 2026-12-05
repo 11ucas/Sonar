@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fsnotify/fsnotify"
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/store"
+	"github.com/fsnotify/fsnotify"
 )
 
 // Status describes the live state of the local indexer.
@@ -33,6 +33,7 @@ type Indexer struct {
 	onUpdated        func()
 	onStatusChanged  func()
 	onDelta          func(upserts []store.FileRecord, deletedPaths []string)
+	nativeTagReader  func(string) ([]provider.NativeTag, error)
 	mu               sync.RWMutex
 	status           Status
 	maxWatches       int
@@ -125,6 +126,26 @@ func (idx *Indexer) SetOnDelta(fn func(upserts []store.FileRecord, deletedPaths 
 	idx.mu.Unlock()
 }
 
+func (idx *Indexer) SetNativeTagReader(fn func(string) ([]provider.NativeTag, error)) {
+	idx.mu.Lock()
+	idx.nativeTagReader = fn
+	idx.mu.Unlock()
+}
+
+func (idx *Indexer) readNativeTags(path string) ([]provider.NativeTag, bool) {
+	idx.mu.RLock()
+	fn := idx.nativeTagReader
+	idx.mu.RUnlock()
+	if fn == nil {
+		return nil, false
+	}
+	tags, err := fn(path)
+	if err != nil {
+		return nil, false
+	}
+	return tags, true
+}
+
 func (idx *Indexer) Status() Status {
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
@@ -211,11 +232,13 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 	idx.notifyStatus()
 
 	scanStart := time.Now().Unix()
+	backfillNativeTags := idx.store.NativeTagBackfillRequired(ctx)
 	const batchSize = 512
 	batch := make([]store.FileRecord, 0, batchSize)
 	upsertedCount := 0
 	deletedCount := 0
 	batchesFlushed := 0
+	scanFailed := false
 
 	flush := func() {
 		if len(batch) == 0 {
@@ -223,6 +246,8 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 		}
 		if err := idx.store.UpsertFiles(ctx, batch); err == nil {
 			upsertedCount += len(batch)
+		} else {
+			scanFailed = true
 		}
 		batch = batch[:0]
 		batchesFlushed++
@@ -244,8 +269,9 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 		existing, fpErr := idx.store.ListFileFingerprints(ctx, string(provider.LocalHostID), cleanRoot)
 		igStack := newIgnoreStack(cleanRoot)
 
-		_ = filepath.WalkDir(cleanRoot, func(path string, d fs.DirEntry, err error) error {
+		walkErr := filepath.WalkDir(cleanRoot, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
+				scanFailed = true
 				return nil
 			}
 			if ctx.Err() != nil {
@@ -280,6 +306,7 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 			recordName := name
 			size := info.Size()
 			mtimeNs := info.ModTime().UnixNano()
+			ctimeNs := fileCTimeNs(info)
 			if !isDir && icloud.IsPlaceholderName(name) {
 				stubInfo, _ := icloud.ParsePlaceholderPath(path)
 				if stubInfo.LogicalName != "" {
@@ -291,7 +318,7 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 			if fpErr == nil && existing != nil {
 				if fp, ok := existing[path]; ok {
 					delete(existing, path)
-					if fp.Size == size && fp.ModTimeNs == mtimeNs && fp.IsDir == isDir {
+					if !backfillNativeTags && fp.Size == size && fp.ModTimeNs == mtimeNs && fp.CtimeNs == ctimeNs && fp.IsDir == isDir {
 						return nil // unchanged: skip SQLite write completely
 					}
 				}
@@ -301,22 +328,29 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 			if !isDir {
 				ext = strings.ToLower(filepath.Ext(recordName))
 			}
+			nativeTags, nativeKnown := idx.readNativeTags(path)
 			batch = append(batch, store.FileRecord{
-				HostID:     string(provider.LocalHostID),
-				Path:       path,
-				ParentPath: filepath.Dir(path),
-				Name:       recordName,
-				Ext:        ext,
-				IsDir:      isDir,
-				Size:       size,
-				ModTimeNs:  mtimeNs,
-				IndexedAt:  scanStart,
+				HostID:          string(provider.LocalHostID),
+				Path:            path,
+				ParentPath:      filepath.Dir(path),
+				Name:            recordName,
+				Ext:             ext,
+				IsDir:           isDir,
+				Size:            size,
+				ModTimeNs:       mtimeNs,
+				CtimeNs:         ctimeNs,
+				IndexedAt:       scanStart,
+				NativeTags:      nativeTags,
+				NativeTagsKnown: nativeKnown,
 			})
 			if len(batch) >= batchSize {
 				flush()
 			}
 			return nil
 		})
+		if walkErr != nil {
+			scanFailed = true
+		}
 		flush()
 		if ctx.Err() == nil {
 			if fpErr == nil && len(existing) > 0 {
@@ -326,6 +360,8 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 				}
 				if err := idx.store.DeletePathsBatch(ctx, string(provider.LocalHostID), stale); err == nil {
 					deletedCount += len(stale)
+				} else {
+					scanFailed = true
 				}
 			} else if fpErr != nil {
 				_ = idx.store.PruneStale(ctx, string(provider.LocalHostID), cleanRoot, scanStart)
@@ -334,6 +370,9 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 	}
 
 	total := idx.store.TotalFiles(ctx, string(provider.LocalHostID))
+	if backfillNativeTags && ctx.Err() == nil && !scanFailed {
+		_ = idx.store.CompleteNativeTagBackfill(ctx)
+	}
 	idx.mu.Lock()
 	idx.status.Indexing = false
 	idx.status.Indexed = total
@@ -438,16 +477,20 @@ func (idx *Indexer) watch(ctx context.Context) {
 					watched++
 				}
 			}
+			nativeTags, nativeKnown := idx.readNativeTags(p)
 			upserts = append(upserts, store.FileRecord{
-				HostID:     string(provider.LocalHostID),
-				Path:       p,
-				ParentPath: filepath.Dir(p),
-				Name:       recordName,
-				Ext:        ext,
-				IsDir:      info.IsDir(),
-				Size:       size,
-				ModTimeNs:  info.ModTime().UnixNano(),
-				IndexedAt:  now,
+				HostID:          string(provider.LocalHostID),
+				Path:            p,
+				ParentPath:      filepath.Dir(p),
+				Name:            recordName,
+				Ext:             ext,
+				IsDir:           info.IsDir(),
+				Size:            size,
+				ModTimeNs:       info.ModTime().UnixNano(),
+				CtimeNs:         fileCTimeNs(info),
+				IndexedAt:       now,
+				NativeTags:      nativeTags,
+				NativeTagsKnown: nativeKnown,
 			})
 		}
 		if len(upserts) > 0 {

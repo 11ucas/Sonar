@@ -232,6 +232,17 @@ func TestS3DownloadPublishesOnlyCompleteFiles(t *testing.T) {
 	}
 }
 
+func TestUsesS3(t *testing.T) {
+	app := &App{tabs: []*Tab{{HostID: provider.LocalHostID}, {}}}
+	if app.UsesS3() {
+		t.Fatal("local tabs reported as S3")
+	}
+	app.tabs[1].HostID = "s3-bucket"
+	if !app.UsesS3() {
+		t.Fatal("expected an S3 tab to mark the window")
+	}
+}
+
 func TestS3DeleteBatchRetriesOnlyFailedObjects(t *testing.T) {
 	var goodRequests, deniedRequests atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -90,6 +90,10 @@ type Tab struct {
 	dirSkeletonTimer      *time.Timer
 	CategoryID            string // non-empty when viewing an AI smart category
 	CategoryLbl           string
+	NativeTagKey          string
+	NativeTagName         string
+	NativeTagColor        uint8
+	NativeTagMixed        bool
 	CategoryGen           uint64
 	CategoryTotal         int
 	CategoryHasMore       bool
@@ -207,6 +211,24 @@ type App struct {
 	homeDir   string
 	favorites []favoriteItem
 	cats      []store.Category
+
+	// Finder-native tag sidebar cache (host-isolated, index-backed only).
+	nativeTags        []store.NativeTagSummary
+	nativeTagsHost    provider.HostID
+	nativeTagsLoaded  bool
+	nativeTagsLoading bool
+
+	// Finder tag picker modal state.
+	nativeTagPickerOpen     bool
+	nativeTagPickerHost     provider.HostID
+	nativeTagPickerPaths    []string
+	nativeTagPickerQuery    string
+	nativeTagPickerTags     []nativeTagPickerTag
+	nativeTagPickerInitial  map[string]int
+	nativeTagPickerErr      string
+	nativeTagPickerNewName  string
+	nativeTagPickerNewColor uint8
+	nativeTagPickerBusy     bool
 
 	// In-app file clipboard
 	clipboard *FileClipboard
@@ -947,6 +969,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		a.win.Update(func() {
 			a.refreshCategoriesAsync()
 			a.refreshLiveLocalTabs()
+			a.refreshNativeTagsFromIndex()
 			if a.quickOpen && !a.quickSearching {
 				a.runQuickSearch()
 			}
@@ -1442,7 +1465,7 @@ func (a *App) refreshCategoriesAsync() {
 			a.catsHostID = hostID
 			a.catsLoading = false
 			a.syncOpenCategoryTotals()
-			if cur != nil && cur.CategoryID != "" && !cur.CategoryLoading && !cur.CategoryLoadingMore &&
+			if cur != nil && cur.CategoryID != "" && !cur.nativeTagView() && !cur.CategoryLoading && !cur.CategoryLoadingMore &&
 				strings.TrimSpace(cur.FilterText) == "" && prevCurTotal >= 0 && cur.CategoryTotal != prevCurTotal {
 				a.loadCategoryPage(cur, false, false)
 			}
@@ -1453,7 +1476,7 @@ func (a *App) refreshCategoriesAsync() {
 func (a *App) syncOpenCategoryTotals() {
 	a.cancelQuickSearch()
 	for _, tab := range a.tabs {
-		if tab != nil && tab.CategoryID != "" && strings.TrimSpace(tab.FilterText) == "" {
+		if tab != nil && tab.CategoryID != "" && !tab.nativeTagView() && strings.TrimSpace(tab.FilterText) == "" {
 			tab.CategoryTotal = a.categoryTotalCount(tab.CategoryID)
 		}
 	}
@@ -1535,16 +1558,18 @@ func entriesFromStoreRecords(recs []store.FileRecord) []provider.Entry {
 	entries := make([]provider.Entry, 0, len(recs))
 	for _, r := range recs {
 		entries = append(entries, provider.Entry{
-			HostID:   provider.HostID(r.HostID),
-			Path:     r.Path,
-			Name:     r.Name,
-			Ext:      r.Ext,
-			IsDir:    r.IsDir,
-			Size:     r.Size,
-			ModTime:  time.Unix(0, r.ModTimeNs),
-			MimeType: r.MimeType,
-			Category: r.CategoryID,
-			Tags:     r.Tags,
+			HostID:          provider.HostID(r.HostID),
+			Path:            r.Path,
+			Name:            r.Name,
+			Ext:             r.Ext,
+			IsDir:           r.IsDir,
+			Size:            r.Size,
+			ModTime:         time.Unix(0, r.ModTimeNs),
+			MimeType:        r.MimeType,
+			Category:        r.CategoryID,
+			Tags:            r.Tags,
+			NativeTags:      r.NativeTags,
+			NativeTagsKnown: r.NativeTagsKnown,
 		})
 	}
 	return entries
@@ -1577,7 +1602,11 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 		t.CategoryLoading = true
 		t.CategoryLoadingMore = false
 		t.CategoryHasMore = false
-		t.CategoryTotal = a.categoryTotalCount(t.CategoryID)
+		if t.nativeTagView() {
+			t.CategoryTotal = a.nativeTagCount(t.NativeTagKey)
+		} else {
+			t.CategoryTotal = a.categoryTotalCount(t.CategoryID)
+		}
 		t.ErrMsg = ""
 		if !hadEntries || a.win == nil {
 			t.CategorySkeleton = true
@@ -1620,14 +1649,31 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 		offset = len(t.Entries)
 	}
 	_, sortDesc := a.folderSort(true)
-	opts := store.CategoryPageOptions{
-		HostID:     hostID,
-		CategoryID: catID,
-		Filter:     strings.TrimSpace(t.FilterText),
-		SortBy:     a.categorySortField(),
-		SortDesc:   sortDesc,
-		Offset:     offset,
-		Limit:      categoryPageSize,
+	filter := strings.TrimSpace(t.FilterText)
+	nativeKey := t.NativeTagKey
+	loadPage := func(ctx context.Context) ([]store.FileRecord, bool, error) {
+		if nativeKey != "" {
+			res, err := a.eng.Store.FilesByNativeTagPage(ctx, store.NativeTagPageOptions{
+				HostID:   hostID,
+				TagKey:   nativeKey,
+				Filter:   filter,
+				SortBy:   a.categorySortField(),
+				SortDesc: sortDesc,
+				Offset:   offset,
+				Limit:    categoryPageSize,
+			})
+			return res.Records, res.HasMore, err
+		}
+		res, err := a.eng.Store.FilesByCategoryPage(ctx, store.CategoryPageOptions{
+			HostID:     hostID,
+			CategoryID: catID,
+			Filter:     filter,
+			SortBy:     a.categorySortField(),
+			SortDesc:   sortDesc,
+			Offset:     offset,
+			Limit:      categoryPageSize,
+		})
+		return res.Records, res.HasMore, err
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -1635,7 +1681,7 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 		t.categoryCancel = cancel
 	}
 
-	applyResult := func(res store.CategoryPageResult, err error) {
+	applyResult := func(records []store.FileRecord, hasMore bool, err error) {
 		cancel()
 		if t.CategoryGen != gen || t.CategoryID != catID {
 			return
@@ -1665,7 +1711,7 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 			return
 		}
 
-		pageEntries := entriesFromStoreRecords(res.Records)
+		pageEntries := entriesFromStoreRecords(records)
 		if appendPage {
 			if len(pageEntries) > 0 {
 				existing := make(map[string]struct{}, len(t.Entries))
@@ -1698,11 +1744,11 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 			}
 		}
 
-		t.CategoryHasMore = res.HasMore
-		if opts.Filter == "" {
-			if !res.HasMore {
+		t.CategoryHasMore = hasMore
+		if filter == "" {
+			if !hasMore {
 				t.CategoryTotal = len(t.Filtered)
-			} else if cnt := a.categoryTotalCount(catID); cnt > len(t.Filtered) {
+			} else if cnt := a.categoryTotalCountForTab(t); cnt > len(t.Filtered) {
 				t.CategoryTotal = cnt
 			} else {
 				t.CategoryTotal = len(t.Filtered)
@@ -1715,18 +1761,18 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 
 	if a.categoryLoadAsyncFn != nil {
 		a.categoryLoadAsyncFn(func() {
-			res, err := a.eng.Store.FilesByCategoryPage(ctx, opts)
-			applyResult(res, err)
+			records, hasMore, err := loadPage(ctx)
+			applyResult(records, hasMore, err)
 		})
 		return
 	}
 
 	if a.win != nil {
 		go func() {
-			res, err := a.eng.Store.FilesByCategoryPage(ctx, opts)
+			records, hasMore, err := loadPage(ctx)
 			if a.win != nil {
 				a.win.Update(func() {
-					applyResult(res, err)
+					applyResult(records, hasMore, err)
 				})
 			} else {
 				cancel()
@@ -1735,8 +1781,8 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 		return
 	}
 
-	res, err := a.eng.Store.FilesByCategoryPage(ctx, opts)
-	applyResult(res, err)
+	records, hasMore, err := loadPage(ctx)
+	applyResult(records, hasMore, err)
 }
 
 func (a *App) loadMoreCategoryEntries(t *Tab) {
@@ -1818,6 +1864,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 	}
 	t.Entries = entries
 	t.s3Next = next
+	a.syncNativeTagsForEntries(ctx, t.HostID, entries)
 	a.setDirTraits(t, entries)
 	if resetView {
 		a.applyAutoViewMode(t)
@@ -1915,6 +1962,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 		t.ErrMsg = ""
 		t.Entries = entries
 		t.s3Next = next
+		a.syncNativeTagsForEntries(ctx, hostID, entries)
 		a.setDirTraits(t, entries)
 		a.applyAutoViewMode(t)
 		a.applyFilterAndSort(t)
@@ -2019,6 +2067,10 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.Dir = cleanPathForHost(hostID, dir)
 	t.CategoryID = ""
 	t.CategoryLbl = ""
+	t.NativeTagKey = ""
+	t.NativeTagName = ""
+	t.NativeTagColor = 0
+	t.NativeTagMixed = false
 	t.resetDirectorySearch()
 	t.PathEditing = false
 	t.PathErr = ""
@@ -2079,6 +2131,10 @@ func (a *App) navigateCategory(t *Tab, cat store.Category) {
 	t.resetCategoryLoading()
 	t.CategoryID = cat.ID
 	t.CategoryLbl = a.tr.CategoryName(cat.ID, cat.Name)
+	t.NativeTagKey = ""
+	t.NativeTagName = ""
+	t.NativeTagColor = 0
+	t.NativeTagMixed = false
 	t.CategoryTotal = cat.Count
 	t.resetDirectorySearch()
 	t.PathEditing = false
@@ -2803,7 +2859,7 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 		}
 		transferred++
 	}
-	a.statusNote = a.tf("note.transferred_host", transferred, dstHost)
+	a.statusNote = a.crossHostTransferNote(payload.HostID, dstHost, a.tf("note.transferred_host", transferred, dstHost))
 	a.reloadAffectedTabs(dstHost, map[string]bool{cleanDst: true})
 }
 
@@ -2867,7 +2923,7 @@ func (a *App) handleExternalOSDrop(t *Tab, externalPaths []string) {
 		copied++
 	}
 	if copied > 0 {
-		a.statusNote = a.tf("note.imported_external", copied)
+		a.statusNote = a.crossHostTransferNote(provider.LocalHostID, t.HostID, a.tf("note.imported_external", copied))
 		a.reloadVisibleTabs()
 	}
 }
@@ -2991,7 +3047,7 @@ func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 		a.clipboard = nil
 	}
 	if cb.HostID != t.HostID {
-		a.statusNote = a.tf("note.transferred_host", pasted, t.HostID)
+		a.statusNote = a.crossHostTransferNote(cb.HostID, t.HostID, a.tf("note.transferred_host", pasted, t.HostID))
 	} else if cb.IsCut {
 		a.statusNote = a.tf("note.moved_items", pasted)
 	} else {
@@ -3139,6 +3195,11 @@ func (a *App) View(c *ui.Context) {
 		a.viewActionDialog(c)
 	})
 
+	// Finder-native tag picker with tri-state selection and one Apply action.
+	a.viewModal(c, "modal:native-tags", &a.nativeTagPickerOpen, false, func() {
+		a.viewNativeTagPicker(c)
+	})
+
 	// Move Name-Conflict Resolution Modal (Overwrite / Rename / Skip)
 	if a.viewModal(c, "modal:move-conflict", &a.moveConflictOpen, false, func() {
 		a.viewMoveConflictDialog(c)
@@ -3232,7 +3293,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.moveConflictOpen {
 		return
 	}
-	if a.organizeOpen || a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen {
+	if a.organizeOpen || a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen || a.nativeTagPickerOpen {
 		return
 	}
 	if a.deviceMenuOpen {
@@ -3485,6 +3546,16 @@ func (a *App) setSidebarOpen(open bool) {
 	if !open {
 		a.deviceMenuOpen = false
 	}
+}
+
+// UsesS3 reports whether any workspace tab in this window is browsing an S3 host.
+func (a *App) UsesS3() bool {
+	for _, t := range a.tabs {
+		if t != nil && isS3Host(t.HostID) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) setPreviewOpen(open bool) {

@@ -329,6 +329,24 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		m.Separator()
 	}
 
+	if a.eng.NativeTagsSupported(ent.HostID) {
+		tagLbl := a.t("menu.finder_tags")
+		if multi {
+			tagLbl = a.tf("menu.finder_tags_n", selCount)
+		}
+		editable := ent.NativeTagsKnown
+		for _, selected := range selEnts {
+			if !selected.NativeTagsKnown {
+				editable = false
+				break
+			}
+		}
+		if m.Item(tagLbl).Disabled(!editable).Chosen() {
+			a.openNativeTagPicker(t, ent)
+		}
+		m.Separator()
+	}
+
 	copyLbl, cutLbl, trashLbl := a.t("menu.copy"), a.t("menu.cut"), a.t("menu.trash")
 	if multi {
 		copyLbl = a.tf("menu.copy_n", selCount)
@@ -389,7 +407,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		}
 	}
 	m.Separator()
-	supportsAICategories := a.hostSupportsAICategories(t.HostID)
+	supportsAICategories := a.hostSupportsAICategories(t.HostID) && !t.nativeTagView()
 	renderedSection := false
 	if multi && supportsAICategories {
 		renderedSection = true
@@ -650,9 +668,19 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 					a.viewFileIcon(c, ent, 15, 64)
 					spans := buildMatchSpans(hit.DisplayPath, hit.MatchIndices, p)
 					ui.RichText(c, spans...).FontSize(13).SingleLine().TruncateStart().Grow(1)
-					if len(hit.Tags) > 0 {
+					tagName, _, tagColor, native := a.entryNativeTagDisplay(provider.Entry{
+						HostID:     hit.HostID,
+						NativeTags: hit.NativeTags,
+						Tags:       hit.Tags,
+					})
+					if tagName != "" {
 						ui.Box(c).Padding(1, 6).Radius(4).Border(1, p.BorderDefault).Children(func() {
-							ui.Text(c, "#"+hit.Tags[0]).FontSize(10.5).TextColor(p.TextSecondary)
+							ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+								if native {
+									ui.Box(c).Size(6, 6).Radius(99).Background(finderTagColor(tagColor, false, p))
+								}
+								ui.Text(c, "#"+tagName).FontSize(10.5).TextColor(p.TextSecondary)
+							})
 						})
 					}
 					ui.Box(c).Padding(1, 6).Radius(4).Background(p.BgKbd).Children(func() {

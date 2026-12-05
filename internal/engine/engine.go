@@ -98,7 +98,8 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	recordTiming("daemon.Identity", tID)
 
 	reg := provider.NewRegistry()
-	reg.Register(local.New(opts.TrashFn))
+	localProvider := local.New(opts.TrashFn)
+	reg.Register(localProvider)
 
 	searchEng := search.New(st)
 	searchEng.SetRegistry(reg)
@@ -172,6 +173,12 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 			e.Indexer.SetICloudMobileDocs(md)
 			e.Search.SetICloudMobileDocs(md)
 		}
+	}
+	if localProvider.Capabilities().NativeTags {
+		tagProvider := provider.NativeTagProvider(localProvider)
+		e.Indexer.SetNativeTagReader(func(path string) ([]provider.NativeTag, error) {
+			return tagProvider.ReadNativeTags(context.Background(), path)
+		})
 	}
 	e.Indexer.SetOnStatusChanged(fireStatusCallbacks)
 	e.Indexer.SetOnDelta(func(upserts []store.FileRecord, deletedPaths []string) {
@@ -305,6 +312,13 @@ func (e *Engine) loadSavedRemoteHosts(ctx context.Context) {
 				dc.Fingerprint = h.Fingerprint
 				dp := remote.NewDaemonProvider(dc, e.Identity)
 				e.Registry.Register(dp)
+				go func(hostID provider.HostID) {
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					if err := e.RefreshHostCapabilities(ctx, hostID); err == nil {
+						e.notifyHostChange(HostChangeUpdated, hostID)
+					}
+				}(dp.HostID())
 			}
 		case "ssh":
 			var sc sshprov.Config
@@ -330,6 +344,9 @@ func (e *Engine) PairAndAddDaemon(ctx context.Context, displayName, endpoint, pa
 	}
 	dp := remote.NewDaemonProvider(dc, e.Identity)
 	e.Registry.Register(dp)
+	pingCtx, cancelPing := context.WithTimeout(ctx, 5*time.Second)
+	_, _ = dp.Ping(pingCtx)
+	cancelPing()
 
 	cfgBytes, _ := json.Marshal(dc)
 	if err := e.Store.UpsertHost(ctx, store.HostRecord{

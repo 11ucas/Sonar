@@ -4,11 +4,76 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/local"
 )
+
+type testTagProvider struct {
+	*local.Provider
+	host provider.HostID
+	mu   sync.Mutex
+	tags map[string][]provider.NativeTag
+}
+
+func newTestTagProvider(host provider.HostID, tags map[string][]provider.NativeTag) *testTagProvider {
+	copied := make(map[string][]provider.NativeTag, len(tags))
+	for path, value := range tags {
+		copied[path] = append([]provider.NativeTag(nil), value...)
+	}
+	return &testTagProvider{Provider: local.New(nil), host: host, tags: copied}
+}
+
+func (p *testTagProvider) HostID() provider.HostID { return p.host }
+func (p *testTagProvider) Capabilities() provider.Capabilities {
+	caps := p.Provider.Capabilities()
+	caps.NativeTags = true
+	return caps
+}
+func (p *testTagProvider) attach(ent provider.Entry) provider.Entry {
+	p.mu.Lock()
+	tags := append([]provider.NativeTag(nil), p.tags[ent.Path]...)
+	p.mu.Unlock()
+	ent.HostID = p.host
+	ent.NativeTags = tags
+	ent.NativeTagsKnown = true
+	return ent
+}
+func (p *testTagProvider) ListDir(ctx context.Context, path string) ([]provider.Entry, error) {
+	entries, err := p.Provider.ListDir(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	for i := range entries {
+		entries[i] = p.attach(entries[i])
+	}
+	return entries, nil
+}
+func (p *testTagProvider) Stat(ctx context.Context, path string) (provider.Entry, error) {
+	ent, err := p.Provider.Stat(ctx, path)
+	if err != nil {
+		return provider.Entry{}, err
+	}
+	return p.attach(ent), nil
+}
+func (p *testTagProvider) ReadNativeTags(_ context.Context, path string) ([]provider.NativeTag, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]provider.NativeTag(nil), p.tags[path]...), nil
+}
+func (p *testTagProvider) WriteNativeTags(_ context.Context, path string, tags []provider.NativeTag) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.tags[path] = append([]provider.NativeTag(nil), tags...)
+	return nil
+}
+func (p *testTagProvider) snapshot(path string) []provider.NativeTag {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]provider.NativeTag(nil), p.tags[path]...)
+}
 
 func TestFileOpsAndUndoStack(t *testing.T) {
 	tmp := t.TempDir()
@@ -195,5 +260,70 @@ func TestBatchMoveSafeOverwriteAndUndo(t *testing.T) {
 	gotOldDst, _ = os.ReadFile(dstFile)
 	if string(gotSrc) != "new-file" || string(gotOldDst) != "old-file" {
 		t.Fatalf("expected rollback to preserve both src (%q) and original dst (%q)", string(gotSrc), string(gotOldDst))
+	}
+}
+
+func TestCrossHostCopyPreservesNativeTagsForFilesAndDirectories(t *testing.T) {
+	root := t.TempDir()
+	srcDir := filepath.Join(root, "src")
+	dstDir := filepath.Join(root, "dst")
+	if err := os.MkdirAll(filepath.Join(srcDir, "folder"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "folder", "note.txt"), []byte("payload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "top.txt"), []byte("top"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := newTestTagProvider("src-mac", map[string][]provider.NativeTag{
+		filepath.Join(srcDir, "folder"):             {{Name: "客户 发票", Color: 4}},
+		filepath.Join(srcDir, "folder", "note.txt"): {{Name: "Review", Color: 5}},
+		filepath.Join(srcDir, "top.txt"):            {{Name: "Top", Color: 1}},
+	})
+	dst := newTestTagProvider("dst-mac", nil)
+	reg := provider.NewRegistry()
+	reg.Register(src)
+	reg.Register(dst)
+	mgr := New(reg)
+
+	if err := mgr.CrossHostCopy(context.Background(), src.HostID(), filepath.Join(srcDir, "folder"), dst.HostID(), filepath.Join(dstDir, "folder")); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.CrossHostCopy(context.Background(), src.HostID(), filepath.Join(srcDir, "top.txt"), dst.HostID(), filepath.Join(dstDir, "top.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if got := dst.snapshot(filepath.Join(dstDir, "folder")); len(got) != 1 || got[0] != (provider.NativeTag{Name: "客户 发票", Color: 4}) {
+		t.Fatalf("directory tags = %+v", got)
+	}
+	if got := dst.snapshot(filepath.Join(dstDir, "folder", "note.txt")); len(got) != 1 || got[0] != (provider.NativeTag{Name: "Review", Color: 5}) {
+		t.Fatalf("child tags = %+v", got)
+	}
+	if got := dst.snapshot(filepath.Join(dstDir, "top.txt")); len(got) != 1 || got[0] != (provider.NativeTag{Name: "Top", Color: 1}) {
+		t.Fatalf("file tags = %+v", got)
+	}
+}
+
+func TestCrossHostCopyIgnoresTagsWhenDestinationUnsupported(t *testing.T) {
+	root := t.TempDir()
+	srcPath := filepath.Join(root, "unsupported-src.txt")
+	dstPath := filepath.Join(root, "unsupported-dst.txt")
+	if err := os.WriteFile(srcPath, []byte("payload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := newTestTagProvider("src-support", map[string][]provider.NativeTag{
+		srcPath: {{Name: "Work", Color: 4}},
+	})
+	dst := local.New(nil)
+	reg := provider.NewRegistry()
+	reg.Register(src)
+	reg.Register(dst)
+	mgr := New(reg)
+	if err := mgr.CrossHostCopy(context.Background(), src.HostID(), srcPath, dst.HostID(), dstPath); err != nil {
+		t.Fatalf("unsupported tag destination should not fail the copy: %v", err)
+	}
+	data, err := os.ReadFile(dstPath)
+	if err != nil || string(data) != "payload" {
+		t.Fatalf("copied content = %q err=%v", data, err)
 	}
 }

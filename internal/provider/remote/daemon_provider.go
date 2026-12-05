@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -93,6 +94,9 @@ type DaemonProvider struct {
 	cfg    DaemonConfig
 	client *http.Client
 	online atomic.Bool
+
+	capsMu sync.RWMutex
+	caps   provider.Capabilities
 }
 
 func NewDaemonProvider(cfg DaemonConfig, localID *daemon.Identity) *DaemonProvider {
@@ -112,6 +116,13 @@ func NewDaemonProvider(cfg DaemonConfig, localID *daemon.Identity) *DaemonProvid
 			Transport: transport,
 			Timeout:   20 * time.Second,
 		},
+		caps: provider.Capabilities{
+			Readable:  true,
+			Writable:  true,
+			Indexed:   true,
+			AISearch:  true,
+			Watchable: false,
+		},
 	}
 	dp.online.Store(true)
 	return dp
@@ -128,13 +139,9 @@ func (p *DaemonProvider) Config() DaemonConfig    { return p.cfg }
 func (p *DaemonProvider) SetOnline(online bool) { p.online.Store(online) }
 
 func (p *DaemonProvider) Capabilities() provider.Capabilities {
-	return provider.Capabilities{
-		Readable:  true,
-		Writable:  true,
-		Indexed:   true,
-		AISearch:  true,
-		Watchable: false,
-	}
+	p.capsMu.RLock()
+	defer p.capsMu.RUnlock()
+	return p.caps
 }
 
 // Ping checks connectivity and refreshes home/online state.
@@ -145,10 +152,28 @@ func (p *DaemonProvider) Ping(ctx context.Context) (daemon.InfoResponse, error) 
 		return daemon.InfoResponse{}, err
 	}
 	p.online.Store(true)
+	p.capsMu.Lock()
+	p.caps = info.Capabilities
+	p.capsMu.Unlock()
 	if info.HomeDir != "" {
 		p.cfg.HomeDir = info.HomeDir
 	}
 	return info, nil
+}
+
+func (p *DaemonProvider) ReadNativeTags(ctx context.Context, path string) ([]provider.NativeTag, error) {
+	var tags []provider.NativeTag
+	if err := p.getJSON(ctx, "/v1/fs/tags?path="+url.QueryEscape(path), &tags); err != nil {
+		return nil, err
+	}
+	return tags, nil
+}
+
+func (p *DaemonProvider) WriteNativeTags(ctx context.Context, path string, tags []provider.NativeTag) error {
+	return p.postJSON(ctx, "/v1/fs/tags", struct {
+		Path string               `json:"path"`
+		Tags []provider.NativeTag `json:"tags"`
+	}{Path: path, Tags: tags}, nil)
 }
 
 func (p *DaemonProvider) ListDir(ctx context.Context, path string) ([]provider.Entry, error) {

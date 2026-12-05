@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/11ucas/sonar/internal/nativetag"
+	"github.com/11ucas/sonar/internal/provider"
 	_ "modernc.org/sqlite"
 )
 
@@ -26,12 +28,16 @@ type FileRecord struct {
 	ModTimeNs   int64
 	MimeType    string
 	ContentHash string
+	CtimeNs     int64
 	IndexedAt   int64
 	CategoryID  string
 	Summary     string
 	AISource    string
 	IsLocked    bool
 	Tags        []string
+	NativeTags  []provider.NativeTag
+	// NativeTagsKnown distinguishes an authoritative empty tag list from "not observed".
+	NativeTagsKnown bool
 }
 
 // AIMeta holds classification metadata for a single file.
@@ -110,7 +116,32 @@ type Store struct {
 type FileFingerprint struct {
 	Size      int64
 	ModTimeNs int64
+	CtimeNs   int64
 	IsDir     bool
+}
+
+// NativeTagSummary is one case-insensitive Finder tag group for a host.
+type NativeTagSummary struct {
+	Key   string
+	Name  string
+	Color uint8
+	Mixed bool
+	Count int
+}
+
+type NativeTagPageOptions struct {
+	HostID   string
+	TagKey   string
+	Filter   string
+	SortBy   CategorySort
+	SortDesc bool
+	Offset   int
+	Limit    int
+}
+
+type NativeTagPageResult struct {
+	Records []FileRecord
+	HasMore bool
 }
 
 // CategorySort identifies the sort column for paginated AI category queries.
@@ -139,7 +170,7 @@ type CategoryPageResult struct {
 	HasMore bool
 }
 
-const currentSchemaVersion = 3
+const currentSchemaVersion = 4
 
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
 func Open(dbPath string) (*Store, error) {
@@ -216,6 +247,7 @@ func (s *Store) migrate(fileBacked bool) error {
 			is_dir        INTEGER NOT NULL DEFAULT 0,
 			size          INTEGER NOT NULL DEFAULT 0,
 			mtime_ns      INTEGER NOT NULL DEFAULT 0,
+			ctime_ns      INTEGER NOT NULL DEFAULT 0,
 			mime_type     TEXT NOT NULL DEFAULT '',
 			content_hash  TEXT NOT NULL DEFAULT '',
 			indexed_at    INTEGER NOT NULL,
@@ -255,6 +287,15 @@ func (s *Store) migrate(fileBacked bool) error {
 			PRIMARY KEY (file_id, tag)
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_file_tags_tag ON file_tags(tag);`,
+		`CREATE TABLE IF NOT EXISTS file_native_tags (
+			file_id       INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+			tag_name      TEXT NOT NULL,
+			tag_key       TEXT NOT NULL,
+			color         INTEGER NOT NULL DEFAULT 0,
+			ordinal       INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (file_id, tag_key)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_file_native_tags_key ON file_native_tags(tag_key, file_id);`,
 		`CREATE VIRTUAL TABLE IF NOT EXISTS content_fts USING fts5(
 			host_id UNINDEXED,
 			path UNINDEXED,
@@ -271,6 +312,10 @@ func (s *Store) migrate(fileBacked bool) error {
 			fingerprint   TEXT NOT NULL DEFAULT '',
 			last_seen_at  INTEGER NOT NULL DEFAULT 0,
 			config_json   TEXT NOT NULL DEFAULT '{}'
+		);`,
+		`CREATE TABLE IF NOT EXISTS schema_meta (
+			key   TEXT PRIMARY KEY,
+			value TEXT NOT NULL
 		);`,
 		`CREATE TABLE IF NOT EXISTS ai_jobs (
 			id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -290,6 +335,9 @@ func (s *Store) migrate(fileBacked bool) error {
 	}
 
 	if err := s.migrateCategoryIndexes(userVer); err != nil {
+		return err
+	}
+	if err := s.migrateNativeTags(userVer); err != nil {
 		return err
 	}
 
@@ -314,6 +362,44 @@ func (s *Store) migrate(fileBacked bool) error {
 		return fmt.Errorf("set user_version: %w", err)
 	}
 	return nil
+}
+
+func (s *Store) migrateNativeTags(fromVer int) error {
+	hasCtime, err := s.hasColumn("files", "ctime_ns")
+	if err != nil {
+		return err
+	}
+	if !hasCtime {
+		if _, err := s.db.Exec(`ALTER TABLE files ADD COLUMN ctime_ns INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return fmt.Errorf("add files.ctime_ns: %w", err)
+		}
+	}
+	if fromVer > 0 && fromVer < 4 {
+		var files int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM files`).Scan(&files); err != nil {
+			return fmt.Errorf("count files for native tag backfill: %w", err)
+		}
+		if files > 0 {
+			if _, err := s.db.Exec(`INSERT OR REPLACE INTO schema_meta(key, value) VALUES('native_tags_backfill', 'pending')`); err != nil {
+				return fmt.Errorf("mark native tag backfill: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
+// NativeTagBackfillRequired reports whether the v3 -> v4 migration still needs
+// one full scan that reads Finder tags for pre-existing indexed files.
+func (s *Store) NativeTagBackfillRequired(ctx context.Context) bool {
+	var value string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM schema_meta WHERE key = 'native_tags_backfill'`).Scan(&value)
+	return err == nil && value == "pending"
+}
+
+// CompleteNativeTagBackfill clears the migration marker after a full scan.
+func (s *Store) CompleteNativeTagBackfill(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO schema_meta(key, value) VALUES('native_tags_backfill', 'complete')`)
+	return err
 }
 
 func (s *Store) hasColumn(table, col string) (bool, error) {
@@ -430,8 +516,8 @@ func (s *Store) UpsertFiles(ctx context.Context, records []FileRecord) error {
 	defer tx.Rollback()
 
 	fileStmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO files(host_id, path, parent_path, name, ext, is_dir, size, mtime_ns, mime_type, content_hash, indexed_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO files(host_id, path, parent_path, name, ext, is_dir, size, mtime_ns, ctime_ns, mime_type, content_hash, indexed_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(host_id, path) DO UPDATE SET
 			parent_path = excluded.parent_path,
 			name = excluded.name,
@@ -439,6 +525,7 @@ func (s *Store) UpsertFiles(ctx context.Context, records []FileRecord) error {
 			is_dir = excluded.is_dir,
 			size = excluded.size,
 			mtime_ns = excluded.mtime_ns,
+			ctime_ns = excluded.ctime_ns,
 			mime_type = excluded.mime_type,
 			indexed_at = excluded.indexed_at
 		RETURNING id
@@ -473,8 +560,27 @@ func (s *Store) UpsertFiles(ctx context.Context, records []FileRecord) error {
 	}
 	defer clearRuleAIStmt.Close()
 
+	clearNativeStmt, err := tx.PrepareContext(ctx, `DELETE FROM file_native_tags WHERE file_id = ?`)
+	if err != nil {
+		return err
+	}
+	defer clearNativeStmt.Close()
+	nativeStmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO file_native_tags(file_id, tag_name, tag_key, color, ordinal)
+		VALUES(?, ?, ?, ?, ?)
+	`)
+	if err != nil {
+		return err
+	}
+	defer nativeStmt.Close()
+
 	now := time.Now().Unix()
 	for _, r := range records {
+		if r.NativeTagsKnown {
+			if err := nativetag.Validate(r.NativeTags); err != nil {
+				return fmt.Errorf("invalid native tags for %s: %w", r.Path, err)
+			}
+		}
 		isDir := 0
 		if r.IsDir {
 			isDir = 1
@@ -482,9 +588,20 @@ func (s *Store) UpsertFiles(ctx context.Context, records []FileRecord) error {
 		var fileID int64
 		if err := fileStmt.QueryRowContext(
 			ctx,
-			r.HostID, r.Path, r.ParentPath, r.Name, r.Ext, isDir, r.Size, r.ModTimeNs, r.MimeType, r.ContentHash, r.IndexedAt,
+			r.HostID, r.Path, r.ParentPath, r.Name, r.Ext, isDir, r.Size, r.ModTimeNs, r.CtimeNs, r.MimeType, r.ContentHash, r.IndexedAt,
 		).Scan(&fileID); err != nil {
 			return err
+		}
+		if r.NativeTagsKnown {
+			if _, err := clearNativeStmt.ExecContext(ctx, fileID); err != nil {
+				return err
+			}
+			for i, tag := range r.NativeTags {
+				name := strings.TrimSpace(tag.Name)
+				if _, err := nativeStmt.ExecContext(ctx, fileID, name, nativetag.Key(name), int(tag.Color), i); err != nil {
+					return err
+				}
+			}
 		}
 		if !r.IsDir {
 			if catID, tag := classifyByRulePath(r.Path, r.Name, r.Ext); catID != "" {
@@ -509,14 +626,15 @@ func (s *Store) EnsureFile(ctx context.Context, r FileRecord) (int64, error) {
 	}
 	var id int64
 	err := s.db.QueryRowContext(ctx, `
-		INSERT INTO files(host_id, path, parent_path, name, ext, is_dir, size, mtime_ns, mime_type, content_hash, indexed_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO files(host_id, path, parent_path, name, ext, is_dir, size, mtime_ns, ctime_ns, mime_type, content_hash, indexed_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(host_id, path) DO UPDATE SET
 			size = excluded.size,
 			mtime_ns = excluded.mtime_ns,
+			ctime_ns = excluded.ctime_ns,
 			indexed_at = excluded.indexed_at
 		RETURNING id
-	`, r.HostID, r.Path, r.ParentPath, r.Name, r.Ext, isDir, r.Size, r.ModTimeNs, r.MimeType, r.ContentHash, r.IndexedAt).Scan(&id)
+	`, r.HostID, r.Path, r.ParentPath, r.Name, r.Ext, isDir, r.Size, r.ModTimeNs, r.CtimeNs, r.MimeType, r.ContentHash, r.IndexedAt).Scan(&id)
 	return id, err
 }
 
@@ -526,14 +644,14 @@ func (s *Store) GetFileByPath(ctx context.Context, hostID, path string) (FileRec
 	var isDir, isLocked int
 	var tagsCSV string
 	err := s.readDB.QueryRowContext(ctx, `
-		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type, f.content_hash,
+		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash,
 		       COALESCE(m.category_id, ''), COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
 		       COALESCE((SELECT GROUP_CONCAT(t.tag, ',') FROM file_tags t WHERE t.file_id = f.id), '')
 		FROM files f
 		LEFT JOIN file_ai_meta m ON m.file_id = f.id
 		WHERE f.host_id = ? AND f.path = ?
 	`, hostID, path).Scan(
-		&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.MimeType, &r.ContentHash,
+		&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.CtimeNs, &r.MimeType, &r.ContentHash,
 		&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV,
 	)
 	if err == sql.ErrNoRows {
@@ -547,7 +665,53 @@ func (s *Store) GetFileByPath(ctx context.Context, hostID, path string) (FileRec
 	if tagsCSV != "" {
 		r.Tags = strings.Split(tagsCSV, ",")
 	}
+	tagMap, err := s.loadNativeTagsForIDs(ctx, []int64{r.ID})
+	if err != nil {
+		return FileRecord{}, false, err
+	}
+	r.NativeTags = tagMap[r.ID]
+	r.NativeTagsKnown = true
 	return r, true, nil
+}
+
+func (s *Store) loadNativeTagsForIDs(ctx context.Context, ids []int64) (map[int64][]provider.NativeTag, error) {
+	out := make(map[int64][]provider.NativeTag, len(ids))
+	for start := 0; start < len(ids); start += 400 {
+		end := min(start+400, len(ids))
+		chunk := ids[start:end]
+		if len(chunk) == 0 {
+			continue
+		}
+		placeholders := strings.TrimRight(strings.Repeat("?,", len(chunk)), ",")
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		rows, err := s.readDB.QueryContext(ctx, `
+			SELECT file_id, tag_name, color
+			FROM file_native_tags
+			WHERE file_id IN (`+placeholders+`)
+			ORDER BY file_id, ordinal
+		`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var fid int64
+			var tag provider.NativeTag
+			if err := rows.Scan(&fid, &tag.Name, &tag.Color); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[fid] = append(out[fid], tag)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	return out, nil
 }
 
 // GetFileAIMeta retrieves the AI metadata for a host+path.
@@ -829,7 +993,7 @@ func (s *Store) ListFileFingerprints(ctx context.Context, hostID, root string) (
 	clean := filepath.Clean(root)
 	prefix := strings.TrimRight(clean, "/") + "/%"
 	rows, err := s.readDB.QueryContext(ctx, `
-		SELECT path, size, mtime_ns, is_dir
+		SELECT path, size, mtime_ns, ctime_ns, is_dir
 		FROM files
 		WHERE host_id = ? AND (path = ? OR path LIKE ?)
 	`, hostID, clean, prefix)
@@ -843,7 +1007,7 @@ func (s *Store) ListFileFingerprints(ctx context.Context, hostID, root string) (
 		var p string
 		var fp FileFingerprint
 		var isDir int
-		if err := rows.Scan(&p, &fp.Size, &fp.ModTimeNs, &isDir); err != nil {
+		if err := rows.Scan(&p, &fp.Size, &fp.ModTimeNs, &fp.CtimeNs, &isDir); err != nil {
 			return nil, err
 		}
 		fp.IsDir = isDir == 1
@@ -896,7 +1060,7 @@ func (s *Store) DeletePathsBatch(ctx context.Context, hostID string, paths []str
 // LoadAllPaths loads all indexed files for building the fast in-memory fuzzy search index.
 func (s *Store) LoadAllPaths(ctx context.Context) ([]FileRecord, error) {
 	rows, err := s.readDB.QueryContext(ctx, `
-		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type, f.content_hash,
+		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash,
 		       f.category_id, COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0)
 		FROM files f
 		LEFT JOIN file_ai_meta m ON m.file_id = f.id
@@ -911,12 +1075,13 @@ func (s *Store) LoadAllPaths(ctx context.Context) ([]FileRecord, error) {
 	for rows.Next() {
 		var r FileRecord
 		var isDir, isLocked int
-		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.MimeType, &r.ContentHash,
+		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.CtimeNs, &r.MimeType, &r.ContentHash,
 			&r.CategoryID, &r.Summary, &r.AISource, &isLocked); err != nil {
 			return nil, err
 		}
 		r.IsDir = isDir == 1
 		r.IsLocked = isLocked == 1
+		r.NativeTagsKnown = true
 		idToIdx[r.ID] = len(out)
 		out = append(out, r)
 	}
@@ -938,7 +1103,29 @@ func (s *Store) LoadAllPaths(ctx context.Context) ([]FileRecord, error) {
 			}
 		}
 	}
-	return out, tagRows.Err()
+	if err := tagRows.Err(); err != nil {
+		return nil, err
+	}
+	nativeRows, err := s.readDB.QueryContext(ctx, `
+		SELECT file_id, tag_name, color
+		FROM file_native_tags
+		ORDER BY file_id, ordinal
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer nativeRows.Close()
+	for nativeRows.Next() {
+		var fid int64
+		var tag provider.NativeTag
+		if err := nativeRows.Scan(&fid, &tag.Name, &tag.Color); err != nil {
+			return nil, err
+		}
+		if idx, ok := idToIdx[fid]; ok {
+			out[idx].NativeTags = append(out[idx].NativeTags, tag)
+		}
+	}
+	return out, nativeRows.Err()
 }
 
 // ListFilesUnderPrefix returns non-directory files under a root directory for content extraction / classification.
@@ -949,7 +1136,7 @@ func (s *Store) ListFilesUnderPrefix(ctx context.Context, hostID, rootDir string
 	clean := strings.TrimRight(filepath.Clean(rootDir), "/")
 	prefix := clean + "/%"
 	rows, err := s.readDB.QueryContext(ctx, `
-		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type, f.content_hash,
+		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash,
 		       f.category_id, COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
 		       COALESCE((SELECT GROUP_CONCAT(t.tag, ',') FROM file_tags t WHERE t.file_id = f.id), '')
 		FROM files f
@@ -968,7 +1155,7 @@ func (s *Store) ListFilesUnderPrefix(ctx context.Context, hostID, rootDir string
 		var r FileRecord
 		var isDir, isLocked int
 		var tagsCSV string
-		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.MimeType, &r.ContentHash,
+		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.CtimeNs, &r.MimeType, &r.ContentHash,
 			&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV); err != nil {
 			return nil, err
 		}
@@ -1162,7 +1349,7 @@ func (s *Store) FilesByCategoryPage(ctx context.Context, opts CategoryPageOption
 	args = append(args, limit+1, offset)
 
 	query := fmt.Sprintf(`
-		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.mime_type, f.content_hash,
+		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash,
 		       f.category_id, COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
 		       COALESCE((SELECT GROUP_CONCAT(t.tag, ',') FROM file_tags t WHERE t.file_id = f.id), '')
 		FROM files f
@@ -1183,7 +1370,7 @@ func (s *Store) FilesByCategoryPage(ctx context.Context, opts CategoryPageOption
 		var r FileRecord
 		var isDir, isLocked int
 		var tagsCSV string
-		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.MimeType, &r.ContentHash,
+		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.CtimeNs, &r.MimeType, &r.ContentHash,
 			&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV); err != nil {
 			return CategoryPageResult{}, err
 		}
@@ -1197,6 +1384,18 @@ func (s *Store) FilesByCategoryPage(ctx context.Context, opts CategoryPageOption
 	if err := rows.Err(); err != nil {
 		return CategoryPageResult{}, err
 	}
+	ids := make([]int64, len(out))
+	for i := range out {
+		ids[i] = out[i].ID
+	}
+	nativeMap, err := s.loadNativeTagsForIDs(ctx, ids)
+	if err != nil {
+		return CategoryPageResult{}, err
+	}
+	for i := range out {
+		out[i].NativeTags = nativeMap[out[i].ID]
+		out[i].NativeTagsKnown = true
+	}
 
 	hasMore := len(out) > limit
 	if hasMore {
@@ -1206,6 +1405,283 @@ func (s *Store) FilesByCategoryPage(ctx context.Context, opts CategoryPageOption
 		Records: out,
 		HasMore: hasMore,
 	}, nil
+}
+
+// ListNativeTagsForHost returns live Finder tag counts from the current host index.
+func (s *Store) ListNativeTagsForHost(ctx context.Context, hostID string) ([]NativeTagSummary, error) {
+	rows, err := s.readDB.QueryContext(ctx, `
+		SELECT nt.tag_key, MIN(nt.tag_name), MIN(nt.color), COUNT(DISTINCT nt.color), COUNT(DISTINCT f.id)
+		FROM file_native_tags nt
+		INNER JOIN files f ON f.id = nt.file_id
+		WHERE f.host_id = ?
+		GROUP BY nt.tag_key
+		ORDER BY MIN(nt.tag_name) COLLATE NOCASE ASC
+	`, hostID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []NativeTagSummary
+	for rows.Next() {
+		var item NativeTagSummary
+		var colorCount int
+		if err := rows.Scan(&item.Key, &item.Name, &item.Color, &colorCount, &item.Count); err != nil {
+			return nil, err
+		}
+		item.Mixed = colorCount > 1
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+// NativeTagColorForHost returns the most common color used for a tag on a host.
+// Ties resolve to the lowest Finder color number, as required for deterministic edits.
+func (s *Store) NativeTagColorForHost(ctx context.Context, hostID, tagKey string) (uint8, bool, error) {
+	var color uint8
+	err := s.readDB.QueryRowContext(ctx, `
+		SELECT nt.color
+		FROM file_native_tags nt
+		INNER JOIN files f ON f.id = nt.file_id
+		WHERE f.host_id = ? AND nt.tag_key = ?
+		GROUP BY nt.color
+		ORDER BY COUNT(*) DESC, nt.color ASC
+		LIMIT 1
+	`, hostID, strings.ToLower(strings.TrimSpace(tagKey))).Scan(&color)
+	if err == sql.ErrNoRows {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	return color, true, nil
+}
+
+// FilesByNativeTagPage returns one page of items carrying a Finder tag on a host.
+func (s *Store) FilesByNativeTagPage(ctx context.Context, opts NativeTagPageOptions) (NativeTagPageResult, error) {
+	limit := opts.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	offset := max(opts.Offset, 0)
+	orderClause := `f.name COLLATE NOCASE ASC, f.id ASC`
+	switch opts.SortBy {
+	case CategorySortSize:
+		orderClause = `f.size ASC, f.id ASC`
+		if opts.SortDesc {
+			orderClause = `f.size DESC, f.id DESC`
+		}
+	case CategorySortModified:
+		orderClause = `f.mtime_ns ASC, f.id ASC`
+		if opts.SortDesc {
+			orderClause = `f.mtime_ns DESC, f.id DESC`
+		}
+	default:
+		if opts.SortDesc {
+			orderClause = `f.name COLLATE NOCASE DESC, f.id DESC`
+		}
+	}
+
+	where := `f.host_id = ? AND nt.tag_key = ?`
+	args := []any{opts.HostID, strings.ToLower(strings.TrimSpace(opts.TagKey))}
+	if q := strings.TrimSpace(opts.Filter); q != "" {
+		pattern := "%" + escapeLikePattern(q) + "%"
+		where += ` AND (f.name LIKE ? ESCAPE '\' OR f.parent_path LIKE ? ESCAPE '\')`
+		args = append(args, pattern, pattern)
+	}
+	args = append(args, limit+1, offset)
+	query := fmt.Sprintf(`
+		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash,
+		       f.category_id, COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
+		       COALESCE((SELECT GROUP_CONCAT(t.tag, ',') FROM file_tags t WHERE t.file_id = f.id), '')
+		FROM files f
+		INNER JOIN file_native_tags nt ON nt.file_id = f.id
+		LEFT JOIN file_ai_meta m ON m.file_id = f.id
+		WHERE %s
+		ORDER BY %s
+		LIMIT ? OFFSET ?
+	`, where, orderClause)
+	rows, err := s.readDB.QueryContext(ctx, query, args...)
+	if err != nil {
+		return NativeTagPageResult{}, err
+	}
+	defer rows.Close()
+	var out []FileRecord
+	for rows.Next() {
+		var r FileRecord
+		var isDir, isLocked int
+		var tagsCSV string
+		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.CtimeNs, &r.MimeType, &r.ContentHash,
+			&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV); err != nil {
+			return NativeTagPageResult{}, err
+		}
+		r.IsDir = isDir == 1
+		r.IsLocked = isLocked == 1
+		if tagsCSV != "" {
+			r.Tags = strings.Split(tagsCSV, ",")
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return NativeTagPageResult{}, err
+	}
+	ids := make([]int64, len(out))
+	for i := range out {
+		ids[i] = out[i].ID
+	}
+	nativeMap, err := s.loadNativeTagsForIDs(ctx, ids)
+	if err != nil {
+		return NativeTagPageResult{}, err
+	}
+	for i := range out {
+		out[i].NativeTags = nativeMap[out[i].ID]
+		out[i].NativeTagsKnown = true
+	}
+	hasMore := len(out) > limit
+	if hasMore {
+		out = out[:limit]
+	}
+	return NativeTagPageResult{Records: out, HasMore: hasMore}, nil
+}
+
+// SyncNativeTags updates authoritative Finder tag rows for already-indexed paths.
+func (s *Store) SyncNativeTags(ctx context.Context, hostID string, records []FileRecord) ([]FileRecord, error) {
+	if len(records) == 0 {
+		return nil, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	findStmt, err := tx.PrepareContext(ctx, `SELECT id FROM files WHERE host_id = ? AND path = ?`)
+	if err != nil {
+		return nil, err
+	}
+	defer findStmt.Close()
+	clearStmt, err := tx.PrepareContext(ctx, `DELETE FROM file_native_tags WHERE file_id = ?`)
+	if err != nil {
+		return nil, err
+	}
+	defer clearStmt.Close()
+	insertStmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO file_native_tags(file_id, tag_name, tag_key, color, ordinal)
+		VALUES(?, ?, ?, ?, ?)
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer insertStmt.Close()
+	readStmt, err := tx.PrepareContext(ctx, `
+		SELECT tag_name, color
+		FROM file_native_tags
+		WHERE file_id = ?
+		ORDER BY ordinal
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer readStmt.Close()
+	var changedPaths []string
+	for _, r := range records {
+		if !r.NativeTagsKnown {
+			continue
+		}
+		if err := nativetag.Validate(r.NativeTags); err != nil {
+			return nil, fmt.Errorf("invalid native tags for %s: %w", r.Path, err)
+		}
+		var fileID int64
+		if err := findStmt.QueryRowContext(ctx, hostID, r.Path).Scan(&fileID); err != nil {
+			if err == sql.ErrNoRows {
+				continue
+			}
+			return nil, err
+		}
+		current := make([]provider.NativeTag, 0, len(r.NativeTags))
+		tagRows, err := readStmt.QueryContext(ctx, fileID)
+		if err != nil {
+			return nil, err
+		}
+		for tagRows.Next() {
+			var tag provider.NativeTag
+			if err := tagRows.Scan(&tag.Name, &tag.Color); err != nil {
+				tagRows.Close()
+				return nil, err
+			}
+			current = append(current, tag)
+		}
+		if err := tagRows.Err(); err != nil {
+			tagRows.Close()
+			return nil, err
+		}
+		tagRows.Close()
+		if nativeTagsEqual(current, r.NativeTags) {
+			continue
+		}
+		if _, err := clearStmt.ExecContext(ctx, fileID); err != nil {
+			return nil, err
+		}
+		for i, tag := range r.NativeTags {
+			name := strings.TrimSpace(tag.Name)
+			if _, err := insertStmt.ExecContext(ctx, fileID, name, nativetag.Key(name), int(tag.Color), i); err != nil {
+				return nil, err
+			}
+		}
+		changedPaths = append(changedPaths, r.Path)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	out := make([]FileRecord, 0, len(changedPaths))
+	for _, path := range changedPaths {
+		if rec, ok, err := s.GetFileByPath(ctx, hostID, path); err == nil && ok {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+func nativeTagsEqual(a, b []provider.NativeTag) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// ReplaceNativeTagsByPath updates Finder tags for a single indexed path.
+func (s *Store) ReplaceNativeTagsByPath(ctx context.Context, hostID, path string, tags []provider.NativeTag) (bool, error) {
+	if err := nativetag.Validate(tags); err != nil {
+		return false, err
+	}
+	var fileID int64
+	if err := s.db.QueryRowContext(ctx, `SELECT id FROM files WHERE host_id = ? AND path = ?`, hostID, path).Scan(&fileID); err != nil {
+		if err == sql.ErrNoRows {
+			return false, nil
+		}
+		return false, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM file_native_tags WHERE file_id = ?`, fileID); err != nil {
+		return false, err
+	}
+	for i, tag := range tags {
+		name := strings.TrimSpace(tag.Name)
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO file_native_tags(file_id, tag_name, tag_key, color, ordinal)
+			VALUES(?, ?, ?, ?, ?)
+		`, fileID, name, nativetag.Key(name), int(tag.Color), i); err != nil {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
 }
 
 func escapeLikePattern(s string) string {
@@ -1343,8 +1819,8 @@ func (s *Store) ReplaceHostSnapshot(ctx context.Context, hostID string, records 
 		return err
 	}
 	fileStmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO files(host_id, path, parent_path, name, ext, is_dir, size, mtime_ns, mime_type, content_hash, indexed_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)
+		INSERT INTO files(host_id, path, parent_path, name, ext, is_dir, size, mtime_ns, ctime_ns, mime_type, content_hash, indexed_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)
 		RETURNING id
 	`)
 	if err != nil {
@@ -1367,14 +1843,26 @@ func (s *Store) ReplaceHostSnapshot(ctx context.Context, hostID string, records 
 	}
 	defer tagStmt.Close()
 
+	nativeStmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO file_native_tags(file_id, tag_name, tag_key, color, ordinal)
+		VALUES(?, ?, ?, ?, ?)
+	`)
+	if err != nil {
+		return err
+	}
+	defer nativeStmt.Close()
+
 	now := time.Now().Unix()
 	for _, r := range records {
+		if err := nativetag.Validate(r.NativeTags); err != nil {
+			return fmt.Errorf("invalid native tags for %s: %w", r.Path, err)
+		}
 		isDir := 0
 		if r.IsDir {
 			isDir = 1
 		}
 		var fid int64
-		if err := fileStmt.QueryRowContext(ctx, hostID, r.Path, r.ParentPath, r.Name, r.Ext, isDir, r.Size, r.ModTimeNs, r.MimeType, now).Scan(&fid); err != nil {
+		if err := fileStmt.QueryRowContext(ctx, hostID, r.Path, r.ParentPath, r.Name, r.Ext, isDir, r.Size, r.ModTimeNs, r.CtimeNs, r.MimeType, now).Scan(&fid); err != nil {
 			return err
 		}
 		if r.CategoryID != "" {
@@ -1383,6 +1871,12 @@ func (s *Store) ReplaceHostSnapshot(ctx context.Context, hostID string, records 
 		for _, tag := range r.Tags {
 			if tag != "" {
 				_, _ = tagStmt.ExecContext(ctx, fid, tag)
+			}
+		}
+		for i, tag := range r.NativeTags {
+			name := strings.TrimSpace(tag.Name)
+			if _, err := nativeStmt.ExecContext(ctx, fid, name, nativetag.Key(name), int(tag.Color), i); err != nil {
+				return err
 			}
 		}
 	}

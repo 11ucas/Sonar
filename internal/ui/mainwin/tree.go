@@ -765,6 +765,7 @@ func (a *App) fetchTreeDirPage(t *Tab, clean, token string) {
 			t.TreeErrors[clean] = err.Error()
 		} else {
 			delete(t.TreeErrors, clean)
+			a.syncNativeTagsForEntries(context.Background(), hostID, entries)
 			if token == "" {
 				t.TreeChildren[clean] = entries
 			} else {

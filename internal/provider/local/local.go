@@ -91,11 +91,12 @@ func (p *Provider) Online() bool {
 
 func (p *Provider) Capabilities() provider.Capabilities {
 	return provider.Capabilities{
-		Readable:  true,
-		Writable:  true,
-		Indexed:   true,
-		AISearch:  true,
-		Watchable: true,
+		Readable:   true,
+		Writable:   true,
+		Indexed:    true,
+		AISearch:   true,
+		Watchable:  true,
+		NativeTags: nativeTagsSupported(),
 	}
 }
 
@@ -181,19 +182,22 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 				cloudState = provider.CloudOnly
 			}
 		}
+		nativeTags, nativeKnown := readNativeTagsBestEffort(full)
 		entries = append(entries, provider.Entry{
-			HostID:     provider.LocalHostID,
-			Path:       full,
-			Name:       name,
-			Ext:        ext,
-			IsDir:      isDir,
-			Size:       info.Size(),
-			ModTime:    info.ModTime(),
-			AddedTime:  directoryAddedTime(full),
-			MimeType:   mimeType,
-			IsHidden:   strings.HasPrefix(name, "."),
-			Symlink:    symlink,
-			CloudState: cloudState,
+			HostID:          provider.LocalHostID,
+			Path:            full,
+			Name:            name,
+			Ext:             ext,
+			IsDir:           isDir,
+			Size:            info.Size(),
+			ModTime:         info.ModTime(),
+			AddedTime:       directoryAddedTime(full),
+			MimeType:        mimeType,
+			IsHidden:        strings.HasPrefix(name, "."),
+			Symlink:         symlink,
+			CloudState:      cloudState,
+			NativeTags:      nativeTags,
+			NativeTagsKnown: nativeKnown,
 		})
 		seenPaths[full] = struct{}{}
 	}
@@ -294,18 +298,21 @@ func (p *Provider) Stat(ctx context.Context, path string) (provider.Entry, error
 			cloudAppDir = true
 		}
 	}
+	nativeTags, nativeKnown := readNativeTagsBestEffort(clean)
 	return provider.Entry{
-		HostID:      provider.LocalHostID,
-		Path:        clean,
-		Name:        name,
-		Ext:         ext,
-		IsDir:       info.IsDir(),
-		Size:        info.Size(),
-		ModTime:     info.ModTime(),
-		MimeType:    mimeType,
-		IsHidden:    strings.HasPrefix(name, "."),
-		CloudState:  cloudState,
-		CloudAppDir: cloudAppDir,
+		HostID:          provider.LocalHostID,
+		Path:            clean,
+		Name:            name,
+		Ext:             ext,
+		IsDir:           info.IsDir(),
+		Size:            info.Size(),
+		ModTime:         info.ModTime(),
+		MimeType:        mimeType,
+		IsHidden:        strings.HasPrefix(name, "."),
+		CloudState:      cloudState,
+		CloudAppDir:     cloudAppDir,
+		NativeTags:      nativeTags,
+		NativeTagsKnown: nativeKnown,
 	}, nil
 }
 
@@ -347,9 +354,13 @@ func (p *Provider) WriteFile(ctx context.Context, path string, r io.Reader, expe
 		return err
 	}
 	clean := filepath.Clean(path)
+	meta, err := captureNativeMetadata(clean)
+	if err != nil {
+		return err
+	}
 	if !expectedModTime.IsZero() {
-		info, err := os.Stat(clean)
-		if err == nil && !info.ModTime().Truncate(time.Millisecond).Equal(expectedModTime.Truncate(time.Millisecond)) {
+		info, statErr := os.Stat(clean)
+		if statErr == nil && !info.ModTime().Truncate(time.Millisecond).Equal(expectedModTime.Truncate(time.Millisecond)) {
 			return provider.ErrConflict
 		}
 	}
@@ -386,7 +397,7 @@ func (p *Provider) WriteFile(ctx context.Context, path string, r io.Reader, expe
 		return err
 	}
 	tmpPath = ""
-	return nil
+	return restoreNativeMetadata(clean, meta)
 }
 
 func (p *Provider) Mkdir(ctx context.Context, path string) error {
@@ -439,7 +450,10 @@ func copyFile(ctx context.Context, src, dst string, mode os.FileMode) error {
 		out.Close()
 		return err
 	}
-	return out.Close()
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return copyNativeMetadata(src, dst)
 }
 
 func copyDir(ctx context.Context, src, dst string) error {
@@ -456,7 +470,10 @@ func copyDir(ctx context.Context, src, dst string) error {
 		}
 		target := filepath.Join(dst, rel)
 		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+			return copyNativeMetadata(path, target)
 		}
 		info, err := d.Info()
 		if err != nil {

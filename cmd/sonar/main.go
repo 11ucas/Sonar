@@ -444,6 +444,7 @@ func runGUI() {
 		winMu.Unlock()
 
 		win.OnClose(func(*mygo.CloseEvent) {
+			wasS3 := winApp.UsesS3()
 			winApp.Close()
 			winMu.Lock()
 			delete(appsByWindow, win)
@@ -453,7 +454,19 @@ func runGUI() {
 					break
 				}
 			}
+			stillS3 := false
+			if wasS3 {
+				for _, other := range openApps {
+					if other.UsesS3() {
+						stillS3 = true
+						break
+					}
+				}
+			}
 			winMu.Unlock()
+			if wasS3 && !stillS3 {
+				eng.ClearS3PreviewCaches()
+			}
 		})
 
 		if isInitial {

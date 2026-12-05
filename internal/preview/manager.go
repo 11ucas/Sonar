@@ -320,6 +320,53 @@ func (m *Manager) BaseURL() string {
 	return "http://" + m.addr
 }
 
+// ClearHostCaches drops preview authorizations and downloaded/parsed files for
+// hosts that no window is showing anymore. WebKit's S3 session store closes
+// on its own once the last S3 preview page is destroyed.
+func (m *Manager) ClearHostCaches(hostIDs []provider.HostID) {
+	if m == nil || len(hostIDs) == 0 {
+		return
+	}
+	drop := make(map[provider.HostID]struct{}, len(hostIDs))
+	for _, id := range hostIDs {
+		if id != "" {
+			drop[id] = struct{}{}
+		}
+	}
+	if len(drop) == 0 {
+		return
+	}
+
+	m.mu.Lock()
+	if m.targets != nil {
+		kept := m.targetOrder[:0]
+		for _, token := range m.targetOrder {
+			at, ok := m.targets[token]
+			if !ok {
+				continue
+			}
+			if _, yes := drop[at.HostID]; yes {
+				delete(m.targets, token)
+				delete(m.toolbars, token)
+				if m.active.Token == token {
+					m.active = ActiveTarget{}
+				}
+				continue
+			}
+			kept = append(kept, token)
+		}
+		m.targetOrder = kept
+	}
+	m.mu.Unlock()
+
+	if m.remoteCache != nil {
+		m.remoteCache.DropHosts(drop)
+	}
+	if m.excelCache != nil {
+		m.excelCache.dropHosts(drop)
+	}
+}
+
 func (m *Manager) Close() error {
 	if m.remoteCache != nil {
 		_ = m.remoteCache.Close()

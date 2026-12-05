@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/11ucas/sonar/internal/provider"
 )
 
 func TestCategoryPaginationSortFilterAndTriggers(t *testing.T) {
@@ -339,6 +341,164 @@ func TestOpenSetsSchemaVersionAndReopensWithoutWrites(t *testing.T) {
 	}
 	if len(cats) != len(BuiltinCategories()) {
 		t.Fatalf("expected %d builtin categories, got %d", len(BuiltinCategories()), len(cats))
+	}
+}
+
+func TestNativeTagIndexCountsColorsAndPaging(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "native.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	now := time.Now().Unix()
+	recs := []FileRecord{
+		{HostID: "mac", Path: "/mac/a.go", ParentPath: "/mac", Name: "a.go", Ext: ".go", Size: 1, ModTimeNs: 100, IndexedAt: now,
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "Focus", Color: 4}}},
+		{HostID: "mac", Path: "/mac/b.go", ParentPath: "/mac", Name: "b.go", Ext: ".go", Size: 2, ModTimeNs: 200, IndexedAt: now,
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "Focus", Color: 4}, {Name: "Tie", Color: 4}}},
+		{HostID: "mac", Path: "/mac/c.md", ParentPath: "/mac", Name: "c.md", Ext: ".md", Size: 3, ModTimeNs: 300, IndexedAt: now,
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "Focus", Color: 1}, {Name: "Tie", Color: 1}}},
+	}
+	if err := st.UpsertFiles(ctx, recs); err != nil {
+		t.Fatal(err)
+	}
+
+	tags, err := st.ListNativeTagsForHost(ctx, "mac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tags) != 2 || tags[0].Key != "focus" || tags[0].Count != 3 || !tags[0].Mixed {
+		t.Fatalf("unexpected tag summaries: %+v", tags)
+	}
+	if tags[1].Key != "tie" || tags[1].Count != 2 || !tags[1].Mixed {
+		t.Fatalf("unexpected tie summary: %+v", tags[1])
+	}
+
+	color, ok, err := st.NativeTagColorForHost(ctx, "mac", "focus")
+	if err != nil || !ok || color != 4 {
+		t.Fatalf("dominant color = %d, ok=%v, err=%v; want 4", color, ok, err)
+	}
+	color, ok, err = st.NativeTagColorForHost(ctx, "mac", "tie")
+	if err != nil || !ok || color != 1 {
+		t.Fatalf("tie color = %d, ok=%v, err=%v; want lowest color 1", color, ok, err)
+	}
+
+	page1, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+		HostID: "mac", TagKey: "focus", SortBy: CategorySortName, Limit: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page1.Records) != 2 || !page1.HasMore || page1.Records[0].Name != "a.go" {
+		t.Fatalf("unexpected first page: %+v", page1)
+	}
+	if !page1.Records[0].NativeTagsKnown || len(page1.Records[0].NativeTags) != 1 {
+		t.Fatalf("expected native tags on page record: %+v", page1.Records[0])
+	}
+	if len(page1.Records[0].Tags) != 1 || page1.Records[0].Tags[0] != "code" {
+		t.Fatalf("expected AI/rule tags to stay separate, got %+v", page1.Records[0].Tags)
+	}
+	page2, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+		HostID: "mac", TagKey: "focus", SortBy: CategorySortName, Offset: 2, Limit: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page2.Records) != 1 || page2.HasMore || page2.Records[0].Name != "c.md" {
+		t.Fatalf("unexpected second page: %+v", page2)
+	}
+	filtered, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+		HostID: "mac", TagKey: "focus", Filter: "b.", Limit: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(filtered.Records) != 1 || filtered.Records[0].Name != "b.go" {
+		t.Fatalf("unexpected filtered page: %+v", filtered)
+	}
+
+	if _, err := st.SyncNativeTags(ctx, "mac", []FileRecord{{
+		HostID: "mac", Path: "/mac/a.go", NativeTagsKnown: true,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := st.NativeTagColorForHost(ctx, "mac", "focus"); err != nil || !ok {
+		t.Fatalf("focus should still exist on b/c: ok=%v err=%v", ok, err)
+	}
+	if _, err := st.SyncNativeTags(ctx, "mac", []FileRecord{
+		{HostID: "mac", Path: "/mac/b.go", NativeTagsKnown: true},
+		{HostID: "mac", Path: "/mac/c.md", NativeTagsKnown: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tags, err = st.ListNativeTagsForHost(ctx, "mac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tags) != 0 {
+		t.Fatalf("expected zero-count tags to disappear, got %+v", tags)
+	}
+}
+
+func TestLegacyV3MigrationMarksNativeTagBackfill(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "v3.db")
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`CREATE TABLE files (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			host_id TEXT NOT NULL DEFAULT 'local',
+			path TEXT NOT NULL,
+			parent_path TEXT NOT NULL,
+			name TEXT NOT NULL,
+			ext TEXT NOT NULL DEFAULT '',
+			is_dir INTEGER NOT NULL DEFAULT 0,
+			size INTEGER NOT NULL DEFAULT 0,
+			mtime_ns INTEGER NOT NULL DEFAULT 0,
+			mime_type TEXT NOT NULL DEFAULT '',
+			content_hash TEXT NOT NULL DEFAULT '',
+			indexed_at INTEGER NOT NULL,
+			category_id TEXT NOT NULL DEFAULT '',
+			UNIQUE(host_id, path)
+		);`,
+		`INSERT INTO files(host_id, path, parent_path, name, ext, size, mtime_ns, indexed_at)
+		 VALUES('local', '/old/file.txt', '/old', 'file.txt', '.txt', 4, 100, 1);`,
+		`PRAGMA user_version = 3;`,
+	} {
+		if _, err := raw.Exec(q); err != nil {
+			raw.Close()
+			t.Fatalf("seed v3 db failed on %q: %v", q, err)
+		}
+	}
+	raw.Close()
+
+	st, err := Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if !st.NativeTagBackfillRequired(ctx) {
+		t.Fatal("expected v3 migration to require a native tag backfill")
+	}
+	if err := st.CompleteNativeTagBackfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if st.NativeTagBackfillRequired(ctx) {
+		t.Fatal("expected backfill marker to clear")
+	}
+
+	fresh, err := Open(filepath.Join(t.TempDir(), "fresh.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Close()
+	if fresh.NativeTagBackfillRequired(ctx) {
+		t.Fatal("fresh database must not require native tag backfill")
 	}
 }
 

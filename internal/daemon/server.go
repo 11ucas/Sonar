@@ -51,11 +51,12 @@ type InfoResponse struct {
 }
 
 type pathOpReq struct {
-	Path    string `json:"path"`
-	OldPath string `json:"oldPath,omitempty"`
-	NewPath string `json:"newPath,omitempty"`
-	SrcPath string `json:"srcPath,omitempty"`
-	DstPath string `json:"dstPath,omitempty"`
+	Path    string               `json:"path"`
+	OldPath string               `json:"oldPath,omitempty"`
+	NewPath string               `json:"newPath,omitempty"`
+	SrcPath string               `json:"srcPath,omitempty"`
+	DstPath string               `json:"dstPath,omitempty"`
+	Tags    []provider.NativeTag `json:"tags,omitempty"`
 }
 
 // Server is the headless mTLS Sonar remote host daemon.
@@ -153,6 +154,7 @@ func (s *Server) Start(listenAddr string) error {
 	mux.HandleFunc("/v1/info", s.requirePeer(s.handleInfo))
 	mux.HandleFunc("/v1/fs/list", s.requirePeer(s.handleListDir))
 	mux.HandleFunc("/v1/fs/stat", s.requirePeer(s.handleStat))
+	mux.HandleFunc("/v1/fs/tags", s.requirePeer(s.handleNativeTags))
 	mux.HandleFunc("/v1/fs/read", s.requirePeer(s.handleRead))
 	mux.HandleFunc("/v1/fs/write", s.requirePeer(s.handleWrite))
 	mux.HandleFunc("/v1/fs/mkdir", s.requirePeer(s.handleMkdir))
@@ -298,6 +300,65 @@ func (s *Server) handleStat(w http.ResponseWriter, r *http.Request) {
 	ent.HostID = provider.HostID(s.identity.ShortID)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(ent)
+}
+
+func (s *Server) handleNativeTags(w http.ResponseWriter, r *http.Request) {
+	if !s.localFS.Capabilities().NativeTags {
+		http.Error(w, "native tags are not supported on this host", http.StatusNotImplemented)
+		return
+	}
+	tagsFS, ok := s.localFS.(provider.NativeTagProvider)
+	if !ok {
+		http.Error(w, "native tags are not supported on this host", http.StatusNotImplemented)
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		p := r.URL.Query().Get("path")
+		if p == "" {
+			http.Error(w, "path is required", http.StatusBadRequest)
+			return
+		}
+		tags, err := tagsFS.ReadNativeTags(r.Context(), p)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if tags == nil {
+			tags = []provider.NativeTag{}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(tags)
+	case http.MethodPost:
+		var req pathOpReq
+		// JSON escaping can expand a valid 64 KiB tag payload; keep a bounded
+		// but sufficient envelope for the maximum encodable tag set.
+		if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
+			http.Error(w, "invalid JSON", http.StatusBadRequest)
+			return
+		}
+		if req.Path == "" {
+			http.Error(w, "path is required", http.StatusBadRequest)
+			return
+		}
+		if err := tagsFS.WriteNativeTags(r.Context(), req.Path, req.Tags); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		s.afterNativeTagsChanged(r.Context(), req.Path, req.Tags)
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *Server) afterNativeTagsChanged(ctx context.Context, path string, tags []provider.NativeTag) {
+	if _, err := s.store.ReplaceNativeTagsByPath(ctx, string(provider.LocalHostID), path, tags); err != nil {
+		return
+	}
+	if rec, ok, err := s.store.GetFileByPath(ctx, string(provider.LocalHostID), path); err == nil && ok {
+		s.search.ApplyDelta(string(provider.LocalHostID), []store.FileRecord{rec}, nil)
+	}
 }
 
 func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
@@ -461,6 +522,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			Size:         h.Size,
 			CategoryID:   h.CategoryID,
 			Tags:         h.Tags,
+			NativeTags:   h.NativeTags,
 			Snippet:      h.Snippet,
 			Score:        h.Score,
 			MatchIndices: h.MatchIndices,

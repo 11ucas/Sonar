@@ -102,6 +102,10 @@ func (a *App) viewSidebar(c *ui.Context) {
 
 				a.viewSidebarICloudSection(c, t)
 
+				// Finder-native tags (host-scoped, index-backed only). SSH-only Macs
+				// support direct tag edits but intentionally have no tag library.
+				a.viewNativeTagSidebar(c, t)
+
 				if a.hostSupportsAICategories(t.HostID) {
 					// AI CATEGORIES + Settings button (drag files onto any category to batch-assign & lock!)
 					ui.Row(c).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Children(func() {
@@ -816,7 +820,11 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 			} else {
 				ui.Row(c.Key("directory:breadcrumbs")).Grow(1).MinWidth(0).Height(26).AlignItems(ui.Center).ClipX().Children(func() {
 					if t.CategoryID != "" {
-						ui.Text(c, a.t("pane.ai_category")).FontSize(12).TextColor(p.TextMuted).SingleLine()
+						crumbLabel := a.t("pane.ai_category")
+						if t.nativeTagView() {
+							crumbLabel = a.t("sidebar.tags")
+						}
+						ui.Text(c, crumbLabel).FontSize(12).TextColor(p.TextMuted).SingleLine()
 						ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
 						ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
 					} else {
@@ -1012,14 +1020,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 				}
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 
-				tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
-				tagBox.Children(func() {
-					if tag := entryTag(ent); tag != "" {
-						ui.Box(c).Padding(1, 6).Radius(99).Border(1, p.BorderDefault).Children(func() {
-							ui.Text(c, "#"+tag).FontSize(10.5).TextColor(p.TextSecondary)
-						})
-					}
-				})
+				a.viewEntryTagCell(c, t, ent)
 
 				sizeTxt := "--"
 				if !ent.IsDir {
@@ -1185,14 +1186,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 				}
 			})
 
-			tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
-			tagBox.Children(func() {
-				if tag := entryTag(ent); tag != "" {
-					ui.Box(c).Padding(1, 6).Radius(99).Border(1, p.BorderDefault).Children(func() {
-						ui.Text(c, "#"+tag).FontSize(10.5).TextColor(p.TextSecondary)
-					})
-				}
-			})
+			a.viewEntryTagCell(c, t, ent)
 
 			sizeTxt := "--"
 			if !ent.IsDir {

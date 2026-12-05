@@ -17,13 +17,23 @@ const LocalHostID HostID = "local"
 // ErrConflict is returned when writing a file whose modification time has changed externally.
 var ErrConflict = errors.New("provider: file modified externally")
 
+var ErrNativeTagsUnsupported = errors.New("provider: native tags are not supported")
+
 // Capabilities describes which operations a provider supports.
 type Capabilities struct {
-	Readable  bool `json:"readable"`
-	Writable  bool `json:"writable"`
-	Indexed   bool `json:"indexed"`
-	AISearch  bool `json:"aiSearch"`
-	Watchable bool `json:"watchable"`
+	Readable   bool `json:"readable"`
+	Writable   bool `json:"writable"`
+	Indexed    bool `json:"indexed"`
+	AISearch   bool `json:"aiSearch"`
+	Watchable  bool `json:"watchable"`
+	NativeTags bool `json:"nativeTags,omitempty"`
+}
+
+// NativeTag is a Finder tag attached directly to a filesystem item.
+// Color follows Finder's on-disk 0-7 palette.
+type NativeTag struct {
+	Name  string `json:"name"`
+	Color uint8  `json:"color"`
 }
 
 // CloudState describes the local materialization state of an iCloud Drive file.
@@ -37,22 +47,25 @@ const (
 
 // Entry represents a file or directory on any host.
 type Entry struct {
-	HostID      HostID     `json:"hostId"`
-	Path        string     `json:"path"`
-	Name        string     `json:"name"`
-	Ext         string     `json:"ext"`
-	IsDir       bool       `json:"isDir"`
-	Size        int64      `json:"size"`
-	ModTime     time.Time  `json:"modTime"`
-	AddedTime   time.Time  `json:"addedTime,omitzero"` // Time this entry was added to its parent directory.
-	MimeType    string     `json:"mimeType"`
-	IsHidden    bool       `json:"isHidden"`
-	Symlink     string     `json:"symlink,omitempty"`
-	Category    string     `json:"category,omitempty"`
-	Tags        []string   `json:"tags,omitempty"`
-	CloudState  CloudState `json:"cloudState,omitempty"`
-	CloudStub   string     `json:"cloudStub,omitempty"`   // On-disk path for legacy .name.icloud stub files.
-	CloudAppDir bool       `json:"cloudAppDir,omitempty"` // True for top-level aggregated iCloud App container folders.
+	HostID     HostID      `json:"hostId"`
+	Path       string      `json:"path"`
+	Name       string      `json:"name"`
+	Ext        string      `json:"ext"`
+	IsDir      bool        `json:"isDir"`
+	Size       int64       `json:"size"`
+	ModTime    time.Time   `json:"modTime"`
+	AddedTime  time.Time   `json:"addedTime,omitzero"` // Time this entry was added to its parent directory.
+	MimeType   string      `json:"mimeType"`
+	IsHidden   bool        `json:"isHidden"`
+	Symlink    string      `json:"symlink,omitempty"`
+	Category   string      `json:"category,omitempty"`
+	Tags       []string    `json:"tags,omitempty"` // AI/rule-derived tags.
+	NativeTags []NativeTag `json:"nativeTags,omitempty"`
+	// NativeTagsKnown avoids treating a failed metadata read as an empty set.
+	NativeTagsKnown bool       `json:"nativeTagsKnown,omitempty"`
+	CloudState      CloudState `json:"cloudState,omitempty"`
+	CloudStub       string     `json:"cloudStub,omitempty"`   // On-disk path for legacy .name.icloud stub files.
+	CloudAppDir     bool       `json:"cloudAppDir,omitempty"` // True for top-level aggregated iCloud App container folders.
 }
 
 // IsCloudOnly reports whether this entry is not yet downloaded locally.
@@ -82,17 +95,18 @@ type ReadRange struct {
 
 // RemoteSearchHit represents a search match returned by a remote SearchProvider.
 type RemoteSearchHit struct {
-	HostID       HostID   `json:"hostId"`
-	Path         string   `json:"path"`
-	DisplayPath  string   `json:"displayPath"`
-	Name         string   `json:"name"`
-	IsDir        bool     `json:"isDir"`
-	Size         int64    `json:"size"`
-	CategoryID   string   `json:"categoryId,omitempty"`
-	Tags         []string `json:"tags,omitempty"`
-	Snippet      string   `json:"snippet,omitempty"`
-	Score        float64  `json:"score"`
-	MatchIndices []int    `json:"matchIndices,omitempty"`
+	HostID       HostID      `json:"hostId"`
+	Path         string      `json:"path"`
+	DisplayPath  string      `json:"displayPath"`
+	Name         string      `json:"name"`
+	IsDir        bool        `json:"isDir"`
+	Size         int64       `json:"size"`
+	CategoryID   string      `json:"categoryId,omitempty"`
+	Tags         []string    `json:"tags,omitempty"`
+	NativeTags   []NativeTag `json:"nativeTags,omitempty"`
+	Snippet      string      `json:"snippet,omitempty"`
+	Score        float64     `json:"score"`
+	MatchIndices []int       `json:"matchIndices,omitempty"`
 }
 
 // FileProvider abstracts file operations across local and remote locations.
@@ -114,6 +128,13 @@ type FileProvider interface {
 	Copy(ctx context.Context, srcPath, dstPath string) error
 	MoveToTrash(ctx context.Context, path string) (string, error)
 	DeletePermanent(ctx context.Context, path string) error
+}
+
+// NativeTagProvider is implemented by filesystems that can read and write
+// Finder-native tags. Set operations replace the complete tag list for a path.
+type NativeTagProvider interface {
+	ReadNativeTags(ctx context.Context, path string) ([]NativeTag, error)
+	WriteNativeTags(ctx context.Context, path string, tags []NativeTag) error
 }
 
 // SearchProvider is optionally implemented by providers supporting live server-side federated search.

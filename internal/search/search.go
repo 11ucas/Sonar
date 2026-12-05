@@ -31,11 +31,12 @@ const (
 
 // ParsedQuery represents a user query split into mode, optional filter, and search terms.
 type ParsedQuery struct {
-	Raw      string
-	Mode     QueryMode
-	Host     string
-	Category string
-	Terms    string
+	Raw           string
+	Mode          QueryMode
+	Host          string
+	Category      string
+	CategoryExact bool
+	Terms         string
 }
 
 // ParseQuery interprets prefix syntax: `/`, `#`, `?`, `@host`.
@@ -52,6 +53,14 @@ func ParseQuery(raw string) ParsedQuery {
 	case '#':
 		q.Mode = ModeCategory
 		rest := strings.TrimSpace(s[1:])
+		if strings.HasPrefix(rest, `"`) {
+			if value, remainder, ok := parseQuotedPrefix(rest); ok {
+				q.Category = strings.ToLower(strings.TrimSpace(value))
+				q.CategoryExact = true
+				q.Terms = strings.TrimSpace(remainder)
+				break
+			}
+		}
 		if sp := strings.IndexByte(rest, ' '); sp >= 0 {
 			q.Category = strings.ToLower(rest[:sp])
 			q.Terms = strings.TrimSpace(rest[sp+1:])
@@ -76,19 +85,45 @@ func ParseQuery(raw string) ParsedQuery {
 	return q
 }
 
+func parseQuotedPrefix(value string) (string, string, bool) {
+	if len(value) == 0 || value[0] != '"' {
+		return "", "", false
+	}
+	var out strings.Builder
+	escaped := false
+	for i := 1; i < len(value); i++ {
+		ch := value[i]
+		if escaped {
+			out.WriteByte(ch)
+			escaped = false
+			continue
+		}
+		if ch == '\\' {
+			escaped = true
+			continue
+		}
+		if ch == '"' {
+			return out.String(), value[i+1:], true
+		}
+		out.WriteByte(ch)
+	}
+	return "", "", false
+}
+
 // Hit represents a ranked search match ready for UI display.
 type Hit struct {
-	HostID        provider.HostID
-	Path          string
-	DisplayPath   string
-	Name          string
-	IsDir         bool
-	Size          int64
-	CategoryID    string
-	Tags          []string
-	Snippet       string
-	Score         float64
-	MatchIndices  []int // rune offsets matched inside DisplayPath
+	HostID       provider.HostID
+	Path         string
+	DisplayPath  string
+	Name         string
+	IsDir        bool
+	Size         int64
+	CategoryID   string
+	Tags         []string
+	NativeTags   []provider.NativeTag
+	Snippet      string
+	Score        float64
+	MatchIndices []int // rune offsets matched inside DisplayPath
 }
 
 type memEntry struct {
@@ -107,13 +142,32 @@ type memEntry struct {
 	categoryID  string
 	tags        []string
 	tagsLower   string
+	nativeTags  []provider.NativeTag
+	nativeLower string
 	frecNorm    float64
 	baseScore   float64
 }
 
 const defaultTopCacheCap = 64
 
+const (
+	// The remaining score range is baseScore + fuzzyScore <= 1.0. A 1.5 gap
+	// between exact native and exact AI tags makes the native-first rule strict
+	// even when the AI-tagged file has a much better path/frecency score.
+	nativeTagExactBoost   = 2.0
+	nativeTagPartialBoost = 0.10
+	aiTagExactBoost       = 0.5
+)
+
 var log1p25 = math.Log1p(25.0)
+
+func nativeTagNames(tags []provider.NativeTag) []string {
+	names := make([]string, len(tags))
+	for i := range tags {
+		names[i] = tags[i].Name
+	}
+	return names
+}
 
 func isASCIIString(s string) bool {
 	for i := 0; i < len(s); i++ {
@@ -262,6 +316,8 @@ func (e *Engine) buildMemEntry(r store.FileRecord, frecRaw float64) memEntry {
 		categoryID:  strings.ToLower(catID),
 		tags:        tags,
 		tagsLower:   strings.ToLower(strings.Join(tags, " ")),
+		nativeTags:  r.NativeTags,
+		nativeLower: strings.ToLower(strings.Join(nativeTagNames(r.NativeTags), " ")),
 		frecNorm:    frecNorm,
 		baseScore:   computeBaseScore(frecNorm, r.IsDir, depth),
 	}
@@ -295,6 +351,10 @@ func (e *Engine) ApplyDelta(hostID string, upserts []store.FileRecord, deletedPa
 				me.categoryID = e.entries[idx].categoryID
 				me.tags = e.entries[idx].tags
 				me.tagsLower = e.entries[idx].tagsLower
+			}
+			if !r.NativeTagsKnown {
+				me.nativeTags = e.entries[idx].nativeTags
+				me.nativeLower = e.entries[idx].nativeLower
 			}
 			e.entries[idx] = me
 		} else {
@@ -477,6 +537,7 @@ func (e *Engine) Search(ctx context.Context, rawQuery string, limit int) []Hit {
 							Size:         h.Size,
 							CategoryID:   h.CategoryID,
 							Tags:         h.Tags,
+							NativeTags:   h.NativeTags,
 							Snippet:      h.Snippet,
 							Score:        h.Score,
 							MatchIndices: h.MatchIndices,
@@ -609,6 +670,7 @@ func hitFromEntry(ent *memEntry, score float64, matchIdx []int) Hit {
 		Size:         ent.size,
 		CategoryID:   ent.categoryID,
 		Tags:         ent.tags,
+		NativeTags:   ent.nativeTags,
 		Score:        score,
 		MatchIndices: matchIdx,
 	}
@@ -733,14 +795,47 @@ func (e *Engine) SearchLocalOnly(ctx context.Context, rawQuery string, limit int
 		}
 		ent := &entries[i]
 
+		tagBoost := 0.0
 		switch pq.Mode {
 		case ModeDirsOnly:
 			if !ent.isDir {
 				continue
 			}
 		case ModeCategory:
-			if pq.Category != "" && !strings.Contains(ent.categoryID, pq.Category) && !strings.Contains(ent.tagsLower, pq.Category) {
-				continue
+			if pq.Category != "" {
+				aiExact := strings.EqualFold(ent.categoryID, pq.Category)
+				if !aiExact {
+					for _, tag := range ent.tags {
+						if strings.EqualFold(strings.TrimSpace(tag), pq.Category) {
+							aiExact = true
+							break
+						}
+					}
+				}
+				nativeExact := false
+				for _, tag := range ent.nativeTags {
+					if strings.EqualFold(strings.TrimSpace(tag.Name), pq.Category) {
+						nativeExact = true
+						break
+					}
+				}
+				aiMatched := aiExact || strings.Contains(ent.categoryID, pq.Category) || strings.Contains(ent.tagsLower, pq.Category)
+				nativeMatched := nativeExact || strings.Contains(ent.nativeLower, pq.Category)
+				if pq.CategoryExact {
+					aiMatched = aiExact
+					nativeMatched = nativeExact
+				}
+				if !aiMatched && !nativeMatched {
+					continue
+				}
+				switch {
+				case nativeExact:
+					tagBoost = nativeTagExactBoost
+				case nativeMatched:
+					tagBoost = nativeTagPartialBoost
+				case aiExact:
+					tagBoost = aiTagExactBoost
+				}
 			}
 		case ModeHost:
 			if pq.Host != "" && pq.Host != "all" && !strings.Contains(ent.hostLower, pq.Host) {
@@ -750,6 +845,7 @@ func (e *Engine) SearchLocalOnly(ctx context.Context, rawQuery string, limit int
 
 		if len(tokens) == 0 {
 			score := emptyFuzzyPart + ent.baseScore
+			score += tagBoost
 			cand := scoredCandidate{idx: i, score: score, dispLen: len(ent.displayPath)}
 			if !h.full() || worseCandidate(h.items[0], cand) {
 				h.push(cand)
@@ -758,7 +854,9 @@ func (e *Engine) SearchLocalOnly(ctx context.Context, rawQuery string, limit int
 		}
 
 		// Upper-bound pruning: fuzzyScore <= 1.0 so total <= 0.55 + ent.baseScore.
-		if h.full() && 0.55+ent.baseScore < h.minScore() {
+		upper := 0.55 + ent.baseScore
+		upper += tagBoost
+		if h.full() && upper < h.minScore() {
 			continue
 		}
 
@@ -788,6 +886,7 @@ func (e *Engine) SearchLocalOnly(ctx context.Context, rawQuery string, limit int
 		}
 
 		total := totalTokenScore*invTokens + ent.baseScore
+		total += tagBoost
 		cand := scoredCandidate{idx: i, score: total, dispLen: len(ent.displayPath)}
 		if !h.full() || worseCandidate(h.items[0], cand) {
 			h.push(cand)

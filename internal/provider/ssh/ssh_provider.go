@@ -2,6 +2,7 @@ package sshprov
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -16,17 +17,20 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/11ucas/sonar/internal/nativetag"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 )
 
+const finderTagsXAttr = "com.apple.metadata:_kMDItemUserTags"
+
 // Config holds persisted connection settings for a zero-install SSH/SFTP host.
 type Config struct {
 	HostID   string `json:"hostId"`
 	Name     string `json:"name"`
-	Addr     string `json:"addr"`     // host:port, default :22
+	Addr     string `json:"addr"` // host:port, default :22
 	User     string `json:"user"`
 	KeyPath  string `json:"keyPath,omitempty"`
 	Password string `json:"password,omitempty"`
@@ -41,6 +45,7 @@ type Provider struct {
 	sftpCli *sftp.Client
 	homeDir string
 	online  atomic.Bool
+	native  atomic.Bool
 }
 
 func New(cfg Config) *Provider {
@@ -75,11 +80,12 @@ func (p *Provider) HomeDir() string {
 
 func (p *Provider) Capabilities() provider.Capabilities {
 	return provider.Capabilities{
-		Readable:  true,
-		Writable:  true,
-		Indexed:   false,
-		AISearch:  false,
-		Watchable: false,
+		Readable:   true,
+		Writable:   true,
+		Indexed:    false,
+		AISearch:   false,
+		Watchable:  false,
+		NativeTags: p.native.Load(),
 	}
 }
 
@@ -135,6 +141,7 @@ func (p *Provider) ensureClient(ctx context.Context) (*sftp.Client, error) {
 		return nil, err
 	}
 	sshCli := ssh.NewClient(c, chans, reqs)
+	isDarwin := detectDarwin(ctx, sshCli)
 	sftpCli, err := sftp.NewClient(sshCli)
 	if err != nil {
 		sshCli.Close()
@@ -152,7 +159,48 @@ func (p *Provider) ensureClient(ctx context.Context) (*sftp.Client, error) {
 	p.sshConn = sshCli
 	p.sftpCli = sftpCli
 	p.online.Store(true)
+	p.native.Store(isDarwin)
 	return sftpCli, nil
+}
+
+func detectDarwin(ctx context.Context, cli *ssh.Client) bool {
+	if cli == nil || ctx.Err() != nil {
+		return false
+	}
+	detectCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	type result struct {
+		session *ssh.Session
+		err     error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		session, err := cli.NewSession()
+		ch <- result{session: session, err: err}
+	}()
+	var session *ssh.Session
+	select {
+	case <-detectCtx.Done():
+		// A server that never answers the session-channel open must not block
+		// the provider connection; treat tag support as unavailable.
+		go func() {
+			if r := <-ch; r.session != nil {
+				_ = r.session.Close()
+			}
+		}()
+		return false
+	case r := <-ch:
+		if r.err != nil || r.session == nil {
+			return false
+		}
+		session = r.session
+	}
+	defer session.Close()
+	out, err := session.CombinedOutput("/usr/bin/uname -s")
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(string(out)), "darwin")
 }
 
 func buildAuthMethods(cfg Config) ([]ssh.AuthMethod, error) {
@@ -216,6 +264,18 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 			IsHidden: strings.HasPrefix(name, "."),
 		})
 	}
+	if p.native.Load() {
+		paths := make([]string, len(out))
+		for i := range out {
+			paths[i] = out[i].Path
+		}
+		if tagsByPath, knownByPath, err := p.readDirectoryTags(paths); err == nil {
+			for i := range out {
+				out[i].NativeTags = tagsByPath[out[i].Path]
+				out[i].NativeTagsKnown = knownByPath[out[i].Path]
+			}
+		}
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].IsDir != out[j].IsDir {
 			return out[i].IsDir
@@ -242,7 +302,7 @@ func (p *Provider) Stat(ctx context.Context, filePath string) (provider.Entry, e
 		ext = strings.ToLower(path.Ext(name))
 		mt = mimeForExt(ext)
 	}
-	return provider.Entry{
+	entry := provider.Entry{
 		HostID:   p.HostID(),
 		Path:     clean,
 		Name:     name,
@@ -252,7 +312,162 @@ func (p *Provider) Stat(ctx context.Context, filePath string) (provider.Entry, e
 		ModTime:  info.ModTime(),
 		MimeType: mt,
 		IsHidden: strings.HasPrefix(name, "."),
-	}, nil
+	}
+	if p.native.Load() {
+		if tags, tagErr := p.ReadNativeTags(ctx, clean); tagErr == nil {
+			entry.NativeTags = tags
+			entry.NativeTagsKnown = true
+		}
+	}
+	return entry, nil
+}
+
+func (p *Provider) ReadNativeTags(ctx context.Context, filePath string) ([]provider.NativeTag, error) {
+	if _, err := p.ensureClient(ctx); err != nil {
+		return nil, err
+	}
+	if !p.native.Load() {
+		return nil, errors.New("native tags are not supported on this SSH host")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	sshCli := p.sshConn
+	p.mu.Unlock()
+	if sshCli == nil {
+		return nil, errors.New("SSH connection is not available")
+	}
+	command := fmt.Sprintf(
+		`attrs=$(/usr/bin/xattr -- %s 2>&1) || { printf '%%s' "$attrs" >&2; exit 1; }; `+
+			`printf '%%s\n' "$attrs" | /usr/bin/grep -Fqx %s || exit 0; `+
+			`/usr/bin/xattr -px %s -- %s | /usr/bin/tr -d '\n'`,
+		shellArg(filePath), shellArg(finderTagsXAttr), shellArg(finderTagsXAttr), shellArg(filePath),
+	)
+	session, err := sshCli.NewSession()
+	if err != nil {
+		return nil, err
+	}
+	defer session.Close()
+	out, err := session.CombinedOutput(command)
+	if err != nil {
+		return nil, fmt.Errorf("read remote Finder tags: %s", strings.TrimSpace(string(out)))
+	}
+	return decodeRemoteTags(out)
+}
+
+func (p *Provider) WriteNativeTags(ctx context.Context, filePath string, tags []provider.NativeTag) error {
+	if _, err := p.ensureClient(ctx); err != nil {
+		return err
+	}
+	if !p.native.Load() {
+		return errors.New("native tags are not supported on this SSH host")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	sshCli := p.sshConn
+	p.mu.Unlock()
+	if sshCli == nil {
+		return errors.New("SSH connection is not available")
+	}
+	if err := nativetag.Validate(tags); err != nil {
+		return err
+	}
+	raw, err := nativetag.Encode(tags)
+	if err != nil {
+		return err
+	}
+	command := fmt.Sprintf(
+		`/usr/bin/xattr -wx %s %s -- %s`,
+		shellArg(finderTagsXAttr), shellArg(hex.EncodeToString(raw)), shellArg(filePath),
+	)
+	session, err := sshCli.NewSession()
+	if err != nil {
+		return err
+	}
+	defer session.Close()
+	if out, err := session.CombinedOutput(command); err != nil {
+		return fmt.Errorf("write remote Finder tags: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func (p *Provider) readDirectoryTags(paths []string) (map[string][]provider.NativeTag, map[string]bool, error) {
+	result := make(map[string][]provider.NativeTag, len(paths))
+	known := make(map[string]bool, len(paths))
+	if len(paths) == 0 {
+		return result, known, nil
+	}
+	p.mu.Lock()
+	cli := p.sshConn
+	p.mu.Unlock()
+	if cli == nil {
+		return result, known, errors.New("SSH connection is not available")
+	}
+	for start := 0; start < len(paths); start += 64 {
+		end := min(start+64, len(paths))
+		var script strings.Builder
+		script.WriteString(`i=0; `)
+		for _, path := range paths[start:end] {
+			fmt.Fprintf(&script,
+				`if o=$(/usr/bin/xattr -px %s -- %s 2>/dev/null); then `+
+					`printf '%%s\t1\t%%s\n' "$i" "$(printf '%%s' "$o" | /usr/bin/tr -d '\n')"; `+
+					`elif listing=$(/usr/bin/xattr -l -- %s 2>/dev/null); then `+
+					`if printf '%%s' "$listing" | /usr/bin/grep -Fq %s; then printf '%%s\t2\t\n' "$i"; else printf '%%s\t0\t\n' "$i"; fi; `+
+					`else printf '%%s\t2\t\n' "$i"; fi; i=$((i+1)); `,
+				shellArg(finderTagsXAttr), shellArg(path), shellArg(path), shellArg(finderTagsXAttr))
+		}
+		session, err := cli.NewSession()
+		if err != nil {
+			return result, known, err
+		}
+		out, runErr := session.Output(script.String())
+		_ = session.Close()
+		if runErr != nil {
+			return result, known, runErr
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			if line == "" {
+				continue
+			}
+			parts := strings.SplitN(line, "\t", 3)
+			if len(parts) != 3 {
+				continue
+			}
+			var idx int
+			if _, err := fmt.Sscanf(parts[0], "%d", &idx); err != nil || idx < 0 || start+idx >= end {
+				continue
+			}
+			path := paths[start+idx]
+			switch parts[1] {
+			case "0":
+				known[path] = true
+			case "1":
+				tags, err := decodeRemoteTags([]byte(parts[2]))
+				if err == nil {
+					result[path] = tags
+					known[path] = true
+				}
+			default:
+				known[path] = false
+			}
+		}
+	}
+	return result, known, nil
+}
+
+func decodeRemoteTags(raw []byte) ([]provider.NativeTag, error) {
+	text := strings.TrimSpace(string(raw))
+	if text == "" {
+		return nil, nil
+	}
+	data, err := hex.DecodeString(text)
+	if err != nil {
+		return nil, fmt.Errorf("decode remote Finder tag hex: %w", err)
+	}
+	return nativetag.Decode(data)
 }
 
 type sftpRangeReader struct {
@@ -294,9 +509,30 @@ func (p *Provider) WriteFile(ctx context.Context, filePath string, r io.Reader, 
 		return err
 	}
 	clean := path.Clean(filePath)
+	var previousTags []provider.NativeTag
+	hadPreviousTags := false
 	if !expectedModTime.IsZero() {
-		if st, err := cli.Stat(clean); err == nil && !st.ModTime().Truncate(time.Second).Equal(expectedModTime.Truncate(time.Second)) {
-			return provider.ErrConflict
+		if st, err := cli.Stat(clean); err == nil {
+			if !st.ModTime().Truncate(time.Second).Equal(expectedModTime.Truncate(time.Second)) {
+				return provider.ErrConflict
+			}
+			if p.native.Load() {
+				tags, err := p.ReadNativeTags(ctx, clean)
+				if err != nil {
+					return fmt.Errorf("preserve remote Finder tags: %w", err)
+				}
+				previousTags = tags
+				hadPreviousTags = true
+			}
+		}
+	} else if p.native.Load() {
+		if st, err := cli.Stat(clean); err == nil && !st.IsDir() {
+			tags, err := p.ReadNativeTags(ctx, clean)
+			if err != nil {
+				return fmt.Errorf("preserve remote Finder tags: %w", err)
+			}
+			previousTags = tags
+			hadPreviousTags = true
 		}
 	}
 	_ = cli.MkdirAll(path.Dir(clean))
@@ -308,7 +544,15 @@ func (p *Provider) WriteFile(ctx context.Context, filePath string, r io.Reader, 
 		f.Close()
 		return err
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if hadPreviousTags {
+		if err := p.WriteNativeTags(ctx, clean, previousTags); err != nil {
+			return fmt.Errorf("restore remote Finder tags: %w", err)
+		}
+	}
+	return nil
 }
 
 func (p *Provider) Mkdir(ctx context.Context, dirPath string) error {
@@ -328,12 +572,63 @@ func (p *Provider) Rename(ctx context.Context, oldPath, newPath string) error {
 }
 
 func (p *Provider) Copy(ctx context.Context, srcPath, dstPath string) error {
-	rc, _, err := p.OpenRead(ctx, srcPath, provider.ReadRange{})
+	cli, err := p.ensureClient(ctx)
+	if err != nil {
+		return err
+	}
+	return copySSHPath(ctx, p, cli, path.Clean(srcPath), path.Clean(dstPath))
+}
+
+func copySSHPath(ctx context.Context, p *Provider, cli *sftp.Client, src, dst string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	info, err := cli.Lstat(src)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		if err := cli.MkdirAll(dst); err != nil {
+			return err
+		}
+		if p.native.Load() {
+			tags, err := p.ReadNativeTags(ctx, src)
+			if err != nil {
+				return fmt.Errorf("read remote Finder tags: %w", err)
+			}
+			if err := p.WriteNativeTags(ctx, dst, tags); err != nil {
+				return fmt.Errorf("copy remote Finder tags: %w", err)
+			}
+		}
+		children, err := cli.ReadDir(src)
+		if err != nil {
+			return err
+		}
+		for _, child := range children {
+			if err := copySSHPath(ctx, p, cli, path.Join(src, child.Name()), path.Join(dst, child.Name())); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	rc, _, err := p.OpenRead(ctx, src, provider.ReadRange{})
 	if err != nil {
 		return err
 	}
 	defer rc.Close()
-	return p.WriteFile(ctx, dstPath, rc, time.Time{})
+	if err := p.WriteFile(ctx, dst, rc, time.Time{}); err != nil {
+		return err
+	}
+	if p.native.Load() {
+		tags, err := p.ReadNativeTags(ctx, src)
+		if err != nil {
+			return fmt.Errorf("read remote Finder tags: %w", err)
+		}
+		if err := p.WriteNativeTags(ctx, dst, tags); err != nil {
+			return fmt.Errorf("copy remote Finder tags: %w", err)
+		}
+	}
+	return nil
 }
 
 func (p *Provider) MoveToTrash(ctx context.Context, filePath string) (string, error) {
@@ -391,4 +686,8 @@ func sanitizeID(name string) string {
 		return "remote"
 	}
 	return sb.String()
+}
+
+func shellArg(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }

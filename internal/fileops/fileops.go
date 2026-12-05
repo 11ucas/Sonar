@@ -22,6 +22,7 @@ const (
 	opMkdir
 	opCopy
 	opBatchMove
+	opCustom
 )
 
 // MovePair describes a single source -> destination move in a batch.
@@ -39,6 +40,7 @@ type undoItem struct {
 	moves       []MovePair
 	replaced    []MovePair // Src=original Dst path, Dst=trashedPath for safe-overwritten items
 	createdDirs []string
+	undoFn      func(context.Context) error
 	label       string
 }
 
@@ -60,6 +62,15 @@ func (m *Manager) pushUndo(it undoItem) {
 	if len(m.undo) > 50 {
 		m.undo = m.undo[len(m.undo)-50:]
 	}
+}
+
+// PushUndoAction adds an external operation to the shared undo stack so ⌘Z
+// preserves the user's chronological operation order across file and metadata edits.
+func (m *Manager) PushUndoAction(hostID provider.HostID, label string, undoFn func(context.Context) error) {
+	if undoFn == nil {
+		return
+	}
+	m.pushUndo(undoItem{kind: opCustom, hostID: hostID, undoFn: undoFn, label: label})
 }
 
 func (m *Manager) CanUndo() bool {
@@ -150,9 +161,15 @@ func streamCopyRecursive(ctx context.Context, sp provider.FileProvider, srcPath 
 			return err
 		}
 		defer rc.Close()
-		return dp.WriteFile(ctx, dstPath, rc, time.Time{})
+		if err := dp.WriteFile(ctx, dstPath, rc, time.Time{}); err != nil {
+			return err
+		}
+		return copyNativeTags(ctx, sp, dp, srcPath, dstPath)
 	}
 	if err := dp.Mkdir(ctx, dstPath); err != nil {
+		return err
+	}
+	if err := copyNativeTags(ctx, sp, dp, srcPath, dstPath); err != nil {
 		return err
 	}
 	children, err := sp.ListDir(ctx, srcPath)
@@ -163,6 +180,25 @@ func streamCopyRecursive(ctx context.Context, sp provider.FileProvider, srcPath 
 		if err := streamCopyRecursive(ctx, sp, ch.Path, dp, filepath.Join(dstPath, ch.Name)); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func copyNativeTags(ctx context.Context, sp, dp provider.FileProvider, srcPath, dstPath string) error {
+	if !sp.Capabilities().NativeTags || !dp.Capabilities().NativeTags {
+		return nil
+	}
+	srcTags, ok := sp.(provider.NativeTagProvider)
+	dstTags, ok2 := dp.(provider.NativeTagProvider)
+	if !ok || !ok2 {
+		return nil
+	}
+	tags, err := srcTags.ReadNativeTags(ctx, srcPath)
+	if err != nil {
+		return nil
+	}
+	if err := dstTags.WriteNativeTags(ctx, dstPath, tags); err != nil {
+		return fmt.Errorf("copy Finder tags: %w", err)
 	}
 	return nil
 }
@@ -349,6 +385,12 @@ func (m *Manager) Undo(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("unknown host: %s", it.hostID)
 	}
 	switch it.kind {
+	case opCustom:
+		if it.undoFn != nil {
+			if err := it.undoFn(ctx); err != nil {
+				return "", err
+			}
+		}
 	case opRename, opTrash:
 		if err := p.Rename(ctx, it.dst, it.src); err != nil {
 			return "", err

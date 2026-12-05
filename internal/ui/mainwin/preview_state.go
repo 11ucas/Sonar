@@ -51,27 +51,28 @@ type PreviewTabDragPayload struct {
 
 // PreviewTab holds the complete state of a single file/directory preview tab.
 type PreviewTab struct {
-	ID                 uint64
-	HostID             provider.HostID
-	Path               string
-	Pinned             bool // false = ephemeral italic preview tab; true = pinned permanent tab
-	Plan               preview.Plan
-	EditMode           bool
-	ShowInspector      bool
-	ImageZoomWebView   bool
-	DirSummary         string
-	NativeTextBody     string
-	AIMeta             store.AIMeta
-	HasAI              bool
-	ToolbarSearchOpen  bool
-	ToolbarSearchID    string
-	ToolbarSearchQuery string
-	ToolbarFocusSearch bool
-	ToolbarInputs      map[string]string
-	InspectInfo        FileInspectInfo
-	InspectGeneralOpen bool
-	InspectPermsOpen   bool
-	LoadGen            uint64
+	ID                    uint64
+	HostID                provider.HostID
+	Path                  string
+	Pinned                bool // false = ephemeral italic preview tab; true = pinned permanent tab
+	Plan                  preview.Plan
+	EditMode              bool
+	ShowInspector         bool
+	ImageZoomWebView      bool
+	DirSummary            string
+	NativeTextBody        string
+	AIMeta                store.AIMeta
+	HasAI                 bool
+	ToolbarSearchOpen     bool
+	ToolbarSearchID       string
+	ToolbarSearchQuery    string
+	ToolbarFocusSearch    bool
+	ToolbarInputs         map[string]string
+	InspectInfo           FileInspectInfo
+	InspectGeneralOpen    bool
+	InspectPermsOpen      bool
+	InspectNativeTagsOpen bool
+	LoadGen               uint64
 
 	// Async metadata & WebView skeleton loading state
 	MetaLoading       bool
@@ -449,10 +450,11 @@ func (a *App) activePreviewTab() *PreviewTab {
 
 func (a *App) newPreviewTab(pinned bool) *PreviewTab {
 	pt := &PreviewTab{
-		ID:                 a.allocPreviewID(),
-		Pinned:             pinned,
-		InspectGeneralOpen: true,
-		InspectPermsOpen:   true,
+		ID:                    a.allocPreviewID(),
+		Pinned:                pinned,
+		InspectGeneralOpen:    true,
+		InspectPermsOpen:      true,
+		InspectNativeTagsOpen: true,
 	}
 	pt.onWebViewGone = func(token string) {
 		a.eng.Preview.ClearToolbar(token)
@@ -752,6 +754,18 @@ func (a *App) ensureVisiblePreviewWebViews(t *Tab) {
 	})
 }
 
+// s3PreviewSession is the in-memory WebKit store for every S3 preview.
+// Local previews keep the default session. The store is released when its
+// last page closes, which is the last S3 window's preview web view.
+var s3PreviewSession = mygo.NewEphemeralSession()
+
+func previewSessionFor(hostID provider.HostID) *mygo.Session {
+	if isS3Host(hostID) {
+		return s3PreviewSession
+	}
+	return nil
+}
+
 // ensureTabWebView lazily creates and loads the tab's WebView, enforcing the global LRU limit across all workspace tabs.
 func (a *App) ensureTabWebView(pt *PreviewTab) {
 	if pt == nil || a.win == nil || !pt.needsWebView() {
@@ -765,6 +779,7 @@ func (a *App) ensureTabWebView(pt *PreviewTab) {
 		a.evictWebViewsIfNeeded(pt)
 		wv, err := a.win.NewWebView(mygo.WebViewOptions{
 			BackgroundColor: a.palette.CanvasHex,
+			Page:            mygo.PageOptions{Session: previewSessionFor(pt.HostID)},
 		})
 		if err != nil {
 			return

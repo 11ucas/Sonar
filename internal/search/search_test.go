@@ -23,6 +23,7 @@ func TestParseQueryPrefixes(t *testing.T) {
 		{"sf/int/pv", ModeAll, "", "", "sf/int/pv"},
 		{"/projects", ModeDirsOnly, "", "", "projects"},
 		{"#code bridge", ModeCategory, "code", "", "bridge"},
+		{`#"客户 发票" invoice`, ModeCategory, "客户 发票", "", "invoice"},
 		{"?architecture", ModeContent, "", "", "architecture"},
 		{"@nas backup", ModeHost, "", "nas", "backup"},
 	}
@@ -32,6 +33,49 @@ func TestParseQueryPrefixes(t *testing.T) {
 			t.Fatalf("ParseQuery(%q) = %+v, want mode=%v cat=%q host=%q terms=%q",
 				tc.raw, pq, tc.mode, tc.category, tc.host, tc.terms)
 		}
+	}
+}
+
+func TestNativeTagSearchExactPriorityQuotedAndAIFallback(t *testing.T) {
+	eng := New(nil)
+	now := time.Now().Unix()
+	eng.ApplyDelta("local", []store.FileRecord{
+		{HostID: "local", Path: "/docs/native_invoice.pdf", ParentPath: "/docs", Name: "native_invoice.pdf",
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "客户 发票", Color: 4}}, IndexedAt: now},
+		{HostID: "local", Path: "/docs/native_old.pdf", ParentPath: "/docs", Name: "native_old.pdf",
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "客户 发票 old", Color: 2}}, IndexedAt: now},
+		{HostID: "local", Path: "/docs/ai_invoice.pdf", ParentPath: "/docs", Name: "ai_invoice.pdf",
+			Tags: []string{"客户 发票"}, NativeTagsKnown: true, IndexedAt: now},
+		{HostID: "local", Path: "/docs/fallback.md", ParentPath: "/docs", Name: "fallback.md",
+			Tags: []string{"docs"}, NativeTagsKnown: true, IndexedAt: now},
+		{HostID: "local", Path: "/deep/a/b/native_invoice_archive.pdf", ParentPath: "/deep/a/b", Name: "native_invoice_archive.pdf",
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "Priority", Color: 4}}, IndexedAt: now},
+		{HostID: "local", Path: "/ai_invoice_archive.pdf", ParentPath: "/", Name: "ai_invoice_archive.pdf",
+			Tags: []string{"Priority"}, NativeTagsKnown: true, IndexedAt: now},
+	}, nil)
+
+	pq := ParseQuery(`#"客户 发票"`)
+	if !pq.CategoryExact || pq.Category != "客户 发票" {
+		t.Fatalf("quoted parse = %+v", pq)
+	}
+	hits := eng.Search(context.Background(), `#"客户 发票"`, 10)
+	if len(hits) != 2 {
+		t.Fatalf("expected native exact + AI exact, got %+v", hits)
+	}
+	if hits[0].Name != "native_invoice.pdf" || hits[1].Name != "ai_invoice.pdf" {
+		t.Fatalf("expected native exact ranked above AI exact, got %+v", hits)
+	}
+	follow := eng.Search(context.Background(), `#"客户 发票" native_invoice`, 10)
+	if len(follow) != 1 || follow[0].Name != "native_invoice.pdf" {
+		t.Fatalf("expected quoted tag plus filename condition, got %+v", follow)
+	}
+	priority := eng.Search(context.Background(), `#"Priority" invoice_archive`, 10)
+	if len(priority) != 2 || priority[0].Name != "native_invoice_archive.pdf" {
+		t.Fatalf("native exact tag must outrank an otherwise better AI-tag path, got %+v", priority)
+	}
+	fallback := eng.Search(context.Background(), "#docs fallback", 10)
+	if len(fallback) != 1 || fallback[0].Name != "fallback.md" {
+		t.Fatalf("expected AI tag fallback search, got %+v", fallback)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +17,31 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/remote"
 )
+
+type daemonNativeTagProvider struct {
+	provider.FileProvider
+	mu   sync.Mutex
+	tags map[string][]provider.NativeTag
+}
+
+func (p *daemonNativeTagProvider) Capabilities() provider.Capabilities {
+	caps := p.FileProvider.Capabilities()
+	caps.NativeTags = true
+	return caps
+}
+
+func (p *daemonNativeTagProvider) ReadNativeTags(_ context.Context, path string) ([]provider.NativeTag, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]provider.NativeTag(nil), p.tags[path]...), nil
+}
+
+func (p *daemonNativeTagProvider) WriteNativeTags(_ context.Context, path string, tags []provider.NativeTag) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.tags[path] = append([]provider.NativeTag(nil), tags...)
+	return nil
+}
 
 func TestDaemonMTLSPairingRemoteFSFederatedSearchAndOfflineSnapshot(t *testing.T) {
 	ctx := context.Background()
@@ -45,11 +71,13 @@ func TestDaemonMTLSPairingRemoteFSFederatedSearchAndOfflineSnapshot(t *testing.T
 	defer remoteEng.Close()
 	remoteEng.Indexer.ScanAll(ctx)
 	_ = remoteEng.Search.Reload(ctx)
+	nativeFS := &daemonNativeTagProvider{FileProvider: remoteEng.Registry.Local(), tags: make(map[string][]provider.NativeTag)}
+	remoteEng.Registry.Register(nativeFS)
 
 	srv, err := daemon.NewServer(daemon.Options{
 		IdentityDir: filepath.Join(remoteRoot, "daemon-id"),
 		DisplayName: "linux-nas",
-		LocalFS:     remoteEng.Registry.Local(),
+		LocalFS:     nativeFS,
 		Store:       remoteEng.Store,
 		Search:      remoteEng.Search,
 	})
@@ -109,6 +137,40 @@ func TestDaemonMTLSPairingRemoteFSFederatedSearchAndOfflineSnapshot(t *testing.T
 	}
 	if dp.HostID() != provider.HostID(srv.Identity().ShortID) {
 		t.Fatalf("unexpected paired hostID: %s", dp.HostID())
+	}
+	if !dp.Capabilities().NativeTags {
+		t.Fatalf("expected paired daemon capabilities to negotiate native tags")
+	}
+
+	// Native tag read/write endpoints round-trip through mTLS and refresh the
+	// daemon index without touching unrelated metadata.
+	if tags, err := dp.ReadNativeTags(ctx, reportPath); err != nil || len(tags) != 0 {
+		t.Fatalf("initial remote tags = %+v err=%v", tags, err)
+	}
+	wantTags := []provider.NativeTag{{Name: "Review", Color: 4}, {Name: "客户 发票", Color: 2}}
+	if err := dp.WriteNativeTags(ctx, reportPath, wantTags); err != nil {
+		t.Fatal(err)
+	}
+	tags, err := dp.ReadNativeTags(ctx, reportPath)
+	if err != nil || len(tags) != 2 || tags[0] != wantTags[0] || tags[1] != wantTags[1] {
+		t.Fatalf("remote tags = %+v err=%v", tags, err)
+	}
+	indexed, ok, err := remoteEng.Store.GetFileByPath(ctx, "local", reportPath)
+	if err != nil || !ok || len(indexed.NativeTags) != 2 || indexed.NativeTags[0] != wantTags[0] {
+		t.Fatalf("daemon tag index = %+v ok=%v err=%v", indexed.NativeTags, ok, err)
+	}
+	snapshot, err := dp.FetchSnapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawSnapshotTag := false
+	for _, rec := range snapshot {
+		if rec.Path == reportPath {
+			sawSnapshotTag = len(rec.NativeTags) == 2 && rec.NativeTags[0] == wantTags[0]
+		}
+	}
+	if !sawSnapshotTag {
+		t.Fatalf("snapshot did not preserve native tags: %+v", snapshot)
 	}
 
 	// 6. Verify full remote FS operations (ListDir, Stat, Range OpenRead, WriteFile + Conflict, Mkdir, Rename)

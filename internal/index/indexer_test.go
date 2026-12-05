@@ -2,11 +2,13 @@ package index
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
 
+	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/store"
 )
 
@@ -173,5 +175,93 @@ func TestScanAllSkipsLinkedGitWorktreesAndGoPkgMod(t *testing.T) {
 	}
 	if _, ok, _ := st.GetFileByPath(ctx, "local", goModDoc); ok {
 		t.Fatalf("expected go/pkg/mod doc to be excluded")
+	}
+}
+
+func TestScanAllBackfillsNativeTagsAndRefreshesCTimeOnlyChanges(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	dbPath := filepath.Join(t.TempDir(), "native-index.db")
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	path := filepath.Join(root, "note.txt")
+	if err := os.WriteFile(path, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	var tagName atomic.Value
+	tagName.Store("Alpha")
+	idx := New(st, []string{root}, nil, nil)
+	idx.SetNativeTagReader(func(string) ([]provider.NativeTag, error) {
+		calls.Add(1)
+		return []provider.NativeTag{{Name: tagName.Load().(string), Color: 4}}, nil
+	})
+
+	idx.ScanAll(ctx)
+	rec, ok, err := st.GetFileByPath(ctx, "local", path)
+	if err != nil || !ok {
+		t.Fatalf("initial file lookup: ok=%v err=%v", ok, err)
+	}
+	if len(rec.NativeTags) != 1 || rec.NativeTags[0].Name != "Alpha" {
+		t.Fatalf("initial native tags = %+v", rec.NativeTags)
+	}
+
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT OR REPLACE INTO schema_meta(key, value) VALUES('native_tags_backfill', 'pending')`); err != nil {
+		raw.Close()
+		t.Fatal(err)
+	}
+	raw.Close()
+	calls.Store(0)
+	tagName.Store("Backfilled")
+	idx.ScanAll(ctx)
+	if calls.Load() == 0 {
+		t.Fatal("expected backfill scan to re-read Finder tags for unchanged files")
+	}
+	rec, ok, err = st.GetFileByPath(ctx, "local", path)
+	if err != nil || !ok {
+		t.Fatalf("backfill file lookup: ok=%v err=%v", ok, err)
+	}
+	if len(rec.NativeTags) != 1 || rec.NativeTags[0].Name != "Backfilled" {
+		t.Fatalf("backfilled native tags = %+v", rec.NativeTags)
+	}
+	if st.NativeTagBackfillRequired(ctx) {
+		t.Fatal("expected completed backfill marker")
+	}
+
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeCTime := fileCTimeNs(before)
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fileCTimeNs(after) == beforeCTime {
+		t.Skip("filesystem did not expose a ctime-only change")
+	}
+	calls.Store(0)
+	tagName.Store("AfterChmod")
+	idx.ScanAll(ctx)
+	if calls.Load() == 0 {
+		t.Fatal("expected ctime-only change to re-read Finder tags")
+	}
+	rec, ok, err = st.GetFileByPath(ctx, "local", path)
+	if err != nil || !ok {
+		t.Fatalf("ctime file lookup: ok=%v err=%v", ok, err)
+	}
+	if len(rec.NativeTags) != 1 || rec.NativeTags[0].Name != "AfterChmod" {
+		t.Fatalf("ctime-refreshed native tags = %+v", rec.NativeTags)
 	}
 }

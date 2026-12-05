@@ -113,6 +113,9 @@ func TestSSHProviderZeroInstallOperations(t *testing.T) {
 	if !p.Online() || p.Kind() != "ssh" {
 		t.Fatalf("expected online ssh provider")
 	}
+	if p.Capabilities().NativeTags {
+		t.Fatal("SFTP-only server without exec must not advertise native tags")
+	}
 
 	// ListDir
 	entries, err := p.ListDir(ctx, root)

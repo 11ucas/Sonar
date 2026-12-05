@@ -313,7 +313,20 @@ func (a *App) entryMatchesFilter(ent provider.Entry, lowerQuery string) bool {
 		return true
 	}
 	disp := a.entryDisplayName(ent)
-	return disp != ent.Name && strings.Contains(strings.ToLower(disp), lowerQuery)
+	if disp != ent.Name && strings.Contains(strings.ToLower(disp), lowerQuery) {
+		return true
+	}
+	for _, tag := range ent.NativeTags {
+		if strings.Contains(strings.ToLower(tag.Name), lowerQuery) {
+			return true
+		}
+	}
+	for _, tag := range ent.Tags {
+		if strings.Contains(strings.ToLower(tag), lowerQuery) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) previewTabTitle(pt *PreviewTab) string {

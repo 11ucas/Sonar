@@ -37,6 +37,7 @@ type CacheProgress struct {
 
 type cachedFileEntry struct {
 	key        string
+	hostID     provider.HostID
 	localPath  string
 	size       int64
 	bytesDone  int64
@@ -45,6 +46,7 @@ type cachedFileEntry struct {
 	errMsg     string
 	doneCh     chan struct{}
 	lastAccess uint64
+	dropped    bool
 }
 
 // RemoteCache downloads and caches remote files locally for random-access preview parsers
@@ -153,6 +155,7 @@ func (rc *RemoteCache) EnsureLocal(ctx context.Context, reg *provider.Registry, 
 	localPath := filepath.Join(rc.dir, key+ext)
 	ent := &cachedFileEntry{
 		key:        key,
+		hostID:     at.HostID,
 		localPath:  localPath,
 		bytesTotal: size,
 		state:      "downloading",
@@ -164,6 +167,16 @@ func (rc *RemoteCache) EnsureLocal(ctx context.Context, reg *provider.Registry, 
 
 	err := rc.downloadRemote(ctx, reg, at, ent)
 	rc.mu.Lock()
+	if ent.dropped {
+		rc.mu.Unlock()
+		_ = os.Remove(localPath)
+		_ = os.Remove(localPath + ".part")
+		close(ent.doneCh)
+		if err != nil {
+			return "", err
+		}
+		return "", errors.New("preview cache cleared")
+	}
 	if err != nil {
 		ent.state = "error"
 		ent.errMsg = err.Error()
@@ -289,4 +302,25 @@ func sanitizeCacheExt(name string) string {
 		}
 	}
 	return ext
+}
+
+// DropHosts removes cached downloads for the given hosts. An in-flight download
+// for one of those hosts discards the file when it finishes.
+func (rc *RemoteCache) DropHosts(hosts map[provider.HostID]struct{}) {
+	if rc == nil || len(hosts) == 0 {
+		return
+	}
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	for key, ent := range rc.entries {
+		if _, ok := hosts[ent.hostID]; !ok {
+			continue
+		}
+		ent.dropped = true
+		if ent.localPath != "" {
+			_ = os.Remove(ent.localPath)
+			_ = os.Remove(ent.localPath + ".part")
+		}
+		delete(rc.entries, key)
+	}
 }

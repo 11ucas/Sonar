@@ -11,6 +11,8 @@ import (
 
 	"github.com/shakinm/xlsReader/xls"
 	"github.com/xuri/excelize/v2"
+
+	"github.com/11ucas/sonar/internal/provider"
 )
 
 const (
@@ -119,6 +121,23 @@ func (c *excelCache) getOrParse(cacheID, localPath string) (*parsedExcelBook, er
 	}
 	c.mu.Unlock()
 	return book, nil
+}
+
+func (c *excelCache) dropHosts(hosts map[provider.HostID]struct{}) {
+	if c == nil || len(hosts) == 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id := range c.books {
+		host, _, ok := strings.Cut(id, "|")
+		if !ok {
+			continue
+		}
+		if _, drop := hosts[provider.HostID(host)]; drop {
+			delete(c.books, id)
+		}
+	}
 }
 
 // ParseExcelMeta parses an Excel file and returns workbook sheet metadata.

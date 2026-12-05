@@ -132,6 +132,10 @@ func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
 			// Divider
 			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 
+			if a.viewInspectorNativeTags(c, pt) {
+				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+			}
+
 			// 4. Collapsible Permissions Section (Owner/Group/Others R/W/X + Octal)
 			if pt.InspectInfo.HasMode {
 				a.inspectorSectionHeader(c, a.t("inspector.permissions"), &pt.InspectPermsOpen)
@@ -222,6 +226,10 @@ func (a *App) viewNativeFileInspector(c *ui.Context, pt *PreviewTab) {
 			}
 
 			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+
+			if a.viewInspectorNativeTags(c, pt) {
+				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+			}
 
 			// 3. Collapsible Permissions Section (Owner/Group/Others R/W/X + Octal)
 			if pt.InspectInfo.HasMode {

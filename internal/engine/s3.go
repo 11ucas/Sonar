@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/zalando/go-keyring"
@@ -89,4 +90,20 @@ func deleteS3Credential(id string) error {
 		return fmt.Errorf("remove S3 credential: %w", err)
 	}
 	return nil
+}
+
+// ClearS3PreviewCaches drops downloaded and parsed S3 preview data. Call it
+// when no open window is still browsing an S3 host. WebKit releases the S3
+// preview session itself once the last S3 preview page is destroyed.
+func (e *Engine) ClearS3PreviewCaches() {
+	if e == nil || e.Preview == nil || e.Registry == nil {
+		return
+	}
+	var ids []provider.HostID
+	for _, h := range e.Registry.Hosts() {
+		if h.Kind == "s3" {
+			ids = append(ids, h.ID)
+		}
+	}
+	e.Preview.ClearHostCaches(ids)
 }
