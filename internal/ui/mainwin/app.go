@@ -115,6 +115,7 @@ type Tab struct {
 	TreeState             ui.ListState
 	ViewMode              ViewMode
 	IsGitRepo             bool
+	ImagePrimary          bool // listing is mostly images; auto-grid does not change the preferred view
 	TreeGen               uint64
 	TreeExpanded          map[string]bool
 	TreeChildren          map[string][]provider.Entry
@@ -570,6 +571,7 @@ func (a *App) SyncFromConfig() {
 			a.loadAIDraftFromEngine()
 		}
 		a.applyGitAutoTreeToOpenTabs(a.eng.Config.GitAutoTree)
+		a.applyImageAutoGridToOpenTabs(a.eng.Config.ImageAutoGrid)
 		a.rebuildFavoritesFromConfig()
 		if a.win != nil {
 			a.win.Invalidate()
@@ -1066,14 +1068,14 @@ func (a *App) startDeferredInit() {
 				first.Entries = nil
 				first.Filtered = nil
 				first.TreeRows = nil
-				first.IsGitRepo = false
+				a.clearDirTraits(first)
 				a.applyAutoViewMode(first)
 				return
 			}
 			first.ErrMsg = ""
 			first.Entries = entries
 			first.s3Next = next
-			first.IsGitRepo = !isS3Host(hostID) && hasGitMarker(entries)
+			a.setDirTraits(first, entries)
 			a.applyAutoViewMode(first)
 			a.applyFilterAndSort(first)
 			a.syncActiveDirWatches()
@@ -1743,7 +1745,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 	t.ErrMsg = ""
 
 	if t.CategoryID != "" {
-		t.IsGitRepo = false
+		a.clearDirTraits(t)
 		if resetView {
 			t.resetTreeState()
 			a.applyAutoViewMode(t)
@@ -1759,7 +1761,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 	p, ok := a.eng.Registry.Get(t.HostID)
 	if !ok {
 		t.ErrMsg = a.t("note.host_unavailable")
-		t.IsGitRepo = false
+		a.clearDirTraits(t)
 		if resetView {
 			a.applyAutoViewMode(t)
 		}
@@ -1771,7 +1773,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		t.Entries = nil
 		t.Filtered = nil
 		t.TreeRows = nil
-		t.IsGitRepo = false
+		a.clearDirTraits(t)
 		if resetView {
 			a.applyAutoViewMode(t)
 		}
@@ -1779,7 +1781,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 	}
 	t.Entries = entries
 	t.s3Next = next
-	t.IsGitRepo = !isS3Host(t.HostID) && hasGitMarker(entries)
+	a.setDirTraits(t, entries)
 	if resetView {
 		a.applyAutoViewMode(t)
 	}
@@ -1807,7 +1809,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 		t.Entries = nil
 		t.Filtered = nil
 		t.TreeRows = nil
-		t.IsGitRepo = false
+		a.clearDirTraits(t)
 		t.resetTreeState()
 		a.applyAutoViewMode(t)
 		return
@@ -1867,7 +1869,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 			t.Entries = nil
 			t.Filtered = nil
 			t.TreeRows = nil
-			t.IsGitRepo = false
+			a.clearDirTraits(t)
 			a.applyAutoViewMode(t)
 			return
 		}
@@ -1875,7 +1877,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 		t.ErrMsg = ""
 		t.Entries = entries
 		t.s3Next = next
-		t.IsGitRepo = !isS3Host(t.HostID) && hasGitMarker(entries)
+		a.setDirTraits(t, entries)
 		a.applyAutoViewMode(t)
 		a.applyFilterAndSort(t)
 		if selectFile != "" {

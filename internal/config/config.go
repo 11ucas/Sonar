@@ -82,6 +82,7 @@ type Config struct {
 	VimMode              bool                `toml:"vim_mode"`
 	ShowHidden           bool                `toml:"show_hidden"`
 	GitAutoTree          bool                `toml:"git_auto_tree"`
+	ImageAutoGrid        bool                `toml:"image_auto_grid"`
 	GlobalShortcut       string              `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
 	Shortcuts            map[string][]string `toml:"shortcuts,omitempty"`
 	IndexRoots           []string            `toml:"index_roots"`
@@ -274,6 +275,7 @@ func Default() *Config {
 		VimMode:          false,
 		ShowHidden:       false,
 		GitAutoTree:      true,
+		ImageAutoGrid:    true,
 		GlobalShortcut:   shortcut,
 		IndexRoots:       roots,
 		IgnoreNames:      DefaultIgnoreNames(),

@@ -355,6 +355,17 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 					a.SetGitAutoTree(next)
 				}
 			})
+
+			imageGrid := a.ImageAutoGrid()
+			ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
+				ui.Column(c).Grow(1).Gap(2).Children(func() {
+					ui.Text(c, a.t("settings.image_auto_grid")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+					ui.Text(c, a.t("settings.image_auto_grid_desc")).FontSize(11.5).TextColor(p.TextMuted)
+				})
+				if next, changed := a.viewSwitch(c, "switch:image-auto-grid", a.t("settings.image_auto_grid"), imageGrid); changed {
+					a.SetImageAutoGrid(next)
+				}
+			})
 		})
 
 		a.viewMacOSPermissionSettings(c)

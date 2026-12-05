@@ -63,6 +63,74 @@ func hasGitMarker(entries []provider.Entry) bool {
 	return false
 }
 
+// isImagePrimary reports whether entries are mostly images.
+// Directories are ignored. Hidden files are ignored when showHidden is false.
+// Junk names and sidecar extensions are ignored. The check passes at 4 or more
+// images and at least 80% of the counted files.
+func isImagePrimary(entries []provider.Entry, showHidden bool) bool {
+	images := 0
+	counted := 0
+	for _, e := range entries {
+		if e.IsDir || (!showHidden && e.IsHidden) || isImageRatioNoise(e.Name) {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(e.Name))
+		if isImageSidecarExt(ext) {
+			continue
+		}
+		counted++
+		if isGridImageExt(ext) {
+			images++
+		}
+	}
+	return images >= 4 && images*5 >= counted*4
+}
+
+func isImageRatioNoise(name string) bool {
+	switch strings.ToLower(name) {
+	case ".ds_store", "thumbs.db", "desktop.ini", ".localized":
+		return true
+	default:
+		return false
+	}
+}
+
+func isImageSidecarExt(ext string) bool {
+	switch ext {
+	case ".xmp", ".aae", ".thm", ".pp3", ".on1", ".dop":
+		return true
+	default:
+		return false
+	}
+}
+
+func isGridImageExt(ext string) bool {
+	switch ext {
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff",
+		".heic", ".heif", ".avif", ".svg", ".ico",
+		".cr2", ".nef", ".arw", ".dng", ".orf", ".rw2", ".raf", ".pef", ".srw", ".raw":
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *App) clearDirTraits(t *Tab) {
+	if t == nil {
+		return
+	}
+	t.IsGitRepo = false
+	t.ImagePrimary = false
+}
+
+func (a *App) setDirTraits(t *Tab, entries []provider.Entry) {
+	if t == nil {
+		return
+	}
+	t.IsGitRepo = !isS3Host(t.HostID) && hasGitMarker(entries)
+	t.ImagePrimary = isImagePrimary(entries, a.showHidden)
+}
+
 func (t *Tab) resetTreeState() {
 	if t == nil {
 		return
@@ -158,7 +226,7 @@ func (a *App) applyGitAutoTreeToOpenTabs(enabled bool) {
 				changed = true
 			}
 		} else if tab.ViewMode == ViewTree && a.preferredViewMode != ViewTree {
-			tab.ViewMode = a.preferredViewMode
+			tab.ViewMode = a.autoViewModeFor(tab)
 			if prevPath != "" {
 				a.selectPathInTab(tab, prevPath)
 			} else if tab.SelectedIdx >= len(tab.Filtered) {
@@ -173,9 +241,87 @@ func (a *App) applyGitAutoTreeToOpenTabs(enabled bool) {
 	}
 }
 
+// ImageAutoGrid reports whether image-primary folders default to Grid view.
+func (a *App) ImageAutoGrid() bool {
+	return a.eng.Config.ImageAutoGrid
+}
+
+// SetImageAutoGrid updates the General setting for image-primary folders,
+// persists it, and immediately updates any open image-primary tabs.
+func (a *App) SetImageAutoGrid(enabled bool) {
+	if a.eng.Config.ImageAutoGrid == enabled {
+		return
+	}
+	a.eng.Config.ImageAutoGrid = enabled
+	a.applyImageAutoGridToOpenTabs(enabled)
+	a.saveConfigAsync()
+	a.notifyPrefsChanged()
+}
+
+// autoViewModeFor chooses the view for a directory tab. Git tree wins over image grid.
+func (a *App) autoViewModeFor(t *Tab) ViewMode {
+	if t != nil && a.GitAutoTree() && t.IsGitRepo {
+		return ViewTree
+	}
+	if t != nil && a.ImageAutoGrid() && t.ImagePrimary {
+		return ViewGrid
+	}
+	return a.preferredViewMode
+}
+
+func (a *App) applyImageAutoGridToOpenTabs(enabled bool) {
+	changed := false
+	for _, tab := range a.tabs {
+		if tab == nil || tab.CategoryID != "" || !tab.ImagePrimary {
+			continue
+		}
+		if a.GitAutoTree() && tab.IsGitRepo {
+			continue
+		}
+		var prevPath string
+		if ent, ok := a.selectedEntry(tab); ok {
+			prevPath = ent.Path
+		}
+		if enabled {
+			if tab.ViewMode == ViewGrid {
+				continue
+			}
+			prevMode := tab.ViewMode
+			tab.ViewMode = ViewGrid
+			if prevMode == ViewTree {
+				if prevPath != "" {
+					if !a.selectPathInTab(tab, prevPath) {
+						tab.SelectedIdx = 0
+						tab.AnchorIdx = 0
+					}
+				}
+				a.pruneSelectionSet(tab)
+			}
+			changed = true
+		} else if tab.ViewMode == ViewGrid && a.preferredViewMode != ViewGrid {
+			tab.ViewMode = a.preferredViewMode
+			if tab.ViewMode == ViewTree {
+				a.rebuildTreeRows(tab)
+				if prevPath != "" {
+					a.selectPathInTab(tab, prevPath)
+				}
+			} else if prevPath != "" {
+				a.selectPathInTab(tab, prevPath)
+			} else if tab.SelectedIdx >= len(tab.Filtered) {
+				tab.SelectedIdx = max(0, len(tab.Filtered)-1)
+			}
+			changed = true
+		}
+	}
+	if changed {
+		a.syncActiveDirWatches()
+		a.syncPreview()
+	}
+}
+
 // SetViewMode switches the current tab's view mode.
-// Switching in a non-Git directory updates the preferred view mode for subsequent non-Git directories;
-// switching inside a Git repository overrides only the current directory without changing the preference.
+// Switching in an ordinary directory updates the preferred view mode.
+// Switching inside a Git repository or an image-primary folder overrides only the current directory.
 func (a *App) SetViewMode(mode ViewMode) {
 	t := a.curTab()
 	if t == nil {
@@ -192,7 +338,7 @@ func (a *App) SetViewMode(mode ViewMode) {
 	}
 
 	t.ViewMode = mode
-	if !t.IsGitRepo && t.CategoryID == "" {
+	if !t.IsGitRepo && !t.ImagePrimary && t.CategoryID == "" {
 		a.preferredViewMode = mode
 	}
 
@@ -216,7 +362,8 @@ func (a *App) SetViewMode(mode ViewMode) {
 	a.syncPreview()
 }
 
-// applyAutoViewMode sets the tab's view mode when entering a directory based on Git detection and preferences.
+// applyAutoViewMode sets the tab's view mode when entering a directory.
+// Git tree wins over image grid. Neither auto rule changes the preferred view.
 func (a *App) applyAutoViewMode(t *Tab) {
 	if t == nil {
 		return
@@ -229,11 +376,7 @@ func (a *App) applyAutoViewMode(t *Tab) {
 		}
 		return
 	}
-	if a.eng.Config.GitAutoTree && t.IsGitRepo {
-		t.ViewMode = ViewTree
-	} else {
-		t.ViewMode = a.preferredViewMode
-	}
+	t.ViewMode = a.autoViewModeFor(t)
 }
 
 func (a *App) sortEntries(out []provider.Entry) {

@@ -49,6 +49,46 @@ func TestGitAutoTreeConfigPersistence(t *testing.T) {
 	}
 }
 
+func TestImageAutoGridConfigPersistence(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load default failed: %v", err)
+	}
+	if !cfg.ImageAutoGrid {
+		t.Fatalf("expected ImageAutoGrid default to be true")
+	}
+
+	dir := ConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("theme = \"dark\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load legacy config failed: %v", err)
+	}
+	if !cfg.ImageAutoGrid {
+		t.Fatalf("expected legacy config without image_auto_grid to default to true")
+	}
+
+	cfg.ImageAutoGrid = false
+	if err := Save(cfg); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+	reloaded, err := Load()
+	if err != nil {
+		t.Fatalf("Load saved config failed: %v", err)
+	}
+	if reloaded.ImageAutoGrid {
+		t.Fatalf("expected reloaded ImageAutoGrid to be false")
+	}
+}
+
 func TestFavoritesConfigPersistence(t *testing.T) {
 	xdg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdg)
