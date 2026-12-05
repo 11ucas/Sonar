@@ -1,28 +1,27 @@
 name: Release
 
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened]
   push:
-    branches: [main]
+    branches:
+      - main
+      - "feat/**"
 
 permissions:
   contents: write
   pull-requests: write
+  issues: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  # 1. Validate tests and compute release metadata for feat/* PR alphas and main stable releases.
+  # 1. Validate the changeset, run tests, and compute release metadata.
+  # Feature-branch pushes publish alphas. Pushes to main publish stable releases.
+  # The push itself starts this workflow, so a pull request opened with the
+  # default token does not have to trigger a second build.
   prepare:
-    if: >-
-      (github.event_name == 'pull_request' &&
-       startsWith(github.head_ref, 'feat/') &&
-       github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: startsWith(github.ref, 'refs/heads/feat/') || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       should_release: ${{ steps.meta.outputs.should_release }}
@@ -34,20 +33,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           fetch-tags: true
 
+      - name: Require a changeset on feature branches
+        if: startsWith(github.ref, 'refs/heads/feat/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin main
+          ./packaging/changesets.sh check \
+            --base origin/main \
+            --head HEAD \
+            --branch "${{ github.ref_name }}" \
+            --repo "${{ github.repository }}" \
+            --online
+
       - name: Determine release metadata
         id: meta
+        env:
+          RELEASE_REF: ${{ github.ref }}
+          RELEASE_BRANCH: ${{ github.ref_name }}
         run: |
           COMMIT="$(git rev-parse HEAD)"
           SHORT_SHA="$(git rev-parse --short HEAD)"
           echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
           echo "sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            VERSION="$(./packaging/next-version.sh alpha "${{ github.head_ref }}" "${SHORT_SHA}")"
+          if [[ "$RELEASE_REF" == refs/heads/feat/* ]]; then
+            VERSION="$(./packaging/next-version.sh alpha "$RELEASE_BRANCH" "$SHORT_SHA")"
             echo "should_release=true" >> "$GITHUB_OUTPUT"
             echo "channel=alpha" >> "$GITHUB_OUTPUT"
             echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
@@ -87,6 +102,7 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.commit }}
           fetch-depth: 0
+          fetch-tags: true
 
       - uses: actions/setup-go@v5
         with:
@@ -111,33 +127,60 @@ jobs:
           ls -lh
           cat SHA256SUMS.txt
 
-      - name: Publish Alpha Prerelease (feat/* PR)
+      - name: Write release notes
+        id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          channel="${{ needs.prepare.outputs.channel }}"
+          pr=""
+          base=""
+          if [[ "$channel" == "alpha" ]]; then
+            git fetch origin main
+            base="origin/main"
+            for _ in 1 2 3 4 5 6; do
+              pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "${{ github.ref_name }}" --base main --state open --json number --jq '.[0].number // empty')"
+              [[ -n "$pr" ]] && break
+              sleep 5
+            done
+          else
+            base="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+          fi
+          args=(
+            notes
+            --channel "$channel"
+            --base "$base"
+            --head HEAD
+            --repo "$GITHUB_REPOSITORY"
+            --version "${{ needs.prepare.outputs.version }}"
+            --tag "${{ needs.prepare.outputs.tag }}"
+            --sha "${{ needs.prepare.outputs.sha }}"
+            --commit "${{ needs.prepare.outputs.commit }}"
+            --branch "${{ github.ref_name }}"
+          )
+          if [[ -n "$pr" ]]; then
+            args+=(--pr "$pr")
+          fi
+          ./packaging/changesets.sh "${args[@]}" > "$RUNNER_TEMP/release-notes.md"
+          echo "path=$RUNNER_TEMP/release-notes.md" >> "$GITHUB_OUTPUT"
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          if [[ "$channel" == "alpha" && -n "$pr" ]]; then
+            echo "title=Sonar ${{ needs.prepare.outputs.tag }} (PR #${pr})" >> "$GITHUB_OUTPUT"
+          else
+            echo "title=Sonar ${{ needs.prepare.outputs.tag }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish Alpha Prerelease (feat/*)
         if: needs.prepare.outputs.channel == 'alpha'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ needs.prepare.outputs.commit }}
-          name: "Sonar ${{ needs.prepare.outputs.tag }} (PR #${{ github.event.pull_request.number }})"
+          name: "${{ steps.notes.outputs.title }}"
           prerelease: true
           make_latest: false
-          body: |
-            Alpha build automatically published from PR #${{ github.event.pull_request.number }} (`${{ github.head_ref }}` @ `${{ needs.prepare.outputs.sha }}`).
-
-            ### Quick Install on macOS (recommended, no Gatekeeper quarantine)
-            ```bash
-            curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/${{ needs.prepare.outputs.commit }}/packaging/macos/install.sh | bash -s -- --version ${{ needs.prepare.outputs.tag }}
-            ```
-
-            ### Manual Downloads
-            - macOS Apple Silicon (`arm64`): `Sonar-${{ needs.prepare.outputs.version }}-darwin-arm64.dmg` / `.zip`
-            - macOS Intel (`amd64`): `Sonar-${{ needs.prepare.outputs.version }}-darwin-amd64.dmg` / `.zip`
-            - Linux `amd64`: `sonar-${{ needs.prepare.outputs.version }}-linux-amd64.tar.gz`
-            - Linux `arm64`: `sonar-${{ needs.prepare.outputs.version }}-linux-arm64.tar.gz`
-
-            > **macOS note (ad-hoc signed build)**: If you download `.dmg` or `.zip` via a browser, drag `Sonar.app` to `/Applications` and run once:
-            > ```bash
-            > xattr -cr /Applications/Sonar.app
-            > ```
+          body_path: ${{ steps.notes.outputs.path }}
           files: |
             dist/*.dmg
             dist/*.zip
@@ -145,37 +188,28 @@ jobs:
             dist/SHA256SUMS.txt
 
       - name: Comment Alpha release links on PR
-        if: needs.prepare.outputs.channel == 'alpha'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const tag = '${{ needs.prepare.outputs.tag }}';
-            const ver = '${{ needs.prepare.outputs.version }}';
-            const sha = '${{ needs.prepare.outputs.sha }}';
-            const commit = '${{ needs.prepare.outputs.commit }}';
-            const repo = `${context.repo.owner}/${context.repo.repo}`;
-            const releaseUrl = `https://github.com/${repo}/releases/tag/${tag}`;
-            const dl = (name) => `https://github.com/${repo}/releases/download/${tag}/${name}`;
-            const body = [
-              `### Alpha Release Published: [\`${tag}\`](${releaseUrl})`,
-              ``,
-              `- Branch: \`${{ github.head_ref }}\` (\`${sha}\`)`,
-              `- macOS Apple Silicon (\`arm64\`): [\`.dmg\`](${dl(`Sonar-${ver}-darwin-arm64.dmg`)}) · [\`.zip\`](${dl(`Sonar-${ver}-darwin-arm64.zip`)})`,
-              `- macOS Intel (\`amd64\`): [\`.dmg\`](${dl(`Sonar-${ver}-darwin-amd64.dmg`)}) · [\`.zip\`](${dl(`Sonar-${ver}-darwin-amd64.zip`)})`,
-              `- Linux (\`amd64\`): [\`sonar-${ver}-linux-amd64.tar.gz\`](${dl(`sonar-${ver}-linux-amd64.tar.gz`)})`,
-              `- Linux (\`arm64\`): [\`sonar-${ver}-linux-arm64.tar.gz\`](${dl(`sonar-${ver}-linux-arm64.tar.gz`)})`,
-              ``,
-              `Quick install on macOS (no browser quarantine):`,
-              '```bash',
-              `curl -fsSL https://raw.githubusercontent.com/${repo}/${commit}/packaging/macos/install.sh | bash -s -- --version ${tag}`,
-              '```',
-            ].join('\n');
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body,
-            });
+        if: needs.prepare.outputs.channel == 'alpha' && steps.notes.outputs.pr != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ needs.prepare.outputs.tag }}"
+          ver="${{ needs.prepare.outputs.version }}"
+          sha="${{ needs.prepare.outputs.sha }}"
+          commit="${{ needs.prepare.outputs.commit }}"
+          repo="$GITHUB_REPOSITORY"
+          release_url="https://github.com/${repo}/releases/tag/${tag}"
+          dl() { printf 'https://github.com/%s/releases/download/%s/%s' "$repo" "$tag" "$1"; }
+          {
+            printf '### Alpha Release Published: [`%s`](%s)\n\n' "$tag" "$release_url"
+            printf -- '- Branch: `%s` (`%s`)\n' "${{ github.ref_name }}" "$sha"
+            printf -- '- macOS Apple Silicon (`arm64`): [`.dmg`](%s) · [`.zip`](%s)\n' "$(dl "Sonar-${ver}-darwin-arm64.dmg")" "$(dl "Sonar-${ver}-darwin-arm64.zip")"
+            printf -- '- macOS Intel (`amd64`): [`.dmg`](%s) · [`.zip`](%s)\n' "$(dl "Sonar-${ver}-darwin-amd64.dmg")" "$(dl "Sonar-${ver}-darwin-amd64.zip")"
+            printf -- '- Linux (`amd64`): [`sonar-%s-linux-amd64.tar.gz`](%s)\n' "$ver" "$(dl "sonar-${ver}-linux-amd64.tar.gz")"
+            printf -- '- Linux (`arm64`): [`sonar-%s-linux-arm64.tar.gz`](%s)\n' "$ver" "$(dl "sonar-${ver}-linux-arm64.tar.gz")"
+            printf '\nQuick install on macOS (no browser quarantine):\n```bash\ncurl -fsSL https://raw.githubusercontent.com/%s/%s/packaging/macos/install.sh | bash -s -- --version %s\n```\n' "$repo" "$commit" "$tag"
+          } > "$RUNNER_TEMP/alpha-comment.md"
+          gh pr comment "${{ steps.notes.outputs.pr }}" --repo "$repo" --body-file "$RUNNER_TEMP/alpha-comment.md"
 
       - name: Publish Stable Release (main)
         if: needs.prepare.outputs.channel == 'main'
@@ -183,20 +217,10 @@ jobs:
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ needs.prepare.outputs.commit }}
-          name: "Sonar ${{ needs.prepare.outputs.tag }}"
+          name: "${{ steps.notes.outputs.title }}"
           prerelease: false
           make_latest: true
-          generate_release_notes: true
-          body: |
-            ### Quick Install on macOS (recommended, no Gatekeeper quarantine)
-            ```bash
-            curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/packaging/macos/install.sh | bash -s -- --version ${{ needs.prepare.outputs.tag }}
-            ```
-
-            > **Manual `.dmg` / `.zip` install on macOS**: Drag `Sonar.app` to `/Applications`. Because builds are ad-hoc signed without Apple Notarization, if macOS Gatekeeper blocks first launch after browser download, run once:
-            > ```bash
-            > xattr -cr /Applications/Sonar.app
-            > ```
+          body_path: ${{ steps.notes.outputs.path }}
           files: |
             dist/*.dmg
             dist/*.zip

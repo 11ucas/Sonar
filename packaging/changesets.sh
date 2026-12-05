@@ -1,0 +1,297 @@
+#!/usr/bin/env bash
+# Changeset fragments are the user-facing notes for a feature branch.
+# Feature branches add exactly one new file, .changesets/<slug>.md.
+# Stable releases collect every fragment added since the previous stable tag.
+set -euo pipefail
+
+ROOT="${SONAR_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+
+die() {
+  echo "changesets: $*" >&2
+  exit 1
+}
+
+branch_slug() {
+  local name="${1#feat/}"
+  name="${name%-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]}"
+  printf '%s\n' "$name"
+}
+
+valid_branch() {
+  [[ "$1" =~ ^feat/[a-z0-9]+(-[a-z0-9]+)*-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+}
+
+is_note() {
+  local path="$1"
+  [[ "$(dirname "$path")" == ".changesets" ]] || return 1
+  [[ "$(basename "$path")" == *.md ]] || return 1
+  [[ "$(basename "$path")" == "README.md" ]] && return 1
+  return 0
+}
+
+read_changeset() {
+  local file="$1" line n=0 in_front=1 issue="" body=""
+  [[ -f "$file" ]] || die "missing file $file"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    n=$((n + 1))
+    if [[ $n -eq 1 ]]; then
+      [[ "$line" == "---" ]] || die "$file must start with ---"
+      continue
+    fi
+    if [[ $in_front -eq 1 ]]; then
+      if [[ "$line" == "---" ]]; then
+        in_front=0
+        continue
+      fi
+      if [[ "$line" =~ ^issue:[[:space:]]*([0-9]+)[[:space:]]*$ ]]; then
+        [[ -z "$issue" ]] || die "$file sets issue more than once"
+        issue="${BASH_REMATCH[1]}"
+        continue
+      fi
+      [[ -z "$line" ]] && continue
+      die "$file has unsupported frontmatter line: $line"
+    fi
+    body+="$line"$'\n'
+  done < "$file"
+  [[ $in_front -eq 0 ]] || die "$file is missing the closing ---"
+  [[ -n "$issue" ]] || die "$file is missing 'issue: <number>'"
+  while [[ "$body" =~ [[:space:]]$ ]]; do
+    body="${body%?}"
+  done
+  [[ "$body" =~ [^[:space:]] ]] || die "$file needs a user-facing description"
+  ISSUE="$issue"
+  BODY="$body"
+}
+
+added_notes() {
+  local base="$1" head="$2" status old new path
+  ADDED=()
+  git -C "$ROOT" rev-parse --verify --quiet "$head^{commit}" >/dev/null || die "unknown head $head"
+  if [[ -z "$base" ]]; then
+    while IFS= read -r path; do
+      [[ -n "$path" ]] || continue
+      is_note "$path" || continue
+      ADDED+=("$path")
+    done < <(git -C "$ROOT" ls-tree -r --name-only "$head" -- .changesets)
+    return
+  fi
+  git -C "$ROOT" rev-parse --verify --quiet "$base^{commit}" >/dev/null || die "unknown base $base"
+  while IFS=$'\t' read -r status old new; do
+    [[ -n "${status:-}" ]] || continue
+    case "$status" in
+      A) path="$old" ;;
+      R*) path="$new" ;;
+      *) continue ;;
+    esac
+    is_note "$path" || continue
+    ADDED+=("$path")
+  done < <(git -C "$ROOT" diff --name-status --find-renames "$base" "$head" -- .changesets || true)
+}
+
+require_feature_note() {
+  local branch="$1" slug path found=0 p
+  valid_branch "$branch" || die "branch must look like feat/<slug>-YYYY-MM-DD (got: $branch)"
+  slug="$(branch_slug "$branch")"
+  [[ "$slug" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "branch slug is empty after removing the date"
+  path=".changesets/${slug}.md"
+  for p in "${ADDED[@]+"${ADDED[@]}"}"; do
+    if [[ "$p" == "$path" ]]; then
+      found=1
+    fi
+  done
+  [[ "$found" -eq 1 ]] || die "add a new file $path. It must not already exist on the base branch"
+  if [[ "${#ADDED[@]}" -ne 1 ]]; then
+    die "a feature branch must add exactly one changeset ($path)"
+  fi
+  NOTE="$path"
+}
+
+notes_newest_first() {
+  local head="$1" path ts
+  ORDERED=()
+  local lines=()
+  for path in "${ADDED[@]+"${ADDED[@]}"}"; do
+    ts="$(git -C "$ROOT" log -1 --format=%ct "$head" -- "$path" 2>/dev/null || true)"
+    ts="${ts:-0}"
+    lines+=("${ts} ${path}")
+  done
+  [[ "${#lines[@]}" -eq 0 ]] && return
+  while read -r _ path; do
+    ORDERED+=("$path")
+  done < <(printf '%s\n' "${lines[@]}" | sort -nr)
+}
+
+emit_notes() {
+  local repo="$1" path
+  if [[ "${#ORDERED[@]}" -eq 0 ]]; then
+    echo "本次发布没有新的变更说明。"
+    return
+  fi
+  for path in "${ORDERED[@]}"; do
+    read_changeset "$ROOT/$path"
+    if [[ -n "$repo" ]]; then
+      printf '### [#%s](https://github.com/%s/issues/%s)\n\n' "$ISSUE" "$repo" "$ISSUE"
+    else
+      printf '### #%s\n\n' "$ISSUE"
+    fi
+    printf '%s\n\n' "$BODY"
+  done
+}
+
+first_line() {
+  local line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ [^[:space:]] ]] || continue
+    if [[ "${#line}" -gt 100 ]]; then
+      printf '%s…\n' "${line:0:100}"
+    else
+      printf '%s\n' "$line"
+    fi
+    return
+  done <<< "$BODY"
+}
+
+install_alpha() {
+  local repo="$1" commit="$2" tag="$3" version="$4"
+  cat <<EOF
+### Quick Install on macOS (recommended, no Gatekeeper quarantine)
+\`\`\`bash
+curl -fsSL https://raw.githubusercontent.com/${repo}/${commit}/packaging/macos/install.sh | bash -s -- --version ${tag}
+\`\`\`
+
+### Manual Downloads
+- macOS Apple Silicon (\`arm64\`): \`Sonar-${version}-darwin-arm64.dmg\` / \`.zip\`
+- macOS Intel (\`amd64\`): \`Sonar-${version}-darwin-amd64.dmg\` / \`.zip\`
+- Linux \`amd64\`: \`sonar-${version}-linux-amd64.tar.gz\`
+- Linux \`arm64\`: \`sonar-${version}-linux-arm64.tar.gz\`
+
+> **macOS note (ad-hoc signed build)**: If you download \`.dmg\` or \`.zip\` via a browser, drag \`Sonar.app\` to \`/Applications\` and run once:
+> \`\`\`bash
+> xattr -cr /Applications/Sonar.app
+> \`\`\`
+EOF
+}
+
+install_main() {
+  local repo="$1" tag="$2"
+  cat <<EOF
+### Quick Install on macOS (recommended, no Gatekeeper quarantine)
+\`\`\`bash
+curl -fsSL https://raw.githubusercontent.com/${repo}/main/packaging/macos/install.sh | bash -s -- --version ${tag}
+\`\`\`
+
+> **Manual \`.dmg\` / \`.zip\` install on macOS**: Drag \`Sonar.app\` to \`/Applications\`. Because builds are ad-hoc signed without Apple Notarization, if macOS Gatekeeper blocks first launch after browser download, run once:
+> \`\`\`bash
+> xattr -cr /Applications/Sonar.app
+> \`\`\`
+EOF
+}
+
+base=""
+head=""
+branch=""
+repo=""
+online=0
+channel=""
+version=""
+tag=""
+sha=""
+commit=""
+pr=""
+
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --base) base="${2-}"; shift 2 ;;
+      --head) head="${2-}"; shift 2 ;;
+      --branch) branch="${2-}"; shift 2 ;;
+      --repo) repo="${2-}"; shift 2 ;;
+      --online) online=1; shift ;;
+      --channel) channel="${2-}"; shift 2 ;;
+      --version) version="${2-}"; shift 2 ;;
+      --tag) tag="${2-}"; shift 2 ;;
+      --sha) sha="${2-}"; shift 2 ;;
+      --commit) commit="${2-}"; shift 2 ;;
+      --pr) pr="${2-}"; shift 2 ;;
+      *) die "unknown argument: $1" ;;
+    esac
+  done
+}
+
+cmd="${1:-}"
+[[ -n "$cmd" ]] || die "missing command"
+shift
+parse_args "$@"
+
+case "$cmd" in
+  check)
+    [[ -n "$base" && -n "$head" && -n "$branch" ]] || die "check needs --base, --head, and --branch"
+    added_notes "$base" "$head"
+    require_feature_note "$branch"
+    read_changeset "$ROOT/$NOTE"
+    if [[ "$online" -eq 1 ]]; then
+      [[ -n "$repo" ]] || die "--online needs --repo"
+      state="$(gh issue view "$ISSUE" --repo "$repo" --json state --jq .state)" || die "issue #$ISSUE was not found in $repo"
+      [[ "$state" == "OPEN" ]] || die "issue #$ISSUE is $state; expected OPEN"
+    fi
+    echo "ok $NOTE issue #$ISSUE"
+    ;;
+  collect)
+    [[ -n "$head" ]] || die "collect needs --head"
+    added_notes "$base" "$head"
+    notes_newest_first "$head"
+    emit_notes "$repo"
+    ;;
+  pr-title)
+    [[ -n "$base" && -n "$head" && -n "$branch" ]] || die "pr-title needs --base, --head, and --branch"
+    added_notes "$base" "$head"
+    require_feature_note "$branch"
+    read_changeset "$ROOT/$NOTE"
+    first_line
+    ;;
+  pr-body)
+    [[ -n "$base" && -n "$head" && -n "$branch" ]] || die "pr-body needs --base, --head, and --branch"
+    added_notes "$base" "$head"
+    require_feature_note "$branch"
+    read_changeset "$ROOT/$NOTE"
+    printf '## Summary\n\n%s\n\nCloses #%s\n\n## Test plan\n\n- [ ] CI 通过\n- [ ] 对照 Issue 里的验收标准核对过\n' "$BODY" "$ISSUE"
+    ;;
+  issues)
+    [[ -n "$base" && -n "$head" && -n "$branch" ]] || die "issues needs --base, --head, and --branch"
+    added_notes "$base" "$head"
+    require_feature_note "$branch"
+    read_changeset "$ROOT/$NOTE"
+    echo "$ISSUE"
+    ;;
+  notes)
+    [[ -n "$head" && -n "$channel" && -n "$repo" && -n "$version" && -n "$tag" && -n "$sha" && -n "$commit" ]] || die "notes needs --channel, --head, --repo, --version, --tag, --sha, and --commit"
+    added_notes "$base" "$head"
+    notes_newest_first "$head"
+    case "$channel" in
+      alpha)
+        [[ -n "$branch" ]] || die "alpha notes need --branch"
+        if [[ -n "$pr" ]]; then
+          printf 'Alpha build automatically published from PR #%s (`%s` @ `%s`).\n\n' "$pr" "$branch" "$sha"
+        else
+          printf 'Alpha build automatically published from `%s` @ `%s`.\n\n' "$branch" "$sha"
+        fi
+        printf '## 更新\n\n'
+        emit_notes "$repo"
+        echo
+        install_alpha "$repo" "$commit" "$tag" "$version"
+        ;;
+      main)
+        printf '## 更新\n\n'
+        emit_notes "$repo"
+        echo
+        install_main "$repo" "$tag"
+        ;;
+      *)
+        die "unknown channel: $channel"
+        ;;
+    esac
+    ;;
+  *)
+    die "unknown command: $cmd"
+    ;;
+esac
