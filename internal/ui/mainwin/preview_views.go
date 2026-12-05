@@ -177,7 +177,7 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 		} else {
 			ui.Icon(c, entryIcon(pt.Plan.Entry)).Size(12, 12).TextColor(fg)
 		}
-		lbl := ui.Text(c, pt.Title()).FontSize(12).TextColor(fg).SingleLine().TruncateMiddle().Grow(1)
+		lbl := ui.Text(c, a.previewTabTitle(pt)).FontSize(12).TextColor(fg).SingleLine().TruncateMiddle().Grow(1)
 		if !pt.Pinned {
 			lbl.Italic()
 		}
@@ -540,7 +540,7 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, pt *PreviewTab) {
 				ui.Icon(c, entryIcon(ent)).Size(28, 28).TextColor(p.TextSecondary)
 			})
 		}
-		ui.Text(c, ent.Name).FontSize(15).FontWeight(500).TextColor(p.TextPrimary)
+		ui.Text(c, a.entryDisplayName(ent)).FontSize(15).FontWeight(500).TextColor(p.TextPrimary)
 		if ent.IsDir {
 			if pt.DirSummary != "" {
 				ui.Text(c, pt.DirSummary).FontSize(12.5).TextColor(p.TextSecondary)

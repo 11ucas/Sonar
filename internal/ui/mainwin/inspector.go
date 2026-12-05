@@ -90,7 +90,7 @@ func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
 
 			// 2. Title & Format/Resolution Subtitle
 			ui.Column(c).FillWidth().Gap(3).Children(func() {
-				ui.Text(c, ent.Name).FontSize(15).FontWeight(600).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
+				ui.Text(c, a.entryDisplayName(ent)).FontSize(15).FontWeight(600).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
 				sub := a.imageSubtitle(ent, asset)
 				ui.Text(c, sub).FontSize(12).TextColor(p.TextSecondary).SingleLine().TruncateMiddle()
 			})
@@ -180,7 +180,7 @@ func (a *App) viewNativeFileInspector(c *ui.Context, pt *PreviewTab) {
 					})
 				}
 				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-					ui.Text(c, ent.Name).FontSize(15).FontWeight(600).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
+					ui.Text(c, a.entryDisplayName(ent)).FontSize(15).FontWeight(600).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
 					var subParts []string
 					if ext := strings.ToUpper(strings.TrimPrefix(ent.Ext, ".")); ext != "" {
 						subParts = append(subParts, ext)

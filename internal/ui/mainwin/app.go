@@ -195,6 +195,7 @@ type App struct {
 
 	// Shared Preview counters & transient drag-drop state (split trees live per directory Tab)
 	thumbs          *ThumbCache
+	appNames        *appNameCache
 	nextPreviewID   uint64
 	wvClock         uint64
 	lastWindowWidth float32
@@ -358,6 +359,7 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		initialDir:     startDir,
 		settingsTab:    SettingsTabGeneral,
 		thumbs:         NewThumbCache(360, nil),
+		appNames:       newAppNameCache(defaultAppNameCacheCap, nil),
 		deferredInit:   deferLoad,
 	}
 	a.keymap = shortcut.NewKeymap(eng.Config.Shortcuts, eng.Config.GlobalShortcut)
@@ -501,6 +503,8 @@ func (a *App) SyncFromConfig() {
 			for _, tab := range a.tabs {
 				if tab.CategoryID != "" {
 					tab.CategoryLbl = a.categoryDisplayName(tab.CategoryID)
+				} else {
+					a.applyFilterAndSort(tab)
 				}
 			}
 			a.refreshAllPreviewLanguages()
@@ -789,6 +793,8 @@ func (a *App) SetLanguage(lang string) {
 	for _, tab := range a.tabs {
 		if tab.CategoryID != "" {
 			tab.CategoryLbl = a.categoryDisplayName(tab.CategoryID)
+		} else {
+			a.applyFilterAndSort(tab)
 		}
 	}
 	a.statusNote = a.t("note.lang_switched")
@@ -829,6 +835,17 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		}
 	})
 	a.thumbs.SetAppIconLoader(mygo.Shell.FileIcon)
+	if a.appNames != nil {
+		a.appNames.SetOnReady(func() {
+			if a.win != nil {
+				a.win.Update(func() {
+					if t := a.curTab(); t != nil && t.CategoryID == "" {
+						a.applyFilterAndSort(t)
+					}
+				})
+			}
+		})
+	}
 	if dw, err := index.NewDirWatcher(func(dirs []string) {
 		if a.win != nil {
 			a.win.Update(func() {
@@ -1080,6 +1097,9 @@ func (a *App) Close() {
 	}
 	a.thumbs.SetAppIconLoader(nil)
 	a.thumbs.SetOnReady(nil)
+	if a.appNames != nil {
+		a.appNames.Close()
+	}
 	a.destroyAllPreviewWebViews()
 	a.win = nil
 }
@@ -1753,7 +1773,7 @@ func (a *App) applyFilterAndSort(t *Tab) {
 		if !a.showHidden && e.IsHidden && q == "" {
 			continue
 		}
-		if q != "" && !strings.Contains(strings.ToLower(e.Name), q) {
+		if q != "" && !a.entryMatchesFilter(e, q) {
 			continue
 		}
 		out = append(out, e)

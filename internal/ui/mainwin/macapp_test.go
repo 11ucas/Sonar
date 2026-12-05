@@ -154,14 +154,14 @@ func TestMacAppIconRenderingLaunchAndContextMenu(t *testing.T) {
 		t.Fatalf("expected Grid View to load 128px icon for Sample.app")
 	}
 
-	// Switch back to List View and verify double-clicking Sample.app launches it instead of navigating inside.
+	// Switch back to List View and verify double-clicking Sample (Sample.app) launches it instead of navigating inside.
 	app.SetViewMode(ViewList)
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
 
-	rect, ok := tt.Find("Sample.app")
+	rect, ok := tt.Find("Sample")
 	if !ok {
-		t.Fatalf("could not find Sample.app row")
+		t.Fatalf("could not find Sample row for Sample.app")
 	}
 	cx, cy := rect.X+rect.W/2, rect.Y+rect.H/2
 	tt.ClickAt(cx, cy)
@@ -174,9 +174,9 @@ func TestMacAppIconRenderingLaunchAndContextMenu(t *testing.T) {
 		t.Fatalf("expected double-clicking Sample.app to stay in %q, got %q", rootDir, app.curTab().Dir)
 	}
 
-	// 3. Right-click context menu on Sample.app (zh-CN) includes 「打开应用内容」 and opens package contents.
-	if err := tt.RightClick("Sample.app"); err != nil {
-		t.Fatalf("right-click Sample.app: %v", err)
+	// 3. Right-click context menu on Sample (zh-CN) includes 「打开应用内容」 and opens package contents.
+	if err := tt.RightClick("Sample"); err != nil {
+		t.Fatalf("right-click Sample: %v", err)
 	}
 	tt.Frame()
 	tt.Advance(220 * time.Millisecond)
@@ -236,13 +236,13 @@ func TestMacAppTreeModeEnglishMenuAndNonMacPlatform(t *testing.T) {
 		return nil
 	}
 
-	// 1. In Tree View, single-clicking Sample.app selects it without expanding Contents inline.
+	// 1. In Tree View, single-clicking Sample selects it without expanding Contents inline.
 	app.SetViewMode(ViewTree)
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
 
-	if err := tt.Click("Sample.app"); err != nil {
-		t.Fatalf("click Sample.app in Tree View: %v", err)
+	if err := tt.Click("Sample"); err != nil {
+		t.Fatalf("click Sample in Tree View: %v", err)
 	}
 	tt.Frame()
 	if tt.HasText("Contents") {
@@ -260,8 +260,8 @@ func TestMacAppTreeModeEnglishMenuAndNonMacPlatform(t *testing.T) {
 	}
 
 	// 2. English context menu shows "Show Package Contents" even in Tree View.
-	if err := tt.RightClick("Sample.app"); err != nil {
-		t.Fatalf("right-click Sample.app in Tree View: %v", err)
+	if err := tt.RightClick("Sample"); err != nil {
+		t.Fatalf("right-click Sample in Tree View: %v", err)
 	}
 	tt.Frame()
 	tt.Advance(220 * time.Millisecond)
@@ -367,6 +367,11 @@ func TestWindowsExeAndLnkIconsAndLaunch(t *testing.T) {
 	}
 	mu.Unlock()
 
+	// Windows hides .lnk suffix while keeping .exe visible.
+	if !tt.HasText("Code") {
+		t.Fatalf("expected Code.lnk to display as 'Code'")
+	}
+
 	// Double-click Sonar.exe launches via OpenPath.
 	rect, ok := tt.Find("Sonar.exe")
 	if !ok {
@@ -452,10 +457,10 @@ func TestLinuxDesktopEntryIconsAndLaunch(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// Double-click sonar.desktop launches via LaunchApp (not plain text OpenPath).
-	rect, ok := tt.Find("sonar.desktop")
+	// Double-click Sonar (sonar.desktop) launches via LaunchApp (not plain text OpenPath).
+	rect, ok := tt.Find("Sonar")
 	if !ok {
-		t.Fatalf("could not find sonar.desktop")
+		t.Fatalf("could not find Sonar row for sonar.desktop")
 	}
 	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
 	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)

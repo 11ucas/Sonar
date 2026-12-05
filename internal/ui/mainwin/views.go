@@ -990,15 +990,16 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 						ic := entryIcon(ent)
 						ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
 					}
+					dispName := a.entryDisplayName(ent)
 					if t.CategoryID != "" {
 						ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-							ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
+							ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
 							if parentDisp := a.compactParentPath(ent.HostID, ent.Path); parentDisp != "" {
 								ui.Text(c, parentDisp).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
 							}
 						})
 					} else {
-						ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+						ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
 					}
 
 					tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
@@ -1154,7 +1155,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 					ui.Icon(c, ic).Size(15, 15).TextColor(icCol)
 				}
 
-				ui.Text(c, ent.Name).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+				ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
 
 				if tr.IsLoading {
 					a.skeletonBar(c, 99).Size(28, 10)
@@ -1302,7 +1303,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 				nameCol = p.BgCanvas
 			}
 			lblWrap.Children(func() {
-				ui.Text(c, ent.Name).FontSize(12).FontWeight(500).TextColor(nameCol).SingleLine().TruncateMiddle().TextAlign(ui.Center)
+				ui.Text(c, a.entryDisplayName(ent)).FontSize(12).FontWeight(500).TextColor(nameCol).SingleLine().TruncateMiddle().TextAlign(ui.Center)
 			})
 		})
 		card.PopoverMenu(func(m *ui.Menu) {

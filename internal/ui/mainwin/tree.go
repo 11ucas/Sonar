@@ -231,32 +231,64 @@ func (a *App) applyAutoViewMode(t *Tab) {
 }
 
 func (a *App) sortEntries(out []provider.Entry) {
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].IsDir != out[j].IsDir {
-			return out[i].IsDir
+	if len(out) <= 1 {
+		return
+	}
+	type sortItem struct {
+		entry     provider.Entry
+		dispLower string
+		rawLower  string
+	}
+	items := make([]sortItem, len(out))
+	for i, e := range out {
+		rawLower := strings.ToLower(e.Name)
+		disp := a.entryDisplayName(e)
+		dispLower := rawLower
+		if disp != e.Name {
+			dispLower = strings.ToLower(disp)
+		}
+		items[i] = sortItem{
+			entry:     e,
+			dispLower: dispLower,
+			rawLower:  rawLower,
+		}
+	}
+
+	compareName := func(x, y sortItem) bool {
+		if x.dispLower != y.dispLower {
+			return x.dispLower < y.dispLower
+		}
+		return x.rawLower < y.rawLower
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].entry.IsDir != items[j].entry.IsDir {
+			return items[i].entry.IsDir
 		}
 		var less bool
 		switch a.sortField {
 		case SortSize:
-			if out[i].Size != out[j].Size {
-				less = out[i].Size < out[j].Size
+			if items[i].entry.Size != items[j].entry.Size {
+				less = items[i].entry.Size < items[j].entry.Size
 			} else {
-				less = strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+				less = compareName(items[i], items[j])
 			}
 		case SortModified:
-			if !out[i].ModTime.Equal(out[j].ModTime) {
-				less = out[i].ModTime.Before(out[j].ModTime)
+			if !items[i].entry.ModTime.Equal(items[j].entry.ModTime) {
+				less = items[i].entry.ModTime.Before(items[j].entry.ModTime)
 			} else {
-				less = strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+				less = compareName(items[i], items[j])
 			}
 		default:
-			less = strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+			less = compareName(items[i], items[j])
 		}
 		if a.sortDesc {
 			return !less
 		}
 		return less
 	})
+	for i := range items {
+		out[i] = items[i].entry
+	}
 }
 
 // rebuildTreeRows flattens the tab's loaded/expanded directory tree into t.TreeRows,
@@ -301,7 +333,7 @@ func (a *App) rebuildTreeRows(t *Tab) {
 
 		for _, e := range items {
 			cleanP := cleanPathForHost(t.HostID, e.Path)
-			nameMatch := q == "" || strings.Contains(strings.ToLower(e.Name), q)
+			nameMatch := a.entryMatchesFilter(e, q)
 
 			if !e.IsDir {
 				if nameMatch {
