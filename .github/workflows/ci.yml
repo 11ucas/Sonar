@@ -4,7 +4,9 @@ on:
   # Push starts CI. The pull request is opened by this repo's own token, and
   # that event does not run workflows, so a pull_request trigger would sit at
   # "action required" without testing anything. release/next is pushed by that
-  # token too; release-pr.sh starts this workflow with workflow_dispatch.
+  # token too; release-pr.sh starts this workflow with workflow_dispatch and
+  # copies the job results onto the commit. A dispatched run by itself does
+  # not satisfy main's required checks.
   workflow_dispatch:
   push:
     branches:

@@ -79,6 +79,66 @@ fi
 rm -f "$BODY_FILE"
 
 # The push above uses GITHUB_TOKEN, which does not start push workflows.
-# main requires these CI checks before the release pull request can merge.
-# This token needs actions:write, granted in release-pr.yml.
+# A workflow_dispatch run executes on this commit, but its jobs do not count
+# toward main's required checks. Copy each required result onto the commit as
+# a status. The ruleset reads those statuses. actions:write and statuses:write
+# are granted in release-pr.yml.
+SHA="$(git -C "$WORKDIR" rev-parse HEAD)"
 gh workflow run ci.yml --repo "$REPO" --ref release/next
+
+run_id=""
+for _ in $(seq 1 30); do
+  run_id="$(gh run list --repo "$REPO" --workflow ci.yml --branch release/next --commit "$SHA" --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+  [[ -n "$run_id" ]] && break
+  sleep 5
+done
+if [[ -z "$run_id" ]]; then
+  echo "CI run for $SHA did not start." >&2
+  exit 1
+fi
+
+for context in test-and-build connectivity macos-native-tags; do
+  gh api --method POST "repos/$REPO/statuses/$SHA" \
+    -f state=pending \
+    -f context="$context" \
+    -f description="CI running" >/dev/null
+done
+
+gh run watch "$run_id" --repo "$REPO" --exit-status || true
+
+failed=0
+seen=" "
+while IFS=$'\t' read -r name conclusion url; do
+  case "$name" in
+    test-and-build|connectivity|macos-native-tags) ;;
+    *) continue ;;
+  esac
+  seen+="$name "
+  state=failure
+  description="CI failed"
+  if [[ "$conclusion" == "success" ]]; then
+    state=success
+    description="CI passed"
+  else
+    failed=1
+  fi
+  gh api --method POST "repos/$REPO/statuses/$SHA" \
+    -f state="$state" \
+    -f context="$name" \
+    -f description="$description" \
+    -f target_url="$url" >/dev/null
+done < <(gh run view "$run_id" --repo "$REPO" --json jobs --jq '.jobs[] | [.name, (.conclusion // "pending"), .url] | @tsv')
+
+for context in test-and-build connectivity macos-native-tags; do
+  if [[ "$seen" != *" $context "* ]]; then
+    echo "Missing CI job $context" >&2
+    gh api --method POST "repos/$REPO/statuses/$SHA" \
+      -f state=failure \
+      -f context="$context" \
+      -f description="CI did not report this check" >/dev/null
+    failed=1
+  fi
+done
+if [[ "$failed" -ne 0 ]]; then
+  exit 1
+fi
