@@ -2,20 +2,74 @@ package mainwin
 
 import (
 	"context"
-	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/provider"
+	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
 
 func (a *App) openAddHostModal() {
+	a.resetHostModal("daemon", false, "")
+}
+
+func (a *App) openAddHostModalFromSettings() {
+	a.resetHostModal("daemon", true, "")
+}
+
+func (a *App) openEditHostModal(hostID provider.HostID) {
+	state, err := a.eng.GetHostEditState(context.Background(), hostID)
+	if err != nil {
+		a.statusNote = err.Error()
+		return
+	}
+	a.resetHostModal(state.Device.Kind, true, hostID)
+	a.addHostMode = "edit"
+	a.addHostKind = state.Device.Kind
+	a.addHostEditID = hostID
+	a.addHostName = state.Device.Name
+
+	switch state.Device.Kind {
+	case "daemon":
+		if state.Daemon != nil {
+			a.addHostName = state.Daemon.Name
+			a.addHostEndpoint = state.Daemon.Endpoint
+		}
+	case "ssh":
+		if state.SSH != nil {
+			a.addHostName = state.SSH.Name
+			a.addHostEndpoint = state.SSH.Addr
+			a.addHostSSHUser = state.SSH.User
+			a.addHostSSHKey = state.SSH.KeyPath
+			a.addHostSSHPass = ""
+			a.addHostSSHRoot = state.SSH.RootDir
+			a.addHostSSHHasPassword = state.HasSSHPassword
+		}
+	case "s3":
+		if state.S3 != nil {
+			a.s3Config = *state.S3
+			a.addHostName = state.S3.Name
+			a.addHostS3HasCredentials = state.HasS3Credentials
+			a.s3Preset = inferS3Preset(*state.S3)
+		}
+	default:
+		a.statusNote = "unsupported host kind: " + state.Device.Kind
+		return
+	}
 	a.addHostOpen = true
-	a.addHostKind = "daemon"
+}
+
+func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.HostID) {
+	a.addHostOpen = true
+	a.addHostMode = "add"
+	a.addHostFromSettings = fromSettings
+	a.addHostEditID = editID
+	a.addHostKind = kind
 	a.addHostName = ""
 	a.addHostEndpoint = ""
 	a.addHostCode = ""
@@ -23,6 +77,9 @@ func (a *App) openAddHostModal() {
 	a.addHostSSHKey = "~/.ssh/id_ed25519"
 	a.addHostSSHPass = ""
 	a.addHostSSHRoot = ""
+	a.addHostSSHHasPassword = false
+	a.addHostSSHClearPass = false
+	a.addHostS3HasCredentials = false
 	a.addHostErr = ""
 	a.addHostBusy = false
 	a.s3Config = s3prov.Config{Region: "us-east-1", ConditionalWrites: true}
@@ -30,11 +87,33 @@ func (a *App) openAddHostModal() {
 	a.s3Preset = "aws"
 }
 
+func (a *App) closeHostModal() {
+	a.addHostOpen = false
+	a.addHostBusy = false
+	a.addHostCode = ""
+	a.addHostSSHPass = ""
+	a.addHostSSHClearPass = false
+	a.s3Credentials = s3prov.Credentials{}
+}
+
+func (a *App) completeHostAdd(hostID provider.HostID, homeDir string) {
+	fromSettings := a.addHostFromSettings
+	a.closeHostModal()
+	a.refreshSettingsDevices()
+	if !fromSettings {
+		a.SelectDevice(hostID, homeDir)
+	}
+}
+
 func (a *App) submitAddHost() {
 	if a.addHostBusy {
 		return
 	}
 	a.addHostErr = ""
+	if a.addHostMode == "edit" {
+		a.submitEditHost()
+		return
+	}
 	if a.addHostKind == "s3" {
 		a.submitS3Host()
 		return
@@ -65,9 +144,8 @@ func (a *App) submitAddHost() {
 					a.addHostErr = err.Error()
 					return
 				}
-				a.addHostOpen = false
 				a.statusNote = a.tf("note.paired_host", dp.DisplayName(), dp.HostID())
-				a.SelectDevice(dp.HostID(), dp.HomeDir())
+				a.completeHostAdd(dp.HostID(), dp.HomeDir())
 			}
 			if a.win != nil {
 				a.win.Update(finish)
@@ -101,9 +179,112 @@ func (a *App) submitAddHost() {
 				a.addHostErr = err.Error()
 				return
 			}
-			a.addHostOpen = false
 			a.statusNote = a.tf("note.connected_ssh", sp.DisplayName())
-			a.SelectDevice(sp.HostID(), sp.HomeDir())
+			a.completeHostAdd(sp.HostID(), sp.HomeDir())
+		}
+		if a.win != nil {
+			a.win.Update(finish)
+		} else {
+			finish()
+		}
+	}()
+}
+
+func (a *App) submitEditHost() {
+	name := strings.TrimSpace(a.addHostName)
+	var run func(context.Context) (string, error)
+	switch a.addHostKind {
+	case "daemon":
+		endpoint := strings.TrimSpace(a.addHostEndpoint)
+		if endpoint == "" {
+			a.addHostErr = a.t("remote.err_endpoint")
+			return
+		}
+		if name == "" {
+			name = endpoint
+		}
+		run = func(ctx context.Context) (string, error) {
+			updated, err := a.eng.UpdateDaemonHost(ctx, a.addHostEditID, name, endpoint)
+			if err != nil {
+				return "", err
+			}
+			return updated.DisplayName(), nil
+		}
+	case "ssh":
+		endpoint := strings.TrimSpace(a.addHostEndpoint)
+		user := strings.TrimSpace(a.addHostSSHUser)
+		if endpoint == "" {
+			a.addHostErr = a.t("remote.err_endpoint")
+			return
+		}
+		if user == "" {
+			a.addHostErr = a.t("remote.err_ssh_user")
+			return
+		}
+		password := engine.SecretKeep
+		if a.addHostSSHClearPass {
+			password = engine.SecretClear
+		} else if a.addHostSSHPass != "" {
+			password = engine.SecretReplace
+		}
+		cfg := sshprov.Config{
+			Name:     name,
+			Addr:     endpoint,
+			User:     user,
+			KeyPath:  strings.TrimSpace(a.addHostSSHKey),
+			Password: a.addHostSSHPass,
+			RootDir:  strings.TrimSpace(a.addHostSSHRoot),
+		}
+		run = func(ctx context.Context) (string, error) {
+			updated, err := a.eng.UpdateSSHHost(ctx, a.addHostEditID, cfg, password)
+			if err != nil {
+				return "", err
+			}
+			return updated.DisplayName(), nil
+		}
+	case "s3":
+		cfg, ok := a.prepareS3Config()
+		if !ok {
+			return
+		}
+		var creds *s3prov.Credentials
+		if cfg.Manual && (a.s3Credentials.AccessKey != "" || a.s3Credentials.SecretKey != "" || a.s3Credentials.SessionToken != "") {
+			if a.s3Credentials.AccessKey == "" || a.s3Credentials.SecretKey == "" {
+				a.addHostErr = a.t("remote.err_s3_credentials")
+				return
+			}
+			value := a.s3Credentials
+			creds = &value
+		}
+		run = func(ctx context.Context) (string, error) {
+			updated, err := a.eng.UpdateS3Host(ctx, a.addHostEditID, cfg, creds)
+			if err != nil {
+				return "", err
+			}
+			return updated.DisplayName(), nil
+		}
+	default:
+		a.addHostErr = "unsupported host kind"
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	a.addHostBusy = true
+	go func() {
+		defer cancel()
+		hostName, err := run(ctx)
+		finish := func() {
+			a.addHostBusy = false
+			if err != nil {
+				a.addHostErr = err.Error()
+				return
+			}
+			if hostName == "" {
+				hostName = name
+			}
+			a.closeHostModal()
+			a.refreshSettingsDevices()
+			a.statusNote = a.tf("note.host_updated", hostName)
 		}
 		if a.win != nil {
 			a.win.Update(finish)
@@ -137,36 +318,40 @@ func (a *App) removeRemoteHost(hostID provider.HostID, name string) {
 		a.statusNote = a.tf("note.remove_host_failed", err.Error())
 		return
 	}
-	if a.curTab().HostID == hostID {
-		a.deviceMenuOpen = false
-		a.navigateTo(a.curTab(), provider.LocalHostID, a.homeDir, "")
-	}
 	a.statusNote = a.tf("note.removed_host", name)
 }
 
 func (a *App) viewAddHostModal(c *ui.Context) {
 	p := a.palette
+	titleKey := "remote.title"
+	if a.addHostMode == "edit" {
+		titleKey = "remote.edit_title"
+	}
 
 	ui.Column(c).Width(520).Background(p.BgElevated).Children(func() {
 		// Header
 		ui.Row(c).FillWidth().Padding(14, 18).AlignItems(ui.Center).Gap(10).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			ui.Icon(c, theme.IconDevice).Size(16, 16).TextColor(p.IconCyan)
-			ui.Text(c, a.t("remote.title")).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
+			ui.Text(c, a.t(titleKey)).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
 			ui.Spacer(c)
-			ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-				if a.segBtn(c, "add-host-kind", "daemon", a.t("remote.daemon"), a.addHostKind == "daemon").Clicked() && !a.addHostBusy {
-					a.addHostKind = "daemon"
-					a.addHostErr = ""
-				}
-				if a.segBtn(c, "add-host-kind", "s3", "S3", a.addHostKind == "s3").Clicked() && !a.addHostBusy {
-					a.addHostKind, a.addHostErr = "s3", ""
-				}
-				if a.segBtn(c, "add-host-kind", "ssh", a.t("remote.ssh"), a.addHostKind == "ssh").Clicked() && !a.addHostBusy {
-					a.addHostKind = "ssh"
-					a.addHostErr = ""
-				}
-			})
+			if a.addHostMode == "edit" {
+				a.viewDeviceKindBadge(c, a.addHostKind)
+			} else {
+				ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
+					if a.segBtn(c, "add-host-kind", "daemon", a.t("remote.daemon"), a.addHostKind == "daemon").Clicked() && !a.addHostBusy {
+						a.addHostKind = "daemon"
+						a.addHostErr = ""
+					}
+					if a.segBtn(c, "add-host-kind", "s3", "S3", a.addHostKind == "s3").Clicked() && !a.addHostBusy {
+						a.addHostKind, a.addHostErr = "s3", ""
+					}
+					if a.segBtn(c, "add-host-kind", "ssh", a.t("remote.ssh"), a.addHostKind == "ssh").Clicked() && !a.addHostBusy {
+						a.addHostKind = "ssh"
+						a.addHostErr = ""
+					}
+				})
+			}
 		})
 
 		// Body
@@ -174,9 +359,15 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 			a.formFieldRow(c, a.t("remote.display_name"), &a.addHostName, a.t("remote.display_name_ph"))
 			if a.addHostKind == "daemon" {
 				a.formFieldRow(c, a.t("remote.endpoint"), &a.addHostEndpoint, a.t("remote.endpoint_ph"))
-				a.formFieldRow(c, a.t("remote.pairing_code"), &a.addHostCode, a.t("remote.pairing_code_ph"))
+				if a.addHostMode != "edit" {
+					a.formFieldRow(c, a.t("remote.pairing_code"), &a.addHostCode, a.t("remote.pairing_code_ph"))
+				}
 				ui.Box(c).FillWidth().Padding(8, 10).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-					ui.Text(c, a.t("remote.daemon_hint")).
+					hintKey := "remote.daemon_hint"
+					if a.addHostMode == "edit" {
+						hintKey = "remote.daemon_edit_hint"
+					}
+					ui.Text(c, a.t(hintKey)).
 						FontSize(11).TextColor(p.TextMuted)
 				})
 			} else if a.addHostKind == "s3" {
@@ -185,7 +376,19 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 				a.formFieldRow(c, a.t("remote.host_port"), &a.addHostEndpoint, a.t("remote.host_port_ph"))
 				a.formFieldRow(c, a.t("remote.username"), &a.addHostSSHUser, a.t("remote.username_ph"))
 				a.formFieldRow(c, a.t("remote.private_key"), &a.addHostSSHKey, a.t("remote.private_key_ph"))
-				a.formFieldRow(c, a.t("remote.password"), &a.addHostSSHPass, a.t("remote.password_ph"))
+				passwordPlaceholder := a.t("remote.password_ph")
+				if a.addHostMode == "edit" && a.addHostSSHHasPassword {
+					passwordPlaceholder = a.t("remote.password_saved")
+				}
+				a.formFieldRow(c, a.t("remote.password"), &a.addHostSSHPass, passwordPlaceholder)
+				if a.addHostMode == "edit" && a.addHostSSHHasPassword {
+					if next, changed := a.viewSwitch(c, "switch:ssh-clear-pass", a.t("remote.clear_password"), a.addHostSSHClearPass); changed {
+						a.addHostSSHClearPass = next
+						if next {
+							a.addHostSSHPass = ""
+						}
+					}
+				}
 				a.formFieldRow(c, a.t("remote.root_path"), &a.addHostSSHRoot, a.t("remote.root_path_ph"))
 			}
 
@@ -205,15 +408,24 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 				ui.Text(c, a.t("dialog.cancel")).FontSize(12.5).TextColor(p.TextSecondary)
 			})
 			if cancelBtn.Clicked() && !a.addHostBusy {
-				a.s3Credentials = s3prov.Credentials{}
-				a.addHostOpen = false
+				a.closeHostModal()
 			}
 			ctaLabel := a.t("remote.pair_connect")
-			if a.addHostKind != "daemon" {
+			switch a.addHostKind {
+			case "ssh":
 				ctaLabel = a.t("remote.connect_ssh")
+			case "s3":
+				ctaLabel = a.t("remote.connect_s3")
+			}
+			if a.addHostMode == "edit" {
+				ctaLabel = a.t("remote.save_changes")
 			}
 			if a.addHostBusy {
-				ctaLabel = a.t("remote.connecting")
+				if a.addHostMode == "edit" {
+					ctaLabel = a.t("remote.saving")
+				} else {
+					ctaLabel = a.t("remote.connecting")
+				}
 			}
 			okBtn := ui.Box(c).Padding(6, 14).Radius(6).Background(p.TextPrimary).Cursor(ui.CursorPointer).Children(func() {
 				ui.Text(c, ctaLabel).FontSize(12.5).FontWeight(500).TextColor(p.BgCanvas)
@@ -229,32 +441,19 @@ func (a *App) formFieldRow(c *ui.Context, label string, val *string, placeholder
 	p := a.palette
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 		ui.Text(c, label).FontSize(12.5).TextColor(p.TextSecondary).Width(104)
-		ui.Row(c).Grow(1).Height(32).PaddingX(10).AlignItems(ui.Center).
-			Background(p.BgInput).Border(1, p.BorderDefault).Radius(6).Children(func() {
-			ui.TextInput(c, val).Grow(1).
-				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
-				Placeholder(placeholder)
+		field := ui.Row(c).Grow(1).Height(32).PaddingX(10).AlignItems(ui.Center).
+			Background(p.BgInput).Border(1, p.BorderDefault).Radius(6)
+		field.Children(func() {
+			a.styledTextInput(c, val).Placeholder(placeholder)
 		})
+		a.highlightFocusedInputFrame(field)
 	})
 }
 
 func (a *App) submitS3Host() {
-	cfg := a.s3Config
-	cfg.Name = strings.TrimSpace(a.addHostName)
-	cfg.Bucket = strings.TrimSpace(cfg.Bucket)
-	cfg.Region = strings.TrimSpace(cfg.Region)
-	cfg.Profile = strings.TrimSpace(cfg.Profile)
-	cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
-	if a.s3Preset != "aws" && cfg.Endpoint == "" {
-		a.addHostErr = a.t("remote.err_endpoint")
+	cfg, ok := a.prepareS3Config()
+	if !ok {
 		return
-	}
-	if a.s3Preset == "r2" {
-		endpoint, err := url.Parse(cfg.Endpoint)
-		if err != nil || endpoint.Scheme != "https" || !strings.HasSuffix(strings.ToLower(endpoint.Hostname()), ".r2.cloudflarestorage.com") {
-			a.addHostErr = a.t("s3.r2_endpoint")
-			return
-		}
 	}
 	creds := a.s3Credentials
 	a.addHostBusy = true
@@ -268,12 +467,10 @@ func (a *App) submitS3Host() {
 				a.addHostErr = err.Error()
 				return
 			}
-			a.s3Credentials = s3prov.Credentials{}
-			a.addHostOpen = false
-			a.SelectDevice(p.HostID(), p.HomeDir())
 			if session {
 				a.statusNote = a.t("s3.session_only")
 			}
+			a.completeHostAdd(p.HostID(), p.HomeDir())
 		}
 		if a.win != nil {
 			a.win.Update(finish)
@@ -281,6 +478,38 @@ func (a *App) submitS3Host() {
 			finish()
 		}
 	}()
+}
+
+func (a *App) prepareS3Config() (s3prov.Config, bool) {
+	cfg := a.s3Config
+	cfg.Name = strings.TrimSpace(a.addHostName)
+	cfg.Bucket = strings.TrimSpace(cfg.Bucket)
+	cfg.Region = strings.TrimSpace(cfg.Region)
+	cfg.Profile = strings.TrimSpace(cfg.Profile)
+	cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
+	if a.s3Preset != "aws" && cfg.Endpoint == "" {
+		a.addHostErr = a.t("remote.err_endpoint")
+		return cfg, false
+	}
+	if a.s3Preset == "r2" {
+		endpoint, err := url.Parse(cfg.Endpoint)
+		if err != nil || endpoint.Scheme != "https" || !strings.HasSuffix(strings.ToLower(endpoint.Hostname()), ".r2.cloudflarestorage.com") {
+			a.addHostErr = a.t("s3.r2_endpoint")
+			return cfg, false
+		}
+	}
+	return cfg, true
+}
+
+func inferS3Preset(cfg s3prov.Config) string {
+	endpoint := strings.ToLower(strings.TrimSpace(cfg.Endpoint))
+	if strings.Contains(endpoint, ".r2.cloudflarestorage.com") {
+		return "r2"
+	}
+	if endpoint != "" {
+		return "custom"
+	}
+	return "aws"
 }
 
 func (a *App) viewS3ConnectionFields(c *ui.Context) {
@@ -321,9 +550,17 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 		}
 	})
 	if cfg.Manual {
-		a.formFieldRow(c, "Access Key", &a.s3Credentials.AccessKey, "")
-		a.s3SecretField(c, "Secret Key", &a.s3Credentials.SecretKey)
-		a.s3SecretField(c, "Session Token", &a.s3Credentials.SessionToken)
+		accessPlaceholder := ""
+		secretPlaceholder := ""
+		tokenPlaceholder := ""
+		if a.addHostMode == "edit" && a.addHostS3HasCredentials {
+			accessPlaceholder = a.t("remote.keep_credentials")
+			secretPlaceholder = a.t("remote.keep_credentials")
+			tokenPlaceholder = a.t("remote.keep_credentials")
+		}
+		a.formFieldRow(c, "Access Key", &a.s3Credentials.AccessKey, accessPlaceholder)
+		a.s3SecretField(c, "Secret Key", &a.s3Credentials.SecretKey, secretPlaceholder)
+		a.s3SecretField(c, "Session Token", &a.s3Credentials.SessionToken, tokenPlaceholder)
 	} else {
 		a.formFieldRow(c, "AWS Profile", &cfg.Profile, "default")
 	}
@@ -335,9 +572,15 @@ func (a *App) s3Toggle(c *ui.Context, id, label string, value *bool) {
 	}
 }
 
-func (a *App) s3SecretField(c *ui.Context, label string, value *string) {
+func (a *App) s3SecretField(c *ui.Context, label string, value *string, placeholder string) {
+	p := a.palette
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-		ui.Text(c, label).Width(104).FontSize(12.5).TextColor(a.palette.TextSecondary)
-		ui.TextInput(c, value).Password().Grow(1).Height(32).Background(a.palette.BgInput)
+		ui.Text(c, label).Width(104).FontSize(12.5).TextColor(p.TextSecondary)
+		field := ui.Row(c).Grow(1).Height(32).PaddingX(10).AlignItems(ui.Center).
+			Background(p.BgInput).Border(1, p.BorderDefault).Radius(6)
+		field.Children(func() {
+			a.styledTextInput(c, value).Password().Placeholder(placeholder)
+		})
+		a.highlightFocusedInputFrame(field)
 	})
 }

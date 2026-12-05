@@ -16,6 +16,14 @@
 - 架构设计：[docs/architecture.md](docs/architecture.md)
 - UI 设计规范与概念图：[docs/ui-design.md](docs/ui-design.md)
 
+## 设备管理
+
+打开 **设置 → 设备** 可集中管理本机、已持久化的远程 Daemon、SSH 与 S3 主机，以及仅当前会话有效的 S3 连接。设备页只负责管理，不负责切换；切换设备仍从左上角设备选择器完成。本机行只读，远程行会显示在线状态、类型、位置以及离线、缺少凭据或仅会话状态。
+
+添加与编辑共用同一个弹窗。编辑时会锁定主机类型：Daemon 仅可修改名称与地址，但继续使用原证书指纹验证，连接另一台 Daemon 需移除后重新配对；SSH 可修改连接与 Root 信息，已保存密码不会回显，留空保持并可显式清除；S3 可修改 Bucket、Prefix、区域、端点、认证方式与写入选项，手动凭据留空保持，填写则整体替换。名称修改可离线保存；地址、Root、Bucket、认证方式或凭据发生变化时会先验证连接。
+
+删除前会显示原生破坏性确认。确认后会清除该主机的离线索引快照与已保存凭据，所有位于该主机的窗口和标签页会回到本机目录；设置页保持打开。此操作不可撤销。
+
 ## S3 兼容对象存储
 
 从设备菜单打开「添加远程主机」，选择「S3」以及 AWS S3、Cloudflare R2 或自定义端点。每个连接指向一个已知桶，可限定起始前缀，也可选用只读模式。AWS 可使用本地 Profile。手动凭据含可选的 Session Token，由系统凭据库保存。如果凭据库不可用，连接仅在当前会话中有效。
@@ -79,6 +87,29 @@ curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/i
 ```bash
 xattr -cr /Applications/Sonar.app
 ```
+
+> 公开 Release 目前仍是 ad-hoc 签名，macOS 无法用它长期识别同一个应用，因此隐私权限可能在更新或重新构建后丢失。需要稳定保留权限时，请使用下面的本机构建流程。
+
+#### 本机构建：固定签名与完全磁盘访问权限
+
+从源码构建前，先为当前 macOS 登录账号创建一次固定的本机代码签名身份。证书与私钥只保存在登录钥匙串中，不会进入仓库；后续重构建必须继续使用同一身份：
+
+```bash
+./packaging/macos/setup-local-signing.sh
+./packaging/macos/build-app.sh arm64 0.3.0
+```
+
+将 `dist/macos-arm64/Sonar.app` 放入 `Applications` 后启动。Sonar 会在首帧渲染完成后检查「完全磁盘访问权限」，在授权前暂停自动全量索引；点击引导中的 **Open System Settings**，在「隐私与安全性 → 完全磁盘访问权限」中加入 Sonar 后，索引会自动开始。选择 **Later** 仍可浏览文件，但自动索引保持暂停，之后可从 **设置 → General** 的权限卡片重新打开引导。
+
+本机签名构建会禁用应用内自动更新，避免公开的 ad-hoc 包覆盖稳定签名身份。需要升级时，用同一证书重新执行构建并手动替换应用。构建脚本支持 `SONAR_CODESIGN_IDENTITY` 指定其他稳定身份；只有明确接受权限不稳定的临时构建才应设置 `SONAR_ALLOW_ADHOC=1`。
+
+如果安装过旧的 ad-hoc 版本并已产生混乱的权限记录，先退出 Sonar，再重置一次该 Bundle ID 的 TCC 记录：
+
+```bash
+tccutil reset All com.11ucas.sonar
+```
+
+随后用同一本机身份重新构建、替换 `Applications/Sonar.app` 并启动，只需授予一次完全磁盘访问权限。之后连续退出重启，或用同一证书重新构建替换应用，都不应再次出现文件夹权限弹窗。重新生成或更换证书会改变应用身份，届时需要重新授权。
 
 ### Linux
 

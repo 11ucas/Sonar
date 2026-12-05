@@ -43,92 +43,100 @@ func (a *App) viewSidebar(c *ui.Context) {
 			ui.Column(c).FillWidth().Padding(2, 8, 16, 8).Gap(2).Children(func() {
 				// FAVORITES (also drag-and-drop move/transfer targets; drop local folders onto header to pin!)
 				favHeader := a.sidebarSectionLabel(c.Key("sidebar:fav-header"), a.t("sidebar.favorites"))
-				if payload, over := ui.DragOver[DragPayload](favHeader); over && len(a.payloadLocalDirs(payload)) > 0 {
+				isLocalHost := t.HostID == provider.LocalHostID
+				if payload, over := ui.DragOver[DragPayload](favHeader); isLocalHost && over && len(a.payloadLocalDirs(payload)) > 0 {
 					favHeader.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 				}
-				if payload, ok := ui.Drop[DragPayload](favHeader); ok {
+				if payload, ok := ui.Drop[DragPayload](favHeader); isLocalHost && ok {
 					for _, dir := range a.payloadLocalDirs(payload) {
 						a.addFavorite(dir)
 					}
 				}
-				favHeader.PopoverMenu(func(m *ui.Menu) {
-					if m.Item(a.t("menu.reset_favorites")).Chosen() {
-						a.resetDefaultFavorites()
-					}
-				}, a.contextMenuOptions())
-
-				cleanCurDir := filepath.Clean(t.Dir)
-				for idx, fav := range a.favorites {
-					favIdx := idx
-					favItem := fav
-					active := t.HostID == provider.LocalHostID && t.CategoryID == "" && cleanCurDir == favItem.Path
-					row := a.sidebarRow(c.Key("sidebar:fav:"+favItem.Path), favItem.Icon, favoriteIconColorForKind(p, favItem.Kind), a.favoriteDisplayLabel(favItem), 0, false, active, ui.Color{})
-					if _, over := ui.DragOver[DragPayload](row); over {
-						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-					}
-					if payload, ok := ui.Drop[DragPayload](row); ok {
-						a.handleDropToDir(payload, provider.LocalHostID, favItem.Path)
-					}
-					row.PopoverMenu(func(m *ui.Menu) {
-						a.buildFavoriteContextMenu(m, favItem, favIdx, len(a.favorites))
-					}, a.contextMenuOptions())
-					if row.Clicked() {
-						a.navigateTo(t, provider.LocalHostID, favItem.Path, "")
-					}
-				}
-				if a.favoritesLoading {
-					a.viewSidebarFavoritesSkeleton(c)
-				} else if len(a.favorites) == 0 {
-					ui.Row(c.Key("sidebar:fav-empty")).FillWidth().Padding(4, 8).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, a.t("sidebar.favorites_empty")).FontSize(12).TextColor(p.TextMuted).Grow(1)
-						resetBtn := ui.Box(c.Key("sidebar:fav-reset")).Padding(2, 6).Radius(5).Cursor(ui.CursorPointer)
-						if resetBtn.Hovered() {
-							resetBtn.Background(p.BgHover)
-						}
-						resetBtn.Children(func() {
-							ui.Text(c, a.t("sidebar.favorites_reset")).FontSize(11).FontWeight(500).TextColor(p.AccentInfo)
-						})
-						if resetBtn.Clicked() {
+				if isLocalHost {
+					favHeader.PopoverMenu(func(m *ui.Menu) {
+						if m.Item(a.t("menu.reset_favorites")).Chosen() {
 							a.resetDefaultFavorites()
 						}
-					})
+					}, a.contextMenuOptions())
 				}
 
-				// AI CATEGORIES + Settings button (drag files onto any category to batch-assign & lock!)
-				ui.Row(c).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, a.t("sidebar.ai_categories")).FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted).Grow(1)
-					btn := ui.Box(c.Key("sidebar:ai-settings")).Padding(3).Radius(5).Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.ai_settings"))
-					targetBtnBg := transparentOf(p.BgHover)
-					targetBtnCol := p.TextMuted
-					if btn.Hovered() {
-						targetBtnBg = p.BgHover
-						targetBtnCol = p.TextPrimary
-					}
-					btnBg := btn.AnimateColor("bg", targetBtnBg, hoverColorAnim)
-					btnCol := btn.AnimateColor("fg", targetBtnCol, hoverColorAnim)
-					if btnBg.A > 0 {
-						btn.Background(btnBg)
-					}
-					btn.Children(func() {
-						ui.Icon(c, theme.IconSettings).Size(12, 12).TextColor(btnCol)
-					})
-					if btn.Clicked() {
-						a.OpenSettingsModal(SettingsTabAI)
-					}
-				})
-				for _, cat := range a.cats {
-					catItem := cat
-					active := t.CategoryID == catItem.ID
-					ic := categoryIcon(catItem.Icon)
-					row := a.sidebarRow(c.Key("sidebar:cat:"+catItem.ID), ic, a.categoryIconColor(catItem.ID), a.tr.CategoryName(catItem.ID, catItem.Name), catItem.Count, a.catsLoading, active, ui.Color{})
+				favorites, favoritesLoading := a.favoritesForHost(t.HostID)
+				cleanCurDir := cleanPathForHost(t.HostID, t.Dir)
+				for idx, fav := range favorites {
+					favIdx := idx
+					favItem := fav
+					active := t.CategoryID == "" && cleanCurDir == cleanPathForHost(t.HostID, favItem.Path)
+					row := a.sidebarRow(c.Key("sidebar:fav:"+string(t.HostID)+":"+favItem.Path), favItem.Icon, favoriteIconColorForKind(p, favItem.Kind), a.favoriteDisplayLabel(favItem), 0, false, active, ui.Color{})
 					if _, over := ui.DragOver[DragPayload](row); over {
 						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 					}
 					if payload, ok := ui.Drop[DragPayload](row); ok {
-						a.handleDropToCategory(payload, catItem.ID)
+						a.handleDropToDir(payload, t.HostID, favItem.Path)
 					}
+					row.PopoverMenu(func(m *ui.Menu) {
+						a.buildFavoriteContextMenu(m, favItem, t.HostID, favIdx, len(favorites))
+					}, a.contextMenuOptions())
 					if row.Clicked() {
-						a.navigateCategory(t, catItem)
+						a.navigateTo(t, t.HostID, favItem.Path, "")
+					}
+				}
+				if favoritesLoading {
+					a.viewSidebarFavoritesSkeleton(c)
+				} else if len(favorites) == 0 {
+					ui.Row(c.Key("sidebar:fav-empty")).FillWidth().Padding(4, 8).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, a.t("sidebar.favorites_empty")).FontSize(12).TextColor(p.TextMuted).Grow(1)
+						if isLocalHost {
+							resetBtn := ui.Box(c.Key("sidebar:fav-reset")).Padding(2, 6).Radius(5).Cursor(ui.CursorPointer)
+							if resetBtn.Hovered() {
+								resetBtn.Background(p.BgHover)
+							}
+							resetBtn.Children(func() {
+								ui.Text(c, a.t("sidebar.favorites_reset")).FontSize(11).FontWeight(500).TextColor(p.AccentInfo)
+							})
+							if resetBtn.Clicked() {
+								a.resetDefaultFavorites()
+							}
+						}
+					})
+				}
+
+				if a.hostSupportsAICategories(t.HostID) {
+					// AI CATEGORIES + Settings button (drag files onto any category to batch-assign & lock!)
+					ui.Row(c).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, a.t("sidebar.ai_categories")).FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted).Grow(1)
+						btn := ui.Box(c.Key("sidebar:ai-settings")).Padding(3).Radius(5).Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.ai_settings"))
+						targetBtnBg := transparentOf(p.BgHover)
+						targetBtnCol := p.TextMuted
+						if btn.Hovered() {
+							targetBtnBg = p.BgHover
+							targetBtnCol = p.TextPrimary
+						}
+						btnBg := btn.AnimateColor("bg", targetBtnBg, hoverColorAnim)
+						btnCol := btn.AnimateColor("fg", targetBtnCol, hoverColorAnim)
+						if btnBg.A > 0 {
+							btn.Background(btnBg)
+						}
+						btn.Children(func() {
+							ui.Icon(c, theme.IconSettings).Size(12, 12).TextColor(btnCol)
+						})
+						if btn.Clicked() {
+							a.OpenSettingsModal(SettingsTabAI)
+						}
+					})
+					for _, cat := range a.cats {
+						catItem := cat
+						active := t.CategoryID == catItem.ID
+						ic := categoryIcon(catItem.Icon)
+						row := a.sidebarRow(c.Key("sidebar:cat:"+string(t.HostID)+":"+catItem.ID), ic, a.categoryIconColor(catItem.ID), a.tr.CategoryName(catItem.ID, catItem.Name), catItem.Count, a.catsLoading, active, ui.Color{})
+						if _, over := ui.DragOver[DragPayload](row); over {
+							row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+						}
+						if payload, ok := ui.Drop[DragPayload](row); ok {
+							a.handleDropToCategory(payload, catItem.ID)
+						}
+						if row.Clicked() {
+							a.navigateCategory(t, catItem)
+						}
 					}
 				}
 			})
@@ -359,15 +367,6 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 				if host.Online {
 					dotColor = p.AccentSuccess
 				}
-				badge := a.t("device.local_badge")
-				switch host.Kind {
-				case "daemon":
-					badge = a.t("device.daemon_badge")
-				case "ssh":
-					badge = a.t("device.ssh_badge")
-				case "s3":
-					badge = "S3"
-				}
 				row := ui.Row(c.Key("device-row:" + host.ID)).FillWidth().Height(32).PaddingX(6).Gap(4).AlignItems(ui.Center).Radius(6)
 				targetRowBg := transparentOf(p.BgHover)
 				targetTextCol := p.TextSecondary
@@ -392,9 +391,7 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 						ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
 						ui.Text(c, a.hostDisplayName(host)).FontSize(12.5).FontWeight(weight).
 							TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
-						ui.Box(c).Padding(1, 5).Radius(4).Background(p.BgKbd).Children(func() {
-							ui.Text(c, badge).FontSize(10).TextColor(p.TextMuted)
-						})
+						a.viewDeviceKindBadge(c, host.Kind)
 						if isActive {
 							ui.Text(c, "✓").FontSize(11.5).FontWeight(600).TextColor(p.TextPrimary)
 						}
@@ -406,7 +403,7 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 					if host.ID != provider.LocalHostID {
 						if host.Kind == "daemon" {
 							syncBtn := ui.Box(c).Padding(3).Radius(4).Cursor(ui.CursorPointer).
-								Tooltip(a.t("device.sync_snapshot")).Children(func() {
+								Tooltip(a.t("device.sync_snapshot")).Role(ui.RoleButton).Label(a.t("device.sync_snapshot")).Children(func() {
 								ui.Icon(c, theme.IconRefresh).Size(12, 12).TextColor(p.TextMuted)
 							})
 							if syncBtn.Clicked() {
@@ -415,11 +412,11 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 							}
 						}
 						rmBtn := ui.Box(c).Padding(3).Radius(4).Cursor(ui.CursorPointer).
-							Tooltip(a.t("device.remove_host")).Children(func() {
+							Tooltip(a.t("device.remove_host")).Role(ui.RoleButton).Label(a.t("device.remove_host")).Children(func() {
 							ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(p.TextMuted)
 						})
 						if rmBtn.Clicked() {
-							a.removeRemoteHost(host.ID, a.hostDisplayName(host))
+							a.confirmRemoveRemoteHost(host.ID, a.hostDisplayName(host))
 						}
 					}
 				})
@@ -787,10 +784,10 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				if t.PathErr != "" {
 					borderC = p.AccentDanger
 				}
-				ui.Row(c).Grow(1).Height(26).PaddingX(8).AlignItems(ui.Center).Gap(6).
-					Background(p.BgInput).Border(1, borderC).Radius(6).Children(func() {
-					inp := ui.TextInput(c, &t.PathInput).Grow(1).
-						Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
+				pathField := ui.Row(c).Grow(1).Height(26).PaddingX(8).AlignItems(ui.Center).Gap(6).
+					Background(p.BgInput).Border(1, borderC).Radius(6)
+				pathField.Children(func() {
+					inp := a.styledTextInput(c, &t.PathInput).
 						Placeholder(a.t("pane.path_placeholder"))
 					if t.PathFocusReq {
 						inp.Focus(ui.FocusOptions{PreventScroll: true})
@@ -814,6 +811,9 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 						a.submitPathInput(t)
 					}
 				})
+				if t.PathErr == "" {
+					a.highlightFocusedInputFrame(pathField)
+				}
 			} else {
 				if t.CategoryID != "" {
 					ui.Text(c, a.t("pane.ai_category")).FontSize(12).TextColor(p.TextMuted).SingleLine()
@@ -891,17 +891,16 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 			a.viewS3Controls(c, t, s3)
 		}
 		// Inline filter / quick-jump trigger input
-		ui.Row(c).FillWidth().Height(34).PaddingX(10).AlignItems(ui.Center).Gap(8).
-			Background(p.BgInput).Border(1, p.BorderDefault).Radius(7).Children(func() {
+		filterField := ui.Row(c).FillWidth().Height(34).PaddingX(10).AlignItems(ui.Center).Gap(8).
+			Background(p.BgInput).Border(1, p.BorderDefault).Radius(7)
+		filterField.Children(func() {
 			ui.Icon(c, theme.IconSearch).Size(14, 14).TextColor(p.TextMuted)
 			plh := a.t("pane.filter_placeholder")
 			if isS3 && t.CategoryID == "" {
 				plh = a.t("s3.filter_loaded")
 			}
 			prev := t.FilterText
-			inp := ui.TextInput(c, &t.FilterText).Grow(1).
-				Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
-				Placeholder(plh)
+			inp := a.styledTextInput(c, &t.FilterText).Placeholder(plh)
 			if t.FilterText != prev {
 				a.markWindowInteracted()
 				if t.CategoryID != "" {
@@ -929,6 +928,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				a.openQuickJump()
 			}
 		})
+		a.highlightFocusedInputFrame(filterField)
 
 		if t.ErrMsg != "" {
 			ui.Box(c).Padding(16).Children(func() {

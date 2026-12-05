@@ -40,14 +40,15 @@ func (a *App) viewSettingsShortcuts(c *ui.Context) {
 
 	ui.Column(c).Fill().Padding(6, 28, 18, 28).Gap(10).Children(func() {
 		ui.Row(c).FillWidth().Height(30).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Row(c).Grow(1).Height(28).PaddingX(8).AlignItems(ui.Center).Gap(6).
-				Background(p.BgInput).Border(1, p.BorderDefault).Radius(6).Children(func() {
+			searchField := ui.Row(c).Grow(1).Height(28).PaddingX(8).AlignItems(ui.Center).Gap(6).
+				Background(p.BgInput).Border(1, p.BorderDefault).Radius(6)
+			searchField.Children(func() {
 				ui.Icon(c, theme.IconSearch).Size(13, 13).TextColor(p.TextMuted)
-				ui.TextInput(c, &a.shortcutFilter).Grow(1).
-					Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
+				a.styledTextInput(c, &a.shortcutFilter).
 					Disabled(a.shortcutRecordingAction != "").
 					Placeholder(a.t("settings.shortcuts_filter_placeholder"))
 			})
+			a.highlightFocusedInputFrame(searchField)
 
 			reset := ui.Row(c).Key("settings-shortcuts-reset-all").Height(28).PaddingX(10).
 				Radius(6).Border(1, p.BorderDefault).AlignItems(ui.Center).Justify(ui.Center).

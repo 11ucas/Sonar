@@ -333,6 +333,26 @@ func (a *App) favoriteDisplayLabel(item favoriteItem) string {
 	return a.tr.FavoriteLabelForKindOnPlatform(item.Kind, item.Label, a.platformOS())
 }
 
+// favoritesForHost returns the sidebar locations for the selected host. Local
+// favorites are user-configurable; remote hosts expose a single read-only home
+// entry so local paths can never leak into a remote file view.
+func (a *App) favoritesForHost(hostID provider.HostID) ([]favoriteItem, bool) {
+	if hostID == provider.LocalHostID {
+		return a.favorites, a.favoritesLoading
+	}
+
+	home := cleanPathForHost(hostID, a.hostHomeDir(hostID))
+	if home == "" {
+		return nil, false
+	}
+	return []favoriteItem{{
+		Kind:  FavKindHome,
+		Label: "Home",
+		Path:  home,
+		Icon:  theme.IconHome,
+	}}, false
+}
+
 func (a *App) isFavoritePath(dirPath string) bool {
 	for _, fav := range a.favorites {
 		if sameDirPath(fav.Path, dirPath) {

@@ -471,7 +471,7 @@ flowchart LR
 
 | 平台/领域 | 关键适配点与对策 |
 | :--- | :--- |
-| **macOS** | • 首次启动引导授予「完全磁盘访问权限（Full Disk Access）」与「辅助功能（全局快捷键）」；<br>• 回收站调用 macOS 原生 Trash API / `~/.Trash` 语义；<br>• WebView 底层为系统 `WKWebView`，需注意大视频 Range 请求响应头（`Accept-Ranges: bytes`、`206 Partial Content`）规范。 |
+| **macOS** | • 本机构建使用固定钥匙串签名身份，公开 Release 在取得 Developer ID 前仍为 ad-hoc；<br>• 首次启动完成首帧后检查「完全磁盘访问权限（Full Disk Access）」，授权前暂停主目录全量扫描、内容索引与文件监听，通过 MyGo `permissionflow` 引导用户拖入应用；<br>• 全局快捷键需要辅助功能权限，回收站调用 macOS 原生 Trash API / `~/.Trash` 语义；<br>• WebView 底层为系统 `WKWebView`，需注意大视频 Range 请求响应头（`Accept-Ranges: bytes`、`206 Partial Content`）规范。 |
 | **Linux** | • 遵循 XDG Base Directory（配置 `~/.config/sonar`，数据 `~/.local/share/sonar`，缓存 `~/.cache/sonar`）与 FreeDesktop Trash 规范；<br>• WebView 依赖 `WebKitGTK 4.1`，系统托盘需检测 `libayatana-appindicator3`（缺失时优雅降级不崩溃）；<br>• **Wayland 全局快捷键限制**：X11 可直接用 `GlobalShortcut.Register`，Wayland 下优先尝试 XDG Desktop Portal `GlobalShortcuts`，并提供 CLI 触发命令 `sonar toggle-search` 供用户在 GNOME/KDE/Hyprland 系统快捷键中一键绑定。 |
 | **大目录与大文件保护** | • 目录列表严格使用虚拟滚动，单目录 10 万文件渲染耗时 < 16ms；<br>• 预览与内容提取均有大小与超时阈值，防止打开数 GB 日志或异常压缩包导致 OOM。 |
 | **操作安全与撤销** | • 文件复制/移动/重命名/移入回收站均记录到持久化操作日志，支持 `Cmd/Ctrl+Z` 多步撤销；<br>• WebView 插件写回文件必须做 `mtime` 冲突检测，冲突时弹窗提供「另存为 / 覆盖 / 放弃」。 |

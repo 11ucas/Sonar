@@ -249,6 +249,9 @@ type App struct {
 	settingsTab        string
 	settingsLangOpen   bool
 	versionCopiedAt    time.Time
+	settingsDevices    []engine.HostDevice
+	settingsDevicesErr string
+	settingsDevicesSet bool
 	aiCfgDraft         config.AIConfig
 	aiNeverUploadCSV   string
 	aiSavedSnapshot    config.AIConfig
@@ -260,17 +263,24 @@ type App struct {
 	s3Task        *s3Task
 
 	// v0.3 Add Remote Host modal state
-	addHostOpen     bool
-	addHostKind     string // "daemon" | "ssh"
-	addHostName     string
-	addHostEndpoint string
-	addHostCode     string
-	addHostSSHUser  string
-	addHostSSHKey   string
-	addHostSSHPass  string
-	addHostSSHRoot  string
-	addHostErr      string
-	addHostBusy     bool
+	addHostOpen             bool
+	addHostMode             string // "add" | "edit"
+	addHostKind             string // "daemon" | "ssh" | "s3"
+	addHostFromSettings     bool
+	addHostEditID           provider.HostID
+	addHostName             string
+	addHostEndpoint         string
+	addHostCode             string
+	addHostSSHUser          string
+	addHostSSHKey           string
+	addHostSSHPass          string
+	addHostSSHRoot          string
+	addHostSSHHasPassword   bool
+	addHostSSHClearPass     bool
+	addHostS3HasCredentials bool
+	addHostErr              string
+	addHostBusy             bool
+	confirmHostRemovalFn    func(name string) bool
 
 	// Keyboard shortcuts cheat sheet modal
 	shortcutsOpen  bool
@@ -299,6 +309,7 @@ type App struct {
 	onPrefsChanged    func()
 	unsubIndexSync    func()
 	unsubIndexStatus  func()
+	unsubHostChange   func()
 	unsubPreviewSaved func()
 	unsubTheme        func()
 	unsubUpdater      func()
@@ -317,9 +328,19 @@ type App struct {
 	deferredInit     bool
 	favoritesLoading bool
 	catsLoading      bool
+	catsHostID       provider.HostID
 	firstFrameFired  bool
 	onFirstFrame     func()
 	onStartupTiming  func(stage string, dur time.Duration)
+
+	// macOS Full Disk Access onboarding
+	macPermission        *macOSPermissionProvider
+	macPermissionStatus  macOSPermissionStatus
+	macPermissionErr     string
+	macPermissionStarted bool
+	macPermissionChecked bool
+	macPermissionBusy    bool
+	macPermissionOpen    bool
 
 	// Inline status bar feedback
 	statusNote string
@@ -381,8 +402,10 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		thumbs:         NewThumbCache(360, nil),
 		appNames:       newAppNameCache(defaultAppNameCacheCap, nil),
 		deferredInit:   deferLoad,
+		macPermission:  newMacOSPermissionProvider(),
 	}
 	a.keymap = shortcut.NewKeymap(eng.Config.Shortcuts, eng.Config.GlobalShortcut)
+	a.unsubHostChange = eng.AddOnHostChange(a.handleHostChange)
 
 	first := a.newWorkspaceTab(hostID, startDir)
 	a.tabs = []*Tab{first}
@@ -393,6 +416,7 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		a.favoritesLoading = true
 		a.cats = store.BuiltinCategories()
 		a.catsLoading = true
+		a.catsHostID = hostID
 		first.DirLoading = true
 		first.DirSkeleton = true
 		return a
@@ -782,7 +806,6 @@ func (a *App) SelectDevice(hostID provider.HostID, targetDir string) {
 	} else {
 		a.navigateTo(t, hostID, targetDir, "")
 	}
-	a.refreshCategoriesAsync()
 	a.updateWindowTitle()
 }
 
@@ -1097,6 +1120,10 @@ func (a *App) Close() {
 		a.unsubIndexStatus()
 		a.unsubIndexStatus = nil
 	}
+	if a.unsubHostChange != nil {
+		a.unsubHostChange()
+		a.unsubHostChange = nil
+	}
 	a.cancelQuickSearch()
 	for _, tab := range a.tabs {
 		if tab != nil {
@@ -1132,7 +1159,26 @@ func (a *App) Close() {
 
 // ReindexAsync triggers a background full re-index (used by tray menu).
 func (a *App) ReindexAsync() {
-	go a.eng.Indexer.ScanAll(context.Background())
+	a.refreshIndexAsync()
+}
+
+func (a *App) refreshIndexAsync() bool {
+	if !a.ensureMacIndexingReady() {
+		a.statusNote = a.t("macos.fda.reindex_blocked")
+		return false
+	}
+	go func() {
+		if a.eng.IndexingStarted() {
+			a.eng.Indexer.ScanAll(context.Background())
+			return
+		}
+		if a.macPermission != nil {
+			a.eng.StartIndexing(context.Background())
+			return
+		}
+		a.eng.Indexer.ScanAll(context.Background())
+	}()
+	return true
 }
 
 func (a *App) curTab() *Tab {
@@ -1245,6 +1291,14 @@ func (a *App) activeCategoryHostID() string {
 	return string(provider.LocalHostID)
 }
 
+func (a *App) hostSupportsAICategories(hostID provider.HostID) bool {
+	if hostID == "" {
+		hostID = provider.LocalHostID
+	}
+	p, ok := a.eng.Registry.Get(hostID)
+	return ok && p.Capabilities().AISearch
+}
+
 func (a *App) compactDisplayPath(hostID provider.HostID, fullPath string) string {
 	if fullPath == "" {
 		return ""
@@ -1278,7 +1332,14 @@ func (a *App) compactParentPath(hostID provider.HostID, fullPath string) string 
 }
 
 func (a *App) refreshCategories() {
-	cats, err := a.eng.Store.ListCategoriesForHost(context.Background(), a.activeCategoryHostID())
+	hostID := provider.HostID(a.activeCategoryHostID())
+	a.catsHostID = hostID
+	if !a.hostSupportsAICategories(hostID) {
+		a.cats = nil
+		a.catsLoading = false
+		return
+	}
+	cats, err := a.eng.Store.ListCategoriesForHost(context.Background(), string(hostID))
 	if err == nil {
 		a.cats = cats
 		a.syncOpenCategoryTotals()
@@ -1286,20 +1347,30 @@ func (a *App) refreshCategories() {
 }
 
 func (a *App) refreshCategoriesAsync() {
-	hostID := a.activeCategoryHostID()
+	hostID := provider.HostID(a.activeCategoryHostID())
+	if !a.hostSupportsAICategories(hostID) {
+		a.cats = nil
+		a.catsLoading = false
+		a.catsHostID = hostID
+		return
+	}
+	if a.catsHostID != hostID {
+		a.cats = nil
+		a.catsLoading = true
+	}
 	if a.win == nil {
 		a.refreshCategories()
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		cats, err := a.eng.Store.ListCategoriesForHost(ctx, hostID)
+		cats, err := a.eng.Store.ListCategoriesForHost(ctx, string(hostID))
 		cancel()
 		if err != nil || a.win == nil {
 			return
 		}
 		a.win.Update(func() {
-			if a.activeCategoryHostID() != hostID {
+			if a.activeCategoryHostID() != string(hostID) {
 				return
 			}
 			prevCurTotal := -1
@@ -1308,6 +1379,8 @@ func (a *App) refreshCategoriesAsync() {
 				prevCurTotal = cur.CategoryTotal
 			}
 			a.cats = cats
+			a.catsHostID = hostID
+			a.catsLoading = false
 			a.syncOpenCategoryTotals()
 			if cur != nil && cur.CategoryID != "" && !cur.CategoryLoading && !cur.CategoryLoadingMore &&
 				strings.TrimSpace(cur.FilterText) == "" && prevCurTotal >= 0 && cur.CategoryTotal != prevCurTotal {
@@ -1863,6 +1936,7 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 }
 
 func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, selectFile string) {
+	previousHostID := t.HostID
 	t.resetCategoryLoading()
 	if isS3Host(t.HostID) || isS3Host(hostID) {
 		t.resetTreeState()
@@ -1874,6 +1948,9 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.FilterText = ""
 	t.PathEditing = false
 	t.PathErr = ""
+	if previousHostID != hostID && t == a.curTab() {
+		a.refreshCategoriesAsync()
+	}
 	if a.win != nil || a.dirLoadAsyncFn != nil {
 		a.loadDirAsync(t, hostID, t.Dir, selectFile)
 		return
@@ -1921,6 +1998,9 @@ func (a *App) goForward(t *Tab) {
 }
 
 func (a *App) navigateCategory(t *Tab, cat store.Category) {
+	if t == nil || !a.hostSupportsAICategories(t.HostID) {
+		return
+	}
 	a.markWindowInteracted()
 	t.resetCategoryLoading()
 	t.CategoryID = cat.ID
@@ -2272,6 +2352,7 @@ func (a *App) openPackageContents(t *Tab, ent provider.Entry) {
 
 func (a *App) openInNewTab(ent provider.Entry) {
 	a.markWindowInteracted()
+	previousHostID := a.curTab().HostID
 	dir := ent.Path
 	sel := ""
 	if !ent.IsDir {
@@ -2281,6 +2362,9 @@ func (a *App) openInNewTab(ent provider.Entry) {
 	nt := a.newWorkspaceTab(ent.HostID, dir)
 	a.tabs = append(a.tabs, nt)
 	a.activeTab = len(a.tabs) - 1
+	if nt.HostID != previousHostID {
+		a.refreshCategoriesAsync()
+	}
 	a.loadDirInternal(nt, ent.HostID, dir, sel)
 }
 
@@ -2578,7 +2662,9 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 
 // handleDropToCategory batch-assigns & locks dragged files to an AI Category in the sidebar.
 func (a *App) handleDropToCategory(payload DragPayload, catID string) {
-	if isS3Host(payload.HostID) {
+	currentHostID := provider.HostID(a.activeCategoryHostID())
+	if isS3Host(payload.HostID) || payload.HostID != currentHostID ||
+		!a.hostSupportsAICategories(currentHostID) {
 		return
 	}
 	if len(payload.Paths) == 0 || catID == "" {
@@ -2861,13 +2947,20 @@ func (a *App) View(c *ui.Context) {
 	}
 
 	// Add Remote Host Modal (v0.3)
-	a.viewModal(c, "modal:add-host", &a.addHostOpen, false, func() {
+	if a.viewModal(c, "modal:add-host", &a.addHostOpen, false, func() {
 		a.viewAddHostModal(c)
-	})
+	}) {
+		a.closeHostModal()
+	}
 
 	// Keyboard Shortcuts Cheat Sheet Modal
 	a.viewModal(c, "modal:shortcuts", &a.shortcutsOpen, false, func() {
 		a.viewShortcutsModal(c)
+	})
+
+	// macOS Full Disk Access onboarding (shown once before automatic indexing).
+	a.viewModal(c, "modal:macos-fda", &a.macPermissionOpen, false, func() {
+		a.viewMacOSPermissionModal(c)
 	})
 }
 
@@ -2901,7 +2994,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.moveConflictOpen {
 		return
 	}
-	if a.organizeOpen || a.settingsOpen || a.addHostOpen || a.shortcutsOpen {
+	if a.organizeOpen || a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen {
 		return
 	}
 	if a.deviceMenuOpen {

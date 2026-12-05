@@ -93,6 +93,8 @@ jobs:
           go-version-file: go.mod
 
       - name: Package macOS & Linux release artifacts
+        env:
+          SONAR_ALLOW_ADHOC: "1"
         run: |
           rm -rf dist
           VERSION="${{ needs.prepare.outputs.version }}"

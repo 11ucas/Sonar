@@ -151,7 +151,8 @@ func runGUI() {
 		defer close(engReady)
 		tEng := time.Now()
 		eng, engErr = engine.New(cfg, engine.Options{
-			TrashFn: mygo.Shell.TrashItemResult,
+			TrashFn:       mygo.Shell.TrashItemResult,
+			DeferIndexing: runtime.GOOS == "darwin",
 			OnTiming: func(stage string, dur time.Duration) {
 				prof.mark("engine."+stage, dur)
 			},
@@ -401,11 +402,16 @@ func runGUI() {
 				firstOnce.Do(func() {
 					prof.mark("ui.first_frame", 0)
 					close(firstFrameCh)
+					winApp.StartMacOSPermissionOnboarding()
 				})
 			})
 			winApp.SetOnStartupTiming(func(stage string, dur time.Duration) {
 				prof.mark("ui."+stage, dur)
 			})
+		} else {
+			// Every window needs a permission snapshot so its Settings card and
+			// manual reindex gate reflect the current macOS privacy state.
+			winApp.SetOnFirstFrame(winApp.StartMacOSPermissionOnboarding)
 		}
 
 		winOpts := mygo.WindowOptions{
@@ -459,7 +465,7 @@ func runGUI() {
 				case <-time.After(150 * time.Millisecond):
 				}
 
-				if eng.Updater != nil {
+				if eng.Updater != nil && !version.IsLocalSigned() {
 					eng.Updater.SetRelaunchHandler(func() {
 						mygo.App.Relaunch()
 					})
@@ -502,7 +508,12 @@ func runGUI() {
 						Click: func(*mygo.MenuItem, *mygo.Window) {
 							if cur := activeApp(); cur != nil {
 								cur.ReindexAsync()
-							} else {
+							} else if runtime.GOOS == "darwin" && !eng.IndexingStarted() {
+								go func() {
+									a := openWindow(provider.LocalHostID, startDir, false)
+									a.ReindexAsync()
+								}()
+							} else if eng.IndexingStarted() {
 								go eng.Indexer.ScanAll(context.Background())
 							}
 						},

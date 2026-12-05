@@ -119,3 +119,27 @@ func TestLoadMergesDefaultIgnoreNames(t *testing.T) {
 		}
 	}
 }
+
+func TestMacOSFDAPromptedPersistence(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load default failed: %v", err)
+	}
+	if cfg.MacOSFDAPrompted {
+		t.Fatal("expected fresh config not to record the FDA prompt")
+	}
+	cfg.MacOSFDAPrompted = true
+	if err := Save(cfg); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+	reloaded, err := Load()
+	if err != nil {
+		t.Fatalf("Load saved config failed: %v", err)
+	}
+	if !reloaded.MacOSFDAPrompted {
+		t.Fatal("expected macos_fda_prompted to persist")
+	}
+}

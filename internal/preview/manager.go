@@ -1510,6 +1510,7 @@ code, pre, .mono { font-family: "JetBrains Mono", "SF Mono", "DejaVu Sans Mono",
   border-radius: 6px; padding: 4px 9px; font-size: 12px; outline: none;
 }
 .sonar-input:focus { border-color: var(--accent-info); }
+.sonar-input, textarea.editor { caret-color: var(--accent-info); }
 .sonar-badge {
   display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px;
   font-size: 11px; background: var(--bg-active); color: var(--text-secondary); border: 1px solid var(--border-subtle);

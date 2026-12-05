@@ -147,13 +147,14 @@ func (a *App) viewShortcutsModal(c *ui.Context) {
 			ui.Icon(c, theme.IconLogo).Size(16, 16).TextColor(p.IconBrand)
 			ui.Text(c, a.t("shortcuts.title")).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
 			ui.Spacer(c)
-			ui.Row(c).Width(200).Height(28).PaddingX(8).AlignItems(ui.Center).Gap(6).
-				Background(p.BgInput).Border(1, p.BorderDefault).Radius(6).Children(func() {
+			searchField := ui.Row(c).Width(200).Height(28).PaddingX(8).AlignItems(ui.Center).Gap(6).
+				Background(p.BgInput).Border(1, p.BorderDefault).Radius(6)
+			searchField.Children(func() {
 				ui.Icon(c, theme.IconSearch).Size(13, 13).TextColor(p.TextMuted)
-				ui.TextInput(c, &a.shortcutsQuery).Grow(1).
-					Background(ui.Color{}).Border(0, ui.Color{}).FocusRing(false).
+				a.styledTextInput(c, &a.shortcutsQuery).
 					Placeholder(a.t("shortcuts.filter_placeholder"))
 			})
+			a.highlightFocusedInputFrame(searchField)
 			customize := ui.Row(c).Height(28).PaddingX(9).Radius(6).
 				Border(1, p.BorderDefault).AlignItems(ui.Center).Gap(5).Cursor(ui.CursorPointer)
 			if customize.Hovered() {

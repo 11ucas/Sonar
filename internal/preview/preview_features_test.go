@@ -40,7 +40,6 @@ func TestStaticSharedAssetsAndCookieAuth(t *testing.T) {
 	// Static shared SDK, theme CSS, and vendored JS must load with 200 without query nonce.
 	for _, p := range []string{
 		"/shared/sdk.js",
-		"/shared/theme.css?theme=dark",
 		"/shared/vendor/marked.min.js",
 		"/shared/vendor/hljs/highlight.min.js",
 		"/shared/vendor/katex/katex.min.js",
@@ -55,9 +54,21 @@ func TestStaticSharedAssetsAndCookieAuth(t *testing.T) {
 			t.Fatalf("GET %s: expected 200, got %d", p, resp.StatusCode)
 		}
 	}
+	resp, err := http.Get(mgr.BaseURL() + "/shared/theme.css?theme=dark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	themeCSS, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(themeCSS, []byte(".sonar-input, textarea.editor { caret-color: var(--accent-info); }")) {
+		t.Fatalf("shared theme CSS does not style input carets")
+	}
 
 	// Plugin entry without nonce must be rejected; with nonce must return 200 + sonar_nonce cookie.
-	resp, err := http.Get(mgr.BaseURL() + "/plugins/sonar.markdown/index.html")
+	resp, err = http.Get(mgr.BaseURL() + "/plugins/sonar.markdown/index.html")
 	if err != nil {
 		t.Fatal(err)
 	}

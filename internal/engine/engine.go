@@ -41,10 +41,15 @@ type Engine struct {
 
 	mu               sync.RWMutex
 	onIndexSync      func()
+	onTiming         func(stage string, dur time.Duration)
 	nextListenerID   uint64
 	indexSyncHooks   map[uint64]func()
 	indexStatusHooks map[uint64]func()
+	hostChangeHooks  map[uint64]func(HostChange)
+	sessionS3Creds   map[string]s3prov.Credentials
 	cancel           context.CancelFunc
+	indexMu          sync.Mutex
+	indexStarted     bool
 }
 
 type Options struct {
@@ -53,6 +58,7 @@ type Options struct {
 	UserPluginsDir string
 	TrashFn        local.TrashFunc
 	DisableWatcher bool
+	DeferIndexing  bool
 	OnTiming       func(stage string, dur time.Duration)
 }
 
@@ -117,6 +123,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		FileOps:  fops,
 		Preview:  prevMgr,
 		Updater:  updater.New(updater.Options{}),
+		onTiming: opts.OnTiming,
 	}
 
 	fireSyncCallbacks := func() {
@@ -189,41 +196,87 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	if opts.DisableWatcher {
 		// Preload existing SQLite index synchronously for CLI tools and deterministic tests.
 		_ = e.Search.Reload(context.Background())
-	} else {
-		ctx, cancel := context.WithCancel(context.Background())
-		e.cancel = cancel
-		go func() {
-			// Let the desktop window open and paint its first frame before running a full
-			// SQLite index preload (which can scan hundreds of thousands of rows and compete
-			// for disk I/O and CPU during launch).
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(350 * time.Millisecond):
-			}
-
-			tReload := time.Now()
-			_ = e.Search.Reload(ctx)
-			recordTiming("search.Reload", tReload)
-			fireSyncCallbacks()
-
-			// Let initial UI rendering settle before walking the filesystem.
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(1500 * time.Millisecond):
-			}
-
-			e.Indexer.ScanAll(ctx)
-			if cfg.AI.Enabled && len(cfg.AI.ContentRoots) > 0 {
-				go e.AI.ScanContentAndEnqueue(ctx, cfg.AI.ContentRoots)
-			}
-			e.Indexer.Watch(ctx)
-		}()
-		go e.AI.Run(ctx)
+	} else if !opts.DeferIndexing {
+		e.StartIndexing(context.Background())
 	}
 
 	return e, nil
+}
+
+// StartIndexing starts the initial search preload, filesystem scan, content scan,
+// and live watcher once. It is idempotent and safe to call from any goroutine.
+// The returned bool reports whether this call started the indexing lifecycle.
+func (e *Engine) StartIndexing(parent context.Context) bool {
+	if parent == nil {
+		parent = context.Background()
+	}
+
+	e.indexMu.Lock()
+	if e.indexStarted {
+		e.indexMu.Unlock()
+		return false
+	}
+	e.indexStarted = true
+	ctx, cancel := context.WithCancel(parent)
+	e.cancel = cancel
+	e.indexMu.Unlock()
+
+	go func() {
+		// Let the desktop window open and paint its first frame before running a full
+		// SQLite index preload (which can scan hundreds of thousands of rows and compete
+		// for disk I/O and CPU during launch).
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(350 * time.Millisecond):
+		}
+
+		tReload := time.Now()
+		_ = e.Search.Reload(ctx)
+		if e.onTiming != nil {
+			e.onTiming("search.Reload", time.Since(tReload))
+		}
+		e.fireIndexSyncCallbacks()
+
+		// Let initial UI rendering settle before walking the filesystem.
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(1500 * time.Millisecond):
+		}
+
+		e.Indexer.ScanAll(ctx)
+		if e.Config.AI.Enabled && len(e.Config.AI.ContentRoots) > 0 {
+			go e.AI.ScanContentAndEnqueue(ctx, e.Config.AI.ContentRoots)
+		}
+		e.Indexer.Watch(ctx)
+	}()
+	go e.AI.Run(ctx)
+	return true
+}
+
+// IndexingStarted reports whether the indexing lifecycle has been started.
+func (e *Engine) IndexingStarted() bool {
+	e.indexMu.Lock()
+	defer e.indexMu.Unlock()
+	return e.indexStarted
+}
+
+func (e *Engine) fireIndexSyncCallbacks() {
+	e.mu.RLock()
+	cbs := make([]func(), 0, 1+len(e.indexSyncHooks))
+	if e.onIndexSync != nil {
+		cbs = append(cbs, e.onIndexSync)
+	}
+	for _, fn := range e.indexSyncHooks {
+		if fn != nil {
+			cbs = append(cbs, fn)
+		}
+	}
+	e.mu.RUnlock()
+	for _, cb := range cbs {
+		cb()
+	}
 }
 
 func (e *Engine) loadSavedRemoteHosts(ctx context.Context) {
@@ -283,6 +336,7 @@ func (e *Engine) PairAndAddDaemon(ctx context.Context, displayName, endpoint, pa
 	}
 
 	// Best-effort initial offline metadata snapshot.
+	e.notifyHostChange(HostChangeAdded, dp.HostID())
 	_, _ = e.SyncHostSnapshot(ctx, dp.HostID())
 	return dp, nil
 }
@@ -307,6 +361,7 @@ func (e *Engine) AddSSHHost(ctx context.Context, cfg sshprov.Config) (*sshprov.P
 	}); err != nil {
 		return nil, err
 	}
+	e.notifyHostChange(HostChangeAdded, sp.HostID())
 	return sp, nil
 }
 
@@ -336,21 +391,37 @@ func (e *Engine) RemoveHost(ctx context.Context, hostID provider.HostID) error {
 	if hostID == provider.LocalHostID {
 		return fmt.Errorf("cannot remove local host")
 	}
-	if p, ok := e.Registry.Get(hostID); ok {
-		if sp, ok := p.(*sshprov.Provider); ok {
-			_ = sp.Close()
+	hosts, _ := e.Store.ListHosts(ctx)
+	var record store.HostRecord
+	for _, h := range hosts {
+		if h.ID == string(hostID) {
+			record = h
+			break
 		}
-		if sp, ok := p.(*s3prov.Provider); ok && sp.HasStoredCredentials() {
+	}
+	if p, ok := e.Registry.Get(hostID); ok {
+		if sp, ok := p.(*s3prov.Provider); ok && !sp.SessionOnly {
 			if err := deleteS3Credential(string(hostID)); err != nil {
 				return err
 			}
+		}
+	} else if record.Kind == "s3" {
+		if err := deleteS3Credential(string(hostID)); err != nil {
+			return err
 		}
 	}
 	if err := e.Store.DeleteHost(ctx, string(hostID)); err != nil {
 		return err
 	}
+	if p, ok := e.Registry.Get(hostID); ok {
+		if sp, ok := p.(*sshprov.Provider); ok {
+			_ = sp.Close()
+		}
+	}
 	e.Registry.Unregister(hostID)
+	e.clearSessionS3Credentials(string(hostID))
 	_ = e.Search.Reload(ctx)
+	e.notifyHostChange(HostChangeRemoved, hostID)
 	return nil
 }
 
@@ -405,8 +476,11 @@ func (e *Engine) Close() error {
 	if e.Updater != nil {
 		e.Updater.Stop()
 	}
-	if e.cancel != nil {
-		e.cancel()
+	e.indexMu.Lock()
+	cancel := e.cancel
+	e.indexMu.Unlock()
+	if cancel != nil {
+		cancel()
 	}
 	if e.Preview != nil {
 		_ = e.Preview.Close()
