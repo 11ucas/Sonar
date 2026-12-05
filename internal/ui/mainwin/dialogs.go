@@ -577,12 +577,7 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 					return false
 				})
 			if a.quickQuery != a.quickPendingQ {
-				a.quickPendingQ = a.quickQuery
-				if a.quickQuery != a.quickLastQ {
-					a.scheduleQuickSearch()
-				} else {
-					a.stopQuickSearchTimer()
-				}
+				a.scheduleQuickSearch()
 			}
 			submitted = inp.Submitted()
 			a.modePill(c, a.t("quick.pill_dirs"), pq.Mode == search.ModeDirsOnly, "/")
@@ -607,12 +602,14 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 		switch {
 		case toggleClose:
 			keyAction = func() { a.closeQuickJump() }
+		case (submitted || enterKey) && a.quickSearchTimer != nil:
+			keyAction = a.runQuickSearch
 		case moveDown || moveDownCtrl:
 			a.moveQuickSelection(1)
 		case moveUp || moveUpCtrl:
 			a.moveQuickSelection(-1)
 		}
-		if keyAction == nil && len(a.quickHits) > 0 {
+		if keyAction == nil && a.quickQuery == a.quickResultsQ && len(a.quickHits) > 0 {
 			if a.quickSelected < 0 {
 				a.quickSelected = 0
 			} else if a.quickSelected >= len(a.quickHits) {

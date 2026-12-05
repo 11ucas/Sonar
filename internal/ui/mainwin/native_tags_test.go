@@ -202,7 +202,7 @@ func TestQuickJumpUsesNativeTagDisplayRules(t *testing.T) {
 	app, _, root, _ := newNativeTagUIApp(t)
 	app.quickOpen = true
 	app.quickQuery = "doc"
-	app.quickLastQ = "doc"
+	app.quickResultsQ = "doc"
 	app.quickHits = []search.Hit{
 		{
 			HostID: provider.LocalHostID,

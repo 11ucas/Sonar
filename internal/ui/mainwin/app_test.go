@@ -1556,10 +1556,9 @@ func TestQuickSearchDebounceCoalescesTyping(t *testing.T) {
 	app.quickSearchAsyncFn = func(fn func()) {
 		queued = append(queued, fn)
 	}
-	fired := make(chan struct{}, 4)
+	wake := make(chan func(), 4)
 	app.quickSearchWake = func(fn func()) {
-		fn()
-		fired <- struct{}{}
+		wake <- fn
 	}
 
 	tt := ui.NewTester(app.View, 1280, 800)
@@ -1577,7 +1576,7 @@ func TestQuickSearchDebounceCoalescesTyping(t *testing.T) {
 	app.quickQuery = ""
 	tt.Frame()
 	select {
-	case <-fired:
+	case <-wake:
 		t.Fatal("reverted query still searched")
 	case <-time.After(80 * time.Millisecond):
 	}
@@ -1594,17 +1593,52 @@ func TestQuickSearchDebounceCoalescesTyping(t *testing.T) {
 	}
 
 	select {
-	case <-fired:
+	case fn := <-wake:
+		fn()
 	case <-time.After(time.Second):
 		t.Fatal("debounced search did not run")
 	}
-	if len(queued) != 1 || app.quickLastQ != "al" {
-		t.Fatalf("expected one coalesced search for %q, queued=%d last=%q", "al", len(queued), app.quickLastQ)
+	if len(queued) != 1 {
+		t.Fatalf("expected one coalesced search for al, queued=%d", len(queued))
 	}
 	select {
-	case <-fired:
+	case <-wake:
 		t.Fatal("debounce fired twice for one typing burst")
 	case <-time.After(80 * time.Millisecond):
+	}
+
+	// Changing the query cancels the in-flight search for al. Returning to al
+	// before the new debounce ends must queue another search for it.
+	app.quickSearchDelay = time.Hour
+	app.quickQuery = "alp"
+	tt.Frame()
+	app.quickSearchDelay = 40 * time.Millisecond
+	app.quickQuery = "al"
+	tt.Frame()
+	queued[0]()
+	select {
+	case fn := <-wake:
+		fn()
+	case <-time.After(time.Second):
+		t.Fatal("returning to the canceled query did not start a new search")
+	}
+	if len(queued) != 2 {
+		t.Fatalf("expected a replacement search for al, queued=%d", len(queued))
+	}
+	queued[1]()
+
+	// Pressing Enter before the debounce fires should search the new query.
+	app.quickSearchDelay = time.Hour
+	app.quickQuery = "alpha_report.md"
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !app.quickOpen || len(queued) != 3 {
+		t.Fatalf("expected Enter to start the pending search, open=%v queued=%d", app.quickOpen, len(queued))
+	}
+	queued[2]()
+	if len(app.quickHits) != 1 || app.quickHits[0].Name != "alpha_report.md" {
+		t.Fatalf("expected a match for alpha_report.md, got query=%q hits=%+v", app.quickQuery, app.quickHits)
 	}
 }
 
