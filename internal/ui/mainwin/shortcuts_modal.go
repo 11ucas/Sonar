@@ -25,6 +25,7 @@ func (a *App) cheatSheetGroups() []shortcutGroup {
 			titleKey: "shortcuts.group.nav",
 			items: []shortcutRow{
 				{actionID: shortcut.ActionQuickJump},
+				{actionID: shortcut.ActionFind},
 				{actionID: shortcut.ActionEditPath},
 				{actionID: shortcut.ActionHistoryBack},
 				{actionID: shortcut.ActionHistoryForward},

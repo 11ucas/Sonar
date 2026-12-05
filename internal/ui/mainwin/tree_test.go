@@ -373,21 +373,16 @@ func TestTreeInteractionsKeyboardFilterAndFileOps(t *testing.T) {
 		t.Fatalf("expected newly created input.tsx to appear in expanded tree")
 	}
 
-	// Inline filter for "button" keeps src -> components -> button.tsx and hides docs & main.go.
-	app.curTab().FilterText = "button"
-	app.applyFilterAndSort(app.curTab())
-	tt.Frame()
-	if len(app.curTab().TreeRows) != 3 {
-		t.Fatalf("expected 3 filtered tree rows (src, components, button.tsx), got %d", len(app.curTab().TreeRows))
+	// Directory search skips expanded descendants, then restores the tree.
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("button")
+	if len(app.curTab().TreeRows) != 0 {
+		t.Fatalf("directory search included a descendant: %+v", app.curTab().TreeRows)
 	}
-	if app.curTab().TreeRows[0].Entry.Name != "src" ||
-		app.curTab().TreeRows[1].Entry.Name != "components" ||
-		app.curTab().TreeRows[2].Entry.Name != "button.tsx" {
-		t.Fatalf("unexpected filtered tree rows: %+v", app.curTab().TreeRows)
+	tt.Key(0, ui.KeyEscape)
+	if app.curTab().SearchOpen || !tt.HasText("button.tsx") {
+		t.Fatal("closing search should restore the expanded tree")
 	}
-	app.curTab().FilterText = ""
-	app.applyFilterAndSort(app.curTab())
-	tt.Frame()
 
 	// Keyboard Left on nested file jumps to parent folder (components), then second Left collapses components.
 	app.selectPathInTab(app.curTab(), filepath.Join(compDir, "button.tsx"))

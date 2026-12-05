@@ -13,6 +13,7 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 // PreviewDropZone identifies where a dragged file or preview tab will land inside a preview pane.
@@ -62,6 +63,11 @@ type PreviewTab struct {
 	NativeTextBody     string
 	AIMeta             store.AIMeta
 	HasAI              bool
+	ToolbarSearchOpen  bool
+	ToolbarSearchID    string
+	ToolbarSearchQuery string
+	ToolbarFocusSearch bool
+	ToolbarInputs      map[string]string
 	InspectInfo        FileInspectInfo
 	InspectGeneralOpen bool
 	InspectPermsOpen   bool
@@ -84,6 +90,7 @@ type PreviewTab struct {
 	wvOffFail       func()
 	wvSkeletonTimer *time.Timer
 	wvFallbackTimer *time.Timer
+	onWebViewGone   func(token string)
 }
 
 func (pt *PreviewTab) Title() string {
@@ -165,6 +172,9 @@ func (pt *PreviewTab) destroyWebView() {
 	pt.wvLoadBound = false
 	pt.WVLoading = false
 	pt.WVSkeleton = false
+	if pt.Plan.Token != "" && pt.onWebViewGone != nil {
+		pt.onWebViewGone(pt.Plan.Token)
+	}
 	if pt.WV == nil {
 		return
 	}
@@ -177,9 +187,10 @@ func (pt *PreviewTab) destroyWebView() {
 
 // PreviewPane is a leaf container inside a directory tab's recursive preview split tree.
 type PreviewPane struct {
-	ID        uint64
-	Tabs      []*PreviewTab
-	ActiveIdx int
+	focusRegion ui.Handle
+	ID          uint64
+	Tabs        []*PreviewTab
+	ActiveIdx   int
 }
 
 func (pp *PreviewPane) activeTab() *PreviewTab {
@@ -353,6 +364,7 @@ func (a *App) switchWorkspaceTab(idx int) {
 	}
 	previousHostID := a.curTab().HostID
 	if a.activeTab != idx {
+		a.curTab().stopS3SearchPage()
 		a.markWindowInteracted()
 		a.marquee = marqueeState{}
 	}
@@ -364,6 +376,7 @@ func (a *App) switchWorkspaceTab(idx int) {
 	a.ensureTabPreviewTree(t)
 	a.syncActiveDirWatches()
 	a.ensureVisiblePreviewWebViews(t)
+	a.continueS3Search(t)
 }
 
 func (a *App) closeWorkspaceTab(idx int) {
@@ -392,6 +405,7 @@ func (a *App) closeWorkspaceTab(idx int) {
 	}
 	a.syncActiveDirWatches()
 	a.ensureVisiblePreviewWebViews(a.curTab())
+	a.continueS3Search(a.curTab())
 }
 
 func (a *App) curPreviewRoot() *PreviewSplitNode {
@@ -431,12 +445,16 @@ func (a *App) activePreviewTab() *PreviewTab {
 }
 
 func (a *App) newPreviewTab(pinned bool) *PreviewTab {
-	return &PreviewTab{
+	pt := &PreviewTab{
 		ID:                 a.allocPreviewID(),
 		Pinned:             pinned,
 		InspectGeneralOpen: true,
 		InspectPermsOpen:   true,
 	}
+	pt.onWebViewGone = func(token string) {
+		a.eng.Preview.ClearToolbar(token)
+	}
+	return pt
 }
 
 const maxDirCountProbe = 10001
@@ -478,6 +496,11 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 	if pt == nil {
 		return
 	}
+	a.closePreviewToolbarSearch(pt)
+	if pt.Plan.Token != "" {
+		a.eng.Preview.ClearToolbar(pt.Plan.Token)
+	}
+	pt.ToolbarInputs = nil
 	pt.LoadGen++
 	gen := pt.LoadGen
 	hadPrev := pt.Path != ""

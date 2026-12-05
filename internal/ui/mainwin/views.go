@@ -784,7 +784,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				if t.PathErr != "" {
 					borderC = p.AccentDanger
 				}
-				pathField := ui.Row(c).Grow(1).Height(26).PaddingX(8).AlignItems(ui.Center).Gap(6).
+				pathField := ui.Row(c).Grow(1).MinWidth(0).Height(26).PaddingX(8).AlignItems(ui.Center).Gap(6).
 					Background(p.BgInput).Border(1, borderC).Radius(6)
 				pathField.Children(func() {
 					inp := a.styledTextInput(c, &t.PathInput).
@@ -799,15 +799,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 					} else if inp.FocusLeft() {
 						a.cancelPathEdit(t)
 					}
-					goBtn := ui.Box(c.Key("path-go-btn")).Padding(1, 6).Radius(4).Cursor(ui.CursorPointer).Tooltip(a.t("pane.go_path"))
-					targetGoBg := p.BgActive
-					if goBtn.Hovered() {
-						targetGoBg = p.BorderStrong
-					}
-					goBtn.Background(goBtn.AnimateColor("bg", targetGoBg, hoverColorAnim)).Children(func() {
-						ui.Text(c, "↵").FontSize(11).TextColor(p.TextPrimary)
-					})
-					if goBtn.Clicked() {
+					if a.directoryIconButton(c, "path-go-btn", theme.IconForward, a.t("pane.go_path")).KeepFocus().Clicked() {
 						a.submitPathInput(t)
 					}
 				})
@@ -815,308 +807,261 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 					a.highlightFocusedInputFrame(pathField)
 				}
 			} else {
-				if t.CategoryID != "" {
-					ui.Text(c, a.t("pane.ai_category")).FontSize(12).TextColor(p.TextMuted).SingleLine()
-					ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
-					ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-				} else {
-					segs := breadcrumbSegments(t.Dir, a.hostHomeDir(t.HostID))
-					if s3, ok := a.s3Provider(t.HostID); ok {
-						segs = s3Breadcrumbs(t.Dir, s3.Bucket()+"/"+s3.Prefix())
+				ui.Row(c.Key("directory:breadcrumbs")).Grow(1).MinWidth(0).Height(26).AlignItems(ui.Center).ClipX().Children(func() {
+					if t.CategoryID != "" {
+						ui.Text(c, a.t("pane.ai_category")).FontSize(12).TextColor(p.TextMuted).SingleLine()
+						ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
+						ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+					} else {
+						segs := breadcrumbSegments(t.Dir, a.hostHomeDir(t.HostID))
+						if s3, ok := a.s3Provider(t.HostID); ok {
+							segs = s3Breadcrumbs(t.Dir, s3.Bucket()+"/"+s3.Prefix())
+						}
+						a.viewDirectoryBreadcrumbs(c, t, segs)
 					}
-					for i, seg := range segs {
-						if i > 0 {
-							ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
-						}
-						isLast := i == len(segs)-1
-						targetCol := p.TextSecondary
-						tip := a.tf("pane.open_path", seg.path)
-						if isLast {
-							targetCol = p.TextPrimary
-							tip = a.t("pane.click_edit_path")
-						}
-						btn := ui.Box(c.Key("crumb:"+seg.path)).Padding(2, 5).Radius(4).Cursor(ui.CursorPointer).Tooltip(tip)
-						targetBg := transparentOf(p.BgHover)
-						if btn.Hovered() {
-							targetBg = p.BgHover
-							targetCol = p.TextPrimary
-						}
-						bg := btn.AnimateColor("bg", targetBg, hoverColorAnim)
-						col := btn.AnimateColor("fg", targetCol, hoverColorAnim)
-						if bg.A > 0 {
-							btn.Background(bg)
-						}
-						btn.Children(func() {
-							ui.Text(c, seg.label).FontSize(12.5).TextColor(col).SingleLine()
-						})
-						if !isLast {
-							if _, over := ui.DragOver[DragPayload](btn); over {
-								btn.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-							}
-							if payload, ok := ui.Drop[DragPayload](btn); ok {
-								a.handleDropToDir(payload, t.HostID, seg.path)
-							}
-						}
-						if btn.Clicked() {
-							if isLast {
-								a.startPathEdit(t)
-							} else {
-								a.navigateTo(t, t.HostID, seg.path, "")
-							}
-						}
+					editStrip := ui.Box(c.Key("directory:edit-strip")).Grow(1).Height(26).Cursor(ui.CursorText).Tooltip(a.t("pane.click_edit_strip"))
+					if editStrip.Clicked() {
+						a.startPathEdit(t)
 					}
-				}
-				// Clickable blank strip to enter direct path input (like Finder/Explorer address bar)
-				editStrip := ui.Box(c).Grow(1).Height(26).Cursor(ui.CursorText).Tooltip(a.t("pane.click_edit_strip"))
-				if editStrip.Clicked() {
-					a.startPathEdit(t)
-				}
+				})
 			}
 
-			if t.CategoryID == "" && !isS3Host(t.HostID) {
-				if a.iconBtn(c, theme.IconSparkles, a.t("pane.organize_ai")).Clicked() {
+			if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
+				a.viewS3DirectoryActions(c, t, s3)
+			} else if t.CategoryID == "" && !isS3Host(t.HostID) {
+				if a.directoryIconButton(c, "directory:organize", theme.IconSparkles, a.t("pane.organize_ai")).Clicked() {
 					a.openOrganizeModal(t)
 				}
-				if a.iconBtn(c, theme.IconFolderPlus, a.t("pane.new_folder_tip")).Clicked() {
+				if a.directoryIconButton(c, "directory:new-folder", theme.IconFolderPlus, a.t("pane.new_folder_tip")).Clicked() {
 					a.openNewFolderDialog(t)
 				}
-				if a.iconBtn(c, theme.IconTerminal, a.t("pane.open_terminal_dir")).Clicked() {
+				if a.directoryIconButton(c, "directory:terminal", theme.IconTerminal, a.t("pane.open_terminal_dir")).Clicked() {
 					a.openInTerminal(t.Dir, true)
 				}
 			}
+			if t.CategoryID == "" {
+				tip := a.tf("pane.find_directory_tip", a.ShortcutDisplay(shortcut.ActionFind))
+				if t.SearchOpen {
+					tip = a.t("pane.close_directory_search")
+				}
+				if a.directoryIconButton(c, "directory:search", theme.IconSearch, tip).Clicked() {
+					if t.SearchOpen {
+						a.closeDirectorySearch(t)
+					} else {
+						a.openDirectorySearch(t)
+					}
+				}
+			}
 		})
 
-		s3, isS3 := a.s3Provider(t.HostID)
-		if isS3 && t.CategoryID == "" {
-			a.viewS3Controls(c, t, s3)
+		if t.CategoryID != "" || t.SearchOpen {
+			a.viewDirectoryFilter(c, t)
 		}
-		// Inline filter / quick-jump trigger input
-		filterField := ui.Row(c).FillWidth().Height(34).PaddingX(10).AlignItems(ui.Center).Gap(8).
-			Background(p.BgInput).Border(1, p.BorderDefault).Radius(7)
-		filterField.Children(func() {
-			ui.Icon(c, theme.IconSearch).Size(14, 14).TextColor(p.TextMuted)
-			plh := a.t("pane.filter_placeholder")
-			if isS3 && t.CategoryID == "" {
-				plh = a.t("s3.filter_loaded")
-			}
-			prev := t.FilterText
-			inp := a.styledTextInput(c, &t.FilterText).Placeholder(plh)
-			if t.FilterText != prev {
-				a.markWindowInteracted()
-				if t.CategoryID != "" {
-					a.scheduleCategoryFilter(t)
-				} else {
-					a.applyFilterAndSort(t)
-					a.syncPreview()
-				}
-			}
-			_ = inp
-			kbd := ui.Box(c.Key("filter:kbd-trigger")).Padding(2, 6).Radius(4).Cursor(ui.CursorPointer)
-			targetKbdBg := p.BgKbd
-			targetKbdFg := p.TextMuted
-			if kbd.Hovered() {
-				targetKbdBg = p.BgActive
-				targetKbdFg = p.TextPrimary
-			}
-			kbdBg := kbd.AnimateColor("bg", targetKbdBg, hoverColorAnim)
-			kbdFg := kbd.AnimateColor("fg", targetKbdFg, hoverColorAnim)
-			kbd.Background(kbdBg).Children(func() {
-				ui.Text(c, "⌘K").FontSize(11).TextColor(kbdFg)
-			})
-			if kbd.Clicked() {
-				a.markWindowInteracted()
-				a.openQuickJump()
+
+		ui.Column(c.Key("directory:results")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			switch {
+			case t.ErrMsg != "":
+				ui.Box(c).Padding(16).Children(func() {
+					ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)
+				})
+			case t.CategoryID != "" && t.CategorySkeleton,
+				t.CategoryID == "" && (t.DirSkeleton || t.SearchOpen && t.DirLoading):
+				a.viewFolderSkeleton(c, t)
+			default:
+				a.viewDirectoryResults(c, t)
 			}
 		})
-		a.highlightFocusedInputFrame(filterField)
+		if isS3Host(t.HostID) && t.CategoryID == "" {
+			a.viewS3DirectoryFooter(c, t)
+		}
+	})
+}
 
-		if t.ErrMsg != "" {
-			ui.Box(c).Padding(16).Children(func() {
-				ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)
-			})
-			return
-		}
-		if (t.CategoryID != "" && t.CategorySkeleton) || (t.CategoryID == "" && t.DirSkeleton) {
-			a.viewFolderSkeleton(c, t)
-			return
-		}
-		mode := a.effectiveViewMode(t)
-		isEmpty := len(t.Filtered) == 0
-		if mode == ViewTree {
-			isEmpty = len(t.TreeRows) == 0
-		}
-		if isEmpty {
-			emptyBox := ui.Box(c).Grow(1).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, a.t("pane.empty")).FontSize(13).TextColor(p.TextMuted)
-			})
-			emptyBox.PopoverMenu(func(m *ui.Menu) {
-				a.buildDirContextMenu(m, t)
-			}, a.contextMenuOptions())
-			return
-		}
-
-		if mode == ViewGrid {
-			ui.Column(c.Key("folder:grid-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
-				a.viewGridEntries(c, t)
-			})
-			return
-		}
-
-		showAdded := t.CategoryID == ""
-		// List & Tree view shared clickable sort headers
-		ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
-			header := ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
-				BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
-			if showAdded {
-				header.Gap(8)
-			}
-			header.Children(func() {
-				if a.sortHeaderBtn(c, t, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Clicked() {
-					a.toggleSort(SortName)
-				}
-				ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(74)
-				if a.sortHeaderBtn(c, t, a.t("pane.col_size"), SortSize, ui.End).Width(64).Clicked() {
-					a.toggleSort(SortSize)
-				}
-				if a.sortHeaderBtn(c, t, a.t("pane.col_modified"), SortModified, ui.End).Width(78).Clicked() {
-					a.toggleSort(SortModified)
-				}
-				if showAdded && a.sortHeaderBtn(c, t, a.t("pane.col_added"), SortAdded, ui.End).Width(addedTimeColumnWidth).Clicked() {
-					a.toggleSort(SortAdded)
-				}
-			})
-
-			if mode == ViewTree {
-				a.viewTreeEntries(c, t)
+func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
+	p := a.palette
+	mode := a.effectiveViewMode(t)
+	isEmpty := len(t.Filtered) == 0
+	if mode == ViewTree {
+		isEmpty = len(t.TreeRows) == 0
+	}
+	if isEmpty {
+		emptyBox := ui.Box(c).Grow(1).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
+			if t.directorySearching() && t.s3Next != "" {
 				return
 			}
-
-			items := t.Filtered
-			if t.CategoryID != "" {
-				t.ListState.NearEnd = 20
-				t.ListState.EndReached = func(int) {
-					a.loadMoreCategoryEntries(t)
-				}
-			} else {
-				t.ListState.EndReached = nil
+			label := "pane.empty"
+			if t.directorySearching() {
+				label = "pane.no_directory_matches"
 			}
-			var pendingAction func()
-			var itemRects []marqueeItemRect
-			anyItemInteracted := false
-			listEl := ui.List(c.Key("folder:plain-list"), &t.ListState, len(items), func(i int) {
-				ent := items[i]
-				selected := t.isPathSelected(ent.Path, i)
-				multiActive := len(t.SelectedSet) > 1
-				rowHeight := float32(32)
-				if t.CategoryID != "" {
-					rowHeight = 44
-				}
-				row := ui.Row(c.Key("row:" + string(ent.HostID) + ":" + ent.Path)).FillWidth().Height(rowHeight).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
-					Drag(a.dragPayloadFor(t, ent, i))
-				itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: row.Bounds()})
-				if row.Pressed() || row.Dragging() {
-					anyItemInteracted = true
-				}
-				if t.CategoryID != "" {
-					row.Tooltip(a.compactDisplayPath(ent.HostID, ent.Path))
-				}
-				hovered := row.Hovered()
-				if selected {
-					row.Background(p.BgActive)
-				} else if hovered {
-					row.Background(p.BgHover)
-				}
-				if ent.IsDir && !a.isLocalMacApp(ent) {
-					if _, over := ui.DragOver[DragPayload](row); over {
-						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-					}
-					if payload, ok := ui.Drop[DragPayload](row); ok {
-						dstHost, dstPath := ent.HostID, ent.Path
-						pendingAction = func() {
-							a.handleDropToDir(payload, dstHost, dstPath)
-						}
-					}
-				}
-				row.Children(func() {
-					if multiActive {
-						chk := ui.Box(c).Size(14, 14).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
-						if selected {
-							chk.Background(p.TextPrimary).Children(func() {
-								ui.Text(c, "✓").FontSize(9.5).FontWeight(700).TextColor(p.BgCanvas)
-							})
-						} else {
-							chk.Border(1, p.BorderDefault)
-						}
-					}
-					a.viewEntryRowIcon(c, ent)
-					dispName := a.entryDisplayName(ent)
-					if t.CategoryID != "" {
-						ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-							ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
-							if parentDisp := a.compactParentPath(ent.HostID, ent.Path); parentDisp != "" {
-								ui.Text(c, parentDisp).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
-							}
-						})
-					} else {
-						ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
-					}
+			ui.Text(c, a.t(label)).FontSize(13).TextColor(p.TextMuted)
+		})
+		emptyBox.PopoverMenu(func(m *ui.Menu) {
+			a.buildDirContextMenu(m, t)
+		}, a.contextMenuOptions())
+		return
+	}
 
-					tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
-					tagBox.Children(func() {
-						if tag := entryTag(ent); tag != "" {
-							ui.Box(c).Padding(1, 6).Radius(99).Border(1, p.BorderDefault).Children(func() {
-								ui.Text(c, "#"+tag).FontSize(10.5).TextColor(p.TextSecondary)
-							})
-						}
-					})
+	if mode == ViewGrid {
+		ui.Column(c.Key("folder:grid-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
+			a.viewGridEntries(c, t)
+		})
+		return
+	}
 
-					sizeTxt := "--"
-					if !ent.IsDir {
-						sizeTxt = formatSize(ent.Size)
-					}
-					ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
-					ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
-					if showAdded {
-						a.viewAddedTime(c, ent)
-					}
-				})
-				row.PopoverMenu(func(m *ui.Menu) {
-					a.markWindowInteracted()
-					if !t.isPathSelected(ent.Path, i) {
-						t.clearSelection()
-						t.SelectedIdx = i
-						t.AnchorIdx = i
-						a.syncPreview()
-					}
-					a.buildEntryContextMenu(c, m, t, ent)
-				}, a.contextMenuOptions())
-				if row.DoubleClicked() {
-					anyItemInteracted = true
-					idx, target := i, ent
-					pendingAction = func() {
-						t.clearSelection()
-						t.SelectedIdx = idx
-						a.openEntry(t, target)
-					}
-				} else if row.Clicked() {
-					anyItemInteracted = true
-					idx, mods := i, row.ClickModifiers()
-					pendingAction = func() {
-						a.handleRowClick(t, idx, mods)
-					}
-				}
-			}).Grow(1).FillWidth()
-			listEl.PopoverMenu(func(m *ui.Menu) {
-				a.buildDirContextMenu(m, t)
-			}, a.contextMenuOptions())
-			a.updateMarqueeSelection(c, t, listEl, itemRects, anyItemInteracted)
-			if t.CategoryID != "" && t.CategoryLoadingMore {
-				a.viewCategoryLoadMoreSkeleton(c)
+	showAdded := t.CategoryID == ""
+	// List & Tree view shared clickable sort headers
+	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
+		header := ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+		if showAdded {
+			header.Gap(8)
+		}
+		header.Children(func() {
+			if a.sortHeaderBtn(c, t, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Clicked() {
+				a.toggleSort(SortName)
 			}
-			if pendingAction != nil {
-				pendingAction()
+			ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(74)
+			if a.sortHeaderBtn(c, t, a.t("pane.col_size"), SortSize, ui.End).Width(64).Clicked() {
+				a.toggleSort(SortSize)
+			}
+			if a.sortHeaderBtn(c, t, a.t("pane.col_modified"), SortModified, ui.End).Width(78).Clicked() {
+				a.toggleSort(SortModified)
+			}
+			if showAdded && a.sortHeaderBtn(c, t, a.t("pane.col_added"), SortAdded, ui.End).Width(addedTimeColumnWidth).Clicked() {
+				a.toggleSort(SortAdded)
 			}
 		})
+
+		if mode == ViewTree {
+			a.viewTreeEntries(c, t)
+			return
+		}
+
+		items := t.Filtered
+		if t.CategoryID != "" {
+			t.ListState.NearEnd = 20
+			t.ListState.EndReached = func(int) {
+				a.loadMoreCategoryEntries(t)
+			}
+		} else {
+			t.ListState.EndReached = nil
+		}
+		var pendingAction func()
+		var itemRects []marqueeItemRect
+		anyItemInteracted := false
+		listEl := ui.List(c.Key("folder:plain-list"), &t.ListState, len(items), func(i int) {
+			ent := items[i]
+			selected := t.isPathSelected(ent.Path, i)
+			multiActive := len(t.SelectedSet) > 1
+			rowHeight := float32(32)
+			if t.CategoryID != "" {
+				rowHeight = 44
+			}
+			row := ui.Row(c.Key("row:" + string(ent.HostID) + ":" + ent.Path)).FillWidth().Height(rowHeight).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
+				Drag(a.dragPayloadFor(t, ent, i))
+			itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: row.Bounds()})
+			if row.Pressed() || row.Dragging() {
+				anyItemInteracted = true
+			}
+			if t.CategoryID != "" {
+				row.Tooltip(a.compactDisplayPath(ent.HostID, ent.Path))
+			}
+			hovered := row.Hovered()
+			if selected {
+				row.Background(p.BgActive)
+			} else if hovered {
+				row.Background(p.BgHover)
+			}
+			if ent.IsDir && !a.isLocalMacApp(ent) {
+				if _, over := ui.DragOver[DragPayload](row); over {
+					row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+				}
+				if payload, ok := ui.Drop[DragPayload](row); ok {
+					dstHost, dstPath := ent.HostID, ent.Path
+					pendingAction = func() {
+						a.handleDropToDir(payload, dstHost, dstPath)
+					}
+				}
+			}
+			row.Children(func() {
+				if multiActive {
+					chk := ui.Box(c).Size(14, 14).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
+					if selected {
+						chk.Background(p.TextPrimary).Children(func() {
+							ui.Text(c, "✓").FontSize(9.5).FontWeight(700).TextColor(p.BgCanvas)
+						})
+					} else {
+						chk.Border(1, p.BorderDefault)
+					}
+				}
+				a.viewEntryRowIcon(c, ent)
+				dispName := a.entryDisplayName(ent)
+				if t.CategoryID != "" {
+					ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+						ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
+						if parentDisp := a.compactParentPath(ent.HostID, ent.Path); parentDisp != "" {
+							ui.Text(c, parentDisp).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
+						}
+					})
+				} else {
+					ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+				}
+
+				tagBox := ui.Box(c).Width(74).AlignItems(ui.Start)
+				tagBox.Children(func() {
+					if tag := entryTag(ent); tag != "" {
+						ui.Box(c).Padding(1, 6).Radius(99).Border(1, p.BorderDefault).Children(func() {
+							ui.Text(c, "#"+tag).FontSize(10.5).TextColor(p.TextSecondary)
+						})
+					}
+				})
+
+				sizeTxt := "--"
+				if !ent.IsDir {
+					sizeTxt = formatSize(ent.Size)
+				}
+				ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
+				ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
+				if showAdded {
+					a.viewAddedTime(c, ent)
+				}
+			})
+			row.PopoverMenu(func(m *ui.Menu) {
+				a.markWindowInteracted()
+				if !t.isPathSelected(ent.Path, i) {
+					t.clearSelection()
+					t.SelectedIdx = i
+					t.AnchorIdx = i
+					a.syncPreview()
+				}
+				a.buildEntryContextMenu(c, m, t, ent)
+			}, a.contextMenuOptions())
+			if row.DoubleClicked() {
+				anyItemInteracted = true
+				idx, target := i, ent
+				pendingAction = func() {
+					t.clearSelection()
+					t.SelectedIdx = idx
+					a.openEntry(t, target)
+				}
+			} else if row.Clicked() {
+				anyItemInteracted = true
+				idx, mods := i, row.ClickModifiers()
+				pendingAction = func() {
+					a.handleRowClick(t, idx, mods)
+				}
+			}
+		}).Grow(1).FillWidth()
+		listEl.PopoverMenu(func(m *ui.Menu) {
+			a.buildDirContextMenu(m, t)
+		}, a.contextMenuOptions())
+		a.updateMarqueeSelection(c, t, listEl, itemRects, anyItemInteracted)
+		if t.CategoryID != "" && t.CategoryLoadingMore {
+			a.viewCategoryLoadMoreSkeleton(c)
+		}
+		if pendingAction != nil {
+			pendingAction()
+		}
 	})
 }
 
@@ -1210,7 +1155,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 						})
 					}
 					chevSlot := ui.Box(c).Size(16, 16).AlignItems(ui.Center).Justify(ui.Center)
-					if ent.IsDir && !isMacApp {
+					if ent.IsDir && !isMacApp && !t.directorySearching() {
 						chevIcon := theme.IconChevronRight
 						if tr.IsExpanded {
 							chevIcon = theme.IconChevronDown
@@ -1556,8 +1501,12 @@ func (a *App) viewStatusBar(c *ui.Context) {
 }
 
 func (a *App) iconBtn(c *ui.Context, icon *ui.SVG, tip string) ui.Element {
+	return a.styleIconButton(c, ui.Box(c), icon, tip)
+}
+
+func (a *App) styleIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, tip string) ui.Element {
 	p := a.palette
-	b := ui.Box(c).Padding(5).Radius(6).Cursor(ui.CursorPointer).Tooltip(tip)
+	b.Padding(5).Radius(6).Cursor(ui.CursorPointer).Tooltip(tip)
 	targetBg := transparentOf(p.BgHover)
 	targetCol := p.TextSecondary
 	if b.Hovered() {

@@ -6,21 +6,6 @@
 <script src="/shared/vendor/hljs/highlight.min.js"></script>
 <style>
   .wrap { display: flex; flex-direction: column; height: 100vh; }
-  .bar {
-    display: flex; align-items: center; gap: 6px; padding: 6px 12px;
-    border-bottom: 1px solid var(--border-subtle); background: var(--bg-canvas);
-    font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; flex-shrink: 0;
-  }
-  .seg {
-    display: inline-flex; padding: 2px; border-radius: 6px;
-    background: var(--bg-sidebar); border: 1px solid var(--border-subtle); gap: 2px;
-  }
-  .seg button {
-    background: transparent; border: none; color: var(--text-secondary);
-    border-radius: 4px; padding: 3px 9px; font-size: 11.5px; cursor: pointer;
-  }
-  .seg button.active { background: var(--bg-active); color: var(--text-primary); font-weight: 500; }
-  .spacer { flex: 1; }
   .body { flex: 1; overflow: auto; padding: 12px 16px 28px; font-size: 12.5px; line-height: 1.6; }
   .node { margin-left: 16px; }
   .node.root { margin-left: 0; }
@@ -46,10 +31,12 @@
     opacity: 0; display: inline-flex; gap: 4px; margin-left: 8px; transition: opacity 0.1s;
   }
   .mini-btn {
+    width: 20px; height: 20px; padding: 0; flex-basis: 20px;
     background: var(--bg-active); border: 1px solid var(--border-default); color: var(--text-secondary);
-    border-radius: 4px; padding: 0 5px; font-size: 10.5px; cursor: pointer;
+    border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
   }
   .mini-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
+  .mini-btn svg { width: 12px; height: 12px; }
   .match-row { background: rgba(76, 123, 240, 0.16) !important; }
   pre.raw { margin: 0; font-size: 12.5px; line-height: 1.62; white-space: pre; tab-size: 2; }
   textarea.editor {
@@ -57,26 +44,19 @@
     background: var(--bg-canvas); color: var(--text-primary);
     padding: 14px 18px; font-size: 12.5px; line-height: 1.62; tab-size: 2;
   }
+  .toast {
+    position: fixed; right: 14px; bottom: 14px; z-index: 20; padding: 7px 11px;
+    border-radius: 7px; background: var(--bg-elevated); border: 1px solid var(--border-strong);
+    color: var(--text-primary); font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+    opacity: 0; transform: translateY(4px); transition: opacity 0.12s, transform 0.12s;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="bar">
-    <div class="seg">
-      <button id="treeBtn" class="active">Tree</button>
-      <button id="rawBtn">Raw</button>
-    </div>
-    <input id="filter" class="sonar-input" type="text" placeholder="Filter..." style="width:160px">
-    <button id="expandBtn" class="sonar-btn">Expand All</button>
-    <button id="collapseBtn" class="sonar-btn">Collapse All</button>
-    <button id="fmtBtn" class="sonar-btn" style="display:none">Format</button>
-    <button id="minBtn" class="sonar-btn" style="display:none">Minify</button>
-    <span id="meta" class="mono" style="font-size:11.5px;color:var(--text-muted)"></span>
-    <span class="spacer"></span>
-    <button id="copyBtn" class="sonar-btn">Copy</button>
-    <span id="status" style="font-size:11.5px;color:var(--text-muted)"></span>
-    <button id="saveBtn" class="sonar-btn primary" style="display:none">Save (⌘S)</button>
-  </div>
   <div id="body" class="body mono">
     <div class="sonar-skel-stack">
       <div class="sonar-skel" style="width:45%;height:11px"></div>
@@ -87,6 +67,7 @@
   </div>
   <textarea id="editor" class="editor mono" spellcheck="false"></textarea>
 </div>
+<div id="toast" class="toast"></div>
 <script>
 let fileMeta = null;
 let rawText = "";
@@ -95,17 +76,82 @@ let parseErr = "";
 let viewMode = "tree"; // "tree" | "raw"
 let editMode = false;
 let minified = false;
+let filterText = "";
+let filterMatches = [];
+let filterMatchIdx = -1;
+let kindMeta = "";
+let fileSizeLabel = "";
 
 function updateLabels() {
-  document.getElementById("treeBtn").textContent = window.sonar.t("treeView");
-  document.getElementById("rawBtn").textContent = window.sonar.t("rawView");
-  document.getElementById("filter").placeholder = window.sonar.t("find");
-  document.getElementById("expandBtn").textContent = window.sonar.t("expandAll");
-  document.getElementById("collapseBtn").textContent = window.sonar.t("collapseAll");
-  document.getElementById("fmtBtn").textContent = window.sonar.t("format");
-  document.getElementById("minBtn").textContent = window.sonar.t("minify");
-  document.getElementById("copyBtn").textContent = window.sonar.t("copy");
-  document.getElementById("saveBtn").textContent = window.sonar.t("save") + " (⌘S)";
+  syncToolbar();
+}
+
+function toolbarSpec() {
+  const primary = [];
+  const secondary = [];
+  if (!editMode) {
+    primary.push({
+      id: "view", kind: "segmented", icon: "tree", tooltip: window.sonar.t("viewMode"),
+      selected: viewMode,
+      items: [
+        { id: "tree", label: window.sonar.t("treeView"), icon: "tree", disabled: !!parseErr },
+        { id: "raw", label: window.sonar.t("rawView"), icon: "code" }
+      ]
+    });
+    if (viewMode === "tree" && !parseErr) {
+      primary.push({
+        id: "filter", kind: "search", icon: "filter", tooltip: window.sonar.t("find"),
+        placeholder: window.sonar.t("find"), value: filterMatchIdx + 1, total: filterMatches.length
+      });
+    }
+  }
+  primary.push({ id: "copy", kind: "button", icon: "copy", tooltip: window.sonar.t("copy") });
+  if (editMode) {
+    primary.push({ id: "save", kind: "button", icon: "save", tooltip: window.sonar.t("save"), shortcut: window.sonar.shortcut("S") });
+  }
+  const canFormat = !parseErr;
+  secondary.push({
+    id: "expand-all", kind: "button", icon: "expand-all", tooltip: window.sonar.t("expandAll"),
+    disabled: editMode || viewMode !== "tree" || !!parseErr
+  });
+  secondary.push({
+    id: "collapse-all", kind: "button", icon: "collapse-all", tooltip: window.sonar.t("collapseAll"),
+    disabled: editMode || viewMode !== "tree" || !!parseErr
+  });
+  secondary.push({ id: "format", kind: "button", icon: "format", tooltip: window.sonar.t("format"), disabled: !canFormat });
+  secondary.push({ id: "minify", kind: "button", icon: "minify", tooltip: window.sonar.t("minify"), disabled: !canFormat });
+  const meta = [];
+  if (kindMeta) meta.push(kindMeta);
+  if (fileSizeLabel) meta.push(fileSizeLabel);
+  return { primary, secondary, meta };
+}
+
+function showToast(msg) {
+  const toast = document.getElementById("toast");
+  toast.textContent = msg;
+  toast.classList.add("show");
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => toast.classList.remove("show"), 1800);
+}
+
+function updateKindMeta() {
+  if (parseErr) {
+    kindMeta = "Raw";
+  } else if (Array.isArray(parsedJSON)) {
+    kindMeta = "Array[" + parsedJSON.length + "]";
+  } else if (parsedJSON && typeof parsedJSON === "object") {
+    kindMeta = "Object{" + Object.keys(parsedJSON).length + "}";
+  } else {
+    kindMeta = typeof parsedJSON;
+  }
+}
+
+function syncFilterState() {
+  window.sonar.setToolbarState({
+    id: "filter",
+    value: filterMatches.length ? filterMatchIdx + 1 : 0,
+    total: filterMatches.length
+  }).catch(() => {});
 }
 
 function tryParse(text) {
@@ -254,6 +300,9 @@ function renderTree(defaultDepth = 2, filterText = "") {
 
   const rootEl = buildNode(null, parsedJSON, "$", 0, false);
   if (rootEl) body.appendChild(rootEl);
+  filterMatches = Array.from(body.querySelectorAll(".match-row"));
+  filterMatchIdx = filterMatches.length ? 0 : -1;
+  syncFilterState();
 }
 
 function appendCopyActions(row, path, val) {
@@ -261,22 +310,34 @@ function appendCopyActions(row, path, val) {
   acts.className = "acts";
   const bp = document.createElement("button");
   bp.className = "mini-btn";
-  bp.textContent = window.sonar.t("copyPath");
+  bp.innerHTML = window.sonar.icon("copy");
+  bp.title = window.sonar.t("copyPath");
+  bp.setAttribute("aria-label", window.sonar.t("copyPath"));
   bp.onclick = async (e) => {
     e.stopPropagation();
     await window.sonar.copyText(path);
-    bp.textContent = window.sonar.t("copied");
-    setTimeout(() => { bp.textContent = window.sonar.t("copyPath"); }, 1100);
+    bp.title = window.sonar.t("copied");
+    bp.setAttribute("aria-label", window.sonar.t("copied"));
+    setTimeout(() => {
+      bp.title = window.sonar.t("copyPath");
+      bp.setAttribute("aria-label", window.sonar.t("copyPath"));
+    }, 1100);
   };
   const bv = document.createElement("button");
   bv.className = "mini-btn";
-  bv.textContent = window.sonar.t("copyVal");
+  bv.innerHTML = window.sonar.icon("copy");
+  bv.title = window.sonar.t("copyVal");
+  bv.setAttribute("aria-label", window.sonar.t("copyVal"));
   bv.onclick = async (e) => {
     e.stopPropagation();
     const s = typeof val === "string" ? val : JSON.stringify(val, null, 2);
     await window.sonar.copyText(s);
-    bv.textContent = window.sonar.t("copied");
-    setTimeout(() => { bv.textContent = window.sonar.t("copyVal"); }, 1100);
+    bv.title = window.sonar.t("copied");
+    bv.setAttribute("aria-label", window.sonar.t("copied"));
+    setTimeout(() => {
+      bv.title = window.sonar.t("copyVal");
+      bv.setAttribute("aria-label", window.sonar.t("copyVal"));
+    }, 1100);
   };
   acts.appendChild(bp);
   acts.appendChild(bv);
@@ -306,23 +367,14 @@ function renderRaw() {
 }
 
 function syncToolbar() {
-  const isTree = viewMode === "tree" && !editMode;
-  const isRaw = viewMode === "raw" && !editMode;
-  document.getElementById("treeBtn").classList.toggle("active", viewMode === "tree");
-  document.getElementById("rawBtn").classList.toggle("active", viewMode === "raw");
-  document.getElementById("treeBtn").disabled = !!parseErr;
-  document.getElementById("filter").style.display = isTree ? "inline-block" : "none";
-  document.getElementById("expandBtn").style.display = isTree ? "inline-flex" : "none";
-  document.getElementById("collapseBtn").style.display = isTree ? "inline-flex" : "none";
-  document.getElementById("fmtBtn").style.display = (isRaw || editMode) && !parseErr ? "inline-flex" : "none";
-  document.getElementById("minBtn").style.display = (isRaw || editMode) && !parseErr ? "inline-flex" : "none";
-  document.getElementById("saveBtn").style.display = editMode ? "inline-flex" : "none";
+  // Re-register the native toolbar whenever controls or availability change.
+  window.sonar.setToolbar(toolbarSpec()).catch(() => {});
 }
 
 function renderCurrent(depth = 2) {
   syncToolbar();
   if (editMode) return;
-  if (viewMode === "tree" && !parseErr) renderTree(depth, document.getElementById("filter").value);
+  if (viewMode === "tree" && !parseErr) renderTree(depth, filterText);
   else renderRaw();
 }
 
@@ -346,51 +398,80 @@ function applyEditMode(enabled) {
 
 async function doSave() {
   const ed = document.getElementById("editor");
-  const st = document.getElementById("status");
-  st.textContent = window.sonar.t("saving");
+  showToast(window.sonar.t("saving"));
   try {
     const res = await window.sonar.saveText(ed.value, fileMeta.modTimeUnix);
     rawText = ed.value;
     if (res.modTimeUnix) fileMeta.modTimeUnix = res.modTimeUnix;
     tryParse(rawText);
-    st.textContent = parseErr ? (window.sonar.t("saved") + " (invalid JSON)") : window.sonar.t("saved");
-    setTimeout(() => { st.textContent = ""; }, 2200);
+    updateKindMeta();
+    syncToolbar();
+    showToast(parseErr ? (window.sonar.t("saved") + " (invalid JSON)") : window.sonar.t("saved"));
   } catch (e) {
-    st.textContent = window.sonar.t("error") + ": " + e.message;
+    showToast(window.sonar.t("error") + ": " + e.message);
   }
 }
 
 window.sonarSetEditMode = applyEditMode;
 window.sonar.onLangChange(() => { updateLabels(); renderCurrent(2); });
 
-document.getElementById("treeBtn").onclick = () => { viewMode = "tree"; renderCurrent(2); };
-document.getElementById("rawBtn").onclick = () => { viewMode = "raw"; renderCurrent(); };
-document.getElementById("expandBtn").onclick = () => renderTree(99, document.getElementById("filter").value);
-document.getElementById("collapseBtn").onclick = () => renderTree(1, document.getElementById("filter").value);
-document.getElementById("fmtBtn").onclick = () => {
-  minified = false;
-  if (editMode && tryParse(document.getElementById("editor").value)) {
-    document.getElementById("editor").value = JSON.stringify(parsedJSON, null, 2);
-  } else renderRaw();
-};
-document.getElementById("minBtn").onclick = () => {
-  minified = true;
-  if (editMode && tryParse(document.getElementById("editor").value)) {
-    document.getElementById("editor").value = JSON.stringify(parsedJSON);
-  } else renderRaw();
-};
-document.getElementById("copyBtn").onclick = async (e) => {
-  const txt = editMode ? document.getElementById("editor").value : (!parseErr && !minified ? JSON.stringify(parsedJSON, null, 2) : rawText);
-  await window.sonar.copyText(txt);
-  e.target.textContent = window.sonar.t("copied");
-  setTimeout(() => { e.target.textContent = window.sonar.t("copy"); }, 1200);
-};
-let fTimer = null;
-document.getElementById("filter").addEventListener("input", (e) => {
-  clearTimeout(fTimer);
-  fTimer = setTimeout(() => renderTree(2, e.target.value), 160);
+function jumpFilter(delta) {
+  if (!filterMatches.length) return;
+  filterMatchIdx = (filterMatchIdx + delta + filterMatches.length) % filterMatches.length;
+  filterMatches[filterMatchIdx].scrollIntoView({ behavior: "smooth", block: "center" });
+  syncFilterState();
+}
+
+window.sonar.onToolbarAction((id, event) => {
+  const type = event && event.type;
+  if (id === "view" && type === "segment") {
+    viewMode = event.option === "raw" ? "raw" : "tree";
+    renderCurrent(2);
+    return;
+  }
+  if (id === "filter") {
+    if (type === "open") {
+      syncFilterState();
+    } else if (type === "query") {
+      filterText = String(event.query || "");
+      clearTimeout(window._filterTimer);
+      window._filterTimer = setTimeout(() => renderTree(2, filterText), 160);
+    } else if (type === "next") {
+      jumpFilter(1);
+    } else if (type === "prev") {
+      jumpFilter(-1);
+    } else if (type === "close") {
+      filterText = "";
+      filterMatches = [];
+      filterMatchIdx = -1;
+      renderTree(2, "");
+    }
+    return;
+  }
+  if (id === "expand-all") renderTree(99, filterText);
+  if (id === "collapse-all") renderTree(1, filterText);
+  if (id === "format") {
+    minified = false;
+    if (editMode && tryParse(document.getElementById("editor").value)) {
+      document.getElementById("editor").value = JSON.stringify(parsedJSON, null, 2);
+    } else {
+      renderRaw();
+    }
+  }
+  if (id === "minify") {
+    minified = true;
+    if (editMode && tryParse(document.getElementById("editor").value)) {
+      document.getElementById("editor").value = JSON.stringify(parsedJSON);
+    } else {
+      renderRaw();
+    }
+  }
+  if (id === "copy") {
+    const txt = editMode ? document.getElementById("editor").value : (!parseErr && !minified ? JSON.stringify(parsedJSON, null, 2) : rawText);
+    window.sonar.copyText(txt).then(() => showToast(window.sonar.t("copied")));
+  }
+  if (id === "save") doSave();
 });
-document.getElementById("saveBtn").onclick = doSave;
 window.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && editMode) {
     e.preventDefault(); doSave();
@@ -404,13 +485,12 @@ window.addEventListener("keydown", (e) => {
   const data = await window.sonar.readText(2 * 1024 * 1024);
   rawText = data.text || "";
   const ok = tryParse(rawText);
+  fileSizeLabel = window.sonar.fmtSize(data.totalSize);
   if (!ok) {
     viewMode = "raw";
-    document.getElementById("meta").textContent = "Raw (" + parseErr + ")";
-  } else {
-    const kind = Array.isArray(parsedJSON) ? ("Array[" + parsedJSON.length + "]") : (parsedJSON && typeof parsedJSON === "object" ? ("Object{" + Object.keys(parsedJSON).length + "}") : typeof parsedJSON);
-    document.getElementById("meta").textContent = kind + " · " + window.sonar.fmtSize(data.totalSize);
   }
+  updateKindMeta();
+  syncToolbar();
   applyEditMode(editMode);
 })().catch((err) => {
   document.getElementById("body").textContent = "Failed to load JSON: " + err.message;

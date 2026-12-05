@@ -16,7 +16,8 @@
   },
   "capabilities": {
     "editable": false,
-    "streaming": false
+    "streaming": false,
+    "toolbar": 1
   },
   "permissions": ["fs:read-current"]
 }

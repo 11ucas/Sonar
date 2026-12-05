@@ -12,12 +12,6 @@
 <script src="/shared/vendor/katex/katex.min.js"></script>
 <style>
   .wrap { display: flex; flex-direction: column; height: 100vh; }
-  .bar {
-    display: flex; align-items: center; gap: 8px; padding: 6px 12px;
-    border-bottom: 1px solid var(--border-subtle); background: var(--bg-canvas);
-    font-size: 12px; color: var(--text-secondary); flex-shrink: 0;
-  }
-  .spacer { flex: 1; }
   .main { display: flex; flex: 1; min-height: 0; overflow: hidden; }
   .toc {
     width: 210px; flex-shrink: 0; border-right: 1px solid var(--border-subtle);
@@ -68,10 +62,8 @@
     font-size: 11px; color: var(--text-muted);
   }
   .doc .code-copy {
-    background: transparent; border: 1px solid var(--border-default); color: var(--text-secondary);
-    border-radius: 4px; padding: 1px 7px; font-size: 11px; cursor: pointer;
+    width: 22px; height: 22px; flex-basis: 22px;
   }
-  .doc .code-copy:hover { background: var(--bg-hover); color: var(--text-primary); }
   .doc pre {
     margin: 0; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.6;
   }
@@ -96,19 +88,19 @@
     background: var(--bg-canvas); color: var(--text-primary);
     padding: 16px 22px; font-size: 13px; line-height: 1.68; tab-size: 4;
   }
+  .toast {
+    position: fixed; right: 14px; bottom: 14px; z-index: 20; padding: 7px 11px;
+    border-radius: 7px; background: var(--bg-elevated); border: 1px solid var(--border-strong);
+    color: var(--text-primary); font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+    opacity: 0; transform: translateY(4px); transition: opacity 0.12s, transform 0.12s;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="bar">
-    <button id="tocBtn" class="sonar-btn" title="Outline">☰ <span id="tocLbl">Outline</span></button>
-    <span id="encBadge" class="sonar-badge mono" style="display:none"></span>
-    <span id="truncNote" class="mono" style="font-size:11.5px;color:var(--accent-warning);display:none"></span>
-    <button id="loadMoreBtn" class="sonar-btn" style="display:none">Load more</button>
-    <span class="spacer"></span>
-    <span id="status" style="color:var(--text-muted);font-size:11.5px"></span>
-    <button id="saveBtn" class="sonar-btn primary" style="display:none">Save (⌘S)</button>
-  </div>
   <div id="main" class="main">
     <aside id="toc" class="toc"></aside>
     <div id="docScroll" class="doc-scroll">
@@ -127,22 +119,55 @@
     <textarea id="editor" class="editor mono" spellcheck="false"></textarea>
   </div>
 </div>
+<div id="toast" class="toast"></div>
 <script>
 let fileMeta = null;
 let rawText = "";
 let currentMaxBytes = 512 * 1024;
 let editMode = false;
 let tocOpen = false;
+let lastEncoding = "";
+let truncatedMeta = "";
+let canLoadMore = false;
 
 function updateLabels() {
-  document.getElementById("tocLbl").textContent = window.sonar.t("toc");
-  document.getElementById("saveBtn").textContent = window.sonar.t("save") + " (⌘S)";
-  document.getElementById("loadMoreBtn").textContent = window.sonar.t("loadMore");
   const tocTitle = document.querySelector(".toc-title");
   if (tocTitle) tocTitle.textContent = window.sonar.t("toc");
   document.querySelectorAll(".code-copy").forEach((b) => {
-    if (!b.dataset.copied) b.textContent = window.sonar.t("copy");
+    const label = b.dataset.copied ? window.sonar.t("copied") : window.sonar.t("copy");
+    b.title = label;
+    b.setAttribute("aria-label", label);
   });
+  syncToolbar();
+}
+
+function toolbarSpec() {
+  const primary = [];
+  const secondary = [];
+  if (editMode) {
+    primary.push({ id: "save", kind: "button", icon: "save", tooltip: window.sonar.t("save"), shortcut: window.sonar.shortcut("S") });
+  } else {
+    primary.push({ id: "outline", kind: "toggle", icon: "outline", tooltip: window.sonar.t("toc"), active: tocOpen });
+  }
+  if (canLoadMore) {
+    secondary.push({ id: "load-more", kind: "button", icon: "plus", tooltip: window.sonar.t("loadMore") });
+  }
+  const meta = [];
+  if (lastEncoding && lastEncoding !== "UTF-8") meta.push(lastEncoding);
+  if (truncatedMeta) meta.push(truncatedMeta);
+  return { primary, secondary, meta };
+}
+
+function syncToolbar() {
+  window.sonar.setToolbar(toolbarSpec()).catch(() => {});
+}
+
+function showToast(msg) {
+  const toast = document.getElementById("toast");
+  toast.textContent = msg;
+  toast.classList.add("show");
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => toast.classList.remove("show"), 1800);
 }
 
 function escapeHTML(s) {
@@ -209,9 +234,11 @@ function renderMarkdown(md) {
       } catch (_) {}
     }
     const label = lang ? escapeHTML(lang) : "text";
+    const copyLabel = window.sonar.t("copy");
     return '<div class="code-block">' +
       '<div class="code-head"><span class="mono">' + label + '</span>' +
-      '<button class="code-copy" type="button">' + window.sonar.t("copy") + '</button></div>' +
+      '<button class="code-copy sonar-icon-btn compact" type="button" title="' + copyLabel + '" aria-label="' + copyLabel + '">' +
+      window.sonar.icon("copy") + '</button></div>' +
       '<pre><code class="hljs">' + highlighted + '</code></pre></div>';
   };
 
@@ -251,8 +278,13 @@ function renderMarkdown(md) {
       if (!codeEl) return;
       await window.sonar.copyText(codeEl.textContent || "");
       btn.dataset.copied = "1";
-      btn.textContent = window.sonar.t("copied");
-      setTimeout(() => { delete btn.dataset.copied; btn.textContent = window.sonar.t("copy"); }, 1400);
+      btn.title = window.sonar.t("copied");
+      btn.setAttribute("aria-label", window.sonar.t("copied"));
+      setTimeout(() => {
+        delete btn.dataset.copied;
+        btn.title = window.sonar.t("copy");
+        btn.setAttribute("aria-label", window.sonar.t("copy"));
+      }, 1400);
     };
   });
 
@@ -309,8 +341,6 @@ function buildTOC() {
 function applyEditMode(enabled) {
   editMode = !!enabled;
   if (fileMeta) fileMeta.editEnabled = editMode;
-  document.getElementById("saveBtn").style.display = editMode ? "inline-flex" : "none";
-  document.getElementById("tocBtn").style.display = editMode ? "none" : "inline-flex";
   document.getElementById("toc").classList.toggle("open", !editMode && tocOpen);
   document.getElementById("docScroll").style.display = editMode ? "none" : "block";
   const ed = document.getElementById("editor");
@@ -321,60 +351,51 @@ function applyEditMode(enabled) {
   } else {
     renderMarkdown(rawText);
   }
+  syncToolbar();
 }
 
 async function doSave() {
   if (!fileMeta) return;
   const ed = document.getElementById("editor");
-  const st = document.getElementById("status");
-  st.textContent = window.sonar.t("saving");
+  showToast(window.sonar.t("saving"));
   try {
     const res = await window.sonar.saveText(ed.value, fileMeta.modTimeUnix);
     rawText = ed.value;
     if (res.modTimeUnix) fileMeta.modTimeUnix = res.modTimeUnix;
-    st.textContent = window.sonar.t("saved");
-    setTimeout(() => { st.textContent = ""; }, 2000);
+    showToast(window.sonar.t("saved"));
   } catch (e) {
-    st.textContent = window.sonar.t("error") + ": " + e.message;
+    showToast(window.sonar.t("error") + ": " + e.message);
   }
 }
 
 async function loadContent(maxBytes) {
   const data = await window.sonar.readText(maxBytes);
   rawText = data.text;
-  const encBadge = document.getElementById("encBadge");
-  if (data.encoding && data.encoding !== "UTF-8") {
-    encBadge.textContent = data.encoding;
-    encBadge.style.display = "inline-flex";
-  } else {
-    encBadge.style.display = "none";
-  }
-  const truncNote = document.getElementById("truncNote");
-  const loadMoreBtn = document.getElementById("loadMoreBtn");
+  lastEncoding = data.encoding || "";
+  truncatedMeta = "";
+  canLoadMore = false;
   if (data.truncated) {
-    truncNote.textContent = window.sonar.fmtSize(data.loadedBytes) + " / " + window.sonar.fmtSize(data.totalSize);
-    truncNote.style.display = "inline";
-    loadMoreBtn.style.display = data.canLoadMore ? "inline-flex" : "none";
-  } else {
-    truncNote.style.display = "none";
-    loadMoreBtn.style.display = "none";
+    truncatedMeta = window.sonar.fmtSize(data.loadedBytes) + " / " + window.sonar.fmtSize(data.totalSize);
+    canLoadMore = !!data.canLoadMore;
   }
+  syncToolbar();
   applyEditMode(editMode);
 }
 
 window.sonarSetEditMode = applyEditMode;
 window.sonar.onLangChange(updateLabels);
-
-document.getElementById("tocBtn").onclick = () => {
-  tocOpen = !tocOpen;
-  document.getElementById("toc").classList.toggle("open", tocOpen);
-  document.getElementById("tocBtn").classList.toggle("active", tocOpen);
-};
-document.getElementById("loadMoreBtn").onclick = async () => {
-  currentMaxBytes = Math.min(16 * 1024 * 1024, currentMaxBytes * 4);
-  await loadContent(currentMaxBytes);
-};
-document.getElementById("saveBtn").onclick = doSave;
+window.sonar.onToolbarAction((id) => {
+  if (id === "outline") {
+    tocOpen = !tocOpen;
+    document.getElementById("toc").classList.toggle("open", !editMode && tocOpen);
+    window.sonar.setToolbarState({ id: "outline", active: tocOpen }).catch(() => {});
+  } else if (id === "load-more") {
+    currentMaxBytes = Math.min(16 * 1024 * 1024, currentMaxBytes * 4);
+    loadContent(currentMaxBytes);
+  } else if (id === "save") {
+    doSave();
+  }
+});
 window.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && editMode) {
     e.preventDefault();

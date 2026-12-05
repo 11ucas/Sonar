@@ -33,9 +33,10 @@ import (
 type Kind int
 
 const (
-	KindNative  Kind = iota // Directory summary, metadata, or unsupported binary
-	KindWebView             // Embedded ui.WebView running a built-in or user plugin
-	KindCLI                 // Local CLI adapter output rendered in universal shell
+	KindNative       Kind = iota // Directory summary, metadata, or unsupported binary
+	KindWebView                  // Embedded ui.WebView running a built-in or user plugin
+	KindCLI                      // Local CLI adapter output rendered in universal shell
+	KindIncompatible             // Matched plugin cannot run with the current toolbar protocol
 )
 
 // Manifest defines a VSCode-style WebView preview plugin.
@@ -53,6 +54,7 @@ type Manifest struct {
 	Capabilities struct {
 		Editable  bool `json:"editable"`
 		Streaming bool `json:"streaming"`
+		Toolbar   int  `json:"toolbar,omitempty"`
 	} `json:"capabilities"`
 	Permissions []string `json:"permissions"`
 }
@@ -70,6 +72,7 @@ type loadedPlugin struct {
 	manifest Manifest
 	fsys     fs.FS // root of this plugin's files
 	builtin  bool
+	dir      string
 }
 
 // Plan is the resolved preview decision for a given file entry.
@@ -82,6 +85,7 @@ type Plan struct {
 	URL        string
 	Entry      provider.Entry
 	CLIAdapter *config.CLIAdapterConfig
+	PluginPath string
 }
 
 // ActiveTarget stores the currently authorized file for the sandboxed WebView plugin.
@@ -122,6 +126,10 @@ type Manager struct {
 	onOpenRelative   func(hostID provider.HostID, absPath string)
 	onPickExtractDir func(defaultDir, title string) (string, bool)
 	onExtracted      func(destDir string, count int)
+
+	toolbars       map[string]ToolbarSpec
+	onToolbarHooks map[uint64]func(token string)
+	nextToolbarID  uint64
 }
 
 func NewManager(reg *provider.Registry, userPluginsDir string, cliAdapters []config.CLIAdapterConfig, initialTheme string) (*Manager, error) {
@@ -137,17 +145,19 @@ func NewManager(reg *provider.Registry, userPluginsDir string, cliAdapters []con
 	homeDir, _ := os.UserHomeDir()
 
 	m := &Manager{
-		reg:          reg,
-		byID:         make(map[string]*loadedPlugin),
-		cliAdapters:  cliAdapters,
-		sessionNonce: nonceHex,
-		remoteCache:  rc,
-		excelCache:   newExcelCache(),
-		safeHomeDir:  filepath.Clean(homeDir),
-		theme:        initialTheme,
-		lang:         "en",
-		targets:      make(map[string]ActiveTarget),
-		onSavedHooks: make(map[uint64]func(hostID provider.HostID, path string)),
+		reg:            reg,
+		byID:           make(map[string]*loadedPlugin),
+		cliAdapters:    cliAdapters,
+		sessionNonce:   nonceHex,
+		remoteCache:    rc,
+		excelCache:     newExcelCache(),
+		safeHomeDir:    filepath.Clean(homeDir),
+		theme:          initialTheme,
+		lang:           "en",
+		targets:        make(map[string]ActiveTarget),
+		onSavedHooks:   make(map[uint64]func(hostID provider.HostID, path string)),
+		toolbars:       make(map[string]ToolbarSpec),
+		onToolbarHooks: make(map[uint64]func(token string)),
 	}
 	m.loadBuiltinPlugins()
 	if userPluginsDir != "" {
@@ -294,6 +304,7 @@ func (m *Manager) registerTargetLocked(at ActiveTarget) {
 		m.targetOrder = m.targetOrder[1:]
 		if evict != at.Token {
 			delete(m.targets, evict)
+			delete(m.toolbars, evict)
 		}
 	}
 }
@@ -346,11 +357,12 @@ func (m *Manager) loadUserPlugins(dir string) {
 		if !de.IsDir() {
 			continue
 		}
-		m.registerPluginFS(os.DirFS(filepath.Join(dir, de.Name())), false)
+		pluginDir := filepath.Join(dir, de.Name())
+		m.registerPluginFS(os.DirFS(pluginDir), false, pluginDir)
 	}
 }
 
-func (m *Manager) registerPluginFS(fsys fs.FS, builtin bool) {
+func (m *Manager) registerPluginFS(fsys fs.FS, builtin bool, dirs ...string) {
 	data, err := fs.ReadFile(fsys, "manifest.json")
 	if err != nil {
 		return
@@ -359,7 +371,11 @@ func (m *Manager) registerPluginFS(fsys fs.FS, builtin bool) {
 	if err := json.Unmarshal(data, &man); err != nil || man.ID == "" || man.Entry == "" {
 		return
 	}
-	lp := &loadedPlugin{manifest: man, fsys: fsys, builtin: builtin}
+	dir := ""
+	if len(dirs) > 0 {
+		dir = dirs[0]
+	}
+	lp := &loadedPlugin{manifest: man, fsys: fsys, builtin: builtin, dir: dir}
 	if _, exists := m.byID[man.ID]; exists {
 		for i, p := range m.plugins {
 			if p.manifest.ID == man.ID {
@@ -386,6 +402,15 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 	// 1. Check WebView plugins by priority.
 	for _, lp := range m.plugins {
 		if matchesPlugin(&lp.manifest, nameLower, ext, mimeLower) {
+			if lp.manifest.Capabilities.Toolbar < ToolbarProtocolVersion {
+				return Plan{
+					Kind:       KindIncompatible,
+					PluginID:   lp.manifest.ID,
+					PluginName: lp.manifest.Name,
+					PluginPath: lp.dir,
+					Entry:      entry,
+				}
+			}
 			fileToken := randomHex(12)
 			m.mu.Lock()
 			m.registerTargetLocked(ActiveTarget{
@@ -417,6 +442,7 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 				Kind:       KindWebView,
 				PluginID:   lp.manifest.ID,
 				PluginName: lp.manifest.Name,
+				PluginPath: lp.dir,
 				Editable:   lp.manifest.Capabilities.Editable && lp.manifest.HasPermission("fs:write-current") && (p == nil || p.Kind() != "s3"),
 				Token:      fileToken,
 				URL:        u,
@@ -510,6 +536,8 @@ func (m *Manager) startServer() error {
 	mux.HandleFunc("/api/archive/extract", m.handleArchiveExtract)
 	mux.HandleFunc("/api/action/open-external", m.handleOpenExternal)
 	mux.HandleFunc("/api/action/open-relative", m.handleOpenRelative)
+	mux.HandleFunc("/api/toolbar/register", m.handleToolbarRegister)
+	mux.HandleFunc("/api/toolbar/state", m.handleToolbarState)
 	mux.HandleFunc("/cli/view", m.handleCLIView)
 
 	m.server = &http.Server{
@@ -1329,6 +1357,58 @@ func (m *Manager) handleArchiveExtract(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(res)
 }
 
+func (m *Manager) handleToolbarRegister(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	active, ok := m.checkFileToken(r)
+	if !ok {
+		http.Error(w, "invalid file token", http.StatusForbidden)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	var spec ToolbarSpec
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&spec); err != nil {
+		http.Error(w, "invalid toolbar spec: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := m.SetToolbar(active.Token, spec); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+}
+
+func (m *Manager) handleToolbarState(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	active, ok := m.checkFileToken(r)
+	if !ok {
+		http.Error(w, "invalid file token", http.StatusForbidden)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	var patch ToolbarStatePatch
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&patch); err != nil {
+		http.Error(w, "invalid toolbar state: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := m.UpdateToolbarState(active.Token, patch); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+}
+
 func (m *Manager) handleOpenExternal(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -1505,6 +1585,19 @@ code, pre, .mono { font-family: "JetBrains Mono", "SF Mono", "DejaVu Sans Mono",
 .sonar-btn.primary:hover { opacity: 0.9; }
 .sonar-btn.active { background: var(--accent-info); color: #fff; border-color: transparent; }
 .sonar-btn:disabled { opacity: 0.45; cursor: default; }
+.sonar-icon-btn {
+  width: 26px; height: 26px; padding: 0; flex: 0 0 26px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; color: var(--text-secondary); cursor: pointer;
+  border: 1px solid transparent; border-radius: 5px;
+}
+.sonar-icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.sonar-icon-btn:focus-visible { outline: 1.5px solid var(--accent-info); outline-offset: -1px; }
+.sonar-icon-btn:disabled { opacity: 0.45; cursor: default; }
+.sonar-icon-btn svg { width: 14px; height: 14px; display: block; }
+.sonar-icon-btn.compact { width: 22px; height: 22px; flex-basis: 22px; border-radius: 4px; }
+.sonar-icon-btn.compact svg { width: 12px; height: 12px; }
+.sonar-icon-btn.active { background: var(--bg-active); color: var(--accent-info); }
 .sonar-input {
   background: var(--bg-input); border: 1px solid var(--border-default); color: var(--text-primary);
   border-radius: 6px; padding: 4px 9px; font-size: 12px; outline: none;
@@ -1595,6 +1688,29 @@ const previewSDKJS = `(function() {
 
   const themeListeners = [];
   const langListeners = [];
+  let toolbarHandler = null;
+  const ICONS = {
+    copy: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>',
+    check: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    close: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    extract: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+    grid: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>',
+    outline: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="14" y1="18" x2="20" y2="18"/><line x1="4" y1="12" x2="5" y2="12"/><line x1="9" y1="18" x2="10" y2="18"/></svg>',
+    plus: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+    back: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>',
+    forward: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
+    command: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 3 12 9 18"/><polyline points="15 6 21 12 15 18"/></svg>'
+  };
+
+  window.__sonarToolbarDispatch = function (event) {
+    if (!toolbarHandler || !event) return false;
+    try {
+      toolbarHandler(String(event.id || ""), event);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  };
 
   const themeLink = document.createElement("link");
   themeLink.id = "sonar-theme-css";
@@ -1640,6 +1756,7 @@ const previewSDKJS = `(function() {
       loadMore: "Load more", truncated: "Truncated", loading: "Loading...",
       error: "Error", filterRows: "Filter rows...", rows: "rows", cols: "cols",
       delimiter: "Delimiter", encoding: "Encoding", freezeHeader: "Freeze 1st row",
+      auto: "Auto", comma: "Comma (,)", semicolon: "Semicolon (;)", tabDelimiter: "Tab (\\t)",
       prev: "Prev", next: "Next", page: "Page", of: "of",
       fitWidth: "Fit Width", fitPage: "Fit Page", darkInvert: "Dark Invert",
       thumbnails: "Pages", outline: "Outline", noOutline: "No outline",
@@ -1655,11 +1772,16 @@ const previewSDKJS = `(function() {
       remoteConfirmDesc: "This remote file is {size} (exceeds {limit} auto-cache limit). Download to temporary cache for preview?",
       downloadPreview: "Download & Preview",
       downloading: "Downloading remote file...",
-      cellDetail: "Cell Content", close: "Close",
+      cellDetail: "Cell Content", close: "Close", copyCell: "Copy cell",
       rowNum: "Row", colNum: "Col",
       sheetTruncated: "Sheet capped at 50,000 rows",
       noMatch: "No matches",
-      allLoaded: "All loaded"
+      allLoaded: "All loaded",
+      viewMode: "View", sidebar: "Sidebar", pageNav: "Page",
+      zoomIn: "Zoom in", zoomOut: "Zoom out", actualSize: "Actual size", fitView: "Fit",
+      rotate: "Rotate 90°", transparency: "Transparency grid",
+      findPrev: "Previous match", findNext: "Next match", closeFind: "Close find",
+      copyContent: "Copy", saveFile: "Save", openFind: "Find"
     },
     "zh-CN": {
       save: "保存", saving: "正在保存...", saved: "已保存", copy: "复制", copied: "已复制",
@@ -1667,6 +1789,7 @@ const previewSDKJS = `(function() {
       loadMore: "加载更多", truncated: "已截断", loading: "加载中...",
       error: "错误", filterRows: "筛选行...", rows: "行", cols: "列",
       delimiter: "分隔符", encoding: "编码", freezeHeader: "冻结首行",
+      auto: "自动", comma: "逗号 (,)", semicolon: "分号 (;)", tabDelimiter: "制表符 (\\t)",
       prev: "上一页", next: "下一页", page: "页", of: "/",
       fitWidth: "适应宽度", fitPage: "适应整页", darkInvert: "深色反色",
       thumbnails: "缩略图", outline: "目录", noOutline: "无目录大纲",
@@ -1682,11 +1805,16 @@ const previewSDKJS = `(function() {
       remoteConfirmDesc: "该远程文件大小为 {size}（超过 {limit} 自动缓存阈值），是否下载到本地临时缓存进行预览？",
       downloadPreview: "下载并预览",
       downloading: "正在拉取远程文件...",
-      cellDetail: "单元格详情", close: "关闭",
+      cellDetail: "单元格详情", close: "关闭", copyCell: "复制单元格",
       rowNum: "行", colNum: "列",
       sheetTruncated: "工作表已限制最多显示 50,000 行",
       noMatch: "无匹配结果",
-      allLoaded: "已全部加载"
+      allLoaded: "已全部加载",
+      viewMode: "视图", sidebar: "侧栏", pageNav: "页码",
+      zoomIn: "放大", zoomOut: "缩小", actualSize: "实际大小", fitView: "适应窗口",
+      rotate: "旋转 90°", transparency: "透明网格",
+      findPrev: "上一个匹配", findNext: "下一个匹配", closeFind: "关闭查找",
+      copyContent: "复制", saveFile: "保存", openFind: "查找"
     }
   };
 
@@ -1712,6 +1840,11 @@ const previewSDKJS = `(function() {
       return s;
     },
     fmtSize,
+    icon(name) { return ICONS[name] || ICONS.command; },
+    shortcut(key) {
+      const mac = /Mac|iPhone|iPad/i.test(navigator.platform || "");
+      return mac ? ("⌘" + key) : ("Ctrl+" + key);
+    },
     onThemeChange(fn) { themeListeners.push(fn); },
     onLangChange(fn) { langListeners.push(fn); },
     authURL,
@@ -1829,6 +1962,27 @@ const previewSDKJS = `(function() {
         ta.remove();
         return ok;
       }
+    },
+    async setToolbar(spec) {
+      const res = await fetch(authURL("/api/toolbar/register"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(spec || {}),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    async setToolbarState(patch) {
+      const res = await fetch(authURL("/api/toolbar/state"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch || {}),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onToolbarAction(fn) {
+      toolbarHandler = typeof fn === "function" ? fn : null;
     },
     renderRemoteConfirm(container, size, limitBytes, onConfirm) {
       container.innerHTML = "";

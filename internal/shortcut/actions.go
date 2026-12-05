@@ -17,6 +17,7 @@ const (
 	ActionQuickJump         = "quick_jump"
 	ActionGlobalQuickJump   = "quick_jump_global"
 	ActionEditPath          = "edit_path"
+	ActionFind              = "find"
 	ActionHistoryBack       = "history_back"
 	ActionHistoryForward    = "history_forward"
 	ActionGoParent          = "go_parent"
@@ -82,6 +83,7 @@ func (a Action) DefaultBindings(goos string) []string {
 var Actions = []Action{
 	{ID: ActionQuickJump, Group: GroupNavigation, LabelKey: "shortcuts.item.quick_jump", Defaults: []string{"CmdOrCtrl+K", "CmdOrCtrl+Shift+F"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
 	{ID: ActionGlobalQuickJump, Group: GroupGlobal, LabelKey: "shortcuts.item.global_quick_jump", Defaults: []string{"Alt+Shift+Space"}, PlatformDefaults: map[string][]string{"darwin": {"CmdOrCtrl+Shift+F"}}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
+	{ID: ActionFind, Group: GroupNavigation, LabelKey: "pane.find_directory", Defaults: []string{"CmdOrCtrl+F"}, ShowInSettings: true, ShowInCheatSheet: true},
 	{ID: ActionEditPath, Group: GroupNavigation, LabelKey: "shortcuts.item.edit_path", Defaults: []string{"CmdOrCtrl+L"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
 	{ID: ActionHistoryBack, Group: GroupNavigation, LabelKey: "shortcuts.item.history_back", Defaults: []string{"CmdOrCtrl+BracketLeft"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
 	{ID: ActionHistoryForward, Group: GroupNavigation, LabelKey: "shortcuts.item.history_forward", Defaults: []string{"CmdOrCtrl+BracketRight"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},

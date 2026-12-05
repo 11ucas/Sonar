@@ -326,154 +326,15 @@ func (a *App) rebuildTreeRows(t *Tab) {
 		prevPath = t.TreeRows[t.SelectedIdx].Entry.Path
 	}
 
-	q := strings.ToLower(strings.TrimSpace(t.FilterText))
 	rootClean := cleanPathForHost(t.HostID, t.Dir)
-	ancestors := map[string]bool{rootClean: true}
-	if t.HostID == provider.LocalHostID {
-		if realRoot, err := filepath.EvalSymlinks(rootClean); err == nil && realRoot != "" {
-			ancestors[filepath.Clean(realRoot)] = true
+	if strings.TrimSpace(t.FilterText) != "" {
+		t.TreeRows = make([]TreeRow, 0, len(t.Filtered))
+		for _, entry := range t.Filtered {
+			t.TreeRows = append(t.TreeRows, TreeRow{Kind: TreeRowEntry, Entry: entry, ParentPath: rootClean})
 		}
+	} else {
+		t.TreeRows = a.buildExpandedTreeRows(t, rootClean)
 	}
-
-	var buildLevel func(parentClean string, raw []provider.Entry, depth int, visited map[string]bool) ([]TreeRow, bool)
-	buildLevel = func(parentClean string, raw []provider.Entry, depth int, visited map[string]bool) ([]TreeRow, bool) {
-		items := make([]provider.Entry, 0, len(raw))
-		for _, e := range raw {
-			if !a.showHidden && e.IsHidden && q == "" {
-				continue
-			}
-			items = append(items, e)
-		}
-		a.sortEntries(items)
-
-		rows := make([]TreeRow, 0, len(items))
-		anyMatch := false
-
-		for _, e := range items {
-			cleanP := cleanPathForHost(t.HostID, e.Path)
-			nameMatch := a.entryMatchesFilter(e, q)
-
-			if !e.IsDir {
-				if nameMatch {
-					rows = append(rows, TreeRow{
-						Kind:       TreeRowEntry,
-						Entry:      e,
-						ParentPath: parentClean,
-						Depth:      depth,
-					})
-					anyMatch = true
-				}
-				continue
-			}
-
-			expanded := t.TreeExpanded[cleanP]
-			loading := t.TreeLoading[cleanP]
-			errMsg := t.TreeErrors[cleanP]
-
-			if !expanded {
-				if nameMatch {
-					rows = append(rows, TreeRow{
-						Kind:       TreeRowEntry,
-						Entry:      e,
-						ParentPath: parentClean,
-						Depth:      depth,
-						IsExpanded: false,
-						IsLoading:  false,
-					})
-					anyMatch = true
-				}
-				continue
-			}
-
-			// Symlink cycle guard for expanded directories.
-			realKey := ""
-			canRecurse := !visited[cleanP]
-			if canRecurse && t.HostID == provider.LocalHostID && e.Symlink != "" {
-				if resolved, err := filepath.EvalSymlinks(cleanP); err == nil && resolved != "" {
-					realKey = filepath.Clean(resolved)
-					if visited[realKey] {
-						canRecurse = false
-					}
-				}
-			}
-
-			children, hasCached := t.TreeChildren[cleanP]
-			if hasCached && canRecurse {
-				visited[cleanP] = true
-				if realKey != "" {
-					visited[realKey] = true
-				}
-				childRows, childMatched := buildLevel(cleanP, children, depth+1, visited)
-				delete(visited, cleanP)
-				if realKey != "" {
-					delete(visited, realKey)
-				}
-
-				if q != "" && !nameMatch && !childMatched {
-					continue
-				}
-				rows = append(rows, TreeRow{
-					Kind:       TreeRowEntry,
-					Entry:      e,
-					ParentPath: parentClean,
-					Depth:      depth,
-					IsExpanded: true,
-					IsLoading:  loading,
-				})
-				if q == "" && errMsg != "" {
-					rows = append(rows, TreeRow{
-						Kind:       TreeRowError,
-						ParentPath: cleanP,
-						Depth:      depth + 1,
-						Message:    errMsg,
-					})
-				} else {
-					rows = append(rows, childRows...)
-				}
-				anyMatch = true
-				continue
-			}
-
-			// Expanded directory not yet cached (loading or error or cycle).
-			if q != "" && !nameMatch {
-				continue
-			}
-			rows = append(rows, TreeRow{
-				Kind:       TreeRowEntry,
-				Entry:      e,
-				ParentPath: parentClean,
-				Depth:      depth,
-				IsExpanded: true,
-				IsLoading:  loading,
-			})
-			if q == "" {
-				if loading {
-					rows = append(rows, TreeRow{
-						Kind:       TreeRowLoading,
-						ParentPath: cleanP,
-						Depth:      depth + 1,
-					})
-				} else if errMsg != "" {
-					rows = append(rows, TreeRow{
-						Kind:       TreeRowError,
-						ParentPath: cleanP,
-						Depth:      depth + 1,
-						Message:    errMsg,
-					})
-				}
-			}
-			anyMatch = true
-		}
-
-		if t.s3TreeNext[parentClean] != "" {
-			rows = append(rows, TreeRow{Kind: TreeRowMore, ParentPath: parentClean, Depth: depth})
-			anyMatch = true
-		}
-		return rows, anyMatch
-	}
-
-	rows, _ := buildLevel(rootClean, t.Entries, 0, ancestors)
-	t.TreeRows = rows
 
 	if prevPath != "" {
 		found := false
@@ -494,6 +355,75 @@ func (a *App) rebuildTreeRows(t *Tab) {
 	if a.effectiveViewMode(t) == ViewTree {
 		a.pruneSelectionSet(t)
 	}
+}
+
+func (a *App) buildExpandedTreeRows(t *Tab, rootClean string) []TreeRow {
+	visited := map[string]bool{rootClean: true}
+	if t.HostID == provider.LocalHostID {
+		if realRoot, err := filepath.EvalSymlinks(rootClean); err == nil && realRoot != "" {
+			visited[filepath.Clean(realRoot)] = true
+		}
+	}
+
+	var rows []TreeRow
+	var buildLevel func(parentClean string, raw []provider.Entry, depth int)
+	buildLevel = func(parentClean string, raw []provider.Entry, depth int) {
+		items := make([]provider.Entry, 0, len(raw))
+		for _, e := range raw {
+			if a.showHidden || !e.IsHidden {
+				items = append(items, e)
+			}
+		}
+		a.sortEntries(items)
+
+		for _, e := range items {
+			cleanP := cleanPathForHost(t.HostID, e.Path)
+			expanded := e.IsDir && t.TreeExpanded[cleanP]
+			loading := expanded && t.TreeLoading[cleanP]
+			rows = append(rows, TreeRow{
+				Kind: TreeRowEntry, Entry: e, ParentPath: parentClean, Depth: depth,
+				IsExpanded: expanded, IsLoading: loading,
+			})
+			if !expanded {
+				continue
+			}
+
+			// Symlink cycle guard for expanded directories.
+			realKey := ""
+			canRecurse := !visited[cleanP]
+			if canRecurse && t.HostID == provider.LocalHostID && e.Symlink != "" {
+				if resolved, err := filepath.EvalSymlinks(cleanP); err == nil && resolved != "" {
+					realKey = filepath.Clean(resolved)
+					if visited[realKey] {
+						canRecurse = false
+					}
+				}
+			}
+
+			children, hasCached := t.TreeChildren[cleanP]
+			if errMsg := t.TreeErrors[cleanP]; errMsg != "" && (hasCached && canRecurse || !loading) {
+				rows = append(rows, TreeRow{Kind: TreeRowError, ParentPath: cleanP, Depth: depth + 1, Message: errMsg})
+			} else if hasCached && canRecurse {
+				visited[cleanP] = true
+				if realKey != "" {
+					visited[realKey] = true
+				}
+				buildLevel(cleanP, children, depth+1)
+				delete(visited, cleanP)
+				if realKey != "" {
+					delete(visited, realKey)
+				}
+			} else if loading {
+				rows = append(rows, TreeRow{Kind: TreeRowLoading, ParentPath: cleanP, Depth: depth + 1})
+			}
+		}
+
+		if t.s3TreeNext[parentClean] != "" {
+			rows = append(rows, TreeRow{Kind: TreeRowMore, ParentPath: parentClean, Depth: depth})
+		}
+	}
+	buildLevel(rootClean, t.Entries, 0)
+	return rows
 }
 
 func (a *App) nearestSelectableTreeIdx(t *Tab, idx int) int {
@@ -596,7 +526,7 @@ func (a *App) pruneSelectionSet(t *Tab) {
 
 // expandTreeDir expands dirPath in Tree Mode, using cached children if available or loading on demand.
 func (a *App) expandTreeDir(t *Tab, dirPath string) {
-	if t == nil || t.CategoryID != "" || dirPath == "" {
+	if t == nil || t.CategoryID != "" || t.directorySearching() || dirPath == "" {
 		return
 	}
 	a.markWindowInteracted()
@@ -617,7 +547,7 @@ func (a *App) expandTreeDir(t *Tab, dirPath string) {
 }
 
 func (a *App) collapseTreeDir(t *Tab, dirPath string) {
-	if t == nil || dirPath == "" {
+	if t == nil || t.directorySearching() || dirPath == "" {
 		return
 	}
 	a.markWindowInteracted()
@@ -631,7 +561,7 @@ func (a *App) collapseTreeDir(t *Tab, dirPath string) {
 }
 
 func (a *App) toggleTreeDir(t *Tab, dirPath string) {
-	if t == nil || dirPath == "" {
+	if t == nil || t.directorySearching() || dirPath == "" {
 		return
 	}
 	clean := cleanPathForHost(t.HostID, dirPath)

@@ -5,12 +5,6 @@
 <script src="/shared/sdk.js"></script>
 <style>
   .wrap { display: flex; flex-direction: column; height: 100vh; }
-  .bar {
-    display: flex; align-items: center; gap: 6px; padding: 6px 12px;
-    border-bottom: 1px solid var(--border-subtle); background: var(--bg-canvas);
-    font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; flex-shrink: 0;
-  }
-  .spacer { flex: 1; }
   .viewport { flex: 1; overflow: auto; position: relative; }
   table { border-collapse: separate; border-spacing: 0; font-size: 12px; table-layout: fixed; min-width: 100%; }
   th, td {
@@ -63,16 +57,6 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="bar">
-    <input id="filter" class="sonar-input" type="text" placeholder="Filter rows..." style="width:175px">
-    <button id="freezeBtn" class="sonar-btn active">Freeze 1st row</button>
-    <span id="fmtBadge" class="sonar-badge mono" style="display:none"></span>
-    <span id="meta" class="mono" style="font-size:11.5px"></span>
-    <span class="spacer"></span>
-    <span id="pageInfo" class="mono" style="font-size:11.5px;color:var(--text-muted)"></span>
-    <button id="prevPage" class="sonar-btn" style="padding:2px 8px">Prev</button>
-    <button id="nextPage" class="sonar-btn" style="padding:2px 8px">Next</button>
-  </div>
   <div id="viewport" class="viewport">
     <div class="sonar-skel-stack">
       <div class="sonar-skel-row"><div class="sonar-skel" style="width:20%;height:11px"></div><div class="sonar-skel" style="width:28%;height:11px"></div><div class="sonar-skel" style="width:22%;height:11px"></div></div>
@@ -83,8 +67,8 @@
   <div id="cellBar" class="cell-bar">
     <span id="cellPos" class="sonar-badge mono"></span>
     <pre id="cellVal" class="cell-val mono"></pre>
-    <button id="cellCopy" class="sonar-btn">Copy</button>
-    <button id="cellClose" class="sonar-btn">×</button>
+    <button id="cellCopy" class="sonar-icon-btn compact" type="button"></button>
+    <button id="cellClose" class="sonar-icon-btn compact" type="button"></button>
   </div>
   <div id="sheetBar" class="sheet-bar"></div>
 </div>
@@ -98,25 +82,74 @@ let freezeHeader = true;
 let confirmedRemote = false;
 let colWidths = [];
 let lastPage = null;
+let filterQuery = "";
+let workbookFormat = "";
+
+function setIconButton(id, icon, label) {
+  const btn = document.getElementById(id);
+  btn.innerHTML = window.sonar.icon(icon);
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+}
+
+function totalPages(page) {
+  return Math.max(1, Math.ceil((page && page.totalRows || 0) / PAGE_SIZE));
+}
+
+function currentPageNumber(page) {
+  return Math.floor((page && page.offset || 0) / PAGE_SIZE) + 1;
+}
+
+function toolbarMeta(page) {
+  if (!page) return workbookFormat ? [workbookFormat] : [];
+  const meta = [];
+  if (workbookFormat) meta.push(workbookFormat);
+  if (activeSheet) meta.push(activeSheet);
+  meta.push(page.totalRows + " " + window.sonar.t("rows"));
+  meta.push(page.colCount + " " + window.sonar.t("cols"));
+  if (page.truncated) meta.push(window.sonar.t("sheetTruncated"));
+  return meta;
+}
+
+function toolbarSpec() {
+  const primary = [
+    {
+      id: "filter", kind: "search", icon: "filter",
+      tooltip: window.sonar.t("filterRows"), placeholder: window.sonar.t("filterRows"),
+      total: filterQuery && lastPage ? lastPage.totalRows : 0
+    },
+    {
+      id: "freeze", kind: "toggle", icon: "freeze",
+      tooltip: window.sonar.t("freezeHeader"), active: freezeHeader
+    }
+  ];
+  if (lastPage) {
+    primary.push({
+      id: "page", kind: "stepper", icon: "outline", tooltip: window.sonar.t("pageNav"),
+      value: currentPageNumber(lastPage), total: totalPages(lastPage),
+      min: 1, max: totalPages(lastPage), disabled: totalPages(lastPage) <= 1
+    });
+  }
+  return { primary, secondary: [], meta: toolbarMeta(lastPage) };
+}
+
+function syncToolbar() {
+  window.sonar.setToolbar(toolbarSpec()).catch(() => {});
+}
 
 function updateLabels() {
-  document.getElementById("filter").placeholder = window.sonar.t("filterRows");
-  document.getElementById("freezeBtn").textContent = window.sonar.t("freezeHeader");
-  document.getElementById("prevPage").textContent = window.sonar.t("prev");
-  document.getElementById("nextPage").textContent = window.sonar.t("next");
-  document.getElementById("cellCopy").textContent = window.sonar.t("copy");
+  setIconButton("cellCopy", "copy", window.sonar.t("copyCell"));
+  setIconButton("cellClose", "close", window.sonar.t("close"));
+  syncToolbar();
   if (lastPage) updateMeta(lastPage);
 }
 
 function updateMeta(page) {
-  let s = page.totalRows + " " + window.sonar.t("rows") + " · " + page.colCount + " " + window.sonar.t("cols");
-  if (page.truncated) s += " · " + window.sonar.t("sheetTruncated");
-  document.getElementById("meta").textContent = s;
-  const totalPages = Math.max(1, Math.ceil(page.totalRows / PAGE_SIZE));
-  const curPage = Math.floor(page.offset / PAGE_SIZE) + 1;
-  document.getElementById("pageInfo").textContent = window.sonar.t("page") + " " + curPage + " " + window.sonar.t("of") + " " + totalPages;
-  document.getElementById("prevPage").disabled = page.offset <= 0;
-  document.getElementById("nextPage").disabled = !page.hasMore;
+  syncToolbar();
+  window.sonar.setToolbarState({ id: "freeze", active: freezeHeader }).catch(() => {});
+  window.sonar.setToolbarState({
+    id: "page", value: currentPageNumber(page), total: totalPages(page)
+  }).catch(() => {});
 }
 
 function renderSheetTabs() {
@@ -265,7 +298,7 @@ async function loadSheetPage() {
     sheet: activeSheet,
     offset,
     limit: PAGE_SIZE,
-    q: document.getElementById("filter").value.trim(),
+    q: filterQuery.trim(),
     sortCol,
     sortAsc,
     freezeHeader,
@@ -291,11 +324,7 @@ async function initWorkbook() {
     return;
   }
   sheets = res.sheets || [];
-  const badge = document.getElementById("fmtBadge");
-  if (res.format) {
-    badge.textContent = res.format.toUpperCase();
-    badge.style.display = "inline-flex";
-  }
+  workbookFormat = res.format ? res.format.toUpperCase() : "";
   if (!sheets.length) {
     document.getElementById("viewport").innerHTML = '<div class="sonar-card"><div class="sonar-card-desc">Empty workbook</div></div>';
     return;
@@ -307,21 +336,50 @@ async function initWorkbook() {
 
 window.sonar.onLangChange(updateLabels);
 let fTimer = null;
-document.getElementById("filter").addEventListener("input", () => {
-  clearTimeout(fTimer);
-  fTimer = setTimeout(() => { offset = 0; loadSheetPage(); }, 180);
+window.sonar.onToolbarAction((id, event) => {
+  const type = event && event.type;
+  if (id === "filter") {
+    if (type === "query") {
+      filterQuery = String(event.query || "");
+      clearTimeout(fTimer);
+      fTimer = setTimeout(() => { offset = 0; loadSheetPage(); }, 180);
+    } else if (type === "close") {
+      filterQuery = "";
+      clearTimeout(fTimer);
+      offset = 0;
+      loadSheetPage();
+    } else if (type === "open") {
+      syncToolbar();
+    }
+    return;
+  }
+  if (id === "freeze") {
+    freezeHeader = !freezeHeader;
+    window.sonar.setToolbarState({ id: "freeze", active: freezeHeader }).catch(() => {});
+    loadSheetPage();
+    return;
+  }
+  if (id === "page") {
+    if (type === "prev") {
+      offset = Math.max(0, offset - PAGE_SIZE);
+      loadSheetPage();
+    } else if (type === "next") {
+      offset += PAGE_SIZE;
+      loadSheetPage();
+    } else if (type === "set" && Number(event.value) > 0 && lastPage) {
+      const page = Math.max(1, Math.min(totalPages(lastPage), Number(event.value)));
+      offset = (page - 1) * PAGE_SIZE;
+      loadSheetPage();
+    }
+  }
 });
-document.getElementById("freezeBtn").onclick = (e) => {
-  freezeHeader = !freezeHeader;
-  e.target.classList.toggle("active", freezeHeader);
-  loadSheetPage();
-};
-document.getElementById("prevPage").onclick = () => { offset = Math.max(0, offset - PAGE_SIZE); loadSheetPage(); };
-document.getElementById("nextPage").onclick = () => { offset += PAGE_SIZE; loadSheetPage(); };
 document.getElementById("cellCopy").onclick = async (e) => {
   await window.sonar.copyText(document.getElementById("cellVal").textContent);
-  e.target.textContent = window.sonar.t("copied");
-  setTimeout(() => { e.target.textContent = window.sonar.t("copy"); }, 1200);
+  const btn = e.currentTarget;
+  btn.innerHTML = window.sonar.icon("check");
+  btn.title = window.sonar.t("copied");
+  btn.setAttribute("aria-label", window.sonar.t("copied"));
+  setTimeout(() => setIconButton("cellCopy", "copy", window.sonar.t("copyCell")), 1200);
 };
 document.getElementById("cellClose").onclick = () => document.getElementById("cellBar").classList.remove("open");
 

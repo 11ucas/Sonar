@@ -17,16 +17,6 @@
 <script src="/shared/vendor/hljs/languages/groovy.min.js"></script>
 <style>
   .wrap { display: flex; flex-direction: column; height: 100vh; }
-  .bar {
-    display: flex; align-items: center; gap: 6px; padding: 6px 12px;
-    border-bottom: 1px solid var(--border-subtle); background: var(--bg-canvas);
-    font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; flex-shrink: 0;
-  }
-  .find-box { display: flex; align-items: center; gap: 4px; }
-  .find-box input { width: 170px; }
-  .match-cnt { font-size: 11px; color: var(--text-muted); min-width: 44px; text-align: center; }
-  .spacer { flex: 1; }
-  .status { color: var(--text-muted); font-size: 11.5px; }
   .banner {
     display: none; align-items: center; gap: 10px; padding: 6px 14px;
     background: var(--bg-sidebar); border-bottom: 1px solid var(--border-subtle);
@@ -51,29 +41,22 @@
     background: var(--bg-canvas); color: var(--text-primary);
     padding: 14px 18px; font-size: 12.5px; line-height: 1.62; tab-size: 4;
   }
+  .toast {
+    position: fixed; right: 14px; bottom: 14px; z-index: 20; padding: 7px 11px;
+    border-radius: 7px; background: var(--bg-elevated); border: 1px solid var(--border-strong);
+    color: var(--text-primary); font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+    opacity: 0; transform: translateY(4px); transition: opacity 0.12s, transform 0.12s;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="bar">
-    <div class="find-box">
-      <input id="find" class="sonar-input" type="text" placeholder="Find in file...">
-      <span id="matchCnt" class="match-cnt mono"></span>
-      <button id="prevMatch" class="sonar-btn" style="padding:3px 7px" title="Previous">↑</button>
-      <button id="nextMatch" class="sonar-btn" style="padding:3px 7px" title="Next">↓</button>
-    </div>
-    <span id="langBadge" class="sonar-badge mono" style="display:none"></span>
-    <span id="encBadge" class="sonar-badge mono" style="display:none"></span>
-    <span id="meta" class="status mono"></span>
-    <span class="spacer"></span>
-    <button id="wrapBtn" class="sonar-btn">Wrap</button>
-    <button id="copyBtn" class="sonar-btn">Copy</button>
-    <span id="saveState" class="status"></span>
-    <button id="saveBtn" class="sonar-btn primary" style="display:none">Save (⌘S)</button>
-  </div>
   <div id="banner" class="banner">
     <span id="bannerMsg"></span>
-    <button id="loadMoreBtn" class="sonar-btn" style="display:none">Load more</button>
+    <button id="loadMoreBtn" class="sonar-icon-btn compact" style="display:none"></button>
   </div>
   <div id="viewer" class="viewer mono">
     <div class="sonar-skel-stack">
@@ -86,6 +69,7 @@
   </div>
   <textarea id="editor" class="editor mono" spellcheck="false"></textarea>
 </div>
+<div id="toast" class="toast"></div>
 <script>
 let fileMeta = null;
 let rawText = "";
@@ -96,6 +80,11 @@ let editMode = false;
 let currentMaxBytes = 512 * 1024;
 let matchMarks = [];
 let curMatchIdx = -1;
+let wrapOn = false;
+let searchQuery = "";
+let searchTotal = 0;
+let searchIndex = 0;
+let lastEncoding = "";
 
 const EXT_LANG = {
   ".go": "go", ".rs": "rust", ".ts": "typescript", ".tsx": "typescript",
@@ -123,19 +112,53 @@ const FILE_LANG = {
 };
 
 function updateLabels() {
-  document.getElementById("find").placeholder = window.sonar.t("find");
-  document.getElementById("wrapBtn").textContent = window.sonar.t("wrap");
-  if (!document.getElementById("copyBtn").dataset.copied) {
-    document.getElementById("copyBtn").textContent = window.sonar.t("copy");
-  }
-  document.getElementById("saveBtn").textContent = window.sonar.t("save") + " (⌘S)";
-  document.getElementById("loadMoreBtn").textContent = window.sonar.t("loadMore");
-  updateMetaLine();
+  const loadMore = document.getElementById("loadMoreBtn");
+  loadMore.innerHTML = window.sonar.icon("plus");
+  loadMore.title = window.sonar.t("loadMore");
+  loadMore.setAttribute("aria-label", window.sonar.t("loadMore"));
+  syncToolbar();
 }
 
-function updateMetaLine() {
+function toolbarMeta() {
+  const meta = [];
+  if (detectedLang && detectedLang !== "plaintext" && detectedLang !== "hex") meta.push(detectedLang);
+  if (lastEncoding) meta.push(lastEncoding);
   const lines = rawText ? rawText.split("\n").length : 0;
-  document.getElementById("meta").textContent = lines + " " + window.sonar.t("lines");
+  if (lines > 0) meta.push(lines + " " + window.sonar.t("lines"));
+  return meta;
+}
+
+function toolbarSpec() {
+  const primary = [];
+  if (!editMode && !isBinary) {
+    primary.push({
+      id: "find", kind: "search", icon: "search", tooltip: window.sonar.t("find"),
+      placeholder: window.sonar.t("find"), shortcut: window.sonar.shortcut("F"),
+      value: searchIndex, total: searchTotal, disabled: highlightedLines.length === 0
+    });
+  }
+  primary.push({ id: "wrap", kind: "toggle", icon: "wrap", tooltip: window.sonar.t("wrap"), active: wrapOn });
+  primary.push({ id: "copy", kind: "button", icon: "copy", tooltip: window.sonar.t("copy") });
+  if (editMode) {
+    primary.push({ id: "save", kind: "button", icon: "save", tooltip: window.sonar.t("save"), shortcut: window.sonar.shortcut("S") });
+  }
+  return { primary, secondary: [], meta: toolbarMeta() };
+}
+
+function syncToolbar() {
+  window.sonar.setToolbar(toolbarSpec()).catch(() => {});
+}
+
+function syncSearchState() {
+  window.sonar.setToolbarState({ id: "find", value: searchIndex, total: searchTotal }).catch(() => {});
+}
+
+function showToast(msg) {
+  const toast = document.getElementById("toast");
+  toast.textContent = msg;
+  toast.classList.add("show");
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => toast.classList.remove("show"), 1800);
 }
 
 function esc(s) {
@@ -234,7 +257,10 @@ function renderLines(needle = "") {
 
   matchMarks = Array.from(viewer.querySelectorAll("mark.find-hit"));
   curMatchIdx = matchMarks.length > 0 ? 0 : -1;
+  searchTotal = matchMarks.length;
+  searchIndex = searchTotal > 0 ? 1 : 0;
   updateMatchHighlight(false);
+  syncSearchState();
 }
 
 function highlightTextNodes(root, regex) {
@@ -264,16 +290,24 @@ function highlightTextNodes(root, regex) {
 }
 
 function updateMatchHighlight(scroll = true) {
-  const cnt = document.getElementById("matchCnt");
-  const q = document.getElementById("find").value.trim();
+  const q = searchQuery.trim();
   document.querySelectorAll("mark.find-hit.cur").forEach((m) => m.classList.remove("cur"));
   document.querySelectorAll(".line.hit-active").forEach((l) => l.classList.remove("hit-active"));
-  if (!q) { cnt.textContent = ""; return; }
-  if (!matchMarks.length) { cnt.textContent = "0/0"; return; }
+  if (!q) {
+    searchIndex = 0;
+    syncSearchState();
+    return;
+  }
+  if (!matchMarks.length) {
+    searchIndex = 0;
+    syncSearchState();
+    return;
+  }
   const cur = matchMarks[curMatchIdx];
   cur.classList.add("cur");
   cur.closest(".line")?.classList.add("hit-active");
-  cnt.textContent = (curMatchIdx + 1) + "/" + matchMarks.length;
+  searchIndex = curMatchIdx + 1;
+  syncSearchState();
   if (scroll) cur.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
@@ -288,36 +322,32 @@ function applyEditMode(enabled) {
   if (fileMeta) fileMeta.editEnabled = editMode;
   const viewer = document.getElementById("viewer");
   const editor = document.getElementById("editor");
-  const saveBtn = document.getElementById("saveBtn");
   if (editMode) {
     editor.value = rawText;
     viewer.style.display = "none";
     editor.style.display = "block";
-    saveBtn.style.display = "inline-flex";
     editor.focus();
   } else {
     viewer.style.display = "block";
     editor.style.display = "none";
-    saveBtn.style.display = "none";
-    renderLines(document.getElementById("find").value);
+    renderLines(searchQuery);
   }
+  syncToolbar();
 }
 
 async function doSave() {
   if (!fileMeta) return;
-  const saveState = document.getElementById("saveState");
   const editor = document.getElementById("editor");
-  saveState.textContent = window.sonar.t("saving");
+  showToast(window.sonar.t("saving"));
   try {
     const res = await window.sonar.saveText(editor.value, fileMeta.modTimeUnix);
     rawText = editor.value;
     if (res.modTimeUnix) fileMeta.modTimeUnix = res.modTimeUnix;
     computeHighlight();
-    updateMetaLine();
-    saveState.textContent = window.sonar.t("saved");
-    setTimeout(() => { saveState.textContent = ""; }, 2000);
+    syncToolbar();
+    showToast(window.sonar.t("saved"));
   } catch (err) {
-    saveState.textContent = window.sonar.t("error") + ": " + err.message;
+    showToast(window.sonar.t("error") + ": " + err.message);
   }
 }
 
@@ -327,18 +357,7 @@ async function loadContent(maxBytes) {
   isBinary = !!data.isBinary;
   computeHighlight();
 
-  const langBadge = document.getElementById("langBadge");
-  if (detectedLang && detectedLang !== "plaintext") {
-    langBadge.textContent = detectedLang;
-    langBadge.style.display = "inline-flex";
-  } else {
-    langBadge.style.display = "none";
-  }
-  const encBadge = document.getElementById("encBadge");
-  if (data.encoding) {
-    encBadge.textContent = data.encoding;
-    encBadge.style.display = "inline-flex";
-  }
+  lastEncoding = data.encoding || "";
 
   const banner = document.getElementById("banner");
   const bannerMsg = document.getElementById("bannerMsg");
@@ -355,46 +374,58 @@ async function loadContent(maxBytes) {
     banner.style.display = "none";
   }
 
-  updateMetaLine();
+  syncToolbar();
   applyEditMode(editMode);
 }
 
 window.sonarSetEditMode = applyEditMode;
 window.sonar.onLangChange(updateLabels);
-
-let findTimer = null;
-document.getElementById("find").addEventListener("input", (e) => {
-  clearTimeout(findTimer);
-  findTimer = setTimeout(() => renderLines(e.target.value), 120);
+window.sonar.onToolbarAction((id, event) => {
+  const type = event && event.type;
+  if (id === "find") {
+    if (type === "open") {
+      searchQuery = "";
+      searchIndex = 0;
+      searchTotal = matchMarks.length;
+      syncSearchState();
+    } else if (type === "query") {
+      searchQuery = String(event.query || "");
+      clearTimeout(window._findTimer);
+      window._findTimer = setTimeout(() => renderLines(searchQuery), 120);
+    } else if (type === "next") {
+      jumpMatch(1);
+    } else if (type === "prev") {
+      jumpMatch(-1);
+    } else if (type === "close") {
+      searchQuery = "";
+      searchIndex = 0;
+      searchTotal = 0;
+      renderLines("");
+      syncSearchState();
+    }
+    return;
+  }
+  if (id === "wrap") {
+    wrapOn = !wrapOn;
+    document.getElementById("viewer").classList.toggle("wrapped", wrapOn);
+    window.sonar.setToolbarState({ id: "wrap", active: wrapOn }).catch(() => {});
+    return;
+  }
+  if (id === "copy") {
+    const text = editMode ? document.getElementById("editor").value : rawText;
+    window.sonar.copyText(text).then(() => showToast(window.sonar.t("copied")));
+    return;
+  }
+  if (id === "save") doSave();
 });
-document.getElementById("find").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") { e.preventDefault(); jumpMatch(e.shiftKey ? -1 : 1); }
-});
-document.getElementById("prevMatch").onclick = () => jumpMatch(-1);
-document.getElementById("nextMatch").onclick = () => jumpMatch(1);
-document.getElementById("wrapBtn").onclick = (e) => {
-  const on = document.getElementById("viewer").classList.toggle("wrapped");
-  e.target.classList.toggle("active", on);
-};
-document.getElementById("copyBtn").onclick = async (e) => {
-  await window.sonar.copyText(rawText);
-  e.target.dataset.copied = "1";
-  e.target.textContent = window.sonar.t("copied");
-  setTimeout(() => { delete e.target.dataset.copied; e.target.textContent = window.sonar.t("copy"); }, 1400);
-};
 document.getElementById("loadMoreBtn").onclick = async () => {
   currentMaxBytes = Math.min(16 * 1024 * 1024, currentMaxBytes * 4);
   await loadContent(currentMaxBytes);
 };
-document.getElementById("saveBtn").onclick = doSave;
 
 window.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && editMode) {
     e.preventDefault(); doSave();
-  } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !editMode) {
-    e.preventDefault();
-    const f = document.getElementById("find");
-    f.focus(); f.select();
   }
 });
 

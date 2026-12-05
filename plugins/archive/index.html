@@ -7,11 +7,6 @@
 <script src="/shared/vendor/hljs/highlight.min.js"></script>
 <style>
   .wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-  .bar {
-    display: flex; align-items: center; gap: 6px; padding: 6px 12px;
-    border-bottom: 1px solid var(--border-subtle); background: var(--bg-canvas);
-    font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; flex-shrink: 0;
-  }
   .spacer { flex: 1; }
   .summary-bar {
     display: flex; align-items: center; gap: 8px; padding: 5px 12px;
@@ -32,11 +27,8 @@
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .meta-size { color: var(--text-muted); font-size: 11.5px; white-space: nowrap; }
   .row-act {
-    opacity: 0; font-size: 11px; padding: 1px 6px; border-radius: 4px;
-    background: var(--bg-elevated); border: 1px solid var(--border-default); color: var(--text-secondary);
-    cursor: pointer;
+    opacity: 0;
   }
-  .row-act:hover { color: var(--text-primary); border-color: var(--border-strong); }
   .drawer {
     display: none; height: 46%; min-height: 140px; border-top: 1px solid var(--border-default);
     background: var(--bg-sidebar); flex-direction: column; overflow: hidden; flex-shrink: 0;
@@ -67,13 +59,6 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="bar">
-    <input id="filter" class="sonar-input" type="text" placeholder="Search files..." style="width:175px">
-    <span id="fmtBadge" class="sonar-badge mono" style="display:none"></span>
-    <span class="spacer"></span>
-    <button id="extractHereBtn" class="sonar-btn primary" style="display:none">Extract to Folder</button>
-    <button id="extractToBtn" class="sonar-btn">Extract to...</button>
-  </div>
   <div class="summary-bar">
     <span id="summary" class="mono"><span class="sonar-skel" style="width:180px;height:10px"></span></span>
   </div>
@@ -90,8 +75,8 @@
         <span id="drawerPath" class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
         <span id="drawerBadge" class="sonar-badge mono"></span>
         <span class="spacer"></span>
-        <button id="drawerExtract" class="sonar-btn" style="padding:2px 8px">Extract File</button>
-        <button id="drawerClose" class="sonar-btn" style="padding:2px 7px">×</button>
+        <button id="drawerExtract" class="sonar-icon-btn compact" type="button"></button>
+        <button id="drawerClose" class="sonar-icon-btn compact" type="button"></button>
       </div>
       <div id="drawerBody" class="drawer-body"></div>
     </div>
@@ -105,12 +90,54 @@ let treeRoot = null;
 let expandedDirs = new Set();
 let selectedInner = "";
 let confirmedRemote = false;
+let filterQuery = "";
+let archiveFormat = "";
+
+function setIconButton(id, icon, label) {
+  const btn = document.getElementById(id);
+  btn.innerHTML = window.sonar.icon(icon);
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+}
+
+function filterMatches() {
+  const needle = filterQuery.trim().toLowerCase();
+  if (!needle || !archiveData) return 0;
+  return (archiveData.entries || []).filter((e) => !e.isDir && e.path.toLowerCase().includes(needle)).length;
+}
+
+function toolbarSpec() {
+  const extractItems = [];
+  if (fileMeta && !fileMeta.isRemote) {
+    extractItems.push({ id: "sibling", label: window.sonar.t("extractHere") });
+  }
+  extractItems.push({ id: "pick", label: window.sonar.t("extractTo") });
+  const primary = [
+    {
+      id: "filter", kind: "search", icon: "search",
+      tooltip: window.sonar.t("searchTree"), placeholder: window.sonar.t("searchTree"),
+      total: filterQuery ? filterMatches() : 0
+    },
+    {
+      id: "extract", kind: "menu", icon: "extract", tooltip: window.sonar.t("extractTo"),
+      items: extractItems
+    }
+  ];
+  return {
+    primary,
+    secondary: [],
+    meta: archiveFormat ? [archiveFormat] : []
+  };
+}
+
+function syncToolbar() {
+  window.sonar.setToolbar(toolbarSpec()).catch(() => {});
+}
 
 function updateLabels() {
-  document.getElementById("filter").placeholder = window.sonar.t("searchTree");
-  document.getElementById("extractHereBtn").textContent = window.sonar.t("extractHere");
-  document.getElementById("extractToBtn").textContent = window.sonar.t("extractTo");
-  document.getElementById("drawerExtract").textContent = window.sonar.t("extractFile");
+  setIconButton("drawerExtract", "extract", window.sonar.t("extractFile"));
+  setIconButton("drawerClose", "close", window.sonar.t("close"));
+  syncToolbar();
   if (archiveData) updateSummary();
 }
 
@@ -197,7 +224,7 @@ function renderTree() {
     return;
   }
 
-  const needle = document.getElementById("filter").value.trim().toLowerCase();
+  const needle = filterQuery.trim().toLowerCase();
   const frag = document.createDocumentFragment();
 
   if (needle) {
@@ -252,8 +279,11 @@ function createRow(node, depth) {
 
   if (!node.isDir) {
     const btn = document.createElement("button");
-    btn.className = "row-act";
-    btn.textContent = window.sonar.t("extractFile");
+    btn.className = "sonar-icon-btn compact row-act";
+    btn.type = "button";
+    btn.innerHTML = window.sonar.icon("extract");
+    btn.title = window.sonar.t("extractFile");
+    btn.setAttribute("aria-label", window.sonar.t("extractFile"));
     btn.onclick = (e) => {
       e.stopPropagation();
       doExtract(node.path, fileMeta && fileMeta.isRemote ? "pick" : "sibling");
@@ -365,24 +395,39 @@ async function initArchive() {
     return;
   }
   archiveData = res;
-  const badge = document.getElementById("fmtBadge");
-  if (res.format) {
-    badge.textContent = res.format.toUpperCase();
-    badge.style.display = "inline-flex";
-  }
+  archiveFormat = res.format ? res.format.toUpperCase() : "";
   updateSummary();
   treeRoot = buildTree(res.entries || []);
   renderTree();
+  syncToolbar();
 }
 
 window.sonar.onLangChange(() => { updateLabels(); renderTree(); });
 let fTimer = null;
-document.getElementById("filter").addEventListener("input", () => {
-  clearTimeout(fTimer);
-  fTimer = setTimeout(renderTree, 140);
+window.sonar.onToolbarAction((id, event) => {
+  const type = event && event.type;
+  if (id === "filter") {
+    if (type === "query") {
+      filterQuery = String(event.query || "");
+      clearTimeout(fTimer);
+      fTimer = setTimeout(() => {
+        renderTree();
+        window.sonar.setToolbarState({ id: "filter", total: filterMatches() }).catch(() => {});
+      }, 140);
+    } else if (type === "close") {
+      filterQuery = "";
+      clearTimeout(fTimer);
+      renderTree();
+      window.sonar.setToolbarState({ id: "filter", total: 0 }).catch(() => {});
+    } else if (type === "open") {
+      syncToolbar();
+    }
+    return;
+  }
+  if (id === "extract" && type === "menu") {
+    doExtract("", event.option === "sibling" ? "sibling" : "pick");
+  }
 });
-document.getElementById("extractHereBtn").onclick = () => doExtract("", "sibling");
-document.getElementById("extractToBtn").onclick = () => doExtract("", "pick");
 document.getElementById("drawerExtract").onclick = () => {
   if (selectedInner) doExtract(selectedInner, fileMeta && fileMeta.isRemote ? "pick" : "sibling");
 };
@@ -390,9 +435,6 @@ document.getElementById("drawerClose").onclick = () => document.getElementById("
 
 (async () => {
   fileMeta = await window.sonar.getMeta();
-  if (!fileMeta.isRemote) {
-    document.getElementById("extractHereBtn").style.display = "inline-flex";
-  }
   updateLabels();
   await initArchive();
 })().catch((err) => {

@@ -5,13 +5,7 @@
 <script src="/shared/sdk.js"></script>
 <style>
   .wrap { display: flex; flex-direction: column; height: 100vh; }
-  .bar {
-    display: flex; align-items: center; gap: 6px; padding: 6px 12px;
-    border-bottom: 1px solid var(--border-subtle); background: var(--bg-canvas);
-    font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; flex-shrink: 0;
-  }
   select.sonar-input { cursor: pointer; }
-  .spacer { flex: 1; }
   .viewport { flex: 1; overflow: auto; position: relative; }
   table { border-collapse: separate; border-spacing: 0; font-size: 12px; table-layout: fixed; min-width: 100%; }
   th, td {
@@ -47,23 +41,11 @@
     border-top: 1px solid var(--border-subtle); background: var(--bg-sidebar);
     font-size: 11.5px; color: var(--text-muted); flex-shrink: 0;
   }
+  .spacer { flex: 1; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="bar">
-    <input id="filter" class="sonar-input" type="text" placeholder="Filter rows..." style="width:185px">
-    <select id="delimSel" class="sonar-input">
-      <option value="">Auto</option>
-      <option value=",">Comma (,)</option>
-      <option value=";">Semicolon (;)</option>
-      <option value="tab">Tab (\t)</option>
-    </select>
-    <span id="encBadge" class="sonar-badge mono"></span>
-    <span id="meta" class="mono" style="font-size:11.5px"></span>
-    <span class="spacer"></span>
-    <button id="loadMoreBtn" class="sonar-btn" style="display:none">Load more</button>
-  </div>
   <div id="viewport" class="viewport">
     <div class="sonar-skel-stack">
       <div class="sonar-skel-row"><div class="sonar-skel" style="width:24%;height:11px"></div><div class="sonar-skel" style="width:30%;height:11px"></div><div class="sonar-skel" style="width:20%;height:11px"></div></div>
@@ -74,14 +56,14 @@
   <div id="cellBar" class="cell-bar">
     <span id="cellPos" class="sonar-badge mono"></span>
     <pre id="cellVal" class="cell-val mono"></pre>
-    <button id="cellCopy" class="sonar-btn">Copy</button>
-    <button id="cellClose" class="sonar-btn">×</button>
+    <button id="cellCopy" class="sonar-icon-btn compact" type="button"></button>
+    <button id="cellClose" class="sonar-icon-btn compact" type="button"></button>
   </div>
   <div class="foot">
     <span id="pageInfo" class="mono"></span>
     <span class="spacer"></span>
-    <button id="prevPage" class="sonar-btn" style="padding:2px 8px">Prev</button>
-    <button id="nextPage" class="sonar-btn" style="padding:2px 8px">Next</button>
+    <button id="prevPage" class="sonar-icon-btn compact" type="button"></button>
+    <button id="nextPage" class="sonar-icon-btn compact" type="button"></button>
   </div>
 </div>
 <script>
@@ -92,29 +74,71 @@ let sortCol = -1, sortAsc = true;
 let pageIdx = 0;
 let currentMaxBytes = 512 * 1024;
 let csvData = null;
+let filterQuery = "";
+let delimiterChoice = "";
+
+function setIconButton(id, icon, label) {
+  const btn = document.getElementById(id);
+  btn.innerHTML = window.sonar.icon(icon);
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+}
+
+function toolbarMeta() {
+  if (!csvData) return [];
+  return [
+    csvData.encoding,
+    viewRows.length + " " + window.sonar.t("rows"),
+    headers.length + " " + window.sonar.t("cols")
+  ];
+}
+
+function toolbarSpec() {
+  const primary = [
+    {
+      id: "filter", kind: "search", icon: "filter",
+      tooltip: window.sonar.t("filterRows"), placeholder: window.sonar.t("filterRows"),
+      total: filterQuery ? viewRows.length : 0
+    },
+    {
+      id: "delimiter", kind: "menu", icon: "sliders", tooltip: window.sonar.t("delimiter"),
+      selected: delimiterChoice || "auto",
+      items: [
+        { id: "auto", label: window.sonar.t("auto") },
+        { id: ",", label: window.sonar.t("comma") },
+        { id: ";", label: window.sonar.t("semicolon") },
+        { id: "tab", label: window.sonar.t("tabDelimiter") }
+      ]
+    }
+  ];
+  const secondary = [];
+  if (csvData && csvData.truncated && currentMaxBytes < 20 * 1024 * 1024) {
+    secondary.push({
+      id: "load-more", kind: "button", icon: "plus", tooltip: window.sonar.t("loadMore")
+    });
+  }
+  return { primary, secondary, meta: toolbarMeta() };
+}
+
+function syncToolbar() {
+  window.sonar.setToolbar(toolbarSpec()).catch(() => {});
+}
 
 function updateLabels() {
-  document.getElementById("filter").placeholder = window.sonar.t("filterRows");
-  document.getElementById("loadMoreBtn").textContent = window.sonar.t("loadMore");
-  document.getElementById("prevPage").textContent = window.sonar.t("prev");
-  document.getElementById("nextPage").textContent = window.sonar.t("next");
-  document.getElementById("cellCopy").textContent = window.sonar.t("copy");
-  updateMeta();
+  setIconButton("cellCopy", "copy", window.sonar.t("copyCell"));
+  setIconButton("cellClose", "close", window.sonar.t("close"));
+  setIconButton("prevPage", "back", window.sonar.t("prev"));
+  setIconButton("nextPage", "forward", window.sonar.t("next"));
+  syncToolbar();
 }
 
 function updateMeta() {
   if (!csvData) return;
-  const delimLabel = csvData.delimiter === "\t" ? "TAB" : csvData.delimiter;
-  document.getElementById("encBadge").textContent = csvData.encoding + " · " + delimLabel;
-  let txt = viewRows.length + " " + window.sonar.t("rows") + " · " + headers.length + " " + window.sonar.t("cols");
-  if (csvData.truncated) {
-    txt += " (" + window.sonar.fmtSize(csvData.loadedBytes) + " / " + window.sonar.fmtSize(csvData.totalSize) + ")";
-  }
-  document.getElementById("meta").textContent = txt;
+  syncToolbar();
 }
 
 function applyFilterSort(resetPage = true) {
-  const needle = document.getElementById("filter").value.trim().toLowerCase();
+  const needle = filterQuery.trim().toLowerCase();
   viewRows = [];
   for (let i = 0; i < allRows.length; i++) {
     const r = allRows[i];
@@ -229,26 +253,51 @@ function showCell(rowNum, colName, val) {
 }
 
 async function loadCSV() {
-  const delimiter = document.getElementById("delimSel").value;
+  const delimiter = delimiterChoice;
   csvData = await window.sonar.parseCSV({ maxBytes: currentMaxBytes, delimiter });
   headers = csvData.headers || [];
   allRows = csvData.rows || [];
   colWidths = [];
-  document.getElementById("loadMoreBtn").style.display = (csvData.truncated && currentMaxBytes < 20 * 1024 * 1024) ? "inline-flex" : "none";
   applyFilterSort(true);
 }
 
 window.sonar.onLangChange(updateLabels);
 let fTimer = null;
-document.getElementById("filter").addEventListener("input", () => { clearTimeout(fTimer); fTimer = setTimeout(() => applyFilterSort(true), 140); });
-document.getElementById("delimSel").addEventListener("change", () => loadCSV());
-document.getElementById("loadMoreBtn").onclick = () => { currentMaxBytes = Math.min(20 * 1024 * 1024, currentMaxBytes * 4); loadCSV(); };
+window.sonar.onToolbarAction((id, event) => {
+  const type = event && event.type;
+  if (id === "filter") {
+    if (type === "open") {
+      syncToolbar();
+    } else if (type === "query") {
+      filterQuery = String(event.query || "");
+      clearTimeout(fTimer);
+      fTimer = setTimeout(() => applyFilterSort(true), 140);
+    } else if (type === "close") {
+      filterQuery = "";
+      clearTimeout(fTimer);
+      applyFilterSort(true);
+    }
+    return;
+  }
+  if (id === "delimiter" && type === "menu") {
+    delimiterChoice = String(event.option || "");
+    loadCSV();
+    return;
+  }
+  if (id === "load-more") {
+    currentMaxBytes = Math.min(20 * 1024 * 1024, currentMaxBytes * 4);
+    loadCSV();
+  }
+});
 document.getElementById("prevPage").onclick = () => { pageIdx--; renderPage(); };
 document.getElementById("nextPage").onclick = () => { pageIdx++; renderPage(); };
 document.getElementById("cellCopy").onclick = async (e) => {
   await window.sonar.copyText(document.getElementById("cellVal").textContent);
-  e.target.textContent = window.sonar.t("copied");
-  setTimeout(() => { e.target.textContent = window.sonar.t("copy"); }, 1200);
+  const btn = e.currentTarget;
+  btn.innerHTML = window.sonar.icon("check");
+  btn.title = window.sonar.t("copied");
+  btn.setAttribute("aria-label", window.sonar.t("copied"));
+  setTimeout(() => setIconButton("cellCopy", "copy", window.sonar.t("copyCell")), 1200);
 };
 document.getElementById("cellClose").onclick = () => document.getElementById("cellBar").classList.remove("open");
 

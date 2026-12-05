@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
@@ -54,7 +54,7 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 	isFocused := pane.ID == dirTab.ActivePreviewPaneID
 	act := pane.activeTab()
 
-	col := ui.Column(c.Key(pane.ID)).Fill().Background(p.BgCanvas)
+	col := ui.Column(c.Key(pane.ID)).Fill().Background(p.BgCanvas).Focusable().Bind(&pane.focusRegion)
 	col.Children(func() {
 		// Subtle focus accent bar at the top of multi-split focused pane
 		if leafCount > 1 {
@@ -68,12 +68,9 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 		// 1. Uniform Per-Pane Preview Tab Bar (34px total height across all split panes)
 		a.viewPreviewTabBar(c, dirTab, pane, isFocused, leafCount)
 
-		// 2. Active tab secondary action strip + AI meta strip (only when pane has an active tab)
+		// 2. Unified native toolbar: one compact row, with low-frequency actions on demand.
 		if act != nil && act.Plan.Entry.Path != "" {
-			a.viewPreviewActionStrip(c, dirTab, pane, act)
-			if !act.Plan.Entry.IsDir {
-				a.viewPreviewTabAIMetaStrip(c, act)
-			}
+			a.viewPreviewUnifiedToolbar(c, dirTab, pane, act)
 		}
 
 		// 3. Preview Content Area with 4-edge (25%) split & center (50%) new-tab Drop Zones
@@ -123,16 +120,6 @@ func (a *App) viewPreviewTabBar(c *ui.Context, dirTab *Tab, pane *PreviewPane, i
 			})
 		}
 
-		// Pane-level quick split actions (when pane has an active tab and below max splits)
-		act := pane.activeTab()
-		if act != nil && act.Path != "" && leafCount < maxPreviewPanes {
-			if a.previewBarIconBtn(c, theme.IconSplit, a.t("preview.split_right_tip")).Clicked() {
-				a.splitPreviewTab(pane.ID, act.ID, SplitHorizontal)
-			}
-			if a.previewBarIconBtn(c, theme.IconSplitVertical, a.t("preview.split_down_tip")).Clicked() {
-				a.splitPreviewTab(pane.ID, act.ID, SplitVertical)
-			}
-		}
 	})
 }
 
@@ -213,6 +200,11 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	} else if pill.Clicked() {
 		a.markWindowInteracted()
 		dirTab.ActivePreviewPaneID = pane.ID
+		if pane.ActiveIdx != idx {
+			if prev := pane.activeTab(); prev != nil {
+				a.closePreviewToolbarSearch(prev)
+			}
+		}
 		pane.ActiveIdx = idx
 		if pt.needsWebView() && a.win != nil {
 			a.ensureTabWebView(pt)
@@ -251,92 +243,6 @@ func (a *App) buildPreviewTabContextMenu(m *ui.Menu, dirTab *Tab, pane *PreviewP
 	if m.Item(a.t("preview.menu_close_all")).Chosen() {
 		a.closeAllPreviewTabsInPane(pane.ID)
 	}
-}
-
-func (a *App) viewPreviewActionStrip(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
-	p := a.palette
-	plan := pt.Plan
-	ent := plan.Entry
-	isRasterImg := pt.isRasterImage()
-
-	ui.Row(c).FillWidth().Height(34).PaddingX(12).AlignItems(ui.Center).Gap(6).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-		if plan.Editable {
-			grp := fmt.Sprintf("preview-edit:%d", pane.ID)
-			ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-				if a.segIconBtn(c, grp, "preview", theme.IconPreview, a.t("preview.tab_preview"), !pt.EditMode).Clicked() {
-					dirTab.ActivePreviewPaneID = pane.ID
-					a.setPreviewTabEditMode(pt, false)
-				}
-				if a.segIconBtn(c, grp, "edit", theme.IconEdit, a.t("preview.tab_edit"), pt.EditMode).Clicked() {
-					dirTab.ActivePreviewPaneID = pane.ID
-					a.setPreviewTabEditMode(pt, true)
-				}
-			})
-		} else if isRasterImg {
-			grp := fmt.Sprintf("preview-img:%d", pane.ID)
-			ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-				if a.segIconBtn(c, grp, "inspector", theme.IconInfo, a.t("preview.tab_inspector"), !pt.ImageZoomWebView).Clicked() {
-					a.markWindowInteracted()
-					dirTab.ActivePreviewPaneID = pane.ID
-					pt.ImageZoomWebView = false
-				}
-				if a.segIconBtn(c, grp, "zoom", theme.IconZoomIn, a.t("preview.tab_zoom"), pt.ImageZoomWebView).Clicked() {
-					a.markWindowInteracted()
-					dirTab.ActivePreviewPaneID = pane.ID
-					pt.ImageZoomWebView = true
-					a.ensureTabWebView(pt)
-				}
-			})
-		} else {
-			meta := ent.MimeType
-			if !ent.IsDir {
-				meta = fmt.Sprintf("%s · %s", formatSize(ent.Size), ent.MimeType)
-			}
-			ui.Text(c, meta).FontSize(11.5).TextColor(p.TextMuted).SingleLine().TruncateMiddle().Grow(1)
-		}
-
-		if plan.Editable || isRasterImg {
-			ui.Spacer(c)
-		}
-
-		if plan.PluginName != "" {
-			ui.Box(c).Padding(1, 6).Radius(4).Border(1, p.BorderDefault).Children(func() {
-				ui.Text(c, plan.PluginName).FontSize(10.5).TextColor(p.TextSecondary)
-			})
-		}
-		if !ent.IsDir && !isRasterImg && plan.PluginName != "" {
-			infoBtn := ui.Box(c).Padding(4).Radius(5).Cursor(ui.CursorPointer).Tooltip(a.t("preview.toggle_inspector"))
-			infoCol := p.TextSecondary
-			if pt.ShowInspector {
-				infoBtn.Background(p.BgActive)
-				infoCol = p.AccentInfo
-			} else if infoBtn.Hovered() {
-				infoBtn.Background(p.BgHover)
-				infoCol = p.TextPrimary
-			}
-			infoBtn.Children(func() {
-				ui.Icon(c, theme.IconInfo).Size(14, 14).TextColor(infoCol)
-			})
-			if infoBtn.Clicked() {
-				a.markWindowInteracted()
-				dirTab.ActivePreviewPaneID = pane.ID
-				pt.ShowInspector = !pt.ShowInspector
-				if !pt.ShowInspector && pt.needsWebView() && a.win != nil {
-					a.ensureTabWebView(pt)
-				}
-			}
-		}
-		if a.previewBarIconBtn(c, theme.IconExternal, a.t("preview.open_default_app")).Clicked() && ent.HostID == provider.LocalHostID {
-			a.markWindowInteracted()
-			dirTab.ActivePreviewPaneID = pane.ID
-			a.openLocalEntryWithOS(ent)
-		}
-		if a.previewBarIconBtn(c, theme.IconTerminal, a.t("preview.open_terminal")).Clicked() {
-			dirTab.ActivePreviewPaneID = pane.ID
-			a.openInTerminal(ent.Path, ent.IsDir)
-		}
-	})
 }
 
 func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
@@ -414,7 +320,9 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 		} else if pt == nil || pt.Path == "" {
 			a.viewPreviewEmptyPlaceholder(c)
 		} else {
-			if pt.isRasterImage() && (!pt.ImageZoomWebView || a.win == nil) {
+			if pt.Plan.Kind == preview.KindIncompatible {
+				a.viewPreviewIncompatiblePlugin(c, pt)
+			} else if pt.isRasterImage() && (!pt.ImageZoomWebView || a.win == nil) {
 				a.viewNativeImageInspector(c, pt)
 			} else if pt.ShowInspector && !pt.Plan.Entry.IsDir {
 				a.viewNativeFileInspector(c, pt)
@@ -439,6 +347,38 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 		if activeZone != DropZoneNone {
 			a.viewPreviewDropOverlay(c, activeZone, hasTabOver)
 		}
+	})
+}
+
+func (a *App) viewPreviewIncompatiblePlugin(c *ui.Context, pt *PreviewTab) {
+	p := a.palette
+	name := pt.Plan.PluginName
+	if name == "" {
+		name = pt.Plan.PluginID
+	}
+	ui.Column(c).Fill().Padding(24).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		card := ui.Column(c).Width(520).MaxWidthPercent(90).Padding(18, 20).Gap(10).Radius(10).
+			Background(p.BgSidebar).Border(1, p.BorderDefault)
+		card.Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Box(c).Size(28, 28).Radius(7).Background(p.BgActive).
+					AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					ui.Icon(c, theme.IconInfo).Size(15, 15).TextColor(p.AccentWarning)
+				})
+				ui.Text(c, a.t("preview.incompatible_title")).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
+			})
+			ui.Text(c, a.tf("preview.incompatible_desc", name, preview.ToolbarProtocolVersion)).
+				FontSize(12.5).TextColor(p.TextSecondary)
+			if pt.Plan.PluginPath != "" {
+				ui.Box(c).FillWidth().Padding(7, 9).Radius(6).Background(p.BgCanvas).
+					Border(1, p.BorderSubtle).Children(func() {
+					ui.Text(c, pt.Plan.PluginPath).Font("DejaVu Sans Mono").FontSize(11).
+						TextColor(p.TextMuted).SingleLine().TruncateMiddle().Tooltip(pt.Plan.PluginPath)
+				})
+			}
+			ui.Text(c, a.tf("preview.incompatible_protocol", preview.ToolbarProtocolVersion)).
+				FontSize(11.5).TextColor(p.TextMuted)
+		})
 	})
 }
 
@@ -550,18 +490,5 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, pt *PreviewTab) {
 		}
 		a.kvRow(c, a.t("inspector.type"), ent.MimeType)
 		a.kvRow(c, a.t("inspector.modified"), ent.ModTime.Format("2006-01-02 15:04:05"))
-	})
-}
-
-func (a *App) previewBarIconBtn(c *ui.Context, icon *ui.SVG, tip string) ui.Element {
-	p := a.palette
-	b := ui.Box(c).Padding(4).Radius(5).Cursor(ui.CursorPointer).Tooltip(tip)
-	col := p.TextSecondary
-	if b.Hovered() {
-		b.Background(p.BgHover)
-		col = p.TextPrimary
-	}
-	return b.Children(func() {
-		ui.Icon(c, icon).Size(14, 14).TextColor(col)
 	})
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
+	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -50,26 +51,53 @@ func appendNewEntries(entries, page []provider.Entry) []provider.Entry {
 	return entries
 }
 
+func (t *Tab) stopS3SearchPage() {
+	if !t.s3AutoPage {
+		return
+	}
+	t.s3PageRequest++
+	t.s3AutoPage = false
+	t.s3LoadingMore = false
+	if t.dirCancel != nil {
+		t.dirCancel()
+		t.dirCancel = nil
+	}
+}
+
+func (a *App) continueS3Search(t *Tab) {
+	if t.directorySearching() && t.s3PageErr == "" && t.s3Next != "" {
+		a.loadMoreS3(t)
+	}
+}
+
 func (a *App) loadMoreS3(t *Tab) {
 	p, ok := a.s3Provider(t.HostID)
-	if !ok || t.s3Next == "" || t.s3LoadingMore || (a.win == nil && a.dirLoadAsyncFn == nil) {
+	if !ok || t.DirLoading || t.s3Next == "" || t.s3LoadingMore || (a.win == nil && a.dirLoadAsyncFn == nil) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.dirCancel = cancel
 	t.s3LoadingMore = true
-	dir, token, gen, win := t.Dir, t.s3Next, t.DirGen, a.win
+	t.s3AutoPage = t.directorySearching()
+	t.s3PageErr = ""
+	t.s3PageRequest++
+	dir, token, gen, request, win := t.Dir, t.s3Next, t.DirGen, t.s3PageRequest, a.win
 	load := func() {
 		defer cancel()
 		page, next, err := p.ListPage(ctx, dir, token)
 		apply := func() {
-			if t.DirGen != gen || t.CategoryID != "" {
+			if t.DirGen != gen || t.s3PageRequest != request || t.CategoryID != "" {
 				return
 			}
 			t.s3LoadingMore = false
+			t.s3AutoPage = false
 			t.dirCancel = nil
 			if err != nil {
-				a.statusNote = err.Error()
+				if t.directorySearching() {
+					t.s3PageErr = err.Error()
+				} else {
+					a.statusNote = err.Error()
+				}
 				return
 			}
 			selected, _ := a.selectedEntry(t)
@@ -79,7 +107,10 @@ func (a *App) loadMoreS3(t *Tab) {
 			if selected.Path != "" {
 				a.selectPathInTab(t, selected.Path)
 			}
-			a.syncPreview()
+			if t == a.curTab() {
+				a.syncPreview()
+				a.continueS3Search(t)
+			}
 		}
 		if win == nil {
 			apply()
@@ -196,35 +227,58 @@ func (a *App) viewS3Task(c *ui.Context) {
 	}
 }
 
-func (a *App) viewS3Controls(c *ui.Context, t *Tab, p *s3prov.Provider) {
-	ui.Row(c).FillWidth().Padding(2, 6).Gap(5).AlignItems(ui.Center).Children(func() {
-		if a.s3Button(c, "s3-refresh", a.t("s3.refresh")).Clicked() {
-			a.refreshTabPreserveSelection(t)
-		}
-		if p.Capabilities().Writable {
-			upload := a.t("s3.upload")
-			if !p.ConditionalWrites() {
-				upload = a.t("s3.upload_new")
-			}
-			if a.s3Button(c, "s3-upload", upload).Clicked() {
-				a.pickS3Upload(p, t.Dir, "")
-			}
-			if a.s3Button(c, "s3-new-file", a.t("menu.new_file")).Clicked() {
-				a.openNewFileDialog(t)
-			}
-			if p.ConditionalWrites() && a.s3Button(c, "s3-new-folder", a.t("menu.new_folder")).Clicked() {
-				a.openNewFolderDialog(t)
-			}
-		} else {
-			ui.Text(c, a.t("s3.read_only")).FontSize(11)
+func (a *App) viewS3DirectoryActions(c *ui.Context, t *Tab, p *s3prov.Provider) {
+	if a.directoryIconButton(c, "s3-refresh", theme.IconRefresh, a.t("s3.refresh")).Clicked() {
+		a.refreshTabPreserveSelection(t)
+	}
+	if !p.Capabilities().Writable {
+		return
+	}
+	upload := a.t("s3.upload")
+	if !p.ConditionalWrites() {
+		upload = a.t("s3.upload_new")
+	}
+	if a.directoryIconButton(c, "s3-upload", theme.IconUpload, upload).Clicked() {
+		a.pickS3Upload(p, t.Dir, "")
+	}
+	if a.directoryIconButton(c, "s3-new-file", theme.IconFilePlus, a.t("menu.new_file")).Clicked() {
+		a.openNewFileDialog(t)
+	}
+	if p.ConditionalWrites() && a.directoryIconButton(c, "s3-new-folder", theme.IconFolderPlus, a.t("menu.new_folder")).Clicked() {
+		a.openNewFolderDialog(t)
+	}
+}
+
+func (a *App) viewS3DirectoryFooter(c *ui.Context, t *Tab) {
+	provider, ok := a.s3Provider(t.HostID)
+	if !ok {
+		return
+	}
+	readOnly := !provider.Capabilities().Writable
+	if !readOnly && t.s3Next == "" {
+		return
+	}
+	palette := a.palette
+	ui.Row(c.Key("s3-directory-footer")).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
+		if readOnly {
+			ui.Text(c, a.t("s3.read_only")).FontSize(11).TextColor(palette.TextMuted)
 		}
 		ui.Spacer(c)
-		if t.s3Next != "" && !t.s3LoadingMore {
-			if a.s3Button(c, "s3-more", a.t("s3.more")).Clicked() {
+		switch {
+		case t.directorySearching() && t.s3PageErr != "":
+			ui.Text(c, a.t("s3.search_incomplete")).FontSize(11).TextColor(palette.TextMuted).Tooltip(t.s3PageErr)
+			if a.directoryIconButton(c, "s3-retry", theme.IconRefresh, a.t("s3.search_retry")).Clicked() {
+				t.searchInput.FocusWith(ui.FocusOptions{PreventScroll: true}, c)
 				a.loadMoreS3(t)
 			}
-		} else if t.s3LoadingMore {
-			ui.Text(c, a.t("pane.loading")).FontSize(11)
+		case t.directorySearching() && t.s3Next != "":
+			ui.Text(c, a.t("s3.searching_directory")).FontSize(11).TextColor(palette.TextMuted)
+		case t.s3LoadingMore:
+			ui.Text(c, a.t("pane.loading")).FontSize(11).TextColor(palette.TextMuted)
+		case t.s3Next != "":
+			if a.directoryIconButton(c, "s3-more", theme.IconChevronDown, a.t("s3.more")).Clicked() {
+				a.loadMoreS3(t)
+			}
 		}
 	})
 }

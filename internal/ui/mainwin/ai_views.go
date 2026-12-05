@@ -55,42 +55,6 @@ func (a *App) categoryDisplayName(id string) string {
 	return a.tr.CategoryName(id, id)
 }
 
-func (a *App) viewPreviewTabAIMetaStrip(c *ui.Context, pt *PreviewTab) {
-	if pt == nil || !pt.HasAI || pt.AIMeta.CategoryID == "" {
-		return
-	}
-	p := a.palette
-	meta := pt.AIMeta
-	catName := a.categoryDisplayName(meta.CategoryID)
-
-	ui.Column(c).FillWidth().Padding(8, 14).Gap(5).
-		Background(p.BgSidebar).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Icon(c, theme.IconSparkles).Size(12, 12).TextColor(p.TextSecondary)
-			ui.Box(c).Padding(1, 6).Radius(4).Background(p.AccentInfoBg).Children(func() {
-				ui.Text(c, catName).FontSize(11).FontWeight(500).TextColor(p.AccentInfo)
-			})
-			for _, tag := range meta.Tags {
-				ui.Box(c).Padding(1, 6).Radius(4).Border(1, p.BorderDefault).Children(func() {
-					ui.Text(c, "#"+tag).FontSize(10.5).TextColor(p.TextSecondary)
-				})
-			}
-			ui.Spacer(c)
-			if meta.IsLocked {
-				ui.Row(c).AlignItems(ui.Center).Gap(3).Children(func() {
-					ui.Icon(c, theme.IconLock).Size(11, 11).TextColor(p.TextMuted)
-					ui.Text(c, a.t("preview.locked")).FontSize(10.5).TextColor(p.TextMuted)
-				})
-			} else if meta.Source != "" {
-				ui.Text(c, meta.Source).FontSize(10.5).TextColor(p.TextMuted)
-			}
-		})
-		if meta.Summary != "" {
-			ui.Text(c, meta.Summary).FontSize(11.5).TextColor(p.TextSecondary).SingleLine().TruncateMiddle()
-		}
-	})
-}
-
 // viewOrganizeModal renders the monochrome Diff Plan modal for organizing a messy folder.
 func (a *App) viewOrganizeModal(c *ui.Context) {
 	p := a.palette

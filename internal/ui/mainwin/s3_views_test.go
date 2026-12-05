@@ -46,27 +46,7 @@ func TestS3DesktopListsPagesAndExactPrefixes(t *testing.T) {
 		fmt.Fprint(w, "</ListBucketResult>")
 	}))
 	defer server.Close()
-	cfg := config.Default()
-	cfg.Language = "en"
-	cfg.IndexRoots = []string{t.TempDir()}
-	e, err := engine.New(cfg, engine.Options{DBPath: ":memory:", IdentityDir: t.TempDir(), DisableWatcher: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer e.Close()
-	p, err := s3prov.New(t.Context(), s3prov.Config{
-		ID: "s3-ui", Bucket: "test-bucket", Prefix: "start/", Region: "auto", PathStyle: true, Manual: true, ReadOnly: true,
-		Endpoint: server.URL,
-	}, &s3prov.Credentials{AccessKey: "test", SecretKey: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.Registry.Register(p)
-	a := NewAppForHost(e, p.HostID(), "/")
-	defer a.Close()
-	a.setPreviewOpen(false)
-	a.dirLoadAsyncFn = func(fn func()) { fn() }
-	a.treeLoadAsyncFn = func(fn func()) { fn() }
+	a := newS3DirectoryTestApp(t, server.URL)
 	tab := a.curTab()
 	if len(tab.Entries) != 2 || tab.s3Next != "root-next" {
 		t.Fatalf("unexpected root page %#v, %q", tab.Entries, tab.s3Next)
@@ -89,6 +69,128 @@ func TestS3DesktopListsPagesAndExactPrefixes(t *testing.T) {
 	a.fetchTreeDirPage(tab, dir, tab.s3TreeNext[dir])
 	if entries := tab.TreeChildren[dir]; len(entries) != 2 || entries[0].Name != "." || tab.s3TreeNext[dir] != "" {
 		t.Fatalf("unexpected child page %#v", entries)
+	}
+}
+
+func newS3DirectoryTestApp(t *testing.T, endpoint string) *App {
+	t.Helper()
+	cfg := config.Default()
+	cfg.Language = "en"
+	cfg.IndexRoots = []string{t.TempDir()}
+	e, err := engine.New(cfg, engine.Options{DBPath: ":memory:", IdentityDir: t.TempDir(), DisableWatcher: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close() })
+	p, err := s3prov.New(t.Context(), s3prov.Config{
+		ID: "s3-ui", Bucket: "test-bucket", Prefix: "start/", Region: "auto", PathStyle: true, Manual: true, ReadOnly: true,
+		Endpoint: endpoint,
+	}, &s3prov.Credentials{AccessKey: "test", SecretKey: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Registry.Register(p)
+	a := NewAppForHost(e, p.HostID(), "/")
+	t.Cleanup(a.Close)
+	a.setPreviewOpen(false)
+	a.dirLoadAsyncFn = func(fn func()) { fn() }
+	a.treeLoadAsyncFn = func(fn func()) { fn() }
+	return a
+}
+
+func TestS3DirectorySearchPaginationRetryAndCancellation(t *testing.T) {
+	var failLast atomic.Bool
+	failLast.Store(true)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("delimiter") != "/" {
+			t.Error("search must list only direct entries")
+		}
+		if q.Get("prefix") == "start/next/" {
+			fmt.Fprint(w, "<ListBucketResult><Contents><Key>start/next/fresh.txt</Key><Size>1</Size></Contents></ListBucketResult>")
+			return
+		}
+		if q.Get("prefix") != "start/" {
+			t.Errorf("unexpected listing: %s", r.URL.RawQuery)
+		}
+		switch q.Get("continuation-token") {
+		case "":
+			fmt.Fprint(w, "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>two</NextContinuationToken><CommonPrefixes><Prefix>start/next/</Prefix></CommonPrefixes></ListBucketResult>")
+		case "two":
+			fmt.Fprint(w, "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>three</NextContinuationToken><Contents><Key>start/other.txt</Key><Size>1</Size></Contents></ListBucketResult>")
+		case "three":
+			if failLast.Load() {
+				http.Error(w, "<Error><Code>AccessDenied</Code></Error>", http.StatusForbidden)
+				return
+			}
+			fmt.Fprint(w, "<ListBucketResult><Contents><Key>start/final-match.txt</Key><Size>1</Size></Contents></ListBucketResult>")
+		default:
+			t.Errorf("unexpected token: %s", q.Get("continuation-token"))
+		}
+	}))
+	defer server.Close()
+
+	a := newS3DirectoryTestApp(t, server.URL)
+	tab := a.curTab()
+	var queued []func()
+	a.dirLoadAsyncFn = func(fn func()) { queued = append(queued, fn) }
+	pop := func() func() {
+		t.Helper()
+		if len(queued) != 1 {
+			t.Fatalf("expected one queued page, got %d", len(queued))
+		}
+		fn := queued[0]
+		queued = nil
+		return fn
+	}
+	tt := ui.NewTester(a.View, 900, 670)
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("final")
+	if !tt.HasText(a.t("s3.searching_directory")) || tt.HasText(a.t("pane.no_directory_matches")) {
+		t.Fatal("search must show progress before all pages arrive")
+	}
+	pop()()
+	pop()()
+	tt.Frame()
+	if !tt.HasText(a.t("s3.search_incomplete")) || tt.HasText(a.t("pane.no_directory_matches")) ||
+		len(tab.Entries) != 2 || tab.s3Next != "three" {
+		t.Fatal("page failure should preserve partial entries and offer retry without a final empty state")
+	}
+
+	failLast.Store(false)
+	if err := tt.Click(a.t("s3.search_retry")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("-match")
+	pop()()
+	tt.Frame()
+	if tab.s3Next != "" || tab.FilterText != "final-match" || len(tab.Filtered) != 1 || tab.Filtered[0].Name != "final-match.txt" {
+		t.Fatalf("retry should find a match on the final page using the latest query: %+v", tab.Filtered)
+	}
+	tt.Type("-missing")
+	if !tt.HasText(a.t("pane.no_directory_matches")) {
+		t.Fatal("expected final empty state after completing pagination")
+	}
+
+	a.refreshTabPreserveSelection(tab)
+	pop()()
+	stale := pop()
+	tt.Key(0, ui.KeyEscape)
+	stale()
+	tt.Frame()
+	if tab.s3LoadingMore || tab.SearchOpen || len(queued) != 0 || len(tab.Entries) != 1 {
+		t.Fatal("closing search must cancel pagination and ignore stale results")
+	}
+
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("final")
+	stale = pop()
+	a.navigateTo(tab, tab.HostID, s3prov.DirectoryPath("/next/"), "")
+	pop()()
+	stale()
+	tt.Frame()
+	if tab.SearchOpen || len(tab.Entries) != 1 || tab.Entries[0].Name != "fresh.txt" || len(queued) != 0 {
+		t.Fatalf("previous-directory page affected new directory: %+v", tab.Entries)
 	}
 }
 

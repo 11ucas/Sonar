@@ -368,7 +368,8 @@ CREATE TABLE ai_jobs (
   },
   "capabilities": {
     "editable": true,
-    "streaming": true
+    "streaming": true,
+    "toolbar": 1
   },
   "permissions": [
     "fs:read-current",
@@ -386,6 +387,36 @@ CREATE TABLE ai_jobs (
   * `listArchiveEntries(path)` / `readArchiveEntry(innerPath)` → 专供压缩包插件展开内部目录树；
   * `saveContent(bytes, expectedMtime)` → 仅当用户在原生工具栏显式点击「进入编辑模式」且插件具备 `fs:write-current` 权限时放行，携带 `expectedMtime` 乐观锁防止覆盖外部修改；
   * `openExternal()` / `copyText()` → 受控宿主能力。
+
+#### 原生工具栏协议（v1）
+WebView 插件不再自绘顶部动作条；顶部工具栏由宿主统一绘制，插件通过 SDK 声明动作和同步状态。插件必须在 `manifest.json` 的 `capabilities.toolbar` 声明 `1`。未声明或版本低于宿主要求的插件不会获得预览 token 和 WebView URL，宿主改为显示包含插件名称、路径与所需协议版本的升级提示卡。
+
+```js
+window.sonar.setToolbar({
+  primary: [
+    { id: "find", kind: "search", icon: "search", tooltip: "Find", shortcut: "Ctrl+F" },
+    { id: "wrap", kind: "toggle", icon: "wrap", tooltip: "Wrap", active: false }
+  ],
+  secondary: [
+    { id: "view", kind: "segmented", icon: "tree", tooltip: "View", selected: "tree",
+      items: [{ id: "tree", label: "Tree", icon: "tree" }, { id: "raw", label: "Raw", icon: "code" }] }
+  ],
+  meta: ["UTF-8", "1,240 lines"]
+});
+
+window.sonar.setToolbarState({ id: "wrap", active: true });
+window.sonar.onToolbarAction((id, event) => {
+  // event.type: click | open | query | prev | next | close | menu | segment
+});
+```
+
+* **动作类型**：`button`、`toggle`、`segmented`、`menu`、`search`、`stepper`。动作字段包括 `id/icon/tooltip/shortcut/active/disabled/items/value/total/min/max/placeholder`；`segmented`/`menu` 的 `items` 使用 `id/label/icon/active/disabled`。
+* **布局与降级**：`primary` 是高优先级主行动作，`secondary` 是低频动作，`meta` 是短文本信息。宿主保证主行不换行；窄栏时按优先级把主行动作降到 `secondary`，第二行仍溢出时收纳到「更多」菜单。插件只负责声明动作，不控制具体摆放。
+* **图标词表**：插件只能使用宿主 SDK 暴露的线性图标名称，包括 `search/filter/sliders/wrap/copy/save/outline/tree/code/back/forward/zoom-in/zoom-out/fit/rotate/transparency/freeze/expand-all/collapse-all/format/minify/invert/extract/sidebar/split/split-down/terminal/external/info/sparkles/close/more/plus` 等。未知名称回退为通用命令图标；`window.sonar.icon(name)` 可用于内容区内的轻量图标按钮。
+* **鉴权与状态**：`POST /api/toolbar/register` 与 `POST /api/toolbar/state` 都要求当前预览的 session nonce 与 file token；工具栏快照按 token 保存，状态补丁只更新指定动作并触发原生重绘。预览标签关闭、WebView 销毁或 LRU 驱逐时同步清理快照。
+* **数据限制**：每行最多 18 个动作，每个菜单最多 24 项，单个文本字段最多 240 字符，动作 ID 必须在整份工具栏中唯一。超出限制、未知字段或非法动作类型会被拒绝。
+* **本地化**：语言切换时插件应重新调用 `setToolbar`，使用当前 `window.sonar.t()` 文本更新 tooltip、占位符与菜单项；宿主的展开状态和当前查找输入不会因重新注册而改变。
+* **内置插件**：内置插件与第三方插件遵守同一协议，内容区仍可使用纯图标按钮，但顶部动作必须由原生工具栏承载。
 
 ### 7.3 轻量 CLI 适配器（面向极客与冷门格式）
 在 `config.toml` 中允许用户用几行配置接入任意命令行渲染器（支持超时控制与最大输出体积保护）：

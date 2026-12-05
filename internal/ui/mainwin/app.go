@@ -77,6 +77,9 @@ type Tab struct {
 	DirGen                uint64
 	s3Next                string
 	s3LoadingMore         bool
+	s3PageRequest         uint64
+	s3AutoPage            bool
+	s3PageErr             string
 	s3TreeNext            map[string]string
 	s3TreeCancel          map[string]context.CancelFunc
 	DirLoading            bool
@@ -100,6 +103,9 @@ type Tab struct {
 	AnchorIdx             int
 	SelectedSet           map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
 	FilterText            string
+	SearchOpen            bool
+	searchFocusReq        bool
+	searchInput           ui.Handle
 	PathEditing           bool
 	PathInput             string
 	PathFocusReq          bool
@@ -203,13 +209,17 @@ type App struct {
 	clipboard *FileClipboard
 
 	// Shared Preview counters & transient drag-drop state (split trees live per directory Tab)
-	thumbs          *ThumbCache
-	appNames        *appNameCache
-	nextPreviewID   uint64
-	wvClock         uint64
-	lastWindowWidth float32
-	lastDropPaneID  uint64
-	lastDropZone    PreviewDropZone
+	thumbs                 *ThumbCache
+	appNames               *appNameCache
+	nextPreviewID          uint64
+	wvClock                uint64
+	lastWindowWidth        float32
+	lastDropPaneID         uint64
+	lastDropZone           PreviewDropZone
+	previewToolbarExpanded bool
+	previewAIHintUntil     time.Time
+	previewAIHintTab       uint64
+	unsubPreviewToolbar    func()
 
 	// Quick-Jump fuzzy search modal state
 	quickOpen          bool
@@ -622,6 +632,7 @@ func (a *App) openNewTab() {
 		return
 	}
 	a.markWindowInteracted()
+	cur.stopS3SearchPage()
 	t := a.newWorkspaceTab(cur.HostID, cur.Dir)
 	a.tabs = append(a.tabs, t)
 	a.activeTab = len(a.tabs) - 1
@@ -928,6 +939,14 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	if a.unsubPreviewSaved != nil {
 		a.unsubPreviewSaved()
 	}
+	if a.unsubPreviewToolbar != nil {
+		a.unsubPreviewToolbar()
+	}
+	a.unsubPreviewToolbar = a.eng.Preview.AddOnToolbarChanged(func(string) {
+		if a.win != nil {
+			a.win.Invalidate()
+		}
+	})
 	a.unsubPreviewSaved = a.eng.Preview.AddOnSaved(func(hostID provider.HostID, path string) {
 		if a.win != nil {
 			a.win.Update(func() {
@@ -1260,7 +1279,7 @@ func (a *App) refreshTabPreserveSelection(t *Tab) {
 	if t == nil {
 		return
 	}
-	if isS3Host(t.HostID) && t.CategoryID == "" && a.win != nil {
+	if isS3Host(t.HostID) && t.CategoryID == "" && (a.win != nil || a.dirLoadAsyncFn != nil) {
 		a.loadDirAsync(t, t.HostID, t.Dir, "")
 		return
 	}
@@ -1436,6 +1455,8 @@ func (t *Tab) resetDirLoading() {
 	t.DirGen++
 	t.s3Next = ""
 	t.s3LoadingMore = false
+	t.s3AutoPage = false
+	t.s3PageErr = ""
 	if t.dirCancel != nil {
 		t.dirCancel()
 		t.dirCancel = nil
@@ -1866,6 +1887,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 		a.syncActiveDirWatches()
 		if t == a.curTab() {
 			a.syncPreview()
+			a.continueS3Search(t)
 		}
 	}
 
@@ -1957,7 +1979,7 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.Dir = cleanPathForHost(hostID, dir)
 	t.CategoryID = ""
 	t.CategoryLbl = ""
-	t.FilterText = ""
+	t.resetDirectorySearch()
 	t.PathEditing = false
 	t.PathErr = ""
 	if previousHostID != hostID && t == a.curTab() {
@@ -2018,7 +2040,7 @@ func (a *App) navigateCategory(t *Tab, cat store.Category) {
 	t.CategoryID = cat.ID
 	t.CategoryLbl = a.tr.CategoryName(cat.ID, cat.Name)
 	t.CategoryTotal = cat.Count
-	t.FilterText = ""
+	t.resetDirectorySearch()
 	t.PathEditing = false
 	t.PathErr = ""
 	t.SelectedIdx = 0
@@ -2363,6 +2385,7 @@ func (a *App) openPackageContents(t *Tab, ent provider.Entry) {
 
 func (a *App) openInNewTab(ent provider.Entry) {
 	a.markWindowInteracted()
+	a.curTab().stopS3SearchPage()
 	previousHostID := a.curTab().HostID
 	dir := ent.Path
 	sel := ""
@@ -3022,6 +3045,9 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			return
 		}
 	}
+	if a.handleDirectoryFindShortcuts(c) {
+		return
+	}
 
 	// Global app shortcuts
 	if a.shortcut(c, shortcut.ActionQuickJump) {
@@ -3200,7 +3226,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		if c.Shortcut(0, ui.KeyEnter) {
 			if ent, ok := a.selectedEntry(t); ok {
-				if ent.IsDir && !a.isLocalMacApp(ent) {
+				if ent.IsDir && !a.isLocalMacApp(ent) && !t.directorySearching() {
 					a.toggleTreeDir(t, ent.Path)
 				} else {
 					a.openEntry(t, ent)
