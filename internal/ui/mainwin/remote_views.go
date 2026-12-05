@@ -85,6 +85,8 @@ func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.Hos
 	a.s3Config = s3prov.Config{Region: "us-east-1", ConditionalWrites: true}
 	a.s3Credentials = s3prov.Credentials{}
 	a.s3Preset = "aws"
+	a.s3R2Advanced = false
+	a.s3R2Temporary = false
 }
 
 func (a *App) closeHostModal() {
@@ -247,13 +249,16 @@ func (a *App) submitEditHost() {
 		if !ok {
 			return
 		}
+		value, ok := a.prepareS3Credentials(cfg)
+		if !ok {
+			return
+		}
 		var creds *s3prov.Credentials
-		if cfg.Manual && (a.s3Credentials.AccessKey != "" || a.s3Credentials.SecretKey != "" || a.s3Credentials.SessionToken != "") {
-			if a.s3Credentials.AccessKey == "" || a.s3Credentials.SecretKey == "" {
+		if cfg.Manual && value != (s3prov.Credentials{}) {
+			if value.AccessKey == "" || value.SecretKey == "" {
 				a.addHostErr = a.t("remote.err_s3_credentials")
 				return
 			}
-			value := a.s3Credentials
 			creds = &value
 		}
 		run = func(ctx context.Context) (string, error) {
@@ -458,7 +463,10 @@ func (a *App) submitS3Host() {
 	if !ok {
 		return
 	}
-	creds := a.s3Credentials
+	creds, ok := a.prepareS3Credentials(cfg)
+	if !ok {
+		return
+	}
 	a.addHostBusy = true
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
@@ -504,6 +512,20 @@ func (a *App) prepareS3Config() (s3prov.Config, bool) {
 	return cfg, true
 }
 
+func (a *App) prepareS3Credentials(cfg s3prov.Config) (s3prov.Credentials, bool) {
+	creds := a.s3Credentials
+	if a.s3Preset == "r2" && cfg.Manual {
+		if !a.s3R2Temporary {
+			creds.SessionToken = ""
+		} else if creds.SessionToken == "" &&
+			(a.addHostMode != "edit" || !a.addHostS3HasCredentials || creds != (s3prov.Credentials{})) {
+			a.addHostErr = a.t("s3.r2_token_required")
+			return creds, false
+		}
+	}
+	return creds, true
+}
+
 func inferS3Preset(cfg s3prov.Config) string {
 	endpoint := strings.ToLower(strings.TrimSpace(cfg.Endpoint))
 	if strings.Contains(endpoint, ".r2.cloudflarestorage.com") {
@@ -524,6 +546,9 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 			{"custom", a.t("s3.custom"), "us-east-1"},
 		} {
 			if a.segBtn(c, "s3-preset", choice.id, choice.label, a.s3Preset == choice.id).Clicked() && !a.addHostBusy {
+				if choice.id == "r2" && a.s3Preset != "r2" && a.addHostMode == "add" {
+					cfg.Manual = true
+				}
 				a.s3Preset, cfg.Region = choice.id, choice.region
 				cfg.Endpoint = ""
 				cfg.PathStyle = choice.id != "aws"
@@ -533,12 +558,25 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 	})
 	a.formFieldRow(c, a.t("s3.bucket"), &cfg.Bucket, "my-bucket")
 	a.formFieldRow(c, a.t("s3.prefix"), &cfg.Prefix, "photos/")
-	a.formFieldRow(c, a.t("s3.region"), &cfg.Region, "us-east-1")
-	if a.s3Preset != "aws" {
+	r2 := a.s3Preset == "r2"
+	if r2 {
+		a.formFieldRow(c, "S3 API Endpoint", &cfg.Endpoint, "https://<account-id>.r2.cloudflarestorage.com")
+		a.s3Toggle(c, "r2-advanced", a.t("s3.r2_advanced"), &a.s3R2Advanced)
+	}
+	if !r2 || a.s3R2Advanced {
+		regionPlaceholder := "us-east-1"
+		if r2 {
+			regionPlaceholder = "auto"
+		}
+		a.formFieldRow(c, a.t("s3.region"), &cfg.Region, regionPlaceholder)
+	}
+	if a.s3Preset == "custom" {
 		a.formFieldRow(c, "Endpoint", &cfg.Endpoint, "https://…")
 	}
 	ui.Row(c).Gap(5).Children(func() {
-		a.s3Toggle(c, "path-style", a.t("s3.path_style"), &cfg.PathStyle)
+		if !r2 || a.s3R2Advanced {
+			a.s3Toggle(c, "path-style", a.t("s3.path_style"), &cfg.PathStyle)
+		}
 		a.s3Toggle(c, "read-only", a.t("s3.read_only"), &cfg.ReadOnly)
 		if a.s3Preset == "custom" {
 			a.s3Toggle(c, "conditional", a.t("s3.conditional"), &cfg.ConditionalWrites)
@@ -561,9 +599,20 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 			secretPlaceholder = a.t("remote.keep_credentials")
 			tokenPlaceholder = a.t("remote.keep_credentials")
 		}
-		a.formFieldRow(c, "Access Key", &a.s3Credentials.AccessKey, accessPlaceholder)
-		a.s3SecretField(c, "Secret Key", &a.s3Credentials.SecretKey, secretPlaceholder)
-		a.s3SecretField(c, "Session Token", &a.s3Credentials.SessionToken, tokenPlaceholder)
+		accessLabel, secretLabel := "Access Key", "Secret Key"
+		if r2 {
+			accessLabel, secretLabel = "Access Key ID", "Secret Access Key"
+		}
+		a.formFieldRow(c, accessLabel, &a.s3Credentials.AccessKey, accessPlaceholder)
+		a.s3SecretField(c, secretLabel, &a.s3Credentials.SecretKey, secretPlaceholder)
+		if r2 {
+			ui.Text(c, a.t("s3.r2_api_token_hint")).FontSize(12).TextColor(a.palette.TextSecondary)
+			a.s3Toggle(c, "r2-temporary", a.t("s3.r2_temporary"), &a.s3R2Temporary)
+			tokenPlaceholder = a.t("s3.r2_session_token_hint")
+		}
+		if !r2 || a.s3R2Temporary {
+			a.s3SecretField(c, "Session Token", &a.s3Credentials.SessionToken, tokenPlaceholder)
+		}
 	} else {
 		a.formFieldRow(c, "AWS Profile", &cfg.Profile, "default")
 	}

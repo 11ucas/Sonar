@@ -198,6 +198,12 @@ func (b *Bundle) RelTime(t time.Time) string {
 }
 
 var enMessages = map[string]string{
+	"s3.r2_advanced":           "Advanced settings",
+	"s3.r2_api_token_hint":     "Your API Token is not needed here.",
+	"s3.r2_temporary":          "Use temporary S3 credentials",
+	"s3.r2_session_token_hint": "Token issued with the temporary keys",
+	"s3.r2_token_required":     "Enter the Session Token issued with your temporary keys.",
+
 	"s3.r2_endpoint":       "Enter the HTTPS account endpoint ending in .r2.cloudflarestorage.com.",
 	"s3.upload_new":        "Upload as new object",
 	"s3.custom":            "Custom",
@@ -770,6 +776,12 @@ var enMessages = map[string]string{
 }
 
 var zhMessages = map[string]string{
+	"s3.r2_advanced":           "高级设置",
+	"s3.r2_api_token_hint":     "无需填写 Your API Token。",
+	"s3.r2_temporary":          "使用临时 S3 凭证",
+	"s3.r2_session_token_hint": "填入与临时密钥一同签发的令牌",
+	"s3.r2_token_required":     "请输入与临时密钥一同签发的 Session Token。",
+
 	"s3.r2_endpoint":       "请输入以 .r2.cloudflarestorage.com 结尾的 HTTPS 账户端点。",
 	"s3.upload_new":        "上传为新对象",
 	"s3.custom":            "自定义",

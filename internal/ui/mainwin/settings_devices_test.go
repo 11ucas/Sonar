@@ -414,3 +414,36 @@ func TestHostRemovalReturnsAllTabsAndWindowsToLocal(t *testing.T) {
 		t.Fatalf("expected the other window to remain local, got %q", app.curTab().HostID)
 	}
 }
+
+func TestR2CredentialsUseSessionTokenOnlyWhenEnabled(t *testing.T) {
+	cfg := s3prov.Config{Manual: true}
+	creds := s3prov.Credentials{AccessKey: "access", SecretKey: "secret", SessionToken: "session"}
+	app := &App{s3Preset: "r2", s3Credentials: creds}
+
+	app.s3R2Temporary = true
+	if got, ok := app.prepareS3Credentials(cfg); !ok || got != creds {
+		t.Fatal("expected all three temporary credential fields")
+	}
+
+	app.s3R2Temporary = false
+	want := creds
+	want.SessionToken = ""
+	if got, ok := app.prepareS3Credentials(cfg); !ok || got != want {
+		t.Fatal("expected only the access key and secret key")
+	}
+
+	app.addHostMode = "edit"
+	app.addHostS3HasCredentials = true
+	app.s3Credentials = s3prov.Credentials{}
+	if got, ok := app.prepareS3Credentials(cfg); !ok || got != (s3prov.Credentials{}) {
+		t.Fatal("expected an empty edit to reuse saved credentials")
+	}
+
+	for _, preset := range []string{"aws", "custom"} {
+		app.s3Preset = preset
+		app.s3Credentials = creds
+		if got, ok := app.prepareS3Credentials(cfg); !ok || got != creds {
+			t.Fatalf("expected %s credentials to retain their session token", preset)
+		}
+	}
+}
