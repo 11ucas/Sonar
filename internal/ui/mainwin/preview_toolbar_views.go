@@ -18,7 +18,8 @@ const (
 	previewToolbarMoreH    = float32(34)
 	previewToolbarIconSize = float32(26)
 	previewToolbarIconGap  = float32(2)
-	previewToolbarChrome   = float32(12)
+	previewToolbarMainGap  = float32(3)
+	previewToolbarModeW    = float32(52)
 
 	previewToolbarHostInfo     = "__host_info"
 	previewToolbarHostExternal = "__host_external"
@@ -59,15 +60,12 @@ func (a *App) viewPreviewUnifiedToolbar(c *ui.Context, dirTab *Tab, pane *Previe
 	layout := a.previewToolbarLayoutForPane(dirTab, pane, pt, spec)
 	searchItem := findPluginToolbarItem(spec, pt.ToolbarSearchID)
 	if pt.ToolbarSearchOpen && searchItem == nil {
-		pt.ToolbarSearchOpen = false
-		pt.ToolbarSearchID = ""
-		pt.ToolbarSearchQuery = ""
-		pt.ToolbarFocusSearch = false
+		a.closePreviewToolbarSearch(pt)
 	}
 
 	p := a.palette
 	main := ui.Row(c).FillWidth().Height(previewToolbarHeight).PaddingX(8).
-		AlignItems(ui.Center).Gap(3).Background(p.BgSidebar).
+		AlignItems(ui.Center).Gap(previewToolbarMainGap).Background(p.BgSidebar).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Clip()
 
 	main.Children(func() {
@@ -159,15 +157,20 @@ func (a *App) viewPreviewUnifiedToolbar(c *ui.Context, dirTab *Tab, pane *Previe
 
 func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *PreviewTab, spec preview.ToolbarSpec) previewToolbarLayout {
 	width := float32(dirTab.PreviewWidth)
-	if dirTab.PreviewRoot != nil && dirTab.PreviewRoot.leafCount() > 1 {
-		width /= 2
+	if width <= 0 {
+		width = defaultPreviewWidth
+	}
+	if pane != nil {
+		if paneWidth := previewPaneAllocatedWidth(dirTab.PreviewRoot, pane.ID, width); paneWidth > 0 {
+			width = paneWidth
+		}
 	}
 	if width < 180 {
 		width = 180
 	}
 	layout := previewToolbarLayout{
 		width:        width,
-		showAI:       pt.HasAI,
+		showAI:       pt.HasAI && pt.AIMeta.CategoryID != "",
 		showInfo:     !pt.isRasterImage() && !pt.Plan.Entry.IsDir && width >= 240,
 		showExternal: pt.Plan.Entry.HostID == provider.LocalHostID && width >= 320,
 	}
@@ -186,10 +189,10 @@ func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *Pr
 	}
 
 	hasMode := a.previewHasModeControl(pt)
-	budget := previewPrimaryActionBudget(width, hasMode, layout.showAI, layout.showInfo, layout.showExternal)
+	fit := previewPrimaryActionFit(width, spec.Primary, hasMode, layout.showAI, layout.showInfo, layout.showExternal)
 
 	var demoted []preview.ToolbarItem
-	if budget < 1 && layout.showExternal {
+	if fit == 0 && len(spec.Primary) > 0 && layout.showExternal {
 		layout.showExternal = false
 		demoted = append(demoted, preview.ToolbarItem{
 			ID:      previewToolbarHostExternal,
@@ -197,9 +200,9 @@ func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *Pr
 			Icon:    "external",
 			Tooltip: a.t("preview.open_default_app"),
 		})
-		budget = previewPrimaryActionBudget(width, hasMode, layout.showAI, layout.showInfo, layout.showExternal)
+		fit = previewPrimaryActionFit(width, spec.Primary, hasMode, layout.showAI, layout.showInfo, layout.showExternal)
 	}
-	if budget < 1 && layout.showInfo {
+	if fit == 0 && len(spec.Primary) > 0 && layout.showInfo {
 		layout.showInfo = false
 		demoted = append(demoted, preview.ToolbarItem{
 			ID:      previewToolbarHostInfo,
@@ -207,37 +210,120 @@ func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *Pr
 			Icon:    "info",
 			Tooltip: a.t("preview.toggle_inspector"),
 		})
-		budget = previewPrimaryActionBudget(width, hasMode, layout.showAI, layout.showInfo, layout.showExternal)
+		fit = previewPrimaryActionFit(width, spec.Primary, hasMode, layout.showAI, layout.showInfo, layout.showExternal)
 	}
-	if budget < 0 {
-		budget = 0
-	}
-	if budget > len(spec.Primary) {
-		budget = len(spec.Primary)
-	}
-	layout.primary = append([]preview.ToolbarItem(nil), spec.Primary[:budget]...)
-	overflowPrimary := append([]preview.ToolbarItem(nil), spec.Primary[budget:]...)
+	layout.primary = append([]preview.ToolbarItem(nil), spec.Primary[:fit]...)
+	overflowPrimary := append([]preview.ToolbarItem(nil), spec.Primary[fit:]...)
 	layout.secondary = append(demoted, overflowPrimary...)
 	layout.secondary = append(layout.secondary, spec.Secondary...)
 	return layout
 }
 
-func previewPrimaryActionBudget(width float32, hasMode, showAI, showInfo, showExternal bool) int {
-	fixed := float32(16) + previewToolbarIconSize + previewToolbarChrome
+func previewPaneAllocatedWidth(node *PreviewSplitNode, paneID uint64, width float32) float32 {
+	if node == nil {
+		return 0
+	}
+	if node.isLeaf() {
+		if node.Pane.ID == paneID {
+			return width
+		}
+		return 0
+	}
+	ratio := node.Ratio
+	if ratio <= 0 || ratio >= 100 {
+		ratio = 50
+	}
+	if node.Axis == SplitHorizontal {
+		firstWidth := width * ratio / 100
+		if got := previewPaneAllocatedWidth(node.First, paneID, firstWidth); got > 0 {
+			return got
+		}
+		return previewPaneAllocatedWidth(node.Second, paneID, width-firstWidth)
+	}
+	if got := previewPaneAllocatedWidth(node.First, paneID, width); got > 0 {
+		return got
+	}
+	return previewPaneAllocatedWidth(node.Second, paneID, width)
+}
+
+func previewPrimaryActionFit(width float32, items []preview.ToolbarItem, hasMode, showAI, showInfo, showExternal bool) int {
+	if len(items) == 0 {
+		return 0
+	}
+	fit := 0
+	for n := 1; n <= len(items); n++ {
+		if previewToolbarMainWidth(items[:n], hasMode, showAI, showInfo, showExternal) > width-2 {
+			break
+		}
+		fit = n
+	}
+	return fit
+}
+
+func previewToolbarMainWidth(items []preview.ToolbarItem, hasMode, showAI, showInfo, showExternal bool) float32 {
+	total := float32(16)
+	children := 0
+	add := func(width float32) {
+		if children > 0 {
+			total += previewToolbarMainGap
+		}
+		total += width
+		children++
+	}
 	if hasMode {
-		fixed += 52
+		add(previewToolbarModeW)
+	}
+	if len(items) > 0 {
+		if hasMode {
+			add(1)
+		}
+		for _, item := range items {
+			add(previewToolbarItemWidth(item))
+		}
+	}
+	add(0)
+	hasInfoActions := showAI || showInfo || showExternal
+	if hasInfoActions && (hasMode || len(items) > 0) {
+		add(1)
 	}
 	if showAI {
-		fixed += previewToolbarIconSize + 3
+		add(previewToolbarIconSize)
 	}
 	if showInfo {
-		fixed += previewToolbarIconSize + 3
+		add(previewToolbarIconSize)
 	}
 	if showExternal {
-		fixed += previewToolbarIconSize + 3
+		add(previewToolbarIconSize)
 	}
-	step := previewToolbarIconSize + 3
-	return int((width - fixed) / step)
+	add(previewToolbarIconSize)
+	return total
+}
+
+func previewToolbarItemWidth(item preview.ToolbarItem) float32 {
+	switch item.Kind {
+	case "segmented":
+		n := len(item.Items)
+		if n <= 0 {
+			return previewToolbarIconSize
+		}
+		return float32(24*n+(n-1)) + 4
+	case "stepper":
+		value := item.Value
+		if value < 1 {
+			value = 1
+		}
+		readout := float32(10 + len(strconv.Itoa(value))*7)
+		if readout < 26 {
+			readout = 26
+		}
+		width := previewToolbarIconSize*2 + readout + previewToolbarMainGap*2
+		if item.Total > 0 {
+			width += float32(6+len(strconv.Itoa(item.Total))*7) + previewToolbarMainGap
+		}
+		return width
+	default:
+		return previewToolbarIconSize
+	}
 }
 
 func (a *App) previewHasModeControl(pt *PreviewTab) bool {
@@ -510,7 +596,7 @@ func (a *App) viewPreviewToolbarMenu(c *ui.Context, pt *PreviewTab, item preview
 	if item.Disabled {
 		return
 	}
-	btn.PopoverMenu(func(m *ui.Menu) {
+	btn.PopoverMenuButton(func(m *ui.Menu) {
 		for _, opt := range item.Items {
 			label := opt.Label
 			if opt.Label == "" {
@@ -521,7 +607,7 @@ func (a *App) viewPreviewToolbarMenu(c *ui.Context, pt *PreviewTab, item preview
 				a.dispatchPreviewToolbarAction(pt, item.ID, map[string]any{"type": "menu", "option": opt.ID})
 			}
 		}
-	}, a.contextMenuOptions())
+	}, a.previewToolbarMenuButtonOptions())
 }
 
 func (a *App) viewPreviewToolbarSegmented(c *ui.Context, pt *PreviewTab, item preview.ToolbarItem) {
@@ -598,7 +684,7 @@ func (a *App) viewPreviewToolbarSearch(c *ui.Context, pt *PreviewTab, item previ
 	}
 	showCount := layout.width >= 260
 	showNav := layout.width >= 260 && item.Total > 0 && item.Value > 0
-	showClose := layout.width >= 320
+	showClose := true
 	navDisabled := item.Disabled || item.Total <= 0 || item.Value <= 0
 
 	row := ui.Row(c.Key("preview-toolbar-search-box")).Grow(1).MinWidth(80).MaxWidth(520).
@@ -737,52 +823,103 @@ func previewSecondaryFit(layout previewToolbarLayout, entries []previewToolbarEn
 	showMeta, showAI bool,
 	metaWidth, aiWidth float32,
 ) {
-	avail := layout.width - 16
-	showAI = layout.showAI && pt != nil && pt.HasAI
+	avail := layout.width - 2
+	showAI = layout.showAI && pt != nil && pt.HasAI && pt.AIMeta.CategoryID != ""
 	showMeta = layout.showMeta && len(layout.meta) > 0
-	slot := previewToolbarIconSize + 3
 	if showMeta {
 		metaWidth = previewClamp(layout.width*0.22, 84, 180)
 	}
 	if showAI {
 		aiWidth = previewClamp(layout.width*0.30, 96, 200)
 	}
-	features := float32(0)
-	if showMeta {
-		features += metaWidth + 5
-	}
-	if showAI {
-		features += aiWidth + 5
-	}
-	allActions := float32(len(entries)) * slot
-	if features+allActions <= avail {
+
+	if previewSecondaryRowWidth(entries, showMeta, showAI, metaWidth, aiWidth, false) <= avail {
 		return append(visible, entries...), nil, showMeta, showAI, metaWidth, aiWidth
 	}
-	moreSlot := previewToolbarIconSize + 3
-	if features+moreSlot > avail {
-		if showMeta {
-			features -= metaWidth + 5
-			showMeta = false
-			metaWidth = 0
+	if showMeta {
+		showMeta = false
+		metaWidth = 0
+		if previewSecondaryRowWidth(entries, false, showAI, 0, aiWidth, false) <= avail {
+			return append(visible, entries...), nil, false, showAI, 0, aiWidth
 		}
 	}
-	if showAI && features+moreSlot > avail {
-		aiWidth = avail - moreSlot - 5
-		if aiWidth < 0 {
+
+	if len(entries) == 0 {
+		if showAI {
+			maxAI := avail - 16
+			if aiWidth > maxAI {
+				aiWidth = maxAI
+			}
+			if aiWidth < 40 {
+				showAI = false
+				aiWidth = 0
+			}
+		}
+		return nil, nil, false, showAI, 0, aiWidth
+	}
+
+	for n := len(entries) - 1; n >= 0; n-- {
+		if previewSecondaryRowWidth(entries[:n], false, showAI, 0, aiWidth, true) <= avail {
+			return append(visible, entries[:n]...), append(overflow, entries[n:]...), false, showAI, 0, aiWidth
+		}
+	}
+	overflow = append(overflow, entries...)
+	if showAI {
+		maxAI := avail - (16 + previewToolbarIconSize + previewToolbarIconGap*2)
+		if aiWidth > maxAI {
+			aiWidth = maxAI
+		}
+		if aiWidth < 40 {
+			showAI = false
 			aiWidth = 0
 		}
-		features = aiWidth + 5
 	}
-	maxActions := int((avail - features - moreSlot) / slot)
-	if maxActions < 0 {
-		maxActions = 0
+	return nil, overflow, false, showAI, 0, aiWidth
+}
+
+func previewSecondaryRowWidth(entries []previewToolbarEntry, showMeta, showAI bool, metaWidth, aiWidth float32, more bool) float32 {
+	total := float32(16)
+	children := 0
+	add := func(width float32) {
+		if children > 0 {
+			total += previewToolbarIconGap
+		}
+		total += width
+		children++
 	}
-	if maxActions > len(entries) {
-		maxActions = len(entries)
+	lastGroup := -1
+	for _, entry := range entries {
+		if lastGroup >= 0 && entry.group != lastGroup {
+			add(1)
+		}
+		add(previewToolbarEntryWidth(entry))
+		lastGroup = entry.group
 	}
-	visible = append(visible, entries[:maxActions]...)
-	overflow = append(overflow, entries[maxActions:]...)
-	return
+	if showMeta {
+		if lastGroup >= 0 {
+			add(1)
+		}
+		add(metaWidth)
+		lastGroup = previewToolbarGroupInfo
+	}
+	if showAI {
+		if lastGroup >= 0 {
+			add(1)
+		}
+		add(aiWidth)
+	}
+	if more {
+		add(0)
+		add(previewToolbarIconSize)
+	}
+	return total
+}
+
+func previewToolbarEntryWidth(entry previewToolbarEntry) float32 {
+	if entry.host != "" {
+		return previewToolbarIconSize
+	}
+	return previewToolbarItemWidth(entry.item)
 }
 
 func previewClamp(v, minV, maxV float32) float32 {
@@ -879,7 +1016,7 @@ func (a *App) viewPreviewMoreActionsButton(c *ui.Context, dirTab *Tab, pane *Pre
 	btn.Children(func() {
 		ui.Icon(c, theme.IconMore).Size(14, 14).TextColor(col)
 	})
-	btn.PopoverMenu(func(m *ui.Menu) {
+	btn.PopoverMenuButton(func(m *ui.Menu) {
 		m.MaxWidth(300)
 		lastGroup := -1
 		for _, entry := range entries {
@@ -889,7 +1026,18 @@ func (a *App) viewPreviewMoreActionsButton(c *ui.Context, dirTab *Tab, pane *Pre
 			lastGroup = entry.group
 			a.previewToolbarMoreItem(m, dirTab, pane, pt, entry)
 		}
-	}, a.contextMenuOptions())
+	}, a.previewToolbarMenuButtonOptions())
+}
+
+func (a *App) previewToolbarMenuButtonOptions() ui.PopoverMenuButtonOptions {
+	return ui.PopoverMenuButtonOptions{
+		Panel: func(panel ui.Element) {
+			panel.Transition(dropdownTransition)
+		},
+		Item: func(item ui.Element) {
+			item.Transition(hoverColorTransition)
+		},
+	}
 }
 
 func (a *App) previewToolbarMoreItem(m *ui.Menu, dirTab *Tab, pane *PreviewPane, pt *PreviewTab, entry previewToolbarEntry) {

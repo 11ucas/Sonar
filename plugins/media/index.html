@@ -35,7 +35,7 @@
 </div>
 <script>
 let zoom = 1, rot = 0, tx = 0, ty = 0, dragging = false, sx = 0, sy = 0;
-let naturalW = 0, naturalH = 0, metaName = "";
+let naturalW = 0, naturalH = 0;
 let mimeType = "";
 let isImage = false;
 let checkerOn = false;
@@ -88,7 +88,6 @@ function syncCheckerState() {
 
 (async () => {
   const meta = await window.sonar.getMeta();
-  metaName = meta.name;
   const stage = document.getElementById("stage");
   const url = window.sonar.streamURL();
   mimeType = (meta.mimeType || "").toLowerCase();
