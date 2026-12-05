@@ -183,3 +183,27 @@ func TestMacOSFDAPromptedPersistence(t *testing.T) {
 		t.Fatal("expected macos_fda_prompted to persist")
 	}
 }
+
+func TestConnectConfigDefaultsOffAndPersists(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Connect.Enabled || cfg.Connect.RelayURL != "" {
+		t.Fatalf("expected Sonar Connect to default off, got %+v", cfg.Connect)
+	}
+	cfg.Connect.Enabled = true
+	cfg.Connect.RelayURL = "https://connect.example.com"
+	if err := Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reloaded.Connect.Enabled || reloaded.Connect.RelayURL != cfg.Connect.RelayURL {
+		t.Fatalf("unexpected persisted Connect config: %+v", reloaded.Connect)
+	}
+}

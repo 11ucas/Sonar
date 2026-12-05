@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/i18n"
@@ -28,6 +29,7 @@ import (
 	"github.com/11ucas/sonar/internal/version"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	qrcode "github.com/skip2/go-qrcode"
 )
 
 func main() {
@@ -55,6 +57,9 @@ func main() {
 			return
 		case "daemon":
 			runDaemon(os.Args[2:])
+			return
+		case "connect":
+			runConnect(os.Args[2:])
 			return
 		case "-v", "--version", "version":
 			fmt.Println(version.String())
@@ -640,7 +645,7 @@ func renderTrayIconPNG() []byte {
 
 func runCLIIndex() {
 	cfg, _ := config.Load()
-	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true})
+	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true, DisableConnect: true})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -653,7 +658,7 @@ func runCLIIndex() {
 
 func runCLISearch(query string) {
 	cfg, _ := config.Load()
-	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true})
+	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true, DisableConnect: true})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -671,7 +676,7 @@ func runCLISearch(query string) {
 
 func runCLIClassify(dir string) {
 	cfg, _ := config.Load()
-	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true})
+	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true, DisableConnect: true})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -690,7 +695,7 @@ func runCLIClassify(dir string) {
 
 func runCLIOrganize(dir string) {
 	cfg, _ := config.Load()
-	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true})
+	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true, DisableConnect: true})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -712,18 +717,88 @@ func runCLIOrganize(dir string) {
 
 func runDaemon(args []string) {
 	fs := flag.NewFlagSet("daemon", flag.ExitOnError)
-	listen := fs.String("listen", "0.0.0.0:9842", "TLS listen address")
+	listen := fs.String("listen", "", "TLS listen address")
 	name := fs.String("name", "", "display name advertised to paired clients")
 	pair := fs.Bool("pair", true, "generate and print a one-time 6-digit pairing code on startup")
+	connectMode := fs.Bool("connect", false, "run as a Sonar Connect relay host")
+	relay := fs.String("relay", "", "Sonar Connect relay URL")
+	hostSecretFile := fs.String("host-secret-file", "", "file containing the relay deployment password")
 	_ = fs.Parse(args)
 
 	cfg, _ := config.Load()
-	eng, err := engine.New(cfg, engine.Options{})
+	eng, err := engine.New(cfg, engine.Options{DisableConnect: true})
 	if err != nil {
 		log.Fatalf("failed to start sonar engine: %v", err)
 	}
 	defer eng.Close()
 
+	if *connectMode {
+		relayURL := resolveConnectRelayURL(*relay, cfg)
+		if relayURL == "" {
+			log.Fatal("Sonar Connect relay URL is required (use --relay, SONAR_CONNECT_BASE_URL, or [connect] relay_url)")
+		}
+		secret, err := resolveConnectHostSecret(*hostSecretFile)
+		if err != nil {
+			log.Fatal(err)
+		}
+		listenAddr := strings.TrimSpace(*listen)
+		if listenAddr == "" {
+			listenAddr = "127.0.0.1:0"
+		}
+		if err := eng.StartConnectHostNamed(context.Background(), relayURL, secret, listenAddr, *name); err != nil {
+			log.Fatalf("failed to start Sonar Connect host: %v", err)
+		}
+		fmt.Printf("Sonar Connect host relay: %s\n", relayURL)
+		fmt.Printf("Device ID:   %s\n", eng.Identity.ShortID)
+		fmt.Printf("Fingerprint: %s\n", eng.Identity.Fingerprint)
+
+		var inviteMu sync.Mutex
+		issueInvite := func(replacing bool) {
+			inviteMu.Lock()
+			defer inviteMu.Unlock()
+			issueConnectInvite(context.Background(), eng, replacing)
+		}
+		online := make(chan struct{}, 1)
+		unsubscribe := eng.AddOnConnectChange(func(status connectivity.HostStatus) {
+			if status.State == connectivity.HostOnline {
+				select {
+				case online <- struct{}{}:
+				default:
+				}
+			}
+		})
+		defer unsubscribe()
+		go func() {
+			select {
+			case <-online:
+				issueInvite(false)
+			case <-time.After(30 * time.Second):
+				if eng.ConnectStatus().State == connectivity.HostOnline {
+					issueInvite(false)
+					return
+				}
+				fmt.Fprintln(os.Stderr, "Sonar Connect is still reconnecting; press SIGHUP to retry the invitation.")
+			}
+		}()
+
+		sigCh := make(chan os.Signal, 1)
+		notifyDaemonSignals(sigCh)
+		for sig := range sigCh {
+			if isReloadSignal(sig) {
+				fmt.Println("\nGenerating a new Sonar Connect invitation...")
+				go issueInvite(true)
+				continue
+			}
+			fmt.Println("\nShutting down Sonar Connect host...")
+			return
+		}
+		return
+	}
+
+	listenAddr := strings.TrimSpace(*listen)
+	if listenAddr == "" {
+		listenAddr = "0.0.0.0:9842"
+	}
 	srv, err := daemon.NewServer(daemon.Options{
 		IdentityDir: filepath.Join(config.ConfigDir(), "identity"),
 		DisplayName: *name,
@@ -734,8 +809,8 @@ func runDaemon(args []string) {
 	if err != nil {
 		log.Fatalf("failed to initialize daemon: %v", err)
 	}
-	if err := srv.Start(*listen); err != nil {
-		log.Fatalf("failed to bind mTLS listener on %s: %v", *listen, err)
+	if err := srv.Start(listenAddr); err != nil {
+		log.Fatalf("failed to bind mTLS listener on %s: %v", listenAddr, err)
 	}
 	defer srv.Close()
 
@@ -754,6 +829,172 @@ func runDaemon(args []string) {
 	fmt.Println("\nShutting down Sonar daemon...")
 }
 
+func resolveConnectRelayURL(cliValue string, cfg *config.Config) string {
+	if value := strings.TrimSpace(cliValue); value != "" {
+		return value
+	}
+	if value := strings.TrimSpace(os.Getenv("SONAR_CONNECT_BASE_URL")); value != "" {
+		return value
+	}
+	if cfg != nil {
+		return strings.TrimSpace(cfg.Connect.RelayURL)
+	}
+	return ""
+}
+
+func resolveConnectHostSecret(filePath string) (string, error) {
+	if strings.TrimSpace(filePath) != "" {
+		data, err := os.ReadFile(filePath)
+		if err != nil {
+			return "", fmt.Errorf("read Sonar Connect deployment password: %w", err)
+		}
+		return strings.TrimSpace(string(data)), nil
+	}
+	if value := strings.TrimSpace(os.Getenv("SONAR_CONNECT_HOST_SECRET")); value != "" {
+		return value, nil
+	}
+	value, err := engine.LoadConnectHostSecret()
+	if err != nil {
+		return "", nil
+	}
+	return strings.TrimSpace(value), nil
+}
+
+func issueConnectInvite(ctx context.Context, eng *engine.Engine, replacing bool) {
+	invite, err := eng.CreateConnectInvite(ctx)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Could not create Sonar Connect invitation: %v\n", err)
+		return
+	}
+	if replacing {
+		fmt.Println("Previous invitation is no longer valid.")
+	}
+	fmt.Println("Sonar Connect invitation (valid 10m, single-use):")
+	fmt.Println(invite.URL)
+	if qr, err := qrcode.New(invite.URL, qrcode.Medium); err == nil {
+		fmt.Println(qr.ToSmallString(false))
+	}
+}
+
+func runConnect(args []string) {
+	if len(args) == 0 {
+		fmt.Println("Usage: sonar connect clients list|revoke [flags]")
+		return
+	}
+	switch args[0] {
+	case "clients":
+		runConnectClients(args[1:])
+	case "-h", "--help", "help":
+		fmt.Println("Usage: sonar connect clients list|revoke [flags]")
+	default:
+		log.Fatalf("unknown connect command %q", args[0])
+	}
+}
+
+func runConnectClients(args []string) {
+	if len(args) == 0 {
+		log.Fatal("usage: sonar connect clients list|revoke [flags]")
+	}
+	switch args[0] {
+	case "list":
+		runConnectClientsList(args[1:])
+	case "revoke":
+		runConnectClientsRevoke(args[1:])
+	default:
+		log.Fatalf("unknown connect clients command %q", args[0])
+	}
+}
+
+func runConnectClientsList(args []string) {
+	fs := flag.NewFlagSet("connect clients list", flag.ExitOnError)
+	_ = fs.Parse(args)
+	identityDir := filepath.Join(config.ConfigDir(), "identity")
+	if err := connectivity.CheckHostStopped(identityDir); err != nil {
+		log.Fatal(err)
+	}
+	allPeers := daemon.NewPeerTrustStore(filepath.Join(identityDir, "trusted_peers.json")).Peers()
+	peers := make([]daemon.PeerRecord, 0, len(allPeers))
+	for _, peer := range allPeers {
+		if peer.IsRelayPeer() {
+			peers = append(peers, peer)
+		}
+	}
+	if len(peers) == 0 {
+		fmt.Println("No paired Sonar Connect clients.")
+		return
+	}
+	for _, peer := range peers {
+		paired := "-"
+		if peer.PairedAt > 0 {
+			paired = time.Unix(peer.PairedAt, 0).Format("2006-01-02 15:04")
+		}
+		fmt.Printf("%s  %-28s  %s\n", peer.Fingerprint, peer.Name, paired)
+	}
+}
+
+func runConnectClientsRevoke(args []string) {
+	fs := flag.NewFlagSet("connect clients revoke", flag.ExitOnError)
+	all := fs.Bool("all", false, "revoke every paired client")
+	hostSecretFile := fs.String("host-secret-file", "", "file containing the relay deployment password")
+	_ = fs.Parse(args)
+	remaining := fs.Args()
+	if !*all && len(remaining) != 1 {
+		log.Fatal("usage: sonar connect clients revoke <fingerprint>|--all")
+	}
+	if *all && len(remaining) != 0 {
+		log.Fatal("--all cannot be combined with a fingerprint")
+	}
+
+	identityDir := filepath.Join(config.ConfigDir(), "identity")
+	if err := connectivity.CheckHostStopped(identityDir); err != nil {
+		log.Fatal(err)
+	}
+	trust := daemon.NewPeerTrustStore(filepath.Join(identityDir, "trusted_peers.json"))
+	var targets []daemon.PeerRecord
+	if *all {
+		for _, peer := range trust.Peers() {
+			if peer.IsRelayPeer() {
+				targets = append(targets, peer)
+			}
+		}
+		if len(targets) == 0 {
+			fmt.Println("No paired Sonar Connect clients.")
+			return
+		}
+	} else {
+		peer, ok := trust.Peer(remaining[0])
+		if !ok || !peer.IsRelayPeer() {
+			log.Fatalf("unknown Sonar Connect client %q", remaining[0])
+		}
+		targets = []daemon.PeerRecord{peer}
+	}
+
+	state, stateErr := connectivity.LoadHostState(identityDir)
+	var worker *connectivity.WorkerClient
+	if stateErr == nil && state.RelayURL != "" {
+		secret, err := resolveConnectHostSecret(*hostSecretFile)
+		if err != nil {
+			log.Fatal(err)
+		}
+		worker, _ = connectivity.NewWorkerClient(state.RelayURL, secret)
+	}
+
+	for _, peer := range targets {
+		if err := trust.RevokePeer(peer.Fingerprint); err != nil {
+			log.Fatalf("revoke local access for %s: %v", peer.Fingerprint, err)
+		}
+		if worker != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			err := worker.RevokePeer(ctx, state.RoomID, state.HostToken, peer.Fingerprint)
+			cancel()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "warning: local access revoked, relay token cleanup failed: %v\n", err)
+			}
+		}
+		fmt.Printf("Revoked %s (%s)\n", peer.Name, peer.Fingerprint)
+	}
+}
+
 func printUsage() {
 	fmt.Println(`Sonar — Cross-platform monochrome file manager (Go + MyGo)
 
@@ -763,5 +1004,7 @@ Usage:
   sonar search <q>           Fuzzy search indexed paths (supports /, #, ?, @ prefixes)
   sonar classify [dir]       Extract content into FTS5 and run rule/AI classification
   sonar organize <dir>       Preview non-destructive folder organize plan (dry-run)
-  sonar daemon [flags]       Run headless mTLS remote host daemon (--listen, --name, --pair)`)
+  sonar daemon [flags]       Run headless mTLS remote host daemon (--listen, --name, --pair)
+  sonar daemon --connect     Run a Sonar Connect relay host (--relay, --host-secret-file)
+  sonar connect clients ...  List or revoke paired Sonar Connect clients while the host is stopped`)
 }

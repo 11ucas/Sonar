@@ -13,6 +13,7 @@ import (
 
 	"github.com/11ucas/sonar/internal/ai"
 	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/icloud"
@@ -52,6 +53,12 @@ type Engine struct {
 	cancel           context.CancelFunc
 	indexMu          sync.Mutex
 	indexStarted     bool
+	identityDir      string
+
+	connectMu       sync.Mutex
+	connectHost     *connectivity.Host
+	connectStartErr string
+	connectHooks    map[uint64]func(connectivity.HostStatus)
 }
 
 type Options struct {
@@ -61,6 +68,7 @@ type Options struct {
 	TrashFn        local.TrashFunc
 	DisableWatcher bool
 	DeferIndexing  bool
+	DisableConnect bool
 	OnTiming       func(stage string, dur time.Duration)
 }
 
@@ -118,15 +126,16 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	recordTiming("preview.NewManager", tPrev)
 
 	e := &Engine{
-		Config:   cfg,
-		Identity: id,
-		Store:    st,
-		Registry: reg,
-		Search:   searchEng,
-		FileOps:  fops,
-		Preview:  prevMgr,
-		Updater:  updater.New(updater.Options{}),
-		onTiming: opts.OnTiming,
+		Config:      cfg,
+		Identity:    id,
+		Store:       st,
+		Registry:    reg,
+		Search:      searchEng,
+		FileOps:     fops,
+		Preview:     prevMgr,
+		Updater:     updater.New(updater.Options{}),
+		onTiming:    opts.OnTiming,
+		identityDir: idDir,
 	}
 
 	fireSyncCallbacks := func() {
@@ -214,6 +223,13 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		_ = e.Search.Reload(context.Background())
 	} else if !opts.DeferIndexing {
 		e.StartIndexing(context.Background())
+	}
+	if cfg.Connect.Enabled && strings.TrimSpace(cfg.Connect.RelayURL) != "" && !opts.DisableConnect {
+		if err := e.startAutoConnectHost(context.Background()); err != nil {
+			e.connectMu.Lock()
+			e.connectStartErr = err.Error()
+			e.connectMu.Unlock()
+		}
 	}
 
 	return e, nil
@@ -310,7 +326,20 @@ func (e *Engine) loadSavedRemoteHosts(ctx context.Context) {
 				dc.HostID = h.ID
 				dc.Name = h.Name
 				dc.Fingerprint = h.Fingerprint
-				dp := remote.NewDaemonProvider(dc, e.Identity)
+				var dp *remote.DaemonProvider
+				if dc.IsRelay() {
+					token, err := connectivity.LoadClientToken(e.identityDir, dc.HostID)
+					if err != nil || token.RoomID == "" {
+						continue
+					}
+					dc.Endpoint = connectDisplayURL(dc.RelayURL, dc.RoomID)
+					dp, err = remote.NewDaemonProviderWithToken(dc, e.Identity, token.Token)
+					if err != nil {
+						continue
+					}
+				} else {
+					dp = remote.NewDaemonProvider(dc, e.Identity)
+				}
 				e.Registry.Register(dp)
 				go func(hostID provider.HostID) {
 					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -439,6 +468,12 @@ func (e *Engine) RemoveHost(ctx context.Context, hostID provider.HostID) error {
 			}
 		}
 	}
+	if record.Kind == "daemon" {
+		var dc remote.DaemonConfig
+		if json.Unmarshal([]byte(record.ConfigJSON), &dc) == nil && dc.IsRelay() {
+			_ = connectivity.RemoveClientToken(e.identityDir, record.ID)
+		}
+	}
 	if err := e.Store.DeleteHost(ctx, string(hostID)); err != nil {
 		return err
 	}
@@ -502,6 +537,7 @@ func (e *Engine) AddOnIndexStatus(fn func()) func() {
 }
 
 func (e *Engine) Close() error {
+	e.StopConnectHost()
 	if e.Updater != nil {
 		e.Updater.Stop()
 	}

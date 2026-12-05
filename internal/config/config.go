@@ -74,6 +74,12 @@ type FavoriteConfig struct {
 	Kind  string `toml:"kind,omitempty"`  // "home"|"desktop"|"downloads"|"documents"|"pictures"|"applications"|"projects"|"custom"
 }
 
+// ConnectConfig configures the optional Cloudflare-backed Sonar Connect host.
+type ConnectConfig struct {
+	Enabled  bool   `toml:"enabled"`
+	RelayURL string `toml:"relay_url,omitempty"`
+}
+
 // Config holds user-configurable runtime settings for Sonar.
 type Config struct {
 	Theme                string              `toml:"theme"`              // "system" | "dark" | "light"
@@ -93,6 +99,7 @@ type Config struct {
 	FavoritesInitialized bool                `toml:"favorites_initialized,omitempty"`
 	MacOSFDAPrompted     bool                `toml:"macos_fda_prompted,omitempty"`
 	AI                   AIConfig            `toml:"ai"`
+	Connect              ConnectConfig       `toml:"connect"`
 }
 
 // DefaultIgnoreNames returns the built-in directory and file names excluded from indexing.

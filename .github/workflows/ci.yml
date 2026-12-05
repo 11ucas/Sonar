@@ -29,6 +29,32 @@ jobs:
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./cmd/sonar
           CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./cmd/sonar
 
+  connectivity:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: connectivity
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: connectivity/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck relay
+        run: npm run typecheck
+
+      - name: Test relay
+        run: npm test
+
+      - name: Verify Wrangler bundle
+        run: npm run deploy:dry-run
+
   macos-native-tags:
     runs-on: macos-latest
     steps:

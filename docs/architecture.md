@@ -44,8 +44,14 @@ flowchart TB
 
     subgraph Providers["Unified File/Search Providers"]
         LocalP["LocalProvider\n(本机文件系统 + 本地索引)"]
-        DaemonP["RemoteDaemonProvider\n(mTLS + ConnectRPC/gRPC)"]
+        DaemonP["RemoteDaemonProvider\n(直连或 Sonar Connect 中转 + mTLS)"]
         SSHP["SSHProvider\n(零部署 SFTP 浏览 + 流式预览)"]
+    end
+
+    subgraph Relay["Cloudflare Sonar Connect（可选，自建）"]
+        Worker["Worker\n(房间创建 / 短时票据 / 限流)"]
+        RoomDO["Room Durable Object\n(SQLite + Hibernatable WebSocket)"]
+        Worker --> RoomDO
     end
 
     subgraph Remote["远程设备 / 移动端 (v0.3)"]
@@ -66,7 +72,9 @@ flowchart TB
     Registry --> DaemonP
     Registry --> SSHP
 
-    DaemonP <-->|mTLS / LAN mDNS / Tailscale| LinuxDaemon
+    DaemonP <-->|直连 mTLS / LAN / Tailscale| LinuxDaemon
+    DaemonP <-->|内层 mTLS over WSS| Worker
+    RoomDO <-->|主机控制 + 每连接隧道 WSS| LinuxDaemon
     SSHP <-->|SSH / SFTP| SSHHost
     AndroidApp <-->|mTLS / 联邦协议| Desktop
     AndroidApp <-->|mTLS / 联邦协议| LinuxDaemon
@@ -78,23 +86,25 @@ flowchart TB
 
 ```text
 sonar/
+├── connectivity/               # 自建 Cloudflare Worker + Durable Object 中转
 ├── cmd/
 │   ├── sonar/          # 桌面主程序入口（支持子命令：gui / daemon / cli）
 │   └── mobile/                # (v0.3) gomobile 导出桥接层
 ├── internal/
 │   ├── app/                   # 应用生命周期、配置加载、单实例锁、系统托盘与全局快捷键
 │   ├── engine/                # 核心引擎组装器（统一协调 Provider / Search / Index / AI / Preview）
+│   ├── connectivity/          # 邀请 URL、中转客户端、主机管理、WebSocket net.Conn、私有 token 文件
 │   ├── provider/              # 统一抽象层：LocalProvider / DaemonProvider / SSHProvider
 │   │   ├── local/             # 本机 FS、Trash 适配、目录监听
 │   │   ├── ssh/               # (v0.3) SFTP 客户端与连接池
-│   │   └── remote/            # (v0.3) 远程 daemon RPC 客户端
+│   │   └── remote/            # 远程 daemon 客户端（直连或 Sonar Connect 中转）
 │   ├── index/                 # 分层索引器：扫描器、Ignore 规则、Watcher、内容文本提取器
 │   ├── store/                 # SQLite(FTS5) 持久化层、Migration、查询仓储
 │   ├── search/                # 路径段模糊匹配、Frecency 打分、前缀解析器、联邦查询聚合
 │   ├── preview/               # 预览路由器、WebView 插件加载器、Loopback Bridge、CLI 适配器
 │   ├── ai/                    # 规则预分类器、OpenAI 兼容推理客户端、后台任务队列、整理方案生成
 │   ├── fileops/               # 复制/移动/删除(回收站)/重命名/压缩包浏览、事务与撤销栈
-│   ├── daemon/                # (v0.3) 无头服务端、mTLS 配对、mDNS 服务发现
+│   ├── daemon/                # 无头服务端、mTLS 配对、受信客户端证书
 │   └── ui/                    # MyGo 原生 UI 层
 │       ├── mainwin/           # 三栏主窗口（侧边栏、多标签/双栏文件区、右侧混合预览区）
 │       ├── quickjump/         # 全局快捷键模糊快搜浮窗
@@ -482,17 +492,36 @@ flowchart LR
 ### 9.1 去中心化双接入模式
 1. **`sonar daemon`（全功能高速节点）**：
    * 在目标 Linux / macOS 主机运行 `sonar daemon`，复用同一份索引器与搜索核心。
-   * **传输与接口**：基于 HTTP/2 的 ConnectRPC / gRPC，流式支持大文件分片读写与实时联邦搜索。
+   * **传输与接口**：HTTP/1.1 文件/搜索 API，支持 Range 流式读写与实时联邦搜索。
    * **鉴权与加密**：首次接入采用「一次性 6 位配对码 / QR 码 + 设备 Ed25519 公钥交换」，随后建立 **mTLS 双向证书加密连接**，全程无中心账号服务器。
    * **网络发现**：局域网通过 mDNS（`_sonar._tcp.local`）自动发现同网段设备；跨外网推荐直接绑定 Tailscale / WireGuard / 自建内网 IP 或域名。
 2. **SSH / SFTP Provider（零部署兜底）**：
    * 直接复用本机 `~/.ssh/config` 与 SSH Agent / 密钥，免去在远程生产服务器或跳板机安装任何守护进程，即可享受与本机一致的三栏浏览与右侧 WebView 流式预览。
 
-### 9.2 跨主机联邦搜索与离线快照
+### 9.2 Sonar Connect 自建中转
+
+Sonar Connect 让处于 NAT、防火墙或不同网络后的两台 Sonar 设备只凭一个 HTTPS URL 与二维码完成连接，不依赖中心账号或公网入站端口。
+
+1. **Cloudflare Worker + 每个房间一个 Durable Object**：
+   * `connectivity/` 是可独立部署的 TypeScript Worker。创建房间时生成随机 room ID 与 host token；Durable Object 以 SQLite 保存 host-token hash、受信 client-token hash、访客窗口、30 秒 session ticket 和早到帧缓冲。
+   * 主机保持一条控制 WebSocket。每个内层 HTTP/TLS 连接使用一条独立隧道 WebSocket；Durable Object 将客户端与主机的临时隧道配对，只转发不透明二进制帧（每帧上限 64 KiB），不解析 HTTP、文件内容或搜索词。
+   * WebSocket 使用 Hibernatable API 与 attachment/tag，Durable Object 休眠后仍能恢复控制连接和隧道。可选 `CONNECT_HOST_SECRET` 限制房间创建，`CONNECT_RATE_LIMITER` 限制公网滥用。
+2. **配对与证书固定**：
+   * 主机在设置页或 `sonar daemon --connect` 中以 `127.0.0.1` 随机端口启动现有 mTLS daemon，再将中转隧道接入该 loopback 服务。显式 `--listen` 仍可额外开放局域网。
+   * 邀请 URL 形如 `https://relay.example.com/c/<room>#invite=<secret>&fp=<host-fingerprint>`。secret 与指纹只存在于 fragment，不发送给 Worker。
+   * 客户端先经中转建立 WebSocket，再在隧道内完成原有 Ed25519 mTLS 与证书指纹校验；配对请求、token 下发与后续文件操作全部位于内层 TLS 中。
+   * 邀请 10 分钟有效且单次使用。成功配对后主机登记 client-token hash，客户端将原始 reconnect token 存入 identity 目录下独立 `0600` JSON 文件；Worker 只保存 hash。
+3. **生命周期与设备管理**：
+   * 设置页新增 Sonar Connect 分类，默认关闭；显示 Off / Reconnecting / Online / Error、Relay URL、邀请二维码与完整 URL、倒计时、已配对客户端及撤销操作。关闭开关会暂停服务但保留配对，重新开启自动恢复。
+   * 修改 Relay URL 会重建主机；中转拒绝已保存房间时进入显式错误状态，由用户重置房间并重新配对客户端。
+   * 撤销客户端时先删除本地证书信任并断开现有隧道，再尽力删除 Worker token；直连 daemon 的信任记录不受影响。
+   * CLI 主机使用 `sonar daemon --connect --relay <url>`，启动后打印邀请 URL 与终端二维码，`SIGHUP` 生成新邀请；`sonar connect clients list|revoke` 在主机停止时管理客户端。
+
+### 9.3 跨主机联邦搜索与离线快照
 * **实时联邦查询**：搜索 `@all <关键词>` 或 `@<host> <关键词>` 时，本地 `SearchRouter` 并发向所有在线 `RemoteDaemonProvider` 派发查询（设 800ms 超时预算），结果返回后结合主机权重与匹配分实时流式归并展示。
 * **可选元数据快照**：对常连远程主机，支持后台增量拉取压缩后的轻量路径/分类元数据快照存入本地 SQLite（`host_id != 'local'`），即便远程主机休眠或断网，依然可离线查目录结构，点击预览/打开时提示主机离线。
 
-### 9.3 Android 端定位与代码复用
+### 9.4 Android 端定位与代码复用
 * 通过 `gomobile` 将 `internal/provider/remote`、`internal/search`、`internal/daemon` 编译为 Android AAR/库，复用加密配对、联邦搜索与流式传输核心。
 * 移动端 UI（Kotlin Jetpack Compose 或 Flutter）聚焦高频场景：随时随地跨主机搜文件、在线预览与下载/分享，以及按需将手机 `Download` / `DCIM` / `Documents` 目录作为对等节点暴露给局域网/组网内的电脑端。
 
@@ -533,6 +562,6 @@ flowchart LR
 * **目标**：打通 macOS / Linux / Android 跨设备查找与流式预览。
 * **交付物**：
   1. `sonar daemon` 无头模式、mTLS 配对、mDNS 局域网发现；
-  2. `RemoteDaemonProvider` 与 `SSHProvider`（免部署 SFTP 接入）；
+  2. `RemoteDaemonProvider`、Sonar Connect 自建 Cloudflare 中转与 `SSHProvider`（免部署 SFTP 接入）；
   3. `@host` / `@all` 实时联邦搜索 + 离线元数据快照缓存 + 跨主机拖拽传输；
   4. `gomobile` 核心导出与 Android 客户端原型。

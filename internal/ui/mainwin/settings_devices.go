@@ -201,7 +201,7 @@ func (a *App) viewDeviceKindBadge(c *ui.Context, kind string) {
 	case "local":
 		label = a.t("device.local_badge")
 	case "daemon":
-		label = a.t("device.daemon_badge")
+		label = a.t("device.connect_badge")
 	case "ssh":
 		label = a.t("device.ssh_badge")
 	}

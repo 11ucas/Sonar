@@ -12,6 +12,8 @@ import (
 
 	"github.com/11ucas/sonar/internal/ai"
 	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/connectivity"
+	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/i18n"
@@ -293,10 +295,25 @@ type App struct {
 	settingsDevices    []engine.HostDevice
 	settingsDevicesErr string
 	settingsDevicesSet bool
-	aiCfgDraft         config.AIConfig
-	aiNeverUploadCSV   string
-	aiSavedSnapshot    config.AIConfig
-	aiSavedNeverUpload string
+
+	connectRelayDraft   string
+	connectSecretDraft  string
+	connectDraftsLoaded bool
+	connectAdvanced     bool
+	connectStatus       engine.ConnectStatus
+	connectPeers        []daemon.PeerRecord
+	connectErr          string
+	connectBusy         bool
+	connectQR           *ui.Bitmap
+	connectQRURL        string
+	connectInviteExpiry time.Time
+	connectInviteTimer  *time.Timer
+	connectInviteGen    uint64
+	confirmPeerRevokeFn func(name string) bool
+	aiCfgDraft          config.AIConfig
+	aiNeverUploadCSV    string
+	aiSavedSnapshot     config.AIConfig
+	aiSavedNeverUpload  string
 
 	s3Config      s3prov.Config
 	s3Credentials s3prov.Credentials
@@ -309,6 +326,7 @@ type App struct {
 	addHostOpen             bool
 	addHostMode             string // "add" | "edit"
 	addHostKind             string // "daemon" | "ssh" | "s3"
+	addHostIsRelay          bool
 	addHostFromSettings     bool
 	addHostEditID           provider.HostID
 	addHostName             string
@@ -353,6 +371,7 @@ type App struct {
 	unsubIndexSync    func()
 	unsubIndexStatus  func()
 	unsubHostChange   func()
+	unsubConnect      func()
 	unsubPreviewSaved func()
 	unsubTheme        func()
 	unsubUpdater      func()
@@ -462,6 +481,15 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 	}
 	a.keymap = shortcut.NewKeymap(eng.Config.Shortcuts, eng.Config.GlobalShortcut)
 	a.unsubHostChange = eng.AddOnHostChange(a.handleHostChange)
+	a.unsubConnect = eng.AddOnConnectChange(func(status connectivity.HostStatus) {
+		if a.win == nil {
+			return
+		}
+		a.win.Update(func() {
+			a.refreshSettingsConnect()
+			a.win.Invalidate()
+		})
+	})
 
 	first := a.newWorkspaceTab(hostID, startDir)
 	a.tabs = []*Tab{first}
@@ -1195,6 +1223,14 @@ func (a *App) Close() {
 	if a.unsubHostChange != nil {
 		a.unsubHostChange()
 		a.unsubHostChange = nil
+	}
+	if a.unsubConnect != nil {
+		a.unsubConnect()
+		a.unsubConnect = nil
+	}
+	if a.connectInviteTimer != nil {
+		a.connectInviteTimer.Stop()
+		a.connectInviteTimer = nil
 	}
 	a.cancelQuickSearch()
 	for _, tab := range a.tabs {

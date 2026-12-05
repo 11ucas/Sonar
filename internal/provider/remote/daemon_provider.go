@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/store"
@@ -26,9 +27,19 @@ import (
 type DaemonConfig struct {
 	HostID      string `json:"hostId"`
 	Name        string `json:"name"`
-	Endpoint    string `json:"endpoint"`    // e.g. "192.168.1.20:9842" or "https://192.168.1.20:9842"
-	Fingerprint string `json:"fingerprint"` // pinned SHA-256 hex digest
+	Transport   string `json:"transport,omitempty"` // "" / "direct" / "relay"
+	Endpoint    string `json:"endpoint"`            // display URL; relay stores relay/c/<room>
+	Fingerprint string `json:"fingerprint"`         // pinned SHA-256 hex digest
 	HomeDir     string `json:"homeDir"`
+	RelayURL    string `json:"relayUrl,omitempty"`
+	RoomID      string `json:"roomId,omitempty"`
+	// ClientToken is attached by Engine from a 0600 file and never serialized here.
+	ClientToken string `json:"-"`
+}
+
+// IsRelay reports whether this host is reached through Sonar Connect.
+func (cfg DaemonConfig) IsRelay() bool {
+	return cfg.Transport == connectivity.TransportRelay
 }
 
 // PairWithDaemon performs a one-time 6-digit code pairing handshake against a remote Sonar daemon
@@ -82,6 +93,7 @@ func PairWithDaemon(ctx context.Context, endpoint, pairingCode, clientName strin
 	return DaemonConfig{
 		HostID:      pr.HostID,
 		Name:        pr.Name,
+		Transport:   connectivity.TransportDirect,
 		Endpoint:    baseURL,
 		Fingerprint: strings.ToLower(pr.Fingerprint),
 		HomeDir:     pr.HomeDir,
@@ -91,24 +103,64 @@ func PairWithDaemon(ctx context.Context, endpoint, pairingCode, clientName strin
 // DaemonProvider connects to a paired remote Sonar daemon over mTLS with pinned certificate verification.
 // Implements both provider.FileProvider and provider.SearchProvider.
 type DaemonProvider struct {
-	cfg    DaemonConfig
-	client *http.Client
-	online atomic.Bool
+	cfg     DaemonConfig
+	client  *http.Client
+	online  atomic.Bool
+	initErr error
 
 	capsMu sync.RWMutex
 	caps   provider.Capabilities
 }
 
 func NewDaemonProvider(cfg DaemonConfig, localID *daemon.Identity) *DaemonProvider {
-	cfg.Endpoint = normalizeEndpoint(cfg.Endpoint)
-	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{
-			MinVersion:            tls.VersionTLS13,
-			Certificates:          []tls.Certificate{localID.TLSCert},
-			InsecureSkipVerify:    true, // Verified strictly by VerifyPinnedCert below (decentralized mTLS without central CA).
-			VerifyPeerCertificate: daemon.VerifyPinnedCert(cfg.Fingerprint),
+	dp, err := NewDaemonProviderWithToken(cfg, localID, cfg.ClientToken)
+	if err == nil {
+		return dp
+	}
+	return &DaemonProvider{
+		cfg:     cfg,
+		client:  &http.Client{Transport: failingRoundTripper{err: err}},
+		initErr: err,
+		caps: provider.Capabilities{
+			Readable:  true,
+			Writable:  true,
+			Indexed:   true,
+			AISearch:  true,
+			Watchable: false,
 		},
-		MaxIdleConnsPerHost: 8,
+	}
+}
+
+// NewDaemonProviderWithToken constructs a relay-aware provider. Relay reconnect
+// tokens are kept outside serialized DaemonConfig and supplied explicitly.
+func NewDaemonProviderWithToken(cfg DaemonConfig, localID *daemon.Identity, clientToken string) (*DaemonProvider, error) {
+	cfg.Endpoint = normalizeEndpoint(cfg.Endpoint)
+	var transport http.RoundTripper
+	if cfg.IsRelay() {
+		token := strings.TrimSpace(clientToken)
+		if token == "" {
+			token = strings.TrimSpace(cfg.ClientToken)
+		}
+		relayTransport, err := connectivity.NewTransport(connectivity.RelayConfig{
+			RelayURL:    cfg.RelayURL,
+			RoomID:      cfg.RoomID,
+			Fingerprint: cfg.Fingerprint,
+			ClientToken: token,
+		}, localID)
+		if err != nil {
+			return nil, err
+		}
+		transport = relayTransport
+	} else {
+		transport = &http.Transport{
+			TLSClientConfig: &tls.Config{
+				MinVersion:            tls.VersionTLS13,
+				Certificates:          []tls.Certificate{localID.TLSCert},
+				InsecureSkipVerify:    true, // Verified strictly by VerifyPinnedCert below (decentralized mTLS without central CA).
+				VerifyPeerCertificate: daemon.VerifyPinnedCert(cfg.Fingerprint),
+			},
+			MaxIdleConnsPerHost: 8,
+		}
 	}
 	dp := &DaemonProvider{
 		cfg: cfg,
@@ -125,7 +177,7 @@ func NewDaemonProvider(cfg DaemonConfig, localID *daemon.Identity) *DaemonProvid
 		},
 	}
 	dp.online.Store(true)
-	return dp
+	return dp, nil
 }
 
 func (p *DaemonProvider) HostID() provider.HostID { return provider.HostID(p.cfg.HostID) }
@@ -134,6 +186,14 @@ func (p *DaemonProvider) Kind() string            { return "daemon" }
 func (p *DaemonProvider) HomeDir() string         { return p.cfg.HomeDir }
 func (p *DaemonProvider) Online() bool            { return p.online.Load() }
 func (p *DaemonProvider) Config() DaemonConfig    { return p.cfg }
+func (p *DaemonProvider) IsRelay() bool           { return p.cfg.IsRelay() }
+
+func (p *DaemonProvider) baseURL() string {
+	if p.cfg.IsRelay() {
+		return connectivity.RelayEndpoint
+	}
+	return p.cfg.Endpoint
+}
 
 // SetOnline updates the cached connectivity state without performing a network request.
 func (p *DaemonProvider) SetOnline(online bool) { p.online.Store(online) }
@@ -198,7 +258,7 @@ func (p *DaemonProvider) Stat(ctx context.Context, path string) (provider.Entry,
 }
 
 func (p *DaemonProvider) OpenRead(ctx context.Context, path string, r provider.ReadRange) (io.ReadCloser, int64, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.cfg.Endpoint+"/v1/fs/read?path="+url.QueryEscape(path), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL()+"/v1/fs/read?path="+url.QueryEscape(path), nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -225,7 +285,7 @@ func (p *DaemonProvider) OpenRead(ctx context.Context, path string, r provider.R
 }
 
 func (p *DaemonProvider) WriteFile(ctx context.Context, path string, r io.Reader, expectedModTime time.Time) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.Endpoint+"/v1/fs/write?path="+url.QueryEscape(path), r)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL()+"/v1/fs/write?path="+url.QueryEscape(path), r)
 	if err != nil {
 		return err
 	}
@@ -290,7 +350,7 @@ func (p *DaemonProvider) RemoteSearch(ctx context.Context, query string, limit i
 
 // FetchSnapshot downloads the gzipped metadata snapshot from the remote daemon for offline caching.
 func (p *DaemonProvider) FetchSnapshot(ctx context.Context) ([]store.FileRecord, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.cfg.Endpoint+"/v1/snapshot", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL()+"/v1/snapshot", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +384,7 @@ func (p *DaemonProvider) FetchSnapshot(ctx context.Context) ([]store.FileRecord,
 }
 
 func (p *DaemonProvider) getJSON(ctx context.Context, pathAndQuery string, dst any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.cfg.Endpoint+pathAndQuery, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL()+pathAndQuery, nil)
 	if err != nil {
 		return err
 	}
@@ -350,7 +410,7 @@ func (p *DaemonProvider) postJSON(ctx context.Context, path string, body any, ds
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.Endpoint+path, bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL()+path, bytes.NewReader(raw))
 	if err != nil {
 		return err
 	}
@@ -378,4 +438,12 @@ func normalizeEndpoint(raw string) string {
 		s = "https://" + s
 	}
 	return strings.TrimRight(s, "/")
+}
+
+type failingRoundTripper struct {
+	err error
+}
+
+func (f failingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, f.err
 }

@@ -235,11 +235,10 @@ func TestSettingsDeviceEditPrefillAndTypeLock(t *testing.T) {
 				t.Fatalf("expected shared edit modal copy")
 			}
 			if tc.name == "daemon" {
-				if tt.HasText(app.t("remote.pairing_code")) || tt.HasText(app.t("remote.daemon")) ||
-					tt.HasText(app.t("remote.ssh")) {
+				if tt.HasText(app.t("remote.pairing_code")) || tt.HasText(app.t("remote.ssh")) {
 					t.Fatalf("expected daemon edit to hide pairing code and kind selector")
 				}
-				if !tt.HasText(app.t("device.daemon_badge")) {
+				if !tt.HasText(app.t("device.connect_badge")) {
 					t.Fatalf("expected locked daemon kind badge")
 				}
 			}
