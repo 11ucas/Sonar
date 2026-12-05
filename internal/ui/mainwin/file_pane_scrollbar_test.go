@@ -14,10 +14,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestFileTreeScrollbarSitsOnPaneEdge(t *testing.T) {
+func TestFilePaneContentInsetsAndScrollbar(t *testing.T) {
 	tmp := t.TempDir()
+	longDir := filepath.Join(tmp, "long")
+	if err := os.Mkdir(longDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 40; i++ {
-		name := filepath.Join(tmp, "entry-"+string(rune('a'+i%26))+string(rune('a'+i/26))+".txt")
+		name := filepath.Join(longDir, "entry-"+string(rune('a'+i%26))+string(rune('a'+i/26))+".txt")
 		if err := os.WriteFile(name, []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -36,32 +40,64 @@ func TestFileTreeScrollbarSitsOnPaneEdge(t *testing.T) {
 	}
 
 	const winW, winH = 1100, 720
-	app := NewApp(eng, tmp)
-	app.setPreviewOpen(false)
-	app.SetViewMode(ViewTree)
-	tt := ui.NewTester(app.View, winW, winH)
-	tt.SetDark(false)
-	tt.Advance(300 * time.Millisecond)
-	tt.Frame()
+	for _, scenario := range []struct {
+		name     string
+		dir      string
+		preview  bool
+		overflow bool
+	}{
+		{name: "short directory", dir: tmp},
+		{name: "long directory", dir: longDir, overflow: true},
+		{name: "long directory with preview", dir: longDir, preview: true, overflow: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			app := NewApp(eng, scenario.dir)
+			app.setPreviewOpen(scenario.preview)
+			tt := ui.NewTester(app.View, winW, winH)
+			tt.SetDark(false)
 
-	for _, mode := range []ViewMode{ViewTree, ViewList} {
-		app.SetViewMode(mode)
-		tt.Frame()
-		list, ok := fileListBounds(tt)
-		if !ok {
-			t.Fatalf("%v: file list is not in the accessibility tree", mode)
-		}
-		if right := list.X + list.W; right < float32(winW)-1 {
-			t.Fatalf("%v: file list ends at %.1f, want the window edge %d", mode, right, winW)
-		}
-		// The thumb is the rightmost 6 DIPs of a list scrolled to the top.
-		tt.Move(list.X+list.W/2, list.Y+list.H/2)
-		tt.Frame()
-		edge := pixelAt(tt, winW, list.X+list.W-2, list.Y+10)
-		inset := pixelAt(tt, winW, list.X+list.W-20, list.Y+10)
-		if lum(edge) >= lum(inset)-8 {
-			t.Fatalf("%v: scrollbar is not flush on the pane edge: edge %v inset %v", mode, edge, inset)
-		}
+			for _, mode := range []ViewMode{ViewTree, ViewList} {
+				app.SetViewMode(mode)
+				app.curTab().SelectedIdx = 0
+				tt.Frame()
+				tt.Advance(300 * time.Millisecond)
+				list, ok := fileListBounds(tt)
+				if !ok {
+					t.Fatalf("%v: file list is not in the accessibility tree", mode)
+				}
+				right := list.X + list.W
+				wantRight := float32(winW)
+				if scenario.preview {
+					wantRight -= app.curTab().PreviewWidth + 1 // Split divider.
+				}
+				if right < wantRight-1 || right > wantRight+1 {
+					t.Fatalf("%v: file list ends at %.1f, want pane edge %.1f", mode, right, wantRight)
+				}
+				tt.Move(list.X+list.W/2, list.Y+list.H/2)
+				tt.Frame()
+
+				// Compare pixels across the selected row's right edge, and
+				// between the row's left edge and the pane's left gutter.
+				const inset = 14
+				y := list.Y + 16
+				selected := pixelAt(tt, winW, list.X+3, y)
+				leftGutter := pixelAt(tt, winW, list.X-3, y)
+				rightGutter := pixelAt(tt, winW, right-inset+2, y)
+				rightRow := pixelAt(tt, winW, right-inset-2, y)
+				if selected == leftGutter || rightGutter != leftGutter || rightRow != selected {
+					t.Fatalf("%v: unequal row insets: left gutter %v, left row %v, right row %v, right gutter %v",
+						mode, leftGutter, selected, rightRow, rightGutter)
+				}
+
+				edge := pixelAt(tt, winW, right-2, y)
+				if scenario.overflow && lum(edge) >= lum(rightGutter)-8 {
+					t.Fatalf("%v: scrollbar is not flush on the pane edge: edge %v gutter %v", mode, edge, rightGutter)
+				}
+				if !scenario.overflow && edge != rightGutter {
+					t.Fatalf("%v: short list has an unexpected scrollbar: edge %v gutter %v", mode, edge, rightGutter)
+				}
+			}
+		})
 	}
 }
 

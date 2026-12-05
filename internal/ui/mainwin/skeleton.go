@@ -86,7 +86,7 @@ func (a *App) viewFolderSkeleton(c *ui.Context, t *Tab) {
 
 func (a *App) viewSkeletonColumnHeader(c *ui.Context, showAdded bool) {
 	p := a.palette
-	header := ui.Row(c).FillWidth().Height(26).PaddingX(10).AlignItems(ui.Center).
+	header := ui.Row(c).FillWidth().Height(26).MarginRight(filePaneEdgeInset).PaddingX(10).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
 	if showAdded {
 		header.Gap(8)
@@ -130,7 +130,7 @@ func (a *App) viewListSkeleton(c *ui.Context, showAdded bool) {
 }
 
 func (a *App) viewListSkeletonRow(c *ui.Context, namePct float32, hasTag bool, sizeW, timeW float32, showAdded bool) {
-	ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Height(32).MarginRight(filePaneEdgeInset).PaddingX(10).Gap(8).AlignItems(ui.Center).Children(func() {
 		a.skeletonBar(c, 4).Size(15, 15)
 		ui.Box(c).Grow(1).AlignItems(ui.Start).Children(func() {
 			a.skeletonBar(c, 4).WidthPercent(namePct).Height(11)
@@ -201,7 +201,7 @@ func (a *App) viewTreeSkeleton(c *ui.Context) {
 	}
 	ui.Column(c).Grow(1).FillWidth().Padding(4, 0).Gap(2).Clip().Children(func() {
 		for _, spec := range rows {
-			ui.Row(c).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).FillWidth().Height(32).MarginRight(filePaneEdgeInset).PaddingX(10).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {
 					ui.Row(c).FillHeight().AlignItems(ui.Center).Children(func() {
 						for d := 0; d < spec.depth; d++ {
