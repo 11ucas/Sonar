@@ -55,7 +55,7 @@
 
    ```bash
    gh run list --repo 11ucas/Sonar --branch "$(git branch --show-current)" --limit 5
-   gh pr list --repo 11ucas/Sonar --head "11ucas:$(git branch --show-current)" --state open
+   gh pr list --repo 11ucas/Sonar --head "$(git branch --show-current)" --state open
    ```
 
    检查失败时，按日志补 Issue、分支名或 changeset，再推一次。PR 已经存在时，后续推送不会覆盖 PR 正文。changeset 有改动的话，用 `gh pr edit` 更新正文，并保留 `Closes #<编号>` 单独成行。
