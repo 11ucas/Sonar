@@ -400,14 +400,17 @@ func (e *Engine) RemoveHost(ctx context.Context, hostID provider.HostID) error {
 		}
 	}
 	if p, ok := e.Registry.Get(hostID); ok {
-		if sp, ok := p.(*s3prov.Provider); ok && !sp.SessionOnly {
+		if sp, ok := p.(*s3prov.Provider); ok && sp.Config().Manual && !sp.SessionOnly {
 			if err := deleteS3Credential(string(hostID)); err != nil {
 				return err
 			}
 		}
 	} else if record.Kind == "s3" {
-		if err := deleteS3Credential(string(hostID)); err != nil {
-			return err
+		var cfg s3prov.Config
+		if json.Unmarshal([]byte(record.ConfigJSON), &cfg) == nil && cfg.Manual {
+			if err := deleteS3Credential(string(hostID)); err != nil {
+				return err
+			}
 		}
 	}
 	if err := e.Store.DeleteHost(ctx, string(hostID)); err != nil {

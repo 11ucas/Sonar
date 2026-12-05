@@ -222,10 +222,10 @@ func (a *App) submitEditHost() {
 			return
 		}
 		password := engine.SecretKeep
-		if a.addHostSSHClearPass {
-			password = engine.SecretClear
-		} else if a.addHostSSHPass != "" {
+		if a.addHostSSHPass != "" {
 			password = engine.SecretReplace
+		} else if a.addHostSSHClearPass {
+			password = engine.SecretClear
 		}
 		cfg := sshprov.Config{
 			Name:     name,
@@ -381,6 +381,9 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 					passwordPlaceholder = a.t("remote.password_saved")
 				}
 				a.formFieldRow(c, a.t("remote.password"), &a.addHostSSHPass, passwordPlaceholder)
+				if a.addHostSSHPass != "" {
+					a.addHostSSHClearPass = false
+				}
 				if a.addHostMode == "edit" && a.addHostSSHHasPassword {
 					if next, changed := a.viewSwitch(c, "switch:ssh-clear-pass", a.t("remote.clear_password"), a.addHostSSHClearPass); changed {
 						a.addHostSSHClearPass = next

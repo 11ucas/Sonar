@@ -620,6 +620,35 @@ func TestRemoveHostClearsStoredCredentialsAndSnapshot(t *testing.T) {
 	}
 }
 
+func TestRemoveProfileS3HostDoesNotRequireKeyring(t *testing.T) {
+	eng, st := newDeviceTestEngine(t)
+	server := newDeviceS3Server(t)
+	ctx := context.Background()
+	t.Setenv("AWS_ACCESS_KEY_ID", "profile-access")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "profile-secret")
+	host, session, err := eng.AddS3(ctx, s3prov.Config{
+		Name:      "profile-host",
+		Bucket:    "profile-bucket",
+		Region:    "us-east-1",
+		Endpoint:  server.URL,
+		PathStyle: true,
+	}, nil)
+	if err != nil || session {
+		t.Fatalf("add profile host: session=%v err=%v", session, err)
+	}
+	keyring.MockInitWithError(errors.New("keychain unavailable"))
+	if err := eng.RemoveHost(ctx, host.HostID()); err != nil {
+		t.Fatalf("profile host removal should not touch the keyring: %v", err)
+	}
+	hosts, err := st.ListHosts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hosts) != 0 {
+		t.Fatalf("expected profile host removal, got %+v", hosts)
+	}
+}
+
 func TestHostDeviceOrderingAndTimeoutContext(t *testing.T) {
 	eng, st := newDeviceTestEngine(t)
 	for _, host := range []store.HostRecord{

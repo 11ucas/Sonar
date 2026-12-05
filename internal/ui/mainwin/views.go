@@ -1003,7 +1003,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				if t.CategoryID != "" {
 					rowHeight = 44
 				}
-				row := ui.Row(c.Key("row:"+string(ent.HostID)+":"+ent.Path)).FillWidth().Height(rowHeight).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
+				row := ui.Row(c.Key("row:" + string(ent.HostID) + ":" + ent.Path)).FillWidth().Height(rowHeight).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
 					Drag(a.dragPayloadFor(t, ent, i))
 				itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: row.Bounds()})
 				if row.Pressed() || row.Dragging() {
@@ -1168,7 +1168,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 		}
 		ent := tr.Entry
 		selected := t.isPathSelected(ent.Path, i)
-		row := ui.Row(c.Key("trow:"+string(ent.HostID)+":"+ent.Path)).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
+		row := ui.Row(c.Key("trow:" + string(ent.HostID) + ":" + ent.Path)).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
 			Drag(a.dragPayloadFor(t, ent, i))
 		itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: row.Bounds()})
 		if row.Pressed() || row.Dragging() {

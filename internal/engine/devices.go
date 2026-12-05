@@ -608,11 +608,7 @@ func (e *Engine) UpdateS3Host(ctx context.Context, hostID provider.HostID, cfg s
 		return nil, err
 	}
 
-	if saved.Manual {
-		e.clearSessionS3Credentials(string(hostID))
-	} else {
-		e.clearSessionS3Credentials(string(hostID))
-	}
+	e.clearSessionS3Credentials(string(hostID))
 	candidate.SessionOnly = false
 	e.Registry.Register(candidate)
 	e.notifyHostChange(HostChangeUpdated, hostID)
