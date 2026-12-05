@@ -380,9 +380,10 @@ func (a *App) viewSettingsConnect(c *ui.Context) {
 								ui.Image(c, a.connectQR).Fill().Fit(ui.Contain)
 							}
 						})
-						ui.Column(c).Grow(1).Gap(8).Children(func() {
+						ui.Column(c).Grow(1).MinWidth(0).Gap(8).Children(func() {
 							ui.Text(c, a.t("settings.connect_scan_hint")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary)
-							ui.Text(c, status.InviteURL).Font("DejaVu Sans Mono").FontSize(9.5).TextColor(p.TextMuted)
+							ui.Text(c, status.InviteURL).Font("DejaVu Sans Mono").FontSize(9.5).TextColor(p.TextMuted).
+								SingleLine().TruncateMiddle().Tooltip(status.InviteURL)
 							ui.Text(c, a.tf("settings.connect_expires", formatConnectCountdown(status.InviteExpiresAt))).
 								FontSize(10.5).TextColor(p.TextMuted)
 							ui.Row(c).Gap(6).Children(func() {

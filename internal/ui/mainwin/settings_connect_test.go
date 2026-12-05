@@ -141,6 +141,63 @@ func TestSettingsConnectInviteQRPeerListAndCountdown(t *testing.T) {
 	}
 }
 
+func TestSettingsConnectInviteContentStaysInsideNarrowView(t *testing.T) {
+	app, _, _ := newSettingsDevicesTestApp(t)
+	originalEngine := app.eng
+	app.eng = nil
+	t.Cleanup(func() { app.eng = originalEngine })
+	app.connectDraftsLoaded = true
+
+	expires := time.Now().Add(7 * time.Minute)
+	inviteURL, err := connectivity.BuildInvite(
+		"https://relay.example.com",
+		"AbCdEfGhIjKlMnOp",
+		"invite-secret",
+		strings.Repeat("a", 64),
+		expires,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.connectStatus = engine.ConnectStatus{
+		Enabled:         true,
+		State:           connectivity.HostOnline,
+		RelayURL:        "https://relay.example.com",
+		RoomID:          "AbCdEfGhIjKlMnOp",
+		InviteURL:       inviteURL,
+		InviteExpiresAt: expires,
+	}
+	qrPNG, err := qrcode.Encode(inviteURL, qrcode.Medium, 320)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.connectQR, err = ui.DecodeBitmap(qrPNG)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const width = 560
+	tt := ui.NewTester(func(c *ui.Context) { app.viewSettingsConnect(c) }, width, 900)
+	tt.Frame()
+
+	for _, text := range []string{
+		app.t("settings.connect_scan_hint"),
+		inviteURL,
+	} {
+		rect, ok := tt.Find(text)
+		if !ok {
+			t.Fatalf("expected %q to render", text)
+		}
+		if rect.X+rect.W > width-28 {
+			t.Fatalf("%q overflows the card: x=%.1f width=%.1f right=%.1f", text, rect.X, rect.W, rect.X+rect.W)
+		}
+	}
+	clickRoleButton(t, tt, app.t("settings.connect_copy_url"))
+	if got := tt.Clipboard(); got != inviteURL {
+		t.Fatalf("Copy URL wrote %q, want the complete invitation URL", got)
+	}
+}
+
 func TestSettingsConnectErrorCanBeReset(t *testing.T) {
 	app, _, _ := newSettingsDevicesTestApp(t)
 	originalEngine := app.eng
