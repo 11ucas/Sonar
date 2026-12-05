@@ -1550,7 +1550,7 @@ func TestQuickSearchDebounceCoalescesTyping(t *testing.T) {
 
 	app := NewApp(eng, tmp)
 	defer app.Close()
-	app.quickSearchDelay = 40 * time.Millisecond
+	app.quickSearchDelay = time.Hour
 
 	var queued []func()
 	app.quickSearchAsyncFn = func(fn func()) {
@@ -1575,17 +1575,14 @@ func TestQuickSearchDebounceCoalescesTyping(t *testing.T) {
 	tt.Frame()
 	app.quickQuery = ""
 	tt.Frame()
-	select {
-	case <-wake:
-		t.Fatal("reverted query still searched")
-	case <-time.After(80 * time.Millisecond):
-	}
-	if len(queued) != 0 || app.quickSearching || len(app.quickHits) != settled {
-		t.Fatalf("reverted query searched early: queued=%d searching=%v hits=%d", len(queued), app.quickSearching, len(app.quickHits))
+	if app.quickSearchTimer != nil || len(queued) != 0 || app.quickSearching || len(app.quickHits) != settled {
+		t.Fatalf("reverted query still pending or searched: pending=%v queued=%d searching=%v hits=%d",
+			app.quickSearchTimer != nil, len(queued), app.quickSearching, len(app.quickHits))
 	}
 
 	app.quickQuery = "a"
 	tt.Frame()
+	app.quickSearchDelay = 40 * time.Millisecond
 	app.quickQuery = "al"
 	tt.Frame()
 	if len(queued) != 0 || app.quickSearching || len(app.quickHits) != settled {
@@ -1601,10 +1598,8 @@ func TestQuickSearchDebounceCoalescesTyping(t *testing.T) {
 	if len(queued) != 1 {
 		t.Fatalf("expected one coalesced search for al, queued=%d", len(queued))
 	}
-	select {
-	case <-wake:
-		t.Fatal("debounce fired twice for one typing burst")
-	case <-time.After(80 * time.Millisecond):
+	if app.quickSearchTimer != nil {
+		t.Fatal("debounced search left a pending timer")
 	}
 
 	// Changing the query cancels the in-flight search for al. Returning to al
