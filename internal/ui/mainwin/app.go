@@ -2882,6 +2882,15 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 	if isS3Host(dstHost) || isS3Host(payload.HostID) {
 		return
 	}
+	if a.isAndroidShare(payload.HostID) || a.isAndroidShare(dstHost) {
+		if len(payload.Paths) != 1 || payload.HostID == dstHost {
+			a.statusNote = a.t("android.single_file")
+			return
+		}
+		src := payload.Paths[0]
+		a.startAndroidTransfer(payload.HostID, src, dstHost, filepath.Join(dstDir, filepath.Base(src)))
+		return
+	}
 	if payload.HostID == dstHost {
 		a.initiateSameHostMove(dstHost, payload.Paths, dstDir)
 		return
@@ -2939,6 +2948,15 @@ func (a *App) handleExternalOSDrop(t *Tab, externalPaths []string) {
 	}
 	if p, ok := a.s3Provider(t.HostID); ok {
 		a.startS3Upload(p, t.Dir, externalPaths, "")
+		return
+	}
+	if a.isAndroidShare(t.HostID) {
+		if len(externalPaths) != 1 {
+			a.statusNote = a.t("android.single_file")
+			return
+		}
+		src := externalPaths[0]
+		a.startAndroidTransfer(provider.LocalHostID, src, t.HostID, filepath.Join(t.Dir, filepath.Base(src)))
 		return
 	}
 	a.markWindowInteracted()
@@ -3046,6 +3064,15 @@ func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 	}
 	a.markWindowInteracted()
 	cb := a.clipboard
+	if a.isAndroidShare(cb.HostID) || a.isAndroidShare(t.HostID) {
+		if cb.IsCut || len(cb.Paths) != 1 || cb.HostID == t.HostID {
+			a.statusNote = a.t("android.single_file")
+			return
+		}
+		src := cb.Paths[0]
+		a.startAndroidTransfer(cb.HostID, src, t.HostID, filepath.Join(targetDir, filepath.Base(src)))
+		return
+	}
 	ctx := context.Background()
 	pasted := 0
 	for _, src := range cb.Paths {
@@ -3114,6 +3141,15 @@ func (a *App) trashEntries(t *Tab, ents []provider.Entry) {
 	}
 	if p, ok := a.s3Provider(ents[0].HostID); ok {
 		a.startS3Delete(p, ents)
+		return
+	}
+
+	if a.isAndroidShare(ents[0].HostID) {
+		if len(ents) != 1 || ents[0].IsDir {
+			a.statusNote = a.t("android.single_file")
+			return
+		}
+		a.deleteAndroidFile(t, ents[0])
 		return
 	}
 

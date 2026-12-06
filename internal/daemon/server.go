@@ -34,11 +34,12 @@ type PairRequest struct {
 
 // PairResponse returns daemon metadata and pinned certificate fingerprint after successful pairing.
 type PairResponse struct {
-	HostID           string `json:"hostId"`
-	Name             string `json:"name"`
-	HomeDir          string `json:"homeDir"`
-	Fingerprint      string `json:"fingerprint"`
-	RelayClientToken string `json:"relayClientToken,omitempty"`
+	HostID           string                 `json:"hostId"`
+	Name             string                 `json:"name"`
+	HomeDir          string                 `json:"homeDir"`
+	Fingerprint      string                 `json:"fingerprint"`
+	RelayClientToken string                 `json:"relayClientToken,omitempty"`
+	Capabilities     *provider.Capabilities `json:"capabilities,omitempty"`
 }
 
 // PairContext describes a client that has presented a valid one-time pairing code.
@@ -204,8 +205,16 @@ func (s *Server) Start(listenAddr string) error {
 	mux.HandleFunc("/v1/fs/copy", s.requirePeer(s.handleCopy))
 	mux.HandleFunc("/v1/fs/trash", s.requirePeer(s.handleTrash))
 	mux.HandleFunc("/v1/fs/delete", s.requirePeer(s.handleDelete))
-	mux.HandleFunc("/v1/search", s.requirePeer(s.handleSearch))
-	mux.HandleFunc("/v1/snapshot", s.requirePeer(s.handleSnapshot))
+	if s.localFS.Capabilities().SafeMutations {
+		mux.HandleFunc("POST /v1/fs/create", s.requirePeer(s.handleCreateFile))
+		mux.HandleFunc("POST /v1/fs/mkdir-single", s.requirePeer(s.handleSafePathOperation))
+		mux.HandleFunc("POST /v1/fs/rename-exclusive", s.requirePeer(s.handleSafePathOperation))
+		mux.HandleFunc("POST /v1/fs/remove-single", s.requirePeer(s.handleSafePathOperation))
+	}
+	if !s.localFS.Capabilities().AndroidShare {
+		mux.HandleFunc("/v1/search", s.requirePeer(s.handleSearch))
+		mux.HandleFunc("/v1/snapshot", s.requirePeer(s.handleSnapshot))
+	}
 
 	s.server = &http.Server{
 		Handler:           mux,
@@ -322,6 +331,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 
+	capabilities := s.localFS.Capabilities()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(PairResponse{
 		HostID:           s.identity.ShortID,
@@ -329,6 +339,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		HomeDir:          s.localFS.HomeDir(),
 		Fingerprint:      s.identity.Fingerprint,
 		RelayClientToken: pairResult.RelayClientToken,
+		Capabilities:     &capabilities,
 	})
 }
 
@@ -437,7 +448,8 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 	var rng provider.ReadRange
 	rangeHdr := r.Header.Get("Range")
 	hasRange := false
-	var start, end int64
+	var start int64
+	end := int64(-1)
 	if strings.HasPrefix(rangeHdr, "bytes=") {
 		parts := strings.SplitN(strings.TrimPrefix(rangeHdr, "bytes="), "-", 2)
 		if len(parts) == 2 {
@@ -471,7 +483,7 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "range not satisfiable", http.StatusRequestedRangeNotSatisfiable)
 			return
 		}
-		if end == 0 || end >= totalSize {
+		if end < 0 || end >= totalSize {
 			end = totalSize - 1
 		}
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, totalSize))
@@ -479,6 +491,9 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusPartialContent)
 		_, _ = io.CopyN(w, rc, end-start+1)
 		return
+	}
+	if totalSize >= 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(totalSize, 10))
 	}
 	_, _ = io.Copy(w, rc)
 }

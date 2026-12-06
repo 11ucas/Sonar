@@ -137,6 +137,9 @@ func (m *Manager) CrossHostCopy(ctx context.Context, srcHost provider.HostID, sr
 	if !ok {
 		return fmt.Errorf("unknown destination host: %s", dstHost)
 	}
+	if sp.Capabilities().AndroidShare || dp.Capabilities().AndroidShare {
+		return m.TransferSharedFile(ctx, srcHost, srcPath, dstHost, dstPath, nil)
+	}
 	if err := streamCopyRecursive(ctx, sp, srcPath, dp, dstPath); err != nil {
 		return err
 	}

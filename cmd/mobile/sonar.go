@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/11ucas/sonar/internal/config"
@@ -17,17 +20,36 @@ import (
 
 // Client is the top-level mobile handle exported to Kotlin / Java via `gomobile bind`.
 type Client struct {
-	eng *engine.Engine
+	eng        *engine.Engine
+	stagingDir string
+	hostMu     sync.Mutex
 }
 
 // NewClient initializes a lightweight mobile Sonar core rooted inside appDataDir.
 func NewClient(appDataDir string) (*Client, error) {
+	if err := os.MkdirAll(appDataDir, 0o700); err != nil {
+		return nil, err
+	}
+	staging := filepath.Join(appDataDir, "staging")
+	if err := os.MkdirAll(staging, 0o700); err != nil {
+		return nil, err
+	}
+	previous, err := os.ReadDir(staging)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range previous {
+		if !entry.IsDir() && strings.HasPrefix(entry.Name(), "sonar-share-") {
+			_ = os.Remove(filepath.Join(staging, entry.Name()))
+		}
+	}
 	cfg := config.Default()
 	cfg.IndexRoots = nil
 	cfg.AI.Enabled = false
 
 	eng, err := engine.New(cfg, engine.Options{
 		DBPath:         filepath.Join(appDataDir, "sonar-mobile.db"),
+		UserPluginsDir: filepath.Join(appDataDir, "plugins"),
 		IdentityDir:    filepath.Join(appDataDir, "identity"),
 		DisableWatcher: true,
 		DisableConnect: true,
@@ -35,7 +57,7 @@ func NewClient(appDataDir string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{eng: eng}, nil
+	return &Client{eng: eng, stagingDir: staging}, nil
 }
 
 func (c *Client) Close() error {
@@ -82,8 +104,10 @@ func (c *Client) ListDirJSON(hostID, dirPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data, err := json.Marshal(entries)
-	return string(data), err
+	if entries == nil {
+		entries = []provider.Entry{}
+	}
+	return encodeJSON(entries)
 }
 
 // SearchJSON runs a federated search query (e.g. "@all invoice") and returns ranked hits as JSON.

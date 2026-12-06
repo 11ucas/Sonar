@@ -853,6 +853,18 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 
 			if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
 				a.viewS3DirectoryActions(c, t, s3)
+			} else if t.CategoryID == "" && a.isAndroidShare(t.HostID) {
+				if a.directoryIconButton(c, "android-refresh", theme.IconRefresh, a.t("s3.refresh")).Clicked() {
+					a.refreshTabPreserveSelection(t)
+				}
+				if t.Dir != "/" {
+					if a.directoryIconButton(c, "android-upload", theme.IconUpload, a.t("android.upload")).Clicked() {
+						a.pickAndroidUpload(t.HostID, t.Dir)
+					}
+					if a.directoryIconButton(c, "android-mkdir", theme.IconFolderPlus, a.t("menu.new_folder")).Clicked() {
+						a.openNewFolderDialog(t)
+					}
+				}
 			} else if t.CategoryID == "" && !isS3Host(t.HostID) {
 				if a.directoryIconButton(c, "directory:organize", theme.IconSparkles, a.t("pane.organize_ai")).Clicked() {
 					a.openOrganizeModal(t)

@@ -1,6 +1,6 @@
 # Sonar
 
-面向 macOS 与 Linux（远期扩展至 Android）的极简黑白灰跨平台智能文件管理器，基于 **全栈 Go + [MyGo](https://mygo.run/zh)** 构建。
+Sonar 是面向 macOS、Linux 和 Android 的跨平台文件管理器。桌面界面基于 Go 和 [MyGo](https://mygo.run/zh)，Android 界面基于 Kotlin 和 Jetpack Compose，两端共用 Go 核心。
 
 ## 核心特性（v0.1 – v0.3）
 
@@ -40,7 +40,9 @@ AWS 测试读取 `SONAR_S3_TEST_AWS_BUCKET`、`SONAR_S3_TEST_AWS_REGION` 和可�
 
 ## Sonar Connect 中转
 
-在 **设置 → Sonar Connect** 直接打开开关即可使用内置中转，无需填写地址；如需自建服务，可在高级设置中覆盖中转地址。上线后点击 **添加设备** 会生成 10 分钟有效、单次使用的 URL 与二维码；另一台桌面端在 **添加远程主机 → Sonar Connect** 粘贴该 URL 即可连接。移动端本期尚未实现，但 URL 和 Worker 路由可供之后的 Universal Link / App Link 复用。
+- [Android 构建与安装](android/README.md)
+
+在 **设置 → Sonar Connect** 直接打开开关即可使用内置中转，无需填写地址；如需自建服务，可在高级设置中覆盖中转地址。上线后点击 **添加设备** 会生成 10 分钟有效、单次使用的 URL 与二维码；另一台桌面端在 **添加远程主机 → Sonar Connect** 粘贴该 URL 即可连接。Android 可以扫码或粘贴邀请连接电脑，也可以开启共享让电脑访问手机上已授权的目录。Android 13 及以上可安装 GitHub Alpha APK。
 
 CLI 主机使用同一套能力：
 

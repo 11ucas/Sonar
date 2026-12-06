@@ -14,7 +14,7 @@ import (
 )
 
 func (a *App) openRenameDialog(t *Tab, ent provider.Entry) {
-	if isS3Host(ent.HostID) {
+	if isS3Host(ent.HostID) || (a.isAndroidShare(ent.HostID) && filepath.Dir(ent.Path) == "/") {
 		return
 	}
 	if a.isProtectedICloudAppContainer(ent) {
@@ -262,6 +262,10 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		a.buildS3EntryMenu(c, m, t, p, ent, selEnts)
 		return
 	}
+	if a.isAndroidShare(ent.HostID) {
+		a.androidEntryMenu(m, t, ent, selEnts)
+		return
+	}
 	selCount := len(selEnts)
 	multi := selCount > 1
 
@@ -482,6 +486,10 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 	if p, ok := a.s3Provider(t.HostID); ok {
 		a.buildS3DirMenu(m, t, p, t.Dir)
+		return
+	}
+	if a.isAndroidShare(t.HostID) {
+		a.androidDirectoryMenu(m, t, t.Dir)
 		return
 	}
 	if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Disabled(t.CategoryID != "").Chosen() {

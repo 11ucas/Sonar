@@ -12,7 +12,6 @@ import (
 
 	"github.com/11ucas/sonar/internal/nativetag"
 	"github.com/11ucas/sonar/internal/provider"
-	_ "modernc.org/sqlite"
 )
 
 // FileRecord mirrors a row in the `files` table joined with optional AI metadata.
@@ -104,7 +103,7 @@ type ContentHit struct {
 	Rank    float64
 }
 
-// Store wraps the pure-Go SQLite index database.
+// Store wraps the SQLite index database.
 // For file-backed databases in WAL mode, writes serialize through db while reads
 // run concurrently on readDB so UI queries never stall behind background indexing.
 type Store struct {
@@ -183,7 +182,7 @@ func Open(dbPath string) (*Store, error) {
 	if dbPath != ":memory:" {
 		// Avoid forcing PRAGMA journal_mode(WAL) on every connection open when already migrated,
 		// because journal_mode(WAL) acquires a write lock and can block behind checkpoints or other readers.
-		dsn = fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)&_pragma=cache_size(-16000)", dbPath)
+		dsn = "file:" + dbPath + sqliteWriteParams
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -198,7 +197,7 @@ func Open(dbPath string) (*Store, error) {
 	}
 
 	if dbPath != ":memory:" {
-		readDSN := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=query_only(ON)&_pragma=cache_size(-16000)", dbPath)
+		readDSN := "file:" + dbPath + sqliteReadParams
 		rdb, err := sql.Open("sqlite", readDSN)
 		if err != nil {
 			db.Close()
