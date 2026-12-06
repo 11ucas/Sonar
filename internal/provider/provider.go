@@ -17,16 +17,20 @@ const LocalHostID HostID = "local"
 // ErrConflict is returned when writing a file whose modification time has changed externally.
 var ErrConflict = errors.New("provider: file modified externally")
 
+var ErrUnsupported = errors.New("provider: operation not supported")
+
 var ErrNativeTagsUnsupported = errors.New("provider: native tags are not supported")
 
 // Capabilities describes which operations a provider supports.
 type Capabilities struct {
-	Readable   bool `json:"readable"`
-	Writable   bool `json:"writable"`
-	Indexed    bool `json:"indexed"`
-	AISearch   bool `json:"aiSearch"`
-	Watchable  bool `json:"watchable"`
-	NativeTags bool `json:"nativeTags,omitempty"`
+	Readable      bool `json:"readable"`
+	Writable      bool `json:"writable"`
+	Indexed       bool `json:"indexed"`
+	AISearch      bool `json:"aiSearch"`
+	Watchable     bool `json:"watchable"`
+	NativeTags    bool `json:"nativeTags,omitempty"`
+	SafeMutations bool `json:"safeMutations,omitempty"`
+	AndroidShare  bool `json:"androidShare,omitempty"`
 }
 
 // NativeTag is a Finder tag attached directly to a filesystem item.
@@ -128,6 +132,15 @@ type FileProvider interface {
 	Copy(ctx context.Context, srcPath, dstPath string) error
 	MoveToTrash(ctx context.Context, path string) (string, error)
 	DeletePermanent(ctx context.Context, path string) error
+}
+
+// SafeFileProvider exposes mutations that never replace an existing target or
+// recursively remove a directory.
+type SafeFileProvider interface {
+	CreateFile(context.Context, string, io.Reader) error
+	MkdirSingle(context.Context, string) error
+	RenameNoReplace(context.Context, string, string) error
+	RemoveSingle(context.Context, string) error
 }
 
 // NativeTagProvider is implemented by filesystems that can read and write

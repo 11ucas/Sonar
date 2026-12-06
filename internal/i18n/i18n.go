@@ -246,6 +246,14 @@ var enMessages = map[string]string{
 	"s3.deleted":           "Deleted %d items",
 	"s3.busy":              "Another S3 operation is running.",
 
+	"android.upload":         "Upload file",
+	"android.download":       "Download",
+	"android.delete":         "Delete file",
+	"android.delete_confirm": "Permanently delete %q from the phone?",
+	"android.deleted":        "Deleted %s",
+	"android.single_file":    "Select one file for this Android sharing operation.",
+	"android.conflict":       "A file with that name already exists. Choose a different name.",
+
 	"s3.searching_directory": "Searching this directory…",
 	"s3.search_incomplete":   "Search incomplete",
 	"s3.search_retry":        "Retry directory search",
@@ -944,6 +952,14 @@ var zhMessages = map[string]string{
 	"s3.retry_failed":      "重试失败项",
 	"s3.deleted":           "已删除 %d 项",
 	"s3.busy":              "另一个 S3 操作正在进行。",
+
+	"android.upload":         "上传文件",
+	"android.download":       "下载",
+	"android.delete":         "删除文件",
+	"android.delete_confirm": "要从手机永久删除 %q 吗？",
+	"android.deleted":        "已删除 %s",
+	"android.single_file":    "这项 Android 共享操作只支持单个文件。",
+	"android.conflict":       "已存在同名文件，请更换名称。",
 
 	"s3.searching_directory": "正在搜索当前目录…",
 	"s3.search_incomplete":   "搜索未完成",

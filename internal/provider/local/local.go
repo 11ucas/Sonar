@@ -91,12 +91,13 @@ func (p *Provider) Online() bool {
 
 func (p *Provider) Capabilities() provider.Capabilities {
 	return provider.Capabilities{
-		Readable:   true,
-		Writable:   true,
-		Indexed:    true,
-		AISearch:   true,
-		Watchable:  true,
-		NativeTags: nativeTagsSupported(),
+		Readable:      true,
+		Writable:      true,
+		Indexed:       true,
+		AISearch:      true,
+		Watchable:     true,
+		NativeTags:    nativeTagsSupported(),
+		SafeMutations: runtime.GOOS == "darwin" || runtime.GOOS == "linux",
 	}
 }
 

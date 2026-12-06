@@ -1,0 +1,151 @@
+package mainwin
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"time"
+
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/shortcut"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+func (a *App) isAndroidShare(id provider.HostID) bool {
+	p, ok := a.eng.Registry.Get(id)
+	return ok && p.Capabilities().AndroidShare
+}
+
+func (a *App) androidEntryMenu(m *ui.Menu, t *Tab, ent provider.Entry, selected []provider.Entry) {
+	singleFile := !ent.IsDir && len(selected) == 1
+	if ent.IsDir && m.Item(a.t("menu.open")).Chosen() {
+		a.openEntry(t, ent)
+	}
+	if singleFile {
+		if m.Item(a.t("android.download")).Chosen() {
+			a.pickAndroidDownload(ent)
+		}
+		if a.menuShortcut(m.Item(a.t("menu.copy")), shortcut.ActionCopy).Chosen() {
+			a.copyEntriesToClipboard(t, selected, false)
+		}
+		if a.menuShortcut(m.Item(a.t("android.delete")), shortcut.ActionTrash).Danger().Chosen() {
+			a.deleteAndroidFile(t, ent)
+		}
+	}
+	if len(selected) == 1 && filepath.Dir(ent.Path) != "/" {
+		if a.menuShortcut(m.Item(a.t("menu.rename")), shortcut.ActionRename).Chosen() {
+			a.openRenameDialog(t, ent)
+		}
+	}
+	if ent.IsDir {
+		a.androidDirectoryMenu(m, t, ent.Path)
+	}
+}
+
+func (a *App) androidDirectoryMenu(m *ui.Menu, t *Tab, dir string) {
+	if dir == "/" {
+		return
+	}
+	if m.Item(a.t("android.upload")).Chosen() {
+		a.pickAndroidUpload(t.HostID, dir)
+	}
+	if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Chosen() {
+		a.openNewFolderDialogInDir(t, dir)
+	}
+	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboard == nil).Chosen() {
+		a.pasteClipboardInDir(t, dir)
+	}
+}
+
+func (a *App) pickAndroidUpload(host provider.HostID, dir string) {
+	if a.win == nil || a.s3Task != nil {
+		return
+	}
+	win, title := a.win, a.t("android.upload")
+	go func() {
+		names, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: title})
+		win.Update(func() {
+			if err != nil {
+				a.statusNote = err.Error()
+			} else if len(names) == 1 {
+				a.startAndroidTransfer(provider.LocalHostID, names[0], host, filepath.Join(dir, filepath.Base(names[0])))
+			}
+		})
+	}()
+}
+
+func (a *App) pickAndroidDownload(ent provider.Entry) {
+	if a.win == nil || a.s3Task != nil {
+		return
+	}
+	win, title, home := a.win, a.t("android.download"), a.homeDir
+	go func() {
+		dest, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: win, Title: title, DefaultPath: filepath.Join(home, ent.Name)})
+		win.Update(func() {
+			if err != nil {
+				a.statusNote = err.Error()
+			} else if dest != "" {
+				a.startAndroidTransfer(ent.HostID, ent.Path, provider.LocalHostID, dest)
+			}
+		})
+	}()
+}
+
+func (a *App) startAndroidTransfer(srcHost provider.HostID, src string, dstHost provider.HostID, dst string) {
+	tr := a.tr
+	a.startS3Task(filepath.Base(src), func(ctx context.Context, progress func(string)) (string, error) {
+		var lastUpdate time.Time
+		err := a.eng.FileOps.TransferSharedFile(ctx, srcHost, src, dstHost, dst, func(done, size int64) {
+			if time.Since(lastUpdate) >= 200*time.Millisecond || done == size {
+				lastUpdate = time.Now()
+				text := formatSize(done)
+				if size >= 0 {
+					text += " / " + formatSize(size)
+				}
+				progress(text)
+			}
+		})
+		if errors.Is(err, provider.ErrConflict) {
+			err = errors.New(tr.T("android.conflict"))
+		} else if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return tr.Tf("note.transferred_host", 1, dstHost), err
+	}, func() { a.reloadAffectedTabs(dstHost, map[string]bool{filepath.Dir(dst): true}) })
+}
+
+func (a *App) deleteAndroidFile(t *Tab, ent provider.Entry) {
+	if ent.IsDir || a.win == nil || a.s3Task != nil {
+		return
+	}
+	p, _ := a.eng.Registry.Get(ent.HostID)
+	fs, ok := p.(provider.SafeFileProvider)
+	if !ok {
+		return
+	}
+	win, tr := a.win, a.tr
+	label := tr.T("android.delete")
+	go func() {
+		if !confirmS3(win, label, tr.Tf("android.delete_confirm", ent.Name), "", label, tr.T("dialog.cancel")) {
+			return
+		}
+		win.Update(func() {
+			var removed bool
+			a.startS3Task(label, func(ctx context.Context, _ func(string)) (string, error) {
+				if err := fs.RemoveSingle(ctx, ent.Path); err != nil {
+					return "", fmt.Errorf("%s: %w", label, err)
+				}
+				removed = true
+				return tr.Tf("android.deleted", ent.Name), nil
+			}, func() {
+				if removed {
+					t.clearSelection()
+					a.syncPreviewTabsOnTrash(ent.HostID, []string{ent.Path})
+				}
+				a.reloadVisibleTabs()
+			})
+		})
+	}()
+}

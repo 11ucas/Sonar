@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/11ucas/sonar/internal/daemon"
+	"github.com/11ucas/sonar/internal/provider"
 )
 
 // RelayEndpoint is the synthetic inner HTTP origin used for every relayed request.
@@ -30,13 +31,14 @@ type RelayConfig struct {
 
 // PairResult contains the information needed to persist a relay host.
 type PairResult struct {
-	HostID      string
-	Name        string
-	HomeDir     string
-	Fingerprint string
-	RelayURL    string
-	RoomID      string
-	ClientToken string
+	HostID       string
+	Name         string
+	HomeDir      string
+	Fingerprint  string
+	RelayURL     string
+	RoomID       string
+	ClientToken  string
+	Capabilities *provider.Capabilities
 }
 
 // NewTransport returns an HTTP/1.1 mTLS transport carried over relay WebSockets.
@@ -121,13 +123,14 @@ func PairWithInvite(ctx context.Context, inviteURL, clientName string, localID *
 		return PairResult{}, errors.New("relay host did not issue a reconnect token")
 	}
 	return PairResult{
-		HostID:      pr.HostID,
-		Name:        pr.Name,
-		HomeDir:     pr.HomeDir,
-		Fingerprint: invite.Fingerprint,
-		RelayURL:    invite.RelayURL,
-		RoomID:      invite.RoomID,
-		ClientToken: pr.RelayClientToken,
+		HostID:       pr.HostID,
+		Name:         pr.Name,
+		HomeDir:      pr.HomeDir,
+		Fingerprint:  invite.Fingerprint,
+		RelayURL:     invite.RelayURL,
+		RoomID:       invite.RoomID,
+		ClientToken:  pr.RelayClientToken,
+		Capabilities: pr.Capabilities,
 	}, nil
 }
 

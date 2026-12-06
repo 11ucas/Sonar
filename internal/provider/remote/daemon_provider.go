@@ -25,14 +25,15 @@ import (
 
 // DaemonConfig stores persisted connection parameters for a paired Sonar daemon.
 type DaemonConfig struct {
-	HostID      string `json:"hostId"`
-	Name        string `json:"name"`
-	Transport   string `json:"transport,omitempty"` // "" / "direct" / "relay"
-	Endpoint    string `json:"endpoint"`            // display URL; relay stores relay/c/<room>
-	Fingerprint string `json:"fingerprint"`         // pinned SHA-256 hex digest
-	HomeDir     string `json:"homeDir"`
-	RelayURL    string `json:"relayUrl,omitempty"`
-	RoomID      string `json:"roomId,omitempty"`
+	HostID                 string                 `json:"hostId"`
+	Name                   string                 `json:"name"`
+	Transport              string                 `json:"transport,omitempty"` // "" / "direct" / "relay"
+	Endpoint               string                 `json:"endpoint"`            // display URL; relay stores relay/c/<room>
+	Fingerprint            string                 `json:"fingerprint"`         // pinned SHA-256 hex digest
+	HomeDir                string                 `json:"homeDir"`
+	RelayURL               string                 `json:"relayUrl,omitempty"`
+	RoomID                 string                 `json:"roomId,omitempty"`
+	AdvertisedCapabilities *provider.Capabilities `json:"capabilities,omitempty"`
 	// ClientToken is attached by Engine from a 0600 file and never serialized here.
 	ClientToken string `json:"-"`
 }
@@ -176,6 +177,9 @@ func NewDaemonProviderWithToken(cfg DaemonConfig, localID *daemon.Identity, clie
 			Watchable: false,
 		},
 	}
+	if cfg.AdvertisedCapabilities != nil {
+		dp.caps = *cfg.AdvertisedCapabilities
+	}
 	dp.online.Store(true)
 	return dp, nil
 }
@@ -183,10 +187,18 @@ func NewDaemonProviderWithToken(cfg DaemonConfig, localID *daemon.Identity, clie
 func (p *DaemonProvider) HostID() provider.HostID { return provider.HostID(p.cfg.HostID) }
 func (p *DaemonProvider) DisplayName() string     { return p.cfg.Name }
 func (p *DaemonProvider) Kind() string            { return "daemon" }
-func (p *DaemonProvider) HomeDir() string         { return p.cfg.HomeDir }
-func (p *DaemonProvider) Online() bool            { return p.online.Load() }
-func (p *DaemonProvider) Config() DaemonConfig    { return p.cfg }
-func (p *DaemonProvider) IsRelay() bool           { return p.cfg.IsRelay() }
+func (p *DaemonProvider) HomeDir() string {
+	p.capsMu.RLock()
+	defer p.capsMu.RUnlock()
+	return p.cfg.HomeDir
+}
+func (p *DaemonProvider) Online() bool { return p.online.Load() }
+func (p *DaemonProvider) Config() DaemonConfig {
+	p.capsMu.RLock()
+	defer p.capsMu.RUnlock()
+	return p.cfg
+}
+func (p *DaemonProvider) IsRelay() bool { return p.cfg.IsRelay() }
 
 func (p *DaemonProvider) baseURL() string {
 	if p.cfg.IsRelay() {
@@ -214,10 +226,11 @@ func (p *DaemonProvider) Ping(ctx context.Context) (daemon.InfoResponse, error) 
 	p.online.Store(true)
 	p.capsMu.Lock()
 	p.caps = info.Capabilities
-	p.capsMu.Unlock()
+	p.cfg.AdvertisedCapabilities = &info.Capabilities
 	if info.HomeDir != "" {
 		p.cfg.HomeDir = info.HomeDir
 	}
+	p.capsMu.Unlock()
 	return info, nil
 }
 
@@ -258,6 +271,15 @@ func (p *DaemonProvider) Stat(ctx context.Context, path string) (provider.Entry,
 }
 
 func (p *DaemonProvider) OpenRead(ctx context.Context, path string, r provider.ReadRange) (io.ReadCloser, int64, error) {
+	return p.openRead(p.client, ctx, path, r)
+}
+
+// StreamRead uses the transfer's context for the body lifetime.
+func (p *DaemonProvider) StreamRead(ctx context.Context, path string) (io.ReadCloser, int64, error) {
+	return p.openRead(&http.Client{Transport: p.client.Transport}, ctx, path, provider.ReadRange{})
+}
+
+func (p *DaemonProvider) openRead(client *http.Client, ctx context.Context, path string, r provider.ReadRange) (io.ReadCloser, int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL()+"/v1/fs/read?path="+url.QueryEscape(path), nil)
 	if err != nil {
 		return nil, 0, err
@@ -269,7 +291,7 @@ func (p *DaemonProvider) OpenRead(ctx context.Context, path string, r provider.R
 			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", r.Offset))
 		}
 	}
-	resp, err := p.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		p.online.Store(false)
 		return nil, 0, err
@@ -280,7 +302,10 @@ func (p *DaemonProvider) OpenRead(ctx context.Context, path string, r provider.R
 		resp.Body.Close()
 		return nil, 0, fmt.Errorf("remote read (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
-	total, _ := strconv.ParseInt(resp.Header.Get("X-Sonar-Total-Size"), 10, 64)
+	total, err := strconv.ParseInt(resp.Header.Get("X-Sonar-Total-Size"), 10, 64)
+	if err != nil {
+		total = resp.ContentLength
+	}
 	return resp.Body, total, nil
 }
 

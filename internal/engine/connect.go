@@ -14,6 +14,7 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
+	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/remote"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/zalando/go-keyring"
@@ -73,6 +74,11 @@ func (e *Engine) StartConnectHost(ctx context.Context, relayURL, hostSecret, lis
 
 // StartConnectHostNamed is StartConnectHost with an explicit display name.
 func (e *Engine) StartConnectHostNamed(ctx context.Context, relayURL, hostSecret, listenAddr, name string) error {
+	return e.StartConnectHostWithFS(ctx, relayURL, hostSecret, listenAddr, name, nil)
+}
+
+// StartConnectHostWithFS serves a restricted filesystem when provided by a mobile host.
+func (e *Engine) StartConnectHostWithFS(ctx context.Context, relayURL, hostSecret, listenAddr, name string, fs provider.FileProvider) error {
 	if e.Store == nil || e.Search == nil || e.Registry == nil || e.Identity == nil {
 		return errors.New("engine is not ready for Sonar Connect")
 	}
@@ -100,10 +106,13 @@ func (e *Engine) StartConnectHostNamed(ctx context.Context, relayURL, hostSecret
 		HostSecret:  hostSecret,
 		ListenAddr:  listenAddr,
 	})
+	if fs == nil {
+		fs = e.Registry.Local()
+	}
 	server, err := daemon.NewServer(daemon.Options{
 		IdentityDir: e.identityDir,
 		DisplayName: name,
-		LocalFS:     e.Registry.Local(),
+		LocalFS:     fs,
 		Store:       e.Store,
 		Search:      e.Search,
 		PairHook:    host.Pair,
@@ -285,7 +294,14 @@ func (e *Engine) revokeRelayPeers(ctx context.Context, peers []daemon.PeerRecord
 
 // AddConnectHost pairs with a relay host using a one-time Sonar Connect URL.
 func (e *Engine) AddConnectHost(ctx context.Context, inviteURL string) (*remote.DaemonProvider, error) {
-	localName, _ := os.Hostname()
+	return e.AddConnectHostNamed(ctx, inviteURL, "", true)
+}
+
+// AddConnectHostNamed customizes the pairing display name and optional initial snapshot.
+func (e *Engine) AddConnectHostNamed(ctx context.Context, inviteURL, localName string, snapshot bool) (*remote.DaemonProvider, error) {
+	if localName == "" {
+		localName, _ = os.Hostname()
+	}
 	result, err := connectivity.PairWithInvite(ctx, inviteURL, localName, e.Identity)
 	if err != nil {
 		return nil, err
@@ -305,14 +321,15 @@ func (e *Engine) AddConnectHost(ctx context.Context, inviteURL string) (*remote.
 	}
 
 	cfg := remote.DaemonConfig{
-		HostID:      result.HostID,
-		Name:        name,
-		Transport:   connectivity.TransportRelay,
-		Endpoint:    connectDisplayURL(result.RelayURL, result.RoomID),
-		Fingerprint: result.Fingerprint,
-		HomeDir:     result.HomeDir,
-		RelayURL:    result.RelayURL,
-		RoomID:      result.RoomID,
+		HostID:                 result.HostID,
+		Name:                   name,
+		Transport:              connectivity.TransportRelay,
+		Endpoint:               connectDisplayURL(result.RelayURL, result.RoomID),
+		Fingerprint:            result.Fingerprint,
+		HomeDir:                result.HomeDir,
+		RelayURL:               result.RelayURL,
+		RoomID:                 result.RoomID,
+		AdvertisedCapabilities: result.Capabilities,
 	}
 	dp, err := remote.NewDaemonProviderWithToken(cfg, e.Identity, result.ClientToken)
 	if err != nil {
@@ -345,14 +362,12 @@ func (e *Engine) AddConnectHost(ctx context.Context, inviteURL string) (*remote.
 		_ = connectivity.RemoveClientToken(e.identityDir, result.HostID)
 		return nil, err
 	}
-	dp, err = remote.NewDaemonProviderWithToken(cfg, e.Identity, result.ClientToken)
-	if err != nil {
-		return nil, err
-	}
 	dp.SetOnline(pingErr == nil)
 	e.Registry.Register(dp)
 	e.notifyHostChange(HostChangeAdded, dp.HostID())
-	_, _ = e.SyncHostSnapshot(ctx, dp.HostID())
+	if snapshot && !dp.Capabilities().AndroidShare {
+		_, _ = e.SyncHostSnapshot(ctx, dp.HostID())
+	}
 	return dp, nil
 }
 

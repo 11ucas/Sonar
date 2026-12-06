@@ -141,10 +141,42 @@ jobs:
           ./packaging/linux/build-tarball.sh arm64 "${VERSION}"
           ls -lh dist/*.dmg dist/*.zip dist/*.tar.gz
 
+      - uses: actions/setup-java@v4
+        if: needs.prepare.outputs.channel == 'alpha'
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - uses: android-actions/setup-android@v3
+        if: needs.prepare.outputs.channel == 'alpha'
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358'
+
+      - name: Build and verify signed Android Alpha APK
+        if: needs.prepare.outputs.channel == 'alpha'
+        env:
+          SONAR_ANDROID_KEYSTORE_B64: ${{ secrets.SONAR_ANDROID_KEYSTORE_B64 }}
+          SONAR_ANDROID_STORE_PASSWORD: ${{ secrets.SONAR_ANDROID_KEY_PASSWORD }}
+          SONAR_ANDROID_KEY_PASSWORD: ${{ secrets.SONAR_ANDROID_KEY_PASSWORD }}
+          SONAR_ANDROID_KEY_ALIAS: sonar-alpha
+          SONAR_ANDROID_VERSION: ${{ needs.prepare.outputs.version }}
+          SONAR_ANDROID_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export SONAR_ANDROID_KEYSTORE="$RUNNER_TEMP/sonar-alpha.p12"
+          printf '%s' "${SONAR_ANDROID_KEYSTORE_B64:?configure the Android Alpha signing keystore}" | openssl base64 -d -A > "$SONAR_ANDROID_KEYSTORE"
+          android/gradlew -p android --no-daemon :app:assembleRelease
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK"
+          cp "$APK" "dist/Sonar-${SONAR_ANDROID_VERSION}-android.apk"
+
       - name: Generate SHA256SUMS.txt
         run: |
           cd dist
-          shasum -a 256 *.dmg *.zip *.tar.gz > SHA256SUMS.txt
+          shopt -s nullglob
+          shasum -a 256 *.dmg *.zip *.tar.gz *.apk > SHA256SUMS.txt
           ls -lh
           cat SHA256SUMS.txt
 
@@ -206,6 +238,7 @@ jobs:
             dist/*.dmg
             dist/*.zip
             dist/*.tar.gz
+            dist/*.apk
             dist/SHA256SUMS.txt
 
       - name: Comment Alpha release links on PR
@@ -228,6 +261,7 @@ jobs:
             printf -- '- macOS Intel (`amd64`): [`.dmg`](%s) · [`.zip`](%s)\n' "$(dl "Sonar-${ver}-darwin-amd64.dmg")" "$(dl "Sonar-${ver}-darwin-amd64.zip")"
             printf -- '- Linux (`amd64`): [`sonar-%s-linux-amd64.tar.gz`](%s)\n' "$ver" "$(dl "sonar-${ver}-linux-amd64.tar.gz")"
             printf -- '- Linux (`arm64`): [`sonar-%s-linux-arm64.tar.gz`](%s)\n' "$ver" "$(dl "sonar-${ver}-linux-arm64.tar.gz")"
+            printf -- '- Android 13+ (arm64, x86_64): [APK](%s)\n' "$(dl "Sonar-${ver}-android.apk")"
             printf '\nQuick install on macOS (no browser quarantine):\n```bash\ncurl -fsSL https://raw.githubusercontent.com/%s/%s/packaging/macos/install.sh | bash -s -- --version %s\n```\n' "$repo" "$commit" "$tag"
           } > "$RUNNER_TEMP/alpha-comment.md"
           gh pr comment "${{ steps.notes.outputs.pr }}" --repo "$repo" --body-file "$RUNNER_TEMP/alpha-comment.md"
