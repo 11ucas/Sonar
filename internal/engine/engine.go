@@ -55,10 +55,11 @@ type Engine struct {
 	indexStarted     bool
 	identityDir      string
 
-	connectMu       sync.Mutex
-	connectHost     *connectivity.Host
-	connectStartErr string
-	connectHooks    map[uint64]func(connectivity.HostStatus)
+	connectMu               sync.Mutex
+	connectHost             *connectivity.Host
+	connectStartErr         string
+	connectHooks            map[uint64]func(connectivity.HostStatus)
+	reloadFavoritesFromDisk bool
 }
 
 type Options struct {
@@ -377,13 +378,15 @@ func (e *Engine) PairAndAddDaemon(ctx context.Context, displayName, endpoint, pa
 	_, _ = dp.Ping(pingCtx)
 	cancelPing()
 
-	cfgBytes, _ := json.Marshal(dc)
+	saved := dp.Config()
+	saved.Name = dc.Name
+	cfgBytes, _ := json.Marshal(saved)
 	if err := e.Store.UpsertHost(ctx, store.HostRecord{
-		ID:          dc.HostID,
-		Name:        dc.Name,
+		ID:          saved.HostID,
+		Name:        saved.Name,
 		Kind:        "daemon",
-		Endpoint:    dc.Endpoint,
-		Fingerprint: dc.Fingerprint,
+		Endpoint:    saved.Endpoint,
+		Fingerprint: saved.Fingerprint,
 		LastSeenAt:  time.Now().Unix(),
 		ConfigJSON:  string(cfgBytes),
 	}); err != nil {
@@ -438,6 +441,7 @@ func (e *Engine) SyncHostSnapshot(ctx context.Context, hostID provider.HostID) (
 		return 0, err
 	}
 	_ = e.Search.Reload(ctx)
+	_ = e.RefreshHostCapabilities(ctx, hostID)
 	return len(recs), nil
 }
 

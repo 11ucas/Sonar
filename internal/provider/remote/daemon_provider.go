@@ -19,6 +19,7 @@ import (
 
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
+	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/store"
 )
@@ -31,6 +32,8 @@ type DaemonConfig struct {
 	Endpoint               string                 `json:"endpoint"`            // display URL; relay stores relay/c/<room>
 	Fingerprint            string                 `json:"fingerprint"`         // pinned SHA-256 hex digest
 	HomeDir                string                 `json:"homeDir"`
+	OS                     string                 `json:"os,omitempty"`
+	Favorites              *[]provider.Favorite   `json:"favorites,omitempty"`
 	RelayURL               string                 `json:"relayUrl,omitempty"`
 	RoomID                 string                 `json:"roomId,omitempty"`
 	AdvertisedCapabilities *provider.Capabilities `json:"capabilities,omitempty"`
@@ -92,12 +95,15 @@ func PairWithDaemon(ctx context.Context, endpoint, pairingCode, clientName strin
 	}
 
 	return DaemonConfig{
-		HostID:      pr.HostID,
-		Name:        pr.Name,
-		Transport:   connectivity.TransportDirect,
-		Endpoint:    baseURL,
-		Fingerprint: strings.ToLower(pr.Fingerprint),
-		HomeDir:     pr.HomeDir,
+		HostID:                 pr.HostID,
+		Name:                   pr.Name,
+		Transport:              connectivity.TransportDirect,
+		Endpoint:               baseURL,
+		Fingerprint:            strings.ToLower(pr.Fingerprint),
+		HomeDir:                pr.HomeDir,
+		OS:                     strings.TrimSpace(pr.OS),
+		Favorites:              favorites.CloneOptional(pr.Favorites),
+		AdvertisedCapabilities: pr.Capabilities,
 	}, nil
 }
 
@@ -118,6 +124,7 @@ func NewDaemonProvider(cfg DaemonConfig, localID *daemon.Identity) *DaemonProvid
 	if err == nil {
 		return dp
 	}
+	cfg.Favorites = favorites.CloneOptional(cfg.Favorites)
 	return &DaemonProvider{
 		cfg:     cfg,
 		client:  &http.Client{Transport: failingRoundTripper{err: err}},
@@ -163,6 +170,7 @@ func NewDaemonProviderWithToken(cfg DaemonConfig, localID *daemon.Identity, clie
 			MaxIdleConnsPerHost: 8,
 		}
 	}
+	cfg.Favorites = favorites.CloneOptional(cfg.Favorites)
 	dp := &DaemonProvider{
 		cfg: cfg,
 		client: &http.Client{
@@ -196,9 +204,38 @@ func (p *DaemonProvider) Online() bool { return p.online.Load() }
 func (p *DaemonProvider) Config() DaemonConfig {
 	p.capsMu.RLock()
 	defer p.capsMu.RUnlock()
-	return p.cfg
+	cfg := p.cfg
+	cfg.Favorites = favorites.CloneOptional(p.cfg.Favorites)
+	if p.cfg.AdvertisedCapabilities != nil {
+		capsCopy := *p.cfg.AdvertisedCapabilities
+		cfg.AdvertisedCapabilities = &capsCopy
+	}
+	return cfg
 }
 func (p *DaemonProvider) IsRelay() bool { return p.cfg.IsRelay() }
+
+// HostOS returns the last known operating system reported by the remote daemon.
+func (p *DaemonProvider) HostOS() string {
+	p.capsMu.RLock()
+	defer p.capsMu.RUnlock()
+	if p.caps.AndroidShare {
+		return ""
+	}
+	return p.cfg.OS
+}
+
+// HostFavorites returns the last known materialized sidebar favorites reported by the remote daemon.
+// known is false for older daemons that do not expose favorites or for Android share hosts.
+func (p *DaemonProvider) HostFavorites() ([]provider.Favorite, bool) {
+	p.capsMu.RLock()
+	defer p.capsMu.RUnlock()
+	if p.caps.AndroidShare || p.cfg.Favorites == nil {
+		return nil, false
+	}
+	out := make([]provider.Favorite, len(*p.cfg.Favorites))
+	copy(out, *p.cfg.Favorites)
+	return out, true
+}
 
 func (p *DaemonProvider) baseURL() string {
 	if p.cfg.IsRelay() {
@@ -226,9 +263,21 @@ func (p *DaemonProvider) Ping(ctx context.Context) (daemon.InfoResponse, error) 
 	p.online.Store(true)
 	p.capsMu.Lock()
 	p.caps = info.Capabilities
-	p.cfg.AdvertisedCapabilities = &info.Capabilities
+	capsCopy := info.Capabilities
+	p.cfg.AdvertisedCapabilities = &capsCopy
 	if info.HomeDir != "" {
 		p.cfg.HomeDir = info.HomeDir
+	}
+	if info.Capabilities.AndroidShare {
+		p.cfg.OS = ""
+		p.cfg.Favorites = nil
+	} else {
+		if osName := strings.TrimSpace(info.OS); osName != "" {
+			p.cfg.OS = osName
+		}
+		if info.Favorites != nil {
+			p.cfg.Favorites = favorites.CloneOptional(info.Favorites)
+		}
 	}
 	p.capsMu.Unlock()
 	return info, nil

@@ -14,6 +14,7 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
+	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/remote"
 	"github.com/11ucas/sonar/internal/store"
@@ -109,6 +110,12 @@ func (e *Engine) StartConnectHostWithFS(ctx context.Context, relayURL, hostSecre
 	if fs == nil {
 		fs = e.Registry.Local()
 	}
+	var favoritesFn func() ([]provider.Favorite, bool)
+	if !fs.Capabilities().AndroidShare {
+		favoritesFn = func() ([]provider.Favorite, bool) {
+			return e.ResolveLocalFavorites(fs.HomeDir()), true
+		}
+	}
 	server, err := daemon.NewServer(daemon.Options{
 		IdentityDir: e.identityDir,
 		DisplayName: name,
@@ -116,6 +123,7 @@ func (e *Engine) StartConnectHostWithFS(ctx context.Context, relayURL, hostSecre
 		Store:       e.Store,
 		Search:      e.Search,
 		PairHook:    host.Pair,
+		Favorites:   favoritesFn,
 	})
 	if err != nil {
 		return err
@@ -327,6 +335,8 @@ func (e *Engine) AddConnectHostNamed(ctx context.Context, inviteURL, localName s
 		Endpoint:               connectDisplayURL(result.RelayURL, result.RoomID),
 		Fingerprint:            result.Fingerprint,
 		HomeDir:                result.HomeDir,
+		OS:                     result.OS,
+		Favorites:              favorites.CloneOptional(result.Favorites),
 		RelayURL:               result.RelayURL,
 		RoomID:                 result.RoomID,
 		AdvertisedCapabilities: result.Capabilities,

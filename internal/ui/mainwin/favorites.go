@@ -1,27 +1,30 @@
 package mainwin
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
+	"time"
 
 	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/provider/remote"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
-	FavKindHome         = "home"
-	FavKindDesktop      = "desktop"
-	FavKindDownloads    = "downloads"
-	FavKindDocuments    = "documents"
-	FavKindPictures     = "pictures"
-	FavKindApplications = "applications"
-	FavKindProjects     = "projects"
-	FavKindCustom       = "custom"
+	FavKindHome         = favorites.KindHome
+	FavKindDesktop      = favorites.KindDesktop
+	FavKindDownloads    = favorites.KindDownloads
+	FavKindDocuments    = favorites.KindDocuments
+	FavKindPictures     = favorites.KindPictures
+	FavKindApplications = favorites.KindApplications
+	FavKindProjects     = favorites.KindProjects
+	FavKindCustom       = favorites.KindCustom
 )
 
 type favoriteItem struct {
@@ -31,36 +34,12 @@ type favoriteItem struct {
 	Icon  *ui.SVG
 }
 
-type favoriteCandidate struct {
-	Kind  string
-	Label string
-	Path  string
-}
+type favoriteCandidate = favorites.Candidate
 
-type favoritesSnapshot struct {
-	Initialized bool
-	Items       []config.FavoriteConfig
-}
+type favoritesSnapshot = favorites.Snapshot
 
 func normalizeFavoriteKind(kind string) string {
-	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case FavKindHome:
-		return FavKindHome
-	case FavKindDesktop:
-		return FavKindDesktop
-	case FavKindDownloads:
-		return FavKindDownloads
-	case FavKindDocuments:
-		return FavKindDocuments
-	case FavKindPictures:
-		return FavKindPictures
-	case FavKindApplications:
-		return FavKindApplications
-	case FavKindProjects:
-		return FavKindProjects
-	default:
-		return FavKindCustom
-	}
+	return favorites.NormalizeKind(kind)
 }
 
 func favoriteIconForKind(kind string) *ui.SVG {
@@ -106,15 +85,7 @@ func favoriteIconColorForKind(p theme.Palette, kind string) ui.Color {
 }
 
 func favoriteDisplayFallback(path, label string) string {
-	if s := strings.TrimSpace(label); s != "" {
-		return s
-	}
-	clean := filepath.Clean(path)
-	base := filepath.Base(clean)
-	if base == "" || base == "." || base == string(filepath.Separator) {
-		return clean
-	}
-	return base
+	return favorites.DisplayFallback(path, label)
 }
 
 func initialFavorites(home string) []favoriteItem {
@@ -129,174 +100,42 @@ func initialFavorites(home string) []favoriteItem {
 	}}
 }
 
-// materializeFavorites filters candidates to existing directories and deduplicates
-// entries pointing to the same physical directory via os.SameFile (handling
-// case-insensitive filesystems on macOS/Windows and symlinks).
-func materializeFavorites(candidates []favoriteCandidate, allowMissingHome bool) []favoriteItem {
-	items := make([]favoriteItem, 0, len(candidates))
-	seenPaths := make(map[string]bool, len(candidates))
-	seenInfos := make([]os.FileInfo, 0, len(candidates))
-
-	for _, cand := range candidates {
-		raw := strings.TrimSpace(cand.Path)
-		if raw == "" {
+func favoriteItemsFromProvider(items []provider.Favorite, hostID provider.HostID, targetOS string) []favoriteItem {
+	out := make([]favoriteItem, 0, len(items))
+	for _, it := range items {
+		kind := normalizeFavoriteKind(it.Kind)
+		clean := cleanPathForHost(hostID, it.Path)
+		if clean == "" {
 			continue
 		}
-		clean := filepath.Clean(raw)
-		if seenPaths[clean] {
-			continue
-		}
-		kind := normalizeFavoriteKind(cand.Kind)
-
-		st, err := os.Stat(clean)
-		if err != nil {
-			if !(allowMissingHome && kind == FavKindHome) {
-				continue
-			}
-		} else {
-			if !st.IsDir() {
-				continue
-			}
-			dup := false
-			for _, prev := range seenInfos {
-				if os.SameFile(prev, st) {
-					dup = true
-					break
-				}
-			}
-			if dup {
-				continue
-			}
-			seenInfos = append(seenInfos, st)
-		}
-
-		seenPaths[clean] = true
-		items = append(items, favoriteItem{
+		out = append(out, favoriteItem{
 			Kind:  kind,
-			Label: favoriteDisplayFallback(clean, cand.Label),
+			Label: favorites.DisplayFallbackForOS(clean, it.Label, targetOS),
 			Path:  clean,
 			Icon:  favoriteIconForKind(kind),
 		})
 	}
-	return items
-}
-
-func resolveFavorites(home string, snap favoritesSnapshot) []favoriteItem {
-	if snap.Initialized {
-		cands := make([]favoriteCandidate, 0, len(snap.Items))
-		for _, fc := range snap.Items {
-			cands = append(cands, favoriteCandidate{
-				Kind:  normalizeFavoriteKind(fc.Kind),
-				Label: fc.Label,
-				Path:  fc.Path,
-			})
-		}
-		return materializeFavorites(cands, false)
-	}
-	return materializeFavorites(platformDefaultFavoriteCandidates(home), true)
-}
-
-// parseXDGUserDirs parses the contents of ~/.config/user-dirs.dirs into a map
-// of XDG_*_DIR keys to cleaned absolute directory paths.
-func parseXDGUserDirs(content, home string) map[string]string {
-	out := make(map[string]string)
-	cleanHome := ""
-	if home != "" {
-		cleanHome = filepath.Clean(home)
-	}
-
-	for _, rawLine := range strings.Split(content, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		line = strings.TrimPrefix(line, "export ")
-		line = strings.TrimSpace(line)
-
-		eq := strings.IndexByte(line, '=')
-		if eq <= 0 {
-			continue
-		}
-		key := strings.TrimSpace(line[:eq])
-		val := strings.TrimSpace(line[eq+1:])
-		if key == "" || val == "" {
-			continue
-		}
-
-		val = unquoteXDGValue(val)
-		if val == "" {
-			continue
-		}
-
-		if cleanHome != "" {
-			if val == "$HOME" || val == "${HOME}" {
-				// XDG convention: pointing a user dir to $HOME disables that folder.
-				continue
-			}
-			if strings.HasPrefix(val, "$HOME/") {
-				val = filepath.Join(cleanHome, val[len("$HOME/"):])
-			} else if strings.HasPrefix(val, "${HOME}/") {
-				val = filepath.Join(cleanHome, val[len("${HOME}/"):])
-			} else if !filepath.IsAbs(val) {
-				val = filepath.Join(cleanHome, val)
-			}
-		}
-
-		cleanVal := filepath.Clean(val)
-		if cleanHome != "" && cleanVal == cleanHome {
-			continue
-		}
-		out[key] = cleanVal
-	}
 	return out
 }
 
-func unquoteXDGValue(val string) string {
-	if len(val) >= 2 && val[0] == '"' && val[len(val)-1] == '"' {
-		inner := val[1 : len(val)-1]
-		var b strings.Builder
-		b.Grow(len(inner))
-		for i := 0; i < len(inner); i++ {
-			if inner[i] == '\\' && i+1 < len(inner) {
-				i++
-			}
-			b.WriteByte(inner[i])
-		}
-		return b.String()
-	}
-	if len(val) >= 2 && val[0] == '\'' && val[len(val)-1] == '\'' {
-		return val[1 : len(val)-1]
-	}
-	return val
+func materializeFavorites(candidates []favoriteCandidate, allowMissingHome bool) []favoriteItem {
+	return favoriteItemsFromProvider(favorites.Materialize(candidates, allowMissingHome), provider.LocalHostID, runtime.GOOS)
+}
+
+func resolveFavorites(home string, snap favoritesSnapshot) []favoriteItem {
+	return favoriteItemsFromProvider(favorites.Resolve(home, snap), provider.LocalHostID, runtime.GOOS)
+}
+
+func parseXDGUserDirs(content, home string) map[string]string {
+	return favorites.ParseXDGUserDirs(content, home)
 }
 
 func sameDirPath(a, b string) bool {
-	if a == "" || b == "" {
-		return false
-	}
-	ca := filepath.Clean(a)
-	cb := filepath.Clean(b)
-	if ca == cb {
-		return true
-	}
-	fa, errA := os.Stat(ca)
-	if errA != nil {
-		return false
-	}
-	fb, errB := os.Stat(cb)
-	if errB != nil {
-		return false
-	}
-	return os.SameFile(fa, fb)
+	return favorites.SameDirPath(a, b)
 }
 
 func inferFavoriteKind(home, dirPath string) string {
-	for _, cand := range platformDefaultFavoriteCandidates(home) {
-		if sameDirPath(cand.Path, dirPath) {
-			return normalizeFavoriteKind(cand.Kind)
-		}
-	}
-	return FavKindCustom
+	return favorites.InferKind(home, dirPath)
 }
 
 func favoriteConfigFromItem(item favoriteItem) config.FavoriteConfig {
@@ -319,26 +158,54 @@ func (a *App) platformOS() string {
 	return runtime.GOOS
 }
 
+func (a *App) hostOS(hostID provider.HostID) string {
+	if hostID == "" || hostID == provider.LocalHostID {
+		return a.platformOS()
+	}
+	if a.eng != nil && a.eng.Registry != nil {
+		if p, ok := a.eng.Registry.Get(hostID); ok {
+			if fp, ok := p.(provider.HostFavoritesProvider); ok {
+				if osName := strings.TrimSpace(fp.HostOS()); osName != "" {
+					return osName
+				}
+			}
+		}
+	}
+	return ""
+}
+
 func (a *App) snapshotFavoritesConfig() favoritesSnapshot {
-	if a.eng == nil || a.eng.Config == nil {
+	if a.eng == nil {
 		return favoritesSnapshot{}
 	}
-	return favoritesSnapshot{
-		Initialized: a.eng.Config.FavoritesInitialized,
-		Items:       slices.Clone(a.eng.Config.Favorites),
-	}
+	return a.eng.FavoritesSnapshot()
 }
 
 func (a *App) favoriteDisplayLabel(item favoriteItem) string {
-	return a.tr.FavoriteLabelForKindOnPlatform(item.Kind, item.Label, a.platformOS())
+	return a.favoriteDisplayLabelForHost(provider.LocalHostID, item)
+}
+
+func (a *App) favoriteDisplayLabelForHost(hostID provider.HostID, item favoriteItem) string {
+	return a.tr.FavoriteLabelForKindOnPlatform(item.Kind, item.Label, a.hostOS(hostID))
 }
 
 // favoritesForHost returns the sidebar locations for the selected host. Local
-// favorites are user-configurable; remote hosts expose a single read-only home
-// entry so local paths can never leak into a remote file view.
+// favorites are user-configurable; desktop Daemon/Sonar Connect hosts mirror the
+// remote device's materialized favorites read-only; other remote hosts (SSH, S3,
+// Android share, or older daemons) expose a single read-only home entry.
 func (a *App) favoritesForHost(hostID provider.HostID) ([]favoriteItem, bool) {
 	if hostID == provider.LocalHostID {
 		return a.favorites, a.favoritesLoading
+	}
+
+	if a.eng != nil && a.eng.Registry != nil {
+		if p, ok := a.eng.Registry.Get(hostID); ok {
+			if fp, ok := p.(provider.HostFavoritesProvider); ok {
+				if remoteFavs, known := fp.HostFavorites(); known {
+					return favoriteItemsFromProvider(remoteFavs, hostID, fp.HostOS()), false
+				}
+			}
+		}
 	}
 
 	home := cleanPathForHost(hostID, a.hostHomeDir(hostID))
@@ -353,6 +220,43 @@ func (a *App) favoritesForHost(hostID provider.HostID) ([]favoriteItem, bool) {
 	}}, false
 }
 
+// refreshRemoteHostMetadataAsync asynchronously refreshes OS, capabilities, and
+// sidebar favorites for a paired desktop daemon host without blocking the UI.
+func (a *App) refreshRemoteHostMetadataAsync(hostID provider.HostID) {
+	if hostID == "" || hostID == provider.LocalHostID || a.eng == nil || a.eng.Registry == nil {
+		return
+	}
+	p, ok := a.eng.Registry.Get(hostID)
+	if !ok {
+		return
+	}
+	dp, ok := p.(*remote.DaemonProvider)
+	if !ok || dp.Capabilities().AndroidShare {
+		return
+	}
+	a.hostMetaMu.Lock()
+	if a.hostMetaRefreshing == nil {
+		a.hostMetaRefreshing = make(map[provider.HostID]bool)
+	}
+	if a.hostMetaRefreshing[hostID] {
+		a.hostMetaMu.Unlock()
+		return
+	}
+	a.hostMetaRefreshing[hostID] = true
+	a.hostMetaMu.Unlock()
+
+	go func() {
+		defer func() {
+			a.hostMetaMu.Lock()
+			delete(a.hostMetaRefreshing, hostID)
+			a.hostMetaMu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = a.eng.RefreshHostCapabilities(ctx, hostID)
+	}()
+}
+
 func (a *App) isFavoritePath(dirPath string) bool {
 	for _, fav := range a.favorites {
 		if sameDirPath(fav.Path, dirPath) {
@@ -363,7 +267,11 @@ func (a *App) isFavoritePath(dirPath string) bool {
 }
 
 func (a *App) ensureFavoritesPersisted() {
-	if a.eng == nil || a.eng.Config == nil || a.eng.Config.FavoritesInitialized {
+	if a.eng == nil || a.eng.Config == nil {
+		return
+	}
+	snap := a.eng.FavoritesSnapshot()
+	if snap.Initialized {
 		return
 	}
 	base := a.favorites
@@ -374,8 +282,7 @@ func (a *App) ensureFavoritesPersisted() {
 	for _, item := range base {
 		persisted = append(persisted, favoriteConfigFromItem(item))
 	}
-	a.eng.Config.Favorites = persisted
-	a.eng.Config.FavoritesInitialized = true
+	a.eng.SetFavorites(true, persisted)
 }
 
 func (a *App) rebuildFavoritesFromConfig() {
@@ -410,8 +317,9 @@ func (a *App) addFavorite(dirPath string) bool {
 		cfgItem.Label = displayName
 	}
 
+	snap := a.eng.FavoritesSnapshot()
 	// Guard against duplicate entry already present in persisted config.
-	for _, existing := range a.eng.Config.Favorites {
+	for _, existing := range snap.Items {
 		if sameDirPath(existing.Path, clean) {
 			a.rebuildFavoritesFromConfig()
 			a.statusNote = a.tf("note.favorite_exists", displayName)
@@ -419,7 +327,8 @@ func (a *App) addFavorite(dirPath string) bool {
 		}
 	}
 
-	a.eng.Config.Favorites = append(a.eng.Config.Favorites, cfgItem)
+	next := append(snap.Items, cfgItem)
+	a.eng.SetFavorites(true, next)
 	a.rebuildFavoritesFromConfig()
 
 	lbl := a.tr.FavoriteLabelForKindOnPlatform(kind, displayName, a.platformOS())
@@ -444,9 +353,10 @@ func (a *App) removeFavorite(dirPath string) bool {
 	}
 
 	a.ensureFavoritesPersisted()
-	kept := make([]config.FavoriteConfig, 0, len(a.eng.Config.Favorites))
+	snap := a.eng.FavoritesSnapshot()
+	kept := make([]config.FavoriteConfig, 0, len(snap.Items))
 	removed := false
-	for _, existing := range a.eng.Config.Favorites {
+	for _, existing := range snap.Items {
 		if sameDirPath(existing.Path, clean) {
 			removed = true
 			continue
@@ -457,7 +367,7 @@ func (a *App) removeFavorite(dirPath string) bool {
 		return false
 	}
 
-	a.eng.Config.Favorites = kept
+	a.eng.SetFavorites(true, kept)
 	a.rebuildFavoritesFromConfig()
 	if removedLabel == "" {
 		removedLabel = favoriteDisplayFallback(clean, "")
@@ -488,8 +398,9 @@ func (a *App) moveFavorite(dirPath string, delta int) bool {
 	dstPath := a.favorites[targetVisible].Path
 
 	a.ensureFavoritesPersisted()
+	snap := a.eng.FavoritesSnapshot()
 	cfgSrc, cfgDst := -1, -1
-	for i, fc := range a.eng.Config.Favorites {
+	for i, fc := range snap.Items {
 		if cfgSrc < 0 && sameDirPath(fc.Path, srcPath) {
 			cfgSrc = i
 		}
@@ -501,7 +412,8 @@ func (a *App) moveFavorite(dirPath string, delta int) bool {
 		return false
 	}
 
-	a.eng.Config.Favorites[cfgSrc], a.eng.Config.Favorites[cfgDst] = a.eng.Config.Favorites[cfgDst], a.eng.Config.Favorites[cfgSrc]
+	snap.Items[cfgSrc], snap.Items[cfgDst] = snap.Items[cfgDst], snap.Items[cfgSrc]
+	a.eng.SetFavorites(true, snap.Items)
 	a.rebuildFavoritesFromConfig()
 	a.saveConfigAsync()
 	a.notifyPrefsChanged()
@@ -509,9 +421,8 @@ func (a *App) moveFavorite(dirPath string, delta int) bool {
 }
 
 func (a *App) resetDefaultFavorites() {
-	if a.eng != nil && a.eng.Config != nil {
-		a.eng.Config.Favorites = nil
-		a.eng.Config.FavoritesInitialized = false
+	if a.eng != nil {
+		a.eng.SetFavorites(false, nil)
 	}
 	a.rebuildFavoritesFromConfig()
 	a.statusNote = a.t("note.favorites_reset")

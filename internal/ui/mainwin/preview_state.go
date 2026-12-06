@@ -376,6 +376,9 @@ func (a *App) switchWorkspaceTab(idx int) {
 	t := a.curTab()
 	if t.HostID != previousHostID {
 		a.refreshCategoriesAsync()
+		if t.HostID != provider.LocalHostID {
+			a.refreshRemoteHostMetadataAsync(t.HostID)
+		}
 	}
 	a.ensureTabPreviewTree(t)
 	a.syncActiveDirWatches()
@@ -406,6 +409,9 @@ func (a *App) closeWorkspaceTab(idx int) {
 	}
 	if a.curTab().HostID != previousHostID {
 		a.refreshCategoriesAsync()
+		if a.curTab().HostID != provider.LocalHostID {
+			a.refreshRemoteHostMetadataAsync(a.curTab().HostID)
+		}
 	}
 	a.syncActiveDirWatches()
 	a.ensureVisiblePreviewWebViews(a.curTab())

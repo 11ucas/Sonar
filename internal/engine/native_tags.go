@@ -76,15 +76,24 @@ func (e *Engine) NativeTagIndexSupported(hostID provider.HostID) bool {
 	return ok && p.Capabilities().Indexed && p.Capabilities().NativeTags && e.NativeTagsSupported(hostID)
 }
 
-// RefreshHostCapabilities negotiates optional daemon features such as native tags.
+// RefreshHostCapabilities negotiates optional daemon features such as native tags,
+// remote OS, and remote sidebar favorites, persisting changes to the host cache.
 func (e *Engine) RefreshHostCapabilities(ctx context.Context, hostID provider.HostID) error {
 	p, ok := e.Registry.Get(hostID)
 	if !ok {
 		return nil
 	}
 	if dp, ok := p.(*remote.DaemonProvider); ok {
-		_, err := dp.Ping(ctx)
-		return err
+		before := dp.Config()
+		if _, err := dp.Ping(ctx); err != nil {
+			return err
+		}
+		after := dp.Config()
+		if !daemonMetadataEqual(before, after) {
+			_ = e.persistDaemonMetadata(ctx, hostID, after)
+			e.notifyHostChange(HostChangeUpdated, hostID)
+		}
+		return nil
 	}
 	return nil
 }

@@ -533,7 +533,7 @@ func (a *App) buildFavoriteContextMenu(m *ui.Menu, fav favoriteItem, hostID prov
 		a.openInNewTab(provider.Entry{
 			HostID: hostID,
 			Path:   fav.Path,
-			Name:   a.favoriteDisplayLabel(fav),
+			Name:   a.favoriteDisplayLabelForHost(hostID, fav),
 			IsDir:  true,
 		})
 	}

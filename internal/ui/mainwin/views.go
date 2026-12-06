@@ -3,11 +3,12 @@ package mainwin
 import (
 	"fmt"
 	"math"
-	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -61,12 +62,11 @@ func (a *App) viewSidebar(c *ui.Context) {
 				}
 
 				favorites, favoritesLoading := a.favoritesForHost(t.HostID)
-				cleanCurDir := cleanPathForHost(t.HostID, t.Dir)
 				for idx, fav := range favorites {
 					favIdx := idx
 					favItem := fav
-					active := t.CategoryID == "" && cleanCurDir == cleanPathForHost(t.HostID, favItem.Path)
-					row := a.sidebarRow(c.Key("sidebar:fav:"+string(t.HostID)+":"+favItem.Path), favItem.Icon, favoriteIconColorForKind(p, favItem.Kind), a.favoriteDisplayLabel(favItem), 0, false, active, ui.Color{})
+					active := t.CategoryID == "" && samePathForHost(t.HostID, t.Dir, favItem.Path)
+					row := a.sidebarRow(c.Key("sidebar:fav:"+string(t.HostID)+":"+favItem.Path), favItem.Icon, favoriteIconColorForKind(p, favItem.Kind), a.favoriteDisplayLabelForHost(t.HostID, favItem), 0, false, active, ui.Color{})
 					if _, over := ui.DragOver[DragPayload](row); over {
 						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 					}
@@ -1637,15 +1637,25 @@ type crumb struct {
 }
 
 func breadcrumbSegments(dir, home string) []crumb {
-	clean := filepath.Clean(dir)
+	if favorites.LooksLikeWindowsPath(dir) || favorites.LooksLikeWindowsPath(home) {
+		return windowsBreadcrumbSegments(dir, home)
+	}
+	clean := path.Clean(strings.ReplaceAll(dir, `\`, "/"))
+	cleanHome := ""
+	if home != "" {
+		cleanHome = path.Clean(strings.ReplaceAll(home, `\`, "/"))
+	}
 	var out []crumb
-	if home != "" && strings.HasPrefix(clean, home) {
-		out = append(out, crumb{label: "~", path: home})
-		rest := strings.TrimPrefix(clean[len(home):], string(os.PathSeparator))
-		cur := home
+	if cleanHome != "" && (clean == cleanHome || strings.HasPrefix(clean, cleanHome+"/")) {
+		out = append(out, crumb{label: "~", path: cleanHome})
+		rest := strings.TrimPrefix(clean[len(cleanHome):], "/")
+		cur := cleanHome
 		if rest != "" {
-			for _, part := range strings.Split(rest, string(os.PathSeparator)) {
-				cur = filepath.Join(cur, part)
+			for _, part := range strings.Split(rest, "/") {
+				if part == "" {
+					continue
+				}
+				cur = path.Join(cur, part)
 				out = append(out, crumb{label: part, path: cur})
 			}
 		}
@@ -1658,10 +1668,77 @@ func breadcrumbSegments(dir, home string) []crumb {
 		if part == "" {
 			continue
 		}
-		cur = filepath.Join(cur, part)
+		cur = path.Join(cur, part)
 		out = append(out, crumb{label: part, path: cur})
 	}
 	return out
+}
+
+func windowsBreadcrumbSegments(dir, home string) []crumb {
+	clean := favorites.CleanWindowsPath(dir)
+	cleanHome := ""
+	if home != "" {
+		cleanHome = favorites.CleanWindowsPath(home)
+	}
+	var out []crumb
+	if cleanHome != "" {
+		homePrefix := cleanHome
+		if !strings.HasSuffix(homePrefix, `\`) {
+			homePrefix += `\`
+		}
+		if strings.EqualFold(clean, cleanHome) {
+			return []crumb{{label: "~", path: cleanHome}}
+		}
+		if len(clean) >= len(homePrefix) && strings.EqualFold(clean[:len(homePrefix)], homePrefix) {
+			out = append(out, crumb{label: "~", path: cleanHome})
+			rest := clean[len(homePrefix):]
+			cur := cleanHome
+			for _, part := range strings.Split(rest, `\`) {
+				if part == "" {
+					continue
+				}
+				cur = joinWindowsPath(cur, part)
+				out = append(out, crumb{label: part, path: cur})
+			}
+			return out
+		}
+	}
+	if strings.HasPrefix(clean, `\\`) {
+		parts := strings.Split(strings.TrimPrefix(clean, `\\`), `\`)
+		if len(parts) >= 2 {
+			root := `\\` + parts[0] + `\` + parts[1]
+			out = append(out, crumb{label: root, path: root})
+			cur := root
+			for _, part := range parts[2:] {
+				if part == "" {
+					continue
+				}
+				cur = joinWindowsPath(cur, part)
+				out = append(out, crumb{label: part, path: cur})
+			}
+			return out
+		}
+	}
+	if len(clean) >= 2 && clean[1] == ':' {
+		root := clean[:2] + `\`
+		out = append(out, crumb{label: root, path: root})
+		rest := strings.TrimPrefix(clean[2:], `\`)
+		cur := root
+		if rest != "" {
+			for _, part := range strings.Split(rest, `\`) {
+				if part == "" {
+					continue
+				}
+				cur = joinWindowsPath(cur, part)
+				out = append(out, crumb{label: part, path: cur})
+			}
+		}
+		return out
+	}
+	if clean == "" {
+		return nil
+	}
+	return []crumb{{label: clean, path: clean}}
 }
 
 func categoryIcon(icon string) *ui.SVG {

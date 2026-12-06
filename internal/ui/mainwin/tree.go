@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/provider"
 )
 
@@ -35,13 +36,28 @@ type TreeRow struct {
 
 func cleanPathForHost(hostID provider.HostID, p string) string {
 	if hostID != provider.LocalHostID {
+		if favorites.LooksLikeWindowsPath(p) {
+			return favorites.CleanWindowsPath(p)
+		}
 		return path.Clean(p)
 	}
 	return filepath.Clean(p)
 }
 
+func samePathForHost(hostID provider.HostID, a, b string) bool {
+	ca := cleanPathForHost(hostID, a)
+	cb := cleanPathForHost(hostID, b)
+	if hostID != provider.LocalHostID && (favorites.LooksLikeWindowsPath(ca) || favorites.LooksLikeWindowsPath(cb)) {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
+}
+
 func dirPathForHost(hostID provider.HostID, p string) string {
 	if hostID != provider.LocalHostID {
+		if favorites.LooksLikeWindowsPath(p) {
+			return dirWindowsPath(p)
+		}
 		return path.Dir(p)
 	}
 	return filepath.Dir(p)
@@ -49,9 +65,65 @@ func dirPathForHost(hostID provider.HostID, p string) string {
 
 func joinPathForHost(hostID provider.HostID, dir, name string) string {
 	if hostID != provider.LocalHostID {
+		if favorites.LooksLikeWindowsPath(dir) {
+			return joinWindowsPath(dir, name)
+		}
 		return path.Join(dir, name)
 	}
 	return filepath.Join(dir, name)
+}
+
+func isAbsPathForHost(hostID provider.HostID, p string) bool {
+	if hostID == provider.LocalHostID {
+		return filepath.IsAbs(p)
+	}
+	if favorites.LooksLikeWindowsPath(p) {
+		return true
+	}
+	return path.IsAbs(p)
+}
+
+func dirWindowsPath(p string) string {
+	clean := favorites.CleanWindowsPath(p)
+	if clean == "" {
+		return ""
+	}
+	// Drive root (e.g. C:\)
+	if len(clean) == 3 && clean[1] == ':' && clean[2] == '\\' {
+		return clean
+	}
+	// UNC root (e.g. \\server\share)
+	if strings.HasPrefix(clean, `\\`) {
+		rest := strings.TrimPrefix(clean, `\\`)
+		parts := strings.Split(rest, `\`)
+		if len(parts) <= 2 {
+			return clean
+		}
+		return `\\` + strings.Join(parts[:len(parts)-1], `\`)
+	}
+	idx := strings.LastIndexByte(clean, '\\')
+	if idx < 0 {
+		return clean
+	}
+	if idx == 2 && clean[1] == ':' {
+		return clean[:3]
+	}
+	return clean[:idx]
+}
+
+func joinWindowsPath(dir, name string) string {
+	cleanDir := favorites.CleanWindowsPath(dir)
+	cleanName := strings.TrimLeft(strings.ReplaceAll(strings.TrimSpace(name), "/", `\`), `\`)
+	if cleanName == "" {
+		return cleanDir
+	}
+	if cleanDir == "" {
+		return favorites.CleanWindowsPath(cleanName)
+	}
+	if strings.HasSuffix(cleanDir, `\`) {
+		return favorites.CleanWindowsPath(cleanDir + cleanName)
+	}
+	return favorites.CleanWindowsPath(cleanDir + `\` + cleanName)
 }
 
 func hasGitMarker(entries []provider.Entry) bool {

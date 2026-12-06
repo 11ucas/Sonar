@@ -731,6 +731,7 @@ func runDaemon(args []string) {
 		log.Fatalf("failed to start sonar engine: %v", err)
 	}
 	defer eng.Close()
+	eng.SetReloadFavoritesFromDisk(true)
 
 	if *connectMode {
 		relayURL := resolveConnectRelayURL(*relay, cfg)
@@ -806,6 +807,9 @@ func runDaemon(args []string) {
 		LocalFS:     eng.Registry.Local(),
 		Store:       eng.Store,
 		Search:      eng.Search,
+		Favorites: func() ([]provider.Favorite, bool) {
+			return eng.ResolveLocalFavorites(eng.Registry.Local().HomeDir()), true
+		},
 	})
 	if err != nil {
 		log.Fatalf("failed to initialize daemon: %v", err)
