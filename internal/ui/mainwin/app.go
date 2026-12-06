@@ -254,7 +254,7 @@ type App struct {
 	// Quick-Jump fuzzy search modal state
 	quickOpen          bool
 	quickQuery         string
-	quickLastQ         string
+	quickResultsQ      string
 	quickHits          []search.Hit
 	quickSelected      int
 	quickList          ui.ListState
@@ -2340,12 +2340,16 @@ func (a *App) deliverQuickSearch(fn func()) {
 func (a *App) scheduleQuickSearch() {
 	a.stopQuickSearchTimer()
 	a.cancelInFlightQuickSearch()
+	q := a.quickQuery
+	a.quickPendingQ = q
+	if q == a.quickResultsQ {
+		return
+	}
 	delay := a.quickSearchDebounceDelay()
 	if delay <= 0 {
 		a.runQuickSearch()
 		return
 	}
-	q := a.quickQuery
 	sched := a.quickSearchSched
 	a.quickSearchTimer = time.AfterFunc(delay, func() {
 		a.deliverQuickSearch(func() {
@@ -2389,30 +2393,33 @@ func (a *App) moveQuickSelection(delta int) {
 func (a *App) runQuickSearch() {
 	a.stopQuickSearchTimer()
 	q := a.quickQuery
-	if q != a.quickLastQ {
+	if q != a.quickResultsQ {
 		a.quickSelected = 0
 		a.quickList.ScrollIntoView(0)
 	}
 	a.quickPendingQ = q
 	a.cancelInFlightQuickSearch()
-	a.quickLastQ = q
 	gen := a.quickSearchGen
 
-	// Instant O(K) (~microseconds) path when default empty/dirs top-K cache is hot.
-	if cached, ok := a.eng.Search.FastDefaultHits(q, 24); ok {
-		a.quickHits = cached
+	apply := func(hits []search.Hit) {
+		a.quickSearchCancel = nil
+		a.quickSearching = false
+		a.quickResultsQ = q
+		a.quickHits = hits
 		if a.quickSelected >= len(a.quickHits) {
 			a.quickSelected = max(0, len(a.quickHits)-1)
 		}
+	}
+
+	// Instant O(K) (~microseconds) path when default empty/dirs top-K cache is hot.
+	if cached, ok := a.eng.Search.FastDefaultHits(q, 24); ok {
+		apply(cached)
 		return
 	}
 
 	// Deterministic synchronous fallback in headless unit tests without an async hook.
 	if a.win == nil && a.quickSearchAsyncFn == nil {
-		a.quickHits = a.eng.Search.Search(context.Background(), q, 24)
-		if a.quickSelected >= len(a.quickHits) {
-			a.quickSelected = max(0, len(a.quickHits)-1)
-		}
+		apply(a.eng.Search.Search(context.Background(), q, 24))
 		return
 	}
 
@@ -2420,23 +2427,18 @@ func (a *App) runQuickSearch() {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.quickSearchCancel = cancel
 
-	apply := func(hits []search.Hit) {
+	finish := func(hits []search.Hit) {
 		cancel()
 		if a.quickSearchGen != gen || !a.quickOpen {
 			return
 		}
-		a.quickSearchCancel = nil
-		a.quickSearching = false
-		a.quickHits = hits
-		if a.quickSelected >= len(a.quickHits) {
-			a.quickSelected = max(0, len(a.quickHits)-1)
-		}
+		apply(hits)
 	}
 
 	if a.quickSearchAsyncFn != nil {
 		a.quickSearchAsyncFn(func() {
 			hits := a.eng.Search.Search(ctx, q, 24)
-			apply(hits)
+			finish(hits)
 		})
 		return
 	}
@@ -2448,7 +2450,7 @@ func (a *App) runQuickSearch() {
 		}
 		if a.win != nil {
 			a.win.Update(func() {
-				apply(hits)
+				finish(hits)
 			})
 		} else {
 			cancel()
