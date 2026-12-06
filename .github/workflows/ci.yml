@@ -116,9 +116,9 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358'
 
-      - name: Build AAR and APK and run Android unit tests
+      - name: Build AAR, APKs, and run Android unit tests
         working-directory: android
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
 
       - name: Allow the Android emulator to use KVM
         run: |
@@ -134,6 +134,9 @@ jobs:
           script: |
             adb logcat -c
             adb install android/app/build/outputs/apk/debug/app-debug.apk
+            adb install -t android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w io.github.sonarapp.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/sonar-instrumentation.log
+            grep -Eq 'OK \([0-9]+ tests?\)' /tmp/sonar-instrumentation.log || { adb logcat -d -b crash; exit 1; }
             adb shell am start -W -n io.github.sonarapp/.MainActivity
             adb shell pidof io.github.sonarapp || { adb logcat -d -b crash; exit 1; }
             adb shell uiautomator dump /sdcard/sonar-window.xml

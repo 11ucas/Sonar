@@ -14,6 +14,7 @@ android {
         applicationId = "io.github.sonarapp"
         minSdk = 33
         targetSdk = 36
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = providers.environmentVariable("SONAR_ANDROID_VERSION_CODE").orNull?.toInt() ?: 1
         versionName = providers.environmentVariable("SONAR_ANDROID_VERSION").orNull ?: "0.3.0-dev"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
@@ -64,4 +65,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
