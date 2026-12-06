@@ -15,11 +15,13 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/store"
@@ -37,6 +39,8 @@ type PairResponse struct {
 	HostID           string                 `json:"hostId"`
 	Name             string                 `json:"name"`
 	HomeDir          string                 `json:"homeDir"`
+	OS               string                 `json:"os,omitempty"`
+	Favorites        *[]provider.Favorite   `json:"favorites,omitempty"`
 	Fingerprint      string                 `json:"fingerprint"`
 	RelayClientToken string                 `json:"relayClientToken,omitempty"`
 	Capabilities     *provider.Capabilities `json:"capabilities,omitempty"`
@@ -64,6 +68,8 @@ type InfoResponse struct {
 	HostID       string                `json:"hostId"`
 	Name         string                `json:"name"`
 	HomeDir      string                `json:"homeDir"`
+	OS           string                `json:"os,omitempty"`
+	Favorites    *[]provider.Favorite  `json:"favorites,omitempty"`
 	Fingerprint  string                `json:"fingerprint"`
 	IndexedCount int                   `json:"indexedCount"`
 	Capabilities provider.Capabilities `json:"capabilities"`
@@ -80,12 +86,14 @@ type pathOpReq struct {
 
 // Server is the headless mTLS Sonar remote host daemon.
 type Server struct {
-	identity *Identity
-	trust    *PeerTrustStore
-	localFS  provider.FileProvider
-	store    *store.Store
-	search   *search.Engine
-	name     string
+	identity    *Identity
+	trust       *PeerTrustStore
+	localFS     provider.FileProvider
+	store       *store.Store
+	search      *search.Engine
+	name        string
+	hostOS      string
+	favoritesFn func() ([]provider.Favorite, bool)
 
 	mu        sync.Mutex
 	pairMu    sync.Mutex
@@ -100,10 +108,14 @@ type Server struct {
 type Options struct {
 	IdentityDir string
 	DisplayName string
+	OS          string // Optional OS override (defaults to runtime.GOOS for non-Android hosts).
 	LocalFS     provider.FileProvider
 	Store       *store.Store
 	Search      *search.Engine
 	PairHook    PairHook
+	// Favorites optionally resolves the host's live sidebar favorites.
+	// Return ok=false to omit favorites (e.g., Android share or restricted hosts).
+	Favorites func() ([]provider.Favorite, bool)
 }
 
 func NewServer(opts Options) (*Server, error) {
@@ -125,14 +137,20 @@ func NewServer(opts Options) (*Server, error) {
 	if opts.IdentityDir != "" {
 		trustPath = opts.IdentityDir + "/trusted_peers.json"
 	}
+	hostOS := strings.TrimSpace(opts.OS)
+	if hostOS == "" && !opts.LocalFS.Capabilities().AndroidShare {
+		hostOS = runtime.GOOS
+	}
 	return &Server{
-		identity: id,
-		trust:    NewPeerTrustStore(trustPath),
-		localFS:  opts.LocalFS,
-		store:    opts.Store,
-		search:   opts.Search,
-		name:     name,
-		pairHook: opts.PairHook,
+		identity:    id,
+		trust:       NewPeerTrustStore(trustPath),
+		localFS:     opts.LocalFS,
+		store:       opts.Store,
+		search:      opts.Search,
+		name:        name,
+		hostOS:      hostOS,
+		favoritesFn: opts.Favorites,
+		pairHook:    opts.PairHook,
 	}, nil
 }
 
@@ -332,11 +350,14 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	capabilities := s.localFS.Capabilities()
+	hostOS, favs := s.hostOSAndFavorites()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(PairResponse{
 		HostID:           s.identity.ShortID,
 		Name:             s.name,
 		HomeDir:          s.localFS.HomeDir(),
+		OS:               hostOS,
+		Favorites:        favs,
 		Fingerprint:      s.identity.Fingerprint,
 		RelayClientToken: pairResult.RelayClientToken,
 		Capabilities:     &capabilities,
@@ -344,15 +365,33 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
+	hostOS, favs := s.hostOSAndFavorites()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(InfoResponse{
 		HostID:       s.identity.ShortID,
 		Name:         s.name,
 		HomeDir:      s.localFS.HomeDir(),
+		OS:           hostOS,
+		Favorites:    favs,
 		Fingerprint:  s.identity.Fingerprint,
 		IndexedCount: s.store.TotalFiles(r.Context(), string(provider.LocalHostID)),
 		Capabilities: s.localFS.Capabilities(),
 	})
+}
+
+func (s *Server) hostOSAndFavorites() (string, *[]provider.Favorite) {
+	if s.localFS.Capabilities().AndroidShare {
+		return "", nil
+	}
+	if s.favoritesFn != nil {
+		items, ok := s.favoritesFn()
+		if !ok {
+			return s.hostOS, nil
+		}
+		return s.hostOS, favorites.WrapOptional(items)
+	}
+	items := favorites.Resolve(s.localFS.HomeDir(), favorites.Snapshot{})
+	return s.hostOS, favorites.WrapOptional(items)
 }
 
 func (s *Server) handleListDir(w http.ResponseWriter, r *http.Request) {

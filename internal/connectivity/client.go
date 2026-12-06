@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/11ucas/sonar/internal/daemon"
+	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/provider"
 )
 
@@ -34,6 +35,8 @@ type PairResult struct {
 	HostID       string
 	Name         string
 	HomeDir      string
+	OS           string
+	Favorites    *[]provider.Favorite
 	Fingerprint  string
 	RelayURL     string
 	RoomID       string
@@ -126,6 +129,8 @@ func PairWithInvite(ctx context.Context, inviteURL, clientName string, localID *
 		HostID:       pr.HostID,
 		Name:         pr.Name,
 		HomeDir:      pr.HomeDir,
+		OS:           pr.OS,
+		Favorites:    favorites.CloneOptional(pr.Favorites),
 		Fingerprint:  invite.Fingerprint,
 		RelayURL:     invite.RelayURL,
 		RoomID:       invite.RoomID,

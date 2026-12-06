@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/11ucas/sonar/internal/ai"
@@ -15,6 +16,7 @@ import (
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/icloud"
@@ -177,7 +179,7 @@ func (t *Tab) Title() string {
 	if isS3Host(t.HostID) {
 		return s3prov.DisplayPath(t.Dir)
 	}
-	base := filepath.Base(t.Dir)
+	base := favorites.DisplayFallbackForOS(t.Dir, "", "")
 	if base == "" || base == "." {
 		return t.Dir
 	}
@@ -211,11 +213,13 @@ type App struct {
 	persistCfg           bool
 
 	// Navigation & Tabs
-	tabs      []*Tab
-	activeTab int
-	homeDir   string
-	favorites []favoriteItem
-	cats      []store.Category
+	tabs               []*Tab
+	activeTab          int
+	homeDir            string
+	favorites          []favoriteItem
+	cats               []store.Category
+	hostMetaMu         sync.Mutex
+	hostMetaRefreshing map[provider.HostID]bool
 
 	// Finder-native tag sidebar cache (host-isolated, index-backed only).
 	nativeTags        []store.NativeTagSummary
@@ -1091,6 +1095,9 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		})
 	}
 	a.updateWindowTitle()
+	if cur := a.curTab(); cur != nil && cur.HostID != provider.LocalHostID {
+		a.refreshRemoteHostMetadataAsync(cur.HostID)
+	}
 	if a.deferredInit {
 		a.deferredInit = false
 		a.startDeferredInit()
@@ -1374,6 +1381,9 @@ func (a *App) refreshTabPreserveSelection(t *Tab) {
 	if t == nil {
 		return
 	}
+	if t.HostID != provider.LocalHostID {
+		a.refreshRemoteHostMetadataAsync(t.HostID)
+	}
 	if isS3Host(t.HostID) && t.CategoryID == "" && (a.win != nil || a.dirLoadAsyncFn != nil) {
 		a.loadDirAsync(t, t.HostID, t.Dir, "")
 		return
@@ -1432,15 +1442,25 @@ func (a *App) compactDisplayPath(hostID provider.HostID, fullPath string) string
 	home := a.hostHomeDir(hostID)
 	if home != "" {
 		cleanHome := cleanPathForHost(hostID, home)
-		if clean == cleanHome {
+		if samePathForHost(hostID, clean, cleanHome) {
 			return "~"
 		}
-		sep := "/"
-		if hostID == provider.LocalHostID {
-			sep = string(os.PathSeparator)
-		}
-		if strings.HasPrefix(clean, cleanHome+sep) {
-			return "~" + clean[len(cleanHome):]
+		if hostID != provider.LocalHostID && favorites.LooksLikeWindowsPath(cleanHome) {
+			prefix := cleanHome
+			if !strings.HasSuffix(prefix, `\`) {
+				prefix += `\`
+			}
+			if len(clean) >= len(prefix) && strings.EqualFold(clean[:len(prefix)], prefix) {
+				return "~" + `\` + clean[len(prefix):]
+			}
+		} else {
+			sep := "/"
+			if hostID == provider.LocalHostID {
+				sep = string(os.PathSeparator)
+			}
+			if strings.HasPrefix(clean, cleanHome+sep) {
+				return "~" + clean[len(cleanHome):]
+			}
 		}
 	}
 	return clean
@@ -2115,6 +2135,9 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.PathErr = ""
 	if previousHostID != hostID && t == a.curTab() {
 		a.refreshCategoriesAsync()
+		if hostID != provider.LocalHostID {
+			a.refreshRemoteHostMetadataAsync(hostID)
+		}
 	}
 	if a.win != nil || a.dirLoadAsyncFn != nil {
 		a.loadDirAsync(t, hostID, t.Dir, selectFile)
@@ -2194,11 +2217,32 @@ func (a *App) startPathEdit(t *Tab) {
 	if isS3Host(t.HostID) {
 		disp = s3prov.DisplayPath(t.Dir)
 	}
+	hostHome := a.hostHomeDir(t.HostID)
 	if disp == "" {
-		disp = a.homeDir
+		disp = hostHome
 	}
-	if !isS3Host(t.HostID) && a.homeDir != "" && (disp == a.homeDir || strings.HasPrefix(disp, a.homeDir+string(os.PathSeparator))) {
-		disp = "~" + disp[len(a.homeDir):]
+	if !isS3Host(t.HostID) && hostHome != "" {
+		cleanDisp := cleanPathForHost(t.HostID, disp)
+		cleanHome := cleanPathForHost(t.HostID, hostHome)
+		if samePathForHost(t.HostID, cleanDisp, cleanHome) {
+			disp = "~"
+		} else if t.HostID != provider.LocalHostID && favorites.LooksLikeWindowsPath(cleanHome) {
+			prefix := cleanHome
+			if !strings.HasSuffix(prefix, `\`) {
+				prefix += `\`
+			}
+			if len(cleanDisp) >= len(prefix) && strings.EqualFold(cleanDisp[:len(prefix)], prefix) {
+				disp = `~\` + cleanDisp[len(prefix):]
+			}
+		} else {
+			sep := "/"
+			if t.HostID == provider.LocalHostID {
+				sep = string(os.PathSeparator)
+			}
+			if strings.HasPrefix(cleanDisp, cleanHome+sep) {
+				disp = "~" + cleanDisp[len(cleanHome):]
+			}
+		}
 	}
 	t.PathInput = disp
 	t.PathErr = ""
@@ -2230,16 +2274,17 @@ func (a *App) submitPathInput(t *Tab) {
 		return
 	}
 	resolved := raw
+	hostHome := a.hostHomeDir(t.HostID)
 	if resolved == "~" {
-		if a.homeDir != "" {
-			resolved = a.homeDir
+		if hostHome != "" {
+			resolved = hostHome
 		}
-	} else if strings.HasPrefix(resolved, "~/") && a.homeDir != "" {
-		resolved = filepath.Join(a.homeDir, resolved[2:])
-	} else if !filepath.IsAbs(resolved) && t.Dir != "" {
-		resolved = filepath.Join(t.Dir, resolved)
+	} else if (strings.HasPrefix(resolved, "~/") || strings.HasPrefix(resolved, `~\`)) && hostHome != "" {
+		resolved = joinPathForHost(t.HostID, hostHome, resolved[2:])
+	} else if !isAbsPathForHost(t.HostID, resolved) && t.Dir != "" {
+		resolved = joinPathForHost(t.HostID, t.Dir, resolved)
 	}
-	resolved = filepath.Clean(resolved)
+	resolved = cleanPathForHost(t.HostID, resolved)
 
 	p, ok := a.eng.Registry.Get(t.HostID)
 	if !ok {
@@ -2258,7 +2303,7 @@ func (a *App) submitPathInput(t *Tab) {
 	if ent.IsDir {
 		a.navigateTo(t, t.HostID, resolved, "")
 	} else {
-		a.navigateTo(t, t.HostID, filepath.Dir(resolved), resolved)
+		a.navigateTo(t, t.HostID, dirPathForHost(t.HostID, resolved), resolved)
 	}
 }
 

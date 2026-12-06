@@ -40,6 +40,13 @@ type NativeTag struct {
 	Color uint8  `json:"color"`
 }
 
+// Favorite describes a sidebar favorite location exposed by a host.
+type Favorite struct {
+	Kind  string `json:"kind"`
+	Label string `json:"label,omitempty"`
+	Path  string `json:"path"`
+}
+
 // CloudState describes the local materialization state of an iCloud Drive file.
 type CloudState uint8
 
@@ -156,6 +163,13 @@ type SearchProvider interface {
 	DisplayName() string
 	Online() bool
 	RemoteSearch(ctx context.Context, query string, limit int) ([]RemoteSearchHit, error)
+}
+
+// HostFavoritesProvider is optionally implemented by providers that expose
+// the target host's operating system and materialized sidebar favorites.
+type HostFavoritesProvider interface {
+	HostOS() string
+	HostFavorites() ([]Favorite, bool)
 }
 
 // HostInfo describes a registered host for UI display.

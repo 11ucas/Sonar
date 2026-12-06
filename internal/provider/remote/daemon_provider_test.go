@@ -66,4 +66,73 @@ func TestLegacyDaemonWithoutNativeTagCapabilityDowngradesCleanly(t *testing.T) {
 	if err := p.WriteNativeTags(context.Background(), "/tmp/file.txt", nil); err == nil {
 		t.Fatal("expected native tag write to fail against legacy daemon")
 	}
+	if favs, known := p.HostFavorites(); known || len(favs) != 0 {
+		t.Fatalf("legacy daemon must report unknown favorites, got known=%v favs=%+v", known, favs)
+	}
+}
+
+func TestDaemonFavoritesSyncEmptyOfflineAndAndroidShare(t *testing.T) {
+	var body string
+	fail := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail {
+			http.Error(w, "offline", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, body)
+	}))
+	defer server.Close()
+
+	p := &DaemonProvider{
+		cfg:    DaemonConfig{HostID: "remote-mac", Endpoint: server.URL},
+		client: server.Client(),
+	}
+
+	// 1. Populated macOS favorites
+	body = `{"hostId":"remote-mac","name":"MacBook","homeDir":"/Users/alice","os":"darwin","favorites":[{"kind":"home","label":"Home","path":"/Users/alice"},{"kind":"documents","label":"Documents","path":"/Users/alice/Documents"},{"kind":"custom","label":"Work","path":"/Users/alice/Work"}],"capabilities":{"readable":true,"writable":true,"indexed":true,"aiSearch":true}}`
+	if _, err := p.Ping(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p.HostOS() != "darwin" {
+		t.Fatalf("HostOS() = %q, want darwin", p.HostOS())
+	}
+	favs, known := p.HostFavorites()
+	if !known || len(favs) != 3 || favs[2].Label != "Work" {
+		t.Fatalf("unexpected favorites: known=%v favs=%+v", known, favs)
+	}
+
+	// 2. Offline Ping must retain cached OS and favorites.
+	fail = true
+	if _, err := p.Ping(context.Background()); err == nil {
+		t.Fatal("expected Ping error when server returns 503")
+	}
+	if p.HostOS() != "darwin" {
+		t.Fatalf("offline Ping cleared HostOS: %q", p.HostOS())
+	}
+	if cached, ok := p.HostFavorites(); !ok || len(cached) != 3 {
+		t.Fatalf("offline Ping cleared cached favorites: ok=%v favs=%+v", ok, cached)
+	}
+
+	// 3. Explicit empty favorites list [] keeps known=true.
+	fail = false
+	body = `{"hostId":"remote-mac","name":"MacBook","homeDir":"/Users/alice","os":"darwin","favorites":[],"capabilities":{"readable":true,"writable":true,"indexed":true,"aiSearch":true}}`
+	if _, err := p.Ping(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if emptyFavs, ok := p.HostFavorites(); !ok || len(emptyFavs) != 0 {
+		t.Fatalf("expected known empty favorites, got ok=%v favs=%+v", ok, emptyFavs)
+	}
+
+	// 4. Android share clears desktop favorites and reports known=false.
+	body = `{"hostId":"remote-mac","name":"Pixel","homeDir":"/","capabilities":{"readable":true,"writable":true,"androidShare":true}}`
+	if _, err := p.Ping(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p.HostOS() != "" {
+		t.Fatalf("AndroidShare HostOS = %q, want empty", p.HostOS())
+	}
+	if androidFavs, ok := p.HostFavorites(); ok || len(androidFavs) != 0 {
+		t.Fatalf("AndroidShare must not expose favorites, got ok=%v favs=%+v", ok, androidFavs)
+	}
 }
