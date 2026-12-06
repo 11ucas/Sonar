@@ -132,8 +132,9 @@ jobs:
           api-level: 33
           arch: x86_64
           script: |
+            adb logcat -c
             adb install android/app/build/outputs/apk/debug/app-debug.apk
             adb shell am start -W -n io.github.sonarapp/.MainActivity
-            adb shell pidof io.github.sonarapp
+            adb shell pidof io.github.sonarapp || { adb logcat -d -b crash; exit 1; }
             adb shell uiautomator dump /sdcard/sonar-window.xml
-            adb shell grep -q '授权目录' /sdcard/sonar-window.xml
+            adb shell grep -q '授权目录' /sdcard/sonar-window.xml || { adb logcat -d -b crash; exit 1; }
