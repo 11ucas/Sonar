@@ -60,6 +60,31 @@ jobs:
       - name: Verify Wrangler bundle
         run: npm run deploy:dry-run
 
+  website:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Install website dependencies
+        run: npm ci
+
+      - name: Typecheck website
+        run: npm run typecheck
+
+      - name: Build website
+        env:
+          VITE_BASE_PATH: /Sonar/
+        run: npm run build
+
   macos-native-tags:
     runs-on: macos-latest
     steps:
