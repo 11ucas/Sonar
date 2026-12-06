@@ -102,6 +102,36 @@ func TestDirectorySearchToolbarAndScope(t *testing.T) {
 	}
 }
 
+func TestDirectorySearchKeepsEdgeInset(t *testing.T) {
+	app, root, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+	app.setPreviewOpen(false)
+	app.setSidebarOpen(false)
+	tab := app.curTab()
+	app.navigateTo(tab, provider.LocalHostID, root, "")
+
+	const winW, winH = 900, 600
+	tt := ui.NewTester(app.View, winW, winH)
+	tt.Frame()
+	if err := tt.Click(app.tf("pane.find_directory_tip", app.ShortcutDisplay(shortcut.ActionFind))); err != nil {
+		t.Fatal(err)
+	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, app.t("pane.find_directory"))
+	if !ok {
+		t.Fatal("directory search field missing")
+	}
+	// The field sits inside the row's 1 DIP border and 10 DIP horizontal padding.
+	const padX, border = float32(10), float32(1)
+	gotRight := field.Bounds.X + field.Bounds.W + padX + border
+	wantRight := float32(winW) - filePaneEdgeInset
+	if gotRight < wantRight-1 || gotRight > wantRight+1 {
+		t.Fatalf("search box right edge %.1f, want %.1f (pane edge minus %v DIP)", gotRight, wantRight, filePaneEdgeInset)
+	}
+	if field.Bounds.X < filePaneEdgeInset {
+		t.Fatalf("search field starts at %.1f, inside the %v DIP left inset", field.Bounds.X, filePaneEdgeInset)
+	}
+}
+
 func TestFindRoutesToFocusedSplitPreview(t *testing.T) {
 	app, root, cleanup := newTestAppForPreview(t)
 	defer cleanup()
