@@ -233,11 +233,13 @@ func TestS3DownloadPublishesOnlyCompleteFiles(t *testing.T) {
 }
 
 func TestUsesS3(t *testing.T) {
-	app := &App{tabs: []*Tab{{HostID: provider.LocalHostID}, {}}}
+	tab1 := &Tab{ID: 1, HostID: provider.LocalHostID}
+	tab2 := &Tab{ID: 2}
+	app := &App{dirRoot: &DirSplitNode{ID: 1, Pane: &DirPane{ID: 1, Tabs: []*Tab{tab1, tab2}}}}
 	if app.UsesS3() {
 		t.Fatal("local tabs reported as S3")
 	}
-	app.tabs[1].HostID = "s3-bucket"
+	tab2.HostID = "s3-bucket"
 	if !app.UsesS3() {
 		t.Fatal("expected an S3 tab to mark the window")
 	}

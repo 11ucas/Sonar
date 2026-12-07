@@ -1,0 +1,1112 @@
+package mainwin
+
+import (
+	"time"
+
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/store"
+	"github.com/egoist/mygo/ui"
+)
+
+const (
+	maxDirPanes                  = 4
+	dirEdgeDropThreshold         = 0.22
+	dirFolderDragSplitHoverDelay = 300 * time.Millisecond
+	dirTabMinWidth       float32 = 96
+	dirTabMaxWidth       float32 = 180
+	dirTabScrollStep     float32 = 160
+	dirTabFadeWidth      float32 = 24
+	dirSplitMinWidth     float32 = 220
+	dirSplitMinHeight    float32 = 160
+)
+
+// DirTabDragPayload carries a workspace/pane directory tab being dragged for reorder,
+// cross-pane move, or split creation.
+type DirTabDragPayload struct {
+	PaneID uint64
+	TabID  uint64
+}
+
+// SidebarDragKind identifies which kind of sidebar entry is being dragged.
+type SidebarDragKind int
+
+const (
+	SidebarDragFavorite SidebarDragKind = iota
+	SidebarDragICloud
+	SidebarDragNativeTag
+)
+
+// SidebarDragPayload carries a sidebar entry dragged onto a directory pane.
+type SidebarDragPayload struct {
+	Kind     SidebarDragKind
+	HostID   provider.HostID
+	Path     string
+	Name     string
+	TagKey   string
+	TagName  string
+	TagColor uint8
+	TagMixed bool
+}
+
+// dirFolderHoverState tracks edge-hover timing when dragging a single folder
+// over a directory pane's edge split zones so quick drags still perform file moves.
+type dirFolderHoverState struct {
+	PaneID uint64
+	Zone   PreviewDropZone
+	Since  time.Time
+	Ready  bool
+	Path   string
+}
+
+// DirPane is a leaf pane in the directory split tree holding one or more directory Tabs.
+type DirPane struct {
+	ID             uint64
+	Tabs           []*Tab
+	ActiveIdx      int
+	focusRegion    ui.Handle
+	tabScroll      ui.ScrollState
+	scrollReqTabID uint64
+}
+
+func (p *DirPane) activeTab() *Tab {
+	if p == nil || len(p.Tabs) == 0 {
+		return nil
+	}
+	if p.ActiveIdx < 0 {
+		p.ActiveIdx = 0
+	}
+	if p.ActiveIdx >= len(p.Tabs) {
+		p.ActiveIdx = len(p.Tabs) - 1
+	}
+	return p.Tabs[p.ActiveIdx]
+}
+
+func (p *DirPane) findTabByID(id uint64) (int, *Tab) {
+	if p == nil || id == 0 {
+		return -1, nil
+	}
+	for i, t := range p.Tabs {
+		if t != nil && t.ID == id {
+			return i, t
+		}
+	}
+	return -1, nil
+}
+
+func (p *DirPane) indexOfTab(target *Tab) int {
+	if p == nil || target == nil {
+		return -1
+	}
+	for i, t := range p.Tabs {
+		if t == target {
+			return i
+		}
+	}
+	return -1
+}
+
+// DirSplitNode is a recursive binary split tree node for directory panes.
+type DirSplitNode struct {
+	ID     uint64
+	Axis   SplitAxis
+	Ratio  float32 // 0..100 percentage allocated to First
+	First  *DirSplitNode
+	Second *DirSplitNode
+	Pane   *DirPane // non-nil => leaf
+}
+
+func (n *DirSplitNode) isLeaf() bool {
+	return n != nil && n.Pane != nil
+}
+
+func (n *DirSplitNode) leafCount() int {
+	if n == nil {
+		return 0
+	}
+	if n.isLeaf() {
+		return 1
+	}
+	return n.First.leafCount() + n.Second.leafCount()
+}
+
+func (n *DirSplitNode) findPane(id uint64) *DirPane {
+	if n == nil || id == 0 {
+		return nil
+	}
+	if n.isLeaf() {
+		if n.Pane.ID == id {
+			return n.Pane
+		}
+		return nil
+	}
+	if p := n.First.findPane(id); p != nil {
+		return p
+	}
+	return n.Second.findPane(id)
+}
+
+func (n *DirSplitNode) firstLeaf() *DirPane {
+	if n == nil {
+		return nil
+	}
+	if n.isLeaf() {
+		return n.Pane
+	}
+	if p := n.First.firstLeaf(); p != nil {
+		return p
+	}
+	return n.Second.firstLeaf()
+}
+
+func (n *DirSplitNode) findTabByID(tabID uint64) (*DirPane, int, *Tab) {
+	if n == nil || tabID == 0 {
+		return nil, -1, nil
+	}
+	if n.isLeaf() {
+		if idx, t := n.Pane.findTabByID(tabID); t != nil {
+			return n.Pane, idx, t
+		}
+		return nil, -1, nil
+	}
+	if p, idx, t := n.First.findTabByID(tabID); t != nil {
+		return p, idx, t
+	}
+	return n.Second.findTabByID(tabID)
+}
+
+func (n *DirSplitNode) findTabPtr(target *Tab) (*DirPane, int) {
+	if n == nil || target == nil {
+		return nil, -1
+	}
+	if n.isLeaf() {
+		if idx := n.Pane.indexOfTab(target); idx >= 0 {
+			return n.Pane, idx
+		}
+		return nil, -1
+	}
+	if p, idx := n.First.findTabPtr(target); p != nil {
+		return p, idx
+	}
+	return n.Second.findTabPtr(target)
+}
+
+func (n *DirSplitNode) hasAxis(axis SplitAxis) bool {
+	if n == nil || n.isLeaf() {
+		return false
+	}
+	return n.Axis == axis || n.First.hasAxis(axis) || n.Second.hasAxis(axis)
+}
+
+func (n *DirSplitNode) walkPanes(fn func(*DirPane)) {
+	if n == nil {
+		return
+	}
+	if n.isLeaf() {
+		fn(n.Pane)
+		return
+	}
+	n.First.walkPanes(fn)
+	n.Second.walkPanes(fn)
+}
+
+func (n *DirSplitNode) walkTabs(fn func(*DirPane, *Tab)) {
+	n.walkPanes(func(dp *DirPane) {
+		for _, t := range dp.Tabs {
+			if t != nil {
+				fn(dp, t)
+			}
+		}
+	})
+}
+
+func (n *DirSplitNode) allTabs() []*Tab {
+	var out []*Tab
+	n.walkTabs(func(_ *DirPane, t *Tab) {
+		out = append(out, t)
+	})
+	return out
+}
+
+func (n *DirSplitNode) neighborPane(excludeID uint64) *DirPane {
+	if n == nil {
+		return nil
+	}
+	var panes []*DirPane
+	n.walkPanes(func(dp *DirPane) {
+		panes = append(panes, dp)
+	})
+	for i, dp := range panes {
+		if dp.ID == excludeID {
+			if i+1 < len(panes) {
+				return panes[i+1]
+			}
+			if i > 0 {
+				return panes[i-1]
+			}
+		}
+	}
+	for _, dp := range panes {
+		if dp.ID != excludeID {
+			return dp
+		}
+	}
+	return nil
+}
+
+func (a *App) allocDirID() uint64 {
+	a.nextDirID++
+	return a.nextDirID
+}
+
+func (a *App) ensureDirTree() {
+	if a.dirRoot != nil {
+		if a.dirRoot.findPane(a.activeDirPaneID) == nil {
+			if first := a.dirRoot.firstLeaf(); first != nil {
+				a.activeDirPaneID = first.ID
+			}
+		}
+		return
+	}
+	first := a.newWorkspaceTab(a.initialHostID, a.initialDir)
+	pane := &DirPane{
+		ID:        a.allocDirID(),
+		Tabs:      []*Tab{first},
+		ActiveIdx: 0,
+	}
+	a.dirRoot = &DirSplitNode{
+		ID:   a.allocDirID(),
+		Pane: pane,
+	}
+	a.activeDirPaneID = pane.ID
+}
+
+func (a *App) activeDirPane() *DirPane {
+	a.ensureDirTree()
+	if p := a.dirRoot.findPane(a.activeDirPaneID); p != nil {
+		return p
+	}
+	p := a.dirRoot.firstLeaf()
+	if p != nil {
+		a.activeDirPaneID = p.ID
+	}
+	return p
+}
+
+func (a *App) dirPaneCount() int {
+	if a.dirRoot == nil {
+		return 0
+	}
+	return a.dirRoot.leafCount()
+}
+
+func (a *App) allTabs() []*Tab {
+	if a.dirRoot == nil {
+		return nil
+	}
+	return a.dirRoot.allTabs()
+}
+
+func (a *App) visibleDirTabs() []*Tab {
+	if a.dirRoot == nil {
+		return nil
+	}
+	var out []*Tab
+	a.dirRoot.walkPanes(func(dp *DirPane) {
+		if act := dp.activeTab(); act != nil {
+			out = append(out, act)
+		}
+	})
+	return out
+}
+
+func (a *App) totalTabCount() int {
+	count := 0
+	if a.dirRoot != nil {
+		a.dirRoot.walkPanes(func(dp *DirPane) {
+			count += len(dp.Tabs)
+		})
+	}
+	return count
+}
+
+func (a *App) newWorkspaceTab(hostID provider.HostID, dir string) *Tab {
+	sortField := SortName
+	sortDesc := false
+	autoPreview := true
+	if a.dirRoot != nil {
+		if cur := a.curTab(); cur != nil {
+			sortField = cur.SortField
+			sortDesc = cur.SortDesc
+			autoPreview = cur.AutoPreview
+		}
+	}
+	t := &Tab{
+		ID:           a.allocDirID(),
+		HostID:       hostID,
+		Dir:          dir,
+		SelectedIdx:  -1,
+		AnchorIdx:    -1,
+		SortField:    sortField,
+		SortDesc:     sortDesc,
+		PreviewWidth: defaultPreviewWidth,
+		ShowPreview:  false,
+		AutoPreview:  autoPreview,
+	}
+	a.ensureTabPreviewTree(t)
+	return t
+}
+
+func (a *App) setActiveDirPane(paneID uint64) {
+	if paneID == 0 || a.dirRoot == nil {
+		return
+	}
+	target := a.dirRoot.findPane(paneID)
+	if target == nil {
+		return
+	}
+	if a.activeDirPaneID == paneID {
+		return
+	}
+	var previousHostID provider.HostID
+	if prev := a.curTab(); prev != nil {
+		previousHostID = prev.HostID
+	}
+	a.activeDirPaneID = paneID
+	cur := a.curTab()
+	if cur != nil {
+		a.showPreview = cur.ShowPreview
+		if cur.HostID != previousHostID && cur.HostID != provider.LocalHostID {
+			a.refreshRemoteHostMetadataAsync(cur.HostID)
+		}
+	}
+	a.updateWindowTitle()
+	a.ensureVisiblePreviewWebViews()
+}
+
+func (a *App) focusPaneForTab(t *Tab) {
+	if t == nil || a.dirRoot == nil {
+		return
+	}
+	if pane, _ := a.dirRoot.findTabPtr(t); pane != nil {
+		a.setActiveDirPane(pane.ID)
+	}
+}
+
+func (a *App) paneIDForTab(t *Tab) uint64 {
+	if t != nil && a.dirRoot != nil {
+		if pane, _ := a.dirRoot.findTabPtr(t); pane != nil {
+			return pane.ID
+		}
+	}
+	return a.activeDirPaneID
+}
+
+func (a *App) switchDirTab(paneID uint64, idx int) {
+	a.ensureDirTree()
+	pane := a.dirRoot.findPane(paneID)
+	if pane == nil {
+		pane = a.activeDirPane()
+	}
+	if pane == nil || idx < 0 || idx >= len(pane.Tabs) {
+		return
+	}
+	var previousHostID provider.HostID
+	if cur := a.curTab(); cur != nil {
+		previousHostID = cur.HostID
+	}
+	changedTab := pane.ActiveIdx != idx
+	changedPane := a.activeDirPaneID != pane.ID
+	if changedTab {
+		if prev := pane.activeTab(); prev != nil {
+			prev.stopS3SearchPage()
+		}
+		a.markWindowInteracted()
+		a.marquee = marqueeState{}
+	} else if changedPane {
+		a.markWindowInteracted()
+	}
+	pane.ActiveIdx = idx
+	a.activeDirPaneID = pane.ID
+	t := pane.activeTab()
+	if t != nil {
+		pane.scrollReqTabID = t.ID
+		a.showPreview = t.ShowPreview
+		a.ensureTabPreviewTree(t)
+		if t.HostID != previousHostID && t.HostID != provider.LocalHostID {
+			a.refreshRemoteHostMetadataAsync(t.HostID)
+		}
+	}
+	a.updateWindowTitle()
+	a.syncActiveDirWatches()
+	a.ensureVisiblePreviewWebViews()
+	if t != nil {
+		a.continueS3Search(t)
+	}
+}
+
+func (a *App) switchWorkspaceTab(idx int) {
+	pane := a.activeDirPane()
+	if pane == nil {
+		return
+	}
+	a.switchDirTab(pane.ID, idx)
+}
+
+func (a *App) closeDirTab(paneID, tabID uint64) {
+	a.ensureDirTree()
+	if a.totalTabCount() <= 1 {
+		return
+	}
+	pane := a.dirRoot.findPane(paneID)
+	if pane == nil {
+		pane, _, _ = a.dirRoot.findTabByID(tabID)
+	}
+	if pane == nil {
+		return
+	}
+	idx, closing := pane.findTabByID(tabID)
+	if closing == nil {
+		return
+	}
+
+	var previousHostID provider.HostID
+	if cur := a.curTab(); cur != nil {
+		previousHostID = cur.HostID
+	}
+	a.markWindowInteracted()
+	if a.dragHoverTab == closing {
+		a.dragHoverTab = nil
+		a.dragHoverSince = time.Time{}
+	}
+	if a.marquee.Tab == closing {
+		a.marquee = marqueeState{}
+	}
+	closing.resetDirLoading()
+	closing.resetCategoryLoading()
+	a.destroyTabPreviewWebViews(closing)
+
+	pane.Tabs = append(pane.Tabs[:idx], pane.Tabs[idx+1:]...)
+	if len(pane.Tabs) == 0 && a.dirRoot.leafCount() > 1 {
+		neighbor := a.dirRoot.neighborPane(pane.ID)
+		a.dirRoot = collapseEmptyDirPane(a.dirRoot, pane.ID)
+		if a.activeDirPaneID == pane.ID || a.dirRoot.findPane(a.activeDirPaneID) == nil {
+			if neighbor != nil && a.dirRoot.findPane(neighbor.ID) != nil {
+				a.activeDirPaneID = neighbor.ID
+			} else if first := a.dirRoot.firstLeaf(); first != nil {
+				a.activeDirPaneID = first.ID
+			}
+		}
+	} else {
+		if pane.ActiveIdx >= len(pane.Tabs) {
+			pane.ActiveIdx = max(0, len(pane.Tabs)-1)
+		}
+		if act := pane.activeTab(); act != nil {
+			pane.scrollReqTabID = act.ID
+		}
+	}
+
+	cur := a.curTab()
+	if cur != nil {
+		a.showPreview = cur.ShowPreview
+		if cur.HostID != previousHostID && cur.HostID != provider.LocalHostID {
+			a.refreshRemoteHostMetadataAsync(cur.HostID)
+		}
+	}
+	a.updateWindowTitle()
+	a.syncActiveDirWatches()
+	a.ensureVisiblePreviewWebViews()
+	if cur != nil {
+		a.continueS3Search(cur)
+	}
+}
+
+func (a *App) closeWorkspaceTab(idx int) {
+	pane := a.activeDirPane()
+	if pane == nil || idx < 0 || idx >= len(pane.Tabs) {
+		return
+	}
+	a.closeDirTab(pane.ID, pane.Tabs[idx].ID)
+}
+
+func (a *App) closeOtherDirTabs(paneID, keepTabID uint64) {
+	a.ensureDirTree()
+	pane := a.dirRoot.findPane(paneID)
+	if pane == nil || len(pane.Tabs) <= 1 {
+		return
+	}
+	_, keep := pane.findTabByID(keepTabID)
+	if keep == nil {
+		return
+	}
+	a.markWindowInteracted()
+	for _, t := range pane.Tabs {
+		if t == keep {
+			continue
+		}
+		if a.dragHoverTab == t {
+			a.dragHoverTab = nil
+			a.dragHoverSince = time.Time{}
+		}
+		if a.marquee.Tab == t {
+			a.marquee = marqueeState{}
+		}
+		t.resetDirLoading()
+		t.resetCategoryLoading()
+		a.destroyTabPreviewWebViews(t)
+	}
+	pane.Tabs = []*Tab{keep}
+	pane.ActiveIdx = 0
+	pane.scrollReqTabID = keep.ID
+	a.activeDirPaneID = pane.ID
+	a.showPreview = keep.ShowPreview
+	a.updateWindowTitle()
+	a.syncActiveDirWatches()
+	a.ensureVisiblePreviewWebViews()
+}
+
+func (a *App) closeDirTabsToRight(paneID, tabID uint64) {
+	a.ensureDirTree()
+	pane := a.dirRoot.findPane(paneID)
+	if pane == nil {
+		return
+	}
+	idx, _ := pane.findTabByID(tabID)
+	if idx < 0 || idx >= len(pane.Tabs)-1 {
+		return
+	}
+	a.markWindowInteracted()
+	for _, t := range pane.Tabs[idx+1:] {
+		if a.dragHoverTab == t {
+			a.dragHoverTab = nil
+			a.dragHoverSince = time.Time{}
+		}
+		if a.marquee.Tab == t {
+			a.marquee = marqueeState{}
+		}
+		t.resetDirLoading()
+		t.resetCategoryLoading()
+		a.destroyTabPreviewWebViews(t)
+	}
+	pane.Tabs = pane.Tabs[:idx+1]
+	if pane.ActiveIdx >= len(pane.Tabs) {
+		pane.ActiveIdx = len(pane.Tabs) - 1
+	}
+	if act := pane.activeTab(); act != nil {
+		pane.scrollReqTabID = act.ID
+	}
+	a.updateWindowTitle()
+	a.syncActiveDirWatches()
+	a.ensureVisiblePreviewWebViews()
+}
+
+func (a *App) openNewTabInPane(paneID uint64) *Tab {
+	a.ensureDirTree()
+	pane := a.dirRoot.findPane(paneID)
+	if pane == nil {
+		pane = a.activeDirPane()
+	}
+	if pane == nil {
+		return nil
+	}
+	cur := pane.activeTab()
+	if cur == nil {
+		cur = a.curTab()
+	}
+	if cur == nil {
+		return nil
+	}
+	a.markWindowInteracted()
+	cur.stopS3SearchPage()
+	t := a.newWorkspaceTab(cur.HostID, cur.Dir)
+	t.SortField = cur.SortField
+	t.SortDesc = cur.SortDesc
+	t.AutoPreview = cur.AutoPreview
+	t.ShowPreview = false
+	pane.Tabs = append(pane.Tabs, t)
+	pane.ActiveIdx = len(pane.Tabs) - 1
+	pane.scrollReqTabID = t.ID
+	a.activeDirPaneID = pane.ID
+	a.loadTab(t)
+	a.syncPreviewForTab(t)
+	a.updateWindowTitle()
+	return t
+}
+
+func (a *App) cloneTabForSplit(src *Tab) *Tab {
+	if src == nil {
+		return nil
+	}
+	nt := a.newWorkspaceTab(src.HostID, src.Dir)
+	nt.SortField = src.SortField
+	nt.SortDesc = src.SortDesc
+	nt.ViewMode = src.ViewMode
+	nt.AutoPreview = src.AutoPreview
+	nt.ShowPreview = false
+	if src.nativeTagView() {
+		a.navigateNativeTag(nt, store.NativeTagSummary{
+			Key:   src.NativeTagKey,
+			Name:  src.NativeTagName,
+			Color: src.NativeTagColor,
+			Mixed: src.NativeTagMixed,
+		})
+		return nt
+	}
+	a.loadDirInternal(nt, src.HostID, src.Dir, "")
+	return nt
+}
+
+func (a *App) splitDirPaneWithTab(targetPaneID uint64, zone PreviewDropZone, newTab *Tab) *DirPane {
+	if newTab == nil {
+		return nil
+	}
+	a.ensureDirTree()
+	pane := a.dirRoot.findPane(targetPaneID)
+	if pane == nil {
+		pane = a.activeDirPane()
+	}
+	if pane == nil {
+		return nil
+	}
+	if a.dirRoot.leafCount() >= maxDirPanes {
+		a.statusNote = a.t("note.dir_max_splits")
+		return nil
+	}
+	a.markWindowInteracted()
+	newPane := &DirPane{
+		ID:             a.allocDirID(),
+		Tabs:           []*Tab{newTab},
+		ActiveIdx:      0,
+		scrollReqTabID: newTab.ID,
+	}
+	axis, before := dropZoneToSplit(zone)
+	a.dirRoot = a.insertDirSplitNode(a.dirRoot, pane.ID, newPane, axis, before)
+	a.activeDirPaneID = newPane.ID
+	a.showPreview = newTab.ShowPreview
+	a.updateWindowTitle()
+	a.syncActiveDirWatches()
+	a.syncPreviewForTab(newTab)
+	a.ensureVisiblePreviewWebViews()
+	return newPane
+}
+
+// splitDirTab clones the given directory tab (or focused tab when tabID==0) into a new split pane.
+// SplitHorizontal creates a vertical divider (left | right); SplitVertical creates a horizontal divider (top / bottom).
+func (a *App) splitDirTab(paneID, tabID uint64, axis SplitAxis) *DirPane {
+	a.ensureDirTree()
+	pane := a.dirRoot.findPane(paneID)
+	if pane == nil {
+		pane = a.activeDirPane()
+	}
+	if pane == nil {
+		return nil
+	}
+	if a.dirRoot.leafCount() >= maxDirPanes {
+		a.statusNote = a.t("note.dir_max_splits")
+		return nil
+	}
+	var src *Tab
+	if tabID != 0 {
+		_, src = pane.findTabByID(tabID)
+	} else {
+		src = pane.activeTab()
+	}
+	if src == nil {
+		return nil
+	}
+	zone := DropZoneRight
+	if axis == SplitVertical {
+		zone = DropZoneBottom
+	}
+	nt := a.cloneTabForSplit(src)
+	return a.splitDirPaneWithTab(pane.ID, zone, nt)
+}
+
+// splitDirWithEntry splits targetPaneID (or focused pane when 0) and opens ent's folder in the new pane.
+func (a *App) splitDirWithEntry(targetPaneID uint64, ent provider.Entry, axis SplitAxis) *DirPane {
+	zone := DropZoneRight
+	if axis == SplitVertical {
+		zone = DropZoneBottom
+	}
+	return a.splitDirWithEntryAtZone(targetPaneID, ent, zone)
+}
+
+func (a *App) splitDirWithEntryAtZone(targetPaneID uint64, ent provider.Entry, zone PreviewDropZone) *DirPane {
+	a.ensureDirTree()
+	if a.dirRoot.leafCount() >= maxDirPanes {
+		a.statusNote = a.t("note.dir_max_splits")
+		return nil
+	}
+	targetDir := ent.Path
+	selectFile := ""
+	if !ent.IsDir {
+		targetDir = dirPathForHost(ent.HostID, ent.Path)
+		selectFile = ent.Path
+	}
+	cleanDir := cleanPathForHost(ent.HostID, targetDir)
+	if a.shouldInterceptICloudPath(ent.HostID, cleanDir) {
+		a.openICloudEnableModal(a.curTab(), cleanDir, selectFile, true)
+		return nil
+	}
+	nt := a.newWorkspaceTab(ent.HostID, cleanDir)
+	a.loadDirInternal(nt, ent.HostID, cleanDir, selectFile)
+	return a.splitDirPaneWithTab(targetPaneID, zone, nt)
+}
+
+func (a *App) openNativeTagInNewTab(paneID uint64, hostID provider.HostID, summary store.NativeTagSummary) *Tab {
+	if !a.eng.NativeTagIndexSupported(hostID) {
+		return nil
+	}
+	a.ensureDirTree()
+	pane := a.dirRoot.findPane(paneID)
+	if pane == nil {
+		pane = a.activeDirPane()
+	}
+	if pane == nil {
+		return nil
+	}
+	a.markWindowInteracted()
+	nt := a.newWorkspaceTab(hostID, a.hostHomeDir(hostID))
+	pane.Tabs = append(pane.Tabs, nt)
+	pane.ActiveIdx = len(pane.Tabs) - 1
+	pane.scrollReqTabID = nt.ID
+	a.activeDirPaneID = pane.ID
+	a.navigateNativeTag(nt, summary)
+	a.updateWindowTitle()
+	return nt
+}
+
+func (a *App) splitDirWithNativeTag(targetPaneID uint64, hostID provider.HostID, summary store.NativeTagSummary, axis SplitAxis) *DirPane {
+	zone := DropZoneRight
+	if axis == SplitVertical {
+		zone = DropZoneBottom
+	}
+	return a.splitDirWithNativeTagAtZone(targetPaneID, hostID, summary, zone)
+}
+
+func (a *App) splitDirWithNativeTagAtZone(targetPaneID uint64, hostID provider.HostID, summary store.NativeTagSummary, zone PreviewDropZone) *DirPane {
+	if !a.eng.NativeTagIndexSupported(hostID) {
+		return nil
+	}
+	a.ensureDirTree()
+	if a.dirRoot.leafCount() >= maxDirPanes {
+		a.statusNote = a.t("note.dir_max_splits")
+		return nil
+	}
+	nt := a.newWorkspaceTab(hostID, a.hostHomeDir(hostID))
+	a.navigateNativeTag(nt, summary)
+	return a.splitDirPaneWithTab(targetPaneID, zone, nt)
+}
+
+func (a *App) reorderDirTab(paneID uint64, srcIdx, insertIdx int) {
+	a.ensureDirTree()
+	pane := a.dirRoot.findPane(paneID)
+	if pane == nil || srcIdx < 0 || srcIdx >= len(pane.Tabs) {
+		return
+	}
+	if insertIdx < 0 || insertIdx > len(pane.Tabs) {
+		insertIdx = len(pane.Tabs)
+	}
+	if insertIdx == srcIdx || insertIdx == srcIdx+1 {
+		return
+	}
+	a.markWindowInteracted()
+	activeTabPtr := pane.activeTab()
+	tab := pane.Tabs[srcIdx]
+	pane.Tabs = append(pane.Tabs[:srcIdx], pane.Tabs[srcIdx+1:]...)
+	if insertIdx > srcIdx {
+		insertIdx--
+	}
+	if insertIdx < 0 {
+		insertIdx = 0
+	}
+	if insertIdx > len(pane.Tabs) {
+		insertIdx = len(pane.Tabs)
+	}
+	pane.Tabs = append(pane.Tabs, nil)
+	copy(pane.Tabs[insertIdx+1:], pane.Tabs[insertIdx:])
+	pane.Tabs[insertIdx] = tab
+	if idx := pane.indexOfTab(activeTabPtr); idx >= 0 {
+		pane.ActiveIdx = idx
+	} else {
+		pane.ActiveIdx = insertIdx
+	}
+}
+
+func (a *App) moveDirTabToPane(srcPaneID, tabID, dstPaneID uint64, insertIdx int) {
+	a.ensureDirTree()
+	srcPane := a.dirRoot.findPane(srcPaneID)
+	dstPane := a.dirRoot.findPane(dstPaneID)
+	if srcPane == nil || dstPane == nil {
+		return
+	}
+	srcIdx, tab := srcPane.findTabByID(tabID)
+	if tab == nil {
+		return
+	}
+	if srcPane.ID == dstPane.ID {
+		a.reorderDirTab(srcPane.ID, srcIdx, insertIdx)
+		a.setActiveDirPane(srcPane.ID)
+		return
+	}
+
+	a.markWindowInteracted()
+	srcPane.Tabs = append(srcPane.Tabs[:srcIdx], srcPane.Tabs[srcIdx+1:]...)
+	if srcPane.ActiveIdx >= len(srcPane.Tabs) {
+		srcPane.ActiveIdx = max(0, len(srcPane.Tabs)-1)
+	}
+	if insertIdx >= 0 && insertIdx <= len(dstPane.Tabs) {
+		dstPane.Tabs = append(dstPane.Tabs, nil)
+		copy(dstPane.Tabs[insertIdx+1:], dstPane.Tabs[insertIdx:])
+		dstPane.Tabs[insertIdx] = tab
+		dstPane.ActiveIdx = insertIdx
+	} else {
+		dstPane.Tabs = append(dstPane.Tabs, tab)
+		dstPane.ActiveIdx = len(dstPane.Tabs) - 1
+	}
+	dstPane.scrollReqTabID = tab.ID
+	if len(srcPane.Tabs) == 0 && a.dirRoot.leafCount() > 1 {
+		a.dirRoot = collapseEmptyDirPane(a.dirRoot, srcPane.ID)
+	}
+	a.activeDirPaneID = dstPane.ID
+	a.showPreview = tab.ShowPreview
+	a.updateWindowTitle()
+	a.syncActiveDirWatches()
+	a.ensureVisiblePreviewWebViews()
+}
+
+func (a *App) handleDropDirTab(payload DirTabDragPayload, dstPaneID uint64, zone PreviewDropZone, insertIdx int) {
+	if payload.PaneID == 0 || payload.TabID == 0 {
+		return
+	}
+	a.ensureDirTree()
+	srcPane := a.dirRoot.findPane(payload.PaneID)
+	dstPane := a.dirRoot.findPane(dstPaneID)
+	if srcPane == nil || dstPane == nil {
+		return
+	}
+	srcIdx, tab := srcPane.findTabByID(payload.TabID)
+	if tab == nil {
+		return
+	}
+
+	isSplitZone := zone == DropZoneLeft || zone == DropZoneRight || zone == DropZoneTop || zone == DropZoneBottom
+	if !isSplitZone {
+		a.moveDirTabToPane(srcPane.ID, tab.ID, dstPane.ID, insertIdx)
+		return
+	}
+
+	// Single-tab pane dropped onto its own edge is a no-op.
+	if srcPane.ID == dstPane.ID && len(srcPane.Tabs) <= 1 {
+		return
+	}
+	effLeaves := a.dirRoot.leafCount()
+	willCollapseSrc := srcPane.ID != dstPane.ID && len(srcPane.Tabs) == 1
+	if willCollapseSrc {
+		effLeaves--
+	}
+	if effLeaves >= maxDirPanes {
+		a.statusNote = a.t("note.dir_max_splits")
+		return
+	}
+
+	a.markWindowInteracted()
+	srcPane.Tabs = append(srcPane.Tabs[:srcIdx], srcPane.Tabs[srcIdx+1:]...)
+	if srcPane.ActiveIdx >= len(srcPane.Tabs) {
+		srcPane.ActiveIdx = max(0, len(srcPane.Tabs)-1)
+	}
+	if willCollapseSrc {
+		a.dirRoot = collapseEmptyDirPane(a.dirRoot, srcPane.ID)
+	}
+	newPane := &DirPane{
+		ID:             a.allocDirID(),
+		Tabs:           []*Tab{tab},
+		ActiveIdx:      0,
+		scrollReqTabID: tab.ID,
+	}
+	axis, before := dropZoneToSplit(zone)
+	a.dirRoot = a.insertDirSplitNode(a.dirRoot, dstPane.ID, newPane, axis, before)
+	a.activeDirPaneID = newPane.ID
+	a.showPreview = tab.ShowPreview
+	a.updateWindowTitle()
+	a.syncActiveDirWatches()
+	a.ensureVisiblePreviewWebViews()
+}
+
+func (a *App) handleDropSidebarToPane(payload SidebarDragPayload, dstPaneID uint64, zone PreviewDropZone) {
+	a.ensureDirTree()
+	isSplitZone := zone == DropZoneLeft || zone == DropZoneRight || zone == DropZoneTop || zone == DropZoneBottom
+	switch payload.Kind {
+	case SidebarDragFavorite, SidebarDragICloud:
+		ent := provider.Entry{
+			HostID: payload.HostID,
+			Path:   payload.Path,
+			Name:   payload.Name,
+			IsDir:  true,
+		}
+		if isSplitZone {
+			a.splitDirWithEntryAtZone(dstPaneID, ent, zone)
+			return
+		}
+		a.openEntryInNewTabInPane(dstPaneID, ent)
+	case SidebarDragNativeTag:
+		summary := store.NativeTagSummary{
+			Key:   payload.TagKey,
+			Name:  payload.TagName,
+			Color: payload.TagColor,
+			Mixed: payload.TagMixed,
+		}
+		if isSplitZone {
+			a.splitDirWithNativeTagAtZone(dstPaneID, payload.HostID, summary, zone)
+			return
+		}
+		a.openNativeTagInNewTab(dstPaneID, payload.HostID, summary)
+	}
+}
+
+func (a *App) openEntryInNewTabInPane(paneID uint64, ent provider.Entry) {
+	a.ensureDirTree()
+	pane := a.dirRoot.findPane(paneID)
+	if pane == nil {
+		pane = a.activeDirPane()
+	}
+	if pane == nil {
+		return
+	}
+	a.markWindowInteracted()
+	if cur := pane.activeTab(); cur != nil {
+		cur.stopS3SearchPage()
+	}
+	targetDir := ent.Path
+	selectFile := ""
+	if !ent.IsDir {
+		targetDir = dirPathForHost(ent.HostID, ent.Path)
+		selectFile = ent.Path
+	}
+	cleanDir := cleanPathForHost(ent.HostID, targetDir)
+	if a.shouldInterceptICloudPath(ent.HostID, cleanDir) {
+		a.openICloudEnableModal(a.curTab(), cleanDir, selectFile, true)
+		return
+	}
+	nt := a.newWorkspaceTab(ent.HostID, cleanDir)
+	pane.Tabs = append(pane.Tabs, nt)
+	pane.ActiveIdx = len(pane.Tabs) - 1
+	pane.scrollReqTabID = nt.ID
+	a.activeDirPaneID = pane.ID
+	a.loadDirInternal(nt, ent.HostID, cleanDir, selectFile)
+	a.updateWindowTitle()
+}
+
+func (a *App) handleDropFolderToSplitPane(payload DragPayload, dstPaneID uint64, zone PreviewDropZone) {
+	if !payload.IsDir || len(payload.Paths) != 1 {
+		return
+	}
+	ent := provider.Entry{
+		HostID: payload.HostID,
+		Path:   payload.Paths[0],
+		Name:   basePathForHost(payload.HostID, payload.Paths[0]),
+		IsDir:  true,
+	}
+	a.splitDirWithEntryAtZone(dstPaneID, ent, zone)
+}
+
+func (a *App) insertDirSplitNode(node *DirSplitNode, targetPaneID uint64, newPane *DirPane, axis SplitAxis, insertBefore bool) *DirSplitNode {
+	if node == nil {
+		return nil
+	}
+	if node.isLeaf() {
+		if node.Pane.ID != targetPaneID {
+			return node
+		}
+		newLeaf := &DirSplitNode{
+			ID:   a.allocDirID(),
+			Pane: newPane,
+		}
+		first, second := node, newLeaf
+		if insertBefore {
+			first, second = newLeaf, node
+		}
+		return &DirSplitNode{
+			ID:     a.allocDirID(),
+			Axis:   axis,
+			Ratio:  50,
+			First:  first,
+			Second: second,
+		}
+	}
+	node.First = a.insertDirSplitNode(node.First, targetPaneID, newPane, axis, insertBefore)
+	node.Second = a.insertDirSplitNode(node.Second, targetPaneID, newPane, axis, insertBefore)
+	return node
+}
+
+func collapseEmptyDirPane(node *DirSplitNode, removePaneID uint64) *DirSplitNode {
+	if node == nil {
+		return nil
+	}
+	if node.isLeaf() {
+		if node.Pane.ID == removePaneID {
+			return nil
+		}
+		return node
+	}
+	node.First = collapseEmptyDirPane(node.First, removePaneID)
+	node.Second = collapseEmptyDirPane(node.Second, removePaneID)
+	if node.First == nil {
+		return node.Second
+	}
+	if node.Second == nil {
+		return node.First
+	}
+	return node
+}
+
+// computeDirDropZone determines whether local pointer falls in an outer 22% split edge or center.
+func computeDirDropZone(localX, localY, w, h float32, allowSplit bool) PreviewDropZone {
+	if !allowSplit || w <= 0 || h <= 0 {
+		return DropZoneCenter
+	}
+	nx := localX / w
+	ny := localY / h
+	if nx < 0 {
+		nx = 0
+	} else if nx > 1 {
+		nx = 1
+	}
+	if ny < 0 {
+		ny = 0
+	} else if ny > 1 {
+		ny = 1
+	}
+
+	dLeft := nx
+	dRight := 1 - nx
+	dTop := ny
+	dBottom := 1 - ny
+
+	minD := dLeft
+	zone := DropZoneLeft
+	if dRight < minD {
+		minD = dRight
+		zone = DropZoneRight
+	}
+	if dTop < minD {
+		minD = dTop
+		zone = DropZoneTop
+	}
+	if dBottom < minD {
+		minD = dBottom
+		zone = DropZoneBottom
+	}
+
+	if minD <= dirEdgeDropThreshold {
+		return zone
+	}
+	return DropZoneCenter
+}
+
+// dirTabOverflowState reports whether a tab strip has left/right hidden overflow tabs.
+func dirTabOverflowState(s ui.ScrollState) (hasLeft, hasRight bool) {
+	if s.MaxX <= 1 {
+		return false, false
+	}
+	return s.X > 1, s.X < s.MaxX-1
+}

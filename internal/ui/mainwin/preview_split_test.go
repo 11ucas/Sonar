@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
@@ -90,14 +91,17 @@ func TestPreviewTabsEphemeralPinDedupAndEmptyState(t *testing.T) {
 	}
 
 	pane := app.activePreviewPane()
-	if len(pane.Tabs) != 1 || pane.Tabs[0].Pinned {
-		t.Fatalf("expected 1 ephemeral preview tab initially, got len=%d pinned=%v", len(pane.Tabs), len(pane.Tabs) > 0 && pane.Tabs[0].Pinned)
+	tab := app.curTab()
+	if tab.ShowPreview || tab.SelectedIdx != -1 || len(pane.Tabs) != 0 {
+		t.Fatalf("expected preview collapsed and no selection initially, got showPreview=%v sel=%d tabs=%d", tab.ShowPreview, tab.SelectedIdx, len(pane.Tabs))
 	}
 
-	// Single-clicking through files should reuse the single ephemeral tab (not accumulate tabs).
-	tab := app.curTab()
+	// Single-clicking through files auto-expands preview and reuses the single ephemeral tab (not accumulate tabs).
 	// Filtered order: [0]=folder1, [1]=a.go, [2]=b.md, [3]=c.txt, [4]=d.json, [5]=e.yaml
 	app.handleRowClick(tab, 1, 0) // a.go
+	if !tab.ShowPreview || len(pane.Tabs) != 1 || pane.Tabs[0].Pinned {
+		t.Fatalf("expected clicking a.go to auto-expand preview with 1 ephemeral tab, got show=%v len=%d", tab.ShowPreview, len(pane.Tabs))
+	}
 	app.handleRowClick(tab, 2, 0) // b.md
 	tt.Frame()
 	if len(pane.Tabs) != 1 || pane.Tabs[0].Title() != "b.md" || pane.Tabs[0].Pinned {
@@ -159,14 +163,11 @@ func TestPreviewTabsEphemeralPinDedupAndEmptyState(t *testing.T) {
 		t.Fatalf("expected directory-only drop to be ignored with status note")
 	}
 
-	// Closing all tabs keeps preview panel visible with empty placeholder.
+	// Closing all tabs auto-collapses the preview panel.
 	app.closeAllPreviewTabsInPane(pane.ID)
 	tt.Frame()
-	if !app.showPreview {
-		t.Fatalf("expected showPreview to remain true when last tab is closed")
-	}
-	if !tt.HasText("No open preview tabs") {
-		t.Fatalf("expected empty preview placeholder to render after closing last tab")
+	if app.showPreview || tab.ShowPreview {
+		t.Fatalf("expected preview to auto-collapse when last tab is closed")
 	}
 }
 
@@ -280,9 +281,10 @@ func TestHeadlessPointerDragToPreviewEdgeSplits(t *testing.T) {
 	tt := ui.NewTester(app.View, 1320, 820)
 	tt.Frame()
 
-	// Select a.go first so the preview pane is non-empty.
+	// Select a.go first so the preview pane expands and is non-empty.
 	app.handleRowClick(app.curTab(), 1, 0) // a.go
 	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 
 	// 1. Drag b.md to the right edge of the preview pane -> Split Right
 	bRect, ok := tt.Find("b.md")
@@ -382,7 +384,8 @@ func TestPreviewIsolatedPerDirectoryTab(t *testing.T) {
 	// Open Tab 1 via Cmd+T -> starts with its own fresh single preview pane
 	tt.Key(ui.Cmd, ui.KeyT)
 	tt.Frame()
-	if len(app.tabs) != 2 || app.activeTab != 1 {
+	pane := app.activeDirPane()
+	if len(pane.Tabs) != 2 || pane.ActiveIdx != 1 {
 		t.Fatalf("expected 2 directory tabs with Tab 1 active")
 	}
 	if app.curPreviewRoot().leafCount() != 1 {
@@ -415,7 +418,7 @@ func TestPreviewIsolatedPerDirectoryTab(t *testing.T) {
 	// Close Tab 1 -> cleanly returns to Tab 0 with its 2 preview panes intact
 	app.closeWorkspaceTab(1)
 	tt.Frame()
-	if len(app.tabs) != 1 || app.curPreviewRoot().leafCount() != 2 {
+	if app.totalTabCount() != 1 || app.curPreviewRoot().leafCount() != 2 {
 		t.Fatalf("expected closing Tab 1 to return to Tab 0 with 2 preview panes")
 	}
 }
@@ -454,9 +457,10 @@ func TestRenderPreviewSplitSnapshots(t *testing.T) {
 	defer app.Close()
 	// Add a second directory tab so the full-width top tab bar showcases tab-scoped preview hierarchy
 	secondDirTab := app.newWorkspaceTab(provider.LocalHostID, filepath.Join(rootDir, "internal"))
-	app.tabs = append(app.tabs, secondDirTab)
+	pane := app.activeDirPane()
+	pane.Tabs = append(pane.Tabs, secondDirTab)
 	app.loadTab(secondDirTab)
-	app.activeTab = 0
+	pane.ActiveIdx = 0
 
 	app.SetChromePlatform("darwin")
 	tt := ui.NewTester(app.View, 1360, 840)

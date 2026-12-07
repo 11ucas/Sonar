@@ -201,7 +201,7 @@ func (a *App) startS3Task(label string, work func(context.Context, func(string))
 }
 
 func (a *App) refreshS3Tabs(id provider.HostID) {
-	for _, t := range a.tabs {
+	for _, t := range a.allTabs() {
 		if t.HostID == id && t.CategoryID == "" {
 			a.refreshTabPreserveSelection(t)
 		}
@@ -580,6 +580,16 @@ func (a *App) buildS3EntryMenu(c *ui.Context, m *ui.Menu, t *Tab, p *s3prov.Prov
 		if ent.IsDir {
 			if a.effectiveViewMode(t) == ViewTree && m.Item(a.t("menu.expand_folder")).Chosen() {
 				a.toggleTreeDir(t, ent.Path)
+			}
+			if m.Item(a.t("menu.open_new_tab")).Chosen() {
+				a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
+			}
+			canSplit := a.dirPaneCount() < maxDirPanes
+			if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
+				a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)
+			}
+			if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
+				a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
 			}
 			a.buildS3DirMenu(m, t, p, ent.Path)
 		} else if p.ConditionalWrites() && m.Item(a.t("s3.replace")).Chosen() {

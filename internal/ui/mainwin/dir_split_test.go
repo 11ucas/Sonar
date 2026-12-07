@@ -1,0 +1,653 @@
+package mainwin
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/i18n"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/store"
+	"github.com/egoist/mygo/ui"
+)
+
+func newDirSplitTestApp(t *testing.T, lang string) (*App, string, string, string) {
+	t.Helper()
+	tmp := t.TempDir()
+	dirA := filepath.Join(tmp, "alpha")
+	dirB := filepath.Join(tmp, "beta")
+	dirC := filepath.Join(tmp, "gamma")
+	subA := filepath.Join(dirA, "nested_dir")
+	for _, d := range []string{dirA, dirB, dirC, subA} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = os.WriteFile(filepath.Join(dirA, "a_small.txt"), []byte("hi"), 0o644)
+	_ = os.WriteFile(filepath.Join(dirA, "z_big.txt"), []byte("this is much longer content for size sorting"), 0o644)
+	_ = os.WriteFile(filepath.Join(dirB, "b_file.txt"), []byte("beta content"), 0o644)
+	_ = os.WriteFile(filepath.Join(dirC, "c_file.txt"), []byte("gamma content"), 0o644)
+	_ = os.WriteFile(filepath.Join(subA, "inside.txt"), []byte("inside"), 0o644)
+
+	cfg := config.Default()
+	cfg.Language = lang
+	cfg.IndexRoots = []string{tmp}
+	cfg.Favorites = []config.FavoriteConfig{
+		{Path: dirA, Label: "alpha"},
+		{Path: dirB, Label: "beta"},
+		{Path: dirC, Label: "gamma"},
+	}
+	cfg.FavoritesInitialized = true
+
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = eng.Close() })
+
+	app := NewApp(eng, dirA)
+	app.dirLoadAsyncFn = func(fn func()) { fn() }
+	app.treeLoadAsyncFn = func(fn func()) { fn() }
+	app.categoryLoadAsyncFn = func(fn func()) { fn() }
+	app.SetChromePlatform("darwin")
+	t.Cleanup(func() { app.Close() })
+	return app, dirA, dirB, dirC
+}
+
+func TestDirSplitContextMenusAndMaxCap(t *testing.T) {
+	app, dirA, dirB, _ := newDirSplitTestApp(t, i18n.LangZH)
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+
+	// Verify menu icons for vertical & horizontal split are created cleanly
+	if menuIconSplitVertical() == nil || menuIconSplitHorizontal() == nil {
+		t.Fatal("expected non-nil menu icons for vertical and horizontal split items")
+	}
+
+	// 1. Right-click the ACTUAL Top Tab (right of sidebar, y~21) -> verify Chinese menu items & split vertically without panic
+	tt.RightClickAt(280, 21)
+	tt.Frame()
+	if err := tt.ChooseMenuItem("垂直拆分视图"); err != nil {
+		t.Fatalf("choose 垂直拆分视图 on actual top tab failed: %v (menu=%v)", err, tt.Menu())
+	}
+	tt.Frame()
+	tt.Frame()
+	if app.dirPaneCount() != 2 || !app.dirRoot.hasAxis(SplitHorizontal) {
+		t.Fatalf("expected 2 vertical-divider (left|right) panes, got count=%d", app.dirPaneCount())
+	}
+	if app.curTab().Dir != dirA {
+		t.Fatalf("expected cloned tab in new split pane to open %q, got %q", dirA, app.curTab().Dir)
+	}
+
+	// Verify each split pane starts with preview collapsed, nothing selected, and independent Preview & ViewMode controls
+	p1 := app.dirRoot.First.Pane
+	p2 := app.dirRoot.Second.Pane
+	t1, t2 := p1.activeTab(), p2.activeTab()
+	if t1.ShowPreview || t2.ShowPreview {
+		t.Fatalf("expected both split tabs to start with Preview collapsed, got t1=%v t2=%v", t1.ShowPreview, t2.ShowPreview)
+	}
+	if !t1.AutoPreview || !t2.AutoPreview {
+		t.Fatalf("expected both split tabs to have AutoPreview enabled by default, got t1=%v t2=%v", t1.AutoPreview, t2.AutoPreview)
+	}
+	if t1.SelectedIdx != -1 || t2.SelectedIdx != -1 {
+		t.Fatalf("expected both split tabs to start unselected, got t1=%d t2=%d", t1.SelectedIdx, t2.SelectedIdx)
+	}
+	if t1.PreviewRoot == nil || t2.PreviewRoot == nil || t1.PreviewRoot == t2.PreviewRoot {
+		t.Fatalf("expected each split tab to own an independent PreviewRoot")
+	}
+	// Clicking a file in pane1 expands pane1 preview only; pane2 remains collapsed and independent
+	app.handleRowClick(t1, 1, 0) // a_small.txt
+	app.SetViewModeForTab(t2, ViewGrid)
+	tt.Frame()
+	if !t1.ShowPreview || t2.ShowPreview {
+		t.Fatalf("expected clicking file in pane1 to open pane1 preview only, got t1=%v t2=%v", t1.ShowPreview, t2.ShowPreview)
+	}
+	if t1.ViewMode == ViewGrid || t2.ViewMode != ViewGrid {
+		t.Fatalf("expected pane2 ViewGrid not to mutate pane1 view mode, got t1=%v t2=%v", t1.ViewMode, t2.ViewMode)
+	}
+
+	// 2. Right-click folder row nested_dir -> split horizontally (Top / Bottom)
+	if err := tt.RightClick("nested_dir"); err != nil {
+		t.Fatalf("right-click folder nested_dir failed: %v", err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("水平拆分视图"); err != nil {
+		t.Fatalf("choose 水平拆分视图 on folder failed: %v (menu=%v)", err, tt.Menu())
+	}
+	tt.Frame()
+	if app.dirPaneCount() != 3 || !app.dirRoot.hasAxis(SplitVertical) {
+		t.Fatalf("expected 3 nested panes with horizontal divider (top/bottom), got count=%d", app.dirPaneCount())
+	}
+	if app.curTab().Dir != filepath.Join(dirA, "nested_dir") {
+		t.Fatalf("expected new split pane to open nested_dir, got %q", app.curTab().Dir)
+	}
+
+	// 3. Right-click Sidebar Favorite (beta) -> split vertically -> hits 4-pane cap
+	if err := tt.RightClick("beta"); err != nil {
+		t.Fatalf("right-click sidebar favorite beta failed: %v", err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("垂直拆分视图"); err != nil {
+		t.Fatalf("choose 垂直拆分视图 on sidebar favorite failed: %v (menu=%v)", err, tt.Menu())
+	}
+	tt.Frame()
+	if app.dirPaneCount() != 4 {
+		t.Fatalf("expected 4 panes after sidebar split, got %d", app.dirPaneCount())
+	}
+	if app.curTab().Dir != dirB {
+		t.Fatalf("expected 4th pane to open beta %q, got %q", dirB, app.curTab().Dir)
+	}
+
+	// 4. Attempting a 5th split respects maxDirPanes=4 and sets statusNote
+	if got := app.splitDirTab(app.activeDirPaneID, 0, SplitHorizontal); got != nil {
+		t.Fatalf("expected 5th split to be rejected")
+	}
+	if app.dirPaneCount() != 4 || app.statusNote == "" {
+		t.Fatalf("expected pane count capped at 4 with statusNote, got count=%d note=%q", app.dirPaneCount(), app.statusNote)
+	}
+}
+
+func TestDirSplitSingleTabCloseAndCollapse(t *testing.T) {
+	app, dirA, dirB, _ := newDirSplitTestApp(t, i18n.LangEN)
+	closedWindow := 0
+	app.SetCloseWindowHandler(func() { closedWindow++ })
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	// Split vertically with dirB -> 2 panes, each having exactly 1 tab
+	pane2 := app.splitDirWithEntry(app.activeDirPaneID, provider.Entry{
+		HostID: provider.LocalHostID,
+		Path:   dirB,
+		Name:   "beta",
+		IsDir:  true,
+	}, SplitHorizontal)
+	if pane2 == nil || app.dirPaneCount() != 2 {
+		t.Fatalf("expected 2 split panes, got %d", app.dirPaneCount())
+	}
+	tt.Frame()
+
+	// Even though both panes have only 1 tab, Close Tab button must be rendered and clicking the first × (pane1/alpha) collapses pane1, leaving pane2 (beta)
+	if _, ok := tt.Find("Close Tab"); !ok {
+		t.Fatalf("expected Close Tab button visible on single-tab split pane")
+	}
+	if err := tt.Click("Close Tab"); err != nil {
+		t.Fatalf("clicking Close Tab on single-tab split pane failed: %v", err)
+	}
+	tt.Frame()
+	if closedWindow != 0 || app.dirPaneCount() != 1 || app.totalTabCount() != 1 || app.curTab().Dir != dirB {
+		t.Fatalf("expected clicking × on pane1 to collapse it leaving beta %q, got closed=%d panes=%d tabs=%d dir=%q",
+			dirB, closedWindow, app.dirPaneCount(), app.totalTabCount(), app.curTab().Dir)
+	}
+
+	// Re-split with dirA and verify Cmd+W closes the focused single-tab split pane (dirA), leaving dirB
+	pane2 = app.splitDirWithEntry(app.activeDirPaneID, provider.Entry{
+		HostID: provider.LocalHostID,
+		Path:   dirA,
+		Name:   "alpha",
+		IsDir:  true,
+	}, SplitHorizontal)
+	if pane2 == nil || app.dirPaneCount() != 2 {
+		t.Fatalf("expected 2 split panes after re-split, got %d", app.dirPaneCount())
+	}
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyW)
+	tt.Frame()
+
+	if closedWindow != 0 {
+		t.Fatalf("expected closing single-tab split pane not to close window, got closed=%d", closedWindow)
+	}
+	if app.dirPaneCount() != 1 || app.totalTabCount() != 1 {
+		t.Fatalf("expected collapsed back to 1 pane & 1 tab, got panes=%d tabs=%d", app.dirPaneCount(), app.totalTabCount())
+	}
+	if app.curTab().Dir != dirB {
+		t.Fatalf("expected remaining pane to be %q, got %q", dirB, app.curTab().Dir)
+	}
+
+	// With only 1 pane + 1 tab left, Close Tab button is hidden and Cmd+W closes window
+	if _, ok := tt.Find("Close Tab"); ok {
+		t.Fatalf("expected Close Tab button hidden when only 1 pane and 1 tab remain")
+	}
+	tt.Key(ui.Cmd, ui.KeyW)
+	tt.Frame()
+	if closedWindow != 1 {
+		t.Fatalf("expected Cmd+W on final remaining tab to close window once, got %d", closedWindow)
+	}
+}
+
+func TestDirSplitSidebarClickFollowsFocus(t *testing.T) {
+	app, dirA, dirB, dirC := newDirSplitTestApp(t, i18n.LangEN)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	pane1 := app.activeDirPane()
+	pane2 := app.splitDirWithEntry(pane1.ID, provider.Entry{
+		HostID: provider.LocalHostID,
+		Path:   dirB,
+		Name:   "beta",
+		IsDir:  true,
+	}, SplitHorizontal)
+	if pane2 == nil {
+		t.Fatal("failed to create second split pane")
+	}
+	tt.Frame()
+
+	// Focus is currently on pane2 -> clicking sidebar favorite "gamma" replaces pane2, leaving pane1 on dirA
+	if err := tt.Click("gamma"); err != nil {
+		t.Fatalf("click sidebar favorite gamma failed: %v", err)
+	}
+	tt.Frame()
+	if pane2.activeTab().Dir != dirC {
+		t.Fatalf("expected focused pane2 to navigate to gamma %q, got %q", dirC, pane2.activeTab().Dir)
+	}
+	if pane1.activeTab().Dir != dirA {
+		t.Fatalf("expected unfocused pane1 to stay on alpha %q, got %q", dirA, pane1.activeTab().Dir)
+	}
+
+	// Click inside pane1 (its file row a_small.txt) to move focus to pane1 -> click sidebar "beta" replaces pane1
+	if err := tt.Click("a_small.txt"); err != nil {
+		t.Fatalf("click a_small.txt in pane1 failed: %v", err)
+	}
+	tt.Frame()
+	if app.activeDirPaneID != pane1.ID {
+		t.Fatalf("expected clicking inside pane1 to focus pane1 (%d), got %d", pane1.ID, app.activeDirPaneID)
+	}
+	if err := tt.Click("beta"); err != nil {
+		t.Fatalf("click sidebar favorite beta failed: %v", err)
+	}
+	tt.Frame()
+	if pane1.activeTab().Dir != dirB {
+		t.Fatalf("expected newly focused pane1 to navigate to beta %q, got %q", dirB, pane1.activeTab().Dir)
+	}
+	if pane2.activeTab().Dir != dirC {
+		t.Fatalf("expected pane2 to stay on gamma %q, got %q", dirC, pane2.activeTab().Dir)
+	}
+}
+
+func TestDirSplitDragSidebarTabAndFolderWithHoverDelay(t *testing.T) {
+	app, dirA, dirB, dirC := newDirSplitTestApp(t, i18n.LangEN)
+	app.setPreviewOpen(false) // give file directory area plenty of width for deterministic drag coordinates
+	tt := ui.NewTester(app.View, 1200, 800)
+	tt.Frame()
+
+	// 1. Drag Sidebar Favorite "beta" to right edge of file directory area -> immediate split overlay -> splits vertically
+	favRect, ok := tt.Find("beta")
+	if !ok {
+		t.Fatal("could not locate sidebar favorite beta")
+	}
+	tt.Press(favRect.X+favRect.W/2, favRect.Y+favRect.H/2)
+	tt.Move(favRect.X+favRect.W/2+20, favRect.Y+favRect.H/2)
+	tt.Move(1150, 400)
+	tt.Frame()
+	if !tt.HasText("→ Split Right") {
+		t.Fatalf("expected immediate '→ Split Right' overlay when dragging sidebar item to right edge")
+	}
+	tt.Release(1150, 400)
+	tt.Frame()
+	if app.dirPaneCount() != 2 || app.curTab().Dir != dirB {
+		t.Fatalf("expected sidebar drag-drop to split into 2 panes with beta active, got panes=%d dir=%q", app.dirPaneCount(), app.curTab().Dir)
+	}
+
+	// 2. Drag folder "nested_dir" in left pane to bottom edge -> NO split overlay before 300ms, YES after 300ms -> splits!
+	folderRect, ok := tt.Find("nested_dir")
+	if !ok {
+		t.Fatal("could not locate folder nested_dir")
+	}
+	fx, fy := folderRect.X+folderRect.W/2, folderRect.Y+folderRect.H/2
+	tt.Press(fx, fy)
+	tt.Move(fx+20, fy)
+	tt.Move(450, 760) // bottom edge of left pane
+	tt.Frame()
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	if tt.HasText("↓ Split Down") {
+		t.Fatalf("expected NO folder split overlay before 300ms hover delay")
+	}
+	tt.Advance(200 * time.Millisecond) // total 350ms >= 300ms
+	tt.Frame()
+	if !tt.HasText("↓ Split Down") {
+		t.Fatalf("expected '↓ Split Down' overlay after hovering folder over bottom edge for 300ms")
+	}
+	tt.Release(450, 760)
+	tt.Frame()
+	if app.dirPaneCount() != 3 || app.curTab().Dir != filepath.Join(dirA, "nested_dir") {
+		t.Fatalf("expected releasing hovered folder on bottom edge to split into 3 panes opening nested_dir, got panes=%d dir=%q", app.dirPaneCount(), app.curTab().Dir)
+	}
+
+	// 3. Add a second tab (gamma) in the right pane and verify dragging a tab onto top edge moves it to a 4th pane
+	rightPane := app.dirRoot.Second.Pane
+	if rightPane == nil {
+		t.Fatal("expected right pane leaf")
+	}
+	app.openEntryInNewTabInPane(rightPane.ID, provider.Entry{
+		HostID: provider.LocalHostID,
+		Path:   dirC,
+		Name:   "gamma",
+		IsDir:  true,
+	})
+	if len(rightPane.Tabs) != 2 {
+		t.Fatalf("expected 2 tabs in rightPane, got %d", len(rightPane.Tabs))
+	}
+	gammaTab := rightPane.Tabs[1]
+	app.handleDropDirTab(DirTabDragPayload{PaneID: rightPane.ID, TabID: gammaTab.ID}, rightPane.ID, DropZoneTop, -1)
+	if app.dirPaneCount() != 4 || len(rightPane.Tabs) != 1 || app.curTab().Dir != dirC {
+		t.Fatalf("expected tab drop on top edge to move gamma into 4th pane, got panes=%d rightTabs=%d curDir=%q",
+			app.dirPaneCount(), len(rightPane.Tabs), app.curTab().Dir)
+	}
+
+	// Self-edge drop of a single-tab pane's sole tab is a no-op
+	solePane := app.activeDirPane()
+	soleTab := solePane.activeTab()
+	app.handleDropDirTab(DirTabDragPayload{PaneID: solePane.ID, TabID: soleTab.ID}, solePane.ID, DropZoneLeft, -1)
+	if app.dirPaneCount() != 4 || len(solePane.Tabs) != 1 {
+		t.Fatalf("expected single-tab self-edge drop to be a no-op")
+	}
+}
+
+func TestDirTabOverflowArrowsMinWidthAndReorder(t *testing.T) {
+	app, dirA, _, _ := newDirSplitTestApp(t, i18n.LangEN)
+	tmp := filepath.Dir(dirA)
+	pane := app.activeDirPane()
+
+	// Create 14 extra tabs so total = 15 tabs -> guaranteed horizontal overflow at 1000px width
+	for i := 1; i <= 14; i++ {
+		d := filepath.Join(tmp, fmt.Sprintf("folder_%02d", i))
+		_ = os.MkdirAll(d, 0o755)
+		nt := app.newWorkspaceTab(provider.LocalHostID, d)
+		pane.Tabs = append(pane.Tabs, nt)
+		app.loadTab(nt)
+	}
+	pane.ActiveIdx = 0
+	pane.tabScroll.X = 0
+
+	tt := ui.NewTester(app.View, 1000, 760)
+	tt.Frame()
+	tt.Frame() // second frame reads laid-out MaxX from ScrollState
+
+	if pane.tabScroll.MaxX <= 0 {
+		t.Fatalf("expected tab bar to overflow horizontally with 15 tabs, got MaxX=%v", pane.tabScroll.MaxX)
+	}
+	hasLeft, hasRight := dirTabOverflowState(pane.tabScroll)
+	if hasLeft || !hasRight {
+		t.Fatalf("expected initial overflow (left=false, right=true), got left=%v right=%v (X=%v MaxX=%v)",
+			hasLeft, hasRight, pane.tabScroll.X, pane.tabScroll.MaxX)
+	}
+	if _, ok := tt.Find("Scroll Tabs Right"); !ok {
+		t.Fatal("expected right scroll arrow button visible when tabs overflow right")
+	}
+	if _, ok := tt.Find("Scroll Tabs Left"); ok {
+		t.Fatal("expected left scroll arrow button hidden at X=0")
+	}
+
+	// Verify overflow tab pills respect min/max width (compare spacing between folder_01 and folder_02)
+	// and New Tab (+) stays pinned and visible inside the window
+	r1, ok1 := tt.Find("folder_01")
+	r2, ok2 := tt.Find("folder_02")
+	if !ok1 || !ok2 {
+		t.Fatalf("expected folder_01 and folder_02 tabs visible, got ok1=%v ok2=%v", ok1, ok2)
+	}
+	step := r2.X - r1.X
+	if step < dirTabMinWidth-1 || step > dirTabMaxWidth+12 {
+		t.Fatalf("expected tab pill pitch in [%v, %v], got %v (r1=%+v r2=%+v)", dirTabMinWidth, dirTabMaxWidth+12, step, r1, r2)
+	}
+	if rPlus, ok := tt.Find(app.t("toolbar.new_tab")); !ok || rPlus.X+rPlus.W > 1000 {
+		t.Fatalf("expected New Tab (+) button pinned and visible within window, ok=%v rect=%+v", ok, rPlus)
+	}
+
+	// Click right scroll arrow -> scrolls right and reveals left scroll arrow
+	if err := tt.Click("Scroll Tabs Right"); err != nil {
+		t.Fatalf("click Scroll Tabs Right failed: %v", err)
+	}
+	tt.Advance(220 * time.Millisecond)
+	tt.Frame()
+	tt.Frame()
+	if pane.tabScroll.X <= 0 {
+		t.Fatalf("expected clicking right scroll arrow to increase scroll X, got %v", pane.tabScroll.X)
+	}
+	if _, ok := tt.Find("Scroll Tabs Left"); !ok {
+		t.Fatal("expected left scroll arrow visible after scrolling right")
+	}
+
+	// Click left scroll arrow -> scrolls back toward 0
+	prevX := pane.tabScroll.X
+	if err := tt.Click("Scroll Tabs Left"); err != nil {
+		t.Fatalf("click Scroll Tabs Left failed: %v", err)
+	}
+	tt.Advance(220 * time.Millisecond)
+	tt.Frame()
+	if pane.tabScroll.X >= prevX {
+		t.Fatalf("expected clicking left scroll arrow to decrease scroll X from %v, got %v", prevX, pane.tabScroll.X)
+	}
+
+	// Headless pointer drag reorder: drag folder_01 (idx 1) onto the right half of folder_03 (idx 3)
+	tab1ID := pane.Tabs[1].ID
+	tab2ID := pane.Tabs[2].ID
+	tab3ID := pane.Tabs[3].ID
+	rDrag1, ok := tt.Find("folder_01")
+	if !ok {
+		t.Fatal("expected folder_01 visible for drag reorder")
+	}
+	rDrag3, ok := tt.Find("folder_03")
+	if !ok {
+		t.Fatal("expected folder_03 visible for drag reorder")
+	}
+	tt.Press(rDrag1.X+rDrag1.W/2, rDrag1.Y+rDrag1.H/2)
+	tt.Move(rDrag1.X+rDrag1.W/2+20, rDrag1.Y+rDrag1.H/2)
+	tt.Move(rDrag3.X+rDrag3.W-2, rDrag3.Y+rDrag3.H/2)
+	tt.Frame()
+	tt.Release(rDrag3.X+rDrag3.W-2, rDrag3.Y+rDrag3.H/2)
+	tt.Frame()
+	if pane.Tabs[1].ID != tab2ID || pane.Tabs[2].ID != tab3ID || pane.Tabs[3].ID != tab1ID {
+		t.Fatalf("expected pointer drag reorder [tab2, tab3, tab1], got [%d, %d, %d]", pane.Tabs[1].ID, pane.Tabs[2].ID, pane.Tabs[3].ID)
+	}
+}
+
+func TestDirSplitShortcutsPerTabSortAndNativeTagSplit(t *testing.T) {
+	app, dirA, _, _ := newDirSplitTestApp(t, i18n.LangEN)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	// Alt+Cmd+\ splits vertically (Left | Right)
+	tt.Key(ui.Alt|ui.Cmd, ui.KeyBackslash)
+	tt.Frame()
+	if app.dirPaneCount() != 2 || !app.dirRoot.hasAxis(SplitHorizontal) {
+		t.Fatalf("expected Alt+Cmd+\\ to create vertical-divider split, got panes=%d", app.dirPaneCount())
+	}
+
+	// Per-tab independent sorting: sort Pane 2 by Size desc while Pane 1 remains Name asc
+	pane1 := app.dirRoot.First.Pane
+	pane2 := app.dirRoot.Second.Pane
+	app.toggleSortForTab(pane2.activeTab(), SortSize)
+	if pane2.activeTab().SortField != SortSize || !pane2.activeTab().SortDesc {
+		t.Fatalf("expected pane2 sorted by Size desc, got field=%v desc=%v", pane2.activeTab().SortField, pane2.activeTab().SortDesc)
+	}
+	if pane1.activeTab().SortField != SortName || pane1.activeTab().SortDesc {
+		t.Fatalf("expected pane1 sort unaffected (Name asc), got field=%v desc=%v", pane1.activeTab().SortField, pane1.activeTab().SortDesc)
+	}
+	// Verify pane2 file order puts z_big.txt before a_small.txt (after nested_dir)
+	var files2 []string
+	for _, e := range pane2.activeTab().Filtered {
+		if !e.IsDir {
+			files2 = append(files2, e.Name)
+		}
+	}
+	if len(files2) < 2 || files2[0] != "z_big.txt" || files2[1] != "a_small.txt" {
+		t.Fatalf("expected pane2 files sorted by size desc [z_big.txt, a_small.txt], got %v", files2)
+	}
+
+	// Alt+Cmd+Shift+\ splits horizontally (Top / Bottom)
+	tt.Key(ui.Alt|ui.Cmd|ui.Shift, ui.KeyBackslash)
+	tt.Frame()
+	if app.dirPaneCount() != 3 || !app.dirRoot.hasAxis(SplitVertical) {
+		t.Fatalf("expected Alt+Cmd+Shift+\\ to create horizontal-divider split, got panes=%d", app.dirPaneCount())
+	}
+
+	// Close other tabs / tabs to right within a pane
+	p := app.activeDirPane()
+	app.openNewTabInPane(p.ID)
+	app.openNewTabInPane(p.ID)
+	if len(p.Tabs) != 3 {
+		t.Fatalf("expected 3 tabs in focused pane, got %d", len(p.Tabs))
+	}
+	firstID := p.Tabs[0].ID
+	app.closeDirTabsToRight(p.ID, firstID)
+	if len(p.Tabs) != 1 || p.Tabs[0].ID != firstID {
+		t.Fatalf("expected closeDirTabsToRight to leave only first tab, got len=%d", len(p.Tabs))
+	}
+
+	// Native tag split when supported
+	ctx := context.Background()
+	_ = app.eng.Store.UpsertFiles(ctx, []store.FileRecord{{
+		HostID:     string(provider.LocalHostID),
+		Path:       filepath.Join(dirA, "a_small.txt"),
+		ParentPath: dirA,
+		Name:       "a_small.txt",
+		Ext:        ".txt",
+		IndexedAt:  1,
+	}})
+	if app.eng.NativeTagIndexSupported(provider.LocalHostID) {
+		tag := store.NativeTagSummary{Key: "work", Name: "Work", Color: 4, Count: 1}
+		p4 := app.splitDirWithNativeTag(app.activeDirPaneID, provider.LocalHostID, tag, SplitHorizontal)
+		if p4 == nil || app.dirPaneCount() != 4 || !p4.activeTab().nativeTagView() {
+			t.Fatalf("expected native tag split to create 4th pane in tag view, got panes=%d", app.dirPaneCount())
+		}
+	}
+}
+
+func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
+	app, _, dirB, _ := newDirSplitTestApp(t, i18n.LangZH)
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+
+	tab := app.curTab()
+	// 1. Fresh folder: nothing selected, preview collapsed, auto-preview enabled (open eye -> "关闭预览").
+	if tab.SelectedIdx != -1 || tab.selectedCount() != 0 {
+		t.Fatalf("expected initial folder to have no selection, got idx=%d count=%d", tab.SelectedIdx, tab.selectedCount())
+	}
+	if tab.ShowPreview || !tab.AutoPreview {
+		t.Fatalf("expected preview collapsed and auto-preview enabled initially, got show=%v auto=%v", tab.ShowPreview, tab.AutoPreview)
+	}
+	if _, ok := tt.Find("关闭预览"); !ok {
+		t.Fatalf("expected open-eye button labeled '关闭预览' when auto-preview is enabled")
+	}
+
+	// Clicking a folder selects it but does NOT auto-expand a collapsed preview.
+	if err := tt.Click("nested_dir"); err != nil {
+		t.Fatalf("click nested_dir: %v", err)
+	}
+	tt.Frame()
+	if tab.ShowPreview {
+		t.Fatalf("expected clicking folder not to auto-expand collapsed preview")
+	}
+
+	// Clicking a file auto-expands preview.
+	if err := tt.Click("a_small.txt"); err != nil {
+		t.Fatalf("click a_small.txt: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tab.ShowPreview {
+		t.Fatalf("expected clicking file to auto-expand preview")
+	}
+	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "a_small.txt" {
+		t.Fatalf("expected preview tab for a_small.txt, got %+v", pt)
+	}
+
+	// Clicking blank area in file directory deselects and auto-collapses preview while keeping AutoPreview=true.
+	rFile, ok := tt.Find("z_big.txt")
+	if !ok {
+		t.Fatalf("could not locate z_big.txt")
+	}
+	tt.ClickAt(rFile.X+20, rFile.Y+rFile.H+100)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if tab.SelectedIdx != -1 || tab.selectedCount() != 0 {
+		t.Fatalf("expected blank click to clear selection, got idx=%d count=%d", tab.SelectedIdx, tab.selectedCount())
+	}
+	if tab.ShowPreview || !tab.AutoPreview {
+		t.Fatalf("expected blank click to collapse preview while keeping AutoPreview=true, got show=%v auto=%v", tab.ShowPreview, tab.AutoPreview)
+	}
+
+	// Clicking file again auto-expands; closing the last preview tab auto-collapses preview.
+	if err := tt.Click("z_big.txt"); err != nil {
+		t.Fatalf("click z_big.txt: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tab.ShowPreview {
+		t.Fatalf("expected clicking z_big.txt to re-expand preview")
+	}
+	app.closeActivePreviewTab()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if tab.ShowPreview {
+		t.Fatalf("expected closing last preview tab to auto-collapse preview")
+	}
+	if !tab.AutoPreview {
+		t.Fatalf("expected AutoPreview to remain enabled after closing last preview tab")
+	}
+
+	// Clicking file again re-opens preview, then clicking eye button ("关闭预览") closes preview and switches to closed eye ("自动开启预览").
+	if err := tt.Click("a_small.txt"); err != nil {
+		t.Fatalf("click a_small.txt again: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tab.ShowPreview {
+		t.Fatalf("expected preview to re-open on file click")
+	}
+	if err := tt.Click("关闭预览"); err != nil {
+		t.Fatalf("click 关闭预览 button: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if tab.AutoPreview || tab.ShowPreview {
+		t.Fatalf("expected clicking 关闭预览 to disable AutoPreview and collapse preview, got auto=%v show=%v", tab.AutoPreview, tab.ShowPreview)
+	}
+	if _, ok := tt.Find("自动开启预览"); !ok {
+		t.Fatalf("expected closed-eye button labeled '自动开启预览' after disabling auto-preview")
+	}
+
+	// While auto-preview is disabled (closed eye), clicking files selects them without auto-expanding preview.
+	if err := tt.Click("z_big.txt"); err != nil {
+		t.Fatalf("click z_big.txt with auto-preview off: %v", err)
+	}
+	tt.Frame()
+	if tab.ShowPreview {
+		t.Fatalf("expected preview to stay collapsed when auto-preview is disabled")
+	}
+	if ent, ok := app.selectedEntry(tab); !ok || ent.Name != "z_big.txt" {
+		t.Fatalf("expected z_big.txt to still be selected, got %+v", ent)
+	}
+
+	// Clicking closed-eye button ("自动开启预览") re-enables auto-preview and immediately previews the selected file.
+	if err := tt.Click("自动开启预览"); err != nil {
+		t.Fatalf("click 自动开启预览 button: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tab.AutoPreview || !tab.ShowPreview {
+		t.Fatalf("expected clicking 自动开启预览 to enable AutoPreview and open preview for selected file, got auto=%v show=%v", tab.AutoPreview, tab.ShowPreview)
+	}
+	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "z_big.txt" {
+		t.Fatalf("expected preview tab for selected z_big.txt, got %+v", pt)
+	}
+
+	// Navigating into another folder resets selection to none and collapses ephemeral-only preview.
+	app.navigateTo(tab, provider.LocalHostID, dirB, "")
+	tt.Frame()
+	if tab.SelectedIdx != -1 || tab.selectedCount() != 0 {
+		t.Fatalf("expected navigating into dirB to leave nothing selected, got idx=%d count=%d", tab.SelectedIdx, tab.selectedCount())
+	}
+	if tab.ShowPreview {
+		t.Fatalf("expected navigating into dirB with only ephemeral preview tab to collapse preview")
+	}
+}

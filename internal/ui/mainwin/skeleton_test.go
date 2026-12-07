@@ -105,6 +105,9 @@ func TestSkeletonStartupAndAsyncDirNavigation(t *testing.T) {
 	tt.Frame()
 
 	// 3. WebView skeleton overlays render cleanly for each built-in plugin layout.
+	app.handleRowClick(tab, 0, 0) // b.md auto-expands preview
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 	pane := app.activePreviewPane()
 	pt := pane.activeTab()
 	for _, pluginID := range []string{"builtin.code", "builtin.table", "builtin.archive", "builtin.markdown"} {

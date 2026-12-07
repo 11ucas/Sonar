@@ -34,9 +34,11 @@ const (
 	ActionViewList          = "view_list"
 	ActionViewGrid          = "view_grid"
 	ActionViewTree          = "view_tree"
-	ActionSplitPreviewRight = "split_preview_right"
-	ActionSplitPreviewDown  = "split_preview_down"
-	ActionClosePreviewTab   = "close_preview_tab"
+	ActionSplitPreviewRight  = "split_preview_right"
+	ActionSplitPreviewDown   = "split_preview_down"
+	ActionSplitDirVertical   = "split_dir_vertical"
+	ActionSplitDirHorizontal = "split_dir_horizontal"
+	ActionClosePreviewTab    = "close_preview_tab"
 	ActionNewTab            = "new_tab"
 	ActionCloseTabOrWindow  = "close_tab_or_window"
 	ActionCloseWindow       = "close_window"
@@ -105,6 +107,8 @@ var Actions = []Action{
 	{ID: ActionViewTree, Group: GroupViews, LabelKey: "shortcuts.item.view_tree", Defaults: []string{"CmdOrCtrl+3"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
 	{ID: ActionSplitPreviewRight, Group: GroupViews, LabelKey: "shortcuts.item.split_right", Defaults: []string{"CmdOrCtrl+Backslash"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
 	{ID: ActionSplitPreviewDown, Group: GroupViews, LabelKey: "shortcuts.item.split_down", Defaults: []string{"CmdOrCtrl+Shift+Backslash"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
+	{ID: ActionSplitDirVertical, Group: GroupViews, LabelKey: "shortcuts.item.split_dir_vertical", Defaults: []string{"Alt+CmdOrCtrl+Backslash"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
+	{ID: ActionSplitDirHorizontal, Group: GroupViews, LabelKey: "shortcuts.item.split_dir_horizontal", Defaults: []string{"Alt+CmdOrCtrl+Shift+Backslash"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
 	{ID: ActionClosePreviewTab, Group: GroupViews, LabelKey: "shortcuts.item.close_preview_tab", Defaults: []string{"CmdOrCtrl+Shift+W"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
 	{ID: ActionNewTab, Group: GroupViews, LabelKey: "shortcuts.item.new_tab", Defaults: []string{"CmdOrCtrl+T"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
 	{ID: ActionCloseTabOrWindow, Group: GroupViews, LabelKey: "shortcuts.item.close_tab_or_window", Defaults: []string{"CmdOrCtrl+W"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},

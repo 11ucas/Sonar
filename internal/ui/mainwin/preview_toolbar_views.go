@@ -146,11 +146,11 @@ func (a *App) viewPreviewUnifiedToolbar(c *ui.Context, dirTab *Tab, pane *Previe
 }
 
 func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *PreviewTab, spec preview.ToolbarSpec) previewToolbarLayout {
-	width := float32(dirTab.PreviewWidth)
-	if width <= 0 {
-		width = defaultPreviewWidth
+	width := float32(defaultPreviewWidth)
+	if dirTab != nil && dirTab.PreviewWidth > 0 {
+		width = float32(dirTab.PreviewWidth)
 	}
-	if pane != nil {
+	if pane != nil && dirTab != nil {
 		if paneWidth := previewPaneAllocatedWidth(dirTab.PreviewRoot, pane.ID, width); paneWidth > 0 {
 			width = paneWidth
 		}
@@ -328,10 +328,12 @@ func (a *App) viewPreviewModeControl(c *ui.Context, dirTab *Tab, pane *PreviewPa
 	box.Children(func() {
 		if pt.Plan.Editable {
 			if a.previewToolbarSegIcon(c, grp, "preview", theme.IconPreview, a.t("preview.tab_preview"), !pt.EditMode).Clicked() {
+				a.focusPaneForTab(dirTab)
 				dirTab.ActivePreviewPaneID = pane.ID
 				a.setPreviewTabEditMode(pt, false)
 			}
 			if a.previewToolbarSegIcon(c, grp, "edit", theme.IconEdit, a.t("preview.tab_edit"), pt.EditMode).Clicked() {
+				a.focusPaneForTab(dirTab)
 				dirTab.ActivePreviewPaneID = pane.ID
 				a.setPreviewTabEditMode(pt, true)
 			}
@@ -339,11 +341,13 @@ func (a *App) viewPreviewModeControl(c *ui.Context, dirTab *Tab, pane *PreviewPa
 		}
 		if a.previewToolbarSegIcon(c, grp, "inspector", theme.IconInfo, a.t("preview.tab_inspector"), !pt.ImageZoomWebView).Clicked() {
 			a.markWindowInteracted()
+			a.focusPaneForTab(dirTab)
 			dirTab.ActivePreviewPaneID = pane.ID
 			pt.ImageZoomWebView = false
 		}
 		if a.previewToolbarSegIcon(c, grp, "zoom", theme.IconZoomIn, a.t("preview.tab_zoom"), pt.ImageZoomWebView).Clicked() {
 			a.markWindowInteracted()
+			a.focusPaneForTab(dirTab)
 			dirTab.ActivePreviewPaneID = pane.ID
 			pt.ImageZoomWebView = true
 			a.ensureTabWebView(pt)
@@ -398,7 +402,8 @@ func (a *App) togglePreviewInspector(dirTab *Tab, pane *PreviewPane, pt *Preview
 		return
 	}
 	a.markWindowInteracted()
-	if dirTab != nil {
+	if dirTab != nil && pane != nil {
+		a.focusPaneForTab(dirTab)
 		dirTab.ActivePreviewPaneID = pane.ID
 	}
 	pt.ShowInspector = !pt.ShowInspector
@@ -421,7 +426,8 @@ func (a *App) openPreviewExternal(dirTab *Tab, pane *PreviewPane, pt *PreviewTab
 		return
 	}
 	a.markWindowInteracted()
-	if dirTab != nil {
+	if dirTab != nil && pane != nil {
+		a.focusPaneForTab(dirTab)
 		dirTab.ActivePreviewPaneID = pane.ID
 	}
 	a.openLocalEntryWithOS(pt.Plan.Entry)
@@ -486,16 +492,18 @@ func (a *App) openPreviewToolbarSearch(pt *PreviewTab, item preview.ToolbarItem)
 	a.dispatchPreviewToolbarAction(pt, item.ID, map[string]any{"type": "open"})
 }
 
-func (a *App) focusedPreviewTab(c *ui.Context, t *Tab) *PreviewTab {
-	if !a.showPreview || t == nil {
-		return nil
-	}
+func (a *App) focusedPreviewTab(c *ui.Context, _ *Tab) *PreviewTab {
 	var focused *PreviewTab
-	t.PreviewRoot.walkPanes(func(pane *PreviewPane) {
-		if pane.focusRegion.FocusWithin(c) {
-			focused = pane.activeTab()
+	for _, dirTab := range a.visibleDirTabs() {
+		if dirTab == nil || !dirTab.ShowPreview || dirTab.PreviewRoot == nil {
+			continue
 		}
-	})
+		dirTab.PreviewRoot.walkPanes(func(pane *PreviewPane) {
+			if pane.focusRegion.FocusWithin(c) {
+				focused = pane.activeTab()
+			}
+		})
+	}
 	return focused
 }
 
@@ -745,7 +753,7 @@ func (a *App) previewSecondaryActions(dirTab *Tab, pane *PreviewPane, pt *Previe
 			item:  item,
 		})
 	}
-	if pt.Plan.Entry.Path != "" && dirTab.PreviewRoot != nil && dirTab.PreviewRoot.leafCount() < maxPreviewPanes {
+	if pt.Plan.Entry.Path != "" && dirTab != nil && dirTab.PreviewRoot != nil && dirTab.PreviewRoot.leafCount() < maxPreviewPanes {
 		entries = append(entries,
 			previewToolbarEntry{
 				label: a.t("preview.split_right_tip"),
@@ -886,6 +894,7 @@ func (a *App) viewPreviewToolbarEntry(c *ui.Context, dirTab *Tab, pane *PreviewP
 		}
 	case previewToolbarHostTerminal:
 		if a.previewToolIconButton(c, fmt.Sprintf("preview-terminal:%d", pt.ID), theme.IconTerminal, entry.label, false, false).Clicked() {
+			a.focusPaneForTab(dirTab)
 			dirTab.ActivePreviewPaneID = pane.ID
 			a.openInTerminal(pt.Plan.Entry.Path, pt.Plan.Entry.IsDir)
 		}
@@ -1018,6 +1027,7 @@ func (a *App) executePreviewToolbarHostAction(dirTab *Tab, pane *PreviewPane, pt
 	case previewToolbarHostSplitD:
 		a.splitPreviewTab(pane.ID, pt.ID, SplitVertical)
 	case previewToolbarHostTerminal:
+		a.focusPaneForTab(dirTab)
 		dirTab.ActivePreviewPaneID = pane.ID
 		a.openInTerminal(pt.Plan.Entry.Path, pt.Plan.Entry.IsDir)
 	}

@@ -411,6 +411,7 @@ func TestSidebarAndPreviewExpandCollapseAnimations(t *testing.T) {
 		t.Run(platform, func(t *testing.T) {
 			app, tt, _ := newMotionTestApp(t)
 			app.SetChromePlatform(platform)
+			app.setPreviewOpen(true)
 			tt.Frame()
 			tt.Advance(300 * time.Millisecond)
 
@@ -596,6 +597,9 @@ func TestSidebarAndPreviewExpandCollapseAnimations(t *testing.T) {
 
 func TestCollapsibleSplitDividerDragAndReset(t *testing.T) {
 	app, tt, _ := newMotionTestApp(t)
+	app.setPreviewOpen(true)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 
 	drag := func(x1, y1, x2, y2 float32) {
 		tt.Press(x1, y1)

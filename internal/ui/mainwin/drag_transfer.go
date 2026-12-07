@@ -209,6 +209,64 @@ func (a *App) handleCrossWindowDataDrop(drop mygotransfer.Drop, dstHost provider
 	return false
 }
 
+// attachDirDropWithSplit combines attachDirDrop with directory-pane edge-hover folder split support.
+func (a *App) attachDirDropWithSplit(c *ui.Context, el ui.Element, dstHost provider.HostID, dstDir string, dragState *dirPaneDragState, setPending func(func())) bool {
+	if dstDir == "" {
+		return false
+	}
+	hovered := false
+	if payload, over := ui.DragOver[DragPayload](el); over {
+		a.observeFolderDragOver(c, dragState, payload)
+		if dragState == nil || !dragState.folderReady {
+			hovered = true
+		}
+	}
+	if _, over := ui.DataDragOver(el, mygotransfer.DropOptions{
+		Formats:    []mygotransfer.Format{sonarDragFormat, mygotransfer.FileList},
+		Operations: mygotransfer.Copy,
+	}); over {
+		hovered = true
+	}
+	if el.FileDragOver() {
+		hovered = true
+	}
+	if payload, ok := ui.Drop[DragPayload](el); ok {
+		p := payload
+		if dragState != nil {
+			if splitZone, splitOK := a.consumeFolderSplitDrop(dragState.pane.ID, p); splitOK {
+				paneID := dragState.pane.ID
+				setPending(func() {
+					a.handleDropFolderToSplitPane(p, paneID, splitZone)
+				})
+			} else {
+				setPending(func() {
+					a.handleDropToDir(p, dstHost, dstDir)
+				})
+			}
+		} else {
+			setPending(func() {
+				a.handleDropToDir(p, dstHost, dstDir)
+			})
+		}
+	}
+	if drop, ok := ui.DropData(el, mygotransfer.DropOptions{
+		Formats:    []mygotransfer.Format{sonarDragFormat, mygotransfer.FileList},
+		Operations: mygotransfer.Copy,
+	}); ok {
+		d := drop
+		setPending(func() {
+			a.handleCrossWindowDataDrop(d, dstHost, dstDir)
+		})
+	}
+	if extFiles := el.DroppedFiles(); len(extFiles) > 0 {
+		files := append([]string(nil), extFiles...)
+		setPending(func() {
+			a.handleExternalOSDropToDir(dstHost, dstDir, files)
+		})
+	}
+	return hovered
+}
+
 // attachDirDrop accepts in-window DragPayload, cross-window Sonar data drag, and external OS files.
 // Returns true if hovered by any valid drag, and schedules pending drop via setPending.
 func (a *App) attachDirDrop(el ui.Element, dstHost provider.HostID, dstDir string, setPending func(func())) bool {

@@ -347,8 +347,8 @@ func TestICloudDisabledInterceptsDirectNavigation(t *testing.T) {
 		Name:   "Reports",
 		IsDir:  true,
 	})
-	if !app.icloudEnableOpen || len(app.tabs) != 1 {
-		t.Fatalf("expected openInNewTab to iCloud path to be intercepted, open=%v tabs=%d", app.icloudEnableOpen, len(app.tabs))
+	if !app.icloudEnableOpen || app.totalTabCount() != 1 {
+		t.Fatalf("expected openInNewTab to iCloud path to be intercepted, open=%v tabs=%d", app.icloudEnableOpen, app.totalTabCount())
 	}
 }
 
@@ -399,7 +399,7 @@ func TestICloudSettingsToggleAndDisableCleanup(t *testing.T) {
 	if tab.Dir != fx.driveRoot {
 		t.Fatalf("expected tab in iCloud Drive, got %q", tab.Dir)
 	}
-	pt := app.activePreviewPaneFor(tab).activeTab()
+	pt := app.activePreviewPane().activeTab()
 	if pt == nil || pt.Path != fx.localDoc {
 		t.Fatalf("expected active preview tab for %q, got %+v", fx.localDoc, pt)
 	}
@@ -433,7 +433,7 @@ func TestICloudSettingsToggleAndDisableCleanup(t *testing.T) {
 	if tab.Dir != fx.home {
 		t.Fatalf("expected open iCloud tab to fall back to home %q, got %q", fx.home, tab.Dir)
 	}
-	if afterPT := app.activePreviewPaneFor(tab).activeTab(); afterPT != nil && app.isLocalMobileDocsPath(afterPT.Path) {
+	if afterPT := app.activePreviewPane().activeTab(); afterPT != nil && app.isLocalMobileDocsPath(afterPT.Path) {
 		t.Fatalf("expected iCloud preview tab to be closed on disable, still have %q", afterPT.Path)
 	}
 	if _, ok, err := fx.eng.Store.GetFileByPath(ctx, string(provider.LocalHostID), fx.localDoc); err != nil || ok {
@@ -607,7 +607,7 @@ func TestICloudPreviewGuardrailDownloadAndEvict(t *testing.T) {
 	if !tt.HasText("This file is stored only in iCloud") || !tt.HasText("Download Now") {
 		t.Fatal("expected iCloud placeholder preview card with Download Now button")
 	}
-	pt := app.activePreviewPaneFor(tab).activeTab()
+	pt := app.activePreviewPane().activeTab()
 	if pt == nil || pt.needsWebView() || pt.NativeTextBody != "" {
 		t.Fatalf("cloud-only preview must not use WebView or read file body: %+v", pt)
 	}
@@ -617,7 +617,7 @@ func TestICloudPreviewGuardrailDownloadAndEvict(t *testing.T) {
 	app.selectPathInTab(tab, fx.datalessPath)
 	app.syncPreview()
 	tt.Frame()
-	if pt2 := app.activePreviewPaneFor(tab).activeTab(); pt2 == nil || pt2.isRasterImage() {
+	if pt2 := app.activePreviewPane().activeTab(); pt2 == nil || pt2.isRasterImage() {
 		t.Fatalf("dataless image must not be treated as local raster image in preview")
 	}
 
@@ -660,7 +660,7 @@ func TestICloudPreviewGuardrailDownloadAndEvict(t *testing.T) {
 	if sel, ok := app.selectedEntry(tab); !ok || sel.Path != materializedPath || sel.IsCloudOnly() {
 		t.Fatalf("expected refreshed materialized entry selected, got ok=%v ent=%+v", ok, sel)
 	}
-	if pt3 := app.activePreviewPaneFor(tab).activeTab(); pt3 == nil || !strings.Contains(pt3.NativeTextBody, "freshly downloaded text") {
+	if pt3 := app.activePreviewPane().activeTab(); pt3 == nil || !strings.Contains(pt3.NativeTextBody, "freshly downloaded text") {
 		t.Fatalf("expected preview to refresh with downloaded file content, got %+v", pt3)
 	}
 

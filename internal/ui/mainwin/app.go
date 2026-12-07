@@ -68,6 +68,7 @@ type FileClipboard struct {
 type DragPayload struct {
 	HostID provider.HostID
 	Paths  []string
+	IsDir  bool
 }
 
 const (
@@ -78,6 +79,7 @@ const (
 )
 
 type Tab struct {
+	ID                    uint64
 	HostID                provider.HostID
 	Dir                   string
 	DirGen                uint64
@@ -137,19 +139,24 @@ type Tab struct {
 	TreeRows              []TreeRow
 	BackStack             []string
 	ForwardStack          []string
+	SortField             SortField
+	SortDesc              bool
 	ErrMsg                string
 
 	// Per-directory-tab Preview Tabs & Recursive Split Tree
-	PreviewRoot         *PreviewSplitNode
-	ActivePreviewPaneID uint64
-	PreviewWidth        float32
+	PreviewRoot          *PreviewSplitNode
+	ActivePreviewPaneID  uint64
+	PreviewWidth         float32
+	ShowPreview          bool
+	AutoPreview          bool
+	previewDragOvershoot float32
 }
 
 func (t *Tab) isPathSelected(path string, idx int) bool {
 	if len(t.SelectedSet) > 0 {
 		return t.SelectedSet[path]
 	}
-	return idx == t.SelectedIdx
+	return t.SelectedIdx >= 0 && idx == t.SelectedIdx
 }
 
 func (t *Tab) selectedCount() int {
@@ -170,6 +177,12 @@ func (t *Tab) selectedCount() int {
 
 func (t *Tab) clearSelection() {
 	t.SelectedSet = nil
+}
+
+func (t *Tab) deselectAll() {
+	t.SelectedSet = nil
+	t.SelectedIdx = -1
+	t.AnchorIdx = -1
 }
 
 func (t *Tab) Title() string {
@@ -206,15 +219,17 @@ type App struct {
 	showSidebar          bool
 	showPreview          bool
 	preferredViewMode    ViewMode
-	sortField            SortField
-	sortDesc             bool
 	vimMode              bool
 	showHidden           bool
 	persistCfg           bool
 
-	// Navigation & Tabs
-	tabs               []*Tab
-	activeTab          int
+	// Navigation, Directory Split Tree & Tabs
+	dirRoot            *DirSplitNode
+	activeDirPaneID    uint64
+	nextDirID          uint64
+	lastDirDropPane    uint64
+	lastDirDropZone    PreviewDropZone
+	dirFolderHover     dirFolderHoverState
 	homeDir            string
 	favorites          []favoriteItem
 	hostMetaMu         sync.Mutex
@@ -483,7 +498,7 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		tr:             tr,
 		sidebarWidth:   224,
 		showSidebar:    true,
-		showPreview:    true,
+		showPreview:    false,
 		vimMode:        eng.Config.VimMode,
 		showHidden:     eng.Config.ShowHidden,
 		homeDir:        home,
@@ -523,8 +538,16 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 	}
 
 	first := a.newWorkspaceTab(hostID, startDir)
-	a.tabs = []*Tab{first}
-	a.activeTab = 0
+	firstPane := &DirPane{
+		ID:        a.allocDirID(),
+		Tabs:      []*Tab{first},
+		ActiveIdx: 0,
+	}
+	a.dirRoot = &DirSplitNode{
+		ID:   a.allocDirID(),
+		Pane: firstPane,
+	}
+	a.activeDirPaneID = firstPane.ID
 	if pendingICloudStart != "" {
 		a.openICloudEnableModal(first, pendingICloudStart, "", false)
 	}
@@ -659,7 +682,7 @@ func (a *App) SyncFromConfig() {
 			a.tr = newTR
 			a.eng.Preview.SetLang(newTR.Lang())
 			a.cancelQuickSearch()
-			for _, tab := range a.tabs {
+			for _, tab := range a.allTabs() {
 				if tab.CategoryID != "" {
 					if tab.nativeTagView() {
 						tab.CategoryLbl = "#" + tab.NativeTagName
@@ -739,16 +762,7 @@ func (a *App) closeWindow() {
 }
 
 func (a *App) openNewTab() {
-	cur := a.curTab()
-	if cur == nil {
-		return
-	}
-	a.markWindowInteracted()
-	cur.stopS3SearchPage()
-	t := a.newWorkspaceTab(cur.HostID, cur.Dir)
-	a.tabs = append(a.tabs, t)
-	a.activeTab = len(a.tabs) - 1
-	a.loadTab(t)
+	a.openNewTabInPane(a.activeDirPaneID)
 }
 
 // OpenNewTab opens a new workspace tab in this window (safe to call from OS menu handlers).
@@ -761,9 +775,13 @@ func (a *App) OpenNewTab() {
 }
 
 func (a *App) closeActiveTabOrWindow() {
-	if len(a.tabs) > 1 {
-		a.closeWorkspaceTab(a.activeTab)
-		return
+	if a.totalTabCount() > 1 {
+		if pane := a.activeDirPane(); pane != nil {
+			if act := pane.activeTab(); act != nil {
+				a.closeDirTab(pane.ID, act.ID)
+				return
+			}
+		}
 	}
 	a.closeWindow()
 }
@@ -850,7 +868,7 @@ func (a *App) IsCleanInitialState() bool {
 	if a.windowInteracted {
 		return false
 	}
-	if len(a.tabs) != 1 {
+	if a.totalTabCount() != 1 || a.dirPaneCount() != 1 {
 		return false
 	}
 	t := a.curTab()
@@ -959,7 +977,7 @@ func (a *App) SetLanguage(lang string) {
 	a.eng.Config.Language = a.tr.Lang()
 	a.eng.Preview.SetLang(a.tr.Lang())
 	a.cancelQuickSearch()
-	for _, tab := range a.tabs {
+	for _, tab := range a.allTabs() {
 		if tab.CategoryID != "" {
 			if tab.nativeTagView() {
 				tab.CategoryLbl = "#" + tab.NativeTagName
@@ -1262,7 +1280,7 @@ func (a *App) Close() {
 		a.connectInviteTimer = nil
 	}
 	a.cancelQuickSearch()
-	for _, tab := range a.tabs {
+	for _, tab := range a.allTabs() {
 		if tab != nil {
 			tab.resetDirLoading()
 			tab.resetCategoryLoading()
@@ -1295,24 +1313,28 @@ func (a *App) Close() {
 }
 
 func (a *App) curTab() *Tab {
-	if a.activeTab < 0 || a.activeTab >= len(a.tabs) {
-		a.activeTab = 0
+	pane := a.activeDirPane()
+	if pane == nil {
+		return nil
 	}
-	return a.tabs[a.activeTab]
+	return pane.activeTab()
 }
 
 func (a *App) reloadVisibleTabs() {
-	a.refreshTabPreserveSelection(a.curTab())
+	for _, t := range a.visibleDirTabs() {
+		a.refreshTabPreserveSelection(t)
+	}
 }
 
 // refreshLiveLocalTabs auto-refreshes visible local directories on real-time fsnotify index updates
 // without disturbing the user's current selection or active path input.
 func (a *App) refreshLiveLocalTabs() {
-	t := a.curTab()
-	if t == nil || t.HostID != provider.LocalHostID || t.CategoryID != "" || t.DirLoading {
-		return
+	for _, t := range a.visibleDirTabs() {
+		if t == nil || t.HostID != provider.LocalHostID || t.CategoryID != "" || t.DirLoading {
+			continue
+		}
+		a.refreshTabPreserveSelection(t)
 	}
-	a.refreshTabPreserveSelection(t)
 }
 
 func (a *App) refreshDirsIfVisible(dirs []string) {
@@ -1320,32 +1342,33 @@ func (a *App) refreshDirsIfVisible(dirs []string) {
 	for _, d := range dirs {
 		dirty[filepath.Clean(d)] = true
 	}
-	t := a.curTab()
-	if t == nil || t.HostID != provider.LocalHostID || t.CategoryID != "" || t.DirLoading {
-		return
-	}
-	rootDirty := dirty[filepath.Clean(t.Dir)]
-	if !rootDirty && a.icloudStatus.Available && icloud.IsDriveRoot(a.icloudStatus.MobileDocsDir, t.Dir) && dirty[filepath.Clean(a.icloudStatus.MobileDocsDir)] {
-		rootDirty = true
-	}
-	var dirtyExpanded map[string]bool
-	if a.effectiveViewMode(t) == ViewTree && len(t.TreeExpanded) > 0 {
-		for exp := range t.TreeExpanded {
-			if dirty[exp] {
-				if dirtyExpanded == nil {
-					dirtyExpanded = make(map[string]bool)
+	for _, t := range a.visibleDirTabs() {
+		if t == nil || t.HostID != provider.LocalHostID || t.CategoryID != "" || t.DirLoading {
+			continue
+		}
+		rootDirty := dirty[filepath.Clean(t.Dir)]
+		if !rootDirty && a.icloudStatus.Available && icloud.IsDriveRoot(a.icloudStatus.MobileDocsDir, t.Dir) && dirty[filepath.Clean(a.icloudStatus.MobileDocsDir)] {
+			rootDirty = true
+		}
+		var dirtyExpanded map[string]bool
+		if a.effectiveViewMode(t) == ViewTree && len(t.TreeExpanded) > 0 {
+			for exp := range t.TreeExpanded {
+				if dirty[exp] {
+					if dirtyExpanded == nil {
+						dirtyExpanded = make(map[string]bool)
+					}
+					dirtyExpanded[exp] = true
 				}
-				dirtyExpanded[exp] = true
 			}
 		}
-	}
-	if rootDirty {
-		a.refreshTabPreserveSelection(t)
-		return
-	}
-	if len(dirtyExpanded) > 0 {
-		a.refreshExpandedTreeDirs(t, dirtyExpanded)
-		a.syncPreview()
+		if rootDirty {
+			a.refreshTabPreserveSelection(t)
+			continue
+		}
+		if len(dirtyExpanded) > 0 {
+			a.refreshExpandedTreeDirs(t, dirtyExpanded)
+			a.syncPreviewForTab(t)
+		}
 	}
 }
 
@@ -1353,19 +1376,34 @@ func (a *App) syncActiveDirWatches() {
 	if a.dirWatcher == nil {
 		return
 	}
+	seen := make(map[string]bool)
 	var dirs []string
-	if t := a.curTab(); t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" && t.Dir != "" {
-		dirs = append(dirs, t.Dir)
+	addDir := func(d string) {
+		if d == "" {
+			return
+		}
+		clean := filepath.Clean(d)
+		if seen[clean] {
+			return
+		}
+		seen[clean] = true
+		dirs = append(dirs, d)
+	}
+	const maxWatchedTotal = 128
+	for _, t := range a.visibleDirTabs() {
+		if t == nil || t.HostID != provider.LocalHostID || t.CategoryID != "" || t.Dir == "" {
+			continue
+		}
+		addDir(t.Dir)
 		if a.icloudStatus.Available && icloud.IsDriveRoot(a.icloudStatus.MobileDocsDir, t.Dir) {
-			dirs = append(dirs, a.icloudStatus.MobileDocsDir)
+			addDir(a.icloudStatus.MobileDocsDir)
 		}
 		if a.effectiveViewMode(t) == ViewTree && len(t.TreeExpanded) > 0 {
-			const maxWatchedExpanded = 64
 			for exp := range t.TreeExpanded {
-				if len(dirs) >= maxWatchedExpanded+1 {
+				if len(dirs) >= maxWatchedTotal {
 					break
 				}
-				dirs = append(dirs, exp)
+				addDir(exp)
 			}
 		}
 	}
@@ -1398,9 +1436,7 @@ func (a *App) refreshTabPreserveSelection(t *Tab) {
 		a.selectPathInTab(t, prevPath)
 	}
 	a.pruneSelectionSet(t)
-	if t == a.curTab() {
-		a.syncPreview()
-	}
+	a.syncPreviewForTab(t)
 }
 
 func (a *App) activeCategoryHostID() string {
@@ -1460,15 +1496,32 @@ func (a *App) compactParentPath(hostID provider.HostID, fullPath string) string 
 	return a.compactDisplayPath(hostID, dirPathForHost(hostID, fullPath))
 }
 
-func (a *App) folderSort(category bool) (SortField, bool) {
-	if category && a.sortField == SortAdded {
+func (a *App) folderSortForTab(t *Tab) (SortField, bool) {
+	if t == nil {
 		return SortName, false
 	}
-	return a.sortField, a.sortDesc
+	if t.CategoryID != "" && t.SortField == SortAdded {
+		return SortName, false
+	}
+	return t.SortField, t.SortDesc
 }
 
-func (a *App) categorySortField() store.NativeTagSort {
-	switch a.sortField {
+func (a *App) folderSort(category bool) (SortField, bool) {
+	t := a.curTab()
+	if t == nil {
+		return SortName, false
+	}
+	if category && t.SortField == SortAdded {
+		return SortName, false
+	}
+	return t.SortField, t.SortDesc
+}
+
+func (a *App) categorySortFieldForTab(t *Tab) store.NativeTagSort {
+	if t == nil {
+		return store.NativeTagSortName
+	}
+	switch t.SortField {
 	case SortSize:
 		return store.NativeTagSortSize
 	case SortModified:
@@ -1577,9 +1630,7 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 				t.Entries = nil
 				t.Filtered = nil
 				t.TreeRows = nil
-				t.SelectedIdx = 0
-				t.AnchorIdx = 0
-				t.clearSelection()
+				t.deselectAll()
 				t.ListState = ui.ListState{}
 				t.GridState = ui.GridState{}
 			}
@@ -1611,7 +1662,7 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 	if appendPage {
 		offset = len(t.Entries)
 	}
-	_, sortDesc := a.folderSort(true)
+	_, sortDesc := a.folderSortForTab(t)
 	filter := strings.TrimSpace(t.FilterText)
 	nativeKey := t.NativeTagKey
 	loadPage := func(ctx context.Context) ([]store.FileRecord, bool, error) {
@@ -1619,7 +1670,7 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 			HostID:   hostID,
 			TagKey:   nativeKey,
 			Filter:   filter,
-			SortBy:   a.categorySortField(),
+			SortBy:   a.categorySortFieldForTab(t),
 			SortDesc: sortDesc,
 			Offset:   offset,
 			Limit:    categoryPageSize,
@@ -1684,14 +1735,17 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 			t.Filtered = pageEntries
 			if resetScroll {
 				t.TreeRows = nil
-				t.SelectedIdx = 0
-				t.AnchorIdx = 0
-				t.clearSelection()
+				t.deselectAll()
 				t.ListState = ui.ListState{}
 				t.GridState = ui.GridState{}
 			}
 			if t.SelectedIdx >= len(t.Filtered) {
-				t.SelectedIdx = max(0, len(t.Filtered)-1)
+				if len(t.Filtered) == 0 {
+					t.SelectedIdx = -1
+					t.AnchorIdx = -1
+				} else {
+					t.SelectedIdx = len(t.Filtered) - 1
+				}
 			}
 		}
 
@@ -1889,9 +1943,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 		t.DirLoading = false
 		t.DirSkeleton = false
 		t.resetTreeState()
-		t.SelectedIdx = 0
-		t.AnchorIdx = 0
-		t.clearSelection()
+		t.deselectAll()
 		t.ListState = ui.ListState{}
 		t.GridState = ui.GridState{}
 		t.TreeState = ui.ListState{}
@@ -1917,15 +1969,15 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 		a.setDirTraits(t, entries)
 		a.applyAutoViewMode(t)
 		a.applyFilterAndSort(t)
-		if selectFile != "" {
-			a.selectPathInTab(t, selectFile)
+		if selectFile != "" && a.selectPathInTab(t, selectFile) {
+			a.maybeAutoExpandPreviewForSelection(t)
 		}
 		if !isS3Host(hostID) {
 			a.eng.Search.RecordVisitAsync(hostID, t.Dir)
 		}
 		a.syncActiveDirWatches()
+		a.syncPreviewForTab(t)
 		if t == a.curTab() {
-			a.syncPreview()
 			a.continueS3Search(t)
 		}
 	}
@@ -1963,7 +2015,7 @@ func (a *App) applyFilterAndSort(t *Tab) {
 		out = append(out, e)
 	}
 
-	a.sortEntries(out)
+	a.sortEntries(out, t.SortField, t.SortDesc)
 
 	t.Filtered = out
 	if a.effectiveViewMode(t) == ViewTree {
@@ -1971,25 +2023,37 @@ func (a *App) applyFilterAndSort(t *Tab) {
 		return
 	}
 	if t.SelectedIdx >= len(t.Filtered) {
-		t.SelectedIdx = max(0, len(t.Filtered)-1)
+		if len(t.Filtered) == 0 {
+			t.SelectedIdx = -1
+			t.AnchorIdx = -1
+		} else {
+			t.SelectedIdx = len(t.Filtered) - 1
+		}
 	}
 }
 
-func (a *App) toggleSort(field SortField) {
-	a.markWindowInteracted()
-	t := a.curTab()
-	currentField, currentDesc := a.folderSort(t != nil && t.CategoryID != "")
-	a.sortField = field
-	if currentField == field {
-		a.sortDesc = !currentDesc
-	} else {
-		a.sortDesc = field == SortModified || field == SortSize || field == SortAdded
+func (a *App) toggleSortForTab(t *Tab, field SortField) {
+	if t == nil {
+		return
 	}
-	if t != nil && t.CategoryID != "" {
+	a.markWindowInteracted()
+	a.focusPaneForTab(t)
+	currentField, currentDesc := a.folderSortForTab(t)
+	t.SortField = field
+	if currentField == field {
+		t.SortDesc = !currentDesc
+	} else {
+		t.SortDesc = field == SortModified || field == SortSize || field == SortAdded
+	}
+	if t.CategoryID != "" {
 		a.loadCategoryPage(t, false, true)
 		return
 	}
 	a.applyFilterAndSort(t)
+}
+
+func (a *App) toggleSort(field SortField) {
+	a.toggleSortForTab(a.curTab(), field)
 }
 
 func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile string) {
@@ -2038,20 +2102,16 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 		a.loadDirAsync(t, hostID, t.Dir, selectFile)
 		return
 	}
-	t.SelectedIdx = 0
-	t.AnchorIdx = 0
-	t.clearSelection()
+	t.deselectAll()
 	a.loadTab(t)
-	if selectFile != "" {
-		a.selectPathInTab(t, selectFile)
+	if selectFile != "" && a.selectPathInTab(t, selectFile) {
+		a.maybeAutoExpandPreviewForSelection(t)
 	}
 	if !isS3Host(hostID) {
 		a.eng.Search.RecordVisitAsync(hostID, t.Dir)
 	}
 	a.syncActiveDirWatches()
-	if t == a.curTab() {
-		a.syncPreview()
-	}
+	a.syncPreviewForTab(t)
 }
 
 func (a *App) goBack(t *Tab) {
@@ -2599,6 +2659,7 @@ func (a *App) activateQuickHit(hit search.Hit) {
 
 func (a *App) openEntry(t *Tab, ent provider.Entry) {
 	a.markWindowInteracted()
+	a.focusPaneForTab(t)
 	if a.isLocalMacApp(ent) {
 		a.launchLocalPath(ent.Path)
 		return
@@ -2627,28 +2688,7 @@ func (a *App) openPackageContents(t *Tab, ent provider.Entry) {
 }
 
 func (a *App) openInNewTab(ent provider.Entry) {
-	a.markWindowInteracted()
-	if a.shouldInterceptICloudPath(ent.HostID, ent.Path) {
-		dir := ent.Path
-		sel := ""
-		if !ent.IsDir {
-			dir = dirPathForHost(ent.HostID, ent.Path)
-			sel = ent.Path
-		}
-		a.openICloudEnableModal(a.curTab(), dir, sel, true)
-		return
-	}
-	a.curTab().stopS3SearchPage()
-	dir := ent.Path
-	sel := ""
-	if !ent.IsDir {
-		dir = dirPathForHost(ent.HostID, ent.Path)
-		sel = ent.Path
-	}
-	nt := a.newWorkspaceTab(ent.HostID, dir)
-	a.tabs = append(a.tabs, nt)
-	a.activeTab = len(a.tabs) - 1
-	a.loadDirInternal(nt, ent.HostID, dir, sel)
+	a.openEntryInNewTabInPane(a.activeDirPaneID, ent)
 }
 
 func (a *App) openInTerminal(path string, isDir bool) {
@@ -2710,6 +2750,7 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 	if t == nil {
 		return
 	}
+	a.focusPaneForTab(t)
 	if a.effectiveViewMode(t) == ViewTree {
 		if idx < 0 || idx >= len(t.TreeRows) || t.TreeRows[idx].Kind != TreeRowEntry {
 			return
@@ -2718,7 +2759,12 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 		ent := t.TreeRows[idx].Entry
 		switch {
 		case mods&ui.Shift != 0:
-			lo, hi := t.AnchorIdx, idx
+			anchor := t.AnchorIdx
+			if anchor < 0 {
+				anchor = idx
+				t.AnchorIdx = idx
+			}
+			lo, hi := anchor, idx
 			if lo > hi {
 				lo, hi = hi, lo
 			}
@@ -2747,14 +2793,19 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 			} else {
 				t.SelectedSet[ent.Path] = true
 			}
-			t.SelectedIdx = idx
-			t.AnchorIdx = idx
+			if len(t.SelectedSet) == 0 {
+				t.deselectAll()
+			} else {
+				t.SelectedIdx = idx
+				t.AnchorIdx = idx
+			}
 		default:
 			t.clearSelection()
 			t.SelectedIdx = idx
 			t.AnchorIdx = idx
+			a.maybeAutoExpandPreviewForSelection(t)
 		}
-		a.syncPreview()
+		a.syncPreviewForTab(t)
 		return
 	}
 
@@ -2765,7 +2816,12 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 	ent := t.Filtered[idx]
 	switch {
 	case mods&ui.Shift != 0:
-		lo, hi := t.AnchorIdx, idx
+		anchor := t.AnchorIdx
+		if anchor < 0 {
+			anchor = idx
+			t.AnchorIdx = idx
+		}
+		lo, hi := anchor, idx
 		if lo > hi {
 			lo, hi = hi, lo
 		}
@@ -2792,14 +2848,19 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 		} else {
 			t.SelectedSet[ent.Path] = true
 		}
-		t.SelectedIdx = idx
-		t.AnchorIdx = idx
+		if len(t.SelectedSet) == 0 {
+			t.deselectAll()
+		} else {
+			t.SelectedIdx = idx
+			t.AnchorIdx = idx
+		}
 	default:
 		t.clearSelection()
 		t.SelectedIdx = idx
 		t.AnchorIdx = idx
+		a.maybeAutoExpandPreviewForSelection(t)
 	}
-	a.syncPreview()
+	a.syncPreviewForTab(t)
 }
 
 func (a *App) selectAllInTab(t *Tab) {
@@ -2846,7 +2907,11 @@ func (a *App) extendSelectionByDelta(t *Tab, delta int) {
 		}
 		a.markWindowInteracted()
 		if len(t.SelectedSet) == 0 {
-			t.AnchorIdx = t.SelectedIdx
+			if t.SelectedIdx >= 0 {
+				t.AnchorIdx = t.SelectedIdx
+			} else {
+				t.AnchorIdx = next
+			}
 		}
 		lo, hi := t.AnchorIdx, next
 		if lo > hi {
@@ -2873,15 +2938,28 @@ func (a *App) extendSelectionByDelta(t *Tab, delta int) {
 		return
 	}
 	a.markWindowInteracted()
-	next := t.SelectedIdx + delta
-	if next < 0 {
-		next = 0
-	}
-	if next >= len(t.Filtered) {
-		next = len(t.Filtered) - 1
+	var next int
+	if t.SelectedIdx < 0 {
+		if delta > 0 {
+			next = 0
+		} else {
+			next = len(t.Filtered) - 1
+		}
+	} else {
+		next = t.SelectedIdx + delta
+		if next < 0 {
+			next = 0
+		}
+		if next >= len(t.Filtered) {
+			next = len(t.Filtered) - 1
+		}
 	}
 	if len(t.SelectedSet) == 0 {
-		t.AnchorIdx = t.SelectedIdx
+		if t.SelectedIdx >= 0 {
+			t.AnchorIdx = t.SelectedIdx
+		} else {
+			t.AnchorIdx = next
+		}
 	}
 	lo, hi := t.AnchorIdx, next
 	if lo > hi {
@@ -2906,7 +2984,7 @@ func (a *App) dragPayloadFor(t *Tab, ent provider.Entry, idx int) DragPayload {
 		}
 		return DragPayload{HostID: ent.HostID, Paths: paths}
 	}
-	return DragPayload{HostID: ent.HostID, Paths: []string{ent.Path}}
+	return DragPayload{HostID: ent.HostID, Paths: []string{ent.Path}, IsDir: ent.IsDir && !a.isLocalMacApp(ent)}
 }
 
 // handleDropToDir moves (same-host, single undoable batch with conflict resolution) or transfers (cross-host) dragged items into dstDir.
@@ -3418,7 +3496,16 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if a.shortcutWithoutPlainSpace(c, shortcut.ActionTogglePreview) {
 		a.markWindowInteracted()
-		a.setPreviewOpen(!a.showPreview)
+		if t := a.curTab(); t != nil {
+			a.setTabPreviewOpen(t, !t.ShowPreview)
+		} else {
+			a.setPreviewOpen(!a.showPreview)
+		}
+	}
+	if a.shortcut(c, shortcut.ActionSplitDirHorizontal) {
+		a.splitDirTab(a.activeDirPaneID, 0, SplitVertical)
+	} else if a.shortcut(c, shortcut.ActionSplitDirVertical) {
+		a.splitDirTab(a.activeDirPaneID, 0, SplitHorizontal)
 	}
 	if a.shortcut(c, shortcut.ActionSplitPreviewDown) {
 		a.splitPreviewTab(0, 0, SplitVertical)
@@ -3553,6 +3640,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 				t.SelectedIdx = next
 				t.AnchorIdx = next
 				t.TreeState.ScrollIntoView(next)
+				a.maybeAutoExpandPreviewForSelection(t)
 				a.syncPreview()
 			}
 		}
@@ -3563,6 +3651,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 				t.SelectedIdx = prev
 				t.AnchorIdx = prev
 				t.TreeState.ScrollIntoView(prev)
+				a.maybeAutoExpandPreviewForSelection(t)
 				a.syncPreview()
 			}
 		}
@@ -3598,18 +3687,24 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			t.AnchorIdx = t.SelectedIdx
 			t.ListState.ScrollIntoView(t.SelectedIdx)
 			t.GridState.ScrollIntoView(t.SelectedIdx)
+			a.maybeAutoExpandPreviewForSelection(t)
 			a.syncPreview()
 			if t.CategoryID != "" && t.CategoryHasMore && !t.CategoryLoadingMore && t.SelectedIdx >= len(t.Filtered)-15 {
 				a.loadMoreCategoryEntries(t)
 			}
 		}
-		if moveUp && t.SelectedIdx > 0 {
+		if moveUp && len(t.Filtered) > 0 && (t.SelectedIdx > 0 || t.SelectedIdx < 0) {
 			a.markWindowInteracted()
 			t.clearSelection()
-			t.SelectedIdx--
+			if t.SelectedIdx < 0 {
+				t.SelectedIdx = len(t.Filtered) - 1
+			} else {
+				t.SelectedIdx--
+			}
 			t.AnchorIdx = t.SelectedIdx
 			t.ListState.ScrollIntoView(t.SelectedIdx)
 			t.GridState.ScrollIntoView(t.SelectedIdx)
+			a.maybeAutoExpandPreviewForSelection(t)
 			a.syncPreview()
 		}
 		if goParent && t.CategoryID == "" {
@@ -3626,7 +3721,11 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if a.shortcutPlainSpace(c, shortcut.ActionTogglePreview) {
 		a.markWindowInteracted()
-		a.setPreviewOpen(!a.showPreview)
+		if t != nil {
+			a.setTabPreviewOpen(t, !t.ShowPreview)
+		} else {
+			a.setPreviewOpen(!a.showPreview)
+		}
 	}
 }
 
@@ -3639,7 +3738,7 @@ func (a *App) setSidebarOpen(open bool) {
 
 // UsesS3 reports whether any workspace tab in this window is browsing an S3 host.
 func (a *App) UsesS3() bool {
-	for _, t := range a.tabs {
+	for _, t := range a.allTabs() {
 		if t != nil && isS3Host(t.HostID) {
 			return true
 		}
@@ -3647,9 +3746,61 @@ func (a *App) UsesS3() bool {
 	return false
 }
 
+func (a *App) maybeAutoExpandPreviewForSelection(t *Tab) {
+	if t == nil || !t.AutoPreview || t.ShowPreview {
+		return
+	}
+	if ent, ok := a.selectedEntry(t); ok && !ent.IsDir {
+		a.setTabPreviewOpen(t, true)
+	}
+}
+
+func (a *App) handleDirBlankClick(t *Tab) {
+	if t == nil {
+		return
+	}
+	a.focusPaneForTab(t)
+	t.deselectAll()
+	if t.ShowPreview {
+		a.setTabPreviewOpen(t, false)
+	}
+}
+
+func (a *App) toggleTabAutoPreview(t *Tab) {
+	if t == nil {
+		return
+	}
+	a.markWindowInteracted()
+	if t.AutoPreview {
+		t.AutoPreview = false
+		a.setTabPreviewOpen(t, false)
+		return
+	}
+	t.AutoPreview = true
+	if ent, ok := a.selectedEntry(t); ok && !ent.IsDir {
+		a.setTabPreviewOpen(t, true)
+	} else if t.PreviewRoot != nil && t.PreviewRoot.totalTabCount() > 0 {
+		a.setTabPreviewOpen(t, true)
+	}
+}
+
+func (a *App) setTabPreviewOpen(t *Tab, open bool) {
+	if t == nil {
+		return
+	}
+	t.ShowPreview = open
+	if t == a.curTab() {
+		a.showPreview = open
+	}
+	if open {
+		a.syncPreviewForTab(t)
+		a.ensureVisiblePreviewWebViewsForTab(t)
+	}
+}
+
 func (a *App) setPreviewOpen(open bool) {
 	a.showPreview = open
-	if open {
-		a.syncPreview()
+	if t := a.curTab(); t != nil {
+		a.setTabPreviewOpen(t, open)
 	}
 }

@@ -120,11 +120,16 @@ func (a *App) estimateFilePaneWidth() float32 {
 	if workspace < 0 {
 		workspace = 0
 	}
-	if !a.showPreview {
+	t := a.curTab()
+	showPreview := a.showPreview
+	if t != nil {
+		showPreview = t.ShowPreview
+	}
+	if !showPreview {
 		return workspace
 	}
 	preview := float32(defaultPreviewWidth)
-	if t := a.curTab(); t != nil && t.PreviewWidth > 0 {
+	if t != nil && t.PreviewWidth > 0 {
 		preview = t.PreviewWidth
 	}
 	// Preview split: side at least 240, file pane at least 280.

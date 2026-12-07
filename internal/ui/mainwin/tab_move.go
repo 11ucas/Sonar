@@ -168,23 +168,23 @@ func (a *App) canMovePayloadToTab(payload DragPayload, target *Tab) bool {
 }
 
 func (a *App) indexOfTab(target *Tab) int {
-	for i, tab := range a.tabs {
-		if tab == target {
-			return i
-		}
+	pane := a.activeDirPane()
+	if pane == nil {
+		return -1
 	}
-	return -1
+	return pane.indexOfTab(target)
 }
 
-// moveToTabTargets returns eligible same-host directory tabs in top-bar order,
+// moveToTabTargets returns eligible same-host directory tabs across all panes,
 // disambiguating duplicate titles by appending a compact display path.
 func (a *App) moveToTabTargets(hostID provider.HostID, rawPaths []string) []moveTabTarget {
 	if len(rawPaths) == 0 || isS3Host(hostID) {
 		return nil
 	}
-	eligible := make([]*Tab, 0, len(a.tabs))
-	titleCount := make(map[string]int, len(a.tabs))
-	for _, tab := range a.tabs {
+	all := a.allTabs()
+	eligible := make([]*Tab, 0, len(all))
+	titleCount := make(map[string]int, len(all))
+	for _, tab := range all {
 		if tab == nil || tab.CategoryID != "" || tab.Dir == "" || tab.HostID != hostID {
 			continue
 		}
@@ -415,7 +415,7 @@ func (a *App) reloadAffectedTabs(hostID provider.HostID, touchedDirs map[string]
 	if cur != nil {
 		a.refreshTabPreserveSelection(cur)
 	}
-	for _, tab := range a.tabs {
+	for _, tab := range a.allTabs() {
 		if tab == nil || tab == cur {
 			continue
 		}
@@ -555,6 +555,15 @@ func (a *App) updateMarqueeSelection(c *ui.Context, t *Tab, container ui.Element
 	cb := container.Bounds()
 	px, py, ptrOver := container.PointerPosition()
 	pressed := container.Pressed()
+	pointInAnyItem := func(x, y float32) bool {
+		for _, it := range items {
+			b := it.Bounds
+			if b.W > 0 && b.H > 0 && x >= b.X && x <= b.X+b.W && y >= b.Y && y <= b.Y+b.H {
+				return true
+			}
+		}
+		return false
+	}
 
 	if !a.marquee.Tracking {
 		if pressed && ptrOver && !anyItemInteracted && cb.W > 0 && cb.H > 0 {
@@ -583,8 +592,8 @@ func (a *App) updateMarqueeSelection(c *ui.Context, t *Tab, container ui.Element
 				BaseSet:     baseSet,
 				SeenItems:   make(map[int]marqueeItemRect),
 			}
-		} else if !anyItemInteracted && container.Clicked() && len(t.SelectedSet) > 0 {
-			t.clearSelection()
+		} else if !anyItemInteracted && !pointInAnyItem(cb.X+px, cb.Y+py) && container.Clicked() {
+			a.handleDirBlankClick(t)
 		}
 		return
 	}
@@ -659,10 +668,12 @@ func (a *App) updateMarqueeSelection(c *ui.Context, t *Tab, container ui.Element
 	if wasActive {
 		if len(t.SelectedSet) == 1 {
 			t.SelectedSet = nil
+		} else if len(t.SelectedSet) == 0 {
+			t.deselectAll()
 		}
-		a.syncPreview()
-	} else if !anyItemInteracted && container.Clicked() && len(t.SelectedSet) > 0 {
-		t.clearSelection()
+		a.syncPreviewForTab(t)
+	} else if !anyItemInteracted && !pointInAnyItem(cb.X+px, cb.Y+py) && container.Clicked() {
+		a.handleDirBlankClick(t)
 	}
 }
 

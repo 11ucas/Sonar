@@ -78,6 +78,7 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 		a.viewPreviewContentWithDropZones(c, dirTab, pane, act)
 	})
 	if col.Clicked() {
+		a.focusPaneForTab(dirTab)
 		dirTab.ActivePreviewPaneID = pane.ID
 	}
 }
@@ -188,11 +189,13 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	})
 
 	pill.PopoverMenu(func(m *ui.Menu) {
+		a.focusPaneForTab(dirTab)
 		dirTab.ActivePreviewPaneID = pane.ID
 		a.buildPreviewTabContextMenu(m, dirTab, pane, pt, idx)
 	}, a.contextMenuOptions())
 
 	if pill.DoubleClicked() {
+		a.focusPaneForTab(dirTab)
 		dirTab.ActivePreviewPaneID = pane.ID
 		pane.ActiveIdx = idx
 		if !pt.Pinned {
@@ -200,6 +203,7 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 		}
 	} else if pill.Clicked() {
 		a.markWindowInteracted()
+		a.focusPaneForTab(dirTab)
 		dirTab.ActivePreviewPaneID = pane.ID
 		if pane.ActiveIdx != idx {
 			if prev := pane.activeTab(); prev != nil {
@@ -315,7 +319,7 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 	}
 
 	content.Children(func() {
-		tabLoadingSkeleton := (dirTab.CategoryID == "" && dirTab.DirSkeleton) || (dirTab.CategoryID != "" && dirTab.CategorySkeleton)
+		tabLoadingSkeleton := dirTab != nil && ((dirTab.CategoryID == "" && dirTab.DirSkeleton) || (dirTab.CategoryID != "" && dirTab.CategorySkeleton))
 		if tabLoadingSkeleton && (pt == nil || pt.Path == "" || !pt.Pinned) {
 			a.viewPreviewStartupSkeleton(c)
 		} else if pt == nil || pt.Path == "" {

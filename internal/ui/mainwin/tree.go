@@ -280,7 +280,7 @@ func (a *App) SetGitAutoTree(enabled bool) {
 
 func (a *App) applyGitAutoTreeToOpenTabs(enabled bool) {
 	changed := false
-	for _, tab := range a.tabs {
+	for _, tab := range a.allTabs() {
 		if tab == nil || tab.CategoryID != "" || !tab.IsGitRepo {
 			continue
 		}
@@ -300,9 +300,15 @@ func (a *App) applyGitAutoTreeToOpenTabs(enabled bool) {
 		} else if tab.ViewMode == ViewTree && a.preferredViewMode != ViewTree {
 			tab.ViewMode = a.autoViewModeFor(tab)
 			if prevPath != "" {
-				a.selectPathInTab(tab, prevPath)
+				if !a.selectPathInTab(tab, prevPath) {
+					tab.deselectAll()
+				}
 			} else if tab.SelectedIdx >= len(tab.Filtered) {
-				tab.SelectedIdx = max(0, len(tab.Filtered)-1)
+				if len(tab.Filtered) == 0 {
+					tab.deselectAll()
+				} else {
+					tab.SelectedIdx = len(tab.Filtered) - 1
+				}
 			}
 			changed = true
 		}
@@ -343,7 +349,7 @@ func (a *App) autoViewModeFor(t *Tab) ViewMode {
 
 func (a *App) applyImageAutoGridToOpenTabs(enabled bool) {
 	changed := false
-	for _, tab := range a.tabs {
+	for _, tab := range a.allTabs() {
 		if tab == nil || tab.CategoryID != "" || !tab.ImagePrimary {
 			continue
 		}
@@ -363,8 +369,7 @@ func (a *App) applyImageAutoGridToOpenTabs(enabled bool) {
 			if prevMode == ViewTree {
 				if prevPath != "" {
 					if !a.selectPathInTab(tab, prevPath) {
-						tab.SelectedIdx = 0
-						tab.AnchorIdx = 0
+						tab.deselectAll()
 					}
 				}
 				a.pruneSelectionSet(tab)
@@ -378,9 +383,15 @@ func (a *App) applyImageAutoGridToOpenTabs(enabled bool) {
 					a.selectPathInTab(tab, prevPath)
 				}
 			} else if prevPath != "" {
-				a.selectPathInTab(tab, prevPath)
+				if !a.selectPathInTab(tab, prevPath) {
+					tab.deselectAll()
+				}
 			} else if tab.SelectedIdx >= len(tab.Filtered) {
-				tab.SelectedIdx = max(0, len(tab.Filtered)-1)
+				if len(tab.Filtered) == 0 {
+					tab.deselectAll()
+				} else {
+					tab.SelectedIdx = len(tab.Filtered) - 1
+				}
 			}
 			changed = true
 		}
@@ -395,11 +406,15 @@ func (a *App) applyImageAutoGridToOpenTabs(enabled bool) {
 // Switching in an ordinary directory updates the preferred view mode.
 // Switching inside a Git repository or an image-primary folder overrides only the current directory.
 func (a *App) SetViewMode(mode ViewMode) {
-	t := a.curTab()
+	a.SetViewModeForTab(a.curTab(), mode)
+}
+
+func (a *App) SetViewModeForTab(t *Tab, mode ViewMode) {
 	if t == nil {
 		a.preferredViewMode = mode
 		return
 	}
+	a.focusPaneForTab(t)
 	if t.CategoryID != "" && mode == ViewTree {
 		mode = ViewList
 	}
@@ -422,11 +437,14 @@ func (a *App) SetViewMode(mode ViewMode) {
 	} else if prevMode == ViewTree {
 		if prevPath != "" {
 			if !a.selectPathInTab(t, prevPath) {
-				t.SelectedIdx = 0
-				t.AnchorIdx = 0
+				t.deselectAll()
 			}
 		} else if t.SelectedIdx >= len(t.Filtered) {
-			t.SelectedIdx = max(0, len(t.Filtered)-1)
+			if len(t.Filtered) == 0 {
+				t.deselectAll()
+			} else {
+				t.SelectedIdx = len(t.Filtered) - 1
+			}
 		}
 		a.pruneSelectionSet(t)
 	}
@@ -451,7 +469,7 @@ func (a *App) applyAutoViewMode(t *Tab) {
 	t.ViewMode = a.autoViewModeFor(t)
 }
 
-func (a *App) sortEntries(out []provider.Entry) {
+func (a *App) sortEntries(out []provider.Entry, sortField SortField, sortDesc bool) {
 	if len(out) <= 1 {
 		return
 	}
@@ -486,7 +504,7 @@ func (a *App) sortEntries(out []provider.Entry) {
 			return items[i].entry.IsDir
 		}
 		var less bool
-		switch a.sortField {
+		switch sortField {
 		case SortSize:
 			if items[i].entry.Size != items[j].entry.Size {
 				less = items[i].entry.Size < items[j].entry.Size
@@ -501,7 +519,7 @@ func (a *App) sortEntries(out []provider.Entry) {
 			if x.Equal(y) {
 				return compareName(items[i], items[j])
 			}
-			if a.sortDesc {
+			if sortDesc {
 				return x.After(y)
 			}
 			return x.Before(y)
@@ -514,7 +532,7 @@ func (a *App) sortEntries(out []provider.Entry) {
 		default:
 			less = compareName(items[i], items[j])
 		}
-		if a.sortDesc {
+		if sortDesc {
 			return !less
 		}
 		return less
@@ -562,9 +580,15 @@ func (a *App) rebuildTreeRows(t *Tab) {
 		}
 		if !found {
 			t.SelectedIdx = a.nearestSelectableTreeIdx(t, t.SelectedIdx)
+			if t.SelectedIdx < 0 {
+				t.AnchorIdx = -1
+			}
 		}
-	} else {
+	} else if t.SelectedIdx >= 0 {
 		t.SelectedIdx = a.nearestSelectableTreeIdx(t, t.SelectedIdx)
+		if t.SelectedIdx < 0 {
+			t.AnchorIdx = -1
+		}
 	}
 
 	if a.effectiveViewMode(t) == ViewTree {
@@ -589,7 +613,7 @@ func (a *App) buildExpandedTreeRows(t *Tab, rootClean string) []TreeRow {
 				items = append(items, e)
 			}
 		}
-		a.sortEntries(items)
+		a.sortEntries(items, t.SortField, t.SortDesc)
 
 		for _, e := range items {
 			cleanP := cleanPathForHost(t.HostID, e.Path)
@@ -643,7 +667,7 @@ func (a *App) buildExpandedTreeRows(t *Tab, rootClean string) []TreeRow {
 
 func (a *App) nearestSelectableTreeIdx(t *Tab, idx int) int {
 	if t == nil || len(t.TreeRows) == 0 {
-		return 0
+		return -1
 	}
 	if idx < 0 {
 		idx = 0
@@ -664,7 +688,7 @@ func (a *App) nearestSelectableTreeIdx(t *Tab, idx int) int {
 			return i
 		}
 	}
-	return 0
+	return -1
 }
 
 func (a *App) nextSelectableTreeIdx(t *Tab, from, delta int) (int, bool) {
@@ -675,7 +699,15 @@ func (a *App) nextSelectableTreeIdx(t *Tab, from, delta int) (int, bool) {
 	if delta < 0 {
 		step = -1
 	}
-	for i := from + step; i >= 0 && i < len(t.TreeRows); i += step {
+	start := from + step
+	if from < 0 {
+		if delta > 0 {
+			start = 0
+		} else {
+			start = len(t.TreeRows) - 1
+		}
+	}
+	for i := start; i >= 0 && i < len(t.TreeRows); i += step {
 		if t.TreeRows[i].Kind == TreeRowEntry {
 			return i, true
 		}

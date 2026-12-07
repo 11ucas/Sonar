@@ -391,7 +391,7 @@ func (a *App) evictOpenICloudTabsAndPreviews() {
 		paneID uint64
 		tabID  uint64
 	}
-	for _, tab := range a.tabs {
+	for _, tab := range a.allTabs() {
 		if tab == nil {
 			continue
 		}
@@ -449,6 +449,18 @@ func (a *App) viewSidebarICloudSection(c *ui.Context, t *Tab) {
 		ui.Color{},
 	)
 	if a.icloudActive() {
+		icloudEnt := provider.Entry{
+			HostID: provider.LocalHostID,
+			Path:   rootDir,
+			Name:   a.icloudDriveLabel(),
+			IsDir:  true,
+		}
+		row.Drag(SidebarDragPayload{
+			Kind:   SidebarDragICloud,
+			HostID: provider.LocalHostID,
+			Path:   rootDir,
+			Name:   a.icloudDriveLabel(),
+		})
 		if _, over := ui.DragOver[DragPayload](row); over {
 			row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 		}
@@ -457,12 +469,14 @@ func (a *App) viewSidebarICloudSection(c *ui.Context, t *Tab) {
 		}
 		row.PopoverMenu(func(m *ui.Menu) {
 			if m.Item(a.t("menu.open_new_tab")).Chosen() {
-				a.openInNewTab(provider.Entry{
-					HostID: provider.LocalHostID,
-					Path:   rootDir,
-					Name:   a.icloudDriveLabel(),
-					IsDir:  true,
-				})
+				a.openInNewTab(icloudEnt)
+			}
+			canSplit := a.dirPaneCount() < maxDirPanes
+			if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
+				a.splitDirWithEntry(a.activeDirPaneID, icloudEnt, SplitHorizontal)
+			}
+			if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
+				a.splitDirWithEntry(a.activeDirPaneID, icloudEnt, SplitVertical)
 			}
 			if m.Item(a.t("menu.open_terminal")).Chosen() {
 				a.openInTerminal(rootDir, true)
@@ -959,7 +973,7 @@ func (a *App) refreshPreviewForICloudPath(oldPath, newPath string) {
 			hasUpdated = true
 		}
 	}
-	for _, dirTab := range a.tabs {
+	for _, dirTab := range a.allTabs() {
 		if dirTab == nil || dirTab.PreviewRoot == nil {
 			continue
 		}

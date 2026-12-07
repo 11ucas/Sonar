@@ -53,7 +53,8 @@ func newTabMoveTestApp(t *testing.T, startDir string, lang string) (*App, *engin
 
 func addDirectoryTab(app *App, hostID provider.HostID, dir string) *Tab {
 	nt := app.newWorkspaceTab(hostID, dir)
-	app.tabs = append(app.tabs, nt)
+	pane := app.activeDirPane()
+	pane.Tabs = append(pane.Tabs, nt)
 	app.loadDirInternal(nt, hostID, dir, "")
 	return nt
 }
@@ -396,7 +397,7 @@ func TestFileContextMenuPreservesSelectionAndPreview(t *testing.T) {
 			}
 			app, _, _ := newTabMoveTestApp(t, dir, i18n.LangEN)
 			app.SetViewMode(view.mode)
-			app.showPreview = true
+			app.setPreviewOpen(true)
 			tab := app.curTab()
 			alphaPath := filepath.Join(dir, "alpha.txt")
 			gammaPath := filepath.Join(dir, "gamma.txt")
@@ -509,8 +510,8 @@ func TestDragMultiSelectToTopTabAndUndo(t *testing.T) {
 	tt.Frame()
 
 	// Must stay on Tab 0
-	if app.activeTab != 0 {
-		t.Fatalf("expected to remain on active tab 0 after direct drop, got %d", app.activeTab)
+	if app.activeDirPane().ActiveIdx != 0 {
+		t.Fatalf("expected to remain on active tab 0 after direct drop, got %d", app.activeDirPane().ActiveIdx)
 	}
 	if _, err := os.Stat(filepath.Join(dstDir, "docs_folder", "child.txt")); err != nil {
 		t.Fatalf("expected docs_folder moved to target_tab: %v", err)
@@ -578,15 +579,15 @@ func TestDragHoverTopTabSpringLoadAutoSwitch(t *testing.T) {
 	// After 300ms (<500ms), must NOT have switched yet
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if app.activeTab != 0 {
-		t.Fatalf("expected not to switch before 500ms, activeTab=%d", app.activeTab)
+	if app.activeDirPane().ActiveIdx != 0 {
+		t.Fatalf("expected not to switch before 500ms, activeTab=%d", app.activeDirPane().ActiveIdx)
 	}
 
 	// After another 250ms (>=500ms total), must auto-switch to Tab 1
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if app.activeTab != 1 {
-		t.Fatalf("expected spring-load auto-switch to tab 1 at 500ms, got activeTab=%d", app.activeTab)
+	if app.activeDirPane().ActiveIdx != 1 {
+		t.Fatalf("expected spring-load auto-switch to tab 1 at 500ms, got activeTab=%d", app.activeDirPane().ActiveIdx)
 	}
 
 	// Now continue dragging down into nested_sub inside Tab 1 and release
@@ -618,7 +619,7 @@ func TestTopTabDropExclusionsAndActiveTabTreeLift(t *testing.T) {
 	catTab := app.newWorkspaceTab(provider.LocalHostID, "")
 	catTab.CategoryID = "finance"
 	catTab.CategoryLbl = "Finance"
-	app.tabs = append(app.tabs, catTab)
+	app.activeDirPane().Tabs = append(app.activeDirPane().Tabs, catTab)
 
 	remoteID := provider.HostID("remote-box")
 	eng.Registry.Register(&stubRemoteProvider{id: remoteID, name: "remote-box", kind: "ssh", homeDir: "/remote", online: true})
@@ -632,7 +633,7 @@ func TestTopTabDropExclusionsAndActiveTabTreeLift(t *testing.T) {
 	if app.canMovePayloadToTab(payload, remoteTab) {
 		t.Fatalf("Cross-host tab must NOT accept drag-drop move")
 	}
-	if !app.canMovePayloadToTab(payload, app.tabs[0]) {
+	if !app.canMovePayloadToTab(payload, app.activeDirPane().Tabs[0]) {
 		t.Fatalf("Active tab MUST accept tree subfolder item to lift to root")
 	}
 
@@ -703,7 +704,7 @@ func TestRightClickMoveToTabSubmenuAndDisambiguation(t *testing.T) {
 	catTab := app.newWorkspaceTab(provider.LocalHostID, "")
 	catTab.CategoryID = "docs"
 	catTab.CategoryLbl = "Documents"
-	app.tabs = append(app.tabs, catTab)
+	app.activeDirPane().Tabs = append(app.activeDirPane().Tabs, catTab)
 
 	remoteID := provider.HostID("ssh-prod")
 	eng.Registry.Register(&stubRemoteProvider{id: remoteID, name: "ssh-prod", kind: "ssh", homeDir: "/srv", online: true})
@@ -734,8 +735,8 @@ func TestRightClickMoveToTabSubmenuAndDisambiguation(t *testing.T) {
 		t.Fatalf("ChooseMenuItem Move to Tab -> archive failed: %v (menu=%v)", err, tt.Menu())
 	}
 	tt.Frame()
-	if app.activeTab != 0 {
-		t.Fatalf("expected to remain on tab 0, got %d", app.activeTab)
+	if app.activeDirPane().ActiveIdx != 0 {
+		t.Fatalf("expected to remain on tab 0, got %d", app.activeDirPane().ActiveIdx)
 	}
 	if _, err := os.Stat(filepath.Join(archiveDir, "one.txt")); err != nil {
 		t.Fatalf("expected one.txt moved to archive: %v", err)
