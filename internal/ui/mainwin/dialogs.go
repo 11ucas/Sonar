@@ -354,6 +354,42 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		m.Separator()
 	}
 
+	if len(selEnts) > 0 {
+		selPaths := make([]string, 0, len(selEnts))
+		for _, e := range selEnts {
+			selPaths = append(selPaths, e.Path)
+		}
+		if ent.HostID != provider.LocalHostID {
+			dlLbl := a.t("transfer.menu_download_local")
+			if multi {
+				dlLbl = a.tf("transfer.menu_download_local_n", selCount)
+			}
+			if m.Item(dlLbl).Chosen() {
+				a.startDownloadToLocal(ent.HostID, selPaths)
+			}
+			m.Separator()
+		} else {
+			remoteHosts := a.remoteHosts()
+			m.Submenu(a.t("transfer.menu_send_to_remote"), func(sub *ui.Menu) {
+				if len(remoteHosts) == 0 {
+					sub.Item(a.t("transfer.menu_no_remote_hosts")).Disabled(true)
+					return
+				}
+				for _, h := range remoteHosts {
+					host := h
+					label := host.Name
+					if !host.Capabilities.Writable {
+						label += " (RO)"
+					}
+					if sub.Item(label).Disabled(!host.Capabilities.Writable).Chosen() {
+						a.OpenSendToRemoteModal(host.ID, selPaths)
+					}
+				}
+			})
+			m.Separator()
+		}
+	}
+
 	if a.eng.NativeTagsSupported(ent.HostID) {
 		tagLbl := a.t("menu.finder_tags")
 		if multi {

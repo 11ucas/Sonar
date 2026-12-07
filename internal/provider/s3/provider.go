@@ -89,7 +89,7 @@ func (p *Provider) Bucket() string                 { return p.cfg.Bucket }
 func (p *Provider) Prefix() string                 { return p.cfg.Prefix }
 func (p *Provider) ConditionalWrites() bool        { return p.cfg.ConditionalWrites && !p.cfg.ReadOnly }
 func (p *Provider) Capabilities() provider.Capabilities {
-	return provider.Capabilities{Readable: true, Writable: !p.cfg.ReadOnly}
+	return provider.Capabilities{Readable: true, Writable: !p.cfg.ReadOnly, ResumableUpload: !p.cfg.ReadOnly}
 }
 func (p *Provider) Connect(ctx context.Context) error {
 	_, err := p.list(ctx, p.cfg.Prefix, "/", "", 1)
