@@ -813,3 +813,97 @@ func TestGitAutoTreeDuringAsyncNavigationAndLiveRefresh(t *testing.T) {
 		t.Fatalf("expected explicit reload during in-flight gitRepo load to still switch to ViewTree, isGit=%v mode=%v", app.curTab().IsGitRepo, app.curViewMode())
 	}
 }
+
+func TestSidebarFavoriteOpensGitRepoInTreeMode(t *testing.T) {
+	root := t.TempDir()
+	plainDir := filepath.Join(root, "plain")
+	gitRepo := filepath.Join(root, "myrepo")
+	worktreeRepo := filepath.Join(root, "wt-repo")
+	parentDir := filepath.Join(root, "projects")
+	nestedRepo := filepath.Join(parentDir, "nested")
+	for _, d := range []string{plainDir, filepath.Join(gitRepo, ".git"), worktreeRepo, filepath.Join(nestedRepo, ".git")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(gitRepo, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(worktreeRepo, ".git"), []byte("gitdir: ../myrepo/.git\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nestedRepo, "lib.go"), []byte("package nested\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default()
+	cfg.Language = i18n.LangZH
+	cfg.ShowHidden = false
+	cfg.GitAutoTree = true
+	cfg.FavoritesInitialized = true
+	cfg.Favorites = []config.FavoriteConfig{
+		{Path: plainDir, Kind: FavKindCustom, Label: "PlainFav"},
+		{Path: gitRepo, Kind: FavKindCustom, Label: "GitFav"},
+		{Path: worktreeRepo, Kind: FavKindCustom, Label: "WorktreeFav"},
+		{Path: parentDir, Kind: FavKindCustom, Label: "ProjectsFav"},
+	}
+	cfg.IndexRoots = []string{root}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		DisableWatcher: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = eng.Close() })
+
+	app := NewApp(eng, plainDir)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	clickFav := func(label, wantDir string, wantGit bool, wantMode ViewMode) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("click %s: %v", label, err)
+		}
+		tt.Frame()
+		tab := app.curTab()
+		if tab.Dir != wantDir || tab.IsGitRepo != wantGit || app.curViewMode() != wantMode {
+			t.Fatalf("after %s: dir=%s git=%v mode=%v, want dir=%s git=%v mode=%v",
+				label, tab.Dir, tab.IsGitRepo, app.curViewMode(), wantDir, wantGit, wantMode)
+		}
+	}
+
+	clickFav("GitFav", gitRepo, true, ViewTree)
+	if len(app.curTab().TreeRows) == 0 || app.curTab().TreeRows[0].Entry.Name != "main.go" {
+		t.Fatalf("expected tree rows for git favorite, got %+v", app.curTab().TreeRows)
+	}
+
+	clickFav("PlainFav", plainDir, false, ViewList)
+	clickFav("WorktreeFav", worktreeRepo, true, ViewTree)
+
+	// A favorite that only contains a repo is not itself a git root.
+	clickFav("ProjectsFav", parentDir, false, ViewList)
+	app.openEntry(app.curTab(), provider.Entry{HostID: provider.LocalHostID, Path: nestedRepo, Name: "nested", IsDir: true})
+	tt.Frame()
+	if !app.curTab().IsGitRepo || app.curViewMode() != ViewTree || app.curTab().Dir != nestedRepo {
+		t.Fatalf("opening nested repo from a favorite parent: dir=%s git=%v mode=%v",
+			app.curTab().Dir, app.curTab().IsGitRepo, app.curViewMode())
+	}
+
+	// Async path used by a real window: the click must still land on Tree after the load resolves.
+	var queued []func()
+	app.dirLoadAsyncFn = func(fn func()) { queued = append(queued, fn) }
+	if err := tt.Click("GitFav"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(queued) != 1 || !app.curTab().DirLoading {
+		t.Fatalf("expected async favorite load, queued=%d loading=%v", len(queued), app.curTab().DirLoading)
+	}
+	queued[0]()
+	tt.Frame()
+	if app.curTab().Dir != gitRepo || !app.curTab().IsGitRepo || app.curViewMode() != ViewTree {
+		t.Fatalf("async favorite git repo: dir=%s git=%v mode=%v", app.curTab().Dir, app.curTab().IsGitRepo, app.curViewMode())
+	}
+}
