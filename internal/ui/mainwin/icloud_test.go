@@ -64,6 +64,7 @@ func newICloudTestFixture(t *testing.T, createICloud bool, lang string) *icloudT
 func newICloudTestFixtureWithEnabled(t *testing.T, createICloud bool, lang string, enabled bool) *icloudTestFixture {
 	t.Helper()
 	home := t.TempDir()
+	t.Setenv("HOME", home)
 	trashDir := t.TempDir()
 	md := icloud.MobileDocsDir(home)
 	driveRoot := icloud.DriveRoot(home)

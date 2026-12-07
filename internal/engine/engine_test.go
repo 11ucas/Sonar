@@ -47,6 +47,7 @@ func TestSearchStartupAndExplicitClassification(t *testing.T) {
 func TestEngineSetICloudEnabledToggleAndPurge(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
+	t.Setenv("HOME", home)
 	md := icloud.MobileDocsDir(home)
 	driveRoot := icloud.DriveRoot(home)
 	if err := os.MkdirAll(driveRoot, 0o755); err != nil {
