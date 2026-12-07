@@ -20,68 +20,22 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func TestMobileConnectBothDirections(t *testing.T) {
+func TestMobileHostAcceptsDesktop(t *testing.T) {
 	relay := newFakeRelay(t)
-	root := t.TempDir()
-	desktop := newConnectTestEngine(t, relay.URL(), root, t.TempDir())
+	desktop := newConnectTestEngine(t, relay.URL(), t.TempDir(), t.TempDir())
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "file.txt"), []byte("from Android"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	documents := &mobileTestDocuments{root: root}
 	app, err := mobile.NewClient(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer app.Close()
-	if err := desktop.StartConnectHost(ctx, relay.URL(), "", "127.0.0.1:0"); err != nil {
-		t.Fatal(err)
-	}
-	waitConnectOnline(t, desktop, 5*time.Second)
-	pcInvite, err := desktop.CreateConnectInvite(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pc, err := app.PairConnect(pcInvite.URL, "Android test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := app.PairConnect(pcInvite.URL, "Android test"); err == nil {
-		t.Fatal("a consumed invitation paired twice")
-	}
-
-	source := filepath.Join(t.TempDir(), "source")
-	if err := os.WriteFile(source, []byte("from Android"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(root, "new.txt")
-	if err := app.UploadFile(mobile.NewTransfer(), pc, target, source); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.UploadFile(mobile.NewTransfer(), pc, target, source); !errors.Is(err, provider.ErrConflict) {
-		t.Fatalf("expected conflict, got %v", err)
-	}
-
-	output := filepath.Join(t.TempDir(), "download")
-	if err := os.WriteFile(output, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.DownloadFile(mobile.NewTransfer(), pc, target, output); err != nil {
-		t.Fatal(err)
-	}
-	if content, err := os.ReadFile(output); err != nil || string(content) != "from Android" {
-		t.Fatalf("download mismatch: %q (%v)", content, err)
-	}
-	empty := filepath.Join(root, "empty")
-	if err := app.ModifyRemote(pc, "mkdir", empty, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ModifyRemote(pc, "delete", root, ""); err == nil {
-		t.Fatal("the Android mutation endpoint deleted a nonempty PC directory")
-	}
-	if err := app.ModifyRemote(pc, "delete", empty, ""); err != nil {
-		t.Fatal(err)
-	}
-
-	documents := &mobileTestDocuments{path: source}
 	if err := app.StartSharing(relay.URL(), "", "Phone", documents); err != nil {
 		t.Fatal(err)
 	}
@@ -112,9 +66,32 @@ func TestMobileConnectBothDirections(t *testing.T) {
 	if readErr != nil || string(first) != "f" {
 		t.Fatalf("single-byte range mismatch: %q (%v)", first, readErr)
 	}
+
+	if err := phone.CreateFile(ctx, "/Shared/new.txt", strings.NewReader("written by desktop")); err != nil {
+		t.Fatal(err)
+	}
+	created, _, err := phone.OpenRead(ctx, "/Shared/new.txt", provider.ReadRange{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	createdBody, readCreatedErr := io.ReadAll(created)
+	created.Close()
+	if readCreatedErr != nil || string(createdBody) != "written by desktop" {
+		t.Fatalf("created file mismatch: %q (%v)", createdBody, readCreatedErr)
+	}
+	if err := phone.MkdirSingle(ctx, "/Shared/subfolder"); err != nil {
+		t.Fatal(err)
+	}
 	if err := phone.RemoveSingle(ctx, "/Shared/subfolder"); err == nil {
 		t.Fatal("Android share accepted folder removal")
 	}
+	if err := phone.RenameNoReplace(ctx, "/Shared/new.txt", "/Shared/renamed.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := phone.RemoveSingle(ctx, "/Shared/renamed.txt"); err != nil {
+		t.Fatal(err)
+	}
+
 	documents.revoked.Store(true)
 	if _, _, err := phone.StreamRead(ctx, "/Shared/file.txt"); err == nil {
 		t.Fatal("reading the revoked Android folder succeeded")
@@ -157,113 +134,162 @@ func waitMobileShare(t *testing.T, app *mobile.Client) {
 }
 
 type mobileTestDocuments struct {
-	path    string
+	root    string
 	revoked atomic.Bool
 }
 
+func (d *mobileTestDocuments) local(path string) (string, error) {
+	if d.revoked.Load() || !strings.HasPrefix(path, "/Shared/") || strings.Contains(path, "..") {
+		return "", errors.New("document unavailable")
+	}
+	name := strings.TrimPrefix(path, "/Shared/")
+	if name == "" || strings.Contains(name, "/") {
+		return "", errors.New("document unavailable")
+	}
+	return filepath.Join(d.root, name), nil
+}
+
+func (d *mobileTestDocuments) entryJSON(path, name string, info os.FileInfo) map[string]any {
+	return map[string]any{
+		"path":     path,
+		"name":     name,
+		"isDir":    info.IsDir(),
+		"size":     info.Size(),
+		"modTime":  info.ModTime().UTC().Format(time.RFC3339),
+		"mimeType": "application/octet-stream",
+	}
+}
+
 func (d *mobileTestDocuments) ListJSON(path string) (string, error) {
+	if d.revoked.Load() {
+		return "", errors.New("document unavailable")
+	}
 	switch path {
 	case "/":
 		return `[{"path":"/Shared","name":"Shared","isDir":true}]`, nil
 	case "/Shared":
-		if !d.revoked.Load() {
-			return `[{"path":"/Shared/file.txt","name":"file.txt","size":12}]`, nil
+		entries, err := os.ReadDir(d.root)
+		if err != nil {
+			return "", err
 		}
+		out := make([]map[string]any, 0, len(entries))
+		for _, entry := range entries {
+			info, err := entry.Info()
+			if err != nil {
+				return "", err
+			}
+			out = append(out, d.entryJSON("/Shared/"+entry.Name(), entry.Name(), info))
+		}
+		raw, err := json.Marshal(out)
+		return string(raw), err
+	default:
+		return "", fmt.Errorf("unshared path %q", path)
 	}
-	return "", fmt.Errorf("unshared path %q", path)
 }
 
 func (d *mobileTestDocuments) StatJSON(path string) (string, error) {
-	if strings.HasPrefix(path, "/Shared/") && !d.revoked.Load() {
-		switch path {
-		case "/Shared/subfolder":
-			return `{"path":"/Shared/subfolder","name":"subfolder","isDir":true}`, nil
-		case "/Shared/file.txt":
-			return `{"path":"/Shared/file.txt","name":"file.txt","size":12}`, nil
-		}
+	if path == "/" {
+		return `{"path":"/","name":"Android","isDir":true}`, nil
 	}
-	return "", errors.New("document unavailable")
+	if path == "/Shared" && !d.revoked.Load() {
+		return `{"path":"/Shared","name":"Shared","isDir":true}`, nil
+	}
+	local, err := d.local(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(local)
+	if err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal(d.entryJSON(path, filepath.Base(local), info))
+	return string(raw), err
 }
 
 func (d *mobileTestDocuments) AccessVersion(path string) (int64, error) {
-	if d.revoked.Load() || !strings.HasPrefix(path, "/Shared/") {
-		return 0, errors.New("document unavailable")
+	if path == "/" || path == "/Shared" {
+		return 1, nil
+	}
+	if _, err := d.local(path); err != nil {
+		return 0, err
 	}
 	return 1, nil
 }
 
 func (d *mobileTestDocuments) OpenReadFD(path string) (int64, error) {
-	if _, err := d.StatJSON(path); err != nil {
+	local, err := d.local(path)
+	if err != nil {
 		return -1, err
 	}
-	f, err := os.Open(d.path)
+	f, err := os.Open(local)
 	if err != nil {
 		return -1, err
 	}
 	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return -1, errors.New("expected a regular file")
+	}
 	fd, err := unix.Dup(int(f.Fd()))
 	return int64(fd), err
 }
 
-func (*mobileTestDocuments) SaveNewFile(string, string, *mobile.ShareAccess) error {
-	return provider.ErrUnsupported
-}
-func (*mobileTestDocuments) MakeDirectory(string) error          { return provider.ErrUnsupported }
-func (*mobileTestDocuments) RenameDocument(string, string) error { return provider.ErrUnsupported }
-func (*mobileTestDocuments) DeleteFile(string) error             { return provider.ErrUnsupported }
-
-func TestMobileLegacyDesktopKeepsReadAccess(t *testing.T) {
-	relay := newFakeRelay(t)
-	root := t.TempDir()
-	host := newConnectTestEngine(t, relay.URL(), root, t.TempDir())
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	if err := host.StartConnectHostWithFS(ctx, relay.URL(), "", "", "Legacy desktop", legacyMobileTestFS{host.Registry.Local()}); err != nil {
-		t.Fatal(err)
-	}
-	waitConnectOnline(t, host, 5*time.Second)
-
-	path := filepath.Join(root, "legacy.txt")
-	if err := os.WriteFile(path, []byte("legacy file"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	invite, err := host.CreateConnectInvite(ctx)
+func (d *mobileTestDocuments) SaveNewFile(path, stagingFile string, access *mobile.ShareAccess) error {
+	local, err := d.local(path)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
-	app, err := mobile.NewClient(t.TempDir())
+	src, err := os.Open(stagingFile)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
-	defer app.Close()
-	id, err := app.PairConnect(invite.URL, "Android")
+	defer src.Close()
+	dst, err := os.OpenFile(local, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
-	if listed, err := app.ListDirJSON(id, root); err != nil || !strings.Contains(listed, "legacy.txt") {
-		t.Fatalf("legacy listing: %s (%v)", listed, err)
+	_, copyErr := io.Copy(dst, src)
+	if copyErr == nil && access.Cancelled() {
+		copyErr = errors.New("shared directory changed")
 	}
-	dest := filepath.Join(t.TempDir(), "download")
-	if err := os.WriteFile(dest, nil, 0o600); err != nil {
-		t.Fatal(err)
+	if err := errors.Join(copyErr, dst.Close()); err != nil {
+		_ = os.Remove(local)
+		return err
 	}
-	if err := app.DownloadFile(mobile.NewTransfer(), id, path, dest); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ModifyRemote(id, "delete", path, ""); err == nil || !strings.Contains(err.Error(), "upgrade") {
-		t.Fatalf("expected safe mutation upgrade message, got %v", err)
-	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != "legacy file" {
-		t.Fatalf("legacy file changed: %q (%v)", data, err)
-	}
+	return nil
 }
 
-type legacyMobileTestFS struct {
-	provider.FileProvider
+func (d *mobileTestDocuments) MakeDirectory(path string) error {
+	local, err := d.local(path)
+	if err != nil {
+		return err
+	}
+	return os.Mkdir(local, 0o755)
 }
 
-func (p legacyMobileTestFS) Capabilities() provider.Capabilities {
-	caps := p.FileProvider.Capabilities()
-	caps.SafeMutations = false
-	return caps
+func (d *mobileTestDocuments) RenameDocument(oldPath, newPath string) error {
+	oldLocal, err := d.local(oldPath)
+	if err != nil {
+		return err
+	}
+	newLocal, err := d.local(newPath)
+	if err != nil {
+		return err
+	}
+	return os.Rename(oldLocal, newLocal)
+}
+
+func (d *mobileTestDocuments) DeleteFile(path string) error {
+	local, err := d.local(path)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(local)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		return errors.New("expected a regular file")
+	}
+	return os.Remove(local)
 }

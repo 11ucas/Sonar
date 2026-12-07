@@ -115,6 +115,16 @@ func RemoveClientToken(identityDir, hostID string) error {
 	return err
 }
 
+// RemoveAllClientTokens deletes reconnect credentials issued to this device as
+// a relay client. Host state and trusted inbound peers are intentionally kept.
+func RemoveAllClientTokens(identityDir string) error {
+	err := os.RemoveAll(filepath.Join(identityDir, "sonar-connect-clients"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 func tokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])

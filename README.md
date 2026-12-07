@@ -5,7 +5,7 @@ Sonar 是面向 macOS、Linux 和 Android 的跨平台文件管理器。桌面�
 ## 核心特性（v0.1 – v0.3）
 
 - **原生 GPU 三栏界面 + 按需内嵌 WebView**：侧边栏（低饱和点缀色图标）、多标签/双栏文件列表、真实 GPU 缩略图网格画廊、可点击编辑的面包屑地址栏（`⌘L`）与全局快搜浮窗均由 MyGo GPU 原生 UI 绘制；右侧预览区为图片提供秒开原生检视器（含可交互 `General` / `Permissions` `chmod` 矩阵），并对富媒体格式按需挂载内嵌 `ui.WebView`。
-- **系统快搜与目录搜索**：macOS 复用 Spotlight，Windows 搜索后端复用 Windows Search。使用 `/` 只搜目录、`#` 搜 Finder 原生标签、`?` 搜正文、`@` 搜在线且支持系统索引的已配对设备。Linux、SSH 与 S3 可以在快搜中主动搜索当前目录及子目录。
+- **系统快搜与目录搜索**：macOS 复用 Spotlight，Windows 搜索后端复用 Windows Search。使用 `/` 只搜目录、`#` 搜 Finder 原生标签、`?` 搜正文、`@` 搜在线且支持系统索引的已配对设备。Linux、SSH 与 S3 可以在快搜中按 Tab 切换当前目录及子目录搜索。
 - **类 VSCode 插件化多格式预览**：内置代码（支持显式开关轻量编辑与 `mtime` 冲突检测）、Markdown、图片/音视频（滚轮缩放/拖拽平移/旋转/棋盘格 + HTTP Range 流式播放）、PDF、CSV/JSON 表格、Zip/Tar 压缩包目录树 6 个插件，同时支持 `~/.config/sonar/plugins/` 第三方插件与 `config.toml` CLI 适配器。
 - **Finder 原生标签**：在 macOS 上直接读取和编辑文件现有的 Finder 标签，按标签聚合浏览文件集合，支持标签分页、排序、过滤与拖拽编辑。目标主机不支持 Finder 标签时，界面会隐藏标签列并提示标签不会随跨主机操作复制。
 - **去中心化远程主机互联与移动端核心（v0.3）**：支持无头 mTLS `sonar daemon`（6 位一次性配对码 + Ed25519 证书指纹钉扎）、Cloudflare Sonar Connect 一次性 URL/二维码接入与零部署 `SSH / SFTP`；支持 `@host` / `@all` 实时跨机联邦搜索、离线元数据快照缓存、跨主机流式传输拷贝，并提供 Android `gomobile` 导出层（`cmd/mobile`）。
@@ -42,7 +42,7 @@ AWS 测试读取 `SONAR_S3_TEST_AWS_BUCKET`、`SONAR_S3_TEST_AWS_REGION` 和可�
 
 - [Android 构建与安装](android/README.md)
 
-在 **设置 → Sonar Connect** 直接打开开关即可使用内置中转，无需填写地址；如需自建服务，可在高级设置中覆盖中转地址。上线后点击 **添加设备** 会生成 10 分钟有效、单次使用的 URL 与二维码；另一台桌面端在 **添加远程主机 → Sonar Connect** 粘贴该 URL 即可连接。Android 可以扫码或粘贴邀请连接电脑，也可以开启共享让电脑访问手机上已授权的目录。Android 13 及以上可安装 GitHub Alpha APK。
+在 **设置 → Sonar Connect** 直接打开开关即可使用内置中转，无需填写地址；如需自建服务，可在高级设置中覆盖中转地址。上线后点击 **添加设备** 会生成 10 分钟有效、单次使用的 URL 与二维码；另一台桌面端在 **添加远程主机 → Sonar Connect** 粘贴该 URL 即可连接。Android 仅作为共享端：授权手机目录并由电脑连接访问，不提供从手机连接其他设备或浏览手机本地文件的入口。Android 13 及以上可安装 GitHub Alpha APK。
 
 CLI 主机使用同一套能力：
 

@@ -551,6 +551,15 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	p := a.palette
 
 	paneCol := ui.Column(c).Fill().Padding(10, 0, 0, filePaneEdgeInset).Gap(8)
+	if t.CategoryID == "" {
+		var pendingPaneDrop func()
+		if a.attachDirDropWithSplit(c, paneCol, t.HostID, t.Dir, dragState, func(fn func()) { pendingPaneDrop = fn }) {
+			paneCol.Border(1, p.AccentInfo)
+		}
+		if pendingPaneDrop != nil {
+			pendingPaneDrop()
+		}
+	}
 	paneCol.Children(func() {
 		// Back / Forward + Breadcrumb (click empty area, active segment, or ⌘L to edit path directly) + Quick Actions
 		ui.Row(c).FillWidth().Height(28).PaddingRight(filePaneEdgeInset).AlignItems(ui.Center).Gap(4).Children(func() {
@@ -748,8 +757,10 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 			if t.CategoryID != "" {
 				rowHeight = 44
 			}
-			row := ui.Row(c.Key("row:" + string(ent.HostID) + ":" + ent.Path)).FillWidth().Height(rowHeight).PaddingX(fileListRowPadX).Gap(fileListColumnGap).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
-				Drag(a.dragPayloadFor(t, ent, i))
+			row := a.attachEntryDrag(
+				ui.Row(c.Key("row:"+string(ent.HostID)+":"+ent.Path)).FillWidth().Height(rowHeight).PaddingX(fileListRowPadX).Gap(fileListColumnGap).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer),
+				t, ent, i,
+			)
 			itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: row.Bounds()})
 			if row.Pressed() || row.Dragging() {
 				anyItemInteracted = true
@@ -765,31 +776,8 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 				row.Background(p.BgHover)
 			}
 			if ent.IsDir && !a.isLocalMacApp(ent) {
-				if payload, over := ui.DragOver[DragPayload](row); over {
-					a.observeFolderDragOver(c, dragState, payload)
-					if dragState == nil || !dragState.folderReady {
-						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-					}
-				}
-				if payload, ok := ui.Drop[DragPayload](row); ok {
-					if dragState != nil {
-						if splitZone, splitOK := a.consumeFolderSplitDrop(dragState.pane.ID, payload); splitOK {
-							paneID := dragState.pane.ID
-							pendingAction = func() {
-								a.handleDropFolderToSplitPane(payload, paneID, splitZone)
-							}
-						} else {
-							dstHost, dstPath := ent.HostID, ent.Path
-							pendingAction = func() {
-								a.handleDropToDir(payload, dstHost, dstPath)
-							}
-						}
-					} else {
-						dstHost, dstPath := ent.HostID, ent.Path
-						pendingAction = func() {
-							a.handleDropToDir(payload, dstHost, dstPath)
-						}
-					}
+				if a.attachDirDropWithSplit(c, row, ent.HostID, ent.Path, dragState, func(fn func()) { pendingAction = fn }) {
+					row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 				}
 			}
 			row.Children(func() {
@@ -901,8 +889,10 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 		}
 		ent := tr.Entry
 		selected := t.isPathSelected(ent.Path, i)
-		row := ui.Row(c.Key("trow:" + string(ent.HostID) + ":" + ent.Path)).FillWidth().Height(32).PaddingX(fileListRowPadX).Gap(fileListColumnGap).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
-			Drag(a.dragPayloadFor(t, ent, i))
+		row := a.attachEntryDrag(
+			ui.Row(c.Key("trow:"+string(ent.HostID)+":"+ent.Path)).FillWidth().Height(32).PaddingX(fileListRowPadX).Gap(fileListColumnGap).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer),
+			t, ent, i,
+		)
 		itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: row.Bounds()})
 		if row.Pressed() || row.Dragging() {
 			anyItemInteracted = true
@@ -916,31 +906,8 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 		}
 		isMacApp := a.isLocalMacApp(ent)
 		if ent.IsDir && !isMacApp {
-			if payload, over := ui.DragOver[DragPayload](row); over {
-				a.observeFolderDragOver(c, dragState, payload)
-				if dragState == nil || !dragState.folderReady {
-					row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-				}
-			}
-			if payload, ok := ui.Drop[DragPayload](row); ok {
-				if dragState != nil {
-					if splitZone, splitOK := a.consumeFolderSplitDrop(dragState.pane.ID, payload); splitOK {
-						paneID := dragState.pane.ID
-						pendingAction = func() {
-							a.handleDropFolderToSplitPane(payload, paneID, splitZone)
-						}
-					} else {
-						dstHost, dstPath := ent.HostID, ent.Path
-						pendingAction = func() {
-							a.handleDropToDir(payload, dstHost, dstPath)
-						}
-					}
-				} else {
-					dstHost, dstPath := ent.HostID, ent.Path
-					pendingAction = func() {
-						a.handleDropToDir(payload, dstHost, dstPath)
-					}
-				}
+			if a.attachDirDropWithSplit(c, row, ent.HostID, ent.Path, dragState, func(fn func()) { pendingAction = fn }) {
+				row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 			}
 		}
 		row.Children(func() {
@@ -1046,9 +1013,11 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState
 		isMacApp := a.isLocalMacApp(ent)
 		isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && !ent.IsCloudOnly() && IsRasterImageExt(entryIconExtension(ent))
 
-		card := ui.Column(c.Key("grid:"+string(ent.HostID)+":"+ent.Path)).Fill().Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
-			Radius(9).Cursor(ui.CursorPointer).
-			Drag(a.dragPayloadFor(t, ent, i))
+		card := a.attachEntryDrag(
+			ui.Column(c.Key("grid:"+string(ent.HostID)+":"+ent.Path)).Fill().Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
+				Radius(9).Cursor(ui.CursorPointer),
+			t, ent, i,
+		)
 		itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: card.Bounds()})
 		if card.Pressed() || card.Dragging() {
 			anyItemInteracted = true
@@ -1075,31 +1044,8 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState
 		frameBorder := card.AnimateColor("frameBorder", targetFrameBorder, hoverColorAnim)
 		card.Background(cardBg).Border(1, cardBorder)
 		if ent.IsDir && !isMacApp {
-			if payload, over := ui.DragOver[DragPayload](card); over {
-				a.observeFolderDragOver(c, dragState, payload)
-				if dragState == nil || !dragState.folderReady {
-					card.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-				}
-			}
-			if payload, ok := ui.Drop[DragPayload](card); ok {
-				if dragState != nil {
-					if splitZone, splitOK := a.consumeFolderSplitDrop(dragState.pane.ID, payload); splitOK {
-						paneID := dragState.pane.ID
-						pendingAction = func() {
-							a.handleDropFolderToSplitPane(payload, paneID, splitZone)
-						}
-					} else {
-						dstHost, dstPath := ent.HostID, ent.Path
-						pendingAction = func() {
-							a.handleDropToDir(payload, dstHost, dstPath)
-						}
-					}
-				} else {
-					dstHost, dstPath := ent.HostID, ent.Path
-					pendingAction = func() {
-						a.handleDropToDir(payload, dstHost, dstPath)
-					}
-				}
+			if a.attachDirDropWithSplit(c, card, ent.HostID, ent.Path, dragState, func(fn func()) { pendingAction = fn }) {
+				card.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 			}
 		}
 		card.Children(func() {
@@ -1281,6 +1227,7 @@ func (a *App) viewStatusBar(c *ui.Context) {
 			ui.Text(c, "· "+formatSize(selEnts[0].Size)).FontSize(11).TextColor(p.TextMuted)
 		}
 		a.viewS3Task(c)
+		a.viewTransferCapsule(c)
 		if a.clipboard != nil && len(a.clipboard.Paths) > 0 {
 			mode := a.t("status.clip_copied")
 			if a.clipboard.IsCut {

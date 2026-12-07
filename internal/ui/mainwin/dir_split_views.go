@@ -366,22 +366,50 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 					}
 				}
 
-				// Existing file drag-to-tab move + 500ms spring-load auto-switch
-				if curTabItem.CategoryID == "" && curTabItem.Dir != "" && !isS3Host(curTabItem.HostID) {
+				// Existing file drag-to-tab move/transfer + external OS drop + 500ms spring-load auto-switch
+				if curTabItem.CategoryID == "" && curTabItem.Dir != "" {
+					var tabHovered bool
 					if payload, over := ui.DragOver[DragPayload](el); over {
-						if a.canMovePayloadToTab(payload, curTabItem) {
-							el.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+						if a.canMovePayloadToTab(payload, curTabItem) || payload.HostID != curTabItem.HostID {
+							tabHovered = true
 						}
-						if !(active && pane.ID == a.activeDirPaneID) && payload.HostID == curTabItem.HostID && len(payload.Paths) > 0 {
+						if !(active && pane.ID == a.activeDirPaneID) && len(payload.Paths) > 0 {
 							hoveredDragTab = curTabItem
 							hoveredDragPaneID = pane.ID
 						}
 					}
-					if payload, ok := ui.Drop[DragPayload](el); ok && a.canMovePayloadToTab(payload, curTabItem) {
+					if el.FileDragOver() {
+						tabHovered = true
+						if !(active && pane.ID == a.activeDirPaneID) {
+							hoveredDragTab = curTabItem
+							hoveredDragPaneID = pane.ID
+						}
+					}
+					if tabHovered {
+						el.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+					}
+					if payload, ok := ui.Drop[DragPayload](el); ok {
 						dropPayload := payload
+						dstHost := curTabItem.HostID
+						dstDir := curTabItem.Dir
+						if dropPayload.HostID == dstHost {
+							if a.canMovePayloadToTab(dropPayload, curTabItem) {
+								pendingTabOp = func() {
+									a.initiateSameHostMove(dropPayload.HostID, dropPayload.Paths, dstDir)
+								}
+							}
+						} else {
+							pendingTabOp = func() {
+								a.handleDropToDir(dropPayload, dstHost, dstDir)
+							}
+						}
+					}
+					if extFiles := el.DroppedFiles(); len(extFiles) > 0 {
+						files := append([]string(nil), extFiles...)
+						dstHost := curTabItem.HostID
 						dstDir := curTabItem.Dir
 						pendingTabOp = func() {
-							a.initiateSameHostMove(dropPayload.HostID, dropPayload.Paths, dstDir)
+							a.handleExternalOSDropToDir(dstHost, dstDir, files)
 						}
 					}
 				}

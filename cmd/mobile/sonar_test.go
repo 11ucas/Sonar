@@ -2,97 +2,123 @@ package mobile_test
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/11ucas/sonar/cmd/mobile"
 	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/store"
 )
 
-func TestMobileClientFacadeAgainstLiveDaemon(t *testing.T) {
+func TestMobileClientStartsHostOnlyAndPurgesLegacyOutboundState(t *testing.T) {
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "sonar-mobile.db")
+	identityDir := filepath.Join(root, "identity")
 	ctx := context.Background()
-	srvRoot := t.TempDir()
-	docsDir := filepath.Join(srvRoot, "Docs")
-	_ = os.MkdirAll(docsDir, 0o755)
-	notePath := filepath.Join(docsDir, "travel_plan.md")
-	_ = os.WriteFile(notePath, []byte("# Kyoto Trip\nFlight NH802\n"), 0o644)
 
 	cfg := config.Default()
-	cfg.IndexRoots = []string{docsDir}
-	srvEng, err := engine.New(cfg, engine.Options{
-		DBPath:         ":memory:",
-		IdentityDir:    filepath.Join(srvRoot, "id"),
+	cfg.IndexRoots = nil
+	seed, err := engine.New(cfg, engine.Options{
+		DBPath:         dbPath,
+		UserPluginsDir: filepath.Join(root, "plugins"),
+		IdentityDir:    identityDir,
 		DisableWatcher: true,
+		DisableConnect: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer srvEng.Close()
-	srvEng.Indexer.ScanAll(ctx)
-	srvEng.Search.ConfigureSystemSearch(nil)
+	const hostID = "legacy-relay-client"
+	if err := seed.Store.UpsertHost(ctx, store.HostRecord{
+		ID:          hostID,
+		Name:        "Old desktop",
+		Kind:        "daemon",
+		Endpoint:    "https://relay.example.com/c/room",
+		Fingerprint: strings.Repeat("a", 64),
+		ConfigJSON:  `{"relayUrl":"https://relay.example.com","roomId":"room"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.Store.ReplaceHostSnapshot(ctx, hostID, []store.FileRecord{{
+		HostID:     hostID,
+		Path:       "/cached.txt",
+		ParentPath: "/",
+		Name:       "cached.txt",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := connectivity.SaveClientToken(identityDir, hostID, connectivity.ClientToken{
+		Token:    "legacy-token",
+		RelayURL: "https://relay.example.com",
+		RoomID:   "room",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := connectivity.SaveClientToken(identityDir, "orphan", connectivity.ClientToken{Token: "orphan-token"}); err != nil {
+		t.Fatal(err)
+	}
+	hostStatePath := filepath.Join(identityDir, "sonar-connect-host.json")
+	hostState := []byte(`{"relayUrl":"https://relay.example.com","roomId":"phone-room","hostToken":"host-token"}`)
+	if err := os.WriteFile(hostStatePath, hostState, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	trustedFingerprint := strings.Repeat("b", 64)
+	if err := daemon.NewPeerTrustStore(filepath.Join(identityDir, "trusted_peers.json")).Trust(trustedFingerprint, "Desktop"); err != nil {
+		t.Fatal(err)
+	}
+	fingerprint := seed.Identity.Fingerprint
+	if err := seed.Close(); err != nil {
+		t.Fatal(err)
+	}
 
-	srv, err := daemon.NewServer(daemon.Options{
-		IdentityDir: filepath.Join(srvRoot, "daemon-id"),
-		DisplayName: "home-mac",
-		LocalFS:     srvEng.Registry.Local(),
-		Store:       srvEng.Store,
-		Search:      srvEng.Search,
-	})
+	app, err := mobile.NewClient(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := srv.Start("127.0.0.1:0"); err != nil {
+	if got := app.DeviceFingerprint(); got != fingerprint {
+		t.Fatalf("device fingerprint = %q, want %q", got, fingerprint)
+	}
+	if err := app.Close(); err != nil {
 		t.Fatal(err)
 	}
-	defer srv.Close()
 
-	code, err := srv.GeneratePairingCode(5 * time.Minute)
+	st, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// Android gomobile client lifecycle
-	mob, err := mobile.NewClient(t.TempDir())
+	defer st.Close()
+	hosts, err := st.ListHosts(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer mob.Close()
-	if mob.DeviceFingerprint() == "" {
-		t.Fatalf("expected non-empty mobile device fingerprint")
+	if len(hosts) != 0 {
+		t.Fatalf("legacy outbound hosts still exist: %+v", hosts)
 	}
-
-	hostID, err := mob.PairDaemon("home-mac", srv.Addr(), code)
-	if err != nil || hostID == "" {
-		t.Fatalf("mobile PairDaemon failed: id=%q err=%v", hostID, err)
+	if got := st.TotalFiles(ctx, hostID); got != 0 {
+		t.Fatalf("legacy cached snapshot still has %d rows", got)
 	}
-
-	listJSON, err := mob.ListDirJSON(hostID, docsDir)
-	if err != nil || !strings.Contains(listJSON, "travel_plan.md") {
-		t.Fatalf("unexpected ListDirJSON: %s err=%v", listJSON, err)
+	if _, err := connectivity.LoadClientToken(identityDir, hostID); !os.IsNotExist(err) {
+		t.Fatalf("expected legacy client token removal, got %v", err)
 	}
-
-	searchJSON, err := mob.SearchJSON("@all travel_plan", 10)
+	if _, err := connectivity.LoadClientToken(identityDir, "orphan"); !os.IsNotExist(err) {
+		t.Fatalf("expected orphan client token removal, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(identityDir, "sonar-connect-clients")); !os.IsNotExist(err) {
+		t.Fatalf("client token directory still exists: %v", err)
+	}
+	gotState, err := os.ReadFile(hostStatePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var hits []map[string]any
-	if err := json.Unmarshal([]byte(searchJSON), &hits); err != nil || len(hits) != 0 {
-		t.Fatalf("an older path catalog must not return global results: %s", searchJSON)
+	if string(gotState) != string(hostState) {
+		t.Fatalf("host state changed: %s", gotState)
 	}
-
-	sliceBytes, err := mob.ReadFileSlice(hostID, notePath, 0, 12)
-	if err != nil || string(sliceBytes) != "# Kyoto Trip" {
-		t.Fatalf("unexpected ReadFileSlice: %q err=%v", string(sliceBytes), err)
-	}
-
-	snapCount, err := mob.SyncSnapshot(hostID)
-	if err == nil || snapCount != 0 {
-		t.Fatalf("expected retired snapshot sync, got %d err=%v", snapCount, err)
+	if _, ok := daemon.NewPeerTrustStore(filepath.Join(identityDir, "trusted_peers.json")).Peer(trustedFingerprint); !ok {
+		t.Fatal("trusted inbound desktop was removed")
 	}
 }

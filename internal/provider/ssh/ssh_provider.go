@@ -46,6 +46,7 @@ type Provider struct {
 	homeDir string
 	online  atomic.Bool
 	native  atomic.Bool
+	hasTar  atomic.Bool
 }
 
 func New(cfg Config) *Provider {
@@ -80,11 +81,13 @@ func (p *Provider) HomeDir() string {
 
 func (p *Provider) Capabilities() provider.Capabilities {
 	return provider.Capabilities{
-		Readable:   true,
-		Writable:   true,
-		Indexed:    false,
-		Watchable:  false,
-		NativeTags: p.native.Load(),
+		Readable:        true,
+		Writable:        true,
+		Indexed:         false,
+		Watchable:       false,
+		NativeTags:      p.native.Load(),
+		ResumableUpload: true,
+		ArchiveTransfer: p.hasTar.Load(),
 	}
 }
 
@@ -140,7 +143,7 @@ func (p *Provider) ensureClient(ctx context.Context) (*sftp.Client, error) {
 		return nil, err
 	}
 	sshCli := ssh.NewClient(c, chans, reqs)
-	isDarwin := detectDarwin(ctx, sshCli)
+	isDarwin, hasTar := detectHostCaps(ctx, sshCli)
 	sftpCli, err := sftp.NewClient(sshCli)
 	if err != nil {
 		sshCli.Close()
@@ -159,6 +162,7 @@ func (p *Provider) ensureClient(ctx context.Context) (*sftp.Client, error) {
 	p.sftpCli = sftpCli
 	p.online.Store(true)
 	p.native.Store(isDarwin)
+	p.hasTar.Store(hasTar)
 	return sftpCli, nil
 }
 
@@ -263,6 +267,7 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 			Ext:      ext,
 			IsDir:    info.IsDir(),
 			Size:     info.Size(),
+			Mode:     uint32(info.Mode().Perm()),
 			ModTime:  info.ModTime(),
 			MimeType: mt,
 			IsHidden: strings.HasPrefix(name, "."),
@@ -314,6 +319,7 @@ func (p *Provider) Stat(ctx context.Context, filePath string) (provider.Entry, e
 		Ext:      ext,
 		IsDir:    info.IsDir(),
 		Size:     info.Size(),
+		Mode:     uint32(info.Mode().Perm()),
 		ModTime:  info.ModTime(),
 		MimeType: mt,
 		IsHidden: strings.HasPrefix(name, "."),

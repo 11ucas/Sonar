@@ -25,6 +25,7 @@ import (
 	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/store"
+	"github.com/11ucas/sonar/internal/transfer"
 	"github.com/11ucas/sonar/internal/updater"
 )
 
@@ -36,9 +37,10 @@ type Engine struct {
 	Registry *provider.Registry
 	Indexer  *index.Indexer
 	Search   *search.Engine
-	FileOps  *fileops.Manager
-	Preview  *preview.Manager
-	Updater  *updater.Manager
+	FileOps   *fileops.Manager
+	Preview   *preview.Manager
+	Transfers *transfer.Manager
+	Updater   *updater.Manager
 
 	mu                 sync.RWMutex
 	onIndexSync        func()
@@ -69,7 +71,10 @@ type Options struct {
 	DisableWatcher bool
 	DeferIndexing  bool
 	DisableConnect bool
-	OnTiming       func(stage string, dur time.Duration)
+	// DisableRemoteHosts skips restoring persisted outbound daemon, SSH, and S3
+	// providers. Host-only embedders still need the local engine for sharing.
+	DisableRemoteHosts bool
+	OnTiming           func(stage string, dur time.Duration)
 }
 
 func New(cfg *config.Config, opts Options) (*Engine, error) {
@@ -194,8 +199,18 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 
 	// Restore any previously paired remote daemons or SSH hosts.
 	tHosts := time.Now()
-	e.loadSavedRemoteHosts(context.Background())
+	if !opts.DisableRemoteHosts {
+		e.loadSavedRemoteHosts(context.Background())
+	}
 	recordTiming("loadSavedRemoteHosts", tHosts)
+
+	var transferCache string
+	if dbPath != ":memory:" {
+		transferCache = filepath.Join(config.DataDir(), "transfers")
+	}
+	e.Transfers = transfer.NewManager(reg, st, transfer.Options{
+		CacheDir: transferCache,
+	})
 
 	if cfg.Connect.Enabled && !opts.DisableConnect {
 		if err := e.startAutoConnectHost(context.Background()); err != nil {
@@ -535,6 +550,9 @@ func (e *Engine) SetICloudEnabled(ctx context.Context, enabled bool, mobileDocsD
 func (e *Engine) Close() error {
 	e.stopICloudWorker()
 	e.StopConnectHost()
+	if e.Transfers != nil {
+		e.Transfers.Close()
+	}
 	if e.Updater != nil {
 		e.Updater.Stop()
 	}

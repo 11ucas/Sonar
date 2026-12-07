@@ -25,6 +25,7 @@ import (
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/store"
+	"github.com/11ucas/sonar/internal/transfer"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/11ucas/sonar/internal/updater"
 	"github.com/egoist/mygo"
@@ -299,8 +300,20 @@ type App struct {
 	marquee          marqueeState
 	dragHoverTab     *Tab
 	dragHoverSince   time.Time
+	// Move conflict modal
 	moveConflictOpen bool
 	moveConflict     *moveConflictState
+
+	// Unified Transfer UI state (Settings -> Transfers, Conflict dialog, Remote Directory Picker)
+	transferScopeAll      bool
+	transferFilter        string
+	transferExpanded      map[string]bool
+	transferSeenCompleted map[string]bool
+	transferConflictOpen  bool
+	transferConflict      *transferConflictState
+	remotePickerOpen      bool
+	remotePicker          *remotePickerState
+	unsubTransfers        func()
 
 	// Unified Settings modal state
 	settingsOpen       bool
@@ -500,6 +513,9 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 	}
 	a.keymap = shortcut.NewKeymap(eng.Config.Shortcuts, eng.Config.GlobalShortcut)
 	a.unsubHostChange = eng.AddOnHostChange(a.handleHostChange)
+	if eng.Transfers != nil {
+		a.unsubTransfers = eng.Transfers.Subscribe(a.handleTransferChange)
+	}
 	a.unsubConnect = eng.AddOnConnectChange(func(status connectivity.HostStatus) {
 		if a.win == nil {
 			return
@@ -1254,6 +1270,10 @@ func (a *App) Close() {
 	if a.unsubConnect != nil {
 		a.unsubConnect()
 		a.unsubConnect = nil
+	}
+	if a.unsubTransfers != nil {
+		a.unsubTransfers()
+		a.unsubTransfers = nil
 	}
 	if a.connectInviteTimer != nil {
 		a.connectInviteTimer.Stop()
@@ -2314,12 +2334,13 @@ func (a *App) scheduleQuickSearch() {
 	a.cancelInFlightQuickSearch()
 	q := a.quickQuery
 	a.quickPendingQ = q
-	if a.quickResultsValid && a.quickScanDir == "" && q == a.quickResultsQ {
+	directory := a.quickSearchDirectory()
+	if a.quickResultsValid && q == a.quickResultsQ && directory == a.quickScanDir {
 		return
 	}
 	delay := a.quickSearchDebounceDelay()
 	if delay <= 0 {
-		a.runQuickSearch()
+		a.searchQuickJump(directory)
 		return
 	}
 	sched := a.quickSearchSched
@@ -2328,7 +2349,7 @@ func (a *App) scheduleQuickSearch() {
 			if sched != a.quickSearchSched || !a.quickOpen || a.quickQuery != q {
 				return
 			}
-			a.runQuickSearch()
+			a.searchQuickJump(directory)
 		})
 	})
 }
@@ -2364,6 +2385,41 @@ func (a *App) moveQuickSelection(delta int) {
 
 func (a *App) runQuickSearch() {
 	a.searchQuickJump("")
+}
+
+func (a *App) quickDirectoryTarget() (string, bool) {
+	t := a.curTab()
+	if t == nil || t.CategoryID != "" || t.Dir == "" {
+		return "", false
+	}
+	pq := search.ParseQuery(a.quickQuery)
+	if pq.Terms == "" || pq.Mode == search.ModeHost || pq.Mode == search.ModeTag {
+		return "", false
+	}
+	return t.Dir, true
+}
+
+func (a *App) quickSearchDirectory() string {
+	if a.quickScanDir == "" {
+		return ""
+	}
+	directory, ok := a.quickDirectoryTarget()
+	if !ok {
+		return ""
+	}
+	return directory
+}
+
+func (a *App) toggleQuickScope() {
+	directory, ok := a.quickDirectoryTarget()
+	if !ok {
+		return
+	}
+	if a.quickScanDir == "" {
+		a.searchQuickJump(directory)
+		return
+	}
+	a.runQuickSearch()
 }
 
 func (a *App) searchQuickJump(directory string) {
@@ -2931,47 +2987,25 @@ func (a *App) dragPayloadFor(t *Tab, ent provider.Entry, idx int) DragPayload {
 	return DragPayload{HostID: ent.HostID, Paths: []string{ent.Path}, IsDir: ent.IsDir && !a.isLocalMacApp(ent)}
 }
 
-// handleDropToDir moves (same-host, single undoable batch with conflict resolution) or copies (cross-host) dragged items into dstDir.
+// handleDropToDir moves (same-host, single undoable batch with conflict resolution) or transfers (cross-host) dragged items into dstDir.
 func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstDir string) {
 	if len(payload.Paths) == 0 || dstDir == "" {
 		return
 	}
-	if p, ok := a.s3Provider(dstHost); ok && payload.HostID == provider.LocalHostID {
-		a.startS3Upload(p, dstDir, payload.Paths, "")
-		return
-	}
-	if isS3Host(dstHost) || isS3Host(payload.HostID) {
-		return
-	}
-	if a.isAndroidShare(payload.HostID) || a.isAndroidShare(dstHost) {
-		if len(payload.Paths) != 1 || payload.HostID == dstHost {
-			a.statusNote = a.t("android.single_file")
+	if payload.HostID == dstHost {
+		if isS3Host(dstHost) || a.isAndroidShare(dstHost) {
 			return
 		}
-		src := payload.Paths[0]
-		a.startAndroidTransfer(payload.HostID, src, dstHost, filepath.Join(dstDir, filepath.Base(src)))
-		return
-	}
-	if payload.HostID == dstHost {
 		a.initiateSameHostMove(dstHost, payload.Paths, dstDir)
 		return
 	}
-	a.markWindowInteracted()
-	cleanDst := cleanPathForHost(dstHost, dstDir)
-	ctx := context.Background()
-
-	// Cross-host drag & drop transfer
-	transferred := 0
-	for _, src := range payload.Paths {
-		dstPath := joinPathForHost(dstHost, cleanDst, basePathForHost(payload.HostID, src))
-		if err := a.eng.FileOps.CrossHostCopy(ctx, payload.HostID, src, dstHost, dstPath); err != nil {
-			a.statusNote = a.tf("note.cross_host_drop_err", err.Error())
-			return
-		}
-		transferred++
+	// All cross-host transfers (Local <-> SSH/Connect/S3/Android Share, and Remote A <-> Remote B)
+	// go through the unified async resumable transfer engine.
+	cleanDst := dstDir
+	if !isS3Host(dstHost) {
+		cleanDst = cleanPathForHost(dstHost, dstDir)
 	}
-	a.statusNote = a.crossHostTransferNote(payload.HostID, dstHost, a.tf("note.transferred_host", transferred, dstHost))
-	a.reloadAffectedTabs(dstHost, map[string]bool{cleanDst: true})
+	a.initiateTransfer(payload.HostID, dstHost, payload.Paths, cleanDst, nil)
 }
 
 // handleExternalOSDrop imports files dropped from the OS (Finder / Desktop) into the active directory.
@@ -2979,17 +3013,20 @@ func (a *App) handleExternalOSDrop(t *Tab, externalPaths []string) {
 	if t == nil || t.CategoryID != "" || len(externalPaths) == 0 {
 		return
 	}
-	if p, ok := a.s3Provider(t.HostID); ok {
-		a.startS3Upload(p, t.Dir, externalPaths, "")
+	a.handleExternalOSDropToDir(t.HostID, t.Dir, externalPaths)
+}
+
+// handleExternalOSDropToDir imports OS-dropped local files/folders into a specific host & directory.
+func (a *App) handleExternalOSDropToDir(dstHost provider.HostID, dstDir string, externalPaths []string) {
+	if dstDir == "" || len(externalPaths) == 0 {
 		return
 	}
-	if a.isAndroidShare(t.HostID) {
-		if len(externalPaths) != 1 {
-			a.statusNote = a.t("android.single_file")
-			return
+	if dstHost != provider.LocalHostID {
+		cleanDst := dstDir
+		if !isS3Host(dstHost) {
+			cleanDst = cleanPathForHost(dstHost, dstDir)
 		}
-		src := externalPaths[0]
-		a.startAndroidTransfer(provider.LocalHostID, src, t.HostID, filepath.Join(t.Dir, filepath.Base(src)))
+		a.initiateTransfer(provider.LocalHostID, dstHost, externalPaths, cleanDst, nil)
 		return
 	}
 	a.markWindowInteracted()
@@ -2997,25 +3034,18 @@ func (a *App) handleExternalOSDrop(t *Tab, externalPaths []string) {
 	copied := 0
 	for _, src := range externalPaths {
 		cleanSrc := filepath.Clean(src)
-		if t.HostID == provider.LocalHostID && filepath.Dir(cleanSrc) == filepath.Clean(t.Dir) {
+		if filepath.Dir(cleanSrc) == filepath.Clean(dstDir) {
 			continue
 		}
-		dst := uniqueTargetPath(t.Dir, filepath.Base(cleanSrc))
-		if t.HostID == provider.LocalHostID {
-			if err := a.eng.FileOps.Copy(ctx, provider.LocalHostID, cleanSrc, dst); err != nil {
-				a.statusNote = a.tf("note.import_failed", err.Error())
-				return
-			}
-		} else {
-			if err := a.eng.FileOps.CrossHostCopy(ctx, provider.LocalHostID, cleanSrc, t.HostID, dst); err != nil {
-				a.statusNote = a.tf("note.remote_upload_failed", err.Error())
-				return
-			}
+		dst := uniqueTargetPath(dstDir, filepath.Base(cleanSrc))
+		if err := a.eng.FileOps.Copy(ctx, provider.LocalHostID, cleanSrc, dst); err != nil {
+			a.statusNote = a.tf("note.import_failed", err.Error())
+			return
 		}
 		copied++
 	}
 	if copied > 0 {
-		a.statusNote = a.crossHostTransferNote(provider.LocalHostID, t.HostID, a.tf("note.imported_external", copied))
+		a.statusNote = a.tf("note.imported_external", copied)
 		a.reloadVisibleTabs()
 	}
 }
@@ -3097,13 +3127,24 @@ func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 	}
 	a.markWindowInteracted()
 	cb := a.clipboard
-	if a.isAndroidShare(cb.HostID) || a.isAndroidShare(t.HostID) {
-		if cb.IsCut || len(cb.Paths) != 1 || cb.HostID == t.HostID {
-			a.statusNote = a.t("android.single_file")
-			return
+	if cb.HostID != t.HostID {
+		srcPaths := append([]string(nil), cb.Paths...)
+		srcHost := cb.HostID
+		isCut := cb.IsCut
+		if isCut {
+			a.clipboard = nil
 		}
-		src := cb.Paths[0]
-		a.startAndroidTransfer(cb.HostID, src, t.HostID, filepath.Join(targetDir, filepath.Base(src)))
+		var onComplete func(transfer.TaskView)
+		if isCut {
+			onComplete = func(tv transfer.TaskView) {
+				if tv.Status == transfer.StatusCompleted {
+					for _, sp := range srcPaths {
+						_ = a.eng.FileOps.Trash(context.Background(), srcHost, sp)
+					}
+				}
+			}
+		}
+		a.initiateTransfer(srcHost, t.HostID, srcPaths, targetDir, onComplete)
 		return
 	}
 	ctx := context.Background()
@@ -3116,18 +3157,6 @@ func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 		if !cb.IsCut && a.isLegacyICloudStubPath(cb.HostID, src) {
 			a.statusNote = a.t("icloud.note_download_before_action")
 			return
-		}
-		if cb.HostID != t.HostID {
-			dstPath := joinPathForHost(t.HostID, targetDir, filepath.Base(src))
-			if err := a.eng.FileOps.CrossHostCopy(ctx, cb.HostID, src, t.HostID, dstPath); err != nil {
-				a.statusNote = a.tf("note.transfer_failed", err.Error())
-				return
-			}
-			if cb.IsCut {
-				_ = a.eng.FileOps.Trash(ctx, cb.HostID, src)
-			}
-			pasted++
-			continue
 		}
 		var dstPath string
 		if t.HostID == provider.LocalHostID {
@@ -3323,6 +3352,20 @@ func (a *App) View(c *ui.Context) {
 		a.cancelMoveConflict()
 	}
 
+	// Unified Transfer Name-Conflict Resolution Modal
+	if a.viewModal(c, "modal:transfer-conflict", &a.transferConflictOpen, false, func() {
+		a.viewTransferConflictDialog(c)
+	}) {
+		a.cancelTransferConflict()
+	}
+
+	// Remote Directory Picker Modal ("Send to Sonar" -> choose host & target folder)
+	if a.viewModal(c, "modal:remote-picker", &a.remotePickerOpen, false, func() {
+		a.viewRemoteDirPickerModal(c)
+	}) {
+		a.closeRemotePicker()
+	}
+
 	// Unified Settings Modal
 	if a.viewModal(c, "modal:settings", &a.settingsOpen, false, func() {
 		a.viewSettingsModal(c)
@@ -3414,7 +3457,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if a.moveConflictOpen {
+	if a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen {
 		return
 	}
 	if a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen || a.nativeTagPickerOpen {

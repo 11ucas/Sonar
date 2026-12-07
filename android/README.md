@@ -1,9 +1,10 @@
 # Sonar Android
 
 Android 13 and later, for arm64 devices and x86_64 emulators. Install the signed APK
-from the GitHub Alpha release. Open **我的文件** to authorize local folders, **设备**
-to scan a desktop Sonar Connect invitation, and **Sonar Connect** to let a desktop
-access the folders you marked for sharing.
+from the GitHub Alpha release. Open **Sonar Connect** to authorize local folders,
+turn on sharing, generate an invitation, and let a desktop access the folders you
+marked for sharing. The app does not scan invitations, browse other devices, or
+provide local file browsing of its own.
 
 ## Build and test
 

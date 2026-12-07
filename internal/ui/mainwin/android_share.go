@@ -19,14 +19,25 @@ func (a *App) isAndroidShare(id provider.HostID) bool {
 }
 
 func (a *App) androidEntryMenu(m *ui.Menu, t *Tab, ent provider.Entry, selected []provider.Entry) {
+	if len(selected) == 0 {
+		selected = []provider.Entry{ent}
+	}
+	selPaths := make([]string, 0, len(selected))
+	for _, e := range selected {
+		selPaths = append(selPaths, e.Path)
+	}
 	singleFile := !ent.IsDir && len(selected) == 1
-	if ent.IsDir && m.Item(a.t("menu.open")).Chosen() {
+	if ent.IsDir && len(selected) == 1 && m.Item(a.t("menu.open")).Chosen() {
 		a.openEntry(t, ent)
 	}
+	dlLbl := a.t("transfer.menu_download_local")
+	if len(selected) > 1 {
+		dlLbl = a.tf("transfer.menu_download_local_n", len(selected))
+	}
+	if m.Item(dlLbl).Chosen() {
+		a.startDownloadToLocal(ent.HostID, selPaths)
+	}
 	if singleFile {
-		if m.Item(a.t("android.download")).Chosen() {
-			a.pickAndroidDownload(ent)
-		}
 		if a.menuShortcut(m.Item(a.t("menu.copy")), shortcut.ActionCopy).Chosen() {
 			a.copyEntriesToClipboard(t, selected, false)
 		}
@@ -51,7 +62,7 @@ func (a *App) androidEntryMenu(m *ui.Menu, t *Tab, ent provider.Entry, selected 
 			a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
 		}
 	}
-	if ent.IsDir {
+	if ent.IsDir && len(selected) == 1 {
 		a.androidDirectoryMenu(m, t, ent.Path)
 	}
 }
@@ -72,17 +83,17 @@ func (a *App) androidDirectoryMenu(m *ui.Menu, t *Tab, dir string) {
 }
 
 func (a *App) pickAndroidUpload(host provider.HostID, dir string) {
-	if a.win == nil || a.s3Task != nil {
+	if a.win == nil {
 		return
 	}
 	win, title := a.win, a.t("android.upload")
 	go func() {
-		names, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: title})
+		names, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: title, Multiple: true})
 		win.Update(func() {
 			if err != nil {
 				a.statusNote = err.Error()
-			} else if len(names) == 1 {
-				a.startAndroidTransfer(provider.LocalHostID, names[0], host, filepath.Join(dir, filepath.Base(names[0])))
+			} else if len(names) > 0 {
+				a.initiateTransfer(provider.LocalHostID, host, names, dir, nil)
 			}
 		})
 	}()

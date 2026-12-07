@@ -316,13 +316,17 @@ func (p *DaemonProvider) Stat(ctx context.Context, path string) (provider.Entry,
 	return ent, nil
 }
 
+func (p *DaemonProvider) streamClient() *http.Client {
+	return &http.Client{Transport: p.client.Transport}
+}
+
 func (p *DaemonProvider) OpenRead(ctx context.Context, path string, r provider.ReadRange) (io.ReadCloser, int64, error) {
-	return p.openRead(p.client, ctx, path, r)
+	return p.openRead(p.streamClient(), ctx, path, r)
 }
 
 // StreamRead uses the transfer's context for the body lifetime.
 func (p *DaemonProvider) StreamRead(ctx context.Context, path string) (io.ReadCloser, int64, error) {
-	return p.openRead(&http.Client{Transport: p.client.Transport}, ctx, path, provider.ReadRange{})
+	return p.openRead(p.streamClient(), ctx, path, provider.ReadRange{})
 }
 
 func (p *DaemonProvider) openRead(client *http.Client, ctx context.Context, path string, r provider.ReadRange) (io.ReadCloser, int64, error) {
