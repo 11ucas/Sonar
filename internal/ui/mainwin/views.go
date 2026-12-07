@@ -936,31 +936,22 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 	}
 
 	showAdded := t.CategoryID == ""
+	tree := mode == ViewTree
 	// List & Tree view shared clickable sort headers
 	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
-		header := ui.Row(c).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(10).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
-		if showAdded {
-			header.Gap(8)
-		}
+		header := ui.Row(c.Key("folder:column-header")).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(fileListRowPadX).AlignItems(ui.Center).
+			Gap(fileListColumnGap).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+		cols := a.fileListColumns(header, showAdded, tree)
 		header.Children(func() {
-			if a.sortHeaderBtn(c, t, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Clicked() {
+			if a.sortHeaderBtn(c, t, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Shrink(1).MinWidth(0).Clicked() {
 				a.toggleSort(SortName)
 			}
-			ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(74)
-			if a.sortHeaderBtn(c, t, a.t("pane.col_size"), SortSize, ui.End).Width(64).Clicked() {
-				a.toggleSort(SortSize)
-			}
-			if a.sortHeaderBtn(c, t, a.t("pane.col_modified"), SortModified, ui.End).Width(78).Clicked() {
-				a.toggleSort(SortModified)
-			}
-			if showAdded && a.sortHeaderBtn(c, t, a.t("pane.col_added"), SortAdded, ui.End).Width(addedTimeColumnWidth).Clicked() {
-				a.toggleSort(SortAdded)
-			}
+			ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListTagColumnWidth).Shrink(0)
+			a.viewFileListMetaHeaders(c, t, cols)
 		})
 
-		if mode == ViewTree {
-			a.viewTreeEntries(c, t)
+		if tree {
+			a.viewTreeEntries(c, t, cols)
 			return
 		}
 
@@ -984,7 +975,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 			if t.CategoryID != "" {
 				rowHeight = 44
 			}
-			row := ui.Row(c.Key("row:" + string(ent.HostID) + ":" + ent.Path)).FillWidth().Height(rowHeight).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
+			row := ui.Row(c.Key("row:" + string(ent.HostID) + ":" + ent.Path)).FillWidth().Height(rowHeight).PaddingX(fileListRowPadX).Gap(fileListColumnGap).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
 				Drag(a.dragPayloadFor(t, ent, i))
 			itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: row.Bounds()})
 			if row.Pressed() || row.Dragging() {
@@ -1025,28 +1016,19 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 				a.viewEntryRowIcon(c, ent)
 				dispName := a.entryDisplayName(ent)
 				if t.CategoryID != "" {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
 						ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
 						if parentDisp := a.compactParentPath(ent.HostID, ent.Path); parentDisp != "" {
 							ui.Text(c, parentDisp).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
 						}
 					})
 				} else {
-					ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+					ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
 				}
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 
 				a.viewEntryTagCell(c, t, ent)
-
-				sizeTxt := "--"
-				if !ent.IsDir {
-					sizeTxt = formatSize(ent.Size)
-				}
-				ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
-				ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
-				if showAdded {
-					a.viewAddedTime(c, ent)
-				}
+				a.viewFileListMetaCells(c, ent, cols)
 			})
 			if row.DoubleClicked() {
 				anyItemInteracted = true
@@ -1070,7 +1052,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 		}, a.contextMenuOptions())
 		a.updateMarqueeSelection(c, t, listEl, &t.listScroll, itemRects, anyItemInteracted)
 		if t.CategoryID != "" && t.CategoryLoadingMore {
-			a.viewCategoryLoadMoreSkeleton(c)
+			a.viewCategoryLoadMoreSkeleton(c, cols)
 		}
 		if pendingAction != nil {
 			pendingAction()
@@ -1078,7 +1060,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 	})
 }
 
-func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
+func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns) {
 	p := a.palette
 	rows := t.TreeRows
 	multiActive := len(t.SelectedSet) > 1
@@ -1089,8 +1071,8 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 		tr := rows[i]
 		if tr.Kind == TreeRowLoading {
 			ui.Column(c).FillWidth().Gap(2).Children(func() {
-				a.viewTreeChildLoadingSkeletonRow(c, tr.Depth, 0)
-				a.viewTreeChildLoadingSkeletonRow(c, tr.Depth, 1)
+				a.viewTreeChildLoadingSkeletonRow(c, tr.Depth, 0, cols)
+				a.viewTreeChildLoadingSkeletonRow(c, tr.Depth, 1, cols)
 			})
 			return
 		}
@@ -1122,7 +1104,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 		}
 		ent := tr.Entry
 		selected := t.isPathSelected(ent.Path, i)
-		row := ui.Row(c.Key("trow:" + string(ent.HostID) + ":" + ent.Path)).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
+		row := ui.Row(c.Key("trow:" + string(ent.HostID) + ":" + ent.Path)).FillWidth().Height(32).PaddingX(fileListRowPadX).Gap(fileListColumnGap).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
 			Drag(a.dragPayloadFor(t, ent, i))
 		itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: row.Bounds()})
 		if row.Pressed() || row.Dragging() {
@@ -1149,7 +1131,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 		}
 		row.Children(func() {
 			// Name column (checkbox + indent guides + disclosure chevron + icon + filename)
-			ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {
 				if multiActive {
 					chk := ui.Box(c).Size(14, 14).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
 					if selected {
@@ -1186,7 +1168,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 
 				a.viewEntryRowIcon(c, ent)
 
-				ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+				ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 
 				if tr.IsLoading {
@@ -1195,14 +1177,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 			})
 
 			a.viewEntryTagCell(c, t, ent)
-
-			sizeTxt := "--"
-			if !ent.IsDir {
-				sizeTxt = formatSize(ent.Size)
-			}
-			ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
-			ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
-			a.viewAddedTime(c, ent)
+			a.viewFileListMetaCells(c, ent, cols)
 		})
 		if row.DoubleClicked() {
 			anyItemInteracted = true
@@ -1360,10 +1335,37 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 	}
 }
 
-const addedTimeColumnWidth = 78
+func (a *App) viewFileListMetaHeaders(c *ui.Context, t *Tab, cols fileListColumns) {
+	if cols.Size && a.sortHeaderBtn(c, t, a.t("pane.col_size"), SortSize, ui.End).Width(fileListSizeColumnWidth).Shrink(0).Clicked() {
+		a.toggleSort(SortSize)
+	}
+	if cols.Modified && a.sortHeaderBtn(c, t, a.t("pane.col_modified"), SortModified, ui.End).Width(fileListModifiedColumnWidth).Shrink(0).Clicked() {
+		a.toggleSort(SortModified)
+	}
+	if cols.Added && a.sortHeaderBtn(c, t, a.t("pane.col_added"), SortAdded, ui.End).Width(fileListAddedColumnWidth).Shrink(0).Clicked() {
+		a.toggleSort(SortAdded)
+	}
+}
+
+func (a *App) viewFileListMetaCells(c *ui.Context, ent provider.Entry, cols fileListColumns) {
+	p := a.palette
+	if cols.Size {
+		sizeTxt := "--"
+		if !ent.IsDir {
+			sizeTxt = formatSize(ent.Size)
+		}
+		ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
+	}
+	if cols.Modified {
+		ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
+	}
+	if cols.Added {
+		a.viewAddedTime(c, ent)
+	}
+}
 
 func (a *App) viewAddedTime(c *ui.Context, ent provider.Entry) {
-	ui.Text(c, a.tr.RelTime(ent.AddedTime)).FontSize(12).TextColor(a.palette.TextMuted).Width(addedTimeColumnWidth).TextAlign(ui.End)
+	ui.Text(c, a.tr.RelTime(ent.AddedTime)).FontSize(12).TextColor(a.palette.TextMuted).Width(fileListAddedColumnWidth).Shrink(0).TextAlign(ui.End)
 }
 
 func (a *App) sortHeaderBtn(c *ui.Context, t *Tab, label string, field SortField, align ui.Align) ui.Element {
@@ -1738,12 +1740,12 @@ func categoryIcon(icon string) *ui.SVG {
 func (a *App) viewFileIcon(c *ui.Context, ent provider.Entry, displaySize float32, pixelSize int) {
 	if a.usesNativeFileIcon(ent) {
 		if asset := a.thumbs.GetFileIcon(ent.Path, ent.ModTime.UnixNano(), pixelSize, a.win == nil); asset != nil && asset.Bitmap != nil {
-			ui.Image(c, asset.Bitmap).Size(displaySize, displaySize).Fit(ui.Contain)
+			ui.Image(c, asset.Bitmap).Size(displaySize, displaySize).Fit(ui.Contain).Shrink(0)
 			return
 		}
 	}
 	fallbackSize := min(displaySize, 30)
-	ui.Box(c).Size(displaySize, displaySize).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+	ui.Box(c).Size(displaySize, displaySize).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		ui.Image(c, entryIcon(ent)).Size(fallbackSize, fallbackSize)
 	})
 }
@@ -1751,9 +1753,9 @@ func (a *App) viewFileIcon(c *ui.Context, ent provider.Entry, displaySize float3
 func (a *App) viewEntryRowIcon(c *ui.Context, ent provider.Entry) {
 	if ent.HostID == provider.LocalHostID && !ent.IsDir && !ent.IsCloudOnly() && IsRasterImageExt(entryIconExtension(ent)) {
 		if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
-			ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
+			ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4).Shrink(0)
 		} else {
-			ui.Box(c).Size(20, 20).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Box(c).Size(20, 20).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				a.viewFileIcon(c, ent, 15, 64)
 			})
 		}
