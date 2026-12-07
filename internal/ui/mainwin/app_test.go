@@ -147,7 +147,7 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	// Open Quick-Jump via Cmd+K
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
-	if !app.quickOpen || !tt.HasText("BEST MATCHES · FRECENCY") {
+	if !app.quickOpen || !tt.HasText(app.tf("quick.hits", len(app.quickHits))) {
 		t.Fatalf("expected Quick-Jump modal to render")
 	}
 	tt.Key(0, ui.KeyEscape)

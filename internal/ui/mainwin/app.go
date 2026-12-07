@@ -2254,12 +2254,13 @@ func (a *App) scheduleQuickSearch() {
 	a.cancelInFlightQuickSearch()
 	q := a.quickQuery
 	a.quickPendingQ = q
-	if a.quickResultsValid && a.quickScanDir == "" && q == a.quickResultsQ {
+	directory := a.quickSearchDirectory()
+	if a.quickResultsValid && q == a.quickResultsQ && directory == a.quickScanDir {
 		return
 	}
 	delay := a.quickSearchDebounceDelay()
 	if delay <= 0 {
-		a.runQuickSearch()
+		a.searchQuickJump(directory)
 		return
 	}
 	sched := a.quickSearchSched
@@ -2268,7 +2269,7 @@ func (a *App) scheduleQuickSearch() {
 			if sched != a.quickSearchSched || !a.quickOpen || a.quickQuery != q {
 				return
 			}
-			a.runQuickSearch()
+			a.searchQuickJump(directory)
 		})
 	})
 }
@@ -2304,6 +2305,41 @@ func (a *App) moveQuickSelection(delta int) {
 
 func (a *App) runQuickSearch() {
 	a.searchQuickJump("")
+}
+
+func (a *App) quickDirectoryTarget() (string, bool) {
+	t := a.curTab()
+	if t == nil || t.CategoryID != "" || t.Dir == "" {
+		return "", false
+	}
+	pq := search.ParseQuery(a.quickQuery)
+	if pq.Terms == "" || pq.Mode == search.ModeHost || pq.Mode == search.ModeTag {
+		return "", false
+	}
+	return t.Dir, true
+}
+
+func (a *App) quickSearchDirectory() string {
+	if a.quickScanDir == "" {
+		return ""
+	}
+	directory, ok := a.quickDirectoryTarget()
+	if !ok {
+		return ""
+	}
+	return directory
+}
+
+func (a *App) toggleQuickScope() {
+	directory, ok := a.quickDirectoryTarget()
+	if !ok {
+		return
+	}
+	if a.quickScanDir == "" {
+		a.searchQuickJump(directory)
+		return
+	}
+	a.runQuickSearch()
 }
 
 func (a *App) searchQuickJump(directory string) {
