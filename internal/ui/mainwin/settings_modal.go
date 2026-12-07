@@ -61,6 +61,9 @@ func (a *App) OpenSettingsModal(tab string) {
 		a.loadConnectDrafts()
 		a.refreshSettingsConnect()
 	}
+	if a.settingsTab == SettingsTabAbout {
+		a.refreshAboutAlphas()
+	}
 	if a.macPermission != nil && a.win != nil {
 		go a.evaluateMacOSPermissionForWindow(a.win)
 	}
@@ -226,6 +229,9 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 					if item.id == SettingsTabConnect {
 						a.loadConnectDrafts()
 						a.refreshSettingsConnect()
+					}
+					if item.id == SettingsTabAbout {
+						a.refreshAboutAlphas()
 					}
 				}
 			}
@@ -644,178 +650,300 @@ func (a *App) viewSettingsAbout(c *ui.Context) {
 	upd := a.updateState()
 	verShort := formattedVersionShort()
 
-	ui.Column(c).Fill().Padding(6, 28, 22, 28).Gap(14).Children(func() {
-		// Card 1: App identity + moved Version row (with click-to-copy)
-		ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
-			// App Identity Header
-			ui.Row(c).FillWidth().Padding(16, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-				ui.Image(c, theme.AppLogo).Size(60, 60).Fit(ui.Contain)
-				ui.Column(c).Grow(1).Gap(3).Children(func() {
-					ui.Text(c, "Sonar").FontSize(16).FontWeight(600).TextColor(p.TextPrimary)
-					ui.Text(c, a.t("about.tagline")).FontSize(12).TextColor(p.TextMuted)
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).FillWidth().Padding(6, 28, 22, 28).Gap(14).Children(func() {
+			// Card 1: App identity + moved Version row (with click-to-copy)
+			ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+				// App Identity Header
+				ui.Row(c).FillWidth().Padding(16, 16).AlignItems(ui.Center).Gap(14).Children(func() {
+					ui.Image(c, theme.AppLogo).Size(60, 60).Fit(ui.Contain)
+					ui.Column(c).Grow(1).Gap(3).Children(func() {
+						ui.Text(c, "Sonar").FontSize(16).FontWeight(600).TextColor(p.TextPrimary)
+						ui.Text(c, a.t("about.tagline")).FontSize(12).TextColor(p.TextMuted)
+					})
 				})
-			})
 
-			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 
-			// Version row (moved from General, click to copy full version info)
-			verRow := ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(10).
-				Cursor(ui.CursorPointer).Tooltip(a.t("settings.version_copy_tip"))
-			if verRow.Hovered() {
-				verRow.Background(p.BgHover)
-			}
-			verRow.Children(func() {
-				ui.Text(c, a.t("settings.version")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-				ui.Spacer(c)
-				if !a.versionCopiedAt.IsZero() && time.Since(a.versionCopiedAt) < 2*time.Second {
-					ui.Box(c).Padding(1, 7).Radius(4).Background(p.BgActive).Children(func() {
-						ui.Text(c, a.t("settings.version_copied")).FontSize(10.5).FontWeight(500).TextColor(p.AccentSuccess)
-					})
+				// Version row (moved from General, click to copy full version info)
+				verRow := ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(10).
+					Cursor(ui.CursorPointer).Tooltip(a.t("settings.version_copy_tip"))
+				if verRow.Hovered() {
+					verRow.Background(p.BgHover)
 				}
-				ui.Text(c, verShort).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextMuted).SingleLine()
+				verRow.Children(func() {
+					ui.Text(c, a.t("settings.version")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+					ui.Spacer(c)
+					if !a.versionCopiedAt.IsZero() && time.Since(a.versionCopiedAt) < 2*time.Second {
+						ui.Box(c).Padding(1, 7).Radius(4).Background(p.BgActive).Children(func() {
+							ui.Text(c, a.t("settings.version_copied")).FontSize(10.5).FontWeight(500).TextColor(p.AccentSuccess)
+						})
+					}
+					ui.Text(c, verShort).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextMuted).SingleLine()
+				})
+				if verRow.Clicked() {
+					c.WriteClipboard(version.String())
+					a.versionCopiedAt = time.Now()
+					a.statusNote = a.t("note.copied_version")
+				}
 			})
-			if verRow.Clicked() {
-				c.WriteClipboard(version.String())
-				a.versionCopiedAt = time.Now()
-				a.statusNote = a.t("note.copied_version")
-			}
-		})
 
-		// Card 2: Software Update status, Update button, and Circular Progress Ring
-		ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
-			ui.Row(c).FillWidth().Padding(15, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-				if version.IsLocalSigned() {
-					ui.Box(c).Size(32, 32).Radius(8).Background(p.BgSidebar).Border(1, p.BorderSubtle).
-						AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-						ui.Icon(c, theme.IconLock).Size(15, 15).TextColor(p.TextMuted)
-					})
-					ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-						ui.Text(c, a.t("about.local_signing_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-						ui.Text(c, a.t("about.local_signing_desc")).FontSize(11.5).TextColor(p.TextMuted)
-					})
-				} else {
-					switch upd.Status {
-					case updater.StatusAvailable:
-						latestTag := formatReleaseTag(upd.Latest)
+			// Card 2: Software Update status, Update button, and Circular Progress Ring
+			ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+				ui.Row(c).FillWidth().Padding(15, 16).AlignItems(ui.Center).Gap(14).Children(func() {
+					if version.IsLocalSigned() {
+						ui.Box(c).Size(32, 32).Radius(8).Background(p.BgSidebar).Border(1, p.BorderSubtle).
+							AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+							ui.Icon(c, theme.IconLock).Size(15, 15).TextColor(p.TextMuted)
+						})
 						ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-							ui.Row(c).AlignItems(ui.Center).Gap(7).Children(func() {
-								ui.Text(c, a.tf("about.new_version_title", latestTag)).FontSize(13).FontWeight(600).TextColor(p.TextPrimary).SingleLine()
-								ui.Box(c).Padding(1, 6).Radius(99).Background(p.TechBlueBg).Children(func() {
-									ui.Text(c, a.t("sidebar.new_version")).FontSize(10).FontWeight(600).TextColor(p.TechBlueText).SingleLine()
+							ui.Text(c, a.t("about.local_signing_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+							ui.Text(c, a.t("about.local_signing_desc")).FontSize(11.5).TextColor(p.TextMuted)
+						})
+					} else {
+						switch upd.Status {
+						case updater.StatusAvailable:
+							latestTag := formatReleaseTag(upd.Latest)
+							ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+								ui.Row(c).AlignItems(ui.Center).Gap(7).Children(func() {
+									ui.Text(c, a.tf("about.new_version_title", latestTag)).FontSize(13).FontWeight(600).TextColor(p.TextPrimary).SingleLine()
+									ui.Box(c).Padding(1, 6).Radius(99).Background(p.TechBlueBg).Children(func() {
+										ui.Text(c, a.t("sidebar.new_version")).FontSize(10).FontWeight(600).TextColor(p.TechBlueText).SingleLine()
+									})
 								})
+								ui.Text(c, a.t("about.new_version_desc")).FontSize(11.5).TextColor(p.TextMuted)
 							})
-							ui.Text(c, a.t("about.new_version_desc")).FontSize(11.5).TextColor(p.TextMuted)
-						})
-						updateBtn := ui.Row(c).Height(32).PaddingX(14).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
-							Radius(7).Background(p.TechBlue).Cursor(ui.CursorPointer)
-						if updateBtn.Hovered() {
-							updateBtn.Background(p.TechBlueHover)
-						}
-						updateBtn.Children(func() {
-							ui.Icon(c, theme.IconDownload).Size(13, 13).TextColor(ui.Hex("#FFFFFF"))
-							ui.Text(c, a.t("about.update_btn")).FontSize(12.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
-						})
-						if updateBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
-							a.eng.Updater.StartUpdate()
-						}
-
-					case updater.StatusDownloading:
-						latestTag := formatReleaseTag(upd.Latest)
-						sub := a.t("about.downloading_unknown")
-						if upd.TotalBytes > 0 {
-							sub = fmt.Sprintf("%s / %s", formatUpdateBytes(upd.DownloadedBytes), formatUpdateBytes(upd.TotalBytes))
-						} else if upd.DownloadedBytes > 0 {
-							sub = formatUpdateBytes(upd.DownloadedBytes)
-						}
-						ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-							ui.Text(c, a.tf("about.downloading_title", latestTag)).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-							ui.Text(c, sub).Font("DejaVu Sans Mono").FontSize(11.5).TextColor(p.TextMuted)
-						})
-						a.viewCircularProgressRing(c, 42, 3.2, upd.Progress, upd.TotalBytes <= 0, false)
-
-					case updater.StatusInstalling:
-						ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-							ui.Text(c, a.t("about.installing_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-							ui.Text(c, a.t("about.installing_desc")).FontSize(11.5).TextColor(p.TextMuted)
-						})
-						a.viewCircularProgressRing(c, 42, 3.2, 1.0, true, false)
-
-					case updater.StatusRestarting:
-						latestTag := formatReleaseTag(upd.Latest)
-						ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-							ui.Text(c, a.t("about.restarting_title")).FontSize(13).FontWeight(600).TextColor(p.AccentSuccess)
-							ui.Text(c, a.tf("about.restarting_desc", latestTag)).FontSize(11.5).TextColor(p.TextMuted)
-						})
-						a.viewCircularProgressRing(c, 42, 3.2, 1.0, false, true)
-
-					case updater.StatusChecking:
-						ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-							ui.Text(c, a.t("about.update_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-							ui.Text(c, a.t("about.checking")).FontSize(11.5).TextColor(p.TextMuted)
-						})
-						a.viewCircularProgressRing(c, 26, 2.5, 0, true, false)
-
-					case updater.StatusError:
-						errText := upd.Err
-						if errText == "" {
-							errText = a.t("about.error_title")
-						}
-						ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-							ui.Text(c, a.t("about.error_title")).FontSize(13).FontWeight(500).TextColor(p.AccentDanger)
-							ui.Text(c, errText).FontSize(11.5).TextColor(p.TextMuted)
-						})
-						if upd.Latest != nil {
-							retryBtn := ui.Row(c).Height(30).PaddingX(12).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+							updateBtn := ui.Row(c).Height(32).PaddingX(14).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
 								Radius(7).Background(p.TechBlue).Cursor(ui.CursorPointer)
-							if retryBtn.Hovered() {
-								retryBtn.Background(p.TechBlueHover)
+							if updateBtn.Hovered() {
+								updateBtn.Background(p.TechBlueHover)
 							}
-							retryBtn.Children(func() {
-								ui.Text(c, a.t("about.retry_update")).FontSize(12).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
+							updateBtn.Children(func() {
+								ui.Icon(c, theme.IconDownload).Size(13, 13).TextColor(ui.Hex("#FFFFFF"))
+								ui.Text(c, a.t("about.update_btn")).FontSize(12.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
 							})
-							if retryBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
+							if updateBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
 								a.eng.Updater.StartUpdate()
 							}
-						} else {
-							retryBtn := ui.Row(c).Height(30).PaddingX(12).AlignItems(ui.Center).Justify(ui.Center).
-								Radius(7).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-							if retryBtn.Hovered() {
-								retryBtn.Background(p.BgHover).Border(1, p.BorderStrong)
+
+						case updater.StatusDownloading:
+							latestTag := formatReleaseTag(upd.Latest)
+							sub := a.t("about.downloading_unknown")
+							if upd.TotalBytes > 0 {
+								sub = fmt.Sprintf("%s / %s", formatUpdateBytes(upd.DownloadedBytes), formatUpdateBytes(upd.TotalBytes))
+							} else if upd.DownloadedBytes > 0 {
+								sub = formatUpdateBytes(upd.DownloadedBytes)
 							}
-							retryBtn.Children(func() {
-								ui.Text(c, a.t("about.retry_check")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+							ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+								ui.Text(c, a.tf("about.downloading_title", latestTag)).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+								ui.Text(c, sub).Font("DejaVu Sans Mono").FontSize(11.5).TextColor(p.TextMuted)
 							})
-							if retryBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
+							a.viewCircularProgressRing(c, 42, 3.2, upd.Progress, upd.TotalBytes <= 0, false)
+
+						case updater.StatusInstalling:
+							ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+								ui.Text(c, a.t("about.installing_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+								ui.Text(c, a.t("about.installing_desc")).FontSize(11.5).TextColor(p.TextMuted)
+							})
+							a.viewCircularProgressRing(c, 42, 3.2, 1.0, true, false)
+
+						case updater.StatusRestarting:
+							latestTag := formatReleaseTag(upd.Latest)
+							ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+								ui.Text(c, a.t("about.restarting_title")).FontSize(13).FontWeight(600).TextColor(p.AccentSuccess)
+								ui.Text(c, a.tf("about.restarting_desc", latestTag)).FontSize(11.5).TextColor(p.TextMuted)
+							})
+							a.viewCircularProgressRing(c, 42, 3.2, 1.0, false, true)
+
+						case updater.StatusChecking:
+							ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+								ui.Text(c, a.t("about.update_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+								ui.Text(c, a.t("about.checking")).FontSize(11.5).TextColor(p.TextMuted)
+							})
+							a.viewCircularProgressRing(c, 26, 2.5, 0, true, false)
+
+						case updater.StatusError:
+							errText := upd.Err
+							if errText == "" {
+								errText = a.t("about.error_title")
+							}
+							ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+								ui.Text(c, a.t("about.error_title")).FontSize(13).FontWeight(500).TextColor(p.AccentDanger)
+								ui.Text(c, errText).FontSize(11.5).TextColor(p.TextMuted)
+							})
+							if upd.Latest != nil {
+								retryBtn := ui.Row(c).Height(30).PaddingX(12).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+									Radius(7).Background(p.TechBlue).Cursor(ui.CursorPointer)
+								if retryBtn.Hovered() {
+									retryBtn.Background(p.TechBlueHover)
+								}
+								retryBtn.Children(func() {
+									ui.Text(c, a.t("about.retry_update")).FontSize(12).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
+								})
+								if retryBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
+									a.eng.Updater.StartUpdate()
+								}
+							} else {
+								retryBtn := ui.Row(c).Height(30).PaddingX(12).AlignItems(ui.Center).Justify(ui.Center).
+									Radius(7).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
+								if retryBtn.Hovered() {
+									retryBtn.Background(p.BgHover).Border(1, p.BorderStrong)
+								}
+								retryBtn.Children(func() {
+									ui.Text(c, a.t("about.retry_check")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+								})
+								if retryBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
+									a.eng.Updater.CheckNow()
+								}
+							}
+
+						default: // StatusIdle or StatusUpToDate
+							if upd.Status == updater.StatusUpToDate && upd.StableOffer != nil {
+								stableTag := formatReleaseTag(upd.StableOffer)
+								ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+									ui.Text(c, a.tf("about.stable_switch_title", stableTag)).FontSize(13).FontWeight(600).TextColor(p.TextPrimary).SingleLine()
+									ui.Text(c, a.t("about.stable_switch_desc")).FontSize(11.5).TextColor(p.TextMuted)
+								})
+								switchBtn := ui.Row(c).Height(32).PaddingX(14).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+									Radius(7).Background(p.TechBlue).Cursor(ui.CursorPointer)
+								if switchBtn.Hovered() {
+									switchBtn.Background(p.TechBlueHover)
+								}
+								switchBtn.Children(func() {
+									ui.Icon(c, theme.IconDownload).Size(13, 13).TextColor(ui.Hex("#FFFFFF"))
+									ui.Text(c, a.t("about.stable_switch_btn")).FontSize(12.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
+								})
+								if switchBtn.Clicked() && a.eng != nil && a.eng.Updater != nil && !upd.IsBusy() {
+									a.eng.Updater.SwitchTo(upd.StableOffer)
+								}
+								break
+							}
+							desc := a.t("about.update_idle_desc")
+							if upd.Status == updater.StatusUpToDate {
+								desc = a.t("about.up_to_date")
+							}
+							ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+								ui.Text(c, a.t("about.update_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+								ui.Text(c, desc).FontSize(11.5).TextColor(p.TextMuted)
+							})
+							checkBtn := ui.Row(c).Height(30).PaddingX(12).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+								Radius(7).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
+							if checkBtn.Hovered() {
+								checkBtn.Background(p.BgHover).Border(1, p.BorderStrong)
+							}
+							checkBtn.Children(func() {
+								ui.Icon(c, theme.IconRefresh).Size(12, 12).TextColor(p.TextSecondary)
+								ui.Text(c, a.t("about.check_btn")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+							})
+							if checkBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
 								a.eng.Updater.CheckNow()
 							}
 						}
-
-					default: // StatusIdle or StatusUpToDate
-						desc := a.t("about.update_idle_desc")
-						if upd.Status == updater.StatusUpToDate {
-							desc = a.t("about.up_to_date")
-						}
-						ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-							ui.Text(c, a.t("about.update_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-							ui.Text(c, desc).FontSize(11.5).TextColor(p.TextMuted)
-						})
-						checkBtn := ui.Row(c).Height(30).PaddingX(12).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
-							Radius(7).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-						if checkBtn.Hovered() {
-							checkBtn.Background(p.BgHover).Border(1, p.BorderStrong)
-						}
-						checkBtn.Children(func() {
-							ui.Icon(c, theme.IconRefresh).Size(12, 12).TextColor(p.TextSecondary)
-							ui.Text(c, a.t("about.check_btn")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-						})
-						if checkBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
-							a.eng.Updater.CheckNow()
-						}
 					}
-				}
+				})
 			})
+
+			if version.IsAlpha() && !version.IsLocalSigned() {
+				a.viewSettingsAlphaCard(c, upd)
+			}
 		})
 	})
+}
+
+func (a *App) refreshAboutAlphas() {
+	if !version.IsAlpha() || version.IsLocalSigned() {
+		return
+	}
+	if a.eng == nil || a.eng.Updater == nil {
+		return
+	}
+	a.eng.Updater.RefreshAlphas()
+}
+
+func (a *App) viewSettingsAlphaCard(c *ui.Context, upd updater.State) {
+	p := a.palette
+	ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+		ui.Row(c).FillWidth().Padding(15, 16).AlignItems(ui.Center).Gap(14).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Text(c, a.t("about.alpha_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+				ui.Text(c, a.t("about.alpha_desc")).FontSize(11.5).TextColor(p.TextMuted)
+			})
+			refreshBtn := ui.Row(c).Height(30).PaddingX(12).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+				Radius(7).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
+			if refreshBtn.Hovered() {
+				refreshBtn.Background(p.BgHover).Border(1, p.BorderStrong)
+			}
+			refreshBtn.Children(func() {
+				ui.Icon(c, theme.IconRefresh).Size(12, 12).TextColor(p.TextSecondary)
+				ui.Text(c, a.t("about.alpha_refresh")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+			})
+			if refreshBtn.Clicked() {
+				a.refreshAboutAlphas()
+			}
+		})
+
+		if upd.AlphasErr != "" {
+			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+			ui.Column(c).FillWidth().Padding(12, 16).Gap(2).Children(func() {
+				ui.Text(c, a.t("about.alpha_error")).FontSize(12).FontWeight(500).TextColor(p.AccentDanger)
+				ui.Text(c, upd.AlphasErr).FontSize(11.5).TextColor(p.TextMuted)
+			})
+		}
+
+		switch {
+		case len(upd.Alphas) == 0 && upd.AlphasErr == "" && (!upd.AlphasLoaded || upd.AlphasLoading):
+			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+			ui.Row(c).FillWidth().Padding(12, 16).Children(func() {
+				ui.Text(c, a.t("about.alpha_loading")).FontSize(11.5).TextColor(p.TextMuted)
+			})
+		case len(upd.Alphas) == 0 && upd.AlphasLoaded && upd.AlphasErr == "":
+			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+			ui.Row(c).FillWidth().Padding(12, 16).Children(func() {
+				ui.Text(c, a.t("about.alpha_empty")).FontSize(11.5).TextColor(p.TextMuted)
+			})
+		}
+
+		busy := upd.IsBusy()
+		for _, rel := range upd.Alphas {
+			item := rel
+			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+			ui.Row(c).FillWidth().Padding(12, 16).AlignItems(ui.Center).Gap(10).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Text(c, formatReleaseTag(&item)).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextPrimary).SingleLine()
+					if date := formatAlphaDate(item.PublishedAt); date != "" {
+						ui.Text(c, date).FontSize(11).TextColor(p.TextMuted).SingleLine()
+					}
+				})
+				if updater.SameReleaseVersion(version.Version, item.Version) {
+					ui.Box(c).Padding(1, 7).Radius(4).Background(p.BgActive).Children(func() {
+						ui.Text(c, a.t("about.alpha_current")).FontSize(10.5).FontWeight(500).TextColor(p.TextSecondary).SingleLine()
+					})
+					return
+				}
+				btn := ui.Row(c).Height(30).PaddingX(12).AlignItems(ui.Center).Justify(ui.Center).
+					Radius(7).Background(p.BgActive).Border(1, p.BorderDefault)
+				if !busy {
+					btn.Cursor(ui.CursorPointer)
+					if btn.Hovered() {
+						btn.Background(p.BgHover).Border(1, p.BorderStrong)
+					}
+				}
+				btn.Children(func() {
+					ui.Text(c, a.t("about.alpha_switch")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+				})
+				if btn.Clicked() && !busy && a.eng != nil && a.eng.Updater != nil {
+					a.eng.Updater.SwitchTo(&item)
+				}
+			})
+		}
+	})
+}
+
+func formatAlphaDate(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Local().Format("2006-01-02")
 }
 
 // viewCircularProgressRing renders a GPU-stroked circular progress ring with centered percentage or completion check.
