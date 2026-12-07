@@ -230,11 +230,11 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 		t.Fatalf("expected Escape to exit PathEditing")
 	}
 
-	// Open Add Remote Host modal (v0.3)
+	// Open Add Device modal (v0.3)
 	app.openAddHostModal()
 	tt.Frame()
-	if !app.addHostOpen || !tt.HasText("Add Remote Host") {
-		t.Fatalf("expected Add Remote Host modal to render")
+	if !app.addHostOpen || !tt.HasText(app.t("remote.title")) {
+		t.Fatalf("expected Add Device modal to render")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()

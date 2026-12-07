@@ -311,109 +311,67 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 		titleKey = "remote.edit_title"
 	}
 
-	ui.Column(c).Width(520).Background(p.BgElevated).Children(func() {
+	ui.Column(c).Width(560).Background(p.BgElevated).Children(func() {
 		// Header
-		ui.Row(c).FillWidth().Padding(14, 18).AlignItems(ui.Center).Gap(10).
+		ui.Row(c).FillWidth().Padding(14, 20).AlignItems(ui.Center).Gap(10).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-			ui.Icon(c, theme.IconDevice).Size(16, 16).TextColor(p.IconCyan)
-			ui.Text(c, a.t(titleKey)).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
-			ui.Spacer(c)
+			ui.Box(c).Size(28, 28).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).
+				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
+			})
+			ui.Text(c, a.t(titleKey)).FontSize(14.5).FontWeight(600).TextColor(p.TextPrimary)
 			if a.addHostMode == "edit" {
-				a.viewDeviceKindBadge(c, a.addHostKind)
-			} else {
-				ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-					if a.segBtn(c, "add-host-kind", "daemon", a.t("remote.daemon"), a.addHostKind == "daemon").Clicked() && !a.addHostBusy {
-						a.addHostKind = "daemon"
-						a.addHostErr = ""
-					}
-					if a.segBtn(c, "add-host-kind", "s3", "S3", a.addHostKind == "s3").Clicked() && !a.addHostBusy {
-						a.addHostKind, a.addHostErr = "s3", ""
-					}
-					if a.segBtn(c, "add-host-kind", "ssh", a.t("remote.ssh"), a.addHostKind == "ssh").Clicked() && !a.addHostBusy {
-						a.addHostKind = "ssh"
-						a.addHostErr = ""
-					}
-				})
+				a.viewModalKindBadge(c, a.addHostKind)
 			}
+			ui.Spacer(c)
+			a.viewModalCloseButton(c, "add-host-close", a.addHostBusy, a.closeHostModal)
 		})
 
-		// Body
-		ui.Column(c).FillWidth().Padding(16, 18).Gap(11).Children(func() {
-			if a.addHostKind == "daemon" {
-				if a.addHostMode == "edit" {
-					a.formFieldRow(c, a.t("remote.display_name"), &a.addHostName, a.t("remote.display_name_ph"))
+		// Scrollable Body
+		ui.Scroll(c).FillWidth().MaxHeight(580).Children(func() {
+			ui.Column(c).FillWidth().Padding(14, 20, 16, 20).Gap(12).Children(func() {
+				if a.addHostMode != "edit" {
+					a.viewDeviceKindCards(c)
+					ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 				}
-				if a.addHostIsRelay && a.addHostMode == "edit" {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-						ui.Text(c, a.t("remote.connect_url")).FontSize(12.5).TextColor(p.TextSecondary).Width(104)
-						ui.Text(c, a.addHostEndpoint).Font("DejaVu Sans Mono").FontSize(10).
-							TextColor(p.TextMuted).Grow(1).SingleLine().TruncateMiddle()
-					})
-				} else {
-					label := a.t("remote.connect_url")
-					placeholder := a.t("remote.connect_url_ph")
-					if a.addHostMode == "edit" && !a.addHostIsRelay {
-						label = a.t("remote.endpoint")
-						placeholder = a.t("remote.endpoint_ph")
-					}
-					a.formFieldRow(c, label, &a.addHostEndpoint, placeholder)
-				}
-				ui.Box(c).FillWidth().Padding(8, 10).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-					hintKey := "remote.connect_hint"
-					if a.addHostMode == "edit" {
-						hintKey = "remote.connect_edit_hint"
-						if !a.addHostIsRelay {
-							hintKey = "remote.daemon_edit_hint"
-						}
-					}
-					ui.Text(c, a.t(hintKey)).
-						FontSize(11).TextColor(p.TextMuted)
-				})
-			} else if a.addHostKind == "s3" {
-				a.formFieldRow(c, a.t("remote.display_name"), &a.addHostName, a.t("remote.display_name_ph"))
-				a.viewS3ConnectionFields(c)
-			} else {
-				a.formFieldRow(c, a.t("remote.display_name"), &a.addHostName, a.t("remote.display_name_ph"))
-				a.formFieldRow(c, a.t("remote.host_port"), &a.addHostEndpoint, a.t("remote.host_port_ph"))
-				a.formFieldRow(c, a.t("remote.username"), &a.addHostSSHUser, a.t("remote.username_ph"))
-				a.formFieldRow(c, a.t("remote.private_key"), &a.addHostSSHKey, a.t("remote.private_key_ph"))
-				passwordPlaceholder := a.t("remote.password_ph")
-				if a.addHostMode == "edit" && a.addHostSSHHasPassword {
-					passwordPlaceholder = a.t("remote.password_saved")
-				}
-				a.formFieldRow(c, a.t("remote.password"), &a.addHostSSHPass, passwordPlaceholder)
-				if a.addHostSSHPass != "" {
-					a.addHostSSHClearPass = false
-				}
-				if a.addHostMode == "edit" && a.addHostSSHHasPassword {
-					if next, changed := a.viewSwitch(c, "switch:ssh-clear-pass", a.t("remote.clear_password"), a.addHostSSHClearPass); changed {
-						a.addHostSSHClearPass = next
-						if next {
-							a.addHostSSHPass = ""
-						}
-					}
-				}
-				a.formFieldRow(c, a.t("remote.root_path"), &a.addHostSSHRoot, a.t("remote.root_path_ph"))
-			}
 
-			if a.addHostErr != "" {
-				ui.Text(c, a.addHostErr).FontSize(11.5).TextColor(p.AccentDanger)
-			}
+				ui.Column(c).FillWidth().Gap(10).Children(func() {
+					switch a.addHostKind {
+					case "daemon":
+						a.viewDaemonFormFields(c)
+					case "s3":
+						a.viewS3ConnectionFields(c)
+					default:
+						a.viewSSHFormFields(c)
+					}
+
+					if a.addHostErr != "" {
+						ui.Box(c).FillWidth().Padding(9, 12).Radius(7).
+							Background(p.BgSidebar).Border(1, p.AccentDanger).Children(func() {
+							ui.Text(c, a.addHostErr).FontSize(11.5).TextColor(p.AccentDanger)
+						})
+					}
+				})
+			})
 		})
 
 		// Footer
-		ui.Row(c).FillWidth().Padding(12, 18).AlignItems(ui.Center).Gap(8).
+		ui.Row(c).FillWidth().Padding(12, 20).AlignItems(ui.Center).Justify(ui.End).Gap(8).
 			Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-			if a.eng.Identity != nil {
-				ui.Text(c, a.tf("remote.device_id", a.eng.Identity.ShortID)).Font("DejaVu Sans Mono").FontSize(11).TextColor(p.TextMuted)
+			cancelBtn := ui.Box(c.Key("add-host-cancel")).Padding(7, 14).Radius(7).
+				Background(p.BgActive).Border(1, p.BorderDefault).
+				Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(a.t("dialog.cancel")).
+				Disabled(a.addHostBusy)
+			if cancelBtn.Hovered() && !a.addHostBusy {
+				cancelBtn.Border(1, p.BorderStrong)
 			}
-			ui.Spacer(c)
-			cancelBtn := ui.Box(c).Padding(6, 12).Radius(6).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).Children(func() {
+			cancelBtn.Children(func() {
 				ui.Text(c, a.t("dialog.cancel")).FontSize(12.5).TextColor(p.TextSecondary)
 			})
 			if cancelBtn.Clicked() && !a.addHostBusy {
 				a.closeHostModal()
 			}
+
 			ctaLabel := a.t("remote.pair_connect")
 			switch a.addHostKind {
 			case "daemon":
@@ -433,13 +391,390 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 					ctaLabel = a.t("remote.connecting")
 				}
 			}
-			okBtn := ui.Box(c).Padding(6, 14).Radius(6).Background(p.TextPrimary).Cursor(ui.CursorPointer).Children(func() {
+			okBtn := ui.Box(c.Key("add-host-submit")).Padding(7, 16).Radius(7).
+				Background(p.TextPrimary).Cursor(ui.CursorPointer).
+				Role(ui.RoleButton).Label(ctaLabel).Disabled(a.addHostBusy)
+			okBtn.Children(func() {
 				ui.Text(c, ctaLabel).FontSize(12.5).FontWeight(500).TextColor(p.BgCanvas)
 			})
 			if okBtn.Clicked() && !a.addHostBusy {
 				a.submitAddHost()
 			}
 		})
+	})
+}
+
+func (a *App) viewModalCloseButton(c *ui.Context, key string, disabled bool, onClose func()) {
+	p := a.palette
+	btn := ui.Box(c.Key(key)).Size(28, 28).Radius(99).
+		AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).Tooltip(a.t("settings.close")).
+		Role(ui.RoleButton).Label(a.t("settings.close")).Disabled(disabled)
+	targetBg := transparentOf(p.BgHover)
+	targetBorder := p.BorderSubtle
+	targetFg := p.TextMuted
+	if btn.Hovered() && !disabled {
+		targetBg = p.BgHover
+		targetBorder = p.BorderDefault
+		targetFg = p.TextPrimary
+	}
+	bg := btn.AnimateColor("bg", targetBg, hoverColorAnim)
+	border := btn.AnimateColor("border", targetBorder, hoverColorAnim)
+	fg := btn.AnimateColor("fg", targetFg, hoverColorAnim)
+	if bg.A > 0 {
+		btn.Background(bg)
+	}
+	btn.Border(1, border).Children(func() {
+		ui.Icon(c, theme.IconClose).Size(13, 13).TextColor(fg)
+	})
+	if btn.Clicked() && !disabled {
+		onClose()
+	}
+}
+
+func (a *App) viewModalKindBadge(c *ui.Context, kind string) {
+	p := a.palette
+	icon := theme.IconCloud
+	label := "S3"
+	tint := p.IconBlue
+	switch kind {
+	case "daemon":
+		icon = theme.IconConnect
+		label = a.t("device.connect_badge")
+		tint = p.IconCyan
+	case "ssh":
+		icon = theme.IconTerminal
+		label = a.t("device.ssh_badge")
+		tint = p.IconTeal
+	}
+	ui.Row(c).Padding(3, 8).Radius(6).Gap(5).AlignItems(ui.Center).
+		Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
+		ui.Icon(c, icon).Size(12, 12).TextColor(tint)
+		ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(p.TextSecondary).SingleLine()
+	})
+}
+
+func (a *App) viewDeviceKindCards(c *ui.Context) {
+	p := a.palette
+	choices := []struct {
+		id    string
+		label string
+		icon  *ui.SVG
+		tint  ui.Color
+	}{
+		{"daemon", a.t("remote.daemon"), theme.IconConnect, p.IconCyan},
+		{"s3", "S3", theme.IconCloud, p.IconBlue},
+		{"ssh", a.t("remote.ssh"), theme.IconTerminal, p.IconTeal},
+	}
+
+	ui.RadioGroup(c, func() {
+		for _, ch := range choices {
+			cur := a.addHostKind
+			if a.viewVerticalRadioCard(c, "add-host-kind:"+ch.id, &cur, ch.id, ch.icon, ch.label, ch.tint) && !a.addHostBusy {
+				a.addHostKind = ch.id
+				a.addHostErr = ""
+			}
+		}
+	}).Row().FillWidth().Gap(10).Label(a.t("remote.kind_group"))
+}
+
+func (a *App) viewVerticalRadioCard(c *ui.Context, key string, selected *string, value string, icon *ui.SVG, label string, tint ui.Color) bool {
+	p := a.palette
+	active := *selected == value
+	card := ui.RadioBase(c.Key(key), selected, value).
+		Grow(1).MinWidth(0).Height(58).Radius(10).Padding(8, 10).
+		AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).Label(label).Disabled(a.addHostBusy)
+
+	targetBg := p.BgSidebar
+	targetBorder := p.BorderSubtle
+	targetIcon := p.TextMuted
+	targetText := p.TextSecondary
+	if active {
+		targetBg = p.BgActive
+		targetBorder = p.BorderStrong
+		targetIcon = tint
+		targetText = p.TextPrimary
+	} else if card.Hovered() && !a.addHostBusy {
+		targetBg = p.BgHover
+		targetBorder = p.BorderDefault
+		targetIcon = p.TextSecondary
+		targetText = p.TextPrimary
+	}
+
+	bg := card.AnimateColor("bg", targetBg, hoverColorAnim)
+	border := card.AnimateColor("border", targetBorder, hoverColorAnim)
+	icCol := card.AnimateColor("icon", targetIcon, hoverColorAnim)
+	fg := card.AnimateColor("fg", targetText, hoverColorAnim)
+
+	card.Background(bg).Border(1, border).Children(func() {
+		if active {
+			ui.Box(c).Size(5, 5).Radius(99).Background(tint).
+				Absolute().Top(7).Right(7).PassThrough()
+		}
+		ui.Column(c).AlignItems(ui.Center).Justify(ui.Center).Gap(5).Children(func() {
+			ui.Icon(c, icon).Size(17, 17).TextColor(icCol)
+			weight := 400
+			if active {
+				weight = 500
+			}
+			ui.Text(c, label).FontSize(12).FontWeight(weight).TextColor(fg).SingleLine()
+		})
+	})
+	return card.Changed()
+}
+
+func (a *App) viewCompactRadioCard(c *ui.Context, key string, selected *string, value string, icon *ui.SVG, label string, tint ui.Color) bool {
+	p := a.palette
+	active := *selected == value
+	card := ui.RadioBase(c.Key(key), selected, value).
+		Grow(1).MinWidth(0).Height(34).Radius(8).PaddingX(10).Gap(7).
+		AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).Label(label).Disabled(a.addHostBusy)
+
+	targetBg := p.BgSidebar
+	targetBorder := p.BorderSubtle
+	targetIcon := p.TextMuted
+	targetText := p.TextSecondary
+	if active {
+		targetBg = p.BgActive
+		targetBorder = p.BorderStrong
+		targetIcon = tint
+		targetText = p.TextPrimary
+	} else if card.Hovered() && !a.addHostBusy {
+		targetBg = p.BgHover
+		targetBorder = p.BorderDefault
+		targetIcon = p.TextSecondary
+		targetText = p.TextPrimary
+	}
+
+	bg := card.AnimateColor("bg", targetBg, hoverColorAnim)
+	border := card.AnimateColor("border", targetBorder, hoverColorAnim)
+	icCol := card.AnimateColor("icon", targetIcon, hoverColorAnim)
+	fg := card.AnimateColor("fg", targetText, hoverColorAnim)
+
+	card.Background(bg).Border(1, border).Children(func() {
+		ui.Icon(c, icon).Size(14, 14).TextColor(icCol)
+		weight := 400
+		if active {
+			weight = 500
+		}
+		ui.Text(c, label).FontSize(12).FontWeight(weight).TextColor(fg).SingleLine()
+		if active {
+			ui.Box(c).Size(5, 5).Radius(99).Background(tint).
+				Absolute().Top(6).Right(6).PassThrough()
+		}
+	})
+	return card.Changed()
+}
+
+type modalFieldSpec struct {
+	key         string
+	label       string
+	val         *string
+	placeholder string
+	optional    bool
+	password    bool
+	tip         string
+}
+
+func (a *App) viewModalField(c *ui.Context, spec modalFieldSpec) {
+	p := a.palette
+	ui.Column(c).FillWidth().Gap(4).Children(func() {
+		a.viewFieldLabelRow(c, spec.key, spec.label, spec.optional, spec.tip)
+		field := ui.Row(c).FillWidth().Height(32).PaddingX(10).AlignItems(ui.Center).
+			Background(p.BgInput).Border(1, p.BorderDefault).Radius(7)
+		field.Children(func() {
+			inp := a.styledTextInput(c, spec.val).Placeholder(spec.placeholder).Disabled(a.addHostBusy)
+			if spec.password {
+				inp.Password()
+			}
+		})
+		a.highlightFocusedInputFrame(field)
+	})
+}
+
+func (a *App) viewModalFieldPair(c *ui.Context, left, right modalFieldSpec) {
+	ui.Row(c).FillWidth().Gap(12).Children(func() {
+		ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+			a.viewModalField(c, left)
+		})
+		ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+			a.viewModalField(c, right)
+		})
+	})
+}
+
+func (a *App) viewFieldLabelRow(c *ui.Context, key, label string, optional bool, tip string) {
+	p := a.palette
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
+		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(p.TextSecondary).SingleLine()
+		if optional {
+			ui.Text(c, a.t("remote.optional")).FontSize(10.5).TextColor(p.TextMuted).SingleLine()
+		}
+		if tip != "" {
+			a.viewInfoTip(c, "tip:"+key, label, tip)
+		}
+	})
+}
+
+func (a *App) viewInfoTip(c *ui.Context, key, label, tip string) {
+	p := a.palette
+	info := ui.Box(c.Key(key)).Size(16, 16).Radius(99).
+		AlignItems(ui.Center).Justify(ui.Center).
+		Tooltip(tip).Label(label)
+	fg := p.TextMuted
+	if info.Hovered() {
+		fg = p.TextPrimary
+	}
+	info.Children(func() {
+		ui.Icon(c, theme.IconInfo).Size(12, 12).TextColor(fg)
+	})
+}
+
+func (a *App) viewModalCheckbox(c *ui.Context, key, label, tip string, value *bool) {
+	p := a.palette
+	cb := ui.CheckboxBase(c.Key("chk:"+key), value).
+		AlignItems(ui.Center).Gap(7).Padding(3, 2).Radius(5).
+		Cursor(ui.CursorPointer).Label(label).Disabled(a.addHostBusy)
+	if tip != "" {
+		cb.Tooltip(tip)
+	}
+	checked := *value
+	hovered := cb.Hovered() && !a.addHostBusy
+	boxBorder := p.BorderDefault
+	if hovered {
+		boxBorder = p.BorderStrong
+	}
+	fg := p.TextSecondary
+	if checked || hovered {
+		fg = p.TextPrimary
+	}
+	infoCol := p.TextMuted
+	if hovered {
+		infoCol = p.TextSecondary
+	}
+	cb.Children(func() {
+		box := ui.Box(c).Size(15, 15).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
+		if checked {
+			box.Background(p.TextPrimary).Children(func() {
+				ui.Icon(c, theme.IconCheck).Size(10, 10).TextColor(p.BgCanvas)
+			})
+		} else {
+			box.Background(p.BgInput).Border(1, boxBorder)
+		}
+		ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine()
+		if tip != "" {
+			ui.Icon(c, theme.IconInfo).Size(12, 12).TextColor(infoCol)
+		}
+	})
+}
+
+func (a *App) viewDaemonFormFields(c *ui.Context) {
+	p := a.palette
+	if a.addHostMode == "edit" {
+		a.viewModalField(c, modalFieldSpec{
+			key:         "daemon-name",
+			label:       a.t("remote.display_name"),
+			val:         &a.addHostName,
+			placeholder: a.t("remote.display_name_ph"),
+			optional:    true,
+		})
+	}
+	if a.addHostIsRelay && a.addHostMode == "edit" {
+		ui.Column(c).FillWidth().Gap(5).Children(func() {
+			a.viewFieldLabelRow(c, "connect-url-readonly", a.t("remote.connect_url"), false, a.t("remote.connect_edit_hint"))
+			ui.Row(c).FillWidth().Height(34).PaddingX(10).Gap(8).AlignItems(ui.Center).
+				Background(p.BgSidebar).Border(1, p.BorderSubtle).Radius(7).
+				Tooltip(a.addHostEndpoint).Children(func() {
+				ui.Icon(c, theme.IconLock).Size(12, 12).TextColor(p.TextMuted)
+				ui.Text(c, a.addHostEndpoint).Font("DejaVu Sans Mono").FontSize(11).
+					TextColor(p.TextMuted).Grow(1).SingleLine().TruncateMiddle()
+			})
+		})
+		return
+	}
+
+	label := a.t("remote.connect_url")
+	placeholder := a.t("remote.connect_url_ph")
+	tip := a.t("remote.connect_hint")
+	if a.addHostMode == "edit" && !a.addHostIsRelay {
+		label = a.t("remote.endpoint")
+		placeholder = a.t("remote.endpoint_ph")
+		tip = a.t("remote.daemon_edit_hint")
+	}
+	a.viewModalField(c, modalFieldSpec{
+		key:         "daemon-endpoint",
+		label:       label,
+		val:         &a.addHostEndpoint,
+		placeholder: placeholder,
+		tip:         tip,
+	})
+}
+
+func (a *App) viewSSHFormFields(c *ui.Context) {
+	a.viewModalField(c, modalFieldSpec{
+		key:         "ssh-name",
+		label:       a.t("remote.display_name"),
+		val:         &a.addHostName,
+		placeholder: a.t("remote.display_name_ph"),
+		optional:    true,
+	})
+	a.viewModalFieldPair(c,
+		modalFieldSpec{
+			key:         "ssh-addr",
+			label:       a.t("remote.host_port"),
+			val:         &a.addHostEndpoint,
+			placeholder: a.t("remote.host_port_ph"),
+		},
+		modalFieldSpec{
+			key:         "ssh-user",
+			label:       a.t("remote.username"),
+			val:         &a.addHostSSHUser,
+			placeholder: a.t("remote.username_ph"),
+		},
+	)
+
+	passwordPlaceholder := a.t("remote.password_ph")
+	if a.addHostMode == "edit" && a.addHostSSHHasPassword {
+		passwordPlaceholder = a.t("remote.password_saved")
+	}
+	a.viewModalFieldPair(c,
+		modalFieldSpec{
+			key:         "ssh-key",
+			label:       a.t("remote.private_key"),
+			val:         &a.addHostSSHKey,
+			placeholder: a.t("remote.private_key_ph"),
+			optional:    true,
+			tip:         a.t("remote.private_key_tip"),
+		},
+		modalFieldSpec{
+			key:         "ssh-pass",
+			label:       a.t("remote.password"),
+			val:         &a.addHostSSHPass,
+			placeholder: passwordPlaceholder,
+			optional:    true,
+			password:    true,
+		},
+	)
+	if a.addHostSSHPass != "" {
+		a.addHostSSHClearPass = false
+	}
+	if a.addHostMode == "edit" && a.addHostSSHHasPassword {
+		prev := a.addHostSSHClearPass
+		a.viewModalCheckbox(c, "ssh-clear-pass", a.t("remote.clear_password"), "", &a.addHostSSHClearPass)
+		if !prev && a.addHostSSHClearPass {
+			a.addHostSSHPass = ""
+		}
+	}
+
+	a.viewModalField(c, modalFieldSpec{
+		key:         "ssh-root",
+		label:       a.t("remote.root_path"),
+		val:         &a.addHostSSHRoot,
+		placeholder: a.t("remote.root_path_ph"),
+		optional:    true,
+		tip:         a.t("remote.root_path_tip"),
 	})
 }
 
@@ -536,58 +871,179 @@ func inferS3Preset(cfg s3prov.Config) string {
 }
 
 func (a *App) viewS3ConnectionFields(c *ui.Context) {
+	p := a.palette
 	cfg := &a.s3Config
-	ui.Row(c).Gap(5).Children(func() {
-		for _, choice := range []struct{ id, label, region string }{
-			{"aws", "AWS S3", "us-east-1"},
-			{"r2", "Cloudflare R2", "auto"},
-			{"custom", a.t("s3.custom"), "us-east-1"},
-		} {
-			if a.segBtn(c, "s3-preset", choice.id, choice.label, a.s3Preset == choice.id).Clicked() && !a.addHostBusy {
-				if choice.id == "r2" && a.s3Preset != "r2" && a.addHostMode == "add" {
+	presets := []struct {
+		id     string
+		label  string
+		region string
+		icon   *ui.SVG
+		tint   ui.Color
+	}{
+		{"aws", "AWS S3", "us-east-1", theme.IconDatabase, p.IconAmber},
+		{"r2", "Cloudflare R2", "auto", theme.IconGlobe, p.IconAmber},
+		{"custom", a.t("s3.custom"), "us-east-1", theme.IconServer, p.IconBlue},
+	}
+
+	ui.RadioGroup(c, func() {
+		for _, ch := range presets {
+			cur := a.s3Preset
+			if a.viewCompactRadioCard(c, "s3-preset:"+ch.id, &cur, ch.id, ch.icon, ch.label, ch.tint) && !a.addHostBusy {
+				if ch.id == "r2" && a.s3Preset != "r2" && a.addHostMode == "add" {
 					cfg.Manual = true
 				}
-				a.s3Preset, cfg.Region = choice.id, choice.region
+				a.s3Preset, cfg.Region = ch.id, ch.region
 				cfg.Endpoint = ""
-				cfg.PathStyle = choice.id != "aws"
-				cfg.ConditionalWrites = choice.id != "custom"
+				cfg.PathStyle = ch.id != "aws"
+				cfg.ConditionalWrites = ch.id != "custom"
+			}
+		}
+	}).Row().FillWidth().Gap(8).Label(a.t("s3.provider_group"))
+
+	r2 := a.s3Preset == "r2"
+	if a.s3Preset == "aws" {
+		ui.Row(c).FillWidth().Gap(12).Children(func() {
+			ui.Box(c).Grow(2).MinWidth(0).Children(func() {
+				a.viewModalField(c, modalFieldSpec{
+					key:         "s3-name",
+					label:       a.t("remote.display_name"),
+					val:         &a.addHostName,
+					placeholder: a.t("remote.display_name_ph"),
+					optional:    true,
+				})
+			})
+			ui.Box(c).Width(152).Children(func() {
+				a.viewModalField(c, modalFieldSpec{
+					key:         "s3-aws-region",
+					label:       a.t("s3.region"),
+					val:         &cfg.Region,
+					placeholder: "us-east-1",
+				})
+			})
+		})
+	} else {
+		a.viewModalField(c, modalFieldSpec{
+			key:         "s3-name",
+			label:       a.t("remote.display_name"),
+			val:         &a.addHostName,
+			placeholder: a.t("remote.display_name_ph"),
+			optional:    true,
+		})
+	}
+
+	a.viewModalFieldPair(c,
+		modalFieldSpec{
+			key:         "s3-bucket",
+			label:       a.t("s3.bucket"),
+			val:         &cfg.Bucket,
+			placeholder: "my-bucket",
+		},
+		modalFieldSpec{
+			key:         "s3-prefix",
+			label:       a.t("s3.prefix"),
+			val:         &cfg.Prefix,
+			placeholder: "photos/",
+			optional:    true,
+			tip:         a.t("s3.prefix_tip"),
+		},
+	)
+
+	switch a.s3Preset {
+	case "r2":
+		a.viewModalField(c, modalFieldSpec{
+			key:         "s3-r2-endpoint",
+			label:       "S3 API Endpoint",
+			val:         &cfg.Endpoint,
+			placeholder: "https://<account-id>.r2.cloudflarestorage.com",
+		})
+	case "custom":
+		ui.Row(c).FillWidth().Gap(12).Children(func() {
+			ui.Box(c).Grow(2).MinWidth(0).Children(func() {
+				a.viewModalField(c, modalFieldSpec{
+					key:         "s3-custom-endpoint",
+					label:       "Endpoint",
+					val:         &cfg.Endpoint,
+					placeholder: "https://…",
+				})
+			})
+			ui.Box(c).Width(152).Children(func() {
+				a.viewModalField(c, modalFieldSpec{
+					key:         "s3-custom-region",
+					label:       a.t("s3.region"),
+					val:         &cfg.Region,
+					placeholder: "us-east-1",
+				})
+			})
+		})
+	}
+
+	ui.Row(c).FillWidth().Gap(18).AlignItems(ui.Center).Children(func() {
+		a.viewModalCheckbox(c, "s3-read-only", a.t("s3.read_only"), a.t("s3.read_only_tip"), &cfg.ReadOnly)
+		if !r2 {
+			a.viewModalCheckbox(c, "s3-path-style", a.t("s3.path_style"), a.t("s3.path_style_tip"), &cfg.PathStyle)
+		}
+		if a.s3Preset == "custom" {
+			a.viewModalCheckbox(c, "s3-conditional", a.t("s3.conditional"), a.t("s3.conditional_tip"), &cfg.ConditionalWrites)
+		}
+		if r2 {
+			ui.Spacer(c)
+			adv := ui.Row(c.Key("s3-r2-advanced")).Height(24).PaddingX(6).Radius(5).
+				AlignItems(ui.Center).Gap(5).Cursor(ui.CursorPointer).
+				Role(ui.RoleButton).Label(a.t("s3.r2_advanced")).
+				Expanded(a.s3R2Advanced).Disabled(a.addHostBusy)
+			advFg := p.TextSecondary
+			if adv.Hovered() && !a.addHostBusy {
+				adv.Background(p.BgHover)
+				advFg = p.TextPrimary
+			}
+			adv.Children(func() {
+				icon := theme.IconChevronRight
+				if a.s3R2Advanced {
+					icon = theme.IconChevronDown
+				}
+				ui.Icon(c, icon).Size(12, 12).TextColor(p.TextMuted)
+				ui.Text(c, a.t("s3.r2_advanced")).FontSize(11.5).FontWeight(500).TextColor(advFg).SingleLine()
+			})
+			if adv.Clicked() && !a.addHostBusy {
+				a.s3R2Advanced = !a.s3R2Advanced
 			}
 		}
 	})
-	a.formFieldRow(c, a.t("s3.bucket"), &cfg.Bucket, "my-bucket")
-	a.formFieldRow(c, a.t("s3.prefix"), &cfg.Prefix, "photos/")
-	r2 := a.s3Preset == "r2"
-	if r2 {
-		a.formFieldRow(c, "S3 API Endpoint", &cfg.Endpoint, "https://<account-id>.r2.cloudflarestorage.com")
-		a.s3Toggle(c, "r2-advanced", a.t("s3.r2_advanced"), &a.s3R2Advanced)
+
+	if r2 && a.s3R2Advanced {
+		ui.Row(c).FillWidth().Padding(10, 12).Gap(14).Radius(8).AlignItems(ui.End).
+			Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
+			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+				a.viewModalField(c, modalFieldSpec{
+					key:         "s3-r2-region",
+					label:       a.t("s3.region"),
+					val:         &cfg.Region,
+					placeholder: "auto",
+				})
+			})
+			ui.Box(c).PaddingBottom(4).Children(func() {
+				a.viewModalCheckbox(c, "s3-r2-path-style", a.t("s3.path_style"), a.t("s3.path_style_tip"), &cfg.PathStyle)
+			})
+		})
 	}
-	if !r2 || a.s3R2Advanced {
-		regionPlaceholder := "us-east-1"
-		if r2 {
-			regionPlaceholder = "auto"
-		}
-		a.formFieldRow(c, a.t("s3.region"), &cfg.Region, regionPlaceholder)
+
+	ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+
+	authMode := "profile"
+	if cfg.Manual {
+		authMode = "manual"
 	}
-	if a.s3Preset == "custom" {
-		a.formFieldRow(c, "Endpoint", &cfg.Endpoint, "https://…")
-	}
-	ui.Row(c).Gap(5).Children(func() {
-		if !r2 || a.s3R2Advanced {
-			a.s3Toggle(c, "path-style", a.t("s3.path_style"), &cfg.PathStyle)
-		}
-		a.s3Toggle(c, "read-only", a.t("s3.read_only"), &cfg.ReadOnly)
-		if a.s3Preset == "custom" {
-			a.s3Toggle(c, "conditional", a.t("s3.conditional"), &cfg.ConditionalWrites)
-		}
-	})
-	ui.Row(c).Gap(5).Children(func() {
-		if a.segBtn(c, "s3-auth", "profile", "AWS Profile", !cfg.Manual).Clicked() && !a.addHostBusy {
+	ui.RadioGroup(c, func() {
+		curProfile := authMode
+		if a.viewCompactRadioCard(c, "s3-auth:profile", &curProfile, "profile", theme.IconUser, "AWS Profile", p.IconIndigo) && !a.addHostBusy {
 			cfg.Manual = false
 		}
-		if a.segBtn(c, "s3-auth", "manual", a.t("s3.manual"), cfg.Manual).Clicked() && !a.addHostBusy {
+		curManual := authMode
+		if a.viewCompactRadioCard(c, "s3-auth:manual", &curManual, "manual", theme.IconKey, a.t("s3.manual"), p.IconCyan) && !a.addHostBusy {
 			cfg.Manual = true
 		}
-	})
+	}).Row().FillWidth().Gap(8).Label(a.t("s3.auth_group"))
+
 	if cfg.Manual {
 		accessPlaceholder := ""
 		secretPlaceholder := ""
@@ -598,39 +1054,52 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 			tokenPlaceholder = a.t("remote.keep_credentials")
 		}
 		accessLabel, secretLabel := "Access Key", "Secret Key"
+		accessTip := ""
 		if r2 {
 			accessLabel, secretLabel = "Access Key ID", "Secret Access Key"
+			accessTip = a.t("s3.r2_access_key_tip")
+			if tokenPlaceholder == "" {
+				tokenPlaceholder = a.t("s3.r2_session_token_hint")
+			}
 		}
-		a.formFieldRow(c, accessLabel, &a.s3Credentials.AccessKey, accessPlaceholder)
-		a.s3SecretField(c, secretLabel, &a.s3Credentials.SecretKey, secretPlaceholder)
+		a.viewModalFieldPair(c,
+			modalFieldSpec{
+				key:         "s3-access-key",
+				label:       accessLabel,
+				val:         &a.s3Credentials.AccessKey,
+				placeholder: accessPlaceholder,
+				tip:         accessTip,
+			},
+			modalFieldSpec{
+				key:         "s3-secret-key",
+				label:       secretLabel,
+				val:         &a.s3Credentials.SecretKey,
+				placeholder: secretPlaceholder,
+				password:    true,
+			},
+		)
 		if r2 {
-			ui.Text(c, a.t("s3.r2_api_token_hint")).FontSize(12).TextColor(a.palette.TextSecondary)
-			a.s3Toggle(c, "r2-temporary", a.t("s3.r2_temporary"), &a.s3R2Temporary)
-			tokenPlaceholder = a.t("s3.r2_session_token_hint")
+			a.viewModalCheckbox(c, "s3-r2-temporary", a.t("s3.r2_temporary"), a.t("s3.r2_temporary_tip"), &a.s3R2Temporary)
 		}
 		if !r2 || a.s3R2Temporary {
-			a.s3SecretField(c, "Session Token", &a.s3Credentials.SessionToken, tokenPlaceholder)
+			a.viewModalField(c, modalFieldSpec{
+				key:         "s3-session-token",
+				label:       "Session Token",
+				val:         &a.s3Credentials.SessionToken,
+				placeholder: tokenPlaceholder,
+				optional:    !r2,
+				password:    true,
+				tip:         a.t("s3.session_token_tip"),
+			})
 		}
 	} else {
-		a.formFieldRow(c, "AWS Profile", &cfg.Profile, "default")
-	}
-}
-
-func (a *App) s3Toggle(c *ui.Context, id, label string, value *bool) {
-	if a.segBtn(c, "s3-options", id, label, *value).Clicked() && !a.addHostBusy {
-		*value = !*value
-	}
-}
-
-func (a *App) s3SecretField(c *ui.Context, label string, value *string, placeholder string) {
-	p := a.palette
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-		ui.Text(c, label).Width(104).FontSize(12.5).TextColor(p.TextSecondary)
-		field := ui.Row(c).Grow(1).Height(32).PaddingX(10).AlignItems(ui.Center).
-			Background(p.BgInput).Border(1, p.BorderDefault).Radius(6)
-		field.Children(func() {
-			a.styledTextInput(c, value).Password().Placeholder(placeholder)
+		a.viewModalField(c, modalFieldSpec{
+			key:         "s3-profile",
+			label:       "AWS Profile",
+			val:         &cfg.Profile,
+			placeholder: "default",
+			optional:    true,
+			tip:         a.t("s3.profile_tip"),
 		})
-		a.highlightFocusedInputFrame(field)
-	})
+	}
 }
