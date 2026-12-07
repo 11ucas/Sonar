@@ -51,6 +51,10 @@ func TestNativeSystemSearch(t *testing.T) {
 				probe, stop := context.WithTimeout(context.Background(), 4*time.Second)
 				defer stop()
 				paths, err := e.system.paths(probe, e.searchRoots, ParseQuery(query), 24)
+				if runtime.GOOS == "darwin" {
+					output, probeErr := exec.CommandContext(probe, "/usr/bin/mdfind", "-onlyin", root, `kMDItemFSName == "*report*"cd`).CombinedOutput()
+					t.Logf("system mdfind probe: %v %q", probeErr, output)
+				}
 				t.Fatalf("system query %q: want %q, got %+v; native paths=%v error=%v", query, want, result, paths, err)
 			case <-time.After(time.Second):
 			}

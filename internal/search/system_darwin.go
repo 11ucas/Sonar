@@ -25,7 +25,8 @@ type spotlightAPI struct {
 	execute      func(uintptr, uint64) bool
 	done         func(uintptr) bool
 	count        func(uintptr) int
-	get          func(uintptr, uintptr, int) uintptr
+	resultAt     func(uintptr, int) uintptr
+	copyAttr     func(uintptr, uintptr) uintptr
 	stop         func(uintptr)
 	runLoop      func(uintptr, float64, bool) int32
 }
@@ -55,7 +56,8 @@ var loadSpotlight = sync.OnceValues(func() (spotlightAPI, error) {
 		{cs, "MDQueryExecute", &api.execute},
 		{cs, "MDQueryIsGatheringComplete", &api.done},
 		{cs, "MDQueryGetResultCount", &api.count},
-		{cs, "MDQueryGetAttributeValueOfResultAtIndex", &api.get},
+		{cs, "MDQueryGetResultAtIndex", &api.resultAt},
+		{cs, "MDItemCopyAttribute", &api.copyAttr},
 		{cs, "MDQueryStop", &api.stop},
 	} {
 		address, err := purego.Dlsym(symbol.lib, symbol.name)
@@ -116,11 +118,18 @@ func (spotlightIndex) paths(ctx context.Context, roots []string, pq ParsedQuery,
 	var out []string
 	buf := make([]byte, 16384)
 	for i, count := 0, min(api.count(query), limit); i < count; i++ {
-		value := api.get(query, pathKey, i)
-		if value != 0 && api.stringGet(value, &buf[0], len(buf), utf8) {
-			if end := bytes.IndexByte(buf, 0); end >= 0 {
-				out = append(out, string(buf[:end]))
-			}
+		item := api.resultAt(query, i)
+		if item == 0 {
+			continue
+		}
+		value := api.copyAttr(item, pathKey)
+		if value == 0 {
+			continue
+		}
+		ok := api.stringGet(value, &buf[0], len(buf), utf8)
+		api.release(value)
+		if end := bytes.IndexByte(buf, 0); ok && end >= 0 {
+			out = append(out, string(buf[:end]))
 		}
 	}
 	return out, ctx.Err()
