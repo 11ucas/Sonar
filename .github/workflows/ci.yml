@@ -110,9 +110,19 @@ jobs:
 
       - name: Verify Spotlight on indexed fixtures
         run: |
-          mkdir -p "$HOME/sonar-spotlight-fixtures"
-          sudo mdutil -i on /
-          SONAR_NATIVE_SEARCH_ROOT="$HOME/sonar-spotlight-fixtures" go test -v ./internal/search -run '^TestNativeSystemSearch$' -count=1
+          IMG="$(mktemp -u /tmp/sonar-spotlight-XXXXXX.dmg)"
+          VOL="/Volumes/SonarSpotlight"
+          cleanup() {
+            hdiutil detach "$VOL" -force >/dev/null 2>&1 || true
+            rm -f "$IMG"
+          }
+          trap cleanup EXIT
+          hdiutil create -size 64m -fs APFS -volname SonarSpotlight "$IMG"
+          hdiutil attach "$IMG" -owners on
+          sudo mdutil -i on "$VOL"
+          sudo mdutil -E "$VOL"
+          sudo mdutil -s "$VOL"
+          SONAR_NATIVE_SEARCH_ROOT="$VOL" go test -v ./internal/search -run '^TestNativeSystemSearch$' -count=1
 
   windows-search:
     runs-on: windows-latest
