@@ -94,6 +94,12 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Start Spotlight before running the tests
+        run: |
+          mkdir -p "$HOME/sonar-spotlight-fixtures"
+          sudo mdutil -i on /
+          sudo mdutil -i on /System/Volumes/Data
+
       - name: Run macOS Finder tag and UI tests
         run: CGO_ENABLED=0 go test -v ./internal/nativetag ./internal/provider/local ./internal/fileops ./internal/engine ./internal/index ./internal/ui/mainwin
 
@@ -101,9 +107,7 @@ jobs:
         env:
           CGO_ENABLED: '0'
         run: |
-          mkdir -p "$HOME/Documents"
-          sudo mdutil -i on /System/Volumes/Data
-          SONAR_NATIVE_SEARCH_ROOT="$HOME/Documents" go test -v ./internal/search -run '^TestNativeSystemSearch$' -count=1
+          SONAR_NATIVE_SEARCH_ROOT="$HOME/sonar-spotlight-fixtures" go test -v ./internal/search -run '^TestNativeSystemSearch$' -count=1
 
   windows-search:
     runs-on: windows-latest
