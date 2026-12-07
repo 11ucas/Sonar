@@ -168,23 +168,23 @@ func (a *App) canMovePayloadToTab(payload DragPayload, target *Tab) bool {
 }
 
 func (a *App) indexOfTab(target *Tab) int {
-	for i, tab := range a.tabs {
-		if tab == target {
-			return i
-		}
+	pane := a.activeDirPane()
+	if pane == nil {
+		return -1
 	}
-	return -1
+	return pane.indexOfTab(target)
 }
 
-// moveToTabTargets returns eligible same-host directory tabs in top-bar order,
+// moveToTabTargets returns eligible same-host directory tabs across all panes,
 // disambiguating duplicate titles by appending a compact display path.
 func (a *App) moveToTabTargets(hostID provider.HostID, rawPaths []string) []moveTabTarget {
 	if len(rawPaths) == 0 || isS3Host(hostID) {
 		return nil
 	}
-	eligible := make([]*Tab, 0, len(a.tabs))
-	titleCount := make(map[string]int, len(a.tabs))
-	for _, tab := range a.tabs {
+	all := a.allTabs()
+	eligible := make([]*Tab, 0, len(all))
+	titleCount := make(map[string]int, len(all))
+	for _, tab := range all {
 		if tab == nil || tab.CategoryID != "" || tab.Dir == "" || tab.HostID != hostID {
 			continue
 		}
@@ -415,7 +415,7 @@ func (a *App) reloadAffectedTabs(hostID provider.HostID, touchedDirs map[string]
 	if cur != nil {
 		a.refreshTabPreserveSelection(cur)
 	}
-	for _, tab := range a.tabs {
+	for _, tab := range a.allTabs() {
 		if tab == nil || tab == cur {
 			continue
 		}

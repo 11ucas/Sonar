@@ -150,12 +150,12 @@ func TestFindRoutesToFocusedSplitPreview(t *testing.T) {
 		return &PreviewPane{ID: app.allocPreviewID(), Tabs: []*PreviewTab{{ID: app.allocPreviewID(), Plan: plan}}}
 	}
 	left, right := makePane(), makePane()
-	tab.PreviewRoot = &PreviewSplitNode{
+	app.previewRoot = &PreviewSplitNode{
 		ID:     app.allocPreviewID(),
 		First:  &PreviewSplitNode{ID: app.allocPreviewID(), Pane: left},
 		Second: &PreviewSplitNode{ID: app.allocPreviewID(), Pane: right},
 	}
-	tab.ActivePreviewPaneID = left.ID
+	app.activePreviewPaneID = left.ID
 	tt := ui.NewTester(app.View, 1500, 850)
 	tt.Frame()
 	right.focusRegion.Focus()

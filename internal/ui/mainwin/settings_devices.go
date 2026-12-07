@@ -31,7 +31,7 @@ func (a *App) refreshSettingsDevices() {
 func (a *App) handleHostChange(change engine.HostChange) {
 	apply := func() {
 		if change.Kind == engine.HostChangeRemoved {
-			for _, tab := range a.tabs {
+			for _, tab := range a.allTabs() {
 				if tab != nil && tab.HostID == change.HostID {
 					a.navigateTo(tab, provider.LocalHostID, a.homeDir, "")
 					tab.BackStack = nil

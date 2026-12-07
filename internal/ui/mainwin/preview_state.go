@@ -332,113 +332,35 @@ func (a *App) allocPreviewID() uint64 {
 	return a.nextPreviewID
 }
 
-func (a *App) newWorkspaceTab(hostID provider.HostID, dir string) *Tab {
-	t := &Tab{
-		HostID:       hostID,
-		Dir:          dir,
-		PreviewWidth: defaultPreviewWidth,
+func (a *App) ensurePreviewTree() {
+	if a.previewWidth <= 0 {
+		a.previewWidth = defaultPreviewWidth
 	}
-	a.ensureTabPreviewTree(t)
-	return t
-}
-
-func (a *App) ensureTabPreviewTree(t *Tab) {
-	if t == nil {
-		return
-	}
-	if t.PreviewWidth <= 0 {
-		t.PreviewWidth = defaultPreviewWidth
-	}
-	if t.PreviewRoot == nil {
+	if a.previewRoot == nil {
 		pane := &PreviewPane{ID: a.allocPreviewID()}
-		t.PreviewRoot = &PreviewSplitNode{
+		a.previewRoot = &PreviewSplitNode{
 			ID:   a.allocPreviewID(),
 			Pane: pane,
 		}
-		t.ActivePreviewPaneID = pane.ID
+		a.activePreviewPaneID = pane.ID
 	}
-}
-
-func (a *App) switchWorkspaceTab(idx int) {
-	if idx < 0 || idx >= len(a.tabs) {
-		return
-	}
-	previousHostID := a.curTab().HostID
-	if a.activeTab != idx {
-		a.curTab().stopS3SearchPage()
-		a.markWindowInteracted()
-		a.marquee = marqueeState{}
-	}
-	a.activeTab = idx
-	t := a.curTab()
-	if t.HostID != previousHostID {
-		if t.HostID != provider.LocalHostID {
-			a.refreshRemoteHostMetadataAsync(t.HostID)
-		}
-	}
-	a.ensureTabPreviewTree(t)
-	a.syncActiveDirWatches()
-	a.ensureVisiblePreviewWebViews(t)
-	a.continueS3Search(t)
-}
-
-func (a *App) closeWorkspaceTab(idx int) {
-	if len(a.tabs) <= 1 || idx < 0 || idx >= len(a.tabs) {
-		return
-	}
-	previousHostID := a.curTab().HostID
-	a.markWindowInteracted()
-	closing := a.tabs[idx]
-	if a.dragHoverTab == closing {
-		a.dragHoverTab = nil
-		a.dragHoverSince = time.Time{}
-	}
-	if a.marquee.Tab == closing {
-		a.marquee = marqueeState{}
-	}
-	closing.resetDirLoading()
-	closing.resetCategoryLoading()
-	a.destroyTabPreviewWebViews(closing)
-	a.tabs = append(a.tabs[:idx], a.tabs[idx+1:]...)
-	if a.activeTab >= len(a.tabs) {
-		a.activeTab = len(a.tabs) - 1
-	}
-	if a.curTab().HostID != previousHostID {
-		if a.curTab().HostID != provider.LocalHostID {
-			a.refreshRemoteHostMetadataAsync(a.curTab().HostID)
-		}
-	}
-	a.syncActiveDirWatches()
-	a.ensureVisiblePreviewWebViews(a.curTab())
-	a.continueS3Search(a.curTab())
 }
 
 func (a *App) curPreviewRoot() *PreviewSplitNode {
-	t := a.curTab()
-	if t == nil {
-		return nil
-	}
-	a.ensureTabPreviewTree(t)
-	return t.PreviewRoot
-}
-
-func (a *App) activePreviewPaneFor(t *Tab) *PreviewPane {
-	if t == nil {
-		return nil
-	}
-	a.ensureTabPreviewTree(t)
-	if p := t.PreviewRoot.findPane(t.ActivePreviewPaneID); p != nil {
-		return p
-	}
-	p := t.PreviewRoot.firstLeaf()
-	if p != nil {
-		t.ActivePreviewPaneID = p.ID
-	}
-	return p
+	a.ensurePreviewTree()
+	return a.previewRoot
 }
 
 func (a *App) activePreviewPane() *PreviewPane {
-	return a.activePreviewPaneFor(a.curTab())
+	a.ensurePreviewTree()
+	if p := a.previewRoot.findPane(a.activePreviewPaneID); p != nil {
+		return p
+	}
+	p := a.previewRoot.firstLeaf()
+	if p != nil {
+		a.activePreviewPaneID = p.ID
+	}
+	return p
 }
 
 func (a *App) activePreviewTab() *PreviewTab {
@@ -697,11 +619,11 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 	}()
 }
 
-func (a *App) ensureVisiblePreviewWebViews(t *Tab) {
-	if t == nil || t.PreviewRoot == nil || a.win == nil || !a.showPreview {
+func (a *App) ensureVisiblePreviewWebViews() {
+	if a.previewRoot == nil || a.win == nil || !a.showPreview {
 		return
 	}
-	t.PreviewRoot.walkPanes(func(pp *PreviewPane) {
+	a.previewRoot.walkPanes(func(pp *PreviewPane) {
 		if act := pp.activeTab(); act != nil && act.needsWebView() {
 			a.ensureTabWebView(act)
 		}
@@ -799,8 +721,8 @@ func (a *App) ensureTabWebView(pt *PreviewTab) {
 
 func (a *App) evictWebViewsIfNeeded(incoming *PreviewTab) {
 	visible := make(map[uint64]bool)
-	if cur := a.curTab(); cur != nil && cur.PreviewRoot != nil {
-		cur.PreviewRoot.walkPanes(func(pp *PreviewPane) {
+	if a.previewRoot != nil {
+		a.previewRoot.walkPanes(func(pp *PreviewPane) {
 			if act := pp.activeTab(); act != nil {
 				visible[act.ID] = true
 			}
@@ -808,11 +730,8 @@ func (a *App) evictWebViewsIfNeeded(incoming *PreviewTab) {
 	}
 
 	var live []*PreviewTab
-	for _, dirTab := range a.tabs {
-		if dirTab == nil || dirTab.PreviewRoot == nil {
-			continue
-		}
-		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+	if a.previewRoot != nil {
+		a.previewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
 			if pt.WV != nil && !pt.WV.IsDestroyed() {
 				live = append(live, pt)
 			}
@@ -851,19 +770,13 @@ func (a *App) evictWebViewsIfNeeded(incoming *PreviewTab) {
 	}
 }
 
-func (a *App) destroyTabPreviewWebViews(t *Tab) {
-	if t == nil || t.PreviewRoot == nil {
+func (a *App) destroyAllPreviewWebViews() {
+	if a.previewRoot == nil {
 		return
 	}
-	t.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+	a.previewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
 		pt.destroyWebView()
 	})
-}
-
-func (a *App) destroyAllPreviewWebViews() {
-	for _, t := range a.tabs {
-		a.destroyTabPreviewWebViews(t)
-	}
 }
 
 func replaceURLQueryParam(rawURL, key, val string) string {
@@ -895,53 +808,49 @@ func (a *App) refreshAllPreviewThemes() {
 	if themeName != "light" {
 		themeName = "dark"
 	}
-	for _, dirTab := range a.tabs {
-		if dirTab == nil || dirTab.PreviewRoot == nil {
-			continue
-		}
-		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
-			if pt.Plan.URL != "" {
-				pt.Plan.URL = replaceURLQueryParam(pt.Plan.URL, "theme", themeName)
-			}
-			if pt.WV != nil && !pt.WV.IsDestroyed() {
-				_ = pt.WV.SetBackgroundColor(a.palette.CanvasHex)
-				pt.LoadedURL = pt.Plan.URL
-				_, _ = pt.WV.Page().Eval(`window.sonarSetTheme && window.sonarSetTheme("` + themeName + `")`)
-			}
-		})
+	if a.previewRoot == nil {
+		return
 	}
+	a.previewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+		if pt.Plan.URL != "" {
+			pt.Plan.URL = replaceURLQueryParam(pt.Plan.URL, "theme", themeName)
+		}
+		if pt.WV != nil && !pt.WV.IsDestroyed() {
+			_ = pt.WV.SetBackgroundColor(a.palette.CanvasHex)
+			pt.LoadedURL = pt.Plan.URL
+			_, _ = pt.WV.Page().Eval(`window.sonarSetTheme && window.sonarSetTheme("` + themeName + `")`)
+		}
+	})
 }
 
 func (a *App) refreshAllPreviewLanguages() {
 	lang := a.tr.Lang()
-	for _, dirTab := range a.tabs {
-		if dirTab == nil || dirTab.PreviewRoot == nil {
-			continue
-		}
-		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
-			if pt.Plan.Entry.IsDir && pt.Path != "" {
-				a.loadPreviewTabEntry(pt, pt.Plan.Entry)
-				return
-			}
-			if pt.Plan.URL != "" {
-				pt.Plan.URL = replaceURLQueryParam(pt.Plan.URL, "lang", lang)
-			}
-			if pt.WV != nil && !pt.WV.IsDestroyed() {
-				pt.LoadedURL = pt.Plan.URL
-				_, _ = pt.WV.Page().Eval(`window.sonarSetLang && window.sonarSetLang("` + lang + `")`)
-			}
-		})
+	if a.previewRoot == nil {
+		return
 	}
+	a.previewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+		if pt.Plan.Entry.IsDir && pt.Path != "" {
+			a.loadPreviewTabEntry(pt, pt.Plan.Entry)
+			return
+		}
+		if pt.Plan.URL != "" {
+			pt.Plan.URL = replaceURLQueryParam(pt.Plan.URL, "lang", lang)
+		}
+		if pt.WV != nil && !pt.WV.IsDestroyed() {
+			pt.LoadedURL = pt.Plan.URL
+			_, _ = pt.WV.Page().Eval(`window.sonarSetLang && window.sonarSetLang("` + lang + `")`)
+		}
+	})
 }
 
-// syncPreview updates the current directory tab's active preview pane ephemeral tab when file selection changes.
+// syncPreview updates the shared preview area's active pane ephemeral tab when file selection changes.
 func (a *App) syncPreview() {
 	if !a.showPreview {
 		return
 	}
 	dirTab := a.curTab()
-	pane := a.activePreviewPaneFor(dirTab)
-	if pane == nil {
+	pane := a.activePreviewPane()
+	if pane == nil || dirTab == nil {
 		return
 	}
 	ent, ok := a.selectedEntry(dirTab)
@@ -1007,20 +916,20 @@ func (a *App) filterDraggedPreviewFiles(payload DragPayload) []provider.Entry {
 }
 
 // openEntriesInPreviewPane opens one or more file entries as tabs in target pane (same-pane dedup).
-func (a *App) openEntriesInPreviewPane(t *Tab, paneID uint64, entries []provider.Entry, pinned bool, insertIdx int) {
-	if t == nil || len(entries) == 0 {
+func (a *App) openEntriesInPreviewPane(paneID uint64, entries []provider.Entry, pinned bool, insertIdx int) {
+	if len(entries) == 0 {
 		return
 	}
-	a.ensureTabPreviewTree(t)
+	a.ensurePreviewTree()
 	a.showPreview = true
-	pane := t.PreviewRoot.findPane(paneID)
+	pane := a.previewRoot.findPane(paneID)
 	if pane == nil {
-		pane = a.activePreviewPaneFor(t)
+		pane = a.activePreviewPane()
 	}
 	if pane == nil {
 		return
 	}
-	t.ActivePreviewPaneID = pane.ID
+	a.activePreviewPaneID = pane.ID
 
 	pos := insertIdx
 	for _, ent := range entries {
@@ -1049,19 +958,18 @@ func (a *App) openEntriesInPreviewPane(t *Tab, paneID uint64, entries []provider
 	}
 }
 
-// openFileInNewPreviewTab opens a single file entry as a pinned tab in the current directory tab's focused preview pane.
+// openFileInNewPreviewTab opens a single file entry as a pinned tab in the focused preview pane.
 func (a *App) openFileInNewPreviewTab(ent provider.Entry) {
 	if ent.IsDir || ent.Path == "" {
 		a.statusNote = a.t("note.preview_files_only")
 		return
 	}
 	a.markWindowInteracted()
-	t := a.curTab()
-	pane := a.activePreviewPaneFor(t)
-	a.openEntriesInPreviewPane(t, pane.ID, []provider.Entry{ent}, true, -1)
+	pane := a.activePreviewPane()
+	a.openEntriesInPreviewPane(pane.ID, []provider.Entry{ent}, true, -1)
 }
 
-// splitEntryRight opens a single file entry in a new right-hand preview split pane in the current directory tab.
+// splitEntryRight opens a single file entry in a new right-hand preview split pane.
 func (a *App) splitEntryRight(ent provider.Entry) {
 	if ent.IsDir || ent.Path == "" {
 		a.statusNote = a.t("note.preview_files_only")
@@ -1069,9 +977,8 @@ func (a *App) splitEntryRight(ent provider.Entry) {
 	}
 	a.markWindowInteracted()
 	a.showPreview = true
-	t := a.curTab()
-	pane := a.activePreviewPaneFor(t)
-	a.splitPaneWithEntries(t, pane.ID, DropZoneRight, []provider.Entry{ent})
+	pane := a.activePreviewPane()
+	a.splitPaneWithEntries(pane.ID, DropZoneRight, []provider.Entry{ent})
 }
 
 func (a *App) handleDropFilesToPreview(payload DragPayload, paneID uint64, zone PreviewDropZone, insertIdx int) {
@@ -1081,36 +988,35 @@ func (a *App) handleDropFilesToPreview(payload DragPayload, paneID uint64, zone 
 		return
 	}
 	a.markWindowInteracted()
-	t := a.curTab()
 	switch zone {
 	case DropZoneLeft, DropZoneRight, DropZoneTop, DropZoneBottom:
-		a.splitPaneWithEntries(t, paneID, zone, files)
+		a.splitPaneWithEntries(paneID, zone, files)
 	default:
-		a.openEntriesInPreviewPane(t, paneID, files, true, insertIdx)
+		a.openEntriesInPreviewPane(paneID, files, true, insertIdx)
 	}
 }
 
-func (a *App) splitPaneWithEntries(t *Tab, targetPaneID uint64, zone PreviewDropZone, entries []provider.Entry) {
-	if t == nil || len(entries) == 0 {
+func (a *App) splitPaneWithEntries(targetPaneID uint64, zone PreviewDropZone, entries []provider.Entry) {
+	if len(entries) == 0 {
 		return
 	}
-	a.ensureTabPreviewTree(t)
-	pane := t.PreviewRoot.findPane(targetPaneID)
+	a.ensurePreviewTree()
+	pane := a.previewRoot.findPane(targetPaneID)
 	if pane == nil {
-		pane = a.activePreviewPaneFor(t)
+		pane = a.activePreviewPane()
 	}
 	if pane == nil {
 		return
 	}
-	if len(pane.Tabs) == 0 || t.PreviewRoot.leafCount() >= maxPreviewPanes {
-		if len(pane.Tabs) > 0 && t.PreviewRoot.leafCount() >= maxPreviewPanes {
+	if len(pane.Tabs) == 0 || a.previewRoot.leafCount() >= maxPreviewPanes {
+		if len(pane.Tabs) > 0 && a.previewRoot.leafCount() >= maxPreviewPanes {
 			a.statusNote = a.t("note.preview_max_splits")
 		}
-		a.openEntriesInPreviewPane(t, pane.ID, entries, true, -1)
+		a.openEntriesInPreviewPane(pane.ID, entries, true, -1)
 		return
 	}
 
-	hadHoriz := t.PreviewRoot.hasAxis(SplitHorizontal)
+	hadHoriz := a.previewRoot.hasAxis(SplitHorizontal)
 	newPane := &PreviewPane{ID: a.allocPreviewID()}
 	for _, ent := range entries {
 		if idx, existing := newPane.findTabByPath(ent.HostID, ent.Path); existing != nil {
@@ -1124,21 +1030,20 @@ func (a *App) splitPaneWithEntries(t *Tab, targetPaneID uint64, zone PreviewDrop
 	}
 
 	axis, before := dropZoneToSplit(zone)
-	t.PreviewRoot = a.insertSplitNode(t.PreviewRoot, pane.ID, newPane, axis, before)
-	t.ActivePreviewPaneID = newPane.ID
+	a.previewRoot = a.insertSplitNode(a.previewRoot, pane.ID, newPane, axis, before)
+	a.activePreviewPaneID = newPane.ID
 	if axis == SplitHorizontal && !hadHoriz {
-		a.autoExpandPreviewWidthForHorizontalSplit(t)
+		a.autoExpandPreviewWidthForHorizontalSplit()
 	}
 }
 
 func (a *App) splitPreviewTab(paneID, tabID uint64, axis SplitAxis) {
 	a.markWindowInteracted()
 	a.showPreview = true
-	t := a.curTab()
-	a.ensureTabPreviewTree(t)
-	pane := t.PreviewRoot.findPane(paneID)
+	a.ensurePreviewTree()
+	pane := a.previewRoot.findPane(paneID)
 	if pane == nil {
-		pane = a.activePreviewPaneFor(t)
+		pane = a.activePreviewPane()
 	}
 	if pane == nil {
 		return
@@ -1152,7 +1057,7 @@ func (a *App) splitPreviewTab(paneID, tabID uint64, axis SplitAxis) {
 	if src == nil || src.Path == "" {
 		return
 	}
-	if t.PreviewRoot.leafCount() >= maxPreviewPanes {
+	if a.previewRoot.leafCount() >= maxPreviewPanes {
 		a.statusNote = a.t("note.preview_max_splits")
 		return
 	}
@@ -1165,7 +1070,7 @@ func (a *App) splitPreviewTab(paneID, tabID uint64, axis SplitAxis) {
 		ent.HostID = src.HostID
 		ent.Path = src.Path
 	}
-	a.splitPaneWithEntries(t, pane.ID, zone, []provider.Entry{ent})
+	a.splitPaneWithEntries(pane.ID, zone, []provider.Entry{ent})
 }
 
 func (a *App) handleDropPreviewTab(payload PreviewTabDragPayload, dstPaneID uint64, zone PreviewDropZone, insertIdx int) {
@@ -1173,10 +1078,9 @@ func (a *App) handleDropPreviewTab(payload PreviewTabDragPayload, dstPaneID uint
 		return
 	}
 	a.markWindowInteracted()
-	t := a.curTab()
-	a.ensureTabPreviewTree(t)
-	srcPane := t.PreviewRoot.findPane(payload.PaneID)
-	dstPane := t.PreviewRoot.findPane(dstPaneID)
+	a.ensurePreviewTree()
+	srcPane := a.previewRoot.findPane(payload.PaneID)
+	dstPane := a.previewRoot.findPane(dstPaneID)
 	if srcPane == nil || dstPane == nil {
 		return
 	}
@@ -1191,27 +1095,27 @@ func (a *App) handleDropPreviewTab(payload PreviewTabDragPayload, dstPaneID uint
 			return
 		}
 		if len(dstPane.Tabs) == 0 {
-			a.movePreviewTabToPane(t, srcPane, srcIdx, dstPane, -1)
+			a.movePreviewTabToPane(srcPane, srcIdx, dstPane, -1)
 			return
 		}
-		effLeaves := t.PreviewRoot.leafCount()
+		effLeaves := a.previewRoot.leafCount()
 		willCollapseSrc := srcPane.ID != dstPane.ID && len(srcPane.Tabs) == 1
 		if willCollapseSrc {
 			effLeaves--
 		}
 		if effLeaves >= maxPreviewPanes {
 			a.statusNote = a.t("note.preview_max_splits")
-			a.movePreviewTabToPane(t, srcPane, srcIdx, dstPane, -1)
+			a.movePreviewTabToPane(srcPane, srcIdx, dstPane, -1)
 			return
 		}
 
-		hadHoriz := t.PreviewRoot.hasAxis(SplitHorizontal)
+		hadHoriz := a.previewRoot.hasAxis(SplitHorizontal)
 		srcPane.Tabs = append(srcPane.Tabs[:srcIdx], srcPane.Tabs[srcIdx+1:]...)
 		if srcPane.ActiveIdx >= len(srcPane.Tabs) {
 			srcPane.ActiveIdx = max(0, len(srcPane.Tabs)-1)
 		}
 		if willCollapseSrc {
-			t.PreviewRoot = collapseEmptyPane(t.PreviewRoot, srcPane.ID)
+			a.previewRoot = collapseEmptyPane(a.previewRoot, srcPane.ID)
 		}
 
 		tab.Pinned = true
@@ -1221,10 +1125,10 @@ func (a *App) handleDropPreviewTab(payload PreviewTabDragPayload, dstPaneID uint
 			ActiveIdx: 0,
 		}
 		axis, before := dropZoneToSplit(zone)
-		t.PreviewRoot = a.insertSplitNode(t.PreviewRoot, dstPane.ID, newPane, axis, before)
-		t.ActivePreviewPaneID = newPane.ID
+		a.previewRoot = a.insertSplitNode(a.previewRoot, dstPane.ID, newPane, axis, before)
+		a.activePreviewPaneID = newPane.ID
 		if axis == SplitHorizontal && !hadHoriz {
-			a.autoExpandPreviewWidthForHorizontalSplit(t)
+			a.autoExpandPreviewWidthForHorizontalSplit()
 		}
 		if tab.needsWebView() && a.win != nil {
 			a.ensureTabWebView(tab)
@@ -1232,11 +1136,11 @@ func (a *App) handleDropPreviewTab(payload PreviewTabDragPayload, dstPaneID uint
 		return
 	}
 
-	a.movePreviewTabToPane(t, srcPane, srcIdx, dstPane, insertIdx)
+	a.movePreviewTabToPane(srcPane, srcIdx, dstPane, insertIdx)
 }
 
-func (a *App) movePreviewTabToPane(t *Tab, srcPane *PreviewPane, srcIdx int, dstPane *PreviewPane, insertIdx int) {
-	if t == nil || srcPane == nil || dstPane == nil || srcIdx < 0 || srcIdx >= len(srcPane.Tabs) {
+func (a *App) movePreviewTabToPane(srcPane *PreviewPane, srcIdx int, dstPane *PreviewPane, insertIdx int) {
+	if srcPane == nil || dstPane == nil || srcIdx < 0 || srcIdx >= len(srcPane.Tabs) {
 		return
 	}
 	tab := srcPane.Tabs[srcIdx]
@@ -1248,7 +1152,7 @@ func (a *App) movePreviewTabToPane(t *Tab, srcPane *PreviewPane, srcIdx int, dst
 		}
 		if insertIdx == srcIdx || insertIdx == srcIdx+1 {
 			srcPane.ActiveIdx = srcIdx
-			t.ActivePreviewPaneID = srcPane.ID
+			a.activePreviewPaneID = srcPane.ID
 			return
 		}
 		srcPane.Tabs = append(srcPane.Tabs[:srcIdx], srcPane.Tabs[srcIdx+1:]...)
@@ -1265,7 +1169,7 @@ func (a *App) movePreviewTabToPane(t *Tab, srcPane *PreviewPane, srcIdx int, dst
 		copy(srcPane.Tabs[insertIdx+1:], srcPane.Tabs[insertIdx:])
 		srcPane.Tabs[insertIdx] = tab
 		srcPane.ActiveIdx = insertIdx
-		t.ActivePreviewPaneID = srcPane.ID
+		a.activePreviewPaneID = srcPane.ID
 		return
 	}
 
@@ -1275,14 +1179,14 @@ func (a *App) movePreviewTabToPane(t *Tab, srcPane *PreviewPane, srcIdx int, dst
 			dup.Pinned = true
 		}
 		dstPane.ActiveIdx = dupIdx
-		t.ActivePreviewPaneID = dstPane.ID
+		a.activePreviewPaneID = dstPane.ID
 		tab.destroyWebView()
 		srcPane.Tabs = append(srcPane.Tabs[:srcIdx], srcPane.Tabs[srcIdx+1:]...)
 		if srcPane.ActiveIdx >= len(srcPane.Tabs) {
 			srcPane.ActiveIdx = max(0, len(srcPane.Tabs)-1)
 		}
-		if len(srcPane.Tabs) == 0 && t.PreviewRoot.leafCount() > 1 {
-			t.PreviewRoot = collapseEmptyPane(t.PreviewRoot, srcPane.ID)
+		if len(srcPane.Tabs) == 0 && a.previewRoot.leafCount() > 1 {
+			a.previewRoot = collapseEmptyPane(a.previewRoot, srcPane.ID)
 		}
 		if dup.needsWebView() && a.win != nil {
 			a.ensureTabWebView(dup)
@@ -1305,20 +1209,20 @@ func (a *App) movePreviewTabToPane(t *Tab, srcPane *PreviewPane, srcIdx int, dst
 		dstPane.Tabs = append(dstPane.Tabs, tab)
 		dstPane.ActiveIdx = len(dstPane.Tabs) - 1
 	}
-	t.ActivePreviewPaneID = dstPane.ID
-	if len(srcPane.Tabs) == 0 && t.PreviewRoot.leafCount() > 1 {
-		t.PreviewRoot = collapseEmptyPane(t.PreviewRoot, srcPane.ID)
+	a.activePreviewPaneID = dstPane.ID
+	if len(srcPane.Tabs) == 0 && a.previewRoot.leafCount() > 1 {
+		a.previewRoot = collapseEmptyPane(a.previewRoot, srcPane.ID)
 	}
 	if tab.needsWebView() && a.win != nil {
 		a.ensureTabWebView(tab)
 	}
 }
 
-func (a *App) closePreviewTabIn(t *Tab, paneID, tabID uint64) {
-	if t == nil || t.PreviewRoot == nil {
+func (a *App) closePreviewTab(paneID, tabID uint64) {
+	if a.previewRoot == nil {
 		return
 	}
-	pane := t.PreviewRoot.findPane(paneID)
+	pane := a.previewRoot.findPane(paneID)
 	if pane == nil {
 		return
 	}
@@ -1332,11 +1236,11 @@ func (a *App) closePreviewTabIn(t *Tab, paneID, tabID uint64) {
 	if pane.ActiveIdx >= len(pane.Tabs) {
 		pane.ActiveIdx = max(0, len(pane.Tabs)-1)
 	}
-	if len(pane.Tabs) == 0 && t.PreviewRoot.leafCount() > 1 {
-		t.PreviewRoot = collapseEmptyPane(t.PreviewRoot, pane.ID)
-		if t.ActivePreviewPaneID == pane.ID {
-			if first := t.PreviewRoot.firstLeaf(); first != nil {
-				t.ActivePreviewPaneID = first.ID
+	if len(pane.Tabs) == 0 && a.previewRoot.leafCount() > 1 {
+		a.previewRoot = collapseEmptyPane(a.previewRoot, pane.ID)
+		if a.activePreviewPaneID == pane.ID {
+			if first := a.previewRoot.firstLeaf(); first != nil {
+				a.activePreviewPaneID = first.ID
 			}
 		}
 		return
@@ -1346,13 +1250,8 @@ func (a *App) closePreviewTabIn(t *Tab, paneID, tabID uint64) {
 	}
 }
 
-func (a *App) closePreviewTab(paneID, tabID uint64) {
-	a.closePreviewTabIn(a.curTab(), paneID, tabID)
-}
-
 func (a *App) closeActivePreviewTab() {
-	t := a.curTab()
-	pane := a.activePreviewPaneFor(t)
+	pane := a.activePreviewPane()
 	if pane == nil {
 		return
 	}
@@ -1360,15 +1259,14 @@ func (a *App) closeActivePreviewTab() {
 	if act == nil {
 		return
 	}
-	a.closePreviewTabIn(t, pane.ID, act.ID)
+	a.closePreviewTab(pane.ID, act.ID)
 }
 
 func (a *App) closeOtherPreviewTabs(paneID, keepTabID uint64) {
-	t := a.curTab()
-	if t == nil || t.PreviewRoot == nil {
+	if a.previewRoot == nil {
 		return
 	}
-	pane := t.PreviewRoot.findPane(paneID)
+	pane := a.previewRoot.findPane(paneID)
 	if pane == nil {
 		return
 	}
@@ -1386,11 +1284,10 @@ func (a *App) closeOtherPreviewTabs(paneID, keepTabID uint64) {
 }
 
 func (a *App) closePreviewTabsToRight(paneID, tabID uint64) {
-	t := a.curTab()
-	if t == nil || t.PreviewRoot == nil {
+	if a.previewRoot == nil {
 		return
 	}
-	pane := t.PreviewRoot.findPane(paneID)
+	pane := a.previewRoot.findPane(paneID)
 	if pane == nil {
 		return
 	}
@@ -1409,11 +1306,10 @@ func (a *App) closePreviewTabsToRight(paneID, tabID uint64) {
 }
 
 func (a *App) closeAllPreviewTabsInPane(paneID uint64) {
-	t := a.curTab()
-	if t == nil || t.PreviewRoot == nil {
+	if a.previewRoot == nil {
 		return
 	}
-	pane := t.PreviewRoot.findPane(paneID)
+	pane := a.previewRoot.findPane(paneID)
 	if pane == nil {
 		return
 	}
@@ -1423,22 +1319,21 @@ func (a *App) closeAllPreviewTabsInPane(paneID uint64) {
 	}
 	pane.Tabs = nil
 	pane.ActiveIdx = 0
-	if t.PreviewRoot.leafCount() > 1 {
-		t.PreviewRoot = collapseEmptyPane(t.PreviewRoot, pane.ID)
-		if t.ActivePreviewPaneID == pane.ID {
-			if first := t.PreviewRoot.firstLeaf(); first != nil {
-				t.ActivePreviewPaneID = first.ID
+	if a.previewRoot.leafCount() > 1 {
+		a.previewRoot = collapseEmptyPane(a.previewRoot, pane.ID)
+		if a.activePreviewPaneID == pane.ID {
+			if first := a.previewRoot.firstLeaf(); first != nil {
+				a.activePreviewPaneID = first.ID
 			}
 		}
 	}
 }
 
 func (a *App) pinPreviewTab(paneID, tabID uint64, pinned bool) {
-	t := a.curTab()
-	if t == nil || t.PreviewRoot == nil {
+	if a.previewRoot == nil {
 		return
 	}
-	pane := t.PreviewRoot.findPane(paneID)
+	pane := a.previewRoot.findPane(paneID)
 	if pane == nil {
 		return
 	}
@@ -1476,31 +1371,29 @@ func (a *App) setPreviewTabEditMode(pt *PreviewTab, enabled bool) {
 	}
 }
 
-// syncPreviewTabsOnRename updates any open preview tab across all directory tabs referencing oldPath.
+// syncPreviewTabsOnRename updates any open preview tab referencing oldPath.
 func (a *App) syncPreviewTabsOnRename(hostID provider.HostID, oldPath, newPath string) {
+	if a.previewRoot == nil {
+		return
+	}
 	cleanOld := filepath.Clean(oldPath)
 	ent, hasNew := a.statEntryForPreview(hostID, newPath)
-	for _, dirTab := range a.tabs {
-		if dirTab == nil || dirTab.PreviewRoot == nil {
-			continue
-		}
-		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
-			if pt.HostID == hostID && filepath.Clean(pt.Path) == cleanOld {
-				if hasNew {
-					a.loadPreviewTabEntry(pt, ent)
-				} else {
-					pt.Path = filepath.Clean(newPath)
-					pt.Plan.Entry.Path = pt.Path
-					pt.Plan.Entry.Name = filepath.Base(newPath)
-				}
+	a.previewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+		if pt.HostID == hostID && filepath.Clean(pt.Path) == cleanOld {
+			if hasNew {
+				a.loadPreviewTabEntry(pt, ent)
+			} else {
+				pt.Path = filepath.Clean(newPath)
+				pt.Plan.Entry.Path = pt.Path
+				pt.Plan.Entry.Name = filepath.Base(newPath)
 			}
-		})
-	}
+		}
+	})
 }
 
-// syncPreviewTabsOnTrash closes open preview tabs across all directory tabs whose files were moved to Trash.
+// syncPreviewTabsOnTrash closes open preview tabs whose files were moved to Trash.
 func (a *App) syncPreviewTabsOnTrash(hostID provider.HostID, trashedPaths []string) {
-	if len(trashedPaths) == 0 {
+	if len(trashedPaths) == 0 || a.previewRoot == nil {
 		return
 	}
 	trashed := make(map[string]bool, len(trashedPaths))
@@ -1508,28 +1401,22 @@ func (a *App) syncPreviewTabsOnTrash(hostID provider.HostID, trashedPaths []stri
 		trashed[cleanPathForHost(hostID, p)] = true
 	}
 	type tabRef struct {
-		dirTab *Tab
 		paneID uint64
 		tabID  uint64
 	}
 	var toClose []tabRef
-	for _, dirTab := range a.tabs {
-		if dirTab == nil || dirTab.PreviewRoot == nil {
-			continue
+	a.previewRoot.walkTabs(func(pp *PreviewPane, pt *PreviewTab) {
+		if pt.HostID == hostID && trashed[cleanPathForHost(hostID, pt.Path)] {
+			toClose = append(toClose, tabRef{paneID: pp.ID, tabID: pt.ID})
 		}
-		dirTab.PreviewRoot.walkTabs(func(pp *PreviewPane, pt *PreviewTab) {
-			if pt.HostID == hostID && trashed[cleanPathForHost(hostID, pt.Path)] {
-				toClose = append(toClose, tabRef{dirTab: dirTab, paneID: pp.ID, tabID: pt.ID})
-			}
-		})
-	}
+	})
 	for _, ref := range toClose {
-		a.closePreviewTabIn(ref.dirTab, ref.paneID, ref.tabID)
+		a.closePreviewTab(ref.paneID, ref.tabID)
 	}
 }
 
-func (a *App) autoExpandPreviewWidthForHorizontalSplit(t *Tab) {
-	if t == nil || t.PreviewWidth >= 640 {
+func (a *App) autoExpandPreviewWidthForHorizontalSplit() {
+	if a.previewWidth >= 640 {
 		return
 	}
 	avail := a.lastWindowWidth
@@ -1550,8 +1437,8 @@ func (a *App) autoExpandPreviewWidthForHorizontalSplit(t *Tab) {
 	if target > maxAllowed {
 		target = maxAllowed
 	}
-	if target > t.PreviewWidth {
-		t.PreviewWidth = target
+	if target > a.previewWidth {
+		a.previewWidth = target
 	}
 }
 

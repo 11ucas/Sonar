@@ -146,12 +146,12 @@ func (a *App) viewPreviewUnifiedToolbar(c *ui.Context, dirTab *Tab, pane *Previe
 }
 
 func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *PreviewTab, spec preview.ToolbarSpec) previewToolbarLayout {
-	width := float32(dirTab.PreviewWidth)
+	width := float32(a.previewWidth)
 	if width <= 0 {
 		width = defaultPreviewWidth
 	}
 	if pane != nil {
-		if paneWidth := previewPaneAllocatedWidth(dirTab.PreviewRoot, pane.ID, width); paneWidth > 0 {
+		if paneWidth := previewPaneAllocatedWidth(a.previewRoot, pane.ID, width); paneWidth > 0 {
 			width = paneWidth
 		}
 	}
@@ -328,23 +328,23 @@ func (a *App) viewPreviewModeControl(c *ui.Context, dirTab *Tab, pane *PreviewPa
 	box.Children(func() {
 		if pt.Plan.Editable {
 			if a.previewToolbarSegIcon(c, grp, "preview", theme.IconPreview, a.t("preview.tab_preview"), !pt.EditMode).Clicked() {
-				dirTab.ActivePreviewPaneID = pane.ID
+				a.activePreviewPaneID = pane.ID
 				a.setPreviewTabEditMode(pt, false)
 			}
 			if a.previewToolbarSegIcon(c, grp, "edit", theme.IconEdit, a.t("preview.tab_edit"), pt.EditMode).Clicked() {
-				dirTab.ActivePreviewPaneID = pane.ID
+				a.activePreviewPaneID = pane.ID
 				a.setPreviewTabEditMode(pt, true)
 			}
 			return
 		}
 		if a.previewToolbarSegIcon(c, grp, "inspector", theme.IconInfo, a.t("preview.tab_inspector"), !pt.ImageZoomWebView).Clicked() {
 			a.markWindowInteracted()
-			dirTab.ActivePreviewPaneID = pane.ID
+			a.activePreviewPaneID = pane.ID
 			pt.ImageZoomWebView = false
 		}
 		if a.previewToolbarSegIcon(c, grp, "zoom", theme.IconZoomIn, a.t("preview.tab_zoom"), pt.ImageZoomWebView).Clicked() {
 			a.markWindowInteracted()
-			dirTab.ActivePreviewPaneID = pane.ID
+			a.activePreviewPaneID = pane.ID
 			pt.ImageZoomWebView = true
 			a.ensureTabWebView(pt)
 		}
@@ -398,8 +398,8 @@ func (a *App) togglePreviewInspector(dirTab *Tab, pane *PreviewPane, pt *Preview
 		return
 	}
 	a.markWindowInteracted()
-	if dirTab != nil {
-		dirTab.ActivePreviewPaneID = pane.ID
+	if pane != nil {
+		a.activePreviewPaneID = pane.ID
 	}
 	pt.ShowInspector = !pt.ShowInspector
 	if !pt.ShowInspector && pt.needsWebView() {
@@ -421,8 +421,8 @@ func (a *App) openPreviewExternal(dirTab *Tab, pane *PreviewPane, pt *PreviewTab
 		return
 	}
 	a.markWindowInteracted()
-	if dirTab != nil {
-		dirTab.ActivePreviewPaneID = pane.ID
+	if pane != nil {
+		a.activePreviewPaneID = pane.ID
 	}
 	a.openLocalEntryWithOS(pt.Plan.Entry)
 }
@@ -486,12 +486,12 @@ func (a *App) openPreviewToolbarSearch(pt *PreviewTab, item preview.ToolbarItem)
 	a.dispatchPreviewToolbarAction(pt, item.ID, map[string]any{"type": "open"})
 }
 
-func (a *App) focusedPreviewTab(c *ui.Context, t *Tab) *PreviewTab {
-	if !a.showPreview || t == nil {
+func (a *App) focusedPreviewTab(c *ui.Context, _ *Tab) *PreviewTab {
+	if !a.showPreview || a.previewRoot == nil {
 		return nil
 	}
 	var focused *PreviewTab
-	t.PreviewRoot.walkPanes(func(pane *PreviewPane) {
+	a.previewRoot.walkPanes(func(pane *PreviewPane) {
 		if pane.focusRegion.FocusWithin(c) {
 			focused = pane.activeTab()
 		}
@@ -745,7 +745,7 @@ func (a *App) previewSecondaryActions(dirTab *Tab, pane *PreviewPane, pt *Previe
 			item:  item,
 		})
 	}
-	if pt.Plan.Entry.Path != "" && dirTab.PreviewRoot != nil && dirTab.PreviewRoot.leafCount() < maxPreviewPanes {
+	if pt.Plan.Entry.Path != "" && a.previewRoot != nil && a.previewRoot.leafCount() < maxPreviewPanes {
 		entries = append(entries,
 			previewToolbarEntry{
 				label: a.t("preview.split_right_tip"),
@@ -886,7 +886,7 @@ func (a *App) viewPreviewToolbarEntry(c *ui.Context, dirTab *Tab, pane *PreviewP
 		}
 	case previewToolbarHostTerminal:
 		if a.previewToolIconButton(c, fmt.Sprintf("preview-terminal:%d", pt.ID), theme.IconTerminal, entry.label, false, false).Clicked() {
-			dirTab.ActivePreviewPaneID = pane.ID
+			a.activePreviewPaneID = pane.ID
 			a.openInTerminal(pt.Plan.Entry.Path, pt.Plan.Entry.IsDir)
 		}
 	default:
@@ -1018,7 +1018,7 @@ func (a *App) executePreviewToolbarHostAction(dirTab *Tab, pane *PreviewPane, pt
 	case previewToolbarHostSplitD:
 		a.splitPreviewTab(pane.ID, pt.ID, SplitVertical)
 	case previewToolbarHostTerminal:
-		dirTab.ActivePreviewPaneID = pane.ID
+		a.activePreviewPaneID = pane.ID
 		a.openInTerminal(pt.Plan.Entry.Path, pt.Plan.Entry.IsDir)
 	}
 }

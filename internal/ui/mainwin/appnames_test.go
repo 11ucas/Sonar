@@ -443,6 +443,6 @@ func BenchmarkSortEntries1000(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		copy(buf, base)
-		app.sortEntries(buf)
+		app.sortEntries(buf, SortName, false)
 	}
 }

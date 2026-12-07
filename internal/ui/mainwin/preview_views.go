@@ -12,11 +12,8 @@ import (
 )
 
 func (a *App) viewPreviewArea(c *ui.Context, dirTab *Tab) {
-	if dirTab == nil {
-		return
-	}
-	a.ensureTabPreviewTree(dirTab)
-	a.viewPreviewNode(c, dirTab, dirTab.PreviewRoot)
+	a.ensurePreviewTree()
+	a.viewPreviewNode(c, dirTab, a.previewRoot)
 }
 
 func (a *App) viewPreviewNode(c *ui.Context, dirTab *Tab, node *PreviewSplitNode) {
@@ -51,8 +48,8 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 		return
 	}
 	p := a.palette
-	leafCount := dirTab.PreviewRoot.leafCount()
-	isFocused := pane.ID == dirTab.ActivePreviewPaneID
+	leafCount := a.previewRoot.leafCount()
+	isFocused := pane.ID == a.activePreviewPaneID
 	act := pane.activeTab()
 
 	col := ui.Column(c.Key(pane.ID)).Fill().Background(p.BgCanvas).Focusable().Bind(&pane.focusRegion)
@@ -78,7 +75,7 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 		a.viewPreviewContentWithDropZones(c, dirTab, pane, act)
 	})
 	if col.Clicked() {
-		dirTab.ActivePreviewPaneID = pane.ID
+		a.activePreviewPaneID = pane.ID
 	}
 }
 
@@ -188,19 +185,19 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	})
 
 	pill.PopoverMenu(func(m *ui.Menu) {
-		dirTab.ActivePreviewPaneID = pane.ID
-		a.buildPreviewTabContextMenu(m, dirTab, pane, pt, idx)
+		a.activePreviewPaneID = pane.ID
+		a.buildPreviewTabContextMenu(m, pane, pt, idx)
 	}, a.contextMenuOptions())
 
 	if pill.DoubleClicked() {
-		dirTab.ActivePreviewPaneID = pane.ID
+		a.activePreviewPaneID = pane.ID
 		pane.ActiveIdx = idx
 		if !pt.Pinned {
 			a.pinPreviewTab(pane.ID, pt.ID, true)
 		}
 	} else if pill.Clicked() {
 		a.markWindowInteracted()
-		dirTab.ActivePreviewPaneID = pane.ID
+		a.activePreviewPaneID = pane.ID
 		if pane.ActiveIdx != idx {
 			if prev := pane.activeTab(); prev != nil {
 				a.closePreviewToolbarSearch(prev)
@@ -213,7 +210,7 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	}
 }
 
-func (a *App) buildPreviewTabContextMenu(m *ui.Menu, dirTab *Tab, pane *PreviewPane, pt *PreviewTab, idx int) {
+func (a *App) buildPreviewTabContextMenu(m *ui.Menu, pane *PreviewPane, pt *PreviewTab, idx int) {
 	if pt.Pinned {
 		if m.Item(a.t("preview.menu_unpin")).Chosen() {
 			a.pinPreviewTab(pane.ID, pt.ID, false)
@@ -224,7 +221,7 @@ func (a *App) buildPreviewTabContextMenu(m *ui.Menu, dirTab *Tab, pane *PreviewP
 		}
 	}
 	m.Separator()
-	canSplit := dirTab.PreviewRoot.leafCount() < maxPreviewPanes
+	canSplit := a.previewRoot.leafCount() < maxPreviewPanes
 	if a.menuShortcut(m.Item(a.t("preview.menu_split_right")), shortcut.ActionSplitPreviewRight).Disabled(!canSplit).Chosen() {
 		a.splitPreviewTab(pane.ID, pt.ID, SplitHorizontal)
 	}
@@ -248,7 +245,7 @@ func (a *App) buildPreviewTabContextMenu(m *ui.Menu, dirTab *Tab, pane *PreviewP
 
 func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
 	content := ui.Box(c).Grow(1).FillWidth().Clip()
-	root := dirTab.PreviewRoot
+	root := a.previewRoot
 
 	// Accept both file-list drags (DragPayload) and preview-tab drags (PreviewTabDragPayload).
 	_, hasFileOver := ui.DragOver[DragPayload](content)
@@ -315,7 +312,7 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 	}
 
 	content.Children(func() {
-		tabLoadingSkeleton := (dirTab.CategoryID == "" && dirTab.DirSkeleton) || (dirTab.CategoryID != "" && dirTab.CategorySkeleton)
+		tabLoadingSkeleton := dirTab != nil && ((dirTab.CategoryID == "" && dirTab.DirSkeleton) || (dirTab.CategoryID != "" && dirTab.CategorySkeleton))
 		if tabLoadingSkeleton && (pt == nil || pt.Path == "" || !pt.Pinned) {
 			a.viewPreviewStartupSkeleton(c)
 		} else if pt == nil || pt.Path == "" {

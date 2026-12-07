@@ -1209,45 +1209,45 @@ func TestCloseTabThenWindowShortcutAndMenu(t *testing.T) {
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyT)
 	tt.Frame()
-	if len(app.tabs) != 3 {
-		t.Fatalf("expected 3 tabs after two Cmd+T presses, got %d", len(app.tabs))
+	if app.totalTabCount() != 3 {
+		t.Fatalf("expected 3 tabs after two Cmd+T presses, got %d", app.totalTabCount())
 	}
 
 	// Cmd+Shift+W closes active preview tab only, never workspace tab or window
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyW)
 	tt.Frame()
-	if len(app.tabs) != 3 || closedCount != 0 {
-		t.Fatalf("expected Cmd+Shift+W not to close workspace tab or window, got tabs=%d closed=%d", len(app.tabs), closedCount)
+	if app.totalTabCount() != 3 || closedCount != 0 {
+		t.Fatalf("expected Cmd+Shift+W not to close workspace tab or window, got tabs=%d closed=%d", app.totalTabCount(), closedCount)
 	}
 
 	// Cmd+W closes active tab (3 -> 2 -> 1) without closing the window
 	tt.Key(ui.Cmd, ui.KeyW)
 	tt.Frame()
-	if len(app.tabs) != 2 || closedCount != 0 {
-		t.Fatalf("expected 2 tabs and window still open, got tabs=%d closed=%d", len(app.tabs), closedCount)
+	if app.totalTabCount() != 2 || closedCount != 0 {
+		t.Fatalf("expected 2 tabs and window still open, got tabs=%d closed=%d", app.totalTabCount(), closedCount)
 	}
 
 	tt.Key(ui.Cmd, ui.KeyW)
 	tt.Frame()
-	if len(app.tabs) != 1 || closedCount != 0 {
-		t.Fatalf("expected 1 tab and window still open, got tabs=%d closed=%d", len(app.tabs), closedCount)
+	if app.totalTabCount() != 1 || closedCount != 0 {
+		t.Fatalf("expected 1 tab and window still open, got tabs=%d closed=%d", app.totalTabCount(), closedCount)
 	}
 
 	// Cmd+W on the last remaining tab closes the window
 	tt.Key(ui.Cmd, ui.KeyW)
 	tt.Frame()
-	if len(app.tabs) != 1 || closedCount != 1 {
-		t.Fatalf("expected Cmd+W on last tab to close window once, got tabs=%d closed=%d", len(app.tabs), closedCount)
+	if app.totalTabCount() != 1 || closedCount != 1 {
+		t.Fatalf("expected Cmd+W on last tab to close window once, got tabs=%d closed=%d", app.totalTabCount(), closedCount)
 	}
 
 	// Same progression via macOS File menu handlers: OpenNewTab + CloseActiveTabOrWindow
 	app.OpenNewTab()
-	if len(app.tabs) != 2 {
-		t.Fatalf("expected 2 tabs after OpenNewTab, got %d", len(app.tabs))
+	if app.totalTabCount() != 2 {
+		t.Fatalf("expected 2 tabs after OpenNewTab, got %d", app.totalTabCount())
 	}
 	app.CloseActiveTabOrWindow()
-	if len(app.tabs) != 1 || closedCount != 1 {
-		t.Fatalf("expected CloseActiveTabOrWindow with 2 tabs to close only tab, got tabs=%d closed=%d", len(app.tabs), closedCount)
+	if app.totalTabCount() != 1 || closedCount != 1 {
+		t.Fatalf("expected CloseActiveTabOrWindow with 2 tabs to close only tab, got tabs=%d closed=%d", app.totalTabCount(), closedCount)
 	}
 	app.CloseActiveTabOrWindow()
 	if closedCount != 2 {

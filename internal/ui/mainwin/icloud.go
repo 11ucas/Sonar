@@ -391,20 +391,20 @@ func (a *App) evictOpenICloudTabsAndPreviews() {
 		paneID uint64
 		tabID  uint64
 	}
-	for _, tab := range a.tabs {
+	if a.previewRoot != nil {
+		var toClose []previewRef
+		a.previewRoot.walkTabs(func(pane *PreviewPane, pt *PreviewTab) {
+			if pane != nil && pt != nil && pt.HostID == provider.LocalHostID && a.isLocalMobileDocsPath(pt.Path) {
+				toClose = append(toClose, previewRef{paneID: pane.ID, tabID: pt.ID})
+			}
+		})
+		for _, ref := range toClose {
+			a.closePreviewTab(ref.paneID, ref.tabID)
+		}
+	}
+	for _, tab := range a.allTabs() {
 		if tab == nil {
 			continue
-		}
-		if tab.PreviewRoot != nil {
-			var toClose []previewRef
-			tab.PreviewRoot.walkTabs(func(pane *PreviewPane, pt *PreviewTab) {
-				if pane != nil && pt != nil && pt.HostID == provider.LocalHostID && a.isLocalMobileDocsPath(pt.Path) {
-					toClose = append(toClose, previewRef{paneID: pane.ID, tabID: pt.ID})
-				}
-			})
-			for _, ref := range toClose {
-				a.closePreviewTabIn(tab, ref.paneID, ref.tabID)
-			}
 		}
 		if tab.HostID == provider.LocalHostID && tab.CategoryID == "" && a.isLocalMobileDocsPath(tab.Dir) {
 			a.loadDirInternal(tab, provider.LocalHostID, home, "")
@@ -449,6 +449,18 @@ func (a *App) viewSidebarICloudSection(c *ui.Context, t *Tab) {
 		ui.Color{},
 	)
 	if a.icloudActive() {
+		icloudEnt := provider.Entry{
+			HostID: provider.LocalHostID,
+			Path:   rootDir,
+			Name:   a.icloudDriveLabel(),
+			IsDir:  true,
+		}
+		row.Drag(SidebarDragPayload{
+			Kind:   SidebarDragICloud,
+			HostID: provider.LocalHostID,
+			Path:   rootDir,
+			Name:   a.icloudDriveLabel(),
+		})
 		if _, over := ui.DragOver[DragPayload](row); over {
 			row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 		}
@@ -457,12 +469,14 @@ func (a *App) viewSidebarICloudSection(c *ui.Context, t *Tab) {
 		}
 		row.PopoverMenu(func(m *ui.Menu) {
 			if m.Item(a.t("menu.open_new_tab")).Chosen() {
-				a.openInNewTab(provider.Entry{
-					HostID: provider.LocalHostID,
-					Path:   rootDir,
-					Name:   a.icloudDriveLabel(),
-					IsDir:  true,
-				})
+				a.openInNewTab(icloudEnt)
+			}
+			canSplit := a.dirPaneCount() < maxDirPanes
+			if m.Item(a.t("menu.split_view_vertical")).Disabled(!canSplit).Chosen() {
+				a.splitDirWithEntry(a.activeDirPaneID, icloudEnt, SplitHorizontal)
+			}
+			if m.Item(a.t("menu.split_view_horizontal")).Disabled(!canSplit).Chosen() {
+				a.splitDirWithEntry(a.activeDirPaneID, icloudEnt, SplitVertical)
 			}
 			if m.Item(a.t("menu.open_terminal")).Chosen() {
 				a.openInTerminal(rootDir, true)
@@ -959,11 +973,8 @@ func (a *App) refreshPreviewForICloudPath(oldPath, newPath string) {
 			hasUpdated = true
 		}
 	}
-	for _, dirTab := range a.tabs {
-		if dirTab == nil || dirTab.PreviewRoot == nil {
-			continue
-		}
-		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+	if a.previewRoot != nil {
+		a.previewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
 			if pt.HostID != provider.LocalHostID {
 				return
 			}

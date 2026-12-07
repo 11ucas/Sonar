@@ -290,12 +290,13 @@ func TestGitRepoAutoTreeAndPreferenceRules(t *testing.T) {
 
 	// Per-tab independence: open second tab in plainDir -> List/Grid while tab 0 remains Tree.
 	nt := app.newWorkspaceTab(provider.LocalHostID, plainDir)
-	app.tabs = append(app.tabs, nt)
-	app.activeTab = 1
+	pane := app.activeDirPane()
+	pane.Tabs = append(pane.Tabs, nt)
+	pane.ActiveIdx = 1
 	app.loadTab(nt)
 	tt.Frame()
-	if app.tabs[0].ViewMode != ViewTree || app.tabs[1].ViewMode != ViewGrid {
-		t.Fatalf("expected per-tab view modes [Tree, Grid], got [%v, %v]", app.tabs[0].ViewMode, app.tabs[1].ViewMode)
+	if pane.Tabs[0].ViewMode != ViewTree || pane.Tabs[1].ViewMode != ViewGrid {
+		t.Fatalf("expected per-tab view modes [Tree, Grid], got [%v, %v]", pane.Tabs[0].ViewMode, pane.Tabs[1].ViewMode)
 	}
 
 	// Toggle General setting GitAutoTree off -> immediately switches open git tab off Tree Mode.
@@ -314,8 +315,8 @@ func TestGitRepoAutoTreeAndPreferenceRules(t *testing.T) {
 
 	app.SetGitAutoTree(false)
 	tt.Frame()
-	if app.tabs[0].ViewMode != ViewGrid {
-		t.Fatalf("expected disabling GitAutoTree to revert open git tab to preferred ViewGrid, got %v", app.tabs[0].ViewMode)
+	if pane.Tabs[0].ViewMode != ViewGrid {
+		t.Fatalf("expected disabling GitAutoTree to revert open git tab to preferred ViewGrid, got %v", pane.Tabs[0].ViewMode)
 	}
 	// Re-navigating into gitRepo with GitAutoTree disabled stays in preferredViewMode.
 	app.navigateTo(app.curTab(), provider.LocalHostID, gitRepo, "")

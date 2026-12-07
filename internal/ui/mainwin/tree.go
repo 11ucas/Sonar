@@ -280,7 +280,7 @@ func (a *App) SetGitAutoTree(enabled bool) {
 
 func (a *App) applyGitAutoTreeToOpenTabs(enabled bool) {
 	changed := false
-	for _, tab := range a.tabs {
+	for _, tab := range a.allTabs() {
 		if tab == nil || tab.CategoryID != "" || !tab.IsGitRepo {
 			continue
 		}
@@ -343,7 +343,7 @@ func (a *App) autoViewModeFor(t *Tab) ViewMode {
 
 func (a *App) applyImageAutoGridToOpenTabs(enabled bool) {
 	changed := false
-	for _, tab := range a.tabs {
+	for _, tab := range a.allTabs() {
 		if tab == nil || tab.CategoryID != "" || !tab.ImagePrimary {
 			continue
 		}
@@ -451,7 +451,7 @@ func (a *App) applyAutoViewMode(t *Tab) {
 	t.ViewMode = a.autoViewModeFor(t)
 }
 
-func (a *App) sortEntries(out []provider.Entry) {
+func (a *App) sortEntries(out []provider.Entry, sortField SortField, sortDesc bool) {
 	if len(out) <= 1 {
 		return
 	}
@@ -486,7 +486,7 @@ func (a *App) sortEntries(out []provider.Entry) {
 			return items[i].entry.IsDir
 		}
 		var less bool
-		switch a.sortField {
+		switch sortField {
 		case SortSize:
 			if items[i].entry.Size != items[j].entry.Size {
 				less = items[i].entry.Size < items[j].entry.Size
@@ -501,7 +501,7 @@ func (a *App) sortEntries(out []provider.Entry) {
 			if x.Equal(y) {
 				return compareName(items[i], items[j])
 			}
-			if a.sortDesc {
+			if sortDesc {
 				return x.After(y)
 			}
 			return x.Before(y)
@@ -514,7 +514,7 @@ func (a *App) sortEntries(out []provider.Entry) {
 		default:
 			less = compareName(items[i], items[j])
 		}
-		if a.sortDesc {
+		if sortDesc {
 			return !less
 		}
 		return less
@@ -589,7 +589,7 @@ func (a *App) buildExpandedTreeRows(t *Tab, rootClean string) []TreeRow {
 				items = append(items, e)
 			}
 		}
-		a.sortEntries(items)
+		a.sortEntries(items, t.SortField, t.SortDesc)
 
 		for _, e := range items {
 			cleanP := cleanPathForHost(t.HostID, e.Path)

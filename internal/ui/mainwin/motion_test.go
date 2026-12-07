@@ -621,19 +621,19 @@ func TestCollapsibleSplitDividerDragAndReset(t *testing.T) {
 		t.Fatalf("expected double-clicking sidebar divider to reset width to 224, got %v", app.sidebarWidth)
 	}
 
-	// 2. Drag preview divider left from x=(1200-400-0.5)=799.5 by -60px -> PreviewWidth increases to ~460.
-	prevDivX := 1200 - app.curTab().PreviewWidth - 0.5
+	// 2. Drag preview divider left from x=(1200-400-0.5)=799.5 by -60px -> previewWidth increases to ~460.
+	prevDivX := 1200 - app.previewWidth - 0.5
 	drag(prevDivX, 300, prevDivX-60, 300)
-	if app.curTab().PreviewWidth < 450 || app.curTab().PreviewWidth > 470 {
-		t.Fatalf("expected dragging preview divider -60px to widen PreviewWidth near 460, got %v", app.curTab().PreviewWidth)
+	if app.previewWidth < 450 || app.previewWidth > 470 {
+		t.Fatalf("expected dragging preview divider -60px to widen previewWidth near 460, got %v", app.previewWidth)
 	}
 	// Double-click preview divider resets to defaultPreviewWidth (400).
-	resetX := 1200 - app.curTab().PreviewWidth - 0.5
+	resetX := 1200 - app.previewWidth - 0.5
 	tt.ClickAt(resetX, 300)
 	tt.ClickAt(resetX, 300)
 	tt.Frame()
-	if app.curTab().PreviewWidth != defaultPreviewWidth {
-		t.Fatalf("expected double-clicking preview divider to reset PreviewWidth to %v, got %v", defaultPreviewWidth, app.curTab().PreviewWidth)
+	if app.previewWidth != defaultPreviewWidth {
+		t.Fatalf("expected double-clicking preview divider to reset previewWidth to %v, got %v", defaultPreviewWidth, app.previewWidth)
 	}
 }
 

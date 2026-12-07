@@ -6,7 +6,6 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/provider"
@@ -66,7 +65,13 @@ func (a *App) viewSidebar(c *ui.Context) {
 					favIdx := idx
 					favItem := fav
 					active := t.CategoryID == "" && samePathForHost(t.HostID, t.Dir, favItem.Path)
-					row := a.sidebarRow(c.Key("sidebar:fav:"+string(t.HostID)+":"+favItem.Path), favItem.Icon, favoriteIconColorForKind(p, favItem.Kind), a.favoriteDisplayLabelForHost(t.HostID, favItem), 0, false, active, ui.Color{})
+					row := a.sidebarRow(c.Key("sidebar:fav:"+string(t.HostID)+":"+favItem.Path), favItem.Icon, favoriteIconColorForKind(p, favItem.Kind), a.favoriteDisplayLabelForHost(t.HostID, favItem), 0, false, active, ui.Color{}).
+						Drag(SidebarDragPayload{
+							Kind:   SidebarDragFavorite,
+							HostID: t.HostID,
+							Path:   favItem.Path,
+							Name:   a.favoriteDisplayLabelForHost(t.HostID, favItem),
+						})
 					if _, over := ui.DragOver[DragPayload](row); over {
 						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 					}
@@ -526,7 +531,7 @@ func (a *App) viewCollapsedSidebarControls(c *ui.Context, wsPadLeft float32) {
 func (a *App) viewWorkspace(c *ui.Context) {
 	p := a.palette
 	t := a.curTab()
-	a.ensureTabPreviewTree(t)
+	a.ensurePreviewTree()
 
 	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
 		// Top Tab Bar + View Controls (42px tall, spans full width above File Pane + Preview Area)
@@ -542,111 +547,12 @@ func (a *App) viewWorkspace(c *ui.Context) {
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			a.viewCollapsedSidebarControls(c, wsPadLeft)
 			ui.Row(c.Key("ws:topbar-main")).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {
-				var hoveredDragTab *Tab
-				var pendingTabDrop func()
-				for i, tab := range a.tabs {
-					idx := i
-					curTabItem := tab
-					active := idx == a.activeTab
-					el := ui.Row(c.Key(fmt.Sprintf("ws-tab:%d", idx))).Height(28).PaddingX(10).Gap(6).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
-					targetBg := transparentOf(p.BgHover)
-					targetFg := p.TextSecondary
-					if active {
-						targetBg = p.BgActive
-						targetFg = p.TextPrimary
-					} else if el.Hovered() {
-						targetBg = p.BgHover
-						targetFg = p.TextPrimary
-					}
-					bg := el.AnimateColor("bg", targetBg, hoverColorAnim)
-					fg := el.AnimateColor("fg", targetFg, hoverColorAnim)
-					if bg.A > 0 {
-						el.Background(bg)
-					}
-					if curTabItem.CategoryID == "" && curTabItem.Dir != "" && !isS3Host(curTabItem.HostID) {
-						if payload, over := ui.DragOver[DragPayload](el); over {
-							if a.canMovePayloadToTab(payload, curTabItem) {
-								el.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-							}
-							if !active && payload.HostID == curTabItem.HostID && len(payload.Paths) > 0 {
-								hoveredDragTab = curTabItem
-							}
-						}
-						if payload, ok := ui.Drop[DragPayload](el); ok && a.canMovePayloadToTab(payload, curTabItem) {
-							dropPayload := payload
-							dstDir := curTabItem.Dir
-							pendingTabDrop = func() {
-								a.initiateSameHostMove(dropPayload.HostID, dropPayload.Paths, dstDir)
-							}
-						}
-					}
-					el.Children(func() {
-						tabIcon := theme.IconFolder
-						if curTabItem.CategoryID == "" && curTabItem.HostID == provider.LocalHostID && a.icloudActive() &&
-							cleanPathForHost(curTabItem.HostID, curTabItem.Dir) == cleanPathForHost(curTabItem.HostID, a.icloudRootDir()) {
-							tabIcon = theme.IconCloud
-						}
-						ui.Icon(c, tabIcon).Size(13, 13).TextColor(fg)
-						ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(12.5).TextColor(fg).SingleLine()
-						if len(a.tabs) > 1 {
-							closeBtn := ui.Box(c.Key("close")).Padding(2).Radius(4).Cursor(ui.CursorPointer)
-							targetCloseBg := transparentOf(p.BgHover)
-							targetCloseFg := p.TextMuted
-							if closeBtn.Hovered() {
-								targetCloseBg = p.BorderDefault
-								targetCloseFg = p.TextPrimary
-							}
-							closeBg := closeBtn.AnimateColor("bg", targetCloseBg, hoverColorAnim)
-							closeFg := closeBtn.AnimateColor("fg", targetCloseFg, hoverColorAnim)
-							if closeBg.A > 0 {
-								closeBtn.Background(closeBg)
-							}
-							closeBtn.Children(func() {
-								ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(closeFg)
-							})
-							if closeBtn.Clicked() {
-								a.closeWorkspaceTab(idx)
-							}
-						}
-					})
-					if el.Clicked() {
-						a.switchWorkspaceTab(idx)
-					}
-				}
-				if pendingTabDrop != nil {
-					a.dragHoverTab = nil
-					a.dragHoverSince = time.Time{}
-					pendingTabDrop()
-				} else if hoveredDragTab != nil {
-					now := c.Now()
-					if a.dragHoverTab != hoveredDragTab {
-						a.dragHoverTab = hoveredDragTab
-						a.dragHoverSince = now
-						c.After(tabDragHoverSwitchDelay)
-					} else {
-						elapsed := now.Sub(a.dragHoverSince)
-						if elapsed >= tabDragHoverSwitchDelay {
-							if targetIdx := a.indexOfTab(hoveredDragTab); targetIdx >= 0 && targetIdx != a.activeTab {
-								a.switchWorkspaceTab(targetIdx)
-							}
-							a.dragHoverTab = nil
-							a.dragHoverSince = time.Time{}
-						} else {
-							c.After(tabDragHoverSwitchDelay - elapsed)
-						}
-					}
-				} else if a.dragHoverTab != nil {
-					a.dragHoverTab = nil
-					a.dragHoverSince = time.Time{}
-				}
-				if a.iconBtn(c, theme.IconPlus, a.t("toolbar.new_tab")).Clicked() {
-					a.openNewTab()
-				}
-				ui.Box(c).Grow(1).FillHeight().DragWindow()
+				a.viewTopBarDirTabs(c)
+				ui.Box(c).Grow(1).MinWidth(48).FillHeight().DragWindow()
 
 				// List / Grid / Tree segmented icon toggle
 				curMode := a.curViewMode()
-				ui.Row(c).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
+				ui.Row(c).Shrink(0).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
 					if a.segIconBtn(c, "view-mode", "list", theme.IconList, a.t("toolbar.list_view"), curMode == ViewList).Clicked() {
 						a.markWindowInteracted()
 						a.SetViewMode(ViewList)
@@ -661,11 +567,11 @@ func (a *App) viewWorkspace(c *ui.Context) {
 					}
 				})
 
-				if a.pillToggle(c, a.t("toolbar.vim"), a.vimMode).Clicked() {
+				if a.pillToggle(c, a.t("toolbar.vim"), a.vimMode).Shrink(0).Clicked() {
 					a.vimMode = !a.vimMode
 					a.saveConfigAsync()
 				}
-				if a.iconBtn(c, theme.IconPreview, a.t("toolbar.toggle_preview")).Clicked() {
+				if a.iconBtn(c, theme.IconPreview, a.t("toolbar.toggle_preview")).Shrink(0).Clicked() {
 					a.markWindowInteracted()
 					a.setPreviewOpen(!a.showPreview)
 				}
@@ -675,19 +581,20 @@ func (a *App) viewWorkspace(c *ui.Context) {
 			})
 		})
 
-		// Active Directory Tab Body: File Pane + per-Tab Preview Area
+		// Workspace Body: Directory Split Tree + Shared Window-Level Preview Area
 		ui.Box(c).Grow(1).FillWidth().Children(func() {
+			a.ensurePreviewTree()
 			a.viewCollapsibleSplit(c, collapsibleSplitConfig{
 				key:         "split:preview",
 				open:        a.showPreview,
 				splitSecond: true,
-				size:        &t.PreviewWidth,
+				size:        &a.previewWidth,
 				overshoot:   &a.previewDragOvershoot,
 				sideMin:     240,
 				mainMin:     280,
 				resetSize:   defaultPreviewWidth,
 			},
-				func() { a.viewFilePane(c, t) },
+				func() { a.viewDirArea(c) },
 				func() { a.viewPreviewArea(c, t) },
 			)
 		})
@@ -707,31 +614,19 @@ func fileTreeScrollbarStyle() ui.ScrollbarStyle {
 	return ui.ScrollbarStyle{TrackWidth: 6, ThumbWidth: 6, Flush: true}
 }
 
-func (a *App) viewFilePane(c *ui.Context, t *Tab) {
+func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	p := a.palette
 
 	paneCol := ui.Column(c).Fill().Padding(10, 0, 0, filePaneEdgeInset).Gap(8)
-	if t.CategoryID == "" {
-		if _, over := ui.DragOver[DragPayload](paneCol); over {
-			paneCol.Border(1, p.AccentInfo)
-		}
-		if paneCol.FileDragOver() {
-			paneCol.Border(1, p.AccentInfo)
-		}
-		if payload, ok := ui.Drop[DragPayload](paneCol); ok {
-			a.handleDropToDir(payload, t.HostID, t.Dir)
-		}
-		if extFiles := paneCol.DroppedFiles(); len(extFiles) > 0 {
-			a.handleExternalOSDrop(t, extFiles)
-		}
-	}
 	paneCol.Children(func() {
 		// Back / Forward + Breadcrumb (click empty area, active segment, or ⌘L to edit path directly) + Quick Actions
 		ui.Row(c).FillWidth().Height(28).PaddingRight(filePaneEdgeInset).AlignItems(ui.Center).Gap(4).Children(func() {
 			if a.navArrowBtn(c, theme.IconBack, a.t("pane.back"), len(t.BackStack) > 0).Clicked() {
+				a.focusPaneForTab(t)
 				a.goBack(t)
 			}
 			if a.navArrowBtn(c, theme.IconForward, a.t("pane.forward"), len(t.ForwardStack) > 0).Clicked() {
+				a.focusPaneForTab(t)
 				a.goForward(t)
 			}
 
@@ -775,6 +670,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 					}
 					editStrip := ui.Box(c.Key("directory:edit-strip")).Grow(1).Height(26).Cursor(ui.CursorText).Tooltip(a.t("pane.click_edit_strip"))
 					if editStrip.Clicked() {
+						a.focusPaneForTab(t)
 						a.startPathEdit(t)
 					}
 				})
@@ -808,6 +704,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 					tip = a.t("pane.close_directory_search")
 				}
 				if a.directoryIconButton(c, "directory:search", theme.IconSearch, tip).Clicked() {
+					a.focusPaneForTab(t)
 					if t.SearchOpen {
 						a.closeDirectorySearch(t)
 					} else {
@@ -831,7 +728,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 				t.CategoryID == "" && (t.DirSkeleton || t.SearchOpen && t.DirLoading):
 				a.viewFolderSkeleton(c, t)
 			default:
-				a.viewDirectoryResults(c, t)
+				a.viewDirectoryResults(c, t, dragState)
 			}
 		})
 		if isS3Host(t.HostID) && t.CategoryID == "" {
@@ -840,7 +737,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 	})
 }
 
-func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
+func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	p := a.palette
 	mode := a.effectiveViewMode(t)
 	isEmpty := len(t.Filtered) == 0
@@ -859,14 +756,18 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 			ui.Text(c, a.t(label)).FontSize(13).TextColor(p.TextMuted)
 		})
 		emptyBox.PopoverMenu(func(m *ui.Menu) {
+			a.focusPaneForTab(t)
 			a.buildDirContextMenu(m, t)
 		}, a.contextMenuOptions())
+		if emptyBox.Clicked() {
+			a.focusPaneForTab(t)
+		}
 		return
 	}
 
 	if mode == ViewGrid {
 		ui.Column(c.Key("folder:grid-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
-			a.viewGridEntries(c, t)
+			a.viewGridEntries(c, t, dragState)
 		})
 		return
 	}
@@ -881,7 +782,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 		cols := a.fileListColumns(header, showAdded, tree, showTag)
 		header.Children(func() {
 			if a.sortHeaderBtn(c, t, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Shrink(1).MinWidth(0).Clicked() {
-				a.toggleSort(SortName)
+				a.toggleSortForTab(t, SortName)
 			}
 			if cols.Tag {
 				ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListTagColumnWidth).Shrink(0)
@@ -890,7 +791,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 		})
 
 		if tree {
-			a.viewTreeEntries(c, t, cols)
+			a.viewTreeEntries(c, t, cols, dragState)
 			return
 		}
 
@@ -931,13 +832,30 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 				row.Background(p.BgHover)
 			}
 			if ent.IsDir && !a.isLocalMacApp(ent) {
-				if _, over := ui.DragOver[DragPayload](row); over {
-					row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+				if payload, over := ui.DragOver[DragPayload](row); over {
+					a.observeFolderDragOver(c, dragState, payload)
+					if dragState == nil || !dragState.folderReady {
+						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+					}
 				}
 				if payload, ok := ui.Drop[DragPayload](row); ok {
-					dstHost, dstPath := ent.HostID, ent.Path
-					pendingAction = func() {
-						a.handleDropToDir(payload, dstHost, dstPath)
+					if dragState != nil {
+						if splitZone, splitOK := a.consumeFolderSplitDrop(dragState.pane.ID, payload); splitOK {
+							paneID := dragState.pane.ID
+							pendingAction = func() {
+								a.handleDropFolderToSplitPane(payload, paneID, splitZone)
+							}
+						} else {
+							dstHost, dstPath := ent.HostID, ent.Path
+							pendingAction = func() {
+								a.handleDropToDir(payload, dstHost, dstPath)
+							}
+						}
+					} else {
+						dstHost, dstPath := ent.HostID, ent.Path
+						pendingAction = func() {
+							a.handleDropToDir(payload, dstHost, dstPath)
+						}
 					}
 				}
 			}
@@ -988,7 +906,11 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 			}
 		}).Grow(1).FillWidth().Padding(0, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 		listEl.TrackScroll(&t.listScroll)
+		if listEl.Pressed() {
+			a.focusPaneForTab(t)
+		}
 		listEl.PopoverMenu(func(m *ui.Menu) {
+			a.focusPaneForTab(t)
 			a.buildDirContextMenu(m, t)
 		}, a.contextMenuOptions())
 		a.updateMarqueeSelection(c, t, listEl, &t.listScroll, itemRects, anyItemInteracted)
@@ -1001,7 +923,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 	})
 }
 
-func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns) {
+func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragState *dirPaneDragState) {
 	p := a.palette
 	rows := t.TreeRows
 	multiActive := len(t.SelectedSet) > 1
@@ -1060,13 +982,30 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns) {
 		}
 		isMacApp := a.isLocalMacApp(ent)
 		if ent.IsDir && !isMacApp {
-			if _, over := ui.DragOver[DragPayload](row); over {
-				row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+			if payload, over := ui.DragOver[DragPayload](row); over {
+				a.observeFolderDragOver(c, dragState, payload)
+				if dragState == nil || !dragState.folderReady {
+					row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+				}
 			}
 			if payload, ok := ui.Drop[DragPayload](row); ok {
-				dstHost, dstPath := ent.HostID, ent.Path
-				pendingAction = func() {
-					a.handleDropToDir(payload, dstHost, dstPath)
+				if dragState != nil {
+					if splitZone, splitOK := a.consumeFolderSplitDrop(dragState.pane.ID, payload); splitOK {
+						paneID := dragState.pane.ID
+						pendingAction = func() {
+							a.handleDropFolderToSplitPane(payload, paneID, splitZone)
+						}
+					} else {
+						dstHost, dstPath := ent.HostID, ent.Path
+						pendingAction = func() {
+							a.handleDropToDir(payload, dstHost, dstPath)
+						}
+					}
+				} else {
+					dstHost, dstPath := ent.HostID, ent.Path
+					pendingAction = func() {
+						a.handleDropToDir(payload, dstHost, dstPath)
+					}
 				}
 			}
 		}
@@ -1142,7 +1081,11 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns) {
 		}
 	}).Grow(1).FillWidth().Padding(0, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 	listEl.TrackScroll(&t.treeScroll)
+	if listEl.Pressed() {
+		a.focusPaneForTab(t)
+	}
 	listEl.PopoverMenu(func(m *ui.Menu) {
+		a.focusPaneForTab(t)
 		a.buildDirContextMenu(m, t)
 	}, a.contextMenuOptions())
 	a.updateMarqueeSelection(c, t, listEl, &t.treeScroll, itemRects, anyItemInteracted)
@@ -1151,7 +1094,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns) {
 	}
 }
 
-func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
+func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	p := a.palette
 	syncLoad := a.win == nil
 	items := t.Filtered
@@ -1198,13 +1141,30 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 		frameBorder := card.AnimateColor("frameBorder", targetFrameBorder, hoverColorAnim)
 		card.Background(cardBg).Border(1, cardBorder)
 		if ent.IsDir && !isMacApp {
-			if _, over := ui.DragOver[DragPayload](card); over {
-				card.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+			if payload, over := ui.DragOver[DragPayload](card); over {
+				a.observeFolderDragOver(c, dragState, payload)
+				if dragState == nil || !dragState.folderReady {
+					card.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+				}
 			}
 			if payload, ok := ui.Drop[DragPayload](card); ok {
-				dstHost, dstPath := ent.HostID, ent.Path
-				pendingAction = func() {
-					a.handleDropToDir(payload, dstHost, dstPath)
+				if dragState != nil {
+					if splitZone, splitOK := a.consumeFolderSplitDrop(dragState.pane.ID, payload); splitOK {
+						paneID := dragState.pane.ID
+						pendingAction = func() {
+							a.handleDropFolderToSplitPane(payload, paneID, splitZone)
+						}
+					} else {
+						dstHost, dstPath := ent.HostID, ent.Path
+						pendingAction = func() {
+							a.handleDropToDir(payload, dstHost, dstPath)
+						}
+					}
+				} else {
+					dstHost, dstPath := ent.HostID, ent.Path
+					pendingAction = func() {
+						a.handleDropToDir(payload, dstHost, dstPath)
+					}
 				}
 			}
 		}
@@ -1266,7 +1226,11 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 		}
 	}).Grow(1).FillWidth().Gap(10).Padding(6, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 	gridEl.TrackScroll(&t.gridScroll)
+	if gridEl.Pressed() {
+		a.focusPaneForTab(t)
+	}
 	gridEl.PopoverMenu(func(m *ui.Menu) {
+		a.focusPaneForTab(t)
 		a.buildDirContextMenu(m, t)
 	}, a.contextMenuOptions())
 	a.updateMarqueeSelection(c, t, gridEl, &t.gridScroll, itemRects, anyItemInteracted)
@@ -1280,13 +1244,13 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 
 func (a *App) viewFileListMetaHeaders(c *ui.Context, t *Tab, cols fileListColumns) {
 	if cols.Size && a.sortHeaderBtn(c, t, a.t("pane.col_size"), SortSize, ui.End).Width(fileListSizeColumnWidth).Shrink(0).Clicked() {
-		a.toggleSort(SortSize)
+		a.toggleSortForTab(t, SortSize)
 	}
 	if cols.Modified && a.sortHeaderBtn(c, t, a.t("pane.col_modified"), SortModified, ui.End).Width(fileListModifiedColumnWidth).Shrink(0).Clicked() {
-		a.toggleSort(SortModified)
+		a.toggleSortForTab(t, SortModified)
 	}
 	if cols.Added && a.sortHeaderBtn(c, t, a.t("pane.col_added"), SortAdded, ui.End).Width(fileListAddedColumnWidth).Shrink(0).Clicked() {
-		a.toggleSort(SortAdded)
+		a.toggleSortForTab(t, SortAdded)
 	}
 }
 
@@ -1315,7 +1279,7 @@ func (a *App) sortHeaderBtn(c *ui.Context, t *Tab, label string, field SortField
 	p := a.palette
 	txt := label
 	targetCol := p.TextMuted
-	sortField, sortDesc := a.folderSort(t.CategoryID != "")
+	sortField, sortDesc := a.folderSortForTab(t)
 	if sortField == field {
 		targetCol = p.TextSecondary
 		if sortDesc {

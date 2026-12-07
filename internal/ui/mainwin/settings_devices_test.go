@@ -377,9 +377,10 @@ func TestHostRemovalReturnsAllTabsAndWindowsToLocal(t *testing.T) {
 	t.Cleanup(func() { other.Close() })
 	other.homeDir = root
 	second := other.newWorkspaceTab(host.id, "/home/shared/projects")
-	other.tabs = append(other.tabs, second)
-	other.activeTab = 1
-	for _, tab := range other.tabs {
+	pane := other.activeDirPane()
+	pane.Tabs = append(pane.Tabs, second)
+	pane.ActiveIdx = 1
+	for _, tab := range other.allTabs() {
 		tab.BackStack = []string{"/home/shared/history"}
 		tab.ForwardStack = []string{"/home/shared/forward"}
 	}
@@ -395,7 +396,7 @@ func TestHostRemovalReturnsAllTabsAndWindowsToLocal(t *testing.T) {
 	}
 	otherTT.Frame()
 
-	for i, tab := range other.tabs {
+	for i, tab := range other.allTabs() {
 		if tab.HostID != provider.LocalHostID || tab.Dir != root {
 			t.Fatalf("expected tab %d to return to local %q, got %s:%s", i, root, tab.HostID, tab.Dir)
 		}

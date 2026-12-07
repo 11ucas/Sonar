@@ -180,7 +180,7 @@ func TestPreviewRecursiveSplitsMaxLimitReorderCollapseAndShortcuts(t *testing.T)
 	// Select a.go so preview has an active file tab.
 	app.handleRowClick(app.curTab(), 1, 0) // a.go
 	tt.Frame()
-	initialPreviewW := app.curTab().PreviewWidth
+	initialPreviewW := app.previewWidth
 
 	// Cmd+\ splits active preview tab right and auto-expands narrow preview width.
 	tt.Key(ui.Cmd, ui.KeyBackslash)
@@ -188,8 +188,8 @@ func TestPreviewRecursiveSplitsMaxLimitReorderCollapseAndShortcuts(t *testing.T)
 	if app.curPreviewRoot().leafCount() != 2 || !app.curPreviewRoot().hasAxis(SplitHorizontal) {
 		t.Fatalf("expected 2 horizontal split panes after Cmd+\\, got %d", app.curPreviewRoot().leafCount())
 	}
-	if app.curTab().PreviewWidth <= initialPreviewW {
-		t.Fatalf("expected previewWidth to auto-expand on first horizontal split: before=%v after=%v", initialPreviewW, app.curTab().PreviewWidth)
+	if app.previewWidth <= initialPreviewW {
+		t.Fatalf("expected previewWidth to auto-expand on first horizontal split: before=%v after=%v", initialPreviewW, app.previewWidth)
 	}
 
 	// Cmd+Shift+\ splits focused preview pane down -> 3 panes (nested horizontal + vertical).
@@ -361,7 +361,7 @@ func TestHeadlessPointerDragToPreviewEdgeSplits(t *testing.T) {
 	}
 }
 
-func TestPreviewIsolatedPerDirectoryTab(t *testing.T) {
+func TestPreviewSharedAcrossDirectoryTabs(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
 
@@ -376,47 +376,44 @@ func TestPreviewIsolatedPerDirectoryTab(t *testing.T) {
 	}, app.activePreviewPane().ID, DropZoneRight, -1)
 	tt.Frame()
 	if app.curPreviewRoot().leafCount() != 2 {
-		t.Fatalf("expected Tab 0 to have 2 preview panes, got %d", app.curPreviewRoot().leafCount())
+		t.Fatalf("expected 2 shared preview panes, got %d", app.curPreviewRoot().leafCount())
 	}
 
-	// Open Tab 1 via Cmd+T -> starts with its own fresh single preview pane
+	// Open Tab 1 via Cmd+T -> shared preview area keeps its 2 panes & pinned b.md
 	tt.Key(ui.Cmd, ui.KeyT)
 	tt.Frame()
-	if len(app.tabs) != 2 || app.activeTab != 1 {
+	pane := app.activeDirPane()
+	if len(pane.Tabs) != 2 || pane.ActiveIdx != 1 {
 		t.Fatalf("expected 2 directory tabs with Tab 1 active")
 	}
-	if app.curPreviewRoot().leafCount() != 1 {
-		t.Fatalf("expected new Tab 1 to start with 1 preview pane, got %d", app.curPreviewRoot().leafCount())
+	if app.curPreviewRoot().leafCount() != 2 {
+		t.Fatalf("expected shared preview area to retain 2 panes on new directory tab, got %d", app.curPreviewRoot().leafCount())
 	}
-	// Open c.txt in Tab 1 preview
+	// Selecting c.txt in Tab 1 updates the ephemeral preview tab in the active preview pane (keeping pinned b.md)
 	app.handleRowClick(app.curTab(), 3, 0) // c.txt
 	tt.Frame()
 	if act := app.activePreviewTab(); act == nil || act.Title() != "c.txt" {
-		t.Fatalf("expected Tab 1 active preview to be c.txt, got %+v", act)
+		t.Fatalf("expected shared preview to update to c.txt, got %+v", act)
+	}
+	if _, pinned := app.activePreviewPane().findTabByPath(provider.LocalHostID, filepath.Join(tmp, "b.md")); pinned == nil || !pinned.Pinned {
+		t.Fatalf("expected pinned b.md preview tab to stay intact")
 	}
 
-	// Switch back to Tab 0 -> Tab 0 still has its 2 preview panes with b.md active!
+	// Switch back to Tab 0 -> shared preview keeps its 2 panes and syncs to Tab 0's selection (a.go)
 	app.switchWorkspaceTab(0)
 	tt.Frame()
 	if app.curPreviewRoot().leafCount() != 2 {
-		t.Fatalf("expected Tab 0 to preserve its 2 preview panes, got %d", app.curPreviewRoot().leafCount())
+		t.Fatalf("expected shared preview to preserve 2 panes, got %d", app.curPreviewRoot().leafCount())
 	}
-	if act := app.activePreviewTab(); act == nil || act.Title() != "b.md" {
-		t.Fatalf("expected Tab 0 to preserve active preview b.md, got %+v", act)
-	}
-
-	// Switch back to Tab 1 -> still single pane showing c.txt!
-	app.switchWorkspaceTab(1)
-	tt.Frame()
-	if app.curPreviewRoot().leafCount() != 1 || app.activePreviewTab().Title() != "c.txt" {
-		t.Fatalf("expected Tab 1 to preserve single pane c.txt")
+	if act := app.activePreviewTab(); act == nil || act.Title() != "a.go" {
+		t.Fatalf("expected shared preview to sync to Tab 0 selection a.go, got %+v", act)
 	}
 
-	// Close Tab 1 -> cleanly returns to Tab 0 with its 2 preview panes intact
+	// Close Tab 1 -> cleanly keeps Tab 0 and shared 2 preview panes intact
 	app.closeWorkspaceTab(1)
 	tt.Frame()
-	if len(app.tabs) != 1 || app.curPreviewRoot().leafCount() != 2 {
-		t.Fatalf("expected closing Tab 1 to return to Tab 0 with 2 preview panes")
+	if app.totalTabCount() != 1 || app.curPreviewRoot().leafCount() != 2 {
+		t.Fatalf("expected closing Tab 1 to leave 1 dir tab and 2 shared preview panes")
 	}
 }
 
@@ -454,9 +451,10 @@ func TestRenderPreviewSplitSnapshots(t *testing.T) {
 	defer app.Close()
 	// Add a second directory tab so the full-width top tab bar showcases tab-scoped preview hierarchy
 	secondDirTab := app.newWorkspaceTab(provider.LocalHostID, filepath.Join(rootDir, "internal"))
-	app.tabs = append(app.tabs, secondDirTab)
+	pane := app.activeDirPane()
+	pane.Tabs = append(pane.Tabs, secondDirTab)
 	app.loadTab(secondDirTab)
-	app.activeTab = 0
+	pane.ActiveIdx = 0
 
 	app.SetChromePlatform("darwin")
 	tt := ui.NewTester(app.View, 1360, 840)

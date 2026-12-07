@@ -39,6 +39,18 @@ func (a *App) androidEntryMenu(m *ui.Menu, t *Tab, ent provider.Entry, selected 
 			a.openRenameDialog(t, ent)
 		}
 	}
+	if ent.IsDir && len(selected) <= 1 {
+		if m.Item(a.t("menu.open_new_tab")).Chosen() {
+			a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
+		}
+		canSplit := a.dirPaneCount() < maxDirPanes
+		if m.Item(a.t("menu.split_view_vertical")).Disabled(!canSplit).Chosen() {
+			a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)
+		}
+		if m.Item(a.t("menu.split_view_horizontal")).Disabled(!canSplit).Chosen() {
+			a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
+		}
+	}
 	if ent.IsDir {
 		a.androidDirectoryMenu(m, t, ent.Path)
 	}

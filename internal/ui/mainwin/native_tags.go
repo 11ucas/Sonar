@@ -165,7 +165,15 @@ func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
 		tag := summary
 		active := t.nativeTagView() && t.NativeTagKey == tag.Key
 		row := ui.Row(c.Key("sidebar:native-tag:" + string(t.HostID) + ":" + tag.Key)).
-			FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+			FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
+			Drag(SidebarDragPayload{
+				Kind:     SidebarDragNativeTag,
+				HostID:   t.HostID,
+				TagKey:   tag.Key,
+				TagName:  tag.Name,
+				TagColor: tag.Color,
+				TagMixed: tag.Mixed,
+			})
 		targetBg := transparentOf(p.BgHover)
 		targetText := p.TextSecondary
 		if active {
@@ -190,6 +198,18 @@ func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
 				a.statusNote = a.t("native_tags.same_host_only")
 			}
 		}
+		row.PopoverMenu(func(m *ui.Menu) {
+			if m.Item(a.t("menu.open_new_tab")).Chosen() {
+				a.openNativeTagInNewTab(a.activeDirPaneID, t.HostID, tag)
+			}
+			canSplit := a.dirPaneCount() < maxDirPanes
+			if m.Item(a.t("menu.split_view_vertical")).Disabled(!canSplit).Chosen() {
+				a.splitDirWithNativeTag(a.activeDirPaneID, t.HostID, tag, SplitHorizontal)
+			}
+			if m.Item(a.t("menu.split_view_horizontal")).Disabled(!canSplit).Chosen() {
+				a.splitDirWithNativeTag(a.activeDirPaneID, t.HostID, tag, SplitVertical)
+			}
+		}, a.contextMenuOptions())
 		row.Children(func() {
 			ui.Box(c).Size(9, 9).Radius(99).Background(finderTagColor(tag.Color, tag.Mixed, p))
 			ui.Text(c, "#"+tag.Name).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
@@ -543,7 +563,10 @@ func (a *App) updateVisibleNativeTags(hostID provider.HostID, paths []string) {
 		updates[path] = tags
 		return tags
 	}
-	if t := a.curTab(); t != nil && t.HostID == hostID {
+	for _, t := range a.visibleDirTabs() {
+		if t == nil || t.HostID != hostID {
+			continue
+		}
 		for i := range t.Entries {
 			ent := &t.Entries[i]
 			if _, ok := targets[ent.Path]; !ok {
@@ -564,11 +587,8 @@ func (a *App) updateVisibleNativeTags(hostID provider.HostID, paths []string) {
 		}
 		a.applyFilterAndSort(t)
 	}
-	for _, tab := range a.tabs {
-		if tab == nil || tab.PreviewRoot == nil {
-			continue
-		}
-		tab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+	if a.previewRoot != nil {
+		a.previewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
 			if pt.HostID != hostID {
 				return
 			}
