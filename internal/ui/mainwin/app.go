@@ -351,7 +351,9 @@ type App struct {
 	addHostS3HasCredentials bool
 	addHostErr              string
 	addHostBusy             bool
+	addHostPickingKey       bool
 	confirmHostRemovalFn    func(name string) bool
+	pickSSHKeyFn            func(defaultPath string) (string, error)
 
 	// Keyboard shortcuts cheat sheet modal
 	shortcutsOpen  bool

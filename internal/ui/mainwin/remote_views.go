@@ -3,6 +3,8 @@ package mainwin
 import (
 	"context"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -84,6 +87,7 @@ func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.Hos
 	a.addHostS3HasCredentials = false
 	a.addHostErr = ""
 	a.addHostBusy = false
+	a.addHostPickingKey = false
 	a.s3Config = s3prov.Config{Region: "us-east-1", ConditionalWrites: true}
 	a.s3Credentials = s3prov.Credentials{}
 	a.s3Preset = "aws"
@@ -94,6 +98,7 @@ func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.Hos
 func (a *App) closeHostModal() {
 	a.addHostOpen = false
 	a.addHostBusy = false
+	a.addHostPickingKey = false
 	a.addHostCode = ""
 	a.addHostSSHPass = ""
 	a.addHostSSHClearPass = false
@@ -576,12 +581,15 @@ type modalFieldSpec struct {
 	optional    bool
 	password    bool
 	tip         string
+	actionLabel string
+	actionIcon  *ui.SVG
+	onAction    func()
 }
 
 func (a *App) viewModalField(c *ui.Context, spec modalFieldSpec) {
 	p := a.palette
 	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		a.viewFieldLabelRow(c, spec.key, spec.label, spec.optional, spec.tip)
+		a.viewFieldLabelRow(c, spec.key, spec.label, spec.optional, spec.tip, spec.actionLabel, spec.actionIcon, spec.onAction)
 		field := ui.Row(c).FillWidth().Height(32).PaddingX(10).AlignItems(ui.Center).
 			Background(p.BgInput).Border(1, p.BorderDefault).Radius(7)
 		field.Children(func() {
@@ -605,15 +613,36 @@ func (a *App) viewModalFieldPair(c *ui.Context, left, right modalFieldSpec) {
 	})
 }
 
-func (a *App) viewFieldLabelRow(c *ui.Context, key, label string, optional bool, tip string) {
+func (a *App) viewFieldLabelRow(c *ui.Context, key, label string, optional bool, tip string, actionLabel string, actionIcon *ui.SVG, onAction func()) {
 	p := a.palette
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
+	ui.Row(c).FillWidth().MinHeight(18).AlignItems(ui.Center).Gap(5).Children(func() {
 		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(p.TextSecondary).SingleLine()
 		if optional {
 			ui.Text(c, a.t("remote.optional")).FontSize(10.5).TextColor(p.TextMuted).SingleLine()
 		}
 		if tip != "" {
 			a.viewInfoTip(c, "tip:"+key, label, tip)
+		}
+		if actionLabel != "" && onAction != nil {
+			ui.Spacer(c)
+			disabled := a.addHostBusy || a.addHostPickingKey
+			btn := ui.Row(c.Key("field-action:"+key)).Height(18).PaddingX(5).Radius(4).Gap(4).
+				AlignItems(ui.Center).Cursor(ui.CursorPointer).
+				Role(ui.RoleButton).Label(actionLabel).Disabled(disabled)
+			fg := p.TextSecondary
+			if btn.Hovered() && !disabled {
+				btn.Background(p.BgHover)
+				fg = p.TextPrimary
+			}
+			btn.Children(func() {
+				if actionIcon != nil {
+					ui.Icon(c, actionIcon).Size(11, 11).TextColor(fg)
+				}
+				ui.Text(c, actionLabel).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
+			})
+			if btn.Clicked() && !disabled {
+				onAction()
+			}
 		}
 	})
 }
@@ -683,7 +712,7 @@ func (a *App) viewDaemonFormFields(c *ui.Context) {
 	}
 	if a.addHostIsRelay && a.addHostMode == "edit" {
 		ui.Column(c).FillWidth().Gap(5).Children(func() {
-			a.viewFieldLabelRow(c, "connect-url-readonly", a.t("remote.connect_url"), false, a.t("remote.connect_edit_hint"))
+			a.viewFieldLabelRow(c, "connect-url-readonly", a.t("remote.connect_url"), false, a.t("remote.connect_edit_hint"), "", nil, nil)
 			ui.Row(c).FillWidth().Height(34).PaddingX(10).Gap(8).AlignItems(ui.Center).
 				Background(p.BgSidebar).Border(1, p.BorderSubtle).Radius(7).
 				Tooltip(a.addHostEndpoint).Children(func() {
@@ -747,6 +776,9 @@ func (a *App) viewSSHFormFields(c *ui.Context) {
 			placeholder: a.t("remote.private_key_ph"),
 			optional:    true,
 			tip:         a.t("remote.private_key_tip"),
+			actionLabel: a.t("remote.import_private_key"),
+			actionIcon:  theme.IconFolder,
+			onAction:    a.pickSSHPrivateKey,
 		},
 		modalFieldSpec{
 			key:         "ssh-pass",
@@ -776,6 +808,83 @@ func (a *App) viewSSHFormFields(c *ui.Context) {
 		optional:    true,
 		tip:         a.t("remote.root_path_tip"),
 	})
+}
+
+func (a *App) sshKeyPickerDefaultPath() string {
+	home := strings.TrimSpace(a.homeDir)
+	if home == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			home = h
+		}
+	}
+	if cur := strings.TrimSpace(a.addHostSSHKey); cur != "" {
+		if strings.HasPrefix(cur, "~/") && home != "" {
+			cur = filepath.Join(home, cur[2:])
+		}
+		if info, err := os.Stat(cur); err == nil {
+			if info.IsDir() {
+				return cur
+			}
+			return filepath.Dir(cur)
+		}
+		parent := filepath.Dir(cur)
+		if info, err := os.Stat(parent); err == nil && info.IsDir() {
+			return parent
+		}
+	}
+	if home != "" {
+		sshDir := filepath.Join(home, ".ssh")
+		if info, err := os.Stat(sshDir); err == nil && info.IsDir() {
+			return sshDir
+		}
+		return home
+	}
+	return ""
+}
+
+func (a *App) pickSSHPrivateKey() {
+	if a.addHostBusy || a.addHostPickingKey {
+		return
+	}
+	defaultPath := a.sshKeyPickerDefaultPath()
+	apply := func(selected string, err error) {
+		a.addHostPickingKey = false
+		if err != nil {
+			a.addHostErr = err.Error()
+			return
+		}
+		if selected != "" {
+			a.addHostSSHKey = selected
+			a.addHostErr = ""
+		}
+	}
+	if a.pickSSHKeyFn != nil {
+		a.addHostPickingKey = true
+		selected, err := a.pickSSHKeyFn(defaultPath)
+		apply(selected, err)
+		return
+	}
+	if a.win == nil {
+		return
+	}
+	win := a.win
+	title := a.t("remote.import_private_key_title")
+	a.addHostPickingKey = true
+	go func() {
+		names, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:          win,
+			Title:           title,
+			DefaultPath:     defaultPath,
+			ShowHiddenFiles: true,
+		})
+		selected := ""
+		if err == nil && len(names) > 0 {
+			selected = names[0]
+		}
+		win.Update(func() {
+			apply(selected, err)
+		})
+	}()
 }
 
 func (a *App) formFieldRow(c *ui.Context, label string, val *string, placeholder string) {

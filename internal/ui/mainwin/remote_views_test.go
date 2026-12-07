@@ -1,7 +1,10 @@
 package mainwin
 
 import (
+	"errors"
 	"image/color"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/11ucas/sonar/internal/i18n"
@@ -177,5 +180,62 @@ func TestAddDeviceModalRadioCardsOptionalityCheckboxesAndTooltips(t *testing.T) 
 	clickAccessRole(t, tt, ui.RoleButton, app.t("settings.close"))
 	if app.addHostOpen {
 		t.Fatalf("expected header close button to dismiss Add Device modal")
+	}
+}
+
+func TestAddDeviceModalImportSSHPrivateKey(t *testing.T) {
+	app, _, home := newSettingsDevicesTestApp(t)
+	app.homeDir = home
+	sshDir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	chosenKey := filepath.Join(sshDir, "prod_ed25519")
+	if err := os.WriteFile(chosenKey, []byte("dummy-key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	app.openAddHostModal()
+	app.addHostKind = "ssh"
+	tt := ui.NewTester(app.View, 1280, 860)
+	tt.Frame()
+
+	var gotDefault string
+	var pickResult string
+	var pickErr error
+	app.pickSSHKeyFn = func(defaultPath string) (string, error) {
+		gotDefault = defaultPath
+		return pickResult, pickErr
+	}
+
+	// Selecting a key file updates the private key path and resolves ~/.ssh as default dir.
+	pickResult = chosenKey
+	clickAccessRole(t, tt, ui.RoleButton, app.t("remote.import_private_key"))
+	if gotDefault != sshDir {
+		t.Fatalf("expected default picker dir %q, got %q", sshDir, gotDefault)
+	}
+	if app.addHostSSHKey != chosenKey {
+		t.Fatalf("expected addHostSSHKey=%q, got %q", chosenKey, app.addHostSSHKey)
+	}
+
+	// Canceling the dialog (empty result) keeps the existing key path intact.
+	pickResult = ""
+	clickAccessRole(t, tt, ui.RoleButton, app.t("remote.import_private_key"))
+	if app.addHostSSHKey != chosenKey || app.addHostErr != "" {
+		t.Fatalf("expected cancel to keep key=%q and no error, got key=%q err=%q", chosenKey, app.addHostSSHKey, app.addHostErr)
+	}
+
+	// Dialog errors surface cleanly in the modal error banner.
+	pickErr = errors.New("dialog unavailable")
+	clickAccessRole(t, tt, ui.RoleButton, app.t("remote.import_private_key"))
+	if app.addHostErr != "dialog unavailable" || !tt.HasText("dialog unavailable") {
+		t.Fatalf("expected picker error to surface, got %q", app.addHostErr)
+	}
+
+	// Chinese copy shows 导入私钥 button.
+	app.SetLanguage(i18n.LangZH)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, "导入私钥"); !ok {
+		t.Fatalf("expected Chinese 导入私钥 button")
 	}
 }
