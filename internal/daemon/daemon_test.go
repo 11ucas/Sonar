@@ -16,6 +16,7 @@ import (
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/remote"
+	"github.com/11ucas/sonar/internal/search"
 )
 
 type daemonNativeTagProvider struct {
@@ -159,20 +160,6 @@ func TestDaemonMTLSPairingRemoteFSFederatedSearchAndOfflineSnapshot(t *testing.T
 	if err != nil || !ok || len(indexed.NativeTags) != 2 || indexed.NativeTags[0] != wantTags[0] {
 		t.Fatalf("daemon tag index = %+v ok=%v err=%v", indexed.NativeTags, ok, err)
 	}
-	snapshot, err := dp.FetchSnapshot(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sawSnapshotTag := false
-	for _, rec := range snapshot {
-		if rec.Path == reportPath {
-			sawSnapshotTag = len(rec.NativeTags) == 2 && rec.NativeTags[0] == wantTags[0]
-		}
-	}
-	if !sawSnapshotTag {
-		t.Fatalf("snapshot did not preserve native tags: %+v", snapshot)
-	}
-
 	// 6. Verify full remote FS operations (ListDir, Stat, Range OpenRead, WriteFile + Conflict, Mkdir, Rename)
 	entries, err := dp.ListDir(ctx, remoteData)
 	if err != nil || len(entries) != 1 || entries[0].Name != "reports" {
@@ -203,25 +190,15 @@ func TestDaemonMTLSPairingRemoteFSFederatedSearchAndOfflineSnapshot(t *testing.T
 		t.Fatalf("unexpected cross-host copied content: %q err=%v", string(pulled), err)
 	}
 
-	// 7. Federated @all search returns BOTH local & live remote daemon hits!
-	allHits := clientEng.Search.Search(ctx, "@all budget", 20)
-	var sawLocal, sawRemote bool
-	for _, h := range allHits {
-		if h.HostID == provider.LocalHostID && strings.Contains(h.Name, "budget") {
-			sawLocal = true
-		}
-		if h.HostID == dp.HostID() && h.Name == "q4_budget.md" {
-			sawRemote = true
-		}
-	}
-	if !sawLocal || !sawRemote {
-		t.Fatalf("expected federated @all search to include both local & remote hits, got %+v", allHits)
+	// Existing peers can search a directory through their file operations.
+	result := clientEng.Search.Query(ctx, search.Request{HostID: dp.HostID(), Directory: remoteData, Query: "?$12,400"}, nil)
+	if result.Status != search.Complete || len(result.Hits) != 1 || result.Hits[0].Path != reportPath {
+		t.Fatalf("remote live directory search: %+v", result)
 	}
 
-	// 8. Shutdown daemon and verify Offline Metadata Snapshot fallback still finds remote files!
 	_ = srv.Close()
-	offlineHits := clientEng.Search.Search(ctx, "@"+string(dp.HostID())+" q4_budget", 10)
-	if len(offlineHits) == 0 || offlineHits[0].Name != "q4_budget.md" {
-		t.Fatalf("expected offline metadata snapshot to return q4_budget.md when daemon is offline, got %+v", offlineHits)
+	result = clientEng.Search.Query(ctx, search.Request{Query: "@" + string(dp.HostID()) + " q4_budget"}, nil)
+	if len(result.Hits) != 0 {
+		t.Fatalf("retired offline search returned %+v", result)
 	}
 }

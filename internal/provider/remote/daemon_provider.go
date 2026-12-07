@@ -2,7 +2,6 @@ package remote
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -21,7 +20,7 @@ import (
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/provider"
-	"github.com/11ucas/sonar/internal/store"
+	"github.com/11ucas/sonar/internal/search"
 )
 
 // DaemonConfig stores persisted connection parameters for a paired Sonar daemon.
@@ -108,7 +107,7 @@ func PairWithDaemon(ctx context.Context, endpoint, pairingCode, clientName strin
 }
 
 // DaemonProvider connects to a paired remote Sonar daemon over mTLS with pinned certificate verification.
-// Implements both provider.FileProvider and provider.SearchProvider.
+// Implements file access and negotiated system search.
 type DaemonProvider struct {
 	cfg     DaemonConfig
 	client  *http.Client
@@ -409,52 +408,15 @@ func (p *DaemonProvider) DeletePermanent(ctx context.Context, path string) error
 	return p.postJSON(ctx, "/v1/fs/delete", map[string]string{"path": path}, nil)
 }
 
-// RemoteSearch executes a live federated search query on the remote daemon.
-func (p *DaemonProvider) RemoteSearch(ctx context.Context, query string, limit int) ([]provider.RemoteSearchHit, error) {
-	var hits []provider.RemoteSearchHit
-	endpoint := fmt.Sprintf("/v1/search?q=%s&limit=%d", url.QueryEscape(query), limit)
-	if err := p.getJSON(ctx, endpoint, &hits); err != nil {
-		return nil, err
+// RemoteSystemSearch queries the remote device's system file index.
+func (p *DaemonProvider) RemoteSystemSearch(ctx context.Context, query string, limit int) (search.Result, error) {
+	var result search.Result
+	if !p.Capabilities().SystemSearch {
+		return result, provider.ErrUnsupported
 	}
-	for i := range hits {
-		hits[i].HostID = p.HostID()
-	}
-	return hits, nil
-}
-
-// FetchSnapshot downloads the gzipped metadata snapshot from the remote daemon for offline caching.
-func (p *DaemonProvider) FetchSnapshot(ctx context.Context) ([]store.FileRecord, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL()+"/v1/snapshot", nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept-Encoding", "gzip")
-	resp, err := p.client.Do(req)
-	if err != nil {
-		p.online.Store(false)
-		return nil, err
-	}
-	defer resp.Body.Close()
-	p.online.Store(true)
-	if resp.StatusCode >= 400 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, fmt.Errorf("snapshot (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
-	}
-
-	var rd io.Reader = resp.Body
-	if strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
-		gr, err := gzip.NewReader(resp.Body)
-		if err != nil {
-			return nil, err
-		}
-		defer gr.Close()
-		rd = gr
-	}
-	var recs []store.FileRecord
-	if err := json.NewDecoder(rd).Decode(&recs); err != nil {
-		return nil, err
-	}
-	return recs, nil
+	endpoint := fmt.Sprintf("/v1/system-search?q=%s&limit=%d", url.QueryEscape(query), limit)
+	err := p.getJSON(ctx, endpoint, &result)
+	return result, err
 }
 
 func (p *DaemonProvider) getJSON(ctx context.Context, pathAndQuery string, dst any) error {
@@ -464,7 +426,9 @@ func (p *DaemonProvider) getJSON(ctx context.Context, pathAndQuery string, dst a
 	}
 	resp, err := p.client.Do(req)
 	if err != nil {
-		p.online.Store(false)
+		if ctx.Err() == nil {
+			p.online.Store(false)
+		}
 		return err
 	}
 	defer resp.Body.Close()

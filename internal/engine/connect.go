@@ -302,11 +302,11 @@ func (e *Engine) revokeRelayPeers(ctx context.Context, peers []daemon.PeerRecord
 
 // AddConnectHost pairs with a relay host using a one-time Sonar Connect URL.
 func (e *Engine) AddConnectHost(ctx context.Context, inviteURL string) (*remote.DaemonProvider, error) {
-	return e.AddConnectHostNamed(ctx, inviteURL, "", true)
+	return e.AddConnectHostNamed(ctx, inviteURL, "")
 }
 
-// AddConnectHostNamed customizes the pairing display name and optional initial snapshot.
-func (e *Engine) AddConnectHostNamed(ctx context.Context, inviteURL, localName string, snapshot bool) (*remote.DaemonProvider, error) {
+// AddConnectHostNamed customizes the pairing display name.
+func (e *Engine) AddConnectHostNamed(ctx context.Context, inviteURL, localName string) (*remote.DaemonProvider, error) {
 	if localName == "" {
 		localName, _ = os.Hostname()
 	}
@@ -375,9 +375,6 @@ func (e *Engine) AddConnectHostNamed(ctx context.Context, inviteURL, localName s
 	dp.SetOnline(pingErr == nil)
 	e.Registry.Register(dp)
 	e.notifyHostChange(HostChangeAdded, dp.HostID())
-	if snapshot && !dp.Capabilities().AndroidShare {
-		_, _ = e.SyncHostSnapshot(ctx, dp.HostID())
-	}
 	return dp, nil
 }
 

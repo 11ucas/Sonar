@@ -16,6 +16,7 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/search"
 )
 
 // Client is the top-level mobile handle exported to Kotlin / Java via `gomobile bind`.
@@ -114,7 +115,7 @@ func (c *Client) ListDirJSON(hostID, dirPath string) (string, error) {
 func (c *Client) SearchJSON(query string, limit int) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	hits := c.eng.Search.Search(ctx, query, limit)
+	hits := c.eng.Search.Query(ctx, search.Request{Query: query, Limit: limit}, nil).Hits
 	data, err := json.Marshal(hits)
 	return string(data), err
 }
@@ -135,9 +136,7 @@ func (c *Client) ReadFileSlice(hostID, filePath string, offset, length int64) ([
 	return io.ReadAll(rc)
 }
 
-// SyncSnapshot pulls an offline metadata snapshot for a paired remote host and returns the entry count.
+// SyncSnapshot is kept for compatibility with existing mobile bindings.
 func (c *Client) SyncSnapshot(hostID string) (int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	return c.eng.SyncHostSnapshot(ctx, provider.HostID(hostID))
+	return 0, provider.ErrUnsupported
 }

@@ -17,7 +17,7 @@ func (c *Client) PairConnect(invite, deviceName string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	p, err := c.eng.AddConnectHostNamed(ctx, invite, deviceName, false)
+	p, err := c.eng.AddConnectHostNamed(ctx, invite, deviceName)
 	if err != nil {
 		return "", err
 	}

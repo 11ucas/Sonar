@@ -407,16 +407,6 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 					}
 
 					if host.ID != provider.LocalHostID {
-						if host.Kind == "daemon" {
-							syncBtn := ui.Box(c).Padding(3).Radius(4).Cursor(ui.CursorPointer).
-								Tooltip(a.t("device.sync_snapshot")).Role(ui.RoleButton).Label(a.t("device.sync_snapshot")).Children(func() {
-								ui.Icon(c, theme.IconRefresh).Size(12, 12).TextColor(p.TextMuted)
-							})
-							if syncBtn.Clicked() {
-								a.deviceMenuOpen = false
-								a.syncRemoteSnapshotAsync(host.ID, a.hostDisplayName(host))
-							}
-						}
 						rmBtn := ui.Box(c).Padding(3).Radius(4).Cursor(ui.CursorPointer).
 							Tooltip(a.t("device.remove_host")).Role(ui.RoleButton).Label(a.t("device.remove_host")).Children(func() {
 							ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(p.TextMuted)
@@ -1409,12 +1399,6 @@ func (a *App) kvRow(c *ui.Context, k, v string) {
 func (a *App) viewStatusBar(c *ui.Context) {
 	p := a.palette
 	t := a.curTab()
-	st := a.eng.Indexer.Status()
-
-	idxTxt := a.tf("status.index_ready", st.Indexed)
-	if st.Indexing {
-		idxTxt = a.t("status.indexing")
-	}
 	vimTxt := a.t("status.vim_off")
 	if a.vimMode {
 		vimTxt = a.t("status.vim_on")
@@ -1452,9 +1436,6 @@ func (a *App) viewStatusBar(c *ui.Context) {
 			ui.Text(c, a.tf("status.selected", len(selEnts), formatSize(totalSz))).FontSize(11).FontWeight(500).TextColor(p.TextPrimary)
 		} else if len(selEnts) == 1 && !selEnts[0].IsDir {
 			ui.Text(c, "· "+formatSize(selEnts[0].Size)).FontSize(11).TextColor(p.TextMuted)
-		}
-		if !isS3Host(t.HostID) {
-			ui.Text(c, "· "+idxTxt).FontSize(11).TextColor(p.TextMuted)
 		}
 		a.viewS3Task(c)
 		if a.clipboard != nil && len(a.clipboard.Paths) > 0 {

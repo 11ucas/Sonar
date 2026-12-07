@@ -15,6 +15,7 @@ import (
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/search"
 	"github.com/zalando/go-keyring"
 )
 
@@ -108,12 +109,9 @@ func TestConnectHostClientRelayEndToEnd(t *testing.T) {
 		t.Fatalf("relay write = %q err=%v", written, err)
 	}
 
-	hits, err := dp.RemoteSearch(ctx, "q4 budget", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(hits) == 0 || hits[0].Name != "q4_budget.md" {
-		t.Fatalf("unexpected relay search hits: %+v", hits)
+	found := clientEng.Search.Query(ctx, search.Request{HostID: dp.HostID(), Directory: hostRoot, Query: "q4 budget"}, nil)
+	if found.Status != search.Complete || len(found.Hits) != 1 || found.Hits[0].Name != "q4_budget.md" {
+		t.Fatalf("relay directory search: %+v", found)
 	}
 
 	localCopy := filepath.Join(t.TempDir(), "pulled-q4-budget.md")
@@ -123,8 +121,8 @@ func TestConnectHostClientRelayEndToEnd(t *testing.T) {
 	if pulled, err := os.ReadFile(localCopy); err != nil || string(pulled) != string(doc) {
 		t.Fatalf("cross-host copy = %q err=%v", pulled, err)
 	}
-	if count := clientEng.Store.TotalFiles(ctx, string(dp.HostID())); count == 0 {
-		t.Fatal("expected an initial offline snapshot")
+	if count := clientEng.Store.TotalFiles(ctx, string(dp.HostID())); count != 0 {
+		t.Fatal("pairing downloaded a retired path snapshot")
 	}
 
 	peerRecords := hostEng.ListConnectPeers()
@@ -140,9 +138,9 @@ func TestConnectHostClientRelayEndToEnd(t *testing.T) {
 	if _, err := dp.ListDir(ctx, hostRoot); err == nil {
 		t.Fatal("expected relay host to be offline")
 	}
-	offlineHits := clientEng.Search.Search(ctx, "@"+string(dp.HostID())+" q4_budget", 10)
-	if len(offlineHits) == 0 || offlineHits[0].Name != "q4_budget.md" {
-		t.Fatalf("expected offline snapshot search hit, got %+v", offlineHits)
+	offline := clientEng.Search.Query(ctx, search.Request{Query: "@" + string(dp.HostID()) + " q4_budget"}, nil)
+	if len(offline.Hits) != 0 {
+		t.Fatalf("unexpected offline hits: %+v", offline)
 	}
 
 	beforeControl := relay.controlCount(hostStatus.RoomID)

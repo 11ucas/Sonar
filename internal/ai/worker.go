@@ -307,15 +307,6 @@ func (s *Service) classifyOne(ctx context.Context, cfg config.AIConfig, cats []s
 		Tags:       res.Tags,
 	}, false)
 
-	// Enrich FTS5 with the new AI summary & tags for instant `?` search.
-	if res.Summary != "" || len(res.Tags) > 0 {
-		combined := res.Summary
-		if excerpt != "" {
-			combined = res.Summary + "\n" + excerpt
-		}
-		_ = s.store.UpsertContentFTS(ctx, hostID, fullPath, name, combined, strings.Join(res.Tags, " "))
-	}
-
 	return "done", ""
 }
 

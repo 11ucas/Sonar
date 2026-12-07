@@ -73,7 +73,7 @@ func (e *Engine) NativeTagsSupported(hostID provider.HostID) bool {
 // Finder-style Tags sidebar. SSH-only Macs support direct read/write but have no index.
 func (e *Engine) NativeTagIndexSupported(hostID provider.HostID) bool {
 	p, ok := e.Registry.Get(hostID)
-	return ok && p.Capabilities().Indexed && p.Capabilities().NativeTags && e.NativeTagsSupported(hostID)
+	return ok && (p.Kind() == "local" || p.Kind() == "daemon") && p.Capabilities().NativeTags && e.NativeTagsSupported(hostID)
 }
 
 // RefreshHostCapabilities negotiates optional daemon features such as native tags,
@@ -314,15 +314,17 @@ func (e *Engine) restoreNativeTagSnapshots(ctx context.Context, tp provider.Nati
 }
 
 func (e *Engine) syncNativeTagIndex(ctx context.Context, snap NativeTagSnapshot) error {
-	ok, err := e.Store.ReplaceNativeTagsByPath(ctx, string(snap.HostID), snap.Path, snap.Tags)
-	if err != nil || !ok {
+	p, ok := e.Registry.Get(snap.HostID)
+	if !ok {
+		return provider.ErrNativeTagsUnsupported
+	}
+	entry, err := p.Stat(ctx, snap.Path)
+	if err != nil {
 		return err
 	}
-	rec, found, getErr := e.Store.GetFileByPath(ctx, string(snap.HostID), snap.Path)
-	if getErr == nil && found {
-		e.Search.ApplyDelta(string(snap.HostID), []store.FileRecord{rec}, nil)
-	}
-	return getErr
+	entry.NativeTags, entry.NativeTagsKnown = snap.Tags, true
+	_, err = e.SyncNativeTagsForEntries(ctx, snap.HostID, []provider.Entry{entry})
+	return err
 }
 
 // SyncNativeTagsForEntries refreshes the cached tag index from directory results.
@@ -335,6 +337,9 @@ func (e *Engine) SyncNativeTagsForEntries(ctx context.Context, hostID provider.H
 		records = append(records, store.FileRecord{
 			HostID:          string(hostID),
 			Path:            entry.Path,
+			Name:            entry.Name,
+			IsDir:           entry.IsDir,
+			Size:            entry.Size,
 			NativeTags:      entry.NativeTags,
 			NativeTagsKnown: true,
 		})
@@ -342,9 +347,6 @@ func (e *Engine) SyncNativeTagsForEntries(ctx context.Context, hostID provider.H
 	synced, err := e.Store.SyncNativeTags(ctx, string(hostID), records)
 	if err != nil {
 		return 0, err
-	}
-	if len(synced) > 0 {
-		e.Search.ApplyDelta(string(hostID), synced, nil)
 	}
 	return len(synced), nil
 }

@@ -151,7 +151,7 @@ func TestNativeTagSidebarColumnAndCollectionPage(t *testing.T) {
 	if len(app.nativeTags) != 1 || app.nativeTags[0].Name != "Work" || app.nativeTags[0].Count != 2 {
 		t.Fatalf("unexpected sidebar tags: %+v", app.nativeTags)
 	}
-	if !tt.HasText("Tags") || !tt.HasText("#Work") {
+	if !tt.HasText("Known tags") || !tt.HasText("#Work") {
 		t.Fatalf("expected Tags sidebar section and tag row to render")
 	}
 
@@ -203,6 +203,8 @@ func TestQuickJumpUsesNativeTagDisplayRules(t *testing.T) {
 	app.quickOpen = true
 	app.quickQuery = "doc"
 	app.quickResultsQ = "doc"
+	app.quickPendingQ = "doc"
+	app.quickResultsValid = true
 	app.quickHits = []search.Hit{
 		{
 			HostID: provider.LocalHostID,

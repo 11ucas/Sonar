@@ -122,6 +122,7 @@ type Hit struct {
 	Tags         []string
 	NativeTags   []provider.NativeTag
 	Snippet      string
+	Line         int
 	Score        float64
 	MatchIndices []int // rune offsets matched inside DisplayPath
 }
@@ -197,6 +198,8 @@ func computeBaseScore(frecNorm float64, isDir bool, depth int) float64 {
 // Engine executes fast in-memory fuzzy path searches, FTS5 content lookups, and federated remote queries.
 type Engine struct {
 	store            *store.Store
+	system           systemIndex
+	searchRoots      []string
 	reg              *provider.Registry
 	homeDir          string
 	icloudMobileDocs string
@@ -286,6 +289,13 @@ func (e *Engine) buildMemEntry(r store.FileRecord, frecRaw float64) memEntry {
 	if disp == r.Path && e.homeDir != "" && strings.HasPrefix(disp, e.homeDir) {
 		disp = "~" + disp[len(e.homeDir):]
 	}
+	if e.reg != nil {
+		if fs, ok := e.reg.Get(provider.HostID(r.HostID)); ok {
+			if formatter, ok := fs.(interface{ DisplayPath(string) string }); ok {
+				disp = formatter.DisplayPath(r.Path)
+			}
+		}
+	}
 	isCloudStub := r.HostID == string(provider.LocalHostID) && icloud.IsPlaceholderName(filepath.Base(r.Path))
 	catID := r.CategoryID
 	tags := r.Tags
@@ -297,7 +307,7 @@ func (e *Engine) buildMemEntry(r store.FileRecord, frecRaw float64) memEntry {
 			}
 		}
 	}
-	depth := strings.Count(disp, "/")
+	depth := strings.Count(disp, "/") + strings.Count(disp, "\\")
 	frecNorm := computeFrecNorm(frecRaw)
 	ascii := isASCIIString(disp)
 	return memEntry{
@@ -312,7 +322,7 @@ func (e *Engine) buildMemEntry(r store.FileRecord, frecRaw float64) memEntry {
 		isASCII:     ascii,
 		size:        r.Size,
 		depth:       depth,
-		lastSlash:   strings.LastIndexByte(disp, '/'),
+		lastSlash:   strings.LastIndexAny(disp, "/\\"),
 		categoryID:  strings.ToLower(catID),
 		tags:        tags,
 		tagsLower:   strings.ToLower(strings.Join(tags, " ")),
@@ -1006,7 +1016,7 @@ func appendASCIIIndices(dst []int, lowerTarget, lowerPattern string) []int {
 }
 
 func isBoundaryASCII(prev, cur byte) bool {
-	if prev == '/' || prev == '-' || prev == '_' || prev == '.' || prev == ' ' {
+	if prev == '/' || prev == '\\' || prev == '-' || prev == '_' || prev == '.' || prev == ' ' {
 		return true
 	}
 	return prev >= 'a' && prev <= 'z' && cur >= 'A' && cur <= 'Z'
@@ -1041,7 +1051,7 @@ func fuzzyMatchPathRunes(lowerTarget, origTarget string, pRunes []rune, needIndi
 	prevPos := -2
 	lastSlash := -1
 	for i := len(tRunes) - 1; i >= 0; i-- {
-		if tRunes[i] == '/' {
+		if tRunes[i] == '/' || tRunes[i] == '\\' {
 			lastSlash = i
 			break
 		}
@@ -1092,7 +1102,7 @@ func isBoundary(runes []rune, pos int) bool {
 	}
 	prev := runes[pos-1]
 	cur := runes[pos]
-	if prev == '/' || prev == '-' || prev == '_' || prev == '.' || prev == ' ' {
+	if prev == '/' || prev == '\\' || prev == '-' || prev == '_' || prev == '.' || prev == ' ' {
 		return true
 	}
 	if unicode.IsLower(prev) && unicode.IsUpper(cur) {

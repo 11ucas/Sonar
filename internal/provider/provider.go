@@ -26,6 +26,7 @@ type Capabilities struct {
 	Readable      bool `json:"readable"`
 	Writable      bool `json:"writable"`
 	Indexed       bool `json:"indexed"`
+	SystemSearch  bool `json:"systemSearch,omitempty"`
 	AISearch      bool `json:"aiSearch"`
 	Watchable     bool `json:"watchable"`
 	NativeTags    bool `json:"nativeTags,omitempty"`

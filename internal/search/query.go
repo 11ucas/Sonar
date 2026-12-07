@@ -1,0 +1,406 @@
+package search
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/store"
+)
+
+type Status string
+
+const (
+	Complete    Status = "complete"
+	Partial     Status = "partial"
+	Canceled    Status = "canceled"
+	Unavailable Status = "unavailable"
+)
+
+type Request struct {
+	HostID provider.HostID
+	// Directory selects an explicit, recursive live scan through the file provider.
+	Directory string
+	Query     string
+	Limit     int
+}
+
+type Result struct {
+	Hits   []Hit  `json:"hits"`
+	Status Status `json:"status"`
+}
+
+// systemIndex only returns paths. The search engine validates their scope and
+// obtains current file metadata before a path can be returned to any caller.
+type systemIndex interface {
+	paths(context.Context, []string, ParsedQuery, int) ([]string, error)
+}
+
+type remoteSystemIndex interface {
+	RemoteSystemSearch(context.Context, string, int) (Result, error)
+}
+
+func (e *Engine) ConfigureSystemSearch(roots []string) {
+	e.system = platformSystemIndex()
+	e.searchRoots = nil
+	for _, root := range roots {
+		if strings.TrimSpace(root) == "" {
+			continue
+		}
+		if absolute, err := filepath.Abs(root); err == nil && !slices.Contains(e.searchRoots, absolute) {
+			e.searchRoots = append(e.searchRoots, absolute)
+		}
+	}
+}
+
+func (e *Engine) HasSystemSearch() bool {
+	return e.system != nil && len(e.searchRoots) != 0
+}
+
+// Query runs a search and optionally emits result batches. Live scans emit each
+// discovery as it arrives, while the final result contains the ranked top hits.
+func (e *Engine) Query(ctx context.Context, req Request, emit func([]Hit)) Result {
+	req.Limit = searchLimit(req.Limit)
+	if req.HostID == "" {
+		req.HostID = provider.LocalHostID
+	}
+	pq := ParseQuery(req.Query)
+	if ctx.Err() != nil {
+		return Result{Status: Canceled}
+	}
+	if len(req.Query) > 4096 || strings.ContainsRune(req.Query, 0) {
+		return Result{Status: Unavailable}
+	}
+	if req.Directory != "" {
+		return e.scanDirectory(ctx, req, pq, emit)
+	}
+
+	var result Result
+	switch {
+	case pq.Mode == ModeHost:
+		result = e.queryHosts(ctx, pq, req.Limit)
+	case pq.Mode == ModeCategory, pq.Terms == "" && (pq.Mode == ModeAll || pq.Mode == ModeDirsOnly):
+		result = e.queryKnown(ctx, req.HostID, pq, req.Limit)
+	case req.HostID == provider.LocalHostID:
+		result = e.QuerySystem(ctx, req.Query, req.Limit)
+	default:
+		result = e.queryHost(ctx, req.HostID, req.Query, req.Limit)
+	}
+	if emit != nil && len(result.Hits) > 0 && ctx.Err() == nil {
+		emit(result.Hits)
+	}
+	return result
+}
+
+func (e *Engine) QuerySystem(ctx context.Context, raw string, limit int) Result {
+	limit = searchLimit(limit)
+	pq := ParseQuery(raw)
+	if pq.Mode == ModeHost || pq.Mode == ModeCategory {
+		return Result{Status: Unavailable}
+	}
+	if pq.Terms == "" {
+		return Result{Status: Complete}
+	}
+	if !e.HasSystemSearch() {
+		return Result{Status: Unavailable}
+	}
+
+	queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	candidateLimit := max(128, limit*8)
+	paths, err := e.system.paths(queryCtx, e.searchRoots, pq, candidateLimit)
+	result := Result{Status: Complete}
+	if ctx.Err() != nil {
+		return Result{Status: Canceled}
+	}
+	switch {
+	case err != nil && !errors.Is(err, context.DeadlineExceeded):
+		result.Status = Unavailable
+	case err != nil || len(paths) >= candidateLimit:
+		result.Status = Partial
+	}
+
+	roots := make([]string, 0, len(e.searchRoots))
+	for _, root := range e.searchRoots {
+		if resolved, err := filepath.EvalSymlinks(root); err == nil {
+			roots = append(roots, resolved)
+		}
+	}
+	records := make([]store.FileRecord, 0, len(paths))
+	seen := make(map[string]bool)
+	for _, path := range paths {
+		if ctx.Err() != nil {
+			return Result{Status: Canceled}
+		}
+		if !filepath.IsAbs(path) || !inRoots(path, e.searchRoots) {
+			continue
+		}
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil || !inRoots(resolved, roots) || seen[pathKey(resolved)] {
+			continue
+		}
+		info, err := os.Stat(resolved)
+		if err != nil || pq.Mode == ModeDirsOnly && !info.IsDir() || pq.Mode == ModeContent && info.IsDir() {
+			continue
+		}
+		seen[pathKey(resolved)] = true
+		records = append(records, store.FileRecord{
+			HostID: string(provider.LocalHostID), Path: path, Name: filepath.Base(path),
+			IsDir: info.IsDir(), Size: info.Size(),
+		})
+	}
+	result.Hits = e.rankRecords(ctx, pq, records, limit)
+	return result
+}
+
+func inRoots(path string, roots []string) bool {
+	for _, root := range roots {
+		rel, err := filepath.Rel(pathKey(root), pathKey(path))
+		if err == nil && rel != ".." && !filepath.IsAbs(rel) && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			return true
+		}
+	}
+	return false
+}
+
+func pathKey(path string) string {
+	path = filepath.Clean(path)
+	if runtime.GOOS == "windows" {
+		path = strings.ToLower(path)
+	}
+	return path
+}
+
+func searchLimit(limit int) int {
+	if limit <= 0 {
+		return 30
+	}
+	return min(limit, 100)
+}
+
+func (e *Engine) queryHost(ctx context.Context, id provider.HostID, raw string, limit int) Result {
+	if e.reg == nil {
+		return Result{Status: Unavailable}
+	}
+	p, ok := e.reg.Get(id)
+	if !ok || !p.Online() || !p.Capabilities().SystemSearch {
+		return Result{Status: Unavailable}
+	}
+	remote, ok := p.(remoteSystemIndex)
+	if !ok {
+		return Result{Status: Unavailable}
+	}
+	result, err := remote.RemoteSystemSearch(ctx, raw, limit)
+	if err != nil {
+		return Result{Status: Unavailable}
+	}
+	for index := range result.Hits {
+		result.Hits[index].HostID = id
+	}
+	return result
+}
+
+func (e *Engine) queryHosts(ctx context.Context, pq ParsedQuery, limit int) Result {
+	fctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	wanted := func(id provider.HostID, name string) bool {
+		return pq.Host == "" || pq.Host == "all" ||
+			strings.Contains(strings.ToLower(string(id)), pq.Host) ||
+			strings.Contains(strings.ToLower(name), pq.Host)
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	result := Result{Status: Unavailable}
+	success, failures := 0, 0
+	run := func(query func() Result) {
+		wg.Go(func() {
+			next := query()
+			mu.Lock()
+			defer mu.Unlock()
+			result.Hits = append(result.Hits, next.Hits...)
+			switch next.Status {
+			case Complete:
+				success++
+			case Partial:
+				success++
+				failures++
+			default:
+				failures++
+			}
+		})
+	}
+	if e.HasSystemSearch() && wanted(provider.LocalHostID, "") {
+		run(func() Result { return e.QuerySystem(fctx, pq.Terms, limit) })
+	}
+	if e.reg != nil {
+		for _, host := range e.reg.Hosts() {
+			if host.ID != provider.LocalHostID && host.Online && host.Capabilities.SystemSearch && wanted(host.ID, host.Name) {
+				run(func() Result { return e.queryHost(fctx, host.ID, pq.Terms, limit) })
+			}
+		}
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return Result{Status: Canceled}
+	}
+	if success > 0 {
+		result.Status = Complete
+		if failures > 0 {
+			result.Status = Partial
+		}
+	}
+	result.Hits = topHits(result.Hits, limit)
+	return result
+}
+
+func (e *Engine) queryKnown(ctx context.Context, host provider.HostID, pq ParsedQuery, limit int) Result {
+	result := Result{Status: Complete}
+	if e.store == nil {
+		return result
+	}
+	records, err := e.store.SearchKnownFiles(ctx, string(host), pq.Category, pq.CategoryExact, pq.Mode == ModeCategory)
+	if err != nil {
+		return Result{Status: Unavailable}
+	}
+	var fs provider.FileProvider
+	if e.reg != nil {
+		fs, _ = e.reg.Get(host)
+	}
+	if fs == nil || (host != provider.LocalHostID && !fs.Online()) {
+		return Result{Status: Unavailable}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if pq.Mode != ModeCategory {
+		var current []store.FileRecord
+		for _, record := range records {
+			if ctx.Err() != nil {
+				break
+			}
+			if host == provider.LocalHostID && fs.Kind() == "local" {
+				if info, err := os.Stat(record.Path); err == nil {
+					record.IsDir, record.Name, record.Size = info.IsDir(), info.Name(), info.Size()
+					if pq.Mode != ModeDirsOnly || record.IsDir {
+						current = append(current, record)
+					}
+				}
+			} else if entry, err := fs.Stat(ctx, record.Path); err == nil {
+				record.IsDir, record.Name, record.Size = entry.IsDir, entry.Name, entry.Size
+				if pq.Mode != ModeDirsOnly || record.IsDir {
+					current = append(current, record)
+				}
+			}
+			if len(current) >= limit*2 {
+				break
+			}
+		}
+		records = current
+	}
+	for _, hit := range e.rankRecords(ctx, pq, records, limit*4) {
+		if pq.Mode == ModeCategory {
+			if _, err := fs.Stat(ctx, hit.Path); err != nil {
+				continue
+			}
+		}
+		result.Hits = append(result.Hits, hit)
+		if len(result.Hits) >= limit {
+			break
+		}
+	}
+	if ctx.Err() != nil {
+		result.Status = Partial
+	}
+	return result
+}
+
+func (e *Engine) rankRecords(ctx context.Context, pq ParsedQuery, records []store.FileRecord, limit int) []Hit {
+	if len(records) == 0 {
+		return nil
+	}
+	frecency := map[string]float64{}
+	if e.store != nil {
+		frecency, _ = e.store.LoadCandidateFrecency(ctx, records)
+	}
+	var hits []Hit
+	for _, r := range records {
+		if ctx.Err() != nil {
+			break
+		}
+		entry := e.buildMemEntry(r, frecency[r.HostID+"\x00"+r.Path])
+		if hit, ok := matchEntry(&entry, pq); ok {
+			hits = append(hits, hit)
+		}
+	}
+	return topHits(hits, limit)
+}
+
+func matchEntry(ent *memEntry, pq ParsedQuery) (Hit, bool) {
+	score := ent.baseScore
+	if pq.Mode == ModeContent {
+		return hitFromEntry(ent, score, nil), true
+	}
+	if pq.Mode == ModeDirsOnly && !ent.isDir {
+		return Hit{}, false
+	}
+	if pq.Mode == ModeCategory && pq.Category != "" {
+		exact := func(s string) bool { return strings.EqualFold(strings.TrimSpace(s), pq.Category) }
+		switch {
+		case slices.ContainsFunc(ent.nativeTags, func(t provider.NativeTag) bool { return exact(t.Name) }):
+			score += nativeTagExactBoost
+		case !pq.CategoryExact && strings.Contains(ent.nativeLower, pq.Category):
+			score += nativeTagPartialBoost
+		case exact(ent.categoryID) || slices.ContainsFunc(ent.tags, exact):
+			score += aiTagExactBoost
+		case !pq.CategoryExact && (strings.Contains(ent.categoryID, pq.Category) || strings.Contains(ent.tagsLower, pq.Category)):
+		default:
+			return Hit{}, false
+		}
+	}
+	tokens := strings.Fields(strings.ToLower(pq.Terms))
+	if len(tokens) == 0 {
+		return hitFromEntry(ent, score+0.275, nil), true
+	}
+	var indices []int
+	for _, token := range tokens {
+		var value float64
+		var matched bool
+		if ent.isASCII && isASCIIString(token) {
+			value, matched = fuzzyScoreASCII(ent.lowerPath, ent.displayPath, ent.lastSlash, token)
+			if matched {
+				indices = appendASCIIIndices(indices, ent.lowerPath, token)
+			}
+		} else {
+			var positions []int
+			value, positions, matched = fuzzyMatchPath(ent.lowerPath, ent.displayPath, token)
+			indices = append(indices, positions...)
+		}
+		if !matched {
+			return Hit{}, false
+		}
+		score += value * 0.55 / float64(len(tokens))
+	}
+	return hitFromEntry(ent, score, indices), true
+}
+
+func topHits(hits []Hit, limit int) []Hit {
+	slices.SortFunc(hits, func(a, b Hit) int {
+		switch {
+		case a.Score > b.Score:
+			return -1
+		case a.Score < b.Score:
+			return 1
+		case len(a.DisplayPath) != len(b.DisplayPath):
+			return len(a.DisplayPath) - len(b.DisplayPath)
+		default:
+			return strings.Compare(a.DisplayPath, b.DisplayPath)
+		}
+	})
+	return hits[:min(len(hits), limit)]
+}

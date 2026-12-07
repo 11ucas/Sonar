@@ -77,16 +77,17 @@ func New(ctx context.Context, cfg Config, creds *Credentials) (*Provider, error)
 	})}, nil
 }
 
-func (p *Provider) HostID() provider.HostID    { return provider.HostID(p.cfg.ID) }
-func (p *Provider) DisplayName() string        { return p.cfg.Name }
-func (p *Provider) Kind() string               { return "s3" }
-func (p *Provider) Config() Config             { return p.cfg }
-func (p *Provider) HasStoredCredentials() bool { return p.cfg.Manual && !p.SessionOnly }
-func (p *Provider) HomeDir() string            { return "/" }
-func (p *Provider) Online() bool               { return p.online.Load() }
-func (p *Provider) Bucket() string             { return p.cfg.Bucket }
-func (p *Provider) Prefix() string             { return p.cfg.Prefix }
-func (p *Provider) ConditionalWrites() bool    { return p.cfg.ConditionalWrites && !p.cfg.ReadOnly }
+func (p *Provider) HostID() provider.HostID        { return provider.HostID(p.cfg.ID) }
+func (p *Provider) DisplayName() string            { return p.cfg.Name }
+func (p *Provider) Kind() string                   { return "s3" }
+func (p *Provider) Config() Config                 { return p.cfg }
+func (p *Provider) HasStoredCredentials() bool     { return p.cfg.Manual && !p.SessionOnly }
+func (p *Provider) DisplayPath(path string) string { return DisplayPath(path) }
+func (p *Provider) HomeDir() string                { return "/" }
+func (p *Provider) Online() bool                   { return p.online.Load() }
+func (p *Provider) Bucket() string                 { return p.cfg.Bucket }
+func (p *Provider) Prefix() string                 { return p.cfg.Prefix }
+func (p *Provider) ConditionalWrites() bool        { return p.cfg.ConditionalWrites && !p.cfg.ReadOnly }
 func (p *Provider) Capabilities() provider.Capabilities {
 	return provider.Capabilities{Readable: true, Writable: !p.cfg.ReadOnly}
 }

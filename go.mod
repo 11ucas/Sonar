@@ -12,7 +12,9 @@ require (
 	github.com/bodgit/sevenzip v1.6.5
 	github.com/coder/websocket v1.8.15
 	github.com/creatorKoo/zipcrypt v0.1.1
+	github.com/ebitengine/purego v0.11.1
 	github.com/egoist/mygo v0.11.1
+	github.com/go-ole/go-ole v1.3.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/klauspost/compress v1.19.0
 	github.com/mattn/go-sqlite3 v1.14.53
@@ -49,7 +51,6 @@ require (
 	github.com/bodgit/windows v1.0.1 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
-	github.com/ebitengine/purego v0.11.1 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect

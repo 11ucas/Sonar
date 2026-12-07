@@ -97,6 +97,51 @@ jobs:
       - name: Run macOS Finder tag and UI tests
         run: CGO_ENABLED=0 go test -v ./internal/nativetag ./internal/provider/local ./internal/fileops ./internal/engine ./internal/index ./internal/ui/mainwin
 
+      - name: Verify Spotlight on indexed fixtures
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p "$HOME/Documents"
+          sudo mdutil -i on /System/Volumes/Data
+          SONAR_NATIVE_SEARCH_ROOT="$HOME/Documents" go test -v ./internal/search -run '^TestNativeSystemSearch$' -count=1
+
+  windows-search:
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build Sonar and test search
+        run: |
+          go build -o sonar.exe ./cmd/sonar
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test ./internal/search ./internal/engine ./internal/daemon ./internal/provider/remote
+
+      - name: Verify Windows Search on indexed fixtures
+        shell: powershell
+        run: |
+          if (-not (Get-Service WSearch -ErrorAction SilentlyContinue)) {
+            Install-WindowsFeature Search-Service
+          }
+          Set-Service WSearch -StartupType Automatic
+          Start-Service WSearch
+          $env:SONAR_NATIVE_SEARCH_ROOT = [Environment]::GetFolderPath('MyDocuments')
+          if (-not $env:SONAR_NATIVE_SEARCH_ROOT) { $env:SONAR_NATIVE_SEARCH_ROOT = Join-Path $HOME 'Documents' }
+          New-Item -ItemType Directory -Force $env:SONAR_NATIVE_SEARCH_ROOT | Out-Null
+          go test -v ./internal/search -run '^TestNativeSystemSearch$' -count=1
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: sonar-windows-amd64
+          path: sonar.exe
+
   android:
     runs-on: ubuntu-latest
     steps:

@@ -1542,7 +1542,7 @@ func (s *Store) FilesByNativeTagPage(ctx context.Context, opts NativeTagPageOpti
 	return NativeTagPageResult{Records: out, HasMore: hasMore}, nil
 }
 
-// SyncNativeTags updates authoritative Finder tag rows for already-indexed paths.
+// SyncNativeTags remembers known tagged items and refreshes their Finder tags.
 func (s *Store) SyncNativeTags(ctx context.Context, hostID string, records []FileRecord) ([]FileRecord, error) {
 	if len(records) == 0 {
 		return nil, nil
@@ -1557,6 +1557,16 @@ func (s *Store) SyncNativeTags(ctx context.Context, hostID string, records []Fil
 		return nil, err
 	}
 	defer findStmt.Close()
+	rememberStmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO files(host_id, path, parent_path, name, is_dir, size, indexed_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(host_id, path) DO UPDATE SET path = excluded.path
+		RETURNING id
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rememberStmt.Close()
 	clearStmt, err := tx.PrepareContext(ctx, `DELETE FROM file_native_tags WHERE file_id = ?`)
 	if err != nil {
 		return nil, err
@@ -1589,10 +1599,14 @@ func (s *Store) SyncNativeTags(ctx context.Context, hostID string, records []Fil
 			return nil, fmt.Errorf("invalid native tags for %s: %w", r.Path, err)
 		}
 		var fileID int64
-		if err := findStmt.QueryRowContext(ctx, hostID, r.Path).Scan(&fileID); err != nil {
-			if err == sql.ErrNoRows {
-				continue
-			}
+		err := findStmt.QueryRowContext(ctx, hostID, r.Path).Scan(&fileID)
+		if err == sql.ErrNoRows && len(r.NativeTags) > 0 {
+			err = rememberStmt.QueryRowContext(ctx, hostID, r.Path, filepath.Dir(r.Path), r.Name, r.IsDir, r.Size, time.Now().Unix()).Scan(&fileID)
+		}
+		if err == sql.ErrNoRows {
+			continue
+		}
+		if err != nil {
 			return nil, err
 		}
 		current := make([]provider.NativeTag, 0, len(r.NativeTags))

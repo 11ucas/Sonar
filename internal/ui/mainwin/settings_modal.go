@@ -10,6 +10,7 @@ import (
 	"github.com/11ucas/sonar/internal/ai"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/i18n"
+	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/11ucas/sonar/internal/updater"
 	"github.com/11ucas/sonar/internal/version"
@@ -58,6 +59,9 @@ func (a *App) OpenSettingsModal(tab string) {
 	if a.settingsTab == SettingsTabConnect {
 		a.loadConnectDrafts()
 		a.refreshSettingsConnect()
+	}
+	if a.macPermission != nil && a.win != nil {
+		go a.evaluateMacOSPermissionForWindow(a.win)
 	}
 }
 
@@ -609,15 +613,17 @@ func (a *App) viewSettingsAI(c *ui.Context) {
 				scanBtn := ui.Box(c).Padding(5, 11).Radius(6).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).Children(func() {
 					ui.Text(c, a.t("settings.scan_folder")).FontSize(11.5).TextColor(p.TextPrimary)
 				})
-				if scanBtn.Clicked() {
+				if scanBtn.Clicked() && !st.Running && a.curTab().HostID == provider.LocalHostID && a.curTab().CategoryID == "" {
 					a.commitAIDraftIfDirty()
 					dir := a.curTab().Dir
 					go func() {
-						stats := a.eng.AI.ScanContentAndEnqueue(context.Background(), []string{dir})
-						a.eng.AI.ProcessBatch(context.Background(), 12)
+						stats, err := a.eng.AI.ClassifyDirectories(context.Background(), []string{dir})
 						if a.win != nil {
 							a.win.Update(func() {
-								a.statusNote = a.tf("note.ai_extracted", stats.Extracted, stats.Enqueued)
+								a.statusNote = a.tf("note.classification_scan", stats.Classified, stats.Skipped, stats.Failed)
+								if err != nil {
+									a.statusNote = a.tf("note.classification_failed", err.Error())
+								}
 								a.refreshCategories()
 							})
 						}

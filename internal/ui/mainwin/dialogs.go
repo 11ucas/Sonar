@@ -627,22 +627,11 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			switch {
 			case submitted || enterKey:
 				keyAction = func() { a.activateQuickHit(hit) }
-			case cmdEnter:
+			case cmdEnter && hit.HostID == provider.LocalHostID:
+				keyAction = func() { a.withCurrentQuickHit(hit, a.openLocalEntryWithOS) }
+			case altEnter && hit.HostID == provider.LocalHostID:
 				keyAction = func() {
-					a.closeQuickJump()
-					if hit.HostID == provider.LocalHostID {
-						a.openLocalEntryWithOS(provider.Entry{
-							HostID: hit.HostID,
-							Path:   hit.Path,
-							Name:   filepath.Base(hit.Path),
-							IsDir:  hit.IsDir,
-						})
-					}
-				}
-			case altEnter:
-				keyAction = func() {
-					a.closeQuickJump()
-					a.openInTerminal(hit.Path, hit.IsDir)
+					a.withCurrentQuickHit(hit, func(entry provider.Entry) { a.openInTerminal(entry.Path, entry.IsDir) })
 				}
 			}
 		}
@@ -654,6 +643,29 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			ui.Text(c, a.tf("quick.hits", len(a.quickHits))).FontSize(10.5).TextColor(p.TextMuted)
 		})
 
+		if a.quickScanDir != "" {
+			ui.Text(c, a.tf("quick.scan_scope", a.quickScanDir)).FontSize(11).TextColor(p.TextMuted)
+		} else if pq.Mode == search.ModeCategory {
+			ui.Text(c, a.t("quick.known_scope")).FontSize(11).TextColor(p.TextMuted)
+		}
+		if a.quickStatus == search.Partial {
+			ui.Text(c, a.t("quick.partial")).FontSize(11).TextColor(p.TextSecondary)
+		}
+		if tab := a.curTab(); tab != nil && tab.CategoryID == "" && tab.Dir != "" &&
+			pq.Mode != search.ModeHost && pq.Mode != search.ModeCategory && pq.Terms != "" {
+			dir := tab.Dir
+			ui.Row(c).PaddingX(14).PaddingY(4).Gap(8).Children(func() {
+				if a.quickSearching && a.quickScanDir != "" {
+					if ui.Button(c, a.t("quick.cancel_scan")).Clicked() {
+						a.cancelInFlightQuickSearch()
+						a.quickStatus = search.Canceled
+					}
+				} else if ui.Button(c, a.t("quick.scan_directory")).Clicked() {
+					a.searchQuickJump(dir)
+				}
+			})
+		}
+
 		// Results list with character-level fuzzy match highlighting.
 		// No hits stay in one compact block while the search is in flight,
 		// so the palette does not grow into the loading skeleton and then
@@ -661,8 +673,13 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 		var pendingHit *search.Hit
 		if len(a.quickHits) == 0 {
 			label := a.t("quick.empty")
-			if a.quickSearching {
+			switch {
+			case a.quickSearching:
 				label = a.t("quick.searching")
+			case a.quickStatus == search.Unavailable:
+				label = a.t("quick.unavailable")
+			case a.quickStatus == search.Canceled:
+				label = a.t("quick.canceled")
 			}
 			ui.Box(c).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, label).FontSize(13).TextColor(p.TextMuted)
@@ -692,7 +709,12 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 					}
 					a.viewFileIcon(c, ent, 15, 64)
 					spans := buildMatchSpans(hit.DisplayPath, hit.MatchIndices, p)
-					ui.RichText(c, spans...).FontSize(13).SingleLine().TruncateStart().Grow(1)
+					ui.Column(c).Grow(1).Children(func() {
+						ui.RichText(c, spans...).FontSize(13).SingleLine().TruncateStart()
+						if hit.Line > 0 {
+							ui.Text(c, a.tf("quick.line", hit.Line, hit.Snippet)).FontSize(10.5).SingleLine()
+						}
+					})
 					tagName, _, tagColor, native := a.entryNativeTagDisplay(provider.Entry{
 						HostID:     hit.HostID,
 						NativeTags: hit.NativeTags,

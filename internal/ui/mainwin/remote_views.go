@@ -296,25 +296,6 @@ func (a *App) submitEditHost() {
 	}()
 }
 
-func (a *App) syncRemoteSnapshotAsync(hostID provider.HostID, name string) {
-	a.statusNote = a.tf("note.syncing_snapshot", name)
-	go func() {
-		n, err := a.eng.SyncHostSnapshot(context.Background(), hostID)
-		finish := func() {
-			if err != nil {
-				a.statusNote = a.tf("note.snapshot_failed", err.Error())
-				return
-			}
-			a.statusNote = a.tf("note.snapshot_cached", n, name)
-		}
-		if a.win != nil {
-			a.win.Update(finish)
-		} else {
-			finish()
-		}
-	}()
-}
-
 func (a *App) removeRemoteHost(hostID provider.HostID, name string) {
 	if err := a.eng.RemoveHost(context.Background(), hostID); err != nil {
 		a.statusNote = a.tf("note.remove_host_failed", err.Error())
