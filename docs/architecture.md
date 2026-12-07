@@ -74,8 +74,7 @@ flowchart TB
     DaemonP <-->|内层 mTLS over WSS| Worker
     RoomDO <-->|主机控制 + 每连接隧道 WSS| LinuxDaemon
     SSHP <-->|SSH / SFTP| SSHHost
-    AndroidApp <-->|mTLS / 联邦协议| Desktop
-    AndroidApp <-->|mTLS / 联邦协议| LinuxDaemon
+    AndroidApp <-->|仅接受电脑连接 / mTLS| Desktop
 ```
 
 ---
@@ -454,8 +453,9 @@ Sonar Connect 让处于 NAT、防火墙或不同网络后的两台 Sonar 设备�
 * **可选元数据快照**：对常连远程主机，支持后台增量拉取压缩后的轻量路径与基础元数据快照存入本地 SQLite（`host_id != 'local'`），即便远程主机休眠或断网，依然可离线查目录结构，点击预览/打开时提示主机离线。
 
 ### 8.4 Android 端定位与代码复用
-* 通过 `gomobile` 将 `internal/provider/remote`、`internal/search`、`internal/daemon` 编译为 Android AAR/库，复用加密配对、联邦搜索与流式传输核心。
-* 移动端 UI（Kotlin Jetpack Compose 或 Flutter）聚焦高频场景：随时随地跨主机搜文件、在线预览与下载/分享，以及按需将手机 `Download` / `DCIM` / `Documents` 目录作为对等节点暴露给局域网/组网内的电脑端。
+* Android 是仅接受电脑连接的共享端：Kotlin Jetpack Compose 单页管理授权目录、共享服务、邀请二维码与已配对电脑，不再提供主动连接、远程浏览或传输入口。
+* 通过 `gomobile` 导出共享文件系统、邀请和客户端撤销能力；Android 的 Storage Access Framework 适配器只向已授权目录暴露 `SharedDocuments`，电脑端仍可读写这些目录。
+* 移动端启动时禁用持久化远程主机恢复，并幂等删除旧出站 host、离线缓存与 client token；设备身份、共享房间、入站信任和目录授权保留。
 
 ---
 

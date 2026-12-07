@@ -71,3 +71,38 @@ func TestRelayStateAndClientTokensAreAtomicPrivateFiles(t *testing.T) {
 		t.Fatalf("expected host state removal, got %v", err)
 	}
 }
+
+func TestRemoveAllClientTokensPreservesHostState(t *testing.T) {
+	dir := t.TempDir()
+	state := HostState{
+		RelayURL:  "https://relay.example.com",
+		RoomID:    "AbCdEfGhIjKlMnOp",
+		HostToken: "host-secret-token",
+	}
+	if err := saveHostState(dir, state); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveClientToken(dir, "first", ClientToken{Token: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveClientToken(dir, "second", ClientToken{Token: "two"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RemoveAllClientTokens(dir); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadHostState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != state {
+		t.Fatalf("host state = %+v, want %+v", got, state)
+	}
+	if _, err := LoadClientToken(dir, "first"); !os.IsNotExist(err) {
+		t.Fatalf("expected first client token removal, got %v", err)
+	}
+	if _, err := LoadClientToken(dir, "second"); !os.IsNotExist(err) {
+		t.Fatalf("expected second client token removal, got %v", err)
+	}
+}

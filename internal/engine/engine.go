@@ -69,7 +69,10 @@ type Options struct {
 	DisableWatcher bool
 	DeferIndexing  bool
 	DisableConnect bool
-	OnTiming       func(stage string, dur time.Duration)
+	// DisableRemoteHosts skips restoring persisted outbound daemon, SSH, and S3
+	// providers. Host-only embedders still need the local engine for sharing.
+	DisableRemoteHosts bool
+	OnTiming           func(stage string, dur time.Duration)
 }
 
 func New(cfg *config.Config, opts Options) (*Engine, error) {
@@ -194,7 +197,9 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 
 	// Restore any previously paired remote daemons or SSH hosts.
 	tHosts := time.Now()
-	e.loadSavedRemoteHosts(context.Background())
+	if !opts.DisableRemoteHosts {
+		e.loadSavedRemoteHosts(context.Background())
+	}
 	recordTiming("loadSavedRemoteHosts", tHosts)
 
 	if cfg.Connect.Enabled && !opts.DisableConnect {
