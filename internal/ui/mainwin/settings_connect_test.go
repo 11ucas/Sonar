@@ -223,13 +223,25 @@ func TestSettingsConnectErrorCanBeReset(t *testing.T) {
 	}
 }
 
+func hasAccessTooltip(tt *ui.Tester, desc string) bool {
+	for _, info := range tt.AccessAll() {
+		if info.Description == desc {
+			return true
+		}
+	}
+	return false
+}
+
 func TestAddConnectHostModalIsURLOnly(t *testing.T) {
 	app, _, _ := newSettingsDevicesTestApp(t)
 	app.openAddHostModalFromSettings()
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if !tt.HasText(app.t("remote.connect_url")) || !tt.HasText(app.t("remote.connect_hint")) {
-		t.Fatal("expected URL-only Sonar Connect add form")
+	if !tt.HasText(app.t("remote.connect_url")) || !hasAccessTooltip(tt, app.t("remote.connect_hint")) {
+		t.Fatal("expected URL-only Sonar Connect add form with tooltip explanation")
+	}
+	if tt.HasText(app.t("remote.connect_hint")) {
+		t.Fatal("connect hint should live in tooltip rather than inline copy")
 	}
 	if tt.HasText(app.t("remote.display_name")) || tt.HasText(app.t("remote.pairing_code")) {
 		t.Fatal("new Connect hosts must not ask for a display name or pairing code")
@@ -269,9 +281,9 @@ func TestConnectHostEditAllowsRenameButLegacyDaemonKeepsEndpointEditor(t *testin
 		if !app.addHostIsRelay || app.addHostEndpoint != cfg.Endpoint {
 			t.Fatalf("unexpected relay prefill: relay=%v endpoint=%q", app.addHostIsRelay, app.addHostEndpoint)
 		}
-		if !tt.HasText(app.t("remote.display_name")) || !tt.HasText(app.t("remote.connect_edit_hint")) ||
+		if !tt.HasText(app.t("remote.display_name")) || !hasAccessTooltip(tt, app.t("remote.connect_edit_hint")) ||
 			!tt.HasText(cfg.Endpoint) {
-			t.Fatal("expected rename-only relay edit with fixed URL")
+			t.Fatal("expected rename-only relay edit with fixed URL and tooltip")
 		}
 	})
 
@@ -301,8 +313,8 @@ func TestConnectHostEditAllowsRenameButLegacyDaemonKeepsEndpointEditor(t *testin
 		if app.addHostIsRelay || app.addHostEndpoint != cfg.Endpoint {
 			t.Fatalf("unexpected legacy prefill: relay=%v endpoint=%q", app.addHostIsRelay, app.addHostEndpoint)
 		}
-		if !tt.HasText(app.t("remote.endpoint")) || !tt.HasText(app.t("remote.daemon_edit_hint")) {
-			t.Fatal("expected legacy direct daemon endpoint editing")
+		if !tt.HasText(app.t("remote.endpoint")) || !hasAccessTooltip(tt, app.t("remote.daemon_edit_hint")) {
+			t.Fatal("expected legacy direct daemon endpoint editing with tooltip")
 		}
 	})
 }
