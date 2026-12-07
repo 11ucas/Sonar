@@ -1,0 +1,31 @@
+name: Release schedule
+
+on:
+  schedule:
+    # 18:00 Asia/Shanghai. Actions cron is UTC, and Shanghai stays UTC+8.
+    - cron: "0 10 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-schedule
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Merge the release pull request and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./packaging/release-schedule.sh
