@@ -906,12 +906,49 @@ func newTaskID() string {
 	return hex.EncodeToString(b[:])
 }
 
+func isWindowsPath(p provider.FileProvider, raw string) bool {
+	if fp, ok := p.(provider.HostFavoritesProvider); ok && strings.EqualFold(fp.HostOS(), "windows") {
+		return true
+	}
+	return strings.Contains(raw, `\`)
+}
+
+func parentDirForProvider(p provider.FileProvider, rawPath string) string {
+	if p != nil && p.HostID() == provider.LocalHostID {
+		return filepath.Dir(rawPath)
+	}
+	if isWindowsPath(p, rawPath) {
+		trimmed := strings.TrimRight(rawPath, `\/`)
+		idx := strings.LastIndexAny(trimmed, `\/`)
+		if idx <= 0 {
+			return trimmed
+		}
+		parent := trimmed[:idx]
+		if len(parent) == 2 && parent[1] == ':' {
+			parent += `\`
+		}
+		return parent
+	}
+	return path.Dir(strings.TrimSuffix(rawPath, "/"))
+}
+
 func baseNameForProvider(p provider.FileProvider, rawPath string) string {
 	if pr, ok := p.(provider.PathResolver); ok {
 		return pr.BaseName(rawPath)
 	}
 	if p != nil && p.HostID() == provider.LocalHostID {
 		return filepath.Base(rawPath)
+	}
+	if isWindowsPath(p, rawPath) {
+		trimmed := strings.TrimRight(rawPath, `\/`)
+		if trimmed == "" {
+			return ""
+		}
+		idx := strings.LastIndexAny(trimmed, `\/`)
+		if idx >= 0 {
+			return trimmed[idx+1:]
+		}
+		return trimmed
 	}
 	return path.Base(strings.TrimSuffix(rawPath, "/"))
 }
@@ -922,6 +959,13 @@ func joinChildForProvider(p provider.FileProvider, dir, name string, isDir bool)
 	}
 	if p != nil && p.HostID() == provider.LocalHostID {
 		return filepath.Join(dir, name), nil
+	}
+	if isWindowsPath(p, dir) {
+		trimmed := strings.TrimRight(dir, `\/`)
+		if trimmed == "" {
+			return name, nil
+		}
+		return trimmed + `\` + name, nil
 	}
 	return path.Join(dir, name), nil
 }

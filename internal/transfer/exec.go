@@ -456,8 +456,8 @@ func (m *Manager) runArchiveUpload(ctx context.Context, mt *managedTask, dp prov
 						continue
 					}
 					if defaultPolicy == ConflictRename {
-						parentDir := path.Dir(it.DestPath)
-						base := path.Base(it.DestPath)
+						parentDir := parentDirForProvider(dp, it.DestPath)
+						base := baseNameForProvider(dp, it.DestPath)
 						if _, renamed, err := uniqueRemotePath(ctx, dp, parentDir, base, false); err == nil {
 							if idx := strings.LastIndexByte(rel, '/'); idx >= 0 {
 								rel = rel[:idx+1] + renamed
@@ -1386,7 +1386,7 @@ func (m *Manager) resolveItemDestConflict(ctx context.Context, dp provider.FileP
 		if dp.HostID() == provider.LocalHostID {
 			return uniqueLocalPath(dstPath), false, nil
 		}
-		dir := path.Dir(dstPath)
+		dir := parentDirForProvider(dp, dstPath)
 		base := baseNameForProvider(dp, dstPath)
 		renamedPath, _, err := uniqueRemotePath(ctx, dp, dir, base, false)
 		return renamedPath, false, err
@@ -1592,10 +1592,24 @@ func commonRemoteParent(sp provider.FileProvider, srcPaths []string) (string, []
 	baseDir := ""
 	relPaths := make([]string, 0, len(srcPaths))
 	for _, raw := range srcPaths {
-		clean := path.Clean(raw)
-		parent := path.Dir(clean)
-		name := path.Base(clean)
-		if name == "" || name == "." || name == "/" {
+		var parent, name string
+		if isWindowsPath(sp, raw) {
+			trimmed := strings.TrimRight(raw, `\/`)
+			idx := strings.LastIndexAny(trimmed, `\/`)
+			if idx <= 0 {
+				return "", nil, false
+			}
+			parent = trimmed[:idx]
+			if len(parent) == 2 && parent[1] == ':' {
+				parent += `\`
+			}
+			name = trimmed[idx+1:]
+		} else {
+			clean := path.Clean(raw)
+			parent = path.Dir(clean)
+			name = path.Base(clean)
+		}
+		if name == "" || name == "." || name == "/" || name == `\` {
 			return "", nil, false
 		}
 		if baseDir == "" {

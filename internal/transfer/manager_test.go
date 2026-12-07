@@ -607,5 +607,24 @@ func TestConflictRenameAndSkipAndDeleteRecordPreservesFiles(t *testing.T) {
 	}
 }
 
+func TestWindowsRemotePathHandling(t *testing.T) {
+	rem := newFakeRemote(t, "win-daemon", true, true)
+	p := `C:\Users\runner\AppData\Local\Temp\many`
+	if got := baseNameForProvider(rem, p); got != "many" {
+		t.Fatalf("baseNameForProvider = %q, want many", got)
+	}
+	if got := parentDirForProvider(rem, p); got != `C:\Users\runner\AppData\Local\Temp` {
+		t.Fatalf("parentDirForProvider = %q", got)
+	}
+	base, rels, ok := commonRemoteParent(rem, []string{p, `C:\Users\runner\AppData\Local\Temp\other.txt`})
+	if !ok || base != `C:\Users\runner\AppData\Local\Temp` || len(rels) != 2 || rels[0] != "many" || rels[1] != "other.txt" {
+		t.Fatalf("commonRemoteParent = (%q, %v, %v)", base, rels, ok)
+	}
+	joined, err := joinChildForProvider(rem, `C:\Users\runner`, "docs", true)
+	if err != nil || joined != `C:\Users\runner\docs` {
+		t.Fatalf("joinChildForProvider = (%q, %v)", joined, err)
+	}
+}
+
 // Compile-time check for helper error wrap
 var _ = errors.Is

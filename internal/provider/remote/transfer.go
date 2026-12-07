@@ -117,7 +117,15 @@ func (p *DaemonProvider) SupportsArchiveTransfer(ctx context.Context) bool {
 
 // ArchiveTempPath returns the hidden temporary archive path on the remote daemon.
 func (p *DaemonProvider) ArchiveTempPath(destDir, taskID string) string {
-	return path.Join(path.Clean(destDir), ".sonar-pkg-"+taskID+".tar.gz")
+	name := ".sonar-pkg-" + taskID + ".tar.gz"
+	if strings.EqualFold(p.HostOS(), "windows") || strings.Contains(destDir, `\`) {
+		trimmed := strings.TrimRight(destDir, `\/`)
+		if trimmed == "" {
+			return name
+		}
+		return trimmed + `\` + name
+	}
+	return path.Join(path.Clean(destDir), name)
 }
 
 // PackArchive instructs the remote daemon to pack relPaths inside baseDir into archivePath.
