@@ -23,15 +23,17 @@ var ErrNativeTagsUnsupported = errors.New("provider: native tags are not support
 
 // Capabilities describes which operations a provider supports.
 type Capabilities struct {
-	Readable      bool `json:"readable"`
-	Writable      bool `json:"writable"`
-	Indexed       bool `json:"indexed"`
-	SystemSearch  bool `json:"systemSearch,omitempty"`
-	AISearch      bool `json:"aiSearch"`
-	Watchable     bool `json:"watchable"`
-	NativeTags    bool `json:"nativeTags,omitempty"`
-	SafeMutations bool `json:"safeMutations,omitempty"`
-	AndroidShare  bool `json:"androidShare,omitempty"`
+	Readable        bool `json:"readable"`
+	Writable        bool `json:"writable"`
+	Indexed         bool `json:"indexed"`
+	SystemSearch    bool `json:"systemSearch,omitempty"`
+	AISearch        bool `json:"aiSearch"`
+	Watchable       bool `json:"watchable"`
+	NativeTags      bool `json:"nativeTags,omitempty"`
+	SafeMutations   bool `json:"safeMutations,omitempty"`
+	AndroidShare    bool `json:"androidShare,omitempty"`
+	ResumableUpload bool `json:"resumableUpload,omitempty"`
+	ArchiveTransfer bool `json:"archiveTransfer,omitempty"`
 }
 
 // NativeTag is a Finder tag attached directly to a filesystem item.
@@ -65,6 +67,7 @@ type Entry struct {
 	Ext        string      `json:"ext"`
 	IsDir      bool        `json:"isDir"`
 	Size       int64       `json:"size"`
+	Mode       uint32      `json:"mode,omitempty"`
 	ModTime    time.Time   `json:"modTime"`
 	AddedTime  time.Time   `json:"addedTime,omitzero"` // Time this entry was added to its parent directory.
 	MimeType   string      `json:"mimeType"`
@@ -171,6 +174,63 @@ type SearchProvider interface {
 type HostFavoritesProvider interface {
 	HostOS() string
 	HostFavorites() ([]Favorite, bool)
+}
+
+// UploadSessionInfo reports the active session identifier and durable byte offset
+// on a resumable upload destination.
+type UploadSessionInfo struct {
+	SessionID string `json:"sessionId"`
+	Offset    int64  `json:"offset"`
+}
+
+// ResumableUploadProvider is optionally implemented by destinations that support
+// chunked, offset-based resumable writes (local, SSH SFTP, Connect Daemon).
+type ResumableUploadProvider interface {
+	BeginOrResumeUpload(ctx context.Context, sessionID, targetPath string, totalSize int64, mode uint32, modTime time.Time) (UploadSessionInfo, error)
+	WriteUploadChunk(ctx context.Context, sessionID, targetPath string, offset int64, data io.Reader, length int64) (int64, error)
+	CommitUpload(ctx context.Context, sessionID, targetPath string, overwrite bool, mode uint32, modTime time.Time) error
+	AbortUpload(ctx context.Context, sessionID, targetPath string) error
+}
+
+// MultipartPart represents one completed part of an S3-compatible multipart upload.
+type MultipartPart struct {
+	PartNumber int32  `json:"partNumber"`
+	ETag       string `json:"etag"`
+	Size       int64  `json:"size"`
+}
+
+// MultipartUploadProvider is optionally implemented by object-storage providers (S3)
+// to support resumable multipart uploads with persisted upload IDs and part ETags.
+type MultipartUploadProvider interface {
+	StartMultipartUpload(ctx context.Context, targetPath, contentType string) (uploadID string, err error)
+	UploadMultipartPart(ctx context.Context, targetPath, uploadID string, partNumber int32, body io.ReadSeeker, size int64) (etag string, err error)
+	CompleteMultipartUpload(ctx context.Context, targetPath, uploadID string, parts []MultipartPart) error
+	AbortMultipartUpload(ctx context.Context, targetPath, uploadID string) error
+	PutObjectDirect(ctx context.Context, targetPath string, body io.ReadSeeker, size int64, contentType string) error
+	ObjectETag(ctx context.Context, targetPath string) (string, error)
+}
+
+// ArchiveTransferProvider is optionally implemented by remote providers (SSH, Connect Daemon)
+// that can pack or extract .tar.gz archives remotely to accelerate >50 file transfers.
+type ArchiveTransferProvider interface {
+	SupportsArchiveTransfer(ctx context.Context) bool
+	ArchiveTempPath(destDir, taskID string) string
+	PackArchive(ctx context.Context, baseDir string, relPaths []string, archivePath string) (int64, error)
+	ExtractArchive(ctx context.Context, archivePath, destDir string) error
+	RemoveArchive(ctx context.Context, archivePath string) error
+}
+
+// MetadataProvider is optionally implemented by providers that can apply file mode and mtime.
+type MetadataProvider interface {
+	SetMetadata(ctx context.Context, path string, mode uint32, modTime time.Time) error
+}
+
+// PathResolver is optionally implemented by providers with custom path encodings
+// (such as S3's typed d-/f- path segments).
+type PathResolver interface {
+	JoinChild(dir, name string, isDir bool) (string, error)
+	BaseName(p string) string
+	DisplayPath(p string) string
 }
 
 // HostInfo describes a registered host for UI display.

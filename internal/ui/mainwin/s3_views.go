@@ -284,7 +284,7 @@ func (a *App) viewS3DirectoryFooter(c *ui.Context, t *Tab) {
 }
 
 func (a *App) pickS3Upload(p *s3prov.Provider, dir, replace string) {
-	if !p.Capabilities().Writable || a.s3Task != nil || a.win == nil {
+	if !p.Capabilities().Writable || (replace != "" && a.s3Task != nil) || a.win == nil {
 		return
 	}
 	win, label := a.win, a.t("s3.upload")
@@ -308,6 +308,10 @@ func (a *App) pickS3Upload(p *s3prov.Provider, dir, replace string) {
 func (a *App) startS3Upload(p *s3prov.Provider, dir string, names []string, replace string) {
 	if !p.Capabilities().Writable || (replace != "" && !p.ConditionalWrites()) {
 		a.statusNote = a.t("s3.write_unavailable")
+		return
+	}
+	if replace == "" && a.eng != nil && a.eng.Transfers != nil {
+		a.initiateTransfer(provider.LocalHostID, p.HostID(), names, dir, nil)
 		return
 	}
 	tr, win := a.tr, a.win
@@ -562,6 +566,13 @@ func (a *App) buildS3DirMenu(m *ui.Menu, t *Tab, p *s3prov.Provider, dir string)
 }
 
 func (a *App) buildS3EntryMenu(c *ui.Context, m *ui.Menu, t *Tab, p *s3prov.Provider, ent provider.Entry, entries []provider.Entry) {
+	if len(entries) == 0 {
+		entries = []provider.Entry{ent}
+	}
+	selPaths := make([]string, 0, len(entries))
+	for _, e := range entries {
+		selPaths = append(selPaths, e.Path)
+	}
 	if len(entries) <= 1 {
 		if m.Item(a.t("menu.open")).Chosen() {
 			a.openEntry(t, ent)
@@ -571,14 +582,18 @@ func (a *App) buildS3EntryMenu(c *ui.Context, m *ui.Menu, t *Tab, p *s3prov.Prov
 				a.toggleTreeDir(t, ent.Path)
 			}
 			a.buildS3DirMenu(m, t, p, ent.Path)
-		} else {
-			if m.Item(a.t("s3.download")).Chosen() {
-				a.startS3Download(p, ent)
-			}
-			if p.ConditionalWrites() && m.Item(a.t("s3.replace")).Chosen() {
-				a.pickS3Upload(p, path.Dir(ent.Path), ent.Path)
-			}
+		} else if p.ConditionalWrites() && m.Item(a.t("s3.replace")).Chosen() {
+			a.pickS3Upload(p, path.Dir(ent.Path), ent.Path)
 		}
+	}
+	dlLbl := a.t("transfer.menu_download_local")
+	if len(entries) > 1 {
+		dlLbl = a.tf("transfer.menu_download_local_n", len(entries))
+	}
+	if m.Item(dlLbl).Chosen() {
+		a.startDownloadToLocal(p.HostID(), selPaths)
+	}
+	if len(entries) <= 1 {
 		if m.Item(a.t("menu.copy_path")).Chosen() {
 			c.WriteClipboard(a.externalEntryPath(ent))
 		}
@@ -586,9 +601,6 @@ func (a *App) buildS3EntryMenu(c *ui.Context, m *ui.Menu, t *Tab, p *s3prov.Prov
 	if p.Capabilities().Writable {
 		m.Separator()
 		if m.Item(a.t("s3.delete")).Danger().Chosen() {
-			if len(entries) == 0 {
-				entries = []provider.Entry{ent}
-			}
 			a.startS3Delete(p, entries)
 		}
 	}

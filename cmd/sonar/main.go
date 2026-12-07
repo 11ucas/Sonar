@@ -62,6 +62,9 @@ func main() {
 		case "connect":
 			runConnect(os.Args[2:])
 			return
+		case "send":
+			runGUI()
+			return
 		case "-v", "--version", "version":
 			fmt.Println(version.String())
 			return
@@ -125,9 +128,62 @@ func (p *startupProfiler) flushToFile(path string) {
 	_ = os.WriteFile(path, []byte(content), 0o644)
 }
 
+func parseSendArgs(args []string, workingDir string) (hostID provider.HostID, paths []string, ok bool) {
+	// args may include argv[0] when coming from os.Args or OnSecondInstance.
+	i := 0
+	if len(args) > 0 && args[0] != "send" {
+		i = 1
+	}
+	if i >= len(args) || args[i] != "send" {
+		return "", nil, false
+	}
+	i++
+	for i < len(args) {
+		arg := args[i]
+		if arg == "--host" && i+1 < len(args) {
+			hostID = provider.HostID(strings.TrimSpace(args[i+1]))
+			i += 2
+			continue
+		}
+		if strings.HasPrefix(arg, "--host=") {
+			hostID = provider.HostID(strings.TrimSpace(strings.TrimPrefix(arg, "--host=")))
+			i++
+			continue
+		}
+		if arg == "--" {
+			i++
+			for ; i < len(args); i++ {
+				p := args[i]
+				if workingDir != "" && !filepath.IsAbs(p) {
+					p = filepath.Join(workingDir, p)
+				}
+				paths = append(paths, filepath.Clean(p))
+			}
+			break
+		}
+		if strings.HasPrefix(arg, "-") {
+			i++
+			continue
+		}
+		p := arg
+		if workingDir != "" && !filepath.IsAbs(p) {
+			p = filepath.Join(workingDir, p)
+		}
+		paths = append(paths, filepath.Clean(p))
+		i++
+	}
+	return hostID, paths, len(paths) > 0
+}
+
 func runGUI() {
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
 	prof := newStartupProfiler()
 	prof.mark("main.start", 0)
+
+	cwd, _ := os.Getwd()
+	initialSendHost, initialSendPaths, hasInitialSend := parseSendArgs(os.Args, cwd)
 
 	tCfg := time.Now()
 	cfg, err := config.Load()
@@ -140,7 +196,7 @@ func runGUI() {
 	mygo.Theme.SetSource(mainwin.ThemeSourceForMode(cfg.Theme))
 
 	startDir := engine.DefaultStartDir()
-	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+	if !hasInitialSend && len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
 		if st, err := os.Stat(os.Args[1]); err == nil && st.IsDir() {
 			startDir = os.Args[1]
 		}
@@ -595,17 +651,54 @@ func runGUI() {
 		}
 	})
 
+	openSendModal := func(hostID provider.HostID, paths []string) {
+		if len(paths) == 0 {
+			return
+		}
+		go func() {
+			<-engReady
+			if engErr != nil || eng == nil {
+				return
+			}
+			cur := activeApp()
+			if cur == nil {
+				cur = openWindow(provider.LocalHostID, startDir, false)
+			}
+			if cur == nil {
+				return
+			}
+			cur.ShowWindow()
+			cur.OpenSendToRemoteModalAsync(hostID, paths)
+		}()
+	}
+
+	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
+		if hostID, paths, ok := parseSendArgs(args, workingDir); ok {
+			openSendModal(hostID, paths)
+			return
+		}
+		if cur := activeApp(); cur != nil {
+			cur.ShowWindow()
+		}
+	})
+
 	mygo.App.WhenReady(func() {
 		prof.mark("mygo.WhenReady", 0)
 		<-engReady
 		if engErr != nil {
 			log.Fatalf("failed to initialize engine: %v", engErr)
 		}
-		openWindow(provider.LocalHostID, startDir, true)
+		firstApp := openWindow(provider.LocalHostID, startDir, true)
 		winMu.Lock()
 		initialReady = true
 		winMu.Unlock()
 		applyMacAppMenu(cfg.Language)
+		registerMacOSServices(func(paths []string) {
+			openSendModal("", paths)
+		})
+		if hasInitialSend && firstApp != nil {
+			firstApp.OpenSendToRemoteModal(initialSendHost, initialSendPaths)
+		}
 	})
 
 	prof.mark("mygo.App.Run.enter", 0)

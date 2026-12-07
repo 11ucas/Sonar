@@ -222,6 +222,15 @@ func (s *Server) Start(listenAddr string) error {
 	mux.HandleFunc("/v1/fs/copy", s.requirePeer(s.handleCopy))
 	mux.HandleFunc("/v1/fs/trash", s.requirePeer(s.handleTrash))
 	mux.HandleFunc("/v1/fs/delete", s.requirePeer(s.handleDelete))
+	if !s.localFS.Capabilities().AndroidShare && s.localFS.Capabilities().Writable {
+		mux.HandleFunc("POST /v1/fs/upload/init", s.requirePeer(s.handleUploadInit))
+		mux.HandleFunc("PATCH /v1/fs/upload/chunk", s.requirePeer(s.handleUploadChunk))
+		mux.HandleFunc("POST /v1/fs/upload/commit", s.requirePeer(s.handleUploadCommit))
+		mux.HandleFunc("DELETE /v1/fs/upload/abort", s.requirePeer(s.handleUploadAbort))
+		mux.HandleFunc("POST /v1/fs/archive/pack", s.requirePeer(s.handleArchivePack))
+		mux.HandleFunc("POST /v1/fs/archive/extract", s.requirePeer(s.handleArchiveExtract))
+		mux.HandleFunc("POST /v1/fs/archive/remove", s.requirePeer(s.handleArchiveRemove))
+	}
 	if s.localFS.Capabilities().SafeMutations {
 		mux.HandleFunc("POST /v1/fs/create", s.requirePeer(s.handleCreateFile))
 		mux.HandleFunc("POST /v1/fs/mkdir-single", s.requirePeer(s.handleSafePathOperation))
@@ -239,6 +248,9 @@ func (s *Server) Start(listenAddr string) error {
 	}
 
 	tlsLn := tls.NewListener(ln, tlsCfg)
+	if !s.localFS.Capabilities().AndroidShare && s.localFS.Capabilities().Writable {
+		go s.CleanupStaleUploadSessions(7 * 24 * time.Hour)
+	}
 	go func() {
 		_ = s.server.Serve(tlsLn)
 	}()
@@ -629,6 +641,10 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 func (s *Server) capabilities() provider.Capabilities {
 	caps := s.localFS.Capabilities()
 	caps.SystemSearch = !caps.AndroidShare && s.search.HasSystemSearch()
+	if !caps.AndroidShare && caps.Writable {
+		caps.ResumableUpload = true
+		caps.ArchiveTransfer = true
+	}
 	return caps
 }
 

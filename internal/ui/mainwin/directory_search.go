@@ -173,11 +173,12 @@ func (a *App) viewDirectoryCrumb(c *ui.Context, t *Tab, seg crumb, isLast bool) 
 		ui.Text(c, seg.label).FontSize(12.5).TextColor(col).SingleLine().TruncateMiddle()
 	})
 	if !isLast {
-		if _, over := ui.DragOver[DragPayload](btn); over {
+		var pendingCrumbDrop func()
+		if a.attachDirDrop(btn, t.HostID, seg.path, func(fn func()) { pendingCrumbDrop = fn }) {
 			btn.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 		}
-		if payload, ok := ui.Drop[DragPayload](btn); ok {
-			a.handleDropToDir(payload, t.HostID, seg.path)
+		if pendingCrumbDrop != nil {
+			pendingCrumbDrop()
 		}
 	}
 	if btn.Clicked() {

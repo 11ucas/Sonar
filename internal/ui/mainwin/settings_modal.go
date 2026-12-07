@@ -29,7 +29,7 @@ const (
 
 func normalizeSettingsTab(tab string) string {
 	switch tab {
-	case SettingsTabAppearance, SettingsTabDevices, SettingsTabConnect, SettingsTabShortcuts, SettingsTabAI, SettingsTabAbout, SettingsTabGeneral:
+	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabShortcuts, SettingsTabAI, SettingsTabAbout, SettingsTabGeneral:
 		return tab
 	default:
 		return SettingsTabGeneral
@@ -56,6 +56,13 @@ func (a *App) OpenSettingsModal(tab string) {
 	a.settingsOpen = true
 	if a.settingsTab == SettingsTabDevices {
 		a.refreshSettingsDevices()
+	}
+	if a.settingsTab == SettingsTabTransfers {
+		if t := a.curTab(); t != nil && t.HostID != provider.LocalHostID {
+			a.transferScopeAll = false
+		} else {
+			a.transferScopeAll = true
+		}
 	}
 	if a.settingsTab == SettingsTabConnect {
 		a.loadConnectDrafts()
@@ -155,6 +162,11 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				ui.Text(c, a.t("settings.nav_title")).FontSize(11.5).FontWeight(500).TextColor(p.TextMuted)
 			})
 
+			transferDot := false
+			if a.eng != nil && a.eng.Transfers != nil {
+				s := a.eng.Transfers.Summary("")
+				transferDot = s.ActiveCount > 0 || s.FailedCount > 0
+			}
 			cats := []struct {
 				id    string
 				label string
@@ -164,6 +176,7 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				{SettingsTabGeneral, a.t("settings.cat_general"), theme.IconSliders, false},
 				{SettingsTabAppearance, a.t("settings.cat_appearance"), theme.IconPalette, false},
 				{SettingsTabDevices, a.t("settings.cat_devices"), theme.IconDevice, false},
+				{SettingsTabTransfers, a.t("settings.cat_transfers"), theme.IconArrowUpDown, transferDot},
 				{SettingsTabConnect, a.t("settings.cat_connect"), theme.IconConnect, false},
 				{SettingsTabShortcuts, a.t("settings.cat_shortcuts"), theme.IconKeyboard, false},
 				{SettingsTabAI, a.t("settings.cat_ai"), theme.IconSparkles, false},
@@ -248,6 +261,9 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 			case SettingsTabDevices:
 				titleKey = "settings.cat_devices"
 				descKey = "settings.devices_desc"
+			case SettingsTabTransfers:
+				titleKey = "settings.cat_transfers"
+				descKey = "settings.transfers_desc"
 			case SettingsTabConnect:
 				titleKey = "settings.cat_connect"
 				descKey = "settings.connect_desc"
@@ -304,6 +320,8 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						a.viewSettingsAppearance(c)
 					case SettingsTabDevices:
 						a.viewSettingsDevices(c)
+					case SettingsTabTransfers:
+						a.viewSettingsTransfers(c)
 					case SettingsTabConnect:
 						a.viewSettingsConnect(c)
 					case SettingsTabShortcuts:

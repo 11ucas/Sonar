@@ -169,7 +169,7 @@ type CategoryPageResult struct {
 	HasMore bool
 }
 
-const currentSchemaVersion = 4
+const currentSchemaVersion = 5
 
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
 func Open(dbPath string) (*Store, error) {
@@ -325,6 +325,51 @@ func (s *Store) migrate(fileBacked bool) error {
 			updated_at    INTEGER NOT NULL,
 			UNIQUE(file_id)
 		);`,
+		`CREATE TABLE IF NOT EXISTS transfers (
+			id                TEXT PRIMARY KEY,
+			direction         TEXT NOT NULL,
+			source_host_id    TEXT NOT NULL,
+			dest_host_id      TEXT NOT NULL,
+			source_host_name  TEXT NOT NULL DEFAULT '',
+			dest_host_name    TEXT NOT NULL DEFAULT '',
+			display_name      TEXT NOT NULL,
+			source_paths_json TEXT NOT NULL DEFAULT '[]',
+			dest_dir          TEXT NOT NULL,
+			status            TEXT NOT NULL,
+			phase             TEXT NOT NULL DEFAULT '',
+			archive_mode      INTEGER NOT NULL DEFAULT 0,
+			total_files       INTEGER NOT NULL DEFAULT 0,
+			completed_files   INTEGER NOT NULL DEFAULT 0,
+			skipped_symlinks  INTEGER NOT NULL DEFAULT 0,
+			total_bytes       INTEGER NOT NULL DEFAULT 0,
+			transferred_bytes INTEGER NOT NULL DEFAULT 0,
+			conflict_policy   TEXT NOT NULL DEFAULT 'overwrite',
+			error_msg         TEXT NOT NULL DEFAULT '',
+			checkpoint_json   TEXT NOT NULL DEFAULT '{}',
+			created_at        INTEGER NOT NULL,
+			updated_at        INTEGER NOT NULL,
+			completed_at      INTEGER NOT NULL DEFAULT 0
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_transfers_updated ON transfers(updated_at DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_transfers_hosts ON transfers(source_host_id, dest_host_id, updated_at DESC);`,
+		`CREATE TABLE IF NOT EXISTS transfer_items (
+			id                INTEGER PRIMARY KEY AUTOINCREMENT,
+			task_id           TEXT NOT NULL REFERENCES transfers(id) ON DELETE CASCADE,
+			rel_path          TEXT NOT NULL,
+			source_path       TEXT NOT NULL,
+			dest_path         TEXT NOT NULL,
+			is_dir            INTEGER NOT NULL DEFAULT 0,
+			size              INTEGER NOT NULL DEFAULT 0,
+			mode              INTEGER NOT NULL DEFAULT 0,
+			mod_time_ns       INTEGER NOT NULL DEFAULT 0,
+			source_etag       TEXT NOT NULL DEFAULT '',
+			transferred_bytes INTEGER NOT NULL DEFAULT 0,
+			status            TEXT NOT NULL DEFAULT 'pending',
+			error_msg         TEXT NOT NULL DEFAULT '',
+			checkpoint_json   TEXT NOT NULL DEFAULT '{}',
+			UNIQUE(task_id, rel_path)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_transfer_items_task ON transfer_items(task_id, status);`,
 	}
 
 	for _, stmt := range stmts {
