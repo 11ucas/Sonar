@@ -3,7 +3,6 @@ package io.github.sonarapp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import mobile.Mobile
-import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,7 +17,6 @@ class CoreStartupTest {
         try {
             val first = Mobile.newClient(directory.absolutePath)
             val fingerprint = try {
-                assertEquals(1, JSONArray(first.listHostsJSON()).length())
                 first.deviceFingerprint().also { assertEquals(64, it.length) }
             } finally {
                 first.close()
@@ -26,7 +24,6 @@ class CoreStartupTest {
             val reopened = Mobile.newClient(directory.absolutePath)
             try {
                 assertEquals(fingerprint, reopened.deviceFingerprint())
-                assertEquals(1, JSONArray(reopened.listHostsJSON()).length())
             } finally {
                 reopened.close()
             }

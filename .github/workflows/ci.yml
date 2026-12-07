@@ -184,6 +184,25 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
 
+      - name: Verify Android host-only permissions
+        working-directory: android
+        run: |
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions app/build/outputs/apk/debug/app-debug.apk | tee /tmp/sonar-android-permissions.txt
+          if grep -q 'android.permission.CAMERA' /tmp/sonar-android-permissions.txt; then
+            echo 'Android APK must not request CAMERA'
+            exit 1
+          fi
+
+      - name: Verify Android host-only mobile bridge
+        working-directory: android
+        run: |
+          unzip -p build/core/sonar.aar classes.jar > /tmp/sonar-mobile.jar
+          javap -classpath /tmp/sonar-mobile.jar mobile.Client mobile.Mobile > /tmp/sonar-mobile-api.txt
+          if grep -Eq 'pairConnect|listHostsJSON|listDirJSON|refreshHost|forgetHost|modifyRemote|uploadFile|downloadFile|newTransfer' /tmp/sonar-mobile-api.txt; then
+            echo 'Android AAR still exposes an outbound client API'
+            exit 1
+          fi
+
       - name: Allow the Android emulator to use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -204,4 +223,5 @@ jobs:
             adb shell am start -W -n io.github.sonarapp/.MainActivity
             adb shell pidof io.github.sonarapp || { adb logcat -d -b crash; exit 1; }
             adb shell uiautomator dump /sdcard/sonar-window.xml
+            adb shell grep -q 'Sonar Connect' /sdcard/sonar-window.xml || { adb logcat -d -b crash; exit 1; }
             adb shell grep -q '授权目录' /sdcard/sonar-window.xml || { adb logcat -d -b crash; exit 1; }

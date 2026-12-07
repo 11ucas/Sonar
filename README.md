@@ -42,7 +42,7 @@ AWS 测试读取 `SONAR_S3_TEST_AWS_BUCKET`、`SONAR_S3_TEST_AWS_REGION` 和可�
 
 - [Android 构建与安装](android/README.md)
 
-在 **设置 → Sonar Connect** 直接打开开关即可使用内置中转，无需填写地址；如需自建服务，可在高级设置中覆盖中转地址。上线后点击 **添加设备** 会生成 10 分钟有效、单次使用的 URL 与二维码；另一台桌面端在 **添加远程主机 → Sonar Connect** 粘贴该 URL 即可连接。Android 可以扫码或粘贴邀请连接电脑，也可以开启共享让电脑访问手机上已授权的目录。Android 13 及以上可安装 GitHub Alpha APK。
+在 **设置 → Sonar Connect** 直接打开开关即可使用内置中转，无需填写地址；如需自建服务，可在高级设置中覆盖中转地址。上线后点击 **添加设备** 会生成 10 分钟有效、单次使用的 URL 与二维码；另一台桌面端在 **添加远程主机 → Sonar Connect** 粘贴该 URL 即可连接。Android 仅作为共享端：授权手机目录并由电脑连接访问，不提供从手机连接其他设备或浏览手机本地文件的入口。Android 13 及以上可安装 GitHub Alpha APK。
 
 CLI 主机使用同一套能力：
 

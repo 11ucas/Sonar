@@ -16,7 +16,7 @@ android {
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = providers.environmentVariable("SONAR_ANDROID_VERSION_CODE").orNull?.toInt() ?: 1
-        versionName = providers.environmentVariable("SONAR_ANDROID_VERSION").orNull ?: "0.3.0-dev"
+        versionName = providers.environmentVariable("SONAR_ANDROID_VERSION").orNull ?: "0.4.0-dev"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
@@ -63,7 +63,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.core:core-ktx:1.17.0")
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("com.google.zxing:core:3.5.4")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
