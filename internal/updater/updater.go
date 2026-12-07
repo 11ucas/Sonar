@@ -49,7 +49,7 @@ const (
 	StatusError
 )
 
-// ReleaseInfo describes a verified remote stable release matching this platform.
+// ReleaseInfo describes a remote release asset matching this platform.
 type ReleaseInfo struct {
 	Version     string
 	Tag         string
@@ -72,17 +72,28 @@ type State struct {
 	LastCheckedAt   time.Time
 	Err             string
 	ManualError     bool
+	// Upgrade is set only when Latest is a newer stable release. Chosen alpha
+	// installs and a manual switch back to an older stable leave it false, so
+	// the sidebar badge stays off.
+	Upgrade bool
+	// StableOffer is the latest stable release after a manual check, when the
+	// running build is a different version and that stable is not newer.
+	// It does not light the sidebar badge.
+	StableOffer *ReleaseInfo
+	// Alphas is the latest installable alpha per feature slug.
+	Alphas        []ReleaseInfo
+	AlphasLoading bool
+	AlphasLoaded  bool
+	AlphasErr     string
 }
 
-// HasUpdate reports whether a newer release has been discovered and is awaiting or undergoing installation.
+// HasUpdate reports whether a newer stable release is waiting or being installed.
 func (s State) HasUpdate() bool {
-	if s.Latest == nil {
+	if s.Latest == nil || !s.Upgrade {
 		return false
 	}
 	switch s.Status {
-	case StatusAvailable, StatusDownloading, StatusInstalling, StatusRestarting:
-		return true
-	case StatusError:
+	case StatusAvailable, StatusDownloading, StatusInstalling, StatusRestarting, StatusError:
 		return true
 	default:
 		return false
@@ -293,6 +304,9 @@ func (m *Manager) CheckNow() {
 }
 
 // Check queries GitHub Releases for the latest stable release.
+// A newer stable lights the sidebar badge. A manual check that finds some other
+// stable release, when that release is not newer, stores it on State.StableOffer
+// and leaves the badge off.
 // When manual is false, errors do not overwrite an existing known update or surface error banners.
 func (m *Manager) Check(ctx context.Context, manual bool) (*ReleaseInfo, error) {
 	m.mu.Lock()
@@ -341,6 +355,8 @@ func (m *Manager) Check(ctx context.Context, manual bool) (*ReleaseInfo, error) 
 		m.mu.Lock()
 		m.state.Status = StatusAvailable
 		m.state.Latest = cloneRelease(rel)
+		m.state.Upgrade = true
+		m.state.StableOffer = nil
 		m.state.LastCheckedAt = now
 		m.state.Err = ""
 		m.state.ManualError = false
@@ -356,12 +372,20 @@ func (m *Manager) Check(ctx context.Context, manual bool) (*ReleaseInfo, error) 
 	m.mu.Lock()
 	m.state.Status = StatusUpToDate
 	m.state.Latest = nil
+	m.state.Upgrade = false
 	m.state.LastCheckedAt = now
 	m.state.Err = ""
 	m.state.ManualError = false
 	m.state.Progress = 0
 	m.state.DownloadedBytes = 0
 	m.state.TotalBytes = 0
+	if manual {
+		if SameReleaseVersion(m.opts.CurrentVersion, rel.Version) {
+			m.state.StableOffer = nil
+		} else {
+			m.state.StableOffer = cloneRelease(rel)
+		}
+	}
 	snap, cbs := m.snapshotForNotifyLocked()
 	m.mu.Unlock()
 	dispatchNotify(snap, cbs)
@@ -375,18 +399,41 @@ func (m *Manager) StartUpdate() {
 	}()
 }
 
+// SwitchTo installs rel even when it is not a newer version.
+// The sidebar badge stays off for this install.
+func (m *Manager) SwitchTo(rel *ReleaseInfo) {
+	if m == nil || rel == nil {
+		return
+	}
+	cp := *rel
+	go func() {
+		_ = m.applyUpdate(context.Background(), &cp)
+	}()
+}
+
 // ApplyUpdate synchronously downloads, SHA256-verifies, atomically installs, and triggers relaunch.
 func (m *Manager) ApplyUpdate(ctx context.Context) error {
+	return m.applyUpdate(ctx, nil)
+}
+
+func (m *Manager) applyUpdate(ctx context.Context, override *ReleaseInfo) error {
 	m.mu.Lock()
-	if m.state.Latest == nil {
-		m.mu.Unlock()
-		return errors.New("no update available")
-	}
 	if m.state.Status == StatusDownloading || m.state.Status == StatusInstalling || m.state.Status == StatusRestarting {
 		m.mu.Unlock()
 		return nil
 	}
-	rel := cloneRelease(m.state.Latest)
+	rel := cloneRelease(override)
+	if rel == nil {
+		rel = cloneRelease(m.state.Latest)
+	}
+	if rel == nil {
+		m.mu.Unlock()
+		return errors.New("no update available")
+	}
+	m.state.Latest = cloneRelease(rel)
+	if override != nil {
+		m.state.Upgrade = false
+	}
 	m.state.Status = StatusDownloading
 	m.state.Progress = 0
 	m.state.DownloadedBytes = 0
@@ -1253,7 +1300,26 @@ func dispatchNotify(snap State, cbs []func(State)) {
 func cloneState(s State) State {
 	cp := s
 	cp.Latest = cloneRelease(s.Latest)
+	cp.StableOffer = cloneRelease(s.StableOffer)
+	if s.Alphas != nil {
+		cp.Alphas = append([]ReleaseInfo(nil), s.Alphas...)
+	}
 	return cp
+}
+
+// SameReleaseVersion reports whether current and candidate name the same release,
+// ignoring a leading v.
+func SameReleaseVersion(current, candidate string) bool {
+	c := normalizeReleaseVersion(current)
+	n := normalizeReleaseVersion(candidate)
+	return c != "" && c == n
+}
+
+func normalizeReleaseVersion(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimPrefix(s, "v")
+	s = strings.TrimPrefix(s, "V")
+	return s
 }
 
 func cloneRelease(r *ReleaseInfo) *ReleaseInfo {
