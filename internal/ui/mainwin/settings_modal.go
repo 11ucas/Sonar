@@ -1,13 +1,11 @@
 package mainwin
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"strings"
 	"time"
 
-	"github.com/11ucas/sonar/internal/ai"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
@@ -23,13 +21,12 @@ const (
 	SettingsTabDevices    = "devices"
 	SettingsTabConnect    = "connect"
 	SettingsTabShortcuts  = "shortcuts"
-	SettingsTabAI         = "ai"
 	SettingsTabAbout      = "about"
 )
 
 func normalizeSettingsTab(tab string) string {
 	switch tab {
-	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabShortcuts, SettingsTabAI, SettingsTabAbout, SettingsTabGeneral:
+	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabShortcuts, SettingsTabAbout, SettingsTabGeneral:
 		return tab
 	default:
 		return SettingsTabGeneral
@@ -52,7 +49,6 @@ func (a *App) OpenSettingsModal(tab string) {
 	a.settingsTab = normalizeSettingsTab(tab)
 	a.settingsLangOpen = false
 	a.icloudSettingsErr = ""
-	a.loadAIDraftFromEngine()
 	a.settingsOpen = true
 	if a.settingsTab == SettingsTabDevices {
 		a.refreshSettingsDevices()
@@ -76,7 +72,7 @@ func (a *App) OpenSettingsModal(tab string) {
 	}
 }
 
-// CloseSettingsModal flushes any pending AI text edits and closes the Settings modal.
+// CloseSettingsModal closes the Settings modal.
 func (a *App) CloseSettingsModal() {
 	a.settingsOpen = false
 	a.onSettingsModalClosed()
@@ -89,46 +85,6 @@ func (a *App) onSettingsModalClosed() {
 	a.shortcutErrSlot = -1
 	a.shortcutPageErr = nil
 	a.settingsLangOpen = false
-	a.commitAIDraftIfDirty()
-}
-
-func (a *App) loadAIDraftFromEngine() {
-	cfg := a.eng.AI.Config()
-	a.aiCfgDraft = cfg
-	a.aiNeverUploadCSV = strings.Join(cfg.NeverUploadPaths, ", ")
-	a.aiSavedSnapshot = cfg
-	a.aiSavedNeverUpload = a.aiNeverUploadCSV
-}
-
-func (a *App) isAIDraftDirty() bool {
-	return a.aiCfgDraft.Enabled != a.aiSavedSnapshot.Enabled ||
-		a.aiCfgDraft.Provider != a.aiSavedSnapshot.Provider ||
-		a.aiCfgDraft.BaseURL != a.aiSavedSnapshot.BaseURL ||
-		a.aiCfgDraft.APIKey != a.aiSavedSnapshot.APIKey ||
-		a.aiCfgDraft.Model != a.aiSavedSnapshot.Model ||
-		a.aiCfgDraft.PrivacyMode != a.aiSavedSnapshot.PrivacyMode ||
-		a.aiNeverUploadCSV != a.aiSavedNeverUpload
-}
-
-func (a *App) commitAIDraftIfDirty() {
-	if !a.isAIDraftDirty() {
-		return
-	}
-	parts := strings.Split(a.aiNeverUploadCSV, ",")
-	var clean []string
-	for _, s := range parts {
-		s = strings.TrimSpace(s)
-		if s != "" {
-			clean = append(clean, s)
-		}
-	}
-	a.aiCfgDraft.NeverUploadPaths = clean
-	a.eng.Config.AI = a.aiCfgDraft
-	a.eng.AI.UpdateConfig(a.aiCfgDraft)
-	a.aiSavedSnapshot = a.aiCfgDraft
-	a.aiSavedNeverUpload = a.aiNeverUploadCSV
-	a.saveConfigAsync()
-	a.notifyPrefsChanged()
 }
 
 func formattedVersionShort() string {
@@ -179,7 +135,6 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				{SettingsTabTransfers, a.t("settings.cat_transfers"), theme.IconArrowUpDown, transferDot},
 				{SettingsTabConnect, a.t("settings.cat_connect"), theme.IconConnect, false},
 				{SettingsTabShortcuts, a.t("settings.cat_shortcuts"), theme.IconKeyboard, false},
-				{SettingsTabAI, a.t("settings.cat_ai"), theme.IconSparkles, false},
 				{SettingsTabAbout, a.t("settings.cat_about"), theme.IconInfo, a.updateState().HasUpdate()},
 			}
 			for _, cat := range cats {
@@ -228,14 +183,8 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						a.shortcutErrSlot = -1
 						a.shortcutPageErr = nil
 					}
-					if a.settingsTab == SettingsTabAI && item.id != SettingsTabAI {
-						a.commitAIDraftIfDirty()
-					}
 					a.settingsTab = item.id
 					a.settingsLangOpen = false
-					if item.id == SettingsTabAI {
-						a.loadAIDraftFromEngine()
-					}
 					if item.id == SettingsTabDevices {
 						a.refreshSettingsDevices()
 					}
@@ -270,9 +219,6 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 			case SettingsTabShortcuts:
 				titleKey = "settings.cat_shortcuts"
 				descKey = "settings.shortcuts_desc"
-			case SettingsTabAI:
-				titleKey = "settings.cat_ai"
-				descKey = "settings.ai_desc"
 			case SettingsTabAbout:
 				titleKey = "settings.cat_about"
 				descKey = "settings.about_desc"
@@ -326,8 +272,6 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						a.viewSettingsConnect(c)
 					case SettingsTabShortcuts:
 						a.viewSettingsShortcuts(c)
-					case SettingsTabAI:
-						a.viewSettingsAI(c)
 					case SettingsTabAbout:
 						a.viewSettingsAbout(c)
 					default:
@@ -516,148 +460,6 @@ func (a *App) viewSettingsAppearance(c *ui.Context) {
 						a.SetThemeMode(config.ThemeLight)
 					}
 				})
-			})
-		})
-	})
-}
-
-func (a *App) viewSettingsAI(c *ui.Context) {
-	p := a.palette
-	st := a.eng.AI.Status(context.Background())
-
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(6, 28, 22, 28).Gap(14).Children(func() {
-			// Card 1: Auto-categorization toggle + Privacy Mode
-			ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
-				ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
-						ui.Text(c, a.t("settings.ai_auto_cat")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-						ui.Text(c, a.t("settings.ai_auto_cat_desc")).FontSize(11.5).TextColor(p.TextMuted)
-					})
-					if next, changed := a.viewSwitch(c, "switch:ai-auto-cat", a.t("settings.ai_auto_cat"), a.aiCfgDraft.Enabled); changed {
-						a.aiCfgDraft.Enabled = next
-						a.commitAIDraftIfDirty()
-					}
-				})
-
-				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
-
-				ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
-						ui.Text(c, a.t("settings.privacy_mode")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-						ui.Text(c, a.t("settings.privacy_mode_desc")).FontSize(11.5).TextColor(p.TextMuted)
-					})
-					ui.Row(c).Padding(2).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-						if a.segBtn(c, "ai-privacy", "local_only", a.t("settings.local_only"), a.aiCfgDraft.PrivacyMode != "hybrid").Clicked() {
-							a.aiCfgDraft.PrivacyMode = "local_only"
-							a.commitAIDraftIfDirty()
-						}
-						if a.segBtn(c, "ai-privacy", "hybrid", a.t("settings.hybrid"), a.aiCfgDraft.PrivacyMode == "hybrid").Clicked() {
-							a.aiCfgDraft.PrivacyMode = "hybrid"
-							a.commitAIDraftIfDirty()
-						}
-					})
-				})
-			})
-
-			// Card 2: Endpoint + Model + Never Upload
-			ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
-				// API Endpoint + quick presets
-				ui.Column(c).FillWidth().Padding(13, 16).Gap(8).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Column(c).Grow(1).Gap(2).Children(func() {
-							ui.Text(c, a.t("settings.api_endpoint")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-							ui.Text(c, a.t("settings.api_endpoint_desc")).FontSize(11.5).TextColor(p.TextMuted)
-						})
-						if a.pillToggle(c, a.t("settings.ollama_local"), ai.IsLocalEndpoint(a.aiCfgDraft.BaseURL)).Clicked() {
-							a.aiCfgDraft.Provider = "ollama"
-							a.aiCfgDraft.BaseURL = "http://127.0.0.1:11434/v1"
-							a.aiCfgDraft.Model = "qwen2.5:7b"
-							a.commitAIDraftIfDirty()
-						}
-						if a.pillToggle(c, a.t("settings.openai_api"), strings.Contains(a.aiCfgDraft.BaseURL, "openai.com")).Clicked() {
-							a.aiCfgDraft.Provider = "openai_compatible"
-							a.aiCfgDraft.BaseURL = "https://api.openai.com/v1"
-							a.aiCfgDraft.Model = "gpt-4o-mini"
-							a.aiCfgDraft.PrivacyMode = "hybrid"
-							a.commitAIDraftIfDirty()
-						}
-					})
-					endpointField := ui.Row(c).FillWidth().Height(32).PaddingX(10).AlignItems(ui.Center).
-						Background(p.BgInput).Border(1, p.BorderDefault).Radius(6)
-					endpointField.Children(func() {
-						inp := a.styledTextInput(c, &a.aiCfgDraft.BaseURL).
-							Placeholder("http://127.0.0.1:11434/v1")
-						if inp.Submitted() || inp.FocusLeft() {
-							a.commitAIDraftIfDirty()
-						}
-					})
-					a.highlightFocusedInputFrame(endpointField)
-				})
-
-				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
-
-				// Model
-				ui.Column(c).FillWidth().Padding(13, 16).Gap(6).Children(func() {
-					ui.Text(c, a.t("settings.model")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-					ui.Text(c, a.t("settings.model_desc")).FontSize(11.5).TextColor(p.TextMuted)
-					modelField := ui.Row(c).FillWidth().Height(32).PaddingX(10).AlignItems(ui.Center).
-						Background(p.BgInput).Border(1, p.BorderDefault).Radius(6)
-					modelField.Children(func() {
-						inp := a.styledTextInput(c, &a.aiCfgDraft.Model).
-							Placeholder("qwen2.5:7b")
-						if inp.Submitted() || inp.FocusLeft() {
-							a.commitAIDraftIfDirty()
-						}
-					})
-					a.highlightFocusedInputFrame(modelField)
-				})
-
-				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
-
-				// Never Upload
-				ui.Column(c).FillWidth().Padding(13, 16).Gap(6).Children(func() {
-					ui.Text(c, a.t("settings.never_upload")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-					ui.Text(c, a.t("settings.never_upload_desc")).FontSize(11.5).TextColor(p.TextMuted)
-					neverUploadField := ui.Row(c).FillWidth().Height(32).PaddingX(10).AlignItems(ui.Center).
-						Background(p.BgInput).Border(1, p.BorderDefault).Radius(6)
-					neverUploadField.Children(func() {
-						inp := a.styledTextInput(c, &a.aiNeverUploadCSV).
-							Placeholder("~/.ssh, ~/Finance, ~/Documents/Keys")
-						if inp.Submitted() || inp.FocusLeft() {
-							a.commitAIDraftIfDirty()
-						}
-					})
-					a.highlightFocusedInputFrame(neverUploadField)
-				})
-			})
-
-			// Card 3: Live queue stats + Scan Current Folder
-			ui.Row(c).FillWidth().Padding(11, 14).Radius(9).Background(p.BgSidebar).Border(1, p.BorderSubtle).
-				AlignItems(ui.Center).Gap(12).Children(func() {
-				q := st.Queue
-				ui.Text(c, a.tf("settings.queue_stats", q.Done, q.Pending, q.Skipped, q.Failed)).
-					FontSize(11.5).TextColor(p.TextMuted).Grow(1)
-				scanBtn := ui.Box(c).Padding(5, 11).Radius(6).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).Children(func() {
-					ui.Text(c, a.t("settings.scan_folder")).FontSize(11.5).TextColor(p.TextPrimary)
-				})
-				if scanBtn.Clicked() && !st.Running && a.curTab().HostID == provider.LocalHostID && a.curTab().CategoryID == "" {
-					a.commitAIDraftIfDirty()
-					dir := a.curTab().Dir
-					go func() {
-						stats, err := a.eng.AI.ClassifyDirectories(context.Background(), []string{dir})
-						if a.win != nil {
-							a.win.Update(func() {
-								a.statusNote = a.tf("note.classification_scan", stats.Classified, stats.Skipped, stats.Failed)
-								if err != nil {
-									a.statusNote = a.tf("note.classification_failed", err.Error())
-								}
-								a.refreshCategories()
-							})
-						}
-					}()
-					a.statusNote = a.t("note.ai_scanning")
-				}
 			})
 		})
 	})

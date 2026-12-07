@@ -321,11 +321,6 @@ func (a *App) entryMatchesFilter(ent provider.Entry, lowerQuery string) bool {
 			return true
 		}
 	}
-	for _, tag := range ent.Tags {
-		if strings.Contains(strings.ToLower(tag), lowerQuery) {
-			return true
-		}
-	}
 	return false
 }
 

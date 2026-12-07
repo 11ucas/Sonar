@@ -9,7 +9,7 @@ import (
 
 // SearchKnownFiles reads the user-facing catalog independently of the legacy
 // path snapshot. Empty searches use the much smaller visit history.
-func (s *Store) SearchKnownFiles(ctx context.Context, host, category string, exact, tags bool) ([]FileRecord, error) {
+func (s *Store) SearchKnownFiles(ctx context.Context, host, tag string, exact, tags bool) ([]FileRecord, error) {
 	if !tags {
 		rows, err := s.readDB.QueryContext(ctx, `
 			SELECT path FROM frecency WHERE host_id = ?
@@ -30,20 +30,19 @@ func (s *Store) SearchKnownFiles(ctx context.Context, host, category string, exa
 		return records, rows.Err()
 	}
 	cmp := " = ?"
-	value := category
+	value := strings.ToLower(strings.TrimSpace(tag))
 	if !exact {
 		cmp = " LIKE ? ESCAPE '\\'"
-		value = "%" + escapeLikePattern(category) + "%"
+		value = "%" + escapeLikePattern(value) + "%"
 	}
 	rows, err := s.readDB.QueryContext(ctx, `
-		SELECT f.id, f.path, f.name, f.is_dir, f.size, f.category_id,
-		       COALESCE((SELECT GROUP_CONCAT(t.tag, ',') FROM file_tags t WHERE t.file_id = f.id), '')
-		FROM files f WHERE f.host_id = ? AND (
-			(f.category_id != '' AND LOWER(f.category_id)`+cmp+`) OR
-			EXISTS(SELECT 1 FROM file_tags t WHERE t.file_id = f.id AND LOWER(t.tag)`+cmp+`) OR
-			EXISTS(SELECT 1 FROM file_native_tags n WHERE n.file_id = f.id AND n.tag_key`+cmp+`)
-		) ORDER BY f.id
-	`, host, value, value, value)
+		SELECT f.id, f.path, f.name, f.is_dir, f.size
+		FROM files f
+		WHERE f.host_id = ? AND EXISTS(
+			SELECT 1 FROM file_native_tags n WHERE n.file_id = f.id AND n.tag_key`+cmp+`
+		)
+		ORDER BY f.id
+	`, host, value)
 	if err != nil {
 		return nil, err
 	}
@@ -52,12 +51,8 @@ func (s *Store) SearchKnownFiles(ctx context.Context, host, category string, exa
 	var ids []int64
 	for rows.Next() {
 		r := FileRecord{HostID: host}
-		var tagList string
-		if err := rows.Scan(&r.ID, &r.Path, &r.Name, &r.IsDir, &r.Size, &r.CategoryID, &tagList); err != nil {
+		if err := rows.Scan(&r.ID, &r.Path, &r.Name, &r.IsDir, &r.Size); err != nil {
 			return nil, err
-		}
-		if tagList != "" {
-			r.Tags = strings.Split(tagList, ",")
 		}
 		records = append(records, r)
 		ids = append(ids, r.ID)
@@ -74,6 +69,7 @@ func (s *Store) SearchKnownFiles(ctx context.Context, host, category string, exa
 	}
 	for i := range records {
 		records[i].NativeTags = native[records[i].ID]
+		records[i].NativeTagsKnown = true
 	}
 	return records, nil
 }

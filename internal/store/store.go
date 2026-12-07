@@ -14,7 +14,7 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 )
 
-// FileRecord mirrors a row in the `files` table joined with optional AI metadata.
+// FileRecord mirrors a row in the `files` table.
 type FileRecord struct {
 	ID          int64
 	HostID      string
@@ -29,60 +29,9 @@ type FileRecord struct {
 	ContentHash string
 	CtimeNs     int64
 	IndexedAt   int64
-	CategoryID  string
-	Summary     string
-	AISource    string
-	IsLocked    bool
-	Tags        []string
 	NativeTags  []provider.NativeTag
 	// NativeTagsKnown distinguishes an authoritative empty tag list from "not observed".
 	NativeTagsKnown bool
-}
-
-// AIMeta holds classification metadata for a single file.
-type AIMeta struct {
-	FileID       int64
-	CategoryID   string
-	Summary      string
-	Source       string // "rule" | "local_llm" | "cloud_llm" | "manual"
-	Confidence   float64
-	IsLocked     bool
-	Tags         []string
-	ClassifiedAt int64
-}
-
-// AIJob represents a queued file awaiting background classification.
-type AIJob struct {
-	JobID      int64
-	FileID     int64
-	HostID     string
-	Path       string
-	Name       string
-	Ext        string
-	Size       int64
-	ModTimeNs  int64
-	Attempts   int
-	IsLocked   bool
-	CategoryID string
-}
-
-// AIQueueStats summarizes the background AI job queue state.
-type AIQueueStats struct {
-	Pending int
-	Running int
-	Done    int
-	Failed  int
-	Skipped int
-}
-
-// Category represents a sidebar AI/rule category with its item count.
-type Category struct {
-	ID        string
-	Name      string
-	Icon      string
-	IsBuiltin bool
-	SortOrder int
-	Count     int
 }
 
 // FrecencyRecord holds frequency+recency visit metrics for a path.
@@ -132,7 +81,7 @@ type NativeTagPageOptions struct {
 	HostID   string
 	TagKey   string
 	Filter   string
-	SortBy   CategorySort
+	SortBy   NativeTagSort
 	SortDesc bool
 	Offset   int
 	Limit    int
@@ -143,33 +92,16 @@ type NativeTagPageResult struct {
 	HasMore bool
 }
 
-// CategorySort identifies the sort column for paginated AI category queries.
-type CategorySort int
+// NativeTagSort identifies the sort column for paginated Finder tag queries.
+type NativeTagSort int
 
 const (
-	CategorySortName CategorySort = iota
-	CategorySortSize
-	CategorySortModified
+	NativeTagSortName NativeTagSort = iota
+	NativeTagSortSize
+	NativeTagSortModified
 )
 
-// CategoryPageOptions configures a paginated, indexed category file query.
-type CategoryPageOptions struct {
-	HostID     string
-	CategoryID string
-	Filter     string
-	SortBy     CategorySort
-	SortDesc   bool
-	Offset     int
-	Limit      int
-}
-
-// CategoryPageResult holds one page of category files and whether more pages exist.
-type CategoryPageResult struct {
-	Records []FileRecord
-	HasMore bool
-}
-
-const currentSchemaVersion = 5
+const currentSchemaVersion = 6
 
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
 func Open(dbPath string) (*Store, error) {
@@ -378,28 +310,13 @@ func (s *Store) migrate(fileBacked bool) error {
 		}
 	}
 
-	if err := s.migrateCategoryIndexes(userVer); err != nil {
+	if err := s.migrateCategoryIndexes(); err != nil {
 		return err
 	}
 	if err := s.migrateNativeTags(userVer); err != nil {
 		return err
 	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	for _, cat := range BuiltinCategories() {
-		_, err := tx.Exec(
-			`INSERT OR IGNORE INTO categories(id, name, icon, is_builtin, sort_order) VALUES(?, ?, ?, 1, ?)`,
-			cat.ID, cat.Name, cat.Icon, cat.SortOrder,
-		)
-		if err != nil {
-			_ = tx.Rollback()
-			return err
-		}
-	}
-	if err := tx.Commit(); err != nil {
+	if err := s.migrateRetireAI(userVer); err != nil {
 		return err
 	}
 	if _, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d;`, currentSchemaVersion)); err != nil {
@@ -430,6 +347,33 @@ func (s *Store) migrateNativeTags(fromVer int) error {
 		}
 	}
 	return nil
+}
+
+// migrateRetireAI removes all legacy AI classification data once when upgrading
+// from a pre-v5 database. The empty compatibility tables and columns stay in
+// place for one stable release so older Alpha builds can still open the file.
+func (s *Store) migrateRetireAI(fromVer int) error {
+	if fromVer >= 5 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, stmt := range []string{
+		`DELETE FROM file_ai_meta`,
+		`DELETE FROM file_tags`,
+		`DELETE FROM ai_jobs`,
+		`DELETE FROM categories`,
+		`UPDATE files SET category_id = ''`,
+		`DELETE FROM content_fts`,
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("retire AI classification: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 // NativeTagBackfillRequired reports whether the v3 -> v4 migration still needs
@@ -468,7 +412,7 @@ func (s *Store) hasColumn(table, col string) (bool, error) {
 	return false, rows.Err()
 }
 
-func (s *Store) migrateCategoryIndexes(fromVer int) error {
+func (s *Store) migrateCategoryIndexes() error {
 	hasCat, err := s.hasColumn("files", "category_id")
 	if err != nil {
 		return err
@@ -518,37 +462,10 @@ func (s *Store) migrateCategoryIndexes(fromVer int) error {
 		}
 	}
 
-	// v3 cleanup: strip auto-rule categories from hidden/worktree/cache/dependency noise paths
-	// while preserving user-locked manual overrides and LLM classifications.
-	if fromVer > 0 && fromVer < 3 {
-		if _, err := s.db.Exec(`
-			DELETE FROM file_ai_meta
-			WHERE is_locked = 0 AND source = 'rule' AND file_id IN (
-				SELECT id FROM files
-				WHERE path LIKE '%/.%'
-				   OR path LIKE '%/worktrees/%'
-				   OR path LIKE '%/node_modules/%'
-				   OR path LIKE '%/vendor/%'
-				   OR path LIKE '%/bower_components/%'
-				   OR path LIKE '%/site-packages/%'
-				   OR path LIKE '%/go/pkg/mod/%'
-				   OR path LIKE '%/Library/%'
-				   OR path LIKE '%/Caches/%'
-				   OR path LIKE '%/CachedData/%'
-				   OR path LIKE '%/DerivedData/%'
-				   OR path LIKE '%/Pods/%'
-				   OR path LIKE '%/Trash/%'
-				   OR path LIKE '%/__pycache__/%'
-			)
-		`); err != nil {
-			return fmt.Errorf("prune noisy rule categories: %w", err)
-		}
-	}
 	return nil
 }
 
-// UpsertFiles inserts or updates a batch of file metadata records in one transaction,
-// applying lightweight deterministic rule-based categories for immediate UX.
+// UpsertFiles inserts or updates a batch of file metadata records in one transaction.
 func (s *Store) UpsertFiles(ctx context.Context, records []FileRecord) error {
 	if len(records) == 0 {
 		return nil
@@ -579,31 +496,6 @@ func (s *Store) UpsertFiles(ctx context.Context, records []FileRecord) error {
 	}
 	defer fileStmt.Close()
 
-	aiStmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO file_ai_meta(file_id, category_id, summary, source, confidence, is_locked, classified_at)
-		VALUES(?, ?, '', 'rule', 0.85, 0, ?)
-		ON CONFLICT(file_id) DO UPDATE SET
-			category_id = excluded.category_id,
-			classified_at = excluded.classified_at
-		WHERE file_ai_meta.is_locked = 0 AND file_ai_meta.source = 'rule'
-	`)
-	if err != nil {
-		return err
-	}
-	defer aiStmt.Close()
-
-	tagStmt, err := tx.PrepareContext(ctx, `INSERT OR IGNORE INTO file_tags(file_id, tag) VALUES(?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer tagStmt.Close()
-
-	clearRuleAIStmt, err := tx.PrepareContext(ctx, `DELETE FROM file_ai_meta WHERE file_id = ? AND is_locked = 0 AND source = 'rule'`)
-	if err != nil {
-		return err
-	}
-	defer clearRuleAIStmt.Close()
-
 	clearNativeStmt, err := tx.PrepareContext(ctx, `DELETE FROM file_native_tags WHERE file_id = ?`)
 	if err != nil {
 		return err
@@ -618,7 +510,6 @@ func (s *Store) UpsertFiles(ctx context.Context, records []FileRecord) error {
 	}
 	defer nativeStmt.Close()
 
-	now := time.Now().Unix()
 	for _, r := range records {
 		if r.NativeTagsKnown {
 			if err := nativetag.Validate(r.NativeTags); err != nil {
@@ -647,16 +538,6 @@ func (s *Store) UpsertFiles(ctx context.Context, records []FileRecord) error {
 				}
 			}
 		}
-		if !r.IsDir {
-			if catID, tag := classifyByRulePath(r.Path, r.Name, r.Ext); catID != "" {
-				_, _ = aiStmt.ExecContext(ctx, fileID, catID, now)
-				if tag != "" {
-					_, _ = tagStmt.ExecContext(ctx, fileID, tag)
-				}
-			} else if isExcludedFromRuleCategory(r.Path) {
-				_, _ = clearRuleAIStmt.ExecContext(ctx, fileID)
-			}
-		}
 	}
 
 	return tx.Commit()
@@ -682,21 +563,16 @@ func (s *Store) EnsureFile(ctx context.Context, r FileRecord) (int64, error) {
 	return id, err
 }
 
-// GetFileByPath looks up a single file record along with its AI metadata and tags.
+// GetFileByPath looks up a single file record along with its Finder tags.
 func (s *Store) GetFileByPath(ctx context.Context, hostID, path string) (FileRecord, bool, error) {
 	var r FileRecord
-	var isDir, isLocked int
-	var tagsCSV string
+	var isDir int
 	err := s.readDB.QueryRowContext(ctx, `
-		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash,
-		       COALESCE(m.category_id, ''), COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
-		       COALESCE((SELECT GROUP_CONCAT(t.tag, ',') FROM file_tags t WHERE t.file_id = f.id), '')
+		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash
 		FROM files f
-		LEFT JOIN file_ai_meta m ON m.file_id = f.id
 		WHERE f.host_id = ? AND f.path = ?
 	`, hostID, path).Scan(
 		&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.CtimeNs, &r.MimeType, &r.ContentHash,
-		&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV,
 	)
 	if err == sql.ErrNoRows {
 		return FileRecord{}, false, nil
@@ -705,10 +581,6 @@ func (s *Store) GetFileByPath(ctx context.Context, hostID, path string) (FileRec
 		return FileRecord{}, false, err
 	}
 	r.IsDir = isDir == 1
-	r.IsLocked = isLocked == 1
-	if tagsCSV != "" {
-		r.Tags = strings.Split(tagsCSV, ",")
-	}
 	tagMap, err := s.loadNativeTagsForIDs(ctx, []int64{r.ID})
 	if err != nil {
 		return FileRecord{}, false, err
@@ -758,261 +630,9 @@ func (s *Store) loadNativeTagsForIDs(ctx context.Context, ids []int64) (map[int6
 	return out, nil
 }
 
-// GetFileAIMeta retrieves the AI metadata for a host+path.
-func (s *Store) GetFileAIMeta(ctx context.Context, hostID, path string) (AIMeta, bool, error) {
-	var m AIMeta
-	var locked int
-	var tagsCSV string
-	err := s.readDB.QueryRowContext(ctx, `
-		SELECT m.file_id, COALESCE(m.category_id, ''), m.summary, m.source, m.confidence, m.is_locked, m.classified_at,
-		       COALESCE((SELECT GROUP_CONCAT(t.tag, ',') FROM file_tags t WHERE t.file_id = m.file_id), '')
-		FROM files f
-		INNER JOIN file_ai_meta m ON m.file_id = f.id
-		WHERE f.host_id = ? AND f.path = ?
-	`, hostID, path).Scan(&m.FileID, &m.CategoryID, &m.Summary, &m.Source, &m.Confidence, &locked, &m.ClassifiedAt, &tagsCSV)
-	if err == sql.ErrNoRows {
-		return AIMeta{}, false, nil
-	}
-	if err != nil {
-		return AIMeta{}, false, err
-	}
-	m.IsLocked = locked == 1
-	if tagsCSV != "" {
-		m.Tags = strings.Split(tagsCSV, ",")
-	}
-	return m, true, nil
-}
-
-// UpsertAIMeta writes AI/rule/manual classification for a file.
-// If the existing record has is_locked = 1 and forceLock == false, the update is ignored to protect manual overrides.
-func (s *Store) UpsertAIMeta(ctx context.Context, meta AIMeta, forceLock bool) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	if !forceLock {
-		var locked int
-		err := tx.QueryRowContext(ctx, `SELECT is_locked FROM file_ai_meta WHERE file_id = ?`, meta.FileID).Scan(&locked)
-		if err == nil && locked == 1 {
-			return nil // respect manual lock
-		}
-	}
-
-	now := meta.ClassifiedAt
-	if now == 0 {
-		now = time.Now().Unix()
-	}
-	lockedInt := 0
-	if meta.IsLocked || forceLock {
-		lockedInt = 1
-	}
-
-	var catParam any = nil
-	if meta.CategoryID != "" {
-		catParam = meta.CategoryID
-	}
-
-	_, err = tx.ExecContext(ctx, `
-		INSERT INTO file_ai_meta(file_id, category_id, summary, source, confidence, is_locked, classified_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(file_id) DO UPDATE SET
-			category_id = excluded.category_id,
-			summary = excluded.summary,
-			source = excluded.source,
-			confidence = excluded.confidence,
-			is_locked = excluded.is_locked,
-			classified_at = excluded.classified_at
-	`, meta.FileID, catParam, meta.Summary, meta.Source, meta.Confidence, lockedInt, now)
-	if err != nil {
-		return err
-	}
-
-	if meta.Tags != nil {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM file_tags WHERE file_id = ?`, meta.FileID); err != nil {
-			return err
-		}
-		for _, tag := range meta.Tags {
-			clean := strings.TrimSpace(strings.TrimPrefix(strings.ToLower(tag), "#"))
-			if clean == "" {
-				continue
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO file_tags(file_id, tag) VALUES(?, ?)`, meta.FileID, clean); err != nil {
-				return err
-			}
-		}
-	}
-
-	return tx.Commit()
-}
-
-// SetManualCategory sets a user-chosen category on a path and locks it against automatic overwrites.
-func (s *Store) SetManualCategory(ctx context.Context, hostID, path, categoryID string) error {
-	rec, ok, err := s.GetFileByPath(ctx, hostID, path)
-	if err != nil {
-		return err
-	}
-	var fileID int64
-	if !ok {
-		info, statErr := os.Stat(path)
-		if statErr != nil {
-			return statErr
-		}
-		fileID, err = s.EnsureFile(ctx, FileRecord{
-			HostID:     hostID,
-			Path:       path,
-			ParentPath: filepath.Dir(path),
-			Name:       filepath.Base(path),
-			Ext:        strings.ToLower(filepath.Ext(path)),
-			IsDir:      info.IsDir(),
-			Size:       info.Size(),
-			ModTimeNs:  info.ModTime().UnixNano(),
-			IndexedAt:  time.Now().Unix(),
-		})
-		if err != nil {
-			return err
-		}
-	} else {
-		fileID = rec.ID
-	}
-
-	return s.UpsertAIMeta(ctx, AIMeta{
-		FileID:     fileID,
-		CategoryID: categoryID,
-		Summary:    rec.Summary,
-		Source:     "manual",
-		Confidence: 1.0,
-		IsLocked:   true,
-	}, true)
-}
-
-// UnlockAIMeta clears the manual lock so the file can be re-classified automatically.
-func (s *Store) UnlockAIMeta(ctx context.Context, hostID, path string) error {
-	_, err := s.db.ExecContext(ctx, `
-		UPDATE file_ai_meta SET is_locked = 0
-		WHERE file_id = (SELECT id FROM files WHERE host_id = ? AND path = ?)
-	`, hostID, path)
-	return err
-}
-
 // UpdateFileContentHash saves the extracted content hash to skip unchanged files on future scans.
 func (s *Store) UpdateFileContentHash(ctx context.Context, fileID int64, hash string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE files SET content_hash = ? WHERE id = ?`, hash, fileID)
-	return err
-}
-
-// EnqueueAIJob inserts or resets a pending AI classification job for fileID.
-func (s *Store) EnqueueAIJob(ctx context.Context, fileID int64) error {
-	now := time.Now().Unix()
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO ai_jobs(file_id, status, attempts, last_error, updated_at)
-		VALUES(?, 'pending', 0, '', ?)
-		ON CONFLICT(file_id) DO UPDATE SET
-			status = 'pending',
-			last_error = '',
-			updated_at = excluded.updated_at
-		WHERE ai_jobs.status != 'running'
-	`, fileID, now)
-	return err
-}
-
-// ClaimPendingAIJobs atomically marks up to limit pending jobs as 'running' and returns them.
-func (s *Store) ClaimPendingAIJobs(ctx context.Context, limit int) ([]AIJob, error) {
-	if limit <= 0 {
-		limit = 4
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-
-	rows, err := tx.QueryContext(ctx, `
-		SELECT j.id, f.id, f.host_id, f.path, f.name, f.ext, f.size, f.mtime_ns, j.attempts,
-		       COALESCE(m.is_locked, 0), COALESCE(m.category_id, '')
-		FROM ai_jobs j
-		INNER JOIN files f ON f.id = j.file_id
-		LEFT JOIN file_ai_meta m ON m.file_id = f.id
-		WHERE j.status = 'pending' AND f.is_dir = 0
-		ORDER BY j.updated_at ASC
-		LIMIT ?
-	`, limit)
-	if err != nil {
-		return nil, err
-	}
-	var jobs []AIJob
-	for rows.Next() {
-		var jb AIJob
-		var locked int
-		if err := rows.Scan(&jb.JobID, &jb.FileID, &jb.HostID, &jb.Path, &jb.Name, &jb.Ext, &jb.Size, &jb.ModTimeNs, &jb.Attempts, &locked, &jb.CategoryID); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		jb.IsLocked = locked == 1
-		jobs = append(jobs, jb)
-	}
-	rows.Close()
-
-	now := time.Now().Unix()
-	for _, jb := range jobs {
-		if _, err := tx.ExecContext(ctx, `UPDATE ai_jobs SET status = 'running', attempts = attempts + 1, updated_at = ? WHERE id = ?`, now, jb.JobID); err != nil {
-			return nil, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return jobs, nil
-}
-
-// CompleteAIJob updates a job's terminal status ('done' | 'failed' | 'skipped').
-func (s *Store) CompleteAIJob(ctx context.Context, jobID int64, status, lastErr string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE ai_jobs SET status = ?, last_error = ?, updated_at = ? WHERE id = ?`,
-		status, lastErr, time.Now().Unix(), jobID)
-	return err
-}
-
-// AIQueueStats returns counts per job status.
-func (s *Store) AIQueueStats(ctx context.Context) AIQueueStats {
-	var st AIQueueStats
-	rows, err := s.readDB.QueryContext(ctx, `SELECT status, COUNT(*) FROM ai_jobs GROUP BY status`)
-	if err != nil {
-		return st
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var status string
-		var cnt int
-		if err := rows.Scan(&status, &cnt); err == nil {
-			switch status {
-			case "pending":
-				st.Pending = cnt
-			case "running":
-				st.Running = cnt
-			case "done":
-				st.Done = cnt
-			case "failed":
-				st.Failed = cnt
-			case "skipped":
-				st.Skipped = cnt
-			}
-		}
-	}
-	return st
-}
-
-// UpsertCategory creates or updates a custom or built-in category.
-func (s *Store) UpsertCategory(ctx context.Context, cat Category) error {
-	builtin := 0
-	if cat.IsBuiltin {
-		builtin = 1
-	}
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO categories(id, name, icon, is_builtin, sort_order)
-		VALUES(?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET name = excluded.name, icon = excluded.icon, sort_order = excluded.sort_order
-	`, cat.ID, cat.Name, cat.Icon, builtin, cat.SortOrder)
 	return err
 }
 
@@ -1109,10 +729,8 @@ func (s *Store) DeletePathsBatch(ctx context.Context, hostID string, paths []str
 // LoadAllPaths loads all indexed files for building the fast in-memory fuzzy search index.
 func (s *Store) LoadAllPaths(ctx context.Context) ([]FileRecord, error) {
 	rows, err := s.readDB.QueryContext(ctx, `
-		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash,
-		       f.category_id, COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0)
+		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash
 		FROM files f
-		LEFT JOIN file_ai_meta m ON m.file_id = f.id
 	`)
 	if err != nil {
 		return nil, err
@@ -1123,13 +741,11 @@ func (s *Store) LoadAllPaths(ctx context.Context) ([]FileRecord, error) {
 	idToIdx := make(map[int64]int)
 	for rows.Next() {
 		var r FileRecord
-		var isDir, isLocked int
-		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.CtimeNs, &r.MimeType, &r.ContentHash,
-			&r.CategoryID, &r.Summary, &r.AISource, &isLocked); err != nil {
+		var isDir int
+		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.CtimeNs, &r.MimeType, &r.ContentHash); err != nil {
 			return nil, err
 		}
 		r.IsDir = isDir == 1
-		r.IsLocked = isLocked == 1
 		r.NativeTagsKnown = true
 		idToIdx[r.ID] = len(out)
 		out = append(out, r)
@@ -1138,23 +754,6 @@ func (s *Store) LoadAllPaths(ctx context.Context) ([]FileRecord, error) {
 		return nil, err
 	}
 
-	tagRows, err := s.readDB.QueryContext(ctx, `SELECT file_id, tag FROM file_tags`)
-	if err != nil {
-		return out, nil
-	}
-	defer tagRows.Close()
-	for tagRows.Next() {
-		var fid int64
-		var tag string
-		if err := tagRows.Scan(&fid, &tag); err == nil {
-			if idx, ok := idToIdx[fid]; ok {
-				out[idx].Tags = append(out[idx].Tags, tag)
-			}
-		}
-	}
-	if err := tagRows.Err(); err != nil {
-		return nil, err
-	}
 	nativeRows, err := s.readDB.QueryContext(ctx, `
 		SELECT file_id, tag_name, color
 		FROM file_native_tags
@@ -1177,7 +776,7 @@ func (s *Store) LoadAllPaths(ctx context.Context) ([]FileRecord, error) {
 	return out, nativeRows.Err()
 }
 
-// ListFilesUnderPrefix returns non-directory files under a root directory for content extraction / classification.
+// ListFilesUnderPrefix returns non-directory files under a root directory for content extraction.
 func (s *Store) ListFilesUnderPrefix(ctx context.Context, hostID, rootDir string, limit int) ([]FileRecord, error) {
 	if limit <= 0 {
 		limit = 2000
@@ -1185,11 +784,8 @@ func (s *Store) ListFilesUnderPrefix(ctx context.Context, hostID, rootDir string
 	clean := strings.TrimRight(filepath.Clean(rootDir), "/")
 	prefix := clean + "/%"
 	rows, err := s.readDB.QueryContext(ctx, `
-		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash,
-		       f.category_id, COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
-		       COALESCE((SELECT GROUP_CONCAT(t.tag, ',') FROM file_tags t WHERE t.file_id = f.id), '')
+		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash
 		FROM files f
-		LEFT JOIN file_ai_meta m ON m.file_id = f.id
 		WHERE f.host_id = ? AND f.is_dir = 0 AND f.path LIKE ?
 		ORDER BY f.mtime_ns DESC
 		LIMIT ?
@@ -1202,17 +798,11 @@ func (s *Store) ListFilesUnderPrefix(ctx context.Context, hostID, rootDir string
 	var out []FileRecord
 	for rows.Next() {
 		var r FileRecord
-		var isDir, isLocked int
-		var tagsCSV string
-		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.CtimeNs, &r.MimeType, &r.ContentHash,
-			&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV); err != nil {
+		var isDir int
+		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.CtimeNs, &r.MimeType, &r.ContentHash); err != nil {
 			return nil, err
 		}
 		r.IsDir = isDir == 1
-		r.IsLocked = isLocked == 1
-		if tagsCSV != "" {
-			r.Tags = strings.Split(tagsCSV, ",")
-		}
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -1262,198 +852,6 @@ func (s *Store) LoadFrecency(ctx context.Context) (map[string]float64, error) {
 		out[hostID+"\x00"+path] = score * math.Pow(0.5, days/7.0)
 	}
 	return out, rows.Err()
-}
-
-// BuiltinCategories returns the default sidebar categories without touching SQLite,
-// allowing the UI to render immediately before live counts finish loading.
-func BuiltinCategories() []Category {
-	return []Category{
-		{ID: "work_docs", Name: "Work Docs", Icon: "file-text", IsBuiltin: true, SortOrder: 10},
-		{ID: "finance", Name: "Invoices", Icon: "receipt", IsBuiltin: true, SortOrder: 20},
-		{ID: "code", Name: "Code Projects", Icon: "code", IsBuiltin: true, SortOrder: 30},
-		{ID: "media", Name: "Media & Images", Icon: "image", IsBuiltin: true, SortOrder: 40},
-		{ID: "archives", Name: "Archives", Icon: "archive", IsBuiltin: true, SortOrder: 50},
-	}
-}
-
-// ListCategories returns all categories with live file counts across all hosts.
-func (s *Store) ListCategories(ctx context.Context) ([]Category, error) {
-	return s.ListCategoriesForHost(ctx, "")
-}
-
-// ListCategoriesForHost returns all categories with live file counts scoped to hostID
-// (or across all hosts when hostID is empty).
-func (s *Store) ListCategoriesForHost(ctx context.Context, hostID string) ([]Category, error) {
-	var (
-		rows *sql.Rows
-		err  error
-	)
-	if hostID != "" {
-		rows, err = s.readDB.QueryContext(ctx, `
-			SELECT c.id, c.name, c.icon, c.is_builtin, c.sort_order, COALESCE(fc.cnt, 0)
-			FROM categories c
-			LEFT JOIN (
-				SELECT category_id, COUNT(*) AS cnt
-				FROM files
-				WHERE host_id = ? AND category_id != ''
-				GROUP BY category_id
-			) fc ON fc.category_id = c.id
-			ORDER BY c.sort_order ASC, c.name ASC
-		`, hostID)
-	} else {
-		rows, err = s.readDB.QueryContext(ctx, `
-			SELECT c.id, c.name, c.icon, c.is_builtin, c.sort_order, COALESCE(fc.cnt, 0)
-			FROM categories c
-			LEFT JOIN (
-				SELECT category_id, COUNT(*) AS cnt
-				FROM files
-				WHERE category_id != ''
-				GROUP BY category_id
-			) fc ON fc.category_id = c.id
-			ORDER BY c.sort_order ASC, c.name ASC
-		`)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []Category
-	for rows.Next() {
-		var c Category
-		var builtin int
-		if err := rows.Scan(&c.ID, &c.Name, &c.Icon, &builtin, &c.SortOrder, &c.Count); err != nil {
-			return nil, err
-		}
-		c.IsBuiltin = builtin == 1
-		out = append(out, c)
-	}
-	return out, rows.Err()
-}
-
-// FilesByCategory returns files assigned to a given category ID, newest first.
-func (s *Store) FilesByCategory(ctx context.Context, categoryID string, limit int) ([]FileRecord, error) {
-	if limit <= 0 {
-		limit = 500
-	}
-	res, err := s.FilesByCategoryPage(ctx, CategoryPageOptions{
-		CategoryID: categoryID,
-		SortBy:     CategorySortModified,
-		SortDesc:   true,
-		Offset:     0,
-		Limit:      limit,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return res.Records, nil
-}
-
-// FilesByCategoryPage returns a single indexed page of files in a category,
-// avoiding full-category joins, GROUP BY temp B-trees, and full sorts.
-func (s *Store) FilesByCategoryPage(ctx context.Context, opts CategoryPageOptions) (CategoryPageResult, error) {
-	limit := opts.Limit
-	if limit <= 0 {
-		limit = 100
-	}
-	offset := opts.Offset
-	if offset < 0 {
-		offset = 0
-	}
-
-	var orderClause string
-	switch opts.SortBy {
-	case CategorySortSize:
-		if opts.SortDesc {
-			orderClause = `f.size DESC, f.id DESC`
-		} else {
-			orderClause = `f.size ASC, f.id ASC`
-		}
-	case CategorySortModified:
-		if opts.SortDesc {
-			orderClause = `f.mtime_ns DESC, f.id DESC`
-		} else {
-			orderClause = `f.mtime_ns ASC, f.id ASC`
-		}
-	default:
-		if opts.SortDesc {
-			orderClause = `f.name COLLATE NOCASE DESC, f.id DESC`
-		} else {
-			orderClause = `f.name COLLATE NOCASE ASC, f.id ASC`
-		}
-	}
-
-	whereClause := `f.category_id != '' AND f.category_id = ?`
-	args := make([]any, 0, 6)
-	if opts.HostID != "" {
-		whereClause = `f.host_id = ? AND f.category_id != '' AND f.category_id = ?`
-		args = append(args, opts.HostID)
-	}
-	args = append(args, opts.CategoryID)
-	if q := strings.TrimSpace(opts.Filter); q != "" {
-		pattern := "%" + escapeLikePattern(q) + "%"
-		whereClause += ` AND (f.name LIKE ? ESCAPE '\' OR f.parent_path LIKE ? ESCAPE '\')`
-		args = append(args, pattern, pattern)
-	}
-	args = append(args, limit+1, offset)
-
-	query := fmt.Sprintf(`
-		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash,
-		       f.category_id, COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
-		       COALESCE((SELECT GROUP_CONCAT(t.tag, ',') FROM file_tags t WHERE t.file_id = f.id), '')
-		FROM files f
-		LEFT JOIN file_ai_meta m ON m.file_id = f.id
-		WHERE %s
-		ORDER BY %s
-		LIMIT ? OFFSET ?
-	`, whereClause, orderClause)
-
-	rows, err := s.readDB.QueryContext(ctx, query, args...)
-	if err != nil {
-		return CategoryPageResult{}, err
-	}
-	defer rows.Close()
-
-	out := make([]FileRecord, 0, min(limit, 128))
-	for rows.Next() {
-		var r FileRecord
-		var isDir, isLocked int
-		var tagsCSV string
-		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.CtimeNs, &r.MimeType, &r.ContentHash,
-			&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV); err != nil {
-			return CategoryPageResult{}, err
-		}
-		r.IsDir = isDir == 1
-		r.IsLocked = isLocked == 1
-		if tagsCSV != "" {
-			r.Tags = strings.Split(tagsCSV, ",")
-		}
-		out = append(out, r)
-	}
-	if err := rows.Err(); err != nil {
-		return CategoryPageResult{}, err
-	}
-	ids := make([]int64, len(out))
-	for i := range out {
-		ids[i] = out[i].ID
-	}
-	nativeMap, err := s.loadNativeTagsForIDs(ctx, ids)
-	if err != nil {
-		return CategoryPageResult{}, err
-	}
-	for i := range out {
-		out[i].NativeTags = nativeMap[out[i].ID]
-		out[i].NativeTagsKnown = true
-	}
-
-	hasMore := len(out) > limit
-	if hasMore {
-		out = out[:limit]
-	}
-	return CategoryPageResult{
-		Records: out,
-		HasMore: hasMore,
-	}, nil
 }
 
 // ListNativeTagsForHost returns live Finder tag counts from the current host index.
@@ -1514,12 +912,12 @@ func (s *Store) FilesByNativeTagPage(ctx context.Context, opts NativeTagPageOpti
 	offset := max(opts.Offset, 0)
 	orderClause := `f.name COLLATE NOCASE ASC, f.id ASC`
 	switch opts.SortBy {
-	case CategorySortSize:
+	case NativeTagSortSize:
 		orderClause = `f.size ASC, f.id ASC`
 		if opts.SortDesc {
 			orderClause = `f.size DESC, f.id DESC`
 		}
-	case CategorySortModified:
+	case NativeTagSortModified:
 		orderClause = `f.mtime_ns ASC, f.id ASC`
 		if opts.SortDesc {
 			orderClause = `f.mtime_ns DESC, f.id DESC`
@@ -1539,12 +937,9 @@ func (s *Store) FilesByNativeTagPage(ctx context.Context, opts NativeTagPageOpti
 	}
 	args = append(args, limit+1, offset)
 	query := fmt.Sprintf(`
-		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash,
-		       f.category_id, COALESCE(m.summary, ''), COALESCE(m.source, ''), COALESCE(m.is_locked, 0),
-		       COALESCE((SELECT GROUP_CONCAT(t.tag, ',') FROM file_tags t WHERE t.file_id = f.id), '')
+		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash
 		FROM files f
 		INNER JOIN file_native_tags nt ON nt.file_id = f.id
-		LEFT JOIN file_ai_meta m ON m.file_id = f.id
 		WHERE %s
 		ORDER BY %s
 		LIMIT ? OFFSET ?
@@ -1557,17 +952,11 @@ func (s *Store) FilesByNativeTagPage(ctx context.Context, opts NativeTagPageOpti
 	var out []FileRecord
 	for rows.Next() {
 		var r FileRecord
-		var isDir, isLocked int
-		var tagsCSV string
-		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.CtimeNs, &r.MimeType, &r.ContentHash,
-			&r.CategoryID, &r.Summary, &r.AISource, &isLocked, &tagsCSV); err != nil {
+		var isDir int
+		if err := rows.Scan(&r.ID, &r.HostID, &r.Path, &r.ParentPath, &r.Name, &r.Ext, &isDir, &r.Size, &r.ModTimeNs, &r.CtimeNs, &r.MimeType, &r.ContentHash); err != nil {
 			return NativeTagPageResult{}, err
 		}
 		r.IsDir = isDir == 1
-		r.IsLocked = isLocked == 1
-		if tagsCSV != "" {
-			r.Tags = strings.Split(tagsCSV, ",")
-		}
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
@@ -1753,7 +1142,7 @@ func escapeLikePattern(s string) string {
 }
 
 // UpsertContentFTS updates the full-text index entry for a file.
-func (s *Store) UpsertContentFTS(ctx context.Context, hostID, path, title, body, tags string) error {
+func (s *Store) UpsertContentFTS(ctx context.Context, hostID, path, title, body string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -1762,7 +1151,7 @@ func (s *Store) UpsertContentFTS(ctx context.Context, hostID, path, title, body,
 	if _, err := tx.ExecContext(ctx, `DELETE FROM content_fts WHERE host_id = ? AND path = ?`, hostID, path); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO content_fts(host_id, path, title, body, tags) VALUES(?, ?, ?, ?, ?)`, hostID, path, title, body, tags); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO content_fts(host_id, path, title, body) VALUES(?, ?, ?, ?)`, hostID, path, title, body); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1777,13 +1166,14 @@ func (s *Store) SearchContent(ctx context.Context, query string, limit int) ([]C
 	if q == "" {
 		return nil, nil
 	}
+	scopedQuery := "{title body} : (" + q + ")"
 	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT host_id, path, title, snippet(content_fts, 3, '[', ']', '...', 12), bm25(content_fts)
 		FROM content_fts
 		WHERE content_fts MATCH ?
 		ORDER BY bm25(content_fts)
 		LIMIT ?
-	`, q, limit)
+	`, scopedQuery, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -1891,21 +1281,6 @@ func (s *Store) ReplaceHostSnapshot(ctx context.Context, hostID string, records 
 	}
 	defer fileStmt.Close()
 
-	aiStmt, err := tx.PrepareContext(ctx, `
-		INSERT OR REPLACE INTO file_ai_meta(file_id, category_id, summary, source, confidence, is_locked, classified_at)
-		VALUES(?, ?, ?, 'snapshot', 0.9, 0, ?)
-	`)
-	if err != nil {
-		return err
-	}
-	defer aiStmt.Close()
-
-	tagStmt, err := tx.PrepareContext(ctx, `INSERT OR IGNORE INTO file_tags(file_id, tag) VALUES(?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer tagStmt.Close()
-
 	nativeStmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO file_native_tags(file_id, tag_name, tag_key, color, ordinal)
 		VALUES(?, ?, ?, ?, ?)
@@ -1928,14 +1303,6 @@ func (s *Store) ReplaceHostSnapshot(ctx context.Context, hostID string, records 
 		if err := fileStmt.QueryRowContext(ctx, hostID, r.Path, r.ParentPath, r.Name, r.Ext, isDir, r.Size, r.ModTimeNs, r.CtimeNs, r.MimeType, now).Scan(&fid); err != nil {
 			return err
 		}
-		if r.CategoryID != "" {
-			_, _ = aiStmt.ExecContext(ctx, fid, r.CategoryID, r.Summary, now)
-		}
-		for _, tag := range r.Tags {
-			if tag != "" {
-				_, _ = tagStmt.ExecContext(ctx, fid, tag)
-			}
-		}
 		for i, tag := range r.NativeTags {
 			name := strings.TrimSpace(tag.Name)
 			if _, err := nativeStmt.ExecContext(ctx, fid, name, nativetag.Key(name), int(tag.Color), i); err != nil {
@@ -1952,71 +1319,4 @@ func (s *Store) TotalFiles(ctx context.Context, hostID string) int {
 	var n int
 	_ = s.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM files WHERE host_id = ?`, hostID).Scan(&n)
 	return n
-}
-
-// RuleClassify returns the deterministic rule-based category ID and tag for a filename/extension.
-func RuleClassify(name, ext string) (categoryID, tag string) {
-	return classifyByRule(name, ext)
-}
-
-// RuleClassifyPath returns the deterministic rule-based category ID and tag for a file path,
-// excluding hidden directories/files, worktrees, and cache/dependency folders from auto-categorization.
-func RuleClassifyPath(path, name, ext string) (categoryID, tag string) {
-	return classifyByRulePath(path, name, ext)
-}
-
-func classifyByRulePath(path, name, ext string) (categoryID, tag string) {
-	if isExcludedFromRuleCategory(path) {
-		return "", ""
-	}
-	return classifyByRule(name, ext)
-}
-
-// isExcludedFromRuleCategory reports whether a path lies inside hidden, worktree, cache,
-// or package/dependency directories that should not pollute AI smart categories.
-func isExcludedFromRuleCategory(path string) bool {
-	if path == "" {
-		return false
-	}
-	slash := filepath.ToSlash(path)
-	if strings.Contains(slash, "/go/pkg/mod/") {
-		return true
-	}
-	for _, seg := range strings.Split(slash, "/") {
-		if seg == "" || seg == "." || seg == ".." {
-			continue
-		}
-		if strings.HasPrefix(seg, ".") {
-			return true
-		}
-		switch seg {
-		case "worktrees", "node_modules", "vendor", "bower_components",
-			"site-packages", "Library", "Caches", "CachedData",
-			"DerivedData", "Pods", "Trash", "__pycache__":
-			return true
-		}
-	}
-	return false
-}
-
-// classifyByRule is the zero-cost deterministic pre-classifier used during indexing.
-func classifyByRule(name, ext string) (categoryID, tag string) {
-	lower := strings.ToLower(name)
-	if strings.Contains(lower, "invoice") || strings.Contains(lower, "receipt") || strings.Contains(lower, "发票") || strings.Contains(lower, "报销") {
-		return "finance", "invoice"
-	}
-	switch ext {
-	case ".go", ".rs", ".py", ".ts", ".tsx", ".js", ".jsx", ".c", ".h", ".cpp", ".java", ".rb", ".sh", ".sql", ".json", ".yaml", ".yml", ".toml", ".mod", ".sum":
-		return "code", "code"
-	case ".md", ".markdown", ".txt", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".csv", ".tsv":
-		return "work_docs", "docs"
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".mp4", ".mov", ".mkv", ".mp3", ".wav", ".flac":
-		if strings.Contains(lower, "screenshot") || strings.Contains(lower, "截屏") || strings.Contains(lower, "screen shot") {
-			return "media", "screenshot"
-		}
-		return "media", "media"
-	case ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar", ".dmg", ".pkg", ".deb", ".rpm", ".appimage":
-		return "archives", "archive"
-	}
-	return "", ""
 }

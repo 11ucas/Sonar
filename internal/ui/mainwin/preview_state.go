@@ -11,7 +11,6 @@ import (
 
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
-	"github.com/11ucas/sonar/internal/store"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -61,8 +60,6 @@ type PreviewTab struct {
 	ImageZoomWebView      bool
 	DirSummary            string
 	NativeTextBody        string
-	AIMeta                store.AIMeta
-	HasAI                 bool
 	ToolbarSearchOpen     bool
 	ToolbarSearchID       string
 	ToolbarSearchQuery    string
@@ -375,7 +372,6 @@ func (a *App) switchWorkspaceTab(idx int) {
 	a.activeTab = idx
 	t := a.curTab()
 	if t.HostID != previousHostID {
-		a.refreshCategoriesAsync()
 		if t.HostID != provider.LocalHostID {
 			a.refreshRemoteHostMetadataAsync(t.HostID)
 		}
@@ -408,7 +404,6 @@ func (a *App) closeWorkspaceTab(idx int) {
 		a.activeTab = len(a.tabs) - 1
 	}
 	if a.curTab().HostID != previousHostID {
-		a.refreshCategoriesAsync()
 		if a.curTab().HostID != provider.LocalHostID {
 			a.refreshRemoteHostMetadataAsync(a.curTab().HostID)
 		}
@@ -525,8 +520,6 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 	pt.ImageZoomWebView = false
 	pt.DirSummary = ""
 	pt.NativeTextBody = ""
-	pt.AIMeta = store.AIMeta{}
-	pt.HasAI = false
 
 	if ent.Path == "" {
 		pt.Plan = preview.Plan{Kind: preview.KindNative}
@@ -617,7 +610,6 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 		plan := a.eng.Preview.Resolve(ent)
 		pt.Plan = plan
 		pt.InspectInfo = a.buildFileInspectInfo(ent)
-		a.loadPreviewTabAIMeta(pt, ent)
 
 		if strings.HasPrefix(ent.MimeType, "text/") || ent.MimeType == "application/json" {
 			if p, ok := a.eng.Registry.Get(ent.HostID); ok {
@@ -633,7 +625,7 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 	}
 
 	// Live GUI path: resolve fast in-memory preview plan immediately, and load
-	// OS permissions / MIME sniffing / SQLite AI metadata asynchronously off the UI thread.
+	// OS permissions / MIME sniffing asynchronously off the UI thread.
 	plan := a.eng.Preview.Resolve(ent)
 	pt.Plan = plan
 	pt.InspectInfo = FileInspectInfo{
@@ -675,13 +667,6 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 			cancel()
 		}
 		info := a.buildFileInspectInfo(resolvedEnt)
-		var meta store.AIMeta
-		var hasAI bool
-		if !isS3Host(resolvedEnt.HostID) {
-			metaCtx, metaCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer metaCancel()
-			meta, hasAI, _ = a.eng.Store.GetFileAIMeta(metaCtx, string(resolvedEnt.HostID), resolvedEnt.Path)
-		}
 		var upgradedPlan *preview.Plan
 		if needSniff && resolvedEnt.MimeType != ent.MimeType {
 			next := a.eng.Preview.Resolve(resolvedEnt)
@@ -700,10 +685,6 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 			pt.MetaLoading = false
 			pt.MetaSkeleton = false
 			pt.InspectInfo = info
-			if hasAI {
-				pt.AIMeta = meta
-				pt.HasAI = true
-			}
 			if upgradedPlan != nil {
 				pt.Plan = *upgradedPlan
 				if pt.needsWebView() {
@@ -714,39 +695,6 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 			}
 		})
 	}()
-}
-
-func (a *App) loadPreviewTabAIMeta(pt *PreviewTab, ent provider.Entry) {
-	if pt == nil || ent.Path == "" || ent.IsDir || isS3Host(ent.HostID) {
-		if pt != nil {
-			pt.AIMeta = store.AIMeta{}
-			pt.HasAI = false
-		}
-		return
-	}
-	meta, ok, err := a.eng.Store.GetFileAIMeta(context.Background(), string(ent.HostID), ent.Path)
-	if err != nil || !ok {
-		pt.AIMeta = store.AIMeta{}
-		pt.HasAI = false
-		return
-	}
-	pt.AIMeta = meta
-	pt.HasAI = true
-}
-
-// refreshAIMetaForPath updates AI metadata on every open preview tab across all directory tabs.
-func (a *App) refreshAIMetaForPath(ent provider.Entry) {
-	clean := cleanPathForHost(ent.HostID, ent.Path)
-	for _, dirTab := range a.tabs {
-		if dirTab == nil || dirTab.PreviewRoot == nil {
-			continue
-		}
-		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
-			if pt.HostID == ent.HostID && cleanPathForHost(ent.HostID, pt.Path) == clean {
-				a.loadPreviewTabAIMeta(pt, ent)
-			}
-		})
-	}
 }
 
 func (a *App) ensureVisiblePreviewWebViews(t *Tab) {

@@ -27,7 +27,6 @@ type Capabilities struct {
 	Writable        bool `json:"writable"`
 	Indexed         bool `json:"indexed"`
 	SystemSearch    bool `json:"systemSearch,omitempty"`
-	AISearch        bool `json:"aiSearch"`
 	Watchable       bool `json:"watchable"`
 	NativeTags      bool `json:"nativeTags,omitempty"`
 	SafeMutations   bool `json:"safeMutations,omitempty"`
@@ -73,8 +72,6 @@ type Entry struct {
 	MimeType   string      `json:"mimeType"`
 	IsHidden   bool        `json:"isHidden"`
 	Symlink    string      `json:"symlink,omitempty"`
-	Category   string      `json:"category,omitempty"`
-	Tags       []string    `json:"tags,omitempty"` // AI/rule-derived tags.
 	NativeTags []NativeTag `json:"nativeTags,omitempty"`
 	// NativeTagsKnown avoids treating a failed metadata read as an empty set.
 	NativeTagsKnown bool       `json:"nativeTagsKnown,omitempty"`
@@ -116,8 +113,6 @@ type RemoteSearchHit struct {
 	Name         string      `json:"name"`
 	IsDir        bool        `json:"isDir"`
 	Size         int64       `json:"size"`
-	CategoryID   string      `json:"categoryId,omitempty"`
-	Tags         []string    `json:"tags,omitempty"`
 	NativeTags   []NativeTag `json:"nativeTags,omitempty"`
 	Snippet      string      `json:"snippet,omitempty"`
 	Score        float64     `json:"score"`

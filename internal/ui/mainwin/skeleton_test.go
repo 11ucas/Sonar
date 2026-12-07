@@ -49,7 +49,7 @@ func TestSkeletonStartupAndAsyncDirNavigation(t *testing.T) {
 	// 1. Cold deferred startup sets all skeleton states immediately.
 	app := NewAppForHostDeferred(eng, provider.LocalHostID, root)
 	defer app.Close()
-	if !app.favoritesLoading || !app.catsLoading || !app.curTab().DirLoading || !app.curTab().DirSkeleton {
+	if !app.favoritesLoading || !app.curTab().DirLoading || !app.curTab().DirSkeleton {
 		t.Fatalf("expected all initial loading/skeleton flags true on deferred startup")
 	}
 
@@ -245,31 +245,36 @@ func TestRenderSkeletonSnapshots(t *testing.T) {
 	ttTree.Frame()
 	save(ttTree, "skeleton-tree-expand-dark.png")
 
-	// 5. AI Category load-more skeleton + Table WebView skeleton (Light)
+	// 5. Finder tag load-more skeleton + Table WebView skeleton (Light)
+	eng.Registry.Register(newFakeNativeProvider(nil))
 	appCat := NewApp(eng, root)
 	defer appCat.Close()
 	appCat.SetChromePlatform("darwin")
 	appCat.SetThemeMode(config.ThemeLight)
 	catTab := appCat.curTab()
-	catTab.CategoryID = "code"
-	catTab.CategoryLbl = "代码项目"
+	catTab.CategoryID = nativeTagCategoryID("work")
+	catTab.NativeTagKey = "work"
+	catTab.NativeTagName = "Work"
+	catTab.CategoryLbl = "#Work"
 	catTab.CategoryTotal = 240
 	catTab.CategoryHasMore = true
 	catTab.CategoryLoadingMore = true
 	catTab.ViewMode = ViewList
 	catTab.Filtered = []provider.Entry{
-		{HostID: provider.LocalHostID, Path: filepath.Join(root, "main.go"), Name: "main.go", Ext: ".go", Size: 2048, ModTime: time.Now().Add(-5 * time.Minute), Tags: []string{"code"}},
-		{HostID: provider.LocalHostID, Path: filepath.Join(root, "metrics.csv"), Name: "metrics.csv", Ext: ".csv", Size: 18432, ModTime: time.Now().Add(-2 * time.Hour), Tags: []string{"docs"}},
-		{HostID: provider.LocalHostID, Path: filepath.Join(root, "README.md"), Name: "README.md", Ext: ".md", Size: 4096, ModTime: time.Now().Add(-24 * time.Hour), Tags: []string{"docs"}},
+		{HostID: provider.LocalHostID, Path: filepath.Join(root, "main.go"), Name: "main.go", Ext: ".go", Size: 2048, ModTime: time.Now().Add(-5 * time.Minute),
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "Work", Color: 4}}},
+		{HostID: provider.LocalHostID, Path: filepath.Join(root, "metrics.csv"), Name: "metrics.csv", Ext: ".csv", Size: 18432, ModTime: time.Now().Add(-2 * time.Hour),
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "Work", Color: 4}, {Name: "Review", Color: 2}}},
+		{HostID: provider.LocalHostID, Path: filepath.Join(root, "README.md"), Name: "README.md", Ext: ".md", Size: 4096, ModTime: time.Now().Add(-24 * time.Hour),
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "Work", Color: 4}}},
 	}
 	catTab.Entries = catTab.Filtered
-	appCat.cats = []store.Category{
-		{ID: "work_docs", Name: "Work Docs", Icon: "file-text", IsBuiltin: true, Count: 128},
-		{ID: "finance", Name: "Invoices", Icon: "receipt", IsBuiltin: true, Count: 19},
-		{ID: "code", Name: "Code Projects", Icon: "code", IsBuiltin: true, Count: 240},
-		{ID: "media", Name: "Media & Images", Icon: "image", IsBuiltin: true, Count: 84},
-		{ID: "archives", Name: "Archives", Icon: "archive", IsBuiltin: true, Count: 12},
+	appCat.nativeTags = []store.NativeTagSummary{
+		{Key: "work", Name: "Work", Count: 240},
+		{Key: "review", Name: "Review", Count: 19},
 	}
+	appCat.nativeTagsHost = provider.LocalHostID
+	appCat.nativeTagsLoaded = true
 	tblPane := appCat.activePreviewPane()
 	tblTab := appCat.newPreviewTab(true)
 	tblTab.Path = filepath.Join(root, "metrics.csv")
@@ -285,5 +290,5 @@ func TestRenderSkeletonSnapshots(t *testing.T) {
 	ttCat := ui.NewTester(appCat.View, 1320, 840)
 	ttCat.SetScale(2)
 	ttCat.Frame()
-	save(ttCat, "skeleton-category-table-light.png")
+	save(ttCat, "skeleton-tag-table-light.png")
 }

@@ -5,9 +5,9 @@ Sonar 是面向 macOS、Linux 和 Android 的跨平台文件管理器。桌面�
 ## 核心特性（v0.1 – v0.3）
 
 - **原生 GPU 三栏界面 + 按需内嵌 WebView**：侧边栏（低饱和点缀色图标）、多标签/双栏文件列表、真实 GPU 缩略图网格画廊、可点击编辑的面包屑地址栏（`⌘L`）与全局快搜浮窗均由 MyGo GPU 原生 UI 绘制；右侧预览区为图片提供秒开原生检视器（含可交互 `General` / `Permissions` `chmod` 矩阵），并对富媒体格式按需挂载内嵌 `ui.WebView`。
-- **系统快搜与目录搜索**：macOS 复用 Spotlight，Windows 搜索后端复用 Windows Search。使用 `/` 只搜目录、`#` 搜已知分类和标签、`?` 搜正文、`@` 搜在线且支持系统索引的已配对设备。Linux、SSH 与 S3 可以在快搜中主动搜索当前目录及子目录。
+- **系统快搜与目录搜索**：macOS 复用 Spotlight，Windows 搜索后端复用 Windows Search。使用 `/` 只搜目录、`#` 搜 Finder 原生标签、`?` 搜正文、`@` 搜在线且支持系统索引的已配对设备。Linux、SSH 与 S3 可以在快搜中主动搜索当前目录及子目录。
 - **类 VSCode 插件化多格式预览**：内置代码（支持显式开关轻量编辑与 `mtime` 冲突检测）、Markdown、图片/音视频（滚轮缩放/拖拽平移/旋转/棋盘格 + HTTP Range 流式播放）、PDF、CSV/JSON 表格、Zip/Tar 压缩包目录树 6 个插件，同时支持 `~/.config/sonar/plugins/` 第三方插件与 `config.toml` CLI 适配器。
-- **按需分类与整理**：用户可以扫描指定目录，使用规则或可插拔的 OpenAI 兼容模型分类。支持本地模型、敏感路径规则、手动修正并锁定分类，以及预览和撤销整理方案。
+- **Finder 原生标签**：在 macOS 上直接读取和编辑文件现有的 Finder 标签，按标签聚合浏览文件集合，支持标签分页、排序、过滤与拖拽编辑。目标主机不支持 Finder 标签时，界面会隐藏标签列并提示标签不会随跨主机操作复制。
 - **去中心化远程主机互联与移动端核心（v0.3）**：支持无头 mTLS `sonar daemon`（6 位一次性配对码 + Ed25519 证书指纹钉扎）、Cloudflare Sonar Connect 一次性 URL/二维码接入与零部署 `SSH / SFTP`；支持 `@host` / `@all` 实时跨机联邦搜索、离线元数据快照缓存、跨主机流式传输拷贝，并提供 Android `gomobile` 导出层（`cmd/mobile`）。
 - **纯 Go 零 CGO 构建**：默认 `CGO_ENABLED=0`，单二进制 18–20 MB 跨平台编译分发。
 
@@ -71,11 +71,9 @@ CGO_ENABLED=0 go build -o bin/sonar ./cmd/sonar
 # 启动桌面端
 ./bin/sonar
 
-# CLI 搜索、内容分类、目录整理预览与远程无头守护进程
+# CLI 搜索与远程无头守护进程
 ./bin/sonar search --in ~/Documents "报告"
 ./bin/sonar search "snr/int/pv"
-./bin/sonar classify ~/Documents
-./bin/sonar organize ~/Downloads
 ./bin/sonar daemon --listen 0.0.0.0:9842 --name linux-nas --pair
 ./bin/sonar daemon --connect
 ```
@@ -148,4 +146,4 @@ tccutil reset All com.11ucas.sonar
 
 - **`feat/<功能>-YYYY-MM-DD` 分支**：每次推送跑全量测试，并在原生 `macos-latest` 上构建 macOS（`arm64`/`amd64` `.dmg` + `.zip` + `.icns` + ad-hoc `codesign`）与 Linux（`amd64`/`arm64` `.tar.gz`）产物，发布 `v<next>-alpha.<功能>.<sha>` **Alpha Prerelease**，并在 PR 下自动评论直达下载链接。版本号里的分支标识不含日期。
 - **合并到 `main` 分支**：不打正式版。有未发布的 changeset 时，Actions 会开或更新 `release/next` PR，正文是这一批的更新日志。
-- **合并 `release/next`**：按 `VERSION` 与最新稳定标签递增正式 SemVer（如 `v0.3.0` → `v0.3.1`），构建全平台产物 + `SHA256SUMS.txt` 并发布正式 **Latest Release**。更新日志收录上一个稳定标签之后新增的 `.changesets/` 说明，供 GitHub Release 和后续官网使用。升大版本或中版本时，更新根目录 `VERSION`。
+- **每天下午 6 点（上海时间）**：`release/next` 里还有待发布的变更时，Actions 会合并这个 PR 并发布。没有变更就不发布。版本按 `VERSION` 与最新稳定标签递增（如 `v0.3.0` → `v0.3.1`），构建全平台产物 + `SHA256SUMS.txt`，作为正式 **Latest Release**。更新日志收录上一个稳定标签之后新增的 `.changesets/` 说明。升大版本或中版本时，更新根目录 `VERSION`。

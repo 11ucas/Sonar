@@ -132,7 +132,6 @@ func NewDaemonProvider(cfg DaemonConfig, localID *daemon.Identity) *DaemonProvid
 			Readable:  true,
 			Writable:  true,
 			Indexed:   true,
-			AISearch:  true,
 			Watchable: false,
 		},
 	}
@@ -180,7 +179,6 @@ func NewDaemonProviderWithToken(cfg DaemonConfig, localID *daemon.Identity, clie
 			Readable:  true,
 			Writable:  true,
 			Indexed:   true,
-			AISearch:  true,
 			Watchable: false,
 		},
 	}

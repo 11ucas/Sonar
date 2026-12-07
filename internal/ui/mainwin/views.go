@@ -105,46 +105,6 @@ func (a *App) viewSidebar(c *ui.Context) {
 				// Finder-native tags (host-scoped, index-backed only). SSH-only Macs
 				// support direct tag edits but intentionally have no tag library.
 				a.viewNativeTagSidebar(c, t)
-
-				if a.hostSupportsAICategories(t.HostID) {
-					// AI CATEGORIES + Settings button (drag files onto any category to batch-assign & lock!)
-					ui.Row(c).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, a.t("sidebar.ai_categories")).FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted).Grow(1)
-						btn := ui.Box(c.Key("sidebar:ai-settings")).Padding(3).Radius(5).Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.ai_settings"))
-						targetBtnBg := transparentOf(p.BgHover)
-						targetBtnCol := p.TextMuted
-						if btn.Hovered() {
-							targetBtnBg = p.BgHover
-							targetBtnCol = p.TextPrimary
-						}
-						btnBg := btn.AnimateColor("bg", targetBtnBg, hoverColorAnim)
-						btnCol := btn.AnimateColor("fg", targetBtnCol, hoverColorAnim)
-						if btnBg.A > 0 {
-							btn.Background(btnBg)
-						}
-						btn.Children(func() {
-							ui.Icon(c, theme.IconSettings).Size(12, 12).TextColor(btnCol)
-						})
-						if btn.Clicked() {
-							a.OpenSettingsModal(SettingsTabAI)
-						}
-					})
-					for _, cat := range a.cats {
-						catItem := cat
-						active := t.CategoryID == catItem.ID
-						ic := categoryIcon(catItem.Icon)
-						row := a.sidebarRow(c.Key("sidebar:cat:"+string(t.HostID)+":"+catItem.ID), ic, a.categoryIconColor(catItem.ID), a.tr.CategoryName(catItem.ID, catItem.Name), catItem.Count, a.catsLoading, active, ui.Color{})
-						if _, over := ui.DragOver[DragPayload](row); over {
-							row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-						}
-						if payload, ok := ui.Drop[DragPayload](row); ok {
-							a.handleDropToCategory(payload, catItem.ID)
-						}
-						if row.Clicked() {
-							a.navigateCategory(t, catItem)
-						}
-					}
-				}
 			})
 		})
 
@@ -442,24 +402,6 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 			}
 		})
 	})
-}
-
-func (a *App) categoryIconColor(catID string) ui.Color {
-	p := a.palette
-	switch catID {
-	case "work_docs":
-		return p.IconBlue
-	case "finance":
-		return p.IconAmber
-	case "code":
-		return p.IconViolet
-	case "media":
-		return p.IconRose
-	case "archives":
-		return p.IconTeal
-	default:
-		return p.TextSecondary
-	}
 }
 
 func (a *App) sidebarSectionLabel(c *ui.Context, title string) ui.Element {
@@ -845,10 +787,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 			} else {
 				ui.Row(c.Key("directory:breadcrumbs")).Grow(1).MinWidth(0).Height(26).AlignItems(ui.Center).ClipX().Children(func() {
 					if t.CategoryID != "" {
-						crumbLabel := a.t("pane.ai_category")
-						if t.nativeTagView() {
-							crumbLabel = a.t("sidebar.tags")
-						}
+						crumbLabel := a.t("sidebar.tags")
 						ui.Text(c, crumbLabel).FontSize(12).TextColor(p.TextMuted).SingleLine()
 						ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
 						ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
@@ -878,9 +817,6 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 					}
 				}
 			} else if t.CategoryID == "" && !isS3Host(t.HostID) {
-				if a.directoryIconButton(c, "directory:organize", theme.IconSparkles, a.t("pane.organize_ai")).Clicked() {
-					a.openOrganizeModal(t)
-				}
 				if a.directoryIconButton(c, "directory:new-folder", theme.IconFolderPlus, a.t("pane.new_folder_tip")).Clicked() {
 					a.openNewFolderDialog(t)
 				}
@@ -958,31 +894,25 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 	}
 
 	showAdded := t.CategoryID == ""
+	showTag := a.eng.NativeTagsSupported(t.HostID)
+	tree := mode == ViewTree
 	// List & Tree view shared clickable sort headers
 	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
-		header := ui.Row(c).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(10).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
-		if showAdded {
-			header.Gap(8)
-		}
+		header := ui.Row(c.Key("folder:column-header")).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(fileListRowPadX).AlignItems(ui.Center).
+			Gap(fileListColumnGap).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+		cols := a.fileListColumns(header, showAdded, tree, showTag)
 		header.Children(func() {
-			if a.sortHeaderBtn(c, t, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Clicked() {
+			if a.sortHeaderBtn(c, t, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Shrink(1).MinWidth(0).Clicked() {
 				a.toggleSort(SortName)
 			}
-			ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(74)
-			if a.sortHeaderBtn(c, t, a.t("pane.col_size"), SortSize, ui.End).Width(64).Clicked() {
-				a.toggleSort(SortSize)
+			if cols.Tag {
+				ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListTagColumnWidth).Shrink(0)
 			}
-			if a.sortHeaderBtn(c, t, a.t("pane.col_modified"), SortModified, ui.End).Width(78).Clicked() {
-				a.toggleSort(SortModified)
-			}
-			if showAdded && a.sortHeaderBtn(c, t, a.t("pane.col_added"), SortAdded, ui.End).Width(addedTimeColumnWidth).Clicked() {
-				a.toggleSort(SortAdded)
-			}
+			a.viewFileListMetaHeaders(c, t, cols)
 		})
 
-		if mode == ViewTree {
-			a.viewTreeEntries(c, t)
+		if tree {
+			a.viewTreeEntries(c, t, cols)
 			return
 		}
 
@@ -1007,7 +937,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 				rowHeight = 44
 			}
 			row := a.attachEntryDrag(
-				ui.Row(c.Key("row:"+string(ent.HostID)+":"+ent.Path)).FillWidth().Height(rowHeight).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer),
+				ui.Row(c.Key("row:"+string(ent.HostID)+":"+ent.Path)).FillWidth().Height(rowHeight).PaddingX(fileListRowPadX).Gap(fileListColumnGap).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer),
 				t, ent, i,
 			)
 			itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: row.Bounds()})
@@ -1043,28 +973,21 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 				a.viewEntryRowIcon(c, ent)
 				dispName := a.entryDisplayName(ent)
 				if t.CategoryID != "" {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
 						ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
 						if parentDisp := a.compactParentPath(ent.HostID, ent.Path); parentDisp != "" {
 							ui.Text(c, parentDisp).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
 						}
 					})
 				} else {
-					ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+					ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
 				}
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 
-				a.viewEntryTagCell(c, t, ent)
-
-				sizeTxt := "--"
-				if !ent.IsDir {
-					sizeTxt = formatSize(ent.Size)
+				if cols.Tag {
+					a.viewEntryTagCell(c, t, ent)
 				}
-				ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
-				ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
-				if showAdded {
-					a.viewAddedTime(c, ent)
-				}
+				a.viewFileListMetaCells(c, ent, cols)
 			})
 			if row.DoubleClicked() {
 				anyItemInteracted = true
@@ -1088,7 +1011,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 		}, a.contextMenuOptions())
 		a.updateMarqueeSelection(c, t, listEl, &t.listScroll, itemRects, anyItemInteracted)
 		if t.CategoryID != "" && t.CategoryLoadingMore {
-			a.viewCategoryLoadMoreSkeleton(c)
+			a.viewCategoryLoadMoreSkeleton(c, cols)
 		}
 		if pendingAction != nil {
 			pendingAction()
@@ -1096,7 +1019,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 	})
 }
 
-func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
+func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns) {
 	p := a.palette
 	rows := t.TreeRows
 	multiActive := len(t.SelectedSet) > 1
@@ -1107,8 +1030,8 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 		tr := rows[i]
 		if tr.Kind == TreeRowLoading {
 			ui.Column(c).FillWidth().Gap(2).Children(func() {
-				a.viewTreeChildLoadingSkeletonRow(c, tr.Depth, 0)
-				a.viewTreeChildLoadingSkeletonRow(c, tr.Depth, 1)
+				a.viewTreeChildLoadingSkeletonRow(c, tr.Depth, 0, cols)
+				a.viewTreeChildLoadingSkeletonRow(c, tr.Depth, 1, cols)
 			})
 			return
 		}
@@ -1141,7 +1064,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 		ent := tr.Entry
 		selected := t.isPathSelected(ent.Path, i)
 		row := a.attachEntryDrag(
-			ui.Row(c.Key("trow:"+string(ent.HostID)+":"+ent.Path)).FillWidth().Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer),
+			ui.Row(c.Key("trow:"+string(ent.HostID)+":"+ent.Path)).FillWidth().Height(32).PaddingX(fileListRowPadX).Gap(fileListColumnGap).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer),
 			t, ent, i,
 		)
 		itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: row.Bounds()})
@@ -1163,7 +1086,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 		}
 		row.Children(func() {
 			// Name column (checkbox + indent guides + disclosure chevron + icon + filename)
-			ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {
 				if multiActive {
 					chk := ui.Box(c).Size(14, 14).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
 					if selected {
@@ -1200,7 +1123,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 
 				a.viewEntryRowIcon(c, ent)
 
-				ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+				ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 
 				if tr.IsLoading {
@@ -1208,15 +1131,10 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab) {
 				}
 			})
 
-			a.viewEntryTagCell(c, t, ent)
-
-			sizeTxt := "--"
-			if !ent.IsDir {
-				sizeTxt = formatSize(ent.Size)
+			if cols.Tag {
+				a.viewEntryTagCell(c, t, ent)
 			}
-			ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(64).TextAlign(ui.End)
-			ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(78).TextAlign(ui.End)
-			a.viewAddedTime(c, ent)
+			a.viewFileListMetaCells(c, ent, cols)
 		})
 		if row.DoubleClicked() {
 			anyItemInteracted = true
@@ -1370,10 +1288,37 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab) {
 	}
 }
 
-const addedTimeColumnWidth = 78
+func (a *App) viewFileListMetaHeaders(c *ui.Context, t *Tab, cols fileListColumns) {
+	if cols.Size && a.sortHeaderBtn(c, t, a.t("pane.col_size"), SortSize, ui.End).Width(fileListSizeColumnWidth).Shrink(0).Clicked() {
+		a.toggleSort(SortSize)
+	}
+	if cols.Modified && a.sortHeaderBtn(c, t, a.t("pane.col_modified"), SortModified, ui.End).Width(fileListModifiedColumnWidth).Shrink(0).Clicked() {
+		a.toggleSort(SortModified)
+	}
+	if cols.Added && a.sortHeaderBtn(c, t, a.t("pane.col_added"), SortAdded, ui.End).Width(fileListAddedColumnWidth).Shrink(0).Clicked() {
+		a.toggleSort(SortAdded)
+	}
+}
+
+func (a *App) viewFileListMetaCells(c *ui.Context, ent provider.Entry, cols fileListColumns) {
+	p := a.palette
+	if cols.Size {
+		sizeTxt := "--"
+		if !ent.IsDir {
+			sizeTxt = formatSize(ent.Size)
+		}
+		ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
+	}
+	if cols.Modified {
+		ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
+	}
+	if cols.Added {
+		a.viewAddedTime(c, ent)
+	}
+}
 
 func (a *App) viewAddedTime(c *ui.Context, ent provider.Entry) {
-	ui.Text(c, a.tr.RelTime(ent.AddedTime)).FontSize(12).TextColor(a.palette.TextMuted).Width(addedTimeColumnWidth).TextAlign(ui.End)
+	ui.Text(c, a.tr.RelTime(ent.AddedTime)).FontSize(12).TextColor(a.palette.TextMuted).Width(fileListAddedColumnWidth).Shrink(0).TextAlign(ui.End)
 }
 
 func (a *App) sortHeaderBtn(c *ui.Context, t *Tab, label string, field SortField, align ui.Align) ui.Element {
@@ -1733,28 +1678,15 @@ func windowsBreadcrumbSegments(dir, home string) []crumb {
 	return []crumb{{label: clean, path: clean}}
 }
 
-func categoryIcon(icon string) *ui.SVG {
-	switch icon {
-	case "code":
-		return theme.IconCode
-	case "image":
-		return theme.IconImage
-	case "archive":
-		return theme.IconArchive
-	default:
-		return theme.IconDoc
-	}
-}
-
 func (a *App) viewFileIcon(c *ui.Context, ent provider.Entry, displaySize float32, pixelSize int) {
 	if a.usesNativeFileIcon(ent) {
 		if asset := a.thumbs.GetFileIcon(ent.Path, ent.ModTime.UnixNano(), pixelSize, a.win == nil); asset != nil && asset.Bitmap != nil {
-			ui.Image(c, asset.Bitmap).Size(displaySize, displaySize).Fit(ui.Contain)
+			ui.Image(c, asset.Bitmap).Size(displaySize, displaySize).Fit(ui.Contain).Shrink(0)
 			return
 		}
 	}
 	fallbackSize := min(displaySize, 30)
-	ui.Box(c).Size(displaySize, displaySize).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+	ui.Box(c).Size(displaySize, displaySize).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		ui.Image(c, entryIcon(ent)).Size(fallbackSize, fallbackSize)
 	})
 }
@@ -1762,9 +1694,9 @@ func (a *App) viewFileIcon(c *ui.Context, ent provider.Entry, displaySize float3
 func (a *App) viewEntryRowIcon(c *ui.Context, ent provider.Entry) {
 	if ent.HostID == provider.LocalHostID && !ent.IsDir && !ent.IsCloudOnly() && IsRasterImageExt(entryIconExtension(ent)) {
 		if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
-			ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4)
+			ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4).Shrink(0)
 		} else {
-			ui.Box(c).Size(20, 20).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Box(c).Size(20, 20).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				a.viewFileIcon(c, ent, 15, 64)
 			})
 		}
@@ -1813,29 +1745,6 @@ func entryIcon(ent provider.Entry) *ui.SVG {
 		return theme.FileApp
 	default:
 		return theme.FileGeneric
-	}
-}
-
-func entryTag(e provider.Entry) string {
-	if len(e.Tags) > 0 {
-		return e.Tags[0]
-	}
-	if e.IsDir {
-		return ""
-	}
-	switch e.Ext {
-	case ".go", ".rs", ".ts", ".js", ".py", ".sh":
-		return "code"
-	case ".json", ".yaml", ".yml", ".toml":
-		return "conf"
-	case ".md", ".txt", ".pdf", ".csv":
-		return "docs"
-	case ".png", ".jpg", ".jpeg", ".webp", ".svg":
-		return "media"
-	case ".zip", ".tar", ".gz", ".tgz":
-		return "arch"
-	default:
-		return ""
 	}
 }
 

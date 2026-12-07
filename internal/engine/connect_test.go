@@ -113,7 +113,6 @@ func TestSavedRelayHostRestoresFromSeparateClientToken(t *testing.T) {
 	t.Cleanup(keyring.MockInit)
 	cfg := config.Default()
 	cfg.IndexRoots = []string{t.TempDir()}
-	cfg.AI.Enabled = false
 	idDir := t.TempDir()
 	eng, err := New(cfg, Options{
 		DBPath:         ":memory:",

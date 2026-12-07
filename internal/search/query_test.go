@@ -56,7 +56,7 @@ func TestQueryReadsLiveDirectoryAndDoesNotUseLegacyFTS(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := writeSearchFixture(t, sub, "Q4-budget.txt", "Header\n中文预算 and Revenue\n")
-	if err := st.UpsertContentFTS(ctx, "local", file, "old", "legacy_token", ""); err != nil {
+	if err := st.UpsertContentFTS(ctx, "local", file, "old", "legacy_token"); err != nil {
 		t.Fatal(err)
 	}
 	reg := provider.NewRegistry()
@@ -167,7 +167,7 @@ func TestS3SearchPaginationCancellationAndBudgets(t *testing.T) {
 	}
 }
 
-func TestKnownQueryKeepsManualCategoriesAndVisits(t *testing.T) {
+func TestKnownQueryKeepsNativeTagsAndVisits(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(filepath.Join(t.TempDir(), "existing.sqlite"))
 	if err != nil {
@@ -175,7 +175,10 @@ func TestKnownQueryKeepsManualCategoriesAndVisits(t *testing.T) {
 	}
 	defer st.Close()
 	file := writeSearchFixture(t, t.TempDir(), "known.txt", "text")
-	if err := st.SetManualCategory(ctx, "local", file, "work_docs"); err != nil {
+	if err := st.UpsertFiles(ctx, []store.FileRecord{{
+		HostID: "local", Path: file, ParentPath: filepath.Dir(file), Name: filepath.Base(file), IndexedAt: 1,
+		NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "work_docs", Color: 4}},
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.RecordVisit(ctx, "local", file); err != nil {
@@ -190,8 +193,9 @@ func TestKnownQueryKeepsManualCategoriesAndVisits(t *testing.T) {
 			t.Fatalf("query %q: %+v", query, res)
 		}
 	}
-	if meta, found, err := st.GetFileAIMeta(ctx, "local", file); err != nil || !found || !meta.IsLocked {
-		t.Fatalf("manual lock lost: %+v found=%v error=%v", meta, found, err)
+	rec, found, err := st.GetFileByPath(ctx, "local", file)
+	if err != nil || !found || len(rec.NativeTags) != 1 || rec.NativeTags[0].Name != "work_docs" {
+		t.Fatalf("Finder tag lost: %+v found=%v error=%v", rec, found, err)
 	}
 }
 
@@ -247,10 +251,12 @@ func TestSearchExcludePrefixesSkipsSystemKnownAndDirectoryScans(t *testing.T) {
 	}
 	excludedFile := writeSearchFixture(t, cloudDocs, "cloud.txt", "secret token")
 
-	if err := st.SetManualCategory(ctx, "local", allowed, "work_docs"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetManualCategory(ctx, "local", excludedFile, "work_docs"); err != nil {
+	if err := st.UpsertFiles(ctx, []store.FileRecord{
+		{HostID: "local", Path: allowed, ParentPath: filepath.Dir(allowed), Name: filepath.Base(allowed), IndexedAt: 1,
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "work_docs", Color: 4}}},
+		{HostID: "local", Path: excludedFile, ParentPath: filepath.Dir(excludedFile), Name: filepath.Base(excludedFile), IndexedAt: 1,
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "work_docs", Color: 4}}},
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -265,7 +271,7 @@ func TestSearchExcludePrefixesSkipsSystemKnownAndDirectoryScans(t *testing.T) {
 	if res := e.Query(ctx, Request{Query: "txt"}, nil); res.Status != Complete || len(res.Hits) != 1 || res.Hits[0].Path != allowed {
 		t.Fatalf("system search leaked excluded path: %+v", res)
 	}
-	// 2. Known-file category search skips excluded prefix
+	// 2. Known-file Finder tag search skips excluded prefix
 	if res := e.Query(ctx, Request{Query: "#work_docs"}, nil); res.Status != Complete || len(res.Hits) != 1 || res.Hits[0].Path != allowed {
 		t.Fatalf("known search leaked excluded path: %+v", res)
 	}

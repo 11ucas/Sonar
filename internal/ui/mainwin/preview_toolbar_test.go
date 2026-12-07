@@ -8,7 +8,6 @@ import (
 
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
-	"github.com/11ucas/sonar/internal/store"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,7 +26,7 @@ func previewToolbarTestSpec() preview.ToolbarSpec {
 	}
 }
 
-func TestPreviewUnifiedToolbarExpansionMemoryAIAndSearch(t *testing.T) {
+func TestPreviewUnifiedToolbarExpansionMemoryAndSearch(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
 
@@ -93,21 +92,6 @@ func TestPreviewUnifiedToolbarExpansionMemoryAIAndSearch(t *testing.T) {
 		t.Fatal("expected the toolbar to collapse")
 	}
 
-	pt2.HasAI = true
-	pt2.AIMeta = store.AIMeta{CategoryID: "zz-toolbar-test", Tags: []string{"unit", "toolbar"}, Summary: "Toolbar regression"}
-	tt.Frame()
-	aiLabel := app.categoryDisplayName(pt2.AIMeta.CategoryID)
-	if err := tt.Click(aiLabel); err != nil {
-		t.Fatalf("open AI details from toolbar: %v", err)
-	}
-	tt.Frame()
-	if !app.previewToolbarExpanded {
-		t.Fatal("clicking AI details must expand the toolbar")
-	}
-	if !tt.HasText("#unit") || !tt.HasText("Toolbar regression") {
-		t.Fatal("expected AI tags and summary in the expanded row")
-	}
-
 	tt.Frame()
 	if err := tt.Click("Find in preview"); err != nil {
 		t.Fatalf("open inline search: %v", err)
@@ -157,10 +141,9 @@ func TestPreviewToolbarNarrowLayoutDemotesOverflow(t *testing.T) {
 			item:  preview.ToolbarItem{ID: "a", Kind: "button", Icon: "copy", Tooltip: "Action"},
 		})
 	}
-	layout.showAI = false
 	layout.showMeta = false
 	layout.meta = nil
-	visible, overflow, _, _, _, _ := previewSecondaryFit(layout, entries, pt)
+	visible, overflow, _, _ := previewSecondaryFit(layout, entries)
 	if len(overflow) == 0 {
 		t.Fatalf("expected a More menu for overflowing secondary actions, visible=%d", len(visible))
 	}
@@ -197,8 +180,6 @@ func TestPreviewToolbarWidthUsesSplitRatioAndWideControls(t *testing.T) {
 			Editable: true,
 			Entry:    provider.Entry{Path: "/tmp/a.go", Name: "a.go", HostID: provider.LocalHostID},
 		},
-		HasAI:  true,
-		AIMeta: store.AIMeta{CategoryID: "docs"},
 	}
 	spec := preview.ToolbarSpec{
 		Primary: []preview.ToolbarItem{
@@ -223,12 +204,12 @@ func TestPreviewToolbarWidthUsesSplitRatioAndWideControls(t *testing.T) {
 		t.Fatalf("expected wide controls to push later actions to the secondary row, primary=%d", len(layout.primary))
 	}
 	hasMode := app.previewHasModeControl(pt)
-	used := previewToolbarMainWidth(layout.primary, hasMode, layout.showAI, layout.showInfo, layout.showExternal)
+	used := previewToolbarMainWidth(layout.primary, hasMode, layout.showInfo, layout.showExternal)
 	if used > layout.width-2 {
 		t.Fatalf("primary row overflows: used=%v width=%v", used, layout.width)
 	}
 	next := spec.Primary[len(layout.primary)]
-	withNext := previewToolbarMainWidth(append(layout.primary, next), hasMode, layout.showAI, layout.showInfo, layout.showExternal)
+	withNext := previewToolbarMainWidth(append(layout.primary, next), hasMode, layout.showInfo, layout.showExternal)
 	if withNext <= layout.width-2 {
 		t.Fatalf("expected the next control to exceed the row: used=%v width=%v", withNext, layout.width)
 	}

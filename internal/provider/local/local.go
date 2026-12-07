@@ -87,7 +87,6 @@ func (p *Provider) Capabilities() provider.Capabilities {
 		Readable:      true,
 		Writable:      true,
 		Indexed:       false,
-		AISearch:      true,
 		Watchable:     true,
 		NativeTags:    nativeTagsSupported(),
 		SafeMutations: runtime.GOOS == "darwin" || runtime.GOOS == "linux",
