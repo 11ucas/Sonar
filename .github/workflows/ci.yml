@@ -117,7 +117,7 @@ jobs:
             rm -f "$IMG"
           }
           trap cleanup EXIT
-          hdiutil create -size 64m -fs APFS -volname SonarSpotlight -type UDRW "$IMG"
+          hdiutil create -size 64m -fs APFS -volname SonarSpotlight "$IMG"
           hdiutil attach "$IMG" -owners on
           sudo mdutil -i on "$VOL"
           sudo mdutil -E "$VOL"
