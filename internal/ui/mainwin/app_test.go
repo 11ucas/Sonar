@@ -173,8 +173,7 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	}
 	for i, e := range app.curTab().Filtered {
 		if e.Name == "alpha.go" {
-			app.curTab().SelectedIdx = i
-			app.syncPreview()
+			app.handleRowClick(app.curTab(), i, 0)
 			break
 		}
 	}

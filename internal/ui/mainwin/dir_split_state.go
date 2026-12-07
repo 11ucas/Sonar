@@ -332,22 +332,25 @@ func (a *App) totalTabCount() int {
 func (a *App) newWorkspaceTab(hostID provider.HostID, dir string) *Tab {
 	sortField := SortName
 	sortDesc := false
-	showPreview := a.showPreview
+	autoPreview := true
 	if a.dirRoot != nil {
 		if cur := a.curTab(); cur != nil {
 			sortField = cur.SortField
 			sortDesc = cur.SortDesc
-			showPreview = cur.ShowPreview
+			autoPreview = cur.AutoPreview
 		}
 	}
 	t := &Tab{
 		ID:           a.allocDirID(),
 		HostID:       hostID,
 		Dir:          dir,
+		SelectedIdx:  -1,
+		AnchorIdx:    -1,
 		SortField:    sortField,
 		SortDesc:     sortDesc,
 		PreviewWidth: defaultPreviewWidth,
-		ShowPreview:  showPreview,
+		ShowPreview:  false,
+		AutoPreview:  autoPreview,
 	}
 	a.ensureTabPreviewTree(t)
 	return t
@@ -617,7 +620,8 @@ func (a *App) openNewTabInPane(paneID uint64) *Tab {
 	t := a.newWorkspaceTab(cur.HostID, cur.Dir)
 	t.SortField = cur.SortField
 	t.SortDesc = cur.SortDesc
-	t.ShowPreview = cur.ShowPreview
+	t.AutoPreview = cur.AutoPreview
+	t.ShowPreview = false
 	pane.Tabs = append(pane.Tabs, t)
 	pane.ActiveIdx = len(pane.Tabs) - 1
 	pane.scrollReqTabID = t.ID
@@ -636,7 +640,8 @@ func (a *App) cloneTabForSplit(src *Tab) *Tab {
 	nt.SortField = src.SortField
 	nt.SortDesc = src.SortDesc
 	nt.ViewMode = src.ViewMode
-	nt.ShowPreview = src.ShowPreview
+	nt.AutoPreview = src.AutoPreview
+	nt.ShowPreview = false
 	if src.nativeTagView() {
 		a.navigateNativeTag(nt, store.NativeTagSummary{
 			Key:   src.NativeTagKey,

@@ -147,6 +147,7 @@ type Tab struct {
 	ActivePreviewPaneID  uint64
 	PreviewWidth         float32
 	ShowPreview          bool
+	AutoPreview          bool
 	previewDragOvershoot float32
 }
 
@@ -154,7 +155,7 @@ func (t *Tab) isPathSelected(path string, idx int) bool {
 	if len(t.SelectedSet) > 0 {
 		return t.SelectedSet[path]
 	}
-	return idx == t.SelectedIdx
+	return t.SelectedIdx >= 0 && idx == t.SelectedIdx
 }
 
 func (t *Tab) selectedCount() int {
@@ -175,6 +176,12 @@ func (t *Tab) selectedCount() int {
 
 func (t *Tab) clearSelection() {
 	t.SelectedSet = nil
+}
+
+func (t *Tab) deselectAll() {
+	t.SelectedSet = nil
+	t.SelectedIdx = -1
+	t.AnchorIdx = -1
 }
 
 func (t *Tab) Title() string {
@@ -478,7 +485,7 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		tr:             tr,
 		sidebarWidth:   224,
 		showSidebar:    true,
-		showPreview:    true,
+		showPreview:    false,
 		vimMode:        eng.Config.VimMode,
 		showHidden:     eng.Config.ShowHidden,
 		homeDir:        home,
@@ -1603,9 +1610,7 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 				t.Entries = nil
 				t.Filtered = nil
 				t.TreeRows = nil
-				t.SelectedIdx = 0
-				t.AnchorIdx = 0
-				t.clearSelection()
+				t.deselectAll()
 				t.ListState = ui.ListState{}
 				t.GridState = ui.GridState{}
 			}
@@ -1710,14 +1715,17 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 			t.Filtered = pageEntries
 			if resetScroll {
 				t.TreeRows = nil
-				t.SelectedIdx = 0
-				t.AnchorIdx = 0
-				t.clearSelection()
+				t.deselectAll()
 				t.ListState = ui.ListState{}
 				t.GridState = ui.GridState{}
 			}
 			if t.SelectedIdx >= len(t.Filtered) {
-				t.SelectedIdx = max(0, len(t.Filtered)-1)
+				if len(t.Filtered) == 0 {
+					t.SelectedIdx = -1
+					t.AnchorIdx = -1
+				} else {
+					t.SelectedIdx = len(t.Filtered) - 1
+				}
 			}
 		}
 
@@ -1915,9 +1923,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 		t.DirLoading = false
 		t.DirSkeleton = false
 		t.resetTreeState()
-		t.SelectedIdx = 0
-		t.AnchorIdx = 0
-		t.clearSelection()
+		t.deselectAll()
 		t.ListState = ui.ListState{}
 		t.GridState = ui.GridState{}
 		t.TreeState = ui.ListState{}
@@ -1943,8 +1949,8 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 		a.setDirTraits(t, entries)
 		a.applyAutoViewMode(t)
 		a.applyFilterAndSort(t)
-		if selectFile != "" {
-			a.selectPathInTab(t, selectFile)
+		if selectFile != "" && a.selectPathInTab(t, selectFile) {
+			a.maybeAutoExpandPreviewForSelection(t)
 		}
 		if !isS3Host(hostID) {
 			a.eng.Search.RecordVisitAsync(hostID, t.Dir)
@@ -1997,7 +2003,12 @@ func (a *App) applyFilterAndSort(t *Tab) {
 		return
 	}
 	if t.SelectedIdx >= len(t.Filtered) {
-		t.SelectedIdx = max(0, len(t.Filtered)-1)
+		if len(t.Filtered) == 0 {
+			t.SelectedIdx = -1
+			t.AnchorIdx = -1
+		} else {
+			t.SelectedIdx = len(t.Filtered) - 1
+		}
 	}
 }
 
@@ -2071,12 +2082,10 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 		a.loadDirAsync(t, hostID, t.Dir, selectFile)
 		return
 	}
-	t.SelectedIdx = 0
-	t.AnchorIdx = 0
-	t.clearSelection()
+	t.deselectAll()
 	a.loadTab(t)
-	if selectFile != "" {
-		a.selectPathInTab(t, selectFile)
+	if selectFile != "" && a.selectPathInTab(t, selectFile) {
+		a.maybeAutoExpandPreviewForSelection(t)
 	}
 	if !isS3Host(hostID) {
 		a.eng.Search.RecordVisitAsync(hostID, t.Dir)
@@ -2694,7 +2703,12 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 		ent := t.TreeRows[idx].Entry
 		switch {
 		case mods&ui.Shift != 0:
-			lo, hi := t.AnchorIdx, idx
+			anchor := t.AnchorIdx
+			if anchor < 0 {
+				anchor = idx
+				t.AnchorIdx = idx
+			}
+			lo, hi := anchor, idx
 			if lo > hi {
 				lo, hi = hi, lo
 			}
@@ -2723,14 +2737,19 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 			} else {
 				t.SelectedSet[ent.Path] = true
 			}
-			t.SelectedIdx = idx
-			t.AnchorIdx = idx
+			if len(t.SelectedSet) == 0 {
+				t.deselectAll()
+			} else {
+				t.SelectedIdx = idx
+				t.AnchorIdx = idx
+			}
 		default:
 			t.clearSelection()
 			t.SelectedIdx = idx
 			t.AnchorIdx = idx
+			a.maybeAutoExpandPreviewForSelection(t)
 		}
-		a.syncPreview()
+		a.syncPreviewForTab(t)
 		return
 	}
 
@@ -2741,7 +2760,12 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 	ent := t.Filtered[idx]
 	switch {
 	case mods&ui.Shift != 0:
-		lo, hi := t.AnchorIdx, idx
+		anchor := t.AnchorIdx
+		if anchor < 0 {
+			anchor = idx
+			t.AnchorIdx = idx
+		}
+		lo, hi := anchor, idx
 		if lo > hi {
 			lo, hi = hi, lo
 		}
@@ -2768,14 +2792,19 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 		} else {
 			t.SelectedSet[ent.Path] = true
 		}
-		t.SelectedIdx = idx
-		t.AnchorIdx = idx
+		if len(t.SelectedSet) == 0 {
+			t.deselectAll()
+		} else {
+			t.SelectedIdx = idx
+			t.AnchorIdx = idx
+		}
 	default:
 		t.clearSelection()
 		t.SelectedIdx = idx
 		t.AnchorIdx = idx
+		a.maybeAutoExpandPreviewForSelection(t)
 	}
-	a.syncPreview()
+	a.syncPreviewForTab(t)
 }
 
 func (a *App) selectAllInTab(t *Tab) {
@@ -2822,7 +2851,11 @@ func (a *App) extendSelectionByDelta(t *Tab, delta int) {
 		}
 		a.markWindowInteracted()
 		if len(t.SelectedSet) == 0 {
-			t.AnchorIdx = t.SelectedIdx
+			if t.SelectedIdx >= 0 {
+				t.AnchorIdx = t.SelectedIdx
+			} else {
+				t.AnchorIdx = next
+			}
 		}
 		lo, hi := t.AnchorIdx, next
 		if lo > hi {
@@ -2849,15 +2882,28 @@ func (a *App) extendSelectionByDelta(t *Tab, delta int) {
 		return
 	}
 	a.markWindowInteracted()
-	next := t.SelectedIdx + delta
-	if next < 0 {
-		next = 0
-	}
-	if next >= len(t.Filtered) {
-		next = len(t.Filtered) - 1
+	var next int
+	if t.SelectedIdx < 0 {
+		if delta > 0 {
+			next = 0
+		} else {
+			next = len(t.Filtered) - 1
+		}
+	} else {
+		next = t.SelectedIdx + delta
+		if next < 0 {
+			next = 0
+		}
+		if next >= len(t.Filtered) {
+			next = len(t.Filtered) - 1
+		}
 	}
 	if len(t.SelectedSet) == 0 {
-		t.AnchorIdx = t.SelectedIdx
+		if t.SelectedIdx >= 0 {
+			t.AnchorIdx = t.SelectedIdx
+		} else {
+			t.AnchorIdx = next
+		}
 	}
 	lo, hi := t.AnchorIdx, next
 	if lo > hi {
@@ -3551,6 +3597,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 				t.SelectedIdx = next
 				t.AnchorIdx = next
 				t.TreeState.ScrollIntoView(next)
+				a.maybeAutoExpandPreviewForSelection(t)
 				a.syncPreview()
 			}
 		}
@@ -3561,6 +3608,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 				t.SelectedIdx = prev
 				t.AnchorIdx = prev
 				t.TreeState.ScrollIntoView(prev)
+				a.maybeAutoExpandPreviewForSelection(t)
 				a.syncPreview()
 			}
 		}
@@ -3596,18 +3644,24 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			t.AnchorIdx = t.SelectedIdx
 			t.ListState.ScrollIntoView(t.SelectedIdx)
 			t.GridState.ScrollIntoView(t.SelectedIdx)
+			a.maybeAutoExpandPreviewForSelection(t)
 			a.syncPreview()
 			if t.CategoryID != "" && t.CategoryHasMore && !t.CategoryLoadingMore && t.SelectedIdx >= len(t.Filtered)-15 {
 				a.loadMoreCategoryEntries(t)
 			}
 		}
-		if moveUp && t.SelectedIdx > 0 {
+		if moveUp && len(t.Filtered) > 0 && (t.SelectedIdx > 0 || t.SelectedIdx < 0) {
 			a.markWindowInteracted()
 			t.clearSelection()
-			t.SelectedIdx--
+			if t.SelectedIdx < 0 {
+				t.SelectedIdx = len(t.Filtered) - 1
+			} else {
+				t.SelectedIdx--
+			}
 			t.AnchorIdx = t.SelectedIdx
 			t.ListState.ScrollIntoView(t.SelectedIdx)
 			t.GridState.ScrollIntoView(t.SelectedIdx)
+			a.maybeAutoExpandPreviewForSelection(t)
 			a.syncPreview()
 		}
 		if goParent && t.CategoryID == "" {
@@ -3647,6 +3701,44 @@ func (a *App) UsesS3() bool {
 		}
 	}
 	return false
+}
+
+func (a *App) maybeAutoExpandPreviewForSelection(t *Tab) {
+	if t == nil || !t.AutoPreview || t.ShowPreview {
+		return
+	}
+	if ent, ok := a.selectedEntry(t); ok && !ent.IsDir {
+		a.setTabPreviewOpen(t, true)
+	}
+}
+
+func (a *App) handleDirBlankClick(t *Tab) {
+	if t == nil {
+		return
+	}
+	a.focusPaneForTab(t)
+	t.deselectAll()
+	if t.ShowPreview {
+		a.setTabPreviewOpen(t, false)
+	}
+}
+
+func (a *App) toggleTabAutoPreview(t *Tab) {
+	if t == nil {
+		return
+	}
+	a.markWindowInteracted()
+	if t.AutoPreview {
+		t.AutoPreview = false
+		a.setTabPreviewOpen(t, false)
+		return
+	}
+	t.AutoPreview = true
+	if ent, ok := a.selectedEntry(t); ok && !ent.IsDir {
+		a.setTabPreviewOpen(t, true)
+	} else if t.PreviewRoot != nil && t.PreviewRoot.totalTabCount() > 0 {
+		a.setTabPreviewOpen(t, true)
+	}
 }
 
 func (a *App) setTabPreviewOpen(t *Tab, open bool) {

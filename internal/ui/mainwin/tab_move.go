@@ -555,6 +555,15 @@ func (a *App) updateMarqueeSelection(c *ui.Context, t *Tab, container ui.Element
 	cb := container.Bounds()
 	px, py, ptrOver := container.PointerPosition()
 	pressed := container.Pressed()
+	pointInAnyItem := func(x, y float32) bool {
+		for _, it := range items {
+			b := it.Bounds
+			if b.W > 0 && b.H > 0 && x >= b.X && x <= b.X+b.W && y >= b.Y && y <= b.Y+b.H {
+				return true
+			}
+		}
+		return false
+	}
 
 	if !a.marquee.Tracking {
 		if pressed && ptrOver && !anyItemInteracted && cb.W > 0 && cb.H > 0 {
@@ -583,8 +592,8 @@ func (a *App) updateMarqueeSelection(c *ui.Context, t *Tab, container ui.Element
 				BaseSet:     baseSet,
 				SeenItems:   make(map[int]marqueeItemRect),
 			}
-		} else if !anyItemInteracted && container.Clicked() && len(t.SelectedSet) > 0 {
-			t.clearSelection()
+		} else if !anyItemInteracted && !pointInAnyItem(cb.X+px, cb.Y+py) && container.Clicked() {
+			a.handleDirBlankClick(t)
 		}
 		return
 	}
@@ -659,10 +668,12 @@ func (a *App) updateMarqueeSelection(c *ui.Context, t *Tab, container ui.Element
 	if wasActive {
 		if len(t.SelectedSet) == 1 {
 			t.SelectedSet = nil
+		} else if len(t.SelectedSet) == 0 {
+			t.deselectAll()
 		}
-		a.syncPreview()
-	} else if !anyItemInteracted && container.Clicked() && len(t.SelectedSet) > 0 {
-		t.clearSelection()
+		a.syncPreviewForTab(t)
+	} else if !anyItemInteracted && !pointInAnyItem(cb.X+px, cb.Y+py) && container.Clicked() {
+		a.handleDirBlankClick(t)
 	}
 }
 

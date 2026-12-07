@@ -87,21 +87,28 @@ func TestDirSplitContextMenusAndMaxCap(t *testing.T) {
 		t.Fatalf("expected cloned tab in new split pane to open %q, got %q", dirA, app.curTab().Dir)
 	}
 
-	// Verify each split pane has its own independent Preview & ViewMode controls
+	// Verify each split pane starts with preview collapsed, nothing selected, and independent Preview & ViewMode controls
 	p1 := app.dirRoot.First.Pane
 	p2 := app.dirRoot.Second.Pane
 	t1, t2 := p1.activeTab(), p2.activeTab()
-	if !t1.ShowPreview || !t2.ShowPreview {
-		t.Fatalf("expected both split tabs to have Preview open independently, got t1=%v t2=%v", t1.ShowPreview, t2.ShowPreview)
+	if t1.ShowPreview || t2.ShowPreview {
+		t.Fatalf("expected both split tabs to start with Preview collapsed, got t1=%v t2=%v", t1.ShowPreview, t2.ShowPreview)
+	}
+	if !t1.AutoPreview || !t2.AutoPreview {
+		t.Fatalf("expected both split tabs to have AutoPreview enabled by default, got t1=%v t2=%v", t1.AutoPreview, t2.AutoPreview)
+	}
+	if t1.SelectedIdx != -1 || t2.SelectedIdx != -1 {
+		t.Fatalf("expected both split tabs to start unselected, got t1=%d t2=%d", t1.SelectedIdx, t2.SelectedIdx)
 	}
 	if t1.PreviewRoot == nil || t2.PreviewRoot == nil || t1.PreviewRoot == t2.PreviewRoot {
 		t.Fatalf("expected each split tab to own an independent PreviewRoot")
 	}
-	app.setTabPreviewOpen(t2, false)
+	// Clicking a file in pane1 expands pane1 preview only; pane2 remains collapsed and independent
+	app.handleRowClick(t1, 1, 0) // a_small.txt
 	app.SetViewModeForTab(t2, ViewGrid)
 	tt.Frame()
 	if !t1.ShowPreview || t2.ShowPreview {
-		t.Fatalf("expected toggling pane2 preview off to keep pane1 preview open, got t1=%v t2=%v", t1.ShowPreview, t2.ShowPreview)
+		t.Fatalf("expected clicking file in pane1 to open pane1 preview only, got t1=%v t2=%v", t1.ShowPreview, t2.ShowPreview)
 	}
 	if t1.ViewMode == ViewGrid || t2.ViewMode != ViewGrid {
 		t.Fatalf("expected pane2 ViewGrid not to mutate pane1 view mode, got t1=%v t2=%v", t1.ViewMode, t2.ViewMode)
@@ -512,5 +519,135 @@ func TestDirSplitShortcutsPerTabSortAndNativeTagSplit(t *testing.T) {
 		if p4 == nil || app.dirPaneCount() != 4 || !p4.activeTab().nativeTagView() {
 			t.Fatalf("expected native tag split to create 4th pane in tag view, got panes=%d", app.dirPaneCount())
 		}
+	}
+}
+
+func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
+	app, _, dirB, _ := newDirSplitTestApp(t, i18n.LangZH)
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+
+	tab := app.curTab()
+	// 1. Fresh folder: nothing selected, preview collapsed, auto-preview enabled (open eye -> "关闭预览").
+	if tab.SelectedIdx != -1 || tab.selectedCount() != 0 {
+		t.Fatalf("expected initial folder to have no selection, got idx=%d count=%d", tab.SelectedIdx, tab.selectedCount())
+	}
+	if tab.ShowPreview || !tab.AutoPreview {
+		t.Fatalf("expected preview collapsed and auto-preview enabled initially, got show=%v auto=%v", tab.ShowPreview, tab.AutoPreview)
+	}
+	if _, ok := tt.Find("关闭预览"); !ok {
+		t.Fatalf("expected open-eye button labeled '关闭预览' when auto-preview is enabled")
+	}
+
+	// Clicking a folder selects it but does NOT auto-expand a collapsed preview.
+	if err := tt.Click("nested_dir"); err != nil {
+		t.Fatalf("click nested_dir: %v", err)
+	}
+	tt.Frame()
+	if tab.ShowPreview {
+		t.Fatalf("expected clicking folder not to auto-expand collapsed preview")
+	}
+
+	// Clicking a file auto-expands preview.
+	if err := tt.Click("a_small.txt"); err != nil {
+		t.Fatalf("click a_small.txt: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tab.ShowPreview {
+		t.Fatalf("expected clicking file to auto-expand preview")
+	}
+	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "a_small.txt" {
+		t.Fatalf("expected preview tab for a_small.txt, got %+v", pt)
+	}
+
+	// Clicking blank area in file directory deselects and auto-collapses preview while keeping AutoPreview=true.
+	rFile, ok := tt.Find("z_big.txt")
+	if !ok {
+		t.Fatalf("could not locate z_big.txt")
+	}
+	tt.ClickAt(rFile.X+20, rFile.Y+rFile.H+100)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if tab.SelectedIdx != -1 || tab.selectedCount() != 0 {
+		t.Fatalf("expected blank click to clear selection, got idx=%d count=%d", tab.SelectedIdx, tab.selectedCount())
+	}
+	if tab.ShowPreview || !tab.AutoPreview {
+		t.Fatalf("expected blank click to collapse preview while keeping AutoPreview=true, got show=%v auto=%v", tab.ShowPreview, tab.AutoPreview)
+	}
+
+	// Clicking file again auto-expands; closing the last preview tab auto-collapses preview.
+	if err := tt.Click("z_big.txt"); err != nil {
+		t.Fatalf("click z_big.txt: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tab.ShowPreview {
+		t.Fatalf("expected clicking z_big.txt to re-expand preview")
+	}
+	app.closeActivePreviewTab()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if tab.ShowPreview {
+		t.Fatalf("expected closing last preview tab to auto-collapse preview")
+	}
+	if !tab.AutoPreview {
+		t.Fatalf("expected AutoPreview to remain enabled after closing last preview tab")
+	}
+
+	// Clicking file again re-opens preview, then clicking eye button ("关闭预览") closes preview and switches to closed eye ("自动开启预览").
+	if err := tt.Click("a_small.txt"); err != nil {
+		t.Fatalf("click a_small.txt again: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tab.ShowPreview {
+		t.Fatalf("expected preview to re-open on file click")
+	}
+	if err := tt.Click("关闭预览"); err != nil {
+		t.Fatalf("click 关闭预览 button: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if tab.AutoPreview || tab.ShowPreview {
+		t.Fatalf("expected clicking 关闭预览 to disable AutoPreview and collapse preview, got auto=%v show=%v", tab.AutoPreview, tab.ShowPreview)
+	}
+	if _, ok := tt.Find("自动开启预览"); !ok {
+		t.Fatalf("expected closed-eye button labeled '自动开启预览' after disabling auto-preview")
+	}
+
+	// While auto-preview is disabled (closed eye), clicking files selects them without auto-expanding preview.
+	if err := tt.Click("z_big.txt"); err != nil {
+		t.Fatalf("click z_big.txt with auto-preview off: %v", err)
+	}
+	tt.Frame()
+	if tab.ShowPreview {
+		t.Fatalf("expected preview to stay collapsed when auto-preview is disabled")
+	}
+	if ent, ok := app.selectedEntry(tab); !ok || ent.Name != "z_big.txt" {
+		t.Fatalf("expected z_big.txt to still be selected, got %+v", ent)
+	}
+
+	// Clicking closed-eye button ("自动开启预览") re-enables auto-preview and immediately previews the selected file.
+	if err := tt.Click("自动开启预览"); err != nil {
+		t.Fatalf("click 自动开启预览 button: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tab.AutoPreview || !tab.ShowPreview {
+		t.Fatalf("expected clicking 自动开启预览 to enable AutoPreview and open preview for selected file, got auto=%v show=%v", tab.AutoPreview, tab.ShowPreview)
+	}
+	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "z_big.txt" {
+		t.Fatalf("expected preview tab for selected z_big.txt, got %+v", pt)
+	}
+
+	// Navigating into another folder resets selection to none and collapses ephemeral-only preview.
+	app.navigateTo(tab, provider.LocalHostID, dirB, "")
+	tt.Frame()
+	if tab.SelectedIdx != -1 || tab.selectedCount() != 0 {
+		t.Fatalf("expected navigating into dirB to leave nothing selected, got idx=%d count=%d", tab.SelectedIdx, tab.selectedCount())
+	}
+	if tab.ShowPreview {
+		t.Fatalf("expected navigating into dirB with only ephemeral preview tab to collapse preview")
 	}
 }

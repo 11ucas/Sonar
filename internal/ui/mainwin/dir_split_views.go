@@ -211,10 +211,15 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 					a.vimMode = !a.vimMode
 					a.saveConfigAsync()
 				}
-				if a.iconBtn(c.Key(fmt.Sprintf("toggle-preview:%d", pane.ID)), theme.IconPreview, a.t("toolbar.toggle_preview")).Shrink(0).Clicked() {
-					a.markWindowInteracted()
+				previewIcon := theme.IconPreviewOff
+				previewTip := a.t("toolbar.preview_auto_open")
+				if t.AutoPreview {
+					previewIcon = theme.IconPreview
+					previewTip = a.t("toolbar.preview_close")
+				}
+				if a.previewEyeBtn(c.Key(fmt.Sprintf("toggle-preview:%d", pane.ID)), previewIcon, previewTip, t.AutoPreview).Shrink(0).Clicked() {
 					a.setActiveDirPane(pane.ID)
-					a.setTabPreviewOpen(t, !t.ShowPreview)
+					a.toggleTabAutoPreview(t)
 				}
 			}
 			if pos.topRight && !a.isMacChrome() {

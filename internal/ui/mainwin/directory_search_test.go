@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
@@ -147,7 +148,7 @@ func TestFindRoutesToFocusedSplitPreview(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		return &PreviewPane{ID: app.allocPreviewID(), Tabs: []*PreviewTab{{ID: app.allocPreviewID(), Plan: plan}}}
+		return &PreviewPane{ID: app.allocPreviewID(), Tabs: []*PreviewTab{{ID: app.allocPreviewID(), Pinned: true, Plan: plan}}}
 	}
 	left, right := makePane(), makePane()
 	tab.PreviewRoot = &PreviewSplitNode{
@@ -156,8 +157,10 @@ func TestFindRoutesToFocusedSplitPreview(t *testing.T) {
 		Second: &PreviewSplitNode{ID: app.allocPreviewID(), Pane: right},
 	}
 	tab.ActivePreviewPaneID = left.ID
+	app.setTabPreviewOpen(tab, true)
 	tt := ui.NewTester(app.View, 1500, 850)
 	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 	right.focusRegion.Focus()
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyF)

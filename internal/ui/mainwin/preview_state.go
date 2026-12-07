@@ -327,6 +327,14 @@ func (n *PreviewSplitNode) walkTabs(fn func(*PreviewPane, *PreviewTab)) {
 	})
 }
 
+func (n *PreviewSplitNode) totalTabCount() int {
+	count := 0
+	n.walkPanes(func(pp *PreviewPane) {
+		count += len(pp.Tabs)
+	})
+	return count
+}
+
 func (a *App) allocPreviewID() uint64 {
 	a.nextPreviewID++
 	return a.nextPreviewID
@@ -915,6 +923,16 @@ func (a *App) syncPreviewForTab(dirTab *Tab) {
 			if pane.ActiveIdx >= len(pane.Tabs) {
 				pane.ActiveIdx = max(0, len(pane.Tabs)-1)
 			}
+			if len(pane.Tabs) == 0 && dirTab.PreviewRoot.leafCount() > 1 {
+				dirTab.PreviewRoot = collapseEmptyPane(dirTab.PreviewRoot, pane.ID)
+				if dirTab.ActivePreviewPaneID == pane.ID {
+					if first := dirTab.PreviewRoot.firstLeaf(); first != nil {
+						dirTab.ActivePreviewPaneID = first.ID
+					}
+				}
+			} else if dirTab.PreviewRoot.totalTabCount() == 0 {
+				a.setTabPreviewOpen(dirTab, false)
+			}
 		}
 		return
 	}
@@ -1324,6 +1342,10 @@ func (a *App) closePreviewTabIn(t *Tab, paneID, tabID uint64) {
 		}
 		return
 	}
+	if t.PreviewRoot.totalTabCount() == 0 {
+		a.setTabPreviewOpen(t, false)
+		return
+	}
 	if act := pane.activeTab(); act != nil && act.needsWebView() && a.win != nil {
 		a.ensureTabWebView(act)
 	}
@@ -1413,6 +1435,9 @@ func (a *App) closeAllPreviewTabsInPane(paneID uint64) {
 				t.ActivePreviewPaneID = first.ID
 			}
 		}
+	}
+	if t.PreviewRoot.totalTabCount() == 0 {
+		a.setTabPreviewOpen(t, false)
 	}
 }
 

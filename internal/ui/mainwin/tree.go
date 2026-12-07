@@ -300,9 +300,15 @@ func (a *App) applyGitAutoTreeToOpenTabs(enabled bool) {
 		} else if tab.ViewMode == ViewTree && a.preferredViewMode != ViewTree {
 			tab.ViewMode = a.autoViewModeFor(tab)
 			if prevPath != "" {
-				a.selectPathInTab(tab, prevPath)
+				if !a.selectPathInTab(tab, prevPath) {
+					tab.deselectAll()
+				}
 			} else if tab.SelectedIdx >= len(tab.Filtered) {
-				tab.SelectedIdx = max(0, len(tab.Filtered)-1)
+				if len(tab.Filtered) == 0 {
+					tab.deselectAll()
+				} else {
+					tab.SelectedIdx = len(tab.Filtered) - 1
+				}
 			}
 			changed = true
 		}
@@ -363,8 +369,7 @@ func (a *App) applyImageAutoGridToOpenTabs(enabled bool) {
 			if prevMode == ViewTree {
 				if prevPath != "" {
 					if !a.selectPathInTab(tab, prevPath) {
-						tab.SelectedIdx = 0
-						tab.AnchorIdx = 0
+						tab.deselectAll()
 					}
 				}
 				a.pruneSelectionSet(tab)
@@ -378,9 +383,15 @@ func (a *App) applyImageAutoGridToOpenTabs(enabled bool) {
 					a.selectPathInTab(tab, prevPath)
 				}
 			} else if prevPath != "" {
-				a.selectPathInTab(tab, prevPath)
+				if !a.selectPathInTab(tab, prevPath) {
+					tab.deselectAll()
+				}
 			} else if tab.SelectedIdx >= len(tab.Filtered) {
-				tab.SelectedIdx = max(0, len(tab.Filtered)-1)
+				if len(tab.Filtered) == 0 {
+					tab.deselectAll()
+				} else {
+					tab.SelectedIdx = len(tab.Filtered) - 1
+				}
 			}
 			changed = true
 		}
@@ -426,11 +437,14 @@ func (a *App) SetViewModeForTab(t *Tab, mode ViewMode) {
 	} else if prevMode == ViewTree {
 		if prevPath != "" {
 			if !a.selectPathInTab(t, prevPath) {
-				t.SelectedIdx = 0
-				t.AnchorIdx = 0
+				t.deselectAll()
 			}
 		} else if t.SelectedIdx >= len(t.Filtered) {
-			t.SelectedIdx = max(0, len(t.Filtered)-1)
+			if len(t.Filtered) == 0 {
+				t.deselectAll()
+			} else {
+				t.SelectedIdx = len(t.Filtered) - 1
+			}
 		}
 		a.pruneSelectionSet(t)
 	}
@@ -566,9 +580,15 @@ func (a *App) rebuildTreeRows(t *Tab) {
 		}
 		if !found {
 			t.SelectedIdx = a.nearestSelectableTreeIdx(t, t.SelectedIdx)
+			if t.SelectedIdx < 0 {
+				t.AnchorIdx = -1
+			}
 		}
-	} else {
+	} else if t.SelectedIdx >= 0 {
 		t.SelectedIdx = a.nearestSelectableTreeIdx(t, t.SelectedIdx)
+		if t.SelectedIdx < 0 {
+			t.AnchorIdx = -1
+		}
 	}
 
 	if a.effectiveViewMode(t) == ViewTree {
@@ -647,7 +667,7 @@ func (a *App) buildExpandedTreeRows(t *Tab, rootClean string) []TreeRow {
 
 func (a *App) nearestSelectableTreeIdx(t *Tab, idx int) int {
 	if t == nil || len(t.TreeRows) == 0 {
-		return 0
+		return -1
 	}
 	if idx < 0 {
 		idx = 0
@@ -668,7 +688,7 @@ func (a *App) nearestSelectableTreeIdx(t *Tab, idx int) int {
 			return i
 		}
 	}
-	return 0
+	return -1
 }
 
 func (a *App) nextSelectableTreeIdx(t *Tab, from, delta int) (int, bool) {
@@ -679,7 +699,15 @@ func (a *App) nextSelectableTreeIdx(t *Tab, from, delta int) (int, bool) {
 	if delta < 0 {
 		step = -1
 	}
-	for i := from + step; i >= 0 && i < len(t.TreeRows); i += step {
+	start := from + step
+	if from < 0 {
+		if delta > 0 {
+			start = 0
+		} else {
+			start = len(t.TreeRows) - 1
+		}
+	}
+	for i := start; i >= 0 && i < len(t.TreeRows); i += step {
 		if t.TreeRows[i].Kind == TreeRowEntry {
 			return i, true
 		}

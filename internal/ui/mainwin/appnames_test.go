@@ -278,9 +278,11 @@ func TestMacAppLocalizedDisplayNameUIAndFilter(t *testing.T) {
 	app.SetViewMode(ViewList)
 
 	// Preview pane keeps full .app path in metadata while using clean display name in titles.
+	app.curTab().SelectedIdx = 0
 	app.setPreviewOpen(true)
 	app.syncPreview()
 	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 	if !tt.HasText("Docker.app") && !tt.HasText("Lark.app") && !tt.HasText("Safari.app") {
 		t.Fatalf("expected preview metadata path to preserve full .app filesystem path")
 	}

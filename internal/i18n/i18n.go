@@ -317,7 +317,9 @@ var enMessages = map[string]string{
 	"toolbar.theme_dark":     "Dark",
 	"toolbar.lang_pill":      "中文",
 	"toolbar.lang_tip":       "Switch language to 简体中文",
-	"toolbar.toggle_preview": "Toggle Preview (Space)",
+	"toolbar.toggle_preview":    "Toggle Preview (Space)",
+	"toolbar.preview_auto_open": "Auto-open Preview",
+	"toolbar.preview_close":     "Close Preview",
 
 	// File pane & breadcrumbs
 	"pane.back":                      "Back (⌘[)",
@@ -1034,7 +1036,9 @@ var zhMessages = map[string]string{
 	"toolbar.theme_dark":     "深色",
 	"toolbar.lang_pill":      "EN",
 	"toolbar.lang_tip":       "Switch language to English",
-	"toolbar.toggle_preview": "切换预览面板 (Space)",
+	"toolbar.toggle_preview":    "切换预览面板 (Space)",
+	"toolbar.preview_auto_open": "自动开启预览",
+	"toolbar.preview_close":     "关闭预览",
 
 	// File pane & breadcrumbs
 	"pane.back":                      "后退 (⌘[)",

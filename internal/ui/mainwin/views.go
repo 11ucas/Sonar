@@ -693,7 +693,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 			a.buildDirContextMenu(m, t)
 		}, a.contextMenuOptions())
 		if emptyBox.Clicked() {
-			a.focusPaneForTab(t)
+			a.handleDirBlankClick(t)
 		}
 		return
 	}
@@ -890,6 +890,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 				if t.TreeLoading[tr.ParentPath] {
 					ui.Text(c, a.t("pane.loading")).FontSize(11)
 				} else if a.s3Button(c, "s3-tree-more:"+tr.ParentPath, a.t("s3.more")).Clicked() {
+					anyItemInteracted = true
 					a.fetchTreeDirPage(t, tr.ParentPath, t.s3TreeNext[tr.ParentPath])
 				}
 				if message := t.TreeErrors[tr.ParentPath]; message != "" {
@@ -1327,6 +1328,28 @@ func (a *App) viewStatusBar(c *ui.Context) {
 
 func (a *App) iconBtn(c *ui.Context, icon *ui.SVG, tip string) ui.Element {
 	return a.styleIconButton(c, ui.Box(c), icon, tip)
+}
+
+func (a *App) previewEyeBtn(c *ui.Context, icon *ui.SVG, tip string, autoOpen bool) ui.Element {
+	p := a.palette
+	b := ui.Box(c).Padding(5).Radius(6).Cursor(ui.CursorPointer).Label(tip).Tooltip(tip)
+	targetBg := transparentOf(p.BgHover)
+	targetCol := p.TextMuted
+	if autoOpen {
+		targetCol = p.TextSecondary
+	}
+	if b.Hovered() {
+		targetBg = p.BgHover
+		targetCol = p.TextPrimary
+	}
+	bg := b.AnimateColor("bg", targetBg, hoverColorAnim)
+	col := b.AnimateColor("fg", targetCol, hoverColorAnim)
+	if bg.A > 0 {
+		b.Background(bg)
+	}
+	return b.Children(func() {
+		ui.Icon(c, icon).Size(15, 15).TextColor(col)
+	})
 }
 
 func (a *App) styleIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, tip string) ui.Element {

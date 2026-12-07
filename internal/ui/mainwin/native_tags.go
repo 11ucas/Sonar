@@ -241,9 +241,7 @@ func (a *App) navigateNativeTag(t *Tab, summary store.NativeTagSummary) {
 	t.resetDirectorySearch()
 	t.PathEditing = false
 	t.PathErr = ""
-	t.SelectedIdx = 0
-	t.AnchorIdx = 0
-	t.clearSelection()
+	t.deselectAll()
 	a.syncActiveDirWatches()
 	a.loadTab(t)
 }
