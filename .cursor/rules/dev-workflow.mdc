@@ -14,6 +14,6 @@ alwaysApply: true
 5. `git push -u origin HEAD`。不要自己执行 `gh pr create`。`Open PR` workflow 会开 PR，正文含单独一行的 `Closes #<编号>`。同一次推送会跑 CI、changeset 检查和 Alpha 包。
 6. 用 `gh run list` 和 `gh pr list` 看结果。检查失败就补齐后重新推送。PR 已存在时，后续推送不覆盖正文；changeset 改了就用 `gh pr edit` 更新，并保留 `Closes #<编号>`。
 7. PR 合并后 Issue 会自动关闭。不要手动关。合并进 `main` 不会打正式版。
-8. `main` 上有未发布的 changeset 时，Actions 会维护 `release/next` PR，正文是这一批的更新日志。要发正式版就合并它。不要自己推 `release/next`。升中版本或大版本时先改根目录 `VERSION`。
+8. `main` 上有未发布的 changeset 时，Actions 会维护 `release/next` PR，正文是这一批的更新日志。上海时间每天 18:00 有变更才合并并发布，没有变更就不发布。不要自己合并或推 `release/next`。升中版本或大版本时先改根目录 `VERSION`。
 
 完整命令和 changeset 格式见 `AGENTS.md`。

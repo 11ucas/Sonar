@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Keep the release/next pull request aligned with main.
-# Merging that pull request updates CHANGELOG.md, which publishes the stable release.
+# The 18:00 Asia/Shanghai schedule merges it when there is something to publish.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
