@@ -1,7 +1,152 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
-    <path android:fillColor="#182722" android:pathData="M0,0h48v48h-48z" />
-    <path android:fillColor="#E1F6EA" android:pathData="M24,6a18,18 0,1 0,0 36a18,18 0,1 0,0 -36M24,9a15,15 0,1 1,0 30a15,15 0,1 1,0 -30" />
-    <path android:fillColor="#E1F6EA" android:pathData="M24,15a9,9 0,1 0,0 18a9,9 0,1 0,0 -18M24,18a6,6 0,1 1,0 12a6,6 0,1 1,0 -12" />
-    <path android:fillColor="#86CEAB" android:pathData="M24,24l10,-13l3,2z" />
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <!-- Pearl ice-white right face (full-bleed for Android launcher masks) -->
+    <path android:pathData="M0,0 L512,0 L512,512 L0,512 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="128"
+                android:startY="0"
+                android:endX="435"
+                android:endY="512">
+                <item android:offset="0" android:color="#FFFFFFFF" />
+                <item android:offset="0.6" android:color="#FFF2F7FF" />
+                <item android:offset="1" android:color="#FFD8E8FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft shadow cast by multi-source layers -->
+    <path
+        android:fillColor="#29312E81"
+        android:pathData="M0,0 L328,0 C302,96 280,180 270,256 C268,272 272,278 284,279 L302,281 C312,282 314,288 310,302 C298,364 292,430 304,512 L0,512 Z" />
+
+    <!-- Layer 3: Indigo-violet facet (S3 / Cloud / Plugins) -->
+    <path
+        android:fillAlpha="0.86"
+        android:pathData="M0,0 L312,0 C286,96 264,180 254,256 C252,272 256,278 268,279 L286,281 C296,282 298,288 294,302 C282,364 276,430 288,512 L0,512 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="100"
+                android:startY="0"
+                android:endX="360"
+                android:endY="512">
+                <item android:offset="0" android:color="#FFA78BFA" />
+                <item android:offset="1" android:color="#FF6366F1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M312,0 C286,96 264,180 254,256 C252,272 256,278 268,279 L286,281 C296,282 298,288 294,302 C282,364 276,430 288,512"
+        android:strokeWidth="3"
+        android:strokeColor="#8CFFFFFF" />
+
+    <!-- Layer 2: Emerald-teal to sky facet (Connect / SSH / Mobile) -->
+    <path
+        android:fillAlpha="0.92"
+        android:pathData="M0,0 L290,0 C264,96 242,180 232,256 C230,272 234,278 246,279 L264,281 C274,282 276,288 272,302 C260,364 254,430 266,512 L0,512 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="80"
+                android:startY="0"
+                android:endX="340"
+                android:endY="512">
+                <item android:offset="0" android:color="#FF34D399" />
+                <item android:offset="1" android:color="#FF0EA5E9" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M290,0 C264,96 242,180 232,256 C230,272 234,278 246,279 L264,281 C274,282 276,288 272,302 C260,364 254,430 266,512"
+        android:strokeWidth="3"
+        android:strokeColor="#9EFFFFFF" />
+
+    <!-- Layer 1: Primary Finder blue left face (Local) -->
+    <path android:pathData="M0,0 L268,0 C242,96 220,180 210,256 C208,272 212,278 224,279 L242,281 C252,282 254,288 250,302 C238,364 232,430 244,512 L0,512 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="30"
+                android:startY="0"
+                android:endX="320"
+                android:endY="512">
+                <item android:offset="0" android:color="#FF34B4FF" />
+                <item android:offset="0.5" android:color="#FF1778F6" />
+                <item android:offset="1" android:color="#FF144DD2" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M268,0 C242,96 220,180 210,256 C208,272 212,278 224,279 L242,281 C252,282 254,288 250,302 C238,364 232,430 244,512"
+        android:strokeWidth="3.5"
+        android:strokeColor="#A6FFFFFF" />
+
+    <!-- Eyes (Finder capsules) -->
+    <path
+        android:fillColor="#FFF5FAFF"
+        android:pathData="M135,150 A13,13 0 0,1 148,163 L148,205 A13,13 0 0,1 135,218 A13,13 0 0,1 122,205 L122,163 A13,13 0 0,1 135,150 Z" />
+    <path android:pathData="M377,150 A13,13 0 0,1 390,163 L390,205 A13,13 0 0,1 377,218 A13,13 0 0,1 364,205 L364,163 A13,13 0 0,1 377,150 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="377"
+                android:startY="150"
+                android:endX="377"
+                android:endY="218">
+                <item android:offset="0" android:color="#FF1E5AE8" />
+                <item android:offset="1" android:color="#FF2E3B9E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Connected smile bridge: right side blue/indigo -->
+    <path
+        android:pathData="M122,336 C158,398 214,416 256,416 C300,416 356,398 392,336"
+        android:strokeWidth="21"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="122"
+                android:startY="376"
+                android:endX="392"
+                android:endY="376">
+                <item android:offset="0" android:color="#FF1E75F5" />
+                <item android:offset="1" android:color="#FF4338CA" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Connected smile bridge: left side clipped to blue face in luminous white -->
+    <group>
+        <clip-path android:pathData="M0,0 L268,0 C242,96 220,180 210,256 C208,272 212,278 224,279 L242,281 C252,282 254,288 250,302 C238,364 232,430 244,512 L0,512 Z" />
+        <path
+            android:pathData="M122,336 C158,398 214,416 256,416 C300,416 356,398 392,336"
+            android:strokeWidth="21"
+            android:strokeColor="#FFF4FAFF"
+            android:strokeLineCap="round" />
+    </group>
+
+    <!-- Peer-to-peer endpoint rings + center bridge node -->
+    <path
+        android:fillColor="#FF1778F6"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5"
+        android:pathData="M110.5,336 A11.5,11.5 0 1,0 133.5,336 A11.5,11.5 0 1,0 110.5,336 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:strokeColor="#FF4338CA"
+        android:strokeWidth="5"
+        android:pathData="M380.5,336 A11.5,11.5 0 1,0 403.5,336 A11.5,11.5 0 1,0 380.5,336 Z" />
+    <path
+        android:fillColor="#FF2DD4BF"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3"
+        android:pathData="M248.5,416 A7.5,7.5 0 1,0 263.5,416 A7.5,7.5 0 1,0 248.5,416 Z" />
 </vector>

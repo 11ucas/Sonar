@@ -65,25 +65,83 @@ function esc(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
-const sonarLogoSvg = `
+function renderSonarLogoSvg(prefix: string): string {
+  return `
 <svg class="brand-icon" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <defs>
-    <linearGradient id="sonar-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#1B1D22"/>
-      <stop offset="100%" stop-color="#0D0E10"/>
+    <clipPath id="${prefix}-sq">
+      <path d="M 148 24 L 364 24 C 424 24 452 24 470 42 C 488 60 488 88 488 148 L 488 364 C 488 424 488 452 470 470 C 452 488 424 488 364 488 L 148 488 C 88 488 60 488 42 470 C 24 452 24 424 24 364 L 24 148 C 24 88 24 60 42 42 C 60 24 88 24 148 24 Z"/>
+    </clipPath>
+    <clipPath id="${prefix}-left">
+      <path d="M 24 24 L 262.0 24 C 238.0 104 218.0 184 210.0 256 C 208.0 272 212.0 278 224.0 279 L 242.0 281 C 252.0 282 254.0 288 250.0 302 C 238.0 364 232.0 424 242.0 488 L 24 488 Z"/>
+    </clipPath>
+    <linearGradient id="${prefix}-white" x1="0.25" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="60%" stop-color="#F2F7FF"/>
+      <stop offset="100%" stop-color="#D8E8FF"/>
     </linearGradient>
-    <linearGradient id="sonar-accent" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#96B4FF"/>
-      <stop offset="100%" stop-color="#5B80E8"/>
+    <linearGradient id="${prefix}-violet" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#A78BFA"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+    <linearGradient id="${prefix}-teal" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#0EA5E9"/>
+    </linearGradient>
+    <linearGradient id="${prefix}-blue" x1="0.06" y1="0" x2="0.7" y2="1">
+      <stop offset="0%" stop-color="#34B4FF"/>
+      <stop offset="50%" stop-color="#1778F6"/>
+      <stop offset="100%" stop-color="#144DD2"/>
+    </linearGradient>
+    <linearGradient id="${prefix}-ambient" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.20"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#0B2E8A" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="${prefix}-shadow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#312E81" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#312E81" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="${prefix}-right-eye" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E5AE8"/>
+      <stop offset="100%" stop-color="#2E3B9E"/>
+    </linearGradient>
+    <linearGradient id="${prefix}-smile" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1E75F5"/>
+      <stop offset="100%" stop-color="#4338CA"/>
+    </linearGradient>
+    <linearGradient id="${prefix}-rim" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.78"/>
+      <stop offset="35%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#1E3A8A" stop-opacity="0.22"/>
     </linearGradient>
   </defs>
-  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#sonar-bg)" stroke="#2D3038" stroke-width="10"/>
-  <g stroke-linecap="round" stroke-linejoin="round" stroke-width="26">
-    <path d="M256 128 L128 192 L256 256 L384 192 Z" stroke="url(#sonar-accent)"/>
-    <path d="M128 264 L256 328 L384 264" stroke="#DCE1EC" stroke-opacity="0.88"/>
-    <path d="M128 332 L256 396 L384 332" stroke="#8C93A4" stroke-opacity="0.72"/>
+  <g clip-path="url(#${prefix}-sq)">
+    <rect x="24" y="24" width="464" height="464" fill="url(#${prefix}-white)"/>
+    <path d="M 24 24 L 322.0 24 C 298.0 104 278.0 184 270.0 256 C 268.0 272 272.0 278 284.0 279 L 302.0 281 C 312.0 282 314.0 288 310.0 302 C 298.0 364 292.0 424 302.0 488 L 24 488 Z" fill="url(#${prefix}-shadow)"/>
+    <path d="M 24 24 L 306.0 24 C 282.0 104 262.0 184 254.0 256 C 252.0 272 256.0 278 268.0 279 L 286.0 281 C 296.0 282 298.0 288 294.0 302 C 282.0 364 276.0 424 286.0 488 L 24 488 Z" fill="url(#${prefix}-violet)" fill-opacity="0.86"/>
+    <path d="M 306.0 24 C 282.0 104 262.0 184 254.0 256 C 252.0 272 256.0 278 268.0 279 L 286.0 281 C 296.0 282 298.0 288 294.0 302 C 282.0 364 276.0 424 286.0 488" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="3"/>
+    <path d="M 24 24 L 284.0 24 C 260.0 104 240.0 184 232.0 256 C 230.0 272 234.0 278 246.0 279 L 264.0 281 C 274.0 282 276.0 288 272.0 302 C 260.0 364 254.0 424 264.0 488 L 24 488 Z" fill="url(#${prefix}-teal)" fill-opacity="0.92"/>
+    <path d="M 284.0 24 C 260.0 104 240.0 184 232.0 256 C 230.0 272 234.0 278 246.0 279 L 264.0 281 C 274.0 282 276.0 288 272.0 302 C 260.0 364 254.0 424 264.0 488" fill="none" stroke="#FFFFFF" stroke-opacity="0.62" stroke-width="3"/>
+    <path d="M 24 24 L 262.0 24 C 238.0 104 218.0 184 210.0 256 C 208.0 272 212.0 278 224.0 279 L 242.0 281 C 252.0 282 254.0 288 250.0 302 C 238.0 364 232.0 424 242.0 488 L 24 488 Z" fill="url(#${prefix}-blue)"/>
+    <path d="M 262.0 24 C 238.0 104 218.0 184 210.0 256 C 208.0 272 212.0 278 224.0 279 L 242.0 281 C 252.0 282 254.0 288 250.0 302 C 238.0 364 232.0 424 242.0 488" fill="none" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="3.5"/>
+    <rect x="24" y="24" width="464" height="464" fill="url(#${prefix}-ambient)"/>
+    <rect x="122" y="150" width="26" height="68" rx="13" fill="#F5FAFF"/>
+    <rect x="364" y="150" width="26" height="68" rx="13" fill="url(#${prefix}-right-eye)"/>
+    <path d="M 122 336 C 158 398 214 416 256 416 C 300 416 356 398 392 336" fill="none" stroke="url(#${prefix}-smile)" stroke-width="21" stroke-linecap="round"/>
+    <g clip-path="url(#${prefix}-left)">
+      <path d="M 122 336 C 158 398 214 416 256 416 C 300 416 356 398 392 336" fill="none" stroke="#F4FAFF" stroke-width="21" stroke-linecap="round"/>
+    </g>
+    <circle cx="122" cy="336" r="11.5" fill="#1778F6" stroke="#FFFFFF" stroke-width="5"/>
+    <circle cx="392" cy="336" r="11.5" fill="#FFFFFF" stroke="#4338CA" stroke-width="5"/>
+    <circle cx="256" cy="416" r="7.5" fill="#2DD4BF" stroke="#FFFFFF" stroke-width="3"/>
   </g>
+  <path d="M 148 24 L 364 24 C 424 24 452 24 470 42 C 488 60 488 88 488 148 L 488 364 C 488 424 488 452 470 470 C 452 488 424 488 364 488 L 148 488 C 88 488 60 488 42 470 C 24 452 24 424 24 364 L 24 148 C 24 88 24 60 42 42 C 60 24 88 24 148 24 Z" fill="none" stroke="url(#${prefix}-rim)" stroke-width="4.5"/>
 </svg>`;
+}
+
+const sonarHeaderLogoSvg = renderSonarLogoSvg('sonar-hdr');
+const sonarFooterLogoSvg = renderSonarLogoSvg('sonar-ftr');
 
 const githubIconSvg = `
 <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -324,7 +382,7 @@ function render(): void {
       <header class="wrapper site-header">
         <div class="header-left">
           <a href="#top" class="brand-link">
-            ${sonarLogoSvg}
+            ${sonarHeaderLogoSvg}
             <span>Sonar</span>
             <span class="version-pill mono">v0.3.0</span>
           </a>
@@ -840,7 +898,7 @@ function render(): void {
       <div class="footer-grid">
         <div class="footer-brand">
           <a href="#top" class="brand-link">
-            ${sonarLogoSvg}
+            ${sonarFooterLogoSvg}
             <span>Sonar</span>
           </a>
           <p>${esc(t.footer.tagline)}</p>

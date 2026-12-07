@@ -638,14 +638,11 @@ func (a *App) viewSettingsAbout(c *ui.Context) {
 		// Card 1: App identity + moved Version row (with click-to-copy)
 		ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
 			// App Identity Header
-			ui.Row(c).FillWidth().Padding(16, 16).AlignItems(ui.Center).Gap(12).Children(func() {
-				ui.Box(c).Size(38, 38).Radius(9).Background(p.BgSidebar).Border(1, p.BorderDefault).
-					AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Icon(c, theme.IconLogo).Size(20, 20).TextColor(p.IconBrand)
-				})
-				ui.Column(c).Grow(1).Gap(2).Children(func() {
-					ui.Text(c, "Sonar").FontSize(15).FontWeight(600).TextColor(p.TextPrimary)
-					ui.Text(c, a.t("about.tagline")).FontSize(11.5).TextColor(p.TextMuted)
+			ui.Row(c).FillWidth().Padding(16, 16).AlignItems(ui.Center).Gap(14).Children(func() {
+				ui.Image(c, theme.AppLogo).Size(60, 60).Fit(ui.Contain)
+				ui.Column(c).Grow(1).Gap(3).Children(func() {
+					ui.Text(c, "Sonar").FontSize(16).FontWeight(600).TextColor(p.TextPrimary)
+					ui.Text(c, a.t("about.tagline")).FontSize(12).TextColor(p.TextMuted)
 				})
 			})
 

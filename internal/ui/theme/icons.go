@@ -1,10 +1,17 @@
 package theme
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/11ucas/sonar/packaging"
+	"github.com/egoist/mygo/ui"
+)
+
+// AppLogo is the full-color vector app icon embedded from packaging/icon.svg.
+// Render with ui.Image to preserve its explicit gradients and multi-source colors.
+var AppLogo = ui.MustParseSVG(packaging.IconSVG)
 
 // Crisp 1.5px stroke monochrome SVG icons (Lucide-inspired) that inherit currentColor.
 var (
-	IconLogo = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>`)
+	IconLogo = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.75" y="2.75" width="18.5" height="18.5" rx="4.75"/><path d="M12.9 2.9 C11.8 6.8 10.9 10.2 10.6 12.8 C10.6 13.3 11.1 13.5 11.8 13.5 L12.4 13.6 C12.9 13.7 13.0 14.1 12.8 14.8 C12.2 17.2 12.0 19.2 12.4 21.1"/><line x1="7.8" y1="8.2" x2="7.8" y2="11.1"/><line x1="16.4" y1="8.2" x2="16.4" y2="11.1"/><path d="M7.2 15.8 C8.9 18.2 11.1 18.9 12.3 18.9 C13.6 18.9 15.6 18.2 17.0 15.8"/></svg>`)
 
 	IconFolder = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>`)
 

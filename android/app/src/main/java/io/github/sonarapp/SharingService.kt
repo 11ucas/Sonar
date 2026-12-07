@@ -96,7 +96,7 @@ class SharingService : Service() {
             this, 1, Intent(this, SharingService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_sonar)
+            .setSmallIcon(R.drawable.ic_sonar_notification)
             .setContentTitle("Sonar Connect")
             .setContentText(text)
             .setOngoing(true)
