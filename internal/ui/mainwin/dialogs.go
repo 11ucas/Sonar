@@ -533,12 +533,18 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 					case k.Mods == ui.Ctrl && k.Key == ui.KeyP:
 						a.moveQuickSelection(-1)
 						return true
+					case k.Mods == 0 && k.Key == ui.KeyTab:
+						if _, ok := a.quickDirectoryTarget(); ok {
+							a.toggleQuickScope()
+							return true
+						}
 					}
 					return false
 				})
 			if a.quickQuery != a.quickPendingQ {
 				a.scheduleQuickSearch()
 			}
+			a.quickScopeTab(c)
 			submitted = inp.Submitted()
 			a.modePill(c, a.t("quick.pill_dirs"), pq.Mode == search.ModeDirsOnly, "/")
 			a.modePill(c, a.t("quick.pill_tag"), pq.Mode == search.ModeTag, "#")
@@ -590,7 +596,6 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 
 		// Section header
 		ui.Row(c).FillWidth().Padding(8, 14, 4, 14).Children(func() {
-			ui.Text(c, a.t("quick.header")).FontSize(10.5).FontWeight(500).TextColor(p.TextMuted)
 			ui.Spacer(c)
 			ui.Text(c, a.tf("quick.hits", len(a.quickHits))).FontSize(10.5).TextColor(p.TextMuted)
 		})
@@ -599,23 +604,6 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			ui.Text(c, a.tf("quick.scan_scope", a.quickScanDir)).FontSize(11).TextColor(p.TextMuted)
 		} else if pq.Mode == search.ModeTag {
 			ui.Text(c, a.t("quick.known_scope")).FontSize(11).TextColor(p.TextMuted)
-		}
-		if a.quickStatus == search.Partial {
-			ui.Text(c, a.t("quick.partial")).FontSize(11).TextColor(p.TextSecondary)
-		}
-		if tab := a.curTab(); tab != nil && tab.CategoryID == "" && tab.Dir != "" &&
-			pq.Mode != search.ModeHost && pq.Mode != search.ModeTag && pq.Terms != "" {
-			dir := tab.Dir
-			ui.Row(c).PaddingX(14).PaddingY(4).Gap(8).Children(func() {
-				if a.quickSearching && a.quickScanDir != "" {
-					if ui.Button(c, a.t("quick.cancel_scan")).Clicked() {
-						a.cancelInFlightQuickSearch()
-						a.quickStatus = search.Canceled
-					}
-				} else if ui.Button(c, a.t("quick.scan_directory")).Clicked() {
-					a.searchQuickJump(dir)
-				}
-			})
 		}
 
 		// Results list with character-level fuzzy match highlighting.
@@ -709,6 +697,29 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			a.activateQuickHit(*pendingHit)
 		}
 	})
+}
+
+func (a *App) quickScopeTab(c *ui.Context) {
+	p := a.palette
+	if _, ok := a.quickDirectoryTarget(); !ok {
+		return
+	}
+	label := a.t("quick.tab_scope_subdir")
+	fg := p.TextMuted
+	if a.quickScanDir != "" {
+		label = a.t("quick.tab_scope_global")
+		fg = p.AccentInfo
+	}
+	b := ui.Box(c).Padding(2, 6).Radius(5).Cursor(ui.CursorPointer).KeepFocus()
+	if b.Hovered() {
+		b.Background(p.BgHover)
+	}
+	b.Children(func() {
+		ui.Text(c, label).FontSize(11).TextColor(fg)
+	})
+	if b.Clicked() {
+		a.toggleQuickScope()
+	}
 }
 
 func buildMatchSpans(displayPath string, matchIndices []int, p theme.Palette) []ui.Span {
