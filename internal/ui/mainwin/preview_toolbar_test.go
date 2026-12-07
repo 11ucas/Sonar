@@ -119,8 +119,7 @@ func TestPreviewToolbarNarrowLayoutDemotesOverflow(t *testing.T) {
 			Entry:    provider.Entry{Path: "/tmp/a.go", Name: "a.go", HostID: provider.LocalHostID},
 		},
 	}
-	app.previewWidth = 180
-	dirTab := &Tab{}
+	dirTab := &Tab{PreviewWidth: 180}
 	spec := preview.ToolbarSpec{}
 	for _, id := range []string{"one", "two", "three", "four", "five", "six"} {
 		spec.Primary = append(spec.Primary, preview.ToolbarItem{
@@ -193,9 +192,7 @@ func TestPreviewToolbarWidthUsesSplitRatioAndWideControls(t *testing.T) {
 			{ID: "save", Kind: "button", Icon: "save", Tooltip: "Save"},
 		},
 	}
-	app.previewWidth = 320
-	app.previewRoot = &PreviewSplitNode{Pane: pane1}
-	dirTab := &Tab{}
+	dirTab := &Tab{PreviewWidth: 320, PreviewRoot: &PreviewSplitNode{Pane: pane1}}
 	layout := app.previewToolbarLayoutForPane(dirTab, pane1, pt, spec)
 	if math.Abs(float64(layout.width-320)) > 0.01 {
 		t.Fatalf("single pane width = %v, want 320", layout.width)
@@ -245,7 +242,7 @@ func TestPreviewToolbarMoreMenuContainsOverflowActions(t *testing.T) {
 	if err := app.eng.Preview.SetToolbar(pt.Plan.Token, spec); err != nil {
 		t.Fatalf("set toolbar: %v", err)
 	}
-	app.previewWidth = 240
+	app.curTab().PreviewWidth = 240
 	app.previewToolbarExpanded = true
 
 	tt := ui.NewTester(app.View, 1000, 760)
@@ -330,7 +327,7 @@ func TestPreviewToolbarNarrowSearchKeepsCloseButton(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("set toolbar: %v", err)
 	}
-	app.previewWidth = 240
+	app.curTab().PreviewWidth = 240
 
 	tt := ui.NewTester(app.View, 1000, 760)
 	tt.Frame()

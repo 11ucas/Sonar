@@ -203,10 +203,10 @@ func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
 				a.openNativeTagInNewTab(a.activeDirPaneID, t.HostID, tag)
 			}
 			canSplit := a.dirPaneCount() < maxDirPanes
-			if m.Item(a.t("menu.split_view_vertical")).Disabled(!canSplit).Chosen() {
+			if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 				a.splitDirWithNativeTag(a.activeDirPaneID, t.HostID, tag, SplitHorizontal)
 			}
-			if m.Item(a.t("menu.split_view_horizontal")).Disabled(!canSplit).Chosen() {
+			if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
 				a.splitDirWithNativeTag(a.activeDirPaneID, t.HostID, tag, SplitVertical)
 			}
 		}, a.contextMenuOptions())
@@ -587,8 +587,11 @@ func (a *App) updateVisibleNativeTags(hostID provider.HostID, paths []string) {
 		}
 		a.applyFilterAndSort(t)
 	}
-	if a.previewRoot != nil {
-		a.previewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+	for _, tab := range a.allTabs() {
+		if tab == nil || tab.PreviewRoot == nil {
+			continue
+		}
+		tab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
 			if pt.HostID != hostID {
 				return
 			}

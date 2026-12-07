@@ -68,7 +68,7 @@ func TestFilePaneContentInsetsAndScrollbar(t *testing.T) {
 				right := list.X + list.W
 				wantRight := float32(winW)
 				if scenario.preview {
-					wantRight -= app.previewWidth + 1 // Split divider.
+					wantRight -= app.curTab().PreviewWidth + 1 // Split divider.
 				}
 				if right < wantRight-1 || right > wantRight+1 {
 					t.Fatalf("%v: file list ends at %.1f, want pane edge %.1f", mode, right, wantRight)

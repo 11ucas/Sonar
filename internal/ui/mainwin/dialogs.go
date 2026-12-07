@@ -339,10 +339,10 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		}
 		if ent.IsDir && !isMacApp {
 			canSplit := a.dirPaneCount() < maxDirPanes
-			if m.Item(a.t("menu.split_view_vertical")).Disabled(!canSplit).Chosen() {
+			if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 				a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)
 			}
-			if m.Item(a.t("menu.split_view_horizontal")).Disabled(!canSplit).Chosen() {
+			if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
 				a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
 			}
 		}
@@ -500,10 +500,10 @@ func (a *App) buildFavoriteContextMenu(m *ui.Menu, fav favoriteItem, hostID prov
 		a.openInNewTab(favEnt)
 	}
 	canSplit := a.dirPaneCount() < maxDirPanes
-	if m.Item(a.t("menu.split_view_vertical")).Disabled(!canSplit).Chosen() {
+	if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 		a.splitDirWithEntry(a.activeDirPaneID, favEnt, SplitHorizontal)
 	}
-	if m.Item(a.t("menu.split_view_horizontal")).Disabled(!canSplit).Chosen() {
+	if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
 		a.splitDirWithEntry(a.activeDirPaneID, favEnt, SplitVertical)
 	}
 	if hostID != provider.LocalHostID {

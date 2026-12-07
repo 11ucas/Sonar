@@ -397,7 +397,7 @@ func TestFileContextMenuPreservesSelectionAndPreview(t *testing.T) {
 			}
 			app, _, _ := newTabMoveTestApp(t, dir, i18n.LangEN)
 			app.SetViewMode(view.mode)
-			app.showPreview = true
+			app.setPreviewOpen(true)
 			tab := app.curTab()
 			alphaPath := filepath.Join(dir, "alpha.txt")
 			gammaPath := filepath.Join(dir, "gamma.txt")

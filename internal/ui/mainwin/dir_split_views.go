@@ -2,11 +2,13 @@ package mainwin
 
 import (
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,44 +20,74 @@ const (
 	dirOverlayOpenSidebar
 )
 
-type dirTabBarOpts struct {
-	inTopBar  bool
-	isFocused bool
-	leafCount int
-	barHeight float32
-	pillH     float32
-	fadeBg    ui.Color
+type dirPanePos struct {
+	topEdge  bool // touches the top edge of the workspace (enables DragWindow)
+	topLeft  bool // top-leftmost leaf (hosts collapsed sidebar controls & macOS inset)
+	topRight bool // top-rightmost leaf (hosts Win/Linux window buttons)
 }
 
-var tabScrollAnim = ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}
+var (
+	tabScrollAnim = ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}
+
+	splitMenuIconsOnce      sync.Once
+	splitMenuVerticalIcon   *mygo.MenuIcon
+	splitMenuHorizontalIcon *mygo.MenuIcon
+)
+
+func initSplitMenuIcons() {
+	splitMenuIconsOnce.Do(func() {
+		splitMenuVerticalIcon, _ = mygo.NewMenuIconSVG(theme.IconSplit, true)
+		splitMenuHorizontalIcon, _ = mygo.NewMenuIconSVG(theme.IconSplitVertical, true)
+	})
+}
+
+func menuIconSplitVertical() ui.MenuIcon {
+	initSplitMenuIcons()
+	if splitMenuVerticalIcon == nil {
+		return nil
+	}
+	return splitMenuVerticalIcon
+}
+
+func menuIconSplitHorizontal() ui.MenuIcon {
+	initSplitMenuIcons()
+	if splitMenuHorizontalIcon == nil {
+		return nil
+	}
+	return splitMenuHorizontalIcon
+}
 
 func (a *App) viewDirArea(c *ui.Context) {
 	a.ensureDirTree()
-	a.viewDirNode(c, a.dirRoot)
+	a.viewDirNode(c, a.dirRoot, dirPanePos{topEdge: true, topLeft: true, topRight: true})
 }
 
-func (a *App) viewDirNode(c *ui.Context, node *DirSplitNode) {
+func (a *App) viewDirNode(c *ui.Context, node *DirSplitNode, pos dirPanePos) {
 	if node == nil {
 		return
 	}
 	if node.isLeaf() {
-		a.viewDirPaneLeaf(c, node.Pane)
+		a.viewDirPaneLeaf(c, node.Pane, pos)
 		return
 	}
 	if node.Axis == SplitHorizontal {
+		firstPos := dirPanePos{topEdge: pos.topEdge, topLeft: pos.topLeft, topRight: false}
+		secondPos := dirPanePos{topEdge: pos.topEdge, topLeft: false, topRight: pos.topRight}
 		ui.SplitPercent(c.Key(fmt.Sprintf("dir-split:%d", node.ID)), &node.Ratio,
-			func() { a.viewDirNode(c, node.First) },
-			func() { a.viewDirNode(c, node.Second) },
+			func() { a.viewDirNode(c, node.First, firstPos) },
+			func() { a.viewDirNode(c, node.Second, secondPos) },
 		).Fill().SplitLimits(ui.SplitLimits{FirstMin: dirSplitMinWidth, SecondMin: dirSplitMinWidth}).SplitReset(50)
 		return
 	}
+	firstPos := dirPanePos{topEdge: pos.topEdge, topLeft: pos.topLeft, topRight: pos.topRight}
+	secondPos := dirPanePos{topEdge: false, topLeft: false, topRight: false}
 	ui.SplitVerticalPercent(c.Key(fmt.Sprintf("dir-split:%d", node.ID)), &node.Ratio,
-		func() { a.viewDirNode(c, node.First) },
-		func() { a.viewDirNode(c, node.Second) },
+		func() { a.viewDirNode(c, node.First, firstPos) },
+		func() { a.viewDirNode(c, node.Second, secondPos) },
 	).Fill().SplitLimits(ui.SplitLimits{FirstMin: dirSplitMinHeight, SecondMin: dirSplitMinHeight}).SplitReset(50)
 }
 
-func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane) {
+func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 	p := a.palette
 	leafCount := a.dirRoot.leafCount()
 	isFocused := pane.ID == a.activeDirPaneID
@@ -69,69 +101,130 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane) {
 				accentCol = p.AccentInfo
 			}
 			ui.Box(c).FillWidth().Height(2).Background(accentCol)
-			a.viewDirPaneTabBar(c, pane, isFocused, leafCount)
 		}
+
+		// Per-pane Top Bar (keeps identical 42px chrome & tab pill style whether unsplit or split,
+		// with independent right-side ViewMode / Vim / Preview controls per split region).
+		a.viewDirPaneTopBar(c, pane, t, pos, leafCount)
+
+		// Per-pane Body: File Directory Area + that active Tab's own Preview Area
 		if t != nil {
-			a.viewDirPaneContentWithDropZones(c, pane, t)
+			a.ensureTabPreviewTree(t)
+			sideMin := float32(240)
+			mainMin := float32(280)
+			if leafCount > 1 {
+				sideMin = 180
+				mainMin = 180
+			}
+			ui.Box(c).Grow(1).FillWidth().Children(func() {
+				a.viewCollapsibleSplit(c, collapsibleSplitConfig{
+					key:         fmt.Sprintf("split:preview:%d", pane.ID),
+					open:        t.ShowPreview,
+					splitSecond: true,
+					size:        &t.PreviewWidth,
+					overshoot:   &t.previewDragOvershoot,
+					sideMin:     sideMin,
+					mainMin:     mainMin,
+					resetSize:   defaultPreviewWidth,
+				},
+					func() { a.viewDirPaneContentWithDropZones(c, pane, t) },
+					func() { a.viewPreviewArea(c, t) },
+				)
+			})
 		}
 	})
 }
 
-func (a *App) viewTopBarDirTabs(c *ui.Context) {
-	a.ensureDirTree()
-	if a.dirRoot.leafCount() != 1 {
-		return
-	}
-	pane := a.dirRoot.firstLeaf()
-	if pane == nil {
-		return
-	}
-	a.viewDirTabStrip(c, pane, dirTabBarOpts{
-		inTopBar:  true,
-		isFocused: true,
-		leafCount: 1,
-		barHeight: 42,
-		pillH:     28,
-		fadeBg:    a.palette.BgCanvas,
-	})
-}
-
-func (a *App) viewDirPaneTabBar(c *ui.Context, pane *DirPane, isFocused bool, leafCount int) {
+func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPanePos, leafCount int) {
 	p := a.palette
-	bar := ui.Row(c.Key(fmt.Sprintf("dir-pane-tabbar:%d", pane.ID))).
-		FillWidth().Height(32).Padding(0, 8, 0, 8).AlignItems(ui.Center).Gap(4).
-		Background(p.BgSidebar).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+	barH := float32(42)
+	if leafCount > 1 {
+		barH = 40 // 2px top focus bar + 40px top bar = 42px total
+	}
 
-	if _, over := ui.DragOver[DirTabDragPayload](bar); over {
-		bar.Background(p.AccentInfoBg)
+	wsPadLeft := float32(10)
+	wsPadRight := float32(10)
+	if pos.topLeft && a.isMacChrome() {
+		wsPadLeft = 10 * a.sidebarOpenProgress
 	}
-	if _, over := ui.DragOver[SidebarDragPayload](bar); over {
-		bar.Background(p.AccentInfoBg)
+	if pos.topRight && !a.isMacChrome() {
+		wsPadRight = 8
 	}
-	if payload, ok := ui.Drop[DirTabDragPayload](bar); ok {
+
+	topBar := ui.Row(c.Key(fmt.Sprintf("pane-topbar:%d", pane.ID))).FillWidth().Height(barH).
+		Padding(0, wsPadRight, 0, wsPadLeft).AlignItems(ui.Center).
+		BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+
+	if _, over := ui.DragOver[DirTabDragPayload](topBar); over {
+		topBar.Background(p.AccentInfoBg)
+	}
+	if _, over := ui.DragOver[SidebarDragPayload](topBar); over {
+		topBar.Background(p.AccentInfoBg)
+	}
+	if payload, ok := ui.Drop[DirTabDragPayload](topBar); ok {
 		a.moveDirTabToPane(payload.PaneID, payload.TabID, pane.ID, -1)
 	}
-	if payload, ok := ui.Drop[SidebarDragPayload](bar); ok {
+	if payload, ok := ui.Drop[SidebarDragPayload](topBar); ok {
 		a.handleDropSidebarToPane(payload, pane.ID, DropZoneCenter)
 	}
 
-	bar.Children(func() {
-		a.viewDirTabStrip(c, pane, dirTabBarOpts{
-			inTopBar:  false,
-			isFocused: isFocused,
-			leafCount: leafCount,
-			barHeight: 32,
-			pillH:     24,
-			fadeBg:    p.BgSidebar,
+	topBar.Children(func() {
+		if pos.topLeft {
+			a.viewCollapsedSidebarControls(c, wsPadLeft)
+		}
+		ui.Row(c.Key(fmt.Sprintf("pane-topbar-main:%d", pane.ID))).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {
+			a.viewDirTabStrip(c, pane, leafCount)
+
+			minDragW := float32(48)
+			if leafCount > 1 {
+				minDragW = 16
+			}
+			spacer := ui.Box(c).Grow(1).MinWidth(minDragW).FillHeight()
+			if pos.topEdge {
+				spacer.DragWindow()
+			}
+			if spacer.Clicked() {
+				a.setActiveDirPane(pane.ID)
+			}
+
+			// Independent per-pane right-side controls: List / Grid / Tree, Vim, Toggle Preview
+			if t != nil {
+				curMode := a.effectiveViewMode(t)
+				segGrp := fmt.Sprintf("view-mode:%d", pane.ID)
+				ui.Row(c).Shrink(0).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
+					if a.segIconBtn(c, segGrp, "list", theme.IconList, a.t("toolbar.list_view"), curMode == ViewList).Clicked() {
+						a.markWindowInteracted()
+						a.SetViewModeForTab(t, ViewList)
+					}
+					if a.segIconBtn(c, segGrp, "grid", theme.IconGrid, a.t("toolbar.grid_view"), curMode == ViewGrid).Clicked() {
+						a.markWindowInteracted()
+						a.SetViewModeForTab(t, ViewGrid)
+					}
+					if a.segIconBtn(c, segGrp, "tree", theme.IconTree, a.t("toolbar.tree_view"), curMode == ViewTree).Clicked() {
+						a.markWindowInteracted()
+						a.SetViewModeForTab(t, ViewTree)
+					}
+				})
+
+				if a.pillToggle(c, a.t("toolbar.vim"), a.vimMode).Shrink(0).Clicked() {
+					a.setActiveDirPane(pane.ID)
+					a.vimMode = !a.vimMode
+					a.saveConfigAsync()
+				}
+				if a.iconBtn(c.Key(fmt.Sprintf("toggle-preview:%d", pane.ID)), theme.IconPreview, a.t("toolbar.toggle_preview")).Shrink(0).Clicked() {
+					a.markWindowInteracted()
+					a.setActiveDirPane(pane.ID)
+					a.setTabPreviewOpen(t, !t.ShowPreview)
+				}
+			}
+			if pos.topRight && !a.isMacChrome() {
+				a.viewWinLinuxControls(c)
+			}
 		})
-		ui.Box(c).Grow(1).FillHeight()
 	})
-	if bar.Clicked() {
-		a.setActiveDirPane(pane.ID)
-	}
 }
 
-func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, opts dirTabBarOpts) {
+func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 	p := a.palette
 	hasLeft, hasRight := dirTabOverflowState(pane.tabScroll)
 	canClose := a.totalTabCount() > 1
@@ -162,14 +255,10 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, opts dirTabBarOpts) 
 			}
 		}
 
-		gap := float32(6)
-		if !opts.inTopBar {
-			gap = 4
-		}
 		scrollEl := ui.ScrollHorizontal(c.Key(fmt.Sprintf("dir-tabs-scroll:%d", pane.ID))).
 			MinWidth(0).Shrink(1).FillHeight().
 			TrackScroll(&pane.tabScroll).Scrollbars(false).
-			AlignItems(ui.Center).Gap(gap)
+			AlignItems(ui.Center).Gap(6)
 
 		if dropTab, ok := ui.Drop[DirTabDragPayload](scrollEl); ok {
 			srcPaneID, tabID, dstPaneID := dropTab.PaneID, dropTab.TabID, pane.ID
@@ -185,7 +274,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, opts dirTabBarOpts) 
 		}
 
 		if hasLeft || hasRight {
-			fadeBg := opts.fadeBg
+			fadeBg := p.BgCanvas
 			scrollEl.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 				fw := dirTabFadeWidth
 				if fw > r.W/2 {
@@ -219,7 +308,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, opts dirTabBarOpts) 
 
 				el := ui.Row(c.Key(fmt.Sprintf("dir-tab:%d", curTabItem.ID))).
 					MinWidth(dirTabMinWidth).MaxWidth(dirTabMaxWidth).Shrink(0).
-					Height(opts.pillH).Padding(0, 7, 0, 9).Gap(5).
+					Height(28).Padding(0, 7, 0, 10).Gap(6).
 					AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
 					Tooltip(a.dirTabTooltip(curTabItem)).
 					Drag(DirTabDragPayload{PaneID: pane.ID, TabID: curTabItem.ID})
@@ -232,19 +321,12 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, opts dirTabBarOpts) 
 					pane.scrollReqTabID = 0
 				}
 
+				// Identical Tab styling whether unsplit or split
 				targetBg := transparentOf(p.BgHover)
 				targetFg := p.TextSecondary
 				if active {
-					if opts.inTopBar {
-						targetBg = p.BgActive
-						targetFg = p.TextPrimary
-					} else if opts.isFocused {
-						targetBg = p.BgCanvas
-						targetFg = p.TextPrimary
-					} else {
-						targetBg = p.BgCanvas.Alpha(0.6)
-						targetFg = p.TextSecondary
-					}
+					targetBg = p.BgActive
+					targetFg = p.TextPrimary
 				} else if el.Hovered() {
 					targetBg = p.BgHover
 					targetFg = p.TextPrimary
@@ -253,13 +335,6 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, opts dirTabBarOpts) 
 				fg := el.AnimateColor("fg", targetFg, hoverColorAnim)
 				if bg.A > 0 {
 					el.Background(bg)
-				}
-				if active && !opts.inTopBar {
-					borderCol := p.BorderSubtle
-					if opts.isFocused {
-						borderCol = p.BorderDefault
-					}
-					el.Border(1, borderCol)
 				}
 
 				// Same-bar reorder & cross-pane tab drop on pill
@@ -292,7 +367,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, opts dirTabBarOpts) 
 						if a.canMovePayloadToTab(payload, curTabItem) {
 							el.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 						}
-						if !(active && opts.isFocused) && payload.HostID == curTabItem.HostID && len(payload.Paths) > 0 {
+						if !(active && pane.ID == a.activeDirPaneID) && payload.HostID == curTabItem.HostID && len(payload.Paths) > 0 {
 							hoveredDragTab = curTabItem
 							hoveredDragPaneID = pane.ID
 						}
@@ -313,10 +388,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, opts dirTabBarOpts) 
 						tabIcon = theme.IconCloud
 					}
 					ui.Icon(c, tabIcon).Size(13, 13).Shrink(0).TextColor(fg)
-					titleLbl := ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
-					if active && opts.isFocused && !opts.inTopBar {
-						titleLbl.FontWeight(500)
-					}
+					ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
 					if canClose {
 						closeBtn := ui.Box(c.Key("close")).Padding(2).Shrink(0).Radius(4).Cursor(ui.CursorPointer).
 							Label(a.t("menu.close_tab")).Tooltip(a.t("menu.close_tab"))
@@ -344,7 +416,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, opts dirTabBarOpts) 
 				})
 
 				el.PopoverMenu(func(m *ui.Menu) {
-					a.buildDirTabContextMenu(m, pane, curTabItem, idx, opts.leafCount, canClose)
+					a.buildDirTabContextMenu(m, pane, curTabItem, idx, leafCount, canClose, &pendingTabOp)
 				}, a.contextMenuOptions())
 
 				if el.Clicked() {
@@ -407,7 +479,6 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, opts dirTabBarOpts) 
 			}
 		}
 	} else if a.dragHoverTab != nil {
-		// Only clear if the hovered tab belongs to this pane (or no longer exists).
 		if ownerPane, _ := a.dirRoot.findTabPtr(a.dragHoverTab); ownerPane == nil || ownerPane.ID == pane.ID {
 			a.dragHoverTab = nil
 			a.dragHoverSince = time.Time{}
@@ -428,23 +499,24 @@ func (a *App) dirTabTooltip(t *Tab) string {
 	return a.tabDisplayTitle(t)
 }
 
-func (a *App) buildDirTabContextMenu(m *ui.Menu, pane *DirPane, tab *Tab, idx int, leafCount int, canClose bool) {
+func (a *App) buildDirTabContextMenu(m *ui.Menu, pane *DirPane, tab *Tab, idx int, leafCount int, canClose bool, pendingOp *func()) {
 	canSplit := leafCount < maxDirPanes
-	if a.menuShortcut(m.Item(a.t("menu.split_view_vertical")), shortcut.ActionSplitDirVertical).Disabled(!canSplit).Chosen() {
-		a.splitDirTab(pane.ID, tab.ID, SplitHorizontal)
+	paneID, tabID := pane.ID, tab.ID
+	if a.menuShortcut(m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()), shortcut.ActionSplitDirVertical).Disabled(!canSplit).Chosen() {
+		*pendingOp = func() { a.splitDirTab(paneID, tabID, SplitHorizontal) }
 	}
-	if a.menuShortcut(m.Item(a.t("menu.split_view_horizontal")), shortcut.ActionSplitDirHorizontal).Disabled(!canSplit).Chosen() {
-		a.splitDirTab(pane.ID, tab.ID, SplitVertical)
+	if a.menuShortcut(m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()), shortcut.ActionSplitDirHorizontal).Disabled(!canSplit).Chosen() {
+		*pendingOp = func() { a.splitDirTab(paneID, tabID, SplitVertical) }
 	}
 	m.Separator()
 	if m.Item(a.t("menu.close_tab")).Disabled(!canClose).Chosen() {
-		a.closeDirTab(pane.ID, tab.ID)
+		*pendingOp = func() { a.closeDirTab(paneID, tabID) }
 	}
 	if m.Item(a.t("menu.close_other_tabs")).Disabled(len(pane.Tabs) <= 1).Chosen() {
-		a.closeOtherDirTabs(pane.ID, tab.ID)
+		*pendingOp = func() { a.closeOtherDirTabs(paneID, tabID) }
 	}
 	if m.Item(a.t("menu.close_tabs_right")).Disabled(idx >= len(pane.Tabs)-1).Chosen() {
-		a.closeDirTabsToRight(pane.ID, tab.ID)
+		*pendingOp = func() { a.closeDirTabsToRight(paneID, tabID) }
 	}
 }
 
@@ -462,7 +534,7 @@ type dirPaneDragState struct {
 func (a *App) viewDirPaneContentWithDropZones(c *ui.Context, pane *DirPane, t *Tab) {
 	p := a.palette
 	leafCount := a.dirRoot.leafCount()
-	content := ui.Box(c.Key(fmt.Sprintf("dir-content:%d", pane.ID))).Grow(1).FillWidth().Clip()
+	content := ui.Box(c.Key(fmt.Sprintf("dir-content:%d", pane.ID))).Fill().Clip()
 
 	dragTab, hasTabOver := ui.DragOver[DirTabDragPayload](content)
 	_, hasSidebarOver := ui.DragOver[SidebarDragPayload](content)
@@ -586,7 +658,6 @@ func (a *App) viewDirPaneContentWithDropZones(c *ui.Context, pane *DirPane, t *T
 	content.Children(func() {
 		a.viewFilePane(c, t, dragState)
 
-		// If neither content nor any child folder row saw an active edge hover for this pane, clear stale timer.
 		if !dragState.folderOver && a.dirFolderHover.PaneID == pane.ID {
 			a.dirFolderHover = dirFolderHoverState{}
 		}

@@ -44,10 +44,10 @@ func (a *App) androidEntryMenu(m *ui.Menu, t *Tab, ent provider.Entry, selected 
 			a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
 		}
 		canSplit := a.dirPaneCount() < maxDirPanes
-		if m.Item(a.t("menu.split_view_vertical")).Disabled(!canSplit).Chosen() {
+		if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 			a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)
 		}
-		if m.Item(a.t("menu.split_view_horizontal")).Disabled(!canSplit).Chosen() {
+		if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
 			a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
 		}
 	}

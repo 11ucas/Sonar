@@ -574,10 +574,10 @@ func (a *App) buildS3EntryMenu(c *ui.Context, m *ui.Menu, t *Tab, p *s3prov.Prov
 				a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
 			}
 			canSplit := a.dirPaneCount() < maxDirPanes
-			if m.Item(a.t("menu.split_view_vertical")).Disabled(!canSplit).Chosen() {
+			if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 				a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)
 			}
-			if m.Item(a.t("menu.split_view_horizontal")).Disabled(!canSplit).Chosen() {
+			if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
 				a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
 			}
 			a.buildS3DirMenu(m, t, p, ent.Path)

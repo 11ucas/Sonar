@@ -391,20 +391,20 @@ func (a *App) evictOpenICloudTabsAndPreviews() {
 		paneID uint64
 		tabID  uint64
 	}
-	if a.previewRoot != nil {
-		var toClose []previewRef
-		a.previewRoot.walkTabs(func(pane *PreviewPane, pt *PreviewTab) {
-			if pane != nil && pt != nil && pt.HostID == provider.LocalHostID && a.isLocalMobileDocsPath(pt.Path) {
-				toClose = append(toClose, previewRef{paneID: pane.ID, tabID: pt.ID})
-			}
-		})
-		for _, ref := range toClose {
-			a.closePreviewTab(ref.paneID, ref.tabID)
-		}
-	}
 	for _, tab := range a.allTabs() {
 		if tab == nil {
 			continue
+		}
+		if tab.PreviewRoot != nil {
+			var toClose []previewRef
+			tab.PreviewRoot.walkTabs(func(pane *PreviewPane, pt *PreviewTab) {
+				if pane != nil && pt != nil && pt.HostID == provider.LocalHostID && a.isLocalMobileDocsPath(pt.Path) {
+					toClose = append(toClose, previewRef{paneID: pane.ID, tabID: pt.ID})
+				}
+			})
+			for _, ref := range toClose {
+				a.closePreviewTabIn(tab, ref.paneID, ref.tabID)
+			}
 		}
 		if tab.HostID == provider.LocalHostID && tab.CategoryID == "" && a.isLocalMobileDocsPath(tab.Dir) {
 			a.loadDirInternal(tab, provider.LocalHostID, home, "")
@@ -472,10 +472,10 @@ func (a *App) viewSidebarICloudSection(c *ui.Context, t *Tab) {
 				a.openInNewTab(icloudEnt)
 			}
 			canSplit := a.dirPaneCount() < maxDirPanes
-			if m.Item(a.t("menu.split_view_vertical")).Disabled(!canSplit).Chosen() {
+			if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 				a.splitDirWithEntry(a.activeDirPaneID, icloudEnt, SplitHorizontal)
 			}
-			if m.Item(a.t("menu.split_view_horizontal")).Disabled(!canSplit).Chosen() {
+			if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
 				a.splitDirWithEntry(a.activeDirPaneID, icloudEnt, SplitVertical)
 			}
 			if m.Item(a.t("menu.open_terminal")).Chosen() {
@@ -973,8 +973,11 @@ func (a *App) refreshPreviewForICloudPath(oldPath, newPath string) {
 			hasUpdated = true
 		}
 	}
-	if a.previewRoot != nil {
-		a.previewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+	for _, dirTab := range a.allTabs() {
+		if dirTab == nil || dirTab.PreviewRoot == nil {
+			continue
+		}
+		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
 			if pt.HostID != provider.LocalHostID {
 				return
 			}

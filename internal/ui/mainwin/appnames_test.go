@@ -258,7 +258,7 @@ func TestMacAppLocalizedDisplayNameUIAndFilter(t *testing.T) {
 	defer app.Close()
 	app.SetChromePlatform("darwin")
 	app.showSidebar = false
-	app.showPreview = false
+	app.setPreviewOpen(false)
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
@@ -278,13 +278,13 @@ func TestMacAppLocalizedDisplayNameUIAndFilter(t *testing.T) {
 	app.SetViewMode(ViewList)
 
 	// Preview pane keeps full .app path in metadata while using clean display name in titles.
-	app.showPreview = true
+	app.setPreviewOpen(true)
 	app.syncPreview()
 	tt.Frame()
 	if !tt.HasText("Docker.app") && !tt.HasText("Lark.app") && !tt.HasText("Safari.app") {
 		t.Fatalf("expected preview metadata path to preserve full .app filesystem path")
 	}
-	app.showPreview = false
+	app.setPreviewOpen(false)
 
 	// Filter matches both localized name ("飞书") and raw filename ("lark").
 	tab := app.curTab()

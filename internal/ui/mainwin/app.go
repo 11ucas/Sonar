@@ -141,6 +141,13 @@ type Tab struct {
 	SortField             SortField
 	SortDesc              bool
 	ErrMsg                string
+
+	// Per-directory-tab Preview Tabs & Recursive Split Tree
+	PreviewRoot          *PreviewSplitNode
+	ActivePreviewPaneID  uint64
+	PreviewWidth         float32
+	ShowPreview          bool
+	previewDragOvershoot float32
 }
 
 func (t *Tab) isPathSelected(path string, idx int) bool {
@@ -241,10 +248,7 @@ type App struct {
 	// In-app file clipboard
 	clipboard *FileClipboard
 
-	// Window-level Shared Preview Tree, counters & transient drag-drop state
-	previewRoot            *PreviewSplitNode
-	activePreviewPaneID    uint64
-	previewWidth           float32
+	// Shared Preview counters & transient drag-drop state (split trees live per directory Tab)
 	thumbs                 *ThumbCache
 	appNames               *appNameCache
 	nextPreviewID          uint64
@@ -475,7 +479,6 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		sidebarWidth:   224,
 		showSidebar:    true,
 		showPreview:    true,
-		previewWidth:   defaultPreviewWidth,
 		vimMode:        eng.Config.VimMode,
 		showHidden:     eng.Config.ShowHidden,
 		homeDir:        home,
@@ -511,7 +514,6 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		a.initialDir = startDir
 	}
 
-	a.ensurePreviewTree()
 	first := a.newWorkspaceTab(hostID, startDir)
 	firstPane := &DirPane{
 		ID:        a.allocDirID(),
@@ -1338,9 +1340,7 @@ func (a *App) refreshDirsIfVisible(dirs []string) {
 		}
 		if len(dirtyExpanded) > 0 {
 			a.refreshExpandedTreeDirs(t, dirtyExpanded)
-			if t == a.curTab() {
-				a.syncPreview()
-			}
+			a.syncPreviewForTab(t)
 		}
 	}
 }
@@ -1409,9 +1409,7 @@ func (a *App) refreshTabPreserveSelection(t *Tab) {
 		a.selectPathInTab(t, prevPath)
 	}
 	a.pruneSelectionSet(t)
-	if t == a.curTab() {
-		a.syncPreview()
-	}
+	a.syncPreviewForTab(t)
 }
 
 func (a *App) activeCategoryHostID() string {
@@ -1952,8 +1950,8 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 			a.eng.Search.RecordVisitAsync(hostID, t.Dir)
 		}
 		a.syncActiveDirWatches()
+		a.syncPreviewForTab(t)
 		if t == a.curTab() {
-			a.syncPreview()
 			a.continueS3Search(t)
 		}
 	}
@@ -2084,9 +2082,7 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 		a.eng.Search.RecordVisitAsync(hostID, t.Dir)
 	}
 	a.syncActiveDirWatches()
-	if t == a.curTab() {
-		a.syncPreview()
-	}
+	a.syncPreviewForTab(t)
 }
 
 func (a *App) goBack(t *Tab) {
@@ -3411,7 +3407,11 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if a.shortcutWithoutPlainSpace(c, shortcut.ActionTogglePreview) {
 		a.markWindowInteracted()
-		a.setPreviewOpen(!a.showPreview)
+		if t := a.curTab(); t != nil {
+			a.setTabPreviewOpen(t, !t.ShowPreview)
+		} else {
+			a.setPreviewOpen(!a.showPreview)
+		}
 	}
 	if a.shortcut(c, shortcut.ActionSplitDirHorizontal) {
 		a.splitDirTab(a.activeDirPaneID, 0, SplitVertical)
@@ -3624,7 +3624,11 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if a.shortcutPlainSpace(c, shortcut.ActionTogglePreview) {
 		a.markWindowInteracted()
-		a.setPreviewOpen(!a.showPreview)
+		if t != nil {
+			a.setTabPreviewOpen(t, !t.ShowPreview)
+		} else {
+			a.setPreviewOpen(!a.showPreview)
+		}
 	}
 }
 
@@ -3645,9 +3649,23 @@ func (a *App) UsesS3() bool {
 	return false
 }
 
+func (a *App) setTabPreviewOpen(t *Tab, open bool) {
+	if t == nil {
+		return
+	}
+	t.ShowPreview = open
+	if t == a.curTab() {
+		a.showPreview = open
+	}
+	if open {
+		a.syncPreviewForTab(t)
+		a.ensureVisiblePreviewWebViewsForTab(t)
+	}
+}
+
 func (a *App) setPreviewOpen(open bool) {
 	a.showPreview = open
-	if open {
-		a.syncPreview()
+	if t := a.curTab(); t != nil {
+		a.setTabPreviewOpen(t, open)
 	}
 }

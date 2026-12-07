@@ -395,11 +395,15 @@ func (a *App) applyImageAutoGridToOpenTabs(enabled bool) {
 // Switching in an ordinary directory updates the preferred view mode.
 // Switching inside a Git repository or an image-primary folder overrides only the current directory.
 func (a *App) SetViewMode(mode ViewMode) {
-	t := a.curTab()
+	a.SetViewModeForTab(a.curTab(), mode)
+}
+
+func (a *App) SetViewModeForTab(t *Tab, mode ViewMode) {
 	if t == nil {
 		a.preferredViewMode = mode
 		return
 	}
+	a.focusPaneForTab(t)
 	if t.CategoryID != "" && mode == ViewTree {
 		mode = ViewList
 	}

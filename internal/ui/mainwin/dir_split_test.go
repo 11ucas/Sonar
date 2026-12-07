@@ -67,20 +67,44 @@ func TestDirSplitContextMenusAndMaxCap(t *testing.T) {
 	tt := ui.NewTester(app.View, 1320, 820)
 	tt.Frame()
 
-	// 1. Right-click Top Tab -> verify Chinese menu items & split vertically (Left | Right)
-	if err := tt.RightClick("alpha"); err != nil {
-		t.Fatalf("right-click top tab alpha failed: %v", err)
+	// Verify menu icons for vertical & horizontal split are created cleanly
+	if menuIconSplitVertical() == nil || menuIconSplitHorizontal() == nil {
+		t.Fatal("expected non-nil menu icons for vertical and horizontal split items")
 	}
+
+	// 1. Right-click the ACTUAL Top Tab (right of sidebar, y~21) -> verify Chinese menu items & split vertically without panic
+	tt.RightClickAt(280, 21)
 	tt.Frame()
 	if err := tt.ChooseMenuItem("垂直拆分视图"); err != nil {
-		t.Fatalf("choose 垂直拆分视图 failed: %v (menu=%v)", err, tt.Menu())
+		t.Fatalf("choose 垂直拆分视图 on actual top tab failed: %v (menu=%v)", err, tt.Menu())
 	}
+	tt.Frame()
 	tt.Frame()
 	if app.dirPaneCount() != 2 || !app.dirRoot.hasAxis(SplitHorizontal) {
 		t.Fatalf("expected 2 vertical-divider (left|right) panes, got count=%d", app.dirPaneCount())
 	}
 	if app.curTab().Dir != dirA {
 		t.Fatalf("expected cloned tab in new split pane to open %q, got %q", dirA, app.curTab().Dir)
+	}
+
+	// Verify each split pane has its own independent Preview & ViewMode controls
+	p1 := app.dirRoot.First.Pane
+	p2 := app.dirRoot.Second.Pane
+	t1, t2 := p1.activeTab(), p2.activeTab()
+	if !t1.ShowPreview || !t2.ShowPreview {
+		t.Fatalf("expected both split tabs to have Preview open independently, got t1=%v t2=%v", t1.ShowPreview, t2.ShowPreview)
+	}
+	if t1.PreviewRoot == nil || t2.PreviewRoot == nil || t1.PreviewRoot == t2.PreviewRoot {
+		t.Fatalf("expected each split tab to own an independent PreviewRoot")
+	}
+	app.setTabPreviewOpen(t2, false)
+	app.SetViewModeForTab(t2, ViewGrid)
+	tt.Frame()
+	if !t1.ShowPreview || t2.ShowPreview {
+		t.Fatalf("expected toggling pane2 preview off to keep pane1 preview open, got t1=%v t2=%v", t1.ShowPreview, t2.ShowPreview)
+	}
+	if t1.ViewMode == ViewGrid || t2.ViewMode != ViewGrid {
+		t.Fatalf("expected pane2 ViewGrid not to mutate pane1 view mode, got t1=%v t2=%v", t1.ViewMode, t2.ViewMode)
 	}
 
 	// 2. Right-click folder row nested_dir -> split horizontally (Top / Bottom)
@@ -243,7 +267,7 @@ func TestDirSplitSidebarClickFollowsFocus(t *testing.T) {
 
 func TestDirSplitDragSidebarTabAndFolderWithHoverDelay(t *testing.T) {
 	app, dirA, dirB, dirC := newDirSplitTestApp(t, i18n.LangEN)
-	app.showPreview = false // give file directory area plenty of width for deterministic drag coordinates
+	app.setPreviewOpen(false) // give file directory area plenty of width for deterministic drag coordinates
 	tt := ui.NewTester(app.View, 1200, 800)
 	tt.Frame()
 

@@ -120,12 +120,17 @@ func (a *App) estimateFilePaneWidth() float32 {
 	if workspace < 0 {
 		workspace = 0
 	}
-	if !a.showPreview {
+	t := a.curTab()
+	showPreview := a.showPreview
+	if t != nil {
+		showPreview = t.ShowPreview
+	}
+	if !showPreview {
 		return workspace
 	}
 	preview := float32(defaultPreviewWidth)
-	if a.previewWidth > 0 {
-		preview = a.previewWidth
+	if t != nil && t.PreviewWidth > 0 {
+		preview = t.PreviewWidth
 	}
 	// Preview split: side at least 240, file pane at least 280.
 	preview = fitCollapsibleSplitSize(preview, workspace, splitGap, 240, 0, 280)

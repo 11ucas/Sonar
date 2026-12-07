@@ -332,19 +332,25 @@ func (a *App) totalTabCount() int {
 func (a *App) newWorkspaceTab(hostID provider.HostID, dir string) *Tab {
 	sortField := SortName
 	sortDesc := false
+	showPreview := a.showPreview
 	if a.dirRoot != nil {
 		if cur := a.curTab(); cur != nil {
 			sortField = cur.SortField
 			sortDesc = cur.SortDesc
+			showPreview = cur.ShowPreview
 		}
 	}
-	return &Tab{
-		ID:        a.allocDirID(),
-		HostID:    hostID,
-		Dir:       dir,
-		SortField: sortField,
-		SortDesc:  sortDesc,
+	t := &Tab{
+		ID:           a.allocDirID(),
+		HostID:       hostID,
+		Dir:          dir,
+		SortField:    sortField,
+		SortDesc:     sortDesc,
+		PreviewWidth: defaultPreviewWidth,
+		ShowPreview:  showPreview,
 	}
+	a.ensureTabPreviewTree(t)
+	return t
 }
 
 func (a *App) setActiveDirPane(paneID uint64) {
@@ -364,11 +370,14 @@ func (a *App) setActiveDirPane(paneID uint64) {
 	}
 	a.activeDirPaneID = paneID
 	cur := a.curTab()
-	if cur != nil && cur.HostID != previousHostID && cur.HostID != provider.LocalHostID {
-		a.refreshRemoteHostMetadataAsync(cur.HostID)
+	if cur != nil {
+		a.showPreview = cur.ShowPreview
+		if cur.HostID != previousHostID && cur.HostID != provider.LocalHostID {
+			a.refreshRemoteHostMetadataAsync(cur.HostID)
+		}
 	}
 	a.updateWindowTitle()
-	a.syncPreview()
+	a.ensureVisiblePreviewWebViews()
 }
 
 func (a *App) focusPaneForTab(t *Tab) {
@@ -418,13 +427,14 @@ func (a *App) switchDirTab(paneID uint64, idx int) {
 	t := pane.activeTab()
 	if t != nil {
 		pane.scrollReqTabID = t.ID
+		a.showPreview = t.ShowPreview
+		a.ensureTabPreviewTree(t)
 		if t.HostID != previousHostID && t.HostID != provider.LocalHostID {
 			a.refreshRemoteHostMetadataAsync(t.HostID)
 		}
 	}
 	a.updateWindowTitle()
 	a.syncActiveDirWatches()
-	a.syncPreview()
 	a.ensureVisiblePreviewWebViews()
 	if t != nil {
 		a.continueS3Search(t)
@@ -470,6 +480,7 @@ func (a *App) closeDirTab(paneID, tabID uint64) {
 	}
 	closing.resetDirLoading()
 	closing.resetCategoryLoading()
+	a.destroyTabPreviewWebViews(closing)
 
 	pane.Tabs = append(pane.Tabs[:idx], pane.Tabs[idx+1:]...)
 	if len(pane.Tabs) == 0 && a.dirRoot.leafCount() > 1 {
@@ -492,12 +503,14 @@ func (a *App) closeDirTab(paneID, tabID uint64) {
 	}
 
 	cur := a.curTab()
-	if cur != nil && cur.HostID != previousHostID && cur.HostID != provider.LocalHostID {
-		a.refreshRemoteHostMetadataAsync(cur.HostID)
+	if cur != nil {
+		a.showPreview = cur.ShowPreview
+		if cur.HostID != previousHostID && cur.HostID != provider.LocalHostID {
+			a.refreshRemoteHostMetadataAsync(cur.HostID)
+		}
 	}
 	a.updateWindowTitle()
 	a.syncActiveDirWatches()
-	a.syncPreview()
 	a.ensureVisiblePreviewWebViews()
 	if cur != nil {
 		a.continueS3Search(cur)
@@ -536,14 +549,16 @@ func (a *App) closeOtherDirTabs(paneID, keepTabID uint64) {
 		}
 		t.resetDirLoading()
 		t.resetCategoryLoading()
+		a.destroyTabPreviewWebViews(t)
 	}
 	pane.Tabs = []*Tab{keep}
 	pane.ActiveIdx = 0
 	pane.scrollReqTabID = keep.ID
 	a.activeDirPaneID = pane.ID
+	a.showPreview = keep.ShowPreview
 	a.updateWindowTitle()
 	a.syncActiveDirWatches()
-	a.syncPreview()
+	a.ensureVisiblePreviewWebViews()
 }
 
 func (a *App) closeDirTabsToRight(paneID, tabID uint64) {
@@ -567,6 +582,7 @@ func (a *App) closeDirTabsToRight(paneID, tabID uint64) {
 		}
 		t.resetDirLoading()
 		t.resetCategoryLoading()
+		a.destroyTabPreviewWebViews(t)
 	}
 	pane.Tabs = pane.Tabs[:idx+1]
 	if pane.ActiveIdx >= len(pane.Tabs) {
@@ -577,7 +593,7 @@ func (a *App) closeDirTabsToRight(paneID, tabID uint64) {
 	}
 	a.updateWindowTitle()
 	a.syncActiveDirWatches()
-	a.syncPreview()
+	a.ensureVisiblePreviewWebViews()
 }
 
 func (a *App) openNewTabInPane(paneID uint64) *Tab {
@@ -601,11 +617,13 @@ func (a *App) openNewTabInPane(paneID uint64) *Tab {
 	t := a.newWorkspaceTab(cur.HostID, cur.Dir)
 	t.SortField = cur.SortField
 	t.SortDesc = cur.SortDesc
+	t.ShowPreview = cur.ShowPreview
 	pane.Tabs = append(pane.Tabs, t)
 	pane.ActiveIdx = len(pane.Tabs) - 1
 	pane.scrollReqTabID = t.ID
 	a.activeDirPaneID = pane.ID
 	a.loadTab(t)
+	a.syncPreviewForTab(t)
 	a.updateWindowTitle()
 	return t
 }
@@ -618,6 +636,7 @@ func (a *App) cloneTabForSplit(src *Tab) *Tab {
 	nt.SortField = src.SortField
 	nt.SortDesc = src.SortDesc
 	nt.ViewMode = src.ViewMode
+	nt.ShowPreview = src.ShowPreview
 	if src.nativeTagView() {
 		a.navigateNativeTag(nt, store.NativeTagSummary{
 			Key:   src.NativeTagKey,
@@ -627,7 +646,7 @@ func (a *App) cloneTabForSplit(src *Tab) *Tab {
 		})
 		return nt
 	}
-	a.loadTab(nt)
+	a.loadDirInternal(nt, src.HostID, src.Dir, "")
 	return nt
 }
 
@@ -657,9 +676,11 @@ func (a *App) splitDirPaneWithTab(targetPaneID uint64, zone PreviewDropZone, new
 	axis, before := dropZoneToSplit(zone)
 	a.dirRoot = a.insertDirSplitNode(a.dirRoot, pane.ID, newPane, axis, before)
 	a.activeDirPaneID = newPane.ID
+	a.showPreview = newTab.ShowPreview
 	a.updateWindowTitle()
 	a.syncActiveDirWatches()
-	a.syncPreview()
+	a.syncPreviewForTab(newTab)
+	a.ensureVisiblePreviewWebViews()
 	return newPane
 }
 
@@ -842,9 +863,10 @@ func (a *App) moveDirTabToPane(srcPaneID, tabID, dstPaneID uint64, insertIdx int
 		a.dirRoot = collapseEmptyDirPane(a.dirRoot, srcPane.ID)
 	}
 	a.activeDirPaneID = dstPane.ID
+	a.showPreview = tab.ShowPreview
 	a.updateWindowTitle()
 	a.syncActiveDirWatches()
-	a.syncPreview()
+	a.ensureVisiblePreviewWebViews()
 }
 
 func (a *App) handleDropDirTab(payload DirTabDragPayload, dstPaneID uint64, zone PreviewDropZone, insertIdx int) {
@@ -899,9 +921,10 @@ func (a *App) handleDropDirTab(payload DirTabDragPayload, dstPaneID uint64, zone
 	axis, before := dropZoneToSplit(zone)
 	a.dirRoot = a.insertDirSplitNode(a.dirRoot, dstPane.ID, newPane, axis, before)
 	a.activeDirPaneID = newPane.ID
+	a.showPreview = tab.ShowPreview
 	a.updateWindowTitle()
 	a.syncActiveDirWatches()
-	a.syncPreview()
+	a.ensureVisiblePreviewWebViews()
 }
 
 func (a *App) handleDropSidebarToPane(payload SidebarDragPayload, dstPaneID uint64, zone PreviewDropZone) {

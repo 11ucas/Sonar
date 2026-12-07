@@ -529,75 +529,8 @@ func (a *App) viewCollapsedSidebarControls(c *ui.Context, wsPadLeft float32) {
 }
 
 func (a *App) viewWorkspace(c *ui.Context) {
-	p := a.palette
-	t := a.curTab()
-	a.ensurePreviewTree()
-
-	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
-		// Top Tab Bar + View Controls (42px tall, spans full width above File Pane + Preview Area)
-		wsPadLeft := float32(10)
-		wsPadRight := float32(10)
-		if a.isMacChrome() {
-			wsPadLeft = 10 * a.sidebarOpenProgress
-		}
-		if !a.isMacChrome() {
-			wsPadRight = 8
-		}
-		ui.Row(c).FillWidth().Height(42).Padding(0, wsPadRight, 0, wsPadLeft).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-			a.viewCollapsedSidebarControls(c, wsPadLeft)
-			ui.Row(c.Key("ws:topbar-main")).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {
-				a.viewTopBarDirTabs(c)
-				ui.Box(c).Grow(1).MinWidth(48).FillHeight().DragWindow()
-
-				// List / Grid / Tree segmented icon toggle
-				curMode := a.curViewMode()
-				ui.Row(c).Shrink(0).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-					if a.segIconBtn(c, "view-mode", "list", theme.IconList, a.t("toolbar.list_view"), curMode == ViewList).Clicked() {
-						a.markWindowInteracted()
-						a.SetViewMode(ViewList)
-					}
-					if a.segIconBtn(c, "view-mode", "grid", theme.IconGrid, a.t("toolbar.grid_view"), curMode == ViewGrid).Clicked() {
-						a.markWindowInteracted()
-						a.SetViewMode(ViewGrid)
-					}
-					if a.segIconBtn(c, "view-mode", "tree", theme.IconTree, a.t("toolbar.tree_view"), curMode == ViewTree).Clicked() {
-						a.markWindowInteracted()
-						a.SetViewMode(ViewTree)
-					}
-				})
-
-				if a.pillToggle(c, a.t("toolbar.vim"), a.vimMode).Shrink(0).Clicked() {
-					a.vimMode = !a.vimMode
-					a.saveConfigAsync()
-				}
-				if a.iconBtn(c, theme.IconPreview, a.t("toolbar.toggle_preview")).Shrink(0).Clicked() {
-					a.markWindowInteracted()
-					a.setPreviewOpen(!a.showPreview)
-				}
-				if !a.isMacChrome() {
-					a.viewWinLinuxControls(c)
-				}
-			})
-		})
-
-		// Workspace Body: Directory Split Tree + Shared Window-Level Preview Area
-		ui.Box(c).Grow(1).FillWidth().Children(func() {
-			a.ensurePreviewTree()
-			a.viewCollapsibleSplit(c, collapsibleSplitConfig{
-				key:         "split:preview",
-				open:        a.showPreview,
-				splitSecond: true,
-				size:        &a.previewWidth,
-				overshoot:   &a.previewDragOvershoot,
-				sideMin:     240,
-				mainMin:     280,
-				resetSize:   defaultPreviewWidth,
-			},
-				func() { a.viewDirArea(c) },
-				func() { a.viewPreviewArea(c, t) },
-			)
-		})
+	ui.Box(c).Fill().Background(a.palette.BgCanvas).Children(func() {
+		a.viewDirArea(c)
 	})
 }
 
