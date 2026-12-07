@@ -757,7 +757,7 @@ func (a *App) crossHostTransferNote(srcHost, dstHost provider.HostID, note strin
 func (a *App) viewEntryTagCell(c *ui.Context, t *Tab, ent provider.Entry) {
 	p := a.palette
 	native := a.eng.NativeTagsSupported(ent.HostID)
-	cell := ui.Box(c.Key("tagcell:" + string(ent.HostID) + ":" + ent.Path)).Width(74).AlignItems(ui.Start)
+	cell := ui.Box(c.Key("tagcell:" + string(ent.HostID) + ":" + ent.Path)).Width(fileListTagColumnWidth).Shrink(0).AlignItems(ui.Start)
 	if native && ent.NativeTagsKnown {
 		cell.Cursor(ui.CursorPointer).Tooltip(a.t("native_tags.edit_hint"))
 	} else if native {
