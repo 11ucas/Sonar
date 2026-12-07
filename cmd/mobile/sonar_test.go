@@ -36,7 +36,7 @@ func TestMobileClientFacadeAgainstLiveDaemon(t *testing.T) {
 	}
 	defer srvEng.Close()
 	srvEng.Indexer.ScanAll(ctx)
-	_ = srvEng.Search.Reload(ctx)
+	srvEng.Search.ConfigureSystemSearch(nil)
 
 	srv, err := daemon.NewServer(daemon.Options{
 		IdentityDir: filepath.Join(srvRoot, "daemon-id"),
@@ -83,8 +83,8 @@ func TestMobileClientFacadeAgainstLiveDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	var hits []map[string]any
-	if err := json.Unmarshal([]byte(searchJSON), &hits); err != nil || len(hits) == 0 {
-		t.Fatalf("expected search hits from mobile SearchJSON, got %s", searchJSON)
+	if err := json.Unmarshal([]byte(searchJSON), &hits); err != nil || len(hits) != 0 {
+		t.Fatalf("an older path catalog must not return global results: %s", searchJSON)
 	}
 
 	sliceBytes, err := mob.ReadFileSlice(hostID, notePath, 0, 12)
@@ -93,7 +93,7 @@ func TestMobileClientFacadeAgainstLiveDaemon(t *testing.T) {
 	}
 
 	snapCount, err := mob.SyncSnapshot(hostID)
-	if err != nil || snapCount == 0 {
-		t.Fatalf("expected non-zero snapshot sync count, got %d err=%v", snapCount, err)
+	if err == nil || snapCount != 0 {
+		t.Fatalf("expected retired snapshot sync, got %d err=%v", snapCount, err)
 	}
 }

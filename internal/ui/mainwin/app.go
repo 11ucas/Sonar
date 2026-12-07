@@ -259,11 +259,14 @@ type App struct {
 	quickOpen          bool
 	quickQuery         string
 	quickResultsQ      string
+	quickResultsValid  bool
 	quickHits          []search.Hit
 	quickSelected      int
 	quickList          ui.ListState
 	quickSearchGen     uint64
 	quickSearching     bool
+	quickStatus        search.Status
+	quickScanDir       string
 	quickSearchCancel  context.CancelFunc
 	quickSearchAsyncFn func(fn func())
 	quickSearchTimer   *time.Timer
@@ -406,7 +409,6 @@ type App struct {
 	macPermission        *macOSPermissionProvider
 	macPermissionStatus  macOSPermissionStatus
 	macPermissionErr     string
-	macPermissionStarted bool
 	macPermissionChecked bool
 	macPermissionBusy    bool
 	macPermissionOpen    bool
@@ -1005,7 +1007,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			a.refreshCategoriesAsync()
 			a.refreshLiveLocalTabs()
 			a.refreshNativeTagsFromIndex()
-			if a.quickOpen && !a.quickSearching {
+			if a.quickOpen && !a.quickSearching && a.quickScanDir == "" {
 				a.runQuickSearch()
 			}
 		})
@@ -1219,6 +1221,7 @@ func (a *App) ShowWindow() {
 
 // Close releases background UI resources such as the active-directory watcher.
 func (a *App) Close() {
+	a.cancelQuickSearch()
 	if a.s3Task != nil {
 		a.s3Task.cancel()
 	}
@@ -1273,30 +1276,6 @@ func (a *App) Close() {
 	}
 	a.destroyAllPreviewWebViews()
 	a.win = nil
-}
-
-// ReindexAsync triggers a background full re-index (used by tray menu).
-func (a *App) ReindexAsync() {
-	a.refreshIndexAsync()
-}
-
-func (a *App) refreshIndexAsync() bool {
-	if !a.ensureMacIndexingReady() {
-		a.statusNote = a.t("macos.fda.reindex_blocked")
-		return false
-	}
-	go func() {
-		if a.eng.IndexingStarted() {
-			a.eng.Indexer.ScanAll(context.Background())
-			return
-		}
-		if a.macPermission != nil {
-			a.eng.StartIndexing(context.Background())
-			return
-		}
-		a.eng.Indexer.ScanAll(context.Background())
-	}()
-	return true
 }
 
 func (a *App) curTab() *Tab {
@@ -2387,7 +2366,7 @@ func (a *App) scheduleQuickSearch() {
 	a.cancelInFlightQuickSearch()
 	q := a.quickQuery
 	a.quickPendingQ = q
-	if q == a.quickResultsQ {
+	if a.quickResultsValid && a.quickScanDir == "" && q == a.quickResultsQ {
 		return
 	}
 	delay := a.quickSearchDebounceDelay()
@@ -2436,71 +2415,101 @@ func (a *App) moveQuickSelection(delta int) {
 }
 
 func (a *App) runQuickSearch() {
+	a.searchQuickJump("")
+}
+
+func (a *App) searchQuickJump(directory string) {
 	a.stopQuickSearchTimer()
 	q := a.quickQuery
-	if q != a.quickResultsQ {
-		a.quickSelected = 0
-		a.quickList.ScrollIntoView(0)
-	}
 	a.quickPendingQ = q
 	a.cancelInFlightQuickSearch()
 	gen := a.quickSearchGen
+	a.quickScanDir, a.quickStatus = directory, ""
+	a.quickSelected = 0
+	a.quickList.ScrollIntoView(0)
+	a.quickHits = nil
+	a.quickResultsValid = false
 
-	apply := func(hits []search.Hit) {
+	host := provider.LocalHostID
+	t := a.curTab()
+	if t != nil && t.HostID != "" {
+		host = t.HostID
+	}
+	request := search.Request{HostID: host, Directory: directory, Query: q, Limit: 24}
+	pq := search.ParseQuery(q)
+	if pq.Mode == search.ModeHost {
+		request.HostID = provider.LocalHostID
+	}
+	// On sources without an index, the quick palette can immediately filter
+	// the entries already loaded in the directory. It never lists more here.
+	var visible []search.Hit
+	if directory == "" && pq.Terms != "" && (pq.Mode == search.ModeAll || pq.Mode == search.ModeDirsOnly) && t != nil && t.CategoryID == "" {
+		fallback := host == provider.LocalHostID && !a.eng.Search.HasSystemSearch()
+		if p, ok := a.eng.Registry.Get(host); ok && host != provider.LocalHostID {
+			fallback = !p.Capabilities().SystemSearch
+		}
+		if fallback {
+			for _, entry := range t.Entries {
+				if pq.Mode == search.ModeDirsOnly && !entry.IsDir {
+					continue
+				}
+				if a.entryMatchesFilter(entry, strings.ToLower(pq.Terms)) {
+					visible = append(visible, search.Hit{HostID: host, Path: entry.Path, Name: entry.Name,
+						DisplayPath: a.compactDisplayPath(host, entry.Path), IsDir: entry.IsDir, Size: entry.Size, NativeTags: entry.NativeTags})
+					if len(visible) == request.Limit {
+						break
+					}
+				}
+			}
+		}
+	}
+
+	apply := func(result search.Result) {
+		if a.quickSearchGen != gen || !a.quickOpen {
+			return
+		}
 		a.quickSearchCancel = nil
 		a.quickSearching = false
 		a.quickResultsQ = q
-		a.quickHits = hits
+		a.quickResultsValid = true
+		a.quickStatus = result.Status
+		a.quickHits = result.Hits
+		if result.Status == search.Unavailable && len(visible) > 0 {
+			a.quickHits = visible
+		}
 		if a.quickSelected >= len(a.quickHits) {
 			a.quickSelected = max(0, len(a.quickHits)-1)
 		}
 	}
 
-	// Instant O(K) (~microseconds) path when default empty/dirs top-K cache is hot.
-	if cached, ok := a.eng.Search.FastDefaultHits(q, 24); ok {
-		apply(cached)
-		return
-	}
-
-	// Deterministic synchronous fallback in headless unit tests without an async hook.
-	if a.win == nil && a.quickSearchAsyncFn == nil {
-		apply(a.eng.Search.Search(context.Background(), q, 24))
-		return
-	}
-
 	a.quickSearching = true
 	ctx, cancel := context.WithCancel(context.Background())
 	a.quickSearchCancel = cancel
-
-	finish := func(hits []search.Hit) {
-		cancel()
-		if a.quickSearchGen != gen || !a.quickOpen {
-			return
+	run := func() {
+		defer cancel()
+		var emit func([]search.Hit)
+		if directory != "" {
+			emit = func(batch []search.Hit) {
+				a.deliverQuickSearch(func() {
+					if a.quickSearchGen == gen && a.quickOpen && a.quickSearching {
+						a.quickResultsQ = q
+						a.quickHits = append(a.quickHits, batch...)
+					}
+				})
+			}
 		}
-		apply(hits)
+		result := a.eng.Search.Query(ctx, request, emit)
+		a.deliverQuickSearch(func() { apply(result) })
 	}
 
-	if a.quickSearchAsyncFn != nil {
-		a.quickSearchAsyncFn(func() {
-			hits := a.eng.Search.Search(ctx, q, 24)
-			finish(hits)
-		})
-		return
+	switch {
+	case a.quickSearchAsyncFn != nil:
+		a.quickSearchAsyncFn(run)
+	case a.win != nil:
+		go run()
+	default:
+		run()
 	}
-
-	go func() {
-		hits := a.eng.Search.Search(ctx, q, 24)
-		if ctx.Err() != nil {
-			return
-		}
-		if a.win != nil {
-			a.win.Update(func() {
-				finish(hits)
-			})
-		} else {
-			cancel()
-		}
-	}()
 }
 
 func (a *App) effectivePlatform() string {
@@ -2596,17 +2605,52 @@ func (a *App) openLocalEntryWithOS(ent provider.Entry) {
 	a.launchLocalPath(ent.Path)
 }
 
-func (a *App) activateQuickHit(hit search.Hit) {
-	a.closeQuickJump()
-	targetDir := hit.Path
-	selectPath := ""
-	isApp := a.isMacChrome() && hit.HostID == provider.LocalHostID && hit.IsDir && isMacAppName(filepath.Base(hit.Path))
-	if !hit.IsDir || isApp {
-		targetDir = filepath.Dir(hit.Path)
-		selectPath = hit.Path
+func (a *App) withCurrentQuickHit(hit search.Hit, use func(provider.Entry)) {
+	fs, ok := a.eng.Registry.Get(hit.HostID)
+	if !ok {
+		a.statusNote = a.t("quick.stale")
+		return
 	}
-	a.navigateTo(a.curTab(), hit.HostID, targetDir, selectPath)
-	a.eng.Search.RecordVisitAsync(hit.HostID, hit.Path)
+	gen := a.quickSearchGen
+	run := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		entry, err := fs.Stat(ctx, hit.Path)
+		a.deliverQuickSearch(func() {
+			if a.quickSearchGen != gen || !a.quickOpen {
+				return
+			}
+			if err != nil {
+				a.statusNote = a.t("quick.stale")
+				a.quickStatus = search.Partial
+				a.quickHits = slices.DeleteFunc(a.quickHits, func(candidate search.Hit) bool {
+					return candidate.HostID == hit.HostID && candidate.Path == hit.Path
+				})
+				a.quickSelected = min(a.quickSelected, max(0, len(a.quickHits)-1))
+				return
+			}
+			a.closeQuickJump()
+			use(entry)
+		})
+	}
+	if a.win != nil {
+		go run()
+	} else {
+		run()
+	}
+}
+
+func (a *App) activateQuickHit(hit search.Hit) {
+	a.withCurrentQuickHit(hit, func(ent provider.Entry) {
+		targetDir, selectPath := hit.Path, ""
+		isApp := a.isMacChrome() && hit.HostID == provider.LocalHostID && isMacAppName(ent.Name)
+		if !ent.IsDir || isApp {
+			targetDir = dirPathForHost(hit.HostID, hit.Path)
+			selectPath = hit.Path
+		}
+		a.navigateTo(a.curTab(), hit.HostID, targetDir, selectPath)
+		a.eng.Search.RecordVisitAsync(hit.HostID, hit.Path)
+	})
 }
 
 func (a *App) openEntry(t *Tab, ent provider.Entry) {
@@ -2976,11 +3020,6 @@ func (a *App) handleDropToCategory(payload DragPayload, catID string) {
 		}
 	}
 	if updated > 0 {
-		if a.win != nil {
-			go func() { _ = a.eng.Search.Reload(context.Background()) }()
-		} else {
-			_ = a.eng.Search.Reload(context.Background())
-		}
 		a.refreshCategories()
 		a.statusNote = a.tf("note.assigned_category", updated, a.categoryDisplayName(catID))
 	}

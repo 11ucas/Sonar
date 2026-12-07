@@ -1,8 +1,6 @@
 package daemon
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -15,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -229,10 +228,9 @@ func (s *Server) Start(listenAddr string) error {
 		mux.HandleFunc("POST /v1/fs/rename-exclusive", s.requirePeer(s.handleSafePathOperation))
 		mux.HandleFunc("POST /v1/fs/remove-single", s.requirePeer(s.handleSafePathOperation))
 	}
-	if !s.localFS.Capabilities().AndroidShare {
-		mux.HandleFunc("/v1/search", s.requirePeer(s.handleSearch))
-		mux.HandleFunc("/v1/snapshot", s.requirePeer(s.handleSnapshot))
-	}
+	mux.HandleFunc("GET /v1/system-search", s.requirePeer(s.handleSystemSearch))
+	mux.HandleFunc("GET /v1/search", s.requirePeer(retiredSearch))
+	mux.HandleFunc("GET /v1/snapshot", s.requirePeer(retiredSearch))
 
 	s.server = &http.Server{
 		Handler:           mux,
@@ -349,7 +347,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 
-	capabilities := s.localFS.Capabilities()
+	capabilities := s.capabilities()
 	hostOS, favs := s.hostOSAndFavorites()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(PairResponse{
@@ -374,8 +372,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		OS:           hostOS,
 		Favorites:    favs,
 		Fingerprint:  s.identity.Fingerprint,
-		IndexedCount: s.store.TotalFiles(r.Context(), string(provider.LocalHostID)),
-		Capabilities: s.localFS.Capabilities(),
+		Capabilities: s.capabilities(),
 	})
 }
 
@@ -474,12 +471,14 @@ func (s *Server) handleNativeTags(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) afterNativeTagsChanged(ctx context.Context, path string, tags []provider.NativeTag) {
-	if _, err := s.store.ReplaceNativeTagsByPath(ctx, string(provider.LocalHostID), path, tags); err != nil {
+	ent, err := s.localFS.Stat(ctx, path)
+	if err != nil {
 		return
 	}
-	if rec, ok, err := s.store.GetFileByPath(ctx, string(provider.LocalHostID), path); err == nil && ok {
-		s.search.ApplyDelta(string(provider.LocalHostID), []store.FileRecord{rec}, nil)
-	}
+	_, _ = s.store.SyncNativeTags(ctx, string(provider.LocalHostID), []store.FileRecord{{
+		Path: path, Name: filepath.Base(path), IsDir: ent.IsDir, Size: ent.Size,
+		NativeTags: tags, NativeTagsKnown: true,
+	}})
 }
 
 func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
@@ -627,54 +626,31 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query().Get("q")
-	limit := 20
-	if lStr := r.URL.Query().Get("limit"); lStr != "" {
-		if n, err := strconv.Atoi(lStr); err == nil && n > 0 && n <= 100 {
-			limit = n
-		}
-	}
-	hits := s.search.SearchLocalOnly(r.Context(), q, limit)
-	out := make([]provider.RemoteSearchHit, 0, len(hits))
-	for _, h := range hits {
-		out = append(out, provider.RemoteSearchHit{
-			HostID:       provider.HostID(s.identity.ShortID),
-			Path:         h.Path,
-			DisplayPath:  h.DisplayPath,
-			Name:         h.Name,
-			IsDir:        h.IsDir,
-			Size:         h.Size,
-			CategoryID:   h.CategoryID,
-			Tags:         h.Tags,
-			NativeTags:   h.NativeTags,
-			Snippet:      h.Snippet,
-			Score:        h.Score,
-			MatchIndices: h.MatchIndices,
-		})
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(out)
+func (s *Server) capabilities() provider.Capabilities {
+	caps := s.localFS.Capabilities()
+	caps.SystemSearch = !caps.AndroidShare && s.search.HasSystemSearch()
+	return caps
 }
 
-func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
-	recs, err := s.store.LoadAllPaths(r.Context())
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+func (s *Server) handleSystemSearch(w http.ResponseWriter, r *http.Request) {
+	if !s.capabilities().SystemSearch {
+		http.Error(w, "System search unavailable on this device", http.StatusNotImplemented)
 		return
 	}
-	// Strip hostID so client binds it cleanly under the paired daemon's HostID.
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	if err := json.NewEncoder(gz).Encode(recs); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	q := r.URL.Query().Get("q")
+	if len(q) > 4096 || strings.ContainsRune(q, 0) {
+		http.Error(w, "Invalid search query", http.StatusBadRequest)
 		return
 	}
-	if err := gz.Close(); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	result := s.search.QuerySystem(r.Context(), q, limit)
+	for i := range result.Hits {
+		result.Hits[i].HostID = provider.HostID(s.identity.ShortID)
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Encoding", "gzip")
-	_, _ = w.Write(buf.Bytes())
+	_ = json.NewEncoder(w).Encode(result)
+}
+
+func retiredSearch(w http.ResponseWriter, r *http.Request) {
+	http.Error(w, "This search endpoint has been retired; update Sonar on both devices", http.StatusGone)
 }

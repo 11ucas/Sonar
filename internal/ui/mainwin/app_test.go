@@ -1454,10 +1454,8 @@ func TestQuickJumpAsyncSearchNonBlockingAndStaleDiscard(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer eng.Close()
-	eng.Indexer.ScanAll(context.Background())
-	if err := eng.Search.Reload(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	eng.Search.ConfigureSystemSearch(nil)
+	eng.Search.RecordVisit(context.Background(), provider.LocalHostID, filepath.Join(tmp, "alpha_report.md"))
 
 	app := NewApp(eng, tmp)
 	defer app.Close()
@@ -1470,18 +1468,19 @@ func TestQuickJumpAsyncSearchNonBlockingAndStaleDiscard(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	// 1. Opening Quick-Jump with empty query hits O(K) cached FastDefaultHits immediately
-	// without queuing an async job or blocking the enter animation.
+	// Opening Quick-Jump loads recent paths without blocking the animation.
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
 	if !app.quickOpen {
 		t.Fatalf("expected Cmd+K to open Quick-Jump")
 	}
-	if len(queued) != 0 || app.quickSearching {
-		t.Fatalf("expected cached empty query to resolve immediately without async queue, queued=%d searching=%v", len(queued), app.quickSearching)
+	if len(queued) != 1 || !app.quickSearching {
+		t.Fatalf("expected recent paths to load asynchronously, queued=%d searching=%v", len(queued), app.quickSearching)
 	}
+	queued[0]()
+	queued = nil
 	if len(app.quickHits) == 0 {
-		t.Fatalf("expected immediate cached default hits on modal open")
+		t.Fatal("expected a recently visited path")
 	}
 
 	// 2. Typing non-empty queries runs asynchronously and discards stale superseded responses.
@@ -1520,7 +1519,7 @@ func TestQuickJumpAsyncSearchNonBlockingAndStaleDiscard(t *testing.T) {
 	}
 	app.closeQuickJump()
 	queued[2]()
-	if app.quickSearching || app.quickHits[0].Name != "beta_service.go" {
+	if app.quickSearching || len(app.quickHits) != 0 {
 		t.Fatalf("closed modal must ignore late search completion")
 	}
 }
@@ -1543,10 +1542,8 @@ func TestQuickSearchDebounceCoalescesTyping(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer eng.Close()
-	eng.Indexer.ScanAll(context.Background())
-	if err := eng.Search.Reload(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	eng.Search.ConfigureSystemSearch(nil)
+	eng.Search.RecordVisit(context.Background(), provider.LocalHostID, filepath.Join(tmp, "alpha_report.md"))
 
 	app := NewApp(eng, tmp)
 	defer app.Close()
@@ -1565,8 +1562,14 @@ func TestQuickSearchDebounceCoalescesTyping(t *testing.T) {
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
+	if len(queued) != 1 {
+		t.Fatalf("expected one recent paths request, queued=%d", len(queued))
+	}
+	queued[0]()
+	(<-wake)()
+	queued = nil
 	if !app.quickOpen || len(app.quickHits) == 0 {
-		t.Fatalf("expected Quick-Jump to open with default hits, open=%v hits=%d", app.quickOpen, len(app.quickHits))
+		t.Fatalf("expected Quick-Jump to open with recent paths, open=%v hits=%d", app.quickOpen, len(app.quickHits))
 	}
 	settled := len(app.quickHits)
 
@@ -1611,6 +1614,7 @@ func TestQuickSearchDebounceCoalescesTyping(t *testing.T) {
 	app.quickQuery = "al"
 	tt.Frame()
 	queued[0]()
+	(<-wake)() // Ignore the completion of the canceled query.
 	select {
 	case fn := <-wake:
 		fn()
@@ -1621,6 +1625,7 @@ func TestQuickSearchDebounceCoalescesTyping(t *testing.T) {
 		t.Fatalf("expected a replacement search for al, queued=%d", len(queued))
 	}
 	queued[1]()
+	(<-wake)()
 
 	// Pressing Enter before the debounce fires should search the new query.
 	app.quickSearchDelay = time.Hour
@@ -1632,6 +1637,7 @@ func TestQuickSearchDebounceCoalescesTyping(t *testing.T) {
 		t.Fatalf("expected Enter to start the pending search, open=%v queued=%d", app.quickOpen, len(queued))
 	}
 	queued[2]()
+	(<-wake)()
 	if len(app.quickHits) != 1 || app.quickHits[0].Name != "alpha_report.md" {
 		t.Fatalf("expected a match for alpha_report.md, got query=%q hits=%+v", app.quickQuery, app.quickHits)
 	}
@@ -1657,10 +1663,7 @@ func TestQuickJumpKeyboardNavigationAndSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer eng.Close()
-	eng.Indexer.ScanAll(context.Background())
-	if err := eng.Search.Reload(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	eng.Search.ConfigureSystemSearch(nil)
 
 	app := NewApp(eng, tmp)
 	defer app.Close()
@@ -1740,7 +1743,8 @@ func TestQuickJumpKeyboardNavigationAndSelection(t *testing.T) {
 		t.Fatalf("expected Enter to navigate to %q, got %q", wantDir, app.curTab().Dir)
 	}
 
-	// 4. Reopen, move down, and press Cmd+Enter to launch the selected local hit.
+	// 4. Return to the directory with matches, then launch the selected hit.
+	app.navigateTo(app.curTab(), provider.LocalHostID, tmp, "")
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
 	if !app.quickOpen || app.quickSelected != 0 {

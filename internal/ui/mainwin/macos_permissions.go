@@ -22,33 +22,17 @@ type macOSPermissionProvider struct {
 	Guide func(context.Context) (macOSPermissionStatus, error)
 }
 
-// StartMacOSPermissionOnboarding checks Full Disk Access after the first frame.
-// Call it from the UI thread; it only acts on macOS, where a provider is
-// installed by newMacOSPermissionProvider.
-func (a *App) StartMacOSPermissionOnboarding() {
-	if a.macPermission == nil || a.macPermissionStarted {
-		return
-	}
-	a.macPermissionStarted = true
-	win := a.win
-	go a.evaluateMacOSPermissionForWindow(win, true)
-}
-
-func (a *App) evaluateMacOSPermission(showPrompt bool) {
-	a.evaluateMacOSPermissionForWindow(a.win, showPrompt)
-}
-
-func (a *App) evaluateMacOSPermissionForWindow(win *mygo.Window, showPrompt bool) {
+func (a *App) evaluateMacOSPermissionForWindow(win *mygo.Window) {
 	if a.macPermission == nil {
 		return
 	}
 	status, err := a.macPermission.Check()
 	dispatchUI(win, func() {
-		a.applyMacOSPermissionResult(status, err, showPrompt)
+		a.applyMacOSPermissionResult(status, err)
 	})
 }
 
-func (a *App) applyMacOSPermissionResult(status macOSPermissionStatus, err error, showPrompt bool) {
+func (a *App) applyMacOSPermissionResult(status macOSPermissionStatus, err error) {
 	a.macPermissionChecked = true
 	a.macPermissionStatus = status
 	a.macPermissionErr = ""
@@ -58,15 +42,6 @@ func (a *App) applyMacOSPermissionResult(status macOSPermissionStatus, err error
 	if status == macOSPermissionGranted {
 		a.macPermissionOpen = false
 		a.refreshICloudStatus()
-		if a.eng != nil {
-			a.eng.StartIndexing(context.Background())
-		}
-		return
-	}
-	if showPrompt && a.eng != nil && a.eng.Config != nil && !a.eng.Config.MacOSFDAPrompted {
-		a.eng.Config.MacOSFDAPrompted = true
-		a.saveConfigAsync()
-		a.macPermissionOpen = true
 	}
 }
 
@@ -86,21 +61,9 @@ func (a *App) OpenMacOSPermissionGuide() {
 			if errors.Is(err, context.Canceled) {
 				err = nil
 			}
-			a.applyMacOSPermissionResult(status, err, false)
+			a.applyMacOSPermissionResult(status, err)
 		})
 	}()
-}
-
-func (a *App) macPermissionNeedsSetup() bool {
-	return a.macPermission != nil && a.macPermissionStatus != macOSPermissionGranted
-}
-
-func (a *App) ensureMacIndexingReady() bool {
-	if !a.macPermissionNeedsSetup() {
-		return true
-	}
-	a.macPermissionOpen = true
-	return false
 }
 
 func dispatchUI(win *mygo.Window, fn func()) {

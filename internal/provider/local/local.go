@@ -93,7 +93,7 @@ func (p *Provider) Capabilities() provider.Capabilities {
 	return provider.Capabilities{
 		Readable:      true,
 		Writable:      true,
-		Indexed:       true,
+		Indexed:       false,
 		AISearch:      true,
 		Watchable:     true,
 		NativeTags:    nativeTagsSupported(),
@@ -274,7 +274,9 @@ func (p *Provider) Stat(ctx context.Context, path string) (provider.Entry, error
 	}
 
 	info := linfo
+	var symlink string
 	if linfo.Mode()&os.ModeSymlink != 0 {
+		symlink, _ = os.Readlink(clean)
 		if st, err := os.Stat(clean); err == nil {
 			info = st
 		}
@@ -290,7 +292,7 @@ func (p *Provider) Stat(ctx context.Context, path string) (provider.Entry, error
 			cloudState = provider.CloudOnly
 			// Never call detectMimeWithSniff on a dataless file: opening/reading would trigger iCloud download!
 			mimeType = detectMimeByExt(ext)
-		} else {
+		} else if info.Mode().IsRegular() {
 			mimeType = detectMimeWithSniff(clean, ext)
 		}
 	} else if md := p.iCloudMobileDocsDir(); md != "" {
@@ -309,6 +311,7 @@ func (p *Provider) Stat(ctx context.Context, path string) (provider.Entry, error
 		Size:            info.Size(),
 		ModTime:         info.ModTime(),
 		MimeType:        mimeType,
+		Symlink:         symlink,
 		IsHidden:        strings.HasPrefix(name, "."),
 		CloudState:      cloudState,
 		CloudAppDir:     cloudAppDir,

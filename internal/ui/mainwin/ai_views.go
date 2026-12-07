@@ -43,7 +43,6 @@ func (a *App) executeOrganizePlan() {
 		a.statusNote = a.t("note.organize_none")
 	}
 	a.reloadVisibleTabs()
-	a.refreshIndexAsync()
 }
 
 func (a *App) categoryDisplayName(id string) string {
@@ -179,11 +178,6 @@ func (a *App) setManualCategory(t *Tab, ent provider.Entry, catID string) {
 	if err := a.eng.Store.SetManualCategory(context.Background(), string(ent.HostID), ent.Path, catID); err != nil {
 		a.statusNote = a.tf("note.cat_update_failed", err.Error())
 		return
-	}
-	if a.win != nil {
-		go func() { _ = a.eng.Search.Reload(context.Background()) }()
-	} else {
-		_ = a.eng.Search.Reload(context.Background())
 	}
 	a.refreshCategories()
 	a.refreshAIMetaForPath(ent)

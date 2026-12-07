@@ -238,7 +238,7 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 		return nil, err
 	}
 	clean := path.Clean(dirPath)
-	infos, err := cli.ReadDir(clean)
+	infos, err := cli.ReadDirContext(ctx, clean)
 	if err != nil {
 		return nil, err
 	}
@@ -252,6 +252,11 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 			ext = strings.ToLower(path.Ext(name))
 			mt = mimeForExt(ext)
 		}
+		var symlink string
+		if info.Mode()&os.ModeSymlink != 0 {
+			// The traversal only needs to know that the entry is a link.
+			symlink = info.Name()
+		}
 		out = append(out, provider.Entry{
 			HostID:   p.HostID(),
 			Path:     full,
@@ -262,6 +267,7 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 			ModTime:  info.ModTime(),
 			MimeType: mt,
 			IsHidden: strings.HasPrefix(name, "."),
+			Symlink:  symlink,
 		})
 	}
 	if p.native.Load() {

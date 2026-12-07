@@ -23,6 +23,7 @@ import (
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/mainwin"
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -39,7 +40,7 @@ func main() {
 			runCLIIndex()
 			return
 		case "search":
-			runCLISearch(strings.Join(os.Args[2:], " "))
+			runCLISearch(os.Args[2:])
 			return
 		case "classify":
 			target := ""
@@ -156,8 +157,8 @@ func runGUI() {
 		defer close(engReady)
 		tEng := time.Now()
 		eng, engErr = engine.New(cfg, engine.Options{
-			TrashFn:       mygo.Shell.TrashItemResult,
-			DeferIndexing: runtime.GOOS == "darwin",
+			TrashFn: mygo.Shell.TrashItemResult,
+
 			OnTiming: func(stage string, dur time.Duration) {
 				prof.mark("engine."+stage, dur)
 			},
@@ -407,16 +408,12 @@ func runGUI() {
 				firstOnce.Do(func() {
 					prof.mark("ui.first_frame", 0)
 					close(firstFrameCh)
-					winApp.StartMacOSPermissionOnboarding()
 				})
 			})
 			winApp.SetOnStartupTiming(func(stage string, dur time.Duration) {
 				prof.mark("ui."+stage, dur)
 			})
-		} else {
-			// Every window needs a permission snapshot so its Settings card and
-			// manual reindex gate reflect the current macOS privacy state.
-			winApp.SetOnFirstFrame(winApp.StartMacOSPermissionOnboarding)
+
 		}
 
 		winOpts := mygo.WindowOptions{
@@ -521,21 +518,7 @@ func runGUI() {
 						},
 					},
 					trayQuickJump,
-					{
-						Label: tr.T("tray.reindex"),
-						Click: func(*mygo.MenuItem, *mygo.Window) {
-							if cur := activeApp(); cur != nil {
-								cur.ReindexAsync()
-							} else if runtime.GOOS == "darwin" && !eng.IndexingStarted() {
-								go func() {
-									a := openWindow(provider.LocalHostID, startDir, false)
-									a.ReindexAsync()
-								}()
-							} else if eng.IndexingStarted() {
-								go eng.Indexer.ScanAll(context.Background())
-							}
-						},
-					},
+
 					mygo.Separator(),
 					{
 						Label: tr.T("tray.quit"),
@@ -644,19 +627,25 @@ func renderTrayIconPNG() []byte {
 }
 
 func runCLIIndex() {
-	cfg, _ := config.Load()
-	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true, DisableConnect: true})
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer eng.Close()
-
-	eng.Indexer.ScanAll(context.Background())
-	st := eng.Indexer.Status()
-	fmt.Printf("Indexed %d paths into %s\n", st.Indexed, config.DBPath())
+	fmt.Fprintln(os.Stderr, "Sonar no longer builds a search index. Use sonar search <query> or sonar search --in <directory> <query>.")
 }
 
-func runCLISearch(query string) {
+func runCLISearch(args []string) {
+	flags := flag.NewFlagSet("search", flag.ExitOnError)
+	dir := flags.String("in", "", "search this directory and its subdirectories")
+	_ = flags.Parse(args)
+	query := strings.Join(flags.Args(), " ")
+	if strings.TrimSpace(query) == "" {
+		fmt.Fprintln(os.Stderr, "Usage: sonar search [--in directory] <query>")
+		return
+	}
+	if *dir != "" {
+		abs, err := filepath.Abs(*dir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		*dir = abs
+	}
 	cfg, _ := config.Load()
 	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true, DisableConnect: true})
 	if err != nil {
@@ -664,13 +653,27 @@ func runCLISearch(query string) {
 	}
 	defer eng.Close()
 
-	hits := eng.Search.Search(context.Background(), query, 20)
-	for i, h := range hits {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	result := eng.Search.Query(ctx, search.Request{Query: query, Directory: *dir, Limit: 20}, nil)
+	for i, h := range result.Hits {
 		kind := "F"
 		if h.IsDir {
 			kind = "D"
 		}
-		fmt.Printf("%2d. [%s] %.3f  %s\n", i+1, kind, h.Score, h.DisplayPath)
+		fmt.Printf("%2d. [%s] %s", i+1, kind, h.DisplayPath)
+		if h.Line > 0 {
+			fmt.Printf(":%d: %s", h.Line, h.Snippet)
+		}
+		fmt.Println()
+	}
+	switch result.Status {
+	case search.Unavailable:
+		fmt.Fprintln(os.Stderr, "Search is unavailable at this location. Use --in <directory> to search directly.")
+	case search.Partial:
+		fmt.Fprintln(os.Stderr, "Search results may be incomplete.")
+	case search.Canceled:
+		fmt.Fprintln(os.Stderr, "Search canceled.")
 	}
 }
 
@@ -687,10 +690,12 @@ func runCLIClassify(dir string) {
 		roots = []string{dir}
 	}
 	ctx := context.Background()
-	stats := eng.AI.ScanContentAndEnqueue(ctx, roots)
-	processed := eng.AI.ProcessBatch(ctx, 100)
-	fmt.Printf("Content scan: scanned=%d extracted=%d skipped=%d enqueued=%d | classified=%d\n",
-		stats.Scanned, stats.Extracted, stats.Skipped, stats.Enqueued, processed)
+	stats, err := eng.AI.ClassifyDirectories(ctx, roots)
+	fmt.Printf("Classification: scanned=%d classified=%d skipped=%d failed=%d\n",
+		stats.Scanned, stats.Classified, stats.Skipped, stats.Failed)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
 }
 
 func runCLIOrganize(dir string) {
@@ -1005,9 +1010,9 @@ func printUsage() {
 
 Usage:
   sonar [dir]                Launch the desktop GUI (optional initial directory)
-  sonar index                Run a one-shot local path index scan
-  sonar search <q>           Fuzzy search indexed paths (supports /, #, ?, @ prefixes)
-  sonar classify [dir]       Extract content into FTS5 and run rule/AI classification
+  sonar index                Show migration help for the retired index command
+  sonar search [--in dir] <q> Search the system index or scan a specific directory
+  sonar classify [dir]       Scan a directory and run rule/AI classification
   sonar organize <dir>       Preview non-destructive folder organize plan (dry-run)
   sonar daemon [flags]       Run headless mTLS remote host daemon (--listen, --name, --pair)
   sonar daemon --connect     Run a Sonar Connect relay host (--relay, --host-secret-file)

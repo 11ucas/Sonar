@@ -30,70 +30,20 @@ func newMacPermissionTestApp(t *testing.T) (*App, *engine.Engine, string) {
 	return app, eng, root
 }
 
-func TestMacOSPermissionDeniedPausesIndexingAndPromptPersists(t *testing.T) {
+func TestMacOSPermissionCheckDoesNotPrompt(t *testing.T) {
 	app, eng, _ := newMacPermissionTestApp(t)
 	defer app.Close()
 	defer eng.Close()
 	app.macPermission = &macOSPermissionProvider{
-		Check: func() (macOSPermissionStatus, error) {
-			return macOSPermissionDenied, nil
-		},
+		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
 	}
-
-	app.evaluateMacOSPermission(true)
-	if app.macPermissionStatus != macOSPermissionDenied {
-		t.Fatalf("permission status = %v, want denied", app.macPermissionStatus)
-	}
-	if !app.macPermissionOpen {
-		t.Fatal("expected the first denied check to open FDA onboarding")
-	}
-	if !app.eng.Config.MacOSFDAPrompted {
-		t.Fatal("expected the FDA prompt to be recorded")
-	}
-	if eng.IndexingStarted() {
-		t.Fatal("indexing started before Full Disk Access was granted")
-	}
-
-	app.macPermissionOpen = false
-	app.evaluateMacOSPermission(true)
-	if app.macPermissionOpen {
-		t.Fatal("FDA onboarding reopened after it had already been shown")
-	}
-
-	if app.refreshIndexAsync() {
-		t.Fatal("manual reindex was allowed without Full Disk Access")
-	}
-	if !app.macPermissionOpen {
-		t.Fatal("manual reindex did not reopen the permission onboarding")
-	}
-	if eng.IndexingStarted() {
-		t.Fatal("manual reindex bypassed the macOS permission gate")
+	app.evaluateMacOSPermissionForWindow(nil)
+	if app.macPermissionStatus != macOSPermissionDenied || app.macPermissionOpen || eng.Config.MacOSFDAPrompted {
+		t.Fatal("checking disk access must not open an onboarding prompt")
 	}
 }
 
-func TestMacOSPermissionGrantedStartsDeferredIndexing(t *testing.T) {
-	app, eng, _ := newMacPermissionTestApp(t)
-	defer app.Close()
-	defer eng.Close()
-	app.macPermission = &macOSPermissionProvider{
-		Check: func() (macOSPermissionStatus, error) {
-			return macOSPermissionGranted, nil
-		},
-	}
-
-	app.evaluateMacOSPermission(true)
-	if app.macPermissionStatus != macOSPermissionGranted {
-		t.Fatalf("permission status = %v, want granted", app.macPermissionStatus)
-	}
-	if app.macPermissionOpen {
-		t.Fatal("granted permission unexpectedly opened onboarding")
-	}
-	if !eng.IndexingStarted() {
-		t.Fatal("indexing did not start after Full Disk Access was granted")
-	}
-}
-
-func TestMacOSPermissionGuideResumesIndexing(t *testing.T) {
+func TestMacOSPermissionGuideRefreshesStatus(t *testing.T) {
 	app, eng, _ := newMacPermissionTestApp(t)
 	defer app.Close()
 	defer eng.Close()
@@ -115,11 +65,11 @@ func TestMacOSPermissionGuideResumesIndexing(t *testing.T) {
 		t.Fatal("permission guide was not invoked")
 	}
 	deadline := time.Now().Add(time.Second)
-	for !eng.IndexingStarted() && time.Now().Before(deadline) {
+	for app.macPermissionStatus != macOSPermissionGranted && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	if !eng.IndexingStarted() {
-		t.Fatal("indexing did not resume after the permission guide granted access")
+	if app.macPermissionStatus != macOSPermissionGranted {
+		t.Fatal("permission status was not refreshed after the guide")
 	}
 }
 
@@ -137,7 +87,7 @@ func TestMacOSPermissionUIAndLaterDismissal(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	for _, want := range []string{"Full Disk Access Required", "Open System Settings", "Later"} {
+	for _, want := range []string{"Full Disk Access", "Open System Settings", "Later"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("FDA onboarding does not contain %q", want)
 		}
@@ -176,7 +126,7 @@ func TestMacOSPermissionSettingsCanReopenGuide(t *testing.T) {
 			return macOSPermissionDenied, nil
 		},
 	}
-	app.evaluateMacOSPermission(false)
+	app.evaluateMacOSPermissionForWindow(nil)
 	app.OpenSettingsModal(SettingsTabGeneral)
 
 	tt := ui.NewTester(app.View, 1280, 800)
