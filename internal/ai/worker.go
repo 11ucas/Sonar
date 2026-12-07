@@ -29,13 +29,14 @@ type Service struct {
 	store  *store.Store
 	client *Client
 
-	mu        sync.RWMutex
-	cfg       config.AIConfig
-	onChanged func()
-	running   bool
-	lastNote  string
-	lastRunAt time.Time
-	wakeCh    chan struct{}
+	mu              sync.RWMutex
+	cfg             config.AIConfig
+	excludePrefixes []string
+	onChanged       func()
+	running         bool
+	lastNote        string
+	lastRunAt       time.Time
+	wakeCh          chan struct{}
 }
 
 func NewService(st *store.Store, cfg config.AIConfig, onChanged func()) *Service {
@@ -65,6 +66,49 @@ func (s *Service) SetOnChanged(fn func()) {
 	s.mu.Lock()
 	s.onChanged = fn
 	s.mu.Unlock()
+}
+
+// SetExcludePrefixes configures absolute local directory prefixes skipped by AI scans and classifiers.
+func (s *Service) SetExcludePrefixes(prefixes ...string) {
+	cleaned := make([]string, 0, len(prefixes))
+	for _, p := range prefixes {
+		if p = strings.TrimSpace(p); p != "" {
+			cleaned = append(cleaned, filepath.Clean(p))
+		}
+	}
+	s.mu.Lock()
+	s.excludePrefixes = cleaned
+	s.mu.Unlock()
+}
+
+func (s *Service) isExcludedPath(target string) bool {
+	if strings.TrimSpace(target) == "" {
+		return false
+	}
+	s.mu.RLock()
+	prefixes := s.excludePrefixes
+	s.mu.RUnlock()
+	if len(prefixes) == 0 {
+		return false
+	}
+	clean := filepath.Clean(target)
+	for _, pref := range prefixes {
+		if icloud.IsUnderMobileDocs(pref, clean) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) filterRoots(roots []string) []string {
+	out := make([]string, 0, len(roots))
+	for _, r := range roots {
+		if strings.TrimSpace(r) == "" || s.isExcludedPath(r) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 func (s *Service) Wake() {
@@ -110,6 +154,10 @@ func (s *Service) ScanContentAndEnqueue(ctx context.Context, roots []string) ind
 	cfg := s.Config()
 	if len(roots) == 0 {
 		roots = cfg.ContentRoots
+	}
+	roots = s.filterRoots(roots)
+	if len(roots) == 0 {
+		return index.ContentScanStats{}
 	}
 	stats := index.ScanContentRoots(ctx, s.store, roots, cfg.MaxContentBytes, cfg.Enabled)
 	s.mu.Lock()
@@ -180,7 +228,7 @@ func (s *Service) ProcessBatch(ctx context.Context, limit int) int {
 
 // ClassifyPath runs immediate rule + (optional) LLM classification for a single local file.
 func (s *Service) ClassifyPath(ctx context.Context, hostID provider.HostID, fullPath string) (store.AIMeta, error) {
-	if hostID == provider.LocalHostID && icloud.IsCloudOnlyPath(fullPath) {
+	if hostID == provider.LocalHostID && (s.isExcludedPath(fullPath) || icloud.IsCloudOnlyPath(fullPath)) {
 		return store.AIMeta{}, nil
 	}
 	rec, ok, err := s.store.GetFileByPath(ctx, string(hostID), fullPath)
@@ -229,7 +277,10 @@ func (s *Service) ClassifyPath(ctx context.Context, hostID provider.HostID, full
 }
 
 func (s *Service) classifyOne(ctx context.Context, cfg config.AIConfig, cats []store.Category, fileID int64, hostID, fullPath, name, ext string) (string, string) {
-	// Never read or classify undownloaded iCloud files.
+	// Never read or classify excluded or undownloaded iCloud files.
+	if hostID == string(provider.LocalHostID) && s.isExcludedPath(fullPath) {
+		return "skipped", "path excluded"
+	}
 	if hostID == string(provider.LocalHostID) && icloud.IsCloudOnlyPath(fullPath) {
 		return "skipped", "iCloud file not downloaded"
 	}

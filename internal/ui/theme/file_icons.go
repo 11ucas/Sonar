@@ -19,7 +19,22 @@ var (
 	FileAudio   = tileArtwork("#c74880", "#992659", `<path d="M10 15.5V7l7-1.5v2.7l-5 1.1v6c0 2.6-5.5 4-5.5 1.4 0-1.2 1.8-2 3.5-1.2z"/>`)
 	FileArchive = tileArtwork("#aa6c39", "#754521", `<path d="M11 3h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2z"/><rect x="10" y="13" width="4" height="5" rx="1.5"/>`)
 	FileApp     = tileArtwork("#3b91d5", "#2456ae", `<rect x="6" y="6" width="5" height="5" rx="1"/><rect x="13" y="6" width="5" height="5" rx="1"/><rect x="6" y="13" width="5" height="5" rx="1"/><rect x="13" y="13" width="5" height="5" rx="1"/>`)
+
+	ICloudLogo = icloudLogoArtwork()
 )
+
+func icloudLogoArtwork() *ui.SVG {
+	return mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+		<defs>
+			<linearGradient id="icloud-bg" x1="0" y1="0" x2="0" y2="1">
+				<stop offset="0%" stop-color="#5AC8FA"/>
+				<stop offset="100%" stop-color="#0A84FF"/>
+			</linearGradient>
+		</defs>
+		<rect x="2" y="2" width="60" height="60" rx="15" fill="url(#icloud-bg)"/>
+		<path d="M21.5 44h21.2c4.8 0 8.8-3.7 8.8-8.3 0-4.1-3-7.5-7-8.2-.7-6.3-6.1-11.2-12.7-11.2-5.4 0-10.1 3.4-11.9 8.2-.5-.1-1-.1-1.5-.1-5.2 0-9.4 4.2-9.4 9.4 0 5.6 4.6 10.2 10.3 10.2h2.2z" fill="#FFFFFF"/>
+	</svg>`)
+}
 
 func folderArtwork() *ui.SVG {
 	return mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">

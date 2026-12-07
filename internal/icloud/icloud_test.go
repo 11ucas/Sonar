@@ -250,4 +250,12 @@ func TestDetectAndAppContainersAndNavigation(t *testing.T) {
 	if IsCloudOnlyPath(filepath.Join(driveRoot, "local.pdf")) {
 		t.Fatal("expected normal file not to be cloud-only")
 	}
+
+	// Pure lexical Mobile Documents prefix check (never touches disk)
+	if !IsUnderMobileDocs(md, md) || !IsUnderMobileDocs(md, driveRoot) || !IsUnderMobileDocs(md, appSub) {
+		t.Fatal("expected Mobile Documents root and descendants to match IsUnderMobileDocs")
+	}
+	if IsUnderMobileDocs(md, md+" Extra") || IsUnderMobileDocs(md, home) {
+		t.Fatal("expected sibling prefix and home dir not to match IsUnderMobileDocs")
+	}
 }

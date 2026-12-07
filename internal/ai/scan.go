@@ -27,7 +27,11 @@ func (s *Service) ClassifyDirectories(ctx context.Context, roots []string) (Clas
 	if len(roots) == 0 {
 		roots = cfg.ContentRoots
 	}
+	roots = s.filterRoots(roots)
 	var result ClassificationScan
+	if len(roots) == 0 {
+		return result, nil
+	}
 	cats, err := s.store.ListCategories(ctx)
 	if err != nil {
 		return result, err
@@ -62,12 +66,15 @@ func (s *Service) ClassifyDirectories(ctx context.Context, roots []string) (Clas
 				return nil
 			}
 			if entry.IsDir() {
+				if s.isExcludedPath(path) {
+					return filepath.SkipDir
+				}
 				if path != root && slices.Contains(ignore, entry.Name()) {
 					return filepath.SkipDir
 				}
 				return nil
 			}
-			if !entry.Type().IsRegular() || icloud.IsCloudOnlyPath(path) {
+			if s.isExcludedPath(path) || !entry.Type().IsRegular() || icloud.IsCloudOnlyPath(path) {
 				result.Skipped++
 				return nil
 			}

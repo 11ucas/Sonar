@@ -87,6 +87,9 @@ func (e *Engine) walkDirectory(scanCtx context.Context, req Request, pq ParsedQu
 	if strings.TrimSpace(pq.Terms) == "" {
 		return Result{Status: Complete}
 	}
+	if req.HostID == provider.LocalHostID && e.isExcludedPath(req.Directory) {
+		return Result{Status: Unavailable}
+	}
 	dirs := []string{req.Directory}
 	seen := map[string]bool{req.Directory: true}
 	var records []store.FileRecord
@@ -133,6 +136,9 @@ scan:
 				}
 				checked++
 				if seen[entry.Path] || entry.Symlink != "" || entry.IsCloudOnly() {
+					continue
+				}
+				if req.HostID == provider.LocalHostID && e.isExcludedPath(entry.Path) {
 					continue
 				}
 				seen[entry.Path] = true

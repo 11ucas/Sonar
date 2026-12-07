@@ -5,7 +5,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -203,6 +202,7 @@ type Engine struct {
 	reg              *provider.Registry
 	homeDir          string
 	icloudMobileDocs string
+	excludePrefixes  []string
 	mu               sync.RWMutex
 	entries          []memEntry
 	pathIndex        map[string]int // "hostID\x00path" -> index in entries
@@ -214,16 +214,11 @@ type Engine struct {
 
 func New(st *store.Store) *Engine {
 	home, _ := os.UserHomeDir()
-	var icloudMD string
-	if runtime.GOOS == "darwin" && home != "" {
-		icloudMD = icloud.MobileDocsDir(home)
-	}
 	return &Engine{
-		store:            st,
-		homeDir:          home,
-		icloudMobileDocs: icloudMD,
-		pathIndex:        make(map[string]int),
-		frecency:         make(map[string]float64),
+		store:     st,
+		homeDir:   home,
+		pathIndex: make(map[string]int),
+		frecency:  make(map[string]float64),
 	}
 }
 
@@ -237,6 +232,71 @@ func (e *Engine) SetICloudMobileDocs(dir string) {
 		e.icloudMobileDocs = filepath.Clean(dir)
 	}
 	e.mu.Unlock()
+}
+
+// SetExcludePrefixes configures absolute local path prefixes excluded from system search,
+// known-file search, and live directory scans without touching the filesystem.
+func (e *Engine) SetExcludePrefixes(prefixes ...string) {
+	cleaned := make([]string, 0, len(prefixes))
+	for _, p := range prefixes {
+		if p = strings.TrimSpace(p); p != "" {
+			cleaned = append(cleaned, filepath.Clean(p))
+		}
+	}
+	e.mu.Lock()
+	e.excludePrefixes = cleaned
+	e.mu.Unlock()
+}
+
+func (e *Engine) isExcludedPath(target string) bool {
+	if strings.TrimSpace(target) == "" {
+		return false
+	}
+	e.mu.RLock()
+	prefixes := e.excludePrefixes
+	e.mu.RUnlock()
+	if len(prefixes) == 0 {
+		return false
+	}
+	clean := filepath.Clean(target)
+	for _, pref := range prefixes {
+		if icloud.IsUnderMobileDocs(pref, clean) {
+			return true
+		}
+	}
+	return false
+}
+
+// RemovePathPrefix purges all cached in-memory search entries and frecency records
+// for hostID equal to or inside prefix.
+func (e *Engine) RemovePathPrefix(hostID, prefix string) {
+	if strings.TrimSpace(prefix) == "" {
+		return
+	}
+	cleanPref := filepath.Clean(prefix)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if len(e.entries) > 0 {
+		kept := make([]memEntry, 0, len(e.entries))
+		pathIdx := make(map[string]int, len(e.entries))
+		for _, ent := range e.entries {
+			if ent.hostID == hostID && icloud.IsUnderMobileDocs(cleanPref, ent.path) {
+				continue
+			}
+			pathIdx[ent.hostID+"\x00"+ent.path] = len(kept)
+			kept = append(kept, ent)
+		}
+		e.entries = kept
+		e.pathIndex = pathIdx
+		e.defaultTopValid = false
+	}
+	for k := range e.frecency {
+		prefixHost := hostID + "\x00"
+		if strings.HasPrefix(k, prefixHost) && icloud.IsUnderMobileDocs(cleanPref, k[len(prefixHost):]) {
+			delete(e.frecency, k)
+		}
+	}
 }
 
 // SetRegistry binds the provider registry to enable federated cross-host queries (@host / @all).
@@ -260,6 +320,9 @@ func (e *Engine) Reload(ctx context.Context) error {
 	entries := make([]memEntry, 0, len(records))
 	pathIdx := make(map[string]int, len(records))
 	for _, r := range records {
+		if r.HostID == string(provider.LocalHostID) && e.isExcludedPath(r.Path) {
+			continue
+		}
 		key := r.HostID + "\x00" + r.Path
 		me := e.buildMemEntry(r, frec[key])
 		pathIdx[key] = len(entries)
@@ -280,9 +343,20 @@ func (e *Engine) Reload(ctx context.Context) error {
 }
 
 func (e *Engine) buildMemEntry(r store.FileRecord, frecRaw float64) memEntry {
+	e.mu.RLock()
+	icloudMD := e.icloudMobileDocs
+	e.mu.RUnlock()
+	return e.buildMemEntryWithICloud(r, frecRaw, icloudMD)
+}
+
+func (e *Engine) buildMemEntryLocked(r store.FileRecord, frecRaw float64) memEntry {
+	return e.buildMemEntryWithICloud(r, frecRaw, e.icloudMobileDocs)
+}
+
+func (e *Engine) buildMemEntryWithICloud(r store.FileRecord, frecRaw float64, icloudMD string) memEntry {
 	disp := r.Path
-	if r.HostID == string(provider.LocalHostID) && e.icloudMobileDocs != "" {
-		if compact, ok := icloud.CompactDisplayPath(e.icloudMobileDocs, r.Path, "iCloud Drive", i18n.LangEN); ok {
+	if r.HostID == string(provider.LocalHostID) && icloudMD != "" {
+		if compact, ok := icloud.CompactDisplayPath(icloudMD, r.Path, "iCloud Drive", i18n.LangEN); ok {
 			disp = compact
 		}
 	}
@@ -354,7 +428,7 @@ func (e *Engine) ApplyDelta(hostID string, upserts []store.FileRecord, deletedPa
 			r.HostID = hostID
 		}
 		key := r.HostID + "\x00" + r.Path
-		me := e.buildMemEntry(r, e.frecency[key])
+		me := e.buildMemEntryLocked(r, e.frecency[key])
 		if idx, ok := e.pathIndex[key]; ok {
 			// Preserve existing AI category/tags when watcher only observed a file stat update.
 			if r.CategoryID == "" && e.entries[idx].categoryID != "" {

@@ -35,16 +35,9 @@ func New(trashFn TrashFunc) *Provider {
 	if err != nil || name == "" {
 		name = "This Machine"
 	}
-	var icloudMD string
-	if runtime.GOOS == "darwin" {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			icloudMD = icloud.MobileDocsDir(home)
-		}
-	}
 	return &Provider{
-		displayName:      name,
-		trashFn:          trashFn,
-		icloudMobileDocs: icloudMD,
+		displayName: name,
+		trashFn:     trashFn,
 	}
 }
 

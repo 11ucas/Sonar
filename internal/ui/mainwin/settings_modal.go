@@ -51,6 +51,7 @@ func (a *App) OpenSettingsModal(tab string) {
 	a.deviceMenuOpen = false
 	a.settingsTab = normalizeSettingsTab(tab)
 	a.settingsLangOpen = false
+	a.icloudSettingsErr = ""
 	a.loadAIDraftFromEngine()
 	a.settingsOpen = true
 	if a.settingsTab == SettingsTabDevices {
@@ -317,77 +318,80 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 func (a *App) viewSettingsGeneral(c *ui.Context) {
 	p := a.palette
 
-	ui.Column(c).Fill().Padding(6, 28, 22, 28).Gap(14).Children(func() {
-		// Grouped card: Language + Device Switch
-		ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
-			// Language Select row
-			ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-				ui.Column(c).Grow(1).Gap(2).Children(func() {
-					ui.Text(c, a.t("settings.language")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-					ui.Text(c, a.t("settings.language_desc")).FontSize(11.5).TextColor(p.TextMuted)
-				})
-
-				a.viewLanguageSelect(c)
-			})
-
-			// Divider
-			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
-
-			// Device Switch row
-			switchMode := a.DeviceSwitchMode()
-			hintKey := "settings.device_switch_hint_auto"
-			switch switchMode {
-			case config.DeviceSwitchCurrentWindow:
-				hintKey = "settings.device_switch_hint_cur"
-			case config.DeviceSwitchNewWindow:
-				hintKey = "settings.device_switch_hint_new"
-			}
-			ui.Column(c).FillWidth().Padding(13, 16).Gap(8).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-					ui.Text(c, a.t("settings.device_switch")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary).Grow(1)
-					ui.Row(c).Padding(2).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-						if a.segBtn(c, "device-switch", "auto", a.t("settings.device_switch_auto"), switchMode == config.DeviceSwitchAuto).Clicked() {
-							a.SetDeviceSwitchMode(config.DeviceSwitchAuto)
-						}
-						if a.segBtn(c, "device-switch", "current", a.t("settings.device_switch_current"), switchMode == config.DeviceSwitchCurrentWindow).Clicked() {
-							a.SetDeviceSwitchMode(config.DeviceSwitchCurrentWindow)
-						}
-						if a.segBtn(c, "device-switch", "new", a.t("settings.device_switch_new"), switchMode == config.DeviceSwitchNewWindow).Clicked() {
-							a.SetDeviceSwitchMode(config.DeviceSwitchNewWindow)
-						}
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).FillWidth().Padding(6, 28, 22, 28).Gap(14).Children(func() {
+			// Grouped card: Language + Device Switch
+			ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+				// Language Select row
+				ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
+					ui.Column(c).Grow(1).Gap(2).Children(func() {
+						ui.Text(c, a.t("settings.language")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+						ui.Text(c, a.t("settings.language_desc")).FontSize(11.5).TextColor(p.TextMuted)
 					})
-				})
-				ui.Text(c, a.t(hintKey)).FontSize(11.5).TextColor(p.TextMuted)
-			})
 
-			// Divider
-			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
-
-			// Git Repository Tree View toggle row
-			gitAuto := a.GitAutoTree()
-			ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-				ui.Column(c).Grow(1).Gap(2).Children(func() {
-					ui.Text(c, a.t("settings.git_auto_tree")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-					ui.Text(c, a.t("settings.git_auto_tree_desc")).FontSize(11.5).TextColor(p.TextMuted)
+					a.viewLanguageSelect(c)
 				})
-				if next, changed := a.viewSwitch(c, "switch:git-auto-tree", a.t("settings.git_auto_tree"), gitAuto); changed {
-					a.SetGitAutoTree(next)
+
+				// Divider
+				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+
+				// Device Switch row
+				switchMode := a.DeviceSwitchMode()
+				hintKey := "settings.device_switch_hint_auto"
+				switch switchMode {
+				case config.DeviceSwitchCurrentWindow:
+					hintKey = "settings.device_switch_hint_cur"
+				case config.DeviceSwitchNewWindow:
+					hintKey = "settings.device_switch_hint_new"
 				}
+				ui.Column(c).FillWidth().Padding(13, 16).Gap(8).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+						ui.Text(c, a.t("settings.device_switch")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary).Grow(1)
+						ui.Row(c).Padding(2).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
+							if a.segBtn(c, "device-switch", "auto", a.t("settings.device_switch_auto"), switchMode == config.DeviceSwitchAuto).Clicked() {
+								a.SetDeviceSwitchMode(config.DeviceSwitchAuto)
+							}
+							if a.segBtn(c, "device-switch", "current", a.t("settings.device_switch_current"), switchMode == config.DeviceSwitchCurrentWindow).Clicked() {
+								a.SetDeviceSwitchMode(config.DeviceSwitchCurrentWindow)
+							}
+							if a.segBtn(c, "device-switch", "new", a.t("settings.device_switch_new"), switchMode == config.DeviceSwitchNewWindow).Clicked() {
+								a.SetDeviceSwitchMode(config.DeviceSwitchNewWindow)
+							}
+						})
+					})
+					ui.Text(c, a.t(hintKey)).FontSize(11.5).TextColor(p.TextMuted)
+				})
+
+				// Divider
+				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+
+				// Git Repository Tree View toggle row
+				gitAuto := a.GitAutoTree()
+				ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
+					ui.Column(c).Grow(1).Gap(2).Children(func() {
+						ui.Text(c, a.t("settings.git_auto_tree")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+						ui.Text(c, a.t("settings.git_auto_tree_desc")).FontSize(11.5).TextColor(p.TextMuted)
+					})
+					if next, changed := a.viewSwitch(c, "switch:git-auto-tree", a.t("settings.git_auto_tree"), gitAuto); changed {
+						a.SetGitAutoTree(next)
+					}
+				})
+
+				imageGrid := a.ImageAutoGrid()
+				ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
+					ui.Column(c).Grow(1).Gap(2).Children(func() {
+						ui.Text(c, a.t("settings.image_auto_grid")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+						ui.Text(c, a.t("settings.image_auto_grid_desc")).FontSize(11.5).TextColor(p.TextMuted)
+					})
+					if next, changed := a.viewSwitch(c, "switch:image-auto-grid", a.t("settings.image_auto_grid"), imageGrid); changed {
+						a.SetImageAutoGrid(next)
+					}
+				})
 			})
 
-			imageGrid := a.ImageAutoGrid()
-			ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-				ui.Column(c).Grow(1).Gap(2).Children(func() {
-					ui.Text(c, a.t("settings.image_auto_grid")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-					ui.Text(c, a.t("settings.image_auto_grid_desc")).FontSize(11.5).TextColor(p.TextMuted)
-				})
-				if next, changed := a.viewSwitch(c, "switch:image-auto-grid", a.t("settings.image_auto_grid"), imageGrid); changed {
-					a.SetImageAutoGrid(next)
-				}
-			})
+			a.viewICloudSettings(c)
+			a.viewMacOSPermissionSettings(c)
 		})
-
-		a.viewMacOSPermissionSettings(c)
 	})
 }
 
