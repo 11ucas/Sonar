@@ -30,8 +30,19 @@ type TreeRow struct {
 	ParentPath string
 	Depth      int
 	IsExpanded bool
-	IsLoading  bool
 	Message    string
+}
+
+type treeDirectoryLoad struct {
+	cancel   context.CancelFunc
+	skeleton delayedSkeleton
+}
+
+func (t *Tab) cancelTreeLoad(dir string) {
+	load := t.treeLoads[dir]
+	delete(t.treeLoads, dir)
+	load.skeleton.reset()
+	load.cancel()
 }
 
 func cleanPathForHost(hostID provider.HostID, p string) string {
@@ -207,15 +218,13 @@ func (t *Tab) resetTreeState() {
 	if t == nil {
 		return
 	}
-	t.TreeGen++
-	t.s3TreeNext = nil
-	for _, cancel := range t.s3TreeCancel {
-		cancel()
+	for dir := range t.treeLoads {
+		t.cancelTreeLoad(dir)
 	}
-	t.s3TreeCancel = nil
+	t.s3TreeNext = nil
 	t.TreeExpanded = nil
 	t.TreeChildren = nil
-	t.TreeLoading = nil
+	t.treeLoads = nil
 	t.TreeErrors = nil
 	t.TreeRows = nil
 }
@@ -227,8 +236,8 @@ func (t *Tab) ensureTreeMaps() {
 	if t.TreeChildren == nil {
 		t.TreeChildren = make(map[string][]provider.Entry)
 	}
-	if t.TreeLoading == nil {
-		t.TreeLoading = make(map[string]bool)
+	if t.treeLoads == nil {
+		t.treeLoads = make(map[string]*treeDirectoryLoad)
 	}
 	if t.TreeErrors == nil {
 		t.TreeErrors = make(map[string]string)
@@ -618,10 +627,10 @@ func (a *App) buildExpandedTreeRows(t *Tab, rootClean string) []TreeRow {
 		for _, e := range items {
 			cleanP := cleanPathForHost(t.HostID, e.Path)
 			expanded := e.IsDir && t.TreeExpanded[cleanP]
-			loading := expanded && t.TreeLoading[cleanP]
+			load := t.treeLoads[cleanP]
 			rows = append(rows, TreeRow{
 				Kind: TreeRowEntry, Entry: e, ParentPath: parentClean, Depth: depth,
-				IsExpanded: expanded, IsLoading: loading,
+				IsExpanded: expanded,
 			})
 			if !expanded {
 				continue
@@ -640,7 +649,7 @@ func (a *App) buildExpandedTreeRows(t *Tab, rootClean string) []TreeRow {
 			}
 
 			children, hasCached := t.TreeChildren[cleanP]
-			if errMsg := t.TreeErrors[cleanP]; errMsg != "" && (hasCached && canRecurse || !loading) {
+			if errMsg := t.TreeErrors[cleanP]; errMsg != "" && (hasCached && canRecurse || load == nil) {
 				rows = append(rows, TreeRow{Kind: TreeRowError, ParentPath: cleanP, Depth: depth + 1, Message: errMsg})
 			} else if hasCached && canRecurse {
 				visited[cleanP] = true
@@ -652,7 +661,7 @@ func (a *App) buildExpandedTreeRows(t *Tab, rootClean string) []TreeRow {
 				if realKey != "" {
 					delete(visited, realKey)
 				}
-			} else if loading {
+			} else if load != nil && load.skeleton.visible {
 				rows = append(rows, TreeRow{Kind: TreeRowLoading, ParentPath: cleanP, Depth: depth + 1})
 			}
 		}
@@ -781,16 +790,34 @@ func (a *App) expandTreeDir(t *Tab, dirPath string) {
 	t.ensureTreeMaps()
 	t.TreeExpanded[clean] = true
 
-	if _, cached := t.TreeChildren[clean]; cached {
+	if children, cached := t.TreeChildren[clean]; cached {
+		a.resumeExpandedTreeLoads(t, children)
 		a.rebuildTreeRows(t)
 		a.syncActiveDirWatches()
 		return
 	}
-	if t.TreeLoading[clean] {
+	if t.treeLoads[clean] != nil {
 		a.rebuildTreeRows(t)
 		return
 	}
 	a.fetchTreeDir(t, clean)
+}
+
+func (a *App) resumeExpandedTreeLoads(t *Tab, children []provider.Entry) {
+	for _, entry := range children {
+		if !entry.IsDir || (entry.IsHidden && !a.showHidden) {
+			continue
+		}
+		dir := cleanPathForHost(t.HostID, entry.Path)
+		if !t.TreeExpanded[dir] {
+			continue
+		}
+		if nested, cached := t.TreeChildren[dir]; cached {
+			a.resumeExpandedTreeLoads(t, nested)
+		} else if t.TreeErrors[dir] == "" {
+			a.fetchTreeDir(t, dir)
+		}
+	}
 }
 
 func (a *App) collapseTreeDir(t *Tab, dirPath string) {
@@ -799,8 +826,19 @@ func (a *App) collapseTreeDir(t *Tab, dirPath string) {
 	}
 	a.markWindowInteracted()
 	clean := cleanPathForHost(t.HostID, dirPath)
-	if t.TreeExpanded != nil {
-		delete(t.TreeExpanded, clean)
+	delete(t.TreeExpanded, clean)
+	for pending := range t.treeLoads {
+		for ancestor := pending; ; {
+			if samePathForHost(t.HostID, ancestor, clean) {
+				t.cancelTreeLoad(pending)
+				break
+			}
+			parent := dirPathForHost(t.HostID, ancestor)
+			if parent == ancestor {
+				break
+			}
+			ancestor = parent
+		}
 	}
 	a.rebuildTreeRows(t)
 	a.syncActiveDirWatches()
@@ -825,6 +863,9 @@ func (a *App) collapseAllTreeDirs(t *Tab) {
 	}
 	a.markWindowInteracted()
 	t.TreeExpanded = nil
+	for dir := range t.treeLoads {
+		t.cancelTreeLoad(dir)
+	}
 	a.rebuildTreeRows(t)
 	a.syncActiveDirWatches()
 	a.syncPreview()
@@ -835,7 +876,7 @@ func (a *App) fetchTreeDir(t *Tab, clean string) {
 }
 
 func (a *App) fetchTreeDirPage(t *Tab, clean, token string) {
-	if t == nil || t.TreeLoading[clean] {
+	if t == nil || t.treeLoads[clean] != nil {
 		return
 	}
 	t.ensureTreeMaps()
@@ -845,26 +886,19 @@ func (a *App) fetchTreeDirPage(t *Tab, clean, token string) {
 		a.rebuildTreeRows(t)
 		return
 	}
-	t.TreeLoading[clean] = true
-	delete(t.TreeErrors, clean)
-	a.rebuildTreeRows(t)
-
-	gen := t.TreeGen
 	hostID := t.HostID
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	if isS3Host(hostID) {
-		if t.s3TreeCancel == nil {
-			t.s3TreeCancel = make(map[string]context.CancelFunc)
-		}
-		t.s3TreeCancel[clean] = cancel
-	}
+	load := &treeDirectoryLoad{cancel: cancel}
+	t.treeLoads[clean] = load
+	delete(t.TreeErrors, clean)
+	a.delaySkeleton(&load.skeleton, func() { a.rebuildTreeRows(t) })
+	a.rebuildTreeRows(t)
 
 	applyResult := func(entries []provider.Entry, next string, err error) {
-		if t.TreeGen != gen || t.HostID != hostID {
+		if t.treeLoads[clean] != load {
 			return
 		}
-		delete(t.s3TreeCancel, clean)
-		delete(t.TreeLoading, clean)
+		t.cancelTreeLoad(clean)
 		if err != nil {
 			t.TreeErrors[clean] = err.Error()
 		} else {

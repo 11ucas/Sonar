@@ -16,6 +16,20 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func captureSkeletonReveals(t *testing.T, app *App) *[]func() {
+	t.Helper()
+	var reveals []func()
+	app.scheduleSkeletonFn = func(delay time.Duration, reveal func()) func() {
+		if delay != 120*time.Millisecond {
+			t.Fatalf("expected a 120 ms skeleton delay, got %s", delay)
+		}
+		reveals = append(reveals, reveal)
+		// Allow tests to deliver callbacks already queued before cancellation.
+		return func() {}
+	}
+	return &reveals
+}
+
 func TestSkeletonStartupAndAsyncDirNavigation(t *testing.T) {
 	root := t.TempDir()
 	dirA := filepath.Join(root, "alpha")
@@ -46,19 +60,21 @@ func TestSkeletonStartupAndAsyncDirNavigation(t *testing.T) {
 	}
 	defer eng.Close()
 
-	// 1. Cold deferred startup sets all skeleton states immediately.
+	// 1. Cold deferred startup starts in a blank loading state.
 	app := NewAppForHostDeferred(eng, provider.LocalHostID, root)
 	defer app.Close()
-	if !app.favoritesLoading || !app.curTab().DirLoading || !app.curTab().DirSkeleton {
-		t.Fatalf("expected all initial loading/skeleton flags true on deferred startup")
+	if !app.favoritesLoading || !app.curTab().DirLoading || app.curTab().browsingSkeletonVisible() || app.favoritesSkeleton.visible {
+		t.Fatal("expected deferred startup to wait before showing skeletons")
 	}
 
 	tt := ui.NewTester(app.View, 1320, 840)
-	// Render List, Grid, and Tree skeleton states without panics or empty-dir flicker.
+	// The wait before the skeleton should never render an empty-directory message.
 	for _, mode := range []ViewMode{ViewList, ViewGrid, ViewTree} {
 		app.curTab().ViewMode = mode
 		tt.Frame()
-		tt.Advance(200 * time.Millisecond)
+		if tt.HasText(app.t("pane.empty")) {
+			t.Fatalf("unexpected empty-directory state while loading in mode %v", mode)
+		}
 	}
 
 	// 2. Async directory navigation updates breadcrumb immediately and discards stale responses.
@@ -66,17 +82,21 @@ func TestSkeletonStartupAndAsyncDirNavigation(t *testing.T) {
 	app.dirLoadAsyncFn = func(fn func()) {
 		queued = append(queued, fn)
 	}
+	reveals := captureSkeletonReveals(t, app)
 	tab := app.curTab()
-	tab.DirLoading = false
-	tab.DirSkeleton = false
 	tab.ViewMode = ViewList
 
 	app.navigateTo(tab, provider.LocalHostID, dirA, "")
 	if tab.Dir != dirA {
 		t.Fatalf("expected breadcrumb dir updated immediately to %s, got %s", dirA, tab.Dir)
 	}
-	if !tab.DirLoading || !tab.DirSkeleton {
-		t.Fatalf("expected DirLoading=true and DirSkeleton=true during async nav")
+	if !tab.DirLoading || tab.browsingSkeletonVisible() {
+		t.Fatal("expected async navigation to start without a skeleton")
+	}
+	app.openDirectorySearch(tab)
+	tt.Frame()
+	if tt.HasText(app.t("pane.empty")) || tt.HasText(app.t("pane.no_directory_matches")) {
+		t.Fatal("opening Find while listing must not show an empty state")
 	}
 	if len(queued) != 1 {
 		t.Fatalf("expected 1 queued async dir load, got %d", len(queued))
@@ -90,13 +110,21 @@ func TestSkeletonStartupAndAsyncDirNavigation(t *testing.T) {
 
 	// Flush stale dirA first -> must NOT overwrite dirB or clear loading!
 	queued[0]()
+	(*reveals)[0]()
+	if tab.browsingSkeletonVisible() {
+		t.Fatal("stale reveal callback must not show a skeleton")
+	}
 	if !tab.DirLoading || tab.Dir != dirB || len(tab.Entries) != 0 {
 		t.Fatalf("stale dirA response must be ignored: loading=%v dir=%s entries=%d", tab.DirLoading, tab.Dir, len(tab.Entries))
 	}
 
+	(*reveals)[1]()
+	if !tab.browsingSkeletonVisible() {
+		t.Fatal("expected a skeleton once the current request passes the delay")
+	}
 	// Flush current dirB -> populates real entries and clears skeleton!
 	queued[1]()
-	if tab.DirLoading || tab.DirSkeleton {
+	if tab.DirLoading || tab.dirSkeleton.visible {
 		t.Fatalf("expected loading/skeleton cleared after dirB resolved")
 	}
 	if len(tab.Entries) != 1 || tab.Entries[0].Name != "b.md" {
@@ -119,6 +147,46 @@ func TestSkeletonStartupAndAsyncDirNavigation(t *testing.T) {
 		pt.WVSkeleton = true
 		tt.Frame()
 		tt.Advance(200 * time.Millisecond)
+	}
+
+	// Fast navigation clears old rows immediately and never reveals a skeleton.
+	app.navigateTo(tab, provider.LocalHostID, dirA, "")
+	tt.Frame()
+	if len(tab.Entries) != 0 || len(tab.Filtered) != 0 {
+		t.Fatal("previous directory rows remained visible under the new breadcrumb")
+	}
+	queued[2]()
+	(*reveals)[2]()
+	if tab.dirSkeleton.visible || tab.DirLoading || len(tab.Filtered) != 1 || tab.Filtered[0].Name != "a.go" {
+		t.Fatal("fast navigation must show the result and discard the reveal")
+	}
+
+	emptyDir := t.TempDir()
+	app.navigateTo(tab, provider.LocalHostID, emptyDir, "")
+	queued[3]()
+	(*reveals)[3]()
+	tt.Frame()
+	if tab.dirSkeleton.visible || !tt.HasText(app.t("pane.empty")) {
+		t.Fatal("expected the empty-directory message after a fast empty result")
+	}
+
+	app.navigateTo(tab, provider.LocalHostID, filepath.Join(root, "missing"), "")
+	(*reveals)[4]()
+	queued[4]()
+	if tab.dirSkeleton.visible || tab.DirLoading || tab.ErrMsg == "" {
+		t.Fatal("expected an error to replace the skeleton immediately")
+	}
+
+	dirPane := app.activeDirPane()
+	closing := app.openNewTabInPane(dirPane.ID)
+	if !closing.DirLoading || closing.browsingSkeletonVisible() {
+		t.Fatal("new tabs must start loading without showing a skeleton")
+	}
+	app.closeDirTab(dirPane.ID, closing.ID)
+	(*reveals)[5]()
+	queued[5]()
+	if app.curTab() != tab || closing.DirLoading || closing.dirSkeleton.visible || closing.ErrMsg != "" {
+		t.Fatal("a closed tab accepted a delayed reveal or listing result")
 	}
 }
 
@@ -180,6 +248,8 @@ func TestRenderSkeletonSnapshots(t *testing.T) {
 	// 1. Cold startup 3-pane skeleton (Dark, zh-CN)
 	appDark := NewAppForHostDeferred(eng, provider.LocalHostID, root)
 	defer appDark.Close()
+	appDark.favoritesSkeleton.visible = true
+	appDark.curTab().dirSkeleton.visible = true
 	appDark.SetChromePlatform("darwin")
 	appDark.SetThemeMode(config.ThemeDark)
 	ttDark := ui.NewTester(appDark.View, 1320, 840)
@@ -200,7 +270,7 @@ func TestRenderSkeletonSnapshots(t *testing.T) {
 	gt := appGrid.curTab()
 	gt.ViewMode = ViewGrid
 	gt.DirLoading = true
-	gt.DirSkeleton = true
+	gt.dirSkeleton.visible = true
 	codePane := appGrid.activePreviewPane()
 	codeTab := appGrid.newPreviewTab(true)
 	codeTab.Path = filepath.Join(root, "main.go")
@@ -237,7 +307,9 @@ func TestRenderSkeletonSnapshots(t *testing.T) {
 	trTab := appTree.curTab()
 	trTab.ViewMode = ViewTree
 	appTree.rebuildTreeRows(trTab)
+	treeReveals := captureSkeletonReveals(t, appTree)
 	appTree.expandTreeDir(trTab, filepath.Join(root, "internal"))
+	(*treeReveals)[0]()
 	if pt := appTree.activePreviewTab(); pt != nil && pt.Plan.Entry.IsDir {
 		pt.DirSummary = ""
 		pt.MetaLoading = true
@@ -262,6 +334,7 @@ func TestRenderSkeletonSnapshots(t *testing.T) {
 	catTab.CategoryTotal = 240
 	catTab.CategoryHasMore = true
 	catTab.CategoryLoadingMore = true
+	catTab.categorySkeleton.visible = true
 	catTab.ViewMode = ViewList
 	catTab.Filtered = []provider.Entry{
 		{HostID: provider.LocalHostID, Path: filepath.Join(root, "main.go"), Name: "main.go", Ext: ".go", Size: 2048, ModTime: time.Now().Add(-5 * time.Minute),

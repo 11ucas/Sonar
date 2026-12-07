@@ -99,7 +99,7 @@ func TestFolderSortByAddedTime(t *testing.T) {
 	app.showSidebar = false
 	tab := app.curTab()
 	tab.ViewMode = ViewList
-	tab.DirSkeleton = false
+	tab.dirSkeleton.reset()
 	older := time.Now().Add(-48 * time.Hour)
 	newer := older.Add(time.Hour)
 	folder := filepath.Join(root, "folder")
@@ -175,7 +175,7 @@ func TestMissingModifiedTimeUsesPlaceholder(t *testing.T) {
 	app.showSidebar = false
 	tab := app.curTab()
 	tab.ViewMode = ViewList
-	tab.DirSkeleton = false
+	tab.dirSkeleton.reset()
 	tab.Entries = []provider.Entry{
 		{
 			HostID:    provider.LocalHostID,
@@ -509,20 +509,27 @@ func TestTreeRemoteOnDemandLoadingAndCaching(t *testing.T) {
 			stub.callCount("/srv/app"), stub.callCount("/srv/app/cmd"))
 	}
 
-	// Expanding /srv/app/cmd shows inline skeleton loading state before async completes.
+	reveals := captureSkeletonReveals(t, app)
+	// Expanding /srv/app/cmd shows inline skeletons only after the delay.
 	app.expandTreeDir(app.curTab(), "/srv/app/cmd")
 	tt.Frame()
-	if !app.curTab().TreeLoading["/srv/app/cmd"] {
+	if app.curTab().treeLoads["/srv/app/cmd"] == nil {
 		t.Fatalf("expected /srv/app/cmd to be in loading state")
 	}
-	hasLoadingRow := false
-	for _, r := range app.curTab().TreeRows {
-		if r.Kind == TreeRowLoading && r.ParentPath == "/srv/app/cmd" {
-			hasLoadingRow = true
-			break
+	hasLoadingRow := func() bool {
+		for _, r := range app.curTab().TreeRows {
+			if r.Kind == TreeRowLoading && r.ParentPath == "/srv/app/cmd" {
+				return true
+			}
 		}
+		return false
 	}
-	if !hasLoadingRow {
+	if hasLoadingRow() {
+		t.Fatal("unexpected inline skeleton before the reveal delay")
+	}
+	(*reveals)[0]()
+	tt.Frame()
+	if !hasLoadingRow() {
 		t.Fatalf("expected TreeRowLoading skeleton row while remote directory fetch is in flight")
 	}
 	if tt.HasText("Loading...") {
@@ -536,7 +543,7 @@ func TestTreeRemoteOnDemandLoadingAndCaching(t *testing.T) {
 	pending[0]()
 	pending = nil
 	tt.Frame()
-	if app.curTab().TreeLoading["/srv/app/cmd"] {
+	if app.curTab().treeLoads["/srv/app/cmd"] != nil || hasLoadingRow() {
 		t.Fatalf("expected loading state cleared after fetch")
 	}
 	if !tt.HasText("main.go") {
@@ -556,9 +563,19 @@ func TestTreeRemoteOnDemandLoadingAndCaching(t *testing.T) {
 			stub.callCount("/srv/app/cmd"), len(pending))
 	}
 
-	// Expanding error directory renders inline error row.
-	app.expandTreeDir(app.curTab(), "/srv/app/broken")
+	// Collapsing invalidates both the pending result and any queued reveal.
+	tab := app.curTab()
+	app.expandTreeDir(tab, "/srv/app/broken")
+	app.collapseTreeDir(tab, "/srv/app/broken")
+	app.expandTreeDir(tab, "/srv/app/broken")
+	(*reveals)[1]()
 	pending[0]()
+	load := tab.treeLoads["/srv/app/broken"]
+	if load == nil || load.skeleton.visible || tab.TreeErrors["/srv/app/broken"] != "" {
+		t.Fatal("a collapsed request affected the reopened node")
+	}
+	// Expanding error directory renders inline error row.
+	pending[1]()
 	pending = nil
 	tt.Frame()
 	if !tt.HasText("Failed to load: permission denied") {

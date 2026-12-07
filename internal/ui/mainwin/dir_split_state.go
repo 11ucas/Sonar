@@ -483,6 +483,7 @@ func (a *App) closeDirTab(paneID, tabID uint64) {
 	}
 	closing.resetDirLoading()
 	closing.resetCategoryLoading()
+	closing.resetTreeState()
 	a.destroyTabPreviewWebViews(closing)
 
 	pane.Tabs = append(pane.Tabs[:idx], pane.Tabs[idx+1:]...)
@@ -552,6 +553,7 @@ func (a *App) closeOtherDirTabs(paneID, keepTabID uint64) {
 		}
 		t.resetDirLoading()
 		t.resetCategoryLoading()
+		t.resetTreeState()
 		a.destroyTabPreviewWebViews(t)
 	}
 	pane.Tabs = []*Tab{keep}
@@ -585,6 +587,7 @@ func (a *App) closeDirTabsToRight(paneID, tabID uint64) {
 		}
 		t.resetDirLoading()
 		t.resetCategoryLoading()
+		t.resetTreeState()
 		a.destroyTabPreviewWebViews(t)
 	}
 	pane.Tabs = pane.Tabs[:idx+1]
@@ -626,8 +629,7 @@ func (a *App) openNewTabInPane(paneID uint64) *Tab {
 	pane.ActiveIdx = len(pane.Tabs) - 1
 	pane.scrollReqTabID = t.ID
 	a.activeDirPaneID = pane.ID
-	a.loadTab(t)
-	a.syncPreviewForTab(t)
+	a.loadDirInternal(t, t.HostID, t.Dir, "")
 	a.updateWindowTitle()
 	return t
 }

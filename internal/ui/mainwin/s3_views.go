@@ -58,6 +58,7 @@ func (t *Tab) stopS3SearchPage() {
 	t.s3PageRequest++
 	t.s3AutoPage = false
 	t.s3LoadingMore = false
+	t.s3PageSkeleton.reset()
 	if t.dirCancel != nil {
 		t.dirCancel()
 		t.dirCancel = nil
@@ -82,6 +83,7 @@ func (a *App) loadMoreS3(t *Tab) {
 	t.s3PageErr = ""
 	t.s3PageRequest++
 	dir, token, gen, request, win := t.Dir, t.s3Next, t.DirGen, t.s3PageRequest, a.win
+	a.delaySkeleton(&t.s3PageSkeleton, nil)
 	load := func() {
 		defer cancel()
 		page, next, err := p.ListPage(ctx, dir, token)
@@ -90,6 +92,7 @@ func (a *App) loadMoreS3(t *Tab) {
 				return
 			}
 			t.s3LoadingMore = false
+			t.s3PageSkeleton.reset()
 			t.s3AutoPage = false
 			t.dirCancel = nil
 			if err != nil {
@@ -271,6 +274,8 @@ func (a *App) viewS3DirectoryFooter(c *ui.Context, t *Tab) {
 				t.searchInput.FocusWith(ui.FocusOptions{PreventScroll: true}, c)
 				a.loadMoreS3(t)
 			}
+		case t.s3LoadingMore && t.s3PageSkeleton.visible:
+			a.skeletonBar(c, 4).Size(64, 12)
 		case t.directorySearching() && t.s3Next != "":
 			ui.Text(c, a.t("s3.searching_directory")).FontSize(11).TextColor(palette.TextMuted)
 		case t.s3LoadingMore:

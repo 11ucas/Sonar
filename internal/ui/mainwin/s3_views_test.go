@@ -132,6 +132,7 @@ func TestS3DirectorySearchPaginationRetryAndCancellation(t *testing.T) {
 
 	a := newS3DirectoryTestApp(t, server.URL)
 	tab := a.curTab()
+	reveals := captureSkeletonReveals(t, a)
 	var queued []func()
 	a.dirLoadAsyncFn = func(fn func()) { queued = append(queued, fn) }
 	pop := func() func() {
@@ -148,6 +149,10 @@ func TestS3DirectorySearchPaginationRetryAndCancellation(t *testing.T) {
 	tt.Type("final")
 	if !tt.HasText(a.t("s3.searching_directory")) || tt.HasText(a.t("pane.no_directory_matches")) {
 		t.Fatal("search must show progress before all pages arrive")
+	}
+	(*reveals)[0]()
+	if !tab.s3PageSkeleton.visible || tab.browsingSkeletonVisible() {
+		t.Fatal("a slow search page must show a local placeholder")
 	}
 	pop()()
 	pop()()
