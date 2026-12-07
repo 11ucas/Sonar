@@ -60,7 +60,6 @@ func TestDaemonMTLSPairingRemoteFSFederatedSearchAndOfflineSnapshot(t *testing.T
 
 	remoteCfg := config.Default()
 	remoteCfg.IndexRoots = []string{remoteData}
-	remoteCfg.AI.Enabled = false
 	remoteEng, err := engine.New(remoteCfg, engine.Options{
 		DBPath:         ":memory:",
 		IdentityDir:    filepath.Join(remoteRoot, "id"),
@@ -98,7 +97,6 @@ func TestDaemonMTLSPairingRemoteFSFederatedSearchAndOfflineSnapshot(t *testing.T
 
 	clientCfg := config.Default()
 	clientCfg.IndexRoots = []string{localFiles}
-	clientCfg.AI.Enabled = false
 	clientEng, err := engine.New(clientCfg, engine.Options{
 		DBPath:         filepath.Join(clientRoot, "client.db"),
 		IdentityDir:    filepath.Join(clientRoot, "client-id"),

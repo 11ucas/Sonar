@@ -2,7 +2,7 @@
 Type=Application
 Name=Sonar
 GenericName=Smart File Manager
-Comment=Monochrome cross-platform file manager with fuzzy path jump, plugin previews, AI categorization, and remote host search
+Comment=Monochrome cross-platform file manager with fuzzy path jump, plugin previews, Finder tags, and remote host search
 Exec=sonar %F
 Icon=sonar
 Terminal=false

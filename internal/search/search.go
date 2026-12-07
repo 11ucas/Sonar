@@ -23,19 +23,19 @@ type QueryMode int
 const (
 	ModeAll      QueryMode = iota // Default: paths & filenames
 	ModeDirsOnly                  // Prefix "/"
-	ModeCategory                  // Prefix "#"
+	ModeTag                       // Prefix "#"
 	ModeContent                   // Prefix "?"
 	ModeHost                      // Prefix "@host"
 )
 
 // ParsedQuery represents a user query split into mode, optional filter, and search terms.
 type ParsedQuery struct {
-	Raw           string
-	Mode          QueryMode
-	Host          string
-	Category      string
-	CategoryExact bool
-	Terms         string
+	Raw      string
+	Mode     QueryMode
+	Host     string
+	Tag      string
+	TagExact bool
+	Terms    string
 }
 
 // ParseQuery interprets prefix syntax: `/`, `#`, `?`, `@host`.
@@ -50,21 +50,21 @@ func ParseQuery(raw string) ParsedQuery {
 		q.Mode = ModeDirsOnly
 		q.Terms = strings.TrimSpace(s[1:])
 	case '#':
-		q.Mode = ModeCategory
+		q.Mode = ModeTag
 		rest := strings.TrimSpace(s[1:])
 		if strings.HasPrefix(rest, `"`) {
 			if value, remainder, ok := parseQuotedPrefix(rest); ok {
-				q.Category = strings.ToLower(strings.TrimSpace(value))
-				q.CategoryExact = true
+				q.Tag = strings.ToLower(strings.TrimSpace(value))
+				q.TagExact = true
 				q.Terms = strings.TrimSpace(remainder)
 				break
 			}
 		}
 		if sp := strings.IndexByte(rest, ' '); sp >= 0 {
-			q.Category = strings.ToLower(rest[:sp])
+			q.Tag = strings.ToLower(rest[:sp])
 			q.Terms = strings.TrimSpace(rest[sp+1:])
 		} else {
-			q.Category = strings.ToLower(rest)
+			q.Tag = strings.ToLower(rest)
 			q.Terms = ""
 		}
 	case '?':
@@ -117,8 +117,6 @@ type Hit struct {
 	Name         string
 	IsDir        bool
 	Size         int64
-	CategoryID   string
-	Tags         []string
 	NativeTags   []provider.NativeTag
 	Snippet      string
 	Line         int
@@ -139,9 +137,6 @@ type memEntry struct {
 	size        int64
 	depth       int
 	lastSlash   int
-	categoryID  string
-	tags        []string
-	tagsLower   string
 	nativeTags  []provider.NativeTag
 	nativeLower string
 	frecNorm    float64
@@ -151,12 +146,8 @@ type memEntry struct {
 const defaultTopCacheCap = 64
 
 const (
-	// The remaining score range is baseScore + fuzzyScore <= 1.0. A 1.5 gap
-	// between exact native and exact AI tags makes the native-first rule strict
-	// even when the AI-tagged file has a much better path/frecency score.
 	nativeTagExactBoost   = 2.0
 	nativeTagPartialBoost = 0.10
-	aiTagExactBoost       = 0.5
 )
 
 var log1p25 = math.Log1p(25.0)
@@ -370,17 +361,6 @@ func (e *Engine) buildMemEntryWithICloud(r store.FileRecord, frecRaw float64, ic
 			}
 		}
 	}
-	isCloudStub := r.HostID == string(provider.LocalHostID) && icloud.IsPlaceholderName(filepath.Base(r.Path))
-	catID := r.CategoryID
-	tags := r.Tags
-	if !r.IsDir && catID == "" && !isCloudStub {
-		if rc, rt := store.RuleClassifyPath(r.Path, r.Name, r.Ext); rc != "" {
-			catID = rc
-			if len(tags) == 0 && rt != "" {
-				tags = []string{rt}
-			}
-		}
-	}
 	depth := strings.Count(disp, "/") + strings.Count(disp, "\\")
 	frecNorm := computeFrecNorm(frecRaw)
 	ascii := isASCIIString(disp)
@@ -397,9 +377,6 @@ func (e *Engine) buildMemEntryWithICloud(r store.FileRecord, frecRaw float64, ic
 		size:        r.Size,
 		depth:       depth,
 		lastSlash:   strings.LastIndexAny(disp, "/\\"),
-		categoryID:  strings.ToLower(catID),
-		tags:        tags,
-		tagsLower:   strings.ToLower(strings.Join(tags, " ")),
 		nativeTags:  r.NativeTags,
 		nativeLower: strings.ToLower(strings.Join(nativeTagNames(r.NativeTags), " ")),
 		frecNorm:    frecNorm,
@@ -430,12 +407,6 @@ func (e *Engine) ApplyDelta(hostID string, upserts []store.FileRecord, deletedPa
 		key := r.HostID + "\x00" + r.Path
 		me := e.buildMemEntryLocked(r, e.frecency[key])
 		if idx, ok := e.pathIndex[key]; ok {
-			// Preserve existing AI category/tags when watcher only observed a file stat update.
-			if r.CategoryID == "" && e.entries[idx].categoryID != "" {
-				me.categoryID = e.entries[idx].categoryID
-				me.tags = e.entries[idx].tags
-				me.tagsLower = e.entries[idx].tagsLower
-			}
 			if !r.NativeTagsKnown {
 				me.nativeTags = e.entries[idx].nativeTags
 				me.nativeLower = e.entries[idx].nativeLower
@@ -619,8 +590,6 @@ func (e *Engine) Search(ctx context.Context, rawQuery string, limit int) []Hit {
 							Name:         h.Name,
 							IsDir:        h.IsDir,
 							Size:         h.Size,
-							CategoryID:   h.CategoryID,
-							Tags:         h.Tags,
 							NativeTags:   h.NativeTags,
 							Snippet:      h.Snippet,
 							Score:        h.Score,
@@ -752,8 +721,6 @@ func hitFromEntry(ent *memEntry, score float64, matchIdx []int) Hit {
 		Name:         ent.name,
 		IsDir:        ent.isDir,
 		Size:         ent.size,
-		CategoryID:   ent.categoryID,
-		Tags:         ent.tags,
 		NativeTags:   ent.nativeTags,
 		Score:        score,
 		MatchIndices: matchIdx,
@@ -885,40 +852,27 @@ func (e *Engine) SearchLocalOnly(ctx context.Context, rawQuery string, limit int
 			if !ent.isDir {
 				continue
 			}
-		case ModeCategory:
-			if pq.Category != "" {
-				aiExact := strings.EqualFold(ent.categoryID, pq.Category)
-				if !aiExact {
-					for _, tag := range ent.tags {
-						if strings.EqualFold(strings.TrimSpace(tag), pq.Category) {
-							aiExact = true
-							break
-						}
-					}
-				}
+		case ModeTag:
+			if pq.Tag != "" {
 				nativeExact := false
 				for _, tag := range ent.nativeTags {
-					if strings.EqualFold(strings.TrimSpace(tag.Name), pq.Category) {
+					if strings.EqualFold(strings.TrimSpace(tag.Name), pq.Tag) {
 						nativeExact = true
 						break
 					}
 				}
-				aiMatched := aiExact || strings.Contains(ent.categoryID, pq.Category) || strings.Contains(ent.tagsLower, pq.Category)
-				nativeMatched := nativeExact || strings.Contains(ent.nativeLower, pq.Category)
-				if pq.CategoryExact {
-					aiMatched = aiExact
+				nativeMatched := nativeExact || strings.Contains(ent.nativeLower, pq.Tag)
+				if pq.TagExact {
 					nativeMatched = nativeExact
 				}
-				if !aiMatched && !nativeMatched {
+				if !nativeMatched {
 					continue
 				}
 				switch {
 				case nativeExact:
 					tagBoost = nativeTagExactBoost
-				case nativeMatched:
+				default:
 					tagBoost = nativeTagPartialBoost
-				case aiExact:
-					tagBoost = aiTagExactBoost
 				}
 			}
 		case ModeHost:

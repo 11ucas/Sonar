@@ -246,7 +246,7 @@ func (t *Tab) visibleTreeEntryCount() int {
 }
 
 // effectiveViewMode returns the active view mode for tab t.
-// AI smart category views always fall back from Tree Mode to List View.
+// Finder tag collection views always fall back from Tree Mode to List View.
 func (a *App) effectiveViewMode(t *Tab) ViewMode {
 	if t == nil {
 		return a.preferredViewMode

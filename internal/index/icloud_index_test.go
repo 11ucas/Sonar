@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/11ucas/sonar/internal/ai"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
@@ -16,7 +15,7 @@ import (
 	"github.com/11ucas/sonar/internal/store"
 )
 
-func TestICloudIndexingDeduplicationAndAIGuardrails(t *testing.T) {
+func TestICloudIndexingDeduplicationAndContentGuardrails(t *testing.T) {
 	home := t.TempDir()
 	md := icloud.MobileDocsDir(home)
 	driveRoot := icloud.DriveRoot(home)
@@ -111,7 +110,7 @@ func TestICloudIndexingDeduplicationAndAIGuardrails(t *testing.T) {
 		t.Fatalf("expected Quick Jump to find cloud-only stub with logical name, got %+v", stubHits)
 	}
 
-	// Verify content extraction & AI enqueue STRICTLY skip .icloud stubs and dataless files!
+	// Verify content extraction strictly skips .icloud stubs and dataless files.
 	if txt, err := index.ExtractText(datalessFile, 4096); err != nil || txt != "" {
 		t.Fatalf("ExtractText must skip dataless file, got (%q, %v)", txt, err)
 	}
@@ -119,7 +118,7 @@ func TestICloudIndexingDeduplicationAndAIGuardrails(t *testing.T) {
 		t.Fatalf("ExtractText must skip .icloud stub, got (%q, %v)", txt, err)
 	}
 
-	stats := index.ScanContentRoots(ctx, st, []string{driveRoot}, 64*1024, true)
+	stats := index.ScanContentRoots(ctx, st, []string{driveRoot}, 64*1024)
 	if stats.Extracted != 1 {
 		t.Fatalf("expected only 1 downloaded file extracted, got stats=%+v", stats)
 	}
@@ -136,23 +135,4 @@ func TestICloudIndexingDeduplicationAndAIGuardrails(t *testing.T) {
 		t.Fatalf("dataless file content must never be extracted into FTS, got %+v", ftsHits)
 	}
 
-	// Verify AI service strictly skips cloud-only files on direct ClassifyPath and ProcessBatch
-	aiCfg := config.Default().AI
-	aiCfg.Enabled = true
-	aiSvc := ai.NewService(st, aiCfg, nil)
-	if meta, err := aiSvc.ClassifyPath(ctx, provider.LocalHostID, datalessFile); err != nil || meta.CategoryID != "" {
-		t.Fatalf("AI ClassifyPath must skip dataless file, got meta=%+v err=%v", meta, err)
-	}
-	if meta, err := aiSvc.ClassifyPath(ctx, provider.LocalHostID, stubFile); err != nil || meta.CategoryID != "" {
-		t.Fatalf("AI ClassifyPath must skip .icloud stub, got meta=%+v err=%v", meta, err)
-	}
-
-	// Even if a job was manually enqueued for a dataless file, ProcessBatch must skip it without setting category
-	if dlRec, ok, _ := st.GetFileByPath(ctx, string(provider.LocalHostID), datalessFile); ok {
-		_ = st.EnqueueAIJob(ctx, dlRec.ID)
-		aiSvc.ProcessBatch(ctx, 10)
-		if meta, hasMeta, _ := st.GetFileAIMeta(ctx, string(provider.LocalHostID), datalessFile); hasMeta && meta.CategoryID != "" {
-			t.Fatalf("AI ProcessBatch must not classify dataless file, got %+v", meta)
-		}
-	}
 }

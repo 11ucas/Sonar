@@ -431,52 +431,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		}
 	}
 	m.Separator()
-	supportsAICategories := a.hostSupportsAICategories(t.HostID) && !t.nativeTagView()
-	renderedSection := false
-	if multi && supportsAICategories {
-		renderedSection = true
-		m.Submenu(a.tf("menu.ai_category_n", selCount), func(sub *ui.Menu) {
-			for _, cat := range a.cats {
-				catID := cat.ID
-				if sub.Item(a.tr.CategoryName(cat.ID, cat.Name)).Chosen() {
-					for _, e := range selEnts {
-						if !e.IsDir {
-							a.setManualCategory(t, e, catID)
-						}
-					}
-				}
-			}
-		})
-	} else if !ent.IsDir && supportsAICategories {
-		renderedSection = true
-		curCat := a.currentEntryCategoryID(ent)
-		locked := a.isCurrentEntryLocked(ent)
-		m.Submenu(a.t("menu.ai_category"), func(sub *ui.Menu) {
-			for _, cat := range a.cats {
-				catID := cat.ID
-				if sub.Item(a.tr.CategoryName(cat.ID, cat.Name)).Checked(curCat == catID).Chosen() {
-					a.setManualCategory(t, ent, catID)
-				}
-			}
-			sub.Separator()
-			if sub.Item(a.t("menu.reclassify_now")).Disabled(ent.IsCloudOnly()).Chosen() {
-				a.reclassifyFileNow(ent)
-			}
-			if sub.Item(a.t("menu.unlock_manual_lock")).Disabled(!locked).Chosen() {
-				a.unlockFileCategory(ent)
-			}
-		})
-	} else if !multi && ent.IsDir && !isMacApp {
-		renderedSection = true
-		if m.Item(a.t("menu.organize_folder")).Chosen() {
-			subTab := &Tab{HostID: ent.HostID, Dir: ent.Path}
-			a.openOrganizeModal(subTab)
-		}
-	}
 	if !allProtectedApps {
-		if renderedSection {
-			m.Separator()
-		}
 		if a.menuShortcut(m.Item(trashLbl), shortcut.ActionTrash).Danger().Chosen() {
 			a.trashEntries(t, selEnts)
 		}
@@ -508,9 +463,6 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 		}
 	}
 	m.Separator()
-	if m.Item(a.t("menu.organize_folder")).Disabled(t.CategoryID != "").Chosen() {
-		a.openOrganizeModal(t)
-	}
 	if m.Item(a.t("menu.open_terminal")).Disabled(t.CategoryID != "").Chosen() {
 		a.openInTerminal(t.Dir, true)
 	}
@@ -589,7 +541,7 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			}
 			submitted = inp.Submitted()
 			a.modePill(c, a.t("quick.pill_dirs"), pq.Mode == search.ModeDirsOnly, "/")
-			a.modePill(c, a.t("quick.pill_ai"), pq.Mode == search.ModeCategory, "#")
+			a.modePill(c, a.t("quick.pill_tag"), pq.Mode == search.ModeTag, "#")
 			a.modePill(c, a.t("quick.pill_text"), pq.Mode == search.ModeContent, "?")
 			a.modePill(c, a.t("quick.pill_host"), pq.Mode == search.ModeHost, "@")
 		})
@@ -645,14 +597,14 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 
 		if a.quickScanDir != "" {
 			ui.Text(c, a.tf("quick.scan_scope", a.quickScanDir)).FontSize(11).TextColor(p.TextMuted)
-		} else if pq.Mode == search.ModeCategory {
+		} else if pq.Mode == search.ModeTag {
 			ui.Text(c, a.t("quick.known_scope")).FontSize(11).TextColor(p.TextMuted)
 		}
 		if a.quickStatus == search.Partial {
 			ui.Text(c, a.t("quick.partial")).FontSize(11).TextColor(p.TextSecondary)
 		}
 		if tab := a.curTab(); tab != nil && tab.CategoryID == "" && tab.Dir != "" &&
-			pq.Mode != search.ModeHost && pq.Mode != search.ModeCategory && pq.Terms != "" {
+			pq.Mode != search.ModeHost && pq.Mode != search.ModeTag && pq.Terms != "" {
 			dir := tab.Dir
 			ui.Row(c).PaddingX(14).PaddingY(4).Gap(8).Children(func() {
 				if a.quickSearching && a.quickScanDir != "" {
@@ -718,7 +670,6 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 					tagName, _, tagColor, native := a.entryNativeTagDisplay(provider.Entry{
 						HostID:     hit.HostID,
 						NativeTags: hit.NativeTags,
-						Tags:       hit.Tags,
 					})
 					if tagName != "" {
 						ui.Box(c).Padding(1, 6).Radius(4).Border(1, p.BorderDefault).Children(func() {

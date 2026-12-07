@@ -86,7 +86,7 @@ func (e *Engine) Query(ctx context.Context, req Request, emit func([]Hit)) Resul
 	switch {
 	case pq.Mode == ModeHost:
 		result = e.queryHosts(ctx, pq, req.Limit)
-	case pq.Mode == ModeCategory, pq.Terms == "" && (pq.Mode == ModeAll || pq.Mode == ModeDirsOnly):
+	case pq.Mode == ModeTag, pq.Terms == "" && (pq.Mode == ModeAll || pq.Mode == ModeDirsOnly):
 		result = e.queryKnown(ctx, req.HostID, pq, req.Limit)
 	case req.HostID == provider.LocalHostID:
 		result = e.QuerySystem(ctx, req.Query, req.Limit)
@@ -102,7 +102,7 @@ func (e *Engine) Query(ctx context.Context, req Request, emit func([]Hit)) Resul
 func (e *Engine) QuerySystem(ctx context.Context, raw string, limit int) Result {
 	limit = searchLimit(limit)
 	pq := ParseQuery(raw)
-	if pq.Mode == ModeHost || pq.Mode == ModeCategory {
+	if pq.Mode == ModeHost || pq.Mode == ModeTag {
 		return Result{Status: Unavailable}
 	}
 	if pq.Terms == "" {
@@ -265,7 +265,7 @@ func (e *Engine) queryKnown(ctx context.Context, host provider.HostID, pq Parsed
 	if e.store == nil {
 		return result
 	}
-	records, err := e.store.SearchKnownFiles(ctx, string(host), pq.Category, pq.CategoryExact, pq.Mode == ModeCategory)
+	records, err := e.store.SearchKnownFiles(ctx, string(host), pq.Tag, pq.TagExact, pq.Mode == ModeTag)
 	if err != nil {
 		return Result{Status: Unavailable}
 	}
@@ -287,7 +287,7 @@ func (e *Engine) queryKnown(ctx context.Context, host provider.HostID, pq Parsed
 		}
 		records = filtered
 	}
-	if pq.Mode != ModeCategory {
+	if pq.Mode != ModeTag {
 		var current []store.FileRecord
 		for _, record := range records {
 			if ctx.Err() != nil {
@@ -313,7 +313,7 @@ func (e *Engine) queryKnown(ctx context.Context, host provider.HostID, pq Parsed
 		records = current
 	}
 	for _, hit := range e.rankRecords(ctx, pq, records, limit*4) {
-		if pq.Mode == ModeCategory {
+		if pq.Mode == ModeTag {
 			if _, err := fs.Stat(ctx, hit.Path); err != nil {
 				continue
 			}
@@ -358,16 +358,13 @@ func matchEntry(ent *memEntry, pq ParsedQuery) (Hit, bool) {
 	if pq.Mode == ModeDirsOnly && !ent.isDir {
 		return Hit{}, false
 	}
-	if pq.Mode == ModeCategory && pq.Category != "" {
-		exact := func(s string) bool { return strings.EqualFold(strings.TrimSpace(s), pq.Category) }
+	if pq.Mode == ModeTag && pq.Tag != "" {
+		exact := func(s string) bool { return strings.EqualFold(strings.TrimSpace(s), pq.Tag) }
 		switch {
 		case slices.ContainsFunc(ent.nativeTags, func(t provider.NativeTag) bool { return exact(t.Name) }):
 			score += nativeTagExactBoost
-		case !pq.CategoryExact && strings.Contains(ent.nativeLower, pq.Category):
+		case !pq.TagExact && strings.Contains(ent.nativeLower, pq.Tag):
 			score += nativeTagPartialBoost
-		case exact(ent.categoryID) || slices.ContainsFunc(ent.tags, exact):
-			score += aiTagExactBoost
-		case !pq.CategoryExact && (strings.Contains(ent.categoryID, pq.Category) || strings.Contains(ent.tagsLower, pq.Category)):
 		default:
 			return Hit{}, false
 		}

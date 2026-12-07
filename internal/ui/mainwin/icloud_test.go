@@ -108,7 +108,6 @@ func newICloudTestFixtureWithEnabled(t *testing.T, createICloud bool, lang strin
 	cfg.Language = lang
 	cfg.ICloudEnabled = enabled
 	cfg.IndexRoots = []string{home}
-	cfg.AI.Enabled = false
 	cfg.FavoritesInitialized = true
 	cfg.Favorites = []config.FavoriteConfig{{
 		Path:  home,
@@ -417,7 +416,7 @@ func TestICloudSettingsToggleAndDisableCleanup(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := fx.eng.Store.UpsertContentFTS(ctx, string(provider.LocalHostID), fx.localDoc, "hello.txt", "icloud secret body", ""); err != nil {
+	if err := fx.eng.Store.UpsertContentFTS(ctx, string(provider.LocalHostID), fx.localDoc, "hello.txt", "icloud secret body"); err != nil {
 		t.Fatal(err)
 	}
 	if err := fx.eng.Store.RecordVisit(ctx, string(provider.LocalHostID), fx.localDoc); err != nil {

@@ -62,9 +62,9 @@ func TestExtractTextDocxHTMLAndIncrementalFTS(t *testing.T) {
 	idx := New(st, []string{tmp}, nil, nil)
 	idx.ScanAll(context.Background())
 
-	stats1 := ScanContentRoots(context.Background(), st, []string{tmp}, 64*1024, true)
-	if stats1.Extracted != 3 || stats1.Enqueued != 3 {
-		t.Fatalf("expected 3 extracted and 3 enqueued on first scan, got %+v", stats1)
+	stats1 := ScanContentRoots(context.Background(), st, []string{tmp}, 64*1024)
+	if stats1.Extracted != 3 {
+		t.Fatalf("expected 3 extracted on first scan, got %+v", stats1)
 	}
 
 	// FTS5 query must immediately hit content inside .docx and .md
@@ -74,7 +74,7 @@ func TestExtractTextDocxHTMLAndIncrementalFTS(t *testing.T) {
 	}
 
 	// Second scan with no file changes must skip all 3 files incrementally!
-	stats2 := ScanContentRoots(context.Background(), st, []string{tmp}, 64*1024, true)
+	stats2 := ScanContentRoots(context.Background(), st, []string{tmp}, 64*1024)
 	if stats2.Skipped != 3 || stats2.Extracted != 0 {
 		t.Fatalf("expected 3 skipped on unchanged second scan, got %+v", stats2)
 	}

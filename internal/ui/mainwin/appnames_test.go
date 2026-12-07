@@ -399,8 +399,8 @@ func BenchmarkExtractNameFromLoctable40Locales(b *testing.B) {
 	for i := 0; i < 40; i++ {
 		loc := fmt.Sprintf("loc_%02d", i)
 		root[loc] = map[string]any{
-			"CFBundleDisplayName":   fmt.Sprintf("Localized App %d", i),
-			"CFBundleName":          fmt.Sprintf("App%d", i),
+			"CFBundleDisplayName":      fmt.Sprintf("Localized App %d", i),
+			"CFBundleName":             fmt.Sprintf("App%d", i),
 			"NSHumanReadableCopyright": "Copyright © 2026 Example Corp. All rights reserved.",
 		}
 	}

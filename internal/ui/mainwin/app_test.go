@@ -153,15 +153,6 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
-	// Open Organize Folder modal and verify proposals render cleanly
-	app.openOrganizeModal(app.curTab())
-	tt.Frame()
-	if !app.organizeOpen || app.organizePlan == nil {
-		t.Fatalf("expected Organize modal to open")
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-
 	// Open unified Settings modal via Cmd+,
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
@@ -376,13 +367,6 @@ func TestMultiSelectDragDropAndExternalImport(t *testing.T) {
 		t.Fatalf("expected Undo to restore b_notes.txt: %v", err)
 	}
 
-	// Drop onto an AI category locks that category for dragged files
-	app.handleDropToCategory(DragPayload{HostID: provider.LocalHostID, Paths: []string{f1, f2}}, "finance")
-	meta, ok, err := eng.Store.GetFileAIMeta(context.Background(), string(provider.LocalHostID), f1)
-	if err != nil || !ok || meta.CategoryID != "finance" || !meta.IsLocked {
-		t.Fatalf("expected locked finance category after drop, got meta=%+v ok=%v err=%v", meta, ok, err)
-	}
-
 	// External OS file drop imports file into current directory
 	app.handleExternalOSDrop(tab, []string{extFile})
 	tt.Frame()
@@ -412,8 +396,11 @@ func TestLanguageHotSwitchENAndZH(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	if !tt.HasText("Favorites") || !tt.HasText("AI Categories") {
+	if !tt.HasText("Favorites") {
 		t.Fatalf("expected English sidebar labels initially")
+	}
+	if tt.HasText("AI Categories") {
+		t.Fatalf("expected retired AI categories to be absent")
 	}
 
 	// Switch to Simplified Chinese at runtime
@@ -422,8 +409,11 @@ func TestLanguageHotSwitchENAndZH(t *testing.T) {
 	if app.Language() != i18n.LangZH {
 		t.Fatalf("expected active language %s, got %s", i18n.LangZH, app.Language())
 	}
-	if !tt.HasText("常用位置") || !tt.HasText("AI 智能分类") || !tt.HasText("代码项目") {
+	if !tt.HasText("常用位置") {
 		t.Fatalf("expected Chinese sidebar labels after SetLanguage(zh-CN)")
+	}
+	if tt.HasText("AI 智能分类") {
+		t.Fatalf("expected retired AI categories to remain absent in Chinese")
 	}
 
 	// Open Shortcuts modal and filter by Chinese keyword "拖拽"
@@ -454,7 +444,7 @@ type stubRemoteProvider struct {
 	kind    string
 	homeDir string
 	online  bool
-	ai      bool
+	indexed bool
 	entries []provider.Entry
 }
 
@@ -464,7 +454,7 @@ func (s *stubRemoteProvider) Kind() string            { return s.kind }
 func (s *stubRemoteProvider) HomeDir() string         { return s.homeDir }
 func (s *stubRemoteProvider) Online() bool            { return s.online }
 func (s *stubRemoteProvider) Capabilities() provider.Capabilities {
-	return provider.Capabilities{Readable: true, Writable: true, Indexed: s.ai, AISearch: s.ai}
+	return provider.Capabilities{Readable: true, Writable: true, Indexed: s.indexed}
 }
 func (s *stubRemoteProvider) ListDir(_ context.Context, _ string) ([]provider.Entry, error) {
 	return append([]provider.Entry(nil), s.entries...), nil
@@ -783,20 +773,6 @@ func TestRenderSnapshots(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
-	// 5. v0.2 Organize Folder Diff Modal
-	app.openOrganizeModal(app.curTab())
-	tt.Frame()
-	savePNG("organize-modal-dark.png")
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-
-	// 6. Unified Settings Modal (General / AI)
-	app.OpenSettingsModal(SettingsTabAI)
-	tt.Frame()
-	savePNG("ai-settings-dark.png")
-	app.CloseSettingsModal()
-	tt.Frame()
-
 	// 6b. v0.3 Add Remote Host Modal (Daemon / SSH)
 	app.openAddHostModal()
 	tt.Frame()
@@ -860,9 +836,6 @@ func TestRenderSnapshots(t *testing.T) {
 	tt.Frame()
 	savePNG("settings-appearance-zh-light.png")
 	app.SetThemeMode(config.ThemeDark)
-	app.settingsTab = SettingsTabAI
-	tt.Frame()
-	savePNG("ai-settings-zh-dark.png")
 	app.CloseSettingsModal()
 	app.shortcutsQuery = ""
 	app.shortcutsOpen = true
@@ -871,7 +844,7 @@ func TestRenderSnapshots(t *testing.T) {
 	app.shortcutsOpen = false
 }
 
-func TestSettingsModalGeneralAppearanceAndAI(t *testing.T) {
+func TestSettingsModalGeneralAndAppearance(t *testing.T) {
 	tmp := t.TempDir()
 	_ = os.WriteFile(filepath.Join(tmp, "note.txt"), []byte("hello"), 0o644)
 
@@ -929,8 +902,12 @@ func TestSettingsModalGeneralAppearanceAndAI(t *testing.T) {
 	if !app.settingsOpen || app.settingsTab != SettingsTabGeneral {
 		t.Fatalf("expected Settings modal open on General, got open=%v tab=%q", app.settingsOpen, app.settingsTab)
 	}
-	if !tt.HasText("General") || !tt.HasText("Appearance") || !tt.HasText("AI") || !tt.HasText("About") {
-		t.Fatalf("expected General, Appearance, AI, and About settings categories")
+	if !tt.HasText("General") || !tt.HasText("Appearance") || !tt.HasText("Devices") ||
+		!tt.HasText("Connect") || !tt.HasText("Shortcuts") || !tt.HasText("About") {
+		t.Fatalf("expected the six remaining settings categories")
+	}
+	if tt.HasText("AI") {
+		t.Fatalf("expected retired AI settings category to be absent")
 	}
 	if tt.HasText(formattedVersionShort()) {
 		t.Fatalf("expected version info to be moved out of General into About")
@@ -1012,22 +989,10 @@ func TestSettingsModalGeneralAppearanceAndAI(t *testing.T) {
 		t.Fatalf("expected theme mode back to system (dark), got mode=%q dark=%v", app.ThemeMode(), app.palette.Dark)
 	}
 
-	// Switch to AI category, edit model draft, close modal -> auto-saves to engine
-	if err := tt.Click("AI"); err != nil {
-		t.Fatalf("expected 'AI' category to be clickable: %v", err)
-	}
-	tt.Frame()
-	if app.settingsTab != SettingsTabAI || !tt.HasText("AI 自动分类") {
-		t.Fatalf("expected AI settings page to render")
-	}
-	app.aiCfgDraft.Model = "llama3.2:latest"
 	app.CloseSettingsModal()
 	tt.Frame()
 	if app.settingsOpen {
 		t.Fatalf("expected settings modal to be closed")
-	}
-	if got := eng.AI.Config().Model; got != "llama3.2:latest" {
-		t.Fatalf("expected AI draft to auto-save on modal close, got model=%q", got)
 	}
 }
 
@@ -1314,12 +1279,9 @@ func TestDeferredStartupAndFastDirCount(t *testing.T) {
 	}
 	defer eng.Close()
 
-	// Deferred startup must construct immediately with builtin categories and DirLoading=true
-	// without synchronously listing the initial directory.
+	// Deferred startup must construct immediately with DirLoading=true without
+	// synchronously listing the initial directory.
 	app := NewAppForHostDeferred(eng, provider.LocalHostID, tmp)
-	if len(app.cats) != len(store.BuiltinCategories()) {
-		t.Fatalf("expected %d builtin categories immediately, got %d", len(store.BuiltinCategories()), len(app.cats))
-	}
 	if !app.curTab().DirLoading {
 		t.Fatalf("expected initial tab DirLoading=true before deferred load")
 	}
@@ -1399,35 +1361,38 @@ func TestFormatCompactCountAndSidebarPill(t *testing.T) {
 	}
 	defer eng.Close()
 
+	eng.Registry.Register(newFakeNativeProvider(nil))
 	app := NewApp(eng, tmp)
 	defer app.Close()
-	app.catsLoading = false
-	app.cats = []store.Category{
-		{ID: "docs", Name: "Work Docs", Icon: "file-text", Count: 204883},
-		{ID: "finance", Name: "Finance", Icon: "receipt", Count: 259},
-		{ID: "code", Name: "Code Projects", Icon: "code", Count: 1_250_000},
-		{ID: "media", Name: "Media", Icon: "image", Count: 2_300_000_000},
+	app.nativeTags = []store.NativeTagSummary{
+		{Key: "docs", Name: "Work Docs", Count: 204883},
+		{Key: "finance", Name: "Finance", Count: 259},
+		{Key: "code", Name: "Code Projects", Count: 1_250_000},
+		{Key: "media", Name: "Media", Count: 2_300_000_000},
 	}
+	app.nativeTagsHost = provider.LocalHostID
+	app.nativeTagsLoaded = true
+	app.nativeTagsLoading = false
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
 	for _, want := range []string{"205K", "259", "1.3M", "2.3B"} {
 		if !tt.HasText(want) {
-			t.Fatalf("expected sidebar category count pill %q to be rendered", want)
+			t.Fatalf("expected sidebar tag count pill %q to be rendered", want)
 		}
 	}
 	if tt.HasText("204883") || tt.HasText("1250000") {
-		t.Fatalf("expected raw large category counts not to be rendered directly in sidebar")
+		t.Fatalf("expected raw large tag counts not to be rendered directly in sidebar")
 	}
 
-	// Clicking directly on the formatted count pill must still navigate to that category.
+	// Clicking directly on the formatted count pill must still navigate to that tag.
 	if err := tt.Click("205K"); err != nil {
 		t.Fatalf("expected count pill to be clickable: %v", err)
 	}
 	tt.Frame()
-	if app.curTab().CategoryID != "docs" {
-		t.Fatalf("expected clicking count pill to select category docs, got %q", app.curTab().CategoryID)
+	if app.curTab().CategoryID != nativeTagCategoryID("docs") {
+		t.Fatalf("expected clicking count pill to select the docs tag, got %q", app.curTab().CategoryID)
 	}
 }
 

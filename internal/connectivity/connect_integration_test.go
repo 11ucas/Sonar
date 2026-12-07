@@ -242,7 +242,6 @@ func newConnectTestEngine(t *testing.T, relayURL, root, identityDir string) *eng
 	t.Helper()
 	cfg := config.Default()
 	cfg.IndexRoots = []string{root}
-	cfg.AI.Enabled = false
 	cfg.Connect.Enabled = true
 	cfg.Connect.RelayURL = relayURL
 	eng, err := engine.New(cfg, engine.Options{

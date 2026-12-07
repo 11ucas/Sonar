@@ -411,7 +411,6 @@ func (a *App) evictOpenICloudTabsAndPreviews() {
 		}
 	}
 	a.syncActiveDirWatches()
-	a.refreshCategoriesAsync()
 	a.refreshNativeTagsFromIndex()
 	a.syncPreview()
 }
@@ -705,7 +704,7 @@ func (a *App) viewEntryCloudStatus(c *ui.Context, t *Tab, ent provider.Entry, pe
 		return
 	}
 
-	btn := ui.Box(c.Key("cloud-dl-btn:"+ent.Path)).Padding(3).Radius(5).
+	btn := ui.Box(c.Key("cloud-dl-btn:" + ent.Path)).Padding(3).Radius(5).
 		Cursor(ui.CursorPointer).Tooltip(a.t("icloud.download_tip"))
 	col := p.TextMuted
 	if btn.Hovered() {
@@ -808,7 +807,7 @@ func (a *App) viewICloudPlaceholderPreview(c *ui.Context, dirTab *Tab, pt *Previ
 					btnBg = p.BgActive
 					btnFg = p.TextMuted
 				}
-				dlBtn := ui.Row(c.Key("icloud-preview-download:"+ent.Path)).FillWidth().Height(34).PaddingX(14).Gap(7).
+				dlBtn := ui.Row(c.Key("icloud-preview-download:" + ent.Path)).FillWidth().Height(34).PaddingX(14).Gap(7).
 					AlignItems(ui.Center).Justify(ui.Center).Radius(8).
 					Background(btnBg).Cursor(ui.CursorPointer)
 				if !downloading && dlBtn.Hovered() {

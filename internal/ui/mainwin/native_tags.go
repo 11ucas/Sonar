@@ -46,10 +46,7 @@ func (a *App) categoryTotalCountForTab(t *Tab) int {
 	if t != nil && t.nativeTagView() {
 		return a.nativeTagCount(t.NativeTagKey)
 	}
-	if t == nil {
-		return 0
-	}
-	return a.categoryTotalCount(t.CategoryID)
+	return 0
 }
 
 // ensureNativeTagsLoaded refreshes the host-scoped sidebar cache only when the
@@ -731,20 +728,13 @@ func (a *App) viewNativeTagPicker(c *ui.Context) {
 	})
 }
 
-// entryNativeTagDisplay implements Finder's native-first rule: on tag-capable
-// hosts only native tags are shown; unsupported hosts retain the AI tag fallback.
+// entryNativeTagDisplay returns the primary Finder tag for tag-capable hosts.
 func (a *App) entryNativeTagDisplay(ent provider.Entry) (string, int, uint8, bool) {
-	if a.eng.NativeTagsSupported(ent.HostID) {
-		if len(ent.NativeTags) == 0 {
-			return "", 0, 0, false
-		}
-		first := ent.NativeTags[0]
-		return first.Name, len(ent.NativeTags) - 1, first.Color, true
+	if !a.eng.NativeTagsSupported(ent.HostID) || len(ent.NativeTags) == 0 {
+		return "", 0, 0, false
 	}
-	if tag := entryTag(ent); tag != "" {
-		return tag, 0, 0, false
-	}
-	return "", 0, 0, false
+	first := ent.NativeTags[0]
+	return first.Name, len(ent.NativeTags) - 1, first.Color, true
 }
 
 func (a *App) crossHostTransferNote(srcHost, dstHost provider.HostID, note string) string {

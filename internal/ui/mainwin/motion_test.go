@@ -165,28 +165,6 @@ func TestSwitchAndSegmentedControlAnimations(t *testing.T) {
 		t.Fatalf("expected Switch animation to settle")
 	}
 
-	// Switch to AI tab (verifies tab transition + AI auto-cat Switch).
-	if err := tt.Click("AI"); err != nil {
-		t.Fatalf("click AI tab: %v", err)
-	}
-	tt.Frame()
-	if !tt.FramePending() {
-		t.Fatalf("expected Settings tab switch to animate nav indicator and content")
-	}
-	tt.Advance(300 * time.Millisecond)
-
-	aiInfo, ok := tt.AccessByRole(ui.RoleSwitch, app.t("settings.ai_auto_cat"))
-	if !ok {
-		t.Fatalf("expected RoleSwitch for AI Auto-categorization")
-	}
-	aiBefore := app.aiCfgDraft.Enabled
-	tt.ClickAt(aiInfo.Bounds.X+aiInfo.Bounds.W/2, aiInfo.Bounds.Y+aiInfo.Bounds.H/2)
-	tt.Frame()
-	if app.aiCfgDraft.Enabled == aiBefore {
-		t.Fatalf("expected clicking AI Auto-categorization switch to toggle draft state")
-	}
-	tt.Advance(250 * time.Millisecond)
-
 	// Switch to Appearance tab and verify segmented control sliding indicator.
 	if err := tt.Click("Appearance"); err != nil {
 		t.Fatalf("click Appearance tab: %v", err)

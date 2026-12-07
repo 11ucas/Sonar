@@ -13,10 +13,9 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 )
 
-func TestCategoryPaginationSortFilterAndTriggers(t *testing.T) {
+func TestNativeTagPaginationSortFilterAndUpdates(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "index.db")
-	st, err := Open(dbPath)
+	st, err := Open(filepath.Join(t.TempDir(), "index.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,28 +29,24 @@ func TestCategoryPaginationSortFilterAndTriggers(t *testing.T) {
 			name = "special_100%_match.go"
 		}
 		recs = append(recs, FileRecord{
-			HostID:     "local",
-			Path:       fmt.Sprintf("/repo/%s", name),
-			ParentPath: "/repo",
-			Name:       name,
-			Ext:        ".go",
-			IsDir:      false,
-			Size:       int64((i + 1) * 10),
-			ModTimeNs:  int64(1700000000000000000 + int64(i)*1000),
-			IndexedAt:  now,
+			HostID:          "local",
+			Path:            fmt.Sprintf("/repo/%s", name),
+			ParentPath:      "/repo",
+			Name:            name,
+			Ext:             ".go",
+			Size:            int64((i + 1) * 10),
+			ModTimeNs:       int64(1700000000000000000 + int64(i)*1000),
+			IndexedAt:       now,
+			NativeTagsKnown: true,
+			NativeTags:      []provider.NativeTag{{Name: "Focus", Color: 4}},
 		})
 	}
 	if err := st.UpsertFiles(ctx, recs); err != nil {
 		t.Fatal(err)
 	}
 
-	// Verify page 1 (name ASC, limit 100)
-	p1, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
-		CategoryID: "code",
-		SortBy:     CategorySortName,
-		SortDesc:   false,
-		Offset:     0,
-		Limit:      100,
+	p1, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+		HostID: "local", TagKey: "focus", SortBy: NativeTagSortName, Limit: 100,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -62,17 +57,12 @@ func TestCategoryPaginationSortFilterAndTriggers(t *testing.T) {
 	if p1.Records[0].Name != "file_000.go" || p1.Records[99].Name != "file_099.go" {
 		t.Fatalf("unexpected page 1 bounds: first=%s last=%s", p1.Records[0].Name, p1.Records[99].Name)
 	}
-	if len(p1.Records[0].Tags) != 1 || p1.Records[0].Tags[0] != "code" {
-		t.Fatalf("expected #code tag, got %+v", p1.Records[0].Tags)
+	if got := p1.Records[0].NativeTags; !p1.Records[0].NativeTagsKnown || len(got) != 1 || got[0].Name != "Focus" {
+		t.Fatalf("expected Finder tag Focus, got known=%v tags=%+v", p1.Records[0].NativeTagsKnown, got)
 	}
 
-	// Verify page 3 (last partial page)
-	p3, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
-		CategoryID: "code",
-		SortBy:     CategorySortName,
-		SortDesc:   false,
-		Offset:     200,
-		Limit:      100,
+	p3, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+		HostID: "local", TagKey: "focus", SortBy: NativeTagSortName, Offset: 200, Limit: 100,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -81,13 +71,8 @@ func TestCategoryPaginationSortFilterAndTriggers(t *testing.T) {
 		t.Fatalf("page 3: got len=%d hasMore=%v, want 30, false", len(p3.Records), p3.HasMore)
 	}
 
-	// Verify global Size DESC sorting
-	bySize, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
-		CategoryID: "code",
-		SortBy:     CategorySortSize,
-		SortDesc:   true,
-		Offset:     0,
-		Limit:      5,
+	bySize, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+		HostID: "local", TagKey: "focus", SortBy: NativeTagSortSize, SortDesc: true, Limit: 5,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -96,13 +81,8 @@ func TestCategoryPaginationSortFilterAndTriggers(t *testing.T) {
 		t.Fatalf("expected largest file_229.go first, got %+v", bySize.Records[0])
 	}
 
-	// Verify global Modified DESC sorting
-	byMod, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
-		CategoryID: "code",
-		SortBy:     CategorySortModified,
-		SortDesc:   true,
-		Offset:     0,
-		Limit:      5,
+	byMod, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+		HostID: "local", TagKey: "focus", SortBy: NativeTagSortModified, SortDesc: true, Limit: 5,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -111,13 +91,8 @@ func TestCategoryPaginationSortFilterAndTriggers(t *testing.T) {
 		t.Fatalf("expected newest file_229.go first, got %+v", byMod.Records[0])
 	}
 
-	// Verify filter with escaped LIKE special character (%)
-	filtered, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
-		CategoryID: "code",
-		Filter:     "100%",
-		SortBy:     CategorySortName,
-		Offset:     0,
-		Limit:      50,
+	filtered, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+		HostID: "local", TagKey: "focus", Filter: "100%", SortBy: NativeTagSortName, Limit: 50,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -126,30 +101,37 @@ func TestCategoryPaginationSortFilterAndTriggers(t *testing.T) {
 		t.Fatalf("expected exact 100%% match, got %+v", filtered)
 	}
 
-	// Verify manual category reassignment trigger updates files.category_id immediately
-	if err := st.SetManualCategory(ctx, "local", "/repo/file_000.go", "work_docs"); err != nil {
-		t.Fatal(err)
+	if ok, err := st.ReplaceNativeTagsByPath(ctx, "local", "/repo/file_000.go", []provider.NativeTag{{Name: "Work Docs", Color: 1}}); err != nil || !ok {
+		t.Fatalf("replace native tags: ok=%v err=%v", ok, err)
 	}
-	docs, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
-		CategoryID: "work_docs",
-		SortBy:     CategorySortName,
-		Limit:      10,
+	moved, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+		HostID: "local", TagKey: "work docs", SortBy: NativeTagSortName, Limit: 10,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(docs.Records) != 1 || docs.Records[0].Name != "file_000.go" {
-		t.Fatalf("expected file_000.go moved to work_docs via trigger, got %+v", docs.Records)
+	if len(moved.Records) != 1 || moved.Records[0].Name != "file_000.go" {
+		t.Fatalf("expected file_000.go in Work Docs, got %+v", moved.Records)
+	}
+	oldTag, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+		HostID: "local", TagKey: "focus", SortBy: NativeTagSortName, Limit: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range oldTag.Records {
+		if record.Name == "file_000.go" {
+			t.Fatalf("file_000.go remained in Focus: %+v", record)
+		}
 	}
 
-	// Verify query planner uses our partial composite index (no full-table scan or temp B-tree)
 	rows, err := st.readDB.QueryContext(ctx, `
 		EXPLAIN QUERY PLAN
 		SELECT f.id FROM files f
-		WHERE f.category_id != '' AND f.category_id = ?
-		ORDER BY f.name COLLATE NOCASE ASC, f.id ASC
-		LIMIT 100 OFFSET 0
-	`, "code")
+		INNER JOIN file_native_tags nt ON nt.file_id = f.id
+		WHERE f.host_id = ? AND nt.tag_key = ?
+		LIMIT 100
+	`, "local", "focus")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,20 +144,15 @@ func TestCategoryPaginationSortFilterAndTriggers(t *testing.T) {
 			planLines = append(planLines, detail)
 		}
 	}
-	planText := strings.Join(planLines, " | ")
-	if !strings.Contains(planText, "idx_files_cat_name") {
-		t.Fatalf("expected query plan to use idx_files_cat_name, got: %s", planText)
-	}
-	if strings.Contains(planText, "USE TEMP B-TREE") {
-		t.Fatalf("expected query plan without temp B-tree sort, got: %s", planText)
+	if plan := strings.Join(planLines, " | "); !strings.Contains(plan, "idx_file_native_tags_key") {
+		t.Fatalf("expected query plan to use idx_file_native_tags_key, got: %s", plan)
 	}
 }
 
-func TestLegacyMigrationBackfillsFilesCategoryID(t *testing.T) {
+func TestMigrationV5RetiresAIDataAndPreservesNativeTags(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "legacy.db")
 
-	// Simulate an older DB created before files.category_id existed.
 	rawDB, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -191,13 +168,14 @@ func TestLegacyMigrationBackfillsFilesCategoryID(t *testing.T) {
 			is_dir INTEGER NOT NULL DEFAULT 0,
 			size INTEGER NOT NULL DEFAULT 0,
 			mtime_ns INTEGER NOT NULL DEFAULT 0,
+			ctime_ns INTEGER NOT NULL DEFAULT 0,
 			mime_type TEXT NOT NULL DEFAULT '',
 			content_hash TEXT NOT NULL DEFAULT '',
 			indexed_at INTEGER NOT NULL,
+			category_id TEXT NOT NULL DEFAULT '',
 			UNIQUE(host_id, path)
 		);`,
 		`CREATE TABLE categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '', is_builtin INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0);`,
-		`INSERT INTO categories VALUES ('code', 'Code Projects', 'code', 1, 30);`,
 		`CREATE TABLE file_ai_meta (
 			file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
 			category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
@@ -207,40 +185,231 @@ func TestLegacyMigrationBackfillsFilesCategoryID(t *testing.T) {
 			is_locked INTEGER NOT NULL DEFAULT 0,
 			classified_at INTEGER NOT NULL
 		);`,
-		`INSERT INTO files(id, host_id, path, parent_path, name, ext, is_dir, size, mtime_ns, indexed_at) VALUES (1, 'local', '/legacy/main.go', '/legacy', 'main.go', '.go', 0, 512, 1000, 1);`,
-		`INSERT INTO file_ai_meta(file_id, category_id, source, classified_at) VALUES (1, 'code', 'rule', 1);`,
+		`CREATE TABLE file_tags (file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE, tag TEXT NOT NULL, PRIMARY KEY (file_id, tag));`,
+		`CREATE TABLE file_native_tags (
+			file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+			tag_name TEXT NOT NULL,
+			tag_key TEXT NOT NULL,
+			color INTEGER NOT NULL DEFAULT 0,
+			ordinal INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (file_id, tag_key)
+		);`,
+		`CREATE TABLE ai_jobs (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+			status TEXT NOT NULL DEFAULT 'pending',
+			attempts INTEGER NOT NULL DEFAULT 0,
+			last_error TEXT NOT NULL DEFAULT '',
+			updated_at INTEGER NOT NULL,
+			UNIQUE(file_id)
+		);`,
+		`CREATE VIRTUAL TABLE content_fts USING fts5(
+			host_id UNINDEXED, path UNINDEXED, title, body, tags, tokenize = 'unicode61'
+		);`,
+		`INSERT INTO files(id, host_id, path, parent_path, name, ext, size, mtime_ns, ctime_ns, indexed_at, category_id) VALUES
+			(1, 'local', '/legacy/main.go', '/legacy', 'main.go', '.go', 512, 1000, 1000, 1, 'code'),
+			(2, 'local', '/legacy/report.md', '/legacy', 'report.md', '.md', 256, 2000, 2000, 1, 'work_docs');`,
+		`INSERT INTO categories VALUES ('code', 'Code Projects', 'code', 1, 30), ('work_docs', 'Work Docs', 'doc', 1, 20);`,
+		`INSERT INTO file_ai_meta(file_id, category_id, summary, source, confidence, is_locked, classified_at) VALUES
+			(1, 'code', 'AI generated summary', 'ai', 0.9, 1, 1),
+			(2, 'work_docs', 'Another summary', 'rule', 1.0, 0, 1);`,
+		`INSERT INTO file_tags(file_id, tag) VALUES (1, 'ai-tag'), (2, 'report');`,
+		`INSERT INTO file_native_tags(file_id, tag_name, tag_key, color, ordinal) VALUES
+			(1, 'Focus', 'focus', 4, 0),
+			(2, 'Archive', 'archive', 2, 0);`,
+		`INSERT INTO ai_jobs(file_id, status, attempts, last_error, updated_at) VALUES (1, 'pending', 0, '', 1);`,
+		`INSERT INTO content_fts(host_id, path, title, body, tags) VALUES
+			('local', '/legacy/main.go', 'main.go', 'AI generated summary', 'ai-tag');`,
+		`PRAGMA user_version = 4;`,
 	} {
 		if _, err := rawDB.Exec(q); err != nil {
 			rawDB.Close()
 			t.Fatalf("seed legacy db failed on %q: %v", q, err)
 		}
 	}
-	rawDB.Close()
+	if err := rawDB.Close(); err != nil {
+		t.Fatal(err)
+	}
 
-	// Opening with Store must migrate, backfill files.category_id, and serve paginated queries.
 	st, err := Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
 
-	page, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
-		CategoryID: "code",
-		SortBy:     CategorySortName,
-		Limit:      10,
+	for _, table := range []string{"file_ai_meta", "file_tags", "ai_jobs", "categories"} {
+		var count int
+		if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&count); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if count != 0 {
+			t.Fatalf("expected %s to be empty after v5 migration, got %d rows", table, count)
+		}
+	}
+	var categorized int
+	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM files WHERE category_id != ''`).Scan(&categorized); err != nil {
+		t.Fatal(err)
+	}
+	if categorized != 0 {
+		t.Fatalf("expected every files.category_id to be cleared, got %d rows", categorized)
+	}
+	var ftsCount int
+	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM content_fts`).Scan(&ftsCount); err != nil {
+		t.Fatal(err)
+	}
+	if ftsCount != 0 {
+		t.Fatalf("expected legacy content_fts to be empty, got %d rows", ftsCount)
+	}
+	var version int
+	if err := st.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != currentSchemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, currentSchemaVersion)
+	}
+
+	tags, err := st.ListNativeTagsForHost(ctx, "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tags) != 2 || tags[0].Key != "archive" || tags[1].Key != "focus" {
+		t.Fatalf("unexpected native tags after migration: %+v", tags)
+	}
+	page, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+		HostID: "local", TagKey: "focus", SortBy: NativeTagSortName, Limit: 10,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(page.Records) != 1 || page.Records[0].Path != "/legacy/main.go" {
-		t.Fatalf("expected backfilled legacy record, got %+v", page.Records)
+		t.Fatalf("expected Finder-tagged legacy record, got %+v", page.Records)
+	}
+	if got := page.Records[0].NativeTags; !page.Records[0].NativeTagsKnown || len(got) != 1 || got[0].Name != "Focus" {
+		t.Fatalf("expected native tags on migrated record, got known=%v tags=%+v", page.Records[0].NativeTagsKnown, got)
+	}
+
+	for _, object := range []struct {
+		kind string
+		name string
+	}{
+		{"table", "file_ai_meta"},
+		{"table", "file_tags"},
+		{"table", "ai_jobs"},
+		{"table", "categories"},
+		{"index", "idx_files_cat_name"},
+		{"index", "idx_file_native_tags_key"},
+		{"trigger", "trg_file_ai_meta_insert"},
+		{"trigger", "trg_file_ai_meta_update"},
+		{"trigger", "trg_file_ai_meta_delete"},
+	} {
+		var count int
+		if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = ? AND name = ?`, object.kind, object.name).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Fatalf("expected compatibility %s %q to remain", object.kind, object.name)
+		}
+	}
+	for _, column := range []struct {
+		table string
+		name  string
+	}{
+		{"files", "category_id"},
+		{"content_fts", "tags"},
+	} {
+		has, err := st.hasColumn(column.table, column.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !has {
+			t.Fatalf("expected compatibility column %s.%s to remain", column.table, column.name)
+		}
+	}
+}
+
+func TestSearchKnownFilesUsesOnlyFinderNativeTags(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "known.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	now := time.Now().Unix()
+	if err := st.UpsertFiles(ctx, []FileRecord{
+		{HostID: "local", Path: "/docs/Budget.md", ParentPath: "/docs", Name: "Budget.md", Ext: ".md", IndexedAt: now,
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "Finance", Color: 4}}},
+		{HostID: "local", Path: "/docs/Notes.md", ParentPath: "/docs", Name: "Notes.md", Ext: ".md", IndexedAt: now,
+			NativeTagsKnown: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	notes, ok, err := st.GetFileByPath(ctx, "local", "/docs/Notes.md")
+	if err != nil || !ok {
+		t.Fatalf("load notes: ok=%v err=%v", ok, err)
+	}
+	// Legacy AI tags remain in the compatibility table but must never be searched.
+	if _, err := st.db.ExecContext(ctx, `INSERT INTO file_tags(file_id, tag) VALUES(?, 'legacy-ai')`, notes.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	hits, err := st.SearchKnownFiles(ctx, "local", "fin", false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].Path != "/docs/Budget.md" {
+		t.Fatalf("partial native tag search = %+v", hits)
+	}
+	hits, err = st.SearchKnownFiles(ctx, "local", "finance", true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].Path != "/docs/Budget.md" {
+		t.Fatalf("exact native tag search = %+v", hits)
+	}
+	hits, err = st.SearchKnownFiles(ctx, "local", "legacy-ai", false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 0 {
+		t.Fatalf("legacy AI tag leaked into search: %+v", hits)
+	}
+}
+
+func TestSearchContentIgnoresLegacyTagsColumn(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "content.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	const (
+		hostID = "local"
+		path   = "/docs/report.md"
+	)
+	if err := st.UpsertContentFTS(ctx, hostID, path, "Quarterly report", "body_token"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.ExecContext(ctx, `UPDATE content_fts SET tags = 'legacy_ai_tag' WHERE host_id = ? AND path = ?`, hostID, path); err != nil {
+		t.Fatal(err)
+	}
+
+	if hits, err := st.SearchContent(ctx, "legacy_ai_tag", 10); err != nil || len(hits) != 0 {
+		t.Fatalf("legacy tags column leaked into content search: hits=%+v err=%v", hits, err)
+	}
+	hits, err := st.SearchContent(ctx, "body_token", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].Path != path {
+		t.Fatalf("body search = %+v", hits)
 	}
 }
 
 func TestWALConcurrentReadsDuringWrites(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "wal.db")
-	st, err := Open(dbPath)
+	st, err := Open(filepath.Join(t.TempDir(), "wal.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +423,6 @@ func TestWALConcurrentReadsDuringWrites(t *testing.T) {
 	var wg sync.WaitGroup
 	errCh := make(chan error, 8)
 
-	// Writer goroutine performing batched upserts
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -263,14 +431,9 @@ func TestWALConcurrentReadsDuringWrites(t *testing.T) {
 			for i := 0; i < 50; i++ {
 				n := b*50 + i
 				batch = append(batch, FileRecord{
-					HostID:     "local",
-					Path:       fmt.Sprintf("/wal/f_%04d.go", n),
-					ParentPath: "/wal",
-					Name:       fmt.Sprintf("f_%04d.go", n),
-					Ext:        ".go",
-					Size:       int64(n),
-					ModTimeNs:  int64(n),
-					IndexedAt:  now,
+					HostID: "local", Path: fmt.Sprintf("/wal/f_%04d.go", n), ParentPath: "/wal",
+					Name: fmt.Sprintf("f_%04d.go", n), Ext: ".go", Size: int64(n), ModTimeNs: int64(n), IndexedAt: now,
+					NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "Focus", Color: 4}},
 				})
 			}
 			if err := st.UpsertFiles(ctx, batch); err != nil {
@@ -280,20 +443,18 @@ func TestWALConcurrentReadsDuringWrites(t *testing.T) {
 		}
 	}()
 
-	// Concurrent reader goroutines querying categories & pages simultaneously
 	for r := 0; r < 3; r++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for i := 0; i < 20; i++ {
-				if _, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
-					CategoryID: "code",
-					Limit:      25,
+				if _, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+					HostID: "local", TagKey: "focus", Limit: 25,
 				}); err != nil {
 					errCh <- err
 					return
 				}
-				if _, err := st.ListCategories(ctx); err != nil {
+				if _, err := st.ListNativeTagsForHost(ctx, "local"); err != nil {
 					errCh <- err
 					return
 				}
@@ -328,19 +489,18 @@ func TestOpenSetsSchemaVersionAndReopensWithoutWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Reopening an already-migrated DB should hit the user_version fast path.
 	st2, err := Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st2.Close()
 
-	cats, err := st2.ListCategories(context.Background())
+	tags, err := st2.ListNativeTagsForHost(context.Background(), "local")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cats) != len(BuiltinCategories()) {
-		t.Fatalf("expected %d builtin categories, got %d", len(BuiltinCategories()), len(cats))
+	if len(tags) != 0 {
+		t.Fatalf("expected no inherited Finder tags, got %+v", tags)
 	}
 }
 
@@ -386,7 +546,7 @@ func TestNativeTagIndexCountsColorsAndPaging(t *testing.T) {
 	}
 
 	page1, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
-		HostID: "mac", TagKey: "focus", SortBy: CategorySortName, Limit: 2,
+		HostID: "mac", TagKey: "focus", SortBy: NativeTagSortName, Limit: 2,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -397,11 +557,8 @@ func TestNativeTagIndexCountsColorsAndPaging(t *testing.T) {
 	if !page1.Records[0].NativeTagsKnown || len(page1.Records[0].NativeTags) != 1 {
 		t.Fatalf("expected native tags on page record: %+v", page1.Records[0])
 	}
-	if len(page1.Records[0].Tags) != 1 || page1.Records[0].Tags[0] != "code" {
-		t.Fatalf("expected AI/rule tags to stay separate, got %+v", page1.Records[0].Tags)
-	}
 	page2, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
-		HostID: "mac", TagKey: "focus", SortBy: CategorySortName, Offset: 2, Limit: 2,
+		HostID: "mac", TagKey: "focus", SortBy: NativeTagSortName, Offset: 2, Limit: 2,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -475,7 +632,9 @@ func TestLegacyV3MigrationMarksNativeTagBackfill(t *testing.T) {
 			t.Fatalf("seed v3 db failed on %q: %v", q, err)
 		}
 	}
-	raw.Close()
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	st, err := Open(dbPath)
 	if err != nil {
@@ -502,111 +661,7 @@ func TestLegacyV3MigrationMarksNativeTagBackfill(t *testing.T) {
 	}
 }
 
-func TestRuleClassifyExcludesHiddenWorktreeAndCachePaths(t *testing.T) {
-	ctx := context.Background()
-	st, err := Open(filepath.Join(t.TempDir(), "noise.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-
-	now := time.Now().Unix()
-	recs := []FileRecord{
-		{HostID: "local", Path: "/Users/alice/projects/gymhub/docs/0002-runtime-soft-quota.md", ParentPath: "/Users/alice/projects/gymhub/docs", Name: "0002-runtime-soft-quota.md", Ext: ".md", Size: 2800, ModTimeNs: 100, IndexedAt: now},
-		{HostID: "local", Path: "/Users/alice/.codex/worktrees/wt1/gymhub/docs/0002-runtime-soft-quota.md", ParentPath: "/Users/alice/.codex/worktrees/wt1/gymhub/docs", Name: "0002-runtime-soft-quota.md", Ext: ".md", Size: 2800, ModTimeNs: 200, IndexedAt: now},
-		{HostID: "local", Path: "/Users/alice/worktrees/wt2/gymhub/docs/0002-runtime-soft-quota.md", ParentPath: "/Users/alice/worktrees/wt2/gymhub/docs", Name: "0002-runtime-soft-quota.md", Ext: ".md", Size: 2800, ModTimeNs: 300, IndexedAt: now},
-		{HostID: "local", Path: "/Users/alice/projects/app/vendor/pkg/README.md", ParentPath: "/Users/alice/projects/app/vendor/pkg", Name: "README.md", Ext: ".md", Size: 100, ModTimeNs: 400, IndexedAt: now},
-		{HostID: "local", Path: "/Users/alice/go/pkg/mod/foo@v1/README.md", ParentPath: "/Users/alice/go/pkg/mod/foo@v1", Name: "README.md", Ext: ".md", Size: 100, ModTimeNs: 500, IndexedAt: now},
-		{HostID: "local", Path: "/Users/alice/docs/.hidden-note.md", ParentPath: "/Users/alice/docs", Name: ".hidden-note.md", Ext: ".md", Size: 100, ModTimeNs: 600, IndexedAt: now},
-	}
-	if err := st.UpsertFiles(ctx, recs); err != nil {
-		t.Fatal(err)
-	}
-
-	page, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
-		HostID:     "local",
-		CategoryID: "work_docs",
-		Limit:      20,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(page.Records) != 1 || page.Records[0].Path != recs[0].Path {
-		t.Fatalf("expected only primary repo doc in work_docs, got %+v", page.Records)
-	}
-
-	// Manual user lock on a hidden path must still be honored.
-	if err := st.SetManualCategory(ctx, "local", recs[5].Path, "work_docs"); err != nil {
-		t.Fatal(err)
-	}
-	page2, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
-		HostID:     "local",
-		CategoryID: "work_docs",
-		Limit:      20,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(page2.Records) != 2 {
-		t.Fatalf("expected locked hidden doc to appear after manual assignment, got %d", len(page2.Records))
-	}
-}
-
-func TestMigrationV3PrunesNoisyRuleCategoriesAndPreservesLocked(t *testing.T) {
-	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "v2.db")
-
-	// Open fresh DB then downgrade user_version to 2 and inject noisy rule rows directly.
-	st, err := Open(dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range []string{
-		`INSERT INTO files(id, host_id, path, parent_path, name, ext, is_dir, size, mtime_ns, indexed_at, category_id) VALUES
-			(1, 'local', '/Users/alice/projects/gymhub/docs/adr.md', '/Users/alice/projects/gymhub/docs', 'adr.md', '.md', 0, 100, 10, 1, 'work_docs'),
-			(2, 'local', '/Users/alice/.codex/worktrees/a/docs/adr.md', '/Users/alice/.codex/worktrees/a/docs', 'adr.md', '.md', 0, 100, 20, 1, 'work_docs'),
-			(3, 'local', '/Users/alice/worktrees/b/docs/adr.md', '/Users/alice/worktrees/b/docs', 'adr.md', '.md', 0, 100, 30, 1, 'work_docs'),
-			(4, 'local', '/Users/alice/.codex/pinned.md', '/Users/alice/.codex', 'pinned.md', '.md', 0, 100, 40, 1, 'work_docs');`,
-		`INSERT INTO file_ai_meta(file_id, category_id, source, is_locked, classified_at) VALUES
-			(1, 'work_docs', 'rule', 0, 1),
-			(2, 'work_docs', 'rule', 0, 1),
-			(3, 'work_docs', 'rule', 0, 1),
-			(4, 'work_docs', 'manual', 1, 1);`,
-		`PRAGMA user_version = 2;`,
-	} {
-		if _, err := st.db.Exec(q); err != nil {
-			st.Close()
-			t.Fatalf("seed v2 db failed: %v", err)
-		}
-	}
-	if err := st.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	st2, err := Open(dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st2.Close()
-
-	page, err := st2.FilesByCategoryPage(ctx, CategoryPageOptions{
-		HostID:     "local",
-		CategoryID: "work_docs",
-		SortBy:     CategorySortName,
-		Limit:      20,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(page.Records) != 2 {
-		t.Fatalf("expected 2 records (normal + manual locked) after v3 migration, got %d: %+v", len(page.Records), page.Records)
-	}
-	if page.Records[0].Path != "/Users/alice/projects/gymhub/docs/adr.md" || page.Records[1].Path != "/Users/alice/.codex/pinned.md" {
-		t.Fatalf("unexpected remaining records after v3 migration: %+v", page.Records)
-	}
-}
-
-func TestCategoryHostScopingAndParentPathFilter(t *testing.T) {
+func TestNativeTagHostScopingAndParentPathFilter(t *testing.T) {
 	ctx := context.Background()
 	st, err := Open(filepath.Join(t.TempDir(), "hosts.db"))
 	if err != nil {
@@ -616,79 +671,42 @@ func TestCategoryHostScopingAndParentPathFilter(t *testing.T) {
 
 	now := time.Now().Unix()
 	if err := st.UpsertFiles(ctx, []FileRecord{
-		{HostID: "local", Path: "/work/alpha/adr.md", ParentPath: "/work/alpha", Name: "adr.md", Ext: ".md", Size: 100, ModTimeNs: 100, IndexedAt: now},
-		{HostID: "local", Path: "/work/beta/adr.md", ParentPath: "/work/beta", Name: "adr.md", Ext: ".md", Size: 100, ModTimeNs: 200, IndexedAt: now},
-		{HostID: "remote-1", Path: "/srv/alpha/adr.md", ParentPath: "/srv/alpha", Name: "adr.md", Ext: ".md", Size: 100, ModTimeNs: 300, IndexedAt: now},
+		{HostID: "local", Path: "/work/alpha/adr.md", ParentPath: "/work/alpha", Name: "adr.md", Ext: ".md", Size: 100, ModTimeNs: 100, IndexedAt: now,
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "Work Docs", Color: 4}}},
+		{HostID: "local", Path: "/work/beta/adr.md", ParentPath: "/work/beta", Name: "adr.md", Ext: ".md", Size: 100, ModTimeNs: 200, IndexedAt: now,
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "Work Docs", Color: 4}}},
+		{HostID: "remote-1", Path: "/srv/alpha/adr.md", ParentPath: "/srv/alpha", Name: "adr.md", Ext: ".md", Size: 100, ModTimeNs: 300, IndexedAt: now,
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "Work Docs", Color: 4}}},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	localCats, err := st.ListCategoriesForHost(ctx, "local")
+	localTags, err := st.ListNativeTagsForHost(ctx, "local")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var localDocs int
-	for _, c := range localCats {
-		if c.ID == "work_docs" {
-			localDocs = c.Count
-		}
-	}
-	if localDocs != 2 {
-		t.Fatalf("expected 2 local work_docs, got %d", localDocs)
+	if len(localTags) != 1 || localTags[0].Count != 2 {
+		t.Fatalf("expected 2 local Work Docs entries, got %+v", localTags)
 	}
 
-	remotePage, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
-		HostID:     "remote-1",
-		CategoryID: "work_docs",
-		Limit:      10,
+	remotePage, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+		HostID: "remote-1", TagKey: "work docs", Limit: 10,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(remotePage.Records) != 1 || remotePage.Records[0].HostID != "remote-1" {
-		t.Fatalf("expected 1 remote-1 work_docs entry, got %+v", remotePage.Records)
+		t.Fatalf("expected 1 remote-1 entry, got %+v", remotePage.Records)
 	}
 
-	// Filtering by parent folder name finds only the matching copy.
-	betaOnly, err := st.FilesByCategoryPage(ctx, CategoryPageOptions{
-		HostID:     "local",
-		CategoryID: "work_docs",
-		Filter:     "beta",
-		Limit:      10,
+	betaOnly, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+		HostID: "local", TagKey: "work docs", Filter: "beta", Limit: 10,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(betaOnly.Records) != 1 || betaOnly.Records[0].Path != "/work/beta/adr.md" {
 		t.Fatalf("expected parent-path filter 'beta' to match /work/beta/adr.md, got %+v", betaOnly.Records)
-	}
-
-	// Verify host-scoped query uses idx_files_host_cat_name without temp B-tree sort.
-	rows, err := st.readDB.QueryContext(ctx, `
-		EXPLAIN QUERY PLAN
-		SELECT f.id FROM files f
-		WHERE f.host_id = ? AND f.category_id != '' AND f.category_id = ?
-		ORDER BY f.name COLLATE NOCASE ASC, f.id ASC
-		LIMIT 100 OFFSET 0
-	`, "local", "work_docs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var planLines []string
-	for rows.Next() {
-		var a, b, c int
-		var detail string
-		if err := rows.Scan(&a, &b, &c, &detail); err == nil {
-			planLines = append(planLines, detail)
-		}
-	}
-	planText := strings.Join(planLines, " | ")
-	if !strings.Contains(planText, "idx_files_host_cat_name") {
-		t.Fatalf("expected query plan to use idx_files_host_cat_name, got: %s", planText)
-	}
-	if strings.Contains(planText, "USE TEMP B-TREE") {
-		t.Fatalf("expected query plan without temp B-tree sort, got: %s", planText)
 	}
 }
 
@@ -710,7 +728,7 @@ func TestDeletePathPOSIXAndWindowsSubtrees(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range records {
-		if err := st.UpsertContentFTS(ctx, r.HostID, r.Path, r.Name, "body", ""); err != nil {
+		if err := st.UpsertContentFTS(ctx, r.HostID, r.Path, r.Name, "body"); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.RecordVisit(ctx, r.HostID, r.Path); err != nil {

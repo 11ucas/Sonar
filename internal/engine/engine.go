@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/11ucas/sonar/internal/ai"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
@@ -39,7 +38,6 @@ type Engine struct {
 	Search   *search.Engine
 	FileOps  *fileops.Manager
 	Preview  *preview.Manager
-	AI       *ai.Service
 	Updater  *updater.Manager
 
 	mu                 sync.RWMutex
@@ -157,7 +155,6 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 
 	notifySync := e.fireIndexSyncCallbacks
 
-	e.AI = ai.NewService(st, cfg.AI, notifySync)
 	e.Indexer = index.New(st, cfg.IndexRoots, cfg.IgnoreNames, notifySync)
 	if localProvider.Capabilities().NativeTags {
 		tagProvider := provider.NativeTagProvider(localProvider)
@@ -470,15 +467,6 @@ func (e *Engine) applyICloudConfig(enabled bool, mobileDocsDir string) {
 			}
 		}
 	}
-	if e.AI != nil {
-		if enabled && md != "" {
-			e.AI.SetExcludePrefixes()
-		} else if md != "" {
-			e.AI.SetExcludePrefixes(md)
-		} else {
-			e.AI.SetExcludePrefixes()
-		}
-	}
 }
 
 func (e *Engine) stopICloudWorker() {
@@ -492,7 +480,7 @@ func (e *Engine) stopICloudWorker() {
 }
 
 // SetICloudEnabled enables or disables macOS iCloud Drive integration across the local provider,
-// indexer, search engine, AI scanner, and SQLite store.
+// indexer, search engine, and SQLite store.
 // When disabled, any running iCloud indexing/watch goroutine is cancelled and all indexed
 // records under mobileDocsDir are purged from SQLite and in-memory search caches.
 func (e *Engine) SetICloudEnabled(ctx context.Context, enabled bool, mobileDocsDir string) {
@@ -537,9 +525,6 @@ func (e *Engine) SetICloudEnabled(ctx context.Context, enabled bool, mobileDocsD
 		}
 		if e.Indexer != nil {
 			e.Indexer.ScanRoots(icloudCtx, roots)
-		}
-		if e.AI != nil && e.Config != nil && e.Config.AI.Enabled && icloudCtx.Err() == nil {
-			_, _ = e.AI.ClassifyDirectories(icloudCtx, roots)
 		}
 		if e.Indexer != nil && icloudCtx.Err() == nil {
 			e.Indexer.WatchRoots(icloudCtx, roots)

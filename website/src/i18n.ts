@@ -79,12 +79,6 @@ export interface SiteContent {
         eyebrow: string;
         title: string;
         description: string;
-        bullets: string[];
-      },
-      {
-        eyebrow: string;
-        title: string;
-        description: string;
         formats: string[];
       }
     ];
@@ -97,7 +91,7 @@ export interface SiteContent {
       title: string;
       description: string;
       tag: string;
-      screenshotKey?: 'addHost' | 'shortcuts' | 'aiSettings' | 'grid';
+      screenshotKey?: 'addHost' | 'shortcuts' | 'grid';
       codeSnippet?: string;
     }>;
   };
@@ -182,7 +176,7 @@ export interface SiteContent {
 
 export const contentByLang: Record<Lang, SiteContent> = {
   zh: {
-    metaTitle: 'Sonar | 极简黑白灰跨平台智能文件管理器',
+    metaTitle: 'Sonar | 极简黑白灰跨平台文件管理器',
     nav: {
       features: '核心特性',
       foundation: '远程与架构',
@@ -198,9 +192,9 @@ export const contentByLang: Record<Lang, SiteContent> = {
     hero: {
       eyebrowPrefix: 'Build with',
       eyebrowText: 'Go + MyGo GPU · v0.3.0',
-      title: '极简黑白灰跨平台智能文件管理器',
+      title: '极简黑白灰跨平台文件管理器',
       subtitle:
-        '基于全栈 Go 与 MyGo GPU 原生渲染构建。集成本地 FTS5 全文检索、Ollama/OpenAI 智能整理、VSCode 式插件化预览与去中心化 mTLS 跨机互联。',
+        '基于全栈 Go 与 MyGo GPU 原生渲染构建。集成本地 FTS5 全文检索、Finder 原生标签、VSCode 式插件化预览与去中心化 mTLS 跨机互联。',
       primaryCta: '立即安装',
       secondaryCta: 'View on GitHub',
       releaseHint: 'macOS (.dmg/.zip) 与 Linux (.tar.gz) 预编译包同步发布于 GitHub Releases。',
@@ -256,13 +250,13 @@ export const contentByLang: Record<Lang, SiteContent> = {
       zoomHint: '点击截图放大查看',
     },
     trustStrip: {
-      title: '面向原生桌面、本地 AI 与多设备互联的统一文件工作台',
+      title: '面向原生桌面、Finder 标签与多设备互联的统一文件工作台',
       items: [
         { label: 'macOS', sub: 'arm64 / amd64' },
         { label: 'Linux', sub: 'GTK 3 + WebKitGTK' },
         { label: 'Pure Go', sub: 'CGO_ENABLED=0' },
         { label: 'SQLite FTS5', sub: '全文增量索引' },
-        { label: 'Ollama / AI', sub: 'Local Only 围栏' },
+        { label: 'Finder Tags', sub: '原生标签集合' },
         { label: 'Sonar Connect', sub: 'Cloudflare 中转' },
         { label: 'mTLS Daemon', sub: 'Ed25519 钉扎' },
         { label: 'SSH / S3 / R2', sub: '零部署挂载' },
@@ -270,7 +264,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
     },
     coreSection: {
       title: '重新定义本地与跨机文件体验',
-      subtitle: '克制的黑白灰界面之下，是从本地秒开检索到 AI 整理、多格式预览的完整链路。',
+      subtitle: '克制的黑白灰界面之下，是从本地秒开检索到 Finder 标签集合、多格式预览的完整链路。',
       cards: [
         {
           eyebrow: '01 · NATIVE GPU UI',
@@ -283,7 +277,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
           eyebrow: '02 · LAYERED INDEX & SEARCH',
           title: '本地分层索引 & ⌘K 模糊路径直达',
           description:
-            '纯 Go SQLite（modernc.org/sqlite + FTS5）配合内存路径模糊匹配与 Frecency 热度排序。支持单手前缀语法直达目录、AI 标签、正文内容与远程主机。',
+            '纯 Go SQLite（modernc.org/sqlite + FTS5）配合内存路径模糊匹配与 Frecency 热度排序。支持单手前缀语法直达目录、Finder 原生标签、正文内容与远程主机。',
           prefixes: [
             {
               prefix: '/',
@@ -297,9 +291,9 @@ export const contentByLang: Record<Lang, SiteContent> = {
             },
             {
               prefix: '#',
-              label: '分类 / 标签',
+              label: 'Finder 标签',
               query: '#code bridge',
-              summary: '按 AI 分类或用户手动锁定标签筛选工作文档、票据与代码项目',
+              summary: '只检索 Finder 原生标签，精确匹配优先，其次进行部分匹配',
               results: [
                 { name: 'internal/preview/manager.go', meta: '25.3 KB · #code', tag: '#code' },
                 { name: 'internal/preview/archive.go', meta: '4.4 KB · #code', tag: '#code' },
@@ -328,14 +322,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
           ],
         },
         {
-          eyebrow: '03 · PRIVACY-FIRST AI',
-          title: 'AI 自动分类 & Diff 整理预览',
-          description:
-            '规则引擎预分类结合可插拔 OpenAI 兼容模型（默认本地 Ollama），支持 Local Only 模式与 never_upload_paths 隐私围栏。整理杂乱目录时先生成两列 Diff 预览，确认执行并支持 ⌘Z 整批撤销。',
-          bullets: ['右键可手动修正并锁定文件分类', '默认本地 Ollama（127.0.0.1:11434），敏感目录永不上传', '支持目录树整理 Diff 预览 → 批量移动 → ⌘Z 回滚'],
-        },
-        {
-          eyebrow: '04 · VSCODE-STYLE PREVIEW',
+          eyebrow: '03 · VSCODE-STYLE PREVIEW',
           title: '类 VSCode 插件化多格式预览',
           description:
             '内置 6 大核心预览插件覆盖日常研发与办公格式，同时支持 ~/.config/sonar/plugins/ 第三方扩展与 config.toml CLI 适配器，并支持代码轻量编辑与 mtime 冲突保护。',
@@ -361,7 +348,6 @@ export const contentByLang: Record<Lang, SiteContent> = {
           description:
             '无需在远端安装任何服务端即可浏览 SSH/SFTP 目录；原生支持 AWS S3、Cloudflare R2 与自定义 S3 端点，支持起始前缀限定、只读模式、条件安全替换及系统钥匙串凭据存储。',
           tag: 'SSH · SFTP · S3 · R2',
-          screenshotKey: 'aiSettings',
         },
         {
           eyebrow: 'ZERO-CGO BINARY',
@@ -398,14 +384,14 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
           ],
         },
         {
-          title: '存储后端与 AI 引擎',
+          title: '存储后端与 Finder 标签',
           items: [
-            { name: 'Local FS', detail: 'fsnotify 目录监听 · macOS 原生标签 · iCloud 状态识别', badge: 'provider' },
+            { name: 'Local FS', detail: 'fsnotify 目录监听 · iCloud 状态识别 · 原生权限矩阵', badge: 'provider' },
+            { name: 'Finder Tags', detail: '原生标签读写 · 标签集合分页 · # 精确/部分匹配', badge: 'native' },
             { name: 'mTLS Daemon', detail: 'Ed25519 指纹钉扎 · 离线快照 · 跨机流式拷贝', badge: 'provider' },
             { name: 'Sonar Connect', detail: 'Cloudflare Worker 中转 · 10 分钟一次性 URL/二维码', badge: 'relay' },
             { name: 'SSH / SFTP', detail: '零部署远端接入 · 系统钥匙串保存凭据', badge: 'provider' },
             { name: 'AWS S3 / R2', detail: '前缀分页浏览 · 只读模式 · 条件写入保护', badge: 'provider' },
-            { name: 'Local Ollama / OpenAI', detail: '规则预分类 + LLM 增强 · never_upload_paths 围栏', badge: 'ai' },
           ],
         },
       ],
@@ -431,18 +417,18 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
           tag: 'internal/preview',
         },
         {
-          title: '敏感路径隐私围栏',
-          detail: '支持 Local Only 模式与 never_upload_paths（如 ~/.ssh、~/.gnupg、~/.aws），确保隐私文件绝不离开本机。',
-          tag: 'internal/ai',
+          title: 'Finder 标签集合分页',
+          detail: '侧边栏按原生标签聚合文件，支持 100 项分页加载、排序、过滤、拖拽更新与计数刷新，十万级标签结果仍保持流畅。',
+          tag: 'internal/ui',
         },
         {
-          title: '非破坏性整批整理回滚',
-          detail: 'AI 目录整理必须先经过两列 Diff 预览确认；执行后的整批移动操作支持 ⌘Z 一键撤销恢复原路径。',
-          tag: 'internal/fileops',
+          title: '跨主机标签安全降级',
+          detail: '目标主机不支持 Finder 标签时隐藏 Tag 列并提示不会复制标签；本机原生标签、编辑器与标签集合不受影响。',
+          tag: 'internal/provider',
         },
         {
           title: 'CLI 与无头守护同源',
-          detail: '同一份二进制既可打开桌面 GUI，也能跑 sonar index / search / classify / organize / daemon。',
+          detail: '同一份二进制既可打开桌面 GUI，也能跑 sonar index / search / daemon / connect clients。',
           tag: 'cmd/sonar',
         },
         {
@@ -487,12 +473,12 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
     },
     bottomCta: {
       title: '准备好以极简方式掌控本地与远程文件了吗？',
-      subtitle: '一个 18 MB 的纯 Go 原生应用，让搜索、预览、整理与跨机访问回到应有的速度。',
+      subtitle: '一个 18 MB 的纯 Go 原生应用，让搜索、标签、预览与跨机访问回到应有的速度。',
       primaryCta: '立即安装 Sonar',
       secondaryCta: '阅读架构文档',
     },
     footer: {
-      tagline: '极简黑白灰跨平台智能文件管理器 · Go + MyGo GPU',
+      tagline: '极简黑白灰跨平台文件管理器 · Go + MyGo GPU',
       columns: [
         {
           title: '产品模块',
@@ -541,7 +527,7 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
     },
   },
   en: {
-    metaTitle: 'Sonar | Minimalist Monochrome AI File Manager',
+    metaTitle: 'Sonar | Minimalist Monochrome Cross-Platform File Manager',
     nav: {
       features: 'Features',
       foundation: 'Remote & Core',
@@ -559,7 +545,7 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
       eyebrowText: 'Go + MyGo GPU · v0.3.0',
       title: 'Minimalist Monochrome File Manager',
       subtitle:
-        'A cross-platform desktop file manager for macOS and Linux powered by full-stack Go and MyGo GPU. Local SQLite FTS5 search, privacy-first AI organization, VSCode-style preview plugins, and decentralized mTLS connectivity.',
+        'A cross-platform desktop file manager for macOS and Linux powered by full-stack Go and MyGo GPU. Local SQLite FTS5 search, Finder-native tags, VSCode-style preview plugins, and decentralized mTLS connectivity.',
       primaryCta: 'Get Started',
       secondaryCta: 'View on GitHub',
       releaseHint: 'Prebuilt macOS (.dmg/.zip) and Linux (.tar.gz) binaries are published on GitHub Releases.',
@@ -615,13 +601,13 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
       zoomHint: 'Click screenshot to zoom',
     },
     trustStrip: {
-      title: 'Unified native file workspace for desktop speed, local AI, and remote nodes',
+      title: 'Unified native file workspace for desktop speed, Finder tags, and remote nodes',
       items: [
         { label: 'macOS', sub: 'arm64 / amd64' },
         { label: 'Linux', sub: 'GTK 3 + WebKitGTK' },
         { label: 'Pure Go', sub: 'CGO_ENABLED=0' },
         { label: 'SQLite FTS5', sub: 'Incremental index' },
-        { label: 'Ollama / AI', sub: 'Local Only fence' },
+        { label: 'Finder Tags', sub: 'Native collections' },
         { label: 'Sonar Connect', sub: 'Cloudflare Relay' },
         { label: 'mTLS Daemon', sub: 'Ed25519 pinning' },
         { label: 'SSH / S3 / R2', sub: 'Zero-deploy mount' },
@@ -629,7 +615,7 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
     },
     coreSection: {
       title: 'Redefining local & remote file navigation',
-      subtitle: 'Beneath a disciplined monochrome surface lies a complete pipeline from instant search to AI cleanup and rich preview.',
+      subtitle: 'Beneath a disciplined monochrome surface lies a complete pipeline from instant search to Finder tag collections and rich preview.',
       cards: [
         {
           eyebrow: '01 · NATIVE GPU UI',
@@ -642,7 +628,7 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
           eyebrow: '02 · LAYERED INDEX & SEARCH',
           title: 'Layered Local Index & ⌘K Fuzzy Quick Jump',
           description:
-            'Pure-Go SQLite (modernc.org/sqlite + FTS5) combined with in-memory fuzzy path matching and Frecency ranking. Filter directories, AI tags, file contents, and remote hosts with single-character prefixes.',
+            'Pure-Go SQLite (modernc.org/sqlite + FTS5) combined with in-memory fuzzy path matching and Frecency ranking. Filter directories, Finder-native tags, file contents, and remote hosts with single-character prefixes.',
           prefixes: [
             {
               prefix: '/',
@@ -656,9 +642,9 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
             },
             {
               prefix: '#',
-              label: 'AI / Tags',
+              label: 'Finder Tags',
               query: '#code bridge',
-              summary: 'Filters by AI category or user-locked tags across workspaces',
+              summary: 'Matches Finder-native tags only, preferring exact names before partial matches',
               results: [
                 { name: 'internal/preview/manager.go', meta: '25.3 KB · #code', tag: '#code' },
                 { name: 'internal/preview/archive.go', meta: '4.4 KB · #code', tag: '#code' },
@@ -687,14 +673,7 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
           ],
         },
         {
-          eyebrow: '03 · PRIVACY-FIRST AI',
-          title: 'AI Auto-Classification & Diff Organize Preview',
-          description:
-            'Rule-based pre-classification paired with pluggable OpenAI-compatible models (defaulting to local Ollama). Supports Local Only mode, never_upload_paths privacy fencing, two-column Diff preview, and full batch undo with ⌘Z.',
-          bullets: ['Right-click to override and lock categories manually', 'Defaults to local Ollama (127.0.0.1:11434) with strict path fencing', 'Non-destructive Diff preview → batch move → ⌘Z full rollback'],
-        },
-        {
-          eyebrow: '04 · VSCODE-STYLE PREVIEW',
+          eyebrow: '03 · VSCODE-STYLE PREVIEW',
           title: 'Pluginized Multi-Format Preview',
           description:
             'Ships with 6 built-in preview plugins covering daily engineering and media workflows, plus third-party plugin loading from ~/.config/sonar/plugins/ and lightweight code editing with mtime conflict detection.',
@@ -720,7 +699,6 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
           description:
             'Browse SSH/SFTP hosts with zero server installation. Connect AWS S3, Cloudflare R2, or custom S3 endpoints with prefix scoping, read-only mode, conditional safe overwrites, and OS keyring credential storage.',
           tag: 'SSH · SFTP · S3 · R2',
-          screenshotKey: 'aiSettings',
         },
         {
           eyebrow: 'ZERO-CGO BINARY',
@@ -757,14 +735,14 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
           ],
         },
         {
-          title: 'Storage Backends & AI Engines',
+          title: 'Storage Backends & Finder Tags',
           items: [
-            { name: 'Local FS', detail: 'fsnotify watcher · macOS native tags · iCloud dataless state', badge: 'provider' },
+            { name: 'Local FS', detail: 'fsnotify watcher · iCloud dataless state · native permission matrix', badge: 'provider' },
+            { name: 'Finder Tags', detail: 'Native tag editing · paged collections · exact/partial # search', badge: 'native' },
             { name: 'mTLS Daemon', detail: 'Ed25519 pinning · offline snapshot cache · stream copy', badge: 'provider' },
             { name: 'Sonar Connect', detail: 'Cloudflare Worker relay · 10-min single-use URL / QR', badge: 'relay' },
             { name: 'SSH / SFTP', detail: 'Zero-deploy remote access · OS keyring secrets', badge: 'provider' },
             { name: 'AWS S3 / R2', detail: 'Prefix pagination · read-only toggle · conditional writes', badge: 'provider' },
-            { name: 'Local Ollama / OpenAI', detail: 'Rule pre-filter + LLM · never_upload_paths fence', badge: 'ai' },
           ],
         },
       ],
@@ -790,18 +768,18 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
           tag: 'internal/preview',
         },
         {
-          title: 'never_upload_paths Privacy Fence',
-          detail: 'Run completely offline with Local Only mode and block paths like ~/.ssh, ~/.gnupg, or ~/.aws from ever leaving your machine.',
-          tag: 'internal/ai',
+          title: 'Paged Finder Tag Collections',
+          detail: 'The sidebar aggregates files by native tag with 100-item paging, sorting, filtering, drag updates, and live count refreshes even for very large result sets.',
+          tag: 'internal/ui',
         },
         {
-          title: 'Diff Preview & ⌘Z Batch Rollback',
-          detail: 'Every AI organization pass requires explicit two-column Diff review before moving files, and remains undoable as a single batch.',
-          tag: 'internal/fileops',
+          title: 'Cross-Host Tag Safety',
+          detail: 'Hosts without Finder tag support hide the Tag column and warn that tags will not be copied, while local tag viewing, editing, and collections remain available.',
+          tag: 'internal/provider',
         },
         {
           title: 'Desktop & Headless CLI in One Binary',
-          detail: 'Use the exact same binary for GUI browsing or CLI workflows: sonar index, search, classify, organize, and daemon.',
+          detail: 'Use the exact same binary for GUI browsing or CLI workflows: sonar index, search, daemon, and connect clients.',
           tag: 'cmd/sonar',
         },
         {
@@ -846,12 +824,12 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
     },
     bottomCta: {
       title: 'Start navigating files at the speed of thought',
-      subtitle: 'One 18 MB pure-Go application uniting local speed, AI organization, and decentralized remote access.',
+      subtitle: 'One 18 MB pure-Go application uniting local speed, Finder tags, and decentralized remote access.',
       primaryCta: 'Install Sonar',
       secondaryCta: 'Read Architecture Docs',
     },
     footer: {
-      tagline: 'Minimalist Monochrome Cross-Platform AI File Manager · Go + MyGo GPU',
+      tagline: 'Minimalist Monochrome Cross-Platform File Manager · Go + MyGo GPU',
       columns: [
         {
           title: 'Product',

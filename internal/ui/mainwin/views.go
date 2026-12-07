@@ -105,46 +105,6 @@ func (a *App) viewSidebar(c *ui.Context) {
 				// Finder-native tags (host-scoped, index-backed only). SSH-only Macs
 				// support direct tag edits but intentionally have no tag library.
 				a.viewNativeTagSidebar(c, t)
-
-				if a.hostSupportsAICategories(t.HostID) {
-					// AI CATEGORIES + Settings button (drag files onto any category to batch-assign & lock!)
-					ui.Row(c).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, a.t("sidebar.ai_categories")).FontSize(11).FontWeight(500).TextColor(a.palette.TextMuted).Grow(1)
-						btn := ui.Box(c.Key("sidebar:ai-settings")).Padding(3).Radius(5).Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.ai_settings"))
-						targetBtnBg := transparentOf(p.BgHover)
-						targetBtnCol := p.TextMuted
-						if btn.Hovered() {
-							targetBtnBg = p.BgHover
-							targetBtnCol = p.TextPrimary
-						}
-						btnBg := btn.AnimateColor("bg", targetBtnBg, hoverColorAnim)
-						btnCol := btn.AnimateColor("fg", targetBtnCol, hoverColorAnim)
-						if btnBg.A > 0 {
-							btn.Background(btnBg)
-						}
-						btn.Children(func() {
-							ui.Icon(c, theme.IconSettings).Size(12, 12).TextColor(btnCol)
-						})
-						if btn.Clicked() {
-							a.OpenSettingsModal(SettingsTabAI)
-						}
-					})
-					for _, cat := range a.cats {
-						catItem := cat
-						active := t.CategoryID == catItem.ID
-						ic := categoryIcon(catItem.Icon)
-						row := a.sidebarRow(c.Key("sidebar:cat:"+string(t.HostID)+":"+catItem.ID), ic, a.categoryIconColor(catItem.ID), a.tr.CategoryName(catItem.ID, catItem.Name), catItem.Count, a.catsLoading, active, ui.Color{})
-						if _, over := ui.DragOver[DragPayload](row); over {
-							row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-						}
-						if payload, ok := ui.Drop[DragPayload](row); ok {
-							a.handleDropToCategory(payload, catItem.ID)
-						}
-						if row.Clicked() {
-							a.navigateCategory(t, catItem)
-						}
-					}
-				}
 			})
 		})
 
@@ -442,24 +402,6 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 			}
 		})
 	})
-}
-
-func (a *App) categoryIconColor(catID string) ui.Color {
-	p := a.palette
-	switch catID {
-	case "work_docs":
-		return p.IconBlue
-	case "finance":
-		return p.IconAmber
-	case "code":
-		return p.IconViolet
-	case "media":
-		return p.IconRose
-	case "archives":
-		return p.IconTeal
-	default:
-		return p.TextSecondary
-	}
 }
 
 func (a *App) sidebarSectionLabel(c *ui.Context, title string) ui.Element {
@@ -823,10 +765,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 			} else {
 				ui.Row(c.Key("directory:breadcrumbs")).Grow(1).MinWidth(0).Height(26).AlignItems(ui.Center).ClipX().Children(func() {
 					if t.CategoryID != "" {
-						crumbLabel := a.t("pane.ai_category")
-						if t.nativeTagView() {
-							crumbLabel = a.t("sidebar.tags")
-						}
+						crumbLabel := a.t("sidebar.tags")
 						ui.Text(c, crumbLabel).FontSize(12).TextColor(p.TextMuted).SingleLine()
 						ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
 						ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
@@ -856,9 +795,6 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab) {
 					}
 				}
 			} else if t.CategoryID == "" && !isS3Host(t.HostID) {
-				if a.directoryIconButton(c, "directory:organize", theme.IconSparkles, a.t("pane.organize_ai")).Clicked() {
-					a.openOrganizeModal(t)
-				}
 				if a.directoryIconButton(c, "directory:new-folder", theme.IconFolderPlus, a.t("pane.new_folder_tip")).Clicked() {
 					a.openNewFolderDialog(t)
 				}
@@ -936,17 +872,20 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 	}
 
 	showAdded := t.CategoryID == ""
+	showTag := a.eng.NativeTagsSupported(t.HostID)
 	tree := mode == ViewTree
 	// List & Tree view shared clickable sort headers
 	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
 		header := ui.Row(c.Key("folder:column-header")).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(fileListRowPadX).AlignItems(ui.Center).
 			Gap(fileListColumnGap).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
-		cols := a.fileListColumns(header, showAdded, tree)
+		cols := a.fileListColumns(header, showAdded, tree, showTag)
 		header.Children(func() {
 			if a.sortHeaderBtn(c, t, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Shrink(1).MinWidth(0).Clicked() {
 				a.toggleSort(SortName)
 			}
-			ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListTagColumnWidth).Shrink(0)
+			if cols.Tag {
+				ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListTagColumnWidth).Shrink(0)
+			}
 			a.viewFileListMetaHeaders(c, t, cols)
 		})
 
@@ -1027,7 +966,9 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab) {
 				}
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 
-				a.viewEntryTagCell(c, t, ent)
+				if cols.Tag {
+					a.viewEntryTagCell(c, t, ent)
+				}
 				a.viewFileListMetaCells(c, ent, cols)
 			})
 			if row.DoubleClicked() {
@@ -1176,7 +1117,9 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns) {
 				}
 			})
 
-			a.viewEntryTagCell(c, t, ent)
+			if cols.Tag {
+				a.viewEntryTagCell(c, t, ent)
+			}
 			a.viewFileListMetaCells(c, ent, cols)
 		})
 		if row.DoubleClicked() {
@@ -1724,19 +1667,6 @@ func windowsBreadcrumbSegments(dir, home string) []crumb {
 	return []crumb{{label: clean, path: clean}}
 }
 
-func categoryIcon(icon string) *ui.SVG {
-	switch icon {
-	case "code":
-		return theme.IconCode
-	case "image":
-		return theme.IconImage
-	case "archive":
-		return theme.IconArchive
-	default:
-		return theme.IconDoc
-	}
-}
-
 func (a *App) viewFileIcon(c *ui.Context, ent provider.Entry, displaySize float32, pixelSize int) {
 	if a.usesNativeFileIcon(ent) {
 		if asset := a.thumbs.GetFileIcon(ent.Path, ent.ModTime.UnixNano(), pixelSize, a.win == nil); asset != nil && asset.Bitmap != nil {
@@ -1804,29 +1734,6 @@ func entryIcon(ent provider.Entry) *ui.SVG {
 		return theme.FileApp
 	default:
 		return theme.FileGeneric
-	}
-}
-
-func entryTag(e provider.Entry) string {
-	if len(e.Tags) > 0 {
-		return e.Tags[0]
-	}
-	if e.IsDir {
-		return ""
-	}
-	switch e.Ext {
-	case ".go", ".rs", ".ts", ".js", ".py", ".sh":
-		return "code"
-	case ".json", ".yaml", ".yml", ".toml":
-		return "conf"
-	case ".md", ".txt", ".pdf", ".csv":
-		return "docs"
-	case ".png", ".jpg", ".jpeg", ".webp", ".svg":
-		return "media"
-	case ".zip", ".tar", ".gz", ".tgz":
-		return "arch"
-	default:
-		return ""
 	}
 }
 

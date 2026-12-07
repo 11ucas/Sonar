@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image/color"
 	"image/png"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -35,26 +36,18 @@ import (
 
 func main() {
 	if len(os.Args) > 1 {
+		if handled, code := handleEarlyCLI(os.Args[1:], os.Stdout, os.Stderr); handled {
+			if code != 0 {
+				os.Exit(code)
+			}
+			return
+		}
 		switch os.Args[1] {
 		case "index":
 			runCLIIndex()
 			return
 		case "search":
 			runCLISearch(os.Args[2:])
-			return
-		case "classify":
-			target := ""
-			if len(os.Args) > 2 {
-				target = os.Args[2]
-			}
-			runCLIClassify(target)
-			return
-		case "organize":
-			target := "."
-			if len(os.Args) > 2 {
-				target = os.Args[2]
-			}
-			runCLIOrganize(target)
 			return
 		case "daemon":
 			runDaemon(os.Args[2:])
@@ -65,13 +58,26 @@ func main() {
 		case "-v", "--version", "version":
 			fmt.Println(version.String())
 			return
-		case "-h", "--help", "help":
-			printUsage()
-			return
 		}
 	}
 
 	runGUI()
+}
+
+func handleEarlyCLI(args []string, stdout, stderr io.Writer) (handled bool, exitCode int) {
+	if len(args) == 0 {
+		return false, 0
+	}
+	switch args[0] {
+	case "-h", "--help", "help":
+		fmt.Fprintln(stdout, usageText())
+		return true, 0
+	case "classify", "organize":
+		fmt.Fprintf(stderr, "sonar %s has been retired; AI classification and folder organizing are no longer available. Use Finder tags and #tag search instead.\n", args[0])
+		return true, 1
+	default:
+		return false, 0
+	}
 }
 
 type startupProfiler struct {
@@ -677,49 +683,6 @@ func runCLISearch(args []string) {
 	}
 }
 
-func runCLIClassify(dir string) {
-	cfg, _ := config.Load()
-	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true, DisableConnect: true})
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer eng.Close()
-
-	roots := cfg.AI.ContentRoots
-	if dir != "" {
-		roots = []string{dir}
-	}
-	ctx := context.Background()
-	stats, err := eng.AI.ClassifyDirectories(ctx, roots)
-	fmt.Printf("Classification: scanned=%d classified=%d skipped=%d failed=%d\n",
-		stats.Scanned, stats.Classified, stats.Skipped, stats.Failed)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-	}
-}
-
-func runCLIOrganize(dir string) {
-	cfg, _ := config.Load()
-	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true, DisableConnect: true})
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer eng.Close()
-
-	plan, err := eng.AI.BuildOrganizePlan(context.Background(), provider.LocalHostID, dir)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if len(plan.Proposals) == 0 {
-		fmt.Printf("No files need organizing in %s\n", plan.RootDir)
-		return
-	}
-	fmt.Printf("Organize Plan (dry-run) for %s (%d files):\n", plan.RootDir, len(plan.Proposals))
-	for _, p := range plan.Proposals {
-		fmt.Printf("  %-32s -> %-18s  [%s]\n", p.FileName, p.TargetFolder+"/"+p.FileName, p.Reason)
-	}
-}
-
 func runDaemon(args []string) {
 	fs := flag.NewFlagSet("daemon", flag.ExitOnError)
 	listen := fs.String("listen", "", "TLS listen address")
@@ -1005,16 +968,14 @@ func runConnectClientsRevoke(args []string) {
 	}
 }
 
-func printUsage() {
-	fmt.Println(`Sonar — Cross-platform monochrome file manager (Go + MyGo)
+func usageText() string {
+	return `Sonar — Cross-platform monochrome file manager (Go + MyGo)
 
 Usage:
   sonar [dir]                Launch the desktop GUI (optional initial directory)
   sonar index                Show migration help for the retired index command
   sonar search [--in dir] <q> Search the system index or scan a specific directory
-  sonar classify [dir]       Scan a directory and run rule/AI classification
-  sonar organize <dir>       Preview non-destructive folder organize plan (dry-run)
   sonar daemon [flags]       Run headless mTLS remote host daemon (--listen, --name, --pair)
   sonar daemon --connect     Run a Sonar Connect relay host (--relay, --host-secret-file)
-  sonar connect clients ...  List or revoke paired Sonar Connect clients while the host is stopped`)
+  sonar connect clients ...  List or revoke paired Sonar Connect clients while the host is stopped`
 }

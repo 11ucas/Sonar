@@ -2,7 +2,6 @@ import './styles.css';
 import {
   type Lang,
   type Theme,
-  pickAiSettingsScreenshot,
   pickMainScreenshot,
   pickShortcutsScreenshot,
   screenshots,
@@ -269,7 +268,7 @@ function getPaletteItems(): PaletteItem[] {
       group: 'jump',
       label: t.nav.features,
       hint: '#features',
-      keywords: 'features gpu search ai preview 核心特性',
+      keywords: 'features gpu search tags preview 核心特性 标签',
       run: () => scrollToSection('#features'),
     },
     {
@@ -385,12 +384,10 @@ function render(): void {
   const heroShot = getHeroShot();
   const activePrefix = t.coreSection.cards[1].prefixes[state.prefixIdx] ?? t.coreSection.cards[1].prefixes[0];
   const mainCardShot = pickMainScreenshot(state.lang, state.theme);
-  const aiSettingsShot = pickAiSettingsScreenshot(state.lang);
   const shortcutsShot = pickShortcutsScreenshot(state.lang);
 
   const foundationShotMap = {
     addHost: screenshots.addHostModalDark,
-    aiSettings: aiSettingsShot,
     shortcuts: shortcutsShot,
     grid: screenshots.gridViewDark,
   } as const;
@@ -478,7 +475,7 @@ function render(): void {
               <span>${esc(t.hero.eyebrowPrefix)}</span>
               <strong>${esc(t.hero.eyebrowText)}</strong>
             </div>
-            <h1 class="hero-title">${state.lang === 'zh' ? '极简黑白灰<br />跨平台智能文件管理器' : esc(t.hero.title)}</h1>
+            <h1 class="hero-title">${state.lang === 'zh' ? '极简黑白灰<br />跨平台文件管理器' : esc(t.hero.title)}</h1>
             <p class="hero-subtitle">${esc(t.hero.subtitle)}</p>
             <div class="btn-row">
               <a class="btn btn-primary" href="#install">${esc(t.hero.primaryCta)}</a>
@@ -597,7 +594,7 @@ function render(): void {
           <p class="section-subtitle">${esc(t.coreSection.subtitle)}</p>
         </div>
 
-        <div class="grid-2x2">
+        <div class="grid-3">
           <!-- Card 1: Native GPU UI -->
           <article class="feature-cell">
             <div class="feature-head">
@@ -678,44 +675,23 @@ function render(): void {
             </div>
           </article>
 
-          <!-- Card 3: AI Organize & Diff Preview -->
+          <!-- Card 3: VSCode-style Pluginized Preview -->
           <article class="feature-cell">
             <div class="feature-head">
               <span class="cell-eyebrow mono">${esc(t.coreSection.cards[2].eyebrow)}</span>
               <h3 class="cell-title">${esc(t.coreSection.cards[2].title)}</h3>
               <p class="cell-desc">${esc(t.coreSection.cards[2].description)}</p>
-              <ul class="bullet-list">
-                ${t.coreSection.cards[2].bullets.map((b) => `<li>${esc(b)}</li>`).join('')}
-              </ul>
-            </div>
-            <div class="shot-frame">
-              <button
-                type="button"
-                data-lightbox-src="${esc(screenshots.organizeModalDark)}"
-                data-lightbox-caption="${esc(t.coreSection.cards[2].title)}"
-              >
-                <img src="${esc(screenshots.organizeModalDark)}" alt="${esc(t.coreSection.cards[2].title)}" />
-              </button>
-            </div>
-          </article>
-
-          <!-- Card 4: VSCode-style Pluginized Preview -->
-          <article class="feature-cell">
-            <div class="feature-head">
-              <span class="cell-eyebrow mono">${esc(t.coreSection.cards[3].eyebrow)}</span>
-              <h3 class="cell-title">${esc(t.coreSection.cards[3].title)}</h3>
-              <p class="cell-desc">${esc(t.coreSection.cards[3].description)}</p>
               <div class="format-chips">
-                ${t.coreSection.cards[3].formats.map((f) => `<span class="format-chip mono">${esc(f)}</span>`).join('')}
+                ${t.coreSection.cards[2].formats.map((f) => `<span class="format-chip mono">${esc(f)}</span>`).join('')}
               </div>
             </div>
             <div class="shot-frame">
               <button
                 type="button"
                 data-lightbox-src="${esc(screenshots.imageGalleryDark)}"
-                data-lightbox-caption="${esc(t.coreSection.cards[3].title)}"
+                data-lightbox-caption="${esc(t.coreSection.cards[2].title)}"
               >
-                <img src="${esc(screenshots.imageGalleryDark)}" alt="${esc(t.coreSection.cards[3].title)}" />
+                <img src="${esc(screenshots.imageGalleryDark)}" alt="${esc(t.coreSection.cards[2].title)}" />
               </button>
             </div>
           </article>
