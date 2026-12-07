@@ -31,23 +31,30 @@ func TestNativeSystemSearch(t *testing.T) {
 	outside := writeSearchFixture(t, scope, filepath.Base(root)+"outside-report.txt", "sonarquartzneedle\n")
 	t.Cleanup(func() { _ = os.Remove(outside) })
 
-	if runtime.GOOS == "darwin" {
+	requestSpotlightImport := func() {
+		if runtime.GOOS != "darwin" {
+			return
+		}
 		importCtx, stopImport := context.WithTimeout(t.Context(), 15*time.Second)
 		defer stopImport()
-		if output, err := exec.CommandContext(importCtx, "/usr/bin/mdimport", "-i", root, file, chineseFile, outside).CombinedOutput(); err != nil {
+		if output, err := exec.CommandContext(importCtx, "/usr/bin/mdimport", "-i", root, dir, file, chineseFile, outside).CombinedOutput(); err != nil {
 			t.Logf("Spotlight import request: %v %s", err, output)
 		}
 	}
+	requestSpotlightImport()
 	e := New(nil)
 	e.ConfigureSystemSearch([]string{root})
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	waitFor := func(query, want string) {
 		t.Helper()
-		for {
+		for attempt := 0; ; attempt++ {
 			result := e.QuerySystem(ctx, query, 24)
 			if len(result.Hits) == 1 && pathKey(result.Hits[0].Path) == pathKey(want) {
 				return
+			}
+			if attempt > 0 && attempt%5 == 0 {
+				requestSpotlightImport()
 			}
 			select {
 			case <-ctx.Done():
@@ -55,7 +62,9 @@ func TestNativeSystemSearch(t *testing.T) {
 				defer stop()
 				paths, err := e.system.paths(probe, e.searchRoots, ParseQuery(query), 24)
 				if runtime.GOOS == "darwin" {
-					output, probeErr := exec.CommandContext(probe, "/usr/bin/mdfind", "-onlyin", root, `kMDItemFSName == "*report*"cd`).CombinedOutput()
+					output, probeErr := exec.CommandContext(probe, "/usr/bin/mdutil", "-s", scope).CombinedOutput()
+					t.Logf("system mdutil probe: %v %q", probeErr, output)
+					output, probeErr = exec.CommandContext(probe, "/usr/bin/mdfind", "-onlyin", root, `kMDItemFSName == "*report*"cd`).CombinedOutput()
 					t.Logf("system mdfind probe: %v %q", probeErr, output)
 					output, probeErr = exec.CommandContext(probe, "/usr/bin/mdls", "-name", "kMDItemFSName", file).CombinedOutput()
 					t.Logf("system mdls probe: %v %q", probeErr, output)
