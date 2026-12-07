@@ -140,7 +140,7 @@ func stripMarkup(s string) string {
 }
 
 // extractPDFText performs lightweight pure-Go literal-string extraction from uncompressed PDF text objects.
-// Encrypted or image-only PDFs gracefully return an empty string so classification falls back to filename/metadata.
+// Encrypted or image-only PDFs gracefully return an empty string because no text is available.
 func extractPDFText(path string, maxBytes int64) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -195,16 +195,15 @@ func truncateString(s string, maxBytes int) string {
 	return s[:maxBytes]
 }
 
-// ContentScanStats reports how many files were indexed into FTS5 and enqueued for AI classification.
+// ContentScanStats reports how many files were indexed into FTS5.
 type ContentScanStats struct {
 	Scanned   int
 	Extracted int
 	Skipped   int
-	Enqueued  int
 }
 
-// ScanContentRoots incrementally extracts text for files under roots into FTS5 and optionally enqueues AI jobs.
-func ScanContentRoots(ctx context.Context, st *store.Store, roots []string, maxBytes int64, enqueueAI bool) ContentScanStats {
+// ScanContentRoots incrementally extracts text for files under roots into FTS5.
+func ScanContentRoots(ctx context.Context, st *store.Store, roots []string, maxBytes int64) ContentScanStats {
 	var stats ContentScanStats
 	if maxBytes <= 0 {
 		maxBytes = defaultMaxContentBytes
@@ -230,7 +229,7 @@ func ScanContentRoots(ctx context.Context, st *store.Store, roots []string, maxB
 			stats.Scanned++
 
 			// Strictly skip undownloaded iCloud files (both .icloud stubs and SF_DATALESS)
-			// so background scanning never triggers cloud downloads or classifies placeholder stubs.
+			// so background scanning never triggers cloud downloads or indexes placeholder stubs.
 			if icloud.IsCloudOnlyPath(rec.Path) {
 				stats.Skipped++
 				continue
@@ -250,22 +249,11 @@ func ScanContentRoots(ctx context.Context, st *store.Store, roots []string, maxB
 				}
 			}
 
-			tagsJoined := strings.Join(rec.Tags, " ")
-			if body != "" || rec.Summary != "" {
-				combined := body
-				if rec.Summary != "" {
-					combined = rec.Summary + "\n" + body
-				}
-				_ = st.UpsertContentFTS(ctx, rec.HostID, rec.Path, rec.Name, combined, tagsJoined)
+			if body != "" {
+				_ = st.UpsertContentFTS(ctx, rec.HostID, rec.Path, rec.Name, body)
 				stats.Extracted++
 			}
 			_ = st.UpdateFileContentHash(ctx, rec.ID, fp)
-
-			if enqueueAI && !rec.IsLocked {
-				if err := st.EnqueueAIJob(ctx, rec.ID); err == nil {
-					stats.Enqueued++
-				}
-			}
 		}
 	}
 	return stats

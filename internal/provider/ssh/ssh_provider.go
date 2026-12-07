@@ -83,7 +83,6 @@ func (p *Provider) Capabilities() provider.Capabilities {
 		Readable:   true,
 		Writable:   true,
 		Indexed:    false,
-		AISearch:   false,
 		Watchable:  false,
 		NativeTags: p.native.Load(),
 	}

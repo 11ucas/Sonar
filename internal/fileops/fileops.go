@@ -358,7 +358,7 @@ func (m *Manager) BatchMove(ctx context.Context, hostID provider.HostID, pairs [
 	}
 	if len(done) > 0 {
 		if label == "" {
-			label = fmt.Sprintf("Organize %d files", len(done))
+			label = fmt.Sprintf("Move %d files", len(done))
 		}
 		m.pushUndo(undoItem{
 			kind:        opBatchMove,

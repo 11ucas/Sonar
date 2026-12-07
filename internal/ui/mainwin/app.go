@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/11ucas/sonar/internal/ai"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
@@ -92,7 +91,7 @@ type Tab struct {
 	DirSkeleton           bool
 	dirCancel             context.CancelFunc
 	dirSkeletonTimer      *time.Timer
-	CategoryID            string // non-empty when viewing an AI smart category
+	CategoryID            string // non-empty when viewing a Finder tag collection
 	CategoryLbl           string
 	NativeTagKey          string
 	NativeTagName         string
@@ -217,7 +216,6 @@ type App struct {
 	activeTab          int
 	homeDir            string
 	favorites          []favoriteItem
-	cats               []store.Category
 	hostMetaMu         sync.Mutex
 	hostMetaRefreshing map[provider.HostID]bool
 
@@ -251,8 +249,6 @@ type App struct {
 	lastDropPaneID         uint64
 	lastDropZone           PreviewDropZone
 	previewToolbarExpanded bool
-	previewAIHintUntil     time.Time
-	previewAIHintTab       uint64
 	unsubPreviewToolbar    func()
 
 	// Quick-Jump fuzzy search modal state
@@ -291,13 +287,7 @@ type App struct {
 	moveConflictOpen bool
 	moveConflict     *moveConflictState
 
-	// v0.2 Organize Folder Diff modal state
-	organizeOpen bool
-	organizePlan *ai.OrganizePlan
-	organizeList ui.ListState
-	organizeErr  string
-
-	// Unified Settings modal state (General / Appearance / AI)
+	// Unified Settings modal state
 	settingsOpen       bool
 	settingsTab        string
 	settingsLangOpen   bool
@@ -320,17 +310,12 @@ type App struct {
 	connectInviteTimer  *time.Timer
 	connectInviteGen    uint64
 	confirmPeerRevokeFn func(name string) bool
-	aiCfgDraft          config.AIConfig
-	aiNeverUploadCSV    string
-	aiSavedSnapshot     config.AIConfig
-	aiSavedNeverUpload  string
-
-	s3Config      s3prov.Config
-	s3Credentials s3prov.Credentials
-	s3Preset      string
-	s3R2Advanced  bool
-	s3R2Temporary bool
-	s3Task        *s3Task
+	s3Config            s3prov.Config
+	s3Credentials       s3prov.Credentials
+	s3Preset            string
+	s3R2Advanced        bool
+	s3R2Temporary       bool
+	s3Task              *s3Task
 
 	// v0.3 Add Remote Host modal state
 	addHostOpen             bool
@@ -391,7 +376,7 @@ type App struct {
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
 	dirWatcher *index.DirWatcher
 
-	// Optional hooks used in tests to control async Tree Mode / AI Category / Directory loading & OS launch
+	// Optional hooks used in tests to control async Tree Mode / tag collection / Directory loading & OS launch
 	treeLoadAsyncFn     func(fn func())
 	categoryLoadAsyncFn func(fn func())
 	dirLoadAsyncFn      func(fn func())
@@ -401,8 +386,6 @@ type App struct {
 	// Startup optimization, skeleton loading state & instrumentation
 	deferredInit     bool
 	favoritesLoading bool
-	catsLoading      bool
-	catsHostID       provider.HostID
 	firstFrameFired  bool
 	onFirstFrame     func()
 	onStartupTiming  func(stage string, dur time.Duration)
@@ -533,9 +516,6 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 	if deferLoad {
 		a.favorites = initialFavorites(home)
 		a.favoritesLoading = true
-		a.cats = store.BuiltinCategories()
-		a.catsLoading = true
-		a.catsHostID = hostID
 		first.DirLoading = true
 		first.DirSkeleton = true
 		return a
@@ -543,7 +523,6 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 
 	a.refreshICloudStatus()
 	a.favorites = resolveFavorites(home, a.snapshotFavoritesConfig())
-	a.refreshCategories()
 	a.loadTab(first)
 	return a
 }
@@ -574,7 +553,7 @@ func (a *App) SetCloseWindowHandler(fn func()) {
 	a.closeWindowFn = fn
 }
 
-// SetOnPrefsChanged configures a callback notified when shared settings (theme/language/AI/device-switch/shortcuts) change.
+// SetOnPrefsChanged configures a callback notified when shared settings (theme/language/device-switch/shortcuts) change.
 func (a *App) SetOnPrefsChanged(fn func()) {
 	a.onPrefsChanged = fn
 }
@@ -652,7 +631,7 @@ func (a *App) applyResolvedTheme() {
 	}
 }
 
-// SyncFromConfig pulls updated shared preferences (theme, language, AI) into this window.
+// SyncFromConfig pulls updated shared preferences (theme, language) into this window.
 func (a *App) SyncFromConfig() {
 	apply := func() {
 		a.refreshShortcutKeymap()
@@ -666,15 +645,14 @@ func (a *App) SyncFromConfig() {
 			a.cancelQuickSearch()
 			for _, tab := range a.tabs {
 				if tab.CategoryID != "" {
-					tab.CategoryLbl = a.categoryDisplayName(tab.CategoryID)
+					if tab.nativeTagView() {
+						tab.CategoryLbl = "#" + tab.NativeTagName
+					}
 				} else {
 					a.applyFilterAndSort(tab)
 				}
 			}
 			a.refreshAllPreviewLanguages()
-		}
-		if a.settingsOpen && !a.isAIDraftDirty() {
-			a.loadAIDraftFromEngine()
 		}
 		a.applyGitAutoTreeToOpenTabs(a.eng.Config.GitAutoTree)
 		a.applyImageAutoGridToOpenTabs(a.eng.Config.ImageAutoGrid)
@@ -967,7 +945,9 @@ func (a *App) SetLanguage(lang string) {
 	a.cancelQuickSearch()
 	for _, tab := range a.tabs {
 		if tab.CategoryID != "" {
-			tab.CategoryLbl = a.categoryDisplayName(tab.CategoryID)
+			if tab.nativeTagView() {
+				tab.CategoryLbl = "#" + tab.NativeTagName
+			}
 		} else {
 			a.applyFilterAndSort(tab)
 		}
@@ -1039,7 +1019,6 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			return
 		}
 		a.win.Update(func() {
-			a.refreshCategoriesAsync()
 			a.refreshLiveLocalTabs()
 			a.refreshNativeTagsFromIndex()
 			if a.quickOpen && !a.quickSearching && a.quickScanDir == "" {
@@ -1213,29 +1192,6 @@ func (a *App) startDeferredInit() {
 		})
 	}()
 
-	// 2. Load live SQLite category counts asynchronously without blocking the first frame.
-	go func() {
-		t0 := time.Now()
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		cats, err := a.eng.Store.ListCategoriesForHost(ctx, string(hostID))
-		cancel()
-		if a.onStartupTiming != nil {
-			a.onStartupTiming("categories_load", time.Since(t0))
-		}
-		if a.win == nil {
-			return
-		}
-		a.win.Update(func() {
-			if a.activeCategoryHostID() != string(hostID) {
-				return
-			}
-			a.catsLoading = false
-			if err == nil {
-				a.cats = cats
-				a.syncOpenCategoryTotals()
-			}
-		})
-	}()
 }
 
 // OpenQuickJump opens the fuzzy search overlay (callable from global hotkey or tray menu).
@@ -1437,14 +1393,6 @@ func (a *App) activeCategoryHostID() string {
 	return string(provider.LocalHostID)
 }
 
-func (a *App) hostSupportsAICategories(hostID provider.HostID) bool {
-	if hostID == "" {
-		hostID = provider.LocalHostID
-	}
-	p, ok := a.eng.Registry.Get(hostID)
-	return ok && p.Capabilities().AISearch
-}
-
 func (a *App) compactDisplayPath(hostID provider.HostID, fullPath string) string {
 	if fullPath == "" {
 		return ""
@@ -1492,83 +1440,6 @@ func (a *App) compactParentPath(hostID provider.HostID, fullPath string) string 
 	return a.compactDisplayPath(hostID, dirPathForHost(hostID, fullPath))
 }
 
-func (a *App) refreshCategories() {
-	hostID := provider.HostID(a.activeCategoryHostID())
-	a.catsHostID = hostID
-	if !a.hostSupportsAICategories(hostID) {
-		a.cats = nil
-		a.catsLoading = false
-		return
-	}
-	cats, err := a.eng.Store.ListCategoriesForHost(context.Background(), string(hostID))
-	if err == nil {
-		a.cats = cats
-		a.syncOpenCategoryTotals()
-	}
-}
-
-func (a *App) refreshCategoriesAsync() {
-	hostID := provider.HostID(a.activeCategoryHostID())
-	if !a.hostSupportsAICategories(hostID) {
-		a.cats = nil
-		a.catsLoading = false
-		a.catsHostID = hostID
-		return
-	}
-	if a.catsHostID != hostID {
-		a.cats = nil
-		a.catsLoading = true
-	}
-	if a.win == nil {
-		a.refreshCategories()
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		cats, err := a.eng.Store.ListCategoriesForHost(ctx, string(hostID))
-		cancel()
-		if err != nil || a.win == nil {
-			return
-		}
-		a.win.Update(func() {
-			if a.activeCategoryHostID() != string(hostID) {
-				return
-			}
-			prevCurTotal := -1
-			cur := a.curTab()
-			if cur != nil && cur.CategoryID != "" {
-				prevCurTotal = cur.CategoryTotal
-			}
-			a.cats = cats
-			a.catsHostID = hostID
-			a.catsLoading = false
-			a.syncOpenCategoryTotals()
-			if cur != nil && cur.CategoryID != "" && !cur.nativeTagView() && !cur.CategoryLoading && !cur.CategoryLoadingMore &&
-				strings.TrimSpace(cur.FilterText) == "" && prevCurTotal >= 0 && cur.CategoryTotal != prevCurTotal {
-				a.loadCategoryPage(cur, false, false)
-			}
-		})
-	}()
-}
-
-func (a *App) syncOpenCategoryTotals() {
-	a.cancelQuickSearch()
-	for _, tab := range a.tabs {
-		if tab != nil && tab.CategoryID != "" && !tab.nativeTagView() && strings.TrimSpace(tab.FilterText) == "" {
-			tab.CategoryTotal = a.categoryTotalCount(tab.CategoryID)
-		}
-	}
-}
-
-func (a *App) categoryTotalCount(catID string) int {
-	for _, c := range a.cats {
-		if c.ID == catID {
-			return c.Count
-		}
-	}
-	return 0
-}
-
 func (a *App) folderSort(category bool) (SortField, bool) {
 	if category && a.sortField == SortAdded {
 		return SortName, false
@@ -1576,14 +1447,14 @@ func (a *App) folderSort(category bool) (SortField, bool) {
 	return a.sortField, a.sortDesc
 }
 
-func (a *App) categorySortField() store.CategorySort {
+func (a *App) categorySortField() store.NativeTagSort {
 	switch a.sortField {
 	case SortSize:
-		return store.CategorySortSize
+		return store.NativeTagSortSize
 	case SortModified:
-		return store.CategorySortModified
+		return store.NativeTagSortModified
 	default:
-		return store.CategorySortName
+		return store.NativeTagSortName
 	}
 }
 
@@ -1644,8 +1515,6 @@ func entriesFromStoreRecords(recs []store.FileRecord) []provider.Entry {
 			Size:            r.Size,
 			ModTime:         time.Unix(0, r.ModTimeNs),
 			MimeType:        r.MimeType,
-			Category:        r.CategoryID,
-			Tags:            r.Tags,
 			NativeTags:      r.NativeTags,
 			NativeTagsKnown: r.NativeTagsKnown,
 		})
@@ -1654,7 +1523,7 @@ func entriesFromStoreRecords(recs []store.FileRecord) []provider.Entry {
 }
 
 func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
-	if t == nil || t.CategoryID == "" {
+	if t == nil || !t.nativeTagView() {
 		return
 	}
 	if appendPage {
@@ -1680,11 +1549,7 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 		t.CategoryLoading = true
 		t.CategoryLoadingMore = false
 		t.CategoryHasMore = false
-		if t.nativeTagView() {
-			t.CategoryTotal = a.nativeTagCount(t.NativeTagKey)
-		} else {
-			t.CategoryTotal = a.categoryTotalCount(t.CategoryID)
-		}
+		t.CategoryTotal = a.nativeTagCount(t.NativeTagKey)
 		t.ErrMsg = ""
 		if !hadEntries || a.win == nil {
 			t.CategorySkeleton = true
@@ -1730,26 +1595,14 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 	filter := strings.TrimSpace(t.FilterText)
 	nativeKey := t.NativeTagKey
 	loadPage := func(ctx context.Context) ([]store.FileRecord, bool, error) {
-		if nativeKey != "" {
-			res, err := a.eng.Store.FilesByNativeTagPage(ctx, store.NativeTagPageOptions{
-				HostID:   hostID,
-				TagKey:   nativeKey,
-				Filter:   filter,
-				SortBy:   a.categorySortField(),
-				SortDesc: sortDesc,
-				Offset:   offset,
-				Limit:    categoryPageSize,
-			})
-			return res.Records, res.HasMore, err
-		}
-		res, err := a.eng.Store.FilesByCategoryPage(ctx, store.CategoryPageOptions{
-			HostID:     hostID,
-			CategoryID: catID,
-			Filter:     filter,
-			SortBy:     a.categorySortField(),
-			SortDesc:   sortDesc,
-			Offset:     offset,
-			Limit:      categoryPageSize,
+		res, err := a.eng.Store.FilesByNativeTagPage(ctx, store.NativeTagPageOptions{
+			HostID:   hostID,
+			TagKey:   nativeKey,
+			Filter:   filter,
+			SortBy:   a.categorySortField(),
+			SortDesc: sortDesc,
+			Offset:   offset,
+			Limit:    categoryPageSize,
 		})
 		return res.Records, res.HasMore, err
 	}
@@ -2157,7 +2010,6 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.PathEditing = false
 	t.PathErr = ""
 	if previousHostID != hostID && t == a.curTab() {
-		a.refreshCategoriesAsync()
 		if hostID != provider.LocalHostID {
 			a.refreshRemoteHostMetadataAsync(hostID)
 		}
@@ -2214,29 +2066,6 @@ func (a *App) goForward(t *Tab) {
 		t.BackStack = append(t.BackStack, t.Dir)
 	}
 	a.loadDirInternal(t, t.HostID, next, "")
-}
-
-func (a *App) navigateCategory(t *Tab, cat store.Category) {
-	if t == nil || !a.hostSupportsAICategories(t.HostID) {
-		return
-	}
-	a.markWindowInteracted()
-	t.resetCategoryLoading()
-	t.CategoryID = cat.ID
-	t.CategoryLbl = a.tr.CategoryName(cat.ID, cat.Name)
-	t.NativeTagKey = ""
-	t.NativeTagName = ""
-	t.NativeTagColor = 0
-	t.NativeTagMixed = false
-	t.CategoryTotal = cat.Count
-	t.resetDirectorySearch()
-	t.PathEditing = false
-	t.PathErr = ""
-	t.SelectedIdx = 0
-	t.AnchorIdx = 0
-	t.clearSelection()
-	a.syncActiveDirWatches()
-	a.loadTab(t)
 }
 
 func (a *App) startPathEdit(t *Tab) {
@@ -2754,7 +2583,6 @@ func (a *App) openInNewTab(ent provider.Entry) {
 		return
 	}
 	a.curTab().stopS3SearchPage()
-	previousHostID := a.curTab().HostID
 	dir := ent.Path
 	sel := ""
 	if !ent.IsDir {
@@ -2764,9 +2592,6 @@ func (a *App) openInNewTab(ent provider.Entry) {
 	nt := a.newWorkspaceTab(ent.HostID, dir)
 	a.tabs = append(a.tabs, nt)
 	a.activeTab = len(a.tabs) - 1
-	if nt.HostID != previousHostID {
-		a.refreshCategoriesAsync()
-	}
 	a.loadDirInternal(nt, ent.HostID, dir, sel)
 }
 
@@ -3069,29 +2894,6 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 	}
 	a.statusNote = a.crossHostTransferNote(payload.HostID, dstHost, a.tf("note.transferred_host", transferred, dstHost))
 	a.reloadAffectedTabs(dstHost, map[string]bool{cleanDst: true})
-}
-
-// handleDropToCategory batch-assigns & locks dragged files to an AI Category in the sidebar.
-func (a *App) handleDropToCategory(payload DragPayload, catID string) {
-	currentHostID := provider.HostID(a.activeCategoryHostID())
-	if isS3Host(payload.HostID) || payload.HostID != currentHostID ||
-		!a.hostSupportsAICategories(currentHostID) {
-		return
-	}
-	if len(payload.Paths) == 0 || catID == "" {
-		return
-	}
-	a.markWindowInteracted()
-	updated := 0
-	for _, p := range payload.Paths {
-		if err := a.eng.Store.SetManualCategory(context.Background(), string(payload.HostID), p, catID); err == nil {
-			updated++
-		}
-	}
-	if updated > 0 {
-		a.refreshCategories()
-		a.statusNote = a.tf("note.assigned_category", updated, a.categoryDisplayName(catID))
-	}
 }
 
 // handleExternalOSDrop imports files dropped from the OS (Finder / Desktop) into the active directory.
@@ -3443,12 +3245,7 @@ func (a *App) View(c *ui.Context) {
 		a.cancelMoveConflict()
 	}
 
-	// Organize Folder Diff Modal (v0.2)
-	a.viewModal(c, "modal:organize", &a.organizeOpen, false, func() {
-		a.viewOrganizeModal(c)
-	})
-
-	// Unified Settings Modal (General / Appearance / AI / About)
+	// Unified Settings Modal
 	if a.viewModal(c, "modal:settings", &a.settingsOpen, false, func() {
 		a.viewSettingsModal(c)
 	}) {
@@ -3516,7 +3313,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.shortcut(c, shortcut.ActionOpenSettings) {
 		if a.settingsOpen {
 			a.CloseSettingsModal()
-		} else if !a.organizeOpen && !a.addHostOpen && !a.shortcutsOpen {
+		} else if !a.addHostOpen && !a.shortcutsOpen {
 			a.OpenSettingsModal(SettingsTabGeneral)
 		}
 		return
@@ -3542,7 +3339,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.moveConflictOpen {
 		return
 	}
-	if a.organizeOpen || a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen || a.nativeTagPickerOpen {
+	if a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen || a.nativeTagPickerOpen {
 		return
 	}
 	if a.deviceMenuOpen {

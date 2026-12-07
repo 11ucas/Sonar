@@ -44,12 +44,6 @@ func TestBundleHelpers(t *testing.T) {
 	en := New(LangEN)
 	zh := New(LangZH)
 
-	if en.CategoryName("code", "Code Projects") != "Code Projects" {
-		t.Fatalf("unexpected EN category name")
-	}
-	if zh.CategoryName("code", "Code Projects") != "代码项目" {
-		t.Fatalf("unexpected ZH category name: %s", zh.CategoryName("code", "Code Projects"))
-	}
 	if zh.FavoriteLabel("Downloads") != "下载" {
 		t.Fatalf("unexpected ZH favorite label: %s", zh.FavoriteLabel("Downloads"))
 	}

@@ -793,6 +793,16 @@ pre,
   border-top: 1px solid var(--border-grid);
 }
 
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--border-grid);
+}
+
+.grid-3 .feature-cell + .feature-cell {
+  border-left: 1px solid var(--border-grid);
+}
+
 .feature-cell {
   min-width: 0;
   display: flex;
@@ -1598,6 +1608,7 @@ pre,
   }
 
   .grid-2x2,
+  .grid-3,
   .eco-grid,
   .highlights-grid,
   .install-section-grid,
@@ -1606,8 +1617,10 @@ pre,
   }
 
   .feature-cell:nth-child(odd),
+  .grid-3 .feature-cell + .feature-cell,
   .install-card {
     border-right: none;
+    border-left: none;
   }
 
   .install-card:last-child {

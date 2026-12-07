@@ -324,11 +324,11 @@ func TestGitRepoAutoTreeAndPreferenceRules(t *testing.T) {
 		t.Fatalf("expected git repo to stay in ViewGrid when GitAutoTree is false, got %v", app.curViewMode())
 	}
 
-	// AI category falls back from ViewTree to ViewList.
+	// Finder tag collections fall back from ViewTree to ViewList.
 	app.SetViewMode(ViewTree)
-	app.curTab().CategoryID = "code"
+	app.curTab().CategoryID = nativeTagCategoryID("code")
 	if app.effectiveViewMode(app.curTab()) != ViewList {
-		t.Fatalf("expected AI category view to fall back from ViewTree to ViewList")
+		t.Fatalf("expected Finder tag view to fall back from ViewTree to ViewList")
 	}
 }
 
@@ -750,6 +750,7 @@ func TestRenderTreeSnapshots(t *testing.T) {
 	app.SetThemeMode(config.ThemeDark)
 	app.OpenSettingsModal(SettingsTabGeneral)
 	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 	savePNG("settings-general-tree.png")
 }
 

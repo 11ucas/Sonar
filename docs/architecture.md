@@ -1,6 +1,6 @@
 # Sonar 架构设计文档
 
-> **定位**：面向 macOS 与 Linux（远期扩展至 Android）的跨平台智能文件管理器。以 **全栈 Go + MyGo** 构建原生级流畅体验，围绕「路径模糊直达」「类 VSCode 插件化多格式预览」「本地索引与 AI 自动分类」「去中心化跨主机互搜」四大核心能力设计。
+> **定位**：面向 macOS 与 Linux（远期扩展至 Android）的跨平台文件管理器。以 **全栈 Go + MyGo** 构建原生级流畅体验，围绕「路径模糊直达」「类 VSCode 插件化多格式预览」「本地索引与 Finder 标签」「去中心化跨主机互搜」四大核心能力设计。
 
 ---
 
@@ -9,14 +9,14 @@
 ### 1.1 解决的痛点
 1. **找文件慢**：层级深、路径难记 → 通过本地实时索引 + 路径段模糊匹配 + Frecency 排序 + 全局快捷键浮窗，实现毫秒级定位与一键直达。
 2. **预览能力弱**：原生 Quick Look 扩展难、格式少、交互弱 → 主窗口保持原生 GPU 渲染，右侧预览区按文件类型按需内嵌 WebView，以类 VSCode 插件协议复用 Web 生态。
-3. **文件杂乱无归类**：人工维护文件夹成本高 → 分层索引 + 规则引擎预分类 + 本地优先的可插拔 AI 分类，构建无损虚拟分类视图，并对杂乱目录提供可确认、可撤销的整理建议。
+3. **文件归类分散**：Finder 标签往往只存在于系统文件管理器 → 读取并保留文件系统原生标签，按标签聚合浏览，同时在全局快搜中用 `#` 直接定位标签集合。
 4. **多设备文件割裂**：macOS、Linux 服务器/台式机与 Android 之间查找不便 → 抽象统一 `Provider` 接口，支持无头 `daemon` 与 SSH/SFTP 双接入模式，去中心化跨主机联邦检索。
 
 ### 1.2 核心架构原则
 * **纯 Go 零 CGO 优先**：基于 [MyGo](https://mygo.run/zh)（`purego` + GPU 原生 UI）与纯 Go SQLite（`modernc.org/sqlite`），默认保持 `CGO_ENABLED=0`，最大化简化 macOS/Linux 交叉编译与单文件分发。
-* **单一代码库，双运行模式**：核心引擎（索引、监听、搜索、文件操作、AI 调度）与桌面 UI 解耦；桌面端常驻托盘内嵌引擎，远程服务器通过 `sonar daemon` 无头模式运行。
+* **单一代码库，双运行模式**：核心引擎（索引、监听、搜索、文件操作）与桌面 UI 解耦；桌面端常驻托盘内嵌引擎，远程服务器通过 `sonar daemon` 无头模式运行。
 * **原生壳 + 按需 WebView**：主界面（目录树、文件列表、多标签、全局快搜浮窗）纯原生 GPU 渲染；仅在预览富媒体或插件格式时在右侧预览区挂载内嵌 `ui.WebView`，兼顾极致性能与生态扩展。
-* **安全与无损默认**：AI 分类永不静默移动磁盘文件；预览插件默认禁网、仅授权访问当前文件且默认只读；文件删除默认走系统回收站并保留操作撤销栈。
+* **安全与无损默认**：文件操作不会绕过用户确认批量移动文件；预览插件默认禁网、仅授权访问当前文件且默认只读；文件删除默认走系统回收站并保留操作撤销栈。
 
 ---
 
@@ -36,7 +36,6 @@ flowchart TB
         Registry["Host & Provider Registry"]
         Search["Unified Search Router\n(路径模糊 / Frecency / 前缀路由 / 联邦汇总)"]
         Indexer["Layered Indexer\n(Watcher + 元数据层 + 内容提取层)"]
-        AI["AI Classifier & Organizer\n(规则预分类 + OpenAI 兼容模型 + 后台队列)"]
         PreviewMgr["Preview Manager\n(WebView 插件调度 + CLI 适配器)"]
         FileOps["FileOps & Undo Stack\n(OS Trash / 批量重命名 / 跨主机传输)"]
         DB[("SQLite + FTS5\n(modernc.org/sqlite)")]
@@ -66,7 +65,6 @@ flowchart TB
     Search <--> Registry
     Search <--> DB
     Indexer --> DB
-    AI <--> DB
     FileOps <--> Registry
     Registry --> LocalP
     Registry --> DaemonP
@@ -92,7 +90,7 @@ sonar/
 │   └── mobile/                # (v0.3) gomobile 导出桥接层
 ├── internal/
 │   ├── app/                   # 应用生命周期、配置加载、单实例锁、系统托盘与全局快捷键
-│   ├── engine/                # 核心引擎组装器（统一协调 Provider / Search / Index / AI / Preview）
+│   ├── engine/                # 核心引擎组装器（统一协调 Provider / Search / Index / Preview）
 │   ├── connectivity/          # 邀请 URL、中转客户端、主机管理、WebSocket net.Conn、私有 token 文件
 │   ├── provider/              # 统一抽象层：LocalProvider / DaemonProvider / SSHProvider
 │   │   ├── local/             # 本机 FS、Trash 适配、目录监听
@@ -102,7 +100,6 @@ sonar/
 │   ├── store/                 # SQLite(FTS5) 持久化层、Migration、查询仓储
 │   ├── search/                # 路径段模糊匹配、Frecency 打分、前缀解析器、联邦查询聚合
 │   ├── preview/               # 预览路由器、WebView 插件加载器、Loopback Bridge、CLI 适配器
-│   ├── ai/                    # 规则预分类器、OpenAI 兼容推理客户端、后台任务队列、整理方案生成
 │   ├── fileops/               # 复制/移动/删除(回收站)/重命名/压缩包浏览、事务与撤销栈
 │   ├── daemon/                # 无头服务端、mTLS 配对、受信客户端证书
 │   └── ui/                    # MyGo 原生 UI 层
@@ -160,7 +157,7 @@ type ReadRange struct {
 // FileProvider 负责基础目录浏览、流式读写与文件变更操作
 type FileProvider interface {
 	HostID() HostID
-	Capabilities() Capabilities // 标记是否支持索引、AI 分类、实时监听、写入等
+	Capabilities() Capabilities // 标记是否支持索引、Finder 标签、实时监听、写入等
 
 	ListDir(ctx context.Context, path string) ([]Entry, error)
 	Stat(ctx context.Context, path string) (Entry, error)
@@ -173,7 +170,7 @@ type FileProvider interface {
 	DeletePermanent(ctx context.Context, path string) error
 }
 
-// SearchProvider 负责路径、内容与分类检索（LocalProvider 与 RemoteDaemonProvider 实现）
+// SearchProvider 负责路径、内容与原生标签检索（LocalProvider 与 RemoteDaemonProvider 实现）
 type SearchProvider interface {
 	Search(ctx context.Context, q SearchQuery) ([]SearchHit, error)
 }
@@ -186,7 +183,8 @@ type SearchProvider interface {
 | 目录浏览 / 文件读写 | ✅ | ✅ | ✅ |
 | 流式分片预览（大文件/视频） | ✅ | ✅ | ✅ (SFTP Seek) |
 | 毫秒级路径模糊索引 | ✅ | ✅ | ⚠️ 仅当前目录实时过滤 / 缓存 |
-| 内容全文搜索与 AI 分类 | ✅ | ✅ | ❌ |
+| 内容全文搜索 | ✅ | ✅ | ❌ |
+| Finder 原生标签（macOS） | ✅ | ✅ | ❌ |
 | 实时文件变更推送 | ✅ | ✅ | ❌ (按需刷新) |
 
 ---
@@ -204,12 +202,12 @@ type SearchProvider interface {
    * 通过 `mygo.GlobalShortcut.Register(...)` 注册系统级快捷键（如 macOS `Cmd+Shift+F` / Linux `Alt+Space`，支持自定义）。
    * 浮窗常驻内存并保持隐藏，触发快捷键时瞬间置顶居中显示，零 WebView 启动开销。
 3. **系统托盘（Tray）**：
-   * 关闭主窗口时默认最小化至托盘，保持本机索引监听、后台 AI 队列与（可选的）远程服务在线。
+   * 关闭主窗口时默认最小化至托盘，保持本机索引监听与（可选的）远程服务在线。
 
 ### 5.2 三栏布局与键位体系
 * **左栏（导航栏）**：
   * 置顶收藏夹（Home / Desktop / Downloads / 自定义项目目录）
-  * AI 智能分类视图（工作文档、财务票据、代码项目、图片截图等，点击即可跨目录聚合查看）
+  * Finder 标签视图（按文件系统已有标签聚合浏览，支持分页、排序、过滤与拖拽编辑）
   * 主机与设备列表（本机 + 已连接的远程 daemon / SSH 主机，显示在线状态）
   * 可折叠的实时目录树
 * **中栏（工作区）**：
@@ -270,46 +268,27 @@ CREATE TABLE frecency (
     PRIMARY KEY (host_id, path)
 );
 
--- 3. AI 分类主表（一级大类，支持用户自定义增删）
-CREATE TABLE categories (
-    id            TEXT PRIMARY KEY,          -- 如 'work_docs', 'finance', 'code'
-    name          TEXT NOT NULL,
-    icon          TEXT NOT NULL DEFAULT '',
-    is_builtin    INTEGER NOT NULL DEFAULT 1,
-    sort_order    INTEGER NOT NULL DEFAULT 0
-);
-
--- 4. 文件与 AI 分类/摘要映射表
-CREATE TABLE file_ai_meta (
-    file_id       INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
-    category_id   TEXT REFERENCES categories(id) ON DELETE SET NULL,
-    summary       TEXT NOT NULL DEFAULT '',  -- 一句话摘要
-    source        TEXT NOT NULL,             -- 'rule' | 'local_llm' | 'cloud_llm' | 'manual'
-    confidence    REAL NOT NULL DEFAULT 1.0,
-    is_locked     INTEGER NOT NULL DEFAULT 0,-- 手动修正后置 1，禁止重扫覆盖
-    classified_at INTEGER NOT NULL
-);
-CREATE INDEX idx_file_ai_category ON file_ai_meta(category_id);
-
--- 5. 细粒度标签表（1-3 个自由标签）
-CREATE TABLE file_tags (
+-- 3. Finder 原生标签表
+CREATE TABLE file_native_tags (
     file_id       INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
-    tag           TEXT NOT NULL,
-    PRIMARY KEY (file_id, tag)
+    tag_name      TEXT NOT NULL,
+    tag_key       TEXT NOT NULL,
+    color         INTEGER NOT NULL DEFAULT 0,
+    ordinal       INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (file_id, tag_key)
 );
-CREATE INDEX idx_file_tags_tag ON file_tags(tag);
+CREATE INDEX idx_file_native_tags_key ON file_native_tags(tag_key, file_id);
 
--- 6. 内容层全文检索表（FTS5）
+-- 4. 内容层全文检索表（FTS5）
 CREATE VIRTUAL TABLE content_fts USING fts5(
     host_id UNINDEXED,
     path UNINDEXED,
     title,
     body,
-    tags,
     tokenize = 'unicode61'
 );
 
--- 7. 远程主机注册与状态表（v0.3）
+-- 5. 远程主机注册与状态表（v0.3）
 CREATE TABLE hosts (
     id            TEXT PRIMARY KEY,
     name          TEXT NOT NULL,
@@ -318,17 +297,6 @@ CREATE TABLE hosts (
     fingerprint   TEXT NOT NULL DEFAULT '',
     last_seen_at  INTEGER NOT NULL DEFAULT 0,
     config_json   TEXT NOT NULL DEFAULT '{}'
-);
-
--- 8. 后台 AI 分类任务队列
-CREATE TABLE ai_jobs (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    file_id       INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
-    status        TEXT NOT NULL DEFAULT 'pending', -- pending | running | done | failed | skipped
-    attempts      INTEGER NOT NULL DEFAULT 0,
-    last_error    TEXT NOT NULL DEFAULT '',
-    updated_at    INTEGER NOT NULL,
-    UNIQUE(file_id)
 );
 ```
 
@@ -341,8 +309,8 @@ CREATE TABLE ai_jobs (
 * **轻量前缀路由**：
   * 无前缀：默认搜本机路径与文件名（支持跨层级模糊匹配）；
   * `/`：仅搜索目录（极速目录跳转）；
-  * `#`：按 AI 分类或标签筛选（如 `#票据 2026`）；
-  * `?`：检索内容层全文（FTS5 命中代码/文档正文与摘要）；
+  * `#`：按 Finder 原生标签筛选（如 `#票据 2026`）；
+  * `?`：检索内容层全文（FTS5 命中代码/文档正文）；
   * `@`：限定或跨远程主机查询（如 `@nas docker` 或 `@all 简历`）；
 * **直达动作**：选中候选结果后：
   * `Enter`：主窗口立刻定位到对应目录并高亮选中该文件（同步刷新右侧预览）；
@@ -451,45 +419,9 @@ max_output_bytes = 2097152
 
 ---
 
-## 8. AI 自动分类与整理建议引擎（v0.2）
+## 8. 远程主机与多端互联设计（v0.3）
 
-### 8.1 分级分类管线（低成本、低电量、高隐私）
-
-```mermaid
-flowchart LR
-    File["新增/变更文件\n(配置目录内)"] --> Lock{"is_locked == 1?"}
-    Lock -->|是| Skip["跳过，保留用户手动分类"]
-    Lock -->|否| Rule["1. 本地规则引擎预分类\n(路径特征/Git仓库/MIME/扩展名)"]
-    Rule -->|高置信度命中| SaveRule["写入 SQLite\n(source=rule, 零 Token)"]
-    Rule -->|模糊文档/截图/未命中| Privacy{"命中隐私禁传规则?"}
-    Privacy -->|是 & 仅配置了云端| LocalOnly["降级为仅规则分类或等待本地模型"]
-    Privacy -->|允许推理| Extract["提取前 N KB 文本 / OCR / 缩略图"]
-    Extract --> Queue["限流后台队列\n(空闲/插电优先, 并发控制)"]
-    Queue --> LLM["OpenAI 兼容接口\n(默认本地 Ollama/llama.cpp\n可选云端 API)"]
-    LLM --> SaveAI["写入一级分类 + 1-3 标签 + 摘要"]
-```
-
-### 8.2 隐私与成本控制机制
-* **预分类过滤 70%+ 噪音**：源码仓库内的代码文件、音视频、字体、安装包等直接由本地规则秒级归类，绝不消耗大模型算力。
-* **统一 OpenAI 兼容协议**：一套 HTTP 客户端同时对接本地模型（Ollama / llama.cpp / LM Studio / vLLM）与云端模型（OpenAI / Gemini / Claude 兼容网关 / DeepSeek）。
-* **目录级隐私围栏**：支持配置 `never_upload_paths`（如 `~/Documents/Keys`、`~/.ssh`、`~/Finance`）与 `privacy_mode = "local_only" | "hybrid"`，确保敏感目录即使开启云端模型也绝不外传任何字节。
-* **增量与空闲调度**：按文件 `content_hash` 去重；支持设置并发上限、每日云端 Token 预算上限，以及在笔记本使用电池时自动降频。
-
-### 8.3 分类体系与「杂乱目录整理建议」
-* **两级分类 + 用户锁定**：
-  * 内置实用一级分类（工作文档、财务票据、代码项目、图片与截图、设计素材、影音媒体、安装包与归档、个人资料），用户可自由增删改名称与 Prompt 描述；
-  * 每个文件附带 1–3 个 AI 细粒度标签（如 `#发票` `#2026Q4` `#合同`）与一句话摘要，同步写入 `content_fts` 支持 `#标签` 与 `?摘要` 检索；
-  * 用户在界面手动修改分类后自动设置 `is_locked = 1`，后续重扫永不覆盖。
-* **安全整理建议（针对 `Downloads` / `Desktop` 等目录）**：
-  1. 用户点击「智能整理此目录」→ AI 根据该目录下文件的虚拟分类与命名生成一份结构化的**迁移计划（Move Plan）**；
-  2. 原生界面展示「原路径 → 建议目标路径 + 理由」对比清单，用户可逐条勾选/取消或微调目标文件夹；
-  3. 点击确认后以事务日志执行移动，并在 `fileops` 撤销栈中记录完整批次，支持一键完整回滚。
-
----
-
-## 9. 远程主机与多端互联设计（v0.3）
-
-### 9.1 去中心化双接入模式
+### 8.1 去中心化双接入模式
 1. **`sonar daemon`（全功能高速节点）**：
    * 在目标 Linux / macOS 主机运行 `sonar daemon`，复用同一份索引器与搜索核心。
    * **传输与接口**：HTTP/1.1 文件/搜索 API，支持 Range 流式读写与实时联邦搜索。
@@ -498,7 +430,7 @@ flowchart LR
 2. **SSH / SFTP Provider（零部署兜底）**：
    * 直接复用本机 `~/.ssh/config` 与 SSH Agent / 密钥，免去在远程生产服务器或跳板机安装任何守护进程，即可享受与本机一致的三栏浏览与右侧 WebView 流式预览。
 
-### 9.2 Sonar Connect 自建中转
+### 8.2 Sonar Connect 自建中转
 
 Sonar Connect 让处于 NAT、防火墙或不同网络后的两台 Sonar 设备只凭一个 HTTPS URL 与二维码完成连接，不依赖中心账号或公网入站端口。
 
@@ -517,17 +449,17 @@ Sonar Connect 让处于 NAT、防火墙或不同网络后的两台 Sonar 设备�
    * 撤销客户端时先删除本地证书信任并断开现有隧道，再尽力删除 Worker token；直连 daemon 的信任记录不受影响。
    * CLI 主机使用 `sonar daemon --connect`，默认连接官方 Relay；自建部署可追加 `--relay <url>`。启动后打印邀请 URL 与终端二维码，`SIGHUP` 生成新邀请；`sonar connect clients list|revoke` 在主机停止时管理客户端。
 
-### 9.3 跨主机联邦搜索与离线快照
+### 8.3 跨主机联邦搜索与离线快照
 * **实时联邦查询**：搜索 `@all <关键词>` 或 `@<host> <关键词>` 时，本地 `SearchRouter` 并发向所有在线 `RemoteDaemonProvider` 派发查询（设 800ms 超时预算），结果返回后结合主机权重与匹配分实时流式归并展示。
-* **可选元数据快照**：对常连远程主机，支持后台增量拉取压缩后的轻量路径/分类元数据快照存入本地 SQLite（`host_id != 'local'`），即便远程主机休眠或断网，依然可离线查目录结构，点击预览/打开时提示主机离线。
+* **可选元数据快照**：对常连远程主机，支持后台增量拉取压缩后的轻量路径与基础元数据快照存入本地 SQLite（`host_id != 'local'`），即便远程主机休眠或断网，依然可离线查目录结构，点击预览/打开时提示主机离线。
 
-### 9.4 Android 端定位与代码复用
+### 8.4 Android 端定位与代码复用
 * 通过 `gomobile` 将 `internal/provider/remote`、`internal/search`、`internal/daemon` 编译为 Android AAR/库，复用加密配对、联邦搜索与流式传输核心。
 * 移动端 UI（Kotlin Jetpack Compose 或 Flutter）聚焦高频场景：随时随地跨主机搜文件、在线预览与下载/分享，以及按需将手机 `Download` / `DCIM` / `Documents` 目录作为对等节点暴露给局域网/组网内的电脑端。
 
 ---
 
-## 10. 跨平台 OS 适配与工程注意事项
+## 9. 跨平台 OS 适配与工程注意事项
 
 | 平台/领域 | 关键适配点与对策 |
 | :--- | :--- |
@@ -538,7 +470,7 @@ Sonar Connect 让处于 NAT、防火墙或不同网络后的两台 Sonar 设备�
 
 ---
 
-## 11. 分阶段开发路线图与验收标准
+## 10. 分阶段开发路线图与验收标准
 
 ### 阶段一：v0.1 — 日常可用的新 Finder 底座
 * **目标**：在 macOS 与 Linux 上跑通日常主力文件管理、毫秒级模糊直达与核心格式一体化预览。
@@ -550,13 +482,13 @@ Sonar Connect 让处于 NAT、防火墙或不同网络后的两台 Sonar 设备�
   5. 混合预览宿主（原生摘要 + 内嵌 `ui.WebView` + Loopback Bridge + CLI 适配器）与首批 6 个内置插件（代码含轻量编辑、Markdown、图片/音视频、PDF、CSV/JSON 表格、压缩包树浏览）。
 * **验收标准**：20 万文件 `$HOME` 模糊搜索延迟 < 30ms；主窗口冷启动 < 500ms；预览区可在代码/PDF/图片/压缩包之间丝滑切换无内存泄漏。
 
-### 阶段二：v0.2 — 内容层索引与 AI 自动分类
-* **目标**：解决「文件杂乱找不清」痛点，建立无损虚拟分类视图与整理建议流。
+### 阶段二：v0.2 — 内容层索引与 Finder 标签浏览
+* **目标**：补齐正文检索与文件系统原生标签能力，让已有归类在 Sonar 内继续可用。
 * **交付物**：
   1. 内容层增量文本提取器 + FTS5 `?` 内容检索；
-  2. 本地规则预分类引擎 + 可插拔 OpenAI 兼容客户端（内置 Ollama 本地预设与云端配置、隐私围栏）；
-  3. 后台限流分类队列、侧边栏 AI 智能分类视图、`#` 分类/标签检索、手动修正与锁定；
-  4. 针对 `Downloads` / `Desktop` 等目录的「智能整理方案预览 → 确认执行 → 一键撤销」工作流。
+  2. Finder 原生标签读写、标签编辑弹窗与跨主机能力降级提示；
+  3. 侧边栏标签集合、分页/排序/过滤、`#` 标签检索与拖拽更新；
+  4. 标签集合与目录视图之间的统一选择、预览和文件操作体验。
 
 ### 阶段三：v0.3 — 远程主机互联与移动端扩展
 * **目标**：打通 macOS / Linux / Android 跨设备查找与流式预览。

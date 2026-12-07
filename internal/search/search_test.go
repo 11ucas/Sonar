@@ -14,29 +14,30 @@ import (
 
 func TestParseQueryPrefixes(t *testing.T) {
 	cases := []struct {
-		raw      string
-		mode     QueryMode
-		category string
-		host     string
-		terms    string
+		raw   string
+		mode  QueryMode
+		tag   string
+		exact bool
+		host  string
+		terms string
 	}{
-		{"sf/int/pv", ModeAll, "", "", "sf/int/pv"},
-		{"/projects", ModeDirsOnly, "", "", "projects"},
-		{"#code bridge", ModeCategory, "code", "", "bridge"},
-		{`#"客户 发票" invoice`, ModeCategory, "客户 发票", "", "invoice"},
-		{"?architecture", ModeContent, "", "", "architecture"},
-		{"@nas backup", ModeHost, "", "nas", "backup"},
+		{"sf/int/pv", ModeAll, "", false, "", "sf/int/pv"},
+		{"/projects", ModeDirsOnly, "", false, "", "projects"},
+		{"#code bridge", ModeTag, "code", false, "", "bridge"},
+		{`#"客户 发票" invoice`, ModeTag, "客户 发票", true, "", "invoice"},
+		{"?architecture", ModeContent, "", false, "", "architecture"},
+		{"@nas backup", ModeHost, "", false, "nas", "backup"},
 	}
 	for _, tc := range cases {
 		pq := ParseQuery(tc.raw)
-		if pq.Mode != tc.mode || pq.Category != tc.category || pq.Host != tc.host || pq.Terms != tc.terms {
-			t.Fatalf("ParseQuery(%q) = %+v, want mode=%v cat=%q host=%q terms=%q",
-				tc.raw, pq, tc.mode, tc.category, tc.host, tc.terms)
+		if pq.Mode != tc.mode || pq.Tag != tc.tag || pq.TagExact != tc.exact || pq.Host != tc.host || pq.Terms != tc.terms {
+			t.Fatalf("ParseQuery(%q) = %+v, want mode=%v tag=%q exact=%v host=%q terms=%q",
+				tc.raw, pq, tc.mode, tc.tag, tc.exact, tc.host, tc.terms)
 		}
 	}
 }
 
-func TestNativeTagSearchExactPriorityQuotedAndAIFallback(t *testing.T) {
+func TestNativeTagSearchExactPriorityQuotedAndPartial(t *testing.T) {
 	eng := New(nil)
 	now := time.Now().Unix()
 	eng.ApplyDelta("local", []store.FileRecord{
@@ -44,38 +45,36 @@ func TestNativeTagSearchExactPriorityQuotedAndAIFallback(t *testing.T) {
 			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "客户 发票", Color: 4}}, IndexedAt: now},
 		{HostID: "local", Path: "/docs/native_old.pdf", ParentPath: "/docs", Name: "native_old.pdf",
 			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "客户 发票 old", Color: 2}}, IndexedAt: now},
-		{HostID: "local", Path: "/docs/ai_invoice.pdf", ParentPath: "/docs", Name: "ai_invoice.pdf",
-			Tags: []string{"客户 发票"}, NativeTagsKnown: true, IndexedAt: now},
 		{HostID: "local", Path: "/docs/fallback.md", ParentPath: "/docs", Name: "fallback.md",
-			Tags: []string{"docs"}, NativeTagsKnown: true, IndexedAt: now},
+			NativeTagsKnown: true, IndexedAt: now},
 		{HostID: "local", Path: "/deep/a/b/native_invoice_archive.pdf", ParentPath: "/deep/a/b", Name: "native_invoice_archive.pdf",
 			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "Priority", Color: 4}}, IndexedAt: now},
-		{HostID: "local", Path: "/ai_invoice_archive.pdf", ParentPath: "/", Name: "ai_invoice_archive.pdf",
-			Tags: []string{"Priority"}, NativeTagsKnown: true, IndexedAt: now},
+		{HostID: "local", Path: "/native_invoice_archive.pdf", ParentPath: "/", Name: "native_invoice_archive.pdf",
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "Priority Archive", Color: 4}}, IndexedAt: now},
 	}, nil)
 
 	pq := ParseQuery(`#"客户 发票"`)
-	if !pq.CategoryExact || pq.Category != "客户 发票" {
+	if !pq.TagExact || pq.Tag != "客户 发票" {
 		t.Fatalf("quoted parse = %+v", pq)
 	}
 	hits := eng.Search(context.Background(), `#"客户 发票"`, 10)
-	if len(hits) != 2 {
-		t.Fatalf("expected native exact + AI exact, got %+v", hits)
-	}
-	if hits[0].Name != "native_invoice.pdf" || hits[1].Name != "ai_invoice.pdf" {
-		t.Fatalf("expected native exact ranked above AI exact, got %+v", hits)
+	if len(hits) != 1 || hits[0].Name != "native_invoice.pdf" {
+		t.Fatalf("expected only the exact native tag, got %+v", hits)
 	}
 	follow := eng.Search(context.Background(), `#"客户 发票" native_invoice`, 10)
 	if len(follow) != 1 || follow[0].Name != "native_invoice.pdf" {
 		t.Fatalf("expected quoted tag plus filename condition, got %+v", follow)
 	}
-	priority := eng.Search(context.Background(), `#"Priority" invoice_archive`, 10)
+	priority := eng.Search(context.Background(), `#Priority invoice_archive`, 10)
 	if len(priority) != 2 || priority[0].Name != "native_invoice_archive.pdf" {
-		t.Fatalf("native exact tag must outrank an otherwise better AI-tag path, got %+v", priority)
+		t.Fatalf("exact tag must outrank a partial match, got %+v", priority)
 	}
-	fallback := eng.Search(context.Background(), "#docs fallback", 10)
-	if len(fallback) != 1 || fallback[0].Name != "fallback.md" {
-		t.Fatalf("expected AI tag fallback search, got %+v", fallback)
+	partial := eng.Search(context.Background(), "#Priority", 10)
+	if len(partial) != 2 || partial[0].Name != "native_invoice_archive.pdf" {
+		t.Fatalf("expected exact and partial native tag matches, got %+v", partial)
+	}
+	if fallback := eng.Search(context.Background(), "#docs fallback", 10); len(fallback) != 0 {
+		t.Fatalf("tag search must not fall back to non-native metadata, got %+v", fallback)
 	}
 }
 
@@ -90,12 +89,13 @@ func TestFuzzyPathSearchAndFrecency(t *testing.T) {
 	records := []store.FileRecord{
 		{HostID: "local", Path: "/home/u/projects/sonar/internal/preview", ParentPath: "/home/u/projects/sonar/internal", Name: "preview", IsDir: true, IndexedAt: now},
 		{HostID: "local", Path: "/home/u/projects/sonar/internal/preview/manager.go", ParentPath: "/home/u/projects/sonar/internal/preview", Name: "manager.go", Ext: ".go", IsDir: false, Size: 1200, IndexedAt: now},
-		{HostID: "local", Path: "/home/u/Documents/2026_invoice.pdf", ParentPath: "/home/u/Documents", Name: "2026_invoice.pdf", Ext: ".pdf", IsDir: false, Size: 4096, IndexedAt: now},
+		{HostID: "local", Path: "/home/u/Documents/2026_invoice.pdf", ParentPath: "/home/u/Documents", Name: "2026_invoice.pdf", Ext: ".pdf", IsDir: false, Size: 4096, IndexedAt: now,
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "invoice", Color: 4}}},
 	}
 	if err := st.UpsertFiles(context.Background(), records); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.UpsertContentFTS(context.Background(), "local", "/home/u/Documents/2026_invoice.pdf", "2026_invoice.pdf", "quarterly cloud hosting invoice total 420", "invoice"); err != nil {
+	if err := st.UpsertContentFTS(context.Background(), "local", "/home/u/Documents/2026_invoice.pdf", "2026_invoice.pdf", "quarterly cloud hosting invoice total 420"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -119,7 +119,7 @@ func TestFuzzyPathSearchAndFrecency(t *testing.T) {
 		t.Fatalf("expected 0 dir hits for /manager, got %d", len(dirHits))
 	}
 
-	// Prefix "#": rule-classified category/tag match.
+	// Prefix "#": Finder tag match.
 	catHits := eng.Search(context.Background(), "#invoice", 10)
 	if len(catHits) != 1 || catHits[0].Name != "2026_invoice.pdf" {
 		t.Fatalf("expected 2026_invoice.pdf for #invoice, got %+v", catHits)
@@ -152,22 +152,24 @@ func TestSearchApplyDeltaIncrementalUpdates(t *testing.T) {
 	now := time.Now().Unix()
 	eng.ApplyDelta("local", []store.FileRecord{
 		{HostID: "local", Path: "/ws/proj", ParentPath: "/ws", Name: "proj", IsDir: true, IndexedAt: now},
-		{HostID: "local", Path: "/ws/proj/server.go", ParentPath: "/ws/proj", Name: "server.go", Ext: ".go", Size: 200, IndexedAt: now},
-		{HostID: "local", Path: "/ws/notes.md", ParentPath: "/ws", Name: "notes.md", Ext: ".md", Size: 100, CategoryID: "finance", Tags: []string{"manual"}, IndexedAt: now},
+		{HostID: "local", Path: "/ws/proj/server.go", ParentPath: "/ws/proj", Name: "server.go", Ext: ".go", Size: 200, IndexedAt: now,
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "code", Color: 4}}},
+		{HostID: "local", Path: "/ws/notes.md", ParentPath: "/ws", Name: "notes.md", Ext: ".md", Size: 100, IndexedAt: now,
+			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "finance", Color: 4}}},
 	}, nil)
 
 	hits := eng.Search(context.Background(), "#code server", 10)
 	if len(hits) != 1 || hits[0].Path != "/ws/proj/server.go" {
-		t.Fatalf("expected rule-classified server.go via ApplyDelta, got %+v", hits)
+		t.Fatalf("expected Finder-tagged server.go via ApplyDelta, got %+v", hits)
 	}
 
-	// Updating notes.md without CategoryID must preserve existing AI/manual category.
+	// Updating notes.md without new tag observations must preserve its Finder tags.
 	eng.ApplyDelta("local", []store.FileRecord{
 		{HostID: "local", Path: "/ws/notes.md", ParentPath: "/ws", Name: "notes.md", Ext: ".md", Size: 250, IndexedAt: now},
 	}, nil)
 	finHits := eng.Search(context.Background(), "#finance notes", 10)
 	if len(finHits) != 1 || finHits[0].Size != 250 {
-		t.Fatalf("expected preserved finance category and updated size=250, got %+v", finHits)
+		t.Fatalf("expected preserved Finder tag and updated size=250, got %+v", finHits)
 	}
 
 	// Deleting directory /ws/proj must remove both /ws/proj and descendant /ws/proj/server.go.

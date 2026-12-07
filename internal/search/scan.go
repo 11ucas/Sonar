@@ -77,7 +77,7 @@ func scanInterruption(ctx context.Context) Status {
 }
 
 func (e *Engine) walkDirectory(scanCtx context.Context, req Request, pq ParsedQuery, emit func([]Hit)) Result {
-	if e.reg == nil || pq.Mode == ModeHost || pq.Mode == ModeCategory {
+	if e.reg == nil || pq.Mode == ModeHost || pq.Mode == ModeTag {
 		return Result{Status: Unavailable}
 	}
 	fs, ok := e.reg.Get(req.HostID)

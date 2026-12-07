@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,20 +18,6 @@ type CLIAdapterConfig struct {
 	OutputType     string   `toml:"output_type"` // text | html | image | json
 	TimeoutMs      int      `toml:"timeout_ms"`
 	MaxOutputBytes int64    `toml:"max_output_bytes"`
-}
-
-// AIConfig configures the rule pre-classifier, content extractor, and OpenAI-compatible LLM/VLM client.
-type AIConfig struct {
-	Enabled           bool     `toml:"enabled"`
-	Provider          string   `toml:"provider"`            // "ollama" | "openai_compatible"
-	BaseURL           string   `toml:"base_url"`            // e.g. "http://127.0.0.1:11434/v1"
-	APIKey            string   `toml:"api_key"`             // optional; falls back to SONAR_AI_API_KEY
-	Model             string   `toml:"model"`               // e.g. "qwen2.5:7b"
-	PrivacyMode       string   `toml:"privacy_mode"`        // "local_only" | "hybrid"
-	NeverUploadPaths  []string `toml:"never_upload_paths"`  // paths never sent to non-local endpoints
-	ContentRoots      []string `toml:"content_roots"`       // directories eligible for content-layer extraction
-	MaxContentBytes   int64    `toml:"max_content_bytes"`   // default 64KB
-	MaxConcurrentJobs int      `toml:"max_concurrent_jobs"` // default 2
 }
 
 // Theme display modes.
@@ -126,7 +113,6 @@ type Config struct {
 	FavoritesInitialized bool                `toml:"favorites_initialized,omitempty"`
 	MacOSFDAPrompted     bool                `toml:"macos_fda_prompted,omitempty"`
 	ICloudEnabled        bool                `toml:"icloud_enabled,omitempty"`
-	AI                   AIConfig            `toml:"ai"`
 	Connect              ConnectConfig       `toml:"connect"`
 }
 
@@ -289,15 +275,8 @@ func mergeDefaultIgnoreNames(existing []string) []string {
 func Default() *Config {
 	home, _ := os.UserHomeDir()
 	roots := []string{}
-	contentRoots := []string{}
 	if home != "" {
 		roots = append(roots, home)
-		for _, sub := range []string{"Documents", "Downloads", "Desktop"} {
-			p := filepath.Join(home, sub)
-			if st, err := os.Stat(p); err == nil && st.IsDir() {
-				contentRoots = append(contentRoots, p)
-			}
-		}
 	}
 	shortcut := "Alt+Shift+Space"
 	if runtime.GOOS == "darwin" {
@@ -315,32 +294,7 @@ func Default() *Config {
 		IndexRoots:       roots,
 		IgnoreNames:      DefaultIgnoreNames(),
 		CLIAdapters:      []CLIAdapterConfig{},
-		AI: AIConfig{
-			Enabled:     true,
-			Provider:    "ollama",
-			BaseURL:     "http://127.0.0.1:11434/v1",
-			Model:       "qwen2.5:7b",
-			PrivacyMode: "local_only",
-			NeverUploadPaths: []string{
-				"~/.ssh",
-				"~/.gnupg",
-				"~/.aws",
-				"~/Documents/Keys",
-				"~/Finance",
-			},
-			ContentRoots:      contentRoots,
-			MaxContentBytes:   64 * 1024,
-			MaxConcurrentJobs: 2,
-		},
 	}
-}
-
-// EffectiveAPIKey returns the configured API key or the SONAR_AI_API_KEY env var.
-func (a AIConfig) EffectiveAPIKey() string {
-	if a.APIKey != "" {
-		return a.APIKey
-	}
-	return os.Getenv("SONAR_AI_API_KEY")
 }
 
 // ConfigDir returns the OS-appropriate config directory for Sonar.
@@ -388,14 +342,8 @@ func Load() (*Config, error) {
 	if _, err := toml.Decode(string(data), cfg); err != nil {
 		return cfg, err
 	}
-	if cfg.AI.MaxContentBytes <= 0 {
-		cfg.AI.MaxContentBytes = 64 * 1024
-	}
-	if cfg.AI.MaxConcurrentJobs <= 0 {
-		cfg.AI.MaxConcurrentJobs = 2
-	}
-	if cfg.AI.PrivacyMode == "" {
-		cfg.AI.PrivacyMode = "local_only"
+	if err := removeLegacyAISection(path, data); err != nil {
+		return cfg, err
 	}
 	cfg.Theme = NormalizeThemeMode(cfg.Theme)
 	cfg.DeviceSwitchMode = NormalizeDeviceSwitchMode(cfg.DeviceSwitchMode)
@@ -416,6 +364,43 @@ func Load() (*Config, error) {
 		cfg.Favorites = cleaned
 	}
 	return cfg, nil
+}
+
+func removeLegacyAISection(path string, data []byte) error {
+	var raw map[string]any
+	if _, err := toml.Decode(string(data), &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["ai"]; !ok {
+		return nil
+	}
+	delete(raw, "ai")
+
+	mode := os.FileMode(0o600)
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".config.toml-*")
+	if err != nil {
+		return fmt.Errorf("create cleaned config: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		return fmt.Errorf("set cleaned config permissions: %w", err)
+	}
+	if err := toml.NewEncoder(tmp).Encode(raw); err != nil {
+		tmp.Close()
+		return fmt.Errorf("encode cleaned config: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close cleaned config: %w", err)
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return fmt.Errorf("replace cleaned config: %w", err)
+	}
+	return nil
 }
 
 // Save writes the current config to config.toml.

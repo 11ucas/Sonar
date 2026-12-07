@@ -115,7 +115,6 @@ func newNativeTagUIApp(t *testing.T) (*App, *engine.Engine, string, *fakeNativeP
 	cfg := config.Default()
 	cfg.Language = i18n.LangEN
 	cfg.IndexRoots = []string{root}
-	cfg.AI.Enabled = false
 	eng, err := engine.New(cfg, engine.Options{
 		DBPath:         ":memory:",
 		DisableWatcher: true,
@@ -157,20 +156,19 @@ func TestNativeTagSidebarColumnAndCollectionPage(t *testing.T) {
 
 	native, extra, color, ok := app.entryNativeTagDisplay(provider.Entry{
 		HostID: provider.LocalHostID, NativeTags: []provider.NativeTag{{Name: "Work", Color: 2}}, NativeTagsKnown: true,
-		Tags: []string{"docs"},
 	})
 	if !ok || native != "Work" || extra != 0 || color != 2 {
 		t.Fatalf("native display = %q +%d color=%d ok=%v", native, extra, color, ok)
 	}
 	if tag, _, _, _ := app.entryNativeTagDisplay(provider.Entry{
-		HostID: provider.LocalHostID, NativeTagsKnown: true, Tags: []string{"docs"},
+		HostID: provider.LocalHostID, NativeTagsKnown: true,
 	}); tag != "" {
-		t.Fatalf("native-capable host must not fall back to AI tag, got %q", tag)
+		t.Fatalf("native-capable host without tags must render no tag, got %q", tag)
 	}
 	if tag, _, _, _ := app.entryNativeTagDisplay(provider.Entry{
-		HostID: provider.HostID("ssh-mac"), Tags: []string{"docs"},
-	}); tag != "docs" {
-		t.Fatalf("unsupported host should fall back to AI tag, got %q", tag)
+		HostID: provider.HostID("ssh-mac"),
+	}); tag != "" {
+		t.Fatalf("host without native tag support must render no tag, got %q", tag)
 	}
 	if tag, extra, _, ok := app.entryNativeTagDisplay(provider.Entry{
 		HostID: provider.LocalHostID, NativeTagsKnown: true,
@@ -207,32 +205,25 @@ func TestQuickJumpUsesNativeTagDisplayRules(t *testing.T) {
 	app.quickResultsValid = true
 	app.quickHits = []search.Hit{
 		{
-			HostID: provider.LocalHostID,
-			Path:   filepath.Join(root, "alpha.txt"),
-			Name:   "alpha.txt",
-			Tags:   []string{"docsonly"},
+			HostID:     provider.LocalHostID,
+			Path:       filepath.Join(root, "alpha.txt"),
+			Name:       "alpha.txt",
+			NativeTags: []provider.NativeTag{{Name: "NativeOnly", Color: 4}},
 		},
 		{
 			HostID: provider.HostID("legacy-mac"),
 			Path:   filepath.Join(root, "beta.txt"),
 			Name:   "beta.txt",
-			Tags:   []string{"legacy-ai"},
 		},
 	}
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if tt.HasText("#docsonly") {
-		t.Fatal("native-capable host must not show an AI-tag fallback in Quick Jump")
-	}
-	if !tt.HasText("#legacy-ai") {
-		t.Fatal("host without native-tag support should still show its AI tag in Quick Jump")
-	}
-
-	app.quickHits[0].NativeTags = []provider.NativeTag{{Name: "NativeOnly", Color: 4}}
-	tt.Frame()
 	if !tt.HasText("#NativeOnly") {
-		t.Fatal("expected the native tag to take priority in Quick Jump")
+		t.Fatal("expected the Finder tag in Quick Jump")
+	}
+	if tt.HasText("#docsonly") || tt.HasText("#legacy-ai") {
+		t.Fatal("retired AI tags must not render in Quick Jump")
 	}
 }
 

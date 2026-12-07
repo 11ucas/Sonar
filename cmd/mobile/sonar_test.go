@@ -25,7 +25,6 @@ func TestMobileClientFacadeAgainstLiveDaemon(t *testing.T) {
 
 	cfg := config.Default()
 	cfg.IndexRoots = []string{docsDir}
-	cfg.AI.Enabled = false
 	srvEng, err := engine.New(cfg, engine.Options{
 		DBPath:         ":memory:",
 		IdentityDir:    filepath.Join(srvRoot, "id"),

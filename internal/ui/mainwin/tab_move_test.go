@@ -614,7 +614,7 @@ func TestTopTabDropExclusionsAndActiveTabTreeLift(t *testing.T) {
 
 	app, eng, _ := newTabMoveTestApp(t, srcDir, i18n.LangEN)
 
-	// Add an AI Category tab and a remote host tab
+	// Add a Finder tag collection tab and a remote host tab
 	catTab := app.newWorkspaceTab(provider.LocalHostID, "")
 	catTab.CategoryID = "finance"
 	catTab.CategoryLbl = "Finance"
@@ -627,7 +627,7 @@ func TestTopTabDropExclusionsAndActiveTabTreeLift(t *testing.T) {
 	// Eligibility checks
 	payload := DragPayload{HostID: provider.LocalHostID, Paths: []string{subFile}}
 	if app.canMovePayloadToTab(payload, catTab) {
-		t.Fatalf("AI Category tab must NOT accept drag-drop move")
+		t.Fatalf("tag collection tab must NOT accept drag-drop move")
 	}
 	if app.canMovePayloadToTab(payload, remoteTab) {
 		t.Fatalf("Cross-host tab must NOT accept drag-drop move")
@@ -695,7 +695,7 @@ func TestRightClickMoveToTabSubmenuAndDisambiguation(t *testing.T) {
 	tt.CloseMenu()
 	tt.Frame()
 
-	// 2. Open archive, projA/shared, projB/shared, AI category tab, and remote tab
+	// 2. Open archive, projA/shared, projB/shared, tag collection tab, and remote tab
 	archiveTab := addDirectoryTab(app, provider.LocalHostID, archiveDir)
 	addDirectoryTab(app, provider.LocalHostID, sharedA)
 	sharedBTab := addDirectoryTab(app, provider.LocalHostID, sharedB)
@@ -713,7 +713,7 @@ func TestRightClickMoveToTabSubmenuAndDisambiguation(t *testing.T) {
 	// Verify disambiguation labels directly
 	targets := app.moveToTabTargets(provider.LocalHostID, []string{filepath.Join(srcDir, "one.txt")})
 	if len(targets) != 3 {
-		t.Fatalf("expected 3 eligible same-host directory tabs (excluding current, AI, remote), got %d: %+v", len(targets), targets)
+		t.Fatalf("expected 3 eligible same-host directory tabs (excluding current, tag, remote), got %d: %+v", len(targets), targets)
 	}
 	if targets[0].Label != "archive" {
 		t.Fatalf("expected unique tab label 'archive', got %q", targets[0].Label)

@@ -17,7 +17,6 @@ func newMacPermissionTestApp(t *testing.T) (*App, *engine.Engine, string) {
 	cfg := config.Default()
 	cfg.Language = i18n.LangEN
 	cfg.IndexRoots = []string{root}
-	cfg.AI.Enabled = false
 	eng, err := engine.New(cfg, engine.Options{
 		DBPath:        ":memory:",
 		IdentityDir:   t.TempDir(),

@@ -5,7 +5,109 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/BurntSushi/toml"
 )
+
+func TestLoadRemovesLegacyAISectionAndPreservesOtherKeys(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	dir := ConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config.toml")
+	const secret = "sk-legacy-secret"
+	legacy := []byte(`theme = "dark"
+language = "zh-CN"
+future_key = "keep-me"
+
+[ai]
+endpoint = "https://api.example.com/v1"
+api_key = "` + secret + `"
+model = "legacy-model"
+
+[future]
+enabled = true
+`)
+	if err := os.WriteFile(path, legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if cfg.Theme != ThemeDark || cfg.Language != "zh-CN" {
+		t.Fatalf("known config keys changed: theme=%q language=%q", cfg.Theme, cfg.Language)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "[ai]") || strings.Contains(string(raw), secret) || strings.Contains(string(raw), "legacy-model") {
+		t.Fatalf("legacy AI config was not removed:\n%s", raw)
+	}
+	var decoded map[string]any
+	if _, err := toml.Decode(string(raw), &decoded); err != nil {
+		t.Fatalf("cleaned config is invalid TOML: %v\n%s", err, raw)
+	}
+	if decoded["future_key"] != "keep-me" {
+		t.Fatalf("unknown top-level key was not preserved: %#v", decoded["future_key"])
+	}
+	future, ok := decoded["future"].(map[string]any)
+	if !ok || future["enabled"] != true {
+		t.Fatalf("unknown table was not preserved: %#v", decoded["future"])
+	}
+	if _, ok := decoded["ai"]; ok {
+		t.Fatalf("legacy [ai] table remains after Load: %#v", decoded["ai"])
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("config permissions = %o, want 600", got)
+	}
+}
+
+func TestLoadWithoutLegacyAISectionDoesNotRewriteConfig(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	dir := ConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config.toml")
+	original := []byte("# keep this comment\ntheme = \"light\"\n\n[connect]\nenabled = true\n")
+	if err := os.WriteFile(path, original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Unix(1_700_000_000, 0)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Load(); err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != string(original) {
+		t.Fatalf("config without [ai] was rewritten:\n%s", raw)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.ModTime().Equal(stamp) {
+		t.Fatalf("config mtime changed from %v to %v", stamp, info.ModTime())
+	}
+}
 
 func TestGitAutoTreeConfigPersistence(t *testing.T) {
 	xdg := t.TempDir()

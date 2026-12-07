@@ -46,7 +46,6 @@ func NewClient(appDataDir string) (*Client, error) {
 	}
 	cfg := config.Default()
 	cfg.IndexRoots = nil
-	cfg.AI.Enabled = false
 
 	eng, err := engine.New(cfg, engine.Options{
 		DBPath:         filepath.Join(appDataDir, "sonar-mobile.db"),

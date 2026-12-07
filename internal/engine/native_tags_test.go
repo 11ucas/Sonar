@@ -62,7 +62,6 @@ func TestApplyNativeTagsMergesLatestAndRollsBackBatchFailure(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Default()
 	cfg.IndexRoots = []string{root}
-	cfg.AI.Enabled = false
 	eng, err := New(cfg, Options{
 		DBPath:        ":memory:",
 		IdentityDir:   t.TempDir(),
@@ -120,7 +119,6 @@ func TestApplyNativeTagsValidatesAndNormalizesChanges(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Default()
 	cfg.IndexRoots = []string{root}
-	cfg.AI.Enabled = false
 	eng, err := New(cfg, Options{DBPath: ":memory:", IdentityDir: t.TempDir(), DeferIndexing: true})
 	if err != nil {
 		t.Fatal(err)
