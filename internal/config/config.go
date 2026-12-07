@@ -125,6 +125,7 @@ type Config struct {
 	Favorites            []FavoriteConfig    `toml:"favorites,omitempty"`
 	FavoritesInitialized bool                `toml:"favorites_initialized,omitempty"`
 	MacOSFDAPrompted     bool                `toml:"macos_fda_prompted,omitempty"`
+	ICloudEnabled        bool                `toml:"icloud_enabled,omitempty"`
 	AI                   AIConfig            `toml:"ai"`
 	Connect              ConnectConfig       `toml:"connect"`
 }
@@ -295,12 +296,6 @@ func Default() *Config {
 			p := filepath.Join(home, sub)
 			if st, err := os.Stat(p); err == nil && st.IsDir() {
 				contentRoots = append(contentRoots, p)
-			}
-		}
-		if runtime.GOOS == "darwin" {
-			icloudDrive := filepath.Join(home, "Library", "Mobile Documents", "com~apple~CloudDocs")
-			if st, err := os.Stat(icloudDrive); err == nil && st.IsDir() {
-				contentRoots = append(contentRoots, icloudDrive)
 			}
 		}
 	}

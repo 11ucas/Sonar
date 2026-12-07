@@ -215,12 +215,32 @@ func (idx *Indexer) Run(ctx context.Context) {
 
 // Watch listens for incremental filesystem events under the configured roots.
 func (idx *Indexer) Watch(ctx context.Context) {
-	idx.watch(ctx)
+	idx.watch(ctx, nil)
+}
+
+// WatchRoots listens for incremental filesystem events under the explicitly provided roots.
+func (idx *Indexer) WatchRoots(ctx context.Context, roots []string) {
+	if len(roots) == 0 {
+		return
+	}
+	idx.watch(ctx, roots)
 }
 
 // ScanAll incrementally scans all configured roots, skipping unchanged files and only
 // writing added/modified rows or removing deleted paths in batched SQLite transactions.
 func (idx *Indexer) ScanAll(ctx context.Context) {
+	idx.scanRoots(ctx, idx.effectiveRoots())
+}
+
+// ScanRoots incrementally scans the provided root directories without touching other configured roots.
+func (idx *Indexer) ScanRoots(ctx context.Context, roots []string) {
+	if len(roots) == 0 {
+		return
+	}
+	idx.scanRoots(ctx, roots)
+}
+
+func (idx *Indexer) scanRoots(ctx context.Context, roots []string) {
 	idx.mu.Lock()
 	if idx.status.Indexing {
 		idx.mu.Unlock()
@@ -261,7 +281,7 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 	}
 
 	visitedDirs := make(map[dirIdentity]struct{}, 256)
-	for _, root := range idx.effectiveRoots() {
+	for _, root := range roots {
 		if root == "" {
 			continue
 		}
@@ -385,16 +405,21 @@ func (idx *Indexer) ScanAll(ctx context.Context) {
 	}
 }
 
-func (idx *Indexer) watch(ctx context.Context) {
+func (idx *Indexer) watch(ctx context.Context, explicitRoots []string) {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
 		return
 	}
 	defer watcher.Close()
 
+	roots := explicitRoots
+	if len(roots) == 0 {
+		roots = idx.effectiveRoots()
+	}
+
 	watched := 0
 	watchedDirs := make(map[dirIdentity]struct{}, 256)
-	for _, root := range idx.effectiveRoots() {
+	for _, root := range roots {
 		if root == "" {
 			continue
 		}

@@ -691,3 +691,48 @@ func TestCategoryHostScopingAndParentPathFilter(t *testing.T) {
 		t.Fatalf("expected query plan without temp B-tree sort, got: %s", planText)
 	}
 }
+
+func TestDeletePathPOSIXAndWindowsSubtrees(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	records := []FileRecord{
+		{HostID: "local", Path: "/Users/alice/Library/Mobile Documents/com~apple~CloudDocs/a.txt", ParentPath: "/Users/alice/Library/Mobile Documents/com~apple~CloudDocs", Name: "a.txt", IndexedAt: 1},
+		{HostID: "local", Path: "/Users/alice/Library/Mobile Documents Extra/keep.txt", ParentPath: "/Users/alice/Library/Mobile Documents Extra", Name: "keep.txt", IndexedAt: 1},
+		{HostID: "local", Path: `C:\Users\alice\Library\Mobile Documents\com~apple~CloudDocs\b.txt`, ParentPath: `C:\Users\alice\Library\Mobile Documents\com~apple~CloudDocs`, Name: "b.txt", IndexedAt: 1},
+		{HostID: "local", Path: `C:\Users\alice\Library\Mobile Documents Extra\keep.txt`, ParentPath: `C:\Users\alice\Library\Mobile Documents Extra`, Name: "keep.txt", IndexedAt: 1},
+	}
+	if err := st.UpsertFiles(ctx, records); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range records {
+		if err := st.UpsertContentFTS(ctx, r.HostID, r.Path, r.Name, "body", ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.RecordVisit(ctx, r.HostID, r.Path); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := st.DeletePath(ctx, "local", "/Users/alice/Library/Mobile Documents"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeletePath(ctx, "local", `C:\Users\alice\Library\Mobile Documents`); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, gone := range []string{records[0].Path, records[2].Path} {
+		if _, ok, err := st.GetFileByPath(ctx, "local", gone); err != nil || ok {
+			t.Fatalf("expected %q deleted, ok=%v err=%v", gone, ok, err)
+		}
+	}
+	for _, kept := range []string{records[1].Path, records[3].Path} {
+		if _, ok, err := st.GetFileByPath(ctx, "local", kept); err != nil || !ok {
+			t.Fatalf("expected sibling prefix %q kept, ok=%v err=%v", kept, ok, err)
+		}
+	}
+}

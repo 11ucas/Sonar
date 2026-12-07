@@ -413,18 +413,28 @@ type App struct {
 	macPermissionBusy    bool
 	macPermissionOpen    bool
 
-	// macOS iCloud Drive state, sync ops, and safety modals
-	icloudStatus          icloud.Status
-	icloudOps             icloud.SyncOps
-	icloudAsyncFn         func(fn func())
-	icloudDownloading     map[string]bool
-	icloudDeleteOpen      bool
-	icloudDeleteTab       *Tab
-	icloudDeleteEntries   []provider.Entry
-	icloudStubGuardOpen   bool
-	icloudStubGuardTab    *Tab
-	icloudStubGuardEntry  provider.Entry
-	icloudStubGuardAction string // "rename" | "copy"
+	// macOS iCloud Drive state, sync ops, enable modal, and safety modals
+	icloudStatus           icloud.Status
+	icloudDetectFn         func(home, platformOS string) icloud.Status
+	icloudOpenSettingsFn   func() error
+	icloudOps              icloud.SyncOps
+	icloudAsyncFn          func(fn func())
+	icloudDownloading      map[string]bool
+	icloudEnableOpen       bool
+	icloudEnableBusy       bool
+	icloudEnableState      string // "" | "denied" | "unavailable"
+	icloudEnableTargetTab  *Tab
+	icloudEnableTargetPath string
+	icloudEnableTargetFile string
+	icloudEnableOpenNewTab bool
+	icloudSettingsErr      string // "" | "denied" | "unavailable"
+	icloudDeleteOpen       bool
+	icloudDeleteTab        *Tab
+	icloudDeleteEntries    []provider.Entry
+	icloudStubGuardOpen    bool
+	icloudStubGuardTab     *Tab
+	icloudStubGuardEntry   provider.Entry
+	icloudStubGuardAction  string // "rename" | "copy"
 
 	// Inline status bar feedback
 	statusNote string
@@ -500,9 +510,23 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		})
 	})
 
+	var pendingICloudStart string
+	if a.shouldInterceptICloudPath(hostID, startDir) {
+		pendingICloudStart = startDir
+		if home != "" {
+			startDir = filepath.Clean(home)
+		} else {
+			startDir = "/"
+		}
+		a.initialDir = startDir
+	}
+
 	first := a.newWorkspaceTab(hostID, startDir)
 	a.tabs = []*Tab{first}
 	a.activeTab = 0
+	if pendingICloudStart != "" {
+		a.openICloudEnableModal(first, pendingICloudStart, "", false)
+	}
 
 	if deferLoad {
 		a.favorites = initialFavorites(home)
@@ -653,6 +677,15 @@ func (a *App) SyncFromConfig() {
 		a.applyGitAutoTreeToOpenTabs(a.eng.Config.GitAutoTree)
 		a.applyImageAutoGridToOpenTabs(a.eng.Config.ImageAutoGrid)
 		a.rebuildFavoritesFromConfig()
+		if a.effectivePlatform() == "darwin" {
+			if !a.icloudEnabled() {
+				a.icloudStatus = icloud.Status{}
+				a.icloudSettingsErr = ""
+				a.evictOpenICloudTabsAndPreviews()
+			} else if !a.icloudStatus.Available {
+				a.refreshICloudStatus()
+			}
+		}
 		if a.win != nil {
 			a.win.Invalidate()
 		}
@@ -1116,14 +1149,17 @@ func (a *App) startDeferredInit() {
 	hostID := first.HostID
 	dir := first.Dir
 	home := a.homeDir
-	platformOS := a.effectivePlatform()
 	favSnap := a.snapshotFavoritesConfig()
+	icloudEnabled := a.icloudEnabled()
 
-	// 1. Load favorites, iCloud Drive status, and initial directory off the UI thread so the window shows immediately.
+	// 1. Load favorites, optional iCloud Drive status (only when explicitly enabled), and initial directory off the UI thread so the window shows immediately.
 	go func() {
 		t0 := time.Now()
 		favs := resolveFavorites(home, favSnap)
-		icStatus := icloud.Detect(home, platformOS)
+		var icStatus icloud.Status
+		if icloudEnabled {
+			icStatus = a.detectICloudStatus()
+		}
 		var entries []provider.Entry
 		var listErr error
 		var next string
@@ -1141,7 +1177,9 @@ func (a *App) startDeferredInit() {
 			return
 		}
 		a.win.Update(func() {
-			a.icloudStatus = icStatus
+			if icloudEnabled {
+				a.applyDetectedICloudStatus(icStatus)
+			}
 			if a.favoritesLoading {
 				a.favorites = favs
 				a.favoritesLoading = false
@@ -2082,6 +2120,10 @@ func (a *App) toggleSort(field SortField) {
 func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile string) {
 	a.markWindowInteracted()
 	cleanDir := cleanPathForHost(hostID, dir)
+	if a.shouldInterceptICloudPath(hostID, cleanDir) {
+		a.openICloudEnableModal(t, cleanDir, selectFile, false)
+		return
+	}
 	if t.HostID != hostID && (isS3Host(t.HostID) || isS3Host(hostID)) {
 		t.BackStack, t.ForwardStack = nil, nil
 	} else if t.Dir != "" && (t.Dir != cleanDir || t.HostID != hostID) && t.CategoryID == "" {
@@ -2144,6 +2186,10 @@ func (a *App) goBack(t *Tab) {
 	}
 	a.markWindowInteracted()
 	prev := t.BackStack[len(t.BackStack)-1]
+	if a.shouldInterceptICloudPath(t.HostID, prev) {
+		a.openICloudEnableModal(t, prev, "", false)
+		return
+	}
 	t.BackStack = t.BackStack[:len(t.BackStack)-1]
 	if t.Dir != "" {
 		t.ForwardStack = append(t.ForwardStack, t.Dir)
@@ -2157,6 +2203,10 @@ func (a *App) goForward(t *Tab) {
 	}
 	a.markWindowInteracted()
 	next := t.ForwardStack[len(t.ForwardStack)-1]
+	if a.shouldInterceptICloudPath(t.HostID, next) {
+		a.openICloudEnableModal(t, next, "", false)
+		return
+	}
 	t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
 	if t.Dir != "" {
 		t.BackStack = append(t.BackStack, t.Dir)
@@ -2264,6 +2314,13 @@ func (a *App) submitPathInput(t *Tab) {
 		resolved = joinPathForHost(t.HostID, t.Dir, resolved)
 	}
 	resolved = cleanPathForHost(t.HostID, resolved)
+	if a.shouldInterceptICloudPath(t.HostID, resolved) {
+		t.PathEditing = false
+		t.PathFocusReq = false
+		t.PathErr = ""
+		a.openICloudEnableModal(t, resolved, "", false)
+		return
+	}
 
 	p, ok := a.eng.Registry.Get(t.HostID)
 	if !ok {
@@ -2684,6 +2741,16 @@ func (a *App) openPackageContents(t *Tab, ent provider.Entry) {
 
 func (a *App) openInNewTab(ent provider.Entry) {
 	a.markWindowInteracted()
+	if a.shouldInterceptICloudPath(ent.HostID, ent.Path) {
+		dir := ent.Path
+		sel := ""
+		if !ent.IsDir {
+			dir = dirPathForHost(ent.HostID, ent.Path)
+			sel = ent.Path
+		}
+		a.openICloudEnableModal(a.curTab(), dir, sel, true)
+		return
+	}
 	a.curTab().stopS3SearchPage()
 	previousHostID := a.curTab().HostID
 	dir := ent.Path
@@ -3403,6 +3470,13 @@ func (a *App) View(c *ui.Context) {
 		a.viewMacOSPermissionModal(c)
 	})
 
+	// iCloud Drive opt-in enable modal (shown before requesting macOS iCloud Drive access).
+	if a.viewModal(c, "modal:icloud-enable", &a.icloudEnableOpen, false, func() {
+		a.viewICloudEnableModal(c)
+	}) {
+		a.closeICloudEnableModal()
+	}
+
 	// iCloud Drive delete confirmation (warns that item will be removed from all iCloud devices).
 	if a.viewModal(c, "modal:icloud-delete", &a.icloudDeleteOpen, false, func() {
 		a.viewICloudDeleteModal(c)
@@ -3442,6 +3516,12 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			a.CloseSettingsModal()
 		} else if !a.organizeOpen && !a.addHostOpen && !a.shortcutsOpen {
 			a.OpenSettingsModal(SettingsTabGeneral)
+		}
+		return
+	}
+	if a.icloudEnableOpen {
+		if c.Shortcut(0, ui.KeyEnter) && a.icloudEnableState == "" && !a.icloudEnableBusy {
+			a.requestEnableICloud(false)
 		}
 		return
 	}

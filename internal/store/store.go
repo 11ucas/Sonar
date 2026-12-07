@@ -971,11 +971,16 @@ func (s *Store) UpsertCategory(ctx context.Context, cat Category) error {
 	return err
 }
 
-// DeletePath removes a file or directory subtree from the index.
+// DeletePath removes a file or directory subtree from the index, full-text table, and frecency cache.
 func (s *Store) DeletePath(ctx context.Context, hostID, path string) error {
-	prefix := strings.TrimRight(path, "/") + "/%"
-	_, err := s.db.ExecContext(ctx, `DELETE FROM files WHERE host_id = ? AND (path = ? OR path LIKE ?)`, hostID, path, prefix)
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM content_fts WHERE host_id = ? AND (path = ? OR path LIKE ?)`, hostID, path, prefix)
+	clean := filepath.Clean(path)
+	trimmed := strings.TrimRight(clean, `/\`)
+	slashPrefix := trimmed + "/"
+	backslashPrefix := trimmed + `\`
+	const where = `host_id = ? AND (path = ? OR substr(path, 1, length(?)) = ? OR substr(path, 1, length(?)) = ?)`
+	_, err := s.db.ExecContext(ctx, `DELETE FROM files WHERE `+where, hostID, clean, slashPrefix, slashPrefix, backslashPrefix, backslashPrefix)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM content_fts WHERE `+where, hostID, clean, slashPrefix, slashPrefix, backslashPrefix, backslashPrefix)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM frecency WHERE `+where, hostID, clean, slashPrefix, slashPrefix, backslashPrefix, backslashPrefix)
 	return err
 }
 

@@ -139,11 +139,11 @@ func (e *Engine) QuerySystem(ctx context.Context, raw string, limit int) Result 
 		if ctx.Err() != nil {
 			return Result{Status: Canceled}
 		}
-		if !filepath.IsAbs(path) || !inRoots(path, e.searchRoots) {
+		if !filepath.IsAbs(path) || e.isExcludedPath(path) || !inRoots(path, e.searchRoots) {
 			continue
 		}
 		resolved, err := filepath.EvalSymlinks(path)
-		if err != nil || !inRoots(resolved, roots) || seen[pathKey(resolved)] {
+		if err != nil || e.isExcludedPath(resolved) || !inRoots(resolved, roots) || seen[pathKey(resolved)] {
 			continue
 		}
 		info, err := os.Stat(resolved)
@@ -278,6 +278,15 @@ func (e *Engine) queryKnown(ctx context.Context, host provider.HostID, pq Parsed
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
+	if host == provider.LocalHostID {
+		filtered := make([]store.FileRecord, 0, len(records))
+		for _, rec := range records {
+			if !e.isExcludedPath(rec.Path) {
+				filtered = append(filtered, rec)
+			}
+		}
+		records = filtered
+	}
 	if pq.Mode != ModeCategory {
 		var current []store.FileRecord
 		for _, record := range records {

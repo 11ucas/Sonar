@@ -640,7 +640,7 @@ func (a *App) viewWorkspace(c *ui.Context) {
 					}
 					el.Children(func() {
 						tabIcon := theme.IconFolder
-						if curTabItem.CategoryID == "" && curTabItem.HostID == provider.LocalHostID && a.icloudStatus.Available &&
+						if curTabItem.CategoryID == "" && curTabItem.HostID == provider.LocalHostID && a.icloudActive() &&
 							cleanPathForHost(curTabItem.HostID, curTabItem.Dir) == cleanPathForHost(curTabItem.HostID, a.icloudRootDir()) {
 							tabIcon = theme.IconCloud
 						}

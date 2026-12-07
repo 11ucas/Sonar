@@ -10,10 +10,12 @@ import (
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/provider"
-	"github.com/11ucas/sonar/internal/provider/local"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
+
+const macOSFilesAndFoldersSettingsURL = "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
 
 func (a *App) icloudSyncOps() icloud.SyncOps {
 	if a.icloudOps != nil {
@@ -22,30 +24,103 @@ func (a *App) icloudSyncOps() icloud.SyncOps {
 	return icloud.DefaultSyncOps{}
 }
 
+func (a *App) icloudEnabled() bool {
+	return a.eng != nil && a.eng.Config != nil && a.eng.Config.ICloudEnabled
+}
+
+func (a *App) icloudActive() bool {
+	return a.effectivePlatform() == "darwin" && a.icloudEnabled() && a.icloudStatus.Available && !a.icloudStatus.PermissionDenied
+}
+
+func (a *App) localMobileDocsDir() string {
+	if a.effectivePlatform() != "darwin" || strings.TrimSpace(a.homeDir) == "" {
+		return ""
+	}
+	return icloud.MobileDocsDir(a.homeDir)
+}
+
+func (a *App) localICloudRootDir() string {
+	if a.effectivePlatform() != "darwin" || strings.TrimSpace(a.homeDir) == "" {
+		return ""
+	}
+	return icloud.DriveRoot(a.homeDir)
+}
+
+func (a *App) isLocalMobileDocsPath(path string) bool {
+	if a.effectivePlatform() != "darwin" || strings.TrimSpace(path) == "" {
+		return false
+	}
+	return icloud.IsUnderMobileDocs(a.localMobileDocsDir(), path)
+}
+
+func (a *App) shouldInterceptICloudPath(hostID provider.HostID, path string) bool {
+	return hostID == provider.LocalHostID && !a.icloudActive() && a.isLocalMobileDocsPath(path)
+}
+
+func (a *App) detectICloudStatus() icloud.Status {
+	if a.icloudDetectFn != nil {
+		return a.icloudDetectFn(a.homeDir, a.effectivePlatform())
+	}
+	return icloud.Detect(a.homeDir, a.effectivePlatform())
+}
+
+func (a *App) openICloudSystemSettings() {
+	if a.icloudOpenSettingsFn != nil {
+		_ = a.icloudOpenSettingsFn()
+		return
+	}
+	_ = mygo.Shell.OpenExternal(macOSFilesAndFoldersSettingsURL)
+}
+
 func (a *App) refreshICloudStatus() {
-	status := icloud.Detect(a.homeDir, a.effectivePlatform())
-	a.icloudStatus = status
-	if a.eng != nil && a.eng.Registry != nil {
-		if lp, ok := a.eng.Registry.Local().(*local.Provider); ok {
-			if status.Available {
-				lp.SetICloudMobileDocs(status.MobileDocsDir)
-			} else {
-				lp.SetICloudMobileDocs("")
-			}
+	if a.effectivePlatform() != "darwin" {
+		a.icloudStatus = icloud.Status{}
+		return
+	}
+	if !a.icloudEnabled() {
+		a.icloudStatus = icloud.Status{}
+		if a.eng != nil {
+			a.eng.SetICloudEnabled(context.Background(), false, a.localMobileDocsDir())
 		}
+		return
+	}
+	a.applyDetectedICloudStatus(a.detectICloudStatus())
+}
+
+func (a *App) applyDetectedICloudStatus(status icloud.Status) {
+	if a.effectivePlatform() != "darwin" || !a.icloudEnabled() {
+		a.icloudStatus = icloud.Status{}
+		return
+	}
+	if !status.Available || status.PermissionDenied {
+		// Permission was externally revoked or system iCloud Drive was turned off:
+		// auto-revert to disabled and purge stale local index entries.
+		a.disableICloud(true)
+		return
+	}
+	a.icloudStatus = status
+	a.icloudSettingsErr = ""
+	if a.eng != nil {
+		a.eng.SetICloudEnabled(context.Background(), true, status.MobileDocsDir)
 	}
 }
 
 func (a *App) showICloudSection() bool {
-	return a.effectivePlatform() == "darwin" && a.icloudStatus.Available
+	return a.effectivePlatform() == "darwin"
 }
 
 func (a *App) icloudRootDir() string {
-	return a.icloudStatus.RootDir
+	if a.icloudStatus.RootDir != "" {
+		return a.icloudStatus.RootDir
+	}
+	return a.localICloudRootDir()
 }
 
 func (a *App) icloudMobileDocsDir() string {
-	return a.icloudStatus.MobileDocsDir
+	if a.icloudStatus.MobileDocsDir != "" {
+		return a.icloudStatus.MobileDocsDir
+	}
+	return a.localMobileDocsDir()
 }
 
 func (a *App) icloudDriveLabel() string {
@@ -60,14 +135,14 @@ func (a *App) currentLang() string {
 }
 
 func (a *App) isICloudPath(path string) bool {
-	if !a.icloudStatus.Available || path == "" {
+	if !a.icloudActive() || path == "" {
 		return false
 	}
 	return icloud.IsICloudPath(a.homeDir, a.icloudStatus.MobileDocsDir, path)
 }
 
 func (a *App) isProtectedICloudAppContainerPath(path string) bool {
-	if !a.icloudStatus.Available || path == "" {
+	if !a.icloudActive() || path == "" {
 		return false
 	}
 	_, ok := icloud.MatchAppContainerRoot(a.icloudStatus.MobileDocsDir, path, a.currentLang())
@@ -118,7 +193,7 @@ func (a *App) tabDisplayTitle(t *Tab) string {
 	if t == nil {
 		return ""
 	}
-	if t.CategoryID == "" && t.HostID == provider.LocalHostID && a.icloudStatus.Available {
+	if t.CategoryID == "" && t.HostID == provider.LocalHostID && a.icloudActive() {
 		cleanDir := filepath.Clean(t.Dir)
 		if icloud.IsDriveRoot(a.icloudStatus.MobileDocsDir, cleanDir) {
 			return a.icloudDriveLabel()
@@ -134,7 +209,7 @@ func (a *App) parentDirForTab(t *Tab) string {
 	if t == nil {
 		return ""
 	}
-	if t.HostID == provider.LocalHostID && a.icloudStatus.Available {
+	if t.HostID == provider.LocalHostID && a.icloudActive() {
 		if parent, ok := icloud.ParentDir(a.icloudStatus.MobileDocsDir, t.Dir); ok {
 			return parent
 		}
@@ -149,7 +224,7 @@ func (a *App) breadcrumbsForTab(t *Tab) []crumb {
 	if s3, ok := a.s3Provider(t.HostID); ok {
 		return s3Breadcrumbs(t.Dir, s3.Bucket()+"/"+s3.Prefix())
 	}
-	if t.HostID == provider.LocalHostID && a.icloudStatus.Available {
+	if t.HostID == provider.LocalHostID && a.icloudActive() {
 		if icrumbs, ok := icloud.Breadcrumbs(a.icloudStatus.MobileDocsDir, t.Dir, a.icloudDriveLabel(), a.currentLang()); ok {
 			out := make([]crumb, len(icrumbs))
 			for i, ic := range icrumbs {
@@ -162,29 +237,194 @@ func (a *App) breadcrumbsForTab(t *Tab) []crumb {
 }
 
 func (a *App) openICloudSidebarEntry(t *Tab) {
-	if !a.icloudStatus.Available {
+	if !a.showICloudSection() {
 		return
 	}
 	a.markWindowInteracted()
-	if a.icloudStatus.PermissionDenied {
-		a.statusNote = a.t("icloud.note_permission_required")
-		if a.macPermission != nil {
-			a.macPermissionOpen = true
-		}
+	if !a.icloudActive() {
+		a.openICloudEnableModal(t, a.localICloudRootDir(), "", false)
 		return
 	}
 	a.navigateTo(t, provider.LocalHostID, a.icloudStatus.RootDir, "")
+}
+
+func (a *App) openICloudEnableModal(t *Tab, targetPath, selectFile string, openInNewTab bool) {
+	if a.effectivePlatform() != "darwin" {
+		return
+	}
+	a.markWindowInteracted()
+	if strings.TrimSpace(targetPath) == "" {
+		targetPath = a.localICloudRootDir()
+	}
+	a.icloudEnableTargetTab = t
+	a.icloudEnableTargetPath = targetPath
+	a.icloudEnableTargetFile = selectFile
+	a.icloudEnableOpenNewTab = openInNewTab
+	a.icloudEnableState = ""
+	a.icloudEnableBusy = false
+	a.icloudEnableOpen = true
+}
+
+func (a *App) closeICloudEnableModal() {
+	a.icloudEnableOpen = false
+	a.icloudEnableBusy = false
+	a.icloudEnableState = ""
+	a.icloudEnableTargetTab = nil
+	a.icloudEnableTargetPath = ""
+	a.icloudEnableTargetFile = ""
+	a.icloudEnableOpenNewTab = false
+}
+
+func (a *App) requestEnableICloud(fromSettings bool) {
+	if a.icloudEnableBusy || a.effectivePlatform() != "darwin" {
+		return
+	}
+	a.markWindowInteracted()
+	a.icloudEnableBusy = true
+	if fromSettings {
+		a.icloudSettingsErr = ""
+	} else {
+		a.icloudEnableState = ""
+	}
+
+	win := a.win
+	run := func() {
+		status := a.detectICloudStatus()
+		dispatchUI(win, func() {
+			a.icloudEnableBusy = false
+			if status.PermissionDenied {
+				a.icloudStatus = icloud.Status{}
+				if fromSettings {
+					a.icloudSettingsErr = "denied"
+				} else {
+					a.icloudEnableState = "denied"
+				}
+				a.statusNote = a.t("icloud.note_permission_required")
+				return
+			}
+			if !status.Available {
+				a.icloudStatus = icloud.Status{}
+				if fromSettings {
+					a.icloudSettingsErr = "unavailable"
+				} else {
+					a.icloudEnableState = "unavailable"
+				}
+				return
+			}
+
+			a.icloudStatus = status
+			a.icloudEnableState = ""
+			a.icloudSettingsErr = ""
+			if a.eng != nil {
+				a.eng.SetICloudEnabled(context.Background(), true, status.MobileDocsDir)
+			}
+			a.saveConfigAsync()
+			a.notifyPrefsChanged()
+			a.statusNote = a.t("icloud.note_enabled")
+
+			if !fromSettings {
+				targetTab := a.icloudEnableTargetTab
+				targetPath := a.icloudEnableTargetPath
+				targetFile := a.icloudEnableTargetFile
+				openNewTab := a.icloudEnableOpenNewTab
+				a.closeICloudEnableModal()
+				if strings.TrimSpace(targetPath) == "" {
+					targetPath = status.RootDir
+				}
+				if openNewTab {
+					entPath := targetPath
+					isDir := true
+					if targetFile != "" {
+						entPath = targetFile
+						isDir = false
+					}
+					a.openInNewTab(provider.Entry{
+						HostID: provider.LocalHostID,
+						Path:   entPath,
+						Name:   filepath.Base(entPath),
+						IsDir:  isDir,
+					})
+					return
+				}
+				if targetTab == nil || a.indexOfTab(targetTab) < 0 {
+					targetTab = a.curTab()
+				}
+				if targetTab != nil {
+					a.navigateTo(targetTab, provider.LocalHostID, targetPath, targetFile)
+				}
+			}
+		})
+	}
+
+	if a.icloudAsyncFn != nil {
+		a.icloudAsyncFn(run)
+		return
+	}
+	if a.win != nil {
+		go run()
+		return
+	}
+	run()
+}
+
+func (a *App) disableICloud(persist bool) {
+	a.icloudStatus = icloud.Status{}
+	a.icloudSettingsErr = ""
+	a.icloudEnableState = ""
+	a.icloudEnableBusy = false
+	if a.eng != nil {
+		a.eng.SetICloudEnabled(context.Background(), false, a.localMobileDocsDir())
+	}
+	if persist {
+		a.saveConfigAsync()
+		a.notifyPrefsChanged()
+	}
+	a.evictOpenICloudTabsAndPreviews()
+}
+
+func (a *App) evictOpenICloudTabsAndPreviews() {
+	home := a.homeDir
+	if strings.TrimSpace(home) == "" {
+		home = a.hostHomeDir(provider.LocalHostID)
+	}
+	type previewRef struct {
+		paneID uint64
+		tabID  uint64
+	}
+	for _, tab := range a.tabs {
+		if tab == nil {
+			continue
+		}
+		if tab.PreviewRoot != nil {
+			var toClose []previewRef
+			tab.PreviewRoot.walkTabs(func(pane *PreviewPane, pt *PreviewTab) {
+				if pane != nil && pt != nil && pt.HostID == provider.LocalHostID && a.isLocalMobileDocsPath(pt.Path) {
+					toClose = append(toClose, previewRef{paneID: pane.ID, tabID: pt.ID})
+				}
+			})
+			for _, ref := range toClose {
+				a.closePreviewTabIn(tab, ref.paneID, ref.tabID)
+			}
+		}
+		if tab.HostID == provider.LocalHostID && tab.CategoryID == "" && a.isLocalMobileDocsPath(tab.Dir) {
+			a.loadDirInternal(tab, provider.LocalHostID, home, "")
+		}
+	}
+	a.syncActiveDirWatches()
+	a.refreshCategoriesAsync()
+	a.refreshNativeTagsFromIndex()
+	a.syncPreview()
 }
 
 func (a *App) handleICloudDirError(hostID provider.HostID, dir string, err error) {
 	if err == nil || hostID != provider.LocalHostID || !os.IsPermission(err) {
 		return
 	}
-	if a.isICloudPath(dir) {
+	if a.isLocalMobileDocsPath(dir) || a.isICloudPath(dir) {
 		a.statusNote = a.t("icloud.note_permission_required")
-		if a.macPermission != nil {
-			a.macPermissionOpen = true
-		}
+		a.disableICloud(true)
+		a.openICloudEnableModal(a.curTab(), dir, "", false)
+		a.icloudEnableState = "denied"
 	}
 }
 
@@ -195,7 +435,7 @@ func (a *App) viewSidebarICloudSection(c *ui.Context, t *Tab) {
 	p := a.palette
 	rootDir := a.icloudRootDir()
 	cleanCurDir := cleanPathForHost(t.HostID, t.Dir)
-	active := t.CategoryID == "" && cleanCurDir == cleanPathForHost(t.HostID, rootDir)
+	active := a.icloudActive() && t.CategoryID == "" && cleanCurDir == cleanPathForHost(t.HostID, rootDir)
 
 	a.sidebarSectionLabel(c.Key("sidebar:icloud-header"), a.t("sidebar.icloud"))
 
@@ -209,7 +449,7 @@ func (a *App) viewSidebarICloudSection(c *ui.Context, t *Tab) {
 		active,
 		ui.Color{},
 	)
-	if !a.icloudStatus.PermissionDenied {
+	if a.icloudActive() {
 		if _, over := ui.DragOver[DragPayload](row); over {
 			row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 		}
@@ -233,6 +473,221 @@ func (a *App) viewSidebarICloudSection(c *ui.Context, t *Tab) {
 	if row.Clicked() {
 		a.openICloudSidebarEntry(t)
 	}
+}
+
+func (a *App) viewICloudEnableModal(c *ui.Context) {
+	p := a.palette
+	titleKey := "icloud.enable_title"
+	descKey := "icloud.enable_desc"
+	switch a.icloudEnableState {
+	case "denied":
+		titleKey = "icloud.perm_denied_title"
+		descKey = "icloud.perm_denied_desc"
+	case "unavailable":
+		titleKey = "icloud.unavailable_title"
+		descKey = "icloud.unavailable_desc"
+	}
+
+	ui.Box(c).Width(420).Background(p.BgElevated).Children(func() {
+		// Centered content matching settings modal aesthetic
+		ui.Column(c).FillWidth().Padding(36, 32, 30, 32).Gap(14).AlignItems(ui.Center).Children(func() {
+			ui.Image(c, theme.ICloudLogo).Size(64, 64).Fit(ui.Contain)
+
+			ui.Column(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, a.t(titleKey)).FontSize(17).FontWeight(600).TextColor(p.TextPrimary).TextAlign(ui.Center)
+				ui.Text(c, a.t(descKey)).FontSize(12.5).TextColor(p.TextSecondary).TextAlign(ui.Center)
+			})
+
+			ui.Row(c).Margin(6, 0, 0, 0).Gap(10).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				switch a.icloudEnableState {
+				case "denied":
+					openBtn := ui.Row(c.Key("icloud-enable-open-settings")).Height(34).PaddingX(16).Gap(6).
+						AlignItems(ui.Center).Justify(ui.Center).Radius(8).
+						Background(p.TechBlue).Cursor(ui.CursorPointer)
+					if openBtn.Hovered() {
+						openBtn.Background(p.TechBlueHover)
+					}
+					openBtn.Children(func() {
+						ui.Icon(c, theme.IconExternal).Size(13, 13).TextColor(ui.Hex("#FFFFFF"))
+						ui.Text(c, a.t("icloud.open_system_settings")).FontSize(12.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
+					})
+					if openBtn.Clicked() {
+						a.openICloudSystemSettings()
+					}
+
+					retryBtn := ui.Row(c.Key("icloud-enable-retry")).Height(34).PaddingX(14).Gap(6).
+						AlignItems(ui.Center).Justify(ui.Center).Radius(8).
+						Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
+					if retryBtn.Hovered() && !a.icloudEnableBusy {
+						retryBtn.Background(p.BgHover).Border(1, p.BorderStrong)
+					}
+					retryBtn.Children(func() {
+						label := a.t("icloud.retry_check")
+						if a.icloudEnableBusy {
+							label = a.t("icloud.enabling_btn")
+						}
+						ui.Icon(c, theme.IconRefresh).Size(13, 13).TextColor(p.TextSecondary)
+						ui.Text(c, label).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+					})
+					if retryBtn.Clicked() && !a.icloudEnableBusy {
+						a.requestEnableICloud(false)
+					}
+
+				case "unavailable":
+					retryBtn := ui.Row(c.Key("icloud-enable-retry")).Height(34).PaddingX(18).Gap(6).
+						AlignItems(ui.Center).Justify(ui.Center).Radius(8).
+						Background(p.TechBlue).Cursor(ui.CursorPointer)
+					if retryBtn.Hovered() && !a.icloudEnableBusy {
+						retryBtn.Background(p.TechBlueHover)
+					}
+					retryBtn.Children(func() {
+						label := a.t("icloud.retry_check")
+						if a.icloudEnableBusy {
+							label = a.t("icloud.enabling_btn")
+						}
+						ui.Icon(c, theme.IconRefresh).Size(13, 13).TextColor(ui.Hex("#FFFFFF"))
+						ui.Text(c, label).FontSize(12.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
+					})
+					if retryBtn.Clicked() && !a.icloudEnableBusy {
+						a.requestEnableICloud(false)
+					}
+
+				default:
+					btnBg := p.TechBlue
+					btnFg := ui.Hex("#FFFFFF")
+					btnLabel := a.t("icloud.enable_btn")
+					if a.icloudEnableBusy {
+						btnBg = p.BgActive
+						btnFg = p.TextMuted
+						btnLabel = a.t("icloud.enabling_btn")
+					}
+					enableBtn := ui.Row(c.Key("icloud-enable-confirm")).Height(36).PaddingX(24).Gap(7).
+						AlignItems(ui.Center).Justify(ui.Center).Radius(8).
+						Background(btnBg).Cursor(ui.CursorPointer)
+					if !a.icloudEnableBusy && enableBtn.Hovered() {
+						enableBtn.Background(p.TechBlueHover)
+					}
+					enableBtn.Children(func() {
+						ui.Icon(c, theme.IconCloud).Size(14, 14).TextColor(btnFg)
+						ui.Text(c, btnLabel).FontSize(13).FontWeight(600).TextColor(btnFg).SingleLine()
+					})
+					if enableBtn.Clicked() && !a.icloudEnableBusy {
+						a.requestEnableICloud(false)
+					}
+				}
+			})
+		})
+
+		// Top-right circular close button matching Settings modal
+		closeBtn := ui.Box(c.Key("icloud-enable-close")).Absolute().Top(14).Right(14).
+			Size(30, 30).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
+			Cursor(ui.CursorPointer).Tooltip(a.t("icloud.enable_close"))
+		targetCloseBg := transparentOf(p.BgHover)
+		targetCloseBorder := p.BorderDefault
+		targetCloseFg := p.TextSecondary
+		if closeBtn.Hovered() {
+			targetCloseBg = p.BgHover
+			targetCloseBorder = p.BorderStrong
+			targetCloseFg = p.TextPrimary
+		}
+		closeBg := closeBtn.AnimateColor("bg", targetCloseBg, hoverColorAnim)
+		closeBorder := closeBtn.AnimateColor("border", targetCloseBorder, hoverColorAnim)
+		closeFg := closeBtn.AnimateColor("fg", targetCloseFg, hoverColorAnim)
+		if closeBg.A > 0 {
+			closeBtn.Background(closeBg)
+		}
+		closeBtn.Border(1, closeBorder).Children(func() {
+			ui.Icon(c, theme.IconClose).Size(14, 14).TextColor(closeFg)
+		})
+		if closeBtn.Clicked() {
+			a.closeICloudEnableModal()
+		}
+	})
+}
+
+func (a *App) viewICloudSettings(c *ui.Context) {
+	if a.effectivePlatform() != "darwin" {
+		return
+	}
+	p := a.palette
+	enabled := a.icloudActive()
+	statusText := a.t("settings.disabled")
+	statusColor := p.TextMuted
+	iconColor := p.TextMuted
+	desc := a.t("settings.icloud_desc_off")
+	if enabled {
+		statusText = a.t("settings.enabled")
+		statusColor = p.AccentSuccess
+		iconColor = p.IconCyan
+		desc = a.t("settings.icloud_desc_on")
+	}
+
+	ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+		ui.Row(c).FillWidth().Padding(14, 16).AlignItems(ui.Center).Gap(14).Children(func() {
+			ui.Box(c).Size(30, 30).Radius(8).Background(p.BgSidebar).Border(1, p.BorderSubtle).
+				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Icon(c, theme.IconCloud).Size(15, 15).TextColor(iconColor)
+			})
+			ui.Column(c).Grow(1).Gap(3).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+					ui.Text(c, a.t("settings.icloud_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+					ui.Box(c).Padding(1, 6).Radius(99).Background(p.BgActive).Children(func() {
+						ui.Text(c, statusText).FontSize(10.5).FontWeight(600).TextColor(statusColor)
+					})
+				})
+				ui.Text(c, desc).FontSize(11.5).TextColor(p.TextMuted)
+				if a.icloudSettingsErr != "" {
+					errKey := "settings.icloud_err_unavailable"
+					if a.icloudSettingsErr == "denied" {
+						errKey = "settings.icloud_err_permission"
+					}
+					ui.Text(c, a.t(errKey)).FontSize(11).TextColor(p.AccentDanger)
+					ui.Row(c).Margin(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
+						if a.icloudSettingsErr == "denied" {
+							openBtn := ui.Row(c.Key("settings:icloud-open-settings")).Height(26).PaddingX(10).Gap(5).
+								AlignItems(ui.Center).Justify(ui.Center).Radius(6).
+								Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
+							if openBtn.Hovered() {
+								openBtn.Background(p.BgHover).Border(1, p.BorderStrong)
+							}
+							openBtn.Children(func() {
+								ui.Icon(c, theme.IconExternal).Size(11, 11).TextColor(p.TextSecondary)
+								ui.Text(c, a.t("icloud.open_system_settings")).FontSize(11.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+							})
+							if openBtn.Clicked() {
+								a.openICloudSystemSettings()
+							}
+						}
+						retryBtn := ui.Row(c.Key("settings:icloud-retry")).Height(26).PaddingX(10).Gap(5).
+							AlignItems(ui.Center).Justify(ui.Center).Radius(6).
+							Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
+						if retryBtn.Hovered() && !a.icloudEnableBusy {
+							retryBtn.Background(p.BgHover).Border(1, p.BorderStrong)
+						}
+						retryBtn.Children(func() {
+							label := a.t("icloud.retry_check")
+							if a.icloudEnableBusy {
+								label = a.t("icloud.enabling_btn")
+							}
+							ui.Icon(c, theme.IconRefresh).Size(11, 11).TextColor(p.TextSecondary)
+							ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+						})
+						if retryBtn.Clicked() && !a.icloudEnableBusy {
+							a.requestEnableICloud(true)
+						}
+					})
+				}
+			})
+			if next, changed := a.viewSwitch(c, "switch:icloud-drive", a.t("settings.icloud_title"), enabled); changed && !a.icloudEnableBusy {
+				if next {
+					a.requestEnableICloud(true)
+				} else {
+					a.disableICloud(true)
+					a.statusNote = a.t("icloud.note_disabled")
+				}
+			}
+		})
+	})
 }
 
 func (a *App) viewEntryCloudStatus(c *ui.Context, t *Tab, ent provider.Entry, pendingAction *func()) {

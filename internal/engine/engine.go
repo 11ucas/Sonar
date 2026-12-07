@@ -42,14 +42,19 @@ type Engine struct {
 	AI       *ai.Service
 	Updater  *updater.Manager
 
-	mu               sync.RWMutex
-	onIndexSync      func()
-	nextListenerID   uint64
-	indexSyncHooks   map[uint64]func()
-	indexStatusHooks map[uint64]func()
-	hostChangeHooks  map[uint64]func(HostChange)
-	sessionS3Creds   map[string]s3prov.Credentials
-	identityDir      string
+	mu                 sync.RWMutex
+	onIndexSync        func()
+	nextListenerID     uint64
+	indexSyncHooks     map[uint64]func()
+	indexStatusHooks   map[uint64]func()
+	hostChangeHooks    map[uint64]func(HostChange)
+	sessionS3Creds     map[string]s3prov.Credentials
+	identityDir        string
+	baseIgnorePrefixes []string
+	disableWatcher     bool
+
+	icloudMu     sync.Mutex
+	icloudCancel context.CancelFunc
 
 	connectMu               sync.Mutex
 	connectHost             *connectivity.Host
@@ -124,15 +129,16 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	recordTiming("preview.NewManager", tPrev)
 
 	e := &Engine{
-		Config:      cfg,
-		Identity:    id,
-		Store:       st,
-		Registry:    reg,
-		Search:      searchEng,
-		FileOps:     fops,
-		Preview:     prevMgr,
-		Updater:     updater.New(updater.Options{}),
-		identityDir: idDir,
+		Config:         cfg,
+		Identity:       id,
+		Store:          st,
+		Registry:       reg,
+		Search:         searchEng,
+		FileOps:        fops,
+		Preview:        prevMgr,
+		Updater:        updater.New(updater.Options{}),
+		identityDir:    idDir,
+		disableWatcher: opts.DisableWatcher,
 	}
 
 	fireStatusCallbacks := func() {
@@ -153,13 +159,6 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 
 	e.AI = ai.NewService(st, cfg.AI, notifySync)
 	e.Indexer = index.New(st, cfg.IndexRoots, cfg.IgnoreNames, notifySync)
-	if runtime.GOOS == "darwin" {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			md := icloud.MobileDocsDir(home)
-			e.Indexer.SetICloudMobileDocs(md)
-			e.Search.SetICloudMobileDocs(md)
-		}
-	}
 	if localProvider.Capabilities().NativeTags {
 		tagProvider := provider.NativeTagProvider(localProvider)
 		e.Indexer.SetNativeTagReader(func(path string) ([]provider.NativeTag, error) {
@@ -187,7 +186,13 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 				ignorePrefs = append(ignorePrefs, cleanCand)
 			}
 		}
+		e.baseIgnorePrefixes = ignorePrefs
 		e.Indexer.SetIgnorePrefixes(ignorePrefs...)
+	}
+	if runtime.GOOS == "darwin" {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			e.applyICloudConfig(cfg.ICloudEnabled, icloud.MobileDocsDir(home))
+		}
 	}
 
 	// Restore any previously paired remote daemons or SSH hosts.
@@ -426,7 +431,124 @@ func (e *Engine) AddOnIndexStatus(fn func()) func() {
 	}
 }
 
+func (e *Engine) applyICloudConfig(enabled bool, mobileDocsDir string) {
+	md := strings.TrimSpace(mobileDocsDir)
+	if md != "" {
+		md = filepath.Clean(md)
+	}
+	if e.Registry != nil {
+		if lp, ok := e.Registry.Local().(*local.Provider); ok {
+			if enabled && md != "" {
+				lp.SetICloudMobileDocs(md)
+			} else {
+				lp.SetICloudMobileDocs("")
+			}
+		}
+	}
+	if e.Indexer != nil {
+		ignorePrefs := append([]string(nil), e.baseIgnorePrefixes...)
+		if enabled && md != "" {
+			e.Indexer.SetICloudMobileDocs(md)
+		} else {
+			e.Indexer.SetICloudMobileDocs("")
+			if md != "" {
+				ignorePrefs = append(ignorePrefs, md)
+			}
+		}
+		e.Indexer.SetIgnorePrefixes(ignorePrefs...)
+	}
+	if e.Search != nil {
+		if enabled && md != "" {
+			e.Search.SetICloudMobileDocs(md)
+			e.Search.SetExcludePrefixes()
+		} else {
+			e.Search.SetICloudMobileDocs("")
+			if md != "" {
+				e.Search.SetExcludePrefixes(md)
+			} else {
+				e.Search.SetExcludePrefixes()
+			}
+		}
+	}
+	if e.AI != nil {
+		if enabled && md != "" {
+			e.AI.SetExcludePrefixes()
+		} else if md != "" {
+			e.AI.SetExcludePrefixes(md)
+		} else {
+			e.AI.SetExcludePrefixes()
+		}
+	}
+}
+
+func (e *Engine) stopICloudWorker() {
+	e.icloudMu.Lock()
+	cancel := e.icloudCancel
+	e.icloudCancel = nil
+	e.icloudMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// SetICloudEnabled enables or disables macOS iCloud Drive integration across the local provider,
+// indexer, search engine, AI scanner, and SQLite store.
+// When disabled, any running iCloud indexing/watch goroutine is cancelled and all indexed
+// records under mobileDocsDir are purged from SQLite and in-memory search caches.
+func (e *Engine) SetICloudEnabled(ctx context.Context, enabled bool, mobileDocsDir string) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	md := strings.TrimSpace(mobileDocsDir)
+	if md != "" {
+		md = filepath.Clean(md)
+	}
+	if e.Config != nil {
+		e.Config.ICloudEnabled = enabled
+	}
+	e.stopICloudWorker()
+	e.applyICloudConfig(enabled, md)
+
+	if !enabled {
+		if md != "" {
+			if e.Store != nil {
+				_ = e.Store.DeletePath(ctx, string(provider.LocalHostID), md)
+			}
+			if e.Search != nil {
+				e.Search.RemovePathPrefix(string(provider.LocalHostID), md)
+			}
+		}
+		e.fireIndexSyncCallbacks()
+		return
+	}
+
+	if md == "" || e.disableWatcher {
+		return
+	}
+	e.icloudMu.Lock()
+	icloudCtx, cancel := context.WithCancel(context.Background())
+	e.icloudCancel = cancel
+	e.icloudMu.Unlock()
+
+	go func() {
+		roots := icloud.IndexRoots(md)
+		if len(roots) == 0 || icloudCtx.Err() != nil {
+			return
+		}
+		if e.Indexer != nil {
+			e.Indexer.ScanRoots(icloudCtx, roots)
+		}
+		if e.AI != nil && e.Config != nil && e.Config.AI.Enabled && icloudCtx.Err() == nil {
+			_, _ = e.AI.ClassifyDirectories(icloudCtx, roots)
+		}
+		if e.Indexer != nil && icloudCtx.Err() == nil {
+			e.Indexer.WatchRoots(icloudCtx, roots)
+		}
+	}()
+}
+
 func (e *Engine) Close() error {
+	e.stopICloudWorker()
 	e.StopConnectHost()
 	if e.Updater != nil {
 		e.Updater.Stop()

@@ -194,6 +194,20 @@ func IsDriveRoot(mobileDocsDir, dirPath string) bool {
 	return filepath.Clean(dirPath) == DriveRootFromMobileDocs(mobileDocsDir)
 }
 
+// IsUnderMobileDocs reports whether targetPath equals or resides inside mobileDocsDir
+// using a purely lexical path check (never touches the filesystem or triggers macOS TCC).
+func IsUnderMobileDocs(mobileDocsDir, targetPath string) bool {
+	if strings.TrimSpace(mobileDocsDir) == "" || strings.TrimSpace(targetPath) == "" {
+		return false
+	}
+	cleanMD := filepath.Clean(mobileDocsDir)
+	cleanTarget := filepath.Clean(targetPath)
+	if cleanTarget == cleanMD {
+		return true
+	}
+	return strings.HasPrefix(cleanTarget, cleanMD+string(os.PathSeparator))
+}
+
 // DiscoverAppContainers scans mobileDocsDir for third-party and Apple app containers
 // containing a Documents subdirectory (excluding com~apple~CloudDocs).
 func DiscoverAppContainers(mobileDocsDir, lang string) []AppContainer {

@@ -229,3 +229,52 @@ func TestFederatedSearchRequiresOnlineSystemSearchCapability(t *testing.T) {
 		t.Fatalf("unexpected negotiated result: %+v", result)
 	}
 }
+
+func TestSearchExcludePrefixesSkipsSystemKnownAndDirectoryScans(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	root := t.TempDir()
+	allowed := writeSearchFixture(t, root, "allowed.txt", "secret token")
+	excludedDir := filepath.Join(root, "Library", "Mobile Documents")
+	cloudDocs := filepath.Join(excludedDir, "com~apple~CloudDocs")
+	if err := os.MkdirAll(cloudDocs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	excludedFile := writeSearchFixture(t, cloudDocs, "cloud.txt", "secret token")
+
+	if err := st.SetManualCategory(ctx, "local", allowed, "work_docs"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetManualCategory(ctx, "local", excludedFile, "work_docs"); err != nil {
+		t.Fatal(err)
+	}
+
+	e := New(st)
+	e.SetRegistry(provider.NewRegistry())
+	e.reg.Register(local.New(nil))
+	e.ConfigureSystemSearch([]string{root})
+	e.system = fixtureIndex{hits: []string{allowed, excludedFile}}
+	e.SetExcludePrefixes(excludedDir)
+
+	// 1. System search (Spotlight / Windows Search) skips excluded prefix
+	if res := e.Query(ctx, Request{Query: "txt"}, nil); res.Status != Complete || len(res.Hits) != 1 || res.Hits[0].Path != allowed {
+		t.Fatalf("system search leaked excluded path: %+v", res)
+	}
+	// 2. Known-file category search skips excluded prefix
+	if res := e.Query(ctx, Request{Query: "#work_docs"}, nil); res.Status != Complete || len(res.Hits) != 1 || res.Hits[0].Path != allowed {
+		t.Fatalf("known search leaked excluded path: %+v", res)
+	}
+	// 3. Direct live directory scan inside excluded prefix is unavailable
+	if res := e.Query(ctx, Request{Directory: excludedDir, Query: "cloud"}, nil); res.Status != Unavailable || len(res.Hits) != 0 {
+		t.Fatalf("expected excluded directory scan to be unavailable, got %+v", res)
+	}
+	// 4. Parent live directory scan does not descend into excluded prefix
+	if res := e.Query(ctx, Request{Directory: root, Query: "?secret"}, nil); res.Status != Complete || len(res.Hits) != 1 || res.Hits[0].Path != allowed {
+		t.Fatalf("parent live scan descended into excluded prefix: %+v", res)
+	}
+}
