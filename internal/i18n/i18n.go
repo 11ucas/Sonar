@@ -644,6 +644,16 @@ var enMessages = map[string]string{
 	"macos.fda.settings_desc_required":     "You can grant access to protected folders here.",
 	"macos.fda.settings_desc_granted":      "macOS remembers access for this signed copy of Sonar.",
 
+	"dir_perm.title":        "Folder Access Required",
+	"dir_perm.desc":         "Sonar doesn't have permission to access %s yet. Grant access to Sonar and this folder will open automatically.",
+	"dir_perm.grant_btn":    "Grant Access to Sonar",
+	"dir_perm.granting_btn": "Waiting for Permission…",
+	"dir_perm.retry_check":  "Check Again",
+	"dir_perm.denied_title": "Permission Denied",
+	"dir_perm.denied_desc":  "Cannot open %s because your account does not have permission to read this folder.",
+	"dir_perm.retry_btn":    "Retry",
+	"dir_perm.close":        "Close",
+
 	// iCloud Drive (macOS)
 	"icloud.download_now":                "Download Now",
 	"icloud.download_tip":                "Stored in iCloud — click to download",
@@ -1449,6 +1459,16 @@ var zhMessages = map[string]string{
 	"macos.fda.settings_title":             "完全磁盘访问权限",
 	"macos.fda.settings_desc_required":     "可在此授权 Sonar 访问受保护的文件夹。",
 	"macos.fda.settings_desc_granted":      "macOS 会为当前签名的 Sonar 保留此权限。",
+
+	"dir_perm.title":        "当前目录未获取访问权限",
+	"dir_perm.desc":         "Sonar 尚未获取 %s 的访问权限。授权给 Sonar 后，将自动打开此目录。",
+	"dir_perm.grant_btn":    "授权给 Sonar",
+	"dir_perm.granting_btn": "等待授权…",
+	"dir_perm.retry_check":  "重新检测",
+	"dir_perm.denied_title": "没有访问权限",
+	"dir_perm.denied_desc":  "无法访问 %s，当前账号没有读取此目录的权限。",
+	"dir_perm.retry_btn":    "重试",
+	"dir_perm.close":        "关闭",
 
 	// iCloud Drive (macOS)
 	"icloud.download_now":                "立即下载",

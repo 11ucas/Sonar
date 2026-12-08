@@ -415,16 +415,18 @@ func (a *App) evictOpenICloudTabsAndPreviews() {
 	a.syncPreview()
 }
 
-func (a *App) handleICloudDirError(hostID provider.HostID, dir string, err error) {
+func (a *App) handleICloudDirError(hostID provider.HostID, dir string, err error) bool {
 	if err == nil || hostID != provider.LocalHostID || !os.IsPermission(err) {
-		return
+		return false
 	}
 	if a.isLocalMobileDocsPath(dir) || a.isICloudPath(dir) {
 		a.statusNote = a.t("icloud.note_permission_required")
 		a.disableICloud(true)
 		a.openICloudEnableModal(a.curTab(), dir, "", false)
 		a.icloudEnableState = "denied"
+		return true
 	}
+	return false
 }
 
 func (a *App) viewSidebarICloudSection(c *ui.Context, t *Tab) {

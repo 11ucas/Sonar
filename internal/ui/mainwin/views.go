@@ -680,6 +680,8 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 
 		ui.Column(c.Key("directory:results")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			switch {
+			case t.DirAccess != nil:
+				a.viewDirPermissionFallback(c, t)
 			case t.ErrMsg != "":
 				ui.Box(c).Padding(16).Children(func() {
 					ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)
@@ -914,7 +916,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 					}
 				} else if a.s3Button(c, "s3-tree-more:"+tr.ParentPath, a.t("s3.more")).Clicked() {
 					anyItemInteracted = true
-					a.fetchTreeDirPage(t, tr.ParentPath, t.s3TreeNext[tr.ParentPath])
+					a.fetchTreeDirPage(t, tr.ParentPath, t.s3TreeNext[tr.ParentPath], false, nil)
 				}
 				if message := t.TreeErrors[tr.ParentPath]; message != "" {
 					ui.Text(c, message).FontSize(11).TextColor(p.AccentDanger).SingleLine()

@@ -66,7 +66,7 @@ func TestS3DesktopListsPagesAndExactPrefixes(t *testing.T) {
 	if tab.s3TreeNext[dir] != "child-next" {
 		t.Fatalf("missing child page token, rows: %#v", tab.TreeRows)
 	}
-	a.fetchTreeDirPage(tab, dir, tab.s3TreeNext[dir])
+	a.fetchTreeDirPage(tab, dir, tab.s3TreeNext[dir], false, nil)
 	if entries := tab.TreeChildren[dir]; len(entries) != 2 || entries[0].Name != "." || tab.s3TreeNext[dir] != "" {
 		t.Fatalf("unexpected child page %#v", entries)
 	}
