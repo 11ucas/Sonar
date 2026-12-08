@@ -374,6 +374,7 @@ func (a *App) setActiveDirPane(paneID uint64) {
 	if prev := a.curTab(); prev != nil {
 		previousHostID = prev.HostID
 	}
+	a.clearAllPendingAutoPreviews()
 	a.activeDirPaneID = paneID
 	cur := a.curTab()
 	if cur != nil {
@@ -423,9 +424,11 @@ func (a *App) switchDirTab(paneID uint64, idx int) {
 		if prev := pane.activeTab(); prev != nil {
 			prev.stopS3SearchPage()
 		}
+		a.clearAllPendingAutoPreviews()
 		a.markWindowInteracted()
 		a.marquee = marqueeState{}
 	} else if changedPane {
+		a.clearAllPendingAutoPreviews()
 		a.markWindowInteracted()
 	}
 	pane.ActiveIdx = idx
@@ -484,6 +487,7 @@ func (a *App) closeDirTab(paneID, tabID uint64) {
 	if a.marquee.Tab == closing {
 		a.marquee = marqueeState{}
 	}
+	closing.clearPendingAutoPreview()
 	closing.resetDirLoading()
 	closing.resetCategoryLoading()
 	closing.resetTreeState()
@@ -622,6 +626,7 @@ func (a *App) openNewTabInPane(paneID uint64) *Tab {
 		return nil
 	}
 	a.markWindowInteracted()
+	a.clearAllPendingAutoPreviews()
 	cur.stopS3SearchPage()
 	t := a.newWorkspaceTab(cur.HostID, cur.Dir)
 	t.SortField = cur.SortField

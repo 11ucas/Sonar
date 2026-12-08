@@ -264,6 +264,7 @@ func (a *App) entryContextMenu(c *ui.Context, trigger ui.Element, t *Tab, ent pr
 }
 
 func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provider.Entry, selEnts []provider.Entry, actionDir string) {
+	t.clearPendingAutoPreview()
 	if p, ok := a.s3Provider(ent.HostID); ok {
 		a.buildS3EntryMenu(c, m, t, p, ent, selEnts)
 		return
@@ -493,6 +494,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 }
 
 func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
+	t.clearPendingAutoPreview()
 	if p, ok := a.s3Provider(t.HostID); ok {
 		a.buildS3DirMenu(m, t, p, t.Dir)
 		return
