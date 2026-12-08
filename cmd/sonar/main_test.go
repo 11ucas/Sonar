@@ -93,3 +93,12 @@ func TestParseSendArgs(t *testing.T) {
 		t.Fatalf("expected non-send args to return ok=false")
 	}
 }
+
+func TestDefaultWindowDimensions(t *testing.T) {
+	if defaultWindowWidth != 920 || defaultWindowHeight != 650 {
+		t.Fatalf("expected default window size 920x650, got %dx%d", defaultWindowWidth, defaultWindowHeight)
+	}
+	if defaultWindowWidth < minWindowWidth || defaultWindowHeight < minWindowHeight {
+		t.Fatalf("default window size %dx%d must be at least min size %dx%d", defaultWindowWidth, defaultWindowHeight, minWindowWidth, minWindowHeight)
+	}
+}
