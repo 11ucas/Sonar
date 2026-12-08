@@ -330,16 +330,20 @@ type App struct {
 	settingsDevicesErr     string
 	settingsDevicesSet     bool
 
-	// Default app picker modal state
-	appPickerOpen     bool
-	appPickerCategory string
-	appPickerQuery    string
-	appPickerApps     []mygo.InstalledApp
-	appPickerLoading  bool
-	appPickerLoaded   bool
-	appPickerErr      string
-	appPickerList     ui.ListState
-	appPickerFocusReq bool
+	// Default app picker modal & Open With menu state
+	appPickerOpen        bool
+	appPickerCategory    string
+	appPickerTargetEntry *provider.Entry // non-nil when opened from "Open With -> Other…"
+	appPickerAlwaysOpen  bool
+	appPickerQuery       string
+	appPickerApps        []mygo.InstalledApp
+	appPickerLoading     bool
+	appPickerLoaded      bool
+	appPickerErr         string
+	appPickerList        ui.ListState
+	appPickerFocusReq    bool
+	openWithRecCache     map[string][]fileops.RecommendedApp
+	appMenuIconCache     map[string]ui.MenuIcon
 
 	connectRelayDraft   string
 	connectSecretDraft  string
@@ -436,6 +440,8 @@ type App struct {
 	openTargetWithAppFn func(target string, app config.DefaultAppConfig) error
 	openExternalURLFn   func(rawURL string) error
 	openDirInEditorFn   func(dir, editor string) error
+	recommendedAppsFn   func(path string) []fileops.RecommendedApp
+	menuAppIconFn       func(appPath string) ui.MenuIcon
 
 	// Startup optimization, skeleton loading state & instrumentation
 	deferredInit      bool
@@ -2802,6 +2808,118 @@ func (a *App) openLocalEntryWithOS(ent provider.Entry) {
 		return
 	}
 	a.launchLocalPath(ent.Path)
+}
+
+func (a *App) openEntryWithSpecificApp(ent provider.Entry, app config.DefaultAppConfig) {
+	if ent.HostID != provider.LocalHostID || ent.Path == "" {
+		return
+	}
+	a.markWindowInteracted()
+	a.recordExplicitFileOpen(ent)
+	a.launchLocalPathWithApp(ent.Path, app)
+}
+
+func (a *App) openAppStoreForEntry(ent provider.Entry) {
+	a.markWindowInteracted()
+	a.launchExternalURL(fileops.AppStoreURLForFile(ent.Path))
+}
+
+func (a *App) openWithAppsForEntry(ent provider.Entry) []fileops.RecommendedApp {
+	if ent.IsDir || ent.HostID != provider.LocalHostID || ent.Path == "" {
+		return nil
+	}
+	var raw []fileops.RecommendedApp
+	if a.recommendedAppsFn != nil {
+		raw = a.recommendedAppsFn(ent.Path)
+	} else {
+		ext := strings.ToLower(filepath.Ext(ent.Name))
+		if ext == "" {
+			ext = strings.ToLower(filepath.Ext(ent.Path))
+		}
+		cacheKey := "ext:" + ext
+		if ext == "" {
+			cacheKey = "path:" + ent.Path
+		}
+		if a.openWithRecCache == nil {
+			a.openWithRecCache = make(map[string][]fileops.RecommendedApp, 16)
+		}
+		if cached, ok := a.openWithRecCache[cacheKey]; ok {
+			raw = cached
+		} else {
+			if len(a.openWithRecCache) >= 128 {
+				clear(a.openWithRecCache)
+			}
+			raw = fileops.RecommendedAppsForFile(ent.Path)
+			a.openWithRecCache[cacheKey] = raw
+		}
+	}
+
+	out := make([]fileops.RecommendedApp, 0, len(raw)+1)
+	seenPath := make(map[string]bool, len(raw)+1)
+	seenID := make(map[string]bool, len(raw)+1)
+	add := func(r fileops.RecommendedApp) {
+		if r.Name == "" && r.Path == "" && r.ID == "" {
+			return
+		}
+		if r.Name == "" {
+			r.Name = (config.DefaultAppConfig{ID: r.ID, Path: r.Path}).DisplayName()
+		}
+		if r.Path != "" {
+			if seenPath[r.Path] {
+				return
+			}
+			seenPath[r.Path] = true
+		}
+		if r.ID != "" {
+			if seenID[r.ID] {
+				return
+			}
+			seenID[r.ID] = true
+		}
+		out = append(out, r)
+	}
+
+	if cfgApp, ok := a.DefaultAppForEntry(ent); ok {
+		add(fileops.RecommendedApp{
+			Name: cfgApp.DisplayName(),
+			ID:   cfgApp.ID,
+			Path: cfgApp.Path,
+		})
+	}
+	for _, r := range raw {
+		add(r)
+	}
+	return out
+}
+
+func (a *App) menuIconForAppPath(appPath string) ui.MenuIcon {
+	appPath = strings.TrimSpace(appPath)
+	if appPath == "" {
+		return nil
+	}
+	if a.menuAppIconFn != nil {
+		return a.menuAppIconFn(appPath)
+	}
+	if a.win == nil {
+		return nil
+	}
+	if a.appMenuIconCache == nil {
+		a.appMenuIconCache = make(map[string]ui.MenuIcon, 32)
+	}
+	if cached, ok := a.appMenuIconCache[appPath]; ok {
+		return cached
+	}
+	var icon ui.MenuIcon
+	if pngBytes, err := mygo.Shell.FileIcon(appPath, 32); err == nil && len(pngBytes) > 0 {
+		if ic, err := mygo.NewMenuIcon(pngBytes, false); err == nil {
+			icon = ic
+		}
+	}
+	if len(a.appMenuIconCache) >= 256 {
+		clear(a.appMenuIconCache)
+	}
+	a.appMenuIconCache[appPath] = icon
+	return icon
 }
 
 func (a *App) withCurrentQuickHit(hit search.Hit, use func(provider.Entry)) {

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -242,6 +243,25 @@ func (a *App) viewAppIcon(c *ui.Context, appPath string, displaySize float32, pi
 }
 
 func (a *App) openAppPickerModal(cat string) {
+	a.appPickerTargetEntry = nil
+	a.appPickerAlwaysOpen = false
+	a.appPickerCategory = cat
+	a.appPickerQuery = ""
+	a.appPickerErr = ""
+	a.appPickerFocusReq = true
+	a.appPickerList.ScrollIntoView(0)
+	a.appPickerOpen = true
+	a.loadInstalledAppsForPicker()
+}
+
+func (a *App) openAppPickerForEntry(ent provider.Entry) {
+	entryCopy := ent
+	cat := config.DefaultAppCategoryForPath(ent.Name)
+	if cat == "" {
+		cat = config.DefaultAppCategoryForPath(ent.Path)
+	}
+	a.appPickerTargetEntry = &entryCopy
+	a.appPickerAlwaysOpen = false
 	a.appPickerCategory = cat
 	a.appPickerQuery = ""
 	a.appPickerErr = ""
@@ -253,9 +273,25 @@ func (a *App) openAppPickerModal(cat string) {
 
 func (a *App) closeAppPickerModal() {
 	a.appPickerOpen = false
+	a.appPickerTargetEntry = nil
+	a.appPickerAlwaysOpen = false
 	a.appPickerQuery = ""
 	a.appPickerErr = ""
 	a.appPickerFocusReq = false
+}
+
+func (a *App) confirmAppPickerSelection(selected config.DefaultAppConfig) {
+	if a.appPickerTargetEntry != nil {
+		ent := *a.appPickerTargetEntry
+		if a.appPickerAlwaysOpen && a.appPickerCategory != "" {
+			a.SetDefaultAppForCategory(a.appPickerCategory, selected)
+		}
+		a.closeAppPickerModal()
+		a.openEntryWithSpecificApp(ent, selected)
+		return
+	}
+	a.SetDefaultAppForCategory(a.appPickerCategory, selected)
+	a.closeAppPickerModal()
 }
 
 func (a *App) loadInstalledAppsForPicker() {
@@ -312,7 +348,7 @@ func (a *App) filteredPickerApps() []mygo.InstalledApp {
 
 func (a *App) browseCustomAppForCategory() {
 	cat := a.appPickerCategory
-	if cat == "" {
+	if cat == "" && a.appPickerTargetEntry == nil {
 		return
 	}
 	var picked string
@@ -349,22 +385,29 @@ func (a *App) browseCustomAppForCategory() {
 	if cfgApp.Name == "" {
 		cfgApp.Name = filepath.Base(picked)
 	}
-	a.SetDefaultAppForCategory(cat, cfgApp)
-	a.closeAppPickerModal()
+	a.confirmAppPickerSelection(cfgApp)
 }
 
 func (a *App) viewAppPickerModal(c *ui.Context) {
 	p := a.palette
 	cur := a.DefaultAppForCategory(a.appPickerCategory)
 	filtered := a.filteredPickerApps()
+	showAlwaysCheck := a.appPickerTargetEntry != nil && a.appPickerCategory != ""
+	subtitle := a.tf("settings.app_picker_subtitle", a.t(defaultAppCategoryLabelKey(a.appPickerCategory)))
+	if a.appPickerTargetEntry != nil {
+		subtitle = a.tf("settings.app_picker_subtitle_file", a.appPickerTargetEntry.Name)
+	}
+	listH := float32(310)
+	if showAlwaysCheck {
+		listH = 278
+	}
 
 	ui.Column(c).Width(440).Height(480).Background(p.BgElevated).Children(func() {
 		// Header
 		ui.Row(c).FillWidth().Padding(16, 18, 10, 18).AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Text(c, a.t("settings.app_picker_title")).FontSize(15).FontWeight(600).TextColor(p.TextPrimary)
-				ui.Text(c, a.tf("settings.app_picker_subtitle", a.t(defaultAppCategoryLabelKey(a.appPickerCategory)))).
-					FontSize(11.5).TextColor(p.TextMuted).SingleLine()
+				ui.Text(c, subtitle).FontSize(11.5).TextColor(p.TextMuted).SingleLine()
 			})
 			a.viewModalCloseButton(c, "app-picker-close", false, a.closeAppPickerModal)
 		})
@@ -385,7 +428,7 @@ func (a *App) viewAppPickerModal(c *ui.Context) {
 		})
 
 		// List body
-		ui.Box(c).Height(310).FillWidth().Children(func() {
+		ui.Box(c).Height(listH).FillWidth().Children(func() {
 			switch {
 			case a.appPickerLoading && !a.appPickerLoaded:
 				ui.Box(c).Fill().Center().Children(func() {
@@ -424,15 +467,20 @@ func (a *App) viewAppPickerModal(c *ui.Context) {
 					}
 				}).Fill().PaddingX(10).PaddingY(4)
 				if pickedApp != nil {
-					a.SetDefaultAppForCategory(a.appPickerCategory, config.DefaultAppConfig{
+					a.confirmAppPickerSelection(config.DefaultAppConfig{
 						Name: pickedApp.Name,
 						ID:   pickedApp.ID,
 						Path: pickedApp.Path,
 					})
-					a.closeAppPickerModal()
 				}
 			}
 		})
+
+		if showAlwaysCheck {
+			ui.Row(c).FillWidth().Height(32).Padding(2, 18, 6, 18).AlignItems(ui.Center).Children(func() {
+				a.viewModalCheckbox(c, "app-picker-always", a.t("settings.app_picker_always_open"), "", &a.appPickerAlwaysOpen)
+			})
+		}
 
 		// Footer
 		ui.Row(c).FillWidth().Padding(12, 18).AlignItems(ui.Center).Justify(ui.SpaceBetween).

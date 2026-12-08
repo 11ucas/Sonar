@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	"github.com/11ucas/sonar/internal/search"
@@ -263,6 +264,45 @@ func (a *App) entryContextMenu(c *ui.Context, trigger ui.Element, t *Tab, ent pr
 	return open
 }
 
+func (a *App) buildOpenWithSubmenu(m *ui.Menu, ent provider.Entry) {
+	m.Submenu(a.t("menu.open_with"), func(sub *ui.Menu) {
+		apps := a.openWithAppsForEntry(ent)
+		if len(apps) == 0 {
+			sub.Item(a.t("menu.open_with_none")).Disabled(true)
+		} else {
+			for i, rec := range apps {
+				label := rec.Name
+				if i == 0 {
+					label = a.tf("menu.open_with_default", rec.Name)
+				}
+				it := sub.Item(label)
+				if ic := a.menuIconForAppPath(rec.Path); ic != nil {
+					it.Icon(ic)
+				}
+				if it.Chosen() {
+					a.openEntryWithSpecificApp(ent, config.DefaultAppConfig{
+						Name: rec.Name,
+						ID:   rec.ID,
+						Path: rec.Path,
+					})
+				}
+				if i == 0 && len(apps) > 1 {
+					sub.Separator()
+				}
+			}
+		}
+		sub.Separator()
+		if a.effectivePlatform() == "darwin" {
+			if sub.Item(a.t("menu.open_with_app_store")).Chosen() {
+				a.openAppStoreForEntry(ent)
+			}
+		}
+		if sub.Item(a.t("menu.open_with_other")).Chosen() {
+			a.openAppPickerForEntry(ent)
+		}
+	})
+}
+
 func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provider.Entry, selEnts []provider.Entry, actionDir string) {
 	if p, ok := a.s3Provider(ent.HostID); ok {
 		a.buildS3EntryMenu(c, m, t, p, ent, selEnts)
@@ -310,6 +350,9 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			if m.Item(a.t("menu.open")).Shortcut(0, ui.KeyEnter).Chosen() {
 				a.openEntry(t, ent)
 			}
+			if !ent.IsDir && ent.HostID == provider.LocalHostID {
+				a.buildOpenWithSubmenu(m, ent)
+			}
 		}
 		if !ent.IsDir && ent.HostID == provider.LocalHostID {
 			switch a.entryCloudState(ent) {
@@ -341,20 +384,22 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 				a.splitEntryRight(ent)
 			}
 		}
-		if m.Item(a.t("menu.open_new_tab")).Chosen() {
-			a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
-		}
-		if ent.IsDir && !isMacApp {
-			canSplit := a.dirPaneCount() < maxDirPanes
-			if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
-				a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)
+		if ent.IsDir {
+			if m.Item(a.t("menu.open_new_tab")).Chosen() {
+				a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
 			}
-			if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
-				a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
+			if !isMacApp {
+				canSplit := a.dirPaneCount() < maxDirPanes
+				if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
+					a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)
+				}
+				if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
+					a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
+				}
 			}
-		}
-		if m.Item(a.t("menu.open_terminal")).Chosen() {
-			a.openInTerminal(ent.Path, ent.IsDir)
+			if m.Item(a.t("menu.open_terminal")).Chosen() {
+				a.openInTerminal(ent.Path, ent.IsDir)
+			}
 		}
 		if ent.IsDir && !isMacApp && ent.HostID == provider.LocalHostID {
 			if a.isFavoritePath(ent.Path) {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/egoist/mygo"
@@ -328,5 +329,223 @@ func TestDefaultAppRoutingFallbackAndPreviewTooltip(t *testing.T) {
 	}
 	if app.statusNote == "" {
 		t.Fatalf("expected statusNote on external URL fallback")
+	}
+}
+
+func TestFileAndFolderContextMenuOpenWithAndLabels(t *testing.T) {
+	root := t.TempDir()
+	imgPath := filepath.Join(root, "photo.png")
+	pdfPath := filepath.Join(root, "manual.pdf")
+	dirPath := filepath.Join(root, "docs")
+	if err := os.WriteFile(imgPath, []byte("png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pdfPath, []byte("%PDF-1.4\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dirPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	app, eng := newDefaultAppsTestApp(t, i18n.LangZH, root)
+	defer app.Close()
+	defer eng.Close()
+
+	// Verify Finder tag menu labels in both ZH and EN.
+	if got := app.t("menu.finder_tags"); got != "设置 Finder 标签" {
+		t.Fatalf("ZH menu.finder_tags = %q, want 设置 Finder 标签", got)
+	}
+	if got := app.tf("menu.finder_tags_n", 2); got != "设置 2 项的 Finder 标签" {
+		t.Fatalf("ZH menu.finder_tags_n = %q", got)
+	}
+	enBundle := i18n.New(i18n.LangEN)
+	if got := enBundle.T("menu.finder_tags"); got != "Set Finder Tags" {
+		t.Fatalf("EN menu.finder_tags = %q, want Set Finder Tags", got)
+	}
+	if got := enBundle.Tf("menu.finder_tags_n", 2); got != "Set Finder Tags for 2 Items" {
+		t.Fatalf("EN menu.finder_tags_n = %q", got)
+	}
+
+	app.SetChromePlatform("darwin")
+	app.recommendedAppsFn = func(path string) []fileops.RecommendedApp {
+		return []fileops.RecommendedApp{
+			{Name: "Preview", ID: "com.apple.Preview", Path: "/Applications/Preview.app"},
+			{Name: "Photoshop", ID: "com.adobe.Photoshop", Path: "/Applications/Photoshop.app"},
+		}
+	}
+	app.installedAppsFn = func() ([]mygo.InstalledApp, error) {
+		return []mygo.InstalledApp{
+			{Name: "Preview", ID: "com.apple.Preview", Path: "/Applications/Preview.app"},
+			{Name: "Pixelmator", ID: "com.pixelmator", Path: "/Applications/Pixelmator.app"},
+		}, nil
+	}
+
+	var openedApps []string
+	var openedURLs []string
+	app.openTargetWithAppFn = func(target string, cfgApp config.DefaultAppConfig) error {
+		openedApps = append(openedApps, cfgApp.Name+":"+target)
+		return nil
+	}
+	app.openExternalURLFn = func(rawURL string) error {
+		openedURLs = append(openedURLs, rawURL)
+		return nil
+	}
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	// 1. Folder right-click keeps "在新标签页中打开" & "在终端中打开", has no "打开方式".
+	if err := tt.RightClick("docs"); err != nil {
+		t.Fatalf("right click docs folder failed: %v", err)
+	}
+	tt.Frame()
+	folderMenu := tt.Menu()
+	if !menuHasLabel(folderMenu, "在新标签页中打开") || !menuHasLabel(folderMenu, "在终端中打开") {
+		t.Fatalf("expected folder menu to keep new tab and terminal items, got %v", folderMenu)
+	}
+	if menuHasLabel(folderMenu, "打开方式") {
+		t.Fatalf("folder menu must not expose 打开方式, got %v", folderMenu)
+	}
+	if eng.NativeTagsSupported(provider.LocalHostID) && !menuHasLabel(folderMenu, "设置 Finder 标签") {
+		t.Fatalf("expected 设置 Finder 标签 on folder menu, got %v", folderMenu)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// 2. File right-click removes "在新标签页中打开" & "在终端中打开", adds "打开方式" below "打开".
+	if err := tt.RightClick("photo.png"); err != nil {
+		t.Fatalf("right click photo.png failed: %v", err)
+	}
+	tt.Frame()
+	fileMenu := tt.Menu()
+	if menuHasLabel(fileMenu, "在新标签页中打开") || menuHasLabel(fileMenu, "在终端中打开") {
+		t.Fatalf("file menu must not contain 新标签页 or 终端, got %v", fileMenu)
+	}
+	openIdx, openWithIdx := -1, -1
+	for i, lbl := range fileMenu {
+		if lbl == "打开" {
+			openIdx = i
+		}
+		if lbl == "打开方式" {
+			openWithIdx = i
+		}
+	}
+	if openIdx < 0 || openWithIdx != openIdx+1 {
+		t.Fatalf("expected 打开方式 right below 打开, got openIdx=%d openWithIdx=%d menu=%v", openIdx, openWithIdx, fileMenu)
+	}
+	if eng.NativeTagsSupported(provider.LocalHostID) && !menuHasLabel(fileMenu, "设置 Finder 标签") {
+		t.Fatalf("expected 设置 Finder 标签 on file menu, got %v", fileMenu)
+	}
+
+	// Choose recommended app from "打开方式" submenu.
+	if err := tt.ChooseMenuItem("打开方式", "Preview（默认）"); err != nil {
+		t.Fatalf("choose Preview（默认）failed: %v", err)
+	}
+	tt.Frame()
+	if len(openedApps) != 1 || openedApps[0] != "Preview:"+imgPath {
+		t.Fatalf("openedApps = %v, want [Preview:%s]", openedApps, imgPath)
+	}
+
+	// Choose "App Store" on macOS.
+	if err := tt.RightClick("photo.png"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("打开方式", "App Store"); err != nil {
+		t.Fatalf("choose App Store failed: %v", err)
+	}
+	tt.Frame()
+	if len(openedURLs) != 1 || openedURLs[0] != "macappstore://ax.search.itunes.apple.com/WebObjects/MZSearch.woa/wa/search?q=png" {
+		t.Fatalf("openedURLs = %v", openedURLs)
+	}
+
+	// Non-macOS hides App Store item.
+	app.SetChromePlatform("linux")
+	if err := tt.RightClick("photo.png"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("打开方式", "App Store"); err == nil {
+		t.Fatalf("expected App Store item to be absent on linux")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// Choose "其他" on categorized file (photo.png): shows "始终以此应用打开" checkbox.
+	app.SetChromePlatform("darwin")
+	if err := tt.RightClick("photo.png"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("打开方式", "其他"); err != nil {
+		t.Fatalf("choose 其他 failed: %v", err)
+	}
+	tt.Frame()
+	if !app.appPickerOpen || app.appPickerTargetEntry == nil || app.appPickerTargetEntry.Path != imgPath {
+		t.Fatalf("expected app picker opened for photo.png, open=%v target=%+v", app.appPickerOpen, app.appPickerTargetEntry)
+	}
+	if !tt.HasText("始终以此应用打开") {
+		t.Fatalf("expected 始终以此应用打开 checkbox for categorized file")
+	}
+	// Click Pixelmator WITHOUT checking always-open: opens file once, does NOT persist DefaultApps.
+	if err := tt.Click("Pixelmator"); err != nil {
+		t.Fatalf("click Pixelmator failed: %v", err)
+	}
+	tt.Frame()
+	if app.appPickerOpen {
+		t.Fatalf("expected app picker to close")
+	}
+	if len(openedApps) != 2 || openedApps[1] != "Pixelmator:"+imgPath {
+		t.Fatalf("openedApps = %v", openedApps)
+	}
+	if app.DefaultAppForCategory(config.DefaultAppCategoryImage).IsConfigured() {
+		t.Fatalf("expected image default app to remain unconfigured when checkbox unchecked")
+	}
+
+	// Open "其他" again, check "始终以此应用打开", then click Pixelmator -> persists DefaultApps["image"].
+	if err := tt.RightClick("photo.png"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("打开方式", "其他"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("始终以此应用打开"); err != nil {
+		t.Fatalf("click 始终以此应用打开 checkbox failed: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Pixelmator"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := app.DefaultAppForCategory(config.DefaultAppCategoryImage); got.Name != "Pixelmator" {
+		t.Fatalf("expected DefaultApps[image]=Pixelmator, got %+v", got)
+	}
+
+	// Uncategorized file (manual.pdf) -> "其他" hides "始终以此应用打开" checkbox.
+	if err := tt.RightClick("manual.pdf"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("打开方式", "其他"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("始终以此应用打开") {
+		t.Fatalf("expected 始终以此应用打开 checkbox hidden for uncategorized .pdf file")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// Multi-select hides "打开方式".
+	app.curTab().SelectedSet = map[string]bool{imgPath: true, pdfPath: true}
+	tt.Frame()
+	if err := tt.RightClick("photo.png"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if menuHasLabel(tt.Menu(), "打开方式") {
+		t.Fatalf("multi-select menu must not expose 打开方式, got %v", tt.Menu())
 	}
 }
