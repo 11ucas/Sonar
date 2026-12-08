@@ -27,6 +27,9 @@ jobs:
       - name: Run pure-Go test suite
         run: CGO_ENABLED=0 go test -v ./...
 
+      - name: Test Alpha index tooling
+        run: ./packaging/alpha-index_test.sh
+
       - name: Verify zero-CGO cross-platform builds
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/sonar
