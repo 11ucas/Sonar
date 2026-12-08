@@ -195,7 +195,7 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 			}
 
 			// Independent per-pane right-side controls: List / Grid / Tree, Vim, Toggle Preview
-			if t != nil {
+			if t != nil && t.DirAccess == nil {
 				curMode := a.effectiveViewMode(t)
 				segGrp := fmt.Sprintf("view-mode:%d", pane.ID)
 				ui.Row(c).Shrink(0).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {

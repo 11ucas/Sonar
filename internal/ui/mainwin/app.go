@@ -442,8 +442,9 @@ type App struct {
 	macPermissionBusy    bool
 	macPermissionOpen    bool
 
-	dirPermissionBusy     bool
-	dirPermissionChecking bool
+	dirPermissionBusy           bool
+	dirPermissionChecking       bool
+	dirPermissionOpenSettingsFn func() error
 
 	dirPermissionModalOpen      bool
 	dirPermissionModalTab       *Tab

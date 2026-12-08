@@ -9,6 +9,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const macOSFilesAndFoldersSettingsURL = "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
+
 type macOSPermissionStatus int
 
 const (

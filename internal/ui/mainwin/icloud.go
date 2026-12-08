@@ -15,8 +15,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const macOSFilesAndFoldersSettingsURL = "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
-
 func (a *App) icloudSyncOps() icloud.SyncOps {
 	if a.icloudOps != nil {
 		return a.icloudOps

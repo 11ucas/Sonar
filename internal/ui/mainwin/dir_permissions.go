@@ -8,6 +8,7 @@ import (
 
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -131,6 +132,13 @@ func (a *App) dirAccessModeFor(hostID provider.HostID) dirAccessMode {
 	return dirAccessGrantable
 }
 
+func (a *App) openDirPermissionSettings() error {
+	if a.dirPermissionOpenSettingsFn != nil {
+		return a.dirPermissionOpenSettingsFn()
+	}
+	return mygo.Shell.OpenExternal(macOSFilesAndFoldersSettingsURL)
+}
+
 func (a *App) openDirPermissionModal(t *Tab, path string) {
 	if t == nil || strings.TrimSpace(path) == "" {
 		return
@@ -194,26 +202,11 @@ func (a *App) startDirPermissionGuideFor(t *Tab, path string, fromModal bool, pr
 		return
 	}
 	a.dirPermissionBusy = true
-	started := a.runMacOSPermissionGuide(func(status macOSPermissionStatus, _ error) {
+	a.markDirPermissionAttempted(t, path, fromModal)
+	a.markPreviewDirPermissionAttempted(t, preview, path)
+	if err := a.openDirPermissionSettings(); err != nil {
 		a.dirPermissionBusy = false
-		if status == macOSPermissionGranted {
-			a.clearLocalChildDirAccess()
-			a.retryAllLocalDirPermissionTabs()
-			a.retryAllLocalPreviewDirPermissionTabs()
-			if fromModal &&
-				a.dirPermissionModalOpen &&
-				a.dirPermissionModalTab == t &&
-				samePathForHost(t.HostID, a.dirPermissionModalPath, path) {
-				a.closeDirPermissionModal()
-				a.expandTreeDir(t, path)
-			}
-			return
-		}
-		a.markDirPermissionAttempted(t, path, fromModal)
-		a.markPreviewDirPermissionAttempted(t, preview, path)
-	})
-	if !started {
-		a.dirPermissionBusy = false
+		a.statusNote = a.t("dir_perm.open_settings_failed")
 	}
 }
 
@@ -228,9 +221,7 @@ func (a *App) recheckDirPermission(t *Tab, path string, fromModal bool) {
 		dispatchUI(win, func() {
 			a.dirPermissionBusy = false
 			a.applyMacOSPermissionResult(status, err)
-			if status == macOSPermissionGranted {
-				a.clearLocalChildDirAccess()
-			}
+			a.clearLocalChildDirAccess()
 			a.retryAllLocalDirPermissionTabs()
 			a.retryAllLocalPreviewDirPermissionTabs()
 			if fromModal {
@@ -352,16 +343,18 @@ func (a *App) clearLocalChildDirAccess() {
 }
 
 func (a *App) retryVisibleDirPermissionTabs() {
+	a.dirPermissionBusy = false
 	if a.effectivePlatform() != "darwin" || a.macPermission == nil || a.dirPermissionChecking {
 		return
 	}
-	var targets []*Tab
+	hasVisibleFallback := false
 	for _, tab := range a.visibleDirTabs() {
 		if tab != nil && tab.HostID == provider.LocalHostID && tab.DirAccess != nil {
-			targets = append(targets, tab)
+			hasVisibleFallback = true
+			break
 		}
 	}
-	if len(targets) == 0 && !a.hasVisibleLocalPreviewDirPermissionIssues() {
+	if !hasVisibleFallback && !a.hasVisibleLocalPreviewDirPermissionIssues() && !a.dirPermissionModalOpen {
 		return
 	}
 	a.dirPermissionChecking = true
@@ -371,15 +364,12 @@ func (a *App) retryVisibleDirPermissionTabs() {
 		dispatchUI(win, func() {
 			a.dirPermissionChecking = false
 			a.applyMacOSPermissionResult(status, err)
-			if status == macOSPermissionGranted {
-				a.clearLocalChildDirAccess()
-			}
-			for _, tab := range targets {
-				if tab.DirAccess != nil && a.dirTabExists(tab) {
-					a.retryDirPermissionFallback(tab, tab.DirAccess.Path)
-				}
-			}
+			a.clearLocalChildDirAccess()
+			a.retryAllLocalDirPermissionTabs()
 			a.retryAllLocalPreviewDirPermissionTabs()
+			if a.dirPermissionModalOpen {
+				a.retryDirPermissionModal(a.dirPermissionModalTab, a.dirPermissionModalPath)
+			}
 		})
 	}
 	if a.win == nil {
@@ -387,15 +377,6 @@ func (a *App) retryVisibleDirPermissionTabs() {
 		return
 	}
 	go run()
-}
-
-func (a *App) dirTabExists(target *Tab) bool {
-	for _, tab := range a.allTabs() {
-		if tab == target {
-			return true
-		}
-	}
-	return false
 }
 
 type dirPermissionPanel struct {

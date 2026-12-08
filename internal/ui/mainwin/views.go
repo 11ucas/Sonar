@@ -624,48 +624,50 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 				})
 			}
 
-			if t.recentView() {
-				if a.directoryIconButton(c, "recent:refresh", theme.IconRefresh, a.t("recent.refresh")).Clicked() {
-					a.focusPaneForTab(t)
-					a.loadRecentItems(t, false)
-				}
-			} else if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
-				a.viewS3DirectoryActions(c, t, s3)
-			} else if t.CategoryID == "" && a.isAndroidShare(t.HostID) {
-				if a.directoryIconButton(c, "android-refresh", theme.IconRefresh, a.t("s3.refresh")).Clicked() {
-					a.refreshTabPreserveSelection(t)
-				}
-				if t.Dir != "/" {
-					if a.directoryIconButton(c, "android-upload", theme.IconUpload, a.t("android.upload")).Clicked() {
-						a.pickAndroidUpload(t.HostID, t.Dir)
+			if t.DirAccess == nil {
+				if t.recentView() {
+					if a.directoryIconButton(c, "recent:refresh", theme.IconRefresh, a.t("recent.refresh")).Clicked() {
+						a.focusPaneForTab(t)
+						a.loadRecentItems(t, false)
 					}
-					if a.directoryIconButton(c, "android-mkdir", theme.IconFolderPlus, a.t("menu.new_folder")).Clicked() {
+				} else if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
+					a.viewS3DirectoryActions(c, t, s3)
+				} else if t.CategoryID == "" && a.isAndroidShare(t.HostID) {
+					if a.directoryIconButton(c, "android-refresh", theme.IconRefresh, a.t("s3.refresh")).Clicked() {
+						a.refreshTabPreserveSelection(t)
+					}
+					if t.Dir != "/" {
+						if a.directoryIconButton(c, "android-upload", theme.IconUpload, a.t("android.upload")).Clicked() {
+							a.pickAndroidUpload(t.HostID, t.Dir)
+						}
+						if a.directoryIconButton(c, "android-mkdir", theme.IconFolderPlus, a.t("menu.new_folder")).Clicked() {
+							a.openNewFolderDialog(t)
+						}
+					}
+				} else if t.CategoryID == "" && !isS3Host(t.HostID) {
+					if a.directoryIconButton(c, "directory:new-folder", theme.IconFolderPlus, a.t("pane.new_folder_tip")).Clicked() {
 						a.openNewFolderDialog(t)
 					}
+					if a.directoryIconButton(c, "directory:terminal", theme.IconTerminal, a.t("pane.open_terminal_dir")).Clicked() {
+						a.openInTerminal(t.Dir, true)
+					}
 				}
-			} else if t.CategoryID == "" && !isS3Host(t.HostID) {
-				if a.directoryIconButton(c, "directory:new-folder", theme.IconFolderPlus, a.t("pane.new_folder_tip")).Clicked() {
-					a.openNewFolderDialog(t)
-				}
-				if a.directoryIconButton(c, "directory:terminal", theme.IconTerminal, a.t("pane.open_terminal_dir")).Clicked() {
-					a.openInTerminal(t.Dir, true)
-				}
-			}
-			if t.CategoryID == "" {
-				showHidden := a.tabShowHidden(t)
-				if a.directoryToggleIconButton(c, "directory:hidden-files", theme.IconHiddenFiles, a.hiddenFilesTooltip(t), showHidden).Clicked() {
-					a.toggleTabShowHidden(t)
-				}
-				tip := a.tf("pane.find_directory_tip", a.ShortcutDisplay(shortcut.ActionFind))
-				if t.SearchOpen {
-					tip = a.t("pane.close_directory_search")
-				}
-				if a.directoryIconButton(c, "directory:search", theme.IconSearch, tip).Clicked() {
-					a.focusPaneForTab(t)
+				if t.CategoryID == "" {
+					showHidden := a.tabShowHidden(t)
+					if a.directoryToggleIconButton(c, "directory:hidden-files", theme.IconHiddenFiles, a.hiddenFilesTooltip(t), showHidden).Clicked() {
+						a.toggleTabShowHidden(t)
+					}
+					tip := a.tf("pane.find_directory_tip", a.ShortcutDisplay(shortcut.ActionFind))
 					if t.SearchOpen {
-						a.closeDirectorySearch(t)
-					} else {
-						a.openDirectorySearch(t)
+						tip = a.t("pane.close_directory_search")
+					}
+					if a.directoryIconButton(c, "directory:search", theme.IconSearch, tip).Clicked() {
+						a.focusPaneForTab(t)
+						if t.SearchOpen {
+							a.closeDirectorySearch(t)
+						} else {
+							a.openDirectorySearch(t)
+						}
 					}
 				}
 			}

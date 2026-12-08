@@ -145,15 +145,13 @@ func TestPreviewDirPermissionShowsTagAndGrantButton(t *testing.T) {
 	}
 	app.macPermissionStatus = macOSPermissionDenied
 	app.macPermissionChecked = true
-	guideStarted := make(chan struct{})
-	releaseGuide := make(chan struct{})
+	settingsOpened := false
+	app.dirPermissionOpenSettingsFn = func() error {
+		settingsOpened = true
+		return nil
+	}
 	app.macPermission = &macOSPermissionProvider{
 		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
-		Guide: func(context.Context) (macOSPermissionStatus, error) {
-			close(guideStarted)
-			<-releaseGuide
-			return macOSPermissionGranted, nil
-		},
 	}
 
 	tab, pt := setupPreviewDirPermissionTest(t, app, root, blocked)
@@ -174,10 +172,8 @@ func TestPreviewDirPermissionShowsTagAndGrantButton(t *testing.T) {
 	if err := tt.Click("Grant Access to Sonar"); err != nil {
 		t.Fatalf("preview grant button is not clickable: %v", err)
 	}
-	select {
-	case <-guideStarted:
-	case <-time.After(time.Second):
-		t.Fatal("preview grant button did not start the permission guide")
+	if !settingsOpened {
+		t.Fatal("preview grant button did not open Files & Folders settings")
 	}
 	tt.Frame()
 	if !tt.HasText("Waiting for Permission…") {
@@ -185,7 +181,7 @@ func TestPreviewDirPermissionShowsTagAndGrantButton(t *testing.T) {
 	}
 
 	denied = false
-	close(releaseGuide)
+	app.retryVisibleDirPermissionTabs()
 	waitForDirPermission(t, func() bool {
 		return pt.DirAccess == nil && tab.childDirAccess(provider.LocalHostID, blocked) == nil
 	})
@@ -319,15 +315,13 @@ func TestDirPermissionFallbackGrantFlow(t *testing.T) {
 
 	app.macPermissionStatus = macOSPermissionDenied
 	app.macPermissionChecked = true
-	guideStarted := make(chan struct{})
-	releaseGuide := make(chan struct{})
+	settingsOpened := false
+	app.dirPermissionOpenSettingsFn = func() error {
+		settingsOpened = true
+		return nil
+	}
 	app.macPermission = &macOSPermissionProvider{
 		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
-		Guide: func(context.Context) (macOSPermissionStatus, error) {
-			close(guideStarted)
-			<-releaseGuide
-			return macOSPermissionGranted, nil
-		},
 	}
 
 	tab := app.curTab()
@@ -344,6 +338,12 @@ func TestDirPermissionFallbackGrantFlow(t *testing.T) {
 	if tt.HasText("operation not permitted") || tt.HasText("permission denied") {
 		t.Fatal("permission fallback leaked the raw error")
 	}
+	if _, ok := tt.Find(app.t("toolbar.vim")); ok {
+		t.Fatal("permission fallback should hide the tab-bar actions")
+	}
+	if _, ok := tt.Find(app.t("pane.open_terminal_dir")); ok {
+		t.Fatal("permission fallback should hide the path-bar actions")
+	}
 
 	app.SetLanguage(i18n.LangZH)
 	tt.Frame()
@@ -356,10 +356,8 @@ func TestDirPermissionFallbackGrantFlow(t *testing.T) {
 	if err := tt.Click("Grant Access to Sonar"); err != nil {
 		t.Fatalf("grant button is not clickable: %v", err)
 	}
-	select {
-	case <-guideStarted:
-	case <-time.After(time.Second):
-		t.Fatal("permission guide was not invoked")
+	if !settingsOpened {
+		t.Fatal("grant button did not open Files & Folders settings")
 	}
 	tt.Frame()
 	if !tt.HasText("Waiting for Permission…") {
@@ -371,10 +369,17 @@ func TestDirPermissionFallbackGrantFlow(t *testing.T) {
 		Path:   filepath.Join(blocked, "note.txt"),
 		Name:   "note.txt",
 	}}, nil)
-	close(releaseGuide)
+	app.retryVisibleDirPermissionTabs()
 	waitForDirPermission(t, func() bool {
 		return tab.DirAccess == nil && len(tab.Filtered) == 1
 	})
+	tt.Frame()
+	if _, ok := tt.Find(app.t("toolbar.vim")); !ok {
+		t.Fatal("tab-bar actions did not return after access was granted")
+	}
+	if _, ok := tt.Find(app.t("pane.open_terminal_dir")); !ok {
+		t.Fatal("path-bar actions did not return after access was granted")
+	}
 }
 
 func TestDirPermissionGrantReloadsAllBlockedTabs(t *testing.T) {
@@ -391,7 +396,11 @@ func TestDirPermissionGrantReloadsAllBlockedTabs(t *testing.T) {
 	app.macPermissionStatus = macOSPermissionDenied
 	app.macPermission = &macOSPermissionProvider{
 		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
-		Guide: func(context.Context) (macOSPermissionStatus, error) { return macOSPermissionGranted, nil },
+	}
+	settingsOpened := false
+	app.dirPermissionOpenSettingsFn = func() error {
+		settingsOpened = true
+		return nil
 	}
 
 	first := app.curTab()
@@ -416,6 +425,10 @@ func TestDirPermissionGrantReloadsAllBlockedTabs(t *testing.T) {
 	if err := tt.Click("Grant Access to Sonar"); err != nil {
 		t.Fatal(err)
 	}
+	if !settingsOpened {
+		t.Fatal("grant button did not open Files & Folders settings")
+	}
+	app.retryVisibleDirPermissionTabs()
 	waitForDirPermission(t, func() bool {
 		return first.DirAccess == nil && second.DirAccess == nil &&
 			len(first.Filtered) == 1 && len(second.Filtered) == 1
@@ -429,7 +442,11 @@ func TestDirPermissionGrantFailureShowsRecheck(t *testing.T) {
 	app.macPermissionStatus = macOSPermissionDenied
 	app.macPermission = &macOSPermissionProvider{
 		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
-		Guide: func(context.Context) (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
+	}
+	opened := false
+	app.dirPermissionOpenSettingsFn = func() error {
+		opened = true
+		return nil
 	}
 	tab := app.curTab()
 	tab.Dir = blocked
@@ -440,12 +457,16 @@ func TestDirPermissionGrantFailureShowsRecheck(t *testing.T) {
 	if err := tt.Click("Grant Access to Sonar"); err != nil {
 		t.Fatal(err)
 	}
+	if !opened {
+		t.Fatal("grant button did not open Files & Folders settings")
+	}
+	app.retryVisibleDirPermissionTabs()
 	waitForDirPermission(t, func() bool {
 		return tab.DirAccess != nil && tab.DirAccess.Attempted
 	})
 	tt.Frame()
 	if !tt.HasText("Check Again") {
-		t.Fatal("failed guide did not reveal the recheck action")
+		t.Fatal("returning without access did not reveal the recheck action")
 	}
 
 	setStubDir(t, stub, blocked, nil, nil)
@@ -453,6 +474,32 @@ func TestDirPermissionGrantFailureShowsRecheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForDirPermission(t, func() bool { return tab.DirAccess == nil })
+}
+
+func TestDirPermissionSettingsOpenFailureClearsBusy(t *testing.T) {
+	app, stub, root := newDirPermissionTestApp(t, i18n.LangEN)
+	blocked := filepath.Join(root, "Documents")
+	setStubDir(t, stub, blocked, nil, fs.ErrPermission)
+	app.macPermissionStatus = macOSPermissionDenied
+	app.macPermission = &macOSPermissionProvider{
+		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
+	}
+	app.dirPermissionOpenSettingsFn = func() error { return errText("open failed") }
+
+	tab := app.curTab()
+	tab.Dir = blocked
+	app.applyDirLoadError(tab, provider.LocalHostID, blocked, fs.ErrPermission)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if err := tt.Click("Grant Access to Sonar"); err != nil {
+		t.Fatal(err)
+	}
+	if app.dirPermissionBusy {
+		t.Fatal("failed settings launch left the grant button stuck in its waiting state")
+	}
+	if app.statusNote != app.t("dir_perm.open_settings_failed") {
+		t.Fatalf("unexpected settings failure note: %q", app.statusNote)
+	}
 }
 
 func TestDirPermissionDeniedFallbackRetries(t *testing.T) {
@@ -518,15 +565,13 @@ func TestTreePermissionModalGrantReopensDirectory(t *testing.T) {
 		Name:   "inside.txt",
 	}}, fs.ErrPermission)
 	app.macPermissionStatus = macOSPermissionDenied
-	guideStarted := make(chan struct{})
-	releaseGuide := make(chan struct{})
+	settingsOpened := false
+	app.dirPermissionOpenSettingsFn = func() error {
+		settingsOpened = true
+		return nil
+	}
 	app.macPermission = &macOSPermissionProvider{
 		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
-		Guide: func(context.Context) (macOSPermissionStatus, error) {
-			close(guideStarted)
-			<-releaseGuide
-			return macOSPermissionGranted, nil
-		},
 	}
 
 	tab := app.curTab()
@@ -545,17 +590,15 @@ func TestTreePermissionModalGrantReopensDirectory(t *testing.T) {
 	if err := tt.Click("Grant Access to Sonar"); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-guideStarted:
-	case <-time.After(time.Second):
-		t.Fatal("tree permission guide was not invoked")
+	if !settingsOpened {
+		t.Fatal("tree grant button did not open Files & Folders settings")
 	}
 	setStubDir(t, stub, blocked, []provider.Entry{{
 		HostID: provider.LocalHostID,
 		Path:   filepath.Join(blocked, "inside.txt"),
 		Name:   "inside.txt",
 	}}, nil)
-	close(releaseGuide)
+	app.retryVisibleDirPermissionTabs()
 	waitForDirPermission(t, func() bool {
 		return !app.dirPermissionModalOpen && tab.TreeExpanded[blocked] && len(tab.TreeChildren[blocked]) == 1
 	})
