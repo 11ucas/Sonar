@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/recent"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/egoist/mygo/ui"
 )
@@ -34,6 +35,7 @@ const (
 	SidebarDragFavorite SidebarDragKind = iota
 	SidebarDragICloud
 	SidebarDragNativeTag
+	SidebarDragRecent
 )
 
 // SidebarDragPayload carries a sidebar entry dragged onto a directory pane.
@@ -645,6 +647,10 @@ func (a *App) cloneTabForSplit(src *Tab) *Tab {
 	nt.ViewMode = src.ViewMode
 	nt.AutoPreview = src.AutoPreview
 	nt.ShowPreview = false
+	if src.recentView() {
+		a.loadRecentInternal(nt, src.RecentTab)
+		return nt
+	}
 	if src.nativeTagView() {
 		a.navigateNativeTag(nt, store.NativeTagSummary{
 			Key:   src.NativeTagKey,
@@ -963,6 +969,12 @@ func (a *App) handleDropSidebarToPane(payload SidebarDragPayload, dstPaneID uint
 			return
 		}
 		a.openNativeTagInNewTab(dstPaneID, payload.HostID, summary)
+	case SidebarDragRecent:
+		if isSplitZone {
+			a.splitDirWithRecentAtZone(dstPaneID, zone)
+			return
+		}
+		a.openRecentInNewTab(dstPaneID, recent.TabOpened)
 	}
 }
 

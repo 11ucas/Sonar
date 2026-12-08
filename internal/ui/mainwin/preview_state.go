@@ -1040,6 +1040,7 @@ func (a *App) openFileInNewPreviewTab(ent provider.Entry) {
 		return
 	}
 	a.markWindowInteracted()
+	a.recordExplicitFileOpen(ent)
 	t := a.curTab()
 	pane := a.activePreviewPaneFor(t)
 	a.openEntriesInPreviewPane(t, pane.ID, []provider.Entry{ent}, true, -1)
@@ -1052,6 +1053,7 @@ func (a *App) splitEntryRight(ent provider.Entry) {
 		return
 	}
 	a.markWindowInteracted()
+	a.recordExplicitFileOpen(ent)
 	t := a.curTab()
 	if t != nil {
 		t.ShowPreview = true
@@ -1068,6 +1070,9 @@ func (a *App) handleDropFilesToPreview(payload DragPayload, paneID uint64, zone 
 		return
 	}
 	a.markWindowInteracted()
+	for _, f := range files {
+		a.recordExplicitFileOpen(f)
+	}
 	t := a.dirTabForPreviewPane(paneID)
 	a.focusPaneForTab(t)
 	switch zone {

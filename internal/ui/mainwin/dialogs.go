@@ -142,6 +142,9 @@ func (a *App) submitDialog() {
 				}
 				delete(t.TreeChildren, oldClean)
 			}
+			if a.dialogEntry.HostID == provider.LocalHostID && a.eng.Store != nil {
+				_ = a.eng.Store.RenameRecentOpen(ctx, string(a.dialogEntry.HostID), a.dialogEntry.Path, newPath)
+			}
 			a.syncPreviewTabsOnRename(a.dialogEntry.HostID, a.dialogEntry.Path, newPath)
 			a.statusNote = a.tf("note.renamed", name)
 		}

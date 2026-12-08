@@ -289,6 +289,7 @@ var enMessages = map[string]string{
 
 	// Sidebar
 	"sidebar.favorites":       "Favorites",
+	"sidebar.recent":          "Recents",
 	"sidebar.favorites_empty": "No favorites",
 	"sidebar.favorites_reset": "Reset Defaults",
 	"sidebar.icloud":          "iCloud",
@@ -359,6 +360,18 @@ var enMessages = map[string]string{
 	"pane.col_size":                  "Size",
 	"pane.col_modified":              "Modified",
 	"pane.col_added":                 "Date Added",
+
+	"recent.tab_opened":          "Recently Opened",
+	"recent.tab_added":           "Recently Added",
+	"recent.tab_modified":        "Recently Modified",
+	"recent.section_just_now":    "Just Now",
+	"recent.section_today":       "Today",
+	"recent.section_this_week":   "This Week",
+	"recent.col_opened":          "Last Opened",
+	"recent.empty":               "No recent files in the past 7 days",
+	"recent.no_matches":          "No matching recent files",
+	"recent.filter_placeholder":  "Filter recent files, or press ⌘K for fuzzy jump...",
+	"recent.refresh":             "Refresh recent files",
 
 	"pane.find_directory":         "Search this directory",
 	"pane.find_directory_tip":     "Search this directory (%s)",
@@ -1089,6 +1102,7 @@ var zhMessages = map[string]string{
 
 	// Sidebar
 	"sidebar.favorites":       "常用位置",
+	"sidebar.recent":          "最近使用",
 	"sidebar.favorites_empty": "暂无常用位置",
 	"sidebar.favorites_reset": "恢复默认",
 	"sidebar.icloud":          "iCloud",
@@ -1159,6 +1173,18 @@ var zhMessages = map[string]string{
 	"pane.col_size":                  "大小",
 	"pane.col_modified":              "修改时间",
 	"pane.col_added":                 "添加时间",
+
+	"recent.tab_opened":          "最近打开",
+	"recent.tab_added":           "最近添加",
+	"recent.tab_modified":        "最近修改",
+	"recent.section_just_now":    "刚刚",
+	"recent.section_today":       "今天",
+	"recent.section_this_week":   "本周",
+	"recent.col_opened":          "打开时间",
+	"recent.empty":               "最近一周内没有相关文件",
+	"recent.no_matches":          "没有匹配的最近使用文件",
+	"recent.filter_placeholder":  "筛选最近使用文件，或按 ⌘K 全局模糊跳转...",
+	"recent.refresh":             "刷新最近使用",
 
 	"pane.find_directory":         "搜索当前目录",
 	"pane.find_directory_tip":     "搜索当前目录 (%s)",

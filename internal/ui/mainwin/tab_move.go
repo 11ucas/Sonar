@@ -393,6 +393,9 @@ func (a *App) executePreparedMove(hostID provider.HostID, cleanDst string, pairs
 	touchedDirs := make(map[string]bool, len(pairs)+1)
 	touchedDirs[cleanDst] = true
 	for _, pair := range pairs {
+		if hostID == provider.LocalHostID && a.eng.Store != nil {
+			_ = a.eng.Store.RenameRecentOpen(ctx, string(hostID), pair.Src, pair.Dst)
+		}
 		touchedDirs[dirPathForHost(hostID, pair.Src)] = true
 		a.syncPreviewTabsOnRename(hostID, pair.Src, pair.Dst)
 	}
