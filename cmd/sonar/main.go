@@ -34,6 +34,13 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 )
 
+const (
+	defaultWindowWidth  = 920
+	defaultWindowHeight = 650
+	minWindowWidth      = 920
+	minWindowHeight     = 580
+)
+
 func main() {
 	if len(os.Args) > 1 {
 		if handled, code := handleEarlyCLI(os.Args[1:], os.Stdout, os.Stderr); handled {
@@ -480,10 +487,10 @@ func runGUI() {
 
 		winOpts := mygo.WindowOptions{
 			Title:           winApp.WindowTitle(),
-			Width:           1320,
-			Height:          840,
-			MinWidth:        920,
-			MinHeight:       580,
+			Width:           defaultWindowWidth,
+			Height:          defaultWindowHeight,
+			MinWidth:        minWindowWidth,
+			MinHeight:       minWindowHeight,
 			TitleBarStyle:   mygo.TitleBarHidden,
 			TitleBarHeight:  42,
 			BackgroundColor: winApp.CanvasBackgroundHex(),
