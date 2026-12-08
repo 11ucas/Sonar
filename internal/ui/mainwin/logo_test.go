@@ -17,11 +17,23 @@ func TestBrandLogosAreMyGoCompatible(t *testing.T) {
 	if unsup := theme.IconLogo.Unsupported(); len(unsup) > 0 {
 		t.Fatalf("IconLogo uses SVG features unsupported by MyGo: %v", unsup)
 	}
+	if unsup := theme.BrandLogoLight.Unsupported(); len(unsup) > 0 {
+		t.Fatalf("BrandLogoLight uses SVG features unsupported by MyGo: %v", unsup)
+	}
+	if unsup := theme.BrandLogoDark.Unsupported(); len(unsup) > 0 {
+		t.Fatalf("BrandLogoDark uses SVG features unsupported by MyGo: %v", unsup)
+	}
 	if img := theme.AppLogo.Image(128, 128, color.Black); img == nil || img.Bounds().Empty() {
 		t.Fatal("AppLogo failed to rasterize")
 	}
 	if img := theme.IconLogo.Image(32, 32, color.Black); img == nil || img.Bounds().Empty() {
 		t.Fatal("IconLogo failed to rasterize for tray")
+	}
+	if img := theme.BrandLogoLight.Image(230, 56, color.Black); img == nil || img.Bounds().Empty() {
+		t.Fatal("BrandLogoLight failed to rasterize")
+	}
+	if img := theme.BrandLogoDark.Image(230, 56, color.Black); img == nil || img.Bounds().Empty() {
+		t.Fatal("BrandLogoDark failed to rasterize")
 	}
 }
 

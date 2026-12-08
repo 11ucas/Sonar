@@ -1,4 +1,10 @@
-# Sonar
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="packaging/logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="packaging/logo-light.svg" />
+    <img alt="SONAR" src="packaging/logo-light.svg" height="52" />
+  </picture>
+</h1>
 
 Sonar 是面向 macOS、Linux 和 Android 的跨平台文件管理器。桌面界面基于 Go 和 [MyGo](https://mygo.run/zh)，Android 界面基于 Kotlin 和 Jetpack Compose，两端共用 Go 核心。
 

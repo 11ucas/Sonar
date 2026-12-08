@@ -233,10 +233,15 @@ pre,
   white-space: nowrap;
 }
 
-.brand-icon {
-  width: 24px;
+.brand-logo {
   height: 24px;
+  width: auto;
+  display: block;
   flex-shrink: 0;
+}
+
+.footer-brand .brand-logo {
+  height: 26px;
 }
 
 .version-pill {
