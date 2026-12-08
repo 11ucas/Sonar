@@ -16,17 +16,18 @@ import (
 )
 
 const (
-	SettingsTabGeneral    = "general"
-	SettingsTabAppearance = "appearance"
-	SettingsTabDevices    = "devices"
-	SettingsTabConnect    = "connect"
-	SettingsTabShortcuts  = "shortcuts"
-	SettingsTabAbout      = "about"
+	SettingsTabGeneral     = "general"
+	SettingsTabAppearance  = "appearance"
+	SettingsTabDevices     = "devices"
+	SettingsTabConnect     = "connect"
+	SettingsTabShortcuts   = "shortcuts"
+	SettingsTabDefaultApps = "default_apps"
+	SettingsTabAbout       = "about"
 )
 
 func normalizeSettingsTab(tab string) string {
 	switch tab {
-	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabShortcuts, SettingsTabAbout, SettingsTabGeneral:
+	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabShortcuts, SettingsTabDefaultApps, SettingsTabAbout, SettingsTabGeneral:
 		return tab
 	default:
 		return SettingsTabGeneral
@@ -48,6 +49,7 @@ func (a *App) OpenSettingsModal(tab string) {
 	a.deviceMenuOpen = false
 	a.settingsTab = normalizeSettingsTab(tab)
 	a.settingsLangOpen = false
+	a.settingsDefaultAppOpen = [8]bool{}
 	a.icloudSettingsErr = ""
 	a.settingsOpen = true
 	if a.settingsTab == SettingsTabDevices {
@@ -85,6 +87,8 @@ func (a *App) onSettingsModalClosed() {
 	a.shortcutErrSlot = -1
 	a.shortcutPageErr = nil
 	a.settingsLangOpen = false
+	a.settingsDefaultAppOpen = [8]bool{}
+	a.closeAppPickerModal()
 }
 
 func formattedVersionShort() string {
@@ -135,6 +139,7 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				{SettingsTabTransfers, a.t("settings.cat_transfers"), theme.IconArrowUpDown, transferDot},
 				{SettingsTabConnect, a.t("settings.cat_connect"), theme.IconConnect, false},
 				{SettingsTabShortcuts, a.t("settings.cat_shortcuts"), theme.IconKeyboard, false},
+				{SettingsTabDefaultApps, a.t("settings.cat_default_apps"), theme.IconApps, false},
 				{SettingsTabAbout, a.t("settings.cat_about"), theme.IconInfo, a.updateState().HasUpdate()},
 			}
 			for _, cat := range cats {
@@ -185,6 +190,7 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 					}
 					a.settingsTab = item.id
 					a.settingsLangOpen = false
+					a.settingsDefaultAppOpen = [8]bool{}
 					if item.id == SettingsTabDevices {
 						a.refreshSettingsDevices()
 					}
@@ -214,6 +220,8 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				titleKey = "settings.cat_connect"
 			case SettingsTabShortcuts:
 				titleKey = "settings.cat_shortcuts"
+			case SettingsTabDefaultApps:
+				titleKey = "settings.cat_default_apps"
 			case SettingsTabAbout:
 				titleKey = "settings.cat_about"
 			default:
@@ -262,6 +270,8 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						a.viewSettingsConnect(c)
 					case SettingsTabShortcuts:
 						a.viewSettingsShortcuts(c)
+					case SettingsTabDefaultApps:
+						a.viewSettingsDefaultApps(c)
 					case SettingsTabAbout:
 						a.viewSettingsAbout(c)
 					default:

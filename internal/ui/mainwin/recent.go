@@ -128,6 +128,8 @@ func (a *App) loadRecentInternal(t *Tab, subTab recent.TabKind) {
 	if t == nil {
 		return
 	}
+	t.clearPendingAutoPreview()
+	t.clearDoubleClickSuppress()
 	t.resetDirLoading()
 	t.resetCategoryLoading()
 	t.clearBrowsingResults()
@@ -558,20 +560,8 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 					ui.Text(c, a.tr.RelTime(r.EventTime)).FontSize(12).TextColor(p.TextMuted).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
 				}
 			})
-			if row.DoubleClicked() {
+			if a.handleEntryClick(c, row, t, idx, ent, menuOpen, nil, &pendingAction) {
 				anyItemInteracted = true
-				targetIdx, target := idx, ent
-				pendingAction = func() {
-					t.clearSelection()
-					t.SelectedIdx = targetIdx
-					a.openEntry(t, target)
-				}
-			} else if row.Clicked() {
-				anyItemInteracted = true
-				targetIdx, mods := idx, row.ClickModifiers()
-				pendingAction = func() {
-					a.handleRowClick(t, targetIdx, mods)
-				}
 			}
 		}).Grow(1).FillWidth().Padding(2, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 		listEl.TrackScroll(&t.listScroll)
@@ -693,20 +683,8 @@ func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState) 
 								}
 							}
 						})
-						if card.DoubleClicked() {
+						if a.handleEntryClick(c, card, t, idx, ent, menuOpen, nil, &pendingAction) {
 							anyItemInteracted = true
-							targetIdx, target := idx, ent
-							pendingAction = func() {
-								t.clearSelection()
-								t.SelectedIdx = targetIdx
-								a.openEntry(t, target)
-							}
-						} else if card.Clicked() {
-							anyItemInteracted = true
-							targetIdx, mods := idx, card.ClickModifiers()
-							pendingAction = func() {
-								a.handleRowClick(t, targetIdx, mods)
-							}
 						}
 					}
 				})

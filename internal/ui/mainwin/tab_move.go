@@ -611,6 +611,7 @@ func (a *App) updateMarqueeSelection(c *ui.Context, t *Tab, container ui.Element
 	if _, _, held := container.Dragged(); held {
 		if !m.Active && (math.Abs(float64(px-m.AnchorX)) >= 4 || math.Abs(float64(py-m.PressY)) >= 4) {
 			m.Active = true
+			t.clearPendingAutoPreview()
 			a.markWindowInteracted()
 		}
 

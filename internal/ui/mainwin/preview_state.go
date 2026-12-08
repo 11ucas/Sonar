@@ -1005,6 +1005,7 @@ func (a *App) openEntriesInPreviewPane(t *Tab, paneID uint64, entries []provider
 	if t == nil || len(entries) == 0 {
 		return
 	}
+	t.clearPendingAutoPreview()
 	a.ensureTabPreviewTree(t)
 	t.ShowPreview = true
 	if t == a.curTab() {

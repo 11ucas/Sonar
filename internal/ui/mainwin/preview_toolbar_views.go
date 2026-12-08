@@ -188,7 +188,7 @@ func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *Pr
 			ID:      previewToolbarHostExternal,
 			Kind:    "button",
 			Icon:    "external",
-			Tooltip: a.t("preview.open_default_app"),
+			Tooltip: a.previewOpenExternalLabel(pt.Plan.Entry),
 		})
 		fit = previewPrimaryActionFit(width, spec.Primary, hasMode, layout.showInfo, layout.showExternal)
 	}
@@ -412,11 +412,21 @@ func (a *App) togglePreviewInspector(dirTab *Tab, pane *PreviewPane, pt *Preview
 	}
 }
 
+func (a *App) previewOpenExternalLabel(ent provider.Entry) string {
+	if app, ok := a.DefaultAppForEntry(ent); ok {
+		if name := app.DisplayName(); name != "" {
+			return a.tf("preview.open_with_app", name)
+		}
+	}
+	return a.t("preview.open_default_app")
+}
+
 func (a *App) viewPreviewOpenExternalButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
 	if pt.Plan.Entry.HostID != provider.LocalHostID {
 		return
 	}
-	if a.previewToolIconButton(c, fmt.Sprintf("preview-external:%d", pt.ID), theme.IconExternal, a.t("preview.open_default_app"), false, false).Clicked() {
+	tip := a.previewOpenExternalLabel(pt.Plan.Entry)
+	if a.previewToolIconButton(c, fmt.Sprintf("preview-external:%d", pt.ID), theme.IconExternal, tip, false, false).Clicked() {
 		a.openPreviewExternal(dirTab, pane, pt)
 	}
 }
@@ -747,7 +757,7 @@ func (a *App) previewSecondaryActions(dirTab *Tab, pane *PreviewPane, pt *Previe
 			group = previewToolbarGroupFile
 		}
 		entries = append(entries, previewToolbarEntry{
-			label: previewToolbarEntryLabel(a, item),
+			label: previewToolbarEntryLabel(a, pt, item),
 			group: group,
 			host:  hostToolbarID(item.ID),
 			item:  item,
@@ -784,11 +794,14 @@ func hostToolbarID(id string) string {
 	}
 }
 
-func previewToolbarEntryLabel(a *App, item preview.ToolbarItem) string {
+func previewToolbarEntryLabel(a *App, pt *PreviewTab, item preview.ToolbarItem) string {
 	switch item.ID {
 	case previewToolbarHostInfo:
 		return a.t("preview.toggle_inspector")
 	case previewToolbarHostExternal:
+		if pt != nil {
+			return a.previewOpenExternalLabel(pt.Plan.Entry)
+		}
 		return a.t("preview.open_default_app")
 	}
 	return previewToolbarTip(a, item)

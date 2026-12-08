@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/favorites"
+	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -645,6 +647,9 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 						}
 					}
 				} else if t.CategoryID == "" && !isS3Host(t.HostID) {
+					if t.HostID == provider.LocalHostID && t.IsGitRepo {
+						a.viewGitQuickOpenButton(c, t)
+					}
 					if a.directoryIconButton(c, "directory:new-folder", theme.IconFolderPlus, a.t("pane.new_folder_tip")).Clicked() {
 						a.openNewFolderDialog(t)
 					}
@@ -853,20 +858,8 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 				}
 				a.viewFileListMetaCells(c, ent, cols)
 			})
-			if row.DoubleClicked() {
+			if a.handleEntryClick(c, row, t, i, ent, menuOpen, nil, &pendingAction) {
 				anyItemInteracted = true
-				idx, target := i, ent
-				pendingAction = func() {
-					t.clearSelection()
-					t.SelectedIdx = idx
-					a.openEntry(t, target)
-				}
-			} else if row.Clicked() {
-				anyItemInteracted = true
-				idx, mods := i, row.ClickModifiers()
-				pendingAction = func() {
-					a.handleRowClick(t, idx, mods)
-				}
 			}
 		}).Grow(1).FillWidth().Padding(0, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 		listEl.TrackScroll(&t.listScroll)
@@ -1006,23 +999,13 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 			}
 			a.viewFileListMetaCells(c, ent, cols)
 		})
-		if row.DoubleClicked() {
-			anyItemInteracted = true
-			idx, target := i, ent
-			pendingAction = func() {
-				t.clearSelection()
-				t.SelectedIdx = idx
-				a.openEntry(t, target)
+		target := ent
+		if a.handleEntryClick(c, row, t, i, ent, menuOpen, func(mods ui.Modifiers) {
+			if target.IsDir && !a.isLocalMacApp(target) && mods == 0 {
+				a.toggleTreeDir(t, target.Path)
 			}
-		} else if row.Clicked() {
+		}, &pendingAction) {
 			anyItemInteracted = true
-			idx, mods, target := i, row.ClickModifiers(), ent
-			pendingAction = func() {
-				a.handleRowClick(t, idx, mods)
-				if target.IsDir && !a.isLocalMacApp(target) && mods == 0 {
-					a.toggleTreeDir(t, target.Path)
-				}
-			}
 		}
 	}).Grow(1).FillWidth().Padding(0, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 	listEl.TrackScroll(&t.treeScroll)
@@ -1037,6 +1020,60 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 	if pendingAction != nil {
 		pendingAction()
 	}
+}
+
+// handleEntryClick wires single-click (with delayed auto-preview expansion)
+// and double-click (open entry) consistently across list, tree, grid, and recent views.
+func (a *App) handleEntryClick(c *ui.Context, el ui.Element, t *Tab, idx int, ent provider.Entry, menuOpen bool, onSingleClick func(mods ui.Modifiers), pendingAction *func()) bool {
+	if el.Dragging() || menuOpen {
+		t.clearPendingAutoPreview()
+	}
+	suppressed := t.doubleClickSuppress.active &&
+		t.doubleClickSuppress.hostID == ent.HostID &&
+		samePathForHost(ent.HostID, t.doubleClickSuppress.path, ent.Path)
+
+	if el.DoubleClicked() {
+		t.clearPendingAutoPreview()
+		if el.Pressed() && !el.Clicked() {
+			t.doubleClickSuppress = doubleClickSuppressState{
+				active: true,
+				hostID: ent.HostID,
+				path:   ent.Path,
+			}
+		} else {
+			t.clearDoubleClickSuppress()
+		}
+		targetIdx, target := idx, ent
+		*pendingAction = func() {
+			t.clearPendingAutoPreview()
+			t.clearSelection()
+			t.SelectedIdx = targetIdx
+			a.openEntry(t, target)
+		}
+		return true
+	}
+	if el.Clicked() {
+		if suppressed {
+			// MyGo fires Clicked() on the release of a double-click's second press
+			// via quietClick; suppress it so double-clicking a file does not re-arm
+			// the delayed auto-preview timer.
+			t.clearDoubleClickSuppress()
+			return true
+		}
+		t.clearDoubleClickSuppress()
+		targetIdx, mods := idx, el.ClickModifiers()
+		*pendingAction = func() {
+			a.handleRowClickWithContext(c, t, targetIdx, mods)
+			if onSingleClick != nil {
+				onSingleClick(mods)
+			}
+		}
+		return true
+	}
+	if suppressed && !el.Pressed() {
+		t.clearDoubleClickSuppress()
+	}
+	return false
 }
 
 func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
@@ -1146,20 +1183,8 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState
 				}
 			}
 		})
-		if card.DoubleClicked() {
+		if a.handleEntryClick(c, card, t, i, ent, menuOpen, nil, &pendingAction) {
 			anyItemInteracted = true
-			idx, target := i, ent
-			pendingAction = func() {
-				t.clearSelection()
-				t.SelectedIdx = idx
-				a.openEntry(t, target)
-			}
-		} else if card.Clicked() {
-			anyItemInteracted = true
-			idx, mods := i, card.ClickModifiers()
-			pendingAction = func() {
-				a.handleRowClick(t, idx, mods)
-			}
 		}
 	}).Grow(1).FillWidth().Gap(10).Padding(6, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 	gridEl.TrackScroll(&t.gridScroll)
@@ -1352,6 +1377,43 @@ func (a *App) previewEyeBtn(c *ui.Context, icon *ui.SVG, tip string, autoOpen bo
 	return b.Children(func() {
 		ui.Icon(c, icon).Size(15, 15).TextColor(col)
 	})
+}
+
+func (a *App) viewGitQuickOpenButton(c *ui.Context, t *Tab) {
+	mode := a.GitQuickOpenApp()
+	if mode == config.GitQuickOpenOff || t == nil || t.Dir == "" {
+		return
+	}
+	p := a.palette
+	icon := theme.IconVSCode
+	if mode == config.GitQuickOpenZed {
+		icon = theme.IconZed
+	}
+	label := fileops.EditorDisplayName(mode)
+	tip := a.tf("pane.open_git_editor_tip", label)
+
+	btn := ui.Row(c.Key("directory:git-open")).Height(25).PaddingX(8).Gap(5).Radius(6).
+		AlignItems(ui.Center).Shrink(0).Cursor(ui.CursorPointer).
+		Tooltip(tip).Label(tip).Role(ui.RoleButton)
+	targetBg := p.BgSidebar
+	targetBorder := p.BorderSubtle
+	targetFg := p.TextSecondary
+	if btn.Hovered() {
+		targetBg = p.BgHover
+		targetBorder = p.BorderDefault
+		targetFg = p.TextPrimary
+	}
+	bg := btn.AnimateColor("bg", targetBg, hoverColorAnim)
+	border := btn.AnimateColor("border", targetBorder, hoverColorAnim)
+	fg := btn.AnimateColor("fg", targetFg, hoverColorAnim)
+	btn.Background(bg).Border(1, border).Children(func() {
+		ui.Icon(c, icon).Size(13, 13).TextColor(fg)
+		ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(fg).SingleLine()
+	})
+	if btn.Clicked() {
+		a.focusPaneForTab(t)
+		a.openGitDirInEditor(t.Dir)
+	}
 }
 
 func (a *App) styleIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, tip string) ui.Element {
