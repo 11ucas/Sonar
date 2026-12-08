@@ -9,6 +9,21 @@ import (
 // Render with ui.Image to preserve its explicit gradients and multi-source colors.
 var AppLogo = ui.MustParseSVG(packaging.IconSVG)
 
+// BrandLogoLight and BrandLogoDark are the horizontal SONAR brand lockups
+// (abstract diamond fox + all-caps SONAR wordmark) embedded from packaging/.
+var (
+	BrandLogoLight = ui.MustParseSVG(packaging.LogoLightSVG)
+	BrandLogoDark  = ui.MustParseSVG(packaging.LogoDarkSVG)
+)
+
+// BrandLogo returns the horizontal SONAR brand lockup suited for dark or light surfaces.
+func BrandLogo(dark bool) *ui.SVG {
+	if dark {
+		return BrandLogoDark
+	}
+	return BrandLogoLight
+}
+
 // Crisp 1.5px stroke monochrome SVG icons (Lucide-inspired) that inherit currentColor.
 var (
 	IconLogo = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.2 11.4 L4.2 4.6 C4.1 3.8 5.0 3.4 5.7 3.9 L9.8 7.0 C11.2 6.6 12.8 6.6 14.2 7.0 L18.3 3.9 C19.0 3.4 19.9 3.8 19.8 4.6 L18.8 11.4 C20.1 12.6 20.5 14.2 19.2 15.6 C17.6 17.6 14.8 20.2 12.0 20.2 C9.2 20.2 6.4 17.6 4.8 15.6 C3.5 14.2 3.9 12.6 5.2 11.4 Z"/><circle cx="8.9" cy="12.5" r="1.15" fill="currentColor" stroke="none"/><path d="M13.8 12.7 C14.5 11.7 15.7 11.7 16.4 12.7"/><path d="M11.1 15.2 L12.0 16.1 L12.9 15.2"/><path d="M10.1 17.4 C11.0 18.1 13.2 18.1 14.2 17.0"/></svg>`)

@@ -477,8 +477,8 @@ func (a *App) viewSettingsAbout(c *ui.Context) {
 				// App Identity Header
 				ui.Row(c).FillWidth().Padding(16, 16).AlignItems(ui.Center).Gap(14).Children(func() {
 					ui.Image(c, theme.AppLogo).Size(60, 60).Fit(ui.Contain)
-					ui.Column(c).Grow(1).Gap(3).Children(func() {
-						ui.Text(c, "Sonar").FontSize(16).FontWeight(600).TextColor(p.TextPrimary)
+					ui.Column(c).Grow(1).Gap(5).Children(func() {
+						ui.Image(c, theme.BrandLogo(p.Dark)).Size(106, 26).Fit(ui.Contain)
 						ui.Text(c, a.t("about.tagline")).FontSize(12).TextColor(p.TextMuted)
 					})
 				})
