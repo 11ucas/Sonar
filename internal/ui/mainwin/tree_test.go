@@ -574,12 +574,26 @@ func TestTreeRemoteOnDemandLoadingAndCaching(t *testing.T) {
 	if load == nil || load.skeleton.visible || tab.TreeErrors["/srv/app/broken"] != "" {
 		t.Fatal("a collapsed request affected the reopened node")
 	}
-	// Expanding error directory renders inline error row.
+	// A user-initiated permission failure collapses the node and opens the shared modal.
 	pending[1]()
 	pending = nil
 	tt.Frame()
-	if !tt.HasText("Failed to load: permission denied") {
-		t.Fatalf("expected inline error row for failed remote expand")
+	if tab.TreeExpanded["/srv/app/broken"] || tab.TreeErrors["/srv/app/broken"] != "" {
+		t.Fatal("expected the permission-blocked node to collapse without an inline error")
+	}
+	if !app.dirPermissionModalOpen || app.dirPermissionModalPath != "/srv/app/broken" {
+		t.Fatal("expected the permission modal to open for the failed remote expand")
+	}
+	if !tt.HasText("Permission Denied") || !tt.HasText("Retry") {
+		t.Fatal("expected the remote permission modal to offer retry")
+	}
+	if tt.HasText("Failed to load: permission denied") {
+		t.Fatal("raw permission error should not be rendered inline")
+	}
+	app.closeDirPermissionModal()
+	tt.Frame()
+	if tab.TreeExpanded["/srv/app/broken"] {
+		t.Fatal("closing the permission modal must leave the node collapsed")
 	}
 }
 

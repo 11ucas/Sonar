@@ -885,7 +885,7 @@ func (a *App) expandTreeDir(t *Tab, dirPath string) {
 		a.rebuildTreeRows(t)
 		return
 	}
-	a.fetchTreeDir(t, clean)
+	a.fetchTreeDirForExpand(t, clean)
 }
 
 func (a *App) resumeExpandedTreeLoads(t *Tab, children []provider.Entry) {
@@ -957,10 +957,14 @@ func (a *App) collapseAllTreeDirs(t *Tab) {
 }
 
 func (a *App) fetchTreeDir(t *Tab, clean string) {
-	a.fetchTreeDirPage(t, clean, "")
+	a.fetchTreeDirPage(t, clean, "", false, nil)
 }
 
-func (a *App) fetchTreeDirPage(t *Tab, clean, token string) {
+func (a *App) fetchTreeDirForExpand(t *Tab, clean string) {
+	a.fetchTreeDirPage(t, clean, "", true, nil)
+}
+
+func (a *App) fetchTreeDirPage(t *Tab, clean, token string, interactive bool, onDone func(error)) {
 	if t == nil || t.treeLoads[clean] != nil {
 		return
 	}
@@ -981,11 +985,21 @@ func (a *App) fetchTreeDirPage(t *Tab, clean, token string) {
 
 	applyResult := func(entries []provider.Entry, next string, err error) {
 		if t.treeLoads[clean] != load {
+			if onDone != nil {
+				onDone(context.Canceled)
+			}
 			return
 		}
 		t.cancelTreeLoad(clean)
+		permissionBlocked := false
 		if err != nil {
-			t.TreeErrors[clean] = err.Error()
+			if interactive && isDirPermissionError(err) {
+				delete(t.TreeErrors, clean)
+				delete(t.TreeExpanded, clean)
+				permissionBlocked = true
+			} else {
+				t.TreeErrors[clean] = err.Error()
+			}
 		} else {
 			delete(t.TreeErrors, clean)
 			a.syncNativeTagsForEntries(context.Background(), hostID, entries)
@@ -1007,6 +1021,12 @@ func (a *App) fetchTreeDirPage(t *Tab, clean, token string) {
 		a.syncActiveDirWatches()
 		if t == a.curTab() {
 			a.syncPreview()
+		}
+		if permissionBlocked {
+			a.openDirPermissionModal(t, clean)
+		}
+		if onDone != nil {
+			onDone(err)
 		}
 	}
 

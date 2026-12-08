@@ -149,6 +149,11 @@ type Tab struct {
 	ShowHiddenOverridden bool
 	ErrMsg               string
 
+	DirAccess *dirAccessIssue
+	// ChildDirAccess tracks subdirectories whose contents could not be read,
+	// keyed by their cleaned path within the current directory.
+	ChildDirAccess map[string]*dirAccessIssue
+
 	// Per-directory-tab Preview Tabs & Recursive Split Tree
 	PreviewRoot          *PreviewSplitNode
 	ActivePreviewPaneID  uint64
@@ -463,6 +468,7 @@ type App struct {
 	scheduleSkeletonFn  func(time.Duration, func()) func()
 	openPathFn          func(path string) error
 	launchAppFn         func(path string) error
+	previewDirCountFn   func(context.Context, provider.FileProvider, provider.HostID, string) (int, bool, error)
 	installedAppsFn     func() ([]mygo.InstalledApp, error)
 	pickAppFileFn       func() (string, error)
 	openTargetWithAppFn func(target string, app config.DefaultAppConfig) error
@@ -486,6 +492,15 @@ type App struct {
 	macPermissionChecked bool
 	macPermissionBusy    bool
 	macPermissionOpen    bool
+
+	dirPermissionBusy           bool
+	dirPermissionChecking       bool
+	dirPermissionOpenSettingsFn func() error
+
+	dirPermissionModalOpen      bool
+	dirPermissionModalTab       *Tab
+	dirPermissionModalPath      string
+	dirPermissionModalAttempted bool
 
 	// macOS iCloud Drive state, sync ops, enable modal, and safety modals
 	icloudStatus           icloud.Status
@@ -1217,6 +1232,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		if a.win != nil {
 			a.win.Update(func() {
 				a.refreshVisibleRecentTabsOnFocus()
+				a.retryVisibleDirPermissionTabs()
 			})
 		}
 	})
@@ -1666,6 +1682,7 @@ func (t *Tab) clearBrowsingResults() {
 	t.Entries = nil
 	t.Filtered = nil
 	t.TreeRows = nil
+	t.ChildDirAccess = nil
 	t.deselectAll()
 }
 
@@ -1700,6 +1717,7 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 		}
 		t.CategoryLoadingMore = true
 	} else {
+		t.DirAccess = nil
 		t.resetCategoryLoading()
 		t.CategoryLoading = true
 		t.CategoryTotal = a.nativeTagCount(t.NativeTagKey)
@@ -1886,6 +1904,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 	ctx := context.Background()
 	t.resetDirLoading()
 	t.ErrMsg = ""
+	t.DirAccess = nil
 
 	if t.CategoryID != "" {
 		a.clearDirTraits(t)
@@ -1908,6 +1927,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 	p, ok := a.eng.Registry.Get(t.HostID)
 	if !ok {
 		t.ErrMsg = a.t("note.host_unavailable")
+		t.DirAccess = nil
 		a.clearDirTraits(t)
 		if resetView {
 			a.applyAutoViewMode(t)
@@ -1916,8 +1936,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 	}
 	entries, next, err := listDirectoryPage(ctx, p, t.Dir, "")
 	if err != nil {
-		a.handleICloudDirError(t.HostID, t.Dir, err)
-		t.ErrMsg = err.Error()
+		a.applyDirLoadError(t, t.HostID, t.Dir, err)
 		t.Entries = nil
 		t.Filtered = nil
 		t.TreeRows = nil
@@ -1927,6 +1946,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		}
 		return
 	}
+	t.DirAccess = nil
 	t.Entries = entries
 	t.s3Next = next
 	a.syncNativeTagsForEntries(ctx, t.HostID, entries)
@@ -1950,10 +1970,12 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 	t.resetDirLoading()
 	gen := t.DirGen
 	t.ErrMsg = ""
+	t.DirAccess = nil
 
 	p, ok := a.eng.Registry.Get(hostID)
 	if !ok {
 		t.ErrMsg = a.t("note.host_unavailable")
+		t.DirAccess = nil
 		t.Entries = nil
 		t.Filtered = nil
 		t.TreeRows = nil
@@ -1987,8 +2009,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 			if ctx.Err() == context.Canceled {
 				return
 			}
-			a.handleICloudDirError(hostID, dir, listErr)
-			t.ErrMsg = listErr.Error()
+			a.applyDirLoadError(t, hostID, dir, listErr)
 			t.Entries = nil
 			t.Filtered = nil
 			t.TreeRows = nil
@@ -1998,6 +2019,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 		}
 
 		t.ErrMsg = ""
+		t.DirAccess = nil
 		t.Entries = entries
 		t.s3Next = next
 		a.syncNativeTagsForEntries(ctx, hostID, entries)
@@ -3783,6 +3805,12 @@ func (a *App) View(c *ui.Context) {
 		a.viewMacOSPermissionModal(c)
 	})
 
+	if a.viewModal(c, "modal:dir-permission", &a.dirPermissionModalOpen, false, func() {
+		a.viewDirPermissionModal(c)
+	}) {
+		a.closeDirPermissionModal()
+	}
+
 	// iCloud Drive opt-in enable modal (shown before requesting macOS iCloud Drive access).
 	if a.viewModal(c, "modal:icloud-enable", &a.icloudEnableOpen, false, func() {
 		a.viewICloudEnableModal(c)
@@ -3853,7 +3881,8 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen {
 		return
 	}
-	if a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen || a.nativeTagPickerOpen || a.appPickerOpen {
+	if a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
+		a.dirPermissionModalOpen || a.nativeTagPickerOpen || a.appPickerOpen {
 		return
 	}
 	if a.deviceMenuOpen {

@@ -15,8 +15,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const macOSFilesAndFoldersSettingsURL = "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
-
 func (a *App) icloudSyncOps() icloud.SyncOps {
 	if a.icloudOps != nil {
 		return a.icloudOps
@@ -415,16 +413,18 @@ func (a *App) evictOpenICloudTabsAndPreviews() {
 	a.syncPreview()
 }
 
-func (a *App) handleICloudDirError(hostID provider.HostID, dir string, err error) {
+func (a *App) handleICloudDirError(hostID provider.HostID, dir string, err error) bool {
 	if err == nil || hostID != provider.LocalHostID || !os.IsPermission(err) {
-		return
+		return false
 	}
 	if a.isLocalMobileDocsPath(dir) || a.isICloudPath(dir) {
 		a.statusNote = a.t("icloud.note_permission_required")
 		a.disableICloud(true)
 		a.openICloudEnableModal(a.curTab(), dir, "", false)
 		a.icloudEnableState = "denied"
+		return true
 	}
+	return false
 }
 
 func (a *App) viewSidebarICloudSection(c *ui.Context, t *Tab) {
@@ -989,7 +989,7 @@ func (a *App) refreshPreviewForICloudPath(oldPath, newPath string) {
 				return
 			}
 			if hasUpdated {
-				a.loadPreviewTabEntry(pt, updated)
+				a.loadPreviewTabEntry(dirTab, pt, updated)
 			} else {
 				pt.destroyWebView()
 			}

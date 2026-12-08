@@ -324,7 +324,7 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 			a.viewPreviewStartupSkeleton(c)
 		} else if followsDirectory && dirTab.browsingResultsPending() && len(dirTab.Filtered) == 0 {
 			// Keep the pane blank until there is a result or a skeleton to show.
-		} else if pt == nil || pt.Path == "" || followsDirectory && dirTab.ErrMsg != "" {
+		} else if pt == nil || pt.Path == "" || followsDirectory && (dirTab.ErrMsg != "" || dirTab.DirAccess != nil) {
 			a.viewPreviewEmptyPlaceholder(c)
 		} else {
 			if pt.Plan.Entry.IsCloudOnly() || a.entryCloudState(pt.Plan.Entry) != provider.CloudNone {
@@ -343,12 +343,12 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 						a.viewPreviewWebViewSkeleton(c, pt.Plan.PluginID)
 					}
 				} else {
-					a.viewNativePreviewFallback(c, pt)
+					a.viewNativePreviewFallback(c, dirTab, pt)
 				}
 			} else if pt.needsWebView() && pt.WVSkeleton {
 				a.viewPreviewWebViewSkeleton(c, pt.Plan.PluginID)
 			} else {
-				a.viewNativePreviewFallback(c, pt)
+				a.viewNativePreviewFallback(c, dirTab, pt)
 			}
 		}
 
@@ -445,7 +445,7 @@ func (a *App) viewPreviewEmptyPlaceholder(c *ui.Context) {
 	})
 }
 
-func (a *App) viewNativePreviewFallback(c *ui.Context, pt *PreviewTab) {
+func (a *App) viewNativePreviewFallback(c *ui.Context, dirTab *Tab, pt *PreviewTab) {
 	p := a.palette
 	ent := pt.Plan.Entry
 	if pt.NativeTextBody != "" {
@@ -485,7 +485,11 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, pt *PreviewTab) {
 				a.viewFileIcon(c, ent, 28, 64)
 			})
 		}
-		ui.Text(c, a.entryDisplayName(ent)).FontSize(15).FontWeight(500).TextColor(p.TextPrimary)
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, a.entryDisplayName(ent)).FontSize(15).FontWeight(500).TextColor(p.TextPrimary).
+				SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+			a.viewPreviewDirPermissionAction(c, dirTab, pt)
+		})
 		if ent.IsDir {
 			if pt.DirSummary != "" {
 				ui.Text(c, pt.DirSummary).FontSize(12.5).TextColor(p.TextSecondary)

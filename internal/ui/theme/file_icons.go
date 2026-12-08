@@ -20,7 +20,8 @@ var (
 	FileArchive = tileArtwork("#aa6c39", "#754521", `<path d="M11 3h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2z"/><rect x="10" y="13" width="4" height="5" rx="1.5"/>`)
 	FileApp     = tileArtwork("#3b91d5", "#2456ae", `<rect x="6" y="6" width="5" height="5" rx="1"/><rect x="13" y="6" width="5" height="5" rx="1"/><rect x="6" y="13" width="5" height="5" rx="1"/><rect x="13" y="13" width="5" height="5" rx="1"/>`)
 
-	ICloudLogo = icloudLogoArtwork()
+	ICloudLogo     = icloudLogoArtwork()
+	FolderLockLogo = folderLockLogoArtwork()
 )
 
 func icloudLogoArtwork() *ui.SVG {
@@ -33,6 +34,23 @@ func icloudLogoArtwork() *ui.SVG {
 		</defs>
 		<rect x="2" y="2" width="60" height="60" rx="15" fill="url(#icloud-bg)"/>
 		<path d="M21.5 44h21.2c4.8 0 8.8-3.7 8.8-8.3 0-4.1-3-7.5-7-8.2-.7-6.3-6.1-11.2-12.7-11.2-5.4 0-10.1 3.4-11.9 8.2-.5-.1-1-.1-1.5-.1-5.2 0-9.4 4.2-9.4 9.4 0 5.6 4.6 10.2 10.3 10.2h2.2z" fill="#FFFFFF"/>
+	</svg>`)
+}
+
+func folderLockLogoArtwork() *ui.SVG {
+	return mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+		<defs>
+			<linearGradient id="folder-lock-bg" x1="0" y1="0" x2="0" y2="1">
+				<stop offset="0%" stop-color="#5AC8FA"/>
+				<stop offset="100%" stop-color="#0A84FF"/>
+			</linearGradient>
+		</defs>
+		<rect x="2" y="2" width="60" height="60" rx="15" fill="url(#folder-lock-bg)"/>
+		<path d="M14 21.5c0-2.5 2-4.5 4.5-4.5h8.2c1.4 0 2.7.6 3.6 1.7l1.7 2c.6.7 1.4 1.1 2.3 1.1h11.2c2.5 0 4.5 2 4.5 4.5v17.2c0 2.5-2 4.5-4.5 4.5h-27c-2.5 0-4.5-2-4.5-4.5V21.5z" fill="#FFFFFF"/>
+		<path d="M27.5 32.5v-2.8a4.5 4.5 0 0 1 9 0v2.8" fill="none" stroke="#0A84FF" stroke-width="2.6" stroke-linecap="round"/>
+		<rect x="25" y="32" width="14" height="10.5" rx="2.8" fill="#0A84FF"/>
+		<circle cx="32" cy="36.6" r="1.4" fill="#FFFFFF"/>
+		<rect x="31.2" y="37.2" width="1.6" height="2.6" rx="0.8" fill="#FFFFFF"/>
 	</svg>`)
 }
 

@@ -626,51 +626,53 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 				})
 			}
 
-			if t.recentView() {
-				if a.directoryIconButton(c, "recent:refresh", theme.IconRefresh, a.t("recent.refresh")).Clicked() {
-					a.focusPaneForTab(t)
-					a.loadRecentItems(t, false)
-				}
-			} else if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
-				a.viewS3DirectoryActions(c, t, s3)
-			} else if t.CategoryID == "" && a.isAndroidShare(t.HostID) {
-				if a.directoryIconButton(c, "android-refresh", theme.IconRefresh, a.t("s3.refresh")).Clicked() {
-					a.refreshTabPreserveSelection(t)
-				}
-				if t.Dir != "/" {
-					if a.directoryIconButton(c, "android-upload", theme.IconUpload, a.t("android.upload")).Clicked() {
-						a.pickAndroidUpload(t.HostID, t.Dir)
+			if t.DirAccess == nil {
+				if t.recentView() {
+					if a.directoryIconButton(c, "recent:refresh", theme.IconRefresh, a.t("recent.refresh")).Clicked() {
+						a.focusPaneForTab(t)
+						a.loadRecentItems(t, false)
 					}
-					if a.directoryIconButton(c, "android-mkdir", theme.IconFolderPlus, a.t("menu.new_folder")).Clicked() {
+				} else if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
+					a.viewS3DirectoryActions(c, t, s3)
+				} else if t.CategoryID == "" && a.isAndroidShare(t.HostID) {
+					if a.directoryIconButton(c, "android-refresh", theme.IconRefresh, a.t("s3.refresh")).Clicked() {
+						a.refreshTabPreserveSelection(t)
+					}
+					if t.Dir != "/" {
+						if a.directoryIconButton(c, "android-upload", theme.IconUpload, a.t("android.upload")).Clicked() {
+							a.pickAndroidUpload(t.HostID, t.Dir)
+						}
+						if a.directoryIconButton(c, "android-mkdir", theme.IconFolderPlus, a.t("menu.new_folder")).Clicked() {
+							a.openNewFolderDialog(t)
+						}
+					}
+				} else if t.CategoryID == "" && !isS3Host(t.HostID) {
+					if t.HostID == provider.LocalHostID && t.IsGitRepo {
+						a.viewGitQuickOpenButton(c, t)
+					}
+					if a.directoryIconButton(c, "directory:new-folder", theme.IconFolderPlus, a.t("pane.new_folder_tip")).Clicked() {
 						a.openNewFolderDialog(t)
 					}
+					if a.directoryIconButton(c, "directory:terminal", theme.IconTerminal, a.t("pane.open_terminal_dir")).Clicked() {
+						a.openInTerminal(t.Dir, true)
+					}
 				}
-			} else if t.CategoryID == "" && !isS3Host(t.HostID) {
-				if t.HostID == provider.LocalHostID && t.IsGitRepo {
-					a.viewGitQuickOpenButton(c, t)
-				}
-				if a.directoryIconButton(c, "directory:new-folder", theme.IconFolderPlus, a.t("pane.new_folder_tip")).Clicked() {
-					a.openNewFolderDialog(t)
-				}
-				if a.directoryIconButton(c, "directory:terminal", theme.IconTerminal, a.t("pane.open_terminal_dir")).Clicked() {
-					a.openInTerminal(t.Dir, true)
-				}
-			}
-			if t.CategoryID == "" {
-				showHidden := a.tabShowHidden(t)
-				if a.directoryToggleIconButton(c, "directory:hidden-files", theme.IconHiddenFiles, a.hiddenFilesTooltip(t), showHidden).Clicked() {
-					a.toggleTabShowHidden(t)
-				}
-				tip := a.tf("pane.find_directory_tip", a.ShortcutDisplay(shortcut.ActionFind))
-				if t.SearchOpen {
-					tip = a.t("pane.close_directory_search")
-				}
-				if a.directoryIconButton(c, "directory:search", theme.IconSearch, tip).Clicked() {
-					a.focusPaneForTab(t)
+				if t.CategoryID == "" {
+					showHidden := a.tabShowHidden(t)
+					if a.directoryToggleIconButton(c, "directory:hidden-files", theme.IconHiddenFiles, a.hiddenFilesTooltip(t), showHidden).Clicked() {
+						a.toggleTabShowHidden(t)
+					}
+					tip := a.tf("pane.find_directory_tip", a.ShortcutDisplay(shortcut.ActionFind))
 					if t.SearchOpen {
-						a.closeDirectorySearch(t)
-					} else {
-						a.openDirectorySearch(t)
+						tip = a.t("pane.close_directory_search")
+					}
+					if a.directoryIconButton(c, "directory:search", theme.IconSearch, tip).Clicked() {
+						a.focusPaneForTab(t)
+						if t.SearchOpen {
+							a.closeDirectorySearch(t)
+						} else {
+							a.openDirectorySearch(t)
+						}
 					}
 				}
 			}
@@ -685,6 +687,8 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 
 		ui.Column(c.Key("directory:results")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			switch {
+			case t.DirAccess != nil:
+				a.viewDirPermissionFallback(c, t)
 			case t.ErrMsg != "":
 				ui.Box(c).Padding(16).Children(func() {
 					ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)
@@ -833,13 +837,19 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 				nameCol := a.entryNameColor(ent)
 				if t.CategoryID != "" {
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-						ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle()
+						ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+							a.viewEntryDirPermissionTag(c, t, ent)
+						})
 						if parentDisp := a.compactParentPath(ent.HostID, ent.Path); parentDisp != "" {
 							ui.Text(c, parentDisp).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
 						}
 					})
 				} else {
-					ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
+					ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+						a.viewEntryDirPermissionTag(c, t, ent)
+					})
 				}
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 
@@ -907,7 +917,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 					}
 				} else if a.s3Button(c, "s3-tree-more:"+tr.ParentPath, a.t("s3.more")).Clicked() {
 					anyItemInteracted = true
-					a.fetchTreeDirPage(t, tr.ParentPath, t.s3TreeNext[tr.ParentPath])
+					a.fetchTreeDirPage(t, tr.ParentPath, t.s3TreeNext[tr.ParentPath], false, nil)
 				}
 				if message := t.TreeErrors[tr.ParentPath]; message != "" {
 					ui.Text(c, message).FontSize(11).TextColor(p.AccentDanger).SingleLine()
@@ -977,7 +987,10 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 
 				a.viewEntryRowIcon(c, ent)
 
-				ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(a.entryNameColor(ent)).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
+				ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(a.entryNameColor(ent)).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+					a.viewEntryDirPermissionTag(c, t, ent)
+				})
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 			})
 
@@ -1153,7 +1166,10 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState
 				nameCol = p.BgCanvas
 			}
 			lblWrap.Children(func() {
-				ui.Text(c, a.entryDisplayName(ent)).FontSize(12).FontWeight(500).TextColor(nameCol).SingleLine().TruncateMiddle().TextAlign(ui.Center)
+				ui.Row(c).MaxWidthPercent(100).Gap(4).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, a.entryDisplayName(ent)).FontSize(12).FontWeight(500).TextColor(nameCol).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+					a.viewEntryDirPermissionTag(c, t, ent)
+				})
 			})
 
 			if multiActive {

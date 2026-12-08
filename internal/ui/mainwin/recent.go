@@ -150,6 +150,7 @@ func (a *App) loadRecentInternal(t *Tab, subTab recent.TabKind) {
 	t.PathEditing = false
 	t.PathErr = ""
 	t.ErrMsg = ""
+	t.DirAccess = nil
 	a.clearDirTraits(t)
 	a.applyAutoViewMode(t)
 	a.syncActiveDirWatches()

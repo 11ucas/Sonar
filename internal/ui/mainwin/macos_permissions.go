@@ -9,6 +9,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const macOSFilesAndFoldersSettingsURL = "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
+
 type macOSPermissionStatus int
 
 const (
@@ -48,8 +50,12 @@ func (a *App) applyMacOSPermissionResult(status macOSPermissionStatus, err error
 // OpenMacOSPermissionGuide opens System Settings and waits for Full Disk Access.
 // It is safe to call from a UI event handler.
 func (a *App) OpenMacOSPermissionGuide() {
+	a.runMacOSPermissionGuide(nil)
+}
+
+func (a *App) runMacOSPermissionGuide(onDone func(macOSPermissionStatus, error)) bool {
 	if a.macPermission == nil || a.macPermissionBusy {
-		return
+		return false
 	}
 	a.macPermissionBusy = true
 	a.macPermissionErr = ""
@@ -62,8 +68,12 @@ func (a *App) OpenMacOSPermissionGuide() {
 				err = nil
 			}
 			a.applyMacOSPermissionResult(status, err)
+			if onDone != nil {
+				onDone(status, err)
+			}
 		})
 	}()
+	return true
 }
 
 func dispatchUI(win *mygo.Window, fn func()) {
