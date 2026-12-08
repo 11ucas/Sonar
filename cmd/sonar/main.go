@@ -35,8 +35,8 @@ import (
 )
 
 const (
-	defaultWindowWidth  = 920
-	defaultWindowHeight = 650
+	defaultWindowWidth  = 1080
+	defaultWindowHeight = 760
 	minWindowWidth      = 920
 	minWindowHeight     = 580
 )
