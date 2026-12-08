@@ -80,69 +80,69 @@ const (
 )
 
 type Tab struct {
-	ID                  uint64
-	HostID              provider.HostID
-	Dir                 string
-	DirGen              uint64
-	s3Next              string
-	s3LoadingMore       bool
-	s3PageSkeleton      delayedSkeleton
-	s3PageRequest       uint64
-	s3AutoPage          bool
-	s3PageErr           string
-	s3TreeNext          map[string]string
-	DirLoading          bool
-	dirCancel           context.CancelFunc
-	dirSkeleton         delayedSkeleton
-	CategoryID          string // non-empty when viewing a Finder tag collection or Recent view
-	CategoryLbl         string
-	NativeTagKey        string
-	NativeTagName       string
-	NativeTagColor      uint8
-	NativeTagMixed      bool
-	RecentTab           recent.TabKind
-	RecentItems         []recent.Item
-	RecentSections      []recent.Section
-	RecentListRows      []recentListRow
-	recentEntryToRow    map[int]int
-	recentLastLoad      time.Time
-	CategoryGen         uint64
-	CategoryTotal       int
-	CategoryHasMore     bool
-	CategoryLoading     bool
-	CategoryLoadingMore bool
-	categoryCancel      context.CancelFunc
-	categoryFilterTimer *time.Timer
-	categorySkeleton    delayedSkeleton
-	Entries             []provider.Entry
-	Filtered            []provider.Entry
-	SelectedIdx         int
-	AnchorIdx           int
-	SelectedSet         map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
-	FilterText          string
-	SearchOpen          bool
-	searchFocusReq      bool
-	searchInput         ui.Handle
-	PathEditing         bool
-	PathInput           string
-	PathFocusReq        bool
-	PathErr             string
-	ListState           ui.ListState
-	GridState           ui.GridState
-	TreeState           ui.ListState
-	listScroll          ui.ScrollState
-	gridScroll          ui.ScrollState
-	treeScroll          ui.ScrollState
-	ViewMode            ViewMode
-	IsGitRepo           bool
-	ImagePrimary        bool // listing is mostly images; auto-grid does not change the preferred view
-	TreeExpanded        map[string]bool
-	TreeChildren        map[string][]provider.Entry
-	treeLoads           map[string]*treeDirectoryLoad
-	TreeErrors          map[string]string
-	TreeRows            []TreeRow
-	BackStack           []string
-	ForwardStack        []string
+	ID                   uint64
+	HostID               provider.HostID
+	Dir                  string
+	DirGen               uint64
+	s3Next               string
+	s3LoadingMore        bool
+	s3PageSkeleton       delayedSkeleton
+	s3PageRequest        uint64
+	s3AutoPage           bool
+	s3PageErr            string
+	s3TreeNext           map[string]string
+	DirLoading           bool
+	dirCancel            context.CancelFunc
+	dirSkeleton          delayedSkeleton
+	CategoryID           string // non-empty when viewing a Finder tag collection or Recent view
+	CategoryLbl          string
+	NativeTagKey         string
+	NativeTagName        string
+	NativeTagColor       uint8
+	NativeTagMixed       bool
+	RecentTab            recent.TabKind
+	RecentItems          []recent.Item
+	RecentSections       []recent.Section
+	RecentListRows       []recentListRow
+	recentEntryToRow     map[int]int
+	recentLastLoad       time.Time
+	CategoryGen          uint64
+	CategoryTotal        int
+	CategoryHasMore      bool
+	CategoryLoading      bool
+	CategoryLoadingMore  bool
+	categoryCancel       context.CancelFunc
+	categoryFilterTimer  *time.Timer
+	categorySkeleton     delayedSkeleton
+	Entries              []provider.Entry
+	Filtered             []provider.Entry
+	SelectedIdx          int
+	AnchorIdx            int
+	SelectedSet          map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
+	FilterText           string
+	SearchOpen           bool
+	searchFocusReq       bool
+	searchInput          ui.Handle
+	PathEditing          bool
+	PathInput            string
+	PathFocusReq         bool
+	PathErr              string
+	ListState            ui.ListState
+	GridState            ui.GridState
+	TreeState            ui.ListState
+	listScroll           ui.ScrollState
+	gridScroll           ui.ScrollState
+	treeScroll           ui.ScrollState
+	ViewMode             ViewMode
+	IsGitRepo            bool
+	ImagePrimary         bool // listing is mostly images; auto-grid does not change the preferred view
+	TreeExpanded         map[string]bool
+	TreeChildren         map[string][]provider.Entry
+	treeLoads            map[string]*treeDirectoryLoad
+	TreeErrors           map[string]string
+	TreeRows             []TreeRow
+	BackStack            []string
+	ForwardStack         []string
 	SortField            SortField
 	SortDesc             bool
 	ShowHidden           bool
@@ -321,13 +321,25 @@ type App struct {
 	unsubTransfers        func()
 
 	// Unified Settings modal state
-	settingsOpen       bool
-	settingsTab        string
-	settingsLangOpen   bool
-	versionCopiedAt    time.Time
-	settingsDevices    []engine.HostDevice
-	settingsDevicesErr string
-	settingsDevicesSet bool
+	settingsOpen           bool
+	settingsTab            string
+	settingsLangOpen       bool
+	settingsDefaultAppOpen [8]bool
+	versionCopiedAt        time.Time
+	settingsDevices        []engine.HostDevice
+	settingsDevicesErr     string
+	settingsDevicesSet     bool
+
+	// Default app picker modal state
+	appPickerOpen     bool
+	appPickerCategory string
+	appPickerQuery    string
+	appPickerApps     []mygo.InstalledApp
+	appPickerLoading  bool
+	appPickerLoaded   bool
+	appPickerErr      string
+	appPickerList     ui.ListState
+	appPickerFocusReq bool
 
 	connectRelayDraft   string
 	connectSecretDraft  string
@@ -419,6 +431,11 @@ type App struct {
 	scheduleSkeletonFn  func(time.Duration, func()) func()
 	openPathFn          func(path string) error
 	launchAppFn         func(path string) error
+	installedAppsFn     func() ([]mygo.InstalledApp, error)
+	pickAppFileFn       func() (string, error)
+	openTargetWithAppFn func(target string, app config.DefaultAppConfig) error
+	openExternalURLFn   func(rawURL string) error
+	openDirInEditorFn   func(dir, editor string) error
 
 	// Startup optimization, skeleton loading state & instrumentation
 	deferredInit      bool
@@ -1099,9 +1116,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			})
 		}
 	})
-	a.eng.Preview.SetOnOpenExternal(func(rawURL string) {
-		_ = mygo.Shell.OpenExternal(rawURL)
-	})
+	a.eng.Preview.SetOnOpenExternal(a.openExternalURL)
 	a.eng.Preview.SetOnOpenRelative(func(hostID provider.HostID, absPath string) {
 		if a.win == nil {
 			return
@@ -2604,6 +2619,175 @@ func (a *App) launchDesktopEntry(path string) {
 	a.launchLocalPath(path)
 }
 
+func (a *App) GitQuickOpenApp() string {
+	return config.NormalizeGitQuickOpenApp(a.eng.Config.GitQuickOpenApp)
+}
+
+func (a *App) SetGitQuickOpenApp(mode string) {
+	norm := config.NormalizeGitQuickOpenApp(mode)
+	if a.GitQuickOpenApp() == norm {
+		return
+	}
+	a.eng.Config.GitQuickOpenApp = norm
+	a.saveConfigAsync()
+	a.notifyPrefsChanged()
+}
+
+func (a *App) DefaultAppForCategory(cat string) config.DefaultAppConfig {
+	if len(a.eng.Config.DefaultApps) == 0 {
+		return config.DefaultAppConfig{}
+	}
+	return a.eng.Config.DefaultApps[cat]
+}
+
+func (a *App) SetDefaultAppForCategory(cat string, app config.DefaultAppConfig) {
+	cat = strings.ToLower(strings.TrimSpace(cat))
+	if !config.IsValidDefaultAppCategory(cat) {
+		return
+	}
+	if !app.IsConfigured() {
+		delete(a.eng.Config.DefaultApps, cat)
+	} else {
+		if a.eng.Config.DefaultApps == nil {
+			a.eng.Config.DefaultApps = make(map[string]config.DefaultAppConfig)
+		}
+		a.eng.Config.DefaultApps[cat] = config.DefaultAppConfig{
+			Name: strings.TrimSpace(app.Name),
+			ID:   strings.TrimSpace(app.ID),
+			Path: strings.TrimSpace(app.Path),
+		}
+	}
+	a.saveConfigAsync()
+	a.notifyPrefsChanged()
+}
+
+func (a *App) DefaultAppForEntry(ent provider.Entry) (config.DefaultAppConfig, bool) {
+	if ent.IsDir || ent.HostID != provider.LocalHostID {
+		return config.DefaultAppConfig{}, false
+	}
+	cat := config.DefaultAppCategoryForPath(ent.Name)
+	if cat == "" {
+		cat = config.DefaultAppCategoryForPath(ent.Path)
+	}
+	if cat == "" {
+		return config.DefaultAppConfig{}, false
+	}
+	app := a.DefaultAppForCategory(cat)
+	return app, app.IsConfigured()
+}
+
+func (a *App) launchExternalURL(rawURL string) {
+	if rawURL == "" {
+		return
+	}
+	if a.openExternalURLFn != nil {
+		_ = a.openExternalURLFn(rawURL)
+		return
+	}
+	if a.win != nil {
+		_ = mygo.Shell.OpenExternal(rawURL)
+	}
+}
+
+func (a *App) launchLocalPathWithApp(path string, app config.DefaultAppConfig) {
+	if path == "" {
+		return
+	}
+	if a.openTargetWithAppFn != nil {
+		if err := a.openTargetWithAppFn(path, app); err != nil {
+			a.launchLocalPath(path)
+			a.statusNote = a.t("note.default_app_fallback")
+		}
+		return
+	}
+	if a.win != nil {
+		go func() {
+			if err := fileops.OpenTargetWithApp(path, app); err != nil {
+				a.win.Update(func() {
+					a.launchLocalPath(path)
+					a.statusNote = a.t("note.default_app_fallback")
+				})
+			}
+		}()
+		return
+	}
+	if err := fileops.OpenTargetWithApp(path, app); err != nil {
+		a.launchLocalPath(path)
+		a.statusNote = a.t("note.default_app_fallback")
+	}
+}
+
+func (a *App) openExternalURL(rawURL string) {
+	if rawURL == "" {
+		return
+	}
+	if a.win != nil {
+		a.win.Update(func() {
+			a.openExternalURLOnUI(rawURL)
+		})
+		return
+	}
+	a.openExternalURLOnUI(rawURL)
+}
+
+func (a *App) openExternalURLOnUI(rawURL string) {
+	if cat := config.DefaultAppCategoryForURL(rawURL); cat != "" {
+		if app := a.DefaultAppForCategory(cat); app.IsConfigured() {
+			if a.openTargetWithAppFn != nil {
+				if err := a.openTargetWithAppFn(rawURL, app); err != nil {
+					a.launchExternalURL(rawURL)
+					a.statusNote = a.t("note.default_app_fallback")
+				}
+				return
+			}
+			if a.win != nil {
+				go func() {
+					if err := fileops.OpenTargetWithApp(rawURL, app); err != nil {
+						a.win.Update(func() {
+							a.launchExternalURL(rawURL)
+							a.statusNote = a.t("note.default_app_fallback")
+						})
+					}
+				}()
+				return
+			}
+			if err := fileops.OpenTargetWithApp(rawURL, app); err != nil {
+				a.launchExternalURL(rawURL)
+				a.statusNote = a.t("note.default_app_fallback")
+			}
+			return
+		}
+	}
+	a.launchExternalURL(rawURL)
+}
+
+func (a *App) openGitDirInEditor(dir string) {
+	mode := a.GitQuickOpenApp()
+	if mode == config.GitQuickOpenOff || dir == "" {
+		return
+	}
+	a.markWindowInteracted()
+	if a.openDirInEditorFn != nil {
+		if err := a.openDirInEditorFn(dir, mode); err != nil {
+			a.statusNote = a.tf("note.git_open_failed", fileops.EditorDisplayName(mode), err)
+		}
+		return
+	}
+	if a.win != nil {
+		go func() {
+			if err := fileops.OpenDirInEditor(dir, mode); err != nil {
+				a.win.Update(func() {
+					a.statusNote = a.tf("note.git_open_failed", fileops.EditorDisplayName(mode), err)
+				})
+			}
+		}()
+		return
+	}
+	if err := fileops.OpenDirInEditor(dir, mode); err != nil {
+		a.statusNote = a.tf("note.git_open_failed", fileops.EditorDisplayName(mode), err)
+	}
+}
+
 func (a *App) openLocalEntryWithOS(ent provider.Entry) {
 	if ent.HostID != provider.LocalHostID {
 		return
@@ -2611,6 +2795,10 @@ func (a *App) openLocalEntryWithOS(ent provider.Entry) {
 	a.recordExplicitFileOpen(ent)
 	if a.isLocalLinuxDesktopApp(ent) {
 		a.launchDesktopEntry(ent.Path)
+		return
+	}
+	if app, ok := a.DefaultAppForEntry(ent); ok {
+		a.launchLocalPathWithApp(ent.Path, app)
 		return
 	}
 	a.launchLocalPath(ent.Path)
@@ -3397,6 +3585,13 @@ func (a *App) View(c *ui.Context) {
 		a.onSettingsModalClosed()
 	}
 
+	// Default App Picker Modal (opened from Settings -> Default Apps)
+	if a.viewModal(c, "modal:app-picker", &a.appPickerOpen, false, func() {
+		a.viewAppPickerModal(c)
+	}) {
+		a.closeAppPickerModal()
+	}
+
 	// Add Remote Host Modal (v0.3)
 	if a.viewModal(c, "modal:add-host", &a.addHostOpen, false, func() {
 		a.viewAddHostModal(c)
@@ -3484,7 +3679,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen {
 		return
 	}
-	if a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen || a.nativeTagPickerOpen {
+	if a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen || a.nativeTagPickerOpen || a.appPickerOpen {
 		return
 	}
 	if a.deviceMenuOpen {
