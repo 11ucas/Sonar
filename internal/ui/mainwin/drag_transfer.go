@@ -72,6 +72,9 @@ func decodeSonarDragData(d mygotransfer.Data) (DragPayload, bool) {
 
 // attachEntryDrag attaches both in-window Drag and cross-window / OS native DragDataFrom.
 func (a *App) attachEntryDrag(el ui.Element, t *Tab, ent provider.Entry, idx int) ui.Element {
+	if t != nil && t.recentView() {
+		return el
+	}
 	payload := a.dragPayloadFor(t, ent, idx)
 	el.Drag(payload)
 

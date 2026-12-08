@@ -3068,6 +3068,9 @@ func (a *App) copyEntriesToClipboard(t *Tab, ents []provider.Entry, cut bool) {
 	if t != nil && isS3Host(t.HostID) {
 		return
 	}
+	if cut && t != nil && t.recentView() {
+		return
+	}
 	if len(ents) == 0 {
 		return
 	}
@@ -3211,6 +3214,9 @@ func (a *App) trashSelected(t *Tab) {
 }
 
 func (a *App) trashEntries(t *Tab, ents []provider.Entry) {
+	if t != nil && t.recentView() {
+		return
+	}
 	if len(ents) == 0 {
 		return
 	}
