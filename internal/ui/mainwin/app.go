@@ -155,7 +155,35 @@ type Tab struct {
 	PreviewWidth         float32
 	ShowPreview          bool
 	AutoPreview          bool
+	pendingAutoPreview   pendingAutoPreviewState
+	doubleClickSuppress  doubleClickSuppressState
 	previewDragOvershoot float32
+}
+
+const autoPreviewExpandDelay = 200 * time.Millisecond
+
+type pendingAutoPreviewState struct {
+	due    time.Time
+	hostID provider.HostID
+	path   string
+}
+
+type doubleClickSuppressState struct {
+	active bool
+	hostID provider.HostID
+	path   string
+}
+
+func (t *Tab) clearPendingAutoPreview() {
+	if t != nil {
+		t.pendingAutoPreview = pendingAutoPreviewState{}
+	}
+}
+
+func (t *Tab) clearDoubleClickSuppress() {
+	if t != nil {
+		t.doubleClickSuppress = doubleClickSuppressState{}
+	}
 }
 
 func (t *Tab) isPathSelected(path string, idx int) bool {
@@ -1643,6 +1671,8 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 	if t == nil || !t.nativeTagView() {
 		return
 	}
+	t.clearPendingAutoPreview()
+	t.clearDoubleClickSuppress()
 	if appendPage {
 		if t.CategoryLoading || t.CategoryLoadingMore || !t.CategoryHasMore {
 			return
@@ -1830,6 +1860,8 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 	if t == nil {
 		return
 	}
+	t.clearPendingAutoPreview()
+	t.clearDoubleClickSuppress()
 	ctx := context.Background()
 	t.resetDirLoading()
 	t.ErrMsg = ""
@@ -2059,6 +2091,8 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 }
 
 func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, selectFile string) {
+	t.clearPendingAutoPreview()
+	t.clearDoubleClickSuppress()
 	previousHostID := t.HostID
 	targetDir := cleanPathForHost(hostID, dir)
 	if previousHostID != hostID || t.CategoryID != "" || t.FilterText != "" || !samePathForHost(hostID, t.Dir, targetDir) {
@@ -2668,6 +2702,7 @@ func (a *App) activateQuickHit(hit search.Hit) {
 }
 
 func (a *App) openEntry(t *Tab, ent provider.Entry) {
+	t.clearPendingAutoPreview()
 	a.markWindowInteracted()
 	a.focusPaneForTab(t)
 	if a.isLocalMacApp(ent) {
@@ -2757,6 +2792,10 @@ func (a *App) selectedEntries(t *Tab) []provider.Entry {
 }
 
 func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
+	a.handleRowClickWithContext(nil, t, idx, mods)
+}
+
+func (a *App) handleRowClickWithContext(c *ui.Context, t *Tab, idx int, mods ui.Modifiers) {
 	if t == nil {
 		return
 	}
@@ -2769,6 +2808,7 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 		ent := t.TreeRows[idx].Entry
 		switch {
 		case mods&ui.Shift != 0:
+			t.clearPendingAutoPreview()
 			anchor := t.AnchorIdx
 			if anchor < 0 {
 				anchor = idx
@@ -2792,6 +2832,7 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 			}
 			t.SelectedIdx = idx
 		case mods&(ui.Cmd|ui.Ctrl) != 0:
+			t.clearPendingAutoPreview()
 			if t.SelectedSet == nil {
 				t.SelectedSet = make(map[string]bool)
 				if prev, ok := a.selectedEntry(t); ok {
@@ -2813,6 +2854,11 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 			t.clearSelection()
 			t.SelectedIdx = idx
 			t.AnchorIdx = idx
+			if c != nil && t.AutoPreview && !t.ShowPreview {
+				a.scheduleAutoPreviewExpand(c, t, ent)
+				return
+			}
+			t.clearPendingAutoPreview()
 			a.maybeAutoExpandPreviewForSelection(t)
 		}
 		a.syncPreviewForTab(t)
@@ -2826,6 +2872,7 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 	ent := t.Filtered[idx]
 	switch {
 	case mods&ui.Shift != 0:
+		t.clearPendingAutoPreview()
 		anchor := t.AnchorIdx
 		if anchor < 0 {
 			anchor = idx
@@ -2847,6 +2894,7 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 		}
 		t.SelectedIdx = idx
 	case mods&(ui.Cmd|ui.Ctrl) != 0:
+		t.clearPendingAutoPreview()
 		if t.SelectedSet == nil {
 			t.SelectedSet = make(map[string]bool)
 			if prev, ok := a.selectedEntry(t); ok {
@@ -2868,6 +2916,11 @@ func (a *App) handleRowClick(t *Tab, idx int, mods ui.Modifiers) {
 		t.clearSelection()
 		t.SelectedIdx = idx
 		t.AnchorIdx = idx
+		if c != nil && t.AutoPreview && !t.ShowPreview {
+			a.scheduleAutoPreviewExpand(c, t, ent)
+			return
+		}
+		t.clearPendingAutoPreview()
 		a.maybeAutoExpandPreviewForSelection(t)
 	}
 	a.syncPreviewForTab(t)
@@ -2877,6 +2930,7 @@ func (a *App) selectAllInTab(t *Tab) {
 	if t == nil {
 		return
 	}
+	t.clearPendingAutoPreview()
 	if a.effectiveViewMode(t) == ViewTree {
 		n := t.visibleTreeEntryCount()
 		if n == 0 {
@@ -2907,6 +2961,7 @@ func (a *App) extendSelectionByDelta(t *Tab, delta int) {
 	if t == nil {
 		return
 	}
+	t.clearPendingAutoPreview()
 	if a.effectiveViewMode(t) == ViewTree {
 		if len(t.TreeRows) == 0 {
 			return
@@ -3325,6 +3380,7 @@ func (a *App) View(c *ui.Context) {
 	c.SetTheme(a.uiTheme)
 	c.SetMenuPresentation(ui.PopoverMenus)
 	a.handleShortcuts(c)
+	a.tickPendingAutoPreviews(c)
 
 	p := a.palette
 	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
@@ -3657,6 +3713,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.effectiveViewMode(t) == ViewTree {
 		if moveDown {
 			if next, ok := a.nextSelectableTreeIdx(t, t.SelectedIdx, 1); ok {
+				t.clearPendingAutoPreview()
 				a.markWindowInteracted()
 				t.clearSelection()
 				t.SelectedIdx = next
@@ -3668,6 +3725,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		if moveUp {
 			if prev, ok := a.nextSelectableTreeIdx(t, t.SelectedIdx, -1); ok {
+				t.clearPendingAutoPreview()
 				a.markWindowInteracted()
 				t.clearSelection()
 				t.SelectedIdx = prev
@@ -3703,6 +3761,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		openSel := c.Shortcut(0, ui.KeyEnter) || (a.vimMode && c.Shortcut(0, ui.KeyL))
 
 		if moveDown && t.SelectedIdx+1 < len(t.Filtered) {
+			t.clearPendingAutoPreview()
 			a.markWindowInteracted()
 			t.clearSelection()
 			t.SelectedIdx++
@@ -3716,6 +3775,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			}
 		}
 		if moveUp && len(t.Filtered) > 0 && (t.SelectedIdx > 0 || t.SelectedIdx < 0) {
+			t.clearPendingAutoPreview()
 			a.markWindowInteracted()
 			t.clearSelection()
 			if t.SelectedIdx < 0 {
@@ -3768,6 +3828,77 @@ func (a *App) UsesS3() bool {
 	return false
 }
 
+func (a *App) clearAllPendingAutoPreviews() {
+	for _, t := range a.allTabs() {
+		t.clearPendingAutoPreview()
+	}
+}
+
+func (a *App) hasBlockingOverlayOpen() bool {
+	return a.quickOpen || a.dialogOpen || a.nativeTagPickerOpen ||
+		a.settingsOpen || a.addHostOpen || a.shortcutsOpen ||
+		a.macPermissionOpen || a.deviceMenuOpen ||
+		a.icloudEnableOpen || a.icloudDeleteOpen || a.icloudStubGuardOpen ||
+		a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen
+}
+
+func (a *App) scheduleAutoPreviewExpand(c *ui.Context, t *Tab, ent provider.Entry) {
+	if t == nil || !t.AutoPreview || t.ShowPreview {
+		t.clearPendingAutoPreview()
+		return
+	}
+	if c == nil {
+		t.clearPendingAutoPreview()
+		a.maybeAutoExpandPreviewForSelection(t)
+		a.syncPreviewForTab(t)
+		return
+	}
+	t.pendingAutoPreview = pendingAutoPreviewState{
+		due:    c.Now().Add(autoPreviewExpandDelay),
+		hostID: ent.HostID,
+		path:   ent.Path,
+	}
+	c.After(autoPreviewExpandDelay)
+}
+
+func (a *App) tickPendingAutoPreviews(c *ui.Context) {
+	if c == nil {
+		return
+	}
+	if a.hasBlockingOverlayOpen() || a.marquee.Active {
+		a.clearAllPendingAutoPreviews()
+		return
+	}
+	visible := make(map[*Tab]bool)
+	for _, vt := range a.visibleDirTabs() {
+		if vt != nil {
+			visible[vt] = true
+		}
+	}
+	now := c.Now()
+	for _, t := range a.allTabs() {
+		if t == nil || t.pendingAutoPreview.due.IsZero() {
+			continue
+		}
+		if !visible[t] || !t.AutoPreview || t.ShowPreview || t.selectedCount() != 1 {
+			t.clearPendingAutoPreview()
+			continue
+		}
+		ent, ok := a.selectedEntry(t)
+		if !ok || ent.HostID != t.pendingAutoPreview.hostID || !samePathForHost(ent.HostID, ent.Path, t.pendingAutoPreview.path) {
+			t.clearPendingAutoPreview()
+			continue
+		}
+		if rem := t.pendingAutoPreview.due.Sub(now); rem > 0 {
+			c.After(rem)
+			continue
+		}
+		t.clearPendingAutoPreview()
+		a.maybeAutoExpandPreviewForSelection(t)
+		a.syncPreviewForTab(t)
+	}
+}
+
 func (a *App) maybeAutoExpandPreviewForSelection(t *Tab) {
 	if t == nil || !t.AutoPreview || t.ShowPreview {
 		return
@@ -3781,6 +3912,7 @@ func (a *App) handleDirBlankClick(t *Tab) {
 	if t == nil {
 		return
 	}
+	t.clearPendingAutoPreview()
 	a.focusPaneForTab(t)
 	t.deselectAll()
 	if t.ShowPreview {
@@ -3792,6 +3924,7 @@ func (a *App) toggleTabAutoPreview(t *Tab) {
 	if t == nil {
 		return
 	}
+	t.clearPendingAutoPreview()
 	a.markWindowInteracted()
 	if t.AutoPreview {
 		t.AutoPreview = false
@@ -3810,6 +3943,7 @@ func (a *App) setTabPreviewOpen(t *Tab, open bool) {
 	if t == nil {
 		return
 	}
+	t.clearPendingAutoPreview()
 	t.ShowPreview = open
 	if t == a.curTab() {
 		a.showPreview = open
