@@ -671,13 +671,14 @@ func TestDoubleClickAndCollapseDoNotPanic(t *testing.T) {
 	app.SetViewMode(ViewList)
 	tt.Frame()
 	tt.Advance(600 * time.Millisecond)
-	if err := tt.Click("empty"); err != nil {
-		t.Fatalf("list first click failed: %v", err)
+	rEmpty, ok := tt.Find("empty")
+	if !ok {
+		t.Fatalf("list could not find empty row")
 	}
+	emptyX, emptyY := rEmpty.X+20, rEmpty.Y+rEmpty.H/2
+	tt.ClickAt(emptyX, emptyY)
 	tt.Advance(50 * time.Millisecond)
-	if err := tt.Click("empty"); err != nil {
-		t.Fatalf("list double-click failed: %v", err)
-	}
+	tt.ClickAt(emptyX, emptyY)
 	tt.Frame()
 	if app.curTab().Dir != emptyDir {
 		t.Fatalf("expected List Mode double-click to navigate into %s, got %s", emptyDir, app.curTab().Dir)
@@ -688,13 +689,14 @@ func TestDoubleClickAndCollapseDoNotPanic(t *testing.T) {
 	app.SetViewMode(ViewGrid)
 	tt.Frame()
 	tt.Advance(600 * time.Millisecond)
-	if err := tt.Click("empty"); err != nil {
-		t.Fatalf("grid first click failed: %v", err)
+	rGridEmpty, ok := tt.Find("empty")
+	if !ok {
+		t.Fatalf("grid could not find empty card")
 	}
+	gridX, gridY := rGridEmpty.X+rGridEmpty.W/2, rGridEmpty.Y+rGridEmpty.H/2
+	tt.ClickAt(gridX, gridY)
 	tt.Advance(50 * time.Millisecond)
-	if err := tt.Click("empty"); err != nil {
-		t.Fatalf("grid double-click failed: %v", err)
-	}
+	tt.ClickAt(gridX, gridY)
 	tt.Frame()
 	if app.curTab().Dir != emptyDir {
 		t.Fatalf("expected Grid Mode double-click to navigate into %s, got %s", emptyDir, app.curTab().Dir)

@@ -539,23 +539,27 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 		t.Fatalf("expected open-eye button labeled '关闭预览' when auto-preview is enabled")
 	}
 
-	// Clicking a folder selects it but does NOT auto-expand a collapsed preview.
+	// Clicking a folder selects it and auto-expands preview showing folder metadata.
 	if err := tt.Click("nested_dir"); err != nil {
 		t.Fatalf("click nested_dir: %v", err)
 	}
 	tt.Frame()
-	if tab.ShowPreview {
-		t.Fatalf("expected clicking folder not to auto-expand collapsed preview")
+	tt.Advance(300 * time.Millisecond)
+	if !tab.ShowPreview {
+		t.Fatalf("expected clicking folder to auto-expand collapsed preview")
+	}
+	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "nested_dir" {
+		t.Fatalf("expected preview tab for nested_dir, got %+v", pt)
 	}
 
-	// Clicking a file auto-expands preview.
+	// Clicking a file switches the ephemeral preview tab to that file.
 	if err := tt.Click("a_small.txt"); err != nil {
 		t.Fatalf("click a_small.txt: %v", err)
 	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	if !tab.ShowPreview {
-		t.Fatalf("expected clicking file to auto-expand preview")
+		t.Fatalf("expected clicking file to keep preview expanded")
 	}
 	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "a_small.txt" {
 		t.Fatalf("expected preview tab for a_small.txt, got %+v", pt)
@@ -616,7 +620,14 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 		t.Fatalf("expected closed-eye button labeled '自动开启预览' after disabling auto-preview")
 	}
 
-	// While auto-preview is disabled (closed eye), clicking files selects them without auto-expanding preview.
+	// While auto-preview is disabled (closed eye), clicking files or folders selects them without auto-expanding preview.
+	if err := tt.Click("nested_dir"); err != nil {
+		t.Fatalf("click nested_dir with auto-preview off: %v", err)
+	}
+	tt.Frame()
+	if tab.ShowPreview {
+		t.Fatalf("expected preview to stay collapsed when clicking folder with auto-preview disabled")
+	}
 	if err := tt.Click("z_big.txt"); err != nil {
 		t.Fatalf("click z_big.txt with auto-preview off: %v", err)
 	}
@@ -639,6 +650,27 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 	}
 	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "z_big.txt" {
 		t.Fatalf("expected preview tab for selected z_big.txt, got %+v", pt)
+	}
+
+	// Disabling auto-preview, selecting a folder, then clicking "自动开启预览" must also open preview for the selected folder.
+	if err := tt.Click("关闭预览"); err != nil {
+		t.Fatalf("click 关闭预览 button before folder re-enable: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("nested_dir"); err != nil {
+		t.Fatalf("select nested_dir while auto-preview off: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("自动开启预览"); err != nil {
+		t.Fatalf("click 自动开启预览 with folder selected: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tab.AutoPreview || !tab.ShowPreview {
+		t.Fatalf("expected clicking 自动开启预览 with folder selected to open preview, got auto=%v show=%v", tab.AutoPreview, tab.ShowPreview)
+	}
+	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "nested_dir" {
+		t.Fatalf("expected preview tab for selected nested_dir, got %+v", pt)
 	}
 
 	// Navigating into another folder resets selection to none and collapses ephemeral-only preview.
@@ -785,5 +817,243 @@ func TestTopBarNonTabAreaWindowDrag(t *testing.T) {
 	tt.Frame()
 	if app.activeDirPaneID != bottomPaneID {
 		t.Fatalf("expected clicking bottom pane tab bar spacer to focus bottom pane %d, got %d", bottomPaneID, app.activeDirPaneID)
+	}
+}
+
+func TestAutoExpandPreviewFromSidebarAndLeftTab(t *testing.T) {
+	app, dirA, dirB, dirC := newDirSplitTestApp(t, i18n.LangZH)
+	subB := filepath.Join(dirB, "beta_sub")
+	if err := os.MkdirAll(subB, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(subB, "leaf.txt"), []byte("leaf"), 0o644)
+	subC := filepath.Join(dirC, "gamma_sub")
+	if err := os.MkdirAll(subC, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate truly async directory loading like live GUI.
+	var pendingLoads []func()
+	app.dirLoadAsyncFn = func(fn func()) {
+		pendingLoads = append(pendingLoads, fn)
+	}
+	flushLoads := func() {
+		for len(pendingLoads) > 0 {
+			q := pendingLoads
+			pendingLoads = nil
+			for _, fn := range q {
+				fn()
+			}
+		}
+	}
+
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+
+	// 1. Click sidebar favorite "beta" to enter dirB, then click folder & file in List view.
+	if err := tt.Click("beta"); err != nil {
+		t.Fatalf("click sidebar beta: %v", err)
+	}
+	tt.Frame()
+	flushLoads()
+	tt.Frame()
+
+	tab := app.curTab()
+	if tab.Dir != dirB {
+		t.Fatalf("expected dirB %q, got %q", dirB, tab.Dir)
+	}
+	if tab.ShowPreview {
+		t.Fatalf("expected preview collapsed on entering dirB")
+	}
+
+	// Clicking a folder in dirB must auto-expand preview and display folder info.
+	if err := tt.Click("beta_sub"); err != nil {
+		t.Fatalf("click folder beta_sub: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !tab.ShowPreview {
+		t.Errorf("FAIL[list-folder]: expected clicking folder beta_sub to auto-expand preview")
+	} else if pt := app.activePreviewTab(); pt == nil || pt.Title() != "beta_sub" {
+		t.Errorf("FAIL[list-folder-tab]: expected preview tab beta_sub, got %+v", pt)
+	}
+
+	// Collapse via blank click, then click a file in dirB.
+	app.handleDirBlankClick(tab)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("b_file.txt"); err != nil {
+		t.Fatalf("click file b_file.txt: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !tab.ShowPreview {
+		t.Errorf("FAIL[list-file]: expected clicking file b_file.txt to auto-expand preview")
+	} else if pt := app.activePreviewTab(); pt == nil || pt.Title() != "b_file.txt" {
+		t.Errorf("FAIL[list-file-tab]: expected preview tab b_file.txt, got %+v", pt)
+	}
+
+	// 2. Grid view: collapse preview, click folder & file.
+	app.SetViewModeForTab(tab, ViewGrid)
+	app.handleDirBlankClick(tab)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("beta_sub"); err != nil {
+		t.Fatalf("grid click folder beta_sub: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !tab.ShowPreview {
+		t.Errorf("FAIL[grid-folder]: expected clicking folder in Grid view to auto-expand preview")
+	}
+	app.handleDirBlankClick(tab)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("b_file.txt"); err != nil {
+		t.Fatalf("grid click file b_file.txt: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !tab.ShowPreview {
+		t.Errorf("FAIL[grid-file]: expected clicking file in Grid view to auto-expand preview")
+	}
+
+	// 3. Tree view: collapse preview, click folder & file.
+	app.SetViewModeForTab(tab, ViewTree)
+	app.handleDirBlankClick(tab)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("beta_sub"); err != nil {
+		t.Fatalf("tree click folder beta_sub: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !tab.ShowPreview {
+		t.Errorf("FAIL[tree-folder]: expected clicking folder in Tree view to auto-expand preview")
+	}
+	app.handleDirBlankClick(tab)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("b_file.txt"); err != nil {
+		t.Fatalf("tree click file b_file.txt: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !tab.ShowPreview {
+		t.Errorf("FAIL[tree-file]: expected clicking file in Tree view to auto-expand preview")
+	}
+
+	// 4. Split view (Left pane | Right pane): switch to List, navigate Left pane to alpha via sidebar,
+	//    keep Right pane on gamma, then click file and folder in Left pane via real UI clicks.
+	app.SetViewModeForTab(tab, ViewList)
+	app.handleDirBlankClick(tab)
+	tt.Frame()
+	leftPane := app.activeDirPane()
+	rightPane := app.splitDirWithEntry(leftPane.ID, provider.Entry{
+		HostID: provider.LocalHostID,
+		Path:   dirC,
+		Name:   "gamma",
+		IsDir:  true,
+	}, SplitHorizontal)
+	if rightPane == nil {
+		t.Fatal("failed to split dir pane")
+	}
+	flushLoads()
+	tt.Frame()
+
+	// Focus left pane and navigate it to dirA via sidebar favorite "alpha".
+	app.setActiveDirPane(leftPane.ID)
+	tt.Frame()
+	if err := tt.Click("alpha"); err != nil {
+		t.Fatalf("click sidebar alpha for left pane: %v", err)
+	}
+	tt.Frame()
+	flushLoads()
+	tt.Frame()
+
+	leftTab := leftPane.activeTab()
+	rightTab := rightPane.activeTab()
+	if leftTab.Dir != dirA || rightTab.Dir != dirC {
+		t.Fatalf("expected left=%q right=%q, got left=%q right=%q", dirA, dirC, leftTab.Dir, rightTab.Dir)
+	}
+	if leftTab.ShowPreview || rightTab.ShowPreview {
+		t.Fatalf("expected both panes collapsed, got left=%v right=%v", leftTab.ShowPreview, rightTab.ShowPreview)
+	}
+
+	// Click folder in left pane -> must auto-expand left pane preview only.
+	if err := tt.Click("nested_dir"); err != nil {
+		t.Fatalf("click nested_dir in left pane: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !leftTab.ShowPreview || rightTab.ShowPreview {
+		t.Errorf("FAIL[split-left-folder]: expected left pane preview open only, got left=%v right=%v", leftTab.ShowPreview, rightTab.ShowPreview)
+	}
+
+	// Collapse left pane preview, focus right pane, then directly click file in left pane.
+	app.handleDirBlankClick(leftTab)
+	app.setActiveDirPane(rightPane.ID)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("a_small.txt"); err != nil {
+		t.Fatalf("click a_small.txt in unfocused left pane: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !leftTab.ShowPreview || rightTab.ShowPreview {
+		t.Errorf("FAIL[split-left-file]: expected clicking file in unfocused left pane to expand left preview only, got left=%v right=%v", leftTab.ShowPreview, rightTab.ShowPreview)
+	}
+
+	// 5. Multi-tab top bar: add a second tab in left pane, switch back to the left tab,
+	//    enter dirB via sidebar, and verify clicking both folder and file auto-expands preview.
+	app.openNewTabInPane(leftPane.ID)
+	flushLoads()
+	tt.Frame()
+	app.switchDirTab(leftPane.ID, 0)
+	tt.Frame()
+	if err := tt.Click("beta"); err != nil {
+		t.Fatalf("click sidebar beta for left tab: %v", err)
+	}
+	tt.Frame()
+	flushLoads()
+	tt.Frame()
+	if leftPane.activeTab().ShowPreview {
+		t.Fatalf("expected preview collapsed after navigating left tab to dirB")
+	}
+	if err := tt.Click("beta_sub"); err != nil {
+		t.Fatalf("click beta_sub in left tab: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !leftPane.activeTab().ShowPreview {
+		t.Fatalf("expected clicking folder in left tab to auto-expand preview")
+	}
+	app.handleDirBlankClick(leftPane.activeTab())
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("b_file.txt"); err != nil {
+		t.Fatalf("click b_file.txt in left tab: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !leftPane.activeTab().ShowPreview {
+		t.Fatalf("expected clicking file in left tab to auto-expand preview")
 	}
 }

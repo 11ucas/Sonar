@@ -629,6 +629,7 @@ func (a *App) openNewTabInPane(paneID uint64) *Tab {
 	pane.ActiveIdx = len(pane.Tabs) - 1
 	pane.scrollReqTabID = t.ID
 	a.activeDirPaneID = pane.ID
+	a.showPreview = t.ShowPreview
 	a.loadDirInternal(t, t.HostID, t.Dir, "")
 	a.updateWindowTitle()
 	return t
@@ -772,6 +773,7 @@ func (a *App) openNativeTagInNewTab(paneID uint64, hostID provider.HostID, summa
 	pane.ActiveIdx = len(pane.Tabs) - 1
 	pane.scrollReqTabID = nt.ID
 	a.activeDirPaneID = pane.ID
+	a.showPreview = nt.ShowPreview
 	a.navigateNativeTag(nt, summary)
 	a.updateWindowTitle()
 	return nt
@@ -994,6 +996,7 @@ func (a *App) openEntryInNewTabInPane(paneID uint64, ent provider.Entry) {
 	pane.ActiveIdx = len(pane.Tabs) - 1
 	pane.scrollReqTabID = nt.ID
 	a.activeDirPaneID = pane.ID
+	a.showPreview = nt.ShowPreview
 	a.loadDirInternal(nt, ent.HostID, cleanDir, selectFile)
 	a.updateWindowTitle()
 }
