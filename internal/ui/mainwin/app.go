@@ -1756,8 +1756,8 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 				t.CategoryTotal = len(t.Filtered)
 			}
 		}
-		if !appendPage && t == a.curTab() {
-			a.syncPreview()
+		if !appendPage {
+			a.syncPreviewForTab(t)
 		}
 	}
 
@@ -3772,7 +3772,7 @@ func (a *App) maybeAutoExpandPreviewForSelection(t *Tab) {
 	if t == nil || !t.AutoPreview || t.ShowPreview {
 		return
 	}
-	if ent, ok := a.selectedEntry(t); ok && !ent.IsDir {
+	if _, ok := a.selectedEntry(t); ok {
 		a.setTabPreviewOpen(t, true)
 	}
 }
@@ -3799,7 +3799,7 @@ func (a *App) toggleTabAutoPreview(t *Tab) {
 		return
 	}
 	t.AutoPreview = true
-	if ent, ok := a.selectedEntry(t); ok && !ent.IsDir {
+	if _, ok := a.selectedEntry(t); ok {
 		a.setTabPreviewOpen(t, true)
 	} else if t.PreviewRoot != nil && t.PreviewRoot.totalTabCount() > 0 {
 		a.setTabPreviewOpen(t, true)
