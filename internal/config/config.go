@@ -96,24 +96,26 @@ func NormalizeConnectRelayURL(raw string) string {
 
 // Config holds user-configurable runtime settings for Sonar.
 type Config struct {
-	Theme                string              `toml:"theme"`              // "system" | "dark" | "light"
-	Language             string              `toml:"language"`           // "auto" | "en" | "zh-CN"
-	DeviceSwitchMode     string              `toml:"device_switch_mode"` // "auto" | "current_window" | "new_window"
-	VimMode              bool                `toml:"vim_mode"`
-	ShowHidden           bool                `toml:"show_hidden"`
-	GitAutoTree          bool                `toml:"git_auto_tree"`
-	ImageAutoGrid        bool                `toml:"image_auto_grid"`
-	GlobalShortcut       string              `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
-	Shortcuts            map[string][]string `toml:"shortcuts,omitempty"`
-	IndexRoots           []string            `toml:"index_roots"`
-	IgnoreNames          []string            `toml:"ignore_names"`
-	CLIAdapters          []CLIAdapterConfig  `toml:"cli_adapters"`
-	TerminalCmd          string              `toml:"terminal_cmd"`
-	Favorites            []FavoriteConfig    `toml:"favorites,omitempty"`
-	FavoritesInitialized bool                `toml:"favorites_initialized,omitempty"`
-	MacOSFDAPrompted     bool                `toml:"macos_fda_prompted,omitempty"`
-	ICloudEnabled        bool                `toml:"icloud_enabled,omitempty"`
-	Connect              ConnectConfig       `toml:"connect"`
+	Theme                string                      `toml:"theme"`              // "system" | "dark" | "light"
+	Language             string                      `toml:"language"`           // "auto" | "en" | "zh-CN"
+	DeviceSwitchMode     string                      `toml:"device_switch_mode"` // "auto" | "current_window" | "new_window"
+	VimMode              bool                        `toml:"vim_mode"`
+	ShowHidden           bool                        `toml:"show_hidden"`
+	GitAutoTree          bool                        `toml:"git_auto_tree"`
+	ImageAutoGrid        bool                        `toml:"image_auto_grid"`
+	GitQuickOpenApp      string                      `toml:"git_quick_open_app"`
+	DefaultApps          map[string]DefaultAppConfig `toml:"default_apps,omitempty"`
+	GlobalShortcut       string                      `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
+	Shortcuts            map[string][]string         `toml:"shortcuts,omitempty"`
+	IndexRoots           []string                    `toml:"index_roots"`
+	IgnoreNames          []string                    `toml:"ignore_names"`
+	CLIAdapters          []CLIAdapterConfig          `toml:"cli_adapters"`
+	TerminalCmd          string                      `toml:"terminal_cmd"`
+	Favorites            []FavoriteConfig            `toml:"favorites,omitempty"`
+	FavoritesInitialized bool                        `toml:"favorites_initialized,omitempty"`
+	MacOSFDAPrompted     bool                        `toml:"macos_fda_prompted,omitempty"`
+	ICloudEnabled        bool                        `toml:"icloud_enabled,omitempty"`
+	Connect              ConnectConfig               `toml:"connect"`
 }
 
 // DefaultIgnoreNames returns the built-in directory and file names excluded from indexing.
@@ -290,6 +292,7 @@ func Default() *Config {
 		ShowHidden:       false,
 		GitAutoTree:      true,
 		ImageAutoGrid:    true,
+		GitQuickOpenApp:  GitQuickOpenVSCode,
 		GlobalShortcut:   shortcut,
 		IndexRoots:       roots,
 		IgnoreNames:      DefaultIgnoreNames(),
@@ -347,6 +350,8 @@ func Load() (*Config, error) {
 	}
 	cfg.Theme = NormalizeThemeMode(cfg.Theme)
 	cfg.DeviceSwitchMode = NormalizeDeviceSwitchMode(cfg.DeviceSwitchMode)
+	cfg.GitQuickOpenApp = NormalizeGitQuickOpenApp(cfg.GitQuickOpenApp)
+	cfg.DefaultApps = NormalizeDefaultApps(cfg.DefaultApps)
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
 	cfg.IgnoreNames = mergeDefaultIgnoreNames(cfg.IgnoreNames)
 	if len(cfg.Favorites) > 0 {
@@ -405,6 +410,8 @@ func removeLegacyAISection(path string, data []byte) error {
 
 // Save writes the current config to config.toml.
 func Save(cfg *Config) error {
+	cfg.GitQuickOpenApp = NormalizeGitQuickOpenApp(cfg.GitQuickOpenApp)
+	cfg.DefaultApps = NormalizeDefaultApps(cfg.DefaultApps)
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
 	dir := ConfigDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {

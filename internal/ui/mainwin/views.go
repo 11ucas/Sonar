@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/favorites"
+	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -644,6 +646,9 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 					}
 				}
 			} else if t.CategoryID == "" && !isS3Host(t.HostID) {
+				if t.HostID == provider.LocalHostID && t.IsGitRepo {
+					a.viewGitQuickOpenButton(c, t)
+				}
 				if a.directoryIconButton(c, "directory:new-folder", theme.IconFolderPlus, a.t("pane.new_folder_tip")).Clicked() {
 					a.openNewFolderDialog(t)
 				}
@@ -1356,6 +1361,43 @@ func (a *App) previewEyeBtn(c *ui.Context, icon *ui.SVG, tip string, autoOpen bo
 	return b.Children(func() {
 		ui.Icon(c, icon).Size(15, 15).TextColor(col)
 	})
+}
+
+func (a *App) viewGitQuickOpenButton(c *ui.Context, t *Tab) {
+	mode := a.GitQuickOpenApp()
+	if mode == config.GitQuickOpenOff || t == nil || t.Dir == "" {
+		return
+	}
+	p := a.palette
+	icon := theme.IconVSCode
+	if mode == config.GitQuickOpenZed {
+		icon = theme.IconZed
+	}
+	label := fileops.EditorDisplayName(mode)
+	tip := a.tf("pane.open_git_editor_tip", label)
+
+	btn := ui.Row(c.Key("directory:git-open")).Height(25).PaddingX(8).Gap(5).Radius(6).
+		AlignItems(ui.Center).Shrink(0).Cursor(ui.CursorPointer).
+		Tooltip(tip).Label(tip).Role(ui.RoleButton)
+	targetBg := p.BgSidebar
+	targetBorder := p.BorderSubtle
+	targetFg := p.TextSecondary
+	if btn.Hovered() {
+		targetBg = p.BgHover
+		targetBorder = p.BorderDefault
+		targetFg = p.TextPrimary
+	}
+	bg := btn.AnimateColor("bg", targetBg, hoverColorAnim)
+	border := btn.AnimateColor("border", targetBorder, hoverColorAnim)
+	fg := btn.AnimateColor("fg", targetFg, hoverColorAnim)
+	btn.Background(bg).Border(1, border).Children(func() {
+		ui.Icon(c, icon).Size(13, 13).TextColor(fg)
+		ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(fg).SingleLine()
+	})
+	if btn.Clicked() {
+		a.focusPaneForTab(t)
+		a.openGitDirInEditor(t.Dir)
+	}
 }
 
 func (a *App) styleIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, tip string) ui.Element {
