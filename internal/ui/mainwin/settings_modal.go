@@ -201,37 +201,27 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 
 		// Right settings detail pane
 		ui.Column(c).Grow(1).FillHeight().Background(p.BgElevated).Children(func() {
-			// Header: category title + description on left, circular close button on top-right
-			var titleKey, descKey string
+			// Header: category title on left, circular close button on top-right
+			var titleKey string
 			switch tab {
 			case SettingsTabAppearance:
 				titleKey = "settings.cat_appearance"
-				descKey = "settings.appearance_desc"
 			case SettingsTabDevices:
 				titleKey = "settings.cat_devices"
-				descKey = "settings.devices_desc"
 			case SettingsTabTransfers:
 				titleKey = "settings.cat_transfers"
-				descKey = "settings.transfers_desc"
 			case SettingsTabConnect:
 				titleKey = "settings.cat_connect"
-				descKey = "settings.connect_desc"
 			case SettingsTabShortcuts:
 				titleKey = "settings.cat_shortcuts"
-				descKey = "settings.shortcuts_desc"
 			case SettingsTabAbout:
 				titleKey = "settings.cat_about"
-				descKey = "settings.about_desc"
 			default:
 				titleKey = "settings.cat_general"
-				descKey = "settings.general_desc"
 			}
 
-			ui.Row(c).FillWidth().Padding(22, 24, 14, 28).AlignItems(ui.Start).Gap(12).Children(func() {
-				ui.Column(c).Grow(1).Gap(4).Children(func() {
-					ui.Text(c, a.t(titleKey)).FontSize(18).FontWeight(600).TextColor(p.TextPrimary)
-					ui.Text(c, a.t(descKey)).FontSize(12.5).TextColor(p.TextMuted)
-				})
+			ui.Row(c).FillWidth().Padding(20, 24, 14, 28).AlignItems(ui.Center).Gap(12).Children(func() {
+				ui.Text(c, a.t(titleKey)).FontSize(18).FontWeight(600).TextColor(p.TextPrimary).Grow(1)
 
 				closeBtn := ui.Box(c.Key("settings-close")).Size(30, 30).Radius(99).
 					AlignItems(ui.Center).Justify(ui.Center).
