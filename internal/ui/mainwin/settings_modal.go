@@ -355,6 +355,17 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 						a.SetImageAutoGrid(next)
 					}
 				})
+
+				showHiddenDefault := a.ShowHiddenDefault()
+				ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
+					ui.Column(c).Grow(1).Gap(2).Children(func() {
+						ui.Text(c, a.t("settings.show_hidden_default")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+						ui.Text(c, a.t("settings.show_hidden_default_desc")).FontSize(11.5).TextColor(p.TextMuted)
+					})
+					if next, changed := a.viewSwitch(c, "switch:show-hidden-default", a.t("settings.show_hidden_default"), showHiddenDefault); changed {
+						a.SetShowHiddenDefault(next)
+					}
+				})
 			})
 
 			a.viewICloudSettings(c)

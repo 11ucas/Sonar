@@ -136,9 +136,11 @@ type Tab struct {
 	TreeRows            []TreeRow
 	BackStack           []string
 	ForwardStack        []string
-	SortField           SortField
-	SortDesc            bool
-	ErrMsg              string
+	SortField            SortField
+	SortDesc             bool
+	ShowHidden           bool
+	ShowHiddenOverridden bool
+	ErrMsg               string
 
 	// Per-directory-tab Preview Tabs & Recursive Split Tree
 	PreviewRoot          *PreviewSplitNode
@@ -217,7 +219,6 @@ type App struct {
 	showPreview          bool
 	preferredViewMode    ViewMode
 	vimMode              bool
-	showHidden           bool
 	persistCfg           bool
 
 	// Navigation, Directory Split Tree & Tabs
@@ -499,7 +500,6 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		showSidebar:    true,
 		showPreview:    false,
 		vimMode:        eng.Config.VimMode,
-		showHidden:     eng.Config.ShowHidden,
 		homeDir:        home,
 		chromePlatform: runtime.GOOS,
 		initialHostID:  hostID,
@@ -693,6 +693,7 @@ func (a *App) SyncFromConfig() {
 		}
 		a.applyGitAutoTreeToOpenTabs(a.eng.Config.GitAutoTree)
 		a.applyImageAutoGridToOpenTabs(a.eng.Config.ImageAutoGrid)
+		a.applyShowHiddenDefaultToOpenTabs(a.eng.Config.ShowHidden)
 		a.rebuildFavoritesFromConfig()
 		if a.effectivePlatform() == "darwin" {
 			if !a.icloudEnabled() {
@@ -1001,7 +1002,6 @@ func (a *App) saveConfigAsync() {
 	a.eng.Config.Theme = a.ThemeMode()
 	a.eng.Config.DeviceSwitchMode = a.DeviceSwitchMode()
 	a.eng.Config.VimMode = a.vimMode
-	a.eng.Config.ShowHidden = a.showHidden
 	cfgCopy := *a.eng.Config
 	cfgCopy.Favorites = slices.Clone(a.eng.Config.Favorites)
 	cfgCopy.Shortcuts = cloneShortcuts(a.eng.Config.Shortcuts)
@@ -1944,7 +1944,7 @@ func (a *App) applyFilterAndSort(t *Tab) {
 	q := strings.ToLower(strings.TrimSpace(t.FilterText))
 	out := make([]provider.Entry, 0, len(t.Entries))
 	for _, e := range t.Entries {
-		if !a.showHidden && e.IsHidden && q == "" {
+		if !a.tabShowHidden(t) && e.IsHidden && q == "" {
 			continue
 		}
 		if q != "" && !a.entryMatchesFilter(e, q) {
@@ -3483,9 +3483,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 	}
 	if a.shortcut(c, shortcut.ActionHiddenFiles) {
-		a.showHidden = !a.showHidden
-		a.applyFilterAndSort(a.curTab())
-		a.saveConfigAsync()
+		a.toggleTabShowHidden(a.curTab())
 	}
 
 	// Quick-Jump keyboard navigation is handled inside viewQuickJumpModal

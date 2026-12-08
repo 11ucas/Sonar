@@ -61,6 +61,12 @@ func virtualPath(p string, depth int) error {
 	return nil
 }
 
+func normalizeSharedEntryHidden(e *provider.Entry) {
+	if e != nil && !e.IsHidden && strings.HasPrefix(e.Name, ".") {
+		e.IsHidden = true
+	}
+}
+
 func (s *sharedFS) ListDir(ctx context.Context, p string) ([]provider.Entry, error) {
 	if err := errors.Join(ctx.Err(), virtualPath(p, 0)); err != nil {
 		return nil, err
@@ -70,8 +76,13 @@ func (s *sharedFS) ListDir(ctx context.Context, p string) ([]provider.Entry, err
 		return nil, err
 	}
 	out := []provider.Entry{}
-	err = json.Unmarshal([]byte(raw), &out)
-	return out, err
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		normalizeSharedEntryHidden(&out[i])
+	}
+	return out, nil
 }
 
 func (s *sharedFS) Stat(ctx context.Context, p string) (provider.Entry, error) {
@@ -83,8 +94,11 @@ func (s *sharedFS) Stat(ctx context.Context, p string) (provider.Entry, error) {
 	if err != nil {
 		return out, err
 	}
-	err = json.Unmarshal([]byte(raw), &out)
-	return out, err
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return out, err
+	}
+	normalizeSharedEntryHidden(&out)
+	return out, nil
 }
 
 func (s *sharedFS) access(ctx context.Context, p string) (*ShareAccess, error) {

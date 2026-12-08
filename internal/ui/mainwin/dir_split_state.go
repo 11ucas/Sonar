@@ -348,6 +348,7 @@ func (a *App) newWorkspaceTab(hostID provider.HostID, dir string) *Tab {
 		AnchorIdx:    -1,
 		SortField:    sortField,
 		SortDesc:     sortDesc,
+		ShowHidden:   a.ShowHiddenDefault(),
 		PreviewWidth: defaultPreviewWidth,
 		ShowPreview:  false,
 		AutoPreview:  autoPreview,

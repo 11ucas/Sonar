@@ -70,6 +70,24 @@ func (a *App) directoryIconButton(c *ui.Context, key string, icon *ui.SVG, tip s
 	return a.styleIconButton(c, ui.ButtonBase(c.Key(key)).Role(ui.RoleButton).Label(tip), icon, tip)
 }
 
+func (a *App) directoryToggleIconButton(c *ui.Context, key string, icon *ui.SVG, tip string, active bool) ui.Element {
+	return a.styleToggleIconButton(c, ui.ButtonBase(c.Key(key)).Role(ui.RoleButton).Label(tip), icon, tip, active)
+}
+
+func (a *App) hiddenFilesTooltip(t *Tab) string {
+	sc := a.ShortcutDisplay(shortcut.ActionHiddenFiles)
+	if a.tabShowHidden(t) {
+		if sc != "" {
+			return a.tf("pane.hide_hidden_files_tip", sc)
+		}
+		return a.t("pane.hide_hidden_files")
+	}
+	if sc != "" {
+		return a.tf("pane.show_hidden_files_tip", sc)
+	}
+	return a.t("pane.show_hidden_files")
+}
+
 func (a *App) viewDirectoryFilter(c *ui.Context, t *Tab) {
 	p := a.palette
 	// Stretch, not FillWidth: an explicit 100% width ignores MarginRight, so the

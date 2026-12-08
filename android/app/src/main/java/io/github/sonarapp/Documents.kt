@@ -32,6 +32,7 @@ internal data class Entry(
         .put("path", path)
         .put("name", name)
         .put("isDir", directory)
+        .put("isHidden", name.startsWith("."))
         .put("size", size)
         .put("mimeType", mime)
         .put("modTime", Instant.ofEpochMilli(modified).toString())
