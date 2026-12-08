@@ -100,7 +100,10 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 			if isFocused {
 				accentCol = p.AccentInfo
 			}
-			ui.Box(c).FillWidth().Height(2).Background(accentCol)
+			accentBar := ui.Box(c).FillWidth().Height(2).Background(accentCol)
+			if pos.topEdge {
+				accentBar.DragWindow()
+			}
 		}
 
 		// Per-pane Top Bar (keeps identical 42px chrome & tab pill style whether unsplit or split,
@@ -154,6 +157,9 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 	topBar := ui.Row(c.Key(fmt.Sprintf("pane-topbar:%d", pane.ID))).FillWidth().Height(barH).
 		Padding(0, wsPadRight, 0, wsPadLeft).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+	if pos.topEdge {
+		topBar.DragWindow()
+	}
 
 	if _, over := ui.DragOver[DirTabDragPayload](topBar); over {
 		topBar.Background(p.AccentInfoBg)
@@ -179,11 +185,12 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 			if leafCount > 1 {
 				minDragW = 16
 			}
-			spacer := ui.Box(c).Grow(1).MinWidth(minDragW).FillHeight()
+			spacer := ui.Box(c.Key(fmt.Sprintf("pane-topbar-spacer:%d", pane.ID))).Grow(1).MinWidth(minDragW).FillHeight()
 			if pos.topEdge {
+				// Keep top-edge drag handles purely DragWindow: calling Clicked() sets
+				// flagClickable in mygo/ui, which suppresses native window dragging.
 				spacer.DragWindow()
-			}
-			if spacer.Clicked() {
+			} else if spacer.Clicked() {
 				a.setActiveDirPane(pane.ID)
 			}
 

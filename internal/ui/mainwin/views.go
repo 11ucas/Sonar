@@ -20,7 +20,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 
 	ui.Column(c).Fill().Background(p.BgSidebar).Children(func() {
 		// Top window chrome band (42px, aligned with workspace tab bar & preview header)
-		ui.Row(c).FillWidth().Height(42).Padding(0, 8, 0, 0).AlignItems(ui.Center).Gap(4).Children(func() {
+		ui.Row(c).FillWidth().Height(42).Padding(0, 8, 0, 0).AlignItems(ui.Center).Gap(4).DragWindow().Children(func() {
 			if a.isMacChrome() {
 				a.viewMacTrafficLights(c)
 			}
