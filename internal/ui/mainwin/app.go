@@ -22,6 +22,7 @@ import (
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
+	"github.com/11ucas/sonar/internal/recent"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/store"
@@ -93,12 +94,18 @@ type Tab struct {
 	DirLoading          bool
 	dirCancel           context.CancelFunc
 	dirSkeleton         delayedSkeleton
-	CategoryID          string // non-empty when viewing a Finder tag collection
+	CategoryID          string // non-empty when viewing a Finder tag collection or Recent view
 	CategoryLbl         string
 	NativeTagKey        string
 	NativeTagName       string
 	NativeTagColor      uint8
 	NativeTagMixed      bool
+	RecentTab           recent.TabKind
+	RecentItems         []recent.Item
+	RecentSections      []recent.Section
+	RecentListRows      []recentListRow
+	recentEntryToRow    map[int]int
+	recentLastLoad      time.Time
 	CategoryGen         uint64
 	CategoryTotal       int
 	CategoryHasMore     bool
@@ -397,6 +404,7 @@ type App struct {
 	unsubPreviewSaved func()
 	unsubTheme        func()
 	unsubUpdater      func()
+	unsubFocus        func()
 
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
 	dirWatcher *index.DirWatcher
@@ -404,6 +412,8 @@ type App struct {
 	// Optional hooks used in tests to control async Tree Mode / tag collection / Directory loading & OS launch
 	treeLoadAsyncFn     func(fn func())
 	categoryLoadAsyncFn func(fn func())
+	recentLoadAsyncFn   func(fn func())
+	recentNowFn         func() time.Time
 	dirLoadAsyncFn      func(fn func())
 	scheduleSkeletonFn  func(time.Duration, func()) func()
 	openPathFn          func(path string) error
@@ -684,6 +694,8 @@ func (a *App) SyncFromConfig() {
 				if tab.CategoryID != "" {
 					if tab.nativeTagView() {
 						tab.CategoryLbl = "#" + tab.NativeTagName
+					} else if tab.recentView() {
+						tab.CategoryLbl = a.t("sidebar.recent")
 					}
 				} else {
 					a.applyFilterAndSort(tab)
@@ -979,6 +991,8 @@ func (a *App) SetLanguage(lang string) {
 		if tab.CategoryID != "" {
 			if tab.nativeTagView() {
 				tab.CategoryLbl = "#" + tab.NativeTagName
+			} else if tab.recentView() {
+				tab.CategoryLbl = a.t("sidebar.recent")
 			}
 		} else {
 			a.applyFilterAndSort(tab)
@@ -1135,6 +1149,10 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		a.unsubUpdater()
 		a.unsubUpdater = nil
 	}
+	if a.unsubFocus != nil {
+		a.unsubFocus()
+		a.unsubFocus = nil
+	}
 	if a.eng != nil && a.eng.Updater != nil {
 		a.unsubUpdater = a.eng.Updater.Subscribe(func(updater.State) {
 			if a.win != nil {
@@ -1142,6 +1160,17 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			}
 		})
 	}
+	if a.unsubFocus != nil {
+		a.unsubFocus()
+		a.unsubFocus = nil
+	}
+	a.unsubFocus = win.OnFocus(func() {
+		if a.win != nil {
+			a.win.Update(func() {
+				a.refreshVisibleRecentTabsOnFocus()
+			})
+		}
+	})
 	a.updateWindowTitle()
 	if cur := a.curTab(); cur != nil && cur.HostID != provider.LocalHostID {
 		a.refreshRemoteHostMetadataAsync(cur.HostID)
@@ -1309,6 +1338,10 @@ func (a *App) Close() {
 	if a.unsubUpdater != nil {
 		a.unsubUpdater()
 		a.unsubUpdater = nil
+	}
+	if a.unsubFocus != nil {
+		a.unsubFocus()
+		a.unsubFocus = nil
 	}
 	if a.dirWatcher != nil {
 		_ = a.dirWatcher.Close()
@@ -1762,6 +1795,13 @@ func (a *App) scheduleCategoryFilter(t *Tab) {
 	if t == nil || t.CategoryID == "" {
 		return
 	}
+	if t.recentView() {
+		a.applyRecentFilterAndSections(t, true)
+		if t == a.curTab() {
+			a.syncPreviewForTab(t)
+		}
+		return
+	}
 	t.resetCategoryLoading()
 	t.clearBrowsingResults()
 	t.ErrMsg = ""
@@ -1799,6 +1839,10 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		if resetView {
 			t.resetTreeState()
 			a.applyAutoViewMode(t)
+		}
+		if t.recentView() {
+			a.loadRecentItems(t, resetView)
+			return
 		}
 		a.loadCategoryPage(t, false, resetView)
 		return
@@ -1971,7 +2015,7 @@ func (a *App) applyFilterAndSort(t *Tab) {
 }
 
 func (a *App) toggleSortForTab(t *Tab, field SortField) {
-	if t == nil {
+	if t == nil || t.recentView() {
 		return
 	}
 	a.markWindowInteracted()
@@ -2003,8 +2047,8 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 	}
 	if t.HostID != hostID && (isS3Host(t.HostID) || isS3Host(hostID)) {
 		t.BackStack, t.ForwardStack = nil, nil
-	} else if t.Dir != "" && (t.Dir != cleanDir || t.HostID != hostID) && t.CategoryID == "" {
-		t.BackStack = append(t.BackStack, t.Dir)
+	} else if cur := tabCurrentHistoryEntry(t); cur != "" && (cur != cleanDir || t.HostID != hostID) {
+		t.BackStack = append(t.BackStack, cur)
 		if len(t.BackStack) > 40 {
 			t.BackStack = t.BackStack[1:]
 		}
@@ -2030,6 +2074,10 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.NativeTagName = ""
 	t.NativeTagColor = 0
 	t.NativeTagMixed = false
+	t.RecentItems = nil
+	t.RecentSections = nil
+	t.RecentListRows = nil
+	t.recentEntryToRow = nil
 	t.resetDirectorySearch()
 	t.PathEditing = false
 	t.PathErr = ""
@@ -2060,13 +2108,22 @@ func (a *App) goBack(t *Tab) {
 	}
 	a.markWindowInteracted()
 	prev := t.BackStack[len(t.BackStack)-1]
+	if subTab, ok := decodeRecentHistory(prev); ok {
+		t.BackStack = t.BackStack[:len(t.BackStack)-1]
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.ForwardStack = append(t.ForwardStack, cur)
+		}
+		a.loadRecentInternal(t, subTab)
+		a.updateWindowTitle()
+		return
+	}
 	if a.shouldInterceptICloudPath(t.HostID, prev) {
 		a.openICloudEnableModal(t, prev, "", false)
 		return
 	}
 	t.BackStack = t.BackStack[:len(t.BackStack)-1]
-	if t.Dir != "" {
-		t.ForwardStack = append(t.ForwardStack, t.Dir)
+	if cur := tabCurrentHistoryEntry(t); cur != "" {
+		t.ForwardStack = append(t.ForwardStack, cur)
 	}
 	a.loadDirInternal(t, t.HostID, prev, "")
 }
@@ -2077,19 +2134,28 @@ func (a *App) goForward(t *Tab) {
 	}
 	a.markWindowInteracted()
 	next := t.ForwardStack[len(t.ForwardStack)-1]
+	if subTab, ok := decodeRecentHistory(next); ok {
+		t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.BackStack = append(t.BackStack, cur)
+		}
+		a.loadRecentInternal(t, subTab)
+		a.updateWindowTitle()
+		return
+	}
 	if a.shouldInterceptICloudPath(t.HostID, next) {
 		a.openICloudEnableModal(t, next, "", false)
 		return
 	}
 	t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
-	if t.Dir != "" {
-		t.BackStack = append(t.BackStack, t.Dir)
+	if cur := tabCurrentHistoryEntry(t); cur != "" {
+		t.BackStack = append(t.BackStack, cur)
 	}
 	a.loadDirInternal(t, t.HostID, next, "")
 }
 
 func (a *App) startPathEdit(t *Tab) {
-	if t == nil {
+	if t == nil || t.recentView() {
 		return
 	}
 	a.markWindowInteracted()
@@ -2542,6 +2608,7 @@ func (a *App) openLocalEntryWithOS(ent provider.Entry) {
 	if ent.HostID != provider.LocalHostID {
 		return
 	}
+	a.recordExplicitFileOpen(ent)
 	if a.isLocalLinuxDesktopApp(ent) {
 		a.launchDesktopEntry(ent.Path)
 		return
@@ -2591,6 +2658,9 @@ func (a *App) activateQuickHit(hit search.Hit) {
 		if !ent.IsDir || isApp {
 			targetDir = dirPathForHost(hit.HostID, hit.Path)
 			selectPath = hit.Path
+		}
+		if !ent.IsDir && !isApp {
+			a.recordExplicitFileOpen(ent)
 		}
 		a.navigateTo(a.curTab(), hit.HostID, targetDir, selectPath)
 		a.eng.Search.RecordVisitAsync(hit.HostID, hit.Path)
@@ -3107,6 +3177,9 @@ func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 		var err error
 		if cb.IsCut {
 			err = a.eng.FileOps.Rename(ctx, t.HostID, src, dstPath)
+			if err == nil && t.HostID == provider.LocalHostID && a.eng.Store != nil {
+				_ = a.eng.Store.RenameRecentOpen(ctx, string(t.HostID), src, dstPath)
+			}
 		} else {
 			err = a.eng.FileOps.Copy(ctx, t.HostID, src, dstPath)
 		}
@@ -3197,6 +3270,11 @@ func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) {
 		return
 	}
 	t.clearSelection()
+	if ents[0].HostID == provider.LocalHostID && a.eng.Store != nil {
+		for _, p := range paths {
+			_ = a.eng.Store.DeleteRecentOpen(context.Background(), string(ents[0].HostID), p)
+		}
+	}
 	a.syncPreviewTabsOnTrash(ents[0].HostID, paths)
 	if n == 1 {
 		a.statusNote = a.tf("note.trashed_one", ents[0].Name)
@@ -3625,7 +3703,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			t.clearSelection()
 			t.SelectedIdx++
 			t.AnchorIdx = t.SelectedIdx
-			t.ListState.ScrollIntoView(t.SelectedIdx)
+			t.ListState.ScrollIntoView(a.recentListRowForEntry(t, t.SelectedIdx))
 			t.GridState.ScrollIntoView(t.SelectedIdx)
 			a.maybeAutoExpandPreviewForSelection(t)
 			a.syncPreview()
@@ -3642,7 +3720,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 				t.SelectedIdx--
 			}
 			t.AnchorIdx = t.SelectedIdx
-			t.ListState.ScrollIntoView(t.SelectedIdx)
+			t.ListState.ScrollIntoView(a.recentListRowForEntry(t, t.SelectedIdx))
 			t.GridState.ScrollIntoView(t.SelectedIdx)
 			a.maybeAutoExpandPreviewForSelection(t)
 			a.syncPreview()

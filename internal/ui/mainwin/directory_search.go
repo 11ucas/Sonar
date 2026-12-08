@@ -80,7 +80,11 @@ func (a *App) viewDirectoryFilter(c *ui.Context, t *Tab) {
 		ui.Icon(c, theme.IconSearch).Size(14, 14).TextColor(p.TextMuted)
 		previous := t.FilterText
 		if t.CategoryID != "" {
-			a.styledTextInput(c, &t.FilterText).Placeholder(a.t("pane.filter_placeholder"))
+			placeholder := a.t("pane.filter_placeholder")
+			if t.recentView() {
+				placeholder = a.t("recent.filter_placeholder")
+			}
+			a.styledTextInput(c, &t.FilterText).Placeholder(placeholder)
 			if t.FilterText != previous {
 				a.markWindowInteracted()
 				a.scheduleCategoryFilter(t)

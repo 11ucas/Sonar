@@ -304,6 +304,7 @@ func (p *Provider) Stat(ctx context.Context, path string) (provider.Entry, error
 		Size:            info.Size(),
 		Mode:            uint32(info.Mode().Perm()),
 		ModTime:         info.ModTime(),
+		AddedTime:       directoryAddedTime(clean),
 		MimeType:        mimeType,
 		Symlink:         symlink,
 		IsHidden:        strings.HasPrefix(name, "."),

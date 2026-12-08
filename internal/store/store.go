@@ -101,7 +101,7 @@ const (
 	NativeTagSortModified
 )
 
-const currentSchemaVersion = 6
+const currentSchemaVersion = 7
 
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
 func Open(dbPath string) (*Store, error) {
@@ -302,6 +302,13 @@ func (s *Store) migrate(fileBacked bool) error {
 			UNIQUE(task_id, rel_path)
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_transfer_items_task ON transfer_items(task_id, status);`,
+		`CREATE TABLE IF NOT EXISTS recent_opens (
+			host_id   TEXT NOT NULL,
+			path      TEXT NOT NULL,
+			opened_at INTEGER NOT NULL,
+			PRIMARY KEY (host_id, path)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_recent_opens_time ON recent_opens(host_id, opened_at DESC);`,
 	}
 
 	for _, stmt := range stmts {
@@ -646,6 +653,7 @@ func (s *Store) DeletePath(ctx context.Context, hostID, path string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM files WHERE `+where, hostID, clean, slashPrefix, slashPrefix, backslashPrefix, backslashPrefix)
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM content_fts WHERE `+where, hostID, clean, slashPrefix, slashPrefix, backslashPrefix, backslashPrefix)
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM frecency WHERE `+where, hostID, clean, slashPrefix, slashPrefix, backslashPrefix, backslashPrefix)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM recent_opens WHERE `+where, hostID, clean, slashPrefix, slashPrefix, backslashPrefix, backslashPrefix)
 	return err
 }
 

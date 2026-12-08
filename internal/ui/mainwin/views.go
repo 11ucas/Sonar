@@ -60,6 +60,8 @@ func (a *App) viewSidebar(c *ui.Context) {
 					}, a.contextMenuOptions())
 				}
 
+				a.viewSidebarRecentRow(c, t)
+
 				favorites, favoritesLoading := a.favoritesForHost(t.HostID)
 				for idx, fav := range favorites {
 					favIdx := idx
@@ -601,6 +603,10 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 				}
 			} else {
 				ui.Row(c.Key("directory:breadcrumbs")).Grow(1).MinWidth(0).Height(26).AlignItems(ui.Center).ClipX().Children(func() {
+					if t.recentView() {
+						ui.Text(c, a.t("sidebar.recent")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+						return
+					}
 					if t.CategoryID != "" {
 						crumbLabel := a.t("sidebar.tags")
 						ui.Text(c, crumbLabel).FontSize(12).TextColor(p.TextMuted).SingleLine()
@@ -618,7 +624,12 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 				})
 			}
 
-			if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
+			if t.recentView() {
+				if a.directoryIconButton(c, "recent:refresh", theme.IconRefresh, a.t("recent.refresh")).Clicked() {
+					a.focusPaneForTab(t)
+					a.loadRecentItems(t, false)
+				}
+			} else if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
 				a.viewS3DirectoryActions(c, t, s3)
 			} else if t.CategoryID == "" && a.isAndroidShare(t.HostID) {
 				if a.directoryIconButton(c, "android-refresh", theme.IconRefresh, a.t("s3.refresh")).Clicked() {
@@ -659,6 +670,9 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 		if t.CategoryID != "" || t.SearchOpen {
 			a.viewDirectoryFilter(c, t)
 		}
+		if t.recentView() {
+			a.viewRecentSubTabs(c, t)
+		}
 
 		ui.Column(c.Key("directory:results")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			switch {
@@ -691,7 +705,13 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 				return
 			}
 			label := "pane.empty"
-			if t.directorySearching() {
+			if t.recentView() {
+				if strings.TrimSpace(t.FilterText) != "" {
+					label = "recent.no_matches"
+				} else {
+					label = "recent.empty"
+				}
+			} else if t.directorySearching() {
 				label = "pane.no_directory_matches"
 			}
 			ui.Text(c, a.t(label)).FontSize(13).TextColor(p.TextMuted)
@@ -708,8 +728,17 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 
 	if mode == ViewGrid {
 		ui.Column(c.Key("folder:grid-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
+			if t.recentView() {
+				a.viewRecentGridResults(c, t, dragState)
+				return
+			}
 			a.viewGridEntries(c, t, dragState)
 		})
+		return
+	}
+
+	if t.recentView() {
+		a.viewRecentListResults(c, t, dragState)
 		return
 	}
 

@@ -23,6 +23,7 @@ import (
 	"github.com/11ucas/sonar/internal/provider/remote"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
+	"github.com/11ucas/sonar/internal/recent"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/11ucas/sonar/internal/transfer"
@@ -37,6 +38,7 @@ type Engine struct {
 	Registry *provider.Registry
 	Indexer  *index.Indexer
 	Search   *search.Engine
+	Recent   *recent.Service
 	FileOps   *fileops.Manager
 	Preview   *preview.Manager
 	Transfers *transfer.Manager
@@ -161,6 +163,12 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	notifySync := e.fireIndexSyncCallbacks
 
 	e.Indexer = index.New(st, cfg.IndexRoots, cfg.IgnoreNames, notifySync)
+	e.Recent = recent.New(recent.Options{
+		Store:       st,
+		Local:       localProvider,
+		IgnoreNames: cfg.IgnoreNames,
+		RootsFn:     e.RecentRoots,
+	})
 	if localProvider.Capabilities().NativeTags {
 		tagProvider := provider.NativeTagProvider(localProvider)
 		e.Indexer.SetNativeTagReader(func(path string) ([]provider.NativeTag, error) {
@@ -563,6 +571,25 @@ func (e *Engine) Close() error {
 		return e.Store.Close()
 	}
 	return nil
+}
+
+// RecentRoots returns the normalized local root directories searched by the
+// Recent files view ($HOME / configured IndexRoots plus enabled macOS iCloud roots).
+func (e *Engine) RecentRoots() []string {
+	var roots []string
+	if e != nil && e.Config != nil && len(e.Config.IndexRoots) > 0 {
+		roots = append(roots, e.Config.IndexRoots...)
+	} else if home, err := os.UserHomeDir(); err == nil && home != "" {
+		roots = append(roots, home)
+	}
+	if runtime.GOOS == "darwin" && e != nil && e.Config != nil && e.Config.ICloudEnabled {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			if md := icloud.MobileDocsDir(home); md != "" {
+				roots = append(roots, icloud.IndexRoots(md)...)
+			}
+		}
+	}
+	return recent.NormalizeRoots(roots)
 }
 
 // DefaultStartDir returns the best initial directory ($HOME if available).
