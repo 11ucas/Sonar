@@ -106,6 +106,201 @@ type errText string
 
 func (e errText) Error() string { return string(e) }
 
+func setupPreviewDirPermissionTest(t *testing.T, app *App, root, blocked string) (*Tab, *PreviewTab) {
+	t.Helper()
+	ent := provider.Entry{
+		HostID:  provider.LocalHostID,
+		Path:    blocked,
+		Name:    filepath.Base(blocked),
+		IsDir:   true,
+		ModTime: time.Now(),
+	}
+	tab := app.curTab()
+	tab.HostID = provider.LocalHostID
+	tab.Dir = root
+	tab.CategoryID = ""
+	tab.Entries = []provider.Entry{ent}
+	tab.Filtered = []provider.Entry{ent}
+	tab.SelectedIdx = 0
+	tab.ShowPreview = true
+	tab.ViewMode = ViewList
+	app.ensureTabPreviewTree(tab)
+	app.syncPreviewForTab(tab)
+	pane := app.activePreviewPaneFor(tab)
+	if pane == nil || pane.activeTab() == nil {
+		t.Fatal("failed to open directory preview")
+	}
+	return tab, pane.activeTab()
+}
+
+func TestPreviewDirPermissionShowsTagAndGrantButton(t *testing.T) {
+	app, _, root := newDirPermissionTestApp(t, i18n.LangEN)
+	blocked := filepath.Join(root, "Documents")
+	denied := true
+	app.previewDirCountFn = func(_ context.Context, _ provider.FileProvider, _ provider.HostID, dirPath string) (int, bool, error) {
+		if denied && samePathForHost(provider.LocalHostID, dirPath, blocked) {
+			return 0, false, fs.ErrPermission
+		}
+		return 0, false, nil
+	}
+	app.macPermissionStatus = macOSPermissionDenied
+	app.macPermissionChecked = true
+	guideStarted := make(chan struct{})
+	releaseGuide := make(chan struct{})
+	app.macPermission = &macOSPermissionProvider{
+		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
+		Guide: func(context.Context) (macOSPermissionStatus, error) {
+			close(guideStarted)
+			<-releaseGuide
+			return macOSPermissionGranted, nil
+		},
+	}
+
+	tab, pt := setupPreviewDirPermissionTest(t, app, root, blocked)
+	if pt.DirAccess == nil || tab.childDirAccess(provider.LocalHostID, blocked) == nil {
+		t.Fatal("preview permission failure did not mark the subdirectory")
+	}
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	for _, want := range []string{"Access Required", "Grant Access to Sonar", "Unable to inspect directory"} {
+		if !tt.HasText(want) {
+			t.Fatalf("preview permission state does not contain %q", want)
+		}
+	}
+	if tt.HasText("operation not permitted") || tt.HasText("permission denied") {
+		t.Fatal("preview permission state leaked the raw error")
+	}
+
+	if err := tt.Click("Grant Access to Sonar"); err != nil {
+		t.Fatalf("preview grant button is not clickable: %v", err)
+	}
+	select {
+	case <-guideStarted:
+	case <-time.After(time.Second):
+		t.Fatal("preview grant button did not start the permission guide")
+	}
+	tt.Frame()
+	if !tt.HasText("Waiting for Permission…") {
+		t.Fatal("preview grant button did not enter its waiting state")
+	}
+
+	denied = false
+	close(releaseGuide)
+	waitForDirPermission(t, func() bool {
+		return pt.DirAccess == nil && tab.childDirAccess(provider.LocalHostID, blocked) == nil
+	})
+	tt.Frame()
+	if tt.HasText("Access Required") || tt.HasText("Grant Access to Sonar") {
+		t.Fatal("preview permission state did not clear after access was granted")
+	}
+}
+
+func TestPreviewDirPermissionDeniedOffersRetry(t *testing.T) {
+	app, _, root := newDirPermissionTestApp(t, i18n.LangEN)
+	blocked := filepath.Join(root, "restricted")
+	denied := true
+	app.previewDirCountFn = func(_ context.Context, _ provider.FileProvider, _ provider.HostID, dirPath string) (int, bool, error) {
+		if denied && samePathForHost(provider.LocalHostID, dirPath, blocked) {
+			return 0, false, fs.ErrPermission
+		}
+		return 0, false, nil
+	}
+	app.macPermissionStatus = macOSPermissionGranted
+	app.macPermission = &macOSPermissionProvider{
+		Check: func() (macOSPermissionStatus, error) { return macOSPermissionGranted, nil },
+	}
+
+	tab, pt := setupPreviewDirPermissionTest(t, app, root, blocked)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tt.HasText("Access Required") || !tt.HasText("Retry") {
+		t.Fatal("denied preview state is missing its tag or retry action")
+	}
+	if tt.HasText("Grant Access to Sonar") {
+		t.Fatal("denied preview state must not offer system authorization")
+	}
+
+	denied = false
+	if err := tt.Click("Retry"); err != nil {
+		t.Fatal(err)
+	}
+	waitForDirPermission(t, func() bool {
+		return pt.DirAccess == nil && tab.childDirAccess(provider.LocalHostID, blocked) == nil
+	})
+	tt.Frame()
+	if tt.HasText("Access Required") {
+		t.Fatal("denied preview state did not clear after retry succeeded")
+	}
+}
+
+func TestPreviewDirPermissionTagVisibleInTreeView(t *testing.T) {
+	app, _, root := newDirPermissionTestApp(t, i18n.LangEN)
+	blocked := filepath.Join(root, "Documents")
+	app.previewDirCountFn = func(_ context.Context, _ provider.FileProvider, _ provider.HostID, dirPath string) (int, bool, error) {
+		if samePathForHost(provider.LocalHostID, dirPath, blocked) {
+			return 0, false, fs.ErrPermission
+		}
+		return 0, false, nil
+	}
+	app.macPermissionStatus = macOSPermissionDenied
+	app.macPermission = &macOSPermissionProvider{
+		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
+	}
+
+	tab, _ := setupPreviewDirPermissionTest(t, app, root, blocked)
+	app.SetViewModeForTab(tab, ViewTree)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tt.HasText("Access Required") {
+		t.Fatal("tree view is missing the directory permission tag")
+	}
+}
+
+func TestPreviewDirPermissionFocusRetry(t *testing.T) {
+	app, _, root := newDirPermissionTestApp(t, i18n.LangEN)
+	blocked := filepath.Join(root, "Documents")
+	denied := true
+	app.previewDirCountFn = func(_ context.Context, _ provider.FileProvider, _ provider.HostID, dirPath string) (int, bool, error) {
+		if denied && samePathForHost(provider.LocalHostID, dirPath, blocked) {
+			return 0, false, fs.ErrPermission
+		}
+		return 0, false, nil
+	}
+	app.macPermissionStatus = macOSPermissionDenied
+	app.macPermission = &macOSPermissionProvider{
+		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
+	}
+
+	tab, pt := setupPreviewDirPermissionTest(t, app, root, blocked)
+	app.retryVisibleDirPermissionTabs()
+	if pt.DirAccess == nil || tab.childDirAccess(provider.LocalHostID, blocked) == nil {
+		t.Fatal("focus retry unexpectedly cleared a still-blocked preview")
+	}
+
+	denied = false
+	app.retryVisibleDirPermissionTabs()
+	if pt.DirAccess != nil || tab.childDirAccess(provider.LocalHostID, blocked) != nil {
+		t.Fatal("focus retry did not clear preview access after it became available")
+	}
+}
+
+func TestPreviewDirPermissionIgnoresOrdinaryErrors(t *testing.T) {
+	app, _, root := newDirPermissionTestApp(t, i18n.LangEN)
+	blocked := filepath.Join(root, "broken")
+	app.previewDirCountFn = func(_ context.Context, _ provider.FileProvider, _ provider.HostID, _ string) (int, bool, error) {
+		return 0, false, errText("connection refused")
+	}
+	tab, pt := setupPreviewDirPermissionTest(t, app, root, blocked)
+	if pt.DirAccess != nil || tab.childDirAccess(provider.LocalHostID, blocked) != nil {
+		t.Fatal("ordinary preview errors must not be marked as permission issues")
+	}
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if tt.HasText("Access Required") {
+		t.Fatal("ordinary preview errors must not show the permission tag")
+	}
+}
+
 func TestDirPermissionFallbackGrantFlow(t *testing.T) {
 	if unsupported := theme.FolderLockLogo.Unsupported(); len(unsupported) > 0 {
 		t.Fatalf("FolderLockLogo uses unsupported SVG features: %v", unsupported)
@@ -468,5 +663,27 @@ func TestICloudPermissionErrorKeepsICloudFlow(t *testing.T) {
 	}
 	if !fx.app.icloudEnableOpen || fx.app.icloudEnableState != "denied" {
 		t.Fatal("iCloud permission errors must keep the existing iCloud enable flow")
+	}
+}
+
+func TestICloudPreviewPermissionErrorKeepsICloudFlow(t *testing.T) {
+	fx := newICloudTestFixtureWithEnabled(t, true, i18n.LangEN, false)
+	tab := fx.app.curTab()
+	ent := provider.Entry{
+		HostID: provider.LocalHostID,
+		Path:   fx.driveRoot,
+		Name:   filepath.Base(fx.driveRoot),
+		IsDir:  true,
+	}
+	pt := &PreviewTab{
+		HostID: provider.LocalHostID,
+		Path:   fx.driveRoot,
+	}
+	fx.app.applyPreviewDirCountResult(tab, pt, ent, nil, fs.ErrPermission)
+	if pt.DirAccess != nil || tab.childDirAccess(provider.LocalHostID, fx.driveRoot) != nil {
+		t.Fatal("iCloud preview permission errors must not use the generic directory tag")
+	}
+	if !fx.app.icloudEnableOpen || fx.app.icloudEnableState != "denied" {
+		t.Fatal("iCloud preview permission errors must keep the existing iCloud enable flow")
 	}
 }

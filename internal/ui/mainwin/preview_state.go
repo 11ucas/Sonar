@@ -59,6 +59,7 @@ type PreviewTab struct {
 	ShowInspector         bool
 	ImageZoomWebView      bool
 	DirSummary            string
+	DirAccess             *dirAccessIssue
 	NativeTextBody        string
 	ToolbarSearchOpen     bool
 	ToolbarSearchID       string
@@ -420,6 +421,13 @@ func (a *App) newPreviewTab(pinned bool) *PreviewTab {
 
 const maxDirCountProbe = 10001
 
+func (a *App) countPreviewDirEntries(ctx context.Context, p provider.FileProvider, hostID provider.HostID, dirPath string) (count int, truncated bool, err error) {
+	if a.previewDirCountFn != nil {
+		return a.previewDirCountFn(ctx, p, hostID, dirPath)
+	}
+	return countDirEntriesFast(ctx, p, hostID, dirPath)
+}
+
 // countDirEntriesFast counts entries inside dirPath without statting every child on local disks.
 func countDirEntriesFast(ctx context.Context, p provider.FileProvider, hostID provider.HostID, dirPath string) (count int, truncated bool, err error) {
 	if hostID == provider.LocalHostID {
@@ -453,7 +461,7 @@ func (a *App) formatDirSummary(count int, truncated bool) string {
 }
 
 // loadPreviewTabEntry resolves preview plan, metadata, inspector info, and fallback/WebView content for pt.
-func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
+func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entry) {
 	if pt == nil {
 		return
 	}
@@ -474,7 +482,9 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 	pt.ShowInspector = false
 	pt.ImageZoomWebView = false
 	pt.DirSummary = ""
+	previousDirAccess := pt.DirAccess
 	pt.NativeTextBody = ""
+	pt.DirAccess = nil
 
 	if ent.Path == "" {
 		pt.Plan = preview.Plan{Kind: preview.KindNative}
@@ -501,11 +511,13 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 		if a.win == nil {
 			pt.InspectInfo = a.buildFileInspectInfo(ent)
 			if p, ok := a.eng.Registry.Get(ent.HostID); ok {
-				if cnt, trunc, err := countDirEntriesFast(context.Background(), p, ent.HostID, ent.Path); err == nil {
+				cnt, trunc, err := a.countPreviewDirEntries(context.Background(), p, ent.HostID, ent.Path)
+				if err == nil {
 					pt.DirSummary = a.formatDirSummary(cnt, trunc)
 				} else {
 					pt.DirSummary = a.t("preview.dir_inspect_err")
 				}
+				a.applyPreviewDirCountResult(dirTab, pt, ent, previousDirAccess, err)
 			}
 			return
 		}
@@ -533,7 +545,7 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 		go func() {
 			info := a.buildFileInspectInfo(ent)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			cnt, trunc, countErr := countDirEntriesFast(ctx, p, ent.HostID, ent.Path)
+			cnt, trunc, countErr := a.countPreviewDirEntries(ctx, p, ent.HostID, ent.Path)
 			cancel()
 			if a.win == nil {
 				return
@@ -551,6 +563,7 @@ func (a *App) loadPreviewTabEntry(pt *PreviewTab, ent provider.Entry) {
 				} else {
 					pt.DirSummary = a.t("preview.dir_inspect_err")
 				}
+				a.applyPreviewDirCountResult(dirTab, pt, ent, previousDirAccess, countErr)
 			})
 		}()
 		return
@@ -887,7 +900,7 @@ func (a *App) refreshAllPreviewLanguages() {
 		}
 		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
 			if pt.Plan.Entry.IsDir && pt.Path != "" {
-				a.loadPreviewTabEntry(pt, pt.Plan.Entry)
+				a.loadPreviewTabEntry(dirTab, pt, pt.Plan.Entry)
 				return
 			}
 			if pt.Plan.URL != "" {
@@ -948,14 +961,14 @@ func (a *App) syncPreviewForTab(dirTab *Tab) {
 
 	// Reuse existing ephemeral preview tab in the active pane (no tab accumulation, no WebView churn).
 	if idx, eph := pane.findEphemeralTab(); eph != nil {
-		a.loadPreviewTabEntry(eph, ent)
+		a.loadPreviewTabEntry(dirTab, eph, ent)
 		pane.ActiveIdx = idx
 		return
 	}
 
 	// Otherwise append a fresh ephemeral tab.
 	pt := a.newPreviewTab(false)
-	a.loadPreviewTabEntry(pt, ent)
+	a.loadPreviewTabEntry(dirTab, pt, ent)
 	pane.Tabs = append(pane.Tabs, pt)
 	pane.ActiveIdx = len(pane.Tabs) - 1
 }
@@ -1019,7 +1032,7 @@ func (a *App) openEntriesInPreviewPane(t *Tab, paneID uint64, entries []provider
 			continue
 		}
 		pt := a.newPreviewTab(pinned)
-		a.loadPreviewTabEntry(pt, ent)
+		a.loadPreviewTabEntry(t, pt, ent)
 		if pos >= 0 && pos <= len(pane.Tabs) {
 			pane.Tabs = append(pane.Tabs, nil)
 			copy(pane.Tabs[pos+1:], pane.Tabs[pos:])
@@ -1115,7 +1128,7 @@ func (a *App) splitPaneWithEntries(t *Tab, targetPaneID uint64, zone PreviewDrop
 			continue
 		}
 		pt := a.newPreviewTab(true)
-		a.loadPreviewTabEntry(pt, ent)
+		a.loadPreviewTabEntry(t, pt, ent)
 		newPane.Tabs = append(newPane.Tabs, pt)
 		newPane.ActiveIdx = len(newPane.Tabs) - 1
 	}
@@ -1500,7 +1513,7 @@ func (a *App) syncPreviewTabsOnRename(hostID provider.HostID, oldPath, newPath s
 		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
 			if pt.HostID == hostID && filepath.Clean(pt.Path) == cleanOld {
 				if hasNew {
-					a.loadPreviewTabEntry(pt, ent)
+					a.loadPreviewTabEntry(dirTab, pt, ent)
 				} else {
 					pt.Path = filepath.Clean(newPath)
 					pt.Plan.Entry.Path = pt.Path

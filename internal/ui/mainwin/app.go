@@ -150,6 +150,9 @@ type Tab struct {
 	ErrMsg               string
 
 	DirAccess *dirAccessIssue
+	// ChildDirAccess tracks subdirectories whose contents could not be read,
+	// keyed by their cleaned path within the current directory.
+	ChildDirAccess map[string]*dirAccessIssue
 
 	// Per-directory-tab Preview Tabs & Recursive Split Tree
 	PreviewRoot          *PreviewSplitNode
@@ -421,6 +424,7 @@ type App struct {
 	scheduleSkeletonFn  func(time.Duration, func()) func()
 	openPathFn          func(path string) error
 	launchAppFn         func(path string) error
+	previewDirCountFn   func(context.Context, provider.FileProvider, provider.HostID, string) (int, bool, error)
 
 	// Startup optimization, skeleton loading state & instrumentation
 	deferredInit      bool
@@ -1628,6 +1632,7 @@ func (t *Tab) clearBrowsingResults() {
 	t.Entries = nil
 	t.Filtered = nil
 	t.TreeRows = nil
+	t.ChildDirAccess = nil
 	t.deselectAll()
 }
 

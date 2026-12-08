@@ -991,7 +991,7 @@ func (a *App) refreshPreviewForICloudPath(oldPath, newPath string) {
 				return
 			}
 			if hasUpdated {
-				a.loadPreviewTabEntry(pt, updated)
+				a.loadPreviewTabEntry(dirTab, pt, updated)
 			} else {
 				pt.destroyWebView()
 			}

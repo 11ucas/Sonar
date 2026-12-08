@@ -652,6 +652,7 @@ var enMessages = map[string]string{
 	"dir_perm.denied_title": "Permission Denied",
 	"dir_perm.denied_desc":  "Cannot open %s because your account does not have permission to read this folder.",
 	"dir_perm.retry_btn":    "Retry",
+	"dir_perm.tag_required": "Access Required",
 	"dir_perm.close":        "Close",
 
 	// iCloud Drive (macOS)
@@ -1468,6 +1469,7 @@ var zhMessages = map[string]string{
 	"dir_perm.denied_title": "没有访问权限",
 	"dir_perm.denied_desc":  "无法访问 %s，当前账号没有读取此目录的权限。",
 	"dir_perm.retry_btn":    "重试",
+	"dir_perm.tag_required": "需授权",
 	"dir_perm.close":        "关闭",
 
 	// iCloud Drive (macOS)

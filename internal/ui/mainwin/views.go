@@ -830,13 +830,19 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 				nameCol := a.entryNameColor(ent)
 				if t.CategoryID != "" {
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-						ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle()
+						ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+							a.viewEntryDirPermissionTag(c, t, ent)
+						})
 						if parentDisp := a.compactParentPath(ent.HostID, ent.Path); parentDisp != "" {
 							ui.Text(c, parentDisp).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
 						}
 					})
 				} else {
-					ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
+					ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+						a.viewEntryDirPermissionTag(c, t, ent)
+					})
 				}
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 
@@ -986,7 +992,10 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 
 				a.viewEntryRowIcon(c, ent)
 
-				ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(a.entryNameColor(ent)).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
+				ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(a.entryNameColor(ent)).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+					a.viewEntryDirPermissionTag(c, t, ent)
+				})
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 			})
 
@@ -1118,7 +1127,10 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState
 				nameCol = p.BgCanvas
 			}
 			lblWrap.Children(func() {
-				ui.Text(c, a.entryDisplayName(ent)).FontSize(12).FontWeight(500).TextColor(nameCol).SingleLine().TruncateMiddle().TextAlign(ui.Center)
+				ui.Row(c).MaxWidthPercent(100).Gap(4).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, a.entryDisplayName(ent)).FontSize(12).FontWeight(500).TextColor(nameCol).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+					a.viewEntryDirPermissionTag(c, t, ent)
+				})
 			})
 
 			if multiActive {
