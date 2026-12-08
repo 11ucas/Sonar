@@ -651,3 +651,139 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 		t.Fatalf("expected navigating into dirB with only ephemeral preview tab to collapse preview")
 	}
 }
+
+func TestTopBarNonTabAreaWindowDrag(t *testing.T) {
+	app, dirA, _, _ := newDirSplitTestApp(t, i18n.LangEN)
+	tmp := filepath.Dir(dirA)
+	tabDir1 := filepath.Join(tmp, "drag_tab_one")
+	tabDir2 := filepath.Join(tmp, "drag_tab_two")
+	_ = os.MkdirAll(tabDir1, 0o755)
+	_ = os.MkdirAll(tabDir2, 0o755)
+	app.navigateTo(app.curTab(), provider.LocalHostID, tabDir1, "")
+	app.openNewTabInPane(app.activeDirPaneID)
+	app.navigateTo(app.curTab(), provider.LocalHostID, tabDir2, "")
+
+	var bgClicks int
+	tt := ui.NewTester(func(c *ui.Context) {
+		bg := ui.Box(c.Key("test-drag-backdrop")).Fill()
+		if bg.Clicked() {
+			bgClicks++
+		}
+		bg.Children(func() {
+			app.View(c)
+		})
+	}, 1320, 820)
+	tt.Frame()
+
+	newTabRect, ok := tt.Find(app.t("toolbar.new_tab"))
+	if !ok {
+		t.Fatal("expected New Tab button in top bar")
+	}
+	vimRect, ok := tt.Find(app.t("toolbar.vim"))
+	if !ok {
+		t.Fatal("expected Vim button in top bar")
+	}
+	tab1Rect, ok := tt.Find("drag_tab_one")
+	if !ok {
+		t.Fatal("expected drag_tab_one tab in top bar")
+	}
+	tab2Rect, ok := tt.Find("drag_tab_two")
+	if !ok {
+		t.Fatal("expected drag_tab_two tab in top bar")
+	}
+
+	// In mygo/ui, a pure DragWindow handle intercepts button 0 (so it does not fall
+	// through to the clickable backdrop) and calls startDrag() without setting rt.pressed.
+	// When rt.pressed is nil, moving the held pointer onto a CursorPointer control still
+	// updates hover/cursor to CursorPointer; any flagClickable/flagDraggable element sets
+	// rt.pressed != nil and freezes hover/cursor instead.
+	pointerProbeX := newTabRect.X + newTabRect.W/2
+	pointerProbeY := newTabRect.Y + newTabRect.H/2
+	defaultProbeX := (newTabRect.X + newTabRect.W + vimRect.X) / 2
+	defaultProbeY := float32(21)
+	isWindowDragRegion := func(x, y float32) bool {
+		bgClicks = 0
+		tt.Move(x, y)
+		tt.ClickAt(x, y)
+		tt.Frame()
+		if bgClicks > 0 {
+			return false
+		}
+		tt.Move(x, y)
+		initialCur := tt.Cursor()
+		probeX, probeY := pointerProbeX, pointerProbeY
+		if initialCur == ui.CursorPointer {
+			probeX, probeY = defaultProbeX, defaultProbeY
+		}
+		tt.Press(x, y)
+		tt.Move(probeX, probeY)
+		cur := tt.Cursor()
+		tt.Release(x, y)
+		tt.Frame()
+		return cur != initialCur
+	}
+
+	// 1. Wide empty spacer area between '+' and right-side toolbar controls must drag window.
+	spacerX := (newTabRect.X + newTabRect.W + vimRect.X) / 2
+	if !isWindowDragRegion(spacerX, 21) {
+		t.Fatalf("expected top bar spacer at (%.1f, 21) to be a pure DragWindow region", spacerX)
+	}
+
+	// 2. Vertical non-tab margin above tab pills inside top bar must also drag window.
+	if !isWindowDragRegion(tab1Rect.X+tab1Rect.W/2, 3) {
+		t.Fatalf("expected top bar area above tab pill at (%.1f, 3) to be a pure DragWindow region", tab1Rect.X+tab1Rect.W/2)
+	}
+
+	// 3. Sidebar top chrome empty area must drag window.
+	if !isWindowDragRegion(120, 21) {
+		t.Fatalf("expected sidebar top bar empty area at (120, 21) to be a pure DragWindow region")
+	}
+
+	// 4. Interactive tab pill itself must NOT be a window drag region (it handles click + tab drag).
+	if isWindowDragRegion(tab1Rect.X+tab1Rect.W/2, tab1Rect.Y+tab1Rect.H/2) {
+		t.Fatalf("expected tab pill itself not to be a window drag region")
+	}
+
+	// 5. Tab drag-and-drop reorder still works when dragging a tab pill.
+	pane := app.activeDirPane()
+	if len(pane.Tabs) != 2 {
+		t.Fatalf("expected 2 tabs, got %d", len(pane.Tabs))
+	}
+	firstID, secondID := pane.Tabs[0].ID, pane.Tabs[1].ID
+	tt.Press(tab1Rect.X+tab1Rect.W/2, tab1Rect.Y+tab1Rect.H/2)
+	tt.Move(tab2Rect.X+tab2Rect.W*0.85, tab2Rect.Y+tab2Rect.H/2)
+	tt.Frame()
+	tt.Release(tab2Rect.X+tab2Rect.W*0.85, tab2Rect.Y+tab2Rect.H/2)
+	tt.Frame()
+	if pane.Tabs[0].ID != secondID || pane.Tabs[1].ID != firstID {
+		t.Fatalf("expected dragging tab 0 past tab 1 to still reorder tabs, got [%d, %d]", pane.Tabs[0].ID, pane.Tabs[1].ID)
+	}
+
+	// 6. In a Top / Bottom horizontal split, only the top pane's top bar drags the window;
+	// clicking the bottom pane's tab bar spacer focuses the bottom pane instead.
+	topPaneID := app.activeDirPaneID
+	app.splitDirTab(topPaneID, pane.activeTab().ID, SplitVertical)
+	tt.Frame()
+	bottomPaneID := app.activeDirPaneID
+	if bottomPaneID == topPaneID {
+		t.Fatalf("expected splitDirPane to focus new bottom pane")
+	}
+	app.setActiveDirPane(topPaneID)
+	tt.Frame()
+
+	if !isWindowDragRegion(spacerX, 21) {
+		t.Fatalf("expected top split pane top bar spacer to remain a pure DragWindow region")
+	}
+	// Bottom pane starts around half height (~400px); its top bar spacer sits near y=420.
+	bottomBarY := float32(420)
+	if isWindowDragRegion(spacerX, bottomBarY) {
+		t.Fatalf("expected non-top-edge bottom split pane tab bar spacer not to drag window")
+	}
+	app.setActiveDirPane(topPaneID)
+	tt.Frame()
+	tt.ClickAt(spacerX, bottomBarY)
+	tt.Frame()
+	if app.activeDirPaneID != bottomPaneID {
+		t.Fatalf("expected clicking bottom pane tab bar spacer to focus bottom pane %d, got %d", bottomPaneID, app.activeDirPaneID)
+	}
+}
