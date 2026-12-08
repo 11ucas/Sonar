@@ -211,7 +211,7 @@ func (a *App) setDirTraits(t *Tab, entries []provider.Entry) {
 		return
 	}
 	t.IsGitRepo = !isS3Host(t.HostID) && hasGitMarker(entries)
-	t.ImagePrimary = isImagePrimary(entries, a.showHidden)
+	t.ImagePrimary = isImagePrimary(entries, a.tabShowHidden(t))
 }
 
 func (t *Tab) resetTreeState() {
@@ -343,6 +343,91 @@ func (a *App) SetImageAutoGrid(enabled bool) {
 	a.applyImageAutoGridToOpenTabs(enabled)
 	a.saveConfigAsync()
 	a.notifyPrefsChanged()
+}
+
+// ShowHiddenDefault reports whether newly opened directory tabs show hidden files by default.
+func (a *App) ShowHiddenDefault() bool {
+	if a.eng == nil || a.eng.Config == nil {
+		return false
+	}
+	return a.eng.Config.ShowHidden
+}
+
+func (a *App) tabShowHidden(t *Tab) bool {
+	if t == nil {
+		return a.ShowHiddenDefault()
+	}
+	return t.ShowHidden
+}
+
+// SetShowHiddenDefault updates the General setting for showing hidden files by default,
+// persists it, and updates open directory tabs that have not been manually overridden.
+func (a *App) SetShowHiddenDefault(enabled bool) {
+	if a.eng == nil || a.eng.Config == nil || a.eng.Config.ShowHidden == enabled {
+		return
+	}
+	a.eng.Config.ShowHidden = enabled
+	a.applyShowHiddenDefaultToOpenTabs(enabled)
+	a.saveConfigAsync()
+	a.notifyPrefsChanged()
+}
+
+func (a *App) applyShowHiddenDefaultToOpenTabs(enabled bool) {
+	for _, tab := range a.allTabs() {
+		if tab == nil || tab.CategoryID != "" || tab.ShowHiddenOverridden || tab.ShowHidden == enabled {
+			continue
+		}
+		tab.ShowHidden = enabled
+		a.refreshTabHiddenFilesState(tab)
+	}
+}
+
+func (a *App) toggleTabShowHidden(t *Tab) {
+	if t == nil || t.CategoryID != "" {
+		return
+	}
+	a.markWindowInteracted()
+	a.focusPaneForTab(t)
+	t.ShowHidden = !t.ShowHidden
+	t.ShowHiddenOverridden = true
+	a.refreshTabHiddenFilesState(t)
+}
+
+func (a *App) refreshTabHiddenFilesState(t *Tab) {
+	if t == nil || t.CategoryID != "" {
+		return
+	}
+	var prevPath string
+	if ent, ok := a.selectedEntry(t); ok {
+		prevPath = ent.Path
+	}
+
+	prevImagePrimary := t.ImagePrimary
+	t.ImagePrimary = isImagePrimary(t.Entries, t.ShowHidden)
+	if a.ImageAutoGrid() && !(a.GitAutoTree() && t.IsGitRepo) {
+		if !prevImagePrimary && t.ImagePrimary && t.ViewMode == a.preferredViewMode {
+			t.ViewMode = ViewGrid
+		} else if prevImagePrimary && !t.ImagePrimary && t.ViewMode == ViewGrid && a.preferredViewMode != ViewGrid {
+			t.ViewMode = a.preferredViewMode
+		}
+	}
+
+	a.applyFilterAndSort(t)
+	if a.effectiveViewMode(t) == ViewTree {
+		if t.ShowHidden {
+			a.resumeExpandedTreeLoads(t, t.Entries)
+		}
+		a.rebuildTreeRows(t)
+	}
+
+	if prevPath != "" {
+		if !a.selectPathInTab(t, prevPath) {
+			t.deselectAll()
+		}
+	}
+	a.pruneSelectionSet(t)
+	a.syncActiveDirWatches()
+	a.syncPreview()
 }
 
 // autoViewModeFor chooses the view for a directory tab. Git tree wins over image grid.
@@ -618,7 +703,7 @@ func (a *App) buildExpandedTreeRows(t *Tab, rootClean string) []TreeRow {
 	buildLevel = func(parentClean string, raw []provider.Entry, depth int) {
 		items := make([]provider.Entry, 0, len(raw))
 		for _, e := range raw {
-			if a.showHidden || !e.IsHidden {
+			if a.tabShowHidden(t) || !e.IsHidden {
 				items = append(items, e)
 			}
 		}
@@ -805,7 +890,7 @@ func (a *App) expandTreeDir(t *Tab, dirPath string) {
 
 func (a *App) resumeExpandedTreeLoads(t *Tab, children []provider.Entry) {
 	for _, entry := range children {
-		if !entry.IsDir || (entry.IsHidden && !a.showHidden) {
+		if !entry.IsDir || (entry.IsHidden && !a.tabShowHidden(t)) {
 			continue
 		}
 		dir := cleanPathForHost(t.HostID, entry.Path)

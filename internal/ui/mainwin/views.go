@@ -641,6 +641,10 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 				}
 			}
 			if t.CategoryID == "" {
+				showHidden := a.tabShowHidden(t)
+				if a.directoryToggleIconButton(c, "directory:hidden-files", theme.IconHiddenFiles, a.hiddenFilesTooltip(t), showHidden).Clicked() {
+					a.toggleTabShowHidden(t)
+				}
 				tip := a.tf("pane.find_directory_tip", a.ShortcutDisplay(shortcut.ActionFind))
 				if t.SearchOpen {
 					tip = a.t("pane.close_directory_search")
@@ -792,15 +796,16 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 				}
 				a.viewEntryRowIcon(c, ent)
 				dispName := a.entryDisplayName(ent)
+				nameCol := a.entryNameColor(ent)
 				if t.CategoryID != "" {
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-						ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
+						ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle()
 						if parentDisp := a.compactParentPath(ent.HostID, ent.Path); parentDisp != "" {
 							ui.Text(c, parentDisp).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
 						}
 					})
 				} else {
-					ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
+					ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
 				}
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 
@@ -950,7 +955,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 
 				a.viewEntryRowIcon(c, ent)
 
-				ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
+				ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(a.entryNameColor(ent)).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 			})
 
@@ -1052,20 +1057,30 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState
 			iconBox.Children(func() {
 				if isImg {
 					if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 320, syncLoad); asset != nil && asset.Bitmap != nil {
-						ui.Image(c, asset.Bitmap).Fill().Fit(ui.Cover).Radius(6)
+						img := ui.Image(c, asset.Bitmap).Fill().Fit(ui.Cover).Radius(6)
+						if ent.IsHidden {
+							img.Opacity(hiddenEntryIconOpacity)
+						}
 						return
 					}
 				}
-				if isMacApp {
-					a.viewFileIcon(c, ent, 54, 128)
+				renderIcon := func() {
+					if isMacApp {
+						a.viewFileIcon(c, ent, 54, 128)
+					} else {
+						a.viewFileIcon(c, ent, 30, 64)
+					}
+				}
+				if ent.IsHidden {
+					ui.Box(c).Opacity(hiddenEntryIconOpacity).Children(renderIcon)
 				} else {
-					a.viewFileIcon(c, ent, 30, 64)
+					renderIcon()
 				}
 				a.viewGridCloudBadge(c, ent)
 			})
 
 			// Crisp filename pill below thumbnail
-			nameCol := p.TextPrimary
+			nameCol := a.entryNameColor(ent)
 			lblWrap := ui.Box(c).Padding(1, 7).Radius(5).MaxWidthPercent(100)
 			if selected {
 				lblWrap.Background(p.TextPrimary)
@@ -1132,16 +1147,16 @@ func (a *App) viewFileListMetaHeaders(c *ui.Context, t *Tab, cols fileListColumn
 }
 
 func (a *App) viewFileListMetaCells(c *ui.Context, ent provider.Entry, cols fileListColumns) {
-	p := a.palette
+	metaCol := a.entryMetaColor(ent)
 	if cols.Size {
 		sizeTxt := "--"
 		if !ent.IsDir {
 			sizeTxt = formatSize(ent.Size)
 		}
-		ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
+		ui.Text(c, sizeTxt).FontSize(12).TextColor(metaCol).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
 	}
 	if cols.Modified {
-		ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(p.TextMuted).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
+		ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(metaCol).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
 	}
 	if cols.Added {
 		a.viewAddedTime(c, ent)
@@ -1149,7 +1164,7 @@ func (a *App) viewFileListMetaCells(c *ui.Context, ent provider.Entry, cols file
 }
 
 func (a *App) viewAddedTime(c *ui.Context, ent provider.Entry) {
-	ui.Text(c, a.tr.RelTime(ent.AddedTime)).FontSize(12).TextColor(a.palette.TextMuted).Width(fileListAddedColumnWidth).Shrink(0).TextAlign(ui.End)
+	ui.Text(c, a.tr.RelTime(ent.AddedTime)).FontSize(12).TextColor(a.entryMetaColor(ent)).Width(fileListAddedColumnWidth).Shrink(0).TextAlign(ui.End)
 }
 
 func (a *App) sortHeaderBtn(c *ui.Context, t *Tab, label string, field SortField, align ui.Align) ui.Element {
@@ -1295,11 +1310,18 @@ func (a *App) previewEyeBtn(c *ui.Context, icon *ui.SVG, tip string, autoOpen bo
 }
 
 func (a *App) styleIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, tip string) ui.Element {
+	return a.styleToggleIconButton(c, b, icon, tip, false)
+}
+
+func (a *App) styleToggleIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, tip string, active bool) ui.Element {
 	p := a.palette
 	b.Padding(5).Radius(6).Cursor(ui.CursorPointer).Tooltip(tip)
 	targetBg := transparentOf(p.BgHover)
 	targetCol := p.TextSecondary
-	if b.Hovered() {
+	if active {
+		targetBg = p.BgActive
+		targetCol = p.AccentInfo
+	} else if b.Hovered() {
 		targetBg = p.BgHover
 		targetCol = p.TextPrimary
 	}
@@ -1542,15 +1564,44 @@ func (a *App) viewFileIcon(c *ui.Context, ent provider.Entry, displaySize float3
 	})
 }
 
+const hiddenEntryIconOpacity float32 = 0.52
+
+func (a *App) entryNameColor(ent provider.Entry) ui.Color {
+	if ent.IsHidden {
+		return a.palette.TextPrimary.Alpha(0.55)
+	}
+	return a.palette.TextPrimary
+}
+
+func (a *App) entryMetaColor(ent provider.Entry) ui.Color {
+	if ent.IsHidden {
+		return a.palette.TextMuted.Alpha(0.75)
+	}
+	return a.palette.TextMuted
+}
+
 func (a *App) viewEntryRowIcon(c *ui.Context, ent provider.Entry) {
 	if ent.HostID == provider.LocalHostID && !ent.IsDir && !ent.IsCloudOnly() && IsRasterImageExt(entryIconExtension(ent)) {
 		if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 96, a.win == nil); asset != nil && asset.Bitmap != nil {
-			ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4).Shrink(0)
+			img := ui.Image(c, asset.Bitmap).Size(20, 20).Fit(ui.Cover).Radius(4).Shrink(0)
+			if ent.IsHidden {
+				img.Opacity(hiddenEntryIconOpacity)
+			}
 		} else {
-			ui.Box(c).Size(20, 20).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			box := ui.Box(c).Size(20, 20).Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
+			if ent.IsHidden {
+				box.Opacity(hiddenEntryIconOpacity)
+			}
+			box.Children(func() {
 				a.viewFileIcon(c, ent, 15, 64)
 			})
 		}
+		return
+	}
+	if ent.IsHidden {
+		ui.Box(c).Shrink(0).Opacity(hiddenEntryIconOpacity).Children(func() {
+			a.viewFileIcon(c, ent, 15, 64)
+		})
 		return
 	}
 	a.viewFileIcon(c, ent, 15, 64)
