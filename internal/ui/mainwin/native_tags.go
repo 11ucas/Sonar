@@ -276,7 +276,7 @@ func (a *App) applyNativeTagToPaths(hostID provider.HostID, paths []string, summ
 }
 
 func (a *App) openNativeTagPicker(t *Tab, ent provider.Entry) {
-	if t == nil || !a.eng.NativeTagsSupported(ent.HostID) || !ent.NativeTagsKnown {
+	if t == nil || t.recentView() || !a.eng.NativeTagsSupported(ent.HostID) || !ent.NativeTagsKnown {
 		return
 	}
 	a.markWindowInteracted()
@@ -771,10 +771,11 @@ func (a *App) crossHostTransferNote(srcHost, dstHost provider.HostID, note strin
 func (a *App) viewEntryTagCell(c *ui.Context, t *Tab, ent provider.Entry) {
 	p := a.palette
 	native := a.eng.NativeTagsSupported(ent.HostID)
+	editable := native && ent.NativeTagsKnown && t != nil && !t.recentView()
 	cell := ui.Box(c.Key("tagcell:" + string(ent.HostID) + ":" + ent.Path)).Width(fileListTagColumnWidth).Shrink(0).AlignItems(ui.Start)
-	if native && ent.NativeTagsKnown {
+	if editable {
 		cell.Cursor(ui.CursorPointer).Tooltip(a.t("native_tags.edit_hint"))
-	} else if native {
+	} else if native && !ent.NativeTagsKnown {
 		cell.Tooltip(a.t("native_tags.unavailable"))
 	}
 	cell.Children(func() {
@@ -796,7 +797,7 @@ func (a *App) viewEntryTagCell(c *ui.Context, t *Tab, ent provider.Entry) {
 			})
 		})
 	})
-	if native && ent.NativeTagsKnown && cell.Clicked() {
+	if editable && cell.Clicked() {
 		if !t.isPathSelected(ent.Path, t.SelectedIdx) {
 			t.clearSelection()
 			for i := range t.Filtered {

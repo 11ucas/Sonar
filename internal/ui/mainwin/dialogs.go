@@ -14,6 +14,9 @@ import (
 )
 
 func (a *App) openRenameDialog(t *Tab, ent provider.Entry) {
+	if t != nil && t.recentView() {
+		return
+	}
 	if isS3Host(ent.HostID) || (a.isAndroidShare(ent.HostID) && filepath.Dir(ent.Path) == "/") {
 		return
 	}
@@ -271,6 +274,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 	}
 	selCount := len(selEnts)
 	multi := selCount > 1
+	readOnly := t.recentView()
 
 	inTree := a.effectiveViewMode(t) == ViewTree
 	isMacApp := a.isLocalMacApp(ent)
@@ -316,7 +320,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			case provider.CloudDownloading:
 				m.Item(a.t("icloud.downloading")).Disabled(true)
 			default:
-				if a.isICloudPath(ent.Path) {
+				if !readOnly && a.isICloudPath(ent.Path) {
 					if m.Item(a.t("icloud.menu_evict")).Chosen() {
 						a.evictICloudEntry(t, ent)
 					}
@@ -402,7 +406,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		}
 	}
 
-	if a.eng.NativeTagsSupported(ent.HostID) {
+	if !readOnly && a.eng.NativeTagsSupported(ent.HostID) {
 		tagLbl := a.t("menu.finder_tags")
 		if multi {
 			tagLbl = a.tf("menu.finder_tags_n", selCount)
@@ -429,7 +433,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 	if a.menuShortcut(m.Item(copyLbl), shortcut.ActionCopy).Chosen() {
 		a.copyEntriesToClipboard(t, selEnts, false)
 	}
-	if !allProtectedApps {
+	if !readOnly && !allProtectedApps {
 		if a.menuShortcut(m.Item(cutLbl), shortcut.ActionCut).Chosen() {
 			a.copyEntriesToClipboard(t, selEnts, true)
 		}
@@ -443,7 +447,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			selPaths = append(selPaths, e.Path)
 		}
 		hostID := selEnts[0].HostID
-		if tabTargets := a.moveToTabTargets(hostID, selPaths); len(tabTargets) > 0 {
+		if tabTargets := a.moveToTabTargets(hostID, selPaths); !readOnly && len(tabTargets) > 0 {
 			moveLbl := a.t("menu.move_to_tab")
 			if multi {
 				moveLbl = a.tf("menu.move_to_tab_n", selCount)
@@ -464,24 +468,26 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			a.statusNote = a.t("note.copied_path")
 		}
 	}
-	m.Separator()
-	if !multi && !isProtectedApp {
-		if a.menuShortcut(m.Item(a.t("menu.rename")), shortcut.ActionRename).Chosen() {
-			a.openRenameDialog(t, ent)
+	if !readOnly {
+		m.Separator()
+		if !multi && !isProtectedApp {
+			if a.menuShortcut(m.Item(a.t("menu.rename")), shortcut.ActionRename).Chosen() {
+				a.openRenameDialog(t, ent)
+			}
 		}
-	}
-	if t.CategoryID == "" {
-		if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Chosen() {
-			a.openNewFolderDialogInDir(t, actionDir)
+		if t.CategoryID == "" {
+			if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Chosen() {
+				a.openNewFolderDialogInDir(t, actionDir)
+			}
+			if a.menuShortcut(m.Item(a.t("menu.new_file")), shortcut.ActionNewFile).Chosen() {
+				a.openNewFileDialogInDir(t, actionDir)
+			}
 		}
-		if a.menuShortcut(m.Item(a.t("menu.new_file")), shortcut.ActionNewFile).Chosen() {
-			a.openNewFileDialogInDir(t, actionDir)
-		}
-	}
-	m.Separator()
-	if !allProtectedApps {
-		if a.menuShortcut(m.Item(trashLbl), shortcut.ActionTrash).Danger().Chosen() {
-			a.trashEntries(t, selEnts)
+		m.Separator()
+		if !allProtectedApps {
+			if a.menuShortcut(m.Item(trashLbl), shortcut.ActionTrash).Danger().Chosen() {
+				a.trashEntries(t, selEnts)
+			}
 		}
 	}
 }

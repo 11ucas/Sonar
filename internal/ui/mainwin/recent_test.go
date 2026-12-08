@@ -312,3 +312,228 @@ func TestRecentOpenInNewTabAndSplit(t *testing.T) {
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyUp)
 }
+
+func TestRecentContextMenuReadOnlyAndCopy(t *testing.T) {
+	app, home, now := newRecentTestApp(t)
+	archiveDir := filepath.Join(home, "archive")
+	if err := os.MkdirAll(archiveDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, "recent-read-only.txt")
+	if err := os.WriteFile(path, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = app.eng.Recent.RecordOpen(context.Background(), provider.LocalHostID, path, now.Add(-time.Minute))
+
+	tab := app.curTab()
+	app.navigateRecent(tab, recent.TabOpened, true)
+	addDirectoryTab(app, provider.LocalHostID, archiveDir)
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if err := tt.RightClick("recent-read-only.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	menu := tt.Menu()
+	if len(menu) == 0 {
+		t.Fatal("recent file context menu did not open")
+	}
+	for _, want := range []string{
+		app.t("menu.open"),
+		app.t("menu.open_preview_tab"),
+		app.t("menu.reveal_in_folder"),
+		app.t("menu.copy"),
+		app.t("menu.copy_path"),
+	} {
+		if !menuHasLabel(menu, want) {
+			t.Fatalf("expected read-only menu item %q, got %v", want, menu)
+		}
+	}
+	for _, unwanted := range []string{
+		app.t("menu.cut"),
+		app.t("menu.move_to_tab"),
+		app.t("menu.rename"),
+		app.t("menu.trash"),
+		app.t("menu.finder_tags"),
+		app.t("icloud.menu_evict"),
+	} {
+		if menuHasLabel(menu, unwanted) {
+			t.Fatalf("recent menu must not expose mutating item %q, got %v", unwanted, menu)
+		}
+	}
+
+	if err := tt.ChooseMenuItem(app.t("menu.copy")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if cb := app.clipboard; cb == nil || cb.IsCut || len(cb.Paths) != 1 || cb.Paths[0] != path {
+		t.Fatalf("expected read-only copy to target %q, got %+v", path, cb)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("copy must not modify the source file: %v", err)
+	}
+
+	if err := tt.RightClick("recent-read-only.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem(app.t("menu.copy_path")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := tt.Clipboard(); got != path {
+		t.Fatalf("expected copied path %q, got %q", path, got)
+	}
+}
+
+func TestRecentReadOnlyMutationShortcuts(t *testing.T) {
+	app, home, now := newRecentTestApp(t)
+	path := filepath.Join(home, "recent-shortcuts.txt")
+	if err := os.WriteFile(path, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = app.eng.Recent.RecordOpen(context.Background(), provider.LocalHostID, path, now.Add(-time.Minute))
+
+	tab := app.curTab()
+	app.navigateRecent(tab, recent.TabOpened, true)
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if err := tt.Click("recent-shortcuts.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	tt.Key(ui.Cmd, ui.KeyX)
+	tt.Frame()
+	if app.clipboard != nil {
+		t.Fatalf("cut must be ignored in recent view, got %+v", app.clipboard)
+	}
+
+	tt.Key(0, ui.KeyF2)
+	tt.Frame()
+	if app.dialogOpen {
+		t.Fatal("rename must be ignored in recent view")
+	}
+
+	tt.Key(0, ui.KeyDelete)
+	tt.Frame()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("trash must be ignored in recent view: %v", err)
+	}
+
+	tt.Key(ui.Cmd, ui.KeyC)
+	tt.Frame()
+	if cb := app.clipboard; cb == nil || cb.IsCut || len(cb.Paths) != 1 || cb.Paths[0] != path {
+		t.Fatalf("copy must remain available in recent view, got %+v", cb)
+	}
+}
+
+func TestRecentReadOnlyDragDoesNotMoveFile(t *testing.T) {
+	app, home, now := newRecentTestApp(t)
+	archiveDir := filepath.Join(home, "archive")
+	if err := os.MkdirAll(archiveDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, "recent-drag.txt")
+	if err := os.WriteFile(path, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = app.eng.Recent.RecordOpen(context.Background(), provider.LocalHostID, path, now.Add(-time.Minute))
+
+	tab := app.curTab()
+	app.navigateRecent(tab, recent.TabOpened, true)
+	addDirectoryTab(app, provider.LocalHostID, archiveDir)
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	item, ok := tt.Find("recent-drag.txt")
+	if !ok {
+		t.Fatal("expected recent-drag.txt in recent view")
+	}
+	tabRect, ok := tt.Find("archive")
+	if !ok {
+		t.Fatal("expected archive tab")
+	}
+
+	tt.Press(item.X+10, item.Y+item.H/2)
+	tt.Frame()
+	tt.Move(item.X+25, item.Y+item.H/2)
+	tt.Frame()
+	tt.Move(tabRect.X+tabRect.W/2, tabRect.Y+tabRect.H/2)
+	tt.Frame()
+	tt.Release(tabRect.X+tabRect.W/2, tabRect.Y+tabRect.H/2)
+	tt.Frame()
+
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("recent drag must not remove the source file: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(archiveDir, "recent-drag.txt")); !os.IsNotExist(err) {
+		t.Fatalf("recent drag must not move the file into another tab, stat err=%v", err)
+	}
+}
+
+func TestRegularDirectoryContextMenuRemainsWritable(t *testing.T) {
+	app, home, _ := newRecentTestApp(t)
+	archiveDir := filepath.Join(home, "archive")
+	if err := os.MkdirAll(archiveDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, "regular.txt")
+	if err := os.WriteFile(path, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tab := app.curTab()
+	app.loadDirInternal(tab, provider.LocalHostID, home, "regular.txt")
+	addDirectoryTab(app, provider.LocalHostID, archiveDir)
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if err := tt.RightClick("regular.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	menu := tt.Menu()
+	for _, want := range []string{
+		app.t("menu.cut"),
+		app.t("menu.move_to_tab"),
+		app.t("menu.rename"),
+		app.t("menu.trash"),
+	} {
+		if !menuHasLabel(menu, want) {
+			t.Fatalf("expected regular directory menu item %q, got %v", want, menu)
+		}
+	}
+}
+
+func TestRecentViewBlocksTagEditing(t *testing.T) {
+	app, home, _ := newRecentTestApp(t)
+	if !app.eng.NativeTagsSupported(provider.LocalHostID) {
+		t.Skip("Finder tags are not supported on this host")
+	}
+	path := filepath.Join(home, "tagged.txt")
+	if err := os.WriteFile(path, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tab := app.curTab()
+	app.navigateRecent(tab, recent.TabOpened, true)
+	app.openNativeTagPicker(tab, provider.Entry{
+		HostID:          provider.LocalHostID,
+		Path:            path,
+		Name:            "tagged.txt",
+		NativeTagsKnown: true,
+	})
+	if app.nativeTagPickerOpen {
+		t.Fatal("recent view must not open the Finder tag picker")
+	}
+}
+
+func menuHasLabel(menu []string, want string) bool {
+	for _, label := range menu {
+		if label == want {
+			return true
+		}
+	}
+	return false
+}
