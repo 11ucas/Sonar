@@ -96,15 +96,17 @@ func (a *App) viewDirectoryFilter(c *ui.Context, t *Tab) {
 		}
 		if t.FilterText != previous {
 			a.markWindowInteracted()
-			if !t.DirLoading {
-				a.applyFilterAndSort(t)
-				a.syncPreview()
+			t.s3PageErr = ""
+			a.applyFilterAndSort(t)
+			if !t.DirLoading && (len(t.Filtered) > 0 || !t.browsingResultsPending()) {
+				a.syncPreviewForTab(t)
 			}
 			if t.directorySearching() {
+				// An in-flight S3 page belongs to the directory and is filtered
+				// against the latest query when it arrives.
 				a.continueS3Search(t)
 			} else {
 				t.stopS3SearchPage()
-				t.s3PageErr = ""
 			}
 		}
 	})

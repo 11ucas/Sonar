@@ -319,10 +319,12 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 	}
 
 	content.Children(func() {
-		tabLoadingSkeleton := dirTab != nil && ((dirTab.CategoryID == "" && dirTab.DirSkeleton) || (dirTab.CategoryID != "" && dirTab.CategorySkeleton))
-		if tabLoadingSkeleton && (pt == nil || pt.Path == "" || !pt.Pinned) {
+		followsDirectory := dirTab != nil && (pt == nil || pt.Path == "" || !pt.Pinned)
+		if followsDirectory && dirTab.browsingSkeletonVisible() {
 			a.viewPreviewStartupSkeleton(c)
-		} else if pt == nil || pt.Path == "" {
+		} else if followsDirectory && dirTab.browsingResultsPending() && len(dirTab.Filtered) == 0 {
+			// Keep the pane blank until there is a result or a skeleton to show.
+		} else if pt == nil || pt.Path == "" || followsDirectory && dirTab.ErrMsg != "" {
 			a.viewPreviewEmptyPlaceholder(c)
 		} else {
 			if pt.Plan.Entry.IsCloudOnly() || a.entryCloudState(pt.Plan.Entry) != provider.CloudNone {

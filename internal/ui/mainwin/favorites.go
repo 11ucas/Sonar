@@ -288,6 +288,7 @@ func (a *App) ensureFavoritesPersisted() {
 func (a *App) rebuildFavoritesFromConfig() {
 	a.favorites = resolveFavorites(a.homeDir, a.snapshotFavoritesConfig())
 	a.favoritesLoading = false
+	a.favoritesSkeleton.reset()
 }
 
 func (a *App) addFavorite(dirPath string) bool {

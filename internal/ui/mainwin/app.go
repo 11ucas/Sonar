@@ -79,69 +79,66 @@ const (
 )
 
 type Tab struct {
-	ID                    uint64
-	HostID                provider.HostID
-	Dir                   string
-	DirGen                uint64
-	s3Next                string
-	s3LoadingMore         bool
-	s3PageRequest         uint64
-	s3AutoPage            bool
-	s3PageErr             string
-	s3TreeNext            map[string]string
-	s3TreeCancel          map[string]context.CancelFunc
-	DirLoading            bool
-	DirSkeleton           bool
-	dirCancel             context.CancelFunc
-	dirSkeletonTimer      *time.Timer
-	CategoryID            string // non-empty when viewing a Finder tag collection
-	CategoryLbl           string
-	NativeTagKey          string
-	NativeTagName         string
-	NativeTagColor        uint8
-	NativeTagMixed        bool
-	CategoryGen           uint64
-	CategoryTotal         int
-	CategoryHasMore       bool
-	CategoryLoading       bool
-	CategorySkeleton      bool
-	CategoryLoadingMore   bool
-	categoryCancel        context.CancelFunc
-	categoryFilterTimer   *time.Timer
-	categorySkeletonTimer *time.Timer
-	Entries               []provider.Entry
-	Filtered              []provider.Entry
-	SelectedIdx           int
-	AnchorIdx             int
-	SelectedSet           map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
-	FilterText            string
-	SearchOpen            bool
-	searchFocusReq        bool
-	searchInput           ui.Handle
-	PathEditing           bool
-	PathInput             string
-	PathFocusReq          bool
-	PathErr               string
-	ListState             ui.ListState
-	GridState             ui.GridState
-	TreeState             ui.ListState
-	listScroll            ui.ScrollState
-	gridScroll            ui.ScrollState
-	treeScroll            ui.ScrollState
-	ViewMode              ViewMode
-	IsGitRepo             bool
-	ImagePrimary          bool // listing is mostly images; auto-grid does not change the preferred view
-	TreeGen               uint64
-	TreeExpanded          map[string]bool
-	TreeChildren          map[string][]provider.Entry
-	TreeLoading           map[string]bool
-	TreeErrors            map[string]string
-	TreeRows              []TreeRow
-	BackStack             []string
-	ForwardStack          []string
-	SortField             SortField
-	SortDesc              bool
-	ErrMsg                string
+	ID                  uint64
+	HostID              provider.HostID
+	Dir                 string
+	DirGen              uint64
+	s3Next              string
+	s3LoadingMore       bool
+	s3PageSkeleton      delayedSkeleton
+	s3PageRequest       uint64
+	s3AutoPage          bool
+	s3PageErr           string
+	s3TreeNext          map[string]string
+	DirLoading          bool
+	dirCancel           context.CancelFunc
+	dirSkeleton         delayedSkeleton
+	CategoryID          string // non-empty when viewing a Finder tag collection
+	CategoryLbl         string
+	NativeTagKey        string
+	NativeTagName       string
+	NativeTagColor      uint8
+	NativeTagMixed      bool
+	CategoryGen         uint64
+	CategoryTotal       int
+	CategoryHasMore     bool
+	CategoryLoading     bool
+	CategoryLoadingMore bool
+	categoryCancel      context.CancelFunc
+	categoryFilterTimer *time.Timer
+	categorySkeleton    delayedSkeleton
+	Entries             []provider.Entry
+	Filtered            []provider.Entry
+	SelectedIdx         int
+	AnchorIdx           int
+	SelectedSet         map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
+	FilterText          string
+	SearchOpen          bool
+	searchFocusReq      bool
+	searchInput         ui.Handle
+	PathEditing         bool
+	PathInput           string
+	PathFocusReq        bool
+	PathErr             string
+	ListState           ui.ListState
+	GridState           ui.GridState
+	TreeState           ui.ListState
+	listScroll          ui.ScrollState
+	gridScroll          ui.ScrollState
+	treeScroll          ui.ScrollState
+	ViewMode            ViewMode
+	IsGitRepo           bool
+	ImagePrimary        bool // listing is mostly images; auto-grid does not change the preferred view
+	TreeExpanded        map[string]bool
+	TreeChildren        map[string][]provider.Entry
+	treeLoads           map[string]*treeDirectoryLoad
+	TreeErrors          map[string]string
+	TreeRows            []TreeRow
+	BackStack           []string
+	ForwardStack        []string
+	SortField           SortField
+	SortDesc            bool
+	ErrMsg              string
 
 	// Per-directory-tab Preview Tabs & Recursive Split Tree
 	PreviewRoot          *PreviewSplitNode
@@ -297,9 +294,9 @@ type App struct {
 	dialogErr    string
 
 	// Multi-selection marquee, top-tab drag hover auto-switch, and move conflict modal
-	marquee          marqueeState
-	dragHoverTab     *Tab
-	dragHoverSince   time.Time
+	marquee        marqueeState
+	dragHoverTab   *Tab
+	dragHoverSince time.Time
 	// Move conflict modal
 	moveConflictOpen bool
 	moveConflict     *moveConflictState
@@ -408,15 +405,17 @@ type App struct {
 	treeLoadAsyncFn     func(fn func())
 	categoryLoadAsyncFn func(fn func())
 	dirLoadAsyncFn      func(fn func())
+	scheduleSkeletonFn  func(time.Duration, func()) func()
 	openPathFn          func(path string) error
 	launchAppFn         func(path string) error
 
 	// Startup optimization, skeleton loading state & instrumentation
-	deferredInit     bool
-	favoritesLoading bool
-	firstFrameFired  bool
-	onFirstFrame     func()
-	onStartupTiming  func(stage string, dur time.Duration)
+	deferredInit      bool
+	favoritesLoading  bool
+	favoritesSkeleton delayedSkeleton
+	firstFrameFired   bool
+	onFirstFrame      func()
+	onStartupTiming   func(stage string, dur time.Duration)
 
 	// macOS Full Disk Access onboarding
 	macPermission        *macOSPermissionProvider
@@ -556,7 +555,6 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		a.favorites = initialFavorites(home)
 		a.favoritesLoading = true
 		first.DirLoading = true
-		first.DirSkeleton = true
 		return a
 	}
 
@@ -1161,16 +1159,32 @@ func (a *App) startDeferredInit() {
 	if first == nil {
 		return
 	}
+	win := a.win
 	hostID := first.HostID
 	dir := first.Dir
+	gen := first.DirGen
 	home := a.homeDir
 	favSnap := a.snapshotFavoritesConfig()
 	icloudEnabled := a.icloudEnabled()
 
-	// 1. Load favorites, optional iCloud Drive status (only when explicitly enabled), and initial directory off the UI thread so the window shows immediately.
+	a.delaySkeleton(&a.favoritesSkeleton, nil)
 	go func() {
-		t0 := time.Now()
 		favs := resolveFavorites(home, favSnap)
+		win.Update(func() {
+			if a.favoritesLoading {
+				a.favorites = favs
+				a.favoritesLoading = false
+				a.favoritesSkeleton.reset()
+			}
+		})
+	}()
+
+	a.delaySkeleton(&first.dirSkeleton, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	first.dirCancel = cancel
+	go func() {
+		defer cancel()
+		t0 := time.Now()
 		var icStatus icloud.Status
 		if icloudEnabled {
 			icStatus = a.detectICloudStatus()
@@ -1179,31 +1193,26 @@ func (a *App) startDeferredInit() {
 		var listErr error
 		var next string
 		if p, ok := a.eng.Registry.Get(hostID); ok {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			entries, next, listErr = listDirectoryPage(ctx, p, dir, "")
-			cancel()
 		} else {
 			listErr = fmt.Errorf("%s", a.t("note.host_unavailable"))
 		}
 		if a.onStartupTiming != nil {
 			a.onStartupTiming("initial_dir_load", time.Since(t0))
 		}
-		if a.win == nil {
-			return
-		}
-		a.win.Update(func() {
+		win.Update(func() {
+			if a.win != win {
+				return
+			}
 			if icloudEnabled {
 				a.applyDetectedICloudStatus(icStatus)
 			}
-			if a.favoritesLoading {
-				a.favorites = favs
-				a.favoritesLoading = false
-			}
-			if first.HostID != hostID || first.Dir != dir || first.CategoryID != "" || !first.DirLoading {
+			if first.DirGen != gen {
 				return
 			}
+			first.dirCancel = nil
 			first.DirLoading = false
-			first.DirSkeleton = false
+			first.dirSkeleton.reset()
 			if listErr != nil {
 				first.ErrMsg = listErr.Error()
 				first.Entries = nil
@@ -1222,10 +1231,10 @@ func (a *App) startDeferredInit() {
 			a.syncActiveDirWatches()
 			if first == a.curTab() {
 				a.syncPreview()
+				a.continueS3Search(first)
 			}
 		})
 	}()
-
 }
 
 // OpenQuickJump opens the fuzzy search overlay (callable from global hotkey or tray menu).
@@ -1251,6 +1260,8 @@ func (a *App) ShowWindow() {
 
 // Close releases background UI resources such as the active-directory watcher.
 func (a *App) Close() {
+	a.favoritesLoading = false
+	a.favoritesSkeleton.reset()
 	a.cancelQuickSearch()
 	if a.s3Task != nil {
 		a.s3Task.cancel()
@@ -1538,18 +1549,15 @@ func (t *Tab) resetDirLoading() {
 	t.DirGen++
 	t.s3Next = ""
 	t.s3LoadingMore = false
+	t.s3PageSkeleton.reset()
 	t.s3AutoPage = false
 	t.s3PageErr = ""
 	if t.dirCancel != nil {
 		t.dirCancel()
 		t.dirCancel = nil
 	}
-	if t.dirSkeletonTimer != nil {
-		t.dirSkeletonTimer.Stop()
-		t.dirSkeletonTimer = nil
-	}
+	t.dirSkeleton.reset()
 	t.DirLoading = false
-	t.DirSkeleton = false
 }
 
 func (t *Tab) resetCategoryLoading() {
@@ -1565,15 +1573,18 @@ func (t *Tab) resetCategoryLoading() {
 		t.categoryFilterTimer.Stop()
 		t.categoryFilterTimer = nil
 	}
-	if t.categorySkeletonTimer != nil {
-		t.categorySkeletonTimer.Stop()
-		t.categorySkeletonTimer = nil
-	}
+	t.categorySkeleton.reset()
 	t.CategoryLoading = false
-	t.CategorySkeleton = false
 	t.CategoryLoadingMore = false
 	t.CategoryHasMore = false
 	t.CategoryTotal = 0
+}
+
+func (t *Tab) clearBrowsingResults() {
+	t.Entries = nil
+	t.Filtered = nil
+	t.TreeRows = nil
+	t.deselectAll()
 }
 
 func entriesFromStoreRecords(recs []store.FileRecord) []provider.Entry {
@@ -1605,52 +1616,12 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 		}
 		t.CategoryLoadingMore = true
 	} else {
-		if t.categoryCancel != nil {
-			t.categoryCancel()
-			t.categoryCancel = nil
-		}
-		if t.categoryFilterTimer != nil {
-			t.categoryFilterTimer.Stop()
-			t.categoryFilterTimer = nil
-		}
-		if t.categorySkeletonTimer != nil {
-			t.categorySkeletonTimer.Stop()
-			t.categorySkeletonTimer = nil
-		}
-		t.CategoryGen++
-		hadEntries := len(t.Filtered) > 0
+		t.resetCategoryLoading()
 		t.CategoryLoading = true
-		t.CategoryLoadingMore = false
-		t.CategoryHasMore = false
 		t.CategoryTotal = a.nativeTagCount(t.NativeTagKey)
 		t.ErrMsg = ""
-		if !hadEntries || a.win == nil {
-			t.CategorySkeleton = true
-			if resetScroll {
-				t.Entries = nil
-				t.Filtered = nil
-				t.TreeRows = nil
-				t.deselectAll()
-				t.ListState = ui.ListState{}
-				t.GridState = ui.GridState{}
-			}
-		} else {
-			t.CategorySkeleton = false
-			catGen := t.CategoryGen
-			catIDSnap := t.CategoryID
-			t.categorySkeletonTimer = time.AfterFunc(skeletonRevealDelay, func() {
-				if a.win == nil {
-					return
-				}
-				a.win.Update(func() {
-					if t.CategoryGen != catGen || t.CategoryID != catIDSnap || !t.CategoryLoading {
-						return
-					}
-					t.CategorySkeleton = true
-				})
-			})
-		}
 	}
+	a.delaySkeleton(&t.categorySkeleton, nil)
 
 	gen := t.CategoryGen
 	catID := t.CategoryID
@@ -1663,6 +1634,7 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 		offset = len(t.Entries)
 	}
 	_, sortDesc := a.folderSortForTab(t)
+	sortBy := a.categorySortFieldForTab(t)
 	filter := strings.TrimSpace(t.FilterText)
 	nativeKey := t.NativeTagKey
 	loadPage := func(ctx context.Context) ([]store.FileRecord, bool, error) {
@@ -1670,7 +1642,7 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 			HostID:   hostID,
 			TagKey:   nativeKey,
 			Filter:   filter,
-			SortBy:   a.categorySortFieldForTab(t),
+			SortBy:   sortBy,
 			SortDesc: sortDesc,
 			Offset:   offset,
 			Limit:    categoryPageSize,
@@ -1679,24 +1651,16 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	if !appendPage {
-		t.categoryCancel = cancel
-	}
+	t.categoryCancel = cancel
 
 	applyResult := func(records []store.FileRecord, hasMore bool, err error) {
-		cancel()
+		defer cancel()
 		if t.CategoryGen != gen || t.CategoryID != catID {
 			return
 		}
-		if !appendPage {
-			t.categoryCancel = nil
-			if t.categorySkeletonTimer != nil {
-				t.categorySkeletonTimer.Stop()
-				t.categorySkeletonTimer = nil
-			}
-		}
+		t.categoryCancel = nil
+		t.categorySkeleton.reset()
 		t.CategoryLoading = false
-		t.CategorySkeleton = false
 		t.CategoryLoadingMore = false
 		if err != nil {
 			if ctx.Err() == context.Canceled {
@@ -1798,24 +1762,23 @@ func (a *App) scheduleCategoryFilter(t *Tab) {
 	if t == nil || t.CategoryID == "" {
 		return
 	}
-	if t.categoryFilterTimer != nil {
-		t.categoryFilterTimer.Stop()
-		t.categoryFilterTimer = nil
-	}
+	t.resetCategoryLoading()
+	t.clearBrowsingResults()
+	t.ErrMsg = ""
+
 	if a.win == nil || a.categoryLoadAsyncFn != nil {
 		a.loadCategoryPage(t, false, true)
 		return
 	}
 	catID := t.CategoryID
 	gen := t.CategoryGen
+	win := a.win
 	t.categoryFilterTimer = time.AfterFunc(120*time.Millisecond, func() {
-		if a.win != nil {
-			a.win.Update(func() {
-				if t.CategoryID == catID && t.CategoryGen == gen {
-					a.loadCategoryPage(t, false, true)
-				}
-			})
-		}
+		win.Update(func() {
+			if t.CategoryID == catID && t.CategoryGen == gen {
+				a.loadCategoryPage(t, false, true)
+			}
+		})
 	})
 }
 
@@ -1887,7 +1850,6 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 	if t == nil {
 		return
 	}
-	hadEntries := len(t.Filtered) > 0
 	t.resetDirLoading()
 	gen := t.DirGen
 	t.ErrMsg = ""
@@ -1905,27 +1867,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 	}
 
 	t.DirLoading = true
-	if !hadEntries {
-		t.DirSkeleton = true
-	} else {
-		t.DirSkeleton = false
-		if a.win != nil {
-			t.dirSkeletonTimer = time.AfterFunc(skeletonRevealDelay, func() {
-				if a.win == nil {
-					return
-				}
-				a.win.Update(func() {
-					if t.DirGen != gen || !t.DirLoading {
-						return
-					}
-					t.DirSkeleton = true
-				})
-			})
-		} else {
-			// Deterministic test mode with dirLoadAsyncFn: expose skeleton state immediately.
-			t.DirSkeleton = true
-		}
-	}
+	a.delaySkeleton(&t.dirSkeleton, nil)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.dirCancel = cancel
@@ -1936,12 +1878,8 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 			return
 		}
 		t.dirCancel = nil
-		if t.dirSkeletonTimer != nil {
-			t.dirSkeletonTimer.Stop()
-			t.dirSkeletonTimer = nil
-		}
+		t.dirSkeleton.reset()
 		t.DirLoading = false
-		t.DirSkeleton = false
 		t.resetTreeState()
 		t.deselectAll()
 		t.ListState = ui.ListState{}
@@ -2078,12 +2016,14 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 
 func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, selectFile string) {
 	previousHostID := t.HostID
-	t.resetCategoryLoading()
-	if isS3Host(t.HostID) || isS3Host(hostID) {
+	targetDir := cleanPathForHost(hostID, dir)
+	if previousHostID != hostID || t.CategoryID != "" || t.FilterText != "" || !samePathForHost(hostID, t.Dir, targetDir) {
+		t.clearBrowsingResults()
 		t.resetTreeState()
 	}
+	t.resetCategoryLoading()
 	t.HostID = hostID
-	t.Dir = cleanPathForHost(hostID, dir)
+	t.Dir = targetDir
 	t.CategoryID = ""
 	t.CategoryLbl = ""
 	t.NativeTagKey = ""

@@ -85,9 +85,9 @@ func (a *App) viewSidebar(c *ui.Context) {
 						a.navigateTo(t, t.HostID, favItem.Path, "")
 					}
 				}
-				if favoritesLoading {
+				if favoritesLoading && a.favoritesSkeleton.visible {
 					a.viewSidebarFavoritesSkeleton(c)
-				} else if len(favorites) == 0 {
+				} else if !favoritesLoading && len(favorites) == 0 {
 					ui.Row(c.Key("sidebar:fav-empty")).FillWidth().Padding(4, 8).Gap(6).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, a.t("sidebar.favorites_empty")).FontSize(12).TextColor(p.TextMuted).Grow(1)
 						if isLocalHost {
@@ -666,8 +666,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 				ui.Box(c).Padding(16).Children(func() {
 					ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)
 				})
-			case t.CategoryID != "" && t.CategorySkeleton,
-				t.CategoryID == "" && (t.DirSkeleton || t.SearchOpen && t.DirLoading):
+			case t.browsingSkeletonVisible():
 				a.viewFolderSkeleton(c, t)
 			default:
 				a.viewDirectoryResults(c, t, dragState)
@@ -688,7 +687,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 	}
 	if isEmpty {
 		emptyBox := ui.Box(c).Grow(1).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
-			if t.directorySearching() && t.s3Next != "" {
+			if t.browsingResultsPending() || t.directorySearching() && t.s3PageErr != "" {
 				return
 			}
 			label := "pane.empty"
@@ -835,7 +834,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 			a.buildDirContextMenu(m, t)
 		}, a.contextMenuOptions())
 		a.updateMarqueeSelection(c, t, listEl, &t.listScroll, itemRects, anyItemInteracted)
-		if t.CategoryID != "" && t.CategoryLoadingMore {
+		if t.CategoryID != "" && t.CategoryLoadingMore && t.categorySkeleton.visible {
 			a.viewCategoryLoadMoreSkeleton(c, cols)
 		}
 		if pendingAction != nil {
@@ -875,8 +874,10 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 
 		if tr.Kind == TreeRowMore {
 			ui.Row(c).FillWidth().Padding(2, 10+16*float32(tr.Depth)).Children(func() {
-				if t.TreeLoading[tr.ParentPath] {
-					ui.Text(c, a.t("pane.loading")).FontSize(11)
+				if load := t.treeLoads[tr.ParentPath]; load != nil {
+					if load.skeleton.visible {
+						a.skeletonBar(c, 4).Size(64, 12)
+					}
 				} else if a.s3Button(c, "s3-tree-more:"+tr.ParentPath, a.t("s3.more")).Clicked() {
 					anyItemInteracted = true
 					a.fetchTreeDirPage(t, tr.ParentPath, t.s3TreeNext[tr.ParentPath])
@@ -951,10 +952,6 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 
 				ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
-
-				if tr.IsLoading {
-					a.skeletonBar(c, 99).Size(28, 10)
-				}
 			})
 
 			if cols.Tag {
@@ -1201,17 +1198,15 @@ func (a *App) viewStatusBar(c *ui.Context) {
 		}
 		itemsTxt := a.tf("status.items", itemCount)
 		if t.CategoryID != "" {
-			if t.CategoryLoading && itemCount == 0 {
-				itemsTxt = a.t("pane.loading")
-			} else if strings.TrimSpace(t.FilterText) == "" && t.CategoryTotal > itemCount {
+			if strings.TrimSpace(t.FilterText) == "" && t.CategoryTotal > itemCount {
 				itemsTxt = a.tf("status.items_loaded_of", itemCount, t.CategoryTotal)
 			} else if t.CategoryHasMore {
 				itemsTxt = a.tf("status.items_loaded_more", itemCount)
 			}
 		}
-		if (t.CategoryID == "" && t.DirSkeleton) || (t.CategoryID != "" && t.CategorySkeleton) {
+		if t.browsingSkeletonVisible() {
 			a.skeletonBar(c, 4).Width(52).Height(10)
-		} else {
+		} else if itemCount > 0 || !t.browsingResultsPending() {
 			ui.Text(c, itemsTxt).FontSize(11).TextColor(p.TextMuted)
 		}
 		selEnts := a.selectedEntries(t)

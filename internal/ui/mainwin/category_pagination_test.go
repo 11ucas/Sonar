@@ -126,17 +126,29 @@ func TestNativeTagPaginationLoadMoreSortFilterAndAsyncGuard(t *testing.T) {
 	app.categoryLoadAsyncFn = func(fn func()) {
 		queued = append(queued, fn)
 	}
+	reveals := captureSkeletonReveals(t, app)
 	app.navigateNativeTag(tab, codeTag)
-	if !tab.CategoryLoading || len(tab.Filtered) != 0 {
-		t.Fatalf("expected CategoryLoading=true and cleared entries while async page 1 is pending")
+	if !tab.CategoryLoading || tab.browsingSkeletonVisible() || len(tab.Filtered) != 0 {
+		t.Fatal("expected a blank first page before the reveal delay")
+	}
+	(*reveals)[0]()
+	if !tab.browsingSkeletonVisible() {
+		t.Fatal("expected a slow first page to show a skeleton")
+	}
+	queued[0]()
+	app.loadMoreCategoryEntries(tab)
+	if !tab.CategoryLoadingMore || tab.categorySkeleton.visible || len(tab.Filtered) != categoryPageSize {
+		t.Fatal("pagination must keep the existing page without showing a skeleton immediately")
+	}
+	(*reveals)[1]()
+	if !tab.categorySkeleton.visible || tab.browsingSkeletonVisible() {
+		t.Fatal("slow pagination must show its own skeleton, leaving the first page visible")
 	}
 	app.navigateNativeTag(tab, docsTag)
-	if len(queued) != 2 {
-		t.Fatalf("expected 2 queued async loads, got %d", len(queued))
-	}
+	queued[2]()
+	(*reveals)[2]()
 	queued[1]()
-	queued[0]()
-	if tab.CategoryID != nativeTagCategoryID("work_docs") || len(tab.Filtered) != 15 || tab.CategoryHasMore {
+	if tab.CategoryID != nativeTagCategoryID("work_docs") || len(tab.Filtered) != 15 || tab.CategoryHasMore || tab.categorySkeleton.visible {
 		t.Fatalf("stale async load corrupted active tag: id=%s len=%d hasMore=%v", tab.CategoryID, len(tab.Filtered), tab.CategoryHasMore)
 	}
 }

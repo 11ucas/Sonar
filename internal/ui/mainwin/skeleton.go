@@ -1,8 +1,61 @@
 package mainwin
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 )
+
+// delayedSkeleton is updated on the UI thread, including the reveal callback.
+type delayedSkeleton struct {
+	visible    bool
+	generation uint64
+	stop       func()
+}
+
+func (s *delayedSkeleton) reset() {
+	s.generation++
+	if s.stop != nil {
+		s.stop()
+		s.stop = nil
+	}
+	s.visible = false
+}
+
+func (a *App) delaySkeleton(s *delayedSkeleton, onReveal func()) {
+	s.reset()
+	generation := s.generation
+	reveal := func() {
+		if s.generation != generation {
+			return
+		}
+		s.stop = nil
+		s.visible = true
+		if onReveal != nil {
+			onReveal()
+		}
+	}
+	if a.scheduleSkeletonFn != nil {
+		s.stop = a.scheduleSkeletonFn(skeletonRevealDelay, reveal)
+	} else if win := a.win; win != nil {
+		timer := time.AfterFunc(skeletonRevealDelay, func() { win.Update(reveal) })
+		s.stop = func() { timer.Stop() }
+	}
+}
+
+func (t *Tab) browsingSkeletonVisible() bool {
+	if t.CategoryID != "" {
+		return t.CategoryLoading && t.categorySkeleton.visible
+	}
+	return t.DirLoading && t.dirSkeleton.visible
+}
+
+func (t *Tab) browsingResultsPending() bool {
+	if t.CategoryID != "" {
+		return t.CategoryLoading || t.categoryFilterTimer != nil
+	}
+	return t.DirLoading || t.directorySearching() && t.s3Next != "" && t.s3PageErr == ""
+}
 
 // skeletonColors returns the monochrome base and shimmer highlight colors
 // tuned for both Dark and Light palettes.

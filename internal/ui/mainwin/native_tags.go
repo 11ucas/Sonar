@@ -120,7 +120,7 @@ func (a *App) refreshNativeTagsFromIndex() {
 		return
 	}
 	a.refreshNativeTagSummaries(t.HostID)
-	if t.nativeTagView() && !t.CategoryLoading && !t.CategoryLoadingMore {
+	if t.nativeTagView() && !t.browsingResultsPending() && !t.CategoryLoadingMore {
 		a.loadCategoryPage(t, false, false)
 	}
 }
@@ -230,6 +230,9 @@ func (a *App) navigateNativeTag(t *Tab, summary store.NativeTagSummary) {
 		return
 	}
 	a.markWindowInteracted()
+	if t.NativeTagKey != summary.Key || t.FilterText != "" {
+		t.clearBrowsingResults()
+	}
 	t.resetCategoryLoading()
 	t.NativeTagKey = summary.Key
 	t.NativeTagName = summary.Name
