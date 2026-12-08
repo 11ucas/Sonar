@@ -83,7 +83,7 @@ var loadSpotlightRecent = sync.OnceValues(func() (spotlightRecentAPI, error) {
 
 func collectPlatformCandidates(ctx context.Context, kind TabKind, roots []string, since time.Time, ignoreNames map[string]struct{}, limit int) ([]candidate, error) {
 	cands, err := querySpotlightRecent(ctx, kind, roots, since, ignoreNames, limit)
-	if err == nil {
+	if err == nil && (len(cands) > 0 || kind == TabOpened) {
 		return cands, nil
 	}
 	if kind == TabOpened {

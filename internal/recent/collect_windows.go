@@ -22,7 +22,7 @@ func collectPlatformCandidates(ctx context.Context, kind TabKind, roots []string
 		return collectWindowsRecentLinks(ctx, since, limit)
 	}
 	cands, err := queryWindowsSearchRecent(ctx, kind, roots, since, limit)
-	if err == nil {
+	if err == nil && len(cands) > 0 {
 		return cands, nil
 	}
 	return walkRecentFiles(ctx, kind, roots, since, ignoreNames, limit)
