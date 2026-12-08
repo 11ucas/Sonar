@@ -293,3 +293,24 @@ jobs:
             dist/*.zip
             dist/*.tar.gz
             dist/SHA256SUMS.txt
+
+  # 3. Refresh the static Alpha list after a feature-branch release is published.
+  # A release event created by GITHUB_TOKEN does not start another workflow, so
+  # this must stay in the same workflow run.
+  alpha-index:
+    needs: [prepare, release]
+    if: needs.prepare.outputs.channel == 'alpha'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: alpha-index
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+
+      - name: Publish static Alpha index
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: ./packaging/alpha-index.sh publish

@@ -3,21 +3,31 @@ package updater
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const (
 	alphaMarker         = "-alpha."
+	alphaIndexSchema    = 1
+	alphaIndexTimeout   = 10 * time.Second
 	maxReleasePages     = 20
 	releasesPerPage     = 100
 	releasePageMaxBytes = 8 << 20
 )
+
+type alphaIndexManifest struct {
+	SchemaVersion int         `json:"schema_version"`
+	GeneratedAt   time.Time   `json:"generated_at"`
+	Releases      []ghRelease `json:"releases"`
+}
 
 // RefreshAlphas loads the latest installable alpha of each feature branch.
 // A list failure leaves the stable-update state untouched.
@@ -66,6 +76,53 @@ func (m *Manager) LoadAlphas(ctx context.Context) ([]ReleaseInfo, error) {
 }
 
 func (m *Manager) fetchAlphaReleases(ctx context.Context) ([]ReleaseInfo, error) {
+	var indexErr error
+	if indexURL := strings.TrimSpace(m.opts.AlphaIndexURL); indexURL != "" {
+		indexCtx, cancel := context.WithTimeout(ctx, alphaIndexTimeout)
+		all, err := m.fetchAlphaIndex(indexCtx, indexURL)
+		cancel()
+		if err == nil {
+			return selectLatestAlphas(all, m.opts.GOOS, m.opts.GOARCH), nil
+		}
+		indexErr = err
+	}
+
+	all, apiErr := m.fetchAlphaReleasesFromAPI(ctx)
+	if apiErr == nil {
+		return selectLatestAlphas(all, m.opts.GOOS, m.opts.GOARCH), nil
+	}
+	if indexErr != nil {
+		return nil, fmt.Errorf("alpha index unavailable: %v; GitHub API fallback: %w", indexErr, apiErr)
+	}
+	return nil, apiErr
+}
+
+func (m *Manager) fetchAlphaIndex(ctx context.Context, indexURL string) ([]ghRelease, error) {
+	req, err := m.newRequest(ctx, indexURL)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := m.opts.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("Alpha index returned HTTP %d", resp.StatusCode)
+	}
+
+	var manifest alphaIndexManifest
+	if err := json.NewDecoder(io.LimitReader(resp.Body, releasePageMaxBytes)).Decode(&manifest); err != nil {
+		return nil, fmt.Errorf("decode alpha index: %w", err)
+	}
+	if manifest.SchemaVersion != alphaIndexSchema {
+		return nil, fmt.Errorf("unsupported alpha index schema %d", manifest.SchemaVersion)
+	}
+	return manifest.Releases, nil
+}
+
+func (m *Manager) fetchAlphaReleasesFromAPI(ctx context.Context) ([]ghRelease, error) {
 	listURL := releasesCollectionURL(m.opts.APIURL)
 	var all []ghRelease
 	for page := 1; page <= maxReleasePages; page++ {
@@ -78,7 +135,7 @@ func (m *Manager) fetchAlphaReleases(ctx context.Context) ([]ReleaseInfo, error)
 			break
 		}
 	}
-	return selectLatestAlphas(all, m.opts.GOOS, m.opts.GOARCH), nil
+	return all, nil
 }
 
 func releasesCollectionURL(apiURL string) string {
@@ -112,13 +169,32 @@ func (m *Manager) fetchReleasePage(ctx context.Context, listURL string, page int
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GitHub API returned HTTP %d", resp.StatusCode)
+		return nil, alphaAPIStatusError(resp)
 	}
 	var batch []ghRelease
 	if err := json.NewDecoder(io.LimitReader(resp.Body, releasePageMaxBytes)).Decode(&batch); err != nil {
 		return nil, fmt.Errorf("decode release list: %w", err)
 	}
 	return batch, nil
+}
+
+func alphaAPIStatusError(resp *http.Response) error {
+	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
+		return fmt.Errorf("GitHub API returned HTTP %d", resp.StatusCode)
+	}
+	resetAt := ""
+	if raw := strings.TrimSpace(resp.Header.Get("X-RateLimit-Reset")); raw != "" {
+		if sec, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			resetAt = time.Unix(sec, 0).UTC().Format(time.RFC3339)
+		}
+	}
+	if resp.Header.Get("X-RateLimit-Remaining") == "0" || resetAt != "" {
+		if resetAt != "" {
+			return fmt.Errorf("GitHub API rate limit exceeded; resets at %s", resetAt)
+		}
+		return errors.New("GitHub API rate limit exceeded")
+	}
+	return fmt.Errorf("GitHub API returned HTTP %d", resp.StatusCode)
 }
 
 func selectLatestAlphas(releases []ghRelease, goos, goarch string) []ReleaseInfo {

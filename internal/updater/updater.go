@@ -30,6 +30,7 @@ const (
 	DefaultRepo          = "11ucas/Sonar"
 	DefaultAPIURL        = "https://api.github.com/repos/" + DefaultRepo + "/releases/latest"
 	DefaultReleasesURL   = "https://github.com/" + DefaultRepo + "/releases/latest"
+	DefaultAlphaIndexURL = "https://github.com/" + DefaultRepo + "/releases/download/alpha-index/alphas.json"
 	DefaultInitialDelay  = 4 * time.Second
 	DefaultCheckInterval = 6 * time.Hour
 	DefaultReloadDelay   = 450 * time.Millisecond
@@ -115,6 +116,7 @@ type Options struct {
 	CurrentVersion string
 	APIURL         string
 	ReleasesURL    string
+	AlphaIndexURL  string
 	GOOS           string
 	GOARCH         string
 	HTTPClient     *http.Client
@@ -146,6 +148,7 @@ func New(opts Options) *Manager {
 	}
 	opts.APIURL = strings.TrimSpace(opts.APIURL)
 	opts.ReleasesURL = strings.TrimSpace(opts.ReleasesURL)
+	opts.AlphaIndexURL = strings.TrimSpace(opts.AlphaIndexURL)
 	if opts.APIURL == "" {
 		if envURL := strings.TrimSpace(os.Getenv("SONAR_UPDATE_API_URL")); envURL != "" {
 			opts.APIURL = envURL
@@ -156,11 +159,19 @@ func New(opts Options) *Manager {
 			opts.ReleasesURL = envURL
 		}
 	}
+	if opts.AlphaIndexURL == "" {
+		if envURL := strings.TrimSpace(os.Getenv("SONAR_ALPHA_INDEX_URL")); envURL != "" {
+			opts.AlphaIndexURL = envURL
+		}
+	}
 	// Production default: resolve the latest release via GitHub's web redirect
 	// (no REST API 60 req/hr IP rate limit) and fall back to the REST API only if needed.
 	if opts.APIURL == "" && opts.ReleasesURL == "" {
 		opts.ReleasesURL = DefaultReleasesURL
 		opts.APIURL = DefaultAPIURL
+	}
+	if opts.APIURL == DefaultAPIURL && opts.AlphaIndexURL == "" {
+		opts.AlphaIndexURL = DefaultAlphaIndexURL
 	}
 	if opts.GOOS == "" {
 		opts.GOOS = runtime.GOOS
