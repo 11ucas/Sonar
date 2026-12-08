@@ -160,7 +160,7 @@ type Tab struct {
 	previewDragOvershoot float32
 }
 
-const autoPreviewExpandDelay = 300 * time.Millisecond
+const autoPreviewExpandDelay = 200 * time.Millisecond
 
 type pendingAutoPreviewState struct {
 	due    time.Time

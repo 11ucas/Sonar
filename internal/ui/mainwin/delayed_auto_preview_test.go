@@ -29,7 +29,7 @@ func TestDelayedAutoPreviewListAndDoubleClick(t *testing.T) {
 		t.Fatalf("expected preview initially collapsed with AutoPreview=true, got show=%v auto=%v", tab.ShowPreview, tab.AutoPreview)
 	}
 
-	// 1. Single-click folder: selects immediately, delays preview expansion by 300ms.
+	// 1. Single-click folder: selects immediately, delays preview expansion by 200ms.
 	if err := tt.Click("nested_dir"); err != nil {
 		t.Fatalf("click nested_dir: %v", err)
 	}
@@ -41,16 +41,16 @@ func TestDelayedAutoPreviewListAndDoubleClick(t *testing.T) {
 		t.Fatalf("expected preview to stay collapsed immediately after single click")
 	}
 
-	tt.Advance(250 * time.Millisecond)
+	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
 	if tab.ShowPreview {
-		t.Fatalf("expected preview to stay collapsed at 250ms before 300ms delay")
+		t.Fatalf("expected preview to stay collapsed at 150ms before 200ms delay")
 	}
 
 	tt.Advance(50 * time.Millisecond)
 	tt.Frame()
 	if !tab.ShowPreview {
-		t.Fatalf("expected preview to auto-expand at 300ms")
+		t.Fatalf("expected preview to auto-expand at 200ms")
 	}
 	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "nested_dir" {
 		t.Fatalf("expected preview tab for nested_dir, got %+v", pt)
@@ -74,7 +74,7 @@ func TestDelayedAutoPreviewListAndDoubleClick(t *testing.T) {
 		t.Fatalf("expected preview collapsed after blank click")
 	}
 
-	// 3. Double-clicking a folder within 300ms enters the folder without flashing preview open.
+	// 3. Double-clicking a folder within 200ms enters the folder without flashing preview open.
 	if err := tt.Click("nested_dir"); err != nil {
 		t.Fatalf("first click nested_dir: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestDelayedAutoPreviewListAndDoubleClick(t *testing.T) {
 		t.Fatalf("expected preview to remain collapsed after double-clicking folder")
 	}
 
-	// 4. Double-clicking a file within 300ms opens it externally without expanding preview.
+	// 4. Double-clicking a file within 200ms opens it externally without expanding preview.
 	app.navigateTo(tab, provider.LocalHostID, dirA, "")
 	tt.Frame()
 	tt.Advance(600 * time.Millisecond)
@@ -115,7 +115,7 @@ func TestDelayedAutoPreviewListAndDoubleClick(t *testing.T) {
 		t.Fatalf("expected preview to remain collapsed after double-clicking file")
 	}
 
-	// 5. A fresh single-click on the same file afterwards still auto-expands preview after 300ms.
+	// 5. A fresh single-click on the same file afterwards still auto-expands preview after 200ms.
 	tt.Advance(600 * time.Millisecond)
 	if err := tt.Click("a_small.txt"); err != nil {
 		t.Fatalf("subsequent click a_small.txt: %v", err)
@@ -124,10 +124,10 @@ func TestDelayedAutoPreviewListAndDoubleClick(t *testing.T) {
 	if tab.ShowPreview {
 		t.Fatalf("expected preview collapsed immediately on subsequent single click")
 	}
-	tt.Advance(300 * time.Millisecond)
+	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	if !tab.ShowPreview {
-		t.Fatalf("expected preview to expand 300ms after subsequent single click")
+		t.Fatalf("expected preview to expand 200ms after subsequent single click")
 	}
 }
 
@@ -139,22 +139,22 @@ func TestDelayedAutoPreviewGridTreeAndRecent(t *testing.T) {
 	tt.Frame()
 	tab := app.curTab()
 
-	// 1. Grid view: single-click delays 300ms; double-click enters folder without expanding preview.
+	// 1. Grid view: single-click delays 200ms; double-click enters folder without expanding preview.
 	app.SetViewModeForTab(tab, ViewGrid)
 	tt.Frame()
 	if err := tt.Click("a_small.txt"); err != nil {
 		t.Fatalf("grid click a_small.txt: %v", err)
 	}
 	tt.Frame()
-	tt.Advance(200 * time.Millisecond)
+	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
 	if tab.ShowPreview {
-		t.Fatalf("grid: expected preview collapsed before 300ms")
+		t.Fatalf("grid: expected preview collapsed before 200ms")
 	}
-	tt.Advance(100 * time.Millisecond)
+	tt.Advance(50 * time.Millisecond)
 	tt.Frame()
 	if !tab.ShowPreview {
-		t.Fatalf("grid: expected preview expanded at 300ms")
+		t.Fatalf("grid: expected preview expanded at 200ms")
 	}
 
 	app.handleDirBlankClick(tab)
@@ -175,7 +175,7 @@ func TestDelayedAutoPreviewGridTreeAndRecent(t *testing.T) {
 		t.Fatalf("grid: expected double-click to enter %q with preview collapsed, got dir=%q show=%v", nestedDir, tab.Dir, tab.ShowPreview)
 	}
 
-	// 2. Tree view: single-click folder expands tree inline immediately while preview delays 300ms;
+	// 2. Tree view: single-click folder expands tree inline immediately while preview delays 200ms;
 	// double-clicking folder enters without expanding preview.
 	app.navigateTo(tab, provider.LocalHostID, dirA, "")
 	app.SetViewModeForTab(tab, ViewTree)
@@ -192,10 +192,10 @@ func TestDelayedAutoPreviewGridTreeAndRecent(t *testing.T) {
 	if tab.ShowPreview {
 		t.Fatalf("tree: expected preview collapsed immediately after single click")
 	}
-	tt.Advance(300 * time.Millisecond)
+	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	if !tab.ShowPreview {
-		t.Fatalf("tree: expected preview expanded after 300ms")
+		t.Fatalf("tree: expected preview expanded after 200ms")
 	}
 
 	app.handleDirBlankClick(tab)
@@ -216,7 +216,7 @@ func TestDelayedAutoPreviewGridTreeAndRecent(t *testing.T) {
 		t.Fatalf("tree: expected double-click to enter %q with preview collapsed, got dir=%q show=%v", nestedDir, tab.Dir, tab.ShowPreview)
 	}
 
-	// 3. Recent view: single-click delays 300ms; double-click opens externally without expanding preview.
+	// 3. Recent view: single-click delays 200ms; double-click opens externally without expanding preview.
 	rApp, home, now := newRecentTestApp(t)
 	var recentOpened []string
 	rApp.openPathFn = func(p string) error {
@@ -241,15 +241,15 @@ func TestDelayedAutoPreviewGridTreeAndRecent(t *testing.T) {
 		t.Fatalf("recent click: %v", err)
 	}
 	rTT.Frame()
-	rTT.Advance(200 * time.Millisecond)
+	rTT.Advance(150 * time.Millisecond)
 	rTT.Frame()
 	if rTab.ShowPreview {
-		t.Fatalf("recent: expected preview collapsed before 300ms")
+		t.Fatalf("recent: expected preview collapsed before 200ms")
 	}
-	rTT.Advance(100 * time.Millisecond)
+	rTT.Advance(50 * time.Millisecond)
 	rTT.Frame()
 	if !rTab.ShowPreview {
-		t.Fatalf("recent: expected preview expanded at 300ms")
+		t.Fatalf("recent: expected preview expanded at 200ms")
 	}
 
 	rApp.handleDirBlankClick(rTab)
@@ -277,26 +277,26 @@ func TestDelayedAutoPreviewResetAndCancelConditions(t *testing.T) {
 	tt.Frame()
 	tab := app.curTab()
 
-	// 1. Clicking another entry within 300ms resets the delay timer.
+	// 1. Clicking another entry within 200ms resets the delay timer.
 	if err := tt.Click("a_small.txt"); err != nil {
 		t.Fatalf("click a_small.txt: %v", err)
 	}
 	tt.Frame()
-	tt.Advance(200 * time.Millisecond)
+	tt.Advance(120 * time.Millisecond)
 	tt.Frame()
 	if err := tt.Click("z_big.txt"); err != nil {
 		t.Fatalf("click z_big.txt: %v", err)
 	}
 	tt.Frame()
-	tt.Advance(150 * time.Millisecond) // 350ms since first click, 150ms since second
+	tt.Advance(120 * time.Millisecond) // 240ms since first click, 120ms since second
 	tt.Frame()
 	if tab.ShowPreview {
 		t.Fatalf("expected timer reset when clicking another entry")
 	}
-	tt.Advance(150 * time.Millisecond) // 300ms since second click
+	tt.Advance(80 * time.Millisecond) // 200ms since second click
 	tt.Frame()
 	if !tab.ShowPreview {
-		t.Fatalf("expected preview to expand 300ms after second click")
+		t.Fatalf("expected preview to expand 200ms after second click")
 	}
 	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "z_big.txt" {
 		t.Fatalf("expected preview for z_big.txt, got %+v", pt)
@@ -382,7 +382,7 @@ func TestDelayedAutoPreviewResetAndCancelConditions(t *testing.T) {
 	app.switchDirTab(pane.ID, 0)
 	tt.Frame()
 
-	// 6. Keyboard navigation expands immediately without 300ms delay.
+	// 6. Keyboard navigation expands immediately without 200ms delay.
 	resetCollapsed()
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
