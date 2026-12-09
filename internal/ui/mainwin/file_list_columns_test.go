@@ -20,9 +20,7 @@ func fileListWidthForName(t *testing.T, nameWidth, leading float32, widths ...fl
 func TestFileListColumnsCollapseOrder(t *testing.T) {
 	leading := fileListLeadingWidth(false)
 	allWidth := fileListWidthForName(t, fileListNameMinWidth, leading,
-		fileListSizeColumnWidth, fileListModifiedColumnWidth, fileListAddedColumnWidth)
-	modifiedAddedWidth := fileListWidthForName(t, fileListNameMinWidth, leading,
-		fileListModifiedColumnWidth, fileListAddedColumnWidth)
+		fileListSizeColumnWidth, fileListAddedColumnWidth)
 	addedWidth := fileListWidthForName(t, fileListNameMinWidth, leading,
 		fileListAddedColumnWidth)
 
@@ -34,16 +32,11 @@ func TestFileListColumnsCollapseOrder(t *testing.T) {
 		{
 			name:  "all columns",
 			width: allWidth,
-			want:  fileListColumns{Size: true, Modified: true, Added: true},
+			want:  fileListColumns{Size: true, Added: true},
 		},
 		{
 			name:  "drop size",
 			width: allWidth - 0.1,
-			want:  fileListColumns{Modified: true, Added: true},
-		},
-		{
-			name:  "drop size and modified",
-			width: modifiedAddedWidth - 0.1,
 			want:  fileListColumns{Added: true},
 		},
 		{
@@ -59,7 +52,7 @@ func TestFileListColumnsCollapseOrder(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := fileListColumnsForWidth(tt.width, leading, true); got != tt.want {
+			if got := fileListColumnsForWidth(tt.width, leading, true, false); got != tt.want {
 				t.Fatalf("columns at width %.1f = %+v, want %+v", tt.width, got, tt.want)
 			}
 		})
@@ -69,18 +62,31 @@ func TestFileListColumnsCollapseOrder(t *testing.T) {
 func TestFileListColumnsCategoryOmitsAdded(t *testing.T) {
 	leading := fileListLeadingWidth(false)
 	allWidth := fileListWidthForName(t, fileListNameMinWidth, leading,
-		fileListSizeColumnWidth, fileListModifiedColumnWidth)
-	modifiedWidth := fileListWidthForName(t, fileListNameMinWidth, leading,
-		fileListModifiedColumnWidth)
+		fileListSizeColumnWidth)
 
-	if got := fileListColumnsForWidth(allWidth, leading, false); got != (fileListColumns{Size: true, Modified: true}) {
+	if got := fileListColumnsForWidth(allWidth, leading, false, false); got != (fileListColumns{Size: true}) {
 		t.Fatalf("wide category columns = %+v", got)
 	}
-	if got := fileListColumnsForWidth(allWidth-0.1, leading, false); got != (fileListColumns{Modified: true}) {
-		t.Fatalf("narrow category columns = %+v", got)
-	}
-	if got := fileListColumnsForWidth(modifiedWidth-0.1, leading, false); got != (fileListColumns{}) {
+	if got := fileListColumnsForWidth(allWidth-0.1, leading, false, false); got != (fileListColumns{}) {
 		t.Fatalf("very narrow category columns = %+v", got)
+	}
+}
+
+func TestRecentFileListColumnsKeepEventTime(t *testing.T) {
+	leading := fileListLeadingWidth(false)
+	allWidth := fileListWidthForName(t, fileListNameMinWidth, leading,
+		fileListSizeColumnWidth, fileListTimeColumnWidth)
+	timeWidth := fileListWidthForName(t, fileListNameMinWidth, leading,
+		fileListTimeColumnWidth)
+
+	if got := fileListColumnsForWidth(allWidth, leading, false, true); got != (fileListColumns{Size: true, Time: true}) {
+		t.Fatalf("wide recent columns = %+v", got)
+	}
+	if got := fileListColumnsForWidth(allWidth-0.1, leading, false, true); got != (fileListColumns{Time: true}) {
+		t.Fatalf("narrow recent columns = %+v", got)
+	}
+	if got := fileListColumnsForWidth(timeWidth-0.1, leading, false, true); got != (fileListColumns{}) {
+		t.Fatalf("very narrow recent columns = %+v", got)
 	}
 }
 
@@ -121,17 +127,14 @@ func TestFileListColumnsFollowPaneWidth(t *testing.T) {
 
 	tt.SetSize(840, 760)
 	settle()
-	if tt.HasText("12 B") {
-		t.Fatal("expected size column to collapse at 840 DIP with a 320 DIP sidebar")
-	}
-	if !tt.HasText("Date Added") {
-		t.Fatal("expected added-time column to remain until the name column needs its width")
+	if !tt.HasText("12 B") || !tt.HasText("Date Added") {
+		t.Fatal("expected size and added-time columns to fit at 840 DIP after removing modified time")
 	}
 
 	app.setPreviewOpen(true)
 	settle()
-	if tt.HasText("Date Added") {
-		t.Fatal("expected added-time column to collapse when preview leaves too little file-pane width")
+	if tt.HasText("12 B") || tt.HasText("Date Added") {
+		t.Fatal("expected size and added-time columns to collapse when preview leaves too little file-pane width")
 	}
 
 	app.setPreviewOpen(false)

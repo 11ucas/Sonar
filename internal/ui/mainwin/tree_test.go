@@ -99,6 +99,8 @@ func TestFolderSortByAddedTime(t *testing.T) {
 	app.showSidebar = false
 	tab := app.curTab()
 	tab.ViewMode = ViewList
+	tab.SortField = SortModified
+	tab.SortDesc = true
 	tab.dirSkeleton.reset()
 	older := time.Now().Add(-48 * time.Hour)
 	newer := older.Add(time.Hour)
@@ -169,7 +171,7 @@ func TestFolderSortByAddedTime(t *testing.T) {
 	}
 }
 
-func TestMissingModifiedTimeUsesPlaceholder(t *testing.T) {
+func TestModifiedTimeColumnIsHidden(t *testing.T) {
 	root := t.TempDir()
 	app, _ := newTestAppForTree(t, root)
 	app.showSidebar = false
@@ -202,11 +204,11 @@ func TestMissingModifiedTimeUsesPlaceholder(t *testing.T) {
 	assertRendered := func(view string) {
 		t.Helper()
 		tt.Frame()
-		if tt.HasText("1970-01-01") {
-			t.Fatalf("%s view rendered the Unix epoch as a modified time", view)
+		if tt.HasText("Modified ↓") || tt.HasText("Modified ↑") {
+			t.Fatalf("%s view rendered the modified-time column header", view)
 		}
-		if !tt.HasText("--") || !tt.HasText("2024-03-04") {
-			t.Fatalf("%s view missing placeholder or valid modified date: %q", view, tt.Texts())
+		if tt.HasText("2024-03-04") {
+			t.Fatalf("%s view rendered a modified date: %q", view, tt.Texts())
 		}
 	}
 

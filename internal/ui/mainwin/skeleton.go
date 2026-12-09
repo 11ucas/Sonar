@@ -147,9 +147,6 @@ func (a *App) viewSkeletonColumnHeader(c *ui.Context, showAdded bool, tree bool)
 		if cols.Size {
 			ui.Text(c, a.t("pane.col_size")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
 		}
-		if cols.Modified {
-			ui.Text(c, a.t("pane.col_modified")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
-		}
 		if cols.Added {
 			ui.Text(c, a.t("pane.col_added")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListAddedColumnWidth).Shrink(0).TextAlign(ui.End)
 		}
@@ -198,11 +195,6 @@ func (a *App) viewListSkeletonRow(c *ui.Context, namePct float32, hasTag bool, s
 		if cols.Size {
 			ui.Box(c).Width(fileListSizeColumnWidth).Shrink(0).AlignItems(ui.End).Children(func() {
 				a.skeletonBar(c, 4).Width(sizeW).Height(10)
-			})
-		}
-		if cols.Modified {
-			ui.Box(c).Width(fileListModifiedColumnWidth).Shrink(0).AlignItems(ui.End).Children(func() {
-				a.skeletonBar(c, 4).Width(timeW).Height(10)
 			})
 		}
 		if cols.Added {
@@ -285,11 +277,6 @@ func (a *App) viewTreeSkeleton(c *ui.Context) {
 						a.skeletonBar(c, 4).Width(spec.sizeW).Height(10)
 					})
 				}
-				if cols.Modified {
-					ui.Box(c).Width(fileListModifiedColumnWidth).Shrink(0).AlignItems(ui.End).Children(func() {
-						a.skeletonBar(c, 4).Width(spec.timeW).Height(10)
-					})
-				}
 				if cols.Added {
 					a.viewAddedTimeSkeleton(c, spec.timeW, 10)
 				}
@@ -320,11 +307,6 @@ func (a *App) viewTreeChildLoadingSkeletonRow(c *ui.Context, depth int, variant 
 		if cols.Size {
 			ui.Box(c).Width(fileListSizeColumnWidth).Shrink(0).AlignItems(ui.End).Children(func() {
 				a.skeletonBar(c, 4).Width(36).Height(9)
-			})
-		}
-		if cols.Modified {
-			ui.Box(c).Width(fileListModifiedColumnWidth).Shrink(0).AlignItems(ui.End).Children(func() {
-				a.skeletonBar(c, 4).Width(46).Height(9)
 			})
 		}
 		if cols.Added {

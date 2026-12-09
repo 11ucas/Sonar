@@ -475,14 +475,14 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 		// Non-clickable column header with locked descending sort indicator on the active time column.
 		header := ui.Row(c.Key("folder:column-header")).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(fileListRowPadX).AlignItems(ui.Center).
 			Gap(fileListColumnGap).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
-		cols := a.fileListColumns(header, false, false)
+		cols := a.recentFileListColumns(header)
 		header.Children(func() {
 			ui.Text(c, a.t("pane.col_name")).FontSize(11.5).TextColor(p.TextMuted).Grow(1).Shrink(1).MinWidth(0)
 			if cols.Size {
 				ui.Text(c, a.t("pane.col_size")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
 			}
-			if cols.Modified {
-				ui.Text(c, a.recentTimeColumnTitle(t.RecentTab)+" ↓").FontSize(11.5).TextColor(p.TextSecondary).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
+			if cols.Time {
+				ui.Text(c, a.recentTimeColumnTitle(t.RecentTab)+" ↓").FontSize(11.5).TextColor(p.TextSecondary).Width(fileListTimeColumnWidth).Shrink(0).TextAlign(ui.End)
 			}
 		})
 
@@ -556,8 +556,8 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 					}
 					ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
 				}
-				if cols.Modified {
-					ui.Text(c, a.tr.RelTime(r.EventTime)).FontSize(12).TextColor(p.TextMuted).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
+				if cols.Time {
+					ui.Text(c, a.tr.RelTime(r.EventTime)).FontSize(12).TextColor(p.TextMuted).Width(fileListTimeColumnWidth).Shrink(0).TextAlign(ui.End)
 				}
 			})
 			if a.handleEntryClick(c, row, t, idx, ent, menuOpen, nil, &pendingAction) {

@@ -3,15 +3,15 @@ package mainwin
 import "github.com/egoist/mygo/ui"
 
 // File-list column widths. The name column grows into whatever room is left.
-// Size, modified time, and added time collapse, in that order,
-// once the name would otherwise fall below fileListNameMinWidth.
+// Metadata columns collapse once the name would otherwise fall below
+// fileListNameMinWidth.
 const (
-	fileListSizeColumnWidth     float32 = 64
-	fileListModifiedColumnWidth float32 = 78
-	fileListAddedColumnWidth    float32 = 78
-	fileListColumnGap           float32 = 8
-	fileListRowPadX             float32 = 10
-	fileListNameMinWidth        float32 = 200
+	fileListSizeColumnWidth  float32 = 64
+	fileListTimeColumnWidth  float32 = 78
+	fileListAddedColumnWidth float32 = 78
+	fileListColumnGap        float32 = 8
+	fileListRowPadX          float32 = 10
+	fileListNameMinWidth     float32 = 200
 
 	// fileListIconWidth is the wider row icon (image thumbnails). Regular
 	// icons are 15 and share this slot, so reserving 20 favors the name.
@@ -22,9 +22,9 @@ const (
 
 // fileListColumns is which metadata columns fit beside the name.
 type fileListColumns struct {
-	Size     bool
-	Modified bool
-	Added    bool
+	Size  bool
+	Time  bool
+	Added bool
 }
 
 type fileListMetaSpec struct {
@@ -44,11 +44,17 @@ func fileListLeadingWidth(tree bool) float32 {
 
 // fileListColumnsForWidth collapses metadata columns until the name text
 // has fileListNameMinWidth, or nothing collapsible is left. allowAdded is
-// false in category results, which have no added-time column.
-func fileListColumnsForWidth(rowInner, leading float32, allowAdded bool) fileListColumns {
+// false in category results, which have no added-time column. allowTime is
+// true only for Recent, whose rightmost column is its active event time.
+func fileListColumnsForWidth(rowInner, leading float32, allowAdded, allowTime bool) fileListColumns {
 	specs := []fileListMetaSpec{
 		{fileListSizeColumnWidth, func(c *fileListColumns) { c.Size = true }},
-		{fileListModifiedColumnWidth, func(c *fileListColumns) { c.Modified = true }},
+	}
+	if allowTime {
+		specs = append(specs, fileListMetaSpec{
+			width: fileListTimeColumnWidth,
+			apply: func(c *fileListColumns) { c.Time = true },
+		})
 	}
 	if allowAdded {
 		specs = append(specs, fileListMetaSpec{
@@ -145,5 +151,9 @@ func (a *App) fileListInnerWidth(header ui.Element) float32 {
 }
 
 func (a *App) fileListColumns(header ui.Element, allowAdded, tree bool) fileListColumns {
-	return fileListColumnsForWidth(a.fileListInnerWidth(header), fileListLeadingWidth(tree), allowAdded)
+	return fileListColumnsForWidth(a.fileListInnerWidth(header), fileListLeadingWidth(tree), allowAdded, false)
+}
+
+func (a *App) recentFileListColumns(header ui.Element) fileListColumns {
+	return fileListColumnsForWidth(a.fileListInnerWidth(header), fileListLeadingWidth(false), false, true)
 }

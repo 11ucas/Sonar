@@ -1199,9 +1199,6 @@ func (a *App) viewFileListMetaHeaders(c *ui.Context, t *Tab, cols fileListColumn
 	if cols.Size && a.sortHeaderBtn(c, t, a.t("pane.col_size"), SortSize, ui.End).Width(fileListSizeColumnWidth).Shrink(0).Clicked() {
 		a.toggleSortForTab(t, SortSize)
 	}
-	if cols.Modified && a.sortHeaderBtn(c, t, a.t("pane.col_modified"), SortModified, ui.End).Width(fileListModifiedColumnWidth).Shrink(0).Clicked() {
-		a.toggleSortForTab(t, SortModified)
-	}
 	if cols.Added && a.sortHeaderBtn(c, t, a.t("pane.col_added"), SortAdded, ui.End).Width(fileListAddedColumnWidth).Shrink(0).Clicked() {
 		a.toggleSortForTab(t, SortAdded)
 	}
@@ -1215,9 +1212,6 @@ func (a *App) viewFileListMetaCells(c *ui.Context, ent provider.Entry, cols file
 			sizeTxt = formatSize(size)
 		}
 		ui.Text(c, sizeTxt).FontSize(12).TextColor(metaCol).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
-	}
-	if cols.Modified {
-		ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(metaCol).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
 	}
 	if cols.Added {
 		a.viewAddedTime(c, ent)
