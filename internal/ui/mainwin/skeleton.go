@@ -131,22 +131,19 @@ func (a *App) viewFolderSkeleton(c *ui.Context, t *Tab) {
 	case ViewGrid:
 		a.viewGridSkeleton(c)
 	case ViewTree:
-		a.viewTreeSkeleton(c, a.eng.NativeTagsSupported(t.HostID))
+		a.viewTreeSkeleton(c)
 	default:
-		a.viewListSkeleton(c, t.CategoryID == "", a.eng.NativeTagsSupported(t.HostID))
+		a.viewListSkeleton(c, t.CategoryID == "")
 	}
 }
 
-func (a *App) viewSkeletonColumnHeader(c *ui.Context, showAdded bool, tree, showTag bool) fileListColumns {
+func (a *App) viewSkeletonColumnHeader(c *ui.Context, showAdded bool, tree bool) fileListColumns {
 	p := a.palette
 	header := ui.Row(c.Key("folder:column-header")).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(fileListRowPadX).AlignItems(ui.Center).
 		Gap(fileListColumnGap).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
-	cols := a.fileListColumns(header, showAdded, tree, showTag)
+	cols := a.fileListColumns(header, showAdded, tree)
 	header.Children(func() {
 		ui.Text(c, a.t("pane.col_name")).FontSize(11.5).FontWeight(500).TextColor(p.TextMuted).Grow(1).Shrink(1).MinWidth(0)
-		if cols.Tag {
-			ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListTagColumnWidth).Shrink(0)
-		}
 		if cols.Size {
 			ui.Text(c, a.t("pane.col_size")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
 		}
@@ -160,8 +157,8 @@ func (a *App) viewSkeletonColumnHeader(c *ui.Context, showAdded bool, tree, show
 	return cols
 }
 
-func (a *App) viewListSkeleton(c *ui.Context, showAdded, showTag bool) {
-	cols := a.viewSkeletonColumnHeader(c, showAdded, false, showTag)
+func (a *App) viewListSkeleton(c *ui.Context, showAdded bool) {
+	cols := a.viewSkeletonColumnHeader(c, showAdded, false)
 	rows := []struct {
 		namePct float32
 		hasTag  bool
@@ -190,16 +187,14 @@ func (a *App) viewListSkeleton(c *ui.Context, showAdded, showTag bool) {
 func (a *App) viewListSkeletonRow(c *ui.Context, namePct float32, hasTag bool, sizeW, timeW float32, cols fileListColumns) {
 	ui.Row(c).AlignSelf(ui.Stretch).Height(32).MarginRight(filePaneEdgeInset).PaddingX(fileListRowPadX).Gap(fileListColumnGap).AlignItems(ui.Center).Children(func() {
 		a.skeletonBar(c, 4).Size(15, 15).Shrink(0)
-		ui.Box(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Start).Children(func() {
-			a.skeletonBar(c, 4).WidthPercent(namePct).Height(11)
-		})
-		if cols.Tag {
-			ui.Box(c).Width(fileListTagColumnWidth).Shrink(0).AlignItems(ui.Start).Children(func() {
-				if hasTag {
-					a.skeletonBar(c, 99).Width(46).Height(16)
-				}
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Box(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Start).Children(func() {
+				a.skeletonBar(c, 4).WidthPercent(namePct).Height(11)
 			})
-		}
+			if hasTag {
+				a.skeletonBar(c, 99).Width(46).Height(16).Shrink(0)
+			}
+		})
 		if cols.Size {
 			ui.Box(c).Width(fileListSizeColumnWidth).Shrink(0).AlignItems(ui.End).Children(func() {
 				a.skeletonBar(c, 4).Width(sizeW).Height(10)
@@ -241,9 +236,9 @@ func (a *App) viewGridSkeleton(c *ui.Context) {
 	})
 }
 
-func (a *App) viewTreeSkeleton(c *ui.Context, showTag bool) {
+func (a *App) viewTreeSkeleton(c *ui.Context) {
 	p := a.palette
-	cols := a.viewSkeletonColumnHeader(c, true, true, showTag)
+	cols := a.viewSkeletonColumnHeader(c, true, true)
 	rows := []struct {
 		depth   int
 		namePct float32
@@ -276,17 +271,15 @@ func (a *App) viewTreeSkeleton(c *ui.Context, showTag bool) {
 						ui.Box(c).Size(16, 16)
 					})
 					a.skeletonBar(c, 4).Size(15, 15).Shrink(0)
-					ui.Box(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Start).Children(func() {
-						a.skeletonBar(c, 4).WidthPercent(spec.namePct).Height(11)
-					})
-				})
-				if cols.Tag {
-					ui.Box(c).Width(fileListTagColumnWidth).Shrink(0).AlignItems(ui.Start).Children(func() {
+					ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(6).Children(func() {
+						ui.Box(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Start).Children(func() {
+							a.skeletonBar(c, 4).WidthPercent(spec.namePct).Height(11)
+						})
 						if spec.hasTag {
-							a.skeletonBar(c, 99).Width(44).Height(16)
+							a.skeletonBar(c, 99).Width(44).Height(16).Shrink(0)
 						}
 					})
-				}
+				})
 				if cols.Size {
 					ui.Box(c).Width(fileListSizeColumnWidth).Shrink(0).AlignItems(ui.End).Children(func() {
 						a.skeletonBar(c, 4).Width(spec.sizeW).Height(10)
@@ -324,7 +317,6 @@ func (a *App) viewTreeChildLoadingSkeletonRow(c *ui.Context, depth int, variant 
 				a.skeletonBar(c, 4).WidthPercent(namePct).Height(10)
 			})
 		})
-		ui.Box(c).Width(fileListTagColumnWidth).Shrink(0)
 		if cols.Size {
 			ui.Box(c).Width(fileListSizeColumnWidth).Shrink(0).AlignItems(ui.End).Children(func() {
 				a.skeletonBar(c, 4).Width(36).Height(9)

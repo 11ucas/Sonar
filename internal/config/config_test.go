@@ -192,6 +192,46 @@ func TestImageAutoGridConfigPersistence(t *testing.T) {
 	}
 }
 
+func TestAutoFolderSizeConfigPersistence(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load default failed: %v", err)
+	}
+	if !cfg.AutoFolderSize {
+		t.Fatal("expected AutoFolderSize default to be true")
+	}
+
+	dir := ConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("theme = \"dark\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load legacy config failed: %v", err)
+	}
+	if !cfg.AutoFolderSize {
+		t.Fatal("expected legacy config without auto_folder_size to default to true")
+	}
+
+	cfg.AutoFolderSize = false
+	if err := Save(cfg); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+	reloaded, err := Load()
+	if err != nil {
+		t.Fatalf("Load saved config failed: %v", err)
+	}
+	if reloaded.AutoFolderSize {
+		t.Fatal("expected reloaded AutoFolderSize to be false")
+	}
+}
+
 func TestFavoritesConfigPersistence(t *testing.T) {
 	xdg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdg)

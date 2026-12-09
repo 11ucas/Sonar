@@ -140,6 +140,27 @@ type FileProvider interface {
 	DeletePermanent(ctx context.Context, path string) error
 }
 
+// DirectorySizeBudget bounds one recursive directory size request.
+type DirectorySizeBudget struct {
+	MaxEntries  int
+	MaxDuration time.Duration
+}
+
+// DirectorySizeResult carries a complete recursive size plus optional complete
+// subtree totals discovered during the same walk. Partial results are never
+// displayed and must have Complete=false.
+type DirectorySizeResult struct {
+	Bytes    int64
+	Complete bool
+	Sizes    map[string]int64
+}
+
+// DirectorySizer is an optional provider capability for hosts that can compute
+// recursive directory sizes locally without expensive remote I/O.
+type DirectorySizer interface {
+	DirectorySize(ctx context.Context, path string, budget DirectorySizeBudget) (DirectorySizeResult, error)
+}
+
 // SafeFileProvider exposes mutations that never replace an existing target or
 // recursively remove a directory.
 type SafeFileProvider interface {

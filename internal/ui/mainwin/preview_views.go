@@ -498,9 +498,7 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, dirTab *Tab, pt *PreviewT
 			}
 		}
 		a.kvRow(c, a.t("inspector.path"), ent.Path)
-		if !ent.IsDir {
-			a.kvRow(c, a.t("inspector.size"), formatSize(ent.Size))
-		}
+		a.kvRow(c, a.t("inspector.size"), a.entryDisplaySizeText(ent))
 		a.kvRow(c, a.t("inspector.type"), ent.MimeType)
 		a.kvRow(c, a.t("inspector.modified"), a.tr.AbsTime(ent.ModTime, "2006-01-02 15:04:05"))
 	})

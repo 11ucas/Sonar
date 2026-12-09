@@ -921,7 +921,11 @@ func (a *App) syncPreview() {
 
 // syncPreviewForTab updates dirTab's active preview pane ephemeral tab when its selection changes.
 func (a *App) syncPreviewForTab(dirTab *Tab) {
-	if dirTab == nil || !dirTab.ShowPreview {
+	if dirTab == nil {
+		return
+	}
+	a.syncDirSizeScopes()
+	if !dirTab.ShowPreview {
 		return
 	}
 	pane := a.activePreviewPaneFor(dirTab)

@@ -9,7 +9,7 @@ import (
 
 func fileListWidthForName(t *testing.T, nameWidth, leading float32, widths ...float32) float32 {
 	t.Helper()
-	total := leading + fileListTagColumnWidth + nameWidth
+	total := leading + nameWidth
 	total += float32(len(widths)+1) * fileListColumnGap
 	for _, width := range widths {
 		total += width
@@ -34,32 +34,32 @@ func TestFileListColumnsCollapseOrder(t *testing.T) {
 		{
 			name:  "all columns",
 			width: allWidth,
-			want:  fileListColumns{Tag: true, Size: true, Modified: true, Added: true},
+			want:  fileListColumns{Size: true, Modified: true, Added: true},
 		},
 		{
 			name:  "drop size",
 			width: allWidth - 0.1,
-			want:  fileListColumns{Tag: true, Modified: true, Added: true},
+			want:  fileListColumns{Modified: true, Added: true},
 		},
 		{
 			name:  "drop size and modified",
 			width: modifiedAddedWidth - 0.1,
-			want:  fileListColumns{Tag: true, Added: true},
+			want:  fileListColumns{Added: true},
 		},
 		{
 			name:  "drop all metadata",
 			width: addedWidth - 0.1,
-			want:  fileListColumns{Tag: true},
+			want:  fileListColumns{},
 		},
 		{
 			name:  "very narrow",
 			width: 100,
-			want:  fileListColumns{Tag: true},
+			want:  fileListColumns{},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := fileListColumnsForWidth(tt.width, leading, true, true); got != tt.want {
+			if got := fileListColumnsForWidth(tt.width, leading, true); got != tt.want {
 				t.Fatalf("columns at width %.1f = %+v, want %+v", tt.width, got, tt.want)
 			}
 		})
@@ -73,26 +73,14 @@ func TestFileListColumnsCategoryOmitsAdded(t *testing.T) {
 	modifiedWidth := fileListWidthForName(t, fileListNameMinWidth, leading,
 		fileListModifiedColumnWidth)
 
-	if got := fileListColumnsForWidth(allWidth, leading, false, true); got != (fileListColumns{Tag: true, Size: true, Modified: true}) {
+	if got := fileListColumnsForWidth(allWidth, leading, false); got != (fileListColumns{Size: true, Modified: true}) {
 		t.Fatalf("wide category columns = %+v", got)
 	}
-	if got := fileListColumnsForWidth(allWidth-0.1, leading, false, true); got != (fileListColumns{Tag: true, Modified: true}) {
+	if got := fileListColumnsForWidth(allWidth-0.1, leading, false); got != (fileListColumns{Modified: true}) {
 		t.Fatalf("narrow category columns = %+v", got)
 	}
-	if got := fileListColumnsForWidth(modifiedWidth-0.1, leading, false, true); got != (fileListColumns{Tag: true}) {
+	if got := fileListColumnsForWidth(modifiedWidth-0.1, leading, false); got != (fileListColumns{}) {
 		t.Fatalf("very narrow category columns = %+v", got)
-	}
-}
-
-func TestFileListTagColumnHiddenWithoutNativeTagSupport(t *testing.T) {
-	leading := fileListLeadingWidth(false)
-	width := fileListWidthForName(t, fileListNameMinWidth, leading,
-		fileListSizeColumnWidth, fileListModifiedColumnWidth, fileListAddedColumnWidth)
-	for _, allowAdded := range []bool{true, false} {
-		got := fileListColumnsForWidth(width, leading, allowAdded, false)
-		if got.Tag {
-			t.Fatalf("tag column must be hidden when the host lacks Finder tags: %+v", got)
-		}
 	}
 }
 

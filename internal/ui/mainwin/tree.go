@@ -571,6 +571,8 @@ func (a *App) sortEntries(out []provider.Entry, sortField SortField, sortDesc bo
 		entry     provider.Entry
 		dispLower string
 		rawLower  string
+		size      int64
+		sizeKnown bool
 	}
 	items := make([]sortItem, len(out))
 	for i, e := range out {
@@ -580,10 +582,17 @@ func (a *App) sortEntries(out []provider.Entry, sortField SortField, sortDesc bo
 		if disp != e.Name {
 			dispLower = strings.ToLower(disp)
 		}
+		size := e.Size
+		sizeKnown := true
+		if sortField == SortSize && e.IsDir {
+			size, sizeKnown = a.entryDisplaySize(e)
+		}
 		items[i] = sortItem{
 			entry:     e,
 			dispLower: dispLower,
 			rawLower:  rawLower,
+			size:      size,
+			sizeKnown: sizeKnown,
 		}
 	}
 
@@ -600,8 +609,11 @@ func (a *App) sortEntries(out []provider.Entry, sortField SortField, sortDesc bo
 		var less bool
 		switch sortField {
 		case SortSize:
-			if items[i].entry.Size != items[j].entry.Size {
-				less = items[i].entry.Size < items[j].entry.Size
+			if items[i].entry.IsDir && items[j].entry.IsDir && items[i].sizeKnown != items[j].sizeKnown {
+				return items[i].sizeKnown
+			}
+			if items[i].size != items[j].size {
+				less = items[i].size < items[j].size
 			} else {
 				less = compareName(items[i], items[j])
 			}
@@ -688,6 +700,7 @@ func (a *App) rebuildTreeRows(t *Tab) {
 	if a.effectiveViewMode(t) == ViewTree {
 		a.pruneSelectionSet(t)
 	}
+	a.syncDirSizeScopes()
 }
 
 func (a *App) buildExpandedTreeRows(t *Tab, rootClean string) []TreeRow {

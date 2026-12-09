@@ -3,10 +3,9 @@ package mainwin
 import "github.com/egoist/mygo/ui"
 
 // File-list column widths. The name column grows into whatever room is left.
-// Tag stays. Size, modified time, and added time collapse, in that order,
+// Size, modified time, and added time collapse, in that order,
 // once the name would otherwise fall below fileListNameMinWidth.
 const (
-	fileListTagColumnWidth      float32 = 74
 	fileListSizeColumnWidth     float32 = 64
 	fileListModifiedColumnWidth float32 = 78
 	fileListAddedColumnWidth    float32 = 78
@@ -23,7 +22,6 @@ const (
 
 // fileListColumns is which metadata columns fit beside the name.
 type fileListColumns struct {
-	Tag      bool
 	Size     bool
 	Modified bool
 	Added    bool
@@ -34,10 +32,9 @@ type fileListMetaSpec struct {
 	apply func(*fileListColumns)
 }
 
-// fileListLeadingWidth is the width before the name text, excluding the gap
-// that separates the name from the tag column. List rows put the icon in
-// front of the name. Tree rows put the disclosure chevron and icon inside
-// the name group.
+// fileListLeadingWidth is the width before the name text. List rows put the
+// icon in front of the name. Tree rows put the disclosure chevron and icon
+// inside the name group.
 func fileListLeadingWidth(tree bool) float32 {
 	if tree {
 		return fileListTreeDisclosureWidth + fileListTreeNameGap + fileListIconWidth + fileListTreeNameGap
@@ -48,7 +45,7 @@ func fileListLeadingWidth(tree bool) float32 {
 // fileListColumnsForWidth collapses metadata columns until the name text
 // has fileListNameMinWidth, or nothing collapsible is left. allowAdded is
 // false in category results, which have no added-time column.
-func fileListColumnsForWidth(rowInner, leading float32, allowAdded, showTag bool) fileListColumns {
+func fileListColumnsForWidth(rowInner, leading float32, allowAdded bool) fileListColumns {
 	specs := []fileListMetaSpec{
 		{fileListSizeColumnWidth, func(c *fileListColumns) { c.Size = true }},
 		{fileListModifiedColumnWidth, func(c *fileListColumns) { c.Modified = true }},
@@ -61,12 +58,12 @@ func fileListColumnsForWidth(rowInner, leading float32, allowAdded, showTag bool
 	}
 	drop := 0
 	for drop < len(specs) {
-		if fileListNameTextWidth(rowInner, leading, specs[drop:], showTag) >= fileListNameMinWidth {
+		if fileListNameTextWidth(rowInner, leading, specs[drop:]) >= fileListNameMinWidth {
 			break
 		}
 		drop++
 	}
-	cols := fileListColumns{Tag: showTag}
+	cols := fileListColumns{}
 	for _, spec := range specs[drop:] {
 		spec.apply(&cols)
 	}
@@ -74,18 +71,14 @@ func fileListColumnsForWidth(rowInner, leading float32, allowAdded, showTag bool
 }
 
 // fileListNameTextWidth is the width left for the filename after leading
-// chrome, the tag column, and the metadata columns in specs.
-func fileListNameTextWidth(rowInner, leading float32, specs []fileListMetaSpec, showTag bool) float32 {
+// chrome and the metadata columns in specs.
+func fileListNameTextWidth(rowInner, leading float32, specs []fileListMetaSpec) float32 {
 	meta := float32(0)
 	for _, spec := range specs {
 		meta += spec.width
 	}
-	tagWidth := float32(0)
-	if showTag {
-		tagWidth = fileListTagColumnWidth
-	}
 	trailingGaps := float32(1+len(specs)) * fileListColumnGap
-	return rowInner - leading - tagWidth - meta - trailingGaps
+	return rowInner - leading - meta - trailingGaps
 }
 
 // fileListRowInnerWidth is the width inside a list row's horizontal padding.
@@ -151,6 +144,6 @@ func (a *App) fileListInnerWidth(header ui.Element) float32 {
 	return fileListRowInnerWidth(a.estimateFilePaneWidth())
 }
 
-func (a *App) fileListColumns(header ui.Element, allowAdded, tree, showTag bool) fileListColumns {
-	return fileListColumnsForWidth(a.fileListInnerWidth(header), fileListLeadingWidth(tree), allowAdded, showTag)
+func (a *App) fileListColumns(header ui.Element, allowAdded, tree bool) fileListColumns {
+	return fileListColumnsForWidth(a.fileListInnerWidth(header), fileListLeadingWidth(tree), allowAdded)
 }

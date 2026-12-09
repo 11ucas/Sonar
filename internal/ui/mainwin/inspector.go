@@ -190,7 +190,7 @@ func (a *App) viewNativeFileInspector(c *ui.Context, pt *PreviewTab) {
 					if ext := strings.ToUpper(strings.TrimPrefix(ent.Ext, ".")); ext != "" {
 						subParts = append(subParts, ext)
 					}
-					subParts = append(subParts, formatSize(ent.Size))
+					subParts = append(subParts, a.entryDisplaySizeText(ent))
 					if ent.MimeType != "" {
 						subParts = append(subParts, ent.MimeType)
 					}
@@ -214,7 +214,11 @@ func (a *App) viewNativeFileInspector(c *ui.Context, pt *PreviewTab) {
 						dispParent = "~" + dispParent[len(a.homeDir):]
 					}
 					a.inspectorKV(c, a.t("inspector.path"), dispParent)
-					a.inspectorKV(c, a.t("inspector.size"), a.tf("inspector.size_bytes", formatSize(ent.Size), formatCommas(ent.Size)))
+					if size, ok := a.entryDisplaySize(ent); ok {
+						a.inspectorKV(c, a.t("inspector.size"), a.tf("inspector.size_bytes", formatSize(size), formatCommas(size)))
+					} else {
+						a.inspectorKV(c, a.t("inspector.size"), "--")
+					}
 					a.inspectorKV(c, a.t("inspector.modified"), a.tr.AbsTime(ent.ModTime, "2006-01-02, 15:04"))
 					if ext := pt.InspectInfo.Ext; ext != "" {
 						a.inspectorKV(c, a.t("inspector.extension"), ext)
