@@ -103,6 +103,7 @@ type Config struct {
 	ShowHidden           bool                        `toml:"show_hidden"`
 	GitAutoTree          bool                        `toml:"git_auto_tree"`
 	ImageAutoGrid        bool                        `toml:"image_auto_grid"`
+	AutoFolderSize       bool                        `toml:"auto_folder_size"`
 	GitQuickOpenApp      string                      `toml:"git_quick_open_app"`
 	DefaultApps          map[string]DefaultAppConfig `toml:"default_apps,omitempty"`
 	GlobalShortcut       string                      `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
@@ -292,6 +293,7 @@ func Default() *Config {
 		ShowHidden:       false,
 		GitAutoTree:      true,
 		ImageAutoGrid:    true,
+		AutoFolderSize:   true,
 		GitQuickOpenApp:  GitQuickOpenVSCode,
 		GlobalShortcut:   shortcut,
 		IndexRoots:       roots,

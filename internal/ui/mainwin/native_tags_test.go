@@ -196,6 +196,20 @@ func TestNativeTagSidebarColumnAndCollectionPage(t *testing.T) {
 	}
 }
 
+func TestNativeTagInlineRendersWithoutTagColumn(t *testing.T) {
+	app, _, _, _ := newNativeTagUIApp(t)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tt.HasText("#Work") {
+		t.Fatalf("expected inline Finder tag text; texts=%v", tt.Texts())
+	}
+	for _, text := range tt.Texts() {
+		if text == "Tag" || strings.HasPrefix(text, "Tag ") {
+			t.Fatalf("independent Tag column header still rendered; texts=%v", tt.Texts())
+		}
+	}
+}
+
 func TestQuickJumpUsesNativeTagDisplayRules(t *testing.T) {
 	app, _, root, _ := newNativeTagUIApp(t)
 	app.quickOpen = true

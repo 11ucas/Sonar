@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/11ucas/sonar/internal/dirsize"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/provider"
@@ -91,6 +92,20 @@ func (p *Provider) Capabilities() provider.Capabilities {
 		NativeTags:    nativeTagsSupported(),
 		SafeMutations: runtime.GOOS == "darwin" || runtime.GOOS == "linux",
 	}
+}
+
+// DirectorySize computes a recursive local directory size with the shared
+// dirsize safety limits and metadata-only iCloud handling.
+func (p *Provider) DirectorySize(ctx context.Context, path string, budget provider.DirectorySizeBudget) (provider.DirectorySizeResult, error) {
+	result := dirsize.Scan(ctx, path, dirsize.Budget{
+		MaxEntries:  budget.MaxEntries,
+		MaxDuration: budget.MaxDuration,
+	})
+	return provider.DirectorySizeResult{
+		Bytes:    result.Bytes,
+		Complete: result.Complete,
+		Sizes:    result.Sizes,
+	}, nil
 }
 
 func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entry, error) {

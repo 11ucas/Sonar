@@ -768,45 +768,45 @@ func (a *App) crossHostTransferNote(srcHost, dstHost provider.HostID, note strin
 	return note + " " + a.tf("note.native_tags_not_copied", dstHost)
 }
 
-func (a *App) viewEntryTagCell(c *ui.Context, t *Tab, ent provider.Entry) {
+const inlineNativeTagMaxWidth float32 = 120
+
+// viewEntryInlineTag renders the compact primary Finder tag immediately after
+// the entry name. Entries without tags render nothing at all.
+func (a *App) viewEntryInlineTag(c *ui.Context, t *Tab, ent provider.Entry) {
+	tag, extra, color, isNative := a.entryNativeTagDisplay(ent)
+	if tag == "" {
+		return
+	}
 	p := a.palette
 	native := a.eng.NativeTagsSupported(ent.HostID)
 	editable := native && ent.NativeTagsKnown && t != nil && !t.recentView()
-	cell := ui.Box(c.Key("tagcell:" + string(ent.HostID) + ":" + ent.Path)).Width(fileListTagColumnWidth).Shrink(0).AlignItems(ui.Start)
+	cell := ui.Box(c.Key("inlinetag:" + string(ent.HostID) + ":" + ent.Path)).
+		MaxWidth(inlineNativeTagMaxWidth).Shrink(0).AlignItems(ui.Start)
 	if editable {
 		cell.Cursor(ui.CursorPointer).Tooltip(a.t("native_tags.edit_hint"))
 	} else if native && !ent.NativeTagsKnown {
 		cell.Tooltip(a.t("native_tags.unavailable"))
 	}
 	cell.Children(func() {
-		tag, extra, color, isNative := a.entryNativeTagDisplay(ent)
-		if tag == "" {
-			return
-		}
-		pill := ui.Box(c).Padding(1, 6).Radius(99).Border(1, p.BorderDefault)
+		pill := ui.Box(c).MaxWidth(inlineNativeTagMaxWidth).Padding(1, 6).Radius(99).Border(1, p.BorderDefault)
 		pill.Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+			ui.Row(c).MaxWidthPercent(100).AlignItems(ui.Center).Gap(4).Children(func() {
 				if isNative {
-					ui.Box(c).Size(6, 6).Radius(99).Background(finderTagColor(color, false, p))
+					ui.Box(c).Size(6, 6).Radius(99).Background(finderTagColor(color, false, p)).Shrink(0)
 				}
 				label := "#" + tag
 				if extra > 0 {
 					label += fmt.Sprintf(" +%d", extra)
 				}
-				ui.Text(c, label).FontSize(10.5).TextColor(p.TextSecondary).SingleLine()
+				ui.Text(c, label).FontSize(10.5).TextColor(p.TextSecondary).
+					SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
 			})
 		})
 	})
 	if editable && cell.Clicked() {
 		if !t.isPathSelected(ent.Path, t.SelectedIdx) {
 			t.clearSelection()
-			for i := range t.Filtered {
-				if t.Filtered[i].Path == ent.Path {
-					t.SelectedIdx = i
-					t.AnchorIdx = i
-					break
-				}
-			}
+			a.selectPathInTab(t, ent.Path)
 		}
 		a.openNativeTagPicker(t, ent)
 	}

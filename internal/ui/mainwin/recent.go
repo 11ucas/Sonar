@@ -470,23 +470,19 @@ func (a *App) viewRecentSectionHeader(c *ui.Context, key string, kind recent.Sec
 
 func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	p := a.palette
-	showTag := a.eng.NativeTagsSupported(t.HostID)
 
 	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
 		// Non-clickable column header with locked descending sort indicator on the active time column.
 		header := ui.Row(c.Key("folder:column-header")).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(fileListRowPadX).AlignItems(ui.Center).
 			Gap(fileListColumnGap).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
-		cols := a.fileListColumns(header, false, false, showTag)
+		cols := a.recentFileListColumns(header)
 		header.Children(func() {
 			ui.Text(c, a.t("pane.col_name")).FontSize(11.5).TextColor(p.TextMuted).Grow(1).Shrink(1).MinWidth(0)
-			if cols.Tag {
-				ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListTagColumnWidth).Shrink(0)
-			}
 			if cols.Size {
 				ui.Text(c, a.t("pane.col_size")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
 			}
-			if cols.Modified {
-				ui.Text(c, a.recentTimeColumnTitle(t.RecentTab)+" ↓").FontSize(11.5).TextColor(p.TextSecondary).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
+			if cols.Time {
+				ui.Text(c, a.recentTimeColumnTitle(t.RecentTab)+" ↓").FontSize(11.5).TextColor(p.TextSecondary).Width(fileListTimeColumnWidth).Shrink(0).TextAlign(ui.End)
 			}
 		})
 
@@ -544,20 +540,24 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 				a.viewEntryRowIcon(c, ent)
 				dispName := a.entryDisplayName(ent)
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-					ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
+					ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, dispName).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+						a.viewEntryInlineTag(c, t, ent)
+					})
 					if parentDisp := a.compactParentPath(ent.HostID, ent.Path); parentDisp != "" {
 						ui.Text(c, parentDisp).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
 					}
 				})
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
-				if cols.Tag {
-					a.viewEntryTagCell(c, t, ent)
-				}
 				if cols.Size {
-					ui.Text(c, formatSize(ent.Size)).FontSize(12).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
+					sizeTxt := "--"
+					if size, ok := a.entryDisplaySize(ent); ok {
+						sizeTxt = formatSize(size)
+					}
+					ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
 				}
-				if cols.Modified {
-					ui.Text(c, a.tr.CalendarTime(r.EventTime, a.recentNow())).FontSize(12).TextColor(p.TextMuted).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
+				if cols.Time {
+					ui.Text(c, a.tr.CalendarTime(r.EventTime, a.recentNow())).FontSize(12).TextColor(p.TextMuted).Width(fileListTimeColumnWidth).Shrink(0).TextAlign(ui.End)
 				}
 			})
 			if a.handleEntryClick(c, row, t, idx, ent, menuOpen, nil, &pendingAction) {

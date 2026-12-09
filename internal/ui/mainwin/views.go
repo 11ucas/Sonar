@@ -757,19 +757,15 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 	}
 
 	showAdded := t.CategoryID == ""
-	showTag := a.eng.NativeTagsSupported(t.HostID)
 	tree := mode == ViewTree
 	// List & Tree view shared clickable sort headers
 	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
 		header := ui.Row(c.Key("folder:column-header")).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(fileListRowPadX).AlignItems(ui.Center).
 			Gap(fileListColumnGap).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
-		cols := a.fileListColumns(header, showAdded, tree, showTag)
+		cols := a.fileListColumns(header, showAdded, tree)
 		header.Children(func() {
 			if a.sortHeaderBtn(c, t, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Shrink(1).MinWidth(0).Clicked() {
 				a.toggleSortForTab(t, SortName)
-			}
-			if cols.Tag {
-				ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListTagColumnWidth).Shrink(0)
 			}
 			a.viewFileListMetaHeaders(c, t, cols)
 		})
@@ -840,6 +836,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
 						ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 							ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+							a.viewEntryInlineTag(c, t, ent)
 							a.viewEntryDirPermissionTag(c, t, ent)
 						})
 						if parentDisp := a.compactParentPath(ent.HostID, ent.Path); parentDisp != "" {
@@ -849,14 +846,11 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 				} else {
 					ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+						a.viewEntryInlineTag(c, t, ent)
 						a.viewEntryDirPermissionTag(c, t, ent)
 					})
 				}
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
-
-				if cols.Tag {
-					a.viewEntryTagCell(c, t, ent)
-				}
 				a.viewFileListMetaCells(c, ent, cols)
 			})
 			if a.handleEntryClick(c, row, t, i, ent, menuOpen, nil, &pendingAction) {
@@ -990,14 +984,11 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 
 				ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(a.entryNameColor(ent)).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+					a.viewEntryInlineTag(c, t, ent)
 					a.viewEntryDirPermissionTag(c, t, ent)
 				})
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 			})
-
-			if cols.Tag {
-				a.viewEntryTagCell(c, t, ent)
-			}
 			a.viewFileListMetaCells(c, ent, cols)
 		})
 		target := ent
@@ -1209,9 +1200,6 @@ func (a *App) viewFileListMetaHeaders(c *ui.Context, t *Tab, cols fileListColumn
 	if cols.Size && a.sortHeaderBtn(c, t, a.t("pane.col_size"), SortSize, ui.End).Width(fileListSizeColumnWidth).Shrink(0).Clicked() {
 		a.toggleSortForTab(t, SortSize)
 	}
-	if cols.Modified && a.sortHeaderBtn(c, t, a.t("pane.col_modified"), SortModified, ui.End).Width(fileListModifiedColumnWidth).Shrink(0).Clicked() {
-		a.toggleSortForTab(t, SortModified)
-	}
 	if cols.Added && a.sortHeaderBtn(c, t, a.t("pane.col_added"), SortAdded, ui.End).Width(fileListAddedColumnWidth).Shrink(0).Clicked() {
 		a.toggleSortForTab(t, SortAdded)
 	}
@@ -1221,13 +1209,10 @@ func (a *App) viewFileListMetaCells(c *ui.Context, ent provider.Entry, cols file
 	metaCol := a.entryMetaColor(ent)
 	if cols.Size {
 		sizeTxt := "--"
-		if !ent.IsDir {
-			sizeTxt = formatSize(ent.Size)
+		if size, ok := a.entryDisplaySize(ent); ok {
+			sizeTxt = formatSize(size)
 		}
 		ui.Text(c, sizeTxt).FontSize(12).TextColor(metaCol).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
-	}
-	if cols.Modified {
-		ui.Text(c, a.tr.CalendarTime(ent.ModTime, time.Now())).FontSize(12).TextColor(metaCol).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
 	}
 	if cols.Added {
 		a.viewAddedTime(c, ent)
@@ -1297,15 +1282,17 @@ func (a *App) viewStatusBar(c *ui.Context) {
 		}
 		selEnts := a.selectedEntries(t)
 		if len(selEnts) > 1 {
-			var totalSz int64
-			for _, e := range selEnts {
-				if !e.IsDir {
-					totalSz += e.Size
-				}
+			totalTxt := "--"
+			if totalSz, ok := a.selectedTotalSize(selEnts); ok {
+				totalTxt = formatSize(totalSz)
 			}
-			ui.Text(c, a.tf("status.selected", len(selEnts), formatSize(totalSz))).FontSize(11).FontWeight(500).TextColor(p.TextPrimary)
-		} else if len(selEnts) == 1 && !selEnts[0].IsDir {
-			ui.Text(c, "· "+formatSize(selEnts[0].Size)).FontSize(11).TextColor(p.TextMuted)
+			ui.Text(c, a.tf("status.selected", len(selEnts), totalTxt)).FontSize(11).FontWeight(500).TextColor(p.TextPrimary)
+		} else if len(selEnts) == 1 {
+			if size, ok := a.entryDisplaySize(selEnts[0]); ok {
+				ui.Text(c, "· "+formatSize(size)).FontSize(11).TextColor(p.TextMuted)
+			} else if selEnts[0].IsDir {
+				ui.Text(c, "· --").FontSize(11).TextColor(p.TextMuted)
+			}
 		}
 		a.viewS3Task(c)
 		a.viewTransferCapsule(c)

@@ -14,6 +14,7 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
+	"github.com/11ucas/sonar/internal/dirsize"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/fileops"
@@ -458,6 +459,7 @@ type App struct {
 
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
 	dirWatcher *index.DirWatcher
+	dirSizes   *dirsize.Manager
 
 	// Optional hooks used in tests to control async Tree Mode / tag collection / Directory loading & OS launch
 	treeLoadAsyncFn     func(fn func())
@@ -586,6 +588,11 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		deferredInit:   deferLoad,
 		macPermission:  newMacOSPermissionProvider(),
 	}
+	a.dirSizes = dirsize.NewManager(dirsize.Options{
+		Scan:     a.scanDirectorySize,
+		OnUpdate: a.handleDirSizeUpdate,
+	})
+	a.dirSizes.SetEnabled(eng.Config.AutoFolderSize)
 	a.keymap = shortcut.NewKeymap(eng.Config.Shortcuts, eng.Config.GlobalShortcut)
 	a.unsubHostChange = eng.AddOnHostChange(a.handleHostChange)
 	if eng.Transfers != nil {
@@ -1357,6 +1364,10 @@ func (a *App) Close() {
 	a.favoritesLoading = false
 	a.favoritesSkeleton.reset()
 	a.cancelQuickSearch()
+	if a.dirSizes != nil {
+		a.dirSizes.Close()
+		a.dirSizes = nil
+	}
 	if a.s3Task != nil {
 		a.s3Task.cancel()
 	}
@@ -1447,6 +1458,7 @@ func (a *App) refreshLiveLocalTabs() {
 }
 
 func (a *App) refreshDirsIfVisible(dirs []string) {
+	a.invalidateDirSizes(dirs...)
 	dirty := make(map[string]bool, len(dirs))
 	for _, d := range dirs {
 		dirty[filepath.Clean(d)] = true
@@ -1482,6 +1494,7 @@ func (a *App) refreshDirsIfVisible(dirs []string) {
 }
 
 func (a *App) syncActiveDirWatches() {
+	a.syncDirSizeScopes()
 	if a.dirWatcher == nil {
 		return
 	}
@@ -1522,6 +1535,9 @@ func (a *App) syncActiveDirWatches() {
 func (a *App) refreshTabPreserveSelection(t *Tab) {
 	if t == nil {
 		return
+	}
+	if t.HostID == provider.LocalHostID && t.CategoryID == "" {
+		a.invalidateDirSizes(t.Dir)
 	}
 	if t.HostID != provider.LocalHostID {
 		a.refreshRemoteHostMetadataAsync(t.HostID)
@@ -1828,6 +1844,7 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 		if !appendPage {
 			a.syncPreviewForTab(t)
 		}
+		a.syncDirSizeScopes()
 	}
 
 	if a.categoryLoadAsyncFn != nil {
@@ -2075,6 +2092,7 @@ func (a *App) applyFilterAndSort(t *Tab) {
 	a.sortEntries(out, t.SortField, t.SortDesc)
 
 	t.Filtered = out
+	a.syncDirSizeScopes()
 	if a.effectiveViewMode(t) == ViewTree {
 		a.rebuildTreeRows(t)
 		return
