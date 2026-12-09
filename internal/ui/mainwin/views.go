@@ -1077,8 +1077,151 @@ func (a *App) handleEntryClick(c *ui.Context, el ui.Element, t *Tab, idx int, en
 	return false
 }
 
-func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
+const (
+	gridItemMinWidth    float32 = 144
+	gridItemHeight      float32 = 160
+	gridIconFrameWidth  float32 = 108
+	gridIconFrameHeight float32 = 84
+	gridIconSize        float32 = 64
+	gridThumbWidth      float32 = 100
+	gridThumbHeight     float32 = 76
+	gridNameSlotHeight  float32 = 34
+	gridMetaLineHeight  float32 = 15
+)
+
+type gridTileSpec struct {
+	key               string
+	tab               *Tab
+	idx               int
+	ent               provider.Entry
+	selected          bool
+	multiActive       bool
+	dragState         *dirPaneDragState
+	pendingAction     *func()
+	itemRects         *[]marqueeItemRect
+	anyItemInteracted *bool
+	syncLoad          bool
+	tooltip           bool
+	dropTargets       bool
+}
+
+func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 	p := a.palette
+	ent := spec.ent
+	isMacApp := a.isLocalMacApp(ent)
+	isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && !ent.IsCloudOnly() && IsRasterImageExt(entryIconExtension(ent))
+	active := spec.selected
+
+	item := a.attachEntryDrag(
+		ui.Column(c.Key(spec.key)).FillWidth().Height(gridItemHeight).Padding(4).Gap(4).AlignItems(ui.Center).
+			Radius(9).Border(1, transparentOf(p.BorderSubtle)).Cursor(ui.CursorPointer),
+		spec.tab, ent, spec.idx,
+	)
+	*spec.itemRects = append(*spec.itemRects, marqueeItemRect{Path: ent.Path, Idx: spec.idx, Bounds: item.Bounds()})
+	if item.Pressed() || item.Dragging() {
+		*spec.anyItemInteracted = true
+	}
+	if spec.tooltip {
+		a.glassTooltip(c, item, a.compactDisplayPath(ent.HostID, ent.Path))
+	}
+	menuOpen := a.entryContextMenu(c, item, spec.tab, ent, spec.selected)
+	active = active || menuOpen
+
+	item.Children(func() {
+		iconFrame := ui.Box(c.Key(spec.key+":icon")).Size(gridIconFrameWidth, gridIconFrameHeight).Radius(10).
+			AlignItems(ui.Center).Justify(ui.Center).Clip()
+		iconBg := transparentOf(p.BgHover)
+		if active {
+			iconBg = p.BgActive
+		} else if item.Hovered() {
+			iconBg = p.BgHover
+		}
+		iconFrame.Background(iconFrame.AnimateColor("icon-bg", iconBg, hoverColorAnim))
+		iconFrame.Children(func() {
+			if isImg {
+				if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 320, spec.syncLoad); asset != nil && asset.Bitmap != nil {
+					img := ui.Image(c, asset.Bitmap).Size(gridThumbWidth, gridThumbHeight).Fit(ui.Cover).Radius(6)
+					if ent.IsHidden {
+						img.Opacity(hiddenEntryIconOpacity)
+					}
+					return
+				}
+			}
+			renderIcon := func() { a.viewGridFileIcon(c, ent) }
+			if ent.IsHidden {
+				ui.Box(c).Opacity(hiddenEntryIconOpacity).Children(renderIcon)
+			} else {
+				renderIcon()
+			}
+			a.viewGridCloudBadge(c, ent)
+		})
+
+		nameSlot := ui.Box(c.Key(spec.key + ":name")).Height(gridNameSlotHeight).MaxWidthPercent(100).
+			AlignItems(ui.Center).Justify(ui.Center)
+		nameCol := a.entryNameColor(ent)
+		nameSlot.Children(func() {
+			lblWrap := ui.Box(c).Padding(1, 7).Radius(5).MaxWidthPercent(100).AlignSelf(ui.Center)
+			if active {
+				lblWrap.Background(p.TechBlue)
+				nameCol = ui.Hex("#FFFFFF")
+			}
+			lblWrap.Children(func() {
+				ui.Text(c, a.entryDisplayName(ent)).FontSize(13).FontWeight(500).TextColor(nameCol).
+					MaxLines(2).TruncateMiddle().TextAlign(ui.Center).MaxWidthPercent(100).Shrink(1).MinWidth(0)
+			})
+		})
+
+		meta := ui.Box(c.Key(spec.key + ":meta")).Height(gridMetaLineHeight).MaxWidthPercent(100).
+			AlignItems(ui.Center).Justify(ui.Center)
+		if spec.tab != nil && ent.IsDir && spec.tab.childDirAccess(ent.HostID, ent.Path) != nil {
+			meta.Children(func() { a.viewEntryDirPermissionTag(c, spec.tab, ent) })
+		} else if metaTxt := a.gridEntryMetaText(ent); metaTxt != "" {
+			metaCol := p.TechBlueText
+			if ent.IsHidden {
+				metaCol = metaCol.Alpha(0.6)
+			}
+			meta.Children(func() {
+				ui.Text(c, metaTxt).FontSize(11.5).TextColor(metaCol).SingleLine().TruncateMiddle().
+					TextAlign(ui.Center).MaxWidthPercent(100)
+			})
+		}
+
+		if spec.multiActive {
+			chk := ui.Box(c).Absolute().Left(10).Top(10).Size(16, 16).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
+			if spec.selected {
+				chk.Background(p.TechBlue).Children(func() {
+					ui.Text(c, "✓").FontSize(10).FontWeight(700).TextColor(ui.Hex("#FFFFFF"))
+				})
+			} else {
+				chk.Background(p.BgCanvas.Alpha(0.75)).Border(1, p.BorderDefault)
+			}
+		}
+	})
+
+	if menuOpen {
+		item.Background(p.BgActive)
+	}
+	if spec.dropTargets && ent.IsDir && !isMacApp {
+		if a.attachDirDropWithSplit(c, item, ent.HostID, ent.Path, spec.dragState, func(fn func()) { *spec.pendingAction = fn }) {
+			item.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+		}
+	}
+	if a.handleEntryClick(c, item, spec.tab, spec.idx, ent, menuOpen, nil, spec.pendingAction) {
+		*spec.anyItemInteracted = true
+	}
+}
+
+func (a *App) viewGridFileIcon(c *ui.Context, ent provider.Entry) {
+	if a.usesNativeFileIcon(ent) {
+		if asset := a.thumbs.GetFileIcon(ent.Path, ent.ModTime.UnixNano(), 128, a.win == nil); asset != nil && asset.Bitmap != nil {
+			ui.Image(c, asset.Bitmap).Size(gridIconSize, gridIconSize).Fit(ui.Contain).Shrink(0)
+			return
+		}
+	}
+	ui.Image(c, entryIcon(ent)).Size(gridIconSize, gridIconSize)
+}
+
+func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	syncLoad := a.win == nil
 	items := t.Filtered
 	var pendingAction func()
@@ -1086,107 +1229,26 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState
 	anyItemInteracted := false
 	nearGridEnd := false
 	multiActive := len(t.SelectedSet) > 1
-	gridEl := ui.GridView(c, &t.GridState, len(items), 152, 138, func(i int) {
+	gridEl := ui.GridView(c, &t.GridState, len(items), gridItemMinWidth, gridItemHeight, func(i int) {
 		if t.CategoryID != "" && t.CategoryHasMore && !t.CategoryLoadingMore && len(items) >= categoryPageSize && i >= len(items)-6 {
 			nearGridEnd = true
 		}
 		ent := items[i]
-		selected := t.isPathSelected(ent.Path, i)
-		isMacApp := a.isLocalMacApp(ent)
-		isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && !ent.IsCloudOnly() && IsRasterImageExt(entryIconExtension(ent))
-
-		card := a.attachEntryDrag(
-			ui.Column(c.Key("grid:"+string(ent.HostID)+":"+ent.Path)).Fill().Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
-				Radius(9).Cursor(ui.CursorPointer),
-			t, ent, i,
-		)
-		itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: i, Bounds: card.Bounds()})
-		if card.Pressed() || card.Dragging() {
-			anyItemInteracted = true
-		}
-		if t.CategoryID != "" {
-			a.glassTooltip(c, card, a.compactDisplayPath(ent.HostID, ent.Path))
-		}
-		menuOpen := a.entryContextMenu(c, card, t, ent, selected)
-		hovered := card.Hovered()
-		targetCardBg := transparentOf(p.BgHover)
-		targetCardBorder := transparentOf(p.BorderSubtle)
-		targetFrameBorder := p.BorderSubtle
-		if selected || menuOpen {
-			targetCardBg = p.BgActive
-			targetCardBorder = p.BorderDefault
-			targetFrameBorder = p.BorderDefault
-		} else if hovered {
-			targetCardBg = p.BgHover
-			targetCardBorder = p.BorderSubtle
-			targetFrameBorder = p.BorderDefault
-		}
-		cardBg := card.AnimateColor("bg", targetCardBg, hoverColorAnim)
-		cardBorder := card.AnimateColor("border", targetCardBorder, hoverColorAnim)
-		frameBorder := card.AnimateColor("frameBorder", targetFrameBorder, hoverColorAnim)
-		card.Background(cardBg).Border(1, cardBorder)
-		if ent.IsDir && !isMacApp {
-			if a.attachDirDropWithSplit(c, card, ent.HostID, ent.Path, dragState, func(fn func()) { pendingAction = fn }) {
-				card.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-			}
-		}
-		card.Children(func() {
-			iconBox := ui.Box(c).FillWidth().Height(86).Radius(7).
-				Background(p.BgSidebar).Border(1, frameBorder).
-				AlignItems(ui.Center).Justify(ui.Center).Clip()
-			iconBox.Children(func() {
-				if isImg {
-					if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 320, syncLoad); asset != nil && asset.Bitmap != nil {
-						img := ui.Image(c, asset.Bitmap).Fill().Fit(ui.Cover).Radius(6)
-						if ent.IsHidden {
-							img.Opacity(hiddenEntryIconOpacity)
-						}
-						return
-					}
-				}
-				renderIcon := func() {
-					if isMacApp {
-						a.viewFileIcon(c, ent, 54, 128)
-					} else {
-						a.viewFileIcon(c, ent, 30, 64)
-					}
-				}
-				if ent.IsHidden {
-					ui.Box(c).Opacity(hiddenEntryIconOpacity).Children(renderIcon)
-				} else {
-					renderIcon()
-				}
-				a.viewGridCloudBadge(c, ent)
-			})
-
-			// Crisp filename pill below thumbnail
-			nameCol := a.entryNameColor(ent)
-			lblWrap := ui.Box(c).Padding(1, 7).Radius(5).MaxWidthPercent(100)
-			if selected {
-				lblWrap.Background(p.TextPrimary)
-				nameCol = p.BgCanvas
-			}
-			lblWrap.Children(func() {
-				ui.Row(c).MaxWidthPercent(100).Gap(4).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, a.entryDisplayName(ent)).FontSize(12).FontWeight(500).TextColor(nameCol).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
-					a.viewEntryDirPermissionTag(c, t, ent)
-				})
-			})
-
-			if multiActive {
-				chk := ui.Box(c).Absolute().Left(12).Top(12).Size(16, 16).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
-				if selected {
-					chk.Background(p.TextPrimary).Children(func() {
-						ui.Text(c, "✓").FontSize(10).FontWeight(700).TextColor(p.BgCanvas)
-					})
-				} else {
-					chk.Background(p.BgCanvas.Alpha(0.75)).Border(1, p.BorderDefault)
-				}
-			}
+		a.viewGridTile(c, gridTileSpec{
+			key:               "grid:" + string(ent.HostID) + ":" + ent.Path,
+			tab:               t,
+			idx:               i,
+			ent:               ent,
+			selected:          t.isPathSelected(ent.Path, i),
+			multiActive:       multiActive,
+			dragState:         dragState,
+			pendingAction:     &pendingAction,
+			itemRects:         &itemRects,
+			anyItemInteracted: &anyItemInteracted,
+			syncLoad:          syncLoad,
+			tooltip:           t.CategoryID != "",
+			dropTargets:       true,
 		})
-		if a.handleEntryClick(c, card, t, i, ent, menuOpen, nil, &pendingAction) {
-			anyItemInteracted = true
-		}
 	}).Grow(1).FillWidth().Gap(10).Padding(6, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 	gridEl.TrackScroll(&t.gridScroll)
 	if gridEl.Pressed() {

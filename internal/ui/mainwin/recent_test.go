@@ -173,6 +173,9 @@ func TestRecentViewStartupSidebarSectionsSubTabsAndHistory(t *testing.T) {
 	if !tt.HasText("刚刚 · 1") || !tt.HasText("24 小时内 · 1") || !tt.HasText("7 天内 · 1") {
 		t.Fatal("expected all three section headers in grid view")
 	}
+	if !tt.HasText("7 B") {
+		t.Fatalf("expected recent grid file metadata, got %q", tt.Texts())
+	}
 
 	// Navigate away (Reveal in Folder) -> Back returns to Recent on TabModified -> Back returns to Home -> Forward returns to Recent.
 	app.navigateTo(tab, provider.LocalHostID, subDir, "alpha.md")

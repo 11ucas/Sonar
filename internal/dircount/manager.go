@@ -1,0 +1,412 @@
+package dircount
+
+import (
+	"context"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+const (
+	updateDebounce = 150 * time.Millisecond
+	sweepInterval  = 10 * time.Second
+
+	DefaultWorkers      = 2
+	DefaultCacheTTL     = 60 * time.Second
+	DefaultRetryBackoff = 2 * time.Minute
+	DefaultScanTimeout  = 2 * time.Second
+)
+
+// ScanFunc performs one local directory count.
+type ScanFunc func(context.Context, string) Result
+
+// Options configures a Manager. Zero values receive production defaults.
+type Options struct {
+	Workers      int
+	CacheTTL     time.Duration
+	RetryBackoff time.Duration
+	ScanTimeout  time.Duration
+	Scan         ScanFunc
+	OnUpdate     func()
+}
+
+type cacheEntry struct {
+	count     int
+	truncated bool
+	expires   time.Time
+}
+
+type countJob struct {
+	path   string
+	ctx    context.Context
+	cancel context.CancelFunc
+	queued bool
+}
+
+// Manager schedules immediate-child directory counts with bounded
+// concurrency, deduplicates requests across visible UI scopes, and exposes a
+// shared expiring cache.
+type Manager struct {
+	mu     sync.Mutex
+	opts   Options
+	scopes map[string]map[string]struct{}
+	wanted map[string]int
+	cache  map[string]cacheEntry
+	failed map[string]time.Time
+
+	queue  []string
+	jobs   map[string]*countJob
+	wake   chan struct{}
+	closed chan struct{}
+	wg     sync.WaitGroup
+
+	notifyMu    sync.Mutex
+	notifyTimer *time.Timer
+}
+
+// NewManager creates and starts a directory count manager.
+func NewManager(opts Options) *Manager {
+	if opts.Workers <= 0 {
+		opts.Workers = DefaultWorkers
+	}
+	if opts.CacheTTL <= 0 {
+		opts.CacheTTL = DefaultCacheTTL
+	}
+	if opts.RetryBackoff <= 0 {
+		opts.RetryBackoff = DefaultRetryBackoff
+	}
+	if opts.ScanTimeout <= 0 {
+		opts.ScanTimeout = DefaultScanTimeout
+	}
+	m := &Manager{
+		opts:   opts,
+		scopes: make(map[string]map[string]struct{}),
+		wanted: make(map[string]int),
+		cache:  make(map[string]cacheEntry),
+		failed: make(map[string]time.Time),
+		jobs:   make(map[string]*countJob),
+		wake:   make(chan struct{}, 1),
+		closed: make(chan struct{}),
+	}
+	for i := 0; i < opts.Workers; i++ {
+		m.wg.Add(1)
+		go m.worker()
+	}
+	m.wg.Add(1)
+	go m.sweeper()
+	return m
+}
+
+// SetScopes replaces the full set of visible UI scopes. Paths referenced by any
+// scope remain wanted; paths no longer referenced are cancelled.
+func (m *Manager) SetScopes(scopes map[string][]string) {
+	if m == nil {
+		return
+	}
+	nextScopes := make(map[string]map[string]struct{}, len(scopes))
+	for scope, paths := range scopes {
+		set := make(map[string]struct{}, len(paths))
+		for _, path := range paths {
+			path = filepath.Clean(path)
+			if path == "" || path == "." {
+				continue
+			}
+			set[path] = struct{}{}
+		}
+		if len(set) > 0 {
+			nextScopes[scope] = set
+		}
+	}
+
+	m.mu.Lock()
+	nextWanted := make(map[string]int)
+	for _, paths := range nextScopes {
+		for path := range paths {
+			nextWanted[path]++
+		}
+	}
+	for path := range m.jobs {
+		if nextWanted[path] == 0 {
+			m.removeJobLocked(path)
+		}
+	}
+	m.scopes = nextScopes
+	m.wanted = nextWanted
+	m.enqueueScopesLocked()
+	m.mu.Unlock()
+}
+
+// Lookup returns a fresh cached count.
+func (m *Manager) Lookup(path string) (count int, truncated bool, ok bool) {
+	if m == nil {
+		return 0, false, false
+	}
+	path = filepath.Clean(path)
+	now := time.Now()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry, ok := m.cache[path]
+	if !ok {
+		return 0, false, false
+	}
+	if !entry.expires.After(now) {
+		delete(m.cache, path)
+		m.enqueueLocked(path)
+		return 0, false, false
+	}
+	return entry.count, entry.truncated, true
+}
+
+// Invalidate drops cached counts for paths inside or containing any changed
+// path, and schedules a refresh when the path is still visible.
+func (m *Manager) Invalidate(paths ...string) {
+	if m == nil || len(paths) == 0 {
+		return
+	}
+	cleaned := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if path != "" {
+			cleaned = append(cleaned, filepath.Clean(path))
+		}
+	}
+	m.mu.Lock()
+	for cached := range m.cache {
+		for _, changed := range cleaned {
+			if pathsRelated(cached, changed) {
+				delete(m.cache, cached)
+				delete(m.failed, cached)
+				break
+			}
+		}
+	}
+	for path := range m.failed {
+		for _, changed := range cleaned {
+			if pathsRelated(path, changed) {
+				delete(m.failed, path)
+				break
+			}
+		}
+	}
+	for path := range m.jobs {
+		for _, changed := range cleaned {
+			if pathsRelated(path, changed) {
+				m.removeJobLocked(path)
+				break
+			}
+		}
+	}
+	for path := range m.wanted {
+		for _, changed := range cleaned {
+			if pathsRelated(path, changed) {
+				m.enqueueLocked(path)
+				break
+			}
+		}
+	}
+	m.mu.Unlock()
+}
+
+// Clear cancels pending work and clears all cached results while retaining scopes.
+func (m *Manager) Clear() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.cache = make(map[string]cacheEntry)
+	m.failed = make(map[string]time.Time)
+	m.cancelAllJobsLocked()
+	m.mu.Unlock()
+}
+
+// Close stops all workers and releases manager resources.
+func (m *Manager) Close() {
+	if m == nil {
+		return
+	}
+	m.notifyMu.Lock()
+	if m.notifyTimer != nil {
+		m.notifyTimer.Stop()
+		m.notifyTimer = nil
+	}
+	m.notifyMu.Unlock()
+
+	m.mu.Lock()
+	select {
+	case <-m.closed:
+		m.mu.Unlock()
+		return
+	default:
+	}
+	close(m.closed)
+	m.cancelAllJobsLocked()
+	m.mu.Unlock()
+	m.wg.Wait()
+}
+
+func (m *Manager) worker() {
+	defer m.wg.Done()
+	for {
+		m.mu.Lock()
+		job := m.nextJobLocked()
+		m.mu.Unlock()
+		if job == nil {
+			select {
+			case <-m.closed:
+				return
+			case <-m.wake:
+				continue
+			}
+		}
+
+		ctx, cancel := context.WithTimeout(job.ctx, m.opts.ScanTimeout)
+		result := Result{}
+		if m.opts.Scan != nil {
+			result = m.opts.Scan(ctx, job.path)
+		}
+		cancel()
+
+		notify := false
+		m.mu.Lock()
+		if m.jobs[job.path] == job {
+			delete(m.jobs, job.path)
+		}
+		canceled := job.ctx.Err() != nil
+		stillWanted := m.wanted[job.path] > 0
+		if !canceled && stillWanted && result.Complete && result.Err == nil {
+			m.publishLocked(result, job.path)
+			notify = true
+		} else if !canceled && stillWanted {
+			m.failed[job.path] = time.Now()
+		}
+		job.cancel()
+		m.mu.Unlock()
+		if notify {
+			m.signalUpdate()
+		}
+	}
+}
+
+func (m *Manager) sweeper() {
+	defer m.wg.Done()
+	ticker := time.NewTicker(sweepInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-m.closed:
+			return
+		case now := <-ticker.C:
+			m.mu.Lock()
+			for path := range m.wanted {
+				if entry, ok := m.cache[path]; ok && !entry.expires.After(now) {
+					m.enqueueLocked(path)
+				}
+			}
+			m.mu.Unlock()
+		}
+	}
+}
+
+func (m *Manager) nextJobLocked() *countJob {
+	for len(m.queue) > 0 {
+		path := m.queue[0]
+		m.queue = m.queue[1:]
+		job := m.jobs[path]
+		if job == nil || !job.queued {
+			continue
+		}
+		job.queued = false
+		return job
+	}
+	return nil
+}
+
+func (m *Manager) enqueueScopesLocked() {
+	for path := range m.wanted {
+		m.enqueueLocked(path)
+	}
+}
+
+func (m *Manager) enqueueLocked(path string) {
+	if m.wanted[path] == 0 {
+		return
+	}
+	if entry, ok := m.cache[path]; ok && entry.expires.After(time.Now()) {
+		return
+	}
+	if _, ok := m.jobs[path]; ok {
+		return
+	}
+	if failedAt, ok := m.failed[path]; ok && time.Since(failedAt) < m.opts.RetryBackoff {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.jobs[path] = &countJob{path: path, ctx: ctx, cancel: cancel, queued: true}
+	m.queue = append(m.queue, path)
+	select {
+	case m.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (m *Manager) publishLocked(result Result, root string) {
+	m.cache[root] = cacheEntry{
+		count:     result.Count,
+		truncated: result.Truncated,
+		expires:   time.Now().Add(m.opts.CacheTTL),
+	}
+	delete(m.failed, root)
+}
+
+func (m *Manager) removeJobLocked(path string) {
+	if job := m.jobs[path]; job != nil {
+		job.cancel()
+		delete(m.jobs, path)
+	}
+}
+
+func (m *Manager) cancelAllJobsLocked() {
+	for path := range m.jobs {
+		m.removeJobLocked(path)
+	}
+	m.queue = nil
+}
+
+func (m *Manager) signalUpdate() {
+	if m.opts.OnUpdate == nil {
+		return
+	}
+	m.notifyMu.Lock()
+	if m.notifyTimer != nil {
+		m.notifyMu.Unlock()
+		return
+	}
+	m.notifyTimer = time.AfterFunc(updateDebounce, func() {
+		m.notifyMu.Lock()
+		m.notifyTimer = nil
+		m.notifyMu.Unlock()
+		select {
+		case <-m.closed:
+			return
+		default:
+		}
+		m.opts.OnUpdate()
+	})
+	m.notifyMu.Unlock()
+}
+
+func pathsRelated(a, b string) bool {
+	return a == b || pathContains(a, b) || pathContains(b, a)
+}
+
+func pathContains(parent, child string) bool {
+	rel, err := filepath.Rel(parent, child)
+	if err != nil {
+		return false
+	}
+	return rel != "." && rel != ".." && !filepath.IsAbs(rel) &&
+		!startsWithParent(rel)
+}
+
+func startsWithParent(rel string) bool {
+	return len(rel) >= 3 && rel[:3] == ".."+string(filepath.Separator)
+}

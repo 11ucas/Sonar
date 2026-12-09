@@ -580,7 +580,6 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 }
 
 func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState) {
-	p := a.palette
 	syncLoad := a.win == nil
 	multiActive := len(t.SelectedSet) > 1
 	var pendingAction func()
@@ -593,7 +592,7 @@ func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState) 
 	if availW <= 0 {
 		availW = a.estimateFilePaneWidth() - filePaneEdgeInset*2
 	}
-	cols := int(math.Floor(float64(availW+10) / float64(152+10)))
+	cols := int(math.Floor(float64((availW + 10) / (gridItemMinWidth + 10))))
 	if cols < 1 {
 		cols = 1
 	}
@@ -616,76 +615,19 @@ func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState) 
 							break
 						}
 						ent := t.Filtered[idx]
-						selected := t.isPathSelected(ent.Path, idx)
-						isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && !ent.IsCloudOnly() && IsRasterImageExt(entryIconExtension(ent))
-
-						card := a.attachEntryDrag(
-							ui.Column(c.Key("recent:grid:"+ent.Path)).FillWidth().Height(138).Padding(8, 8, 6, 8).Gap(7).AlignItems(ui.Center).
-								Radius(9).Cursor(ui.CursorPointer),
-							t, ent, idx,
-						)
-						itemRects = append(itemRects, marqueeItemRect{Path: ent.Path, Idx: idx, Bounds: card.Bounds()})
-						if card.Pressed() || card.Dragging() {
-							anyItemInteracted = true
-						}
-						a.glassTooltip(c, card, a.compactDisplayPath(ent.HostID, ent.Path))
-						menuOpen := a.entryContextMenu(c, card, t, ent, selected)
-						hovered := card.Hovered()
-						targetCardBg := transparentOf(p.BgHover)
-						targetCardBorder := transparentOf(p.BorderSubtle)
-						targetFrameBorder := p.BorderSubtle
-						if selected || menuOpen {
-							targetCardBg = p.BgActive
-							targetCardBorder = p.BorderDefault
-							targetFrameBorder = p.BorderDefault
-						} else if hovered {
-							targetCardBg = p.BgHover
-							targetCardBorder = p.BorderSubtle
-							targetFrameBorder = p.BorderDefault
-						}
-						cardBg := card.AnimateColor("bg", targetCardBg, hoverColorAnim)
-						cardBorder := card.AnimateColor("border", targetCardBorder, hoverColorAnim)
-						frameBorder := card.AnimateColor("frameBorder", targetFrameBorder, hoverColorAnim)
-						card.Background(cardBg).Border(1, cardBorder)
-						card.Children(func() {
-							iconBox := ui.Box(c).FillWidth().Height(86).Radius(7).
-								Background(p.BgSidebar).Border(1, frameBorder).
-								AlignItems(ui.Center).Justify(ui.Center).Clip()
-							iconBox.Children(func() {
-								if isImg {
-									if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 320, syncLoad); asset != nil && asset.Bitmap != nil {
-										ui.Image(c, asset.Bitmap).Fill().Fit(ui.Cover).Radius(6)
-										return
-									}
-								}
-								a.viewFileIcon(c, ent, 30, 64)
-								a.viewGridCloudBadge(c, ent)
-							})
-
-							nameCol := p.TextPrimary
-							lblWrap := ui.Box(c).Padding(1, 7).Radius(5).MaxWidthPercent(100)
-							if selected {
-								lblWrap.Background(p.TextPrimary)
-								nameCol = p.BgCanvas
-							}
-							lblWrap.Children(func() {
-								ui.Text(c, a.entryDisplayName(ent)).FontSize(12).FontWeight(500).TextColor(nameCol).SingleLine().TruncateMiddle().TextAlign(ui.Center)
-							})
-
-							if multiActive {
-								chk := ui.Box(c).Absolute().Left(12).Top(12).Size(16, 16).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
-								if selected {
-									chk.Background(p.TextPrimary).Children(func() {
-										ui.Text(c, "✓").FontSize(10).FontWeight(700).TextColor(p.BgCanvas)
-									})
-								} else {
-									chk.Background(p.BgCanvas.Alpha(0.75)).Border(1, p.BorderDefault)
-								}
-							}
+						a.viewGridTile(c, gridTileSpec{
+							key:               "recent:grid:" + ent.Path,
+							tab:               t,
+							idx:               idx,
+							ent:               ent,
+							selected:          t.isPathSelected(ent.Path, idx),
+							multiActive:       multiActive,
+							pendingAction:     &pendingAction,
+							itemRects:         &itemRects,
+							anyItemInteracted: &anyItemInteracted,
+							syncLoad:          syncLoad,
+							tooltip:           true,
 						})
-						if a.handleEntryClick(c, card, t, idx, ent, menuOpen, nil, &pendingAction) {
-							anyItemInteracted = true
-						}
 					}
 				})
 				flatIdx += len(secItems)
