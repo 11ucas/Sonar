@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/favorites"
@@ -1226,7 +1227,7 @@ func (a *App) viewFileListMetaCells(c *ui.Context, ent provider.Entry, cols file
 		ui.Text(c, sizeTxt).FontSize(12).TextColor(metaCol).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
 	}
 	if cols.Modified {
-		ui.Text(c, a.tr.RelTime(ent.ModTime)).FontSize(12).TextColor(metaCol).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
+		ui.Text(c, a.tr.CalendarTime(ent.ModTime, time.Now())).FontSize(12).TextColor(metaCol).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
 	}
 	if cols.Added {
 		a.viewAddedTime(c, ent)
@@ -1234,7 +1235,7 @@ func (a *App) viewFileListMetaCells(c *ui.Context, ent provider.Entry, cols file
 }
 
 func (a *App) viewAddedTime(c *ui.Context, ent provider.Entry) {
-	ui.Text(c, a.tr.RelTime(ent.AddedTime)).FontSize(12).TextColor(a.entryMetaColor(ent)).Width(fileListAddedColumnWidth).Shrink(0).TextAlign(ui.End)
+	ui.Text(c, a.tr.CalendarTime(ent.AddedTime, time.Now())).FontSize(12).TextColor(a.entryMetaColor(ent)).Width(fileListAddedColumnWidth).Shrink(0).TextAlign(ui.End)
 }
 
 func (a *App) sortHeaderBtn(c *ui.Context, t *Tab, label string, field SortField, align ui.Align) ui.Element {

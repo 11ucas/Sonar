@@ -100,7 +100,7 @@ func TestFolderSortByAddedTime(t *testing.T) {
 	tab := app.curTab()
 	tab.ViewMode = ViewList
 	tab.dirSkeleton.reset()
-	older := time.Now().Add(-48 * time.Hour)
+	older := time.Date(2024, 3, 4, 5, 6, 0, 0, time.Local)
 	newer := older.Add(time.Hour)
 	folder := filepath.Join(root, "folder")
 	tab.Entries = []provider.Entry{
@@ -134,8 +134,8 @@ func TestFolderSortByAddedTime(t *testing.T) {
 
 	click("Date Added")
 	assertList("folder", "a-new", "z-new", "old", "unknown")
-	if !tt.HasText("Date Added ↓") || !tt.HasText(app.tr.RelTime(newer)) || !tt.HasText("--") {
-		t.Fatal("expected descending sort indicator, relative time, and missing-time placeholder")
+	if !tt.HasText("Date Added ↓") || !tt.HasText(app.tr.CalendarTime(newer, time.Now())) || !tt.HasText("--") {
+		t.Fatal("expected descending sort indicator, calendar time, and missing-time placeholder")
 	}
 	click("Date Added ↓")
 	assertList("folder", "old", "a-new", "z-new", "unknown")
