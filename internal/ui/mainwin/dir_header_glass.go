@@ -71,13 +71,13 @@ func (a *App) fileListHeaderGlassBackground(c *ui.Context, key string, height fl
 		return
 	}
 	blur.Material(glass.Blur{
-		Radius: 10,
+		Radius: dirPaneGlassBlurRadius,
 		Mask:   &ui.LinearGradient{From: ui.RGB(0, 0, 0), To: ui.Transparent, Angle: 180},
 	})
 	base := dirHeaderTintBase(p)
 	tint := ui.Box(c.Key(key + ":tint")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough()
 	tint.LinearGradient(ui.LinearGradient{
-		From:  base.Alpha(0.58),
+		From:  base.Alpha(dirPaneTintBottom),
 		To:    base.Alpha(0),
 		Angle: 180,
 	})

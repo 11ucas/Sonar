@@ -158,7 +158,7 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 		PassThrough().ZIndex(2)
 	header.Children(func() {
 		var navEl, rightEl ui.Element
-		a.dirHeaderGlassBackground(c, headerKey, dirPaneTabsHeaderHeight)
+		a.dirHeaderGlassBackground(c, headerKey, dirPaneTabsHeaderHeight+filePaneTopInset)
 		topBar := ui.Row(c.Key(fmt.Sprintf("pane-topbar:%d", pane.ID))).
 			Absolute().Top(0).Left(0).Right(0).Bottom(0).
 			Padding(dirPaneTabsTopPad, wsPadRight, 0, wsPadLeft).AlignItems(ui.Center)

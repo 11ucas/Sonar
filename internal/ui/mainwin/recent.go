@@ -563,6 +563,7 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 				anyItemInteracted = true
 			}
 		}).Grow(1).FillWidth().Padding(fileListHeaderHeight+2, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+		listEl.ClipInset(fileListHeaderHeight, 0, 0, 0, 0)
 		listEl.TrackScroll(&t.listScroll)
 		if listEl.Pressed() {
 			a.focusPaneForTab(t)

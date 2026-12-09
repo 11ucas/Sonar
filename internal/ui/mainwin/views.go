@@ -551,6 +551,11 @@ func (a *App) viewWorkspace(c *ui.Context) {
 // Scroll containers extend to the right edge to keep their scrollbars flush.
 const filePaneEdgeInset float32 = 14
 
+// filePaneTopInset separates file pane content from the feature bar.
+// The feature bar glass extends across this inset so the sticky column
+// header reads as part of the same translucent surface.
+const filePaneTopInset float32 = 8
+
 // filePaneBottomInset leaves room to start a marquee below the last item.
 const filePaneBottomInset float32 = 24
 
@@ -584,7 +589,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 		}
 	}
 	paneShell.Children(func() {
-		ui.Column(c.Key("file-pane-content")).Fill().Padding(8, 0, 0, filePaneEdgeInset).Gap(8).Children(func() {
+		ui.Column(c.Key("file-pane-content")).Fill().Padding(filePaneTopInset, 0, 0, filePaneEdgeInset).Gap(8).Children(func() {
 			if t.CategoryID != "" || t.SearchOpen {
 				a.viewDirectoryFilter(c, t)
 			}
@@ -762,7 +767,8 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 			if a.handleEntryClick(c, row, t, i, ent, menuOpen, nil, &pendingAction) {
 				anyItemInteracted = true
 			}
-		}).Grow(1).FillWidth().Padding(fileListHeaderHeight, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+		}).Grow(1).FillWidth().Padding(fileListHeaderHeight, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle()).
+			ClipInset(fileListHeaderHeight, 0, 0, 0, 0)
 		listEl.TrackScroll(&t.listScroll)
 		if listEl.Pressed() {
 			a.focusPaneForTab(t)
@@ -905,7 +911,8 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 		}, &pendingAction) {
 			anyItemInteracted = true
 		}
-	}).Grow(1).FillWidth().Padding(fileListHeaderHeight, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+	}).Grow(1).FillWidth().Padding(fileListHeaderHeight, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle()).
+		ClipInset(fileListHeaderHeight, 0, 0, 0, 0)
 	listEl.TrackScroll(&t.treeScroll)
 	if listEl.Pressed() {
 		a.focusPaneForTab(t)
