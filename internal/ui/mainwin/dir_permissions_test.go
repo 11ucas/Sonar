@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"io/fs"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -102,9 +103,48 @@ func TestDirPermissionErrorClassification(t *testing.T) {
 	}
 }
 
+func TestTCCDirPermissionErrorClassification(t *testing.T) {
+	if isTCCDirPermissionError(fs.ErrPermission) {
+		t.Fatal("POSIX EACCES must not be classified as a TCC denial")
+	}
+	if !isTCCDirPermissionError(syscall.EPERM) {
+		t.Fatal("EPERM must be classified as a TCC denial")
+	}
+	if !isTCCDirPermissionError(errText("open /Users/test/Documents: operation not permitted")) {
+		t.Fatal("operation not permitted text must be classified as a TCC denial")
+	}
+}
+
+func TestDirPermissionScopeClassification(t *testing.T) {
+	home := filepath.Join(string(filepath.Separator), "Users", "alice")
+	for name, path := range map[string]string{
+		"Desktop":   filepath.Join(home, "Desktop"),
+		"Documents": filepath.Join(home, "Documents", "notes"),
+		"Downloads": filepath.Join(home, "Downloads", "archive"),
+	} {
+		if !dirPermissionPathInHomeFolder(home, path, name) {
+			t.Fatalf("expected %s to be inside %s", path, name)
+		}
+	}
+	for _, path := range []string{
+		home,
+		filepath.Join(home, "Documents2"),
+		filepath.Join(home, "Library", "Documents"),
+		filepath.Join(string(filepath.Separator), "tmp", "Documents"),
+	} {
+		if dirPermissionPathInTCCScope(home, path) {
+			t.Fatalf("expected %s to be outside TCC folder scope", path)
+		}
+	}
+}
+
 type errText string
 
 func (e errText) Error() string { return string(e) }
+
+func tccPermissionError() error {
+	return errText("operation not permitted")
+}
 
 func setupPreviewDirPermissionTest(t *testing.T, app *App, root, blocked string) (*Tab, *PreviewTab) {
 	t.Helper()
@@ -139,7 +179,7 @@ func TestPreviewDirPermissionShowsTagAndGrantButton(t *testing.T) {
 	denied := true
 	app.previewDirCountFn = func(_ context.Context, _ provider.FileProvider, _ provider.HostID, dirPath string) (int, bool, error) {
 		if denied && samePathForHost(provider.LocalHostID, dirPath, blocked) {
-			return 0, false, fs.ErrPermission
+			return 0, false, tccPermissionError()
 		}
 		return 0, false, nil
 	}
@@ -149,6 +189,14 @@ func TestPreviewDirPermissionShowsTagAndGrantButton(t *testing.T) {
 	app.dirPermissionOpenSettingsFn = func() error {
 		settingsOpened = true
 		return nil
+	}
+	requestedPath := ""
+	app.dirPermissionRequestFn = func(path string) (dirPermissionRequestOutcome, error) {
+		requestedPath = path
+		if denied {
+			return dirPermissionRequestTCCDenied, tccPermissionError()
+		}
+		return dirPermissionRequestGranted, nil
 	}
 	app.macPermission = &macOSPermissionProvider{
 		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
@@ -172,16 +220,27 @@ func TestPreviewDirPermissionShowsTagAndGrantButton(t *testing.T) {
 	if err := tt.Click("Grant Access to Sonar"); err != nil {
 		t.Fatalf("preview grant button is not clickable: %v", err)
 	}
-	if !settingsOpened {
-		t.Fatal("preview grant button did not open Files & Folders settings")
+	if requestedPath != blocked {
+		t.Fatalf("preview grant requested %q, want %q", requestedPath, blocked)
+	}
+	if settingsOpened {
+		t.Fatal("preview grant button must not open System Settings before the system prompt is denied")
 	}
 	tt.Frame()
-	if !tt.HasText("Waiting for Permission…") {
-		t.Fatal("preview grant button did not enter its waiting state")
+	if !tt.HasText("Check Again") || !tt.HasText("Open System Settings") {
+		t.Fatal("preview permission denial did not offer recheck and System Settings")
+	}
+	if err := tt.Click("Open System Settings"); err != nil {
+		t.Fatal(err)
+	}
+	if !settingsOpened {
+		t.Fatal("explicit System Settings action did not open Files & Folders settings")
 	}
 
 	denied = false
-	app.retryVisibleDirPermissionTabs()
+	if err := tt.Click("Check Again"); err != nil {
+		t.Fatal(err)
+	}
 	waitForDirPermission(t, func() bool {
 		return pt.DirAccess == nil && tab.childDirAccess(provider.LocalHostID, blocked) == nil
 	})
@@ -311,7 +370,7 @@ func TestDirPermissionFallbackGrantFlow(t *testing.T) {
 		HostID: provider.LocalHostID,
 		Path:   filepath.Join(blocked, "note.txt"),
 		Name:   "note.txt",
-	}}, fs.ErrPermission)
+	}}, tccPermissionError())
 
 	app.macPermissionStatus = macOSPermissionDenied
 	app.macPermissionChecked = true
@@ -323,10 +382,15 @@ func TestDirPermissionFallbackGrantFlow(t *testing.T) {
 	app.macPermission = &macOSPermissionProvider{
 		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
 	}
+	requestedPath := ""
+	app.dirPermissionRequestFn = func(path string) (dirPermissionRequestOutcome, error) {
+		requestedPath = path
+		return dirPermissionRequestGranted, nil
+	}
 
 	tab := app.curTab()
 	tab.Dir = blocked
-	app.applyDirLoadError(tab, provider.LocalHostID, blocked, fs.ErrPermission)
+	app.applyDirLoadError(tab, provider.LocalHostID, blocked, tccPermissionError())
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
@@ -353,23 +417,20 @@ func TestDirPermissionFallbackGrantFlow(t *testing.T) {
 	app.SetLanguage(i18n.LangEN)
 	tt.Frame()
 
-	if err := tt.Click("Grant Access to Sonar"); err != nil {
-		t.Fatalf("grant button is not clickable: %v", err)
-	}
-	if !settingsOpened {
-		t.Fatal("grant button did not open Files & Folders settings")
-	}
-	tt.Frame()
-	if !tt.HasText("Waiting for Permission…") {
-		t.Fatal("grant button did not enter its waiting state")
-	}
-
 	setStubDir(t, stub, blocked, []provider.Entry{{
 		HostID: provider.LocalHostID,
 		Path:   filepath.Join(blocked, "note.txt"),
 		Name:   "note.txt",
 	}}, nil)
-	app.retryVisibleDirPermissionTabs()
+	if err := tt.Click("Grant Access to Sonar"); err != nil {
+		t.Fatalf("grant button is not clickable: %v", err)
+	}
+	if requestedPath != blocked {
+		t.Fatalf("grant requested %q, want %q", requestedPath, blocked)
+	}
+	if settingsOpened {
+		t.Fatal("grant button must not open System Settings")
+	}
 	waitForDirPermission(t, func() bool {
 		return tab.DirAccess == nil && len(tab.Filtered) == 1
 	})
@@ -391,7 +452,7 @@ func TestDirPermissionGrantReloadsAllBlockedTabs(t *testing.T) {
 			HostID: provider.LocalHostID,
 			Path:   filepath.Join(dir, "file.txt"),
 			Name:   "file.txt",
-		}}, fs.ErrPermission)
+		}}, tccPermissionError())
 	}
 	app.macPermissionStatus = macOSPermissionDenied
 	app.macPermission = &macOSPermissionProvider{
@@ -402,16 +463,19 @@ func TestDirPermissionGrantReloadsAllBlockedTabs(t *testing.T) {
 		settingsOpened = true
 		return nil
 	}
+	app.dirPermissionRequestFn = func(string) (dirPermissionRequestOutcome, error) {
+		return dirPermissionRequestGranted, nil
+	}
 
 	first := app.curTab()
 	first.Dir = firstPath
-	app.applyDirLoadError(first, provider.LocalHostID, firstPath, fs.ErrPermission)
+	app.applyDirLoadError(first, provider.LocalHostID, firstPath, tccPermissionError())
 	second := app.openNewTabInPane(app.activeDirPaneID)
 	if second == nil {
 		t.Fatal("failed to create second tab")
 	}
 	second.Dir = secondPath
-	app.applyDirLoadError(second, provider.LocalHostID, secondPath, fs.ErrPermission)
+	app.applyDirLoadError(second, provider.LocalHostID, secondPath, tccPermissionError())
 
 	for _, dir := range []string{firstPath, secondPath} {
 		setStubDir(t, stub, dir, []provider.Entry{{
@@ -425,20 +489,42 @@ func TestDirPermissionGrantReloadsAllBlockedTabs(t *testing.T) {
 	if err := tt.Click("Grant Access to Sonar"); err != nil {
 		t.Fatal(err)
 	}
-	if !settingsOpened {
-		t.Fatal("grant button did not open Files & Folders settings")
+	if settingsOpened {
+		t.Fatal("grant button must not open System Settings")
 	}
-	app.retryVisibleDirPermissionTabs()
 	waitForDirPermission(t, func() bool {
 		return first.DirAccess == nil && second.DirAccess == nil &&
 			len(first.Filtered) == 1 && len(second.Filtered) == 1
 	})
 }
 
-func TestDirPermissionGrantFailureShowsRecheck(t *testing.T) {
+func TestDirPermissionGrantShowsWaitingState(t *testing.T) {
 	app, stub, root := newDirPermissionTestApp(t, i18n.LangEN)
 	blocked := filepath.Join(root, "Documents")
-	setStubDir(t, stub, blocked, nil, fs.ErrPermission)
+	setStubDir(t, stub, blocked, nil, tccPermissionError())
+	app.macPermissionStatus = macOSPermissionDenied
+	app.macPermission = &macOSPermissionProvider{
+		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
+	}
+	app.dirPermissionRequestFn = func(string) (dirPermissionRequestOutcome, error) {
+		return dirPermissionRequestTCCDenied, tccPermissionError()
+	}
+	tab := app.curTab()
+	tab.Dir = blocked
+	app.applyDirLoadError(tab, provider.LocalHostID, blocked, tccPermissionError())
+	app.dirPermissionBusy = true
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tt.HasText("Waiting for System Permission…") {
+		t.Fatal("grant flow did not show its system permission waiting state")
+	}
+}
+
+func TestDirPermissionTCCDenialShowsRecheckAndSettings(t *testing.T) {
+	app, stub, root := newDirPermissionTestApp(t, i18n.LangEN)
+	blocked := filepath.Join(root, "Documents")
+	setStubDir(t, stub, blocked, nil, tccPermissionError())
 	app.macPermissionStatus = macOSPermissionDenied
 	app.macPermission = &macOSPermissionProvider{
 		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
@@ -448,25 +534,33 @@ func TestDirPermissionGrantFailureShowsRecheck(t *testing.T) {
 		opened = true
 		return nil
 	}
+	app.dirPermissionRequestFn = func(string) (dirPermissionRequestOutcome, error) {
+		return dirPermissionRequestTCCDenied, tccPermissionError()
+	}
 	tab := app.curTab()
 	tab.Dir = blocked
-	app.applyDirLoadError(tab, provider.LocalHostID, blocked, fs.ErrPermission)
+	app.applyDirLoadError(tab, provider.LocalHostID, blocked, tccPermissionError())
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
 	if err := tt.Click("Grant Access to Sonar"); err != nil {
 		t.Fatal(err)
 	}
-	if !opened {
-		t.Fatal("grant button did not open Files & Folders settings")
+	if opened {
+		t.Fatal("grant button must not open System Settings before the system prompt is denied")
 	}
-	app.retryVisibleDirPermissionTabs()
-	waitForDirPermission(t, func() bool {
-		return tab.DirAccess != nil && tab.DirAccess.Attempted
-	})
 	tt.Frame()
-	if !tt.HasText("Check Again") {
-		t.Fatal("returning without access did not reveal the recheck action")
+	if !tt.HasText("Check Again") || !tt.HasText("Open System Settings") {
+		t.Fatal("TCC denial did not reveal the recheck and System Settings actions")
+	}
+	if !tt.HasText("macOS did not grant access") {
+		t.Fatal("TCC denial did not update the fallback guidance")
+	}
+	if err := tt.Click("Open System Settings"); err != nil {
+		t.Fatal(err)
+	}
+	if !opened {
+		t.Fatal("explicit System Settings action did not open Files & Folders settings")
 	}
 
 	setStubDir(t, stub, blocked, nil, nil)
@@ -476,26 +570,30 @@ func TestDirPermissionGrantFailureShowsRecheck(t *testing.T) {
 	waitForDirPermission(t, func() bool { return tab.DirAccess == nil })
 }
 
-func TestDirPermissionSettingsOpenFailureClearsBusy(t *testing.T) {
+func TestDirPermissionSettingsOpenFailureShowsNote(t *testing.T) {
 	app, stub, root := newDirPermissionTestApp(t, i18n.LangEN)
 	blocked := filepath.Join(root, "Documents")
-	setStubDir(t, stub, blocked, nil, fs.ErrPermission)
+	setStubDir(t, stub, blocked, nil, tccPermissionError())
 	app.macPermissionStatus = macOSPermissionDenied
 	app.macPermission = &macOSPermissionProvider{
 		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
+	}
+	app.dirPermissionRequestFn = func(string) (dirPermissionRequestOutcome, error) {
+		return dirPermissionRequestTCCDenied, tccPermissionError()
 	}
 	app.dirPermissionOpenSettingsFn = func() error { return errText("open failed") }
 
 	tab := app.curTab()
 	tab.Dir = blocked
-	app.applyDirLoadError(tab, provider.LocalHostID, blocked, fs.ErrPermission)
+	app.applyDirLoadError(tab, provider.LocalHostID, blocked, tccPermissionError())
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 	if err := tt.Click("Grant Access to Sonar"); err != nil {
 		t.Fatal(err)
 	}
-	if app.dirPermissionBusy {
-		t.Fatal("failed settings launch left the grant button stuck in its waiting state")
+	tt.Frame()
+	if err := tt.Click("Open System Settings"); err != nil {
+		t.Fatal(err)
 	}
 	if app.statusNote != app.t("dir_perm.open_settings_failed") {
 		t.Fatalf("unexpected settings failure note: %q", app.statusNote)
@@ -550,25 +648,80 @@ func TestDirPermissionFallbackClearsWhenOpeningRecent(t *testing.T) {
 	}
 }
 
+func TestDirPermissionNonTCCPathDoesNotOfferGrant(t *testing.T) {
+	app, stub, root := newDirPermissionTestApp(t, i18n.LangEN)
+	blocked := filepath.Join(root, "restricted")
+	setStubDir(t, stub, blocked, nil, tccPermissionError())
+	app.macPermissionStatus = macOSPermissionDenied
+	app.macPermission = &macOSPermissionProvider{
+		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
+	}
+	requested := false
+	app.dirPermissionRequestFn = func(string) (dirPermissionRequestOutcome, error) {
+		requested = true
+		return dirPermissionRequestGranted, nil
+	}
+
+	tab := app.curTab()
+	tab.Dir = blocked
+	app.applyDirLoadError(tab, provider.LocalHostID, blocked, tccPermissionError())
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tt.HasText("Permission Denied") || !tt.HasText("Retry") {
+		t.Fatal("non-TCC permission failure is missing the denied retry state")
+	}
+	if tt.HasText("Grant Access to Sonar") || tt.HasText("Open System Settings") {
+		t.Fatal("non-TCC permission failure must not offer system authorization")
+	}
+	if requested {
+		t.Fatal("non-TCC permission failure unexpectedly requested system access")
+	}
+}
+
+func TestDirPermissionPosixDenialDoesNotOfferGrant(t *testing.T) {
+	app, stub, root := newDirPermissionTestApp(t, i18n.LangEN)
+	blocked := filepath.Join(root, "Documents")
+	setStubDir(t, stub, blocked, nil, fs.ErrPermission)
+	app.macPermissionStatus = macOSPermissionDenied
+	app.macPermission = &macOSPermissionProvider{
+		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
+	}
+
+	tab := app.curTab()
+	tab.Dir = blocked
+	app.applyDirLoadError(tab, provider.LocalHostID, blocked, fs.ErrPermission)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tt.HasText("Permission Denied") || !tt.HasText("Retry") {
+		t.Fatal("POSIX permission failure is missing the denied retry state")
+	}
+	if tt.HasText("Grant Access to Sonar") {
+		t.Fatal("POSIX permission failure must not offer the TCC prompt")
+	}
+}
+
 func TestTreePermissionModalGrantReopensDirectory(t *testing.T) {
 	app, stub, root := newDirPermissionTestApp(t, i18n.LangEN)
-	blocked := filepath.Join(root, "blocked")
+	blocked := filepath.Join(root, "Documents")
 	setStubDir(t, stub, root, []provider.Entry{{
 		HostID: provider.LocalHostID,
 		Path:   blocked,
-		Name:   "blocked",
+		Name:   "Documents",
 		IsDir:  true,
 	}}, nil)
 	setStubDir(t, stub, blocked, []provider.Entry{{
 		HostID: provider.LocalHostID,
 		Path:   filepath.Join(blocked, "inside.txt"),
 		Name:   "inside.txt",
-	}}, fs.ErrPermission)
+	}}, tccPermissionError())
 	app.macPermissionStatus = macOSPermissionDenied
 	settingsOpened := false
 	app.dirPermissionOpenSettingsFn = func() error {
 		settingsOpened = true
 		return nil
+	}
+	app.dirPermissionRequestFn = func(string) (dirPermissionRequestOutcome, error) {
+		return dirPermissionRequestGranted, nil
 	}
 	app.macPermission = &macOSPermissionProvider{
 		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
@@ -587,18 +740,17 @@ func TestTreePermissionModalGrantReopensDirectory(t *testing.T) {
 		t.Fatal("tree permission modal is missing grantable copy")
 	}
 
-	if err := tt.Click("Grant Access to Sonar"); err != nil {
-		t.Fatal(err)
-	}
-	if !settingsOpened {
-		t.Fatal("tree grant button did not open Files & Folders settings")
-	}
 	setStubDir(t, stub, blocked, []provider.Entry{{
 		HostID: provider.LocalHostID,
 		Path:   filepath.Join(blocked, "inside.txt"),
 		Name:   "inside.txt",
 	}}, nil)
-	app.retryVisibleDirPermissionTabs()
+	if err := tt.Click("Grant Access to Sonar"); err != nil {
+		t.Fatal(err)
+	}
+	if settingsOpened {
+		t.Fatal("tree grant button must not open System Settings")
+	}
 	waitForDirPermission(t, func() bool {
 		return !app.dirPermissionModalOpen && tab.TreeExpanded[blocked] && len(tab.TreeChildren[blocked]) == 1
 	})
@@ -640,6 +792,53 @@ func TestTreePermissionDeniedModalRetries(t *testing.T) {
 	waitForDirPermission(t, func() bool {
 		return !app.dirPermissionModalOpen && tab.TreeExpanded[blocked] && len(tab.TreeChildren[blocked]) == 1
 	})
+}
+
+func TestTreePermissionModalTCCDenialOffersSettings(t *testing.T) {
+	app, stub, root := newDirPermissionTestApp(t, i18n.LangEN)
+	blocked := filepath.Join(root, "Documents")
+	setStubDir(t, stub, root, []provider.Entry{{
+		HostID: provider.LocalHostID,
+		Path:   blocked,
+		Name:   "Documents",
+		IsDir:  true,
+	}}, nil)
+	setStubDir(t, stub, blocked, nil, tccPermissionError())
+	app.macPermissionStatus = macOSPermissionDenied
+	app.macPermission = &macOSPermissionProvider{
+		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
+	}
+	app.dirPermissionRequestFn = func(string) (dirPermissionRequestOutcome, error) {
+		return dirPermissionRequestTCCDenied, tccPermissionError()
+	}
+	settingsOpened := false
+	app.dirPermissionOpenSettingsFn = func() error {
+		settingsOpened = true
+		return nil
+	}
+
+	tab := app.curTab()
+	app.refreshTabPreserveSelection(tab)
+	app.SetViewMode(ViewTree)
+	app.expandTreeDir(tab, blocked)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if err := tt.Click("Grant Access to Sonar"); err != nil {
+		t.Fatal(err)
+	}
+	if settingsOpened {
+		t.Fatal("tree grant button must not open System Settings automatically")
+	}
+	tt.Frame()
+	if !tt.HasText("Check Again") || !tt.HasText("Open System Settings") {
+		t.Fatal("tree TCC denial did not reveal recheck and System Settings")
+	}
+	if err := tt.Click("Open System Settings"); err != nil {
+		t.Fatal(err)
+	}
+	if !settingsOpened {
+		t.Fatal("tree System Settings action did not open Files & Folders settings")
+	}
 }
 
 func TestVisibleDirPermissionFocusRetry(t *testing.T) {

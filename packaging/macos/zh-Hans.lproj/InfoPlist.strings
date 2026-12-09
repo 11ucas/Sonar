@@ -1,0 +1,5 @@
+"NSDesktopFolderUsageDescription" = "Sonar 需要访问“桌面”文件夹，以浏览、预览和管理文件。";
+"NSDocumentsFolderUsageDescription" = "Sonar 需要访问“文稿”文件夹，以浏览、预览和管理文件。";
+"NSDownloadsFolderUsageDescription" = "Sonar 需要访问“下载”文件夹，以浏览、预览和管理文件。";
+"NSNetworkVolumesUsageDescription" = "Sonar 需要访问网络宗卷，以浏览、预览和管理文件。";
+"NSRemovableVolumesUsageDescription" = "Sonar 需要访问可移除宗卷，以浏览、预览和管理文件。";

@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -13,8 +15,9 @@ import (
 )
 
 type dirAccessIssue struct {
-	Path      string
-	Attempted bool
+	Path       string
+	Attempted  bool
+	Promptable bool
 }
 
 type dirAccessMode int
@@ -22,6 +25,14 @@ type dirAccessMode int
 const (
 	dirAccessGrantable dirAccessMode = iota
 	dirAccessDenied
+)
+
+type dirPermissionRequestOutcome int
+
+const (
+	dirPermissionRequestGranted dirPermissionRequestOutcome = iota
+	dirPermissionRequestTCCDenied
+	dirPermissionRequestFailed
 )
 
 func isDirPermissionError(err error) bool {
@@ -47,6 +58,51 @@ func isDirPermissionError(err error) bool {
 	return false
 }
 
+func isTCCDirPermissionError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.EPERM) {
+		return true
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "operation not permitted") ||
+		strings.Contains(message, "eperm")
+}
+
+func dirPermissionPathInHomeFolder(home, path, name string) bool {
+	home = filepath.Clean(strings.TrimSpace(home))
+	path = filepath.Clean(strings.TrimSpace(path))
+	if home == "" || home == "." || path == "" || path == "." {
+		return false
+	}
+	rel, err := filepath.Rel(home, path)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	first := strings.SplitN(rel, string(filepath.Separator), 2)[0]
+	return strings.EqualFold(first, name)
+}
+
+func dirPermissionPathInTCCScope(home, path string) bool {
+	for _, name := range []string{"Desktop", "Documents", "Downloads"} {
+		if dirPermissionPathInHomeFolder(home, path, name) {
+			return true
+		}
+	}
+	return dirPermissionVolumeScope(path)
+}
+
+func (a *App) dirPermissionIssuePromptable(hostID provider.HostID, path string, err error) bool {
+	if hostID != provider.LocalHostID ||
+		a.effectivePlatform() != "darwin" ||
+		a.macPermission == nil ||
+		a.macPermissionStatus == macOSPermissionGranted {
+		return false
+	}
+	return isTCCDirPermissionError(err) && dirPermissionPathInTCCScope(a.homeDir, path)
+}
+
 func (t *Tab) ensureChildDirAccess() map[string]*dirAccessIssue {
 	if t.ChildDirAccess == nil {
 		t.ChildDirAccess = make(map[string]*dirAccessIssue)
@@ -59,6 +115,16 @@ func (t *Tab) childDirAccess(hostID provider.HostID, path string) *dirAccessIssu
 		return nil
 	}
 	return t.ChildDirAccess[cleanPathForHost(hostID, path)]
+}
+
+func (t *Tab) dirAccessIssue(hostID provider.HostID, path string) *dirAccessIssue {
+	if t == nil || strings.TrimSpace(path) == "" {
+		return nil
+	}
+	if t.DirAccess != nil && samePathForHost(hostID, t.DirAccess.Path, path) {
+		return t.DirAccess
+	}
+	return t.childDirAccess(hostID, path)
 }
 
 func (t *Tab) setChildDirAccess(hostID provider.HostID, path string, issue *dirAccessIssue) {
@@ -92,7 +158,8 @@ func (a *App) applyPreviewDirCountResult(dirTab *Tab, pt *PreviewTab, ent provid
 		return
 	}
 	issue := &dirAccessIssue{
-		Path: cleanPathForHost(ent.HostID, ent.Path),
+		Path:       cleanPathForHost(ent.HostID, ent.Path),
+		Promptable: a.dirPermissionIssuePromptable(ent.HostID, ent.Path, err),
 	}
 	if previous != nil &&
 		samePathForHost(ent.HostID, previous.Path, ent.Path) {
@@ -114,7 +181,10 @@ func (a *App) applyDirLoadError(t *Tab, hostID provider.HostID, dir string, err 
 		return
 	}
 	if isDirPermissionError(err) {
-		t.DirAccess = &dirAccessIssue{Path: cleanPathForHost(hostID, dir)}
+		t.DirAccess = &dirAccessIssue{
+			Path:       cleanPathForHost(hostID, dir),
+			Promptable: a.dirPermissionIssuePromptable(hostID, dir, err),
+		}
 		t.ErrMsg = ""
 		return
 	}
@@ -122,8 +192,13 @@ func (a *App) applyDirLoadError(t *Tab, hostID provider.HostID, dir string, err 
 	t.ErrMsg = err.Error()
 }
 
-func (a *App) dirAccessModeFor(hostID provider.HostID) dirAccessMode {
-	if hostID != provider.LocalHostID || a.effectivePlatform() != "darwin" || a.macPermission == nil {
+func (a *App) dirAccessModeFor(hostID provider.HostID, issue *dirAccessIssue) dirAccessMode {
+	if hostID != provider.LocalHostID ||
+		issue == nil ||
+		!issue.Promptable ||
+		a.effectivePlatform() != "darwin" ||
+		a.macPermission == nil ||
+		a.dirPermissionRequestFn == nil {
 		return dirAccessDenied
 	}
 	if a.macPermissionStatus == macOSPermissionGranted {
@@ -139,27 +214,26 @@ func (a *App) openDirPermissionSettings() error {
 	return mygo.Shell.OpenExternal(macOSFilesAndFoldersSettingsURL)
 }
 
+func (a *App) openDirPermissionSettingsWithFeedback() {
+	if err := a.openDirPermissionSettings(); err != nil {
+		a.statusNote = a.t("dir_perm.open_settings_failed")
+	}
+}
+
 func (a *App) openDirPermissionModal(t *Tab, path string) {
 	if t == nil || strings.TrimSpace(path) == "" {
 		return
 	}
 	clean := cleanPathForHost(t.HostID, path)
-	sameTarget := a.dirPermissionModalOpen &&
-		a.dirPermissionModalTab == t &&
-		samePathForHost(t.HostID, a.dirPermissionModalPath, clean)
 	a.dirPermissionModalOpen = true
 	a.dirPermissionModalTab = t
 	a.dirPermissionModalPath = clean
-	if !sameTarget {
-		a.dirPermissionModalAttempted = false
-	}
 }
 
 func (a *App) closeDirPermissionModal() {
 	a.dirPermissionModalOpen = false
 	a.dirPermissionModalTab = nil
 	a.dirPermissionModalPath = ""
-	a.dirPermissionModalAttempted = false
 }
 
 func (a *App) markDirPermissionAttempted(t *Tab, path string, fromModal bool) {
@@ -167,7 +241,9 @@ func (a *App) markDirPermissionAttempted(t *Tab, path string, fromModal bool) {
 		if a.dirPermissionModalOpen &&
 			a.dirPermissionModalTab == t &&
 			samePathForHost(t.HostID, a.dirPermissionModalPath, path) {
-			a.dirPermissionModalAttempted = true
+			if issue := t.childDirAccess(t.HostID, path); issue != nil {
+				issue.Attempted = true
+			}
 		}
 		return
 	}
@@ -186,28 +262,77 @@ func (a *App) markPreviewDirPermissionAttempted(t *Tab, pt *PreviewTab, path str
 	}
 }
 
-func (a *App) startDirPermissionGuide(t *Tab, path string, fromModal bool) {
-	a.startDirPermissionGuideFor(t, path, fromModal, nil)
+func (a *App) markDirPermissionNotPromptable(t *Tab, path string, fromModal bool, preview *PreviewTab) {
+	if preview != nil &&
+		preview.DirAccess != nil &&
+		samePathForHost(preview.HostID, preview.DirAccess.Path, path) {
+		preview.DirAccess.Promptable = false
+	}
+	if t == nil {
+		return
+	}
+	if !fromModal && t.DirAccess != nil && samePathForHost(t.HostID, t.DirAccess.Path, path) {
+		t.DirAccess.Promptable = false
+	}
+	if issue := t.childDirAccess(t.HostID, path); issue != nil {
+		issue.Promptable = false
+	}
+}
+
+func (a *App) startDirPermissionGuide(t *Tab, issue *dirAccessIssue, fromModal bool) {
+	a.startDirPermissionGuideFor(t, issue, fromModal, nil)
 }
 
 func (a *App) startPreviewDirPermissionGuide(t *Tab, pt *PreviewTab) {
 	if pt == nil || pt.DirAccess == nil {
 		return
 	}
-	a.startDirPermissionGuideFor(t, pt.DirAccess.Path, false, pt)
+	a.startDirPermissionGuideFor(t, pt.DirAccess, false, pt)
 }
 
-func (a *App) startDirPermissionGuideFor(t *Tab, path string, fromModal bool, preview *PreviewTab) {
-	if t == nil || a.dirPermissionBusy || a.dirAccessModeFor(t.HostID) != dirAccessGrantable {
+func (a *App) startDirPermissionGuideFor(t *Tab, issue *dirAccessIssue, fromModal bool, preview *PreviewTab) {
+	if t == nil ||
+		issue == nil ||
+		a.dirPermissionBusy ||
+		a.dirPermissionRequestFn == nil ||
+		a.dirAccessModeFor(t.HostID, issue) != dirAccessGrantable {
 		return
 	}
 	a.dirPermissionBusy = true
+	path := issue.Path
 	a.markDirPermissionAttempted(t, path, fromModal)
 	a.markPreviewDirPermissionAttempted(t, preview, path)
-	if err := a.openDirPermissionSettings(); err != nil {
-		a.dirPermissionBusy = false
-		a.statusNote = a.t("dir_perm.open_settings_failed")
+	win := a.win
+	request := a.dirPermissionRequestFn
+	run := func() {
+		outcome, err := request(path)
+		dispatchUI(win, func() {
+			a.dirPermissionBusy = false
+			switch outcome {
+			case dirPermissionRequestGranted:
+				a.clearLocalChildDirAccess()
+				a.retryAllLocalDirPermissionTabs()
+				a.retryAllLocalPreviewDirPermissionTabs()
+				if fromModal &&
+					a.dirPermissionModalOpen &&
+					a.dirPermissionModalTab == t &&
+					samePathForHost(t.HostID, a.dirPermissionModalPath, path) {
+					a.retryDirPermissionModal(t, path)
+				}
+			case dirPermissionRequestTCCDenied:
+			default:
+				a.markDirPermissionNotPromptable(t, path, fromModal, preview)
+				if err != nil && !isDirPermissionError(err) {
+					a.statusNote = a.t("dir_perm.request_failed")
+				}
+			}
+		})
 	}
+	if a.win == nil {
+		run()
+		return
+	}
+	go run()
 }
 
 func (a *App) recheckDirPermission(t *Tab, path string, fromModal bool) {
@@ -343,8 +468,10 @@ func (a *App) clearLocalChildDirAccess() {
 }
 
 func (a *App) retryVisibleDirPermissionTabs() {
-	a.dirPermissionBusy = false
-	if a.effectivePlatform() != "darwin" || a.macPermission == nil || a.dirPermissionChecking {
+	if a.dirPermissionBusy ||
+		a.effectivePlatform() != "darwin" ||
+		a.macPermission == nil ||
+		a.dirPermissionChecking {
 		return
 	}
 	hasVisibleFallback := false
@@ -380,13 +507,14 @@ func (a *App) retryVisibleDirPermissionTabs() {
 }
 
 type dirPermissionPanel struct {
-	key       string
-	hostID    provider.HostID
-	path      string
-	attempted bool
-	onGrant   func()
-	onRecheck func()
-	onRetry   func()
+	key        string
+	hostID     provider.HostID
+	path       string
+	issue      *dirAccessIssue
+	onGrant    func()
+	onRecheck  func()
+	onSettings func()
+	onRetry    func()
 }
 
 func (a *App) viewDirPermissionFallback(c *ui.Context, t *Tab) {
@@ -397,13 +525,14 @@ func (a *App) viewDirPermissionFallback(c *ui.Context, t *Tab) {
 	path := issue.Path
 	ui.Column(c).Fill().Padding(24).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		a.viewDirPermissionPanel(c, dirPermissionPanel{
-			key:       fmt.Sprintf("dir-perm-fallback-%d", t.ID),
-			hostID:    t.HostID,
-			path:      path,
-			attempted: issue.Attempted,
-			onGrant:   func() { a.startDirPermissionGuide(t, path, false) },
-			onRecheck: func() { a.recheckDirPermission(t, path, false) },
-			onRetry:   func() { a.retryDirPermissionFallback(t, path) },
+			key:        fmt.Sprintf("dir-perm-fallback-%d", t.ID),
+			hostID:     t.HostID,
+			path:       path,
+			issue:      issue,
+			onGrant:    func() { a.startDirPermissionGuide(t, issue, false) },
+			onRecheck:  func() { a.recheckDirPermission(t, path, false) },
+			onSettings: func() { a.openDirPermissionSettingsWithFeedback() },
+			onRetry:    func() { a.retryDirPermissionFallback(t, path) },
 		})
 	})
 }
@@ -416,15 +545,17 @@ func (a *App) viewDirPermissionModal(c *ui.Context) {
 	}
 	p := a.palette
 	path := a.dirPermissionModalPath
+	issue := t.dirAccessIssue(t.HostID, path)
 	ui.Box(c).Width(420).Children(func() {
 		a.viewDirPermissionPanel(c, dirPermissionPanel{
-			key:       "dir-perm-modal",
-			hostID:    t.HostID,
-			path:      path,
-			attempted: a.dirPermissionModalAttempted,
-			onGrant:   func() { a.startDirPermissionGuide(t, path, true) },
-			onRecheck: func() { a.recheckDirPermission(t, path, true) },
-			onRetry:   func() { a.retryDirPermissionModal(t, path) },
+			key:        "dir-perm-modal",
+			hostID:     t.HostID,
+			path:       path,
+			issue:      issue,
+			onGrant:    func() { a.startDirPermissionGuide(t, issue, true) },
+			onRecheck:  func() { a.recheckDirPermission(t, path, true) },
+			onSettings: func() { a.openDirPermissionSettingsWithFeedback() },
+			onRetry:    func() { a.retryDirPermissionModal(t, path) },
 		})
 
 		closeBtn := ui.Box(c.Key("dir-perm-modal-close")).Absolute().Top(14).Right(14).
@@ -456,10 +587,12 @@ func (a *App) viewDirPermissionModal(c *ui.Context) {
 
 func (a *App) viewDirPermissionPanel(c *ui.Context, spec dirPermissionPanel) {
 	p := a.palette
-	mode := a.dirAccessModeFor(spec.hostID)
+	mode := a.dirAccessModeFor(spec.hostID, spec.issue)
 	titleKey := "dir_perm.title"
 	descKey := "dir_perm.desc"
-	if mode == dirAccessDenied {
+	if mode == dirAccessGrantable && spec.issue != nil && spec.issue.Attempted {
+		descKey = "dir_perm.prompt_denied_desc"
+	} else if mode == dirAccessDenied {
 		titleKey = "dir_perm.denied_title"
 		descKey = "dir_perm.denied_desc"
 	}
@@ -476,9 +609,11 @@ func (a *App) viewDirPermissionPanel(c *ui.Context, spec dirPermissionPanel) {
 
 		ui.Row(c).Margin(6, 0, 0, 0).Gap(10).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			if mode == dirAccessGrantable {
-				a.viewDirPermissionGrantButton(c, spec)
-				if spec.attempted && !a.dirPermissionBusy {
+				if spec.issue != nil && spec.issue.Attempted && !a.dirPermissionBusy {
 					a.viewDirPermissionRecheckButton(c, spec)
+					a.viewDirPermissionSettingsButton(c, spec)
+				} else {
+					a.viewDirPermissionGrantButton(c, spec)
 				}
 				return
 			}
@@ -529,6 +664,23 @@ func (a *App) viewDirPermissionRecheckButton(c *ui.Context, spec dirPermissionPa
 	}
 }
 
+func (a *App) viewDirPermissionSettingsButton(c *ui.Context, spec dirPermissionPanel) {
+	p := a.palette
+	btn := ui.Row(c.Key(spec.key+"-settings")).Height(36).PaddingX(14).Gap(6).
+		AlignItems(ui.Center).Justify(ui.Center).Radius(8).
+		Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
+	if btn.Hovered() {
+		btn.Background(p.BgHover).Border(1, p.BorderStrong)
+	}
+	btn.Children(func() {
+		ui.Icon(c, theme.IconExternal).Size(13, 13).TextColor(p.TextSecondary)
+		ui.Text(c, a.t("dir_perm.open_settings")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+	})
+	if btn.Clicked() && spec.onSettings != nil {
+		spec.onSettings()
+	}
+}
+
 func (a *App) viewDirPermissionRetryButton(c *ui.Context, spec dirPermissionPanel) {
 	p := a.palette
 	bg := p.TechBlue
@@ -568,11 +720,52 @@ func (a *App) viewPreviewDirPermissionAction(c *ui.Context, t *Tab, pt *PreviewT
 	if t == nil || pt == nil || pt.DirAccess == nil {
 		return
 	}
-	if a.dirAccessModeFor(pt.HostID) == dirAccessGrantable {
+	if a.dirAccessModeFor(pt.HostID, pt.DirAccess) == dirAccessGrantable {
+		if pt.DirAccess.Attempted && !a.dirPermissionBusy {
+			a.viewPreviewDirPermissionRecheckButton(c, t, pt)
+			a.viewPreviewDirPermissionSettingsButton(c, pt)
+			return
+		}
 		a.viewPreviewDirPermissionGrantButton(c, t, pt)
 		return
 	}
 	a.viewPreviewDirPermissionRetryButton(c, t, pt)
+}
+
+func (a *App) viewPreviewDirPermissionRecheckButton(c *ui.Context, t *Tab, pt *PreviewTab) {
+	p := a.palette
+	btn := ui.Row(c.Key(fmt.Sprintf("preview-dir-perm-recheck-%d", pt.ID))).Height(26).
+		PaddingX(9).Gap(5).AlignItems(ui.Center).Justify(ui.Center).Radius(6).
+		Background(p.BgActive).Border(1, p.BorderDefault).Shrink(0).Cursor(ui.CursorPointer)
+	if btn.Hovered() {
+		btn.Background(p.BgHover).Border(1, p.BorderStrong)
+	}
+	btn.Children(func() {
+		ui.Icon(c, theme.IconRefresh).Size(11, 11).TextColor(p.TextSecondary)
+		ui.Text(c, a.t("dir_perm.retry_check")).FontSize(11.5).FontWeight(500).
+			TextColor(p.TextPrimary).SingleLine()
+	})
+	if btn.Clicked() && !a.dirPermissionBusy {
+		a.retryPreviewDirPermission(t, pt)
+	}
+}
+
+func (a *App) viewPreviewDirPermissionSettingsButton(c *ui.Context, pt *PreviewTab) {
+	p := a.palette
+	btn := ui.Row(c.Key(fmt.Sprintf("preview-dir-perm-settings-%d", pt.ID))).Height(26).
+		PaddingX(9).Gap(5).AlignItems(ui.Center).Justify(ui.Center).Radius(6).
+		Background(p.BgActive).Border(1, p.BorderDefault).Shrink(0).Cursor(ui.CursorPointer)
+	if btn.Hovered() {
+		btn.Background(p.BgHover).Border(1, p.BorderStrong)
+	}
+	btn.Children(func() {
+		ui.Icon(c, theme.IconExternal).Size(11, 11).TextColor(p.TextSecondary)
+		ui.Text(c, a.t("dir_perm.open_settings")).FontSize(11.5).FontWeight(500).
+			TextColor(p.TextPrimary).SingleLine()
+	})
+	if btn.Clicked() && !a.dirPermissionBusy {
+		a.openDirPermissionSettingsWithFeedback()
+	}
 }
 
 func (a *App) viewPreviewDirPermissionGrantButton(c *ui.Context, t *Tab, pt *PreviewTab) {

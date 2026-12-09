@@ -66,6 +66,10 @@ sed "s/__VERSION__/${VERSION}/g" "${ROOT_DIR}/packaging/macos/Info.plist.tmpl" \
 # Keep LaunchAgent template inside the bundle so archives never have multiple top-level items.
 cp "${ROOT_DIR}/packaging/macos/com.11ucas.sonar.daemon.plist" "${APP_DIR}/Contents/Resources/"
 
+mkdir -p "${APP_DIR}/Contents/Resources/zh-Hans.lproj"
+cp "${ROOT_DIR}/packaging/macos/zh-Hans.lproj/InfoPlist.strings" \
+  "${APP_DIR}/Contents/Resources/zh-Hans.lproj/InfoPlist.strings"
+
 if [[ -f "${ROOT_DIR}/packaging/icon.svg" ]]; then
   cp "${ROOT_DIR}/packaging/icon.svg" "${APP_DIR}/Contents/Resources/AppIcon.svg"
 fi
