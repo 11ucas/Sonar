@@ -64,7 +64,7 @@ func (a *App) viewPreviewUnifiedToolbar(c *ui.Context, dirTab *Tab, pane *Previe
 
 	p := a.palette
 	main := ui.Row(c).FillWidth().Height(previewToolbarHeight).PaddingX(8).
-		AlignItems(ui.Center).Gap(previewToolbarMainGap).Background(p.BgSidebar).
+		AlignItems(ui.Center).Gap(previewToolbarMainGap).Background(previewChromeBackground(c, p)).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Clip()
 
 	main.Children(func() {
@@ -112,7 +112,7 @@ func (a *App) viewPreviewUnifiedToolbar(c *ui.Context, dirTab *Tab, pane *Previe
 	}
 
 	secondary := ui.Row(c).FillWidth().Height(previewToolbarMoreH).PaddingX(8).
-		AlignItems(ui.Center).Gap(previewToolbarIconGap).Background(p.BgSidebar).
+		AlignItems(ui.Center).Gap(previewToolbarIconGap).Background(previewChromeBackground(c, p)).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Clip().
 		Transition(ui.ElementTransition{
 			Duration: 120 * time.Millisecond,
@@ -154,6 +154,9 @@ func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *Pr
 		if paneWidth := previewPaneAllocatedWidth(dirTab.PreviewRoot, pane.ID, width); paneWidth > 0 {
 			width = paneWidth
 		}
+	}
+	if width > 2*previewCardInset {
+		width -= 2 * previewCardInset
 	}
 	if width < 180 {
 		width = 180

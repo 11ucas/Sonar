@@ -8,7 +8,13 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
+)
+
+const (
+	previewCardInset  float32 = 10
+	previewCardRadius float32 = 14
 )
 
 func (a *App) viewPreviewArea(c *ui.Context, dirTab *Tab) {
@@ -51,36 +57,69 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 		return
 	}
 	p := a.palette
+	prefs := c.Preferences()
 	leafCount := dirTab.PreviewRoot.leafCount()
 	isFocused := pane.ID == dirTab.ActivePreviewPaneID
 	act := pane.activeTab()
 
-	col := ui.Column(c.Key(pane.ID)).Fill().Background(p.BgCanvas).Focusable().Bind(&pane.focusRegion)
+	col := ui.Column(c.Key(pane.ID)).Fill().Padding(previewCardInset).
+		Background(p.BgCanvas).Focusable().Bind(&pane.focusRegion)
 	col.Children(func() {
-		// Subtle focus accent bar at the top of multi-split focused pane
-		if leafCount > 1 {
-			barCol := ui.Color{}
-			if isFocused {
-				barCol = p.AccentInfo
+		border := p.BorderDefault
+		shadow := ui.RGBA(0, 0, 0, 0.18)
+		if !p.Dark {
+			shadow = ui.RGBA(15, 23, 42, 0.08)
+		}
+		if prefs.HighContrast {
+			border = p.BorderStrong
+		}
+
+		card := ui.Column(c.Key(fmt.Sprintf("preview-card:%d", pane.ID))).Fill().
+			Radius(previewCardRadius).Clip().
+			Material(previewCardMaterial(p)).
+			Border(1, border).
+			Shadow(0, 8, 24, 0, shadow)
+		card.Children(func() {
+			// Subtle focus accent bar at the top of multi-split focused pane
+			if leafCount > 1 {
+				barCol := ui.Color{}
+				if isFocused {
+					barCol = p.AccentInfo
+				}
+				ui.Box(c).FillWidth().Height(2).Background(barCol)
 			}
-			ui.Box(c).FillWidth().Height(2).Background(barCol)
-		}
 
-		// 1. Uniform Per-Pane Preview Tab Bar (34px total height across all split panes)
-		a.viewPreviewTabBar(c, dirTab, pane, isFocused, leafCount)
+			// 1. Uniform Per-Pane Preview Tab Bar (34px total height across all split panes)
+			a.viewPreviewTabBar(c, dirTab, pane, isFocused, leafCount)
 
-		// 2. Unified native toolbar: one compact row, with low-frequency actions on demand.
-		if act != nil && act.Plan.Entry.Path != "" {
-			a.viewPreviewUnifiedToolbar(c, dirTab, pane, act)
-		}
+			// 2. Unified native toolbar: one compact row, with low-frequency actions on demand.
+			if act != nil && act.Plan.Entry.Path != "" {
+				a.viewPreviewUnifiedToolbar(c, dirTab, pane, act)
+			}
 
-		// 3. Preview Content Area with 4-edge (25%) split & center (50%) new-tab Drop Zones
-		a.viewPreviewContentWithDropZones(c, dirTab, pane, act)
+			// 3. Preview Content Area with 4-edge (25%) split & center (50%) new-tab Drop Zones
+			a.viewPreviewContentWithDropZones(c, dirTab, pane, act)
+		})
 	})
 	if col.Clicked() {
 		a.focusPaneForTab(dirTab)
 		dirTab.ActivePreviewPaneID = pane.ID
 	}
+}
+
+func previewCardMaterial(p theme.Palette) glass.Glass {
+	tint := ui.RGBA(255, 255, 255, 120.0/255.0)
+	if p.Dark {
+		tint = ui.RGBA(20, 21, 24, 120.0/255.0)
+	}
+	return glass.Glass{Tint: tint, Clarity: 0.2}
+}
+
+func previewChromeBackground(c *ui.Context, p theme.Palette) ui.Color {
+	if c.Preferences().ReduceTransparency {
+		return p.BgSidebar
+	}
+	return p.BgSidebar.Alpha(0.55)
 }
 
 func (a *App) viewPreviewTabBar(c *ui.Context, dirTab *Tab, pane *PreviewPane, isFocused bool, leafCount int) {
@@ -92,7 +131,7 @@ func (a *App) viewPreviewTabBar(c *ui.Context, dirTab *Tab, pane *PreviewPane, i
 
 	bar := ui.Row(c).FillWidth().Height(barH).Padding(0, 8, 0, 8).
 		AlignItems(ui.Center).Gap(4).
-		Background(p.BgSidebar).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+		Background(previewChromeBackground(c, p)).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
 
 	_, fileOverBar := ui.DragOver[DragPayload](bar)
 	_, tabOverBar := ui.DragOver[PreviewTabDragPayload](bar)
