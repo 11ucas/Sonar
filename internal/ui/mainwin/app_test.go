@@ -757,6 +757,9 @@ func TestRenderSnapshots(t *testing.T) {
 	// 3. Grid View in dark monochrome (browsing internal/)
 	app.navigateTo(app.curTab(), app.curTab().HostID, filepath.Join(rootDir, "internal"), "")
 	app.SetViewMode(ViewGrid)
+	if tab := app.curTab(); len(tab.Filtered) > 0 {
+		app.selectPathInTab(tab, tab.Filtered[0].Path)
+	}
 	tt.Frame()
 	savePNG("grid-view-dark.png")
 
