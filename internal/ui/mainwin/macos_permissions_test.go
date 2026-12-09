@@ -128,7 +128,9 @@ func TestMacOSPermissionSettingsCanReopenGuide(t *testing.T) {
 	app.evaluateMacOSPermissionForWindow(nil)
 	app.OpenSettingsModal(SettingsTabGeneral)
 
-	tt := ui.NewTester(app.View, 1280, 1000)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	tt.Scroll(700, 500, 0, 400)
 	tt.Frame()
 	if err := tt.Click("Open System Settings"); err != nil {
 		t.Fatalf("General settings FDA button is not clickable: %v", err)
