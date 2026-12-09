@@ -1009,12 +1009,17 @@ func (a *App) fetchTreeDirPage(t *Tab, clean, token string, interactive bool, on
 			if interactive && isDirPermissionError(err) {
 				delete(t.TreeErrors, clean)
 				delete(t.TreeExpanded, clean)
+				t.setChildDirAccess(hostID, clean, &dirAccessIssue{
+					Path:       cleanPathForHost(hostID, clean),
+					Promptable: a.dirPermissionIssuePromptable(hostID, clean, err),
+				})
 				permissionBlocked = true
 			} else {
 				t.TreeErrors[clean] = err.Error()
 			}
 		} else {
 			delete(t.TreeErrors, clean)
+			t.clearChildDirAccess(hostID, clean)
 			a.syncNativeTagsForEntries(context.Background(), hostID, entries)
 			if token == "" {
 				t.TreeChildren[clean] = entries

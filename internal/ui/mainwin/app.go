@@ -497,12 +497,12 @@ type App struct {
 
 	dirPermissionBusy           bool
 	dirPermissionChecking       bool
+	dirPermissionRequestFn      func(string) (dirPermissionRequestOutcome, error)
 	dirPermissionOpenSettingsFn func() error
 
-	dirPermissionModalOpen      bool
-	dirPermissionModalTab       *Tab
-	dirPermissionModalPath      string
-	dirPermissionModalAttempted bool
+	dirPermissionModalOpen bool
+	dirPermissionModalTab  *Tab
+	dirPermissionModalPath string
 
 	// macOS iCloud Drive state, sync ops, enable modal, and safety modals
 	icloudStatus           icloud.Status
@@ -569,24 +569,25 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 	eng.Preview.SetTheme(p.Name)
 	eng.Preview.SetLang(tr.Lang())
 	a := &App{
-		eng:            eng,
-		themeMode:      themeMode,
-		palette:        p,
-		uiTheme:        theme.MyGoTheme(p),
-		tr:             tr,
-		sidebarWidth:   224,
-		showSidebar:    true,
-		showPreview:    false,
-		vimMode:        eng.Config.VimMode,
-		homeDir:        home,
-		chromePlatform: runtime.GOOS,
-		initialHostID:  hostID,
-		initialDir:     startDir,
-		settingsTab:    SettingsTabGeneral,
-		thumbs:         NewThumbCache(360, nil),
-		appNames:       newAppNameCache(defaultAppNameCacheCap, nil),
-		deferredInit:   deferLoad,
-		macPermission:  newMacOSPermissionProvider(),
+		eng:                    eng,
+		themeMode:              themeMode,
+		palette:                p,
+		uiTheme:                theme.MyGoTheme(p),
+		tr:                     tr,
+		sidebarWidth:           224,
+		showSidebar:            true,
+		showPreview:            false,
+		vimMode:                eng.Config.VimMode,
+		homeDir:                home,
+		chromePlatform:         runtime.GOOS,
+		initialHostID:          hostID,
+		initialDir:             startDir,
+		settingsTab:            SettingsTabGeneral,
+		thumbs:                 NewThumbCache(360, nil),
+		appNames:               newAppNameCache(defaultAppNameCacheCap, nil),
+		deferredInit:           deferLoad,
+		macPermission:          newMacOSPermissionProvider(),
+		dirPermissionRequestFn: newDirPermissionRequester(),
 	}
 	a.dirSizes = dirsize.NewManager(dirsize.Options{
 		Scan:     a.scanDirectorySize,
