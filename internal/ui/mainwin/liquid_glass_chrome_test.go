@@ -106,7 +106,10 @@ func TestLiquidGlassChromeAccessibilityPreferences(t *testing.T) {
 	if imagesEqual(normal, opaque) {
 		t.Fatal("Reduce Transparency should replace glass surfaces")
 	}
-	got := pixelAt(tt, winW, 24, 300)
+	// Sample the card's empty left gutter. Platform-specific sidebar content
+	// (traffic lights, iCloud/tag sections) otherwise shifts rows into any
+	// fixed interior point.
+	got := pixelAt(tt, winW, sidebarCardInset+3, 300)
 	want := app.palette.BgSidebar
 	if got.R != want.R || got.G != want.G || got.B != want.B {
 		t.Fatalf("sidebar should be the opaque theme surface with Reduce Transparency: got %v want %v", got, want)
