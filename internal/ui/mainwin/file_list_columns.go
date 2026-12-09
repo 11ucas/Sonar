@@ -7,8 +7,8 @@ import "github.com/egoist/mygo/ui"
 // fileListNameMinWidth.
 const (
 	fileListSizeColumnWidth  float32 = 64
-	fileListTimeColumnWidth  float32 = 78
-	fileListAddedColumnWidth float32 = 78
+	fileListTimeColumnWidth  float32 = 120
+	fileListAddedColumnWidth float32 = 120
 	fileListColumnGap        float32 = 8
 	fileListRowPadX          float32 = 10
 	fileListNameMinWidth     float32 = 200

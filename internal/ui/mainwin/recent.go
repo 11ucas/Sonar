@@ -557,7 +557,7 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 					ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
 				}
 				if cols.Time {
-					ui.Text(c, a.tr.RelTime(r.EventTime)).FontSize(12).TextColor(p.TextMuted).Width(fileListTimeColumnWidth).Shrink(0).TextAlign(ui.End)
+					ui.Text(c, a.tr.CalendarTime(r.EventTime, a.recentNow())).FontSize(12).TextColor(p.TextMuted).Width(fileListTimeColumnWidth).Shrink(0).TextAlign(ui.End)
 				}
 			})
 			if a.handleEntryClick(c, row, t, idx, ent, menuOpen, nil, &pendingAction) {
