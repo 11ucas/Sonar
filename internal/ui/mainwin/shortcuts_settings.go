@@ -154,7 +154,8 @@ func (a *App) viewShortcutSettingsRow(c *ui.Context, action shortcut.Action) {
 			if action.Customizable && customized {
 				reset := ui.Box(c).Key("settings-shortcut-reset:"+action.ID).
 					Size(22, 22).Radius(5).AlignItems(ui.Center).Justify(ui.Center).
-					Cursor(ui.CursorPointer).Tooltip(a.t("settings.shortcuts_reset"))
+					Cursor(ui.CursorPointer)
+				a.glassTooltip(c, reset, a.t("settings.shortcuts_reset"))
 				if reset.Hovered() {
 					reset.Background(p.BgHover)
 				}
@@ -218,7 +219,8 @@ func (a *App) viewShortcutKeycap(c *ui.Context, row ui.Element, action shortcut.
 	if action.Customizable && !binding.IsZero() && !recording && row.Hovered() {
 		clear := ui.Box(c.Key("settings-shortcut-clear:"+action.ID+":"+strconv.Itoa(slot))).
 			Size(18, 18).Radius(4).AlignItems(ui.Center).Justify(ui.Center).
-			Cursor(ui.CursorPointer).Tooltip(a.t("settings.shortcuts_clear"))
+			Cursor(ui.CursorPointer)
+		a.glassTooltip(c, clear, a.t("settings.shortcuts_clear"))
 		if clear.Hovered() {
 			clear.Background(p.BgHover)
 		}

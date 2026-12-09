@@ -269,7 +269,7 @@ func (a *App) viewS3DirectoryFooter(c *ui.Context, t *Tab) {
 		ui.Spacer(c)
 		switch {
 		case t.directorySearching() && t.s3PageErr != "":
-			ui.Text(c, a.t("s3.search_incomplete")).FontSize(11).TextColor(palette.TextMuted).Tooltip(t.s3PageErr)
+			a.glassTooltip(c, ui.Text(c, a.t("s3.search_incomplete")).FontSize(11).TextColor(palette.TextMuted), t.s3PageErr)
 			if a.directoryIconButton(c, "s3-retry", theme.IconRefresh, a.t("s3.search_retry")).Clicked() {
 				t.searchInput.FocusWith(ui.FocusOptions{PreventScroll: true}, c)
 				a.loadMoreS3(t)
@@ -319,7 +319,7 @@ func (a *App) startS3Upload(p *s3prov.Provider, dir string, names []string, repl
 		a.initiateTransfer(provider.LocalHostID, p.HostID(), names, dir, nil)
 		return
 	}
-	tr, win := a.tr, a.win
+	tr := a.tr
 	label := tr.T("s3.upload")
 	if !p.ConditionalWrites() {
 		label = tr.T("s3.upload_new")
@@ -356,7 +356,13 @@ func (a *App) startS3Upload(p *s3prov.Provider, dir string, names []string, repl
 					err = s3prov.ErrUnsupported
 				case err == nil:
 					message := tr.Tf("s3.confirm_replace", s3prov.DisplayPath(target))
-					if !confirmS3(win, label, message, "", tr.T("s3.replace"), tr.T("dialog.cancel")) {
+					if !a.confirmWaitContext(ctx, &confirmRequest{
+						title:       label,
+						message:     message,
+						action:      tr.T("s3.replace"),
+						cancel:      tr.T("dialog.cancel"),
+						destructive: true,
+					}) {
 						continue
 					}
 				}
@@ -383,14 +389,6 @@ func (a *App) startS3Upload(p *s3prov.Provider, dir string, names []string, repl
 		}
 		return tr.Tf("s3.uploaded", len(uploaded)), nil
 	}, func() { a.refreshS3Tabs(p.HostID()) })
-}
-
-func confirmS3(win *mygo.Window, title, message, detail, action, cancel string) bool {
-	reply, err := mygo.Dialog.Message(mygo.MessageOptions{
-		Parent: win, Type: mygo.MessageWarning, Title: title, Message: message, Detail: detail,
-		Buttons: []string{action, cancel}, DefaultButton: 1, CancelButton: 1, DestructiveButtons: []int{0},
-	})
-	return err == nil && reply.Button == 0
 }
 
 func uploadS3File(ctx context.Context, p *s3prov.Provider, target, local, etag string, progress func(int64, int64)) error {
@@ -452,7 +450,13 @@ func (a *App) startS3Download(p *s3prov.Provider, ent provider.Entry) {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return "", err
 		}
-		if replace && !confirmS3(win, label, tr.Tf("s3.confirm_replace", dest), "", tr.T("s3.replace"), tr.T("dialog.cancel")) {
+		if replace && !a.confirmWaitContext(ctx, &confirmRequest{
+			title:       label,
+			message:     tr.Tf("s3.confirm_replace", dest),
+			action:      tr.T("s3.replace"),
+			cancel:      tr.T("dialog.cancel"),
+			destructive: true,
+		}) {
 			return "", ctx.Err()
 		}
 		return tr.Tf("s3.downloaded", filepath.Base(dest)), downloadS3File(ctx, p, ent.Path, dest, replace, progress)
@@ -496,7 +500,7 @@ func (a *App) startS3Delete(p *s3prov.Provider, entries []provider.Entry) {
 	if !p.Capabilities().Writable || a.s3Task != nil || a.win == nil {
 		return
 	}
-	tr, win := a.tr, a.win
+	tr := a.tr
 	label := tr.T("s3.delete")
 	paths := make([]string, len(entries))
 	for i, entry := range entries {
@@ -504,7 +508,14 @@ func (a *App) startS3Delete(p *s3prov.Provider, entries []provider.Entry) {
 	}
 	var deleted []string
 	a.startS3Task(label, func(ctx context.Context, progress func(string)) (string, error) {
-		if !confirmS3(win, label, tr.Tf("s3.confirm_delete", len(entries), p.Bucket()), strings.Join(paths, "\n"), label, tr.T("dialog.cancel")) {
+		if !a.confirmWaitContext(ctx, &confirmRequest{
+			title:       label,
+			message:     tr.Tf("s3.confirm_delete", len(entries), p.Bucket()),
+			detail:      strings.Join(paths, "\n"),
+			action:      label,
+			cancel:      tr.T("dialog.cancel"),
+			destructive: true,
+		}) {
 			return "", nil
 		}
 		pending := entries
@@ -519,7 +530,13 @@ func (a *App) startS3Delete(p *s3prov.Provider, entries []provider.Entry) {
 			}
 			detail := strings.Join(issues, "\n")
 			message := tr.Tf("s3.delete_partial", len(deleted), len(failed))
-			if !confirmS3(win, label, message, detail, tr.T("s3.retry_failed"), tr.T("dialog.cancel")) {
+			if !a.confirmWaitContext(ctx, &confirmRequest{
+				title:   label,
+				message: message,
+				detail:  detail,
+				action:  tr.T("s3.retry_failed"),
+				cancel:  tr.T("dialog.cancel"),
+			}) {
 				return message, nil
 			}
 			pending = failed

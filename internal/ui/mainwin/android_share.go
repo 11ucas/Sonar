@@ -148,27 +148,31 @@ func (a *App) deleteAndroidFile(t *Tab, ent provider.Entry) {
 	if !ok {
 		return
 	}
-	win, tr := a.win, a.tr
+	tr := a.tr
 	label := tr.T("android.delete")
-	go func() {
-		if !confirmS3(win, label, tr.Tf("android.delete_confirm", ent.Name), "", label, tr.T("dialog.cancel")) {
+	a.confirmThen(&confirmRequest{
+		title:       label,
+		message:     tr.Tf("android.delete_confirm", ent.Name),
+		action:      label,
+		cancel:      tr.T("dialog.cancel"),
+		destructive: true,
+	}, func(confirmed bool) {
+		if !confirmed {
 			return
 		}
-		win.Update(func() {
-			var removed bool
-			a.startS3Task(label, func(ctx context.Context, _ func(string)) (string, error) {
-				if err := fs.RemoveSingle(ctx, ent.Path); err != nil {
-					return "", fmt.Errorf("%s: %w", label, err)
-				}
-				removed = true
-				return tr.Tf("android.deleted", ent.Name), nil
-			}, func() {
-				if removed {
-					t.clearSelection()
-					a.syncPreviewTabsOnTrash(ent.HostID, []string{ent.Path})
-				}
-				a.reloadVisibleTabs()
-			})
+		var removed bool
+		a.startS3Task(label, func(ctx context.Context, _ func(string)) (string, error) {
+			if err := fs.RemoveSingle(ctx, ent.Path); err != nil {
+				return "", fmt.Errorf("%s: %w", label, err)
+			}
+			removed = true
+			return tr.Tf("android.deleted", ent.Name), nil
+		}, func() {
+			if removed {
+				t.clearSelection()
+				a.syncPreviewTabsOnTrash(ent.HostID, []string{ent.Path})
+			}
+			a.reloadVisibleTabs()
 		})
-	}()
+	})
 }

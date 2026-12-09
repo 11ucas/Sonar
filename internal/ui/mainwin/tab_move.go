@@ -470,7 +470,7 @@ func (a *App) viewMoveConflictDialog(c *ui.Context) {
 		noteKey = "dialog.conflict_folder_note"
 	}
 
-	ui.Column(c).Width(460).Background(p.BgElevated).Padding(18).Gap(12).Children(func() {
+	ui.Column(c).Width(460).Padding(18).Gap(12).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			ui.Text(c, a.t("dialog.conflict_title")).FontSize(14).FontWeight(600).TextColor(p.TextPrimary).Grow(1)
 			if total > 1 {

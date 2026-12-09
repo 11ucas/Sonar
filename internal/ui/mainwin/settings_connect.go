@@ -204,27 +204,28 @@ func (a *App) revokeConnectPeer(fingerprint, name string) {
 	if a.connectBusy {
 		return
 	}
-	confirm := a.confirmPeerRevokeFn
-	if confirm == nil {
-		confirm = func(peerName string) bool {
-			if a.win == nil {
-				return false
-			}
-			return confirmS3(
-				a.win,
-				a.t("settings.connect_revoke"),
-				a.tf("settings.connect_revoke_confirm", peerName),
-				a.t("settings.connect_revoke_detail"),
-				a.t("settings.connect_revoke"),
-				a.t("dialog.cancel"),
-			)
-		}
+	revoke := func() {
+		a.runConnectPeerAction(func(ctx context.Context) error {
+			return a.eng.RevokeConnectPeer(ctx, fingerprint)
+		})
 	}
-	if !confirm(name) {
+	if confirm := a.confirmPeerRevokeFn; confirm != nil {
+		if confirm(name) {
+			revoke()
+		}
 		return
 	}
-	a.runConnectPeerAction(func(ctx context.Context) error {
-		return a.eng.RevokeConnectPeer(ctx, fingerprint)
+	a.confirmThen(&confirmRequest{
+		title:       a.t("settings.connect_revoke"),
+		message:     a.tf("settings.connect_revoke_confirm", name),
+		detail:      a.t("settings.connect_revoke_detail"),
+		action:      a.t("settings.connect_revoke"),
+		cancel:      a.t("dialog.cancel"),
+		destructive: true,
+	}, func(confirmed bool) {
+		if confirmed {
+			revoke()
+		}
 	})
 }
 
@@ -232,26 +233,26 @@ func (a *App) revokeAllConnectPeers() {
 	if a.connectBusy {
 		return
 	}
-	confirm := a.confirmPeerRevokeFn
-	if confirm == nil {
-		confirm = func(string) bool {
-			if a.win == nil {
-				return false
-			}
-			return confirmS3(
-				a.win,
-				a.t("settings.connect_revoke_all"),
-				a.t("settings.connect_revoke_all_confirm"),
-				"",
-				a.t("settings.connect_revoke_all"),
-				a.t("dialog.cancel"),
-			)
-		}
+	revoke := func() {
+		a.runConnectPeerAction(a.eng.RevokeAllConnectPeers)
 	}
-	if !confirm(a.t("settings.connect_revoke_all")) {
+	if confirm := a.confirmPeerRevokeFn; confirm != nil {
+		if confirm(a.t("settings.connect_revoke_all")) {
+			revoke()
+		}
 		return
 	}
-	a.runConnectPeerAction(a.eng.RevokeAllConnectPeers)
+	a.confirmThen(&confirmRequest{
+		title:       a.t("settings.connect_revoke_all"),
+		message:     a.t("settings.connect_revoke_all_confirm"),
+		action:      a.t("settings.connect_revoke_all"),
+		cancel:      a.t("dialog.cancel"),
+		destructive: true,
+	}, func(confirmed bool) {
+		if confirmed {
+			revoke()
+		}
+	})
 }
 
 func (a *App) runConnectPeerAction(action func(context.Context) error) {
@@ -382,8 +383,8 @@ func (a *App) viewSettingsConnect(c *ui.Context) {
 						})
 						ui.Column(c).Grow(1).MinWidth(0).Gap(8).Children(func() {
 							ui.Text(c, a.t("settings.connect_scan_hint")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary)
-							ui.Text(c, status.InviteURL).Font("DejaVu Sans Mono").FontSize(9.5).TextColor(p.TextMuted).
-								SingleLine().TruncateMiddle().Tooltip(status.InviteURL)
+							a.glassTooltip(c, ui.Text(c, status.InviteURL).Font("DejaVu Sans Mono").FontSize(9.5).TextColor(p.TextMuted).
+								SingleLine().TruncateMiddle(), status.InviteURL)
 							ui.Text(c, a.tf("settings.connect_expires", formatConnectCountdown(status.InviteExpiresAt))).
 								FontSize(10.5).TextColor(p.TextMuted)
 							ui.Row(c).Gap(6).Children(func() {

@@ -257,7 +257,7 @@ func (a *App) viewTransferConflictDialog(c *ui.Context) {
 	remaining := total - st.Cursor
 	dstDisplay := a.compactDisplayPath(st.DstHost, st.DstDir)
 
-	ui.Column(c).Width(460).Background(p.BgElevated).Padding(18).Gap(12).Children(func() {
+	ui.Column(c).Width(460).Padding(18).Gap(12).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			ui.Text(c, a.t("transfer.conflict_title")).FontSize(14).FontWeight(600).TextColor(p.TextPrimary).Grow(1)
 			if total > 1 {
@@ -360,7 +360,8 @@ func (a *App) viewTransferCapsule(c *ui.Context) {
 
 	pill := ui.Row(c.Key("status:transfer-capsule")).Padding(2, 8).Gap(5).AlignItems(ui.Center).
 		Radius(99).Background(p.BgActive).Border(1, p.BorderSubtle).
-		Cursor(ui.CursorPointer).Tooltip(a.t("transfer.capsule_tip"))
+		Cursor(ui.CursorPointer)
+	a.glassTooltip(c, pill, a.t("transfer.capsule_tip"))
 	if pill.Hovered() {
 		pill.Border(1, p.BorderStrong)
 	}
@@ -716,7 +717,8 @@ func (a *App) viewTransferRow(c *ui.Context, tv transfer.TaskView) {
 func (a *App) transferMiniIconBtn(c *ui.Context, key string, icon *ui.SVG, tip string) ui.Element {
 	p := a.palette
 	b := ui.Box(c.Key(key)).Size(26, 26).Radius(6).AlignItems(ui.Center).Justify(ui.Center).
-		Cursor(ui.CursorPointer).Tooltip(tip)
+		Cursor(ui.CursorPointer)
+	a.glassTooltip(c, b, tip)
 	if b.Hovered() {
 		b.Background(p.BgHover)
 	}

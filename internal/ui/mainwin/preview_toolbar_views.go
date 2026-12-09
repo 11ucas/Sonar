@@ -359,7 +359,8 @@ func (a *App) previewToolbarSegIcon(c *ui.Context, group, itemKey string, icon *
 	p := a.palette
 	b := ui.Box(c.Key("preview-toolbar-seg:"+group+":"+itemKey)).Size(24, 24).Radius(4).
 		AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
-		Tooltip(tip).Label(tip).Role(ui.RoleButton)
+		Label(tip).Role(ui.RoleButton)
+	a.glassTooltip(c, b, tip)
 	if active {
 		b.Background(p.BgActive)
 	} else if b.Hovered() {
@@ -446,8 +447,9 @@ func (a *App) openPreviewExternal(dirTab *Tab, pane *PreviewPane, pt *PreviewTab
 func (a *App) previewToolIconButton(c *ui.Context, key string, icon *ui.SVG, tip string, active, disabled bool) ui.Element {
 	p := a.palette
 	b := ui.Box(c.Key(key)).Size(previewToolbarIconSize, previewToolbarIconSize).Radius(5).
-		AlignItems(ui.Center).Justify(ui.Center).Tooltip(tip).Label(tip).Role(ui.RoleButton).
+		AlignItems(ui.Center).Justify(ui.Center).Label(tip).Role(ui.RoleButton).
 		Disabled(disabled)
+	a.glassTooltip(c, b, tip)
 	if !disabled {
 		b.Cursor(ui.CursorPointer)
 	}
@@ -562,8 +564,9 @@ func (a *App) viewPreviewToolbarMenu(c *ui.Context, pt *PreviewTab, item preview
 	p := a.palette
 	btn := ui.Box(c.Key(fmt.Sprintf("preview-toolbar-menu:%d:%s", pt.ID, item.ID))).
 		Size(previewToolbarIconSize, previewToolbarIconSize).Radius(5).
-		AlignItems(ui.Center).Justify(ui.Center).Tooltip(previewToolbarTip(a, item)).
+		AlignItems(ui.Center).Justify(ui.Center).
 		Label(previewToolbarTip(a, item)).Role(ui.RoleButton).Disabled(item.Disabled)
+	a.glassTooltip(c, btn, previewToolbarTip(a, item))
 	if !item.Disabled {
 		btn.Cursor(ui.CursorPointer)
 	}
@@ -610,7 +613,8 @@ func (a *App) viewPreviewToolbarSegmented(c *ui.Context, pt *PreviewTab, item pr
 			}
 			b := ui.Box(c.Key(fmt.Sprintf("preview-toolbar-seg-opt:%d:%s:%s", pt.ID, item.ID, opt.ID))).
 				Size(24, 24).Radius(4).AlignItems(ui.Center).Justify(ui.Center).
-				Tooltip(tip).Label(tip).Role(ui.RoleButton).Disabled(opt.Disabled)
+				Label(tip).Role(ui.RoleButton).Disabled(opt.Disabled)
+			a.glassTooltip(c, b, tip)
 			if !opt.Disabled {
 				b.Cursor(ui.CursorPointer)
 			}
@@ -649,7 +653,8 @@ func (a *App) viewPreviewToolbarStepper(c *ui.Context, pt *PreviewTab, item prev
 	}
 	readout := ui.Box(c).Height(24).MinWidth(26).PaddingX(5).Radius(5).
 		AlignItems(ui.Center).Justify(ui.Center).Background(p.BgCanvas).
-		Border(1, p.BorderSubtle).Tooltip(item.Tooltip)
+		Border(1, p.BorderSubtle)
+	a.glassTooltip(c, readout, item.Tooltip)
 	readout.Children(func() {
 		ui.Text(c, value).Font("DejaVu Sans Mono").FontSize(10.5).TextColor(p.TextPrimary).SingleLine()
 	})
@@ -924,16 +929,17 @@ func (a *App) viewPreviewToolbarMeta(c *ui.Context, meta []string, maxWidth floa
 	p := a.palette
 	box := ui.Box(c).PaddingX(3).MaxWidth(maxWidth).Children(func() {
 		ui.Text(c, text).Font("DejaVu Sans Mono").FontSize(10.5).TextColor(p.TextMuted).
-			SingleLine().TruncateMiddle().Tooltip(text)
+			SingleLine().TruncateMiddle()
 	})
-	box.Tooltip(text)
+	a.glassTooltip(c, box, text)
 }
 
 func (a *App) viewPreviewMoreActionsButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab, entries []previewToolbarEntry) {
 	p := a.palette
 	btn := ui.Box(c.Key("preview-toolbar-more")).Size(previewToolbarIconSize, previewToolbarIconSize).Radius(5).
 		AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
-		Tooltip(a.t("preview.more_actions")).Label(a.t("preview.more_actions")).Role(ui.RoleButton)
+		Label(a.t("preview.more_actions")).Role(ui.RoleButton)
+	a.glassTooltip(c, btn, a.t("preview.more_actions"))
 	if btn.Hovered() {
 		btn.Background(p.BgHover)
 	}
@@ -960,11 +966,10 @@ func (a *App) viewPreviewMoreActionsButton(c *ui.Context, dirTab *Tab, pane *Pre
 func (a *App) previewToolbarMenuButtonOptions() ui.PopoverMenuButtonOptions {
 	return ui.PopoverMenuButtonOptions{
 		Panel: func(panel ui.Element) {
+			a.styleGlassPanel(panel)
 			panel.Transition(dropdownTransition)
 		},
-		Item: func(item ui.Element) {
-			item.Transition(hoverColorTransition)
-		},
+		Item: a.stylePopupMenuItem,
 	}
 }
 

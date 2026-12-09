@@ -316,7 +316,7 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 		titleKey = "remote.edit_title"
 	}
 
-	ui.Column(c).Width(560).Background(p.BgElevated).Children(func() {
+	ui.Column(c).Width(560).Children(func() {
 		// Header
 		ui.Row(c).FillWidth().Padding(14, 20).AlignItems(ui.Center).Gap(10).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
@@ -413,8 +413,9 @@ func (a *App) viewModalCloseButton(c *ui.Context, key string, disabled bool, onC
 	p := a.palette
 	btn := ui.Box(c.Key(key)).Size(28, 28).Radius(99).
 		AlignItems(ui.Center).Justify(ui.Center).
-		Cursor(ui.CursorPointer).Tooltip(a.t("settings.close")).
+		Cursor(ui.CursorPointer).
 		Role(ui.RoleButton).Label(a.t("settings.close")).Disabled(disabled)
+	a.glassTooltip(c, btn, a.t("settings.close"))
 	targetBg := transparentOf(p.BgHover)
 	targetBorder := p.BorderSubtle
 	targetFg := p.TextMuted
@@ -650,8 +651,8 @@ func (a *App) viewFieldLabelRow(c *ui.Context, key, label string, optional bool,
 func (a *App) viewInfoTip(c *ui.Context, key, label, tip string) {
 	p := a.palette
 	info := ui.Box(c.Key(key)).Size(16, 16).Radius(99).
-		AlignItems(ui.Center).Justify(ui.Center).
-		Tooltip(tip).Label(label)
+		AlignItems(ui.Center).Justify(ui.Center).Label(label)
+	a.glassTooltip(c, info, tip)
 	fg := p.TextMuted
 	if info.Hovered() {
 		fg = p.TextPrimary
@@ -667,7 +668,7 @@ func (a *App) viewModalCheckbox(c *ui.Context, key, label, tip string, value *bo
 		AlignItems(ui.Center).Gap(7).Padding(3, 2).Radius(5).
 		Cursor(ui.CursorPointer).Label(label).Disabled(a.addHostBusy)
 	if tip != "" {
-		cb.Tooltip(tip)
+		a.glassTooltip(c, cb, tip)
 	}
 	checked := *value
 	hovered := cb.Hovered() && !a.addHostBusy
@@ -713,13 +714,14 @@ func (a *App) viewDaemonFormFields(c *ui.Context) {
 	if a.addHostIsRelay && a.addHostMode == "edit" {
 		ui.Column(c).FillWidth().Gap(5).Children(func() {
 			a.viewFieldLabelRow(c, "connect-url-readonly", a.t("remote.connect_url"), false, a.t("remote.connect_edit_hint"), "", nil, nil)
-			ui.Row(c).FillWidth().Height(34).PaddingX(10).Gap(8).AlignItems(ui.Center).
+			row := ui.Row(c).FillWidth().Height(34).PaddingX(10).Gap(8).AlignItems(ui.Center).
 				Background(p.BgSidebar).Border(1, p.BorderSubtle).Radius(7).
-				Tooltip(a.addHostEndpoint).Children(func() {
-				ui.Icon(c, theme.IconLock).Size(12, 12).TextColor(p.TextMuted)
-				ui.Text(c, a.addHostEndpoint).Font("DejaVu Sans Mono").FontSize(11).
-					TextColor(p.TextMuted).Grow(1).SingleLine().TruncateMiddle()
-			})
+				Children(func() {
+					ui.Icon(c, theme.IconLock).Size(12, 12).TextColor(p.TextMuted)
+					ui.Text(c, a.addHostEndpoint).Font("DejaVu Sans Mono").FontSize(11).
+						TextColor(p.TextMuted).Grow(1).SingleLine().TruncateMiddle()
+				})
+			a.glassTooltip(c, row, a.addHostEndpoint)
 		})
 		return
 	}

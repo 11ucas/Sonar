@@ -142,7 +142,7 @@ func (a *App) viewShortcutsModal(c *ui.Context) {
 		groups = append(groups, r)
 	}
 
-	ui.Column(c).Width(748).MaxHeight(560).Background(p.BgElevated).Children(func() {
+	ui.Column(c).Width(748).MaxHeight(560).Children(func() {
 		ui.Row(c).FillWidth().Padding(12, 18).AlignItems(ui.Center).Gap(10).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			ui.Icon(c, theme.IconLogo).Size(16, 16).TextColor(p.IconBrand)

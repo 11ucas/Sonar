@@ -293,7 +293,7 @@ func (a *App) viewRemoteDirPickerModal(c *ui.Context) {
 		prov, _ = a.eng.Registry.Get(st.HostID)
 	}
 
-	ui.Column(c).Width(580).Height(480).Background(p.BgElevated).Padding(18).Gap(10).Children(func() {
+	ui.Column(c).Width(580).Height(480).Padding(18).Gap(10).Children(func() {
 		// Header
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Icon(c, theme.IconSend).Size(16, 16).TextColor(p.TechBlue)
@@ -361,7 +361,8 @@ func (a *App) viewRemoteDirPickerModal(c *ui.Context) {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			upBtn := ui.Box(c.Key("rpicker:up")).Size(28, 28).Radius(6).Background(p.BgCanvas).
 				Border(1, p.BorderSubtle).AlignItems(ui.Center).Justify(ui.Center).
-				Cursor(ui.CursorPointer).Tooltip(a.t("transfer.picker_up"))
+				Cursor(ui.CursorPointer)
+			a.glassTooltip(c, upBtn, a.t("transfer.picker_up"))
 			upBtn.Children(func() {
 				ui.Icon(c, theme.IconBack).Size(13, 13).TextColor(p.TextSecondary)
 			})

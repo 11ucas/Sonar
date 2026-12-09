@@ -618,7 +618,7 @@ func (a *App) viewNativeTagPicker(c *ui.Context) {
 			break
 		}
 	}
-	ui.Column(c).Width(560).MaxHeight(560).Background(p.BgElevated).Children(func() {
+	ui.Column(c).Width(560).MaxHeight(560).Children(func() {
 		ui.Row(c).FillWidth().Padding(14, 16).AlignItems(ui.Center).Gap(10).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			ui.Icon(c, theme.IconSearch).Size(15, 15).TextColor(p.TextSecondary)
@@ -707,7 +707,7 @@ func (a *App) viewNativeTagPicker(c *ui.Context) {
 						} else {
 							sw.Border(1, p.BorderDefault)
 						}
-						sw.Tooltip(a.tf("native_tags.color", swatchColor))
+						a.glassTooltip(c, sw, a.tf("native_tags.color", swatchColor))
 						if sw.Clicked() {
 							a.nativeTagPickerNewColor = swatchColor
 						}
@@ -783,9 +783,10 @@ func (a *App) viewEntryInlineTag(c *ui.Context, t *Tab, ent provider.Entry) {
 	cell := ui.Box(c.Key("inlinetag:" + string(ent.HostID) + ":" + ent.Path)).
 		MaxWidth(inlineNativeTagMaxWidth).Shrink(0).AlignItems(ui.Start)
 	if editable {
-		cell.Cursor(ui.CursorPointer).Tooltip(a.t("native_tags.edit_hint"))
+		cell.Cursor(ui.CursorPointer)
+		a.glassTooltip(c, cell, a.t("native_tags.edit_hint"))
 	} else if native && !ent.NativeTagsKnown {
-		cell.Tooltip(a.t("native_tags.unavailable"))
+		a.glassTooltip(c, cell, a.t("native_tags.unavailable"))
 	}
 	cell.Children(func() {
 		pill := ui.Box(c).MaxWidth(inlineNativeTagMaxWidth).Padding(1, 6).Radius(99).Border(1, p.BorderDefault)

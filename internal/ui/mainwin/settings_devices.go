@@ -172,7 +172,8 @@ func (a *App) viewSettingsDeviceRow(c *ui.Context, device engine.HostDevice) {
 func (a *App) deviceActionButton(c *ui.Context, key string, icon *ui.SVG, tip string, danger bool) ui.Element {
 	p := a.palette
 	btn := ui.Box(c.Key(key)).Size(26, 26).Radius(6).AlignItems(ui.Center).Justify(ui.Center).
-		Cursor(ui.CursorPointer).Tooltip(tip).Role(ui.RoleButton).Label(tip)
+		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(tip)
+	a.glassTooltip(c, btn, tip)
 	if btn.Hovered() {
 		if danger {
 			btn.Background(p.BgHover)
@@ -211,26 +212,22 @@ func (a *App) viewDeviceKindBadge(c *ui.Context, kind string) {
 }
 
 func (a *App) confirmRemoveRemoteHost(hostID provider.HostID, name string) {
-	confirm := a.confirmHostRemovalFn
-	if confirm == nil {
-		confirm = a.defaultRemoveHostConfirmation
-	}
-	if !confirm(name) {
+	if confirm := a.confirmHostRemovalFn; confirm != nil {
+		if confirm(name) {
+			a.removeRemoteHost(hostID, name)
+		}
 		return
 	}
-	a.removeRemoteHost(hostID, name)
-}
-
-func (a *App) defaultRemoveHostConfirmation(name string) bool {
-	if a.win == nil {
-		return false
-	}
-	return confirmS3(
-		a.win,
-		a.t("device.remove_host"),
-		a.tf("device.remove_confirm", name),
-		a.t("device.remove_confirm_detail"),
-		a.t("device.remove_action"),
-		a.t("dialog.cancel"),
-	)
+	a.confirmThen(&confirmRequest{
+		title:       a.t("device.remove_host"),
+		message:     a.tf("device.remove_confirm", name),
+		detail:      a.t("device.remove_confirm_detail"),
+		action:      a.t("device.remove_action"),
+		cancel:      a.t("dialog.cancel"),
+		destructive: true,
+	}, func(confirmed bool) {
+		if confirmed {
+			a.removeRemoteHost(hostID, name)
+		}
+	})
 }

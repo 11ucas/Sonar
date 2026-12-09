@@ -201,7 +201,7 @@ func (a *App) viewActionDialog(c *ui.Context) {
 		confirmLabel = a.t("dialog.create")
 	}
 
-	ui.Column(c).Width(420).Background(p.BgElevated).Padding(18).Gap(12).Children(func() {
+	ui.Column(c).Width(420).Padding(18).Gap(12).Children(func() {
 		ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
 		if a.dialogKind == DialogRename {
 			ui.Text(c, a.dialogEntry.Path).FontSize(11.5).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
@@ -624,7 +624,7 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 	p := a.palette
 	pq := search.ParseQuery(a.quickQuery)
 
-	ui.Column(c).Width(640).MaxHeight(450).Background(p.BgElevated).Children(func() {
+	ui.Column(c).Width(640).MaxHeight(450).Children(func() {
 		var submitted bool
 		// Top Search Input + Mode Pills
 		quickField := ui.Row(c).FillWidth().Height(48).PaddingX(14).AlignItems(ui.Center).Gap(10).

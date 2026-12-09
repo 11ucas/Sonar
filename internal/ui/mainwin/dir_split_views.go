@@ -198,33 +198,43 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 			if t != nil && t.DirAccess == nil {
 				curMode := a.effectiveViewMode(t)
 				segGrp := fmt.Sprintf("view-mode:%d", pane.ID)
-				ui.Row(c).Shrink(0).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-					if a.segIconBtn(c, segGrp, "list", theme.IconList, a.t("toolbar.list_view"), curMode == ViewList).Clicked() {
+				segShell := ui.Row(c.Key(fmt.Sprintf("view-mode-group:%d", pane.ID))).
+					Shrink(0).Height(topbarControlSize).Padding(3).Radius(99).
+					AlignItems(ui.Center).Gap(2)
+				segShell = a.styleTopbarSurface(segShell, topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface)
+				segShell.Children(func() {
+					if a.topbarSegIconBtn(c, segGrp, "list", theme.IconList, a.t("toolbar.list_view"), curMode == ViewList).Clicked() {
 						a.markWindowInteracted()
 						a.SetViewModeForTab(t, ViewList)
 					}
-					if a.segIconBtn(c, segGrp, "grid", theme.IconGrid, a.t("toolbar.grid_view"), curMode == ViewGrid).Clicked() {
+					if a.topbarSegIconBtn(c, segGrp, "grid", theme.IconGrid, a.t("toolbar.grid_view"), curMode == ViewGrid).Clicked() {
 						a.markWindowInteracted()
 						a.SetViewModeForTab(t, ViewGrid)
 					}
-					if a.segIconBtn(c, segGrp, "tree", theme.IconTree, a.t("toolbar.tree_view"), curMode == ViewTree).Clicked() {
+					if a.topbarSegIconBtn(c, segGrp, "tree", theme.IconTree, a.t("toolbar.tree_view"), curMode == ViewTree).Clicked() {
 						a.markWindowInteracted()
 						a.SetViewModeForTab(t, ViewTree)
 					}
 				})
 
-				if a.pillToggle(c, a.t("toolbar.vim"), a.vimMode).Shrink(0).Clicked() {
+				vimState := topbarButtonDefault
+				if a.vimMode {
+					vimState = topbarButtonAccent
+				}
+				if a.topbarCircleButton(c, fmt.Sprintf("toggle-vim:%d", pane.ID), theme.IconVim, a.t("toolbar.vim"), 14, vimState).Clicked() {
 					a.setActiveDirPane(pane.ID)
 					a.vimMode = !a.vimMode
 					a.saveConfigAsync()
 				}
 				previewIcon := theme.IconPreviewOff
 				previewTip := a.t("toolbar.preview_auto_open")
+				previewState := topbarButtonDefault
 				if t.AutoPreview {
 					previewIcon = theme.IconPreview
 					previewTip = a.t("toolbar.preview_close")
+					previewState = topbarButtonNeutralActive
 				}
-				if a.previewEyeBtn(c.Key(fmt.Sprintf("toggle-preview:%d", pane.ID)), previewIcon, previewTip, t.AutoPreview).Shrink(0).Clicked() {
+				if a.topbarCircleButton(c, fmt.Sprintf("toggle-preview:%d", pane.ID), previewIcon, previewTip, 15, previewState).Clicked() {
 					a.setActiveDirPane(pane.ID)
 					a.toggleTabAutoPreview(t)
 				}
@@ -250,17 +260,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 
 	group.Children(func() {
 		if hasLeft {
-			leftBtn := ui.Box(c.Key("tabs-scroll-left")).Size(22, 22).Shrink(0).Radius(5).
-				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
-				Label(a.t("tabs.scroll_left")).Tooltip(a.t("tabs.scroll_left"))
-			fg := p.TextSecondary
-			if leftBtn.Hovered() {
-				leftBtn.Background(p.BgHover)
-				fg = p.TextPrimary
-			}
-			leftBtn.Children(func() {
-				ui.Icon(c, theme.IconBack).Size(12, 12).TextColor(fg)
-			})
+			leftBtn := a.topbarCircleButton(c, fmt.Sprintf("tabs-scroll-left:%d", pane.ID), theme.IconBack, a.t("tabs.scroll_left"), 12, topbarButtonDefault)
 			if leftBtn.Clicked() {
 				target := max(float32(0), pane.tabScroll.X-dirTabScrollStep)
 				pane.tabScroll.ScrollTo(target, 0, tabScrollAnim)
@@ -320,10 +320,11 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 
 				el := ui.Row(c.Key(fmt.Sprintf("dir-tab:%d", curTabItem.ID))).
 					MinWidth(dirTabMinWidth).MaxWidth(dirTabMaxWidth).Shrink(0).
-					Height(28).Padding(0, 7, 0, 10).Gap(6).
-					AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
-					Tooltip(a.dirTabTooltip(curTabItem)).
+					Height(topbarTabHeight).Padding(0, 9, 0, 11).Gap(6).
+					AlignItems(ui.Center).Radius(99).Cursor(ui.CursorPointer).
+					Role(ui.RoleGroup).Label(a.tabDisplayTitle(curTabItem)).
 					Drag(DirTabDragPayload{PaneID: pane.ID, TabID: curTabItem.ID})
+				a.glassTooltip(c, el, a.dirTabTooltip(curTabItem))
 
 				if pane.scrollReqTabID == curTabItem.ID {
 					el.ScrollIntoView(ui.ScrollIntoViewOptions{
@@ -333,32 +334,37 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 					pane.scrollReqTabID = 0
 				}
 
-				// Identical Tab styling whether unsplit or split
-				targetBg := transparentOf(p.BgHover)
+				// Identical Tab styling whether unsplit or split.
+				hovered := el.Hovered()
+				el = a.styleTopbarSurface(el, topbarTabSurfaceFor(p, c.Preferences(), active, hovered))
 				targetFg := p.TextSecondary
-				if active {
-					targetBg = p.BgActive
-					targetFg = p.TextPrimary
-				} else if el.Hovered() {
-					targetBg = p.BgHover
+				if active || hovered {
 					targetFg = p.TextPrimary
 				}
-				bg := el.AnimateColor("bg", targetBg, hoverColorAnim)
-				fg := el.AnimateColor("fg", targetFg, hoverColorAnim)
-				if bg.A > 0 {
-					el.Background(bg)
-				}
+				fg := el.AnimateColor("tab-fg", targetFg, hoverColorAnim)
 
 				// Same-bar reorder & cross-pane tab drop on pill
+				insertSide := 0
 				if dragTab, over := ui.DragOver[DirTabDragPayload](el); over && !(dragTab.PaneID == pane.ID && dragTab.TabID == curTabItem.ID) {
 					px, _, ptrOver := el.PointerPosition()
 					b := el.Bounds()
 					if ptrOver && b.W > 0 && px >= b.W/2 {
-						el.BorderWidth(0, 2, 0, 0).BorderColor(p.AccentInfo).Background(p.AccentInfoBg)
+						insertSide = 1
 					} else {
-						el.BorderWidth(0, 0, 0, 2).BorderColor(p.AccentInfo).Background(p.AccentInfoBg)
+						insertSide = -1
 					}
+					el.Background(p.AccentInfoBg)
 				}
+				el.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+					if insertSide == 0 {
+						return
+					}
+					x := r.X
+					if insertSide > 0 {
+						x = r.X + r.W - 2
+					}
+					pt.Fill(ui.Rect{X: x, Y: r.Y + 4, W: 2, H: r.H - 8}, p.AccentInfo, 1)
+				})
 				if dropTab, ok := ui.Drop[DirTabDragPayload](el); ok {
 					px, _, ptrOver := el.PointerPosition()
 					b := el.Bounds()
@@ -430,22 +436,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 					ui.Icon(c, tabIcon).Size(13, 13).Shrink(0).TextColor(fg)
 					ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
 					if canClose {
-						closeBtn := ui.Box(c.Key("close")).Padding(2).Shrink(0).Radius(4).Cursor(ui.CursorPointer).
-							Label(a.t("menu.close_tab")).Tooltip(a.t("menu.close_tab"))
-						targetCloseBg := transparentOf(p.BgHover)
-						targetCloseFg := p.TextMuted
-						if closeBtn.Hovered() {
-							targetCloseBg = p.BorderDefault
-							targetCloseFg = p.TextPrimary
-						}
-						closeBg := closeBtn.AnimateColor("bg", targetCloseBg, hoverColorAnim)
-						closeFg := closeBtn.AnimateColor("fg", targetCloseFg, hoverColorAnim)
-						if closeBg.A > 0 {
-							closeBtn.Background(closeBg)
-						}
-						closeBtn.Children(func() {
-							ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(closeFg)
-						})
+						closeBtn := a.topbarTabCloseButton(c)
 						if closeBtn.Clicked() {
 							paneID, tabID := pane.ID, curTabItem.ID
 							pendingTabOp = func() {
@@ -469,25 +460,14 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 		})
 
 		if hasRight {
-			rightBtn := ui.Box(c.Key("tabs-scroll-right")).Size(22, 22).Shrink(0).Radius(5).
-				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
-				Label(a.t("tabs.scroll_right")).Tooltip(a.t("tabs.scroll_right"))
-			fg := p.TextSecondary
-			if rightBtn.Hovered() {
-				rightBtn.Background(p.BgHover)
-				fg = p.TextPrimary
-			}
-			rightBtn.Children(func() {
-				ui.Icon(c, theme.IconForward).Size(12, 12).TextColor(fg)
-			})
+			rightBtn := a.topbarCircleButton(c, fmt.Sprintf("tabs-scroll-right:%d", pane.ID), theme.IconForward, a.t("tabs.scroll_right"), 12, topbarButtonDefault)
 			if rightBtn.Clicked() {
 				target := min(pane.tabScroll.MaxX, pane.tabScroll.X+dirTabScrollStep)
 				pane.tabScroll.ScrollTo(target, 0, tabScrollAnim)
 			}
 		}
 
-		newTabBtn := a.iconBtn(c.Key(fmt.Sprintf("new-tab:%d", pane.ID)), theme.IconPlus, a.t("toolbar.new_tab")).
-			Label(a.t("toolbar.new_tab")).Shrink(0)
+		newTabBtn := a.topbarCircleButton(c, fmt.Sprintf("new-tab:%d", pane.ID), theme.IconPlus, a.t("toolbar.new_tab"), 14, topbarButtonDefault)
 		if newTabBtn.Clicked() {
 			paneID := pane.ID
 			pendingTabOp = func() {
