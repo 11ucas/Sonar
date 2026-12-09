@@ -187,12 +187,6 @@ func TestGlassTooltipKeepsAccessibleDescription(t *testing.T) {
 	}
 }
 
-func TestPopupGlassClarity(t *testing.T) {
-	if got := popupGlassMaterial().Clarity; got != 0.3 {
-		t.Fatalf("popup glass clarity = %v, want 0.3", got)
-	}
-}
-
 func TestICloudConfirmModalsDefaultToCancel(t *testing.T) {
 	fx := newICloudTestFixture(t, true, i18n.LangEN)
 	app := fx.app

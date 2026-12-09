@@ -966,12 +966,10 @@ func (a *App) viewPreviewMoreActionsButton(c *ui.Context, dirTab *Tab, pane *Pre
 func (a *App) previewToolbarMenuButtonOptions() ui.PopoverMenuButtonOptions {
 	return ui.PopoverMenuButtonOptions{
 		Panel: func(panel ui.Element) {
-			styleGlassPanel(panel)
+			a.styleGlassPanel(panel)
 			panel.Transition(dropdownTransition)
 		},
-		Item: func(item ui.Element) {
-			item.Transition(hoverColorTransition)
-		},
+		Item: a.stylePopupMenuItem,
 	}
 }
 

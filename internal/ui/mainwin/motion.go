@@ -225,7 +225,7 @@ func (a *App) viewModalWithOptions(c *ui.Context, key string, open *bool, quick 
 					Border(1, p.BorderDefault).
 					Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.32))
 			} else {
-				panel.Material(popupGlassMaterial()).BorderWidth(0).NoShadow()
+				a.styleGlassPanel(panel)
 			}
 			// Absorb pointer clicks inside the panel so they don't dismiss via stage.
 			_ = panel.Clicked()
@@ -294,12 +294,10 @@ func (a *App) viewAnimatedChevron(c *ui.Context, key string, open bool, size flo
 func (a *App) contextMenuOptions() ui.PopoverMenuOptions {
 	return ui.PopoverMenuOptions{
 		Panel: func(panel ui.Element) {
-			styleGlassPanel(panel)
+			a.styleGlassPanel(panel)
 			panel.Transition(dropdownTransition)
 		},
-		Item: func(item ui.Element) {
-			item.Transition(hoverColorTransition)
-		},
+		Item: a.stylePopupMenuItem,
 	}
 }
 

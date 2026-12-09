@@ -338,7 +338,7 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 		panel.MinWidth(max(selectorBtn.Bounds().W, 220)).MaxWidth(280).
 			Margin(4, 0, 0, 0).Padding(5).Radius(8).
 			Transition(dropdownTransition)
-		styleGlassPanel(panel)
+		a.styleGlassPanel(panel)
 
 		ui.Column(c).FillWidth().Gap(2).Children(func() {
 			for _, h := range a.eng.Registry.Hosts() {
@@ -353,11 +353,11 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 				targetTextCol := p.TextSecondary
 				weight := 400
 				if isActive {
-					targetRowBg = p.BgActive
+					targetRowBg = popupSelectedBackground(p)
 					targetTextCol = p.TextPrimary
 					weight = 500
 				} else if row.Hovered() {
-					targetRowBg = p.BgHover
+					targetRowBg = popupHoverBackground(p)
 					targetTextCol = p.TextPrimary
 				}
 				rowBg := row.AnimateColor("bg", targetRowBg, hoverColorAnim)
@@ -403,7 +403,7 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 				AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
 			targetAddBg := transparentOf(p.BgHover)
 			if addRow.Hovered() {
-				targetAddBg = p.BgHover
+				targetAddBg = popupHoverBackground(p)
 			}
 			addBg := addRow.AnimateColor("bg", targetAddBg, hoverColorAnim)
 			if addBg.A > 0 {

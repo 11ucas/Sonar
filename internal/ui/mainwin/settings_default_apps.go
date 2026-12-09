@@ -160,7 +160,7 @@ func (a *App) viewDefaultAppSelect(c *ui.Context, idx int, cat string) {
 	sel.Popup(func(panel ui.Element) {
 		panel.Width(196).Margin(4, 0, 0, 0).Padding(4).Radius(8).
 			Transition(dropdownTransition)
-		styleGlassPanel(panel)
+		a.styleGlassPanel(panel)
 
 		type selectOpt struct {
 			id       string
@@ -193,11 +193,11 @@ func (a *App) viewDefaultAppSelect(c *ui.Context, idx int, cat string) {
 			targetFg := p.TextSecondary
 			weight := 400
 			if opt.selected {
-				targetBg = p.BgActive
+				targetBg = popupSelectedBackground(p)
 				targetFg = p.TextPrimary
 				weight = 500
 			} else if item.Highlighted() || item.Hovered() {
-				targetBg = p.BgHover
+				targetBg = popupHoverBackground(p)
 				targetFg = p.TextPrimary
 			}
 			bg := item.AnimateColor("bg", targetBg, hoverColorAnim)

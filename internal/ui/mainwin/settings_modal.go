@@ -411,7 +411,7 @@ func (a *App) viewLanguageSelect(c *ui.Context) {
 	sel.Popup(func(panel ui.Element) {
 		panel.Width(136).Margin(4, 0, 0, 0).Padding(4).Radius(8).
 			Transition(dropdownTransition)
-		styleGlassPanel(panel)
+		a.styleGlassPanel(panel)
 		options := []string{i18n.LangZH, i18n.LangEN}
 		for _, code := range options {
 			optCode := code
@@ -422,11 +422,11 @@ func (a *App) viewLanguageSelect(c *ui.Context) {
 			targetFg := p.TextSecondary
 			weight := 400
 			if isSelected {
-				targetBg = p.BgActive
+				targetBg = popupSelectedBackground(p)
 				targetFg = p.TextPrimary
 				weight = 500
 			} else if item.Highlighted() || item.Hovered() {
-				targetBg = p.BgHover
+				targetBg = popupHoverBackground(p)
 				targetFg = p.TextPrimary
 			}
 			bg := item.AnimateColor("bg", targetBg, hoverColorAnim)
