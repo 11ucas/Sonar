@@ -560,6 +560,16 @@ func fileTreeScrollbarStyle() ui.ScrollbarStyle {
 	return ui.ScrollbarStyle{TrackWidth: 6, ThumbWidth: 6, Flush: true}
 }
 
+func (a *App) stickyFileListHeader(c *ui.Context, key string) ui.Element {
+	header := ui.Row(c.Key(key)).
+		Absolute().Top(0).Left(0).Right(filePaneEdgeInset).Height(fileListHeaderHeight).
+		PaddingX(fileListRowPadX).AlignItems(ui.Center).Gap(fileListColumnGap).
+		BorderWidth(0, 0, 1, 0).BorderColor(a.palette.BorderSubtle).
+		PassThrough().ZIndex(2)
+	a.fileListHeaderGlassBackground(c, key, fileListHeaderHeight)
+	return header
+}
+
 func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	p := a.palette
 
@@ -657,8 +667,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 	tree := mode == ViewTree
 	// List & Tree view shared clickable sort headers
 	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
-		header := ui.Row(c.Key("folder:column-header")).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(fileListRowPadX).AlignItems(ui.Center).
-			Gap(fileListColumnGap).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+		header := a.stickyFileListHeader(c, "folder:column-header")
 		cols := a.fileListColumns(header, showAdded, tree)
 		header.Children(func() {
 			if a.sortHeaderBtn(c, t, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Shrink(1).MinWidth(0).Clicked() {
@@ -753,7 +762,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 			if a.handleEntryClick(c, row, t, i, ent, menuOpen, nil, &pendingAction) {
 				anyItemInteracted = true
 			}
-		}).Grow(1).FillWidth().Padding(0, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+		}).Grow(1).FillWidth().Padding(fileListHeaderHeight, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 		listEl.TrackScroll(&t.listScroll)
 		if listEl.Pressed() {
 			a.focusPaneForTab(t)
@@ -896,7 +905,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 		}, &pendingAction) {
 			anyItemInteracted = true
 		}
-	}).Grow(1).FillWidth().Padding(0, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+	}).Grow(1).FillWidth().Padding(fileListHeaderHeight, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 	listEl.TrackScroll(&t.treeScroll)
 	if listEl.Pressed() {
 		a.focusPaneForTab(t)

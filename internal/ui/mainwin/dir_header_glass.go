@@ -16,10 +16,11 @@ import (
 const (
 	dirPaneTabsHeaderHeight float32 = 36
 	dirPaneTabsTopPad       float32 = 3
+	fileListHeaderHeight    float32 = 26
 
 	dirPaneGlassBlurRadius  float32 = 12
-	dirPaneTintTop          float32 = 0.82
-	dirPaneTintBottom       float32 = 0.68
+	dirPaneTintTop          float32 = 0.55
+	dirPaneTintBottom       float32 = 0.18
 	dirPaneFeatureGap       float32 = 6
 	dirPaneFeatureGroupPad  float32 = 2
 	dirPaneFeatureItemSize  float32 = 26
@@ -55,9 +56,31 @@ func (a *App) dirHeaderGlassBackground(c *ui.Context, key string, height float32
 
 func dirHeaderTintBase(p theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.RGBA(36, 38, 43, 0.78)
+		return p.BgElevated
 	}
-	return ui.RGBA(246, 247, 250, 0.86)
+	return p.BgSidebar
+}
+
+func (a *App) fileListHeaderGlassBackground(c *ui.Context, key string, height float32) {
+	p := a.palette
+	prefs := c.Preferences()
+
+	blur := ui.Box(c.Key(key + ":blur")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough()
+	if prefs.ReduceTransparency {
+		blur.Background(p.BgCanvas)
+		return
+	}
+	blur.Material(glass.Blur{
+		Radius: 10,
+		Mask:   &ui.LinearGradient{From: ui.RGB(0, 0, 0), To: ui.Transparent, Angle: 180},
+	})
+	base := dirHeaderTintBase(p)
+	tint := ui.Box(c.Key(key + ":tint")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough()
+	tint.LinearGradient(ui.LinearGradient{
+		From:  base.Alpha(0.58),
+		To:    base.Alpha(0),
+		Angle: 180,
+	})
 }
 
 func (a *App) viewFeatureNavGroup(c *ui.Context, t *Tab) ui.Element {
@@ -71,6 +94,12 @@ func (a *App) viewFeatureNavGroup(c *ui.Context, t *Tab) ui.Element {
 			a.focusPaneForTab(t)
 			a.goBack(t)
 		}
+		dividerColor := p.BorderDefault
+		if c.Preferences().HighContrast {
+			dividerColor = p.BorderStrong
+		}
+		ui.Box(c.Key(fmt.Sprintf("feature-nav-divider:%d", t.ID))).
+			Width(1).Height(14).Shrink(0).MarginX(1).Background(dividerColor)
 		if a.featureNavButton(c, fmt.Sprintf("feature-forward:%d", t.ID), theme.IconForward, a.t("pane.forward"), len(t.ForwardStack) > 0).Clicked() {
 			a.focusPaneForTab(t)
 			a.goForward(t)
