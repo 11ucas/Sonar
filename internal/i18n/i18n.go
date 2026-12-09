@@ -689,15 +689,18 @@ var enMessages = map[string]string{
 	"macos.fda.settings_desc_granted":      "macOS remembers access for this signed copy of Sonar.",
 
 	"dir_perm.title":                "Folder Access Required",
-	"dir_perm.desc":                 "Sonar doesn't have permission to access %s yet. Allow it for Sonar in System Settings and this folder will open automatically.",
+	"dir_perm.desc":                 "Sonar doesn't have permission to access %s yet. Click Grant Access to Sonar and macOS will ask whether to allow it.",
+	"dir_perm.prompt_denied_desc":   "macOS did not grant access to %s. Check again, or open System Settings to allow it.",
 	"dir_perm.grant_btn":            "Grant Access to Sonar",
-	"dir_perm.granting_btn":         "Waiting for Permission…",
+	"dir_perm.granting_btn":         "Waiting for System Permission…",
 	"dir_perm.retry_check":          "Check Again",
+	"dir_perm.open_settings":        "Open System Settings",
 	"dir_perm.denied_title":         "Permission Denied",
 	"dir_perm.denied_desc":          "Cannot open %s because your account does not have permission to read this folder.",
 	"dir_perm.retry_btn":            "Retry",
 	"dir_perm.tag_required":         "Access Required",
 	"dir_perm.close":                "Close",
+	"dir_perm.request_failed":       "Could not request folder access",
 	"dir_perm.open_settings_failed": "Could not open System Settings",
 
 	// iCloud Drive (macOS)
@@ -1552,15 +1555,18 @@ var zhMessages = map[string]string{
 	"macos.fda.settings_desc_granted":      "macOS 会为当前签名的 Sonar 保留此权限。",
 
 	"dir_perm.title":                "当前目录未获取访问权限",
-	"dir_perm.desc":                 "Sonar 尚未获取 %s 的访问权限。请在系统设置的「文件与文件夹」中授权 Sonar 后返回，此目录将自动打开。",
+	"dir_perm.desc":                 "Sonar 尚未获取 %s 的访问权限。点击「授权给 Sonar」后，macOS 会询问是否允许访问。",
+	"dir_perm.prompt_denied_desc":   "macOS 没有授予 %s 的访问权限。你可以重新检测，或打开系统设置手动允许。",
 	"dir_perm.grant_btn":            "授权给 Sonar",
-	"dir_perm.granting_btn":         "等待授权…",
+	"dir_perm.granting_btn":         "等待系统授权…",
 	"dir_perm.retry_check":          "重新检测",
+	"dir_perm.open_settings":        "打开系统设置",
 	"dir_perm.denied_title":         "没有访问权限",
 	"dir_perm.denied_desc":          "无法访问 %s，当前账号没有读取此目录的权限。",
 	"dir_perm.retry_btn":            "重试",
 	"dir_perm.tag_required":         "需授权",
 	"dir_perm.close":                "关闭",
+	"dir_perm.request_failed":       "无法请求目录访问权限",
 	"dir_perm.open_settings_failed": "无法打开系统设置",
 
 	// iCloud Drive (macOS)
