@@ -383,6 +383,11 @@ func TestDirTabOverflowArrowsMinWidthAndReorder(t *testing.T) {
 	if _, ok := tt.Find("Scroll Tabs Right"); !ok {
 		t.Fatal("expected right scroll arrow button visible when tabs overflow right")
 	}
+	if arrow, ok := tt.AccessByRole(ui.RoleButton, "Scroll Tabs Right"); !ok {
+		t.Fatal("expected accessible right scroll arrow")
+	} else if arrow.Bounds.W != topbarControlSize || arrow.Bounds.H != topbarControlSize {
+		t.Fatalf("right scroll arrow bounds = %v, want %vx%v", arrow.Bounds, topbarControlSize, topbarControlSize)
+	}
 	if _, ok := tt.Find("Scroll Tabs Left"); ok {
 		t.Fatal("expected left scroll arrow button hidden at X=0")
 	}
@@ -414,6 +419,11 @@ func TestDirTabOverflowArrowsMinWidthAndReorder(t *testing.T) {
 	}
 	if _, ok := tt.Find("Scroll Tabs Left"); !ok {
 		t.Fatal("expected left scroll arrow visible after scrolling right")
+	}
+	if arrow, ok := tt.AccessByRole(ui.RoleButton, "Scroll Tabs Left"); !ok {
+		t.Fatal("expected accessible left scroll arrow")
+	} else if arrow.Bounds.W != topbarControlSize || arrow.Bounds.H != topbarControlSize {
+		t.Fatalf("left scroll arrow bounds = %v, want %vx%v", arrow.Bounds, topbarControlSize, topbarControlSize)
 	}
 
 	// Click left scroll arrow -> scrolls back toward 0

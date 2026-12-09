@@ -1367,29 +1367,6 @@ func (a *App) iconBtn(c *ui.Context, icon *ui.SVG, tip string) ui.Element {
 	return a.styleIconButton(c, ui.Box(c), icon, tip)
 }
 
-func (a *App) previewEyeBtn(c *ui.Context, icon *ui.SVG, tip string, autoOpen bool) ui.Element {
-	p := a.palette
-	b := ui.Box(c).Padding(5).Radius(6).Cursor(ui.CursorPointer).Label(tip)
-	a.glassTooltip(c, b, tip)
-	targetBg := transparentOf(p.BgHover)
-	targetCol := p.TextMuted
-	if autoOpen {
-		targetCol = p.TextSecondary
-	}
-	if b.Hovered() {
-		targetBg = p.BgHover
-		targetCol = p.TextPrimary
-	}
-	bg := b.AnimateColor("bg", targetBg, hoverColorAnim)
-	col := b.AnimateColor("fg", targetCol, hoverColorAnim)
-	if bg.A > 0 {
-		b.Background(bg)
-	}
-	return b.Children(func() {
-		ui.Icon(c, icon).Size(15, 15).TextColor(col)
-	})
-}
-
 func (a *App) viewGitQuickOpenButton(c *ui.Context, t *Tab) {
 	mode := a.GitQuickOpenApp()
 	if mode == config.GitQuickOpenOff || t == nil || t.Dir == "" {
@@ -1476,62 +1453,6 @@ func (a *App) navArrowBtn(c *ui.Context, icon *ui.SVG, tip string, enabled bool)
 	}
 	return b.Children(func() {
 		ui.Icon(c, icon).Size(14, 14).TextColor(col)
-	})
-}
-
-func (a *App) segIconBtn(c *ui.Context, group, itemKey string, icon *ui.SVG, tip string, active bool) ui.Element {
-	p := a.palette
-	b := ui.Box(c.Key("seg-icon:"+group+":"+itemKey)).Padding(4, 6).Radius(4).Cursor(ui.CursorPointer)
-	a.glassTooltip(c, b, tip)
-	targetCol := p.TextMuted
-	targetBg := transparentOf(p.BgHover)
-	if active {
-		targetCol = p.TextPrimary
-	} else if b.Hovered() {
-		targetCol = p.TextPrimary
-		targetBg = p.BgHover
-	}
-	col := b.AnimateColor("fg", targetCol, hoverColorAnim)
-	bg := b.AnimateColor("bg", targetBg, hoverColorAnim)
-	if bg.A > 0 {
-		b.Background(bg)
-	}
-	return b.Children(func() {
-		if active {
-			ui.Box(c.Key("indicator")).
-				Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Radius(4).Background(p.BgActive).
-				ZIndex(-1).PassThrough().
-				Transition(segIndicatorTransition(group))
-		}
-		ui.Icon(c, icon).Size(13, 13).TextColor(col)
-	})
-}
-
-func (a *App) pillToggle(c *ui.Context, label string, active bool) ui.Element {
-	p := a.palette
-	b := ui.Box(c).Padding(3, 8).Radius(5).Cursor(ui.CursorPointer)
-	targetFg := p.TextMuted
-	targetBg := transparentOf(p.BgActive)
-	targetBorder := p.BorderSubtle
-	if active {
-		targetFg = p.TextPrimary
-		targetBg = p.BgActive
-		targetBorder = p.BorderDefault
-	} else if b.Hovered() {
-		targetFg = p.TextPrimary
-		targetBg = p.BgHover
-		targetBorder = p.BorderDefault
-	}
-	fg := b.AnimateColor("fg", targetFg, hoverColorAnim)
-	bg := b.AnimateColor("bg", targetBg, hoverColorAnim)
-	border := b.AnimateColor("border", targetBorder, hoverColorAnim)
-	if bg.A > 0 {
-		b.Background(bg)
-	}
-	b.Border(1, border)
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(11.5).TextColor(fg)
 	})
 }
 

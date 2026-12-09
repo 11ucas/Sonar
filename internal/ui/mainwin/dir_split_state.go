@@ -10,15 +10,15 @@ import (
 )
 
 const (
-	maxDirPanes                  = 4
-	dirEdgeDropThreshold         = 0.22
-	dirFolderDragSplitHoverDelay = 300 * time.Millisecond
-	dirTabMinWidth       float32 = 96
-	dirTabMaxWidth       float32 = 180
-	dirTabScrollStep     float32 = 160
-	dirTabFadeWidth      float32 = 24
-	dirSplitMinWidth     float32 = 220
-	dirSplitMinHeight    float32 = 160
+	maxDirPanes                          = 4
+	dirEdgeDropThreshold                 = 0.22
+	dirFolderDragSplitHoverDelay         = 300 * time.Millisecond
+	dirTabMinWidth               float32 = 96
+	dirTabMaxWidth               float32 = 180
+	dirTabScrollStep             float32 = 160
+	dirTabFadeWidth              float32 = 24
+	dirSplitMinWidth             float32 = 280
+	dirSplitMinHeight            float32 = 160
 )
 
 // DirTabDragPayload carries a workspace/pane directory tab being dragged for reorder,

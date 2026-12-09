@@ -1,0 +1,312 @@
+package mainwin
+
+import (
+	"testing"
+	"time"
+
+	"github.com/11ucas/sonar/internal/i18n"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo/ui"
+)
+
+func topbarTestColorsEqual(a, b ui.Color) bool {
+	return a.R == b.R && a.G == b.G && a.B == b.B && a.A == b.A
+}
+
+func topbarTestRequireColor(t *testing.T, label string, got, want ui.Color) {
+	t.Helper()
+	if !topbarTestColorsEqual(got, want) {
+		t.Fatalf("%s = %#v, want %#v", label, got, want)
+	}
+}
+
+func topbarTestRequireSurface(t *testing.T, label string, got, want topbarSurface) {
+	t.Helper()
+	topbarTestRequireColor(t, label+" fill", got.fill, want.fill)
+	topbarTestRequireColor(t, label+" border", got.border, want.border)
+	topbarTestRequireColor(t, label+" shadow", got.shadow, want.shadow)
+}
+
+func TestTopbarControlPalette(t *testing.T) {
+	cases := []struct {
+		name  string
+		p     theme.Palette
+		prefs ui.Preferences
+		state topbarControlState
+		want  topbarControlStyle
+	}{
+		{
+			name:  "dark default",
+			p:     theme.Dark,
+			state: topbarControlDefault,
+			want: topbarControlStyle{
+				surface:    topbarSurface{fill: ui.RGBA(36, 38, 43, 0.78), border: ui.RGBA(255, 255, 255, 0.12), shadow: ui.RGBA(0, 0, 0, 0.32)},
+				foreground: theme.Dark.TextSecondary,
+			},
+		},
+		{
+			name:  "dark hover",
+			p:     theme.Dark,
+			state: topbarControlHover,
+			want: topbarControlStyle{
+				surface:    topbarSurface{fill: ui.RGBA(52, 55, 63, 0.85), border: ui.RGBA(255, 255, 255, 0.18), shadow: ui.RGBA(0, 0, 0, 0.32)},
+				foreground: theme.Dark.TextPrimary,
+			},
+		},
+		{
+			name:  "dark accent",
+			p:     theme.Dark,
+			state: topbarControlAccent,
+			want: topbarControlStyle{
+				surface:    topbarSurface{fill: ui.RGBA(56, 74, 110, 0.55), border: theme.Dark.AccentInfo.Alpha(0.50), shadow: ui.RGBA(0, 0, 0, 0.32)},
+				foreground: theme.Dark.AccentInfo,
+			},
+		},
+		{
+			name:  "dark neutral active",
+			p:     theme.Dark,
+			state: topbarControlNeutralActive,
+			want: topbarControlStyle{
+				surface:    topbarSurface{fill: ui.RGBA(255, 255, 255, 0.16), border: ui.RGBA(255, 255, 255, 0.20), shadow: ui.RGBA(0, 0, 0, 0.32)},
+				foreground: theme.Dark.TextPrimary,
+			},
+		},
+		{
+			name:  "light default",
+			p:     theme.Light,
+			state: topbarControlDefault,
+			want: topbarControlStyle{
+				surface:    topbarSurface{fill: ui.RGBA(246, 247, 250, 0.86), border: ui.RGBA(15, 23, 42, 0.08), shadow: ui.RGBA(15, 23, 42, 0.07)},
+				foreground: theme.Light.TextSecondary,
+			},
+		},
+		{
+			name:  "light hover",
+			p:     theme.Light,
+			state: topbarControlHover,
+			want: topbarControlStyle{
+				surface:    topbarSurface{fill: ui.RGBA(255, 255, 255, 0.95), border: ui.RGBA(15, 23, 42, 0.12), shadow: ui.RGBA(15, 23, 42, 0.09)},
+				foreground: theme.Light.TextPrimary,
+			},
+		},
+		{
+			name:  "light accent",
+			p:     theme.Light,
+			state: topbarControlAccent,
+			want: topbarControlStyle{
+				surface:    topbarSurface{fill: ui.RGBA(255, 255, 255, 0.98), border: theme.Light.AccentInfo.Alpha(0.42), shadow: ui.RGBA(15, 23, 42, 0.11)},
+				foreground: theme.Light.AccentInfo,
+			},
+		},
+		{
+			name:  "light neutral active",
+			p:     theme.Light,
+			state: topbarControlNeutralActive,
+			want: topbarControlStyle{
+				surface:    topbarSurface{fill: ui.RGBA(255, 255, 255, 0.98), border: ui.RGBA(15, 23, 42, 0.13), shadow: ui.RGBA(15, 23, 42, 0.11)},
+				foreground: theme.Light.TextPrimary,
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := topbarControlStyleFor(tc.p, tc.prefs, tc.state)
+			topbarTestRequireSurface(t, "surface", got.surface, tc.want.surface)
+			topbarTestRequireColor(t, "foreground", got.foreground, tc.want.foreground)
+		})
+	}
+}
+
+func TestTopbarTabAndIndicatorPalette(t *testing.T) {
+	topbarTestRequireSurface(t, "dark indicator", topbarViewIndicatorSurfaceFor(theme.Dark, ui.Preferences{}), topbarSurface{
+		fill: ui.RGBA(255, 255, 255, 0.16),
+	})
+	topbarTestRequireSurface(t, "light indicator", topbarViewIndicatorSurfaceFor(theme.Light, ui.Preferences{}), topbarSurface{
+		fill:   ui.RGBA(255, 255, 255, 1.0),
+		border: ui.RGBA(15, 23, 42, 0.05),
+		shadow: ui.RGBA(15, 23, 42, 0.10),
+	})
+
+	topbarTestRequireSurface(t, "dark selected tab", topbarTabSurfaceFor(theme.Dark, ui.Preferences{}, true, false), topbarSurface{
+		fill:   ui.RGBA(42, 45, 52, 0.84),
+		border: ui.RGBA(255, 255, 255, 0.14),
+		shadow: ui.RGBA(0, 0, 0, 0.30),
+	})
+	topbarTestRequireSurface(t, "dark hovered tab", topbarTabSurfaceFor(theme.Dark, ui.Preferences{}, false, true), topbarSurface{
+		fill:   ui.RGBA(34, 36, 42, 0.62),
+		border: ui.RGBA(255, 255, 255, 0.08),
+	})
+	topbarTestRequireSurface(t, "light selected tab", topbarTabSurfaceFor(theme.Light, ui.Preferences{}, true, false), topbarSurface{
+		fill:   ui.RGBA(255, 255, 255, 0.96),
+		border: ui.RGBA(15, 23, 42, 0.08),
+		shadow: ui.RGBA(15, 23, 42, 0.07),
+	})
+	topbarTestRequireSurface(t, "light hovered tab", topbarTabSurfaceFor(theme.Light, ui.Preferences{}, false, true), topbarSurface{
+		fill:   ui.RGBA(246, 247, 250, 0.84),
+		border: ui.RGBA(15, 23, 42, 0.06),
+	})
+	topbarTestRequireSurface(t, "inactive tab", topbarTabSurfaceFor(theme.Dark, ui.Preferences{}, false, false), topbarSurface{})
+
+	topbarTestRequireColor(t, "dark tab hover fill", topbarHoverFill(theme.Dark, ui.Preferences{}), ui.RGBA(255, 255, 255, 0.07))
+	topbarTestRequireColor(t, "light tab hover fill", topbarHoverFill(theme.Light, ui.Preferences{}), ui.RGBA(15, 23, 42, 0.05))
+}
+
+func TestTopbarAccessibilityAndGeometry(t *testing.T) {
+	app, _, dirB, _ := newDirSplitTestApp(t, i18n.LangEN)
+	app.openNewTabInPane(app.activeDirPaneID)
+	app.navigateTo(app.curTab(), provider.LocalHostID, dirB, "")
+
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+
+	for _, tip := range []string{
+		app.t("toolbar.list_view"),
+		app.t("toolbar.grid_view"),
+		app.t("toolbar.tree_view"),
+	} {
+		info, ok := tt.AccessByRole(ui.RoleButton, tip)
+		if !ok {
+			t.Fatalf("expected %q view button in the top bar", tip)
+		}
+		if info.Bounds.H != topbarSegmentItemHeight {
+			t.Fatalf("%q view button height = %v, want %v", tip, info.Bounds.H, topbarSegmentItemHeight)
+		}
+		if info.Bounds.W < 33 || info.Bounds.W > 35 {
+			t.Fatalf("%q view button width = %v, want 34", tip, info.Bounds.W)
+		}
+	}
+
+	previewTip := app.t("toolbar.preview_auto_open")
+	if app.curTab().AutoPreview {
+		previewTip = app.t("toolbar.preview_close")
+	}
+	for _, tc := range []struct {
+		name string
+		tip  string
+	}{
+		{name: "new tab", tip: app.t("toolbar.new_tab")},
+		{name: "Vim", tip: app.t("toolbar.vim")},
+		{name: "preview", tip: previewTip},
+	} {
+		info, ok := tt.AccessByRole(ui.RoleButton, tc.tip)
+		if !ok {
+			t.Fatalf("expected %s button in the top bar", tc.name)
+		}
+		if info.Bounds.W != topbarControlSize || info.Bounds.H != topbarControlSize {
+			t.Fatalf("%s button bounds = %v, want %vx%v", tc.name, info.Bounds, topbarControlSize, topbarControlSize)
+		}
+		if info.Description != tc.tip {
+			t.Fatalf("%s description = %q, want %q", tc.name, info.Description, tc.tip)
+		}
+	}
+
+	tabTitle := app.tabDisplayTitle(app.curTab())
+	tab, ok := tt.AccessByRole(ui.RoleGroup, tabTitle)
+	if !ok {
+		t.Fatalf("expected %q tab", tabTitle)
+	}
+	if tab.Bounds.H != topbarTabHeight {
+		t.Fatalf("tab height = %v, want %v", tab.Bounds.H, topbarTabHeight)
+	}
+	closeBtn, ok := tt.AccessByRole(ui.RoleButton, app.t("menu.close_tab"))
+	if !ok {
+		t.Fatal("expected tab close button")
+	}
+	if closeBtn.Bounds.W != topbarTabCloseSize || closeBtn.Bounds.H != topbarTabCloseSize {
+		t.Fatalf("close button bounds = %v, want %vx%v", closeBtn.Bounds, topbarTabCloseSize, topbarTabCloseSize)
+	}
+}
+
+func TestTopbarTabsStayPutAcrossHoverAndSelection(t *testing.T) {
+	app, _, dirB, _ := newDirSplitTestApp(t, i18n.LangEN)
+	app.openNewTabInPane(app.activeDirPaneID)
+	app.navigateTo(app.curTab(), provider.LocalHostID, dirB, "")
+
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+	first, ok := tt.AccessByRole(ui.RoleGroup, "alpha")
+	if !ok {
+		t.Fatal("expected first tab")
+	}
+	newTab, ok := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab"))
+	if !ok {
+		t.Fatal("expected new tab button")
+	}
+
+	tt.Move(first.Bounds.X+first.Bounds.W/2, first.Bounds.Y+first.Bounds.H/2)
+	tt.Frame()
+	tt.Advance(120 * time.Millisecond)
+	tt.Frame()
+	hovered, ok := tt.AccessByRole(ui.RoleGroup, "alpha")
+	if !ok {
+		t.Fatal("expected hovered first tab")
+	}
+	afterHover, ok := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab"))
+	if !ok {
+		t.Fatal("expected new tab button after hover")
+	}
+	if hovered.Bounds.W != first.Bounds.W || afterHover.Bounds.X != newTab.Bounds.X {
+		t.Fatalf("hover changed tab geometry: tab %v -> %v, next control x %v -> %v", first.Bounds.W, hovered.Bounds.W, newTab.Bounds.X, afterHover.Bounds.X)
+	}
+
+	tt.ClickAt(first.Bounds.X+first.Bounds.W/2, first.Bounds.Y+first.Bounds.H/2)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	selected, ok := tt.AccessByRole(ui.RoleGroup, "alpha")
+	if !ok {
+		t.Fatal("expected selected first tab")
+	}
+	afterSelect, ok := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab"))
+	if !ok {
+		t.Fatal("expected new tab button after selection")
+	}
+	if selected.Bounds.W != first.Bounds.W || afterSelect.Bounds.X != newTab.Bounds.X {
+		t.Fatalf("selection changed tab geometry: tab %v -> %v, next control x %v -> %v", first.Bounds.W, selected.Bounds.W, newTab.Bounds.X, afterSelect.Bounds.X)
+	}
+}
+
+func TestTopbarPreferenceFallbacks(t *testing.T) {
+	reduced := topbarControlStyleFor(theme.Dark, ui.Preferences{ReduceTransparency: true}, topbarControlDefault)
+	topbarTestRequireColor(t, "reduced control fill", reduced.surface.fill, theme.Dark.BgElevated)
+	if reduced.surface.fill.A != 255 {
+		t.Fatalf("reduced control fill alpha = %d, want opaque", reduced.surface.fill.A)
+	}
+
+	high := topbarControlStyleFor(theme.Dark, ui.Preferences{HighContrast: true}, topbarControlDefault)
+	topbarTestRequireColor(t, "high contrast control border", high.surface.border, theme.Dark.BorderStrong)
+	accent := topbarControlStyleFor(theme.Dark, ui.Preferences{HighContrast: true}, topbarControlAccent)
+	topbarTestRequireColor(t, "high contrast accent border", accent.surface.border, theme.Dark.AccentInfo)
+
+	selectedTab := topbarTabSurfaceFor(theme.Dark, ui.Preferences{ReduceTransparency: true}, true, false)
+	topbarTestRequireColor(t, "reduced selected tab fill", selectedTab.fill, theme.Dark.BgActive)
+	highTab := topbarTabSurfaceFor(theme.Dark, ui.Preferences{HighContrast: true}, false, true)
+	topbarTestRequireColor(t, "high contrast tab border", highTab.border, theme.Dark.BorderStrong)
+
+	reducedIndicator := topbarViewIndicatorSurfaceFor(theme.Dark, ui.Preferences{ReduceTransparency: true})
+	topbarTestRequireColor(t, "reduced indicator fill", reducedIndicator.fill, theme.Dark.BgActive)
+
+	app, _, _, _ := newDirSplitTestApp(t, i18n.LangEN)
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+	normal := cloneImage(tt.Image())
+	tt.SetPreferences(ui.Preferences{ReduceTransparency: true})
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	if imagesEqual(normal, tt.Image()) {
+		t.Fatal("Reduce Transparency should change the rendered top bar")
+	}
+	tt.SetPreferences(ui.Preferences{HighContrast: true})
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	if imagesEqual(normal, tt.Image()) {
+		t.Fatal("High Contrast should change the rendered top bar")
+	}
+}
+
+func TestDirSplitMinimumWidthCoversTopbarControls(t *testing.T) {
+	if dirSplitMinWidth != 280 {
+		t.Fatalf("dirSplitMinWidth = %v, want 280", dirSplitMinWidth)
+	}
+}
