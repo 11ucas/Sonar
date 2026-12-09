@@ -43,8 +43,8 @@ func TestHiddenFilesToolbarButtonLayoutAndToggle(t *testing.T) {
 	if !searchOK {
 		t.Fatal("missing search button in feature bar")
 	}
-	if searchBtn.Y >= 36 {
-		t.Fatalf("search button should sit in the 36 DIP feature bar, got %+v", searchBtn)
+	if searchBtn.Y >= dirPaneTabsHeaderHeight {
+		t.Fatalf("search button should sit in the %v DIP feature bar, got %+v", dirPaneTabsHeaderHeight, searchBtn)
 	}
 	openFeatureMoreMenu(t, tt, app)
 	menu := tt.Menu()

@@ -424,6 +424,10 @@ func TestFeatureBarSelectedTabExpandsAndDoubleClickEdits(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected %q tab", app.tabDisplayTitle(tab))
 	}
+	newTab, ok := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab"))
+	if !ok {
+		t.Fatalf("expected %q button", app.t("toolbar.new_tab"))
+	}
 	centerX := info.Bounds.X + info.Bounds.W/2
 	centerY := info.Bounds.Y + info.Bounds.H/2
 	if span := pane.featureExpandRight - pane.featureExpandLeft; span < info.Bounds.W+dirPaneFeatureExpandMax {
@@ -437,6 +441,24 @@ func TestFeatureBarSelectedTabExpandsAndDoubleClickEdits(t *testing.T) {
 	}
 	tt.Advance(600 * time.Millisecond)
 	tt.Frame()
+
+	expanded, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(tab))
+	if !ok {
+		t.Fatalf("expected expanded %q tab", app.tabDisplayTitle(tab))
+	}
+	if expanded.Bounds.W < info.Bounds.W+dirPaneFeatureExpandMax {
+		t.Fatalf("expanded tab width = %v, want at least %v", expanded.Bounds.W, info.Bounds.W+dirPaneFeatureExpandMax)
+	}
+	movedNewTab, ok := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab"))
+	if !ok {
+		t.Fatalf("expected %q button after expansion", app.t("toolbar.new_tab"))
+	}
+	if movedNewTab.Bounds.X <= newTab.Bounds.X {
+		t.Fatalf("new tab did not move right: %v -> %v", newTab.Bounds, movedNewTab.Bounds)
+	}
+	if movedNewTab.Bounds.X < expanded.Bounds.X+expanded.Bounds.W {
+		t.Fatalf("new tab %v overlaps expanded tab %v", movedNewTab.Bounds, expanded.Bounds)
+	}
 
 	// A press outside the expanded pill collapses it.
 	tt.ClickAt(centerX, 3)
@@ -456,5 +478,68 @@ func TestFeatureBarSelectedTabExpandsAndDoubleClickEdits(t *testing.T) {
 	}
 	if !tab.PathEditing {
 		t.Fatal("double click did not enter path editing")
+	}
+}
+
+func TestFeatureBarExpandedTabPushesFollowingTabs(t *testing.T) {
+	app, _, dirB, dirC := newDirSplitTestApp(t, i18n.LangEN)
+	tt := ui.NewTester(app.View, 1100, 700)
+	tt.Frame()
+	tt.Frame()
+
+	app.openNewTab()
+	app.navigateTo(app.curTab(), app.curTab().HostID, dirB, "")
+	app.openNewTab()
+	app.navigateTo(app.curTab(), app.curTab().HostID, dirC, "")
+	tt.Frame()
+
+	pane := app.activeDirPane()
+	app.switchDirTab(pane.ID, 1)
+	tt.Frame()
+	tt.Frame()
+
+	first, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[0]))
+	if !ok {
+		t.Fatal("first tab is missing")
+	}
+	middle, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[1]))
+	if !ok {
+		t.Fatal("middle tab is missing")
+	}
+	last, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[2]))
+	if !ok {
+		t.Fatal("last tab is missing")
+	}
+	newTab, ok := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab"))
+	if !ok {
+		t.Fatal("new tab button is missing")
+	}
+
+	tt.ClickAt(middle.Bounds.X+middle.Bounds.W/2, middle.Bounds.Y+middle.Bounds.H/2)
+	tt.Frame()
+	tt.Advance(600 * time.Millisecond)
+	tt.Frame()
+
+	firstAfter, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[0]))
+	middleAfter, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[1]))
+	lastAfter, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[2]))
+	newTabAfter, _ := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab"))
+	if firstAfter.Bounds != first.Bounds {
+		t.Fatalf("first tab moved: %v -> %v", first.Bounds, firstAfter.Bounds)
+	}
+	if middleAfter.Bounds.W < middle.Bounds.W+dirPaneFeatureExpandMax {
+		t.Fatalf("middle tab width = %v, want at least %v", middleAfter.Bounds.W, middle.Bounds.W+dirPaneFeatureExpandMax)
+	}
+	if lastAfter.Bounds.X <= last.Bounds.X {
+		t.Fatalf("following tab did not move right: %v -> %v", last.Bounds, lastAfter.Bounds)
+	}
+	if newTabAfter.Bounds.X <= newTab.Bounds.X {
+		t.Fatalf("new tab did not move right: %v -> %v", newTab.Bounds, newTabAfter.Bounds)
+	}
+	if middleAfter.Bounds.X < firstAfter.Bounds.X+firstAfter.Bounds.W ||
+		lastAfter.Bounds.X < middleAfter.Bounds.X+middleAfter.Bounds.W ||
+		newTabAfter.Bounds.X < lastAfter.Bounds.X+lastAfter.Bounds.W {
+		t.Fatalf("expanded tab overlaps its neighbors: first=%v middle=%v last=%v new=%v",
+			firstAfter.Bounds, middleAfter.Bounds, lastAfter.Bounds, newTabAfter.Bounds)
 	}
 }

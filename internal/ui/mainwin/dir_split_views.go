@@ -143,13 +143,13 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPanePos, leafCount int) {
 	p := a.palette
 
-	wsPadLeft := float32(10)
-	wsPadRight := float32(10)
+	wsPadLeft := dirPaneFeatureInset
+	wsPadRight := dirPaneFeatureInset
 	if pos.topLeft && a.isMacChrome() {
-		wsPadLeft = 10 * a.sidebarOpenProgress
+		wsPadLeft = dirPaneFeatureInset * a.sidebarOpenProgress
 	}
 	if pos.topRight && !a.isMacChrome() {
-		wsPadRight = 8
+		wsPadRight = dirPaneFeatureInset
 	}
 
 	headerKey := fmt.Sprintf("pane-header:%d", pane.ID)
@@ -161,7 +161,7 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 		a.dirHeaderGlassBackground(c, headerKey, dirPaneTabsHeaderHeight+filePaneTopInset)
 		topBar := ui.Row(c.Key(fmt.Sprintf("pane-topbar:%d", pane.ID))).
 			Absolute().Top(0).Left(0).Right(0).Bottom(0).
-			Padding(dirPaneTabsTopPad, wsPadRight, 0, wsPadLeft).AlignItems(ui.Center)
+			Padding(dirPaneTabsTopPad, wsPadRight, dirPaneTabsTopPad, wsPadLeft).AlignItems(ui.Center)
 		if pos.topEdge {
 			topBar.DragWindow()
 		}
@@ -183,7 +183,7 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 			if pos.topLeft {
 				a.viewCollapsedSidebarControls(c, wsPadLeft)
 			}
-			ui.Row(c.Key(fmt.Sprintf("pane-topbar-main:%d", pane.ID))).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Row(c.Key(fmt.Sprintf("pane-topbar-main:%d", pane.ID))).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(dirPaneFeatureGap).Children(func() {
 				if t != nil {
 					navEl = a.viewFeatureNavGroup(c, t)
 				}
@@ -222,9 +222,6 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 				pane.featureExpandRight = b.X - dirPaneFeatureGap
 			}
 		}
-		if cur := pane.activeTab(); cur != nil {
-			a.viewFeatureExpandedPill(c, pane, cur, header)
-		}
 	})
 }
 
@@ -257,8 +254,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 		scrollEl := ui.ScrollHorizontal(c.Key(fmt.Sprintf("dir-tabs-scroll:%d", pane.ID))).
 			MinWidth(0).Shrink(1).FillHeight().
 			TrackScroll(&pane.tabScroll).Scrollbars(false).
-			AlignItems(ui.Center).Gap(6)
-		pane.featureStripBounds = scrollEl.Bounds()
+			AlignItems(ui.Center).Gap(dirPaneFeatureGap)
 
 		if dropTab, ok := ui.Drop[DirTabDragPayload](scrollEl); ok {
 			srcPaneID, tabID, dstPaneID := dropTab.PaneID, dropTab.TabID, pane.ID
@@ -301,17 +297,50 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 		}
 
 		scrollEl.Children(func() {
+			expandProgress, expandAnimating := featureExpandProgress(pane, c.Now())
+			if expandAnimating {
+				c.After(dirPaneFeatureFrameTick)
+			}
+			var prevTabRight float32
 			for i, tab := range pane.Tabs {
 				idx := i
 				curTabItem := tab
 				active := idx == pane.ActiveIdx
+				expanded := active && pane.featureExpandedTabID == curTabItem.ID
+
+				baseBounds := pane.featureTabBounds
+				expandedLayout := expanded && baseBounds.W > 0 && baseBounds.H > 0
+				leftExtend, rightExtend := float32(0), float32(0)
+				if expandedLayout {
+					leftLimit := pane.featureExpandLeft
+					if prevTabRight > 0 {
+						leftLimit = max(leftLimit, prevTabRight+dirPaneFeatureGap)
+					}
+					rightLimit := pane.featureExpandRight
+					if rightLimit <= baseBounds.X+baseBounds.W {
+						rightLimit = baseBounds.X + baseBounds.W
+					}
+					space := ui.Rect{
+						X: leftLimit,
+						Y: baseBounds.Y,
+						W: max(float32(0), rightLimit-leftLimit),
+						H: baseBounds.H,
+					}
+					expandedRect := featureExpandedRect(baseBounds, space, expandProgress)
+					leftExtend = max(float32(0), baseBounds.X-expandedRect.X)
+					rightExtend = max(float32(0), expandedRect.X+expandedRect.W-(baseBounds.X+baseBounds.W))
+				}
 
 				el := ui.Row(c.Key(fmt.Sprintf("dir-tab:%d", curTabItem.ID))).
-					MinWidth(dirTabMinWidth).MaxWidth(dirTabMaxWidth).Shrink(0).
 					Height(topbarTabHeight).Padding(0, 9, 0, 11).Gap(6).
-					AlignItems(ui.Center).Radius(99).Cursor(ui.CursorPointer).
+					Shrink(0).AlignItems(ui.Center).Radius(99).Cursor(ui.CursorPointer).
 					Role(ui.RoleGroup).Label(a.tabDisplayTitle(curTabItem)).
 					Drag(DirTabDragPayload{PaneID: pane.ID, TabID: curTabItem.ID})
+				if expandedLayout {
+					el = el.Width(baseBounds.W + leftExtend + rightExtend).MarginLeft(-leftExtend)
+				} else {
+					el = el.MinWidth(dirTabMinWidth).MaxWidth(dirTabMaxWidth)
+				}
 				a.glassTooltip(c, el, a.dirTabTooltip(curTabItem))
 
 				if pane.scrollReqTabID == curTabItem.ID {
@@ -325,8 +354,10 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 				// Identical Tab styling whether unsplit or split.
 				hovered := el.Hovered()
 				el = a.styleTopbarSurface(el, topbarTabSurfaceFor(p, c.Preferences(), active, hovered))
-				if active {
-					pane.featureTabBounds = el.Bounds()
+				if active && !expanded {
+					if b := el.Bounds(); b.W > 0 && b.H > 0 {
+						pane.featureTabBounds = b
+					}
 				}
 				targetFg := p.TextSecondary
 				if active || hovered {
@@ -425,6 +456,26 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 						tabIcon = theme.IconCloud
 					}
 					ui.Icon(c, tabIcon).Size(13, 13).Shrink(0).TextColor(fg)
+					if expandedLayout {
+						if curTabItem.PathEditing {
+							a.viewFeaturePathInput(c, curTabItem)
+						} else {
+							a.viewFeatureBreadcrumbs(c, curTabItem)
+						}
+						if !pane.featureExpandedAt.IsZero() && c.Now().Sub(pane.featureExpandedAt) < dirPaneFeatureShield {
+							shield := ui.Box(c.Key(fmt.Sprintf("feature-expanded-shield:%d", curTabItem.ID))).
+								Absolute().Top(0).Left(0).Right(0).Bottom(0).
+								Radius(99).Cursor(ui.CursorText).
+								Role(ui.RoleButton).Label(a.t("pane.click_edit_strip"))
+							a.glassTooltip(c, shield, a.t("pane.click_edit_strip"))
+							if shield.Clicked() {
+								a.focusPaneForTab(curTabItem)
+								a.startPathEdit(curTabItem)
+							}
+							c.After(dirPaneFeatureShield)
+						}
+						return
+					}
 					ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
 					if canClose {
 						closeBtn := a.topbarTabCloseButton(c)
@@ -444,17 +495,28 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 				if active {
 					if el.DoubleClicked() {
 						a.focusPaneForTab(curTabItem)
-						a.expandFeatureTab(pane, curTabItem, c.Now())
+						a.ensureFeatureTabExpanded(pane, curTabItem)
 						a.startPathEdit(curTabItem)
 					} else if el.Clicked() {
 						a.focusPaneForTab(curTabItem)
-						a.expandFeatureTab(pane, curTabItem, c.Now())
+						if pane.featureExpandedTabID != curTabItem.ID {
+							a.expandFeatureTab(pane, curTabItem, c.Now())
+						}
 					}
 				} else if el.Clicked() {
 					paneID, tabIdx := pane.ID, idx
 					pendingTabOp = func() {
 						a.switchDirTab(paneID, tabIdx)
 					}
+				}
+				if expanded && el.PressedOutside() {
+					if curTabItem.PathEditing {
+						a.cancelPathEdit(curTabItem)
+					}
+					a.collapseFeatureTab(pane)
+				}
+				if b := el.Bounds(); b.W > 0 {
+					prevTabRight = b.X + b.W
 				}
 			}
 		})

@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	dirPaneTabsHeaderHeight float32 = 36
-	dirPaneTabsTopPad       float32 = 3
+	dirPaneFeatureInset     float32 = 6
+	dirPaneTabsHeaderHeight float32 = topbarControlSize + dirPaneFeatureInset*2
+	dirPaneTabsTopPad       float32 = dirPaneFeatureInset
 	fileListHeaderHeight    float32 = 26
 
 	dirPaneGlassBlurRadius  float32 = 12
@@ -417,88 +418,26 @@ func (a *App) collapseFeatureTab(pane *DirPane) {
 	pane.featureExpandedAt = time.Time{}
 }
 
-func (a *App) viewFeatureExpandedPill(c *ui.Context, pane *DirPane, t *Tab, header ui.Element) {
-	if pane == nil || t == nil || pane.featureExpandedTabID != t.ID {
-		return
-	}
-	tabRect := pane.featureTabBounds
-	stripRect := pane.featureStripBounds
-	if pane.featureExpandRight > pane.featureExpandLeft {
-		stripRect.X = pane.featureExpandLeft
-		stripRect.W = pane.featureExpandRight - pane.featureExpandLeft
-	}
-	headerRect := header.Bounds()
-	if tabRect.W <= 0 || tabRect.H <= 0 || stripRect.W <= 0 || headerRect.W <= 0 {
-		return
-	}
-
-	now := c.Now()
-	if pane.featureExpandStart.IsZero() {
-		pane.featureExpandStart = now
-	}
-	if pane.featureExpandedAt.IsZero() {
-		pane.featureExpandedAt = now
+func featureExpandProgress(pane *DirPane, now time.Time) (float32, bool) {
+	if pane == nil || pane.featureExpandStart.IsZero() {
+		return 1, false
 	}
 	elapsed := now.Sub(pane.featureExpandStart)
 	if elapsed < 0 {
 		elapsed = 0
 	}
 	settle := dirPaneFeatureExpandSpring.SettleTime()
-	progress := float32(1)
-	if elapsed < settle {
-		progress = float32(dirPaneFeatureExpandSpring.Progress(elapsed))
-		c.After(dirPaneFeatureFrameTick)
+	if elapsed >= settle {
+		return 1, false
 	}
+	progress := float32(dirPaneFeatureExpandSpring.Progress(elapsed))
 	if progress < 0 {
 		progress = 0
 	}
 	if progress > 1.12 {
 		progress = 1.12
 	}
-
-	expanded := featureExpandedRect(tabRect, stripRect, progress)
-
-	p := a.palette
-	prefs := c.Preferences()
-	pill := ui.Row(c.Key(fmt.Sprintf("feature-expanded-pill:%d", pane.ID))).
-		Absolute().Left(expanded.X-headerRect.X).Top(expanded.Y-headerRect.Y).
-		Width(expanded.W).Height(expanded.H).
-		Padding(0, 9, 0, 11).Gap(dirPaneFeatureGap).
-		AlignItems(ui.Center).Radius(99).ZIndex(4)
-	pill = a.styleTopbarSurface(pill, topbarTabSurfaceFor(p, prefs, true, true))
-
-	pill.Children(func() {
-		icon := theme.IconFolder
-		if t.CategoryID == "" && t.HostID == provider.LocalHostID && a.icloudActive() &&
-			cleanPathForHost(t.HostID, t.Dir) == cleanPathForHost(t.HostID, a.icloudRootDir()) {
-			icon = theme.IconCloud
-		}
-		ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(p.TextPrimary)
-		if t.PathEditing {
-			a.viewFeaturePathInput(c, t)
-		} else {
-			a.viewFeatureBreadcrumbs(c, t)
-		}
-	})
-
-	if now.Sub(pane.featureExpandedAt) < dirPaneFeatureShield {
-		shield := ui.Box(c.Key(fmt.Sprintf("feature-expanded-shield:%d", pane.ID))).
-			Absolute().Left(0).Top(0).Right(0).Bottom(0).
-			Radius(99).Cursor(ui.CursorText).
-			Role(ui.RoleButton).Label(a.t("pane.click_edit_strip"))
-		a.glassTooltip(c, shield, a.t("pane.click_edit_strip"))
-		if shield.Clicked() {
-			a.focusPaneForTab(t)
-			a.startPathEdit(t)
-		}
-	}
-
-	if pill.PressedOutside() {
-		if t.PathEditing {
-			a.cancelPathEdit(t)
-		}
-		a.collapseFeatureTab(pane)
-	}
+	return progress, true
 }
 
 func featureExpandedRect(tabRect, stripRect ui.Rect, progress float32) ui.Rect {

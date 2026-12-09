@@ -73,7 +73,6 @@ type DirPane struct {
 	featureExpandedAt    time.Time
 	featureExpandStart   time.Time
 	featureTabBounds     ui.Rect
-	featureStripBounds   ui.Rect
 	featureExpandLeft    float32
 	featureExpandRight   float32
 }

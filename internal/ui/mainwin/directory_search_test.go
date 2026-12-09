@@ -59,7 +59,7 @@ func TestDirectorySearchToolbarAndScope(t *testing.T) {
 	if !crumbOK || search.X <= crumb.X {
 		t.Fatalf("search should sit to the right of the expanded breadcrumb: search=%+v crumb=%+v", search, crumb)
 	}
-	if search.Y >= 36 {
+	if search.Y >= dirPaneTabsHeaderHeight {
 		t.Fatalf("search should sit in the feature bar: %+v", search)
 	}
 	if tab.SearchOpen || tt.HasText(app.t("pane.find_directory")) && tt.Focused(app.t("pane.find_directory")) {
