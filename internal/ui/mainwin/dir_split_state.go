@@ -68,6 +68,14 @@ type DirPane struct {
 	focusRegion    ui.Handle
 	tabScroll      ui.ScrollState
 	scrollReqTabID uint64
+
+	featureExpandedTabID uint64
+	featureExpandedAt    time.Time
+	featureExpandStart   time.Time
+	featureTabBounds     ui.Rect
+	featureStripBounds   ui.Rect
+	featureExpandLeft    float32
+	featureExpandRight   float32
 }
 
 func (p *DirPane) activeTab() *Tab {

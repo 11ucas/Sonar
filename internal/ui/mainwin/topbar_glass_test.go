@@ -6,9 +6,45 @@ import (
 
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
+
+func openFeatureMoreMenu(t *testing.T, tt *ui.Tester, app *App) {
+	t.Helper()
+	tt.CloseMenu()
+	tt.Move(0, 0)
+	tt.Frame()
+	if err := tt.Click(app.t("pane.more_actions")); err != nil {
+		t.Fatalf("open more menu failed: %v", err)
+	}
+	tt.Frame()
+	if len(tt.Menu()) == 0 {
+		if rect, ok := tt.Find(app.t("pane.more_actions")); ok {
+			tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
+			tt.Frame()
+		}
+	}
+}
+
+func chooseFeatureMoreMenu(t *testing.T, tt *ui.Tester, app *App, label string) {
+	t.Helper()
+	openFeatureMoreMenu(t, tt, app)
+	if err := tt.ChooseMenuItem(label); err != nil {
+		t.Fatalf("choose %q from more menu failed: %v (menu=%v)", label, err, tt.Menu())
+	}
+	tt.Frame()
+}
+
+func menuHasItem(menu []string, label string) bool {
+	for _, item := range menu {
+		if item == label {
+			return true
+		}
+	}
+	return false
+}
 
 func topbarTestColorsEqual(a, b ui.Color) bool {
 	return a.R == b.R && a.G == b.G && a.B == b.B && a.A == b.A
@@ -184,22 +220,33 @@ func TestTopbarAccessibilityAndGeometry(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		tip  string
+		size float32
+		role ui.Role
 	}{
-		{name: "new tab", tip: app.t("toolbar.new_tab")},
-		{name: "Vim", tip: app.t("toolbar.vim")},
-		{name: "preview", tip: previewTip},
+		{name: "new tab", tip: app.t("toolbar.new_tab"), size: topbarControlSize, role: ui.RoleButton},
+		{name: "more", tip: app.t("pane.more_actions"), size: dirPaneFeatureItemSize, role: ui.RoleMenuButton},
+		{name: "search", tip: app.tf("pane.find_directory_tip", app.ShortcutDisplay(shortcut.ActionFind)), size: dirPaneFeatureItemSize, role: ui.RoleButton},
 	} {
-		info, ok := tt.AccessByRole(ui.RoleButton, tc.tip)
+		info, ok := tt.AccessByRole(tc.role, tc.tip)
 		if !ok {
 			t.Fatalf("expected %s button in the top bar", tc.name)
 		}
-		if info.Bounds.W != topbarControlSize || info.Bounds.H != topbarControlSize {
-			t.Fatalf("%s button bounds = %v, want %vx%v", tc.name, info.Bounds, topbarControlSize, topbarControlSize)
+		if info.Bounds.W != tc.size || info.Bounds.H != tc.size {
+			t.Fatalf("%s button bounds = %v, want %vx%v", tc.name, info.Bounds, tc.size, tc.size)
 		}
 		if info.Description != tc.tip {
 			t.Fatalf("%s description = %q, want %q", tc.name, info.Description, tc.tip)
 		}
 	}
+	openFeatureMoreMenu(t, tt, app)
+	menu := tt.Menu()
+	for _, label := range []string{app.t("toolbar.vim"), previewTip} {
+		if !menuHasItem(menu, label) {
+			t.Fatalf("expected %q in the more menu, got %v", label, menu)
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 
 	tabTitle := app.tabDisplayTitle(app.curTab())
 	tab, ok := tt.AccessByRole(ui.RoleGroup, tabTitle)
@@ -308,5 +355,106 @@ func TestTopbarPreferenceFallbacks(t *testing.T) {
 func TestDirSplitMinimumWidthCoversTopbarControls(t *testing.T) {
 	if dirSplitMinWidth != 280 {
 		t.Fatalf("dirSplitMinWidth = %v, want 280", dirSplitMinWidth)
+	}
+}
+
+func TestFeatureExpandedRectBounds(t *testing.T) {
+	strip := ui.Rect{X: 0, Y: 0, W: 600, H: 36}
+	cases := []struct {
+		name     string
+		tab      ui.Rect
+		progress float32
+		want     ui.Rect
+	}{
+		{
+			name:     "both sides extend up to 70",
+			tab:      ui.Rect{X: 200, Y: 0, W: 120, H: 30},
+			progress: 1,
+			want:     ui.Rect{X: 130, Y: 0, W: 260, H: 30},
+		},
+		{
+			name:     "left shortage compensates on the right",
+			tab:      ui.Rect{X: 10, Y: 0, W: 120, H: 30},
+			progress: 1,
+			want:     ui.Rect{X: 0, Y: 0, W: 260, H: 30},
+		},
+		{
+			name:     "right shortage compensates on the left",
+			tab:      ui.Rect{X: 470, Y: 0, W: 120, H: 30},
+			progress: 1,
+			want:     ui.Rect{X: 340, Y: 0, W: 260, H: 30},
+		},
+		{
+			name:     "left edge expands into free space",
+			tab:      ui.Rect{X: 60, Y: 0, W: 120, H: 30},
+			progress: 1,
+			want:     ui.Rect{X: 0, Y: 0, W: 260, H: 30},
+		},
+		{
+			name:     "spring progress moves both sides",
+			tab:      ui.Rect{X: 200, Y: 0, W: 120, H: 30},
+			progress: 0.5,
+			want:     ui.Rect{X: 165, Y: 0, W: 190, H: 30},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := featureExpandedRect(tc.tab, strip, tc.progress)
+			if got != tc.want {
+				t.Fatalf("expanded rect = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+
+	narrow := ui.Rect{X: 0, Y: 0, W: 200, H: 36}
+	if got := featureExpandedRect(ui.Rect{X: 60, Y: 0, W: 120, H: 30}, narrow, 1); got.X < 0 || got.X+got.W > 200 {
+		t.Fatalf("expanded rect %+v escaped the strip", got)
+	}
+}
+
+func TestFeatureBarSelectedTabExpandsAndDoubleClickEdits(t *testing.T) {
+	app, _, _, _ := newDirSplitTestApp(t, i18n.LangEN)
+	pane := app.activeDirPane()
+	tab := pane.activeTab()
+	tt := ui.NewTester(app.View, 1000, 700)
+	tt.Frame()
+	tt.Frame()
+
+	info, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(tab))
+	if !ok {
+		t.Fatalf("expected %q tab", app.tabDisplayTitle(tab))
+	}
+	centerX := info.Bounds.X + info.Bounds.W/2
+	centerY := info.Bounds.Y + info.Bounds.H/2
+	if span := pane.featureExpandRight - pane.featureExpandLeft; span < info.Bounds.W+dirPaneFeatureExpandMax {
+		t.Fatalf("feature tab expansion space = %v, want the free bar area beyond the %v tab", span, info.Bounds.W)
+	}
+
+	tt.ClickAt(centerX, centerY)
+	tt.Frame()
+	if pane.featureExpandedTabID != tab.ID {
+		t.Fatalf("selected tab click did not expand: got %d, want %d", pane.featureExpandedTabID, tab.ID)
+	}
+	tt.Advance(600 * time.Millisecond)
+	tt.Frame()
+
+	// A press outside the expanded pill collapses it.
+	tt.ClickAt(centerX, 3)
+	tt.Frame()
+	if pane.featureExpandedTabID != 0 {
+		t.Fatalf("outside press did not collapse the expanded tab")
+	}
+
+	// Double click: the first click expands, the second hits the expansion
+	// shield and turns the pill into a path input.
+	tt.ClickAt(centerX, centerY)
+	tt.Frame()
+	tt.ClickAt(centerX, centerY)
+	tt.Frame()
+	if pane.featureExpandedTabID != tab.ID {
+		t.Fatalf("double click did not expand the tab")
+	}
+	if !tab.PathEditing {
+		t.Fatal("double click did not enter path editing")
 	}
 }

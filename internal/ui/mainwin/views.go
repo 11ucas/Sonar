@@ -563,155 +563,43 @@ func fileTreeScrollbarStyle() ui.ScrollbarStyle {
 func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	p := a.palette
 
-	paneCol := ui.Column(c).Fill().Padding(10, 0, 0, filePaneEdgeInset).Gap(8)
+	paneShell := ui.Box(c).Fill()
 	if t.CategoryID == "" {
 		var pendingPaneDrop func()
-		if a.attachDirDropWithSplit(c, paneCol, t.HostID, t.Dir, dragState, func(fn func()) { pendingPaneDrop = fn }) {
-			paneCol.Border(1, p.AccentInfo)
+		if a.attachDirDropWithSplit(c, paneShell, t.HostID, t.Dir, dragState, func(fn func()) { pendingPaneDrop = fn }) {
+			paneShell.Border(1, p.AccentInfo)
 		}
 		if pendingPaneDrop != nil {
 			pendingPaneDrop()
 		}
 	}
-	paneCol.Children(func() {
-		// Back / Forward + Breadcrumb (click empty area, active segment, or ⌘L to edit path directly) + Quick Actions
-		ui.Row(c).FillWidth().Height(28).PaddingRight(filePaneEdgeInset).AlignItems(ui.Center).Gap(4).Children(func() {
-			if a.navArrowBtn(c, theme.IconBack, a.t("pane.back"), len(t.BackStack) > 0).Clicked() {
-				a.focusPaneForTab(t)
-				a.goBack(t)
+	paneShell.Children(func() {
+		ui.Column(c.Key("file-pane-content")).Fill().Padding(8, 0, 0, filePaneEdgeInset).Gap(8).Children(func() {
+			if t.CategoryID != "" || t.SearchOpen {
+				a.viewDirectoryFilter(c, t)
 			}
-			if a.navArrowBtn(c, theme.IconForward, a.t("pane.forward"), len(t.ForwardStack) > 0).Clicked() {
-				a.focusPaneForTab(t)
-				a.goForward(t)
+			if t.recentView() {
+				a.viewRecentSubTabs(c, t)
 			}
 
-			if t.PathEditing {
-				borderC := p.BorderStrong
-				if t.PathErr != "" {
-					borderC = p.AccentDanger
+			ui.Column(c.Key("directory:results")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+				switch {
+				case t.DirAccess != nil:
+					a.viewDirPermissionFallback(c, t)
+				case t.ErrMsg != "":
+					ui.Box(c).Padding(16).Children(func() {
+						ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)
+					})
+				case t.browsingSkeletonVisible():
+					a.viewFolderSkeleton(c, t)
+				default:
+					a.viewDirectoryResults(c, t, dragState)
 				}
-				pathField := ui.Row(c).Grow(1).MinWidth(0).Height(26).PaddingX(8).AlignItems(ui.Center).Gap(6).
-					Background(p.BgInput).Border(1, borderC).Radius(6)
-				pathField.Children(func() {
-					inp := a.styledTextInput(c, &t.PathInput).
-						Placeholder(a.t("pane.path_placeholder"))
-					if t.PathFocusReq {
-						inp.Focus(ui.FocusOptions{PreventScroll: true})
-						inp.SetTextSelection(0, len([]rune(t.PathInput)))
-						t.PathFocusReq = false
-					}
-					if inp.Submitted() {
-						a.submitPathInput(t)
-					} else if inp.FocusLeft() {
-						a.cancelPathEdit(t)
-					}
-					if a.directoryIconButton(c, "path-go-btn", theme.IconForward, a.t("pane.go_path")).KeepFocus().Clicked() {
-						a.submitPathInput(t)
-					}
-				})
-				if t.PathErr == "" {
-					a.highlightFocusedInputFrame(pathField)
-				}
-			} else {
-				ui.Row(c.Key("directory:breadcrumbs")).Grow(1).MinWidth(0).Height(26).AlignItems(ui.Center).ClipX().Children(func() {
-					if t.recentView() {
-						ui.Text(c, a.t("sidebar.recent")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-						return
-					}
-					if t.CategoryID != "" {
-						crumbLabel := a.t("sidebar.tags")
-						ui.Text(c, crumbLabel).FontSize(12).TextColor(p.TextMuted).SingleLine()
-						ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
-						ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-					} else {
-						segs := a.breadcrumbsForTab(t)
-						a.viewDirectoryBreadcrumbs(c, t, segs)
-					}
-					editStrip := ui.Box(c.Key("directory:edit-strip")).Grow(1).Height(26).Cursor(ui.CursorText)
-					a.glassTooltip(c, editStrip, a.t("pane.click_edit_strip"))
-					if editStrip.Clicked() {
-						a.focusPaneForTab(t)
-						a.startPathEdit(t)
-					}
-				})
-			}
-
-			if t.DirAccess == nil {
-				if t.recentView() {
-					if a.directoryIconButton(c, "recent:refresh", theme.IconRefresh, a.t("recent.refresh")).Clicked() {
-						a.focusPaneForTab(t)
-						a.loadRecentItems(t, false)
-					}
-				} else if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
-					a.viewS3DirectoryActions(c, t, s3)
-				} else if t.CategoryID == "" && a.isAndroidShare(t.HostID) {
-					if a.directoryIconButton(c, "android-refresh", theme.IconRefresh, a.t("s3.refresh")).Clicked() {
-						a.refreshTabPreserveSelection(t)
-					}
-					if t.Dir != "/" {
-						if a.directoryIconButton(c, "android-upload", theme.IconUpload, a.t("android.upload")).Clicked() {
-							a.pickAndroidUpload(t.HostID, t.Dir)
-						}
-						if a.directoryIconButton(c, "android-mkdir", theme.IconFolderPlus, a.t("menu.new_folder")).Clicked() {
-							a.openNewFolderDialog(t)
-						}
-					}
-				} else if t.CategoryID == "" && !isS3Host(t.HostID) {
-					if t.HostID == provider.LocalHostID && t.IsGitRepo {
-						a.viewGitQuickOpenButton(c, t)
-					}
-					if a.directoryIconButton(c, "directory:new-folder", theme.IconFolderPlus, a.t("pane.new_folder_tip")).Clicked() {
-						a.openNewFolderDialog(t)
-					}
-					if a.directoryIconButton(c, "directory:terminal", theme.IconTerminal, a.t("pane.open_terminal_dir")).Clicked() {
-						a.openInTerminal(t.Dir, true)
-					}
-				}
-				if t.CategoryID == "" {
-					showHidden := a.tabShowHidden(t)
-					if a.directoryToggleIconButton(c, "directory:hidden-files", theme.IconHiddenFiles, a.hiddenFilesTooltip(t), showHidden).Clicked() {
-						a.toggleTabShowHidden(t)
-					}
-					tip := a.tf("pane.find_directory_tip", a.ShortcutDisplay(shortcut.ActionFind))
-					if t.SearchOpen {
-						tip = a.t("pane.close_directory_search")
-					}
-					if a.directoryIconButton(c, "directory:search", theme.IconSearch, tip).Clicked() {
-						a.focusPaneForTab(t)
-						if t.SearchOpen {
-							a.closeDirectorySearch(t)
-						} else {
-							a.openDirectorySearch(t)
-						}
-					}
-				}
+			})
+			if isS3Host(t.HostID) && t.CategoryID == "" {
+				a.viewS3DirectoryFooter(c, t)
 			}
 		})
-
-		if t.CategoryID != "" || t.SearchOpen {
-			a.viewDirectoryFilter(c, t)
-		}
-		if t.recentView() {
-			a.viewRecentSubTabs(c, t)
-		}
-
-		ui.Column(c.Key("directory:results")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			switch {
-			case t.DirAccess != nil:
-				a.viewDirPermissionFallback(c, t)
-			case t.ErrMsg != "":
-				ui.Box(c).Padding(16).Children(func() {
-					ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)
-				})
-			case t.browsingSkeletonVisible():
-				a.viewFolderSkeleton(c, t)
-			default:
-				a.viewDirectoryResults(c, t, dragState)
-			}
-		})
-		if isS3Host(t.HostID) && t.CategoryID == "" {
-			a.viewS3DirectoryFooter(c, t)
-		}
 	})
 }
 

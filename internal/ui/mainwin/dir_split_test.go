@@ -72,8 +72,12 @@ func TestDirSplitContextMenusAndMaxCap(t *testing.T) {
 		t.Fatal("expected non-nil menu icons for vertical and horizontal split items")
 	}
 
-	// 1. Right-click the ACTUAL Top Tab (right of sidebar, y~21) -> verify Chinese menu items & split vertically without panic
-	tt.RightClickAt(280, 21)
+	// 1. Right-click the ACTUAL Top Tab -> verify Chinese menu items & split vertically without panic
+	tabInfo, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(app.curTab()))
+	if !ok {
+		t.Fatal("expected active tab in feature bar")
+	}
+	tt.RightClickAt(tabInfo.Bounds.X+tabInfo.Bounds.W/2, tabInfo.Bounds.Y+tabInfo.Bounds.H/2)
 	tt.Frame()
 	if err := tt.ChooseMenuItem("垂直拆分视图"); err != nil {
 		t.Fatalf("choose 垂直拆分视图 on actual top tab failed: %v (menu=%v)", err, tt.Menu())
@@ -437,26 +441,26 @@ func TestDirTabOverflowArrowsMinWidthAndReorder(t *testing.T) {
 		t.Fatalf("expected clicking left scroll arrow to decrease scroll X from %v, got %v", prevX, pane.tabScroll.X)
 	}
 
-	// Headless pointer drag reorder: drag folder_01 (idx 1) onto the right half of folder_03 (idx 3)
+	// Headless pointer drag reorder: drag folder_01 (idx 1) onto the right half of folder_02 (idx 2)
 	tab1ID := pane.Tabs[1].ID
 	tab2ID := pane.Tabs[2].ID
-	tab3ID := pane.Tabs[3].ID
-	rDrag1, ok := tt.Find("folder_01")
+	drag1Info, ok := tt.AccessByRole(ui.RoleGroup, "folder_01")
 	if !ok {
 		t.Fatal("expected folder_01 visible for drag reorder")
 	}
-	rDrag3, ok := tt.Find("folder_03")
+	drag2Info, ok := tt.AccessByRole(ui.RoleGroup, "folder_02")
 	if !ok {
-		t.Fatal("expected folder_03 visible for drag reorder")
+		t.Fatal("expected folder_02 visible for drag reorder")
 	}
+	rDrag1, rDrag2 := drag1Info.Bounds, drag2Info.Bounds
 	tt.Press(rDrag1.X+rDrag1.W/2, rDrag1.Y+rDrag1.H/2)
 	tt.Move(rDrag1.X+rDrag1.W/2+20, rDrag1.Y+rDrag1.H/2)
-	tt.Move(rDrag3.X+rDrag3.W-2, rDrag3.Y+rDrag3.H/2)
+	tt.Move(rDrag2.X+rDrag2.W-2, rDrag2.Y+rDrag2.H/2)
 	tt.Frame()
-	tt.Release(rDrag3.X+rDrag3.W-2, rDrag3.Y+rDrag3.H/2)
+	tt.Release(rDrag2.X+rDrag2.W-2, rDrag2.Y+rDrag2.H/2)
 	tt.Frame()
-	if pane.Tabs[1].ID != tab2ID || pane.Tabs[2].ID != tab3ID || pane.Tabs[3].ID != tab1ID {
-		t.Fatalf("expected pointer drag reorder [tab2, tab3, tab1], got [%d, %d, %d]", pane.Tabs[1].ID, pane.Tabs[2].ID, pane.Tabs[3].ID)
+	if pane.Tabs[1].ID != tab2ID || pane.Tabs[2].ID != tab1ID {
+		t.Fatalf("expected pointer drag reorder [tab2, tab1], got [%d, %d]", pane.Tabs[1].ID, pane.Tabs[2].ID)
 	}
 }
 
@@ -545,9 +549,12 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 	if tab.ShowPreview || !tab.AutoPreview {
 		t.Fatalf("expected preview collapsed and auto-preview enabled initially, got show=%v auto=%v", tab.ShowPreview, tab.AutoPreview)
 	}
-	if _, ok := tt.Find("关闭预览"); !ok {
-		t.Fatalf("expected open-eye button labeled '关闭预览' when auto-preview is enabled")
+	openFeatureMoreMenu(t, tt, app)
+	if menu := tt.Menu(); !menuHasItem(menu, "关闭预览") {
+		t.Fatalf("expected '关闭预览' in the more menu when auto-preview is enabled: %v", menu)
 	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 
 	// Clicking a folder selects it and auto-expands preview showing folder metadata.
 	if err := tt.Click("nested_dir"); err != nil {
@@ -618,17 +625,17 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 	if !tab.ShowPreview {
 		t.Fatalf("expected preview to re-open on file click")
 	}
-	if err := tt.Click("关闭预览"); err != nil {
-		t.Fatalf("click 关闭预览 button: %v", err)
-	}
-	tt.Frame()
+	chooseFeatureMoreMenu(t, tt, app, "关闭预览")
 	tt.Advance(300 * time.Millisecond)
 	if tab.AutoPreview || tab.ShowPreview {
 		t.Fatalf("expected clicking 关闭预览 to disable AutoPreview and collapse preview, got auto=%v show=%v", tab.AutoPreview, tab.ShowPreview)
 	}
-	if _, ok := tt.Find("自动开启预览"); !ok {
-		t.Fatalf("expected closed-eye button labeled '自动开启预览' after disabling auto-preview")
+	openFeatureMoreMenu(t, tt, app)
+	if menu := tt.Menu(); !menuHasItem(menu, "自动开启预览") {
+		t.Fatalf("expected '自动开启预览' in the more menu after disabling auto-preview: %v", menu)
 	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 
 	// While auto-preview is disabled (closed eye), clicking files or folders selects them without auto-expanding preview.
 	if err := tt.Click("nested_dir"); err != nil {
@@ -650,10 +657,7 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 	}
 
 	// Clicking closed-eye button ("自动开启预览") re-enables auto-preview and immediately previews the selected file.
-	if err := tt.Click("自动开启预览"); err != nil {
-		t.Fatalf("click 自动开启预览 button: %v", err)
-	}
-	tt.Frame()
+	chooseFeatureMoreMenu(t, tt, app, "自动开启预览")
 	tt.Advance(300 * time.Millisecond)
 	if !tab.AutoPreview || !tab.ShowPreview {
 		t.Fatalf("expected clicking 自动开启预览 to enable AutoPreview and open preview for selected file, got auto=%v show=%v", tab.AutoPreview, tab.ShowPreview)
@@ -663,18 +667,12 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 	}
 
 	// Disabling auto-preview, selecting a folder, then clicking "自动开启预览" must also open preview for the selected folder.
-	if err := tt.Click("关闭预览"); err != nil {
-		t.Fatalf("click 关闭预览 button before folder re-enable: %v", err)
-	}
-	tt.Frame()
+	chooseFeatureMoreMenu(t, tt, app, "关闭预览")
 	if err := tt.Click("nested_dir"); err != nil {
 		t.Fatalf("select nested_dir while auto-preview off: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("自动开启预览"); err != nil {
-		t.Fatalf("click 自动开启预览 with folder selected: %v", err)
-	}
-	tt.Frame()
+	chooseFeatureMoreMenu(t, tt, app, "自动开启预览")
 	tt.Advance(300 * time.Millisecond)
 	if !tab.AutoPreview || !tab.ShowPreview {
 		t.Fatalf("expected clicking 自动开启预览 with folder selected to open preview, got auto=%v show=%v", tab.AutoPreview, tab.ShowPreview)
@@ -721,18 +719,19 @@ func TestTopBarNonTabAreaWindowDrag(t *testing.T) {
 	if !ok {
 		t.Fatal("expected New Tab button in top bar")
 	}
-	vimRect, ok := tt.Find(app.t("toolbar.vim"))
+	rightControlRect, ok := tt.Find(app.t("toolbar.list_view"))
 	if !ok {
-		t.Fatal("expected Vim button in top bar")
+		t.Fatal("expected view mode control in top bar")
 	}
-	tab1Rect, ok := tt.Find("drag_tab_one")
+	tab1Info, ok := tt.AccessByRole(ui.RoleGroup, "drag_tab_one")
 	if !ok {
 		t.Fatal("expected drag_tab_one tab in top bar")
 	}
-	tab2Rect, ok := tt.Find("drag_tab_two")
+	tab2Info, ok := tt.AccessByRole(ui.RoleGroup, "drag_tab_two")
 	if !ok {
 		t.Fatal("expected drag_tab_two tab in top bar")
 	}
+	tab1Rect, tab2Rect := tab1Info.Bounds, tab2Info.Bounds
 
 	// In mygo/ui, a pure DragWindow handle intercepts button 0 (so it does not fall
 	// through to the clickable backdrop) and calls startDrag() without setting rt.pressed.
@@ -741,7 +740,7 @@ func TestTopBarNonTabAreaWindowDrag(t *testing.T) {
 	// rt.pressed != nil and freezes hover/cursor instead.
 	pointerProbeX := newTabRect.X + newTabRect.W/2
 	pointerProbeY := newTabRect.Y + newTabRect.H/2
-	defaultProbeX := (newTabRect.X + newTabRect.W + vimRect.X) / 2
+	defaultProbeX := (newTabRect.X + newTabRect.W + rightControlRect.X) / 2
 	defaultProbeY := float32(21)
 	isWindowDragRegion := func(x, y float32) bool {
 		bgClicks = 0
@@ -766,7 +765,7 @@ func TestTopBarNonTabAreaWindowDrag(t *testing.T) {
 	}
 
 	// 1. Wide empty spacer area between '+' and right-side toolbar controls must drag window.
-	spacerX := (newTabRect.X + newTabRect.W + vimRect.X) / 2
+	spacerX := (newTabRect.X + newTabRect.W + rightControlRect.X) / 2
 	if !isWindowDragRegion(spacerX, 21) {
 		t.Fatalf("expected top bar spacer at (%.1f, 21) to be a pure DragWindow region", spacerX)
 	}
@@ -785,6 +784,9 @@ func TestTopBarNonTabAreaWindowDrag(t *testing.T) {
 	if isWindowDragRegion(tab1Rect.X+tab1Rect.W/2, tab1Rect.Y+tab1Rect.H/2) {
 		t.Fatalf("expected tab pill itself not to be a window drag region")
 	}
+	// Clicking the active tab expands it; collapse it before testing tab drag.
+	tt.ClickAt(tab1Rect.X+tab1Rect.W/2, 3)
+	tt.Frame()
 
 	// 5. Tab drag-and-drop reorder still works when dragging a tab pill.
 	pane := app.activeDirPane()
@@ -793,9 +795,9 @@ func TestTopBarNonTabAreaWindowDrag(t *testing.T) {
 	}
 	firstID, secondID := pane.Tabs[0].ID, pane.Tabs[1].ID
 	tt.Press(tab1Rect.X+tab1Rect.W/2, tab1Rect.Y+tab1Rect.H/2)
-	tt.Move(tab2Rect.X+tab2Rect.W*0.85, tab2Rect.Y+tab2Rect.H/2)
+	tt.Move(tab2Rect.X+tab2Rect.W*0.6, tab2Rect.Y+tab2Rect.H/2)
 	tt.Frame()
-	tt.Release(tab2Rect.X+tab2Rect.W*0.85, tab2Rect.Y+tab2Rect.H/2)
+	tt.Release(tab2Rect.X+tab2Rect.W*0.6, tab2Rect.Y+tab2Rect.H/2)
 	tt.Frame()
 	if pane.Tabs[0].ID != secondID || pane.Tabs[1].ID != firstID {
 		t.Fatalf("expected dragging tab 0 past tab 1 to still reorder tabs, got [%d, %d]", pane.Tabs[0].ID, pane.Tabs[1].ID)

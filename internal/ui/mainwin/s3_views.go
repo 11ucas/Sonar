@@ -230,26 +230,51 @@ func (a *App) viewS3Task(c *ui.Context) {
 	}
 }
 
-func (a *App) viewS3DirectoryActions(c *ui.Context, t *Tab, p *s3prov.Provider) {
-	if a.directoryIconButton(c, "s3-refresh", theme.IconRefresh, a.t("s3.refresh")).Clicked() {
-		a.refreshTabPreserveSelection(t)
-	}
+func (a *App) s3DirectoryActionDefs(t *Tab, p *s3prov.Provider) []urlBarActionDef {
+	actions := []urlBarActionDef{{
+		key:  "s3-refresh",
+		icon: theme.IconRefresh,
+		tip:  a.t("s3.refresh"),
+		onClick: func() {
+			a.refreshTabPreserveSelection(t)
+		},
+	}}
 	if !p.Capabilities().Writable {
-		return
+		return actions
 	}
 	upload := a.t("s3.upload")
 	if !p.ConditionalWrites() {
 		upload = a.t("s3.upload_new")
 	}
-	if a.directoryIconButton(c, "s3-upload", theme.IconUpload, upload).Clicked() {
-		a.pickS3Upload(p, t.Dir, "")
+	actions = append(actions,
+		urlBarActionDef{
+			key:  "s3-upload",
+			icon: theme.IconUpload,
+			tip:  upload,
+			onClick: func() {
+				a.pickS3Upload(p, t.Dir, "")
+			},
+		},
+		urlBarActionDef{
+			key:  "s3-new-file",
+			icon: theme.IconFilePlus,
+			tip:  a.t("menu.new_file"),
+			onClick: func() {
+				a.openNewFileDialog(t)
+			},
+		},
+	)
+	if p.ConditionalWrites() {
+		actions = append(actions, urlBarActionDef{
+			key:  "s3-new-folder",
+			icon: theme.IconFolderPlus,
+			tip:  a.t("menu.new_folder"),
+			onClick: func() {
+				a.openNewFolderDialog(t)
+			},
+		})
 	}
-	if a.directoryIconButton(c, "s3-new-file", theme.IconFilePlus, a.t("menu.new_file")).Clicked() {
-		a.openNewFileDialog(t)
-	}
-	if p.ConditionalWrites() && a.directoryIconButton(c, "s3-new-folder", theme.IconFolderPlus, a.t("menu.new_folder")).Clicked() {
-		a.openNewFolderDialog(t)
-	}
+	return actions
 }
 
 func (a *App) viewS3DirectoryFooter(c *ui.Context, t *Tab) {
