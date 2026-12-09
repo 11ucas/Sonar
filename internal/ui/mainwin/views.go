@@ -124,7 +124,8 @@ func (a *App) viewSidebar(c *ui.Context) {
 			hasUpdate := upd.HasUpdate()
 			btn := ui.Row(c.Key("sidebar:settings-btn")).FillWidth().Height(32).PaddingX(8).Gap(7).
 				AlignItems(ui.Center).Justify(ui.Center).Radius(6).
-				Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.settings_tip"))
+				Cursor(ui.CursorPointer)
+			a.glassTooltip(c, btn, a.t("sidebar.settings_tip"))
 			targetBtnBg := transparentOf(p.BgHover)
 			targetBtnFg := p.TextSecondary
 			if a.settingsOpen {
@@ -145,8 +146,8 @@ func (a *App) viewSidebar(c *ui.Context) {
 				ui.Text(c, a.t("sidebar.settings")).FontSize(13).FontWeight(500).TextColor(fg).SingleLine()
 				if hasUpdate {
 					pill := ui.Box(c.Key("sidebar:update-pill")).Padding(2, 7).Radius(99).
-						Cursor(ui.CursorPointer).
-						Tooltip(a.t("sidebar.new_version_tip"))
+						Cursor(ui.CursorPointer)
+					a.glassTooltip(c, pill, a.t("sidebar.new_version_tip"))
 					targetPillBg := p.TechBlue
 					if pill.Hovered() {
 						targetPillBg = p.TechBlueHover
@@ -226,7 +227,9 @@ func (a *App) viewMacTrafficLights(c *ui.Context) {
 		for _, l := range lights {
 			light := l
 			dot := ui.Box(c).Size(12, 12).Radius(99).Background(light.fill).Border(1, light.border).
-				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).Tooltip(light.tip).Children(func() {
+				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
+			a.glassTooltip(c, dot, light.tip)
+			dot.Children(func() {
 				if grpHovered {
 					ui.Text(c, light.glyph).FontSize(9).FontWeight(700).TextColor(light.glyphFg)
 				}
@@ -246,7 +249,8 @@ func (a *App) viewWinLinuxControls(c *ui.Context) {
 
 		// Minimize button
 		minBtn := ui.Box(c).Size(28, 28).Radius(6).AlignItems(ui.Center).Justify(ui.Center).
-			Cursor(ui.CursorPointer).Tooltip(a.t("window.minimize"))
+			Cursor(ui.CursorPointer)
+		a.glassTooltip(c, minBtn, a.t("window.minimize"))
 		minCol := p.TextSecondary
 		if minBtn.Hovered() {
 			minBtn.Background(p.BgHover)
@@ -267,7 +271,8 @@ func (a *App) viewWinLinuxControls(c *ui.Context) {
 			maxTip = a.t("window.restore")
 		}
 		maxBtn := ui.Box(c).Size(28, 28).Radius(6).AlignItems(ui.Center).Justify(ui.Center).
-			Cursor(ui.CursorPointer).Tooltip(maxTip).MaximizeButton()
+			Cursor(ui.CursorPointer).MaximizeButton()
+		a.glassTooltip(c, maxBtn, maxTip)
 		maxCol := p.TextSecondary
 		if maxBtn.Hovered() {
 			maxBtn.Background(p.BgHover)
@@ -282,7 +287,8 @@ func (a *App) viewWinLinuxControls(c *ui.Context) {
 
 		// Close button
 		closeBtn := ui.Box(c).Size(28, 28).Radius(6).AlignItems(ui.Center).Justify(ui.Center).
-			Cursor(ui.CursorPointer).Tooltip(a.t("window.close"))
+			Cursor(ui.CursorPointer)
+		a.glassTooltip(c, closeBtn, a.t("window.close"))
 		closeCol := p.TextSecondary
 		if closeBtn.Hovered() {
 			closeBtn.Background(p.AccentDanger)
@@ -303,7 +309,8 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 
 	selectorBtn := ui.Row(c.Key("device-selector-trigger")).FillWidth().Height(32).PaddingX(9).Gap(7).
 		AlignItems(ui.Center).Radius(7).
-		Cursor(ui.CursorPointer).Tooltip(a.t("device.selector_tip"))
+		Cursor(ui.CursorPointer)
+	a.glassTooltip(c, selectorBtn, a.t("device.selector_tip"))
 
 	targetBg := p.BgHover
 	targetBorder := p.BorderSubtle
@@ -330,9 +337,8 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 	ui.PopoverBase(c, selectorBtn, &a.deviceMenuOpen, func(panel ui.Element) {
 		panel.MinWidth(max(selectorBtn.Bounds().W, 220)).MaxWidth(280).
 			Margin(4, 0, 0, 0).Padding(5).Radius(8).
-			Background(p.BgElevated).Border(1, p.BorderDefault).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.24)).
 			Transition(dropdownTransition)
+		styleGlassPanel(panel)
 
 		ui.Column(c).FillWidth().Gap(2).Children(func() {
 			for _, h := range a.eng.Registry.Hosts() {
@@ -377,7 +383,9 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 
 					if host.ID != provider.LocalHostID {
 						rmBtn := ui.Box(c).Padding(3).Radius(4).Cursor(ui.CursorPointer).
-							Tooltip(a.t("device.remove_host")).Role(ui.RoleButton).Label(a.t("device.remove_host")).Children(func() {
+							Role(ui.RoleButton).Label(a.t("device.remove_host"))
+						a.glassTooltip(c, rmBtn, a.t("device.remove_host"))
+						rmBtn.Children(func() {
 							ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(p.TextMuted)
 						})
 						if rmBtn.Clicked() {
@@ -449,7 +457,7 @@ func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label 
 		} else if count > 0 {
 			pill := ui.Box(c).Padding(1, 6).Radius(4).Background(p.AccentInfoBg)
 			if count >= 1000 {
-				pill.Tooltip(formatCommas(int64(count)))
+				a.glassTooltip(c, pill, formatCommas(int64(count)))
 			}
 			pill.Children(func() {
 				ui.Text(c, formatCompactCount(count)).FontSize(11).FontWeight(500).TextColor(p.AccentInfo).SingleLine()
@@ -618,7 +626,8 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 						segs := a.breadcrumbsForTab(t)
 						a.viewDirectoryBreadcrumbs(c, t, segs)
 					}
-					editStrip := ui.Box(c.Key("directory:edit-strip")).Grow(1).Height(26).Cursor(ui.CursorText).Tooltip(a.t("pane.click_edit_strip"))
+					editStrip := ui.Box(c.Key("directory:edit-strip")).Grow(1).Height(26).Cursor(ui.CursorText)
+					a.glassTooltip(c, editStrip, a.t("pane.click_edit_strip"))
 					if editStrip.Clicked() {
 						a.focusPaneForTab(t)
 						a.startPathEdit(t)
@@ -807,7 +816,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 				anyItemInteracted = true
 			}
 			if t.CategoryID != "" {
-				row.Tooltip(a.compactDisplayPath(ent.HostID, ent.Path))
+				a.glassTooltip(c, row, a.compactDisplayPath(ent.HostID, ent.Path))
 			}
 			menuOpen := a.entryContextMenu(c, row, t, ent, selected)
 			hovered := row.Hovered()
@@ -1104,7 +1113,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState
 			anyItemInteracted = true
 		}
 		if t.CategoryID != "" {
-			card.Tooltip(a.compactDisplayPath(ent.HostID, ent.Path))
+			a.glassTooltip(c, card, a.compactDisplayPath(ent.HostID, ent.Path))
 		}
 		menuOpen := a.entryContextMenu(c, card, t, ent, selected)
 		hovered := card.Hovered()
@@ -1333,7 +1342,8 @@ func (a *App) viewStatusBar(c *ui.Context) {
 		if shortcutKeys != "" {
 			helpTip = a.tf("status.shortcuts_tip", shortcutKeys)
 		}
-		helpBtn := ui.Box(c.Key("status:shortcuts-btn")).Padding(1, 6).Radius(4).Cursor(ui.CursorPointer).Tooltip(helpTip)
+		helpBtn := ui.Box(c.Key("status:shortcuts-btn")).Padding(1, 6).Radius(4).Cursor(ui.CursorPointer)
+		a.glassTooltip(c, helpBtn, helpTip)
 		targetHelpBg := p.BgKbd
 		targetHelpFg := p.TextSecondary
 		if helpBtn.Hovered() {
@@ -1359,7 +1369,8 @@ func (a *App) iconBtn(c *ui.Context, icon *ui.SVG, tip string) ui.Element {
 
 func (a *App) previewEyeBtn(c *ui.Context, icon *ui.SVG, tip string, autoOpen bool) ui.Element {
 	p := a.palette
-	b := ui.Box(c).Padding(5).Radius(6).Cursor(ui.CursorPointer).Label(tip).Tooltip(tip)
+	b := ui.Box(c).Padding(5).Radius(6).Cursor(ui.CursorPointer).Label(tip)
+	a.glassTooltip(c, b, tip)
 	targetBg := transparentOf(p.BgHover)
 	targetCol := p.TextMuted
 	if autoOpen {
@@ -1394,7 +1405,8 @@ func (a *App) viewGitQuickOpenButton(c *ui.Context, t *Tab) {
 
 	btn := ui.Row(c.Key("directory:git-open")).Height(25).PaddingX(8).Gap(5).Radius(6).
 		AlignItems(ui.Center).Shrink(0).Cursor(ui.CursorPointer).
-		Tooltip(tip).Label(tip).Role(ui.RoleButton)
+		Label(tip).Role(ui.RoleButton)
+	a.glassTooltip(c, btn, tip)
 	targetBg := p.BgSidebar
 	targetBorder := p.BorderSubtle
 	targetFg := p.TextSecondary
@@ -1422,7 +1434,8 @@ func (a *App) styleIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, tip str
 
 func (a *App) styleToggleIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, tip string, active bool) ui.Element {
 	p := a.palette
-	b.Padding(5).Radius(6).Cursor(ui.CursorPointer).Tooltip(tip)
+	b.Padding(5).Radius(6).Cursor(ui.CursorPointer)
+	a.glassTooltip(c, b, tip)
 	targetBg := transparentOf(p.BgHover)
 	targetCol := p.TextSecondary
 	if active {
@@ -1444,7 +1457,8 @@ func (a *App) styleToggleIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, t
 
 func (a *App) navArrowBtn(c *ui.Context, icon *ui.SVG, tip string, enabled bool) ui.Element {
 	p := a.palette
-	b := ui.Box(c).Padding(3).Radius(5).Tooltip(tip)
+	b := ui.Box(c).Padding(3).Radius(5)
+	a.glassTooltip(c, b, tip)
 	targetBg := transparentOf(p.BgHover)
 	targetCol := p.BorderStrong
 	if enabled {
@@ -1467,7 +1481,8 @@ func (a *App) navArrowBtn(c *ui.Context, icon *ui.SVG, tip string, enabled bool)
 
 func (a *App) segIconBtn(c *ui.Context, group, itemKey string, icon *ui.SVG, tip string, active bool) ui.Element {
 	p := a.palette
-	b := ui.Box(c.Key("seg-icon:"+group+":"+itemKey)).Padding(4, 6).Radius(4).Cursor(ui.CursorPointer).Tooltip(tip)
+	b := ui.Box(c.Key("seg-icon:"+group+":"+itemKey)).Padding(4, 6).Radius(4).Cursor(ui.CursorPointer)
+	a.glassTooltip(c, b, tip)
 	targetCol := p.TextMuted
 	targetBg := transparentOf(p.BgHover)
 	if active {

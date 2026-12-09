@@ -1,0 +1,252 @@
+package mainwin
+
+import (
+	"context"
+
+	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo/ui"
+)
+
+// confirmRequest is one in-app confirmation. Background callers wait on
+// result through confirmWaitContext; UI callers register onDone instead so
+// the UI thread never blocks on itself.
+type confirmRequest struct {
+	title       string
+	message     string
+	detail      string
+	action      string
+	cancel      string
+	destructive bool
+
+	result chan bool
+	onDone func(bool)
+
+	resolved bool // guarded by App.confirmMu
+	focused  bool // UI thread only
+}
+
+// confirmWaitContext queues req and blocks the calling goroutine until the
+// user answers or ctx is canceled. It must not be called on the UI thread.
+func (a *App) confirmWaitContext(ctx context.Context, req *confirmRequest) bool {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if req == nil || ctx.Err() != nil {
+		return false
+	}
+	req.result = make(chan bool, 1)
+	if !a.enqueueConfirm(req) {
+		return false
+	}
+	select {
+	case confirmed := <-req.result:
+		return confirmed
+	case <-ctx.Done():
+		a.dropConfirm(req)
+		return false
+	}
+}
+
+// confirmThen queues req and calls onDone on the UI thread with the answer.
+func (a *App) confirmThen(req *confirmRequest, onDone func(bool)) {
+	if req == nil {
+		if onDone != nil {
+			onDone(false)
+		}
+		return
+	}
+	req.onDone = onDone
+	if !a.enqueueConfirm(req) && onDone != nil {
+		onDone(false)
+	}
+}
+
+func (a *App) enqueueConfirm(req *confirmRequest) bool {
+	a.confirmMu.Lock()
+	if a.confirmClosed {
+		a.confirmMu.Unlock()
+		return false
+	}
+	a.confirmQueue = append(a.confirmQueue, req)
+	win := a.win
+	a.confirmMu.Unlock()
+	if win != nil {
+		win.Invalidate()
+	}
+	return true
+}
+
+func (a *App) currentConfirm() *confirmRequest {
+	a.confirmMu.Lock()
+	defer a.confirmMu.Unlock()
+	if len(a.confirmQueue) == 0 {
+		return nil
+	}
+	return a.confirmQueue[0]
+}
+
+func (a *App) hasConfirmRequests() bool {
+	a.confirmMu.Lock()
+	defer a.confirmMu.Unlock()
+	return len(a.confirmQueue) > 0
+}
+
+func (a *App) resolveConfirm(req *confirmRequest, confirmed bool) {
+	if req == nil {
+		return
+	}
+	a.confirmMu.Lock()
+	if req.resolved {
+		a.confirmMu.Unlock()
+		return
+	}
+	req.resolved = true
+	a.removeConfirmLocked(req)
+	closed := a.confirmClosed
+	win := a.win
+	a.confirmMu.Unlock()
+	if closed {
+		return
+	}
+	if req.result != nil {
+		req.result <- confirmed
+	}
+	if req.onDone != nil {
+		req.onDone(confirmed)
+	}
+	if win != nil {
+		win.Invalidate()
+	}
+}
+
+func (a *App) dropConfirm(req *confirmRequest) {
+	if req == nil {
+		return
+	}
+	a.confirmMu.Lock()
+	if req.resolved {
+		a.confirmMu.Unlock()
+		return
+	}
+	req.resolved = true
+	a.removeConfirmLocked(req)
+	win := a.win
+	a.confirmMu.Unlock()
+	if win != nil {
+		win.Invalidate()
+	}
+}
+
+func (a *App) removeConfirmLocked(req *confirmRequest) {
+	for i, pending := range a.confirmQueue {
+		if pending != req {
+			continue
+		}
+		a.confirmQueue = append(a.confirmQueue[:i], a.confirmQueue[i+1:]...)
+		return
+	}
+}
+
+// cancelAllConfirmRequests unblocks every pending confirmation as canceled.
+// Closing the window must never leave a worker waiting on UI that is gone.
+func (a *App) cancelAllConfirmRequests() {
+	a.confirmMu.Lock()
+	a.confirmClosed = true
+	pending := a.confirmQueue
+	a.confirmQueue = nil
+	for _, req := range pending {
+		req.resolved = true
+	}
+	a.confirmMu.Unlock()
+	for _, req := range pending {
+		if req.result != nil {
+			select {
+			case req.result <- false:
+			default:
+			}
+		}
+		if req.onDone != nil {
+			req.onDone(false)
+		}
+	}
+}
+
+func (a *App) viewConfirmModal(c *ui.Context) {
+	req := a.currentConfirm()
+	if req == nil {
+		a.confirmDialogOpen = false
+		return
+	}
+	a.confirmDialogOpen = true
+	if a.viewModalWithOptions(c, "modal:confirm", &a.confirmDialogOpen, false, modalOptions{
+		dismissOnBackdrop: false,
+	}, func() {
+		a.viewConfirmPanel(c, req)
+	}) {
+		a.resolveConfirm(req, false)
+	}
+}
+
+func (a *App) viewConfirmPanel(c *ui.Context, req *confirmRequest) {
+	p := a.palette
+	accent := p.TechBlue
+	accentHover := p.TechBlueHover
+	icon := theme.IconInfo
+	if req.destructive {
+		accent = p.AccentDanger
+		accentHover = p.AccentDanger.Alpha(0.86)
+		icon = theme.IconTrash
+	}
+
+	ui.Column(c).Width(460).Padding(20).Gap(14).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Box(c).Size(34, 34).Radius(9).Background(accent.Alpha(0.14)).
+				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Icon(c, icon).Size(17, 17).TextColor(accent)
+			})
+			ui.Text(c, req.title).FontSize(15).FontWeight(600).TextColor(p.TextPrimary).Grow(1)
+		})
+
+		ui.Text(c, req.message).FontSize(12.5).TextColor(p.TextSecondary)
+
+		if req.detail != "" {
+			ui.Scroll(c).FillWidth().MaxHeight(180).Children(func() {
+				ui.Box(c).FillWidth().Padding(8, 10).Radius(7).
+					Background(p.BgInput).Border(1, p.BorderSubtle).Children(func() {
+					ui.Text(c, req.detail).Font("DejaVu Sans Mono").FontSize(11).
+						TextColor(p.TextMuted)
+				})
+			})
+		}
+
+		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
+			cancelBtn := ui.ButtonBase(c.Key("confirm:cancel")).Padding(6, 13).Radius(6).
+				Background(p.BgActive).Border(1, p.BorderDefault).
+				Cursor(ui.CursorPointer).Label(req.cancel).Children(func() {
+				ui.Text(c, req.cancel).FontSize(12.5).TextColor(p.TextPrimary).SingleLine()
+			})
+			if !req.focused {
+				cancelBtn.AutoFocus()
+			}
+
+			actionBtn := ui.ButtonBase(c.Key("confirm:action")).Padding(6, 14).Radius(6).
+				Background(accent).Cursor(ui.CursorPointer).Label(req.action).Children(func() {
+				ui.Text(c, req.action).FontSize(12.5).FontWeight(600).
+					TextColor(ui.Hex("#FFFFFF")).SingleLine()
+			})
+			if actionBtn.Hovered() {
+				actionBtn.Background(accentHover)
+			}
+
+			switch {
+			case actionBtn.Clicked():
+				a.resolveConfirm(req, true)
+			case cancelBtn.Clicked():
+				a.resolveConfirm(req, false)
+			case c.Shortcut(0, ui.KeyEnter):
+				a.resolveConfirm(req, false)
+			}
+		})
+	})
+	req.focused = true
+}

@@ -177,7 +177,8 @@ func (a *App) viewDirectoryCrumb(c *ui.Context, t *Tab, seg crumb, isLast bool) 
 		targetCol = p.TextPrimary
 		tip = a.t("pane.click_edit_path")
 	}
-	btn := ui.Box(c.Key("crumb:"+seg.path)).Padding(2, 5).Radius(4).Cursor(ui.CursorPointer).Tooltip(tip)
+	btn := ui.Box(c.Key("crumb:"+seg.path)).Padding(2, 5).Radius(4).Cursor(ui.CursorPointer)
+	a.glassTooltip(c, btn, tip)
 	if isLast {
 		btn.MinWidth(0).ClipX()
 	} else {

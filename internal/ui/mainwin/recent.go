@@ -522,7 +522,7 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 			if row.Pressed() || row.Dragging() {
 				anyItemInteracted = true
 			}
-			row.Tooltip(a.compactDisplayPath(ent.HostID, ent.Path))
+			a.glassTooltip(c, row, a.compactDisplayPath(ent.HostID, ent.Path))
 			menuOpen := a.entryContextMenu(c, row, t, ent, selected)
 			hovered := row.Hovered()
 			if selected || menuOpen {
@@ -628,7 +628,7 @@ func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState) 
 						if card.Pressed() || card.Dragging() {
 							anyItemInteracted = true
 						}
-						card.Tooltip(a.compactDisplayPath(ent.HostID, ent.Path))
+						a.glassTooltip(c, card, a.compactDisplayPath(ent.HostID, ent.Path))
 						menuOpen := a.entryContextMenu(c, card, t, ent, selected)
 						hovered := card.Hovered()
 						targetCardBg := transparentOf(p.BgHover)

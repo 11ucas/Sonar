@@ -594,7 +594,8 @@ func (a *App) viewICloudEnableModal(c *ui.Context) {
 		// Top-right circular close button matching Settings modal
 		closeBtn := ui.Box(c.Key("icloud-enable-close")).Absolute().Top(14).Right(14).
 			Size(30, 30).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
-			Cursor(ui.CursorPointer).Tooltip(a.t("icloud.enable_close"))
+			Cursor(ui.CursorPointer)
+		a.glassTooltip(c, closeBtn, a.t("icloud.enable_close"))
 		targetCloseBg := transparentOf(p.BgHover)
 		targetCloseBorder := p.BorderDefault
 		targetCloseFg := p.TextSecondary
@@ -719,7 +720,8 @@ func (a *App) viewEntryCloudStatus(c *ui.Context, t *Tab, ent provider.Entry, pe
 	}
 
 	btn := ui.Box(c.Key("cloud-dl-btn:" + ent.Path)).Padding(3).Radius(5).
-		Cursor(ui.CursorPointer).Tooltip(a.t("icloud.download_tip"))
+		Cursor(ui.CursorPointer)
+	a.glassTooltip(c, btn, a.t("icloud.download_tip"))
 	col := p.TextMuted
 	if btn.Hovered() {
 		btn.Background(p.BgActive)
@@ -1042,7 +1044,7 @@ func (a *App) viewICloudDeleteModal(c *ui.Context) {
 		body = a.tf("icloud.delete_body_many", len(ents))
 	}
 
-	ui.Column(c).Width(440).Background(p.BgElevated).Padding(20).Gap(14).Children(func() {
+	ui.Column(c).Width(440).Padding(20).Gap(14).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Box(c).Size(34, 34).Radius(9).Background(p.AccentDanger.Alpha(0.14)).
 				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
@@ -1054,16 +1056,19 @@ func (a *App) viewICloudDeleteModal(c *ui.Context) {
 		ui.Text(c, body).FontSize(12.5).TextColor(p.TextSecondary)
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-			cancelBtn := ui.Box(c.Key("icloud-delete-cancel")).Padding(6, 13).Radius(6).
-				Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).Children(func() {
-				ui.Text(c, a.t("dialog.cancel")).FontSize(12.5).TextColor(p.TextPrimary)
+			cancelBtn := ui.ButtonBase(c.Key("icloud-delete-cancel")).Padding(6, 13).Radius(6).
+				Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).
+				Label(a.t("dialog.cancel")).AutoFocus().Children(func() {
+				ui.Text(c, a.t("dialog.cancel")).FontSize(12.5).TextColor(p.TextPrimary).SingleLine()
 			})
 			if cancelBtn.Clicked() {
 				a.cancelICloudDelete()
 			}
-			confirmBtn := ui.Box(c.Key("icloud-delete-confirm")).Padding(6, 14).Radius(6).
-				Background(p.AccentDanger).Cursor(ui.CursorPointer).Children(func() {
-				ui.Text(c, a.t("icloud.delete_confirm")).FontSize(12.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF"))
+			confirmBtn := ui.ButtonBase(c.Key("icloud-delete-confirm")).Padding(6, 14).Radius(6).
+				Background(p.AccentDanger).Cursor(ui.CursorPointer).
+				Label(a.t("icloud.delete_confirm")).Children(func() {
+				ui.Text(c, a.t("icloud.delete_confirm")).FontSize(12.5).FontWeight(600).
+					TextColor(ui.Hex("#FFFFFF")).SingleLine()
 			})
 			if confirmBtn.Clicked() {
 				a.confirmICloudDelete()
@@ -1112,7 +1117,7 @@ func (a *App) viewICloudStubGuardModal(c *ui.Context) {
 	}
 	body := a.tf(msgKey, a.entryDisplayName(ent))
 
-	ui.Column(c).Width(440).Background(p.BgElevated).Padding(20).Gap(14).Children(func() {
+	ui.Column(c).Width(440).Padding(20).Gap(14).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Box(c).Size(34, 34).Radius(9).Background(p.AccentInfoBg).
 				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
@@ -1124,17 +1129,20 @@ func (a *App) viewICloudStubGuardModal(c *ui.Context) {
 		ui.Text(c, body).FontSize(12.5).TextColor(p.TextSecondary)
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-			cancelBtn := ui.Box(c.Key("icloud-stub-cancel")).Padding(6, 13).Radius(6).
-				Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).Children(func() {
-				ui.Text(c, a.t("dialog.cancel")).FontSize(12.5).TextColor(p.TextPrimary)
+			cancelBtn := ui.ButtonBase(c.Key("icloud-stub-cancel")).Padding(6, 13).Radius(6).
+				Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).
+				Label(a.t("dialog.cancel")).AutoFocus().Children(func() {
+				ui.Text(c, a.t("dialog.cancel")).FontSize(12.5).TextColor(p.TextPrimary).SingleLine()
 			})
 			if cancelBtn.Clicked() {
 				a.cancelICloudStubGuard()
 			}
-			dlBtn := ui.Row(c.Key("icloud-stub-download")).Padding(6, 14).Gap(6).Radius(6).
-				AlignItems(ui.Center).Background(p.TechBlue).Cursor(ui.CursorPointer).Children(func() {
+			dlBtn := ui.ButtonBase(c.Key("icloud-stub-download")).Padding(6, 14).Gap(6).Radius(6).
+				AlignItems(ui.Center).Background(p.TechBlue).Cursor(ui.CursorPointer).
+				Label(a.t("icloud.download_now")).Children(func() {
 				ui.Icon(c, theme.IconCloudDownload).Size(13, 13).TextColor(ui.Hex("#FFFFFF"))
-				ui.Text(c, a.t("icloud.download_now")).FontSize(12.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF"))
+				ui.Text(c, a.t("icloud.download_now")).FontSize(12.5).FontWeight(600).
+					TextColor(ui.Hex("#FFFFFF")).SingleLine()
 			})
 			if dlBtn.Clicked() {
 				a.confirmICloudStubDownload()

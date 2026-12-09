@@ -233,7 +233,8 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 
 				closeBtn := ui.Box(c.Key("settings-close")).Size(30, 30).Radius(99).
 					AlignItems(ui.Center).Justify(ui.Center).
-					Cursor(ui.CursorPointer).Tooltip(a.t("settings.close"))
+					Cursor(ui.CursorPointer)
+				a.glassTooltip(c, closeBtn, a.t("settings.close"))
 				targetCloseBg := transparentOf(p.BgHover)
 				targetCloseBorder := p.BorderDefault
 				targetCloseFg := p.TextSecondary
@@ -409,9 +410,8 @@ func (a *App) viewLanguageSelect(c *ui.Context) {
 
 	sel.Popup(func(panel ui.Element) {
 		panel.Width(136).Margin(4, 0, 0, 0).Padding(4).Radius(8).
-			Background(p.BgElevated).Border(1, p.BorderDefault).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.24)).
 			Transition(dropdownTransition)
+		styleGlassPanel(panel)
 		options := []string{i18n.LangZH, i18n.LangEN}
 		for _, code := range options {
 			optCode := code
@@ -498,7 +498,8 @@ func (a *App) viewSettingsAbout(c *ui.Context) {
 
 				// Version row (moved from General, click to copy full version info)
 				verRow := ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(10).
-					Cursor(ui.CursorPointer).Tooltip(a.t("settings.version_copy_tip"))
+					Cursor(ui.CursorPointer)
+				a.glassTooltip(c, verRow, a.t("settings.version_copy_tip"))
 				if verRow.Hovered() {
 					verRow.Background(p.BgHover)
 				}

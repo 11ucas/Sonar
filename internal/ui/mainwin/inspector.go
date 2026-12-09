@@ -72,7 +72,8 @@ func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
 				Background(p.BgSidebar).Border(1, p.BorderSubtle).
 				AlignItems(ui.Center).Justify(ui.Center).Clip()
 			if a.win != nil {
-				hero.Cursor(ui.CursorPointer).Tooltip(a.t("inspector.zoom_tip"))
+				hero.Cursor(ui.CursorPointer)
+				a.glassTooltip(c, hero, a.t("inspector.zoom_tip"))
 			}
 			hero.Children(func() {
 				if asset != nil && asset.Bitmap != nil {

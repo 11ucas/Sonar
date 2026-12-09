@@ -142,8 +142,8 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	pill := ui.Row(c.Key(pt.ID)).Height(24).MaxWidth(176).Padding(0, 5, 0, 8).Gap(5).
 		AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
 		Background(bg).Border(1, borderCol).
-		Tooltip(pt.Path).
 		Drag(PreviewTabDragPayload{PaneID: pane.ID, TabID: pt.ID})
+	a.glassTooltip(c, pill, pt.Path)
 
 	// Drop on an existing tab pill: reorder in same pane or insert before this tab
 	_, fileOverPill := ui.DragOver[DragPayload](pill)
@@ -175,7 +175,8 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 		if !isAct && !pillHovered {
 			closeCol = p.TextMuted.Alpha(0.45)
 		}
-		closeBtn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer).Tooltip(a.t("preview.close_tab"))
+		closeBtn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer)
+		a.glassTooltip(c, closeBtn, a.t("preview.close_tab"))
 		if closeBtn.Hovered() {
 			closeBtn.Background(p.BgHover)
 			closeCol = p.TextPrimary
@@ -381,8 +382,8 @@ func (a *App) viewPreviewIncompatiblePlugin(c *ui.Context, pt *PreviewTab) {
 			if pt.Plan.PluginPath != "" {
 				ui.Box(c).FillWidth().Padding(7, 9).Radius(6).Background(p.BgCanvas).
 					Border(1, p.BorderSubtle).Children(func() {
-					ui.Text(c, pt.Plan.PluginPath).Font("DejaVu Sans Mono").FontSize(11).
-						TextColor(p.TextMuted).SingleLine().TruncateMiddle().Tooltip(pt.Plan.PluginPath)
+					a.glassTooltip(c, ui.Text(c, pt.Plan.PluginPath).Font("DejaVu Sans Mono").FontSize(11).
+						TextColor(p.TextMuted).SingleLine().TruncateMiddle(), pt.Plan.PluginPath)
 				})
 			}
 			ui.Text(c, a.tf("preview.incompatible_protocol", preview.ToolbarProtocolVersion)).

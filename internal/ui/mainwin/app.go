@@ -392,6 +392,10 @@ type App struct {
 	connectInviteTimer  *time.Timer
 	connectInviteGen    uint64
 	confirmPeerRevokeFn func(name string) bool
+	confirmMu           sync.Mutex
+	confirmQueue        []*confirmRequest
+	confirmClosed       bool
+	confirmDialogOpen   bool
 	s3Config            s3prov.Config
 	s3Credentials       s3prov.Credentials
 	s3Preset            string
@@ -1354,6 +1358,7 @@ func (a *App) ShowWindow() {
 
 // Close releases background UI resources such as the active-directory watcher.
 func (a *App) Close() {
+	a.cancelAllConfirmRequests()
 	a.favoritesLoading = false
 	a.favoritesSkeleton.reset()
 	a.cancelQuickSearch()
@@ -3775,7 +3780,10 @@ func (a *App) View(c *ui.Context) {
 	}
 
 	// Unified Settings Modal
-	if a.viewModal(c, "modal:settings", &a.settingsOpen, false, func() {
+	if a.viewModalWithOptions(c, "modal:settings", &a.settingsOpen, false, modalOptions{
+		opaque:            true,
+		dismissOnBackdrop: true,
+	}, func() {
 		a.viewSettingsModal(c)
 	}) {
 		a.onSettingsModalClosed()
@@ -3812,30 +3820,45 @@ func (a *App) View(c *ui.Context) {
 	}
 
 	// iCloud Drive opt-in enable modal (shown before requesting macOS iCloud Drive access).
-	if a.viewModal(c, "modal:icloud-enable", &a.icloudEnableOpen, false, func() {
+	if a.viewModalWithOptions(c, "modal:icloud-enable", &a.icloudEnableOpen, false, modalOptions{
+		opaque:            true,
+		dismissOnBackdrop: true,
+	}, func() {
 		a.viewICloudEnableModal(c)
 	}) {
 		a.closeICloudEnableModal()
 	}
 
 	// iCloud Drive delete confirmation (warns that item will be removed from all iCloud devices).
-	if a.viewModal(c, "modal:icloud-delete", &a.icloudDeleteOpen, false, func() {
+	if a.viewModalWithOptions(c, "modal:icloud-delete", &a.icloudDeleteOpen, false, modalOptions{
+		dismissOnBackdrop: false,
+	}, func() {
 		a.viewICloudDeleteModal(c)
 	}) {
 		a.cancelICloudDelete()
 	}
 
 	// Legacy .icloud placeholder guardrail before rename/copy.
-	if a.viewModal(c, "modal:icloud-stub-guard", &a.icloudStubGuardOpen, false, func() {
+	if a.viewModalWithOptions(c, "modal:icloud-stub-guard", &a.icloudStubGuardOpen, false, modalOptions{
+		dismissOnBackdrop: false,
+	}, func() {
 		a.viewICloudStubGuardModal(c)
 	}) {
 		a.cancelICloudStubGuard()
 	}
+
+	// Unified confirmation queue renders last so it stays above Settings and
+	// other modals even when a background task asks for confirmation.
+	a.viewConfirmModal(c)
 }
 
 func (a *App) handleShortcuts(c *ui.Context) {
 	// The focused shortcut recorder consumes every key while active.
 	if a.shortcutRecordingAction != "" {
+		return
+	}
+	// A pending confirmation owns the keyboard and blocks the rest of the app.
+	if a.hasConfirmRequests() {
 		return
 	}
 	// If Rename / New Folder / New File dialog is open, handle Enter / Escape only.
@@ -3867,15 +3890,9 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 	if a.icloudDeleteOpen {
-		if c.Shortcut(0, ui.KeyEnter) {
-			a.confirmICloudDelete()
-		}
 		return
 	}
 	if a.icloudStubGuardOpen {
-		if c.Shortcut(0, ui.KeyEnter) {
-			a.confirmICloudStubDownload()
-		}
 		return
 	}
 	if a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen {

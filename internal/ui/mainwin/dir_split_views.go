@@ -252,7 +252,8 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 		if hasLeft {
 			leftBtn := ui.Box(c.Key("tabs-scroll-left")).Size(22, 22).Shrink(0).Radius(5).
 				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
-				Label(a.t("tabs.scroll_left")).Tooltip(a.t("tabs.scroll_left"))
+				Label(a.t("tabs.scroll_left"))
+			a.glassTooltip(c, leftBtn, a.t("tabs.scroll_left"))
 			fg := p.TextSecondary
 			if leftBtn.Hovered() {
 				leftBtn.Background(p.BgHover)
@@ -322,8 +323,8 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 					MinWidth(dirTabMinWidth).MaxWidth(dirTabMaxWidth).Shrink(0).
 					Height(28).Padding(0, 7, 0, 10).Gap(6).
 					AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
-					Tooltip(a.dirTabTooltip(curTabItem)).
 					Drag(DirTabDragPayload{PaneID: pane.ID, TabID: curTabItem.ID})
+				a.glassTooltip(c, el, a.dirTabTooltip(curTabItem))
 
 				if pane.scrollReqTabID == curTabItem.ID {
 					el.ScrollIntoView(ui.ScrollIntoViewOptions{
@@ -431,7 +432,8 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 					ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
 					if canClose {
 						closeBtn := ui.Box(c.Key("close")).Padding(2).Shrink(0).Radius(4).Cursor(ui.CursorPointer).
-							Label(a.t("menu.close_tab")).Tooltip(a.t("menu.close_tab"))
+							Label(a.t("menu.close_tab"))
+						a.glassTooltip(c, closeBtn, a.t("menu.close_tab"))
 						targetCloseBg := transparentOf(p.BgHover)
 						targetCloseFg := p.TextMuted
 						if closeBtn.Hovered() {
@@ -471,7 +473,8 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 		if hasRight {
 			rightBtn := ui.Box(c.Key("tabs-scroll-right")).Size(22, 22).Shrink(0).Radius(5).
 				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
-				Label(a.t("tabs.scroll_right")).Tooltip(a.t("tabs.scroll_right"))
+				Label(a.t("tabs.scroll_right"))
+			a.glassTooltip(c, rightBtn, a.t("tabs.scroll_right"))
 			fg := p.TextSecondary
 			if rightBtn.Hovered() {
 				rightBtn.Background(p.BgHover)

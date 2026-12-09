@@ -173,11 +173,21 @@ func transparentOf(col ui.Color) ui.Color {
 	return col
 }
 
-// viewModal renders a centered dialog overlay with separate backdrop fade and
-// panel scale/slide transitions on both enter and exit. Keeping backdrop and
-// stage as direct siblings under ui.Overlay ensures both exit transitions run
-// independently when *open flips to false.
+type modalOptions struct {
+	opaque            bool
+	dismissOnBackdrop bool
+}
+
+// viewModal renders the standard glass modal.
 func (a *App) viewModal(c *ui.Context, key string, open *bool, quick bool, content func()) bool {
+	return a.viewModalWithOptions(c, key, open, quick, modalOptions{dismissOnBackdrop: true}, content)
+}
+
+// viewModalWithOptions renders a centered dialog overlay with separate backdrop
+// fade and panel scale/slide transitions on both enter and exit. Keeping
+// backdrop and stage as direct siblings under ui.Overlay ensures both exit
+// transitions run independently when *open flips to false.
+func (a *App) viewModalWithOptions(c *ui.Context, key string, open *bool, quick bool, options modalOptions, content func()) bool {
 	if !*open {
 		return false
 	}
@@ -193,7 +203,7 @@ func (a *App) viewModal(c *ui.Context, key string, open *bool, quick bool, conte
 	ui.Overlay(c, func() {
 		ui.Box(c.Key(key + ":backdrop")).
 			Absolute().Left(0).Top(0).Right(0).Bottom(0).
-			Background(ui.RGBA(0, 0, 0, 0.42)).
+			Background(ui.RGBA(0, 0, 0, 0.30)).
 			PassThrough().
 			Transition(backdropTr)
 
@@ -201,18 +211,22 @@ func (a *App) viewModal(c *ui.Context, key string, open *bool, quick bool, conte
 			Absolute().Left(0).Top(0).Right(0).Bottom(0).
 			Center().Modal().
 			Transition(panelTr)
-		if stage.Clicked() || stage.OverlayShortcut(0, ui.KeyEscape) {
+		if (options.dismissOnBackdrop && stage.Clicked()) || stage.OverlayShortcut(0, ui.KeyEscape) {
 			*open = false
 			dismissed = true
 		}
 		stage.Children(func() {
-			panel := ui.Box(c.Key(key+":panel")).
+			panel := ui.Box(c.Key(key + ":panel")).
 				Role(ui.RoleDialog).
 				Padding(0).Radius(12).
-				Background(p.BgElevated).
-				Border(1, p.BorderDefault).
-				Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.32)).
 				Clip()
+			if options.opaque {
+				panel.Background(p.BgElevated).
+					Border(1, p.BorderDefault).
+					Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.32))
+			} else {
+				panel.Material(popupGlassMaterial()).BorderWidth(0).NoShadow()
+			}
 			// Absorb pointer clicks inside the panel so they don't dismiss via stage.
 			_ = panel.Clicked()
 			panel.Children(content)
@@ -280,6 +294,7 @@ func (a *App) viewAnimatedChevron(c *ui.Context, key string, open bool, size flo
 func (a *App) contextMenuOptions() ui.PopoverMenuOptions {
 	return ui.PopoverMenuOptions{
 		Panel: func(panel ui.Element) {
+			styleGlassPanel(panel)
 			panel.Transition(dropdownTransition)
 		},
 		Item: func(item ui.Element) {

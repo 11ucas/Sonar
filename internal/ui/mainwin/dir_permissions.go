@@ -416,7 +416,7 @@ func (a *App) viewDirPermissionModal(c *ui.Context) {
 	}
 	p := a.palette
 	path := a.dirPermissionModalPath
-	ui.Box(c).Width(420).Background(p.BgElevated).Children(func() {
+	ui.Box(c).Width(420).Children(func() {
 		a.viewDirPermissionPanel(c, dirPermissionPanel{
 			key:       "dir-perm-modal",
 			hostID:    t.HostID,
@@ -429,7 +429,8 @@ func (a *App) viewDirPermissionModal(c *ui.Context) {
 
 		closeBtn := ui.Box(c.Key("dir-perm-modal-close")).Absolute().Top(14).Right(14).
 			Size(30, 30).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
-			Cursor(ui.CursorPointer).Tooltip(a.t("dir_perm.close"))
+			Cursor(ui.CursorPointer)
+		a.glassTooltip(c, closeBtn, a.t("dir_perm.close"))
 		targetCloseBg := transparentOf(p.BgHover)
 		targetCloseBorder := p.BorderDefault
 		targetCloseFg := p.TextSecondary

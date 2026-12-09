@@ -159,9 +159,8 @@ func (a *App) viewDefaultAppSelect(c *ui.Context, idx int, cat string) {
 
 	sel.Popup(func(panel ui.Element) {
 		panel.Width(196).Margin(4, 0, 0, 0).Padding(4).Radius(8).
-			Background(p.BgElevated).Border(1, p.BorderDefault).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.24)).
 			Transition(dropdownTransition)
+		styleGlassPanel(panel)
 
 		type selectOpt struct {
 			id       string
@@ -402,7 +401,7 @@ func (a *App) viewAppPickerModal(c *ui.Context) {
 		listH = 278
 	}
 
-	ui.Column(c).Width(440).Height(480).Background(p.BgElevated).Children(func() {
+	ui.Column(c).Width(440).Height(480).Children(func() {
 		// Header
 		ui.Row(c).FillWidth().Padding(16, 18, 10, 18).AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
