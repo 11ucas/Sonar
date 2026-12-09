@@ -14,6 +14,7 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
+	"github.com/11ucas/sonar/internal/dircount"
 	"github.com/11ucas/sonar/internal/dirsize"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/favorites"
@@ -464,6 +465,7 @@ type App struct {
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
 	dirWatcher *index.DirWatcher
 	dirSizes   *dirsize.Manager
+	gridCounts *dircount.Manager
 
 	// Optional hooks used in tests to control async Tree Mode / tag collection / Directory loading & OS launch
 	treeLoadAsyncFn     func(fn func())
@@ -598,6 +600,10 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		OnUpdate: a.handleDirSizeUpdate,
 	})
 	a.dirSizes.SetEnabled(eng.Config.AutoFolderSize)
+	a.gridCounts = dircount.NewManager(dircount.Options{
+		Scan:     dircount.Scan,
+		OnUpdate: a.handleGridCountUpdate,
+	})
 	a.keymap = shortcut.NewKeymap(eng.Config.Shortcuts, eng.Config.GlobalShortcut)
 	a.unsubHostChange = eng.AddOnHostChange(a.handleHostChange)
 	if eng.Transfers != nil {
@@ -1373,6 +1379,10 @@ func (a *App) Close() {
 	if a.dirSizes != nil {
 		a.dirSizes.Close()
 		a.dirSizes = nil
+	}
+	if a.gridCounts != nil {
+		a.gridCounts.Close()
+		a.gridCounts = nil
 	}
 	if a.s3Task != nil {
 		a.s3Task.cancel()

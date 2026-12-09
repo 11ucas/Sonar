@@ -84,9 +84,11 @@ func (a *App) refreshDirSizeViews() {
 }
 
 // syncDirSizeScopes publishes the local folder paths currently worth scanning.
-// Grid and Recent views do not trigger bulk scans, but selected/preview folders
-// remain eligible so their metadata panels can show a size.
+// Grid and Recent views do not trigger bulk size scans, but selected/preview
+// folders remain eligible so their metadata panels can show a size. Grid item
+// counts are synced separately from the visible Grid scopes.
 func (a *App) syncDirSizeScopes() {
+	a.syncGridCountScopes()
 	if a.dirSizes == nil {
 		return
 	}
@@ -148,6 +150,9 @@ func (a *App) syncDirSizeScopes() {
 func (a *App) invalidateDirSizes(paths ...string) {
 	if a.dirSizes != nil {
 		a.dirSizes.Invalidate(paths...)
+	}
+	if a.gridCounts != nil {
+		a.gridCounts.Invalidate(paths...)
 	}
 }
 
