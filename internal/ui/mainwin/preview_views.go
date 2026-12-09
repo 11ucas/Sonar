@@ -22,7 +22,23 @@ func (a *App) viewPreviewArea(c *ui.Context, dirTab *Tab) {
 		return
 	}
 	a.ensureTabPreviewTree(dirTab)
-	a.viewPreviewNode(c, dirTab, dirTab.PreviewRoot)
+	p := a.palette
+	prefs := c.Preferences()
+
+	outer := ui.Column(c.Key(fmt.Sprintf("preview-area:%d", dirTab.ID))).Fill().
+		Padding(previewCardInset).Background(p.BgCanvas)
+	outer.Children(func() {
+		border := p.BorderDefault
+		if prefs.HighContrast {
+			border = p.BorderStrong
+		}
+		card := ui.Column(c.Key(fmt.Sprintf("preview-card:%d", dirTab.ID))).Fill().
+			Radius(previewCardRadius).Clip().
+			Material(previewCardMaterial(p)).Border(1, border)
+		card.Children(func() {
+			a.viewPreviewNode(c, dirTab, dirTab.PreviewRoot)
+		})
+	})
 }
 
 func (a *App) viewPreviewNode(c *ui.Context, dirTab *Tab, node *PreviewSplitNode) {
@@ -57,49 +73,31 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 		return
 	}
 	p := a.palette
-	prefs := c.Preferences()
 	leafCount := dirTab.PreviewRoot.leafCount()
 	isFocused := pane.ID == dirTab.ActivePreviewPaneID
 	act := pane.activeTab()
 
-	col := ui.Column(c.Key(pane.ID)).Fill().Padding(previewCardInset).
-		Background(p.BgCanvas).Focusable().Bind(&pane.focusRegion)
+	col := ui.Column(c.Key(pane.ID)).Fill().Focusable().Bind(&pane.focusRegion)
 	col.Children(func() {
-		border := p.BorderDefault
-		shadow := ui.RGBA(0, 0, 0, 0.18)
-		if !p.Dark {
-			shadow = ui.RGBA(15, 23, 42, 0.08)
-		}
-		if prefs.HighContrast {
-			border = p.BorderStrong
-		}
-
-		card := ui.Column(c.Key(fmt.Sprintf("preview-card:%d", pane.ID))).Fill().
-			Radius(previewCardRadius).Clip().
-			Material(previewCardMaterial(p)).
-			Border(1, border).
-			Shadow(0, 8, 24, 0, shadow)
-		card.Children(func() {
-			// Subtle focus accent bar at the top of multi-split focused pane
-			if leafCount > 1 {
-				barCol := ui.Color{}
-				if isFocused {
-					barCol = p.AccentInfo
-				}
-				ui.Box(c).FillWidth().Height(2).Background(barCol)
+		// Subtle focus accent bar at the top of multi-split focused pane
+		if leafCount > 1 {
+			barCol := ui.Color{}
+			if isFocused {
+				barCol = p.AccentInfo
 			}
+			ui.Box(c).FillWidth().Height(2).Background(barCol)
+		}
 
-			// 1. Uniform Per-Pane Preview Tab Bar (34px total height across all split panes)
-			a.viewPreviewTabBar(c, dirTab, pane, isFocused, leafCount)
+		// 1. Uniform Per-Pane Preview Tab Bar (34px total height across all split panes)
+		a.viewPreviewTabBar(c, dirTab, pane, isFocused, leafCount)
 
-			// 2. Unified native toolbar: one compact row, with low-frequency actions on demand.
-			if act != nil && act.Plan.Entry.Path != "" {
-				a.viewPreviewUnifiedToolbar(c, dirTab, pane, act)
-			}
+		// 2. Unified native toolbar: one compact row, with low-frequency actions on demand.
+		if act != nil && act.Plan.Entry.Path != "" {
+			a.viewPreviewUnifiedToolbar(c, dirTab, pane, act)
+		}
 
-			// 3. Preview Content Area with 4-edge (25%) split & center (50%) new-tab Drop Zones
-			a.viewPreviewContentWithDropZones(c, dirTab, pane, act)
-		})
+		// 3. Preview Content Area with 4-edge (25%) split & center (50%) new-tab Drop Zones
+		a.viewPreviewContentWithDropZones(c, dirTab, pane, act)
 	})
 	if col.Clicked() {
 		a.focusPaneForTab(dirTab)

@@ -128,6 +128,7 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 							sideMin:     sideMin,
 							mainMin:     mainMin,
 							resetSize:   defaultPreviewWidth,
+							hideDivider: true,
 						},
 							func() { a.viewDirPaneContentWithDropZones(c, pane, t) },
 							func() { a.viewPreviewArea(c, t) },

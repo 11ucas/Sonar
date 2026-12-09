@@ -311,6 +311,7 @@ type collapsibleSplitConfig struct {
 	sideMax     float32
 	mainMin     float32
 	resetSize   float32
+	hideDivider bool
 	onProgress  func(progress, renderedSpan float32)
 }
 
@@ -338,10 +339,13 @@ func fitCollapsibleSplitSize(size, total, gap, sideMin, sideMax, mainMin float32
 // open and closed without reflowing its inner content or remounting the main pane.
 func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, mainFn, sideFn func()) {
 	const (
-		gap     = float32(1)
 		grip    = float32(6)
 		keyStep = float32(10)
 	)
+	gap := float32(1)
+	if cfg.hideDivider {
+		gap = 0
+	}
 	p := a.palette
 	root := ui.Row(c.Key(cfg.key)).Fill().AlignItems(ui.Stretch)
 
@@ -421,7 +425,7 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 					applyWidth(shownW + toward*keyStep)
 				}
 			}
-			if visible {
+			if visible && !cfg.hideDivider {
 				div.Draw(func(painter *ui.Painter, r ui.Rect) {
 					if r.W <= 0 || r.H <= 0 {
 						return
