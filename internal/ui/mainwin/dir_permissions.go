@@ -395,7 +395,8 @@ func (a *App) viewDirPermissionFallback(c *ui.Context, t *Tab) {
 	}
 	issue := t.DirAccess
 	path := issue.Path
-	ui.Column(c).Fill().Padding(24).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+	ui.Column(c).Fill().Padding(24).PaddingTop(a.directoryHeaderInset(t) + 24).
+		AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		a.viewDirPermissionPanel(c, dirPermissionPanel{
 			key:       fmt.Sprintf("dir-perm-fallback-%d", t.ID),
 			hostID:    t.HostID,

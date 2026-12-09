@@ -600,6 +600,9 @@ func TestCollapsibleSplitDividerDragAndReset(t *testing.T) {
 	app.setPreviewOpen(true)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
+	if divider, workspace := pixelAt(tt, 1200, app.sidebarWidth+0.5, 500), pixelAt(tt, 1200, app.sidebarWidth+2, 500); divider != workspace {
+		t.Fatalf("sidebar divider should be invisible: divider %v workspace %v", divider, workspace)
+	}
 
 	drag := func(x1, y1, x2, y2 float32) {
 		tt.Press(x1, y1)
@@ -608,21 +611,25 @@ func TestCollapsibleSplitDividerDragAndReset(t *testing.T) {
 		tt.Frame()
 	}
 
-	// 1. Drag sidebar divider right from x=224.5 by +40px -> sidebarWidth becomes ~264, then clamp at 320.
-	drag(224.5, 300, 264.5, 300)
-	if app.sidebarWidth < 255 || app.sidebarWidth > 275 {
-		t.Fatalf("expected dragging sidebar divider +40px to widen sidebarWidth near 264, got %v", app.sidebarWidth)
+	// 1. Drag sidebar divider right from x=240.5 by +40px -> sidebarWidth becomes ~280, then clamp at 336.
+	drag(240.5, 300, 280.5, 300)
+	if app.sidebarWidth < 270 || app.sidebarWidth > 290 {
+		t.Fatalf("expected dragging sidebar divider +40px to widen sidebarWidth near 280, got %v", app.sidebarWidth)
 	}
 	drag(app.sidebarWidth+0.5, 300, 500, 300)
-	if app.sidebarWidth != 320 {
-		t.Fatalf("expected sidebarWidth to clamp at max 320, got %v", app.sidebarWidth)
+	if app.sidebarWidth != sidebarMaxWidth {
+		t.Fatalf("expected sidebarWidth to clamp at max %v, got %v", sidebarMaxWidth, app.sidebarWidth)
 	}
-	// Double-click sidebar divider resets to 224.
+	drag(app.sidebarWidth+0.5, 300, 100, 300)
+	if app.sidebarWidth != sidebarMinWidth {
+		t.Fatalf("expected sidebarWidth to clamp at min %v, got %v", sidebarMinWidth, app.sidebarWidth)
+	}
+	// Double-click sidebar divider resets to 240.
 	tt.ClickAt(app.sidebarWidth+0.5, 300)
 	tt.ClickAt(app.sidebarWidth+0.5, 300)
 	tt.Frame()
-	if app.sidebarWidth != 224 {
-		t.Fatalf("expected double-clicking sidebar divider to reset width to 224, got %v", app.sidebarWidth)
+	if app.sidebarWidth != sidebarDefaultWidth {
+		t.Fatalf("expected double-clicking sidebar divider to reset width to %v, got %v", sidebarDefaultWidth, app.sidebarWidth)
 	}
 
 	// 2. Drag preview divider left from x=(1200-400-0.5)=799.5 by -60px -> PreviewWidth increases to ~460.

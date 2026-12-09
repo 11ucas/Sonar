@@ -715,11 +715,19 @@ func TestTopBarNonTabAreaWindowDrag(t *testing.T) {
 	if !ok {
 		t.Fatal("expected Vim button in top bar")
 	}
-	tab1Rect, ok := tt.Find("drag_tab_one")
+	findTopBarText := func(s string) (ui.Rect, bool) {
+		for _, info := range tt.AccessAll() {
+			if info.Name == s && info.Bounds.Y < dirTopBarHeight {
+				return info.Bounds, true
+			}
+		}
+		return ui.Rect{}, false
+	}
+	tab1Rect, ok := findTopBarText("drag_tab_one")
 	if !ok {
 		t.Fatal("expected drag_tab_one tab in top bar")
 	}
-	tab2Rect, ok := tt.Find("drag_tab_two")
+	tab2Rect, ok := findTopBarText("drag_tab_two")
 	if !ok {
 		t.Fatal("expected drag_tab_two tab in top bar")
 	}

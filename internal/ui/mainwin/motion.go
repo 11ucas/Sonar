@@ -292,6 +292,7 @@ type collapsibleSplitConfig struct {
 	key         string
 	open        bool
 	splitSecond bool // false: collapsible pane on left (sidebar); true: collapsible pane on right (preview)
+	hideDivider bool
 	size        *float32
 	overshoot   *float32
 	sideMin     float32
@@ -408,7 +409,7 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 					applyWidth(shownW + toward*keyStep)
 				}
 			}
-			if visible {
+			if visible && !cfg.hideDivider {
 				div.Draw(func(painter *ui.Painter, r ui.Rect) {
 					if r.W <= 0 || r.H <= 0 {
 						return
