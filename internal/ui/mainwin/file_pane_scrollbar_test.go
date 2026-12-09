@@ -79,9 +79,10 @@ func TestFilePaneContentInsetsAndScrollbar(t *testing.T) {
 				// Compare pixels across the selected row's right edge, and
 				// between the row's left edge and the pane's left gutter.
 				const inset = 14
-				y := list.Y + 16
-				selected := pixelAt(tt, winW, list.X+3, y)
-				leftGutter := pixelAt(tt, winW, list.X-3, y)
+				headerInset := app.directoryHeaderInset(app.curTab())
+				y := list.Y + headerInset + 16
+				selected := pixelAt(tt, winW, list.X+inset+3, y)
+				leftGutter := pixelAt(tt, winW, list.X+inset-3, y)
 				rightGutter := pixelAt(tt, winW, right-inset+2, y)
 				rightRow := pixelAt(tt, winW, right-inset-2, y)
 				if selected == leftGutter || rightGutter != leftGutter || rightRow != selected {
@@ -89,7 +90,7 @@ func TestFilePaneContentInsetsAndScrollbar(t *testing.T) {
 						mode, leftGutter, selected, rightRow, rightGutter)
 				}
 
-				headerY := list.Y - 1
+				headerY := list.Y + headerInset - 1
 				headerRule := pixelAt(tt, winW, right-inset-2, headerY)
 				headerGutter := pixelAt(tt, winW, right-inset+2, headerY)
 				if headerRule == headerGutter || headerGutter != leftGutter {

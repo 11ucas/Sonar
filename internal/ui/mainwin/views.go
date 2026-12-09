@@ -13,6 +13,7 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,152 +21,162 @@ func (a *App) viewSidebar(c *ui.Context) {
 	p := a.palette
 	t := a.curTab()
 
-	ui.Column(c).Fill().Background(p.BgSidebar).Children(func() {
-		// Top window chrome band (42px, aligned with workspace tab bar & preview header)
-		ui.Row(c).FillWidth().Height(42).Padding(0, 8, 0, 0).AlignItems(ui.Center).Gap(4).DragWindow().Children(func() {
-			if a.isMacChrome() {
-				a.viewMacTrafficLights(c)
-			}
-			ui.Box(c).Grow(1).FillHeight().DragWindow()
-			if a.iconBtn(c, theme.IconSidebar, a.t("sidebar.toggle_hide")).Clicked() {
-				a.setSidebarOpen(false)
-			}
-			if a.iconBtn(c, theme.IconSearch, a.t("sidebar.quick_jump")).Clicked() {
-				a.markWindowInteracted()
-				a.openQuickJump()
-			}
-		})
-
-		// Pinned Device Selector positioned cleanly below the window chrome bar
-		ui.Box(c).FillWidth().Padding(4, 10, 6, 10).Children(func() {
-			a.viewDeviceSelector(c)
-		})
-
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(2, 8, 16, 8).Gap(2).Children(func() {
-				// FAVORITES (also drag-and-drop move/transfer targets; drop local folders onto header to pin!)
-				favHeader := a.sidebarSectionLabel(c.Key("sidebar:fav-header"), a.t("sidebar.favorites"))
-				isLocalHost := t.HostID == provider.LocalHostID
-				if payload, over := ui.DragOver[DragPayload](favHeader); isLocalHost && over && len(a.payloadLocalDirs(payload)) > 0 {
-					favHeader.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+	ui.Box(c).Fill().Padding(sidebarCardInset).Children(func() {
+		clarity := float32(0.45)
+		if !p.Dark {
+			clarity = 0.60
+		}
+		card := ui.Column(c).Fill().Radius(sidebarCardRadius)
+		card = a.glassPanel(card, c, clarity)
+		if !c.Preferences().ReduceTransparency {
+			card.Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.18))
+		}
+		card.Children(func() {
+			// Top action row stays on the native traffic-light center line.
+			ui.Row(c).FillWidth().Height(26).Padding(0, 8, 0, 0).AlignItems(ui.Center).Gap(4).DragWindow().Children(func() {
+				if a.isMacChrome() {
+					a.viewMacTrafficLights(c)
 				}
-				if payload, ok := ui.Drop[DragPayload](favHeader); isLocalHost && ok {
-					for _, dir := range a.payloadLocalDirs(payload) {
-						a.addFavorite(dir)
-					}
+				ui.Box(c).Grow(1).FillHeight().DragWindow()
+				if a.sidebarCircleBtn(c, theme.IconSidebar, a.t("sidebar.toggle_hide")).Clicked() {
+					a.setSidebarOpen(false)
 				}
-				if isLocalHost {
-					favHeader.PopoverMenu(func(m *ui.Menu) {
-						if m.Item(a.t("menu.reset_favorites")).Chosen() {
-							a.resetDefaultFavorites()
+				if a.sidebarCircleBtn(c, theme.IconSearch, a.t("sidebar.quick_jump")).Clicked() {
+					a.markWindowInteracted()
+					a.openQuickJump()
+				}
+			})
+
+			// Pinned Device Selector positioned below the window chrome row.
+			ui.Box(c).FillWidth().Padding(6, 8, 6, 8).Children(func() {
+				a.viewDeviceSelector(c)
+			})
+
+			ui.Box(c).Grow(1).FillWidth().Children(func() {
+				ui.Scroll(c).Fill().Children(func() {
+					ui.Column(c).FillWidth().Padding(2, 6, 16, 6).Gap(2).Children(func() {
+						// FAVORITES (also drag-and-drop move/transfer targets; drop local folders onto header to pin!)
+						favHeader := a.sidebarSectionLabel(c.Key("sidebar:fav-header"), a.t("sidebar.favorites"))
+						isLocalHost := t.HostID == provider.LocalHostID
+						if payload, over := ui.DragOver[DragPayload](favHeader); isLocalHost && over && len(a.payloadLocalDirs(payload)) > 0 {
+							favHeader.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 						}
-					}, a.contextMenuOptions())
-				}
-
-				a.viewSidebarRecentRow(c, t)
-
-				favorites, favoritesLoading := a.favoritesForHost(t.HostID)
-				for idx, fav := range favorites {
-					favIdx := idx
-					favItem := fav
-					active := t.CategoryID == "" && samePathForHost(t.HostID, t.Dir, favItem.Path)
-					row := a.sidebarRow(c.Key("sidebar:fav:"+string(t.HostID)+":"+favItem.Path), favItem.Icon, favoriteIconColorForKind(p, favItem.Kind), a.favoriteDisplayLabelForHost(t.HostID, favItem), 0, false, active, ui.Color{}).
-						Drag(SidebarDragPayload{
-							Kind:   SidebarDragFavorite,
-							HostID: t.HostID,
-							Path:   favItem.Path,
-							Name:   a.favoriteDisplayLabelForHost(t.HostID, favItem),
-						})
-					if _, over := ui.DragOver[DragPayload](row); over {
-						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-					}
-					if payload, ok := ui.Drop[DragPayload](row); ok {
-						a.handleDropToDir(payload, t.HostID, favItem.Path)
-					}
-					row.PopoverMenu(func(m *ui.Menu) {
-						a.buildFavoriteContextMenu(m, favItem, t.HostID, favIdx, len(favorites))
-					}, a.contextMenuOptions())
-					if row.Clicked() {
-						a.navigateTo(t, t.HostID, favItem.Path, "")
-					}
-				}
-				if favoritesLoading && a.favoritesSkeleton.visible {
-					a.viewSidebarFavoritesSkeleton(c)
-				} else if !favoritesLoading && len(favorites) == 0 {
-					ui.Row(c.Key("sidebar:fav-empty")).FillWidth().Padding(4, 8).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, a.t("sidebar.favorites_empty")).FontSize(12).TextColor(p.TextMuted).Grow(1)
+						if payload, ok := ui.Drop[DragPayload](favHeader); isLocalHost && ok {
+							for _, dir := range a.payloadLocalDirs(payload) {
+								a.addFavorite(dir)
+							}
+						}
 						if isLocalHost {
-							resetBtn := ui.Box(c.Key("sidebar:fav-reset")).Padding(2, 6).Radius(5).Cursor(ui.CursorPointer)
-							if resetBtn.Hovered() {
-								resetBtn.Background(p.BgHover)
+							favHeader.PopoverMenu(func(m *ui.Menu) {
+								if m.Item(a.t("menu.reset_favorites")).Chosen() {
+									a.resetDefaultFavorites()
+								}
+							}, a.contextMenuOptions())
+						}
+
+						a.viewSidebarRecentRow(c, t)
+
+						favorites, favoritesLoading := a.favoritesForHost(t.HostID)
+						for idx, fav := range favorites {
+							favIdx := idx
+							favItem := fav
+							active := t.CategoryID == "" && samePathForHost(t.HostID, t.Dir, favItem.Path)
+							row := a.sidebarRow(c.Key("sidebar:fav:"+string(t.HostID)+":"+favItem.Path), favItem.Icon, favoriteIconColorForKind(p, favItem.Kind), a.favoriteDisplayLabelForHost(t.HostID, favItem), 0, false, active, ui.Color{}).
+								Drag(SidebarDragPayload{
+									Kind:   SidebarDragFavorite,
+									HostID: t.HostID,
+									Path:   favItem.Path,
+									Name:   a.favoriteDisplayLabelForHost(t.HostID, favItem),
+								})
+							if _, over := ui.DragOver[DragPayload](row); over {
+								row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 							}
-							resetBtn.Children(func() {
-								ui.Text(c, a.t("sidebar.favorites_reset")).FontSize(11).FontWeight(500).TextColor(p.AccentInfo)
-							})
-							if resetBtn.Clicked() {
-								a.resetDefaultFavorites()
+							if payload, ok := ui.Drop[DragPayload](row); ok {
+								a.handleDropToDir(payload, t.HostID, favItem.Path)
+							}
+							row.PopoverMenu(func(m *ui.Menu) {
+								a.buildFavoriteContextMenu(m, favItem, t.HostID, favIdx, len(favorites))
+							}, a.contextMenuOptions())
+							if row.Clicked() {
+								a.navigateTo(t, t.HostID, favItem.Path, "")
 							}
 						}
+						if favoritesLoading && a.favoritesSkeleton.visible {
+							a.viewSidebarFavoritesSkeleton(c)
+						} else if !favoritesLoading && len(favorites) == 0 {
+							ui.Row(c.Key("sidebar:fav-empty")).FillWidth().Padding(4, 8).Gap(6).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, a.t("sidebar.favorites_empty")).FontSize(12).TextColor(p.TextMuted).Grow(1)
+								if isLocalHost {
+									resetBtn := ui.Box(c.Key("sidebar:fav-reset")).Padding(2, 6).Radius(5).Cursor(ui.CursorPointer)
+									if resetBtn.Hovered() {
+										resetBtn.Background(p.BgHover)
+									}
+									resetBtn.Children(func() {
+										ui.Text(c, a.t("sidebar.favorites_reset")).FontSize(11).FontWeight(500).TextColor(p.AccentInfo)
+									})
+									if resetBtn.Clicked() {
+										a.resetDefaultFavorites()
+									}
+								}
+							})
+						}
+
+						a.viewSidebarICloudSection(c, t)
+
+						// Finder-native tags (host-scoped, index-backed only). SSH-only Macs
+						// support direct tag edits but intentionally have no tag library.
+						a.viewNativeTagSidebar(c, t)
 					})
-				}
-
-				a.viewSidebarICloudSection(c, t)
-
-				// Finder-native tags (host-scoped, index-backed only). SSH-only Macs
-				// support direct tag edits but intentionally have no tag library.
-				a.viewNativeTagSidebar(c, t)
+				})
+				ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(10).PassThrough().
+					Material(glass.ScrollEdge{Background: p.BgSidebar})
+				ui.Box(c).Absolute().Bottom(0).Left(0).Right(0).Height(10).PassThrough().
+					Material(glass.ScrollEdge{Background: p.BgSidebar, Bottom: true})
 			})
-		})
 
-		// Bottom-pinned Settings button (matches menu-item width, centered icon + label + optional tech-blue update capsule)
-		ui.Box(c).FillWidth().Padding(8, 8, 10, 8).
-			BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-			upd := a.updateState()
-			hasUpdate := upd.HasUpdate()
-			btn := ui.Row(c.Key("sidebar:settings-btn")).FillWidth().Height(32).PaddingX(8).Gap(7).
-				AlignItems(ui.Center).Justify(ui.Center).Radius(6).
-				Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.settings_tip"))
-			targetBtnBg := transparentOf(p.BgHover)
-			targetBtnFg := p.TextSecondary
-			if a.settingsOpen {
-				targetBtnBg = p.BgActive
-				targetBtnFg = p.TextPrimary
-			} else if btn.Hovered() {
-				targetBtnBg = p.BgHover
-				targetBtnFg = p.TextPrimary
-			}
-			btnBg := btn.AnimateColor("bg", targetBtnBg, hoverColorAnim)
-			fg := btn.AnimateColor("fg", targetBtnFg, hoverColorAnim)
-			if btnBg.A > 0 {
-				btn.Background(btnBg)
-			}
-			var pillClicked bool
-			btn.Children(func() {
-				ui.Icon(c, theme.IconSettings).Size(15, 15).TextColor(fg)
-				ui.Text(c, a.t("sidebar.settings")).FontSize(13).FontWeight(500).TextColor(fg).SingleLine()
-				if hasUpdate {
-					pill := ui.Box(c.Key("sidebar:update-pill")).Padding(2, 7).Radius(99).
-						Cursor(ui.CursorPointer).
-						Tooltip(a.t("sidebar.new_version_tip"))
-					targetPillBg := p.TechBlue
-					if pill.Hovered() {
-						targetPillBg = p.TechBlueHover
+			// Bottom-pinned Settings button, lifted with spacing instead of a hard divider.
+			ui.Box(c).FillWidth().Padding(8, 8, 10, 8).Children(func() {
+				upd := a.updateState()
+				hasUpdate := upd.HasUpdate()
+				btn := ui.Row(c.Key("sidebar:settings-btn")).FillWidth().Height(32).PaddingX(8).Gap(7).
+					AlignItems(ui.Center).Justify(ui.Center).Radius(10).
+					Cursor(ui.CursorPointer).Tooltip(a.t("sidebar.settings_tip"))
+				targetBtnFg := p.TextSecondary
+				if a.settingsOpen {
+					targetBtnFg = p.TextPrimary
+				} else if btn.Hovered() {
+					targetBtnFg = p.TextPrimary
+				}
+				fg := btn.AnimateColor("fg", targetBtnFg, hoverColorAnim)
+				a.glassControl(btn, c, a.settingsOpen, true)
+				var pillClicked bool
+				btn.Children(func() {
+					ui.Icon(c, theme.IconSettings).Size(15, 15).TextColor(fg)
+					ui.Text(c, a.t("sidebar.settings")).FontSize(13).FontWeight(500).TextColor(fg).SingleLine()
+					if hasUpdate {
+						pill := ui.Box(c.Key("sidebar:update-pill")).Padding(2, 7).Radius(99).
+							Cursor(ui.CursorPointer).
+							Tooltip(a.t("sidebar.new_version_tip"))
+						targetPillBg := p.TechBlue
+						if pill.Hovered() {
+							targetPillBg = p.TechBlueHover
+						}
+						pill.Background(pill.AnimateColor("bg", targetPillBg, hoverColorAnim))
+						pill.Children(func() {
+							ui.Text(c, a.t("sidebar.new_version")).FontSize(10).FontWeight(600).
+								TextColor(ui.Hex("#FFFFFF")).SingleLine()
+						})
+						if pill.Clicked() {
+							pillClicked = true
+						}
 					}
-					pill.Background(pill.AnimateColor("bg", targetPillBg, hoverColorAnim))
-					pill.Children(func() {
-						ui.Text(c, a.t("sidebar.new_version")).FontSize(10).FontWeight(600).
-							TextColor(ui.Hex("#FFFFFF")).SingleLine()
-					})
-					if pill.Clicked() {
-						pillClicked = true
-					}
+				})
+				if pillClicked {
+					a.OpenSettingsModal(SettingsTabAbout)
+				} else if btn.Clicked() {
+					a.OpenSettingsModal(SettingsTabGeneral)
 				}
 			})
-			if pillClicked {
-				a.OpenSettingsModal(SettingsTabAbout)
-			} else if btn.Clicked() {
-				a.OpenSettingsModal(SettingsTabGeneral)
-			}
 		})
 	})
 }
@@ -240,13 +251,14 @@ func (a *App) viewMacTrafficLights(c *ui.Context) {
 
 func (a *App) viewWinLinuxControls(c *ui.Context) {
 	p := a.palette
-	ui.Row(c).FillHeight().AlignItems(ui.Center).Gap(2).Children(func() {
-		// Subtle vertical divider separating toolbar/badge from window controls
-		ui.Box(c).Width(1).Height(16).Margin(0, 6, 0, 2).Background(p.BorderSubtle)
-
-		// Minimize button
-		minBtn := ui.Box(c).Size(28, 28).Radius(6).AlignItems(ui.Center).Justify(ui.Center).
-			Cursor(ui.CursorPointer).Tooltip(a.t("window.minimize"))
+	grp := glass.NewGroup(c)
+	grp.Radius = 15
+	grp.Style = glass.Regular
+	grp.Tint = a.glassControlTint(false)
+	grp.Merge = 24
+	grp.Height(30).Padding(2).Gap(2).AlignItems(ui.Center).Children(func() {
+		minBtn := grp.Pane(ui.Box(c).Size(26, 26).Radius(13).AlignItems(ui.Center).Justify(ui.Center).
+			Cursor(ui.CursorPointer).Tooltip(a.t("window.minimize")))
 		minCol := p.TextSecondary
 		if minBtn.Hovered() {
 			minBtn.Background(p.BgHover)
@@ -259,15 +271,14 @@ func (a *App) viewWinLinuxControls(c *ui.Context) {
 			a.minimizeWindow()
 		}
 
-		// Maximize / Restore button (supports Windows 11 Snap Layouts via MaximizeButton)
 		maxIcon := theme.IconWinMaximize
 		maxTip := a.t("window.maximize")
 		if a.isWindowMaximized() {
 			maxIcon = theme.IconWinRestore
 			maxTip = a.t("window.restore")
 		}
-		maxBtn := ui.Box(c).Size(28, 28).Radius(6).AlignItems(ui.Center).Justify(ui.Center).
-			Cursor(ui.CursorPointer).Tooltip(maxTip).MaximizeButton()
+		maxBtn := grp.Pane(ui.Box(c).Size(26, 26).Radius(13).AlignItems(ui.Center).Justify(ui.Center).
+			Cursor(ui.CursorPointer).Tooltip(maxTip).MaximizeButton())
 		maxCol := p.TextSecondary
 		if maxBtn.Hovered() {
 			maxBtn.Background(p.BgHover)
@@ -280,9 +291,8 @@ func (a *App) viewWinLinuxControls(c *ui.Context) {
 			a.toggleMaximizeWindow()
 		}
 
-		// Close button
-		closeBtn := ui.Box(c).Size(28, 28).Radius(6).AlignItems(ui.Center).Justify(ui.Center).
-			Cursor(ui.CursorPointer).Tooltip(a.t("window.close"))
+		closeBtn := grp.Pane(ui.Box(c).Size(26, 26).Radius(13).AlignItems(ui.Center).Justify(ui.Center).
+			Cursor(ui.CursorPointer).Tooltip(a.t("window.close")))
 		closeCol := p.TextSecondary
 		if closeBtn.Hovered() {
 			closeBtn.Background(p.AccentDanger)
@@ -301,23 +311,12 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 	p := a.palette
 	curHost := a.currentHostInfo()
 
-	selectorBtn := ui.Row(c.Key("device-selector-trigger")).FillWidth().Height(32).PaddingX(9).Gap(7).
-		AlignItems(ui.Center).Radius(7).
+	selectorBtn := ui.Row(c.Key("device-selector-trigger")).FillWidth().Height(34).PaddingX(9).Gap(7).
+		AlignItems(ui.Center).Radius(10).
 		Cursor(ui.CursorPointer).Tooltip(a.t("device.selector_tip"))
 
-	targetBg := p.BgHover
-	targetBorder := p.BorderSubtle
-	if a.deviceMenuOpen {
-		targetBg = p.BgActive
-		targetBorder = p.BorderStrong
-	} else if selectorBtn.Hovered() {
-		targetBg = p.BgActive
-		targetBorder = p.BorderDefault
-	}
-	triggerBg := selectorBtn.AnimateColor("bg", targetBg, hoverColorAnim)
-	triggerBorder := selectorBtn.AnimateColor("border", targetBorder, hoverColorAnim)
-
-	selectorBtn.Background(triggerBg).Border(1, triggerBorder).Children(func() {
+	selectorBtn = a.glassControl(selectorBtn, c, a.deviceMenuOpen, true)
+	selectorBtn.Children(func() {
 		ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
 		ui.Text(c, a.hostDisplayName(curHost)).FontSize(12.5).FontWeight(600).
 			TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
@@ -421,21 +420,15 @@ func (a *App) sidebarSectionLabel(c *ui.Context, title string) ui.Element {
 
 func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label string, count int, countLoading bool, active bool, statusDot ui.Color) ui.Element {
 	p := a.palette
-	row := ui.Row(c).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
-	targetBg := transparentOf(p.BgHover)
+	row := ui.Row(c).FillWidth().Height(32).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(10).Cursor(ui.CursorPointer)
 	targetText := p.TextSecondary
 	if active {
-		targetBg = p.BgActive
 		targetText = p.TextPrimary
 	} else if row.Hovered() {
-		targetBg = p.BgHover
 		targetText = p.TextPrimary
 	}
-	bg := row.AnimateColor("bg", targetBg, hoverColorAnim)
 	textCol := row.AnimateColor("fg", targetText, hoverColorAnim)
-	if bg.A > 0 {
-		row.Background(bg)
-	}
+	a.glassRow(row, c, active, row.Hovered())
 	if iconColor == (ui.Color{}) {
 		iconColor = textCol
 	}
@@ -477,7 +470,7 @@ func (a *App) macTrafficLightInset(c *ui.Context) float32 {
 
 func (a *App) viewCollapsedSidebarControls(c *ui.Context, wsPadLeft float32) {
 	const (
-		btnW = float32(25) // iconBtn: 5px pad + 15px icon + 5px pad
+		btnW = float32(30)
 		gap  = float32(6)
 	)
 	if a.isMacChrome() {
@@ -554,7 +547,7 @@ func fileTreeScrollbarStyle() ui.ScrollbarStyle {
 func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	p := a.palette
 
-	paneCol := ui.Column(c).Fill().Padding(10, 0, 0, filePaneEdgeInset).Gap(8)
+	paneCol := ui.Column(c).Fill().Clip()
 	if t.CategoryID == "" {
 		var pendingPaneDrop func()
 		if a.attachDirDropWithSplit(c, paneCol, t.HostID, t.Dir, dragState, func(fn func()) { pendingPaneDrop = fn }) {
@@ -565,143 +558,27 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 		}
 	}
 	paneCol.Children(func() {
-		// Back / Forward + Breadcrumb (click empty area, active segment, or ⌘L to edit path directly) + Quick Actions
-		ui.Row(c).FillWidth().Height(28).PaddingRight(filePaneEdgeInset).AlignItems(ui.Center).Gap(4).Children(func() {
-			if a.navArrowBtn(c, theme.IconBack, a.t("pane.back"), len(t.BackStack) > 0).Clicked() {
-				a.focusPaneForTab(t)
-				a.goBack(t)
-			}
-			if a.navArrowBtn(c, theme.IconForward, a.t("pane.forward"), len(t.ForwardStack) > 0).Clicked() {
-				a.focusPaneForTab(t)
-				a.goForward(t)
-			}
+		t.floatingHeaderCols = a.viewFloatingDirectoryHeader(c, t)
 
-			if t.PathEditing {
-				borderC := p.BorderStrong
-				if t.PathErr != "" {
-					borderC = p.AccentDanger
+		ui.Column(c.Key("directory:body")).Fill().Children(func() {
+			ui.Column(c.Key("directory:results")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+				switch {
+				case t.DirAccess != nil:
+					a.viewDirPermissionFallback(c, t)
+				case t.ErrMsg != "":
+					ui.Box(c).Padding(a.directoryHeaderInset(t)+16, 16+filePaneEdgeInset, 16, 16+filePaneEdgeInset).Children(func() {
+						ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)
+					})
+				case t.browsingSkeletonVisible():
+					a.viewFolderSkeleton(c, t)
+				default:
+					a.viewDirectoryResults(c, t, dragState)
 				}
-				pathField := ui.Row(c).Grow(1).MinWidth(0).Height(26).PaddingX(8).AlignItems(ui.Center).Gap(6).
-					Background(p.BgInput).Border(1, borderC).Radius(6)
-				pathField.Children(func() {
-					inp := a.styledTextInput(c, &t.PathInput).
-						Placeholder(a.t("pane.path_placeholder"))
-					if t.PathFocusReq {
-						inp.Focus(ui.FocusOptions{PreventScroll: true})
-						inp.SetTextSelection(0, len([]rune(t.PathInput)))
-						t.PathFocusReq = false
-					}
-					if inp.Submitted() {
-						a.submitPathInput(t)
-					} else if inp.FocusLeft() {
-						a.cancelPathEdit(t)
-					}
-					if a.directoryIconButton(c, "path-go-btn", theme.IconForward, a.t("pane.go_path")).KeepFocus().Clicked() {
-						a.submitPathInput(t)
-					}
-				})
-				if t.PathErr == "" {
-					a.highlightFocusedInputFrame(pathField)
-				}
-			} else {
-				ui.Row(c.Key("directory:breadcrumbs")).Grow(1).MinWidth(0).Height(26).AlignItems(ui.Center).ClipX().Children(func() {
-					if t.recentView() {
-						ui.Text(c, a.t("sidebar.recent")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-						return
-					}
-					if t.CategoryID != "" {
-						crumbLabel := a.t("sidebar.tags")
-						ui.Text(c, crumbLabel).FontSize(12).TextColor(p.TextMuted).SingleLine()
-						ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
-						ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-					} else {
-						segs := a.breadcrumbsForTab(t)
-						a.viewDirectoryBreadcrumbs(c, t, segs)
-					}
-					editStrip := ui.Box(c.Key("directory:edit-strip")).Grow(1).Height(26).Cursor(ui.CursorText).Tooltip(a.t("pane.click_edit_strip"))
-					if editStrip.Clicked() {
-						a.focusPaneForTab(t)
-						a.startPathEdit(t)
-					}
-				})
-			}
-
-			if t.DirAccess == nil {
-				if t.recentView() {
-					if a.directoryIconButton(c, "recent:refresh", theme.IconRefresh, a.t("recent.refresh")).Clicked() {
-						a.focusPaneForTab(t)
-						a.loadRecentItems(t, false)
-					}
-				} else if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
-					a.viewS3DirectoryActions(c, t, s3)
-				} else if t.CategoryID == "" && a.isAndroidShare(t.HostID) {
-					if a.directoryIconButton(c, "android-refresh", theme.IconRefresh, a.t("s3.refresh")).Clicked() {
-						a.refreshTabPreserveSelection(t)
-					}
-					if t.Dir != "/" {
-						if a.directoryIconButton(c, "android-upload", theme.IconUpload, a.t("android.upload")).Clicked() {
-							a.pickAndroidUpload(t.HostID, t.Dir)
-						}
-						if a.directoryIconButton(c, "android-mkdir", theme.IconFolderPlus, a.t("menu.new_folder")).Clicked() {
-							a.openNewFolderDialog(t)
-						}
-					}
-				} else if t.CategoryID == "" && !isS3Host(t.HostID) {
-					if t.HostID == provider.LocalHostID && t.IsGitRepo {
-						a.viewGitQuickOpenButton(c, t)
-					}
-					if a.directoryIconButton(c, "directory:new-folder", theme.IconFolderPlus, a.t("pane.new_folder_tip")).Clicked() {
-						a.openNewFolderDialog(t)
-					}
-					if a.directoryIconButton(c, "directory:terminal", theme.IconTerminal, a.t("pane.open_terminal_dir")).Clicked() {
-						a.openInTerminal(t.Dir, true)
-					}
-				}
-				if t.CategoryID == "" {
-					showHidden := a.tabShowHidden(t)
-					if a.directoryToggleIconButton(c, "directory:hidden-files", theme.IconHiddenFiles, a.hiddenFilesTooltip(t), showHidden).Clicked() {
-						a.toggleTabShowHidden(t)
-					}
-					tip := a.tf("pane.find_directory_tip", a.ShortcutDisplay(shortcut.ActionFind))
-					if t.SearchOpen {
-						tip = a.t("pane.close_directory_search")
-					}
-					if a.directoryIconButton(c, "directory:search", theme.IconSearch, tip).Clicked() {
-						a.focusPaneForTab(t)
-						if t.SearchOpen {
-							a.closeDirectorySearch(t)
-						} else {
-							a.openDirectorySearch(t)
-						}
-					}
-				}
+			})
+			if isS3Host(t.HostID) && t.CategoryID == "" {
+				a.viewS3DirectoryFooter(c, t)
 			}
 		})
-
-		if t.CategoryID != "" || t.SearchOpen {
-			a.viewDirectoryFilter(c, t)
-		}
-		if t.recentView() {
-			a.viewRecentSubTabs(c, t)
-		}
-
-		ui.Column(c.Key("directory:results")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			switch {
-			case t.DirAccess != nil:
-				a.viewDirPermissionFallback(c, t)
-			case t.ErrMsg != "":
-				ui.Box(c).Padding(16).Children(func() {
-					ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)
-				})
-			case t.browsingSkeletonVisible():
-				a.viewFolderSkeleton(c, t)
-			default:
-				a.viewDirectoryResults(c, t, dragState)
-			}
-		})
-		if isS3Host(t.HostID) && t.CategoryID == "" {
-			a.viewS3DirectoryFooter(c, t)
-		}
 	})
 }
 
@@ -713,7 +590,9 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 		isEmpty = len(t.TreeRows) == 0
 	}
 	if isEmpty {
-		emptyBox := ui.Box(c).Grow(1).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
+		inset := a.directoryHeaderInset(t)
+		emptyBox := ui.Box(c).Grow(1).FillWidth().
+			Padding(inset+24, 24+filePaneEdgeInset, 24, 24+filePaneEdgeInset).AlignItems(ui.Center).Children(func() {
 			if t.browsingResultsPending() || t.directorySearching() && t.s3PageErr != "" {
 				return
 			}
@@ -755,24 +634,12 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 		return
 	}
 
-	showAdded := t.CategoryID == ""
-	showTag := a.eng.NativeTagsSupported(t.HostID)
+	inset := a.directoryHeaderInset(t)
+	cols := t.floatingHeaderCols
 	tree := mode == ViewTree
-	// List & Tree view shared clickable sort headers
+	// The sortable column header floats above in viewFloatingDirectoryHeader;
+	// the list starts below it and scrolls through it.
 	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
-		header := ui.Row(c.Key("folder:column-header")).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(fileListRowPadX).AlignItems(ui.Center).
-			Gap(fileListColumnGap).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
-		cols := a.fileListColumns(header, showAdded, tree, showTag)
-		header.Children(func() {
-			if a.sortHeaderBtn(c, t, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Shrink(1).MinWidth(0).Clicked() {
-				a.toggleSortForTab(t, SortName)
-			}
-			if cols.Tag {
-				ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListTagColumnWidth).Shrink(0)
-			}
-			a.viewFileListMetaHeaders(c, t, cols)
-		})
-
 		if tree {
 			a.viewTreeEntries(c, t, cols, dragState)
 			return
@@ -861,7 +728,8 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 			if a.handleEntryClick(c, row, t, i, ent, menuOpen, nil, &pendingAction) {
 				anyItemInteracted = true
 			}
-		}).Grow(1).FillWidth().Padding(0, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+		}).Grow(1).FillWidth().Padding(inset, filePaneEdgeInset, filePaneBottomInset, filePaneEdgeInset).
+			ScrollbarInsets(inset, 0, 0, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 		listEl.TrackScroll(&t.listScroll)
 		if listEl.Pressed() {
 			a.focusPaneForTab(t)
@@ -882,6 +750,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 
 func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragState *dirPaneDragState) {
 	p := a.palette
+	inset := a.directoryHeaderInset(t)
 	rows := t.TreeRows
 	multiActive := len(t.SelectedSet) > 1
 	var pendingAction func()
@@ -1007,7 +876,8 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 		}, &pendingAction) {
 			anyItemInteracted = true
 		}
-	}).Grow(1).FillWidth().Padding(0, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+	}).Grow(1).FillWidth().Padding(inset, filePaneEdgeInset, filePaneBottomInset, filePaneEdgeInset).
+		ScrollbarInsets(inset, 0, 0, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 	listEl.TrackScroll(&t.treeScroll)
 	if listEl.Pressed() {
 		a.focusPaneForTab(t)
@@ -1078,6 +948,7 @@ func (a *App) handleEntryClick(c *ui.Context, el ui.Element, t *Tab, idx int, en
 
 func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	p := a.palette
+	inset := a.directoryHeaderInset(t)
 	syncLoad := a.win == nil
 	items := t.Filtered
 	var pendingAction func()
@@ -1186,7 +1057,8 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState
 		if a.handleEntryClick(c, card, t, i, ent, menuOpen, nil, &pendingAction) {
 			anyItemInteracted = true
 		}
-	}).Grow(1).FillWidth().Gap(10).Padding(6, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+	}).Grow(1).FillWidth().Gap(10).Padding(6+inset, filePaneEdgeInset, filePaneBottomInset, filePaneEdgeInset).
+		ScrollbarInsets(inset, 0, 0, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 	gridEl.TrackScroll(&t.gridScroll)
 	if gridEl.Pressed() {
 		a.focusPaneForTab(t)
@@ -1354,26 +1226,48 @@ func (a *App) viewStatusBar(c *ui.Context) {
 }
 
 func (a *App) iconBtn(c *ui.Context, icon *ui.SVG, tip string) ui.Element {
-	return a.styleIconButton(c, ui.Box(c), icon, tip)
+	p := a.palette
+	b := ui.Box(c).Size(30, 30).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).Tooltip(tip)
+	col := p.TextSecondary
+	if b.Hovered() {
+		col = p.TextPrimary
+	}
+	colAnim := b.AnimateColor("fg", col, hoverColorAnim)
+	a.glassControl(b, c, false, true)
+	return b.Children(func() {
+		ui.Icon(c, icon).Size(15, 15).TextColor(colAnim)
+	})
+}
+
+func (a *App) sidebarCircleBtn(c *ui.Context, icon *ui.SVG, tip string) ui.Element {
+	p := a.palette
+	b := ui.Box(c).Size(26, 26).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).Tooltip(tip)
+	col := p.TextSecondary
+	if b.Hovered() {
+		col = p.TextPrimary
+	}
+	colAnim := b.AnimateColor("fg", col, hoverColorAnim)
+	a.glassControl(b, c, false, true)
+	return b.Children(func() {
+		ui.Icon(c, icon).Size(15, 15).TextColor(colAnim)
+	})
 }
 
 func (a *App) previewEyeBtn(c *ui.Context, icon *ui.SVG, tip string, autoOpen bool) ui.Element {
 	p := a.palette
-	b := ui.Box(c).Padding(5).Radius(6).Cursor(ui.CursorPointer).Label(tip).Tooltip(tip)
-	targetBg := transparentOf(p.BgHover)
+	b := ui.Box(c).Size(30, 30).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).Label(tip).Tooltip(tip)
 	targetCol := p.TextMuted
 	if autoOpen {
 		targetCol = p.TextSecondary
 	}
 	if b.Hovered() {
-		targetBg = p.BgHover
 		targetCol = p.TextPrimary
 	}
-	bg := b.AnimateColor("bg", targetBg, hoverColorAnim)
 	col := b.AnimateColor("fg", targetCol, hoverColorAnim)
-	if bg.A > 0 {
-		b.Background(bg)
-	}
+	a.glassControl(b, c, autoOpen, true)
 	return b.Children(func() {
 		ui.Icon(c, icon).Size(15, 15).TextColor(col)
 	})
@@ -1392,21 +1286,16 @@ func (a *App) viewGitQuickOpenButton(c *ui.Context, t *Tab) {
 	label := fileops.EditorDisplayName(mode)
 	tip := a.tf("pane.open_git_editor_tip", label)
 
-	btn := ui.Row(c.Key("directory:git-open")).Height(25).PaddingX(8).Gap(5).Radius(6).
+	btn := ui.Row(c.Key("directory:git-open")).Height(26).PaddingX(9).Gap(5).Radius(99).
 		AlignItems(ui.Center).Shrink(0).Cursor(ui.CursorPointer).
 		Tooltip(tip).Label(tip).Role(ui.RoleButton)
-	targetBg := p.BgSidebar
-	targetBorder := p.BorderSubtle
 	targetFg := p.TextSecondary
 	if btn.Hovered() {
-		targetBg = p.BgHover
-		targetBorder = p.BorderDefault
 		targetFg = p.TextPrimary
 	}
-	bg := btn.AnimateColor("bg", targetBg, hoverColorAnim)
-	border := btn.AnimateColor("border", targetBorder, hoverColorAnim)
 	fg := btn.AnimateColor("fg", targetFg, hoverColorAnim)
-	btn.Background(bg).Border(1, border).Children(func() {
+	a.glassControl(btn, c, false, true)
+	btn.Children(func() {
 		ui.Icon(c, icon).Size(13, 13).TextColor(fg)
 		ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(fg).SingleLine()
 	})
@@ -1422,21 +1311,16 @@ func (a *App) styleIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, tip str
 
 func (a *App) styleToggleIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, tip string, active bool) ui.Element {
 	p := a.palette
-	b.Padding(5).Radius(6).Cursor(ui.CursorPointer).Tooltip(tip)
-	targetBg := transparentOf(p.BgHover)
+	b.Size(26, 26).Padding(0).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).Tooltip(tip)
 	targetCol := p.TextSecondary
 	if active {
-		targetBg = p.BgActive
 		targetCol = p.AccentInfo
 	} else if b.Hovered() {
-		targetBg = p.BgHover
 		targetCol = p.TextPrimary
 	}
-	bg := b.AnimateColor("bg", targetBg, hoverColorAnim)
 	col := b.AnimateColor("fg", targetCol, hoverColorAnim)
-	if bg.A > 0 {
-		b.Background(bg)
-	}
+	a.glassControl(b, c, active, true)
 	return b.Children(func() {
 		ui.Icon(c, icon).Size(15, 15).TextColor(col)
 	})
@@ -1444,22 +1328,17 @@ func (a *App) styleToggleIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, t
 
 func (a *App) navArrowBtn(c *ui.Context, icon *ui.SVG, tip string, enabled bool) ui.Element {
 	p := a.palette
-	b := ui.Box(c).Padding(3).Radius(5).Tooltip(tip)
-	targetBg := transparentOf(p.BgHover)
+	b := ui.Box(c).Size(26, 26).Radius(99).AlignItems(ui.Center).Justify(ui.Center).Tooltip(tip)
 	targetCol := p.BorderStrong
 	if enabled {
 		b.Cursor(ui.CursorPointer)
 		targetCol = p.TextSecondary
 		if b.Hovered() {
-			targetBg = p.BgHover
 			targetCol = p.TextPrimary
 		}
+		a.glassControl(b, c, false, true)
 	}
-	bg := b.AnimateColor("bg", targetBg, hoverColorAnim)
 	col := b.AnimateColor("fg", targetCol, hoverColorAnim)
-	if bg.A > 0 {
-		b.Background(bg)
-	}
 	return b.Children(func() {
 		ui.Icon(c, icon).Size(14, 14).TextColor(col)
 	})
@@ -1467,7 +1346,8 @@ func (a *App) navArrowBtn(c *ui.Context, icon *ui.SVG, tip string, enabled bool)
 
 func (a *App) segIconBtn(c *ui.Context, group, itemKey string, icon *ui.SVG, tip string, active bool) ui.Element {
 	p := a.palette
-	b := ui.Box(c.Key("seg-icon:"+group+":"+itemKey)).Padding(4, 6).Radius(4).Cursor(ui.CursorPointer).Tooltip(tip)
+	b := ui.Box(c.Key("seg-icon:"+group+":"+itemKey)).Height(24).Padding(4, 6).Radius(99).
+		AlignItems(ui.Center).Cursor(ui.CursorPointer).Tooltip(tip)
 	targetCol := p.TextMuted
 	targetBg := transparentOf(p.BgHover)
 	if active {
@@ -1485,7 +1365,7 @@ func (a *App) segIconBtn(c *ui.Context, group, itemKey string, icon *ui.SVG, tip
 		if active {
 			ui.Box(c.Key("indicator")).
 				Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Radius(4).Background(p.BgActive).
+				Radius(99).Background(p.BgActive).
 				ZIndex(-1).PassThrough().
 				Transition(segIndicatorTransition(group))
 		}
@@ -1495,26 +1375,16 @@ func (a *App) segIconBtn(c *ui.Context, group, itemKey string, icon *ui.SVG, tip
 
 func (a *App) pillToggle(c *ui.Context, label string, active bool) ui.Element {
 	p := a.palette
-	b := ui.Box(c).Padding(3, 8).Radius(5).Cursor(ui.CursorPointer)
+	b := ui.Box(c).Height(30).Padding(3, 10).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer)
 	targetFg := p.TextMuted
-	targetBg := transparentOf(p.BgActive)
-	targetBorder := p.BorderSubtle
 	if active {
 		targetFg = p.TextPrimary
-		targetBg = p.BgActive
-		targetBorder = p.BorderDefault
 	} else if b.Hovered() {
 		targetFg = p.TextPrimary
-		targetBg = p.BgHover
-		targetBorder = p.BorderDefault
 	}
 	fg := b.AnimateColor("fg", targetFg, hoverColorAnim)
-	bg := b.AnimateColor("bg", targetBg, hoverColorAnim)
-	border := b.AnimateColor("border", targetBorder, hoverColorAnim)
-	if bg.A > 0 {
-		b.Background(bg)
-	}
-	b.Border(1, border)
+	a.glassControl(b, c, active, true)
 	return b.Children(func() {
 		ui.Text(c, label).FontSize(11.5).TextColor(fg)
 	})

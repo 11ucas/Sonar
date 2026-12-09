@@ -127,41 +127,19 @@ func (a *App) viewSidebarCountPillSkeleton(c *ui.Context) {
 // --- Folder Pane Skeletons (List / Grid / Tree / Incremental) ---
 
 func (a *App) viewFolderSkeleton(c *ui.Context, t *Tab) {
+	inset := a.directoryHeaderInset(t)
+	cols := t.floatingHeaderCols
 	switch a.effectiveViewMode(t) {
 	case ViewGrid:
-		a.viewGridSkeleton(c)
+		a.viewGridSkeleton(c, inset)
 	case ViewTree:
-		a.viewTreeSkeleton(c, a.eng.NativeTagsSupported(t.HostID))
+		a.viewTreeSkeleton(c, inset, cols)
 	default:
-		a.viewListSkeleton(c, t.CategoryID == "", a.eng.NativeTagsSupported(t.HostID))
+		a.viewListSkeleton(c, inset, cols)
 	}
 }
 
-func (a *App) viewSkeletonColumnHeader(c *ui.Context, showAdded bool, tree, showTag bool) fileListColumns {
-	p := a.palette
-	header := ui.Row(c.Key("folder:column-header")).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(fileListRowPadX).AlignItems(ui.Center).
-		Gap(fileListColumnGap).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
-	cols := a.fileListColumns(header, showAdded, tree, showTag)
-	header.Children(func() {
-		ui.Text(c, a.t("pane.col_name")).FontSize(11.5).FontWeight(500).TextColor(p.TextMuted).Grow(1).Shrink(1).MinWidth(0)
-		if cols.Tag {
-			ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListTagColumnWidth).Shrink(0)
-		}
-		if cols.Size {
-			ui.Text(c, a.t("pane.col_size")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
-		}
-		if cols.Modified {
-			ui.Text(c, a.t("pane.col_modified")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
-		}
-		if cols.Added {
-			ui.Text(c, a.t("pane.col_added")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListAddedColumnWidth).Shrink(0).TextAlign(ui.End)
-		}
-	})
-	return cols
-}
-
-func (a *App) viewListSkeleton(c *ui.Context, showAdded, showTag bool) {
-	cols := a.viewSkeletonColumnHeader(c, showAdded, false, showTag)
+func (a *App) viewListSkeleton(c *ui.Context, inset float32, cols fileListColumns) {
 	rows := []struct {
 		namePct float32
 		hasTag  bool
@@ -180,7 +158,8 @@ func (a *App) viewListSkeleton(c *ui.Context, showAdded, showTag bool) {
 		{68, true, 50, 56},
 		{42, false, 36, 50},
 	}
-	ui.Column(c).Grow(1).FillWidth().Padding(4, 0).Gap(2).Clip().Children(func() {
+	ui.Column(c).Grow(1).FillWidth().Padding(inset+4, 0, 0, filePaneEdgeInset).
+		Gap(2).Clip().Children(func() {
 		for _, spec := range rows {
 			a.viewListSkeletonRow(c, spec.namePct, spec.hasTag, spec.sizeW, spec.timeW, cols)
 		}
@@ -224,11 +203,13 @@ func (a *App) viewCategoryLoadMoreSkeleton(c *ui.Context, cols fileListColumns) 
 	})
 }
 
-func (a *App) viewGridSkeleton(c *ui.Context) {
+func (a *App) viewGridSkeleton(c *ui.Context, inset float32) {
 	p := a.palette
 	titleWidths := []float32{74, 60, 82, 66, 70, 56, 78, 64, 72, 62, 80, 68}
 	subWidths := []float32{44, 38, 48, 40, 46, 36, 42, 44, 38, 46, 40, 42}
-	ui.Row(c).Grow(1).FillWidth().Wrap().Padding(10, 10+filePaneEdgeInset, 10, 10).Gap(10).AlignItems(ui.Start).Clip().Children(func() {
+	ui.Row(c).Grow(1).FillWidth().Wrap().
+		Padding(10+inset, 10+filePaneEdgeInset, 10, 10+filePaneEdgeInset).
+		Gap(10).AlignItems(ui.Start).Clip().Children(func() {
 		for i := range titleWidths {
 			tw, sw := titleWidths[i], subWidths[i]
 			ui.Column(c).Width(142).Height(130).Padding(8, 8, 6, 8).Gap(7).
@@ -241,9 +222,8 @@ func (a *App) viewGridSkeleton(c *ui.Context) {
 	})
 }
 
-func (a *App) viewTreeSkeleton(c *ui.Context, showTag bool) {
+func (a *App) viewTreeSkeleton(c *ui.Context, inset float32, cols fileListColumns) {
 	p := a.palette
-	cols := a.viewSkeletonColumnHeader(c, true, true, showTag)
 	rows := []struct {
 		depth   int
 		namePct float32
@@ -263,7 +243,8 @@ func (a *App) viewTreeSkeleton(c *ui.Context, showTag bool) {
 		{0, 54, true, 40, 52},
 		{0, 46, false, 36, 48},
 	}
-	ui.Column(c).Grow(1).FillWidth().Padding(4, 0).Gap(2).Clip().Children(func() {
+	ui.Column(c).Grow(1).FillWidth().Padding(inset+4, 0, 0, filePaneEdgeInset).
+		Gap(2).Clip().Children(func() {
 		for _, spec := range rows {
 			ui.Row(c).AlignSelf(ui.Stretch).Height(32).MarginRight(filePaneEdgeInset).PaddingX(fileListRowPadX).Gap(fileListColumnGap).AlignItems(ui.Center).Children(func() {
 				ui.Row(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {

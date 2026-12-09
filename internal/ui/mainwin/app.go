@@ -130,6 +130,7 @@ type Tab struct {
 	ListState            ui.ListState
 	GridState            ui.GridState
 	TreeState            ui.ListState
+	floatingHeaderCols   fileListColumns
 	listScroll           ui.ScrollState
 	gridScroll           ui.ScrollState
 	treeScroll           ui.ScrollState
@@ -572,7 +573,7 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		palette:        p,
 		uiTheme:        theme.MyGoTheme(p),
 		tr:             tr,
-		sidebarWidth:   224,
+		sidebarWidth:   sidebarDefaultWidth,
 		showSidebar:    true,
 		showPreview:    false,
 		vimMode:        eng.Config.VimMode,
@@ -3712,28 +3713,30 @@ func (a *App) View(c *ui.Context) {
 
 	p := a.palette
 	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
-		// Main body: Sidebar + Unified Workspace (Top Tab Bar spanning File Pane & Preview Area)
-		ui.Box(c).Grow(1).FillWidth().Children(func() {
-			a.viewCollapsibleSplit(c, collapsibleSplitConfig{
-				key:       "split:sidebar",
-				open:      a.showSidebar,
-				size:      &a.sidebarWidth,
-				overshoot: &a.sidebarDragOvershoot,
-				sideMin:   180,
-				sideMax:   320,
-				resetSize: 224,
-				onProgress: func(progress, span float32) {
-					a.sidebarOpenProgress = progress
-					a.sidebarRenderedSpan = span
-				},
+		// Main body: floating sidebar + workspace. The compact status bar belongs
+		// to the workspace column, so the sidebar card can run the full height.
+		a.viewCollapsibleSplit(c, collapsibleSplitConfig{
+			key:         "split:sidebar",
+			open:        a.showSidebar,
+			size:        &a.sidebarWidth,
+			overshoot:   &a.sidebarDragOvershoot,
+			sideMin:     sidebarMinWidth,
+			sideMax:     sidebarMaxWidth,
+			resetSize:   sidebarDefaultWidth,
+			hideDivider: true,
+			onProgress: func(progress, span float32) {
+				a.sidebarOpenProgress = progress
+				a.sidebarRenderedSpan = span
 			},
-				func() { a.viewWorkspace(c) },
-				func() { a.viewSidebar(c) },
-			)
-		})
-
-		// Status bar
-		a.viewStatusBar(c)
+		},
+			func() {
+				ui.Column(c).Fill().Children(func() {
+					ui.Box(c).Grow(1).FillWidth().Children(func() { a.viewWorkspace(c) })
+					a.viewStatusBar(c)
+				})
+			},
+			func() { a.viewSidebar(c) },
+		)
 	})
 
 	// Quick-Jump fuzzy search modal overlay (faster command-palette drop-in)

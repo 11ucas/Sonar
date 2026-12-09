@@ -439,10 +439,13 @@ func (a *App) viewSidebarRecentRow(c *ui.Context, t *Tab) {
 }
 
 func (a *App) viewRecentSubTabs(c *ui.Context, t *Tab) {
-	p := a.palette
 	group := fmt.Sprintf("recent-tabs:%d", t.ID)
-	ui.Row(c.Key("recent:subtabs-bar")).AlignSelf(ui.Stretch).MarginRight(filePaneEdgeInset).AlignItems(ui.Center).Children(func() {
-		ui.Row(c.Key("recent:subtabs")).Padding(2).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
+	ui.Row(c.Key("recent:subtabs-bar")).Height(dirRecentTabsHeight).AlignSelf(ui.Stretch).
+		MarginRight(filePaneEdgeInset).AlignItems(ui.Center).Children(func() {
+		shell := ui.Row(c.Key("recent:subtabs")).Height(26).Padding(2).Radius(99).
+			AlignItems(ui.Center).Gap(2)
+		a.glassControl(shell, c, false, false)
+		shell.Children(func() {
 			if a.segBtn(c, group, "opened", a.t("recent.tab_opened"), t.RecentTab == recent.TabOpened).Clicked() {
 				a.focusPaneForTab(t)
 				a.setRecentSubTab(t, recent.TabOpened)
@@ -470,26 +473,10 @@ func (a *App) viewRecentSectionHeader(c *ui.Context, key string, kind recent.Sec
 
 func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	p := a.palette
-	showTag := a.eng.NativeTagsSupported(t.HostID)
+	inset := a.directoryHeaderInset(t)
+	cols := t.floatingHeaderCols
 
 	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
-		// Non-clickable column header with locked descending sort indicator on the active time column.
-		header := ui.Row(c.Key("folder:column-header")).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(fileListRowPadX).AlignItems(ui.Center).
-			Gap(fileListColumnGap).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
-		cols := a.fileListColumns(header, false, false, showTag)
-		header.Children(func() {
-			ui.Text(c, a.t("pane.col_name")).FontSize(11.5).TextColor(p.TextMuted).Grow(1).Shrink(1).MinWidth(0)
-			if cols.Tag {
-				ui.Text(c, a.t("pane.col_tag")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListTagColumnWidth).Shrink(0)
-			}
-			if cols.Size {
-				ui.Text(c, a.t("pane.col_size")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
-			}
-			if cols.Modified {
-				ui.Text(c, a.recentTimeColumnTitle(t.RecentTab)+" ↓").FontSize(11.5).TextColor(p.TextSecondary).Width(fileListModifiedColumnWidth).Shrink(0).TextAlign(ui.End)
-			}
-		})
-
 		rows := t.RecentListRows
 		t.ListState.EndReached = nil
 		var pendingAction func()
@@ -563,7 +550,8 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 			if a.handleEntryClick(c, row, t, idx, ent, menuOpen, nil, &pendingAction) {
 				anyItemInteracted = true
 			}
-		}).Grow(1).FillWidth().Padding(2, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+		}).Grow(1).FillWidth().Padding(inset+2, filePaneEdgeInset, filePaneBottomInset, filePaneEdgeInset).
+			ScrollbarInsets(inset, 0, 0, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 		listEl.TrackScroll(&t.listScroll)
 		if listEl.Pressed() {
 			a.focusPaneForTab(t)
@@ -581,13 +569,15 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 
 func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState) {
 	p := a.palette
+	inset := a.directoryHeaderInset(t)
 	syncLoad := a.win == nil
 	multiActive := len(t.SelectedSet) > 1
 	var pendingAction func()
 	var itemRects []marqueeItemRect
 	anyItemInteracted := false
 
-	scrollEl := ui.Scroll(c.Key("recent:sectioned-grid")).Grow(1).FillWidth().ScrollbarStyle(fileTreeScrollbarStyle())
+	scrollEl := ui.Scroll(c.Key("recent:sectioned-grid")).Grow(1).FillWidth().
+		ScrollbarInsets(inset, 0, 0, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 	scrollEl.TrackScroll(&t.gridScroll)
 	availW := scrollEl.Bounds().W - filePaneEdgeInset
 	if availW <= 0 {
@@ -599,7 +589,8 @@ func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState) 
 	}
 
 	scrollEl.Children(func() {
-		ui.Column(c).FillWidth().Padding(4, filePaneEdgeInset, filePaneBottomInset, 0).Gap(8).Children(func() {
+		ui.Column(c).FillWidth().Padding(inset+4, filePaneEdgeInset, filePaneBottomInset, filePaneEdgeInset).
+			Gap(8).Children(func() {
 			flatIdx := 0
 			for secIdx, sec := range t.RecentSections {
 				topPad := float32(8)

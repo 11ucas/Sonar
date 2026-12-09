@@ -111,10 +111,9 @@ func (a *App) estimateFilePaneWidth() float32 {
 	if a.showSidebar {
 		side := a.sidebarWidth
 		if side <= 0 {
-			side = 224
+			side = sidebarDefaultWidth
 		}
-		// Sidebar split: side 180–320, main minimum left at the split's floor.
-		side = fitCollapsibleSplitSize(side, w, splitGap, 180, 320, 0)
+		side = fitCollapsibleSplitSize(side, w, splitGap, sidebarMinWidth, sidebarMaxWidth, 0)
 		workspace -= side + splitGap
 	}
 	if workspace < 0 {

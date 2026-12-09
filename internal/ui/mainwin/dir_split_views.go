@@ -9,6 +9,7 @@ import (
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -100,7 +101,7 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 			if isFocused {
 				accentCol = p.AccentInfo
 			}
-			accentBar := ui.Box(c).FillWidth().Height(2).Background(accentCol)
+			accentBar := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(2).Background(accentCol)
 			if pos.topEdge {
 				accentBar.DragWindow()
 			}
@@ -110,7 +111,8 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 		// with independent right-side ViewMode / Vim / Preview controls per split region).
 		a.viewDirPaneTopBar(c, pane, t, pos, leafCount)
 
-		// Per-pane Body: File Directory Area + that active Tab's own Preview Area
+		// The body extends under the floating top bar so file rows can scroll
+		// through the header's bottom fade.
 		if t != nil {
 			a.ensureTabPreviewTree(t)
 			sideMin := float32(240)
@@ -131,7 +133,11 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 					resetSize:   defaultPreviewWidth,
 				},
 					func() { a.viewDirPaneContentWithDropZones(c, pane, t) },
-					func() { a.viewPreviewArea(c, t) },
+					func() {
+						ui.Box(c).Fill().PaddingTop(dirTopBarHeight).Children(func() {
+							a.viewPreviewArea(c, t)
+						})
+					},
 				)
 			})
 		}
@@ -141,8 +147,10 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPanePos, leafCount int) {
 	p := a.palette
 	barH := float32(42)
+	barTop := float32(0)
 	if leafCount > 1 {
 		barH = 40 // 2px top focus bar + 40px top bar = 42px total
+		barTop = 2
 	}
 
 	wsPadLeft := float32(10)
@@ -154,9 +162,14 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 		wsPadRight = 8
 	}
 
-	topBar := ui.Row(c.Key(fmt.Sprintf("pane-topbar:%d", pane.ID))).FillWidth().Height(barH).
-		Padding(0, wsPadRight, 0, wsPadLeft).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+	topBar := ui.Row(c.Key(fmt.Sprintf("pane-topbar:%d", pane.ID))).
+		Absolute().Top(barTop).Left(0).Right(0).Height(barH).
+		Padding(0, wsPadRight, 0, wsPadLeft).AlignItems(ui.Center).ZIndex(20)
+	if c.Preferences().ReduceTransparency {
+		topBar.Background(p.BgCanvas)
+	} else {
+		topBar.Gradient(p.BgCanvas.Alpha(0.92), p.BgCanvas.Alpha(0.62), 180)
+	}
 	if pos.topEdge {
 		topBar.DragWindow()
 	}
@@ -175,6 +188,9 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 	}
 
 	topBar.Children(func() {
+		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(10).PassThrough().
+			Material(glass.ScrollEdge{Background: p.BgCanvas})
+
 		if pos.topLeft {
 			a.viewCollapsedSidebarControls(c, wsPadLeft)
 		}
@@ -198,7 +214,10 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 			if t != nil && t.DirAccess == nil {
 				curMode := a.effectiveViewMode(t)
 				segGrp := fmt.Sprintf("view-mode:%d", pane.ID)
-				ui.Row(c).Shrink(0).Padding(2).Radius(6).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
+				segShell := ui.Row(c).Shrink(0).Height(30).Padding(2).Radius(99).
+					AlignItems(ui.Center).Gap(2)
+				a.glassControl(segShell, c, false, false)
+				segShell.Children(func() {
 					if a.segIconBtn(c, segGrp, "list", theme.IconList, a.t("toolbar.list_view"), curMode == ViewList).Clicked() {
 						a.markWindowInteracted()
 						a.SetViewModeForTab(t, ViewList)
@@ -250,14 +269,14 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 
 	group.Children(func() {
 		if hasLeft {
-			leftBtn := ui.Box(c.Key("tabs-scroll-left")).Size(22, 22).Shrink(0).Radius(5).
+			leftBtn := ui.Box(c.Key("tabs-scroll-left")).Size(24, 24).Shrink(0).Radius(99).
 				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
 				Label(a.t("tabs.scroll_left")).Tooltip(a.t("tabs.scroll_left"))
 			fg := p.TextSecondary
 			if leftBtn.Hovered() {
-				leftBtn.Background(p.BgHover)
 				fg = p.TextPrimary
 			}
+			a.glassControl(leftBtn, c, false, true)
 			leftBtn.Children(func() {
 				ui.Icon(c, theme.IconBack).Size(12, 12).TextColor(fg)
 			})
@@ -286,7 +305,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 		}
 
 		if hasLeft || hasRight {
-			fadeBg := p.BgCanvas
+			fadeBg := p.BgCanvas.Alpha(0.82)
 			scrollEl.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 				fw := dirTabFadeWidth
 				if fw > r.W/2 {
@@ -320,8 +339,8 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 
 				el := ui.Row(c.Key(fmt.Sprintf("dir-tab:%d", curTabItem.ID))).
 					MinWidth(dirTabMinWidth).MaxWidth(dirTabMaxWidth).Shrink(0).
-					Height(28).Padding(0, 7, 0, 10).Gap(6).
-					AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
+					Height(30).Padding(0, 9, 0, 10).Gap(6).
+					AlignItems(ui.Center).Radius(99).Cursor(ui.CursorPointer).
 					Tooltip(a.dirTabTooltip(curTabItem)).
 					Drag(DirTabDragPayload{PaneID: pane.ID, TabID: curTabItem.ID})
 
@@ -334,20 +353,14 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 				}
 
 				// Identical Tab styling whether unsplit or split
-				targetBg := transparentOf(p.BgHover)
 				targetFg := p.TextSecondary
 				if active {
-					targetBg = p.BgActive
 					targetFg = p.TextPrimary
 				} else if el.Hovered() {
-					targetBg = p.BgHover
 					targetFg = p.TextPrimary
 				}
-				bg := el.AnimateColor("bg", targetBg, hoverColorAnim)
 				fg := el.AnimateColor("fg", targetFg, hoverColorAnim)
-				if bg.A > 0 {
-					el.Background(bg)
-				}
+				a.glassRow(el, c, active, el.Hovered())
 
 				// Same-bar reorder & cross-pane tab drop on pill
 				if dragTab, over := ui.DragOver[DirTabDragPayload](el); over && !(dragTab.PaneID == pane.ID && dragTab.TabID == curTabItem.ID) {
@@ -430,7 +443,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 					ui.Icon(c, tabIcon).Size(13, 13).Shrink(0).TextColor(fg)
 					ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
 					if canClose {
-						closeBtn := ui.Box(c.Key("close")).Padding(2).Shrink(0).Radius(4).Cursor(ui.CursorPointer).
+						closeBtn := ui.Box(c.Key("close")).Padding(2).Shrink(0).Radius(99).Cursor(ui.CursorPointer).
 							Label(a.t("menu.close_tab")).Tooltip(a.t("menu.close_tab"))
 						targetCloseBg := transparentOf(p.BgHover)
 						targetCloseFg := p.TextMuted
@@ -469,14 +482,14 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 		})
 
 		if hasRight {
-			rightBtn := ui.Box(c.Key("tabs-scroll-right")).Size(22, 22).Shrink(0).Radius(5).
+			rightBtn := ui.Box(c.Key("tabs-scroll-right")).Size(24, 24).Shrink(0).Radius(99).
 				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
 				Label(a.t("tabs.scroll_right")).Tooltip(a.t("tabs.scroll_right"))
 			fg := p.TextSecondary
 			if rightBtn.Hovered() {
-				rightBtn.Background(p.BgHover)
 				fg = p.TextPrimary
 			}
+			a.glassControl(rightBtn, c, false, true)
 			rightBtn.Children(func() {
 				ui.Icon(c, theme.IconForward).Size(12, 12).TextColor(fg)
 			})
@@ -586,12 +599,16 @@ func (a *App) viewDirPaneContentWithDropZones(c *ui.Context, pane *DirPane, t *T
 
 	px, py, ptrOver := content.PointerPosition()
 	bounds := content.Bounds()
+	inTopBar := ptrOver && py < dirTopBarHeight
+	if inTopBar {
+		ptrOver = false
+	}
 
 	activeZone := DropZoneNone
 	overlayKind := dirOverlaySplit
 
 	// 1. Directory Tab drag over pane (immediate split overlay at edges, move-tab at center of other panes)
-	if hasTabOver {
+	if hasTabOver && !inTopBar {
 		allowSplit := leafCount < maxDirPanes
 		if dragTab.PaneID == pane.ID && len(pane.Tabs) <= 1 {
 			allowSplit = false
@@ -618,7 +635,7 @@ func (a *App) viewDirPaneContentWithDropZones(c *ui.Context, pane *DirPane, t *T
 	}
 
 	// 2. Sidebar entry drag over pane (immediate split overlay at edges, open-in-tab at center)
-	if hasSidebarOver {
+	if hasSidebarOver && !inTopBar {
 		allowSplit := leafCount < maxDirPanes
 		if ptrOver && bounds.W > 0 && bounds.H > 0 {
 			activeZone = computeDirDropZone(px, py, bounds.W, bounds.H, allowSplit)
@@ -633,7 +650,7 @@ func (a *App) viewDirPaneContentWithDropZones(c *ui.Context, pane *DirPane, t *T
 	}
 
 	// Handle Tab & Sidebar drops
-	if hasTabDrop {
+	if hasTabDrop && !inTopBar {
 		canSplitDrop := leafCount < maxDirPanes
 		if tabDrop.PaneID == pane.ID && len(pane.Tabs) <= 1 {
 			canSplitDrop = false
@@ -652,7 +669,7 @@ func (a *App) viewDirPaneContentWithDropZones(c *ui.Context, pane *DirPane, t *T
 		a.lastDirDropZone = DropZoneNone
 		a.handleDropDirTab(tabDrop, pane.ID, zone, -1)
 	}
-	if hasSidebarDrop {
+	if hasSidebarDrop && !inTopBar {
 		canSplitDrop := leafCount < maxDirPanes
 		zone := DropZoneCenter
 		if bounds.W > 0 && bounds.H > 0 && ptrOver {
@@ -671,13 +688,13 @@ func (a *App) viewDirPaneContentWithDropZones(c *ui.Context, pane *DirPane, t *T
 	}
 
 	// 3. Single-folder DragPayload directly over pane body (300ms edge hover -> split; else file move)
-	if hasFileOver {
+	if hasFileOver && !inTopBar {
 		a.observeFolderDragOver(c, dragState, fileDrag)
 		if !dragState.folderReady && t.CategoryID == "" {
 			dragState.moveOverBody = true
 		}
 	}
-	if hasFileDrop {
+	if hasFileDrop && !inTopBar {
 		if splitZone, ok := a.consumeFolderSplitDrop(pane.ID, fileDrop); ok {
 			a.handleDropFolderToSplitPane(fileDrop, pane.ID, splitZone)
 		} else if t.CategoryID == "" {
@@ -687,10 +704,10 @@ func (a *App) viewDirPaneContentWithDropZones(c *ui.Context, pane *DirPane, t *T
 
 	// External OS file drops onto directory pane
 	if t.CategoryID == "" {
-		if content.FileDragOver() {
+		if !inTopBar && content.FileDragOver() {
 			dragState.moveOverBody = true
 		}
-		if extFiles := content.DroppedFiles(); len(extFiles) > 0 {
+		if extFiles := content.DroppedFiles(); !inTopBar && len(extFiles) > 0 {
 			a.handleExternalOSDrop(t, extFiles)
 		}
 	}
