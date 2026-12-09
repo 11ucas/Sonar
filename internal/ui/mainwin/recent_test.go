@@ -120,10 +120,13 @@ func TestRecentViewStartupSidebarSectionsSubTabsAndHistory(t *testing.T) {
 
 	// Render List view: verify sub-tabs, dynamic time column, and section headers with counts.
 	tt.Frame()
-	for _, want := range []string{"最近打开", "最近添加", "最近修改", "打开时间 ↓", "刚刚 · 1", "今天 · 1", "本周 · 1"} {
+	for _, want := range []string{"最近打开", "最近添加", "最近修改", "打开时间 ↓", "刚刚 · 1", "24 小时内 · 1", "7 天内 · 1"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected %q in recent list view", want)
 		}
+	}
+	if !tt.HasText("今天 14:58") || !tt.HasText("2026-12-04 15:00") {
+		t.Fatalf("expected calendar time labels in recent rows, got %q", tt.Texts())
 	}
 
 	// Tree view falls back to List view inside Recent.
@@ -158,13 +161,16 @@ func TestRecentViewStartupSidebarSectionsSubTabsAndHistory(t *testing.T) {
 	if !tt.HasText("修改时间 ↓") {
 		t.Fatal("expected 修改时间 ↓ column header on 最近修改 tab")
 	}
+	if !tt.HasText("今天 12:00") {
+		t.Fatalf("expected modified time in recent rows, got %q", tt.Texts())
+	}
 
 	// Grid view renders sectioned grid cleanly without panicking.
 	tab.FilterText = ""
 	app.scheduleCategoryFilter(tab)
 	app.SetViewModeForTab(tab, ViewGrid)
 	tt.Frame()
-	if !tt.HasText("刚刚 · 1") || !tt.HasText("今天 · 1") || !tt.HasText("本周 · 1") {
+	if !tt.HasText("刚刚 · 1") || !tt.HasText("24 小时内 · 1") || !tt.HasText("7 天内 · 1") {
 		t.Fatal("expected all three section headers in grid view")
 	}
 

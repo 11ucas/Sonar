@@ -171,24 +171,25 @@ func (b *Bundle) AbsTime(t time.Time, layout string) string {
 	return t.Format(layout)
 }
 
-// RelTime formats a timestamp as a concise localized relative time string.
-func (b *Bundle) RelTime(t time.Time) string {
+const calendarTimeLayout = "2006-01-02 15:04"
+
+// CalendarTime formats a timestamp by local calendar day relative to now.
+func (b *Bundle) CalendarTime(t, now time.Time) string {
 	if isMissingTimestamp(t) {
 		return "--"
 	}
-	d := time.Since(t)
-	switch {
-	case d < time.Minute:
-		return b.T("time.just_now")
-	case d < time.Hour:
-		return b.Tf("time.mins_ago", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return b.Tf("time.hours_ago", int(d.Hours()))
-	case d < 30*24*time.Hour:
-		return b.Tf("time.days_ago", int(d.Hours()/24))
-	default:
-		return t.Format("2006-01-02")
+	t = t.In(now.Location())
+	ty, tm, td := t.Date()
+	ny, nm, nd := now.Date()
+	if ty == ny && tm == nm && td == nd {
+		return b.Tf("time.today_at", t.Format("15:04"))
 	}
+	yesterday := now.AddDate(0, 0, -1)
+	yy, ym, yd := yesterday.Date()
+	if ty == yy && tm == ym && td == yd {
+		return b.Tf("time.yesterday_at", t.Format("15:04"))
+	}
+	return t.Format(calendarTimeLayout)
 }
 
 var enMessages = map[string]string{
@@ -260,11 +261,9 @@ var enMessages = map[string]string{
 	"fav.applications":     "Applications",
 	"fav.projects":         "Projects",
 
-	// Relative time
-	"time.just_now":  "just now",
-	"time.mins_ago":  "%dm ago",
-	"time.hours_ago": "%dh ago",
-	"time.days_ago":  "%dd ago",
+	// Calendar time
+	"time.today_at":     "Today %s",
+	"time.yesterday_at": "Yesterday %s",
 
 	// Window chrome controls
 	"window.minimize": "Minimize",
@@ -366,8 +365,8 @@ var enMessages = map[string]string{
 	"recent.tab_added":          "Recently Added",
 	"recent.tab_modified":       "Recently Modified",
 	"recent.section_just_now":   "Just Now",
-	"recent.section_today":      "Today",
-	"recent.section_this_week":  "This Week",
+	"recent.section_today":      "Last 24 Hours",
+	"recent.section_this_week":  "Last 7 Days",
 	"recent.col_opened":         "Last Opened",
 	"recent.empty":              "No recent files in the past 7 days",
 	"recent.no_matches":         "No matching recent files",
@@ -1123,11 +1122,9 @@ var zhMessages = map[string]string{
 	"fav.applications":     "应用程序",
 	"fav.projects":         "项目",
 
-	// Relative time
-	"time.just_now":  "刚刚",
-	"time.mins_ago":  "%d分钟前",
-	"time.hours_ago": "%d小时前",
-	"time.days_ago":  "%d天前",
+	// Calendar time
+	"time.today_at":     "今天 %s",
+	"time.yesterday_at": "昨天 %s",
 
 	// Window chrome controls
 	"window.minimize": "最小化",
@@ -1229,8 +1226,8 @@ var zhMessages = map[string]string{
 	"recent.tab_added":          "最近添加",
 	"recent.tab_modified":       "最近修改",
 	"recent.section_just_now":   "刚刚",
-	"recent.section_today":      "今天",
-	"recent.section_this_week":  "本周",
+	"recent.section_today":      "24 小时内",
+	"recent.section_this_week":  "7 天内",
 	"recent.col_opened":         "打开时间",
 	"recent.empty":              "最近一周内没有相关文件",
 	"recent.no_matches":         "没有匹配的最近使用文件",
