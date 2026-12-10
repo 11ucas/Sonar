@@ -454,19 +454,6 @@ var enMessages = map[string]string{
 	"inspector.image_kind_fmt":      "%s image",
 
 	// Status bar
-	"status.items":             "%d items",
-	"status.items_loaded_of":   "Loaded %d / %d items",
-	"status.items_loaded_more": "Loaded %d+ items",
-	"status.selected":          "· %d selected (%s)",
-	"status.index_ready":       "Index Ready · %d paths",
-	"status.indexing":          "Indexing...",
-	"status.vim_on":            "VIM: ON",
-	"status.vim_off":           "VIM: OFF",
-	"status.clip_copied":       "Copied",
-	"status.clip_cut":          "Cut",
-	"status.shortcuts_btn":     "Shortcuts",
-	"status.shortcuts_tip":     "Keyboard Shortcuts (%s)",
-	"status.quick_jump":        "⌘K Quick Jump",
 
 	// Context menu
 	"menu.open":                  "Open",
@@ -818,10 +805,6 @@ var enMessages = map[string]string{
 	"transfer.btn_reveal":              "Open Location",
 	"transfer.btn_details":             "Details",
 	"transfer.skipped_symlinks":        "%d symlinks skipped",
-	"transfer.capsule_active":          "%d transferring · %s",
-	"transfer.capsule_paused":          "%d paused",
-	"transfer.capsule_failed":          "%d failed",
-	"transfer.capsule_tip":             "Open Transfers",
 	"transfer.menu_download_local":     "Download to Local…",
 	"transfer.menu_download_local_n":   "Download %d Items to Local…",
 	"transfer.menu_send_to_remote":     "Send to Remote",
@@ -1323,19 +1306,6 @@ var zhMessages = map[string]string{
 	"inspector.image_kind_fmt":      "%s 图片",
 
 	// Status bar
-	"status.items":             "%d 项",
-	"status.items_loaded_of":   "已加载 %d / %d 项",
-	"status.items_loaded_more": "已加载 %d+ 项",
-	"status.selected":          "· 已选 %d 项 (%s)",
-	"status.index_ready":       "索引就绪 · %d 条路径",
-	"status.indexing":          "正在索引...",
-	"status.vim_on":            "VIM: 开",
-	"status.vim_off":           "VIM: 关",
-	"status.clip_copied":       "已复制",
-	"status.clip_cut":          "已剪切",
-	"status.shortcuts_btn":     "快捷键",
-	"status.shortcuts_tip":     "键盘快捷键 (%s)",
-	"status.quick_jump":        "⌘K 快速跳转",
 
 	// Context menu
 	"menu.open":                  "打开",
@@ -1687,10 +1657,6 @@ var zhMessages = map[string]string{
 	"transfer.btn_reveal":              "打开位置",
 	"transfer.btn_details":             "明细",
 	"transfer.skipped_symlinks":        "已跳过 %d 个符号链接",
-	"transfer.capsule_active":          "传输中 %d · %s",
-	"transfer.capsule_paused":          "已暂停 %d",
-	"transfer.capsule_failed":          "失败 %d",
-	"transfer.capsule_tip":             "打开传输列表",
 	"transfer.menu_download_local":     "下载到本机…",
 	"transfer.menu_download_local_n":   "下载 %d 项到本机…",
 	"transfer.menu_send_to_remote":     "发送到 Sonar",
