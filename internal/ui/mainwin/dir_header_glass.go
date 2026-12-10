@@ -14,7 +14,11 @@ import (
 )
 
 const (
-	dirPaneFeatureInset     float32 = 6
+	// dirPaneFeatureInset is the feature bar's outer inset. It matches
+	// filePaneEdgeInset so the bar's leftmost and rightmost controls
+	// share one vertical line with the file list below, and the bar's
+	// top/bottom padding uses the same value.
+	dirPaneFeatureInset     float32 = filePaneEdgeInset
 	dirPaneTabsHeaderHeight float32 = topbarControlSize + dirPaneFeatureInset*2
 	dirPaneTabsTopPad       float32 = dirPaneFeatureInset
 	fileListHeaderHeight    float32 = 26
