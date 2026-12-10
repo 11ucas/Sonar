@@ -6,7 +6,7 @@
 <script src="/shared/vendor/hljs/highlight.min.js"></script>
 <style>
   .wrap { display: flex; flex-direction: column; height: 100vh; }
-  .body { flex: 1; overflow: auto; padding: 12px 16px 28px; font-size: 12.5px; line-height: 1.6; }
+  .body { flex: 1; overflow: auto; padding: 12px 16px 70px; font-size: 12.5px; line-height: 1.6; }
   .node { margin-left: 16px; }
   .node.root { margin-left: 0; }
   .row {
@@ -39,11 +39,6 @@
   .mini-btn svg { width: 12px; height: 12px; }
   .match-row { background: rgba(76, 123, 240, 0.16) !important; }
   pre.raw { margin: 0; font-size: 12.5px; line-height: 1.62; white-space: pre; tab-size: 2; }
-  textarea.editor {
-    display: none; flex: 1; width: 100%; border: none; outline: none; resize: none;
-    background: var(--bg-canvas); color: var(--text-primary);
-    padding: 14px 18px; font-size: 12.5px; line-height: 1.62; tab-size: 2;
-  }
   .toast {
     position: fixed; right: 14px; bottom: 14px; z-index: 20; padding: 7px 11px;
     border-radius: 7px; background: var(--bg-elevated); border: 1px solid var(--border-strong);
@@ -65,7 +60,6 @@
       <div class="sonar-skel" style="width:62%;height:11px;margin-left:36px"></div>
     </div>
   </div>
-  <textarea id="editor" class="editor mono" spellcheck="false"></textarea>
 </div>
 <div id="toast" class="toast"></div>
 <script>
@@ -74,7 +68,6 @@ let rawText = "";
 let parsedJSON = undefined;
 let parseErr = "";
 let viewMode = "tree"; // "tree" | "raw"
-let editMode = false;
 let minified = false;
 let filterText = "";
 let filterMatches = [];
@@ -89,7 +82,7 @@ function updateLabels() {
 function toolbarSpec() {
   const primary = [];
   const secondary = [];
-  if (!editMode) {
+  {
     primary.push({
       id: "view", kind: "segmented", icon: "tree", tooltip: window.sonar.t("viewMode"),
       selected: viewMode,
@@ -106,17 +99,14 @@ function toolbarSpec() {
     }
   }
   primary.push({ id: "copy", kind: "button", icon: "copy", tooltip: window.sonar.t("copy") });
-  if (editMode) {
-    primary.push({ id: "save", kind: "button", icon: "save", tooltip: window.sonar.t("save"), shortcut: window.sonar.shortcut("S") });
-  }
   const canFormat = !parseErr;
   secondary.push({
     id: "expand-all", kind: "button", icon: "expand-all", tooltip: window.sonar.t("expandAll"),
-    disabled: editMode || viewMode !== "tree" || !!parseErr
+    disabled: viewMode !== "tree" || !!parseErr
   });
   secondary.push({
     id: "collapse-all", kind: "button", icon: "collapse-all", tooltip: window.sonar.t("collapseAll"),
-    disabled: editMode || viewMode !== "tree" || !!parseErr
+    disabled: viewMode !== "tree" || !!parseErr
   });
   secondary.push({ id: "format", kind: "button", icon: "format", tooltip: window.sonar.t("format"), disabled: !canFormat });
   secondary.push({ id: "minify", kind: "button", icon: "minify", tooltip: window.sonar.t("minify"), disabled: !canFormat });
@@ -373,46 +363,11 @@ function syncToolbar() {
 
 function renderCurrent(depth = 2) {
   syncToolbar();
-  if (editMode) return;
   if (viewMode === "tree" && !parseErr) renderTree(depth, filterText);
   else renderRaw();
 }
 
-function applyEditMode(enabled) {
-  editMode = !!enabled;
-  if (fileMeta) fileMeta.editEnabled = editMode;
-  const body = document.getElementById("body");
-  const editor = document.getElementById("editor");
-  if (editMode) {
-    editor.value = rawText;
-    body.style.display = "none";
-    editor.style.display = "block";
-    syncToolbar();
-    editor.focus();
-  } else {
-    body.style.display = "block";
-    editor.style.display = "none";
-    renderCurrent(2);
-  }
-}
 
-async function doSave() {
-  const ed = document.getElementById("editor");
-  showToast(window.sonar.t("saving"));
-  try {
-    const res = await window.sonar.saveText(ed.value, fileMeta.modTimeUnix);
-    rawText = ed.value;
-    if (res.modTimeUnix) fileMeta.modTimeUnix = res.modTimeUnix;
-    tryParse(rawText);
-    updateKindMeta();
-    syncToolbar();
-    showToast(parseErr ? (window.sonar.t("saved") + " (invalid JSON)") : window.sonar.t("saved"));
-  } catch (e) {
-    showToast(window.sonar.t("error") + ": " + e.message);
-  }
-}
-
-window.sonarSetEditMode = applyEditMode;
 window.sonar.onLangChange(() => { updateLabels(); renderCurrent(2); });
 
 function jumpFilter(delta) {
@@ -452,35 +407,20 @@ window.sonar.onToolbarAction((id, event) => {
   if (id === "collapse-all") renderTree(1, filterText);
   if (id === "format") {
     minified = false;
-    if (editMode && tryParse(document.getElementById("editor").value)) {
-      document.getElementById("editor").value = JSON.stringify(parsedJSON, null, 2);
-    } else {
-      renderRaw();
-    }
+    renderRaw();
   }
   if (id === "minify") {
     minified = true;
-    if (editMode && tryParse(document.getElementById("editor").value)) {
-      document.getElementById("editor").value = JSON.stringify(parsedJSON);
-    } else {
-      renderRaw();
-    }
+    renderRaw();
   }
   if (id === "copy") {
-    const txt = editMode ? document.getElementById("editor").value : (!parseErr && !minified ? JSON.stringify(parsedJSON, null, 2) : rawText);
+    const txt = !parseErr && !minified ? JSON.stringify(parsedJSON, null, 2) : rawText;
     window.sonar.copyText(txt).then(() => showToast(window.sonar.t("copied")));
-  }
-  if (id === "save") doSave();
-});
-window.addEventListener("keydown", (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && editMode) {
-    e.preventDefault(); doSave();
   }
 });
 
 (async () => {
-  fileMeta = await window.sonar.getMeta();
-  editMode = !!fileMeta.editEnabled;
+  await window.sonar.getMeta();
   updateLabels();
   const data = await window.sonar.readText(2 * 1024 * 1024);
   rawText = data.text || "";
@@ -491,7 +431,7 @@ window.addEventListener("keydown", (e) => {
   }
   updateKindMeta();
   syncToolbar();
-  applyEditMode(editMode);
+  renderCurrent(2);
 })().catch((err) => {
   document.getElementById("body").textContent = "Failed to load JSON: " + err.message;
 });

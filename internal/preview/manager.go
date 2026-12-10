@@ -39,6 +39,24 @@ const (
 	KindIncompatible             // Matched plugin cannot run with the current toolbar protocol
 )
 
+// ReadonlyDataPluginIDs are the built-in data-display plugins that are
+// preview-only: the host hides the top toolbar for them and shows a
+// floating bottom action group instead. Their content keeps its own
+// in-page controls, but they never offer editing.
+var ReadonlyDataPluginIDs = map[string]bool{
+	"sonar.code":     true,
+	"sonar.markdown": true,
+	"sonar.json":     true,
+	"sonar.table":    true,
+	"sonar.excel":    true,
+}
+
+// IsReadonlyDataPlugin reports whether pluginID uses the floating
+// bottom action group instead of the top preview toolbar.
+func IsReadonlyDataPlugin(pluginID string) bool {
+	return ReadonlyDataPluginIDs[pluginID]
+}
+
 // Manifest defines a VSCode-style WebView preview plugin.
 type Manifest struct {
 	ID       string `json:"id"`

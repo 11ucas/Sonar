@@ -24,15 +24,18 @@ func TestPreviewLiveThemeLangInspectorAndUnsupportedFallback(t *testing.T) {
 	}
 	app.reloadVisibleTabs()
 
-	// 1. Open d.json -> should route to sonar.json with editable=true.
+	// 1. Open d.json -> should route to sonar.json as a readonly data plugin.
 	jsonEnt, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "d.json"))
 	if !ok {
 		t.Fatal("failed to stat d.json")
 	}
 	app.openFileInNewPreviewTab(jsonEnt)
 	pt := app.activePreviewTab()
-	if pt == nil || pt.Plan.Kind != preview.KindWebView || pt.Plan.PluginID != "sonar.json" || !pt.Plan.Editable {
+	if pt == nil || pt.Plan.Kind != preview.KindWebView || pt.Plan.PluginID != "sonar.json" || pt.Plan.Editable {
 		t.Fatalf("unexpected json preview tab plan: %+v", pt)
+	}
+	if !preview.IsReadonlyDataPlugin(pt.Plan.PluginID) {
+		t.Fatalf("expected sonar.json to use the floating action group, got %+v", pt.Plan)
 	}
 	origToken := pt.Plan.Token
 

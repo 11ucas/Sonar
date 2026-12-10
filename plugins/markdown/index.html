@@ -33,7 +33,7 @@
   .toc-item.lvl-3 { padding-left: 26px; font-size: 11.5px; }
   .toc-item.lvl-4 { padding-left: 36px; font-size: 11px; }
   .doc-scroll { flex: 1; overflow: auto; min-width: 0; }
-  .doc { padding: 22px 28px 48px; max-width: 860px; margin: 0 auto; word-wrap: break-word; }
+  .doc { padding: 22px 28px 84px; max-width: 860px; margin: 0 auto; word-wrap: break-word; }
   .doc h1 { font-size: 22px; font-weight: 650; margin: 0 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--border-subtle); }
   .doc h2 { font-size: 17px; font-weight: 600; margin: 26px 0 10px; padding-bottom: 5px; border-bottom: 1px solid var(--border-subtle); }
   .doc h3 { font-size: 14.5px; font-weight: 600; margin: 20px 0 8px; }
@@ -83,11 +83,6 @@
     border: 1px solid var(--border-subtle);
   }
   .doc .katex-block { overflow-x: auto; padding: 8px 0; text-align: center; }
-  textarea.editor {
-    display: none; flex: 1; width: 100%; border: none; outline: none; resize: none;
-    background: var(--bg-canvas); color: var(--text-primary);
-    padding: 16px 22px; font-size: 13px; line-height: 1.68; tab-size: 4;
-  }
   .toast {
     position: fixed; right: 14px; bottom: 14px; z-index: 20; padding: 7px 11px;
     border-radius: 7px; background: var(--bg-elevated); border: 1px solid var(--border-strong);
@@ -116,7 +111,6 @@
         </div>
       </article>
     </div>
-    <textarea id="editor" class="editor mono" spellcheck="false"></textarea>
   </div>
 </div>
 <div id="toast" class="toast"></div>
@@ -124,7 +118,6 @@
 let fileMeta = null;
 let rawText = "";
 let currentMaxBytes = 512 * 1024;
-let editMode = false;
 let tocOpen = false;
 let lastEncoding = "";
 let truncatedMeta = "";
@@ -144,11 +137,7 @@ function updateLabels() {
 function toolbarSpec() {
   const primary = [];
   const secondary = [];
-  if (editMode) {
-    primary.push({ id: "save", kind: "button", icon: "save", tooltip: window.sonar.t("save"), shortcut: window.sonar.shortcut("S") });
-  } else {
-    primary.push({ id: "outline", kind: "toggle", icon: "outline", tooltip: window.sonar.t("toc"), active: tocOpen });
-  }
+  primary.push({ id: "outline", kind: "toggle", icon: "outline", tooltip: window.sonar.t("toc"), active: tocOpen });
   if (canLoadMore) {
     secondary.push({ id: "load-more", kind: "button", icon: "plus", tooltip: window.sonar.t("loadMore") });
   }
@@ -338,36 +327,6 @@ function buildTOC() {
   });
 }
 
-function applyEditMode(enabled) {
-  editMode = !!enabled;
-  if (fileMeta) fileMeta.editEnabled = editMode;
-  document.getElementById("toc").classList.toggle("open", !editMode && tocOpen);
-  document.getElementById("docScroll").style.display = editMode ? "none" : "block";
-  const ed = document.getElementById("editor");
-  ed.style.display = editMode ? "block" : "none";
-  if (editMode) {
-    ed.value = rawText;
-    ed.focus();
-  } else {
-    renderMarkdown(rawText);
-  }
-  syncToolbar();
-}
-
-async function doSave() {
-  if (!fileMeta) return;
-  const ed = document.getElementById("editor");
-  showToast(window.sonar.t("saving"));
-  try {
-    const res = await window.sonar.saveText(ed.value, fileMeta.modTimeUnix);
-    rawText = ed.value;
-    if (res.modTimeUnix) fileMeta.modTimeUnix = res.modTimeUnix;
-    showToast(window.sonar.t("saved"));
-  } catch (e) {
-    showToast(window.sonar.t("error") + ": " + e.message);
-  }
-}
-
 async function loadContent(maxBytes) {
   const data = await window.sonar.readText(maxBytes);
   rawText = data.text;
@@ -379,33 +338,23 @@ async function loadContent(maxBytes) {
     canLoadMore = !!data.canLoadMore;
   }
   syncToolbar();
-  applyEditMode(editMode);
+  renderMarkdown(rawText);
 }
 
-window.sonarSetEditMode = applyEditMode;
 window.sonar.onLangChange(updateLabels);
 window.sonar.onToolbarAction((id) => {
   if (id === "outline") {
     tocOpen = !tocOpen;
-    document.getElementById("toc").classList.toggle("open", !editMode && tocOpen);
+    document.getElementById("toc").classList.toggle("open", tocOpen);
     window.sonar.setToolbarState({ id: "outline", active: tocOpen }).catch(() => {});
   } else if (id === "load-more") {
     currentMaxBytes = Math.min(16 * 1024 * 1024, currentMaxBytes * 4);
     loadContent(currentMaxBytes);
-  } else if (id === "save") {
-    doSave();
-  }
-});
-window.addEventListener("keydown", (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && editMode) {
-    e.preventDefault();
-    doSave();
   }
 });
 
 (async () => {
-  fileMeta = await window.sonar.getMeta();
-  editMode = !!fileMeta.editEnabled;
+  await window.sonar.getMeta();
   updateLabels();
   await loadContent(currentMaxBytes);
 })().catch((err) => {

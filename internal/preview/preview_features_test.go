@@ -122,10 +122,10 @@ func TestPluginRoutingAndUnsupportedFallback(t *testing.T) {
 		wantID   string
 		editable bool
 	}{
-		{"readme.md", []byte("# hi"), KindWebView, "sonar.markdown", true},
-		{"main.go", []byte("package main\n"), KindWebView, "sonar.code", true},
-		{"Dockerfile", []byte("FROM scratch\n"), KindWebView, "sonar.code", true},
-		{"config.json", []byte(`{"a":1}`), KindWebView, "sonar.json", true},
+		{"readme.md", []byte("# hi"), KindWebView, "sonar.markdown", false},
+		{"main.go", []byte("package main\n"), KindWebView, "sonar.code", false},
+		{"Dockerfile", []byte("FROM scratch\n"), KindWebView, "sonar.code", false},
+		{"config.json", []byte(`{"a":1}`), KindWebView, "sonar.json", false},
 		{"data.csv", []byte("a,b\n1,2\n"), KindWebView, "sonar.table", false},
 		{"sheet.xlsx", []byte("PK\x03\x04dummy"), KindWebView, "sonar.excel", false},
 		{"legacy.xls", []byte{0xD0, 0xCF, 0x11, 0xE0}, KindWebView, "sonar.excel", false},

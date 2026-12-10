@@ -15,7 +15,7 @@ import (
 	"github.com/11ucas/sonar/internal/provider/local"
 )
 
-func TestPreviewBridgeSecurityRangeAndEdit(t *testing.T) {
+func TestPreviewBridgeSecurityRangeAndReadonly(t *testing.T) {
 	tmp := t.TempDir()
 	codePath := filepath.Join(tmp, "hello.go")
 	if err := os.WriteFile(codePath, []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
@@ -36,7 +36,7 @@ func TestPreviewBridgeSecurityRangeAndEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := mgr.Resolve(ent)
-	if plan.Kind != KindWebView || plan.PluginID != "sonar.code" || !plan.Editable {
+	if plan.Kind != KindWebView || plan.PluginID != "sonar.code" || plan.Editable {
 		t.Fatalf("unexpected plan: %+v", plan)
 	}
 
@@ -89,7 +89,8 @@ func TestPreviewBridgeSecurityRangeAndEdit(t *testing.T) {
 		t.Fatalf("single-byte range: status=%d body=%q err=%v", resp.StatusCode, part, err)
 	}
 
-	// 4. Saving while edit mode is disabled must be blocked (403).
+	// 4. Built-in data plugins are preview-only: save is refused (403)
+	// even with edit mode forced on, and the file stays untouched.
 	saveURL := mgr.BaseURL() + "/api/file/save?nonce=" + mgr.sessionNonce + "&file=" + token
 	resp, err = http.Post(saveURL, "text/plain", strings.NewReader("changed"))
 	if err != nil {
@@ -100,32 +101,18 @@ func TestPreviewBridgeSecurityRangeAndEdit(t *testing.T) {
 		t.Fatalf("expected 403 when edit mode disabled, got %d", resp.StatusCode)
 	}
 
-	// 5. Enabling edit mode allows save with matching mtime, and rejects stale mtime (409).
 	mgr.SetEditEnabled(true)
-	req, _ = http.NewRequest(http.MethodPost, saveURL, strings.NewReader("package updated\n"))
-	req.Header.Set("X-Sonar-Expected-Mtime", "12345") // stale
-	resp, err = http.DefaultClient.Do(req)
+	resp, err = http.Post(saveURL, "text/plain", strings.NewReader("package updated\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusConflict {
-		t.Fatalf("expected 409 on stale mtime, got %d", resp.StatusCode)
-	}
-
-	req, _ = http.NewRequest(http.MethodPost, saveURL, strings.NewReader("package updated\n"))
-	req.Header.Set("X-Sonar-Expected-Mtime", "")
-	resp, err = http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 on valid save, got %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 saving a readonly data plugin, got %d", resp.StatusCode)
 	}
 	saved, _ := os.ReadFile(codePath)
-	if string(saved) != "package updated\n" {
-		t.Fatalf("unexpected saved content: %q", string(saved))
+	if string(saved) != "package main\nfunc main() {}\n" {
+		t.Fatalf("readonly plugin must not modify the file, got %q", string(saved))
 	}
 }
 
@@ -156,7 +143,7 @@ func TestArchiveListAndRead(t *testing.T) {
 	_ = time.Now()
 }
 
-func TestMultiWindowPreviewTokensAndSavedListeners(t *testing.T) {
+func TestMultiWindowPreviewTokensReadonly(t *testing.T) {
 	tmp := t.TempDir()
 	f1 := filepath.Join(tmp, "win1.go")
 	f2 := filepath.Join(tmp, "win2.go")
@@ -198,38 +185,24 @@ func TestMultiWindowPreviewTokensAndSavedListeners(t *testing.T) {
 		}
 	}
 
-	// Per-token edit mode isolation + multiple AddOnSaved listeners with unsubscribe.
-	var hits1, hits2 int
-	unsub1 := mgr.AddOnSaved(func(provider.HostID, string) { hits1++ })
-	unsub2 := mgr.AddOnSaved(func(provider.HostID, string) { hits2++ })
-	defer unsub2()
-
+	// Both tokens route to the readonly built-in code plugin: saves are
+	// refused for either window even with edit mode forced on.
 	mgr.SetEditEnabledForToken(p1.Token, true)
-	resp, err := http.Post(mgr.BaseURL()+"/api/file/save?nonce="+mgr.sessionNonce+"&file="+p2.Token, "text/plain", strings.NewReader("blocked"))
-	if err != nil {
-		t.Fatal(err)
+	for _, tok := range []string{p1.Token, p2.Token} {
+		resp, err := http.Post(mgr.BaseURL()+"/api/file/save?nonce="+mgr.sessionNonce+"&file="+tok, "text/plain", strings.NewReader("blocked\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("expected readonly code save to stay forbidden, got %d", resp.StatusCode)
+		}
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("expected p2 save to stay forbidden when only p1 edit is enabled, got %d", resp.StatusCode)
-	}
-
-	resp, err = http.Post(mgr.BaseURL()+"/api/file/save?nonce="+mgr.sessionNonce+"&file="+p1.Token, "text/plain", strings.NewReader("package one_v2\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || hits1 != 1 || hits2 != 1 {
-		t.Fatalf("expected p1 save 200 and both listeners called once, got status=%d hits=(%d,%d)", resp.StatusCode, hits1, hits2)
-	}
-
-	unsub1()
-	resp, err = http.Post(mgr.BaseURL()+"/api/file/save?nonce="+mgr.sessionNonce+"&file="+p1.Token, "text/plain", strings.NewReader("package one_v3\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if hits1 != 1 || hits2 != 2 {
-		t.Fatalf("expected unsubscribed listener 1 not to fire, got hits=(%d,%d)", hits1, hits2)
+	for i, fp := range []string{f1, f2} {
+		saved, _ := os.ReadFile(fp)
+		want := []string{"package one\n", "package two\n"}[i]
+		if string(saved) != want {
+			t.Fatalf("readonly plugin must not modify %s, got %q", fp, string(saved))
+		}
 	}
 }

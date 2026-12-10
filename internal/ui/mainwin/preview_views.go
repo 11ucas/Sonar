@@ -15,6 +15,13 @@ import (
 const (
 	previewCardInset  float32 = 10
 	previewCardRadius float32 = 14
+
+	// Floating bottom action group for readonly data-display previews.
+	// The group sits 20px above the content bottom; content keeps at
+	// least this much empty room at its end so the group never covers
+	// the last lines. Plugin pages mirror the same clearance in CSS.
+	previewFABBottom float32 = 20
+	previewFABHeight float32 = 34
 )
 
 func (a *App) viewPreviewArea(c *ui.Context, dirTab *Tab) {
@@ -92,8 +99,12 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 		a.viewPreviewTabBar(c, dirTab, pane, isFocused, leafCount)
 
 		// 2. Unified native toolbar: one compact row, with low-frequency actions on demand.
+		// Readonly data-display plugins have no top toolbar; their actions
+		// live in the floating bottom group rendered over the content.
 		if act != nil && act.Plan.Entry.Path != "" {
-			a.viewPreviewUnifiedToolbar(c, dirTab, pane, act)
+			if !a.previewUsesFloatingActions(act) {
+				a.viewPreviewUnifiedToolbar(c, dirTab, pane, act)
+			}
 		}
 
 		// 3. Preview Content Area with 4-edge (25%) split & center (50%) new-tab Drop Zones
@@ -394,7 +405,151 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 		if activeZone != DropZoneNone {
 			a.viewPreviewDropOverlay(c, activeZone, hasTabOver)
 		}
+		if pt != nil && a.previewUsesFloatingActions(pt) && a.previewFloatingActionsVisible(dirTab, pt) {
+			a.viewPreviewFloatingActions(c, dirTab, pane, pt)
+		}
 	})
+}
+
+// previewUsesFloatingActions reports whether pt's plugin uses the
+// floating bottom action group instead of the top preview toolbar.
+func (a *App) previewUsesFloatingActions(pt *PreviewTab) bool {
+	if pt == nil || pt.Plan.Entry.Path == "" || pt.Plan.Entry.IsDir {
+		return false
+	}
+	if pt.Plan.Kind != preview.KindWebView && pt.Plan.Kind != preview.KindCLI {
+		return false
+	}
+	return preview.IsReadonlyDataPlugin(pt.Plan.PluginID)
+}
+
+// previewFloatingActionsVisible mirrors the content switch in
+// viewPreviewContentWithDropZones: the group floats over real preview
+// content and over the inspector (so Preview can switch back), but not
+// over placeholders, skeletons, or incompatible-plugin cards.
+func (a *App) previewFloatingActionsVisible(dirTab *Tab, pt *PreviewTab) bool {
+	if pt == nil || pt.Path == "" {
+		return false
+	}
+	if dirTab != nil && !pt.Pinned && (dirTab.browsingSkeletonVisible() || dirTab.browsingResultsPending() && len(dirTab.Filtered) == 0) {
+		return false
+	}
+	if pt.Plan.Entry.IsCloudOnly() || a.entryCloudState(pt.Plan.Entry) != provider.CloudNone {
+		return false
+	}
+	if pt.Plan.Kind == preview.KindIncompatible {
+		return false
+	}
+	if pt.isRasterImage() && !pt.ImageZoomWebView {
+		return false
+	}
+	return pt.needsWebView() || pt.ShowInspector
+}
+
+func (a *App) viewPreviewFloatingActions(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
+	p := a.palette
+	isPreview := !pt.ShowInspector
+	isMetadata := pt.ShowInspector
+
+	host := ui.Box(c.Key(fmt.Sprintf("preview-fab-host:%d", pt.ID))).
+		Absolute().Left(0).Right(0).Bottom(previewFABBottom).Height(previewFABHeight).PassThrough()
+	host.Children(func() {
+		col := ui.Column(c).FillWidth().FillHeight().AlignItems(ui.Center).Justify(ui.End)
+		col.Children(func() {
+			grp := ui.Row(c.Key(fmt.Sprintf("preview-fab:%d", pt.ID))).
+				Height(previewFABHeight).Shrink(0).Padding(3).Radius(99).Gap(2).AlignItems(ui.Center)
+			a.styleGlassPanel(grp)
+			shadow := topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface.shadow
+			grp.Shadow(0, 6, 18, 0, shadow)
+			grp.Children(func() {
+				a.viewPreviewFABButton(c, dirTab, pane, pt, "preview", a.t("preview.tab_preview"), theme.IconPreview, isPreview)
+				a.viewPreviewFABDivider(c)
+				a.viewPreviewFABButton(c, dirTab, pane, pt, "metadata", a.t("preview.fab_metadata"), theme.IconInfo, isMetadata)
+				a.viewPreviewFABDivider(c)
+				a.viewPreviewFABMoreButton(c, dirTab, pane, pt)
+			})
+		})
+	})
+}
+
+func (a *App) viewPreviewFABButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab, id string, label string, icon *ui.SVG, active bool) ui.Element {
+	p := a.palette
+	b := ui.Row(c.Key(fmt.Sprintf("preview-fab-btn:%d:%s", pt.ID, id))).
+		Height(28).Shrink(0).PaddingX(11).Radius(99).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+		Label(label).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	if active {
+		b.Background(p.BgActive)
+	} else if b.Hovered() {
+		b.Background(p.BgHover)
+	}
+	fg := p.TextSecondary
+	if active {
+		fg = p.TextPrimary
+	} else if b.Hovered() {
+		fg = p.TextPrimary
+	}
+	b.Children(func() {
+		ui.Icon(c, icon).Size(13, 13).TextColor(fg)
+		ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine()
+	})
+	if b.Clicked() {
+		a.markWindowInteracted()
+		if dirTab != nil && pane != nil {
+			a.focusPaneForTab(dirTab)
+			dirTab.ActivePreviewPaneID = pane.ID
+		}
+		switch id {
+		case "preview":
+			if pt.ShowInspector {
+				pt.ShowInspector = false
+			}
+			if pt.needsWebView() {
+				a.ensureTabWebView(pt)
+			}
+		case "metadata":
+			if !pt.ShowInspector && !pt.Plan.Entry.IsDir {
+				pt.ShowInspector = true
+			}
+		}
+	}
+	return b
+}
+
+func (a *App) viewPreviewFABDivider(c *ui.Context) {
+	ui.Box(c).Width(1).Height(16).Shrink(0).Background(a.palette.BorderDefault.Alpha(0.7))
+}
+
+func (a *App) viewPreviewFABMoreButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
+	p := a.palette
+	label := a.t("preview.fab_more")
+	b := ui.Row(c.Key(fmt.Sprintf("preview-fab-btn:%d:more", pt.ID))).
+		Height(28).Shrink(0).PaddingX(11).Radius(99).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+		Label(label).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	if b.Hovered() {
+		b.Background(p.BgHover)
+	}
+	fg := p.TextSecondary
+	if b.Hovered() {
+		fg = p.TextPrimary
+	}
+	b.Children(func() {
+		ui.Icon(c, theme.IconMore).Size(13, 13).TextColor(fg)
+		ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine()
+	})
+	isLocal := pt.Plan.Entry.HostID == provider.LocalHostID
+	b.PopoverMenuButton(func(m *ui.Menu) {
+		m.MaxWidth(300)
+		if m.Item(a.previewOpenExternalLabel(pt.Plan.Entry)).Disabled(!isLocal).Chosen() {
+			a.openPreviewExternal(dirTab, pane, pt)
+		}
+		if m.Item(a.t("preview.open_terminal")).Chosen() {
+			if dirTab != nil && pane != nil {
+				a.focusPaneForTab(dirTab)
+				dirTab.ActivePreviewPaneID = pane.ID
+			}
+			a.openInTerminal(pt.Plan.Entry.Path, pt.Plan.Entry.IsDir)
+		}
+	}, a.previewToolbarMenuButtonOptions())
 }
 
 func (a *App) viewPreviewIncompatiblePlugin(c *ui.Context, pt *PreviewTab) {
