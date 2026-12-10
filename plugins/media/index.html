@@ -7,7 +7,7 @@
   .wrap { display: flex; flex-direction: column; height: 100vh; user-select: none; }
   .stage {
     flex: 1; display: flex; align-items: center; justify-content: center;
-    overflow: hidden; position: relative; padding: 18px;
+    overflow: hidden; position: relative; padding: 82px 18px 70px;
   }
   .stage.checker {
     background-image:
@@ -49,28 +49,10 @@ function toolbarMeta() {
 }
 
 function toolbarSpec() {
-  const primary = [];
-  const secondary = [];
-  if (isImage) {
-    primary.push(
-      { id: "rotate", kind: "button", icon: "rotate", tooltip: window.sonar.t("rotate"), shortcut: "R" },
-      { id: "zoom-out", kind: "button", icon: "zoom-out", tooltip: window.sonar.t("zoomOut") },
-      {
-        id: "fit", kind: "menu", icon: "fit", tooltip: window.sonar.t("viewMode"),
-        selected: fitMode,
-        items: [
-          { id: "fit", label: window.sonar.t("fitView") },
-          { id: "actual-size", label: window.sonar.t("actualSize") }
-        ]
-      },
-      { id: "zoom-in", kind: "button", icon: "zoom-in", tooltip: window.sonar.t("zoomIn") }
-    );
-    secondary.push({
-      id: "transparency", kind: "toggle", icon: "transparency",
-      tooltip: window.sonar.t("transparency"), active: checkerOn
-    });
-  }
-  return { primary, secondary, meta: toolbarMeta() };
+  // Images: host hides the top toolbar and floats zoom/rotate/view
+  // controls at the top-center plus the bottom action group. Actions
+  // arrive via onToolbarAction dispatch from the host.
+  return { primary: [], secondary: [], meta: [] };
 }
 
 function syncToolbar() {

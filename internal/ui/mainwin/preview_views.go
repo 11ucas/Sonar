@@ -380,8 +380,10 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 				a.viewICloudPlaceholderPreview(c, dirTab, pt)
 			} else if pt.Plan.Kind == preview.KindIncompatible {
 				a.viewPreviewIncompatiblePlugin(c, pt)
-			} else if pt.isRasterImage() && (!pt.ImageZoomWebView || a.win == nil) {
+			} else if pt.isRasterImage() && pt.isMediaImage() && pt.FABMetaInfo {
 				a.viewNativeImageInspector(c, pt)
+			} else if pt.isRasterImage() && (!pt.ImageZoomWebView || a.win == nil) {
+				a.viewNativeImagePreview(c, pt)
 			} else if pt.ShowInspector && !pt.Plan.Entry.IsDir {
 				a.viewNativeFileInspector(c, pt)
 			} else if pt.needsWebView() && a.win != nil {
@@ -408,6 +410,9 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 		if pt != nil && a.previewUsesFloatingActions(pt) && a.previewFloatingActionsVisible(dirTab, pt) {
 			a.viewPreviewFloatingActions(c, dirTab, pane, pt)
 		}
+		if pt != nil && a.previewUsesTopImageControls(pt) && a.previewFloatingActionsVisible(dirTab, pt) {
+			a.viewPreviewImageTopControls(c, dirTab, pane, pt)
+		}
 	})
 }
 
@@ -420,7 +425,17 @@ func (a *App) previewUsesFloatingActions(pt *PreviewTab) bool {
 	if pt.Plan.Kind != preview.KindWebView && pt.Plan.Kind != preview.KindCLI {
 		return false
 	}
-	return preview.IsReadonlyDataPlugin(pt.Plan.PluginID)
+	if preview.IsReadonlyDataPlugin(pt.Plan.PluginID) {
+		return true
+	}
+	return pt.isArchive() || pt.isMediaImage()
+}
+
+// previewUsesTopImageControls reports whether pt shows the floating
+// top-center icon group (zoom out / zoom in / rotate / view). It only
+// applies in preview mode, never over the meta-info inspector.
+func (a *App) previewUsesTopImageControls(pt *PreviewTab) bool {
+	return pt != nil && pt.isMediaImage() && !pt.ShowInspector
 }
 
 // previewFloatingActionsVisible mirrors the content switch in
@@ -440,6 +455,12 @@ func (a *App) previewFloatingActionsVisible(dirTab *Tab, pt *PreviewTab) bool {
 	if pt.Plan.Kind == preview.KindIncompatible {
 		return false
 	}
+	if pt.isMediaImage() {
+		// Native image preview is real content; the group floats over
+		// it. Raster images outside sonar.media keep the old behavior
+		// handled by the branches below.
+		return true
+	}
 	if pt.isRasterImage() && !pt.ImageZoomWebView {
 		return false
 	}
@@ -448,8 +469,8 @@ func (a *App) previewFloatingActionsVisible(dirTab *Tab, pt *PreviewTab) bool {
 
 func (a *App) viewPreviewFloatingActions(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
 	p := a.palette
-	isPreview := !pt.ShowInspector
-	isMetadata := pt.ShowInspector
+	isPreview := !pt.ShowInspector && !pt.FABMetaInfo
+	isMetadata := pt.ShowInspector || pt.FABMetaInfo
 
 	host := ui.Box(c.Key(fmt.Sprintf("preview-fab-host:%d", pt.ID))).
 		Absolute().Left(0).Right(0).Bottom(previewFABBottom).Height(previewFABHeight).PassThrough()
@@ -462,9 +483,19 @@ func (a *App) viewPreviewFloatingActions(c *ui.Context, dirTab *Tab, pane *Previ
 			shadow := topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface.shadow
 			grp.Shadow(0, 6, 18, 0, shadow)
 			grp.Children(func() {
-				a.viewPreviewFABButton(c, dirTab, pane, pt, "preview", a.t("preview.tab_preview"), theme.IconPreview, isPreview)
+				if pt.isArchive() {
+					a.viewPreviewFABExtractButton(c, dirTab, pane, pt)
+				} else {
+					a.viewPreviewFABButton(c, dirTab, pane, pt, "preview", a.t("preview.tab_preview"), theme.IconPreview, isPreview)
+				}
 				a.viewPreviewFABDivider(c)
-				a.viewPreviewFABButton(c, dirTab, pane, pt, "metadata", a.t("preview.fab_metadata"), theme.IconInfo, isMetadata)
+				metaLabel := a.t("preview.fab_metadata")
+				isMetaView := isMetadata
+				if pt.isArchive() || pt.isMediaImage() {
+					metaLabel = a.t("preview.fab_meta_info")
+					isMetaView = pt.ShowInspector || pt.FABMetaInfo
+				}
+				a.viewPreviewFABButton(c, dirTab, pane, pt, "metadata", metaLabel, theme.IconInfo, isMetaView)
 				a.viewPreviewFABDivider(c)
 				a.viewPreviewFABMoreButton(c, dirTab, pane, pt)
 			})
@@ -500,6 +531,11 @@ func (a *App) viewPreviewFABButton(c *ui.Context, dirTab *Tab, pane *PreviewPane
 		}
 		switch id {
 		case "preview":
+			pt.FABMetaInfo = false
+			if pt.isMediaImage() {
+				pt.ImageZoomWebView = true
+				pt.ShowInspector = false
+			}
 			if pt.ShowInspector {
 				pt.ShowInspector = false
 			}
@@ -507,7 +543,9 @@ func (a *App) viewPreviewFABButton(c *ui.Context, dirTab *Tab, pane *PreviewPane
 				a.ensureTabWebView(pt)
 			}
 		case "metadata":
-			if !pt.ShowInspector && !pt.Plan.Entry.IsDir {
+			if pt.isArchive() || pt.isMediaImage() {
+				a.toggleFABMetaInfo(pt)
+			} else if !pt.ShowInspector && !pt.Plan.Entry.IsDir {
 				pt.ShowInspector = true
 			}
 		}
@@ -542,12 +580,153 @@ func (a *App) viewPreviewFABMoreButton(c *ui.Context, dirTab *Tab, pane *Preview
 		if m.Item(a.previewOpenExternalLabel(pt.Plan.Entry)).Disabled(!isLocal).Chosen() {
 			a.openPreviewExternal(dirTab, pane, pt)
 		}
-		if m.Item(a.t("preview.open_terminal")).Chosen() {
+		if !pt.isArchive() && !pt.isMediaImage() && m.Item(a.t("preview.open_terminal")).Chosen() {
 			if dirTab != nil && pane != nil {
 				a.focusPaneForTab(dirTab)
 				dirTab.ActivePreviewPaneID = pane.ID
 			}
 			a.openInTerminal(pt.Plan.Entry.Path, pt.Plan.Entry.IsDir)
+		}
+	}, a.previewToolbarMenuButtonOptions())
+}
+
+// toggleFABMetaInfo switches archive/media previews between content
+// and the native meta-info inspector. Raster images use
+// ImageZoomWebView=false for the inspector surface; archive uses
+// ShowInspector like the other FAB plugins.
+func (a *App) toggleFABMetaInfo(pt *PreviewTab) {
+	if pt == nil || pt.Plan.Entry.IsDir {
+		return
+	}
+	if pt.isRasterImage() {
+		pt.FABMetaInfo = !pt.FABMetaInfo
+		pt.ImageZoomWebView = !pt.FABMetaInfo
+		pt.ShowInspector = pt.FABMetaInfo
+		return
+	}
+	pt.ShowInspector = !pt.ShowInspector
+	if !pt.ShowInspector && pt.needsWebView() {
+		a.ensureTabWebView(pt)
+	}
+}
+
+// viewPreviewFABExtractButton is the first bottom-group button for
+// archives: a menu that asks the archive plugin page to extract.
+func (a *App) viewPreviewFABExtractButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
+	p := a.palette
+	label := a.t("preview.fab_extract_to")
+	b := ui.Row(c.Key(fmt.Sprintf("preview-fab-btn:%d:extract", pt.ID))).
+		Height(28).Shrink(0).PaddingX(11).Radius(99).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+		Label(label).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	if b.Hovered() {
+		b.Background(p.BgHover)
+	}
+	fg := p.TextSecondary
+	if b.Hovered() {
+		fg = p.TextPrimary
+	}
+	b.Children(func() {
+		ui.Icon(c, theme.IconExtract).Size(13, 13).TextColor(fg)
+		ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine()
+	})
+	b.PopoverMenuButton(func(m *ui.Menu) {
+		m.MaxWidth(300)
+		if m.Item(a.t("preview.fab_extract_here")).Chosen() {
+			a.focusPreviewPaneForFAB(dirTab, pane)
+			a.dispatchPreviewToolbarAction(pt, "fab-extract", map[string]any{"type": "menu", "option": "sibling"})
+		}
+		if m.Item(a.t("preview.fab_extract_pick")).Chosen() {
+			a.focusPreviewPaneForFAB(dirTab, pane)
+			a.dispatchPreviewToolbarAction(pt, "fab-extract", map[string]any{"type": "menu", "option": "pick"})
+		}
+	}, a.previewToolbarMenuButtonOptions())
+}
+
+func (a *App) focusPreviewPaneForFAB(dirTab *Tab, pane *PreviewPane) {
+	if dirTab != nil && pane != nil {
+		a.focusPaneForTab(dirTab)
+		dirTab.ActivePreviewPaneID = pane.ID
+	}
+}
+
+// viewPreviewImageTopControls floats four icon buttons 20px below the
+// content top, horizontally centered with 5px gaps: zoom out, zoom in,
+// rotate 90°, and view mode. Clicks dispatch to the media plugin page.
+func (a *App) viewPreviewImageTopControls(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
+	p := a.palette
+	host := ui.Box(c.Key(fmt.Sprintf("preview-fab-top-host:%d", pt.ID))).
+		Absolute().Left(0).Right(0).Top(previewFABBottom).Height(previewFABHeight).PassThrough()
+	host.Children(func() {
+		col := ui.Row(c).FillWidth().FillHeight().Justify(ui.Center).AlignItems(ui.Start)
+		col.Children(func() {
+			grp := ui.Row(c.Key(fmt.Sprintf("preview-fab-top:%d", pt.ID))).
+				Height(previewFABHeight).Shrink(0).Padding(3).Radius(99).Gap(5).AlignItems(ui.Center)
+			a.styleGlassPanel(grp)
+			shadow := topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface.shadow
+			grp.Shadow(0, 6, 18, 0, shadow)
+			grp.Children(func() {
+				a.viewPreviewTopIconButton(c, dirTab, pane, pt, "zoom-out", theme.IconZoomOut, a.t("preview.fab_zoom_out"), nil)
+				a.viewPreviewTopIconButton(c, dirTab, pane, pt, "zoom-in", theme.IconZoomIn, a.t("preview.fab_zoom_in"), nil)
+				a.viewPreviewTopIconButton(c, dirTab, pane, pt, "rotate", theme.IconRotate, a.t("preview.fab_rotate"), nil)
+				a.viewPreviewTopViewButton(c, dirTab, pane, pt)
+			})
+		})
+	})
+}
+
+func (a *App) viewPreviewTopIconButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab, id string, icon *ui.SVG, tip string, _ any) {
+	p := a.palette
+	b := ui.Box(c.Key(fmt.Sprintf("preview-fab-top-btn:%d:%s", pt.ID, id))).
+		Size(28, 28).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
+		Label(tip).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	a.glassTooltip(c, b, tip)
+	if b.Hovered() {
+		b.Background(p.BgHover)
+	}
+	fg := p.TextSecondary
+	if b.Hovered() {
+		fg = p.TextPrimary
+	}
+	b.Children(func() {
+		ui.Icon(c, icon).Size(15, 15).TextColor(fg)
+	})
+	if b.Clicked() {
+		a.markWindowInteracted()
+		a.focusPreviewPaneForFAB(dirTab, pane)
+		a.dispatchPreviewToolbarAction(pt, id, map[string]any{"type": "click"})
+	}
+}
+
+func (a *App) viewPreviewTopViewButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
+	p := a.palette
+	tip := a.t("preview.fab_view_mode")
+	b := ui.Box(c.Key(fmt.Sprintf("preview-fab-top-btn:%d:fit", pt.ID))).
+		Size(28, 28).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
+		Label(tip).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	a.glassTooltip(c, b, tip)
+	if b.Hovered() {
+		b.Background(p.BgHover)
+	}
+	fg := p.TextSecondary
+	if b.Hovered() {
+		fg = p.TextPrimary
+	}
+	b.Children(func() {
+		ui.Icon(c, theme.IconFit).Size(15, 15).TextColor(fg)
+	})
+	b.PopoverMenuButton(func(m *ui.Menu) {
+		m.MaxWidth(300)
+		if m.Item(a.t("preview.fab_fit_view")).Chosen() {
+			a.focusPreviewPaneForFAB(dirTab, pane)
+			a.dispatchPreviewToolbarAction(pt, "fit", map[string]any{"type": "menu", "option": "fit"})
+		}
+		if m.Item(a.t("preview.fab_actual_size")).Chosen() {
+			a.focusPreviewPaneForFAB(dirTab, pane)
+			a.dispatchPreviewToolbarAction(pt, "fit", map[string]any{"type": "menu", "option": "actual-size"})
+		}
+		if m.Item(a.t("preview.fab_rotate")).Chosen() {
+			a.focusPreviewPaneForFAB(dirTab, pane)
+			a.dispatchPreviewToolbarAction(pt, "rotate", map[string]any{"type": "click"})
 		}
 	}, a.previewToolbarMenuButtonOptions())
 }
