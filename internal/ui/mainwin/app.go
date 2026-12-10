@@ -3774,7 +3774,10 @@ func (a *App) View(c *ui.Context) {
 	})
 
 	// Quick-Jump fuzzy search modal overlay (faster command-palette drop-in)
-	if a.viewModal(c, "modal:quick-jump", &a.quickOpen, true, func() {
+	if a.viewModalWithOptions(c, "modal:quick-jump", &a.quickOpen, true, modalOptions{
+		opaque:            true,
+		dismissOnBackdrop: true,
+	}, func() {
 		a.viewQuickJumpModal(c)
 	}) {
 		a.cancelQuickSearch()
@@ -3829,7 +3832,10 @@ func (a *App) View(c *ui.Context) {
 	}
 
 	// Add Remote Host Modal (v0.3)
-	if a.viewModal(c, "modal:add-host", &a.addHostOpen, false, func() {
+	if a.viewModalWithOptions(c, "modal:add-host", &a.addHostOpen, false, modalOptions{
+		opaque:            true,
+		dismissOnBackdrop: true,
+	}, func() {
 		a.viewAddHostModal(c)
 	}) {
 		a.closeHostModal()

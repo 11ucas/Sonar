@@ -178,7 +178,9 @@ type modalOptions struct {
 	dismissOnBackdrop bool
 }
 
-// viewModal renders the standard glass modal.
+// viewModal renders the standard glass modal. Callers that need a solid,
+// non-glass panel opt in via viewModalWithOptions with opaque: true
+// (Settings, iCloud enable, Quick-Jump and Add Device).
 func (a *App) viewModal(c *ui.Context, key string, open *bool, quick bool, content func()) bool {
 	return a.viewModalWithOptions(c, key, open, quick, modalOptions{dismissOnBackdrop: true}, content)
 }
