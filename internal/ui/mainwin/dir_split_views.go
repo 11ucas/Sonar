@@ -162,7 +162,7 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 		a.dirHeaderGlassBackground(c, headerKey, dirPaneTabsHeaderHeight+filePaneTopInset)
 		topBar := ui.Row(c.Key(fmt.Sprintf("pane-topbar:%d", pane.ID))).
 			Absolute().Top(0).Left(0).Right(0).Bottom(0).
-			Padding(dirPaneTabsTopPad, wsPadRight, dirPaneTabsTopPad, wsPadLeft).AlignItems(ui.Center)
+			Padding(dirPaneTabsTopPad, wsPadRight, dirPaneFeatureBottomPad, wsPadLeft).AlignItems(ui.Center)
 		if pos.topEdge {
 			topBar.DragWindow()
 		}

@@ -10,7 +10,7 @@ import (
 
 // The feature bar's outer edges sit filePaneEdgeInset inside the pane,
 // the same line the file rows start and end on, and its top/bottom
-// padding is that same inset, so all four sides use one spacing.
+// padding is that same inset on top, with the bottom a third smaller.
 func TestFeatureBarInsetsAlignWithFilePane(t *testing.T) {
 	app, _, _, _ := newDirSplitTestApp(t, i18n.LangEN)
 	app.SetChromePlatform("linux")
@@ -83,8 +83,12 @@ func TestFeatureBarInsetsAlignWithFilePane(t *testing.T) {
 	if d := pillTop - dirPaneFeatureInset; d < -tol || d > tol {
 		t.Fatalf("top pad: pill top %.1f, want %.1f", pillTop, dirPaneFeatureInset)
 	}
-	if d := pillBottomPad - dirPaneFeatureInset; d < -tol || d > tol {
-		t.Fatalf("bottom pad: %.1f, want %.1f (header %.1f)", pillBottomPad, dirPaneFeatureInset, dirPaneTabsHeaderHeight)
+	if d := pillBottomPad - dirPaneFeatureBottomPad; d < -tol || d > tol {
+		t.Fatalf("bottom pad: %.1f, want %.1f (header %.1f)", pillBottomPad, dirPaneFeatureBottomPad, dirPaneTabsHeaderHeight)
+	}
+	// Bottom is a third smaller than the other sides: 14 * 2/3.
+	if want := filePaneEdgeInset * 2 / 3; dirPaneFeatureBottomPad != want {
+		t.Fatalf("bottom pad constant %.2f, want %.2f (inset * 2/3)", dirPaneFeatureBottomPad, want)
 	}
 	if dirPaneFeatureInset != filePaneEdgeInset {
 		t.Fatalf("feature inset %.1f != file pane edge inset %.1f", dirPaneFeatureInset, filePaneEdgeInset)
