@@ -218,18 +218,6 @@ func (a *App) s3Button(c *ui.Context, id, text string) ui.Element {
 	})
 }
 
-func (a *App) viewS3Task(c *ui.Context) {
-	if task := a.s3Task; task != nil {
-		ui.Text(c, task.label+" "+task.progress).FontSize(11).SingleLine()
-		if task.canceling {
-			ui.Text(c, a.t("s3.canceling")).FontSize(11)
-		} else if a.s3Button(c, "s3-cancel", a.t("dialog.cancel")).Clicked() {
-			task.canceling = true
-			task.cancel()
-		}
-	}
-}
-
 func (a *App) s3DirectoryActionDefs(t *Tab, p *s3prov.Provider) []urlBarActionDef {
 	actions := []urlBarActionDef{{
 		key:  "s3-refresh",

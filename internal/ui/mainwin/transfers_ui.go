@@ -316,64 +316,6 @@ func (a *App) viewTransferConflictDialog(c *ui.Context) {
 	})
 }
 
-// viewTransferCapsule renders the compact live transfer indicator in the bottom status bar.
-func (a *App) viewTransferCapsule(c *ui.Context) {
-	if a.eng == nil || a.eng.Transfers == nil {
-		return
-	}
-	curHost := provider.HostID("")
-	if t := a.curTab(); t != nil && t.HostID != provider.LocalHostID {
-		curHost = t.HostID
-	}
-	sum := a.eng.Transfers.Summary(curHost)
-	if sum.ActiveCount == 0 && sum.PausedCount == 0 && sum.FailedCount == 0 && curHost != "" {
-		sum = a.eng.Transfers.Summary("")
-	}
-	if sum.ActiveCount == 0 && sum.PausedCount == 0 && sum.FailedCount == 0 {
-		return
-	}
-	p := a.palette
-
-	var label string
-	accent := p.TechBlue
-	switch {
-	case sum.ActiveCount > 0:
-		pct := 0
-		if sum.TotalBytes > 0 {
-			pct = int(float64(sum.TransferredBytes) * 100 / float64(sum.TotalBytes))
-			if pct > 100 {
-				pct = 100
-			}
-		}
-		detail := fmt.Sprintf("%d%%", pct)
-		if sum.SpeedBytesPerSec > 0 {
-			detail = fmt.Sprintf("%d%% · %s/s", pct, formatSize(sum.SpeedBytesPerSec))
-		}
-		label = a.tf("transfer.capsule_active", sum.ActiveCount, detail)
-	case sum.PausedCount > 0:
-		label = a.tf("transfer.capsule_paused", sum.PausedCount)
-		accent = p.TextSecondary
-	default:
-		label = a.tf("transfer.capsule_failed", sum.FailedCount)
-		accent = p.AccentDanger
-	}
-
-	pill := ui.Row(c.Key("status:transfer-capsule")).Padding(2, 8).Gap(5).AlignItems(ui.Center).
-		Radius(99).Background(p.BgActive).Border(1, p.BorderSubtle).
-		Cursor(ui.CursorPointer)
-	a.glassTooltip(c, pill, a.t("transfer.capsule_tip"))
-	if pill.Hovered() {
-		pill.Border(1, p.BorderStrong)
-	}
-	pill.Children(func() {
-		ui.Icon(c, theme.IconArrowUpDown).Size(11, 11).TextColor(accent)
-		ui.Text(c, label).FontSize(10.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-	})
-	if pill.Clicked() {
-		a.openTransfersSettings()
-	}
-}
-
 // viewSettingsTransfers renders the Settings -> Transfers management page.
 func (a *App) viewSettingsTransfers(c *ui.Context) {
 	p := a.palette

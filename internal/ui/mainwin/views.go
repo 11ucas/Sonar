@@ -12,7 +12,6 @@ import (
 	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/provider"
-	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
@@ -1225,95 +1224,6 @@ func (a *App) kvRow(c *ui.Context, k, v string) {
 	ui.Row(c).FillWidth().Gap(12).Children(func() {
 		ui.Text(c, k).FontSize(12).TextColor(a.palette.TextMuted).Width(68)
 		ui.Text(c, v).FontSize(12).TextColor(a.palette.TextSecondary).Grow(1)
-	})
-}
-
-func (a *App) viewStatusBar(c *ui.Context) {
-	p := a.palette
-	t := a.curTab()
-	vimTxt := a.t("status.vim_off")
-	if a.vimMode {
-		vimTxt = a.t("status.vim_on")
-	}
-
-	ui.Row(c).FillWidth().Height(26).PaddingX(12).AlignItems(ui.Center).Gap(12).
-		Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-		itemCount := len(t.Filtered)
-		if a.effectiveViewMode(t) == ViewTree {
-			itemCount = t.visibleTreeEntryCount()
-		}
-		itemsTxt := a.tf("status.items", itemCount)
-		if t.CategoryID != "" {
-			if strings.TrimSpace(t.FilterText) == "" && t.CategoryTotal > itemCount {
-				itemsTxt = a.tf("status.items_loaded_of", itemCount, t.CategoryTotal)
-			} else if t.CategoryHasMore {
-				itemsTxt = a.tf("status.items_loaded_more", itemCount)
-			}
-		}
-		if t.browsingSkeletonVisible() {
-			a.skeletonBar(c, 4).Width(52).Height(10)
-		} else if itemCount > 0 || !t.browsingResultsPending() {
-			ui.Text(c, itemsTxt).FontSize(11).TextColor(p.TextMuted)
-		}
-		selEnts := a.selectedEntries(t)
-		if len(selEnts) > 1 {
-			totalTxt := "--"
-			if totalSz, ok := a.selectedTotalSize(selEnts); ok {
-				totalTxt = formatSize(totalSz)
-			}
-			ui.Text(c, a.tf("status.selected", len(selEnts), totalTxt)).FontSize(11).FontWeight(500).TextColor(p.TextPrimary)
-		} else if len(selEnts) == 1 {
-			if size, ok := a.entryDisplaySize(selEnts[0]); ok {
-				ui.Text(c, "· "+formatSize(size)).FontSize(11).TextColor(p.TextMuted)
-			} else if selEnts[0].IsDir {
-				ui.Text(c, "· --").FontSize(11).TextColor(p.TextMuted)
-			}
-		}
-		a.viewS3Task(c)
-		a.viewTransferCapsule(c)
-		if a.clipboard != nil && len(a.clipboard.Paths) > 0 {
-			mode := a.t("status.clip_copied")
-			if a.clipboard.IsCut {
-				mode = a.t("status.clip_cut")
-			}
-			lbl := filepath.Base(a.clipboard.Paths[0])
-			if len(a.clipboard.Paths) > 1 {
-				lbl = a.tf("status.items", len(a.clipboard.Paths))
-			}
-			ui.Text(c, fmt.Sprintf("· %s: %s", mode, lbl)).FontSize(11).TextColor(p.TextSecondary)
-		}
-		if a.statusNote != "" {
-			ui.Text(c, "· "+a.statusNote).FontSize(11).TextColor(p.TextSecondary)
-		}
-		ui.Spacer(c)
-		ui.Text(c, vimTxt).FontSize(11).TextColor(p.TextMuted)
-		shortcutKeys := a.ShortcutDisplay(shortcut.ActionShowShortcuts)
-		helpLabel := a.t("status.shortcuts_btn")
-		if shortcutKeys != "" {
-			helpLabel = shortcutKeys + " " + helpLabel
-		}
-		helpTip := a.t("shortcuts.title")
-		if shortcutKeys != "" {
-			helpTip = a.tf("status.shortcuts_tip", shortcutKeys)
-		}
-		helpBtn := ui.Box(c.Key("status:shortcuts-btn")).Padding(1, 6).Radius(4).Cursor(ui.CursorPointer)
-		a.glassTooltip(c, helpBtn, helpTip)
-		targetHelpBg := p.BgKbd
-		targetHelpFg := p.TextSecondary
-		if helpBtn.Hovered() {
-			targetHelpBg = p.BgActive
-			targetHelpFg = p.TextPrimary
-		}
-		helpBg := helpBtn.AnimateColor("bg", targetHelpBg, hoverColorAnim)
-		helpFg := helpBtn.AnimateColor("fg", targetHelpFg, hoverColorAnim)
-		helpBtn.Background(helpBg).Children(func() {
-			ui.Text(c, helpLabel).FontSize(10.5).TextColor(helpFg)
-		})
-		if helpBtn.Clicked() {
-			a.shortcutsQuery = ""
-			a.shortcutsOpen = true
-		}
-		ui.Text(c, a.t("status.quick_jump")).FontSize(11).TextColor(p.TextMuted)
 	})
 }
 

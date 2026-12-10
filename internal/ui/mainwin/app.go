@@ -533,7 +533,7 @@ type App struct {
 	icloudStubGuardEntry   provider.Entry
 	icloudStubGuardAction  string // "rename" | "copy"
 
-	// Inline status bar feedback
+	// Latest operation feedback (written but no longer rendered in a status bar)
 	statusNote string
 }
 
@@ -3768,9 +3768,6 @@ func (a *App) View(c *ui.Context) {
 				func() { a.viewSidebar(c) },
 			)
 		})
-
-		// Status bar
-		a.viewStatusBar(c)
 	})
 
 	// Quick-Jump fuzzy search modal overlay (faster command-palette drop-in)

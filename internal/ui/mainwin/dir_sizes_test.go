@@ -72,13 +72,6 @@ func TestFolderSizesRenderAndSort(t *testing.T) {
 	if !tt.HasText("1.5 KB") || !tt.HasText("8.0 KB") {
 		t.Fatalf("expected calculated folder sizes in the list; texts=%v", tt.Texts())
 	}
-
-	tab.SelectedSet = map[string]bool{large: true}
-	tab.SelectedIdx = largeIdx
-	tt.Frame()
-	if !tt.HasText("· 8.0 KB") {
-		t.Fatalf("expected selected folder size in the status bar; texts=%v", tt.Texts())
-	}
 }
 
 func TestFolderSizeSortPlacesUnknownFoldersLast(t *testing.T) {

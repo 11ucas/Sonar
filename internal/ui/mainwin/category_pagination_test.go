@@ -87,9 +87,6 @@ func TestNativeTagPaginationLoadMoreSortFilterAndAsyncGuard(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 820)
 	tt.Frame()
-	if !tt.HasText("已加载 100 / 240 项") {
-		t.Fatalf("expected loaded count summary in status bar")
-	}
 	if tt.HasText(fmt.Sprintf("加载更多 (+%d)", categoryPageSize)) {
 		t.Fatalf("expected no Load More button in tag footer")
 	}
