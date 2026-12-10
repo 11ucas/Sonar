@@ -194,8 +194,8 @@ func TestPreviewToolbarWidthUsesSplitRatioAndWideControls(t *testing.T) {
 	}
 	dirTab := &Tab{PreviewWidth: 320, PreviewRoot: &PreviewSplitNode{Pane: pane1}}
 	layout := app.previewToolbarLayoutForPane(dirTab, pane1, pt, spec)
-	if math.Abs(float64(layout.width-320)) > 0.01 {
-		t.Fatalf("single pane width = %v, want 320", layout.width)
+	if math.Abs(float64(layout.width-300)) > 0.01 {
+		t.Fatalf("single pane width = %v, want 300", layout.width)
 	}
 	if len(layout.primary) == 0 {
 		t.Fatal("expected at least one primary control to fit")

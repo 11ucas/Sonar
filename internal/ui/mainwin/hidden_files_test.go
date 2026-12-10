@@ -39,26 +39,26 @@ func TestHiddenFilesToolbarButtonLayoutAndToggle(t *testing.T) {
 	searchLabel := app.tf("pane.find_directory_tip", app.ShortcutDisplay(shortcut.ActionFind))
 	folderLabel := app.t("pane.new_folder_tip")
 
-	hiddenBtn, hiddenOK := tt.Find(showLabel)
 	searchBtn, searchOK := tt.Find(searchLabel)
-	folderBtn, folderOK := tt.Find(folderLabel)
-	if !hiddenOK || !searchOK || !folderOK {
-		t.Fatalf("missing toolbar buttons: hidden=%v search=%v folder=%v", hiddenOK, searchOK, folderOK)
+	if !searchOK {
+		t.Fatal("missing search button in feature bar")
 	}
-	if hiddenBtn.Y != searchBtn.Y || hiddenBtn.Y != folderBtn.Y {
-		t.Fatalf("hidden files button should sit on the same row as folder & search: hidden=%+v folder=%+v search=%+v", hiddenBtn, folderBtn, searchBtn)
+	if searchBtn.Y >= dirPaneTabsHeaderHeight {
+		t.Fatalf("search button should sit in the %v DIP feature bar, got %+v", dirPaneTabsHeaderHeight, searchBtn)
 	}
-	if hiddenBtn.X <= folderBtn.X || hiddenBtn.X+hiddenBtn.W > searchBtn.X {
-		t.Fatalf("hidden files button should sit to the left of search and right of folder: folder=%+v hidden=%+v search=%+v", folderBtn, hiddenBtn, searchBtn)
+	openFeatureMoreMenu(t, tt, app)
+	menu := tt.Menu()
+	if !menuHasItem(menu, showLabel) || !menuHasItem(menu, folderLabel) {
+		t.Fatalf("expected hidden-files and new-folder actions in more menu, got %v", menu)
 	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 
 	if tab.ShowHidden || tt.HasText(".env") || tt.HasText(".hidden-dir") {
 		t.Fatalf("hidden entries should be concealed by default: showHidden=%v filtered=%+v", tab.ShowHidden, tab.Filtered)
 	}
 
-	if err := tt.Click(showLabel); err != nil {
-		t.Fatal(err)
-	}
+	chooseFeatureMoreMenu(t, tt, app, showLabel)
 	if !tab.ShowHidden || !tab.ShowHiddenOverridden {
 		t.Fatalf("clicking button should enable per-tab showHidden: showHidden=%v overridden=%v", tab.ShowHidden, tab.ShowHiddenOverridden)
 	}
@@ -73,9 +73,7 @@ func TestHiddenFilesToolbarButtonLayoutAndToggle(t *testing.T) {
 	if hideLabel == showLabel {
 		t.Fatalf("tooltip should switch to hide label when active: %q", hideLabel)
 	}
-	if err := tt.Click(hideLabel); err != nil {
-		t.Fatal(err)
-	}
+	chooseFeatureMoreMenu(t, tt, app, hideLabel)
 	if tab.ShowHidden || tt.HasText(".env") || tt.HasText(".hidden-dir") {
 		t.Fatalf("second click should conceal hidden entries again: showHidden=%v filtered=%+v", tab.ShowHidden, tab.Filtered)
 	}

@@ -39,11 +39,28 @@ func TestDirectorySearchToolbarAndScope(t *testing.T) {
 
 	label := app.tf("pane.find_directory_tip", app.ShortcutDisplay(shortcut.ActionFind))
 	search, searchOK := tt.Find(label)
+	if !searchOK || search.X+search.W > 460 {
+		t.Fatalf("search action should fit in the feature bar: %+v", search)
+	}
+	if _, ok := tt.Find(app.t("pane.new_folder_tip")); ok {
+		t.Fatal("new folder action should be inside the more menu")
+	}
+
+	tabTitle := app.tabDisplayTitle(tab)
+	tabInfo, ok := tt.AccessByRole(ui.RoleGroup, tabTitle)
+	if !ok {
+		t.Fatalf("expected %q tab in feature bar", tabTitle)
+	}
+	tt.ClickAt(tabInfo.Bounds.X+tabInfo.Bounds.W/2, tabInfo.Bounds.Y+tabInfo.Bounds.H/2)
+	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
 	crumb, crumbOK := tt.Find("current-directory")
-	folder, folderOK := tt.Find(app.t("pane.new_folder_tip"))
-	if !searchOK || !crumbOK || !folderOK || search.X+search.W > 460 || search.X <= folder.X ||
-		crumb.X+crumb.W > folder.X || search.Y != folder.Y {
-		t.Fatalf("actions should fit on the right of the current breadcrumb: search=%+v folder=%+v crumb=%+v", search, folder, crumb)
+	if !crumbOK || search.X <= crumb.X {
+		t.Fatalf("search should sit to the right of the expanded breadcrumb: search=%+v crumb=%+v", search, crumb)
+	}
+	if search.Y >= dirPaneTabsHeaderHeight {
+		t.Fatalf("search should sit in the feature bar: %+v", search)
 	}
 	if tab.SearchOpen || tt.HasText(app.t("pane.find_directory")) && tt.Focused(app.t("pane.find_directory")) {
 		t.Fatal("search should start collapsed")

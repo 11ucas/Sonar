@@ -473,8 +473,7 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 
 	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
 		// Non-clickable column header with locked descending sort indicator on the active time column.
-		header := ui.Row(c.Key("folder:column-header")).AlignSelf(ui.Stretch).Height(26).MarginRight(filePaneEdgeInset).PaddingX(fileListRowPadX).AlignItems(ui.Center).
-			Gap(fileListColumnGap).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+		header := a.stickyFileListHeader(c, "folder:column-header")
 		cols := a.recentFileListColumns(header)
 		header.Children(func() {
 			ui.Text(c, a.t("pane.col_name")).FontSize(11.5).TextColor(p.TextMuted).Grow(1).Shrink(1).MinWidth(0)
@@ -563,7 +562,8 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 			if a.handleEntryClick(c, row, t, idx, ent, menuOpen, nil, &pendingAction) {
 				anyItemInteracted = true
 			}
-		}).Grow(1).FillWidth().Padding(2, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+		}).Grow(1).FillWidth().Padding(fileListHeaderHeight+2, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+		listEl.ClipInset(fileListHeaderHeight, 0, 0, 0, 0)
 		listEl.TrackScroll(&t.listScroll)
 		if listEl.Pressed() {
 			a.focusPaneForTab(t)

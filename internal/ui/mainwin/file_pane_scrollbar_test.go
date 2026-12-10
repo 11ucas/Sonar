@@ -2,6 +2,7 @@ package mainwin
 
 import (
 	"context"
+	"fmt"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -79,7 +80,7 @@ func TestFilePaneContentInsetsAndScrollbar(t *testing.T) {
 				// Compare pixels across the selected row's right edge, and
 				// between the row's left edge and the pane's left gutter.
 				const inset = 14
-				y := list.Y + 16
+				y := list.Y + fileListHeaderHeight + 16
 				selected := pixelAt(tt, winW, list.X+3, y)
 				leftGutter := pixelAt(tt, winW, list.X-3, y)
 				rightGutter := pixelAt(tt, winW, right-inset+2, y)
@@ -89,7 +90,7 @@ func TestFilePaneContentInsetsAndScrollbar(t *testing.T) {
 						mode, leftGutter, selected, rightRow, rightGutter)
 				}
 
-				headerY := list.Y - 1
+				headerY := list.Y + fileListHeaderHeight - 1
 				headerRule := pixelAt(tt, winW, right-inset-2, headerY)
 				headerGutter := pixelAt(tt, winW, right-inset+2, headerY)
 				if headerRule == headerGutter || headerGutter != leftGutter {
@@ -106,6 +107,49 @@ func TestFilePaneContentInsetsAndScrollbar(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFileListHeaderStaysStickyWhileScrolling(t *testing.T) {
+	app, dirA, _, _ := newDirSplitTestApp(t, i18n.LangEN)
+	for i := 0; i < 40; i++ {
+		name := filepath.Join(dirA, fmt.Sprintf("sticky-file-%02d.txt", i))
+		if err := os.WriteFile(name, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.refreshTabPreserveSelection(app.curTab())
+
+	tt := ui.NewTester(app.View, 900, 620)
+	tt.Frame()
+	tt.Frame()
+	list, ok := fileListBounds(tt)
+	if !ok {
+		t.Fatal("file list is not in the accessibility tree")
+	}
+	headerLabel := app.t("pane.col_name") + " ↑"
+	header, ok := tt.Find(headerLabel)
+	if !ok {
+		t.Fatal("file list header is missing")
+	}
+	if header.Y < list.Y-1 || header.Y+header.H > list.Y+fileListHeaderHeight+1 {
+		t.Fatalf("header %+v should sit at the top of list %+v", header, list)
+	}
+
+	tt.Move(list.X+list.W/2, list.Y+list.H/2)
+	tt.Wheel(list.X+list.W/2, list.Y+list.H/2, 0, 500)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if app.curTab().listScroll.Y <= 0 {
+		t.Fatalf("list did not scroll, scrollY=%v", app.curTab().listScroll.Y)
+	}
+	after, ok := tt.Find(headerLabel)
+	if !ok {
+		t.Fatal("file list header disappeared after scrolling")
+	}
+	if after.Y != header.Y || after.X != header.X {
+		t.Fatalf("header moved while scrolling: %+v -> %+v", header, after)
 	}
 }
 

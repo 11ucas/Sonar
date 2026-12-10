@@ -2305,6 +2305,9 @@ func (a *App) startPathEdit(t *Tab) {
 	t.PathErr = ""
 	t.PathEditing = true
 	t.PathFocusReq = true
+	if pane, _ := a.dirRoot.findTabPtr(t); pane != nil {
+		a.ensureFeatureTabExpanded(pane, t)
+	}
 }
 
 func (a *App) cancelPathEdit(t *Tab) {

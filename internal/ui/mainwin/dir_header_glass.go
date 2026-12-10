@@ -1,0 +1,530 @@
+package mainwin
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/fileops"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/shortcut"
+	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/ui"
+)
+
+const (
+	dirPaneFeatureInset     float32 = 6
+	dirPaneTabsHeaderHeight float32 = topbarControlSize + dirPaneFeatureInset*2
+	dirPaneTabsTopPad       float32 = dirPaneFeatureInset
+	fileListHeaderHeight    float32 = 26
+
+	dirPaneGlassBlurRadius  float32 = 12
+	dirPaneTintTop          float32 = 0.55
+	dirPaneTintBottom       float32 = 0.18
+	dirPaneFeatureGap       float32 = 6
+	dirPaneFeatureGroupPad  float32 = 2
+	dirPaneFeatureItemSize  float32 = 26
+	dirPaneFeatureExpandMax float32 = 70
+	dirPaneFeatureShield            = 260 * time.Millisecond
+	dirPaneFeatureFrameTick         = 16 * time.Millisecond
+)
+
+var dirPaneFeatureExpandSpring = ui.SpringOptions{
+	Duration: 520 * time.Millisecond,
+	Bounce:   0.34,
+}
+
+func (a *App) dirHeaderGlassBackground(c *ui.Context, key string, height float32) {
+	p := a.palette
+	prefs := c.Preferences()
+
+	blur := ui.Box(c.Key(key + ":blur")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough()
+	if prefs.ReduceTransparency {
+		blur.Background(p.BgCanvas)
+		return
+	}
+	blur.Material(glass.Blur{Radius: dirPaneGlassBlurRadius})
+
+	base := dirHeaderTintBase(p)
+	tint := ui.Box(c.Key(key + ":tint")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough()
+	tint.LinearGradient(ui.LinearGradient{
+		From:  base.Alpha(dirPaneTintTop),
+		To:    base.Alpha(0),
+		Angle: 180,
+	})
+}
+
+func dirHeaderTintBase(p theme.Palette) ui.Color {
+	if p.Dark {
+		return p.BgElevated
+	}
+	return p.BgSidebar
+}
+
+func (a *App) fileListHeaderGlassBackground(c *ui.Context, key string, height float32) {
+	p := a.palette
+	prefs := c.Preferences()
+
+	blur := ui.Box(c.Key(key + ":blur")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough()
+	if prefs.ReduceTransparency {
+		blur.Background(p.BgCanvas)
+		return
+	}
+	blur.Material(glass.Blur{
+		Radius: dirPaneGlassBlurRadius,
+		Mask:   &ui.LinearGradient{From: ui.RGB(0, 0, 0), To: ui.Transparent, Angle: 180},
+	})
+	base := dirHeaderTintBase(p)
+	tint := ui.Box(c.Key(key + ":tint")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough()
+	tint.LinearGradient(ui.LinearGradient{
+		From:  base.Alpha(dirPaneTintBottom),
+		To:    base.Alpha(0),
+		Angle: 180,
+	})
+}
+
+func (a *App) viewFeatureNavGroup(c *ui.Context, t *Tab) ui.Element {
+	p := a.palette
+	group := ui.Row(c.Key(fmt.Sprintf("feature-nav-group:%d", t.ID))).
+		Shrink(0).Height(topbarControlSize).Padding(dirPaneFeatureGroupPad).Radius(99).
+		AlignItems(ui.Center).Gap(0)
+	group = a.styleTopbarSurface(group, topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface)
+	group.Children(func() {
+		if a.featureNavButton(c, fmt.Sprintf("feature-back:%d", t.ID), theme.IconBack, a.t("pane.back"), len(t.BackStack) > 0).Clicked() {
+			a.focusPaneForTab(t)
+			a.goBack(t)
+		}
+		dividerColor := p.BorderDefault
+		if c.Preferences().HighContrast {
+			dividerColor = p.BorderStrong
+		}
+		ui.Box(c.Key(fmt.Sprintf("feature-nav-divider:%d", t.ID))).
+			Width(1).Height(14).Shrink(0).MarginX(1).Background(dividerColor)
+		if a.featureNavButton(c, fmt.Sprintf("feature-forward:%d", t.ID), theme.IconForward, a.t("pane.forward"), len(t.ForwardStack) > 0).Clicked() {
+			a.focusPaneForTab(t)
+			a.goForward(t)
+		}
+	})
+	return group
+}
+
+func (a *App) featureNavButton(c *ui.Context, key string, icon *ui.SVG, tip string, enabled bool) ui.Element {
+	p := a.palette
+	prefs := c.Preferences()
+	b := ui.Box(c.Key(key)).
+		Size(dirPaneFeatureItemSize, dirPaneFeatureItemSize).
+		Shrink(0).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
+		Role(ui.RoleButton).Label(tip)
+	a.glassTooltip(c, b, tip)
+
+	targetBg := ui.Transparent
+	targetFg := p.TextMuted
+	if enabled {
+		b.Cursor(ui.CursorPointer)
+		targetFg = p.TextSecondary
+		if b.Hovered() {
+			targetBg = topbarHoverFill(p, prefs)
+			targetFg = p.TextPrimary
+		}
+	}
+	bg := b.AnimateColor("feature-nav-bg", targetBg, hoverColorAnim)
+	fg := b.AnimateColor("feature-nav-fg", targetFg, hoverColorAnim)
+	b.Background(bg).Children(func() {
+		ui.Icon(c, icon).Size(13, 13).TextColor(fg)
+	})
+	return b
+}
+
+func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.Element {
+	if t == nil || t.DirAccess != nil {
+		return ui.Element{}
+	}
+	p := a.palette
+	tip := a.tf("pane.find_directory_tip", a.ShortcutDisplay(shortcut.ActionFind))
+	if t.SearchOpen {
+		tip = a.t("pane.close_directory_search")
+	}
+
+	right := ui.Row(c.Key(fmt.Sprintf("feature-right:%d", pane.ID))).
+		Shrink(0).Height(topbarControlSize).AlignItems(ui.Center).Gap(dirPaneFeatureGap)
+	right.Children(func() {
+		curMode := a.effectiveViewMode(t)
+		segGrp := fmt.Sprintf("view-mode:%d", pane.ID)
+		segShell := ui.Row(c.Key(fmt.Sprintf("view-mode-group:%d", pane.ID))).
+			Shrink(0).Height(topbarControlSize).Padding(3).Radius(99).
+			AlignItems(ui.Center).Gap(2)
+		segShell = a.styleTopbarSurface(segShell, topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface)
+		segShell.Children(func() {
+			if a.topbarSegIconBtn(c, segGrp, "list", theme.IconList, a.t("toolbar.list_view"), curMode == ViewList).Clicked() {
+				a.markWindowInteracted()
+				a.SetViewModeForTab(t, ViewList)
+			}
+			if a.topbarSegIconBtn(c, segGrp, "grid", theme.IconGrid, a.t("toolbar.grid_view"), curMode == ViewGrid).Clicked() {
+				a.markWindowInteracted()
+				a.SetViewModeForTab(t, ViewGrid)
+			}
+			if a.topbarSegIconBtn(c, segGrp, "tree", theme.IconTree, a.t("toolbar.tree_view"), curMode == ViewTree).Clicked() {
+				a.markWindowInteracted()
+				a.SetViewModeForTab(t, ViewTree)
+			}
+		})
+
+		actions := ui.Row(c.Key(fmt.Sprintf("feature-actions:%d", pane.ID))).
+			Shrink(0).Height(topbarControlSize).Padding(dirPaneFeatureGroupPad).Radius(99).
+			AlignItems(ui.Center).Gap(0)
+		actions = a.styleTopbarSurface(actions, topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface)
+		actions.Children(func() {
+			more := a.featureGroupIconButton(c, fmt.Sprintf("feature-more:%d", pane.ID), theme.IconMore, a.t("pane.more_actions"), false)
+			more.PopoverMenuButton(func(m *ui.Menu) {
+				a.buildFeatureMoreMenu(c, m, pane, t)
+			}, a.featureMenuButtonOptions())
+
+			if t.CategoryID == "" {
+				search := a.featureGroupIconButton(c, fmt.Sprintf("feature-search:%d", pane.ID), theme.IconSearch, tip, t.SearchOpen)
+				if search.Clicked() {
+					a.focusPaneForTab(t)
+					if t.SearchOpen {
+						a.closeDirectorySearch(t)
+					} else {
+						a.openDirectorySearch(t)
+					}
+				}
+			}
+		})
+	})
+	return right
+}
+
+func (a *App) featureMenuButtonOptions() ui.PopoverMenuButtonOptions {
+	return ui.PopoverMenuButtonOptions{
+		Panel: func(panel ui.Element) {
+			a.styleGlassPanel(panel)
+			panel.Transition(dropdownTransition)
+		},
+		Item: a.stylePopupMenuItem,
+	}
+}
+
+func (a *App) buildFeatureMoreMenu(c *ui.Context, m *ui.Menu, pane *DirPane, t *Tab) {
+	if t == nil || t.DirAccess != nil {
+		return
+	}
+	if m.Item(a.t("toolbar.vim")).Checked(a.vimMode).Chosen() {
+		if pane != nil {
+			a.setActiveDirPane(pane.ID)
+		}
+		a.vimMode = !a.vimMode
+		a.saveConfigAsync()
+	}
+	previewLabel := a.t("toolbar.preview_auto_open")
+	if t.AutoPreview {
+		previewLabel = a.t("toolbar.preview_close")
+	}
+	if m.Item(previewLabel).Checked(t.AutoPreview).Chosen() {
+		if pane != nil {
+			a.setActiveDirPane(pane.ID)
+		}
+		a.toggleTabAutoPreview(t)
+	}
+
+	actions := a.urlBarActionDefs(c, t)
+	if len(actions) == 0 {
+		return
+	}
+	m.Separator()
+	for _, action := range actions {
+		act := action
+		label := act.tip
+		if act.label != "" {
+			label = act.label
+		}
+		item := m.Item(label)
+		if act.checkbox {
+			item.Checked(act.active)
+		}
+		if item.Chosen() {
+			if pane != nil {
+				a.setActiveDirPane(pane.ID)
+			}
+			a.focusPaneForTab(t)
+			act.onClick()
+		}
+	}
+}
+
+type urlBarActionDef struct {
+	key      string
+	icon     *ui.SVG
+	label    string
+	tip      string
+	active   bool
+	checkbox bool
+	onClick  func()
+}
+
+func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
+	if t == nil || t.DirAccess != nil {
+		return nil
+	}
+	var actions []urlBarActionDef
+	switch {
+	case t.recentView():
+		actions = append(actions, urlBarActionDef{
+			key:  "recent:refresh",
+			icon: theme.IconRefresh,
+			tip:  a.t("recent.refresh"),
+			onClick: func() {
+				a.loadRecentItems(t, false)
+			},
+		})
+	default:
+		if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
+			actions = append(actions, a.s3DirectoryActionDefs(t, s3)...)
+		} else if t.CategoryID == "" && a.isAndroidShare(t.HostID) {
+			actions = append(actions, urlBarActionDef{
+				key:  "android-refresh",
+				icon: theme.IconRefresh,
+				tip:  a.t("s3.refresh"),
+				onClick: func() {
+					a.refreshTabPreserveSelection(t)
+				},
+			})
+			if t.Dir != "/" {
+				actions = append(actions,
+					urlBarActionDef{
+						key:  "android-upload",
+						icon: theme.IconUpload,
+						tip:  a.t("android.upload"),
+						onClick: func() {
+							a.pickAndroidUpload(t.HostID, t.Dir)
+						},
+					},
+					urlBarActionDef{
+						key:  "android-mkdir",
+						icon: theme.IconFolderPlus,
+						tip:  a.t("menu.new_folder"),
+						onClick: func() {
+							a.openNewFolderDialog(t)
+						},
+					},
+				)
+			}
+		} else if t.CategoryID == "" && !isS3Host(t.HostID) {
+			if t.HostID == provider.LocalHostID && t.IsGitRepo {
+				if mode := a.GitQuickOpenApp(); mode != config.GitQuickOpenOff {
+					icon := theme.IconVSCode
+					if mode == config.GitQuickOpenZed {
+						icon = theme.IconZed
+					}
+					actions = append(actions, urlBarActionDef{
+						key:   "directory:git-open",
+						icon:  icon,
+						label: fileops.EditorDisplayName(mode),
+						tip:   a.tf("pane.open_git_editor_tip", fileops.EditorDisplayName(mode)),
+						onClick: func() {
+							a.openGitDirInEditor(t.Dir)
+						},
+					})
+				}
+			}
+			actions = append(actions,
+				urlBarActionDef{
+					key:  "directory:new-folder",
+					icon: theme.IconFolderPlus,
+					tip:  a.t("pane.new_folder_tip"),
+					onClick: func() {
+						a.openNewFolderDialog(t)
+					},
+				},
+				urlBarActionDef{
+					key:  "directory:terminal",
+					icon: theme.IconTerminal,
+					tip:  a.t("pane.open_terminal_dir"),
+					onClick: func() {
+						a.openInTerminal(t.Dir, true)
+					},
+				},
+			)
+		}
+		if t.CategoryID == "" {
+			actions = append(actions, urlBarActionDef{
+				key:      "directory:hidden-files",
+				icon:     theme.IconHiddenFiles,
+				tip:      a.hiddenFilesTooltip(t),
+				active:   a.tabShowHidden(t),
+				checkbox: true,
+				onClick: func() {
+					a.toggleTabShowHidden(t)
+				},
+			})
+		}
+	}
+	return actions
+}
+
+func (a *App) featureGroupIconButton(c *ui.Context, key string, icon *ui.SVG, tip string, active bool) ui.Element {
+	p := a.palette
+	prefs := c.Preferences()
+	b := ui.Box(c.Key(key)).
+		Size(dirPaneFeatureItemSize, dirPaneFeatureItemSize).
+		Shrink(0).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(tip)
+	a.glassTooltip(c, b, tip)
+
+	targetBg := ui.Transparent
+	targetFg := p.TextSecondary
+	if active {
+		targetBg = p.AccentInfoBg
+		targetFg = p.AccentInfo
+	} else if b.Hovered() {
+		targetBg = topbarHoverFill(p, prefs)
+		targetFg = p.TextPrimary
+	}
+	bg := b.AnimateColor("feature-action-bg", targetBg, hoverColorAnim)
+	fg := b.AnimateColor("feature-action-fg", targetFg, hoverColorAnim)
+	b.Background(bg).Children(func() {
+		ui.Icon(c, icon).Size(14, 14).TextColor(fg)
+	})
+	return b
+}
+
+func (a *App) expandFeatureTab(pane *DirPane, t *Tab, now time.Time) {
+	if pane == nil || t == nil {
+		return
+	}
+	if pane.featureExpandedTabID != t.ID || pane.featureExpandStart.IsZero() {
+		pane.featureExpandStart = now
+	}
+	pane.featureExpandedTabID = t.ID
+	pane.featureExpandedAt = now
+}
+
+func (a *App) ensureFeatureTabExpanded(pane *DirPane, t *Tab) {
+	if pane == nil || t == nil || pane.featureExpandedTabID == t.ID {
+		return
+	}
+	pane.featureExpandedTabID = t.ID
+	pane.featureExpandStart = time.Time{}
+	pane.featureExpandedAt = time.Time{}
+}
+
+func (a *App) collapseFeatureTab(pane *DirPane) {
+	if pane == nil {
+		return
+	}
+	pane.featureExpandedTabID = 0
+	pane.featureExpandStart = time.Time{}
+	pane.featureExpandedAt = time.Time{}
+}
+
+func featureExpandProgress(pane *DirPane, now time.Time) (float32, bool) {
+	if pane == nil || pane.featureExpandStart.IsZero() {
+		return 1, false
+	}
+	elapsed := now.Sub(pane.featureExpandStart)
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	settle := dirPaneFeatureExpandSpring.SettleTime()
+	if elapsed >= settle {
+		return 1, false
+	}
+	progress := float32(dirPaneFeatureExpandSpring.Progress(elapsed))
+	if progress < 0 {
+		progress = 0
+	}
+	if progress > 1.12 {
+		progress = 1.12
+	}
+	return progress, true
+}
+
+func featureExpandedRect(tabRect, stripRect ui.Rect, progress float32) ui.Rect {
+	if tabRect.W <= 0 || stripRect.W <= 0 {
+		return tabRect
+	}
+	if progress < 0 {
+		progress = 0
+	}
+	availLeft := max(float32(0), tabRect.X-stripRect.X)
+	availRight := max(float32(0), stripRect.X+stripRect.W-(tabRect.X+tabRect.W))
+	budget := min(dirPaneFeatureExpandMax*2, availLeft+availRight)
+	leftTarget := min(dirPaneFeatureExpandMax, availLeft)
+	rightTarget := budget - leftTarget
+	if rightTarget > availRight {
+		rightTarget = availRight
+		leftTarget = budget - rightTarget
+	}
+	leftExtend := leftTarget * progress
+	rightExtend := rightTarget * progress
+
+	x := tabRect.X - leftExtend
+	w := tabRect.W + leftExtend + rightExtend
+	if x < stripRect.X {
+		w -= stripRect.X - x
+		x = stripRect.X
+	}
+	if right := stripRect.X + stripRect.W; x+w > right {
+		w = right - x
+	}
+	if w < tabRect.W {
+		x = tabRect.X
+		w = tabRect.W
+	}
+	return ui.Rect{X: x, Y: tabRect.Y, W: w, H: tabRect.H}
+}
+
+func (a *App) viewFeaturePathInput(c *ui.Context, t *Tab) {
+	field := ui.Row(c.Key(fmt.Sprintf("feature-path-field:%d", t.ID))).
+		Grow(1).MinWidth(0).Height(topbarControlSize).
+		AlignItems(ui.Center).Gap(6)
+	field.Children(func() {
+		inp := a.styledTextInput(c, &t.PathInput).
+			Placeholder(a.t("pane.path_placeholder")).
+			FontSize(15)
+		if t.PathFocusReq {
+			inp.Focus(ui.FocusOptions{PreventScroll: true})
+			inp.SetTextSelection(0, len([]rune(t.PathInput)))
+			t.PathFocusReq = false
+		}
+		if inp.Submitted() {
+			a.submitPathInput(t)
+		} else if inp.FocusLeft() {
+			a.cancelPathEdit(t)
+		}
+		goBtn := a.featureGroupIconButton(c, fmt.Sprintf("feature-path-go:%d", t.ID), theme.IconForward, a.t("pane.go_path"), false).KeepFocus()
+		if goBtn.Clicked() {
+			a.submitPathInput(t)
+		}
+	})
+	if t.PathErr != "" {
+		field.Border(1, a.palette.AccentDanger)
+	}
+}
+
+func (a *App) viewFeatureBreadcrumbs(c *ui.Context, t *Tab) {
+	p := a.palette
+	ui.Row(c.Key(fmt.Sprintf("feature-breadcrumbs:%d", t.ID))).
+		Grow(1).MinWidth(0).Height(topbarControlSize).
+		AlignItems(ui.Center).ClipX().Children(func() {
+		if t.recentView() {
+			ui.Text(c, a.t("sidebar.recent")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+			return
+		}
+		if t.CategoryID != "" {
+			ui.Text(c, a.t("sidebar.tags")).FontSize(12).TextColor(p.TextMuted).SingleLine()
+			ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
+			ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+		} else {
+			a.viewDirectoryBreadcrumbs(c, t, a.breadcrumbsForTab(t))
+		}
+		editStrip := ui.Box(c.Key(fmt.Sprintf("feature-edit-strip:%d", t.ID))).
+			Grow(1).Height(topbarControlSize).Cursor(ui.CursorText)
+		a.glassTooltip(c, editStrip, a.t("pane.click_edit_strip"))
+		if editStrip.Clicked() {
+			a.focusPaneForTab(t)
+			a.startPathEdit(t)
+		}
+	})
+}

@@ -324,6 +324,7 @@ var enMessages = map[string]string{
 	// File pane & breadcrumbs
 	"pane.back":                      "Back (⌘[)",
 	"pane.forward":                   "Forward (⌘])",
+	"pane.more_actions":              "More actions",
 	"pane.path_placeholder":          "Enter path (e.g. ~/Documents or /etc)...",
 	"pane.go_path":                   "Go to path (Enter)",
 	"pane.open_path":                 "Open %s",
@@ -1192,6 +1193,7 @@ var zhMessages = map[string]string{
 	// File pane & breadcrumbs
 	"pane.back":                      "后退 (⌘[)",
 	"pane.forward":                   "前进 (⌘])",
+	"pane.more_actions":              "更多操作",
 	"pane.path_placeholder":          "输入路径（如 ~/Documents 或 /etc）...",
 	"pane.go_path":                   "跳转到路径 (Enter)",
 	"pane.open_path":                 "打开 %s",

@@ -402,7 +402,7 @@ func TestDirPermissionFallbackGrantFlow(t *testing.T) {
 	if tt.HasText("operation not permitted") || tt.HasText("permission denied") {
 		t.Fatal("permission fallback leaked the raw error")
 	}
-	if _, ok := tt.Find(app.t("toolbar.vim")); ok {
+	if _, ok := tt.Find(app.t("pane.more_actions")); ok {
 		t.Fatal("permission fallback should hide the tab-bar actions")
 	}
 	if _, ok := tt.Find(app.t("pane.open_terminal_dir")); ok {
@@ -435,12 +435,15 @@ func TestDirPermissionFallbackGrantFlow(t *testing.T) {
 		return tab.DirAccess == nil && len(tab.Filtered) == 1
 	})
 	tt.Frame()
-	if _, ok := tt.Find(app.t("toolbar.vim")); !ok {
+	if _, ok := tt.Find(app.t("pane.more_actions")); !ok {
 		t.Fatal("tab-bar actions did not return after access was granted")
 	}
-	if _, ok := tt.Find(app.t("pane.open_terminal_dir")); !ok {
-		t.Fatal("path-bar actions did not return after access was granted")
+	openFeatureMoreMenu(t, tt, app)
+	if menu := tt.Menu(); !menuHasItem(menu, app.t("pane.open_terminal_dir")) {
+		t.Fatalf("path-bar actions did not return after access was granted: %v", menu)
 	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 }
 
 func TestDirPermissionGrantReloadsAllBlockedTabs(t *testing.T) {

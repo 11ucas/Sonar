@@ -8,7 +8,13 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
+)
+
+const (
+	previewCardInset  float32 = 10
+	previewCardRadius float32 = 14
 )
 
 func (a *App) viewPreviewArea(c *ui.Context, dirTab *Tab) {
@@ -16,7 +22,23 @@ func (a *App) viewPreviewArea(c *ui.Context, dirTab *Tab) {
 		return
 	}
 	a.ensureTabPreviewTree(dirTab)
-	a.viewPreviewNode(c, dirTab, dirTab.PreviewRoot)
+	p := a.palette
+	prefs := c.Preferences()
+
+	outer := ui.Column(c.Key(fmt.Sprintf("preview-area:%d", dirTab.ID))).Fill().
+		Padding(previewCardInset).Background(p.BgCanvas)
+	outer.Children(func() {
+		border := p.BorderDefault
+		if prefs.HighContrast {
+			border = p.BorderStrong
+		}
+		card := ui.Column(c.Key(fmt.Sprintf("preview-card:%d", dirTab.ID))).Fill().
+			Radius(previewCardRadius).Clip().
+			Material(previewCardMaterial(p)).Border(1, border)
+		card.Children(func() {
+			a.viewPreviewNode(c, dirTab, dirTab.PreviewRoot)
+		})
+	})
 }
 
 func (a *App) viewPreviewNode(c *ui.Context, dirTab *Tab, node *PreviewSplitNode) {
@@ -55,7 +77,7 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 	isFocused := pane.ID == dirTab.ActivePreviewPaneID
 	act := pane.activeTab()
 
-	col := ui.Column(c.Key(pane.ID)).Fill().Background(p.BgCanvas).Focusable().Bind(&pane.focusRegion)
+	col := ui.Column(c.Key(pane.ID)).Fill().Focusable().Bind(&pane.focusRegion)
 	col.Children(func() {
 		// Subtle focus accent bar at the top of multi-split focused pane
 		if leafCount > 1 {
@@ -83,6 +105,21 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 	}
 }
 
+func previewCardMaterial(p theme.Palette) glass.Glass {
+	tint := ui.RGBA(255, 255, 255, 120.0/255.0)
+	if p.Dark {
+		tint = ui.RGBA(20, 21, 24, 120.0/255.0)
+	}
+	return glass.Glass{Tint: tint, Clarity: 0.2}
+}
+
+func previewChromeBackground(c *ui.Context, p theme.Palette) ui.Color {
+	if c.Preferences().ReduceTransparency {
+		return p.BgSidebar
+	}
+	return p.BgSidebar.Alpha(0.55)
+}
+
 func (a *App) viewPreviewTabBar(c *ui.Context, dirTab *Tab, pane *PreviewPane, isFocused bool, leafCount int) {
 	p := a.palette
 	barH := float32(34)
@@ -92,7 +129,7 @@ func (a *App) viewPreviewTabBar(c *ui.Context, dirTab *Tab, pane *PreviewPane, i
 
 	bar := ui.Row(c).FillWidth().Height(barH).Padding(0, 8, 0, 8).
 		AlignItems(ui.Center).Gap(4).
-		Background(p.BgSidebar).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
+		Background(previewChromeBackground(c, p)).BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle)
 
 	_, fileOverBar := ui.DragOver[DragPayload](bar)
 	_, tabOverBar := ui.DragOver[PreviewTabDragPayload](bar)
