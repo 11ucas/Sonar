@@ -132,10 +132,14 @@ type Options struct {
 type Manager struct {
 	opts Options
 
-	mu        sync.RWMutex
-	state     State
-	nextSubID uint64
-	subs      map[uint64]func(State)
+	mu       sync.RWMutex
+	state    State
+	envProxy func(*http.Request) (*url.URL, error)
+	// defaultClient marks the HTTP client New created itself; its transport
+	// gets proxyForURL wired in New so GUI launches honour the system proxy.
+	defaultClient bool
+	nextSubID     uint64
+	subs          map[uint64]func(State)
 
 	bgMu     sync.Mutex
 	bgCancel context.CancelFunc
@@ -179,8 +183,14 @@ func New(opts Options) *Manager {
 	if opts.GOARCH == "" {
 		opts.GOARCH = runtime.GOARCH
 	}
+	ownClient := false
 	if opts.HTTPClient == nil {
-		opts.HTTPClient = &http.Client{Timeout: 0} // per-request context controls timeout
+		ownClient = true
+		transport := defaultHTTPTransport()
+		// A GUI launch inherits no shell env, so honour the OS system proxy
+		// (macOS: Settings → Network) instead of always dialling directly.
+		// proxyForURL is wired after the Manager exists (below).
+		opts.HTTPClient = &http.Client{Transport: transport, Timeout: 0} // per-request context controls timeout
 	}
 	if opts.InitialDelay == 0 {
 		opts.InitialDelay = DefaultInitialDelay
@@ -195,14 +205,22 @@ func New(opts Options) *Manager {
 		opts.ExecPathFn = resolvedExecutablePath
 	}
 
-	return &Manager{
-		opts: opts,
+	m := &Manager{
+		opts:     opts,
+		envProxy: http.ProxyFromEnvironment,
 		state: State{
 			Status:         StatusIdle,
 			CurrentVersion: opts.CurrentVersion,
 		},
 		subs: make(map[uint64]func(State)),
 	}
+	if ownClient {
+		m.defaultClient = true
+		if transport, ok := m.opts.HTTPClient.Transport.(*http.Transport); ok {
+			transport.Proxy = m.proxyForURL
+		}
+	}
+	return m
 }
 
 // SetRelaunchHandler sets the callback invoked to restart the application after an update installs.
@@ -308,7 +326,7 @@ func (m *Manager) Stop() {
 // CheckNow asynchronously triggers a user-initiated check for updates.
 func (m *Manager) CheckNow() {
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		_, _ = m.Check(ctx, true)
 	}()
@@ -338,7 +356,7 @@ func (m *Manager) Check(ctx context.Context, manual bool) (*ReleaseInfo, error) 
 		m.mu.Unlock()
 	}
 
-	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 
 	rel, err := m.fetchLatestRelease(reqCtx)
@@ -470,10 +488,11 @@ func (m *Manager) applyUpdate(ctx context.Context, override *ReleaseInfo) error 
 		return fail(errors.New("release is missing SHA256SUMS.txt"))
 	}
 
-	// 1. Fetch expected SHA256 digest from SHA256SUMS.txt
-	sumCtx, sumCancel := context.WithTimeout(ctx, 20*time.Second)
-	expectedHash, err := m.fetchExpectedChecksum(sumCtx, rel.ChecksumURL, rel.AssetName)
-	sumCancel()
+	// 1. Fetch expected SHA256 digest from SHA256SUMS.txt.
+	// GitHub is frequently only reachable through a proxy or after a slow
+	// connection attempt, so retry once on a fresh deadline instead of
+	// failing the whole update on the first timeout.
+	expectedHash, err := m.fetchExpectedChecksum(ctx, rel.ChecksumURL, rel.AssetName)
 	if err != nil {
 		return fail(fmt.Errorf("fetch checksum: %w", err))
 	}
@@ -611,6 +630,7 @@ func (m *Manager) fetchLatestReleaseViaRedirect(ctx context.Context, latestURL s
 	req.Header.Set("Accept", "text/html,application/xhtml+xml")
 
 	noRedirectClient := *m.opts.HTTPClient
+	noRedirectClient.Transport = transportWithProxy(m.opts.HTTPClient, m.proxyForURL)
 	noRedirectClient.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
@@ -765,6 +785,52 @@ func ExpectedAssetName(ver, goos, goarch string) (string, error) {
 }
 
 func (m *Manager) fetchExpectedChecksum(ctx context.Context, url, assetName string) (string, error) {
+	const checksumAttempts = 2
+	var lastErr error
+	for attempt := 0; attempt < checksumAttempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+		reqCtx, cancel := context.WithTimeout(ctx, checksumTimeout)
+		hash, err := m.fetchExpectedChecksumOnce(reqCtx, url, assetName)
+		cancel()
+		if err == nil {
+			return hash, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			return "", lastErr
+		}
+		// A definitive answer (HTTP status, parse error) will not improve on
+		// a retry; only transport-level failures (timeout, refused, reset)
+		// are worth trying again.
+		var httpErr *checksumHTTPError
+		if errors.As(err, &httpErr) || errors.Is(err, errChecksumNotFound) {
+			break
+		}
+	}
+	return "", lastErr
+}
+
+// checksumTimeout bounds a single SHA256SUMS.txt attempt. The overall
+// update allows two attempts, so a slow connection has up to ~2 minutes.
+const checksumTimeout = 60 * time.Second
+
+// checksumHTTPError marks a definitive HTTP status answer from the checksum
+// endpoint, which must not be retried.
+type checksumHTTPError struct{ status int }
+
+func (e *checksumHTTPError) Error() string {
+	return fmt.Sprintf("checksum HTTP %d", e.status)
+}
+
+var errChecksumNotFound = errors.New("checksum entry not found")
+
+func (m *Manager) fetchExpectedChecksumOnce(ctx context.Context, url, assetName string) (string, error) {
 	req, err := m.newRequest(ctx, url)
 	if err != nil {
 		return "", err
@@ -776,7 +842,7 @@ func (m *Manager) fetchExpectedChecksum(ctx context.Context, url, assetName stri
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("checksum HTTP %d", resp.StatusCode)
+		return "", &checksumHTTPError{status: resp.StatusCode}
 	}
 	return ParseChecksumForAsset(io.LimitReader(resp.Body, 1<<20), assetName)
 }
@@ -809,7 +875,7 @@ func ParseChecksumForAsset(r io.Reader, assetName string) (string, error) {
 	if err := scanner.Err(); err != nil {
 		return "", err
 	}
-	return "", fmt.Errorf("checksum entry for %s not found in SHA256SUMS.txt", assetName)
+	return "", fmt.Errorf("%w for %s in SHA256SUMS.txt", errChecksumNotFound, assetName)
 }
 
 func (m *Manager) downloadWithProgress(ctx context.Context, url, dstPath string, expectedSize int64) (string, error) {
