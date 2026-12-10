@@ -23,7 +23,7 @@
     font-size: 12px; color: var(--text-secondary); flex-shrink: 0;
   }
   .viewer {
-    flex: 1; overflow: auto; padding: 10px 0 24px; font-size: 12.5px; line-height: 1.62;
+    flex: 1; overflow: auto; padding: 10px 0 70px; font-size: 12.5px; line-height: 1.62;
   }
   .line { display: flex; padding: 0 14px 0 8px; }
   .line:hover { background: var(--bg-hover); }
@@ -36,11 +36,6 @@
   .viewer.wrapped .code { white-space: pre-wrap; word-break: break-word; }
   mark.find-hit { background: rgba(212, 167, 44, 0.35); color: inherit; border-radius: 2px; padding: 0 1px; }
   mark.find-hit.cur { background: var(--accent-info); color: #fff; }
-  textarea.editor {
-    display: none; flex: 1; width: 100%; border: none; outline: none; resize: none;
-    background: var(--bg-canvas); color: var(--text-primary);
-    padding: 14px 18px; font-size: 12.5px; line-height: 1.62; tab-size: 4;
-  }
   .toast {
     position: fixed; right: 14px; bottom: 14px; z-index: 20; padding: 7px 11px;
     border-radius: 7px; background: var(--bg-elevated); border: 1px solid var(--border-strong);
@@ -67,7 +62,6 @@
       <div class="sonar-skel-row"><div class="sonar-skel" style="width:24px;height:10px"></div><div class="sonar-skel" style="width:48%;height:10px;margin-left:32px"></div></div>
     </div>
   </div>
-  <textarea id="editor" class="editor mono" spellcheck="false"></textarea>
 </div>
 <div id="toast" class="toast"></div>
 <script>
@@ -76,7 +70,6 @@ let rawText = "";
 let highlightedLines = [];
 let detectedLang = "";
 let isBinary = false;
-let editMode = false;
 let currentMaxBytes = 512 * 1024;
 let matchMarks = [];
 let curMatchIdx = -1;
@@ -130,7 +123,7 @@ function toolbarMeta() {
 
 function toolbarSpec() {
   const primary = [];
-  if (!editMode && !isBinary) {
+  if (!isBinary) {
     primary.push({
       id: "find", kind: "search", icon: "search", tooltip: window.sonar.t("find"),
       placeholder: window.sonar.t("find"), shortcut: window.sonar.shortcut("F"),
@@ -139,9 +132,6 @@ function toolbarSpec() {
   }
   primary.push({ id: "wrap", kind: "toggle", icon: "wrap", tooltip: window.sonar.t("wrap"), active: wrapOn });
   primary.push({ id: "copy", kind: "button", icon: "copy", tooltip: window.sonar.t("copy") });
-  if (editMode) {
-    primary.push({ id: "save", kind: "button", icon: "save", tooltip: window.sonar.t("save"), shortcut: window.sonar.shortcut("S") });
-  }
   return { primary, secondary: [], meta: toolbarMeta() };
 }
 
@@ -317,40 +307,6 @@ function jumpMatch(delta) {
   updateMatchHighlight(true);
 }
 
-function applyEditMode(enabled) {
-  editMode = !!enabled && !isBinary;
-  if (fileMeta) fileMeta.editEnabled = editMode;
-  const viewer = document.getElementById("viewer");
-  const editor = document.getElementById("editor");
-  if (editMode) {
-    editor.value = rawText;
-    viewer.style.display = "none";
-    editor.style.display = "block";
-    editor.focus();
-  } else {
-    viewer.style.display = "block";
-    editor.style.display = "none";
-    renderLines(searchQuery);
-  }
-  syncToolbar();
-}
-
-async function doSave() {
-  if (!fileMeta) return;
-  const editor = document.getElementById("editor");
-  showToast(window.sonar.t("saving"));
-  try {
-    const res = await window.sonar.saveText(editor.value, fileMeta.modTimeUnix);
-    rawText = editor.value;
-    if (res.modTimeUnix) fileMeta.modTimeUnix = res.modTimeUnix;
-    computeHighlight();
-    syncToolbar();
-    showToast(window.sonar.t("saved"));
-  } catch (err) {
-    showToast(window.sonar.t("error") + ": " + err.message);
-  }
-}
-
 async function loadContent(maxBytes) {
   const data = await window.sonar.readText(maxBytes);
   rawText = data.text || "";
@@ -375,10 +331,9 @@ async function loadContent(maxBytes) {
   }
 
   syncToolbar();
-  applyEditMode(editMode);
+  renderLines();
 }
 
-window.sonarSetEditMode = applyEditMode;
 window.sonar.onLangChange(updateLabels);
 window.sonar.onToolbarAction((id, event) => {
   const type = event && event.type;
@@ -412,26 +367,18 @@ window.sonar.onToolbarAction((id, event) => {
     return;
   }
   if (id === "copy") {
-    const text = editMode ? document.getElementById("editor").value : rawText;
-    window.sonar.copyText(text).then(() => showToast(window.sonar.t("copied")));
+    window.sonar.copyText(rawText).then(() => showToast(window.sonar.t("copied")));
     return;
   }
-  if (id === "save") doSave();
 });
 document.getElementById("loadMoreBtn").onclick = async () => {
   currentMaxBytes = Math.min(16 * 1024 * 1024, currentMaxBytes * 4);
   await loadContent(currentMaxBytes);
 };
 
-window.addEventListener("keydown", (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && editMode) {
-    e.preventDefault(); doSave();
-  }
-});
 
 (async () => {
-  fileMeta = await window.sonar.getMeta();
-  editMode = !!fileMeta.editEnabled;
+  await window.sonar.getMeta();
   updateLabels();
   await loadContent(currentMaxBytes);
 })().catch((err) => {

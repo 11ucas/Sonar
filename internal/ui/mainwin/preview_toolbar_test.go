@@ -3,6 +3,7 @@ package mainwin
 import (
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -26,9 +27,20 @@ func previewToolbarTestSpec() preview.ToolbarSpec {
 	}
 }
 
+// writePreviewToolbarPDF creates a minimal PDF fixture: pdf previews
+// keep the top toolbar, while the readonly data plugins (code, markdown,
+// json, csv, excel) moved to the floating bottom group.
+func writePreviewToolbarPDF(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "doc.pdf"), []byte("%PDF-1.4\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPreviewUnifiedToolbarExpansionMemoryAndSearch(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
+	writePreviewToolbarPDF(t, tmp)
 
 	openPreviewToolbarTestFile := func(name string) *PreviewTab {
 		t.Helper()
@@ -47,7 +59,7 @@ func TestPreviewUnifiedToolbarExpansionMemoryAndSearch(t *testing.T) {
 		return pt
 	}
 
-	openPreviewToolbarTestFile("a.go")
+	openPreviewToolbarTestFile("doc.pdf")
 	tt := ui.NewTester(app.View, 1320, 820)
 	tt.Frame()
 
@@ -78,7 +90,8 @@ func TestPreviewUnifiedToolbarExpansionMemoryAndSearch(t *testing.T) {
 		t.Fatal("expected collapsed metadata in the second toolbar row")
 	}
 
-	pt2 := openPreviewToolbarTestFile("b.md")
+	writePreviewToolbarPDF(t, tmp)
+	pt2 := openPreviewToolbarTestFile("doc.pdf")
 	tt.Frame()
 	if !app.previewToolbarExpanded {
 		t.Fatal("toolbar expansion state must survive preview file changes")
@@ -218,8 +231,9 @@ func TestPreviewToolbarWidthUsesSplitRatioAndWideControls(t *testing.T) {
 func TestPreviewToolbarMoreMenuContainsOverflowActions(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
+	writePreviewToolbarPDF(t, tmp)
 
-	ent, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "a.go"))
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "doc.pdf"))
 	if !ok {
 		t.Fatal("failed to stat a.go")
 	}
@@ -271,8 +285,9 @@ func TestPreviewToolbarMoreMenuContainsOverflowActions(t *testing.T) {
 func TestPreviewToolbarMenuButtonOpensOnClick(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
+	writePreviewToolbarPDF(t, tmp)
 
-	ent, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "a.go"))
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "doc.pdf"))
 	if !ok {
 		t.Fatal("failed to stat a.go")
 	}
@@ -309,8 +324,9 @@ func TestPreviewToolbarMenuButtonOpensOnClick(t *testing.T) {
 func TestPreviewToolbarNarrowSearchKeepsCloseButton(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
+	writePreviewToolbarPDF(t, tmp)
 
-	ent, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "a.go"))
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "doc.pdf"))
 	if !ok {
 		t.Fatal("failed to stat a.go")
 	}
@@ -345,6 +361,314 @@ func TestPreviewToolbarNarrowSearchKeepsCloseButton(t *testing.T) {
 	if pt.ToolbarSearchOpen || pt.ToolbarSearchQuery != "" {
 		t.Fatalf("close button did not clear search: open=%v query=%q", pt.ToolbarSearchOpen, pt.ToolbarSearchQuery)
 	}
+}
+
+func TestPreviewReadonlyDataFloatingActions(t *testing.T) {
+	app, tmp, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "d.json"))
+	if !ok {
+		t.Fatal("failed to stat d.json")
+	}
+	app.openFileInNewPreviewTab(ent)
+	pt := app.activePreviewTab()
+	if pt == nil || pt.Plan.PluginID != "sonar.json" {
+		t.Fatalf("expected a json preview tab, got %+v", pt)
+	}
+	if !app.previewUsesFloatingActions(pt) {
+		t.Fatal("expected json preview to use the floating action group")
+	}
+	// Even with a registered plugin toolbar, the top toolbar must not
+	// render for readonly data plugins; the FAB replaces it.
+	if err := app.eng.Preview.SetToolbar(pt.Plan.Token, previewToolbarTestSpec()); err != nil {
+		t.Fatalf("set toolbar: %v", err)
+	}
+
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+	if _, ok := tt.Find(app.t("preview.tab_preview")); !ok {
+		t.Fatal("expected the Preview button in the floating group")
+	}
+	if _, ok := tt.Find(app.t("preview.fab_metadata")); !ok {
+		t.Fatal("expected the Metadata button in the floating group")
+	}
+	if _, ok := tt.Find(app.t("preview.fab_more")); !ok {
+		t.Fatal("expected the More button in the floating group")
+	}
+	if _, ok := tt.Find("Wrap lines"); ok {
+		t.Fatal("expected no top plugin toolbar for readonly data previews")
+	}
+	if _, ok := tt.Find(app.t("preview.tab_edit")); ok {
+		t.Fatal("expected no edit affordance for readonly data previews")
+	}
+
+	// The group floats 20px above the preview-card content bottom
+	// (plus the 10px card inset and 1px border in the headless frame).
+	previewBtn, ok := tt.Find(app.t("preview.tab_preview"))
+	if !ok {
+		t.Fatal("expected the Preview button to measure")
+	}
+	metaBtn, _ := tt.Find(app.t("preview.fab_metadata"))
+	moreBtn, _ := tt.Find(app.t("preview.fab_more"))
+	if _, ok := tt.Find(app.t("preview.fab_metadata")); !ok {
+		t.Fatal("expected metadata bounds")
+	}
+	_, _ = metaBtn, moreBtn
+	// Headless frame: group bottom sits 20px above the card content
+	// bottom; the card itself ends 10px (inset) + 26px (status bar)
+	// above the 820px window bottom.
+	grpBottom := previewBtn.Y + previewBtn.H
+	if gap := float32(820) - grpBottom; gap < 54 || gap > 62 {
+		t.Fatalf("expected floating group 20px above the card bottom, gap=%v bounds=%+v", gap, previewBtn)
+	}
+
+	// Metadata switches to the native inspector; the group stays so
+	// the user can switch back to Preview.
+	if err := tt.Click(app.t("preview.fab_metadata")); err != nil {
+		t.Fatalf("open metadata from floating group: %v", err)
+	}
+	tt.Frame()
+	if !pt.ShowInspector {
+		t.Fatal("expected Metadata to show the native inspector")
+	}
+	if _, ok := tt.Find(app.t("inspector.general")); !ok {
+		t.Fatal("expected inspector content after switching to Metadata")
+	}
+	if _, ok := tt.Find(app.t("preview.tab_preview")); !ok {
+		t.Fatal("expected the floating group to remain available in Metadata")
+	}
+
+	if err := tt.Click(app.t("preview.tab_preview")); err != nil {
+		t.Fatalf("switch back to preview: %v", err)
+	}
+	tt.Frame()
+	if pt.ShowInspector {
+		t.Fatal("expected Preview to hide the inspector again")
+	}
+
+	// More opens a dropdown with default-app and terminal actions.
+	if err := tt.Click(app.t("preview.fab_more")); err != nil {
+		t.Fatalf("open floating More menu: %v", err)
+	}
+	tt.Frame()
+	menu := tt.Menu()
+	wantDefault := app.previewOpenExternalLabel(pt.Plan.Entry)
+	wantTerminal := app.t("preview.open_terminal")
+	var foundDefault, foundTerminal bool
+	for _, label := range menu {
+		foundDefault = foundDefault || label == wantDefault
+		foundTerminal = foundTerminal || label == wantTerminal
+	}
+	if !foundDefault || !foundTerminal {
+		t.Fatalf("expected default-app and terminal items in More menu, got %v", menu)
+	}
+	tt.CloseMenu()
+}
+
+func TestPreviewArchiveFloatingActions(t *testing.T) {
+	app, tmp, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+	if err := os.WriteFile(filepath.Join(tmp, "bundle.zip"), []byte("PK\x03\x04dummy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "bundle.zip"))
+	if !ok {
+		t.Fatal("failed to stat bundle.zip")
+	}
+	app.openFileInNewPreviewTab(ent)
+	pt := app.activePreviewTab()
+	if pt == nil || pt.Plan.PluginID != "sonar.archive" {
+		t.Fatalf("expected archive preview tab, got %+v", pt)
+	}
+	if !app.previewUsesFloatingActions(pt) {
+		t.Fatal("expected archive preview to use the floating action group")
+	}
+	if err := app.eng.Preview.SetToolbar(pt.Plan.Token, previewToolbarTestSpec()); err != nil {
+		t.Fatalf("set toolbar: %v", err)
+	}
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+	if _, ok := tt.Find(app.t("preview.fab_extract_to")); !ok {
+		t.Fatal("expected Extract-to button in the floating group")
+	}
+	if _, ok := tt.Find(app.t("preview.fab_meta_info")); !ok {
+		t.Fatal("expected Meta info button in the floating group")
+	}
+	if _, ok := tt.Find(app.t("preview.fab_more")); !ok {
+		t.Fatal("expected More button in the floating group")
+	}
+	if _, ok := tt.Find("Wrap lines"); ok {
+		t.Fatal("expected no top plugin toolbar for archive previews")
+	}
+	// Extract-to menu offers sibling + pick destinations.
+	if err := tt.Click(app.t("preview.fab_extract_to")); err != nil {
+		t.Fatalf("open extract menu: %v", err)
+	}
+	tt.Frame()
+	menu := tt.Menu()
+	var foundHere, foundPick bool
+	for _, label := range menu {
+		foundHere = foundHere || label == app.t("preview.fab_extract_here")
+		foundPick = foundPick || label == app.t("preview.fab_extract_pick")
+	}
+	if !foundHere || !foundPick {
+		t.Fatalf("expected extract destinations in menu, got %v", menu)
+	}
+	tt.CloseMenu()
+	// Meta info switches to the native inspector; group stays.
+	if err := tt.Click(app.t("preview.fab_meta_info")); err != nil {
+		t.Fatalf("open meta info: %v", err)
+	}
+	tt.Frame()
+	if !pt.ShowInspector {
+		t.Fatal("expected Meta info to show the native inspector")
+	}
+	if _, ok := tt.Find(app.t("inspector.general")); !ok {
+		t.Fatal("expected inspector content after switching to Meta info")
+	}
+	if err := tt.Click(app.t("preview.fab_meta_info")); err != nil {
+		t.Fatalf("switch back from meta info: %v", err)
+	}
+	tt.Frame()
+	if pt.ShowInspector {
+		t.Fatal("expected Meta info toggle to hide the inspector again")
+	}
+	// More contains default-app only (no terminal) for archives.
+	if err := tt.Click(app.t("preview.fab_more")); err != nil {
+		t.Fatalf("open floating More menu: %v", err)
+	}
+	tt.Frame()
+	menu = tt.Menu()
+	wantDefault := app.previewOpenExternalLabel(pt.Plan.Entry)
+	var foundDefault, foundTerminal bool
+	for _, label := range menu {
+		foundDefault = foundDefault || label == wantDefault
+		foundTerminal = foundTerminal || label == app.t("preview.open_terminal")
+	}
+	if !foundDefault {
+		t.Fatalf("expected default-app item in More menu, got %v", menu)
+	}
+	if foundTerminal {
+		t.Fatalf("archive More menu must not contain terminal item, got %v", menu)
+	}
+	tt.CloseMenu()
+}
+
+func TestPreviewMediaImageFloatingActions(t *testing.T) {
+	app, tmp, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+	if err := os.WriteFile(filepath.Join(tmp, "photo.png"), []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "photo.png"))
+	if !ok {
+		t.Fatal("failed to stat photo.png")
+	}
+	app.openFileInNewPreviewTab(ent)
+	pt := app.activePreviewTab()
+	if pt == nil || pt.Plan.PluginID != "sonar.media" {
+		t.Fatalf("expected media preview tab, got %+v", pt)
+	}
+	if !pt.isMediaImage() {
+		t.Fatal("expected photo.png to be a media image")
+	}
+	if !app.previewUsesFloatingActions(pt) {
+		t.Fatal("expected media image to use the floating action group")
+	}
+	if !app.previewUsesTopImageControls(pt) {
+		t.Fatal("expected media image to use the top icon group")
+	}
+	if err := app.eng.Preview.SetToolbar(pt.Plan.Token, previewToolbarTestSpec()); err != nil {
+		t.Fatalf("set toolbar: %v", err)
+	}
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+	if pt.ImageZoomWebView {
+		t.Fatal("media image must start on the native preview, not the WebView")
+	}
+	if _, ok := tt.Find(app.t("preview.fab_zoom_out")); !ok {
+		t.Fatal("expected Zoom out button in the top group")
+	}
+	if _, ok := tt.Find(app.t("preview.fab_zoom_in")); !ok {
+		t.Fatal("expected Zoom in button in the top group")
+	}
+	if _, ok := tt.Find(app.t("preview.fab_rotate")); !ok {
+		t.Fatal("expected Rotate button in the top group")
+	}
+	if _, ok := tt.Find(app.t("preview.fab_view_mode")); !ok {
+		t.Fatal("expected View button in the top group")
+	}
+	if _, ok := tt.Find("Wrap lines"); ok {
+		t.Fatal("expected no top plugin toolbar for media images")
+	}
+	if _, ok := tt.Find(app.t("preview.tab_preview")); !ok {
+		t.Fatal("expected Preview button in the floating group")
+	}
+	if _, ok := tt.Find(app.t("preview.fab_meta_info")); !ok {
+		t.Fatal("expected Meta info button in the floating group")
+	}
+	// View menu offers fit / actual size (and rotate).
+	if err := tt.Click(app.t("preview.fab_view_mode")); err != nil {
+		t.Fatalf("open view menu: %v", err)
+	}
+	tt.Frame()
+	menu := tt.Menu()
+	var foundFit, foundActual bool
+	for _, label := range menu {
+		foundFit = foundFit || label == app.t("preview.fab_fit_view")
+		foundActual = foundActual || label == app.t("preview.fab_actual_size")
+	}
+	if !foundFit || !foundActual {
+		t.Fatalf("expected fit/actual-size items in View menu, got %v", menu)
+	}
+	tt.CloseMenu()
+	// Meta info switches to the native image inspector; top group hides.
+	if err := tt.Click(app.t("preview.fab_meta_info")); err != nil {
+		t.Fatalf("open meta info: %v", err)
+	}
+	tt.Frame()
+	if !pt.FABMetaInfo {
+		t.Fatal("expected Meta info to enable FABMetaInfo")
+	}
+	if _, ok := tt.Find(app.t("inspector.general")); !ok {
+		t.Fatal("expected inspector content after switching to Meta info")
+	}
+	if _, ok := tt.Find(app.t("preview.fab_zoom_in")); ok {
+		t.Fatal("expected top icon group hidden in Meta info")
+	}
+	if err := tt.Click(app.t("preview.tab_preview")); err != nil {
+		t.Fatalf("switch back to preview: %v", err)
+	}
+	tt.Frame()
+	if pt.FABMetaInfo {
+		t.Fatal("expected Preview to clear FABMetaInfo")
+	}
+	if pt.ImageZoomWebView {
+		t.Fatal("switching back to Preview must stay on the native preview")
+	}
+	if got := previewFABSurfaceFill(app.palette); got.R != 36 || got.G != 38 || got.B != 43 {
+		t.Fatalf("dark floating pill fill = %+v, want fixed RGBA(36,38,43)", got)
+	}
+	// More contains default-app only (no terminal) for media images.
+	if err := tt.Click(app.t("preview.fab_more")); err != nil {
+		t.Fatalf("open floating More menu: %v", err)
+	}
+	tt.Frame()
+	menu = tt.Menu()
+	wantDefault := app.previewOpenExternalLabel(pt.Plan.Entry)
+	var foundDefault, foundTerminal bool
+	for _, label := range menu {
+		foundDefault = foundDefault || label == wantDefault
+		foundTerminal = foundTerminal || label == app.t("preview.open_terminal")
+	}
+	if !foundDefault {
+		t.Fatalf("expected default-app item in More menu, got %v", menu)
+	}
+	if foundTerminal {
+		t.Fatalf("media More menu must not contain terminal item, got %v", menu)
+	}
+	tt.CloseMenu()
 }
 
 func TestPreviewIncompatiblePluginUpgradeCard(t *testing.T) {

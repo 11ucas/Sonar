@@ -53,6 +53,29 @@ func (a *App) toggleTabPermissionBit(pt *PreviewTab, bit os.FileMode) {
 	a.statusNote = a.tf("note.perms_updated", uint32(newMode))
 }
 
+// viewNativeImagePreview renders the raster image full-area in preview
+// mode (sonar.media). The floating bottom group and top icon group are
+// painted by the host over this content.
+func (a *App) viewNativeImagePreview(c *ui.Context, pt *PreviewTab) {
+	if pt == nil {
+		return
+	}
+	ent := pt.Plan.Entry
+	syncLoad := a.win == nil
+	var asset *ImageAsset
+	if ent.HostID == provider.LocalHostID && IsRasterImageExt(ent.Ext) {
+		asset = a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 4096, syncLoad)
+	}
+	box := ui.Box(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Clip()
+	box.Children(func() {
+		if asset != nil && asset.Bitmap != nil {
+			ui.Image(c, asset.Bitmap).Fill().Fit(ui.Contain).Radius(9).Transition(contentRevealTransition)
+		} else {
+			a.viewPreviewImageHeroSkeleton(c)
+		}
+	})
+}
+
 func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
 	if pt == nil {
 		return
@@ -84,8 +107,8 @@ func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
 			})
 			if hero.Clicked() && a.win != nil {
 				a.markWindowInteracted()
-				pt.ImageZoomWebView = true
-				a.ensureTabWebView(pt)
+				pt.FABMetaInfo = false
+				pt.ShowInspector = false
 			}
 
 			// 2. Title & Format/Resolution Subtitle

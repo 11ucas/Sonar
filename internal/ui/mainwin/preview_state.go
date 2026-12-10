@@ -58,6 +58,7 @@ type PreviewTab struct {
 	EditMode              bool
 	ShowInspector         bool
 	ImageZoomWebView      bool
+	FABMetaInfo           bool
 	DirSummary            string
 	DirAccess             *dirAccessIssue
 	NativeTextBody        string
@@ -115,6 +116,36 @@ func (pt *PreviewTab) isRasterImage() bool {
 	}
 	ent := pt.Plan.Entry
 	return ent.Path != "" && !ent.IsDir && !ent.IsCloudOnly() && ent.HostID == provider.LocalHostID && IsRasterImageExt(ent.Ext)
+}
+
+// isArchive reports whether pt is handled by the built-in archive plugin.
+func (pt *PreviewTab) isArchive() bool {
+	return pt != nil && pt.Plan.PluginID == "sonar.archive"
+}
+
+// isMediaImage reports whether pt is an image handled by the built-in
+// media plugin (video and audio keep their own page controls and the
+// top toolbar).
+func (pt *PreviewTab) isMediaImage() bool {
+	if pt == nil || pt.Plan.PluginID != "sonar.media" {
+		return false
+	}
+	ent := pt.Plan.Entry
+	if ent.Path == "" || ent.IsDir || ent.IsCloudOnly() {
+		return false
+	}
+	mime := strings.ToLower(ent.MimeType)
+	if strings.HasPrefix(mime, "video/") || strings.HasPrefix(mime, "audio/") {
+		return false
+	}
+	if strings.HasPrefix(mime, "image/") {
+		return true
+	}
+	switch strings.ToLower(ent.Ext) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico":
+		return true
+	}
+	return false
 }
 
 func (pt *PreviewTab) needsWebView() bool {
@@ -481,6 +512,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	pt.EditMode = false
 	pt.ShowInspector = false
 	pt.ImageZoomWebView = false
+	pt.FABMetaInfo = false
 	pt.DirSummary = ""
 	previousDirAccess := pt.DirAccess
 	pt.NativeTextBody = ""
