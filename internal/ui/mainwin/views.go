@@ -117,13 +117,12 @@ func (a *App) viewSidebar(c *ui.Context) {
 			})
 		})
 
-		// Bottom-pinned Settings button (matches menu-item width, centered icon + label + optional tech-blue update capsule)
-		ui.Box(c).FillWidth().Padding(8, 8, 10, 8).
-			BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
+		// Bottom-pinned Settings button (left-aligned like other sidebar rows, plus optional tech-blue update capsule)
+		ui.Box(c).FillWidth().Padding(8, 8, 10, 8).Children(func() {
 			upd := a.updateState()
 			hasUpdate := upd.HasUpdate()
 			btn := ui.Row(c.Key("sidebar:settings-btn")).FillWidth().Height(32).PaddingX(8).Gap(7).
-				AlignItems(ui.Center).Justify(ui.Center).Radius(6).
+				AlignItems(ui.Center).Justify(ui.Start).Radius(6).
 				Cursor(ui.CursorPointer)
 			a.glassTooltip(c, btn, a.t("sidebar.settings_tip"))
 			targetBtnBg := transparentOf(p.BgHover)
