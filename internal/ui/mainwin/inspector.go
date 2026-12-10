@@ -108,8 +108,7 @@ func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
 			if hero.Clicked() && a.win != nil {
 				a.markWindowInteracted()
 				pt.FABMetaInfo = false
-				pt.ImageZoomWebView = true
-				a.ensureTabWebView(pt)
+				pt.ShowInspector = false
 			}
 
 			// 2. Title & Format/Resolution Subtitle

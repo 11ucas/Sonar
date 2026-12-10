@@ -513,12 +513,6 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	pt.ShowInspector = false
 	pt.ImageZoomWebView = false
 	pt.FABMetaInfo = false
-	if pt.isMediaImage() {
-		// Media images start in the interactive WebView; the host FAB
-		// and top icon group float over it. Meta-info switches back
-		// to the native inspector via FABMetaInfo.
-		pt.ImageZoomWebView = true
-	}
 	pt.DirSummary = ""
 	previousDirAccess := pt.DirAccess
 	pt.NativeTextBody = ""

@@ -584,6 +584,9 @@ func TestPreviewMediaImageFloatingActions(t *testing.T) {
 	}
 	tt := ui.NewTester(app.View, 1320, 820)
 	tt.Frame()
+	if pt.ImageZoomWebView {
+		t.Fatal("media image must start on the native preview, not the WebView")
+	}
 	if _, ok := tt.Find(app.t("preview.fab_zoom_out")); !ok {
 		t.Fatal("expected Zoom out button in the top group")
 	}
@@ -640,6 +643,12 @@ func TestPreviewMediaImageFloatingActions(t *testing.T) {
 	tt.Frame()
 	if pt.FABMetaInfo {
 		t.Fatal("expected Preview to clear FABMetaInfo")
+	}
+	if pt.ImageZoomWebView {
+		t.Fatal("switching back to Preview must stay on the native preview")
+	}
+	if got := previewFABSurfaceFill(app.palette); got.R != 36 || got.G != 38 || got.B != 43 {
+		t.Fatalf("dark floating pill fill = %+v, want fixed RGBA(36,38,43)", got)
 	}
 	// More contains default-app only (no terminal) for media images.
 	if err := tt.Click(app.t("preview.fab_more")); err != nil {
