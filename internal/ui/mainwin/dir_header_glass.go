@@ -50,7 +50,7 @@ func (a *App) dirHeaderGlassBackground(c *ui.Context, key string, height float32
 	tint := ui.Box(c.Key(key + ":tint")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough()
 	tint.LinearGradient(ui.LinearGradient{
 		From:  base.Alpha(dirPaneTintTop),
-		To:    base.Alpha(dirPaneTintBottom),
+		To:    base.Alpha(0),
 		Angle: 180,
 	})
 }
