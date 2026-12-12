@@ -1337,11 +1337,7 @@ func (a *App) segBtn(c *ui.Context, group, itemKey, label string, active bool) u
 	}
 	return b.Children(func() {
 		if active {
-			ui.Box(c.Key("indicator")).
-				Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Radius(5).Background(p.BgActive).
-				ZIndex(-1).PassThrough().
-				Transition(segIndicatorTransition(group))
+			a.glassLensIndicator(c, group, 5)
 		}
 		ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(fg)
 	})

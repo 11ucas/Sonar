@@ -354,7 +354,8 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 
 				// Identical Tab styling whether unsplit or split.
 				hovered := el.Hovered()
-				el = a.styleTopbarSurface(el, topbarTabSurfaceFor(p, c.Preferences(), active, hovered))
+				tabMat, useTabGlass := topbarTabGlassMaterialFor(p, active, hovered)
+				el = a.styleTopbarGlassSurface(c, el, topbarTabSurfaceFor(p, c.Preferences(), active, hovered), tabMat, useTabGlass)
 				if active && !expanded {
 					if b := el.Bounds(); b.W > 0 && b.H > 0 {
 						pane.featureTabBounds = b

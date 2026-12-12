@@ -226,15 +226,11 @@ func (a *App) viewActionDialog(c *ui.Context) {
 		}
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-			cancelBtn := ui.Box(c).Padding(6, 12).Radius(6).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).Children(func() {
-				ui.Text(c, a.t("dialog.cancel")).FontSize(12.5).TextColor(p.TextSecondary)
-			})
+			cancelBtn := a.glassActionButton(c, "dialog:cancel", a.t("dialog.cancel"), glassControlNeutral)
 			if cancelBtn.Clicked() {
 				a.dialogOpen = false
 			}
-			okBtn := ui.Box(c).Padding(6, 14).Radius(6).Background(p.TextPrimary).Cursor(ui.CursorPointer).Children(func() {
-				ui.Text(c, confirmLabel).FontSize(12.5).FontWeight(500).TextColor(p.BgCanvas)
-			})
+			okBtn := a.glassActionButton(c, "dialog:confirm", confirmLabel, glassControlAccent)
 			if okBtn.Clicked() {
 				a.submitDialog()
 			}

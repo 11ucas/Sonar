@@ -36,15 +36,67 @@ func previewFABSurfaceFill(p theme.Palette) ui.Color {
 	return ui.RGBA(246, 247, 250, 0.88)
 }
 
-// stylePreviewFABGroup paints a floating preview pill with the stable
-// surface above and the shared glass border and shadow.
-func (a *App) stylePreviewFABGroup(c *ui.Context, grp ui.Element) {
+// previewFABUsesNativeGlass reports whether pt's floating pill floats over
+// MyGo-painted native content (image preview or inspector) rather than a live
+// OS WebView child surface. Over native content, MyGo's GPU Liquid Glass shader
+// directly refracts and blurs the content underneath; over a WebView, the pill
+// keeps the stable translucent fill plus a specular glass rim.
+func (a *App) previewFABUsesNativeGlass(pt *PreviewTab) bool {
+	if pt == nil {
+		return false
+	}
+	if pt.ShowInspector || pt.FABMetaInfo {
+		return true
+	}
+	if pt.isMediaImage() && !pt.ImageZoomWebView {
+		return true
+	}
+	return !pt.needsWebView() || a.win == nil
+}
+
+// previewFABGlassMaterial returns the interactive Liquid Glass material used
+// when a floating preview pill sits over native-painted content.
+func previewFABGlassMaterial(p theme.Palette) glass.Glass {
+	tint := ui.RGBA(246, 247, 250, 0.52)
+	if p.Dark {
+		tint = ui.RGBA(36, 38, 43, 0.54)
+	}
+	return glass.Glass{
+		Style:       glass.Regular,
+		Tint:        tint,
+		Interactive: true,
+	}
+}
+
+// stylePreviewFABGroup paints a floating preview pill. Over native content it
+// uses real interactive Liquid Glass refraction; over WebViews it keeps the
+// stable translucent surface with a subtle glass specular rim.
+func (a *App) stylePreviewFABGroup(c *ui.Context, grp ui.Element, nativeGlass bool) {
 	p := a.palette
+	prefs := c.Preferences()
+	border := popupGlassBorder(p)
+	if prefs.HighContrast {
+		border = p.BorderStrong
+	}
+	shadow := topbarControlStyleFor(p, prefs, topbarControlDefault).surface.shadow
+	if prefs.ReduceTransparency {
+		grp.Background(p.BgElevated).
+			Border(1, border).
+			Shadow(0, 6, 18, 0, shadow)
+		return
+	}
+	if nativeGlass {
+		grp.Material(previewFABGlassMaterial(p)).
+			Border(1, border).
+			Shadow(0, 6, 18, 0, shadow)
+		return
+	}
 	grp.Background(previewFABSurfaceFill(p)).
-		Border(1, popupGlassBorder(p)).
-		NoShadow()
-	shadow := topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface.shadow
-	grp.Shadow(0, 6, 18, 0, shadow)
+		Border(1, border).
+		Shadow(0, 6, 18, 0, shadow).
+		DrawOver(func(painter *ui.Painter, r ui.Rect) {
+			paintGlassSpecularRim(painter, r, r.H/2, p.Dark, 0.85)
+		})
 }
 
 func (a *App) viewPreviewArea(c *ui.Context, dirTab *Tab) {
@@ -506,7 +558,7 @@ func (a *App) viewPreviewFloatingActions(c *ui.Context, dirTab *Tab, pane *Previ
 		col.Children(func() {
 			grp := ui.Row(c.Key(fmt.Sprintf("preview-fab:%d", pt.ID))).
 				Height(previewFABHeight).Shrink(0).Padding(3).Radius(99).Gap(2).AlignItems(ui.Center)
-			a.stylePreviewFABGroup(c, grp)
+			a.stylePreviewFABGroup(c, grp, a.previewFABUsesNativeGlass(pt))
 			grp.Children(func() {
 				if pt.isArchive() {
 					a.viewPreviewFABExtractButton(c, dirTab, pane, pt)
@@ -530,21 +582,27 @@ func (a *App) viewPreviewFloatingActions(c *ui.Context, dirTab *Tab, pane *Previ
 
 func (a *App) viewPreviewFABButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab, id string, label string, icon *ui.SVG, active bool) ui.Element {
 	p := a.palette
+	prefs := c.Preferences()
 	b := ui.Row(c.Key(fmt.Sprintf("preview-fab-btn:%d:%s", pt.ID, id))).
 		Height(28).Shrink(0).PaddingX(11).Radius(99).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
 		Label(label).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	targetBg := ui.Transparent
+	targetFg := p.TextSecondary
 	if active {
-		b.Background(p.BgActive)
+		targetFg = p.TextPrimary
 	} else if b.Hovered() {
-		b.Background(p.BgHover)
+		targetBg = topbarHoverFill(p, prefs)
+		targetFg = p.TextPrimary
 	}
-	fg := p.TextSecondary
-	if active {
-		fg = p.TextPrimary
-	} else if b.Hovered() {
-		fg = p.TextPrimary
+	bg := b.AnimateColor("fab-bg", targetBg, hoverColorAnim)
+	fg := b.AnimateColor("fab-fg", targetFg, hoverColorAnim)
+	if bg.A > 0 {
+		b.Background(bg)
 	}
 	b.Children(func() {
+		if active {
+			a.glassLensIndicator(c, fmt.Sprintf("preview-fab-lens:%d", pt.ID), 99)
+		}
 		ui.Icon(c, icon).Size(13, 13).TextColor(fg)
 		ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine()
 	})
@@ -587,16 +645,21 @@ func (a *App) viewPreviewFABDivider(c *ui.Context) {
 
 func (a *App) viewPreviewFABMoreButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
 	p := a.palette
+	prefs := c.Preferences()
 	label := a.t("preview.fab_more")
 	b := ui.Row(c.Key(fmt.Sprintf("preview-fab-btn:%d:more", pt.ID))).
 		Height(28).Shrink(0).PaddingX(11).Radius(99).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
 		Label(label).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	targetBg := ui.Transparent
+	targetFg := p.TextSecondary
 	if b.Hovered() {
-		b.Background(p.BgHover)
+		targetBg = topbarHoverFill(p, prefs)
+		targetFg = p.TextPrimary
 	}
-	fg := p.TextSecondary
-	if b.Hovered() {
-		fg = p.TextPrimary
+	bg := b.AnimateColor("fab-more-bg", targetBg, hoverColorAnim)
+	fg := b.AnimateColor("fab-more-fg", targetFg, hoverColorAnim)
+	if bg.A > 0 {
+		b.Background(bg)
 	}
 	b.Children(func() {
 		ui.Icon(c, theme.IconMore).Size(13, 13).TextColor(fg)
@@ -641,16 +704,21 @@ func (a *App) toggleFABMetaInfo(pt *PreviewTab) {
 // archives: a menu that asks the archive plugin page to extract.
 func (a *App) viewPreviewFABExtractButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
 	p := a.palette
+	prefs := c.Preferences()
 	label := a.t("preview.fab_extract_to")
 	b := ui.Row(c.Key(fmt.Sprintf("preview-fab-btn:%d:extract", pt.ID))).
 		Height(28).Shrink(0).PaddingX(11).Radius(99).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
 		Label(label).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	targetBg := ui.Transparent
+	targetFg := p.TextSecondary
 	if b.Hovered() {
-		b.Background(p.BgHover)
+		targetBg = topbarHoverFill(p, prefs)
+		targetFg = p.TextPrimary
 	}
-	fg := p.TextSecondary
-	if b.Hovered() {
-		fg = p.TextPrimary
+	bg := b.AnimateColor("fab-extract-bg", targetBg, hoverColorAnim)
+	fg := b.AnimateColor("fab-extract-fg", targetFg, hoverColorAnim)
+	if bg.A > 0 {
+		b.Background(bg)
 	}
 	b.Children(func() {
 		ui.Icon(c, theme.IconExtract).Size(13, 13).TextColor(fg)
@@ -688,7 +756,7 @@ func (a *App) viewPreviewImageTopControls(c *ui.Context, dirTab *Tab, pane *Prev
 		col.Children(func() {
 			grp := ui.Row(c.Key(fmt.Sprintf("preview-fab-top:%d", pt.ID))).
 				Height(previewFABHeight).Shrink(0).Padding(3).Radius(99).Gap(5).AlignItems(ui.Center)
-			a.stylePreviewFABGroup(c, grp)
+			a.stylePreviewFABGroup(c, grp, a.previewFABUsesNativeGlass(pt))
 			grp.Children(func() {
 				a.viewPreviewTopIconButton(c, dirTab, pane, pt, "zoom-out", theme.IconZoomOut, a.t("preview.fab_zoom_out"), nil)
 				a.viewPreviewTopIconButton(c, dirTab, pane, pt, "zoom-in", theme.IconZoomIn, a.t("preview.fab_zoom_in"), nil)
@@ -701,16 +769,21 @@ func (a *App) viewPreviewImageTopControls(c *ui.Context, dirTab *Tab, pane *Prev
 
 func (a *App) viewPreviewTopIconButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab, id string, icon *ui.SVG, tip string, _ any) {
 	p := a.palette
+	prefs := c.Preferences()
 	b := ui.Box(c.Key(fmt.Sprintf("preview-fab-top-btn:%d:%s", pt.ID, id))).
 		Size(28, 28).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
 		Label(tip).Role(ui.RoleButton).Cursor(ui.CursorPointer)
 	a.glassTooltip(c, b, tip)
+	targetBg := ui.Transparent
+	targetFg := p.TextSecondary
 	if b.Hovered() {
-		b.Background(p.BgHover)
+		targetBg = topbarHoverFill(p, prefs)
+		targetFg = p.TextPrimary
 	}
-	fg := p.TextSecondary
-	if b.Hovered() {
-		fg = p.TextPrimary
+	bg := b.AnimateColor("fab-top-bg", targetBg, hoverColorAnim)
+	fg := b.AnimateColor("fab-top-fg", targetFg, hoverColorAnim)
+	if bg.A > 0 {
+		b.Background(bg)
 	}
 	b.Children(func() {
 		ui.Icon(c, icon).Size(15, 15).TextColor(fg)
@@ -724,17 +797,22 @@ func (a *App) viewPreviewTopIconButton(c *ui.Context, dirTab *Tab, pane *Preview
 
 func (a *App) viewPreviewTopViewButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
 	p := a.palette
+	prefs := c.Preferences()
 	tip := a.t("preview.fab_view_mode")
 	b := ui.Box(c.Key(fmt.Sprintf("preview-fab-top-btn:%d:fit", pt.ID))).
 		Size(28, 28).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
 		Label(tip).Role(ui.RoleButton).Cursor(ui.CursorPointer)
 	a.glassTooltip(c, b, tip)
+	targetBg := ui.Transparent
+	targetFg := p.TextSecondary
 	if b.Hovered() {
-		b.Background(p.BgHover)
+		targetBg = topbarHoverFill(p, prefs)
+		targetFg = p.TextPrimary
 	}
-	fg := p.TextSecondary
-	if b.Hovered() {
-		fg = p.TextPrimary
+	bg := b.AnimateColor("fab-top-view-bg", targetBg, hoverColorAnim)
+	fg := b.AnimateColor("fab-top-view-fg", targetFg, hoverColorAnim)
+	if bg.A > 0 {
+		b.Background(bg)
 	}
 	b.Children(func() {
 		ui.Icon(c, theme.IconFit).Size(15, 15).TextColor(fg)
