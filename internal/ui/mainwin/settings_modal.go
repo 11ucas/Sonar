@@ -235,21 +235,14 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 					AlignItems(ui.Center).Justify(ui.Center).
 					Cursor(ui.CursorPointer)
 				a.glassTooltip(c, closeBtn, a.t("settings.close"))
-				targetCloseBg := transparentOf(p.BgHover)
-				targetCloseBorder := p.BorderDefault
-				targetCloseFg := p.TextSecondary
+				closeState := topbarControlDefault
 				if closeBtn.Hovered() {
-					targetCloseBg = p.BgHover
-					targetCloseBorder = p.BorderStrong
-					targetCloseFg = p.TextPrimary
+					closeState = topbarControlHover
 				}
-				closeBg := closeBtn.AnimateColor("bg", targetCloseBg, hoverColorAnim)
-				closeBorder := closeBtn.AnimateColor("border", targetCloseBorder, hoverColorAnim)
-				closeFg := closeBtn.AnimateColor("fg", targetCloseFg, hoverColorAnim)
-				if closeBg.A > 0 {
-					closeBtn.Background(closeBg)
-				}
-				closeBtn.Border(1, closeBorder).Children(func() {
+				closeStyle := topbarControlStyleFor(p, c.Preferences(), closeState)
+				closeBtn = a.styleTopbarGlassSurface(c, closeBtn, closeStyle.surface, topbarControlGlassMaterialFor(p, closeState, true), true)
+				closeFg := closeBtn.AnimateColor("fg", closeStyle.foreground, hoverColorAnim)
+				closeBtn.Children(func() {
 					ui.Icon(c, theme.IconClose).Size(14, 14).TextColor(closeFg)
 				})
 				if closeBtn.Clicked() {

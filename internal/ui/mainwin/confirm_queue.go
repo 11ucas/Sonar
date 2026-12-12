@@ -190,11 +190,11 @@ func (a *App) viewConfirmModal(c *ui.Context) {
 func (a *App) viewConfirmPanel(c *ui.Context, req *confirmRequest) {
 	p := a.palette
 	accent := p.TechBlue
-	accentHover := p.TechBlueHover
+	actionKind := glassControlAccent
 	icon := theme.IconInfo
 	if req.destructive {
 		accent = p.AccentDanger
-		accentHover = p.AccentDanger.Alpha(0.86)
+		actionKind = glassControlDanger
 		icon = theme.IconTrash
 	}
 
@@ -220,23 +220,12 @@ func (a *App) viewConfirmPanel(c *ui.Context, req *confirmRequest) {
 		}
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-			cancelBtn := ui.ButtonBase(c.Key("confirm:cancel")).Padding(6, 13).Radius(6).
-				Background(p.BgActive).Border(1, p.BorderDefault).
-				Cursor(ui.CursorPointer).Label(req.cancel).Children(func() {
-				ui.Text(c, req.cancel).FontSize(12.5).TextColor(p.TextPrimary).SingleLine()
-			})
+			cancelBtn := a.glassActionButton(c, "confirm:cancel", req.cancel, glassControlNeutral)
 			if !req.focused {
 				cancelBtn.AutoFocus()
 			}
 
-			actionBtn := ui.ButtonBase(c.Key("confirm:action")).Padding(6, 14).Radius(6).
-				Background(accent).Cursor(ui.CursorPointer).Label(req.action).Children(func() {
-				ui.Text(c, req.action).FontSize(12.5).FontWeight(600).
-					TextColor(ui.Hex("#FFFFFF")).SingleLine()
-			})
-			if actionBtn.Hovered() {
-				actionBtn.Background(accentHover)
-			}
+			actionBtn := a.glassActionButton(c, "confirm:action", req.action, actionKind)
 
 			switch {
 			case actionBtn.Clicked():

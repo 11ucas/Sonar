@@ -818,8 +818,9 @@ func TestTopBarNonTabAreaWindowDrag(t *testing.T) {
 	if !isWindowDragRegion(spacerX, 21) {
 		t.Fatalf("expected top split pane top bar spacer to remain a pure DragWindow region")
 	}
-	// Bottom pane starts around half height (~400px); its top bar spacer sits near y=420.
-	bottomBarY := float32(420)
+	// Bottom pane starts at half the 820px workspace (~410px); its top bar spacer
+	// sits below the 2px focus bar and 14px top inset (around y=426..456).
+	bottomBarY := float32(440)
 	if isWindowDragRegion(spacerX, bottomBarY) {
 		t.Fatalf("expected non-top-edge bottom split pane tab bar spacer not to drag window")
 	}

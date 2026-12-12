@@ -103,8 +103,19 @@ var (
 	}
 
 	switchKnobAnim = ui.Animation{
-		Duration: switchDuration,
-		Ease:     ui.EaseOut,
+		Spring: ui.SpringOptions{
+			Duration:  140 * time.Millisecond,
+			Bounce:    0.16,
+			Precision: 0.008,
+		},
+	}
+
+	glassLensSpringAnim = ui.Animation{
+		Spring: ui.SpringOptions{
+			Duration:  145 * time.Millisecond,
+			Bounce:    0.14,
+			Precision: 0.008,
+		},
 	}
 
 	switchPressAnim = ui.Animation{
@@ -143,20 +154,18 @@ type settingsNavMatch struct{}
 
 func segIndicatorTransition(group string) ui.ElementTransition {
 	return ui.ElementTransition{
-		Duration: segIndicatorDuration,
-		Ease:     ui.EaseOut,
-		Position: true,
-		Size:     true,
-		Match:    segIndicatorMatch{group: group},
+		Animation: &glassLensSpringAnim,
+		Position:  true,
+		Size:      true,
+		Match:     segIndicatorMatch{group: group},
 	}
 }
 
 var settingsNavIndicatorTransition = ui.ElementTransition{
-	Duration: segIndicatorDuration,
-	Ease:     ui.EaseOut,
-	Position: true,
-	Size:     true,
-	Match:    settingsNavMatch{},
+	Animation: &glassLensSpringAnim,
+	Position:  true,
+	Size:      true,
+	Match:     settingsNavMatch{},
 }
 
 func boolToFloat32(b bool) float32 {
@@ -260,22 +269,7 @@ func (a *App) viewSwitch(c *ui.Context, key string, label string, on bool) (bool
 	sw.Background(trackCol)
 
 	sw.Draw(func(painter *ui.Painter, r ui.Rect) {
-		const inset = float32(2)
-		d := r.H - 2*inset
-		if d <= 0 {
-			return
-		}
-		stretch := press * 3.0
-		kw := d + stretch
-		travel := r.W - 2*inset - kw
-		knob := ui.Rect{
-			X: r.X + inset + pos*travel,
-			Y: r.Y + inset,
-			W: kw,
-			H: d,
-		}
-		painter.Shadow(knob, d/2, 0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.28))
-		painter.Fill(knob, ui.RGB(255, 255, 255), d/2)
+		paintLiquidGlassSwitchKnob(painter, r, pos, press, p.Dark)
 	})
 
 	return val, sw.Changed()

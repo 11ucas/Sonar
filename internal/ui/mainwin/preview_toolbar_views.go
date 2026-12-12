@@ -360,22 +360,28 @@ func (a *App) viewPreviewModeControl(c *ui.Context, dirTab *Tab, pane *PreviewPa
 
 func (a *App) previewToolbarSegIcon(c *ui.Context, group, itemKey string, icon *ui.SVG, tip string, active bool) ui.Element {
 	p := a.palette
+	prefs := c.Preferences()
 	b := ui.Box(c.Key("preview-toolbar-seg:"+group+":"+itemKey)).Size(24, 24).Radius(4).
 		AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
 		Label(tip).Role(ui.RoleButton)
 	a.glassTooltip(c, b, tip)
+	targetBg := ui.Transparent
+	targetCol := p.TextMuted
 	if active {
-		b.Background(p.BgActive)
+		targetCol = p.TextPrimary
 	} else if b.Hovered() {
-		b.Background(p.BgHover)
+		targetBg = topbarHoverFill(p, prefs)
+		targetCol = p.TextPrimary
 	}
-	col := p.TextMuted
-	if active {
-		col = p.TextPrimary
-	} else if b.Hovered() {
-		col = p.TextPrimary
+	bg := b.AnimateColor("preview-seg-bg", targetBg, hoverColorAnim)
+	col := b.AnimateColor("preview-seg-fg", targetCol, hoverColorAnim)
+	if bg.A > 0 {
+		b.Background(bg)
 	}
 	return b.Children(func() {
+		if active {
+			a.glassLensIndicator(c, group, 4)
+		}
 		ui.Icon(c, icon).Size(13, 13).TextColor(col)
 	})
 }

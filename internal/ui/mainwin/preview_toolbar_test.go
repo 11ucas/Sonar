@@ -416,10 +416,10 @@ func TestPreviewReadonlyDataFloatingActions(t *testing.T) {
 	}
 	_, _ = metaBtn, moreBtn
 	// Headless frame: group bottom sits 20px above the card content
-	// bottom; the card itself ends 10px (inset) + 26px (status bar)
-	// above the 820px window bottom.
+	// bottom; the card itself ends 10px (inset) + 1px (border) above
+	// the 820px window bottom, plus 3px internal pill padding (~34px total).
 	grpBottom := previewBtn.Y + previewBtn.H
-	if gap := float32(820) - grpBottom; gap < 54 || gap > 62 {
+	if gap := float32(820) - grpBottom; gap < 28 || gap > 38 {
 		t.Fatalf("expected floating group 20px above the card bottom, gap=%v bounds=%+v", gap, previewBtn)
 	}
 

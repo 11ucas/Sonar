@@ -50,12 +50,17 @@ func (a *App) dirHeaderGlassBackground(c *ui.Context, key string, height float32
 		blur.Background(p.BgCanvas)
 		return
 	}
-	blur.Material(glass.Blur{Radius: dirPaneGlassBlurRadius})
+	blur.Material(glass.Blur{
+		Radius: dirPaneGlassBlurRadius,
+		Mask:   &ui.LinearGradient{From: ui.RGB(0, 0, 0), To: ui.Transparent, Angle: 180},
+	})
+	ui.Box(c.Key(key + ":edge")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough().
+		Material(glass.ScrollEdge{Background: p.BgCanvas})
 
 	base := dirHeaderTintBase(p)
 	tint := ui.Box(c.Key(key + ":tint")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough()
 	tint.LinearGradient(ui.LinearGradient{
-		From:  base.Alpha(dirPaneTintTop),
+		From:  base.Alpha(dirPaneTintTop * 0.65),
 		To:    base.Alpha(0),
 		Angle: 180,
 	})
@@ -95,7 +100,11 @@ func (a *App) viewFeatureNavGroup(c *ui.Context, t *Tab) ui.Element {
 	group := ui.Row(c.Key(fmt.Sprintf("feature-nav-group:%d", t.ID))).
 		Shrink(0).Height(topbarControlSize).Padding(dirPaneFeatureGroupPad).Radius(99).
 		AlignItems(ui.Center).Gap(0)
-	group = a.styleTopbarSurface(group, topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface)
+	group = a.styleTopbarGlassSurface(c, group,
+		topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface,
+		topbarControlGlassMaterialFor(p, topbarControlDefault, true),
+		true,
+	)
 	group.Children(func() {
 		if a.featureNavButton(c, fmt.Sprintf("feature-back:%d", t.ID), theme.IconBack, a.t("pane.back"), len(t.BackStack) > 0).Clicked() {
 			a.focusPaneForTab(t)
@@ -160,7 +169,11 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 		segShell := ui.Row(c.Key(fmt.Sprintf("view-mode-group:%d", pane.ID))).
 			Shrink(0).Height(topbarControlSize).Padding(3).Radius(99).
 			AlignItems(ui.Center).Gap(2)
-		segShell = a.styleTopbarSurface(segShell, topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface)
+		segShell = a.styleTopbarGlassSurface(c, segShell,
+			topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface,
+			topbarControlGlassMaterialFor(p, topbarControlDefault, true),
+			true,
+		)
 		segShell.Children(func() {
 			if a.topbarSegIconBtn(c, segGrp, "list", theme.IconList, a.t("toolbar.list_view"), curMode == ViewList).Clicked() {
 				a.markWindowInteracted()
@@ -179,7 +192,11 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 		actions := ui.Row(c.Key(fmt.Sprintf("feature-actions:%d", pane.ID))).
 			Shrink(0).Height(topbarControlSize).Padding(dirPaneFeatureGroupPad).Radius(99).
 			AlignItems(ui.Center).Gap(0)
-		actions = a.styleTopbarSurface(actions, topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface)
+		actions = a.styleTopbarGlassSurface(c, actions,
+			topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface,
+			topbarControlGlassMaterialFor(p, topbarControlDefault, true),
+			true,
+		)
 		actions.Children(func() {
 			more := a.featureGroupIconButton(c, fmt.Sprintf("feature-more:%d", pane.ID), theme.IconMore, a.t("pane.more_actions"), false)
 			more.PopoverMenuButton(func(m *ui.Menu) {

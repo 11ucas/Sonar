@@ -2,6 +2,7 @@ package mainwin
 
 import (
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -181,12 +182,55 @@ func topbarHoverFill(p theme.Palette, prefs ui.Preferences) ui.Color {
 	return ui.RGBA(15, 23, 42, 0.05)
 }
 
+func topbarControlGlassMaterialFor(p theme.Palette, state topbarControlState, interactive bool) glass.Glass {
+	switch state {
+	case topbarControlHover:
+		return liquidGlassMaterialFor(p, glassControlHover, interactive)
+	case topbarControlAccent:
+		tint := p.AccentInfo.Alpha(0.24)
+		if p.Dark {
+			tint = p.AccentInfo.Alpha(0.38)
+		}
+		return glass.Glass{
+			Style:       glass.Regular,
+			Tint:        tint,
+			Interactive: interactive,
+		}
+	case topbarControlNeutralActive:
+		return liquidGlassMaterialFor(p, glassControlElevated, interactive)
+	default:
+		return liquidGlassMaterialFor(p, glassControlNeutral, interactive)
+	}
+}
+
+func topbarTabGlassMaterialFor(p theme.Palette, active, hovered bool) (glass.Glass, bool) {
+	if active {
+		return liquidGlassMaterialFor(p, glassControlElevated, true), true
+	}
+	if hovered {
+		return liquidGlassMaterialFor(p, glassControlNeutral, true), true
+	}
+	return glass.Glass{}, false
+}
+
 func (a *App) styleTopbarSurface(el ui.Element, surface topbarSurface) ui.Element {
 	bg := el.AnimateColor("topbar-bg", surface.fill, hoverColorAnim)
 	border := el.AnimateColor("topbar-border", surface.border, hoverColorAnim)
 	shadow := el.AnimateColor("topbar-shadow", surface.shadow, hoverColorAnim)
 	return el.
 		Background(bg).
+		Border(1, border).
+		Shadow(0, topbarShadowOffsetY, topbarShadowBlur, 0, shadow)
+}
+
+func (a *App) styleTopbarGlassSurface(c *ui.Context, el ui.Element, surface topbarSurface, mat glass.Glass, useGlass bool) ui.Element {
+	if !useGlass || c.Preferences().ReduceTransparency {
+		return a.styleTopbarSurface(el, surface)
+	}
+	border := el.AnimateColor("topbar-border", surface.border, hoverColorAnim)
+	shadow := el.AnimateColor("topbar-shadow", surface.shadow, hoverColorAnim)
+	return el.
+		Material(mat).
 		Border(1, border).
 		Shadow(0, topbarShadowOffsetY, topbarShadowBlur, 0, shadow)
 }
@@ -216,7 +260,7 @@ func (a *App) topbarCircleButton(c *ui.Context, key string, icon *ui.SVG, tip st
 		}
 	}
 	style := topbarControlStyleFor(p, c.Preferences(), state)
-	b = a.styleTopbarSurface(b, style.surface)
+	b = a.styleTopbarGlassSurface(c, b, style.surface, topbarControlGlassMaterialFor(p, state, true), true)
 	fg := b.AnimateColor("topbar-fg", style.foreground, hoverColorAnim)
 	return b.Children(func() {
 		ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(fg)
@@ -251,13 +295,7 @@ func (a *App) topbarSegIconBtn(c *ui.Context, group, itemKey string, icon *ui.SV
 	b.Background(bg)
 	return b.Children(func() {
 		if active {
-			indicator := ui.Box(c.Key("indicator")).
-				Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Radius(99).
-				ZIndex(-1).
-				PassThrough()
-			indicator = a.styleTopbarSurface(indicator, topbarViewIndicatorSurfaceFor(p, prefs))
-			indicator.Transition(segIndicatorTransition(group))
+			a.glassLensIndicator(c, group, 99)
 		}
 		ui.Icon(c, icon).Size(14, 14).TextColor(fg)
 	})
