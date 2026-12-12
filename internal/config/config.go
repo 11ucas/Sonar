@@ -61,6 +61,31 @@ type FavoriteConfig struct {
 	Kind  string `toml:"kind,omitempty"`  // "home"|"desktop"|"downloads"|"documents"|"pictures"|"applications"|"projects"|"custom"
 }
 
+// WorkspaceMemberConfig is a live reference to a file or folder on some host,
+// plus the metadata cached when the member was added (used only while the host
+// is unreachable or the path cannot be verified).
+type WorkspaceMemberConfig struct {
+	HostID  string `toml:"host_id"`
+	Path    string `toml:"path"`
+	Alias   string `toml:"alias,omitempty"` // reserved; empty uses the real file name
+	Name    string `toml:"name,omitempty"`
+	IsDir   bool   `toml:"is_dir,omitempty"`
+	Ext     string `toml:"ext,omitempty"`
+	Size    int64  `toml:"size,omitempty"`
+	ModTime string `toml:"mod_time,omitempty"` // RFC3339, empty when unknown
+}
+
+// WorkspaceConfig is one user-defined workspace: a named, flat collection of
+// live references into any configured host, shown as a virtual directory.
+type WorkspaceConfig struct {
+	ID      string                  `toml:"id"`
+	Name    string                  `toml:"name"`
+	Icon    string                  `toml:"icon,omitempty"`  // preset key, see workspace icon registry
+	Color   string                  `toml:"color,omitempty"` // preset key, empty means none
+	Version int                     `toml:"version,omitempty"`
+	Members []WorkspaceMemberConfig `toml:"members,omitempty"`
+}
+
 // DefaultConnectRelayURL is the hosted relay used when no override is configured.
 const DefaultConnectRelayURL = "https://sonar-connect.sonar-connect-relay.workers.dev"
 
@@ -114,6 +139,7 @@ type Config struct {
 	TerminalCmd          string                      `toml:"terminal_cmd"`
 	Favorites            []FavoriteConfig            `toml:"favorites,omitempty"`
 	FavoritesInitialized bool                        `toml:"favorites_initialized,omitempty"`
+	Workspaces           []WorkspaceConfig           `toml:"workspaces,omitempty"`
 	MacOSFDAPrompted     bool                        `toml:"macos_fda_prompted,omitempty"`
 	ICloudEnabled        bool                        `toml:"icloud_enabled,omitempty"`
 	Connect              ConnectConfig               `toml:"connect"`
@@ -370,7 +396,49 @@ func Load() (*Config, error) {
 		}
 		cfg.Favorites = cleaned
 	}
+	cfg.Workspaces = CleanWorkspaceConfigs(cfg.Workspaces)
 	return cfg, nil
+}
+
+// CleanWorkspaceConfigs trims workspace definitions loaded from disk: empty
+// names/IDs and members without a host or path are dropped, member paths are
+// cleaned, and duplicate members inside one workspace collapse to the first.
+func CleanWorkspaceConfigs(in []WorkspaceConfig) []WorkspaceConfig {
+	if len(in) == 0 {
+		return in
+	}
+	out := make([]WorkspaceConfig, 0, len(in))
+	for _, ws := range in {
+		ws.ID = strings.TrimSpace(ws.ID)
+		ws.Name = strings.TrimSpace(ws.Name)
+		ws.Icon = strings.TrimSpace(ws.Icon)
+		ws.Color = strings.TrimSpace(ws.Color)
+		if ws.ID == "" || ws.Name == "" {
+			continue
+		}
+		seen := make(map[string]struct{}, len(ws.Members))
+		members := make([]WorkspaceMemberConfig, 0, len(ws.Members))
+		for _, m := range ws.Members {
+			m.HostID = strings.TrimSpace(m.HostID)
+			p := strings.TrimSpace(m.Path)
+			if m.HostID == "" || p == "" {
+				continue
+			}
+			m.Path = filepath.Clean(p)
+			m.Alias = strings.TrimSpace(m.Alias)
+			m.Name = strings.TrimSpace(m.Name)
+			m.Ext = strings.TrimSpace(m.Ext)
+			key := m.HostID + "\x00" + m.Path
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			members = append(members, m)
+		}
+		ws.Members = members
+		out = append(out, ws)
+	}
+	return out
 }
 
 func removeLegacyAISection(path string, data []byte) error {

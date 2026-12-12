@@ -241,6 +241,7 @@ func (a *App) navigateNativeTag(t *Tab, summary store.NativeTagSummary) {
 	t.CategoryID = nativeTagCategoryID(summary.Key)
 	t.CategoryLbl = "#" + summary.Name
 	t.CategoryTotal = summary.Count
+	a.clearWorkspaceMemberContext(t)
 	t.resetDirectorySearch()
 	t.PathEditing = false
 	t.PathErr = ""

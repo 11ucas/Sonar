@@ -199,7 +199,8 @@ func (a *App) viewDirectoryCrumb(c *ui.Context, t *Tab, seg crumb, isLast bool) 
 	})
 	if !isLast {
 		var pendingCrumbDrop func()
-		if a.attachDirDrop(btn, t.HostID, seg.path, func(fn func()) { pendingCrumbDrop = fn }) {
+		isWorkspaceCrumb := decodeWorkspaceCrumbPath(seg.path) != ""
+		if !isWorkspaceCrumb && a.attachDirDrop(btn, t.HostID, seg.path, func(fn func()) { pendingCrumbDrop = fn }) {
 			btn.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 		}
 		if pendingCrumbDrop != nil {
@@ -210,7 +211,11 @@ func (a *App) viewDirectoryCrumb(c *ui.Context, t *Tab, seg crumb, isLast bool) 
 		if isLast {
 			a.startPathEdit(t)
 		} else {
-			a.navigateTo(t, t.HostID, seg.path, "")
+			if wsID := decodeWorkspaceCrumbPath(seg.path); wsID != "" {
+				a.navigateWorkspace(t, wsID, true)
+			} else {
+				a.navigateTo(t, t.HostID, seg.path, "")
+			}
 		}
 	}
 }

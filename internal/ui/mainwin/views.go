@@ -109,6 +109,8 @@ func (a *App) viewSidebar(c *ui.Context) {
 					})
 				}
 
+				a.viewSidebarWorkspacesSection(c, t)
+
 				a.viewSidebarICloudSection(c, t)
 
 				// Finder-native tags (host-scoped, index-backed only). SSH-only Macs
@@ -603,6 +605,8 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 					ui.Box(c).Padding(16).Children(func() {
 						ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)
 					})
+				case t.workspaceView():
+					a.viewWorkspaceResults(c, t, dragState)
 				case t.browsingSkeletonVisible():
 					a.viewFolderSkeleton(c, t)
 				default:
@@ -1005,6 +1009,9 @@ type gridTileSpec struct {
 	syncLoad          bool
 	tooltip           bool
 	dropTargets       bool
+	// workspaceBadge, when non-nil, renders a workspace host/unavailable
+	// badge in the meta line (virtual-root grid tiles only).
+	workspaceBadge *workspaceResolvedMember
 }
 
 func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
@@ -1075,7 +1082,20 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 
 		meta := ui.Box(c.Key(spec.key + ":meta")).Height(gridMetaLineHeight).MaxWidthPercent(100).
 			AlignItems(ui.Center).Justify(ui.Center)
-		if spec.tab != nil && ent.IsDir && spec.tab.childDirAccess(ent.HostID, ent.Path) != nil {
+		if spec.workspaceBadge != nil {
+			rm := *spec.workspaceBadge
+			meta.Children(func() {
+				if rm.unavailable() {
+					col := p.AccentWarning
+					if rm.Missing || rm.HostRemoved {
+						col = p.AccentDanger
+					}
+					ui.Text(c, a.workspaceUnavailableBadge(rm)).FontSize(10.5).TextColor(col).SingleLine().TruncateMiddle()
+				} else {
+					ui.Text(c, "@"+a.hostDisplayLabel(ent.HostID)).FontSize(10.5).TextColor(p.TextMuted).SingleLine()
+				}
+			})
+		} else if spec.tab != nil && ent.IsDir && spec.tab.childDirAccess(ent.HostID, ent.Path) != nil {
 			meta.Children(func() { a.viewEntryDirPermissionTag(c, spec.tab, ent) })
 		} else if metaTxt := a.gridEntryMetaText(ent); metaTxt != "" {
 			metaCol := p.TechBlueText

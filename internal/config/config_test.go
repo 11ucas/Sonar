@@ -274,6 +274,47 @@ func TestFavoritesConfigPersistence(t *testing.T) {
 	}
 }
 
+func TestWorkspaceConfigCleaningAndRoundTrip(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load default failed: %v", err)
+	}
+	cfg.Workspaces = []WorkspaceConfig{
+		{ID: "  ", Name: "NoID"},
+		{ID: "ws-1", Name: "  Demo  ", Icon: " folder ", Members: []WorkspaceMemberConfig{
+			{HostID: " local ", Path: "/tmp//demo/../demo/a.txt", Name: " a.txt "},
+			{HostID: "local", Path: "/tmp/demo/a.txt"},
+			{HostID: "", Path: "/tmp/nohost"},
+			{HostID: "local", Path: "   "},
+		}},
+	}
+	if err := Save(cfg); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+
+	reloaded, err := Load()
+	if err != nil {
+		t.Fatalf("Load saved config failed: %v", err)
+	}
+	if len(reloaded.Workspaces) != 1 {
+		t.Fatalf("expected 1 cleaned workspace, got %+v", reloaded.Workspaces)
+	}
+	ws := reloaded.Workspaces[0]
+	if ws.Name != "Demo" || ws.Icon != "folder" {
+		t.Fatalf("unexpected cleaned workspace header: %+v", ws)
+	}
+	if len(ws.Members) != 1 {
+		t.Fatalf("expected 1 deduped member, got %+v", ws.Members)
+	}
+	m := ws.Members[0]
+	if m.HostID != "local" || m.Path != filepath.Clean("/tmp/demo/a.txt") || m.Name != "a.txt" {
+		t.Fatalf("unexpected cleaned member: %+v", m)
+	}
+}
+
 func TestLoadMergesDefaultIgnoreNames(t *testing.T) {
 	xdg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdg)

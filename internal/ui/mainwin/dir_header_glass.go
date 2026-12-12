@@ -302,7 +302,9 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 			},
 		})
 	default:
-		if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
+		if t.workspaceView() {
+			// Virtual root: no new-folder/terminal actions (Q21).
+		} else if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
 			actions = append(actions, a.s3DirectoryActionDefs(t, s3)...)
 		} else if t.CategoryID == "" && a.isAndroidShare(t.HostID) {
 			actions = append(actions, urlBarActionDef{
@@ -533,6 +535,13 @@ func (a *App) viewFeatureBreadcrumbs(c *ui.Context, t *Tab) {
 		AlignItems(ui.Center).ClipX().Children(func() {
 		if t.recentView() {
 			ui.Text(c, a.t("sidebar.recent")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+			return
+		}
+		if t.workspaceView() {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, workspaceIconForKey(t.WorkspaceIcon)).Size(14, 14).TextColor(a.workspaceColorForKey(t.WorkspaceColor))
+				ui.Text(c, t.WorkspaceName).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+			})
 			return
 		}
 		if t.CategoryID != "" {

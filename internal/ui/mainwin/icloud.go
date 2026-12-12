@@ -219,6 +219,34 @@ func (a *App) breadcrumbsForTab(t *Tab) []crumb {
 	if t == nil {
 		return nil
 	}
+	// Q11: inside a workspace member the breadcrumb is virtual:
+	// Workspace › Member › subdirs… (relative crumbs keep real paths).
+	if t.WorkspaceCtxID != "" && t.workspaceCtxValid() {
+		root := cleanPathForHost(t.HostID, t.WorkspaceCtxRoot)
+		label := t.WorkspaceCtxLabel
+		if label == "" {
+			label = wsBaseName(t.HostID, root)
+		}
+		wsName := t.WorkspaceCtxName
+		if wsName == "" {
+			if ws, ok := a.workspaceByID(t.WorkspaceCtxID); ok {
+				wsName = ws.Name
+			}
+		}
+		out := []crumb{
+			{label: wsName, path: workspaceHistoryPrefix + t.WorkspaceCtxID},
+			{label: label, path: root},
+		}
+		rel := relPathBelowRoot(t.HostID, root, t.Dir)
+		if rel != "" {
+			cur := root
+			for _, part := range splitPathParts(t.HostID, rel) {
+				cur = joinPathForHost(t.HostID, cur, part)
+				out = append(out, crumb{label: part, path: cur})
+			}
+		}
+		return out
+	}
 	if s3, ok := a.s3Provider(t.HostID); ok {
 		return s3Breadcrumbs(t.Dir, s3.Bucket()+"/"+s3.Prefix())
 	}
@@ -1028,6 +1056,24 @@ func (a *App) confirmICloudDelete() {
 		return
 	}
 	a.executeTrashEntries(t, ents)
+	// Workspace-originated real deletes (Q9): drop the references for the
+	// entries that were queued before this confirm modal (pending list).
+	if t.workspaceView() && len(a.workspacePendingRealDelete) > 0 {
+		done := make(map[string]bool, len(ents))
+		for _, e := range ents {
+			done[string(e.HostID)+"\x00"+e.Path] = true
+		}
+		var keys []string
+		for _, e := range a.workspacePendingRealDelete {
+			if done[string(e.HostID)+"\x00"+e.Path] {
+				keys = append(keys, memberKeyForEntry(e))
+			}
+		}
+		a.workspacePendingRealDelete = nil
+		if len(keys) > 0 {
+			a.removeMembersFromWorkspace(t.WorkspaceID, keys)
+		}
+	}
 }
 
 func (a *App) viewICloudDeleteModal(c *ui.Context) {

@@ -18,6 +18,12 @@ func (a *App) openRenameDialog(t *Tab, ent provider.Entry) {
 	if t != nil && t.recentView() {
 		return
 	}
+	if t != nil && t.workspaceView() {
+		if rm, ok := a.workspaceMemberForEntry(t, ent); ok && rm.unavailable() {
+			a.statusNote = a.workspaceUnavailableBadge(rm)
+			return
+		}
+	}
 	if isS3Host(ent.HostID) || (a.isAndroidShare(ent.HostID) && filepath.Dir(ent.Path) == "/") {
 		return
 	}
@@ -49,6 +55,10 @@ func (a *App) openNewFolderDialogInDir(t *Tab, targetDir string) {
 	if t == nil || t.CategoryID != "" {
 		return
 	}
+	if t.workspaceView() {
+		a.statusNote = a.t("workspace.root_new_hint")
+		return
+	}
 	if targetDir == "" {
 		targetDir = t.Dir
 	}
@@ -75,6 +85,10 @@ func (a *App) openNewFileDialog(t *Tab) {
 
 func (a *App) openNewFileDialogInDir(t *Tab, targetDir string) {
 	if t == nil || t.CategoryID != "" {
+		return
+	}
+	if t.workspaceView() {
+		a.statusNote = a.t("workspace.root_new_hint")
 		return
 	}
 	if targetDir == "" {
@@ -151,6 +165,7 @@ func (a *App) submitDialog() {
 			}
 			a.syncPreviewTabsOnRename(a.dialogEntry.HostID, a.dialogEntry.Path, newPath)
 			a.statusNote = a.tf("note.renamed", name)
+			a.rewriteWorkspaceMemberPaths(a.dialogEntry.HostID, a.dialogEntry.Path, newPath)
 		}
 	case DialogNewFolder:
 		dirPath := joinPathForHost(t.HostID, targetDir, name)
@@ -301,6 +316,10 @@ func (a *App) buildOpenWithSubmenu(m *ui.Menu, ent provider.Entry) {
 
 func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provider.Entry, selEnts []provider.Entry, actionDir string) {
 	t.clearPendingAutoPreview()
+	if t != nil && t.workspaceView() {
+		a.buildWorkspaceEntryMenu(c, m, t, ent, selEnts)
+		return
+	}
 	if p, ok := a.s3Provider(ent.HostID); ok {
 		a.buildS3EntryMenu(c, m, t, p, ent, selEnts)
 		return
@@ -409,7 +428,12 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 				}
 			}
 		}
+		a.buildAddToWorkspaceMenu(m, selEnts)
 		m.Separator()
+	}
+
+	if multi {
+		a.buildAddToWorkspaceMenu(m, selEnts)
 	}
 
 	if len(selEnts) > 0 {
@@ -480,7 +504,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			a.copyEntriesToClipboard(t, selEnts, true)
 		}
 	}
-	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboard == nil || len(a.clipboard.Paths) == 0 || t.CategoryID != "").Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboard == nil || len(a.clipboard.Paths) == 0 || t.CategoryID != "" || t.workspaceView()).Chosen() {
 		a.pasteClipboardInDir(t, actionDir)
 	}
 	if len(selEnts) > 0 {
@@ -517,7 +541,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 				a.openRenameDialog(t, ent)
 			}
 		}
-		if t.CategoryID == "" {
+		if t.CategoryID == "" && !t.workspaceView() {
 			if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Chosen() {
 				a.openNewFolderDialogInDir(t, actionDir)
 			}
@@ -544,13 +568,13 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 		a.androidDirectoryMenu(m, t, t.Dir)
 		return
 	}
-	if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Disabled(t.CategoryID != "").Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Disabled(t.CategoryID != "" || t.workspaceView()).Chosen() {
 		a.openNewFolderDialog(t)
 	}
-	if a.menuShortcut(m.Item(a.t("menu.new_file")), shortcut.ActionNewFile).Disabled(t.CategoryID != "").Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.new_file")), shortcut.ActionNewFile).Disabled(t.CategoryID != "" || t.workspaceView()).Chosen() {
 		a.openNewFileDialog(t)
 	}
-	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboard == nil || t.CategoryID != "").Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboard == nil || t.CategoryID != "" || t.workspaceView()).Chosen() {
 		a.pasteClipboardInDir(t, t.Dir)
 	}
 	if a.effectiveViewMode(t) == ViewTree && len(t.TreeExpanded) > 0 {
@@ -639,6 +663,10 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 						a.moveQuickSelection(-1)
 						return true
 					case k.Mods == 0 && k.Key == ui.KeyTab:
+						if _, ok := a.quickWorkspaceTarget(); ok {
+							a.toggleQuickWorkspaceScope()
+							return true
+						}
 						if _, ok := a.quickDirectoryTarget(); ok {
 							a.toggleQuickScope()
 							return true
@@ -705,7 +733,13 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			ui.Text(c, a.tf("quick.hits", len(a.quickHits))).FontSize(10.5).TextColor(p.TextMuted)
 		})
 
-		if a.quickScanDir != "" {
+		if a.quickWorkspaceID != "" {
+			name := a.quickWorkspaceID
+			if ws, ok := a.workspaceByID(a.quickWorkspaceID); ok {
+				name = ws.Name
+			}
+			ui.Text(c, a.tf("quick.workspace_scope", name)).FontSize(11).TextColor(p.TextMuted)
+		} else if a.quickScanDir != "" {
 			ui.Text(c, a.tf("quick.scan_scope", a.quickScanDir)).FontSize(11).TextColor(p.TextMuted)
 		} else if pq.Mode == search.ModeTag {
 			ui.Text(c, a.t("quick.known_scope")).FontSize(11).TextColor(p.TextMuted)
@@ -806,6 +840,26 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 
 func (a *App) quickScopeTab(c *ui.Context) {
 	p := a.palette
+	if wsID, ok := a.quickWorkspaceTarget(); ok {
+		_ = wsID
+		label := a.t("quick.tab_scope_subdir")
+		fg := p.TextMuted
+		if a.quickWorkspaceID != "" {
+			label = a.t("quick.tab_scope_global")
+			fg = p.AccentInfo
+		}
+		b := ui.Box(c).Padding(2, 6).Radius(5).Cursor(ui.CursorPointer).KeepFocus()
+		if b.Hovered() {
+			b.Background(p.BgHover)
+		}
+		b.Children(func() {
+			ui.Text(c, label).FontSize(11).TextColor(fg)
+		})
+		if b.Clicked() {
+			a.toggleQuickWorkspaceScope()
+		}
+		return
+	}
 	if _, ok := a.quickDirectoryTarget(); !ok {
 		return
 	}
