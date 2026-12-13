@@ -675,3 +675,60 @@ func TestSidebarAndPreviewRespectReduceMotion(t *testing.T) {
 		t.Fatalf("expected preview to expand immediately under ReduceMotion")
 	}
 }
+
+func TestPreviewSplitHoverShowsGradientHandleLine(t *testing.T) {
+	app, tt, _ := newMotionTestApp(t)
+	app.setPreviewOpen(true)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	idleImg := cloneImage(tt.Image())
+	divX := int(1200 - app.curTab().PreviewWidth)
+	topYF := float32(dirPaneTabsHeaderHeight + previewCardInset)
+	topY := int(topYF)
+	bottomY := idleImg.Bounds().Dy() - int(previewCardInset) - 1
+	midY := (topY + bottomY) / 2
+
+	// Hover over the preview split handle.
+	tt.Move(float32(divX), float32(midY))
+	tt.Advance(200 * time.Millisecond)
+	hoverImg := cloneImage(tt.Image())
+
+	absDiff := func(img *image.RGBA, y int) int64 {
+		r1, g1, b1, _ := idleImg.At(divX, y).RGBA()
+		r2, g2, b2, _ := img.At(divX, y).RGBA()
+		d := func(u, v uint32) int64 {
+			if u > v {
+				return int64(u - v)
+			}
+			return int64(v - u)
+		}
+		return d(r1, r2) + d(g1, g2) + d(b1, b2)
+	}
+
+	midDiff := absDiff(hoverImg, midY)
+	topTipDiff := absDiff(hoverImg, topY)
+	botTipDiff := absDiff(hoverImg, bottomY)
+	topFadeDiff := absDiff(hoverImg, topY+20)
+	botFadeDiff := absDiff(hoverImg, bottomY-20)
+
+	if midDiff == 0 {
+		t.Fatalf("expected hover over preview split handle at x=%d to draw indicator line at y=%d", divX, midY)
+	}
+	if topTipDiff >= midDiff/4 || botTipDiff >= midDiff/4 {
+		t.Fatalf("expected top/bottom tips to fade to 0 opacity: topTipDiff=%d botTipDiff=%d midDiff=%d", topTipDiff, botTipDiff, midDiff)
+	}
+	if topFadeDiff <= topTipDiff || topFadeDiff >= midDiff {
+		t.Fatalf("expected top gradient fade between tip and middle: topTipDiff=%d topFadeDiff=%d midDiff=%d", topTipDiff, topFadeDiff, midDiff)
+	}
+	if botFadeDiff <= botTipDiff || botFadeDiff >= midDiff {
+		t.Fatalf("expected bottom gradient fade between tip and middle: botTipDiff=%d botFadeDiff=%d midDiff=%d", botTipDiff, botFadeDiff, midDiff)
+	}
+
+	// Moving away hides the handle line again.
+	tt.Move(100, float32(midY))
+	tt.Advance(200 * time.Millisecond)
+	if afterDiff := absDiff(tt.Image(), midY); afterDiff != 0 {
+		t.Fatalf("expected preview split handle line to fade out when pointer leaves, got diff=%d", afterDiff)
+	}
+}
