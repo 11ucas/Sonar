@@ -398,6 +398,7 @@ func (a *App) executePreparedMove(hostID provider.HostID, cleanDst string, pairs
 		}
 		touchedDirs[dirPathForHost(hostID, pair.Src)] = true
 		a.syncPreviewTabsOnRename(hostID, pair.Src, pair.Dst)
+		a.rewriteWorkspaceMemberPaths(hostID, pair.Src, pair.Dst)
 	}
 
 	if cur := a.curTab(); cur != nil {

@@ -56,6 +56,9 @@ func tabCurrentHistoryEntry(t *Tab) string {
 	if t.recentView() {
 		return encodeRecentHistory(t.RecentTab)
 	}
+	if t.workspaceView() {
+		return encodeWorkspaceHistory(t.WorkspaceID)
+	}
 	if t.CategoryID == "" && t.Dir != "" {
 		return t.Dir
 	}
@@ -141,6 +144,13 @@ func (a *App) loadRecentInternal(t *Tab, subTab recent.TabKind) {
 	t.NativeTagName = ""
 	t.NativeTagColor = 0
 	t.NativeTagMixed = false
+	t.WorkspaceID = ""
+	t.WorkspaceName = ""
+	t.WorkspaceIcon = ""
+	t.WorkspaceColor = ""
+	t.WorkspaceMembers = nil
+	t.WorkspaceGen++
+	a.clearWorkspaceMemberContext(t)
 	t.RecentTab = subTab
 	t.RecentItems = nil
 	t.RecentSections = nil

@@ -36,18 +36,20 @@ const (
 	SidebarDragICloud
 	SidebarDragNativeTag
 	SidebarDragRecent
+	SidebarDragWorkspace
 )
 
 // SidebarDragPayload carries a sidebar entry dragged onto a directory pane.
 type SidebarDragPayload struct {
-	Kind     SidebarDragKind
-	HostID   provider.HostID
-	Path     string
-	Name     string
-	TagKey   string
-	TagName  string
-	TagColor uint8
-	TagMixed bool
+	Kind        SidebarDragKind
+	HostID      provider.HostID
+	Path        string
+	Name        string
+	TagKey      string
+	TagName     string
+	TagColor    uint8
+	TagMixed    bool
+	WorkspaceID string
 }
 
 // dirFolderHoverState tracks edge-hover timing when dragging a single folder
@@ -770,6 +772,7 @@ func (a *App) splitDirWithEntryAtZone(targetPaneID uint64, ent provider.Entry, z
 		return nil
 	}
 	nt := a.newWorkspaceTab(ent.HostID, cleanDir)
+	a.applyWorkspaceMemberContextForNewTab(nt, ent, cleanDir, selectFile)
 	a.loadDirInternal(nt, ent.HostID, cleanDir, selectFile)
 	return a.splitDirPaneWithTab(targetPaneID, zone, nt)
 }
@@ -989,6 +992,12 @@ func (a *App) handleDropSidebarToPane(payload SidebarDragPayload, dstPaneID uint
 			return
 		}
 		a.openRecentInNewTab(dstPaneID, recent.TabOpened)
+	case SidebarDragWorkspace:
+		if isSplitZone {
+			a.splitDirWithWorkspaceAtZone(dstPaneID, payload.WorkspaceID, zone)
+			return
+		}
+		a.openWorkspaceInNewTab(dstPaneID, payload.WorkspaceID)
 	}
 }
 
@@ -1022,6 +1031,7 @@ func (a *App) openEntryInNewTabInPane(paneID uint64, ent provider.Entry) {
 	pane.scrollReqTabID = nt.ID
 	a.activeDirPaneID = pane.ID
 	a.showPreview = nt.ShowPreview
+	a.applyWorkspaceMemberContextForNewTab(nt, ent, cleanDir, selectFile)
 	a.loadDirInternal(nt, ent.HostID, cleanDir, selectFile)
 	a.updateWindowTitle()
 }
