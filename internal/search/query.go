@@ -27,13 +27,22 @@ const (
 type Request struct {
 	HostID provider.HostID
 	// Directory selects an explicit, recursive live scan through the file provider.
-	Directory string
-	Query     string
-	Limit     int
+	Directory   string
+	Query       string
+	Limit       int
+	Categorized bool
+	MediaLimit  int
+	AppLimit    int
+	OtherLimit  int
+	Platform    string
+	Lang        string
 }
 
 type Result struct {
 	Hits   []Hit  `json:"hits"`
+	Media  []Hit  `json:"media,omitempty"`
+	Apps   []Hit  `json:"apps,omitempty"`
+	Others []Hit  `json:"others,omitempty"`
 	Status Status `json:"status"`
 }
 
@@ -41,6 +50,10 @@ type Result struct {
 // obtains current file metadata before a path can be returned to any caller.
 type systemIndex interface {
 	paths(context.Context, []string, ParsedQuery, int) ([]string, error)
+}
+
+type mediaSystemIndex interface {
+	mediaPaths(context.Context, []string, ParsedQuery, int) ([]string, error)
 }
 
 type remoteSystemIndex interface {
@@ -77,6 +90,9 @@ func (e *Engine) Query(ctx context.Context, req Request, emit func([]Hit)) Resul
 	}
 	if len(req.Query) > 4096 || strings.ContainsRune(req.Query, 0) {
 		return Result{Status: Unavailable}
+	}
+	if req.Categorized {
+		return e.queryCategorized(ctx, req, pq, emit)
 	}
 	if req.Directory != "" {
 		return e.scanDirectory(ctx, req, pq, emit)
@@ -153,10 +169,167 @@ func (e *Engine) QuerySystem(ctx context.Context, raw string, limit int) Result 
 		seen[pathKey(resolved)] = true
 		records = append(records, store.FileRecord{
 			HostID: string(provider.LocalHostID), Path: path, Name: filepath.Base(path),
-			IsDir: info.IsDir(), Size: info.Size(),
+			IsDir: info.IsDir(), Size: info.Size(), ModTimeNs: info.ModTime().UnixNano(),
 		})
 	}
 	result.Hits = e.rankRecords(ctx, pq, records, limit)
+	return result
+}
+
+func (e *Engine) querySystemMedia(ctx context.Context, pq ParsedQuery, limit int) []Hit {
+	if limit <= 0 {
+		limit = DefaultMediaLimit
+	}
+	if pq.Mode != ModeAll || pq.Terms == "" || !e.HasSystemSearch() {
+		return nil
+	}
+	mediaIdx, ok := e.system.(mediaSystemIndex)
+	if !ok {
+		return nil
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	candidateLimit := max(64, limit*4)
+	paths, err := mediaIdx.mediaPaths(queryCtx, e.searchRoots, pq, candidateLimit)
+	if ctx.Err() != nil || (err != nil && !errors.Is(err, context.DeadlineExceeded) && len(paths) == 0) {
+		return nil
+	}
+	roots := make([]string, 0, len(e.searchRoots))
+	for _, root := range e.searchRoots {
+		if resolved, err := filepath.EvalSymlinks(root); err == nil {
+			roots = append(roots, resolved)
+		}
+	}
+	records := make([]store.FileRecord, 0, len(paths))
+	seen := make(map[string]bool)
+	for _, p := range paths {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if !filepath.IsAbs(p) || e.isExcludedPath(p) || !inRoots(p, e.searchRoots) {
+			continue
+		}
+		resolved, err := filepath.EvalSymlinks(p)
+		if err != nil || e.isExcludedPath(resolved) || !inRoots(resolved, roots) || seen[pathKey(resolved)] {
+			continue
+		}
+		info, err := os.Stat(resolved)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		if ClassifyMediaKind(info.Name(), false) == MediaNone {
+			continue
+		}
+		seen[pathKey(resolved)] = true
+		records = append(records, store.FileRecord{
+			HostID: string(provider.LocalHostID), Path: p, Name: filepath.Base(p),
+			IsDir: false, Size: info.Size(), ModTimeNs: info.ModTime().UnixNano(),
+		})
+	}
+	return e.rankRecords(ctx, pq, records, limit)
+}
+
+func (e *Engine) queryCategorized(ctx context.Context, req Request, pq ParsedQuery, emit func([]Hit)) Result {
+	mediaLimit := req.MediaLimit
+	if mediaLimit <= 0 {
+		mediaLimit = DefaultMediaLimit
+	}
+	appLimit := req.AppLimit
+	if appLimit <= 0 {
+		appLimit = DefaultAppLimit
+	}
+	otherLimit := req.OtherLimit
+	if otherLimit <= 0 {
+		otherLimit = DefaultOtherLimit
+	}
+	platform := req.Platform
+	if platform == "" {
+		platform = runtime.GOOS
+	}
+	poolLimit := searchLimit(max(req.Limit, mediaLimit+appLimit+otherLimit))
+
+	finalize := func(status Status, mediaIn, appIn, generalIn []Hit) Result {
+		media, apps, others := PartitionCategorized(mediaIn, appIn, generalIn, platform, mediaLimit, appLimit, otherLimit)
+		combined := make([]Hit, 0, len(media)+len(apps)+len(others))
+		combined = append(combined, media...)
+		combined = append(combined, apps...)
+		combined = append(combined, others...)
+		return Result{
+			Hits:   combined,
+			Media:  media,
+			Apps:   apps,
+			Others: others,
+			Status: status,
+		}
+	}
+
+	if req.Directory != "" {
+		scanReq := req
+		scanReq.Categorized = false
+		scanReq.Limit = poolLimit
+		res := e.scanDirectory(ctx, scanReq, pq, emit)
+		return finalize(res.Status, nil, nil, res.Hits)
+	}
+
+	includeInstalledApps := req.HostID == provider.LocalHostID && pq.Mode == ModeAll
+
+	var result Result
+	switch {
+	case pq.Mode == ModeHost:
+		res := e.queryHosts(ctx, pq, poolLimit)
+		result = finalize(res.Status, nil, nil, res.Hits)
+	case pq.Mode == ModeTag, pq.Terms == "" && (pq.Mode == ModeAll || pq.Mode == ModeDirsOnly):
+		var knownRes Result
+		var appHits []Hit
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			knownRes = e.queryKnown(ctx, req.HostID, pq, poolLimit)
+		})
+		if includeInstalledApps {
+			wg.Go(func() {
+				appHits = e.queryInstalledApps(ctx, pq, req.Lang, platform, appLimit)
+			})
+		}
+		wg.Wait()
+		if ctx.Err() != nil {
+			return Result{Status: Canceled}
+		}
+		status := knownRes.Status
+		if status == Unavailable && len(appHits) > 0 {
+			status = Complete
+		}
+		result = finalize(status, nil, appHits, knownRes.Hits)
+	case req.HostID == provider.LocalHostID:
+		var sysRes Result
+		var mediaHits []Hit
+		var appHits []Hit
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			sysRes = e.QuerySystem(ctx, req.Query, poolLimit)
+		})
+		if pq.Mode == ModeAll {
+			wg.Go(func() {
+				mediaHits = e.querySystemMedia(ctx, pq, mediaLimit)
+			})
+		}
+		if includeInstalledApps {
+			wg.Go(func() {
+				appHits = e.queryInstalledApps(ctx, pq, req.Lang, platform, appLimit)
+			})
+		}
+		wg.Wait()
+		if ctx.Err() != nil {
+			return Result{Status: Canceled}
+		}
+		result = finalize(sysRes.Status, mediaHits, appHits, sysRes.Hits)
+	default:
+		res := e.queryHost(ctx, req.HostID, req.Query, poolLimit)
+		result = finalize(res.Status, nil, nil, res.Hits)
+	}
+
+	if emit != nil && len(result.Hits) > 0 && ctx.Err() == nil {
+		emit(result.Hits)
+	}
 	return result
 }
 
@@ -295,18 +468,18 @@ func (e *Engine) queryKnown(ctx context.Context, host provider.HostID, pq Parsed
 			}
 			if host == provider.LocalHostID && fs.Kind() == "local" {
 				if info, err := os.Stat(record.Path); err == nil {
-					record.IsDir, record.Name, record.Size = info.IsDir(), info.Name(), info.Size()
+					record.IsDir, record.Name, record.Size, record.ModTimeNs = info.IsDir(), info.Name(), info.Size(), info.ModTime().UnixNano()
 					if pq.Mode != ModeDirsOnly || record.IsDir {
 						current = append(current, record)
 					}
 				}
 			} else if entry, err := fs.Stat(ctx, record.Path); err == nil {
-				record.IsDir, record.Name, record.Size = entry.IsDir, entry.Name, entry.Size
+				record.IsDir, record.Name, record.Size, record.ModTimeNs = entry.IsDir, entry.Name, entry.Size, entry.ModTime.UnixNano()
 				if pq.Mode != ModeDirsOnly || record.IsDir {
 					current = append(current, record)
 				}
 			}
-			if len(current) >= limit*2 {
+			if len(current) >= max(limit*2, 128) {
 				break
 			}
 		}

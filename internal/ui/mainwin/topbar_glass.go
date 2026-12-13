@@ -267,6 +267,49 @@ func (a *App) topbarCircleButton(c *ui.Context, key string, icon *ui.SVG, tip st
 	})
 }
 
+func (a *App) sidebarGlassIconButton(c *ui.Context, key string, icon *ui.SVG, label, tip string, active topbarButtonState) ui.Element {
+	p := a.palette
+	prefs := c.Preferences()
+	b := ui.Box(c.Key(key)).
+		Size(topbarControlSize, topbarControlSize).
+		Shrink(0).
+		Radius(99).
+		AlignItems(ui.Center).
+		Justify(ui.Center).
+		Cursor(ui.CursorPointer).
+		Label(label).
+		Role(ui.RoleButton)
+	a.glassTooltip(c, b, tip)
+
+	state := topbarControlDefault
+	switch active {
+	case topbarButtonAccent:
+		state = topbarControlAccent
+	case topbarButtonNeutralActive:
+		state = topbarControlNeutralActive
+	default:
+		if b.Hovered() {
+			state = topbarControlHover
+		}
+	}
+	style := topbarControlStyleFor(p, prefs, state)
+	b = a.styleTopbarGlassSurface(c, b, style.surface, topbarControlGlassMaterialFor(p, state, true), true)
+	if !prefs.ReduceTransparency {
+		intensity := float32(0.75)
+		if b.Hovered() || active != topbarButtonDefault {
+			intensity = 1.0
+		}
+		dark := p.Dark
+		b.Draw(func(painter *ui.Painter, r ui.Rect) {
+			paintGlassSpecularRim(painter, r, r.H/2, dark, intensity)
+		})
+	}
+	fg := b.AnimateColor("sidebar-glass-fg", style.foreground, hoverColorAnim)
+	return b.Children(func() {
+		ui.Icon(c, icon).Size(15, 15).TextColor(fg)
+	})
+}
+
 func (a *App) topbarSegIconBtn(c *ui.Context, group, itemKey string, icon *ui.SVG, tip string, active bool) ui.Element {
 	p := a.palette
 	prefs := c.Preferences()

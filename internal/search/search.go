@@ -115,8 +115,12 @@ type Hit struct {
 	Path         string
 	DisplayPath  string
 	Name         string
+	DisplayName  string `json:"display_name,omitempty"`
 	IsDir        bool
 	Size         int64
+	ModTime      int64       `json:"mod_time,omitempty"`
+	Category     HitCategory `json:"category,omitempty"`
+	MediaKind    MediaKind   `json:"media_kind,omitempty"`
 	NativeTags   []provider.NativeTag
 	Snippet      string
 	Line         int
@@ -135,6 +139,7 @@ type memEntry struct {
 	isDir       bool
 	isASCII     bool
 	size        int64
+	modTime     int64
 	depth       int
 	lastSlash   int
 	nativeTags  []provider.NativeTag
@@ -201,6 +206,15 @@ type Engine struct {
 	defaultTopAll    []Hit
 	defaultTopDirs   []Hit
 	defaultTopValid  bool
+
+	appMu              sync.RWMutex
+	appDiscoverFn      func(lang string) []InstalledApp
+	appDirsOverride    []string
+	appNameResolver    AppNameResolver
+	appCatalog         []InstalledApp
+	appCatalogAt       time.Time
+	appCatalogLang     string
+	appCatalogPlatform string
 }
 
 func New(st *store.Store) *Engine {
@@ -375,6 +389,7 @@ func (e *Engine) buildMemEntryWithICloud(r store.FileRecord, frecRaw float64, ic
 		isDir:       r.IsDir,
 		isASCII:     ascii,
 		size:        r.Size,
+		modTime:     r.ModTimeNs,
 		depth:       depth,
 		lastSlash:   strings.LastIndexAny(disp, "/\\"),
 		nativeTags:  r.NativeTags,
@@ -721,6 +736,7 @@ func hitFromEntry(ent *memEntry, score float64, matchIdx []int) Hit {
 		Name:         ent.name,
 		IsDir:        ent.isDir,
 		Size:         ent.size,
+		ModTime:      ent.modTime,
 		NativeTags:   ent.nativeTags,
 		Score:        score,
 		MatchIndices: matchIdx,

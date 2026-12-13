@@ -63,7 +63,7 @@ func absDiff(a, b uint32) uint32 {
 	return b - a
 }
 
-func TestQuickJumpAndAddHostModalsAreOpaque(t *testing.T) {
+func TestQuickJumpUsesLiquidGlassAndAddHostModalIsOpaque(t *testing.T) {
 	for _, mode := range []string{config.ThemeDark, config.ThemeLight} {
 		t.Run(mode, func(t *testing.T) {
 			app, tt, _ := newMotionTestApp(t)
@@ -72,19 +72,25 @@ func TestQuickJumpAndAddHostModalsAreOpaque(t *testing.T) {
 			tt.Advance(300 * time.Millisecond)
 			palette := app.palette
 
-			// Quick-Jump palette (screenshot 1).
+			// Quick-Jump palette now uses real Liquid Glass refraction (720px wide).
 			app.openQuickJump()
 			tt.Frame()
 			tt.Advance(300 * time.Millisecond)
 			if !app.quickOpen {
 				t.Fatal("expected Quick-Jump modal to open")
 			}
-			requireOpaqueModalPanel(t, "quick-jump", app, tt, palette)
+			dialog, ok := tt.AccessByRole(ui.RoleDialog, "")
+			if !ok {
+				t.Fatal("quick-jump: expected a visible dialog panel")
+			}
+			if dialog.Bounds.W < 700 {
+				t.Fatalf("quick-jump: expected expanded Liquid Glass dialog width >= 700, got %.1f", dialog.Bounds.W)
+			}
 			tt.Key(0, ui.KeyEscape)
 			tt.Frame()
 			tt.Advance(300 * time.Millisecond)
 
-			// Add Device modal (screenshot 2).
+			// Add Device modal remains opaque.
 			app.openAddHostModal()
 			tt.Frame()
 			tt.Advance(300 * time.Millisecond)

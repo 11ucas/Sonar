@@ -69,7 +69,18 @@ var loadSpotlight = sync.OnceValues(func() (spotlightAPI, error) {
 	return api, nil
 })
 
-func (spotlightIndex) paths(ctx context.Context, roots []string, pq ParsedQuery, limit int) ([]string, error) {
+func (s spotlightIndex) paths(ctx context.Context, roots []string, pq ParsedQuery, limit int) ([]string, error) {
+	return s.queryExpr(ctx, roots, spotlightExpression(pq), limit)
+}
+
+func (s spotlightIndex) mediaPaths(ctx context.Context, roots []string, pq ParsedQuery, limit int) ([]string, error) {
+	return s.queryExpr(ctx, roots, spotlightMediaExpression(pq), limit)
+}
+
+func (spotlightIndex) queryExpr(ctx context.Context, roots []string, rawExpr string, limit int) ([]string, error) {
+	if strings.TrimSpace(rawExpr) == "" {
+		return nil, nil
+	}
 	api, err := loadSpotlight()
 	if err != nil {
 		return nil, err
@@ -80,7 +91,7 @@ func (spotlightIndex) paths(ctx context.Context, roots []string, pq ParsedQuery,
 	defer runtime.UnlockOSThread()
 	const utf8 = 0x08000100
 	makeString := func(s string) uintptr { return api.stringCreate(0, s, utf8) }
-	expr := makeString(spotlightExpression(pq))
+	expr := makeString(rawExpr)
 	mode := makeString("kCFRunLoopDefaultMode")
 	pathKey := makeString("kMDItemPath")
 	for _, ref := range []uintptr{expr, mode, pathKey} {
@@ -147,6 +158,16 @@ func spotlightExpression(pq ParsedQuery) string {
 	if pq.Mode == ModeDirsOnly {
 		clauses = append(clauses, `kMDItemContentTypeTree == "public.folder"`)
 	}
+	for _, token := range strings.Fields(pq.Terms) {
+		value := `"*` + escape.Replace(token) + `*"cd`
+		clauses = append(clauses, "(kMDItemFSName == "+value+" || kMDItemDisplayName == "+value+")")
+	}
+	return strings.Join(clauses, " && ")
+}
+
+func spotlightMediaExpression(pq ParsedQuery) string {
+	escape := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "*", `\*`, "?", `\?`)
+	clauses := []string{`(kMDItemContentTypeTree == "public.image" || kMDItemContentTypeTree == "public.movie")`}
 	for _, token := range strings.Fields(pq.Terms) {
 		value := `"*` + escape.Replace(token) + `*"cd`
 		clauses = append(clauses, "(kMDItemFSName == "+value+" || kMDItemDisplayName == "+value+")")

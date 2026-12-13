@@ -18,6 +18,14 @@ func platformSystemIndex() systemIndex { return windowsIndex{} }
 var windowsQuerySlots = make(chan struct{}, 2)
 
 func (windowsIndex) paths(ctx context.Context, roots []string, pq ParsedQuery, limit int) ([]string, error) {
+	return runWindowsIndexSQL(ctx, systemIndexSQL(roots, pq, limit), limit)
+}
+
+func (windowsIndex) mediaPaths(ctx context.Context, roots []string, pq ParsedQuery, limit int) ([]string, error) {
+	return runWindowsIndexSQL(ctx, systemMediaIndexSQL(roots, pq, limit), limit)
+}
+
+func runWindowsIndexSQL(ctx context.Context, sql string, limit int) ([]string, error) {
 	select {
 	case windowsQuerySlots <- struct{}{}:
 	case <-ctx.Done():
@@ -29,7 +37,7 @@ func (windowsIndex) paths(ctx context.Context, roots []string, pq ParsedQuery, l
 	}, 1)
 	go func() {
 		defer func() { <-windowsQuerySlots }()
-		paths, err := runWindowsQuery(ctx, roots, pq, limit)
+		paths, err := runWindowsQuery(ctx, sql, limit)
 		reply <- struct {
 			paths []string
 			err   error
@@ -43,7 +51,7 @@ func (windowsIndex) paths(ctx context.Context, roots []string, pq ParsedQuery, l
 	}
 }
 
-func runWindowsQuery(ctx context.Context, roots []string, pq ParsedQuery, limit int) ([]string, error) {
+func runWindowsQuery(ctx context.Context, sql string, limit int) ([]string, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := ole.CoInitializeEx(0, ole.COINIT_MULTITHREADED); err != nil {
@@ -73,7 +81,7 @@ func runWindowsQuery(ctx context.Context, roots []string, pq ParsedQuery, limit 
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	value, err := oleutil.CallMethod(connection, "Execute", systemIndexSQL(roots, pq, limit))
+	value, err := oleutil.CallMethod(connection, "Execute", sql)
 	if err != nil {
 		return nil, err
 	}
@@ -180,6 +188,23 @@ func systemIndexSQL(roots []string, pq ParsedQuery, limit int) string {
 		for _, token := range strings.Fields(pq.Terms) {
 			clauses = append(clauses, "System.FileName LIKE "+quote("%"+escape.Replace(token)+"%"))
 		}
+	}
+	return fmt.Sprintf("SELECT TOP %d System.ItemPathDisplay FROM SystemIndex WHERE %s ORDER BY System.Search.Rank DESC", limit, strings.Join(clauses, " AND "))
+}
+
+func systemMediaIndexSQL(roots []string, pq ParsedQuery, limit int) string {
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	var scopes []string
+	for _, root := range roots {
+		scopes = append(scopes, "SCOPE="+quote("file:"+strings.ReplaceAll(root, `\`, "/")))
+	}
+	clauses := []string{
+		"(" + strings.Join(scopes, " OR ") + ")",
+		"(System.Kind = 'picture' OR System.Kind = 'video')",
+	}
+	escape := strings.NewReplacer("[", "[[]", "%", "[%]", "_", "[_]")
+	for _, token := range strings.Fields(pq.Terms) {
+		clauses = append(clauses, "System.FileName LIKE "+quote("%"+escape.Replace(token)+"%"))
 	}
 	return fmt.Sprintf("SELECT TOP %d System.ItemPathDisplay FROM SystemIndex WHERE %s ORDER BY System.Search.Rank DESC", limit, strings.Join(clauses, " AND "))
 }
