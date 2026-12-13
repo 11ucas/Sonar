@@ -1828,8 +1828,13 @@ const previewSDKJS = `(function() {
     command: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 3 12 9 18"/><polyline points="15 6 21 12 15 18"/></svg>'
   };
 
+  let pendingToolbarEvents = [];
   window.__sonarToolbarDispatch = function (event) {
-    if (!toolbarHandler || !event) return false;
+    if (!event) return false;
+    if (!toolbarHandler) {
+      pendingToolbarEvents.push(event);
+      return true;
+    }
     try {
       toolbarHandler(String(event.id || ""), event);
       return true;
@@ -2122,6 +2127,14 @@ const previewSDKJS = `(function() {
     },
     onToolbarAction(fn) {
       toolbarHandler = typeof fn === "function" ? fn : null;
+      if (toolbarHandler && pendingToolbarEvents.length) {
+        const queued = pendingToolbarEvents.splice(0);
+        for (const ev of queued) {
+          try {
+            toolbarHandler(String(ev.id || ""), ev);
+          } catch (_) {}
+        }
+      }
     },
     renderRemoteConfirm(container, size, limitBytes, onConfirm) {
       container.innerHTML = "";

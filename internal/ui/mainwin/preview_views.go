@@ -457,10 +457,10 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 				a.viewPreviewIncompatiblePlugin(c, pt)
 			} else if pt.isRasterImage() && pt.isMediaImage() && pt.FABMetaInfo {
 				a.viewNativeImageInspector(c, pt)
-			} else if pt.isRasterImage() && pt.isMediaImage() {
+			} else if pt.isRasterImage() && pt.isMediaImage() && (!pt.ImageZoomWebView || a.win == nil) {
 				// Media images preview natively by default; the media
-				// WebView (zoom/rotate) is entered only through the top
-				// icon group, which flips ImageZoomWebView explicitly.
+				// WebView (zoom/rotate) is entered when ImageZoomWebView
+				// is flipped by the top icon group or a pinch gesture.
 				a.viewNativeImagePreview(c, pt)
 			} else if pt.isRasterImage() && (!pt.ImageZoomWebView || a.win == nil) {
 				a.viewNativeImagePreview(c, pt)
