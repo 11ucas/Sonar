@@ -492,15 +492,16 @@ func runGUI() {
 			MinWidth:        minWindowWidth,
 			MinHeight:       minWindowHeight,
 			TitleBarStyle:   mygo.TitleBarHidden,
-			TitleBarHeight:  42,
+			TitleBarHeight:  53,
 			BackgroundColor: winApp.CanvasBackgroundHex(),
 			Content:         ui.View(winApp.View),
 		}
 		if runtime.GOOS == "darwin" {
-			// Center 12pt macOS traffic lights inside the 42px top bar: (42 - 12) / 2 = 15.
-			winOpts.TrafficLightPosition = &mygo.Point{X: 14, Y: 15}
+			// Center 12pt macOS traffic lights with the right-side feature bar
+			// (top pad 14 + 30px control / 2 = 29pt center -> 29 - 6 = 23).
+			winOpts.TrafficLightPosition = &mygo.Point{X: 14, Y: 23}
 		} else {
-			// On Linux and Windows, draw unified top-right window controls vertically centered in the 42px top bar.
+			// On Linux and Windows, draw unified top-right window controls vertically centered in the top bar.
 			winOpts.HideWindowButtons = true
 		}
 		win := mygo.NewWindow(winOpts)

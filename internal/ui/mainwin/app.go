@@ -257,6 +257,9 @@ type App struct {
 	sidebarRenderedSpan  float32
 	sidebarDragOvershoot float32
 	previewDragOvershoot float32
+	sidebarToggleBounds  ui.Rect
+	sidebarSearchBounds  ui.Rect
+	trafficLightsBounds  ui.Rect
 	showSidebar          bool
 	showPreview          bool
 	preferredViewMode    ViewMode
