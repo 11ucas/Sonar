@@ -298,10 +298,6 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 		}
 
 		scrollEl.Children(func() {
-			expandProgress, expandAnimating := featureExpandProgress(pane, c.Now())
-			if expandAnimating {
-				c.After(dirPaneFeatureFrameTick)
-			}
 			var prevTabRight float32
 			for i, tab := range pane.Tabs {
 				idx := i
@@ -309,36 +305,48 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 				active := idx == pane.ActiveIdx
 				expanded := active && pane.featureExpandedTabID == curTabItem.ID
 
-				baseBounds := pane.featureTabBounds
-				expandedLayout := expanded && baseBounds.W > 0 && baseBounds.H > 0
-				leftExtend, rightExtend := float32(0), float32(0)
-				if expandedLayout {
+				el := ui.Row(c.Key(fmt.Sprintf("dir-tab:%d", curTabItem.ID))).
+					Height(topbarTabHeight).Padding(0, 9, 0, 11).Gap(6).
+					Shrink(0).AlignItems(ui.Center).Radius(99).Clip().Cursor(ui.CursorPointer).
+					Role(ui.RoleGroup).Label(a.tabDisplayTitle(curTabItem)).
+					Drag(DirTabDragPayload{PaneID: pane.ID, TabID: curTabItem.ID})
+
+				expandTarget := float32(0)
+				expandAnim := dirPaneFeatureCollapseAnim
+				if expanded {
+					expandTarget = 1
+					expandAnim = dirPaneFeatureExpandAnim
+				}
+				expandProgress := el.AnimateTo("feature-expand", expandTarget, expandAnim)
+				expandSettled := el.Settled("feature-expand")
+
+				baseBounds := curTabItem.featureTabBounds
+				animatingExpand := (expanded || !expandSettled) && baseBounds.W > 0 && baseBounds.H > 0
+				if animatingExpand {
 					leftLimit := pane.featureExpandLeft
 					if prevTabRight > 0 {
 						leftLimit = max(leftLimit, prevTabRight+dirPaneFeatureGap)
 					}
+					anchorBounds := baseBounds
+					if anchorBounds.X < leftLimit {
+						anchorBounds.X = leftLimit
+					}
 					rightLimit := pane.featureExpandRight
-					if rightLimit <= baseBounds.X+baseBounds.W {
-						rightLimit = baseBounds.X + baseBounds.W
+					if rightLimit <= anchorBounds.X+anchorBounds.W {
+						rightLimit = anchorBounds.X + anchorBounds.W
 					}
 					space := ui.Rect{
 						X: leftLimit,
-						Y: baseBounds.Y,
+						Y: anchorBounds.Y,
 						W: max(float32(0), rightLimit-leftLimit),
-						H: baseBounds.H,
+						H: anchorBounds.H,
 					}
-					expandedRect := featureExpandedRect(baseBounds, space, expandProgress)
-					leftExtend = max(float32(0), baseBounds.X-expandedRect.X)
-					rightExtend = max(float32(0), expandedRect.X+expandedRect.W-(baseBounds.X+baseBounds.W))
-				}
-
-				el := ui.Row(c.Key(fmt.Sprintf("dir-tab:%d", curTabItem.ID))).
-					Height(topbarTabHeight).Padding(0, 9, 0, 11).Gap(6).
-					Shrink(0).AlignItems(ui.Center).Radius(99).Cursor(ui.CursorPointer).
-					Role(ui.RoleGroup).Label(a.tabDisplayTitle(curTabItem)).
-					Drag(DirTabDragPayload{PaneID: pane.ID, TabID: curTabItem.ID})
-				if expandedLayout {
-					el = el.Width(baseBounds.W + leftExtend + rightExtend).MarginLeft(-leftExtend)
+					expandedRect := featureExpandedRect(anchorBounds, space, expandProgress)
+					leftShift := expandedRect.X - anchorBounds.X
+					el = el.Width(expandedRect.W)
+					if leftShift != 0 {
+						el = el.MarginLeft(leftShift)
+					}
 				} else {
 					el = el.MinWidth(dirTabMinWidth).MaxWidth(dirTabMaxWidth)
 				}
@@ -356,9 +364,9 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 				hovered := el.Hovered()
 				tabMat, useTabGlass := topbarTabGlassMaterialFor(p, active, hovered)
 				el = a.styleTopbarGlassSurface(c, el, topbarTabSurfaceFor(p, c.Preferences(), active, hovered), tabMat, useTabGlass)
-				if active && !expanded {
+				if !expanded && expandSettled {
 					if b := el.Bounds(); b.W > 0 && b.H > 0 {
-						pane.featureTabBounds = b
+						curTabItem.featureTabBounds = b
 					}
 				}
 				targetFg := p.TextSecondary
@@ -458,12 +466,18 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 						tabIcon = theme.IconCloud
 					}
 					ui.Icon(c, tabIcon).Size(13, 13).Shrink(0).TextColor(fg)
-					if expandedLayout {
-						if curTabItem.PathEditing {
-							a.viewFeaturePathInput(c, curTabItem)
-						} else {
-							a.viewFeatureBreadcrumbs(c, curTabItem)
-						}
+					if expanded {
+						ui.Row(c.Key(fmt.Sprintf("feature-content-expanded:%d", curTabItem.ID))).
+							Grow(1).MinWidth(0).Height(topbarTabHeight).
+							AlignItems(ui.Center).
+							Transition(featureExpandedContentTransition).
+							Children(func() {
+								if curTabItem.PathEditing {
+									a.viewFeaturePathInput(c, curTabItem)
+								} else {
+									a.viewFeatureBreadcrumbs(c, curTabItem)
+								}
+							})
 						if !pane.featureExpandedAt.IsZero() && c.Now().Sub(pane.featureExpandedAt) < dirPaneFeatureShield {
 							shield := ui.Box(c.Key(fmt.Sprintf("feature-expanded-shield:%d", curTabItem.ID))).
 								Absolute().Top(0).Left(0).Right(0).Bottom(0).
@@ -478,16 +492,22 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 						}
 						return
 					}
-					ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
-					if canClose {
-						closeBtn := a.topbarTabCloseButton(c)
-						if closeBtn.Clicked() {
-							paneID, tabID := pane.ID, curTabItem.ID
-							pendingTabOp = func() {
-								a.closeDirTab(paneID, tabID)
+					ui.Row(c.Key(fmt.Sprintf("feature-content-collapsed:%d", curTabItem.ID))).
+						Grow(1).MinWidth(0).Height(topbarTabHeight).
+						AlignItems(ui.Center).Gap(6).
+						Transition(featureCollapsedContentTransition).
+						Children(func() {
+							ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
+							if canClose {
+								closeBtn := a.topbarTabCloseButton(c)
+								if closeBtn.Clicked() {
+									paneID, tabID := pane.ID, curTabItem.ID
+									pendingTabOp = func() {
+										a.closeDirTab(paneID, tabID)
+									}
+								}
 							}
-						}
-					}
+						})
 				})
 
 				el.PopoverMenu(func(m *ui.Menu) {

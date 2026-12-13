@@ -28,18 +28,52 @@ const (
 	dirPaneGlassBlurRadius  float32 = 12
 	dirPaneTintTop          float32 = 0.55
 	dirPaneTintBottom       float32 = 0.18
-	dirPaneFeatureGap       float32 = 6
-	dirPaneFeatureGroupPad  float32 = 2
-	dirPaneFeatureItemSize  float32 = 26
-	dirPaneFeatureExpandMax float32 = 70
-	dirPaneFeatureShield            = 260 * time.Millisecond
-	dirPaneFeatureFrameTick         = 16 * time.Millisecond
+	dirPaneFeatureGap                float32 = 6
+	dirPaneFeatureGroupPad           float32 = 2
+	dirPaneFeatureItemSize           float32 = 26
+	dirPaneFeatureExpandMax          float32 = 70
+	dirPaneFeatureCollapseUndershoot float32 = 10
+	dirPaneFeatureMinAnimatedWidth   float32 = 56
+	dirPaneFeatureShield                     = 260 * time.Millisecond
 )
 
-var dirPaneFeatureExpandSpring = ui.SpringOptions{
-	Duration: 520 * time.Millisecond,
-	Bounce:   0.34,
-}
+var (
+	// Apple-style interactive capsule springs: brisk, responsive expand with
+	// tasteful positive overshoot, and slightly snappier collapse with a subtle
+	// elastic compression rebound and velocity continuity on interruption.
+	dirPaneFeatureExpandSpring = ui.SpringOptions{
+		Duration:  360 * time.Millisecond,
+		Bounce:    0.34,
+		Precision: 0.004,
+	}
+	dirPaneFeatureCollapseSpring = ui.SpringOptions{
+		Duration:  310 * time.Millisecond,
+		Bounce:    0.30,
+		Precision: 0.004,
+	}
+	dirPaneFeatureExpandAnim   = ui.Animation{Spring: dirPaneFeatureExpandSpring}
+	dirPaneFeatureCollapseAnim = ui.Animation{Spring: dirPaneFeatureCollapseSpring}
+
+	featureExpandedContentTransition = ui.ElementTransition{
+		Duration:     170 * time.Millisecond,
+		Ease:         ui.EaseOut,
+		ExitDuration: 100 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+		Colors:       true,
+		Enter:        &ui.Motion{Opacity: 0, X: -6, Blur: 2},
+		Exit:         &ui.Motion{Opacity: 0, X: -4, Blur: 2},
+	}
+
+	featureCollapsedContentTransition = ui.ElementTransition{
+		Duration:     160 * time.Millisecond,
+		Ease:         ui.EaseOut,
+		ExitDuration: 90 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+		Colors:       true,
+		Enter:        &ui.Motion{Opacity: 0, X: 6, Blur: 2},
+		Exit:         &ui.Motion{Opacity: 0, X: 4, Blur: 2},
+	}
+)
 
 func (a *App) dirHeaderGlassBackground(c *ui.Context, key string, height float32) {
 	p := a.palette
@@ -416,9 +450,6 @@ func (a *App) expandFeatureTab(pane *DirPane, t *Tab, now time.Time) {
 	if pane == nil || t == nil {
 		return
 	}
-	if pane.featureExpandedTabID != t.ID || pane.featureExpandStart.IsZero() {
-		pane.featureExpandStart = now
-	}
 	pane.featureExpandedTabID = t.ID
 	pane.featureExpandedAt = now
 }
@@ -428,7 +459,6 @@ func (a *App) ensureFeatureTabExpanded(pane *DirPane, t *Tab) {
 		return
 	}
 	pane.featureExpandedTabID = t.ID
-	pane.featureExpandStart = time.Time{}
 	pane.featureExpandedAt = time.Time{}
 }
 
@@ -437,38 +467,17 @@ func (a *App) collapseFeatureTab(pane *DirPane) {
 		return
 	}
 	pane.featureExpandedTabID = 0
-	pane.featureExpandStart = time.Time{}
 	pane.featureExpandedAt = time.Time{}
-}
-
-func featureExpandProgress(pane *DirPane, now time.Time) (float32, bool) {
-	if pane == nil || pane.featureExpandStart.IsZero() {
-		return 1, false
-	}
-	elapsed := now.Sub(pane.featureExpandStart)
-	if elapsed < 0 {
-		elapsed = 0
-	}
-	settle := dirPaneFeatureExpandSpring.SettleTime()
-	if elapsed >= settle {
-		return 1, false
-	}
-	progress := float32(dirPaneFeatureExpandSpring.Progress(elapsed))
-	if progress < 0 {
-		progress = 0
-	}
-	if progress > 1.12 {
-		progress = 1.12
-	}
-	return progress, true
 }
 
 func featureExpandedRect(tabRect, stripRect ui.Rect, progress float32) ui.Rect {
 	if tabRect.W <= 0 || stripRect.W <= 0 {
 		return tabRect
 	}
-	if progress < 0 {
-		progress = 0
+	if progress < -0.12 {
+		progress = -0.12
+	} else if progress > 1.12 {
+		progress = 1.12
 	}
 	availLeft := max(float32(0), tabRect.X-stripRect.X)
 	availRight := max(float32(0), stripRect.X+stripRect.W-(tabRect.X+tabRect.W))
@@ -484,6 +493,16 @@ func featureExpandedRect(tabRect, stripRect ui.Rect, progress float32) ui.Rect {
 
 	x := tabRect.X - leftExtend
 	w := tabRect.W + leftExtend + rightExtend
+	if progress < 0 {
+		minW := min(tabRect.W, max(dirPaneFeatureMinAnimatedWidth, tabRect.W-dirPaneFeatureCollapseUndershoot))
+		if w < minW {
+			deficit := minW - w
+			if total := leftTarget + rightTarget; total > 0 {
+				x -= deficit * (leftTarget / total)
+			}
+			w = minW
+		}
+	}
 	if x < stripRect.X {
 		w -= stripRect.X - x
 		x = stripRect.X
@@ -491,7 +510,7 @@ func featureExpandedRect(tabRect, stripRect ui.Rect, progress float32) ui.Rect {
 	if right := stripRect.X + stripRect.W; x+w > right {
 		w = right - x
 	}
-	if w < tabRect.W {
+	if progress >= 0 && w < tabRect.W {
 		x = tabRect.X
 		w = tabRect.W
 	}
