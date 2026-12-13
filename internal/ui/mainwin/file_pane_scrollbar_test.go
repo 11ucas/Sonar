@@ -80,7 +80,8 @@ func TestFilePaneContentInsetsAndScrollbar(t *testing.T) {
 				// Compare pixels across the selected row's right edge, and
 				// between the row's left edge and the pane's left gutter.
 				const inset = 14
-				y := list.Y + fileListHeaderHeight + 16
+				headerTop := list.Y + dirPaneTabsHeaderHeight + filePaneTopInset
+				y := headerTop + fileListHeaderHeight + 16
 				selected := pixelAt(tt, winW, list.X+3, y)
 				leftGutter := pixelAt(tt, winW, list.X-3, y)
 				rightGutter := pixelAt(tt, winW, right-inset+2, y)
@@ -90,7 +91,7 @@ func TestFilePaneContentInsetsAndScrollbar(t *testing.T) {
 						mode, leftGutter, selected, rightRow, rightGutter)
 				}
 
-				headerY := list.Y + fileListHeaderHeight - 1
+				headerY := headerTop + fileListHeaderHeight - 1
 				headerRule := pixelAt(tt, winW, right-inset-2, headerY)
 				headerGutter := pixelAt(tt, winW, right-inset+2, headerY)
 				if headerRule == headerGutter || headerGutter != leftGutter {
@@ -132,8 +133,9 @@ func TestFileListHeaderStaysStickyWhileScrolling(t *testing.T) {
 	if !ok {
 		t.Fatal("file list header is missing")
 	}
-	if header.Y < list.Y-1 || header.Y+header.H > list.Y+fileListHeaderHeight+1 {
-		t.Fatalf("header %+v should sit at the top of list %+v", header, list)
+	wantHeaderTop := list.Y + dirPaneTabsHeaderHeight + filePaneTopInset
+	if header.Y < wantHeaderTop-1 || header.Y+header.H > wantHeaderTop+fileListHeaderHeight+1 {
+		t.Fatalf("header %+v should sit below the topbar at %.1f (list %+v)", header, wantHeaderTop, list)
 	}
 
 	tt.Move(list.X+list.W/2, list.Y+list.H/2)

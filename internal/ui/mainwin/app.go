@@ -129,6 +129,7 @@ type Tab struct {
 	PathInput            string
 	PathFocusReq         bool
 	PathErr              string
+	featureTabBounds     ui.Rect
 	ListState            ui.ListState
 	GridState            ui.GridState
 	TreeState            ui.ListState

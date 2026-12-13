@@ -572,9 +572,9 @@ func fileTreeScrollbarStyle() ui.ScrollbarStyle {
 	return ui.ScrollbarStyle{TrackWidth: 6, ThumbWidth: 6, Flush: true}
 }
 
-func (a *App) stickyFileListHeader(c *ui.Context, key string) ui.Element {
+func (a *App) stickyFileListHeader(c *ui.Context, key string, top float32) ui.Element {
 	header := ui.Row(c.Key(key)).
-		Absolute().Top(0).Left(0).Right(filePaneEdgeInset).Height(fileListHeaderHeight).
+		Absolute().Top(top).Left(0).Right(filePaneEdgeInset).Height(fileListHeaderHeight).
 		PaddingX(fileListRowPadX).AlignItems(ui.Center).Gap(fileListColumnGap).
 		BorderWidth(0, 0, 1, 0).BorderColor(a.palette.BorderSubtle).
 		PassThrough().ZIndex(2)
@@ -582,8 +582,20 @@ func (a *App) stickyFileListHeader(c *ui.Context, key string) ui.Element {
 	return header
 }
 
+func (a *App) filePaneUnderlaysTopbar(t *Tab) bool {
+	if t == nil || t.CategoryID != "" || t.SearchOpen || t.recentView() ||
+		t.DirAccess != nil || t.ErrMsg != "" || t.browsingSkeletonVisible() {
+		return false
+	}
+	if a.effectiveViewMode(t) == ViewTree {
+		return len(t.TreeRows) > 0
+	}
+	return len(t.Filtered) > 0
+}
+
 func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	p := a.palette
+	underlay := a.filePaneUnderlaysTopbar(t)
 
 	paneShell := ui.Box(c).Fill()
 	if t.CategoryID == "" {
@@ -595,8 +607,12 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 			pendingPaneDrop()
 		}
 	}
+	paneTopPad := dirPaneTabsHeaderHeight + filePaneTopInset
+	if underlay {
+		paneTopPad = 0
+	}
 	paneShell.Children(func() {
-		ui.Column(c.Key("file-pane-content")).Fill().Padding(filePaneTopInset, 0, 0, filePaneEdgeInset).Gap(8).Children(func() {
+		ui.Column(c.Key("file-pane-content")).Fill().Padding(paneTopPad, 0, 0, filePaneEdgeInset).Gap(8).Children(func() {
 			if t.CategoryID != "" || t.SearchOpen {
 				a.viewDirectoryFilter(c, t)
 			}
@@ -615,7 +631,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 				case t.browsingSkeletonVisible():
 					a.viewFolderSkeleton(c, t)
 				default:
-					a.viewDirectoryResults(c, t, dragState)
+					a.viewDirectoryResults(c, t, dragState, underlay)
 				}
 			})
 			if isS3Host(t.HostID) && t.CategoryID == "" {
@@ -625,7 +641,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	})
 }
 
-func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
+func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDragState, underlay bool) {
 	p := a.palette
 	mode := a.effectiveViewMode(t)
 	isEmpty := len(t.Filtered) == 0
@@ -659,13 +675,18 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 		return
 	}
 
+	topOffset := float32(0)
+	if underlay {
+		topOffset = dirPaneTabsHeaderHeight + filePaneTopInset
+	}
+
 	if mode == ViewGrid {
 		ui.Column(c.Key("folder:grid-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
 			if t.recentView() {
 				a.viewRecentGridResults(c, t, dragState)
 				return
 			}
-			a.viewGridEntries(c, t, dragState)
+			a.viewGridEntries(c, t, dragState, topOffset)
 		})
 		return
 	}
@@ -679,7 +700,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 	tree := mode == ViewTree
 	// List & Tree view shared clickable sort headers
 	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
-		header := a.stickyFileListHeader(c, "folder:column-header")
+		header := a.stickyFileListHeader(c, "folder:column-header", topOffset)
 		cols := a.fileListColumns(header, showAdded, tree)
 		header.Children(func() {
 			if a.sortHeaderBtn(c, t, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Shrink(1).MinWidth(0).Clicked() {
@@ -689,7 +710,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 		})
 
 		if tree {
-			a.viewTreeEntries(c, t, cols, dragState)
+			a.viewTreeEntries(c, t, cols, dragState, topOffset)
 			return
 		}
 
@@ -774,8 +795,10 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 			if a.handleEntryClick(c, row, t, i, ent, menuOpen, nil, &pendingAction) {
 				anyItemInteracted = true
 			}
-		}).Grow(1).FillWidth().Padding(fileListHeaderHeight, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle()).
-			ClipInset(fileListHeaderHeight, 0, 0, 0, 0)
+		}).Grow(1).FillWidth().Padding(topOffset+fileListHeaderHeight, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+		if !underlay {
+			listEl.ClipInset(fileListHeaderHeight, 0, 0, 0, 0)
+		}
 		listEl.TrackScroll(&t.listScroll)
 		if listEl.Pressed() {
 			a.focusPaneForTab(t)
@@ -794,7 +817,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 	})
 }
 
-func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragState *dirPaneDragState) {
+func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragState *dirPaneDragState, topOffset float32) {
 	p := a.palette
 	rows := t.TreeRows
 	multiActive := len(t.SelectedSet) > 1
@@ -918,8 +941,10 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 		}, &pendingAction) {
 			anyItemInteracted = true
 		}
-	}).Grow(1).FillWidth().Padding(fileListHeaderHeight, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle()).
-		ClipInset(fileListHeaderHeight, 0, 0, 0, 0)
+	}).Grow(1).FillWidth().Padding(topOffset+fileListHeaderHeight, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+	if topOffset == 0 {
+		listEl.ClipInset(fileListHeaderHeight, 0, 0, 0, 0)
+	}
 	listEl.TrackScroll(&t.treeScroll)
 	if listEl.Pressed() {
 		a.focusPaneForTab(t)
@@ -1132,7 +1157,7 @@ func (a *App) viewGridFileIcon(c *ui.Context, ent provider.Entry) {
 	ui.Image(c, entryIcon(ent)).Size(gridIconSize, gridIconSize)
 }
 
-func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
+func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32) {
 	syncLoad := a.win == nil
 	items := t.Filtered
 	var pendingAction func()
@@ -1160,7 +1185,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState
 			tooltip:           t.CategoryID != "",
 			dropTargets:       true,
 		})
-	}).Grow(1).FillWidth().Gap(10).Padding(6, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+	}).Grow(1).FillWidth().Gap(10).Padding(topOffset+6, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 	gridEl.TrackScroll(&t.gridScroll)
 	if gridEl.Pressed() {
 		a.focusPaneForTab(t)
