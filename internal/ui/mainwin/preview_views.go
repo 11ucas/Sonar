@@ -108,7 +108,7 @@ func (a *App) viewPreviewArea(c *ui.Context, dirTab *Tab) {
 	prefs := c.Preferences()
 
 	outer := ui.Column(c.Key(fmt.Sprintf("preview-area:%d", dirTab.ID))).Fill().
-		Padding(previewCardInset).Background(p.BgCanvas)
+		Padding(dirPaneTabsHeaderHeight+previewCardInset, previewCardInset, previewCardInset, previewCardInset).Background(p.BgCanvas)
 	outer.Children(func() {
 		border := p.BorderDefault
 		if prefs.HighContrast {

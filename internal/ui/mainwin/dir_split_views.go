@@ -116,25 +116,20 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 					sideMin = 180
 					mainMin = 180
 				}
-				ui.Column(c).Fill().Children(func() {
-					ui.Box(c).FillWidth().Height(dirPaneTabsHeaderHeight).Shrink(0)
-					ui.Box(c).Grow(1).FillWidth().Children(func() {
-						a.viewCollapsibleSplit(c, collapsibleSplitConfig{
-							key:         fmt.Sprintf("split:preview:%d", pane.ID),
-							open:        t.ShowPreview,
-							splitSecond: true,
-							size:        &t.PreviewWidth,
-							overshoot:   &t.previewDragOvershoot,
-							sideMin:     sideMin,
-							mainMin:     mainMin,
-							resetSize:   defaultPreviewWidth,
-							hideDivider: true,
-						},
-							func() { a.viewDirPaneContentWithDropZones(c, pane, t) },
-							func() { a.viewPreviewArea(c, t) },
-						)
-					})
-				})
+				a.viewCollapsibleSplit(c, collapsibleSplitConfig{
+					key:         fmt.Sprintf("split:preview:%d", pane.ID),
+					open:        t.ShowPreview,
+					splitSecond: true,
+					size:        &t.PreviewWidth,
+					overshoot:   &t.previewDragOvershoot,
+					sideMin:     sideMin,
+					mainMin:     mainMin,
+					resetSize:   defaultPreviewWidth,
+					hideDivider: true,
+				},
+					func() { a.viewDirPaneContentWithDropZones(c, pane, t) },
+					func() { a.viewPreviewArea(c, t) },
+				)
 			}
 			a.viewDirPaneTopBar(c, pane, t, pos, leafCount)
 		})
@@ -159,7 +154,7 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 		PassThrough().ZIndex(2)
 	header.Children(func() {
 		var navEl, rightEl ui.Element
-		a.dirHeaderGlassBackground(c, headerKey, dirPaneTabsHeaderHeight+filePaneTopInset)
+		a.dirHeaderGlassBackground(c, headerKey, dirPaneTabsHeaderHeight+dirPaneGlassFadeTail)
 		topBar := ui.Row(c.Key(fmt.Sprintf("pane-topbar:%d", pane.ID))).
 			Absolute().Top(0).Left(0).Right(0).Bottom(0).
 			Padding(dirPaneTabsTopPad, wsPadRight, dirPaneFeatureBottomPad, wsPadLeft).AlignItems(ui.Center)
@@ -188,53 +183,211 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 				if t != nil {
 					navEl = a.viewFeatureNavGroup(c, t)
 				}
-				a.viewDirTabStrip(c, pane, leafCount)
 
-				minDragW := float32(48)
-				if leafCount > 1 {
-					minDragW = 16
+				if pane.featureExpandedTabID != 0 {
+					if cur := pane.activeTab(); cur == nil || cur.ID != pane.featureExpandedTabID {
+						a.collapseFeatureTab(pane)
+					}
 				}
-				spacer := ui.Box(c.Key(fmt.Sprintf("pane-topbar-spacer:%d", pane.ID))).Grow(1).MinWidth(minDragW).FillHeight()
-				if pos.topEdge {
-					// Keep top-edge drag handles purely DragWindow: calling Clicked() sets
-					// flagClickable in mygo/ui, which suppresses native window dragging.
-					spacer.DragWindow()
-				} else if spacer.Clicked() {
-					a.setActiveDirPane(pane.ID)
+
+				centerEl := ui.Row(c.Key(fmt.Sprintf("pane-topbar-center:%d", pane.ID))).
+					Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center)
+
+				hasExpanded := pane.featureExpandedTabID != 0
+				expandTarget := float32(0)
+				expandAnim := dirPaneFeatureCollapseAnim
+				if hasExpanded {
+					expandTarget = 1
+					expandAnim = dirPaneFeatureExpandAnim
 				}
+				expandProgress := centerEl.AnimateTo("feature-expand", expandTarget, expandAnim)
+				expandSettled := centerEl.Settled("feature-expand")
+				contentAlpha := centerEl.AnimateTo("feature-expand-content", boolToFloat32(hasExpanded), dirPaneFeatureContentAnim)
+				if !hasExpanded && expandSettled {
+					pane.featureMorphTabID = 0
+				}
+				_, morphTab := pane.findTabByID(pane.featureMorphTabID)
+				if morphTab == nil {
+					pane.featureMorphTabID = 0
+				}
+				centerBounds := centerEl.Bounds()
+				morphActive := morphTab != nil && (hasExpanded || !expandSettled) && centerBounds.W > 0
+
+				if morphActive {
+					// Lock tab-strip scroll position while expanded or collapsing so the
+					// capsule always returns to the tab's exact resting position.
+					pane.tabScroll.X = pane.featureExpandScrollX
+				}
+
+				centerEl.Children(func() {
+					baseOpacity := float32(1)
+					if morphActive {
+						baseOpacity = clamp01(1 - expandProgress*1.45)
+					}
+					var hiddenTabID uint64
+					if morphActive {
+						hiddenTabID = morphTab.ID
+					}
+
+					baseRow := ui.Row(c.Key(fmt.Sprintf("pane-topbar-center-base:%d", pane.ID))).
+						Fill().AlignItems(ui.Center).Gap(dirPaneFeatureGap)
+					if baseOpacity < 1 {
+						baseRow.Opacity(baseOpacity)
+					}
+					baseRow.Children(func() {
+						a.viewDirTabStrip(c, pane, leafCount, hiddenTabID, morphActive, hasExpanded)
+
+						minDragW := float32(48)
+						if leafCount > 1 {
+							minDragW = 16
+						}
+						spacer := ui.Box(c.Key(fmt.Sprintf("pane-topbar-spacer:%d", pane.ID))).Grow(1).MinWidth(minDragW).FillHeight()
+						if pos.topEdge {
+							// Keep top-edge drag handles purely DragWindow: calling Clicked() sets
+							// flagClickable in mygo/ui, which suppresses native window dragging.
+							spacer.DragWindow()
+						} else if spacer.Clicked() {
+							a.setActiveDirPane(pane.ID)
+						}
+					})
+
+					if morphActive {
+						if hasExpanded {
+							// Intercept stray pointer/wheel events over the faded tab strip
+							// so scrolling and background tab clicks are disabled while expanded.
+							ui.Box(c.Key(fmt.Sprintf("feature-expand-scrim:%d", pane.ID))).
+								Absolute().Top(0).Left(0).Right(0).Bottom(0)
+						}
+						a.viewFeatureMorphCapsule(c, pane, morphTab, centerBounds, expandProgress, contentAlpha, hasExpanded)
+					}
+				})
 
 				rightEl = a.viewFeatureRightControls(c, pane, t)
 				if pos.topRight && !a.isMacChrome() {
 					a.viewWinLinuxControls(c)
 				}
+
+				if b := centerEl.Bounds(); b.W > 0 {
+					pane.featureExpandLeft = b.X
+					pane.featureExpandRight = b.X + b.W
+				}
 			})
 		})
 
 		headerRect := header.Bounds()
-		pane.featureExpandLeft = headerRect.X + wsPadLeft
-		pane.featureExpandRight = headerRect.X + headerRect.W - wsPadRight
-		if navEl.Valid() {
-			if b := navEl.Bounds(); b.W > 0 {
-				pane.featureExpandLeft = b.X + b.W + dirPaneFeatureGap
+		if pane.featureExpandRight <= pane.featureExpandLeft {
+			pane.featureExpandLeft = headerRect.X + wsPadLeft
+			pane.featureExpandRight = headerRect.X + headerRect.W - wsPadRight
+			if navEl.Valid() {
+				if b := navEl.Bounds(); b.W > 0 {
+					pane.featureExpandLeft = b.X + b.W + dirPaneFeatureGap
+				}
 			}
-		}
-		if rightEl.Valid() {
-			if b := rightEl.Bounds(); b.W > 0 {
-				pane.featureExpandRight = b.X - dirPaneFeatureGap
+			if rightEl.Valid() {
+				if b := rightEl.Bounds(); b.W > 0 {
+					pane.featureExpandRight = b.X - dirPaneFeatureGap
+				}
 			}
 		}
 	})
 }
 
-func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
+func (a *App) dirTabIcon(t *Tab) *ui.SVG {
+	if t != nil && t.CategoryID == "" && t.HostID == provider.LocalHostID && a.icloudActive() &&
+		cleanPathForHost(t.HostID, t.Dir) == cleanPathForHost(t.HostID, a.icloudRootDir()) {
+		return theme.IconCloud
+	}
+	return theme.IconFolder
+}
+
+func (a *App) viewFeatureMorphCapsule(c *ui.Context, pane *DirPane, morphTab *Tab, centerBounds ui.Rect, expandProgress, contentAlpha float32, expanded bool) {
+	p := a.palette
+	startRect := morphTab.featureTabBounds
+	if startRect.W <= 0 || startRect.H <= 0 {
+		startRect = centerBounds
+	}
+	morphRect := featureExpandedRect(startRect, centerBounds, expandProgress)
+	localLeft := morphRect.X - centerBounds.X
+	canClose := a.totalTabCount() > 1
+
+	el := ui.Row(c.Key(fmt.Sprintf("dir-tab-morph:%d", pane.ID))).
+		Absolute().Top(0).Left(localLeft).Width(morphRect.W).Height(topbarTabHeight).
+		Padding(0, 9, 0, 11).Gap(6).
+		AlignItems(ui.Center).Radius(99).Clip().Cursor(ui.CursorPointer).
+		Role(ui.RoleGroup).Label(a.tabDisplayTitle(morphTab))
+
+	hovered := el.Hovered()
+	tabMat, useTabGlass := topbarTabGlassMaterialFor(p, true, hovered)
+	el = a.styleTopbarGlassSurface(c, el, topbarTabSurfaceFor(p, c.Preferences(), true, hovered), tabMat, useTabGlass)
+	fg := p.TextPrimary
+
+	el.Children(func() {
+		ui.Icon(c, a.dirTabIcon(morphTab)).Size(13, 13).Shrink(0).TextColor(fg)
+		if expanded {
+			content := ui.Row(c.Key(fmt.Sprintf("feature-content-expanded:%d", morphTab.ID))).
+				Grow(1).MinWidth(0).Height(topbarTabHeight).
+				AlignItems(ui.Center).
+				Transition(featureExpandedContentTransition)
+			if contentAlpha < 1 {
+				content.Opacity(contentAlpha)
+			}
+			content.Children(func() {
+				if morphTab.PathEditing {
+					a.viewFeaturePathInput(c, morphTab)
+				} else {
+					a.viewFeatureBreadcrumbs(c, morphTab)
+				}
+			})
+			if !pane.featureExpandedAt.IsZero() && c.Now().Sub(pane.featureExpandedAt) < dirPaneFeatureShield {
+				shield := ui.Box(c.Key(fmt.Sprintf("feature-expanded-shield:%d", morphTab.ID))).
+					Absolute().Top(0).Left(0).Right(0).Bottom(0).
+					Radius(99).Cursor(ui.CursorText).
+					Role(ui.RoleButton).Label(a.t("pane.click_edit_strip"))
+				a.glassTooltip(c, shield, a.t("pane.click_edit_strip"))
+				if shield.Clicked() {
+					a.focusPaneForTab(morphTab)
+					a.startPathEdit(morphTab)
+				}
+				c.After(dirPaneFeatureShield)
+			}
+			return
+		}
+		collapsed := ui.Row(c.Key(fmt.Sprintf("feature-content-collapsed:%d", morphTab.ID))).
+			Grow(1).MinWidth(0).Height(topbarTabHeight).
+			AlignItems(ui.Center).Gap(6).
+			Transition(featureCollapsedContentTransition)
+		if collapsedAlpha := 1 - contentAlpha; collapsedAlpha < 1 {
+			collapsed.Opacity(collapsedAlpha)
+		}
+		collapsed.Children(func() {
+			ui.Text(c, a.tabDisplayTitle(morphTab)).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
+			if canClose {
+				a.topbarTabCloseButton(c)
+			}
+		})
+	})
+
+	if expanded {
+		if el.DoubleClicked() {
+			a.focusPaneForTab(morphTab)
+			a.startPathEdit(morphTab)
+		}
+		if el.PressedOutside() {
+			if morphTab.PathEditing {
+				a.cancelPathEdit(morphTab)
+			}
+			a.collapseFeatureTab(pane)
+		}
+	} else if el.Clicked() {
+		a.focusPaneForTab(morphTab)
+		a.expandFeatureTab(pane, morphTab, c.Now())
+	}
+}
+
+func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hiddenTabID uint64, scrollLocked, hideBaseRoles bool) {
 	p := a.palette
 	hasLeft, hasRight := dirTabOverflowState(pane.tabScroll)
 	canClose := a.totalTabCount() > 1
-	if pane.featureExpandedTabID != 0 {
-		if cur := pane.activeTab(); cur == nil || cur.ID != pane.featureExpandedTabID {
-			a.collapseFeatureTab(pane)
-		}
-	}
 
 	var hoveredDragTab *Tab
 	var hoveredDragPaneID uint64
@@ -246,7 +399,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 	group.Children(func() {
 		if hasLeft {
 			leftBtn := a.topbarCircleButton(c, fmt.Sprintf("tabs-scroll-left:%d", pane.ID), theme.IconBack, a.t("tabs.scroll_left"), 12, topbarButtonDefault)
-			if leftBtn.Clicked() {
+			if !scrollLocked && leftBtn.Clicked() {
 				target := max(float32(0), pane.tabScroll.X-dirTabScrollStep)
 				pane.tabScroll.ScrollTo(target, 0, tabScrollAnim)
 			}
@@ -298,61 +451,25 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 		}
 
 		scrollEl.Children(func() {
-			var prevTabRight float32
 			for i, tab := range pane.Tabs {
 				idx := i
 				curTabItem := tab
 				active := idx == pane.ActiveIdx
-				expanded := active && pane.featureExpandedTabID == curTabItem.ID
+				isMorphSource := hiddenTabID != 0 && hiddenTabID == curTabItem.ID
 
 				el := ui.Row(c.Key(fmt.Sprintf("dir-tab:%d", curTabItem.ID))).
 					Height(topbarTabHeight).Padding(0, 9, 0, 11).Gap(6).
+					MinWidth(dirTabMinWidth).MaxWidth(dirTabMaxWidth).
 					Shrink(0).AlignItems(ui.Center).Radius(99).Clip().Cursor(ui.CursorPointer).
-					Role(ui.RoleGroup).Label(a.tabDisplayTitle(curTabItem)).
 					Drag(DirTabDragPayload{PaneID: pane.ID, TabID: curTabItem.ID})
-
-				expandTarget := float32(0)
-				expandAnim := dirPaneFeatureCollapseAnim
-				if expanded {
-					expandTarget = 1
-					expandAnim = dirPaneFeatureExpandAnim
+				if isMorphSource {
+					el.Opacity(0)
+				} else if !hideBaseRoles {
+					el.Role(ui.RoleGroup).Label(a.tabDisplayTitle(curTabItem))
+					a.glassTooltip(c, el, a.dirTabTooltip(curTabItem))
 				}
-				expandProgress := el.AnimateTo("feature-expand", expandTarget, expandAnim)
-				expandSettled := el.Settled("feature-expand")
 
-				baseBounds := curTabItem.featureTabBounds
-				animatingExpand := (expanded || !expandSettled) && baseBounds.W > 0 && baseBounds.H > 0
-				if animatingExpand {
-					leftLimit := pane.featureExpandLeft
-					if prevTabRight > 0 {
-						leftLimit = max(leftLimit, prevTabRight+dirPaneFeatureGap)
-					}
-					anchorBounds := baseBounds
-					if anchorBounds.X < leftLimit {
-						anchorBounds.X = leftLimit
-					}
-					rightLimit := pane.featureExpandRight
-					if rightLimit <= anchorBounds.X+anchorBounds.W {
-						rightLimit = anchorBounds.X + anchorBounds.W
-					}
-					space := ui.Rect{
-						X: leftLimit,
-						Y: anchorBounds.Y,
-						W: max(float32(0), rightLimit-leftLimit),
-						H: anchorBounds.H,
-					}
-					expandedRect := featureExpandedRect(anchorBounds, space, expandProgress)
-					leftShift := expandedRect.X - anchorBounds.X
-					el = el.Width(expandedRect.W)
-					if leftShift != 0 {
-						el = el.MarginLeft(leftShift)
-					}
-				} else {
-					el = el.MinWidth(dirTabMinWidth).MaxWidth(dirTabMaxWidth)
-				}
-				a.glassTooltip(c, el, a.dirTabTooltip(curTabItem))
-
-				if pane.scrollReqTabID == curTabItem.ID {
+				if !scrollLocked && pane.scrollReqTabID == curTabItem.ID {
 					el.ScrollIntoView(ui.ScrollIntoViewOptions{
 						Inline:    ui.ScrollNearest,
 						Animation: &tabScrollAnim,
@@ -361,10 +478,10 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 				}
 
 				// Identical Tab styling whether unsplit or split.
-				hovered := el.Hovered()
+				hovered := !isMorphSource && el.Hovered()
 				tabMat, useTabGlass := topbarTabGlassMaterialFor(p, active, hovered)
 				el = a.styleTopbarGlassSurface(c, el, topbarTabSurfaceFor(p, c.Preferences(), active, hovered), tabMat, useTabGlass)
-				if !expanded && expandSettled {
+				if !el.Pressed() || curTabItem.featureTabBounds.W <= 0 {
 					if b := el.Bounds(); b.W > 0 && b.H > 0 {
 						curTabItem.featureTabBounds = b
 					}
@@ -460,99 +577,55 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 				}
 
 				el.Children(func() {
-					tabIcon := theme.IconFolder
-					if curTabItem.CategoryID == "" && curTabItem.HostID == provider.LocalHostID && a.icloudActive() &&
-						cleanPathForHost(curTabItem.HostID, curTabItem.Dir) == cleanPathForHost(curTabItem.HostID, a.icloudRootDir()) {
-						tabIcon = theme.IconCloud
-					}
-					ui.Icon(c, tabIcon).Size(13, 13).Shrink(0).TextColor(fg)
-					if expanded {
-						ui.Row(c.Key(fmt.Sprintf("feature-content-expanded:%d", curTabItem.ID))).
-							Grow(1).MinWidth(0).Height(topbarTabHeight).
-							AlignItems(ui.Center).
-							Transition(featureExpandedContentTransition).
-							Children(func() {
-								if curTabItem.PathEditing {
-									a.viewFeaturePathInput(c, curTabItem)
-								} else {
-									a.viewFeatureBreadcrumbs(c, curTabItem)
-								}
-							})
-						if !pane.featureExpandedAt.IsZero() && c.Now().Sub(pane.featureExpandedAt) < dirPaneFeatureShield {
-							shield := ui.Box(c.Key(fmt.Sprintf("feature-expanded-shield:%d", curTabItem.ID))).
-								Absolute().Top(0).Left(0).Right(0).Bottom(0).
-								Radius(99).Cursor(ui.CursorText).
-								Role(ui.RoleButton).Label(a.t("pane.click_edit_strip"))
-							a.glassTooltip(c, shield, a.t("pane.click_edit_strip"))
-							if shield.Clicked() {
-								a.focusPaneForTab(curTabItem)
-								a.startPathEdit(curTabItem)
+					ui.Icon(c, a.dirTabIcon(curTabItem)).Size(13, 13).Shrink(0).TextColor(fg)
+					ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
+					if canClose {
+						closeBtn := a.topbarTabCloseButton(c)
+						if closeBtn.Clicked() {
+							paneID, tabID := pane.ID, curTabItem.ID
+							pendingTabOp = func() {
+								a.closeDirTab(paneID, tabID)
 							}
-							c.After(dirPaneFeatureShield)
 						}
-						return
 					}
-					ui.Row(c.Key(fmt.Sprintf("feature-content-collapsed:%d", curTabItem.ID))).
-						Grow(1).MinWidth(0).Height(topbarTabHeight).
-						AlignItems(ui.Center).Gap(6).
-						Transition(featureCollapsedContentTransition).
-						Children(func() {
-							ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
-							if canClose {
-								closeBtn := a.topbarTabCloseButton(c)
-								if closeBtn.Clicked() {
-									paneID, tabID := pane.ID, curTabItem.ID
-									pendingTabOp = func() {
-										a.closeDirTab(paneID, tabID)
-									}
-								}
-							}
-						})
 				})
 
 				el.PopoverMenu(func(m *ui.Menu) {
 					a.buildDirTabContextMenu(m, pane, curTabItem, idx, leafCount, canClose, &pendingTabOp)
 				}, a.contextMenuOptions())
 
-				if active {
-					if el.DoubleClicked() {
-						a.focusPaneForTab(curTabItem)
-						a.ensureFeatureTabExpanded(pane, curTabItem)
-						a.startPathEdit(curTabItem)
+				if !scrollLocked {
+					if active {
+						if el.DoubleClicked() {
+							a.focusPaneForTab(curTabItem)
+							a.ensureFeatureTabExpanded(pane, curTabItem)
+							a.startPathEdit(curTabItem)
+						} else if el.Clicked() {
+							a.focusPaneForTab(curTabItem)
+							if pane.featureExpandedTabID != curTabItem.ID {
+								a.expandFeatureTab(pane, curTabItem, c.Now())
+							}
+						}
 					} else if el.Clicked() {
-						a.focusPaneForTab(curTabItem)
-						if pane.featureExpandedTabID != curTabItem.ID {
-							a.expandFeatureTab(pane, curTabItem, c.Now())
+						paneID, tabIdx := pane.ID, idx
+						pendingTabOp = func() {
+							a.switchDirTab(paneID, tabIdx)
 						}
 					}
-				} else if el.Clicked() {
-					paneID, tabIdx := pane.ID, idx
-					pendingTabOp = func() {
-						a.switchDirTab(paneID, tabIdx)
-					}
-				}
-				if expanded && el.PressedOutside() {
-					if curTabItem.PathEditing {
-						a.cancelPathEdit(curTabItem)
-					}
-					a.collapseFeatureTab(pane)
-				}
-				if b := el.Bounds(); b.W > 0 {
-					prevTabRight = b.X + b.W
 				}
 			}
 		})
 
 		if hasRight {
 			rightBtn := a.topbarCircleButton(c, fmt.Sprintf("tabs-scroll-right:%d", pane.ID), theme.IconForward, a.t("tabs.scroll_right"), 12, topbarButtonDefault)
-			if rightBtn.Clicked() {
+			if !scrollLocked && rightBtn.Clicked() {
 				target := min(pane.tabScroll.MaxX, pane.tabScroll.X+dirTabScrollStep)
 				pane.tabScroll.ScrollTo(target, 0, tabScrollAnim)
 			}
 		}
 
 		newTabBtn := a.topbarCircleButton(c, fmt.Sprintf("new-tab:%d", pane.ID), theme.IconPlus, a.t("toolbar.new_tab"), 14, topbarButtonDefault)
-		if newTabBtn.Clicked() {
+		if !scrollLocked && newTabBtn.Clicked() {
 			paneID := pane.ID
 			pendingTabOp = func() {
 				a.openNewTabInPane(paneID)

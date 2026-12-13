@@ -25,16 +25,22 @@ const (
 	dirPaneTabsTopPad       float32 = dirPaneFeatureInset
 	fileListHeaderHeight    float32 = 26
 
-	dirPaneGlassBlurRadius  float32 = 12
-	dirPaneTintTop          float32 = 0.55
-	dirPaneTintBottom       float32 = 0.18
-	dirPaneFeatureGap                float32 = 6
-	dirPaneFeatureGroupPad           float32 = 2
-	dirPaneFeatureItemSize           float32 = 26
-	dirPaneFeatureExpandMax          float32 = 70
-	dirPaneFeatureCollapseUndershoot float32 = 10
-	dirPaneFeatureMinAnimatedWidth   float32 = 56
-	dirPaneFeatureShield                     = 260 * time.Millisecond
+	dirPaneGlassBlurRadius float32 = 6
+	dirPaneGlassFadeTail   float32 = 16
+	dirPaneTintTopDark     float32 = 0.42
+	dirPaneTintTopLight    float32 = 0.50
+	dirPaneTintBottomDark  float32 = 0.68
+	dirPaneTintBottomLight float32 = 0.72
+	dirPaneFeatureGap                    float32 = 6
+	dirPaneFeatureGroupPad               float32 = 2
+	dirPaneFeatureItemSize               float32 = 26
+	dirPaneFeatureExpandMax              float32 = 70
+	dirPaneFeatureExpandOvershootScale   float32 = 80
+	dirPaneFeatureExpandOvershootMax     float32 = 4.5
+	dirPaneFeatureCollapseOvershootScale float32 = 160
+	dirPaneFeatureCollapseUndershoot     float32 = 10
+	dirPaneFeatureMinAnimatedWidth       float32 = 56
+	dirPaneFeatureShield                         = 260 * time.Millisecond
 )
 
 var (
@@ -43,7 +49,7 @@ var (
 	// elastic compression rebound and velocity continuity on interruption.
 	dirPaneFeatureExpandSpring = ui.SpringOptions{
 		Duration:  360 * time.Millisecond,
-		Bounce:    0.34,
+		Bounce:    0.32,
 		Precision: 0.004,
 	}
 	dirPaneFeatureCollapseSpring = ui.SpringOptions{
@@ -53,6 +59,11 @@ var (
 	}
 	dirPaneFeatureExpandAnim   = ui.Animation{Spring: dirPaneFeatureExpandSpring}
 	dirPaneFeatureCollapseAnim = ui.Animation{Spring: dirPaneFeatureCollapseSpring}
+	dirPaneFeatureContentAnim  = ui.Animation{
+		Duration:  150 * time.Millisecond,
+		Ease:      ui.EaseOut,
+		NonMotion: true,
+	}
 
 	featureExpandedContentTransition = ui.ElementTransition{
 		Duration:     170 * time.Millisecond,
@@ -81,30 +92,32 @@ func (a *App) dirHeaderGlassBackground(c *ui.Context, key string, height float32
 
 	blur := ui.Box(c.Key(key + ":blur")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough()
 	if prefs.ReduceTransparency {
-		blur.Background(p.BgCanvas)
+		blur.Height(dirPaneTabsHeaderHeight).Background(p.BgCanvas)
 		return
 	}
+	// macOS Finder-style progressive variable blur: restrained ~6 DIP max sigma
+	// matching AppKit's scroll edge blur, tapering smoothly to 0 with no hard seam.
 	blur.Material(glass.Blur{
 		Radius: dirPaneGlassBlurRadius,
-		Mask:   &ui.LinearGradient{From: ui.RGB(0, 0, 0), To: ui.Transparent, Angle: 180},
+		Mask: &ui.LinearGradient{
+			From:  ui.RGB(0, 0, 0),
+			To:    ui.Transparent,
+			Angle: 180,
+		},
 	})
-	ui.Box(c.Key(key + ":edge")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough().
-		Material(glass.ScrollEdge{Background: p.BgCanvas})
 
-	base := dirHeaderTintBase(p)
+	// Airy translucent veil that preserves soft-focus silhouettes scrolling
+	// behind the floating Liquid Glass controls while keeping bar legibility crisp.
+	tintAlpha := dirPaneTintTopLight
+	if p.Dark {
+		tintAlpha = dirPaneTintTopDark
+	}
 	tint := ui.Box(c.Key(key + ":tint")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough()
 	tint.LinearGradient(ui.LinearGradient{
-		From:  base.Alpha(dirPaneTintTop * 0.65),
-		To:    base.Alpha(0),
+		From:  p.BgCanvas.Alpha(tintAlpha),
+		To:    transparentOf(p.BgCanvas),
 		Angle: 180,
 	})
-}
-
-func dirHeaderTintBase(p theme.Palette) ui.Color {
-	if p.Dark {
-		return p.BgElevated
-	}
-	return p.BgSidebar
 }
 
 func (a *App) fileListHeaderGlassBackground(c *ui.Context, key string, height float32) {
@@ -117,16 +130,14 @@ func (a *App) fileListHeaderGlassBackground(c *ui.Context, key string, height fl
 		return
 	}
 	blur.Material(glass.Blur{
-		Radius: dirPaneGlassBlurRadius,
-		Mask:   &ui.LinearGradient{From: ui.RGB(0, 0, 0), To: ui.Transparent, Angle: 180},
+		Radius: 5,
 	})
-	base := dirHeaderTintBase(p)
+	tintAlpha := dirPaneTintBottomLight
+	if p.Dark {
+		tintAlpha = dirPaneTintBottomDark
+	}
 	tint := ui.Box(c.Key(key + ":tint")).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough()
-	tint.LinearGradient(ui.LinearGradient{
-		From:  base.Alpha(dirPaneTintBottom),
-		To:    base.Alpha(0),
-		Angle: 180,
-	})
+	tint.Background(p.BgCanvas.Alpha(tintAlpha))
 }
 
 func (a *App) viewFeatureNavGroup(c *ui.Context, t *Tab) ui.Element {
@@ -450,7 +461,11 @@ func (a *App) expandFeatureTab(pane *DirPane, t *Tab, now time.Time) {
 	if pane == nil || t == nil {
 		return
 	}
+	if pane.featureExpandedTabID == 0 && pane.featureMorphTabID == 0 {
+		pane.featureExpandScrollX = pane.tabScroll.X
+	}
 	pane.featureExpandedTabID = t.ID
+	pane.featureMorphTabID = t.ID
 	pane.featureExpandedAt = now
 }
 
@@ -458,7 +473,11 @@ func (a *App) ensureFeatureTabExpanded(pane *DirPane, t *Tab) {
 	if pane == nil || t == nil || pane.featureExpandedTabID == t.ID {
 		return
 	}
+	if pane.featureExpandedTabID == 0 && pane.featureMorphTabID == 0 {
+		pane.featureExpandScrollX = pane.tabScroll.X
+	}
 	pane.featureExpandedTabID = t.ID
+	pane.featureMorphTabID = t.ID
 	pane.featureExpandedAt = time.Time{}
 }
 
@@ -470,8 +489,23 @@ func (a *App) collapseFeatureTab(pane *DirPane) {
 	pane.featureExpandedAt = time.Time{}
 }
 
-func featureExpandedRect(tabRect, stripRect ui.Rect, progress float32) ui.Rect {
-	if tabRect.W <= 0 || stripRect.W <= 0 {
+func clamp01(v float32) float32 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+// featureExpandedRect interpolates a tab capsule from its resting rect (progress=0)
+// to fill areaRect on both the left and right (progress=1). Spring overshoot
+// (progress>1) adds a smooth, bounded elastic puff into the inter-control gap,
+// and collapse undershoot (progress<0) gently cushions compression before
+// rebounding cleanly to the tab's exact resting rect.
+func featureExpandedRect(tabRect, areaRect ui.Rect, progress float32) ui.Rect {
+	if tabRect.W <= 0 || areaRect.W <= 0 {
 		return tabRect
 	}
 	if progress < -0.12 {
@@ -479,41 +513,49 @@ func featureExpandedRect(tabRect, stripRect ui.Rect, progress float32) ui.Rect {
 	} else if progress > 1.12 {
 		progress = 1.12
 	}
-	availLeft := max(float32(0), tabRect.X-stripRect.X)
-	availRight := max(float32(0), stripRect.X+stripRect.W-(tabRect.X+tabRect.W))
-	budget := min(dirPaneFeatureExpandMax*2, availLeft+availRight)
-	leftTarget := min(dirPaneFeatureExpandMax, availLeft)
-	rightTarget := budget - leftTarget
-	if rightTarget > availRight {
-		rightTarget = availRight
-		leftTarget = budget - rightTarget
-	}
-	leftExtend := leftTarget * progress
-	rightExtend := rightTarget * progress
 
-	x := tabRect.X - leftExtend
-	w := tabRect.W + leftExtend + rightExtend
-	if progress < 0 {
-		minW := min(tabRect.W, max(dirPaneFeatureMinAnimatedWidth, tabRect.W-dirPaneFeatureCollapseUndershoot))
-		if w < minW {
-			deficit := minW - w
-			if total := leftTarget + rightTarget; total > 0 {
-				x -= deficit * (leftTarget / total)
-			}
-			w = minW
+	areaRight := areaRect.X + areaRect.W
+	startW := min(tabRect.W, areaRect.W)
+	startLeft := max(areaRect.X, min(tabRect.X, areaRight-startW))
+	startRight := min(areaRight, startLeft+startW)
+	startW = startRight - startLeft
+	if startW <= 0 {
+		return areaRect
+	}
+
+	leftDist := max(float32(0), startLeft-areaRect.X)
+	rightDist := max(float32(0), areaRight-startRight)
+	totalDist := leftDist + rightDist
+	if totalDist <= 0 {
+		return ui.Rect{X: startLeft, Y: tabRect.Y, W: startW, H: tabRect.H}
+	}
+
+	var leftExtend, rightExtend float32
+	switch {
+	case progress > 1:
+		over := progress - 1
+		leftOver := min(dirPaneFeatureExpandOvershootMax, min(leftDist, dirPaneFeatureExpandOvershootScale)*over)
+		rightOver := min(dirPaneFeatureExpandOvershootMax, min(rightDist, dirPaneFeatureExpandOvershootScale)*over)
+		leftExtend = leftDist + leftOver
+		rightExtend = rightDist + rightOver
+	case progress < 0:
+		scale := min(totalDist, dirPaneFeatureCollapseOvershootScale)
+		compress := scale * (-progress)
+		maxCompress := min(dirPaneFeatureCollapseUndershoot, max(float32(0), startW-dirPaneFeatureMinAnimatedWidth))
+		if compress > maxCompress {
+			compress = maxCompress
 		}
+		leftShare := leftDist / totalDist
+		rightShare := rightDist / totalDist
+		leftExtend = -compress * leftShare
+		rightExtend = -compress * rightShare
+	default:
+		leftExtend = leftDist * progress
+		rightExtend = rightDist * progress
 	}
-	if x < stripRect.X {
-		w -= stripRect.X - x
-		x = stripRect.X
-	}
-	if right := stripRect.X + stripRect.W; x+w > right {
-		w = right - x
-	}
-	if progress >= 0 && w < tabRect.W {
-		x = tabRect.X
-		w = tabRect.W
-	}
+
+	x := startLeft - leftExtend
+	w := startW + leftExtend + rightExtend
 	return ui.Rect{X: x, Y: tabRect.Y, W: w, H: tabRect.H}
 }
 

@@ -1,6 +1,9 @@
 package mainwin
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -359,7 +362,7 @@ func TestDirSplitMinimumWidthCoversTopbarControls(t *testing.T) {
 }
 
 func TestFeatureExpandedRectBounds(t *testing.T) {
-	strip := ui.Rect{X: 0, Y: 0, W: 600, H: 36}
+	area := ui.Rect{X: 100, Y: 0, W: 600, H: 30}
 	cases := []struct {
 		name     string
 		tab      ui.Rect
@@ -367,66 +370,67 @@ func TestFeatureExpandedRectBounds(t *testing.T) {
 		want     ui.Rect
 	}{
 		{
-			name:     "both sides extend up to 70",
-			tab:      ui.Rect{X: 200, Y: 0, W: 120, H: 30},
+			name:     "middle tab extends both left and right to fill full area",
+			tab:      ui.Rect{X: 300, Y: 0, W: 120, H: 30},
 			progress: 1,
-			want:     ui.Rect{X: 130, Y: 0, W: 260, H: 30},
+			want:     ui.Rect{X: 100, Y: 0, W: 600, H: 30},
 		},
 		{
-			name:     "left shortage compensates on the right",
-			tab:      ui.Rect{X: 10, Y: 0, W: 120, H: 30},
+			name:     "left-anchored tab extends right to fill full area",
+			tab:      ui.Rect{X: 100, Y: 0, W: 120, H: 30},
 			progress: 1,
-			want:     ui.Rect{X: 0, Y: 0, W: 260, H: 30},
+			want:     ui.Rect{X: 100, Y: 0, W: 600, H: 30},
 		},
 		{
-			name:     "right shortage compensates on the left",
-			tab:      ui.Rect{X: 470, Y: 0, W: 120, H: 30},
+			name:     "right-anchored tab extends left to fill full area",
+			tab:      ui.Rect{X: 580, Y: 0, W: 120, H: 30},
 			progress: 1,
-			want:     ui.Rect{X: 340, Y: 0, W: 260, H: 30},
+			want:     ui.Rect{X: 100, Y: 0, W: 600, H: 30},
 		},
 		{
-			name:     "left edge expands into free space",
-			tab:      ui.Rect{X: 60, Y: 0, W: 120, H: 30},
-			progress: 1,
-			want:     ui.Rect{X: 0, Y: 0, W: 260, H: 30},
-		},
-		{
-			name:     "spring progress moves both sides",
-			tab:      ui.Rect{X: 200, Y: 0, W: 120, H: 30},
+			name:     "halfway progress moves both left and right edges simultaneously",
+			tab:      ui.Rect{X: 300, Y: 0, W: 120, H: 30},
 			progress: 0.5,
-			want:     ui.Rect{X: 165, Y: 0, W: 190, H: 30},
+			want:     ui.Rect{X: 200, Y: 0, W: 360, H: 30},
 		},
 		{
-			name:     "expand overshoot extends past target when space allows",
-			tab:      ui.Rect{X: 0, Y: 0, W: 120, H: 30},
-			progress: 1.06,
-			want:     ui.Rect{X: 0, Y: 0, W: 120 + 140*1.06, H: 30},
+			name:     "rest progress returns exact original tab rect",
+			tab:      ui.Rect{X: 300, Y: 0, W: 120, H: 30},
+			progress: 0,
+			want:     ui.Rect{X: 300, Y: 0, W: 120, H: 30},
+		},
+		{
+			name:     "expand overshoot adds smooth bounded puff on expanding edges",
+			tab:      ui.Rect{X: 300, Y: 0, W: 120, H: 30},
+			progress: 1.05,
+			want:     ui.Rect{X: 100 - dirPaneFeatureExpandOvershootScale*0.05, Y: 0, W: 600 + 2*dirPaneFeatureExpandOvershootScale*0.05, H: 30},
+		},
+		{
+			name:     "left-anchored tab overshoot only extends right edge",
+			tab:      ui.Rect{X: 100, Y: 0, W: 120, H: 30},
+			progress: 1.05,
+			want:     ui.Rect{X: 100, Y: 0, W: 600 + dirPaneFeatureExpandOvershootScale*0.05, H: 30},
 		},
 		{
 			name:     "collapse undershoot gently compresses left-anchored tab",
-			tab:      ui.Rect{X: 0, Y: 0, W: 120, H: 30},
+			tab:      ui.Rect{X: 100, Y: 0, W: 120, H: 30},
 			progress: -0.05,
-			want:     ui.Rect{X: 0, Y: 0, W: 120 - 140*0.05, H: 30},
+			want:     ui.Rect{X: 100, Y: 0, W: 120 - dirPaneFeatureCollapseOvershootScale*0.05, H: 30},
 		},
 		{
 			name:     "collapse undershoot stays bounded by max compression",
-			tab:      ui.Rect{X: 0, Y: 0, W: 120, H: 30},
+			tab:      ui.Rect{X: 100, Y: 0, W: 120, H: 30},
 			progress: -0.12,
-			want:     ui.Rect{X: 0, Y: 0, W: 120 - dirPaneFeatureCollapseUndershoot, H: 30},
+			want:     ui.Rect{X: 100, Y: 0, W: 120 - dirPaneFeatureCollapseUndershoot, H: 30},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := featureExpandedRect(tc.tab, strip, tc.progress)
+			got := featureExpandedRect(tc.tab, area, tc.progress)
 			if got != tc.want {
 				t.Fatalf("expanded rect = %+v, want %+v", got, tc.want)
 			}
 		})
-	}
-
-	narrow := ui.Rect{X: 0, Y: 0, W: 200, H: 36}
-	if got := featureExpandedRect(ui.Rect{X: 60, Y: 0, W: 120, H: 30}, narrow, 1); got.X < 0 || got.X+got.W > 200 {
-		t.Fatalf("expanded rect %+v escaped the strip", got)
 	}
 }
 
@@ -442,14 +446,11 @@ func TestFeatureBarSelectedTabExpandsAndDoubleClickEdits(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected %q tab", app.tabDisplayTitle(tab))
 	}
-	newTab, ok := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab"))
-	if !ok {
-		t.Fatalf("expected %q button", app.t("toolbar.new_tab"))
-	}
 	centerX := info.Bounds.X + info.Bounds.W/2
 	centerY := info.Bounds.Y + info.Bounds.H/2
-	if span := pane.featureExpandRight - pane.featureExpandLeft; span < info.Bounds.W+dirPaneFeatureExpandMax {
-		t.Fatalf("feature tab expansion space = %v, want the free bar area beyond the %v tab", span, info.Bounds.W)
+	areaSpan := pane.featureExpandRight - pane.featureExpandLeft
+	if areaSpan < info.Bounds.W+dirPaneFeatureExpandMax {
+		t.Fatalf("feature tab expansion space = %v, want free area beyond %v tab", areaSpan, info.Bounds.W)
 	}
 
 	tt.ClickAt(centerX, centerY)
@@ -457,25 +458,18 @@ func TestFeatureBarSelectedTabExpandsAndDoubleClickEdits(t *testing.T) {
 	if pane.featureExpandedTabID != tab.ID {
 		t.Fatalf("selected tab click did not expand: got %d, want %d", pane.featureExpandedTabID, tab.ID)
 	}
-	tt.Advance(600 * time.Millisecond)
+	tt.Advance(650 * time.Millisecond)
 	tt.Frame()
 
 	expanded, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(tab))
 	if !ok {
 		t.Fatalf("expected expanded %q tab", app.tabDisplayTitle(tab))
 	}
-	if expanded.Bounds.W < info.Bounds.W+dirPaneFeatureExpandMax {
-		t.Fatalf("expanded tab width = %v, want at least %v", expanded.Bounds.W, info.Bounds.W+dirPaneFeatureExpandMax)
+	if diff := expanded.Bounds.X - pane.featureExpandLeft; diff < -0.5 || diff > 0.5 {
+		t.Fatalf("expanded tab left = %.2f, want %.2f", expanded.Bounds.X, pane.featureExpandLeft)
 	}
-	movedNewTab, ok := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab"))
-	if !ok {
-		t.Fatalf("expected %q button after expansion", app.t("toolbar.new_tab"))
-	}
-	if movedNewTab.Bounds.X <= newTab.Bounds.X {
-		t.Fatalf("new tab did not move right: %v -> %v", newTab.Bounds, movedNewTab.Bounds)
-	}
-	if movedNewTab.Bounds.X < expanded.Bounds.X+expanded.Bounds.W {
-		t.Fatalf("new tab %v overlaps expanded tab %v", movedNewTab.Bounds, expanded.Bounds)
+	if diff := expanded.Bounds.W - areaSpan; diff < -0.5 || diff > 0.5 {
+		t.Fatalf("expanded tab width = %.2f, want full area %.2f", expanded.Bounds.W, areaSpan)
 	}
 
 	// A press outside the expanded pill collapses it.
@@ -499,66 +493,107 @@ func TestFeatureBarSelectedTabExpandsAndDoubleClickEdits(t *testing.T) {
 	}
 }
 
-func TestFeatureBarExpandedTabPushesFollowingTabs(t *testing.T) {
-	app, _, dirB, dirC := newDirSplitTestApp(t, i18n.LangEN)
-	tt := ui.NewTester(app.View, 1100, 700)
+func TestFeatureBarExpandedMiddleTabFillsAreaAndLocksScroll(t *testing.T) {
+	app, _, _, _ := newDirSplitTestApp(t, i18n.LangEN)
+	tt := ui.NewTester(app.View, 920, 700)
 	tt.Frame()
 	tt.Frame()
 
-	app.openNewTab()
-	app.navigateTo(app.curTab(), app.curTab().HostID, dirB, "")
-	app.openNewTab()
-	app.navigateTo(app.curTab(), app.curTab().HostID, dirC, "")
-	tt.Frame()
-
+	// Create enough uniquely named tabs to overflow and scroll the tab strip.
+	baseTmp := t.TempDir()
+	for i := 1; i <= 6; i++ {
+		dir := filepath.Join(baseTmp, fmt.Sprintf("folder-%d", i))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		app.openNewTab()
+		app.navigateTo(app.curTab(), app.curTab().HostID, dir, "")
+	}
 	pane := app.activeDirPane()
-	app.switchDirTab(pane.ID, 1)
 	tt.Frame()
 	tt.Frame()
 
-	first, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[0]))
-	if !ok {
-		t.Fatal("first tab is missing")
+	// Scroll to the middle and select a tab sitting in the middle of the strip.
+	pane.tabScroll.X = pane.tabScroll.MaxX / 2
+	app.switchDirTab(pane.ID, 3)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+
+	lockedScrollX := pane.tabScroll.X
+	targetTab := pane.Tabs[3]
+	startBounds := targetTab.featureTabBounds
+	if startBounds.W <= 0 {
+		t.Fatalf("expected valid resting bounds for middle tab, got %+v", startBounds)
 	}
-	middle, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[1]))
-	if !ok {
-		t.Fatal("middle tab is missing")
-	}
-	last, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[2]))
-	if !ok {
-		t.Fatal("last tab is missing")
-	}
-	newTab, ok := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab"))
-	if !ok {
-		t.Fatal("new tab button is missing")
+	areaLeft := pane.featureExpandLeft
+	areaRight := pane.featureExpandRight
+	if startBounds.X <= areaLeft+10 || startBounds.X+startBounds.W >= areaRight-10 {
+		t.Fatalf("expected middle tab strictly inside expansion area [%.1f..%.1f], got %+v", areaLeft, areaRight, startBounds)
 	}
 
-	tt.ClickAt(middle.Bounds.X+middle.Bounds.W/2, middle.Bounds.Y+middle.Bounds.H/2)
+	// Click middle tab to expand both left and right across the full area.
+	tt.ClickAt(startBounds.X+startBounds.W/2, startBounds.Y+startBounds.H/2)
 	tt.Frame()
+	tt.Advance(60 * time.Millisecond)
+	tt.Frame()
+	midExpand, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(targetTab))
+	if !ok {
+		t.Fatal("expanded morph pill missing mid-expand")
+	}
+	if midExpand.Bounds.X >= startBounds.X || midExpand.Bounds.X+midExpand.Bounds.W <= startBounds.X+startBounds.W {
+		t.Fatalf("expected expansion to extend both left and right from %+v, got %+v", startBounds, midExpand.Bounds)
+	}
+
 	tt.Advance(600 * time.Millisecond)
 	tt.Frame()
+	fullExpanded, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(targetTab))
+	if !ok {
+		t.Fatal("expanded morph pill missing at rest")
+	}
+	if diff := fullExpanded.Bounds.X - areaLeft; diff < -0.5 || diff > 0.5 {
+		t.Fatalf("expanded left = %.2f, want area left %.2f", fullExpanded.Bounds.X, areaLeft)
+	}
+	if diff := (fullExpanded.Bounds.X + fullExpanded.Bounds.W) - areaRight; diff < -0.5 || diff > 0.5 {
+		t.Fatalf("expanded right = %.2f, want area right %.2f", fullExpanded.Bounds.X+fullExpanded.Bounds.W, areaRight)
+	}
 
-	firstAfter, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[0]))
-	middleAfter, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[1]))
-	lastAfter, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[2]))
-	newTabAfter, _ := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab"))
-	if firstAfter.Bounds != first.Bounds {
-		t.Fatalf("first tab moved: %v -> %v", first.Bounds, firstAfter.Bounds)
+	// Attempting to scroll while expanded must not move the tab strip.
+	tt.Wheel(fullExpanded.Bounds.X+fullExpanded.Bounds.W/2, fullExpanded.Bounds.Y+fullExpanded.Bounds.H/2, 120, 0)
+	tt.Frame()
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if diff := pane.tabScroll.X - lockedScrollX; diff < -0.5 || diff > 0.5 {
+		t.Fatalf("tab strip scrolled while expanded: %.2f -> %.2f", lockedScrollX, pane.tabScroll.X)
 	}
-	if middleAfter.Bounds.W < middle.Bounds.W+dirPaneFeatureExpandMax {
-		t.Fatalf("middle tab width = %v, want at least %v", middleAfter.Bounds.W, middle.Bounds.W+dirPaneFeatureExpandMax)
+
+	// Clicking outside collapses back smoothly to the exact original middle position.
+	tt.ClickAt(fullExpanded.Bounds.X+fullExpanded.Bounds.W/2, 3)
+	tt.Frame()
+	tt.Advance(60 * time.Millisecond)
+	tt.Frame()
+	midCollapse, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(targetTab))
+	if !ok {
+		t.Fatal("morph pill missing mid-collapse")
 	}
-	if lastAfter.Bounds.X <= last.Bounds.X {
-		t.Fatalf("following tab did not move right: %v -> %v", last.Bounds, lastAfter.Bounds)
+	if midCollapse.Bounds.X <= areaLeft || midCollapse.Bounds.X >= startBounds.X ||
+		midCollapse.Bounds.X+midCollapse.Bounds.W >= areaRight || midCollapse.Bounds.X+midCollapse.Bounds.W <= startBounds.X+startBounds.W {
+		t.Fatalf("expected collapse to retract smoothly from both sides toward %+v, got %+v", startBounds, midCollapse.Bounds)
 	}
-	if newTabAfter.Bounds.X <= newTab.Bounds.X {
-		t.Fatalf("new tab did not move right: %v -> %v", newTab.Bounds, newTabAfter.Bounds)
+
+	tt.Advance(600 * time.Millisecond)
+	tt.Frame()
+	if pane.featureMorphTabID != 0 {
+		t.Fatalf("expected morph overlay to clear once settled, got %d", pane.featureMorphTabID)
 	}
-	if middleAfter.Bounds.X < firstAfter.Bounds.X+firstAfter.Bounds.W ||
-		lastAfter.Bounds.X < middleAfter.Bounds.X+middleAfter.Bounds.W ||
-		newTabAfter.Bounds.X < lastAfter.Bounds.X+lastAfter.Bounds.W {
-		t.Fatalf("expanded tab overlaps its neighbors: first=%v middle=%v last=%v new=%v",
-			firstAfter.Bounds, middleAfter.Bounds, lastAfter.Bounds, newTabAfter.Bounds)
+	if diff := pane.tabScroll.X - lockedScrollX; diff < -0.5 || diff > 0.5 {
+		t.Fatalf("tab strip scroll drifted across expand/collapse: %.2f -> %.2f", lockedScrollX, pane.tabScroll.X)
+	}
+	if diff := targetTab.featureTabBounds.X - startBounds.X; diff < -0.5 || diff > 0.5 {
+		t.Fatalf("tab did not return to original X: %.2f vs %.2f", targetTab.featureTabBounds.X, startBounds.X)
+	}
+	if diff := targetTab.featureTabBounds.W - startBounds.W; diff < -0.5 || diff > 0.5 {
+		t.Fatalf("tab did not return to original W: %.2f vs %.2f", targetTab.featureTabBounds.W, startBounds.W)
 	}
 }
 
@@ -575,14 +610,10 @@ func TestFeatureBarExpandAndCollapseSpringMotion(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected %q tab", tabTitle)
 	}
-	restNewTab, ok := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab"))
-	if !ok {
-		t.Fatalf("expected %q button", app.t("toolbar.new_tab"))
-	}
 	centerX := restTab.Bounds.X + restTab.Bounds.W/2
 	centerY := restTab.Bounds.Y + restTab.Bounds.H/2
 
-	// 1. Expand: brisk spring with tasteful positive overshoot and clean settle.
+	// 1. Expand: brisk spring to fill full area with subtle overshoot and clean settle.
 	tt.ClickAt(centerX, centerY)
 	tt.Frame()
 	if pane.featureExpandedTabID != tab.ID {
@@ -609,13 +640,13 @@ func TestFeatureBarExpandAndCollapseSpringMotion(t *testing.T) {
 		}
 	}
 	settledExpanded, _ := tt.AccessByRole(ui.RoleGroup, tabTitle)
-	settledNewTab, _ := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab"))
 	if midExpandW <= restTab.Bounds.W || midExpandW >= settledExpanded.Bounds.W {
 		t.Fatalf("expected smooth mid-expand width between %v and %v, got %v", restTab.Bounds.W, settledExpanded.Bounds.W, midExpandW)
 	}
 	overshoot := peakExpandW - settledExpanded.Bounds.W
-	if overshoot < 3 || overshoot > 16 {
-		t.Fatalf("expected Apple-style expand overshoot in [3, 16]px, got %.2fpx (peak=%.2f settled=%.2f)", overshoot, peakExpandW, settledExpanded.Bounds.W)
+	if overshoot < 1.5 || overshoot > dirPaneFeatureExpandOvershootMax*2+0.5 {
+		t.Fatalf("expected Apple-style expand overshoot in [1.5, %.1f]px, got %.2fpx (peak=%.2f settled=%.2f)",
+			dirPaneFeatureExpandOvershootMax*2, overshoot, peakExpandW, settledExpanded.Bounds.W)
 	}
 	if tt.FramePending() {
 		t.Fatalf("expected expand animation to settle within 640ms")
@@ -623,7 +654,7 @@ func TestFeatureBarExpandAndCollapseSpringMotion(t *testing.T) {
 	t.Logf("expand: rest=%.1f mid(60ms)=%.1f peak=%.1f settled=%.1f overshoot=+%.2fpx",
 		restTab.Bounds.W, midExpandW, peakExpandW, settledExpanded.Bounds.W, overshoot)
 
-	// 2. Collapse: smooth spring contraction with subtle elastic rebound (not instant snap).
+	// 2. Collapse: smooth spring contraction back to original position with subtle elastic rebound.
 	tt.ClickAt(centerX, 3)
 	tt.Frame()
 	if pane.featureExpandedTabID != 0 {
@@ -635,7 +666,6 @@ func TestFeatureBarExpandAndCollapseSpringMotion(t *testing.T) {
 
 	var minCollapseW = settledExpanded.Bounds.W
 	var midCollapseW float32
-	var midCollapseNewTabX float32
 	for elapsed := 20 * time.Millisecond; elapsed <= 600*time.Millisecond; elapsed += 20 * time.Millisecond {
 		tt.Advance(20 * time.Millisecond)
 		tt.Frame()
@@ -645,33 +675,25 @@ func TestFeatureBarExpandAndCollapseSpringMotion(t *testing.T) {
 		}
 		if elapsed == 60*time.Millisecond {
 			midCollapseW = cur.Bounds.W
-			if nt, ok := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab")); ok {
-				midCollapseNewTabX = nt.Bounds.X
-			}
 		}
 		if cur.Bounds.W < minCollapseW {
 			minCollapseW = cur.Bounds.W
 		}
 	}
 	settledCollapsed, _ := tt.AccessByRole(ui.RoleGroup, tabTitle)
-	collapsedNewTab, _ := tt.AccessByRole(ui.RoleButton, app.t("toolbar.new_tab"))
 	if midCollapseW <= restTab.Bounds.W || midCollapseW >= settledExpanded.Bounds.W {
 		t.Fatalf("expected smooth mid-collapse width between %v and %v, got %v", restTab.Bounds.W, settledExpanded.Bounds.W, midCollapseW)
-	}
-	if midCollapseNewTabX <= restNewTab.Bounds.X || midCollapseNewTabX >= settledNewTab.Bounds.X {
-		t.Fatalf("expected new-tab button to follow collapse smoothly between %v and %v, got %v",
-			restNewTab.Bounds.X, settledNewTab.Bounds.X, midCollapseNewTabX)
 	}
 	undershoot := restTab.Bounds.W - minCollapseW
 	if undershoot < 2 || undershoot > dirPaneFeatureCollapseUndershoot+0.5 {
 		t.Fatalf("expected subtle collapse elastic rebound in [2, %.1f]px, got %.2fpx (min=%.2f rest=%.2f)",
 			dirPaneFeatureCollapseUndershoot, undershoot, minCollapseW, restTab.Bounds.W)
 	}
+	if diff := settledCollapsed.Bounds.X - restTab.Bounds.X; diff < -0.5 || diff > 0.5 {
+		t.Fatalf("collapsed tab X settled at %.2f, want %.2f", settledCollapsed.Bounds.X, restTab.Bounds.X)
+	}
 	if diff := settledCollapsed.Bounds.W - restTab.Bounds.W; diff < -0.5 || diff > 0.5 {
 		t.Fatalf("collapsed tab width settled at %.2f, want %.2f", settledCollapsed.Bounds.W, restTab.Bounds.W)
-	}
-	if diff := collapsedNewTab.Bounds.X - restNewTab.Bounds.X; diff < -0.5 || diff > 0.5 {
-		t.Fatalf("new-tab button settled at %.2f, want %.2f", collapsedNewTab.Bounds.X, restNewTab.Bounds.X)
 	}
 	if tt.FramePending() {
 		t.Fatalf("expected collapse animation to settle within 600ms")
@@ -702,21 +724,19 @@ func TestFeatureBarExpandAndCollapseSpringMotion(t *testing.T) {
 		t.Fatalf("interrupted collapse settled at %.2f, want %.2f", afterInterrupt.Bounds.W, restTab.Bounds.W)
 	}
 
-	// 4. Switching tabs smoothly collapses the previously expanded tab.
+	// 4. Switching tabs programmatically smoothly collapses the previously expanded tab.
 	app.openNewTab()
 	app.navigateTo(app.curTab(), app.curTab().HostID, dirB, "")
 	app.switchDirTab(pane.ID, 0)
 	tt.Frame()
 	tt.Frame()
 	tab0Rest, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[0]))
-	tab1Rest, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[1]))
 	tt.ClickAt(tab0Rest.Bounds.X+tab0Rest.Bounds.W/2, tab0Rest.Bounds.Y+tab0Rest.Bounds.H/2)
 	tt.Frame()
 	tt.Advance(600 * time.Millisecond)
 	tt.Frame()
 	tab0Expanded, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[0]))
-	tab1Shifted, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[1]))
-	tt.ClickAt(tab1Shifted.Bounds.X+tab1Shifted.Bounds.W/2, tab1Shifted.Bounds.Y+tab1Shifted.Bounds.H/2)
+	app.switchDirTab(pane.ID, 1)
 	tt.Frame()
 	tt.Advance(60 * time.Millisecond)
 	tt.Frame()
@@ -728,12 +748,8 @@ func TestFeatureBarExpandAndCollapseSpringMotion(t *testing.T) {
 	tt.Advance(600 * time.Millisecond)
 	tt.Frame()
 	tab0Final, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[0]))
-	tab1Final, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[1]))
 	if diff := tab0Final.Bounds.W - tab0Rest.Bounds.W; diff < -0.5 || diff > 0.5 {
 		t.Fatalf("tab 0 did not settle back to rest width: got %.2f, want %.2f", tab0Final.Bounds.W, tab0Rest.Bounds.W)
-	}
-	if diff := tab1Final.Bounds.X - tab1Rest.Bounds.X; diff < -0.5 || diff > 0.5 {
-		t.Fatalf("tab 1 did not glide back to original X: got %.2f, want %.2f", tab1Final.Bounds.X, tab1Rest.Bounds.X)
 	}
 
 	// 5. ReduceMotion skips spring motion and snaps width immediately.
@@ -743,9 +759,9 @@ func TestFeatureBarExpandAndCollapseSpringMotion(t *testing.T) {
 	tt.ClickAt(tab1Cur.Bounds.X+tab1Cur.Bounds.W/2, tab1Cur.Bounds.Y+tab1Cur.Bounds.H/2)
 	tt.Frame()
 	tab1ReducedExp, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[1]))
-	if tab1ReducedExp.Bounds.W < tab1Cur.Bounds.W+dirPaneFeatureExpandMax {
-		t.Fatalf("ReduceMotion expand did not reach full width immediately: got %.2f from %.2f",
-			tab1ReducedExp.Bounds.W, tab1Cur.Bounds.W)
+	if diff := tab1ReducedExp.Bounds.W - (pane.featureExpandRight - pane.featureExpandLeft); diff < -0.5 || diff > 0.5 {
+		t.Fatalf("ReduceMotion expand did not reach full area immediately: got %.2f, want %.2f",
+			tab1ReducedExp.Bounds.W, pane.featureExpandRight-pane.featureExpandLeft)
 	}
 	tt.ClickAt(tab1Cur.Bounds.X, 3)
 	tt.Frame()
@@ -753,5 +769,58 @@ func TestFeatureBarExpandAndCollapseSpringMotion(t *testing.T) {
 	if diff := tab1ReducedCol.Bounds.W - tab1Cur.Bounds.W; diff < -0.5 || diff > 0.5 {
 		t.Fatalf("ReduceMotion collapse did not return immediately: got %.2f, want %.2f",
 			tab1ReducedCol.Bounds.W, tab1Cur.Bounds.W)
+	}
+}
+
+func TestTopbarProgressiveBlurShowsScrolledContent(t *testing.T) {
+	app, dirA, _, _ := newDirSplitTestApp(t, i18n.LangEN)
+	for i := 0; i < 40; i++ {
+		name := filepath.Join(dirA, fmt.Sprintf("preview-item-%02d.png", i))
+		if err := os.WriteFile(name, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.refreshTabPreserveSelection(app.curTab())
+	app.setPreviewOpen(false)
+	app.setSidebarOpen(false)
+	app.SetViewMode(ViewGrid)
+
+	const winW, winH = 920, 620
+	tt := ui.NewTester(app.View, winW, winH)
+	tt.SetDark(true)
+	tt.Frame()
+	tt.Frame()
+
+	// Sample the topbar band before scrolling vs after scrolling grid items behind it.
+	sampleTopBand := func() []uint8 {
+		img := tt.Image()
+		b := img.Bounds()
+		headerH := dirPaneTabsHeaderHeight
+		h := min(int(headerH), b.Dy())
+		out := make([]uint8, 0, b.Dx()*h*4)
+		for y := 0; y < h; y++ {
+			off := img.PixOffset(0, y)
+			out = append(out, img.Pix[off:off+b.Dx()*4]...)
+		}
+		return out
+	}
+
+	before := sampleTopBand()
+	app.curTab().gridScroll.Y = 90
+	tt.Frame()
+	tt.Frame()
+	after := sampleTopBand()
+
+	changed := 0
+	for i := 0; i+3 < len(before) && i+3 < len(after); i += 4 {
+		dr := int(before[i]) - int(after[i])
+		dg := int(before[i+1]) - int(after[i+1])
+		db := int(before[i+2]) - int(after[i+2])
+		if dr*dr+dg*dg+db*db > 16 {
+			changed++
+		}
+	}
+	if changed < 200 {
+		t.Fatalf("expected scrolled grid content to show progressively blurred through the topbar, only %d pixels changed", changed)
 	}
 }

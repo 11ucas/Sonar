@@ -70,7 +70,9 @@ type DirPane struct {
 	scrollReqTabID uint64
 
 	featureExpandedTabID uint64
+	featureMorphTabID    uint64
 	featureExpandedAt    time.Time
+	featureExpandScrollX float32
 	featureExpandLeft    float32
 	featureExpandRight   float32
 }

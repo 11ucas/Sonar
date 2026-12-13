@@ -473,7 +473,7 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 
 	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
 		// Non-clickable column header with locked descending sort indicator on the active time column.
-		header := a.stickyFileListHeader(c, "folder:column-header")
+		header := a.stickyFileListHeader(c, "folder:column-header", 0)
 		cols := a.recentFileListColumns(header)
 		header.Children(func() {
 			ui.Text(c, a.t("pane.col_name")).FontSize(11.5).TextColor(p.TextMuted).Grow(1).Shrink(1).MinWidth(0)
