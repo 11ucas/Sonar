@@ -261,7 +261,9 @@ func TestQuickJumpStructuredSections2DNavigationAndActivation(t *testing.T) {
 	}
 
 	// Empty-section auto-collapse: only Other hits -> Media & Apps sections must not render.
-	app.showSidebar = false
+	// Collapse the sidebar and settle its animation so macOS's "Applications" favorite
+	// doesn't produce a false positive against the modal's "Applications" section title.
+	app.setSidebarOpen(false)
 	app.quickOpen = true
 	app.quickQuery = "notes"
 	app.quickResultsQ = "notes"
@@ -272,8 +274,11 @@ func TestQuickJumpStructuredSections2DNavigationAndActivation(t *testing.T) {
 	})
 	app.resetQuickSelection()
 	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
 	if tt.HasText(app.t("quick.section_media")) || tt.HasText(app.t("quick.section_apps")) || tt.HasText("Safari") || tt.HasText("Slack") {
-		t.Fatal("expected empty Media and Apps sections to collapse automatically")
+		t.Fatalf("expected empty Media and Apps sections to collapse automatically (media=%v apps=%v safari=%v slack=%v)",
+			tt.HasText(app.t("quick.section_media")), tt.HasText(app.t("quick.section_apps")), tt.HasText("Safari"), tt.HasText("Slack"))
 	}
 	if !tt.HasText(app.t("quick.section_other")) {
 		t.Fatal("expected non-empty Other section header to remain visible")
