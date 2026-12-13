@@ -24,6 +24,7 @@ import (
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/11ucas/sonar/internal/updater"
 	"github.com/egoist/mygo/ui"
@@ -1422,6 +1423,7 @@ func TestQuickJumpAsyncSearchNonBlockingAndStaleDiscard(t *testing.T) {
 	}
 	defer eng.Close()
 	eng.Search.ConfigureSystemSearch(nil)
+	eng.Search.SetAppDiscoverFn(func(string) []search.InstalledApp { return nil })
 	eng.Search.RecordVisit(context.Background(), provider.LocalHostID, filepath.Join(tmp, "alpha_report.md"))
 
 	app := NewApp(eng, tmp)
@@ -1510,6 +1512,7 @@ func TestQuickSearchDebounceCoalescesTyping(t *testing.T) {
 	}
 	defer eng.Close()
 	eng.Search.ConfigureSystemSearch(nil)
+	eng.Search.SetAppDiscoverFn(func(string) []search.InstalledApp { return nil })
 	eng.Search.RecordVisit(context.Background(), provider.LocalHostID, filepath.Join(tmp, "alpha_report.md"))
 
 	app := NewApp(eng, tmp)

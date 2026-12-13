@@ -185,11 +185,13 @@ func transparentOf(col ui.Color) ui.Color {
 type modalOptions struct {
 	opaque            bool
 	dismissOnBackdrop bool
+	radius            float32
+	liquidGlassShell  bool
 }
 
 // viewModal renders the standard glass modal. Callers that need a solid,
 // non-glass panel opt in via viewModalWithOptions with opaque: true
-// (Settings, iCloud enable, Quick-Jump and Add Device).
+// (Settings, iCloud enable, and Add Device).
 func (a *App) viewModal(c *ui.Context, key string, open *bool, quick bool, content func()) bool {
 	return a.viewModalWithOptions(c, key, open, quick, modalOptions{dismissOnBackdrop: true}, content)
 }
@@ -227,15 +229,22 @@ func (a *App) viewModalWithOptions(c *ui.Context, key string, open *bool, quick 
 			dismissed = true
 		}
 		stage.Children(func() {
+			rad := options.radius
+			if rad <= 0 {
+				rad = 12
+			}
 			panel := ui.Box(c.Key(key + ":panel")).
 				Role(ui.RoleDialog).
-				Padding(0).Radius(12).
+				Padding(0).Radius(rad).
 				Clip()
-			if options.opaque {
+			switch {
+			case options.opaque:
 				panel.Background(p.BgElevated).
 					Border(1, p.BorderDefault).
 					Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.32))
-			} else {
+			case options.liquidGlassShell:
+				a.styleLiquidGlassModalPanel(c, panel, rad)
+			default:
 				a.styleGlassPanel(panel)
 			}
 			// Absorb pointer clicks inside the panel so they don't dismiss via stage.

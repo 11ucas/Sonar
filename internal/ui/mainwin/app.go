@@ -316,7 +316,19 @@ type App struct {
 	quickResultsQ      string
 	quickResultsValid  bool
 	quickHits          []search.Hit
+	quickMediaHits     []search.Hit
+	quickAppHits       []search.Hit
+	quickOtherHits     []search.Hit
+	quickSection       quickJumpSection
+	quickMediaSel      int
+	quickAppSel        int
+	quickOtherSel      int
 	quickSelected      int
+	quickInputEditing  bool
+	quickScrollPending bool
+	quickMediaScroll   ui.ScrollState
+	quickAppScroll     ui.ScrollState
+	quickBodyScroll    ui.ScrollState
 	quickList          ui.ListState
 	quickSearchGen     uint64
 	quickSearching     bool
@@ -608,6 +620,9 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		OnUpdate: a.handleGridCountUpdate,
 	})
 	a.keymap = shortcut.NewKeymap(eng.Config.Shortcuts, eng.Config.GlobalShortcut)
+	if eng.Search != nil {
+		eng.Search.SetAppNameResolver(resolveSearchAppDisplayName)
+	}
 	a.unsubHostChange = eng.AddOnHostChange(a.handleHostChange)
 	if eng.Transfers != nil {
 		a.unsubTransfers = eng.Transfers.Subscribe(a.handleTransferChange)
@@ -2479,31 +2494,13 @@ func (a *App) scheduleQuickSearch() {
 
 func (a *App) openQuickJump() {
 	a.quickOpen = true
-	a.quickSelected = 0
-	a.quickList.ScrollIntoView(0)
+	a.resetQuickSelection()
 	a.runQuickSearch()
 }
 
 func (a *App) closeQuickJump() {
 	a.quickOpen = false
 	a.cancelQuickSearch()
-}
-
-func (a *App) moveQuickSelection(delta int) {
-	if len(a.quickHits) == 0 {
-		a.quickSelected = 0
-		return
-	}
-	next := a.quickSelected + delta
-	if next < 0 {
-		next = 0
-	} else if next >= len(a.quickHits) {
-		next = len(a.quickHits) - 1
-	}
-	if next != a.quickSelected {
-		a.quickSelected = next
-		a.quickList.ScrollIntoView(a.quickSelected)
-	}
 }
 
 func (a *App) runQuickSearch() {
@@ -2552,9 +2549,11 @@ func (a *App) searchQuickJump(directory string) {
 	a.cancelInFlightQuickSearch()
 	gen := a.quickSearchGen
 	a.quickScanDir, a.quickStatus = directory, ""
-	a.quickSelected = 0
-	a.quickList.ScrollIntoView(0)
 	a.quickHits = nil
+	a.quickMediaHits = nil
+	a.quickAppHits = nil
+	a.quickOtherHits = nil
+	a.resetQuickSelection()
 	a.quickResultsValid = false
 
 	host := provider.LocalHostID
@@ -2562,7 +2561,19 @@ func (a *App) searchQuickJump(directory string) {
 	if t != nil && t.HostID != "" {
 		host = t.HostID
 	}
-	request := search.Request{HostID: host, Directory: directory, Query: q, Limit: 24}
+	platform := a.effectivePlatform()
+	request := search.Request{
+		HostID:      host,
+		Directory:   directory,
+		Query:       q,
+		Limit:       search.DefaultOtherLimit,
+		Categorized: true,
+		MediaLimit:  search.DefaultMediaLimit,
+		AppLimit:    search.DefaultAppLimit,
+		OtherLimit:  search.DefaultOtherLimit,
+		Platform:    platform,
+		Lang:        a.quickLangCode(),
+	}
 	pq := search.ParseQuery(q)
 	if pq.Mode == search.ModeHost {
 		request.HostID = provider.LocalHostID
@@ -2581,9 +2592,17 @@ func (a *App) searchQuickJump(directory string) {
 					continue
 				}
 				if a.entryMatchesFilter(entry, strings.ToLower(pq.Terms)) {
-					visible = append(visible, search.Hit{HostID: host, Path: entry.Path, Name: entry.Name,
-						DisplayPath: a.compactDisplayPath(host, entry.Path), IsDir: entry.IsDir, Size: entry.Size, NativeTags: entry.NativeTags})
-					if len(visible) == request.Limit {
+					visible = append(visible, search.Hit{
+						HostID:      host,
+						Path:        entry.Path,
+						Name:        entry.Name,
+						DisplayPath: a.compactDisplayPath(host, entry.Path),
+						IsDir:       entry.IsDir,
+						Size:        entry.Size,
+						ModTime:     entry.ModTime.UnixNano(),
+						NativeTags:  entry.NativeTags,
+					})
+					if len(visible) == request.MediaLimit+request.AppLimit+request.OtherLimit {
 						break
 					}
 				}
@@ -2600,13 +2619,15 @@ func (a *App) searchQuickJump(directory string) {
 		a.quickResultsQ = q
 		a.quickResultsValid = true
 		a.quickStatus = result.Status
-		a.quickHits = result.Hits
+		media, apps, others := result.Media, result.Apps, result.Others
 		if result.Status == search.Unavailable && len(visible) > 0 {
-			a.quickHits = visible
+			media, apps, others = search.PartitionCategorized(
+				media, apps, visible, platform,
+				request.MediaLimit, request.AppLimit, request.OtherLimit,
+			)
 		}
-		if a.quickSelected >= len(a.quickHits) {
-			a.quickSelected = max(0, len(a.quickHits)-1)
-		}
+		a.applyCategorizedQuickHits(media, apps, others)
+		a.resetQuickSelection()
 	}
 
 	a.quickSearching = true
@@ -2620,7 +2641,12 @@ func (a *App) searchQuickJump(directory string) {
 				a.deliverQuickSearch(func() {
 					if a.quickSearchGen == gen && a.quickOpen && a.quickSearching {
 						a.quickResultsQ = q
-						a.quickHits = append(a.quickHits, batch...)
+						merged := append(append([]search.Hit(nil), a.quickHits...), batch...)
+						media, apps, others := search.PartitionCategorized(
+							nil, nil, merged, platform,
+							request.MediaLimit, request.AppLimit, request.OtherLimit,
+						)
+						a.applyCategorizedQuickHits(media, apps, others)
 					}
 				})
 			}
@@ -3036,10 +3062,7 @@ func (a *App) withCurrentQuickHit(hit search.Hit, use func(provider.Entry)) {
 			if err != nil {
 				a.statusNote = a.t("quick.stale")
 				a.quickStatus = search.Partial
-				a.quickHits = slices.DeleteFunc(a.quickHits, func(candidate search.Hit) bool {
-					return candidate.HostID == hit.HostID && candidate.Path == hit.Path
-				})
-				a.quickSelected = min(a.quickSelected, max(0, len(a.quickHits)-1))
+				a.removeQuickHit(hit.HostID, hit.Path)
 				return
 			}
 			a.closeQuickJump()
@@ -3054,19 +3077,15 @@ func (a *App) withCurrentQuickHit(hit search.Hit, use func(provider.Entry)) {
 }
 
 func (a *App) activateQuickHit(hit search.Hit) {
-	a.withCurrentQuickHit(hit, func(ent provider.Entry) {
-		targetDir, selectPath := hit.Path, ""
-		isApp := a.isMacChrome() && hit.HostID == provider.LocalHostID && isMacAppName(ent.Name)
-		if !ent.IsDir || isApp {
-			targetDir = dirPathForHost(hit.HostID, hit.Path)
-			selectPath = hit.Path
-		}
-		if !ent.IsDir && !isApp {
-			a.recordExplicitFileOpen(ent)
-		}
-		a.navigateTo(a.curTab(), hit.HostID, targetDir, selectPath)
-		a.eng.Search.RecordVisitAsync(hit.HostID, hit.Path)
-	})
+	if hit.HostID == provider.LocalHostID && a.isQuickAppHit(hit) {
+		a.launchQuickAppHit(hit)
+		return
+	}
+	if a.isQuickMediaHit(hit) {
+		a.revealQuickHitInSonar(hit, true)
+		return
+	}
+	a.revealQuickHitInSonar(hit, false)
 }
 
 func (a *App) openEntry(t *Tab, ent provider.Entry) {
@@ -3773,9 +3792,10 @@ func (a *App) View(c *ui.Context) {
 		})
 	})
 
-	// Quick-Jump fuzzy search modal overlay (faster command-palette drop-in)
+	// Quick-Jump fuzzy search modal overlay (Liquid Glass categorized palette)
 	if a.viewModalWithOptions(c, "modal:quick-jump", &a.quickOpen, true, modalOptions{
-		opaque:            true,
+		liquidGlassShell:  true,
+		radius:            quickModalRadius,
 		dismissOnBackdrop: true,
 	}, func() {
 		a.viewQuickJumpModal(c)

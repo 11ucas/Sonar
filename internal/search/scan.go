@@ -146,7 +146,7 @@ scan:
 					dirs = append(dirs, entry.Path)
 				}
 
-				record := store.FileRecord{HostID: string(req.HostID), Path: entry.Path, Name: entry.Name, IsDir: entry.IsDir, Size: entry.Size}
+				record := store.FileRecord{HostID: string(req.HostID), Path: entry.Path, Name: entry.Name, IsDir: entry.IsDir, Size: entry.Size, ModTimeNs: entry.ModTime.UnixNano()}
 				if pq.Mode != ModeContent {
 					mem := e.buildMemEntry(record, 0)
 					if hit, ok := matchEntry(&mem, pq); ok {
