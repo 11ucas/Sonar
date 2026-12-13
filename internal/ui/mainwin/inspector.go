@@ -2,6 +2,7 @@ package mainwin
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
@@ -67,6 +68,28 @@ func (a *App) viewNativeImagePreview(c *ui.Context, pt *PreviewTab) {
 		asset = a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 4096, syncLoad)
 	}
 	box := ui.Box(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Clip()
+	if pt.isMediaImage() {
+		box.HandleInput(func(ev ui.InputEvent) bool {
+			var scale float32
+			switch ev.Kind {
+			case ui.InputZoom:
+				if ev.Scale <= 0 || ev.Scale == 1 {
+					return false
+				}
+				scale = ev.Scale
+			case ui.InputScroll:
+				if ev.Mods&ui.Ctrl == 0 || ev.DY == 0 {
+					return false
+				}
+				scale = float32(math.Exp(float64(-ev.DY) * 0.01))
+			default:
+				return false
+			}
+			a.markWindowInteracted()
+			a.dispatchPreviewImageTopAction(pt, "zoom-pinch", map[string]any{"type": "pinch", "scale": scale})
+			return true
+		})
+	}
 	box.Children(func() {
 		if asset != nil && asset.Bitmap != nil {
 			ui.Image(c, asset.Bitmap).Fill().Fit(ui.Contain).Radius(9).Transition(contentRevealTransition)

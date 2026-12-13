@@ -84,10 +84,11 @@ type PreviewTab struct {
 	LastUsed        uint64
 	WVLoading       bool
 	WVSkeleton      bool
-	wvLoadGen       uint64
-	wvLoadBound     bool
-	wvOffFinish     func()
-	wvOffFail       func()
+	wvLoadGen             uint64
+	wvLoadBound           bool
+	wvOffFinish           func()
+	wvOffFail             func()
+	pendingToolbarActions []string
 	wvSkeletonTimer *time.Timer
 	wvFallbackTimer *time.Timer
 	onWebViewGone   func(token string)
@@ -762,6 +763,7 @@ func (a *App) ensureTabWebView(pt *PreviewTab) {
 				pt.stopWVTimers()
 				pt.WVLoading = false
 				pt.WVSkeleton = false
+				a.flushPendingToolbarActions(pt)
 			})
 		}
 		pt.wvOffFinish = pt.WV.Page().OnDidFinishLoad(finish)
@@ -769,6 +771,7 @@ func (a *App) ensureTabWebView(pt *PreviewTab) {
 	}
 	if pt.WV != nil && pt.Plan.URL != "" && pt.LoadedURL != pt.Plan.URL {
 		pt.LoadedURL = pt.Plan.URL
+		pt.pendingToolbarActions = nil
 		pt.wvLoadGen++
 		loadGen := pt.wvLoadGen
 		pt.stopWVTimers()

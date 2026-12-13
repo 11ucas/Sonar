@@ -421,6 +421,15 @@ function setupMediaPlayer(stage, url, isVideo) {
     if (id === "rotate") rotate();
     if (id === "zoom-out") zoomOut();
     if (id === "zoom-in") zoomIn();
+    if (id === "zoom-pinch") {
+      const s = Number(event && event.scale);
+      if (Number.isFinite(s) && s > 0) {
+        zoom = Math.min(8, Math.max(0.2, zoom * s));
+        if (zoom <= 1) { tx = 0; ty = 0; }
+        syncFitState("custom");
+        apply();
+      }
+    }
     if (id === "fit" && type === "menu") {
       if (event.option === "actual-size") zoomActual();
       else reset();
@@ -429,9 +438,44 @@ function setupMediaPlayer(stage, url, isVideo) {
   });
   window.sonar.onLangChange(syncToolbar);
 
+  let gestureBaseZoom = 1;
+  stage.addEventListener("gesturestart", (e) => {
+    e.preventDefault();
+    gestureBaseZoom = zoom;
+    img.style.transition = "none";
+  });
+  stage.addEventListener("gesturechange", (e) => {
+    e.preventDefault();
+    if (!Number.isFinite(e.scale) || e.scale <= 0) return;
+    zoom = Math.min(8, Math.max(0.2, gestureBaseZoom * e.scale));
+    if (zoom <= 1) { tx = 0; ty = 0; }
+    syncFitState("custom");
+    apply();
+  });
+  stage.addEventListener("gestureend", (e) => {
+    e.preventDefault();
+    img.style.transition = "transform 0.08s ease-out";
+  });
+
   stage.addEventListener("wheel", (e) => {
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    if (e.ctrlKey || e.metaKey) {
+      if (e.deltaY === 0) return;
+      const factor = Math.exp(-e.deltaY * 0.01);
+      zoom = Math.min(8, Math.max(0.2, zoom * factor));
+      if (zoom <= 1) { tx = 0; ty = 0; }
+      syncFitState("custom");
+      apply();
+      return;
+    }
+    if (zoom > 1.01) {
+      tx -= e.deltaX;
+      ty -= e.deltaY;
+      apply();
+      return;
+    }
+    if (e.deltaY === 0) return;
+    const factor = e.deltaMode === 0 ? Math.exp(-e.deltaY * 0.004) : (e.deltaY < 0 ? 1.15 : 1 / 1.15);
     zoom = Math.min(8, Math.max(0.2, zoom * factor));
     if (zoom <= 1) { tx = 0; ty = 0; }
     syncFitState("custom");

@@ -1073,7 +1073,7 @@ func (a *App) executePreviewToolbarEntry(pt *PreviewTab, entry previewToolbarEnt
 }
 
 func (a *App) dispatchPreviewToolbarAction(pt *PreviewTab, id string, event map[string]any) {
-	if pt == nil || pt.WV == nil || pt.WV.IsDestroyed() || id == "" {
+	if pt == nil || id == "" {
 		return
 	}
 	payload := map[string]any{"id": id}
@@ -1084,7 +1084,25 @@ func (a *App) dispatchPreviewToolbarAction(pt *PreviewTab, id string, event map[
 	if err != nil {
 		return
 	}
+	if pt.WV != nil && !pt.WV.IsDestroyed() && pt.WVLoading {
+		pt.pendingToolbarActions = append(pt.pendingToolbarActions, string(raw))
+		return
+	}
+	if pt.WV == nil || pt.WV.IsDestroyed() {
+		return
+	}
 	_, _ = pt.WV.Page().Eval("window.__sonarToolbarDispatch && window.__sonarToolbarDispatch(" + string(raw) + ")")
+}
+
+func (a *App) flushPendingToolbarActions(pt *PreviewTab) {
+	if pt == nil || pt.WV == nil || pt.WV.IsDestroyed() || pt.WVLoading || len(pt.pendingToolbarActions) == 0 {
+		return
+	}
+	actions := pt.pendingToolbarActions
+	pt.pendingToolbarActions = nil
+	for _, raw := range actions {
+		_, _ = pt.WV.Page().Eval("window.__sonarToolbarDispatch && window.__sonarToolbarDispatch(" + raw + ")")
+	}
 }
 
 func toolbarItemActive(item preview.ToolbarItem) bool {

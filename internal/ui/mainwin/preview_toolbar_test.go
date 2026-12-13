@@ -669,6 +669,25 @@ func TestPreviewMediaImageFloatingActions(t *testing.T) {
 		t.Fatalf("media More menu must not contain terminal item, got %v", menu)
 	}
 	tt.CloseMenu()
+
+	// Clicking top zoom-in switches the image into interactive zoom mode.
+	if err := tt.Click(app.t("preview.fab_zoom_in")); err != nil {
+		t.Fatalf("click zoom in: %v", err)
+	}
+	tt.Frame()
+	if !pt.ImageZoomWebView {
+		t.Fatal("expected clicking zoom in to enable ImageZoomWebView")
+	}
+	if !pt.needsWebView() {
+		t.Fatal("expected ImageZoomWebView=true to require WebView")
+	}
+
+	// Pinch gesture on native image preview also enters interactive zoom mode.
+	pt.ImageZoomWebView = false
+	app.dispatchPreviewImageTopAction(pt, "zoom-pinch", map[string]any{"type": "pinch", "scale": float32(1.25)})
+	if !pt.ImageZoomWebView {
+		t.Fatal("expected pinch action to enable ImageZoomWebView")
+	}
 }
 
 func TestPreviewIncompatiblePluginUpgradeCard(t *testing.T) {
