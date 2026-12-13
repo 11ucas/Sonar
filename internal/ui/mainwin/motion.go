@@ -470,6 +470,18 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 			}
 			dx, _, held := handle.Dragged()
 			dividerActive = held || handle.Hovered()
+			if cfg.hideDivider {
+				targetAlpha := float32(0)
+				if dividerActive {
+					targetAlpha = 1
+				}
+				indicatorAlpha := handle.AnimateTo("indicator", targetAlpha, hoverColorAnim)
+				if indicatorAlpha > 0.005 {
+					handle.Draw(func(painter *ui.Painter, r ui.Rect) {
+						paintCollapsibleDragHandleLine(painter, r, p, indicatorAlpha, held)
+					})
+				}
+			}
 			if handle.DoubleClicked() && cfg.resetSize > 0 {
 				if cfg.overshoot != nil {
 					*cfg.overshoot = 0
@@ -490,4 +502,43 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 			*cfg.overshoot = 0
 		}
 	})
+}
+
+// paintCollapsibleDragHandleLine paints a vertical resize-anchor hint centered
+// in a hidden-divider split handle, fading from 0 to 1 opacity at both ends.
+func paintCollapsibleDragHandleLine(painter *ui.Painter, r ui.Rect, p theme.Palette, alpha float32, held bool) {
+	if r.W <= 0 || r.H <= 0 || alpha <= 0 {
+		return
+	}
+	const (
+		lineW   = float32(2)
+		maxFade = float32(48)
+	)
+	inset := min(previewCardInset, r.H*0.1)
+	lineH := r.H - 2*inset
+	if lineH <= 2 {
+		return
+	}
+	fade := min(maxFade, lineH*0.25)
+	stop := fade / lineH
+
+	col := p.TextMuted.Alpha(0.55 * alpha)
+	if held {
+		col = p.TextMuted.Alpha(0.85 * alpha)
+	}
+	transparent := col.Alpha(0)
+	painter.FillGradient(ui.Rect{
+		X: r.X + (r.W-lineW)/2,
+		Y: r.Y + inset,
+		W: lineW,
+		H: lineH,
+	}, ui.LinearGradient{
+		Angle: 180,
+		Stops: []ui.GradientStop{
+			{Color: transparent, At: 0},
+			{Color: col, At: stop},
+			{Color: col, At: 1 - stop},
+			{Color: transparent, At: 1},
+		},
+	}, lineW/2)
 }
