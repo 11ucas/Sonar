@@ -132,7 +132,7 @@ func TestCategorizedQueryScopeIsolationAndEmptyState(t *testing.T) {
 	}
 	defer st.Close()
 
-	photo := filepath.Join(tmp, "sunset.jpg")
+	photo := filepath.Join(tmp, "zzsunset99.jpg")
 	video := filepath.Join(tmp, "clip.mp4")
 	doc := filepath.Join(tmp, "notes.txt")
 	subDir := filepath.Join(tmp, "docs")
@@ -209,14 +209,14 @@ func TestCategorizedQueryScopeIsolationAndEmptyState(t *testing.T) {
 	subRes := eng.Query(context.Background(), Request{
 		HostID:      provider.LocalHostID,
 		Directory:   tmp,
-		Query:       "sunset",
+		Query:       "zzsunset99",
 		Categorized: true,
 		Platform:    "darwin",
 	}, nil)
 	if len(subRes.Apps) != 0 {
 		t.Fatalf("expected no installed apps injected in subdirectory scan mode, got %+v", subRes.Apps)
 	}
-	if len(subRes.Media) != 1 || subRes.Media[0].Name != "sunset.jpg" {
-		t.Fatalf("expected sunset.jpg in subdirectory scan media bucket, got %+v", subRes.Media)
+	if len(subRes.Media) != 1 || subRes.Media[0].Name != "zzsunset99.jpg" {
+		t.Fatalf("expected zzsunset99.jpg in subdirectory scan media bucket, got %+v", subRes.Media)
 	}
 }

@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
+	"github.com/11ucas/sonar/internal/updater"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -139,10 +141,12 @@ func TestQuickJumpStructuredSections2DNavigationAndActivation(t *testing.T) {
 	app.chromePlatform = "darwin"
 
 	// Create real local media, app bundle, and regular files so stat & activation succeed.
+	// Keep app bundles in a separate temp dir so they don't appear in the workspace file list behind the modal.
+	appDir := t.TempDir()
 	img1 := filepath.Join(dir, "sunset.png")
 	vid1 := filepath.Join(dir, "demo.mp4")
-	app1 := filepath.Join(dir, "Safari.app")
-	app2 := filepath.Join(dir, "Slack.app")
+	app1 := filepath.Join(appDir, "Safari.app")
+	app2 := filepath.Join(appDir, "Slack.app")
 	doc1 := filepath.Join(dir, "notes.txt")
 	doc2 := filepath.Join(dir, "readme.md")
 
@@ -293,7 +297,8 @@ func TestQuickJumpStructuredSections2DNavigationAndActivation(t *testing.T) {
 		t.Fatal("expected Enter on Media card to open Preview pane automatically")
 	}
 
-	// Empty-section auto-collapse: only Other hits -> Media & Apps headers must not appear.
+	// Empty-section auto-collapse: only Other hits -> Media & Apps sections must not render.
+	app.showSidebar = false
 	app.quickOpen = true
 	app.quickQuery = "notes"
 	app.quickResultsQ = "notes"
@@ -304,10 +309,246 @@ func TestQuickJumpStructuredSections2DNavigationAndActivation(t *testing.T) {
 	})
 	app.resetQuickSelection()
 	tt.Frame()
-	if tt.HasText(app.t("quick.section_media")) || tt.HasText(app.t("quick.section_apps")) {
+	if tt.HasText(app.t("quick.section_media")) || tt.HasText(app.t("quick.section_apps")) || tt.HasText("Safari") || tt.HasText("Slack") {
 		t.Fatal("expected empty Media and Apps sections to collapse automatically")
 	}
 	if !tt.HasText(app.t("quick.section_other")) {
 		t.Fatal("expected non-empty Other section header to remain visible")
 	}
+}
+
+func TestRenderQuickJumpRedesignSnapshots(t *testing.T) {
+	outDir := os.Getenv("SF_QUICKJUMP_SHOT_DIR")
+	if outDir == "" {
+		t.Skip("set SF_QUICKJUMP_SHOT_DIR to render Quick Jump redesign screenshots")
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	app, dir, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+	app.chromePlatform = "darwin"
+	app.SetLanguage("zh-CN")
+	app.SetThemeMode("dark")
+
+	// Prepare realistic media, apps, and regular files for visual inspection.
+	rootDir, _ := filepath.Abs(filepath.Join("..", "..", ".."))
+	shotsDir := filepath.Join(rootDir, "docs", "screenshots")
+	sampleImgs := []struct {
+		name string
+		src  string
+	}{
+		{"main-dark.png", filepath.Join(shotsDir, "main-dark.png")},
+		{"image-gallery.png", filepath.Join(shotsDir, "image-gallery-dark.png")},
+		{"grid-view.png", filepath.Join(shotsDir, "grid-view-dark.png")},
+		{"tree-mode.png", filepath.Join(shotsDir, "tree-mode-dark.png")},
+		{"light-split.png", filepath.Join(shotsDir, "main-light-split.png")},
+	}
+
+	makeColoredIconPNG := func(c1, c2 color.RGBA) []byte {
+		const sz = 96
+		im := image.NewRGBA(image.Rect(0, 0, sz, sz))
+		for y := 0; y < sz; y++ {
+			for x := 0; x < sz; x++ {
+				dx := float64(x - sz/2)
+				dy := float64(y - sz/2)
+				// Rounded squircle icon look
+				ax, ay := dx, dy
+				if ax < 0 {
+					ax = -ax
+				}
+				if ay < 0 {
+					ay = -ay
+				}
+				r := 44.0
+				corner := 16.0
+				in := true
+				if ax > r || ay > r {
+					in = false
+				} else if ax > r-corner && ay > r-corner {
+					cx := ax - (r - corner)
+					cy := ay - (r - corner)
+					if cx*cx+cy*cy > corner*corner {
+						in = false
+					}
+				}
+				if !in {
+					continue
+				}
+				tVal := float64(y) / float64(sz)
+				rr := uint8(float64(c1.R)*(1-tVal) + float64(c2.R)*tVal)
+				gg := uint8(float64(c1.G)*(1-tVal) + float64(c2.G)*tVal)
+				bb := uint8(float64(c1.B)*(1-tVal) + float64(c2.B)*tVal)
+				// Inner subtle glyph bar
+				if ax < 22 && ay < 22 && (ax+ay < 26) {
+					rr = uint8(min(255, int(rr)+48))
+					gg = uint8(min(255, int(gg)+48))
+					bb = uint8(min(255, int(bb)+48))
+				}
+				im.Set(x, y, color.RGBA{R: rr, G: gg, B: bb, A: 255})
+			}
+		}
+		var buf bytes.Buffer
+		_ = png.Encode(&buf, im)
+		return buf.Bytes()
+	}
+
+	appDefs := []struct {
+		file, title string
+		c1, c2      color.RGBA
+	}{
+		{"Safari.app", "Safari", color.RGBA{56, 189, 248, 255}, color.RGBA{37, 99, 235, 255}},
+		{"Figma.app", "Figma", color.RGBA{168, 85, 247, 255}, color.RGBA{236, 72, 153, 255}},
+		{"Visual Studio Code.app", "VS Code", color.RGBA{14, 165, 233, 255}, color.RGBA{29, 78, 216, 255}},
+		{"Slack.app", "Slack", color.RGBA{74, 21, 75, 255}, color.RGBA{224, 30, 90, 255}},
+		{"Terminal.app", "终端", color.RGBA{51, 65, 85, 255}, color.RGBA{15, 23, 42, 255}},
+		{"Notes.app", "备忘录", color.RGBA{250, 204, 21, 255}, color.RGBA{234, 179, 8, 255}},
+		{"Music.app", "音乐", color.RGBA{251, 113, 133, 255}, color.RGBA{225, 29, 72, 255}},
+		{"Calendar.app", "日历", color.RGBA{248, 113, 113, 255}, color.RGBA{185, 28, 28, 255}},
+	}
+	iconBytes := make(map[string][]byte, len(appDefs))
+	var appHits []search.Hit
+	for _, ad := range appDefs {
+		p := filepath.Join(dir, ad.file)
+		_ = os.MkdirAll(filepath.Join(p, "Contents"), 0o755)
+		iconBytes[p] = makeColoredIconPNG(ad.c1, ad.c2)
+		appHits = append(appHits, search.Hit{
+			HostID:      provider.LocalHostID,
+			Path:        p,
+			DisplayPath: "/Applications/" + ad.file,
+			Name:        ad.file,
+			DisplayName: ad.title,
+			IsDir:       true,
+			Category:    search.CategoryApp,
+		})
+	}
+	app.thumbs.SetFileIconLoader(func(path string, size int) ([]byte, error) {
+		if b, ok := iconBytes[path]; ok {
+			return b, nil
+		}
+		return nil, os.ErrNotExist
+	})
+
+	// Build media hits (images + videos with thumbnails).
+	var mediaHits []search.Hit
+	videoFrameBytes := makeColoredIconPNG(color.RGBA{30, 41, 59, 255}, color.RGBA{99, 102, 241, 255})
+	if raw, err := os.ReadFile(filepath.Join(shotsDir, "preview-split", "split-right-dark.png")); err == nil {
+		videoFrameBytes = raw
+	}
+	app.thumbs.SetVideoThumbLoader(func(path string, maxSide int) ([]byte, error) {
+		return videoFrameBytes, nil
+	})
+
+	for idx, si := range sampleImgs {
+		p := si.src
+		if _, err := os.Stat(p); err != nil {
+			p = filepath.Join(dir, si.name)
+			_ = os.WriteFile(p, makeColoredIconPNG(color.RGBA{59, 130, 246, 255}, color.RGBA{16, 185, 129, 255}), 0o644)
+		}
+		mediaHits = append(mediaHits, search.Hit{
+			HostID:      provider.LocalHostID,
+			Path:        p,
+			DisplayPath: "~/Pictures/Sonar/" + si.name,
+			Name:        si.name,
+			Category:    search.CategoryMedia,
+			MediaKind:   search.MediaImage,
+		})
+		if idx == 1 || idx == 3 {
+			vp := filepath.Join(dir, "demo-walkthrough-"+si.name+".mp4")
+			_ = os.WriteFile(vp, []byte("video"), 0o644)
+			mediaHits = append(mediaHits, search.Hit{
+				HostID:      provider.LocalHostID,
+				Path:        vp,
+				DisplayPath: "~/Movies/Sonar/demo-walkthrough.mp4",
+				Name:        "demo-walkthrough.mp4",
+				Category:    search.CategoryMedia,
+				MediaKind:   search.MediaVideo,
+			})
+		}
+	}
+
+	otherHits := []search.Hit{
+		{
+			HostID:       provider.LocalHostID,
+			Path:         filepath.Join(rootDir, "internal/ui/mainwin/quick_jump.go"),
+			DisplayPath:  "~/projects/Sonar/internal/ui/mainwin/quick_jump.go",
+			Name:         "quick_jump.go",
+			Category:     search.CategoryOther,
+			NativeTags:   []provider.NativeTag{{Name: "Liquid Glass", Color: 4}},
+			MatchIndices: []int{37, 38, 39, 40, 41},
+		},
+		{
+			HostID:       provider.LocalHostID,
+			Path:         filepath.Join(rootDir, "internal/search/apps.go"),
+			DisplayPath:  "~/projects/Sonar/internal/search/apps.go",
+			Name:         "apps.go",
+			Category:     search.CategoryOther,
+			NativeTags:   []provider.NativeTag{{Name: "Search", Color: 2}},
+			MatchIndices: []int{26, 27, 28, 29, 30, 31},
+		},
+		{
+			HostID:       provider.LocalHostID,
+			Path:         filepath.Join(rootDir, "docs/ui-design.md"),
+			DisplayPath:  "~/projects/Sonar/docs/ui-design.md",
+			Name:         "ui-design.md",
+			Category:     search.CategoryOther,
+			MatchIndices: []int{22, 23, 25, 26, 27, 28, 29, 30},
+		},
+		{
+			HostID:      provider.LocalHostID,
+			Path:        filepath.Join(rootDir, "internal/ui/mainwin"),
+			DisplayPath: "~/projects/Sonar/internal/ui/mainwin",
+			Name:        "mainwin",
+			IsDir:       true,
+			Category:    search.CategoryOther,
+		},
+	}
+
+	// Navigate to a realistic directory behind the modal so Liquid Glass refraction shows real workspace content!
+	app.navigateTo(app.curTab(), provider.LocalHostID, filepath.Join(rootDir, "internal", "ui", "mainwin"), "")
+	tt := ui.NewTester(app.View, 1280, 800)
+	save := func(name string) {
+		tt.Frame()
+		tt.Advance(350 * time.Millisecond)
+		tt.Frame()
+		f, err := os.Create(filepath.Join(outDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. Main window (dark, zh-CN) showing redesigned bottom-left Search & bottom-right Settings Liquid Glass icons + update badge dot
+	if app.eng.Updater != nil {
+		app.eng.Updater.SetStateForTesting(updater.State{
+			Status:         updater.StatusAvailable,
+			CurrentVersion: "0.3.30",
+			Latest:         &updater.ReleaseInfo{Version: "0.4.0"},
+			Upgrade:        true,
+		})
+	}
+	save("01-sidebar-footer-dark.png")
+
+	// 2. Global Search 3-section Liquid Glass modal (dark, zh-CN, Media selected)
+	app.quickOpen = true
+	app.quickQuery = "quick"
+	app.quickResultsQ = "quick"
+	app.quickPendingQ = "quick"
+	app.quickResultsValid = true
+	app.applyCategorizedQuickHits(mediaHits, appHits, otherHits)
+	app.resetQuickSelection()
+	save("02-global-search-dark-media.png")
+
+	// 3. Global Search with App card selected (dark, zh-CN, dynamic footer hints for App Launch)
+	app.selectQuickItem(quickSectionApps, 1)
+	save("03-global-search-dark-app.png")
+
+	// 4. Global Search 3-section Liquid Glass modal (light, zh-CN)
+	app.SetThemeMode("light")
+	app.selectQuickItem(quickSectionMedia, 0)
+	save("04-global-search-light.png")
 }
