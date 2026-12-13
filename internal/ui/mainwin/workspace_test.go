@@ -1,9 +1,11 @@
 package mainwin
 
 import (
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
@@ -302,4 +304,142 @@ func TestWorkspaceQuickJumpScope(t *testing.T) {
 
 func parseQuickTestQuery(q string) search.ParsedQuery {
 	return search.ParseQuery(q)
+}
+
+// TestWorkspaceRenderSnapshots renders workspace UI states for issue/PR
+// evidence. Guarded by SF_SNAPSHOT_DIR like TestRenderSnapshots; the
+// screenshots are attached to Issue #134 rather than committed.
+func TestWorkspaceRenderSnapshots(t *testing.T) {
+	outDir := os.Getenv("SF_SNAPSHOT_DIR")
+	if outDir == "" {
+		t.Skip("set SF_SNAPSHOT_DIR to render workspace snapshots")
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Deterministic sample tree with a local dir+file member and a
+	// registered remote host (stub) member for the cross-host badge.
+	root := t.TempDir()
+	proj := filepath.Join(root, "proj")
+	inner := filepath.Join(proj, "inner")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"README.md":                   "# demo\n",
+		"main.go":                     "package main\n",
+		filepath.Join("inner", "x.go"): "package inner\n",
+		filepath.Join("alpha.txt"):     "alpha\n",
+	} {
+		p := filepath.Join(proj, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "beta.txt"), []byte("beta"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "gamma.txt"), []byte("gamma"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default()
+	cfg.Language = i18n.LangZH
+	cfg.IndexRoots = []string{root}
+	cfg.Workspaces = []config.WorkspaceConfig{{
+		ID: "ws-demo", Name: "演示工作区", Icon: "code", Color: "blue",
+		Members: []config.WorkspaceMemberConfig{
+			{HostID: string(provider.LocalHostID), Path: proj, Name: "proj", IsDir: true},
+			{HostID: string(provider.LocalHostID), Path: filepath.Join(root, "beta.txt"), Name: "beta.txt", Ext: ".txt"},
+			{HostID: "demo-nas", Path: "/srv/nas/media", Name: "media", IsDir: true},
+			{HostID: "ghost-host", Path: "/srv/ghost/file.log", Name: "file.log", Ext: ".log"},
+		},
+	}}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		IdentityDir:    t.TempDir(),
+		UserPluginsDir: t.TempDir(),
+		DisableWatcher: true,
+		DisableConnect: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	eng.Registry.Register(&stubRemoteProvider{
+		id: "demo-nas", name: "linux-nas", kind: "daemon",
+		homeDir: "/srv/nas", online: true,
+		entries: []provider.Entry{{HostID: "demo-nas", Path: "/srv/nas/media", Name: "media", IsDir: true}},
+	})
+	eng.Search.ConfigureSystemSearch(nil)
+
+	app := NewApp(eng, root)
+	defer app.Close()
+	app.SetChromePlatform("darwin")
+	tt := ui.NewTester(app.View, 1320, 840)
+	tt.SetScale(2)
+	tt.Frame()
+
+	savePNG := func(name string) {
+		t.Helper()
+		tt.Advance(300 * time.Millisecond)
+		img := tt.Image()
+		f, err := os.Create(filepath.Join(outDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, img); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tab := app.curTab()
+	tt.Frame()
+	savePNG("workspace-sidebar-zh-dark.png")
+
+	app.navigateWorkspace(tab, "ws-demo", true)
+	tt.Frame()
+	savePNG("workspace-root-zh-dark.png")
+
+	app.openWorkspaceEditor("ws-demo")
+	tt.Frame()
+	savePNG("workspace-editor-zh-dark.png")
+	app.closeWorkspaceEditor()
+	tt.Frame()
+
+	app.openEntry(tab, provider.Entry{HostID: provider.LocalHostID, Path: proj, Name: "proj", IsDir: true})
+	tt.Frame()
+	// Expand the active tab's feature bar so the virtual breadcrumb
+	// (演示工作区 › proj) is visible in the screenshot.
+	if pane := app.activeDirPane(); pane != nil {
+		app.ensureFeatureTabExpanded(pane, tab)
+	}
+	tt.Frame()
+	savePNG("workspace-member-inner-zh-dark.png")
+
+	app.navigateWorkspace(tab, "ws-demo", true)
+	var queued []func()
+	app.quickSearchAsyncFn = func(fn func()) { queued = append(queued, fn) }
+	app.openQuickJump()
+	tt.Frame()
+	for _, fn := range queued {
+		fn()
+	}
+	queued = nil
+	tt.Frame()
+	app.quickWorkspaceID = "ws-demo"
+	app.quickQuery = "inner"
+	app.quickSearchGen++
+	app.searchQuickJumpWorkspace(app.quickSearchGen, "inner", parseQuickTestQuery("inner"))
+	for _, fn := range queued {
+		fn()
+	}
+	tt.Frame()
+	savePNG("workspace-quickjump-zh-dark.png")
+	app.closeQuickJump()
 }

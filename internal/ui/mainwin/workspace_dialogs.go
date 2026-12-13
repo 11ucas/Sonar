@@ -201,109 +201,116 @@ func (a *App) viewWorkspaceEditorModal(c *ui.Context) {
 	if a.workspaceEditID != "" {
 		title = a.t("workspace.edit")
 	}
-	ui.Column(c).Width(680).MaxHeight(620).Padding(18).Gap(12).Children(func() {
+	ui.Column(c).Width(680).MaxHeight(680).Padding(18).Gap(12).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.TextPrimary).Grow(1)
 			a.viewModalCloseButton(c, "workspace-editor:close", false, func() { a.closeWorkspaceEditor() })
 		})
 
-		field := ui.Row(c).FillWidth().Height(36).PaddingX(10).AlignItems(ui.Center).
-			Background(p.BgInput).Border(1, p.BorderStrong).Radius(7)
-		field.Children(func() {
-			inp := a.styledTextInput(c, &a.workspaceEditName).Placeholder(a.t("workspace.name_placeholder"))
-			if inp.Submitted() {
-				a.saveWorkspaceEditor()
-			}
-		})
-		a.highlightFocusedInputFrame(field)
-
-		ui.Text(c, a.t("workspace.icon")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary)
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			for _, key := range workspaceIconPresets {
-				k := key
-				btn := ui.Box(c.Key("workspace-icon:"+k)).Size(30, 30).Radius(7).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
-				if a.workspaceEditIcon == k {
-					btn.Background(p.AccentInfoBg).Border(1, p.AccentInfo)
-				} else if btn.Hovered() {
-					btn.Background(p.BgHover)
-				}
-				btn.Children(func() {
-					ui.Icon(c, workspaceIconForKey(k)).Size(16, 16).TextColor(p.TextPrimary)
+		// The middle (icon/color/picker/selected members) scrolls so the
+		// footer buttons stay visible even on short windows; a plain
+		// MaxHeight column would clip them.
+		ui.Scroll(c).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Gap(12).Children(func() {
+				field := ui.Row(c).FillWidth().Height(36).PaddingX(10).AlignItems(ui.Center).
+					Background(p.BgInput).Border(1, p.BorderStrong).Radius(7)
+				field.Children(func() {
+					inp := a.styledTextInput(c, &a.workspaceEditName).Placeholder(a.t("workspace.name_placeholder"))
+					if inp.Submitted() {
+						a.saveWorkspaceEditor()
+					}
 				})
-				if btn.Clicked() {
-					a.workspaceEditIcon = k
-				}
-			}
-		})
+				a.highlightFocusedInputFrame(field)
 
-		ui.Text(c, a.t("workspace.color")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary)
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			noneBtn := ui.Box(c.Key("workspace-color:none")).Size(30, 30).Radius(99).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
-			if a.workspaceEditColor == "" {
-				noneBtn.Background(p.AccentInfoBg).Border(1, p.AccentInfo)
-			} else if noneBtn.Hovered() {
-				noneBtn.Background(p.BgHover)
-			}
-			noneBtn.Children(func() {
-				ui.Text(c, a.t("workspace.color_none")).FontSize(11).TextColor(p.TextSecondary)
-			})
-			if noneBtn.Clicked() {
-				a.workspaceEditColor = ""
-			}
-			for _, key := range workspaceColorPresets {
-				k := key
-				sw := ui.Box(c.Key("workspace-color:"+k)).Size(24, 24).Radius(99).Background(a.workspaceColorForKey(k)).Cursor(ui.CursorPointer)
-				if a.workspaceEditColor == k {
-					sw.Border(2, p.TextPrimary)
-				}
-				if sw.Clicked() {
-					a.workspaceEditColor = k
-				}
-			}
-			ui.Spacer(c).Grow(1)
-			preview := ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(4, 8).Radius(6).Background(p.BgHover).Children(func() {
-				ui.Icon(c, workspaceIconForKey(a.workspaceEditIcon)).Size(15, 15).TextColor(a.workspaceColorForKey(a.workspaceEditColor))
-				lbl := strings.TrimSpace(a.workspaceEditName)
-				if lbl == "" {
-					lbl = a.t("workspace.name_placeholder")
-				}
-				ui.Text(c, lbl).FontSize(13).TextColor(p.TextPrimary)
-			})
-			_ = preview
-		})
-
-		ui.Text(c, a.t("workspace.members")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary)
-		ui.Text(c, a.t("workspace.pick_hint")).FontSize(11).TextColor(p.TextMuted)
-		a.viewWorkspacePicker(c)
-
-		ui.Text(c, a.t("workspace.selected")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary)
-		if len(a.workspaceEditMembers) == 0 {
-			ui.Text(c, a.t("workspace.no_members")).FontSize(12).TextColor(p.TextMuted)
-		} else {
-			ui.Column(c).FillWidth().Gap(4).Children(func() {
-				for i, m := range a.workspaceEditMembers {
-					idx := i
-					member := m
-					ui.Row(c.Key(fmt.Sprintf("workspace-member:%d", idx))).FillWidth().Gap(8).AlignItems(ui.Center).Padding(4, 8).Radius(6).Background(p.BgHover).Children(func() {
-						ui.Icon(c, func() *ui.SVG {
-							if member.IsDir {
-								return theme.IconFolder
-							}
-							return theme.IconFile
-						}()).Size(15, 15).TextColor(p.TextSecondary)
-						ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-							ui.Text(c, wsdef.DisplayNameOf(member)).FontSize(12.5).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
-							ui.Text(c, "@"+a.hostDisplayLabel(provider.HostID(member.HostID))+" · "+member.Path).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
+				ui.Text(c, a.t("workspace.icon")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary)
+				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+					for _, key := range workspaceIconPresets {
+						k := key
+						btn := ui.Box(c.Key("workspace-icon:"+k)).Size(30, 30).Radius(7).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
+						if a.workspaceEditIcon == k {
+							btn.Background(p.AccentInfoBg).Border(1, p.AccentInfo)
+						} else if btn.Hovered() {
+							btn.Background(p.BgHover)
+						}
+						btn.Children(func() {
+							ui.Icon(c, workspaceIconForKey(k)).Size(16, 16).TextColor(p.TextPrimary)
 						})
-						rm := ui.Box(c.Key(fmt.Sprintf("workspace-member-remove:%d", idx))).Size(24, 24).Radius(6).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
-						rm.Children(func() { ui.Icon(c, theme.IconClose).Size(13, 13).TextColor(p.TextSecondary) })
-						if rm.Clicked() {
-							a.workspaceEditMembers = append(a.workspaceEditMembers[:idx], a.workspaceEditMembers[idx+1:]...)
+						if btn.Clicked() {
+							a.workspaceEditIcon = k
+						}
+					}
+				})
+
+				ui.Text(c, a.t("workspace.color")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary)
+				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+					noneBtn := ui.Box(c.Key("workspace-color:none")).Size(30, 30).Radius(99).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
+					if a.workspaceEditColor == "" {
+						noneBtn.Background(p.AccentInfoBg).Border(1, p.AccentInfo)
+					} else if noneBtn.Hovered() {
+						noneBtn.Background(p.BgHover)
+					}
+					noneBtn.Children(func() {
+						ui.Text(c, a.t("workspace.color_none")).FontSize(11).TextColor(p.TextSecondary)
+					})
+					if noneBtn.Clicked() {
+						a.workspaceEditColor = ""
+					}
+					for _, key := range workspaceColorPresets {
+						k := key
+						sw := ui.Box(c.Key("workspace-color:"+k)).Size(24, 24).Radius(99).Background(a.workspaceColorForKey(k)).Cursor(ui.CursorPointer)
+						if a.workspaceEditColor == k {
+							sw.Border(2, p.TextPrimary)
+						}
+						if sw.Clicked() {
+							a.workspaceEditColor = k
+						}
+					}
+					ui.Spacer(c).Grow(1)
+					preview := ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(4, 8).Radius(6).Background(p.BgHover).Children(func() {
+						ui.Icon(c, workspaceIconForKey(a.workspaceEditIcon)).Size(15, 15).TextColor(a.workspaceColorForKey(a.workspaceEditColor))
+						lbl := strings.TrimSpace(a.workspaceEditName)
+						if lbl == "" {
+							lbl = a.t("workspace.name_placeholder")
+						}
+						ui.Text(c, lbl).FontSize(13).TextColor(p.TextPrimary)
+					})
+					_ = preview
+				})
+
+				ui.Text(c, a.t("workspace.members")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary)
+				ui.Text(c, a.t("workspace.pick_hint")).FontSize(11).TextColor(p.TextMuted)
+				a.viewWorkspacePicker(c)
+
+				ui.Text(c, a.t("workspace.selected")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary)
+				if len(a.workspaceEditMembers) == 0 {
+					ui.Text(c, a.t("workspace.no_members")).FontSize(12).TextColor(p.TextMuted)
+				} else {
+					ui.Column(c).FillWidth().Gap(4).Children(func() {
+						for i, m := range a.workspaceEditMembers {
+							idx := i
+							member := m
+							ui.Row(c.Key(fmt.Sprintf("workspace-member:%d", idx))).FillWidth().Gap(8).AlignItems(ui.Center).Padding(4, 8).Radius(6).Background(p.BgHover).Children(func() {
+								ui.Icon(c, func() *ui.SVG {
+									if member.IsDir {
+										return theme.IconFolder
+									}
+									return theme.IconFile
+								}()).Size(15, 15).TextColor(p.TextSecondary)
+								ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+									ui.Text(c, wsdef.DisplayNameOf(member)).FontSize(12.5).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
+									ui.Text(c, "@"+a.hostDisplayLabel(provider.HostID(member.HostID))+" · "+member.Path).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
+								})
+								rm := ui.Box(c.Key(fmt.Sprintf("workspace-member-remove:%d", idx))).Size(24, 24).Radius(6).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
+								rm.Children(func() { ui.Icon(c, theme.IconClose).Size(13, 13).TextColor(p.TextSecondary) })
+								if rm.Clicked() {
+									a.workspaceEditMembers = append(a.workspaceEditMembers[:idx], a.workspaceEditMembers[idx+1:]...)
+								}
+							})
 						}
 					})
 				}
 			})
-		}
+		})
 
 		if a.workspaceEditErr != "" {
 			ui.Text(c, a.workspaceEditErr).FontSize(11.5).TextColor(p.AccentDanger)
