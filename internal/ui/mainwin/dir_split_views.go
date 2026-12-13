@@ -356,6 +356,12 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 				hovered := el.Hovered()
 				tabMat, useTabGlass := topbarTabGlassMaterialFor(p, active, hovered)
 				el = a.styleTopbarGlassSurface(c, el, topbarTabSurfaceFor(p, c.Preferences(), active, hovered), tabMat, useTabGlass)
+				wsIcon, wsColorKey, isWS := a.tabWorkspaceInfo(curTabItem)
+				if isWS {
+					if accentCol, hasColor := a.workspaceAccentColor(wsColorKey); hasColor {
+						el.Border(1, accentCol.Alpha(0.45))
+					}
+				}
 				if active && !expanded {
 					if b := el.Bounds(); b.W > 0 && b.H > 0 {
 						pane.featureTabBounds = b
@@ -452,12 +458,16 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int) {
 				}
 
 				el.Children(func() {
-					tabIcon := theme.IconFolder
-					if curTabItem.CategoryID == "" && curTabItem.HostID == provider.LocalHostID && a.icloudActive() &&
-						cleanPathForHost(curTabItem.HostID, curTabItem.Dir) == cleanPathForHost(curTabItem.HostID, a.icloudRootDir()) {
-						tabIcon = theme.IconCloud
+					if isWS {
+						a.viewWorkspaceIcon(c, wsIcon, 14)
+					} else {
+						tabIcon := theme.IconFolder
+						if curTabItem.CategoryID == "" && curTabItem.HostID == provider.LocalHostID && a.icloudActive() &&
+							cleanPathForHost(curTabItem.HostID, curTabItem.Dir) == cleanPathForHost(curTabItem.HostID, a.icloudRootDir()) {
+							tabIcon = theme.IconCloud
+						}
+						ui.Icon(c, tabIcon).Size(13, 13).Shrink(0).TextColor(fg)
 					}
-					ui.Icon(c, tabIcon).Size(13, 13).Shrink(0).TextColor(fg)
 					if expandedLayout {
 						if curTabItem.PathEditing {
 							a.viewFeaturePathInput(c, curTabItem)

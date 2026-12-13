@@ -538,10 +538,13 @@ func (a *App) viewFeatureBreadcrumbs(c *ui.Context, t *Tab) {
 			return
 		}
 		if t.workspaceView() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, workspaceIconForKey(t.WorkspaceIcon)).Size(14, 14).TextColor(a.workspaceColorForKey(t.WorkspaceColor))
+			if accentCol, hasColor := a.workspaceAccentColor(t.WorkspaceColor); hasColor {
+				ui.Row(c).Gap(5).Padding(2, 6).Radius(4).Background(accentCol.Alpha(0.16)).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, t.WorkspaceName).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+				})
+			} else {
 				ui.Text(c, t.WorkspaceName).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-			})
+			}
 			return
 		}
 		if t.CategoryID != "" {

@@ -103,65 +103,197 @@ func (a *App) workspaceNameTaken(name, excludeID string) bool {
 	return wsdef.NameTaken(a.workspaces, name, excludeID)
 }
 
-// workspaceIconForKey maps the persisted preset key to a theme icon.
-func workspaceIconForKey(key string) *ui.SVG {
-	switch strings.ToLower(strings.TrimSpace(key)) {
-	case "folder":
-		return theme.IconFolder
+// workspaceIconGlyph maps the persisted preset key to an emoji-style glyph.
+// Custom emoji values render as their first grapheme cluster, so a pasted
+// emoji (with variation selector / ZWJ sequence) keeps working. Unknown
+// preset-like keys fall back to the folder glyph.
+func workspaceIconGlyph(key string) string {
+	trimmed := strings.TrimSpace(key)
+	switch strings.ToLower(trimmed) {
+	case "folder", "":
+		return "📁"
 	case "star":
-		return theme.IconSparkles
+		return "⭐"
 	case "code":
-		return theme.IconCode
+		return "💻"
 	case "image":
-		return theme.IconImage
+		return "🖼️"
 	case "archive":
-		return theme.IconArchive
+		return "🗄️"
 	case "home":
-		return theme.IconHome
+		return "🏠"
 	case "cloud":
-		return theme.IconCloud
+		return "☁️"
 	case "database":
-		return theme.IconDatabase
+		return "🗃️"
 	case "briefcase":
-		return theme.IconApps
+		return "💼"
 	case "terminal":
-		return theme.IconTerminal
+		return "⌨️"
 	case "doc":
-		return theme.IconDoc
+		return "📄"
 	case "grid":
-		return theme.IconGrid
+		return "🧩"
+	case "rocket":
+		return "🚀"
+	case "gear":
+		return "⚙️"
+	case "package":
+		return "📦"
+	case "globe":
+		return "🌐"
+	case "server":
+		return "🖥️"
+	case "lock":
+		return "🔒"
+	case "music":
+		return "🎵"
+	case "video":
+		return "🎬"
+	case "book":
+		return "📚"
+	case "wrench":
+		return "🔧"
+	case "flask":
+		return "🧪"
+	case "sparkles":
+		return "✨"
 	default:
-		return theme.IconFolder
+		if isEmojiLikeKey(trimmed) {
+			return firstGrapheme(trimmed)
+		}
+		return "📁"
 	}
 }
 
-var workspaceIconPresets = []string{"folder", "star", "code", "image", "archive", "home", "cloud", "database", "briefcase", "terminal", "doc", "grid"}
+// isEmojiLikeKey reports whether a custom icon value should be treated as
+// an emoji/symbol rather than an unknown preset key: it must contain a
+// rune above the BMP or a common dingbat/emoji presentation code point.
+func isEmojiLikeKey(s string) bool {
+	for _, r := range s {
+		if r > 0xFFFF {
+			return true
+		}
+		switch {
+		case r >= 0x2190 && r <= 0x2BFF: // arrows, dingbats, misc symbols
+			return true
+		case r >= 0xFE00 && r <= 0xFE0F: // variation selectors
+			return true
+		}
+	}
+	return false
+}
+
+// firstGrapheme returns the first grapheme cluster of s: the base rune
+// plus any following variation selectors, ZWJ sequences, skin tones,
+// enclosing marks and regional indicators.
+func firstGrapheme(s string) string {
+	runes := []rune(s)
+	if len(runes) == 0 {
+		return ""
+	}
+	n := 1
+	// Regional indicator pairs (flags).
+	if isRegionalIndicator(runes[0]) && len(runes) > 1 && isRegionalIndicator(runes[1]) {
+		n = 2
+	}
+	for n < len(runes) {
+		r := runes[n]
+		switch {
+		case r >= 0xFE00 && r <= 0xFE0F: // variation selector
+			n++
+		case r >= 0x1F3FB && r <= 0x1F3FF: // skin tone modifier
+			n++
+		case r == 0x20E3: // combining enclosing keycap
+			n++
+		case r == 0x200D: // ZWJ: consume connector + following base rune
+			n++
+			if n < len(runes) {
+				n++
+			}
+		default:
+			return string(runes[:n])
+		}
+	}
+	return string(runes[:n])
+}
+
+func isRegionalIndicator(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
+
+// viewWorkspaceIcon renders the workspace emoji glyph at the given size.
+func (a *App) viewWorkspaceIcon(c *ui.Context, key string, size float32) {
+	// Emoji glyphs render larger than their font size in most fonts, so
+	// scale the text size to the slot; keep the 14px breadcrumb slot from
+	// being overwhelmed by a minimum that is larger than the slot itself.
+	textSize := size
+	if textSize > 12 {
+		textSize *= 0.85
+	}
+	if textSize < 9 {
+		textSize = 9
+	}
+	ui.Text(c, workspaceIconGlyph(key)).FontSize(textSize).SingleLine()
+}
+
+var workspaceIconPresets = []string{
+	"folder", "star", "code", "image", "archive", "home",
+	"cloud", "database", "briefcase", "terminal", "doc", "grid",
+	"rocket", "gear", "package", "globe", "server", "lock",
+	"music", "video", "book", "wrench", "flask", "sparkles",
+}
+
+// workspaceAccentColor returns the Finder-aligned accent color for key and
+// reports whether a non-empty color preset was selected.
+func (a *App) workspaceAccentColor(key string) (ui.Color, bool) {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "red":
+		return ui.Hex("#FF3B30"), true
+	case "orange":
+		return ui.Hex("#FF9500"), true
+	case "yellow":
+		return ui.Hex("#FFCC00"), true
+	case "green":
+		return ui.Hex("#34C759"), true
+	case "teal":
+		return ui.Hex("#5AC8FA"), true
+	case "blue":
+		return ui.Hex("#007AFF"), true
+	case "purple":
+		return ui.Hex("#AF52DE"), true
+	case "gray":
+		return ui.Hex("#8E8E93"), true
+	default:
+		return ui.Color{}, false
+	}
+}
 
 // workspaceColorForKey maps the persisted preset key to a Finder-aligned color.
 func (a *App) workspaceColorForKey(key string) ui.Color {
-	switch strings.ToLower(strings.TrimSpace(key)) {
-	case "red":
-		return ui.Hex("#FF3B30")
-	case "orange":
-		return ui.Hex("#FF9500")
-	case "yellow":
-		return ui.Hex("#FFCC00")
-	case "green":
-		return ui.Hex("#34C759")
-	case "teal":
-		return ui.Hex("#5AC8FA")
-	case "blue":
-		return ui.Hex("#007AFF")
-	case "purple":
-		return ui.Hex("#AF52DE")
-	case "gray":
-		return ui.Hex("#8E8E93")
-	default:
-		if a != nil {
-			return a.palette.IconFolderT
-		}
-		return ui.Color{}
+	if col, ok := a.workspaceAccentColor(key); ok {
+		return col
 	}
+	if a != nil {
+		return a.palette.IconFolderT
+	}
+	return ui.Color{}
+}
+
+// tabWorkspaceInfo returns the active workspace's icon and color key when t is
+// either on a workspace root or browsing inside a workspace member directory.
+func (a *App) tabWorkspaceInfo(t *Tab) (icon, colorKey string, ok bool) {
+	if t == nil {
+		return "", "", false
+	}
+	if t.workspaceView() {
+		return t.WorkspaceIcon, t.WorkspaceColor, true
+	}
+	if t.workspaceCtxValid() {
+		if ws, found := a.workspaceByID(t.WorkspaceCtxID); found {
+			return ws.Icon, ws.Color, true
+		}
+		return "folder", "", true
+	}
+	return "", "", false
 }
 
 var workspaceColorPresets = []string{"red", "orange", "yellow", "green", "teal", "blue", "purple", "gray"}
@@ -968,12 +1100,14 @@ func (a *App) viewSidebarWorkspacesSection(c *ui.Context, t *Tab) {
 		wsIdx := idx
 		active := t != nil && t.workspaceView() && t.WorkspaceID == wsCopy.ID ||
 			(t != nil && t.WorkspaceCtxID == wsCopy.ID && t.workspaceCtxValid())
-		row := a.sidebarRow(
+		dotCol, _ := a.workspaceAccentColor(wsCopy.Color)
+		row := a.sidebarRowGlyph(
 			c.Key("sidebar:ws:"+wsCopy.ID),
-			workspaceIconForKey(wsCopy.Icon),
+			workspaceIconGlyph(wsCopy.Icon),
+			nil,
 			a.workspaceColorForKey(wsCopy.Color),
 			wsCopy.Name,
-			0, false, active, ui.Color{},
+			0, false, active, dotCol,
 		).Drag(SidebarDragPayload{
 			Kind:        SidebarDragWorkspace,
 			WorkspaceID: wsCopy.ID,
@@ -1284,7 +1418,7 @@ func (a *App) viewWorkspaceResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 	if len(ws.Members) == 0 {
 		ui.Box(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			ui.Column(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Icon(c, workspaceIconForKey(t.WorkspaceIcon)).Size(36, 36).TextColor(a.workspaceColorForKey(t.WorkspaceColor))
+				a.viewWorkspaceIcon(c, t.WorkspaceIcon, 36)
 				ui.Text(c, a.t("workspace.empty_title")).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
 				ui.Text(c, a.t("workspace.empty_hint")).FontSize(12).TextColor(p.TextMuted).TextAlign(ui.Center)
 				btn := a.glassActionButton(c, "workspace-empty:add", a.t("workspace.add_members"), glassControlAccent)

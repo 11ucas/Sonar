@@ -185,7 +185,17 @@ func (a *App) viewDirectoryCrumb(c *ui.Context, t *Tab, seg crumb, isLast bool) 
 		btn.Shrink(0)
 	}
 	targetBg := transparentOf(p.BgHover)
-	if btn.Hovered() {
+	if wsID := decodeWorkspaceCrumbPath(seg.path); wsID != "" {
+		if ws, ok := a.workspaceByID(wsID); ok {
+			if accentCol, hasColor := a.workspaceAccentColor(ws.Color); hasColor {
+				targetBg = accentCol.Alpha(0.16)
+				if btn.Hovered() {
+					targetBg = accentCol.Alpha(0.24)
+					targetCol = p.TextPrimary
+				}
+			}
+		}
+	} else if btn.Hovered() {
 		targetBg = p.BgHover
 		targetCol = p.TextPrimary
 	}

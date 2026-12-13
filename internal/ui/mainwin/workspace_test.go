@@ -306,6 +306,59 @@ func parseQuickTestQuery(q string) search.ParsedQuery {
 	return search.ParseQuery(q)
 }
 
+func TestWorkspaceIconGlyphMapping(t *testing.T) {
+	cases := map[string]string{
+		"":         "📁",
+		"folder":   "📁",
+		"star":     "⭐",
+		"code":     "💻",
+		"terminal": "⌨️",
+		" FOLDER ": "📁",
+	}
+	for in, want := range cases {
+		if got := workspaceIconGlyph(in); got != want {
+			t.Fatalf("workspaceIconGlyph(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// Custom emoji values render as-is.
+	if got := workspaceIconGlyph("🚀"); got != "🚀" {
+		t.Fatalf("custom emoji must pass through, got %q", got)
+	}
+	// Unknown preset-like keys fall back to the folder glyph.
+	if got := workspaceIconGlyph("nope"); got != "📁" {
+		t.Fatalf("unknown key must fall back to folder, got %q", got)
+	}
+	// Multi-rune emoji keep their full first grapheme cluster.
+	for in, want := range map[string]string{
+		"🖼️":     "🖼️",  // base + variation selector
+		"👨‍💻":    "👨‍💻", // ZWJ sequence
+		"🇨🇳xyz":  "🇨🇳",  // regional-indicator flag + trailing text
+		"👍🏽!":    "👍🏽",  // skin tone + trailing text
+		"🚀abc":   "🚀",   // trailing ASCII dropped
+		"  🚀  ":  "🚀",   // trimmed
+		"⭐extra": "⭐",   // BMP dingbat + trailing text
+	} {
+		if got := workspaceIconGlyph(in); got != want {
+			t.Fatalf("workspaceIconGlyph(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if len(workspaceIconPresets) != 24 {
+		t.Fatalf("expected 24 emoji presets, got %d", len(workspaceIconPresets))
+	}
+	for _, k := range workspaceIconPresets {
+		if workspaceIconGlyph(k) == "" {
+			t.Fatalf("preset %q must map to a non-empty glyph", k)
+		}
+	}
+	var app App
+	if _, ok := app.workspaceAccentColor(""); ok {
+		t.Fatalf("empty color must not report accent")
+	}
+	if _, ok := app.workspaceAccentColor("blue"); !ok {
+		t.Fatalf("blue color must report accent")
+	}
+}
+
 // TestWorkspaceRenderSnapshots renders workspace UI states for issue/PR
 // evidence. Guarded by SF_SNAPSHOT_DIR like TestRenderSnapshots; the
 // screenshots are attached to Issue #134 rather than committed.
@@ -327,8 +380,8 @@ func TestWorkspaceRenderSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{
-		"README.md":                   "# demo\n",
-		"main.go":                     "package main\n",
+		"README.md":                    "# demo\n",
+		"main.go":                      "package main\n",
 		filepath.Join("inner", "x.go"): "package inner\n",
 		filepath.Join("alpha.txt"):     "alpha\n",
 	} {

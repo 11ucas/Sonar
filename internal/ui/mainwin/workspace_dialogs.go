@@ -223,21 +223,27 @@ func (a *App) viewWorkspaceEditorModal(c *ui.Context) {
 				a.highlightFocusedInputFrame(field)
 
 				ui.Text(c, a.t("workspace.icon")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary)
-				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-					for _, key := range workspaceIconPresets {
-						k := key
-						btn := ui.Box(c.Key("workspace-icon:"+k)).Size(30, 30).Radius(7).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
-						if a.workspaceEditIcon == k {
-							btn.Background(p.AccentInfoBg).Border(1, p.AccentInfo)
-						} else if btn.Hovered() {
-							btn.Background(p.BgHover)
-						}
-						btn.Children(func() {
-							ui.Icon(c, workspaceIconForKey(k)).Size(16, 16).TextColor(p.TextPrimary)
+				const iconsPerRow = 12
+				ui.Column(c).FillWidth().Gap(6).Children(func() {
+					for start := 0; start < len(workspaceIconPresets); start += iconsPerRow {
+						end := min(start+iconsPerRow, len(workspaceIconPresets))
+						ui.Row(c.Key(fmt.Sprintf("workspace-icon-row:%d", start))).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+							for _, key := range workspaceIconPresets[start:end] {
+								k := key
+								btn := ui.Box(c.Key("workspace-icon:"+k)).Size(30, 30).Radius(7).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
+								if a.workspaceEditIcon == k {
+									btn.Background(p.AccentInfoBg).Border(1, p.AccentInfo)
+								} else if btn.Hovered() {
+									btn.Background(p.BgHover)
+								}
+								btn.Children(func() {
+									ui.Text(c, workspaceIconGlyph(k)).FontSize(15).SingleLine()
+								})
+								if btn.Clicked() {
+									a.workspaceEditIcon = k
+								}
+							}
 						})
-						if btn.Clicked() {
-							a.workspaceEditIcon = k
-						}
 					}
 				})
 
@@ -266,15 +272,24 @@ func (a *App) viewWorkspaceEditorModal(c *ui.Context) {
 						}
 					}
 					ui.Spacer(c).Grow(1)
-					preview := ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(4, 8).Radius(6).Background(p.BgHover).Children(func() {
-						ui.Icon(c, workspaceIconForKey(a.workspaceEditIcon)).Size(15, 15).TextColor(a.workspaceColorForKey(a.workspaceEditColor))
+					preview := ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(4, 8).Radius(6)
+					accentCol, hasColor := a.workspaceAccentColor(a.workspaceEditColor)
+					if hasColor {
+						preview.Background(accentCol.Alpha(0.16)).Border(1, accentCol.Alpha(0.45))
+					} else {
+						preview.Background(p.BgHover)
+					}
+					preview.Children(func() {
+						a.viewWorkspaceIcon(c, a.workspaceEditIcon, 15)
 						lbl := strings.TrimSpace(a.workspaceEditName)
 						if lbl == "" {
 							lbl = a.t("workspace.name_placeholder")
 						}
 						ui.Text(c, lbl).FontSize(13).TextColor(p.TextPrimary)
+						if hasColor {
+							ui.Box(c).Size(6, 6).Radius(99).Background(accentCol)
+						}
 					})
-					_ = preview
 				})
 
 				ui.Text(c, a.t("workspace.members")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary)
@@ -382,52 +397,53 @@ func (a *App) viewWorkspacePicker(c *ui.Context) {
 		if a.workspacePickerErr != "" {
 			ui.Text(c, a.workspacePickerErr).FontSize(11.5).TextColor(p.AccentDanger)
 		}
-		ui.Column(c).FillWidth().Height(180).Gap(2).Children(func() {
-			if len(a.workspacePickerEntries) == 0 {
-				ui.Text(c, a.t("pane.empty")).FontSize(12).TextColor(p.TextMuted).Padding(8)
-			}
-			for _, ent := range a.workspacePickerEntries {
-				e := ent
-				row := ui.Row(c.Key("workspace-pick:"+string(e.HostID)+":"+e.Path)).FillWidth().Gap(8).AlignItems(ui.Center).Padding(4, 8).Radius(6).Cursor(ui.CursorPointer)
-				if row.Hovered() {
-					row.Background(p.BgHover)
+		ui.Scroll(c).FillWidth().Height(180).ScrollbarStyle(fileTreeScrollbarStyle()).Children(func() {
+			ui.Column(c).FillWidth().Gap(2).Children(func() {
+				if len(a.workspacePickerEntries) == 0 {
+					ui.Text(c, a.t("pane.empty")).FontSize(12).TextColor(p.TextMuted).Padding(8)
 				}
-				row.Children(func() {
-					chk := ui.Box(c).Size(16, 16).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
-					if a.workspacePickerIsMember(e) {
-						chk.Background(p.AccentInfo).Children(func() {
-							ui.Text(c, "✓").FontSize(10).FontWeight(700).TextColor(ui.Hex("#FFFFFF"))
-						})
-					} else {
-						chk.Border(1, p.BorderDefault)
+				for _, ent := range a.workspacePickerEntries {
+					e := ent
+					row := ui.Row(c.Key("workspace-pick:"+string(e.HostID)+":"+e.Path)).FillWidth().Gap(8).AlignItems(ui.Center).Padding(4, 8).Radius(6).Cursor(ui.CursorPointer)
+					if row.Hovered() {
+						row.Background(p.BgHover)
 					}
-					icon := theme.IconFile
-					if e.IsDir {
-						icon = theme.IconFolder
-					}
-					ui.Icon(c, icon).Size(15, 15).TextColor(p.TextSecondary)
-					ui.Text(c, e.Name).FontSize(12.5).TextColor(p.TextPrimary).Grow(1).SingleLine().TruncateMiddle()
-					if e.IsDir {
-						// Separate tap target: chevron enters the folder
-						// without toggling membership.
-						chev := ui.Box(c.Key("workspace-pick-enter:"+string(e.HostID)+":"+e.Path)).Size(22, 22).Radius(5).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
-						if chev.Hovered() {
-							chev.Background(p.AccentInfoBg)
+					row.Children(func() {
+						chk := ui.Box(c).Size(16, 16).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
+						if a.workspacePickerIsMember(e) {
+							chk.Background(p.AccentInfo).Children(func() {
+								ui.Text(c, "✓").FontSize(10).FontWeight(700).TextColor(ui.Hex("#FFFFFF"))
+							})
+						} else {
+							chk.Border(1, p.BorderDefault)
 						}
-						chev.Children(func() {
-							ui.Text(c, "›").FontSize(14).TextColor(p.TextMuted)
-						})
-						if chev.Clicked() {
-							a.loadWorkspacePickerDir(e.Path)
+						icon := theme.IconFile
+						if e.IsDir {
+							icon = theme.IconFolder
 						}
+						ui.Icon(c, icon).Size(15, 15).TextColor(p.TextSecondary)
+						ui.Text(c, e.Name).FontSize(12.5).TextColor(p.TextPrimary).Grow(1).SingleLine().TruncateMiddle()
+						if e.IsDir {
+							// Separate tap target: chevron enters the folder
+							// without toggling membership.
+							chev := ui.Box(c.Key("workspace-pick-enter:"+string(e.HostID)+":"+e.Path)).Size(22, 22).Radius(5).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
+							if chev.Hovered() {
+								chev.Background(p.AccentInfoBg)
+							}
+							chev.Children(func() {
+								ui.Text(c, "›").FontSize(14).TextColor(p.TextMuted)
+							})
+							if chev.Clicked() {
+								a.loadWorkspacePickerDir(e.Path)
+							}
+						}
+					})
+					if row.Clicked() {
+						a.workspacePickerToggleMember(e)
 					}
-				})
-				if row.Clicked() {
-					a.workspacePickerToggleMember(e)
 				}
-			}
+			})
 		})
-		ui.Text(c, a.t("workspace.pick_hint")).FontSize(10.5).TextColor(p.TextMuted)
 	})
 }
 
