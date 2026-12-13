@@ -94,3 +94,68 @@ func TestFeatureBarInsetsAlignWithFilePane(t *testing.T) {
 		t.Fatalf("feature inset %.1f != file pane edge inset %.1f", dirPaneFeatureInset, filePaneEdgeInset)
 	}
 }
+
+func TestTopbarLeadingControlsCenterAlignWithFeatureBar(t *testing.T) {
+	centerY := func(b ui.Rect) float32 { return b.Y + b.H/2 }
+	const tol = 1.0
+
+	checkAligned := func(t *testing.T, label string, a, b ui.Rect) {
+		t.Helper()
+		ca, cb := centerY(a), centerY(b)
+		if d := ca - cb; d < -tol || d > tol {
+			t.Fatalf("%s center Y %.2f != feature bar center Y %.2f (bounds %+v vs %+v)", label, ca, cb, a, b)
+		}
+	}
+
+	t.Run("sidebar_open", func(t *testing.T) {
+		app, _, _, _ := newDirSplitTestApp(t, i18n.LangEN)
+		app.SetChromePlatform("darwin")
+		app.setPreviewOpen(false)
+		app.setSidebarOpen(true)
+
+		tt := ui.NewTester(app.View, 1100, 720)
+		tt.SetDark(false)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		tt.Frame()
+		tt.Frame()
+
+		back, ok := tt.AccessByRole(ui.RoleButton, app.t("pane.back"))
+		if !ok {
+			t.Fatal("back button not found")
+		}
+		if app.trafficLightsBounds.W <= 0 || app.sidebarToggleBounds.W <= 0 || app.sidebarSearchBounds.W <= 0 {
+			t.Fatalf("expected non-empty leading bounds, got traffic=%+v toggle=%+v search=%+v",
+				app.trafficLightsBounds, app.sidebarToggleBounds, app.sidebarSearchBounds)
+		}
+
+		checkAligned(t, "traffic lights", app.trafficLightsBounds, back.Bounds)
+		checkAligned(t, "sidebar hide", app.sidebarToggleBounds, back.Bounds)
+		checkAligned(t, "sidebar search", app.sidebarSearchBounds, back.Bounds)
+	})
+
+	t.Run("sidebar_collapsed", func(t *testing.T) {
+		app, _, _, _ := newDirSplitTestApp(t, i18n.LangEN)
+		app.SetChromePlatform("darwin")
+		app.setPreviewOpen(false)
+		app.setSidebarOpen(false)
+		app.sidebarOpenProgress = 0
+
+		tt := ui.NewTester(app.View, 1100, 720)
+		tt.SetDark(false)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		tt.Frame()
+		tt.Frame()
+
+		back, ok := tt.AccessByRole(ui.RoleButton, app.t("pane.back"))
+		if !ok {
+			t.Fatal("back button not found")
+		}
+		if app.trafficLightsBounds.W <= 0 || app.sidebarToggleBounds.W <= 0 {
+			t.Fatalf("expected non-empty collapsed leading bounds, got traffic=%+v toggle=%+v",
+				app.trafficLightsBounds, app.sidebarToggleBounds)
+		}
+
+		checkAligned(t, "traffic lights", app.trafficLightsBounds, back.Bounds)
+		checkAligned(t, "sidebar show", app.sidebarToggleBounds, back.Bounds)
+	})
+}

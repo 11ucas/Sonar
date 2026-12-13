@@ -21,16 +21,20 @@ func (a *App) viewSidebar(c *ui.Context) {
 	t := a.curTab()
 
 	ui.Column(c).Fill().Background(p.BgSidebar).Children(func() {
-		// Top window chrome band (42px, aligned with workspace tab bar & preview header)
-		ui.Row(c).FillWidth().Height(42).Padding(0, 8, 0, 0).AlignItems(ui.Center).Gap(4).DragWindow().Children(func() {
+		// Top window chrome band, vertically centered with the right-side feature bar.
+		ui.Row(c).FillWidth().Height(dirPaneTabsHeaderHeight).Padding(dirPaneTabsTopPad, 8, dirPaneFeatureBottomPad, 0).AlignItems(ui.Center).Gap(4).DragWindow().Children(func() {
 			if a.isMacChrome() {
 				a.viewMacTrafficLights(c)
 			}
 			ui.Box(c).Grow(1).FillHeight().DragWindow()
-			if a.iconBtn(c, theme.IconSidebar, a.t("sidebar.toggle_hide")).Clicked() {
+			toggleBtn := a.iconBtn(c, theme.IconSidebar, a.t("sidebar.toggle_hide"))
+			a.sidebarToggleBounds = toggleBtn.Bounds()
+			if toggleBtn.Clicked() {
 				a.setSidebarOpen(false)
 			}
-			if a.iconBtn(c, theme.IconSearch, a.t("sidebar.quick_jump")).Clicked() {
+			searchBtn := a.iconBtn(c, theme.IconSearch, a.t("sidebar.quick_jump"))
+			a.sidebarSearchBounds = searchBtn.Bounds()
+			if searchBtn.Clicked() {
 				a.markWindowInteracted()
 				a.openQuickJump()
 			}
@@ -185,7 +189,7 @@ func (a *App) viewMacTrafficLights(c *ui.Context) {
 		}
 	}
 
-	// Render macOS 3-color traffic lights vertically centered inside the 42px top bar.
+	// Render macOS 3-color traffic lights vertically centered inside the top bar.
 	var grpHovered bool
 	grp := ui.Row(c).FillHeight().Padding(0, 6, 0, 14).AlignItems(ui.Center).Gap(8)
 	grpHovered = grp.Hovered()
@@ -223,10 +227,13 @@ func (a *App) viewMacTrafficLights(c *ui.Context) {
 				onClick: a.toggleFullScreenWindow,
 			},
 		}
-		for _, l := range lights {
+		for i, l := range lights {
 			light := l
 			dot := ui.Box(c).Size(12, 12).Radius(99).Background(light.fill).Border(1, light.border).
 				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
+			if i == 0 {
+				a.trafficLightsBounds = dot.Bounds()
+			}
 			a.glassTooltip(c, dot, light.tip)
 			dot.Children(func() {
 				if grpHovered {
@@ -510,7 +517,9 @@ func (a *App) viewCollapsedSidebarControls(c *ui.Context, wsPadLeft float32) {
 			ui.Row(c.Key("inner")).Width(fullW).FillHeight().
 				Padding(0, gap, 0, 0).AlignItems(ui.Center).Gap(gap).Shrink(0).Children(func() {
 				a.viewMacTrafficLights(c)
-				if a.iconBtn(c, theme.IconSidebar, a.t("sidebar.toggle_show")).Clicked() {
+				toggleBtn := a.iconBtn(c, theme.IconSidebar, a.t("sidebar.toggle_show"))
+				a.sidebarToggleBounds = toggleBtn.Bounds()
+				if toggleBtn.Clicked() {
 					a.setSidebarOpen(true)
 				}
 			})
