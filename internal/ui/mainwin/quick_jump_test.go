@@ -12,7 +12,6 @@ import (
 
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
-	"github.com/11ucas/sonar/internal/updater"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -96,42 +95,6 @@ func TestQuickJumpScopeTabHiddenForNonDirectoryModes(t *testing.T) {
 	}
 	if app.quickScanDir != "" {
 		t.Fatalf("tag searches must stay global, got scope %q", app.quickScanDir)
-	}
-}
-
-func TestSidebarFooterLiquidGlassIconPlacementAndClick(t *testing.T) {
-	app, _, cleanup := newTestAppForPreview(t)
-	defer cleanup()
-
-	tt := ui.NewTester(app.View, 1280, 800)
-	tt.Frame()
-
-	quickBtn, ok := tt.AccessByRole(ui.RoleButton, app.t("sidebar.quick_jump"))
-	if !ok {
-		t.Fatal("expected Quick Jump icon button in sidebar footer")
-	}
-	settingsBtn, ok := tt.AccessByRole(ui.RoleButton, app.t("sidebar.settings"))
-	if !ok {
-		t.Fatal("expected Settings icon button in sidebar footer")
-	}
-	// Both icons must sit at the bottom of the sidebar, with Quick Jump on the left and Settings on the right.
-	if quickBtn.Bounds.Y < 700 || settingsBtn.Bounds.Y < 700 {
-		t.Fatalf("expected both footer buttons near bottom of 800px window, got quick=%v settings=%v", quickBtn.Bounds, settingsBtn.Bounds)
-	}
-	if quickBtn.Bounds.X >= settingsBtn.Bounds.X {
-		t.Fatalf("expected Quick Jump button to the left of Settings button, got quick.X=%.1f settings.X=%.1f", quickBtn.Bounds.X, settingsBtn.Bounds.X)
-	}
-	if settingsBtn.Bounds.X+settingsBtn.Bounds.W > app.sidebarWidth+2 {
-		t.Fatalf("expected Settings button inside sidebar width %.1f, got %v", app.sidebarWidth, settingsBtn.Bounds)
-	}
-
-	// Clicking bottom-left Quick Jump icon opens the Global Search modal.
-	if err := tt.Click(app.t("sidebar.quick_jump")); err != nil {
-		t.Fatalf("click Quick Jump icon: %v", err)
-	}
-	tt.Frame()
-	if !app.quickOpen {
-		t.Fatal("expected clicking bottom-left Quick Jump icon to open Global Search")
 	}
 }
 
@@ -522,18 +485,7 @@ func TestRenderQuickJumpRedesignSnapshots(t *testing.T) {
 		}
 	}
 
-	// 1. Main window (dark, zh-CN) showing redesigned bottom-left Search & bottom-right Settings Liquid Glass icons + update badge dot
-	if app.eng.Updater != nil {
-		app.eng.Updater.SetStateForTesting(updater.State{
-			Status:         updater.StatusAvailable,
-			CurrentVersion: "0.3.30",
-			Latest:         &updater.ReleaseInfo{Version: "0.4.0"},
-			Upgrade:        true,
-		})
-	}
-	save("01-sidebar-footer-dark.png")
-
-	// 2. Global Search 3-section Liquid Glass modal (dark, zh-CN, Media selected)
+	// 1. Global Search 3-section Liquid Glass modal (dark, zh-CN, Media selected, no blue underline)
 	app.quickOpen = true
 	app.quickQuery = "quick"
 	app.quickResultsQ = "quick"
@@ -541,14 +493,14 @@ func TestRenderQuickJumpRedesignSnapshots(t *testing.T) {
 	app.quickResultsValid = true
 	app.applyCategorizedQuickHits(mediaHits, appHits, otherHits)
 	app.resetQuickSelection()
-	save("02-global-search-dark-media.png")
+	save("01-global-search-dark-media.png")
 
-	// 3. Global Search with App card selected (dark, zh-CN, dynamic footer hints for App Launch)
+	// 2. Global Search with App card selected (dark, zh-CN, dynamic footer hints for App Launch)
 	app.selectQuickItem(quickSectionApps, 1)
-	save("03-global-search-dark-app.png")
+	save("02-global-search-dark-app.png")
 
-	// 4. Global Search 3-section Liquid Glass modal (light, zh-CN)
+	// 3. Global Search 3-section Liquid Glass modal (light, zh-CN)
 	app.SetThemeMode("light")
 	app.selectQuickItem(quickSectionMedia, 0)
-	save("04-global-search-light.png")
+	save("03-global-search-light.png")
 }

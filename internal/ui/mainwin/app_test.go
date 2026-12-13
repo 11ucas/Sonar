@@ -1078,23 +1078,13 @@ func TestSettingsAboutAndUpdateFlow(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	// Before update check: bottom-right Settings icon button exists and opens General tab.
-	settingsBtn, ok := tt.AccessByRole(ui.RoleButton, "设置")
-	if !ok {
-		t.Fatalf("expected bottom-right sidebar Settings icon button in zh-CN")
+	// Before update check: no "新版本" capsule next to "设置"
+	if !tt.HasText("设置") {
+		t.Fatalf("expected sidebar Settings button in zh-CN")
 	}
 	if tt.HasText("新版本") {
-		t.Fatalf("did not expect '新版本' text capsule in icon-only sidebar footer")
+		t.Fatalf("did not expect '新版本' capsule before an update is available")
 	}
-	if err := tt.Click("设置"); err != nil {
-		t.Fatalf("click 设置 before update: %v", err)
-	}
-	tt.Frame()
-	if !app.settingsOpen || app.settingsTab != SettingsTabGeneral {
-		t.Fatalf("expected clicking 设置 without update to open General tab, got open=%v tab=%q", app.settingsOpen, app.settingsTab)
-	}
-	app.CloseSettingsModal()
-	tt.Frame()
 
 	saveShot := func(name string) {
 		dir := os.Getenv("SONAR_UPDATE_SHOT_DIR")
@@ -1112,27 +1102,34 @@ func TestSettingsAboutAndUpdateFlow(t *testing.T) {
 		}
 	}
 
-	// Discover new version v0.4.0 -> sidebar Settings icon shows tech-blue update dot & updated tooltip.
+	// Discover new version v0.4.0 -> sidebar displays tech-blue "新版本" capsule
 	if _, err := eng.Updater.Check(context.Background(), false); err != nil {
 		t.Fatalf("updater Check failed: %v", err)
 	}
 	tt.Frame()
-	settingsBtn, ok = tt.AccessByRole(ui.RoleButton, "设置")
-	if !ok {
-		t.Fatalf("expected sidebar Settings icon button after update check")
+	if !tt.HasText("新版本") {
+		t.Fatalf("expected '新版本' capsule next to '设置' when update is available")
 	}
-	if settingsBtn.Description != app.t("sidebar.new_version_tip") {
-		t.Fatalf("expected Settings icon tooltip %q when update is available, got %q", app.t("sidebar.new_version_tip"), settingsBtn.Description)
-	}
-	saveShot("01-sidebar-new-version-dot.png")
+	saveShot("01-sidebar-new-version-pill.png")
 
-	// Clicking bottom-right Settings icon button when update is available opens About tab directly.
+	// Clicking "设置" opens General tab
 	if err := tt.Click("设置"); err != nil {
-		t.Fatalf("click 设置 with update available: %v", err)
+		t.Fatalf("click 设置: %v", err)
+	}
+	tt.Frame()
+	if !app.settingsOpen || app.settingsTab != SettingsTabGeneral {
+		t.Fatalf("expected clicking 设置 to open General tab, got open=%v tab=%q", app.settingsOpen, app.settingsTab)
+	}
+	app.CloseSettingsModal()
+	tt.Frame()
+
+	// Clicking "新版本" capsule opens About tab directly with Update button
+	if err := tt.Click("新版本"); err != nil {
+		t.Fatalf("click 新版本 capsule: %v", err)
 	}
 	tt.Frame()
 	if !app.settingsOpen || app.settingsTab != SettingsTabAbout {
-		t.Fatalf("expected clicking 设置 with update available to open About tab, got open=%v tab=%q", app.settingsOpen, app.settingsTab)
+		t.Fatalf("expected clicking 新版本 capsule to open About tab, got open=%v tab=%q", app.settingsOpen, app.settingsTab)
 	}
 	if !tt.HasText("发现新版本 v0.4.0") || !tt.HasText("立即更新") {
 		t.Fatalf("expected new version title and update button in About tab")

@@ -30,6 +30,10 @@ func (a *App) viewSidebar(c *ui.Context) {
 			if a.iconBtn(c, theme.IconSidebar, a.t("sidebar.toggle_hide")).Clicked() {
 				a.setSidebarOpen(false)
 			}
+			if a.iconBtn(c, theme.IconSearch, a.t("sidebar.quick_jump")).Clicked() {
+				a.markWindowInteracted()
+				a.openQuickJump()
+			}
 		})
 
 		// Pinned Device Selector positioned cleanly below the window chrome bar
@@ -113,48 +117,55 @@ func (a *App) viewSidebar(c *ui.Context) {
 			})
 		})
 
-		// Bottom-pinned Liquid Glass action bar: Global Search (left) & Settings (right)
-		ui.Row(c.Key("sidebar:footer")).FillWidth().Padding(8, 12, 10, 12).AlignItems(ui.Center).Children(func() {
-			searchState := topbarButtonDefault
-			if a.quickOpen {
-				searchState = topbarButtonNeutralActive
-			}
-			searchBtn := a.sidebarGlassIconButton(c, "sidebar:quick-jump-btn", theme.IconSearch, a.t("sidebar.quick_jump"), a.t("sidebar.quick_jump"), searchState)
-			if searchBtn.Clicked() {
-				a.markWindowInteracted()
-				a.openQuickJump()
-			}
-
-			ui.Spacer(c)
-
+		// Bottom-pinned Settings button (left-aligned like other sidebar rows, plus optional tech-blue update capsule)
+		ui.Box(c).FillWidth().Padding(8, 8, 10, 8).Children(func() {
 			upd := a.updateState()
 			hasUpdate := upd.HasUpdate()
-			settingsState := topbarButtonDefault
+			btn := ui.Row(c.Key("sidebar:settings-btn")).FillWidth().Height(32).PaddingX(8).Gap(7).
+				AlignItems(ui.Center).Justify(ui.Start).Radius(6).
+				Cursor(ui.CursorPointer)
+			a.glassTooltip(c, btn, a.t("sidebar.settings_tip"))
+			targetBtnBg := transparentOf(p.BgHover)
+			targetBtnFg := p.TextSecondary
 			if a.settingsOpen {
-				settingsState = topbarButtonNeutralActive
+				targetBtnBg = p.BgActive
+				targetBtnFg = p.TextPrimary
+			} else if btn.Hovered() {
+				targetBtnBg = p.BgHover
+				targetBtnFg = p.TextPrimary
 			}
-			settingsTip := a.t("sidebar.settings_tip")
-			if hasUpdate {
-				settingsTip = a.t("sidebar.new_version_tip")
+			btnBg := btn.AnimateColor("bg", targetBtnBg, hoverColorAnim)
+			fg := btn.AnimateColor("fg", targetBtnFg, hoverColorAnim)
+			if btnBg.A > 0 {
+				btn.Background(btnBg)
 			}
-			ui.Box(c.Key("sidebar:settings-wrap")).Size(topbarControlSize, topbarControlSize).Shrink(0).Children(func() {
-				settingsBtn := a.sidebarGlassIconButton(c, "sidebar:settings-btn", theme.IconSettings, a.t("sidebar.settings"), settingsTip, settingsState)
+			var pillClicked bool
+			btn.Children(func() {
+				ui.Icon(c, theme.IconSettings).Size(15, 15).TextColor(fg)
+				ui.Text(c, a.t("sidebar.settings")).FontSize(13).FontWeight(500).TextColor(fg).SingleLine()
 				if hasUpdate {
-					ui.Box(c.Key("sidebar:update-dot")).
-						Absolute().Top(0).Right(0).
-						Size(8, 8).Radius(99).
-						Background(p.TechBlue).
-						Border(1.5, p.BgSidebar).
-						PassThrough()
-				}
-				if settingsBtn.Clicked() {
-					if hasUpdate {
-						a.OpenSettingsModal(SettingsTabAbout)
-					} else {
-						a.OpenSettingsModal(SettingsTabGeneral)
+					pill := ui.Box(c.Key("sidebar:update-pill")).Padding(2, 7).Radius(99).
+						Cursor(ui.CursorPointer)
+					a.glassTooltip(c, pill, a.t("sidebar.new_version_tip"))
+					targetPillBg := p.TechBlue
+					if pill.Hovered() {
+						targetPillBg = p.TechBlueHover
+					}
+					pill.Background(pill.AnimateColor("bg", targetPillBg, hoverColorAnim))
+					pill.Children(func() {
+						ui.Text(c, a.t("sidebar.new_version")).FontSize(10).FontWeight(600).
+							TextColor(ui.Hex("#FFFFFF")).SingleLine()
+					})
+					if pill.Clicked() {
+						pillClicked = true
 					}
 				}
 			})
+			if pillClicked {
+				a.OpenSettingsModal(SettingsTabAbout)
+			} else if btn.Clicked() {
+				a.OpenSettingsModal(SettingsTabGeneral)
+			}
 		})
 	})
 }

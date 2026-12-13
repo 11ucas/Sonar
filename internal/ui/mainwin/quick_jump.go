@@ -488,7 +488,6 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 				a.modePill(c, a.t("quick.pill_host"), pq.Mode == search.ModeHost, "@")
 			})
 		})
-		a.highlightFocusedInputUnderline(quickField)
 
 		// Register all Quick-Jump shortcuts unconditionally inside the modal scope
 		// so every key stays registered across frames without short-circuiting.
