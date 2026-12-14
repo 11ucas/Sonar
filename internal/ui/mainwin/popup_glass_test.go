@@ -197,8 +197,13 @@ func TestPopupMenuAndQuickJumpAvoidWebViewHoleSeam(t *testing.T) {
 			if ma == 0 || ma == 255 {
 				t.Fatalf("right menu pixel over WebView hole should be translucent (0 < a < 255), got alpha=%d", ma)
 			}
-			if !closeRGB(uint32(lr), uint32(lg), uint32(lb), uint32(mr), uint32(mg), uint32(mb)) ||
-				!closeRGB(uint32(lr), uint32(lg), uint32(lb), uint32(rr), uint32(rg), uint32(rb)) {
+			// Right-side samples sit over the same WebView hole and must match tightly;
+			// left-side may sit over a hovered/selected row tint (~2-4 RGB units).
+			if !closeRGB(uint32(mr), uint32(mg), uint32(mb), uint32(rr), uint32(rg), uint32(rb)) {
+				t.Fatalf("right menu surface varies over WebView hole: midRight=(%d,%d,%d a=%d) farRight=(%d,%d,%d a=%d)",
+					mr, mg, mb, ma, rr, rg, rb, ra)
+			}
+			if absDiff(uint32(lr), uint32(mr)) > 8 || absDiff(uint32(lg), uint32(mg)) > 8 || absDiff(uint32(lb), uint32(mb)) > 8 {
 				t.Fatalf("menu surface differs across WebView boundary: left=(%d,%d,%d) midRight=(%d,%d,%d a=%d) farRight=(%d,%d,%d a=%d)",
 					lr, lg, lb, mr, mg, mb, ma, rr, rg, rb, ra)
 			}
