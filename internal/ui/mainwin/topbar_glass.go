@@ -268,6 +268,10 @@ func (a *App) topbarCircleButton(c *ui.Context, key string, icon *ui.SVG, tip st
 }
 
 func (a *App) topbarSegIconBtn(c *ui.Context, group, itemKey string, icon *ui.SVG, tip string, active bool) ui.Element {
+	return a.topbarSegIconBtnHidden(c, group, itemKey, icon, tip, active, false)
+}
+
+func (a *App) topbarSegIconBtnHidden(c *ui.Context, group, itemKey string, icon *ui.SVG, tip string, active, hidden bool) ui.Element {
 	p := a.palette
 	prefs := c.Preferences()
 	b := ui.Box(c.Key("seg-icon:" + group + ":" + itemKey)).
@@ -276,17 +280,19 @@ func (a *App) topbarSegIconBtn(c *ui.Context, group, itemKey string, icon *ui.SV
 		Shrink(0).
 		Radius(99).
 		AlignItems(ui.Center).
-		Justify(ui.Center).
-		Cursor(ui.CursorPointer).
-		Label(tip).
-		Role(ui.RoleButton)
-	a.glassTooltip(c, b, tip)
+		Justify(ui.Center)
+	if !hidden {
+		b.Cursor(ui.CursorPointer).
+			Label(tip).
+			Role(ui.RoleButton)
+		a.glassTooltip(c, b, tip)
+	}
 
 	targetBg := ui.Transparent
 	targetFg := p.TextSecondary
 	if active {
 		targetFg = p.TextPrimary
-	} else if b.Hovered() {
+	} else if !hidden && b.Hovered() {
 		targetBg = topbarHoverFill(p, prefs)
 		targetFg = p.TextPrimary
 	}
@@ -298,6 +304,30 @@ func (a *App) topbarSegIconBtn(c *ui.Context, group, itemKey string, icon *ui.SV
 			a.glassLensIndicator(c, group, 99)
 		}
 		ui.Icon(c, icon).Size(14, 14).TextColor(fg)
+	})
+}
+
+func (a *App) topbarTabScrollIconButton(c *ui.Context, key string, icon *ui.SVG, tip string, hidden bool) ui.Element {
+	p := a.palette
+	b := ui.Box(c.Key(key)).
+		Size(dirTabScrollButtonWidth, topbarControlSize).
+		Shrink(0).
+		AlignItems(ui.Center).
+		Justify(ui.Center)
+	if !hidden {
+		b.Cursor(ui.CursorPointer).
+			Label(tip).
+			Role(ui.RoleButton)
+		a.glassTooltip(c, b, tip)
+	}
+
+	targetFg := p.TextSecondary
+	if !hidden && b.Hovered() {
+		targetFg = p.TextPrimary
+	}
+	fg := b.AnimateColor("tab-scroll-fg", targetFg, hoverColorAnim)
+	return b.Children(func() {
+		ui.Icon(c, icon).Size(12, 12).TextColor(fg)
 	})
 }
 
