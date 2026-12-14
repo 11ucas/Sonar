@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/egoist/mygo/ui"
@@ -67,32 +68,112 @@ func (a *App) viewNativeImagePreview(c *ui.Context, pt *PreviewTab) {
 	if ent.HostID == provider.LocalHostID && IsRasterImageExt(ent.Ext) {
 		asset = a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 4096, syncLoad)
 	}
-	box := ui.Box(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Clip()
+	box := ui.Box(c.Key(fmt.Sprintf("native-img-stage:%d:%s", pt.ID, ent.Path))).
+		Fill().AlignItems(ui.Center).Justify(ui.Center).Clip()
+	if bounds := box.LayoutBounds(); bounds.W > 0 && bounds.H > 0 {
+		pt.imageContainerW = bounds.W
+		pt.imageContainerH = bounds.H
+	}
+	if asset != nil && asset.Bitmap != nil {
+		pt.imageBitmapW, pt.imageBitmapH = asset.Bitmap.Size()
+	}
 	if pt.isMediaImage() {
+		if pt.effectiveImageZoom() > 1.01 {
+			if pt.imageDragging {
+				box.Cursor(ui.CursorGrabbing)
+			} else {
+				box.Cursor(ui.CursorGrab)
+			}
+		}
 		box.HandleInput(func(ev ui.InputEvent) bool {
-			var scale float32
 			switch ev.Kind {
 			case ui.InputZoom:
 				if ev.Scale <= 0 || ev.Scale == 1 {
 					return false
 				}
-				scale = ev.Scale
+				a.markWindowInteracted()
+				a.dispatchPreviewImageTopAction(pt, "zoom-pinch", map[string]any{"type": "pinch", "scale": ev.Scale})
+				return true
 			case ui.InputScroll:
-				if ev.Mods&ui.Ctrl == 0 || ev.DY == 0 {
+				if ev.Mods&(ui.Ctrl|ui.Cmd) != 0 {
+					if ev.DY == 0 {
+						return false
+					}
+					scale := float32(math.Exp(float64(-ev.DY) * 0.01))
+					a.markWindowInteracted()
+					a.dispatchPreviewImageTopAction(pt, "zoom-pinch", map[string]any{"type": "pinch", "scale": scale})
+					return true
+				}
+				if pt.effectiveImageZoom() > 1.01 && (ev.DX != 0 || ev.DY != 0) {
+					a.markWindowInteracted()
+					pt.ImagePanX -= ev.DX
+					pt.ImagePanY -= ev.DY
+					pt.imageAnimate = false
+					return true
+				}
+				return false
+			case ui.InputPointerDown:
+				if ev.Button != 0 {
 					return false
 				}
-				scale = float32(math.Exp(float64(-ev.DY) * 0.01))
+				a.markWindowInteracted()
+				if ev.Clicks == 2 {
+					if pt.effectiveImageZoom() > 1.01 {
+						a.dispatchPreviewImageTopAction(pt, "fit", map[string]any{"type": "menu", "option": "fit"})
+					} else {
+						pt.ImageZoom = 2
+						pt.ImageFitMode = "custom"
+						pt.imageAnimate = true
+					}
+					return true
+				}
+				if pt.effectiveImageZoom() > 1.01 {
+					pt.imageDragging = true
+					pt.imageDragStartX = ev.X
+					pt.imageDragStartY = ev.Y
+					pt.imageDragBaseX = pt.ImagePanX
+					pt.imageDragBaseY = pt.ImagePanY
+					pt.imageAnimate = false
+					return true
+				}
+				return false
+			case ui.InputPointerMove:
+				if !pt.imageDragging {
+					return false
+				}
+				pt.ImagePanX = pt.imageDragBaseX + (ev.X - pt.imageDragStartX)
+				pt.ImagePanY = pt.imageDragBaseY + (ev.Y - pt.imageDragStartY)
+				return true
+			case ui.InputPointerUp:
+				if !pt.imageDragging {
+					return false
+				}
+				pt.imageDragging = false
+				return true
 			default:
 				return false
 			}
-			a.markWindowInteracted()
-			a.dispatchPreviewImageTopAction(pt, "zoom-pinch", map[string]any{"type": "pinch", "scale": scale})
-			return true
 		})
 	}
 	box.Children(func() {
 		if asset != nil && asset.Bitmap != nil {
-			ui.Image(c, asset.Bitmap).Fill().Fit(ui.Contain).Radius(9).Transition(contentRevealTransition)
+			panBox := ui.Box(c.Key(fmt.Sprintf("native-img-pan:%d:%s", pt.ID, ent.Path))).
+				Fill().AlignItems(ui.Center).Justify(ui.Center)
+			var zoomDur, rotDur time.Duration
+			if pt.imageAnimate && !pt.imageDragging {
+				zoomDur = 100 * time.Millisecond
+				rotDur = 140 * time.Millisecond
+			}
+			zoom := panBox.Animate("img-zoom", pt.effectiveImageZoom(), zoomDur)
+			rot := panBox.Animate("img-rot", float32(pt.ImageRotate), rotDur)
+			panX := panBox.Animate("img-pan-x", pt.ImagePanX, zoomDur)
+			panY := panBox.Animate("img-pan-y", pt.ImagePanY, zoomDur)
+			panBox.Translate(panX, panY)
+			panBox.Children(func() {
+				ui.Image(c, asset.Bitmap).Fill().Fit(ui.Contain).Radius(9).
+					Transition(contentRevealTransition).
+					TransformOrigin(0.5, 0.5).Rotate(rot).Scale(zoom, zoom)
+			})
 		} else {
 			a.viewPreviewImageHeroSkeleton(c)
 		}

@@ -175,7 +175,7 @@ func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *Pr
 	showPluginActions := !pt.ShowInspector &&
 		(pt.Plan.Kind == preview.KindWebView || pt.Plan.Kind == preview.KindCLI)
 	if pt.isRasterImage() {
-		showPluginActions = pt.ImageZoomWebView && !pt.ShowInspector
+		showPluginActions = false
 	}
 	if !showPluginActions {
 		return layout
@@ -317,7 +317,7 @@ func previewToolbarItemWidth(item preview.ToolbarItem) float32 {
 }
 
 func (a *App) previewHasModeControl(pt *PreviewTab) bool {
-	return pt != nil && (pt.Plan.Editable || pt.isRasterImage())
+	return pt != nil && pt.Plan.Editable
 }
 
 func (a *App) viewPreviewModeControl(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
@@ -329,31 +329,15 @@ func (a *App) viewPreviewModeControl(c *ui.Context, dirTab *Tab, pane *PreviewPa
 	box := ui.Row(c).Height(28).Padding(1).Radius(6).Gap(1).
 		Background(p.BgCanvas).Border(1, p.BorderSubtle).AlignItems(ui.Center)
 	box.Children(func() {
-		if pt.Plan.Editable {
-			if a.previewToolbarSegIcon(c, grp, "preview", theme.IconPreview, a.t("preview.tab_preview"), !pt.EditMode).Clicked() {
-				a.focusPaneForTab(dirTab)
-				dirTab.ActivePreviewPaneID = pane.ID
-				a.setPreviewTabEditMode(pt, false)
-			}
-			if a.previewToolbarSegIcon(c, grp, "edit", theme.IconEdit, a.t("preview.tab_edit"), pt.EditMode).Clicked() {
-				a.focusPaneForTab(dirTab)
-				dirTab.ActivePreviewPaneID = pane.ID
-				a.setPreviewTabEditMode(pt, true)
-			}
-			return
-		}
-		if a.previewToolbarSegIcon(c, grp, "inspector", theme.IconInfo, a.t("preview.tab_inspector"), !pt.ImageZoomWebView).Clicked() {
-			a.markWindowInteracted()
+		if a.previewToolbarSegIcon(c, grp, "preview", theme.IconPreview, a.t("preview.tab_preview"), !pt.EditMode).Clicked() {
 			a.focusPaneForTab(dirTab)
 			dirTab.ActivePreviewPaneID = pane.ID
-			pt.ImageZoomWebView = false
+			a.setPreviewTabEditMode(pt, false)
 		}
-		if a.previewToolbarSegIcon(c, grp, "zoom", theme.IconZoomIn, a.t("preview.tab_zoom"), pt.ImageZoomWebView).Clicked() {
-			a.markWindowInteracted()
+		if a.previewToolbarSegIcon(c, grp, "edit", theme.IconEdit, a.t("preview.tab_edit"), pt.EditMode).Clicked() {
 			a.focusPaneForTab(dirTab)
 			dirTab.ActivePreviewPaneID = pane.ID
-			pt.ImageZoomWebView = true
-			a.ensureTabWebView(pt)
+			a.setPreviewTabEditMode(pt, true)
 		}
 	})
 }

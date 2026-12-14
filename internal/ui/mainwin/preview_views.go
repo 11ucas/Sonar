@@ -48,7 +48,7 @@ func (a *App) previewFABUsesNativeGlass(pt *PreviewTab) bool {
 	if pt.ShowInspector || pt.FABMetaInfo {
 		return true
 	}
-	if pt.isMediaImage() && !pt.ImageZoomWebView {
+	if pt.isMediaImage() {
 		return true
 	}
 	return !pt.needsWebView() || a.win == nil
@@ -457,12 +457,7 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 				a.viewPreviewIncompatiblePlugin(c, pt)
 			} else if pt.isRasterImage() && pt.isMediaImage() && pt.FABMetaInfo {
 				a.viewNativeImageInspector(c, dirTab, pt)
-			} else if pt.isRasterImage() && pt.isMediaImage() && (!pt.ImageZoomWebView || a.win == nil) {
-				// Media images preview natively by default; the media
-				// WebView (zoom/rotate) is entered when ImageZoomWebView
-				// is flipped by the top icon group or a pinch gesture.
-				a.viewNativeImagePreview(c, pt)
-			} else if pt.isRasterImage() && (!pt.ImageZoomWebView || a.win == nil) {
+			} else if pt.isRasterImage() {
 				a.viewNativeImagePreview(c, pt)
 			} else if pt.ShowInspector && !pt.Plan.Entry.IsDir {
 				a.viewNativeFileInspector(c, pt)
@@ -541,8 +536,8 @@ func (a *App) previewFloatingActionsVisible(dirTab *Tab, pt *PreviewTab) bool {
 		// handled by the branches below.
 		return true
 	}
-	if pt.isRasterImage() && !pt.ImageZoomWebView {
-		return false
+	if pt.isRasterImage() {
+		return pt.ShowInspector
 	}
 	return pt.needsWebView() || pt.ShowInspector
 }
@@ -748,8 +743,7 @@ func (a *App) focusPreviewPaneForFAB(dirTab *Tab, pane *PreviewPane) {
 
 // viewPreviewImageTopControls floats four icon buttons 20px below the
 // content top, horizontally centered with 5px gaps: zoom out, zoom in,
-// rotate 90°, and view mode. The first press also switches the image
-// into its interactive media WebView; clicks then dispatch to the page.
+// rotate 90°, and view mode, driving the native image preview directly.
 func (a *App) viewPreviewImageTopControls(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
 	host := ui.Box(c.Key(fmt.Sprintf("preview-fab-top-host:%d", pt.ID))).
 		Absolute().Left(0).Right(0).Top(previewFABBottom).Height(previewFABHeight).PassThrough()
@@ -836,21 +830,89 @@ func (a *App) viewPreviewTopViewButton(c *ui.Context, dirTab *Tab, pane *Preview
 	}, a.previewToolbarMenuButtonOptions())
 }
 
-// dispatchPreviewImageTopAction enters the media image WebView if it
-// is not showing yet, then forwards the toolbar action to the page.
-// Headless frames have no window, so ensureTabWebView is a no-op and
-// the native preview stays in place.
+const (
+	nativeImageZoomMin = float32(0.2)
+	nativeImageZoomMax = float32(8.0)
+)
+
+func clampNativeImageZoom(z float32) float32 {
+	if z < nativeImageZoomMin {
+		return nativeImageZoomMin
+	}
+	if z > nativeImageZoomMax {
+		return nativeImageZoomMax
+	}
+	return z
+}
+
+// dispatchPreviewImageTopAction applies zoom, rotate, and fit/actual-size
+// actions directly to the native image preview state.
 func (a *App) dispatchPreviewImageTopAction(pt *PreviewTab, id string, event map[string]any) {
 	if pt == nil {
 		return
 	}
-	if pt.isMediaImage() && !pt.ImageZoomWebView {
-		pt.ImageZoomWebView = true
-		pt.ShowInspector = false
-		pt.FABMetaInfo = false
-		a.ensureTabWebView(pt)
+	switch id {
+	case "zoom-out":
+		z := clampNativeImageZoom(pt.effectiveImageZoom() / 1.25)
+		pt.ImageZoom = z
+		if z <= 1 {
+			pt.ImagePanX = 0
+			pt.ImagePanY = 0
+		}
+		pt.ImageFitMode = "custom"
+		pt.imageAnimate = true
+	case "zoom-in":
+		pt.ImageZoom = clampNativeImageZoom(pt.effectiveImageZoom() * 1.25)
+		pt.ImageFitMode = "custom"
+		pt.imageAnimate = true
+	case "zoom-pinch":
+		var scale float32
+		switch v := event["scale"].(type) {
+		case float32:
+			scale = v
+		case float64:
+			scale = float32(v)
+		}
+		if scale > 0 {
+			z := clampNativeImageZoom(pt.effectiveImageZoom() * scale)
+			pt.ImageZoom = z
+			if z <= 1 {
+				pt.ImagePanX = 0
+				pt.ImagePanY = 0
+			}
+			pt.ImageFitMode = "custom"
+			pt.imageAnimate = false
+		}
+	case "rotate":
+		pt.ImageRotate += 90
+		pt.imageAnimate = true
+	case "fit":
+		if opt, _ := event["option"].(string); opt == "actual-size" {
+			actualZoom := float32(1)
+			if pt.imageContainerW > 0 && pt.imageContainerH > 0 && pt.imageBitmapW > 0 && pt.imageBitmapH > 0 {
+				sx := pt.imageContainerW / float32(pt.imageBitmapW)
+				sy := pt.imageContainerH / float32(pt.imageBitmapH)
+				contain := sx
+				if sy < contain {
+					contain = sy
+				}
+				if contain > 0 && 1/contain > 1 {
+					actualZoom = clampNativeImageZoom(1 / contain)
+				}
+			}
+			pt.ImageZoom = actualZoom
+			pt.ImagePanX = 0
+			pt.ImagePanY = 0
+			pt.ImageFitMode = "actual-size"
+			pt.imageAnimate = true
+		} else {
+			pt.ImageZoom = 1
+			pt.ImagePanX = 0
+			pt.ImagePanY = 0
+			pt.ImageFitMode = "fit"
+			pt.imageAnimate = true
+		}
 	}
-	a.dispatchPreviewToolbarAction(pt, id, event)
 }
 
 func (a *App) viewPreviewIncompatiblePlugin(c *ui.Context, pt *PreviewTab) {

@@ -57,8 +57,22 @@ type PreviewTab struct {
 	Plan                  preview.Plan
 	EditMode              bool
 	ShowInspector         bool
-	ImageZoomWebView      bool
 	FABMetaInfo           bool
+	ImageZoom             float32
+	ImageRotate           int
+	ImagePanX             float32
+	ImagePanY             float32
+	ImageFitMode          string
+	imageContainerW       float32
+	imageContainerH       float32
+	imageBitmapW          int
+	imageBitmapH          int
+	imageDragging         bool
+	imageDragStartX       float32
+	imageDragStartY       float32
+	imageDragBaseX        float32
+	imageDragBaseY        float32
+	imageAnimate          bool
 	DirSummary            string
 	DirAccess             *dirAccessIssue
 	NativeTextBody        string
@@ -159,10 +173,34 @@ func (pt *PreviewTab) needsWebView() bool {
 	if pt.ShowInspector {
 		return false
 	}
-	if pt.isRasterImage() && !pt.ImageZoomWebView {
+	if pt.isRasterImage() {
 		return false
 	}
 	return pt.Plan.Kind == preview.KindWebView || pt.Plan.Kind == preview.KindCLI
+}
+
+func (pt *PreviewTab) effectiveImageZoom() float32 {
+	if pt == nil || pt.ImageZoom <= 0 {
+		return 1
+	}
+	return pt.ImageZoom
+}
+
+func (pt *PreviewTab) resetImagePreviewState() {
+	if pt == nil {
+		return
+	}
+	pt.ImageZoom = 1
+	pt.ImageRotate = 0
+	pt.ImagePanX = 0
+	pt.ImagePanY = 0
+	pt.ImageFitMode = ""
+	pt.imageContainerW = 0
+	pt.imageContainerH = 0
+	pt.imageBitmapW = 0
+	pt.imageBitmapH = 0
+	pt.imageDragging = false
+	pt.imageAnimate = false
 }
 
 func (pt *PreviewTab) stopMetaTimer() {
@@ -512,7 +550,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	pt.Path = cleanPathForHost(ent.HostID, ent.Path)
 	pt.EditMode = false
 	pt.ShowInspector = false
-	pt.ImageZoomWebView = false
+	pt.resetImagePreviewState()
 	pt.FABMetaInfo = false
 	pt.DirSummary = ""
 	previousDirAccess := pt.DirAccess
