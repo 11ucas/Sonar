@@ -27,7 +27,16 @@ type dirPanePos struct {
 }
 
 var (
-	tabScrollAnim = ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}
+	tabScrollAnim            = ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}
+	tabScrollArrowTransition = ui.ElementTransition{
+		Duration:     120 * time.Millisecond,
+		Ease:         ui.EaseOut,
+		ExitDuration: 100 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+		Colors:       true,
+		Enter:        &ui.Motion{Opacity: 0},
+		Exit:         &ui.Motion{Opacity: 0},
+	}
 
 	splitMenuIconsOnce      sync.Once
 	splitMenuVerticalIcon   *mygo.MenuIcon
@@ -398,60 +407,59 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 		MinWidth(0).Shrink(1).FillHeight().AlignItems(ui.Center).Gap(4)
 
 	group.Children(func() {
-		if hasLeft {
-			leftBtn := a.topbarCircleButton(c, fmt.Sprintf("tabs-scroll-left:%d", pane.ID), theme.IconBack, a.t("tabs.scroll_left"), 12, topbarButtonDefault)
-			if !scrollLocked && leftBtn.Clicked() {
-				target := max(float32(0), pane.tabScroll.X-dirTabScrollStep)
-				pane.tabScroll.ScrollTo(target, 0, tabScrollAnim)
-			}
-		}
+		// Keep the horizontal scroll strip's bounds completely invariant across
+		// overflow boundaries by overlaying bare chevron icons on its masked edges,
+		// preventing any layout jump when reaching the far left or far right.
+		scrollWrap := ui.Row(c.Key(fmt.Sprintf("dir-tabs-scroll-wrap:%d", pane.ID))).
+			MinWidth(0).Shrink(1).FillHeight().AlignItems(ui.Center)
 
-		scrollEl := ui.ScrollHorizontal(c.Key(fmt.Sprintf("dir-tabs-scroll:%d", pane.ID))).
-			MinWidth(0).Shrink(1).FillHeight().
-			TrackScroll(&pane.tabScroll).Scrollbars(false).
-			AlignItems(ui.Center).Gap(dirPaneFeatureGap)
+		scrollWrap.Children(func() {
+			scrollEl := ui.ScrollHorizontal(c.Key(fmt.Sprintf("dir-tabs-scroll:%d", pane.ID))).
+				MinWidth(0).Shrink(1).FillHeight().
+				TrackScroll(&pane.tabScroll).Scrollbars(false).
+				AlignItems(ui.Center).Gap(dirPaneFeatureGap)
 
-		if dropTab, ok := ui.Drop[DirTabDragPayload](scrollEl); ok {
-			srcPaneID, tabID, dstPaneID := dropTab.PaneID, dropTab.TabID, pane.ID
-			pendingTabOp = func() {
-				a.moveDirTabToPane(srcPaneID, tabID, dstPaneID, -1)
-			}
-		}
-		if dropSide, ok := ui.Drop[SidebarDragPayload](scrollEl); ok {
-			payload, dstPaneID := dropSide, pane.ID
-			pendingTabOp = func() {
-				a.handleDropSidebarToPane(payload, dstPaneID, DropZoneCenter)
-			}
-		}
-
-		if hasLeft || hasRight {
-			fadeBg := p.BgCanvas
-			scrollEl.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-				fw := dirTabFadeWidth
-				if fw > r.W/2 {
-					fw = r.W / 2
+			if dropTab, ok := ui.Drop[DirTabDragPayload](scrollEl); ok {
+				srcPaneID, tabID, dstPaneID := dropTab.PaneID, dropTab.TabID, pane.ID
+				pendingTabOp = func() {
+					a.moveDirTabToPane(srcPaneID, tabID, dstPaneID, -1)
 				}
-				if fw <= 0 {
-					return
+			}
+			if dropSide, ok := ui.Drop[SidebarDragPayload](scrollEl); ok {
+				payload, dstPaneID := dropSide, pane.ID
+				pendingTabOp = func() {
+					a.handleDropSidebarToPane(payload, dstPaneID, DropZoneCenter)
 				}
+			}
+
+			if (hasLeft || hasRight) && scrollEl.Bounds().W > 1 {
+				w := scrollEl.Bounds().W
+				solid := min(dirTabFadeSolidWidth, w*0.25) / w
+				feather := min(dirTabFadeWidth, w*0.45) / w
+				opaque := ui.RGB(0, 0, 0)
+				var stops []ui.GradientStop
 				if hasLeft {
-					pt.FillGradient(ui.Rect{X: r.X, Y: r.Y, W: fw, H: r.H}, ui.LinearGradient{
-						From:  fadeBg,
-						To:    transparentOf(fadeBg),
-						Angle: 90,
-					}, 0)
+					stops = append(stops,
+						ui.GradientStop{Color: ui.Transparent, At: 0},
+						ui.GradientStop{Color: ui.Transparent, At: solid},
+						ui.GradientStop{Color: opaque, At: feather},
+					)
+				} else {
+					stops = append(stops, ui.GradientStop{Color: opaque, At: 0})
 				}
 				if hasRight {
-					pt.FillGradient(ui.Rect{X: r.X + r.W - fw, Y: r.Y, W: fw, H: r.H}, ui.LinearGradient{
-						From:  transparentOf(fadeBg),
-						To:    fadeBg,
-						Angle: 90,
-					}, 0)
+					stops = append(stops,
+						ui.GradientStop{Color: opaque, At: 1 - feather},
+						ui.GradientStop{Color: ui.Transparent, At: 1 - solid},
+						ui.GradientStop{Color: ui.Transparent, At: 1},
+					)
+				} else {
+					stops = append(stops, ui.GradientStop{Color: opaque, At: 1})
 				}
-			})
-		}
+				scrollEl.MaskLinearGradient(ui.LinearGradient{Angle: 90, Stops: stops})
+			}
 
-		scrollEl.Children(func() {
+			scrollEl.Children(func() {
 			for i, tab := range pane.Tabs {
 				idx := i
 				curTabItem := tab
@@ -614,16 +622,28 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 						}
 					}
 				}
+				}
+			})
+
+			if hasLeft {
+				leftBtn := a.topbarTabScrollIconButton(c, fmt.Sprintf("tabs-scroll-left:%d", pane.ID), theme.IconBack, a.t("tabs.scroll_left"), hideBaseRoles).
+					Absolute().Left(0).Top(0).
+					Transition(tabScrollArrowTransition)
+				if !scrollLocked && leftBtn.Clicked() {
+					target := max(float32(0), pane.tabScroll.X-dirTabScrollStep)
+					pane.tabScroll.ScrollTo(target, 0, tabScrollAnim)
+				}
+			}
+			if hasRight {
+				rightBtn := a.topbarTabScrollIconButton(c, fmt.Sprintf("tabs-scroll-right:%d", pane.ID), theme.IconForward, a.t("tabs.scroll_right"), hideBaseRoles).
+					Absolute().Right(0).Top(0).
+					Transition(tabScrollArrowTransition)
+				if !scrollLocked && rightBtn.Clicked() {
+					target := min(pane.tabScroll.MaxX, pane.tabScroll.X+dirTabScrollStep)
+					pane.tabScroll.ScrollTo(target, 0, tabScrollAnim)
+				}
 			}
 		})
-
-		if hasRight {
-			rightBtn := a.topbarCircleButton(c, fmt.Sprintf("tabs-scroll-right:%d", pane.ID), theme.IconForward, a.t("tabs.scroll_right"), 12, topbarButtonDefault)
-			if !scrollLocked && rightBtn.Clicked() {
-				target := min(pane.tabScroll.MaxX, pane.tabScroll.X+dirTabScrollStep)
-				pane.tabScroll.ScrollTo(target, 0, tabScrollAnim)
-			}
-		}
 
 		newTabBtn := a.topbarCircleButton(c, fmt.Sprintf("new-tab:%d", pane.ID), theme.IconPlus, a.t("toolbar.new_tab"), 14, topbarButtonDefault)
 		if !scrollLocked && newTabBtn.Clicked() {

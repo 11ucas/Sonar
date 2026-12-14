@@ -389,11 +389,16 @@ func TestDirTabOverflowArrowsMinWidthAndReorder(t *testing.T) {
 	}
 	if arrow, ok := tt.AccessByRole(ui.RoleButton, "Scroll Tabs Right"); !ok {
 		t.Fatal("expected accessible right scroll arrow")
-	} else if arrow.Bounds.W != topbarControlSize || arrow.Bounds.H != topbarControlSize {
-		t.Fatalf("right scroll arrow bounds = %v, want %vx%v", arrow.Bounds, topbarControlSize, topbarControlSize)
+	} else if arrow.Bounds.W != dirTabScrollButtonWidth || arrow.Bounds.H != topbarControlSize {
+		t.Fatalf("right scroll arrow bounds = %v, want %vx%v", arrow.Bounds, dirTabScrollButtonWidth, topbarControlSize)
 	}
 	if _, ok := tt.Find("Scroll Tabs Left"); ok {
 		t.Fatal("expected left scroll arrow button hidden at X=0")
+	}
+	initialMaxX := pane.tabScroll.MaxX
+	initialPlus, ok := tt.Find(app.t("toolbar.new_tab"))
+	if !ok || initialPlus.X+initialPlus.W > 1000 {
+		t.Fatalf("expected New Tab (+) button pinned and visible within window, ok=%v rect=%+v", ok, initialPlus)
 	}
 
 	// Verify overflow tab pills respect min/max width (compare spacing between folder_01 and folder_02)
@@ -426,11 +431,36 @@ func TestDirTabOverflowArrowsMinWidthAndReorder(t *testing.T) {
 	}
 	if arrow, ok := tt.AccessByRole(ui.RoleButton, "Scroll Tabs Left"); !ok {
 		t.Fatal("expected accessible left scroll arrow")
-	} else if arrow.Bounds.W != topbarControlSize || arrow.Bounds.H != topbarControlSize {
-		t.Fatalf("left scroll arrow bounds = %v, want %vx%v", arrow.Bounds, topbarControlSize, topbarControlSize)
+	} else if arrow.Bounds.W != dirTabScrollButtonWidth || arrow.Bounds.H != topbarControlSize {
+		t.Fatalf("left scroll arrow bounds = %v, want %vx%v", arrow.Bounds, dirTabScrollButtonWidth, topbarControlSize)
+	}
+	midPlus, _ := tt.Find(app.t("toolbar.new_tab"))
+	if midPlus != initialPlus {
+		t.Fatalf("New Tab (+) jumped when left scroll arrow appeared: %+v -> %+v", initialPlus, midPlus)
+	}
+	if diff := pane.tabScroll.MaxX - initialMaxX; diff < -0.5 || diff > 0.5 {
+		t.Fatalf("tabScroll.MaxX jumped when left scroll arrow appeared: %.2f -> %.2f", initialMaxX, pane.tabScroll.MaxX)
 	}
 
-	// Click left scroll arrow -> scrolls back toward 0
+	// Scroll to the far right edge -> right arrow hides with zero layout jump
+	pane.tabScroll.X = pane.tabScroll.MaxX
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("Scroll Tabs Right"); ok {
+		t.Fatal("expected right scroll arrow hidden at far right edge")
+	}
+	endPlus, _ := tt.Find(app.t("toolbar.new_tab"))
+	if endPlus != initialPlus {
+		t.Fatalf("New Tab (+) jumped at far right edge: %+v -> %+v", initialPlus, endPlus)
+	}
+	if diff := pane.tabScroll.MaxX - initialMaxX; diff < -0.5 || diff > 0.5 {
+		t.Fatalf("tabScroll.MaxX jumped at far right edge: %.2f -> %.2f", initialMaxX, pane.tabScroll.MaxX)
+	}
+
+	// Scroll back to middle, then click left scroll arrow -> scrolls back toward 0
+	pane.tabScroll.X = dirTabScrollStep
+	tt.Frame()
+	tt.Frame()
 	prevX := pane.tabScroll.X
 	if err := tt.Click("Scroll Tabs Left"); err != nil {
 		t.Fatalf("click Scroll Tabs Left failed: %v", err)
@@ -439,6 +469,9 @@ func TestDirTabOverflowArrowsMinWidthAndReorder(t *testing.T) {
 	tt.Frame()
 	if pane.tabScroll.X >= prevX {
 		t.Fatalf("expected clicking left scroll arrow to decrease scroll X from %v, got %v", prevX, pane.tabScroll.X)
+	}
+	if backPlus, _ := tt.Find(app.t("toolbar.new_tab")); backPlus != initialPlus {
+		t.Fatalf("New Tab (+) jumped when returning to far left edge: %+v -> %+v", initialPlus, backPlus)
 	}
 
 	// Headless pointer drag reorder: drag folder_01 (idx 1) onto the right half of folder_02 (idx 2)

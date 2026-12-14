@@ -307,6 +307,30 @@ func (a *App) topbarSegIconBtnHidden(c *ui.Context, group, itemKey string, icon 
 	})
 }
 
+func (a *App) topbarTabScrollIconButton(c *ui.Context, key string, icon *ui.SVG, tip string, hidden bool) ui.Element {
+	p := a.palette
+	b := ui.Box(c.Key(key)).
+		Size(dirTabScrollButtonWidth, topbarControlSize).
+		Shrink(0).
+		AlignItems(ui.Center).
+		Justify(ui.Center)
+	if !hidden {
+		b.Cursor(ui.CursorPointer).
+			Label(tip).
+			Role(ui.RoleButton)
+		a.glassTooltip(c, b, tip)
+	}
+
+	targetFg := p.TextSecondary
+	if !hidden && b.Hovered() {
+		targetFg = p.TextPrimary
+	}
+	fg := b.AnimateColor("tab-scroll-fg", targetFg, hoverColorAnim)
+	return b.Children(func() {
+		ui.Icon(c, icon).Size(12, 12).TextColor(fg)
+	})
+}
+
 func (a *App) topbarTabCloseButton(c *ui.Context) ui.Element {
 	p := a.palette
 	prefs := c.Preferences()
