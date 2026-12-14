@@ -13,6 +13,7 @@ import (
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -1243,13 +1244,36 @@ func (a *App) sortHeaderBtn(c *ui.Context, t *Tab, label string, field SortField
 			txt = label + " ↑"
 		}
 	}
-	b := ui.Box(c).Cursor(ui.CursorPointer)
+	b := ui.Row(c).AlignItems(ui.Center).Justify(align).Cursor(ui.CursorPointer)
 	if b.Hovered() {
 		targetCol = p.TextPrimary
 	}
 	col := b.AnimateColor("fg", targetCol, hoverColorAnim)
 	return b.Children(func() {
-		ui.Text(c, txt).FontSize(11.5).TextColor(col).TextAlign(align).FillWidth()
+		a.viewFileListHeaderLabel(c, txt, col)
+	})
+}
+
+func (a *App) viewFileListHeaderLabel(c *ui.Context, label string, col ui.Color) {
+	p := a.palette
+	prefs := c.Preferences()
+	if prefs.ReduceTransparency {
+		ui.Text(c, label).FontSize(11.5).TextColor(col).SingleLine()
+		return
+	}
+
+	bgAlpha := float32(0.90)
+	if p.Dark {
+		bgAlpha = 0.86
+	}
+	pill := ui.Box(c).
+		Shrink(0).
+		Padding(2, 7, 2, 7).
+		Radius(99).
+		Material(glass.Blur{Radius: 6}).
+		Background(p.BgCanvas.Alpha(bgAlpha))
+	pill.Children(func() {
+		ui.Text(c, label).FontSize(11.5).TextColor(col).SingleLine()
 	})
 }
 
