@@ -31,16 +31,20 @@ const (
 	dirPaneTintTopLight    float32 = 0.50
 	dirPaneTintBottomDark  float32 = 0.68
 	dirPaneTintBottomLight float32 = 0.72
-	dirPaneFeatureGap                    float32 = 6
-	dirPaneFeatureGroupPad               float32 = 2
-	dirPaneFeatureItemSize               float32 = 26
-	dirPaneFeatureExpandMax              float32 = 70
-	dirPaneFeatureExpandOvershootScale   float32 = 80
-	dirPaneFeatureExpandOvershootMax     float32 = 4.5
-	dirPaneFeatureCollapseOvershootScale float32 = 160
-	dirPaneFeatureCollapseUndershoot     float32 = 10
-	dirPaneFeatureMinAnimatedWidth       float32 = 56
-	dirPaneFeatureShield                         = 260 * time.Millisecond
+	dirPaneFeatureGap                          float32 = 6
+	dirPaneFeatureGroupPad                     float32 = 2
+	dirPaneFeatureItemSize                     float32 = 26
+	dirPaneFeatureExpandMax                    float32 = 70
+	dirPaneFeatureExpandOvershootScale         float32 = 80
+	dirPaneFeatureExpandOvershootMax           float32 = 4.5
+	dirPaneFeatureCollapseOvershootScale       float32 = 160
+	dirPaneFeatureCollapseUndershoot           float32 = 10
+	dirPaneFeatureMinAnimatedWidth             float32 = 56
+	dirPaneFeatureSearchFallbackWidth          float32 = 174
+	dirPaneFeatureSearchCollapseOvershootScale float32 = 80
+	dirPaneFeatureSearchCollapseUndershoot     float32 = 4
+	dirPaneFeatureSearchMinWidth               float32 = 26
+	dirPaneFeatureShield                               = 260 * time.Millisecond
 )
 
 var (
@@ -76,6 +80,16 @@ var (
 	}
 
 	featureCollapsedContentTransition = ui.ElementTransition{
+		Duration:     160 * time.Millisecond,
+		Ease:         ui.EaseOut,
+		ExitDuration: 90 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+		Colors:       true,
+		Enter:        &ui.Motion{Opacity: 0, X: 6, Blur: 2},
+		Exit:         &ui.Motion{Opacity: 0, X: 4, Blur: 2},
+	}
+
+	featureSearchContentTransition = ui.ElementTransition{
 		Duration:     160 * time.Millisecond,
 		Ease:         ui.EaseOut,
 		ExitDuration: 90 * time.Millisecond,
@@ -201,67 +215,224 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 		return ui.Element{}
 	}
 	p := a.palette
+	prefs := c.Preferences()
+	searchAllowed := t.CategoryID == ""
+	searchOpen := searchAllowed && t.SearchOpen
 	tip := a.tf("pane.find_directory_tip", a.ShortcutDisplay(shortcut.ActionFind))
-	if t.SearchOpen {
+	if searchOpen {
 		tip = a.t("pane.close_directory_search")
 	}
 
 	right := ui.Row(c.Key(fmt.Sprintf("feature-right:%d", pane.ID))).
-		Shrink(0).Height(topbarControlSize).AlignItems(ui.Center).Gap(dirPaneFeatureGap)
+		Shrink(0).Height(topbarControlSize).AlignItems(ui.Center)
+
+	searchTarget := float32(0)
+	searchAnim := dirPaneFeatureCollapseAnim
+	if searchOpen {
+		searchTarget = 1
+		searchAnim = dirPaneFeatureExpandAnim
+	}
+	searchProgress := right.AnimateTo("feature-search-expand", searchTarget, searchAnim)
+	searchSettled := right.Settled("feature-search-expand")
+	searchContentAlpha := right.AnimateTo("feature-search-content", boolToFloat32(searchOpen), dirPaneFeatureContentAnim)
+	searchMorphActive := searchAllowed && (searchOpen || !searchSettled)
+
 	right.Children(func() {
-		curMode := a.effectiveViewMode(t)
-		segGrp := fmt.Sprintf("view-mode:%d", pane.ID)
-		segShell := ui.Row(c.Key(fmt.Sprintf("view-mode-group:%d", pane.ID))).
-			Shrink(0).Height(topbarControlSize).Padding(3).Radius(99).
-			AlignItems(ui.Center).Gap(2)
-		segShell = a.styleTopbarGlassSurface(c, segShell,
-			topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface,
-			topbarControlGlassMaterialFor(p, topbarControlDefault, true),
-			true,
-		)
-		segShell.Children(func() {
-			if a.topbarSegIconBtn(c, segGrp, "list", theme.IconList, a.t("toolbar.list_view"), curMode == ViewList).Clicked() {
-				a.markWindowInteracted()
-				a.SetViewModeForTab(t, ViewList)
-			}
-			if a.topbarSegIconBtn(c, segGrp, "grid", theme.IconGrid, a.t("toolbar.grid_view"), curMode == ViewGrid).Clicked() {
-				a.markWindowInteracted()
-				a.SetViewModeForTab(t, ViewGrid)
-			}
-			if a.topbarSegIconBtn(c, segGrp, "tree", theme.IconTree, a.t("toolbar.tree_view"), curMode == ViewTree).Clicked() {
-				a.markWindowInteracted()
-				a.SetViewModeForTab(t, ViewTree)
-			}
-		})
+		baseOpacity := float32(1)
+		if searchMorphActive {
+			baseOpacity = clamp01(1 - searchProgress*1.45)
+		}
+		baseRow := ui.Row(c.Key(fmt.Sprintf("feature-right-base:%d", pane.ID))).
+			Height(topbarControlSize).AlignItems(ui.Center).Gap(dirPaneFeatureGap)
+		if baseOpacity < 1 {
+			baseRow.Opacity(baseOpacity)
+		}
+		baseRow.Children(func() {
+			curMode := a.effectiveViewMode(t)
+			segGrp := fmt.Sprintf("view-mode:%d", pane.ID)
+			segShell := ui.Row(c.Key(fmt.Sprintf("view-mode-group:%d", pane.ID))).
+				Shrink(0).Height(topbarControlSize).Padding(3).Radius(99).
+				AlignItems(ui.Center).Gap(2)
+			segShell = a.styleTopbarGlassSurface(c, segShell,
+				topbarControlStyleFor(p, prefs, topbarControlDefault).surface,
+				topbarControlGlassMaterialFor(p, topbarControlDefault, !searchOpen),
+				true,
+			)
+			segShell.Children(func() {
+				if a.topbarSegIconBtnHidden(c, segGrp, "list", theme.IconList, a.t("toolbar.list_view"), curMode == ViewList, searchOpen).Clicked() && !searchOpen {
+					a.markWindowInteracted()
+					a.SetViewModeForTab(t, ViewList)
+				}
+				if a.topbarSegIconBtnHidden(c, segGrp, "grid", theme.IconGrid, a.t("toolbar.grid_view"), curMode == ViewGrid, searchOpen).Clicked() && !searchOpen {
+					a.markWindowInteracted()
+					a.SetViewModeForTab(t, ViewGrid)
+				}
+				if a.topbarSegIconBtnHidden(c, segGrp, "tree", theme.IconTree, a.t("toolbar.tree_view"), curMode == ViewTree, searchOpen).Clicked() && !searchOpen {
+					a.markWindowInteracted()
+					a.SetViewModeForTab(t, ViewTree)
+				}
+			})
 
-		actions := ui.Row(c.Key(fmt.Sprintf("feature-actions:%d", pane.ID))).
-			Shrink(0).Height(topbarControlSize).Padding(dirPaneFeatureGroupPad).Radius(99).
-			AlignItems(ui.Center).Gap(0)
-		actions = a.styleTopbarGlassSurface(c, actions,
-			topbarControlStyleFor(p, c.Preferences(), topbarControlDefault).surface,
-			topbarControlGlassMaterialFor(p, topbarControlDefault, true),
-			true,
-		)
-		actions.Children(func() {
-			more := a.featureGroupIconButton(c, fmt.Sprintf("feature-more:%d", pane.ID), theme.IconMore, a.t("pane.more_actions"), false)
-			more.PopoverMenuButton(func(m *ui.Menu) {
-				a.buildFeatureMoreMenu(c, m, pane, t)
-			}, a.featureMenuButtonOptions())
+			actions := ui.Row(c.Key(fmt.Sprintf("feature-actions:%d", pane.ID))).
+				Shrink(0).Height(topbarControlSize).Padding(dirPaneFeatureGroupPad).Radius(99).
+				AlignItems(ui.Center).Gap(0)
+			actions = a.styleTopbarGlassSurface(c, actions,
+				topbarControlStyleFor(p, prefs, topbarControlDefault).surface,
+				topbarControlGlassMaterialFor(p, topbarControlDefault, !searchOpen),
+				true,
+			)
+			actions.Children(func() {
+				more := a.featureGroupIconButtonHidden(c, fmt.Sprintf("feature-more:%d", pane.ID), theme.IconMore, a.t("pane.more_actions"), false, searchOpen)
+				if !searchOpen {
+					more.PopoverMenuButton(func(m *ui.Menu) {
+						a.buildFeatureMoreMenu(c, m, pane, t)
+					}, a.featureMenuButtonOptions())
+				}
 
-			if t.CategoryID == "" {
-				search := a.featureGroupIconButton(c, fmt.Sprintf("feature-search:%d", pane.ID), theme.IconSearch, tip, t.SearchOpen)
-				if search.Clicked() {
-					a.focusPaneForTab(t)
-					if t.SearchOpen {
-						a.closeDirectorySearch(t)
-					} else {
+				if searchAllowed {
+					search := a.featureGroupIconButtonHidden(c, fmt.Sprintf("feature-search:%d", pane.ID), theme.IconSearch, tip, false, searchMorphActive)
+					if !searchMorphActive && search.Clicked() {
+						a.focusPaneForTab(t)
 						a.openDirectorySearch(t)
 					}
 				}
-			}
+			})
 		})
+
+		if searchMorphActive {
+			if searchOpen {
+				ui.Box(c.Key(fmt.Sprintf("feature-search-scrim:%d", pane.ID))).
+					Absolute().Top(0).Left(0).Right(0).Bottom(0)
+			}
+			a.viewFeatureSearchCapsule(c, pane, t, right.Bounds().W, searchProgress, searchContentAlpha, searchOpen)
+		}
 	})
 	return right
+}
+
+func featureSearchWidth(collapsedW, expandedW, progress float32) float32 {
+	if collapsedW <= 0 {
+		return expandedW
+	}
+	if expandedW <= collapsedW {
+		return collapsedW
+	}
+	if progress < -0.12 {
+		progress = -0.12
+	} else if progress > 1.12 {
+		progress = 1.12
+	}
+	delta := expandedW - collapsedW
+	switch {
+	case progress > 1:
+		over := min(dirPaneFeatureExpandOvershootMax, min(delta, dirPaneFeatureExpandOvershootScale)*(progress-1))
+		return expandedW + over
+	case progress < 0:
+		maxCompress := min(dirPaneFeatureSearchCollapseUndershoot, max(float32(0), collapsedW-dirPaneFeatureSearchMinWidth))
+		compress := min(maxCompress, min(delta, dirPaneFeatureSearchCollapseOvershootScale)*(-progress))
+		return collapsedW - compress
+	default:
+		return collapsedW + delta*progress
+	}
+}
+
+func (a *App) viewFeatureSearchCapsule(c *ui.Context, pane *DirPane, t *Tab, rightW, searchProgress, contentAlpha float32, open bool) {
+	p := a.palette
+	prefs := c.Preferences()
+	expandedW := rightW
+	if expandedW <= 0 {
+		expandedW = dirPaneFeatureSearchFallbackWidth
+	}
+	pillW := featureSearchWidth(topbarControlSize, expandedW, searchProgress)
+
+	el := ui.Row(c.Key(fmt.Sprintf("feature-search-capsule:%d", pane.ID))).
+		Absolute().Top(0).Right(0).Width(pillW).Height(topbarControlSize).
+		AlignItems(ui.Center).Radius(99).Clip()
+	if !open {
+		el.Cursor(ui.CursorPointer)
+	}
+
+	focused := open && t.searchInput.Focused(c)
+	state := topbarControlNeutralActive
+	surface := topbarControlStyleFor(p, prefs, state).surface
+	if focused {
+		surface.border = p.AccentInfo.Alpha(0.55)
+		if prefs.HighContrast {
+			surface.border = p.AccentInfo
+		}
+	}
+	el = a.styleTopbarGlassSurface(c, el, surface, topbarControlGlassMaterialFor(p, state, false), true)
+
+	iconCol := p.TextSecondary
+	if open && (focused || t.directorySearching()) {
+		iconCol = p.AccentInfo
+	}
+
+	el.Children(func() {
+		if open {
+			innerW := max(float32(0), expandedW-2) // inside 1px left+right capsule border
+			inner := ui.Row(c.Key(fmt.Sprintf("feature-search-content:%d", pane.ID))).
+				Absolute().Top(0).Right(0).Width(innerW).Height(topbarControlSize-2).
+				Padding(0, 4, 0, 9).Gap(5).
+				AlignItems(ui.Center).
+				Transition(featureSearchContentTransition)
+			if contentAlpha < 1 {
+				inner.Opacity(contentAlpha)
+			}
+			inner.Children(func() {
+				ui.Icon(c, theme.IconSearch).Size(13, 13).Shrink(0).TextColor(iconCol)
+				a.viewDirectorySearchInput(c, t)
+				closeBtn := a.featureSearchCloseButton(c, fmt.Sprintf("feature-search-close:%d", pane.ID))
+				if closeBtn.Clicked() {
+					a.focusPaneForTab(t)
+					a.closeDirectorySearch(t)
+				}
+			})
+			return
+		}
+		// While collapsing back into the search icon, keep a centered search glyph
+		// pinned to the right edge so it lands seamlessly on the resting button.
+		ui.Box(c.Key(fmt.Sprintf("feature-search-collapsing-icon:%d", pane.ID))).
+			Absolute().Top(0).Right(0).Size(topbarControlSize-2, topbarControlSize-2).
+			AlignItems(ui.Center).Justify(ui.Center).
+			Children(func() {
+				ui.Icon(c, theme.IconSearch).Size(14, 14).TextColor(p.TextSecondary)
+			})
+	})
+
+	if open {
+		if t.FilterText == "" && el.PressedOutside() {
+			a.closeDirectorySearch(t)
+		}
+	} else if el.Clicked() {
+		a.focusPaneForTab(t)
+		a.openDirectorySearch(t)
+	}
+}
+
+func (a *App) featureSearchCloseButton(c *ui.Context, key string) ui.Element {
+	p := a.palette
+	prefs := c.Preferences()
+	tip := a.t("pane.close_directory_search")
+	b := ui.Box(c.Key(key)).
+		Size(22, 22).Shrink(0).Radius(99).
+		AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).
+		Role(ui.RoleButton).Label(tip)
+	a.glassTooltip(c, b, tip)
+
+	targetBg := ui.Transparent
+	targetFg := p.TextSecondary
+	if b.Hovered() {
+		targetBg = topbarHoverFill(p, prefs)
+		targetFg = p.TextPrimary
+	}
+	bg := b.AnimateColor("search-close-bg", targetBg, hoverColorAnim)
+	fg := b.AnimateColor("search-close-fg", targetFg, hoverColorAnim)
+	b.Background(bg).Children(func() {
+		ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(fg)
+	})
+	return b
 }
 
 func (a *App) featureMenuButtonOptions() ui.PopoverMenuButtonOptions {
@@ -432,20 +603,26 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 }
 
 func (a *App) featureGroupIconButton(c *ui.Context, key string, icon *ui.SVG, tip string, active bool) ui.Element {
+	return a.featureGroupIconButtonHidden(c, key, icon, tip, active, false)
+}
+
+func (a *App) featureGroupIconButtonHidden(c *ui.Context, key string, icon *ui.SVG, tip string, active, hidden bool) ui.Element {
 	p := a.palette
 	prefs := c.Preferences()
 	b := ui.Box(c.Key(key)).
 		Size(dirPaneFeatureItemSize, dirPaneFeatureItemSize).
-		Shrink(0).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
-		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(tip)
-	a.glassTooltip(c, b, tip)
+		Shrink(0).Radius(99).AlignItems(ui.Center).Justify(ui.Center)
+	if !hidden {
+		b.Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(tip)
+		a.glassTooltip(c, b, tip)
+	}
 
 	targetBg := ui.Transparent
 	targetFg := p.TextSecondary
 	if active {
 		targetBg = p.AccentInfoBg
 		targetFg = p.AccentInfo
-	} else if b.Hovered() {
+	} else if !hidden && b.Hovered() {
 		targetBg = topbarHoverFill(p, prefs)
 		targetFg = p.TextPrimary
 	}

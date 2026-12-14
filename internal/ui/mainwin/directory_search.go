@@ -15,6 +15,9 @@ func (t *Tab) directorySearching() bool {
 func (a *App) openDirectorySearch(t *Tab) {
 	a.markWindowInteracted()
 	a.cancelPathEdit(t)
+	if pane, _ := a.dirRoot.findTabPtr(t); pane != nil {
+		a.collapseFeatureTab(pane)
+	}
 	t.SearchOpen = true
 	t.searchFocusReq = true
 }
@@ -88,6 +91,31 @@ func (a *App) hiddenFilesTooltip(t *Tab) string {
 	return a.t("pane.show_hidden_files")
 }
 
+func (a *App) viewDirectorySearchInput(c *ui.Context, t *Tab) {
+	previous := t.FilterText
+	label := a.t("pane.find_directory")
+	inp := a.styledTextInput(c, &t.FilterText).Placeholder(label).Label(label).FontSize(12.5).Bind(&t.searchInput)
+	if t.searchFocusReq {
+		inp.Focus(ui.FocusOptions{PreventScroll: true})
+		t.searchFocusReq = false
+	}
+	if t.FilterText != previous {
+		a.markWindowInteracted()
+		t.s3PageErr = ""
+		a.applyFilterAndSort(t)
+		if !t.DirLoading && (len(t.Filtered) > 0 || !t.browsingResultsPending()) {
+			a.syncPreviewForTab(t)
+		}
+		if t.directorySearching() {
+			// An in-flight S3 page belongs to the directory and is filtered
+			// against the latest query when it arrives.
+			a.continueS3Search(t)
+		} else {
+			t.stopS3SearchPage()
+		}
+	}
+}
+
 func (a *App) viewDirectoryFilter(c *ui.Context, t *Tab) {
 	p := a.palette
 	// Stretch, not FillWidth: an explicit 100% width ignores MarginRight, so the
@@ -97,40 +125,16 @@ func (a *App) viewDirectoryFilter(c *ui.Context, t *Tab) {
 	field.Children(func() {
 		ui.Icon(c, theme.IconSearch).Size(14, 14).TextColor(p.TextMuted)
 		previous := t.FilterText
-		if t.CategoryID != "" {
-			placeholder := a.t("pane.filter_placeholder")
-			if t.recentView() {
-				placeholder = a.t("recent.filter_placeholder")
-			}
-			a.styledTextInput(c, &t.FilterText).Placeholder(placeholder)
-			if t.FilterText != previous {
-				a.markWindowInteracted()
-				a.scheduleCategoryFilter(t)
-			}
-			a.viewCategoryQuickJumpTrigger(c)
-			return
+		placeholder := a.t("pane.filter_placeholder")
+		if t.recentView() {
+			placeholder = a.t("recent.filter_placeholder")
 		}
-		label := a.t("pane.find_directory")
-		inp := a.styledTextInput(c, &t.FilterText).Placeholder(label).Label(label).Bind(&t.searchInput)
-		if t.searchFocusReq {
-			inp.Focus(ui.FocusOptions{PreventScroll: true})
-			t.searchFocusReq = false
-		}
+		a.styledTextInput(c, &t.FilterText).Placeholder(placeholder)
 		if t.FilterText != previous {
 			a.markWindowInteracted()
-			t.s3PageErr = ""
-			a.applyFilterAndSort(t)
-			if !t.DirLoading && (len(t.Filtered) > 0 || !t.browsingResultsPending()) {
-				a.syncPreviewForTab(t)
-			}
-			if t.directorySearching() {
-				// An in-flight S3 page belongs to the directory and is filtered
-				// against the latest query when it arrives.
-				a.continueS3Search(t)
-			} else {
-				t.stopS3SearchPage()
-			}
+			a.scheduleCategoryFilter(t)
 		}
+		a.viewCategoryQuickJumpTrigger(c)
 	})
 	a.highlightFocusedInputFrame(field)
 }

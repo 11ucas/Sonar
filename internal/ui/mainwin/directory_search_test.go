@@ -131,22 +131,163 @@ func TestDirectorySearchKeepsEdgeInset(t *testing.T) {
 	const winW, winH = 900, 600
 	tt := ui.NewTester(app.View, winW, winH)
 	tt.Frame()
+	tt.Frame()
+
+	tabBefore, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(tab))
+	if !ok {
+		t.Fatal("directory tab missing")
+	}
+	listBtnBefore, ok := tt.AccessByRole(ui.RoleButton, app.t("toolbar.list_view"))
+	if !ok {
+		t.Fatal("list view button missing before search")
+	}
+	searchBtnBefore, ok := tt.AccessByRole(ui.RoleButton, app.tf("pane.find_directory_tip", app.ShortcutDisplay(shortcut.ActionFind)))
+	if !ok {
+		t.Fatal("search button missing before search")
+	}
+	const capsuleBorder = float32(1)
+	viewGroupLeft := listBtnBefore.Bounds.X - 3 - capsuleBorder
+	actionsRight := searchBtnBefore.Bounds.X + searchBtnBefore.Bounds.W + dirPaneFeatureGroupPad + capsuleBorder
+
 	if err := tt.Click(app.tf("pane.find_directory_tip", app.ShortcutDisplay(shortcut.ActionFind))); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(650 * time.Millisecond)
+	tt.Frame()
+
 	field, ok := tt.AccessByRole(ui.RoleTextField, app.t("pane.find_directory"))
 	if !ok {
 		t.Fatal("directory search field missing")
 	}
-	// The field sits inside the row's 1 DIP border and 10 DIP horizontal padding.
-	const padX, border = float32(10), float32(1)
-	gotRight := field.Bounds.X + field.Bounds.W + padX + border
-	wantRight := float32(winW) - filePaneEdgeInset
-	if gotRight < wantRight-1 || gotRight > wantRight+1 {
-		t.Fatalf("search box right edge %.1f, want %.1f (pane edge minus %v DIP)", gotRight, wantRight, filePaneEdgeInset)
+	closeBtn, ok := tt.AccessByRole(ui.RoleButton, app.t("pane.close_directory_search"))
+	if !ok {
+		t.Fatal("directory search close button missing")
 	}
-	if field.Bounds.X < filePaneEdgeInset {
-		t.Fatalf("search field starts at %.1f, inside the %v DIP left inset", field.Bounds.X, filePaneEdgeInset)
+	// The inline search capsule sits inside the topbar right controls area, aligned
+	// with the feature bar's right edge inset and occupying the view-mode + more span
+	// without intruding into or shifting the tabs.
+	if field.Bounds.Y >= dirPaneTabsHeaderHeight {
+		t.Fatalf("search field should sit inside the %v DIP feature bar, got %+v", dirPaneTabsHeaderHeight, field.Bounds)
+	}
+	const closePadRight = float32(4)
+	gotRight := closeBtn.Bounds.X + closeBtn.Bounds.W + closePadRight + capsuleBorder
+	wantRight := float32(winW) - filePaneEdgeInset
+	if gotRight < wantRight-1.5 || gotRight > wantRight+1.5 {
+		t.Fatalf("search capsule right edge %.1f, want %.1f (pane edge minus %v DIP)", gotRight, wantRight, filePaneEdgeInset)
+	}
+	if d := gotRight - actionsRight; d < -1.5 || d > 1.5 {
+		t.Fatalf("search capsule right edge %.1f drifted from resting actions right %.1f", gotRight, actionsRight)
+	}
+	if field.Bounds.X < viewGroupLeft {
+		t.Fatalf("search field left %.1f intruded past view-mode group left %.1f", field.Bounds.X, viewGroupLeft)
+	}
+	tabAfter, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(tab))
+	if !ok {
+		t.Fatal("directory tab missing while search open")
+	}
+	if tabAfter.Bounds != tabBefore.Bounds {
+		t.Fatalf("expanding right search moved directory tab: %+v -> %+v", tabBefore.Bounds, tabAfter.Bounds)
+	}
+	if field.Bounds.X <= tabAfter.Bounds.X+tabAfter.Bounds.W {
+		t.Fatalf("search field %+v overlapped tab %+v", field.Bounds, tabAfter.Bounds)
+	}
+
+	// All buttons to the left of the search icon must be hidden while search is open.
+	for _, hiddenLabel := range []string{
+		app.t("toolbar.list_view"),
+		app.t("toolbar.grid_view"),
+		app.t("toolbar.tree_view"),
+	} {
+		if _, found := tt.AccessByRole(ui.RoleButton, hiddenLabel); found {
+			t.Fatalf("button %q should be hidden while inline search is expanded", hiddenLabel)
+		}
+	}
+	if _, found := tt.AccessByRole(ui.RoleMenuButton, app.t("pane.more_actions")); found {
+		t.Fatalf("more actions button should be hidden while inline search is expanded")
+	}
+
+	// Closing restores the view-mode and more buttons cleanly.
+	if err := tt.Click(app.t("pane.close_directory_search")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(600 * time.Millisecond)
+	tt.Frame()
+	if _, found := tt.AccessByRole(ui.RoleButton, app.t("toolbar.list_view")); !found {
+		t.Fatal("list view button was not restored after closing search")
+	}
+	if _, found := tt.AccessByRole(ui.RoleMenuButton, app.t("pane.more_actions")); !found {
+		t.Fatal("more actions button was not restored after closing search")
+	}
+}
+
+func TestDirectorySearchRightExpandCollapseSpringMotion(t *testing.T) {
+	// Verify pure width curve: right-anchored expand overshoot and collapse rebound.
+	const collapsedW, expandedW float32 = topbarControlSize, 174
+	if got := featureSearchWidth(collapsedW, expandedW, 0); got != collapsedW {
+		t.Fatalf("progress=0 width = %.2f, want %.2f", got, collapsedW)
+	}
+	if got := featureSearchWidth(collapsedW, expandedW, 1); got != expandedW {
+		t.Fatalf("progress=1 width = %.2f, want %.2f", got, expandedW)
+	}
+	if got := featureSearchWidth(collapsedW, expandedW, 1.05); got <= expandedW || got > expandedW+dirPaneFeatureExpandOvershootMax {
+		t.Fatalf("progress=1.05 overshoot width = %.2f, want in (%.2f, %.2f]", got, expandedW, expandedW+dirPaneFeatureExpandOvershootMax)
+	}
+	if got := featureSearchWidth(collapsedW, expandedW, -0.05); got >= collapsedW || got < dirPaneFeatureSearchMinWidth {
+		t.Fatalf("progress=-0.05 undershoot width = %.2f, want in [%.2f, %.2f)", got, dirPaneFeatureSearchMinWidth, collapsedW)
+	}
+
+	app, root, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+	app.setPreviewOpen(false)
+	app.setSidebarOpen(false)
+	tab := app.curTab()
+	app.navigateTo(tab, provider.LocalHostID, root, "")
+
+	tt := ui.NewTester(app.View, 900, 600)
+	tt.Frame()
+	tt.Frame()
+
+	// Clicking search expands with spring frames and settles.
+	searchTip := app.tf("pane.find_directory_tip", app.ShortcutDisplay(shortcut.ActionFind))
+	if err := tt.Click(searchTip); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.FramePending() {
+		t.Fatal("expected inline search expand spring to schedule animation frames")
+	}
+	tt.Advance(650 * time.Millisecond)
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("expected inline search expand spring to settle within 650ms")
+	}
+
+	// Empty query collapses when clicking outside; non-empty query stays open when clicking a result.
+	tt.ClickAt(450, 300)
+	tt.Frame()
+	if tab.SearchOpen {
+		t.Fatal("clicking outside with empty search query should collapse inline search")
+	}
+	if !tt.FramePending() {
+		t.Fatal("expected inline search collapse spring to schedule animation frames")
+	}
+	tt.Advance(600 * time.Millisecond)
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("expected inline search collapse spring to settle within 600ms")
+	}
+
+	// With active text, clicking outside keeps the search capsule open.
+	if err := tt.Click(searchTip); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("a.go")
+	tt.Advance(650 * time.Millisecond)
+	tt.Frame()
+	tt.ClickAt(450, 300)
+	tt.Frame()
+	if !tab.SearchOpen || tab.FilterText != "a.go" {
+		t.Fatalf("expected non-empty inline search to stay open on outside click, open=%v query=%q", tab.SearchOpen, tab.FilterText)
 	}
 }
 
