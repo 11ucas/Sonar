@@ -278,7 +278,11 @@ func (a *App) buildFeatureMoreMenu(c *ui.Context, m *ui.Menu, pane *DirPane, t *
 	if t == nil || t.DirAccess != nil {
 		return
 	}
-	if m.Item(a.t("toolbar.vim")).Checked(a.vimMode).Chosen() {
+	vimLabel := a.t("toolbar.vim_enable")
+	if a.vimMode {
+		vimLabel = a.t("toolbar.vim_disable")
+	}
+	if m.Item(vimLabel).Chosen() {
 		if pane != nil {
 			a.setActiveDirPane(pane.ID)
 		}
@@ -289,7 +293,7 @@ func (a *App) buildFeatureMoreMenu(c *ui.Context, m *ui.Menu, pane *DirPane, t *
 	if t.AutoPreview {
 		previewLabel = a.t("toolbar.preview_close")
 	}
-	if m.Item(previewLabel).Checked(t.AutoPreview).Chosen() {
+	if m.Item(previewLabel).Chosen() {
 		if pane != nil {
 			a.setActiveDirPane(pane.ID)
 		}
@@ -307,11 +311,7 @@ func (a *App) buildFeatureMoreMenu(c *ui.Context, m *ui.Menu, pane *DirPane, t *
 		if act.label != "" {
 			label = act.label
 		}
-		item := m.Item(label)
-		if act.checkbox {
-			item.Checked(act.active)
-		}
-		if item.Chosen() {
+		if m.Item(label).Chosen() {
 			if pane != nil {
 				a.setActiveDirPane(pane.ID)
 			}
@@ -322,13 +322,11 @@ func (a *App) buildFeatureMoreMenu(c *ui.Context, m *ui.Menu, pane *DirPane, t *
 }
 
 type urlBarActionDef struct {
-	key      string
-	icon     *ui.SVG
-	label    string
-	tip      string
-	active   bool
-	checkbox bool
-	onClick  func()
+	key     string
+	icon    *ui.SVG
+	label   string
+	tip     string
+	onClick func()
 }
 
 func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
@@ -417,11 +415,9 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 		}
 		if t.CategoryID == "" {
 			actions = append(actions, urlBarActionDef{
-				key:      "directory:hidden-files",
-				icon:     theme.IconHiddenFiles,
-				tip:      a.hiddenFilesTooltip(t),
-				active:   a.tabShowHidden(t),
-				checkbox: true,
+				key:  "directory:hidden-files",
+				icon: theme.IconHiddenFiles,
+				tip:  a.hiddenFilesTooltip(t),
 				onClick: func() {
 					a.toggleTabShowHidden(t)
 				},

@@ -542,7 +542,7 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 	tt.Frame()
 
 	tab := app.curTab()
-	// 1. Fresh folder: nothing selected, preview collapsed, auto-preview enabled (open eye -> "关闭预览").
+	// 1. Fresh folder: nothing selected, preview collapsed, auto-preview enabled (open eye -> "关闭预览功能").
 	if tab.SelectedIdx != -1 || tab.selectedCount() != 0 {
 		t.Fatalf("expected initial folder to have no selection, got idx=%d count=%d", tab.SelectedIdx, tab.selectedCount())
 	}
@@ -550,8 +550,8 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 		t.Fatalf("expected preview collapsed and auto-preview enabled initially, got show=%v auto=%v", tab.ShowPreview, tab.AutoPreview)
 	}
 	openFeatureMoreMenu(t, tt, app)
-	if menu := tt.Menu(); !menuHasItem(menu, "关闭预览") {
-		t.Fatalf("expected '关闭预览' in the more menu when auto-preview is enabled: %v", menu)
+	if menu := tt.Menu(); !menuHasItem(menu, "关闭预览功能") {
+		t.Fatalf("expected '关闭预览功能' in the more menu when auto-preview is enabled: %v", menu)
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
@@ -616,7 +616,7 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 		t.Fatalf("expected AutoPreview to remain enabled after closing last preview tab")
 	}
 
-	// Clicking file again re-opens preview, then clicking eye button ("关闭预览") closes preview and switches to closed eye ("自动开启预览").
+	// Clicking file again re-opens preview, then clicking eye button ("关闭预览功能") closes preview and switches to closed eye ("自动开启预览").
 	if err := tt.Click("a_small.txt"); err != nil {
 		t.Fatalf("click a_small.txt again: %v", err)
 	}
@@ -625,10 +625,10 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 	if !tab.ShowPreview {
 		t.Fatalf("expected preview to re-open on file click")
 	}
-	chooseFeatureMoreMenu(t, tt, app, "关闭预览")
+	chooseFeatureMoreMenu(t, tt, app, "关闭预览功能")
 	tt.Advance(300 * time.Millisecond)
 	if tab.AutoPreview || tab.ShowPreview {
-		t.Fatalf("expected clicking 关闭预览 to disable AutoPreview and collapse preview, got auto=%v show=%v", tab.AutoPreview, tab.ShowPreview)
+		t.Fatalf("expected clicking 关闭预览功能 to disable AutoPreview and collapse preview, got auto=%v show=%v", tab.AutoPreview, tab.ShowPreview)
 	}
 	openFeatureMoreMenu(t, tt, app)
 	if menu := tt.Menu(); !menuHasItem(menu, "自动开启预览") {
@@ -667,7 +667,7 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 	}
 
 	// Disabling auto-preview, selecting a folder, then clicking "自动开启预览" must also open preview for the selected folder.
-	chooseFeatureMoreMenu(t, tt, app, "关闭预览")
+	chooseFeatureMoreMenu(t, tt, app, "关闭预览功能")
 	if err := tt.Click("nested_dir"); err != nil {
 		t.Fatalf("select nested_dir while auto-preview off: %v", err)
 	}

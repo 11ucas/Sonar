@@ -241,12 +241,32 @@ func TestTopbarAccessibilityAndGeometry(t *testing.T) {
 			t.Fatalf("%s description = %q, want %q", tc.name, info.Description, tc.tip)
 		}
 	}
+	vimLabel := app.t("toolbar.vim_enable")
+	if app.vimMode {
+		vimLabel = app.t("toolbar.vim_disable")
+	}
 	openFeatureMoreMenu(t, tt, app)
 	menu := tt.Menu()
-	for _, label := range []string{app.t("toolbar.vim"), previewTip} {
+	for _, label := range []string{vimLabel, previewTip} {
 		if !menuHasItem(menu, label) {
 			t.Fatalf("expected %q in the more menu, got %v", label, menu)
 		}
+	}
+	for _, label := range menu {
+		if _, isCheckbox := tt.AccessByRole(ui.RoleMenuItemCheckBox, label); isCheckbox {
+			t.Fatalf("more menu item %q should not render as a checkbox item with a checkmark gutter", label)
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	chooseFeatureMoreMenu(t, tt, app, vimLabel)
+	if !app.vimMode {
+		t.Fatal("expected clicking vim enable menu item to turn on vimMode")
+	}
+	openFeatureMoreMenu(t, tt, app)
+	if menu := tt.Menu(); !menuHasItem(menu, app.t("toolbar.vim_disable")) {
+		t.Fatalf("expected %q in the more menu when vimMode is enabled, got %v", app.t("toolbar.vim_disable"), menu)
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
