@@ -20,8 +20,9 @@ const (
 	// The group sits 20px above the content bottom; content keeps at
 	// least this much empty room at its end so the group never covers
 	// the last lines. Plugin pages mirror the same clearance in CSS.
-	previewFABBottom float32 = 20
-	previewFABHeight float32 = 34
+	previewFABBottom          float32 = 20
+	previewFABHeight          float32 = 34
+	previewFABBottomClearance float32 = previewFABBottom + previewFABHeight + 16
 )
 
 // previewFABSurfaceFill is the fixed translucent fill for floating
@@ -948,7 +949,7 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, dirTab *Tab, pt *PreviewT
 			lines = lines[:40]
 		}
 		ui.Scroll(c).Fill().Children(func() {
-			ui.Column(c).FillWidth().Padding(12, 14).Gap(2).Children(func() {
+			ui.Column(c).FillWidth().Padding(12, 14, previewFABBottomClearance, 14).Gap(2).Children(func() {
 				for idx, line := range lines {
 					ui.Row(c).FillWidth().Gap(12).Children(func() {
 						ui.Text(c, fmt.Sprintf("%3d", idx+1)).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextMuted).Width(28).TextAlign(ui.End)
@@ -965,7 +966,7 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, dirTab *Tab, pt *PreviewT
 		return
 	}
 
-	ui.Column(c).Fill().Padding(24).Gap(12).AlignItems(ui.Start).Children(func() {
+	ui.Column(c).Fill().Padding(24, 24, previewFABBottomClearance, 24).Gap(12).AlignItems(ui.Start).Children(func() {
 		if ent.Path == "" {
 			ui.Text(c, a.t("preview.no_selection")).FontSize(13).TextColor(p.TextMuted)
 			return
