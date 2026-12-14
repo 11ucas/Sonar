@@ -16,7 +16,9 @@ const (
 	dirTabMinWidth               float32 = 96
 	dirTabMaxWidth               float32 = 180
 	dirTabScrollStep             float32 = 160
-	dirTabFadeWidth              float32 = 24
+	dirTabScrollButtonWidth      float32 = 22
+	dirTabFadeSolidWidth         float32 = 16
+	dirTabFadeWidth              float32 = 34
 	dirSplitMinWidth             float32 = 280
 	dirSplitMinHeight            float32 = 160
 )

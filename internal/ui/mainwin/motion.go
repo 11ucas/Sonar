@@ -315,9 +315,10 @@ type collapsibleSplitConfig struct {
 	sideMin     float32
 	sideMax     float32
 	mainMin     float32
-	resetSize   float32
-	hideDivider bool
-	onProgress  func(progress, renderedSpan float32)
+	resetSize      float32
+	hideDivider    bool
+	handleTopInset float32
+	onProgress     func(progress, renderedSpan float32)
 }
 
 func fitCollapsibleSplitSize(size, total, gap, sideMin, sideMax, mainMin float32) float32 {
@@ -462,7 +463,7 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 		}
 
 		if settledOpen {
-			handle := ui.Box(c.Key("handle")).Absolute().Top(0).Bottom(0).Width(grip).Cursor(ui.CursorResizeEW)
+			handle := ui.Box(c.Key("handle")).Absolute().Top(cfg.handleTopInset).Bottom(0).Width(grip).Cursor(ui.CursorResizeEW)
 			if cfg.splitSecond {
 				handle.Right(curW - (grip-gap)/2)
 			} else {
