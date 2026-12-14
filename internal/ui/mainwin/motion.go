@@ -29,6 +29,7 @@ const (
 
 	panelExpandDuration   = 220 * time.Millisecond
 	panelCollapseDuration = 180 * time.Millisecond
+	previewWidthDuration  = 160 * time.Millisecond
 )
 
 var (
@@ -142,6 +143,11 @@ var (
 
 	panelCollapseAnim = ui.Animation{
 		Duration: panelCollapseDuration,
+		Ease:     ui.EaseOut,
+	}
+
+	previewWidthAnim = ui.Animation{
+		Duration: previewWidthDuration,
 		Ease:     ui.EaseOut,
 	}
 )
@@ -307,17 +313,21 @@ func (a *App) contextMenuOptions() ui.PopoverMenuOptions {
 }
 
 type collapsibleSplitConfig struct {
-	key         string
-	open        bool
-	splitSecond bool // false: collapsible pane on left (sidebar); true: collapsible pane on right (preview)
-	size        *float32
-	overshoot   *float32
-	sideMin     float32
-	sideMax     float32
-	mainMin     float32
+	key            string
+	open           bool
+	splitSecond    bool // false: collapsible pane on left (sidebar); true: collapsible pane on right (preview)
+	size           *float32
+	overshoot      *float32
+	sideMin        float32
+	sideMax        float32
+	mainMin        float32
 	resetSize      float32
 	hideDivider    bool
 	handleTopInset float32
+	syncAdaptive   func(total float32, settledOpen bool) bool
+	onWidthSettled func()
+	onManualResize func()
+	onReset        func(total float32) float32
 	onProgress     func(progress, renderedSpan float32)
 }
 
@@ -371,11 +381,26 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 	visible := cfg.open || !root.Settled("open") || progress > 0
 
 	total := root.Bounds().W
+	animateWidth := false
+	if cfg.syncAdaptive != nil {
+		animateWidth = cfg.syncAdaptive(total, settledOpen)
+	}
 	shownW := fitCollapsibleSplitSize(*cfg.size, total, gap, cfg.sideMin, cfg.sideMax, cfg.mainMin)
+	displayW := shownW
+	if cfg.syncAdaptive != nil {
+		if animateWidth && settledOpen {
+			displayW = root.AnimateTo("width", shownW, previewWidthAnim)
+			if root.Settled("width") && cfg.onWidthSettled != nil {
+				cfg.onWidthSettled()
+			}
+		} else {
+			displayW = root.Jump("width", shownW)
+		}
+	}
 	curW := float32(0)
 	divW := float32(0)
 	if visible {
-		curW = shownW * progress
+		curW = displayW * progress
 		divW = gap
 	}
 	if cfg.onProgress != nil {
@@ -386,10 +411,13 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 	if cfg.splitSecond {
 		toward = -1
 	}
-	applyWidth := func(want float32) {
+	applyWidth := func(want float32, manual bool) {
 		clamped := fitCollapsibleSplitSize(want, total, gap, cfg.sideMin, cfg.sideMax, cfg.mainMin)
 		if cfg.overshoot != nil {
 			*cfg.overshoot = want - clamped
+		}
+		if manual && cfg.onManualResize != nil {
+			cfg.onManualResize()
 		}
 		*cfg.size = clamped
 	}
@@ -410,7 +438,7 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 				return
 			}
 			slot.Children(func() {
-				ui.Box(c.Key("inner")).Width(shownW).FillHeight().Shrink(0).Children(sideFn)
+				ui.Box(c.Key("inner")).Width(displayW).FillHeight().Shrink(0).Children(sideFn)
 			})
 		}
 
@@ -422,13 +450,13 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 					if cfg.overshoot != nil {
 						*cfg.overshoot = 0
 					}
-					applyWidth(shownW - toward*keyStep)
+					applyWidth(displayW-toward*keyStep, true)
 				}
 				if div.Shortcut(0, ui.KeyRight) {
 					if cfg.overshoot != nil {
 						*cfg.overshoot = 0
 					}
-					applyWidth(shownW + toward*keyStep)
+					applyWidth(displayW+toward*keyStep, true)
 				}
 			}
 			if visible && !cfg.hideDivider {
@@ -483,11 +511,16 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 					})
 				}
 			}
-			if handle.DoubleClicked() && cfg.resetSize > 0 {
+			if handle.DoubleClicked() && (cfg.resetSize > 0 || cfg.onReset != nil) {
 				if cfg.overshoot != nil {
 					*cfg.overshoot = 0
 				}
-				*cfg.size = fitCollapsibleSplitSize(cfg.resetSize, 0, gap, cfg.sideMin, cfg.sideMax, cfg.mainMin)
+				if cfg.onReset != nil {
+					resetW := cfg.onReset(total)
+					*cfg.size = fitCollapsibleSplitSize(resetW, total, gap, cfg.sideMin, cfg.sideMax, cfg.mainMin)
+				} else {
+					*cfg.size = fitCollapsibleSplitSize(cfg.resetSize, 0, gap, cfg.sideMin, cfg.sideMax, cfg.mainMin)
+				}
 			} else if !held {
 				if cfg.overshoot != nil {
 					*cfg.overshoot = 0
@@ -497,7 +530,7 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 				if cfg.overshoot != nil {
 					over = *cfg.overshoot
 				}
-				applyWidth(shownW + dx*toward + over)
+				applyWidth(displayW+dx*toward+over, true)
 			}
 		} else if cfg.overshoot != nil {
 			*cfg.overshoot = 0

@@ -625,19 +625,31 @@ func TestCollapsibleSplitDividerDragAndReset(t *testing.T) {
 		t.Fatalf("expected double-clicking sidebar divider to reset width to 224, got %v", app.sidebarWidth)
 	}
 
-	// 2. Drag preview divider left from x=(1200-400-0.5)=799.5 by -60px -> PreviewWidth increases to ~460.
-	prevDivX := 1200 - app.curTab().PreviewWidth - 0.5
+	// 2. Drag preview divider left by -60px -> PreviewWidth increases by ~60px and locks manual mode.
+	initialPreviewW := app.curTab().PreviewWidth
+	prevDivX := 1200 - initialPreviewW - 0.5
 	drag(prevDivX, 300, prevDivX-60, 300)
-	if app.curTab().PreviewWidth < 450 || app.curTab().PreviewWidth > 470 {
-		t.Fatalf("expected dragging preview divider -60px to widen PreviewWidth near 460, got %v", app.curTab().PreviewWidth)
+	wantWidened := initialPreviewW + 60
+	if !app.curTab().PreviewWidthManual {
+		t.Fatalf("expected dragging preview divider to enable PreviewWidthManual")
 	}
-	// Double-click preview divider resets to defaultPreviewWidth (400).
+	if app.curTab().PreviewWidth < wantWidened-10 || app.curTab().PreviewWidth > wantWidened+10 {
+		t.Fatalf("expected dragging preview divider -60px to widen PreviewWidth near %v, got %v", wantWidened, app.curTab().PreviewWidth)
+	}
+	// Double-click preview divider clears manual lock and resets to the adaptive width.
 	resetX := 1200 - app.curTab().PreviewWidth - 0.5
 	tt.ClickAt(resetX, 300)
 	tt.ClickAt(resetX, 300)
 	tt.Frame()
-	if app.curTab().PreviewWidth != defaultPreviewWidth {
-		t.Fatalf("expected double-clicking preview divider to reset PreviewWidth to %v, got %v", defaultPreviewWidth, app.curTab().PreviewWidth)
+	if app.curTab().PreviewWidthManual {
+		t.Fatalf("expected double-clicking preview divider to clear PreviewWidthManual")
+	}
+	if app.curTab().PreviewWidth != initialPreviewW {
+		t.Fatalf("expected double-clicking preview divider to reset PreviewWidth to %v, got %v", initialPreviewW, app.curTab().PreviewWidth)
+	}
+	tt.Advance(250 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatalf("expected double-click preview width reset animation to settle")
 	}
 }
 

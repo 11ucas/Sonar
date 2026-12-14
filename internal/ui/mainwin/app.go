@@ -158,14 +158,20 @@ type Tab struct {
 	ChildDirAccess map[string]*dirAccessIssue
 
 	// Per-directory-tab Preview Tabs & Recursive Split Tree
-	PreviewRoot          *PreviewSplitNode
-	ActivePreviewPaneID  uint64
-	PreviewWidth         float32
-	ShowPreview          bool
-	AutoPreview          bool
-	pendingAutoPreview   pendingAutoPreviewState
-	doubleClickSuppress  doubleClickSuppressState
-	previewDragOvershoot float32
+	PreviewRoot           *PreviewSplitNode
+	ActivePreviewPaneID   uint64
+	PreviewWidth          float32
+	PreviewWidthManual    bool
+	previewAdaptiveKey    string
+	previewAdaptiveTier   PreviewWidthTier
+	previewWidthAnimating bool
+	previewSettledOpen    bool
+	lastDirPaneWidth      float32
+	ShowPreview           bool
+	AutoPreview           bool
+	pendingAutoPreview    pendingAutoPreviewState
+	doubleClickSuppress   doubleClickSuppressState
+	previewDragOvershoot  float32
 }
 
 const autoPreviewExpandDelay = 200 * time.Millisecond
@@ -4368,6 +4374,7 @@ func (a *App) setTabPreviewOpen(t *Tab, open bool) {
 	}
 	if open {
 		a.syncPreviewForTab(t)
+		a.syncTabAdaptivePreviewWidth(t, 0)
 		a.ensureVisiblePreviewWebViewsForTab(t)
 	}
 }

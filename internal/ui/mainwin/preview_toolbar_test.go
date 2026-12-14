@@ -256,7 +256,7 @@ func TestPreviewToolbarMoreMenuContainsOverflowActions(t *testing.T) {
 	if err := app.eng.Preview.SetToolbar(pt.Plan.Token, spec); err != nil {
 		t.Fatalf("set toolbar: %v", err)
 	}
-	app.curTab().PreviewWidth = 240
+	app.setTabPreviewWidthManual(app.curTab(), 240)
 	app.previewToolbarExpanded = true
 
 	tt := ui.NewTester(app.View, 1000, 760)
@@ -343,7 +343,7 @@ func TestPreviewToolbarNarrowSearchKeepsCloseButton(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("set toolbar: %v", err)
 	}
-	app.curTab().PreviewWidth = 240
+	app.setTabPreviewWidthManual(app.curTab(), 240)
 
 	tt := ui.NewTester(app.View, 1000, 760)
 	tt.Frame()

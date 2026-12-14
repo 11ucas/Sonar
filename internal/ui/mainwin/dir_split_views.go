@@ -119,12 +119,7 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 		ui.Box(c.Key(fmt.Sprintf("dir-pane-body:%d", pane.ID))).Grow(1).FillWidth().Children(func() {
 			if t != nil {
 				a.ensureTabPreviewTree(t)
-				sideMin := float32(240)
-				mainMin := float32(280)
-				if leafCount > 1 {
-					sideMin = 180
-					mainMin = 180
-				}
+				sideMin, mainMin := previewSplitBoundsForLeafCount(leafCount)
 				a.viewCollapsibleSplit(c, collapsibleSplitConfig{
 					key:         fmt.Sprintf("split:preview:%d", pane.ID),
 					open:        t.ShowPreview,
@@ -136,6 +131,19 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 					resetSize:      defaultPreviewWidth,
 					hideDivider:    true,
 					handleTopInset: dirPaneTabsHeaderHeight,
+					syncAdaptive: func(total float32, settledOpen bool) bool {
+						return a.syncTabPreviewSplitFrame(t, total, settledOpen)
+					},
+					onWidthSettled: func() {
+						t.previewWidthAnimating = false
+					},
+					onManualResize: func() {
+						t.PreviewWidthManual = true
+						t.previewWidthAnimating = false
+					},
+					onReset: func(total float32) float32 {
+						return a.resetTabPreviewWidthAdaptive(t, total)
+					},
 				},
 					func() { a.viewDirPaneContentWithDropZones(c, pane, t) },
 					func() { a.viewPreviewArea(c, t) },

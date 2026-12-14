@@ -691,6 +691,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 				if pt.needsWebView() {
 					a.ensureTabWebView(pt)
 				}
+				a.syncTabAdaptivePreviewWidth(dirTab, 0)
 			} else if needSniff {
 				pt.Plan.Entry = resolvedEnt
 			}
@@ -985,6 +986,7 @@ func (a *App) syncPreviewForTab(dirTab *Tab) {
 			} else if dirTab.PreviewRoot.totalTabCount() == 0 {
 				a.setTabPreviewOpen(dirTab, false)
 			}
+			a.syncTabAdaptivePreviewWidth(dirTab, 0)
 		}
 		return
 	}
@@ -995,6 +997,7 @@ func (a *App) syncPreviewForTab(dirTab *Tab) {
 		if existing.needsWebView() && a.win != nil {
 			a.ensureTabWebView(existing)
 		}
+		a.syncTabAdaptivePreviewWidth(dirTab, 0)
 		return
 	}
 
@@ -1002,6 +1005,7 @@ func (a *App) syncPreviewForTab(dirTab *Tab) {
 	if idx, eph := pane.findEphemeralTab(); eph != nil {
 		a.loadPreviewTabEntry(dirTab, eph, ent)
 		pane.ActiveIdx = idx
+		a.syncTabAdaptivePreviewWidth(dirTab, 0)
 		return
 	}
 
@@ -1010,6 +1014,7 @@ func (a *App) syncPreviewForTab(dirTab *Tab) {
 	a.loadPreviewTabEntry(dirTab, pt, ent)
 	pane.Tabs = append(pane.Tabs, pt)
 	pane.ActiveIdx = len(pane.Tabs) - 1
+	a.syncTabAdaptivePreviewWidth(dirTab, 0)
 }
 
 func (a *App) statEntryForPreview(hostID provider.HostID, path string) (provider.Entry, bool) {
@@ -1084,6 +1089,7 @@ func (a *App) openEntriesInPreviewPane(t *Tab, paneID uint64, entries []provider
 			pane.ActiveIdx = len(pane.Tabs) - 1
 		}
 	}
+	a.syncTabAdaptivePreviewWidth(t, 0)
 }
 
 // openFileInNewPreviewTab opens a single file entry as a pinned tab in the current directory tab's focused preview pane.
@@ -1178,6 +1184,8 @@ func (a *App) splitPaneWithEntries(t *Tab, targetPaneID uint64, zone PreviewDrop
 	t.ActivePreviewPaneID = newPane.ID
 	if axis == SplitHorizontal && !hadHoriz {
 		a.autoExpandPreviewWidthForHorizontalSplit(t)
+	} else {
+		a.syncTabAdaptivePreviewWidth(t, 0)
 	}
 }
 
@@ -1284,6 +1292,8 @@ func (a *App) handleDropPreviewTab(payload PreviewTabDragPayload, dstPaneID uint
 		t.ActivePreviewPaneID = newPane.ID
 		if axis == SplitHorizontal && !hadHoriz {
 			a.autoExpandPreviewWidthForHorizontalSplit(t)
+		} else {
+			a.syncTabAdaptivePreviewWidth(t, 0)
 		}
 		if tab.needsWebView() && a.win != nil {
 			a.ensureTabWebView(tab)
@@ -1371,6 +1381,7 @@ func (a *App) movePreviewTabToPane(t *Tab, srcPane *PreviewPane, srcIdx int, dst
 	if tab.needsWebView() && a.win != nil {
 		a.ensureTabWebView(tab)
 	}
+	a.syncTabAdaptivePreviewWidth(t, 0)
 }
 
 func (a *App) closePreviewTabIn(t *Tab, paneID, tabID uint64) {
@@ -1398,6 +1409,7 @@ func (a *App) closePreviewTabIn(t *Tab, paneID, tabID uint64) {
 				t.ActivePreviewPaneID = first.ID
 			}
 		}
+		a.syncTabAdaptivePreviewWidth(t, 0)
 		return
 	}
 	if t.PreviewRoot.totalTabCount() == 0 {
@@ -1407,6 +1419,7 @@ func (a *App) closePreviewTabIn(t *Tab, paneID, tabID uint64) {
 	if act := pane.activeTab(); act != nil && act.needsWebView() && a.win != nil {
 		a.ensureTabWebView(act)
 	}
+	a.syncTabAdaptivePreviewWidth(t, 0)
 }
 
 func (a *App) closePreviewTab(paneID, tabID uint64) {
@@ -1496,7 +1509,9 @@ func (a *App) closeAllPreviewTabsInPane(paneID uint64) {
 	}
 	if t.PreviewRoot.totalTabCount() == 0 {
 		a.setTabPreviewOpen(t, false)
+		return
 	}
+	a.syncTabAdaptivePreviewWidth(t, 0)
 }
 
 func (a *App) pinPreviewTab(paneID, tabID uint64, pinned bool) {
@@ -1595,23 +1610,28 @@ func (a *App) syncPreviewTabsOnTrash(hostID provider.HostID, trashedPaths []stri
 }
 
 func (a *App) autoExpandPreviewWidthForHorizontalSplit(t *Tab) {
-	if t == nil || t.PreviewWidth >= 640 {
+	if t == nil {
 		return
 	}
-	avail := a.lastWindowWidth
+	if !t.PreviewWidthManual {
+		a.syncTabAdaptivePreviewWidth(t, 0)
+		return
+	}
+	if t.PreviewWidth >= 640 {
+		return
+	}
+	avail := a.estimateDirPaneWidth(t)
 	if avail <= 0 {
 		avail = 1280
-	}
-	if a.showSidebar {
-		avail -= a.sidebarWidth
 	}
 	target := avail * 0.58
 	if target < 640 {
 		target = 640
 	}
-	maxAllowed := avail - 280
-	if maxAllowed < 280 {
-		maxAllowed = 280
+	_, mainMin := a.previewSplitBounds()
+	maxAllowed := avail - mainMin
+	if maxAllowed < mainMin {
+		maxAllowed = mainMin
 	}
 	if target > maxAllowed {
 		target = maxAllowed
