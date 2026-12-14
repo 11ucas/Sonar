@@ -584,8 +584,8 @@ func TestPreviewMediaImageFloatingActions(t *testing.T) {
 	}
 	tt := ui.NewTester(app.View, 1320, 820)
 	tt.Frame()
-	if pt.ImageZoomWebView {
-		t.Fatal("media image must start on the native preview, not the WebView")
+	if pt.needsWebView() {
+		t.Fatal("media image must stay on the native preview, not require a WebView")
 	}
 	if _, ok := tt.Find(app.t("preview.fab_zoom_out")); !ok {
 		t.Fatal("expected Zoom out button in the top group")
@@ -644,7 +644,7 @@ func TestPreviewMediaImageFloatingActions(t *testing.T) {
 	if pt.FABMetaInfo {
 		t.Fatal("expected Preview to clear FABMetaInfo")
 	}
-	if pt.ImageZoomWebView {
+	if pt.needsWebView() {
 		t.Fatal("switching back to Preview must stay on the native preview")
 	}
 	if got := previewFABSurfaceFill(app.palette); got.R != 36 || got.G != 38 || got.B != 43 {
@@ -670,23 +670,50 @@ func TestPreviewMediaImageFloatingActions(t *testing.T) {
 	}
 	tt.CloseMenu()
 
-	// Clicking top zoom-in switches the image into interactive zoom mode.
+	// Clicking top zoom-in zooms the native image preview without switching to a WebView.
 	if err := tt.Click(app.t("preview.fab_zoom_in")); err != nil {
 		t.Fatalf("click zoom in: %v", err)
 	}
 	tt.Frame()
-	if !pt.ImageZoomWebView {
-		t.Fatal("expected clicking zoom in to enable ImageZoomWebView")
+	if pt.effectiveImageZoom() <= 1.0 {
+		t.Fatalf("expected clicking zoom in to increase ImageZoom > 1, got %v", pt.effectiveImageZoom())
 	}
-	if !pt.needsWebView() {
-		t.Fatal("expected ImageZoomWebView=true to require WebView")
+	if pt.needsWebView() {
+		t.Fatal("expected native image zoom to never require WebView")
 	}
 
-	// Pinch gesture on native image preview also enters interactive zoom mode.
-	pt.ImageZoomWebView = false
-	app.dispatchPreviewImageTopAction(pt, "zoom-pinch", map[string]any{"type": "pinch", "scale": float32(1.25)})
-	if !pt.ImageZoomWebView {
-		t.Fatal("expected pinch action to enable ImageZoomWebView")
+	// Clicking rotate increments rotation by 90 degrees natively.
+	if err := tt.Click(app.t("preview.fab_rotate")); err != nil {
+		t.Fatalf("click rotate: %v", err)
+	}
+	tt.Frame()
+	if pt.ImageRotate != 90 {
+		t.Fatalf("expected rotate to set ImageRotate=90, got %d", pt.ImageRotate)
+	}
+
+	// Clicking zoom-out reduces zoom, and fit resets zoom & pan.
+	if err := tt.Click(app.t("preview.fab_zoom_out")); err != nil {
+		t.Fatalf("click zoom out: %v", err)
+	}
+	tt.Frame()
+	if pt.effectiveImageZoom() != 1.0 {
+		t.Fatalf("expected zoom out after one zoom in to return to 1.0, got %v", pt.effectiveImageZoom())
+	}
+
+	// Pinch gesture updates native zoom without enabling WebView.
+	app.dispatchPreviewImageTopAction(pt, "zoom-pinch", map[string]any{"type": "pinch", "scale": float32(1.5)})
+	if pt.effectiveImageZoom() != 1.5 {
+		t.Fatalf("expected pinch action to set ImageZoom=1.5, got %v", pt.effectiveImageZoom())
+	}
+	if pt.needsWebView() {
+		t.Fatal("expected pinch action to stay on native preview")
+	}
+
+	// Fit resets zoom and pan.
+	pt.ImagePanX, pt.ImagePanY = 24, -18
+	app.dispatchPreviewImageTopAction(pt, "fit", map[string]any{"type": "menu", "option": "fit"})
+	if pt.effectiveImageZoom() != 1.0 || pt.ImagePanX != 0 || pt.ImagePanY != 0 {
+		t.Fatalf("expected fit to reset zoom=1 and pan=(0,0), got zoom=%v pan=(%v,%v)", pt.effectiveImageZoom(), pt.ImagePanX, pt.ImagePanY)
 	}
 }
 
