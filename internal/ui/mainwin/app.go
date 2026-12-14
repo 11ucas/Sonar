@@ -312,6 +312,7 @@ type App struct {
 	nextPreviewID          uint64
 	wvClock                uint64
 	lastWindowWidth        float32
+	lastPrefs              ui.Preferences
 	lastDropPaneID         uint64
 	lastDropZone           PreviewDropZone
 	previewToolbarExpanded bool
@@ -506,6 +507,7 @@ type App struct {
 	openDirInEditorFn   func(dir, editor string) error
 	recommendedAppsFn   func(path string) []fileops.RecommendedApp
 	menuAppIconFn       func(appPath string) ui.MenuIcon
+	testPreviewWebView  ui.NativeWebView
 
 	// Startup optimization, skeleton loading state & instrumentation
 	deferredInit      bool
@@ -3771,6 +3773,7 @@ func (a *App) View(c *ui.Context) {
 	if w, _ := c.Size(); w > 0 {
 		a.lastWindowWidth = w
 	}
+	a.lastPrefs = c.Preferences()
 	c.SetTheme(a.uiTheme)
 	c.SetMenuPresentation(ui.PopoverMenus)
 	a.handleShortcuts(c)

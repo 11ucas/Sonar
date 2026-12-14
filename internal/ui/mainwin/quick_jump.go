@@ -90,6 +90,19 @@ func (a *App) styleLiquidGlassModalPanel(c *ui.Context, panel ui.Element, radius
 		border = p.BorderStrong
 	}
 	dark := p.Dark
+	if a.hasVisiblePreviewWebView() {
+		fill := ui.RGBA(248, 250, 254, 0.95)
+		if p.Dark {
+			fill = ui.RGBA(24, 26, 32, 0.94)
+		}
+		panel.Background(fill).
+			Border(1, border).
+			Shadow(0, 20, 48, 0, shadow).
+			Draw(func(painter *ui.Painter, r ui.Rect) {
+				paintGlassSpecularRim(painter, r, radius, dark, 0.55)
+			})
+		return
+	}
 	panel.Material(glass.Glass{
 		Style:   glass.Regular,
 		Clarity: 0.28,

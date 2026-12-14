@@ -39,9 +39,37 @@ func popupGlassBorder(p theme.Palette) ui.Color {
 	return ui.RGBA(0, 0, 0, 0.11)
 }
 
+// popupWebViewSurfaceFill is the translucent fallback fill used by popup
+// panels when a live WebView is visible. MyGo's GPU glass shader samples only
+// its own framebuffer (where WebViews punch a transparent hole), which creates
+// a dark seam and edge refraction jump whenever a popup overlaps a WebView.
+func popupWebViewSurfaceFill(p theme.Palette) ui.Color {
+	if p.Dark {
+		return ui.RGBA(34, 36, 41, 0.93)
+	}
+	return ui.RGBA(248, 249, 251, 0.94)
+}
+
 func (a *App) styleGlassPanel(panel ui.Element) {
-	panel.Material(popupGlassMaterial(a.palette)).
-		Border(1, popupGlassBorder(a.palette)).
+	p := a.palette
+	border := popupGlassBorder(p)
+	if a.lastPrefs.HighContrast {
+		border = p.BorderStrong
+	}
+	if a.lastPrefs.ReduceTransparency {
+		panel.Background(p.BgElevated).
+			Border(1, border).
+			NoShadow()
+		return
+	}
+	if a.hasVisiblePreviewWebView() {
+		panel.Background(popupWebViewSurfaceFill(p)).
+			Border(1, border).
+			NoShadow()
+		return
+	}
+	panel.Material(popupGlassMaterial(p)).
+		Border(1, border).
 		NoShadow()
 }
 
@@ -60,9 +88,14 @@ func (a *App) glassTooltip(c *ui.Context, anchor ui.Element, text string) ui.Ele
 	}
 	anchor.Description(text)
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		tip.MaxWidth(320).Padding(4, 8).Radius(7).
-			Material(glass.Glass{Tint: tooltipGlassTint}).
-			Border(1, ui.RGBA(255, 255, 255, 0.14)).NoShadow().Children(func() {
+		t := tip.MaxWidth(320).Padding(4, 8).Radius(7).
+			Border(1, ui.RGBA(255, 255, 255, 0.14)).NoShadow()
+		if !c.Preferences().ReduceTransparency && a.hasVisiblePreviewWebView() {
+			t.Background(ui.RGBA(20, 21, 24, 0.88))
+		} else {
+			t.Material(glass.Glass{Tint: tooltipGlassTint})
+		}
+		t.Children(func() {
 			ui.Text(c, text).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.95))
 		})
 	})
