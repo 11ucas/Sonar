@@ -246,3 +246,48 @@ func TestOfflineConnectRevocationUsesSavedRoomAndPreservesDirectPeers(t *testing
 		}
 	}
 }
+
+func TestStartConnectHostConcurrentCallsSerializeCleanly(t *testing.T) {
+	keyring.MockInit()
+	t.Cleanup(keyring.MockInit)
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer relay.Close()
+
+	cfg := config.Default()
+	cfg.IndexRoots = []string{t.TempDir()}
+	eng, err := New(cfg, Options{
+		DBPath:         ":memory:",
+		IdentityDir:    t.TempDir(),
+		UserPluginsDir: t.TempDir(),
+		DisableWatcher: true,
+		DisableConnect: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = eng.Close() })
+
+	const workers = 4
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- eng.StartConnectHost(context.Background(), relay.URL, "", "127.0.0.1:0")
+		}()
+	}
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent StartConnectHost failed: %v", err)
+		}
+	}
+	if status := eng.ConnectStatus(); status.Error != "" {
+		t.Fatalf("unexpected ConnectStatus error after concurrent starts: %q", status.Error)
+	}
+}

@@ -88,6 +88,9 @@ func (e *Engine) StartConnectHostWithFS(ctx context.Context, relayURL, hostSecre
 		listenAddr = "127.0.0.1:0"
 	}
 
+	e.connectLifecycleMu.Lock()
+	defer e.connectLifecycleMu.Unlock()
+
 	e.connectMu.Lock()
 	previous := e.connectHost
 	e.connectHost = nil
@@ -126,6 +129,10 @@ func (e *Engine) StartConnectHostWithFS(ctx context.Context, relayURL, hostSecre
 		Favorites:   favoritesFn,
 	})
 	if err != nil {
+		e.connectMu.Lock()
+		e.connectStartErr = err.Error()
+		e.connectMu.Unlock()
+		e.notifyConnectChange(connectivity.HostStatus{State: connectivity.HostError, Error: err.Error()})
 		return err
 	}
 	host.SetServer(server)
@@ -146,6 +153,9 @@ func (e *Engine) StartConnectHostWithFS(ctx context.Context, relayURL, hostSecre
 
 // StopConnectHost closes the relay control connection and loopback daemon.
 func (e *Engine) StopConnectHost() {
+	e.connectLifecycleMu.Lock()
+	defer e.connectLifecycleMu.Unlock()
+
 	e.connectMu.Lock()
 	host := e.connectHost
 	e.connectHost = nil
