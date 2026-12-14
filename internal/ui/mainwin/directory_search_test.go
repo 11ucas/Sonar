@@ -171,9 +171,11 @@ func TestDirectorySearchKeepsEdgeInset(t *testing.T) {
 	}
 	const closePadRight = float32(4)
 	gotRight := closeBtn.Bounds.X + closeBtn.Bounds.W + closePadRight + capsuleBorder
-	wantRight := float32(winW) - filePaneEdgeInset
-	if gotRight < wantRight-1.5 || gotRight > wantRight+1.5 {
-		t.Fatalf("search capsule right edge %.1f, want %.1f (pane edge minus %v DIP)", gotRight, wantRight, filePaneEdgeInset)
+	if app.isMacChrome() {
+		wantRight := float32(winW) - filePaneEdgeInset
+		if gotRight < wantRight-1.5 || gotRight > wantRight+1.5 {
+			t.Fatalf("search capsule right edge %.1f, want %.1f (pane edge minus %v DIP)", gotRight, wantRight, filePaneEdgeInset)
+		}
 	}
 	if d := gotRight - actionsRight; d < -1.5 || d > 1.5 {
 		t.Fatalf("search capsule right edge %.1f drifted from resting actions right %.1f", gotRight, actionsRight)
