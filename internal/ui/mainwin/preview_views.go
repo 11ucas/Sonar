@@ -456,7 +456,7 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 			} else if pt.Plan.Kind == preview.KindIncompatible {
 				a.viewPreviewIncompatiblePlugin(c, pt)
 			} else if pt.isRasterImage() && pt.isMediaImage() && pt.FABMetaInfo {
-				a.viewNativeImageInspector(c, pt)
+				a.viewNativeImageInspector(c, dirTab, pt)
 			} else if pt.isRasterImage() && pt.isMediaImage() && (!pt.ImageZoomWebView || a.win == nil) {
 				// Media images preview natively by default; the media
 				// WebView (zoom/rotate) is entered when ImageZoomWebView
@@ -628,12 +628,14 @@ func (a *App) viewPreviewFABButton(c *ui.Context, dirTab *Tab, pane *PreviewPane
 			if pt.needsWebView() {
 				a.ensureTabWebView(pt)
 			}
+			a.syncTabAdaptivePreviewWidth(dirTab, 0)
 		case "metadata":
 			if pt.isArchive() || pt.isMediaImage() {
 				a.toggleFABMetaInfo(pt)
 			} else if !pt.ShowInspector && !pt.Plan.Entry.IsDir {
 				pt.ShowInspector = true
 			}
+			a.syncTabAdaptivePreviewWidth(dirTab, 0)
 		}
 	}
 	return b

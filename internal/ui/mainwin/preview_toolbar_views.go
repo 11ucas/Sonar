@@ -420,6 +420,7 @@ func (a *App) togglePreviewInspector(dirTab *Tab, pane *PreviewPane, pt *Preview
 	if !pt.ShowInspector && pt.needsWebView() {
 		a.ensureTabWebView(pt)
 	}
+	a.syncTabAdaptivePreviewWidth(dirTab, 0)
 }
 
 func (a *App) previewOpenExternalLabel(ent provider.Entry) string {

@@ -99,7 +99,7 @@ func (a *App) viewNativeImagePreview(c *ui.Context, pt *PreviewTab) {
 	})
 }
 
-func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
+func (a *App) viewNativeImageInspector(c *ui.Context, dirTab *Tab, pt *PreviewTab) {
 	if pt == nil {
 		return
 	}
@@ -132,6 +132,7 @@ func (a *App) viewNativeImageInspector(c *ui.Context, pt *PreviewTab) {
 				a.markWindowInteracted()
 				pt.FABMetaInfo = false
 				pt.ShowInspector = false
+				a.syncTabAdaptivePreviewWidth(dirTab, 0)
 			}
 
 			// 2. Title & Format/Resolution Subtitle
