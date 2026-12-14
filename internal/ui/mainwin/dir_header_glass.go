@@ -216,11 +216,15 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 	}
 	p := a.palette
 	prefs := c.Preferences()
-	searchAllowed := t.CategoryID == ""
+	searchAllowed := t.supportsInlineSearch()
 	searchOpen := searchAllowed && t.SearchOpen
-	tip := a.tf("pane.find_directory_tip", a.ShortcutDisplay(shortcut.ActionFind))
+	findKey, closeKey := "pane.find_directory_tip", "pane.close_directory_search"
+	if t.recentView() {
+		findKey, closeKey = "recent.find_tip", "recent.close_search"
+	}
+	tip := a.tf(findKey, a.ShortcutDisplay(shortcut.ActionFind))
 	if searchOpen {
-		tip = a.t("pane.close_directory_search")
+		tip = a.t(closeKey)
 	}
 
 	right := ui.Row(c.Key(fmt.Sprintf("feature-right:%d", pane.ID))).
@@ -364,7 +368,7 @@ func (a *App) viewFeatureSearchCapsule(c *ui.Context, pane *DirPane, t *Tab, rig
 	el = a.styleTopbarGlassSurface(c, el, surface, topbarControlGlassMaterialFor(p, state, false), true)
 
 	iconCol := p.TextSecondary
-	if open && (focused || t.directorySearching()) {
+	if open && (focused || t.inlineSearchActive()) {
 		iconCol = p.AccentInfo
 	}
 
@@ -382,7 +386,11 @@ func (a *App) viewFeatureSearchCapsule(c *ui.Context, pane *DirPane, t *Tab, rig
 			inner.Children(func() {
 				ui.Icon(c, theme.IconSearch).Size(13, 13).Shrink(0).TextColor(iconCol)
 				a.viewDirectorySearchInput(c, t)
-				closeBtn := a.featureSearchCloseButton(c, fmt.Sprintf("feature-search-close:%d", pane.ID))
+				closeTip := a.t("pane.close_directory_search")
+				if t.recentView() {
+					closeTip = a.t("recent.close_search")
+				}
+				closeBtn := a.featureSearchCloseButton(c, fmt.Sprintf("feature-search-close:%d", pane.ID), closeTip)
 				if closeBtn.Clicked() {
 					a.focusPaneForTab(t)
 					a.closeDirectorySearch(t)
@@ -410,10 +418,9 @@ func (a *App) viewFeatureSearchCapsule(c *ui.Context, pane *DirPane, t *Tab, rig
 	}
 }
 
-func (a *App) featureSearchCloseButton(c *ui.Context, key string) ui.Element {
+func (a *App) featureSearchCloseButton(c *ui.Context, key, tip string) ui.Element {
 	p := a.palette
 	prefs := c.Preferences()
-	tip := a.t("pane.close_directory_search")
 	b := ui.Box(c.Key(key)).
 		Size(22, 22).Shrink(0).Radius(99).
 		AlignItems(ui.Center).Justify(ui.Center).

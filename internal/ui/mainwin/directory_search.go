@@ -8,6 +8,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func (t *Tab) supportsInlineSearch() bool {
+	return t != nil && (t.CategoryID == "" || t.recentView())
+}
+
+func (t *Tab) inlineSearchActive() bool {
+	return t.supportsInlineSearch() && t.SearchOpen && strings.TrimSpace(t.FilterText) != ""
+}
+
 func (t *Tab) directorySearching() bool {
 	return t.CategoryID == "" && t.SearchOpen && strings.TrimSpace(t.FilterText) != ""
 }
@@ -25,6 +33,11 @@ func (a *App) openDirectorySearch(t *Tab) {
 func (a *App) closeDirectorySearch(t *Tab) {
 	a.markWindowInteracted()
 	t.resetDirectorySearch()
+	if t.recentView() {
+		a.applyRecentFilterAndSections(t, true)
+		a.syncPreviewForTab(t)
+		return
+	}
 	a.applyFilterAndSort(t)
 	a.syncPreview()
 }
@@ -47,12 +60,12 @@ func (a *App) handleDirectoryFindShortcuts(c *ui.Context) bool {
 		a.closePreviewToolbarSearch(pt)
 		return true
 	}
-	isDirectory := t != nil && t.CategoryID == ""
-	if !isDirectory && pt == nil {
+	supportsSearch := t.supportsInlineSearch()
+	if !supportsSearch && pt == nil {
 		return false
 	}
 
-	if isDirectory && t.SearchOpen && t.searchInput.Focused(c) && c.Shortcut(0, ui.KeyEscape) {
+	if supportsSearch && t.SearchOpen && t.searchInput.Focused(c) && c.Shortcut(0, ui.KeyEscape) {
 		a.closeDirectorySearch(t)
 		return true
 	}
@@ -62,7 +75,7 @@ func (a *App) handleDirectoryFindShortcuts(c *ui.Context) bool {
 	if pt != nil && a.openFocusedPreviewFind(pt) {
 		return true
 	}
-	if isDirectory {
+	if supportsSearch {
 		a.openDirectorySearch(t)
 		return true
 	}
@@ -94,6 +107,9 @@ func (a *App) hiddenFilesTooltip(t *Tab) string {
 func (a *App) viewDirectorySearchInput(c *ui.Context, t *Tab) {
 	previous := t.FilterText
 	label := a.t("pane.find_directory")
+	if t.recentView() {
+		label = a.t("recent.find")
+	}
 	inp := a.styledTextInput(c, &t.FilterText).Placeholder(label).Label(label).FontSize(12.5).Bind(&t.searchInput)
 	if t.searchFocusReq {
 		inp.Focus(ui.FocusOptions{PreventScroll: true})
@@ -101,6 +117,11 @@ func (a *App) viewDirectorySearchInput(c *ui.Context, t *Tab) {
 	}
 	if t.FilterText != previous {
 		a.markWindowInteracted()
+		if t.recentView() {
+			a.applyRecentFilterAndSections(t, true)
+			a.syncPreviewForTab(t)
+			return
+		}
 		t.s3PageErr = ""
 		a.applyFilterAndSort(t)
 		if !t.DirLoading && (len(t.Filtered) > 0 || !t.browsingResultsPending()) {
