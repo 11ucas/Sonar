@@ -57,8 +57,6 @@ type PreviewTab struct {
 	Plan                  preview.Plan
 	EditMode              bool
 	ShowInspector         bool
-	ImageZoomWebView      bool
-	FABMetaInfo           bool
 	DirSummary            string
 	DirAccess             *dirAccessIssue
 	NativeTextBody        string
@@ -157,9 +155,6 @@ func (pt *PreviewTab) needsWebView() bool {
 		return false
 	}
 	if pt.ShowInspector {
-		return false
-	}
-	if pt.isRasterImage() && !pt.ImageZoomWebView {
 		return false
 	}
 	return pt.Plan.Kind == preview.KindWebView || pt.Plan.Kind == preview.KindCLI
@@ -512,8 +507,6 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	pt.Path = cleanPathForHost(ent.HostID, ent.Path)
 	pt.EditMode = false
 	pt.ShowInspector = false
-	pt.ImageZoomWebView = false
-	pt.FABMetaInfo = false
 	pt.DirSummary = ""
 	previousDirAccess := pt.DirAccess
 	pt.NativeTextBody = ""

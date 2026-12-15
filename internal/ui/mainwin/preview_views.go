@@ -38,18 +38,15 @@ func previewFABSurfaceFill(p theme.Palette) ui.Color {
 }
 
 // previewFABUsesNativeGlass reports whether pt's floating pill floats over
-// MyGo-painted native content (image preview or inspector) rather than a live
-// OS WebView child surface. Over native content, MyGo's GPU Liquid Glass shader
-// directly refracts and blurs the content underneath; over a WebView, the pill
-// keeps the stable translucent fill plus a specular glass rim.
+// MyGo-painted native content (the inspector or a non-WebView fallback)
+// rather than a live OS WebView child surface. Over native content, MyGo's GPU
+// Liquid Glass shader directly refracts and blurs the content underneath; over
+// a WebView, the pill keeps the stable translucent fill plus a specular glass rim.
 func (a *App) previewFABUsesNativeGlass(pt *PreviewTab) bool {
 	if pt == nil {
 		return false
 	}
-	if pt.ShowInspector || pt.FABMetaInfo {
-		return true
-	}
-	if pt.isMediaImage() && !pt.ImageZoomWebView {
+	if pt.ShowInspector {
 		return true
 	}
 	return !pt.needsWebView() || (a.win == nil && a.testPreviewWebView == nil)
@@ -514,15 +511,8 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 				a.viewICloudPlaceholderPreview(c, dirTab, pt)
 			} else if pt.Plan.Kind == preview.KindIncompatible {
 				a.viewPreviewIncompatiblePlugin(c, pt)
-			} else if pt.isRasterImage() && pt.isMediaImage() && pt.FABMetaInfo {
+			} else if pt.ShowInspector && pt.isRasterImage() {
 				a.viewNativeImageInspector(c, dirTab, pt)
-			} else if pt.isRasterImage() && pt.isMediaImage() && (!pt.ImageZoomWebView || a.win == nil) {
-				// Media images preview natively by default; the media
-				// WebView (zoom/rotate) is entered when ImageZoomWebView
-				// is flipped by the top icon group or a pinch gesture.
-				a.viewNativeImagePreview(c, pt)
-			} else if pt.isRasterImage() && (!pt.ImageZoomWebView || a.win == nil) {
-				a.viewNativeImagePreview(c, pt)
 			} else if pt.ShowInspector && !pt.Plan.Entry.IsDir {
 				a.viewNativeFileInspector(c, pt)
 			} else if pt.needsWebView() && (a.win != nil || a.testPreviewWebView != nil) {
@@ -602,21 +592,12 @@ func (a *App) previewFloatingActionsVisible(dirTab *Tab, pt *PreviewTab) bool {
 	if pt.Plan.Kind == preview.KindIncompatible {
 		return false
 	}
-	if pt.isMediaImage() {
-		// Native image preview is real content; the group floats over
-		// it. Raster images outside sonar.media keep the old behavior
-		// handled by the branches below.
-		return true
-	}
-	if pt.isRasterImage() && !pt.ImageZoomWebView {
-		return false
-	}
 	return pt.needsWebView() || pt.ShowInspector
 }
 
 func (a *App) viewPreviewFloatingActions(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
-	isPreview := !pt.ShowInspector && !pt.FABMetaInfo
-	isMetadata := pt.ShowInspector || pt.FABMetaInfo
+	isPreview := !pt.ShowInspector
+	isMetadata := pt.ShowInspector
 
 	host := ui.Box(c.Key(fmt.Sprintf("preview-fab-host:%d", pt.ID))).
 		Absolute().Left(0).Right(0).Bottom(previewFABBottom).Height(previewFABHeight).PassThrough()
@@ -637,7 +618,6 @@ func (a *App) viewPreviewFloatingActions(c *ui.Context, dirTab *Tab, pane *Previ
 				isMetaView := isMetadata
 				if pt.isArchive() || pt.isMediaImage() {
 					metaLabel = a.t("preview.fab_meta_info")
-					isMetaView = pt.ShowInspector || pt.FABMetaInfo
 				}
 				a.viewPreviewFABButton(c, dirTab, pane, pt, "metadata", metaLabel, theme.IconInfo, isMetaView)
 				a.viewPreviewFABDivider(c)
@@ -681,14 +661,6 @@ func (a *App) viewPreviewFABButton(c *ui.Context, dirTab *Tab, pane *PreviewPane
 		}
 		switch id {
 		case "preview":
-			pt.FABMetaInfo = false
-			// Media images stay on the native preview: switching back
-			// only clears the meta-info inspector. Entering the media
-			// WebView (for zoom/rotate) still happens through the top
-			// icon group dispatch, not by toggling this button.
-			if pt.isMediaImage() {
-				pt.ShowInspector = false
-			}
 			if pt.ShowInspector {
 				pt.ShowInspector = false
 			}
@@ -750,17 +722,10 @@ func (a *App) viewPreviewFABMoreButton(c *ui.Context, dirTab *Tab, pane *Preview
 	}, a.previewToolbarMenuButtonOptions())
 }
 
-// toggleFABMetaInfo switches archive/media previews between content
-// and the native meta-info inspector. Raster images keep going
-// through FABMetaInfo so the inspector surface stays native; archive
-// uses ShowInspector like the other FAB plugins.
+// toggleFABMetaInfo switches archive/media previews between WebView content
+// and the native meta-info inspector.
 func (a *App) toggleFABMetaInfo(pt *PreviewTab) {
 	if pt == nil || pt.Plan.Entry.IsDir {
-		return
-	}
-	if pt.isRasterImage() {
-		pt.FABMetaInfo = !pt.FABMetaInfo
-		pt.ShowInspector = pt.FABMetaInfo
 		return
 	}
 	pt.ShowInspector = !pt.ShowInspector
@@ -815,8 +780,7 @@ func (a *App) focusPreviewPaneForFAB(dirTab *Tab, pane *PreviewPane) {
 
 // viewPreviewImageTopControls floats four icon buttons 20px below the
 // content top, horizontally centered with 5px gaps: zoom out, zoom in,
-// rotate 90°, and view mode. The first press also switches the image
-// into its interactive media WebView; clicks then dispatch to the page.
+// rotate 90°, and view mode. Clicks dispatch directly to the media WebView.
 func (a *App) viewPreviewImageTopControls(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
 	host := ui.Box(c.Key(fmt.Sprintf("preview-fab-top-host:%d", pt.ID))).
 		Absolute().Left(0).Right(0).Top(previewFABBottom).Height(previewFABHeight).PassThrough()
@@ -860,7 +824,7 @@ func (a *App) viewPreviewTopIconButton(c *ui.Context, dirTab *Tab, pane *Preview
 	if b.Clicked() {
 		a.markWindowInteracted()
 		a.focusPreviewPaneForFAB(dirTab, pane)
-		a.dispatchPreviewImageTopAction(pt, id, map[string]any{"type": "click"})
+		a.dispatchPreviewToolbarAction(pt, id, map[string]any{"type": "click"})
 	}
 }
 
@@ -890,34 +854,17 @@ func (a *App) viewPreviewTopViewButton(c *ui.Context, dirTab *Tab, pane *Preview
 		m.MaxWidth(300)
 		if m.Item(a.t("preview.fab_fit_view")).Chosen() {
 			a.focusPreviewPaneForFAB(dirTab, pane)
-			a.dispatchPreviewImageTopAction(pt, "fit", map[string]any{"type": "menu", "option": "fit"})
+			a.dispatchPreviewToolbarAction(pt, "fit", map[string]any{"type": "menu", "option": "fit"})
 		}
 		if m.Item(a.t("preview.fab_actual_size")).Chosen() {
 			a.focusPreviewPaneForFAB(dirTab, pane)
-			a.dispatchPreviewImageTopAction(pt, "fit", map[string]any{"type": "menu", "option": "actual-size"})
+			a.dispatchPreviewToolbarAction(pt, "fit", map[string]any{"type": "menu", "option": "actual-size"})
 		}
 		if m.Item(a.t("preview.fab_rotate")).Chosen() {
 			a.focusPreviewPaneForFAB(dirTab, pane)
-			a.dispatchPreviewImageTopAction(pt, "rotate", map[string]any{"type": "click"})
+			a.dispatchPreviewToolbarAction(pt, "rotate", map[string]any{"type": "click"})
 		}
 	}, a.previewToolbarMenuButtonOptions())
-}
-
-// dispatchPreviewImageTopAction enters the media image WebView if it
-// is not showing yet, then forwards the toolbar action to the page.
-// Headless frames have no window, so ensureTabWebView is a no-op and
-// the native preview stays in place.
-func (a *App) dispatchPreviewImageTopAction(pt *PreviewTab, id string, event map[string]any) {
-	if pt == nil {
-		return
-	}
-	if pt.isMediaImage() && !pt.ImageZoomWebView {
-		pt.ImageZoomWebView = true
-		pt.ShowInspector = false
-		pt.FABMetaInfo = false
-		a.ensureTabWebView(pt)
-	}
-	a.dispatchPreviewToolbarAction(pt, id, event)
 }
 
 func (a *App) viewPreviewIncompatiblePlugin(c *ui.Context, pt *PreviewTab) {

@@ -8,6 +8,7 @@ import (
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
@@ -153,7 +154,11 @@ func TestPreviewFABUsesNativeGlassLogic(t *testing.T) {
 		},
 	}
 	if !app.previewFABUsesNativeGlass(imgTab) {
-		t.Fatal("native media image preview should use real refracting glass FAB")
+		t.Fatal("headless media image preview without live WebView should use real refracting glass FAB")
+	}
+	app.testPreviewWebView = &mygo.WebView{}
+	if app.previewFABUsesNativeGlass(imgTab) {
+		t.Fatal("live WebView media image preview should use translucent WebView FAB surface")
 	}
 	inspectorTab := &PreviewTab{
 		ShowInspector: true,
