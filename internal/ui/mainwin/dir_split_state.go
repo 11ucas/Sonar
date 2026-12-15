@@ -1189,6 +1189,19 @@ func (a *App) handleDropFolderToSplitPane(payload DragPayload, dstPaneID uint64,
 	a.splitDirWithEntryAtZone(dstPaneID, ent, zone)
 }
 
+func (a *App) openFolderPayloadAsTabInPane(payload DragPayload, dstPaneID uint64) {
+	if !payload.IsDir || len(payload.Paths) != 1 {
+		return
+	}
+	ent := provider.Entry{
+		HostID: payload.HostID,
+		Path:   payload.Paths[0],
+		Name:   basePathForHost(payload.HostID, payload.Paths[0]),
+		IsDir:  true,
+	}
+	a.openEntryInNewTabInPane(dstPaneID, ent)
+}
+
 func (a *App) insertDirSplitNode(node *DirSplitNode, targetPaneID uint64, newPane *DirPane, axis SplitAxis, insertBefore bool) *DirSplitNode {
 	if node == nil {
 		return nil

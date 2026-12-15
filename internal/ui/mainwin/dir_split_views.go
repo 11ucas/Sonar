@@ -186,11 +186,17 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 		if _, over := ui.DragOver[SidebarDragPayload](topBar); over {
 			topBar.Background(p.AccentInfoBg)
 		}
+		if filePayload, over := ui.DragOver[DragPayload](topBar); over && filePayload.IsDir && len(filePayload.Paths) == 1 {
+			topBar.Background(p.AccentInfoBg)
+		}
 		if payload, ok := ui.Drop[DirTabDragPayload](topBar); ok && payload.PaneID != pane.ID {
 			a.moveDirTabToPane(payload.PaneID, payload.TabID, pane.ID, -1)
 		}
 		if payload, ok := ui.Drop[SidebarDragPayload](topBar); ok {
 			a.handleDropSidebarToPane(payload, pane.ID, DropZoneCenter)
+		}
+		if filePayload, ok := ui.Drop[DragPayload](topBar); ok && filePayload.IsDir && len(filePayload.Paths) == 1 {
+			a.openFolderPayloadAsTabInPane(filePayload, pane.ID)
 		}
 
 		topBar.Children(func() {
@@ -439,6 +445,9 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 				TrackScroll(&pane.tabScroll).Scrollbars(false).
 				AlignItems(ui.Center).Gap(dirPaneFeatureGap)
 
+			if filePayload, over := ui.DragOver[DragPayload](scrollEl); over && filePayload.IsDir && len(filePayload.Paths) == 1 {
+				scrollEl.Background(p.AccentInfoBg).Radius(8)
+			}
 			if dropTab, ok := ui.Drop[DirTabDragPayload](scrollEl); ok && dropTab.PaneID != pane.ID {
 				srcPaneID, tabID, dstPaneID := dropTab.PaneID, dropTab.TabID, pane.ID
 				pendingTabOp = func() {
@@ -449,6 +458,12 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 				payload, dstPaneID := dropSide, pane.ID
 				pendingTabOp = func() {
 					a.handleDropSidebarToPane(payload, dstPaneID, DropZoneCenter)
+				}
+			}
+			if filePayload, ok := ui.Drop[DragPayload](scrollEl); ok && filePayload.IsDir && len(filePayload.Paths) == 1 {
+				payload, dstPaneID := filePayload, pane.ID
+				pendingTabOp = func() {
+					a.openFolderPayloadAsTabInPane(payload, dstPaneID)
 				}
 			}
 

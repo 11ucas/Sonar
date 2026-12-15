@@ -341,3 +341,41 @@ func TestTopTabDragReorderWithSlotClaimAnimation(t *testing.T) {
 		t.Fatalf("expected tabA to settle from near left-drop release position, got %+v", st)
 	}
 }
+
+func TestDropFolderOntoTopTabBarOpensNewTab(t *testing.T) {
+	app, dirA, _, _ := newDirSplitTestApp(t, i18n.LangEN)
+	app.setSidebarOpen(false)
+	app.setPreviewOpen(false)
+
+	tt := ui.NewTester(app.View, 1100, 700)
+	tt.Frame()
+	tt.Frame()
+
+	pane := app.activeDirPane()
+	if len(pane.Tabs) != 1 {
+		t.Fatalf("expected 1 initial tab, got %d", len(pane.Tabs))
+	}
+
+	folderRect, ok := tt.Find("nested_dir")
+	if !ok {
+		t.Fatal("could not locate folder nested_dir in file list")
+	}
+	fx, fy := folderRect.X+folderRect.W/2, folderRect.Y+folderRect.H/2
+	// Drop onto the empty topBar area to the right of the tabs.
+	dropX, dropY := float32(700), float32(22)
+
+	tt.Press(fx, fy)
+	tt.Move(fx+20, fy)
+	tt.Move(dropX, dropY)
+	tt.Frame()
+	tt.Release(dropX, dropY)
+	tt.Frame()
+
+	wantDir := filepath.Join(dirA, "nested_dir")
+	if len(pane.Tabs) != 2 {
+		t.Fatalf("expected 2 tabs after dropping folder onto top tab bar, got %d", len(pane.Tabs))
+	}
+	if pane.activeTab().Dir != wantDir {
+		t.Fatalf("expected new active tab dir %q, got %q", wantDir, pane.activeTab().Dir)
+	}
+}
