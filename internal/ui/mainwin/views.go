@@ -41,12 +41,12 @@ func (a *App) viewSidebar(c *ui.Context) {
 		})
 
 		// Pinned Device Selector positioned cleanly below the window chrome bar
-		ui.Box(c).FillWidth().Padding(4, 10, 6, 10).Children(func() {
+		ui.Box(c).FillWidth().Padding(2, 8, 6, 8).Children(func() {
 			a.viewDeviceSelector(c)
 		})
 
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(2, 8, 16, 8).Gap(2).Children(func() {
+			ui.Column(c).FillWidth().Padding(0, 8, 16, 8).Gap(2).Children(func() {
 				// FAVORITES (also drag-and-drop move/transfer targets; drop local folders onto header to pin!)
 				favHeader := a.sidebarSectionLabel(c.Key("sidebar:fav-header"), a.t("sidebar.favorites"))
 				isLocalHost := t.HostID == provider.LocalHostID

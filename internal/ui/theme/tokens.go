@@ -50,7 +50,7 @@ var Dark = Palette{
 	Dark:          true,
 	CanvasHex:     "#0D0E10",
 	BgCanvas:      ui.Hex("#0D0E10"),
-	BgSidebar:     ui.Hex("#141517"),
+	BgSidebar:     ui.Hex("#121315"),
 	BgElevated:    ui.Hex("#1A1B1E"),
 	BgHover:       ui.Hex("#1F2125"),
 	BgActive:      ui.Hex("#26282D"),

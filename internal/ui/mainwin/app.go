@@ -3816,9 +3816,10 @@ func (a *App) View(c *ui.Context) {
 				open:      a.showSidebar,
 				size:      &a.sidebarWidth,
 				overshoot: &a.sidebarDragOvershoot,
-				sideMin:   180,
-				sideMax:   320,
-				resetSize: 224,
+				sideMin:       180,
+				sideMax:       320,
+				resetSize:     224,
+				subtleDivider: true,
 				onProgress: func(progress, span float32) {
 					a.sidebarOpenProgress = progress
 					a.sidebarRenderedSpan = span

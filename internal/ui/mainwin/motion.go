@@ -319,6 +319,7 @@ type collapsibleSplitConfig struct {
 	mainMin        float32
 	resetSize      float32
 	hideDivider    bool
+	subtleDivider  bool
 	handleTopInset float32
 	syncAdaptive   func(total float32, settledOpen bool) bool
 	onWidthSettled func()
@@ -461,6 +462,9 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 						return
 					}
 					col := p.BorderDefault
+					if cfg.subtleDivider {
+						col = p.BorderSubtle
+					}
 					if dividerActive {
 						col = p.BorderStrong
 					}
