@@ -121,10 +121,11 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 				a.ensureTabPreviewTree(t)
 				sideMin, mainMin := previewSplitBoundsForLeafCount(leafCount)
 				a.viewCollapsibleSplit(c, collapsibleSplitConfig{
-					key:         fmt.Sprintf("split:preview:%d", pane.ID),
-					open:        t.ShowPreview,
-					splitSecond: true,
-					size:        &t.PreviewWidth,
+					key:                  fmt.Sprintf("split:preview:%d", pane.ID),
+					open:                 t.ShowPreview,
+					splitSecond:          true,
+					freezeMainDuringAnim: true,
+					size:                 &t.PreviewWidth,
 					overshoot:   &t.previewDragOvershoot,
 					sideMin:     sideMin,
 					mainMin:     mainMin,
