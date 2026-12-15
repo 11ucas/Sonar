@@ -96,7 +96,7 @@ func TestHasVisiblePreviewWebViewDetection(t *testing.T) {
 		t.Fatal("expected hasVisiblePreviewWebView() == false when preview is hidden")
 	}
 
-	// Raster image uses native preview unless zoomed into WebView.
+	// Image preview uses live WebView directly; toggling ShowInspector hides it.
 	imgPath := filepath.Join(tmp, "photo.png")
 	_ = os.WriteFile(imgPath, []byte("not-a-real-png"), 0o644)
 	tab.ShowPreview = true
@@ -109,8 +109,12 @@ func TestHasVisiblePreviewWebViewDetection(t *testing.T) {
 	if pt == nil || pt.Plan.Kind != preview.KindWebView {
 		t.Fatalf("expected image preview tab, got %+v", pt)
 	}
+	if !app.hasVisiblePreviewWebView() {
+		t.Fatal("expected image preview to use WebView directly")
+	}
+	pt.ShowInspector = true
 	if app.hasVisiblePreviewWebView() {
-		t.Fatal("expected raster image preview to stay native until zoomed")
+		t.Fatal("expected hasVisiblePreviewWebView() == false when image Inspector is active")
 	}
 }
 

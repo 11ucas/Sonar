@@ -96,7 +96,7 @@ func (a *App) previewTabWidthTier(dirTab *Tab, pt *PreviewTab) PreviewWidthTier 
 	if pt.Plan.Entry.IsDir {
 		return PreviewTierNarrow
 	}
-	if pt.ShowInspector || pt.FABMetaInfo {
+	if pt.ShowInspector {
 		return PreviewTierNarrow
 	}
 	if pt.NativeTextBody != "" || pt.Plan.Kind == preview.KindCLI {
@@ -111,9 +111,6 @@ func (a *App) previewTabWidthTier(dirTab *Tab, pt *PreviewTab) PreviewWidthTier 
 		default:
 			return PreviewTierStandard
 		}
-	}
-	if pt.isRasterImage() {
-		return PreviewTierStandard
 	}
 	return PreviewTierNarrow
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -585,8 +586,8 @@ func TestPreviewMediaImageFloatingActions(t *testing.T) {
 	}
 	tt := ui.NewTester(app.View, 1320, 820)
 	tt.Frame()
-	if pt.ImageZoomWebView {
-		t.Fatal("media image must start on the native preview, not the WebView")
+	if !pt.needsWebView() {
+		t.Fatal("media image must start directly on the WebView")
 	}
 	if _, ok := tt.Find(app.t("preview.fab_zoom_out")); !ok {
 		t.Fatal("expected Zoom out button in the top group")
@@ -629,8 +630,11 @@ func TestPreviewMediaImageFloatingActions(t *testing.T) {
 		t.Fatalf("open meta info: %v", err)
 	}
 	tt.Frame()
-	if !pt.FABMetaInfo {
-		t.Fatal("expected Meta info to enable FABMetaInfo")
+	if !pt.ShowInspector {
+		t.Fatal("expected Meta info to enable ShowInspector")
+	}
+	if pt.needsWebView() {
+		t.Fatal("expected ShowInspector=true to disable WebView")
 	}
 	if _, ok := tt.Find(app.t("inspector.general")); !ok {
 		t.Fatal("expected inspector content after switching to Meta info")
@@ -642,11 +646,11 @@ func TestPreviewMediaImageFloatingActions(t *testing.T) {
 		t.Fatalf("switch back to preview: %v", err)
 	}
 	tt.Frame()
-	if pt.FABMetaInfo {
-		t.Fatal("expected Preview to clear FABMetaInfo")
+	if pt.ShowInspector {
+		t.Fatal("expected Preview to clear ShowInspector")
 	}
-	if pt.ImageZoomWebView {
-		t.Fatal("switching back to Preview must stay on the native preview")
+	if !pt.needsWebView() {
+		t.Fatal("switching back to Preview must restore WebView")
 	}
 	if got := previewFABSurfaceFill(app.palette); got.R != 36 || got.G != 38 || got.B != 43 {
 		t.Fatalf("dark floating pill fill = %+v, want fixed RGBA(36,38,43)", got)
@@ -671,23 +675,18 @@ func TestPreviewMediaImageFloatingActions(t *testing.T) {
 	}
 	tt.CloseMenu()
 
-	// Clicking top zoom-in switches the image into interactive zoom mode.
+	// Clicking top zoom-in works directly over the live WebView without mode switching.
+	app.testPreviewWebView = &mygo.WebView{}
+	tt.Frame()
+	if !app.hasVisiblePreviewWebView() {
+		t.Fatal("expected image preview to mount live WebView")
+	}
 	if err := tt.Click(app.t("preview.fab_zoom_in")); err != nil {
 		t.Fatalf("click zoom in: %v", err)
 	}
 	tt.Frame()
-	if !pt.ImageZoomWebView {
-		t.Fatal("expected clicking zoom in to enable ImageZoomWebView")
-	}
-	if !pt.needsWebView() {
-		t.Fatal("expected ImageZoomWebView=true to require WebView")
-	}
-
-	// Pinch gesture on native image preview also enters interactive zoom mode.
-	pt.ImageZoomWebView = false
-	app.dispatchPreviewImageTopAction(pt, "zoom-pinch", map[string]any{"type": "pinch", "scale": float32(1.25)})
-	if !pt.ImageZoomWebView {
-		t.Fatal("expected pinch action to enable ImageZoomWebView")
+	if !pt.needsWebView() || !app.hasVisiblePreviewWebView() {
+		t.Fatal("expected image preview to remain on live WebView")
 	}
 }
 

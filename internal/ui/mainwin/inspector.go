@@ -2,7 +2,6 @@ package mainwin
 
 import (
 	"fmt"
-	"math"
 	"os"
 	"strings"
 
@@ -54,55 +53,6 @@ func (a *App) toggleTabPermissionBit(pt *PreviewTab, bit os.FileMode) {
 	a.statusNote = a.tf("note.perms_updated", uint32(newMode))
 }
 
-// viewNativeImagePreview renders the raster image full-area in preview
-// mode (sonar.media). The floating bottom group and top icon group are
-// painted by the host over this content.
-func (a *App) viewNativeImagePreview(c *ui.Context, pt *PreviewTab) {
-	if pt == nil {
-		return
-	}
-	ent := pt.Plan.Entry
-	syncLoad := a.win == nil
-	var asset *ImageAsset
-	if ent.HostID == provider.LocalHostID && IsRasterImageExt(ent.Ext) {
-		asset = a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 4096, syncLoad)
-	}
-	topPad := float32(16)
-	if pt.isMediaImage() {
-		topPad = 82
-	}
-	box := ui.Box(c).Fill().Padding(topPad, 18, previewFABBottomClearance, 18).AlignItems(ui.Center).Justify(ui.Center).Clip()
-	if pt.isMediaImage() {
-		box.HandleInput(func(ev ui.InputEvent) bool {
-			var scale float32
-			switch ev.Kind {
-			case ui.InputZoom:
-				if ev.Scale <= 0 || ev.Scale == 1 {
-					return false
-				}
-				scale = ev.Scale
-			case ui.InputScroll:
-				if ev.Mods&ui.Ctrl == 0 || ev.DY == 0 {
-					return false
-				}
-				scale = float32(math.Exp(float64(-ev.DY) * 0.01))
-			default:
-				return false
-			}
-			a.markWindowInteracted()
-			a.dispatchPreviewImageTopAction(pt, "zoom-pinch", map[string]any{"type": "pinch", "scale": scale})
-			return true
-		})
-	}
-	box.Children(func() {
-		if asset != nil && asset.Bitmap != nil {
-			ui.Image(c, asset.Bitmap).Fill().Fit(ui.Contain).Radius(9).Transition(contentRevealTransition)
-		} else {
-			a.viewPreviewImageHeroSkeleton(c)
-		}
-	})
-}
-
 func (a *App) viewNativeImageInspector(c *ui.Context, dirTab *Tab, pt *PreviewTab) {
 	if pt == nil {
 		return
@@ -123,7 +73,7 @@ func (a *App) viewNativeImageInspector(c *ui.Context, dirTab *Tab, pt *PreviewTa
 				AlignItems(ui.Center).Justify(ui.Center).Clip()
 			if a.win != nil {
 				hero.Cursor(ui.CursorPointer)
-				a.glassTooltip(c, hero, a.t("inspector.zoom_tip"))
+				a.glassTooltip(c, hero, a.t("preview.tab_preview"))
 			}
 			hero.Children(func() {
 				if asset != nil && asset.Bitmap != nil {
@@ -134,8 +84,10 @@ func (a *App) viewNativeImageInspector(c *ui.Context, dirTab *Tab, pt *PreviewTa
 			})
 			if hero.Clicked() && a.win != nil {
 				a.markWindowInteracted()
-				pt.FABMetaInfo = false
 				pt.ShowInspector = false
+				if pt.needsWebView() {
+					a.ensureTabWebView(pt)
+				}
 				a.syncTabAdaptivePreviewWidth(dirTab, 0)
 			}
 
