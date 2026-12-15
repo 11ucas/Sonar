@@ -2,7 +2,6 @@ package mainwin
 
 import (
 	"context"
-	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -474,15 +473,7 @@ func (a *App) payloadLocalDirs(payload DragPayload) []string {
 
 const (
 	defaultFavRowStep = float32(32) // 30px sidebarRow height + 2px Column gap
-	favSpringStiff    = 420.0
-	favSpringDamp     = 34.0
 )
-
-type favoriteSlotAnim struct {
-	pos    float32
-	vel    float32
-	target float32
-}
 
 type favoriteDragState struct {
 	active            bool
@@ -492,7 +483,7 @@ type favoriteDragState struct {
 	step              float32
 	skipDraggablePath string
 	dragOffsets       map[string]*ui.Point
-	anim              map[string]*favoriteSlotAnim
+	anim              map[string]*slotSpringAnim
 	lastTick          time.Time
 }
 
@@ -516,36 +507,7 @@ func (s *favoriteDragState) rowOffset(path string) *ui.Point {
 }
 
 func (s *favoriteDragState) beginFrame(c *ui.Context, favorites []favoriteItem) {
-	now := c.Now()
-	if !s.lastTick.IsZero() && now.After(s.lastTick) && len(s.anim) > 0 {
-		elapsed := now.Sub(s.lastTick)
-		if elapsed > 2*time.Second {
-			elapsed = 2 * time.Second
-		}
-		const maxStep = 8 * time.Millisecond
-		for elapsed > 0 {
-			dt := elapsed
-			if dt > maxStep {
-				dt = maxStep
-			}
-			elapsed -= dt
-			dtSec := dt.Seconds()
-			for _, st := range s.anim {
-				if st.pos == st.target && st.vel == 0 {
-					continue
-				}
-				disp := float64(st.target - st.pos)
-				acc := favSpringStiff*disp - favSpringDamp*float64(st.vel)
-				st.vel += float32(acc * dtSec)
-				st.pos += st.vel * float32(dtSec)
-				if math.Abs(float64(st.target-st.pos)) < 0.25 && math.Abs(float64(st.vel)) < 1.0 {
-					st.pos = st.target
-					st.vel = 0
-				}
-			}
-		}
-	}
-	s.lastTick = now
+	advanceSlotSprings(s.anim, &s.lastTick, c.Now())
 
 	if s.active {
 		found := false
@@ -580,27 +542,12 @@ func (s *favoriteDragState) siblingTargetShift(idx int) float32 {
 }
 
 func (s *favoriteDragState) stepSlotAnim(c *ui.Context, path string, target float32) float32 {
-	if s.anim == nil {
-		s.anim = make(map[string]*favoriteSlotAnim)
-	}
-	st := s.anim[path]
-	if st == nil {
-		st = &favoriteSlotAnim{pos: 0, target: target}
-		s.anim[path] = st
-	}
-	st.target = target
-	if math.Abs(float64(st.target-st.pos)) > 0.25 || math.Abs(float64(st.vel)) > 1.0 {
-		c.AnimationFrame()
-	} else {
-		st.pos = st.target
-		st.vel = 0
-	}
-	return st.pos
+	return stepSlotSpring(c, &s.anim, path, target)
 }
 
 func (s *favoriteDragState) seedReorderTransition(oldOrder, newOrder []favoriteItem, draggedPath string, draggedVisualY, step float32) {
 	if s.anim == nil {
-		s.anim = make(map[string]*favoriteSlotAnim)
+		s.anim = make(map[string]*slotSpringAnim)
 	}
 	if step <= 0 {
 		step = defaultFavRowStep
@@ -626,7 +573,7 @@ func (s *favoriteDragState) seedReorderTransition(oldOrder, newOrder []favoriteI
 		}
 		st := s.anim[fav.Path]
 		if st == nil {
-			st = &favoriteSlotAnim{}
+			st = &slotSpringAnim{}
 			s.anim[fav.Path] = st
 		}
 		st.pos = initY

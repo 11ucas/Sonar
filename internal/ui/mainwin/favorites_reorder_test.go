@@ -9,6 +9,7 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/i18n"
+	"github.com/11ucas/sonar/internal/provider"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -216,4 +217,82 @@ func TestFavoriteMoveToIndexAndMenuSwap(t *testing.T) {
 		t.Fatal("expected moveFavorite(dirD, -1) to succeed")
 	}
 	assertFavoritePaths(t, app.favorites, dirB, dirD, dirC, dirA)
+}
+
+func TestTopTabDragReorderWithSlotClaimAnimation(t *testing.T) {
+	app, dirA, dirB, dirC := newDirSplitTestApp(t, i18n.LangEN)
+	app.setSidebarOpen(false)
+	app.setPreviewOpen(false)
+	pane := app.activeDirPane()
+	app.openInNewTab(provider.Entry{HostID: provider.LocalHostID, Path: dirB, Name: filepath.Base(dirB), IsDir: true})
+	app.openInNewTab(provider.Entry{HostID: provider.LocalHostID, Path: dirC, Name: filepath.Base(dirC), IsDir: true})
+	app.switchDirTab(pane.ID, 0)
+
+	tt := ui.NewTester(app.View, 1100, 700)
+	tt.Frame()
+	tt.Frame()
+
+	if len(pane.Tabs) != 3 {
+		t.Fatalf("expected 3 tabs, got %d", len(pane.Tabs))
+	}
+	tabA, tabB, tabC := pane.Tabs[0], pane.Tabs[1], pane.Tabs[2]
+
+	rA, okA := tt.Find("alpha")
+	rB, okB := tt.Find("beta")
+	rC, okC := tt.Find("gamma")
+	if !okA || !okB || !okC || !(rA.X < rB.X && rB.X < rC.X) {
+		t.Fatalf("could not locate tab labels in order: A=%v(%v) B=%v(%v) C=%v(%v)", okA, rA.X, okB, rB.X, okC, rC.X)
+	}
+
+	// Drag tabA (idx 0) right past tabC (idx 2).
+	startX := rA.X + rA.W/2
+	startY := rA.Y + rA.H/2
+	endX := rC.X + rC.W*0.75
+
+	tt.Press(startX, startY)
+	tt.Move(startX+10, startY)
+	tt.Move(endX, startY)
+	tt.Frame()
+
+	if !pane.tabDrag.active || pane.tabDrag.tabID != tabA.ID {
+		t.Fatalf("expected active tabDrag for tabA (%d), got active=%v id=%d", tabA.ID, pane.tabDrag.active, pane.tabDrag.tabID)
+	}
+	if pane.tabDrag.targetIdx != 2 {
+		t.Fatalf("expected tabDrag targetIdx=2, got %d", pane.tabDrag.targetIdx)
+	}
+	if !tt.FramePending() {
+		t.Fatal("expected sibling tab slot-claiming animation frames to be pending during drag")
+	}
+
+	// Advance time so beta and gamma finish sliding left to claim the vacated space.
+	tt.Advance(450 * time.Millisecond)
+	tt.Frame()
+
+	if shB := pane.tabDrag.anim[tabB.ID]; shB == nil || shB.pos >= -10 {
+		t.Fatalf("expected tabB to shift left, got %+v", shB)
+	}
+	if shC := pane.tabDrag.anim[tabC.ID]; shC == nil || shC.pos >= -10 {
+		t.Fatalf("expected tabC to shift left, got %+v", shC)
+	}
+
+	// Release -> commits [tabB, tabC, tabA] and settles smoothly.
+	tt.Release(endX, startY)
+	tt.Frame()
+
+	if pane.Tabs[0].ID != tabB.ID || pane.Tabs[1].ID != tabC.ID || pane.Tabs[2].ID != tabA.ID {
+		t.Fatalf("unexpected tab order after drop: [%d, %d, %d]", pane.Tabs[0].ID, pane.Tabs[1].ID, pane.Tabs[2].ID)
+	}
+	if dirA == "" {
+		t.Fatal("unreachable")
+	}
+
+	tt.Advance(650 * time.Millisecond)
+	tt.Frame()
+	tt.Frame()
+	if st := pane.tabDrag.anim[tabA.ID]; st != nil && (st.pos != 0 || st.vel != 0) {
+		t.Fatalf("expected tabA settle spring to reach 0, got %+v", st)
+	}
+	if tt.FramePending() {
+		t.Fatal("expected top tab post-drop settle animation to complete within 650ms")
+	}
 }

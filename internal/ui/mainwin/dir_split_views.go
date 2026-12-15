@@ -439,7 +439,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 				TrackScroll(&pane.tabScroll).Scrollbars(false).
 				AlignItems(ui.Center).Gap(dirPaneFeatureGap)
 
-			if dropTab, ok := ui.Drop[DirTabDragPayload](scrollEl); ok {
+			if dropTab, ok := ui.Drop[DirTabDragPayload](scrollEl); ok && dropTab.PaneID != pane.ID {
 				srcPaneID, tabID, dstPaneID := dropTab.PaneID, dropTab.TabID, pane.ID
 				pendingTabOp = func() {
 					a.moveDirTabToPane(srcPaneID, tabID, dstPaneID, -1)
@@ -480,7 +480,18 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 			}
 
 			scrollEl.Children(func() {
-			for i, tab := range pane.Tabs {
+				canReorderTabs := !scrollLocked && len(pane.Tabs) > 1 && hiddenTabID == 0
+				if canReorderTabs {
+					pane.tabDrag.beginFrame(c, pane.Tabs)
+				}
+				var (
+					releasedTabID      uint64
+					releasedTabVisualX float32
+					skipTabIDThisFrame = pane.tabDrag.skipDraggableTabID
+				)
+				pane.tabDrag.skipDraggableTabID = 0
+
+				for i, tab := range pane.Tabs {
 				idx := i
 				curTabItem := tab
 				active := idx == pane.ActiveIdx
@@ -496,6 +507,70 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 				} else if !hideBaseRoles {
 					el.Role(ui.RoleGroup).Label(a.tabDisplayTitle(curTabItem))
 					a.glassTooltip(c, el, a.dirTabTooltip(curTabItem))
+				}
+
+				if canReorderTabs {
+					lb := el.LayoutBounds()
+					pane.tabDrag.recordLayout(curTabItem.ID, lb)
+					if skipTabIDThisFrame != curTabItem.ID {
+						minX := -float32(idx) * dirTabMaxWidth
+						maxX := float32(len(pane.Tabs)-1-idx) * dirTabMaxWidth
+						if lb.W > 0 {
+							if firstR := pane.tabDrag.layoutRects[pane.Tabs[0].ID]; firstR.W > 0 {
+								minX = firstR.X - lb.X
+							}
+							if lastR := pane.tabDrag.layoutRects[pane.Tabs[len(pane.Tabs)-1].ID]; lastR.W > 0 {
+								maxX = (lastR.X + lastR.W) - (lb.X + lb.W)
+							}
+						}
+						if maxX < minX {
+							maxX = minX
+						}
+						bounds := ui.Rect{X: minX, W: maxX - minX}
+						el.Draggable(pane.tabDrag.tabOffset(curTabItem.ID), ui.DraggableOptions{
+							Axis:      ui.Horizontal,
+							Bounds:    &bounds,
+							Animation: favDragSettleAnim,
+						})
+					}
+					if el.Dragging() {
+						_, py, _ := el.PointerPosition()
+						inTabBarY := lb.H <= 0 || (py >= -24 && py <= lb.H+24)
+						pxScroll, _, _ := scrollEl.PointerPosition()
+						sb := scrollEl.Bounds()
+						inTabBarX := sb.W <= 0 || (pxScroll >= -24 && pxScroll <= sb.W+24)
+						if inTabBarY && inTabBarX {
+							pane.tabDrag.active = true
+							pane.tabDrag.tabID = curTabItem.ID
+							pane.tabDrag.startIdx = idx
+							if lb.W > 0 {
+								pane.tabDrag.draggedWidth = lb.W
+							}
+							draggedX := el.DragOffset().X
+							pane.tabDrag.targetIdx = pane.tabDrag.targetIndexForDrag(pane.Tabs, idx, draggedX)
+							liftScale := el.AnimateTo("tab-drag-scale", 1.02, favDragLiftAnim)
+							el.ZIndex(10).
+								Scale(liftScale, liftScale).
+								Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.22)).
+								Cursor(ui.CursorGrabbing)
+						} else {
+							el.AnimateTo("tab-drag-scale", 1.0, favDragLiftAnim)
+							if pane.tabDrag.active && pane.tabDrag.tabID == curTabItem.ID {
+								pane.tabDrag.targetIdx = idx
+							}
+						}
+					} else {
+						el.AnimateTo("tab-drag-scale", 1.0, favDragLiftAnim)
+						if pane.tabDrag.active && pane.tabDrag.tabID == curTabItem.ID {
+							releasedTabID = curTabItem.ID
+							releasedTabVisualX = el.DragOffset().X
+						} else {
+							targetShift := pane.tabDrag.siblingTargetShift(idx, dirPaneFeatureGap)
+							if shiftX := pane.tabDrag.stepSlotAnim(c, curTabItem.ID, targetShift); shiftX != 0 {
+								el.Translate(shiftX, 0)
+							}
+						}
+					}
 				}
 
 				if !scrollLocked && pane.scrollReqTabID == curTabItem.ID {
@@ -521,9 +596,9 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 				}
 				fg := el.AnimateColor("tab-fg", targetFg, hoverColorAnim)
 
-				// Same-bar reorder & cross-pane tab drop on pill
+				// Cross-pane tab drop on pill (same-pane reorder uses live slot-claiming animation above)
 				insertSide := 0
-				if dragTab, over := ui.DragOver[DirTabDragPayload](el); over && !(dragTab.PaneID == pane.ID && dragTab.TabID == curTabItem.ID) {
+				if dragTab, over := ui.DragOver[DirTabDragPayload](el); over && dragTab.PaneID != pane.ID {
 					px, _, ptrOver := el.PointerPosition()
 					b := el.Bounds()
 					if ptrOver && b.W > 0 && px >= b.W/2 {
@@ -543,7 +618,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 					}
 					pt.Fill(ui.Rect{X: x, Y: r.Y + 4, W: 2, H: r.H - 8}, p.AccentInfo, 1)
 				})
-				if dropTab, ok := ui.Drop[DirTabDragPayload](el); ok {
+				if dropTab, ok := ui.Drop[DirTabDragPayload](el); ok && dropTab.PaneID != pane.ID {
 					px, _, ptrOver := el.PointerPosition()
 					b := el.Bounds()
 					insertIdx := idx
@@ -642,6 +717,28 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 						}
 					}
 				}
+				}
+				if canReorderTabs && releasedTabID != 0 {
+					targetIdx := pane.tabDrag.targetIdx
+					startIdx := pane.tabDrag.startIdx
+					pane.tabDrag.active = false
+					pane.tabDrag.tabID = 0
+					*pane.tabDrag.tabOffset(releasedTabID) = ui.Point{}
+					if targetIdx != startIdx {
+						insertIdx := targetIdx
+						if targetIdx > startIdx {
+							insertIdx = targetIdx + 1
+						}
+						oldTabs := append([]*Tab(nil), pane.Tabs...)
+						paneID, tabID := pane.ID, releasedTabID
+						pendingTabOp = func() {
+							a.reorderDirTab(paneID, startIdx, insertIdx)
+							a.setActiveDirPane(paneID)
+							pane.tabDrag.seedReorderTransition(oldTabs, pane.Tabs, tabID, releasedTabVisualX, dirPaneFeatureGap)
+							pane.tabDrag.skipDraggableTabID = tabID
+							c.AnimationFrame()
+						}
+					}
 				}
 			})
 

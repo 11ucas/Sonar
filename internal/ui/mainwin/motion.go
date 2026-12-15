@@ -1,6 +1,7 @@
 package mainwin
 
 import (
+	"math"
 	"time"
 
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -164,6 +165,68 @@ var (
 		},
 	}
 )
+
+const (
+	reorderSpringStiff = 420.0
+	reorderSpringDamp  = 34.0
+)
+
+type slotSpringAnim struct {
+	pos    float32
+	vel    float32
+	target float32
+}
+
+func advanceSlotSprings[K comparable](slots map[K]*slotSpringAnim, lastTick *time.Time, now time.Time) {
+	if !lastTick.IsZero() && now.After(*lastTick) && len(slots) > 0 {
+		elapsed := now.Sub(*lastTick)
+		if elapsed > 2*time.Second {
+			elapsed = 2 * time.Second
+		}
+		const maxStep = 8 * time.Millisecond
+		for elapsed > 0 {
+			dt := elapsed
+			if dt > maxStep {
+				dt = maxStep
+			}
+			elapsed -= dt
+			dtSec := dt.Seconds()
+			for _, st := range slots {
+				if st.pos == st.target && st.vel == 0 {
+					continue
+				}
+				disp := float64(st.target - st.pos)
+				acc := reorderSpringStiff*disp - reorderSpringDamp*float64(st.vel)
+				st.vel += float32(acc * dtSec)
+				st.pos += st.vel * float32(dtSec)
+				if math.Abs(float64(st.target-st.pos)) < 0.25 && math.Abs(float64(st.vel)) < 1.0 {
+					st.pos = st.target
+					st.vel = 0
+				}
+			}
+		}
+	}
+	*lastTick = now
+}
+
+func stepSlotSpring[K comparable](c *ui.Context, slots *map[K]*slotSpringAnim, key K, target float32) float32 {
+	if *slots == nil {
+		*slots = make(map[K]*slotSpringAnim)
+	}
+	st := (*slots)[key]
+	if st == nil {
+		st = &slotSpringAnim{pos: 0, target: target}
+		(*slots)[key] = st
+	}
+	st.target = target
+	if math.Abs(float64(st.target-st.pos)) > 0.25 || math.Abs(float64(st.vel)) > 1.0 {
+		c.AnimationFrame()
+	} else {
+		st.pos = st.target
+		st.vel = 0
+	}
+	return st.pos
+}
 
 type segIndicatorMatch struct {
 	group string
