@@ -119,12 +119,48 @@ func TestRecentViewStartupSidebarSectionsSubTabsAndHistory(t *testing.T) {
 		t.Fatalf("unexpected section order: %+v", tab.Filtered)
 	}
 
-	// Render List view: verify sub-tabs, dynamic time column, and section headers with counts.
+	// Render List view: verify top-right sub-tab dropdown capsule, dynamic time column, and section headers with counts.
 	tt.Frame()
-	for _, want := range []string{"最近打开", "最近添加", "最近修改", "打开时间 ↓", "刚刚 · 1", "24 小时内 · 1", "7 天内 · 1"} {
+	for _, want := range []string{"最近打开", "打开时间 ↓", "刚刚 · 1", "24 小时内 · 1", "7 天内 · 1"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected %q in recent list view", want)
 		}
+	}
+	if capsuleRect, ok := tt.Find("最近打开"); !ok || capsuleRect.Y >= dirPaneTabsHeaderHeight {
+		t.Fatalf("expected top-right sub-tab dropdown capsule in topbar (< %v), got ok=%v rect=%+v", dirPaneTabsHeaderHeight, ok, capsuleRect)
+	}
+	if tt.HasText("最近添加") || tt.HasText("最近修改") {
+		t.Fatalf("did not expect inactive recent sub-tab labels before opening dropdown, got %q", tt.Texts())
+	}
+	if err := tt.Click("最近打开"); err != nil {
+		t.Fatalf("click recent sub-tab capsule: %v", err)
+	}
+	tt.Frame()
+	if !tab.RecentMenuOpen {
+		t.Fatalf("expected recent sub-tab dropdown menu to open")
+	}
+	for _, want := range []string{"最近打开", "最近添加", "最近修改"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q inside recent sub-tab dropdown menu", want)
+		}
+	}
+	if err := tt.Click("最近添加"); err != nil {
+		t.Fatalf("click 最近添加 in dropdown: %v", err)
+	}
+	tt.Frame()
+	if tab.RecentTab != recent.TabAdded || tab.RecentMenuOpen {
+		t.Fatalf("expected TabAdded and closed dropdown after selection, got tab=%v open=%v", tab.RecentTab, tab.RecentMenuOpen)
+	}
+	if err := tt.Click("最近添加"); err != nil {
+		t.Fatalf("reopen recent sub-tab dropdown: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("最近打开"); err != nil {
+		t.Fatalf("switch back to 最近打开 in dropdown: %v", err)
+	}
+	tt.Frame()
+	if tab.RecentTab != recent.TabOpened {
+		t.Fatalf("expected TabOpened after switching back, got %v", tab.RecentTab)
 	}
 	if !tt.HasText("今天 14:58") || !tt.HasText("2026-12-04 15:00") {
 		t.Fatalf("expected calendar time labels in recent rows, got %q", tt.Texts())

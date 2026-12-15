@@ -681,7 +681,7 @@ func (a *App) stickyFileListHeader(c *ui.Context, key string, top float32) ui.El
 }
 
 func (a *App) filePaneUnderlaysTopbar(t *Tab) bool {
-	if t == nil || t.recentView() ||
+	if t == nil ||
 		t.DirAccess != nil || t.ErrMsg != "" || t.browsingSkeletonVisible() {
 		return false
 	}
@@ -711,10 +711,6 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	}
 	paneShell.Children(func() {
 		ui.Column(c.Key("file-pane-content")).Fill().Padding(paneTopPad, 0, 0, filePaneEdgeInset).Gap(8).Children(func() {
-			if t.recentView() {
-				a.viewRecentSubTabs(c, t)
-			}
-
 			ui.Column(c.Key("directory:results")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 				switch {
 				case t.DirAccess != nil:
@@ -783,7 +779,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 	if mode == ViewGrid {
 		ui.Column(c.Key("folder:grid-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
 			if t.recentView() {
-				a.viewRecentGridResults(c, t, dragState)
+				a.viewRecentGridResults(c, t, dragState, topOffset)
 				return
 			}
 			a.viewGridEntries(c, t, dragState, topOffset)
@@ -792,7 +788,7 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 	}
 
 	if t.recentView() {
-		a.viewRecentListResults(c, t, dragState)
+		a.viewRecentListResults(c, t, dragState, topOffset)
 		return
 	}
 

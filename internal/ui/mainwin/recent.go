@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/recent"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -438,25 +440,114 @@ func (a *App) viewSidebarRecentRow(c *ui.Context, t *Tab) {
 	}
 }
 
-func (a *App) viewRecentSubTabs(c *ui.Context, t *Tab) {
-	p := a.palette
-	group := fmt.Sprintf("recent-tabs:%d", t.ID)
-	ui.Row(c.Key("recent:subtabs-bar")).AlignSelf(ui.Stretch).MarginRight(filePaneEdgeInset).AlignItems(ui.Center).Children(func() {
-		ui.Row(c.Key("recent:subtabs")).Padding(2).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-			if a.segBtn(c, group, "opened", a.t("recent.tab_opened"), t.RecentTab == recent.TabOpened).Clicked() {
-				a.focusPaneForTab(t)
-				a.setRecentSubTab(t, recent.TabOpened)
-			}
-			if a.segBtn(c, group, "added", a.t("recent.tab_added"), t.RecentTab == recent.TabAdded).Clicked() {
-				a.focusPaneForTab(t)
-				a.setRecentSubTab(t, recent.TabAdded)
-			}
-			if a.segBtn(c, group, "modified", a.t("recent.tab_modified"), t.RecentTab == recent.TabModified).Clicked() {
-				a.focusPaneForTab(t)
-				a.setRecentSubTab(t, recent.TabModified)
-			}
-		})
+type recentTabOption struct {
+	kind     recent.TabKind
+	labelKey string
+	icon     *ui.SVG
+	menuIcon func() ui.MenuIcon
+}
+
+var (
+	recentMenuIconsOnce      sync.Once
+	recentMenuOpenedIcon     *mygo.MenuIcon
+	recentMenuAddedIcon      *mygo.MenuIcon
+	recentMenuModifiedIcon   *mygo.MenuIcon
+)
+
+func initRecentMenuIcons() {
+	recentMenuIconsOnce.Do(func() {
+		recentMenuOpenedIcon, _ = mygo.NewMenuIconSVG(theme.IconClock, true)
+		recentMenuAddedIcon, _ = mygo.NewMenuIconSVG(theme.IconFilePlus, true)
+		recentMenuModifiedIcon, _ = mygo.NewMenuIconSVG(theme.IconEdit, true)
 	})
+}
+
+func recentMenuIconOpened() ui.MenuIcon {
+	initRecentMenuIcons()
+	if recentMenuOpenedIcon == nil {
+		return nil
+	}
+	return recentMenuOpenedIcon
+}
+
+func recentMenuIconAdded() ui.MenuIcon {
+	initRecentMenuIcons()
+	if recentMenuAddedIcon == nil {
+		return nil
+	}
+	return recentMenuAddedIcon
+}
+
+func recentMenuIconModified() ui.MenuIcon {
+	initRecentMenuIcons()
+	if recentMenuModifiedIcon == nil {
+		return nil
+	}
+	return recentMenuModifiedIcon
+}
+
+var recentTabOptions = []recentTabOption{
+	{kind: recent.TabOpened, labelKey: "recent.tab_opened", icon: theme.IconClock, menuIcon: recentMenuIconOpened},
+	{kind: recent.TabAdded, labelKey: "recent.tab_added", icon: theme.IconFilePlus, menuIcon: recentMenuIconAdded},
+	{kind: recent.TabModified, labelKey: "recent.tab_modified", icon: theme.IconEdit, menuIcon: recentMenuIconModified},
+}
+
+func recentTabOptionFor(kind recent.TabKind) recentTabOption {
+	for _, opt := range recentTabOptions {
+		if opt.kind == kind {
+			return opt
+		}
+	}
+	return recentTabOptions[0]
+}
+
+func (a *App) buildRecentSubTabMenu(m *ui.Menu, t *Tab) {
+	for _, opt := range recentTabOptions {
+		item := m.Item(a.t(opt.labelKey)).Icon(opt.menuIcon()).Radio(t.RecentTab == opt.kind)
+		if item.Chosen() {
+			a.focusPaneForTab(t)
+			a.setRecentSubTab(t, opt.kind)
+		}
+	}
+}
+
+func (a *App) viewRecentSubTabCapsule(c *ui.Context, pane *DirPane, t *Tab, hidden bool) {
+	p := a.palette
+	prefs := c.Preferences()
+	opt := recentTabOptionFor(t.RecentTab)
+	label := a.t(opt.labelKey)
+
+	btn := ui.Row(c.Key(fmt.Sprintf("recent-subtab-capsule:%d", pane.ID))).
+		Shrink(0).Height(topbarControlSize).PaddingX(10).Radius(99).
+		AlignItems(ui.Center).Gap(5)
+
+	state := topbarControlDefault
+	if !hidden {
+		btn.Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label)
+		a.glassTooltip(c, btn, label)
+		if t.RecentMenuOpen {
+			state = topbarControlNeutralActive
+		} else if btn.Hovered() {
+			state = topbarControlHover
+		}
+	}
+	style := topbarControlStyleFor(p, prefs, state)
+	fg := btn.AnimateColor("recent-capsule-fg", style.foreground, hoverColorAnim)
+	btn = a.styleTopbarGlassSurface(c, btn, style.surface, topbarControlGlassMaterialFor(p, state, !hidden), true)
+	btn.Children(func() {
+		ui.Icon(c, opt.icon).Size(13, 13).TextColor(fg)
+		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(fg).SingleLine()
+		a.viewAnimatedChevron(c, fmt.Sprintf("recent-subtab-chevron:%d", pane.ID), !hidden && t.RecentMenuOpen, 11, p.TextMuted)
+	})
+	if !hidden {
+		opts := a.featureMenuButtonOptions()
+		opts.Open = &t.RecentMenuOpen
+		opts.At = ui.AnchorBottomEnd
+		opts.Self = ui.AnchorTopEnd
+		btn.PopoverMenuButton(func(m *ui.Menu) {
+			a.buildRecentSubTabMenu(m, t)
+		}, opts)
+	}
 }
 
 func (a *App) viewRecentSectionHeader(c *ui.Context, key string, kind recent.SectionKind, count int, topPad float32) {
@@ -468,12 +559,12 @@ func (a *App) viewRecentSectionHeader(c *ui.Context, key string, kind recent.Sec
 	})
 }
 
-func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
+func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32) {
 	p := a.palette
 
 	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
 		// Non-clickable column header with locked descending sort indicator on the active time column.
-		header := a.stickyFileListHeader(c, "folder:column-header", 0)
+		header := a.stickyFileListHeader(c, "folder:column-header", topOffset)
 		cols := a.recentFileListColumns(header)
 		header.Children(func() {
 			ui.Text(c, a.t("pane.col_name")).FontSize(11.5).TextColor(p.TextMuted).Grow(1).Shrink(1).MinWidth(0)
@@ -562,8 +653,8 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 			if a.handleEntryClick(c, row, t, idx, ent, menuOpen, nil, &pendingAction) {
 				anyItemInteracted = true
 			}
-		}).Grow(1).FillWidth().Padding(fileListHeaderHeight+2, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
-		listEl.ClipInset(fileListHeaderHeight, 0, 0, 0, 0)
+		}).Grow(1).FillWidth().Padding(topOffset+fileListHeaderHeight+2, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+		listEl.ClipInset(topOffset+fileListHeaderHeight, 0, 0, 0, 0)
 		listEl.TrackScroll(&t.listScroll)
 		if listEl.Pressed() {
 			a.focusPaneForTab(t)
@@ -579,7 +670,7 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 	})
 }
 
-func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState) {
+func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState, topOffset float32) {
 	syncLoad := a.win == nil
 	multiActive := len(t.SelectedSet) > 1
 	var pendingAction func()
@@ -598,7 +689,7 @@ func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState) 
 	}
 
 	scrollEl.Children(func() {
-		ui.Column(c).FillWidth().Padding(4, filePaneEdgeInset, filePaneBottomInset, 0).Gap(8).Children(func() {
+		ui.Column(c).FillWidth().Padding(4+topOffset, filePaneEdgeInset, filePaneBottomInset, 0).Gap(8).Children(func() {
 			flatIdx := 0
 			for secIdx, sec := range t.RecentSections {
 				topPad := float32(8)
