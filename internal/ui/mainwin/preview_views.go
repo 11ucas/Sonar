@@ -306,6 +306,13 @@ func (a *App) viewPreviewTabBar(c *ui.Context, dirTab *Tab, pane *PreviewPane, i
 
 func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab, idx int, isAct bool, isPaneFocused bool, leafCount int) {
 	p := a.palette
+	pill := ui.Row(c.Key(pt.ID)).Height(24).MaxWidth(176).Padding(0, 9, 0, 9).Gap(5).
+		AlignItems(ui.Center).Radius(99).Clip().Cursor(ui.CursorPointer).
+		Drag(PreviewTabDragPayload{PaneID: pane.ID, TabID: pt.ID})
+	a.glassTooltip(c, pill, pt.Path)
+
+	pillHovered := pill.Hovered()
+
 	fg := p.TextSecondary
 	bg := ui.Color{}
 	borderCol := ui.Color{}
@@ -316,13 +323,11 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 		if isPaneFocused && leafCount > 1 {
 			borderCol = p.BorderDefault
 		}
+	} else if pillHovered {
+		fg = p.TextPrimary
+		bg = p.BgHover
 	}
-
-	pill := ui.Row(c.Key(pt.ID)).Height(24).MaxWidth(176).Padding(0, 5, 0, 8).Gap(5).
-		AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
-		Background(bg).Border(1, borderCol).
-		Drag(PreviewTabDragPayload{PaneID: pane.ID, TabID: pt.ID})
-	a.glassTooltip(c, pill, pt.Path)
+	pill.Background(bg).Border(1, borderCol)
 
 	// Drop on an existing tab pill: reorder in same pane or insert before this tab
 	_, fileOverPill := ui.DragOver[DragPayload](pill)
@@ -337,11 +342,10 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 		a.handleDropPreviewTab(payload, pane.ID, DropZoneCenter, idx)
 	}
 
-	pillHovered := pill.Hovered()
-
+	closeClicked := false
 	pill.Children(func() {
 		a.viewFileIcon(c, pt.Plan.Entry, 12, 64)
-		lbl := ui.Text(c, a.previewTabTitle(pt)).FontSize(12).TextColor(fg).SingleLine().TruncateMiddle().Grow(1)
+		lbl := ui.Text(c, a.previewTabTitle(pt)).FontSize(12).TextColor(fg).SingleLine().TruncateMiddle().Grow(1).MinWidth(0)
 		if !pt.Pinned {
 			lbl.Italic()
 		}
@@ -349,22 +353,32 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 			lbl.FontWeight(500)
 		}
 
-		// Per-tab Close button
-		closeCol := p.TextMuted
-		if !isAct && !pillHovered {
-			closeCol = p.TextMuted.Alpha(0.45)
-		}
-		closeBtn := ui.Box(c).Padding(2).Radius(4).Cursor(ui.CursorPointer)
-		a.glassTooltip(c, closeBtn, a.t("preview.close_tab"))
-		if closeBtn.Hovered() {
-			closeBtn.Background(p.BgHover)
-			closeCol = p.TextPrimary
-		}
-		closeBtn.Children(func() {
-			ui.Icon(c, theme.IconClose).Size(10, 10).TextColor(closeCol)
-		})
-		if closeBtn.Clicked() {
-			a.closePreviewTab(pane.ID, pt.ID)
+		// Per-tab Close button: hidden by default, floated on hover without taking title space.
+		if pillHovered {
+			closeTip := a.t("preview.close_tab")
+			closeBg := bg
+			closeCol := p.TextMuted
+			closeBtn := ui.Box(c.Key("close")).
+				Absolute().Top(2).Right(2).Size(18, 18).
+				Radius(99).AlignItems(ui.Center).Justify(ui.Center).
+				Cursor(ui.CursorPointer).
+				Role(ui.RoleButton).Label(closeTip)
+			a.glassTooltip(c, closeBtn, closeTip)
+			if closeBtn.Hovered() {
+				closeCol = p.TextPrimary
+				if isAct {
+					closeBg = p.BgHover
+				} else {
+					closeBg = p.BgActive
+				}
+			}
+			closeBtn.Background(closeBg).Children(func() {
+				ui.Icon(c, theme.IconClose).Size(10, 10).TextColor(closeCol)
+			})
+			if closeBtn.Clicked() {
+				closeClicked = true
+				a.closePreviewTab(pane.ID, pt.ID)
+			}
 		}
 	})
 
@@ -374,25 +388,27 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 		a.buildPreviewTabContextMenu(m, dirTab, pane, pt, idx)
 	}, a.contextMenuOptions())
 
-	if pill.DoubleClicked() {
-		a.focusPaneForTab(dirTab)
-		dirTab.ActivePreviewPaneID = pane.ID
-		pane.ActiveIdx = idx
-		if !pt.Pinned {
-			a.pinPreviewTab(pane.ID, pt.ID, true)
-		}
-	} else if pill.Clicked() {
-		a.markWindowInteracted()
-		a.focusPaneForTab(dirTab)
-		dirTab.ActivePreviewPaneID = pane.ID
-		if pane.ActiveIdx != idx {
-			if prev := pane.activeTab(); prev != nil {
-				a.closePreviewToolbarSearch(prev)
+	if !closeClicked {
+		if pill.DoubleClicked() {
+			a.focusPaneForTab(dirTab)
+			dirTab.ActivePreviewPaneID = pane.ID
+			pane.ActiveIdx = idx
+			if !pt.Pinned {
+				a.pinPreviewTab(pane.ID, pt.ID, true)
 			}
-		}
-		pane.ActiveIdx = idx
-		if pt.needsWebView() && a.win != nil {
-			a.ensureTabWebView(pt)
+		} else if pill.Clicked() {
+			a.markWindowInteracted()
+			a.focusPaneForTab(dirTab)
+			dirTab.ActivePreviewPaneID = pane.ID
+			if pane.ActiveIdx != idx {
+				if prev := pane.activeTab(); prev != nil {
+					a.closePreviewToolbarSearch(prev)
+				}
+			}
+			pane.ActiveIdx = idx
+			if pt.needsWebView() && a.win != nil {
+				a.ensureTabWebView(pt)
+			}
 		}
 	}
 }

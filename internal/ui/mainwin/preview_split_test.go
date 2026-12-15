@@ -527,3 +527,64 @@ func TestRenderPreviewSplitSnapshots(t *testing.T) {
 	tt.Frame()
 	savePNG("04-preview-empty-state-dark.png")
 }
+
+func TestPreviewTabHoverCloseAndOverlayLayout(t *testing.T) {
+	app, tmp, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	// Create a long-named file inside folder1 so its preview tab title is unique
+	// when the directory pane is at tmp.
+	longName := "very_long_preview_tab_filename_for_hover_test.txt"
+	longPath := filepath.Join(tmp, "folder1", longName)
+	if err := os.WriteFile(longPath, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, longPath)
+	if !ok {
+		t.Fatalf("failed to stat %s", longPath)
+	}
+	app.openFileInNewPreviewTab(ent)
+
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+
+	closeTip := app.t("preview.close_tab")
+	if _, ok := tt.Find(closeTip); ok {
+		t.Fatal("preview tab close button should be hidden by default when not hovered")
+	}
+
+	titleRectBefore, ok := tt.Find(longName)
+	if !ok {
+		t.Fatalf("expected preview tab title %q to be rendered", longName)
+	}
+
+	// Hover the preview tab pill: close button should appear overlaid on the right
+	// without shrinking or shifting the title text bounds.
+	tt.Move(titleRectBefore.X+titleRectBefore.W/2, titleRectBefore.Y+titleRectBefore.H/2)
+	tt.Frame()
+
+	closeRect, ok := tt.Find(closeTip)
+	if !ok {
+		t.Fatal("expected preview tab close button to appear on hover")
+	}
+	titleRectAfter, ok := tt.Find(longName)
+	if !ok {
+		t.Fatalf("expected preview tab title %q to remain rendered on hover", longName)
+	}
+	if titleRectAfter != titleRectBefore {
+		t.Fatalf("hover close button should overlay without taking title space: before=%+v after=%+v", titleRectBefore, titleRectAfter)
+	}
+	if closeRect.X < titleRectBefore.X {
+		t.Fatalf("expected close button on the right side of the tab: title=%+v close=%+v", titleRectBefore, closeRect)
+	}
+
+	// Clicking the close button closes the preview tab.
+	if err := tt.Click(closeTip); err != nil {
+		t.Fatalf("click close button: %v", err)
+	}
+	tt.Frame()
+
+	if pane := app.activePreviewPane(); len(pane.Tabs) != 0 {
+		t.Fatalf("expected preview tab to close on close button click, got %d tabs", len(pane.Tabs))
+	}
+}
