@@ -295,4 +295,22 @@ func TestTopTabDragReorderWithSlotClaimAnimation(t *testing.T) {
 	if tt.FramePending() {
 		t.Fatal("expected top tab post-drop settle animation to complete within 650ms")
 	}
+
+	// Verify final visual X positions have no overlap or residual gap.
+	rB2, okB2 := tt.Find("beta")
+	rC2, okC2 := tt.Find("gamma")
+	rA2, okA2 := tt.Find("alpha")
+	if !okB2 || !okC2 || !okA2 {
+		t.Fatalf("missing tab labels after settle: B=%v C=%v A=%v", okB2, okC2, okA2)
+	}
+	if !(rB2.X+rB2.W < rC2.X && rC2.X+rC2.W < rA2.X) {
+		t.Logf("tabDrag active=%v tabID=%d animB=%+v animC=%+v animA=%+v",
+			pane.tabDrag.active, pane.tabDrag.tabID,
+			pane.tabDrag.anim[tabB.ID], pane.tabDrag.anim[tabC.ID], pane.tabDrag.anim[tabA.ID])
+		t.Logf("layoutRects B=%+v C=%+v A=%+v",
+			pane.tabDrag.layoutRects[tabB.ID], pane.tabDrag.layoutRects[tabC.ID], pane.tabDrag.layoutRects[tabA.ID])
+		t.Logf("rB2=%+v rC2=%+v rA2=%+v", rB2, rC2, rA2)
+		t.Fatalf("expected non-overlapping settled tab order [beta, gamma, alpha], got B=[%.1f..%.1f] C=[%.1f..%.1f] A=[%.1f..%.1f]",
+			rB2.X, rB2.X+rB2.W, rC2.X, rC2.X+rC2.W, rA2.X, rA2.X+rA2.W)
+	}
 }

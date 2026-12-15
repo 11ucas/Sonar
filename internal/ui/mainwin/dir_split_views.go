@@ -180,13 +180,13 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 			topBar.DragWindow()
 		}
 
-		if _, over := ui.DragOver[DirTabDragPayload](topBar); over {
+		if dragTab, over := ui.DragOver[DirTabDragPayload](topBar); over && dragTab.PaneID != pane.ID {
 			topBar.Background(p.AccentInfoBg)
 		}
 		if _, over := ui.DragOver[SidebarDragPayload](topBar); over {
 			topBar.Background(p.AccentInfoBg)
 		}
-		if payload, ok := ui.Drop[DirTabDragPayload](topBar); ok {
+		if payload, ok := ui.Drop[DirTabDragPayload](topBar); ok && payload.PaneID != pane.ID {
 			a.moveDirTabToPane(payload.PaneID, payload.TabID, pane.ID, -1)
 		}
 		if payload, ok := ui.Drop[SidebarDragPayload](topBar); ok {
@@ -523,8 +523,11 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 								maxX = (lastR.X + lastR.W) - (lb.X + lb.W)
 							}
 						}
-						if maxX < minX {
-							maxX = minX
+						if minX > 0 {
+							minX = 0
+						}
+						if maxX < 0 {
+							maxX = 0
 						}
 						bounds := ui.Rect{X: minX, W: maxX - minX}
 						el.Draggable(pane.tabDrag.tabOffset(curTabItem.ID), ui.DraggableOptions{
@@ -534,10 +537,9 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 						})
 					}
 					if el.Dragging() {
-						_, py, _ := el.PointerPosition()
-						inTabBarY := lb.H <= 0 || (py >= -24 && py <= lb.H+24)
-						pxScroll, _, _ := scrollEl.PointerPosition()
+						pxScroll, pyScroll, _ := scrollEl.PointerPosition()
 						sb := scrollEl.Bounds()
+						inTabBarY := sb.H <= 0 || (pyScroll >= -40 && pyScroll <= sb.H+40)
 						inTabBarX := sb.W <= 0 || (pxScroll >= -24 && pxScroll <= sb.W+24)
 						if inTabBarY && inTabBarX {
 							pane.tabDrag.active = true
