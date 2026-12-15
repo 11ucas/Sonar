@@ -99,7 +99,6 @@ type Config struct {
 	Theme                string                      `toml:"theme"`              // "system" | "dark" | "light"
 	Language             string                      `toml:"language"`           // "auto" | "en" | "zh-CN"
 	DeviceSwitchMode     string                      `toml:"device_switch_mode"` // "auto" | "current_window" | "new_window"
-	VimMode              bool                        `toml:"vim_mode"`
 	ShowHidden           bool                        `toml:"show_hidden"`
 	GitAutoTree          bool                        `toml:"git_auto_tree"`
 	ImageAutoGrid        bool                        `toml:"image_auto_grid"`
@@ -289,7 +288,6 @@ func Default() *Config {
 		Theme:            ThemeSystem,
 		Language:         "auto",
 		DeviceSwitchMode: DeviceSwitchAuto,
-		VimMode:          false,
 		ShowHidden:       false,
 		GitAutoTree:      true,
 		ImageAutoGrid:    true,

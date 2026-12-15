@@ -82,7 +82,6 @@ func (a *App) cheatSheetGroups() []shortcutGroup {
 				{actionID: shortcut.ActionOpenSelected},
 				{actionID: shortcut.ActionClearSelection},
 				{actionID: shortcut.ActionExtendSelection},
-				{actionID: shortcut.ActionVimNavigation},
 			},
 		},
 	}

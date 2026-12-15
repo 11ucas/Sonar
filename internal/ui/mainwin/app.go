@@ -270,7 +270,6 @@ type App struct {
 	showSidebar          bool
 	showPreview          bool
 	preferredViewMode    ViewMode
-	vimMode              bool
 	persistCfg           bool
 
 	// Navigation, Directory Split Tree & Tabs
@@ -618,7 +617,6 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		sidebarWidth:           224,
 		showSidebar:            true,
 		showPreview:            false,
-		vimMode:                eng.Config.VimMode,
 		homeDir:                home,
 		chromePlatform:         runtime.GOOS,
 		initialHostID:          hostID,
@@ -1137,7 +1135,6 @@ func (a *App) saveConfigAsync() {
 	}
 	a.eng.Config.Theme = a.ThemeMode()
 	a.eng.Config.DeviceSwitchMode = a.DeviceSwitchMode()
-	a.eng.Config.VimMode = a.vimMode
 	cfgCopy := *a.eng.Config
 	cfgCopy.Favorites = slices.Clone(a.eng.Config.Favorites)
 	cfgCopy.Shortcuts = cloneShortcuts(a.eng.Config.Shortcuts)
@@ -4146,9 +4143,9 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 
-	// List / Grid / Tree navigation (+ optional Vim keys)
-	moveDown := c.Shortcut(0, ui.KeyDown) || (a.vimMode && c.Shortcut(0, ui.KeyJ))
-	moveUp := c.Shortcut(0, ui.KeyUp) || (a.vimMode && c.Shortcut(0, ui.KeyK))
+	// List / Grid / Tree navigation
+	moveDown := c.Shortcut(0, ui.KeyDown)
+	moveUp := c.Shortcut(0, ui.KeyUp)
 
 	if a.effectiveViewMode(t) == ViewTree {
 		if moveDown {
@@ -4175,10 +4172,10 @@ func (a *App) handleShortcuts(c *ui.Context) {
 				a.syncPreview()
 			}
 		}
-		if c.Shortcut(0, ui.KeyRight) || (a.vimMode && c.Shortcut(0, ui.KeyL)) {
+		if c.Shortcut(0, ui.KeyRight) {
 			a.treeNavigateRight(t)
 		}
-		if c.Shortcut(0, ui.KeyLeft) || (a.vimMode && c.Shortcut(0, ui.KeyH)) {
+		if c.Shortcut(0, ui.KeyLeft) {
 			a.treeNavigateLeft(t)
 		}
 		if a.shortcut(c, shortcut.ActionGoParent) && t.CategoryID == "" {
@@ -4197,8 +4194,8 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			}
 		}
 	} else {
-		goParent := a.shortcut(c, shortcut.ActionGoParent) || (a.vimMode && c.Shortcut(0, ui.KeyH))
-		openSel := c.Shortcut(0, ui.KeyEnter) || (a.vimMode && c.Shortcut(0, ui.KeyL))
+		goParent := a.shortcut(c, shortcut.ActionGoParent)
+		openSel := c.Shortcut(0, ui.KeyEnter)
 
 		if moveDown && t.SelectedIdx+1 < len(t.Filtered) {
 			t.clearPendingAutoPreview()
