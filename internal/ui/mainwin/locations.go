@@ -67,6 +67,33 @@ func (a *App) isInTrash(hostID provider.HostID, p string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+func (a *App) macVolumeForDir(hostID provider.HostID, dir string) (macVolumeInfo, bool) {
+	if hostID != provider.LocalHostID || a.effectivePlatform() != "darwin" || strings.TrimSpace(dir) == "" {
+		return macVolumeInfo{}, false
+	}
+	for _, vol := range a.macVolumes {
+		if samePathForHost(hostID, dir, vol.Path) {
+			return vol, true
+		}
+	}
+	return macVolumeInfo{}, false
+}
+
+func (a *App) isMacVolumeRoot(hostID provider.HostID, dir string) bool {
+	_, ok := a.macVolumeForDir(hostID, dir)
+	return ok
+}
+
+func (a *App) tabSupportsPathEdit(t *Tab) bool {
+	if t == nil || t.recentView() {
+		return false
+	}
+	if t.CategoryID == "" && (a.isTrashDir(t.HostID, t.Dir) || a.isInTrash(t.HostID, t.Dir) || a.isMacVolumeRoot(t.HostID, t.Dir)) {
+		return false
+	}
+	return true
+}
+
 func isTrashIgnoredEntryName(name string) bool {
 	return name == ".DS_Store" || name == ".localized"
 }

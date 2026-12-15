@@ -2308,7 +2308,7 @@ func (a *App) goForward(t *Tab) {
 }
 
 func (a *App) startPathEdit(t *Tab) {
-	if t == nil || t.recentView() {
+	if !a.tabSupportsPathEdit(t) {
 		return
 	}
 	a.markWindowInteracted()

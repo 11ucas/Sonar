@@ -191,6 +191,14 @@ func (a *App) tabDisplayTitle(t *Tab) string {
 	if t == nil {
 		return ""
 	}
+	if t.CategoryID == "" && t.HostID == provider.LocalHostID {
+		if a.isTrashDir(t.HostID, t.Dir) {
+			return a.t("sidebar.trash")
+		}
+		if vol, ok := a.macVolumeForDir(t.HostID, t.Dir); ok {
+			return vol.Name
+		}
+	}
 	if t.CategoryID == "" && t.HostID == provider.LocalHostID && a.icloudActive() {
 		cleanDir := filepath.Clean(t.Dir)
 		if icloud.IsDriveRoot(a.icloudStatus.MobileDocsDir, cleanDir) {

@@ -769,12 +769,23 @@ func (a *App) viewFeatureBreadcrumbs(c *ui.Context, t *Tab) {
 			ui.Text(c, a.t("sidebar.recent")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
 			return
 		}
+		if t.CategoryID == "" && a.isTrashDir(t.HostID, t.Dir) {
+			ui.Text(c, a.t("sidebar.trash")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+			return
+		}
+		if vol, ok := a.macVolumeForDir(t.HostID, t.Dir); t.CategoryID == "" && ok {
+			ui.Text(c, vol.Name).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+			return
+		}
 		if t.CategoryID != "" {
 			ui.Text(c, a.t("sidebar.tags")).FontSize(12).TextColor(p.TextMuted).SingleLine()
 			ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted)
 			ui.Text(c, t.CategoryLbl).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
 		} else {
 			a.viewDirectoryBreadcrumbs(c, t, a.breadcrumbsForTab(t))
+		}
+		if !a.tabSupportsPathEdit(t) {
+			return
 		}
 		editStrip := ui.Box(c.Key(fmt.Sprintf("feature-edit-strip:%d", t.ID))).
 			Grow(1).Height(topbarControlSize).Cursor(ui.CursorText)

@@ -218,3 +218,43 @@ func TestLocationsTrashDropEmptyAndDeleteImmediately(t *testing.T) {
 		t.Fatalf("expected macTrashHasItems=false after Empty Trash")
 	}
 }
+
+func TestLocationsDisableTopbarPathEdit(t *testing.T) {
+	app, homeDir, trashDir := newLocationsTestApp(t, i18n.LangZH)
+	extVol := filepath.Join(t.TempDir(), "Sonar")
+	optVol := filepath.Join(t.TempDir(), "AudioCD")
+	if err := os.MkdirAll(extVol, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(optVol, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app.macVolumesDetectFn = func(context.Context) []macVolumeInfo {
+		return []macVolumeInfo{
+			{Name: "Macintosh HD", Path: "/", Kind: macVolumeInternal, Ejectable: false},
+			{Name: "Sonar", Path: extVol, Kind: macVolumeExternal, Ejectable: true},
+			{Name: "Audio CD", Path: optVol, Kind: macVolumeOptical, Ejectable: true},
+		}
+	}
+	app.refreshMacLocationsSync()
+
+	for _, dir := range []string{"/", extVol, optVol, trashDir} {
+		app.navigateTo(app.curTab(), provider.LocalHostID, dir, "")
+		if app.tabSupportsPathEdit(app.curTab()) {
+			t.Fatalf("expected tabSupportsPathEdit=false for %q", dir)
+		}
+		app.startPathEdit(app.curTab())
+		if app.curTab().PathEditing {
+			t.Fatalf("expected startPathEdit to be ignored for %q", dir)
+		}
+	}
+
+	app.navigateTo(app.curTab(), provider.LocalHostID, homeDir, "")
+	if !app.tabSupportsPathEdit(app.curTab()) {
+		t.Fatalf("expected tabSupportsPathEdit=true for homeDir %q", homeDir)
+	}
+	app.startPathEdit(app.curTab())
+	if !app.curTab().PathEditing {
+		t.Fatalf("expected startPathEdit to activate PathEditing for homeDir")
+	}
+}
