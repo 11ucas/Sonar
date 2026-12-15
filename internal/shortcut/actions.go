@@ -54,7 +54,6 @@ const (
 	ActionMoveLeft          = "move_left"
 	ActionMoveRight         = "move_right"
 	ActionExtendSelection   = "extend_selection"
-	ActionVimNavigation     = "vim_navigation"
 )
 
 // Action describes one user-facing shortcut command and its default slots.
@@ -126,7 +125,6 @@ var Actions = []Action{
 	{ID: ActionMoveLeft, Group: GroupSystem, LabelKey: "shortcuts.item.move_left", Defaults: []string{"Left"}, ShowInSettings: true, ShowInCheatSheet: false},
 	{ID: ActionMoveRight, Group: GroupSystem, LabelKey: "shortcuts.item.move_right", Defaults: []string{"Right"}, ShowInSettings: true, ShowInCheatSheet: false},
 	{ID: ActionExtendSelection, Group: GroupSystem, LabelKey: "shortcuts.item.shift_arrows", Defaults: []string{"Shift+Up", "Shift+Down"}, ShowInSettings: true, ShowInCheatSheet: true},
-	{ID: ActionVimNavigation, Group: GroupSystem, LabelKey: "shortcuts.item.vim_nav", Defaults: []string{"J", "K", "H", "L"}, ShowInSettings: true, ShowInCheatSheet: true},
 }
 
 // ActionByID finds an action by its stable identifier.

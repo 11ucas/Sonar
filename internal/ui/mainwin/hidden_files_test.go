@@ -121,8 +121,8 @@ func TestHiddenFilesPerTabScopeAndSettingsDefaultSync(t *testing.T) {
 		t.Fatal("manual tab toggle must not mutate Config.ShowHidden")
 	}
 
-	// Saving unrelated config (e.g. Vim mode) must not overwrite Config.ShowHidden.
-	app.vimMode = !app.vimMode
+	// Saving unrelated config must not overwrite Config.ShowHidden.
+	app.eng.Config.AutoFolderSize = !app.eng.Config.AutoFolderSize
 	app.saveConfigAsync()
 	if eng.Config.ShowHidden {
 		t.Fatal("saveConfigAsync must not overwrite Config.ShowHidden with per-tab state")

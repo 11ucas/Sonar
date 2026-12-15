@@ -449,17 +449,6 @@ func (a *App) buildFeatureMoreMenu(c *ui.Context, m *ui.Menu, pane *DirPane, t *
 	if t == nil || t.DirAccess != nil {
 		return
 	}
-	vimLabel := a.t("toolbar.vim_enable")
-	if a.vimMode {
-		vimLabel = a.t("toolbar.vim_disable")
-	}
-	if m.Item(vimLabel).Chosen() {
-		if pane != nil {
-			a.setActiveDirPane(pane.ID)
-		}
-		a.vimMode = !a.vimMode
-		a.saveConfigAsync()
-	}
 	previewLabel := a.t("toolbar.preview_auto_open")
 	if t.AutoPreview {
 		previewLabel = a.t("toolbar.preview_close")
