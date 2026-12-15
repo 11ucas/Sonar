@@ -248,6 +248,10 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 			baseRow.Opacity(baseOpacity)
 		}
 		baseRow.Children(func() {
+			if a.isGitProjectMode(t) {
+				a.viewGitProjectHeaderRight(c, pane, t, tip, searchAllowed, searchOpen, searchMorphActive)
+				return
+			}
 			curMode := a.effectiveViewMode(t)
 			segGrp := fmt.Sprintf("view-mode:%d", pane.ID)
 			segShell := ui.Row(c.Key(fmt.Sprintf("view-mode-group:%d", pane.ID))).
@@ -449,24 +453,32 @@ func (a *App) buildFeatureMoreMenu(c *ui.Context, m *ui.Menu, pane *DirPane, t *
 	if t == nil || t.DirAccess != nil {
 		return
 	}
-	previewLabel := a.t("toolbar.preview_auto_open")
-	if t.AutoPreview {
-		previewLabel = a.t("toolbar.preview_close")
-	}
-	if m.Item(previewLabel).Chosen() {
-		if pane != nil {
-			a.setActiveDirPane(pane.ID)
+	gitMode := a.isGitProjectMode(t)
+	if !gitMode {
+		previewLabel := a.t("toolbar.preview_auto_open")
+		if t.AutoPreview {
+			previewLabel = a.t("toolbar.preview_close")
 		}
-		a.toggleTabAutoPreview(t)
+		if m.Item(previewLabel).Chosen() {
+			if pane != nil {
+				a.setActiveDirPane(pane.ID)
+			}
+			a.toggleTabAutoPreview(t)
+		}
 	}
 
 	actions := a.urlBarActionDefs(c, t)
 	if len(actions) == 0 {
 		return
 	}
-	m.Separator()
+	if !gitMode {
+		m.Separator()
+	}
 	for _, action := range actions {
 		act := action
+		if gitMode && act.key == "directory:new-folder" {
+			continue
+		}
 		label := act.tip
 		if act.label != "" {
 			label = act.label
@@ -573,7 +585,7 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 				},
 			)
 		}
-		if t.CategoryID == "" {
+		if t.CategoryID == "" && !a.isGitProjectMode(t) {
 			actions = append(actions, urlBarActionDef{
 				key:  "directory:hidden-files",
 				icon: theme.IconHiddenFiles,

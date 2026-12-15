@@ -19,6 +19,7 @@ import (
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/fileops"
+	"github.com/11ucas/sonar/internal/gitops"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
@@ -152,6 +153,24 @@ type Tab struct {
 	treeScroll           ui.ScrollState
 	ViewMode             ViewMode
 	IsGitRepo            bool
+	GitProjectActive     bool
+	gitSavedViewMode     ViewMode
+	gitSavedShowHidden   bool
+	gitSavedHiddenOver   bool
+	gitSavedShowPreview  bool
+	gitSavedStateValid   bool
+	GitStatus            gitops.RepoStatus
+	GitStatusLoading     bool
+	GitStatusDir         string
+	GitStatusGen         uint64
+	GitWorktreeMenuOpen  bool
+	GitBranchMenuOpen    bool
+	GitWorktreeQuery     string
+	GitBranchQuery       string
+	gitWorktreeFocusReq  bool
+	gitBranchFocusReq    bool
+	gitWorktreeInput     ui.Handle
+	gitBranchInput       ui.Handle
 	ImagePrimary         bool // listing is mostly images; auto-grid does not change the preferred view
 	TreeExpanded         map[string]bool
 	TreeChildren         map[string][]provider.Entry
@@ -4036,11 +4055,13 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		a.setSidebarOpen(!a.showSidebar)
 	}
 	if a.shortcutWithoutPlainSpace(c, shortcut.ActionTogglePreview) {
-		a.markWindowInteracted()
-		if t := a.curTab(); t != nil {
-			a.setTabPreviewOpen(t, !t.ShowPreview)
-		} else {
-			a.setPreviewOpen(!a.showPreview)
+		if !a.isGitProjectMode(a.curTab()) {
+			a.markWindowInteracted()
+			if t := a.curTab(); t != nil {
+				a.setTabPreviewOpen(t, !t.ShowPreview)
+			} else {
+				a.setPreviewOpen(!a.showPreview)
+			}
 		}
 	}
 	if a.shortcut(c, shortcut.ActionSplitDirHorizontal) {
@@ -4054,16 +4075,22 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		a.splitPreviewTab(0, 0, SplitHorizontal)
 	}
 	if a.shortcut(c, shortcut.ActionViewList) {
-		a.markWindowInteracted()
-		a.SetViewMode(ViewList)
+		if !a.isGitProjectMode(a.curTab()) {
+			a.markWindowInteracted()
+			a.SetViewMode(ViewList)
+		}
 	}
 	if a.shortcut(c, shortcut.ActionViewGrid) {
-		a.markWindowInteracted()
-		a.SetViewMode(ViewGrid)
+		if !a.isGitProjectMode(a.curTab()) {
+			a.markWindowInteracted()
+			a.SetViewMode(ViewGrid)
+		}
 	}
 	if a.shortcut(c, shortcut.ActionViewTree) {
-		a.markWindowInteracted()
-		a.SetViewMode(ViewTree)
+		if !a.isGitProjectMode(a.curTab()) {
+			a.markWindowInteracted()
+			a.SetViewMode(ViewTree)
+		}
 	}
 	if a.shortcut(c, shortcut.ActionNewTab) {
 		a.openNewTab()
@@ -4263,11 +4290,13 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 	}
 	if a.shortcutPlainSpace(c, shortcut.ActionTogglePreview) {
-		a.markWindowInteracted()
-		if t != nil {
-			a.setTabPreviewOpen(t, !t.ShowPreview)
-		} else {
-			a.setPreviewOpen(!a.showPreview)
+		if !a.isGitProjectMode(t) {
+			a.markWindowInteracted()
+			if t != nil {
+				a.setTabPreviewOpen(t, !t.ShowPreview)
+			} else {
+				a.setPreviewOpen(!a.showPreview)
+			}
 		}
 	}
 }
@@ -4402,6 +4431,9 @@ func (a *App) toggleTabAutoPreview(t *Tab) {
 
 func (a *App) setTabPreviewOpen(t *Tab, open bool) {
 	if t == nil {
+		return
+	}
+	if a.isGitProjectMode(t) && !open {
 		return
 	}
 	t.clearPendingAutoPreview()

@@ -197,6 +197,10 @@ var (
 	IconVSCode = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 2v14l-4 2-9-8-4 3-1.5-1.2L6.5 12 2.5 9.2 4 8l4 3 9-8z"/><path d="M17 7.5v9L11.5 12 17 7.5z"/></svg>`)
 
 	IconZed = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-11 14h11"/><path d="M4 19V9l4-4"/><path d="M20 5v10l-4 4"/></svg>`)
+
+	IconWorktree = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v18"/><path d="M6 12h6a4 4 0 0 1 4 4v5"/><path d="M6 7h9a3 3 0 0 1 3 3v2"/><circle cx="16" cy="20" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>`)
+
+	IconGitBranch = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>`)
 )
 
 func mustIcon(svg string) *ui.SVG {
