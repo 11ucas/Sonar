@@ -2,6 +2,7 @@ package mainwin
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"os"
 	"path/filepath"
@@ -808,5 +809,50 @@ func TestGridViewStableDuringPreviewExpandAndCollapse(t *testing.T) {
 	}
 	if tt.FramePending() {
 		t.Fatalf("expected preview collapse animation to settle within 224ms")
+	}
+}
+
+func TestGridSelectionStaysVisibleAfterPreviewExpandAndCollapse(t *testing.T) {
+	root := t.TempDir()
+	const fileCount = 48
+	for i := range fileCount {
+		name := fmt.Sprintf("item-%02d.txt", i)
+		if err := os.WriteFile(filepath.Join(root, name), []byte("data"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app, _ := newTestAppForTree(t, root)
+	app.SetViewMode(ViewGrid)
+	app.setPreviewOpen(false)
+	tt := ui.NewTester(app.View, 1200, 600)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	// Select an item near the middle/bottom and scroll it into view.
+	tab := app.curTab()
+	const targetIdx = 28
+	targetName := fmt.Sprintf("item-%02d.txt", targetIdx)
+	tab.SelectedIdx = targetIdx
+	tab.AnchorIdx = targetIdx
+	tab.GridState.ScrollIntoView(targetIdx)
+	tt.Frame()
+	if !tt.HasText(targetName) {
+		t.Fatalf("expected %s to be visible before expanding preview", targetName)
+	}
+
+	// Expand preview and let animation settle: selected item must remain visible.
+	app.setPreviewOpen(true)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(targetName) {
+		t.Fatalf("expected %s to remain visible after expanding preview", targetName)
+	}
+
+	// Collapse preview and let animation settle: selected item must remain visible.
+	app.setPreviewOpen(false)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(targetName) {
+		t.Fatalf("expected %s to remain visible after collapsing preview", targetName)
 	}
 }

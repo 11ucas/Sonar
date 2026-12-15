@@ -1178,12 +1178,15 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState
 		availW = a.estimateFilePaneWidth() - filePaneEdgeInset*2
 	}
 	cols := max(1, int(math.Floor(float64((availW+gridColGap)/(gridItemMinWidth+gridColGap)))))
-	if t.GridState.cols != cols && t.GridState.cols > 0 {
-		if first, _ := t.GridState.Visible(); first > 0 {
-			t.GridState.ListState.ScrollTo(first*t.GridState.cols/cols, ui.Start)
+	prevCols := t.GridState.cols
+	t.GridState.cols = cols
+	if prevCols != cols && prevCols > 0 {
+		if t.SelectedIdx >= 0 && t.SelectedIdx < len(items) {
+			t.GridState.ScrollIntoView(t.SelectedIdx)
+		} else if first, _ := t.GridState.Visible(); first > 0 {
+			t.GridState.ListState.ScrollTo(first*prevCols/cols, ui.Start)
 		}
 	}
-	t.GridState.cols = cols
 	rows := (len(items) + cols - 1) / cols
 
 	gridEl := ui.List(c, &t.GridState.ListState, rows, func(r int) {
