@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/11ucas/sonar/internal/locations"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
@@ -28,7 +29,15 @@ type macVolumeInfo struct {
 }
 
 func (a *App) showLocationsSection(t *Tab) bool {
-	return t != nil && t.HostID == provider.LocalHostID && a.effectivePlatform() == "darwin"
+	if t == nil || t.HostID != provider.LocalHostID {
+		return false
+	}
+	switch a.effectivePlatform() {
+	case "darwin", "windows", "linux":
+		return true
+	default:
+		return false
+	}
 }
 
 func (a *App) macHomeDisplayLabel() string {
@@ -129,6 +138,79 @@ func (a *App) refreshMacLocationsSync() {
 	hasTrash := detectTrashHasItems(a.trashDir())
 	a.macVolumes = vols
 	a.macTrashHasItems = hasTrash
+}
+
+func (a *App) refreshLocationsAsync() {
+	if a.effectivePlatform() == "darwin" {
+		a.refreshMacLocationsAsync()
+		return
+	}
+	a.refreshPlatformLocationsAsync()
+}
+
+func (a *App) detectPlatformLocations(homeDir string) []locations.Item {
+	if a.platformLocDetectFn != nil {
+		return a.platformLocDetectFn(homeDir)
+	}
+	return locations.List(homeDir)
+}
+
+func (a *App) refreshPlatformLocationsSync() {
+	plat := a.effectivePlatform()
+	if plat != "windows" && plat != "linux" {
+		return
+	}
+	a.platformLocations = a.detectPlatformLocations(a.homeDir)
+}
+
+func (a *App) refreshPlatformLocationsAsync() {
+	plat := a.effectivePlatform()
+	if plat != "windows" && plat != "linux" {
+		return
+	}
+	a.platformLocMu.Lock()
+	if a.platformLocRefreshing {
+		a.platformLocPending = true
+		a.platformLocMu.Unlock()
+		return
+	}
+	a.platformLocRefreshing = true
+	a.platformLocMu.Unlock()
+
+	homeDir := a.homeDir
+	win := a.win
+	go func() {
+		defer func() {
+			a.platformLocMu.Lock()
+			again := a.platformLocPending
+			a.platformLocPending = false
+			a.platformLocRefreshing = false
+			a.platformLocMu.Unlock()
+			if again {
+				a.refreshPlatformLocationsAsync()
+			}
+		}()
+		items := a.detectPlatformLocations(homeDir)
+		if win != nil {
+			win.Update(func() {
+				a.platformLocations = items
+			})
+		} else {
+			a.platformLocations = items
+		}
+	}()
+}
+
+func (a *App) openSystemTrash() {
+	var err error
+	if a.openSystemTrashFn != nil {
+		err = a.openSystemTrashFn()
+	} else {
+		err = locations.OpenSystemTrash()
+	}
+	if err != nil {
+		a.statusNote = err.Error()
+	}
 }
 
 func (a *App) refreshMacLocationsAsync() {
@@ -403,6 +485,11 @@ func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
 		return
 	}
 
+	if a.effectivePlatform() != "darwin" {
+		a.viewSidebarPlatformLocationsSection(c, t)
+		return
+	}
+
 	a.sidebarSectionLabel(c.Key("sidebar:locations-header"), a.t("sidebar.locations"))
 
 	// 1. iCloud Drive
@@ -648,4 +735,96 @@ func (a *App) viewTrashDirectoryFooter(c *ui.Context, t *Tab) {
 				})
 			}
 		})
+}
+
+func (a *App) viewSidebarPlatformLocationsSection(c *ui.Context, t *Tab) {
+	if len(a.platformLocations) == 0 {
+		return
+	}
+	a.sidebarSectionLabel(c.Key("sidebar:locations-header"), a.t("sidebar.locations"))
+	for _, item := range a.platformLocations {
+		loc := item
+		icon, iconColor := a.locationIconAndColor(loc.Kind)
+		label := a.locationDisplayLabel(loc)
+		if loc.ExternalApp {
+			a.viewSidebarExternalTrashRow(c, icon, iconColor, label)
+			continue
+		}
+		if loc.Path == "" {
+			continue
+		}
+		a.viewSidebarLocationDirRow(
+			c,
+			t,
+			"sidebar:loc:"+loc.ID,
+			icon,
+			iconColor,
+			label,
+			loc.Path,
+			false,
+			loc.Kind == locations.KindOptical,
+		)
+	}
+}
+
+func (a *App) viewSidebarExternalTrashRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label string) {
+	row := a.sidebarRow(c.Key("sidebar:loc:external-trash"), icon, iconColor, label, 0, false, false, ui.Color{})
+	if row.Clicked() {
+		a.openSystemTrash()
+	}
+}
+
+func (a *App) locationIconAndColor(kind locations.Kind) (*ui.SVG, ui.Color) {
+	p := a.palette
+	switch kind {
+	case locations.KindRemovable:
+		return theme.IconUsb, p.IconCyan
+	case locations.KindOptical:
+		return theme.IconDisc, p.TextSecondary
+	case locations.KindNetwork:
+		return theme.IconNetworkDrive, p.AccentInfo
+	case locations.KindCloud:
+		return theme.IconCloud, p.IconCyan
+	case locations.KindTrash:
+		return theme.IconTrash, p.TextSecondary
+	case locations.KindRoot, locations.KindDisk:
+		fallthrough
+	default:
+		return theme.IconHardDrive, p.TextSecondary
+	}
+}
+
+func (a *App) locationDisplayLabel(item locations.Item) string {
+	switch item.Kind {
+	case locations.KindRoot:
+		if item.Label != "" {
+			return item.Label
+		}
+		return a.t("location.root_fs")
+	case locations.KindTrash:
+		if item.ExternalApp || a.effectivePlatform() == "windows" {
+			return a.t("location.recycle_bin")
+		}
+		return a.t("sidebar.trash")
+	case locations.KindDisk, locations.KindRemovable, locations.KindOptical, locations.KindNetwork:
+		if item.VolumeTag != "" {
+			if item.Label != "" {
+				return item.Label + " (" + item.VolumeTag + ")"
+			}
+			switch item.Kind {
+			case locations.KindRemovable:
+				return a.tf("location.removable_disk", item.VolumeTag)
+			case locations.KindOptical:
+				return a.tf("location.optical_drive", item.VolumeTag)
+			case locations.KindNetwork:
+				return a.tf("location.network_drive", item.VolumeTag)
+			default:
+				return a.tf("location.local_disk", item.VolumeTag)
+			}
+		}
+	}
+	if item.Label != "" {
+		return item.Label
+	}
+	return item.Path
 }

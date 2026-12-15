@@ -22,6 +22,7 @@ import (
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
+	"github.com/11ucas/sonar/internal/locations"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	"github.com/11ucas/sonar/internal/recent"
@@ -567,6 +568,14 @@ type App struct {
 	macLocRefreshing      bool
 	macLocPending         bool
 	macVolumesWatchCancel context.CancelFunc
+
+	// Windows/Linux sidebar Locations (drives, mounts, cloud, trash)
+	platformLocations     []locations.Item
+	platformLocDetectFn   func(homeDir string) []locations.Item
+	openSystemTrashFn     func() error
+	platformLocMu         sync.Mutex
+	platformLocRefreshing bool
+	platformLocPending    bool
 
 	// Latest operation feedback (written but no longer rendered in a status bar)
 	statusNote string
@@ -1289,7 +1298,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			a.win.Update(func() {
 				a.refreshVisibleRecentTabsOnFocus()
 				a.retryVisibleDirPermissionTabs()
-				a.refreshMacLocationsAsync()
+				a.refreshLocationsAsync()
 			})
 		}
 	})
@@ -1319,7 +1328,7 @@ func (a *App) startDeferredInit() {
 	icloudEnabled := a.icloudEnabled()
 
 	a.delaySkeleton(&a.favoritesSkeleton, nil)
-	a.refreshMacLocationsAsync()
+	a.refreshLocationsAsync()
 	a.startMacVolumesWatcher()
 	go func() {
 		favs := resolveFavorites(home, favSnap)

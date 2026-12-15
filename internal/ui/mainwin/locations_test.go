@@ -10,6 +10,7 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/i18n"
+	"github.com/11ucas/sonar/internal/locations"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/egoist/mygo/ui"
 )
@@ -103,12 +104,12 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 		t.Fatalf("expected Trash footer with Empty Trash button")
 	}
 
-	// Non-macOS platform hides Locations section
+	// Non-macOS platform hides macOS-specific Locations items
 	app.navigateTo(app.curTab(), provider.LocalHostID, homeDir, "")
 	app.SetChromePlatform("linux")
 	tt.Frame()
 	if tt.HasText("废纸篓") || tt.HasText("Audio CD") || tt.HasText("iCloud 云盘") {
-		t.Fatalf("expected Locations section hidden on non-darwin platform")
+		t.Fatalf("expected macOS-specific Locations items hidden on non-darwin platform")
 	}
 
 	// Remote host hides local Mac Locations section
@@ -268,5 +269,90 @@ func TestLocationsDisableTopbarPathEdit(t *testing.T) {
 	app.startPathEdit(app.curTab())
 	if !app.curTab().PathEditing {
 		t.Fatalf("expected startPathEdit to activate PathEditing for homeDir")
+	}
+}
+
+func TestSidebarPlatformLocationsWindowsAndLinux(t *testing.T) {
+	app, homeDir, _ := newLocationsTestApp(t, i18n.LangZH)
+	driveC := filepath.Join(t.TempDir(), "driveC")
+	driveD := filepath.Join(t.TempDir(), "driveD")
+	usbDir := filepath.Join(t.TempDir(), "USB")
+	linuxTrash := filepath.Join(t.TempDir(), "linux-trash")
+	for _, d := range []string{driveC, driveD, usbDir, linuxTrash} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. Windows Locations: System (C:), unnamed D:, optical E:, and external Recycle Bin
+	app.SetChromePlatform("windows")
+	trashOpened := 0
+	app.openSystemTrashFn = func() error {
+		trashOpened++
+		return nil
+	}
+	app.platformLocDetectFn = func(string) []locations.Item {
+		return []locations.Item{
+			{Kind: locations.KindDisk, ID: "win:C:", Label: "System", VolumeTag: "C:", Path: driveC},
+			{Kind: locations.KindDisk, ID: "win:D:", VolumeTag: "D:", Path: driveD},
+			{Kind: locations.KindOptical, ID: "win:E:", VolumeTag: "E:", Path: filepath.Join(t.TempDir(), "empty-optical")},
+			{Kind: locations.KindTrash, ID: "trash", ExternalApp: true},
+		}
+	}
+	app.refreshPlatformLocationsSync()
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	for _, want := range []string{"位置", "System (C:)", "本地磁盘 (D:)", "光驱 (E:)", "回收站"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected Windows Locations to contain %q", want)
+		}
+	}
+
+	if err := tt.Click("System (C:)"); err != nil {
+		t.Fatalf("click System (C:): %v", err)
+	}
+	tt.Frame()
+	if got := cleanPathForHost(provider.LocalHostID, app.curTab().Dir); got != cleanPathForHost(provider.LocalHostID, driveC) {
+		t.Fatalf("expected tab Dir %q after clicking System (C:), got %q", driveC, got)
+	}
+
+	// Clicking Recycle Bin invokes OS handler and does not navigate current tab
+	if err := tt.Click("回收站"); err != nil {
+		t.Fatalf("click Recycle Bin: %v", err)
+	}
+	tt.Frame()
+	if trashOpened != 1 {
+		t.Fatalf("expected openSystemTrashFn called once, got %d", trashOpened)
+	}
+	if got := cleanPathForHost(provider.LocalHostID, app.curTab().Dir); got != cleanPathForHost(provider.LocalHostID, driveC) {
+		t.Fatalf("expected tab Dir to remain %q after clicking Recycle Bin, got %q", driveC, got)
+	}
+
+	// 2. Linux Locations: File System (/), removable mount, and Trash directory
+	app.navigateTo(app.curTab(), provider.LocalHostID, homeDir, "")
+	app.SetChromePlatform("linux")
+	app.platformLocDetectFn = func(string) []locations.Item {
+		return []locations.Item{
+			{Kind: locations.KindRoot, ID: "root", Path: "/"},
+			{Kind: locations.KindRemovable, ID: "mount:" + usbDir, Label: "My USB", Path: usbDir},
+			{Kind: locations.KindTrash, ID: "trash", Path: linuxTrash},
+		}
+	}
+	app.refreshPlatformLocationsSync()
+	tt.Frame()
+
+	for _, want := range []string{"文件系统", "My USB", "废纸篓"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected Linux Locations to contain %q", want)
+		}
+	}
+	if err := tt.Click("My USB"); err != nil {
+		t.Fatalf("click My USB: %v", err)
+	}
+	tt.Frame()
+	if got := cleanPathForHost(provider.LocalHostID, app.curTab().Dir); got != cleanPathForHost(provider.LocalHostID, usbDir) {
+		t.Fatalf("expected tab Dir %q after clicking My USB, got %q", usbDir, got)
 	}
 }
