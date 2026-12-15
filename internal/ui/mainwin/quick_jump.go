@@ -135,6 +135,7 @@ func (a *App) quickTotalHits() int {
 }
 
 func (a *App) resetQuickSelection() {
+	a.quickSection = quickSectionMedia
 	a.quickMediaSel = 0
 	a.quickAppSel = 0
 	a.quickOtherSel = 0

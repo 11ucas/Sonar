@@ -154,20 +154,19 @@ func TestQuickJumpStructuredSections2DNavigationAndActivation(t *testing.T) {
 	app.quickResultsQ = "s"
 	app.quickPendingQ = "s"
 	app.quickResultsValid = true
-	app.applyCategorizedQuickHits(
-		[]search.Hit{
-			{HostID: provider.LocalHostID, Path: img1, DisplayPath: img1, Name: "sunset.png", Category: search.CategoryMedia, MediaKind: search.MediaImage},
-			{HostID: provider.LocalHostID, Path: vid1, DisplayPath: vid1, Name: "demo.mp4", Category: search.CategoryMedia, MediaKind: search.MediaVideo},
-		},
-		[]search.Hit{
-			{HostID: provider.LocalHostID, Path: app1, DisplayPath: app1, Name: "Safari.app", DisplayName: "Safari", IsDir: true, Category: search.CategoryApp},
-			{HostID: provider.LocalHostID, Path: app2, DisplayPath: app2, Name: "Slack.app", DisplayName: "Slack", IsDir: true, Category: search.CategoryApp},
-		},
-		[]search.Hit{
-			{HostID: provider.LocalHostID, Path: doc1, DisplayPath: doc1, Name: "notes.txt", Category: search.CategoryOther},
-			{HostID: provider.LocalHostID, Path: doc2, DisplayPath: doc2, Name: "readme.md", Category: search.CategoryOther},
-		},
-	)
+	mediaHits := []search.Hit{
+		{HostID: provider.LocalHostID, Path: img1, DisplayPath: img1, Name: "sunset.png", Category: search.CategoryMedia, MediaKind: search.MediaImage},
+		{HostID: provider.LocalHostID, Path: vid1, DisplayPath: vid1, Name: "demo.mp4", Category: search.CategoryMedia, MediaKind: search.MediaVideo},
+	}
+	appHits := []search.Hit{
+		{HostID: provider.LocalHostID, Path: app1, DisplayPath: app1, Name: "Safari.app", DisplayName: "Safari", IsDir: true, Category: search.CategoryApp},
+		{HostID: provider.LocalHostID, Path: app2, DisplayPath: app2, Name: "Slack.app", DisplayName: "Slack", IsDir: true, Category: search.CategoryApp},
+	}
+	otherHits := []search.Hit{
+		{HostID: provider.LocalHostID, Path: doc1, DisplayPath: doc1, Name: "notes.txt", Category: search.CategoryOther},
+		{HostID: provider.LocalHostID, Path: doc2, DisplayPath: doc2, Name: "readme.md", Category: search.CategoryOther},
+	}
+	app.applyCategorizedQuickHits(mediaHits, appHits, otherHits)
 	app.resetQuickSelection()
 	tt.Frame()
 
@@ -248,6 +247,7 @@ func TestQuickJumpStructuredSections2DNavigationAndActivation(t *testing.T) {
 	app.quickResultsQ = "s"
 	app.quickPendingQ = "s"
 	app.quickResultsValid = true
+	app.applyCategorizedQuickHits(mediaHits, appHits, otherHits)
 	app.selectQuickItem(quickSectionMedia, 0)
 	app.curTab().ShowPreview = false
 	tt.Frame()
@@ -508,4 +508,87 @@ func TestRenderQuickJumpRedesignSnapshots(t *testing.T) {
 	app.SetThemeMode("light")
 	app.selectQuickItem(quickSectionMedia, 0)
 	save("03-global-search-light.png")
+}
+
+func TestQuickJumpClearsStateOnHide(t *testing.T) {
+	app, tmp, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	docPath := filepath.Join(tmp, "alpha_note.txt")
+	if err := os.WriteFile(docPath, []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tt := ui.NewTester(app.View, 1080, 760)
+	tt.Frame()
+
+	populateAndDirtyQuickJump := func() {
+		tt.Key(ui.Cmd, ui.KeyK)
+		tt.Frame()
+		if !app.quickOpen {
+			t.Fatal("expected Cmd+K to open Quick-Jump")
+		}
+		app.quickQuery = "alpha"
+		app.quickPendingQ = "alpha"
+		app.quickResultsQ = "alpha"
+		app.quickResultsValid = true
+		app.quickScanDir = tmp
+		app.quickStatus = search.Partial
+		app.quickInputEditing = true
+		app.quickBodyScroll.Y = 48
+		app.applyCategorizedQuickHits(nil, nil, []search.Hit{
+			{HostID: provider.LocalHostID, Path: docPath, DisplayPath: docPath, Name: "alpha_note.txt", Category: search.CategoryOther},
+		})
+		app.selectQuickItem(quickSectionOther, 0)
+		tt.Frame()
+		tt.Advance(250 * time.Millisecond)
+		tt.Frame()
+	}
+
+	assertQuickJumpReset := func(how string) {
+		t.Helper()
+		if app.quickOpen {
+			t.Fatalf("%s: expected quickOpen to be false", how)
+		}
+		if app.quickQuery != "" || app.quickPendingQ != "" || app.quickResultsQ != "" || app.quickResultsValid {
+			t.Fatalf("%s: expected query/results cleared, got query=%q pending=%q resultsQ=%q valid=%v",
+				how, app.quickQuery, app.quickPendingQ, app.quickResultsQ, app.quickResultsValid)
+		}
+		if len(app.quickHits) != 0 || len(app.quickMediaHits) != 0 || len(app.quickAppHits) != 0 || len(app.quickOtherHits) != 0 {
+			t.Fatalf("%s: expected hits cleared, got hits=%d media=%d apps=%d other=%d",
+				how, len(app.quickHits), len(app.quickMediaHits), len(app.quickAppHits), len(app.quickOtherHits))
+		}
+		if app.quickScanDir != "" || app.quickStatus != "" || app.quickInputEditing || app.quickBodyScroll.Y != 0 {
+			t.Fatalf("%s: expected scope/status/scroll reset, got scanDir=%q status=%q editing=%v scrollY=%v",
+				how, app.quickScanDir, app.quickStatus, app.quickInputEditing, app.quickBodyScroll.Y)
+		}
+		tt.Advance(250 * time.Millisecond)
+		tt.Frame()
+	}
+
+	// 1. Escape key
+	populateAndDirtyQuickJump()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	assertQuickJumpReset("Escape")
+
+	// 2. Backdrop click (top-left corner outside centered modal)
+	populateAndDirtyQuickJump()
+	tt.ClickAt(8, 8)
+	tt.Frame()
+	assertQuickJumpReset("Backdrop click")
+
+	// 3. Cmd+K toggle close
+	populateAndDirtyQuickJump()
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	assertQuickJumpReset("Cmd+K toggle")
+
+	// 4. Re-opening starts in initial empty state
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	if !app.quickOpen || app.quickQuery != "" || app.quickScanDir != "" || app.quickSelected != 0 {
+		t.Fatalf("expected reopened Quick-Jump in initial state, open=%v query=%q scanDir=%q sel=%d",
+			app.quickOpen, app.quickQuery, app.quickScanDir, app.quickSelected)
+	}
 }
