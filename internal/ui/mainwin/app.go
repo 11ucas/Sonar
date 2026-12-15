@@ -3845,10 +3845,7 @@ func (a *App) View(c *ui.Context) {
 	}
 
 	// Unified Settings Modal
-	if a.viewModalWithOptions(c, "modal:settings", &a.settingsOpen, false, modalOptions{
-		opaque:            true,
-		dismissOnBackdrop: true,
-	}, func() {
+	if a.viewModal(c, "modal:settings", &a.settingsOpen, false, func() {
 		a.viewSettingsModal(c)
 	}) {
 		a.onSettingsModalClosed()
@@ -3862,10 +3859,7 @@ func (a *App) View(c *ui.Context) {
 	}
 
 	// Add Remote Host Modal (v0.3)
-	if a.viewModalWithOptions(c, "modal:add-host", &a.addHostOpen, false, modalOptions{
-		opaque:            true,
-		dismissOnBackdrop: true,
-	}, func() {
+	if a.viewModal(c, "modal:add-host", &a.addHostOpen, false, func() {
 		a.viewAddHostModal(c)
 	}) {
 		a.closeHostModal()
@@ -3888,10 +3882,7 @@ func (a *App) View(c *ui.Context) {
 	}
 
 	// iCloud Drive opt-in enable modal (shown before requesting macOS iCloud Drive access).
-	if a.viewModalWithOptions(c, "modal:icloud-enable", &a.icloudEnableOpen, false, modalOptions{
-		opaque:            true,
-		dismissOnBackdrop: true,
-	}, func() {
+	if a.viewModal(c, "modal:icloud-enable", &a.icloudEnableOpen, false, func() {
 		a.viewICloudEnableModal(c)
 	}) {
 		a.closeICloudEnableModal()

@@ -107,6 +107,33 @@ func TestQuickJumpUsesLiquidGlassAndAddHostModalIsOpaque(t *testing.T) {
 			if app.addHostOpen {
 				t.Fatal("expected Escape to close Add Device modal")
 			}
+
+			// Default App Picker modal is opaque (no liquid glass blur).
+			app.openAppPickerModal(config.DefaultAppCategoryImage)
+			tt.Frame()
+			tt.Advance(300 * time.Millisecond)
+			if !app.appPickerOpen {
+				t.Fatal("expected App Picker modal to open")
+			}
+			requireOpaqueModalPanel(t, "app-picker", app, tt, palette)
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			tt.Advance(300 * time.Millisecond)
+			if app.appPickerOpen {
+				t.Fatal("expected Escape to close App Picker modal")
+			}
+
+			// Native Tag Picker modal is opaque (no liquid glass blur).
+			app.nativeTagPickerOpen = true
+			tt.Frame()
+			tt.Advance(300 * time.Millisecond)
+			requireOpaqueModalPanel(t, "native-tags", app, tt, palette)
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			tt.Advance(300 * time.Millisecond)
+			if app.nativeTagPickerOpen {
+				t.Fatal("expected Escape to close Native Tag Picker modal")
+			}
 		})
 	}
 }
