@@ -84,7 +84,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 					favIdx := idx
 					favItem := fav
 					active := t.CategoryID == "" && samePathForHost(t.HostID, t.Dir, favItem.Path)
-					row := a.sidebarRow(c.Key("sidebar:fav:"+string(t.HostID)+":"+favItem.Path), favItem.Icon, favoriteIconColorForKind(p, favItem.Kind), a.favoriteDisplayLabelForHost(t.HostID, favItem), 0, false, active, ui.Color{}).
+					row := a.sidebarRowWithBadge(c.Key("sidebar:fav:"+string(t.HostID)+":"+favItem.Path), favItem.Icon, favoriteIconColorForKind(p, favItem.Kind), a.favoriteDisplayLabelForHost(t.HostID, favItem), a.favoriteHomeBadgeForHost(t.HostID, favItem), 0, false, active, ui.Color{}).
 						Drag(SidebarDragPayload{
 							Kind:   SidebarDragFavorite,
 							HostID: t.HostID,
@@ -519,6 +519,10 @@ func (a *App) sidebarSectionLabel(c *ui.Context, title string) ui.Element {
 }
 
 func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label string, count int, countLoading bool, active bool, statusDot ui.Color) ui.Element {
+	return a.sidebarRowWithBadge(c, icon, iconColor, label, "", count, countLoading, active, statusDot)
+}
+
+func (a *App) sidebarRowWithBadge(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label, badge string, count int, countLoading bool, active bool, statusDot ui.Color) ui.Element {
 	p := a.palette
 	row := ui.Row(c).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
 	targetBg := transparentOf(p.BgHover)
@@ -542,7 +546,16 @@ func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label 
 		if icon != nil {
 			ui.Icon(c, icon).Size(15, 15).TextColor(iconColor)
 		}
-		ui.Text(c, label).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
+		if badge != "" {
+			ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, label).FontSize(13).TextColor(textCol).SingleLine().Shrink(0)
+				ui.Box(c).Padding(1, 7).Radius(99).Background(p.TechBlueBg).MinWidth(0).Shrink(1).Children(func() {
+					ui.Text(c, badge).FontSize(11).FontWeight(500).TextColor(p.TechBlueText).SingleLine().TruncateMiddle()
+				})
+			})
+		} else {
+			ui.Text(c, label).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
+		}
 		if countLoading {
 			a.viewSidebarCountPillSkeleton(c)
 		} else if count > 0 {
