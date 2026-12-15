@@ -259,7 +259,7 @@ func (a *App) viewGitProjectHeaderRight(c *ui.Context, pane *DirPane, t *Tab, se
 	// 1. Worktree Pill
 	wtName := t.GitStatus.CurrentWorktreeName
 	if wtName == "" {
-		wtName = a.t("git.worktree_main_label")
+		wtName = "main"
 	}
 	wtBtn := ui.Row(c.Key(fmt.Sprintf("git-worktree-pill:%d", pane.ID))).
 		Shrink(0).Height(topbarControlSize).PaddingX(10).Gap(5).Radius(99).

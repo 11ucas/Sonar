@@ -95,7 +95,7 @@ func Inspect(ctx context.Context, dir string) (RepoStatus, error) {
 		for _, wt := range st.Worktrees {
 			if wt.IsCurrent {
 				if wt.IsMain {
-					st.CurrentWorktreeName = "main worktree"
+					st.CurrentWorktreeName = "main"
 				} else {
 					st.CurrentWorktreeName = filepath.Base(wt.Path)
 				}
@@ -104,7 +104,7 @@ func Inspect(ctx context.Context, dir string) (RepoStatus, error) {
 		}
 	}
 	if st.CurrentWorktreeName == "" {
-		st.CurrentWorktreeName = "main worktree"
+		st.CurrentWorktreeName = "main"
 	}
 
 	// Branches (local + remote).
