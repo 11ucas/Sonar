@@ -82,6 +82,19 @@ const (
 	quickSearchDebounce = 200 * time.Millisecond
 )
 
+type gridViewState struct {
+	ui.ListState
+	cols int
+}
+
+func (s *gridViewState) ScrollTo(item int, align ui.Align) {
+	s.ListState.ScrollTo(item/max(s.cols, 1), align)
+}
+
+func (s *gridViewState) ScrollIntoView(item int) {
+	s.ListState.ScrollIntoView(item / max(s.cols, 1))
+}
+
 type Tab struct {
 	ID                   uint64
 	HostID               provider.HostID
@@ -132,7 +145,7 @@ type Tab struct {
 	PathErr              string
 	featureTabBounds     ui.Rect
 	ListState            ui.ListState
-	GridState            ui.GridState
+	GridState            gridViewState
 	TreeState            ui.ListState
 	listScroll           ui.ScrollState
 	gridScroll           ui.ScrollState
@@ -168,6 +181,7 @@ type Tab struct {
 	previewWidthAnimating bool
 	previewSettledOpen    bool
 	lastDirPaneWidth      float32
+	curMainPaneWidth      float32
 	ShowPreview           bool
 	AutoPreview           bool
 	pendingAutoPreview    pendingAutoPreviewState
@@ -1883,7 +1897,7 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 				t.TreeRows = nil
 				t.deselectAll()
 				t.ListState = ui.ListState{}
-				t.GridState = ui.GridState{}
+				t.GridState = gridViewState{}
 			}
 			if t.SelectedIdx >= len(t.Filtered) {
 				if len(t.Filtered) == 0 {
@@ -2083,7 +2097,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 		t.resetTreeState()
 		t.deselectAll()
 		t.ListState = ui.ListState{}
-		t.GridState = ui.GridState{}
+		t.GridState = gridViewState{}
 		t.TreeState = ui.ListState{}
 
 		if listErr != nil {

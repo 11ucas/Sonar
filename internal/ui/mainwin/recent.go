@@ -332,7 +332,7 @@ func (a *App) applyRecentFilterAndSections(t *Tab, resetScroll bool) {
 	if resetScroll {
 		t.deselectAll()
 		t.ListState = ui.ListState{}
-		t.GridState = ui.GridState{}
+		t.GridState = gridViewState{}
 		t.gridScroll = ui.ScrollState{}
 	} else if t.SelectedIdx >= len(t.Filtered) {
 		if len(t.Filtered) == 0 {

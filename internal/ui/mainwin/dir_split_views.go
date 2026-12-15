@@ -121,18 +121,23 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 				a.ensureTabPreviewTree(t)
 				sideMin, mainMin := previewSplitBoundsForLeafCount(leafCount)
 				a.viewCollapsibleSplit(c, collapsibleSplitConfig{
-					key:         fmt.Sprintf("split:preview:%d", pane.ID),
-					open:        t.ShowPreview,
-					splitSecond: true,
-					size:        &t.PreviewWidth,
-					overshoot:   &t.previewDragOvershoot,
-					sideMin:     sideMin,
-					mainMin:     mainMin,
+					key:            fmt.Sprintf("split:preview:%d", pane.ID),
+					open:           t.ShowPreview,
+					splitSecond:    true,
+					size:           &t.PreviewWidth,
+					overshoot:      &t.previewDragOvershoot,
+					sideMin:        sideMin,
+					mainMin:        mainMin,
 					resetSize:      defaultPreviewWidth,
 					hideDivider:    true,
 					handleTopInset: dirPaneTabsHeaderHeight,
 					syncAdaptive: func(total float32, settledOpen bool) bool {
 						return a.syncTabPreviewSplitFrame(t, total, settledOpen)
+					},
+					onProgress: func(_ float32, span float32) {
+						if t.lastDirPaneWidth > 0 {
+							t.curMainPaneWidth = max(t.lastDirPaneWidth-span, 0)
+						}
 					},
 					onWidthSettled: func() {
 						t.previewWidthAnimating = false

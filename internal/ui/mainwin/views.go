@@ -1041,6 +1041,7 @@ type gridTileSpec struct {
 	syncLoad          bool
 	tooltip           bool
 	dropTargets       bool
+	fixedWidth        float32
 }
 
 func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
@@ -1050,11 +1051,14 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 	isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && !ent.IsCloudOnly() && IsRasterImageExt(entryIconExtension(ent))
 	active := spec.selected
 
-	item := a.attachEntryDrag(
-		ui.Column(c.Key(spec.key)).FillWidth().Height(gridItemHeight).Padding(4).Gap(4).AlignItems(ui.Center).
-			Radius(9).Border(1, transparentOf(p.BorderSubtle)).Cursor(ui.CursorPointer),
-		spec.tab, ent, spec.idx,
-	)
+	tileCol := ui.Column(c.Key(spec.key)).Height(gridItemHeight).Padding(4).Gap(4).AlignItems(ui.Center).
+		Radius(9).Border(1, transparentOf(p.BorderSubtle)).Cursor(ui.CursorPointer)
+	if spec.fixedWidth > 0 {
+		tileCol.Width(spec.fixedWidth).Shrink(0)
+	} else {
+		tileCol.FillWidth()
+	}
+	item := a.attachEntryDrag(tileCol, spec.tab, ent, spec.idx)
 	*spec.itemRects = append(*spec.itemRects, marqueeItemRect{Path: ent.Path, Idx: spec.idx, Bounds: item.Bounds()})
 	if item.Pressed() || item.Dragging() {
 		*spec.anyItemInteracted = true
@@ -1160,6 +1164,7 @@ func (a *App) viewGridFileIcon(c *ui.Context, ent provider.Entry) {
 }
 
 func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32) {
+	const gridColGap float32 = 10
 	syncLoad := a.win == nil
 	items := t.Filtered
 	var pendingAction func()
@@ -1167,25 +1172,47 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState
 	anyItemInteracted := false
 	nearGridEnd := false
 	multiActive := len(t.SelectedSet) > 1
-	gridEl := ui.GridView(c, &t.GridState, len(items), gridItemMinWidth, gridItemHeight, func(i int) {
-		if t.CategoryID != "" && t.CategoryHasMore && !t.CategoryLoadingMore && len(items) >= categoryPageSize && i >= len(items)-6 {
-			nearGridEnd = true
+
+	availW := t.curMainPaneWidth - filePaneEdgeInset
+	if availW <= 0 {
+		availW = a.estimateFilePaneWidth() - filePaneEdgeInset*2
+	}
+	cols := max(1, int(math.Floor(float64((availW+gridColGap)/(gridItemMinWidth+gridColGap)))))
+	prevCols := t.GridState.cols
+	t.GridState.cols = cols
+	if prevCols != cols && prevCols > 0 {
+		if t.SelectedIdx >= 0 && t.SelectedIdx < len(items) {
+			t.GridState.ScrollIntoView(t.SelectedIdx)
+		} else if first, _ := t.GridState.Visible(); first > 0 {
+			t.GridState.ListState.ScrollTo(first*prevCols/cols, ui.Start)
 		}
-		ent := items[i]
-		a.viewGridTile(c, gridTileSpec{
-			key:               "grid:" + string(ent.HostID) + ":" + ent.Path,
-			tab:               t,
-			idx:               i,
-			ent:               ent,
-			selected:          t.isPathSelected(ent.Path, i),
-			multiActive:       multiActive,
-			dragState:         dragState,
-			pendingAction:     &pendingAction,
-			itemRects:         &itemRects,
-			anyItemInteracted: &anyItemInteracted,
-			syncLoad:          syncLoad,
-			tooltip:           t.CategoryID != "",
-			dropTargets:       true,
+	}
+	rows := (len(items) + cols - 1) / cols
+
+	gridEl := ui.List(c, &t.GridState.ListState, rows, func(r int) {
+		ui.Row(c).Gap(gridColGap).FillWidth().Children(func() {
+			for i := r * cols; i < min(len(items), (r+1)*cols); i++ {
+				if t.CategoryID != "" && t.CategoryHasMore && !t.CategoryLoadingMore && len(items) >= categoryPageSize && i >= len(items)-6 {
+					nearGridEnd = true
+				}
+				ent := items[i]
+				a.viewGridTile(c, gridTileSpec{
+					key:               "grid:" + string(ent.HostID) + ":" + ent.Path,
+					tab:               t,
+					idx:               i,
+					ent:               ent,
+					selected:          t.isPathSelected(ent.Path, i),
+					multiActive:       multiActive,
+					dragState:         dragState,
+					pendingAction:     &pendingAction,
+					itemRects:         &itemRects,
+					anyItemInteracted: &anyItemInteracted,
+					syncLoad:          syncLoad,
+					tooltip:           t.CategoryID != "",
+					dropTargets:       true,
+					fixedWidth:        gridItemMinWidth,
+				})
+			}
 		})
 	}).Grow(1).FillWidth().Gap(10).Padding(topOffset+6, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 	gridEl.TrackScroll(&t.gridScroll)

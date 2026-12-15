@@ -2,6 +2,7 @@ package mainwin
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"os"
 	"path/filepath"
@@ -742,5 +743,116 @@ func TestPreviewSplitHoverShowsGradientHandleLine(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	if afterDiff := absDiff(tt.Image(), midY); afterDiff != 0 {
 		t.Fatalf("expected preview split handle line to fade out when pointer leaves, got diff=%d", afterDiff)
+	}
+}
+
+func TestGridViewStableDuringPreviewExpandAndCollapse(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"alpha.txt", "beta.txt", "c.txt", "d.txt", "e.txt", "f.txt", "g.txt", "h.txt"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("data"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app, _ := newTestAppForTree(t, root)
+	app.SetViewMode(ViewGrid)
+	app.setPreviewOpen(false)
+	tt := ui.NewTester(app.View, 1200, 760)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	crop := func(src *image.RGBA, rect image.Rectangle) *image.RGBA {
+		dst := image.NewRGBA(image.Rect(0, 0, rect.Dx(), rect.Dy()))
+		for y := rect.Min.Y; y < rect.Max.Y; y++ {
+			for x := rect.Min.X; x < rect.Max.X; x++ {
+				dst.SetRGBA(x-rect.Min.X, y-rect.Min.Y, src.RGBAAt(x, y))
+			}
+		}
+		return dst
+	}
+
+	// Open preview: the preview pane pushes smoothly while remaining grid columns
+	// keep their fixed width and horizontal position without jittering.
+	app.setPreviewOpen(true)
+	tt.Frame()
+	if !tt.FramePending() {
+		t.Fatalf("expected preview expand animation to run smoothly")
+	}
+	// Sample the first row's first two grid columns (which stay on row 0 throughout).
+	// Column 1: [224, 368], Column 2: [378, 522].
+	stableColsROI := image.Rect(226, 95, 520, 255)
+	openFirst := crop(tt.Image(), stableColsROI)
+	for step := range 8 {
+		tt.Advance(32 * time.Millisecond)
+		cur := crop(tt.Image(), stableColsROI)
+		if !imagesEqual(openFirst, cur) {
+			t.Fatalf("expected remaining grid columns to stay pixel-stable during preview expand (step %d)", step)
+		}
+	}
+	if tt.FramePending() {
+		t.Fatalf("expected preview expand animation to settle within 256ms")
+	}
+
+	// Collapse preview: preview slides out smoothly while remaining grid columns
+	// stay pixel-stable without horizontal oscillation.
+	app.setPreviewOpen(false)
+	tt.Frame()
+	if !tt.FramePending() {
+		t.Fatalf("expected preview collapse animation to run smoothly")
+	}
+	collapseFirst := crop(tt.Image(), stableColsROI)
+	for step := range 7 {
+		tt.Advance(32 * time.Millisecond)
+		cur := crop(tt.Image(), stableColsROI)
+		if !imagesEqual(collapseFirst, cur) {
+			t.Fatalf("expected remaining grid columns to stay pixel-stable during preview collapse (step %d)", step)
+		}
+	}
+	if tt.FramePending() {
+		t.Fatalf("expected preview collapse animation to settle within 224ms")
+	}
+}
+
+func TestGridSelectionStaysVisibleAfterPreviewExpandAndCollapse(t *testing.T) {
+	root := t.TempDir()
+	const fileCount = 48
+	for i := range fileCount {
+		name := fmt.Sprintf("item-%02d.txt", i)
+		if err := os.WriteFile(filepath.Join(root, name), []byte("data"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app, _ := newTestAppForTree(t, root)
+	app.SetViewMode(ViewGrid)
+	app.setPreviewOpen(false)
+	tt := ui.NewTester(app.View, 1200, 600)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	// Select an item near the middle/bottom and scroll it into view.
+	tab := app.curTab()
+	const targetIdx = 28
+	targetName := fmt.Sprintf("item-%02d.txt", targetIdx)
+	tab.SelectedIdx = targetIdx
+	tab.AnchorIdx = targetIdx
+	tab.GridState.ScrollIntoView(targetIdx)
+	tt.Frame()
+	if !tt.HasText(targetName) {
+		t.Fatalf("expected %s to be visible before expanding preview", targetName)
+	}
+
+	// Expand preview and let animation settle: selected item must remain visible.
+	app.setPreviewOpen(true)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(targetName) {
+		t.Fatalf("expected %s to remain visible after expanding preview", targetName)
+	}
+
+	// Collapse preview and let animation settle: selected item must remain visible.
+	app.setPreviewOpen(false)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(targetName) {
+		t.Fatalf("expected %s to remain visible after collapsing preview", targetName)
 	}
 }
