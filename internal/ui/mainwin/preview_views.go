@@ -51,7 +51,65 @@ func (a *App) previewFABUsesNativeGlass(pt *PreviewTab) bool {
 	if pt.isMediaImage() && !pt.ImageZoomWebView {
 		return true
 	}
-	return !pt.needsWebView() || a.win == nil
+	return !pt.needsWebView() || (a.win == nil && a.testPreviewWebView == nil)
+}
+
+// previewTabUsesLiveWebView reports whether pt currently mounts a live OS
+// WebView surface inside dirTab's preview pane.
+func (a *App) previewTabUsesLiveWebView(dirTab *Tab, pt *PreviewTab) bool {
+	if a == nil || dirTab == nil || pt == nil {
+		return false
+	}
+	if a.win == nil && a.testPreviewWebView == nil {
+		return false
+	}
+	followsDirectory := pt.Path == "" || !pt.Pinned
+	if followsDirectory && dirTab.browsingSkeletonVisible() {
+		return false
+	}
+	if followsDirectory && dirTab.browsingResultsPending() && len(dirTab.Filtered) == 0 {
+		return false
+	}
+	if pt.Path == "" || followsDirectory && (dirTab.ErrMsg != "" || dirTab.DirAccess != nil) {
+		return false
+	}
+	if pt.Plan.Entry.IsCloudOnly() || a.entryCloudState(pt.Plan.Entry) != provider.CloudNone {
+		return false
+	}
+	if pt.Plan.Kind == preview.KindIncompatible || !pt.needsWebView() {
+		return false
+	}
+	if a.testPreviewWebView != nil {
+		return true
+	}
+	return pt.WV == nil || !pt.WV.IsDestroyed()
+}
+
+// hasVisiblePreviewWebView reports whether any visible directory pane is
+// currently showing a live WebView preview pane.
+func (a *App) hasVisiblePreviewWebView() bool {
+	if a == nil || (a.win == nil && a.testPreviewWebView == nil) || a.dirRoot == nil {
+		return false
+	}
+	found := false
+	a.dirRoot.walkPanes(func(pane *DirPane) {
+		if found || pane == nil {
+			return
+		}
+		t := pane.activeTab()
+		if t == nil || !t.ShowPreview || t.PreviewRoot == nil {
+			return
+		}
+		t.PreviewRoot.walkPanes(func(pp *PreviewPane) {
+			if found || pp == nil {
+				return
+			}
+			if a.previewTabUsesLiveWebView(t, pp.activeTab()) {
+				found = true
+			}
+		})
+	})
+	return found
 }
 
 // previewFABGlassMaterial returns the interactive Liquid Glass material used
@@ -466,10 +524,18 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 				a.viewNativeImagePreview(c, pt)
 			} else if pt.ShowInspector && !pt.Plan.Entry.IsDir {
 				a.viewNativeFileInspector(c, pt)
-			} else if pt.needsWebView() && a.win != nil {
-				a.ensureTabWebView(pt)
-				if pt.WV != nil && !pt.WV.IsDestroyed() {
-					ui.WebView(c, pt.WV).Fill()
+			} else if pt.needsWebView() && (a.win != nil || a.testPreviewWebView != nil) {
+				var wv ui.NativeWebView
+				if a.win != nil {
+					a.ensureTabWebView(pt)
+					if pt.WV != nil && !pt.WV.IsDestroyed() {
+						wv = pt.WV
+					}
+				} else {
+					wv = a.testPreviewWebView
+				}
+				if wv != nil {
+					ui.WebView(c, wv).Fill()
 					if pt.WVSkeleton {
 						a.viewPreviewWebViewSkeleton(c, pt.Plan.PluginID)
 					}

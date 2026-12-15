@@ -1,10 +1,19 @@
 package mainwin
 
 import (
+	"image"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/preview"
+	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestPopupGlassMaterialAndInteractiveColors(t *testing.T) {
@@ -34,6 +43,206 @@ func TestPopupGlassMaterialAndInteractiveColors(t *testing.T) {
 			}
 			if border := popupGlassBorder(p); border.A == 0 || border.A == 255 {
 				t.Fatalf("popup border alpha = %d, want translucent", border.A)
+			}
+		})
+	}
+}
+
+func TestHasVisiblePreviewWebViewDetection(t *testing.T) {
+	app, tt, tmp := newMotionTestApp(t)
+	mdPath := filepath.Join(tmp, "notes.md")
+	_ = os.WriteFile(mdPath, []byte("# Notes\n\n- item\n"), 0o644)
+	app.loadTab(app.curTab())
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	tab := app.curTab()
+	if tab == nil {
+		t.Fatal("expected active tab")
+	}
+	mdEnt, ok := app.statEntryForPreview(provider.LocalHostID, mdPath)
+	if !ok {
+		t.Fatal("failed to stat notes.md")
+	}
+	app.openFileInNewPreviewTab(mdEnt)
+	tab.ShowPreview = true
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	// Without a live window / test WebView, no OS WebView surface is mounted.
+	if app.hasVisiblePreviewWebView() {
+		t.Fatal("expected hasVisiblePreviewWebView() == false without a live window")
+	}
+
+	app.testPreviewWebView = &mygo.WebView{}
+	if !app.hasVisiblePreviewWebView() {
+		t.Fatal("expected hasVisiblePreviewWebView() == true when WebView preview is visible")
+	}
+
+	// Native Inspector replaces the WebView surface.
+	pt := app.activePreviewTab()
+	if pt == nil {
+		t.Fatal("expected active preview tab")
+	}
+	pt.ShowInspector = true
+	if app.hasVisiblePreviewWebView() {
+		t.Fatal("expected hasVisiblePreviewWebView() == false when Inspector is active")
+	}
+	pt.ShowInspector = false
+
+	// Closing preview removes the WebView surface.
+	tab.ShowPreview = false
+	if app.hasVisiblePreviewWebView() {
+		t.Fatal("expected hasVisiblePreviewWebView() == false when preview is hidden")
+	}
+
+	// Raster image uses native preview unless zoomed into WebView.
+	imgPath := filepath.Join(tmp, "photo.png")
+	_ = os.WriteFile(imgPath, []byte("not-a-real-png"), 0o644)
+	tab.ShowPreview = true
+	imgEnt, ok := app.statEntryForPreview(provider.LocalHostID, imgPath)
+	if !ok {
+		t.Fatal("failed to stat photo.png")
+	}
+	app.openFileInNewPreviewTab(imgEnt)
+	pt = app.activePreviewTab()
+	if pt == nil || pt.Plan.Kind != preview.KindWebView {
+		t.Fatalf("expected image preview tab, got %+v", pt)
+	}
+	if app.hasVisiblePreviewWebView() {
+		t.Fatal("expected raster image preview to stay native until zoomed")
+	}
+}
+
+func compositeOverColor(img *image.RGBA, x, y int, bg ui.Color) (uint8, uint8, uint8, uint8) {
+	o := img.PixOffset(x, y)
+	sr, sg, sb, sa := uint32(img.Pix[o]), uint32(img.Pix[o+1]), uint32(img.Pix[o+2]), uint32(img.Pix[o+3])
+	inv := 255 - sa
+	r := uint8((sr*255 + uint32(bg.R)*inv + 127) / 255)
+	g := uint8((sg*255 + uint32(bg.G)*inv + 127) / 255)
+	b := uint8((sb*255 + uint32(bg.B)*inv + 127) / 255)
+	return r, g, b, uint8(sa)
+}
+
+func TestPopupMenuAndQuickJumpAvoidWebViewHoleSeam(t *testing.T) {
+	for _, mode := range []string{config.ThemeLight, config.ThemeDark} {
+		t.Run(mode, func(t *testing.T) {
+			app, tt, tmp := newMotionTestApp(t)
+			app.SetThemeMode(mode)
+			mdPath := filepath.Join(tmp, "notes.md")
+			_ = os.WriteFile(mdPath, []byte("# Notes\n\n- item\n"), 0o644)
+			app.loadTab(app.curTab())
+			app.testPreviewWebView = &mygo.WebView{}
+			tab := app.curTab()
+			mdEnt, ok := app.statEntryForPreview(provider.LocalHostID, mdPath)
+			if !ok {
+				t.Fatal("failed to stat notes.md")
+			}
+			app.openFileInNewPreviewTab(mdEnt)
+			tab.ShowPreview = true
+			tt.Frame()
+			tt.Advance(320 * time.Millisecond)
+
+			img := tt.Image()
+			// Locate the WebView OpHole horizontally on a row well inside the preview content.
+			holeY := 260
+			holeStartX := -1
+			for x := 300; x < img.Bounds().Dx()-40; x++ {
+				if img.RGBAAt(x, holeY).A == 0 {
+					holeStartX = x
+					break
+				}
+			}
+			if holeStartX < 0 {
+				t.Fatalf("expected WebView OpHole in preview pane on row %d", holeY)
+			}
+
+			// Right-click the alpha.txt row near the split boundary so the context menu
+			// straddles both the native file list (left) and the WebView OpHole (right).
+			rowRect, ok := tt.Find("alpha.txt")
+			if !ok {
+				t.Fatal("expected alpha.txt row")
+			}
+			clickX := float32(holeStartX) - 60
+			if clickX < rowRect.X+10 {
+				clickX = rowRect.X + rowRect.W/2
+			}
+			tt.RightClickAt(clickX, rowRect.Y+rowRect.H/2)
+			tt.Frame()
+			tt.Advance(250 * time.Millisecond)
+
+			menu, ok := tt.AccessByRole(ui.RoleMenu, "")
+			if !ok {
+				t.Fatal("expected PopoverMenu to open")
+			}
+			if menu.Bounds.X >= float32(holeStartX) || menu.Bounds.X+menu.Bounds.W <= float32(holeStartX)+30 {
+				t.Fatalf("expected menu %+v to straddle WebView boundary at x=%d", menu.Bounds, holeStartX)
+			}
+
+			// Sample inside the top padding strip of the menu panel on both sides of the boundary.
+			img = tt.Image()
+			sampleY := int(menu.Bounds.Y + 3)
+			leftX := int(menu.Bounds.X + 8)
+			midRightX := holeStartX + 20
+			farRightX := int(menu.Bounds.X + menu.Bounds.W - 8)
+			pageBg := app.palette.BgCanvas
+
+			lr, lg, lb, la := compositeOverColor(img, leftX, sampleY, pageBg)
+			mr, mg, mb, ma := compositeOverColor(img, midRightX, sampleY, pageBg)
+			rr, rg, rb, ra := compositeOverColor(img, farRightX, sampleY, pageBg)
+
+			if la != 255 {
+				t.Fatalf("left menu pixel over native canvas should be opaque after blending, got alpha=%d", la)
+			}
+			if ma == 0 || ma == 255 {
+				t.Fatalf("right menu pixel over WebView hole should be translucent (0 < a < 255), got alpha=%d", ma)
+			}
+			// Right-side samples sit over the same WebView hole and must match tightly;
+			// left-side may sit over a hovered/selected row tint (~2-4 RGB units).
+			if !closeRGB(uint32(mr), uint32(mg), uint32(mb), uint32(rr), uint32(rg), uint32(rb)) {
+				t.Fatalf("right menu surface varies over WebView hole: midRight=(%d,%d,%d a=%d) farRight=(%d,%d,%d a=%d)",
+					mr, mg, mb, ma, rr, rg, rb, ra)
+			}
+			if absDiff(uint32(lr), uint32(mr)) > 8 || absDiff(uint32(lg), uint32(mg)) > 8 || absDiff(uint32(lb), uint32(mb)) > 8 {
+				t.Fatalf("menu surface differs across WebView boundary: left=(%d,%d,%d) midRight=(%d,%d,%d a=%d) farRight=(%d,%d,%d a=%d)",
+					lr, lg, lb, mr, mg, mb, ma, rr, rg, rb, ra)
+			}
+
+			// Under ReduceTransparency, the panel must settle to fully opaque across both sides.
+			tt.SetPreferences(ui.Preferences{ReduceTransparency: true})
+			tt.Frame()
+			tt.Advance(250 * time.Millisecond)
+			img = tt.Image()
+			if a := img.RGBAAt(midRightX, sampleY).A; a != 255 {
+				t.Fatalf("expected opaque panel under ReduceTransparency, got alpha=%d", a)
+			}
+			tt.SetPreferences(ui.Preferences{})
+			tt.CloseMenu()
+			tt.Frame()
+			tt.Advance(220 * time.Millisecond)
+
+			// Quick-Jump modal also straddles the WebView boundary cleanly without dark-grey tearing.
+			app.openQuickJump()
+			tt.Frame()
+			tt.Advance(300 * time.Millisecond)
+			dialog, ok := tt.AccessByRole(ui.RoleDialog, "")
+			if !ok {
+				t.Fatal("expected Quick-Jump dialog")
+			}
+			img = tt.Image()
+			qy := int(dialog.Bounds.Y + dialog.Bounds.H - 6)
+			qLeftX := int(dialog.Bounds.X + 20)
+			qRightX := holeStartX + 40
+			qlr, qlg, qlb, _ := compositeOverColor(img, qLeftX, qy, pageBg)
+			qrr, qrg, qrb, qra := compositeOverColor(img, qRightX, qy, pageBg)
+			if qra == 0 || qra == 255 {
+				t.Fatalf("expected translucent Quick-Jump shell over WebView hole, got alpha=%d", qra)
+			}
+			// Left side has 30% dark backdrop mixed in; tolerance allows that subtle backdrop difference
+			// while rejecting the opaque ~130-level dark-grey shader hole seam.
+			if absDiff(uint32(qlr), uint32(qrr)) > 16 || absDiff(uint32(qlg), uint32(qrg)) > 16 || absDiff(uint32(qlb), uint32(qrb)) > 16 {
+				t.Fatalf("Quick-Jump shell differs sharply across WebView boundary: left=(%d,%d,%d) right=(%d,%d,%d)",
+					qlr, qlg, qlb, qrr, qrg, qrb)
 			}
 		})
 	}
