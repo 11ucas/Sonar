@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/11ucas/sonar/internal/preview"
@@ -712,5 +713,66 @@ func TestPreviewIncompatiblePluginUpgradeCard(t *testing.T) {
 	}
 	if !tt.HasText("Legacy Code") || !tt.HasText(pt.Plan.PluginPath) {
 		t.Fatal("expected the incompatible card to name the plugin and its path")
+	}
+}
+
+func TestPreviewBottomClearanceForFAB(t *testing.T) {
+	if previewFABBottomClearance < previewFABBottom+previewFABHeight {
+		t.Fatalf("previewFABBottomClearance=%v must be >= %v", previewFABBottomClearance, previewFABBottom+previewFABHeight)
+	}
+
+	app, tmp, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "a.go"))
+	if !ok {
+		t.Fatal("failed to stat a.go")
+	}
+	app.openFileInNewPreviewTab(ent)
+	pt := app.activePreviewTab()
+	pt.ShowInspector = true
+	pt.InspectGeneralOpen = true
+	pt.InspectPermsOpen = true
+	pt.InspectInfo.HasMode = true
+	pt.InspectInfo.Mode = 0o644
+	pt.InspectInfo.Owner = "test-owner"
+	pt.InspectInfo.Group = "test-group"
+
+	tt := ui.NewTester(app.View, 1320, 480)
+	tt.Frame()
+
+	previewBtn, ok := tt.Find(app.t("preview.tab_preview"))
+	if !ok {
+		t.Fatal("expected floating Preview button")
+	}
+
+	// Scroll the inspector all the way to the bottom and verify the last row
+	// clears the floating button group.
+	tt.Scroll(previewBtn.X, 240, 0, 2000)
+	tt.Frame()
+	groupRect, ok := tt.Find("test-group")
+	if !ok {
+		t.Fatal("expected test-group row after scrolling inspector to bottom")
+	}
+	if groupRect.Y+groupRect.H > previewBtn.Y {
+		t.Fatalf("expected inspector bottom row (%+v) to clear floating button group (%+v)", groupRect, previewBtn)
+	}
+
+	// Also verify native text fallback leaves bottom clearance above the floating group.
+	pt.ShowInspector = false
+	var lines []string
+	for i := 1; i <= 40; i++ {
+		lines = append(lines, fmt.Sprintf("fallback-line-%02d", i))
+	}
+	pt.NativeTextBody = strings.Join(lines, "\n")
+	tt.Frame()
+	tt.Scroll(previewBtn.X, 240, 0, 2000)
+	tt.Frame()
+	lastLine, ok := tt.Find("fallback-line-40")
+	if !ok {
+		t.Fatal("expected fallback-line-40 after scrolling text fallback to bottom")
+	}
+	if lastLine.Y+lastLine.H > previewBtn.Y {
+		t.Fatalf("expected text fallback bottom line (%+v) to clear floating button group (%+v)", lastLine, previewBtn)
 	}
 }

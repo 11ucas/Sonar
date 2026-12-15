@@ -67,7 +67,11 @@ func (a *App) viewNativeImagePreview(c *ui.Context, pt *PreviewTab) {
 	if ent.HostID == provider.LocalHostID && IsRasterImageExt(ent.Ext) {
 		asset = a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 4096, syncLoad)
 	}
-	box := ui.Box(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Clip()
+	topPad := float32(16)
+	if pt.isMediaImage() {
+		topPad = 82
+	}
+	box := ui.Box(c).Fill().Padding(topPad, 18, previewFABBottomClearance, 18).AlignItems(ui.Center).Justify(ui.Center).Clip()
 	if pt.isMediaImage() {
 		box.HandleInput(func(ev ui.InputEvent) bool {
 			var scale float32
@@ -112,7 +116,7 @@ func (a *App) viewNativeImageInspector(c *ui.Context, dirTab *Tab, pt *PreviewTa
 	}
 
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(14, 16, 20, 16).Gap(14).Children(func() {
+		ui.Column(c).FillWidth().Padding(14, 16, previewFABBottomClearance, 16).Gap(14).Children(func() {
 			// 1. Hero Rounded Native Image Preview
 			hero := ui.Box(c).FillWidth().Height(228).Radius(10).
 				Background(p.BgSidebar).Border(1, p.BorderSubtle).
@@ -220,7 +224,7 @@ func (a *App) viewNativeFileInspector(c *ui.Context, pt *PreviewTab) {
 	p := a.palette
 
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(16, 18, 24, 18).Gap(14).Children(func() {
+		ui.Column(c).FillWidth().Padding(16, 18, previewFABBottomClearance, 18).Gap(14).Children(func() {
 			// 1. Header Icon + File Name & Quick Summary
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 				if a.isLocalMacApp(ent) {
