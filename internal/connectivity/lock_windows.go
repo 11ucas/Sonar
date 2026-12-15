@@ -37,7 +37,7 @@ func acquireHostLock(identityDir string) (*hostFileLock, error) {
 	if err != nil {
 		_ = f.Close()
 		if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
-			return nil, errors.New("Sonar Connect host is already running for this identity")
+			return nil, ErrHostAlreadyRunning
 		}
 		return nil, fmt.Errorf("lock Sonar Connect host: %w", err)
 	}

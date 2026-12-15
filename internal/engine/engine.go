@@ -58,6 +58,7 @@ type Engine struct {
 	icloudMu     sync.Mutex
 	icloudCancel context.CancelFunc
 
+	connectLifecycleMu      sync.Mutex
 	connectMu               sync.Mutex
 	connectHost             *connectivity.Host
 	connectStartErr         string

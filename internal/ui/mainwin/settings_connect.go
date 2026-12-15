@@ -312,7 +312,11 @@ func (a *App) viewSettingsConnect(c *ui.Context) {
 				ui.Column(c).FillWidth().Padding(13, 16).Gap(10).Children(func() {
 					ui.Text(c, a.t("settings.connect_relay_default_hint")).FontSize(10.5).TextColor(p.TextMuted)
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Text(c, a.connectHint(status)).FontSize(11).TextColor(p.TextMuted).Grow(1)
+						hintColor := p.TextMuted
+						if status.Enabled && status.Error != "" {
+							hintColor = p.AccentDanger
+						}
+						ui.Text(c, a.connectHint(status)).FontSize(11).TextColor(hintColor).Grow(1)
 						if status.NeedsReset &&
 							a.connectActionButton(c, "settings-connect-reset", a.t("settings.connect_reset_room"), false, true, a.connectBusy) {
 							a.resetConnectRoom()
@@ -350,7 +354,7 @@ func (a *App) viewSettingsConnect(c *ui.Context) {
 						})
 						ui.Text(c, a.t("settings.connect_host_secret_hint")).FontSize(10.5).TextColor(p.TextMuted)
 					}
-					if a.connectErr != "" {
+					if a.connectErr != "" && a.connectErr != status.Error {
 						ui.Text(c, a.connectErr).FontSize(11.5).TextColor(p.AccentDanger)
 					}
 				})
@@ -467,6 +471,9 @@ func (a *App) connectHint(status engine.ConnectStatus) string {
 		return a.t("settings.connect_off_hint")
 	}
 	if status.Error != "" {
+		if status.Error == connectivity.ErrHostAlreadyRunning.Error() {
+			return a.t("settings.connect_already_running")
+		}
 		return status.Error
 	}
 	if status.RoomID != "" {

@@ -223,6 +223,31 @@ func TestSettingsConnectErrorCanBeReset(t *testing.T) {
 	}
 }
 
+func TestSettingsConnectAlreadyRunningShowsLocalizedMessageOnce(t *testing.T) {
+	app, _, _ := newSettingsDevicesTestApp(t)
+	originalEngine := app.eng
+	app.eng = nil
+	t.Cleanup(func() { app.eng = originalEngine })
+	app.connectDraftsLoaded = true
+	app.connectStatus = engine.ConnectStatus{
+		Enabled: true,
+		State:   connectivity.HostError,
+		Error:   connectivity.ErrHostAlreadyRunning.Error(),
+	}
+	app.connectErr = connectivity.ErrHostAlreadyRunning.Error()
+
+	tt := ui.NewTester(func(c *ui.Context) { app.viewSettingsConnect(c) }, 1000, 800)
+	tt.Frame()
+
+	want := app.t("settings.connect_already_running")
+	if !tt.HasText(want) {
+		t.Fatalf("expected localized already-running message %q", want)
+	}
+	if tt.HasText(connectivity.ErrHostAlreadyRunning.Error()) {
+		t.Fatal("expected raw ErrHostAlreadyRunning text not to be duplicated")
+	}
+}
+
 func hasAccessTooltip(tt *ui.Tester, desc string) bool {
 	for _, info := range tt.AccessAll() {
 		if info.Description == desc {
