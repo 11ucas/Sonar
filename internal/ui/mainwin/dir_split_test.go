@@ -819,6 +819,7 @@ func TestTopBarNonTabAreaWindowDrag(t *testing.T) {
 	}
 	// Clicking the active tab expands it; collapse it before testing tab drag.
 	tt.ClickAt(tab1Rect.X+tab1Rect.W/2, 3)
+	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 
 	// 5. Tab drag-and-drop reorder still works when dragging a tab pill.

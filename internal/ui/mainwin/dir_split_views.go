@@ -259,7 +259,7 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 						baseRow.Opacity(baseOpacity)
 					}
 					baseRow.Children(func() {
-						a.viewDirTabStrip(c, pane, leafCount, hiddenTabID, morphActive, hasExpanded)
+						a.viewDirTabStrip(c, pane, topBar, leafCount, hiddenTabID, morphActive, hasExpanded)
 
 						minDragW := float32(48)
 						if leafCount > 1 {
@@ -420,7 +420,7 @@ func (a *App) viewFeatureMorphCapsule(c *ui.Context, pane *DirPane, morphTab *Ta
 	}
 }
 
-func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hiddenTabID uint64, scrollLocked, hideBaseRoles bool) {
+func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, topBar ui.Element, leafCount int, hiddenTabID uint64, scrollLocked, hideBaseRoles bool) {
 	p := a.palette
 	hasLeft, hasRight := dirTabOverflowState(pane.tabScroll)
 	canClose := a.totalTabCount() > 1
@@ -495,7 +495,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 			}
 
 			scrollEl.Children(func() {
-				canReorderTabs := !scrollLocked && len(pane.Tabs) > 1 && hiddenTabID == 0
+				canReorderTabs := len(pane.Tabs) > 1
 				if canReorderTabs {
 					pane.tabDrag.beginFrame(c, pane.Tabs)
 				}
@@ -525,18 +525,20 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 				if canReorderTabs {
 					lb := el.LayoutBounds()
 					pane.tabDrag.recordLayout(curTabItem.ID, lb)
-					pxScroll, pyScroll, _ := scrollEl.PointerPosition()
-					sb := scrollEl.Bounds()
-					ptrWinX := sb.X + pxScroll
 
 					if el.Pressed() && !el.Dragging() {
+						pxTop, pyTop, _ := topBar.PointerPosition()
+						ptrWinX, _ := topBar.LocalToWindow(pxTop, pyTop)
 						pane.tabDrag.pressTabID = curTabItem.ID
 						pane.tabDrag.pressWindowX = ptrWinX
 					}
 
 					if el.Dragging() {
-						inTabBarY := sb.H <= 0 || (pyScroll >= -40 && pyScroll <= sb.H+40)
-						inTabBarX := sb.W <= 0 || (pxScroll >= -24 && pxScroll <= sb.W+24)
+						pxTop, pyTop, _ := topBar.PointerPosition()
+						ptrWinX, ptrWinY := topBar.LocalToWindow(pxTop, pyTop)
+						sb := scrollEl.Bounds()
+						inTabBarY := sb.H <= 0 || (ptrWinY >= sb.Y-40 && ptrWinY <= sb.Y+sb.H+40)
+						inTabBarX := sb.W <= 0 || (ptrWinX >= sb.X-24 && ptrWinX <= sb.X+sb.W+24)
 						if inTabBarY && inTabBarX {
 							if !pane.tabDrag.active || pane.tabDrag.tabID != curTabItem.ID {
 								pane.tabDrag.active = true
