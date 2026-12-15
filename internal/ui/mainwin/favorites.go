@@ -3,6 +3,7 @@ package mainwin
 import (
 	"context"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -187,6 +188,37 @@ func (a *App) favoriteDisplayLabel(item favoriteItem) string {
 
 func (a *App) favoriteDisplayLabelForHost(hostID provider.HostID, item favoriteItem) string {
 	return a.tr.FavoriteLabelForKindOnPlatform(item.Kind, item.Label, a.hostOS(hostID))
+}
+
+// favoriteHomeBadgeForHost returns the directory basename to render as a capsule
+// next to the Home favorite item (e.g. "lucas" for /Users/lucas).
+func (a *App) favoriteHomeBadgeForHost(hostID provider.HostID, item favoriteItem) string {
+	if item.Kind != FavKindHome {
+		return ""
+	}
+	raw := strings.TrimSpace(item.Path)
+	if raw == "" {
+		return ""
+	}
+	var base string
+	if hostID == provider.LocalHostID && a.hostOS(hostID) != "windows" {
+		clean := filepath.Clean(raw)
+		if clean == "" || clean == "." || clean == string(filepath.Separator) {
+			return ""
+		}
+		base = filepath.Base(clean)
+	} else {
+		norm := strings.ReplaceAll(raw, "\\", "/")
+		clean := path.Clean(norm)
+		if clean == "" || clean == "." || clean == "/" || strings.HasSuffix(clean, ":") {
+			return ""
+		}
+		base = path.Base(clean)
+	}
+	if base == "" || base == "." || base == "/" || strings.HasSuffix(base, ":") {
+		return ""
+	}
+	return base
 }
 
 // favoritesForHost returns the sidebar locations for the selected host. Local

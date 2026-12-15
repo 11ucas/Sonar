@@ -12,6 +12,7 @@ import (
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/locations"
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -73,14 +74,18 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 		}
 	}
 	app.refreshMacLocationsSync()
+	app.navigateTo(app.curTab(), provider.LocalHostID, extVol, "")
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	for _, want := range []string{"位置", "iCloud 云盘", filepath.Base(homeDir), "Macintosh HD", "Sonar", "Audio CD", "废纸篓"} {
+	for _, want := range []string{"位置", "iCloud 云盘", "Macintosh HD", "Sonar", "Audio CD", "废纸篓"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected sidebar Locations to contain %q", want)
 		}
+	}
+	if tt.HasText(filepath.Base(homeDir)) {
+		t.Fatalf("expected sidebar Locations not to contain home directory item %q", filepath.Base(homeDir))
 	}
 
 	// Click optical disc -> navigates to optVol
@@ -354,5 +359,37 @@ func TestSidebarPlatformLocationsWindowsAndLinux(t *testing.T) {
 	tt.Frame()
 	if got := cleanPathForHost(provider.LocalHostID, app.curTab().Dir); got != cleanPathForHost(provider.LocalHostID, usbDir) {
 		t.Fatalf("expected tab Dir %q after clicking My USB, got %q", usbDir, got)
+	}
+}
+
+func TestSidebarFavoritesHomeTechBlueCapsule(t *testing.T) {
+	app, _, _ := newLocationsTestApp(t, i18n.LangEN)
+	lucasHome := filepath.Join(t.TempDir(), "lucas")
+	if err := os.MkdirAll(lucasHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app.homeDir = lucasHome
+	app.favorites = []favoriteItem{
+		{Kind: FavKindHome, Label: "Home", Path: lucasHome, Icon: theme.IconHome},
+	}
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	if !tt.HasText("Home") {
+		t.Fatalf("expected Favorites to render Home label, got %v", tt.Texts())
+	}
+	if !tt.HasText("lucas") {
+		t.Fatalf("expected Favorites Home row to render home directory capsule %q, got %v", "lucas", tt.Texts())
+	}
+
+	if got := app.favoriteHomeBadgeForHost("ssh-linux", favoriteItem{Kind: FavKindHome, Path: "/home/ops"}); got != "ops" {
+		t.Fatalf("expected remote Unix home badge %q, got %q", "ops", got)
+	}
+	if got := app.favoriteHomeBadgeForHost("win-daemon", favoriteItem{Kind: FavKindHome, Path: `C:\Users\Alice`}); got != "Alice" {
+		t.Fatalf("expected remote Windows home badge %q, got %q", "Alice", got)
+	}
+	if got := app.favoriteHomeBadgeForHost(provider.LocalHostID, favoriteItem{Kind: FavKindDesktop, Path: filepath.Join(lucasHome, "Desktop")}); got != "" {
+		t.Fatalf("expected non-Home favorite to have empty badge, got %q", got)
 	}
 }

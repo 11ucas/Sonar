@@ -40,16 +40,6 @@ func (a *App) showLocationsSection(t *Tab) bool {
 	}
 }
 
-func (a *App) macHomeDisplayLabel() string {
-	clean := filepath.Clean(strings.TrimSpace(a.homeDir))
-	if clean != "" && clean != "." && clean != string(filepath.Separator) {
-		if base := filepath.Base(clean); base != "" && base != "." {
-			return base
-		}
-	}
-	return a.tr.FavoriteLabelForKindOnPlatform(FavKindHome, "Home", "darwin")
-}
-
 func (a *App) trashDir() string {
 	if a.effectivePlatform() != "darwin" || strings.TrimSpace(a.homeDir) == "" {
 		return ""
@@ -495,22 +485,7 @@ func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
 	// 1. iCloud Drive
 	a.viewSidebarICloudRow(c, t)
 
-	// 2. Home directory (e.g. lucas)
-	if home := strings.TrimSpace(a.homeDir); home != "" {
-		a.viewSidebarLocationDirRow(
-			c,
-			t,
-			"sidebar:loc:home",
-			theme.IconHome,
-			a.palette.AccentInfo,
-			a.macHomeDisplayLabel(),
-			home,
-			false,
-			false,
-		)
-	}
-
-	// 3. Mounted Disks & Optical Drives
+	// 2. Mounted Disks & Optical Drives
 	for _, vol := range a.macVolumes {
 		icon := theme.IconHardDrive
 		if vol.Kind == macVolumeOptical {
@@ -519,7 +494,7 @@ func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
 		a.viewSidebarVolumeRow(c, t, vol, icon)
 	}
 
-	// 4. Trash (~/.Trash)
+	// 3. Trash (~/.Trash)
 	if td := a.trashDir(); td != "" {
 		a.viewSidebarTrashRow(c, t, td)
 	}
