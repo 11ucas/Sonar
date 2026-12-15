@@ -1,6 +1,7 @@
 package mainwin
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -275,9 +276,12 @@ func TestTopTabDragReorderWithSlotClaimAnimation(t *testing.T) {
 		t.Fatalf("expected tabC to shift left, got %+v", shC)
 	}
 
-	// Release -> commits [tabB, tabC, tabA] and settles smoothly.
+	// Release -> commits [tabB, tabC, tabA] and settles from near the release point.
 	tt.Release(endX, startY)
 	tt.Frame()
+	if st := pane.tabDrag.anim[tabA.ID]; st == nil || math.Abs(float64(st.pos)) > 40 {
+		t.Fatalf("expected tabA to settle from near release position, got %+v", st)
+	}
 
 	if pane.Tabs[0].ID != tabB.ID || pane.Tabs[1].ID != tabC.ID || pane.Tabs[2].ID != tabA.ID {
 		t.Fatalf("unexpected tab order after drop: [%d, %d, %d]", pane.Tabs[0].ID, pane.Tabs[1].ID, pane.Tabs[2].ID)
@@ -312,5 +316,22 @@ func TestTopTabDragReorderWithSlotClaimAnimation(t *testing.T) {
 		t.Logf("rB2=%+v rC2=%+v rA2=%+v", rB2, rC2, rA2)
 		t.Fatalf("expected non-overlapping settled tab order [beta, gamma, alpha], got B=[%.1f..%.1f] C=[%.1f..%.1f] A=[%.1f..%.1f]",
 			rB2.X, rB2.X+rB2.W, rC2.X, rC2.X+rC2.W, rA2.X, rA2.X+rA2.W)
+	}
+
+	// Now drag tabA (idx 2, right) back left to idx 0, releasing slightly right of idx 0.
+	cStartX := rA2.X + rA2.W/2
+	cStartY := rA2.Y + rA2.H/2
+	cEndX := rB2.X + rB2.W*0.25
+	tt.Press(cStartX, cStartY)
+	tt.Move(cStartX-10, cStartY)
+	tt.Move(cEndX, cStartY)
+	tt.Frame()
+	if pane.tabDrag.targetIdx != 0 {
+		t.Fatalf("expected targetIdx=0 dragging tabA left, got %d", pane.tabDrag.targetIdx)
+	}
+	tt.Release(cEndX, cStartY)
+	tt.Frame()
+	if st := pane.tabDrag.anim[tabA.ID]; st == nil || math.Abs(float64(st.pos)) > 40 {
+		t.Fatalf("expected tabA to settle from near left-drop release position, got %+v", st)
 	}
 }
