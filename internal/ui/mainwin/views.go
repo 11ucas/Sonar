@@ -69,6 +69,17 @@ func (a *App) viewSidebar(c *ui.Context) {
 				a.viewSidebarRecentRow(c, t)
 
 				favorites, favoritesLoading := a.favoritesForHost(t.HostID)
+				canReorderFavs := isLocalHost && !favoritesLoading && len(favorites) > 1
+				if canReorderFavs {
+					a.favDrag.beginFrame(c, favorites)
+				}
+				var (
+					releasedFavPath    string
+					releasedFavVisualY float32
+					skipPathThisFrame  = a.favDrag.skipDraggablePath
+				)
+				a.favDrag.skipDraggablePath = ""
+
 				for idx, fav := range favorites {
 					favIdx := idx
 					favItem := fav
@@ -80,6 +91,64 @@ func (a *App) viewSidebar(c *ui.Context) {
 							Path:   favItem.Path,
 							Name:   a.favoriteDisplayLabelForHost(t.HostID, favItem),
 						})
+					if canReorderFavs {
+						step := a.favDrag.effectiveStep()
+						if lb := row.LayoutBounds(); lb.H > 0 {
+							step = lb.H + 2
+						}
+						rowOff := a.favDrag.rowOffset(favItem.Path)
+						if skipPathThisFrame != favItem.Path {
+							bounds := ui.Rect{
+								Y: -float32(favIdx) * step,
+								H: float32(len(favorites)-1) * step,
+							}
+							row.Draggable(rowOff, ui.DraggableOptions{
+								Axis:      ui.Vertical,
+								Bounds:    &bounds,
+								Animation: favDragSettleAnim,
+							})
+						}
+						if row.Dragging() {
+							a.favDrag.active = true
+							a.favDrag.path = favItem.Path
+							a.favDrag.startIdx = favIdx
+							a.favDrag.step = step
+							draggedY := row.DragOffset().Y
+							targetIdx := favIdx
+							// Only reorder while the pointer stays within the sidebar column;
+							// dragging horizontally out onto a directory pane opens a tab/split.
+							px, _, _ := row.PointerPosition()
+							lb := row.LayoutBounds()
+							inSidebarX := lb.W <= 0 || (px >= -16 && px <= lb.W+16)
+							if inSidebarX {
+								targetIdx = int(math.Round(float64(float32(favIdx) + draggedY/step)))
+								if targetIdx < 0 {
+									targetIdx = 0
+								} else if targetIdx >= len(favorites) {
+									targetIdx = len(favorites) - 1
+								}
+							}
+							a.favDrag.targetIdx = targetIdx
+							liftScale := row.AnimateTo("fav-drag-scale", 1.018, favDragLiftAnim)
+							row.ZIndex(10).
+								Scale(liftScale, liftScale).
+								Background(p.BgActive).
+								Border(1, p.BorderDefault).
+								Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.22)).
+								Cursor(ui.CursorGrabbing)
+						} else {
+							row.AnimateTo("fav-drag-scale", 1.0, favDragLiftAnim)
+							if a.favDrag.active && a.favDrag.path == favItem.Path {
+								releasedFavPath = favItem.Path
+								releasedFavVisualY = row.DragOffset().Y
+							} else {
+								targetShift := a.favDrag.siblingTargetShift(favIdx)
+								if shiftY := a.favDrag.stepSlotAnim(c, favItem.Path, targetShift); shiftY != 0 {
+									row.Translate(0, shiftY)
+								}
+							}
+						}
+					}
 					if _, over := ui.DragOver[DragPayload](row); over {
 						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 					}
@@ -91,6 +160,22 @@ func (a *App) viewSidebar(c *ui.Context) {
 					}, a.contextMenuOptions())
 					if row.Clicked() {
 						a.navigateTo(t, t.HostID, favItem.Path, "")
+					}
+				}
+				if canReorderFavs && releasedFavPath != "" {
+					step := a.favDrag.effectiveStep()
+					targetIdx := a.favDrag.targetIdx
+					startIdx := a.favDrag.startIdx
+					a.favDrag.active = false
+					a.favDrag.path = ""
+					*a.favDrag.rowOffset(releasedFavPath) = ui.Point{}
+					if targetIdx != startIdx {
+						oldFavs := append([]favoriteItem(nil), favorites...)
+						if a.moveFavoriteToIndex(releasedFavPath, targetIdx) {
+							a.favDrag.seedReorderTransition(oldFavs, a.favorites, releasedFavPath, releasedFavVisualY, step)
+							a.favDrag.skipDraggablePath = releasedFavPath
+							c.AnimationFrame()
+						}
 					}
 				}
 				if favoritesLoading && a.favoritesSkeleton.visible {

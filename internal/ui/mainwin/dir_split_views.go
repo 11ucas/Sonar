@@ -185,17 +185,23 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 			topBar.DragWindow()
 		}
 
-		if _, over := ui.DragOver[DirTabDragPayload](topBar); over {
+		if dragTab, over := ui.DragOver[DirTabDragPayload](topBar); over && dragTab.PaneID != pane.ID {
 			topBar.Background(p.AccentInfoBg)
 		}
 		if _, over := ui.DragOver[SidebarDragPayload](topBar); over {
 			topBar.Background(p.AccentInfoBg)
 		}
-		if payload, ok := ui.Drop[DirTabDragPayload](topBar); ok {
+		if filePayload, over := ui.DragOver[DragPayload](topBar); over && filePayload.IsDir && len(filePayload.Paths) == 1 {
+			topBar.Background(p.AccentInfoBg)
+		}
+		if payload, ok := ui.Drop[DirTabDragPayload](topBar); ok && payload.PaneID != pane.ID {
 			a.moveDirTabToPane(payload.PaneID, payload.TabID, pane.ID, -1)
 		}
 		if payload, ok := ui.Drop[SidebarDragPayload](topBar); ok {
 			a.handleDropSidebarToPane(payload, pane.ID, DropZoneCenter)
+		}
+		if filePayload, ok := ui.Drop[DragPayload](topBar); ok && filePayload.IsDir && len(filePayload.Paths) == 1 {
+			a.openFolderPayloadAsTabInPane(filePayload, pane.ID)
 		}
 
 		topBar.Children(func() {
@@ -258,7 +264,7 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 						baseRow.Opacity(baseOpacity)
 					}
 					baseRow.Children(func() {
-						a.viewDirTabStrip(c, pane, leafCount, hiddenTabID, morphActive, hasExpanded)
+						a.viewDirTabStrip(c, pane, topBar, leafCount, hiddenTabID, morphActive, hasExpanded)
 
 						minDragW := float32(48)
 						if leafCount > 1 {
@@ -419,7 +425,7 @@ func (a *App) viewFeatureMorphCapsule(c *ui.Context, pane *DirPane, morphTab *Ta
 	}
 }
 
-func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hiddenTabID uint64, scrollLocked, hideBaseRoles bool) {
+func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, topBar ui.Element, leafCount int, hiddenTabID uint64, scrollLocked, hideBaseRoles bool) {
 	p := a.palette
 	hasLeft, hasRight := dirTabOverflowState(pane.tabScroll)
 	canClose := a.totalTabCount() > 1
@@ -444,7 +450,10 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 				TrackScroll(&pane.tabScroll).Scrollbars(false).
 				AlignItems(ui.Center).Gap(dirPaneFeatureGap)
 
-			if dropTab, ok := ui.Drop[DirTabDragPayload](scrollEl); ok {
+			if filePayload, over := ui.DragOver[DragPayload](scrollEl); over && filePayload.IsDir && len(filePayload.Paths) == 1 {
+				scrollEl.Background(p.AccentInfoBg).Radius(8)
+			}
+			if dropTab, ok := ui.Drop[DirTabDragPayload](scrollEl); ok && dropTab.PaneID != pane.ID {
 				srcPaneID, tabID, dstPaneID := dropTab.PaneID, dropTab.TabID, pane.ID
 				pendingTabOp = func() {
 					a.moveDirTabToPane(srcPaneID, tabID, dstPaneID, -1)
@@ -454,6 +463,12 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 				payload, dstPaneID := dropSide, pane.ID
 				pendingTabOp = func() {
 					a.handleDropSidebarToPane(payload, dstPaneID, DropZoneCenter)
+				}
+			}
+			if filePayload, ok := ui.Drop[DragPayload](scrollEl); ok && filePayload.IsDir && len(filePayload.Paths) == 1 {
+				payload, dstPaneID := filePayload, pane.ID
+				pendingTabOp = func() {
+					a.openFolderPayloadAsTabInPane(payload, dstPaneID)
 				}
 			}
 
@@ -485,7 +500,16 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 			}
 
 			scrollEl.Children(func() {
-			for i, tab := range pane.Tabs {
+				canReorderTabs := len(pane.Tabs) > 1
+				if canReorderTabs {
+					pane.tabDrag.beginFrame(c, pane.Tabs)
+				}
+				var (
+					releasedTabID      uint64
+					releasedTabVisualX float32
+				)
+
+				for i, tab := range pane.Tabs {
 				idx := i
 				curTabItem := tab
 				active := idx == pane.ActiveIdx
@@ -501,6 +525,86 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 				} else if !hideBaseRoles {
 					el.Role(ui.RoleGroup).Label(a.tabDisplayTitle(curTabItem))
 					a.glassTooltip(c, el, a.dirTabTooltip(curTabItem))
+				}
+
+				if canReorderTabs {
+					lb := el.LayoutBounds()
+					pane.tabDrag.recordLayout(curTabItem.ID, lb)
+
+					if el.Pressed() && !el.Dragging() {
+						pxTop, pyTop, _ := topBar.PointerPosition()
+						ptrWinX, _ := topBar.LocalToWindow(pxTop, pyTop)
+						pane.tabDrag.pressTabID = curTabItem.ID
+						pane.tabDrag.pressWindowX = ptrWinX
+					}
+
+					if el.Dragging() {
+						pxTop, pyTop, _ := topBar.PointerPosition()
+						ptrWinX, ptrWinY := topBar.LocalToWindow(pxTop, pyTop)
+						sb := scrollEl.Bounds()
+						inTabBarY := sb.H <= 0 || (ptrWinY >= sb.Y-40 && ptrWinY <= sb.Y+sb.H+40)
+						inTabBarX := sb.W <= 0 || (ptrWinX >= sb.X-24 && ptrWinX <= sb.X+sb.W+24)
+						if inTabBarY && inTabBarX {
+							if !pane.tabDrag.active || pane.tabDrag.tabID != curTabItem.ID {
+								pane.tabDrag.active = true
+								pane.tabDrag.tabID = curTabItem.ID
+								pane.tabDrag.startIdx = idx
+								if pane.tabDrag.pressTabID != curTabItem.ID {
+									pane.tabDrag.pressTabID = curTabItem.ID
+									if eb := el.Bounds(); eb.W > 0 {
+										pane.tabDrag.pressWindowX = eb.X + eb.W/2
+									} else {
+										pane.tabDrag.pressWindowX = ptrWinX
+									}
+								}
+							}
+							if lb.W > 0 {
+								pane.tabDrag.draggedWidth = lb.W
+							}
+							minX := -float32(idx) * dirTabMaxWidth
+							maxX := float32(len(pane.Tabs)-1-idx) * dirTabMaxWidth
+							if lb.W > 0 {
+								if firstR := pane.tabDrag.layoutRects[pane.Tabs[0].ID]; firstR.W > 0 {
+									minX = firstR.X - lb.X
+								}
+								if lastR := pane.tabDrag.layoutRects[pane.Tabs[len(pane.Tabs)-1].ID]; lastR.W > 0 {
+									maxX = (lastR.X + lastR.W) - (lb.X + lb.W)
+								}
+							}
+							if minX > 0 {
+								minX = 0
+							}
+							if maxX < 0 {
+								maxX = 0
+							}
+							draggedX := rubberbandAxis(ptrWinX-pane.tabDrag.pressWindowX, minX, maxX)
+							pane.tabDrag.lastDraggedX = draggedX
+							pane.tabDrag.targetIdx = pane.tabDrag.targetIndexForDrag(pane.Tabs, idx, draggedX)
+							liftScale := el.AnimateTo("tab-drag-scale", 1.02, favDragLiftAnim)
+							el.ZIndex(10).
+								Translate(draggedX, 0).
+								Scale(liftScale, liftScale).
+								Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.22)).
+								Cursor(ui.CursorGrabbing)
+						} else {
+							el.AnimateTo("tab-drag-scale", 1.0, favDragLiftAnim)
+							if pane.tabDrag.active && pane.tabDrag.tabID == curTabItem.ID {
+								pane.tabDrag.targetIdx = idx
+								pane.tabDrag.lastDraggedX = 0
+							}
+						}
+					} else {
+						el.AnimateTo("tab-drag-scale", 1.0, favDragLiftAnim)
+						if pane.tabDrag.active && pane.tabDrag.tabID == curTabItem.ID {
+							releasedTabID = curTabItem.ID
+							releasedTabVisualX = pane.tabDrag.lastDraggedX
+						} else {
+							targetShift := pane.tabDrag.siblingTargetShift(idx, dirPaneFeatureGap)
+							if shiftX := pane.tabDrag.stepSlotAnim(c, curTabItem.ID, targetShift); shiftX != 0 {
+								el.Translate(shiftX, 0)
+							}
+						}
+					}
 				}
 
 				if !scrollLocked && pane.scrollReqTabID == curTabItem.ID {
@@ -526,9 +630,9 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 				}
 				fg := el.AnimateColor("tab-fg", targetFg, hoverColorAnim)
 
-				// Same-bar reorder & cross-pane tab drop on pill
+				// Cross-pane tab drop on pill (same-pane reorder uses live slot-claiming animation above)
 				insertSide := 0
-				if dragTab, over := ui.DragOver[DirTabDragPayload](el); over && !(dragTab.PaneID == pane.ID && dragTab.TabID == curTabItem.ID) {
+				if dragTab, over := ui.DragOver[DirTabDragPayload](el); over && dragTab.PaneID != pane.ID {
 					px, _, ptrOver := el.PointerPosition()
 					b := el.Bounds()
 					if ptrOver && b.W > 0 && px >= b.W/2 {
@@ -548,7 +652,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 					}
 					pt.Fill(ui.Rect{X: x, Y: r.Y + 4, W: 2, H: r.H - 8}, p.AccentInfo, 1)
 				})
-				if dropTab, ok := ui.Drop[DirTabDragPayload](el); ok {
+				if dropTab, ok := ui.Drop[DirTabDragPayload](el); ok && dropTab.PaneID != pane.ID {
 					px, _, ptrOver := el.PointerPosition()
 					b := el.Bounds()
 					insertIdx := idx
@@ -647,6 +751,31 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 						}
 					}
 				}
+				}
+				if canReorderTabs && releasedTabID != 0 {
+					targetIdx := pane.tabDrag.targetIdx
+					startIdx := pane.tabDrag.startIdx
+					pane.tabDrag.active = false
+					pane.tabDrag.tabID = 0
+					pane.tabDrag.pressTabID = 0
+					pane.tabDrag.lastDraggedX = 0
+					if targetIdx != startIdx {
+						insertIdx := targetIdx
+						if targetIdx > startIdx {
+							insertIdx = targetIdx + 1
+						}
+						oldTabs := append([]*Tab(nil), pane.Tabs...)
+						paneID, tabID := pane.ID, releasedTabID
+						pendingTabOp = func() {
+							a.reorderDirTab(paneID, startIdx, insertIdx)
+							a.setActiveDirPane(paneID)
+							pane.tabDrag.seedReorderTransition(oldTabs, pane.Tabs, tabID, releasedTabVisualX, dirPaneFeatureGap)
+							c.AnimationFrame()
+						}
+					} else if releasedTabVisualX != 0 {
+						pane.tabDrag.seedReturnToOrigin(releasedTabID, releasedTabVisualX)
+						c.AnimationFrame()
+					}
 				}
 			})
 
