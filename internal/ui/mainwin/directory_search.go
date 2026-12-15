@@ -4,12 +4,11 @@ import (
 	"strings"
 
 	"github.com/11ucas/sonar/internal/shortcut"
-	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
 
 func (t *Tab) supportsInlineSearch() bool {
-	return t != nil && (t.CategoryID == "" || t.recentView())
+	return t != nil && (t.CategoryID == "" || t.recentView() || t.nativeTagView())
 }
 
 func (t *Tab) inlineSearchActive() bool {
@@ -18,6 +17,17 @@ func (t *Tab) inlineSearchActive() bool {
 
 func (t *Tab) directorySearching() bool {
 	return t.CategoryID == "" && t.SearchOpen && strings.TrimSpace(t.FilterText) != ""
+}
+
+func (a *App) inlineSearchLabels(t *Tab) (placeholder, findTip, closeTip string) {
+	switch {
+	case t.recentView():
+		return a.t("recent.find"), a.tf("recent.find_tip", a.ShortcutDisplay(shortcut.ActionFind)), a.t("recent.close_search")
+	case t.nativeTagView():
+		return a.t("native_tags.find"), a.tf("native_tags.find_tip", a.ShortcutDisplay(shortcut.ActionFind)), a.t("native_tags.close_search")
+	default:
+		return a.t("pane.find_directory"), a.tf("pane.find_directory_tip", a.ShortcutDisplay(shortcut.ActionFind)), a.t("pane.close_directory_search")
+	}
 }
 
 func (a *App) openDirectorySearch(t *Tab) {
@@ -32,10 +42,23 @@ func (a *App) openDirectorySearch(t *Tab) {
 
 func (a *App) closeDirectorySearch(t *Tab) {
 	a.markWindowInteracted()
+	hadQuery := strings.TrimSpace(t.FilterText) != ""
+	pendingCategoryReload := t.categoryFilterTimer != nil
 	t.resetDirectorySearch()
 	if t.recentView() {
-		a.applyRecentFilterAndSections(t, true)
-		a.syncPreviewForTab(t)
+		if hadQuery {
+			a.applyRecentFilterAndSections(t, true)
+			a.syncPreviewForTab(t)
+		}
+		return
+	}
+	if t.CategoryID != "" {
+		if hadQuery || pendingCategoryReload {
+			t.resetCategoryLoading()
+			t.clearBrowsingResults()
+			t.ErrMsg = ""
+			a.loadCategoryPage(t, false, true)
+		}
 		return
 	}
 	a.applyFilterAndSort(t)
@@ -106,10 +129,7 @@ func (a *App) hiddenFilesTooltip(t *Tab) string {
 
 func (a *App) viewDirectorySearchInput(c *ui.Context, t *Tab) {
 	previous := t.FilterText
-	label := a.t("pane.find_directory")
-	if t.recentView() {
-		label = a.t("recent.find")
-	}
+	label, _, _ := a.inlineSearchLabels(t)
 	inp := a.styledTextInput(c, &t.FilterText).Placeholder(label).Label(label).FontSize(12.5).Bind(&t.searchInput)
 	if t.searchFocusReq {
 		inp.Focus(ui.FocusOptions{PreventScroll: true})
@@ -120,6 +140,10 @@ func (a *App) viewDirectorySearchInput(c *ui.Context, t *Tab) {
 		if t.recentView() {
 			a.applyRecentFilterAndSections(t, true)
 			a.syncPreviewForTab(t)
+			return
+		}
+		if t.CategoryID != "" {
+			a.scheduleCategoryFilter(t)
 			return
 		}
 		t.s3PageErr = ""
@@ -134,47 +158,6 @@ func (a *App) viewDirectorySearchInput(c *ui.Context, t *Tab) {
 		} else {
 			t.stopS3SearchPage()
 		}
-	}
-}
-
-func (a *App) viewDirectoryFilter(c *ui.Context, t *Tab) {
-	p := a.palette
-	// Stretch, not FillWidth: an explicit 100% width ignores MarginRight, so the
-	// box would run to the pane edge and get clipped there.
-	field := ui.Row(c.Key("directory:filter")).AlignSelf(ui.Stretch).Height(34).MarginRight(filePaneEdgeInset).PaddingX(10).AlignItems(ui.Center).Gap(8).
-		Background(p.BgInput).Border(1, p.BorderDefault).Radius(7)
-	field.Children(func() {
-		ui.Icon(c, theme.IconSearch).Size(14, 14).TextColor(p.TextMuted)
-		previous := t.FilterText
-		placeholder := a.t("pane.filter_placeholder")
-		if t.recentView() {
-			placeholder = a.t("recent.filter_placeholder")
-		}
-		a.styledTextInput(c, &t.FilterText).Placeholder(placeholder)
-		if t.FilterText != previous {
-			a.markWindowInteracted()
-			a.scheduleCategoryFilter(t)
-		}
-		a.viewCategoryQuickJumpTrigger(c)
-	})
-	a.highlightFocusedInputFrame(field)
-}
-
-func (a *App) viewCategoryQuickJumpTrigger(c *ui.Context) {
-	p := a.palette
-	kbd := ui.Box(c.Key("filter:kbd-trigger")).Padding(2, 6).Radius(4).Cursor(ui.CursorPointer)
-	targetBg, targetFg := p.BgKbd, p.TextMuted
-	if kbd.Hovered() {
-		targetBg, targetFg = p.BgActive, p.TextPrimary
-	}
-	bg := kbd.AnimateColor("bg", targetBg, hoverColorAnim)
-	fg := kbd.AnimateColor("fg", targetFg, hoverColorAnim)
-	kbd.Background(bg).Children(func() {
-		ui.Text(c, "⌘K").FontSize(11).TextColor(fg)
-	})
-	if kbd.Clicked() {
-		a.markWindowInteracted()
-		a.openQuickJump()
 	}
 }
 
