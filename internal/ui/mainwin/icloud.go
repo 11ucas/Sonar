@@ -191,6 +191,14 @@ func (a *App) tabDisplayTitle(t *Tab) string {
 	if t == nil {
 		return ""
 	}
+	if t.CategoryID == "" && t.HostID == provider.LocalHostID {
+		if a.isTrashDir(t.HostID, t.Dir) {
+			return a.t("sidebar.trash")
+		}
+		if vol, ok := a.macVolumeForDir(t.HostID, t.Dir); ok {
+			return vol.Name
+		}
+	}
 	if t.CategoryID == "" && t.HostID == provider.LocalHostID && a.icloudActive() {
 		cleanDir := filepath.Clean(t.Dir)
 		if icloud.IsDriveRoot(a.icloudStatus.MobileDocsDir, cleanDir) {
@@ -427,7 +435,7 @@ func (a *App) handleICloudDirError(hostID provider.HostID, dir string, err error
 	return false
 }
 
-func (a *App) viewSidebarICloudSection(c *ui.Context, t *Tab) {
+func (a *App) viewSidebarICloudRow(c *ui.Context, t *Tab) {
 	if t == nil || t.HostID != provider.LocalHostID || !a.showICloudSection() {
 		return
 	}
@@ -436,18 +444,31 @@ func (a *App) viewSidebarICloudSection(c *ui.Context, t *Tab) {
 	cleanCurDir := cleanPathForHost(t.HostID, t.Dir)
 	active := a.icloudActive() && t.CategoryID == "" && cleanCurDir == cleanPathForHost(t.HostID, rootDir)
 
-	a.sidebarSectionLabel(c.Key("sidebar:icloud-header"), a.t("sidebar.icloud"))
-
-	row := a.sidebarRow(
-		c.Key("sidebar:icloud:drive"),
-		theme.IconCloud,
-		p.IconCyan,
-		a.icloudDriveLabel(),
-		0,
-		false,
-		active,
-		ui.Color{},
-	)
+	row := ui.Row(c.Key("sidebar:icloud:drive")).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+	targetBg := transparentOf(p.BgHover)
+	targetText := p.TextSecondary
+	if active {
+		targetBg = p.BgActive
+		targetText = p.TextPrimary
+	} else if row.Hovered() {
+		targetBg = p.BgHover
+		targetText = p.TextPrimary
+	}
+	bg := row.AnimateColor("bg", targetBg, hoverColorAnim)
+	textCol := row.AnimateColor("fg", targetText, hoverColorAnim)
+	if bg.A > 0 {
+		row.Background(bg)
+	}
+	if !a.icloudActive() {
+		a.glassTooltip(c, row, a.t("sidebar.icloud_not_enabled_tip"))
+	}
+	row.Children(func() {
+		ui.Icon(c, theme.IconCloud).Size(15, 15).TextColor(p.IconCyan)
+		ui.Text(c, a.icloudDriveLabel()).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
+		if !a.icloudActive() {
+			ui.Icon(c, theme.IconWarning).Size(13, 13).TextColor(p.TextMuted)
+		}
+	})
 	if a.icloudActive() {
 		icloudEnt := provider.Entry{
 			HostID: provider.LocalHostID,

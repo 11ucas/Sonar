@@ -557,6 +557,17 @@ type App struct {
 	icloudStubGuardEntry   provider.Entry
 	icloudStubGuardAction  string // "rename" | "copy"
 
+	// macOS sidebar Locations (volumes, optical drives, trash)
+	macVolumes            []macVolumeInfo
+	macTrashHasItems      bool
+	macVolumesDetectFn    func(ctx context.Context) []macVolumeInfo
+	macVolumeEjectFn      func(ctx context.Context, mountPath string) error
+	macEmptyTrashFn       func(trashDir string) error
+	macLocMu              sync.Mutex
+	macLocRefreshing      bool
+	macLocPending         bool
+	macVolumesWatchCancel context.CancelFunc
+
 	// Latest operation feedback (written but no longer rendered in a status bar)
 	statusNote string
 }
@@ -1278,6 +1289,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			a.win.Update(func() {
 				a.refreshVisibleRecentTabsOnFocus()
 				a.retryVisibleDirPermissionTabs()
+				a.refreshMacLocationsAsync()
 			})
 		}
 	})
@@ -1307,6 +1319,8 @@ func (a *App) startDeferredInit() {
 	icloudEnabled := a.icloudEnabled()
 
 	a.delaySkeleton(&a.favoritesSkeleton, nil)
+	a.refreshMacLocationsAsync()
+	a.startMacVolumesWatcher()
 	go func() {
 		favs := resolveFavorites(home, favSnap)
 		win.Update(func() {
@@ -1399,6 +1413,7 @@ func (a *App) ShowWindow() {
 
 // Close releases background UI resources such as the active-directory watcher.
 func (a *App) Close() {
+	a.stopMacVolumesWatcher()
 	a.cancelAllConfirmRequests()
 	a.favoritesLoading = false
 	a.favoritesSkeleton.reset()
@@ -2293,7 +2308,7 @@ func (a *App) goForward(t *Tab) {
 }
 
 func (a *App) startPathEdit(t *Tab) {
-	if t == nil || t.recentView() {
+	if !a.tabSupportsPathEdit(t) {
 		return
 	}
 	a.markWindowInteracted()
@@ -3684,6 +3699,10 @@ func (a *App) trashEntries(t *Tab, ents []provider.Entry) {
 		a.deleteAndroidFile(t, ents[0])
 		return
 	}
+	if ents[0].HostID == provider.LocalHostID && a.isInTrash(ents[0].HostID, ents[0].Path) {
+		a.requestDeleteImmediately(t, ents)
+		return
+	}
 
 	// Protect top-level aggregated iCloud App container directories from deletion.
 	deletable := make([]provider.Entry, 0, len(ents))
@@ -3737,6 +3756,9 @@ func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) {
 		a.statusNote = a.tf("note.trashed_one", ents[0].Name)
 	} else {
 		a.statusNote = a.tf("note.trashed_many", n)
+	}
+	if ents[0].HostID == provider.LocalHostID && a.effectivePlatform() == "darwin" {
+		a.macTrashHasItems = detectTrashHasItems(a.trashDir())
 	}
 	a.reloadVisibleTabs()
 }

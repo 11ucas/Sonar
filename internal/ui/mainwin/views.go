@@ -113,7 +113,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 					})
 				}
 
-				a.viewSidebarICloudSection(c, t)
+				a.viewSidebarLocationsSection(c, t)
 
 				// Finder-native tags (host-scoped, index-backed only). SSH-only Macs
 				// support direct tag edits but intentionally have no tag library.
@@ -636,6 +636,9 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 			})
 			if isS3Host(t.HostID) && t.CategoryID == "" {
 				a.viewS3DirectoryFooter(c, t)
+			}
+			if a.isTrashDir(t.HostID, t.Dir) && t.CategoryID == "" {
+				a.viewTrashDirectoryFooter(c, t)
 			}
 		})
 	})

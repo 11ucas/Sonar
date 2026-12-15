@@ -203,7 +203,7 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 				}
 
 				if pane.featureExpandedTabID != 0 {
-					if cur := pane.activeTab(); cur == nil || cur.ID != pane.featureExpandedTabID {
+					if cur := pane.activeTab(); cur == nil || cur.ID != pane.featureExpandedTabID || !a.tabSupportsPathEdit(cur) {
 						a.collapseFeatureTab(pane)
 					}
 				}
@@ -311,9 +311,19 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 }
 
 func (a *App) dirTabIcon(t *Tab) *ui.SVG {
-	if t != nil && t.CategoryID == "" && t.HostID == provider.LocalHostID && a.icloudActive() &&
-		cleanPathForHost(t.HostID, t.Dir) == cleanPathForHost(t.HostID, a.icloudRootDir()) {
-		return theme.IconCloud
+	if t != nil && t.CategoryID == "" && t.HostID == provider.LocalHostID {
+		if a.isTrashDir(t.HostID, t.Dir) {
+			return theme.IconTrash
+		}
+		if vol, ok := a.macVolumeForDir(t.HostID, t.Dir); ok {
+			if vol.Kind == macVolumeOptical {
+				return theme.IconDisc
+			}
+			return theme.IconHardDrive
+		}
+		if a.icloudActive() && cleanPathForHost(t.HostID, t.Dir) == cleanPathForHost(t.HostID, a.icloudRootDir()) {
+			return theme.IconCloud
+		}
 	}
 	return theme.IconFolder
 }
@@ -357,14 +367,16 @@ func (a *App) viewFeatureMorphCapsule(c *ui.Context, pane *DirPane, morphTab *Ta
 				}
 			})
 			if !pane.featureExpandedAt.IsZero() && c.Now().Sub(pane.featureExpandedAt) < dirPaneFeatureShield {
-				shield := ui.Box(c.Key(fmt.Sprintf("feature-expanded-shield:%d", morphTab.ID))).
-					Absolute().Top(0).Left(0).Right(0).Bottom(0).
-					Radius(99).Cursor(ui.CursorText).
-					Role(ui.RoleButton).Label(a.t("pane.click_edit_strip"))
-				a.glassTooltip(c, shield, a.t("pane.click_edit_strip"))
-				if shield.Clicked() {
-					a.focusPaneForTab(morphTab)
-					a.startPathEdit(morphTab)
+				if a.tabSupportsPathEdit(morphTab) {
+					shield := ui.Box(c.Key(fmt.Sprintf("feature-expanded-shield:%d", morphTab.ID))).
+						Absolute().Top(0).Left(0).Right(0).Bottom(0).
+						Radius(99).Cursor(ui.CursorText).
+						Role(ui.RoleButton).Label(a.t("pane.click_edit_strip"))
+					a.glassTooltip(c, shield, a.t("pane.click_edit_strip"))
+					if shield.Clicked() {
+						a.focusPaneForTab(morphTab)
+						a.startPathEdit(morphTab)
+					}
 				}
 				c.After(dirPaneFeatureShield)
 			}
@@ -386,7 +398,7 @@ func (a *App) viewFeatureMorphCapsule(c *ui.Context, pane *DirPane, morphTab *Ta
 	})
 
 	if expanded {
-		if el.DoubleClicked() {
+		if a.tabSupportsPathEdit(morphTab) && el.DoubleClicked() {
 			a.focusPaneForTab(morphTab)
 			a.startPathEdit(morphTab)
 		}
@@ -613,13 +625,13 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 
 				if !scrollLocked {
 					if active {
-						if el.DoubleClicked() {
+						if a.tabSupportsPathEdit(curTabItem) && el.DoubleClicked() {
 							a.focusPaneForTab(curTabItem)
 							a.ensureFeatureTabExpanded(pane, curTabItem)
 							a.startPathEdit(curTabItem)
 						} else if el.Clicked() {
 							a.focusPaneForTab(curTabItem)
-							if pane.featureExpandedTabID != curTabItem.ID {
+							if a.tabSupportsPathEdit(curTabItem) && pane.featureExpandedTabID != curTabItem.ID {
 								a.expandFeatureTab(pane, curTabItem, c.Now())
 							}
 						}
