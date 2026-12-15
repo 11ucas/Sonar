@@ -613,7 +613,7 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	}
 	paneShell.Children(func() {
 		ui.Column(c.Key("file-pane-content")).Fill().Padding(paneTopPad, 0, 0, filePaneEdgeInset).Gap(8).Children(func() {
-			if t.CategoryID != "" {
+			if t.CategoryID != "" && !t.recentView() {
 				a.viewDirectoryFilter(c, t)
 			}
 			if t.recentView() {

@@ -374,6 +374,9 @@ var enMessages = map[string]string{
 	"recent.no_matches":         "No matching recent files",
 	"recent.filter_placeholder": "Filter recent files, or press ⌘K for fuzzy jump...",
 	"recent.refresh":            "Refresh recent files",
+	"recent.find":               "Search recent files",
+	"recent.find_tip":           "Search recent files (%s)",
+	"recent.close_search":       "Close recent search (Esc)",
 
 	"pane.find_directory":         "Search this directory",
 	"pane.find_directory_tip":     "Search this directory (%s)",
@@ -1254,6 +1257,9 @@ var zhMessages = map[string]string{
 	"recent.no_matches":         "没有匹配的最近使用文件",
 	"recent.filter_placeholder": "筛选最近使用文件，或按 ⌘K 全局模糊跳转...",
 	"recent.refresh":            "刷新最近使用",
+	"recent.find":               "搜索最近使用",
+	"recent.find_tip":           "搜索最近使用 (%s)",
+	"recent.close_search":       "关闭最近使用搜索 (Esc)",
 
 	"pane.find_directory":         "搜索当前目录",
 	"pane.find_directory_tip":     "搜索当前目录 (%s)",

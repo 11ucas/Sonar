@@ -11,6 +11,7 @@ import (
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/recent"
+	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -535,6 +536,106 @@ func TestRecentViewBlocksTagEditing(t *testing.T) {
 	})
 	if app.nativeTagPickerOpen {
 		t.Fatal("recent view must not open the Finder tag picker")
+	}
+}
+
+func TestRecentTopbarInlineSearch(t *testing.T) {
+	app, home, now := newRecentTestApp(t)
+	app.setPreviewOpen(false)
+	app.setSidebarOpen(false)
+
+	alphaPath := filepath.Join(home, "alpha.md")
+	betaPath := filepath.Join(home, "beta.txt")
+	for _, path := range []string{alphaPath, betaPath} {
+		if err := os.WriteFile(path, []byte("hello"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chtimes(alphaPath, now, now.Add(-1*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(betaPath, now, now.Add(-3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := app.eng.Recent.RecordOpen(ctx, provider.LocalHostID, alphaPath, now.Add(-1*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.eng.Recent.RecordOpen(ctx, provider.LocalHostID, betaPath, now.Add(-3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	tab := app.curTab()
+	app.navigateRecent(tab, recent.TabOpened, true)
+
+	tt := ui.NewTester(app.View, 800, 650)
+	tt.Frame()
+
+	// Standalone full-width filter bar below the topbar must not be rendered.
+	if tt.HasText(app.t("recent.filter_placeholder")) {
+		t.Fatal("recent view must not render the standalone filter bar below the topbar")
+	}
+
+	searchTip := app.tf("recent.find_tip", app.ShortcutDisplay(shortcut.ActionFind))
+	searchBtn, ok := tt.AccessByRole(ui.RoleButton, searchTip)
+	if !ok {
+		t.Fatalf("expected topbar search button %q in recent view", searchTip)
+	}
+	if searchBtn.Bounds.Y >= dirPaneTabsHeaderHeight {
+		t.Fatalf("recent search button should sit in the feature bar: %+v", searchBtn.Bounds)
+	}
+	if tab.SearchOpen {
+		t.Fatal("recent inline search should start collapsed")
+	}
+
+	// Click search button to expand capsule and focus input.
+	if err := tt.Click(searchTip); err != nil {
+		t.Fatal(err)
+	}
+	if !tab.SearchOpen || !tt.Focused(app.t("recent.find")) {
+		t.Fatal("clicking recent search button should open and focus the topbar search input")
+	}
+
+	// Typing filters recent items and sections in real time.
+	tt.Type("beta")
+	if len(tab.Filtered) != 1 || tab.Filtered[0].Name != "beta.txt" {
+		t.Fatalf("expected beta.txt after typing query, got %+v", tab.Filtered)
+	}
+	if len(tab.RecentSections) != 1 || tab.RecentSections[0].Kind != recent.SectionToday {
+		t.Fatalf("expected only Today section after filter, got %+v", tab.RecentSections)
+	}
+
+	// Escape closes search, clears query, and restores all recent items.
+	tt.Key(0, ui.KeyEscape)
+	if tab.SearchOpen || tab.FilterText != "" || len(tab.Filtered) != 2 {
+		t.Fatalf("Escape did not close and restore recent items: open=%v query=%q filtered=%d", tab.SearchOpen, tab.FilterText, len(tab.Filtered))
+	}
+
+	// Cmd+F opens search again, and close button closes and clears it.
+	tt.Key(ui.Cmd, ui.KeyF)
+	if !tab.SearchOpen || !tt.Focused(app.t("recent.find")) {
+		t.Fatal("Cmd+F should open and focus recent search input")
+	}
+	tt.Type("beta")
+	if len(tab.Filtered) != 1 {
+		t.Fatalf("expected 1 filtered item after Cmd+F + Type, got %d", len(tab.Filtered))
+	}
+	if err := tt.Click(app.t("recent.close_search")); err != nil {
+		t.Fatal(err)
+	}
+	if tab.SearchOpen || tab.FilterText != "" || len(tab.Filtered) != 2 {
+		t.Fatalf("close button did not close and clear recent search: open=%v query=%q filtered=%d", tab.SearchOpen, tab.FilterText, len(tab.Filtered))
+	}
+
+	// Clicking outside while query is empty collapses the search capsule.
+	tt.Key(ui.Cmd, ui.KeyF)
+	if !tab.SearchOpen {
+		t.Fatal("Cmd+F should open recent search")
+	}
+	tt.ClickAt(40, 200)
+	tt.Frame()
+	if tab.SearchOpen {
+		t.Fatal("clicking outside empty recent search should collapse it")
 	}
 }
 
