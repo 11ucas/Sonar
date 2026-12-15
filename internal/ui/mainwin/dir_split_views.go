@@ -203,7 +203,7 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 				}
 
 				if pane.featureExpandedTabID != 0 {
-					if cur := pane.activeTab(); cur == nil || cur.ID != pane.featureExpandedTabID {
+					if cur := pane.activeTab(); cur == nil || cur.ID != pane.featureExpandedTabID || !a.tabSupportsPathEdit(cur) {
 						a.collapseFeatureTab(pane)
 					}
 				}
@@ -631,7 +631,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 							a.startPathEdit(curTabItem)
 						} else if el.Clicked() {
 							a.focusPaneForTab(curTabItem)
-							if pane.featureExpandedTabID != curTabItem.ID {
+							if a.tabSupportsPathEdit(curTabItem) && pane.featureExpandedTabID != curTabItem.ID {
 								a.expandFeatureTab(pane, curTabItem, c.Now())
 							}
 						}

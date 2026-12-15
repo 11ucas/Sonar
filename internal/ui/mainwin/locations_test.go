@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
@@ -139,13 +140,19 @@ func TestLocationsEjectVolumeRedirectsTab(t *testing.T) {
 		{Name: "Macintosh HD", Path: "/", Kind: macVolumeInternal, Ejectable: false},
 		{Name: "ExternalUSB", Path: extVol, Kind: macVolumeExternal, Ejectable: true},
 	}
-	app.macVolumesDetectFn = func(context.Context) []macVolumeInfo { return vols }
-	var ejectedPath string
 	done := make(chan struct{})
+	var ejectedPath string
+	detectCalls := 0
+	app.macVolumesDetectFn = func(context.Context) []macVolumeInfo {
+		detectCalls++
+		if detectCalls == 2 {
+			close(done)
+		}
+		return vols
+	}
 	app.macVolumeEjectFn = func(_ context.Context, mountPath string) error {
 		ejectedPath = mountPath
 		vols = vols[:1]
-		close(done)
 		return nil
 	}
 	app.refreshMacLocationsSync()
@@ -238,6 +245,7 @@ func TestLocationsDisableTopbarPathEdit(t *testing.T) {
 	}
 	app.refreshMacLocationsSync()
 
+	pane := app.dirRoot.findPane(app.activeDirPaneID)
 	for _, dir := range []string{"/", extVol, optVol, trashDir} {
 		app.navigateTo(app.curTab(), provider.LocalHostID, dir, "")
 		if app.tabSupportsPathEdit(app.curTab()) {
@@ -246,6 +254,10 @@ func TestLocationsDisableTopbarPathEdit(t *testing.T) {
 		app.startPathEdit(app.curTab())
 		if app.curTab().PathEditing {
 			t.Fatalf("expected startPathEdit to be ignored for %q", dir)
+		}
+		app.expandFeatureTab(pane, app.curTab(), time.Now())
+		if pane != nil && pane.featureExpandedTabID != 0 {
+			t.Fatalf("expected expandFeatureTab to be ignored for %q", dir)
 		}
 	}
 

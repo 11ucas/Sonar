@@ -631,7 +631,7 @@ func (a *App) featureGroupIconButtonHidden(c *ui.Context, key string, icon *ui.S
 }
 
 func (a *App) expandFeatureTab(pane *DirPane, t *Tab, now time.Time) {
-	if pane == nil || t == nil {
+	if pane == nil || t == nil || !a.tabSupportsPathEdit(t) {
 		return
 	}
 	if pane.featureExpandedTabID == 0 && pane.featureMorphTabID == 0 {
