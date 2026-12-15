@@ -413,6 +413,9 @@ func TestPreviewReadonlyDataFloatingActions(t *testing.T) {
 	}
 	metaBtn, _ := tt.Find(app.t("preview.fab_metadata"))
 	moreBtn, _ := tt.Find(app.t("preview.fab_more"))
+	if moreBtn.W > 32 {
+		t.Fatalf("expected icon-only More button width <= 32, got %v", moreBtn.W)
+	}
 	if _, ok := tt.Find(app.t("preview.fab_metadata")); !ok {
 		t.Fatal("expected metadata bounds")
 	}

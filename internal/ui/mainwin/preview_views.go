@@ -688,9 +688,10 @@ func (a *App) viewPreviewFABMoreButton(c *ui.Context, dirTab *Tab, pane *Preview
 	p := a.palette
 	prefs := c.Preferences()
 	label := a.t("preview.fab_more")
-	b := ui.Row(c.Key(fmt.Sprintf("preview-fab-btn:%d:more", pt.ID))).
-		Height(28).Shrink(0).PaddingX(11).Radius(99).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+	b := ui.Box(c.Key(fmt.Sprintf("preview-fab-btn:%d:more", pt.ID))).
+		Size(28, 28).Shrink(0).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
 		Label(label).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	a.glassTooltip(c, b, label)
 	targetBg := ui.Transparent
 	targetFg := p.TextSecondary
 	if b.Hovered() {
@@ -703,8 +704,7 @@ func (a *App) viewPreviewFABMoreButton(c *ui.Context, dirTab *Tab, pane *Preview
 		b.Background(bg)
 	}
 	b.Children(func() {
-		ui.Icon(c, theme.IconMore).Size(13, 13).TextColor(fg)
-		ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine()
+		ui.Icon(c, theme.IconMore).Size(15, 15).TextColor(fg)
 	})
 	isLocal := pt.Plan.Entry.HostID == provider.LocalHostID
 	b.PopoverMenuButton(func(m *ui.Menu) {
