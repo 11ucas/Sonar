@@ -774,7 +774,7 @@ func (a *App) previewSecondaryActions(dirTab *Tab, pane *PreviewPane, pt *Previe
 		)
 	}
 	entries = append(entries, previewToolbarEntry{
-		label: a.t("preview.open_terminal"),
+		label: func() string { l, _ := a.terminalMenuLabelAndIcon(); return l }(),
 		group: previewToolbarGroupFile,
 		host:  previewToolbarHostTerminal,
 	})

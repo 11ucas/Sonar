@@ -393,7 +393,8 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 					a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
 				}
 			}
-			if m.Item(a.t("menu.open_terminal")).Chosen() {
+			termLabel, termIcon := a.terminalMenuLabelAndIcon()
+			if m.Item(termLabel).Icon(termIcon).Chosen() {
 				a.openInTerminal(ent.Path, ent.IsDir)
 			}
 		}
@@ -577,7 +578,8 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 		}
 	}
 	m.Separator()
-	if m.Item(a.t("menu.open_terminal")).Disabled(t.CategoryID != "").Chosen() {
+	termLabel, termIcon := a.terminalMenuLabelAndIcon()
+	if m.Item(termLabel).Icon(termIcon).Disabled(t.CategoryID != "").Chosen() {
 		a.openInTerminal(t.Dir, true)
 	}
 	if t.CategoryID == "" && t.HostID == provider.LocalHostID && t.Dir != "" {
@@ -614,7 +616,8 @@ func (a *App) buildFavoriteContextMenu(m *ui.Menu, fav favoriteItem, hostID prov
 	if hostID != provider.LocalHostID {
 		return
 	}
-	if m.Item(a.t("menu.open_terminal")).Chosen() {
+	termLabel2, termIcon2 := a.terminalMenuLabelAndIcon()
+	if m.Item(termLabel2).Icon(termIcon2).Chosen() {
 		a.openInTerminal(fav.Path, true)
 	}
 	m.Separator()

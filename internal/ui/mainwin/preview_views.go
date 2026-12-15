@@ -728,7 +728,8 @@ func (a *App) viewPreviewFABMoreButton(c *ui.Context, dirTab *Tab, pane *Preview
 		if m.Item(a.previewOpenExternalLabel(pt.Plan.Entry)).Disabled(!isLocal).Chosen() {
 			a.openPreviewExternal(dirTab, pane, pt)
 		}
-		if !pt.isArchive() && !pt.isMediaImage() && m.Item(a.t("preview.open_terminal")).Chosen() {
+		termLabel, termIcon := a.terminalMenuLabelAndIcon()
+		if !pt.isArchive() && !pt.isMediaImage() && m.Item(termLabel).Icon(termIcon).Chosen() {
 			if dirTab != nil && pane != nil {
 				a.focusPaneForTab(dirTab)
 				dirTab.ActivePreviewPaneID = pane.ID

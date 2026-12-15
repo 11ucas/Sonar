@@ -8,9 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/provider"
 )
 
@@ -423,6 +425,27 @@ func (m *Manager) Undo(ctx context.Context) (string, error) {
 		}
 	}
 	return it.label, nil
+}
+
+// OpenInTerminalWithApp launches the configured default terminal application (if any)
+// or falls back to OpenInTerminal at dir.
+func OpenInTerminalWithApp(dir string, customCmd string, appCfg config.DefaultAppConfig) error {
+	if appCfg.IsConfigured() {
+		if runtime.GOOS == "darwin" {
+			if p := strings.TrimSpace(appCfg.Path); p != "" {
+				return exec.Command("open", "-a", p, dir).Start()
+			}
+			if id := strings.TrimSpace(appCfg.ID); id != "" {
+				return exec.Command("open", "-b", id, dir).Start()
+			}
+			if name := strings.TrimSpace(appCfg.Name); name != "" {
+				return exec.Command("open", "-a", name, dir).Start()
+			}
+		} else if p := strings.TrimSpace(appCfg.Path); p != "" {
+			return exec.Command(p, dir).Start()
+		}
+	}
+	return OpenInTerminal(dir, customCmd)
 }
 
 // OpenInTerminal launches the OS terminal at the given local directory.

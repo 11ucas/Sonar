@@ -320,6 +320,39 @@ func EditorDisplayName(mode string) string {
 	case config.GitQuickOpenZed:
 		return "Zed"
 	default:
-		return "VSCode"
+		return "VS Code"
 	}
+}
+
+// EditorAppPath returns the local application bundle path for mode on macOS when present.
+func EditorAppPath(mode string) string {
+	if runtime.GOOS != "darwin" {
+		return ""
+	}
+	var candidates []string
+	switch config.NormalizeGitQuickOpenApp(mode) {
+	case config.GitQuickOpenZed:
+		candidates = []string{"/Applications/Zed.app", "/Applications/Zed Preview.app"}
+	default:
+		candidates = []string{"/Applications/Visual Studio Code.app", "/Applications/Visual Studio Code - Insiders.app"}
+	}
+	for _, p := range candidates {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// SystemTerminalAppPath returns the macOS Terminal.app bundle path when present.
+func SystemTerminalAppPath() string {
+	if runtime.GOOS != "darwin" {
+		return ""
+	}
+	for _, p := range []string{"/System/Applications/Utilities/Terminal.app", "/Applications/Utilities/Terminal.app"} {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
 }

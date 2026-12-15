@@ -18,6 +18,7 @@ func TestDefaultAppCategoriesAndMapping(t *testing.T) {
 		DefaultAppCategoryAudio,
 		DefaultAppCategoryVideo,
 		DefaultAppCategoryWeb,
+		DefaultAppCategoryTerminal,
 	}
 	if !reflect.DeepEqual(cats, wantCats) {
 		t.Fatalf("DefaultAppCategories = %v, want %v", cats, wantCats)

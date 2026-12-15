@@ -35,6 +35,8 @@ func defaultAppCategoryLabelKey(cat string) string {
 		return "settings.default_app_cat_video"
 	case config.DefaultAppCategoryWeb:
 		return "settings.default_app_cat_web"
+	case config.DefaultAppCategoryTerminal:
+		return "settings.default_app_cat_terminal"
 	default:
 		return "settings.default_apps_title"
 	}
@@ -58,6 +60,8 @@ func defaultAppCategoryDescKey(cat string) string {
 		return "settings.default_app_cat_video_desc"
 	case config.DefaultAppCategoryWeb:
 		return "settings.default_app_cat_web_desc"
+	case config.DefaultAppCategoryTerminal:
+		return "settings.default_app_cat_terminal_desc"
 	default:
 		return ""
 	}

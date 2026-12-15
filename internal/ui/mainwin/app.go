@@ -415,7 +415,7 @@ type App struct {
 	settingsOpen           bool
 	settingsTab            string
 	settingsLangOpen       bool
-	settingsDefaultAppOpen [8]bool
+	settingsDefaultAppOpen [9]bool
 	versionCopiedAt        time.Time
 	settingsDevices        []engine.HostDevice
 	settingsDevicesErr     string
@@ -3192,9 +3192,28 @@ func (a *App) openInTerminal(path string, isDir bool) {
 	if !isDir {
 		dir = filepath.Dir(path)
 	}
-	if err := fileops.OpenInTerminal(dir, a.eng.Config.TerminalCmd); err != nil {
+	termCfg := a.DefaultAppForCategory(config.DefaultAppCategoryTerminal)
+	if err := fileops.OpenInTerminalWithApp(dir, a.eng.Config.TerminalCmd, termCfg); err != nil {
 		a.statusNote = err.Error()
 	}
+}
+
+func (a *App) terminalDisplayNameAndIcon() (string, ui.MenuIcon) {
+	termCfg := a.DefaultAppForCategory(config.DefaultAppCategoryTerminal)
+	if termCfg.IsConfigured() {
+		return termCfg.DisplayName(), a.menuIconForAppPath(termCfg.Path)
+	}
+	return a.t("terminal.system_name"), a.menuIconForAppPath(fileops.SystemTerminalAppPath())
+}
+
+func (a *App) terminalMenuLabelAndIcon() (string, ui.MenuIcon) {
+	name, icon := a.terminalDisplayNameAndIcon()
+	return a.tf("pane.open_in_app", name), icon
+}
+
+func (a *App) editorDisplayNameAndIcon(mode string) (string, ui.MenuIcon) {
+	name := fileops.EditorDisplayName(mode)
+	return name, a.menuIconForAppPath(fileops.EditorAppPath(mode))
 }
 
 func (a *App) selectedEntries(t *Tab) []provider.Entry {

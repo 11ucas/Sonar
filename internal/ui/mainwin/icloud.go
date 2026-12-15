@@ -499,7 +499,8 @@ func (a *App) viewSidebarICloudRow(c *ui.Context, t *Tab) {
 			if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
 				a.splitDirWithEntry(a.activeDirPaneID, icloudEnt, SplitVertical)
 			}
-			if m.Item(a.t("menu.open_terminal")).Chosen() {
+			termLabel, termIcon := a.terminalMenuLabelAndIcon()
+			if m.Item(termLabel).Icon(termIcon).Chosen() {
 				a.openInTerminal(rootDir, true)
 			}
 		}, a.contextMenuOptions())
