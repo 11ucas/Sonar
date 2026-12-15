@@ -216,6 +216,9 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 	prefs := c.Preferences()
 	searchAllowed := t.supportsInlineSearch()
 	searchOpen := searchAllowed && t.SearchOpen
+	if !t.recentView() || searchOpen {
+		t.RecentMenuOpen = false
+	}
 	_, findTip, closeTip := a.inlineSearchLabels(t)
 	tip := findTip
 	if searchOpen {
@@ -250,6 +253,9 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 			if a.isGitProjectMode(t) {
 				a.viewGitProjectHeaderRight(c, pane, t, tip, searchAllowed, searchOpen, searchMorphActive)
 				return
+			}
+			if t.recentView() {
+				a.viewRecentSubTabCapsule(c, pane, t, searchOpen)
 			}
 			curMode := a.effectiveViewMode(t)
 			segGrp := fmt.Sprintf("view-mode:%d", pane.ID)

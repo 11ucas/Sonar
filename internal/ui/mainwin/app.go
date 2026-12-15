@@ -118,6 +118,7 @@ type Tab struct {
 	NativeTagColor       uint8
 	NativeTagMixed       bool
 	RecentTab            recent.TabKind
+	RecentMenuOpen       bool
 	RecentItems          []recent.Item
 	RecentSections       []recent.Section
 	RecentListRows       []recentListRow
