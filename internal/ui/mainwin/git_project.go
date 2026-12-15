@@ -76,6 +76,9 @@ func (a *App) refreshTabGitStatusAsync(t *Tab) {
 	if t == nil || !a.isGitProjectMode(t) || t.Dir == "" {
 		return
 	}
+	if t.GitStatusDir != t.Dir {
+		t.GitStatus = gitops.RepoStatus{}
+	}
 	t.GitStatusGen++
 	gen := t.GitStatusGen
 	dir := t.Dir
@@ -294,16 +297,7 @@ func (a *App) viewGitProjectHeaderRight(c *ui.Context, pane *DirPane, t *Tab, se
 	// 2. Branch Pill
 	branchName := t.GitStatus.CurrentBranch
 	if branchName == "" {
-		branchName = "HEAD"
-	}
-	branchBg := gitBranchColorOther
-	if t.GitStatus.Dirty {
-		branchBg = gitBranchColorDirty
-	} else if t.GitStatus.IsMainBranch {
-		branchBg = gitBranchColorMain
-	}
-	if !searchOpen && t.GitBranchMenuOpen {
-		branchBg = branchBg.Alpha(0.88)
+		branchName = "..."
 	}
 	branchBtn := ui.Row(c.Key(fmt.Sprintf("git-branch-pill:%d", pane.ID))).
 		Shrink(0).Height(topbarControlSize).PaddingX(10).Gap(5).Radius(99).
@@ -311,15 +305,40 @@ func (a *App) viewGitProjectHeaderRight(c *ui.Context, pane *DirPane, t *Tab, se
 	if !searchOpen {
 		branchBtn.Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(a.t("git.branch_tip"))
 		a.glassTooltip(c, branchBtn, a.t("git.branch_tip"))
-		if branchBtn.Hovered() && !t.GitBranchMenuOpen {
+	}
+	iconFg := gitBranchTextColor
+	labelFg := gitBranchTextColor
+	if !t.GitStatus.IsRepo {
+		// Detection not finished yet: use default topbar button style instead of flashing green.
+		brState := topbarControlDefault
+		if t.GitBranchMenuOpen {
+			brState = topbarControlNeutralActive
+		}
+		branchBtn = a.styleTopbarGlassSurface(c, branchBtn,
+			topbarControlStyleFor(p, prefs, brState).surface,
+			topbarControlGlassMaterialFor(p, brState, !searchOpen),
+			true,
+		)
+		iconFg = p.TextSecondary
+		labelFg = p.TextPrimary
+	} else {
+		branchBg := gitBranchColorOther
+		if t.GitStatus.Dirty {
+			branchBg = gitBranchColorDirty
+		} else if t.GitStatus.IsMainBranch {
+			branchBg = gitBranchColorMain
+		}
+		if !searchOpen && t.GitBranchMenuOpen {
+			branchBg = branchBg.Alpha(0.88)
+		} else if !searchOpen && branchBtn.Hovered() {
 			branchBg = branchBg.Alpha(0.90)
 		}
+		branchBtn.Background(branchBg)
 	}
-	branchBtn.Background(branchBg)
 	branchBtn.Children(func() {
-		ui.Icon(c, theme.IconGitBranch).Size(13, 13).Shrink(0).TextColor(gitBranchTextColor)
-		ui.Text(c, branchName).FontSize(12).FontWeight(600).TextColor(gitBranchTextColor).SingleLine().MaxWidth(150).TruncateMiddle()
-		ui.Icon(c, theme.IconChevronDown).Size(11, 11).Shrink(0).TextColor(gitBranchTextColor.Alpha(0.85))
+		ui.Icon(c, theme.IconGitBranch).Size(13, 13).Shrink(0).TextColor(iconFg)
+		ui.Text(c, branchName).FontSize(12).FontWeight(600).TextColor(labelFg).SingleLine().MaxWidth(150).TruncateMiddle()
+		ui.Icon(c, theme.IconChevronDown).Size(11, 11).Shrink(0).TextColor(iconFg.Alpha(0.85))
 	})
 	if !searchOpen && branchBtn.Clicked() {
 		a.markWindowInteracted()
