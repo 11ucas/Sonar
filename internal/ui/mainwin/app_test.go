@@ -1713,13 +1713,15 @@ func TestQuickJumpKeyboardNavigationAndSelection(t *testing.T) {
 		t.Fatalf("expected Enter to navigate to %q, got %q", wantDir, app.curTab().Dir)
 	}
 
-	// 4. Return to the directory with matches, then launch the selected hit.
+	// 4. Return to the directory with matches, reopen (cleared to initial state), search again, and launch.
 	app.navigateTo(app.curTab(), provider.LocalHostID, tmp, "")
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
-	if !app.quickOpen || app.quickSelected != 0 {
-		t.Fatalf("expected Quick-Jump reopened at selection 0, open=%v sel=%d", app.quickOpen, app.quickSelected)
+	if !app.quickOpen || app.quickSelected != 0 || app.quickQuery != "" {
+		t.Fatalf("expected Quick-Jump reopened in initial state, open=%v sel=%d query=%q", app.quickOpen, app.quickSelected, app.quickQuery)
 	}
+	tt.Type("dir_")
+	tt.Frame()
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
 	if app.quickSelected != 1 {

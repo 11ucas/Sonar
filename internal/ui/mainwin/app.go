@@ -2564,7 +2564,17 @@ func (a *App) openQuickJump() {
 
 func (a *App) closeQuickJump() {
 	a.quickOpen = false
+	a.quickQuery = ""
+	a.quickResultsQ = ""
+	a.quickResultsValid = false
+	a.quickHits = nil
+	a.quickMediaHits = nil
+	a.quickAppHits = nil
+	a.quickOtherHits = nil
+	a.quickStatus = ""
+	a.quickScanDir = ""
 	a.cancelQuickSearch()
+	a.resetQuickSelection()
 }
 
 func (a *App) runQuickSearch() {
@@ -3892,7 +3902,7 @@ func (a *App) View(c *ui.Context) {
 	}, func() {
 		a.viewQuickJumpModal(c)
 	}) {
-		a.cancelQuickSearch()
+		a.closeQuickJump()
 	}
 
 	// File Action Modal (Rename / New Folder / New File)
