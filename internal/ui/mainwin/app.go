@@ -307,6 +307,14 @@ type App struct {
 	preferredViewMode    ViewMode
 	persistCfg           bool
 
+	// Cross-device transfer optical ripple overlay state
+	transferRipples          []transferRipple
+	lastRippleTriggerAt      time.Time
+	lastWindowPointer        ui.Point
+	hasLastWindowPointer     bool
+	pendingTransferOrigin    ui.Point
+	hasPendingTransferOrigin bool
+
 	// Navigation, Directory Split Tree & Tabs
 	dirRoot            *DirSplitNode
 	activeDirPaneID    uint64
@@ -3551,6 +3559,7 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 	if !isS3Host(dstHost) {
 		cleanDst = cleanPathForHost(dstHost, dstDir)
 	}
+	a.capturePendingTransferOrigin()
 	a.initiateTransfer(payload.HostID, dstHost, payload.Paths, cleanDst, nil)
 }
 
@@ -3572,6 +3581,7 @@ func (a *App) handleExternalOSDropToDir(dstHost provider.HostID, dstDir string, 
 		if !isS3Host(dstHost) {
 			cleanDst = cleanPathForHost(dstHost, dstDir)
 		}
+		a.capturePendingTransferOrigin()
 		a.initiateTransfer(provider.LocalHostID, dstHost, externalPaths, cleanDst, nil)
 		return
 	}
@@ -3872,7 +3882,12 @@ func (a *App) View(c *ui.Context) {
 	a.tickPendingAutoPreviews(c)
 
 	p := a.palette
-	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
+	root := ui.Column(c).Fill().Background(p.BgCanvas)
+	if px, py, over := root.PointerPosition(); over {
+		a.lastWindowPointer = ui.Point{X: px, Y: py}
+		a.hasLastWindowPointer = true
+	}
+	root.Children(func() {
 		// Main body: Sidebar + Unified Workspace (Top Tab Bar spanning File Pane & Preview Area)
 		ui.Box(c).Grow(1).FillWidth().Children(func() {
 			a.viewCollapsibleSplit(c, collapsibleSplitConfig{
@@ -4002,6 +4017,9 @@ func (a *App) View(c *ui.Context) {
 	// Unified confirmation queue renders last so it stays above Settings and
 	// other modals even when a background task asks for confirmation.
 	a.viewConfirmModal(c)
+
+	// Full-window PassThrough optical ripple overlay for cross-device transfers.
+	a.viewTransferRippleOverlay(c)
 }
 
 func (a *App) handleShortcuts(c *ui.Context) {

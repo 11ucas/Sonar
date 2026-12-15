@@ -46,6 +46,7 @@ func (a *App) handleTransferChange() {
 	// Check if any task newly completed targeting our currently visible host so we can refresh.
 	tasks := a.eng.Transfers.List("")
 	needReload := false
+	newlyCompletedCrossDevice := false
 	if a.transferSeenCompleted == nil {
 		a.transferSeenCompleted = make(map[string]bool)
 	}
@@ -56,15 +57,24 @@ func (a *App) handleTransferChange() {
 	for _, tv := range tasks {
 		if tv.Status == transfer.StatusCompleted && !a.transferSeenCompleted[tv.ID] {
 			a.transferSeenCompleted[tv.ID] = true
+			if tv.SourceHostID != tv.DestHostID {
+				newlyCompletedCrossDevice = true
+			}
 			if tv.DestHostID == curHost {
 				needReload = true
 			}
 		}
 	}
 	if a.win == nil {
+		if newlyCompletedCrossDevice {
+			a.triggerTransferRipple(rippleComplete, ui.Point{}, false)
+		}
 		return
 	}
 	a.win.Update(func() {
+		if newlyCompletedCrossDevice {
+			a.triggerTransferRipple(rippleComplete, ui.Point{}, false)
+		}
 		if needReload {
 			a.reloadVisibleTabs()
 		}
@@ -156,8 +166,13 @@ func (a *App) enqueueTransferNow(
 		OnComplete:      onComplete,
 	})
 	if err != nil {
+		a.clearPendingTransferOrigin()
 		a.statusNote = a.tf("transfer.note_failed_enqueue", err.Error())
 		return
+	}
+	origin, hasOrigin := a.consumePendingTransferOrigin()
+	if srcHost != dstHost {
+		a.triggerTransferRipple(rippleKindForDirection(tv.Direction), origin, hasOrigin)
 	}
 	switch tv.Direction {
 	case transfer.DirectionUpload:
@@ -215,6 +230,7 @@ func (a *App) startDownloadToLocal(srcHost provider.HostID, srcPaths []string) {
 }
 
 func (a *App) cancelTransferConflict() {
+	a.clearPendingTransferOrigin()
 	if a.transferConflict != nil && a.transferConflict.OnComplete != nil {
 		a.transferConflict.OnComplete(transfer.TaskView{Status: transfer.StatusCanceled})
 	}

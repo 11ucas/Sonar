@@ -341,7 +341,19 @@ func (a *App) handlePromiseSessionDrop(srcHost provider.HostID, srcPaths []strin
 			}
 		},
 	})
-	if err != nil && done != nil {
-		done(err)
+	if err != nil {
+		if done != nil {
+			done(err)
+		}
+		return
+	}
+	if srcHost != provider.LocalHostID {
+		if a.win != nil {
+			a.win.Update(func() {
+				a.triggerTransferRipple(rippleDownload, ui.Point{}, false)
+			})
+		} else {
+			a.triggerTransferRipple(rippleDownload, ui.Point{}, false)
+		}
 	}
 }
