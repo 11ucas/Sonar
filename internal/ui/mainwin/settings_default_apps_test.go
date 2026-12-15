@@ -185,11 +185,11 @@ func TestGitQuickOpenButtonVisibilityAndAction(t *testing.T) {
 		t.Fatalf("expected gitRepo to be marked IsGitRepo")
 	}
 	openFeatureMoreMenu(t, tt, app)
-	if menu := tt.Menu(); !menuHasItem(menu, "VSCode") {
-		t.Fatalf("expected VSCode quick-open action in the more menu, got %v", menu)
+	if menu := tt.Menu(); !menuHasItem(menu, "Open in VS Code") {
+		t.Fatalf("expected Open in VS Code quick-open action in the more menu, got %v", menu)
 	}
-	if err := tt.ChooseMenuItem("VSCode"); err != nil {
-		t.Fatalf("choose VSCode action failed: %v", err)
+	if err := tt.ChooseMenuItem("Open in VS Code"); err != nil {
+		t.Fatalf("choose VS Code action failed: %v", err)
 	}
 	tt.Frame()
 	if openedDir != gitRepo || openedEditor != config.GitQuickOpenVSCode {
@@ -200,10 +200,10 @@ func TestGitQuickOpenButtonVisibilityAndAction(t *testing.T) {
 	app.SetGitQuickOpenApp(config.GitQuickOpenZed)
 	tt.Frame()
 	openFeatureMoreMenu(t, tt, app)
-	if menu := tt.Menu(); !menuHasItem(menu, "Zed") {
-		t.Fatalf("expected Zed quick-open action in the more menu, got %v", menu)
+	if menu := tt.Menu(); !menuHasItem(menu, "Open in Zed") {
+		t.Fatalf("expected Open in Zed quick-open action in the more menu, got %v", menu)
 	}
-	if err := tt.ChooseMenuItem("Zed"); err != nil {
+	if err := tt.ChooseMenuItem("Open in Zed"); err != nil {
 		t.Fatalf("choose Zed action failed: %v", err)
 	}
 	tt.Frame()
@@ -215,7 +215,7 @@ func TestGitQuickOpenButtonVisibilityAndAction(t *testing.T) {
 	app.openDirInEditorFn = func(dir, editor string) error {
 		return errors.New("Zed not found")
 	}
-	chooseFeatureMoreMenu(t, tt, app, "Zed")
+	chooseFeatureMoreMenu(t, tt, app, "Open in Zed")
 	if app.statusNote == "" {
 		t.Fatalf("expected statusNote when editor launch fails")
 	}
@@ -225,7 +225,7 @@ func TestGitQuickOpenButtonVisibilityAndAction(t *testing.T) {
 	app.SetGitQuickOpenApp(config.GitQuickOpenOff)
 	tt.Frame()
 	openFeatureMoreMenu(t, tt, app)
-	if menu := tt.Menu(); menuHasItem(menu, "Zed") || menuHasItem(menu, "VSCode") {
+	if menu := tt.Menu(); menuHasItem(menu, "Open in Zed") || menuHasItem(menu, "Open in VS Code") {
 		t.Fatalf("expected Git quick-open action hidden when set to off: %v", menu)
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -236,7 +236,7 @@ func TestGitQuickOpenButtonVisibilityAndAction(t *testing.T) {
 	app.navigateTo(app.curTab(), provider.LocalHostID, plainDir, "")
 	tt.Frame()
 	openFeatureMoreMenu(t, tt, app)
-	if menu := tt.Menu(); menuHasItem(menu, "VSCode") {
+	if menu := tt.Menu(); menuHasItem(menu, "Open in VS Code") {
 		t.Fatalf("expected VSCode action hidden in non-git directory: %v", menu)
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -405,7 +405,7 @@ func TestFileAndFolderContextMenuOpenWithAndLabels(t *testing.T) {
 	}
 	tt.Frame()
 	folderMenu := tt.Menu()
-	if !menuHasLabel(folderMenu, "在新标签页中打开") || !menuHasLabel(folderMenu, "在终端中打开") {
+	if !menuHasLabel(folderMenu, "在新标签页中打开") || !menuHasLabel(folderMenu, "在 终端 中打开") {
 		t.Fatalf("expected folder menu to keep new tab and terminal items, got %v", folderMenu)
 	}
 	if menuHasLabel(folderMenu, "打开方式") {
