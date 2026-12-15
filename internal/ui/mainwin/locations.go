@@ -688,7 +688,8 @@ func (a *App) buildLocationDirContextMenu(m *ui.Menu, ent provider.Entry, dirPat
 	if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
 		a.splitDirWithEntry(a.activeDirPaneID, ent, SplitVertical)
 	}
-	if m.Item(a.t("menu.open_terminal")).Chosen() {
+	termLabel, termIcon := a.terminalMenuLabelAndIcon()
+	if m.Item(termLabel).Icon(termIcon).Chosen() {
 		a.openInTerminal(dirPath, true)
 	}
 	if vol != nil && vol.Ejectable {

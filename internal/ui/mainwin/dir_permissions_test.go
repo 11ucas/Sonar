@@ -405,7 +405,8 @@ func TestDirPermissionFallbackGrantFlow(t *testing.T) {
 	if _, ok := tt.Find(app.t("pane.more_actions")); ok {
 		t.Fatal("permission fallback should hide the tab-bar actions")
 	}
-	if _, ok := tt.Find(app.t("pane.open_terminal_dir")); ok {
+	termLabel, _ := app.terminalMenuLabelAndIcon()
+	if _, ok := tt.Find(termLabel); ok {
 		t.Fatal("permission fallback should hide the path-bar actions")
 	}
 
@@ -439,7 +440,8 @@ func TestDirPermissionFallbackGrantFlow(t *testing.T) {
 		t.Fatal("tab-bar actions did not return after access was granted")
 	}
 	openFeatureMoreMenu(t, tt, app)
-	if menu := tt.Menu(); !menuHasItem(menu, app.t("pane.open_terminal_dir")) {
+	termLabelAfter, _ := app.terminalMenuLabelAndIcon()
+	if menu := tt.Menu(); !menuHasItem(menu, termLabelAfter) {
 		t.Fatalf("path-bar actions did not return after access was granted: %v", menu)
 	}
 	tt.Key(0, ui.KeyEscape)

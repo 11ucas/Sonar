@@ -263,14 +263,14 @@ func TestGitRepoAutoTreeAndPreferenceRules(t *testing.T) {
 		t.Fatalf("expected git repo root to auto-switch to ViewTree, isGit=%v mode=%v", app.curTab().IsGitRepo, app.curViewMode())
 	}
 
-	// Manual switch inside Git repo overrides only current directory, not preferredViewMode.
+	// View switching inside Git Project mode is locked to ViewTree and does not change preferredViewMode.
 	tt.Key(ui.Cmd, ui.Key1)
 	tt.Frame()
-	if app.curViewMode() != ViewList {
-		t.Fatalf("expected manual override to ViewList inside git repo, got %v", app.curViewMode())
+	if app.curViewMode() != ViewTree {
+		t.Fatalf("expected ViewTree to remain locked inside git project mode, got %v", app.curViewMode())
 	}
 	if app.preferredViewMode != ViewGrid {
-		t.Fatalf("manual override inside git repo should not change preferredViewMode; got %v", app.preferredViewMode)
+		t.Fatalf("view switch attempt inside git repo should not change preferredViewMode; got %v", app.preferredViewMode)
 	}
 
 	// Entering subdirectory inside git repo (no .git in subdir) reverts to preferredViewMode (ViewGrid).
@@ -304,13 +304,13 @@ func TestGitRepoAutoTreeAndPreferenceRules(t *testing.T) {
 	// Toggle General setting GitAutoTree off -> immediately switches open git tab off Tree Mode.
 	app.OpenSettingsModal(SettingsTabGeneral)
 	tt.Frame()
-	if !tt.HasText("Git Repository Tree View") {
-		t.Fatalf("expected General settings modal to show Git Repository Tree View toggle")
+	if !tt.HasText(app.t("settings.git_auto_tree")) {
+		t.Fatalf("expected General settings modal to show %q toggle", app.t("settings.git_auto_tree"))
 	}
 	app.SetLanguage(i18n.LangZH)
 	tt.Frame()
-	if !tt.HasText("Git 仓库默认树形视图") {
-		t.Fatalf("expected Chinese General settings modal to show Git 仓库默认树形视图")
+	if !tt.HasText(app.t("settings.git_auto_tree")) {
+		t.Fatalf("expected Chinese General settings modal to show %q", app.t("settings.git_auto_tree"))
 	}
 	app.SetLanguage(i18n.LangEN)
 	app.CloseSettingsModal()
@@ -366,12 +366,12 @@ func TestTreeInteractionsKeyboardFilterAndFileOps(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	// Root is a git repo -> starts in Tree Mode with top-level entries: docs, src, main.go
+	// Root is a git repo -> starts in Git Project Tree Mode with hidden files shown (.git, docs, src, main.go)
 	if app.curViewMode() != ViewTree {
 		t.Fatalf("expected ViewTree")
 	}
-	if len(app.curTab().TreeRows) != 3 {
-		t.Fatalf("expected 3 top-level tree rows, got %d", len(app.curTab().TreeRows))
+	if len(app.curTab().TreeRows) != 4 {
+		t.Fatalf("expected 4 top-level tree rows (including .git), got %d", len(app.curTab().TreeRows))
 	}
 
 	// Single-click "src" selects and expands it (VSCode style).
@@ -654,8 +654,8 @@ func TestDoubleClickAndCollapseDoNotPanic(t *testing.T) {
 		t.Fatalf("click expand alpha failed: %v", err)
 	}
 	tt.Frame()
-	if !app.curTab().TreeExpanded[alphaDir] || len(app.curTab().TreeRows) != 5 {
-		t.Fatalf("expected alpha expanded with 5 rows, got expanded=%v rows=%d",
+	if !app.curTab().TreeExpanded[alphaDir] || len(app.curTab().TreeRows) != 6 {
+		t.Fatalf("expected alpha expanded with 6 rows (including .git), got expanded=%v rows=%d",
 			app.curTab().TreeExpanded[alphaDir], len(app.curTab().TreeRows))
 	}
 	tt.Advance(600 * time.Millisecond) // ensure next click is a fresh single-click, not double-click
@@ -663,8 +663,8 @@ func TestDoubleClickAndCollapseDoNotPanic(t *testing.T) {
 		t.Fatalf("click collapse alpha failed: %v", err)
 	}
 	tt.Frame()
-	if app.curTab().TreeExpanded[alphaDir] || len(app.curTab().TreeRows) != 3 {
-		t.Fatalf("expected alpha collapsed cleanly with 3 rows, got expanded=%v rows=%d",
+	if app.curTab().TreeExpanded[alphaDir] || len(app.curTab().TreeRows) != 4 {
+		t.Fatalf("expected alpha collapsed cleanly with 4 rows (including .git), got expanded=%v rows=%d",
 			app.curTab().TreeExpanded[alphaDir], len(app.curTab().TreeRows))
 	}
 
@@ -912,8 +912,8 @@ func TestSidebarFavoriteOpensGitRepoInTreeMode(t *testing.T) {
 	}
 
 	clickFav("GitFav", gitRepo, true, ViewTree)
-	if len(app.curTab().TreeRows) == 0 || app.curTab().TreeRows[0].Entry.Name != "main.go" {
-		t.Fatalf("expected tree rows for git favorite, got %+v", app.curTab().TreeRows)
+	if len(app.curTab().TreeRows) < 2 || app.curTab().TreeRows[0].Entry.Name != ".git" || app.curTab().TreeRows[1].Entry.Name != "main.go" {
+		t.Fatalf("expected tree rows [.git, main.go] for git favorite, got %+v", app.curTab().TreeRows)
 	}
 
 	clickFav("PlainFav", plainDir, false, ViewList)

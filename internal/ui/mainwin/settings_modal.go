@@ -49,7 +49,7 @@ func (a *App) OpenSettingsModal(tab string) {
 	a.deviceMenuOpen = false
 	a.settingsTab = normalizeSettingsTab(tab)
 	a.settingsLangOpen = false
-	a.settingsDefaultAppOpen = [8]bool{}
+	a.settingsDefaultAppOpen = [9]bool{}
 	a.icloudSettingsErr = ""
 	a.settingsOpen = true
 	if a.settingsTab == SettingsTabDevices {
@@ -87,7 +87,7 @@ func (a *App) onSettingsModalClosed() {
 	a.shortcutErrSlot = -1
 	a.shortcutPageErr = nil
 	a.settingsLangOpen = false
-	a.settingsDefaultAppOpen = [8]bool{}
+	a.settingsDefaultAppOpen = [9]bool{}
 	a.closeAppPickerModal()
 }
 
@@ -190,7 +190,7 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 					}
 					a.settingsTab = item.id
 					a.settingsLangOpen = false
-					a.settingsDefaultAppOpen = [8]bool{}
+					a.settingsDefaultAppOpen = [9]bool{}
 					if item.id == SettingsTabDevices {
 						a.refreshSettingsDevices()
 					}

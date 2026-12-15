@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/11ucas/sonar/internal/config"
-	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/plugins/glass"
@@ -248,6 +247,10 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 			baseRow.Opacity(baseOpacity)
 		}
 		baseRow.Children(func() {
+			if a.isGitProjectMode(t) {
+				a.viewGitProjectHeaderRight(c, pane, t, tip, searchAllowed, searchOpen, searchMorphActive)
+				return
+			}
 			curMode := a.effectiveViewMode(t)
 			segGrp := fmt.Sprintf("view-mode:%d", pane.ID)
 			segShell := ui.Row(c.Key(fmt.Sprintf("view-mode-group:%d", pane.ID))).
@@ -449,29 +452,41 @@ func (a *App) buildFeatureMoreMenu(c *ui.Context, m *ui.Menu, pane *DirPane, t *
 	if t == nil || t.DirAccess != nil {
 		return
 	}
-	previewLabel := a.t("toolbar.preview_auto_open")
-	if t.AutoPreview {
-		previewLabel = a.t("toolbar.preview_close")
-	}
-	if m.Item(previewLabel).Chosen() {
-		if pane != nil {
-			a.setActiveDirPane(pane.ID)
+	gitMode := a.isGitProjectMode(t)
+	if !gitMode {
+		previewLabel := a.t("toolbar.preview_auto_open")
+		if t.AutoPreview {
+			previewLabel = a.t("toolbar.preview_close")
 		}
-		a.toggleTabAutoPreview(t)
+		if m.Item(previewLabel).Chosen() {
+			if pane != nil {
+				a.setActiveDirPane(pane.ID)
+			}
+			a.toggleTabAutoPreview(t)
+		}
 	}
 
 	actions := a.urlBarActionDefs(c, t)
 	if len(actions) == 0 {
 		return
 	}
-	m.Separator()
+	if !gitMode {
+		m.Separator()
+	}
 	for _, action := range actions {
 		act := action
+		if gitMode && act.key == "directory:new-folder" {
+			continue
+		}
 		label := act.tip
 		if act.label != "" {
 			label = act.label
 		}
-		if m.Item(label).Chosen() {
+		it := m.Item(label)
+		if act.menuIcon != nil {
+			it.Icon(act.menuIcon)
+		}
+		if it.Chosen() {
 			if pane != nil {
 				a.setActiveDirPane(pane.ID)
 			}
@@ -482,11 +497,12 @@ func (a *App) buildFeatureMoreMenu(c *ui.Context, m *ui.Menu, pane *DirPane, t *
 }
 
 type urlBarActionDef struct {
-	key     string
-	icon    *ui.SVG
-	label   string
-	tip     string
-	onClick func()
+	key      string
+	icon     *ui.SVG
+	menuIcon ui.MenuIcon
+	label    string
+	tip      string
+	onClick  func()
 }
 
 func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
@@ -543,17 +559,21 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 					if mode == config.GitQuickOpenZed {
 						icon = theme.IconZed
 					}
+					edName, edMenuIcon := a.editorDisplayNameAndIcon(mode)
+					openLabel := a.tf("pane.open_in_app", edName)
 					actions = append(actions, urlBarActionDef{
-						key:   "directory:git-open",
-						icon:  icon,
-						label: fileops.EditorDisplayName(mode),
-						tip:   a.tf("pane.open_git_editor_tip", fileops.EditorDisplayName(mode)),
+						key:      "directory:git-open",
+						icon:     icon,
+						menuIcon: edMenuIcon,
+						label:    openLabel,
+						tip:      a.tf("pane.open_git_editor_tip", edName),
 						onClick: func() {
 							a.openGitDirInEditor(t.Dir)
 						},
 					})
 				}
 			}
+			termLabel, termMenuIcon := a.terminalMenuLabelAndIcon()
 			actions = append(actions,
 				urlBarActionDef{
 					key:  "directory:new-folder",
@@ -564,16 +584,18 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 					},
 				},
 				urlBarActionDef{
-					key:  "directory:terminal",
-					icon: theme.IconTerminal,
-					tip:  a.t("pane.open_terminal_dir"),
+					key:      "directory:terminal",
+					icon:     theme.IconTerminal,
+					menuIcon: termMenuIcon,
+					label:    termLabel,
+					tip:      termLabel,
 					onClick: func() {
 						a.openInTerminal(t.Dir, true)
 					},
 				},
 			)
 		}
-		if t.CategoryID == "" {
+		if t.CategoryID == "" && !a.isGitProjectMode(t) {
 			actions = append(actions, urlBarActionDef{
 				key:  "directory:hidden-files",
 				icon: theme.IconHiddenFiles,

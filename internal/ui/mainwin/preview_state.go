@@ -983,6 +983,9 @@ func (a *App) syncPreviewForTab(dirTab *Tab) {
 		}
 		return
 	}
+	if a.isGitProjectMode(dirTab) && ent.IsDir {
+		return
+	}
 
 	// Same-pane deduplication: if this path is already open in the active pane, activate it.
 	if idx, existing := pane.findTabByPath(ent.HostID, ent.Path); existing != nil {

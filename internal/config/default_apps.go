@@ -35,8 +35,9 @@ const (
 	DefaultAppCategoryExcel = "excel"
 	DefaultAppCategoryCode  = "code"
 	DefaultAppCategoryAudio = "audio"
-	DefaultAppCategoryVideo = "video"
-	DefaultAppCategoryWeb   = "web"
+	DefaultAppCategoryVideo    = "video"
+	DefaultAppCategoryWeb      = "web"
+	DefaultAppCategoryTerminal = "terminal"
 )
 
 // DefaultAppCategories returns the ordered list of configurable default-app categories.
@@ -50,6 +51,7 @@ func DefaultAppCategories() []string {
 		DefaultAppCategoryAudio,
 		DefaultAppCategoryVideo,
 		DefaultAppCategoryWeb,
+		DefaultAppCategoryTerminal,
 	}
 }
 
@@ -63,7 +65,8 @@ func IsValidDefaultAppCategory(cat string) bool {
 		DefaultAppCategoryCode,
 		DefaultAppCategoryAudio,
 		DefaultAppCategoryVideo,
-		DefaultAppCategoryWeb:
+		DefaultAppCategoryWeb,
+		DefaultAppCategoryTerminal:
 		return true
 	default:
 		return false

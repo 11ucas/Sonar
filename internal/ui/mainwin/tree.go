@@ -204,6 +204,7 @@ func (a *App) clearDirTraits(t *Tab) {
 	}
 	t.IsGitRepo = false
 	t.ImagePrimary = false
+	a.syncGitProjectState(t)
 }
 
 func (a *App) setDirTraits(t *Tab, entries []provider.Entry) {
@@ -211,6 +212,7 @@ func (a *App) setDirTraits(t *Tab, entries []provider.Entry) {
 		return
 	}
 	t.IsGitRepo = !isS3Host(t.HostID) && hasGitMarker(entries)
+	a.syncGitProjectState(t)
 	t.ImagePrimary = isImagePrimary(entries, a.tabShowHidden(t))
 }
 
@@ -263,6 +265,9 @@ func (a *App) effectiveViewMode(t *Tab) ViewMode {
 	if t.CategoryID != "" && t.ViewMode == ViewTree {
 		return ViewList
 	}
+	if a.isGitProjectMode(t) {
+		return ViewTree
+	}
 	return t.ViewMode
 }
 
@@ -297,8 +302,17 @@ func (a *App) applyGitAutoTreeToOpenTabs(enabled bool) {
 		if ent, ok := a.selectedEntry(tab); ok {
 			prevPath = ent.Path
 		}
+		a.syncGitProjectState(tab)
 		if enabled {
-			if tab.ViewMode != ViewTree {
+			if a.isGitProjectMode(tab) {
+				tab.ViewMode = ViewTree
+				a.applyFilterAndSort(tab)
+				a.rebuildTreeRows(tab)
+				if prevPath != "" {
+					a.selectPathInTab(tab, prevPath)
+				}
+				changed = true
+			} else if tab.ViewMode != ViewTree {
 				tab.ViewMode = ViewTree
 				a.rebuildTreeRows(tab)
 				if prevPath != "" {
@@ -306,8 +320,11 @@ func (a *App) applyGitAutoTreeToOpenTabs(enabled bool) {
 				}
 				changed = true
 			}
-		} else if tab.ViewMode == ViewTree && a.preferredViewMode != ViewTree {
-			tab.ViewMode = a.autoViewModeFor(tab)
+		} else {
+			if !tab.GitProjectActive && tab.ViewMode == ViewTree && a.preferredViewMode != ViewTree && !tab.gitSavedStateValid {
+				tab.ViewMode = a.autoViewModeFor(tab)
+			}
+			a.applyFilterAndSort(tab)
 			if prevPath != "" {
 				if !a.selectPathInTab(tab, prevPath) {
 					tab.deselectAll()
@@ -357,6 +374,9 @@ func (a *App) tabShowHidden(t *Tab) bool {
 	if t == nil {
 		return a.ShowHiddenDefault()
 	}
+	if a.isGitProjectMode(t) {
+		return true
+	}
 	return t.ShowHidden
 }
 
@@ -383,7 +403,7 @@ func (a *App) applyShowHiddenDefaultToOpenTabs(enabled bool) {
 }
 
 func (a *App) toggleTabShowHidden(t *Tab) {
-	if t == nil || t.CategoryID != "" {
+	if t == nil || t.CategoryID != "" || a.isGitProjectMode(t) {
 		return
 	}
 	a.markWindowInteracted()
@@ -506,6 +526,9 @@ func (a *App) SetViewMode(mode ViewMode) {
 func (a *App) SetViewModeForTab(t *Tab, mode ViewMode) {
 	if t == nil {
 		a.preferredViewMode = mode
+		return
+	}
+	if a.isGitProjectMode(t) {
 		return
 	}
 	a.focusPaneForTab(t)
