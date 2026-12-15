@@ -81,28 +81,31 @@ type DirPane struct {
 }
 
 type dirTabDragState struct {
-	active             bool
-	tabID              uint64
-	startIdx           int
-	targetIdx          int
-	draggedWidth       float32
-	skipDraggableTabID uint64
-	layoutRects        map[uint64]ui.Rect
-	dragOffsets        map[uint64]*ui.Point
-	anim               map[uint64]*slotSpringAnim
-	lastTick           time.Time
+	active       bool
+	tabID        uint64
+	startIdx     int
+	targetIdx    int
+	draggedWidth float32
+	pressTabID   uint64
+	pressWindowX float32
+	lastDraggedX float32
+	layoutRects  map[uint64]ui.Rect
+	anim         map[uint64]*slotSpringAnim
+	lastTick     time.Time
 }
 
-func (s *dirTabDragState) tabOffset(id uint64) *ui.Point {
-	if s.dragOffsets == nil {
-		s.dragOffsets = make(map[uint64]*ui.Point)
+func (s *dirTabDragState) seedReturnToOrigin(tabID uint64, visualX float32) {
+	if s.anim == nil {
+		s.anim = make(map[uint64]*slotSpringAnim)
 	}
-	pt := s.dragOffsets[id]
-	if pt == nil {
-		pt = &ui.Point{}
-		s.dragOffsets[id] = pt
+	st := s.anim[tabID]
+	if st == nil {
+		st = &slotSpringAnim{}
+		s.anim[tabID] = st
 	}
-	return pt
+	st.pos = visualX
+	st.vel = 0
+	st.target = 0
 }
 
 func (s *dirTabDragState) recordLayout(id uint64, r ui.Rect) {

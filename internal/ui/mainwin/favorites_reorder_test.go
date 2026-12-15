@@ -282,6 +282,12 @@ func TestTopTabDragReorderWithSlotClaimAnimation(t *testing.T) {
 	if st := pane.tabDrag.anim[tabA.ID]; st == nil || math.Abs(float64(st.pos)) > 40 {
 		t.Fatalf("expected tabA to settle from near release position, got %+v", st)
 	}
+	// Advance 1 frame (16ms) and verify alpha renders near its release position (no double-offset jump).
+	tt.Advance(16 * time.Millisecond)
+	tt.Frame()
+	if rA1, ok := tt.Find("alpha"); !ok || rA1.W <= 0 || rA1.X > 440 {
+		t.Fatalf("expected Frame T+1 alpha rect near release slot (<=440), got ok=%v rect=%+v (animA=%+v)", ok, rA1, pane.tabDrag.anim[tabA.ID])
+	}
 
 	if pane.Tabs[0].ID != tabB.ID || pane.Tabs[1].ID != tabC.ID || pane.Tabs[2].ID != tabA.ID {
 		t.Fatalf("unexpected tab order after drop: [%d, %d, %d]", pane.Tabs[0].ID, pane.Tabs[1].ID, pane.Tabs[2].ID)

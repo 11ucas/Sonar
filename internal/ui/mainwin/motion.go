@@ -228,6 +228,18 @@ func stepSlotSpring[K comparable](c *ui.Context, slots *map[K]*slotSpringAnim, k
 	return st.pos
 }
 
+func rubberbandAxis(v, lo, hi float32) float32 {
+	if v < lo {
+		over := lo - v
+		return lo - over*0.35/(1+over/120)
+	}
+	if v > hi {
+		over := v - hi
+		return hi + over*0.35/(1+over/120)
+	}
+	return v
+}
+
 type segIndicatorMatch struct {
 	group string
 }

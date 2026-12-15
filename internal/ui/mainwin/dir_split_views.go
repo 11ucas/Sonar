@@ -487,9 +487,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 				var (
 					releasedTabID      uint64
 					releasedTabVisualX float32
-					skipTabIDThisFrame = pane.tabDrag.skipDraggableTabID
 				)
-				pane.tabDrag.skipDraggableTabID = 0
 
 				for i, tab := range pane.Tabs {
 				idx := i
@@ -512,46 +510,57 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 				if canReorderTabs {
 					lb := el.LayoutBounds()
 					pane.tabDrag.recordLayout(curTabItem.ID, lb)
-					if skipTabIDThisFrame != curTabItem.ID {
-						minX := -float32(idx) * dirTabMaxWidth
-						maxX := float32(len(pane.Tabs)-1-idx) * dirTabMaxWidth
-						if lb.W > 0 {
-							if firstR := pane.tabDrag.layoutRects[pane.Tabs[0].ID]; firstR.W > 0 {
-								minX = firstR.X - lb.X
-							}
-							if lastR := pane.tabDrag.layoutRects[pane.Tabs[len(pane.Tabs)-1].ID]; lastR.W > 0 {
-								maxX = (lastR.X + lastR.W) - (lb.X + lb.W)
-							}
-						}
-						if minX > 0 {
-							minX = 0
-						}
-						if maxX < 0 {
-							maxX = 0
-						}
-						bounds := ui.Rect{X: minX, W: maxX - minX}
-						el.Draggable(pane.tabDrag.tabOffset(curTabItem.ID), ui.DraggableOptions{
-							Axis:      ui.Horizontal,
-							Bounds:    &bounds,
-							Animation: favDragSettleAnim,
-						})
+					pxScroll, pyScroll, _ := scrollEl.PointerPosition()
+					sb := scrollEl.Bounds()
+					ptrWinX := sb.X + pxScroll
+
+					if el.Pressed() && !el.Dragging() {
+						pane.tabDrag.pressTabID = curTabItem.ID
+						pane.tabDrag.pressWindowX = ptrWinX
 					}
+
 					if el.Dragging() {
-						pxScroll, pyScroll, _ := scrollEl.PointerPosition()
-						sb := scrollEl.Bounds()
 						inTabBarY := sb.H <= 0 || (pyScroll >= -40 && pyScroll <= sb.H+40)
 						inTabBarX := sb.W <= 0 || (pxScroll >= -24 && pxScroll <= sb.W+24)
 						if inTabBarY && inTabBarX {
-							pane.tabDrag.active = true
-							pane.tabDrag.tabID = curTabItem.ID
-							pane.tabDrag.startIdx = idx
+							if !pane.tabDrag.active || pane.tabDrag.tabID != curTabItem.ID {
+								pane.tabDrag.active = true
+								pane.tabDrag.tabID = curTabItem.ID
+								pane.tabDrag.startIdx = idx
+								if pane.tabDrag.pressTabID != curTabItem.ID {
+									pane.tabDrag.pressTabID = curTabItem.ID
+									if eb := el.Bounds(); eb.W > 0 {
+										pane.tabDrag.pressWindowX = eb.X + eb.W/2
+									} else {
+										pane.tabDrag.pressWindowX = ptrWinX
+									}
+								}
+							}
 							if lb.W > 0 {
 								pane.tabDrag.draggedWidth = lb.W
 							}
-							draggedX := el.DragOffset().X
+							minX := -float32(idx) * dirTabMaxWidth
+							maxX := float32(len(pane.Tabs)-1-idx) * dirTabMaxWidth
+							if lb.W > 0 {
+								if firstR := pane.tabDrag.layoutRects[pane.Tabs[0].ID]; firstR.W > 0 {
+									minX = firstR.X - lb.X
+								}
+								if lastR := pane.tabDrag.layoutRects[pane.Tabs[len(pane.Tabs)-1].ID]; lastR.W > 0 {
+									maxX = (lastR.X + lastR.W) - (lb.X + lb.W)
+								}
+							}
+							if minX > 0 {
+								minX = 0
+							}
+							if maxX < 0 {
+								maxX = 0
+							}
+							draggedX := rubberbandAxis(ptrWinX-pane.tabDrag.pressWindowX, minX, maxX)
+							pane.tabDrag.lastDraggedX = draggedX
 							pane.tabDrag.targetIdx = pane.tabDrag.targetIndexForDrag(pane.Tabs, idx, draggedX)
 							liftScale := el.AnimateTo("tab-drag-scale", 1.02, favDragLiftAnim)
 							el.ZIndex(10).
+								Translate(draggedX, 0).
 								Scale(liftScale, liftScale).
 								Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.22)).
 								Cursor(ui.CursorGrabbing)
@@ -559,13 +568,14 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 							el.AnimateTo("tab-drag-scale", 1.0, favDragLiftAnim)
 							if pane.tabDrag.active && pane.tabDrag.tabID == curTabItem.ID {
 								pane.tabDrag.targetIdx = idx
+								pane.tabDrag.lastDraggedX = 0
 							}
 						}
 					} else {
 						el.AnimateTo("tab-drag-scale", 1.0, favDragLiftAnim)
 						if pane.tabDrag.active && pane.tabDrag.tabID == curTabItem.ID {
 							releasedTabID = curTabItem.ID
-							releasedTabVisualX = el.DragOffset().X
+							releasedTabVisualX = pane.tabDrag.lastDraggedX
 						} else {
 							targetShift := pane.tabDrag.siblingTargetShift(idx, dirPaneFeatureGap)
 							if shiftX := pane.tabDrag.stepSlotAnim(c, curTabItem.ID, targetShift); shiftX != 0 {
@@ -725,7 +735,8 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 					startIdx := pane.tabDrag.startIdx
 					pane.tabDrag.active = false
 					pane.tabDrag.tabID = 0
-					*pane.tabDrag.tabOffset(releasedTabID) = ui.Point{}
+					pane.tabDrag.pressTabID = 0
+					pane.tabDrag.lastDraggedX = 0
 					if targetIdx != startIdx {
 						insertIdx := targetIdx
 						if targetIdx > startIdx {
@@ -737,9 +748,11 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, leafCount int, hidde
 							a.reorderDirTab(paneID, startIdx, insertIdx)
 							a.setActiveDirPane(paneID)
 							pane.tabDrag.seedReorderTransition(oldTabs, pane.Tabs, tabID, releasedTabVisualX, dirPaneFeatureGap)
-							pane.tabDrag.skipDraggableTabID = tabID
 							c.AnimationFrame()
 						}
+					} else if releasedTabVisualX != 0 {
+						pane.tabDrag.seedReturnToOrigin(releasedTabID, releasedTabVisualX)
+						c.AnimationFrame()
 					}
 				}
 			})
