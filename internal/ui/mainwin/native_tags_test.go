@@ -16,6 +16,7 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/local"
 	"github.com/11ucas/sonar/internal/search"
+	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/egoist/mygo/ui"
 )
@@ -388,5 +389,107 @@ func TestNativeTagPickerTriStateApplyUndoAndCancel(t *testing.T) {
 	app.applyNativeTagToPaths(provider.LocalHostID, []string{gamma}, work)
 	if got := fake.snapshot(gamma); len(got) != 1 || got[0] != (provider.NativeTag{Name: "Work", Color: 2}) {
 		t.Fatalf("drop tag = %+v, want dominant color 2", got)
+	}
+}
+
+func TestNativeTagTopbarInlineSearch(t *testing.T) {
+	app, _, _, _ := newNativeTagUIApp(t)
+	app.setPreviewOpen(false)
+	app.setSidebarOpen(false)
+	app.ensureNativeTagsLoaded(provider.LocalHostID)
+
+	var workTag store.NativeTagSummary
+	for _, summary := range app.nativeTags {
+		if summary.Key == "work" {
+			workTag = summary
+			break
+		}
+	}
+	if workTag.Key == "" {
+		t.Fatal("expected Work native tag summary")
+	}
+
+	tab := app.curTab()
+	app.navigateNativeTag(tab, workTag)
+	if len(tab.Filtered) != 2 {
+		t.Fatalf("expected 2 Work-tagged files, got %+v", tab.Filtered)
+	}
+
+	tt := ui.NewTester(app.View, 800, 650)
+	tt.Frame()
+
+	// Standalone full-width filter bar below the topbar must not be rendered.
+	if tt.HasText(app.t("pane.filter_placeholder")) {
+		t.Fatal("native tag view must not render the standalone filter bar below the topbar")
+	}
+
+	searchTip := app.tf("native_tags.find_tip", app.ShortcutDisplay(shortcut.ActionFind))
+	searchBtn, ok := tt.AccessByRole(ui.RoleButton, searchTip)
+	if !ok {
+		t.Fatalf("expected topbar search button %q in native tag view", searchTip)
+	}
+	if searchBtn.Bounds.Y >= dirPaneTabsHeaderHeight {
+		t.Fatalf("native tag search button should sit in the feature bar: %+v", searchBtn.Bounds)
+	}
+	if tab.SearchOpen {
+		t.Fatal("native tag inline search should start collapsed")
+	}
+
+	// Click search button to expand capsule and focus input.
+	if err := tt.Click(searchTip); err != nil {
+		t.Fatal(err)
+	}
+	if !tab.SearchOpen || !tt.Focused(app.t("native_tags.find")) {
+		t.Fatal("clicking native tag search button should open and focus the topbar search input")
+	}
+
+	// Typing filters tagged files in real time.
+	tt.Type("beta")
+	if len(tab.Filtered) != 1 || tab.Filtered[0].Name != "beta.txt" {
+		t.Fatalf("expected beta.txt after typing query, got %+v", tab.Filtered)
+	}
+
+	// Non-matching query displays native_tags.no_matches.
+	tt.Type("zzz")
+	tt.Frame()
+	if len(tab.Filtered) != 0 || !tt.HasText(app.t("native_tags.no_matches")) {
+		t.Fatalf("expected %q for empty search results, filtered=%d", app.t("native_tags.no_matches"), len(tab.Filtered))
+	}
+
+	// Escape closes search, clears query, and restores all tagged items.
+	tt.Key(0, ui.KeyEscape)
+	if tab.SearchOpen || tab.FilterText != "" || len(tab.Filtered) != 2 {
+		t.Fatalf("Escape did not close and restore tag items: open=%v query=%q filtered=%d", tab.SearchOpen, tab.FilterText, len(tab.Filtered))
+	}
+
+	// Cmd+F opens search again, and close button closes and clears it.
+	tt.Key(ui.Cmd, ui.KeyF)
+	if !tab.SearchOpen || !tt.Focused(app.t("native_tags.find")) {
+		t.Fatal("Cmd+F should open and focus native tag search input")
+	}
+	tt.Type("alpha")
+	if len(tab.Filtered) != 1 || tab.Filtered[0].Name != "alpha.txt" {
+		t.Fatalf("expected alpha.txt after Cmd+F + Type, got %+v", tab.Filtered)
+	}
+	if err := tt.Click(app.t("native_tags.close_search")); err != nil {
+		t.Fatal(err)
+	}
+	if tab.SearchOpen || tab.FilterText != "" || len(tab.Filtered) != 2 {
+		t.Fatalf("close button did not close and clear tag search: open=%v query=%q filtered=%d", tab.SearchOpen, tab.FilterText, len(tab.Filtered))
+	}
+
+	// Clicking outside while query is empty collapses the search capsule without reloading.
+	genBefore := tab.CategoryGen
+	tt.Key(ui.Cmd, ui.KeyF)
+	if !tab.SearchOpen {
+		t.Fatal("Cmd+F should open native tag search")
+	}
+	tt.ClickAt(40, 200)
+	tt.Frame()
+	if tab.SearchOpen {
+		t.Fatal("clicking outside empty native tag search should collapse it")
+	}
+	if tab.CategoryGen != genBefore {
+		t.Fatalf("closing empty native tag search should not reload category: gen before=%d after=%d", genBefore, tab.CategoryGen)
 	}
 }

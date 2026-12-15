@@ -583,7 +583,7 @@ func (a *App) stickyFileListHeader(c *ui.Context, key string, top float32) ui.El
 }
 
 func (a *App) filePaneUnderlaysTopbar(t *Tab) bool {
-	if t == nil || t.CategoryID != "" || t.recentView() ||
+	if t == nil || t.recentView() ||
 		t.DirAccess != nil || t.ErrMsg != "" || t.browsingSkeletonVisible() {
 		return false
 	}
@@ -613,9 +613,6 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	}
 	paneShell.Children(func() {
 		ui.Column(c.Key("file-pane-content")).Fill().Padding(paneTopPad, 0, 0, filePaneEdgeInset).Gap(8).Children(func() {
-			if t.CategoryID != "" && !t.recentView() {
-				a.viewDirectoryFilter(c, t)
-			}
 			if t.recentView() {
 				a.viewRecentSubTabs(c, t)
 			}
@@ -663,6 +660,8 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 				} else {
 					label = "recent.empty"
 				}
+			} else if t.nativeTagView() && strings.TrimSpace(t.FilterText) != "" {
+				label = "native_tags.no_matches"
 			} else if t.directorySearching() {
 				label = "pane.no_directory_matches"
 			}

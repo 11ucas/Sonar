@@ -7,7 +7,6 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/provider"
-	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
@@ -218,13 +217,10 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 	prefs := c.Preferences()
 	searchAllowed := t.supportsInlineSearch()
 	searchOpen := searchAllowed && t.SearchOpen
-	findKey, closeKey := "pane.find_directory_tip", "pane.close_directory_search"
-	if t.recentView() {
-		findKey, closeKey = "recent.find_tip", "recent.close_search"
-	}
-	tip := a.tf(findKey, a.ShortcutDisplay(shortcut.ActionFind))
+	_, findTip, closeTip := a.inlineSearchLabels(t)
+	tip := findTip
 	if searchOpen {
-		tip = a.t(closeKey)
+		tip = closeTip
 	}
 
 	right := ui.Row(c.Key(fmt.Sprintf("feature-right:%d", pane.ID))).
@@ -386,10 +382,7 @@ func (a *App) viewFeatureSearchCapsule(c *ui.Context, pane *DirPane, t *Tab, rig
 			inner.Children(func() {
 				ui.Icon(c, theme.IconSearch).Size(13, 13).Shrink(0).TextColor(iconCol)
 				a.viewDirectorySearchInput(c, t)
-				closeTip := a.t("pane.close_directory_search")
-				if t.recentView() {
-					closeTip = a.t("recent.close_search")
-				}
+				_, _, closeTip := a.inlineSearchLabels(t)
 				closeBtn := a.featureSearchCloseButton(c, fmt.Sprintf("feature-search-close:%d", pane.ID), closeTip)
 				if closeBtn.Clicked() {
 					a.focusPaneForTab(t)
