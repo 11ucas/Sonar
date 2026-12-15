@@ -2,6 +2,7 @@ package mainwin
 
 import (
 	"context"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -390,8 +391,28 @@ func (a *App) moveFavorite(dirPath string, delta int) bool {
 			break
 		}
 	}
+	if visibleIdx < 0 {
+		return false
+	}
+	oldFavs := append([]favoriteItem(nil), a.favorites...)
 	targetVisible := visibleIdx + delta
-	if visibleIdx < 0 || targetVisible < 0 || targetVisible >= len(a.favorites) {
+	if !a.moveFavoriteToIndex(dirPath, targetVisible) {
+		return false
+	}
+	step := a.favDrag.effectiveStep()
+	a.favDrag.seedReorderTransition(oldFavs, a.favorites, "", 0, step)
+	return true
+}
+
+func (a *App) moveFavoriteToIndex(dirPath string, targetVisible int) bool {
+	visibleIdx := -1
+	for i, fav := range a.favorites {
+		if sameDirPath(fav.Path, dirPath) {
+			visibleIdx = i
+			break
+		}
+	}
+	if visibleIdx < 0 || targetVisible < 0 || targetVisible >= len(a.favorites) || visibleIdx == targetVisible {
 		return false
 	}
 
@@ -413,7 +434,14 @@ func (a *App) moveFavorite(dirPath string, delta int) bool {
 		return false
 	}
 
-	snap.Items[cfgSrc], snap.Items[cfgDst] = snap.Items[cfgDst], snap.Items[cfgSrc]
+	moved := snap.Items[cfgSrc]
+	if cfgSrc < cfgDst {
+		copy(snap.Items[cfgSrc:cfgDst], snap.Items[cfgSrc+1:cfgDst+1])
+	} else {
+		copy(snap.Items[cfgDst+1:cfgSrc+1], snap.Items[cfgDst:cfgSrc])
+	}
+	snap.Items[cfgDst] = moved
+
 	a.eng.SetFavorites(true, snap.Items)
 	a.rebuildFavoritesFromConfig()
 	a.saveConfigAsync()
@@ -442,4 +470,167 @@ func (a *App) payloadLocalDirs(payload DragPayload) []string {
 		}
 	}
 	return dirs
+}
+
+const (
+	defaultFavRowStep = float32(32) // 30px sidebarRow height + 2px Column gap
+	favSpringStiff    = 420.0
+	favSpringDamp     = 34.0
+)
+
+type favoriteSlotAnim struct {
+	pos    float32
+	vel    float32
+	target float32
+}
+
+type favoriteDragState struct {
+	active            bool
+	path              string
+	startIdx          int
+	targetIdx         int
+	step              float32
+	skipDraggablePath string
+	dragOffsets       map[string]*ui.Point
+	anim              map[string]*favoriteSlotAnim
+	lastTick          time.Time
+}
+
+func (s *favoriteDragState) effectiveStep() float32 {
+	if s.step > 0 {
+		return s.step
+	}
+	return defaultFavRowStep
+}
+
+func (s *favoriteDragState) rowOffset(path string) *ui.Point {
+	if s.dragOffsets == nil {
+		s.dragOffsets = make(map[string]*ui.Point)
+	}
+	pt := s.dragOffsets[path]
+	if pt == nil {
+		pt = &ui.Point{}
+		s.dragOffsets[path] = pt
+	}
+	return pt
+}
+
+func (s *favoriteDragState) beginFrame(c *ui.Context, favorites []favoriteItem) {
+	now := c.Now()
+	if !s.lastTick.IsZero() && now.After(s.lastTick) && len(s.anim) > 0 {
+		elapsed := now.Sub(s.lastTick)
+		if elapsed > 2*time.Second {
+			elapsed = 2 * time.Second
+		}
+		const maxStep = 8 * time.Millisecond
+		for elapsed > 0 {
+			dt := elapsed
+			if dt > maxStep {
+				dt = maxStep
+			}
+			elapsed -= dt
+			dtSec := dt.Seconds()
+			for _, st := range s.anim {
+				if st.pos == st.target && st.vel == 0 {
+					continue
+				}
+				disp := float64(st.target - st.pos)
+				acc := favSpringStiff*disp - favSpringDamp*float64(st.vel)
+				st.vel += float32(acc * dtSec)
+				st.pos += st.vel * float32(dtSec)
+				if math.Abs(float64(st.target-st.pos)) < 0.25 && math.Abs(float64(st.vel)) < 1.0 {
+					st.pos = st.target
+					st.vel = 0
+				}
+			}
+		}
+	}
+	s.lastTick = now
+
+	if s.active {
+		found := false
+		if len(favorites) > 1 {
+			for i, fav := range favorites {
+				if fav.Path == s.path {
+					s.startIdx = i
+					found = true
+					break
+				}
+			}
+		}
+		if !found {
+			s.active = false
+			s.path = ""
+		}
+	}
+}
+
+func (s *favoriteDragState) siblingTargetShift(idx int) float32 {
+	if !s.active {
+		return 0
+	}
+	step := s.effectiveStep()
+	if s.startIdx < s.targetIdx && idx > s.startIdx && idx <= s.targetIdx {
+		return -step
+	}
+	if s.startIdx > s.targetIdx && idx >= s.targetIdx && idx < s.startIdx {
+		return step
+	}
+	return 0
+}
+
+func (s *favoriteDragState) stepSlotAnim(c *ui.Context, path string, target float32) float32 {
+	if s.anim == nil {
+		s.anim = make(map[string]*favoriteSlotAnim)
+	}
+	st := s.anim[path]
+	if st == nil {
+		st = &favoriteSlotAnim{pos: 0, target: target}
+		s.anim[path] = st
+	}
+	st.target = target
+	if math.Abs(float64(st.target-st.pos)) > 0.25 || math.Abs(float64(st.vel)) > 1.0 {
+		c.AnimationFrame()
+	} else {
+		st.pos = st.target
+		st.vel = 0
+	}
+	return st.pos
+}
+
+func (s *favoriteDragState) seedReorderTransition(oldOrder, newOrder []favoriteItem, draggedPath string, draggedVisualY, step float32) {
+	if s.anim == nil {
+		s.anim = make(map[string]*favoriteSlotAnim)
+	}
+	if step <= 0 {
+		step = defaultFavRowStep
+	}
+	oldIdxByPath := make(map[string]int, len(oldOrder))
+	for i, fav := range oldOrder {
+		oldIdxByPath[fav.Path] = i
+	}
+	for newIdx, fav := range newOrder {
+		oldIdx, ok := oldIdxByPath[fav.Path]
+		if !ok {
+			continue
+		}
+		var initY float32
+		if fav.Path == draggedPath {
+			initY = draggedVisualY - float32(newIdx-oldIdx)*step
+		} else {
+			var curPos float32
+			if prev := s.anim[fav.Path]; prev != nil {
+				curPos = prev.pos
+			}
+			initY = curPos + float32(oldIdx-newIdx)*step
+		}
+		st := s.anim[fav.Path]
+		if st == nil {
+			st = &favoriteSlotAnim{}
+			s.anim[fav.Path] = st
+		}
+		st.pos = initY
+		st.vel = 0
+		st.target = 0
+	}
 }

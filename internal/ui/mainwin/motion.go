@@ -150,6 +150,19 @@ var (
 		Duration: previewWidthDuration,
 		Ease:     ui.EaseOut,
 	}
+
+	favDragLiftAnim = ui.Animation{
+		Duration: 120 * time.Millisecond,
+		Ease:     ui.EaseOut,
+	}
+
+	favDragSettleAnim = ui.Animation{
+		Spring: ui.SpringOptions{
+			Duration:  220 * time.Millisecond,
+			Bounce:    0.14,
+			Precision: 0.004,
+		},
+	}
 )
 
 type segIndicatorMatch struct {

@@ -514,6 +514,7 @@ type App struct {
 	deferredInit      bool
 	favoritesLoading  bool
 	favoritesSkeleton delayedSkeleton
+	favDrag           favoriteDragState
 	firstFrameFired   bool
 	onFirstFrame      func()
 	onStartupTiming   func(stage string, dur time.Duration)
