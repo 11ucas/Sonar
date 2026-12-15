@@ -85,7 +85,7 @@ func dirPermissionPathInHomeFolder(home, path, name string) bool {
 }
 
 func dirPermissionPathInTCCScope(home, path string) bool {
-	for _, name := range []string{"Desktop", "Documents", "Downloads"} {
+	for _, name := range []string{"Desktop", "Documents", "Downloads", ".Trash"} {
 		if dirPermissionPathInHomeFolder(home, path, name) {
 			return true
 		}

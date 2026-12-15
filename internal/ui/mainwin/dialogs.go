@@ -465,11 +465,19 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		m.Separator()
 	}
 
+	inTrash := len(selEnts) > 0 && selEnts[0].HostID == provider.LocalHostID && a.isInTrash(selEnts[0].HostID, selEnts[0].Path)
 	copyLbl, cutLbl, trashLbl := a.t("menu.copy"), a.t("menu.cut"), a.t("menu.trash")
+	if inTrash {
+		trashLbl = a.t("menu.delete_immediately")
+	}
 	if multi {
 		copyLbl = a.tf("menu.copy_n", selCount)
 		cutLbl = a.tf("menu.cut_n", selCount)
-		trashLbl = a.tf("menu.trash_n", selCount)
+		if inTrash {
+			trashLbl = a.tf("menu.delete_immediately_n", selCount)
+		} else {
+			trashLbl = a.tf("menu.trash_n", selCount)
+		}
 	}
 	if a.menuShortcut(m.Item(copyLbl), shortcut.ActionCopy).Chosen() {
 		a.copyEntriesToClipboard(t, selEnts, false)
@@ -479,7 +487,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			a.copyEntriesToClipboard(t, selEnts, true)
 		}
 	}
-	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboard == nil || len(a.clipboard.Paths) == 0 || t.CategoryID != "").Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(inTrash || a.clipboard == nil || len(a.clipboard.Paths) == 0 || t.CategoryID != "").Chosen() {
 		a.pasteClipboardInDir(t, actionDir)
 	}
 	if len(selEnts) > 0 {
@@ -516,7 +524,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 				a.openRenameDialog(t, ent)
 			}
 		}
-		if t.CategoryID == "" {
+		if t.CategoryID == "" && !inTrash {
 			if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Chosen() {
 				a.openNewFolderDialogInDir(t, actionDir)
 			}
@@ -527,7 +535,11 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		m.Separator()
 		if !allProtectedApps {
 			if a.menuShortcut(m.Item(trashLbl), shortcut.ActionTrash).Danger().Chosen() {
-				a.trashEntries(t, selEnts)
+				if inTrash {
+					a.requestDeleteImmediately(t, selEnts)
+				} else {
+					a.trashEntries(t, selEnts)
+				}
 			}
 		}
 	}
@@ -541,6 +553,12 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 	}
 	if a.isAndroidShare(t.HostID) {
 		a.androidDirectoryMenu(m, t, t.Dir)
+		return
+	}
+	if a.isTrashDir(t.HostID, t.Dir) {
+		if m.Item(a.t("menu.empty_trash")).Danger().Disabled(!a.macTrashHasItems).Chosen() {
+			a.requestEmptyTrash()
+		}
 		return
 	}
 	if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Disabled(t.CategoryID != "").Chosen() {
