@@ -309,11 +309,10 @@ func (a *App) contextMenuOptions() ui.PopoverMenuOptions {
 }
 
 type collapsibleSplitConfig struct {
-	key                  string
-	open                 bool
-	splitSecond          bool // false: collapsible pane on left (sidebar); true: collapsible pane on right (preview)
-	freezeMainDuringAnim bool // keep main pane at its target width during open/close/adaptive-width animations
-	size                 *float32
+	key            string
+	open           bool
+	splitSecond    bool // false: collapsible pane on left (sidebar); true: collapsible pane on right (preview)
+	size           *float32
 	overshoot      *float32
 	sideMin        float32
 	sideMax        float32
@@ -404,17 +403,6 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 		cfg.onProgress(progress, curW+divW)
 	}
 
-	widthSettled := cfg.syncAdaptive == nil || root.Settled("width")
-	mainFrozen := cfg.freezeMainDuringAnim && cfg.splitSecond && total > 0 && ((visible && !settledOpen) || (settledOpen && !widthSettled))
-	targetMainW := float32(0)
-	if mainFrozen {
-		if cfg.open {
-			targetMainW = max(total-shownW-gap, 0)
-		} else {
-			targetMainW = total
-		}
-	}
-
 	toward := float32(1)
 	if cfg.splitSecond {
 		toward = -1
@@ -435,9 +423,6 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 
 		renderSide := func() {
 			slot := ui.Row(c.Key("side")).Width(curW).FillHeight().Shrink(0).Clip()
-			if mainFrozen {
-				slot.Absolute().Top(0).Bottom(0).Right(0)
-			}
 			if cfg.splitSecond {
 				slot.Justify(ui.Start)
 			} else {
@@ -488,13 +473,7 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 		}
 
 		renderMain := func() {
-			mainEl := ui.Box(c.Key("main")).FillHeight().Clip()
-			if mainFrozen {
-				mainEl.Width(targetMainW).Shrink(0)
-			} else {
-				mainEl.Grow(1).MinWidth(0).Shrink(1)
-			}
-			mainEl.Children(mainFn)
+			ui.Box(c.Key("main")).Grow(1).MinWidth(0).FillHeight().Shrink(1).Clip().Children(mainFn)
 		}
 
 		if cfg.splitSecond {

@@ -769,34 +769,41 @@ func TestGridViewStableDuringPreviewExpandAndCollapse(t *testing.T) {
 		return dst
 	}
 
-	// Open preview: after the initial frame sets target width, grid items inside
-	// the main pane must stay pixel-identical throughout the entire expand motion.
+	// Open preview: the preview pane pushes smoothly while remaining grid columns
+	// keep their fixed width and horizontal position without jittering.
 	app.setPreviewOpen(true)
 	tt.Frame()
-	// Sample the main grid region below the top bar and left of the preview pane.
-	gridROI := image.Rect(230, 90, 620, 480)
-	openFirst := crop(tt.Image(), gridROI)
+	if !tt.FramePending() {
+		t.Fatalf("expected preview expand animation to run smoothly")
+	}
+	// Sample the first row's first two grid columns (which stay on row 0 throughout).
+	// Column 1: [224, 368], Column 2: [378, 522].
+	stableColsROI := image.Rect(226, 95, 520, 255)
+	openFirst := crop(tt.Image(), stableColsROI)
 	for step := range 8 {
 		tt.Advance(32 * time.Millisecond)
-		cur := crop(tt.Image(), gridROI)
+		cur := crop(tt.Image(), stableColsROI)
 		if !imagesEqual(openFirst, cur) {
-			t.Fatalf("expected grid items to remain stable during preview expand (step %d)", step)
+			t.Fatalf("expected remaining grid columns to stay pixel-stable during preview expand (step %d)", step)
 		}
 	}
 	if tt.FramePending() {
 		t.Fatalf("expected preview expand animation to settle within 256ms")
 	}
 
-	// Collapse preview: main pane restores full width on the first frame and stays
-	// stable while the preview pane slides out.
+	// Collapse preview: preview slides out smoothly while remaining grid columns
+	// stay pixel-stable without horizontal oscillation.
 	app.setPreviewOpen(false)
 	tt.Frame()
-	collapseFirst := crop(tt.Image(), gridROI)
+	if !tt.FramePending() {
+		t.Fatalf("expected preview collapse animation to run smoothly")
+	}
+	collapseFirst := crop(tt.Image(), stableColsROI)
 	for step := range 7 {
 		tt.Advance(32 * time.Millisecond)
-		cur := crop(tt.Image(), gridROI)
+		cur := crop(tt.Image(), stableColsROI)
 		if !imagesEqual(collapseFirst, cur) {
-			t.Fatalf("expected grid items to remain stable during preview collapse (step %d)", step)
+			t.Fatalf("expected remaining grid columns to stay pixel-stable during preview collapse (step %d)", step)
 		}
 	}
 	if tt.FramePending() {
