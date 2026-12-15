@@ -84,6 +84,21 @@ func TestGitProjectModeLocksAndRestoresState(t *testing.T) {
 		t.Fatalf("expected branch pill button in Git Project mode")
 	}
 
+	// Clicking a folder in Tree Mode must not auto-open a preview tab for the folder.
+	subDir := filepath.Join(repoDir, "src")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app.navigateTo(tab, provider.LocalHostID, repoDir, "")
+	tt.Frame()
+	if err := tt.Click("src"); err != nil {
+		t.Fatalf("failed to click src folder: %v", err)
+	}
+	tt.Frame()
+	if tab.PreviewRoot != nil && tab.PreviewRoot.totalTabCount() > 0 {
+		t.Fatalf("expected clicking folder in Git Project mode not to open folder preview, got %d preview tabs", tab.PreviewRoot.totalTabCount())
+	}
+
 	// Navigate back to plainDir -> restores previous ViewList, ShowHidden=false, ShowPreview=false.
 	app.navigateTo(tab, provider.LocalHostID, plainDir, "")
 	tt.Frame()
