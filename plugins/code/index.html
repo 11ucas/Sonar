@@ -30,8 +30,10 @@
   .line.hit-active { background: rgba(76, 123, 240, 0.14); }
   .ln {
     min-width: 48px; flex-shrink: 0; text-align: right; padding-right: 14px;
-    color: var(--text-muted); user-select: none; font-variant-numeric: tabular-nums;
+    color: var(--text-muted); -webkit-user-select: none; user-select: none;
+    pointer-events: none; font-variant-numeric: tabular-nums;
   }
+  .ln::before { content: attr(data-line); }
   .code { white-space: pre; tab-size: 4; color: var(--text-primary); flex: 1; min-width: 0; }
   .viewer.wrapped .code { white-space: pre-wrap; word-break: break-word; }
   mark.find-hit { background: rgba(212, 167, 44, 0.35); color: inherit; border-radius: 2px; padding: 0 1px; }
@@ -231,7 +233,8 @@ function renderLines(needle = "") {
     row.className = "line";
     const ln = document.createElement("span");
     ln.className = "ln";
-    ln.textContent = String(i + 1);
+    ln.dataset.line = String(i + 1);
+    ln.setAttribute("aria-hidden", "true");
     const code = document.createElement("span");
     code.className = "code";
     code.innerHTML = highlightedLines[i] || " ";

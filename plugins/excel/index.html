@@ -14,13 +14,15 @@
   }
   th {
     position: sticky; top: 0; z-index: 3; background: var(--bg-sidebar);
-    color: var(--text-secondary); font-weight: 500; cursor: pointer; user-select: none; text-align: center;
+    color: var(--text-secondary); font-weight: 500; cursor: pointer;
+    -webkit-user-select: none; user-select: none; text-align: center;
   }
   th.rn, td.rn {
     position: sticky; left: 0; width: 48px; min-width: 48px; max-width: 48px;
     text-align: right; color: var(--text-muted); background: var(--bg-sidebar); z-index: 2;
-    font-variant-numeric: tabular-nums;
+    font-variant-numeric: tabular-nums; -webkit-user-select: none; user-select: none;
   }
+  td.rn::before { content: attr(data-rn); }
   th.rn { z-index: 4; cursor: default; }
   tr.frozen-row td:not(.rn) {
     position: sticky; top: 27px; z-index: 2; background: var(--bg-elevated); font-weight: 600;
@@ -261,7 +263,8 @@ function renderPage(page) {
 
     const td0 = document.createElement("td");
     td0.className = "rn mono";
-    td0.textContent = String(origRow + 1);
+    td0.dataset.rn = String(origRow + 1);
+    td0.setAttribute("aria-hidden", "true");
     tr.appendChild(td0);
 
     for (let ci = 0; ci < cols; ci++) {
