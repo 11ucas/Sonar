@@ -1,5 +1,66 @@
 # 更新日志
 
+## v0.4.6
+
+### [#217](https://github.com/11ucas/Sonar/issues/217)
+
+在 AGENTS.md 中约定对象存储测试与添加设备必须从 1Password 读取凭据。
+
+阿里云 OSS、腾讯云 COS、火山引擎 TOS、七牛云 Kodo 的专用测试桶与设备信息保存在 1Password 的 `Sonar` 保险库中；后续测试不得把密钥写入仓库或文件。
+
+### [#212](https://github.com/11ucas/Sonar/issues/212)
+
+对象存储新增阿里云 OSS、腾讯云 COS、七牛云 Kodo 与火山引擎 TOS 原生接入预设。
+
+- 在「添加设备」弹窗中将顶层入口更名为「对象存储」，并通过下拉菜单选择服务商（AWS S3、Cloudflare R2、阿里云 OSS、腾讯云 COS、七牛云 Kodo、火山引擎 TOS、自定义）。
+- 四家国内云存储支持填写地域 ID 自动推导标准 S3 兼容端点（含阿里云 `oss-` 前缀自动归一化），并在「高级设置」中支持自定义内网/加速/CNAME 端点、路径式寻址与条件写入开关。
+- 优化国内云存储认证表单与填写引导（隐藏 AWS Profile、适配厂商密钥术语与腾讯云 `-AppID` 桶名提示、按需勾选临时 STS 凭证）。
+- 放宽非条件写入模式，支持在四家国内云存储与自定义端点上使用原名新建文件/空文件夹、上传与确认替换（通过预检防止误覆盖）。
+- 设备选择器、设置设备列表与编辑弹窗按具体服务商展示徽章（`AWS S3` / `R2` / `OSS` / `COS` / `Kodo` / `TOS` / `S3`）。
+
+### [#215](https://github.com/11ucas/Sonar/issues/215)
+
+研发流程新增桌面多端改动的三系统验证与测试报告规范。
+
+- 涉及 Windows、Ubuntu、macOS 中至少两个平台的改动，需要在 VMPal 虚拟机和本机 macOS 上完成验证，并提交逐条用例结果、截图和日志证据。
+- 测试报告统一保存在 `docs/test-reports/issue-<编号>/`，PR 自动展示结论与链接，Issue 评论会附上包含用例结果和证据的完整报告。
+- 开发环境没有 VMPal 或缺少所需虚拟机时可以跳过，但必须注明「未经过多系统测试」及原因。
+
+### [#211](https://github.com/11ucas/Sonar/issues/211)
+
+优化文件夹与压缩包预览：List 视图支持多栏展开预览，Open in New Preview Tab 展示纯元信息面板
+
+- List 视图（含普通目录与 Recent / Finder Tags）单击文件夹或压缩包时，在主目录区展开 Finder 风格的多栏预览（支持无限层级横向滚动、每栏拖拽调宽、方向键导航、子栏完整右键菜单及压缩包右键解压与密码解压），点击内部具体文件后才展开最右侧的文件预览框。
+- 文件夹与压缩包右键均支持「在新预览标签中打开」「向右分屏预览」及拖入预览区，统一以纯元信息面板展示（General、Finder Tags、Permissions，无顶部工具栏与底部悬浮按钮）。
+
+### [#205](https://github.com/11ucas/Sonar/issues/205)
+
+原生文件详情与目录预览改用底部悬浮玻璃按钮组，移除顶部工具栏以统一预览布局。
+
+- 为 `.dmg` 等未匹配插件的文件详情及目录预览移除顶部 `viewPreviewUnifiedToolbar`，仅保留顶部预览标签栏。
+- 底部居中悬浮原生 Liquid Glass 按钮组，提供「用默认应用打开」主按钮与「更多」菜单（在终端中打开、向右/向下分屏）。
+- 完善底部留白与错误/占位状态下的悬浮组隐藏逻辑。
+
+### [#204](https://github.com/11ucas/Sonar/issues/204)
+
+文件右键菜单新增「压缩至」二级菜单，支持一键打包为常用压缩格式
+
+- 在文件、文件夹及多选右键菜单中新增「压缩至」子菜单，支持 `ZIP (.zip)`、`TAR (.tar)`、`TAR.GZ (.tar.gz)`、`TAR.XZ (.tar.xz)` 与 `TAR.ZST (.tar.zst)` 格式
+- 后台异步打包到目标条目所在目录，自动处理同名冲突（如 `name (1).zip`）并支持 `⌘Z` 撤销删除新建压缩包
+
+### [#206](https://github.com/11ucas/Sonar/issues/206)
+
+在位置不足下一排时自动调整 Grid 视图 item 水平间距以占满可用水平空间
+
+当目录或最近使用 Grid 视图当前宽度无法再容纳下一列时，按可用宽度动态计算列间水平间距使整行均匀铺满，同时保留固定图标宽度、非满行左对齐以及面板展开/收起时的平滑无抖动动效。
+
+### [#202](https://github.com/11ucas/Sonar/issues/202)
+
+修复预览代码与表格时行号可被选中的问题，确保正常拖选和全选复制正文内容。
+
+- 代码预览（`sonar.code`）改用 CSS `::before` 渲染行号，并补充 `-webkit-user-select: none`、`user-select: none` 与 `pointer-events: none`，避免 macOS WKWebView 下行号进入选区或影响从行号列起手拖选
+- 同步修复表格（`sonar.table`）、Excel（`sonar.excel`）、JSON（`sonar.json`）、归档（`sonar.archive`）与媒体（`sonar.media`）预览中的 WebKit 禁止选中样式及行号列渲染方式
+
 ## v0.4.5
 
 ### [#196](https://github.com/11ucas/Sonar/issues/196)
