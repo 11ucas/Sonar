@@ -10,6 +10,7 @@ permissions:
 jobs:
   e2e-linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -27,6 +28,7 @@ jobs:
 
   e2e-macos:
     runs-on: macos-15
+    timeout-minutes: 25
     env:
       CGO_ENABLED: "0"
     steps:
@@ -62,6 +64,7 @@ jobs:
 
   e2e-windows:
     runs-on: windows-latest
+    timeout-minutes: 25
     env:
       CGO_ENABLED: "0"
     steps:
@@ -96,6 +99,7 @@ jobs:
 
   e2e-android:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 

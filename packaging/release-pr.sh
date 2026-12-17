@@ -151,7 +151,7 @@ if [[ -z "$run_id" ]]; then
   exit 1
 fi
 
-for context in test-and-build connectivity macos-native-tags release-gate; do
+for context in test-and-build connectivity macos-native-tags pr-gate release-gate; do
   gh api --method POST "repos/$REPO/statuses/$SHA" \
     -f state=pending \
     -f context="$context" \
@@ -200,17 +200,21 @@ for context in test-and-build connectivity macos-native-tags; do
 done
 
 if [[ "$run_conclusion" == "success" && "$failed" -eq 0 ]]; then
-  gh api --method POST "repos/$REPO/statuses/$SHA" \
-    -f state=success \
-    -f context="release-gate" \
-    -f description="Full unit tests + multi-system E2E + Pre-version passed" \
-    -f target_url="$run_url" >/dev/null
+  for context in pr-gate release-gate; do
+    gh api --method POST "repos/$REPO/statuses/$SHA" \
+      -f state=success \
+      -f context="$context" \
+      -f description="Full unit tests + multi-system E2E + Pre-version passed" \
+      -f target_url="$run_url" >/dev/null
+  done
 else
-  gh api --method POST "repos/$REPO/statuses/$SHA" \
-    -f state=failure \
-    -f context="release-gate" \
-    -f description="Release Gate failed (blocked from merging)" \
-    -f target_url="$run_url" >/dev/null
+  for context in pr-gate release-gate; do
+    gh api --method POST "repos/$REPO/statuses/$SHA" \
+      -f state=failure \
+      -f context="$context" \
+      -f description="Release Gate failed (blocked from merging)" \
+      -f target_url="$run_url" >/dev/null
+  done
   failed=1
 fi
 
