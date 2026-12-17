@@ -29,6 +29,7 @@ import (
 	"github.com/11ucas/sonar/internal/recent"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
+	spacepkg "github.com/11ucas/sonar/internal/space"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/11ucas/sonar/internal/transfer"
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -63,11 +64,8 @@ const (
 	DialogNewFile
 )
 
-type FileClipboard struct {
-	HostID provider.HostID
-	Paths  []string
-	IsCut  bool
-}
+// FileClipboard aliases the engine-wide shared clipboard.
+type FileClipboard = fileops.Clipboard
 
 // DragPayload carries one or more selected paths dragged within Sonar.
 type DragPayload struct {
@@ -124,6 +122,13 @@ type Tab struct {
 	RecentListRows       []recentListRow
 	recentEntryToRow     map[int]int
 	recentLastLoad       time.Time
+	SpaceItems           []spacepkg.Item
+	SpaceGroups          []spacepkg.Group
+	SpaceRows            []spaceListRow
+	spaceEntryToRow      map[int]int
+	SpaceStatuses        map[string]string
+	spaceItemByEntry     map[string]spacepkg.Item
+	spaceLastLoad        time.Time
 	CategoryGen          uint64
 	CategoryTotal        int
 	CategoryHasMore      bool
@@ -207,10 +212,10 @@ type Tab struct {
 	previewAnim           ui.Animation
 	ShowPreview           bool
 	AutoPreview           bool
-	pendingAutoPreview   pendingAutoPreviewState
-	doubleClickSuppress  doubleClickSuppressState
-	previewDragOvershoot float32
-	MultiCol             MultiColumnState
+	pendingAutoPreview    pendingAutoPreviewState
+	doubleClickSuppress   doubleClickSuppressState
+	previewDragOvershoot  float32
+	MultiCol              MultiColumnState
 }
 
 const autoPreviewExpandDelay = 200 * time.Millisecond
@@ -396,11 +401,11 @@ type App struct {
 	dialogKind       DialogKind
 	archivePwd       ArchivePasswordModalState
 	pickExtractDirFn func(defaultDir, name string) (string, bool)
-	dialogTarget *Tab
-	dialogDir    string
-	dialogEntry  provider.Entry
-	dialogInput  string
-	dialogErr    string
+	dialogTarget     *Tab
+	dialogDir        string
+	dialogEntry      provider.Entry
+	dialogInput      string
+	dialogErr        string
 
 	// Multi-selection marquee, top-tab drag hover auto-switch, and move conflict modal
 	marquee        marqueeState
@@ -518,7 +523,13 @@ type App struct {
 	windowInteracted  bool
 	deviceMenuOpen    bool
 	openWindowFn      func(hostID provider.HostID, startDir string)
+	openSpaceWindowFn func()
 	closeWindowFn     func()
+	spaceWindow       bool
+	unsubSpace        func()
+	spaceResultOpen   bool
+	spaceResult       *spacepkg.BatchResult
+	spaceResultTitle  string
 	onPrefsChanged    func()
 	unsubIndexSync    func()
 	unsubIndexStatus  func()
@@ -692,6 +703,20 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		OnUpdate: a.handleGridCountUpdate,
 	})
 	a.keymap = shortcut.NewKeymap(eng.Config.Shortcuts, eng.Config.GlobalShortcut)
+	if eng.Space != nil {
+		a.unsubSpace = eng.Space.Subscribe(func(ev spacepkg.Event) {
+			win := a.win
+			if win == nil {
+				return
+			}
+			go win.Update(func() {
+				if a.win == nil {
+					return
+				}
+				a.refreshSpaceTabsAfterChange(ev)
+			})
+		})
+	}
 	if eng.Search != nil {
 		eng.Search.SetAppNameResolver(resolveSearchAppDisplayName)
 	}
@@ -986,6 +1011,9 @@ func (a *App) isWindowMaximized() bool {
 
 // WindowTitle returns the native OS title for this window.
 func (a *App) WindowTitle() string {
+	if t := a.curTab(); t != nil && t.spaceView() {
+		return "Sonar — " + a.t("sidebar.space")
+	}
 	h := a.currentHostInfo()
 	if h.ID != provider.LocalHostID && h.Name != "" {
 		return "Sonar — " + h.Name
@@ -1339,6 +1367,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		if a.win != nil {
 			a.win.Update(func() {
 				a.refreshVisibleRecentTabsOnFocus()
+				a.refreshVisibleSpaceTabsOnFocus()
 				a.retryVisibleDirPermissionTabs()
 				a.refreshLocationsAsync()
 			})
@@ -1382,6 +1411,14 @@ func (a *App) startDeferredInit() {
 			}
 		})
 	}()
+
+	if first.spaceView() {
+		a.loadSpaceInternal(first)
+		if first == a.curTab() {
+			a.syncPreviewForTab(first)
+		}
+		return
+	}
 
 	a.delaySkeleton(&first.dirSkeleton, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -1499,6 +1536,10 @@ func (a *App) Close() {
 	if a.unsubTransfers != nil {
 		a.unsubTransfers()
 		a.unsubTransfers = nil
+	}
+	if a.unsubSpace != nil {
+		a.unsubSpace()
+		a.unsubSpace = nil
 	}
 	if a.connectInviteTimer != nil {
 		a.connectInviteTimer.Stop()
@@ -1990,6 +2031,13 @@ func (a *App) scheduleCategoryFilter(t *Tab) {
 	if t == nil || t.CategoryID == "" {
 		return
 	}
+	if t.spaceView() {
+		a.applySpaceFilterAndGroups(t, true)
+		if t == a.curTab() {
+			a.syncPreviewForTab(t)
+		}
+		return
+	}
 	if t.recentView() {
 		a.applyRecentFilterAndSections(t, true)
 		if t == a.curTab() {
@@ -2040,6 +2088,10 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		}
 		if t.recentView() {
 			a.loadRecentItems(t, resetView)
+			return
+		}
+		if t.spaceView() {
+			a.loadSpaceItems(t, resetView)
 			return
 		}
 		a.loadCategoryPage(t, false, resetView)
@@ -2220,7 +2272,7 @@ func (a *App) applyFilterAndSort(t *Tab) {
 }
 
 func (a *App) toggleSortForTab(t *Tab, field SortField) {
-	if t == nil || t.recentView() {
+	if t == nil || t.recentView() || t.spaceView() {
 		return
 	}
 	a.markWindowInteracted()
@@ -3186,6 +3238,10 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 		return
 	}
 	if ent.IsDir {
+		if t != nil && t.spaceView() && a.openWindowFn != nil {
+			a.openWindowFn(ent.HostID, ent.Path)
+			return
+		}
 		a.navigateTo(t, ent.HostID, ent.Path, "")
 		return
 	}
@@ -3677,15 +3733,22 @@ func (a *App) copyEntriesToClipboard(t *Tab, ents []provider.Entry, cut bool) {
 		}
 	}
 	a.markWindowInteracted()
+	if t != nil && t.spaceView() {
+		a.copySpaceItemsToClipboard(a.spaceItemsForEntries(t, ents), cut)
+		return
+	}
+	items := make([]fileops.ClipboardItem, 0, len(ents))
 	paths := make([]string, 0, len(ents))
 	for _, e := range ents {
+		name := e.Name
+		if name == "" {
+			name = spaceBaseName(e.Path)
+		}
+		items = append(items, fileops.ClipboardItem{HostID: e.HostID, Path: e.Path, Name: name, IsDir: e.IsDir})
 		paths = append(paths, e.Path)
 	}
-	a.clipboard = &FileClipboard{
-		HostID: ents[0].HostID,
-		Paths:  paths,
-		IsCut:  cut,
-	}
+	cb := a.ensureClipboard()
+	cb.Set(items, cut)
 	if cut {
 		if len(paths) == 1 {
 			a.statusNote = a.tf("note.cut_one", ents[0].Name)
@@ -3709,81 +3772,89 @@ func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 	if t != nil && isS3Host(t.HostID) {
 		return
 	}
-	if a.clipboard == nil || len(a.clipboard.Paths) == 0 || t == nil || t.CategoryID != "" {
+	cb := a.clipboard
+	if cb == nil && a.eng != nil && a.eng.Clipboard != nil {
+		cb = a.eng.Clipboard
+	}
+	items, isCut := cb.Snapshot()
+	if len(items) == 0 || t == nil || t.CategoryID != "" {
 		return
 	}
 	if targetDir == "" {
 		targetDir = t.Dir
 	}
 	a.markWindowInteracted()
-	cb := a.clipboard
-	if cb.HostID != t.HostID {
-		srcPaths := append([]string(nil), cb.Paths...)
-		srcHost := cb.HostID
-		isCut := cb.IsCut
-		if isCut {
-			a.clipboard = nil
-		}
-		var onComplete func(transfer.TaskView)
-		if isCut {
-			onComplete = func(tv transfer.TaskView) {
-				if tv.Status == transfer.StatusCompleted {
-					for _, sp := range srcPaths {
-						_ = a.eng.FileOps.Trash(context.Background(), srcHost, sp)
-					}
-				}
-			}
-		}
-		a.initiateTransfer(srcHost, t.HostID, srcPaths, targetDir, onComplete)
-		return
-	}
-	ctx := context.Background()
-	pasted := 0
-	for _, src := range cb.Paths {
-		if cb.IsCut && cb.HostID == provider.LocalHostID && a.isProtectedICloudAppContainerPath(src) {
+	filtered := make([]fileops.ClipboardItem, 0, len(items))
+	for _, it := range items {
+		if isCut && it.HostID == provider.LocalHostID && a.isProtectedICloudAppContainerPath(it.Path) {
 			a.statusNote = a.t("icloud.note_container_protected")
 			continue
 		}
-		if !cb.IsCut && a.isLegacyICloudStubPath(cb.HostID, src) {
+		if !isCut && a.isLegacyICloudStubPath(it.HostID, it.Path) {
 			a.statusNote = a.t("icloud.note_download_before_action")
 			return
 		}
-		var dstPath string
-		if t.HostID == provider.LocalHostID {
-			dstPath = uniqueTargetPath(targetDir, filepath.Base(src))
+		filtered = append(filtered, it)
+	}
+	if len(filtered) == 0 {
+		return
+	}
+	opsItems := make([]spacepkg.Item, 0, len(filtered))
+	for _, it := range filtered {
+		opsItems = append(opsItems, spacepkg.Item{
+			ID: it.SpaceID, HostID: it.HostID, Path: it.Path, Name: it.Name, IsDir: it.IsDir, Kind: spacepkg.KindRef,
+		})
+	}
+	var (
+		res spacepkg.BatchResult
+		err error
+	)
+	if a.eng != nil && a.eng.SpaceOps != nil {
+		ctx := context.Background()
+		if isCut {
+			res, err = a.eng.SpaceOps.MoveItems(ctx, opsItems, t.HostID, targetDir, transfer.ConflictRename)
 		} else {
-			dstPath = joinPathForHost(t.HostID, targetDir, filepath.Base(src))
+			res, err = a.eng.SpaceOps.CopyItems(ctx, opsItems, t.HostID, targetDir, transfer.ConflictRename)
 		}
-		var err error
-		if cb.IsCut {
-			err = a.eng.FileOps.Rename(ctx, t.HostID, src, dstPath)
-			if err == nil && t.HostID == provider.LocalHostID && a.eng.Store != nil {
-				_ = a.eng.Store.RenameRecentOpen(ctx, string(t.HostID), src, dstPath)
+	}
+	if err != nil {
+		a.statusNote = a.tf("note.paste_failed", err.Error())
+		return
+	}
+	if res.FailedCount() > 0 {
+		for _, r := range res.Items {
+			if r.Status == "failed" {
+				a.statusNote = a.tf("note.paste_failed", r.Error)
+				break
 			}
-		} else {
-			err = a.eng.FileOps.Copy(ctx, t.HostID, src, dstPath)
 		}
-		if err != nil {
-			a.statusNote = a.tf("note.paste_failed", err.Error())
-			return
-		}
-		pasted++
-	}
-	if cb.IsCut {
-		a.clipboard = nil
-	}
-	if cb.HostID != t.HostID {
-		a.statusNote = a.crossHostTransferNote(cb.HostID, t.HostID, a.tf("note.transferred_host", pasted, t.HostID))
-	} else if cb.IsCut {
-		a.statusNote = a.tf("note.moved_items", pasted)
 	} else {
-		a.statusNote = a.tf("note.pasted_items", pasted)
+		pasted := res.CompletedCount()
+		srcHost := filtered[0].HostID
+		allSameSource := true
+		for _, it := range filtered[1:] {
+			if it.HostID != srcHost {
+				allSameSource = false
+				break
+			}
+		}
+		if allSameSource && srcHost != t.HostID {
+			a.statusNote = a.crossHostTransferNote(srcHost, t.HostID, a.tf("note.transferred_host", pasted, t.HostID))
+		} else if isCut {
+			a.statusNote = a.tf("note.moved_items", pasted)
+		} else {
+			a.statusNote = a.tf("note.pasted_items", pasted)
+		}
+	}
+	if isCut && res.FailedCount() == 0 {
+		cb.Clear()
 	}
 	if a.effectiveViewMode(t) == ViewTree && cleanPathForHost(t.HostID, targetDir) != cleanPathForHost(t.HostID, t.Dir) {
 		t.ensureTreeMaps()
 		t.TreeExpanded[cleanPathForHost(t.HostID, targetDir)] = true
 	}
 	a.reloadVisibleTabs()
+	a.refreshSpaceTabsNow()
 }
 
 func (a *App) trashSelected(t *Tab) {
@@ -4013,10 +4084,10 @@ func (a *App) View(c *ui.Context) {
 		// Main body: Sidebar + Unified Workspace (Top Tab Bar spanning File Pane & Preview Area)
 		ui.Box(c).Grow(1).FillWidth().Children(func() {
 			a.viewCollapsibleSplit(c, collapsibleSplitConfig{
-				key:       "split:sidebar",
-				open:      a.showSidebar,
-				size:      &a.sidebarWidth,
-				overshoot: &a.sidebarDragOvershoot,
+				key:           "split:sidebar",
+				open:          a.showSidebar,
+				size:          &a.sidebarWidth,
+				overshoot:     &a.sidebarDragOvershoot,
 				sideMin:       180,
 				sideMax:       320,
 				resetSize:     224,
@@ -4050,6 +4121,13 @@ func (a *App) View(c *ui.Context) {
 	a.viewModal(c, "modal:action-dialog", &a.dialogOpen, false, func() {
 		a.viewActionDialog(c)
 	})
+
+	// Sonar Space batch result modal
+	if a.viewModal(c, "modal:space-result", &a.spaceResultOpen, false, func() {
+		a.viewSpaceResultModal(c)
+	}) {
+		a.spaceResult = nil
+	}
 
 	// Finder-native tag picker with tri-state selection and one Apply action.
 	a.viewModal(c, "modal:native-tags", &a.nativeTagPickerOpen, false, func() {
@@ -4205,7 +4283,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.icloudStubGuardOpen {
 		return
 	}
-	if a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen {
+	if a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen {
 		return
 	}
 	if a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
@@ -4565,7 +4643,7 @@ func (a *App) hasBlockingOverlayOpen() bool {
 		a.settingsOpen || a.addHostOpen || a.shortcutsOpen ||
 		a.macPermissionOpen || a.deviceMenuOpen ||
 		a.icloudEnableOpen || a.icloudDeleteOpen || a.icloudStubGuardOpen ||
-		a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen
+		a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen
 }
 
 func (a *App) scheduleAutoPreviewExpand(c *ui.Context, t *Tab, ent provider.Entry) {

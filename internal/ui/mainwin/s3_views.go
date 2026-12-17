@@ -623,6 +623,16 @@ func (a *App) buildS3EntryMenu(c *ui.Context, m *ui.Menu, t *Tab, p *s3prov.Prov
 	if m.Item(dlLbl).Chosen() {
 		a.startDownloadToLocal(p.HostID(), selPaths)
 	}
+	if len(entries) > 0 {
+		allIn, _ := a.spaceRefPresence(entries)
+		stageLbl := a.t("menu.add_to_space")
+		if allIn {
+			stageLbl = a.t("menu.remove_from_space")
+		}
+		if m.Item(stageLbl).Chosen() {
+			a.toggleSpaceForEntries(entries)
+		}
+	}
 	if len(entries) <= 1 {
 		if m.Item(a.t("menu.copy_path")).Chosen() {
 			c.WriteClipboard(a.externalEntryPath(ent))

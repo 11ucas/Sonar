@@ -84,7 +84,7 @@ func (a *App) isMacVolumeRoot(hostID provider.HostID, dir string) bool {
 }
 
 func (a *App) tabSupportsPathEdit(t *Tab) bool {
-	if t == nil || t.recentView() {
+	if t == nil || t.recentView() || t.spaceView() {
 		return false
 	}
 	if t.CategoryID == "" && (a.isTrashDir(t.HostID, t.Dir) || a.isInTrash(t.HostID, t.Dir) || a.isMacVolumeRoot(t.HostID, t.Dir)) {
@@ -472,11 +472,14 @@ func (a *App) trashDroppedPaths(t *Tab, paths []string) {
 
 func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
 	if !a.showLocationsSection(t) {
+		a.sidebarSectionLabel(c.Key("sidebar:locations-header"), a.t("sidebar.locations"))
+		a.viewSidebarSpaceRow(c, t)
 		return
 	}
 
 	if a.effectivePlatform() != "darwin" {
 		a.viewSidebarPlatformLocationsSection(c, t)
+		a.viewSidebarSpaceRow(c, t)
 		return
 	}
 
@@ -498,6 +501,9 @@ func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
 	if td := a.trashDir(); td != "" {
 		a.viewSidebarTrashRow(c, t, td)
 	}
+
+	// 4. Sonar Space is global across hosts and always sits at the bottom.
+	a.viewSidebarSpaceRow(c, t)
 }
 
 func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, key string, icon *ui.SVG, iconColor ui.Color, label, dirPath string, ejectable bool, isOptical bool) {
@@ -539,7 +545,7 @@ func (a *App) viewSidebarVolumeRow(c *ui.Context, t *Tab, vol macVolumeInfo, ico
 	active := t.CategoryID == "" && cleanPathForHost(t.HostID, t.Dir) == cleanTarget
 
 	var ejectClicked bool
-	row := ui.Row(c.Key("sidebar:loc:vol:"+vol.Path)).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+	row := ui.Row(c.Key("sidebar:loc:vol:" + vol.Path)).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
 	targetBg := transparentOf(p.BgHover)
 	targetText := p.TextSecondary
 	if active {
@@ -714,9 +720,6 @@ func (a *App) viewTrashDirectoryFooter(c *ui.Context, t *Tab) {
 }
 
 func (a *App) viewSidebarPlatformLocationsSection(c *ui.Context, t *Tab) {
-	if len(a.platformLocations) == 0 {
-		return
-	}
 	a.sidebarSectionLabel(c.Key("sidebar:locations-header"), a.t("sidebar.locations"))
 	for _, item := range a.platformLocations {
 		loc := item

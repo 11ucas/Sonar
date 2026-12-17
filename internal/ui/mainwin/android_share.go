@@ -37,6 +37,16 @@ func (a *App) androidEntryMenu(m *ui.Menu, t *Tab, ent provider.Entry, selected 
 	if m.Item(dlLbl).Chosen() {
 		a.startDownloadToLocal(ent.HostID, selPaths)
 	}
+	if len(selected) > 0 {
+		allIn, _ := a.spaceRefPresence(selected)
+		stageLbl := a.t("menu.add_to_space")
+		if allIn {
+			stageLbl = a.t("menu.remove_from_space")
+		}
+		if m.Item(stageLbl).Chosen() {
+			a.toggleSpaceForEntries(selected)
+		}
+	}
 	if singleFile {
 		if a.menuShortcut(m.Item(a.t("menu.copy")), shortcut.ActionCopy).Chosen() {
 			a.copyEntriesToClipboard(t, selected, false)
@@ -77,7 +87,7 @@ func (a *App) androidDirectoryMenu(m *ui.Menu, t *Tab, dir string) {
 	if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Chosen() {
 		a.openNewFolderDialogInDir(t, dir)
 	}
-	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboard == nil).Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboardEmpty()).Chosen() {
 		a.pasteClipboardInDir(t, dir)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
@@ -612,7 +613,7 @@ func (a *App) viewMultiColumnDivider(c *ui.Context, key string, widthPtr *float3
 	p := a.palette
 	slot := ui.Box(c.Key(key)).Width(1).FillHeight().Shrink(0).PaddingTop(topInset)
 	handle := ui.Box(c.Key(key + ":grip")).
-		Absolute().Top(topInset).Bottom(0).Left(-(millerDivHitW-1)/2).Width(millerDivHitW).
+		Absolute().Top(topInset).Bottom(0).Left(-(millerDivHitW - 1) / 2).Width(millerDivHitW).
 		Cursor(ui.CursorResizeEW).ZIndex(5)
 	dx, _, held := handle.Dragged()
 	active := held || handle.Hovered()
@@ -687,12 +688,12 @@ func (a *App) buildColumnDirItemContextMenu(c *ui.Context, m *ui.Menu, t *Tab, c
 	}
 	m.Separator()
 	if m.Item(a.t("menu.copy")).Chosen() {
-		a.clipboard = &FileClipboard{HostID: ent.HostID, Paths: []string{ent.Path}, IsCut: false}
+		a.ensureClipboard().Set([]fileops.ClipboardItem{{HostID: ent.HostID, Path: ent.Path, Name: ent.Name, IsDir: ent.IsDir}}, false)
 		a.statusNote = a.tf("note.copied", 1)
 	}
 	if !isProtectedApp && !isS3Host(ent.HostID) {
 		if m.Item(a.t("menu.cut")).Chosen() {
-			a.clipboard = &FileClipboard{HostID: ent.HostID, Paths: []string{ent.Path}, IsCut: true}
+			a.ensureClipboard().Set([]fileops.ClipboardItem{{HostID: ent.HostID, Path: ent.Path, Name: ent.Name, IsDir: ent.IsDir}}, true)
 			a.statusNote = a.tf("note.cut", 1)
 		}
 	}

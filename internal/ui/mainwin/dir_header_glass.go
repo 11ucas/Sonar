@@ -23,12 +23,12 @@ const (
 	dirPaneTabsTopPad       float32 = dirPaneFeatureInset
 	fileListHeaderHeight    float32 = 26
 
-	dirPaneGlassBlurRadius float32 = 6
-	dirPaneGlassFadeTail   float32 = 16
-	dirPaneTintTopDark     float32 = 0.42
-	dirPaneTintTopLight    float32 = 0.50
-	dirPaneTintBottomDark  float32 = 0.68
-	dirPaneTintBottomLight float32 = 0.72
+	dirPaneGlassBlurRadius                     float32 = 6
+	dirPaneGlassFadeTail                       float32 = 16
+	dirPaneTintTopDark                         float32 = 0.42
+	dirPaneTintTopLight                        float32 = 0.50
+	dirPaneTintBottomDark                      float32 = 0.68
+	dirPaneTintBottomLight                     float32 = 0.72
 	dirPaneFeatureGap                          float32 = 6
 	dirPaneFeatureGroupPad                     float32 = 2
 	dirPaneFeatureItemSize                     float32 = 26
@@ -517,6 +517,15 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 	}
 	var actions []urlBarActionDef
 	switch {
+	case t.spaceView():
+		actions = append(actions, urlBarActionDef{
+			key:  "space:refresh",
+			icon: theme.IconRefresh,
+			tip:  a.t("space.refresh"),
+			onClick: func() {
+				a.loadSpaceItems(t, false)
+			},
+		})
 	case t.recentView():
 		actions = append(actions, urlBarActionDef{
 			key:  "recent:refresh",
@@ -784,6 +793,10 @@ func (a *App) viewFeatureBreadcrumbs(c *ui.Context, t *Tab) {
 		AlignItems(ui.Center).ClipX().Children(func() {
 		if t.recentView() {
 			ui.Text(c, a.t("sidebar.recent")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+			return
+		}
+		if t.spaceView() {
+			ui.Text(c, a.t("sidebar.space")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
 			return
 		}
 		if t.CategoryID == "" && a.isTrashDir(t.HostID, t.Dir) {

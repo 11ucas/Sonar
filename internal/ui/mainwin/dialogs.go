@@ -302,6 +302,10 @@ func (a *App) buildOpenWithSubmenu(m *ui.Menu, ent provider.Entry) {
 
 func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provider.Entry, selEnts []provider.Entry, actionDir string) {
 	t.clearPendingAutoPreview()
+	if t != nil && t.spaceView() {
+		a.buildSpaceEntryMenu(m, t, ent, selEnts)
+		return
+	}
 	if p, ok := a.s3Provider(ent.HostID); ok {
 		a.buildS3EntryMenu(c, m, t, p, ent, selEnts)
 		return
@@ -456,6 +460,17 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		}
 	}
 
+	if len(selEnts) > 0 {
+		allIn, _ := a.spaceRefPresence(selEnts)
+		stageLbl := a.t("menu.add_to_space")
+		if allIn {
+			stageLbl = a.t("menu.remove_from_space")
+		}
+		if m.Item(stageLbl).Chosen() {
+			a.toggleSpaceForEntries(selEnts)
+		}
+	}
+
 	if !readOnly && a.eng.NativeTagsSupported(ent.HostID) {
 		tagLbl := a.t("menu.finder_tags")
 		if multi {
@@ -496,7 +511,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			a.copyEntriesToClipboard(t, selEnts, true)
 		}
 	}
-	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(inTrash || a.clipboard == nil || len(a.clipboard.Paths) == 0 || t.CategoryID != "").Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(inTrash || a.clipboardEmpty() || t.CategoryID != "").Chosen() {
 		a.pasteClipboardInDir(t, actionDir)
 	}
 	if len(selEnts) > 0 {
@@ -586,7 +601,7 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 	if a.menuShortcut(m.Item(a.t("menu.new_file")), shortcut.ActionNewFile).Disabled(t.CategoryID != "").Chosen() {
 		a.openNewFileDialog(t)
 	}
-	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboard == nil || t.CategoryID != "").Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboardEmpty() || t.CategoryID != "").Chosen() {
 		a.pasteClipboardInDir(t, t.Dir)
 	}
 	if a.effectiveViewMode(t) == ViewTree && len(t.TreeExpanded) > 0 {
