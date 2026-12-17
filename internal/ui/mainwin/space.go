@@ -2,11 +2,9 @@ package mainwin
 
 import (
 	"context"
-	"os"
 	"strings"
 	"time"
 
-	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/provider"
 	spacepkg "github.com/11ucas/sonar/internal/space"
@@ -41,18 +39,6 @@ func (a *App) IsSpaceWindow() bool { return a != nil && a.spaceWindow }
 // Sonar Space window.
 func (a *App) SetOpenSpaceWindowHandler(fn func()) {
 	a.openSpaceWindowFn = fn
-}
-
-// NewSpaceAppDeferred creates a window seeded with the Sonar Space view.
-func NewSpaceAppDeferred(eng *engine.Engine) *App {
-	home, _ := os.UserHomeDir()
-	a := newAppForHost(eng, provider.LocalHostID, home, true)
-	a.spaceWindow = true
-	if t := a.curTab(); t != nil {
-		t.CategoryID = spaceCategoryID
-		t.CategoryLbl = a.t("sidebar.space")
-	}
-	return a
 }
 
 // ShowSpaceView focuses an existing Space window and switches it back to the
@@ -92,11 +78,12 @@ func (a *App) requestOpenSpaceWindow() {
 	}
 }
 
-func (a *App) loadSpaceInternal(t *Tab) {
+// prepareSpaceTab resets tab state to the Sonar Space virtual view without
+// loading items, mirroring prepareRecentTab for WindowTarget startup.
+func (a *App) prepareSpaceTab(t *Tab) {
 	if t == nil {
 		return
 	}
-	a.markWindowInteracted()
 	t.clearPendingAutoPreview()
 	t.clearDoubleClickSuppress()
 	t.resetDirLoading()
@@ -129,6 +116,14 @@ func (a *App) loadSpaceInternal(t *Tab) {
 	t.ErrMsg = ""
 	t.DirAccess = nil
 	a.clearDirTraits(t)
+}
+
+func (a *App) loadSpaceInternal(t *Tab) {
+	if t == nil {
+		return
+	}
+	a.markWindowInteracted()
+	a.prepareSpaceTab(t)
 	a.applyAutoViewMode(t)
 	a.syncActiveDirWatches()
 	a.loadSpaceItems(t, true)
@@ -610,7 +605,7 @@ func (a *App) openSpaceItems(t *Tab, items []spacepkg.Item) {
 		ent := it.Entry()
 		if ent.IsDir {
 			if a.openWindowFn != nil {
-				a.openWindowFn(ent.HostID, ent.Path)
+				a.openWindowFn(NewDirectoryWindowTarget(ent.HostID, ent.Path))
 				continue
 			}
 		}

@@ -525,8 +525,11 @@ func TestDeviceSelectorAndSwitchLogic(t *testing.T) {
 	newTestApp := func() (*App, *ui.Tester) {
 		opened = nil
 		a := NewApp(eng, tmp)
-		a.SetOpenWindowHandler(func(h provider.HostID, dir string) {
-			opened = append(opened, openReq{hostID: h, dir: dir})
+		a.SetOpenWindowHandler(func(target WindowTarget) {
+			if target.kind != windowTargetDirectory {
+				t.Fatalf("expected directory window target, got kind=%v", target.kind)
+			}
+			opened = append(opened, openReq{hostID: target.hostID, dir: target.dir})
 		})
 		tt := ui.NewTester(a.View, 1280, 800)
 		tt.Frame()

@@ -5,12 +5,15 @@ COMMIT     ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS    := -s -w -X github.com/11ucas/sonar/internal/version.Version=$(VERSION) -X github.com/11ucas/sonar/internal/version.Commit=$(COMMIT) -X github.com/11ucas/sonar/internal/version.BuildDate=$(BUILD_DATE)
 
-.PHONY: all test build build-linux build-macos-arm64 build-macos-amd64 package-macos package-linux package-all screenshots clean
+.PHONY: all test e2e build build-linux build-macos-arm64 build-macos-amd64 build-windows-amd64 build-windows-arm64 package-macos package-linux package-windows package-all screenshots clean
 
 all: test build
 
 test:
 	CGO_ENABLED=0 go test -v ./...
+
+e2e:
+	CGO_ENABLED=0 go test -tags=e2e -v -count=1 ./tests/e2e/...
 
 build:
 	mkdir -p bin
@@ -28,6 +31,14 @@ build-macos-amd64:
 	mkdir -p dist
 	GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-darwin-amd64 $(PKG)
 
+build-windows-amd64:
+	mkdir -p dist
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-windows-amd64.exe $(PKG)
+
+build-windows-arm64:
+	mkdir -p dist
+	GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-windows-arm64.exe $(PKG)
+
 package-macos:
 	./packaging/macos/build-app.sh arm64 $(VERSION)
 	./packaging/macos/build-app.sh amd64 $(VERSION)
@@ -36,8 +47,12 @@ package-linux:
 	./packaging/linux/build-tarball.sh amd64 $(VERSION)
 	./packaging/linux/build-tarball.sh arm64 $(VERSION)
 
-package-all: package-macos package-linux
-	cd dist && sha256sum $$(ls -1 *.dmg *.zip *.tar.gz 2>/dev/null) > SHA256SUMS.txt
+package-windows:
+	./packaging/windows/build-zip.sh amd64 $(VERSION)
+	./packaging/windows/build-zip.sh arm64 $(VERSION)
+
+package-all: package-macos package-linux package-windows
+	cd dist && shasum -a 256 $$(ls -1 *.dmg *.zip *.tar.gz 2>/dev/null) > SHA256SUMS.txt
 
 screenshots:
 	SF_SNAPSHOT_DIR=$(CURDIR)/docs/screenshots CGO_ENABLED=0 go test -v -run TestRenderSnapshots ./internal/ui/mainwin

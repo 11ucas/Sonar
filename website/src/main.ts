@@ -23,6 +23,7 @@ interface AppState {
 
 const GITHUB_URL = 'https://github.com/11ucas/Sonar';
 const RELEASES_URL = 'https://github.com/11ucas/Sonar/releases';
+const ALPHA_URL = 'https://11ucas.github.io/Sonar/alpha/';
 const ISSUES_URL = 'https://github.com/11ucas/Sonar/issues';
 const DOCS_URL = 'https://github.com/11ucas/Sonar/blob/main/README.md';
 const ARCH_DOCS_URL = 'https://github.com/11ucas/Sonar/blob/main/docs/architecture.md';
@@ -355,6 +356,7 @@ function render(): void {
             <a class="nav-link" href="#plugins">${esc(t.nav.plugins)}</a>
             <a class="nav-link" href="#install">${esc(t.nav.install)}</a>
             <a class="nav-link" href="${DOCS_URL}" target="_blank" rel="noopener noreferrer">${esc(t.nav.docs)}</a>
+            <a class="nav-link" href="${ALPHA_URL}" target="_blank" rel="noopener noreferrer">${esc(t.nav.alpha)}</a>
             <a class="nav-link" href="${RELEASES_URL}" target="_blank" rel="noopener noreferrer">${esc(t.nav.releases)}</a>
           </nav>
         </div>
@@ -406,6 +408,7 @@ function render(): void {
         <a class="nav-link" href="#plugins" data-close-mobile>${esc(t.nav.plugins)}</a>
         <a class="nav-link" href="#install" data-close-mobile>${esc(t.nav.install)}</a>
         <a class="nav-link" href="${DOCS_URL}" target="_blank" rel="noopener noreferrer">${esc(t.nav.docs)}</a>
+        <a class="nav-link" href="${ALPHA_URL}" target="_blank" rel="noopener noreferrer">${esc(t.nav.alpha)}</a>
         <a class="nav-link" href="${RELEASES_URL}" target="_blank" rel="noopener noreferrer">${esc(t.nav.releases)}</a>
       </div>
     </div>

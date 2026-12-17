@@ -681,6 +681,9 @@ func (a *App) buildColumnDirItemContextMenu(c *ui.Context, m *ui.Menu, t *Tab, c
 		if m.Item(a.t("menu.open_new_tab")).Chosen() {
 			a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
 		}
+		if !isMacApp {
+			a.appendOpenInNewWindowItem(m, NewDirectoryWindowTarget(ent.HostID, ent.Path))
+		}
 		termLabel, termIcon := a.terminalMenuLabelAndIcon()
 		if m.Item(termLabel).Icon(termIcon).Chosen() {
 			a.openInTerminal(ent.Path, ent.IsDir)

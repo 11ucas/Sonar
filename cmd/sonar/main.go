@@ -277,8 +277,7 @@ func runGUI() {
 		return openApps[len(openApps)-1]
 	}
 
-	var openWindow func(hostID provider.HostID, dir string, isInitial bool) *mainwin.App
-	var openWindowInternal func(hostID provider.HostID, dir string, isInitial, initialSpace bool) *mainwin.App
+	var openWindow func(target mainwin.WindowTarget, isInitial bool) *mainwin.App
 	var openSpaceWindow func() *mainwin.App
 	var spaceHUD *spacehud.Controller
 
@@ -320,7 +319,7 @@ func runGUI() {
 					{
 						Label: tr.T("appmenu.new_window"),
 						Click: func(*mygo.MenuItem, *mygo.Window) {
-							go openWindow(provider.LocalHostID, startDir, false)
+							go openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
 						},
 					},
 					{
@@ -330,7 +329,7 @@ func runGUI() {
 							if cur := appForWindow(win); cur != nil {
 								cur.OpenNewTab()
 							} else {
-								go openWindow(provider.LocalHostID, startDir, false)
+								go openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
 							}
 						},
 					},
@@ -367,7 +366,7 @@ func runGUI() {
 			return
 		}
 		go func() {
-			a := openWindow(provider.LocalHostID, startDir, false)
+			a := openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
 			a.OpenQuickJump()
 		}()
 	}
@@ -453,17 +452,12 @@ func runGUI() {
 		applyMacAppMenu(eng.Config.Language)
 	}
 
-	openWindowInternal = func(hostID provider.HostID, dir string, isInitial, initialSpace bool) *mainwin.App {
+	openWindow = func(target mainwin.WindowTarget, isInitial bool) *mainwin.App {
 		tWin := time.Now()
-		var winApp *mainwin.App
-		if initialSpace {
-			winApp = mainwin.NewSpaceAppDeferred(eng)
-		} else {
-			winApp = mainwin.NewAppForHostDeferred(eng, hostID, dir)
-		}
+		winApp := mainwin.NewAppForWindowTargetDeferred(eng, target)
 		winApp.EnableConfigPersistence()
-		winApp.SetOpenWindowHandler(func(h provider.HostID, targetDir string) {
-			go openWindow(h, targetDir, false)
+		winApp.SetOpenWindowHandler(func(next mainwin.WindowTarget) {
+			go openWindow(next, false)
 		})
 		winApp.SetOpenSpaceWindowHandler(func() {
 			go openSpaceWindow()
@@ -529,7 +523,7 @@ func runGUI() {
 		winMu.Lock()
 		openApps = append(openApps, winApp)
 		appsByWindow[win] = winApp
-		if initialSpace {
+		if target.IsSpace() {
 			spaceWindow = winApp
 		}
 		winMu.Unlock()
@@ -605,7 +599,7 @@ func runGUI() {
 							if cur := activeApp(); cur != nil {
 								cur.ShowWindow()
 							} else {
-								go openWindow(provider.LocalHostID, startDir, false)
+								go openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
 							}
 						},
 					},
@@ -643,10 +637,6 @@ func runGUI() {
 		return winApp
 	}
 
-	openWindow = func(hostID provider.HostID, dir string, isInitial bool) *mainwin.App {
-		return openWindowInternal(hostID, dir, isInitial, false)
-	}
-
 	openSpaceWindow = func() *mainwin.App {
 		winMu.Lock()
 		existing := spaceWindow
@@ -655,7 +645,7 @@ func runGUI() {
 			existing.ShowSpaceView()
 			return existing
 		}
-		return openWindowInternal(provider.LocalHostID, startDir, false, true)
+		return openWindow(mainwin.NewSpaceWindowTarget(), false)
 	}
 
 	defer func() {
@@ -701,7 +691,7 @@ func runGUI() {
 		}
 		<-engReady
 		if engErr == nil && eng != nil {
-			openWindow(provider.LocalHostID, startDir, false)
+			openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
 		}
 	})
 
@@ -716,7 +706,7 @@ func runGUI() {
 			}
 			cur := activeApp()
 			if cur == nil {
-				cur = openWindow(provider.LocalHostID, startDir, false)
+				cur = openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
 			}
 			if cur == nil {
 				return
@@ -742,7 +732,7 @@ func runGUI() {
 		if engErr != nil {
 			log.Fatalf("failed to initialize engine: %v", engErr)
 		}
-		firstApp := openWindow(provider.LocalHostID, startDir, true)
+		firstApp := openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), true)
 		winMu.Lock()
 		initialReady = true
 		winMu.Unlock()

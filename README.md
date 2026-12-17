@@ -163,6 +163,7 @@ tccutil reset All com.11ucas.sonar
 
 ## 自动构建与发布流程（GitHub Actions）
 
-- **`feat/<功能>-YYYY-MM-DD` 分支**：每次推送跑全量测试，并在原生 `macos-latest` 上构建 macOS（`arm64`/`amd64` `.dmg` + `.zip` + `.icns` + ad-hoc `codesign`）与 Linux（`amd64`/`arm64` `.tar.gz`）产物，发布 `v<next>-alpha.<功能>.<sha>` **Alpha Prerelease**，并在 PR 下自动评论直达下载链接。版本号里的分支标识不含日期。
+- **`feat/<功能>-YYYY-MM-DD` 分支**：全量单测通过（`pr-gate`）后，在原生 `macos-latest` 上构建 macOS、Windows、Linux 与签名 Android 产物，发布到 [Alpha 下载页](https://11ucas.github.io/Sonar/alpha/)（GitHub Pages，版本号为 `v<next>-alpha.<功能>.<sha>`），并在 PR 下自动评论直达链接；**不创建 Release 或 tag**。版本号里的分支标识不含日期。
+- **正式版**：GitHub Releases 只放正式版；Alpha 测试构建不进入 Releases。应用「关于」页也从 Alpha 下载页读取各功能分支的最新构建。
 - **合并到 `main` 分支**：不打正式版。有未发布的 changeset 时，Actions 会开或更新 `release/next` PR，正文是这一批的更新日志。
 - **每天下午 6 点（上海时间）**：`release/next` 里还有待发布的变更时，Actions 会合并这个 PR 并发布。没有变更就不发布。版本按 `VERSION` 与最新稳定标签递增（如 `v0.3.0` → `v0.3.1`），构建全平台产物 + `SHA256SUMS.txt`，作为正式 **Latest Release**。更新日志收录上一个稳定标签之后新增的 `.changesets/` 说明。升大版本或中版本时，更新根目录 `VERSION`。

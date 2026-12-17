@@ -5,29 +5,27 @@ on:
   push:
     branches:
       - main
-      - "feat/**"
 
 permissions:
   contents: write
   pull-requests: write
-  issues: read
+  issues: write
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  # 1. Validate the changeset, run tests, and compute release metadata.
-  # Feature-branch pushes publish alphas. A stable release is published only
-  # when main updates CHANGELOG.md. The daily schedule merges that pull request
-  # with this repo's token, which does not start a push workflow, so it starts
-  # this workflow itself. That run publishes only when HEAD adds CHANGELOG.md.
+  # Stable releases are published only from main when release/next has been
+  # merged (updating CHANGELOG.md) and pending changesets exist.
+  # Alpha releases are published from ci.yml only after full PR unit tests PASS.
+  # Pre-version (RC) releases are published from release-gate.yml after full
+  # unit tests and multi-system core E2E PASS.
   prepare:
-    if: startsWith(github.ref, 'refs/heads/feat/') || github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       should_release: ${{ steps.meta.outputs.should_release }}
-      channel: ${{ steps.meta.outputs.channel }}
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
       sha: ${{ steps.meta.outputs.sha }}
@@ -39,24 +37,9 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Require a changeset on feature branches
-        if: startsWith(github.ref, 'refs/heads/feat/')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git fetch origin main
-          ./packaging/changesets.sh check \
-            --base origin/main \
-            --head HEAD \
-            --branch "${{ github.ref_name }}" \
-            --repo "${{ github.repository }}" \
-            --online
-
-      - name: Determine release metadata
+      - name: Determine stable release metadata
         id: meta
         env:
-          RELEASE_REF: ${{ github.ref }}
-          RELEASE_BRANCH: ${{ github.ref_name }}
           RELEASE_BEFORE: ${{ github.event.before }}
           RELEASE_EVENT: ${{ github.event_name }}
         run: |
@@ -65,252 +48,51 @@ jobs:
           echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
           echo "sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
-          if [[ "$RELEASE_EVENT" == "workflow_dispatch" && "$RELEASE_REF" != refs/heads/main ]]; then
-            echo "workflow_dispatch publishes only from main."
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-            echo "channel=main" >> "$GITHUB_OUTPUT"
-          elif [[ "$RELEASE_REF" == refs/heads/feat/* ]]; then
-            VERSION="$(./packaging/next-version.sh alpha "$RELEASE_BRANCH" "$SHORT_SHA")"
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
-            echo "channel=alpha" >> "$GITHUB_OUTPUT"
-            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-            echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
-          else
-            CHANGED=false
-            if [[ "$RELEASE_EVENT" == "workflow_dispatch" ]]; then
-              if git rev-parse --verify 'HEAD^' >/dev/null 2>&1 && git diff --name-only 'HEAD^' HEAD | grep -qx 'CHANGELOG.md'; then
-                CHANGED=true
-              fi
-            elif [[ "$RELEASE_BEFORE" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${RELEASE_BEFORE}^{commit}" 2>/dev/null; then
-              if git diff --name-only "$RELEASE_BEFORE" HEAD | grep -qx 'CHANGELOG.md'; then
-                CHANGED=true
-              fi
+          CHANGED=false
+          if [[ "$RELEASE_EVENT" == "workflow_dispatch" ]]; then
+            if git rev-parse --verify 'HEAD^' >/dev/null 2>&1 && git diff --name-only 'HEAD^' HEAD | grep -qx 'CHANGELOG.md'; then
+              CHANGED=true
             fi
-            LATEST="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
-            PENDING_STATUS=0
-            ./packaging/changesets.sh pending --base "$LATEST" --head HEAD --repo "$GITHUB_REPOSITORY" >/dev/null || PENDING_STATUS=$?
-            if [[ "$CHANGED" != true ]]; then
-              echo "main push does not update CHANGELOG.md; stable release waits for release/next."
-              echo "should_release=false" >> "$GITHUB_OUTPUT"
-              echo "channel=main" >> "$GITHUB_OUTPUT"
-            elif [[ "$PENDING_STATUS" -eq 2 ]]; then
-              echo "CHANGELOG.md changed, but there is no unreleased changeset."
-              echo "should_release=false" >> "$GITHUB_OUTPUT"
-              echo "channel=main" >> "$GITHUB_OUTPUT"
-            elif [[ "$PENDING_STATUS" -ne 0 ]]; then
-              exit "$PENDING_STATUS"
-            else
-              EXISTING="$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
-              if [[ -n "${EXISTING}" ]]; then
-                echo "HEAD already tagged with ${EXISTING}; skipping duplicate release."
-                echo "should_release=false" >> "$GITHUB_OUTPUT"
-                echo "channel=main" >> "$GITHUB_OUTPUT"
-              else
-                VERSION="$(./packaging/next-version.sh main)"
-                echo "should_release=true" >> "$GITHUB_OUTPUT"
-                echo "channel=main" >> "$GITHUB_OUTPUT"
-                echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-                echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
-              fi
+          elif [[ "$RELEASE_BEFORE" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${RELEASE_BEFORE}^{commit}" 2>/dev/null; then
+            if git diff --name-only "$RELEASE_BEFORE" HEAD | grep -qx 'CHANGELOG.md'; then
+              CHANGED=true
             fi
           fi
 
-      - uses: actions/setup-go@v5
-        if: steps.meta.outputs.should_release == 'true'
-        with:
-          go-version-file: go.mod
+          LATEST="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+          PENDING_STATUS=0
+          ./packaging/changesets.sh pending --base "$LATEST" --head HEAD --repo "$GITHUB_REPOSITORY" >/dev/null || PENDING_STATUS=$?
 
-      - name: Run full pure-Go test suite
-        if: steps.meta.outputs.should_release == 'true'
-        run: CGO_ENABLED=0 go test ./...
+          if [[ "$CHANGED" != true ]]; then
+            echo "main push does not update CHANGELOG.md; stable release waits for release/next."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          elif [[ "$PENDING_STATUS" -eq 2 ]]; then
+            echo "CHANGELOG.md changed, but there is no unreleased changeset."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          elif [[ "$PENDING_STATUS" -ne 0 ]]; then
+            exit "$PENDING_STATUS"
+          else
+            EXISTING="$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+            if [[ -n "${EXISTING}" ]]; then
+              echo "HEAD already tagged with ${EXISTING}; skipping duplicate release."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+            else
+              VERSION="$(./packaging/next-version.sh main)"
+              echo "should_release=true" >> "$GITHUB_OUTPUT"
+              echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+              echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+            fi
+          fi
 
-  # 2. Build macOS (.dmg/.zip) + Linux (.tar.gz) and publish directly to GitHub Release
-  # without using Actions Artifacts (avoids private-repo artifact storage quota limits).
-  release:
+  publish-stable:
     needs: prepare
     if: needs.prepare.outputs.should_release == 'true'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.commit }}
-          fetch-depth: 0
-          fetch-tags: true
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
-      - name: Package macOS & Linux release artifacts
-        env:
-          SONAR_ALLOW_ADHOC: "1"
-        run: |
-          rm -rf dist
-          VERSION="${{ needs.prepare.outputs.version }}"
-          ./packaging/macos/build-app.sh arm64 "${VERSION}"
-          ./packaging/macos/build-app.sh amd64 "${VERSION}"
-          ./packaging/linux/build-tarball.sh amd64 "${VERSION}"
-          ./packaging/linux/build-tarball.sh arm64 "${VERSION}"
-          ls -lh dist/*.dmg dist/*.zip dist/*.tar.gz
-
-      - uses: actions/setup-java@v4
-        if: needs.prepare.outputs.channel == 'alpha'
-        with:
-          distribution: temurin
-          java-version: "17"
-          cache: gradle
-
-      - uses: android-actions/setup-android@v3
-        if: needs.prepare.outputs.channel == 'alpha'
-        with:
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358'
-
-      - name: Build and verify signed Android Alpha APK
-        if: needs.prepare.outputs.channel == 'alpha'
-        env:
-          SONAR_ANDROID_KEYSTORE_B64: ${{ secrets.SONAR_ANDROID_KEYSTORE_B64 }}
-          SONAR_ANDROID_STORE_PASSWORD: ${{ secrets.SONAR_ANDROID_KEY_PASSWORD }}
-          SONAR_ANDROID_KEY_PASSWORD: ${{ secrets.SONAR_ANDROID_KEY_PASSWORD }}
-          SONAR_ANDROID_KEY_ALIAS: sonar-alpha
-          SONAR_ANDROID_VERSION: ${{ needs.prepare.outputs.version }}
-          SONAR_ANDROID_VERSION_CODE: ${{ github.run_number }}
-        run: |
-          set -euo pipefail
-          umask 077
-          export SONAR_ANDROID_KEYSTORE="$RUNNER_TEMP/sonar-alpha.p12"
-          printf '%s' "${SONAR_ANDROID_KEYSTORE_B64:?configure the Android Alpha signing keystore}" | openssl base64 -d -A > "$SONAR_ANDROID_KEYSTORE"
-          android/gradlew -p android --no-daemon :app:assembleRelease
-          APK=android/app/build/outputs/apk/release/app-release.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK"
-          cp "$APK" "dist/Sonar-${SONAR_ANDROID_VERSION}-android.apk"
-
-      - name: Generate SHA256SUMS.txt
-        run: |
-          cd dist
-          shopt -s nullglob
-          shasum -a 256 *.dmg *.zip *.tar.gz *.apk > SHA256SUMS.txt
-          ls -lh
-          cat SHA256SUMS.txt
-
-      - name: Write release notes
-        id: notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          channel="${{ needs.prepare.outputs.channel }}"
-          pr=""
-          base=""
-          if [[ "$channel" == "alpha" ]]; then
-            git fetch origin main
-            base="origin/main"
-            for _ in 1 2 3 4 5 6; do
-              pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "${{ github.ref_name }}" --base main --state open --json number --jq '.[0].number // empty')"
-              [[ -n "$pr" ]] && break
-              sleep 5
-            done
-          else
-            base="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
-          fi
-          args=(
-            notes
-            --channel "$channel"
-            --base "$base"
-            --head HEAD
-            --repo "$GITHUB_REPOSITORY"
-            --version "${{ needs.prepare.outputs.version }}"
-            --tag "${{ needs.prepare.outputs.tag }}"
-            --sha "${{ needs.prepare.outputs.sha }}"
-            --commit "${{ needs.prepare.outputs.commit }}"
-            --branch "${{ github.ref_name }}"
-          )
-          if [[ -n "$pr" ]]; then
-            args+=(--pr "$pr")
-          fi
-          ./packaging/changesets.sh "${args[@]}" > "$RUNNER_TEMP/release-notes.md"
-          echo "path=$RUNNER_TEMP/release-notes.md" >> "$GITHUB_OUTPUT"
-          echo "pr=$pr" >> "$GITHUB_OUTPUT"
-          if [[ "$channel" == "alpha" && -n "$pr" ]]; then
-            echo "title=Sonar ${{ needs.prepare.outputs.tag }} (PR #${pr})" >> "$GITHUB_OUTPUT"
-          else
-            echo "title=Sonar ${{ needs.prepare.outputs.tag }}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Publish Alpha Prerelease (feat/*)
-        if: needs.prepare.outputs.channel == 'alpha'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.prepare.outputs.tag }}
-          target_commitish: ${{ needs.prepare.outputs.commit }}
-          name: "${{ steps.notes.outputs.title }}"
-          prerelease: true
-          make_latest: false
-          body_path: ${{ steps.notes.outputs.path }}
-          files: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.tar.gz
-            dist/*.apk
-            dist/SHA256SUMS.txt
-
-      - name: Comment Alpha release links on PR
-        if: needs.prepare.outputs.channel == 'alpha' && steps.notes.outputs.pr != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag="${{ needs.prepare.outputs.tag }}"
-          ver="${{ needs.prepare.outputs.version }}"
-          sha="${{ needs.prepare.outputs.sha }}"
-          commit="${{ needs.prepare.outputs.commit }}"
-          repo="$GITHUB_REPOSITORY"
-          release_url="https://github.com/${repo}/releases/tag/${tag}"
-          dl() { printf 'https://github.com/%s/releases/download/%s/%s' "$repo" "$tag" "$1"; }
-          {
-            printf '### Alpha Release Published: [`%s`](%s)\n\n' "$tag" "$release_url"
-            printf -- '- Branch: `%s` (`%s`)\n' "${{ github.ref_name }}" "$sha"
-            printf -- '- macOS Apple Silicon (`arm64`): [`.dmg`](%s) · [`.zip`](%s)\n' "$(dl "Sonar-${ver}-darwin-arm64.dmg")" "$(dl "Sonar-${ver}-darwin-arm64.zip")"
-            printf -- '- macOS Intel (`amd64`): [`.dmg`](%s) · [`.zip`](%s)\n' "$(dl "Sonar-${ver}-darwin-amd64.dmg")" "$(dl "Sonar-${ver}-darwin-amd64.zip")"
-            printf -- '- Linux (`amd64`): [`sonar-%s-linux-amd64.tar.gz`](%s)\n' "$ver" "$(dl "sonar-${ver}-linux-amd64.tar.gz")"
-            printf -- '- Linux (`arm64`): [`sonar-%s-linux-arm64.tar.gz`](%s)\n' "$ver" "$(dl "sonar-${ver}-linux-arm64.tar.gz")"
-            printf -- '- Android 13+ (arm64, x86_64): [APK](%s)\n' "$(dl "Sonar-${ver}-android.apk")"
-            printf '\nQuick install on macOS (no browser quarantine):\n```bash\ncurl -fsSL https://raw.githubusercontent.com/%s/%s/packaging/macos/install.sh | bash -s -- --version %s\n```\n' "$repo" "$commit" "$tag"
-          } > "$RUNNER_TEMP/alpha-comment.md"
-          gh pr comment "${{ steps.notes.outputs.pr }}" --repo "$repo" --body-file "$RUNNER_TEMP/alpha-comment.md"
-
-      - name: Publish Stable Release (main)
-        if: needs.prepare.outputs.channel == 'main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.prepare.outputs.tag }}
-          target_commitish: ${{ needs.prepare.outputs.commit }}
-          name: "${{ steps.notes.outputs.title }}"
-          prerelease: false
-          make_latest: true
-          body_path: ${{ steps.notes.outputs.path }}
-          files: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.tar.gz
-            dist/SHA256SUMS.txt
-
-  # 3. Refresh the static Alpha list after a feature-branch release is published.
-  # A release event created by GITHUB_TOKEN does not start another workflow, so
-  # this must stay in the same workflow run.
-  alpha-index:
-    needs: [prepare, release]
-    if: needs.prepare.outputs.channel == 'alpha'
-    runs-on: ubuntu-latest
-    concurrency:
-      group: alpha-index
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.commit }}
-
-      - name: Publish static Alpha index
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: ./packaging/alpha-index.sh publish
+    uses: ./.github/workflows/build-release.yml
+    with:
+      channel: main
+      version: ${{ needs.prepare.outputs.version }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      commit: ${{ needs.prepare.outputs.commit }}
+      sha: ${{ needs.prepare.outputs.sha }}
+      branch: main
+    secrets: inherit

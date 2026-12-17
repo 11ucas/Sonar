@@ -640,6 +640,7 @@ func (a *App) viewSidebarTrashRow(c *ui.Context, t *Tab, td string) {
 		if m.Item(a.t("menu.open_new_tab")).Chosen() {
 			a.openInNewTab(ent)
 		}
+		a.appendOpenInNewWindowItem(m, NewDirectoryWindowTarget(ent.HostID, ent.Path))
 		canSplit := a.dirPaneCount() < maxDirPanes
 		if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 			a.splitDirWithEntry(a.activeDirPaneID, ent, SplitHorizontal)
@@ -662,6 +663,7 @@ func (a *App) buildLocationDirContextMenu(m *ui.Menu, ent provider.Entry, dirPat
 	if m.Item(a.t("menu.open_new_tab")).Chosen() {
 		a.openInNewTab(ent)
 	}
+	a.appendOpenInNewWindowItem(m, NewDirectoryWindowTarget(ent.HostID, ent.Path))
 	canSplit := a.dirPaneCount() < maxDirPanes
 	if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 		a.splitDirWithEntry(a.activeDirPaneID, ent, SplitHorizontal)

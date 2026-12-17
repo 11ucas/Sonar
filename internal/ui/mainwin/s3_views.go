@@ -604,6 +604,7 @@ func (a *App) buildS3EntryMenu(c *ui.Context, m *ui.Menu, t *Tab, p *s3prov.Prov
 			if m.Item(a.t("menu.open_new_tab")).Chosen() {
 				a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
 			}
+			a.appendOpenInNewWindowItem(m, NewDirectoryWindowTarget(ent.HostID, ent.Path))
 			canSplit := a.dirPaneCount() < maxDirPanes
 			if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 				a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)

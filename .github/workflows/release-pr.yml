@@ -1,12 +1,14 @@
 name: Release PR
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
 
 permissions:
   actions: write
   contents: write
+  issues: write
   pull-requests: write
   statuses: write
 

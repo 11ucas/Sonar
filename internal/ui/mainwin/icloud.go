@@ -492,6 +492,7 @@ func (a *App) viewSidebarICloudRow(c *ui.Context, t *Tab) {
 			if m.Item(a.t("menu.open_new_tab")).Chosen() {
 				a.openInNewTab(icloudEnt)
 			}
+			a.appendOpenInNewWindowItem(m, NewDirectoryWindowTarget(provider.LocalHostID, rootDir))
 			canSplit := a.dirPaneCount() < maxDirPanes
 			if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 				a.splitDirWithEntry(a.activeDirPaneID, icloudEnt, SplitHorizontal)

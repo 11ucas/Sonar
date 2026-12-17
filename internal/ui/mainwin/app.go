@@ -522,7 +522,7 @@ type App struct {
 	initialDir        string
 	windowInteracted  bool
 	deviceMenuOpen    bool
-	openWindowFn      func(hostID provider.HostID, startDir string)
+	openWindowFn      func(target WindowTarget)
 	openSpaceWindowFn func()
 	closeWindowFn     func()
 	spaceWindow       bool
@@ -643,30 +643,27 @@ func NewApp(eng *engine.Engine, startDir string) *App {
 // NewAppForHost initializes a Sonar window bound to a specific host (defaulting to LocalHostID),
 // synchronously loading the initial directory and categories (ideal for deterministic tests).
 func NewAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string) *App {
-	return newAppForHost(eng, hostID, startDir, false)
+	return newAppForTarget(eng, NewDirectoryWindowTarget(hostID, startDir), false, false)
 }
 
 // NewAppForHostDeferred initializes a Sonar window immediately without blocking on filesystem
 // listing or SQLite category counts; AttachWindow triggers background loading after the window opens.
 func NewAppForHostDeferred(eng *engine.Engine, hostID provider.HostID, startDir string) *App {
-	return newAppForHost(eng, hostID, startDir, true)
+	return newAppForTarget(eng, NewDirectoryWindowTarget(hostID, startDir), true, false)
 }
 
-func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, deferLoad bool) *App {
+// NewAppForWindowTarget initializes a window at a directory, Recent view, or Finder tag target.
+func NewAppForWindowTarget(eng *engine.Engine, target WindowTarget) *App {
+	return newAppForTarget(eng, target, false, true)
+}
+
+// NewAppForWindowTargetDeferred is the non-blocking variant used for live OS windows.
+func NewAppForWindowTargetDeferred(eng *engine.Engine, target WindowTarget) *App {
+	return newAppForTarget(eng, target, true, true)
+}
+
+func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, explicitTarget bool) *App {
 	home, _ := os.UserHomeDir()
-	if hostID == "" {
-		hostID = provider.LocalHostID
-	}
-	if startDir == "" {
-		if hostID == provider.LocalHostID {
-			startDir = engine.DefaultStartDir()
-		} else if p, ok := eng.Registry.Get(hostID); ok && p.HomeDir() != "" {
-			startDir = p.HomeDir()
-		} else {
-			startDir = "/"
-		}
-	}
-	startDir = cleanPathForHost(hostID, startDir)
 
 	themeMode := config.NormalizeThemeMode(eng.Config.Theme)
 	p := theme.Resolve(themeMode, true)
@@ -684,8 +681,6 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		showPreview:            false,
 		homeDir:                home,
 		chromePlatform:         runtime.GOOS,
-		initialHostID:          hostID,
-		initialDir:             startDir,
 		settingsTab:            SettingsTabGeneral,
 		thumbs:                 NewThumbCache(360, nil),
 		appNames:               newAppNameCache(defaultAppNameCacheCap, nil),
@@ -734,18 +729,26 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 		})
 	})
 
+	target = a.resolveWindowTarget(target)
+	a.initialHostID = target.hostID
+	a.initialDir = target.dir
+
 	var pendingICloudStart string
-	if a.shouldInterceptICloudPath(hostID, startDir) {
-		pendingICloudStart = startDir
+	// A context-menu target comes from a directory already open in a live
+	// window. When iCloud access is enabled, let the new window detect status
+	// instead of re-running the first-time enable gate.
+	trustedICloudTarget := explicitTarget && a.icloudEnabled()
+	if target.kind == windowTargetDirectory && !trustedICloudTarget && a.shouldInterceptICloudPath(target.hostID, target.dir) {
+		pendingICloudStart = target.dir
 		if home != "" {
-			startDir = filepath.Clean(home)
+			target.dir = filepath.Clean(home)
 		} else {
-			startDir = "/"
+			target.dir = "/"
 		}
-		a.initialDir = startDir
+		a.initialDir = target.dir
 	}
 
-	first := a.newWorkspaceTab(hostID, startDir)
+	first := a.newInitialTabForTarget(target)
 	firstPane := &DirPane{
 		ID:        a.allocDirID(),
 		Tabs:      []*Tab{first},
@@ -763,7 +766,11 @@ func newAppForHost(eng *engine.Engine, hostID provider.HostID, startDir string, 
 	if deferLoad {
 		a.favorites = initialFavorites(home)
 		a.favoritesLoading = true
-		first.DirLoading = true
+		if first.CategoryID == "" {
+			first.DirLoading = true
+		} else {
+			first.CategoryLoading = true
+		}
 		return a
 	}
 
@@ -789,8 +796,9 @@ func (a *App) SetOnStartupTiming(fn func(stage string, dur time.Duration)) {
 	a.onStartupTiming = fn
 }
 
-// SetOpenWindowHandler configures the callback used to open another device in a new OS window.
-func (a *App) SetOpenWindowHandler(fn func(hostID provider.HostID, startDir string)) {
+// SetOpenWindowHandler configures the callback used to open another location,
+// view, or device in a new OS window.
+func (a *App) SetOpenWindowHandler(fn func(target WindowTarget)) {
 	a.openWindowFn = fn
 }
 
@@ -1144,7 +1152,7 @@ func (a *App) SelectDevice(hostID provider.HostID, targetDir string) {
 	}
 
 	if a.shouldOpenDeviceInNewWindow() && a.openWindowFn != nil {
-		a.openWindowFn(hostID, targetDir)
+		a.openWindowFn(NewDirectoryWindowTarget(hostID, targetDir))
 		name := string(hostID)
 		if p, ok := a.eng.Registry.Get(hostID); ok && p.DisplayName() != "" {
 			name = p.DisplayName()
@@ -1412,11 +1420,8 @@ func (a *App) startDeferredInit() {
 		})
 	}()
 
-	if first.spaceView() {
-		a.loadSpaceInternal(first)
-		if first == a.curTab() {
-			a.syncPreviewForTab(first)
-		}
+	if first.CategoryID != "" {
+		a.loadTab(first)
 		return
 	}
 
@@ -3239,7 +3244,7 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 	}
 	if ent.IsDir {
 		if t != nil && t.spaceView() && a.openWindowFn != nil {
-			a.openWindowFn(ent.HostID, ent.Path)
+			a.openWindowFn(NewDirectoryWindowTarget(ent.HostID, ent.Path))
 			return
 		}
 		a.navigateTo(t, ent.HostID, ent.Path, "")
