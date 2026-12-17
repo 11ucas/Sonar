@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	millerRowHeight float32 = 30
+	millerRowHeight float32 = 32
 	millerColPadX   float32 = 6
 	millerDivHitW   float32 = 6
 )
@@ -45,7 +45,7 @@ func (a *App) viewMultiColumnBrowser(c *ui.Context, t *Tab, dragState *dirPaneDr
 		ui.Row(c.Key("multicolumn:row")).FillHeight().AlignItems(ui.Stretch).Children(func() {
 			a.viewMultiColumnRoot(c, t, dragState, topOffset, rootW)
 			if openProg > 0.01 {
-				a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:0", t.ID), &t.MultiCol.RootWidth, openProg)
+				a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:0", t.ID), &t.MultiCol.RootWidth, openProg, topOffset+fileListHeaderHeight)
 			}
 
 			for idx, col := range cols {
@@ -69,7 +69,7 @@ func (a *App) viewMultiColumnBrowser(c *ui.Context, t *Tab, dragState *dirPaneDr
 				}
 				unit.Children(func() {
 					a.viewMultiColumnChild(c, t, colIdx, col, dragState, topOffset, colW)
-					a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:%d", t.ID, col.ID), &col.Width, openProg)
+					a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:%d", t.ID, col.ID), &col.Width, openProg, topOffset+fileListHeaderHeight)
 				})
 				if !closing && isLast && t.MultiCol.ScrollToEnd {
 					unit.ScrollIntoView(ui.ScrollIntoViewOptions{
@@ -107,7 +107,7 @@ func (a *App) viewMultiColumnRoot(c *ui.Context, t *Tab, dragState *dirPaneDragS
 			expandable := a.isColumnPreviewContainer(ent)
 			row := a.attachEntryDrag(
 				ui.Row(c.Key("mcol-root-row:"+string(ent.HostID)+":"+ent.Path)).
-					FillWidth().Height(millerRowHeight).PaddingX(8).Gap(7).
+					FillWidth().Height(millerRowHeight).PaddingX(fileListRowPadX).Gap(fileListColumnGap).
 					AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer),
 				t, ent, i,
 			)
@@ -152,7 +152,10 @@ func (a *App) viewMultiColumnRoot(c *ui.Context, t *Tab, dragState *dirPaneDragS
 			if a.handleEntryClick(c, row, t, i, ent, menuOpen, nil, &pendingAction) {
 				anyInteracted = true
 			}
-		}).Grow(1).FillWidth().Padding(topOffset+6, millerColPadX, filePaneBottomInset, millerColPadX).ScrollbarStyle(fileTreeScrollbarStyle())
+		}).Grow(1).FillWidth().Padding(topOffset+fileListHeaderHeight, millerColPadX, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+		if topOffset == 0 {
+			listEl.ClipInset(fileListHeaderHeight, 0, 0, 0, 0)
+		}
 		listEl.TrackScroll(&t.listScroll)
 		if listEl.Pressed() {
 			a.focusPaneForTab(t)
@@ -217,7 +220,7 @@ func (a *App) viewMultiColumnItems(c *ui.Context, t *Tab, colIdx int, col *Previ
 
 		rowKey := fmt.Sprintf("mcol-row:%d:%s", col.ID, colItemKey(item))
 		row := ui.Row(c.Key(rowKey)).
-			FillWidth().Height(millerRowHeight).PaddingX(8).Gap(7).
+			FillWidth().Height(millerRowHeight).PaddingX(fileListRowPadX).Gap(fileListColumnGap).
 			AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
 
 		if !item.IsArchiveMember {
@@ -310,7 +313,10 @@ func (a *App) viewMultiColumnItems(c *ui.Context, t *Tab, colIdx int, col *Previ
 				a.selectMultiColumnItem(t, colIdx, targetIdx)
 			}
 		}
-	}).Grow(1).FillWidth().Padding(topOffset+6, millerColPadX, filePaneBottomInset, millerColPadX).ScrollbarStyle(fileTreeScrollbarStyle())
+	}).Grow(1).FillWidth().Padding(topOffset+fileListHeaderHeight, millerColPadX, filePaneBottomInset, millerColPadX).ScrollbarStyle(fileTreeScrollbarStyle())
+	if topOffset == 0 {
+		listEl.ClipInset(fileListHeaderHeight, 0, 0, 0, 0)
+	}
 	listEl.TrackScroll(&col.ScrollState)
 
 	if listEl.Pressed() {
@@ -365,7 +371,7 @@ func (a *App) viewMultiColumnLoading(c *ui.Context, col *PreviewColumn, topOffse
 	if !col.Skeleton.visible {
 		return
 	}
-	ui.Column(c).Fill().Padding(topOffset+10, 10, 10, 10).Gap(10).Children(func() {
+	ui.Column(c).Fill().Padding(topOffset+fileListHeaderHeight+4, 10, 10, 10).Gap(10).Children(func() {
 		for _, pct := range []float32{62, 78, 54, 70, 48, 66} {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 				a.skeletonBar(c, 4).Size(15, 15)
@@ -452,11 +458,11 @@ func (a *App) viewMultiColumnDirPermission(c *ui.Context, t *Tab, col *PreviewCo
 	})
 }
 
-func (a *App) viewMultiColumnDivider(c *ui.Context, key string, widthPtr *float32, alpha float32) {
+func (a *App) viewMultiColumnDivider(c *ui.Context, key string, widthPtr *float32, alpha float32, topInset float32) {
 	p := a.palette
-	slot := ui.Box(c.Key(key)).Width(1).FillHeight().Shrink(0)
+	slot := ui.Box(c.Key(key)).Width(1).FillHeight().Shrink(0).PaddingTop(topInset)
 	handle := ui.Box(c.Key(key + ":grip")).
-		Absolute().Top(0).Bottom(0).Left(-(millerDivHitW-1)/2).Width(millerDivHitW).
+		Absolute().Top(topInset).Bottom(0).Left(-(millerDivHitW-1)/2).Width(millerDivHitW).
 		Cursor(ui.CursorResizeEW).ZIndex(5)
 	dx, _, held := handle.Dragged()
 	active := held || handle.Hovered()
@@ -478,7 +484,8 @@ func (a *App) viewMultiColumnDivider(c *ui.Context, key string, widthPtr *float3
 	if alpha < 1 {
 		lineCol = lineCol.Alpha(alpha)
 	}
-	slot.Background(lineCol).Children(func() {
+	slot.Children(func() {
+		ui.Box(c).Fill().Background(lineCol)
 		_ = handle
 	})
 }
