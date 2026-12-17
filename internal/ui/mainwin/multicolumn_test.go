@@ -375,3 +375,107 @@ func TestMultiColumnExpandCollapseAnimationsAndReduceMotion(t *testing.T) {
 		t.Fatal("expected multi-column collapse to settle immediately under ReduceMotion")
 	}
 }
+
+func TestMultiColumnAutoScrollToLastColumnAndActivePreviewTabColumn(t *testing.T) {
+	app, root, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	// Build a 5-level nested directory hierarchy so columns overflow a 1080px window.
+	d1 := filepath.Join(root, "folder1")
+	d2 := filepath.Join(d1, "lvl2")
+	d3 := filepath.Join(d2, "lvl3")
+	d4 := filepath.Join(d3, "lvl4")
+	d5 := filepath.Join(d4, "lvl5")
+	if err := os.MkdirAll(d5, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f1 := filepath.Join(d1, "col1_file.txt")
+	f5 := filepath.Join(d5, "col5_file.txt")
+	if err := os.WriteFile(f1, []byte("from col 1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f5, []byte("from col 5"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.refreshTabPreserveSelection(app.curTab())
+
+	tt := ui.NewTester(app.View, 1080, 760)
+	tt.Frame()
+	tab := app.curTab()
+
+	// Expand folder1 -> lvl2 -> lvl3 -> lvl4 -> lvl5 (6 columns total: 0..5).
+	folderEnt, _ := app.statEntryForPreview(provider.LocalHostID, d1)
+	app.openMultiColumnForEntry(tab, folderEnt)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+
+	for colIdx, wantName := range []string{"lvl2", "lvl3", "lvl4", "lvl5"} {
+		col := tab.MultiCol.Columns[colIdx]
+		itemIdx := -1
+		for i, it := range col.Items {
+			if it.Name == wantName {
+				itemIdx = i
+				break
+			}
+		}
+		if itemIdx < 0 {
+			t.Fatalf("expected %q in col %d, got %+v", wantName, colIdx+1, col.Items)
+		}
+		app.selectMultiColumnItem(tab, colIdx+1, itemIdx)
+		for step := 0; step < 6; step++ {
+			tt.Frame()
+			tt.Advance(60 * time.Millisecond)
+		}
+		tt.Frame()
+	}
+
+	if len(tab.MultiCol.Columns) != 5 {
+		t.Fatalf("expected 5 child columns, got %d", len(tab.MultiCol.Columns))
+	}
+	// Expanding 6 columns (~1326px) in a 1080px window must auto-scroll right so Column 5 is visible.
+	if tab.MultiCol.ScrollState.X <= 0 {
+		t.Fatalf("expected auto-scroll to rightmost column (ScrollState.X > 0), got X=%.1f MaxX=%.1f",
+			tab.MultiCol.ScrollState.X, tab.MultiCol.ScrollState.MaxX)
+	}
+
+	// Pin col1_file.txt (belongs to Column 1) in PreviewArea, then click col5_file.txt (Column 5).
+	f1Ent, _ := app.statEntryForPreview(provider.LocalHostID, f1)
+	app.openFileInNewPreviewTab(f1Ent)
+	for step := 0; step < 8; step++ {
+		tt.Frame()
+		tt.Advance(50 * time.Millisecond)
+	}
+	tt.Frame()
+	// Switching to pinned tab from Column 1 must scroll left so Column 1 (x=[221, 442]) is in view!
+	if tab.MultiCol.ScrollState.X > 222 {
+		t.Fatalf("expected opening preview tab from Column 1 to scroll Column 1 into view (X <= 222), got X=%.1f", tab.MultiCol.ScrollState.X)
+	}
+
+	// Now select col5_file.txt in Column 5 -> PreviewArea shows col5_file.txt and scrolls Column 5 into view!
+	app.selectMultiColumnItem(tab, 5, 0)
+	for step := 0; step < 8; step++ {
+		tt.Frame()
+		tt.Advance(50 * time.Millisecond)
+	}
+	tt.Frame()
+	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "col5_file.txt" {
+		t.Fatalf("expected col5_file.txt active in preview pane, got %+v", pt)
+	}
+	if tab.MultiCol.ScrollState.X < 600 {
+		t.Fatalf("expected Column 5 to be scrolled into view alongside PreviewArea, got X=%.1f MaxX=%.1f",
+			tab.MultiCol.ScrollState.X, tab.MultiCol.ScrollState.MaxX)
+	}
+
+	// Switch back to the pinned Column 1 tab in PreviewArea -> must scroll back left to Column 1!
+	pane := app.activePreviewPaneFor(tab)
+	pane.ActiveIdx = 0 // col1_file.txt
+	for step := 0; step < 8; step++ {
+		tt.Frame()
+		tt.Advance(50 * time.Millisecond)
+	}
+	tt.Frame()
+	if tab.MultiCol.ScrollState.X > 222 {
+		t.Fatalf("expected switching back to Column 1 preview tab to scroll Column 1 into view (X <= 222), got X=%.1f", tab.MultiCol.ScrollState.X)
+	}
+}

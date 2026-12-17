@@ -88,16 +88,20 @@ type PreviewColumn struct {
 
 // MultiColumnState stores per-Tab Miller-column folder/archive preview state.
 type MultiColumnState struct {
-	Active         bool
-	Closing        bool
-	RootWidth      float32
-	Columns        []*PreviewColumn
-	ClosingColumns []*PreviewColumn
-	FocusedCol     int // 0 = Column 0 (root list), 1..N = Columns[FocusedCol-1]
-	ScrollState    ui.ScrollState
-	ScrollToEnd    bool
-	innerLoadGen   uint64
-	innerLoadToken string
+	Active            bool
+	Closing           bool
+	RootWidth         float32
+	Columns           []*PreviewColumn
+	ClosingColumns    []*PreviewColumn
+	FocusedCol        int // 0 = Column 0 (root list), 1..N = Columns[FocusedCol-1]
+	ScrollState       ui.ScrollState
+	ScrollTargetCol   int // -1 = none; 0..N = column index to keep scrolled into view
+	ScrollTargetSmooth bool
+	LastShellWidth    float32
+	LastPreviewOpen   bool
+	LastPreviewTabID  uint64
+	innerLoadGen      uint64
+	innerLoadToken    string
 }
 
 // ArchivePasswordModalState stores state for the native encrypted-archive extraction modal.
@@ -178,7 +182,8 @@ func (a *App) closeMultiColumn(t *Tab) {
 	t.MultiCol.Active = false
 	t.MultiCol.Columns = nil
 	t.MultiCol.FocusedCol = 0
-	t.MultiCol.ScrollToEnd = false
+	t.MultiCol.ScrollTargetCol = -1
+	t.MultiCol.ScrollTargetSmooth = false
 	t.MultiCol.innerLoadGen++
 }
 
@@ -199,7 +204,11 @@ func (a *App) closeMultiColumnImmediate(t *Tab) {
 	t.MultiCol.Columns = nil
 	t.MultiCol.ClosingColumns = nil
 	t.MultiCol.FocusedCol = 0
-	t.MultiCol.ScrollToEnd = false
+	t.MultiCol.ScrollTargetCol = -1
+	t.MultiCol.ScrollTargetSmooth = false
+	t.MultiCol.LastShellWidth = 0
+	t.MultiCol.LastPreviewOpen = false
+	t.MultiCol.LastPreviewTabID = 0
 	t.MultiCol.innerLoadGen++
 }
 
@@ -250,7 +259,8 @@ func (a *App) openMultiColumnForEntry(t *Tab, ent provider.Entry) {
 	a.clearEphemeralPreviewForTab(t)
 	col := a.newColumnForEntry(ent)
 	t.MultiCol.Columns = []*PreviewColumn{col}
-	t.MultiCol.ScrollToEnd = true
+	t.MultiCol.ScrollTargetCol = 1
+	t.MultiCol.ScrollTargetSmooth = false
 	a.startColumnLoad(t, col, false)
 }
 
@@ -301,13 +311,15 @@ func (a *App) openMultiColumnChild(t *Tab, parentColIdx int, item ColumnItem) {
 			col.Items = a.buildArchiveColumnItems(t, col)
 		}
 		t.MultiCol.Columns = append(t.MultiCol.Columns, col)
-		t.MultiCol.ScrollToEnd = true
+		t.MultiCol.ScrollTargetCol = len(t.MultiCol.Columns)
+		t.MultiCol.ScrollTargetSmooth = false
 		return
 	}
 
 	col := a.newColumnForEntry(item.Entry)
 	t.MultiCol.Columns = append(t.MultiCol.Columns, col)
-	t.MultiCol.ScrollToEnd = true
+	t.MultiCol.ScrollTargetCol = len(t.MultiCol.Columns)
+	t.MultiCol.ScrollTargetSmooth = false
 	a.startColumnLoad(t, col, false)
 }
 
@@ -726,11 +738,78 @@ func (a *App) selectMultiColumnItem(t *Tab, colIdx, itemIdx int) {
 	}
 
 	a.truncateMultiColumnsAfter(t, colIdx)
+	t.MultiCol.ScrollTargetCol = colIdx
+	t.MultiCol.ScrollTargetSmooth = true
 	if item.IsArchiveMember {
 		a.previewArchiveInnerItem(t, item, false)
 		return
 	}
 	a.previewColumnFileEntry(t, item.Entry)
+}
+
+// multiColumnIndexForPreviewTab returns the 0-based column index (0 = root list, 1..N = Columns[idx-1])
+// that owns the entry currently shown in pt, or -1 if pt does not belong to any open column.
+func (a *App) multiColumnIndexForPreviewTab(t *Tab, pt *PreviewTab) int {
+	if t == nil || !t.MultiCol.Active || pt == nil || pt.Path == "" {
+		return -1
+	}
+	// Check deeper columns first (right-to-left) for the most specific owner.
+	for i := len(t.MultiCol.Columns) - 1; i >= 0; i-- {
+		col := t.MultiCol.Columns[i]
+		if pt.ArchiveSourcePath != "" && pt.ArchiveInnerPath != "" {
+			if col.Kind == ColumnArchive && samePathForHost(col.HostID, col.SourcePath, pt.ArchiveSourcePath) {
+				for _, it := range col.Items {
+					if it.IsArchiveMember && it.InnerPath == pt.ArchiveInnerPath {
+						return i + 1
+					}
+				}
+			}
+			continue
+		}
+		if col.Kind == ColumnDir && col.HostID == pt.HostID {
+			for _, it := range col.Items {
+				if !it.IsArchiveMember && samePathForHost(pt.HostID, it.Entry.Path, pt.Path) {
+					return i + 1
+				}
+			}
+			if samePathForHost(pt.HostID, col.SourcePath, dirPathForHost(pt.HostID, pt.Path)) {
+				return i + 1
+			}
+		}
+	}
+	// Fall back to Column 0 (root list).
+	if pt.ArchiveSourcePath == "" {
+		for _, ent := range t.Filtered {
+			if ent.HostID == pt.HostID && samePathForHost(pt.HostID, ent.Path, pt.Path) {
+				return 0
+			}
+		}
+	}
+	return -1
+}
+
+func computeColumnScrollX(curX, viewportW, totalW, colLeft, colRight float32) float32 {
+	if viewportW <= 0 {
+		return curX
+	}
+	maxX := totalW - viewportW
+	if maxX < 0 {
+		maxX = 0
+	}
+	x := curX
+	if colRight > x+viewportW {
+		x = colRight - viewportW
+	}
+	if colLeft < x {
+		x = colLeft
+	}
+	if x < 0 {
+		x = 0
+	}
+	if x > maxX {
+		x = maxX
+	}
+	return x
 }
 
 // previewColumnFileEntry opens/updates the right-hand preview pane's ephemeral tab for a concrete file selected inside multi-column browsing.
@@ -953,6 +1032,8 @@ func (a *App) handleMultiColumnShortcuts(c *ui.Context, t *Tab) bool {
 				nextCol.ListState.ScrollIntoView(0)
 			} else {
 				t.MultiCol.FocusedCol = fc + 1
+				t.MultiCol.ScrollTargetCol = fc + 1
+				t.MultiCol.ScrollTargetSmooth = true
 			}
 		}
 		return true
@@ -965,6 +1046,8 @@ func (a *App) handleMultiColumnShortcuts(c *ui.Context, t *Tab) bool {
 			curCol.SelectedIdx = -1
 			a.truncateMultiColumnsAfter(t, fc)
 			t.MultiCol.FocusedCol = fc - 1
+			t.MultiCol.ScrollTargetCol = fc - 1
+			t.MultiCol.ScrollTargetSmooth = true
 			a.clearEphemeralPreviewForTab(t)
 			return true
 		}

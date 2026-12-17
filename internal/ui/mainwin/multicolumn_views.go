@@ -38,50 +38,193 @@ func (a *App) viewMultiColumnBrowser(c *ui.Context, t *Tab, dragState *dirPaneDr
 		rootW = shellWidth + (rootTarget-shellWidth)*openProg
 	}
 
-	scrollEl := ui.ScrollHorizontal(c.Key(fmt.Sprintf("multicolumn:scroll:%d", t.ID))).
-		Grow(1).FillWidth().FillHeight().TrackScroll(&t.MultiCol.ScrollState)
-
-	scrollEl.Children(func() {
-		ui.Row(c.Key("multicolumn:row")).FillHeight().AlignItems(ui.Stretch).Children(func() {
-			a.viewMultiColumnRoot(c, t, dragState, topOffset, rootW)
-			if openProg > 0.01 {
-				a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:0", t.ID), &t.MultiCol.RootWidth, openProg, topOffset+fileListHeaderHeight)
+	// Track active preview tab and viewport width changes so opening/resizing
+	// the right-hand preview pane or switching preview tabs keeps the owning
+	// column scrolled into the visible viewport.
+	if !closing {
+		var actTab *PreviewTab
+		var actTabID uint64
+		if t.ShowPreview {
+			if pane := a.activePreviewPaneFor(t); pane != nil {
+				actTab = pane.activeTab()
+				if actTab != nil {
+					actTabID = actTab.ID
+				}
 			}
+		}
+		previewOpened := t.ShowPreview && !t.MultiCol.LastPreviewOpen
+		previewTabChanged := t.ShowPreview && actTabID != 0 && actTabID != t.MultiCol.LastPreviewTabID
+		viewportShrank := t.ShowPreview && shellWidth > 0 && t.MultiCol.LastShellWidth > 0 && shellWidth < t.MultiCol.LastShellWidth-0.5
 
-			for idx, col := range cols {
-				colIdx := idx + 1
-				isLast := idx == len(cols)-1
-				colW := col.ensureWidth()
-				displayW := colW
-				if openProg < 1 {
-					displayW = colW * openProg
+		if previewOpened || previewTabChanged || viewportShrank {
+			if ownerCol := a.multiColumnIndexForPreviewTab(t, actTab); ownerCol >= 0 {
+				t.MultiCol.ScrollTargetCol = ownerCol
+				t.MultiCol.ScrollTargetSmooth = !viewportShrank
+			}
+		}
+		t.MultiCol.LastPreviewOpen = t.ShowPreview
+		t.MultiCol.LastPreviewTabID = actTabID
+		if shellWidth > 0 {
+			t.MultiCol.LastShellWidth = shellWidth
+		}
+	}
+
+	// Compute rendered column spans and keep ScrollTargetCol visible.
+	colWidths := make([]float32, len(cols)+1)
+	colWidths[0] = rootW
+	if openProg > 0.01 {
+		colWidths[0] += 1
+	}
+	for idx, col := range cols {
+		colW := col.ensureWidth()
+		displayW := colW
+		if openProg < 1 {
+			displayW = colW * openProg
+		}
+		colWidths[idx+1] = displayW + 1
+	}
+
+	host := ui.Box(c.Key(fmt.Sprintf("multicolumn:host:%d", t.ID))).Grow(1).FillWidth().FillHeight()
+	host.Children(func() {
+		scrollEl := ui.ScrollHorizontal(c.Key(fmt.Sprintf("multicolumn:scroll:%d", t.ID))).
+			Fill().TrackScroll(&t.MultiCol.ScrollState)
+
+		var unitActualW []float32
+		if !closing && len(cols) > 0 {
+			unitActualW = make([]float32, len(cols))
+		}
+
+		scrollEl.Children(func() {
+			ui.Row(c.Key("multicolumn:row")).FillHeight().AlignItems(ui.Stretch).Children(func() {
+				a.viewMultiColumnRoot(c, t, dragState, topOffset, rootW)
+				if openProg > 0.01 {
+					a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:0", t.ID), &t.MultiCol.RootWidth, openProg, topOffset+fileListHeaderHeight)
 				}
-				unit := ui.Row(c.Key(fmt.Sprintf("mcol-unit:%d", col.ID))).
-					Width(displayW + 1).FillHeight().Shrink(0).Clip()
-				if !closing && openProg >= 0.999 {
-					unit.Transition(millerColumnTransition)
-				}
-				if openProg < 1 {
-					unit.Opacity(openProg)
-				}
-				if closing {
-					unit.PassThrough()
-				}
-				unit.Children(func() {
-					a.viewMultiColumnChild(c, t, colIdx, col, dragState, topOffset, colW)
-					a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:%d", t.ID, col.ID), &col.Width, openProg, topOffset+fileListHeaderHeight)
-				})
-				if !closing && isLast && t.MultiCol.ScrollToEnd {
-					unit.ScrollIntoView(ui.ScrollIntoViewOptions{
-						Inline:    ui.ScrollEnd,
-						Animation: &panelExpandAnim,
+
+				for idx, col := range cols {
+					colIdx := idx + 1
+					colW := col.ensureWidth()
+					displayW := colW
+					if openProg < 1 {
+						displayW = colW * openProg
+					}
+					unit := ui.Row(c.Key(fmt.Sprintf("mcol-unit:%d", col.ID))).
+						Width(displayW + 1).FillHeight().Shrink(0).Clip()
+					if !closing && openProg >= 0.999 {
+						unit.Transition(millerColumnTransition)
+					}
+					if openProg < 1 {
+						unit.Opacity(openProg)
+					}
+					if closing {
+						unit.PassThrough()
+					}
+					unit.Children(func() {
+						a.viewMultiColumnChild(c, t, colIdx, col, dragState, topOffset, colW)
+						a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:%d", t.ID, col.ID), &col.Width, openProg, topOffset+fileListHeaderHeight)
 					})
-					if openProg >= 0.999 {
-						t.MultiCol.ScrollToEnd = false
+					if !closing {
+						unitActualW[idx] = unit.Bounds().W
+					}
+				}
+			})
+		})
+
+		// Apply target column horizontal scrolling so newly expanded columns and
+		// columns owning the active preview tab stay inside the visible viewport.
+		if !closing && t.MultiCol.ScrollTargetCol >= 0 {
+			target := t.MultiCol.ScrollTargetCol
+			if target > len(cols) {
+				target = len(cols)
+			}
+			vpW := scrollEl.Bounds().W
+			if vpW <= 0 {
+				vpW = shellWidth
+			}
+			if vpW > 0 {
+				// Track actual rendered widths while a new column is animating open with Collapse: true,
+				// and only consider the target settled once it has actually laid out at its full width.
+				effWidths := make([]float32, len(colWidths))
+				effWidths[0] = colWidths[0]
+				targetSettled := openProg >= 0.999
+				for idx := range cols {
+					planned := colWidths[idx+1]
+					actual := unitActualW[idx]
+					if actual <= 0 {
+						effWidths[idx+1] = planned
+						if idx+1 == target {
+							targetSettled = false
+						}
+					} else if actual < planned-1 {
+						effWidths[idx+1] = actual
+						if idx+1 == target {
+							targetSettled = false
+						}
+					} else {
+						effWidths[idx+1] = planned
+					}
+				}
+				var colLeft, totalW float32
+				for i, w := range effWidths {
+					if i == target {
+						colLeft = totalW
+					}
+					totalW += w
+				}
+				colRight := colLeft + effWidths[target]
+				wantX := computeColumnScrollX(t.MultiCol.ScrollState.X, vpW, totalW, colLeft, colRight)
+				if diff := wantX - t.MultiCol.ScrollState.X; diff < -0.5 || diff > 0.5 {
+					if t.MultiCol.ScrollTargetSmooth && targetSettled {
+						t.MultiCol.ScrollState.ScrollTo(wantX, 0, panelExpandAnim)
+					} else {
+						t.MultiCol.ScrollState.X = wantX
+					}
+				}
+				if targetSettled && !t.MultiCol.ScrollState.Scrolling() {
+					var fullLeft, fullTotal float32
+					for i, w := range colWidths {
+						if i == target {
+							fullLeft = fullTotal
+						}
+						fullTotal += w
+					}
+					fullWant := computeColumnScrollX(t.MultiCol.ScrollState.X, vpW, fullTotal, fullLeft, fullLeft+colWidths[target])
+					if d := fullWant - t.MultiCol.ScrollState.X; d >= -0.5 && d <= 0.5 {
+						t.MultiCol.ScrollTargetCol = -1
+						t.MultiCol.ScrollTargetSmooth = false
 					}
 				}
 			}
+		}
+
+		// Fade the list column header out during expand (1 -> 0) and back in during collapse (0 -> 1)
+		// without changing vertical space.
+		if headerAlpha := 1 - openProg; headerAlpha > 0.005 {
+			a.viewFadingListColumnHeader(c, t, topOffset, headerAlpha)
+		}
+	})
+}
+
+func (a *App) viewFadingListColumnHeader(c *ui.Context, t *Tab, topOffset float32, alpha float32) {
+	p := a.palette
+	header := a.stickyFileListHeader(c, "folder:column-header", topOffset).Opacity(alpha).PassThrough()
+	if t.recentView() {
+		cols := a.recentFileListColumns(header)
+		header.Children(func() {
+			ui.Text(c, a.t("pane.col_name")).FontSize(11.5).TextColor(p.TextMuted).Grow(1).Shrink(1).MinWidth(0)
+			if cols.Size {
+				ui.Text(c, a.t("pane.col_size")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
+			}
+			if cols.Time {
+				ui.Text(c, a.recentTimeColumnTitle(t.RecentTab)+" ↓").FontSize(11.5).TextColor(p.TextSecondary).Width(fileListTimeColumnWidth).Shrink(0).TextAlign(ui.End)
+			}
 		})
+		return
+	}
+	cols := a.fileListColumns(header, t.CategoryID == "", false)
+	header.Children(func() {
+		a.sortHeaderBtn(c, t, a.t("pane.col_name"), SortName, ui.Start).Grow(1).Shrink(1).MinWidth(0)
+		a.viewFileListMetaHeaders(c, t, cols)
 	})
 }
 
