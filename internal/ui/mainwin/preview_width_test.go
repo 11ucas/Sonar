@@ -342,6 +342,11 @@ func TestPreviewWidthManualOverrideSurvivesCollapseAndResetsOnDoubleClick(t *tes
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
+	// Create a binary file (Narrow tier) alongside a.go (Wide tier).
+	_ = os.WriteFile(filepath.Join(app.curTab().Dir, "narrow.bin"), []byte{0x00, 0x01, 0x02}, 0o644)
+	app.refreshTabPreserveSelection(app.curTab())
+	tt.Frame()
+
 	// Select code file (Wide) and settle.
 	app.handleRowClick(app.curTab(), findIdx("a.go"), 0)
 	tt.Frame()
@@ -363,12 +368,12 @@ func TestPreviewWidthManualOverrideSurvivesCollapseAndResetsOnDoubleClick(t *tes
 		t.Fatalf("expected dragging right to narrow manual width from %v, got %v", adaptiveWide, manualW)
 	}
 
-	// Switching to a folder (Narrow) keeps manual width.
-	app.handleRowClick(app.curTab(), findIdx("folder1"), 0)
+	// Switching to a Narrow binary file keeps manual width.
+	app.handleRowClick(app.curTab(), findIdx("narrow.bin"), 0)
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
 	if app.curTab().PreviewWidth != manualW || !app.curTab().PreviewWidthManual {
-		t.Fatalf("expected folder selection to keep manual width %v, got %v (manual=%v)", manualW, app.curTab().PreviewWidth, app.curTab().PreviewWidthManual)
+		t.Fatalf("expected narrow file selection to keep manual width %v, got %v (manual=%v)", manualW, app.curTab().PreviewWidth, app.curTab().PreviewWidthManual)
 	}
 
 	// Collapsing and reopening preview preserves manual width.
@@ -382,7 +387,7 @@ func TestPreviewWidthManualOverrideSurvivesCollapseAndResetsOnDoubleClick(t *tes
 		t.Fatalf("expected collapse/reopen to keep manual width %v, got %v (manual=%v)", manualW, app.curTab().PreviewWidth, app.curTab().PreviewWidthManual)
 	}
 
-	// Double-clicking divider clears manual override and adapts to current folder (Narrow).
+	// Double-clicking divider clears manual override and adapts to current Narrow file.
 	resetX := 1280 - app.curTab().PreviewWidth - 0.5
 	tt.ClickAt(resetX, 300)
 	tt.ClickAt(resetX, 300)
@@ -392,7 +397,7 @@ func TestPreviewWidthManualOverrideSurvivesCollapseAndResetsOnDoubleClick(t *tes
 		t.Fatalf("expected double-click to clear PreviewWidthManual")
 	}
 	if app.curTab().PreviewWidth >= manualW-40 {
-		t.Fatalf("expected double-click on folder to adapt down to Narrow tier (<%v), got %v", manualW-40, app.curTab().PreviewWidth)
+		t.Fatalf("expected double-click on narrow file to adapt down to Narrow tier (<%v), got %v", manualW-40, app.curTab().PreviewWidth)
 	}
 }
 
@@ -473,23 +478,26 @@ func TestPreviewWidthMultiPaneSplitUsesWidestTierAndHorizontalFloor(t *testing.T
 }
 
 func TestPreviewWidthReduceMotionSettlesImmediately(t *testing.T) {
-	app, _, cleanup := newTestAppForPreview(t)
+	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
+
+	_ = os.WriteFile(filepath.Join(tmp, "narrow.bin"), []byte{0x00, 0x01, 0x02}, 0o644)
+	app.refreshTabPreserveSelection(app.curTab())
 
 	tt := ui.NewTester(app.View, 1280, 820)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 
-	var folderIdx, goIdx int
+	var narrowIdx, goIdx int
 	for i, ent := range app.curTab().Filtered {
-		if ent.Name == "folder1" {
-			folderIdx = i
+		if ent.Name == "narrow.bin" {
+			narrowIdx = i
 		} else if ent.Name == "a.go" {
 			goIdx = i
 		}
 	}
 
-	app.handleRowClick(app.curTab(), folderIdx, 0)
+	app.handleRowClick(app.curTab(), narrowIdx, 0)
 	tt.Frame()
 	if tt.FramePending() {
 		t.Fatalf("expected initial open under ReduceMotion to settle immediately")

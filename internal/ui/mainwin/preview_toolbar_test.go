@@ -480,81 +480,29 @@ func TestPreviewArchiveFloatingActions(t *testing.T) {
 	}
 	app.openFileInNewPreviewTab(ent)
 	pt := app.activePreviewTab()
-	if pt == nil || pt.Plan.PluginID != "sonar.archive" {
-		t.Fatalf("expected archive preview tab, got %+v", pt)
+	if pt == nil || pt.Plan.Kind != preview.KindNative || !app.previewTabIsMetadataOnly(pt) {
+		t.Fatalf("expected metadata-only native archive preview tab, got %+v", pt)
 	}
-	if !app.previewUsesFloatingActions(pt) {
-		t.Fatal("expected archive preview to use the floating action group")
-	}
-	if err := app.eng.Preview.SetToolbar(pt.Plan.Token, previewToolbarTestSpec()); err != nil {
-		t.Fatalf("set toolbar: %v", err)
+	if app.previewUsesFloatingActions(pt) {
+		t.Fatal("expected metadata-only archive preview tab not to show floating action buttons")
 	}
 	tt := ui.NewTester(app.View, 1320, 820)
 	tt.Frame()
-	if _, ok := tt.Find(app.t("preview.fab_extract_to")); !ok {
-		t.Fatal("expected Extract-to button in the floating group")
-	}
-	if _, ok := tt.Find(app.t("preview.fab_meta_info")); !ok {
-		t.Fatal("expected Meta info button in the floating group")
-	}
-	if _, ok := tt.Find(app.t("preview.fab_more")); !ok {
-		t.Fatal("expected More button in the floating group")
-	}
-	if _, ok := tt.Find("Wrap lines"); ok {
-		t.Fatal("expected no top plugin toolbar for archive previews")
-	}
-	// Extract-to menu offers sibling + pick destinations.
-	if err := tt.Click(app.t("preview.fab_extract_to")); err != nil {
-		t.Fatalf("open extract menu: %v", err)
-	}
-	tt.Frame()
-	menu := tt.Menu()
-	var foundHere, foundPick bool
-	for _, label := range menu {
-		foundHere = foundHere || label == app.t("preview.fab_extract_here")
-		foundPick = foundPick || label == app.t("preview.fab_extract_pick")
-	}
-	if !foundHere || !foundPick {
-		t.Fatalf("expected extract destinations in menu, got %v", menu)
-	}
-	tt.CloseMenu()
-	// Meta info switches to the native inspector; group stays.
-	if err := tt.Click(app.t("preview.fab_meta_info")); err != nil {
-		t.Fatalf("open meta info: %v", err)
-	}
-	tt.Frame()
-	if !pt.ShowInspector {
-		t.Fatal("expected Meta info to show the native inspector")
-	}
 	if _, ok := tt.Find(app.t("inspector.general")); !ok {
-		t.Fatal("expected inspector content after switching to Meta info")
+		t.Fatal("expected General metadata section in archive preview tab")
 	}
-	if err := tt.Click(app.t("preview.fab_meta_info")); err != nil {
-		t.Fatalf("switch back from meta info: %v", err)
+	if _, ok := tt.Find(app.t("inspector.permissions")); !ok {
+		t.Fatal("expected Permissions section in archive preview tab")
 	}
-	tt.Frame()
-	if pt.ShowInspector {
-		t.Fatal("expected Meta info toggle to hide the inspector again")
+	if _, ok := tt.Find(app.t("preview.fab_extract_to")); ok {
+		t.Fatal("expected no floating Extract-to button in metadata-only archive preview tab")
 	}
-	// More contains default-app only (no terminal) for archives.
-	if err := tt.Click(app.t("preview.fab_more")); err != nil {
-		t.Fatalf("open floating More menu: %v", err)
+	if _, ok := tt.Find(app.t("preview.fab_meta_info")); ok {
+		t.Fatal("expected no floating Meta info toggle in metadata-only archive preview tab")
 	}
-	tt.Frame()
-	menu = tt.Menu()
-	wantDefault := app.previewOpenExternalLabel(pt.Plan.Entry)
-	var foundDefault, foundTerminal bool
-	for _, label := range menu {
-		foundDefault = foundDefault || label == wantDefault
-		foundTerminal = foundTerminal || label == app.t("preview.open_terminal")
+	if _, ok := tt.Find(app.t("preview.toggle_inspector")); ok {
+		t.Fatal("expected no top toolbar in metadata-only archive preview tab")
 	}
-	if !foundDefault {
-		t.Fatalf("expected default-app item in More menu, got %v", menu)
-	}
-	if foundTerminal {
-		t.Fatalf("archive More menu must not contain terminal item, got %v", menu)
-	}
-	tt.CloseMenu()
 }
 
 func TestPreviewMediaImageFloatingActions(t *testing.T) {
@@ -879,13 +827,17 @@ func TestPreviewNativeDirectoryAndHiddenStatesFloatingActions(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
 
-	app.handleRowClick(app.curTab(), 0, 0) // folder1
+	folderEnt, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "folder1"))
+	if !ok {
+		t.Fatal("failed to stat folder1")
+	}
+	app.openFileInNewPreviewTab(folderEnt)
 	pt := app.activePreviewTab()
 	if pt == nil || pt.Plan.Kind != preview.KindNative || !pt.Plan.Entry.IsDir {
 		t.Fatalf("expected native directory preview tab, got %+v", pt)
 	}
-	if !app.previewUsesFloatingActions(pt) {
-		t.Fatal("expected native directory preview to use the floating action group")
+	if app.previewUsesFloatingActions(pt) {
+		t.Fatal("expected metadata-only directory preview tab not to show floating action buttons")
 	}
 
 	tt := ui.NewTester(app.View, 1320, 820)
@@ -893,28 +845,42 @@ func TestPreviewNativeDirectoryAndHiddenStatesFloatingActions(t *testing.T) {
 	if _, ok := tt.Find(app.t("preview.toggle_inspector")); ok {
 		t.Fatal("expected no top toolbar for directory preview")
 	}
-	if _, ok := tt.Find(app.previewOpenExternalLabel(pt.Plan.Entry)); !ok {
-		t.Fatal("expected Open in default app button in directory floating group")
+	if _, ok := tt.Find(app.t("inspector.general")); !ok {
+		t.Fatal("expected General metadata section in directory preview tab")
 	}
-	if _, ok := tt.Find(app.t("preview.fab_more")); !ok {
-		t.Fatal("expected More button in directory floating group")
+	if _, ok := tt.Find(app.t("inspector.permissions")); !ok {
+		t.Fatal("expected Permissions section in directory preview tab")
 	}
 
-	// Placeholder / error / cloud-only states must suppress the floating group.
+	// Regular unsupported binary files still use the native floating group and suppress it on error/cloud-only states.
+	binPath := filepath.Join(tmp, "raw.bin")
+	if err := os.WriteFile(binPath, []byte{0x00, 0x01, 0x02}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	binEnt, ok := app.statEntryForPreview(provider.LocalHostID, binPath)
+	if !ok {
+		t.Fatal("failed to stat raw.bin")
+	}
+	app.openFileInNewPreviewTab(binEnt)
+	binTab := app.activePreviewTab()
+	if binTab == nil || !app.previewUsesFloatingActions(binTab) {
+		t.Fatal("expected unsupported binary file to use the floating action group")
+	}
+
 	dirTab := app.curTab()
-	pt.Pinned = false
+	binTab.Pinned = false
 	dirTab.ErrMsg = "read failed"
-	if app.previewFloatingActionsVisible(dirTab, pt) {
+	if app.previewFloatingActionsVisible(dirTab, binTab) {
 		t.Fatal("expected floating group hidden when directory tab has ErrMsg")
 	}
 	dirTab.ErrMsg = ""
 	dirTab.DirAccess = &dirAccessIssue{Path: tmp}
-	if app.previewFloatingActionsVisible(dirTab, pt) {
+	if app.previewFloatingActionsVisible(dirTab, binTab) {
 		t.Fatal("expected floating group hidden when directory tab has DirAccess issue")
 	}
 	dirTab.DirAccess = nil
-	pt.Plan.Entry.CloudState = provider.CloudOnly
-	if app.previewFloatingActionsVisible(dirTab, pt) {
+	binTab.Plan.Entry.CloudState = provider.CloudOnly
+	if app.previewFloatingActionsVisible(dirTab, binTab) {
 		t.Fatal("expected floating group hidden for cloud-only placeholder")
 	}
 }

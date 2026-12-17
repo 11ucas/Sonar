@@ -788,15 +788,63 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 		return
 	}
 
-	if t.recentView() {
-		a.viewRecentListResults(c, t, dragState, topOffset)
+	if mode == ViewList && a.canMultiColumnInTab(t) {
+		shell := ui.Column(c.Key(fmt.Sprintf("list-mcol-shell:%d", t.ID))).Grow(1).MinHeight(0).FillWidth()
+		openTarget := float32(0)
+		anim := panelCollapseAnim
+		if t.MultiCol.Active {
+			openTarget = 1
+			anim = panelExpandAnim
+		}
+		var openProg float32
+		justFinishedClosing := false
+		if t.MultiCol.Active || t.MultiCol.Closing {
+			openProg = shell.AnimateTo("mcol-open", openTarget, anim)
+			if !t.MultiCol.Active && shell.Settled("mcol-open") && openProg <= 0.001 {
+				t.MultiCol.Closing = false
+				t.MultiCol.ClosingColumns = nil
+				openProg = 0
+				justFinishedClosing = true
+			}
+		} else {
+			openProg = shell.Jump("mcol-open", 0)
+		}
+		if t.MultiCol.Active || t.MultiCol.Closing {
+			shellW := shell.Bounds().W
+			shell.Children(func() {
+				a.viewMultiColumnBrowser(c, t, dragState, topOffset, openProg, shellW, !t.MultiCol.Active)
+			})
+			return
+		}
+		shell.Children(func() {
+			if t.recentView() {
+				a.viewRecentListResults(c, t, dragState, topOffset, !justFinishedClosing)
+				return
+			}
+			a.viewStandardListResults(c, t, dragState, topOffset, underlay, !justFinishedClosing)
+		})
 		return
 	}
 
+	if t.recentView() {
+		a.viewRecentListResults(c, t, dragState, topOffset, true)
+		return
+	}
+
+	a.viewStandardListResults(c, t, dragState, topOffset, underlay, true)
+}
+
+func (a *App) viewStandardListResults(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32, underlay bool, reveal bool) {
+	p := a.palette
+	mode := a.effectiveViewMode(t)
 	showAdded := t.CategoryID == ""
 	tree := mode == ViewTree
 	// List & Tree view shared clickable sort headers
-	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
+	listCol := ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth()
+	if reveal {
+		listCol.Transition(contentRevealTransition)
+	}
+	listCol.Children(func() {
 		header := a.stickyFileListHeader(c, "folder:column-header", topOffset)
 		cols := a.fileListColumns(header, showAdded, tree)
 		header.Children(func() {

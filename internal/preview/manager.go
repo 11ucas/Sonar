@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -130,6 +131,12 @@ type Manager struct {
 	remoteCache  *RemoteCache
 	excelCache   *excelCache
 	safeHomeDir  string
+
+	innerCacheMu    sync.Mutex
+	innerCacheDir   string
+	innerCacheFiles map[string]string
+	innerCacheOrder []string
+	innerCacheBytes int64
 
 	mu               sync.RWMutex
 	theme            string // "dark" | "light"
@@ -386,6 +393,16 @@ func (m *Manager) ClearHostCaches(hostIDs []provider.HostID) {
 }
 
 func (m *Manager) Close() error {
+	m.innerCacheMu.Lock()
+	innerDir := m.innerCacheDir
+	m.innerCacheDir = ""
+	m.innerCacheFiles = nil
+	m.innerCacheOrder = nil
+	m.innerCacheBytes = 0
+	m.innerCacheMu.Unlock()
+	if innerDir != "" {
+		_ = os.RemoveAll(innerDir)
+	}
 	if m.remoteCache != nil {
 		_ = m.remoteCache.Close()
 	}
@@ -395,6 +412,131 @@ func (m *Manager) Close() error {
 		return m.server.Shutdown(ctx)
 	}
 	return nil
+}
+
+// ResolveLocalArchive ensures entry's archive file is available on the local filesystem.
+// For local files it returns entry.Path directly; for remote hosts it uses RemoteCache
+// (returning ErrRemoteConfirmRequired when the file exceeds RemoteAutoCacheLimit and confirm is false).
+func (m *Manager) ResolveLocalArchive(ctx context.Context, entry provider.Entry, confirm bool) (string, error) {
+	if entry.Path == "" {
+		return "", errors.New("archive path is empty")
+	}
+	if entry.HostID == "" || entry.HostID == provider.LocalHostID {
+		return entry.Path, nil
+	}
+	if m.remoteCache == nil {
+		return "", errors.New("remote cache unavailable")
+	}
+	return m.remoteCache.EnsureLocal(ctx, m.reg, ActiveTarget{
+		HostID: entry.HostID,
+		Path:   entry.Path,
+		Entry:  entry,
+	}, confirm)
+}
+
+// RemoteCacheProgress reports download progress for a remote file being cached locally.
+func (m *Manager) RemoteCacheProgress(entry provider.Entry) CacheProgress {
+	if m == nil || m.remoteCache == nil || entry.HostID == "" || entry.HostID == provider.LocalHostID {
+		return CacheProgress{State: "ready", BytesDone: entry.Size, BytesTotal: entry.Size}
+	}
+	return m.remoteCache.Progress(ActiveTarget{
+		HostID: entry.HostID,
+		Path:   entry.Path,
+		Entry:  entry,
+	})
+}
+
+const (
+	maxInnerMaterializeBytes = 64 * 1024 * 1024  // 64 MB per single archive member preview
+	maxInnerCacheTotalBytes  = 256 * 1024 * 1024 // 256 MB total materialized archive member cache
+)
+
+// ErrArchiveInnerTooLarge signals that an archive member exceeds the preview materialization limit.
+var ErrArchiveInnerTooLarge = errors.New("archive entry is too large to preview directly")
+
+// MaterializeArchiveInnerFile extracts a single inner archive file into a managed temporary cache
+// directory so Sonar's full preview plugin pipeline can render it read-only.
+func (m *Manager) MaterializeArchiveInnerFile(localArchivePath, origName, innerPath string, modTimeUnix, size int64) (string, error) {
+	if localArchivePath == "" || innerPath == "" {
+		return "", errors.New("archive path and inner path are required")
+	}
+	if size > maxInnerMaterializeBytes {
+		return "", ErrArchiveInnerTooLarge
+	}
+	if origName == "" {
+		origName = filepath.Base(localArchivePath)
+	}
+	h := sha256.Sum256([]byte(fmt.Sprintf("%s|%d|%d|%s", localArchivePath, modTimeUnix, size, innerPath)))
+	key := hex.EncodeToString(h[:12])
+
+	m.innerCacheMu.Lock()
+	if existing, ok := m.innerCacheFiles[key]; ok {
+		if st, err := os.Stat(existing); err == nil && !st.IsDir() {
+			m.innerCacheMu.Unlock()
+			return existing, nil
+		}
+		delete(m.innerCacheFiles, key)
+	}
+	if m.innerCacheDir == "" {
+		tag := m.sessionNonce
+		if len(tag) > 12 {
+			tag = tag[:12]
+		}
+		dir := filepath.Join(os.TempDir(), "sonar-archive-preview-"+tag)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			m.innerCacheMu.Unlock()
+			return "", err
+		}
+		m.innerCacheDir = dir
+		m.innerCacheFiles = make(map[string]string)
+	}
+	baseDir := m.innerCacheDir
+	m.innerCacheMu.Unlock()
+
+	data, truncated, err := ReadArchiveEntryWithLimit(localArchivePath, origName, innerPath, maxInnerMaterializeBytes)
+	if err != nil {
+		return "", err
+	}
+	if truncated {
+		return "", ErrArchiveInnerTooLarge
+	}
+
+	baseName := filepath.Base(strings.ReplaceAll(innerPath, "\\", "/"))
+	if baseName == "" || baseName == "." || baseName == "/" {
+		baseName = "entry"
+	}
+	itemDir := filepath.Join(baseDir, key)
+	if err := os.MkdirAll(itemDir, 0o700); err != nil {
+		return "", err
+	}
+	outPath := filepath.Join(itemDir, baseName)
+	if err := os.WriteFile(outPath, data, 0o400); err != nil {
+		_ = os.RemoveAll(itemDir)
+		return "", err
+	}
+
+	m.innerCacheMu.Lock()
+	defer m.innerCacheMu.Unlock()
+	if m.innerCacheFiles == nil {
+		// Manager was closed concurrently.
+		_ = os.RemoveAll(itemDir)
+		return "", errors.New("preview manager closed")
+	}
+	m.innerCacheFiles[key] = outPath
+	m.innerCacheOrder = append(m.innerCacheOrder, key)
+	m.innerCacheBytes += int64(len(data))
+	for m.innerCacheBytes > maxInnerCacheTotalBytes && len(m.innerCacheOrder) > 1 {
+		evictKey := m.innerCacheOrder[0]
+		m.innerCacheOrder = m.innerCacheOrder[1:]
+		if p, ok := m.innerCacheFiles[evictKey]; ok {
+			if st, err := os.Stat(p); err == nil {
+				m.innerCacheBytes -= st.Size()
+			}
+			_ = os.RemoveAll(filepath.Dir(p))
+			delete(m.innerCacheFiles, evictKey)
+		}
+	}
+	return outPath, nil
 }
 
 func (m *Manager) loadBuiltinPlugins() {

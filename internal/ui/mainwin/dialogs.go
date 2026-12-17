@@ -179,6 +179,7 @@ func (a *App) submitDialog() {
 	a.dialogKind = DialogNone
 	a.dialogDir = ""
 	a.reloadVisibleTabs()
+	a.refreshMultiColumnDirs(t)
 }
 
 func (a *App) viewActionDialog(c *ui.Context) {
@@ -373,12 +374,18 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 				a.navigateTo(t, ent.HostID, parentDir, ent.Name)
 			}
 		}
-		if !ent.IsDir {
-			if m.Item(a.t("menu.open_preview_tab")).Chosen() {
-				a.openFileInNewPreviewTab(ent)
+		if m.Item(a.t("menu.open_preview_tab")).Chosen() {
+			a.openFileInNewPreviewTab(ent)
+		}
+		if a.menuShortcut(m.Item(a.t("menu.split_preview_right")), shortcut.ActionSplitPreviewRight).Chosen() {
+			a.splitEntryRight(ent)
+		}
+		if !ent.IsDir && a.isArchiveEntry(ent) {
+			if m.Item(a.t("preview.fab_extract_here")).Chosen() {
+				a.extractArchiveEntry(t, ent, "", false)
 			}
-			if a.menuShortcut(m.Item(a.t("menu.split_preview_right")), shortcut.ActionSplitPreviewRight).Chosen() {
-				a.splitEntryRight(ent)
+			if m.Item(a.t("preview.fab_extract_pick")).Chosen() {
+				a.extractArchiveEntry(t, ent, "", true)
 			}
 		}
 		if ent.IsDir {

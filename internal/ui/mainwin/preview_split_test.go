@@ -116,17 +116,20 @@ func TestPreviewTabsEphemeralPinDedupAndEmptyState(t *testing.T) {
 		t.Fatalf("expected [pinned b.md, ephemeral c.txt], got %+v", pane.Tabs)
 	}
 
-	// Clicking folder1 updates ephemeral tab without disturbing pinned b.md.
+	// Clicking folder1 opens multi-column preview and clears ephemeral c.txt without disturbing pinned b.md.
 	app.handleRowClick(tab, 0, 0) // folder1
 	tt.Frame()
-	if len(pane.Tabs) != 2 || pane.Tabs[0].Title() != "b.md" || pane.Tabs[1].Title() != "folder1" {
-		t.Fatalf("expected folder selection to update ephemeral tab only, got %q and %q", pane.Tabs[0].Title(), pane.Tabs[1].Title())
+	if !tab.MultiCol.Active {
+		t.Fatalf("expected clicking folder1 in List view to open multi-column")
+	}
+	if len(pane.Tabs) != 1 || pane.Tabs[0].Title() != "b.md" || !pane.Tabs[0].Pinned {
+		t.Fatalf("expected folder selection to clear ephemeral tab while preserving pinned b.md, got %+v", pane.Tabs)
 	}
 
-	// Same-pane deduplication: clicking b.md activates existing pinned tab instead of creating duplicate.
+	// Same-pane deduplication: clicking b.md collapses multi-column and activates existing pinned tab instead of creating duplicate.
 	app.handleRowClick(tab, 2, 0) // b.md
-	if len(pane.Tabs) != 2 || pane.ActiveIdx != 0 {
-		t.Fatalf("expected same-pane dedup to activate index 0, got len=%d active=%d", len(pane.Tabs), pane.ActiveIdx)
+	if tab.MultiCol.Active || len(pane.Tabs) != 1 || pane.ActiveIdx != 0 {
+		t.Fatalf("expected same-pane dedup to activate index 0 and close multi-column, got multi=%v len=%d active=%d", tab.MultiCol.Active, len(pane.Tabs), pane.ActiveIdx)
 	}
 
 	// Readonly data plugins cannot enter edit mode, and the tab stays
@@ -145,7 +148,7 @@ func TestPreviewTabsEphemeralPinDedupAndEmptyState(t *testing.T) {
 		t.Fatalf("expected explicit pinning to promote the ephemeral tab")
 	}
 
-	// Multi-file drop skips directories and opens all files as pinned tabs.
+	// Multi-item drop (including folders) opens all dropped entries as pinned tabs.
 	app.handleDropFilesToPreview(DragPayload{
 		HostID: provider.LocalHostID,
 		Paths: []string{
@@ -154,19 +157,22 @@ func TestPreviewTabsEphemeralPinDedupAndEmptyState(t *testing.T) {
 			filepath.Join(tmp, "d.json"),
 		},
 	}, pane.ID, DropZoneCenter, -1)
-	if len(pane.Tabs) != 4 || pane.activeTab().Title() != "d.json" {
-		t.Fatalf("expected 4 pinned tabs with d.json active, got len=%d active=%q", len(pane.Tabs), pane.activeTab().Title())
+	if len(pane.Tabs) != 5 || pane.activeTab().Title() != "d.json" {
+		t.Fatalf("expected 5 pinned tabs with d.json active, got len=%d active=%q", len(pane.Tabs), pane.activeTab().Title())
 	}
 
-	// All-directory drop is ignored with status note.
-	app.statusNote = ""
+	// Dropping a folder onto a split edge creates a metadata-only preview split pane.
 	app.handleDropFilesToPreview(DragPayload{
 		HostID: provider.LocalHostID,
 		Paths:  []string{filepath.Join(tmp, "folder1")},
 	}, pane.ID, DropZoneRight, -1)
-	if app.curPreviewRoot().leafCount() != 1 || app.statusNote == "" {
-		t.Fatalf("expected directory-only drop to be ignored with status note")
+	if app.curPreviewRoot().leafCount() != 2 {
+		t.Fatalf("expected directory drop on right edge to create a split pane, got leafCount=%d", app.curPreviewRoot().leafCount())
 	}
+	if rightPane := app.activePreviewPane(); rightPane == nil || rightPane.activeTab() == nil || !app.previewTabIsMetadataOnly(rightPane.activeTab()) {
+		t.Fatalf("expected split directory tab to be metadata-only")
+	}
+	app.closeAllPreviewTabsInPane(app.activePreviewPane().ID)
 
 	// Closing all tabs auto-collapses the preview panel.
 	app.closeAllPreviewTabsInPane(pane.ID)

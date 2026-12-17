@@ -166,18 +166,23 @@ func (a *App) viewNativeImageInspector(c *ui.Context, dirTab *Tab, pt *PreviewTa
 	})
 }
 
-// viewNativeFileInspector renders the unified General metadata & OS permissions inspector
-// used both for unsupported file types (default fallback) and the Info toggle on supported files.
-func (a *App) viewNativeFileInspector(c *ui.Context, pt *PreviewTab) {
+// viewNativeFileInspector renders the unified General metadata, Finder Tags, & OS permissions
+// inspector used for metadata-only folder/archive preview tabs, unsupported file types, and
+// the Info toggle on supported files.
+func (a *App) viewNativeFileInspector(c *ui.Context, dirTab *Tab, pt *PreviewTab) {
 	if pt == nil {
 		return
 	}
 	ent := pt.Plan.Entry
 	p := a.palette
+	bottomPad := float32(16)
+	if a.previewUsesFloatingActions(pt) {
+		bottomPad = previewFABBottomClearance
+	}
 
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(16, 18, previewFABBottomClearance, 18).Gap(14).Children(func() {
-			// 1. Header Icon + File Name & Quick Summary
+		ui.Column(c).FillWidth().Padding(16, 18, bottomPad, 18).Gap(14).Children(func() {
+			// 1. Header Icon + File/Folder Name & Quick Summary
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 				if a.isLocalMacApp(ent) {
 					ui.Box(c).Padding(8).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
@@ -189,16 +194,33 @@ func (a *App) viewNativeFileInspector(c *ui.Context, pt *PreviewTab) {
 					})
 				}
 				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-					ui.Text(c, a.entryDisplayName(ent)).FontSize(15).FontWeight(600).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
+					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, a.entryDisplayName(ent)).FontSize(15).FontWeight(600).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+						if ent.IsDir {
+							a.viewPreviewDirPermissionAction(c, dirTab, pt)
+						}
+					})
 					var subParts []string
-					if ext := strings.ToUpper(strings.TrimPrefix(ent.Ext, ".")); ext != "" {
-						subParts = append(subParts, ext)
+					if ent.IsDir {
+						subParts = append(subParts, a.t("inspector.folder_kind"))
+						if pt.DirSummary != "" {
+							subParts = append(subParts, pt.DirSummary)
+						}
+						if sizeText := a.entryDisplaySizeText(ent); sizeText != "" && sizeText != "--" {
+							subParts = append(subParts, sizeText)
+						}
+					} else {
+						if ext := strings.ToUpper(strings.TrimPrefix(ent.Ext, ".")); ext != "" {
+							subParts = append(subParts, ext)
+						}
+						subParts = append(subParts, a.entryDisplaySizeText(ent))
+						if ent.MimeType != "" {
+							subParts = append(subParts, ent.MimeType)
+						}
 					}
-					subParts = append(subParts, a.entryDisplaySizeText(ent))
-					if ent.MimeType != "" {
-						subParts = append(subParts, ent.MimeType)
+					if len(subParts) > 0 {
+						ui.Text(c, strings.Join(subParts, " · ")).FontSize(12).TextColor(p.TextSecondary).SingleLine().TruncateMiddle()
 					}
-					ui.Text(c, strings.Join(subParts, " · ")).FontSize(12).TextColor(p.TextSecondary).SingleLine().TruncateMiddle()
 				})
 			})
 
@@ -209,7 +231,9 @@ func (a *App) viewNativeFileInspector(c *ui.Context, pt *PreviewTab) {
 			if pt.InspectGeneralOpen {
 				ui.Column(c).FillWidth().Gap(7).Children(func() {
 					dispParent := pt.InspectInfo.ParentDir
-					if dispParent == "" && ent.Path != "" {
+					if a.isLocalMacApp(ent) && ent.Path != "" {
+						dispParent = ent.Path
+					} else if dispParent == "" && ent.Path != "" {
 						dispParent = dirPathForHost(ent.HostID, ent.Path)
 					}
 					if isS3Host(ent.HostID) {
@@ -218,6 +242,18 @@ func (a *App) viewNativeFileInspector(c *ui.Context, pt *PreviewTab) {
 						dispParent = "~" + dispParent[len(a.homeDir):]
 					}
 					a.inspectorKV(c, a.t("inspector.path"), dispParent)
+					if ent.IsDir {
+						if pt.DirSummary != "" {
+							a.inspectorKV(c, a.t("inspector.items"), pt.DirSummary)
+						} else if pt.MetaSkeleton {
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+								ui.Text(c, a.t("inspector.items")).FontSize(12).TextColor(p.TextMuted).Width(78)
+								ui.Box(c).Grow(1).AlignItems(ui.End).Children(func() {
+									a.skeletonBar(c, 4).Width(84).Height(11)
+								})
+							})
+						}
+					}
 					if size, ok := a.entryDisplaySize(ent); ok {
 						a.inspectorKV(c, a.t("inspector.size"), a.tf("inspector.size_bytes", formatSize(size), formatCommas(size)))
 					} else {
@@ -229,6 +265,8 @@ func (a *App) viewNativeFileInspector(c *ui.Context, pt *PreviewTab) {
 					}
 					if ent.MimeType != "" {
 						a.inspectorKV(c, a.t("inspector.type"), ent.MimeType)
+					} else if ent.IsDir {
+						a.inspectorKV(c, a.t("inspector.type"), a.t("inspector.folder_kind"))
 					}
 				})
 			}

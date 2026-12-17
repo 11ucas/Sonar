@@ -558,10 +558,14 @@ func (a *App) viewRecentSectionHeader(c *ui.Context, key string, kind recent.Sec
 	})
 }
 
-func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32) {
+func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32, reveal bool) {
 	p := a.palette
 
-	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
+	listCol := ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth()
+	if reveal {
+		listCol.Transition(contentRevealTransition)
+	}
+	listCol.Children(func() {
 		// Non-clickable column header with locked descending sort indicator on the active time column.
 		header := a.stickyFileListHeader(c, "folder:column-header", topOffset)
 		cols := a.recentFileListColumns(header)

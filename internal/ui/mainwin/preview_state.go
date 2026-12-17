@@ -54,6 +54,11 @@ type PreviewTab struct {
 	HostID                provider.HostID
 	Path                  string
 	Pinned                bool // false = ephemeral italic preview tab; true = pinned permanent tab
+	ReadOnly              bool // true for read-only archive inner previews
+	DisplayTitle          string
+	DisplayTooltip        string
+	ArchiveSourcePath     string
+	ArchiveInnerPath      string
 	Plan                  preview.Plan
 	EditMode              bool
 	ShowInspector         bool
@@ -96,6 +101,9 @@ func (pt *PreviewTab) Title() string {
 	if pt == nil {
 		return ""
 	}
+	if pt.DisplayTitle != "" {
+		return pt.DisplayTitle
+	}
 	if pt.Plan.Entry.Name != "" {
 		return pt.Plan.Entry.Name
 	}
@@ -120,6 +128,39 @@ func (pt *PreviewTab) isRasterImage() bool {
 // isArchive reports whether pt is handled by the built-in archive plugin.
 func (pt *PreviewTab) isArchive() bool {
 	return pt != nil && pt.Plan.PluginID == "sonar.archive"
+}
+
+func (a *App) isArchiveEntry(ent provider.Entry) bool {
+	return !ent.IsDir && preview.IsArchiveName(ent.Name)
+}
+
+// isColumnPreviewContainer reports whether ent is a folder (excluding macOS .app bundles)
+// or a supported archive file that previews via multi-column browsing instead of auto-opening
+// the right-hand preview pane.
+func (a *App) isColumnPreviewContainer(ent provider.Entry) bool {
+	if ent.Path == "" {
+		return false
+	}
+	if ent.IsDir {
+		return !a.isLocalMacApp(ent)
+	}
+	return a.isArchiveEntry(ent)
+}
+
+// previewTabIsMetadataOnly reports whether pt represents a folder or archive
+// opened explicitly in a preview tab, which renders only native metadata (General,
+// Finder Tags, Permissions) with no top toolbar, floating action pill, or WebView.
+func (a *App) previewTabIsMetadataOnly(pt *PreviewTab) bool {
+	if pt == nil || pt.Plan.Entry.Path == "" {
+		return false
+	}
+	if pt.Plan.Entry.IsCloudOnly() || a.entryCloudState(pt.Plan.Entry) != provider.CloudNone {
+		return false
+	}
+	if pt.Plan.Entry.IsDir {
+		return true
+	}
+	return a.isArchiveEntry(pt.Plan.Entry)
 }
 
 // isMediaImage reports whether pt is an image handled by the built-in
@@ -505,6 +546,11 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	pt.MetaSkeleton = false
 	pt.HostID = ent.HostID
 	pt.Path = cleanPathForHost(ent.HostID, ent.Path)
+	pt.ReadOnly = false
+	pt.DisplayTitle = ""
+	pt.DisplayTooltip = ""
+	pt.ArchiveSourcePath = ""
+	pt.ArchiveInnerPath = ""
 	pt.EditMode = false
 	pt.ShowInspector = false
 	pt.DirSummary = ""
@@ -533,6 +579,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	}
 
 	if ent.IsDir {
+		pt.destroyWebView()
 		pt.Plan = preview.Plan{Kind: preview.KindNative, Entry: ent}
 		if a.win == nil {
 			pt.InspectInfo = a.buildFileInspectInfo(ent)
@@ -590,6 +637,71 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 					pt.DirSummary = a.t("preview.dir_inspect_err")
 				}
 				a.applyPreviewDirCountResult(dirTab, pt, ent, previousDirAccess, countErr)
+			})
+		}()
+		return
+	}
+
+	// Archives opened in a preview tab render metadata-only natively without mounting
+	// the legacy sonar.archive WebView plugin.
+	if a.isArchiveEntry(ent) {
+		pt.destroyWebView()
+		pt.Plan = preview.Plan{Kind: preview.KindNative, Entry: ent}
+		if a.win == nil {
+			if p, ok := a.eng.Registry.Get(ent.HostID); ok {
+				if full, err := p.Stat(context.Background(), ent.Path); err == nil {
+					ent = full
+					pt.Plan.Entry = ent
+				}
+			}
+			pt.InspectInfo = a.buildFileInspectInfo(ent)
+			return
+		}
+		pt.InspectInfo = FileInspectInfo{
+			Path:      ent.Path,
+			ParentDir: dirPathForHost(ent.HostID, ent.Path),
+			Ext:       strings.TrimPrefix(strings.ToLower(ent.Ext), "."),
+		}
+		pt.MetaLoading = true
+		if !hadPrev {
+			pt.MetaSkeleton = true
+		} else {
+			pt.metaSkeletonTimer = time.AfterFunc(skeletonRevealDelay, func() {
+				if a.win == nil {
+					return
+				}
+				a.win.Update(func() {
+					if pt.LoadGen != gen || !pt.MetaLoading {
+						return
+					}
+					pt.MetaSkeleton = true
+				})
+			})
+		}
+		p, hasProv := a.eng.Registry.Get(ent.HostID)
+		needSniff := hasProv && (ent.MimeType == "" || ent.MimeType == "application/octet-stream")
+		go func() {
+			resolvedEnt := ent
+			if needSniff {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				if full, err := p.Stat(ctx, ent.Path); err == nil {
+					resolvedEnt = full
+				}
+				cancel()
+			}
+			info := a.buildFileInspectInfo(resolvedEnt)
+			if a.win == nil {
+				return
+			}
+			a.win.Update(func() {
+				if pt.LoadGen != gen {
+					return
+				}
+				pt.stopMetaTimer()
+				pt.MetaLoading = false
+				pt.MetaSkeleton = false
+				pt.InspectInfo = info
+				pt.Plan.Entry = resolvedEnt
 			})
 		}()
 		return
@@ -861,7 +973,11 @@ func (a *App) evictWebViewsIfNeeded(incoming *PreviewTab) {
 }
 
 func (a *App) destroyTabPreviewWebViews(t *Tab) {
-	if t == nil || t.PreviewRoot == nil {
+	if t == nil {
+		return
+	}
+	a.closeMultiColumnImmediate(t)
+	if t.PreviewRoot == nil {
 		return
 	}
 	t.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
@@ -948,6 +1064,37 @@ func (a *App) syncPreview() {
 	a.syncPreviewForTab(a.curTab())
 }
 
+// clearEphemeralPreviewForTab removes any non-pinned (ephemeral) preview tab from
+// dirTab's active preview pane without disturbing pinned preview tabs. If no tabs
+// remain across the preview tree, it collapses the preview pane.
+func (a *App) clearEphemeralPreviewForTab(dirTab *Tab) {
+	if dirTab == nil || dirTab.PreviewRoot == nil {
+		return
+	}
+	pane := a.activePreviewPaneFor(dirTab)
+	if pane == nil {
+		return
+	}
+	if idx, eph := pane.findEphemeralTab(); eph != nil {
+		eph.destroyWebView()
+		pane.Tabs = append(pane.Tabs[:idx], pane.Tabs[idx+1:]...)
+		if pane.ActiveIdx >= len(pane.Tabs) {
+			pane.ActiveIdx = max(0, len(pane.Tabs)-1)
+		}
+		if len(pane.Tabs) == 0 && dirTab.PreviewRoot.leafCount() > 1 {
+			dirTab.PreviewRoot = collapseEmptyPane(dirTab.PreviewRoot, pane.ID)
+			if dirTab.ActivePreviewPaneID == pane.ID {
+				if first := dirTab.PreviewRoot.firstLeaf(); first != nil {
+					dirTab.ActivePreviewPaneID = first.ID
+				}
+			}
+		} else if dirTab.PreviewRoot.totalTabCount() == 0 {
+			a.setTabPreviewOpen(dirTab, false)
+		}
+		a.syncTabAdaptivePreviewWidth(dirTab, 0)
+	}
+}
+
 // syncPreviewForTab updates dirTab's active preview pane ephemeral tab when its selection changes.
 func (a *App) syncPreviewForTab(dirTab *Tab) {
 	if dirTab == nil {
@@ -961,29 +1108,21 @@ func (a *App) syncPreviewForTab(dirTab *Tab) {
 	if pane == nil {
 		return
 	}
+	// If multi-column browsing has focused a deeper column (k >= 1), the active
+	// preview is managed by the multi-column selection, not Column 0.
+	if dirTab.MultiCol.Active && dirTab.MultiCol.FocusedCol > 0 {
+		return
+	}
 	ent, ok := a.selectedEntry(dirTab)
 	if !ok {
-		if idx, eph := pane.findEphemeralTab(); eph != nil {
-			eph.destroyWebView()
-			pane.Tabs = append(pane.Tabs[:idx], pane.Tabs[idx+1:]...)
-			if pane.ActiveIdx >= len(pane.Tabs) {
-				pane.ActiveIdx = max(0, len(pane.Tabs)-1)
-			}
-			if len(pane.Tabs) == 0 && dirTab.PreviewRoot.leafCount() > 1 {
-				dirTab.PreviewRoot = collapseEmptyPane(dirTab.PreviewRoot, pane.ID)
-				if dirTab.ActivePreviewPaneID == pane.ID {
-					if first := dirTab.PreviewRoot.firstLeaf(); first != nil {
-						dirTab.ActivePreviewPaneID = first.ID
-					}
-				}
-			} else if dirTab.PreviewRoot.totalTabCount() == 0 {
-				a.setTabPreviewOpen(dirTab, false)
-			}
-			a.syncTabAdaptivePreviewWidth(dirTab, 0)
-		}
+		a.clearEphemeralPreviewForTab(dirTab)
 		return
 	}
 	if a.isGitProjectMode(dirTab) && ent.IsDir {
+		return
+	}
+	if a.isColumnPreviewContainer(ent) {
+		a.clearEphemeralPreviewForTab(dirTab)
 		return
 	}
 
@@ -1032,7 +1171,7 @@ func (a *App) filterDraggedPreviewFiles(payload DragPayload) []provider.Entry {
 	var files []provider.Entry
 	for _, p := range payload.Paths {
 		ent, ok := a.statEntryForPreview(payload.HostID, p)
-		if !ok || ent.IsDir {
+		if !ok {
 			continue
 		}
 		files = append(files, ent)
@@ -1088,9 +1227,10 @@ func (a *App) openEntriesInPreviewPane(t *Tab, paneID uint64, entries []provider
 	a.syncTabAdaptivePreviewWidth(t, 0)
 }
 
-// openFileInNewPreviewTab opens a single file entry as a pinned tab in the current directory tab's focused preview pane.
+// openFileInNewPreviewTab opens a single file, folder, or archive entry as a pinned tab
+// in the current directory tab's focused preview pane.
 func (a *App) openFileInNewPreviewTab(ent provider.Entry) {
-	if ent.IsDir || ent.Path == "" {
+	if ent.Path == "" {
 		a.statusNote = a.t("note.preview_files_only")
 		return
 	}
@@ -1101,9 +1241,10 @@ func (a *App) openFileInNewPreviewTab(ent provider.Entry) {
 	a.openEntriesInPreviewPane(t, pane.ID, []provider.Entry{ent}, true, -1)
 }
 
-// splitEntryRight opens a single file entry in a new right-hand preview split pane in the current directory tab.
+// splitEntryRight opens a single file, folder, or archive entry in a new right-hand
+// preview split pane in the current directory tab.
 func (a *App) splitEntryRight(ent provider.Entry) {
-	if ent.IsDir || ent.Path == "" {
+	if ent.Path == "" {
 		a.statusNote = a.t("note.preview_files_only")
 		return
 	}
