@@ -122,6 +122,21 @@ notes="$(SONAR_ROOT="$tmp" "$SCRIPT" notes --channel alpha --base "$base" --head
 [[ "$notes" == *"PR #9"* ]] || fail "notes missing pr"
 [[ "$notes" == *"## 更新"* ]] || fail "notes missing changelog heading"
 [[ "$notes" == *"xattr -cr /Applications/Sonar.app"* ]] || fail "notes missing install"
+[[ "$notes" == *"Sonar-0.3.29-alpha.dev-workflow.abc-windows-amd64.zip"* ]] || fail "alpha notes missing windows zip"
+[[ "$notes" == *"Sonar-0.3.29-alpha.dev-workflow.abc-android.apk"* ]] || fail "alpha notes missing android apk"
+
+pre_notes="$(SONAR_ROOT="$tmp" "$SCRIPT" notes --channel preversion --base "$base" --head "$head_sha" --repo 11ucas/Sonar --version 0.3.29-rc.abc1234 --tag v0.3.29-rc.abc1234 --sha abc1234 --commit abcdef --branch release/next --pr 12)"
+[[ "$pre_notes" == *"Pre-version (RC)"* ]] || fail "preversion notes missing header"
+[[ "$pre_notes" == *"PR #12"* ]] || fail "preversion notes missing pr"
+[[ "$pre_notes" == *"Sonar-0.3.29-rc.abc1234-windows-amd64.zip"* ]] || fail "preversion notes missing windows zip"
+[[ "$pre_notes" == *"Sonar-0.3.29-rc.abc1234-android.apk"* ]] || fail "preversion notes missing android apk"
+
+main_notes="$(SONAR_ROOT="$tmp" "$SCRIPT" notes --channel main --base "$base" --head "$head_sha" --repo 11ucas/Sonar --version 0.3.29 --tag v0.3.29 --sha abc1234 --commit abcdef --branch main)"
+[[ "$main_notes" == *"Sonar-0.3.29-windows-amd64.zip"* ]] || fail "main notes missing windows zip"
+[[ "$main_notes" == *"Sonar-0.3.29-android.apk"* ]] || fail "main notes missing android apk"
+
+# Verify fix/ branches are accepted identically to feat/ branches.
+SONAR_ROOT="$tmp" "$SCRIPT" check --base "$base" --head "$head_sha" --branch fix/dev-workflow-2026-12-05 >/dev/null
 
 empty="$(SONAR_ROOT="$tmp" "$SCRIPT" collect --base "$head_sha" --head "$head_sha" --repo 11ucas/Sonar)"
 [[ "$empty" == *"没有新的变更说明"* ]] || fail "empty collect was: $empty"
@@ -170,5 +185,11 @@ expect_fail "missing issue" \
 ver="$("$ROOT/packaging/next-version.sh" alpha feat/finder-native-tags-2026-12-05 abc1234)"
 [[ "$ver" == *-alpha.finder-native-tags.abc1234 ]] || fail "version slug was: $ver"
 [[ "$ver" != *2026* ]] || fail "date leaked into version: $ver"
+
+fix_ver="$("$ROOT/packaging/next-version.sh" alpha fix/search-crash-2026-12-17 def5678)"
+[[ "$fix_ver" == *-alpha.search-crash.def5678 ]] || fail "fix version slug was: $fix_ver"
+
+pre_ver="$("$ROOT/packaging/next-version.sh" preversion abc1234)"
+[[ "$pre_ver" == *-rc.abc1234 ]] || fail "preversion was: $pre_ver"
 
 echo "ok"

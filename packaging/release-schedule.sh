@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Publish the stable release at 18:00 Asia/Shanghai when a batch is waiting.
+# Publish the stable release at 18:00 Asia/Shanghai when a batch is waiting and
+# Release Gate (full unit tests + multi-system core E2E + Pre-version) is ALL PASS.
 # No release pull request and no unpublished changelog commit: do nothing.
 set -euo pipefail
 
@@ -36,9 +37,64 @@ open_release_pr() {
   gh pr list --repo "$REPO" --head release/next --base main --state open --json number --jq '.[0].number // empty'
 }
 
-# Merge release/next once main's required checks pass. Nothing open is success.
+open_release_issue() {
+  gh issue list --repo "$REPO" --label release --state open --limit 1 --json number --jq '.[0].number // empty' 2>/dev/null || true
+}
+
+comment_release_issue() {
+  local issue_num="$1" body="$2"
+  [[ -n "$issue_num" ]] || return 0
+  gh issue comment "$issue_num" --repo "$REPO" --body "$body" >/dev/null || true
+}
+
+verify_release_gate_passed() {
+  local sha="$1" pr_num="$2" issue_num="$3"
+  local run_id status conclusion url
+
+  run_id="$(gh run list --repo "$REPO" --workflow release-gate.yml --branch release/next --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+  if [[ -z "$run_id" ]]; then
+    echo "No Release Gate run found for $sha; dispatching one now."
+    gh workflow run release-gate.yml --repo "$REPO" --ref release/next \
+      -f release_issue="$issue_num" \
+      -f pr_number="$pr_num"
+    for _ in $(seq 1 30); do
+      run_id="$(gh run list --repo "$REPO" --workflow release-gate.yml --branch release/next --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+      [[ -n "$run_id" ]] && break
+      sleep 5
+    done
+    if [[ -z "$run_id" ]]; then
+      comment_release_issue "$issue_num" "❌ 18:00 自动发版已阻断：无法启动 Release Gate（\`${sha:0:7}\`）。"
+      echo "Release Gate run for $sha did not start." >&2
+      return 1
+    fi
+  fi
+
+  status="$(gh run view "$run_id" --repo "$REPO" --json status --jq '.status')"
+  if [[ "$status" != "completed" ]]; then
+    echo "Waiting for Release Gate run $run_id to complete..."
+    gh run watch "$run_id" --repo "$REPO" --exit-status || true
+  fi
+
+  conclusion="$(gh run view "$run_id" --repo "$REPO" --json conclusion --jq '.conclusion // "failure"')"
+  url="$(gh run view "$run_id" --repo "$REPO" --json url --jq '.url')"
+  if [[ "$conclusion" != "success" ]]; then
+    echo "Release Gate run $run_id concluded with: $conclusion ($url)" >&2
+    comment_release_issue "$issue_num" "❌ 18:00 自动发版已阻断：Release Gate（全量单测 + 多系统核心 E2E + Pre-version）未通过（结论：\`${conclusion}\`）。
+
+- 流水线：[查看失败日志](${url})
+- 提交：\`${sha:0:7}\`
+
+请修复并合入 \`main\` 后等待自动重跑，或处理完成后手动重试。"
+    return 1
+  fi
+
+  echo "Release Gate run $run_id passed ($url)"
+  return 0
+}
+
+# Merge release/next once Release Gate and main's required checks ALL PASS. Nothing open is success.
 merge_release_pr() {
-  local number state ready running sha merge_sha
+  local number issue_num state ready running sha merge_sha
   number="$(open_release_pr)" || return 1
   if [[ -z "$number" ]]; then
     echo "No open release pull request."
@@ -51,24 +107,34 @@ merge_release_pr() {
     return 0
   fi
 
+  issue_num="$(open_release_issue)"
+  sha="$(gh pr view "$number" --repo "$REPO" --json headRefOid --jq '.headRefOid')" || return 1
+
+  verify_release_gate_passed "$sha" "$number" "$issue_num" || return 1
+
   ready=0
-  for _ in $(seq 1 80); do
+  for _ in $(seq 1 40); do
     state="$(gh pr view "$number" --repo "$REPO" --json mergeStateStatus,mergeable --jq '.mergeStateStatus + " " + .mergeable')" || return 1
     echo "release PR #$number is $state"
     case "$state" in
-      CLEAN\ MERGEABLE|UNSTABLE\ MERGEABLE)
+      CLEAN\ MERGEABLE)
         ready=1
         break
         ;;
       DIRTY\ *)
         echo "Release PR #$number has conflicts." >&2
+        comment_release_issue "$issue_num" "❌ 18:00 自动发版已阻断：Release PR #${number} 存在合并冲突。"
         return 1
         ;;
+      BLOCKED\ *|UNSTABLE\ *)
+        echo "Release PR #$number is $state; waiting briefly for status propagation..."
+        ;;
     esac
-    sleep 30
+    sleep 15
   done
   if [[ "$ready" != "1" ]]; then
-    echo "Release PR #$number did not become mergeable." >&2
+    echo "Release PR #$number did not become CLEAN MERGEABLE." >&2
+    comment_release_issue "$issue_num" "❌ 18:00 自动发版已阻断：Release PR #${number} 状态为 \`${state}\`，未满足 ALL PASS 准出条件。"
     return 1
   fi
 
@@ -78,7 +144,6 @@ merge_release_pr() {
     return 2
   fi
 
-  sha="$(gh pr view "$number" --repo "$REPO" --json headRefOid --jq '.headRefOid')" || return 1
   if ! gh pr merge "$number" --repo "$REPO" --squash --match-head-commit "$sha"; then
     echo "Merge was rejected." >&2
     return 2
@@ -127,7 +192,7 @@ publish_needed() {
 }
 
 dispatch_release() {
-  local before run_id
+  local issue_num="$1" before run_id tag release_url
   before="$(gh run list --repo "$REPO" --workflow release.yml --branch main --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // 0')" || exit 1
   gh workflow run release.yml --repo "$REPO" --ref main || exit 1
   run_id=""
@@ -140,15 +205,28 @@ dispatch_release() {
     sleep 5
   done
   if [[ -z "$run_id" ]]; then
+    comment_release_issue "$issue_num" "❌ 正式版发布失败：未检测到 \`release.yml\` 启动。"
     echo "Release workflow did not start." >&2
     exit 1
   fi
   echo "Watching release run $run_id"
-  gh run watch "$run_id" --repo "$REPO" --exit-status || exit 1
+  if ! gh run watch "$run_id" --repo "$REPO" --exit-status; then
+    local url
+    url="$(gh run view "$run_id" --repo "$REPO" --json url --jq '.url')"
+    comment_release_issue "$issue_num" "❌ 正式版发布流水线失败：[查看日志](${url})"
+    exit 1
+  fi
   git fetch origin main --tags --force --quiet || exit 1
-  if ! git tag --points-at origin/main | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+  tag="$(git tag --points-at origin/main | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+  if [[ -z "$tag" ]]; then
+    comment_release_issue "$issue_num" "❌ 正式版发布流水线已结束，但未在 \`main\` 上生成正式 Tag。"
     echo "Release workflow finished without a stable tag." >&2
     exit 1
+  fi
+
+  release_url="https://github.com/${REPO}/releases/tag/${tag}"
+  if [[ -n "$issue_num" ]]; then
+    gh issue close "$issue_num" --repo "$REPO" --reason completed --comment "✅ 正式版 [\`${tag}\`](${release_url}) 已发布完成，自动关闭本次发版 Issue。" >/dev/null || true
   fi
 }
 
@@ -169,9 +247,10 @@ if [[ "$status" -ne 0 ]]; then
 fi
 
 sha="$(git rev-parse origin/main)"
+issue_num="$(open_release_issue)"
 if publish_needed "$sha"; then
   # This merge is done with GITHUB_TOKEN, so the push does not start release.yml.
-  dispatch_release
+  dispatch_release "$issue_num"
 else
   echo "Nothing to publish."
 fi

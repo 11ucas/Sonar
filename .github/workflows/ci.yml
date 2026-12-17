@@ -3,20 +3,31 @@ name: CI
 on:
   # Push starts CI. The pull request is opened by this repo's own token, and
   # that event does not run workflows, so a pull_request trigger would sit at
-  # "action required" without testing anything. release/next is pushed by that
-  # token too; release-pr.sh starts this workflow with workflow_dispatch and
-  # copies the job results onto the commit. A dispatched run by itself does
-  # not satisfy main's required checks.
+  # "action required" without testing anything. Release Gate also reuses this
+  # workflow via workflow_call to run the full multi-platform unit test suite.
+  workflow_call:
   workflow_dispatch:
   push:
     branches:
       - main
       - "feat/**"
-      - release/next
+      - "fix/**"
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/release/next' }}
 
 jobs:
+  # Keep the job IDs test-and-build, connectivity, and macos-native-tags stable
+  # so main's existing branch ruleset checks remain matched.
   test-and-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -24,21 +35,85 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Run pure-Go test suite
+      - name: Run full pure-Go unit test suite (Linux)
         run: CGO_ENABLED=0 go test -v ./...
 
-      - name: Test Alpha index tooling
-        run: ./packaging/alpha-index_test.sh
+      - name: Test changeset & Alpha index tooling
+        run: |
+          ./packaging/changesets_test.sh
+          ./packaging/alpha-index_test.sh
 
-      - name: Verify zero-CGO cross-platform builds
+      - name: Verify zero-CGO cross-platform builds and Windows ZIP packaging
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/sonar
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./cmd/sonar
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./cmd/sonar
           CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./cmd/sonar
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o sonar-amd64.exe ./cmd/sonar
+          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -o sonar-arm64.exe ./cmd/sonar
+          ./packaging/windows/build-zip.sh amd64 0.0.0-ci
+
+  macos-native-tags:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run full unit test suite (macOS)
+        run: CGO_ENABLED=0 go test -v ./...
+
+  windows-unit-tests:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run Windows unit test suite and build binary
+        shell: powershell
+        run: |
+          go build -o sonar.exe ./cmd/sonar
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Track remaining 7 packages with pre-existing Windows path/POSIX test issues in #221;
+          # switch to `./...` once #221 lands.
+          go test `
+            ./cmd/mobile `
+            ./internal/connectivity `
+            ./internal/daemon `
+            ./internal/dircount `
+            ./internal/dirsize `
+            ./internal/engine `
+            ./internal/favorites `
+            ./internal/fileops `
+            ./internal/gitops `
+            ./internal/i18n `
+            ./internal/icloud `
+            ./internal/locations `
+            ./internal/nativetag `
+            ./internal/preview `
+            ./internal/provider/local `
+            ./internal/provider/remote `
+            ./internal/provider/s3 `
+            ./internal/recent `
+            ./internal/search `
+            ./internal/shortcut `
+            ./internal/transfer `
+            ./internal/version `
+            ./packaging
+          exit $LASTEXITCODE
 
   connectivity:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: connectivity
@@ -65,6 +140,7 @@ jobs:
 
   website:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: website
@@ -88,84 +164,9 @@ jobs:
           VITE_BASE_PATH: /Sonar/
         run: npm run build
 
-  macos-native-tags:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
-      - name: Run macOS Finder tag and UI tests
-        run: CGO_ENABLED=0 go test -v ./internal/nativetag ./internal/provider/local ./internal/fileops ./internal/engine ./internal/index ./internal/ui/mainwin
-
-  macos-spotlight:
-    runs-on: macos-15
-    env:
-      CGO_ENABLED: '0'
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
-      - name: Verify Spotlight on indexed fixtures
-        run: |
-          IMG="$(mktemp -u /tmp/sonar-spotlight-XXXXXX.dmg)"
-          VOL="/Volumes/SonarSpotlight"
-          cleanup() {
-            hdiutil detach "$VOL" -force >/dev/null 2>&1 || true
-            rm -f "$IMG"
-          }
-          trap cleanup EXIT
-          hdiutil create -size 64m -fs APFS -volname SonarSpotlight "$IMG"
-          hdiutil attach "$IMG" -owners on
-          sudo mdutil -i on "$VOL"
-          sudo mdutil -E "$VOL"
-          sudo mdutil -s "$VOL"
-          SONAR_NATIVE_SEARCH_ROOT="$VOL" go test -v ./internal/search -run '^TestNativeSystemSearch$' -count=1
-
-  windows-search:
-    runs-on: windows-latest
-    env:
-      CGO_ENABLED: '0'
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
-      - name: Build Sonar and test search
-        run: |
-          go build -o sonar.exe ./cmd/sonar
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test ./internal/search ./internal/engine ./internal/daemon ./internal/provider/remote
-
-      - name: Verify Windows Search on indexed fixtures
-        shell: powershell
-        run: |
-          if (-not (Get-Service WSearch -ErrorAction SilentlyContinue)) {
-            Install-WindowsFeature Search-Service
-          }
-          Set-Service WSearch -StartupType Automatic
-          Start-Service WSearch
-          $env:SONAR_NATIVE_SEARCH_ROOT = [Environment]::GetFolderPath('MyDocuments')
-          if (-not $env:SONAR_NATIVE_SEARCH_ROOT) { $env:SONAR_NATIVE_SEARCH_ROOT = Join-Path $HOME 'Documents' }
-          New-Item -ItemType Directory -Force $env:SONAR_NATIVE_SEARCH_ROOT | Out-Null
-          go test -v ./internal/search -run '^TestNativeSystemSearch$' -count=1
-          exit $LASTEXITCODE
-
-      - uses: actions/upload-artifact@v4
-        if: ${{ always() }}
-        with:
-          name: sonar-windows-amd64
-          path: sonar.exe
-
-  android:
+  android-unit-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -206,25 +207,111 @@ jobs:
             exit 1
           fi
 
-      - name: Allow the Android emulator to use KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Install and launch on Android 13
-        uses: reactivecircus/android-emulator-runner@v2
+  changeset-check:
+    if: startsWith(github.ref, 'refs/heads/feat/') || startsWith(github.ref, 'refs/heads/fix/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
         with:
-          api-level: 33
-          arch: x86_64
-          script: |
-            adb logcat -c
-            adb install android/app/build/outputs/apk/debug/app-debug.apk
-            adb install -t android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            adb shell am instrument -w io.github.sonarapp.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/sonar-instrumentation.log
-            grep -Eq 'OK \([0-9]+ tests?\)' /tmp/sonar-instrumentation.log || { adb logcat -d -b crash; exit 1; }
-            adb shell am start -W -n io.github.sonarapp/.MainActivity
-            adb shell pidof io.github.sonarapp || { adb logcat -d -b crash; exit 1; }
-            adb shell uiautomator dump /sdcard/sonar-window.xml
-            adb shell grep -q 'Sonar Connect' /sdcard/sonar-window.xml || { adb logcat -d -b crash; exit 1; }
-            adb shell grep -q '授权目录' /sdcard/sonar-window.xml || { adb logcat -d -b crash; exit 1; }
+          fetch-depth: 0
+
+      - name: Require branch name and changeset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin main
+          ./packaging/changesets.sh check \
+            --base origin/main \
+            --head HEAD \
+            --branch "${{ github.ref_name }}" \
+            --repo "${{ github.repository }}" \
+            --online
+
+  pr-gate:
+    needs:
+      - test-and-build
+      - macos-native-tags
+      - windows-unit-tests
+      - connectivity
+      - website
+      - android-unit-tests
+      - changeset-check
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      should_publish_alpha: ${{ steps.meta.outputs.should_publish_alpha }}
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      sha: ${{ steps.meta.outputs.sha }}
+      commit: ${{ steps.meta.outputs.commit }}
+    steps:
+      - name: Verify all required unit test jobs passed
+        env:
+          RES_LINUX: ${{ needs.test-and-build.result }}
+          RES_MACOS: ${{ needs.macos-native-tags.result }}
+          RES_WINDOWS: ${{ needs.windows-unit-tests.result }}
+          RES_CONNECTIVITY: ${{ needs.connectivity.result }}
+          RES_WEBSITE: ${{ needs.website.result }}
+          RES_ANDROID: ${{ needs.android-unit-tests.result }}
+          RES_CHANGESET: ${{ needs.changeset-check.result }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          failed=0
+          check_success() {
+            local name="$1" val="$2"
+            echo "${name}: ${val}"
+            if [[ "$val" != "success" ]]; then
+              failed=1
+            fi
+          }
+          check_success "test-and-build" "$RES_LINUX"
+          check_success "macos-native-tags" "$RES_MACOS"
+          check_success "windows-unit-tests" "$RES_WINDOWS"
+          check_success "connectivity" "$RES_CONNECTIVITY"
+          check_success "website" "$RES_WEBSITE"
+          check_success "android-unit-tests" "$RES_ANDROID"
+          if [[ "$REF" == refs/heads/feat/* || "$REF" == refs/heads/fix/* ]]; then
+            check_success "changeset-check" "$RES_CHANGESET"
+          fi
+          if [[ "$failed" -ne 0 ]]; then
+            echo "PR Gate failed: one or more required unit test / changeset checks did not pass." >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        if: startsWith(github.ref, 'refs/heads/feat/') || startsWith(github.ref, 'refs/heads/fix/')
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Compute Alpha metadata
+        id: meta
+        run: |
+          if [[ "${{ github.ref }}" == refs/heads/feat/* || "${{ github.ref }}" == refs/heads/fix/* ]]; then
+            COMMIT="$(git rev-parse HEAD)"
+            SHORT_SHA="$(git rev-parse --short HEAD)"
+            VERSION="$(./packaging/next-version.sh alpha "${{ github.ref_name }}" "$SHORT_SHA")"
+            echo "should_publish_alpha=true" >> "$GITHUB_OUTPUT"
+            echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+            echo "sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+            echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_publish_alpha=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  publish-alpha:
+    needs: pr-gate
+    if: needs.pr-gate.outputs.should_publish_alpha == 'true'
+    uses: ./.github/workflows/build-release.yml
+    with:
+      channel: alpha
+      version: ${{ needs.pr-gate.outputs.version }}
+      tag: ${{ needs.pr-gate.outputs.tag }}
+      commit: ${{ needs.pr-gate.outputs.commit }}
+      sha: ${{ needs.pr-gate.outputs.sha }}
+      branch: ${{ github.ref_name }}
+    secrets: inherit
