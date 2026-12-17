@@ -230,8 +230,8 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 		a.viewPreviewTabBar(c, dirTab, pane, isFocused, leafCount)
 
 		// 2. Unified native toolbar: one compact row, with low-frequency actions on demand.
-		// Readonly data-display plugins have no top toolbar; their actions
-		// live in the floating bottom group rendered over the content.
+		// Readonly data-display, archive, image, and native previews have no top toolbar;
+		// their actions live in the floating bottom group rendered over the content.
 		if act != nil && act.Plan.Entry.Path != "" {
 			if !a.previewUsesFloatingActions(act) {
 				a.viewPreviewUnifiedToolbar(c, dirTab, pane, act)
@@ -569,10 +569,16 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 	})
 }
 
-// previewUsesFloatingActions reports whether pt's plugin uses the
-// floating bottom action group instead of the top preview toolbar.
+// previewUsesFloatingActions reports whether pt uses the floating bottom
+// action group instead of the top preview toolbar.
 func (a *App) previewUsesFloatingActions(pt *PreviewTab) bool {
-	if pt == nil || pt.Plan.Entry.Path == "" || pt.Plan.Entry.IsDir {
+	if pt == nil || pt.Plan.Entry.Path == "" {
+		return false
+	}
+	if pt.Plan.Kind == preview.KindNative {
+		return true
+	}
+	if pt.Plan.Entry.IsDir {
 		return false
 	}
 	if pt.Plan.Kind != preview.KindWebView && pt.Plan.Kind != preview.KindCLI {
@@ -593,13 +599,14 @@ func (a *App) previewUsesTopImageControls(pt *PreviewTab) bool {
 
 // previewFloatingActionsVisible mirrors the content switch in
 // viewPreviewContentWithDropZones: the group floats over real preview
-// content and over the inspector (so Preview can switch back), but not
-// over placeholders, skeletons, or incompatible-plugin cards.
+// content, native inspector/directory fallbacks, and over the inspector
+// (so Preview can switch back), but not over placeholders, skeletons, or
+// incompatible-plugin cards.
 func (a *App) previewFloatingActionsVisible(dirTab *Tab, pt *PreviewTab) bool {
-	if pt == nil || pt.Path == "" {
+	if pt == nil || pt.Path == "" || pt.Plan.Entry.Path == "" {
 		return false
 	}
-	if dirTab != nil && !pt.Pinned && (dirTab.browsingSkeletonVisible() || dirTab.browsingResultsPending() && len(dirTab.Filtered) == 0) {
+	if dirTab != nil && !pt.Pinned && (dirTab.browsingSkeletonVisible() || (dirTab.browsingResultsPending() && len(dirTab.Filtered) == 0) || dirTab.ErrMsg != "" || dirTab.DirAccess != nil) {
 		return false
 	}
 	if pt.Plan.Entry.IsCloudOnly() || a.entryCloudState(pt.Plan.Entry) != provider.CloudNone {
@@ -608,7 +615,11 @@ func (a *App) previewFloatingActionsVisible(dirTab *Tab, pt *PreviewTab) bool {
 	if pt.Plan.Kind == preview.KindIncompatible {
 		return false
 	}
-	return pt.needsWebView() || pt.ShowInspector
+	return pt.needsWebView() || pt.ShowInspector || pt.Plan.Kind == preview.KindNative
+}
+
+func (a *App) isNativeOnlyFloatingPreview(pt *PreviewTab) bool {
+	return pt != nil && pt.Plan.Kind == preview.KindNative && pt.NativeTextBody == ""
 }
 
 func (a *App) viewPreviewFloatingActions(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
@@ -621,9 +632,15 @@ func (a *App) viewPreviewFloatingActions(c *ui.Context, dirTab *Tab, pane *Previ
 		col := ui.Column(c).FillWidth().FillHeight().AlignItems(ui.Center).Justify(ui.End)
 		col.Children(func() {
 			grp := ui.Row(c.Key(fmt.Sprintf("preview-fab:%d", pt.ID))).
-				Height(previewFABHeight).Shrink(0).Padding(3).Radius(99).Gap(2).AlignItems(ui.Center)
+				Height(previewFABHeight).Shrink(0).MaxWidthPercent(92).Padding(3).Radius(99).Gap(2).AlignItems(ui.Center)
 			a.stylePreviewFABGroup(c, grp, a.previewFABUsesNativeGlass(pt))
 			grp.Children(func() {
+				if a.isNativeOnlyFloatingPreview(pt) {
+					a.viewPreviewFABOpenExternalButton(c, dirTab, pane, pt)
+					a.viewPreviewFABDivider(c)
+					a.viewPreviewFABMoreButton(c, dirTab, pane, pt)
+					return
+				}
 				if pt.isArchive() {
 					a.viewPreviewFABExtractButton(c, dirTab, pane, pt)
 				} else {
@@ -643,38 +660,63 @@ func (a *App) viewPreviewFloatingActions(c *ui.Context, dirTab *Tab, pane *Previ
 	})
 }
 
-func (a *App) viewPreviewFABButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab, id string, label string, icon *ui.SVG, active bool) ui.Element {
+func (a *App) previewFABPillButton(c *ui.Context, key, animPrefix, label string, icon *ui.SVG, active, disabled bool, lensKey string, maxWidth float32) ui.Element {
 	p := a.palette
 	prefs := c.Preferences()
-	b := ui.Row(c.Key(fmt.Sprintf("preview-fab-btn:%d:%s", pt.ID, id))).
-		Height(28).Shrink(0).PaddingX(11).Radius(99).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
-		Label(label).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	b := ui.Row(c.Key(key)).
+		Height(28).PaddingX(11).Radius(99).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+		Label(label).Role(ui.RoleButton).Disabled(disabled)
+	if maxWidth > 0 {
+		b.MaxWidth(maxWidth).Shrink(1).MinWidth(0)
+	} else {
+		b.Shrink(0)
+	}
+	if !disabled {
+		b.Cursor(ui.CursorPointer)
+	}
 	targetBg := ui.Transparent
 	targetFg := p.TextSecondary
 	if active {
 		targetFg = p.TextPrimary
+	} else if disabled {
+		targetFg = p.TextMuted
 	} else if b.Hovered() {
 		targetBg = topbarHoverFill(p, prefs)
 		targetFg = p.TextPrimary
 	}
-	bg := b.AnimateColor("fab-bg", targetBg, hoverColorAnim)
-	fg := b.AnimateColor("fab-fg", targetFg, hoverColorAnim)
+	bg := b.AnimateColor(animPrefix+"-bg", targetBg, hoverColorAnim)
+	fg := b.AnimateColor(animPrefix+"-fg", targetFg, hoverColorAnim)
 	if bg.A > 0 {
 		b.Background(bg)
 	}
 	b.Children(func() {
-		if active {
-			a.glassLensIndicator(c, fmt.Sprintf("preview-fab-lens:%d", pt.ID), 99)
+		if active && lensKey != "" {
+			a.glassLensIndicator(c, lensKey, 99)
 		}
 		ui.Icon(c, icon).Size(13, 13).TextColor(fg)
-		ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine()
+		txt := ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine()
+		if maxWidth > 0 {
+			txt.TruncateMiddle().Shrink(1).MinWidth(0)
+		}
 	})
+	return b
+}
+
+func (a *App) viewPreviewFABButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab, id string, label string, icon *ui.SVG, active bool) ui.Element {
+	b := a.previewFABPillButton(
+		c,
+		fmt.Sprintf("preview-fab-btn:%d:%s", pt.ID, id),
+		"fab",
+		label,
+		icon,
+		active,
+		false,
+		fmt.Sprintf("preview-fab-lens:%d", pt.ID),
+		0,
+	)
 	if b.Clicked() {
 		a.markWindowInteracted()
-		if dirTab != nil && pane != nil {
-			a.focusPaneForTab(dirTab)
-			dirTab.ActivePreviewPaneID = pane.ID
-		}
+		a.focusPreviewPaneForFAB(dirTab, pane)
 		switch id {
 		case "preview":
 			if pt.ShowInspector {
@@ -696,44 +738,69 @@ func (a *App) viewPreviewFABButton(c *ui.Context, dirTab *Tab, pane *PreviewPane
 	return b
 }
 
+func (a *App) viewPreviewFABOpenExternalButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
+	label := a.previewOpenExternalLabel(pt.Plan.Entry)
+	isLocal := pt.Plan.Entry.HostID == provider.LocalHostID
+	b := a.previewFABPillButton(
+		c,
+		fmt.Sprintf("preview-fab-btn:%d:external", pt.ID),
+		"fab-ext",
+		label,
+		theme.IconExternal,
+		false,
+		!isLocal,
+		"",
+		180,
+	)
+	a.glassTooltip(c, b, label)
+	if isLocal && b.Clicked() {
+		a.openPreviewExternal(dirTab, pane, pt)
+	}
+}
+
 func (a *App) viewPreviewFABDivider(c *ui.Context) {
 	ui.Box(c).Width(1).Height(16).Shrink(0).Background(a.palette.BorderDefault.Alpha(0.7))
 }
 
 func (a *App) viewPreviewFABMoreButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
-	p := a.palette
-	prefs := c.Preferences()
 	label := a.t("preview.fab_more")
-	b := ui.Row(c.Key(fmt.Sprintf("preview-fab-btn:%d:more", pt.ID))).
-		Height(28).Shrink(0).PaddingX(11).Radius(99).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
-		Label(label).Role(ui.RoleButton).Cursor(ui.CursorPointer)
-	targetBg := ui.Transparent
-	targetFg := p.TextSecondary
-	if b.Hovered() {
-		targetBg = topbarHoverFill(p, prefs)
-		targetFg = p.TextPrimary
-	}
-	bg := b.AnimateColor("fab-more-bg", targetBg, hoverColorAnim)
-	fg := b.AnimateColor("fab-more-fg", targetFg, hoverColorAnim)
-	if bg.A > 0 {
-		b.Background(bg)
-	}
-	b.Children(func() {
-		ui.Icon(c, theme.IconMore).Size(13, 13).TextColor(fg)
-		ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine()
-	})
+	b := a.previewFABPillButton(
+		c,
+		fmt.Sprintf("preview-fab-btn:%d:more", pt.ID),
+		"fab-more",
+		label,
+		theme.IconMore,
+		false,
+		false,
+		"",
+		0,
+	)
 	isLocal := pt.Plan.Entry.HostID == provider.LocalHostID
 	b.PopoverMenuButton(func(m *ui.Menu) {
 		m.MaxWidth(300)
+		termLabel, termIcon := a.terminalMenuLabelAndIcon()
+		if a.isNativeOnlyFloatingPreview(pt) {
+			if m.Item(termLabel).Icon(termIcon).Disabled(!isLocal).Chosen() {
+				a.focusPreviewPaneForFAB(dirTab, pane)
+				a.openInTerminal(pt.Plan.Entry.Path, pt.Plan.Entry.IsDir)
+			}
+			if dirTab != nil && dirTab.PreviewRoot != nil && pane != nil {
+				canSplit := dirTab.PreviewRoot.leafCount() < maxPreviewPanes
+				m.Separator()
+				if a.menuShortcut(m.Item(a.t("preview.menu_split_right")), shortcut.ActionSplitPreviewRight).Disabled(!canSplit).Chosen() {
+					a.splitPreviewTab(pane.ID, pt.ID, SplitHorizontal)
+				}
+				if a.menuShortcut(m.Item(a.t("preview.menu_split_down")), shortcut.ActionSplitPreviewDown).Disabled(!canSplit).Chosen() {
+					a.splitPreviewTab(pane.ID, pt.ID, SplitVertical)
+				}
+			}
+			return
+		}
 		if m.Item(a.previewOpenExternalLabel(pt.Plan.Entry)).Disabled(!isLocal).Chosen() {
 			a.openPreviewExternal(dirTab, pane, pt)
 		}
-		termLabel, termIcon := a.terminalMenuLabelAndIcon()
 		if !pt.isArchive() && !pt.isMediaImage() && m.Item(termLabel).Icon(termIcon).Chosen() {
-			if dirTab != nil && pane != nil {
-				a.focusPaneForTab(dirTab)
-				dirTab.ActivePreviewPaneID = pane.ID
-			}
+			a.focusPreviewPaneForFAB(dirTab, pane)
 			a.openInTerminal(pt.Plan.Entry.Path, pt.Plan.Entry.IsDir)
 		}
 	}, a.previewToolbarMenuButtonOptions())
@@ -754,27 +821,18 @@ func (a *App) toggleFABMetaInfo(pt *PreviewTab) {
 // viewPreviewFABExtractButton is the first bottom-group button for
 // archives: a menu that asks the archive plugin page to extract.
 func (a *App) viewPreviewFABExtractButton(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
-	p := a.palette
-	prefs := c.Preferences()
 	label := a.t("preview.fab_extract_to")
-	b := ui.Row(c.Key(fmt.Sprintf("preview-fab-btn:%d:extract", pt.ID))).
-		Height(28).Shrink(0).PaddingX(11).Radius(99).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
-		Label(label).Role(ui.RoleButton).Cursor(ui.CursorPointer)
-	targetBg := ui.Transparent
-	targetFg := p.TextSecondary
-	if b.Hovered() {
-		targetBg = topbarHoverFill(p, prefs)
-		targetFg = p.TextPrimary
-	}
-	bg := b.AnimateColor("fab-extract-bg", targetBg, hoverColorAnim)
-	fg := b.AnimateColor("fab-extract-fg", targetFg, hoverColorAnim)
-	if bg.A > 0 {
-		b.Background(bg)
-	}
-	b.Children(func() {
-		ui.Icon(c, theme.IconExtract).Size(13, 13).TextColor(fg)
-		ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine()
-	})
+	b := a.previewFABPillButton(
+		c,
+		fmt.Sprintf("preview-fab-btn:%d:extract", pt.ID),
+		"fab-extract",
+		label,
+		theme.IconExtract,
+		false,
+		false,
+		"",
+		0,
+	)
 	b.PopoverMenuButton(func(m *ui.Menu) {
 		m.MaxWidth(300)
 		if m.Item(a.t("preview.fab_extract_here")).Chosen() {
@@ -996,35 +1054,37 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, dirTab *Tab, pt *PreviewT
 		return
 	}
 
-	ui.Column(c).Fill().Padding(24, 24, previewFABBottomClearance, 24).Gap(12).AlignItems(ui.Start).Children(func() {
-		if ent.Path == "" {
-			ui.Text(c, a.t("preview.no_selection")).FontSize(13).TextColor(p.TextMuted)
-			return
-		}
-		if a.isLocalMacApp(ent) {
-			ui.Box(c).Padding(10).Radius(12).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-				a.viewFileIcon(c, ent, 48, 128)
-			})
-		} else {
-			ui.Box(c).Padding(12).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-				a.viewFileIcon(c, ent, 28, 64)
-			})
-		}
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.entryDisplayName(ent)).FontSize(15).FontWeight(500).TextColor(p.TextPrimary).
-				SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
-			a.viewPreviewDirPermissionAction(c, dirTab, pt)
-		})
-		if ent.IsDir {
-			if pt.DirSummary != "" {
-				ui.Text(c, pt.DirSummary).FontSize(12.5).TextColor(p.TextSecondary)
-			} else if pt.MetaSkeleton {
-				a.skeletonBar(c, 4).Width(112).Height(12)
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).FillWidth().Padding(24, 24, previewFABBottomClearance, 24).Gap(12).AlignItems(ui.Start).Children(func() {
+			if ent.Path == "" {
+				ui.Text(c, a.t("preview.no_selection")).FontSize(13).TextColor(p.TextMuted)
+				return
 			}
-		}
-		a.kvRow(c, a.t("inspector.path"), ent.Path)
-		a.kvRow(c, a.t("inspector.size"), a.entryDisplaySizeText(ent))
-		a.kvRow(c, a.t("inspector.type"), ent.MimeType)
-		a.kvRow(c, a.t("inspector.modified"), a.tr.AbsTime(ent.ModTime, "2006-01-02 15:04:05"))
+			if a.isLocalMacApp(ent) {
+				ui.Box(c).Padding(10).Radius(12).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
+					a.viewFileIcon(c, ent, 48, 128)
+				})
+			} else {
+				ui.Box(c).Padding(12).Radius(10).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
+					a.viewFileIcon(c, ent, 28, 64)
+				})
+			}
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, a.entryDisplayName(ent)).FontSize(15).FontWeight(500).TextColor(p.TextPrimary).
+					SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+				a.viewPreviewDirPermissionAction(c, dirTab, pt)
+			})
+			if ent.IsDir {
+				if pt.DirSummary != "" {
+					ui.Text(c, pt.DirSummary).FontSize(12.5).TextColor(p.TextSecondary)
+				} else if pt.MetaSkeleton {
+					a.skeletonBar(c, 4).Width(112).Height(12)
+				}
+			}
+			a.kvRow(c, a.t("inspector.path"), ent.Path)
+			a.kvRow(c, a.t("inspector.size"), a.entryDisplaySizeText(ent))
+			a.kvRow(c, a.t("inspector.type"), ent.MimeType)
+			a.kvRow(c, a.t("inspector.modified"), a.tr.AbsTime(ent.ModTime, "2006-01-02 15:04:05"))
+		})
 	})
 }
