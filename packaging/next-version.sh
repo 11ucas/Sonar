@@ -5,6 +5,7 @@ set -euo pipefail
 # Usage:
 #   ./packaging/next-version.sh main
 #   ./packaging/next-version.sh alpha <branch-name> <short-sha>
+#   ./packaging/next-version.sh preversion <short-sha>
 
 MODE="${1:-main}"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -47,15 +48,22 @@ case "${MODE}" in
   alpha)
     BRANCH="${2:-feat}"
     SHA="${3:-$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo dev)}"
-    # Strip leading feat/ and a trailing -YYYY-MM-DD so the date does not eat the slug.
+    # Strip leading feat/ or fix/ and a trailing -YYYY-MM-DD so the date does not eat the slug.
     SLUG="${BRANCH#feat/}"
+    SLUG="${SLUG#fix/}"
     SLUG="${SLUG%-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]}"
     SLUG="$(echo "${SLUG}" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//; s/-+/-/g' | cut -c1-24)"
     [[ -z "${SLUG}" ]] && SLUG="feat"
     echo "${NEXT_VER}-alpha.${SLUG}.${SHA}"
     ;;
+  preversion)
+    SHA="${2:-$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo dev)}"
+    SHA="$(echo "${SHA}" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+//g' | cut -c1-12)"
+    [[ -z "${SHA}" ]] && SHA="dev"
+    echo "${NEXT_VER}-rc.${SHA}"
+    ;;
   *)
-    echo "Unknown mode: ${MODE} (expected main|alpha)" >&2
+    echo "Unknown mode: ${MODE} (expected main|alpha|preversion)" >&2
     exit 1
     ;;
 esac
