@@ -56,6 +56,14 @@ body="$(SONAR_ROOT="$tmp" "$SCRIPT" pr-body --base "$base" --head "$head_sha" --
 [[ "$body" == *"未提交报告"* ]] || fail "pr body should flag missing report"
 [[ "$body" == *"docs/test-reports/issue-4/report.md"* ]] || fail "pr body missing report path"
 
+verification="$(SONAR_ROOT="$tmp" "$SCRIPT" verification --base "$base" --head "$head_sha" --branch feat/dev-workflow-2026-12-05 --repo 11ucas/Sonar)"
+[[ "$verification" == *"未提交报告"* ]] || fail "verification should flag missing report"
+[[ "$verification" == *"docs/test-reports/issue-4/report.md"* ]] || fail "verification missing report path"
+
+issue_report="$(SONAR_ROOT="$tmp" "$SCRIPT" issue-report --base "$base" --head "$head_sha" --branch feat/dev-workflow-2026-12-05 --repo 11ucas/Sonar)"
+[[ "$issue_report" == *"## 多系统验证"* ]] || fail "issue-report missing missing-report section"
+[[ "$issue_report" == *"未提交报告"* ]] || fail "issue-report should flag missing report"
+
 mkdir -p "$tmp/docs/test-reports/issue-4"
 cat > "$tmp/docs/test-reports/issue-4/report.md" <<'EOF'
 # 多系统验证报告
@@ -63,6 +71,10 @@ cat > "$tmp/docs/test-reports/issue-4/report.md" <<'EOF'
 - 结论：通过
 
 通过全部用例。
+
+| 编号 | 结果 | 证据 |
+| --- | --- | --- |
+| TC-01 | 通过 | [截图](screenshots/windows/TC-01.png) |
 EOF
 git -C "$tmp" add docs/test-reports/issue-4/report.md
 git -C "$tmp" commit -qm "add multi-system report"
@@ -71,6 +83,16 @@ body="$(SONAR_ROOT="$tmp" "$SCRIPT" pr-body --base "$base" --head "$report_sha" 
 [[ "$body" == *"结论：通过"* ]] || fail "pr body missing report conclusion"
 [[ "$body" == *"https://github.com/11ucas/Sonar/blob/${report_sha}/docs/test-reports/issue-4/report.md"* ]] || fail "pr body missing report link"
 [[ "$body" != *"未提交报告"* ]] || fail "pr body with report should not flag a missing report"
+
+verification="$(SONAR_ROOT="$tmp" "$SCRIPT" verification --base "$base" --head "$report_sha" --branch feat/dev-workflow-2026-12-05 --repo 11ucas/Sonar)"
+[[ "$verification" == *"结论：通过"* ]] || fail "verification missing report conclusion"
+[[ "$verification" == *"https://github.com/11ucas/Sonar/blob/${report_sha}/docs/test-reports/issue-4/report.md"* ]] || fail "verification missing report link"
+
+issue_report="$(SONAR_ROOT="$tmp" "$SCRIPT" issue-report --base "$base" --head "$report_sha" --branch feat/dev-workflow-2026-12-05 --repo 11ucas/Sonar)"
+[[ "$issue_report" == *"# 多系统验证报告"* ]] || fail "issue-report missing full report"
+[[ "$issue_report" == *"通过全部用例。"* ]] || fail "issue-report missing report content"
+[[ "$issue_report" == *"https://github.com/11ucas/Sonar/blob/${report_sha}/docs/test-reports/issue-4/screenshots/windows/TC-01.png"* ]] || fail "issue-report did not rewrite evidence link"
+[[ "$issue_report" != *"(screenshots/"* ]] || fail "issue-report kept relative evidence link"
 
 cat > "$tmp/docs/test-reports/issue-4/report.md" <<'EOF'
 # 多系统验证报告
@@ -84,6 +106,13 @@ git -C "$tmp" commit -qm "record skipped multi-system test"
 skip_sha="$(git -C "$tmp" rev-parse HEAD)"
 body="$(SONAR_ROOT="$tmp" "$SCRIPT" pr-body --base "$base" --head "$skip_sha" --branch feat/dev-workflow-2026-12-05 --repo 11ucas/Sonar)"
 [[ "$body" == *"结论：未经过多系统测试"* ]] || fail "pr body missing skipped conclusion"
+
+verification="$(SONAR_ROOT="$tmp" "$SCRIPT" verification --base "$base" --head "$skip_sha" --branch feat/dev-workflow-2026-12-05 --repo 11ucas/Sonar)"
+[[ "$verification" == *"结论：未经过多系统测试"* ]] || fail "verification missing skipped conclusion"
+
+issue_report="$(SONAR_ROOT="$tmp" "$SCRIPT" issue-report --base "$base" --head "$skip_sha" --branch feat/dev-workflow-2026-12-05 --repo 11ucas/Sonar)"
+[[ "$issue_report" == *"结论：未经过多系统测试"* ]] || fail "issue-report missing skipped conclusion"
+[[ "$issue_report" == *"开发环境没有 VMPal"* ]] || fail "issue-report missing skipped reason"
 
 collected="$(SONAR_ROOT="$tmp" "$SCRIPT" collect --base "$base" --head "$head_sha" --repo 11ucas/Sonar)"
 [[ "$collected" == *"https://github.com/11ucas/Sonar/issues/4"* ]] || fail "collect missing link"

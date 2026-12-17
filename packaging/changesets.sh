@@ -176,6 +176,38 @@ report_conclusion() {
   printf '%s\n' "$line"
 }
 
+emit_verification() {
+  local head="$1" repo="$2" issue="$3" report conclusion link
+  report="docs/test-reports/issue-${issue}/report.md"
+  if git -C "$ROOT" cat-file -e "${head}:${report}" 2>/dev/null; then
+    conclusion="$(report_conclusion "$head" "$report")"
+    [[ -n "$conclusion" ]] || conclusion="见报告"
+    link="$report"
+    if [[ -n "$repo" ]]; then
+      link="https://github.com/${repo}/blob/${head}/${report}"
+    fi
+    printf -- '- 结论：%s\n- 报告：[%s](%s)\n' "$conclusion" "$report" "$link"
+  else
+    printf -- '- 结论：未提交报告（不涉及桌面多端，或按 `docs/multi-platform-testing.md` 补齐后更新本节）\n- 报告：`%s`\n' "$report"
+  fi
+}
+
+emit_issue_report() {
+  local head="$1" repo="$2" issue="$3" report content base
+  report="docs/test-reports/issue-${issue}/report.md"
+  if git -C "$ROOT" cat-file -e "${head}:${report}" 2>/dev/null; then
+    content="$(git -C "$ROOT" show "${head}:${report}")"
+    if [[ -n "$repo" ]]; then
+      base="https://github.com/${repo}/blob/${head}/docs/test-reports/issue-${issue}/"
+      content="$(printf '%s\n' "$content" | sed -E "s@\]\(([^h#/][^)]*)\)@](${base}\1)@g")"
+    fi
+    printf '%s\n' "$content"
+  else
+    printf '## 多系统验证\n\n'
+    emit_verification "$head" "$repo" "$issue"
+  fi
+}
+
 install_alpha() {
   local repo="$1" commit="$2" tag="$3" version="$4"
   cat <<EOF
@@ -287,19 +319,22 @@ case "$cmd" in
     added_notes "$base" "$head"
     require_feature_note "$branch"
     read_changeset "$ROOT/$NOTE"
-    report="docs/test-reports/issue-${ISSUE}/report.md"
     printf '## Summary\n\n%s\n\nCloses #%s\n\n## Test plan\n\n- [ ] CI 通过\n- [ ] 对照 Issue 里的验收标准核对过\n\n## 多系统验证\n\n' "$BODY" "$ISSUE"
-    if git -C "$ROOT" cat-file -e "${head}:${report}" 2>/dev/null; then
-      conclusion="$(report_conclusion "$head" "$report")"
-      [[ -n "$conclusion" ]] || conclusion="见报告"
-      link="$report"
-      if [[ -n "$repo" ]]; then
-        link="https://github.com/${repo}/blob/${head}/${report}"
-      fi
-      printf -- '- 结论：%s\n- 报告：[%s](%s)\n' "$conclusion" "$report" "$link"
-    else
-      printf -- '- 结论：未提交报告（不涉及桌面多端，或按 `docs/multi-platform-testing.md` 补齐后更新本节）\n- 报告：`%s`\n' "$report"
-    fi
+    emit_verification "$head" "$repo" "$ISSUE"
+    ;;
+  verification)
+    [[ -n "$base" && -n "$head" && -n "$branch" ]] || die "verification needs --base, --head, and --branch"
+    added_notes "$base" "$head"
+    require_feature_note "$branch"
+    read_changeset "$ROOT/$NOTE"
+    emit_verification "$head" "$repo" "$ISSUE"
+    ;;
+  issue-report)
+    [[ -n "$base" && -n "$head" && -n "$branch" ]] || die "issue-report needs --base, --head, and --branch"
+    added_notes "$base" "$head"
+    require_feature_note "$branch"
+    read_changeset "$ROOT/$NOTE"
+    emit_issue_report "$head" "$repo" "$ISSUE"
     ;;
   issues)
     [[ -n "$base" && -n "$head" && -n "$branch" ]] || die "issues needs --base, --head, and --branch"

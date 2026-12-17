@@ -52,4 +52,6 @@ jobs:
           url="$(gh pr create --repo "$repo" --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md")"
           echo "Opened $url"
           issue="$(./packaging/changesets.sh issues --base origin/main --head HEAD --branch "$branch")"
-          gh issue comment "$issue" --repo "$repo" --body "开发已提交：${url}"
+          report="$(./packaging/changesets.sh issue-report --base origin/main --head HEAD --branch "$branch" --repo "$repo")"
+          comment="$(printf '开发已提交：%s\n\n%s' "$url" "$report")"
+          gh issue comment "$issue" --repo "$repo" --body "$comment"

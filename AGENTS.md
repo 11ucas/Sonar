@@ -80,7 +80,7 @@
    gh pr list --repo 11ucas/Sonar --head "$(git branch --show-current)" --state open
    ```
 
-   检查失败时，按日志补 Issue、分支名或 changeset，再推一次。PR 已经存在时，后续推送不会覆盖 PR 正文。changeset 或测试报告有改动的话，用 `gh pr edit` 更新正文，并保留 `Closes #<编号>` 单独成行。确认「多系统验证」小节已展示报告结论和链接，或是「不涉及桌面多端」；跳过验证时必须能看到「未经过多系统测试」及原因。
+   检查失败时，按日志补 Issue、分支名或 changeset，再推一次。PR 已经存在时，后续推送不会覆盖 PR 正文。changeset 或测试报告有改动的话，用 `gh pr edit` 更新正文，并保留 `Closes #<编号>` 单独成行。确认 PR 的「多系统验证」小节已展示报告结论和链接，Issue 评论已附完整报告或写明「不涉及桌面多端」；跳过验证时必须能看到「未经过多系统测试」及原因。报告或结论更新后，用 `gh pr edit` 更新 PR 正文，并在 Issue 下补充最新报告评论。
 
 7. PR 合并进 `main` 后，GitHub 会关闭 Issue。不要手动关。Squash merge 时保留 commit 正文里的 `Co-authored-by` 行。这次合并不会打正式版。
 
