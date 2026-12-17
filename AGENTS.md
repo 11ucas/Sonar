@@ -85,3 +85,7 @@
 7. PR 合并进 `main` 后，GitHub 会关闭 Issue。不要手动关。Squash merge 时保留 commit 正文里的 `Co-authored-by` 行。这次合并不会打正式版。
 
 8. 正式版攒一批再发。`main` 上有上次正式版之后的 changeset 时，Actions 会开或更新 `release/next` 这个 PR，正文是将要发布的更新日志。后面再有变更合进来，这个 PR 会自动更新。上海时间每天 18:00，有待发布的变更就会合并这个 PR 并发布；没有变更就不发布。不要自己合并，也不要自己推 `release/next`。升中版本或大版本时，先改根目录 `VERSION`。
+
+## 对象存储测试凭据
+
+阿里云 OSS、腾讯云 COS、火山引擎 TOS、七牛云 Kodo 的专用测试桶与设备连接信息保存在 1Password 的 `Sonar` 保险库中。需要添加测试设备或运行 `TestLiveS3` 实网测试时，必须通过 `op` CLI 从 1Password 读取对应条目，不要把密钥写入仓库、脚本、环境文件或测试报告。若 1Password 未解锁或 CLI 授权超时，请让用户先解锁并授权，不要改用明文凭据。字段对应关系与读取示例见 `README.md` 的「通过 1Password 读取测试桶与设备信息」。
