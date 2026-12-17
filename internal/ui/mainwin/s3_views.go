@@ -230,15 +230,11 @@ func (a *App) s3DirectoryActionDefs(t *Tab, p *s3prov.Provider) []urlBarActionDe
 	if !p.Capabilities().Writable {
 		return actions
 	}
-	upload := a.t("s3.upload")
-	if !p.ConditionalWrites() {
-		upload = a.t("s3.upload_new")
-	}
 	actions = append(actions,
 		urlBarActionDef{
 			key:  "s3-upload",
 			icon: theme.IconUpload,
-			tip:  upload,
+			tip:  a.t("s3.upload"),
 			onClick: func() {
 				a.pickS3Upload(p, t.Dir, "")
 			},
@@ -251,17 +247,15 @@ func (a *App) s3DirectoryActionDefs(t *Tab, p *s3prov.Provider) []urlBarActionDe
 				a.openNewFileDialog(t)
 			},
 		},
-	)
-	if p.ConditionalWrites() {
-		actions = append(actions, urlBarActionDef{
+		urlBarActionDef{
 			key:  "s3-new-folder",
 			icon: theme.IconFolderPlus,
 			tip:  a.t("menu.new_folder"),
 			onClick: func() {
 				a.openNewFolderDialog(t)
 			},
-		})
-	}
+		},
+	)
 	return actions
 }
 
@@ -306,9 +300,6 @@ func (a *App) pickS3Upload(p *s3prov.Provider, dir, replace string) {
 		return
 	}
 	win, label := a.win, a.t("s3.upload")
-	if !p.ConditionalWrites() {
-		label = a.t("s3.upload_new")
-	}
 	go func() {
 		names, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: label, Multiple: replace == ""})
 		win.Update(func() {
@@ -324,7 +315,7 @@ func (a *App) pickS3Upload(p *s3prov.Provider, dir, replace string) {
 }
 
 func (a *App) startS3Upload(p *s3prov.Provider, dir string, names []string, replace string) {
-	if !p.Capabilities().Writable || (replace != "" && !p.ConditionalWrites()) {
+	if !p.Capabilities().Writable {
 		a.statusNote = a.t("s3.write_unavailable")
 		return
 	}
@@ -334,9 +325,6 @@ func (a *App) startS3Upload(p *s3prov.Provider, dir string, names []string, repl
 	}
 	tr := a.tr
 	label := tr.T("s3.upload")
-	if !p.ConditionalWrites() {
-		label = tr.T("s3.upload_new")
-	}
 	a.startS3Task(label, func(ctx context.Context, progress func(string)) (string, error) {
 		var uploaded []string
 		var failures []error
@@ -360,24 +348,25 @@ func (a *App) startS3Upload(p *s3prov.Provider, dir string, names []string, repl
 				continue
 			}
 			var etag string
-			if p.ConditionalWrites() {
-				etag, err = p.ObjectETag(ctx, target)
-				switch {
-				case errors.Is(err, os.ErrNotExist) && replace == "":
-					err = nil
-				case err == nil && etag == "":
-					err = s3prov.ErrUnsupported
-				case err == nil:
-					message := tr.Tf("s3.confirm_replace", s3prov.DisplayPath(target))
-					if !a.confirmWaitContext(ctx, &confirmRequest{
-						title:       label,
-						message:     message,
-						action:      tr.T("s3.replace"),
-						cancel:      tr.T("dialog.cancel"),
-						destructive: true,
-					}) {
-						continue
-					}
+			etag, err = p.ObjectETag(ctx, target)
+			switch {
+			case errors.Is(err, os.ErrNotExist) && replace == "":
+				err = nil
+			case err == nil && etag == "" && p.ConditionalWrites():
+				err = s3prov.ErrUnsupported
+			case err == nil:
+				if etag == "" {
+					etag = "*"
+				}
+				message := tr.Tf("s3.confirm_replace", s3prov.DisplayPath(target))
+				if !a.confirmWaitContext(ctx, &confirmRequest{
+					title:       label,
+					message:     message,
+					action:      tr.T("s3.replace"),
+					cancel:      tr.T("dialog.cancel"),
+					destructive: true,
+				}) {
+					continue
 				}
 			}
 			if err == nil {
@@ -585,17 +574,13 @@ func (a *App) buildS3DirMenu(m *ui.Menu, t *Tab, p *s3prov.Provider, dir string)
 	if !p.Capabilities().Writable {
 		return
 	}
-	upload := a.t("s3.upload")
-	if !p.ConditionalWrites() {
-		upload = a.t("s3.upload_new")
-	}
-	if m.Item(upload).Chosen() {
+	if m.Item(a.t("s3.upload")).Chosen() {
 		a.pickS3Upload(p, dir, "")
 	}
 	if m.Item(a.t("menu.new_file")).Chosen() {
 		a.openNewFileDialogInDir(t, dir)
 	}
-	if p.ConditionalWrites() && m.Item(a.t("menu.new_folder")).Chosen() {
+	if m.Item(a.t("menu.new_folder")).Chosen() {
 		a.openNewFolderDialogInDir(t, dir)
 	}
 }
@@ -627,7 +612,7 @@ func (a *App) buildS3EntryMenu(c *ui.Context, m *ui.Menu, t *Tab, p *s3prov.Prov
 				a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
 			}
 			a.buildS3DirMenu(m, t, p, ent.Path)
-		} else if p.ConditionalWrites() && m.Item(a.t("s3.replace")).Chosen() {
+		} else if p.Capabilities().Writable && m.Item(a.t("s3.replace")).Chosen() {
 			a.pickS3Upload(p, path.Dir(ent.Path), ent.Path)
 		}
 	}

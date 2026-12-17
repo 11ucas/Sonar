@@ -15,34 +15,50 @@ import (
 )
 
 func TestLiveS3(t *testing.T) {
-	for _, vendor := range []string{"AWS", "R2"} {
-		t.Run(vendor, func(t *testing.T) {
-			env := "SONAR_S3_TEST_" + vendor + "_"
+	vendors := []struct {
+		name     string
+		provider string
+	}{
+		{"AWS", ProviderAWS},
+		{"R2", ProviderR2},
+		{"ALIYUN_OSS", ProviderAliyunOSS},
+		{"TENCENT_COS", ProviderTencentCOS},
+		{"QINIU_KODO", ProviderQiniuKodo},
+		{"VOLCENGINE_TOS", ProviderVolcengineTOS},
+	}
+	for _, v := range vendors {
+		t.Run(v.name, func(t *testing.T) {
+			env := "SONAR_S3_TEST_" + v.name + "_"
 			bucket := os.Getenv(env + "BUCKET")
 			if bucket == "" {
 				t.Skip("set " + env + "BUCKET to enable a live test against a disposable test bucket")
 			}
+			preset, _ := PresetByID(v.provider)
 			region := os.Getenv(env + "REGION")
 			endpoint := os.Getenv(env + "ENDPOINT")
-			if vendor == "R2" {
-				if endpoint == "" {
-					t.Fatal(env + "ENDPOINT is required")
-				}
-				if region == "" {
-					region = "auto"
-				}
-			} else if region == "" {
-				region = "us-east-1"
+			if v.provider == ProviderR2 && endpoint == "" {
+				t.Fatal(env + "ENDPOINT is required")
+			}
+			if region == "" {
+				region = preset.DefaultRegion
 			}
 			creds := &Credentials{
 				AccessKey:    os.Getenv(env + "ACCESS_KEY"),
 				SecretKey:    os.Getenv(env + "SECRET_KEY"),
 				SessionToken: os.Getenv(env + "SESSION_TOKEN"),
 			}
+			pathStyle := preset.DefaultPathStyle
+			if raw := os.Getenv(env + "PATH_STYLE"); raw != "" {
+				pathStyle = raw == "1" || strings.EqualFold(raw, "true")
+			}
+			conditional := preset.DefaultConditionalWrites
+			if raw := os.Getenv(env + "CONDITIONAL"); raw != "" {
+				conditional = raw == "1" || strings.EqualFold(raw, "true")
+			}
 			cfg := Config{
-				ID: "s3-test", Bucket: bucket, Prefix: "sonar-test/" + rand.Text() + "/", Region: region,
-				Endpoint: endpoint, Profile: os.Getenv(env + "PROFILE"), PathStyle: vendor == "R2" || os.Getenv(env+"PATH_STYLE") == "1",
-				ConditionalWrites: true, Manual: creds.AccessKey != "" || creds.SecretKey != "",
+				ID: "s3-test", Provider: v.provider, Bucket: bucket, Prefix: "sonar-test/" + rand.Text() + "/", Region: region,
+				Endpoint: endpoint, Profile: os.Getenv(env + "PROFILE"), PathStyle: pathStyle,
+				ConditionalWrites: conditional, Manual: preset.ManualOnly || creds.AccessKey != "" || creds.SecretKey != "",
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 			defer cancel()

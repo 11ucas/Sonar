@@ -463,7 +463,7 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 						ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
 						ui.Text(c, a.hostDisplayName(host)).FontSize(12.5).FontWeight(weight).
 							TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
-						a.viewDeviceKindBadge(c, host.Kind)
+						a.viewDeviceKindBadge(c, host.Kind, host.Badge)
 						if isActive {
 							ui.Text(c, "✓").FontSize(11.5).FontWeight(600).TextColor(p.TextPrimary)
 						}

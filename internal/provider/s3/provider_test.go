@@ -280,33 +280,154 @@ func TestRangeFallbackIsBounded(t *testing.T) {
 	}
 }
 
-func TestGenericEndpointUploadsToFreshName(t *testing.T) {
-	var wrote atomic.Bool
+func TestNonConditionalWritesPreserveNamesCreateFoldersAndPrecheck(t *testing.T) {
+	var created, replaced, mkdirDone atomic.Bool
+	objectExists := false
+	objectETag := `"v1"`
+	folderExists := false
+
 	p := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "HEAD" {
-			w.WriteHeader(404)
-			return
+		if r.Header.Get("If-None-Match") != "" || r.Header.Get("If-Match") != "" {
+			t.Errorf("non-conditional write sent conditional header: If-None-Match=%q If-Match=%q",
+				r.Header.Get("If-None-Match"), r.Header.Get("If-Match"))
 		}
-		if r.Method != "PUT" || r.URL.Path == "/test-bucket/base/original.txt" || !strings.HasSuffix(r.URL.Path, ".txt") {
-			t.Errorf("unexpected upload %s %s", r.Method, r.URL)
+		switch {
+		case r.Method == "GET" && r.URL.Query().Get("list-type") == "2":
+			if folderExists {
+				fmt.Fprint(w, "<ListBucketResult><Contents><Key>base/docs/</Key><Size>0</Size></Contents></ListBucketResult>")
+			} else {
+				fmt.Fprint(w, "<ListBucketResult/>")
+			}
+		case r.Method == "HEAD" && r.URL.Path == "/test-bucket/base/original.txt":
+			if !objectExists {
+				w.WriteHeader(404)
+				return
+			}
+			w.Header().Set("ETag", objectETag)
+			w.Header().Set("Content-Length", "3")
+		case r.Method == "PUT" && r.URL.Path == "/test-bucket/base/docs/":
+			folderExists = true
+			mkdirDone.Store(true)
+			w.WriteHeader(200)
+		case r.Method == "PUT" && r.URL.Path == "/test-bucket/base/original.txt":
+			data, _ := io.ReadAll(r.Body)
+			if string(data) == "new" {
+				objectExists = true
+				created.Store(true)
+			} else if string(data) == "updated" {
+				objectETag = `"v2"`
+				replaced.Store(true)
+			} else {
+				t.Errorf("unexpected upload body %q", data)
+			}
+			w.WriteHeader(200)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
 		}
-		wrote.Store(true)
 	}, false, false)
+
 	target, err := p.NewObjectPath(objectPath("original.txt", false))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if target == objectPath("original.txt", false) {
-		t.Fatal("unsafe generic target name")
+	if target != objectPath("original.txt", false) {
+		t.Fatalf("expected original object path to be preserved, got %q", target)
 	}
-	if err := p.Upload(t.Context(), target, strings.NewReader("new"), 3, `"old"`, nil); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("wanted unsupported replacement, got %v", err)
+
+	folder, _ := Child("/", "docs", true)
+	if err := p.Mkdir(t.Context(), folder); err != nil {
+		t.Fatalf("expected non-conditional Mkdir to succeed: %v", err)
 	}
+	if err := p.Mkdir(t.Context(), folder); !errors.Is(err, provider.ErrConflict) {
+		t.Fatalf("expected duplicate folder to return ErrConflict, got %v", err)
+	}
+
 	if err := p.Upload(t.Context(), target, strings.NewReader("new"), 3, "", nil); err != nil {
-		t.Fatal(err)
+		t.Fatalf("expected non-conditional create to succeed: %v", err)
 	}
-	if !wrote.Load() {
-		t.Fatal("fresh name was not uploaded")
+	if err := p.Upload(t.Context(), target, strings.NewReader("dup"), 3, "", nil); !errors.Is(err, provider.ErrConflict) {
+		t.Fatalf("expected duplicate create to return ErrConflict, got %v", err)
+	}
+	if err := p.Upload(t.Context(), target, strings.NewReader("stale"), 5, `"stale"`, nil); !errors.Is(err, provider.ErrConflict) {
+		t.Fatalf("expected stale replace ETag to return ErrConflict, got %v", err)
+	}
+	if err := p.Upload(t.Context(), target, strings.NewReader("updated"), 7, `"v1"`, nil); err != nil {
+		t.Fatalf("expected matching ETag replace to succeed: %v", err)
+	}
+	if !mkdirDone.Load() || !created.Load() || !replaced.Load() {
+		t.Fatalf("missing expected writes: mkdir=%v created=%v replaced=%v", mkdirDone.Load(), created.Load(), replaced.Load())
+	}
+}
+
+func TestPresetsAndEndpointDerivation(t *testing.T) {
+	cases := []struct {
+		provider string
+		region   string
+		override string
+		wantEP   string
+		wantReg  string
+		wantBadg string
+	}{
+		{ProviderAWS, "us-west-2", "", "", "us-west-2", "AWS S3"},
+		{ProviderR2, "auto", "https://abc.r2.cloudflarestorage.com", "https://abc.r2.cloudflarestorage.com", "auto", "R2"},
+		{ProviderAliyunOSS, "cn-hangzhou", "", "https://s3.oss-cn-hangzhou.aliyuncs.com", "cn-hangzhou", "OSS"},
+		{ProviderAliyunOSS, "oss-cn-shanghai", "", "https://s3.oss-cn-shanghai.aliyuncs.com", "cn-shanghai", "OSS"},
+		{ProviderAliyunOSS, "cn-hangzhou", "https://oss.example.com", "https://oss.example.com", "cn-hangzhou", "OSS"},
+		{ProviderTencentCOS, "ap-guangzhou", "", "https://cos.ap-guangzhou.myqcloud.com", "ap-guangzhou", "COS"},
+		{ProviderQiniuKodo, "cn-east-1", "", "https://s3.cn-east-1.qiniucs.com", "cn-east-1", "Kodo"},
+		{ProviderVolcengineTOS, "cn-beijing", "", "https://tos-s3-cn-beijing.volces.com", "cn-beijing", "TOS"},
+		{ProviderCustom, "us-east-1", "https://minio.local:9000", "https://minio.local:9000", "us-east-1", "S3"},
+	}
+	for _, tc := range cases {
+		p, err := New(t.Context(), Config{
+			ID:       "s3-test",
+			Provider: tc.provider,
+			Bucket:   "demo-bucket",
+			Region:   tc.region,
+			Endpoint: tc.override,
+			Manual:   true,
+		}, &Credentials{AccessKey: "ak", SecretKey: "sk"})
+		if err != nil {
+			t.Fatalf("%s/%s: unexpected error: %v", tc.provider, tc.region, err)
+		}
+		if got := p.EffectiveEndpoint(); got != tc.wantEP {
+			t.Fatalf("%s/%s: endpoint=%q, want %q", tc.provider, tc.region, got, tc.wantEP)
+		}
+		if got := p.Config().Region; got != tc.wantReg {
+			t.Fatalf("%s/%s: region=%q, want %q", tc.provider, tc.region, got, tc.wantReg)
+		}
+		if got := p.Badge(); got != tc.wantBadg {
+			t.Fatalf("%s/%s: badge=%q, want %q", tc.provider, tc.region, got, tc.wantBadg)
+		}
+	}
+
+	// Reject invalid region when auto-deriving endpoint.
+	if _, err := New(t.Context(), Config{
+		ID:       "s3-bad",
+		Provider: ProviderAliyunOSS,
+		Bucket:   "demo-bucket",
+		Region:   "bad/region",
+		Manual:   true,
+	}, &Credentials{AccessKey: "ak", SecretKey: "sk"}); err == nil {
+		t.Fatal("expected invalid region slug to fail")
+	}
+
+	// Legacy endpoint inference without explicit Provider field.
+	inferCases := map[string]string{
+		"":                                            ProviderAWS,
+		"https://acct.r2.cloudflarestorage.com":       ProviderR2,
+		"https://s3.oss-cn-hangzhou.aliyuncs.com":     ProviderAliyunOSS,
+		"https://oss-cn-beijing-internal.aliyuncs.com": ProviderAliyunOSS,
+		"https://cos.ap-shanghai.myqcloud.com":        ProviderTencentCOS,
+		"https://s3.cn-east-1.qiniucs.com":            ProviderQiniuKodo,
+		"https://tos-s3-cn-beijing.volces.com":        ProviderVolcengineTOS,
+		"https://tos-s3-cn-beijing.ivolces.com":       ProviderVolcengineTOS,
+		"https://minio.internal:9000":                 ProviderCustom,
+	}
+	for ep, want := range inferCases {
+		if got := ResolveProvider("", ep); got != want {
+			t.Fatalf("ResolveProvider(%q)=%q, want %q", ep, got, want)
+		}
 	}
 }
 

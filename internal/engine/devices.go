@@ -29,6 +29,7 @@ type HostDevice struct {
 	ID               provider.HostID
 	Name             string
 	Kind             string
+	Badge            string
 	Location         string
 	HomeDir          string
 	Online           bool
@@ -100,6 +101,9 @@ func (e *Engine) ListHostDevices(ctx context.Context) ([]HostDevice, error) {
 			Persisted: persisted,
 			Editable:  id != provider.LocalHostID,
 		}
+		if bp, ok := p.(provider.BadgeProvider); ok {
+			device.Badge = bp.Badge()
+		}
 		if persisted {
 			device.Location = hostRecordLocation(record)
 		} else {
@@ -124,10 +128,15 @@ func (e *Engine) ListHostDevices(ctx context.Context) ([]HostDevice, error) {
 		}
 		if record.Kind == "s3" {
 			var cfg s3prov.Config
-			if json.Unmarshal([]byte(record.ConfigJSON), &cfg) == nil && cfg.Manual {
-				creds, err := e.loadS3Credentials(id)
-				device.NeedsCredentials = err != nil || creds == nil ||
-					strings.TrimSpace(creds.AccessKey) == "" || strings.TrimSpace(creds.SecretKey) == ""
+			if json.Unmarshal([]byte(record.ConfigJSON), &cfg) == nil {
+				device.Badge = s3prov.BadgeLabel(cfg.Provider, cfg.Endpoint)
+				if cfg.Manual {
+					creds, err := e.loadS3Credentials(id)
+					device.NeedsCredentials = err != nil || creds == nil ||
+						strings.TrimSpace(creds.AccessKey) == "" || strings.TrimSpace(creds.SecretKey) == ""
+				}
+			} else {
+				device.Badge = s3prov.BadgeLabel("", record.Endpoint)
 			}
 		}
 		out = append(out, device)
@@ -211,7 +220,7 @@ func s3Location(cfg s3prov.Config) string {
 	bucket := strings.TrimSpace(cfg.Bucket)
 	prefix := strings.Trim(strings.TrimSpace(cfg.Prefix), "/")
 	if bucket == "" {
-		return cfg.Endpoint
+		return s3prov.EffectiveEndpoint(cfg)
 	}
 	if prefix == "" {
 		return bucket
@@ -566,6 +575,7 @@ func (e *Engine) UpdateS3Host(ctx context.Context, hostID provider.HostID, cfg s
 	}
 
 	cfg.ID = string(hostID)
+	cfg.Provider = strings.TrimSpace(cfg.Provider)
 	cfg.Name = strings.TrimSpace(cfg.Name)
 	cfg.Bucket = strings.TrimSpace(cfg.Bucket)
 	cfg.Prefix = strings.TrimSpace(cfg.Prefix)
@@ -638,7 +648,7 @@ func (e *Engine) UpdateS3Host(ctx context.Context, hostID provider.HostID, cfg s
 		ID:         string(hostID),
 		Name:       saved.Name,
 		Kind:       "s3",
-		Endpoint:   saved.Endpoint,
+		Endpoint:   candidate.EffectiveEndpoint(),
 		LastSeenAt: lastSeen,
 		ConfigJSON: string(configJSON),
 	}); err != nil {
@@ -654,10 +664,11 @@ func (e *Engine) UpdateS3Host(ctx context.Context, hostID provider.HostID, cfg s
 }
 
 func sameS3ConnectionConfig(left, right s3prov.Config) bool {
-	return left.Bucket == right.Bucket &&
+	return s3prov.ResolveProvider(left.Provider, left.Endpoint) == s3prov.ResolveProvider(right.Provider, right.Endpoint) &&
+		left.Bucket == right.Bucket &&
 		strings.Trim(left.Prefix, "/") == strings.Trim(right.Prefix, "/") &&
 		left.Region == right.Region &&
-		left.Endpoint == right.Endpoint &&
+		s3prov.EffectiveEndpoint(left) == s3prov.EffectiveEndpoint(right) &&
 		left.Profile == right.Profile &&
 		left.Manual == right.Manual &&
 		left.PathStyle == right.PathStyle

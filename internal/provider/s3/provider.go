@@ -24,6 +24,7 @@ import (
 
 type Config struct {
 	ID, Name, Bucket, Prefix, Endpoint, Region, Profile string
+	Provider                                            string `json:",omitempty"`
 	Manual, PathStyle, ReadOnly, ConditionalWrites      bool
 }
 
@@ -41,11 +42,18 @@ type Provider struct {
 var _ provider.FileProvider = (*Provider)(nil)
 
 func New(ctx context.Context, cfg Config, creds *Credentials) (*Provider, error) {
+	cfg.Provider = ResolveProvider(cfg.Provider, cfg.Endpoint)
+	cfg.Region = NormalizeRegion(cfg.Provider, cfg.Region)
+	cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
 	if cfg.Bucket == "" || strings.ContainsAny(cfg.Bucket, "/\\") || cfg.Region == "" {
 		return nil, fmt.Errorf("bucket and region are required")
 	}
-	if cfg.Endpoint != "" {
-		u, err := url.Parse(cfg.Endpoint)
+	effectiveEndpoint := EffectiveEndpoint(cfg)
+	if preset, ok := PresetByID(cfg.Provider); ok && preset.AutoEndpoint && cfg.Endpoint == "" && effectiveEndpoint == "" {
+		return nil, fmt.Errorf("enter a valid region")
+	}
+	if effectiveEndpoint != "" {
+		u, err := url.Parse(effectiveEndpoint)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return nil, fmt.Errorf("enter a valid HTTP or HTTPS S3 endpoint")
 		}
@@ -69,8 +77,8 @@ func New(ctx context.Context, cfg Config, creds *Credentials) (*Provider, error)
 	return &Provider{cfg: cfg, client: awss3.NewFromConfig(loaded, func(o *awss3.Options) {
 		o.UsePathStyle = cfg.PathStyle
 		o.BaseEndpoint = nil
-		if cfg.Endpoint != "" {
-			o.BaseEndpoint = aws.String(cfg.Endpoint)
+		if effectiveEndpoint != "" {
+			o.BaseEndpoint = aws.String(effectiveEndpoint)
 		}
 		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
@@ -80,7 +88,9 @@ func New(ctx context.Context, cfg Config, creds *Credentials) (*Provider, error)
 func (p *Provider) HostID() provider.HostID        { return provider.HostID(p.cfg.ID) }
 func (p *Provider) DisplayName() string            { return p.cfg.Name }
 func (p *Provider) Kind() string                   { return "s3" }
+func (p *Provider) Badge() string                  { return BadgeLabel(p.cfg.Provider, p.cfg.Endpoint) }
 func (p *Provider) Config() Config                 { return p.cfg }
+func (p *Provider) EffectiveEndpoint() string      { return EffectiveEndpoint(p.cfg) }
 func (p *Provider) HasStoredCredentials() bool     { return p.cfg.Manual && !p.SessionOnly }
 func (p *Provider) DisplayPath(path string) string { return DisplayPath(path) }
 func (p *Provider) HomeDir() string                { return "/" }

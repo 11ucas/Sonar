@@ -30,11 +30,21 @@ Sonar 是面向 macOS、Linux 和 Android 的跨平台文件管理器。桌面�
 
 删除前会显示原生破坏性确认。确认后会清除该主机的离线索引快照与已保存凭据，所有位于该主机的窗口和标签页会回到本机目录；设置页保持打开。此操作不可撤销。
 
-## S3 兼容对象存储
+## 对象存储（S3 兼容）
 
-从设备菜单打开「添加远程主机」，选择「S3」以及 AWS S3、Cloudflare R2 或自定义端点。每个连接指向一个已知桶，可限定起始前缀，也可选用只读模式。AWS 可使用本地 Profile。手动凭据含可选的 Session Token，由系统凭据库保存。如果凭据库不可用，连接仅在当前会话中有效。
+从设备菜单打开「添加设备」，选择「对象存储」，内置以下服务商预设：
 
-桶按前缀分页浏览，文件名过滤覆盖已加载的项目。可预览、下载、新建对象、上传、替换及删除。已确认支持条件写入的端点可安全替换现有对象及新建空文件夹。其他端点可用随机后缀上传新对象。删除空文件夹只移除目录标记。S3 连接不建立索引，也不提供应用内删除撤销。
+- **AWS S3**（支持本地 AWS Profile 与静态/临时密钥，默认开启原子条件写入）
+- **Cloudflare R2**（填写账户 S3 API Endpoint，默认开启原子条件写入）
+- **阿里云 OSS**（填写地域 ID 自动推导 `https://s3.oss-<region>.aliyuncs.com`，支持 `oss-` 前缀归一化）
+- **腾讯云 COS**（填写地域 ID 自动推导 `https://cos.<region>.myqcloud.com`，存储桶需含 `-<AppID>` 后缀）
+- **七牛云 Kodo**（填写区域 ID 自动推导 `https://s3.<region>.qiniucs.com`）
+- **火山引擎 TOS**（填写地域 ID 自动推导 `https://tos-s3-<region>.volces.com`）
+- **自定义**（支持 MinIO、Ceph 等任意 S3 兼容端点）
+
+四家国内云存储默认使用 Virtual-Hosted 寻址与密钥认证，并可在「高级设置」中覆盖自定义端点（内网 VPC / 传输加速 / CNAME）、切换路径式寻址或开启条件写入。每个连接指向一个已知桶，可限定起始前缀，也可选用只读模式；凭据（含可选 STS Session Token）由系统凭据库保存，凭据库不可用时仅在当前会话有效。
+
+桶按前缀分页浏览，文件名过滤覆盖已加载的项目，支持预览、下载、新建文件/空文件夹、上传、替换及删除。开启条件写入的端点使用原子 `If-None-Match` / `If-Match` 校验；关闭条件写入的端点通过 `HeadObject` / `ListObjects` 预检冲突并在用户确认后安全覆盖。删除空文件夹只移除目录标记。对象存储连接不建立索引，也不提供应用内删除撤销。
 
 真实桶验收使用临时前缀写入并清理测试对象。仅对专用测试桶运行：
 
@@ -42,7 +52,10 @@ Sonar 是面向 macOS、Linux 和 Android 的跨平台文件管理器。桌面�
 go test -v ./internal/provider/s3 -run '^TestLiveS3$'
 ```
 
-AWS 测试读取 `SONAR_S3_TEST_AWS_BUCKET`、`SONAR_S3_TEST_AWS_REGION` 和可选的 `SONAR_S3_TEST_AWS_PROFILE`。R2 测试读取 `SONAR_S3_TEST_R2_BUCKET` 和 `SONAR_S3_TEST_R2_ENDPOINT`。两者都支持同前缀的 `ACCESS_KEY`、`SECRET_KEY` 和 `SESSION_TOKEN` 环境变量。未指定桶的用例会跳过。
+支持通过以下前缀环境变量开启对应云厂商的实网测试（未设置 `BUCKET` 的用例会自动跳过）：
+- `SONAR_S3_TEST_AWS_`（`BUCKET`、`REGION`，可选 `PROFILE` / `ACCESS_KEY` / `SECRET_KEY` / `SESSION_TOKEN`）
+- `SONAR_S3_TEST_R2_`（`BUCKET`、`ENDPOINT`，及同前缀密钥环境变量）
+- `SONAR_S3_TEST_ALIYUN_OSS_`、`SONAR_S3_TEST_TENCENT_COS_`、`SONAR_S3_TEST_QINIU_KODO_`、`SONAR_S3_TEST_VOLCENGINE_TOS_`（`BUCKET`、`REGION`、`ACCESS_KEY`、`SECRET_KEY`，可选 `ENDPOINT` / `SESSION_TOKEN` / `PATH_STYLE` / `CONDITIONAL`）
 
 ## Sonar Connect 中转
 

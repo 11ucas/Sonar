@@ -446,4 +446,56 @@ func TestR2CredentialsUseSessionTokenOnlyWhenEnabled(t *testing.T) {
 			t.Fatalf("expected %s credentials to retain their session token", preset)
 		}
 	}
+
+	for _, preset := range []string{"aliyun-oss", "tencent-cos", "qiniu-kodo", "volcengine-tos"} {
+		app.s3Preset = preset
+		app.addHostMode = "add"
+		app.s3Credentials = creds
+		app.s3R2Temporary = false
+		wantNoToken := creds
+		wantNoToken.SessionToken = ""
+		if got, ok := app.prepareS3Credentials(cfg); !ok || got != wantNoToken {
+			t.Fatalf("expected %s to drop session token when temporary disabled, got ok=%v creds=%+v", preset, ok, got)
+		}
+		app.s3R2Temporary = true
+		if got, ok := app.prepareS3Credentials(cfg); !ok || got != creds {
+			t.Fatalf("expected %s to retain session token when temporary enabled, got ok=%v creds=%+v", preset, ok, got)
+		}
+	}
+}
+
+func TestSettingsDevicesShowObjectStorageVendorBadges(t *testing.T) {
+	app, eng, _ := newSettingsDevicesTestApp(t)
+	ossCfg := s3prov.Config{
+		ID:       "s3-oss",
+		Name:     "hangzhou-oss",
+		Provider: s3prov.ProviderAliyunOSS,
+		Bucket:   "my-oss-bucket",
+		Region:   "cn-hangzhou",
+		Endpoint: "https://oss.mycompany.example",
+		Manual:   true,
+	}
+	ossJSON, _ := json.Marshal(ossCfg)
+	if err := eng.Store.UpsertHost(context.Background(), store.HostRecord{
+		ID: ossCfg.ID, Name: ossCfg.Name, Kind: "s3", Endpoint: ossCfg.Endpoint, ConfigJSON: string(ossJSON),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	app.OpenSettingsModal(SettingsTabDevices)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tt.HasText("hangzhou-oss") || !tt.HasText("OSS") {
+		t.Fatalf("expected Settings Devices row to display OSS vendor badge")
+	}
+
+	// Opening edit preserves Provider=aliyun-oss even with custom CNAME endpoint and auto-expands Advanced settings.
+	clickRoleButton(t, tt, app.t("settings.devices_edit"))
+	if app.s3Preset != s3prov.ProviderAliyunOSS || !app.s3R2Advanced {
+		t.Fatalf("expected edit to restore aliyun-oss preset and expand advanced settings for custom endpoint, got preset=%q adv=%v",
+			app.s3Preset, app.s3R2Advanced)
+	}
+	if !tt.HasText("OSS") || !tt.HasText(app.t("s3.custom_endpoint")) {
+		t.Fatalf("expected edit modal header badge OSS and expanded custom endpoint field")
+	}
 }

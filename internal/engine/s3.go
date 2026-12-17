@@ -65,12 +65,13 @@ func (e *Engine) AddS3(ctx context.Context, cfg s3prov.Config, creds *s3prov.Cre
 			return p, true, nil
 		}
 	}
-	configJSON, err := json.Marshal(cfg)
+	saved := p.Config()
+	configJSON, err := json.Marshal(saved)
 	if err != nil {
 		return nil, false, err
 	}
 	if err := e.Store.UpsertHost(ctx, store.HostRecord{
-		ID: cfg.ID, Name: cfg.Name, Kind: p.Kind(), Endpoint: cfg.Endpoint,
+		ID: saved.ID, Name: saved.Name, Kind: p.Kind(), Endpoint: p.EffectiveEndpoint(),
 		LastSeenAt: time.Now().Unix(), ConfigJSON: string(configJSON),
 	}); err != nil {
 		if cfg.Manual {
