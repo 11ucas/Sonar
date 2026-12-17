@@ -60,6 +60,20 @@ func (a *App) openEditHostModal(hostID provider.HostID) {
 			a.addHostName = state.S3.Name
 			a.addHostS3HasCredentials = state.HasS3Credentials
 			a.s3Preset = inferS3Preset(*state.S3)
+			a.s3Config.Provider = a.s3Preset
+			if preset, ok := s3prov.PresetByID(a.s3Preset); ok {
+				if preset.ManualOnly {
+					a.s3Config.Manual = true
+				}
+				if preset.AutoEndpoint {
+					a.s3R2Advanced = strings.TrimSpace(a.s3Config.Endpoint) != "" ||
+						a.s3Config.PathStyle != preset.DefaultPathStyle ||
+						a.s3Config.ConditionalWrites != preset.DefaultConditionalWrites
+				} else if a.s3Preset == s3prov.ProviderR2 {
+					a.s3R2Advanced = strings.TrimSpace(a.s3Config.Region) != preset.DefaultRegion ||
+						a.s3Config.PathStyle != preset.DefaultPathStyle
+				}
+			}
 		}
 	default:
 		a.statusNote = "unsupported host kind: " + state.Device.Kind
@@ -88,9 +102,9 @@ func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.Hos
 	a.addHostErr = ""
 	a.addHostBusy = false
 	a.addHostPickingKey = false
-	a.s3Config = s3prov.Config{Region: "us-east-1", ConditionalWrites: true}
+	a.s3Config = s3prov.Config{Provider: s3prov.ProviderAWS, Region: "us-east-1", ConditionalWrites: true}
 	a.s3Credentials = s3prov.Credentials{}
-	a.s3Preset = "aws"
+	a.s3Preset = s3prov.ProviderAWS
 	a.s3R2Advanced = false
 	a.s3R2Temporary = false
 }
@@ -333,14 +347,14 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 		})
 
 		// Scrollable Body
-		ui.Scroll(c).FillWidth().MaxHeight(580).Children(func() {
-			ui.Column(c).FillWidth().Padding(14, 20, 16, 20).Gap(12).Children(func() {
+		ui.Scroll(c).FillWidth().MaxHeight(640).Children(func() {
+			ui.Column(c).FillWidth().Padding(14, 20, 14, 20).Gap(10).Children(func() {
 				if a.addHostMode != "edit" {
 					a.viewDeviceKindCards(c)
 					ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 				}
 
-				ui.Column(c).FillWidth().Gap(10).Children(func() {
+				ui.Column(c).FillWidth().Gap(9).Children(func() {
 					switch a.addHostKind {
 					case "daemon":
 						a.viewDaemonFormFields(c)
@@ -441,7 +455,7 @@ func (a *App) viewModalCloseButton(c *ui.Context, key string, disabled bool, onC
 func (a *App) viewModalKindBadge(c *ui.Context, kind string) {
 	p := a.palette
 	icon := theme.IconCloud
-	label := "S3"
+	label := s3prov.BadgeLabel(a.s3Preset, a.s3Config.Endpoint)
 	tint := p.IconBlue
 	switch kind {
 	case "daemon":
@@ -469,7 +483,7 @@ func (a *App) viewDeviceKindCards(c *ui.Context) {
 		tint  ui.Color
 	}{
 		{"daemon", a.t("remote.daemon"), theme.IconConnect, p.IconCyan},
-		{"s3", "S3", theme.IconCloud, p.IconBlue},
+		{"s3", a.t("remote.object_storage"), theme.IconCloud, p.IconBlue},
 		{"ssh", a.t("remote.ssh"), theme.IconTerminal, p.IconTeal},
 	}
 
@@ -534,7 +548,7 @@ func (a *App) viewCompactRadioCard(c *ui.Context, key string, selected *string, 
 	p := a.palette
 	active := *selected == value
 	card := ui.RadioBase(c.Key(key), selected, value).
-		Grow(1).MinWidth(0).Height(34).Radius(8).PaddingX(10).Gap(7).
+		Grow(1).MinWidth(0).Height(31).Radius(8).PaddingX(8).Gap(5).
 		AlignItems(ui.Center).Justify(ui.Center).
 		Cursor(ui.CursorPointer).Label(label).Disabled(a.addHostBusy)
 
@@ -560,15 +574,15 @@ func (a *App) viewCompactRadioCard(c *ui.Context, key string, selected *string, 
 	fg := card.AnimateColor("fg", targetText, hoverColorAnim)
 
 	card.Background(bg).Border(1, border).Children(func() {
-		ui.Icon(c, icon).Size(14, 14).TextColor(icCol)
+		ui.Icon(c, icon).Size(13, 13).TextColor(icCol)
 		weight := 400
 		if active {
 			weight = 500
 		}
-		ui.Text(c, label).FontSize(12).FontWeight(weight).TextColor(fg).SingleLine()
+		ui.Text(c, label).FontSize(11.5).FontWeight(weight).TextColor(fg).SingleLine()
 		if active {
 			ui.Box(c).Size(5, 5).Radius(99).Background(tint).
-				Absolute().Top(6).Right(6).PassThrough()
+				Absolute().Top(5).Right(5).PassThrough()
 		}
 	})
 	return card.Changed()
@@ -935,18 +949,40 @@ func (a *App) submitS3Host() {
 	}()
 }
 
+func s3UsesTemporaryToggle(presetID string) bool {
+	if presetID == s3prov.ProviderR2 {
+		return true
+	}
+	preset, ok := s3prov.PresetByID(presetID)
+	return ok && preset.ManualOnly
+}
+
 func (a *App) prepareS3Config() (s3prov.Config, bool) {
 	cfg := a.s3Config
+	cfg.Provider = s3prov.ResolveProvider(a.s3Preset, cfg.Endpoint)
 	cfg.Name = strings.TrimSpace(a.addHostName)
 	cfg.Bucket = strings.TrimSpace(cfg.Bucket)
-	cfg.Region = strings.TrimSpace(cfg.Region)
+	cfg.Region = s3prov.NormalizeRegion(cfg.Provider, cfg.Region)
 	cfg.Profile = strings.TrimSpace(cfg.Profile)
 	cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
-	if a.s3Preset != "aws" && cfg.Endpoint == "" {
+
+	preset, _ := s3prov.PresetByID(cfg.Provider)
+	if preset.ManualOnly {
+		cfg.Manual = true
+		cfg.Profile = ""
+	}
+	if preset.AutoEndpoint {
+		if cfg.Endpoint == "" && !s3prov.ValidRegionSlug(cfg.Region) {
+			a.addHostErr = a.tf("s3.region_required", preset.DefaultRegion)
+			return cfg, false
+		}
+		return cfg, true
+	}
+	if cfg.Provider != s3prov.ProviderAWS && cfg.Endpoint == "" {
 		a.addHostErr = a.t("remote.err_endpoint")
 		return cfg, false
 	}
-	if a.s3Preset == "r2" {
+	if cfg.Provider == s3prov.ProviderR2 {
 		endpoint, err := url.Parse(cfg.Endpoint)
 		if err != nil || endpoint.Scheme != "https" || !strings.HasSuffix(strings.ToLower(endpoint.Hostname()), ".r2.cloudflarestorage.com") {
 			a.addHostErr = a.t("s3.r2_endpoint")
@@ -958,7 +994,7 @@ func (a *App) prepareS3Config() (s3prov.Config, bool) {
 
 func (a *App) prepareS3Credentials(cfg s3prov.Config) (s3prov.Credentials, bool) {
 	creds := a.s3Credentials
-	if a.s3Preset == "r2" && cfg.Manual {
+	if s3UsesTemporaryToggle(a.s3Preset) && cfg.Manual {
 		if !a.s3R2Temporary {
 			creds.SessionToken = ""
 		} else if creds.SessionToken == "" &&
@@ -971,48 +1007,116 @@ func (a *App) prepareS3Credentials(cfg s3prov.Config) (s3prov.Credentials, bool)
 }
 
 func inferS3Preset(cfg s3prov.Config) string {
-	endpoint := strings.ToLower(strings.TrimSpace(cfg.Endpoint))
-	if strings.Contains(endpoint, ".r2.cloudflarestorage.com") {
-		return "r2"
+	return s3prov.ResolveProvider(cfg.Provider, cfg.Endpoint)
+}
+
+func (a *App) selectS3Preset(id string) {
+	preset, ok := s3prov.PresetByID(id)
+	if !ok {
+		return
 	}
-	if endpoint != "" {
-		return "custom"
+	cfg := &a.s3Config
+	prev := a.s3Preset
+	if preset.ManualOnly {
+		cfg.Manual = true
+		cfg.Profile = ""
+	} else if preset.ID == s3prov.ProviderR2 && prev != s3prov.ProviderR2 && a.addHostMode == "add" {
+		cfg.Manual = true
 	}
-	return "aws"
+	a.s3Preset = preset.ID
+	cfg.Provider = preset.ID
+	cfg.Region = preset.DefaultRegion
+	cfg.Endpoint = ""
+	cfg.PathStyle = preset.DefaultPathStyle
+	cfg.ConditionalWrites = preset.DefaultConditionalWrites
+	a.s3R2Advanced = false
+	a.s3R2Temporary = false
+	a.addHostErr = ""
+}
+
+func (a *App) s3PresetDisplayMeta(id string) (label string, icon *ui.SVG, tint ui.Color) {
+	p := a.palette
+	switch id {
+	case s3prov.ProviderAWS:
+		return a.t("s3.provider.aws"), theme.IconDatabase, p.IconAmber
+	case s3prov.ProviderR2:
+		return a.t("s3.provider.r2"), theme.IconGlobe, p.IconAmber
+	case s3prov.ProviderAliyunOSS:
+		return a.t("s3.provider.aliyun_oss"), theme.IconCloud, p.IconAmber
+	case s3prov.ProviderTencentCOS:
+		return a.t("s3.provider.tencent_cos"), theme.IconCloud, p.IconBlue
+	case s3prov.ProviderQiniuKodo:
+		return a.t("s3.provider.qiniu_kodo"), theme.IconCloud, p.IconCyan
+	case s3prov.ProviderVolcengineTOS:
+		return a.t("s3.provider.volcengine_tos"), theme.IconCloud, p.IconIndigo
+	default:
+		return a.t("s3.custom"), theme.IconServer, p.IconBlue
+	}
+}
+
+func (a *App) s3ProviderFieldHints(id string) (regionTip, bucketPh, bucketTip, accessLabel, secretLabel, accessTip string) {
+	bucketPh = "my-bucket"
+	accessLabel, secretLabel = "Access Key", "Secret Key"
+	switch id {
+	case s3prov.ProviderR2:
+		accessLabel, secretLabel = "Access Key ID", "Secret Access Key"
+		accessTip = a.t("s3.r2_access_key_tip")
+	case s3prov.ProviderAliyunOSS:
+		regionTip = a.t("s3.aliyun_region_tip")
+		accessLabel, secretLabel = "AccessKey ID", "AccessKey Secret"
+		accessTip = a.t("s3.aliyun_access_key_tip")
+	case s3prov.ProviderTencentCOS:
+		bucketPh = "my-bucket-1250000000"
+		bucketTip = a.t("s3.tencent_bucket_tip")
+		regionTip = a.t("s3.tencent_region_tip")
+		accessLabel, secretLabel = "SecretId", "SecretKey"
+		accessTip = a.t("s3.tencent_access_key_tip")
+	case s3prov.ProviderQiniuKodo:
+		regionTip = a.t("s3.qiniu_region_tip")
+		accessLabel, secretLabel = "AccessKey", "SecretKey"
+		accessTip = a.t("s3.qiniu_access_key_tip")
+	case s3prov.ProviderVolcengineTOS:
+		regionTip = a.t("s3.volcengine_region_tip")
+		accessLabel, secretLabel = "Access Key ID", "Secret Access Key"
+		accessTip = a.t("s3.volcengine_access_key_tip")
+	}
+	return
 }
 
 func (a *App) viewS3ConnectionFields(c *ui.Context) {
 	p := a.palette
 	cfg := &a.s3Config
-	presets := []struct {
-		id     string
-		label  string
-		region string
-		icon   *ui.SVG
-		tint   ui.Color
-	}{
-		{"aws", "AWS S3", "us-east-1", theme.IconDatabase, p.IconAmber},
-		{"r2", "Cloudflare R2", "auto", theme.IconGlobe, p.IconAmber},
-		{"custom", a.t("s3.custom"), "us-east-1", theme.IconServer, p.IconBlue},
-	}
+	allPresets := s3prov.Presets()
+	const cols = 4
 
 	ui.RadioGroup(c, func() {
-		for _, ch := range presets {
-			cur := a.s3Preset
-			if a.viewCompactRadioCard(c, "s3-preset:"+ch.id, &cur, ch.id, ch.icon, ch.label, ch.tint) && !a.addHostBusy {
-				if ch.id == "r2" && a.s3Preset != "r2" && a.addHostMode == "add" {
-					cfg.Manual = true
-				}
-				a.s3Preset, cfg.Region = ch.id, ch.region
-				cfg.Endpoint = ""
-				cfg.PathStyle = ch.id != "aws"
-				cfg.ConditionalWrites = ch.id != "custom"
+		ui.Column(c).FillWidth().Gap(6).Children(func() {
+			for rowStart := 0; rowStart < len(allPresets); rowStart += cols {
+				rowEnd := min(rowStart+cols, len(allPresets))
+				ui.Row(c).FillWidth().Gap(6).Children(func() {
+					for _, preset := range allPresets[rowStart:rowEnd] {
+						label, icon, tint := a.s3PresetDisplayMeta(preset.ID)
+						cur := a.s3Preset
+						if a.viewCompactRadioCard(c, "s3-preset:"+preset.ID, &cur, preset.ID, icon, label, tint) && !a.addHostBusy {
+							a.selectS3Preset(preset.ID)
+						}
+					}
+					for pad := rowEnd - rowStart; pad < cols; pad++ {
+						ui.Box(c).Grow(1).MinWidth(0)
+					}
+				})
 			}
-		}
-	}).Row().FillWidth().Gap(8).Label(a.t("s3.provider_group"))
+		})
+	}).FillWidth().Label(a.t("s3.provider_group"))
 
-	r2 := a.s3Preset == "r2"
-	if a.s3Preset == "aws" {
+	activePreset, _ := s3prov.PresetByID(a.s3Preset)
+	r2 := a.s3Preset == s3prov.ProviderR2
+	autoEP := activePreset.AutoEndpoint
+	hasAdvanced := r2 || autoEP
+	usesTempToggle := s3UsesTemporaryToggle(a.s3Preset)
+	regionTip, bucketPh, bucketTip, accessLabel, secretLabel, accessTip := a.s3ProviderFieldHints(a.s3Preset)
+
+	if a.s3Preset == s3prov.ProviderAWS || autoEP {
 		ui.Row(c).FillWidth().Gap(12).Children(func() {
 			ui.Box(c).Grow(2).MinWidth(0).Children(func() {
 				a.viewModalField(c, modalFieldSpec{
@@ -1023,15 +1127,22 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 					optional:    true,
 				})
 			})
-			ui.Box(c).Width(152).Children(func() {
+			ui.Box(c).Width(172).Children(func() {
 				a.viewModalField(c, modalFieldSpec{
-					key:         "s3-aws-region",
+					key:         "s3-region",
 					label:       a.t("s3.region"),
 					val:         &cfg.Region,
-					placeholder: "us-east-1",
+					placeholder: activePreset.DefaultRegion,
+					tip:         regionTip,
 				})
 			})
 		})
+		if autoEP && strings.TrimSpace(cfg.Endpoint) == "" {
+			if derived := s3prov.DeriveEndpoint(a.s3Preset, cfg.Region); derived != "" {
+				ui.Text(c, a.tf("s3.derived_endpoint", derived)).
+					Font("DejaVu Sans Mono").FontSize(10.5).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
+			}
+		}
 	} else {
 		a.viewModalField(c, modalFieldSpec{
 			key:         "s3-name",
@@ -1047,7 +1158,8 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 			key:         "s3-bucket",
 			label:       a.t("s3.bucket"),
 			val:         &cfg.Bucket,
-			placeholder: "my-bucket",
+			placeholder: bucketPh,
+			tip:         bucketTip,
 		},
 		modalFieldSpec{
 			key:         "s3-prefix",
@@ -1060,14 +1172,14 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 	)
 
 	switch a.s3Preset {
-	case "r2":
+	case s3prov.ProviderR2:
 		a.viewModalField(c, modalFieldSpec{
 			key:         "s3-r2-endpoint",
 			label:       "S3 API Endpoint",
 			val:         &cfg.Endpoint,
 			placeholder: "https://<account-id>.r2.cloudflarestorage.com",
 		})
-	case "custom":
+	case s3prov.ProviderCustom:
 		ui.Row(c).FillWidth().Gap(12).Children(func() {
 			ui.Box(c).Grow(2).MinWidth(0).Children(func() {
 				a.viewModalField(c, modalFieldSpec{
@@ -1090,17 +1202,21 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 
 	ui.Row(c).FillWidth().Gap(18).AlignItems(ui.Center).Children(func() {
 		a.viewModalCheckbox(c, "s3-read-only", a.t("s3.read_only"), a.t("s3.read_only_tip"), &cfg.ReadOnly)
-		if !r2 {
+		if !hasAdvanced {
 			a.viewModalCheckbox(c, "s3-path-style", a.t("s3.path_style"), a.t("s3.path_style_tip"), &cfg.PathStyle)
 		}
-		if a.s3Preset == "custom" {
+		if a.s3Preset == s3prov.ProviderCustom {
 			a.viewModalCheckbox(c, "s3-conditional", a.t("s3.conditional"), a.t("s3.conditional_tip"), &cfg.ConditionalWrites)
 		}
-		if r2 {
+		if hasAdvanced {
 			ui.Spacer(c)
+			advLabel := a.t("s3.advanced")
+			if r2 {
+				advLabel = a.t("s3.r2_advanced")
+			}
 			adv := ui.Row(c.Key("s3-r2-advanced")).Height(24).PaddingX(6).Radius(5).
 				AlignItems(ui.Center).Gap(5).Cursor(ui.CursorPointer).
-				Role(ui.RoleButton).Label(a.t("s3.r2_advanced")).
+				Role(ui.RoleButton).Label(advLabel).
 				Expanded(a.s3R2Advanced).Disabled(a.addHostBusy)
 			advFg := p.TextSecondary
 			if adv.Hovered() && !a.addHostBusy {
@@ -1113,7 +1229,7 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 					icon = theme.IconChevronDown
 				}
 				ui.Icon(c, icon).Size(12, 12).TextColor(p.TextMuted)
-				ui.Text(c, a.t("s3.r2_advanced")).FontSize(11.5).FontWeight(500).TextColor(advFg).SingleLine()
+				ui.Text(c, advLabel).FontSize(11.5).FontWeight(500).TextColor(advFg).SingleLine()
 			})
 			if adv.Clicked() && !a.addHostBusy {
 				a.s3R2Advanced = !a.s3R2Advanced
@@ -1121,39 +1237,65 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 		}
 	})
 
-	if r2 && a.s3R2Advanced {
-		ui.Row(c).FillWidth().Padding(10, 12).Gap(14).Radius(8).AlignItems(ui.End).
-			Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-				a.viewModalField(c, modalFieldSpec{
-					key:         "s3-r2-region",
-					label:       a.t("s3.region"),
-					val:         &cfg.Region,
-					placeholder: "auto",
+	if hasAdvanced && a.s3R2Advanced {
+		if r2 {
+			ui.Row(c).FillWidth().Padding(10, 12).Gap(14).Radius(8).AlignItems(ui.End).
+				Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
+				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+					a.viewModalField(c, modalFieldSpec{
+						key:         "s3-r2-region",
+						label:       a.t("s3.region"),
+						val:         &cfg.Region,
+						placeholder: "auto",
+					})
+				})
+				ui.Box(c).PaddingBottom(4).Children(func() {
+					a.viewModalCheckbox(c, "s3-r2-path-style", a.t("s3.path_style"), a.t("s3.path_style_tip"), &cfg.PathStyle)
 				})
 			})
-			ui.Box(c).PaddingBottom(4).Children(func() {
-				a.viewModalCheckbox(c, "s3-r2-path-style", a.t("s3.path_style"), a.t("s3.path_style_tip"), &cfg.PathStyle)
+		} else {
+			derivedPh := s3prov.DeriveEndpoint(a.s3Preset, cfg.Region)
+			if derivedPh == "" {
+				derivedPh = s3prov.DeriveEndpoint(a.s3Preset, activePreset.DefaultRegion)
+			}
+			ui.Column(c).FillWidth().Padding(10, 12).Gap(10).Radius(8).
+				Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
+				a.viewModalField(c, modalFieldSpec{
+					key:         "s3-custom-override-endpoint",
+					label:       a.t("s3.custom_endpoint"),
+					val:         &cfg.Endpoint,
+					placeholder: derivedPh,
+					optional:    true,
+					tip:         a.t("s3.custom_endpoint_tip"),
+				})
+				ui.Row(c).FillWidth().Gap(18).AlignItems(ui.Center).Children(func() {
+					a.viewModalCheckbox(c, "s3-adv-path-style", a.t("s3.path_style"), a.t("s3.path_style_tip"), &cfg.PathStyle)
+					a.viewModalCheckbox(c, "s3-adv-conditional", a.t("s3.conditional"), a.t("s3.conditional_tip"), &cfg.ConditionalWrites)
+				})
 			})
-		})
+		}
 	}
 
 	ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 
-	authMode := "profile"
-	if cfg.Manual {
-		authMode = "manual"
+	if activePreset.ManualOnly {
+		cfg.Manual = true
+	} else {
+		authMode := "profile"
+		if cfg.Manual {
+			authMode = "manual"
+		}
+		ui.RadioGroup(c, func() {
+			curProfile := authMode
+			if a.viewCompactRadioCard(c, "s3-auth:profile", &curProfile, "profile", theme.IconUser, "AWS Profile", p.IconIndigo) && !a.addHostBusy {
+				cfg.Manual = false
+			}
+			curManual := authMode
+			if a.viewCompactRadioCard(c, "s3-auth:manual", &curManual, "manual", theme.IconKey, a.t("s3.manual"), p.IconCyan) && !a.addHostBusy {
+				cfg.Manual = true
+			}
+		}).Row().FillWidth().Gap(8).Label(a.t("s3.auth_group"))
 	}
-	ui.RadioGroup(c, func() {
-		curProfile := authMode
-		if a.viewCompactRadioCard(c, "s3-auth:profile", &curProfile, "profile", theme.IconUser, "AWS Profile", p.IconIndigo) && !a.addHostBusy {
-			cfg.Manual = false
-		}
-		curManual := authMode
-		if a.viewCompactRadioCard(c, "s3-auth:manual", &curManual, "manual", theme.IconKey, a.t("s3.manual"), p.IconCyan) && !a.addHostBusy {
-			cfg.Manual = true
-		}
-	}).Row().FillWidth().Gap(8).Label(a.t("s3.auth_group"))
 
 	if cfg.Manual {
 		accessPlaceholder := ""
@@ -1164,14 +1306,8 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 			secretPlaceholder = a.t("remote.keep_credentials")
 			tokenPlaceholder = a.t("remote.keep_credentials")
 		}
-		accessLabel, secretLabel := "Access Key", "Secret Key"
-		accessTip := ""
-		if r2 {
-			accessLabel, secretLabel = "Access Key ID", "Secret Access Key"
-			accessTip = a.t("s3.r2_access_key_tip")
-			if tokenPlaceholder == "" {
-				tokenPlaceholder = a.t("s3.r2_session_token_hint")
-			}
+		if usesTempToggle && tokenPlaceholder == "" {
+			tokenPlaceholder = a.t("s3.r2_session_token_hint")
 		}
 		a.viewModalFieldPair(c,
 			modalFieldSpec{
@@ -1189,16 +1325,22 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 				password:    true,
 			},
 		)
-		if r2 {
-			a.viewModalCheckbox(c, "s3-r2-temporary", a.t("s3.r2_temporary"), a.t("s3.r2_temporary_tip"), &a.s3R2Temporary)
+		if usesTempToggle {
+			tempLabel := a.t("s3.temporary_credentials")
+			tempTip := a.t("s3.temporary_tip")
+			if r2 {
+				tempLabel = a.t("s3.r2_temporary")
+				tempTip = a.t("s3.r2_temporary_tip")
+			}
+			a.viewModalCheckbox(c, "s3-r2-temporary", tempLabel, tempTip, &a.s3R2Temporary)
 		}
-		if !r2 || a.s3R2Temporary {
+		if !usesTempToggle || a.s3R2Temporary {
 			a.viewModalField(c, modalFieldSpec{
 				key:         "s3-session-token",
 				label:       "Session Token",
 				val:         &a.s3Credentials.SessionToken,
 				placeholder: tokenPlaceholder,
-				optional:    !r2,
+				optional:    !usesTempToggle,
 				password:    true,
 				tip:         a.t("s3.session_token_tip"),
 			})

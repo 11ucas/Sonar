@@ -64,14 +64,14 @@ func TestAddDeviceModalRadioCardsOptionalityCheckboxesAndTooltips(t *testing.T) 
 		t.Fatalf("expected Sonar Connect URL tooltip")
 	}
 
-	// Switch to S3 via radio card.
-	clickAccessRole(t, tt, ui.RoleRadio, "S3")
+	// Switch to Object Storage via radio card.
+	clickAccessRole(t, tt, ui.RoleRadio, app.t("remote.object_storage"))
 	if app.addHostKind != "s3" {
 		t.Fatalf("expected addHostKind=s3, got %q", app.addHostKind)
 	}
-	s3Radio, ok := tt.AccessByRole(ui.RoleRadio, "S3")
+	s3Radio, ok := tt.AccessByRole(ui.RoleRadio, app.t("remote.object_storage"))
 	if !ok || !s3Radio.Checked {
-		t.Fatalf("expected S3 radio card checked")
+		t.Fatalf("expected Object Storage radio card checked")
 	}
 
 	// Tier-2 provider radio cards + Tier-3 auth radio cards + optional badges + checkbox tooltips.
@@ -237,5 +237,141 @@ func TestAddDeviceModalImportSSHPrivateKey(t *testing.T) {
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleButton, "导入私钥"); !ok {
 		t.Fatalf("expected Chinese 导入私钥 button")
+	}
+}
+
+func TestAddDeviceModalDomesticCloudStoragePresets(t *testing.T) {
+	app, _, _ := newSettingsDevicesTestApp(t)
+	app.openAddHostModal()
+	tt := ui.NewTester(app.View, 1280, 860)
+	tt.Frame()
+
+	clickAccessRole(t, tt, ui.RoleRadio, app.t("remote.object_storage"))
+
+	cases := []struct {
+		presetKey     string
+		providerID    string
+		defaultRegion string
+		derivedEP     string
+		accessLabel   string
+		secretLabel   string
+		regionTipKey  string
+		accessTipKey  string
+		bucketTipKey  string
+	}{
+		{
+			presetKey:     "s3.provider.aliyun_oss",
+			providerID:    "aliyun-oss",
+			defaultRegion: "cn-hangzhou",
+			derivedEP:     "https://s3.oss-cn-hangzhou.aliyuncs.com",
+			accessLabel:   "AccessKey ID",
+			secretLabel:   "AccessKey Secret",
+			regionTipKey:  "s3.aliyun_region_tip",
+			accessTipKey:  "s3.aliyun_access_key_tip",
+		},
+		{
+			presetKey:     "s3.provider.tencent_cos",
+			providerID:    "tencent-cos",
+			defaultRegion: "ap-guangzhou",
+			derivedEP:     "https://cos.ap-guangzhou.myqcloud.com",
+			accessLabel:   "SecretId",
+			secretLabel:   "SecretKey",
+			regionTipKey:  "s3.tencent_region_tip",
+			accessTipKey:  "s3.tencent_access_key_tip",
+			bucketTipKey:  "s3.tencent_bucket_tip",
+		},
+		{
+			presetKey:     "s3.provider.qiniu_kodo",
+			providerID:    "qiniu-kodo",
+			defaultRegion: "cn-east-1",
+			derivedEP:     "https://s3.cn-east-1.qiniucs.com",
+			accessLabel:   "AccessKey",
+			secretLabel:   "SecretKey",
+			regionTipKey:  "s3.qiniu_region_tip",
+			accessTipKey:  "s3.qiniu_access_key_tip",
+		},
+		{
+			presetKey:     "s3.provider.volcengine_tos",
+			providerID:    "volcengine-tos",
+			defaultRegion: "cn-beijing",
+			derivedEP:     "https://tos-s3-cn-beijing.volces.com",
+			accessLabel:   "Access Key ID",
+			secretLabel:   "Secret Access Key",
+			regionTipKey:  "s3.volcengine_region_tip",
+			accessTipKey:  "s3.volcengine_access_key_tip",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.providerID, func(t *testing.T) {
+			clickAccessRole(t, tt, ui.RoleRadio, app.t(tc.presetKey))
+			if app.s3Preset != tc.providerID || app.s3Config.Provider != tc.providerID {
+				t.Fatalf("expected preset=%q, got preset=%q cfg.Provider=%q", tc.providerID, app.s3Preset, app.s3Config.Provider)
+			}
+			if app.s3Config.Region != tc.defaultRegion || app.s3Config.PathStyle || app.s3Config.ConditionalWrites || !app.s3Config.Manual {
+				t.Fatalf("unexpected defaults for %s: %+v", tc.providerID, app.s3Config)
+			}
+			if _, ok := tt.AccessByRole(ui.RoleRadio, "AWS Profile"); ok {
+				t.Fatalf("expected AWS Profile auth toggle to be hidden for %s", tc.providerID)
+			}
+			if !tt.HasText(app.tf("s3.derived_endpoint", tc.derivedEP)) {
+				t.Fatalf("expected derived endpoint preview %q for %s", tc.derivedEP, tc.providerID)
+			}
+			if !tt.HasText(tc.accessLabel) || !tt.HasText(tc.secretLabel) {
+				t.Fatalf("expected vendor credential labels %q/%q for %s", tc.accessLabel, tc.secretLabel, tc.providerID)
+			}
+			if !hasAccessTooltip(tt, app.t(tc.regionTipKey)) || !hasAccessTooltip(tt, app.t(tc.accessTipKey)) {
+				t.Fatalf("expected vendor region and access key tooltips for %s", tc.providerID)
+			}
+			if tc.bucketTipKey != "" && !hasAccessTooltip(tt, app.t(tc.bucketTipKey)) {
+				t.Fatalf("expected bucket tooltip %q for %s", tc.bucketTipKey, tc.providerID)
+			}
+
+			// Advanced settings disclosure reveals Custom Endpoint, Path style, and Conditional writes.
+			if tt.HasText(app.t("s3.custom_endpoint")) {
+				t.Fatalf("expected Custom Endpoint to be hidden before expanding Advanced settings")
+			}
+			clickAccessRole(t, tt, ui.RoleButton, app.t("s3.advanced"))
+			if !tt.HasText(app.t("s3.custom_endpoint")) {
+				t.Fatalf("expected Custom Endpoint field inside expanded Advanced settings")
+			}
+			if _, ok := tt.AccessByRole(ui.RoleCheckBox, app.t("s3.path_style")); !ok {
+				t.Fatalf("expected Path style checkbox inside Advanced settings")
+			}
+			if _, ok := tt.AccessByRole(ui.RoleCheckBox, app.t("s3.conditional")); !ok {
+				t.Fatalf("expected Conditional writes checkbox inside Advanced settings")
+			}
+
+			// Temporary credentials checkbox toggles Session Token field.
+			if tt.HasText("Session Token") {
+				t.Fatalf("expected Session Token hidden until temporary credentials enabled")
+			}
+			clickAccessRole(t, tt, ui.RoleCheckBox, app.t("s3.temporary_credentials"))
+			if !tt.HasText("Session Token") {
+				t.Fatalf("expected Session Token shown after enabling temporary credentials")
+			}
+		})
+	}
+
+	// Verify Aliyun region normalization and invalid region error in prepareS3Config.
+	app.selectS3Preset("aliyun-oss")
+	app.s3Config.Bucket = "demo-bucket"
+	app.s3Config.Region = "oss-cn-shanghai"
+	cfg, ok := app.prepareS3Config()
+	if !ok || cfg.Region != "cn-shanghai" || cfg.Provider != "aliyun-oss" || !cfg.Manual {
+		t.Fatalf("expected Aliyun oss- region prefix to normalize cleanly, got ok=%v cfg=%+v err=%q", ok, cfg, app.addHostErr)
+	}
+	app.s3Config.Region = "bad/region"
+	if _, ok := app.prepareS3Config(); ok || app.addHostErr == "" {
+		t.Fatalf("expected invalid region slug to fail prepareS3Config")
+	}
+
+	// Chinese localization check for top-level card and all 4 domestic preset labels.
+	app.SetLanguage(i18n.LangZH)
+	tt.Frame()
+	for _, want := range []string{"对象存储", "阿里云 OSS", "腾讯云 COS", "七牛云 Kodo", "火山引擎 TOS"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected Chinese label %q in Add Device modal", want)
+		}
 	}
 }

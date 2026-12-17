@@ -249,11 +249,18 @@ type PathResolver interface {
 	DisplayPath(p string) string
 }
 
+// BadgeProvider is optionally implemented by providers that display a specific UI badge
+// (for example, "AWS S3", "R2", "OSS", "COS", "Kodo", or "TOS").
+type BadgeProvider interface {
+	Badge() string
+}
+
 // HostInfo describes a registered host for UI display.
 type HostInfo struct {
 	ID           HostID
 	Name         string
 	Kind         string // "local" | "daemon" | "ssh" | "s3"
+	Badge        string
 	HomeDir      string
 	Online       bool
 	Capabilities Capabilities
@@ -328,10 +335,15 @@ func (r *Registry) Hosts() []HostInfo {
 	out := make([]HostInfo, 0, len(r.order))
 	for _, id := range r.order {
 		p := r.providers[id]
+		badge := ""
+		if bp, ok := p.(BadgeProvider); ok {
+			badge = bp.Badge()
+		}
 		out = append(out, HostInfo{
 			ID:           id,
 			Name:         p.DisplayName(),
 			Kind:         p.Kind(),
+			Badge:        badge,
 			HomeDir:      p.HomeDir(),
 			Online:       p.Online(),
 			Capabilities: p.Capabilities(),

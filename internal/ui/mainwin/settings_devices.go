@@ -144,7 +144,7 @@ func (a *App) viewSettingsDeviceRow(c *ui.Context, device engine.HostDevice) {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Box(c).Size(6, 6).Radius(99).Background(dotColor)
 				ui.Text(c, name).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
-				a.viewDeviceKindBadge(c, device.Kind)
+				a.viewDeviceKindBadge(c, device.Kind, device.Badge)
 				if statusLabel != "" {
 					ui.Box(c).Padding(1, 5).Radius(4).Background(p.BgKbd).Children(func() {
 						ui.Text(c, statusLabel).FontSize(9.5).FontWeight(500).TextColor(p.TextMuted).SingleLine()
@@ -195,7 +195,7 @@ func (a *App) deviceActionButton(c *ui.Context, key string, icon *ui.SVG, tip st
 	return btn
 }
 
-func (a *App) viewDeviceKindBadge(c *ui.Context, kind string) {
+func (a *App) viewDeviceKindBadge(c *ui.Context, kind, badge string) {
 	p := a.palette
 	label := "S3"
 	switch kind {
@@ -205,6 +205,10 @@ func (a *App) viewDeviceKindBadge(c *ui.Context, kind string) {
 		label = a.t("device.connect_badge")
 	case "ssh":
 		label = a.t("device.ssh_badge")
+	case "s3":
+		if b := strings.TrimSpace(badge); b != "" {
+			label = b
+		}
 	}
 	ui.Box(c).Padding(1, 5).Radius(4).Background(p.BgKbd).Children(func() {
 		ui.Text(c, label).FontSize(9.5).TextColor(p.TextMuted).SingleLine()
