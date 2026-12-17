@@ -454,9 +454,9 @@ func TestMultiColumnAutoScrollToLastColumnAndActivePreviewTabColumn(t *testing.T
 	if len(tab.MultiCol.Columns) != 5 {
 		t.Fatalf("expected 5 child columns, got %d", len(tab.MultiCol.Columns))
 	}
-	// Expanding 6 columns (~1326px) in a 1080px window must auto-scroll right so Column 5 is visible.
-	if tab.MultiCol.ScrollState.X <= 0 {
-		t.Fatalf("expected auto-scroll to rightmost column (ScrollState.X > 0), got X=%.1f MaxX=%.1f",
+	// Expanding 6 columns (~1326px) in a 1080px window must auto-scroll right all the way so Column 5 is completely visible.
+	if tab.MultiCol.ScrollState.MaxX <= 0 || tab.MultiCol.ScrollState.X < tab.MultiCol.ScrollState.MaxX-2 {
+		t.Fatalf("expected auto-scroll to keep last column completely inside viewport, got X=%.1f MaxX=%.1f",
 			tab.MultiCol.ScrollState.X, tab.MultiCol.ScrollState.MaxX)
 	}
 

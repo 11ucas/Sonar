@@ -94,10 +94,11 @@ type MultiColumnState struct {
 	Columns           []*PreviewColumn
 	ClosingColumns    []*PreviewColumn
 	FocusedCol        int // 0 = Column 0 (root list), 1..N = Columns[FocusedCol-1]
-	ScrollState       ui.ScrollState
-	ScrollTargetCol   int // -1 = none; 0..N = column index to keep scrolled into view
+	ScrollState        ui.ScrollState
+	ScrollTargetCol    int // -1 = none; 0..N = column index to keep scrolled into view
 	ScrollTargetSmooth bool
-	LastShellWidth    float32
+	ScrollTargetStart  time.Time
+	LastShellWidth     float32
 	LastPreviewOpen   bool
 	LastPreviewTabID  uint64
 	innerLoadGen      uint64
@@ -184,6 +185,7 @@ func (a *App) closeMultiColumn(t *Tab) {
 	t.MultiCol.FocusedCol = 0
 	t.MultiCol.ScrollTargetCol = -1
 	t.MultiCol.ScrollTargetSmooth = false
+	t.MultiCol.ScrollTargetStart = time.Time{}
 	t.MultiCol.innerLoadGen++
 }
 
@@ -206,6 +208,7 @@ func (a *App) closeMultiColumnImmediate(t *Tab) {
 	t.MultiCol.FocusedCol = 0
 	t.MultiCol.ScrollTargetCol = -1
 	t.MultiCol.ScrollTargetSmooth = false
+	t.MultiCol.ScrollTargetStart = time.Time{}
 	t.MultiCol.LastShellWidth = 0
 	t.MultiCol.LastPreviewOpen = false
 	t.MultiCol.LastPreviewTabID = 0
@@ -261,6 +264,7 @@ func (a *App) openMultiColumnForEntry(t *Tab, ent provider.Entry) {
 	t.MultiCol.Columns = []*PreviewColumn{col}
 	t.MultiCol.ScrollTargetCol = 1
 	t.MultiCol.ScrollTargetSmooth = false
+	t.MultiCol.ScrollTargetStart = time.Time{}
 	a.startColumnLoad(t, col, false)
 }
 
@@ -313,6 +317,7 @@ func (a *App) openMultiColumnChild(t *Tab, parentColIdx int, item ColumnItem) {
 		t.MultiCol.Columns = append(t.MultiCol.Columns, col)
 		t.MultiCol.ScrollTargetCol = len(t.MultiCol.Columns)
 		t.MultiCol.ScrollTargetSmooth = false
+		t.MultiCol.ScrollTargetStart = time.Time{}
 		return
 	}
 
@@ -320,6 +325,7 @@ func (a *App) openMultiColumnChild(t *Tab, parentColIdx int, item ColumnItem) {
 	t.MultiCol.Columns = append(t.MultiCol.Columns, col)
 	t.MultiCol.ScrollTargetCol = len(t.MultiCol.Columns)
 	t.MultiCol.ScrollTargetSmooth = false
+	t.MultiCol.ScrollTargetStart = time.Time{}
 	a.startColumnLoad(t, col, false)
 }
 

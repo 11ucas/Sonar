@@ -60,6 +60,7 @@ func (a *App) viewMultiColumnBrowser(c *ui.Context, t *Tab, dragState *dirPaneDr
 			if ownerCol := a.multiColumnIndexForPreviewTab(t, actTab); ownerCol >= 0 {
 				t.MultiCol.ScrollTargetCol = ownerCol
 				t.MultiCol.ScrollTargetSmooth = !viewportShrank
+				t.MultiCol.ScrollTargetStart = time.Time{}
 			}
 		}
 		t.MultiCol.LastPreviewOpen = t.ShowPreview
@@ -69,7 +70,7 @@ func (a *App) viewMultiColumnBrowser(c *ui.Context, t *Tab, dragState *dirPaneDr
 		}
 	}
 
-	// Compute rendered column spans and keep ScrollTargetCol visible.
+	// Compute planned column spans for scroll positioning.
 	colWidths := make([]float32, len(cols)+1)
 	colWidths[0] = rootW
 	if openProg > 0.01 {
@@ -84,19 +85,76 @@ func (a *App) viewMultiColumnBrowser(c *ui.Context, t *Tab, dragState *dirPaneDr
 		colWidths[idx+1] = displayW + 1
 	}
 
+	// Update ScrollState BEFORE TrackScroll runs so MyGo applies the scroll offset
+	// on this very frame, and keep tracking until Collapse/open animations have
+	// actually pushed MaxX to the full content width and ScrollState.X has arrived.
+	var scrollTargetIntoView = -1
+	if !closing && t.MultiCol.ScrollTargetCol >= 0 {
+		now := c.Now()
+		if t.MultiCol.ScrollTargetStart.IsZero() {
+			t.MultiCol.ScrollTargetStart = now
+		}
+		target := t.MultiCol.ScrollTargetCol
+		if target > len(cols) {
+			target = len(cols)
+		}
+		vpW := shellWidth
+		if vpW <= 0 {
+			vpW = t.MultiCol.LastShellWidth
+		}
+		if vpW > 0 {
+			prevX := t.MultiCol.ScrollState.X
+			prevMaxX := t.MultiCol.ScrollState.MaxX
+
+			var fullLeft, fullTotal float32
+			for i, w := range colWidths {
+				if i == target {
+					fullLeft = fullTotal
+				}
+				fullTotal += w
+			}
+			fullRight := fullLeft + colWidths[target]
+			expectedMaxX := fullTotal - vpW
+			if expectedMaxX < 0 {
+				expectedMaxX = 0
+			}
+			fullWant := computeColumnScrollX(prevX, vpW, fullTotal, fullLeft, fullRight)
+			layoutReady := openProg >= 0.999 && prevMaxX >= expectedMaxX-4.0
+
+			if diff := fullWant - prevX; diff < -0.5 || diff > 0.5 {
+				if t.MultiCol.ScrollTargetSmooth && layoutReady {
+					if !t.MultiCol.ScrollState.Scrolling() {
+						t.MultiCol.ScrollState.ScrollTo(fullWant, 0, panelExpandAnim)
+					}
+				} else {
+					t.MultiCol.ScrollState.X = fullWant
+					scrollTargetIntoView = target
+				}
+			} else if !layoutReady {
+				scrollTargetIntoView = target
+			}
+
+			arrived := fullWant-prevX >= -1.5 && fullWant-prevX <= 1.5
+			timedOut := now.Sub(t.MultiCol.ScrollTargetStart) > 500*time.Millisecond
+			if ((layoutReady && arrived) || timedOut) && !t.MultiCol.ScrollState.Scrolling() {
+				t.MultiCol.ScrollTargetCol = -1
+				t.MultiCol.ScrollTargetSmooth = false
+				t.MultiCol.ScrollTargetStart = time.Time{}
+			}
+		}
+	}
+
 	host := ui.Box(c.Key(fmt.Sprintf("multicolumn:host:%d", t.ID))).Grow(1).FillWidth().FillHeight()
 	host.Children(func() {
 		scrollEl := ui.ScrollHorizontal(c.Key(fmt.Sprintf("multicolumn:scroll:%d", t.ID))).
 			Fill().TrackScroll(&t.MultiCol.ScrollState)
 
-		var unitActualW []float32
-		if !closing && len(cols) > 0 {
-			unitActualW = make([]float32, len(cols))
-		}
-
 		scrollEl.Children(func() {
 			ui.Row(c.Key("multicolumn:row")).FillHeight().AlignItems(ui.Stretch).Children(func() {
-				a.viewMultiColumnRoot(c, t, dragState, topOffset, rootW, openProg)
+				rootEl := a.viewMultiColumnRoot(c, t, dragState, topOffset, rootW, openProg)
+				if scrollTargetIntoView == 0 {
+					rootEl.ScrollIntoView(ui.ScrollIntoViewOptions{Inline: ui.ScrollStart})
+				}
 				if openProg > 0.01 {
 					a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:0", t.ID), &t.MultiCol.RootWidth, openProg, topOffset+fileListHeaderHeight)
 				}
@@ -123,79 +181,12 @@ func (a *App) viewMultiColumnBrowser(c *ui.Context, t *Tab, dragState *dirPaneDr
 						a.viewMultiColumnChild(c, t, colIdx, col, dragState, topOffset, colW)
 						a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:%d", t.ID, col.ID), &col.Width, openProg, topOffset+fileListHeaderHeight)
 					})
-					if !closing {
-						unitActualW[idx] = unit.Bounds().W
+					if scrollTargetIntoView == colIdx {
+						unit.ScrollIntoView(ui.ScrollIntoViewOptions{Inline: ui.ScrollEnd})
 					}
 				}
 			})
 		})
-
-		// Apply target column horizontal scrolling so newly expanded columns and
-		// columns owning the active preview tab stay inside the visible viewport.
-		if !closing && t.MultiCol.ScrollTargetCol >= 0 {
-			target := t.MultiCol.ScrollTargetCol
-			if target > len(cols) {
-				target = len(cols)
-			}
-			vpW := scrollEl.Bounds().W
-			if vpW <= 0 {
-				vpW = shellWidth
-			}
-			if vpW > 0 {
-				// Track actual rendered widths while a new column is animating open with Collapse: true,
-				// and only consider the target settled once it has actually laid out at its full width.
-				effWidths := make([]float32, len(colWidths))
-				effWidths[0] = colWidths[0]
-				targetSettled := openProg >= 0.999
-				for idx := range cols {
-					planned := colWidths[idx+1]
-					actual := unitActualW[idx]
-					if actual <= 0 {
-						effWidths[idx+1] = planned
-						if idx+1 == target {
-							targetSettled = false
-						}
-					} else if actual < planned-1 {
-						effWidths[idx+1] = actual
-						if idx+1 == target {
-							targetSettled = false
-						}
-					} else {
-						effWidths[idx+1] = planned
-					}
-				}
-				var colLeft, totalW float32
-				for i, w := range effWidths {
-					if i == target {
-						colLeft = totalW
-					}
-					totalW += w
-				}
-				colRight := colLeft + effWidths[target]
-				wantX := computeColumnScrollX(t.MultiCol.ScrollState.X, vpW, totalW, colLeft, colRight)
-				if diff := wantX - t.MultiCol.ScrollState.X; diff < -0.5 || diff > 0.5 {
-					if t.MultiCol.ScrollTargetSmooth && targetSettled {
-						t.MultiCol.ScrollState.ScrollTo(wantX, 0, panelExpandAnim)
-					} else {
-						t.MultiCol.ScrollState.X = wantX
-					}
-				}
-				if targetSettled && !t.MultiCol.ScrollState.Scrolling() {
-					var fullLeft, fullTotal float32
-					for i, w := range colWidths {
-						if i == target {
-							fullLeft = fullTotal
-						}
-						fullTotal += w
-					}
-					fullWant := computeColumnScrollX(t.MultiCol.ScrollState.X, vpW, fullTotal, fullLeft, fullLeft+colWidths[target])
-					if d := fullWant - t.MultiCol.ScrollState.X; d >= -0.5 && d <= 0.5 {
-						t.MultiCol.ScrollTargetCol = -1
-						t.MultiCol.ScrollTargetSmooth = false
-					}
-				}
-			}
-		}
 
 		// Fade the list column header out during expand (1 -> 0) and back in during collapse (0 -> 1)
 		// without changing vertical space.
@@ -228,7 +219,7 @@ func (a *App) viewFadingListColumnHeader(c *ui.Context, t *Tab, topOffset float3
 	})
 }
 
-func (a *App) viewMultiColumnRoot(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32, w float32, openProg float32) {
+func (a *App) viewMultiColumnRoot(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32, w float32, openProg float32) ui.Element {
 	p := a.palette
 	items := t.Filtered
 	if t.CategoryID != "" && !t.recentView() {
@@ -329,6 +320,7 @@ func (a *App) viewMultiColumnRoot(c *ui.Context, t *Tab, dragState *dirPaneDragS
 			pendingAction()
 		}
 	})
+	return colBox
 }
 
 func (a *App) viewMultiColumnChild(c *ui.Context, t *Tab, colIdx int, col *PreviewColumn, dragState *dirPaneDragState, topOffset float32, w float32) ui.Element {
