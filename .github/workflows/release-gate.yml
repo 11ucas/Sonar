@@ -1,0 +1,90 @@
+name: Release Gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_issue:
+        description: "Daily release tracking issue number"
+        required: false
+        default: ""
+        type: string
+      pr_number:
+        description: "Release PR number for release/next"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: release-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      sha: ${{ steps.meta.outputs.sha }}
+      commit: ${{ steps.meta.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Compute Pre-version metadata
+        id: meta
+        run: |
+          COMMIT="$(git rev-parse HEAD)"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          VERSION="$(./packaging/next-version.sh preversion "$SHORT_SHA")"
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+
+  unit-tests:
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
+  e2e:
+    uses: ./.github/workflows/e2e.yml
+
+  publish-preversion:
+    needs: [prepare, unit-tests, e2e]
+    uses: ./.github/workflows/build-release.yml
+    with:
+      channel: preversion
+      version: ${{ needs.prepare.outputs.version }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      commit: ${{ needs.prepare.outputs.commit }}
+      sha: ${{ needs.prepare.outputs.sha }}
+      branch: ${{ github.ref_name }}
+      pr_number: ${{ inputs.pr_number }}
+      release_issue: ${{ inputs.release_issue }}
+    secrets: inherit
+
+  notify-failure:
+    needs: [prepare, unit-tests, e2e, publish-preversion]
+    if: failure() && inputs.release_issue != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report Release Gate failure on Daily Release Issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_url="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          gh issue comment "${{ inputs.release_issue }}" --repo "${{ github.repository }}" --body "❌ **Release Gate 未通过，已阻断本次发版合入**
+
+          - 提交：\`${{ github.ref_name }}\` @ \`${{ needs.prepare.outputs.sha }}\`
+          - 全量单元测试：\`${{ needs.unit-tests.result }}\`
+          - 多系统核心 E2E：\`${{ needs.e2e.result }}\`
+          - Pre-version 构建：\`${{ needs.publish-preversion.result }}\`
+          - 流水线日志：[查看详情](${run_url})
+
+          请修复问题并合入 \`main\`，系统将自动更新 \`release/next\` 并重跑发版门禁。"

@@ -13,12 +13,13 @@ die() {
 
 branch_slug() {
   local name="${1#feat/}"
+  name="${name#fix/}"
   name="${name%-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]}"
   printf '%s\n' "$name"
 }
 
 valid_branch() {
-  [[ "$1" =~ ^feat/[a-z0-9]+(-[a-z0-9]+)*-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+  [[ "$1" =~ ^(feat|fix)/[a-z0-9]+(-[a-z0-9]+)*-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
 }
 
 is_note() {
@@ -90,7 +91,7 @@ added_notes() {
 
 require_feature_note() {
   local branch="$1" slug path found=0 p
-  valid_branch "$branch" || die "branch must look like feat/<slug>-YYYY-MM-DD (got: $branch)"
+  valid_branch "$branch" || die "branch must look like feat/<slug>-YYYY-MM-DD or fix/<slug>-YYYY-MM-DD (got: $branch)"
   slug="$(branch_slug "$branch")"
   [[ "$slug" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "branch slug is empty after removing the date"
   path=".changesets/${slug}.md"
@@ -208,6 +209,18 @@ emit_issue_report() {
   fi
 }
 
+install_downloads() {
+  local version="$1"
+  cat <<EOF
+### Downloads
+- macOS Apple Silicon (\`arm64\`): \`Sonar-${version}-darwin-arm64.dmg\` / \`.zip\`
+- macOS Intel (\`amd64\`): \`Sonar-${version}-darwin-amd64.dmg\` / \`.zip\`
+- Windows (\`amd64\` / \`arm64\`): \`Sonar-${version}-windows-amd64.zip\` / \`Sonar-${version}-windows-arm64.zip\`
+- Linux (\`amd64\` / \`arm64\`): \`sonar-${version}-linux-amd64.tar.gz\` / \`sonar-${version}-linux-arm64.tar.gz\`
+- Android 13+ (\`arm64\`, \`x86_64\`): \`Sonar-${version}-android.apk\`
+EOF
+}
+
 install_alpha() {
   local repo="$1" commit="$2" tag="$3" version="$4"
   cat <<EOF
@@ -216,11 +229,28 @@ install_alpha() {
 curl -fsSL https://raw.githubusercontent.com/${repo}/${commit}/packaging/macos/install.sh | bash -s -- --version ${tag}
 \`\`\`
 
-### Manual Downloads
-- macOS Apple Silicon (\`arm64\`): \`Sonar-${version}-darwin-arm64.dmg\` / \`.zip\`
-- macOS Intel (\`amd64\`): \`Sonar-${version}-darwin-amd64.dmg\` / \`.zip\`
-- Linux \`amd64\`: \`sonar-${version}-linux-amd64.tar.gz\`
-- Linux \`arm64\`: \`sonar-${version}-linux-arm64.tar.gz\`
+EOF
+  install_downloads "$version"
+  cat <<EOF
+
+> **macOS note (ad-hoc signed build)**: If you download \`.dmg\` or \`.zip\` via a browser, drag \`Sonar.app\` to \`/Applications\` and run once:
+> \`\`\`bash
+> xattr -cr /Applications/Sonar.app
+> \`\`\`
+EOF
+}
+
+install_preversion() {
+  local repo="$1" commit="$2" tag="$3" version="$4"
+  cat <<EOF
+### Quick Install on macOS (recommended, no Gatekeeper quarantine)
+\`\`\`bash
+curl -fsSL https://raw.githubusercontent.com/${repo}/${commit}/packaging/macos/install.sh | bash -s -- --version ${tag}
+\`\`\`
+
+EOF
+  install_downloads "$version"
+  cat <<EOF
 
 > **macOS note (ad-hoc signed build)**: If you download \`.dmg\` or \`.zip\` via a browser, drag \`Sonar.app\` to \`/Applications\` and run once:
 > \`\`\`bash
@@ -230,12 +260,16 @@ EOF
 }
 
 install_main() {
-  local repo="$1" tag="$2"
+  local repo="$1" tag="$2" version="$3"
   cat <<EOF
 ### Quick Install on macOS (recommended, no Gatekeeper quarantine)
 \`\`\`bash
 curl -fsSL https://raw.githubusercontent.com/${repo}/main/packaging/macos/install.sh | bash -s -- --version ${tag}
 \`\`\`
+
+EOF
+  install_downloads "$version"
+  cat <<EOF
 
 > **Manual \`.dmg\` / \`.zip\` install on macOS**: Drag \`Sonar.app\` to \`/Applications\`. Because builds are ad-hoc signed without Apple Notarization, if macOS Gatekeeper blocks first launch after browser download, run once:
 > \`\`\`bash
@@ -383,11 +417,22 @@ case "$cmd" in
         echo
         install_alpha "$repo" "$commit" "$tag" "$version"
         ;;
+      preversion)
+        if [[ -n "$pr" ]]; then
+          printf 'Pre-version (RC) build published from Release PR #%s (`release/next` @ `%s`) after full unit tests and multi-system E2E passed.\n\n' "$pr" "$sha"
+        else
+          printf 'Pre-version (RC) build published from `release/next` @ `%s` after full unit tests and multi-system E2E passed.\n\n' "$sha"
+        fi
+        printf '## 更新\n\n'
+        emit_notes "$repo"
+        echo
+        install_preversion "$repo" "$commit" "$tag" "$version"
+        ;;
       main)
         printf '## 更新\n\n'
         emit_notes "$repo"
         echo
-        install_main "$repo" "$tag"
+        install_main "$repo" "$tag" "$version"
         ;;
       *)
         die "unknown channel: $channel"

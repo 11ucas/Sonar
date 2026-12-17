@@ -1,0 +1,141 @@
+name: Multi-System E2E
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Package Linux tarball and run core E2E suite
+        run: |
+          ./packaging/linux/build-tarball.sh amd64 0.0.0-e2e
+          mkdir -p /tmp/sonar-linux-e2e
+          tar -xzf dist/sonar-0.0.0-e2e-linux-amd64.tar.gz -C /tmp/sonar-linux-e2e
+          BIN="/tmp/sonar-linux-e2e/sonar-0.0.0-e2e-linux-amd64/bin/sonar"
+          SONAR_E2E_BINARY="$BIN" CGO_ENABLED=0 go test -tags=e2e -v -count=1 ./tests/e2e/...
+
+  e2e-macos:
+    runs-on: macos-15
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Package macOS app and run core E2E suite
+        env:
+          SONAR_ALLOW_ADHOC: "1"
+        run: |
+          ./packaging/macos/build-app.sh arm64 0.0.0-e2e
+          BIN="$PWD/dist/macos-arm64/Sonar.app/Contents/MacOS/sonar"
+          SONAR_E2E_BINARY="$BIN" go test -tags=e2e -v -count=1 ./tests/e2e/...
+
+      - name: Verify Spotlight on indexed fixtures
+        run: |
+          IMG="$(mktemp -u /tmp/sonar-spotlight-XXXXXX.dmg)"
+          VOL="/Volumes/SonarSpotlight"
+          cleanup() {
+            hdiutil detach "$VOL" -force >/dev/null 2>&1 || true
+            rm -f "$IMG"
+          }
+          trap cleanup EXIT
+          hdiutil create -size 64m -fs APFS -volname SonarSpotlight "$IMG"
+          hdiutil attach "$IMG" -owners on
+          sudo mdutil -i on "$VOL"
+          sudo mdutil -E "$VOL"
+          sudo mdutil -s "$VOL"
+          SONAR_NATIVE_SEARCH_ROOT="$VOL" go test -v ./internal/search -run '^TestNativeSystemSearch$' -count=1
+
+  e2e-windows:
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build Windows binary and run core E2E suite
+        shell: powershell
+        run: |
+          go build -o sonar.exe ./cmd/sonar
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:SONAR_E2E_BINARY = Join-Path (Get-Location) 'sonar.exe'
+          go test -tags=e2e -v -count=1 ./tests/e2e/...
+          exit $LASTEXITCODE
+
+      - name: Verify Windows Search on indexed fixtures
+        shell: powershell
+        run: |
+          if (-not (Get-Service WSearch -ErrorAction SilentlyContinue)) {
+            Install-WindowsFeature Search-Service
+          }
+          Set-Service WSearch -StartupType Automatic
+          Start-Service WSearch
+          $env:SONAR_NATIVE_SEARCH_ROOT = [Environment]::GetFolderPath('MyDocuments')
+          if (-not $env:SONAR_NATIVE_SEARCH_ROOT) { $env:SONAR_NATIVE_SEARCH_ROOT = Join-Path $HOME 'Documents' }
+          New-Item -ItemType Directory -Force $env:SONAR_NATIVE_SEARCH_ROOT | Out-Null
+          go test -v ./internal/search -run '^TestNativeSystemSearch$' -count=1
+          exit $LASTEXITCODE
+
+  e2e-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358'
+
+      - name: Build debug and instrumentation APKs
+        working-directory: android
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: Allow the Android emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install and run Android 13 E2E instrumentation & UI smoke tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          script: |
+            adb logcat -c
+            adb install android/app/build/outputs/apk/debug/app-debug.apk
+            adb install -t android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w io.github.sonarapp.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/sonar-instrumentation.log
+            grep -Eq 'OK \([0-9]+ tests?\)' /tmp/sonar-instrumentation.log || { adb logcat -d -b crash; exit 1; }
+            adb shell am start -W -n io.github.sonarapp/.MainActivity
+            adb shell pidof io.github.sonarapp || { adb logcat -d -b crash; exit 1; }
+            adb shell uiautomator dump /sdcard/sonar-window.xml
+            adb shell grep -q 'Sonar Connect' /sdcard/sonar-window.xml || { adb logcat -d -b crash; exit 1; }
+            adb shell grep -q '授权目录' /sdcard/sonar-window.xml || { adb logcat -d -b crash; exit 1; }
