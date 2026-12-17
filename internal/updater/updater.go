@@ -30,7 +30,7 @@ const (
 	DefaultRepo          = "11ucas/Sonar"
 	DefaultAPIURL        = "https://api.github.com/repos/" + DefaultRepo + "/releases/latest"
 	DefaultReleasesURL   = "https://github.com/" + DefaultRepo + "/releases/latest"
-	DefaultAlphaIndexURL = "https://github.com/" + DefaultRepo + "/releases/download/alpha-index/alphas.json"
+	DefaultAlphaIndexURL = "https://11ucas.github.io/Sonar/alpha/alphas.json"
 	DefaultInitialDelay  = 4 * time.Second
 	DefaultCheckInterval = 6 * time.Hour
 	DefaultReloadDelay   = 450 * time.Millisecond

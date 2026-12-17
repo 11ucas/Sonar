@@ -6,9 +6,11 @@ set -euo pipefail
 #   curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash
 #   curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash -s -- --with-daemon
 #   curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash -s -- --version v0.3.1 --user
+#   curl -fsSL .../install.sh | bash -s -- --version v0.4.7-alpha.demo.abc1234 --base-url https://11ucas.github.io/Sonar/alpha/
 
 REPO="11ucas/Sonar"
 TAG=""
+BASE_URL=""
 USER_INSTALL=0
 WITH_DAEMON=0
 LAUNCH_AFTER=0
@@ -17,6 +19,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --version|-v)
       TAG="${2:-}"
+      shift 2
+      ;;
+    --base-url)
+      BASE_URL="${2:-}"
       shift 2
       ;;
     --user)
@@ -32,7 +38,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: install.sh [--version vX.Y.Z] [--user] [--with-daemon] [--open]"
+      echo "Usage: install.sh [--version vX.Y.Z] [--base-url URL] [--user] [--with-daemon] [--open]"
       exit 0
       ;;
     *)
@@ -68,7 +74,18 @@ fi
 
 VERSION="${TAG#v}"
 ASSET="Sonar-${VERSION}-darwin-${ARCH}.zip"
-URL="https://github.com/${REPO}/releases/download/${TAG}/${ASSET}"
+if [[ -n "${BASE_URL}" ]]; then
+  # Alpha builds are hosted on the Pages download page, not in Releases.
+  SLUG="$(printf '%s' "${VERSION}" | sed -E 's/^[0-9]+\.[0-9]+\.[0-9]+-alpha\.([^.]+)\..*/\1/')"
+  SHA="$(printf '%s' "${VERSION}" | sed -E 's/.*\.([0-9a-f]+)$/\1/')"
+  if [[ -z "${SLUG}" || "${SLUG}" == "${VERSION}" || -z "${SHA}" || "${SHA}" == "${VERSION}" ]]; then
+    echo "--base-url requires an alpha version: vX.Y.Z-alpha.<slug>.<sha>" >&2
+    exit 1
+  fi
+  URL="${BASE_URL%/}/builds/${SLUG}/${SHA}/${ASSET}"
+else
+  URL="https://github.com/${REPO}/releases/download/${TAG}/${ASSET}"
+fi
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT

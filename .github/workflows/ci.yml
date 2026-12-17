@@ -14,6 +14,7 @@ on:
       - "fix/**"
 
 permissions:
+  actions: write
   contents: write
   pull-requests: write
   issues: write
@@ -42,6 +43,8 @@ jobs:
         run: |
           ./packaging/changesets_test.sh
           ./packaging/alpha-index_test.sh
+          ./packaging/alpha-site_test.sh
+          ./packaging/cleanup-alpha-releases_test.sh
 
       - name: Verify zero-CGO cross-platform builds and Windows ZIP packaging
         run: |

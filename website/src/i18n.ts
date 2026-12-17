@@ -29,6 +29,7 @@ export interface SiteContent {
     install: string;
     docs: string;
     releases: string;
+    alpha: string;
     quickJumpLabel: string;
     langToggle: string;
     themeToLight: string;
@@ -184,6 +185,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
       install: '安装下载',
       docs: '文档',
       releases: 'Releases',
+      alpha: 'Alpha 构建',
       quickJumpLabel: 'Quick Jump',
       langToggle: 'EN',
       themeToLight: '切换到浅色模式',
@@ -535,6 +537,7 @@ CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build ./cmd/sonar`,
       install: 'Install',
       docs: 'Docs',
       releases: 'Releases',
+      alpha: 'Alpha builds',
       quickJumpLabel: 'Quick Jump',
       langToggle: '中文',
       themeToLight: 'Switch to Light theme',
