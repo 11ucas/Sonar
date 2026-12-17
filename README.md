@@ -57,6 +57,55 @@ go test -v ./internal/provider/s3 -run '^TestLiveS3$'
 - `SONAR_S3_TEST_R2_`（`BUCKET`、`ENDPOINT`，及同前缀密钥环境变量）
 - `SONAR_S3_TEST_ALIYUN_OSS_`、`SONAR_S3_TEST_TENCENT_COS_`、`SONAR_S3_TEST_QINIU_KODO_`、`SONAR_S3_TEST_VOLCENGINE_TOS_`（`BUCKET`、`REGION`、`ACCESS_KEY`、`SECRET_KEY`，可选 `ENDPOINT` / `SESSION_TOKEN` / `PATH_STYLE` / `CONDITIONAL`）
 
+### 通过 1Password 读取测试桶与设备信息
+
+四家国内云存储的专用测试桶与连接信息保存在 1Password 的 **Sonar** 保险库中，每家服务商对应一个 API Credential 条目：
+
+- `Sonar 测试 - 阿里云 OSS`
+- `Sonar 测试 - 腾讯云 COS`
+- `Sonar 测试 - 火山引擎 TOS`
+- `Sonar 测试 - 七牛云 Kodo`
+
+需要手动在 Sonar 中添加测试设备，或在本地运行 `TestLiveS3` 时，通过 1Password CLI（`op`）读取对应条目，不要把密钥写入仓库或保存到文件：
+
+```bash
+# 查看 Sonar 保险库中的测试条目
+op item list --vault "Sonar"
+
+# 读取某个条目的全部字段（--reveal 显示密钥）
+op item get "Sonar 测试 - 阿里云 OSS" --vault "Sonar" --format json --reveal
+
+# 只读取不含密钥的设备连接字段
+op item get "Sonar 测试 - 阿里云 OSS" --vault "Sonar" \
+  --fields label=provider,label=bucket,label=region,label=endpoint,label=path_style,label=conditional_writes
+```
+
+条目字段与 Sonar「添加设备 → 对象存储」表单的对应关系：
+
+| 1Password 字段 | Sonar 表单 / 设备配置 |
+| --- | --- |
+| `provider` | 服务商预设（`aliyun-oss`、`tencent-cos`、`volcengine-tos`、`qiniu-kodo`） |
+| `bucket` | 存储桶（Bucket） |
+| `region` | 地域 ID（Region） |
+| `endpoint` | 端点（Endpoint）；对应服务商可按 Region 自动推导，也可填入「高级设置 → 自定义 Endpoint」 |
+| `username` | 访问密钥（阿里云 AccessKey ID / 腾讯云 SecretId / 七牛云 AK / 火山引擎 Access Key ID） |
+| `credential` | 密钥（AccessKey Secret / SecretKey） |
+| `path_style` | 高级设置 → 路径式寻址（测试桶为 `false`） |
+| `conditional_writes` | 高级设置 → 条件写入（测试桶为 `false`） |
+
+运行实网测试时同样从 1Password 临时加载环境变量，例如：
+
+```bash
+ITEM_ID="$(op item get "Sonar 测试 - 阿里云 OSS" --vault "Sonar" --format json | jq -r .id)"
+export SONAR_S3_TEST_ALIYUN_OSS_BUCKET="$(op read "op://Sonar/$ITEM_ID/bucket")"
+export SONAR_S3_TEST_ALIYUN_OSS_REGION="$(op read "op://Sonar/$ITEM_ID/region")"
+export SONAR_S3_TEST_ALIYUN_OSS_ACCESS_KEY="$(op read "op://Sonar/$ITEM_ID/username")"
+export SONAR_S3_TEST_ALIYUN_OSS_SECRET_KEY="$(op read "op://Sonar/$ITEM_ID/credential")"
+go test -v ./internal/provider/s3 -run '^TestLiveS3$'
+```
+
+其余三家使用各自的条目标题和环境变量前缀。1Password 条目是测试凭据的唯一来源，提交代码或测试报告时不要包含密钥。
+
 ## Sonar Connect 中转
 
 - [Android 构建与安装](android/README.md)
