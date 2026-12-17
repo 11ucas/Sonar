@@ -393,6 +393,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 				a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
 			}
 			if !isMacApp {
+				a.appendOpenInNewWindowItem(m, NewDirectoryWindowTarget(ent.HostID, ent.Path))
 				canSplit := a.dirPaneCount() < maxDirPanes
 				if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 					a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)
@@ -568,13 +569,18 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 	t.clearPendingAutoPreview()
 	if p, ok := a.s3Provider(t.HostID); ok {
 		a.buildS3DirMenu(m, t, p, t.Dir)
+		a.appendOpenCurrentDirInNewWindowItem(m, t)
 		return
 	}
 	if a.isAndroidShare(t.HostID) {
 		a.androidDirectoryMenu(m, t, t.Dir)
+		a.appendOpenCurrentDirInNewWindowItem(m, t)
 		return
 	}
 	if a.isTrashDir(t.HostID, t.Dir) {
+		if a.appendOpenCurrentDirInNewWindowItem(m, t) {
+			m.Separator()
+		}
 		if m.Item(a.t("menu.empty_trash")).Danger().Disabled(!a.macTrashHasItems).Chosen() {
 			a.requestEmptyTrash()
 		}
@@ -589,6 +595,7 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboard == nil || t.CategoryID != "").Chosen() {
 		a.pasteClipboardInDir(t, t.Dir)
 	}
+	a.appendOpenCurrentDirInNewWindowItem(m, t)
 	if a.effectiveViewMode(t) == ViewTree && len(t.TreeExpanded) > 0 {
 		m.Separator()
 		if m.Item(a.t("menu.collapse_all")).Chosen() {
@@ -624,6 +631,7 @@ func (a *App) buildFavoriteContextMenu(m *ui.Menu, fav favoriteItem, hostID prov
 	if m.Item(a.t("menu.open_new_tab")).Chosen() {
 		a.openInNewTab(favEnt)
 	}
+	a.appendOpenInNewWindowItem(m, NewDirectoryWindowTarget(hostID, fav.Path))
 	canSplit := a.dirPaneCount() < maxDirPanes
 	if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 		a.splitDirWithEntry(a.activeDirPaneID, favEnt, SplitHorizontal)

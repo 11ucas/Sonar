@@ -275,7 +275,7 @@ func runGUI() {
 		return openApps[len(openApps)-1]
 	}
 
-	var openWindow func(hostID provider.HostID, dir string, isInitial bool) *mainwin.App
+	var openWindow func(target mainwin.WindowTarget, isInitial bool) *mainwin.App
 
 	// On macOS, replace MyGo's default File -> Close Window (Cmd+W -> performClose:)
 	// with tab-aware Close Tab (Cmd+W) so pressing Cmd+W closes tabs one by one
@@ -315,7 +315,7 @@ func runGUI() {
 					{
 						Label: tr.T("appmenu.new_window"),
 						Click: func(*mygo.MenuItem, *mygo.Window) {
-							go openWindow(provider.LocalHostID, startDir, false)
+							go openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
 						},
 					},
 					{
@@ -325,7 +325,7 @@ func runGUI() {
 							if cur := appForWindow(win); cur != nil {
 								cur.OpenNewTab()
 							} else {
-								go openWindow(provider.LocalHostID, startDir, false)
+								go openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
 							}
 						},
 					},
@@ -362,7 +362,7 @@ func runGUI() {
 			return
 		}
 		go func() {
-			a := openWindow(provider.LocalHostID, startDir, false)
+			a := openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
 			a.OpenQuickJump()
 		}()
 	}
@@ -448,12 +448,12 @@ func runGUI() {
 		applyMacAppMenu(eng.Config.Language)
 	}
 
-	openWindow = func(hostID provider.HostID, dir string, isInitial bool) *mainwin.App {
+	openWindow = func(target mainwin.WindowTarget, isInitial bool) *mainwin.App {
 		tWin := time.Now()
-		winApp := mainwin.NewAppForHostDeferred(eng, hostID, dir)
+		winApp := mainwin.NewAppForWindowTargetDeferred(eng, target)
 		winApp.EnableConfigPersistence()
-		winApp.SetOpenWindowHandler(func(h provider.HostID, targetDir string) {
-			go openWindow(h, targetDir, false)
+		winApp.SetOpenWindowHandler(func(next mainwin.WindowTarget) {
+			go openWindow(next, false)
 		})
 		winApp.SetShortcutCaptureHandler(suspendShortcutCapture)
 		winApp.SetGlobalShortcutHandler(applyGlobalShortcut)
@@ -583,7 +583,7 @@ func runGUI() {
 							if cur := activeApp(); cur != nil {
 								cur.ShowWindow()
 							} else {
-								go openWindow(provider.LocalHostID, startDir, false)
+								go openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
 							}
 						},
 					},
@@ -661,7 +661,7 @@ func runGUI() {
 		}
 		<-engReady
 		if engErr == nil && eng != nil {
-			openWindow(provider.LocalHostID, startDir, false)
+			openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
 		}
 	})
 
@@ -676,7 +676,7 @@ func runGUI() {
 			}
 			cur := activeApp()
 			if cur == nil {
-				cur = openWindow(provider.LocalHostID, startDir, false)
+				cur = openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
 			}
 			if cur == nil {
 				return
@@ -702,7 +702,7 @@ func runGUI() {
 		if engErr != nil {
 			log.Fatalf("failed to initialize engine: %v", engErr)
 		}
-		firstApp := openWindow(provider.LocalHostID, startDir, true)
+		firstApp := openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), true)
 		winMu.Lock()
 		initialReady = true
 		winMu.Unlock()

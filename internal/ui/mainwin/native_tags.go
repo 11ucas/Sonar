@@ -202,6 +202,7 @@ func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
 			if m.Item(a.t("menu.open_new_tab")).Chosen() {
 				a.openNativeTagInNewTab(a.activeDirPaneID, t.HostID, tag)
 			}
+			a.appendOpenInNewWindowItem(m, NewNativeTagWindowTarget(t.HostID, tag))
 			canSplit := a.dirPaneCount() < maxDirPanes
 			if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 				a.splitDirWithNativeTag(a.activeDirPaneID, t.HostID, tag, SplitHorizontal)
@@ -225,11 +226,12 @@ func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
 	ui.Box(c).FillWidth().Height(2)
 }
 
-func (a *App) navigateNativeTag(t *Tab, summary store.NativeTagSummary) {
-	if t == nil || !a.eng.NativeTagIndexSupported(t.HostID) {
+// prepareNativeTagTab switches tab state to a Finder tag collection without
+// loading its pages. Initial window seeding and navigation share it.
+func (a *App) prepareNativeTagTab(t *Tab, summary store.NativeTagSummary) {
+	if t == nil {
 		return
 	}
-	a.markWindowInteracted()
 	if t.NativeTagKey != summary.Key || t.FilterText != "" {
 		t.clearBrowsingResults()
 	}
@@ -245,6 +247,14 @@ func (a *App) navigateNativeTag(t *Tab, summary store.NativeTagSummary) {
 	t.PathEditing = false
 	t.PathErr = ""
 	t.deselectAll()
+}
+
+func (a *App) navigateNativeTag(t *Tab, summary store.NativeTagSummary) {
+	if t == nil || !a.eng.NativeTagIndexSupported(t.HostID) {
+		return
+	}
+	a.markWindowInteracted()
+	a.prepareNativeTagTab(t, summary)
 	a.syncActiveDirWatches()
 	a.loadTab(t)
 }

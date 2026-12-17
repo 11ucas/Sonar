@@ -706,7 +706,7 @@ func (a *App) revealTransferDestination(tv transfer.TaskView) {
 			return
 		}
 		if a.openWindowFn != nil {
-			a.openWindowFn(provider.LocalHostID, tv.DestDir)
+			a.openWindowFn(NewDirectoryWindowTarget(provider.LocalHostID, tv.DestDir))
 			return
 		}
 		_ = mygo.Shell.OpenPath(tv.DestDir)
@@ -717,7 +717,7 @@ func (a *App) revealTransferDestination(tv transfer.TaskView) {
 		return
 	}
 	if a.openWindowFn != nil {
-		a.openWindowFn(tv.DestHostID, tv.DestDir)
+		a.openWindowFn(NewDirectoryWindowTarget(tv.DestHostID, tv.DestDir))
 	}
 }
 

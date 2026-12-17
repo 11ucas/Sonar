@@ -857,6 +857,9 @@ func (a *App) dirTabTooltip(t *Tab) string {
 func (a *App) buildDirTabContextMenu(m *ui.Menu, pane *DirPane, tab *Tab, idx int, leafCount int, canClose bool, pendingOp *func()) {
 	canSplit := leafCount < maxDirPanes
 	paneID, tabID := pane.ID, tab.ID
+	if target, ok := a.windowTargetForTab(tab); ok && a.appendOpenInNewWindowItem(m, target) {
+		m.Separator()
+	}
 	if a.menuShortcut(m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()), shortcut.ActionSplitDirVertical).Disabled(!canSplit).Chosen() {
 		*pendingOp = func() { a.splitDirTab(paneID, tabID, SplitHorizontal) }
 	}

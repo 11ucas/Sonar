@@ -125,7 +125,9 @@ func (a *App) navigateRecent(t *Tab, subTab recent.TabKind, pushHistory bool) {
 	a.updateWindowTitle()
 }
 
-func (a *App) loadRecentInternal(t *Tab, subTab recent.TabKind) {
+// prepareRecentTab resets tab state to the Recent virtual view without starting
+// its asynchronous data load. Initial window seeding and navigation share it.
+func (a *App) prepareRecentTab(t *Tab, subTab recent.TabKind) {
 	if t == nil {
 		return
 	}
@@ -153,6 +155,13 @@ func (a *App) loadRecentInternal(t *Tab, subTab recent.TabKind) {
 	t.ErrMsg = ""
 	t.DirAccess = nil
 	a.clearDirTraits(t)
+}
+
+func (a *App) loadRecentInternal(t *Tab, subTab recent.TabKind) {
+	if t == nil {
+		return
+	}
+	a.prepareRecentTab(t, subTab)
 	a.applyAutoViewMode(t)
 	a.syncActiveDirWatches()
 	a.loadRecentItems(t, true)
@@ -426,6 +435,7 @@ func (a *App) viewSidebarRecentRow(c *ui.Context, t *Tab) {
 		if m.Item(a.t("menu.open_new_tab")).Chosen() {
 			a.openRecentInNewTab(a.activeDirPaneID, recent.TabOpened)
 		}
+		a.appendOpenInNewWindowItem(m, NewRecentWindowTarget(recent.TabOpened))
 		canSplit := a.dirPaneCount() < maxDirPanes
 		if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 			a.splitDirWithRecent(a.activeDirPaneID, SplitHorizontal)
@@ -447,10 +457,10 @@ type recentTabOption struct {
 }
 
 var (
-	recentMenuIconsOnce      sync.Once
-	recentMenuOpenedIcon     *mygo.MenuIcon
-	recentMenuAddedIcon      *mygo.MenuIcon
-	recentMenuModifiedIcon   *mygo.MenuIcon
+	recentMenuIconsOnce    sync.Once
+	recentMenuOpenedIcon   *mygo.MenuIcon
+	recentMenuAddedIcon    *mygo.MenuIcon
+	recentMenuModifiedIcon *mygo.MenuIcon
 )
 
 func initRecentMenuIcons() {
