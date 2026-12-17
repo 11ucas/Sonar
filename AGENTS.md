@@ -88,4 +88,4 @@
 
 ## 对象存储测试凭据
 
-阿里云 OSS、腾讯云 COS、火山引擎 TOS、七牛云 Kodo 的专用测试桶与设备连接信息保存在 1Password 的 `Sonar` 保险库中。需要添加测试设备或运行 `TestLiveS3` 实网测试时，必须通过 `op` CLI 从 1Password 读取对应条目，不要把密钥写入仓库、脚本、环境文件或测试报告。若 1Password 未解锁或 CLI 授权超时，请让用户先解锁并授权，不要改用明文凭据。字段对应关系与读取示例见 `README.md` 的「通过 1Password 读取测试桶与设备信息」。
+阿里云 OSS、腾讯云 COS、火山引擎 TOS、七牛云 Kodo 的专用测试桶与设备连接信息保存在 1Password 的 `Sonar` 保险库中。需要添加测试设备或运行 `TestLiveS3` 实网测试时，必须通过 `op` CLI 从 1Password 读取对应条目，不要把密钥写入仓库、脚本、环境文件或测试报告。若 1Password 未解锁或 CLI 授权超时，请让用户先解锁并授权，不要改用明文凭据。每个条目是 API Credential：`username` 字段为访问密钥（AccessKey / SecretId），`credential` 字段为密钥（SecretKey），`provider`、`bucket`、`region`、`endpoint`、`path_style`、`conditional_writes` 字段为对应的设备连接信息；可用 `op item list --vault Sonar` 和 `op item get "Sonar 测试 - 阿里云 OSS" --vault Sonar --format json --reveal` 读取。
