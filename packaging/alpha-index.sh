@@ -1,20 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="${GITHUB_REPOSITORY:-11ucas/Sonar}"
-INDEX_TAG="${SONAR_ALPHA_INDEX_TAG:-alpha-index}"
-INDEX_ASSET="${SONAR_ALPHA_INDEX_ASSET:-alphas.json}"
-INDEX_URL="${SONAR_ALPHA_INDEX_URL:-https://github.com/${REPO}/releases/download/${INDEX_TAG}/${INDEX_ASSET}}"
-
 usage() {
   cat <<'EOF'
 Usage:
   alpha-index.sh render < releases.json
-  alpha-index.sh publish
 
-`render` turns the slurped GitHub Releases API response into alphas.json.
-`publish` refreshes every Alpha release, writes the index to the fixed
-`alpha-index` prerelease, and verifies the public download.
+`render` converts a slurped GitHub Releases API response into alphas.json.
+Alpha builds are now published to GitHub Pages by alpha-site.sh; this script
+is kept for reading legacy release lists and for its tests.
 EOF
 }
 
@@ -99,47 +93,9 @@ render_stdin() {
   rm -f "$input"
 }
 
-publish() {
-  work="$(mktemp -d)"
-  trap 'rm -rf "$work"' EXIT
-
-  gh api --paginate --slurp "repos/${REPO}/releases?per_page=100" > "$work/releases.json"
-  render_file "$work/releases.json" > "$work/alphas.json"
-
-  if gh release view "$INDEX_TAG" --repo "$REPO" >/dev/null 2>&1; then
-    gh release edit "$INDEX_TAG" --repo "$REPO" --prerelease --latest=false
-  else
-    gh release create "$INDEX_TAG" \
-      --repo "$REPO" \
-      --target main \
-      --prerelease \
-      --latest=false \
-      --title "Sonar Alpha build index" \
-      --notes "Machine-readable index of Sonar Alpha builds. Do not install this release."
-  fi
-
-  gh release upload "$INDEX_TAG" "$work/alphas.json#${INDEX_ASSET}" --repo "$REPO" --clobber
-
-  local attempt
-  for attempt in $(seq 1 15); do
-    if curl -fsSL --connect-timeout 10 --max-time 30 "$INDEX_URL" -o "$work/downloaded.json" &&
-      cmp -s "$work/alphas.json" "$work/downloaded.json"; then
-      echo "published ${INDEX_URL}"
-      return
-    fi
-    sleep 2
-  done
-
-  echo "uploaded ${INDEX_ASSET}, but ${INDEX_URL} did not return the new manifest" >&2
-  exit 1
-}
-
-case "${1:-publish}" in
+case "${1:-}" in
   render)
     render_stdin
-    ;;
-  publish)
-    publish
     ;;
   -h|--help|help)
     usage

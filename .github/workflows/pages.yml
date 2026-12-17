@@ -53,6 +53,27 @@ jobs:
           fi
           npm run build
 
+      # Alpha builds live on a dedicated branch so every Pages deployment
+      # carries the same download page and files, regardless of what triggered it.
+      - name: Stage Alpha download page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "${GITHUB_WORKSPACE}"
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$remote" alpha-builds >/dev/null 2>&1; then
+            alpha_dir="${RUNNER_TEMP}/alpha-builds"
+            git clone --depth 1 --branch alpha-builds "$remote" "$alpha_dir"
+            rm -rf "${alpha_dir}/.git"
+            mkdir -p website/dist/alpha
+            cp -R "${alpha_dir}/." website/dist/alpha/
+            count="$(find website/dist/alpha/builds -mindepth 2 -maxdepth 2 -type d 2>/dev/null | wc -l | tr -d ' ')"
+            echo "staged ${count} Alpha builds"
+          else
+            echo "alpha-builds branch does not exist yet; skipping Alpha download page"
+          fi
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
