@@ -1,0 +1,18 @@
+=== RUN   TestZZIssue223Evidence
+    native-ui-harness_test.go:53: TC-01 favorite menu: [在新标签页中打开 在新窗口打开 垂直拆分视图 水平拆分视图 在 终端 中打开 - 上移 下移 - 从常用位置移除 恢复默认常用位置]; contains "在新窗口打开" = true
+    native-ui-harness_test.go:59: TC-01 favorite target: kind=1 host=local dir=<fixture>/<host>/beta
+    native-ui-harness_test.go:63: TC-01 favorite new window tab: dir=<fixture>/<host>/beta entries=1
+    native-ui-harness_test.go:74: TC-02 directory tab menu: [在新窗口打开 - 垂直拆分视图 水平拆分视图 - 关闭标签页 关闭其他标签页 关闭右侧标签页]; contains "在新窗口打开" = true
+    native-ui-harness_test.go:80: TC-02 directory tab target: kind=1 host=local dir=<fixture>/<host>/alpha; source tab dir=<fixture>/<host>/alpha
+    native-ui-harness_test.go:92: TC-03 folder menu: [打开 在新预览标签中打开 向右分屏预览 在新标签页中打开 在新窗口打开 垂直拆分视图 水平拆分视图 在 终端 中打开 添加到常用位置 - 发送到 Sonar - 设置 Finder 标签 - 复制 剪切 粘贴 复制完整路径 - 重命名... 压缩至 新建文件夹... 新建文件... - 移至废纸篓]; contains "在新窗口打开" = true
+    native-ui-harness_test.go:98: TC-03 folder target: kind=1 host=local dir=<fixture>/<host>/alpha/nested_dir
+    native-ui-harness_test.go:102: TC-03 folder new window entries=1
+    native-ui-harness_test.go:109: TC-03 regular file menu: [打开 打开方式 在新预览标签中打开 向右分屏预览 - 发送到 Sonar - 设置 Finder 标签 - 复制 剪切 粘贴 复制完整路径 - 重命名... 压缩至 新建文件夹... 新建文件... - 移至废纸篓]; contains "在新窗口打开" = false
+    native-ui-harness_test.go:117: TC-04 directory background menu: [新建文件夹... 新建文件... 粘贴 在新窗口打开 - 在 终端 中打开 - 从常用位置移除]; contains "在新窗口打开" = true
+    native-ui-harness_test.go:123: TC-04 background target: kind=1 host=local dir=<fixture>/<host>/alpha
+    native-ui-harness_test.go:144: TC-01 recent menu: [在新标签页中打开 在新窗口打开 垂直拆分视图 水平拆分视图]; contains "在新窗口打开" = true
+    native-ui-harness_test.go:149: TC-01 recent target: kind=2 recentTab=opened source still directory=true
+    native-ui-harness_test.go:153: TC-01 recent new window: title="最近使用" category="recent" subtab=opened
+--- PASS: TestZZIssue223Evidence (0.40s)
+PASS
+ok  	github.com/11ucas/sonar/internal/ui/mainwin	1.279s

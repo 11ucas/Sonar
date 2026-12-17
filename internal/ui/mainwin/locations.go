@@ -539,7 +539,7 @@ func (a *App) viewSidebarVolumeRow(c *ui.Context, t *Tab, vol macVolumeInfo, ico
 	active := t.CategoryID == "" && cleanPathForHost(t.HostID, t.Dir) == cleanTarget
 
 	var ejectClicked bool
-	row := ui.Row(c.Key("sidebar:loc:vol:"+vol.Path)).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+	row := ui.Row(c.Key("sidebar:loc:vol:" + vol.Path)).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
 	targetBg := transparentOf(p.BgHover)
 	targetText := p.TextSecondary
 	if active {
@@ -634,6 +634,7 @@ func (a *App) viewSidebarTrashRow(c *ui.Context, t *Tab, td string) {
 		if m.Item(a.t("menu.open_new_tab")).Chosen() {
 			a.openInNewTab(ent)
 		}
+		a.appendOpenInNewWindowItem(m, NewDirectoryWindowTarget(ent.HostID, ent.Path))
 		canSplit := a.dirPaneCount() < maxDirPanes
 		if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 			a.splitDirWithEntry(a.activeDirPaneID, ent, SplitHorizontal)
@@ -656,6 +657,7 @@ func (a *App) buildLocationDirContextMenu(m *ui.Menu, ent provider.Entry, dirPat
 	if m.Item(a.t("menu.open_new_tab")).Chosen() {
 		a.openInNewTab(ent)
 	}
+	a.appendOpenInNewWindowItem(m, NewDirectoryWindowTarget(ent.HostID, ent.Path))
 	canSplit := a.dirPaneCount() < maxDirPanes
 	if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
 		a.splitDirWithEntry(a.activeDirPaneID, ent, SplitHorizontal)

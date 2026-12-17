@@ -612,7 +612,7 @@ func (a *App) viewMultiColumnDivider(c *ui.Context, key string, widthPtr *float3
 	p := a.palette
 	slot := ui.Box(c.Key(key)).Width(1).FillHeight().Shrink(0).PaddingTop(topInset)
 	handle := ui.Box(c.Key(key + ":grip")).
-		Absolute().Top(topInset).Bottom(0).Left(-(millerDivHitW-1)/2).Width(millerDivHitW).
+		Absolute().Top(topInset).Bottom(0).Left(-(millerDivHitW - 1) / 2).Width(millerDivHitW).
 		Cursor(ui.CursorResizeEW).ZIndex(5)
 	dx, _, held := handle.Dragged()
 	active := held || handle.Hovered()
@@ -679,6 +679,9 @@ func (a *App) buildColumnDirItemContextMenu(c *ui.Context, m *ui.Menu, t *Tab, c
 	if ent.IsDir {
 		if m.Item(a.t("menu.open_new_tab")).Chosen() {
 			a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
+		}
+		if !isMacApp {
+			a.appendOpenInNewWindowItem(m, NewDirectoryWindowTarget(ent.HostID, ent.Path))
 		}
 		termLabel, termIcon := a.terminalMenuLabelAndIcon()
 		if m.Item(termLabel).Icon(termIcon).Chosen() {
