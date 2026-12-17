@@ -1,0 +1,4 @@
+# TC-06: after Remove from Sonar Space, source files remain
+total 8
+-rw-r--r-- 1 lucas lucas 6 Dec 17 22:25 alpha.txt
+-rw-r--r-- 1 lucas lucas 6 Dec 17 22:25 beta.txt
