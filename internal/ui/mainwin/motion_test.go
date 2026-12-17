@@ -770,45 +770,82 @@ func TestGridViewStableDuringPreviewExpandAndCollapse(t *testing.T) {
 		return dst
 	}
 
-	// Open preview: the preview pane pushes smoothly while remaining grid columns
-	// keep their fixed width and horizontal position without jittering.
+	// Open preview: the preview pane pushes smoothly while column 0 stays
+	// pixel-stable and remaining columns smoothly adjust horizontal spacing
+	// monotonically without back-and-forth jitter.
+	alphaRest, ok := tt.Find("alpha.txt")
+	if !ok {
+		t.Fatalf("expected alpha.txt in grid view")
+	}
+	betaRest, ok := tt.Find("beta.txt")
+	if !ok {
+		t.Fatalf("expected beta.txt in grid view")
+	}
+	col0Center := alphaRest.X + alphaRest.W/2
+	col0ROI := image.Rect(int(col0Center-gridItemMinWidth/2)+2, 95, int(col0Center+gridItemMinWidth/2)-2, 255)
+	closedBetaCenter := betaRest.X + betaRest.W/2
+
 	app.setPreviewOpen(true)
 	tt.Frame()
 	if !tt.FramePending() {
 		t.Fatalf("expected preview expand animation to run smoothly")
 	}
-	// Sample the first row's first two grid columns (which stay on row 0 throughout).
-	// Column 1: [224, 368], Column 2: [378, 522].
-	stableColsROI := image.Rect(226, 95, 520, 255)
-	openFirst := crop(tt.Image(), stableColsROI)
+	openFirst := crop(tt.Image(), col0ROI)
+	prevBetaCenter := closedBetaCenter
 	for step := range 8 {
 		tt.Advance(32 * time.Millisecond)
-		cur := crop(tt.Image(), stableColsROI)
+		cur := crop(tt.Image(), col0ROI)
 		if !imagesEqual(openFirst, cur) {
-			t.Fatalf("expected remaining grid columns to stay pixel-stable during preview expand (step %d)", step)
+			t.Fatalf("expected column 0 to stay pixel-stable during preview expand (step %d)", step)
 		}
+		betaRect, ok := tt.Find("beta.txt")
+		if !ok {
+			t.Fatalf("expected beta.txt on step %d of expand", step)
+		}
+		betaCenter := betaRect.X + betaRect.W/2
+		if betaCenter+0.5 < prevBetaCenter {
+			t.Fatalf("expected beta.txt to shift monotonically right during expand (step %d: %.2f -> %.2f)", step, prevBetaCenter, betaCenter)
+		}
+		prevBetaCenter = betaCenter
 	}
 	if tt.FramePending() {
 		t.Fatalf("expected preview expand animation to settle within 256ms")
 	}
+	openBetaCenter := prevBetaCenter
+	if openBetaCenter <= closedBetaCenter {
+		t.Fatalf("expected open preview spacing to widen column gap (closed=%.2f open=%.2f)", closedBetaCenter, openBetaCenter)
+	}
 
-	// Collapse preview: preview slides out smoothly while remaining grid columns
-	// stay pixel-stable without horizontal oscillation.
+	// Collapse preview: preview slides out smoothly while column 0 stays
+	// pixel-stable and remaining columns smoothly return without oscillation.
 	app.setPreviewOpen(false)
 	tt.Frame()
 	if !tt.FramePending() {
 		t.Fatalf("expected preview collapse animation to run smoothly")
 	}
-	collapseFirst := crop(tt.Image(), stableColsROI)
+	collapseFirst := crop(tt.Image(), col0ROI)
+	prevBetaCenter = openBetaCenter
 	for step := range 7 {
 		tt.Advance(32 * time.Millisecond)
-		cur := crop(tt.Image(), stableColsROI)
+		cur := crop(tt.Image(), col0ROI)
 		if !imagesEqual(collapseFirst, cur) {
-			t.Fatalf("expected remaining grid columns to stay pixel-stable during preview collapse (step %d)", step)
+			t.Fatalf("expected column 0 to stay pixel-stable during preview collapse (step %d)", step)
 		}
+		betaRect, ok := tt.Find("beta.txt")
+		if !ok {
+			t.Fatalf("expected beta.txt on step %d of collapse", step)
+		}
+		betaCenter := betaRect.X + betaRect.W/2
+		if betaCenter-0.5 > prevBetaCenter {
+			t.Fatalf("expected beta.txt to shift monotonically left during collapse (step %d: %.2f -> %.2f)", step, prevBetaCenter, betaCenter)
+		}
+		prevBetaCenter = betaCenter
 	}
 	if tt.FramePending() {
 		t.Fatalf("expected preview collapse animation to settle within 224ms")
+	}
+	if diff := prevBetaCenter - closedBetaCenter; diff < -1 || diff > 1 {
+		t.Fatalf("expected collapse to restore column 1 position: got %.2f, want %.2f", prevBetaCenter, closedBetaCenter)
 	}
 }
 

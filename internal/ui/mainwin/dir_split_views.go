@@ -134,10 +134,13 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 					syncAdaptive: func(total float32, settledOpen bool) bool {
 						return a.syncTabPreviewSplitFrame(t, total, settledOpen)
 					},
-					onProgress: func(_ float32, span float32) {
+					onProgress: func(st collapsibleSplitState) {
 						if t.lastDirPaneWidth > 0 {
-							t.curMainPaneWidth = max(t.lastDirPaneWidth-span, 0)
+							t.curMainPaneWidth = max(t.lastDirPaneWidth-st.Span, 0)
 						}
+						t.previewTargetSpan = st.TargetSpan
+						t.previewAnimating = st.Animating
+						t.previewAnim = st.Anim
 					},
 					onWidthSettled: func() {
 						t.previewWidthAnimating = false

@@ -202,6 +202,9 @@ type Tab struct {
 	previewSettledOpen    bool
 	lastDirPaneWidth      float32
 	curMainPaneWidth      float32
+	previewTargetSpan     float32
+	previewAnimating      bool
+	previewAnim           ui.Animation
 	ShowPreview           bool
 	AutoPreview           bool
 	pendingAutoPreview    pendingAutoPreviewState
@@ -297,6 +300,9 @@ type App struct {
 	sidebarWidth         float32
 	sidebarOpenProgress  float32
 	sidebarRenderedSpan  float32
+	sidebarTargetDelta   float32
+	sidebarAnimating     bool
+	sidebarAnim          ui.Animation
 	sidebarDragOvershoot float32
 	previewDragOvershoot float32
 	sidebarToggleBounds  ui.Rect
@@ -3884,9 +3890,12 @@ func (a *App) View(c *ui.Context) {
 				sideMax:       320,
 				resetSize:     224,
 				subtleDivider: true,
-				onProgress: func(progress, span float32) {
-					a.sidebarOpenProgress = progress
-					a.sidebarRenderedSpan = span
+				onProgress: func(st collapsibleSplitState) {
+					a.sidebarOpenProgress = st.Progress
+					a.sidebarRenderedSpan = st.Span
+					a.sidebarTargetDelta = st.TargetSpan - st.Span
+					a.sidebarAnimating = st.Animating
+					a.sidebarAnim = st.Anim
 				},
 			},
 				func() { a.viewWorkspace(c) },
