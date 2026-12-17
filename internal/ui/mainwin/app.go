@@ -3839,6 +3839,102 @@ func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) {
 	a.reloadVisibleTabs()
 }
 
+func (a *App) canCompressEntries(ents []provider.Entry) bool {
+	if len(ents) == 0 || a.eng == nil || a.eng.Registry == nil || a.eng.FileOps == nil {
+		return false
+	}
+	hostID := ents[0].HostID
+	if hostID == "" || isS3Host(hostID) || a.isAndroidShare(hostID) {
+		return false
+	}
+	p, ok := a.eng.Registry.Get(hostID)
+	if !ok || !p.Capabilities().Writable {
+		return false
+	}
+	for _, e := range ents {
+		if e.HostID != hostID || e.Path == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *App) compressDestinationDir(t *Tab, ents []provider.Entry) string {
+	hostID := ents[0].HostID
+	firstParent := dirPathForHost(hostID, ents[0].Path)
+	sameParent := firstParent != ""
+	for _, e := range ents[1:] {
+		if dirPathForHost(hostID, e.Path) != firstParent {
+			sameParent = false
+			break
+		}
+	}
+	if sameParent {
+		return firstParent
+	}
+	if t != nil && t.CategoryID == "" && t.Dir != "" {
+		return t.Dir
+	}
+	return firstParent
+}
+
+func (a *App) compressEntries(t *Tab, ents []provider.Entry, format fileops.ArchiveFormat) {
+	if t != nil && t.recentView() {
+		return
+	}
+	if !a.canCompressEntries(ents) {
+		return
+	}
+	spec, ok := fileops.ArchiveFormatSpec(format)
+	if !ok {
+		return
+	}
+	for _, e := range ents {
+		if a.isProtectedICloudAppContainer(e) {
+			a.statusNote = a.t("icloud.note_container_protected")
+			return
+		}
+		if a.isLegacyICloudStubEntry(e) || e.IsCloudOnly() {
+			a.statusNote = a.t("icloud.note_download_before_action")
+			return
+		}
+	}
+	destDir := a.compressDestinationDir(t, ents)
+	if destDir == "" {
+		return
+	}
+	hostID := ents[0].HostID
+	srcPaths := make([]string, 0, len(ents))
+	for _, e := range ents {
+		srcPaths = append(srcPaths, e.Path)
+	}
+	stem := fileops.ArchiveStemForEntries(ents, a.t("menu.compress_archive_name"))
+	a.markWindowInteracted()
+	a.statusNote = a.tf("note.compressing", stem+spec.Ext)
+
+	run := func() {
+		outPath, err := a.eng.FileOps.CompressToDir(context.Background(), hostID, srcPaths, destDir, stem, format)
+		finish := func() {
+			if err != nil {
+				a.statusNote = a.tf("note.compress_failed", err.Error())
+				return
+			}
+			a.statusNote = a.tf("note.compressed", basePathForHost(hostID, outPath))
+			a.reloadVisibleTabs()
+		}
+		if a.win != nil {
+			a.win.Update(finish)
+		} else {
+			finish()
+		}
+	}
+	if a.win != nil {
+		go run()
+	} else {
+		run()
+	}
+}
+
 func uniqueTargetPath(dir, name string) string {
 	dst := filepath.Join(dir, name)
 	if _, err := os.Stat(dst); os.IsNotExist(err) {

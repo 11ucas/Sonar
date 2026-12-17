@@ -30,6 +30,7 @@ func IsJunkName(name string) bool {
 	if strings.HasPrefix(name, ".sonar-pkg-") ||
 		strings.HasPrefix(name, ".sonar-download-") ||
 		strings.HasPrefix(name, ".sonar-part-") ||
+		strings.HasPrefix(name, ".sonar-compress-") ||
 		strings.HasSuffix(name, ".sonar.part") {
 		return true
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	"github.com/11ucas/sonar/internal/shortcut"
@@ -524,6 +525,16 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			if a.menuShortcut(m.Item(a.t("menu.rename")), shortcut.ActionRename).Chosen() {
 				a.openRenameDialog(t, ent)
 			}
+		}
+		if !inTrash && !allProtectedApps && a.canCompressEntries(selEnts) {
+			m.Submenu(a.t("menu.compress_to"), func(sub *ui.Menu) {
+				for _, fmtInfo := range fileops.SupportedArchiveFormats() {
+					info := fmtInfo
+					if sub.Item(info.Label).Chosen() {
+						a.compressEntries(t, selEnts, info.Format)
+					}
+				}
+			})
 		}
 		if t.CategoryID == "" && !inTrash {
 			if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Chosen() {
