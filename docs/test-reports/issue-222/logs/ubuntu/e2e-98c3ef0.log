@@ -1,0 +1,5 @@
+=== RUN   TestE2EMainWindowCoreWorkflows
+--- PASS: TestE2EMainWindowCoreWorkflows (0.13s)
+=== RUN   TestE2ESonarSpaceWorkflow
+--- PASS: TestE2ESonarSpaceWorkflow (0.08s)
+PASS
