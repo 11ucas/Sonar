@@ -775,3 +775,146 @@ func TestPreviewBottomClearanceForFAB(t *testing.T) {
 		t.Fatalf("expected text fallback bottom line (%+v) to clear floating button group (%+v)", lastLine, previewBtn)
 	}
 }
+
+func TestPreviewNativeFileFloatingActions(t *testing.T) {
+	app, tmp, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	dmgPath := filepath.Join(tmp, "ChatGPTInstaller.dmg")
+	if err := os.WriteFile(dmgPath, []byte{0x00, 0x01, 0x02, 0x03, 0x04}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, dmgPath)
+	if !ok {
+		t.Fatal("failed to stat ChatGPTInstaller.dmg")
+	}
+	app.openFileInNewPreviewTab(ent)
+	pt := app.activePreviewTab()
+	if pt == nil || pt.Plan.Kind != preview.KindNative {
+		t.Fatalf("expected native preview tab, got %+v", pt)
+	}
+	if !app.previewUsesFloatingActions(pt) {
+		t.Fatal("expected native preview to use the floating action group")
+	}
+	if !app.previewFABUsesNativeGlass(pt) {
+		t.Fatal("expected native preview floating group to use native Liquid Glass")
+	}
+
+	pt.InspectGeneralOpen = true
+	pt.InspectPermsOpen = true
+	pt.InspectInfo.HasMode = true
+	pt.InspectInfo.Mode = 0o644
+	pt.InspectInfo.Owner = "test-owner"
+	pt.InspectInfo.Group = "test-group"
+
+	app.previewToolbarExpanded = true
+	tt := ui.NewTester(app.View, 1320, 480)
+	tt.Frame()
+
+	// No top toolbar controls should appear for native previews (even when expanded).
+	if _, ok := tt.Find(app.t("preview.toggle_inspector")); ok {
+		t.Fatal("expected no top toolbar Info button for native preview")
+	}
+	if _, ok := tt.Find(app.t("preview.split_right_tip")); ok {
+		t.Fatal("expected no expanded top toolbar split button for native preview")
+	}
+
+	extLabel := app.previewOpenExternalLabel(pt.Plan.Entry)
+	extBtn, ok := tt.Find(extLabel)
+	if !ok {
+		t.Fatalf("expected %q button in floating group", extLabel)
+	}
+	if _, ok := tt.Find(app.t("preview.fab_more")); !ok {
+		t.Fatal("expected More button in floating group")
+	}
+
+	grpBottom := extBtn.Y + extBtn.H
+	if gap := float32(480) - grpBottom; gap < 28 || gap > 38 {
+		t.Fatalf("expected floating group 20px above the card bottom, gap=%v bounds=%+v", gap, extBtn)
+	}
+
+	// Scrolling the inspector to the bottom must clear the floating button group.
+	tt.Scroll(extBtn.X, 240, 0, 2000)
+	tt.Frame()
+	groupRect, ok := tt.Find("test-group")
+	if !ok {
+		t.Fatal("expected test-group row after scrolling inspector to bottom")
+	}
+	if groupRect.Y+groupRect.H > extBtn.Y {
+		t.Fatalf("expected native inspector bottom row (%+v) to clear floating button group (%+v)", groupRect, extBtn)
+	}
+
+	// More menu provides Open in Terminal + Split actions without duplicating Open in default app.
+	if err := tt.Click(app.t("preview.fab_more")); err != nil {
+		t.Fatalf("open floating More menu: %v", err)
+	}
+	tt.Frame()
+	menu := tt.Menu()
+	wantTerminal := app.t("preview.open_terminal")
+	wantSplitR := app.t("preview.menu_split_right")
+	wantSplitD := app.t("preview.menu_split_down")
+	var foundExt, foundTerm, foundSplitR, foundSplitD bool
+	for _, label := range menu {
+		foundExt = foundExt || label == extLabel
+		foundTerm = foundTerm || label == wantTerminal
+		foundSplitR = foundSplitR || strings.HasPrefix(label, wantSplitR)
+		foundSplitD = foundSplitD || strings.HasPrefix(label, wantSplitD)
+	}
+	if foundExt {
+		t.Fatalf("native More menu must not duplicate primary %q button, got %v", extLabel, menu)
+	}
+	if !foundTerm || !foundSplitR || !foundSplitD {
+		t.Fatalf("expected terminal and split items in native More menu, got %v", menu)
+	}
+	if err := tt.ChooseMenuItem(wantSplitR); err != nil {
+		t.Fatalf("click Split Right from native More menu: %v", err)
+	}
+	tt.Frame()
+	if app.curPreviewRoot().leafCount() != 2 {
+		t.Fatalf("expected Split Right to create 2 preview panes, got %d", app.curPreviewRoot().leafCount())
+	}
+}
+
+func TestPreviewNativeDirectoryAndHiddenStatesFloatingActions(t *testing.T) {
+	app, tmp, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	app.handleRowClick(app.curTab(), 0, 0) // folder1
+	pt := app.activePreviewTab()
+	if pt == nil || pt.Plan.Kind != preview.KindNative || !pt.Plan.Entry.IsDir {
+		t.Fatalf("expected native directory preview tab, got %+v", pt)
+	}
+	if !app.previewUsesFloatingActions(pt) {
+		t.Fatal("expected native directory preview to use the floating action group")
+	}
+
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+	if _, ok := tt.Find(app.t("preview.toggle_inspector")); ok {
+		t.Fatal("expected no top toolbar for directory preview")
+	}
+	if _, ok := tt.Find(app.previewOpenExternalLabel(pt.Plan.Entry)); !ok {
+		t.Fatal("expected Open in default app button in directory floating group")
+	}
+	if _, ok := tt.Find(app.t("preview.fab_more")); !ok {
+		t.Fatal("expected More button in directory floating group")
+	}
+
+	// Placeholder / error / cloud-only states must suppress the floating group.
+	dirTab := app.curTab()
+	pt.Pinned = false
+	dirTab.ErrMsg = "read failed"
+	if app.previewFloatingActionsVisible(dirTab, pt) {
+		t.Fatal("expected floating group hidden when directory tab has ErrMsg")
+	}
+	dirTab.ErrMsg = ""
+	dirTab.DirAccess = &dirAccessIssue{Path: tmp}
+	if app.previewFloatingActionsVisible(dirTab, pt) {
+		t.Fatal("expected floating group hidden when directory tab has DirAccess issue")
+	}
+	dirTab.DirAccess = nil
+	pt.Plan.Entry.CloudState = provider.CloudOnly
+	if app.previewFloatingActionsVisible(dirTab, pt) {
+		t.Fatal("expected floating group hidden for cloud-only placeholder")
+	}
+}
