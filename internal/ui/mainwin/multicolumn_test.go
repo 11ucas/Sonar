@@ -114,21 +114,42 @@ func TestMultiColumnFolderDeepNestingKeyboardAndFilePreview(t *testing.T) {
 		t.Fatalf("expected active preview tab for deep.md, got %+v", pt)
 	}
 
-	// 4. Keyboard Left moves back to Column 1 and clears ephemeral file preview.
-	tt.Key(0, ui.KeyLeft)
+	// 4. Escape steps back one layer at a time:
+	//    1st Esc: dismisses ephemeral file preview (keeps Col 1 & Col 2 open)
+	//    2nd Esc: collapses Col 2 (keeps Col 1 open)
+	//    3rd Esc: collapses Col 1 and exits multi-column back to List view.
+	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if tab.MultiCol.FocusedCol != 1 {
-		t.Fatalf("expected Left key to return focus to col 1, got %d", tab.MultiCol.FocusedCol)
-	}
-	if tab.ShowPreview {
-		t.Fatal("expected stepping back to folder in col 1 to clear ephemeral file preview")
+	if tab.ShowPreview || !tab.MultiCol.Active || len(tab.MultiCol.Columns) != 2 {
+		t.Fatalf("expected 1st Escape to dismiss ephemeral preview only, show=%v active=%v cols=%d",
+			tab.ShowPreview, tab.MultiCol.Active, len(tab.MultiCol.Columns))
 	}
 
-	// 5. Escape closes multi-column preview and restores normal List view.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !tab.MultiCol.Active || len(tab.MultiCol.Columns) != 1 || tab.MultiCol.FocusedCol != 1 {
+		t.Fatalf("expected 2nd Escape to collapse Col 2 only, active=%v cols=%d focus=%d",
+			tab.MultiCol.Active, len(tab.MultiCol.Columns), tab.MultiCol.FocusedCol)
+	}
+
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if tab.MultiCol.Active {
-		t.Fatal("expected Escape to close multi-column preview")
+		t.Fatal("expected 3rd Escape to close final column and exit multi-column preview")
+	}
+
+	// Re-open to verify Left key steps back focus cleanly as well.
+	app.openMultiColumnForEntry(tab, tab.Filtered[0])
+	tt.Frame()
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	tt.Key(0, ui.KeyLeft)
+	tt.Frame()
+	if tab.MultiCol.FocusedCol != 1 || tab.ShowPreview {
+		t.Fatalf("expected Left key to return focus to col 1 and clear ephemeral preview, focus=%d show=%v",
+			tab.MultiCol.FocusedCol, tab.ShowPreview)
 	}
 }
 

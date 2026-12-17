@@ -1013,6 +1013,33 @@ func (a *App) handleMultiColumnShortcuts(c *ui.Context, t *Tab) bool {
 			return true
 		}
 		a.markWindowInteracted()
+		// 1. If an ephemeral file preview is open on the right, dismiss it first.
+		if t.ShowPreview {
+			if pane := a.activePreviewPaneFor(t); pane != nil {
+				if _, eph := pane.findEphemeralTab(); eph != nil {
+					a.clearEphemeralPreviewForTab(t)
+					if len(t.MultiCol.Columns) > 0 {
+						last := t.MultiCol.Columns[len(t.MultiCol.Columns)-1]
+						last.SelectedIdx = -1
+						t.MultiCol.FocusedCol = len(t.MultiCol.Columns)
+						t.MultiCol.ScrollTargetCol = t.MultiCol.FocusedCol
+						t.MultiCol.ScrollTargetSmooth = true
+					}
+					return true
+				}
+			}
+		}
+		// 2. Otherwise collapse one column at a time from the rightmost end.
+		if len(t.MultiCol.Columns) > 1 {
+			keep := len(t.MultiCol.Columns) - 1
+			a.truncateMultiColumnsAfter(t, keep)
+			t.MultiCol.Columns[keep-1].SelectedIdx = -1
+			t.MultiCol.FocusedCol = keep
+			t.MultiCol.ScrollTargetCol = keep
+			t.MultiCol.ScrollTargetSmooth = true
+			return true
+		}
+		// 3. Only Column 1 remains: smoothly close multi-column and return to List view.
 		a.closeMultiColumn(t)
 		return true
 	}
