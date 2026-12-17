@@ -48,9 +48,10 @@ type undoItem struct {
 
 // Manager performs file operations through ProviderRegistry and maintains an undo stack.
 type Manager struct {
-	reg  *provider.Registry
-	mu   sync.Mutex
-	undo []undoItem
+	reg              *provider.Registry
+	mu               sync.Mutex
+	undo             []undoItem
+	compressInFlight map[string]bool
 }
 
 func New(reg *provider.Registry) *Manager {
