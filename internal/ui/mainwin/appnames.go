@@ -328,6 +328,9 @@ func (a *App) previewTabTitle(pt *PreviewTab) string {
 	if pt == nil {
 		return "Untitled"
 	}
+	if pt.DisplayTitle != "" {
+		return pt.DisplayTitle
+	}
 	if pt.Plan.Entry.Name != "" {
 		return a.entryDisplayName(pt.Plan.Entry)
 	}

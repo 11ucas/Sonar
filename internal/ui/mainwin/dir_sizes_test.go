@@ -3,6 +3,7 @@ package mainwin
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,20 +118,21 @@ func TestFolderSizeAppearsInPreviewMetadata(t *testing.T) {
 	waitForAppFolderSize(t, app, folder)
 
 	tab := app.curTab()
+	var folderEnt provider.Entry
 	for i, ent := range tab.Filtered {
 		if ent.Path == folder {
 			tab.SelectedIdx = i
 			tab.SelectedSet = map[string]bool{folder: true}
+			folderEnt = ent
 			break
 		}
 	}
-	app.setPreviewOpen(true)
-	app.syncPreview()
+	app.openFileInNewPreviewTab(folderEnt)
 	tt := ui.NewTester(app.View, 1320, 760)
 	tt.Frame()
 	count := 0
 	for _, text := range tt.Texts() {
-		if text == "1.5 KB" {
+		if text == "1.5 KB" || strings.Contains(text, "1.5 KB") {
 			count++
 		}
 	}

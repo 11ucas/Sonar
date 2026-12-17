@@ -589,27 +589,29 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
-	// Clicking a folder selects it and auto-expands preview showing folder metadata.
+	// Clicking a folder selects it and auto-expands multi-column preview without opening right-hand PreviewArea.
 	if err := tt.Click("nested_dir"); err != nil {
 		t.Fatalf("click nested_dir: %v", err)
 	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if !tab.ShowPreview {
-		t.Fatalf("expected clicking folder to auto-expand collapsed preview")
+	tt.Frame()
+	if !tab.MultiCol.Active {
+		t.Fatalf("expected clicking folder in List view to auto-expand multi-column preview")
 	}
-	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "nested_dir" {
-		t.Fatalf("expected preview tab for nested_dir, got %+v", pt)
+	if tab.ShowPreview {
+		t.Fatalf("expected clicking folder not to open right-hand PreviewArea")
 	}
 
-	// Clicking a file switches the ephemeral preview tab to that file.
+	// Clicking a file collapses multi-column and opens ephemeral preview tab for that file.
 	if err := tt.Click("a_small.txt"); err != nil {
 		t.Fatalf("click a_small.txt: %v", err)
 	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	if !tab.ShowPreview {
-		t.Fatalf("expected clicking file to keep preview expanded")
+	tt.Frame()
+	if !tab.ShowPreview || tab.MultiCol.Active {
+		t.Fatalf("expected clicking file to collapse multi-column and open preview, show=%v multi=%v", tab.ShowPreview, tab.MultiCol.Active)
 	}
 	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "a_small.txt" {
 		t.Fatalf("expected preview tab for a_small.txt, got %+v", pt)
@@ -699,7 +701,7 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 		t.Fatalf("expected preview tab for selected z_big.txt, got %+v", pt)
 	}
 
-	// Disabling auto-preview, selecting a folder, then clicking "自动开启预览" must also open preview for the selected folder.
+	// Disabling auto-preview, selecting a folder, then clicking "自动开启预览" opens multi-column for the selected folder.
 	chooseFeatureMoreMenu(t, tt, app, "关闭预览功能")
 	if err := tt.Click("nested_dir"); err != nil {
 		t.Fatalf("select nested_dir while auto-preview off: %v", err)
@@ -707,11 +709,8 @@ func TestPreviewAutoExpandCollapseAndEyeButton(t *testing.T) {
 	tt.Frame()
 	chooseFeatureMoreMenu(t, tt, app, "自动开启预览")
 	tt.Advance(300 * time.Millisecond)
-	if !tab.AutoPreview || !tab.ShowPreview {
-		t.Fatalf("expected clicking 自动开启预览 with folder selected to open preview, got auto=%v show=%v", tab.AutoPreview, tab.ShowPreview)
-	}
-	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "nested_dir" {
-		t.Fatalf("expected preview tab for selected nested_dir, got %+v", pt)
+	if !tab.AutoPreview || !tab.MultiCol.Active || tab.ShowPreview {
+		t.Fatalf("expected clicking 自动开启预览 with folder selected to open multi-column only, got auto=%v multi=%v show=%v", tab.AutoPreview, tab.MultiCol.Active, tab.ShowPreview)
 	}
 
 	// Navigating into another folder resets selection to none and collapses ephemeral-only preview.
@@ -913,17 +912,15 @@ func TestAutoExpandPreviewFromSidebarAndLeftTab(t *testing.T) {
 		t.Fatalf("expected preview collapsed on entering dirB")
 	}
 
-	// Clicking a folder in dirB must auto-expand preview and display folder info.
+	// Clicking a folder in dirB (List view) auto-expands multi-column without opening right-hand PreviewArea.
 	if err := tt.Click("beta_sub"); err != nil {
 		t.Fatalf("click folder beta_sub: %v", err)
 	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !tab.ShowPreview {
-		t.Errorf("FAIL[list-folder]: expected clicking folder beta_sub to auto-expand preview")
-	} else if pt := app.activePreviewTab(); pt == nil || pt.Title() != "beta_sub" {
-		t.Errorf("FAIL[list-folder-tab]: expected preview tab beta_sub, got %+v", pt)
+	if !tab.MultiCol.Active || tab.ShowPreview {
+		t.Errorf("FAIL[list-folder]: expected clicking folder beta_sub to auto-expand multi-column only, multi=%v show=%v", tab.MultiCol.Active, tab.ShowPreview)
 	}
 
 	// Collapse via blank click, then click a file in dirB.
@@ -955,8 +952,8 @@ func TestAutoExpandPreviewFromSidebarAndLeftTab(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !tab.ShowPreview {
-		t.Errorf("FAIL[grid-folder]: expected clicking folder in Grid view to auto-expand preview")
+	if tab.ShowPreview || tab.MultiCol.Active {
+		t.Errorf("FAIL[grid-folder]: expected clicking folder in Grid view to keep preview and multi-column collapsed, show=%v multi=%v", tab.ShowPreview, tab.MultiCol.Active)
 	}
 	app.handleDirBlankClick(tab)
 	tt.Frame()
@@ -984,8 +981,8 @@ func TestAutoExpandPreviewFromSidebarAndLeftTab(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !tab.ShowPreview {
-		t.Errorf("FAIL[tree-folder]: expected clicking folder in Tree view to auto-expand preview")
+	if tab.ShowPreview || tab.MultiCol.Active {
+		t.Errorf("FAIL[tree-folder]: expected clicking folder in Tree view to keep preview and multi-column collapsed, show=%v multi=%v", tab.ShowPreview, tab.MultiCol.Active)
 	}
 	app.handleDirBlankClick(tab)
 	tt.Frame()
@@ -1038,15 +1035,16 @@ func TestAutoExpandPreviewFromSidebarAndLeftTab(t *testing.T) {
 		t.Fatalf("expected both panes collapsed, got left=%v right=%v", leftTab.ShowPreview, rightTab.ShowPreview)
 	}
 
-	// Click folder in left pane -> must auto-expand left pane preview only.
+	// Click folder in left pane -> must auto-expand left pane multi-column only.
 	if err := tt.Click("nested_dir"); err != nil {
 		t.Fatalf("click nested_dir in left pane: %v", err)
 	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !leftTab.ShowPreview || rightTab.ShowPreview {
-		t.Errorf("FAIL[split-left-folder]: expected left pane preview open only, got left=%v right=%v", leftTab.ShowPreview, rightTab.ShowPreview)
+	if !leftTab.MultiCol.Active || rightTab.MultiCol.Active || leftTab.ShowPreview || rightTab.ShowPreview {
+		t.Errorf("FAIL[split-left-folder]: expected left pane multi-column open only, got leftMulti=%v rightMulti=%v leftPrev=%v rightPrev=%v",
+			leftTab.MultiCol.Active, rightTab.MultiCol.Active, leftTab.ShowPreview, rightTab.ShowPreview)
 	}
 
 	// Collapse left pane preview, focus right pane, then directly click file in left pane.
@@ -1087,8 +1085,9 @@ func TestAutoExpandPreviewFromSidebarAndLeftTab(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !leftPane.activeTab().ShowPreview {
-		t.Fatalf("expected clicking folder in left tab to auto-expand preview")
+	if !leftPane.activeTab().MultiCol.Active || leftPane.activeTab().ShowPreview {
+		t.Fatalf("expected clicking folder in left tab to auto-expand multi-column only, multi=%v show=%v",
+			leftPane.activeTab().MultiCol.Active, leftPane.activeTab().ShowPreview)
 	}
 	app.handleDirBlankClick(leftPane.activeTab())
 	tt.Frame()

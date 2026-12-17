@@ -230,10 +230,10 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 		a.viewPreviewTabBar(c, dirTab, pane, isFocused, leafCount)
 
 		// 2. Unified native toolbar: one compact row, with low-frequency actions on demand.
-		// Readonly data-display, archive, image, and native previews have no top toolbar;
-		// their actions live in the floating bottom group rendered over the content.
+		// Readonly data-display, archive, image, native, and metadata-only folder/archive
+		// previews have no top toolbar.
 		if act != nil && act.Plan.Entry.Path != "" {
-			if !a.previewUsesFloatingActions(act) {
+			if !a.previewUsesFloatingActions(act) && !a.previewTabIsMetadataOnly(act) {
 				a.viewPreviewUnifiedToolbar(c, dirTab, pane, act)
 			}
 		}
@@ -309,7 +309,11 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	pill := ui.Row(c.Key(pt.ID)).Height(24).MaxWidth(176).Padding(0, 9, 0, 9).Gap(5).
 		AlignItems(ui.Center).Radius(99).Clip().Cursor(ui.CursorPointer).
 		Drag(PreviewTabDragPayload{PaneID: pane.ID, TabID: pt.ID})
-	a.glassTooltip(c, pill, pt.Path)
+	pillTip := pt.Path
+	if pt.DisplayTooltip != "" {
+		pillTip = pt.DisplayTooltip
+	}
+	a.glassTooltip(c, pill, pillTip)
 
 	pillHovered := pill.Hovered()
 
@@ -527,10 +531,12 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 				a.viewICloudPlaceholderPreview(c, dirTab, pt)
 			} else if pt.Plan.Kind == preview.KindIncompatible {
 				a.viewPreviewIncompatiblePlugin(c, pt)
+			} else if a.previewTabIsMetadataOnly(pt) {
+				a.viewNativeFileInspector(c, dirTab, pt)
 			} else if pt.ShowInspector && pt.isRasterImage() {
 				a.viewNativeImageInspector(c, dirTab, pt)
 			} else if pt.ShowInspector && !pt.Plan.Entry.IsDir {
-				a.viewNativeFileInspector(c, pt)
+				a.viewNativeFileInspector(c, dirTab, pt)
 			} else if pt.needsWebView() && (a.win != nil || a.testPreviewWebView != nil) {
 				var wv ui.NativeWebView
 				if a.win != nil {
@@ -572,7 +578,7 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 // previewUsesFloatingActions reports whether pt uses the floating bottom
 // action group instead of the top preview toolbar.
 func (a *App) previewUsesFloatingActions(pt *PreviewTab) bool {
-	if pt == nil || pt.Plan.Entry.Path == "" {
+	if pt == nil || pt.Plan.Entry.Path == "" || a.previewTabIsMetadataOnly(pt) {
 		return false
 	}
 	if pt.Plan.Kind == preview.KindNative {
@@ -1049,8 +1055,8 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, dirTab *Tab, pt *PreviewT
 		return
 	}
 
-	if ent.Path != "" && !ent.IsDir {
-		a.viewNativeFileInspector(c, pt)
+	if ent.Path != "" {
+		a.viewNativeFileInspector(c, dirTab, pt)
 		return
 	}
 

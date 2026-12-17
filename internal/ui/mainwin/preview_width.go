@@ -93,7 +93,7 @@ func (a *App) previewTabWidthTier(dirTab *Tab, pt *PreviewTab) PreviewWidthTier 
 	if pt.Plan.Kind == preview.KindIncompatible {
 		return PreviewTierNarrow
 	}
-	if pt.Plan.Entry.IsDir {
+	if pt.Plan.Entry.IsDir || a.previewTabIsMetadataOnly(pt) {
 		return PreviewTierNarrow
 	}
 	if pt.ShowInspector {

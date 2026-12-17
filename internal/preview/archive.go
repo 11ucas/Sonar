@@ -82,6 +82,16 @@ var ErrArchiveEncrypted = errors.New("archive is password-protected (encrypted)"
 
 var errArchivePasswordInvalid = errors.New("incorrect password or damaged archive")
 
+// IsArchivePasswordInvalid reports whether err indicates an invalid archive password.
+func IsArchivePasswordInvalid(err error) bool {
+	return errors.Is(err, errArchivePasswordInvalid)
+}
+
+// IsArchiveName reports whether a filename or path has a supported archive extension.
+func IsArchiveName(name string) bool {
+	return detectArchiveFormat(name) != ""
+}
+
 type archiveFormat string
 
 const (
@@ -342,6 +352,37 @@ func ExtractArchive(filePath, origName, innerPath, destDir string) (ArchiveExtra
 		return ArchiveExtractResult{}, errors.New("destination directory is required")
 	}
 	return extractArchive(filePath, origName, innerPath, destDir, nil)
+}
+
+// ExtractArchiveWithPassword extracts an archive (or a single inner entry) using an optional password.
+// For password-capable formats (zip/7z/rar), extraction is staged in a temporary directory first
+// so password failures leave destDir untouched.
+func ExtractArchiveWithPassword(filePath, origName, innerPath, destDir string, password *string) (ArchiveExtractResult, error) {
+	if destDir == "" {
+		return ArchiveExtractResult{}, errors.New("destination directory is required")
+	}
+	if origName == "" {
+		origName = filepath.Base(filePath)
+	}
+	switch extractionFormat(filePath, origName) {
+	case fmtZip, fmt7z, fmtRar:
+		stage, err := os.MkdirTemp("", "sonar-extract-")
+		if err != nil {
+			return ArchiveExtractResult{}, err
+		}
+		defer os.RemoveAll(stage)
+		res, err := extractArchive(filePath, origName, innerPath, stage, password)
+		if err != nil {
+			return ArchiveExtractResult{}, err
+		}
+		res.DestDir, err = publishArchive(stage, destDir)
+		if err != nil {
+			return ArchiveExtractResult{}, err
+		}
+		return res, nil
+	default:
+		return extractArchive(filePath, origName, innerPath, destDir, password)
+	}
 }
 
 func extractionFormat(filePath, origName string) archiveFormat {

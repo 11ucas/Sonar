@@ -1,0 +1,316 @@
+package mainwin
+
+import (
+	"archive/zip"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/11ucas/sonar/internal/preview"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/egoist/mygo/ui"
+)
+
+func createTestZip(t *testing.T, zipPath string, files map[string]string) {
+	t.Helper()
+	f, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatalf("create zip %q: %v", zipPath, err)
+	}
+	zw := zip.NewWriter(f)
+	for name, body := range files {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatalf("create zip entry %q: %v", name, err)
+		}
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Fatalf("write zip entry %q: %v", name, err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("close zip writer: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("close zip file: %v", err)
+	}
+}
+
+func TestMultiColumnFolderDeepNestingKeyboardAndFilePreview(t *testing.T) {
+	app, root, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	subA := filepath.Join(root, "folder1", "sub_dir")
+	if err := os.MkdirAll(subA, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subA, "deep.md"), []byte("# Deep Title\nhello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "folder1", ".secret.txt"), []byte("hidden"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.refreshTabPreserveSelection(app.curTab())
+
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+	tab := app.curTab()
+
+	// 1. Clicking folder1 in List view opens Column 1 after 200ms without opening right-hand PreviewArea.
+	if err := tt.Click("folder1"); err != nil {
+		t.Fatalf("click folder1: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(220 * time.Millisecond)
+	tt.Frame()
+	if !tab.MultiCol.Active || len(tab.MultiCol.Columns) != 1 {
+		t.Fatalf("expected multi-column active with 1 column, active=%v cols=%d", tab.MultiCol.Active, len(tab.MultiCol.Columns))
+	}
+	if tab.ShowPreview {
+		t.Fatal("expected PreviewArea to stay collapsed until a concrete file is clicked")
+	}
+	// Hidden file should be filtered out initially.
+	for _, it := range tab.MultiCol.Columns[0].Items {
+		if it.Name == ".secret.txt" {
+			t.Fatal("expected hidden file filtered out when ShowHidden=false")
+		}
+	}
+
+	// Toggling ShowHidden reveals .secret.txt in Column 1.
+	app.toggleTabShowHidden(tab)
+	tt.Frame()
+	foundSecret := false
+	for _, it := range tab.MultiCol.Columns[0].Items {
+		if it.Name == ".secret.txt" {
+			foundSecret = true
+		}
+	}
+	if !foundSecret {
+		t.Fatal("expected toggling ShowHidden to reveal .secret.txt in open Column 1")
+	}
+	app.toggleTabShowHidden(tab)
+	tt.Frame()
+
+	// 2. Keyboard Right enters Column 1 (sub_dir) and expands Column 2; PreviewArea still stays collapsed.
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	if tab.MultiCol.FocusedCol != 1 || len(tab.MultiCol.Columns) != 2 {
+		t.Fatalf("expected Right key to focus col 1 and open col 2, focus=%d cols=%d", tab.MultiCol.FocusedCol, len(tab.MultiCol.Columns))
+	}
+	if tab.ShowPreview {
+		t.Fatal("expected PreviewArea to stay collapsed when selecting subfolder sub_dir")
+	}
+
+	// 3. Keyboard Right enters Column 2 and selects deep.md -> expands right-hand PreviewArea!
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	if tab.MultiCol.FocusedCol != 2 {
+		t.Fatalf("expected focus on col 2, got %d", tab.MultiCol.FocusedCol)
+	}
+	if !tab.ShowPreview {
+		t.Fatal("expected selecting leaf file deep.md in Column 2 to expand PreviewArea")
+	}
+	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "deep.md" {
+		t.Fatalf("expected active preview tab for deep.md, got %+v", pt)
+	}
+
+	// 4. Keyboard Left moves back to Column 1 and clears ephemeral file preview.
+	tt.Key(0, ui.KeyLeft)
+	tt.Frame()
+	if tab.MultiCol.FocusedCol != 1 {
+		t.Fatalf("expected Left key to return focus to col 1, got %d", tab.MultiCol.FocusedCol)
+	}
+	if tab.ShowPreview {
+		t.Fatal("expected stepping back to folder in col 1 to clear ephemeral file preview")
+	}
+
+	// 5. Escape closes multi-column preview and restores normal List view.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if tab.MultiCol.Active {
+		t.Fatal("expected Escape to close multi-column preview")
+	}
+}
+
+func TestMultiColumnArchiveBrowsingInnerPreviewAndExtract(t *testing.T) {
+	app, root, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	zipPath := filepath.Join(root, "pack.zip")
+	createTestZip(t, zipPath, map[string]string{
+		"docs/readme.md":   "# Archive Doc\ncontent",
+		"photos/note.txt":  "hello photo",
+		"nested/inner.zip": "PK\x03\x04fake",
+		".hidden_in_zip":   "secret",
+	})
+	app.refreshTabPreserveSelection(app.curTab())
+
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+	tab := app.curTab()
+
+	// 1. Clicking pack.zip opens Column 1 with archive root entries (no right-hand PreviewArea yet).
+	if err := tt.Click("pack.zip"); err != nil {
+		t.Fatalf("click pack.zip: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(220 * time.Millisecond)
+	tt.Frame()
+	if !tab.MultiCol.Active || len(tab.MultiCol.Columns) != 1 {
+		t.Fatalf("expected archive multi-column open with 1 column, active=%v cols=%d", tab.MultiCol.Active, len(tab.MultiCol.Columns))
+	}
+	if tab.ShowPreview {
+		t.Fatal("expected PreviewArea to stay collapsed when clicking archive")
+	}
+	col1 := tab.MultiCol.Columns[0]
+	if col1.Kind != ColumnArchive || len(col1.Items) != 3 {
+		t.Fatalf("expected 3 visible root dirs in archive (docs, nested, photos), got kind=%v items=%+v", col1.Kind, col1.Items)
+	}
+
+	// 2. Click "docs" inside archive -> opens Column 2 with readme.md.
+	if err := tt.Click("docs"); err != nil {
+		t.Fatalf("click docs in archive column: %v", err)
+	}
+	tt.Frame()
+	if len(tab.MultiCol.Columns) != 2 || tab.ShowPreview {
+		t.Fatalf("expected 2 columns and collapsed preview when selecting inner archive dir, cols=%d show=%v", len(tab.MultiCol.Columns), tab.ShowPreview)
+	}
+
+	// 3. Click "readme.md" inside Column 2 -> materializes to temp cache & opens read-only PreviewArea!
+	if err := tt.Click("readme.md"); err != nil {
+		t.Fatalf("click readme.md in archive column: %v", err)
+	}
+	tt.Frame()
+	if !tab.ShowPreview {
+		t.Fatal("expected clicking archive inner file readme.md to expand PreviewArea")
+	}
+	pt := app.activePreviewTab()
+	if pt == nil || pt.Title() != "readme.md" || !pt.ReadOnly || pt.Plan.Editable {
+		t.Fatalf("expected read-only preview tab for readme.md, got %+v", pt)
+	}
+	if pt.DisplayTooltip != "pack.zip/docs/readme.md" {
+		t.Fatalf("expected archive inner tooltip 'pack.zip/docs/readme.md', got %q", pt.DisplayTooltip)
+	}
+	if pt.Plan.PluginID != "sonar.markdown" {
+		t.Fatalf("expected full markdown plugin for archive inner .md file, got %q", pt.Plan.PluginID)
+	}
+
+	// 4. Nested archive (nested/inner.zip) is treated as a leaf (not recursively expanded).
+	if err := tt.Click("nested"); err != nil {
+		t.Fatalf("click nested dir in archive column: %v", err)
+	}
+	tt.Frame()
+	col2 := tab.MultiCol.Columns[1]
+	if len(col2.Items) != 1 || col2.Items[0].Name != "inner.zip" {
+		t.Fatalf("expected inner.zip in nested dir, got %+v", col2.Items)
+	}
+	if app.colItemCanExpand(col2.Items[0]) {
+		t.Fatal("nested archive inside an archive must not be expandable")
+	}
+
+	// 5. Extract archive to sibling directory works natively.
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, zipPath)
+	if !ok {
+		t.Fatal("stat pack.zip")
+	}
+	app.extractArchiveEntry(tab, ent, "", false)
+	extractedDoc := filepath.Join(root, "pack", "docs", "readme.md")
+	if data, err := os.ReadFile(extractedDoc); err != nil || string(data) != "# Archive Doc\ncontent" {
+		t.Fatalf("expected extracted file at %q, err=%v data=%q", extractedDoc, err, string(data))
+	}
+}
+
+func TestMultiColumnICloudArchiveNeverAutoDownloads(t *testing.T) {
+	app, root, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	tab := app.curTab()
+	cloudZip := provider.Entry{
+		HostID:     provider.LocalHostID,
+		Path:       filepath.Join(root, "cloud_only.zip"),
+		Name:       "cloud_only.zip",
+		Ext:        ".zip",
+		CloudState: provider.CloudOnly,
+	}
+	app.openMultiColumnForEntry(tab, cloudZip)
+	if !tab.MultiCol.Active || len(tab.MultiCol.Columns) != 1 {
+		t.Fatalf("expected multi-column open for cloud-only archive")
+	}
+	col := tab.MultiCol.Columns[0]
+	if !col.ICloudOnly || col.Loading || len(col.Items) != 0 {
+		t.Fatalf("expected cloud-only archive to show iCloud placeholder without loading, got %+v", col)
+	}
+}
+
+func TestOpenInPreviewTabMetadataOnlyForFolderAndArchive(t *testing.T) {
+	app, root, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	zipPath := filepath.Join(root, "meta.zip")
+	createTestZip(t, zipPath, map[string]string{"a.txt": "hello"})
+	app.refreshTabPreserveSelection(app.curTab())
+
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+
+	// Folder right-click menu exposes Open in New Preview Tab & Split Preview Right.
+	if err := tt.RightClick("folder1"); err != nil {
+		t.Fatalf("right-click folder1: %v", err)
+	}
+	tt.Frame()
+	folderMenu := tt.Menu()
+	if !menuHasItem(folderMenu, app.t("menu.open_preview_tab")) || !menuHasItem(folderMenu, app.t("menu.split_preview_right")) {
+		t.Fatalf("expected folder context menu to include Open in New Preview Tab & Split Preview Right, got %v", folderMenu)
+	}
+	tt.CloseMenu()
+	tt.Frame()
+
+	// Archive right-click menu exposes Open in New Preview Tab, Split Preview Right, and Extract actions.
+	if err := tt.RightClick("meta.zip"); err != nil {
+		t.Fatalf("right-click meta.zip: %v", err)
+	}
+	tt.Frame()
+	archMenu := tt.Menu()
+	for _, want := range []string{
+		app.t("menu.open_preview_tab"),
+		app.t("menu.split_preview_right"),
+		app.t("preview.fab_extract_here"),
+		app.t("preview.fab_extract_pick"),
+	} {
+		if !menuHasItem(archMenu, want) {
+			t.Fatalf("expected archive context menu to contain %q, got %v", want, archMenu)
+		}
+	}
+	tt.CloseMenu()
+	tt.Frame()
+
+	// Open folder in Preview Tab -> metadata-only native inspector, no top toolbar, no floating actions.
+	folderEnt, _ := app.statEntryForPreview(provider.LocalHostID, filepath.Join(root, "folder1"))
+	app.openFileInNewPreviewTab(folderEnt)
+	tt.Frame()
+	pt := app.activePreviewTab()
+	if pt == nil || pt.Plan.Kind != preview.KindNative || !app.previewTabIsMetadataOnly(pt) {
+		t.Fatalf("expected folder metadata-only preview tab, got %+v", pt)
+	}
+	if app.previewUsesFloatingActions(pt) {
+		t.Fatal("expected no floating actions on folder metadata-only tab")
+	}
+	if !tt.HasText(app.t("inspector.general")) || !tt.HasText(app.t("inspector.permissions")) {
+		t.Fatal("expected General & Permissions sections in folder metadata-only preview tab")
+	}
+
+	// Open archive in Preview Tab -> metadata-only native inspector, no sonar.archive WebView, no floating actions.
+	zipEnt, _ := app.statEntryForPreview(provider.LocalHostID, zipPath)
+	app.openFileInNewPreviewTab(zipEnt)
+	tt.Frame()
+	pt = app.activePreviewTab()
+	if pt == nil || pt.Plan.Kind != preview.KindNative || pt.Plan.PluginID != "" || !app.previewTabIsMetadataOnly(pt) {
+		t.Fatalf("expected archive metadata-only preview tab without WebView plugin, got %+v", pt)
+	}
+	if app.previewUsesFloatingActions(pt) {
+		t.Fatal("expected no floating actions on archive metadata-only tab")
+	}
+	if !tt.HasText(app.t("inspector.general")) || !tt.HasText(app.t("inspector.permissions")) {
+		t.Fatal("expected General & Permissions sections in archive metadata-only preview tab")
+	}
+}

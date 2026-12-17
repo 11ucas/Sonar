@@ -788,6 +788,11 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 		return
 	}
 
+	if t.MultiCol.Active && a.canMultiColumnInTab(t) {
+		a.viewMultiColumnBrowser(c, t, dragState, topOffset)
+		return
+	}
+
 	if t.recentView() {
 		a.viewRecentListResults(c, t, dragState, topOffset)
 		return

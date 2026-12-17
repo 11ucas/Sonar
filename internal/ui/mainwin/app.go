@@ -207,9 +207,10 @@ type Tab struct {
 	previewAnim           ui.Animation
 	ShowPreview           bool
 	AutoPreview           bool
-	pendingAutoPreview    pendingAutoPreviewState
-	doubleClickSuppress   doubleClickSuppressState
-	previewDragOvershoot  float32
+	pendingAutoPreview   pendingAutoPreviewState
+	doubleClickSuppress  doubleClickSuppressState
+	previewDragOvershoot float32
+	MultiCol             MultiColumnState
 }
 
 const autoPreviewExpandDelay = 200 * time.Millisecond
@@ -391,8 +392,10 @@ type App struct {
 	quickSearchWake    func(fn func())
 
 	// File action modal state (Rename / New Folder / New File)
-	dialogOpen   bool
-	dialogKind   DialogKind
+	dialogOpen       bool
+	dialogKind       DialogKind
+	archivePwd       ArchivePasswordModalState
+	pickExtractDirFn func(defaultDir, name string) (string, bool)
 	dialogTarget *Tab
 	dialogDir    string
 	dialogEntry  provider.Entry
@@ -2198,6 +2201,9 @@ func (a *App) applyFilterAndSort(t *Tab) {
 
 	t.Filtered = out
 	a.syncDirSizeScopes()
+	if t.MultiCol.Active {
+		a.syncMultiColumnSortAndHidden(t)
+	}
 	if a.effectiveViewMode(t) == ViewTree {
 		a.rebuildTreeRows(t)
 		return
@@ -2258,6 +2264,7 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 
 func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, selectFile string) {
 	t.clearPendingAutoPreview()
+	a.closeMultiColumn(t)
 	t.clearDoubleClickSuppress()
 	previousHostID := t.HostID
 	targetDir := cleanPathForHost(hostID, dir)
@@ -3341,6 +3348,11 @@ func (a *App) handleRowClickWithContext(c *ui.Context, t *Tab, idx int, mods ui.
 			t.clearSelection()
 			t.SelectedIdx = idx
 			t.AnchorIdx = idx
+			if a.isColumnPreviewContainer(ent) {
+				t.clearPendingAutoPreview()
+				a.clearEphemeralPreviewForTab(t)
+				return
+			}
 			if c != nil && t.AutoPreview && !t.ShowPreview {
 				a.scheduleAutoPreviewExpand(c, t, ent)
 				return
@@ -3403,6 +3415,28 @@ func (a *App) handleRowClickWithContext(c *ui.Context, t *Tab, idx int, mods ui.
 		t.clearSelection()
 		t.SelectedIdx = idx
 		t.AnchorIdx = idx
+		if a.isColumnPreviewContainer(ent) {
+			a.clearEphemeralPreviewForTab(t)
+			if a.canMultiColumnInTab(t) {
+				if t.MultiCol.Active {
+					t.clearPendingAutoPreview()
+					a.openMultiColumnForEntry(t, ent)
+				} else if c != nil && t.AutoPreview {
+					a.scheduleAutoPreviewExpand(c, t, ent)
+				} else if c == nil && t.AutoPreview {
+					t.clearPendingAutoPreview()
+					a.openMultiColumnForEntry(t, ent)
+				} else {
+					t.clearPendingAutoPreview()
+				}
+			} else {
+				t.clearPendingAutoPreview()
+			}
+			return
+		}
+		if t.MultiCol.Active {
+			a.closeMultiColumn(t)
+		}
 		if c != nil && t.AutoPreview && !t.ShowPreview {
 			a.scheduleAutoPreviewExpand(c, t, ent)
 			return
@@ -4104,6 +4138,15 @@ func (a *App) View(c *ui.Context) {
 		a.cancelICloudStubGuard()
 	}
 
+	// Encrypted archive password modal.
+	if a.viewModalWithOptions(c, "modal:archive-password", &a.archivePwd.Open, false, modalOptions{
+		dismissOnBackdrop: false,
+	}, func() {
+		a.viewArchivePasswordModal(c)
+	}) {
+		a.closeArchivePasswordModal()
+	}
+
 	// Unified confirmation queue renders last so it stays above Settings and
 	// other modals even when a background task asks for confirmation.
 	a.viewConfirmModal(c)
@@ -4116,6 +4159,15 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	// A pending confirmation owns the keyboard and blocks the rest of the app.
 	if a.hasConfirmRequests() {
+		return
+	}
+	// If encrypted archive password modal is open, handle Enter / Escape only.
+	if a.archivePwd.Open {
+		if c.Shortcut(0, ui.KeyEnter) {
+			a.submitArchivePasswordModal()
+		} else if c.Shortcut(0, ui.KeyEscape) && !a.archivePwd.Busy {
+			a.closeArchivePasswordModal()
+		}
 		return
 	}
 	// If Rename / New Folder / New File dialog is open, handle Enter / Escape only.
@@ -4193,11 +4245,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.shortcutWithoutPlainSpace(c, shortcut.ActionTogglePreview) {
 		if !a.isGitProjectMode(a.curTab()) {
 			a.markWindowInteracted()
-			if t := a.curTab(); t != nil {
-				a.setTabPreviewOpen(t, !t.ShowPreview)
-			} else {
-				a.setPreviewOpen(!a.showPreview)
-			}
+			a.togglePreviewOrMultiColumn(a.curTab())
 		}
 	}
 	if a.shortcut(c, shortcut.ActionSplitDirHorizontal) {
@@ -4278,7 +4326,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		a.selectAllInTab(t)
 		return
 	}
-	if c.Shortcut(0, ui.KeyEscape) && len(t.SelectedSet) > 0 {
+	if len(t.SelectedSet) > 0 && c.Shortcut(0, ui.KeyEscape) {
 		t.clearSelection()
 		return
 	}
@@ -4327,6 +4375,16 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Shift, ui.KeyUp) {
 		a.extendSelectionByDelta(t, -1)
+		return
+	}
+
+	if a.handleMultiColumnShortcuts(c, t) {
+		if a.shortcutPlainSpace(c, shortcut.ActionTogglePreview) {
+			if !a.isGitProjectMode(t) {
+				a.markWindowInteracted()
+				a.togglePreviewOrMultiColumn(t)
+			}
+		}
 		return
 	}
 
@@ -4392,8 +4450,16 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			t.AnchorIdx = t.SelectedIdx
 			t.ListState.ScrollIntoView(a.recentListRowForEntry(t, t.SelectedIdx))
 			t.GridState.ScrollIntoView(t.SelectedIdx)
-			a.maybeAutoExpandPreviewForSelection(t)
-			a.syncPreview()
+			ent := t.Filtered[t.SelectedIdx]
+			if a.isColumnPreviewContainer(ent) {
+				a.clearEphemeralPreviewForTab(t)
+				if a.canMultiColumnInTab(t) && t.AutoPreview {
+					a.openMultiColumnForEntry(t, ent)
+				}
+			} else {
+				a.maybeAutoExpandPreviewForSelection(t)
+				a.syncPreview()
+			}
 			if t.CategoryID != "" && t.CategoryHasMore && !t.CategoryLoadingMore && t.SelectedIdx >= len(t.Filtered)-15 {
 				a.loadMoreCategoryEntries(t)
 			}
@@ -4410,8 +4476,16 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			t.AnchorIdx = t.SelectedIdx
 			t.ListState.ScrollIntoView(a.recentListRowForEntry(t, t.SelectedIdx))
 			t.GridState.ScrollIntoView(t.SelectedIdx)
-			a.maybeAutoExpandPreviewForSelection(t)
-			a.syncPreview()
+			ent := t.Filtered[t.SelectedIdx]
+			if a.isColumnPreviewContainer(ent) {
+				a.clearEphemeralPreviewForTab(t)
+				if a.canMultiColumnInTab(t) && t.AutoPreview {
+					a.openMultiColumnForEntry(t, ent)
+				}
+			} else {
+				a.maybeAutoExpandPreviewForSelection(t)
+				a.syncPreview()
+			}
 		}
 		if goParent && t.CategoryID == "" {
 			parent := a.parentDirForTab(t)
@@ -4428,13 +4502,38 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.shortcutPlainSpace(c, shortcut.ActionTogglePreview) {
 		if !a.isGitProjectMode(t) {
 			a.markWindowInteracted()
-			if t != nil {
-				a.setTabPreviewOpen(t, !t.ShowPreview)
-			} else {
-				a.setPreviewOpen(!a.showPreview)
-			}
+			a.togglePreviewOrMultiColumn(t)
 		}
 	}
+}
+
+func (a *App) togglePreviewOrMultiColumn(t *Tab) {
+	if t == nil {
+		a.setPreviewOpen(!a.showPreview)
+		return
+	}
+	if a.canMultiColumnInTab(t) {
+		if t.MultiCol.Active {
+			if t.MultiCol.FocusedCol > 0 && t.MultiCol.FocusedCol <= len(t.MultiCol.Columns) {
+				col := t.MultiCol.Columns[t.MultiCol.FocusedCol-1]
+				if col.SelectedIdx >= 0 && col.SelectedIdx < len(col.Items) && !a.colItemCanExpand(col.Items[col.SelectedIdx]) {
+					a.setTabPreviewOpen(t, !t.ShowPreview)
+					return
+				}
+			}
+			a.closeMultiColumn(t)
+			return
+		}
+		if ent, ok := a.selectedEntry(t); ok && a.isColumnPreviewContainer(ent) {
+			a.openMultiColumnForEntry(t, ent)
+			return
+		}
+	}
+	if ent, ok := a.selectedEntry(t); ok && a.isColumnPreviewContainer(ent) {
+		// In Grid/Tree views, folders/archives do not auto-open the right-hand preview pane.
+		return
+	}
+	a.setTabPreviewOpen(t, !t.ShowPreview)
 }
 
 func (a *App) setSidebarOpen(open bool) {
@@ -4461,7 +4560,7 @@ func (a *App) clearAllPendingAutoPreviews() {
 }
 
 func (a *App) hasBlockingOverlayOpen() bool {
-	return a.quickOpen || a.dialogOpen || a.nativeTagPickerOpen ||
+	return a.quickOpen || a.dialogOpen || a.archivePwd.Open || a.nativeTagPickerOpen ||
 		a.settingsOpen || a.addHostOpen || a.shortcutsOpen ||
 		a.macPermissionOpen || a.deviceMenuOpen ||
 		a.icloudEnableOpen || a.icloudDeleteOpen || a.icloudStubGuardOpen ||
@@ -4469,14 +4568,28 @@ func (a *App) hasBlockingOverlayOpen() bool {
 }
 
 func (a *App) scheduleAutoPreviewExpand(c *ui.Context, t *Tab, ent provider.Entry) {
-	if t == nil || !t.AutoPreview || t.ShowPreview {
+	if t == nil || !t.AutoPreview {
+		t.clearPendingAutoPreview()
+		return
+	}
+	isColContainer := a.isColumnPreviewContainer(ent)
+	if isColContainer {
+		if !a.canMultiColumnInTab(t) || t.MultiCol.Active {
+			t.clearPendingAutoPreview()
+			return
+		}
+	} else if t.ShowPreview {
 		t.clearPendingAutoPreview()
 		return
 	}
 	if c == nil {
 		t.clearPendingAutoPreview()
-		a.maybeAutoExpandPreviewForSelection(t)
-		a.syncPreviewForTab(t)
+		if isColContainer {
+			a.openMultiColumnForEntry(t, ent)
+		} else {
+			a.maybeAutoExpandPreviewForSelection(t)
+			a.syncPreviewForTab(t)
+		}
 		return
 	}
 	t.pendingAutoPreview = pendingAutoPreviewState{
@@ -4506,7 +4619,7 @@ func (a *App) tickPendingAutoPreviews(c *ui.Context) {
 		if t == nil || t.pendingAutoPreview.due.IsZero() {
 			continue
 		}
-		if !visible[t] || !t.AutoPreview || t.ShowPreview || t.selectedCount() != 1 {
+		if !visible[t] || !t.AutoPreview || t.selectedCount() != 1 {
 			t.clearPendingAutoPreview()
 			continue
 		}
@@ -4515,21 +4628,45 @@ func (a *App) tickPendingAutoPreviews(c *ui.Context) {
 			t.clearPendingAutoPreview()
 			continue
 		}
+		isColContainer := a.isColumnPreviewContainer(ent)
+		if isColContainer {
+			if !a.canMultiColumnInTab(t) || t.MultiCol.Active {
+				t.clearPendingAutoPreview()
+				continue
+			}
+		} else if t.ShowPreview {
+			t.clearPendingAutoPreview()
+			continue
+		}
 		if rem := t.pendingAutoPreview.due.Sub(now); rem > 0 {
 			c.After(rem)
 			continue
 		}
 		t.clearPendingAutoPreview()
-		a.maybeAutoExpandPreviewForSelection(t)
-		a.syncPreviewForTab(t)
+		if isColContainer {
+			a.openMultiColumnForEntry(t, ent)
+		} else {
+			a.maybeAutoExpandPreviewForSelection(t)
+			a.syncPreviewForTab(t)
+		}
 	}
 }
 
 func (a *App) maybeAutoExpandPreviewForSelection(t *Tab) {
-	if t == nil || !t.AutoPreview || t.ShowPreview {
+	if t == nil || !t.AutoPreview {
 		return
 	}
-	if _, ok := a.selectedEntry(t); ok {
+	ent, ok := a.selectedEntry(t)
+	if !ok {
+		return
+	}
+	if a.isColumnPreviewContainer(ent) {
+		if a.canMultiColumnInTab(t) && !t.MultiCol.Active {
+			a.openMultiColumnForEntry(t, ent)
+		}
+		return
+	}
+	if !t.ShowPreview {
 		a.setTabPreviewOpen(t, true)
 	}
 }
@@ -4541,6 +4678,7 @@ func (a *App) handleDirBlankClick(t *Tab) {
 	t.clearPendingAutoPreview()
 	a.focusPaneForTab(t)
 	t.deselectAll()
+	a.closeMultiColumn(t)
 	if t.ShowPreview {
 		a.setTabPreviewOpen(t, false)
 	}
@@ -4554,11 +4692,18 @@ func (a *App) toggleTabAutoPreview(t *Tab) {
 	a.markWindowInteracted()
 	if t.AutoPreview {
 		t.AutoPreview = false
+		a.closeMultiColumn(t)
 		a.setTabPreviewOpen(t, false)
 		return
 	}
 	t.AutoPreview = true
-	if _, ok := a.selectedEntry(t); ok {
+	if ent, ok := a.selectedEntry(t); ok {
+		if a.isColumnPreviewContainer(ent) {
+			if a.canMultiColumnInTab(t) {
+				a.openMultiColumnForEntry(t, ent)
+			}
+			return
+		}
 		a.setTabPreviewOpen(t, true)
 	} else if t.PreviewRoot != nil && t.PreviewRoot.totalTabCount() > 0 {
 		a.setTabPreviewOpen(t, true)

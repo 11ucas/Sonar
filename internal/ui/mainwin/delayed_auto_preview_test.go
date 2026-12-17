@@ -29,7 +29,8 @@ func TestDelayedAutoPreviewListAndDoubleClick(t *testing.T) {
 		t.Fatalf("expected preview initially collapsed with AutoPreview=true, got show=%v auto=%v", tab.ShowPreview, tab.AutoPreview)
 	}
 
-	// 1. Single-click folder: selects immediately, delays preview expansion by 200ms.
+	// 1. Single-click folder in List view: selects immediately, delays multi-column preview by 200ms
+	// without opening the right-hand file preview pane.
 	if err := tt.Click("nested_dir"); err != nil {
 		t.Fatalf("click nested_dir: %v", err)
 	}
@@ -37,32 +38,40 @@ func TestDelayedAutoPreviewListAndDoubleClick(t *testing.T) {
 	if ent, ok := app.selectedEntry(tab); !ok || ent.Name != "nested_dir" {
 		t.Fatalf("expected nested_dir selected immediately, got %+v (ok=%v)", ent, ok)
 	}
-	if tab.ShowPreview {
-		t.Fatalf("expected preview to stay collapsed immediately after single click")
+	if tab.ShowPreview || tab.MultiCol.Active {
+		t.Fatalf("expected preview and multi-column to stay collapsed immediately after single click")
 	}
 
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	if tab.ShowPreview {
-		t.Fatalf("expected preview to stay collapsed at 150ms before 200ms delay")
+	if tab.ShowPreview || tab.MultiCol.Active {
+		t.Fatalf("expected preview and multi-column to stay collapsed at 150ms before 200ms delay")
 	}
 
 	tt.Advance(50 * time.Millisecond)
 	tt.Frame()
-	if !tab.ShowPreview {
-		t.Fatalf("expected preview to auto-expand at 200ms")
+	if !tab.MultiCol.Active || len(tab.MultiCol.Columns) != 1 {
+		t.Fatalf("expected multi-column preview to auto-expand at 200ms, active=%v cols=%d", tab.MultiCol.Active, len(tab.MultiCol.Columns))
 	}
-	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "nested_dir" {
-		t.Fatalf("expected preview tab for nested_dir, got %+v", pt)
+	if tab.ShowPreview {
+		t.Fatalf("expected right-hand file preview pane to stay collapsed when only a folder is selected")
 	}
 
-	// 2. While preview is already expanded, clicking a file switches preview immediately.
+	// 2. Clicking a regular file in Column 0 collapses multi-column and opens file preview after 200ms.
 	if err := tt.Click("a_small.txt"); err != nil {
 		t.Fatalf("click a_small.txt: %v", err)
 	}
 	tt.Frame()
+	if tab.MultiCol.Active {
+		t.Fatalf("expected clicking regular file in Column 0 to collapse multi-column")
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if !tab.ShowPreview {
+		t.Fatalf("expected file preview to expand 200ms after clicking a_small.txt")
+	}
 	if pt := app.activePreviewTab(); pt == nil || pt.Title() != "a_small.txt" {
-		t.Fatalf("expected already-expanded preview to switch immediately to a_small.txt, got %+v", pt)
+		t.Fatalf("expected preview tab for a_small.txt, got %+v", pt)
 	}
 
 	// Collapse preview via blank click.
@@ -189,13 +198,13 @@ func TestDelayedAutoPreviewGridTreeAndRecent(t *testing.T) {
 	if !tab.TreeExpanded[nestedDir] {
 		t.Fatalf("tree: expected single-click folder to expand tree rows immediately")
 	}
-	if tab.ShowPreview {
-		t.Fatalf("tree: expected preview collapsed immediately after single click")
+	if tab.ShowPreview || tab.MultiCol.Active {
+		t.Fatalf("tree: expected preview and multi-column collapsed immediately after single click")
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	if !tab.ShowPreview {
-		t.Fatalf("tree: expected preview expanded after 200ms")
+	if tab.ShowPreview || tab.MultiCol.Active {
+		t.Fatalf("tree: expected clicking folder in Tree view to keep preview and multi-column collapsed")
 	}
 
 	app.handleDirBlankClick(tab)
@@ -382,12 +391,17 @@ func TestDelayedAutoPreviewResetAndCancelConditions(t *testing.T) {
 	app.switchDirTab(pane.ID, 0)
 	tt.Frame()
 
-	// 6. Keyboard navigation expands immediately without 200ms delay.
+	// 6. Keyboard navigation expands immediately without 200ms delay (folder -> multi-column, file -> preview).
 	resetCollapsed()
-	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyDown) // index 0 is nested_dir -> opens multi-column immediately
 	tt.Frame()
-	if !tab.ShowPreview {
-		t.Fatalf("expected keyboard navigation to expand preview immediately")
+	if !tab.MultiCol.Active {
+		t.Fatalf("expected keyboard navigation to folder to expand multi-column immediately")
+	}
+	tt.Key(0, ui.KeyDown) // index 1 is a_small.txt -> collapses multi-column and opens preview immediately
+	tt.Frame()
+	if !tab.ShowPreview || tab.MultiCol.Active {
+		t.Fatalf("expected keyboard navigation to file to expand preview immediately, show=%v multi=%v", tab.ShowPreview, tab.MultiCol.Active)
 	}
 
 	// 7. Spacebar toggle immediately overrides pending timer.

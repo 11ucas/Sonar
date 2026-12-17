@@ -165,7 +165,7 @@ func setupPreviewDirPermissionTest(t *testing.T, app *App, root, blocked string)
 	tab.ShowPreview = true
 	tab.ViewMode = ViewList
 	app.ensureTabPreviewTree(tab)
-	app.syncPreviewForTab(tab)
+	app.openFileInNewPreviewTab(ent)
 	pane := app.activePreviewPaneFor(tab)
 	if pane == nil || pane.activeTab() == nil {
 		t.Fatal("failed to open directory preview")
