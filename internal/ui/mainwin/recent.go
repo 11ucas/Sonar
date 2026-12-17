@@ -3,7 +3,6 @@ package mainwin
 import (
 	"context"
 	"fmt"
-	"math"
 	"strings"
 	"sync"
 	"time"
@@ -670,7 +669,7 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 	})
 }
 
-func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState, topOffset float32) {
+func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState, topOffset float32, gridHost ui.Element) {
 	syncLoad := a.win == nil
 	multiActive := len(t.SelectedSet) > 1
 	var pendingAction func()
@@ -679,14 +678,8 @@ func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState, 
 
 	scrollEl := ui.Scroll(c.Key("recent:sectioned-grid")).Grow(1).FillWidth().ScrollbarStyle(fileTreeScrollbarStyle())
 	scrollEl.TrackScroll(&t.gridScroll)
-	availW := scrollEl.Bounds().W - filePaneEdgeInset
-	if availW <= 0 {
-		availW = a.estimateFilePaneWidth() - filePaneEdgeInset*2
-	}
-	cols := int(math.Floor(float64((availW + 10) / (gridItemMinWidth + 10))))
-	if cols < 1 {
-		cols = 1
-	}
+	cols, colGap := a.gridColumnMetrics(t, gridHost, scrollEl.Bounds().W-filePaneEdgeInset)
+	t.GridState.cols = cols
 
 	scrollEl.Children(func() {
 		ui.Column(c).FillWidth().Padding(4+topOffset, filePaneEdgeInset, filePaneBottomInset, 0).Gap(8).Children(func() {
@@ -699,7 +692,7 @@ func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState, 
 				a.viewRecentSectionHeader(c, fmt.Sprintf("recent:grid-sec:%d", sec.Kind), sec.Kind, len(sec.Items), topPad)
 				secItems := sec.Items
 				startIdx := flatIdx
-				ui.Grid(c.Key(fmt.Sprintf("recent:grid-group:%d", sec.Kind))).FillWidth().Columns(cols).Gap(10).Children(func() {
+				ui.Grid(c.Key(fmt.Sprintf("recent:grid-group:%d", sec.Kind))).FillWidth().Columns(cols).GapX(colGap).GapY(gridColMinGap).JustifyItems(ui.Start).Children(func() {
 					for offset := range secItems {
 						idx := startIdx + offset
 						if idx >= len(t.Filtered) {
@@ -718,6 +711,7 @@ func (a *App) viewRecentGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState, 
 							anyItemInteracted: &anyItemInteracted,
 							syncLoad:          syncLoad,
 							tooltip:           true,
+							fixedWidth:        gridItemMinWidth,
 						})
 					}
 				})

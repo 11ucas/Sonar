@@ -396,6 +396,14 @@ func (a *App) contextMenuOptions() ui.PopoverMenuOptions {
 	}
 }
 
+type collapsibleSplitState struct {
+	Progress   float32
+	Span       float32
+	TargetSpan float32
+	Animating  bool
+	Anim       ui.Animation
+}
+
 type collapsibleSplitConfig struct {
 	key            string
 	open           bool
@@ -413,7 +421,7 @@ type collapsibleSplitConfig struct {
 	onWidthSettled func()
 	onManualResize func()
 	onReset        func(total float32) float32
-	onProgress     func(progress, renderedSpan float32)
+	onProgress     func(collapsibleSplitState)
 }
 
 func fitCollapsibleSplitSize(size, total, gap, sideMin, sideMax, mainMin float32) float32 {
@@ -472,9 +480,11 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 	}
 	shownW := fitCollapsibleSplitSize(*cfg.size, total, gap, cfg.sideMin, cfg.sideMax, cfg.mainMin)
 	displayW := shownW
+	widthAnimating := false
 	if cfg.syncAdaptive != nil {
 		if animateWidth && settledOpen {
 			displayW = root.AnimateTo("width", shownW, previewWidthAnim)
+			widthAnimating = !root.Settled("width")
 			if root.Settled("width") && cfg.onWidthSettled != nil {
 				cfg.onWidthSettled()
 			}
@@ -489,7 +499,23 @@ func (a *App) viewCollapsibleSplit(c *ui.Context, cfg collapsibleSplitConfig, ma
 		divW = gap
 	}
 	if cfg.onProgress != nil {
-		cfg.onProgress(progress, curW+divW)
+		targetSpan := float32(0)
+		if cfg.open {
+			targetSpan = shownW + gap
+		}
+		activeAnim := anim
+		animating := !root.Settled("open")
+		if !animating && widthAnimating {
+			animating = true
+			activeAnim = previewWidthAnim
+		}
+		cfg.onProgress(collapsibleSplitState{
+			Progress:   progress,
+			Span:       curW + divW,
+			TargetSpan: targetSpan,
+			Animating:  animating,
+			Anim:       activeAnim,
+		})
 	}
 
 	toward := float32(1)

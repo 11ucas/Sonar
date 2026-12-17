@@ -333,6 +333,31 @@ func (n *DirSplitNode) findTabByID(tabID uint64) (*DirPane, int, *Tab) {
 	return n.Second.findTabByID(tabID)
 }
 
+func (n *DirSplitNode) tabHorizontalRatio(tabID uint64) (float32, bool) {
+	if n == nil || tabID == 0 {
+		return 0, false
+	}
+	if n.isLeaf() {
+		if _, t := n.Pane.findTabByID(tabID); t != nil {
+			return 1, true
+		}
+		return 0, false
+	}
+	if r, ok := n.First.tabHorizontalRatio(tabID); ok {
+		if n.Axis == SplitHorizontal {
+			return r * (n.Ratio / 100), true
+		}
+		return r, true
+	}
+	if r, ok := n.Second.tabHorizontalRatio(tabID); ok {
+		if n.Axis == SplitHorizontal {
+			return r * ((100 - n.Ratio) / 100), true
+		}
+		return r, true
+	}
+	return 0, false
+}
+
 func (n *DirSplitNode) findTabPtr(target *Tab) (*DirPane, int) {
 	if n == nil || target == nil {
 		return nil, -1

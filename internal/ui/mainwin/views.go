@@ -777,12 +777,13 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 	}
 
 	if mode == ViewGrid {
-		ui.Column(c.Key("folder:grid-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
+		gridHost := ui.Column(c.Key("folder:grid-content")).Grow(1).FillWidth().Transition(contentRevealTransition)
+		gridHost.Children(func() {
 			if t.recentView() {
-				a.viewRecentGridResults(c, t, dragState, topOffset)
+				a.viewRecentGridResults(c, t, dragState, topOffset, gridHost)
 				return
 			}
-			a.viewGridEntries(c, t, dragState, topOffset)
+			a.viewGridEntries(c, t, dragState, topOffset, gridHost)
 		})
 		return
 	}
@@ -1110,6 +1111,7 @@ func (a *App) handleEntryClick(c *ui.Context, el ui.Element, t *Tab, idx int, en
 }
 
 const (
+	gridColMinGap       float32 = 10
 	gridItemMinWidth    float32 = 144
 	gridItemHeight      float32 = 160
 	gridIconFrameWidth  float32 = 108
@@ -1257,8 +1259,80 @@ func (a *App) viewGridFileIcon(c *ui.Context, ent provider.Entry) {
 	ui.Image(c, entryIcon(ent)).Size(gridIconSize, gridIconSize)
 }
 
-func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32) {
-	const gridColGap float32 = 10
+// gridColumnLayout computes the column count and horizontal spacing between
+// fixed-width grid items so full rows expand to fill availW when the remaining
+// space is narrower than another column.
+func gridColumnLayout(availW float32) (cols int, colGap float32) {
+	cols = max(1, int(math.Floor(float64((availW+gridColMinGap)/(gridItemMinWidth+gridColMinGap)))))
+	colGap = gridColMinGap
+	if cols > 1 {
+		colGap = max(gridColMinGap, (availW-float32(cols)*gridItemMinWidth)/float32(cols-1))
+	}
+	return cols, colGap
+}
+
+func (a *App) gridColumnMetrics(t *Tab, host ui.Element, fallbackAvailW float32) (cols int, colGap float32) {
+	availW := float32(0)
+	if t != nil && t.curMainPaneWidth > 0 {
+		availW = t.curMainPaneWidth - filePaneEdgeInset*2
+	}
+	if availW <= 0 {
+		availW = fallbackAvailW
+	}
+	if availW <= 0 {
+		availW = a.estimateFilePaneWidth() - filePaneEdgeInset*2
+	}
+
+	targetAvailW := availW
+	animating := false
+	anim := panelExpandAnim
+	if t != nil && t.lastDirPaneWidth > 0 {
+		targetDirW := t.lastDirPaneWidth
+		if a.sidebarAnimating {
+			ratio := float32(1)
+			if a.dirRoot != nil {
+				if r, ok := a.dirRoot.tabHorizontalRatio(t.ID); ok {
+					ratio = r
+				}
+			}
+			targetDirW = max(targetDirW-a.sidebarTargetDelta*ratio, 0)
+			animating = true
+			anim = a.sidebarAnim
+		}
+		targetMainW := max(targetDirW-t.previewTargetSpan, 0)
+		if t.previewAnimating {
+			animating = true
+			anim = t.previewAnim
+		}
+		if animating {
+			targetAvailW = max(targetMainW-filePaneEdgeInset*2, 0)
+		}
+	}
+
+	cols, targetGap := gridColumnLayout(targetAvailW)
+	gapKey := "col-gap"
+	if t != nil {
+		gapKey = fmt.Sprintf("col-gap:%d", t.ID)
+	}
+	if host != (ui.Element{}) {
+		if animating {
+			colGap = host.AnimateTo(gapKey, targetGap, anim)
+		} else {
+			colGap = host.Jump(gapKey, targetGap)
+		}
+	} else {
+		colGap = targetGap
+	}
+	if colGap < gridColMinGap {
+		colGap = gridColMinGap
+	}
+	if animating {
+		cols = max(1, int(math.Floor(float64(availW+colGap+1e-3)/float64(gridItemMinWidth+colGap))))
+	}
+	return cols, colGap
+}
+
+func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32, gridHost ui.Element) {
 	syncLoad := a.win == nil
 	items := t.Filtered
 	var pendingAction func()
@@ -1267,11 +1341,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState
 	nearGridEnd := false
 	multiActive := len(t.SelectedSet) > 1
 
-	availW := t.curMainPaneWidth - filePaneEdgeInset
-	if availW <= 0 {
-		availW = a.estimateFilePaneWidth() - filePaneEdgeInset*2
-	}
-	cols := max(1, int(math.Floor(float64((availW+gridColGap)/(gridItemMinWidth+gridColGap)))))
+	cols, colGap := a.gridColumnMetrics(t, gridHost, 0)
 	prevCols := t.GridState.cols
 	t.GridState.cols = cols
 	if prevCols != cols && prevCols > 0 {
@@ -1284,7 +1354,7 @@ func (a *App) viewGridEntries(c *ui.Context, t *Tab, dragState *dirPaneDragState
 	rows := (len(items) + cols - 1) / cols
 
 	gridEl := ui.List(c, &t.GridState.ListState, rows, func(r int) {
-		ui.Row(c).Gap(gridColGap).FillWidth().Children(func() {
+		ui.Row(c).Gap(colGap).FillWidth().Children(func() {
 			for i := r * cols; i < min(len(items), (r+1)*cols); i++ {
 				if t.CategoryID != "" && t.CategoryHasMore && !t.CategoryLoadingMore && len(items) >= categoryPageSize && i >= len(items)-6 {
 					nearGridEnd = true

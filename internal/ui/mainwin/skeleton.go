@@ -129,7 +129,7 @@ func (a *App) viewSidebarCountPillSkeleton(c *ui.Context) {
 func (a *App) viewFolderSkeleton(c *ui.Context, t *Tab) {
 	switch a.effectiveViewMode(t) {
 	case ViewGrid:
-		a.viewGridSkeleton(c)
+		a.viewGridSkeleton(c, t)
 	case ViewTree:
 		a.viewTreeSkeleton(c)
 	default:
@@ -211,10 +211,11 @@ func (a *App) viewCategoryLoadMoreSkeleton(c *ui.Context, cols fileListColumns) 
 	})
 }
 
-func (a *App) viewGridSkeleton(c *ui.Context) {
+func (a *App) viewGridSkeleton(c *ui.Context, t *Tab) {
 	titleWidths := []float32{74, 60, 82, 66, 70, 56, 78, 64, 72, 62, 80, 68}
 	subWidths := []float32{44, 38, 48, 40, 46, 36, 42, 44, 38, 46, 40, 42}
-	ui.Row(c).Grow(1).FillWidth().Wrap().Padding(10, 10+filePaneEdgeInset, 10, 10).Gap(10).AlignItems(ui.Start).Clip().Children(func() {
+	_, colGap := a.gridColumnMetrics(t, ui.Element{}, 0)
+	ui.Row(c).Grow(1).FillWidth().Wrap().Padding(10, filePaneEdgeInset, 10, 0).GapX(colGap).GapY(gridColMinGap).AlignItems(ui.Start).Clip().Children(func() {
 		for i := range titleWidths {
 			tw, sw := titleWidths[i], subWidths[i]
 			ui.Column(c).Width(gridItemMinWidth).Height(gridItemHeight).Padding(4).Gap(4).

@@ -1,13 +1,16 @@
 package mainwin
 
 import (
+	"context"
 	"image/color"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/recent"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -106,5 +109,177 @@ func TestGridPermissionTagReplacesFolderCount(t *testing.T) {
 	}
 	if tt.HasText("1 items") {
 		t.Fatal("expected permission tag to replace the folder item count")
+	}
+}
+
+func TestGridColumnLayoutFillsHorizontalSpace(t *testing.T) {
+	if cols, gap := gridColumnLayout(100); cols != 1 || gap != gridColMinGap {
+		t.Fatalf("narrow layout: cols=%d gap=%.2f, want cols=1 gap=%.2f", cols, gap, gridColMinGap)
+	}
+	if cols, gap := gridColumnLayout(297); cols != 1 || gap != gridColMinGap {
+		t.Fatalf("just below 2 cols: cols=%d gap=%.2f, want cols=1 gap=%.2f", cols, gap, gridColMinGap)
+	}
+	if cols, gap := gridColumnLayout(298); cols != 2 || gap != gridColMinGap {
+		t.Fatalf("exact 2 cols: cols=%d gap=%.2f, want cols=2 gap=%.2f", cols, gap, gridColMinGap)
+	}
+
+	for w := 100; w <= 1500; w++ {
+		availW := float32(w)
+		cols, gap := gridColumnLayout(availW)
+		if gap < gridColMinGap {
+			t.Fatalf("availW=%d: gap=%.4f < min %.4f", w, gap, gridColMinGap)
+		}
+		if cols == 1 {
+			if gap != gridColMinGap {
+				t.Fatalf("availW=%d: single-col gap=%.4f, want %.4f", w, gap, gridColMinGap)
+			}
+			continue
+		}
+		used := float32(cols)*gridItemMinWidth + float32(cols-1)*gap
+		if math.Abs(float64(used-availW)) > 0.01 {
+			t.Fatalf("availW=%d cols=%d gap=%.4f: used=%.4f != availW", w, cols, gap, used)
+		}
+		nextUsed := float32(cols+1)*gridItemMinWidth + float32(cols)*gridColMinGap
+		if nextUsed <= availW {
+			t.Fatalf("availW=%d cols=%d: next column (%v) still fits", w, cols, nextUsed)
+		}
+	}
+}
+
+func TestGridViewFillsHorizontalSpaceAndAlignsPartialRow(t *testing.T) {
+	root := t.TempDir()
+	names := []string{"a.txt", "b.txt", "c.txt", "d.txt", "e.txt"}
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	app, _ := newTestAppForTree(t, root)
+	app.showSidebar = false
+	app.SetViewMode(ViewGrid)
+	app.setPreviewOpen(false)
+
+	// 728 - 2*14 = 700 available width -> 4 columns with gap = (700 - 4*144)/3 = 41.333...
+	const winW = 728
+	tt := ui.NewTester(app.View, winW, 600)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	centers := make([]float32, len(names))
+	ys := make([]float32, len(names))
+	for i, name := range names {
+		r, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("expected %s in grid view", name)
+		}
+		centers[i] = r.X + r.W/2
+		ys[i] = r.Y
+	}
+
+	wantCols, wantGap := gridColumnLayout(winW - filePaneEdgeInset*2)
+	if wantCols != 4 || wantGap <= gridColMinGap {
+		t.Fatalf("unexpected layout for test width: cols=%d gap=%.2f", wantCols, wantGap)
+	}
+	wantCol0Center := filePaneEdgeInset + gridItemMinWidth/2
+	wantCol3Center := float32(winW) - filePaneEdgeInset - gridItemMinWidth/2
+	if math.Abs(float64(centers[0]-wantCol0Center)) > 1.0 {
+		t.Fatalf("col 0 center=%.2f, want %.2f", centers[0], wantCol0Center)
+	}
+	if math.Abs(float64(centers[3]-wantCol3Center)) > 1.0 {
+		t.Fatalf("col 3 center=%.2f, want %.2f (rightmost item should fill to right inset)", centers[3], wantCol3Center)
+	}
+	wantPitch := gridItemMinWidth + wantGap
+	for c := 1; c < 4; c++ {
+		if math.Abs(float64(ys[c]-ys[0])) > 1.0 {
+			t.Fatalf("expected first 4 items on row 0: y[%d]=%.2f y[0]=%.2f", c, ys[c], ys[0])
+		}
+		pitch := centers[c] - centers[c-1]
+		if math.Abs(float64(pitch-wantPitch)) > 1.0 {
+			t.Fatalf("pitch[%d]=%.2f, want %.2f", c, pitch, wantPitch)
+		}
+	}
+	if ys[4] <= ys[0]+gridItemHeight/2 {
+		t.Fatalf("expected 5th item on row 1: y[4]=%.2f y[0]=%.2f", ys[4], ys[0])
+	}
+	if math.Abs(float64(centers[4]-centers[0])) > 1.0 {
+		t.Fatalf("expected partial row item to align with col 0: c4=%.2f c0=%.2f", centers[4], centers[0])
+	}
+
+	// Open preview pane: remaining columns recompute gap to fill the narrower pane.
+	app.setPreviewOpen(true)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	tab := app.curTab()
+	openCols, openGap := gridColumnLayout(tab.curMainPaneWidth - filePaneEdgeInset*2)
+	if openCols < 2 || openCols >= wantCols {
+		t.Fatalf("expected fewer columns with preview open, got openCols=%d wantCols=%d", openCols, wantCols)
+	}
+	lastRow0, ok := tt.Find(names[openCols-1])
+	if !ok {
+		t.Fatalf("expected %s on row 0 with preview open", names[openCols-1])
+	}
+	wantLastCenter := tab.curMainPaneWidth - filePaneEdgeInset - gridItemMinWidth/2
+	if math.Abs(float64(lastRow0.X+lastRow0.W/2-wantLastCenter)) > 1.0 {
+		t.Fatalf("preview open rightmost col center=%.2f, want %.2f (gap=%.2f)", lastRow0.X+lastRow0.W/2, wantLastCenter, openGap)
+	}
+
+	// Fewer items than a single row still follow the grid column pitch instead of stretching across the row.
+	tab.Filtered = tab.Filtered[:2]
+	app.setPreviewOpen(false)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	r0, ok0 := tt.Find("a.txt")
+	r1, ok1 := tt.Find("b.txt")
+	if !ok0 || !ok1 {
+		t.Fatalf("expected a.txt and b.txt in sparse grid")
+	}
+	if math.Abs(float64((r1.X+r1.W/2)-(r0.X+r0.W/2)-wantPitch)) > 1.0 {
+		t.Fatalf("sparse grid pitch=%.2f, want %.2f", (r1.X+r1.W/2)-(r0.X+r0.W/2), wantPitch)
+	}
+}
+
+func TestRecentGridViewFillsHorizontalSpace(t *testing.T) {
+	app, home, now := newRecentTestApp(t)
+	app.showSidebar = false
+	ctx := context.Background()
+	for i, name := range []string{"r1.txt", "r2.txt", "r3.txt", "r4.txt"} {
+		p := filepath.Join(home, name)
+		if err := os.WriteFile(p, []byte("hello"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := app.eng.Recent.RecordOpen(ctx, provider.LocalHostID, p, now.Add(-time.Duration(i+1)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tab := app.curTab()
+	app.navigateRecent(tab, recent.TabOpened, false)
+	app.SetViewModeForTab(tab, ViewGrid)
+	app.setPreviewOpen(false)
+
+	const winW = 728
+	tt := ui.NewTester(app.View, winW, 600)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	r0, ok := tt.Find("r1.txt")
+	if !ok {
+		t.Fatalf("expected r1.txt in recent grid")
+	}
+	r3, ok := tt.Find("r4.txt")
+	if !ok {
+		t.Fatalf("expected r4.txt in recent grid")
+	}
+	c0 := r0.X + r0.W/2
+	c3 := r3.X + r3.W/2
+	wantCol0Center := filePaneEdgeInset + gridItemMinWidth/2
+	wantCol3Center := float32(winW) - filePaneEdgeInset - gridItemMinWidth/2
+	if math.Abs(float64(c0-wantCol0Center)) > 1.0 {
+		t.Fatalf("recent grid col 0 center=%.2f, want %.2f", c0, wantCol0Center)
+	}
+	if math.Abs(float64(c3-wantCol3Center)) > 1.0 {
+		t.Fatalf("recent grid col 3 center=%.2f, want %.2f", c3, wantCol3Center)
 	}
 }
