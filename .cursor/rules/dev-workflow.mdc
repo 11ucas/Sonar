@@ -7,12 +7,12 @@ alwaysApply: true
 
 每次改代码都按这个顺序做。不要跳步，也不要直接推 `main`。
 
-1. 需求还没有 Issue 时，先用 `gh issue create --repo 11ucas/Sonar --type Feature` 建 Issue。问题修复把类型换成 `Bug`，功能或优化用 `Feature`。不要留空，也不要选 `Task`。正文写需求和验收标准，记下编号。
+1. 需求还没有 Issue 时，先用 `gh issue create --repo 11ucas/Sonar --type Feature` 建 Issue。问题修复把类型换成 `Bug`，功能或优化用 `Feature`。不要留空，也不要选 `Task`。正文写需求、影响平台和验收标准，记下编号。
 2. 从最新的 `origin/main` 开分支 `feat/<slug>-$(TZ=Asia/Shanghai date +%F)`。`<slug>` 是小写英文 kebab-case。工作区里别的未提交改动不要带进这个分支。
-3. 实现并测试。
+3. 实现并测试。改动影响 Windows、Ubuntu、macOS 中至少两个平台的用户可见行为时，按 `docs/multi-platform-testing.md` 完成三系统验证，提交 `docs/test-reports/issue-<编号>/report.md` 和截图/日志证据；没有 VMPal 或所需虚拟机时，在报告和 PR 注明「未经过多系统测试」及原因。
 4. 第一次推送前新增 `.changesets/<slug>.md`。frontmatter 写 `issue: <编号>`。第一行是一句话摘要，会成为 PR 标题；后面的段落写入 GitHub Release。
 5. `git push -u origin HEAD`。不要自己执行 `gh pr create`。`Open PR` workflow 会开 PR，正文含单独一行的 `Closes #<编号>`。同一次推送会跑 CI、changeset 检查和 Alpha 包。
-6. 用 `gh run list` 和 `gh pr list` 看结果。检查失败就补齐后重新推送。PR 已存在时，后续推送不覆盖正文；changeset 改了就用 `gh pr edit` 更新，并保留 `Closes #<编号>`。
+6. 用 `gh run list` 和 `gh pr list` 看结果。检查失败就补齐后重新推送。PR 已存在时，后续推送不覆盖正文；changeset 或测试报告改了就用 `gh pr edit` 更新，并保留 `Closes #<编号>`。检查 PR「多系统验证」小节的结论和链接，以及 Issue 评论中的完整报告或「不涉及桌面多端」说明；跳过验证时两处都要有「未经过多系统测试」及原因。报告或结论更新后，在 Issue 下补充最新报告评论。
 7. PR 合并后 Issue 会自动关闭。不要手动关。合并进 `main` 不会打正式版。
 8. `main` 上有未发布的 changeset 时，Actions 会维护 `release/next` PR，正文是这一批的更新日志。上海时间每天 18:00 有变更才合并并发布，没有变更就不发布。不要自己合并或推 `release/next`。升中版本或大版本时先改根目录 `VERSION`。
 

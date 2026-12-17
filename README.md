@@ -146,7 +146,7 @@ tccutil reset All com.11ucas.sonar
 
 ## 研发流程
 
-开发按 `AGENTS.md` 里的顺序走：先建 Issue，问题修复选 Bug，功能或优化选 Feature。再从最新的 `main` 开 `feat/<功能>-YYYY-MM-DD` 分支，做完并测试后新增 `.changesets/<功能>.md`。推送到远端后，Actions 自动开 PR（正文含 `Closes #<issue>`）、跑 CI，并给这个分支打 Alpha 包。PR 合并后 Issue 自动关闭。
+开发按 `AGENTS.md` 里的顺序走：先建 Issue，问题修复选 Bug，功能或优化选 Feature。再从最新的 `main` 开 `feat/<功能>-YYYY-MM-DD` 分支，做完并测试后新增 `.changesets/<功能>.md`。涉及桌面多端的改动还需要按 `docs/multi-platform-testing.md` 完成 Windows、Ubuntu、macOS 验证并提交测试报告与证据，报告结论和链接会同步到 PR 与 Issue。推送到远端后，Actions 自动开 PR（正文含 `Closes #<issue>`）、跑 CI，并给这个分支打 Alpha 包。PR 合并后 Issue 自动关闭。
 
 ## 自动构建与发布流程（GitHub Actions）
 
