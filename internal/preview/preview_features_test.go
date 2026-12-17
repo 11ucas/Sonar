@@ -792,3 +792,88 @@ func TestRemoteArchiveAutoCacheAndLargeConfirmGate(t *testing.T) {
 		t.Fatalf("expected confirmed remote archive list to succeed, got %+v", hugeRes)
 	}
 }
+
+func TestPreviewLineNumbersAreNotSelectable(t *testing.T) {
+	tmp := t.TempDir()
+	codePath := filepath.Join(tmp, "sample.go")
+	csvPath := filepath.Join(tmp, "data.csv")
+	xlsxPath := filepath.Join(tmp, "sheet.xlsx")
+	jsonPath := filepath.Join(tmp, "config.json")
+	_ = os.WriteFile(codePath, []byte("package main\n"), 0o644)
+	_ = os.WriteFile(csvPath, []byte("a,b\n1,2\n"), 0o644)
+	_ = os.WriteFile(xlsxPath, []byte("PK\x03\x04dummy"), 0o644)
+	_ = os.WriteFile(jsonPath, []byte(`{"a":1}`), 0o644)
+
+	reg := provider.NewRegistry()
+	reg.Register(local.New(nil))
+	mgr, err := NewManager(reg, "", nil, "light")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+
+	fetchHTML := func(filePath string) string {
+		t.Helper()
+		ent, err := reg.Local().Stat(context.Background(), filePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := mgr.Resolve(ent)
+		resp, err := http.Get(plan.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s: expected 200, got %d", plan.URL, resp.StatusCode)
+		}
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+
+	codeHTML := fetchHTML(codePath)
+	for _, want := range []string{
+		"-webkit-user-select: none; user-select: none;",
+		"pointer-events: none;",
+		".ln::before { content: attr(data-line); }",
+		"ln.dataset.line = String(i + 1);",
+		`ln.setAttribute("aria-hidden", "true");`,
+	} {
+		if !strings.Contains(codeHTML, want) {
+			t.Fatalf("sonar.code HTML missing %q", want)
+		}
+	}
+	if strings.Contains(codeHTML, "ln.textContent") {
+		t.Fatalf("sonar.code HTML should not render line numbers as selectable DOM text nodes")
+	}
+
+	tableHTML := fetchHTML(csvPath)
+	for _, want := range []string{
+		"-webkit-user-select: none; user-select: none;",
+		"th.rn::before, td.rn::before { content: attr(data-rn); }",
+		"td0.dataset.rn = String(item.origIdx);",
+	} {
+		if !strings.Contains(tableHTML, want) {
+			t.Fatalf("sonar.table HTML missing %q", want)
+		}
+	}
+
+	excelHTML := fetchHTML(xlsxPath)
+	for _, want := range []string{
+		"-webkit-user-select: none; user-select: none;",
+		"td.rn::before { content: attr(data-rn); }",
+		"td0.dataset.rn = String(origRow + 1);",
+	} {
+		if !strings.Contains(excelHTML, want) {
+			t.Fatalf("sonar.excel HTML missing %q", want)
+		}
+	}
+
+	jsonHTML := fetchHTML(jsonPath)
+	if !strings.Contains(jsonHTML, "-webkit-user-select: none; user-select: none;") {
+		t.Fatalf("sonar.json HTML missing WebKit user-select: none for .twisty")
+	}
+}
