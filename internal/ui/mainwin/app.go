@@ -464,6 +464,7 @@ type App struct {
 	s3Config            s3prov.Config
 	s3Credentials       s3prov.Credentials
 	s3Preset            string
+	s3ProviderOpen      bool
 	s3R2Advanced        bool
 	s3R2Temporary       bool
 	s3Task              *s3Task

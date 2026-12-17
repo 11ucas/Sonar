@@ -22,6 +22,27 @@ func clickAccessRole(t *testing.T, tt *ui.Tester, role ui.Role, label string) {
 	tt.Frame()
 }
 
+func selectS3ProviderOption(t *testing.T, app *App, tt *ui.Tester, optionLabel string) {
+	t.Helper()
+	if !app.s3ProviderOpen {
+		curLabel, _, _ := app.s3PresetDisplayMeta(app.s3Preset)
+		if err := tt.Click(curLabel); err != nil {
+			t.Fatalf("click S3 provider dropdown trigger %q: %v", curLabel, err)
+		}
+		tt.Frame()
+		if !app.s3ProviderOpen {
+			t.Fatalf("expected clicking provider trigger %q to open dropdown", curLabel)
+		}
+	}
+	if err := tt.Click(optionLabel); err != nil {
+		t.Fatalf("click S3 provider option %q: %v", optionLabel, err)
+	}
+	tt.Frame()
+	if app.s3ProviderOpen {
+		t.Fatalf("expected selecting %q to close provider dropdown", optionLabel)
+	}
+}
+
 func TestAddDeviceModalIconsAreMyGoCompatible(t *testing.T) {
 	icons := []struct {
 		name string
@@ -74,10 +95,9 @@ func TestAddDeviceModalRadioCardsOptionalityCheckboxesAndTooltips(t *testing.T) 
 		t.Fatalf("expected Object Storage radio card checked")
 	}
 
-	// Tier-2 provider radio cards + Tier-3 auth radio cards + optional badges + checkbox tooltips.
-	awsCard, ok := tt.AccessByRole(ui.RoleRadio, "AWS S3")
-	if !ok || !awsCard.Checked {
-		t.Fatalf("expected AWS S3 provider card checked")
+	// Tier-2 provider dropdown + Tier-3 auth radio cards + optional badges + checkbox tooltips.
+	if app.s3Preset != "aws" || !tt.HasText("AWS S3") {
+		t.Fatalf("expected AWS S3 provider selected initially, got %q", app.s3Preset)
 	}
 	profileCard, ok := tt.AccessByRole(ui.RoleRadio, "AWS Profile")
 	if !ok || !profileCard.Checked {
@@ -105,7 +125,7 @@ func TestAddDeviceModalRadioCardsOptionalityCheckboxesAndTooltips(t *testing.T) 
 
 	// Switch to Cloudflare R2: auto-selects manual keys, hides Region/Path style behind disclosure,
 	// moves API Token note to tooltip, and shows temporary credentials checkbox with tooltip.
-	clickAccessRole(t, tt, ui.RoleRadio, "Cloudflare R2")
+	selectS3ProviderOption(t, app, tt, "Cloudflare R2")
 	if app.s3Preset != "r2" || !app.s3Config.Manual {
 		t.Fatalf("expected R2 preset with manual keys, got preset=%q manual=%v", app.s3Preset, app.s3Config.Manual)
 	}
@@ -141,7 +161,7 @@ func TestAddDeviceModalRadioCardsOptionalityCheckboxesAndTooltips(t *testing.T) 
 	}
 
 	// Switch to Custom S3: shows Conditional writes checkbox with tooltip.
-	clickAccessRole(t, tt, ui.RoleRadio, app.t("s3.custom"))
+	selectS3ProviderOption(t, app, tt, app.t("s3.custom"))
 	if app.s3Preset != "custom" {
 		t.Fatalf("expected custom S3 preset")
 	}
@@ -304,7 +324,7 @@ func TestAddDeviceModalDomesticCloudStoragePresets(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.providerID, func(t *testing.T) {
-			clickAccessRole(t, tt, ui.RoleRadio, app.t(tc.presetKey))
+			selectS3ProviderOption(t, app, tt, app.t(tc.presetKey))
 			if app.s3Preset != tc.providerID || app.s3Config.Provider != tc.providerID {
 				t.Fatalf("expected preset=%q, got preset=%q cfg.Provider=%q", tc.providerID, app.s3Preset, app.s3Config.Provider)
 			}
@@ -366,12 +386,14 @@ func TestAddDeviceModalDomesticCloudStoragePresets(t *testing.T) {
 		t.Fatalf("expected invalid region slug to fail prepareS3Config")
 	}
 
-	// Chinese localization check for top-level card and all 4 domestic preset labels.
+	// Chinese localization check for top-level card and all 4 domestic preset labels inside dropdown.
 	app.SetLanguage(i18n.LangZH)
+	app.s3ProviderOpen = true
 	tt.Frame()
 	for _, want := range []string{"对象存储", "阿里云 OSS", "腾讯云 COS", "七牛云 Kodo", "火山引擎 TOS"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected Chinese label %q in Add Device modal", want)
 		}
 	}
+	app.s3ProviderOpen = false
 }

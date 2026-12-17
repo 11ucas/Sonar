@@ -105,6 +105,7 @@ func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.Hos
 	a.s3Config = s3prov.Config{Provider: s3prov.ProviderAWS, Region: "us-east-1", ConditionalWrites: true}
 	a.s3Credentials = s3prov.Credentials{}
 	a.s3Preset = s3prov.ProviderAWS
+	a.s3ProviderOpen = false
 	a.s3R2Advanced = false
 	a.s3R2Temporary = false
 }
@@ -116,6 +117,7 @@ func (a *App) closeHostModal() {
 	a.addHostCode = ""
 	a.addHostSSHPass = ""
 	a.addHostSSHClearPass = false
+	a.s3ProviderOpen = false
 	a.s3Credentials = s3prov.Credentials{}
 }
 
@@ -492,6 +494,7 @@ func (a *App) viewDeviceKindCards(c *ui.Context) {
 			cur := a.addHostKind
 			if a.viewVerticalRadioCard(c, "add-host-kind:"+ch.id, &cur, ch.id, ch.icon, ch.label, ch.tint) && !a.addHostBusy {
 				a.addHostKind = ch.id
+				a.s3ProviderOpen = false
 				a.addHostErr = ""
 			}
 		}
@@ -1083,31 +1086,96 @@ func (a *App) s3ProviderFieldHints(id string) (regionTip, bucketPh, bucketTip, a
 	return
 }
 
-func (a *App) viewS3ConnectionFields(c *ui.Context) {
+func (a *App) viewS3ProviderSelect(c *ui.Context) {
 	p := a.palette
-	cfg := &a.s3Config
 	allPresets := s3prov.Presets()
-	const cols = 4
+	curID := a.s3Preset
+	selVal := curID
+	curLabel, curIcon, curTint := a.s3PresetDisplayMeta(curID)
 
-	ui.RadioGroup(c, func() {
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
-			for rowStart := 0; rowStart < len(allPresets); rowStart += cols {
-				rowEnd := min(rowStart+cols, len(allPresets))
-				ui.Row(c).FillWidth().Gap(6).Children(func() {
-					for _, preset := range allPresets[rowStart:rowEnd] {
-						label, icon, tint := a.s3PresetDisplayMeta(preset.ID)
-						cur := a.s3Preset
-						if a.viewCompactRadioCard(c, "s3-preset:"+preset.ID, &cur, preset.ID, icon, label, tint) && !a.addHostBusy {
-							a.selectS3Preset(preset.ID)
-						}
-					}
-					for pad := rowEnd - rowStart; pad < cols; pad++ {
-						ui.Box(c).Grow(1).MinWidth(0)
+	ui.Column(c).FillWidth().Gap(4).Children(func() {
+		a.viewFieldLabelRow(c, "s3-provider", a.t("s3.provider_group"), false, "", "", nil, nil)
+
+		sel := ui.SelectBaseOpen(c.Key("s3-provider-select"), &selVal, &a.s3ProviderOpen)
+
+		targetBg := p.BgInput
+		targetBorder := p.BorderDefault
+		if a.s3ProviderOpen {
+			targetBg = p.BgActive
+			targetBorder = p.BorderStrong
+		} else if sel.Trigger.Hovered() && !a.addHostBusy {
+			targetBg = p.BgHover
+			targetBorder = p.BorderStrong
+		}
+		triggerBg := sel.Trigger.AnimateColor("bg", targetBg, hoverColorAnim)
+		triggerBorder := sel.Trigger.AnimateColor("border", targetBorder, hoverColorAnim)
+
+		sel.Trigger.FillWidth().Height(32).PaddingX(10).Radius(7).
+			Background(triggerBg).Border(1, triggerBorder).
+			AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
+			Cursor(ui.CursorPointer).Label(a.t("s3.provider_group")).Disabled(a.addHostBusy).
+			Children(func() {
+				ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(7).Children(func() {
+					ui.Icon(c, curIcon).Size(14, 14).TextColor(curTint)
+					ui.Text(c, curLabel).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+				})
+				a.viewAnimatedChevron(c, "s3-provider-chevron", a.s3ProviderOpen, 12, p.TextMuted)
+			})
+
+		sel.Popup(func(panel ui.Element) {
+			panel.Width(520).Margin(4, 0, 0, 0).Padding(4).Radius(8).
+				Transition(dropdownTransition)
+			a.styleGlassPanel(panel)
+			for _, preset := range allPresets {
+				optID := preset.ID
+				optLabel, optIcon, optTint := a.s3PresetDisplayMeta(optID)
+				isSelected := optID == curID
+				item := sel.Item(optID).FillWidth().Height(30).PaddingX(10).Radius(6).
+					AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
+					Cursor(ui.CursorPointer).Label(optLabel)
+
+				itemBgTarget := transparentOf(p.BgHover)
+				itemFgTarget := p.TextSecondary
+				itemIconTarget := p.TextMuted
+				weight := 400
+				if isSelected {
+					itemBgTarget = popupSelectedBackground(p)
+					itemFgTarget = p.TextPrimary
+					itemIconTarget = optTint
+					weight = 500
+				} else if item.Highlighted() || item.Hovered() {
+					itemBgTarget = popupHoverBackground(p)
+					itemFgTarget = p.TextPrimary
+					itemIconTarget = optTint
+				}
+				bg := item.AnimateColor("bg", itemBgTarget, hoverColorAnim)
+				fg := item.AnimateColor("fg", itemFgTarget, hoverColorAnim)
+				ic := item.AnimateColor("icon", itemIconTarget, hoverColorAnim)
+				if bg.A > 0 {
+					item.Background(bg)
+				}
+				item.Children(func() {
+					ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(8).Children(func() {
+						ui.Icon(c, optIcon).Size(14, 14).TextColor(ic)
+						ui.Text(c, optLabel).FontSize(12.5).FontWeight(weight).TextColor(fg).SingleLine()
+					})
+					if isSelected {
+						ui.Text(c, "✓").FontSize(11.5).FontWeight(600).TextColor(p.TextPrimary)
 					}
 				})
 			}
 		})
-	}).FillWidth().Label(a.t("s3.provider_group"))
+
+		if !a.addHostBusy && (sel.Trigger.Changed() || selVal != curID) {
+			a.selectS3Preset(selVal)
+		}
+	})
+}
+
+func (a *App) viewS3ConnectionFields(c *ui.Context) {
+	p := a.palette
+	cfg := &a.s3Config
+	a.viewS3ProviderSelect(c)
 
 	activePreset, _ := s3prov.PresetByID(a.s3Preset)
 	r2 := a.s3Preset == s3prov.ProviderR2
