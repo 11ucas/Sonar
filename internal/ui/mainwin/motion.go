@@ -147,6 +147,16 @@ var (
 		Ease:     ui.EaseOut,
 	}
 
+	millerColumnTransition = ui.ElementTransition{
+		Duration:     panelExpandDuration,
+		Ease:         ui.EaseOut,
+		ExitDuration: panelCollapseDuration,
+		ExitEase:     ui.EaseIn,
+		Colors:       true,
+		Enter:        &ui.Motion{Collapse: true, X: -10, Opacity: 0},
+		Exit:         &ui.Motion{Collapse: true, X: -10, Opacity: 0},
+	}
+
 	previewWidthAnim = ui.Animation{
 		Duration: previewWidthDuration,
 		Ease:     ui.EaseOut,

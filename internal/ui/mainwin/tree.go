@@ -543,7 +543,7 @@ func (a *App) SetViewModeForTab(t *Tab, mode ViewMode) {
 
 	t.ViewMode = mode
 	if a.effectiveViewMode(t) != ViewList {
-		a.closeMultiColumn(t)
+		a.closeMultiColumnImmediate(t)
 	}
 	if !t.IsGitRepo && !t.ImagePrimary && t.CategoryID == "" {
 		a.preferredViewMode = mode

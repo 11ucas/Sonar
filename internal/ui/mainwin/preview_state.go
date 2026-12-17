@@ -976,7 +976,7 @@ func (a *App) destroyTabPreviewWebViews(t *Tab) {
 	if t == nil {
 		return
 	}
-	a.closeMultiColumn(t)
+	a.closeMultiColumnImmediate(t)
 	if t.PreviewRoot == nil {
 		return
 	}

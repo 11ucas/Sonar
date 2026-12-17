@@ -17,35 +17,76 @@ const (
 	millerDivHitW   float32 = 6
 )
 
-func (a *App) viewMultiColumnBrowser(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32) {
+func (a *App) viewMultiColumnBrowser(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32, openProg float32, shellWidth float32, closing bool) {
 	if t == nil {
 		return
 	}
+	if openProg < 0 {
+		openProg = 0
+	} else if openProg > 1 {
+		openProg = 1
+	}
+
+	cols := t.MultiCol.Columns
+	if closing {
+		cols = t.MultiCol.ClosingColumns
+	}
+
+	rootTarget := t.MultiCol.ensureRootWidth()
+	rootW := rootTarget
+	if shellWidth > rootTarget && openProg < 1 {
+		rootW = shellWidth + (rootTarget-shellWidth)*openProg
+	}
+
 	scrollEl := ui.ScrollHorizontal(c.Key(fmt.Sprintf("multicolumn:scroll:%d", t.ID))).
 		Grow(1).FillWidth().FillHeight().TrackScroll(&t.MultiCol.ScrollState)
 
 	scrollEl.Children(func() {
 		ui.Row(c.Key("multicolumn:row")).FillHeight().AlignItems(ui.Stretch).Children(func() {
-			a.viewMultiColumnRoot(c, t, dragState, topOffset)
-			a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:0", t.ID), &t.MultiCol.RootWidth)
+			a.viewMultiColumnRoot(c, t, dragState, topOffset, rootW)
+			if openProg > 0.01 {
+				a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:0", t.ID), &t.MultiCol.RootWidth, openProg)
+			}
 
-			for idx, col := range t.MultiCol.Columns {
+			for idx, col := range cols {
 				colIdx := idx + 1
-				isLast := idx == len(t.MultiCol.Columns)-1
-				colEl := a.viewMultiColumnChild(c, t, colIdx, col, dragState, topOffset)
-				if isLast && t.MultiCol.ScrollToEnd {
-					colEl.ScrollIntoView(ui.ScrollIntoViewOptions{Inline: ui.ScrollEnd})
-					t.MultiCol.ScrollToEnd = false
+				isLast := idx == len(cols)-1
+				colW := col.ensureWidth()
+				displayW := colW
+				if openProg < 1 {
+					displayW = colW * openProg
 				}
-				a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:%d", t.ID, col.ID), &col.Width)
+				unit := ui.Row(c.Key(fmt.Sprintf("mcol-unit:%d", col.ID))).
+					Width(displayW + 1).FillHeight().Shrink(0).Clip()
+				if !closing && openProg >= 0.999 {
+					unit.Transition(millerColumnTransition)
+				}
+				if openProg < 1 {
+					unit.Opacity(openProg)
+				}
+				if closing {
+					unit.PassThrough()
+				}
+				unit.Children(func() {
+					a.viewMultiColumnChild(c, t, colIdx, col, dragState, topOffset, colW)
+					a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:%d", t.ID, col.ID), &col.Width, openProg)
+				})
+				if !closing && isLast && t.MultiCol.ScrollToEnd {
+					unit.ScrollIntoView(ui.ScrollIntoViewOptions{
+						Inline:    ui.ScrollEnd,
+						Animation: &panelExpandAnim,
+					})
+					if openProg >= 0.999 {
+						t.MultiCol.ScrollToEnd = false
+					}
+				}
 			}
 		})
 	})
 }
 
-func (a *App) viewMultiColumnRoot(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32) {
+func (a *App) viewMultiColumnRoot(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32, w float32) {
 	p := a.palette
-	w := t.MultiCol.ensureRootWidth()
 	items := t.Filtered
 	if t.CategoryID != "" && !t.recentView() {
 		t.ListState.NearEnd = 20
@@ -129,9 +170,8 @@ func (a *App) viewMultiColumnRoot(c *ui.Context, t *Tab, dragState *dirPaneDragS
 	})
 }
 
-func (a *App) viewMultiColumnChild(c *ui.Context, t *Tab, colIdx int, col *PreviewColumn, dragState *dirPaneDragState, topOffset float32) ui.Element {
+func (a *App) viewMultiColumnChild(c *ui.Context, t *Tab, colIdx int, col *PreviewColumn, dragState *dirPaneDragState, topOffset float32, w float32) ui.Element {
 	p := a.palette
-	w := col.ensureWidth()
 
 	colBox := ui.Column(c.Key(fmt.Sprintf("mcol:%d", col.ID))).Width(w).Shrink(0).FillHeight().Clip()
 	colBox.Children(func() {
@@ -412,7 +452,7 @@ func (a *App) viewMultiColumnDirPermission(c *ui.Context, t *Tab, col *PreviewCo
 	})
 }
 
-func (a *App) viewMultiColumnDivider(c *ui.Context, key string, widthPtr *float32) {
+func (a *App) viewMultiColumnDivider(c *ui.Context, key string, widthPtr *float32, alpha float32) {
 	p := a.palette
 	slot := ui.Box(c.Key(key)).Width(1).FillHeight().Shrink(0)
 	handle := ui.Box(c.Key(key + ":grip")).
@@ -434,6 +474,9 @@ func (a *App) viewMultiColumnDivider(c *ui.Context, key string, widthPtr *float3
 	lineCol := p.BorderSubtle
 	if active {
 		lineCol = p.BorderStrong
+	}
+	if alpha < 1 {
+		lineCol = lineCol.Alpha(alpha)
 	}
 	slot.Background(lineCol).Children(func() {
 		_ = handle

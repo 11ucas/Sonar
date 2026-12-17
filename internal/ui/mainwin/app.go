@@ -2264,7 +2264,7 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 
 func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, selectFile string) {
 	t.clearPendingAutoPreview()
-	a.closeMultiColumn(t)
+	a.closeMultiColumnImmediate(t)
 	t.clearDoubleClickSuppress()
 	previousHostID := t.HostID
 	targetDir := cleanPathForHost(hostID, dir)

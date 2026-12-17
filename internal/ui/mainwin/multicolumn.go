@@ -89,8 +89,10 @@ type PreviewColumn struct {
 // MultiColumnState stores per-Tab Miller-column folder/archive preview state.
 type MultiColumnState struct {
 	Active         bool
+	Closing        bool
 	RootWidth      float32
 	Columns        []*PreviewColumn
+	ClosingColumns []*PreviewColumn
 	FocusedCol     int // 0 = Column 0 (root list), 1..N = Columns[FocusedCol-1]
 	ScrollState    ui.ScrollState
 	ScrollToEnd    bool
@@ -160,15 +162,42 @@ func (col *PreviewColumn) cancelLoad() {
 	col.Downloading = false
 }
 
+// closeMultiColumn smoothly collapses open preview columns before restoring the regular List view.
 func (a *App) closeMultiColumn(t *Tab) {
+	if t == nil {
+		return
+	}
+	if !t.MultiCol.Active {
+		return
+	}
+	for _, col := range t.MultiCol.Columns {
+		col.cancelLoad()
+	}
+	t.MultiCol.ClosingColumns = t.MultiCol.Columns
+	t.MultiCol.Closing = len(t.MultiCol.ClosingColumns) > 0
+	t.MultiCol.Active = false
+	t.MultiCol.Columns = nil
+	t.MultiCol.FocusedCol = 0
+	t.MultiCol.ScrollToEnd = false
+	t.MultiCol.innerLoadGen++
+}
+
+// closeMultiColumnImmediate tears down multi-column state without playing a collapse animation
+// (used on directory navigation, view-mode switches, and tab close).
+func (a *App) closeMultiColumnImmediate(t *Tab) {
 	if t == nil {
 		return
 	}
 	for _, col := range t.MultiCol.Columns {
 		col.cancelLoad()
 	}
+	for _, col := range t.MultiCol.ClosingColumns {
+		col.cancelLoad()
+	}
 	t.MultiCol.Active = false
+	t.MultiCol.Closing = false
 	t.MultiCol.Columns = nil
+	t.MultiCol.ClosingColumns = nil
 	t.MultiCol.FocusedCol = 0
 	t.MultiCol.ScrollToEnd = false
 	t.MultiCol.innerLoadGen++
@@ -200,6 +229,8 @@ func (a *App) openMultiColumnForEntry(t *Tab, ent provider.Entry) {
 		return
 	}
 	t.MultiCol.ensureRootWidth()
+	t.MultiCol.Closing = false
+	t.MultiCol.ClosingColumns = nil
 	t.MultiCol.Active = true
 	t.MultiCol.FocusedCol = 0
 

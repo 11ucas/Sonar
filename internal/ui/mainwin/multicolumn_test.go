@@ -314,3 +314,53 @@ func TestOpenInPreviewTabMetadataOnlyForFolderAndArchive(t *testing.T) {
 		t.Fatal("expected General & Permissions sections in archive metadata-only preview tab")
 	}
 }
+
+func TestMultiColumnExpandCollapseAnimationsAndReduceMotion(t *testing.T) {
+	app, _, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+	tab := app.curTab()
+
+	// 1. Expanding multi-column schedules smooth animation frames and settles after panelExpandDuration.
+	if err := tt.Click("folder1"); err != nil {
+		t.Fatalf("click folder1: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(220 * time.Millisecond)
+	tt.Frame()
+	if !tab.MultiCol.Active {
+		t.Fatal("expected multi-column active")
+	}
+	if !tt.FramePending() {
+		t.Fatal("expected multi-column expand to schedule animation frames")
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+
+	// 2. Collapsing via Escape animates smoothly (Closing=true during collapse, cleared once settled).
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if tab.MultiCol.Active || !tab.MultiCol.Closing {
+		t.Fatalf("expected Escape to enter smooth Closing state, active=%v closing=%v", tab.MultiCol.Active, tab.MultiCol.Closing)
+	}
+	if !tt.FramePending() {
+		t.Fatal("expected multi-column collapse to schedule animation frames")
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if tab.MultiCol.Closing || len(tab.MultiCol.ClosingColumns) != 0 {
+		t.Fatalf("expected Closing state to clear once animation settles, closing=%v cols=%d", tab.MultiCol.Closing, len(tab.MultiCol.ClosingColumns))
+	}
+
+	// 3. Under ReduceMotion, collapse settles immediately.
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	app.openMultiColumnForEntry(tab, tab.Filtered[0])
+	tt.Frame()
+	app.closeMultiColumn(tab)
+	tt.Frame()
+	if tab.MultiCol.Closing {
+		t.Fatal("expected multi-column collapse to settle immediately under ReduceMotion")
+	}
+}
