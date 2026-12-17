@@ -48,7 +48,7 @@ jobs:
             exit 0
           fi
           title="$(./packaging/changesets.sh pr-title --base origin/main --head HEAD --branch "$branch")"
-          ./packaging/changesets.sh pr-body --base origin/main --head HEAD --branch "$branch" > "$RUNNER_TEMP/pr-body.md"
+          ./packaging/changesets.sh pr-body --base origin/main --head HEAD --branch "$branch" --repo "$repo" > "$RUNNER_TEMP/pr-body.md"
           url="$(gh pr create --repo "$repo" --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md")"
           echo "Opened $url"
           issue="$(./packaging/changesets.sh issues --base origin/main --head HEAD --branch "$branch")"

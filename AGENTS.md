@@ -12,6 +12,14 @@
 
    ...
 
+   ## 影响平台
+
+   - [ ] macOS
+   - [ ] Windows
+   - [ ] Linux
+   - [ ] Android
+   - [ ] 不涉及用户可见的桌面功能
+
    ## 验收
 
    - [ ] ...
@@ -19,7 +27,7 @@
    )"
    ```
 
-   修复问题时把 `--type Feature` 换成 `--type Bug`。正文写需求或当时的 plan，并写上验收标准。记下编号。
+   修复问题时把 `--type Feature` 换成 `--type Bug`。正文写需求或当时的 plan、影响平台和验收标准；不确定影响哪些平台时，把可能受影响的都写上。记下编号。
 
 2. 开分支。`<slug>` 是小写英文 kebab-case，只含 `a-z`、`0-9` 和 `-`。日期用上海时区的当天：
 
@@ -30,7 +38,12 @@
 
    工作区里如果还有别的未提交改动，不要把它们带进这个分支。
 
-3. 实现需求，并跑相关测试。
+3. 实现需求，并跑相关测试。涉及桌面多端的改动还要完成多系统验证：
+
+   - 改动影响 Windows、Ubuntu、macOS 中至少两个平台的用户可见行为时，开发完成后在这三个系统上按 Issue 的验收标准执行用例；不确定是否涉及多端时按多端处理。纯文档、CI、测试、网站、仅 Android 或仅影响单个桌面平台的改动不触发。
+   - Windows、Ubuntu 使用本机 VMPal 虚拟机，macOS 使用本机。环境检查、操作步骤和证据要求见 [docs/multi-platform-testing.md](docs/multi-platform-testing.md)。
+   - 在 `docs/test-reports/issue-<编号>/report.md` 写测试报告，逐条列出用例、三个平台的结果，并附对应平台的截图或日志证据。修复后重跑受影响用例，更新被测提交、结果和证据。
+   - 开发环境没有 `vmpal` 命令或缺少所需虚拟机时可以跳过，但报告结论和 PR 必须明确写「未经过多系统测试」，并说明原因和未执行的系统。测试失败不算跳过。
 
 4. 在第一次推送前新增 `.changesets/<slug>.md`：
 
@@ -67,7 +80,7 @@
    gh pr list --repo 11ucas/Sonar --head "$(git branch --show-current)" --state open
    ```
 
-   检查失败时，按日志补 Issue、分支名或 changeset，再推一次。PR 已经存在时，后续推送不会覆盖 PR 正文。changeset 有改动的话，用 `gh pr edit` 更新正文，并保留 `Closes #<编号>` 单独成行。
+   检查失败时，按日志补 Issue、分支名或 changeset，再推一次。PR 已经存在时，后续推送不会覆盖 PR 正文。changeset 或测试报告有改动的话，用 `gh pr edit` 更新正文，并保留 `Closes #<编号>` 单独成行。确认「多系统验证」小节已展示报告结论和链接，或是「不涉及桌面多端」；跳过验证时必须能看到「未经过多系统测试」及原因。
 
 7. PR 合并进 `main` 后，GitHub 会关闭 Issue。不要手动关。Squash merge 时保留 commit 正文里的 `Co-authored-by` 行。这次合并不会打正式版。
 

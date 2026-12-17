@@ -9,6 +9,19 @@ body:
       description: 实际行为，以及期望的行为。
     validations:
       required: true
+  - type: checkboxes
+    id: platforms
+    attributes:
+      label: 影响平台
+      description: 影响 macOS、Windows、Linux 中至少两个平台的用户可见行为时，开发完成后需要完成三系统验证；不确定时把可能受影响的桌面平台都勾上。
+      options:
+        - label: macOS
+        - label: Windows
+        - label: Linux
+        - label: Android
+        - label: 不涉及用户可见的桌面功能（文档、CI、网站等）
+    validations:
+      required: true
   - type: textarea
     id: accept
     attributes:

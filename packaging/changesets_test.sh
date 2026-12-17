@@ -52,6 +52,38 @@ title="$(SONAR_ROOT="$tmp" "$SCRIPT" pr-title --base "$base" --head "$head_sha" 
 body="$(SONAR_ROOT="$tmp" "$SCRIPT" pr-body --base "$base" --head "$head_sha" --branch feat/dev-workflow-2026-12-05)"
 [[ "$body" == *"Closes #4"* ]] || fail "pr body missing Closes"
 [[ "$body" == *"推送后自动开 PR。"* ]] || fail "pr body missing detail"
+[[ "$body" == *"## 多系统验证"* ]] || fail "pr body missing multi-system section"
+[[ "$body" == *"未提交报告"* ]] || fail "pr body should flag missing report"
+[[ "$body" == *"docs/test-reports/issue-4/report.md"* ]] || fail "pr body missing report path"
+
+mkdir -p "$tmp/docs/test-reports/issue-4"
+cat > "$tmp/docs/test-reports/issue-4/report.md" <<'EOF'
+# 多系统验证报告
+
+- 结论：通过
+
+通过全部用例。
+EOF
+git -C "$tmp" add docs/test-reports/issue-4/report.md
+git -C "$tmp" commit -qm "add multi-system report"
+report_sha="$(git -C "$tmp" rev-parse HEAD)"
+body="$(SONAR_ROOT="$tmp" "$SCRIPT" pr-body --base "$base" --head "$report_sha" --branch feat/dev-workflow-2026-12-05 --repo 11ucas/Sonar)"
+[[ "$body" == *"结论：通过"* ]] || fail "pr body missing report conclusion"
+[[ "$body" == *"https://github.com/11ucas/Sonar/blob/${report_sha}/docs/test-reports/issue-4/report.md"* ]] || fail "pr body missing report link"
+[[ "$body" != *"未提交报告"* ]] || fail "pr body with report should not flag a missing report"
+
+cat > "$tmp/docs/test-reports/issue-4/report.md" <<'EOF'
+# 多系统验证报告
+
+- 结论：未经过多系统测试
+
+开发环境没有 VMPal。
+EOF
+git -C "$tmp" add docs/test-reports/issue-4/report.md
+git -C "$tmp" commit -qm "record skipped multi-system test"
+skip_sha="$(git -C "$tmp" rev-parse HEAD)"
+body="$(SONAR_ROOT="$tmp" "$SCRIPT" pr-body --base "$base" --head "$skip_sha" --branch feat/dev-workflow-2026-12-05 --repo 11ucas/Sonar)"
+[[ "$body" == *"结论：未经过多系统测试"* ]] || fail "pr body missing skipped conclusion"
 
 collected="$(SONAR_ROOT="$tmp" "$SCRIPT" collect --base "$base" --head "$head_sha" --repo 11ucas/Sonar)"
 [[ "$collected" == *"https://github.com/11ucas/Sonar/issues/4"* ]] || fail "collect missing link"

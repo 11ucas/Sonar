@@ -168,6 +168,14 @@ first_line() {
   done <<< "$BODY"
 }
 
+report_conclusion() {
+  local ref="$1" path="$2" line
+  line="$(git -C "$ROOT" show "${ref}:${path}" 2>/dev/null | grep -m 1 '^- 结论：' || true)"
+  line="${line#- 结论：}"
+  line="${line%$'\r'}"
+  printf '%s\n' "$line"
+}
+
 install_alpha() {
   local repo="$1" commit="$2" tag="$3" version="$4"
   cat <<EOF
@@ -279,7 +287,19 @@ case "$cmd" in
     added_notes "$base" "$head"
     require_feature_note "$branch"
     read_changeset "$ROOT/$NOTE"
-    printf '## Summary\n\n%s\n\nCloses #%s\n\n## Test plan\n\n- [ ] CI 通过\n- [ ] 对照 Issue 里的验收标准核对过\n' "$BODY" "$ISSUE"
+    report="docs/test-reports/issue-${ISSUE}/report.md"
+    printf '## Summary\n\n%s\n\nCloses #%s\n\n## Test plan\n\n- [ ] CI 通过\n- [ ] 对照 Issue 里的验收标准核对过\n\n## 多系统验证\n\n' "$BODY" "$ISSUE"
+    if git -C "$ROOT" cat-file -e "${head}:${report}" 2>/dev/null; then
+      conclusion="$(report_conclusion "$head" "$report")"
+      [[ -n "$conclusion" ]] || conclusion="见报告"
+      link="$report"
+      if [[ -n "$repo" ]]; then
+        link="https://github.com/${repo}/blob/${head}/${report}"
+      fi
+      printf -- '- 结论：%s\n- 报告：[%s](%s)\n' "$conclusion" "$report" "$link"
+    else
+      printf -- '- 结论：未提交报告（不涉及桌面多端，或按 `docs/multi-platform-testing.md` 补齐后更新本节）\n- 报告：`%s`\n' "$report"
+    fi
     ;;
   issues)
     [[ -n "$base" && -n "$head" && -n "$branch" ]] || die "issues needs --base, --head, and --branch"
