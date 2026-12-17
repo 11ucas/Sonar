@@ -96,7 +96,7 @@ func (a *App) viewMultiColumnBrowser(c *ui.Context, t *Tab, dragState *dirPaneDr
 
 		scrollEl.Children(func() {
 			ui.Row(c.Key("multicolumn:row")).FillHeight().AlignItems(ui.Stretch).Children(func() {
-				a.viewMultiColumnRoot(c, t, dragState, topOffset, rootW)
+				a.viewMultiColumnRoot(c, t, dragState, topOffset, rootW, openProg)
 				if openProg > 0.01 {
 					a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:0", t.ID), &t.MultiCol.RootWidth, openProg, topOffset+fileListHeaderHeight)
 				}
@@ -228,7 +228,7 @@ func (a *App) viewFadingListColumnHeader(c *ui.Context, t *Tab, topOffset float3
 	})
 }
 
-func (a *App) viewMultiColumnRoot(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32, w float32) {
+func (a *App) viewMultiColumnRoot(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32, w float32, openProg float32) {
 	p := a.palette
 	items := t.Filtered
 	if t.CategoryID != "" && !t.recentView() {
@@ -238,6 +238,13 @@ func (a *App) viewMultiColumnRoot(c *ui.Context, t *Tab, dragState *dirPaneDragS
 		}
 	} else {
 		t.ListState.EndReached = nil
+	}
+
+	rightPad := filePaneEdgeInset + (millerColPadX-filePaneEdgeInset)*openProg
+	metaAlpha := 1 - openProg
+	var metaCols fileListColumns
+	if metaAlpha > 0.005 && !t.recentView() {
+		metaCols = fileListColumnsForWidth(w-rightPad-fileListRowPadX*2, fileListLeadingWidth(false), t.CategoryID == "", false)
 	}
 
 	colBox := ui.Column(c.Key(fmt.Sprintf("mcol:root:%d", t.ID))).Width(w).Shrink(0).FillHeight().Clip()
@@ -259,8 +266,8 @@ func (a *App) viewMultiColumnRoot(c *ui.Context, t *Tab, dragState *dirPaneDragS
 			}
 			menuOpen := a.entryContextMenu(c, row, t, ent, selected)
 			hovered := row.Hovered()
-			focusedSelected := (selected || menuOpen) && t.MultiCol.FocusedCol == 0
-			ancestorSelected := (selected || menuOpen) && t.MultiCol.FocusedCol > 0
+			focusedSelected := (selected || menuOpen) && t.MultiCol.FocusedCol == 0 && t.MultiCol.Active
+			ancestorSelected := (selected || menuOpen) && (t.MultiCol.FocusedCol > 0 || !t.MultiCol.Active)
 
 			fg := a.entryNameColor(ent)
 			chevCol := p.TextMuted
@@ -287,15 +294,23 @@ func (a *App) viewMultiColumnRoot(c *ui.Context, t *Tab, dragState *dirPaneDragS
 				a.viewEntryRowIcon(c, ent)
 				ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(fg).
 					SingleLine().TruncateMiddle().Grow(1).MinWidth(0)
-				if expandable {
-					ui.Icon(c, theme.IconChevronRight).Size(11, 11).TextColor(chevCol)
+				if metaAlpha > 0.005 && (metaCols.Size || metaCols.Time || metaCols.Added) {
+					ui.Row(c).AlignItems(ui.Center).Gap(fileListColumnGap).Opacity(metaAlpha).Children(func() {
+						a.viewFileListMetaCells(c, ent, metaCols)
+					})
+				}
+				if expandable && openProg > 0.005 {
+					ic := ui.Icon(c, theme.IconChevronRight).Size(11, 11).TextColor(chevCol)
+					if openProg < 1 {
+						ic.Opacity(openProg)
+					}
 				}
 			})
 
 			if a.handleEntryClick(c, row, t, i, ent, menuOpen, nil, &pendingAction) {
 				anyInteracted = true
 			}
-		}).Grow(1).FillWidth().Padding(topOffset+fileListHeaderHeight, millerColPadX, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+		}).Grow(1).FillWidth().Padding(topOffset+fileListHeaderHeight, rightPad, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
 		if topOffset == 0 {
 			listEl.ClipInset(fileListHeaderHeight, 0, 0, 0, 0)
 		}

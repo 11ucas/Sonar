@@ -797,12 +797,14 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 			anim = panelExpandAnim
 		}
 		var openProg float32
+		justFinishedClosing := false
 		if t.MultiCol.Active || t.MultiCol.Closing {
 			openProg = shell.AnimateTo("mcol-open", openTarget, anim)
 			if !t.MultiCol.Active && shell.Settled("mcol-open") && openProg <= 0.001 {
 				t.MultiCol.Closing = false
 				t.MultiCol.ClosingColumns = nil
 				openProg = 0
+				justFinishedClosing = true
 			}
 		} else {
 			openProg = shell.Jump("mcol-open", 0)
@@ -816,29 +818,33 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 		}
 		shell.Children(func() {
 			if t.recentView() {
-				a.viewRecentListResults(c, t, dragState, topOffset)
+				a.viewRecentListResults(c, t, dragState, topOffset, !justFinishedClosing)
 				return
 			}
-			a.viewStandardListResults(c, t, dragState, topOffset, underlay)
+			a.viewStandardListResults(c, t, dragState, topOffset, underlay, !justFinishedClosing)
 		})
 		return
 	}
 
 	if t.recentView() {
-		a.viewRecentListResults(c, t, dragState, topOffset)
+		a.viewRecentListResults(c, t, dragState, topOffset, true)
 		return
 	}
 
-	a.viewStandardListResults(c, t, dragState, topOffset, underlay)
+	a.viewStandardListResults(c, t, dragState, topOffset, underlay, true)
 }
 
-func (a *App) viewStandardListResults(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32, underlay bool) {
+func (a *App) viewStandardListResults(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32, underlay bool, reveal bool) {
 	p := a.palette
 	mode := a.effectiveViewMode(t)
 	showAdded := t.CategoryID == ""
 	tree := mode == ViewTree
 	// List & Tree view shared clickable sort headers
-	ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth().Transition(contentRevealTransition).Children(func() {
+	listCol := ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth()
+	if reveal {
+		listCol.Transition(contentRevealTransition)
+	}
+	listCol.Children(func() {
 		header := a.stickyFileListHeader(c, "folder:column-header", topOffset)
 		cols := a.fileListColumns(header, showAdded, tree)
 		header.Children(func() {
