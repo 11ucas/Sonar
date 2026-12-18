@@ -15,9 +15,9 @@
 </p>
 
 <p align="center">
-  <a href="https://11ucas.github.io/Sonar/">Website</a> ·
+  <a href="https://mysonar.app/">Website</a> ·
   <a href="https://github.com/11ucas/Sonar/releases">Download</a> ·
-  <a href="https://11ucas.github.io/Sonar/alpha/">Alpha builds</a> ·
+  <a href="https://mysonar.app/alpha/">Alpha builds</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
@@ -112,7 +112,7 @@ Measured against a demo library; actual numbers depend on machine, library size 
 
 ## Install
 
-Stable builds are on [Releases](https://github.com/11ucas/Sonar/releases). Test builds of feature branches are on the [Alpha page](https://11ucas.github.io/Sonar/alpha/).
+Stable builds are on [Releases](https://github.com/11ucas/Sonar/releases). Test builds of feature branches are on the [Alpha page](https://mysonar.app/alpha/).
 
 | Platform | Requirements | Package |
 | --- | --- | --- |

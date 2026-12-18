@@ -1,19 +1,12 @@
 import './styles.css';
-import {
-  type Lang,
-  type Theme,
-  pickMainScreenshot,
-  pickShortcutsScreenshot,
-  screenshots,
-} from './assets';
+import { type Lang, type Theme, getAssets } from './assets';
 import { contentByLang } from './i18n';
 
 interface AppState {
   lang: Lang;
   theme: Theme;
   installTabId: string;
-  heroPreviewId: 'workspace' | 'quickjump' | 'gallery';
-  prefixIdx: number;
+  heroPreviewId: 'workspace' | 'platforms' | 'search';
   mobileMenuOpen: boolean;
   paletteOpen: boolean;
   paletteQuery: string;
@@ -23,7 +16,7 @@ interface AppState {
 
 const GITHUB_URL = 'https://github.com/11ucas/Sonar';
 const RELEASES_URL = 'https://github.com/11ucas/Sonar/releases';
-const ALPHA_URL = 'https://11ucas.github.io/Sonar/alpha/';
+const ALPHA_URL = 'https://mysonar.app/alpha/';
 const ISSUES_URL = 'https://github.com/11ucas/Sonar/issues';
 const DOCS_URL = 'https://github.com/11ucas/Sonar/blob/main/README.md';
 const ARCH_DOCS_URL = 'https://github.com/11ucas/Sonar/blob/main/docs/architecture.md';
@@ -48,7 +41,6 @@ const state: AppState = {
   theme: getInitialTheme(),
   installTabId: 'macos',
   heroPreviewId: 'workspace',
-  prefixIdx: 0,
   mobileMenuOpen: false,
   paletteOpen: false,
   paletteQuery: '',
@@ -63,6 +55,10 @@ function esc(value: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+function rich(value: string): string {
+  return esc(value).replace(/`([^`]+)`/g, '<code class="inline-code mono">$1</code>');
 }
 
 function renderSonarLogoSvg(prefix: string): string {
@@ -188,14 +184,9 @@ async function copyText(text: string, button?: HTMLElement | null): Promise<void
 
 function getHeroShot(): { src: string; caption: string } {
   const t = contentByLang[state.lang].hero;
+  const assets = getAssets(state.lang);
   const activeTab = t.previewTabs.find((tab) => tab.id === state.heroPreviewId) ?? t.previewTabs[0];
-  if (activeTab.id === 'quickjump') {
-    return { src: screenshots.quickJumpDark, caption: activeTab.caption };
-  }
-  if (activeTab.id === 'gallery') {
-    return { src: screenshots.imageGalleryDark, caption: activeTab.caption };
-  }
-  return { src: pickMainScreenshot(state.lang, state.theme), caption: activeTab.caption };
+  return { src: assets[activeTab.asset], caption: activeTab.caption };
 }
 
 interface PaletteItem {
@@ -209,37 +200,31 @@ interface PaletteItem {
 
 function getPaletteItems(): PaletteItem[] {
   const t = contentByLang[state.lang];
+  const findCommand = (id: string): string =>
+    t.hero.installTabs.find((tab) => tab.id === id)?.command ?? '';
   return [
     {
       id: 'jump-features',
       group: 'jump',
       label: t.nav.features,
       hint: '#features',
-      keywords: 'features gpu search tags preview 核心特性 标签',
+      keywords: 'features ui preview search devices storage git space tags 特色 功能 界面',
       run: () => scrollToSection('#features'),
     },
     {
-      id: 'jump-foundation',
+      id: 'jump-performance',
       group: 'jump',
-      label: t.nav.foundation,
-      hint: '#foundation',
-      keywords: 'connect mtls ssh s3 r2 go cgo 远程架构',
-      run: () => scrollToSection('#foundation'),
-    },
-    {
-      id: 'jump-plugins',
-      group: 'jump',
-      label: t.nav.plugins,
-      hint: '#plugins',
-      keywords: 'plugins code markdown pdf media table archive 插件矩阵',
-      run: () => scrollToSection('#plugins'),
+      label: t.nav.performance,
+      hint: '#performance',
+      keywords: 'performance mygo speed memory rss startup search benchmark 性能 内存',
+      run: () => scrollToSection('#performance'),
     },
     {
       id: 'jump-install',
       group: 'jump',
       label: t.nav.install,
       hint: '#install',
-      keywords: 'install macos linux build download 安装下载',
+      keywords: 'install macos windows linux android build download 安装 下载',
       run: () => scrollToSection('#install'),
     },
     {
@@ -249,7 +234,17 @@ function getPaletteItems(): PaletteItem[] {
       hint: 'curl | bash',
       keywords: 'copy macos install curl command 复制安装',
       run: () => {
-        void copyText(t.hero.installTabs[0].command);
+        void copyText(findCommand('macos'));
+      },
+    },
+    {
+      id: 'act-copy-windows',
+      group: 'action',
+      label: t.palette.actions.copyWindows,
+      hint: 'sonar.exe',
+      keywords: 'copy windows portable zip exe 复制',
+      run: () => {
+        void copyText(findCommand('windows'));
       },
     },
     {
@@ -259,7 +254,7 @@ function getPaletteItems(): PaletteItem[] {
       hint: 'install.sh',
       keywords: 'copy linux daemon install command 复制',
       run: () => {
-        void copyText(t.hero.installTabs[1].command);
+        void copyText(findCommand('linux'));
       },
     },
     {
@@ -296,8 +291,8 @@ function getPaletteItems(): PaletteItem[] {
       id: 'act-releases',
       group: 'action',
       label: t.palette.actions.openReleases,
-      hint: 'v0.3.0',
-      keywords: 'releases dmg zip tarball download 下载',
+      hint: 'Releases',
+      keywords: 'releases dmg zip tarball apk download 下载',
       run: () => {
         window.open(RELEASES_URL, '_blank', 'noopener,noreferrer');
       },
@@ -326,18 +321,10 @@ function scrollToSection(selector: string): void {
 
 function render(): void {
   const t = contentByLang[state.lang];
+  const assets = getAssets(state.lang);
   const activeInstall =
     t.hero.installTabs.find((tab) => tab.id === state.installTabId) ?? t.hero.installTabs[0];
   const heroShot = getHeroShot();
-  const activePrefix = t.coreSection.cards[1].prefixes[state.prefixIdx] ?? t.coreSection.cards[1].prefixes[0];
-  const mainCardShot = pickMainScreenshot(state.lang, state.theme);
-  const shortcutsShot = pickShortcutsScreenshot(state.lang);
-
-  const foundationShotMap = {
-    addHost: screenshots.addHostModalDark,
-    shortcuts: shortcutsShot,
-    grid: screenshots.gridViewDark,
-  } as const;
 
   const appEl = document.getElementById('app');
   if (!appEl) return;
@@ -348,12 +335,11 @@ function render(): void {
         <div class="header-left">
           <a href="#top" class="brand-link" aria-label="SONAR">
             ${sonarHeaderLogoSvg}
-            <span class="version-pill mono">v0.3.0</span>
+            <span class="version-pill mono">MIT</span>
           </a>
           <nav class="nav-links" aria-label="Primary Navigation">
             <a class="nav-link" href="#features">${esc(t.nav.features)}</a>
-            <a class="nav-link" href="#foundation">${esc(t.nav.foundation)}</a>
-            <a class="nav-link" href="#plugins">${esc(t.nav.plugins)}</a>
+            <a class="nav-link" href="#performance">${esc(t.nav.performance)}</a>
             <a class="nav-link" href="#install">${esc(t.nav.install)}</a>
             <a class="nav-link" href="${DOCS_URL}" target="_blank" rel="noopener noreferrer">${esc(t.nav.docs)}</a>
             <a class="nav-link" href="${ALPHA_URL}" target="_blank" rel="noopener noreferrer">${esc(t.nav.alpha)}</a>
@@ -404,8 +390,7 @@ function render(): void {
       <div class="wrapper tick-anchor tick-left tick-right"></div>
       <div class="wrapper mobile-drawer ${state.mobileMenuOpen ? 'open' : ''}">
         <a class="nav-link" href="#features" data-close-mobile>${esc(t.nav.features)}</a>
-        <a class="nav-link" href="#foundation" data-close-mobile>${esc(t.nav.foundation)}</a>
-        <a class="nav-link" href="#plugins" data-close-mobile>${esc(t.nav.plugins)}</a>
+        <a class="nav-link" href="#performance" data-close-mobile>${esc(t.nav.performance)}</a>
         <a class="nav-link" href="#install" data-close-mobile>${esc(t.nav.install)}</a>
         <a class="nav-link" href="${DOCS_URL}" target="_blank" rel="noopener noreferrer">${esc(t.nav.docs)}</a>
         <a class="nav-link" href="${ALPHA_URL}" target="_blank" rel="noopener noreferrer">${esc(t.nav.alpha)}</a>
@@ -423,7 +408,7 @@ function render(): void {
               <span>${esc(t.hero.eyebrowPrefix)}</span>
               <strong>${esc(t.hero.eyebrowText)}</strong>
             </div>
-            <h1 class="hero-title">${state.lang === 'zh' ? '极简黑白灰<br />跨平台文件管理器' : esc(t.hero.title)}</h1>
+            <h1 class="hero-title">${esc(t.hero.title)}</h1>
             <p class="hero-subtitle">${esc(t.hero.subtitle)}</p>
             <div class="btn-row">
               <a class="btn btn-primary" href="#install">${esc(t.hero.primaryCta)}</a>
@@ -513,12 +498,12 @@ function render(): void {
               <span class="status-green"></span>
               <span>${esc(heroShot.caption)}</span>
             </span>
-            <span class="mono">2640 × 1680</span>
+            <span class="mono">${esc(t.hero.captureBadge)}</span>
           </div>
         </div>
       </section>
 
-      <!-- TRUST / PROTOCOL STRIP -->
+      <!-- TRUST / PLATFORM STRIP -->
       <section class="wrapper wrapper--ticks border-t trust-strip">
         <p class="trust-title">${esc(t.trustStrip.title)}</p>
         <div class="trust-grid">
@@ -535,228 +520,88 @@ function render(): void {
         </div>
       </section>
 
-      <!-- CORE FEATURES SECTION -->
+      <!-- FEATURES SECTION -->
       <section id="features" class="wrapper wrapper--ticks border-t">
         <div class="section-header">
-          <h2 class="section-title">${esc(t.coreSection.title)}</h2>
-          <p class="section-subtitle">${esc(t.coreSection.subtitle)}</p>
+          <h2 class="section-title">${esc(t.featuresSection.title)}</h2>
+          <p class="section-subtitle">${esc(t.featuresSection.subtitle)}</p>
         </div>
 
-        <div class="grid-3">
-          <!-- Card 1: Native GPU UI -->
-          <article class="feature-cell">
-            <div class="feature-head">
-              <span class="cell-eyebrow mono">${esc(t.coreSection.cards[0].eyebrow)}</span>
-              <h3 class="cell-title">${esc(t.coreSection.cards[0].title)}</h3>
-              <p class="cell-desc">${esc(t.coreSection.cards[0].description)}</p>
-              <ul class="bullet-list">
-                ${t.coreSection.cards[0].bullets.map((b) => `<li>${esc(b)}</li>`).join('')}
-              </ul>
-            </div>
-            <div class="shot-frame">
-              <button
-                type="button"
-                data-lightbox-src="${esc(mainCardShot)}"
-                data-lightbox-caption="${esc(t.coreSection.cards[0].title)}"
-              >
-                <img src="${esc(mainCardShot)}" alt="${esc(t.coreSection.cards[0].title)}" />
-              </button>
-            </div>
-          </article>
-
-          <!-- Card 2: Layered Index & Prefix Search -->
-          <article class="feature-cell">
-            <div class="feature-head">
-              <span class="cell-eyebrow mono">${esc(t.coreSection.cards[1].eyebrow)}</span>
-              <h3 class="cell-title">${esc(t.coreSection.cards[1].title)}</h3>
-              <p class="cell-desc">${esc(t.coreSection.cards[1].description)}</p>
-            </div>
-
-            <div class="prefix-demo">
-              <div class="prefix-bar">
-                <div class="prefix-query-preview mono">
-                  ${searchIconSvg}
-                  <span>${esc(activePrefix.query)}</span>
-                </div>
-                <div class="prefix-chips">
-                  ${t.coreSection.cards[1].prefixes
-                    .map(
-                      (p, idx) => `
-                    <button
-                      type="button"
-                      class="prefix-chip mono ${idx === state.prefixIdx ? 'active' : ''}"
-                      data-prefix-idx="${idx}"
-                    >
-                      <strong>${esc(p.prefix)}</strong>
-                      <span>${esc(p.label)}</span>
-                    </button>
-                  `,
-                    )
-                    .join('')}
-                </div>
-              </div>
-              <div class="prefix-body">
-                <p class="prefix-summary">${esc(activePrefix.summary)}</p>
-                <div class="prefix-results">
-                  ${activePrefix.results
-                    .map(
-                      (r) => `
-                    <div class="prefix-result-row mono">
-                      <span class="prefix-result-name">${esc(r.name)}</span>
-                      <span class="prefix-result-meta">${esc(r.meta)}</span>
-                    </div>
-                  `,
-                    )
-                    .join('')}
-                </div>
-              </div>
-            </div>
-
-            <div class="shot-frame">
-              <button
-                type="button"
-                data-lightbox-src="${esc(screenshots.quickJumpDark)}"
-                data-lightbox-caption="${esc(t.coreSection.cards[1].title)}"
-              >
-                <img src="${esc(screenshots.quickJumpDark)}" alt="${esc(t.coreSection.cards[1].title)}" />
-              </button>
-            </div>
-          </article>
-
-          <!-- Card 3: VSCode-style Pluginized Preview -->
-          <article class="feature-cell">
-            <div class="feature-head">
-              <span class="cell-eyebrow mono">${esc(t.coreSection.cards[2].eyebrow)}</span>
-              <h3 class="cell-title">${esc(t.coreSection.cards[2].title)}</h3>
-              <p class="cell-desc">${esc(t.coreSection.cards[2].description)}</p>
-              <div class="format-chips">
-                ${t.coreSection.cards[2].formats.map((f) => `<span class="format-chip mono">${esc(f)}</span>`).join('')}
-              </div>
-            </div>
-            <div class="shot-frame">
-              <button
-                type="button"
-                data-lightbox-src="${esc(screenshots.imageGalleryDark)}"
-                data-lightbox-caption="${esc(t.coreSection.cards[2].title)}"
-              >
-                <img src="${esc(screenshots.imageGalleryDark)}" alt="${esc(t.coreSection.cards[2].title)}" />
-              </button>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <!-- FOUNDATION SECTION -->
-      <section id="foundation" class="wrapper wrapper--ticks border-t">
-        <div class="section-header">
-          <h2 class="section-title">${esc(t.foundationSection.title)}</h2>
-          <p class="section-subtitle">${esc(t.foundationSection.subtitle)}</p>
-        </div>
-
-        <div class="grid-2x2">
-          ${t.foundationSection.cards
-            .map(
-              (card) => `
-            <article class="feature-cell">
-              <div class="feature-head">
-                <span class="cell-eyebrow mono">${esc(card.eyebrow)}</span>
-                <h3 class="cell-title">${esc(card.title)}</h3>
-                <p class="cell-desc">${esc(card.description)}</p>
-                <span class="tag-pill mono">${esc(card.tag)}</span>
+        <div class="feature-showcase">
+          ${t.featuresSection.items
+            .map((item, idx) => {
+              const media = item.media ?? [];
+              const [mainMedia, ...moreMedia] = media;
+              const classes = ['feature-row'];
+              if (!mainMedia) classes.push('feature-row--no-media');
+              if (idx % 2 === 1) classes.push('feature-row--reverse');
+              return `
+            <article class="${classes.join(' ')}" id="${esc(item.id)}">
+              <div class="feature-row-copy">
+                <span class="cell-eyebrow mono">${esc(item.eyebrow)}</span>
+                <h3 class="feature-row-title">${esc(item.title)}</h3>
+                <p class="feature-row-desc">${rich(item.description)}</p>
+                ${
+                  item.chips?.length
+                    ? `<div class="format-chips">${item.chips.map((c) => `<span class="format-chip mono">${esc(c)}</span>`).join('')}</div>`
+                    : ''
+                }
+                ${
+                  item.bullets?.length
+                    ? `<ul class="bullet-list">${item.bullets.map((b) => `<li>${rich(b)}</li>`).join('')}</ul>`
+                    : ''
+                }
+                ${
+                  item.metrics?.length
+                    ? `<div class="feature-metrics">${item.metrics
+                        .map(
+                          (m) => `
+                        <div class="feature-metric">
+                          <div class="feature-metric-value mono">${esc(m.value)}</div>
+                          <div class="feature-metric-label">${esc(m.label)}</div>
+                        </div>`,
+                        )
+                        .join('')}</div>`
+                    : ''
+                }
+                ${item.footnote ? `<p class="feature-footnote">${esc(item.footnote)}</p>` : ''}
               </div>
               ${
-                card.screenshotKey
+                mainMedia
                   ? `
-                <div class="shot-frame">
+              <div class="feature-row-media">
+                <div class="shot-frame feature-shot-frame">
                   <button
                     type="button"
-                    data-lightbox-src="${esc(foundationShotMap[card.screenshotKey])}"
-                    data-lightbox-caption="${esc(card.title)}"
+                    data-lightbox-src="${esc(assets[mainMedia.asset])}"
+                    data-lightbox-caption="${esc(mainMedia.alt)}"
                   >
-                    <img src="${esc(foundationShotMap[card.screenshotKey])}" alt="${esc(card.title)}" />
+                    <img src="${esc(assets[mainMedia.asset])}" alt="${esc(mainMedia.alt)}" loading="lazy" />
                   </button>
                 </div>
-              `
-                  : card.codeSnippet
-                    ? `<pre class="code-block-mini mono"><code>${esc(card.codeSnippet)}</code></pre>`
+                ${
+                  moreMedia.length
+                    ? `<div class="feature-media-pair">${moreMedia
+                        .map(
+                          (m) => `
+                  <div class="shot-frame feature-shot-frame">
+                    <button
+                      type="button"
+                      data-lightbox-src="${esc(assets[m.asset])}"
+                      data-lightbox-caption="${esc(m.alt)}"
+                    >
+                      <img src="${esc(assets[m.asset])}" alt="${esc(m.alt)}" loading="lazy" />
+                    </button>
+                  </div>`,
+                        )
+                        .join('')}</div>`
                     : ''
+                }
+              </div>`
+                  : ''
               }
-            </article>
-          `,
-            )
-            .join('')}
-        </div>
-      </section>
-
-      <!-- PLUGINS & PROVIDERS MATRIX -->
-      <section id="plugins" class="wrapper wrapper--ticks border-t">
-        <div class="section-header">
-          <h2 class="section-title">${esc(t.ecosystemSection.title)}</h2>
-          <p class="section-subtitle">${esc(t.ecosystemSection.subtitle)}</p>
-        </div>
-
-        <div class="ecosystem-wrap">
-          ${t.ecosystemSection.groups
-            .map(
-              (group) => `
-            <div>
-              <h3 class="eco-group-title">${esc(group.title)}</h3>
-              <div class="eco-grid">
-                ${group.items
-                  .map(
-                    (item) => `
-                  <div class="eco-tile">
-                    <div class="eco-tile-top">
-                      <span class="eco-tile-name">${esc(item.name)}</span>
-                      <span class="eco-tile-badge mono">${esc(item.badge)}</span>
-                    </div>
-                    <p class="eco-tile-detail">${esc(item.detail)}</p>
-                  </div>
-                `,
-                  )
-                  .join('')}
-              </div>
-            </div>
-          `,
-            )
-            .join('')}
-        </div>
-      </section>
-
-      <!-- ENGINEERING METRICS & HIGHLIGHTS -->
-      <section class="wrapper wrapper--ticks border-t metrics-band">
-        <div class="metrics-top">
-          <div>
-            <h2 class="metrics-heading">${esc(t.metricsSection.title)}</h2>
-            <p class="metrics-sub">${esc(t.metricsSection.subtitle)}</p>
-          </div>
-          <div class="metrics-stat-grid">
-            ${t.metricsSection.metrics
-              .map(
-                (m) => `
-              <div class="metric-stat-cell">
-                <div class="metric-value mono">${esc(m.value)}</div>
-                <div class="metric-label">${esc(m.label)}</div>
-              </div>
-            `,
-              )
-              .join('')}
-          </div>
-        </div>
-
-        <div class="highlights-grid">
-          ${t.metricsSection.highlights
-            .map(
-              (h) => `
-            <div class="highlight-card">
-              <div>
-                <h4>${esc(h.title)}</h4>
-                <p>${esc(h.detail)}</p>
-              </div>
-              <span class="tag-pill mono">${esc(h.tag)}</span>
-            </div>
-          `,
-            )
+            </article>`;
+            })
             .join('')}
         </div>
       </section>
@@ -780,6 +625,9 @@ function render(): void {
                 </div>
                 <p class="install-card-desc">${esc(card.description)}</p>
               </div>
+              ${
+                card.command
+                  ? `
               <div class="install-card-cmd mono">
                 <code>${esc(card.command)}</code>
                 <button
@@ -790,9 +638,10 @@ function render(): void {
                   ${copyIconSvg}
                   <span data-copy-label>${esc(t.hero.copyLabel)}</span>
                 </button>
-              </div>
-            </div>
-          `,
+              </div>`
+                  : ''
+              }
+            </div>`,
             )
             .join('')}
         </div>
@@ -863,13 +712,11 @@ function render(): void {
                   >
                     ${esc(link.label)}
                   </a>
-                </li>
-              `,
+                </li>`,
                 )
                 .join('')}
             </ul>
-          </div>
-        `,
+          </div>`,
           )
           .join('')}
       </div>
@@ -915,8 +762,7 @@ function render(): void {
             <span>${esc(state.lightbox.caption)}</span>
             <button type="button" class="kbd mono" data-close-lightbox>Esc</button>
           </div>
-        </div>
-      `
+        </div>`
           : ''
       }
     </div>
@@ -1010,16 +856,6 @@ function bindEvents(): void {
       const id = btn.dataset.heroPreview as AppState['heroPreviewId'] | undefined;
       if (id) {
         state.heroPreviewId = id;
-        render();
-      }
-    });
-  });
-
-  document.querySelectorAll<HTMLElement>('[data-prefix-idx]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const idx = Number(btn.dataset.prefixIdx);
-      if (!Number.isNaN(idx)) {
-        state.prefixIdx = idx;
         render();
       }
     });

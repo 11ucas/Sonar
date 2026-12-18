@@ -15,9 +15,9 @@
 </p>
 
 <p align="center">
-  <a href="https://11ucas.github.io/Sonar/">官网</a> ·
+  <a href="https://mysonar.app/">官网</a> ·
   <a href="https://github.com/11ucas/Sonar/releases">下载</a> ·
-  <a href="https://11ucas.github.io/Sonar/alpha/">Alpha 构建</a> ·
+  <a href="https://mysonar.app/alpha/">Alpha 构建</a> ·
   <a href="CHANGELOG.md">更新日志</a>
 </p>
 
@@ -112,7 +112,7 @@ Sonar Space 是跨主机暂存区：可以把本机、远程主机和对象存�
 
 ## 安装
 
-正式版在 [Releases](https://github.com/11ucas/Sonar/releases)，功能分支的测试版在 [Alpha 下载页](https://11ucas.github.io/Sonar/alpha/)。
+正式版在 [Releases](https://github.com/11ucas/Sonar/releases)，功能分支的测试版在 [Alpha 下载页](https://mysonar.app/alpha/)。
 
 | 平台 | 要求 | 安装包 |
 | --- | --- | --- |
