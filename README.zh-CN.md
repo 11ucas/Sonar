@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/main-light-split.png" alt="Sonar 主界面" width="760" />
+  <img src="docs/readme/zh/hero.gif" alt="Sonar 桌面端动态演示" width="960" />
 </p>
 
 ## 简介
@@ -33,14 +33,82 @@ Sonar 想解决的是：文件散落在笔记本、NAS、服务器、云存储�
 
 ## 特性
 
-- **三栏界面**：侧边栏、文件区（列表、网格、树形，多标签和分屏）、预览区。
-- **快搜**：macOS 用 Spotlight，Windows 用 Windows Search。`/` 只搜目录，`#` 搜 Finder 标签，`?` 搜正文，`@主机` 搜其他设备。
-- **预览**：代码、Markdown、图片、音视频、PDF、表格、压缩包，也可以写插件扩展。
-- **多设备**：通过 `sonar daemon`、SSH/SFTP 或 Sonar Connect 连接其他电脑，跨设备搜索和拷贝文件。
-- **对象存储**：AWS S3、Cloudflare R2、阿里云 OSS、腾讯云 COS、七牛云 Kodo、火山引擎 TOS，以及 MinIO 等兼容端点。
-- **Sonar Space**：跨设备的暂存区，先把文件攒在一起，再批量复制、移动或压缩。
-- **Finder 标签**：macOS 上直接读写系统标签。
-- **纯 Go 构建**：默认 `CGO_ENABLED=0`，单个二进制文件。
+### 1. 简洁一致的多端界面
+
+macOS、Windows 和 Linux 共用同一套 MyGo 原生界面：侧边栏、列表/网格/树形视图、多标签与分栏、可编辑面包屑地址栏和右侧预览区保持一致的交互与快捷键。
+
+<p align="center">
+  <img src="docs/readme/zh/01-platforms.png" alt="Sonar 在 macOS、Windows 和 Linux 上的界面" width="960" />
+</p>
+
+### 2. 全局搜索
+
+`Cmd/Ctrl+K` 打开全局快搜：macOS 复用 Spotlight，Windows 复用 Windows Search，Linux、SSH 与 S3 可搜索当前目录及子目录。`/` 只搜目录，`#` 按 Finder 标签筛选，`?` 搜索文件正文，`@主机` 搜已配对设备（`@all` 联邦搜索）；结果会高亮匹配片段并直接定位文件。
+
+<p align="center">
+  <img src="docs/readme/zh/02-search.gif" alt="带 / # ? @ 前缀的全局快搜" width="960" />
+</p>
+
+### 3. 丰富的多格式预览
+
+右侧预览区内置代码、Markdown、图片/音视频、PDF、表格（CSV/TSV/Excel）、JSON 与压缩包预览；列表视图还支持多栏展开浏览文件夹与压缩包内容。可在 `~/.config/sonar/plugins/` 安装第三方插件，或在 `config.toml` 中接入 CLI 适配器扩展格式。
+
+<p align="center">
+  <img src="docs/readme/zh/03-preview.gif" alt="在 Markdown、代码、表格、PDF、压缩包和视频预览间切换" width="960" />
+</p>
+
+### 4. 一个入口，管理多种设备
+
+**远程终端**：通过零部署的 SSH/SFTP，或 Sonar Connect 中转连接其他 Windows、macOS、Linux 设备。在 **设置 → Sonar Connect** 打开开关并生成 10 分钟有效的一次性 URL/二维码，在另一台电脑粘贴即可。Android 仅作为 Sonar Connect 共享端。
+
+**对象存储**：支持 AWS S3、Cloudflare R2、阿里云 OSS、腾讯云 COS、七牛云 Kodo、火山引擎 TOS 以及 MinIO/Ceph 等 S3 兼容端点，可预览、上传、替换文件，并支持条件写入冲突保护。
+
+<p align="center">
+  <img src="docs/readme/zh/04-devices.gif" alt="切换到远程 SSH 设备并浏览文件" width="960" />
+</p>
+
+<p align="center">
+  <img src="docs/readme/zh/04-storage-presets.png" alt="对象存储服务商预设" width="440" />
+  &nbsp;
+  <img src="docs/readme/zh/04-storage-browse.png" alt="浏览并预览 S3 桶中的文件" width="440" />
+</p>
+
+### 5. Git Project 模式
+
+打开包含 `.git` 的目录会自动进入 Git Project 模式：自动启用树形视图、隐藏文件与预览区，并在工具栏显示分支和工作树胶囊；可直接切换或新建分支与 worktree，并一眼看出仓库状态。
+
+<p align="center">
+  <img src="docs/readme/zh/05-git.gif" alt="Git Project 模式与分支、工作树弹层" width="960" />
+</p>
+
+### 6. 暂存空间
+
+Sonar Space 是跨主机暂存区：可以把本机、远程主机和对象存储中的文件先收集到一起，按 5 分钟时间窗分组，单条 7 天后自动过期；支持批量复制、剪切、移动、发送、压缩到暂存空间（ZIP / TAR / TAR.GZ / TAR.XZ / TAR.ZST）和移出。macOS 刘海或顶部胶囊会显示待处理提醒。
+
+<p align="center">
+  <img src="docs/readme/zh/06-space.gif" alt="将文件加入暂存空间并原地压缩" width="960" />
+</p>
+
+### 7. Finder 原生标签
+
+在 macOS 上直接读写文件已有的 Finder 原生标签。侧边栏按标签聚合浏览，支持分页、排序、过滤与拖拽编辑；在 **更多 → 设置 Finder 标签** 中可多选批量勾选、新建标签并选择颜色。目标主机不支持标签时界面会隐藏标签列，并提示标签不会随跨主机操作复制。
+
+<p align="center">
+  <img src="docs/readme/zh/07-tags.png" alt="带原生标签颜色的 Finder 标签编辑器" width="960" />
+</p>
+
+### 8. 基于 MyGo 的性能与内存
+
+桌面界面由 Go 与 MyGo 直接进行原生 GPU 绘制，不携带 Electron，也不打包 Chromium；仅富媒体预览按需挂载并复用同一个 WebView。应用默认以 `CGO_ENABLED=0` 构建为单个可执行文件。
+
+| 实测环境：Apple M1 Pro / 32 GB / macOS 26.5.1 | 结果 |
+| --- | --- |
+| 冷启动到首帧（全新数据目录，3 次中位数） | **148 ms** |
+| 启动后空闲内存（5 秒） | **约 274 MiB RSS** |
+| 20 万路径模糊搜索（核心引擎，p50 / p95） | **9.1 / 9.5 ms** |
+| 发布构建单文件体积（`CGO_ENABLED=0`） | **34.7 MiB** |
+
+数据基于演示素材库实测；实际表现会随机器、文件库规模与运行状态变化。
 
 ## 安装
 
