@@ -16,8 +16,11 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
+	spacepkg "github.com/11ucas/sonar/internal/space"
+	"github.com/11ucas/sonar/internal/transfer"
 	"github.com/11ucas/sonar/internal/ui/mainwin"
 	"github.com/egoist/mygo/ui"
 )
@@ -237,5 +240,117 @@ func TestE2EMainWindowCoreWorkflows(t *testing.T) {
 		if !tt.HasText("alpha.go") {
 			t.Fatalf("expected alpha.go to remain visible after view switch key=%v", key)
 		}
+	}
+}
+
+// TestE2ESonarSpaceWorkflow verifies the cross-platform staging-space path:
+// adding references, grouped rendering, copying without touching the source,
+// archiving into a real managed file, and moving/removing staged entries.
+func TestE2ESonarSpaceWorkflow(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	srcDir := filepath.Join(root, "src")
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	srcFile := filepath.Join(srcDir, "space-note.txt")
+	if err := os.WriteFile(srcFile, []byte("sonar space payload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default()
+	cfg.Language = i18n.LangEN
+	cfg.IndexRoots = []string{srcDir}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:             ":memory:",
+		IdentityDir:        filepath.Join(root, "identity"),
+		UserPluginsDir:     filepath.Join(root, "plugins"),
+		DisableWatcher:     true,
+		DisableConnect:     true,
+		DisableRemoteHosts: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	added, err := eng.Space.AddRefs(ctx, []spacepkg.Ref{{HostID: provider.LocalHostID, Path: srcFile, Name: "space-note.txt"}})
+	if err != nil || len(added.Added) != 1 {
+		t.Fatalf("AddRefs: added=%d err=%v", len(added.Added), err)
+	}
+	if dup, err := eng.Space.AddRefs(ctx, []spacepkg.Ref{{HostID: provider.LocalHostID, Path: srcFile, Name: "space-note.txt"}}); err != nil || len(dup.Added) != 0 || dup.Skipped != 1 {
+		t.Fatalf("duplicate AddRefs should be idempotent: %+v %v", dup, err)
+	}
+
+	app := mainwin.NewApp(eng, root)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tt.HasText("Space") {
+		t.Fatal("sidebar should render the Sonar Space entry")
+	}
+	if err := tt.Click("Space"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("Sonar Space is empty") {
+		t.Fatal("staged item was not rendered in Sonar Space")
+	}
+	if !tt.HasText("space-note.txt") {
+		t.Fatal("staged file name missing from Sonar Space view")
+	}
+	if err := tt.RightClick("space-note.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Copy", "Move to…", "Send to…", "Compress to Sonar Space", "Remove from Sonar Space", "Delete"} {
+		if !tt.HasText(want) {
+			t.Fatalf("Space context menu missing %q", want)
+		}
+	}
+
+	items, err := eng.Space.List(ctx)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("Space.List: %+v %v", items, err)
+	}
+
+	destDir := filepath.Join(root, "dest")
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, err := eng.SpaceOps.CopyItems(ctx, items, provider.LocalHostID, destDir, transfer.ConflictRename)
+	if err != nil || res.CompletedCount() != 1 {
+		t.Fatalf("SpaceOps.CopyItems: %+v %v", res, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(destDir, "space-note.txt")); err != nil || string(got) != "sonar space payload" {
+		t.Fatalf("copied file content = %q, err=%v", string(got), err)
+	}
+	if _, err := os.Stat(srcFile); err != nil {
+		t.Fatalf("copy must keep source file: %v", err)
+	}
+	if remaining, _ := eng.Space.List(ctx); len(remaining) != 1 {
+		t.Fatalf("copy must keep staged item, got %d", len(remaining))
+	}
+
+	archive, err := eng.SpaceArchive.Archive(ctx, items, fileops.ArchiveFormatZip, spacepkg.ArchiveOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if archive.Kind != spacepkg.KindManaged {
+		t.Fatalf("archive kind = %q, want managed", archive.Kind)
+	}
+	if info, err := os.Stat(archive.Path); err != nil || info.Size() == 0 {
+		t.Fatalf("archive file missing: %v", err)
+	}
+	all, _ := eng.Space.List(ctx)
+	if len(all) != 2 {
+		t.Fatalf("staged after archive = %d, want 2", len(all))
+	}
+
+	moved, err := eng.SpaceOps.MoveItems(ctx, all, provider.LocalHostID, destDir, transfer.ConflictRename)
+	if err != nil || moved.CompletedCount() != 2 {
+		t.Fatalf("SpaceOps.MoveItems: %+v %v", moved, err)
+	}
+	if remaining, _ := eng.Space.List(ctx); len(remaining) != 0 {
+		t.Fatalf("staged after move = %d, want 0", len(remaining))
 	}
 }

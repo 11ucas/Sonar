@@ -214,6 +214,19 @@ func (m *Manager) Compress(ctx context.Context, hostID provider.HostID, srcPaths
 	return nil
 }
 
+// ArchiveSink accepts entries while building an archive.
+type ArchiveSink = archiveSink
+
+// NewArchiveSink creates an archive writer for format.
+func NewArchiveSink(out io.Writer, format ArchiveFormat) (ArchiveSink, error) {
+	return newArchiveSink(out, format)
+}
+
+// NewContextReader wraps r so reads stop when ctx is cancelled.
+func NewContextReader(ctx context.Context, r io.Reader) io.Reader {
+	return contextReader{ctx: ctx, r: r}
+}
+
 type archiveSink interface {
 	AddDir(rel string, mode fs.FileMode, modTime time.Time) error
 	AddFile(rel string, size int64, mode fs.FileMode, modTime time.Time, r io.Reader) error

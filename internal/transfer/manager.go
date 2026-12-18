@@ -380,7 +380,8 @@ func (m *Manager) Enqueue(req EnqueueRequest) (TaskView, error) {
 	id := newTaskID()
 	pathsJSON, _ := json.Marshal(cleanPaths)
 	cp := TaskCheckpoint{
-		PerSourcePolicy: req.PerSourcePolicy,
+		PerSourcePolicy:   req.PerSourcePolicy,
+		RootNameOverrides: req.RootNameOverrides,
 	}
 	cpJSON, _ := json.Marshal(cp)
 

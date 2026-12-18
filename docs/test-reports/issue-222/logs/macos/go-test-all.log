@@ -1,0 +1,38 @@
+# Automated verification for commit 98c3ef08940cf77189dcc8c24c2ab8bfeea0a22e
+$ go test ./...
+ok  	github.com/11ucas/sonar/cmd/mobile	(cached)
+ok  	github.com/11ucas/sonar/cmd/sonar	(cached)
+ok  	github.com/11ucas/sonar/internal/config	(cached)
+ok  	github.com/11ucas/sonar/internal/connectivity	(cached)
+ok  	github.com/11ucas/sonar/internal/daemon	(cached)
+ok  	github.com/11ucas/sonar/internal/dircount	(cached)
+ok  	github.com/11ucas/sonar/internal/dirsize	(cached)
+ok  	github.com/11ucas/sonar/internal/engine	(cached)
+ok  	github.com/11ucas/sonar/internal/favorites	(cached)
+ok  	github.com/11ucas/sonar/internal/fileops	(cached)
+ok  	github.com/11ucas/sonar/internal/gitops	(cached)
+ok  	github.com/11ucas/sonar/internal/i18n	(cached)
+ok  	github.com/11ucas/sonar/internal/icloud	(cached)
+ok  	github.com/11ucas/sonar/internal/index	(cached)
+ok  	github.com/11ucas/sonar/internal/locations	(cached)
+ok  	github.com/11ucas/sonar/internal/nativetag	(cached)
+?   	github.com/11ucas/sonar/internal/osmenu	[no test files]
+ok  	github.com/11ucas/sonar/internal/preview	(cached)
+?   	github.com/11ucas/sonar/internal/provider	[no test files]
+ok  	github.com/11ucas/sonar/internal/provider/local	(cached)
+ok  	github.com/11ucas/sonar/internal/provider/remote	(cached)
+ok  	github.com/11ucas/sonar/internal/provider/s3	(cached)
+ok  	github.com/11ucas/sonar/internal/provider/ssh	(cached)
+ok  	github.com/11ucas/sonar/internal/recent	(cached)
+ok  	github.com/11ucas/sonar/internal/search	(cached)
+ok  	github.com/11ucas/sonar/internal/shortcut	(cached)
+ok  	github.com/11ucas/sonar/internal/space	(cached)
+ok  	github.com/11ucas/sonar/internal/store	(cached)
+ok  	github.com/11ucas/sonar/internal/transfer	(cached)
+ok  	github.com/11ucas/sonar/internal/ui/mainwin	(cached)
+ok  	github.com/11ucas/sonar/internal/ui/spacehud	(cached)
+?   	github.com/11ucas/sonar/internal/ui/theme	[no test files]
+ok  	github.com/11ucas/sonar/internal/updater	(cached)
+ok  	github.com/11ucas/sonar/internal/version	(cached)
+ok  	github.com/11ucas/sonar/packaging	(cached)
+?   	github.com/11ucas/sonar/plugins	[no test files]

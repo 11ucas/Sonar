@@ -754,6 +754,12 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 				} else {
 					label = "recent.empty"
 				}
+			} else if t.spaceView() {
+				if strings.TrimSpace(t.FilterText) != "" {
+					label = "space.no_matches"
+				} else {
+					label = "space.empty"
+				}
 			} else if t.nativeTagView() && strings.TrimSpace(t.FilterText) != "" {
 				label = "native_tags.no_matches"
 			} else if t.directorySearching() {
@@ -781,6 +787,10 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 		gridHost.Children(func() {
 			if t.recentView() {
 				a.viewRecentGridResults(c, t, dragState, topOffset, gridHost)
+				return
+			}
+			if t.spaceView() {
+				a.viewSpaceGridResults(c, t, dragState, topOffset, gridHost)
 				return
 			}
 			a.viewGridEntries(c, t, dragState, topOffset, gridHost)
@@ -821,6 +831,10 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 				a.viewRecentListResults(c, t, dragState, topOffset, !justFinishedClosing)
 				return
 			}
+			if t.spaceView() {
+				a.viewSpaceListResults(c, t, dragState, topOffset, !justFinishedClosing)
+				return
+			}
 			a.viewStandardListResults(c, t, dragState, topOffset, underlay, !justFinishedClosing)
 		})
 		return
@@ -828,6 +842,10 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 
 	if t.recentView() {
 		a.viewRecentListResults(c, t, dragState, topOffset, true)
+		return
+	}
+	if t.spaceView() {
+		a.viewSpaceListResults(c, t, dragState, topOffset, true)
 		return
 	}
 

@@ -98,6 +98,9 @@ type EnqueueRequest struct {
 	PerSourcePolicy map[string]ConflictPolicy
 	// DisplayName overrides the auto-generated task display name when non-empty.
 	DisplayName string
+	// RootNameOverrides maps a top-level source path to its planned destination name.
+	// Used by batch operations that resolve naming conflicts globally before enqueueing.
+	RootNameOverrides map[string]string
 	// OnComplete is an optional in-memory callback fired when the task reaches a terminal state
 	// (used e.g. by macOS NSFilePromiseProvider completion handlers).
 	OnComplete func(TaskView)
@@ -119,6 +122,8 @@ type TaskCheckpoint struct {
 	SkippedSources map[string]bool `json:"skippedSources,omitempty"`
 	// PerSourcePolicy stores per-source conflict decisions across pauses/restarts.
 	PerSourcePolicy map[string]ConflictPolicy `json:"perSourcePolicy,omitempty"`
+	// RootNameOverrides preserves pre-planned top-level destination names.
+	RootNameOverrides map[string]string `json:"rootNameOverrides,omitempty"`
 }
 
 // ItemCheckpoint stores durable item-level resumable state.

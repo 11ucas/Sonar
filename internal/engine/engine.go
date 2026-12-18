@@ -25,6 +25,7 @@ import (
 	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
 	"github.com/11ucas/sonar/internal/recent"
 	"github.com/11ucas/sonar/internal/search"
+	spacepkg "github.com/11ucas/sonar/internal/space"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/11ucas/sonar/internal/transfer"
 	"github.com/11ucas/sonar/internal/updater"
@@ -32,17 +33,21 @@ import (
 
 // Engine is the unified Sonar core used by the desktop UI, headless daemon, and Android client.
 type Engine struct {
-	Config   *config.Config
-	Identity *daemon.Identity
-	Store    *store.Store
-	Registry *provider.Registry
-	Indexer  *index.Indexer
-	Search   *search.Engine
-	Recent   *recent.Service
-	FileOps   *fileops.Manager
-	Preview   *preview.Manager
-	Transfers *transfer.Manager
-	Updater   *updater.Manager
+	Config       *config.Config
+	Identity     *daemon.Identity
+	Store        *store.Store
+	Registry     *provider.Registry
+	Indexer      *index.Indexer
+	Search       *search.Engine
+	Recent       *recent.Service
+	FileOps      *fileops.Manager
+	Clipboard    *fileops.Clipboard
+	Space        *spacepkg.Service
+	SpaceArchive *spacepkg.ArchiveService
+	SpaceOps     *spacepkg.Ops
+	Preview      *preview.Manager
+	Transfers    *transfer.Manager
+	Updater      *updater.Manager
 
 	mu                 sync.RWMutex
 	onIndexSync        func()
@@ -141,6 +146,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		Registry:       reg,
 		Search:         searchEng,
 		FileOps:        fops,
+		Clipboard:      &fileops.Clipboard{},
 		Preview:        prevMgr,
 		Updater:        updater.New(updater.Options{}),
 		identityDir:    idDir,
@@ -220,6 +226,18 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	e.Transfers = transfer.NewManager(reg, st, transfer.Options{
 		CacheDir: transferCache,
 	})
+	spaceArtifacts := filepath.Join(config.DataDir(), "space")
+	if dbPath == ":memory:" {
+		if tmp, terr := os.MkdirTemp("", "sonar-space-"); terr == nil {
+			spaceArtifacts = tmp
+		}
+	}
+	e.Space = spacepkg.New(st, spaceArtifacts)
+	e.SpaceArchive = spacepkg.NewArchiveService(e.Space, reg)
+	e.SpaceOps = spacepkg.NewOps(e.Space, reg, fops, e.Transfers)
+	_, _ = e.Space.CleanupExpired(context.Background())
+	_ = e.Space.CleanupOrphans(context.Background())
+	e.Space.Start()
 
 	if cfg.Connect.Enabled && !opts.DisableConnect {
 		if err := e.startAutoConnectHost(context.Background()); err != nil {
@@ -557,6 +575,9 @@ func (e *Engine) SetICloudEnabled(ctx context.Context, enabled bool, mobileDocsD
 }
 
 func (e *Engine) Close() error {
+	if e.Space != nil {
+		e.Space.Close()
+	}
 	e.stopICloudWorker()
 	e.StopConnectHost()
 	if e.Transfers != nil {

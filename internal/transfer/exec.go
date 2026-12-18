@@ -207,6 +207,7 @@ func (m *Manager) scanTaskSources(ctx context.Context, mt *managedTask, sp, dp p
 	destDir := mt.rec.DestDir
 	defaultPolicy := ConflictPolicy(mt.rec.ConflictPolicy)
 	perSource := mt.cp.PerSourcePolicy
+	rootNames := mt.cp.RootNameOverrides
 	m.mu.Unlock()
 
 	if perSource == nil {
@@ -256,6 +257,11 @@ func (m *Manager) scanTaskSources(ctx context.Context, mt *managedTask, sp, dp p
 		name := ent.Name
 		if name == "" {
 			name = baseNameForProvider(sp, srcPath)
+		}
+		if relBase == "" {
+			if override := strings.TrimSpace(rootNames[srcPath]); override != "" {
+				name = override
+			}
 		}
 		if IsJunkName(name) {
 			return nil
@@ -349,6 +355,9 @@ func (m *Manager) scanTaskSources(ctx context.Context, mt *managedTask, sp, dp p
 		}
 
 		topName := baseNameForProvider(sp, rawSrc)
+		if override := strings.TrimSpace(rootNames[rawSrc]); override != "" {
+			topName = override
+		}
 		relRoot := topName
 		if policy == ConflictRename {
 			ent, err := sp.Stat(ctx, rawSrc)

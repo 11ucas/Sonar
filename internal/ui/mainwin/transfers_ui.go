@@ -722,6 +722,14 @@ func (a *App) revealTransferDestination(tv transfer.TaskView) {
 }
 
 func formatRemoteParentDir(host provider.FileProvider, curDir string) string {
+	if host != nil && host.Kind() == "local" {
+		clean := filepath.Clean(curDir)
+		parent := filepath.Dir(clean)
+		if parent == clean {
+			return clean
+		}
+		return parent
+	}
 	if host != nil && host.Kind() == "s3" {
 		if curDir == "/" || curDir == "" {
 			return "/"

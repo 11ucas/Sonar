@@ -1,0 +1,14 @@
+# Local core E2E for commit 98c3ef08940cf77189dcc8c24c2ab8bfeea0a22e
+$ CGO_ENABLED=0 go test -tags=e2e -v -count=1 ./tests/e2e/...
+=== RUN   TestE2EBinaryCLI
+--- PASS: TestE2EBinaryCLI (2.53s)
+=== RUN   TestE2EEngineIndexSearchAndFileOps
+--- PASS: TestE2EEngineIndexSearchAndFileOps (0.01s)
+=== RUN   TestE2EDaemonPairingAndRemoteTransfer
+--- PASS: TestE2EDaemonPairingAndRemoteTransfer (0.02s)
+=== RUN   TestE2EMainWindowCoreWorkflows
+--- PASS: TestE2EMainWindowCoreWorkflows (0.10s)
+=== RUN   TestE2ESonarSpaceWorkflow
+--- PASS: TestE2ESonarSpaceWorkflow (0.07s)
+PASS
+ok  	github.com/11ucas/sonar/tests/e2e	3.873s

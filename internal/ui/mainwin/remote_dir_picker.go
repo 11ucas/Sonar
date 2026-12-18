@@ -10,6 +10,7 @@ import (
 
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
+	spacepkg "github.com/11ucas/sonar/internal/space"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
@@ -28,6 +29,9 @@ type remotePickerState struct {
 	NewFolderOpen   bool
 	NewFolderName   string
 	Gen             uint64
+	Action          string
+	SpaceItems      []spacepkg.Item
+	AllHosts        bool
 }
 
 // OpenSendToRemoteModalAsync safely opens the remote directory picker from any goroutine.
@@ -85,6 +89,41 @@ func (a *App) closeRemotePicker() {
 	a.remotePicker = nil
 }
 
+// OpenSpaceDestinationModal opens the shared destination picker for staged items.
+func (a *App) OpenSpaceDestinationModal(action string, items []spacepkg.Item) {
+	if len(items) == 0 || a.eng == nil || a.eng.SpaceOps == nil {
+		return
+	}
+	st := &remotePickerState{
+		Action:     action,
+		SpaceItems: append([]spacepkg.Item(nil), items...),
+		AllHosts:   true,
+		HostID:     provider.LocalHostID,
+	}
+	a.remotePicker = st
+	a.remotePickerOpen = true
+	a.selectRemotePickerHost(provider.LocalHostID)
+}
+
+func (a *App) pickerHosts(st *remotePickerState) []provider.HostInfo {
+	if st == nil || !st.AllHosts {
+		return a.remoteHosts()
+	}
+	all := a.eng.Registry.Hosts()
+	out := make([]provider.HostInfo, 0, len(all))
+	for _, h := range all {
+		if h.ID == provider.LocalHostID {
+			out = append(out, h)
+		}
+	}
+	for _, h := range all {
+		if h.ID != provider.LocalHostID {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
 func (a *App) remoteHosts() []provider.HostInfo {
 	if a.eng == nil || a.eng.Registry == nil {
 		return nil
@@ -111,13 +150,13 @@ func (a *App) selectRemotePickerHost(hostID provider.HostID) {
 	st.Err = ""
 
 	startDir := "/"
-	if a.eng != nil && a.eng.Transfers != nil {
+	if a.eng != nil && a.eng.Transfers != nil && hostID != provider.LocalHostID {
 		if last := a.eng.Transfers.LastRemoteUploadDir(hostID); last != "" {
 			startDir = last
 		}
 	}
 	if prov, ok := a.eng.Registry.Get(hostID); ok {
-		if startDir == "/" && prov.HomeDir() != "" {
+		if (startDir == "/" || st.AllHosts) && prov.HomeDir() != "" {
 			startDir = prov.HomeDir()
 		}
 		st.ReadOnly = !prov.Capabilities().Writable
@@ -206,6 +245,9 @@ func (a *App) remotePickerParseInput(prov provider.FileProvider, raw string) str
 	if prov != nil && prov.Kind() == "s3" {
 		return s3prov.DirectoryPath(raw)
 	}
+	if prov != nil && prov.Kind() == "local" {
+		return filepath.Clean(raw)
+	}
 	return path.Clean(raw)
 }
 
@@ -273,6 +315,20 @@ func (a *App) confirmRemotePickerSend() {
 		destDir = st.SelectedSubPath
 	}
 	hostID := st.HostID
+	if st.AllHosts && len(st.SpaceItems) > 0 {
+		items := append([]spacepkg.Item(nil), st.SpaceItems...)
+		action := st.Action
+		if a.eng != nil && a.eng.Transfers != nil && hostID != provider.LocalHostID {
+			a.eng.Transfers.SetLastRemoteUploadDir(hostID, destDir)
+		}
+		a.closeRemotePicker()
+		if action == "move" {
+			a.launchSpaceBatch(spacepkg.ActionMove, items, hostID, destDir)
+		} else {
+			a.launchSpaceBatch(spacepkg.ActionCopy, items, hostID, destDir)
+		}
+		return
+	}
 	paths := append([]string(nil), st.SourcePaths...)
 	if a.eng != nil && a.eng.Transfers != nil {
 		a.eng.Transfers.SetLastRemoteUploadDir(hostID, destDir)
@@ -287,7 +343,7 @@ func (a *App) viewRemoteDirPickerModal(c *ui.Context) {
 		return
 	}
 	p := a.palette
-	hosts := a.remoteHosts()
+	hosts := a.pickerHosts(st)
 	var prov provider.FileProvider
 	if st.HostID != "" && a.eng != nil && a.eng.Registry != nil {
 		prov, _ = a.eng.Registry.Get(st.HostID)
@@ -298,9 +354,22 @@ func (a *App) viewRemoteDirPickerModal(c *ui.Context) {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Icon(c, theme.IconSend).Size(16, 16).TextColor(p.TechBlue)
 			ui.Column(c).Grow(1).Gap(2).Children(func() {
-				ui.Text(c, a.t("transfer.picker_title")).FontSize(14.5).FontWeight(600).TextColor(p.TextPrimary)
+				titleKey := "transfer.picker_title"
+				if st.AllHosts {
+					titleKey = "space.picker_send_title"
+					if st.Action == "move" {
+						titleKey = "space.picker_move_title"
+					}
+				}
+				ui.Text(c, a.t(titleKey)).FontSize(14.5).FontWeight(600).TextColor(p.TextPrimary)
 				var srcSummary string
-				if len(st.SourcePaths) == 1 {
+				if st.AllHosts && len(st.SpaceItems) > 0 {
+					if len(st.SpaceItems) == 1 {
+						srcSummary = a.tf("space.picker_sources_one", st.SpaceItems[0].Name)
+					} else {
+						srcSummary = a.tf("space.picker_sources_many", len(st.SpaceItems), st.SpaceItems[0].Name)
+					}
+				} else if len(st.SourcePaths) == 1 {
 					srcSummary = a.tf("transfer.picker_sources_one", filepath.Base(st.SourcePaths[0]))
 				} else {
 					srcSummary = a.tf("transfer.picker_sources_many", len(st.SourcePaths), filepath.Base(st.SourcePaths[0]))
@@ -528,8 +597,15 @@ func (a *App) viewRemoteDirPickerModal(c *ui.Context) {
 					ui.Text(c, a.t("transfer.picker_send_here")).FontSize(12.5).TextColor(p.TextMuted)
 				})
 			} else {
+				confirmLbl := a.t("transfer.picker_send_here")
+				if st.AllHosts {
+					confirmLbl = a.t("space.picker_send_here")
+					if st.Action == "move" {
+						confirmLbl = a.t("space.picker_move_here")
+					}
+				}
 				sendBtn.Background(p.TextPrimary).Children(func() {
-					ui.Text(c, a.t("transfer.picker_send_here")).FontSize(12.5).FontWeight(500).TextColor(p.BgCanvas)
+					ui.Text(c, confirmLbl).FontSize(12.5).FontWeight(500).TextColor(p.BgCanvas)
 				})
 				if sendBtn.Clicked() {
 					a.confirmRemotePickerSend()

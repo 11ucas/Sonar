@@ -16,6 +16,7 @@ const (
 	windowTargetDirectory windowTargetKind = iota + 1
 	windowTargetRecent
 	windowTargetNativeTag
+	windowTargetSpace
 )
 
 // WindowTarget describes the stable location or virtual view a newly opened
@@ -40,6 +41,14 @@ func NewDirectoryWindowTarget(hostID provider.HostID, dir string) WindowTarget {
 	return WindowTarget{kind: windowTargetDirectory, hostID: hostID, dir: dir}
 }
 
+// NewSpaceWindowTarget targets the local Sonar Space virtual view.
+func NewSpaceWindowTarget() WindowTarget {
+	return WindowTarget{kind: windowTargetSpace, hostID: provider.LocalHostID}
+}
+
+// IsSpace reports whether the target is the Sonar Space view.
+func (t WindowTarget) IsSpace() bool { return t.kind == windowTargetSpace }
+
 // NewRecentWindowTarget targets the local Recent virtual view with subTab selected.
 func NewRecentWindowTarget(subTab recent.TabKind) WindowTarget {
 	return WindowTarget{kind: windowTargetRecent, hostID: provider.LocalHostID, recentTab: subTab}
@@ -59,6 +68,9 @@ func (a *App) windowTargetForTab(t *Tab) (WindowTarget, bool) {
 	}
 	if t.recentView() {
 		return NewRecentWindowTarget(t.RecentTab), true
+	}
+	if t.spaceView() {
+		return NewSpaceWindowTarget(), true
 	}
 	if t.nativeTagView() {
 		if strings.TrimSpace(t.NativeTagKey) == "" {
@@ -82,6 +94,8 @@ func (a *App) canOpenWindowTarget(target WindowTarget) bool {
 		return false
 	}
 	switch target.kind {
+	case windowTargetSpace:
+		return true
 	case windowTargetRecent:
 		return target.hostID == provider.LocalHostID
 	case windowTargetNativeTag:
@@ -132,6 +146,13 @@ func (a *App) openWindowTarget(target WindowTarget) {
 
 func (a *App) resolveWindowTarget(target WindowTarget) WindowTarget {
 	switch target.kind {
+	case windowTargetSpace:
+		dir := a.hostHomeDir(provider.LocalHostID)
+		if strings.TrimSpace(dir) == "" {
+			dir = "/"
+		}
+		target.hostID = provider.LocalHostID
+		target.dir = cleanPathForHost(provider.LocalHostID, dir)
 	case windowTargetRecent:
 		dir := a.hostHomeDir(provider.LocalHostID)
 		if strings.TrimSpace(dir) == "" {
@@ -175,6 +196,8 @@ func (a *App) resolveWindowTarget(target WindowTarget) WindowTarget {
 func (a *App) newInitialTabForTarget(target WindowTarget) *Tab {
 	t := a.newWorkspaceTab(target.hostID, target.dir)
 	switch target.kind {
+	case windowTargetSpace:
+		a.prepareSpaceTab(t)
 	case windowTargetRecent:
 		a.prepareRecentTab(t, target.recentTab)
 	case windowTargetNativeTag:

@@ -27,6 +27,7 @@ import (
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/mainwin"
+	"github.com/11ucas/sonar/internal/ui/spacehud"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/11ucas/sonar/internal/version"
 	"github.com/egoist/mygo"
@@ -247,6 +248,7 @@ func runGUI() {
 		winMu            sync.Mutex
 		initialReady     bool
 		openApps         []*mainwin.App
+		spaceWindow      *mainwin.App
 		appsByWindow     = make(map[*mygo.Window]*mainwin.App)
 		menuLang         string
 		menuKey          string
@@ -276,6 +278,8 @@ func runGUI() {
 	}
 
 	var openWindow func(target mainwin.WindowTarget, isInitial bool) *mainwin.App
+	var openSpaceWindow func() *mainwin.App
+	var spaceHUD *spacehud.Controller
 
 	// On macOS, replace MyGo's default File -> Close Window (Cmd+W -> performClose:)
 	// with tab-aware Close Tab (Cmd+W) so pressing Cmd+W closes tabs one by one
@@ -455,6 +459,9 @@ func runGUI() {
 		winApp.SetOpenWindowHandler(func(next mainwin.WindowTarget) {
 			go openWindow(next, false)
 		})
+		winApp.SetOpenSpaceWindowHandler(func() {
+			go openSpaceWindow()
+		})
 		winApp.SetShortcutCaptureHandler(suspendShortcutCapture)
 		winApp.SetGlobalShortcutHandler(applyGlobalShortcut)
 		winApp.SetOnPrefsChanged(func() {
@@ -468,6 +475,9 @@ func runGUI() {
 			}
 			applyMacAppMenu(eng.Config.Language)
 			updateTrayQuickJumpAccelerator(effectiveGlobalShortcut())
+			if spaceHUD != nil {
+				spaceHUD.SetLanguage(eng.Config.Language)
+			}
 		})
 
 		firstFrameCh := make(chan struct{})
@@ -513,6 +523,9 @@ func runGUI() {
 		winMu.Lock()
 		openApps = append(openApps, winApp)
 		appsByWindow[win] = winApp
+		if target.IsSpace() {
+			spaceWindow = winApp
+		}
 		winMu.Unlock()
 
 		win.OnClose(func(*mygo.CloseEvent) {
@@ -520,6 +533,9 @@ func runGUI() {
 			winApp.Close()
 			winMu.Lock()
 			delete(appsByWindow, win)
+			if spaceWindow == winApp {
+				spaceWindow = nil
+			}
 			for i, existing := range openApps {
 				if existing == winApp {
 					openApps = append(openApps[:i], openApps[i+1:]...)
@@ -621,7 +637,21 @@ func runGUI() {
 		return winApp
 	}
 
+	openSpaceWindow = func() *mainwin.App {
+		winMu.Lock()
+		existing := spaceWindow
+		winMu.Unlock()
+		if existing != nil {
+			existing.ShowSpaceView()
+			return existing
+		}
+		return openWindow(mainwin.NewSpaceWindowTarget(), false)
+	}
+
 	defer func() {
+		if spaceHUD != nil {
+			spaceHUD.Close()
+		}
 		winMu.Lock()
 		remaining := append([]*mainwin.App(nil), openApps...)
 		openApps = nil
@@ -706,6 +736,16 @@ func runGUI() {
 		winMu.Lock()
 		initialReady = true
 		winMu.Unlock()
+		if runtime.GOOS == "darwin" && eng.Space != nil {
+			spaceHUD = spacehud.New(spacehud.Options{
+				Service:  eng.Space,
+				Language: eng.Config.Language,
+				OpenSpace: func() {
+					openSpaceWindow()
+				},
+			})
+			go spaceHUD.Start()
+		}
 		applyMacAppMenu(cfg.Language)
 		registerMacOSServices(func(paths []string) {
 			openSendModal("", paths)
