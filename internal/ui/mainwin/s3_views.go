@@ -601,18 +601,19 @@ func (a *App) buildS3EntryMenu(c *ui.Context, m *ui.Menu, t *Tab, p *s3prov.Prov
 			if a.effectiveViewMode(t) == ViewTree && m.Item(a.t("menu.expand_folder")).Chosen() {
 				a.toggleTreeDir(t, ent.Path)
 			}
-			if m.Item(a.t("menu.open_new_tab")).Chosen() {
-				a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
-			}
-			a.appendOpenInNewWindowItem(m, NewDirectoryWindowTarget(ent.HostID, ent.Path))
-			canSplit := a.dirPaneCount() < maxDirPanes
-			if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
-				a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)
-			}
-			if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
-				a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
-			}
-			a.buildS3DirMenu(m, t, p, ent.Path)
+			m.Submenu(a.t("menu.open_to"), func(sub *ui.Menu) {
+				if sub.Item(a.t("menu.open_new_tab")).Chosen() {
+					a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
+				}
+				a.appendOpenInNewWindowItem(sub, NewDirectoryWindowTarget(ent.HostID, ent.Path))
+				canSplit := a.dirPaneCount() < maxDirPanes
+				if sub.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
+					a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)
+				}
+				if sub.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
+					a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
+				}
+			})
 		} else if p.Capabilities().Writable && m.Item(a.t("s3.replace")).Chosen() {
 			a.pickS3Upload(p, path.Dir(ent.Path), ent.Path)
 		}

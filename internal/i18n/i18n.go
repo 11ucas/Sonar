@@ -628,6 +628,7 @@ var enMessages = map[string]string{
 
 	// Context menu
 	"menu.open":                  "Open",
+	"menu.open_to":               "Open In",
 	"menu.open_with":             "Open With",
 	"menu.open_with_default":     "%s (default)",
 	"menu.open_with_none":        "No recommended apps",
@@ -675,6 +676,8 @@ var enMessages = map[string]string{
 	"menu.rename":                "Rename...",
 	"menu.compress_to":           "Compress to",
 	"menu.compress_archive_name": "Archive",
+	"menu.extract":               "Extract",
+	"menu.more":                  "More",
 	"menu.new_folder":            "New Folder...",
 	"menu.new_file":              "New File...",
 	"menu.trash":                 "Move to Trash",
@@ -1675,6 +1678,7 @@ var zhMessages = map[string]string{
 
 	// Context menu
 	"menu.open":                  "打开",
+	"menu.open_to":               "打开到",
 	"menu.open_with":             "打开方式",
 	"menu.open_with_default":     "%s（默认）",
 	"menu.open_with_none":        "无推荐应用",
@@ -1722,6 +1726,8 @@ var zhMessages = map[string]string{
 	"menu.rename":                "重命名...",
 	"menu.compress_to":           "压缩至",
 	"menu.compress_archive_name": "归档",
+	"menu.extract":               "解压",
+	"menu.more":                  "更多",
 	"menu.new_folder":            "新建文件夹...",
 	"menu.new_file":              "新建文件...",
 	"menu.trash":                 "移至废纸篓",

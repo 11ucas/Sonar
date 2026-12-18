@@ -38,11 +38,11 @@ func TestOpenInNewWindowFromFileDirectoryMenus(t *testing.T) {
 		t.Fatalf("right click nested_dir: %v", err)
 	}
 	tt.Frame()
-	if !menuHasLabel(tt.Menu(), label) {
-		t.Fatalf("folder menu missing %q: %v", label, tt.Menu())
+	if !menuHasLabel(tt.Menu(), app.t("menu.open_to")) {
+		t.Fatalf("folder menu missing %q submenu: %v", app.t("menu.open_to"), tt.Menu())
 	}
-	if err := tt.ChooseMenuItem(label); err != nil {
-		t.Fatalf("choose %q on folder: %v", label, err)
+	if err := tt.ChooseMenuItem(app.t("menu.open_to"), label); err != nil {
+		t.Fatalf("choose %s -> %q on folder: %v", app.t("menu.open_to"), label, err)
 	}
 	tt.Frame()
 	if len(*opened) != 1 {
@@ -56,13 +56,16 @@ func TestOpenInNewWindowFromFileDirectoryMenus(t *testing.T) {
 		t.Fatalf("folder action mutated source window: tabs=%d tab=%p dir=%s", app.totalTabCount(), app.curTab(), app.curTab().Dir)
 	}
 
-	// 2. A regular file does not expose the action.
+	// 2. A regular file does not expose the action, even inside Open In.
 	if err := tt.RightClick("a_small.txt"); err != nil {
 		t.Fatalf("right click a_small.txt: %v", err)
 	}
 	tt.Frame()
 	if menuHasLabel(tt.Menu(), label) {
 		t.Fatalf("file menu must not expose %q: %v", label, tt.Menu())
+	}
+	if err := tt.ChooseMenuItem(app.t("menu.open_to"), label); err == nil {
+		t.Fatalf("file Open In submenu must not expose %q", label)
 	}
 	tt.CloseMenu()
 	tt.Frame()
@@ -78,6 +81,9 @@ func TestOpenInNewWindowFromFileDirectoryMenus(t *testing.T) {
 	tt.Frame()
 	if menuHasLabel(tt.Menu(), label) {
 		t.Fatalf("multi-selection menu must not expose %q: %v", label, tt.Menu())
+	}
+	if menuHasLabel(tt.Menu(), app.t("menu.open_to")) {
+		t.Fatalf("multi-selection menu must not expose %q: %v", app.t("menu.open_to"), tt.Menu())
 	}
 	tt.CloseMenu()
 	tab.SelectedSet = nil
@@ -127,6 +133,9 @@ func TestOpenInNewWindowFromSubcolumnAndExcludesMacApp(t *testing.T) {
 	if menuHasLabel(tt.Menu(), label) {
 		t.Fatalf("app bundle menu must not expose %q: %v", label, tt.Menu())
 	}
+	if err := tt.ChooseMenuItem(app.t("menu.open_to"), label); err == nil {
+		t.Fatalf("app bundle Open In submenu must not expose %q", label)
+	}
 	tt.CloseMenu()
 	tt.Frame()
 
@@ -144,11 +153,11 @@ func TestOpenInNewWindowFromSubcolumnAndExcludesMacApp(t *testing.T) {
 		t.Fatalf("right click subcolumn folder sub_dir: %v", err)
 	}
 	tt.Frame()
-	if !menuHasLabel(tt.Menu(), label) {
-		t.Fatalf("subcolumn folder menu missing %q: %v", label, tt.Menu())
+	if !menuHasLabel(tt.Menu(), app.t("menu.open_to")) {
+		t.Fatalf("subcolumn folder menu missing %q submenu: %v", app.t("menu.open_to"), tt.Menu())
 	}
-	if err := tt.ChooseMenuItem(label); err != nil {
-		t.Fatalf("choose %q on subcolumn folder: %v", label, err)
+	if err := tt.ChooseMenuItem(app.t("menu.open_to"), label); err != nil {
+		t.Fatalf("choose %s -> %q on subcolumn folder: %v", app.t("menu.open_to"), label, err)
 	}
 	tt.Frame()
 	if len(*opened) != 1 {

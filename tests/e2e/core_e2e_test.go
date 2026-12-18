@@ -354,3 +354,104 @@ func TestE2ESonarSpaceWorkflow(t *testing.T) {
 		t.Fatalf("staged after move = %d, want 0", len(remaining))
 	}
 }
+
+// TestE2EFileContextMenuLayout verifies the simplified file/folder context menu
+// on the real app view: high-frequency actions stay flat, secondary actions move
+// into Open In / More, and directory-level actions stay out of item menus.
+func TestE2EFileContextMenuLayout(t *testing.T) {
+	root := t.TempDir()
+	filePath := filepath.Join(root, "sample.txt")
+	folderPath := filepath.Join(root, "docs")
+	if err := os.WriteFile(filePath, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(folderPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default()
+	cfg.Language = i18n.LangEN
+	cfg.IndexRoots = []string{root}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:             ":memory:",
+		IdentityDir:        filepath.Join(root, "identity"),
+		UserPluginsDir:     filepath.Join(root, "plugins"),
+		DisableWatcher:     true,
+		DisableConnect:     true,
+		DisableRemoteHosts: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	app := mainwin.NewApp(eng, root)
+	defer app.Close()
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	topLabels := func(menu []string) []string {
+		out := make([]string, 0, len(menu))
+		for _, label := range menu {
+			if label != "-" {
+				out = append(out, label)
+			}
+		}
+		return out
+	}
+	hasLabel := func(menu []string, want string) bool {
+		for _, label := range menu {
+			if label == want {
+				return true
+			}
+		}
+		return false
+	}
+
+	if err := tt.RightClick("sample.txt"); err != nil {
+		t.Fatalf("right click sample.txt: %v", err)
+	}
+	tt.Frame()
+	fileTop := topLabels(tt.Menu())
+	if len(fileTop) > 10 {
+		t.Fatalf("file context menu has %d top-level items, want <= 10: %v", len(fileTop), fileTop)
+	}
+	for _, want := range []string{"Open", "Open In", "More", "Move to Trash"} {
+		if !hasLabel(fileTop, want) {
+			t.Fatalf("file context menu missing %q: %v", want, fileTop)
+		}
+	}
+	for _, unwanted := range []string{"Paste", "New Folder...", "New File...", "Copy Full Path", "Open in New Preview Tab"} {
+		if hasLabel(fileTop, unwanted) {
+			t.Fatalf("file context menu must not expose %q at top level: %v", unwanted, fileTop)
+		}
+	}
+	if err := tt.ChooseMenuItem("More", "Copy Full Path"); err != nil {
+		t.Fatalf("choose More -> Copy Full Path: %v", err)
+	}
+	tt.Frame()
+	if got := tt.Clipboard(); got != filePath {
+		t.Fatalf("copied path = %q, want %q", got, filePath)
+	}
+
+	if err := tt.RightClick("docs"); err != nil {
+		t.Fatalf("right click docs: %v", err)
+	}
+	tt.Frame()
+	folderTop := topLabels(tt.Menu())
+	if len(folderTop) > 10 {
+		t.Fatalf("folder context menu has %d top-level items, want <= 10: %v", len(folderTop), folderTop)
+	}
+	for _, want := range []string{"Open", "Open In", "More", "Move to Trash"} {
+		if !hasLabel(folderTop, want) {
+			t.Fatalf("folder context menu missing %q: %v", want, folderTop)
+		}
+	}
+	for _, unwanted := range []string{"Paste", "New Folder...", "New File...", "Open With", "Open in New Tab"} {
+		if hasLabel(folderTop, unwanted) {
+			t.Fatalf("folder context menu must not expose %q at top level: %v", unwanted, folderTop)
+		}
+	}
+	tt.CloseMenu()
+	tt.Frame()
+}
