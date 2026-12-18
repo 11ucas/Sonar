@@ -3948,6 +3948,7 @@ func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) {
 		a.macTrashHasItems = detectTrashHasItems(a.trashDir())
 	}
 	a.reloadVisibleTabs()
+	a.refreshMultiColumnDirs(t)
 }
 
 func (a *App) canCompressEntries(ents []provider.Entry) bool {
@@ -4032,6 +4033,7 @@ func (a *App) compressEntries(t *Tab, ents []provider.Entry, format fileops.Arch
 			}
 			a.statusNote = a.tf("note.compressed", basePathForHost(hostID, outPath))
 			a.reloadVisibleTabs()
+			a.refreshMultiColumnDirs(t)
 		}
 		if a.win != nil {
 			a.win.Update(finish)

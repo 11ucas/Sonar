@@ -387,10 +387,9 @@ func TestRecentContextMenuReadOnlyAndCopy(t *testing.T) {
 	}
 	for _, want := range []string{
 		app.t("menu.open"),
-		app.t("menu.open_preview_tab"),
-		app.t("menu.reveal_in_folder"),
+		app.t("menu.open_to"),
 		app.t("menu.copy"),
-		app.t("menu.copy_path"),
+		app.t("menu.more"),
 	} {
 		if !menuHasLabel(menu, want) {
 			t.Fatalf("expected read-only menu item %q, got %v", want, menu)
@@ -408,7 +407,26 @@ func TestRecentContextMenuReadOnlyAndCopy(t *testing.T) {
 			t.Fatalf("recent menu must not expose mutating item %q, got %v", unwanted, menu)
 		}
 	}
+	if err := tt.ChooseMenuItem(app.t("menu.more"), app.t("menu.finder_tags")); err == nil {
+		t.Fatalf("recent menu must not expose Finder tags inside More")
+	}
+	tt.CloseMenu()
+	tt.Frame()
 
+	// Preview tab action stays available in the Open In submenu.
+	if err := tt.RightClick("recent-read-only.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem(app.t("menu.open_to"), app.t("menu.open_preview_tab")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if err := tt.RightClick("recent-read-only.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.ChooseMenuItem(app.t("menu.copy")); err != nil {
 		t.Fatal(err)
 	}
@@ -420,16 +438,30 @@ func TestRecentContextMenuReadOnlyAndCopy(t *testing.T) {
 		t.Fatalf("copy must not modify the source file: %v", err)
 	}
 
+	// Copy Full Path lives in the More submenu.
 	if err := tt.RightClick("recent-read-only.txt"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem(app.t("menu.copy_path")); err != nil {
+	if err := tt.ChooseMenuItem(app.t("menu.more"), app.t("menu.copy_path")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if got := tt.Clipboard(); got != path {
 		t.Fatalf("expected copied path %q, got %q", path, got)
+	}
+
+	// Show in Folder lives in the More submenu and leaves the read-only view.
+	if err := tt.RightClick("recent-read-only.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem(app.t("menu.more"), app.t("menu.reveal_in_folder")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tab.Dir != home {
+		t.Fatalf("expected reveal in folder to navigate to %q, got %q", home, tab.Dir)
 	}
 }
 

@@ -61,20 +61,19 @@ func (a *App) androidEntryMenu(m *ui.Menu, t *Tab, ent provider.Entry, selected 
 		}
 	}
 	if ent.IsDir && len(selected) <= 1 {
-		if m.Item(a.t("menu.open_new_tab")).Chosen() {
-			a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
-		}
-		a.appendOpenInNewWindowItem(m, NewDirectoryWindowTarget(ent.HostID, ent.Path))
-		canSplit := a.dirPaneCount() < maxDirPanes
-		if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
-			a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)
-		}
-		if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
-			a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
-		}
-	}
-	if ent.IsDir && len(selected) == 1 {
-		a.androidDirectoryMenu(m, t, ent.Path)
+		m.Submenu(a.t("menu.open_to"), func(sub *ui.Menu) {
+			if sub.Item(a.t("menu.open_new_tab")).Chosen() {
+				a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
+			}
+			a.appendOpenInNewWindowItem(sub, NewDirectoryWindowTarget(ent.HostID, ent.Path))
+			canSplit := a.dirPaneCount() < maxDirPanes
+			if sub.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
+				a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)
+			}
+			if sub.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
+				a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
+			}
+		})
 	}
 }
 

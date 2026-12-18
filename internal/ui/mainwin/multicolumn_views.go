@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
@@ -641,80 +640,10 @@ func (a *App) viewMultiColumnDivider(c *ui.Context, key string, widthPtr *float3
 	})
 }
 
-// buildColumnDirItemContextMenu builds a full context menu for a real filesystem entry
+// buildColumnDirItemContextMenu builds the shared context menu for a real filesystem entry
 // inside an expanded folder column (Column 1..N).
-func (a *App) buildColumnDirItemContextMenu(c *ui.Context, m *ui.Menu, t *Tab, col *PreviewColumn, ent provider.Entry) {
-	isMacApp := a.isLocalMacApp(ent)
-	isProtectedApp := a.isProtectedICloudAppContainer(ent)
-
-	if isMacApp {
-		if m.Item(a.t("menu.open")).Shortcut(0, ui.KeyEnter).Chosen() {
-			a.openEntry(t, ent)
-		}
-		if m.Item(a.t("menu.show_package_contents")).Chosen() {
-			a.openPackageContents(t, ent)
-		}
-	} else {
-		if m.Item(a.t("menu.open")).Shortcut(0, ui.KeyEnter).Chosen() {
-			a.openEntry(t, ent)
-		}
-		if !ent.IsDir && ent.HostID == provider.LocalHostID {
-			a.buildOpenWithSubmenu(m, ent)
-		}
-	}
-
-	if m.Item(a.t("menu.open_preview_tab")).Chosen() {
-		a.openFileInNewPreviewTab(ent)
-	}
-	if m.Item(a.t("menu.split_preview_right")).Chosen() {
-		a.splitEntryRight(ent)
-	}
-	if !ent.IsDir && a.isArchiveEntry(ent) {
-		if m.Item(a.t("preview.fab_extract_here")).Chosen() {
-			a.extractArchiveEntry(t, ent, "", false)
-		}
-		if m.Item(a.t("preview.fab_extract_pick")).Chosen() {
-			a.extractArchiveEntry(t, ent, "", true)
-		}
-	}
-	if ent.IsDir {
-		if m.Item(a.t("menu.open_new_tab")).Chosen() {
-			a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
-		}
-		if !isMacApp {
-			a.appendOpenInNewWindowItem(m, NewDirectoryWindowTarget(ent.HostID, ent.Path))
-		}
-		termLabel, termIcon := a.terminalMenuLabelAndIcon()
-		if m.Item(termLabel).Icon(termIcon).Chosen() {
-			a.openInTerminal(ent.Path, ent.IsDir)
-		}
-	}
-	m.Separator()
-	if m.Item(a.t("menu.copy")).Chosen() {
-		a.ensureClipboard().Set([]fileops.ClipboardItem{{HostID: ent.HostID, Path: ent.Path, Name: ent.Name, IsDir: ent.IsDir}}, false)
-		a.statusNote = a.tf("note.copied", 1)
-	}
-	if !isProtectedApp && !isS3Host(ent.HostID) {
-		if m.Item(a.t("menu.cut")).Chosen() {
-			a.ensureClipboard().Set([]fileops.ClipboardItem{{HostID: ent.HostID, Path: ent.Path, Name: ent.Name, IsDir: ent.IsDir}}, true)
-			a.statusNote = a.tf("note.cut", 1)
-		}
-	}
-	if m.Item(a.t("menu.copy_path")).Chosen() {
-		a.markWindowInteracted()
-		c.WriteClipboard(a.externalEntryPath(ent))
-		a.statusNote = a.t("note.copied_path")
-	}
-	if !isProtectedApp && !isS3Host(ent.HostID) {
-		m.Separator()
-		if m.Item(a.t("menu.rename")).Chosen() {
-			a.openRenameDialog(t, ent)
-		}
-		if m.Item(a.t("menu.trash")).Chosen() {
-			a.trashEntries(t, []provider.Entry{ent})
-			a.refreshMultiColumnDirs(t)
-		}
-	}
+func (a *App) buildColumnDirItemContextMenu(c *ui.Context, m *ui.Menu, t *Tab, _ *PreviewColumn, ent provider.Entry) {
+	a.buildEntryContextMenu(c, m, t, ent, []provider.Entry{ent})
 }
 
 func (a *App) buildArchiveItemContextMenu(m *ui.Menu, t *Tab, col *PreviewColumn, item ColumnItem) {

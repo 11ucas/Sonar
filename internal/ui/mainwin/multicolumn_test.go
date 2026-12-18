@@ -274,32 +274,30 @@ func TestOpenInPreviewTabMetadataOnlyForFolderAndArchive(t *testing.T) {
 	tt := ui.NewTester(app.View, 1320, 820)
 	tt.Frame()
 
-	// Folder right-click menu exposes Open in New Preview Tab & Split Preview Right.
+	// Folder right-click menu keeps preview actions in the shared Open In submenu.
 	if err := tt.RightClick("folder1"); err != nil {
 		t.Fatalf("right-click folder1: %v", err)
 	}
 	tt.Frame()
 	folderMenu := tt.Menu()
-	if !menuHasItem(folderMenu, app.t("menu.open_preview_tab")) || !menuHasItem(folderMenu, app.t("menu.split_preview_right")) {
-		t.Fatalf("expected folder context menu to include Open in New Preview Tab & Split Preview Right, got %v", folderMenu)
+	if !menuHasItem(folderMenu, app.t("menu.open_to")) {
+		t.Fatalf("expected folder context menu to include %q submenu, got %v", app.t("menu.open_to"), folderMenu)
 	}
 	tt.CloseMenu()
 	tt.Frame()
 
-	// Archive right-click menu exposes Open in New Preview Tab, Split Preview Right, and Extract actions.
+	// Archive right-click menu exposes Open In and Extract submenus.
 	if err := tt.RightClick("meta.zip"); err != nil {
 		t.Fatalf("right-click meta.zip: %v", err)
 	}
 	tt.Frame()
 	archMenu := tt.Menu()
 	for _, want := range []string{
-		app.t("menu.open_preview_tab"),
-		app.t("menu.split_preview_right"),
-		app.t("preview.fab_extract_here"),
-		app.t("preview.fab_extract_pick"),
+		app.t("menu.open_to"),
+		app.t("menu.extract"),
 	} {
 		if !menuHasItem(archMenu, want) {
-			t.Fatalf("expected archive context menu to contain %q, got %v", want, archMenu)
+			t.Fatalf("expected archive context menu to contain %q submenu, got %v", want, archMenu)
 		}
 	}
 	tt.CloseMenu()

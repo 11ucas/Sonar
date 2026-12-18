@@ -251,12 +251,10 @@ func (a *App) entryContextMenu(c *ui.Context, trigger ui.Element, t *Tab, ent pr
 	trigger.PopoverMenu(func(m *ui.Menu) {
 		a.markWindowInteracted()
 		entries := []provider.Entry{ent}
-		actionDir := a.targetDirForEntry(t, ent)
 		if selected {
 			entries = a.selectedEntries(t)
-			actionDir = a.targetDirForAction(t, true)
 		}
-		a.buildEntryContextMenu(c, m, t, ent, entries, actionDir)
+		a.buildEntryContextMenu(c, m, t, ent, entries)
 	}, options)
 	return open
 }
@@ -300,7 +298,125 @@ func (a *App) buildOpenWithSubmenu(m *ui.Menu, ent provider.Entry) {
 	})
 }
 
-func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provider.Entry, selEnts []provider.Entry, actionDir string) {
+// buildOpenToSubmenu groups secondary opening surfaces (tabs, windows, split
+// views, preview tabs and terminal) under one submenu so the top-level entry
+// menu stays focused on high-frequency actions.
+func (a *App) buildOpenToSubmenu(m *ui.Menu, t *Tab, ent provider.Entry, isMacApp bool) {
+	m.Submenu(a.t("menu.open_to"), func(sub *ui.Menu) {
+		if ent.IsDir {
+			if sub.Item(a.t("menu.open_new_tab")).Chosen() {
+				a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
+			}
+			if !isMacApp {
+				a.appendOpenInNewWindowItem(sub, NewDirectoryWindowTarget(ent.HostID, ent.Path))
+				canSplit := a.dirPaneCount() < maxDirPanes
+				if sub.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
+					a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)
+				}
+				if sub.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
+					a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
+				}
+			}
+		}
+		if sub.Item(a.t("menu.open_preview_tab")).Chosen() {
+			a.openFileInNewPreviewTab(ent)
+		}
+		if a.menuShortcut(sub.Item(a.t("menu.split_preview_right")), shortcut.ActionSplitPreviewRight).Chosen() {
+			a.splitEntryRight(ent)
+		}
+		if ent.IsDir {
+			termLabel, termIcon := a.terminalMenuLabelAndIcon()
+			if sub.Item(termLabel).Icon(termIcon).Chosen() {
+				a.openInTerminal(ent.Path, ent.IsDir)
+			}
+		}
+	})
+}
+
+// buildMoreEntrySubmenu groups low-frequency and state-dependent actions for
+// the selection, avoiding another batch of flat items in the entry menu.
+func (a *App) buildMoreEntrySubmenu(c *ui.Context, m *ui.Menu, t *Tab, ent provider.Entry, selEnts []provider.Entry, readOnly bool) {
+	selCount := len(selEnts)
+	multi := selCount > 1
+	isMacApp := a.isLocalMacApp(ent)
+
+	hasFavorite := !multi && ent.IsDir && !isMacApp && ent.HostID == provider.LocalHostID
+	hasSpace := selCount > 0
+	hasTags := !readOnly && a.eng.NativeTagsSupported(ent.HostID)
+	hasCopyPath := !multi
+	hasReveal := !multi && t.CategoryID != ""
+	hasICloud := !multi && !ent.IsDir && ent.HostID == provider.LocalHostID
+	if !hasFavorite && !hasSpace && !hasTags && !hasCopyPath && !hasReveal && !hasICloud {
+		return
+	}
+	m.Submenu(a.t("menu.more"), func(sub *ui.Menu) {
+		if hasFavorite {
+			if a.isFavoritePath(ent.Path) {
+				if sub.Item(a.t("menu.remove_favorite")).Chosen() {
+					a.removeFavorite(ent.Path)
+				}
+			} else if sub.Item(a.t("menu.add_favorite")).Chosen() {
+				a.addFavorite(ent.Path)
+			}
+		}
+		if hasSpace {
+			allIn, _ := a.spaceRefPresence(selEnts)
+			stageLbl := a.t("menu.add_to_space")
+			if allIn {
+				stageLbl = a.t("menu.remove_from_space")
+			}
+			if sub.Item(stageLbl).Chosen() {
+				a.toggleSpaceForEntries(selEnts)
+			}
+		}
+		if hasTags {
+			tagLbl := a.t("menu.finder_tags")
+			if multi {
+				tagLbl = a.tf("menu.finder_tags_n", selCount)
+			}
+			editable := ent.NativeTagsKnown
+			for _, selected := range selEnts {
+				if !selected.NativeTagsKnown {
+					editable = false
+					break
+				}
+			}
+			if sub.Item(tagLbl).Disabled(!editable).Chosen() {
+				a.openNativeTagPicker(t, ent)
+			}
+		}
+		if hasCopyPath {
+			if a.menuShortcut(sub.Item(a.t("menu.copy_path")), shortcut.ActionCopyPath).Chosen() {
+				c.WriteClipboard(ent.Path)
+				a.statusNote = a.t("note.copied_path")
+			}
+		}
+		if hasReveal {
+			if sub.Item(a.t("menu.reveal_in_folder")).Chosen() {
+				parentDir := dirPathForHost(ent.HostID, ent.Path)
+				a.navigateTo(t, ent.HostID, parentDir, ent.Name)
+			}
+		}
+		if hasICloud {
+			switch a.entryCloudState(ent) {
+			case provider.CloudOnly:
+				if sub.Item(a.t("icloud.menu_download")).Chosen() {
+					a.downloadICloudEntry(t, ent, false)
+				}
+			case provider.CloudDownloading:
+				sub.Item(a.t("icloud.downloading")).Disabled(true)
+			default:
+				if !readOnly && a.isICloudPath(ent.Path) {
+					if sub.Item(a.t("icloud.menu_evict")).Chosen() {
+						a.evictICloudEntry(t, ent)
+					}
+				}
+			}
+		}
+	})
+}
+
+func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provider.Entry, selEnts []provider.Entry) {
 	t.clearPendingAutoPreview()
 	if t != nil && t.spaceView() {
 		a.buildSpaceEntryMenu(m, t, ent, selEnts)
@@ -318,7 +434,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 	multi := selCount > 1
 	readOnly := t.recentView()
 
-	inTree := a.effectiveViewMode(t) == ViewTree
+	inTree := !t.MultiCol.Active && a.effectiveViewMode(t) == ViewTree
 	isMacApp := a.isLocalMacApp(ent)
 	isProtectedApp := a.isProtectedICloudAppContainer(ent)
 	allProtectedApps := len(selEnts) > 0
@@ -328,6 +444,8 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			break
 		}
 	}
+	inTrash := len(selEnts) > 0 && selEnts[0].HostID == provider.LocalHostID && a.isInTrash(selEnts[0].HostID, selEnts[0].Path)
+
 	if !multi {
 		if isMacApp {
 			if m.Item(a.t("menu.open")).Shortcut(0, ui.KeyEnter).Chosen() {
@@ -356,141 +474,20 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 				a.buildOpenWithSubmenu(m, ent)
 			}
 		}
-		if !ent.IsDir && ent.HostID == provider.LocalHostID {
-			switch a.entryCloudState(ent) {
-			case provider.CloudOnly:
-				if m.Item(a.t("icloud.menu_download")).Chosen() {
-					a.downloadICloudEntry(t, ent, false)
-				}
-			case provider.CloudDownloading:
-				m.Item(a.t("icloud.downloading")).Disabled(true)
-			default:
-				if !readOnly && a.isICloudPath(ent.Path) {
-					if m.Item(a.t("icloud.menu_evict")).Chosen() {
-						a.evictICloudEntry(t, ent)
-					}
-				}
-			}
-		}
-		if t.CategoryID != "" {
-			if m.Item(a.t("menu.reveal_in_folder")).Chosen() {
-				parentDir := dirPathForHost(ent.HostID, ent.Path)
-				a.navigateTo(t, ent.HostID, parentDir, ent.Name)
-			}
-		}
-		if m.Item(a.t("menu.open_preview_tab")).Chosen() {
-			a.openFileInNewPreviewTab(ent)
-		}
-		if a.menuShortcut(m.Item(a.t("menu.split_preview_right")), shortcut.ActionSplitPreviewRight).Chosen() {
-			a.splitEntryRight(ent)
-		}
+		a.buildOpenToSubmenu(m, t, ent, isMacApp)
 		if !ent.IsDir && a.isArchiveEntry(ent) {
-			if m.Item(a.t("preview.fab_extract_here")).Chosen() {
-				a.extractArchiveEntry(t, ent, "", false)
-			}
-			if m.Item(a.t("preview.fab_extract_pick")).Chosen() {
-				a.extractArchiveEntry(t, ent, "", true)
-			}
-		}
-		if ent.IsDir {
-			if m.Item(a.t("menu.open_new_tab")).Chosen() {
-				a.openEntryInNewTabInPane(a.paneIDForTab(t), ent)
-			}
-			if !isMacApp {
-				a.appendOpenInNewWindowItem(m, NewDirectoryWindowTarget(ent.HostID, ent.Path))
-				canSplit := a.dirPaneCount() < maxDirPanes
-				if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
-					a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitHorizontal)
+			m.Submenu(a.t("menu.extract"), func(sub *ui.Menu) {
+				if sub.Item(a.t("preview.fab_extract_here")).Chosen() {
+					a.extractArchiveEntry(t, ent, "", false)
 				}
-				if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
-					a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
-				}
-			}
-			termLabel, termIcon := a.terminalMenuLabelAndIcon()
-			if m.Item(termLabel).Icon(termIcon).Chosen() {
-				a.openInTerminal(ent.Path, ent.IsDir)
-			}
-		}
-		if ent.IsDir && !isMacApp && ent.HostID == provider.LocalHostID {
-			if a.isFavoritePath(ent.Path) {
-				if m.Item(a.t("menu.remove_favorite")).Chosen() {
-					a.removeFavorite(ent.Path)
-				}
-			} else {
-				if m.Item(a.t("menu.add_favorite")).Chosen() {
-					a.addFavorite(ent.Path)
-				}
-			}
-		}
-		m.Separator()
-	}
-
-	if len(selEnts) > 0 {
-		selPaths := make([]string, 0, len(selEnts))
-		for _, e := range selEnts {
-			selPaths = append(selPaths, e.Path)
-		}
-		if ent.HostID != provider.LocalHostID {
-			dlLbl := a.t("transfer.menu_download_local")
-			if multi {
-				dlLbl = a.tf("transfer.menu_download_local_n", selCount)
-			}
-			if m.Item(dlLbl).Chosen() {
-				a.startDownloadToLocal(ent.HostID, selPaths)
-			}
-			m.Separator()
-		} else {
-			remoteHosts := a.remoteHosts()
-			m.Submenu(a.t("transfer.menu_send_to_remote"), func(sub *ui.Menu) {
-				if len(remoteHosts) == 0 {
-					sub.Item(a.t("transfer.menu_no_remote_hosts")).Disabled(true)
-					return
-				}
-				for _, h := range remoteHosts {
-					host := h
-					label := host.Name
-					if !host.Capabilities.Writable {
-						label += " (RO)"
-					}
-					if sub.Item(label).Disabled(!host.Capabilities.Writable).Chosen() {
-						a.OpenSendToRemoteModal(host.ID, selPaths)
-					}
+				if sub.Item(a.t("preview.fab_extract_pick")).Chosen() {
+					a.extractArchiveEntry(t, ent, "", true)
 				}
 			})
-			m.Separator()
-		}
-	}
-
-	if len(selEnts) > 0 {
-		allIn, _ := a.spaceRefPresence(selEnts)
-		stageLbl := a.t("menu.add_to_space")
-		if allIn {
-			stageLbl = a.t("menu.remove_from_space")
-		}
-		if m.Item(stageLbl).Chosen() {
-			a.toggleSpaceForEntries(selEnts)
-		}
-	}
-
-	if !readOnly && a.eng.NativeTagsSupported(ent.HostID) {
-		tagLbl := a.t("menu.finder_tags")
-		if multi {
-			tagLbl = a.tf("menu.finder_tags_n", selCount)
-		}
-		editable := ent.NativeTagsKnown
-		for _, selected := range selEnts {
-			if !selected.NativeTagsKnown {
-				editable = false
-				break
-			}
-		}
-		if m.Item(tagLbl).Disabled(!editable).Chosen() {
-			a.openNativeTagPicker(t, ent)
 		}
 		m.Separator()
 	}
 
-	inTrash := len(selEnts) > 0 && selEnts[0].HostID == provider.LocalHostID && a.isInTrash(selEnts[0].HostID, selEnts[0].Path)
 	copyLbl, cutLbl, trashLbl := a.t("menu.copy"), a.t("menu.cut"), a.t("menu.trash")
 	if inTrash {
 		trashLbl = a.t("menu.delete_immediately")
@@ -512,9 +509,23 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			a.copyEntriesToClipboard(t, selEnts, true)
 		}
 	}
-	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(inTrash || a.clipboardEmpty() || t.CategoryID != "").Chosen() {
-		a.pasteClipboardInDir(t, actionDir)
+	if !readOnly && !multi && !isProtectedApp {
+		if a.menuShortcut(m.Item(a.t("menu.rename")), shortcut.ActionRename).Chosen() {
+			a.openRenameDialog(t, ent)
+		}
 	}
+	if !readOnly && !inTrash && !allProtectedApps && a.canCompressEntries(selEnts) {
+		m.Submenu(a.t("menu.compress_to"), func(sub *ui.Menu) {
+			for _, fmtInfo := range fileops.SupportedArchiveFormats() {
+				info := fmtInfo
+				if sub.Item(info.Label).Chosen() {
+					a.compressEntries(t, selEnts, info.Format)
+				}
+			}
+		})
+	}
+	m.Separator()
+
 	if len(selEnts) > 0 {
 		selPaths := make([]string, 0, len(selEnts))
 		for _, e := range selEnts {
@@ -535,46 +546,37 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 				}
 			})
 		}
-	}
-	if !multi {
-		if a.menuShortcut(m.Item(a.t("menu.copy_path")), shortcut.ActionCopyPath).Chosen() {
-			c.WriteClipboard(ent.Path)
-			a.statusNote = a.t("note.copied_path")
-		}
-	}
-	if !readOnly {
-		m.Separator()
-		if !multi && !isProtectedApp {
-			if a.menuShortcut(m.Item(a.t("menu.rename")), shortcut.ActionRename).Chosen() {
-				a.openRenameDialog(t, ent)
+		if ent.HostID != provider.LocalHostID {
+			dlLbl := a.t("transfer.menu_download_local")
+			if multi {
+				dlLbl = a.tf("transfer.menu_download_local_n", selCount)
 			}
-		}
-		if !inTrash && !allProtectedApps && a.canCompressEntries(selEnts) {
-			m.Submenu(a.t("menu.compress_to"), func(sub *ui.Menu) {
-				for _, fmtInfo := range fileops.SupportedArchiveFormats() {
-					info := fmtInfo
-					if sub.Item(info.Label).Chosen() {
-						a.compressEntries(t, selEnts, info.Format)
+			if m.Item(dlLbl).Chosen() {
+				a.startDownloadToLocal(ent.HostID, selPaths)
+			}
+		} else if remoteHosts := a.remoteHosts(); len(remoteHosts) > 0 {
+			m.Submenu(a.t("transfer.menu_send_to_remote"), func(sub *ui.Menu) {
+				for _, h := range remoteHosts {
+					host := h
+					label := host.Name
+					if !host.Capabilities.Writable {
+						label += " (RO)"
+					}
+					if sub.Item(label).Disabled(!host.Capabilities.Writable).Chosen() {
+						a.OpenSendToRemoteModal(host.ID, selPaths)
 					}
 				}
 			})
 		}
-		if t.CategoryID == "" && !inTrash {
-			if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Chosen() {
-				a.openNewFolderDialogInDir(t, actionDir)
-			}
-			if a.menuShortcut(m.Item(a.t("menu.new_file")), shortcut.ActionNewFile).Chosen() {
-				a.openNewFileDialogInDir(t, actionDir)
-			}
-		}
+	}
+	a.buildMoreEntrySubmenu(c, m, t, ent, selEnts, readOnly)
+	if !readOnly && !allProtectedApps {
 		m.Separator()
-		if !allProtectedApps {
-			if a.menuShortcut(m.Item(trashLbl), shortcut.ActionTrash).Danger().Chosen() {
-				if inTrash {
-					a.requestDeleteImmediately(t, selEnts)
-				} else {
-					a.trashEntries(t, selEnts)
-				}
+		if a.menuShortcut(m.Item(trashLbl), shortcut.ActionTrash).Danger().Chosen() {
+			if inTrash {
+				a.requestDeleteImmediately(t, selEnts)
+			} else {
+				a.trashEntries(t, selEnts)
 			}
 		}
 	}

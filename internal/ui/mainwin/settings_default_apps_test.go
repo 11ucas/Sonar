@@ -372,6 +372,7 @@ func TestFileAndFolderContextMenuOpenWithAndLabels(t *testing.T) {
 	}
 
 	app.SetChromePlatform("darwin")
+	eng.Config.TerminalCmd = "true"
 	app.recommendedAppsFn = func(path string) []fileops.RecommendedApp {
 		return []fileops.RecommendedApp{
 			{Name: "Preview", ID: "com.apple.Preview", Path: "/Applications/Preview.app"},
@@ -399,22 +400,26 @@ func TestFileAndFolderContextMenuOpenWithAndLabels(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	// 1. Folder right-click keeps "在新标签页中打开" & "在终端中打开", has no "打开方式".
+	termLabel, _ := app.terminalMenuLabelAndIcon()
+
+	// 1. Folder right-click keeps open destinations in the "打开到" submenu and has no "打开方式".
 	if err := tt.RightClick("docs"); err != nil {
 		t.Fatalf("right click docs folder failed: %v", err)
 	}
 	tt.Frame()
 	folderMenu := tt.Menu()
-	if !menuHasLabel(folderMenu, "在新标签页中打开") || !menuHasLabel(folderMenu, "在 终端 中打开") {
-		t.Fatalf("expected folder menu to keep new tab and terminal items, got %v", folderMenu)
+	if !menuHasLabel(folderMenu, "打开到") || !menuHasLabel(folderMenu, "更多") {
+		t.Fatalf("expected folder menu to include 打开到 and 更多 submenus, got %v", folderMenu)
 	}
 	if menuHasLabel(folderMenu, "打开方式") {
 		t.Fatalf("folder menu must not expose 打开方式, got %v", folderMenu)
 	}
-	if eng.NativeTagsSupported(provider.LocalHostID) && !menuHasLabel(folderMenu, "设置 Finder 标签") {
-		t.Fatalf("expected 设置 Finder 标签 on folder menu, got %v", folderMenu)
+	if menuHasLabel(folderMenu, "在新标签页中打开") || menuHasLabel(folderMenu, termLabel) {
+		t.Fatalf("folder menu must keep open destinations in 打开到 submenu, got %v", folderMenu)
 	}
-	tt.Key(0, ui.KeyEscape)
+	if err := tt.ChooseMenuItem("打开到", termLabel); err != nil {
+		t.Fatalf("expected folder 打开到 submenu to keep terminal item: %v", err)
+	}
 	tt.Frame()
 
 	// 2. File right-click removes "在新标签页中打开" & "在终端中打开", adds "打开方式" below "打开".
@@ -423,10 +428,11 @@ func TestFileAndFolderContextMenuOpenWithAndLabels(t *testing.T) {
 	}
 	tt.Frame()
 	fileMenu := tt.Menu()
-	if menuHasLabel(fileMenu, "在新标签页中打开") || menuHasLabel(fileMenu, "在终端中打开") {
+	if menuHasLabel(fileMenu, "在新标签页中打开") || menuHasLabel(fileMenu, termLabel) {
 		t.Fatalf("file menu must not contain 新标签页 or 终端, got %v", fileMenu)
 	}
 	openIdx, openWithIdx := -1, -1
+	openToIdx := -1
 	for i, lbl := range fileMenu {
 		if lbl == "打开" {
 			openIdx = i
@@ -434,12 +440,30 @@ func TestFileAndFolderContextMenuOpenWithAndLabels(t *testing.T) {
 		if lbl == "打开方式" {
 			openWithIdx = i
 		}
+		if lbl == "打开到" {
+			openToIdx = i
+		}
 	}
 	if openIdx < 0 || openWithIdx != openIdx+1 {
 		t.Fatalf("expected 打开方式 right below 打开, got openIdx=%d openWithIdx=%d menu=%v", openIdx, openWithIdx, fileMenu)
 	}
-	if eng.NativeTagsSupported(provider.LocalHostID) && !menuHasLabel(fileMenu, "设置 Finder 标签") {
-		t.Fatalf("expected 设置 Finder 标签 on file menu, got %v", fileMenu)
+	if openToIdx < 0 {
+		t.Fatalf("expected file menu to include 打开到 submenu, got %v", fileMenu)
+	}
+	if eng.NativeTagsSupported(provider.LocalHostID) {
+		if err := tt.ChooseMenuItem("更多", "设置 Finder 标签"); err != nil {
+			t.Fatalf("expected 更多 submenu to expose 设置 Finder 标签: %v", err)
+		}
+		tt.Frame()
+		if !app.nativeTagPickerOpen {
+			t.Fatal("expected choosing 设置 Finder 标签 from 更多 to open the tag picker")
+		}
+		app.nativeTagPickerOpen = false
+		tt.Frame()
+		if err := tt.RightClick("photo.png"); err != nil {
+			t.Fatalf("right click photo.png failed: %v", err)
+		}
+		tt.Frame()
 	}
 
 	// Choose recommended app from "打开方式" submenu.

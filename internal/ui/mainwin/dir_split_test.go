@@ -123,8 +123,8 @@ func TestDirSplitContextMenusAndMaxCap(t *testing.T) {
 		t.Fatalf("right-click folder nested_dir failed: %v", err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("水平拆分视图"); err != nil {
-		t.Fatalf("choose 水平拆分视图 on folder failed: %v (menu=%v)", err, tt.Menu())
+	if err := tt.ChooseMenuItem("打开到", "水平拆分视图"); err != nil {
+		t.Fatalf("choose 打开到 -> 水平拆分视图 on folder failed: %v (menu=%v)", err, tt.Menu())
 	}
 	tt.Frame()
 	if app.dirPaneCount() != 3 || !app.dirRoot.hasAxis(SplitVertical) {
