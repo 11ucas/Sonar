@@ -35,13 +35,15 @@ Sonar 是一款面向 macOS、Windows、Linux 与 Android 的跨平台文件管�
 
 ## 核心特性
 
-- **原生 GPU 三栏界面**：侧边栏、多标签 / 分屏文件区、列表 / 网格 / 树形视图、可点击编辑的面包屑地址栏（`Cmd/Ctrl+L`）与全局快搜浮窗均由 MyGo 原生 GPU 绘制；右侧预览区按文件类型按需挂载内嵌 WebView，支持多预览标签与嵌套分屏。
-- **系统快搜与目录搜索**：macOS 复用 Spotlight，Windows 复用 Windows Search。支持 `/` 只搜目录、`#` 按 Finder 原生标签筛选、`?` 搜正文、`@主机` 搜已配对设备（`@all` 联邦搜索所有在线主机）；在目录标签页中按 `Tab` 可在全局搜索与当前目录及子目录之间切换。
-- **插件化多格式预览**：内置代码、Markdown、图片 / 音视频、PDF、CSV / TSV、Excel、JSON 与压缩包共 8 个只读预览插件；支持 `~/.config/sonar/plugins/` 第三方插件与 `config.toml` CLI 适配器。
-- **Finder 原生标签**：在 macOS 上直接读取和编辑文件现有的 Finder 标签，按标签聚合浏览，支持分页、排序、过滤与拖拽编辑；目标主机不支持 Finder 标签时会隐藏标签列，并提示标签不会随跨主机操作复制。
-- **跨主机互联与对象存储**：支持无头 mTLS `sonar daemon`（6 位一次性配对码 + Ed25519 证书指纹钉扎）、Sonar Connect 中转（一次性 URL / 二维码）、零部署 SSH / SFTP，以及 AWS S3、Cloudflare R2、阿里云 OSS、腾讯云 COS、七牛云 Kodo、火山引擎 TOS 与自定义 S3 兼容端点；提供 `@host` 联邦搜索、离线元数据快照与跨主机流式传输。
-- **效率工作流**：Sonar Space 跨主机暂存空间（按 5 分钟分组收集文件引用，支持批量复制、剪切、移动、发送、压缩与移出，macOS 刘海显示待处理提醒）、Git Project 展示模式、在新窗口打开、右键「压缩至」（ZIP / TAR / TAR.GZ / TAR.XZ / TAR.ZST）、可自定义快捷键与中英文界面。
-- **纯 Go 零 CGO**：默认 `CGO_ENABLED=0`，可从源码交叉编译 macOS / Windows / Linux 单二进制；GitHub Actions 自动构建四端安装包。
+| 标题 | 描述 | 截图 |
+| --- | --- | --- |
+| 原生 GPU 三栏界面 | 侧边栏、多标签 / 分屏文件区、列表 / 网格 / 树形视图、可点击编辑的面包屑地址栏（`Cmd/Ctrl+L`）均由 MyGo 原生 GPU 绘制；右侧预览区按文件类型按需挂载 WebView，支持多预览标签与嵌套分屏。 | <img src="docs/screenshots/main-light-split.png" alt="三栏界面与分栏预览" width="420" /> |
+| 系统快搜与目录搜索 | macOS 复用 Spotlight，Windows 复用 Windows Search。支持 `/` 只搜目录、`#` 按 Finder 标签筛选、`?` 搜正文、`@主机` 搜已配对设备（`@all` 联邦搜索）；目录标签页按 `Tab` 切换全局与当前目录搜索。 | <img src="docs/screenshots/quick-jump-dark.png" alt="全局快搜浮窗与前缀提示" width="420" /> |
+| 插件化多格式预览 | 内置代码、Markdown、图片 / 音视频、PDF、CSV / TSV、Excel、JSON 与压缩包共 8 个只读预览插件；支持 `~/.config/sonar/plugins/` 第三方插件与 `config.toml` CLI 适配器。 | <img src="docs/screenshots/image-gallery-dark.png" alt="图片网格预览" width="420" /> |
+| Finder 原生标签 | macOS 上直接读取和编辑文件现有的 Finder 标签，按标签聚合浏览，支持分页、排序、过滤与拖拽编辑；目标主机不支持标签时隐藏该列，并提示标签不会随跨主机操作复制。 | <img src="docs/screenshots/context-menu-dark.png" alt="右键菜单中的 Finder 标签操作" width="420" /> |
+| 跨主机互联与对象存储 | 无头 mTLS `sonar daemon`（6 位配对码 + Ed25519 指纹钉扎）、Sonar Connect 中转（一次性 URL / 二维码）、零部署 SSH / SFTP，以及 AWS S3、Cloudflare R2、阿里云 OSS、腾讯云 COS、七牛云 Kodo、火山引擎 TOS 与自定义 S3 端点；支持 `@host` 联邦搜索与跨主机流式传输。 | <img src="docs/screenshots/add-host-modal-dark.png" alt="添加设备与连接方式选择" width="420" /> |
+| 效率工作流 | Sonar Space 跨主机暂存空间（按 5 分钟分组，支持批量复制、剪切、移动、发送、压缩与移出，macOS 刘海显示提醒）、Git Project 模式、右键「压缩至」、可自定义快捷键与中英文界面。 | <img src="docs/screenshots/multiselect-dark.png" alt="多选与批量操作" width="420" /> |
+| 纯 Go 零 CGO | 默认 `CGO_ENABLED=0`，可从源码交叉编译 macOS / Windows / Linux 单二进制；GitHub Actions 自动构建四端安装包。 | — |
 
 ## 安装与运行
 
@@ -346,4 +348,4 @@ make screenshots   # 重新渲染 docs/screenshots 下的 UI 快照
 
 ## 许可证
 
-本仓库目前未包含 `LICENSE` 文件，GitHub 也未识别到开源许可证。在维护者补充许可证之前，代码与产物的版权归作者所有；如需以开源许可证复用或分发本项目，请先通过 [Issue](https://github.com/11ucas/Sonar/issues) 与维护者确认。
+本项目以 [MIT 许可证](LICENSE) 开源，可免费用于个人或商业项目，包括修改与分发，只需保留版权声明和许可文本。软件按「原样」提供，不附带任何担保。完整条款见 [LICENSE](LICENSE)。
