@@ -1,0 +1,9 @@
+a5bb10dc2fee5f09b1445bf034e4f9e3085ee4bd8dab6f56c062a7f82445a605  Sonar-0.4.7-alpha.readme-rewrite.55cc435-darwin-amd64.dmg
+4c45cb3d531cc5929d7f8263cbbc831c32f21620cf568ba45b95a05414a2428f  Sonar-0.4.7-alpha.readme-rewrite.55cc435-darwin-arm64.dmg
+6c45defbbf42edfb431cb9c992f3c832da6d743d46bd3bf1961a913c998f2718  Sonar-0.4.7-alpha.readme-rewrite.55cc435-darwin-amd64.zip
+ff162a2909e3bb5d8c21ee87c1b80f4bde01c509c87f7ad8098c47d8c850100c  Sonar-0.4.7-alpha.readme-rewrite.55cc435-darwin-arm64.zip
+f53bad8f705b3eeedf86ecdf6201af19bde63b4f0bafe6892a28af6842b9f1a7  Sonar-0.4.7-alpha.readme-rewrite.55cc435-windows-amd64.zip
+6a2de820cb7259c6c676c0b68a6104b00ab80747fef4d33392199526f54b52d6  Sonar-0.4.7-alpha.readme-rewrite.55cc435-windows-arm64.zip
+14ebce0ecb68f6583ce8767d63eb39e8e543167b842353f3c7b990b160d8dfdc  sonar-0.4.7-alpha.readme-rewrite.55cc435-linux-amd64.tar.gz
+53d72927284a61b4c8005e44847c427461211308e56b21ff67ab0ac635592362  sonar-0.4.7-alpha.readme-rewrite.55cc435-linux-arm64.tar.gz
+f520c133157900c41dd43a94d61f0b81afe67dd1a31c392e15778c57b8757c94  Sonar-0.4.7-alpha.readme-rewrite.55cc435-android.apk
