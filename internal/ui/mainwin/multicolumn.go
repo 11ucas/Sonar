@@ -19,8 +19,10 @@ import (
 
 const (
 	defaultMillerColWidth float32 = 220
-	minMillerColWidth     float32 = 150
-	maxMillerColWidth     float32 = 520
+	// minMillerColWidth keeps the existing default column width as the floor
+	// when columns split the available space evenly.
+	minMillerColWidth float32 = defaultMillerColWidth
+	maxMillerColWidth float32 = 520
 )
 
 // ColumnKind identifies whether a preview column lists a filesystem directory or archive contents.
@@ -63,6 +65,7 @@ type PreviewColumn struct {
 	ArchiveEntry  provider.Entry
 
 	Width       float32
+	WidthManual bool
 	Items       []ColumnItem
 	RawEntries  []provider.Entry
 	ArchiveRes  *preview.ArchiveListResult
@@ -88,21 +91,22 @@ type PreviewColumn struct {
 
 // MultiColumnState stores per-Tab Miller-column folder/archive preview state.
 type MultiColumnState struct {
-	Active            bool
-	Closing           bool
-	RootWidth         float32
-	Columns           []*PreviewColumn
-	ClosingColumns    []*PreviewColumn
-	FocusedCol        int // 0 = Column 0 (root list), 1..N = Columns[FocusedCol-1]
+	Active             bool
+	Closing            bool
+	RootWidth          float32
+	RootWidthManual    bool
+	Columns            []*PreviewColumn
+	ClosingColumns     []*PreviewColumn
+	FocusedCol         int // 0 = Column 0 (root list), 1..N = Columns[FocusedCol-1]
 	ScrollState        ui.ScrollState
 	ScrollTargetCol    int // -1 = none; 0..N = column index to keep scrolled into view
 	ScrollTargetSmooth bool
 	ScrollTargetStart  time.Time
 	LastShellWidth     float32
-	LastPreviewOpen   bool
-	LastPreviewTabID  uint64
-	innerLoadGen      uint64
-	innerLoadToken    string
+	LastPreviewOpen    bool
+	LastPreviewTabID   uint64
+	innerLoadGen       uint64
+	innerLoadToken     string
 }
 
 // ArchivePasswordModalState stores state for the native encrypted-archive extraction modal.
@@ -139,18 +143,57 @@ func (a *App) colItemCanExpand(item ColumnItem) bool {
 	return a.isColumnPreviewContainer(item.Entry)
 }
 
-func (mc *MultiColumnState) ensureRootWidth() float32 {
-	if mc.RootWidth < minMillerColWidth {
-		mc.RootWidth = defaultMillerColWidth
-	}
-	return mc.RootWidth
-}
+// layoutWidths computes the rendered column widths (root first, then each child
+// column). Columns that have not been resized by dragging share the available
+// shell width equally; manual widths stay fixed and the remaining automatic
+// columns split what is left. Every column is at least minMillerColWidth wide,
+// letting the horizontal scroller handle overflow when columns do not fit.
+func (mc *MultiColumnState) layoutWidths(cols []*PreviewColumn, shellWidth float32) []float32 {
+	widths := make([]float32, len(cols)+1)
 
-func (col *PreviewColumn) ensureWidth() float32 {
-	if col.Width < minMillerColWidth {
-		col.Width = defaultMillerColWidth
+	autoCount := 0
+	fixedSlots := float32(0)
+	if mc.RootWidthManual {
+		if mc.RootWidth < minMillerColWidth {
+			mc.RootWidth = minMillerColWidth
+		}
+		fixedSlots += mc.RootWidth + 1
+	} else {
+		autoCount++
 	}
-	return col.Width
+	for _, col := range cols {
+		if col.WidthManual {
+			if col.Width < minMillerColWidth {
+				col.Width = minMillerColWidth
+			}
+			fixedSlots += col.Width + 1
+		} else {
+			autoCount++
+		}
+	}
+
+	autoWidth := float32(defaultMillerColWidth)
+	if autoCount > 0 && shellWidth > 0 {
+		avail := shellWidth - fixedSlots
+		if avail > 0 {
+			autoWidth = avail/float32(autoCount) - 1
+		}
+		if autoWidth < minMillerColWidth {
+			autoWidth = minMillerColWidth
+		}
+	}
+
+	if !mc.RootWidthManual {
+		mc.RootWidth = autoWidth
+	}
+	widths[0] = mc.RootWidth
+	for i, col := range cols {
+		if !col.WidthManual {
+			col.Width = autoWidth
+		}
+		widths[i+1] = col.Width
+	}
+	return widths
 }
 
 func (col *PreviewColumn) cancelLoad() {
@@ -240,7 +283,6 @@ func (a *App) openMultiColumnForEntry(t *Tab, ent provider.Entry) {
 	if t == nil || !a.canMultiColumnInTab(t) || !a.isColumnPreviewContainer(ent) {
 		return
 	}
-	t.MultiCol.ensureRootWidth()
 	t.MultiCol.Closing = false
 	t.MultiCol.ClosingColumns = nil
 	t.MultiCol.Active = true
