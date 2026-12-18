@@ -1,5 +1,59 @@
 # 更新日志
 
+## v0.4.7
+
+### [#234](https://github.com/11ucas/Sonar/issues/234)
+
+纯文档 PR 自动跳过构建、单测与 Alpha 打包流程。
+
+- 在 `ci.yml` 增加前置 `changes` 路径检测：当 `feat/**` / `fix/**` 分支相对 `origin/main` 仅变更 `*.md`、`docs/**`、`.changesets/**`、`.agents/**`、`.cursor/**` 或 `LICENSE` 时，自动跳过多端构建、单测、轻量 E2E 与 Alpha 打包；
+- `pr-gate` 在纯文档 PR 下允许跳过的构建/测试项并继续校验 `changeset-check`，`main` 与 `Release Gate` 仍固定全量执行。
+
+### [#236](https://github.com/11ucas/Sonar/issues/236)
+
+重写 README，默认英文并提供简体中文版，补充 MIT 许可证。
+
+远程设备、对象存储、快捷键、macOS 签名构建和发布流程拆到 docs/ 下。
+
+### [#238](https://github.com/11ucas/Sonar/issues/238)
+
+精简文件与文件夹右键菜单，将打开位置与低频操作收进「打开到」「更多」子菜单。
+
+- 文件和文件夹右键一级菜单只保留高频操作，目录空白处右键仍提供新建文件夹、新建文件和粘贴。
+- 打开位置、预览与终端归入「打开到」，暂存区、Finder 标签、常用位置、复制完整路径与 iCloud 操作归入「更多」，压缩包解压归入「解压」。
+- 列视图、对象存储与 Android 视图同步使用精简后的菜单结构。
+
+### [#222](https://github.com/11ucas/Sonar/issues/222)
+
+新增 Sonar Space 暂存空间：跨主机收集文件引用并按 5 分钟分组，支持批量复制、剪切、移动、发送、压缩和移出，macOS 刘海展示待处理提醒。
+
+### [#230](https://github.com/11ucas/Sonar/issues/230)
+
+降低本地多端验证成本：PR CI 复用三端轻量 E2E，取消每 PR 强制开 VMPal。
+
+- `ci.yml` 在已有的 Linux / macOS / Windows 单测 Runner 中顺手执行 `tests/e2e` 核心套件，零额外排队且自动完成三端基础 E2E 回归；
+- 更新 `AGENTS.md`、`docs/multi-platform-testing.md` 与 `packaging/changesets.sh`，日常 PR 免开 VMPal 且不再强制提交截图进 Git，仅涉及 OS 原生特性时按需下载 Alpha / Pre-version 成品包在 VMPal 验证。
+
+### [#224](https://github.com/11ucas/Sonar/issues/224)
+
+Alpha 测试版改为发布到 GitHub Pages 下载页，GitHub Releases 只保留正式版。
+
+功能分支每次推送仍会构建并发布测试版，但现在可以在官网的「Alpha 构建」页面查看和下载 macOS、Linux 与 Android 包。应用「关于」页也会从该页面读取各功能分支的最新构建。测试版不再创建 Release 或 tag。
+
+### [#223](https://github.com/11ucas/Sonar/issues/223)
+
+左侧栏、顶部目录标签页和文件目录右键菜单支持在新窗口打开。
+
+收藏、常用位置、磁盘卷、废纸篓、最近使用和 Finder 标签都可以在新窗口中打开；顶部目录标签页和文件区的单个文件夹或目录空白处也提供相同入口。新窗口只复制位置或视图，不会移动、关闭或改动原窗口的标签、分屏与预览。
+
+### [#218](https://github.com/11ucas/Sonar/issues/218)
+
+升级研发流程与 CI/CD 多端测试准出体系，并补齐 Windows 与 Android 正式版发版产物。
+
+- 开发 PR 触发全量多端单元测试回归（Linux / macOS / Windows / Android / Connectivity / Website），全部通过后才自动构建并发布 Alpha 包；
+- 新增跨平台核心 E2E 回归套件（`tests/e2e`）与多系统 E2E 工作流（`e2e.yml`），在每日发版阶段自动维护发版 Issue 与 `release/next` PR，完成全量单测 + 多系统核心 E2E + Pre-version 预发包全部通过后，于 18:00 自动合入并发布正式版；
+- 新增 Windows 打包脚本，Alpha、Pre-version 与正式版均统一包含 macOS、Windows、Linux 与 Android 签名 APK。
+
 ## v0.4.6
 
 ### [#217](https://github.com/11ucas/Sonar/issues/217)
