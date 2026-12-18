@@ -1,0 +1,9 @@
+52594896fa5b4c3cb56351261316279f84ffcfd3ec6403443ff60514b13ace75  Sonar-0.4.7-alpha.context-menu-simplify.01fa2e6-darwin-amd64.dmg
+095c8091d226d960c392f8e926ffe625d584e3ef2ec389375fdac8e32d365e49  Sonar-0.4.7-alpha.context-menu-simplify.01fa2e6-darwin-arm64.dmg
+7a80325b0db096e34fc28c16e1b493220a73b86af04e1f2b4e30703043c7845e  Sonar-0.4.7-alpha.context-menu-simplify.01fa2e6-darwin-amd64.zip
+4253b47188a8cb460de9fb6ad7ac3dc77252cce6dd016ff4f177802952f36220  Sonar-0.4.7-alpha.context-menu-simplify.01fa2e6-darwin-arm64.zip
+c4fa197da1133af5c90db6a57e9b8ee23bee6f3d59688c09e99c942d27aa28da  Sonar-0.4.7-alpha.context-menu-simplify.01fa2e6-windows-amd64.zip
+a482f601b52ab92283f1c9b03593b9179a3d468edd1feab5d5056f4b1da02fbd  Sonar-0.4.7-alpha.context-menu-simplify.01fa2e6-windows-arm64.zip
+ba7edc27120d76b660a529e80dfb5bfab7b20f44c89a6d6ac4d3f4c3fa0b8058  sonar-0.4.7-alpha.context-menu-simplify.01fa2e6-linux-amd64.tar.gz
+100ed47fedfd0ef83b176335967cb43b83a8fba200b9232654254e0c3381e059  sonar-0.4.7-alpha.context-menu-simplify.01fa2e6-linux-arm64.tar.gz
+45020409e609531ab135c39eb62350a144d17bfb9602bb63d1d16e5ddc70a8a8  Sonar-0.4.7-alpha.context-menu-simplify.01fa2e6-android.apk
