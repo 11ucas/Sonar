@@ -1,0 +1,9 @@
+4c3a1a404e75565458088d2cf76db1305f848ad3726c289881bd91b9ebfd6ea5  Sonar-0.4.7-alpha.website-refresh.ca1c18d-darwin-amd64.dmg
+5482d6f86c2ae90ba9b5b047bb26df89543e53826227b9b7ba8a7e52a99a04b1  Sonar-0.4.7-alpha.website-refresh.ca1c18d-darwin-arm64.dmg
+366808c96513ec61456b44c1f53c6603ba01127be3581dcffcf4346c7ae78a88  Sonar-0.4.7-alpha.website-refresh.ca1c18d-darwin-amd64.zip
+7e2c78464aa9b2137b24630c290720f4940a1e7379748b4dc777299b9eb789a3  Sonar-0.4.7-alpha.website-refresh.ca1c18d-darwin-arm64.zip
+beaea1d39892248ecb987a47d13abfc35255a8a1dcb0692d3f1609c72bdcadc6  Sonar-0.4.7-alpha.website-refresh.ca1c18d-windows-amd64.zip
+17a653b865eeb88b589dcdd7d88f7ed74365a7187ba4db2bfff8c10eecf27402  Sonar-0.4.7-alpha.website-refresh.ca1c18d-windows-arm64.zip
+f1b9454dd378ece9908a3566003aff64f0941957b94999b3300f0a491a5c730b  sonar-0.4.7-alpha.website-refresh.ca1c18d-linux-amd64.tar.gz
+7612a87bdd0f9bb450062860d009bf77b7b137daed86f9bb9886ee3b48667ebc  sonar-0.4.7-alpha.website-refresh.ca1c18d-linux-arm64.tar.gz
+540ae704210e95727c5f92f09aea0e2d664613c553a4e451dd49581e0a9470f0  Sonar-0.4.7-alpha.website-refresh.ca1c18d-android.apk
