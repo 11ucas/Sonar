@@ -1,83 +1,46 @@
 # 多系统端到端测试与验证
 
-本文约定 Sonar 在**开发 PR 阶段（本地多系统端到端验证）**与**每日发版阶段（CI 多系统核心 E2E 全量回归）**的分工、执行方式和证据规范。
+本文约定 Sonar 在**开发 PR**、**OS 原生特性按需复验**与**每日发版**三个层级的职责分工，尽量把多端回归卸载到 GitHub Actions，避免每次 PR 都在本机启动多台虚拟机。
 
-## 职责分工
+## 三层验证分工
 
-| 阶段 | 执行环境 | 覆盖范围 | 准出要求 |
+| 层级 | 执行环境 | 覆盖范围 | 触发条件与准出要求 |
 | :--- | :--- | :--- | :--- |
-| **开发 PR（本地）** | 本机 macOS + VMPal（Windows / Ubuntu） | 本次新功能 / Bugfix 的增量端到端用例 | 开发推送前在三端验收通过并记录报告；PR 的 GitHub Actions 不重复跑重型多系统 E2E，仅跑全量多端单元测试 + Alpha 构建 |
-| **每日发版（CI）** | GitHub Actions（`e2e.yml`：Ubuntu / macOS / Windows / Android 模拟器） | 核心用户路径全量端到端回归 + 系统集成测试（Spotlight / Windows Search / Android Instrumentation） | `Release Gate` 中与全量单测、Pre-version 构建一起作为硬门禁，全部 PASS 才允许 18:00 自动合入发布正式版 |
+| **1. 日常 PR（免 VMPal）** | 本机当前系统 + GitHub Actions `ci.yml`（Linux / macOS / Windows） | 本机单测与当前端验收 + 云端全量多端单测 + 云端三端轻量 `tests/e2e`（真实二进制 CLI、落盘索引检索、mTLS 跨端传输、Headless UI 核心流程） | **所有 PR 默认执行**，零本机虚拟机开销；`pr-gate` ALL PASS 后自动产出四端 Alpha 包 |
+| **2. OS 原生特性复验（按需 VMPal）** | 本机 macOS + VMPal（仅受影响的 Windows / Ubuntu） | 原生窗口/毛玻璃/标题栏/菜单栏、OS 文件路径/权限/回收站、安装包/自更新、字体与高 DPI 视觉渲染 | **仅涉及强 OS 原生特性时按需执行**；优先直接下载 PR Alpha 包或每日 Pre-version 成品包验证（免 VM 内编译），结论与截图发在 PR/Issue 评论，不强制提交进 Git |
+| **3. 每日发版（CI 重型全量回归）** | GitHub Actions `release-gate.yml` + `e2e.yml` | 全量单测 + 真实打包产物 E2E（Linux tarball / macOS `.app` + Spotlight / Windows + WSearch / Android 13 模拟器）+ Pre-version 预发包 | 每日发版硬门禁，全部 PASS 才允许 18:00 自动合入并发布正式版 |
 
 ## 自动化核心 E2E 套件（`tests/e2e`）
 
 仓库通过 `//go:build e2e` 标签维护跨平台核心 E2E 套件（位于 `tests/e2e/`）：
 
 ```bash
-# 本地运行核心 E2E 套件（自动编译当前平台二进制并执行）
+# 本地运行核心 E2E 套件（自动编译当前平台二进制并执行，约数秒）
 make e2e
 
-# 或指定已打包好的二进制
+# 或指定已编译好的二进制
 SONAR_E2E_BINARY=/path/to/sonar CGO_ENABLED=0 go test -tags=e2e -v -count=1 ./tests/e2e/...
 ```
 
-- 每日发版的 `.github/workflows/e2e.yml` 会在 Linux、macOS（含 Spotlight）、Windows（含 Windows Search）和 Android 13 模拟器上自动执行全量核心 E2E 回归；也可以在 GitHub Actions 中手动触发 `Multi-System E2E` 对指定分支做提前回归。
-- 开发新功能或修复核心缺陷时，如果验收用例属于长期核心路径且可自动化，应在同一个 PR 中补进 `tests/e2e/`，让后续每日发版自动回归。
+- **PR 阶段（`ci.yml`）**：复用了已经在运行的 Linux（`test-and-build`）、macOS（`macos-native-tags`）、Windows（`windows-unit-tests`）Runner，零额外排队、仅增加约十余秒，自动完成三端轻量核心 E2E；
+- **每日发版阶段（`e2e.yml`）**：在三端轻量 E2E 基础上，进一步覆盖真实打包产物启动、macOS APFS Spotlight、Windows Search (`WSearch`) 服务与 Android 13 模拟器仪器测试；也可在 GitHub Actions 中手动 `workflow_dispatch` 对任意分支提前触发；
+- **用例沉淀原则**：开发新功能或修复核心缺陷时，只要属于可自动化的核心路径，应在同一 PR 中将用例补进 `tests/e2e/`，让后续每个 PR 和每日发版自动在三端回归。
 
-## 本地多系统验证适用范围
+## 按需 VMPal 验证指南（仅强 OS 原生改动）
 
-改动影响 Windows、Ubuntu、macOS 中至少两个平台的用户可见行为时，必须在提 PR 前完成本地三系统验证。共享界面、文件操作、快捷键、系统集成、打包，以及无法判断影响范围的共享核心改动都按多端处理；不确定时按多端处理。
+仅当改动涉及以下强平台差异能力时，才建议打开对应平台的 VMPal 虚拟机验证：
+- 原生窗口外观与系统交互（毛玻璃、标题栏、托盘/菜单栏、窗口拖拽、高 DPI、字体回退）
+- 平台文件系统与权限差异（符号链接、隐藏文件、回收站、盘符/路径规范、TCC/ACL 权限）
+- 安装包、自更新、开机自启、系统搜索或系统级快捷键
 
-纯文档、CI、测试、网站、仅 Android 的改动不触发。只影响一个桌面平台的改动在对应平台验证即可。
+### 快速验证步骤（免 VM 编译）
 
-## 本地环境
-
-- Windows：VMPal 中的 Windows 虚拟机。
-- Ubuntu：VMPal 中的 Ubuntu 虚拟机。
-- macOS：当前本机。
-
-先确认环境和虚拟机：
-
-```bash
-command -v vmpal
-vmpal list
-```
-
-报告中写实际使用的虚拟机名称、系统版本、架构和被测构建，不要照抄示例。需要时用 `vmpal start "<VM>"` 启动虚拟机。需要重复执行构建或测试时可以用 VMPal Scripts 复用命令；临时脚本和中间产物不提交。
-
-如果开发环境没有 `vmpal` 命令，或缺少所需的 Windows/Ubuntu 虚拟机，允许跳过验证。跳过时仍要提交报告，结论写「未经过多系统测试」，说明原因、未测试的系统以及已经做过的检查。测试失败、执行受阻或环境可用但没有测试都不算跳过，应如实记录为失败或阻塞。
-
-## 执行步骤
-
-1. 从 Issue 的验收标准提取用例，覆盖每条验收标准和本次改动的主要路径，并写明操作步骤与预期结果。
-2. 三个系统使用同一个被测提交，分别按平台实际构建方式运行被测版本（可同时运行 `make e2e` 做核心冒烟）。交叉编译成功不能代替在对应系统上运行验证，报告中记录构建方式或产物版本。
-3. 在每个系统执行同一组用例。仅因平台能力不同而不适用的用例记为「不适用」，并写明原因。
-4. 执行时同步保存证据：界面和交互用例必须有截图，命令行、后台或日志类用例可以保存日志；失败、阻塞的用例也要保留现场证据。
-5. 按模板编写 `docs/test-reports/issue-<编号>/report.md`。修复问题后，受影响用例必须重跑，并更新被测提交、结果和证据，不能沿用旧提交的证据。
-6. 将报告和证据随功能一起提交。Open PR 创建 PR 时会在 PR 正文展示报告结论和报告链接，并把完整报告（包括用例结果和证据链接）评论到 Issue；报告中的相对证据链接会自动转成指向被测提交的链接。不涉及桌面多端的改动，在 PR 的「多系统验证」小节和 Issue 评论中写明「不涉及桌面多端」。跳过验证的改动，两处都必须能看到「未经过多系统测试」及原因。报告或结论更新后，用 `gh pr edit` 更新 PR 正文，并在 Issue 下补充最新报告的评论。
-
-## 结果与证据
-
-每个平台上的单条用例结果只使用：**通过 / 失败 / 阻塞 / 不适用**。报告最终结论只使用：
-
-- **通过**：全部用例在三个系统通过（平台差异导致的不适用除外）。
-- **未通过**：任一系统存在失败或阻塞。
-- **未经过多系统测试**：因开发环境限制按上文规则跳过，未完成三系统验证。
-
-每条已执行用例在每个已执行平台上都要有可核对的证据链接。证据按下面的目录保存：
-
-```text
-docs/test-reports/issue-<编号>/
-├── report.md
-├── screenshots/
-│   ├── windows/TC-01.png
-│   ├── ubuntu/TC-01.png
-│   └── macos/TC-01.png
-└── logs/
-    ├── windows/TC-01.log
-    └── ubuntu/TC-01.log
-```
-
-文件名使用用例编号，多个证据可以加说明，例如 `TC-01-open-dialog.png`。提交前检查截图和日志，去掉令牌、密码、私有路径等敏感信息；不要提交安装包、构建产物或虚拟机镜像。日志可以截取关键部分，但要保留命令、结果和失败上下文。
-
-报告模板见 [docs/test-reports/TEMPLATE.md](test-reports/TEMPLATE.md)。
+1. 先按正常流程推送代码，等待 PR CI 全量单测 + 三端轻量 E2E 通过并自动发布 Alpha 包（或等待每日发版产出 Pre-version 成品包）。
+2. 确认本地虚拟机状态，仅启动受影响系统的虚拟机：
+   ```bash
+   command -v vmpal
+   vmpal list
+   vmpal start "<VM>"
+   ```
+3. 在虚拟机中直接下载对应的 Alpha / Pre-version 成品包（Windows `.zip` / Linux `.tar.gz`）解压运行，按 Issue 验收标准核对受影响行为。
+4. 将验证结论（平台、被测版本、通过/异常说明，必要时附截图）直接评论在 PR 与对应 Issue 下即可，**无需将截图二进制提交进 Git 仓库**（如需存档结构化报告，仍可选用 [docs/test-reports/TEMPLATE.md](test-reports/TEMPLATE.md)）。

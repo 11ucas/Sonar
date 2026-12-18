@@ -48,13 +48,16 @@ jobs:
 
       - name: Verify zero-CGO cross-platform builds and Windows ZIP packaging
         run: |
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/sonar
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./cmd/sonar
-          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./cmd/sonar
-          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./cmd/sonar
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o sonar-linux-amd64 ./cmd/sonar
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o sonar-linux-arm64 ./cmd/sonar
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o sonar-darwin-arm64 ./cmd/sonar
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -o sonar-darwin-amd64 ./cmd/sonar
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o sonar-amd64.exe ./cmd/sonar
           CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -o sonar-arm64.exe ./cmd/sonar
           ./packaging/windows/build-zip.sh amd64 0.0.0-ci
+
+      - name: Run lightweight core E2E suite (Linux)
+        run: SONAR_E2E_BINARY="$PWD/sonar-linux-amd64" CGO_ENABLED=0 go test -tags=e2e -v -count=1 ./tests/e2e/...
 
   macos-native-tags:
     runs-on: macos-latest
@@ -68,6 +71,9 @@ jobs:
 
       - name: Run full unit test suite (macOS)
         run: CGO_ENABLED=0 go test -v ./...
+
+      - name: Run lightweight core E2E suite (macOS)
+        run: CGO_ENABLED=0 go test -tags=e2e -v -count=1 ./tests/e2e/...
 
   windows-unit-tests:
     runs-on: windows-latest
@@ -112,6 +118,13 @@ jobs:
             ./internal/transfer `
             ./internal/version `
             ./packaging
+          exit $LASTEXITCODE
+
+      - name: Run lightweight core E2E suite (Windows)
+        shell: powershell
+        run: |
+          $env:SONAR_E2E_BINARY = Join-Path (Get-Location) 'sonar.exe'
+          go test -tags=e2e -v -count=1 ./tests/e2e/...
           exit $LASTEXITCODE
 
   connectivity:
