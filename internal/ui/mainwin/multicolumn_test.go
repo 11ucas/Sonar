@@ -498,3 +498,142 @@ func TestMultiColumnAutoScrollToLastColumnAndActivePreviewTabColumn(t *testing.T
 		t.Fatalf("expected switching back to Column 1 preview tab to scroll Column 1 into view (X <= 222), got X=%.1f", tab.MultiCol.ScrollState.X)
 	}
 }
+
+func TestMultiColumnLayoutWidthsEqualSplitAndMinimum(t *testing.T) {
+	// 3 columns (root + 2 child) share 1080px: each slot is 360px including its 1px divider.
+	mc := &MultiColumnState{}
+	cols := []*PreviewColumn{{}, {}}
+	widths := mc.layoutWidths(cols, 1080)
+	if len(widths) != 3 {
+		t.Fatalf("expected 3 widths, got %d", len(widths))
+	}
+	for i, w := range widths {
+		// Auto width is slot width minus the 1px divider -> 359.
+		if w < 358.9 || w > 359.1 {
+			t.Fatalf("width[%d]=%.2f, want 359 (equal split of 1080px across 3 slots)", i, w)
+		}
+	}
+	if mc.RootWidth != widths[0] || cols[0].Width != widths[1] || cols[1].Width != widths[2] {
+		t.Fatalf("layout widths not reflected in state: root=%.2f cols=(%.2f,%.2f)", mc.RootWidth, cols[0].Width, cols[1].Width)
+	}
+
+	// Too many columns for the shell: every column stays at the previous default width (220px),
+	// producing horizontal overflow instead of shrinking below the minimum.
+	mcMin := &MultiColumnState{}
+	manyCols := []*PreviewColumn{{}, {}, {}, {}, {}}
+	minWidths := mcMin.layoutWidths(manyCols, 600)
+	if minMillerColWidth != 220 {
+		t.Fatalf("minimum column width = %.2f, want existing default 220", minMillerColWidth)
+	}
+	for i, w := range minWidths {
+		if w != minMillerColWidth {
+			t.Fatalf("min width[%d]=%.2f, want 220", i, w)
+		}
+	}
+	totalSlots := float32(0)
+	for _, w := range minWidths {
+		totalSlots += w + 1
+	}
+	if totalSlots != 1326 {
+		t.Fatalf("expected 6 columns at min width to occupy 1326px, got %.2f", totalSlots)
+	}
+}
+
+func TestMultiColumnLayoutWidthsRespectManualOverride(t *testing.T) {
+	mc := &MultiColumnState{RootWidth: 400, RootWidthManual: true}
+	cols := []*PreviewColumn{{}, {}}
+	widths := mc.layoutWidths(cols, 1080)
+	if widths[0] != 400 {
+		t.Fatalf("manual root width=%.2f, want 400", widths[0])
+	}
+	wantAuto := (float32(1080)-(400+1))/2 - 1 // remaining slots split between 2 auto columns
+	if widths[1] < wantAuto-0.1 || widths[1] > wantAuto+0.1 || widths[2] < wantAuto-0.1 || widths[2] > wantAuto+0.1 {
+		t.Fatalf("remaining auto widths=(%.2f,%.2f), want %.2f each", widths[1], widths[2], wantAuto)
+	}
+
+	// Clearing the manual flag restores equal splitting.
+	mc.RootWidthManual = false
+	widths = mc.layoutWidths(cols, 1080)
+	for i, w := range widths {
+		if w < 358.9 || w > 359.1 {
+			t.Fatalf("after reset width[%d]=%.2f, want 359", i, w)
+		}
+	}
+}
+
+func TestMultiColumnWidthsTrackShellResize(t *testing.T) {
+	app, root, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	d1 := filepath.Join(root, "folder1")
+	d2 := filepath.Join(d1, "sub_dir")
+	if err := os.MkdirAll(d2, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d2, "note.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.refreshTabPreserveSelection(app.curTab())
+
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+	tab := app.curTab()
+
+	assertEqualSplit := func(wantCols int) {
+		t.Helper()
+		if len(tab.MultiCol.Columns)+1 != wantCols {
+			t.Fatalf("expected %d total columns, got %d", wantCols, len(tab.MultiCol.Columns)+1)
+		}
+		widths := make([]float32, 0, wantCols)
+		widths = append(widths, tab.MultiCol.RootWidth)
+		for _, col := range tab.MultiCol.Columns {
+			widths = append(widths, col.Width)
+		}
+		for i, w := range widths {
+			if w < minMillerColWidth {
+				t.Fatalf("column %d width %.2f below minimum %.2f", i, w, minMillerColWidth)
+			}
+			if diff := w - widths[0]; diff < -0.75 || diff > 0.75 {
+				t.Fatalf("expected equal column widths, got %v", widths)
+			}
+		}
+		total := float32(0)
+		for _, w := range widths {
+			total += w + 1
+		}
+		if diff := total - tab.MultiCol.LastShellWidth; diff < -1.5 || diff > 1.5 {
+			t.Fatalf("expected columns to fill shell width %.2f, got total %.2f (widths=%v)", tab.MultiCol.LastShellWidth, total, widths)
+		}
+	}
+
+	folderEnt, _ := app.statEntryForPreview(provider.LocalHostID, d1)
+	app.openMultiColumnForEntry(tab, folderEnt)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	assertEqualSplit(2)
+
+	// Expand a nested folder so 3 columns share the shell equally.
+	subIdx := -1
+	for i, it := range tab.MultiCol.Columns[0].Items {
+		if it.Name == "sub_dir" {
+			subIdx = i
+			break
+		}
+	}
+	if subIdx < 0 {
+		t.Fatalf("expected sub_dir in Column 1, got %+v", tab.MultiCol.Columns[0].Items)
+	}
+	app.openMultiColumnChild(tab, 1, tab.MultiCol.Columns[0].Items[subIdx])
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	assertEqualSplit(3)
+
+	// Resizing the window re-splits the automatic columns.
+	tt.SetSize(1700, 820)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	assertEqualSplit(3)
+}

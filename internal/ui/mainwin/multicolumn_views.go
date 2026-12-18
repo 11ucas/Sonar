@@ -32,7 +32,8 @@ func (a *App) viewMultiColumnBrowser(c *ui.Context, t *Tab, dragState *dirPaneDr
 		cols = t.MultiCol.ClosingColumns
 	}
 
-	rootTarget := t.MultiCol.ensureRootWidth()
+	layoutWidths := t.MultiCol.layoutWidths(cols, shellWidth)
+	rootTarget := layoutWidths[0]
 	rootW := rootTarget
 	if shellWidth > rootTarget && openProg < 1 {
 		rootW = shellWidth + (rootTarget-shellWidth)*openProg
@@ -76,8 +77,8 @@ func (a *App) viewMultiColumnBrowser(c *ui.Context, t *Tab, dragState *dirPaneDr
 	if openProg > 0.01 {
 		colWidths[0] += 1
 	}
-	for idx, col := range cols {
-		colW := col.ensureWidth()
+	for idx := range cols {
+		colW := layoutWidths[idx+1]
 		displayW := colW
 		if openProg < 1 {
 			displayW = colW * openProg
@@ -156,12 +157,12 @@ func (a *App) viewMultiColumnBrowser(c *ui.Context, t *Tab, dragState *dirPaneDr
 					rootEl.ScrollIntoView(ui.ScrollIntoViewOptions{Inline: ui.ScrollStart})
 				}
 				if openProg > 0.01 {
-					a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:0", t.ID), &t.MultiCol.RootWidth, openProg, topOffset+fileListHeaderHeight)
+					a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:0", t.ID), &t.MultiCol.RootWidth, &t.MultiCol.RootWidthManual, openProg, topOffset+fileListHeaderHeight)
 				}
 
 				for idx, col := range cols {
 					colIdx := idx + 1
-					colW := col.ensureWidth()
+					colW := layoutWidths[idx+1]
 					displayW := colW
 					if openProg < 1 {
 						displayW = colW * openProg
@@ -179,7 +180,7 @@ func (a *App) viewMultiColumnBrowser(c *ui.Context, t *Tab, dragState *dirPaneDr
 					}
 					unit.Children(func() {
 						a.viewMultiColumnChild(c, t, colIdx, col, dragState, topOffset, colW)
-						a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:%d", t.ID, col.ID), &col.Width, openProg, topOffset+fileListHeaderHeight)
+						a.viewMultiColumnDivider(c, fmt.Sprintf("mcol-div:%d:%d", t.ID, col.ID), &col.Width, &col.WidthManual, openProg, topOffset+fileListHeaderHeight)
 					})
 					if scrollTargetIntoView == colIdx {
 						unit.ScrollIntoView(ui.ScrollIntoViewOptions{Inline: ui.ScrollEnd})
@@ -608,7 +609,7 @@ func (a *App) viewMultiColumnDirPermission(c *ui.Context, t *Tab, col *PreviewCo
 	})
 }
 
-func (a *App) viewMultiColumnDivider(c *ui.Context, key string, widthPtr *float32, alpha float32, topInset float32) {
+func (a *App) viewMultiColumnDivider(c *ui.Context, key string, widthPtr *float32, manualPtr *bool, alpha float32, topInset float32) {
 	p := a.palette
 	slot := ui.Box(c.Key(key)).Width(1).FillHeight().Shrink(0).PaddingTop(topInset)
 	handle := ui.Box(c.Key(key + ":grip")).
@@ -617,13 +618,20 @@ func (a *App) viewMultiColumnDivider(c *ui.Context, key string, widthPtr *float3
 	dx, _, held := handle.Dragged()
 	active := held || handle.Hovered()
 	if handle.DoubleClicked() {
-		*widthPtr = defaultMillerColWidth
+		*manualPtr = false
 	} else if held && dx != 0 {
+		*manualPtr = true
 		next := *widthPtr + dx
+		maxW := maxMillerColWidth
+		if *widthPtr > maxW {
+			// Automatic equal-split widths can exceed the manual max; let dragging
+			// shrink back from there without jumping.
+			maxW = *widthPtr
+		}
 		if next < minMillerColWidth {
 			next = minMillerColWidth
-		} else if next > maxMillerColWidth {
-			next = maxMillerColWidth
+		} else if next > maxW {
+			next = maxW
 		}
 		*widthPtr = next
 	}

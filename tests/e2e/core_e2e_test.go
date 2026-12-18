@@ -455,3 +455,76 @@ func TestE2EFileContextMenuLayout(t *testing.T) {
 	tt.CloseMenu()
 	tt.Frame()
 }
+
+// TestE2EMultiColumnColumnsSplitWidthEvenly verifies list multi-column folders
+// split the available file pane evenly instead of staying at the minimum width.
+func TestE2EMultiColumnColumnsSplitWidthEvenly(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "docs", "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "notes.md"), []byte("notes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "deep.txt"), []byte("deep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default()
+	cfg.Language = i18n.LangEN
+	cfg.IndexRoots = []string{root}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:             ":memory:",
+		IdentityDir:        filepath.Join(root, "identity"),
+		UserPluginsDir:     filepath.Join(root, "plugins"),
+		DisableWatcher:     true,
+		DisableConnect:     true,
+		DisableRemoteHosts: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	app := mainwin.NewApp(eng, root)
+	defer app.Close()
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	if err := tt.Click("docs"); err != nil {
+		t.Fatalf("click docs: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(220 * time.Millisecond)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+
+	if err := tt.Click("sub"); err != nil {
+		t.Fatalf("click sub: %v", err)
+	}
+	for step := 0; step < 8; step++ {
+		tt.Frame()
+		tt.Advance(60 * time.Millisecond)
+	}
+	tt.Frame()
+
+	for _, name := range []string{"docs", "sub", "deep.txt"} {
+		if !tt.HasText(name) {
+			t.Fatalf("expected %q to be visible in multi-column view", name)
+		}
+	}
+	rootRect, _ := tt.Find("docs")
+	subRect, _ := tt.Find("sub")
+	leafRect, _ := tt.Find("deep.txt")
+	gap1 := subRect.X - rootRect.X
+	gap2 := leafRect.X - subRect.X
+	if gap1 < 280 || gap2 < 280 {
+		t.Fatalf("expected 3 columns to split the file pane evenly (gap1=%.1f gap2=%.1f), got rects root=%+v sub=%+v leaf=%+v",
+			gap1, gap2, rootRect, subRect, leafRect)
+	}
+	if gap1-gap2 > 20 || gap2-gap1 > 20 {
+		t.Fatalf("expected equal column spacing, got gap1=%.1f gap2=%.1f", gap1, gap2)
+	}
+}
