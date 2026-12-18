@@ -81,8 +81,8 @@
 
    不要自己执行 `gh pr create`。推送后：
    - `Open PR` workflow 会开向 `main` 的 PR，正文包含单独一行的 `Closes #<编号>`，并在 Issue 下评论 PR 链接与验证摘要。
-   - `CI` workflow 会触发**全量单元测试回归**（Linux / macOS / Windows / Android / Connectivity / Website）、**三端轻量 `tests/e2e`**（复用现有 Linux / macOS / Windows Runner，不跑重型模拟器与系统索引）与 changeset 检查。
-   - 仅当 `pr-gate`（全量单测 + 三端轻量 E2E + changeset 检查）**全部 PASS** 后，才自动构建并发布 Alpha 包（含 macOS `.dmg`/`.zip`、Windows `.zip`、Linux `.tar.gz`、Android 签名 `.apk`）并在 PR 下评论下载链接。
+   - `CI` workflow 会触发**全量单元测试回归**（Linux / macOS / Windows / Android / Connectivity / Website）、**三端轻量 `tests/e2e`**（复用现有 Linux / macOS / Windows Runner，不跑重型模拟器与系统索引）与 changeset 检查；若 PR 仅改动文档或非构建文件（`*.md`、`docs/**`、`.changesets/**`、`.agents/**`、`.cursor/**`、`LICENSE`），会自动跳过构建、单测与 Alpha 打包，仅做规范校验并在十余秒内放行 `pr-gate`。
+   - 仅当 `pr-gate`（全量单测 + 三端轻量 E2E + changeset 检查）**全部 PASS** 后，才自动构建并发布 Alpha 包（含 macOS `.dmg`/`.zip`、Windows `.zip`、Linux `.tar.gz`、Android 签名 `.apk`）并在 PR 下评论下载链接（纯文档 PR 不发 Alpha）。
 
 6. 看结果：
 

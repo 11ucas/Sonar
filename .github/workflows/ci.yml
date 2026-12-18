@@ -24,9 +24,54 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/release/next' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.filter.outputs.docs_only }}
+    steps:
+      - name: Force full checks on main, release/next, and workflow_call
+        id: bypass
+        if: github.event_name == 'workflow_call' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/next'
+        run: echo "docs_only=false" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.bypass.outputs.docs_only != 'false'
+        with:
+          fetch-depth: 0
+
+      - name: Detect docs-only changes
+        id: filter
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.bypass.outputs.docs_only }}" == "false" ]]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch origin main --quiet
+          mapfile -t files < <(git diff --name-only origin/main...HEAD)
+          if [[ "${#files[@]}" -eq 0 ]]; then
+            echo "No changed files detected vs origin/main; running full checks."
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          docs_only=true
+          for f in "${files[@]}"; do
+            case "$f" in
+              *.md|docs/*|.changesets/*|.agents/*|.cursor/*|LICENSE) ;;
+              *)
+                echo "Non-doc change detected: $f"
+                docs_only=false
+                ;;
+            esac
+          done
+          echo "docs_only=${docs_only}" >> "$GITHUB_OUTPUT"
+
   # Keep the job IDs test-and-build, connectivity, and macos-native-tags stable
   # so main's existing branch ruleset checks remain matched.
   test-and-build:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -60,6 +105,8 @@ jobs:
         run: SONAR_E2E_BINARY="$PWD/sonar-linux-amd64" CGO_ENABLED=0 go test -tags=e2e -v -count=1 ./tests/e2e/...
 
   macos-native-tags:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -76,6 +123,8 @@ jobs:
         run: CGO_ENABLED=0 go test -tags=e2e -v -count=1 ./tests/e2e/...
 
   windows-unit-tests:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     env:
@@ -128,6 +177,8 @@ jobs:
           exit $LASTEXITCODE
 
   connectivity:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -155,6 +206,8 @@ jobs:
         run: npm run deploy:dry-run
 
   website:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -181,6 +234,8 @@ jobs:
         run: npm run build
 
   android-unit-tests:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -246,6 +301,7 @@ jobs:
 
   pr-gate:
     needs:
+      - changes
       - test-and-build
       - macos-native-tags
       - windows-unit-tests
@@ -265,6 +321,8 @@ jobs:
     steps:
       - name: Verify all required unit test jobs passed
         env:
+          RES_CHANGES: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           RES_LINUX: ${{ needs.test-and-build.result }}
           RES_MACOS: ${{ needs.macos-native-tags.result }}
           RES_WINDOWS: ${{ needs.windows-unit-tests.result }}
@@ -283,12 +341,24 @@ jobs:
               failed=1
             fi
           }
-          check_success "test-and-build" "$RES_LINUX"
-          check_success "macos-native-tags" "$RES_MACOS"
-          check_success "windows-unit-tests" "$RES_WINDOWS"
-          check_success "connectivity" "$RES_CONNECTIVITY"
-          check_success "website" "$RES_WEBSITE"
-          check_success "android-unit-tests" "$RES_ANDROID"
+          check_build_or_skip() {
+            local name="$1" val="$2"
+            echo "${name}: ${val}"
+            if [[ "$DOCS_ONLY" == "true" ]]; then
+              if [[ "$val" != "success" && "$val" != "skipped" ]]; then
+                failed=1
+              fi
+            elif [[ "$val" != "success" ]]; then
+              failed=1
+            fi
+          }
+          check_success "changes" "$RES_CHANGES"
+          check_build_or_skip "test-and-build" "$RES_LINUX"
+          check_build_or_skip "macos-native-tags" "$RES_MACOS"
+          check_build_or_skip "windows-unit-tests" "$RES_WINDOWS"
+          check_build_or_skip "connectivity" "$RES_CONNECTIVITY"
+          check_build_or_skip "website" "$RES_WEBSITE"
+          check_build_or_skip "android-unit-tests" "$RES_ANDROID"
           if [[ "$REF" == refs/heads/feat/* || "$REF" == refs/heads/fix/* ]]; then
             check_success "changeset-check" "$RES_CHANGESET"
           fi
@@ -298,7 +368,7 @@ jobs:
           fi
 
       - uses: actions/checkout@v4
-        if: startsWith(github.ref, 'refs/heads/feat/') || startsWith(github.ref, 'refs/heads/fix/')
+        if: (startsWith(github.ref, 'refs/heads/feat/') || startsWith(github.ref, 'refs/heads/fix/')) && needs.changes.outputs.docs_only != 'true'
         with:
           fetch-depth: 0
           fetch-tags: true
@@ -306,7 +376,10 @@ jobs:
       - name: Compute Alpha metadata
         id: meta
         run: |
-          if [[ "${{ github.ref }}" == refs/heads/feat/* || "${{ github.ref }}" == refs/heads/fix/* ]]; then
+          if [[ "${{ needs.changes.outputs.docs_only }}" == "true" ]]; then
+            echo "Docs-only PR detected; skipping Alpha build and release."
+            echo "should_publish_alpha=false" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.ref }}" == refs/heads/feat/* || "${{ github.ref }}" == refs/heads/fix/* ]]; then
             COMMIT="$(git rev-parse HEAD)"
             SHORT_SHA="$(git rev-parse --short HEAD)"
             VERSION="$(./packaging/next-version.sh alpha "${{ github.ref_name }}" "$SHORT_SHA")"
