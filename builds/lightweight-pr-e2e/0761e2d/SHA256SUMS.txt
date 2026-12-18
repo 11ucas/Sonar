@@ -1,0 +1,9 @@
+0de1694d37dfbe2f043e74c608f2f54e2e18ebfd418e15fc604ed663718d2747  Sonar-0.4.7-alpha.lightweight-pr-e2e.0761e2d-darwin-amd64.dmg
+e06d8c412517bebadf7011372aca30acbba6e7fe29ef5d86c61a2e5e65bf5411  Sonar-0.4.7-alpha.lightweight-pr-e2e.0761e2d-darwin-arm64.dmg
+aae1ca45c39c7a939df84d2c8285f14d81b2b2cfb7fecfcdcaa70b54e3be2926  Sonar-0.4.7-alpha.lightweight-pr-e2e.0761e2d-darwin-amd64.zip
+c18b4f0c446b23c19792eefd114886638b4a31730cf911a906af1453244446e8  Sonar-0.4.7-alpha.lightweight-pr-e2e.0761e2d-darwin-arm64.zip
+3979be79f4b0f7729605850ccf701f3cf307d09ddaa794c01143f9c1c7d59214  Sonar-0.4.7-alpha.lightweight-pr-e2e.0761e2d-windows-amd64.zip
+daa3fd55bc09499a12e13a26ef88a1cb3c0bcdbe0f72ca9a456195e558b9559f  Sonar-0.4.7-alpha.lightweight-pr-e2e.0761e2d-windows-arm64.zip
+771ecec3dcabf6e5b0fe998c212e85a429d0d3734b94c12e8065994bda3af159  sonar-0.4.7-alpha.lightweight-pr-e2e.0761e2d-linux-amd64.tar.gz
+abdc5a81b41ae509a3ba7406a707ffd6d458c5796f098ce6953bda0c89d58669  sonar-0.4.7-alpha.lightweight-pr-e2e.0761e2d-linux-arm64.tar.gz
+48fb1ca43f527ab9d42f5e1fc6ad247e2c04453a889e17a92dadf59575512e87  Sonar-0.4.7-alpha.lightweight-pr-e2e.0761e2d-android.apk
