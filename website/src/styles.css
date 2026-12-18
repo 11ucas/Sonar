@@ -1795,3 +1795,179 @@ pre,
   }
 }
 
+
+/* =========================================================
+   Smart install & other versions
+   ========================================================= */
+.hero-download-btn,
+.hero-copy .btn-secondary {
+  gap: 0.5rem;
+}
+
+.hero-download-btn svg,
+.hero-copy .btn-secondary svg {
+  flex-shrink: 0;
+}
+
+.hero-meta {
+  margin: -0.2rem 0 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.hero-terminal-panel {
+  margin-top: 0.35rem;
+}
+
+.versions-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.6rem;
+  padding: 0.25rem 2rem 2.75rem;
+}
+
+.version-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--bg-surface);
+}
+
+.version-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.95rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.version-toggle-btn strong {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: inherit;
+}
+
+.version-toggle-btn:hover {
+  color: var(--text-primary);
+}
+
+.version-toggle-btn.active {
+  background: var(--bg-active);
+  border-color: var(--border-default);
+  color: var(--text-strong);
+}
+
+.version-cards {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.version-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.25rem 1.35rem;
+  border: 1px solid var(--border-default);
+  border-radius: 14px;
+  background: var(--bg-panel);
+}
+
+.version-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.version-card-head h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.version-card-head span {
+  font-size: 0.73rem;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.version-arch-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.5rem;
+}
+
+.version-arch-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+  transition: color 0.15s ease;
+}
+
+.version-arch-link:hover {
+  color: var(--text-strong);
+}
+
+.version-arch-link svg {
+  opacity: 0.5;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.version-arch-link:hover svg {
+  opacity: 1;
+  color: var(--accent-soft);
+}
+
+.version-arch-link.is-unavailable {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  gap: 0.45rem;
+  cursor: default;
+}
+
+.version-arch-link.is-unavailable .mono {
+  font-size: 0.7rem;
+}
+
+.version-footnote {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+@media (max-width: 980px) {
+  .versions-panel {
+    padding: 0.25rem 1rem 2rem;
+  }
+
+  .version-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .version-toggle {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
