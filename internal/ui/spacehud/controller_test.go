@@ -134,3 +134,20 @@ func TestTriggerOpenCollapsesAndCallsOpener(t *testing.T) {
 		t.Fatal("opener was not called")
 	}
 }
+
+func TestHUDRadii(t *testing.T) {
+	notch := hudRadii(true, true, 18)
+	if notch[0] != 0 || notch[1] != 0 || notch[2] != 18 || notch[3] != 18 {
+		t.Fatalf("notch radii = %v, want square top corners", notch)
+	}
+	notchCompact := hudRadii(true, false, 15)
+	if notchCompact[0] != 0 || notchCompact[1] != 0 || notchCompact[2] != 15 || notchCompact[3] != 15 {
+		t.Fatalf("compact notch radii = %v, want square top corners", notchCompact)
+	}
+	fallback := hudRadii(false, true, 18)
+	for i, v := range fallback {
+		if v != 18 {
+			t.Fatalf("fallback radii[%d] = %v, want 18", i, v)
+		}
+	}
+}

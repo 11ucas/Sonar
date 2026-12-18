@@ -140,6 +140,7 @@ func (c *Controller) Start() {
 		Width:             int(metrics.NotchWidth + 2),
 		Height:            int(barH),
 		UseContentSize:    true,
+		BackgroundColor:   "rgba(0, 0, 0, 0)",
 		Hidden:            true,
 		Frameless:         true,
 		Transparent:       true,
@@ -558,11 +559,17 @@ func (c *Controller) snapshot() hudViewSnapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	label, _ := c.rightLabelLocked(now)
+	notch := c.metrics.HasNotch
+	// A panel flush with the screen top is notch-attached even when KVC does
+	// not expose the auxiliary areas; it must keep square top corners.
+	if !notch && c.shown && c.lastBounds.Y <= int(c.screenY)+1 && c.metrics.BarHeight <= 48 {
+		notch = true
+	}
 	snap := hudViewSnapshot{
 		w:         c.animW,
 		h:         c.animH,
 		barH:      c.barHeightLocked(),
-		hasNotch:  c.metrics.HasNotch,
+		hasNotch:  notch,
 		notchW:    c.metrics.NotchWidth,
 		expanded:  c.expanded && len(c.active) > 0,
 		rightText: label,
@@ -579,6 +586,16 @@ func (c *Controller) snapshot() hudViewSnapshot {
 	return snap
 }
 
+// hudRadii returns [top-left, top-right, bottom-right, bottom-left].
+// A notch-attached HUD grows out of the physical notch: its top edge stays
+// square and flush with the screen, while only the lower corners are rounded.
+func hudRadii(hasNotch, expanded bool, bottom float32) [4]float32 {
+	if hasNotch {
+		return [4]float32{0, 0, bottom, bottom}
+	}
+	return [4]float32{bottom, bottom, bottom, bottom}
+}
+
 // View renders the HUD native UI frame.
 func (c *Controller) View(ctx *ui.Context) {
 	snap := c.snapshot()
@@ -590,23 +607,15 @@ func (c *Controller) View(ctx *ui.Context) {
 		rootW = 1
 	}
 	barH := snap.barH
-	compactRadius := hudBottomR
+	bottomRadius := hudBottomR
 	if !snap.expanded {
-		compactRadius = 15
+		bottomRadius = 15
 	}
-	radii := [4]float32{0, 0, compactRadius, compactRadius}
-	if !snap.hasNotch {
-		radii = [4]float32{compactRadius, compactRadius, compactRadius, compactRadius}
-	} else if snap.expanded {
-		radii = [4]float32{0, 0, 20, 20}
-	}
+	radii := hudRadii(snap.hasNotch, snap.expanded, bottomRadius)
 
-	root := ui.Column(ctx.Key("spacehud:root")).FillWidth().FillHeight()
+	root := ui.Column(ctx.Key("spacehud:root")).FillWidth().FillHeight().Background(ui.Transparent)
 	root = root.Draw(func(painter *ui.Painter, r ui.Rect) {
 		painter.FillRadii(r, radii, ui.RGBA(0, 0, 0, 0.98))
-		if snap.expanded {
-			painter.Line(0, barH, r.W, barH, 1, ui.RGBA(255, 255, 255, 0.07))
-		}
 	})
 
 	root.Children(func() {
