@@ -17,13 +17,8 @@
   <a href="CHANGELOG.md">更新日志</a>
 </p>
 
-<!-- TODO: 介绍视频上传后，把下面的链接换成视频地址（B 站 / YouTube / GitHub 上传的 mp4） -->
 <p align="center">
-  <a href="https://11ucas.github.io/Sonar/">
-    <img src="docs/screenshots/main-light-split.png" alt="Sonar 介绍视频" width="760" />
-  </a>
-  <br />
-  <sub>▶ 介绍视频</sub>
+  <img src="docs/screenshots/main-light-split.png" alt="Sonar 主界面" width="760" />
 </p>
 
 ## 简介
