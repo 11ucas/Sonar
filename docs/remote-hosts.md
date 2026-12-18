@@ -1,0 +1,55 @@
+# 远程设备与对象存储
+
+## 设备管理
+
+打开 **设置 → 设备** 可集中管理本机、已持久化的远程 Daemon、SSH 与 S3 主机，以及仅当前会话有效的 S3 连接。设备页只负责管理，不负责切换；切换设备仍从左上角设备选择器完成。本机行只读，远程行会显示在线状态、类型、位置以及离线、缺少凭据或仅会话状态。
+
+添加与编辑共用同一个弹窗。新设备通过 **Sonar Connect URL** 接入：粘贴另一台设备生成的一次性邀请 URL，连接成功后自动采用对端设备名，重名时追加短 Host ID。Sonar Connect 设备的中转 URL 固定，只能改名；移除后重新配对才能换主机。旧直连 Daemon 记录仍可加载并编辑地址，但新 UI 不再创建普通 Daemon。SSH 可修改连接与 Root 信息，已保存密码不会回显，留空保持并可显式清除；S3 可修改 Bucket、Prefix、区域、端点、认证方式与写入选项，手动凭据留空保持，填写则整体替换。名称修改可离线保存；地址、Root、Bucket、认证方式或凭据发生变化时会先验证连接。
+
+删除前会显示原生破坏性确认。确认后会清除该主机的离线索引快照与已保存凭据，所有位于该主机的窗口和标签页会回到本机目录；设置页保持打开。此操作不可撤销。
+
+## 对象存储（S3 兼容）
+
+从设备菜单打开「添加设备」，选择「对象存储」，内置以下服务商预设：
+
+- **AWS S3**（支持本地 AWS Profile 与静态/临时密钥，默认开启原子条件写入）
+- **Cloudflare R2**（填写账户 S3 API Endpoint，默认开启原子条件写入）
+- **阿里云 OSS**（填写地域 ID 自动推导 `https://s3.oss-<region>.aliyuncs.com`，支持 `oss-` 前缀归一化）
+- **腾讯云 COS**（填写地域 ID 自动推导 `https://cos.<region>.myqcloud.com`，存储桶需含 `-<AppID>` 后缀）
+- **七牛云 Kodo**（填写区域 ID 自动推导 `https://s3.<region>.qiniucs.com`）
+- **火山引擎 TOS**（填写地域 ID 自动推导 `https://tos-s3-<region>.volces.com`）
+- **自定义**（支持 MinIO、Ceph 等任意 S3 兼容端点）
+
+四家国内云存储默认使用 Virtual-Hosted 寻址与密钥认证，并可在「高级设置」中覆盖自定义端点（内网 VPC / 传输加速 / CNAME）、切换路径式寻址或开启条件写入。每个连接指向一个已知桶，可限定起始前缀，也可选用只读模式；凭据（含可选 STS Session Token）由系统凭据库保存，凭据库不可用时仅在当前会话有效。
+
+桶按前缀分页浏览，文件名过滤覆盖已加载的项目，支持预览、下载、新建文件/空文件夹、上传、替换及删除。开启条件写入的端点使用原子 `If-None-Match` / `If-Match` 校验；关闭条件写入的端点通过 `HeadObject` / `ListObjects` 预检冲突并在用户确认后安全覆盖。删除空文件夹只移除目录标记。对象存储连接不建立索引，也不提供应用内删除撤销。
+
+真实桶验收使用临时前缀写入并清理测试对象。仅对专用测试桶运行：
+
+```bash
+go test -v ./internal/provider/s3 -run '^TestLiveS3$'
+```
+
+支持通过以下前缀环境变量开启对应云厂商的实网测试（未设置 `BUCKET` 的用例会自动跳过）：
+- `SONAR_S3_TEST_AWS_`（`BUCKET`、`REGION`，可选 `PROFILE` / `ACCESS_KEY` / `SECRET_KEY` / `SESSION_TOKEN`）
+- `SONAR_S3_TEST_R2_`（`BUCKET`、`ENDPOINT`，及同前缀密钥环境变量）
+- `SONAR_S3_TEST_ALIYUN_OSS_`、`SONAR_S3_TEST_TENCENT_COS_`、`SONAR_S3_TEST_QINIU_KODO_`、`SONAR_S3_TEST_VOLCENGINE_TOS_`（`BUCKET`、`REGION`、`ACCESS_KEY`、`SECRET_KEY`，可选 `ENDPOINT` / `SESSION_TOKEN` / `PATH_STYLE` / `CONDITIONAL`）
+
+## Sonar Connect
+
+在 **设置 → Sonar Connect** 直接打开开关即可使用内置中转，无需填写地址；如需自建服务，可在高级设置中覆盖中转地址。上线后点击 **添加设备** 会生成 10 分钟有效、单次使用的 URL 与二维码；另一台桌面端在 **添加远程主机 → Sonar Connect** 粘贴该 URL 即可连接。Android 仅作为共享端：授权手机目录并由电脑连接访问，不提供从手机连接其他设备或浏览手机本地文件的入口。Android 13 及以上可安装 GitHub Alpha APK。
+
+CLI 主机使用同一套能力：
+
+```bash
+sonar daemon --connect
+# 自建中转时覆盖默认地址：
+sonar daemon --connect --relay https://connect.example.com
+# 主机停止后管理客户端：
+sonar connect clients list
+sonar connect clients revoke <fingerprint>|--all
+```
+
+中转 Relay URL 的优先级为 `--relay` > `SONAR_CONNECT_BASE_URL` > `config.toml` 的 `[connect] relay_url` > 内置官方地址。部署口令为 `--host-secret-file` > `SONAR_CONNECT_HOST_SECRET` > 系统钥匙串；仅当中转部署时设置了 `CONNECT_HOST_SECRET` 才需要填写，它不参与端到端文件访问认证。除本地 Wrangler 开发可用的 `http://127.0.0.1:<port>` 外，只接受 HTTPS。
+
+中转服务位于 `connectivity/`，部署、测试、API 与安全说明见 [connectivity/README.md](connectivity/README.md)。
