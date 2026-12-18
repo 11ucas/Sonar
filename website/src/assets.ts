@@ -1,35 +1,67 @@
-import mainZhDark from '../../docs/screenshots/main-zh-dark.png';
-import mainDark from '../../docs/screenshots/main-dark.png';
-import mainLightSplit from '../../docs/screenshots/main-light-split.png';
-import quickJumpDark from '../../docs/screenshots/quick-jump-dark.png';
-import imageGalleryDark from '../../docs/screenshots/image-gallery-dark.png';
-import addHostModalDark from '../../docs/screenshots/add-host-modal-dark.png';
-import shortcutsZhDark from '../../docs/screenshots/shortcuts-zh-dark.png';
-import shortcutsModalDark from '../../docs/screenshots/shortcuts-modal-dark.png';
-import gridViewDark from '../../docs/screenshots/grid-view-dark.png';
+import heroZh from '../../docs/readme/zh/hero.gif';
+import platformsZh from '../../docs/readme/zh/01-platforms.png';
+import searchZh from '../../docs/readme/zh/02-search.gif';
+import previewZh from '../../docs/readme/zh/03-preview.gif';
+import devicesZh from '../../docs/readme/zh/04-devices.gif';
+import storagePresetsZh from '../../docs/readme/zh/04-storage-presets.png';
+import storageBrowseZh from '../../docs/readme/zh/04-storage-browse.png';
+import gitZh from '../../docs/readme/zh/05-git.gif';
+import spaceZh from '../../docs/readme/zh/06-space.gif';
+import tagsZh from '../../docs/readme/zh/07-tags.png';
+
+import heroEn from '../../docs/readme/en/hero.gif';
+import platformsEn from '../../docs/readme/en/01-platforms.png';
+import searchEn from '../../docs/readme/en/02-search.gif';
+import previewEn from '../../docs/readme/en/03-preview.gif';
+import devicesEn from '../../docs/readme/en/04-devices.gif';
+import storagePresetsEn from '../../docs/readme/en/04-storage-presets.png';
+import storageBrowseEn from '../../docs/readme/en/04-storage-browse.png';
+import gitEn from '../../docs/readme/en/05-git.gif';
+import spaceEn from '../../docs/readme/en/06-space.gif';
+import tagsEn from '../../docs/readme/en/07-tags.png';
 
 export type Lang = 'zh' | 'en';
 export type Theme = 'dark' | 'light';
 
-export const screenshots = {
-  mainZhDark,
-  mainDark,
-  mainLightSplit,
-  quickJumpDark,
-  imageGalleryDark,
-  addHostModalDark,
-  shortcutsZhDark,
-  shortcutsModalDark,
-  gridViewDark,
-} as const;
+export type AssetKey =
+  | 'hero'
+  | 'platforms'
+  | 'search'
+  | 'preview'
+  | 'devices'
+  | 'storagePresets'
+  | 'storageBrowse'
+  | 'git'
+  | 'space'
+  | 'tags';
 
-export function pickMainScreenshot(lang: Lang, theme: Theme): string {
-  if (theme === 'light') {
-    return screenshots.mainLightSplit;
-  }
-  return lang === 'zh' ? screenshots.mainZhDark : screenshots.mainDark;
-}
+const readmeAssets: Record<Lang, Record<AssetKey, string>> = {
+  zh: {
+    hero: heroZh,
+    platforms: platformsZh,
+    search: searchZh,
+    preview: previewZh,
+    devices: devicesZh,
+    storagePresets: storagePresetsZh,
+    storageBrowse: storageBrowseZh,
+    git: gitZh,
+    space: spaceZh,
+    tags: tagsZh,
+  },
+  en: {
+    hero: heroEn,
+    platforms: platformsEn,
+    search: searchEn,
+    preview: previewEn,
+    devices: devicesEn,
+    storagePresets: storagePresetsEn,
+    storageBrowse: storageBrowseEn,
+    git: gitEn,
+    space: spaceEn,
+    tags: tagsEn,
+  },
+};
 
-export function pickShortcutsScreenshot(lang: Lang): string {
-  return lang === 'zh' ? screenshots.shortcutsZhDark : screenshots.shortcutsModalDark;
+export function getAssets(lang: Lang): Record<AssetKey, string> {
+  return readmeAssets[lang];
 }
