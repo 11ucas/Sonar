@@ -53,16 +53,14 @@ body="$(SONAR_ROOT="$tmp" "$SCRIPT" pr-body --base "$base" --head "$head_sha" --
 [[ "$body" == *"Closes #4"* ]] || fail "pr body missing Closes"
 [[ "$body" == *"推送后自动开 PR。"* ]] || fail "pr body missing detail"
 [[ "$body" == *"## 多系统验证"* ]] || fail "pr body missing multi-system section"
-[[ "$body" == *"未提交报告"* ]] || fail "pr body should flag missing report"
-[[ "$body" == *"docs/test-reports/issue-4/report.md"* ]] || fail "pr body missing report path"
+[[ "$body" == *"PR CI 三端自动化单测与轻量"* ]] || fail "pr body should describe default CI multi-platform verification"
 
 verification="$(SONAR_ROOT="$tmp" "$SCRIPT" verification --base "$base" --head "$head_sha" --branch feat/dev-workflow-2026-12-05 --repo 11ucas/Sonar)"
-[[ "$verification" == *"未提交报告"* ]] || fail "verification should flag missing report"
-[[ "$verification" == *"docs/test-reports/issue-4/report.md"* ]] || fail "verification missing report path"
+[[ "$verification" == *"PR CI 三端自动化单测与轻量"* ]] || fail "verification should describe default CI multi-platform verification"
 
 issue_report="$(SONAR_ROOT="$tmp" "$SCRIPT" issue-report --base "$base" --head "$head_sha" --branch feat/dev-workflow-2026-12-05 --repo 11ucas/Sonar)"
-[[ "$issue_report" == *"## 多系统验证"* ]] || fail "issue-report missing missing-report section"
-[[ "$issue_report" == *"未提交报告"* ]] || fail "issue-report should flag missing report"
+[[ "$issue_report" == *"## 多系统验证"* ]] || fail "issue-report missing multi-system section"
+[[ "$issue_report" == *"PR CI 三端自动化单测与轻量"* ]] || fail "issue-report should describe default CI multi-platform verification"
 
 mkdir -p "$tmp/docs/test-reports/issue-4"
 cat > "$tmp/docs/test-reports/issue-4/report.md" <<'EOF'

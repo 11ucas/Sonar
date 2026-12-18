@@ -3,8 +3,8 @@
 每次改代码都按这个顺序做。不要跳步，也不要直接推 `main`。
 
 ```text
-开发 PR：新需求/缺陷 → 创建 Feature/Bug Issue → 开分支开发 → 本地单元测试（新功能/Bugfix 用例）→ 本地多系统 E2E（新功能/Bugfix 用例）→ 推送自动开 PR → GitHub Actions 全量单测回归 → ALL PASS 后自动构建发布 Alpha → ALL PASS 可合入
-每日发版：每日发版 Issue + release/next PR → GitHub Actions 全量单测回归 + 多系统核心 E2E 全量回归 + Build Pre-version → ALL PASS → 每日 18:00 自动合入并发布正式版（关闭发版 Issue）
+开发 PR：新需求/缺陷 → 创建 Feature/Bug Issue → 开分支开发 → 本地单测 + 当前端验收 + 补自动化 E2E → 推送自动开 PR → GitHub Actions 全量单测 + 三端轻量 E2E → ALL PASS 后自动构建发布 Alpha →（仅 OS 原生特性按需用 Alpha 成品包在 VMPal 复验）→ ALL PASS 可合入
+每日发版：每日发版 Issue + release/next PR → GitHub Actions 全量单测回归 + 多系统重型核心 E2E 回归 + Build Pre-version → ALL PASS → 每日 18:00 自动合入并发布正式版（关闭发版 Issue）
 ```
 
 1. 从最新的 `origin/main` 确认需求还没有对应的 Issue。没有就先建：
@@ -45,15 +45,13 @@
 
    工作区里如果还有别的未提交改动，不要把它们带进这个分支。
 
-3. 实现需求，完成本地单元测试与本地多系统端到端测试：
+3. 实现需求，完成本地验证并沉淀自动化用例：
 
    - **本地单元测试**：为本次新功能或 Bugfix 编写并运行相关单元测试（以及必要的跨模块回归测试 `make test`）。
-   - **本地多系统端到端测试**：
-     - 改动影响 Windows、Ubuntu、macOS 中至少两个平台的用户可见行为时，开发完成后在本地三个系统上按 Issue 的验收标准执行新功能 / Bugfix 端到端用例；不确定是否涉及多端时按多端处理。纯文档、CI、测试、网站、仅 Android 或仅影响单个桌面平台的改动不触发。
-     - Windows、Ubuntu 使用本机 VMPal 虚拟机，macOS 使用本机。环境检查、操作步骤、自动化 E2E 沉淀（`tests/e2e`，`make e2e`）和证据要求见 [docs/multi-platform-testing.md](docs/multi-platform-testing.md)。
-     - 若本次改动属于核心用户路径，应顺手将可自动化的端到端用例补充进 `tests/e2e/`（`//go:build e2e`），让每日发版的多系统核心 E2E 回归永久覆盖。
-     - 在 `docs/test-reports/issue-<编号>/report.md` 写测试报告，逐条列出用例、三个平台的结果，并附对应平台的截图或日志证据。修复后重跑受影响用例，更新被测提交、结果和证据。
-     - 开发环境没有 `vmpal` 命令或缺少所需虚拟机时可以跳过，但报告结论和 PR 必须明确写「未经过多系统测试」，并说明原因和未执行的系统。测试失败不算跳过。
+   - **本地核心 E2E 与当前端验收**：
+     - 日常共享逻辑 / 共享 UI 改动**无需每个 PR 本地开 VMPal 虚拟机**，也无需提交截图进 Git 仓库。在本机（当前系统）对照 Issue 验收标准验证本次改动，并运行 `make e2e` 验证核心路径即可；跨端回归交由 PR CI 在 Linux / macOS / Windows 三端自动执行全量单测 + 轻量 `tests/e2e`。
+     - 若本次改动属于核心用户路径，应顺手将可自动化的端到端用例补充进 `tests/e2e/`（`//go:build e2e`），让后续每个 PR 的三端 CI 与每日发版自动回归。
+     - **仅当改动涉及强 OS 原生特性**（窗口毛玻璃/标题栏/原生菜单、文件系统路径/权限/回收站、安装包/自更新、字体/高 DPI 渲染等）时，才按 [docs/multi-platform-testing.md](docs/multi-platform-testing.md) 在受影响的 VMPal 虚拟机中验收——推荐直接下载 PR 自动生成的 Alpha 包或每日 Pre-version 成品包验证（免 VM 内编译），结论和截图直接贴在 PR / Issue 评论，无需提交大体积截图进仓库。
 
 4. 在第一次推送前新增 `.changesets/<slug>.md`：
 
@@ -83,8 +81,8 @@
 
    不要自己执行 `gh pr create`。推送后：
    - `Open PR` workflow 会开向 `main` 的 PR，正文包含单独一行的 `Closes #<编号>`，并在 Issue 下评论 PR 链接与验证摘要。
-   - `CI` workflow 会触发**全量单元测试回归**（Linux / macOS / Windows / Android / Connectivity / Website）与 changeset 检查（开发 PR 阶段不重复跑云端重型多系统 E2E，由本地多系统 E2E 覆盖本次改动）。
-   - 仅当 `pr-gate`（全量单测 + changeset 检查）**全部 PASS** 后，才自动构建并发布 Alpha 包（含 macOS `.dmg`/`.zip`、Windows `.zip`、Linux `.tar.gz`、Android 签名 `.apk`）并在 PR 下评论下载链接。
+   - `CI` workflow 会触发**全量单元测试回归**（Linux / macOS / Windows / Android / Connectivity / Website）、**三端轻量 `tests/e2e`**（复用现有 Linux / macOS / Windows Runner，不跑重型模拟器与系统索引）与 changeset 检查。
+   - 仅当 `pr-gate`（全量单测 + 三端轻量 E2E + changeset 检查）**全部 PASS** 后，才自动构建并发布 Alpha 包（含 macOS `.dmg`/`.zip`、Windows `.zip`、Linux `.tar.gz`、Android 签名 `.apk`）并在 PR 下评论下载链接。
 
 6. 看结果：
 
@@ -93,15 +91,15 @@
    gh pr list --repo 11ucas/Sonar --head "$(git branch --show-current)" --state open
    ```
 
-   检查失败时，按日志补 Issue、分支名、单测或 changeset，再推一次。PR 已经存在时，后续推送不会覆盖 PR 正文。changeset 或测试报告有改动的话，用 `gh pr edit` 更新正文，并保留 `Closes #<编号>` 单独成行。确认 PR 的「多系统验证」小节已展示报告结论和链接，Issue 评论已附完整报告或写明「不涉及桌面多端」；跳过验证时必须能看到「未经过多系统测试」及原因。报告或结论更新后，用 `gh pr edit` 更新 PR 正文，并在 Issue 下补充最新报告评论。
+   检查失败时，按日志补 Issue、分支名、单测、E2E 或 changeset，再推一次。PR 已经存在时，后续推送不会覆盖 PR 正文。changeset 有改动的话，用 `gh pr edit` 更新正文，并保留 `Closes #<编号>` 单独成行。涉及 OS 原生特性的改动，在下载 Alpha 包完成 VMPal 复验后，在 PR 与 Issue 评论补充结论。
 
 7. PR 所有门禁 **ALL PASS** 后合入 `main`，GitHub 会关闭开发 Issue。不要手动关。Squash merge 时保留 commit 正文里的 `Co-authored-by` 行。这次合并不会直接打正式版。
 
 8. 每日发版（发版 Issue + Pre-version 预发校验 + 18:00 自动发布）：
    - `main` 上合入上次正式版之后的 changeset 时，`Release PR` workflow 会自动创建或更新**每日发版 Issue**（带 `release` 标签）和 `release/next` PR（正文列出本次发版更新日志）。
    - 每次更新 `release/next` 都会触发 **`Release Gate` workflow**，依次执行：
-     1. **全量单元测试回归**（Linux / macOS / Windows / Android / Connectivity / Website）；
-     2. **多系统核心端到端测试全量回归**（`e2e.yml`：Linux / macOS 含 Spotlight / Windows 含 WSearch / Android 模拟器）；
+     1. **全量单元测试回归 + 三端轻量 E2E**（Linux / macOS / Windows / Android / Connectivity / Website）；
+     2. **多系统重型核心端到端测试全量回归**（`e2e.yml`：Linux 打包二进制 / macOS `.app` 含 Spotlight / Windows 含 WSearch / Android 13 模拟器）；
      3. 前两项全部 PASS 后，构建并发布 **Pre-version 预发包**（`vX.Y.Z-rc.<sha>`，含 macOS / Windows / Linux / Android 签名 APK），并把结果与预发包链接写回每日发版 Issue 和 `release/next` PR。
    - 上海时间每天 `18:00`，`Release schedule` 会核验 `release/next` 当前提交的 `Release Gate` 是否 **ALL PASS** 且 PR 状态为 `CLEAN`：
      - **ALL PASS**：自动合并 `release/next` 到 `main`，触发 `Release` workflow 发布正式版 `vX.Y.Z`（含 macOS / Windows / Linux / Android 签名 APK），并在发布完成后自动关闭每日发版 Issue；

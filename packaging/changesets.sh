@@ -189,7 +189,7 @@ emit_verification() {
     fi
     printf -- '- 结论：%s\n- 报告：[%s](%s)\n' "$conclusion" "$report" "$link"
   else
-    printf -- '- 结论：未提交报告（不涉及桌面多端，或按 `docs/multi-platform-testing.md` 补齐后更新本节）\n- 报告：`%s`\n' "$report"
+    printf -- '- 结论：由 PR CI 三端自动化单测与轻量 `tests/e2e` 覆盖（如涉及 OS 原生特性，请按 `docs/multi-platform-testing.md` 使用 Alpha / Pre-version 成品包补充验证并在评论记录结果）\n'
   fi
 }
 
