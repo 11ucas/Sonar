@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/main-light-split.png" alt="Sonar main window" width="760" />
+  <img src="docs/readme/en/hero.gif" alt="Sonar desktop app in action" width="960" />
 </p>
 
 ## About
@@ -33,14 +33,82 @@ The desktop app draws a native GPU interface with Go and [MyGo](https://mygo.run
 
 ## Features
 
-- **Three-pane UI**: sidebar, file area (list, grid and tree views, tabs and split panes), and a preview pane.
-- **Quick search**: Spotlight on macOS, Windows Search on Windows. `/` searches folders only, `#` searches Finder tags, `?` searches file contents, `@host` searches other devices.
-- **Preview**: code, Markdown, images, audio and video, PDF, tables and archives. Extensible with plugins.
-- **Multiple devices**: connect other computers through `sonar daemon`, SSH/SFTP or Sonar Connect, then search and copy files across them.
-- **Object storage**: AWS S3, Cloudflare R2, Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, Volcano Engine TOS, and S3-compatible endpoints such as MinIO.
-- **Sonar Space**: a staging area across devices. Collect files first, then copy, move or compress them in one go.
-- **Finder tags**: read and edit system tags directly on macOS.
-- **Pure Go build**: `CGO_ENABLED=0` by default, a single binary.
+### 1. One calm interface across macOS, Windows and Linux
+
+The same native three-pane workspace on every desktop: sidebar, file views (list, grid, tree), tabs and split panes, editable breadcrumb bar and preview pane share the same shortcuts and interactions across macOS, Windows and Linux.
+
+<p align="center">
+  <img src="docs/readme/en/01-platforms.png" alt="Sonar on macOS, Windows and Linux" width="960" />
+</p>
+
+### 2. Global search that understands prefixes
+
+Open Quick Jump with `Cmd/Ctrl+K`. macOS uses Spotlight and Windows uses Windows Search; Linux, SSH and S3 search the current directory and its subfolders. Use `/` for folders, `#` for Finder tags, `?` for file contents and `@host` for paired devices (`@all` for federated search); results highlight matched path segments and jump straight to the file.
+
+<p align="center">
+  <img src="docs/readme/en/02-search.gif" alt="Global Quick Jump search with / # ? @ prefixes" width="960" />
+</p>
+
+### 3. Rich previews for many formats
+
+Preview code, Markdown, images, audio and video, PDF, tables (CSV/TSV/Excel), JSON and archives in the right pane. List view also expands folders and archives in place in multiple columns. Extend formats with third-party plugins in `~/.config/sonar/plugins/` or CLI adapters in `config.toml`.
+
+<p align="center">
+  <img src="docs/readme/en/03-preview.gif" alt="Switching between Markdown, code, table, PDF, archive and video previews" width="960" />
+</p>
+
+### 4. One entry point for every device
+
+**Remote computers.** Connect other Windows, macOS and Linux machines over zero-install SSH/SFTP or through Sonar Connect: enable it in **Settings → Sonar Connect**, generate a one-time 10-minute URL/QR code, and paste it on the other computer. Android acts only as a Sonar Connect share endpoint.
+
+**Object storage.** Browse and manage buckets from AWS S3, Cloudflare R2, Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, Volcengine TOS, or any S3-compatible endpoint such as MinIO/Ceph, with preview, upload, replace and conditional-write conflict protection.
+
+<p align="center">
+  <img src="docs/readme/en/04-devices.gif" alt="Switching to a remote SSH device and browsing its files" width="960" />
+</p>
+
+<p align="center">
+  <img src="docs/readme/en/04-storage-presets.png" alt="Object storage provider presets" width="440" />
+  &nbsp;
+  <img src="docs/readme/en/04-storage-browse.png" alt="Browsing and previewing files in an S3 bucket" width="440" />
+</p>
+
+### 5. Git Project mode
+
+Opening a folder that contains `.git` automatically switches to Git Project mode: tree view, hidden files and preview all turn on, while branch and worktree pills appear in the toolbar. Switch or create branches and worktrees, and spot dirty status at a glance.
+
+<p align="center">
+  <img src="docs/readme/en/05-git.gif" alt="Git Project mode with branch and worktree popovers" width="960" />
+</p>
+
+### 6. Sonar Space
+
+A cross-host staging area for files from local, remote and cloud devices. Items are grouped by 5-minute windows and expire after 7 days on their own; select any batch to copy, cut, move, send, compress (ZIP / TAR / TAR.GZ / TAR.XZ / TAR.ZST) or remove. On macOS a notch/top capsule shows pending items.
+
+<p align="center">
+  <img src="docs/readme/en/06-space.gif" alt="Adding files to Sonar Space and compressing them in place" width="960" />
+</p>
+
+### 7. Native Finder tags
+
+Read and edit existing macOS Finder tags in place. Browse files by tag from the sidebar, with sorting, filtering, pagination and drag-and-drop editing, and manage tags in bulk from **More → Set Finder Tags**, including creating new tags and colors. Hosts without tag support hide the tag column and tell you tags will not copy across hosts.
+
+<p align="center">
+  <img src="docs/readme/en/07-tags.png" alt="Finder Tags editor with native tag colors" width="960" />
+</p>
+
+### 8. Built on MyGo: speed and memory
+
+The desktop UI is drawn natively on the GPU with Go and MyGo, with no Electron and no bundled Chromium. Rich previews mount a single reused WebView only when needed, and the app builds with `CGO_ENABLED=0` into one self-contained executable.
+
+| Measured on Apple M1 Pro / 32 GB / macOS 26.5.1 | Result |
+| --- | --- |
+| Cold start to first frame (fresh data dir, median of 3) | **148 ms** |
+| Idle memory after launch (5 s) | **~274 MiB RSS** |
+| Fuzzy search over 200,000 paths (core engine, p50 / p95) | **9.1 / 9.5 ms** |
+| Release binary size (`CGO_ENABLED=0`) | **34.7 MiB** |
+
+Measured against a demo library; actual numbers depend on machine, library size and runtime state.
 
 ## Install
 
