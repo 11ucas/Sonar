@@ -1,12 +1,28 @@
 import './styles.css';
 import { type Lang, type Theme, getAssets } from './assets';
 import { contentByLang } from './i18n';
+import {
+  FALLBACK_RELEASES,
+  detectPlatformSync,
+  fetchReleaseSet,
+  getDownloadUrl,
+  refinePlatform,
+  type DetectedPlatform,
+  type PlatformArch,
+  type PlatformOS,
+  type ReleaseInfo,
+  type ReleaseSet,
+} from './releases';
 
 interface AppState {
   lang: Lang;
   theme: Theme;
   installTabId: string;
   heroPreviewId: 'workspace' | 'platforms' | 'search';
+  selectedRelease: 'latest' | 'stable';
+  terminalOpen: boolean;
+  platform: DetectedPlatform;
+  releases: ReleaseSet;
   mobileMenuOpen: boolean;
   paletteOpen: boolean;
   paletteQuery: string;
@@ -41,6 +57,10 @@ const state: AppState = {
   theme: getInitialTheme(),
   installTabId: 'macos',
   heroPreviewId: 'workspace',
+  selectedRelease: 'latest',
+  terminalOpen: false,
+  platform: detectPlatformSync(),
+  releases: FALLBACK_RELEASES,
   mobileMenuOpen: false,
   paletteOpen: false,
   paletteQuery: '',
@@ -189,6 +209,55 @@ function getHeroShot(): { src: string; caption: string } {
   return { src: assets[activeTab.asset], caption: activeTab.caption };
 }
 
+const appleIconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.56-1.702"/></svg>`;
+const windowsIconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.4 4.4v7.1H3V5.5Zm8.4-1.3L21 2.6v9h-9.6V4.2ZM3 12.5h7.4v7.1L3 18.5v-6Zm8.4 0H21v9l-9.6-1.4v-7.6Z"/></svg>`;
+const linuxIconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 10 3 2-3 2M12 15h5"/></svg>`;
+const androidIconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>`;
+const downloadIconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5M4 21h16"/></svg>`;
+const terminalIconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"/></svg>`;
+
+const platformIcons: Record<PlatformOS, string> = {
+  macos: appleIconSvg,
+  windows: windowsIconSvg,
+  linux: linuxIconSvg,
+  android: androidIconSvg,
+  unknown: downloadIconSvg,
+};
+
+const VERSION_CARDS: Array<{
+  os: 'macos' | 'windows' | 'linux';
+  name: string;
+  archs: Array<{ arch: PlatformArch; label: string }>;
+}> = [
+  { os: 'macos', name: 'macOS', archs: [{ arch: 'arm64', label: 'Apple Silicon' }, { arch: 'x64', label: 'Intel' }] },
+  { os: 'windows', name: 'Windows', archs: [{ arch: 'x64', label: 'x64' }, { arch: 'arm64', label: 'ARM' }] },
+  { os: 'linux', name: 'Linux', archs: [{ arch: 'x64', label: 'x86-64' }, { arch: 'arm64', label: 'ARM64' }] },
+];
+
+function activeRelease(): ReleaseInfo {
+  return state.releases[state.selectedRelease];
+}
+
+function requirementFor(os: PlatformOS): string {
+  const req = contentByLang[state.lang].installSection.requirements;
+  if (os === 'unknown') return 'Windows · macOS · Linux';
+  return req[os];
+}
+
+async function hydrateReleaseData(): Promise<void> {
+  const [remote, platform] = await Promise.all([fetchReleaseSet(), refinePlatform(state.platform)]);
+  let changed = false;
+  if (remote && JSON.stringify(remote) !== JSON.stringify(state.releases)) {
+    state.releases = remote;
+    changed = true;
+  }
+  if (platform.os !== state.platform.os || platform.arch !== state.platform.arch) {
+    state.platform = platform;
+    changed = true;
+  }
+  if (changed) render();
+}
+
 interface PaletteItem {
   id: string;
   group: 'jump' | 'action';
@@ -325,6 +394,13 @@ function render(): void {
   const activeInstall =
     t.hero.installTabs.find((tab) => tab.id === state.installTabId) ?? t.hero.installTabs[0];
   const heroShot = getHeroShot();
+  const release = activeRelease();
+  const detectedOs = state.platform.os;
+  const detectedAsset = getDownloadUrl(release, detectedOs, state.platform.arch);
+  const heroHref = detectedOs === 'unknown' ? '#install' : detectedAsset ?? release.htmlUrl;
+  const heroExternal = detectedOs !== 'unknown' && !detectedAsset;
+  const heroRequirement = requirementFor(detectedOs);
+  const androidUrl = getDownloadUrl(release, 'android', 'arm64');
 
   const appEl = document.getElementById('app');
   if (!appEl) return;
@@ -411,16 +487,32 @@ function render(): void {
             <h1 class="hero-title">${esc(t.hero.title)}</h1>
             <p class="hero-subtitle">${esc(t.hero.subtitle)}</p>
             <div class="btn-row">
-              <a class="btn btn-primary" href="#install">${esc(t.hero.primaryCta)}</a>
-              <a class="btn btn-secondary" href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">
-                ${githubIconSvg}
-                <span>${esc(t.hero.secondaryCta)}</span>
+              <a
+                class="btn btn-primary hero-download-btn"
+                href="${esc(heroHref)}"
+                ${heroExternal ? 'target="_blank" rel="noopener noreferrer"' : ''}
+              >
+                ${platformIcons[detectedOs]}
+                <span>${esc(t.installSection.downloadFor[detectedOs])}</span>
               </a>
+              <button
+                type="button"
+                class="btn btn-secondary"
+                data-toggle-terminal
+                aria-expanded="${state.terminalOpen ? 'true' : 'false'}"
+              >
+                ${terminalIconSvg}
+                <span>${esc(state.terminalOpen ? t.hero.terminalClose : t.hero.terminalCta)}</span>
+              </button>
             </div>
-          </div>
-
-          <div>
-            <div class="install-widget">
+            <p class="hero-meta">
+              ${esc(t.hero.freeLabel)} · ${esc(t.hero.openSourceLabel)} · ${esc(heroRequirement)} ·
+              <a class="inline-link" href="#install">${esc(t.hero.otherVersionsLabel)}</a>
+            </p>
+            ${
+              state.terminalOpen
+                ? `
+            <div class="install-widget hero-terminal-panel">
               <div class="install-tabs">
                 <div class="install-tab-list" role="tablist">
                   ${t.hero.installTabs
@@ -455,8 +547,9 @@ function render(): void {
                 </div>
               </div>
               <div class="install-note">${esc(activeInstall.note)}</div>
-            </div>
-            <p class="release-hint">${esc(t.hero.releaseHint)}</p>
+            </div>`
+                : ''
+            }
           </div>
         </div>
 
@@ -613,37 +706,66 @@ function render(): void {
           <p class="section-subtitle">${esc(t.installSection.subtitle)}</p>
         </div>
 
-        <div class="install-section-grid">
-          ${t.installSection.cards
-            .map(
-              (card) => `
-            <div class="install-card">
-              <div class="feature-head">
-                <div class="install-card-head">
-                  <h3>${esc(card.title)}</h3>
-                  <span class="tag-pill mono">${esc(card.badge)}</span>
-                </div>
-                <p class="install-card-desc">${esc(card.description)}</p>
+        <div class="versions-panel">
+          <div class="version-toggle" role="tablist">
+            ${(['latest', 'stable'] as const)
+              .map((channel) => {
+                const rel = state.releases[channel];
+                const active = state.selectedRelease === channel;
+                return `
+              <button
+                type="button"
+                role="tab"
+                aria-selected="${active ? 'true' : 'false'}"
+                class="version-toggle-btn ${active ? 'active' : ''}"
+                data-release-channel="${channel}"
+              >
+                <span>${esc(channel === 'latest' ? t.installSection.latestLabel : t.installSection.stableLabel)}</span>
+                <strong class="mono">${esc(rel.version)}</strong>
+              </button>`;
+              })
+              .join('')}
+          </div>
+
+          <div class="version-cards">
+            ${VERSION_CARDS.map((card) => {
+              return `
+            <div class="version-card">
+              <div class="version-card-head">
+                <h3>${esc(card.name)}</h3>
+                <span class="mono">${esc(t.installSection.requirements[card.os])}</span>
               </div>
-              ${
-                card.command
-                  ? `
-              <div class="install-card-cmd mono">
-                <code>${esc(card.command)}</code>
-                <button
-                  type="button"
-                  class="copy-cmd-btn mono"
-                  data-copy-text="${esc(card.command)}"
-                >
-                  ${copyIconSvg}
-                  <span data-copy-label>${esc(t.hero.copyLabel)}</span>
-                </button>
-              </div>`
-                  : ''
-              }
-            </div>`,
-            )
-            .join('')}
+              <div class="version-arch-list">
+                ${card.archs
+                  .map((item) => {
+                    const url = getDownloadUrl(release, card.os, item.arch);
+                    if (!url) {
+                      return `
+                  <span class="version-arch-link is-unavailable" title="${esc(t.installSection.unavailable)}">
+                    <span>${esc(item.label)}</span>
+                    <span class="mono">${esc(t.installSection.unavailable)}</span>
+                  </span>`;
+                    }
+                    return `
+                  <a class="version-arch-link" href="${esc(url)}">
+                    <span>${esc(item.label)}</span>
+                    ${downloadIconSvg}
+                  </a>`;
+                  })
+                  .join('')}
+              </div>
+            </div>`;
+            }).join('')}
+          </div>
+
+          <div class="version-footnote">
+            <span>${esc(t.installSection.androidNote)}</span>
+            ${
+              androidUrl
+                ? `<a class="inline-link" href="${esc(androidUrl)}">${esc(t.installSection.androidCta)}</a>`
+                : `<span class="mono">${esc(t.installSection.unavailable)}</span>`
+            }
+          </div>
         </div>
 
         <div class="install-footer-notes border-t">
@@ -870,6 +992,21 @@ function bindEvents(): void {
     });
   });
 
+  document.querySelector('[data-toggle-terminal]')?.addEventListener('click', () => {
+    state.terminalOpen = !state.terminalOpen;
+    render();
+  });
+
+  document.querySelectorAll<HTMLElement>('[data-release-channel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const channel = btn.dataset.releaseChannel;
+      if (channel === 'latest' || channel === 'stable') {
+        state.selectedRelease = channel;
+        render();
+      }
+    });
+  });
+
   document.querySelector('[data-open-palette]')?.addEventListener('click', () => {
     state.paletteOpen = true;
     state.paletteQuery = '';
@@ -994,3 +1131,4 @@ window.addEventListener('keydown', (e) => {
 
 applyLang(state.lang);
 render();
+void hydrateReleaseData();

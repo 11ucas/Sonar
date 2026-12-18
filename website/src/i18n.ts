@@ -49,9 +49,11 @@ export interface SiteContent {
     eyebrowText: string;
     title: string;
     subtitle: string;
-    primaryCta: string;
-    secondaryCta: string;
-    releaseHint: string;
+    terminalCta: string;
+    terminalClose: string;
+    freeLabel: string;
+    openSourceLabel: string;
+    otherVersionsLabel: string;
     installTabs: InstallTab[];
     copyLabel: string;
     copiedLabel: string;
@@ -79,12 +81,24 @@ export interface SiteContent {
   installSection: {
     title: string;
     subtitle: string;
-    cards: Array<{
-      title: string;
-      badge: string;
-      command?: string;
-      description: string;
-    }>;
+    latestLabel: string;
+    stableLabel: string;
+    requirements: {
+      macos: string;
+      windows: string;
+      linux: string;
+      android: string;
+    };
+    downloadFor: {
+      macos: string;
+      windows: string;
+      linux: string;
+      android: string;
+      unknown: string;
+    };
+    unavailable: string;
+    androidNote: string;
+    androidCta: string;
     releasesNote: string;
     releasesLinkText: string;
     macosNote: string;
@@ -152,10 +166,11 @@ export const contentByLang: Record<Lang, SiteContent> = {
       title: '一个入口，管理所有设备',
       subtitle:
         '面向 macOS、Windows 与 Linux 的跨平台文件管理器。原生 GPU 界面、全局快搜、多格式预览，以及远程设备与多云对象存储，都在同一个窗口里。',
-      primaryCta: '立即安装',
-      secondaryCta: 'View on GitHub',
-      releaseHint:
-        '正式版发布于 GitHub Releases（macOS .dmg/.zip、Windows .zip、Linux .tar.gz、Android 签名 APK）；功能分支测试版见 Alpha 构建。',
+      terminalCta: '用终端安装',
+      terminalClose: '收起终端安装',
+      freeLabel: '免费',
+      openSourceLabel: '开源',
+      otherVersionsLabel: '其他版本',
       copyLabel: '复制',
       copiedLabel: '已复制',
       installTabs: [
@@ -314,40 +329,28 @@ export const contentByLang: Record<Lang, SiteContent> = {
       ],
     },
     installSection: {
-      title: '快速安装与运行',
-      subtitle:
-        '支持 macOS、Windows、Linux 与 Android（共享端），也可以从源码纯 Go 零 CGO 构建。',
-      cards: [
-        {
-          title: 'macOS 一键安装（推荐）',
-          badge: 'Apple Silicon / Intel',
-          command: 'curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash',
-          description:
-            '自动识别架构、拉取最新正式版并安装到 Applications，避免浏览器下载触发 Gatekeeper 隔离。',
-        },
-        {
-          title: 'Windows 便携版',
-          badge: 'Windows 10 / 11 · WebView2',
-          command: 'sonar.exe',
-          description:
-            '从 Releases 下载便携版 .zip，解压后运行 sonar.exe；如系统缺少 WebView2 Runtime，请先安装 Microsoft Edge WebView2 Runtime。',
-        },
-        {
-          title: 'Linux 安装包与守护进程',
-          badge: 'amd64 / arm64 · GTK 3 + WebKitGTK 4.1',
-          command: './install.sh --with-daemon',
-          description:
-            '从 Releases 下载 tar.gz 解压后执行安装脚本；加 --with-daemon 可同时启用 systemd --user 后台服务。',
-        },
-        {
-          title: 'Android 共享端',
-          badge: 'Android 13+ · Share-only',
-          description:
-            '从 Releases / Alpha 下载页获取签名 APK。Android 仅作为 Sonar Connect 共享端：授权手机目录供电脑访问，不能浏览手机本地文件或连接其他设备。',
-        },
-      ],
-      releasesNote: '需要直接下载 .dmg、.zip、.tar.gz 或 .apk？前往',
-      releasesLinkText: 'GitHub Releases 查看全部正式版产物',
+      title: '其他版本',
+      subtitle: '当前系统的最新版下载按钮已在上方自动适配；需要其他平台或架构时在下方选择最新版或稳定版。',
+      latestLabel: '最新版',
+      stableLabel: '稳定版',
+      requirements: {
+        macos: 'macOS 13+',
+        windows: 'Windows 10 / 11',
+        linux: 'GTK 3 + WebKitGTK 4.1',
+        android: 'Android 13+',
+      },
+      downloadFor: {
+        macos: '下载 Mac 版',
+        windows: '下载 Windows 版',
+        linux: '下载 Linux 版',
+        android: '下载 Android APK',
+        unknown: '选择版本下载',
+      },
+      unavailable: '该版本暂无',
+      androidNote: 'Android 13+ 仅作为 Sonar Connect 共享端（不能浏览手机本地文件）：',
+      androidCta: '下载 APK',
+      releasesNote: '需要查看全部产物、校验和与历史版本？前往',
+      releasesLinkText: 'GitHub Releases',
       macosNote:
         '若通过浏览器手动下载 macOS ad-hoc 签名版被拦截，可执行一次 xattr -cr /Applications/Sonar.app；需要长期固定完全磁盘访问权限可使用仓库内的本机固定签名构建脚本。',
     },
@@ -435,10 +438,11 @@ export const contentByLang: Record<Lang, SiteContent> = {
       title: 'One entry point for every device',
       subtitle:
         'A cross-platform file manager for macOS, Windows and Linux. Native GPU interface, global search, rich previews, remote devices and multi-cloud object storage — all in one window.',
-      primaryCta: 'Get Started',
-      secondaryCta: 'View on GitHub',
-      releaseHint:
-        'Stable builds are on GitHub Releases (macOS .dmg/.zip, Windows .zip, Linux .tar.gz, signed Android APK); feature-branch builds are on the Alpha page.',
+      terminalCta: 'Install via terminal',
+      terminalClose: 'Hide terminal install',
+      freeLabel: 'Free',
+      openSourceLabel: 'Open source',
+      otherVersionsLabel: 'Other versions',
       copyLabel: 'Copy',
       copiedLabel: 'Copied',
       installTabs: [
@@ -597,40 +601,28 @@ export const contentByLang: Record<Lang, SiteContent> = {
       ],
     },
     installSection: {
-      title: 'Install and run in seconds',
-      subtitle:
-        'Available for macOS, Windows, Linux and Android (share-only), or build from source with pure Go and zero CGO.',
-      cards: [
-        {
-          title: 'macOS One-Line Installer',
-          badge: 'Apple Silicon / Intel',
-          command: 'curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash',
-          description:
-            'Detects arm64/amd64 automatically, fetches the latest stable release and installs to Applications without browser quarantine.',
-        },
-        {
-          title: 'Windows Portable Build',
-          badge: 'Windows 10 / 11 · WebView2',
-          command: 'sonar.exe',
-          description:
-            'Download the portable .zip from Releases, extract and run sonar.exe. If WebView2 Runtime is missing, install Microsoft Edge WebView2 Runtime first.',
-        },
-        {
-          title: 'Linux Tarball & Daemon',
-          badge: 'amd64 / arm64 · GTK 3 + WebKitGTK 4.1',
-          command: './install.sh --with-daemon',
-          description:
-            'Extract the tar.gz from Releases and run the install script; add --with-daemon to enable the user-level systemd service.',
-        },
-        {
-          title: 'Android Share Endpoint',
-          badge: 'Android 13+ · Share-only',
-          description:
-            'Get the signed APK from Releases / the Alpha page. Android is a Sonar Connect share endpoint only: it shares authorized phone folders with computers and cannot browse local phone files or connect to other devices.',
-        },
-      ],
-      releasesNote: 'Looking for direct .dmg, .zip, .tar.gz or .apk downloads?',
-      releasesLinkText: 'Browse all stable builds on GitHub Releases',
+      title: 'Other versions',
+      subtitle: 'The download button above is already matched to your system; pick latest or stable for another platform or architecture below.',
+      latestLabel: 'Latest',
+      stableLabel: 'Stable',
+      requirements: {
+        macos: 'macOS 13+',
+        windows: 'Windows 10 / 11',
+        linux: 'GTK 3 + WebKitGTK 4.1',
+        android: 'Android 13+',
+      },
+      downloadFor: {
+        macos: 'Download for Mac',
+        windows: 'Download for Windows',
+        linux: 'Download for Linux',
+        android: 'Download Android APK',
+        unknown: 'Choose a version',
+      },
+      unavailable: 'Unavailable',
+      androidNote: 'Android 13+ is a Sonar Connect share endpoint only (it cannot browse local phone files):',
+      androidCta: 'Download APK',
+      releasesNote: 'Looking for all builds, checksums and older versions? Visit',
+      releasesLinkText: 'GitHub Releases',
       macosNote:
         'If macOS Gatekeeper blocks a manually downloaded ad-hoc build, run xattr -cr /Applications/Sonar.app once, or use the repo local fixed-signing build script for persistent Full Disk Access permissions.',
     },
