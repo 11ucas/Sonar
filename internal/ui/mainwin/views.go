@@ -745,7 +745,6 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 }
 
 func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDragState, underlay bool) {
-	p := a.palette
 	mode := a.effectiveViewMode(t)
 	if mode == ViewGallery {
 		a.viewGalleryWorkspace(c, t, dragState, underlay)
@@ -756,29 +755,11 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 		isEmpty = len(t.TreeRows) == 0
 	}
 	if isEmpty {
-		emptyBox := ui.Box(c).Grow(1).FillWidth().Padding(24).AlignItems(ui.Center).Children(func() {
+		emptyBox := ui.Box(c).Grow(1).FillWidth().Padding(24).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			if t.browsingResultsPending() || t.directorySearching() && t.s3PageErr != "" {
 				return
 			}
-			label := "pane.empty"
-			if t.recentView() {
-				if strings.TrimSpace(t.FilterText) != "" {
-					label = "recent.no_matches"
-				} else {
-					label = "recent.empty"
-				}
-			} else if t.spaceView() {
-				if strings.TrimSpace(t.FilterText) != "" {
-					label = "space.no_matches"
-				} else {
-					label = "space.empty"
-				}
-			} else if t.nativeTagView() && strings.TrimSpace(t.FilterText) != "" {
-				label = "native_tags.no_matches"
-			} else if t.directorySearching() {
-				label = "pane.no_directory_matches"
-			}
-			ui.Text(c, a.t(label)).FontSize(13).TextColor(p.TextMuted)
+			a.viewPaneEmptyState(c, a.paneEmptySpecFor(t))
 		})
 		emptyBox.PopoverMenu(func(m *ui.Menu) {
 			a.focusPaneForTab(t)
