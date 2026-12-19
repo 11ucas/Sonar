@@ -9,7 +9,6 @@ type RuntimeEnv = Env & {
 
 const ROOM_ID = /^[A-Za-z0-9_-]{16,64}$/;
 const FINGERPRINT = /^[0-9a-f]{64}$/;
-const TICKET_TTL_MS = 30_000;
 const MAX_GUEST_TTL_SECONDS = 600;
 
 export default {
@@ -47,7 +46,11 @@ export default {
         return relayResponse(result);
       }
       const body = await readJSON<{ ttlSeconds?: number }>(request);
-      const ttl = Math.max(1, Math.min(MAX_GUEST_TTL_SECONDS, Math.trunc(body.ttlSeconds ?? 600)));
+      const requested = Number(body.ttlSeconds);
+      const ttl =
+        Number.isFinite(requested) && requested > 0
+          ? Math.max(1, Math.min(MAX_GUEST_TTL_SECONDS, Math.trunc(requested)))
+          : 0;
       const result = await stub.openGuest(token, ttl);
       return relayResponse(result);
     }
@@ -288,7 +291,7 @@ function landingHTML(): string {
       </svg>
     </div>
     <h1>Sonar Connect invitation</h1>
-    <p>Open this complete URL in the Sonar desktop app. The invitation is single use and expires after ten minutes.</p>
+    <p>Open this complete URL in the Sonar desktop app. This invitation stays valid until you regenerate it in Sonar.</p>
     <p><code id="url">Copy the address from your browser's location bar.</code></p>
     <div class="note">The secret and host fingerprint stay after <strong>#</strong>. They are never sent to this relay.</div>
   </main>
@@ -296,4 +299,3 @@ function landingHTML(): string {
 </html>`;
 }
 
-export { TICKET_TTL_MS };

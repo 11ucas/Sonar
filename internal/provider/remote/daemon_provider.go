@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/favorites"
@@ -143,6 +144,10 @@ func NewDaemonProviderWithToken(cfg DaemonConfig, localID *daemon.Identity, clie
 	cfg.Endpoint = normalizeEndpoint(cfg.Endpoint)
 	var transport http.RoundTripper
 	if cfg.IsRelay() {
+		cfg.RelayURL = config.MigrateConnectRelayURL(cfg.RelayURL)
+		if cfg.RelayURL == "" {
+			cfg.RelayURL = config.DefaultConnectRelayURL
+		}
 		token := strings.TrimSpace(clientToken)
 		if token == "" {
 			token = strings.TrimSpace(cfg.ClientToken)
@@ -316,6 +321,21 @@ func (p *DaemonProvider) Stat(ctx context.Context, path string) (provider.Entry,
 	return ent, nil
 }
 
+// FileIconPNG loads the host's native OS icon for path as PNG bytes.
+func (p *DaemonProvider) FileIconPNG(ctx context.Context, path string, size int) ([]byte, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, errors.New("icon path is required")
+	}
+	if size <= 0 {
+		size = 128
+	}
+	if size > 256 {
+		size = 256
+	}
+	endpoint := fmt.Sprintf("/v1/fs/icon?path=%s&size=%d", url.QueryEscape(path), size)
+	return p.getBytes(ctx, endpoint)
+}
+
 func (p *DaemonProvider) streamClient() *http.Client {
 	return &http.Client{Transport: p.client.Transport}
 }
@@ -419,6 +439,35 @@ func (p *DaemonProvider) RemoteSystemSearch(ctx context.Context, query string, l
 	endpoint := fmt.Sprintf("/v1/system-search?q=%s&limit=%d", url.QueryEscape(query), limit)
 	err := p.getJSON(ctx, endpoint, &result)
 	return result, err
+}
+
+func (p *DaemonProvider) getBytes(ctx context.Context, pathAndQuery string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL()+pathAndQuery, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := p.client.Do(req)
+	if err != nil {
+		if ctx.Err() == nil {
+			p.online.Store(false)
+		}
+		return nil, err
+	}
+	defer resp.Body.Close()
+	p.online.Store(true)
+	if resp.StatusCode >= 400 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, fmt.Errorf("remote HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	const maxBytes = 2 << 20
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxBytes {
+		return nil, errors.New("remote response exceeds size limit")
+	}
+	return data, nil
 }
 
 func (p *DaemonProvider) getJSON(ctx context.Context, pathAndQuery string, dst any) error {

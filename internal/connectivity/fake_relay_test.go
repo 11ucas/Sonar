@@ -30,6 +30,7 @@ type fakeRelay struct {
 type fakeRelayRoom struct {
 	id         string
 	hostToken  string
+	guestOpen  bool
 	guestUntil time.Time
 	control    *fakeSocket
 	sessions   map[string]*fakeRelaySession
@@ -129,20 +130,26 @@ func (f *fakeRelay) serveGuest(w http.ResponseWriter, r *http.Request, room *fak
 			TTLSeconds int `json:"ttlSeconds"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body.TTLSeconds <= 0 {
-			body.TTLSeconds = 600
-		}
 		f.mu.Lock()
 		if room.control == nil {
 			f.mu.Unlock()
 			http.Error(w, "host is offline", http.StatusConflict)
 			return
 		}
+		if body.TTLSeconds <= 0 {
+			room.guestOpen = true
+			room.guestUntil = time.Time{}
+			f.mu.Unlock()
+			writeFakeJSON(w, http.StatusOK, map[string]any{"expiresAt": 0})
+			return
+		}
+		room.guestOpen = false
 		room.guestUntil = time.Now().Add(time.Duration(body.TTLSeconds) * time.Second)
 		f.mu.Unlock()
 		writeFakeJSON(w, http.StatusOK, map[string]any{"expiresAt": room.guestUntil.UnixMilli()})
 	case http.MethodDelete:
 		f.mu.Lock()
+		room.guestOpen = false
 		room.guestUntil = time.Time{}
 		f.mu.Unlock()
 		writeFakeJSON(w, http.StatusOK, map[string]any{})
@@ -209,12 +216,11 @@ func (f *fakeRelay) serveSessions(w http.ResponseWriter, r *http.Request, room *
 	guest := clientToken == ""
 	peerHash := ""
 	if guest {
-		if !time.Now().Before(room.guestUntil) {
+		if !room.guestOpen && !time.Now().Before(room.guestUntil) {
 			f.mu.Unlock()
 			http.Error(w, "guest window is closed", http.StatusForbidden)
 			return
 		}
-		room.guestUntil = time.Time{}
 	} else {
 		peerHash = fakeHash(clientToken)
 		if room.peerByHash[peerHash] == "" {

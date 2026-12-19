@@ -16,6 +16,21 @@ var (
 	BrandLogoDark  = ui.MustParseSVG(packaging.LogoDarkSVG)
 )
 
+// ConnectLogoDark and ConnectLogoLight are the Sonar Connect hero lockups
+// (fox mark + CONNECT wordmark) for dark and light surfaces.
+var (
+	ConnectLogoDark  = ui.MustParseSVG(packaging.ConnectLogoSVG)
+	ConnectLogoLight = ui.MustParseSVG(packaging.ConnectLightLogoSVG)
+)
+
+// ConnectLogo returns the Sonar Connect lockup suited for dark or light surfaces.
+func ConnectLogo(dark bool) *ui.SVG {
+	if dark {
+		return ConnectLogoDark
+	}
+	return ConnectLogoLight
+}
+
 // BrandLogo returns the horizontal SONAR brand lockup suited for dark or light surfaces.
 func BrandLogo(dark bool) *ui.SVG {
 	if dark {
@@ -47,6 +62,11 @@ var (
 	IconDownload = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`)
 
 	IconDevice = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`)
+
+	IconPlatformMac     = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M2 20h20"/><path d="M10 16h4"/></svg>`)
+	IconPlatformWindows = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18"/><path d="M3 12h18"/></svg>`)
+	IconPlatformLinux   = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="M13 15h4"/></svg>`)
+	IconPlatformAndroid = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>`)
 
 	IconConnect = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M8.5 12h7"/><path d="M6 9.5V6a2 2 0 0 1 2-2h2"/><path d="M18 14.5V18a2 2 0 0 1-2 2h-2"/></svg>`)
 

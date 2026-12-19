@@ -16,3 +16,13 @@ var LogoLightSVG []byte
 //
 //go:embed logo-dark.svg
 var LogoDarkSVG []byte
+
+// ConnectLogoSVG is the dark-surface Sonar Connect hero lockup (fox mark + CONNECT).
+//
+//go:embed connect-logo.svg
+var ConnectLogoSVG []byte
+
+// ConnectLightLogoSVG is the light-surface Sonar Connect hero lockup (fox mark + CONNECT).
+//
+//go:embed connect-logo-light.svg
+var ConnectLightLogoSVG []byte
