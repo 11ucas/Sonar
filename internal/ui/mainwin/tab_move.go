@@ -43,6 +43,11 @@ type moveConflictState struct {
 	ApplyAll   bool
 	Skipped    int
 	UsedDsts   map[string]bool
+	// Action labels the operation using this dialog (move/copy/import/rename).
+	Action string
+	// OnResolved, when non-nil, receives the resolved batch instead of the
+	// default same-host move executor. Used by paste/import/rename flows.
+	OnResolved func(pairs []fileops.MovePair, skipped int)
 }
 
 type moveTabTarget struct {
@@ -220,7 +225,7 @@ func (a *App) uniqueTargetPathForHost(ctx context.Context, hostID provider.HostI
 			return err == nil
 		}
 		if hostID == provider.LocalHostID {
-			_, err := os.Stat(cand)
+			_, err := os.Lstat(cand)
 			return err == nil
 		}
 		return false
@@ -369,7 +374,12 @@ func (a *App) applyMoveConflictChoice(choice moveConflictChoice) {
 		dstDir := st.DstDir
 		pairs := st.ReadyPairs
 		skipped := st.Skipped
+		onResolved := st.OnResolved
 		a.cancelMoveConflict()
+		if onResolved != nil {
+			onResolved(pairs, skipped)
+			return
+		}
 		a.executePreparedMove(hostID, dstDir, pairs, skipped)
 	}
 }
@@ -381,9 +391,18 @@ func (a *App) executePreparedMove(hostID provider.HostID, cleanDst string, pairs
 		}
 		return
 	}
-	ctx := context.Background()
 	dstLabel := basePathForHost(hostID, cleanDst)
 	lbl := a.tf("note.drop_move_label", len(pairs), dstLabel)
+	if hostID == provider.LocalHostID && a.eng != nil && a.eng.FileOps != nil {
+		pairsCopy := append([]fileops.MovePair(nil), pairs...)
+		if _, err := a.startLocalJob(fileops.JobMove, hostID, pairsCopy, lbl, func(jv fileops.JobView) {
+			a.finishPreparedMove(jv, hostID, cleanDst, pairsCopy, skipped)
+		}); err != nil {
+			a.statusNote = a.tf("note.drop_move_failed", err.Error())
+		}
+		return
+	}
+	ctx := context.Background()
 	moved, err := a.eng.FileOps.BatchMove(ctx, hostID, pairs, lbl)
 	if err != nil {
 		a.statusNote = a.tf("note.drop_move_failed", err.Error())
@@ -406,6 +425,56 @@ func (a *App) executePreparedMove(hostID provider.HostID, cleanDst string, pairs
 	if skipped > 0 {
 		a.statusNote = a.tf("note.drop_moved_skipped", moved, dstLabel, skipped)
 	} else {
+		a.statusNote = a.tf("note.drop_moved", moved, dstLabel)
+	}
+	a.reloadAffectedTabs(hostID, touchedDirs)
+}
+
+func (a *App) finishPreparedMove(jv fileops.JobView, hostID provider.HostID, cleanDst string, pairs []fileops.MovePair, skipped int) {
+	ctx := context.Background()
+	dstLabel := basePathForHost(hostID, cleanDst)
+	completed := make([]fileops.MovePair, 0, len(pairs))
+	failed := 0
+	for i, it := range jv.Items {
+		if i >= len(pairs) {
+			break
+		}
+		switch it.Status {
+		case fileops.JobItemCompleted:
+			completed = append(completed, pairs[i])
+		case fileops.JobItemFailed:
+			failed++
+		}
+	}
+	touchedDirs := make(map[string]bool, len(completed)+1)
+	touchedDirs[cleanDst] = true
+	for _, pair := range completed {
+		if hostID == provider.LocalHostID && a.eng.Store != nil {
+			_ = a.eng.Store.RenameRecentOpen(ctx, string(hostID), pair.Src, pair.Dst)
+		}
+		touchedDirs[dirPathForHost(hostID, pair.Src)] = true
+		a.syncPreviewTabsOnRename(hostID, pair.Src, pair.Dst)
+	}
+	if len(completed) > 0 {
+		if cur := a.curTab(); cur != nil {
+			cur.clearSelection()
+		}
+	}
+	moved := len(completed)
+	switch {
+	case jv.Status == fileops.JobCanceled && moved == 0 && failed == 0:
+		a.statusNote = a.t("note.local_canceled")
+	case failed > 0 && moved > 0:
+		a.statusNote = a.tf("note.local_partial", moved, failed)
+	case failed > 0:
+		errMsg := jv.ErrorMsg
+		if errMsg == "" {
+			errMsg = a.tf("note.local_partial", moved, failed)
+		}
+		a.statusNote = a.tf("note.drop_move_failed", errMsg)
+	case skipped > 0:
+		a.statusNote = a.tf("note.drop_moved_skipped", moved, dstLabel, skipped)
+	default:
 		a.statusNote = a.tf("note.drop_moved", moved, dstLabel)
 	}
 	a.reloadAffectedTabs(hostID, touchedDirs)

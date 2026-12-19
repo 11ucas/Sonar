@@ -127,6 +127,14 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	app.copySelectedToClipboard(app.curTab(), false)
 	app.pasteClipboard(app.curTab())
 	tt.Frame()
+	if !app.moveConflictOpen || !tt.HasText("Name Conflict") {
+		t.Fatal("expected pasting into the same folder to open the unified conflict dialog")
+	}
+	if err := tt.Click("Keep Both (Rename)"); err != nil {
+		t.Fatalf("click Keep Both failed: %v", err)
+	}
+	waitLocalJobsForTest(t, app)
+	tt.Frame()
 	if _, err := os.Stat(filepath.Join(tmp, "alpha copy.go")); err != nil {
 		t.Fatalf("expected pasted copy 'alpha copy.go': %v", err)
 	}
@@ -349,6 +357,7 @@ func TestMultiSelectDragDropAndExternalImport(t *testing.T) {
 
 	// Drop the 2 selected files into dest/
 	app.handleDropToDir(payload, provider.LocalHostID, targetDir)
+	waitLocalJobsForTest(t, app)
 	tt.Frame()
 	if _, err := os.Stat(filepath.Join(targetDir, "a_report.md")); err != nil {
 		t.Fatalf("expected a_report.md in dest/: %v", err)
@@ -369,6 +378,7 @@ func TestMultiSelectDragDropAndExternalImport(t *testing.T) {
 
 	// External OS file drop imports file into current directory
 	app.handleExternalOSDrop(tab, []string{extFile})
+	waitLocalJobsForTest(t, app)
 	tt.Frame()
 	if _, err := os.Stat(filepath.Join(tmp, "from_finder.txt")); err != nil {
 		t.Fatalf("expected external OS drop to import from_finder.txt: %v", err)

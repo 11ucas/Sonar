@@ -449,6 +449,7 @@ type App struct {
 	remotePickerOpen      bool
 	remotePicker          *remotePickerState
 	unsubTransfers        func()
+	unsubFileOps          func()
 
 	// Sonar Sync settings, modal, history and folder-picker state
 	settingsSyncHistoryOpen     bool
@@ -810,6 +811,20 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	a.unsubHostChange = eng.AddOnHostChange(a.handleHostChange)
 	if eng.Transfers != nil {
 		a.unsubTransfers = eng.Transfers.Subscribe(a.handleTransferChange)
+	}
+	if eng.FileOps != nil {
+		a.unsubFileOps = eng.FileOps.SubscribeJobs(func() {
+			win := a.win
+			if win == nil {
+				return
+			}
+			go win.Update(func() {
+				if a.win == nil {
+					return
+				}
+				win.Invalidate()
+			})
+		})
 	}
 	if eng.Sync != nil {
 		a.unsubSync = eng.Sync.Subscribe(a.handleSyncChange)
@@ -1658,6 +1673,10 @@ func (a *App) Close() {
 	if a.unsubTransfers != nil {
 		a.unsubTransfers()
 		a.unsubTransfers = nil
+	}
+	if a.unsubFileOps != nil {
+		a.unsubFileOps()
+		a.unsubFileOps = nil
 	}
 	if a.unsubSync != nil {
 		a.unsubSync()
@@ -4015,24 +4034,7 @@ func (a *App) handleExternalOSDropToDir(dstHost provider.HostID, dstDir string, 
 		return
 	}
 	a.markWindowInteracted()
-	ctx := context.Background()
-	copied := 0
-	for _, src := range externalPaths {
-		cleanSrc := filepath.Clean(src)
-		if filepath.Dir(cleanSrc) == filepath.Clean(dstDir) {
-			continue
-		}
-		dst := uniqueTargetPath(dstDir, filepath.Base(cleanSrc))
-		if err := a.eng.FileOps.Copy(ctx, provider.LocalHostID, cleanSrc, dst); err != nil {
-			a.statusNote = a.tf("note.import_failed", err.Error())
-			return
-		}
-		copied++
-	}
-	if copied > 0 {
-		a.statusNote = a.tf("note.imported_external", copied)
-		a.reloadVisibleTabs()
-	}
+	a.importExternalOSDropToLocal(dstDir, externalPaths)
 }
 
 func (a *App) copySelectedToClipboard(t *Tab, cut bool) {
@@ -4141,62 +4143,102 @@ func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 	if len(filtered) == 0 {
 		return
 	}
+	reqs := make([]localConflictRequest, 0, len(filtered))
+	for _, it := range filtered {
+		name := baseNameOrPath(it.Name, it.Path)
+		reqs = append(reqs, localConflictRequest{
+			Src:      it.Path,
+			Dst:      joinPathForHost(t.HostID, targetDir, name),
+			Name:     name,
+			SrcIsDir: it.IsDir,
+		})
+	}
+	localSameHost := t.HostID == provider.LocalHostID && allLocalItems(filtered)
+	a.resolveLocalConflictPlan(t.HostID, targetDir, "paste", reqs, func(pairs []fileops.MovePair, skipped int) {
+		if localSameHost {
+			a.pasteLocalPlan(t, targetDir, isCut, filtered, pairs, skipped)
+			return
+		}
+		a.pasteCrossHostPlan(t, targetDir, isCut, filtered, pairs, skipped)
+	})
+}
+
+// pasteCrossHostPlan runs non-local/cross-host pastes off the UI thread using
+// SpaceOps with per-item policies derived from the unified conflict dialog.
+func (a *App) pasteCrossHostPlan(t *Tab, targetDir string, isCut bool, filtered []fileops.ClipboardItem, pairs []fileops.MovePair, skipped int) {
+	if len(pairs) == 0 {
+		if skipped > 0 {
+			a.statusNote = a.tf("note.move_skipped_only", skipped)
+		}
+		return
+	}
 	opsItems := make([]spacepkg.Item, 0, len(filtered))
 	for _, it := range filtered {
 		opsItems = append(opsItems, spacepkg.Item{
 			ID: it.SpaceID, HostID: it.HostID, Path: it.Path, Name: it.Name, IsDir: it.IsDir, Kind: spacepkg.KindRef,
 		})
 	}
-	var (
-		res spacepkg.BatchResult
-		err error
-	)
-	if a.eng != nil && a.eng.SpaceOps != nil {
-		ctx := context.Background()
+	policies := policiesFromResolved(opsItems, pairs, t.HostID, targetDir)
+	cb := a.clipboard
+	if cb == nil && a.eng != nil {
+		cb = a.eng.Clipboard
+	}
+	go func() {
+		if a.eng == nil || a.eng.SpaceOps == nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
+		defer cancel()
+		var (
+			res spacepkg.BatchResult
+			err error
+		)
 		if isCut {
-			res, err = a.eng.SpaceOps.MoveItems(ctx, opsItems, t.HostID, targetDir, transfer.ConflictRename)
+			res, err = a.eng.SpaceOps.MoveItemsWithPolicies(ctx, opsItems, t.HostID, targetDir, transfer.ConflictRename, policies)
 		} else {
-			res, err = a.eng.SpaceOps.CopyItems(ctx, opsItems, t.HostID, targetDir, transfer.ConflictRename)
+			res, err = a.eng.SpaceOps.CopyItemsWithPolicies(ctx, opsItems, t.HostID, targetDir, transfer.ConflictRename, policies)
 		}
-	}
-	if err != nil {
-		a.statusNote = a.tf("note.paste_failed", err.Error())
-		return
-	}
-	if res.FailedCount() > 0 {
-		for _, r := range res.Items {
-			if r.Status == "failed" {
-				a.statusNote = a.tf("note.paste_failed", r.Error)
-				break
+		a.runOnUI(func() {
+			if err != nil {
+				a.statusNote = a.tf("note.paste_failed", err.Error())
+				return
 			}
-		}
-	} else {
-		pasted := res.CompletedCount()
-		srcHost := filtered[0].HostID
-		allSameSource := true
-		for _, it := range filtered[1:] {
-			if it.HostID != srcHost {
-				allSameSource = false
-				break
+			if res.FailedCount() > 0 {
+				for _, r := range res.Items {
+					if r.Status == "failed" {
+						a.statusNote = a.tf("note.paste_failed", r.Error)
+						break
+					}
+				}
+			} else {
+				pasted := res.CompletedCount()
+				srcHost := filtered[0].HostID
+				allSameSource := true
+				for _, it := range filtered[1:] {
+					if it.HostID != srcHost {
+						allSameSource = false
+						break
+					}
+				}
+				if allSameSource && srcHost != t.HostID {
+					a.statusNote = a.crossHostTransferNote(srcHost, t.HostID, a.tf("note.transferred_host", pasted, t.HostID))
+				} else if isCut {
+					a.statusNote = a.tf("note.moved_items", pasted)
+				} else {
+					a.statusNote = a.tf("note.pasted_items", pasted)
+				}
 			}
-		}
-		if allSameSource && srcHost != t.HostID {
-			a.statusNote = a.crossHostTransferNote(srcHost, t.HostID, a.tf("note.transferred_host", pasted, t.HostID))
-		} else if isCut {
-			a.statusNote = a.tf("note.moved_items", pasted)
-		} else {
-			a.statusNote = a.tf("note.pasted_items", pasted)
-		}
-	}
-	if isCut && res.FailedCount() == 0 {
-		cb.Clear()
-	}
-	if a.effectiveViewMode(t) == ViewTree && cleanPathForHost(t.HostID, targetDir) != cleanPathForHost(t.HostID, t.Dir) {
-		t.ensureTreeMaps()
-		t.TreeExpanded[cleanPathForHost(t.HostID, targetDir)] = true
-	}
-	a.reloadVisibleTabs()
-	a.refreshSpaceTabsNow()
+			if isCut && res.FailedCount() == 0 && cb != nil {
+				cb.Clear()
+			}
+			if a.effectiveViewMode(t) == ViewTree && cleanPathForHost(t.HostID, targetDir) != cleanPathForHost(t.HostID, t.Dir) {
+				t.ensureTreeMaps()
+				t.TreeExpanded[cleanPathForHost(t.HostID, targetDir)] = true
+			}
+			a.reloadVisibleTabs()
+			a.refreshSpaceTabsNow()
+		})
+	}()
 }
 
 func (a *App) trashSelected(t *Tab) {

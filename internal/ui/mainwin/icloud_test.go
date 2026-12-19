@@ -773,6 +773,7 @@ func TestICloudSafetyProtectionsDeleteConfirmStubGuardAndDrop(t *testing.T) {
 		HostID: provider.LocalHostID,
 		Paths:  []string{outsideFile},
 	}, provider.LocalHostID, fx.driveRoot)
+	waitLocalJobsForTest(t, app)
 	if _, err := os.Stat(filepath.Join(fx.driveRoot, "dragme.txt")); err != nil {
 		t.Fatalf("expected dragged file moved into iCloud Drive: %v", err)
 	}
