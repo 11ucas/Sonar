@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"runtime"
 	"strings"
 	"time"
 
@@ -97,6 +98,7 @@ func PairWithInvite(ctx context.Context, inviteURL, clientName string, localID *
 		Code:       invite.Secret,
 		ClientName: clientName,
 		CertPEM:    string(localID.CertPEM),
+		Platform:   runtime.GOOS,
 	})
 	if err != nil {
 		return PairResult{}, err

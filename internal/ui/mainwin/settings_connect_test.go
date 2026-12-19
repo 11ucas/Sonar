@@ -7,17 +7,38 @@ import (
 	"testing"
 	"time"
 
-	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/provider/remote"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/egoist/mygo/ui"
-	qrcode "github.com/skip2/go-qrcode"
 )
 
-func TestSettingsConnectTabShowsOffStateAndRelayControls(t *testing.T) {
+func connectTestView(app *App, withConfirm bool) func(*ui.Context) {
+	return func(c *ui.Context) {
+		app.viewSettingsConnect(c)
+		if withConfirm {
+			app.viewConfirmModal(c)
+		}
+	}
+}
+
+func connectTestInvite(t *testing.T) string {
+	t.Helper()
+	inviteURL, err := connectivity.BuildInvite(
+		"https://relay.example.com",
+		"AbCdEfGhIjKlMnOp",
+		"invite-secret",
+		strings.Repeat("a", 64),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return inviteURL
+}
+
+func TestSettingsConnectOffStateShowsOnboardingAndConfirm(t *testing.T) {
 	app, _, _ := newSettingsDevicesTestApp(t)
 	app.OpenSettingsModal(SettingsTabConnect)
 	tt := ui.NewTester(app.View, 1280, 800)
@@ -25,119 +46,121 @@ func TestSettingsConnectTabShowsOffStateAndRelayControls(t *testing.T) {
 
 	for _, text := range []string{
 		app.t("settings.cat_connect"),
+		app.t("settings.connect_slogan"),
 		app.t("settings.connect_enable"),
-		app.t("settings.connect_relay_default_hint"),
-		app.t("settings.connect_state_off"),
-		app.t("settings.connect_off_hint"),
 	} {
 		if !tt.HasText(text) {
-			t.Fatalf("expected Sonar Connect settings to show %q", text)
+			t.Fatalf("expected Sonar Connect onboarding to show %q", text)
 		}
 	}
-	if app.settingsTab != SettingsTabConnect || !app.connectDraftsLoaded {
-		t.Fatalf("expected the Connect tab and loaded drafts, tab=%q loaded=%v", app.settingsTab, app.connectDraftsLoaded)
+	for _, hidden := range []string{"Custom Relay URL", "Deployment Password", "Advanced", "Reset Room", "Save & Reconnect"} {
+		if tt.HasText(hidden) {
+			t.Fatalf("did not expect advanced settings text %q", hidden)
+		}
 	}
-	if app.connectRelayDraft != "" {
-		t.Fatalf("expected the built-in relay to stay implicit, got %q", app.connectRelayDraft)
+	if countRoleButtons(tt, app.t("settings.connect_tab_link")) != 0 ||
+		countRoleButtons(tt, app.t("settings.connect_tab_paired")) != 0 {
+		t.Fatal("disabled onboarding page must not show enabled tabs")
 	}
-	if tt.HasText(config.DefaultConnectRelayURL) {
-		t.Fatal("default relay URL must not be shown in settings")
-	}
-}
 
-func TestSettingsConnectAdvancedShowsCustomRelayOverride(t *testing.T) {
-	app, _, _ := newSettingsDevicesTestApp(t)
-	app.connectAdvanced = true
-	app.OpenSettingsModal(SettingsTabConnect)
-	tt := ui.NewTester(app.View, 1280, 800)
-	tt.Frame()
+	var applied []bool
+	app.applyConnectSettingsFn = func(enable bool) { applied = append(applied, enable) }
 
+	clickRoleButton(t, tt, app.t("settings.connect_enable"))
+	req := app.currentConfirm()
+	if req == nil {
+		t.Fatal("expected enabling Sonar Connect to ask for confirmation")
+	}
+	if req.title != app.t("settings.connect_enable_confirm_title") ||
+		req.message != app.t("settings.connect_enable_confirm_message") ||
+		req.action != app.t("settings.connect_confirm") ||
+		req.cancel != app.t("dialog.cancel") {
+		t.Fatalf("unexpected enable confirmation: %+v", req)
+	}
 	for _, text := range []string{
-		app.t("settings.connect_relay_url"),
-		app.t("settings.connect_relay_override_hint"),
-		app.t("settings.connect_host_secret"),
+		app.t("settings.connect_enable_confirm_message"),
+		app.t("settings.connect_confirm"),
+		app.t("dialog.cancel"),
+		app.t("settings.connect_diagram_device_a"),
+		app.t("settings.connect_diagram_device_b"),
+		app.t("settings.connect_diagram_service"),
+		app.t("settings.connect_diagram_encrypted"),
 	} {
 		if !tt.HasText(text) {
-			t.Fatalf("expected advanced Connect settings to show %q", text)
+			t.Fatalf("expected the enable confirmation dialog to render %q", text)
 		}
 	}
-	if app.connectRelayDraft != "" {
-		t.Fatalf("expected an empty custom relay draft, got %q", app.connectRelayDraft)
+	clickRoleButton(t, tt, app.t("dialog.cancel"))
+	if app.currentConfirm() != nil {
+		t.Fatal("expected cancel to close the confirmation")
 	}
-	if tt.HasText(config.DefaultConnectRelayURL) {
-		t.Fatal("default relay URL must not be shown in advanced settings")
+	if len(applied) != 0 {
+		t.Fatal("cancel must not enable Sonar Connect")
+	}
+
+	clickRoleButton(t, tt, app.t("settings.connect_enable"))
+	clickRoleButton(t, tt, app.t("settings.connect_confirm"))
+	if len(applied) != 1 || !applied[0] {
+		t.Fatalf("expected confirm to enable Sonar Connect once, got %v", applied)
 	}
 }
 
-func TestSettingsConnectInviteQRPeerListAndCountdown(t *testing.T) {
+func TestSettingsConnectLinkTabShowsTabsPersistentInviteAndActions(t *testing.T) {
 	app, _, _ := newSettingsDevicesTestApp(t)
 	originalEngine := app.eng
 	app.eng = nil
 	t.Cleanup(func() { app.eng = originalEngine })
-	app.connectDraftsLoaded = true
-	expires := time.Now().Add(5 * time.Minute)
-	inviteURL, err := connectivity.BuildInvite(
-		"https://relay.example.com",
-		"AbCdEfGhIjKlMnOp",
-		"invite-secret",
-		strings.Repeat("a", 64),
-		expires,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	inviteURL := connectTestInvite(t)
 	app.connectStatus = engine.ConnectStatus{
-		Enabled:         true,
-		State:           connectivity.HostOnline,
-		RelayURL:        "https://relay.example.com",
-		RoomID:          "AbCdEfGhIjKlMnOp",
-		InviteURL:       inviteURL,
-		InviteExpiresAt: expires,
+		Enabled:   true,
+		State:     connectivity.HostOnline,
+		RelayURL:  "https://relay.example.com",
+		RoomID:    "AbCdEfGhIjKlMnOp",
+		InviteURL: inviteURL,
 	}
-	app.connectPeers = []daemon.PeerRecord{{
-		Fingerprint: strings.Repeat("b", 64),
-		Name:        "Alice laptop",
-		PairedAt:    time.Now().Add(-time.Hour).Unix(),
-		TokenHash:   strings.Repeat("c", 64),
-	}}
-	png, err := qrcode.Encode(inviteURL, qrcode.Medium, 320)
-	if err != nil {
-		t.Fatal(err)
-	}
-	app.connectQR, err = ui.DecodeBitmap(png)
-	if err != nil {
-		t.Fatal(err)
-	}
-	app.connectQRURL = inviteURL
-	app.connectInviteExpiry = expires
-	t.Cleanup(func() {
-		if app.connectInviteTimer != nil {
-			app.connectInviteTimer.Stop()
-		}
-	})
-
-	tt := ui.NewTester(func(c *ui.Context) { app.viewSettingsConnect(c) }, 1000, 1000)
+	tt := ui.NewTester(connectTestView(app, false), 600, 500)
 	tt.Frame()
+
 	for _, text := range []string{
-		app.t("settings.connect_state_online"),
-		app.t("settings.connect_scan_hint"),
+		app.t("settings.connect_tab_link"),
+		app.t("settings.connect_tab_paired"),
+		inviteURL,
+		app.t("settings.connect_link_hint"),
 		app.t("settings.connect_copy_url"),
 		app.t("settings.connect_new_invite"),
-		"Alice laptop",
-		app.tf("settings.connect_paired_at", time.Now().Add(-time.Hour).Format("2006-01-02")),
+		app.t("settings.connect_close"),
 	} {
 		if !tt.HasText(text) {
-			t.Fatalf("expected invite/peer UI to show %q", text)
+			t.Fatalf("expected enabled Connect tab to show %q", text)
 		}
-	}
-	if !tt.HasText(inviteURL) {
-		t.Fatal("expected the complete invitation URL")
-	}
-	if !tt.HasText("Expires in") || !tt.HasText("single use") {
-		t.Fatal("expected the invitation countdown")
 	}
 	if app.connectQR == nil {
 		t.Fatal("expected a rendered invitation QR code")
+	}
+	for _, hidden := range []string{"Expires in", "single use", "10m", "Advanced", "Custom Relay URL"} {
+		if tt.HasText(hidden) {
+			t.Fatalf("did not expect old invite or advanced text %q", hidden)
+		}
+	}
+
+	clickRoleButton(t, tt, app.t("settings.connect_copy_url"))
+	if got := tt.Clipboard(); got != inviteURL {
+		t.Fatalf("Copy Link wrote %q, want the complete invitation URL", got)
+	}
+
+	var applied []bool
+	app.applyConnectSettingsFn = func(enable bool) { applied = append(applied, enable) }
+	clickRoleButton(t, tt, app.t("settings.connect_close"))
+	if len(applied) != 1 || applied[0] {
+		t.Fatalf("expected close to disable Sonar Connect, got %v", applied)
+	}
+
+	clickRoleButton(t, tt, app.t("settings.connect_tab_paired"))
+	if app.connectTab != connectTabPaired {
+		t.Fatalf("expected Paired tab selection, got %q", app.connectTab)
+	}
+	if !tt.HasText(app.t("settings.connect_no_peers_title")) {
+		t.Fatal("expected the empty paired state")
 	}
 }
 
@@ -146,64 +169,93 @@ func TestSettingsConnectInviteContentStaysInsideNarrowView(t *testing.T) {
 	originalEngine := app.eng
 	app.eng = nil
 	t.Cleanup(func() { app.eng = originalEngine })
-	app.connectDraftsLoaded = true
-
-	expires := time.Now().Add(7 * time.Minute)
-	inviteURL, err := connectivity.BuildInvite(
-		"https://relay.example.com",
-		"AbCdEfGhIjKlMnOp",
-		"invite-secret",
-		strings.Repeat("a", 64),
-		expires,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	inviteURL := connectTestInvite(t)
 	app.connectStatus = engine.ConnectStatus{
-		Enabled:         true,
-		State:           connectivity.HostOnline,
-		RelayURL:        "https://relay.example.com",
-		RoomID:          "AbCdEfGhIjKlMnOp",
-		InviteURL:       inviteURL,
-		InviteExpiresAt: expires,
+		Enabled:   true,
+		State:     connectivity.HostOnline,
+		RelayURL:  "https://relay.example.com",
+		RoomID:    "AbCdEfGhIjKlMnOp",
+		InviteURL: inviteURL,
 	}
-	qrPNG, err := qrcode.Encode(inviteURL, qrcode.Medium, 320)
-	if err != nil {
-		t.Fatal(err)
-	}
-	app.connectQR, err = ui.DecodeBitmap(qrPNG)
-	if err != nil {
-		t.Fatal(err)
-	}
+	app.connectTab = connectTabLink
 
 	const width = 560
 	tt := ui.NewTester(func(c *ui.Context) { app.viewSettingsConnect(c) }, width, 900)
 	tt.Frame()
-
-	for _, text := range []string{
-		app.t("settings.connect_scan_hint"),
-		inviteURL,
-	} {
-		rect, ok := tt.Find(text)
-		if !ok {
-			t.Fatalf("expected %q to render", text)
-		}
-		if rect.X+rect.W > width-28 {
-			t.Fatalf("%q overflows the card: x=%.1f width=%.1f right=%.1f", text, rect.X, rect.W, rect.X+rect.W)
-		}
+	rect, ok := tt.Find(inviteURL)
+	if !ok {
+		t.Fatal("expected the invitation URL to render")
 	}
-	clickRoleButton(t, tt, app.t("settings.connect_copy_url"))
-	if got := tt.Clipboard(); got != inviteURL {
-		t.Fatalf("Copy URL wrote %q, want the complete invitation URL", got)
+	if rect.X+rect.W > width-20 {
+		t.Fatalf("invitation URL overflows the card: x=%.1f width=%.1f right=%.1f", rect.X, rect.W, rect.X+rect.W)
 	}
 }
 
-func TestSettingsConnectErrorCanBeReset(t *testing.T) {
+func TestSettingsConnectReconnectingAndErrorStatesOfferRetryWithoutRawError(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   engine.ConnectStatus
+		wantText string
+		rawError string
+	}{
+		{
+			name: "reconnecting",
+			status: engine.ConnectStatus{
+				Enabled: true,
+				State:   connectivity.HostReconnecting,
+				Error:   "Post \"https://relay.example.com/v1/rooms\": context deadline exceeded",
+			},
+			wantText: "settings.connect_reconnecting",
+			rawError: "context deadline exceeded",
+		},
+		{
+			name: "error",
+			status: engine.ConnectStatus{
+				Enabled: true,
+				State:   connectivity.HostError,
+				Error:   "relay HTTP 500: internal error",
+			},
+			wantText: "settings.connect_status_error",
+			rawError: "relay HTTP 500: internal error",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, _, _ := newSettingsDevicesTestApp(t)
+			originalEngine := app.eng
+			app.eng = nil
+			t.Cleanup(func() { app.eng = originalEngine })
+			app.connectStatus = tc.status
+			var applied []bool
+			app.applyConnectSettingsFn = func(enable bool) { applied = append(applied, enable) }
+			tt := ui.NewTester(connectTestView(app, false), 600, 500)
+			tt.Frame()
+
+			if !tt.HasText(app.t(tc.wantText)) {
+				t.Fatalf("expected status message %q", app.t(tc.wantText))
+			}
+			if tt.HasText(tc.rawError) {
+				t.Fatalf("raw relay error %q must not be shown", tc.rawError)
+			}
+			if countRoleButtons(tt, app.t("settings.connect_retry")) != 1 {
+				t.Fatal("expected one retry button")
+			}
+			clickRoleButton(t, tt, app.t("settings.connect_retry"))
+			if len(applied) != 1 || !applied[0] {
+				t.Fatalf("expected retry to restart the relay host, got %v", applied)
+			}
+			clickRoleButton(t, tt, app.t("settings.connect_tab_paired"))
+			if app.connectTab != connectTabPaired {
+				t.Fatal("expected Paired tab to remain reachable while reconnecting")
+			}
+		})
+	}
+}
+
+func TestSettingsConnectNeedsResetRequiresConfirmation(t *testing.T) {
 	app, _, _ := newSettingsDevicesTestApp(t)
 	originalEngine := app.eng
 	app.eng = nil
 	t.Cleanup(func() { app.eng = originalEngine })
-	app.connectDraftsLoaded = true
 	app.connectStatus = engine.ConnectStatus{
 		Enabled:    true,
 		State:      connectivity.HostError,
@@ -212,14 +264,28 @@ func TestSettingsConnectErrorCanBeReset(t *testing.T) {
 		Error:      "relay HTTP 401: unauthorized",
 		NeedsReset: true,
 	}
-	tt := ui.NewTester(func(c *ui.Context) { app.viewSettingsConnect(c) }, 1000, 800)
+	tt := ui.NewTester(connectTestView(app, true), 600, 500)
 	tt.Frame()
-	if !tt.HasText(app.t("settings.connect_state_error")) ||
-		!tt.HasText("relay HTTP 401: unauthorized") {
-		t.Fatal("expected the relay error state and detail")
+
+	if !tt.HasText(app.t("settings.connect_reset_needed")) || tt.HasText("relay HTTP 401: unauthorized") {
+		t.Fatal("expected the friendly reset notice without the raw relay error")
 	}
-	if countRoleButtons(tt, app.t("settings.connect_reset_room")) != 1 {
-		t.Fatal("expected a Reset Room action")
+	clickRoleButton(t, tt, app.t("settings.connect_reset_action"))
+	req := app.currentConfirm()
+	if req == nil {
+		t.Fatal("expected resetting the connection to ask for confirmation")
+	}
+	if !req.destructive || req.message != app.t("settings.connect_reset_confirm") ||
+		req.detail != app.t("settings.connect_reset_detail") {
+		t.Fatalf("unexpected reset confirmation: %+v", req)
+	}
+	if !tt.HasText(app.t("settings.connect_reset_confirm")) ||
+		!tt.HasText(app.t("settings.connect_reset_detail")) {
+		t.Fatal("expected the reset confirmation dialog to render")
+	}
+	clickRoleButton(t, tt, app.t("dialog.cancel"))
+	if app.currentConfirm() != nil {
+		t.Fatal("expected cancel to close the reset confirmation")
 	}
 }
 
@@ -228,15 +294,13 @@ func TestSettingsConnectAlreadyRunningShowsLocalizedMessageOnce(t *testing.T) {
 	originalEngine := app.eng
 	app.eng = nil
 	t.Cleanup(func() { app.eng = originalEngine })
-	app.connectDraftsLoaded = true
 	app.connectStatus = engine.ConnectStatus{
 		Enabled: true,
 		State:   connectivity.HostError,
 		Error:   connectivity.ErrHostAlreadyRunning.Error(),
 	}
 	app.connectErr = connectivity.ErrHostAlreadyRunning.Error()
-
-	tt := ui.NewTester(func(c *ui.Context) { app.viewSettingsConnect(c) }, 1000, 800)
+	tt := ui.NewTester(connectTestView(app, false), 600, 500)
 	tt.Frame()
 
 	want := app.t("settings.connect_already_running")
@@ -244,7 +308,111 @@ func TestSettingsConnectAlreadyRunningShowsLocalizedMessageOnce(t *testing.T) {
 		t.Fatalf("expected localized already-running message %q", want)
 	}
 	if tt.HasText(connectivity.ErrHostAlreadyRunning.Error()) {
-		t.Fatal("expected raw ErrHostAlreadyRunning text not to be duplicated")
+		t.Fatal("expected raw ErrHostAlreadyRunning text not to be displayed")
+	}
+	if countRoleButtons(tt, want) != 0 {
+		t.Fatal("status message must not be duplicated as a button")
+	}
+}
+
+func TestSettingsConnectPairedTabHoverDisconnectAndConfirm(t *testing.T) {
+	app, _, _ := newSettingsDevicesTestApp(t)
+	originalEngine := app.eng
+	app.eng = nil
+	t.Cleanup(func() { app.eng = originalEngine })
+	inviteURL := connectTestInvite(t)
+	pairedAt := time.Date(2026, 12, 19, 14, 30, 0, 0, time.Local)
+	app.connectStatus = engine.ConnectStatus{
+		Enabled:   true,
+		State:     connectivity.HostOnline,
+		RelayURL:  "https://relay.example.com",
+		RoomID:    "AbCdEfGhIjKlMnOp",
+		InviteURL: inviteURL,
+	}
+	app.connectPeers = []daemon.PeerRecord{
+		{
+			Fingerprint: strings.Repeat("b", 64),
+			Name:        "Alice laptop",
+			Platform:    "darwin",
+			PairedAt:    pairedAt.Unix(),
+			TokenHash:   strings.Repeat("c", 64),
+		},
+		{
+			Fingerprint: strings.Repeat("d", 64),
+			Name:        "Shop PC",
+			Platform:    "windows",
+			PairedAt:    pairedAt.Add(-time.Hour).Unix(),
+			TokenHash:   strings.Repeat("e", 64),
+		},
+	}
+	app.connectTab = connectTabPaired
+	tt := ui.NewTester(connectTestView(app, true), 600, 640)
+	tt.Frame()
+
+	for _, text := range []string{
+		"Alice laptop",
+		"Shop PC",
+		app.t("settings.connect_platform_macos"),
+		app.t("settings.connect_platform_windows"),
+		app.tf("settings.connect_paired_at", pairedAt.Format("2006-01-02 15:04")),
+		shortFingerprint(strings.Repeat("b", 64)),
+	} {
+		if !tt.HasText(text) {
+			t.Fatalf("expected paired list to show %q", text)
+		}
+	}
+	if tt.HasText("Revoke All") || tt.HasText("全部撤销") {
+		t.Fatal("bulk revoke must be removed")
+	}
+	if countRoleButtons(tt, app.t("settings.connect_disconnect")) != 0 {
+		t.Fatal("disconnect action should appear only on hover")
+	}
+
+	rect, ok := tt.Find("Alice laptop")
+	if !ok {
+		t.Fatal("expected Alice laptop row")
+	}
+	tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.Frame()
+	if countRoleButtons(tt, app.t("settings.connect_disconnect")) != 1 {
+		t.Fatal("expected hovered peer row to reveal Disconnect")
+	}
+	clickRoleButton(t, tt, app.t("settings.connect_disconnect"))
+	req := app.currentConfirm()
+	if req == nil {
+		t.Fatal("expected disconnecting a peer to ask for confirmation")
+	}
+	if !req.destructive || req.message != app.tf("settings.connect_disconnect_confirm", "Alice laptop") ||
+		req.detail != app.t("settings.connect_disconnect_detail") {
+		t.Fatalf("unexpected disconnect confirmation: %+v", req)
+	}
+	clickRoleButton(t, tt, app.t("dialog.cancel"))
+	if app.currentConfirm() != nil {
+		t.Fatal("expected cancel to close the disconnect confirmation")
+	}
+	if !tt.HasText("Alice laptop") {
+		t.Fatal("canceling disconnect must keep the peer")
+	}
+
+	tt.Move(4, 4)
+	tt.Frame()
+	if countRoleButtons(tt, app.t("settings.connect_disconnect")) != 0 {
+		t.Fatal("disconnect action should hide after hover leaves the row")
+	}
+}
+
+func TestSortConnectPeersNewestFirst(t *testing.T) {
+	peers := []daemon.PeerRecord{
+		{Fingerprint: strings.Repeat("1", 64), Name: "Older", PairedAt: 100},
+		{Fingerprint: strings.Repeat("2", 64), Name: "Newest", PairedAt: 300},
+		{Fingerprint: strings.Repeat("3", 64), Name: "Middle", PairedAt: 200},
+	}
+	sorted := sortConnectPeers(peers)
+	if sorted[0].Name != "Newest" || sorted[1].Name != "Middle" || sorted[2].Name != "Older" {
+		t.Fatalf("unexpected peer order: %+v", sorted)
+	}
+	if peers[0].Name != "Older" {
+		t.Fatal("sortConnectPeers must not mutate the input slice")
 	}
 }
 
