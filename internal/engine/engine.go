@@ -27,6 +27,7 @@ import (
 	"github.com/11ucas/sonar/internal/search"
 	spacepkg "github.com/11ucas/sonar/internal/space"
 	"github.com/11ucas/sonar/internal/store"
+	sonarsync "github.com/11ucas/sonar/internal/sync"
 	"github.com/11ucas/sonar/internal/transfer"
 	"github.com/11ucas/sonar/internal/trash"
 	"github.com/11ucas/sonar/internal/updater"
@@ -49,6 +50,7 @@ type Engine struct {
 	SpaceOps     *spacepkg.Ops
 	Preview      *preview.Manager
 	Transfers    *transfer.Manager
+	Sync         *sonarsync.Manager
 	Updater      *updater.Manager
 
 	mu                 sync.RWMutex
@@ -239,6 +241,8 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	e.Transfers = transfer.NewManager(reg, st, transfer.Options{
 		CacheDir: transferCache,
 	})
+	e.Sync = sonarsync.NewManager(reg, st, sonarsync.Options{DisableWatchers: opts.DisableWatcher})
+	_ = e.Sync.Start()
 	spaceArtifacts := filepath.Join(config.DataDir(), "space")
 	if dbPath == ":memory:" {
 		if tmp, terr := os.MkdirTemp("", "sonar-space-"); terr == nil {
@@ -596,6 +600,9 @@ func (e *Engine) Close() error {
 	}
 	e.stopICloudWorker()
 	e.StopConnectHost()
+	if e.Sync != nil {
+		e.Sync.Close()
+	}
 	if e.Transfers != nil {
 		e.Transfers.Close()
 	}
