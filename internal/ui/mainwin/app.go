@@ -1293,6 +1293,12 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		}
 	})
 	a.thumbs.SetFileIconLoader(mygo.Shell.FileIcon)
+	a.thumbs.SetRemoteFileIconLoader(a.loadRemoteFileIcon)
+	if a.eng != nil && runtime.GOOS != "darwin" {
+		a.eng.SetConnectFileIcon(func(path string, size int) ([]byte, error) {
+			return mygo.Shell.FileIcon(path, size)
+		})
+	}
 	if a.appNames != nil {
 		a.appNames.SetOnReady(func() {
 			if a.win != nil {
@@ -1631,6 +1637,7 @@ func (a *App) Close() {
 	}
 	if a.thumbs != nil {
 		a.thumbs.SetFileIconLoader(nil)
+		a.thumbs.SetRemoteFileIconLoader(nil)
 		a.thumbs.SetOnReady(nil)
 		a.thumbs.Close()
 	}
@@ -3067,6 +3074,52 @@ func (a *App) usesNativeFileIcon(ent provider.Entry) bool {
 		return false
 	}
 	return a.effectivePlatform() == "darwin" && ent.HostID == provider.LocalHostID && ent.Path != ""
+}
+
+// usesRemoteAppIcon reports whether ent is an application bundle or executable on a
+// remote host that can supply its native OS icon.
+func (a *App) usesRemoteAppIcon(ent provider.Entry) bool {
+	if ent.IsCloudOnly() || ent.HostID == provider.LocalHostID || ent.Path == "" || a.eng == nil || a.eng.Registry == nil {
+		return false
+	}
+	p, ok := a.eng.Registry.Get(ent.HostID)
+	if !ok {
+		return false
+	}
+	if _, ok := p.(provider.FileIconProvider); !ok {
+		return false
+	}
+	osName := ""
+	if hp, ok := p.(provider.HostOSProvider); ok {
+		osName = strings.ToLower(strings.TrimSpace(hp.HostOS()))
+	}
+	switch osName {
+	case "darwin":
+		return isMacAppBundle(ent)
+	case "windows":
+		return !ent.IsDir && isWindowsAppName(ent.Name)
+	case "linux":
+		return !ent.IsDir && isLinuxDesktopName(ent.Name)
+	default:
+		return false
+	}
+}
+
+func (a *App) loadRemoteFileIcon(hostID provider.HostID, path string, size int) ([]byte, error) {
+	if a.eng == nil || a.eng.Registry == nil {
+		return nil, fmt.Errorf("engine unavailable")
+	}
+	p, ok := a.eng.Registry.Get(hostID)
+	if !ok {
+		return nil, fmt.Errorf("host %s not found", hostID)
+	}
+	iconProvider, ok := p.(provider.FileIconProvider)
+	if !ok {
+		return nil, provider.ErrUnsupported
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	return iconProvider.FileIconPNG(ctx, path, size)
 }
 
 func (a *App) launchLocalPath(path string) {

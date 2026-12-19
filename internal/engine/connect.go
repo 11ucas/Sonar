@@ -126,6 +126,7 @@ func (e *Engine) StartConnectHostWithFS(ctx context.Context, relayURL, hostSecre
 		Search:      e.Search,
 		PairHook:    host.Pair,
 		Favorites:   favoritesFn,
+		FileIcon:    e.connectFileIcon(),
 	})
 	if err != nil {
 		e.connectMu.Lock()

@@ -32,6 +32,20 @@ import (
 	"github.com/11ucas/sonar/internal/updater"
 )
 
+// SetConnectFileIcon overrides the host OS icon loader used by the Sonar Connect daemon.
+func (e *Engine) SetConnectFileIcon(fn func(path string, size int) ([]byte, error)) {
+	e.mu.Lock()
+	e.fileIcon = fn
+	e.mu.Unlock()
+}
+
+func (e *Engine) connectFileIcon() func(path string, size int) ([]byte, error) {
+	e.mu.RLock()
+	fn := e.fileIcon
+	e.mu.RUnlock()
+	return fn
+}
+
 // Engine is the unified Sonar core used by the desktop UI, headless daemon, and Android client.
 type Engine struct {
 	Config       *config.Config
@@ -61,6 +75,7 @@ type Engine struct {
 	identityDir        string
 	baseIgnorePrefixes []string
 	disableWatcher     bool
+	fileIcon           func(path string, size int) ([]byte, error)
 
 	icloudMu     sync.Mutex
 	icloudCancel context.CancelFunc
@@ -85,6 +100,8 @@ type Options struct {
 	// providers. Host-only embedders still need the local engine for sharing.
 	DisableRemoteHosts bool
 	OnTiming           func(stage string, dur time.Duration)
+	// FileIcon optionally overrides the host OS icon loader used by the Sonar Connect daemon.
+	FileIcon func(path string, size int) ([]byte, error)
 }
 
 func New(cfg *config.Config, opts Options) (*Engine, error) {
@@ -153,6 +170,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		Updater:        updater.New(updater.Options{}),
 		identityDir:    idDir,
 		disableWatcher: opts.DisableWatcher,
+		fileIcon:       opts.FileIcon,
 	}
 
 	fireStatusCallbacks := func() {

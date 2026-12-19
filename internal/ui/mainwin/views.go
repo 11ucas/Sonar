@@ -1368,6 +1368,12 @@ func (a *App) viewGridFileIcon(c *ui.Context, ent provider.Entry) {
 			return
 		}
 	}
+	if a.usesRemoteAppIcon(ent) {
+		if asset := a.thumbs.GetRemoteFileIcon(ent.HostID, ent.Path, ent.ModTime.UnixNano(), 128, a.win == nil); asset != nil && asset.Bitmap != nil {
+			ui.Image(c, asset.Bitmap).Size(gridIconSize, gridIconSize).Fit(ui.Contain).Shrink(0)
+			return
+		}
+	}
 	ui.Image(c, entryIcon(ent)).Size(gridIconSize, gridIconSize)
 }
 
@@ -1795,6 +1801,12 @@ func windowsBreadcrumbSegments(dir, home string) []crumb {
 func (a *App) viewFileIcon(c *ui.Context, ent provider.Entry, displaySize float32, pixelSize int) {
 	if a.usesNativeFileIcon(ent) {
 		if asset := a.thumbs.GetFileIcon(ent.Path, ent.ModTime.UnixNano(), pixelSize, a.win == nil); asset != nil && asset.Bitmap != nil {
+			ui.Image(c, asset.Bitmap).Size(displaySize, displaySize).Fit(ui.Contain).Shrink(0)
+			return
+		}
+	}
+	if a.usesRemoteAppIcon(ent) {
+		if asset := a.thumbs.GetRemoteFileIcon(ent.HostID, ent.Path, ent.ModTime.UnixNano(), pixelSize, a.win == nil); asset != nil && asset.Bitmap != nil {
 			ui.Image(c, asset.Bitmap).Size(displaySize, displaySize).Fit(ui.Contain).Shrink(0)
 			return
 		}
