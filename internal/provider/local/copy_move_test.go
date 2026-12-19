@@ -223,6 +223,10 @@ func TestCrossDeviceMoveFallbackCopyVerifyDelete(t *testing.T) {
 	oldTime := time.Date(2021, 1, 2, 3, 4, 5, 0, time.UTC)
 	_ = os.Chtimes(f, oldTime, oldTime)
 	haveLink := os.Symlink("sub/data.txt", filepath.Join(src, "link")) == nil
+	srcLinkTarget := ""
+	if haveLink {
+		srcLinkTarget, _ = os.Readlink(filepath.Join(src, "link"))
+	}
 
 	renameExclusiveFn = func(oldPath, newPath string) error {
 		if oldPath == src && newPath == dst {
@@ -257,8 +261,8 @@ func TestCrossDeviceMoveFallbackCopyVerifyDelete(t *testing.T) {
 		t.Fatalf("moved mtime = %v, want %v", fi.ModTime(), oldTime)
 	}
 	if haveLink {
-		if target, err := os.Readlink(filepath.Join(dst, "link")); err != nil || target != "sub/data.txt" {
-			t.Fatalf("moved symlink = %q err=%v", target, err)
+		if target, err := os.Readlink(filepath.Join(dst, "link")); err != nil || target != srcLinkTarget {
+			t.Fatalf("moved symlink = %q, want %q err=%v", target, srcLinkTarget, err)
 		}
 	}
 	entries, _ := os.ReadDir(root)

@@ -75,8 +75,11 @@ func TestE2ELocalFileOpsEngine(t *testing.T) {
 	oldTime := time.Date(2020, 2, 3, 4, 5, 6, 0, time.UTC)
 	_ = os.Chtimes(file, oldTime, oldTime)
 	haveSymlink := true
+	srcLinkTarget := ""
 	if err := os.Symlink("sub/note.txt", filepath.Join(srcDir, "link")); err != nil {
 		haveSymlink = false
+	} else {
+		srcLinkTarget, _ = os.Readlink(filepath.Join(srcDir, "link"))
 	}
 	jobID, err := eng.FileOps.StartBatchCopy(provider.LocalHostID, []fileops.MovePair{{Src: srcDir, Dst: dstDir}}, "E2E copy")
 	if err != nil {
@@ -103,8 +106,8 @@ func TestE2ELocalFileOpsEngine(t *testing.T) {
 		t.Fatalf("copied mode = %o, want 640", fi.Mode().Perm())
 	}
 	if haveSymlink {
-		if target, err := os.Readlink(filepath.Join(dstDir, "link")); err != nil || target != "sub/note.txt" {
-			t.Fatalf("copied symlink = %q err=%v", target, err)
+		if target, err := os.Readlink(filepath.Join(dstDir, "link")); err != nil || target != srcLinkTarget {
+			t.Fatalf("copied symlink = %q, want %q err=%v", target, srcLinkTarget, err)
 		}
 	}
 
