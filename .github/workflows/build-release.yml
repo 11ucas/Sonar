@@ -68,7 +68,7 @@ jobs:
             brew install nsis
           fi
 
-      - name: Package macOS, Linux, and Windows release artifacts
+      - name: Package macOS and Linux release artifacts
         env:
           SONAR_ALLOW_ADHOC: "1"
         run: |
@@ -78,11 +78,103 @@ jobs:
           ./packaging/macos/build-app.sh amd64 "${VERSION}"
           ./packaging/linux/build-tarball.sh amd64 "${VERSION}"
           ./packaging/linux/build-tarball.sh arm64 "${VERSION}"
-          ./packaging/windows/build-zip.sh amd64 "${VERSION}"
-          ./packaging/windows/build-zip.sh arm64 "${VERSION}"
-          ./packaging/windows/build-installer.sh amd64 "${VERSION}"
-          ./packaging/windows/build-installer.sh arm64 "${VERSION}"
-          ls -lh dist/*.dmg dist/*.zip dist/*.exe dist/*.tar.gz
+
+      - name: Build Windows binaries
+        run: |
+          set -euo pipefail
+          VERSION="${{ inputs.version }}"
+          rm -rf dist/windows-binaries
+          for arch in amd64 arm64; do
+            ./packaging/windows/build-binaries.sh "${arch}" "${VERSION}" "dist/windows-binaries/${arch}"
+          done
+          ls -lh dist/windows-binaries/*/*.exe
+
+      - name: Upload Windows binaries for SignPath
+        id: upload-windows-binaries
+        if: ${{ inputs.channel == 'main' && vars.SIGNPATH_PROJECT_SLUG != '' && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_SIGNING_POLICY_SLUG != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonar-windows-binaries-unsigned
+          path: dist/windows-binaries
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign Windows binaries with SignPath
+        id: sign-windows-binaries
+        if: ${{ steps.upload-windows-binaries.outcome == 'success' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-binaries
+          github-artifact-id: ${{ steps.upload-windows-binaries.outputs.artifact-id }}
+          parameters: |
+            version: "${{ inputs.version }}"
+          output-artifact-directory: dist/windows-binaries-signed
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: "3600"
+
+      - name: Use signed Windows binaries
+        if: ${{ steps.sign-windows-binaries.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          cp -R dist/windows-binaries-signed/. dist/windows-binaries/
+          rm -rf dist/windows-binaries-signed
+
+      - name: Package Windows portable ZIPs and installers
+        run: |
+          set -euo pipefail
+          VERSION="${{ inputs.version }}"
+          rm -rf dist/windows-installers
+          mkdir -p dist/windows-installers
+          for arch in amd64 arm64; do
+            SONAR_WINDOWS_BINARIES_DIR="$PWD/dist/windows-binaries/${arch}" \
+              ./packaging/windows/build-zip.sh "${arch}" "${VERSION}"
+            SONAR_WINDOWS_BINARIES_DIR="$PWD/dist/windows-binaries/${arch}" \
+              ./packaging/windows/build-installer.sh "${arch}" "${VERSION}"
+            cp "dist/Sonar-${VERSION}-windows-${arch}-setup.exe" dist/windows-installers/
+          done
+          ls -lh dist/*.zip dist/*.exe
+
+      - name: Upload Windows installers for SignPath
+        id: upload-windows-installers
+        if: ${{ inputs.channel == 'main' && vars.SIGNPATH_PROJECT_SLUG != '' && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_SIGNING_POLICY_SLUG != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonar-windows-installers-unsigned
+          path: dist/windows-installers
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign Windows installers with SignPath
+        id: sign-windows-installers
+        if: ${{ steps.upload-windows-installers.outcome == 'success' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-installer
+          github-artifact-id: ${{ steps.upload-windows-installers.outputs.artifact-id }}
+          parameters: |
+            version: "${{ inputs.version }}"
+          output-artifact-directory: dist/windows-installers-signed
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: "3600"
+
+      - name: Use signed Windows installers
+        if: ${{ steps.sign-windows-installers.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          cp -R dist/windows-installers-signed/. dist/
+          rm -rf dist/windows-installers-signed
+
+      - name: Clean Windows staging directories
+        if: always()
+        run: rm -rf dist/windows-binaries dist/windows-binaries-signed dist/windows-installers dist/windows-installers-signed
 
       - uses: actions/setup-java@v4
         with:

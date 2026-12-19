@@ -8,6 +8,9 @@
 *.app
 /sonar
 
+# Generated Windows resource objects
+/cmd/sonar/rsrc_windows_*.syso
+
 # Go test & coverage
 *.test
 *.out

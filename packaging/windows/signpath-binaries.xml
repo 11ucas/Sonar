@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set
+      product-name="Sonar"
+      product-version="${version}"
+      file-version="${version}"
+      copyright="MIT License"
+      original-filename="${file.name}">
+      <include path="*/sonar.exe" min-matches="1" max-matches="2" />
+      <include path="*/sonar-cli.exe" min-matches="1" max-matches="2" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>
