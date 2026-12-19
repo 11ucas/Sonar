@@ -1,0 +1,11 @@
+5f6e68cebfdf9a54e12bd44759fe1cbe84a60b495748fe34d87689206a271d9b  Sonar-0.4.8-alpha.refactor-sonar-connect.f5324cb-darwin-amd64.dmg
+484eb6eaedc81aef448540cd0832ac4c94cb73dabff28157a68f819c4128fbdb  Sonar-0.4.8-alpha.refactor-sonar-connect.f5324cb-darwin-arm64.dmg
+f6dacd7930577c6bc0fa41d9a9a9cf4b8510703b5de03270d9fd666b767a96cc  Sonar-0.4.8-alpha.refactor-sonar-connect.f5324cb-darwin-amd64.zip
+ccab6ca32a9406af8b3bfb3152f41ab9d894ed6136e532c514b4e9a47bc488d8  Sonar-0.4.8-alpha.refactor-sonar-connect.f5324cb-darwin-arm64.zip
+b38e845d73a2400f98cd32c36a49f06a99c586ecf581c02ca3a417fd5215131d  Sonar-0.4.8-alpha.refactor-sonar-connect.f5324cb-windows-amd64.zip
+5a9329681c02ac7bf49f81a78c3ecee7f75acfdc2853dcfbb3e8bdc02baffb2d  Sonar-0.4.8-alpha.refactor-sonar-connect.f5324cb-windows-arm64.zip
+2b38df2e4f7a360f40099cccd0cd39d9974f9c0caeb7b51dcb785fdc9a090d8f  Sonar-0.4.8-alpha.refactor-sonar-connect.f5324cb-windows-amd64-setup.exe
+43edc449f5345f6651f76c88cc4447cca07778225fb60980d093910bd128dd7d  Sonar-0.4.8-alpha.refactor-sonar-connect.f5324cb-windows-arm64-setup.exe
+552cb2060db74c0c60dc3d50cd1d835d41a2f9e37af0e03269eae0453d2ef17f  sonar-0.4.8-alpha.refactor-sonar-connect.f5324cb-linux-amd64.tar.gz
+0fa169007e8503336cc0093faa3924b5171065a9590825045e31c58bbade513c  sonar-0.4.8-alpha.refactor-sonar-connect.f5324cb-linux-arm64.tar.gz
+82c785d9c700b8ab948d1c96ffc17b7657872f9f242db5b22552d2ec52b956cc  Sonar-0.4.8-alpha.refactor-sonar-connect.f5324cb-android.apk
