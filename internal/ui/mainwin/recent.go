@@ -584,12 +584,18 @@ func (a *App) viewRecentListResults(c *ui.Context, t *Tab, dragState *dirPaneDra
 		header := a.stickyFileListHeader(c, "folder:column-header", topOffset)
 		cols := a.recentFileListColumns(header)
 		header.Children(func() {
-			ui.Text(c, a.t("pane.col_name")).FontSize(11.5).TextColor(p.TextMuted).Grow(1).Shrink(1).MinWidth(0)
+			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Justify(ui.Start).Children(func() {
+				a.viewFileListHeaderLabel(c, a.t("pane.col_name"), p.TextMuted)
+			})
 			if cols.Size {
-				ui.Text(c, a.t("pane.col_size")).FontSize(11.5).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
+				ui.Row(c).Width(fileListSizeColumnWidth).Shrink(0).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+					a.viewFileListHeaderLabel(c, a.t("pane.col_size"), p.TextMuted)
+				})
 			}
 			if cols.Time {
-				ui.Text(c, a.recentTimeColumnTitle(t.RecentTab)+" ↓").FontSize(11.5).TextColor(p.TextSecondary).Width(fileListTimeColumnWidth).Shrink(0).TextAlign(ui.End)
+				ui.Row(c).Width(fileListTimeColumnWidth).Shrink(0).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+					a.viewFileListHeaderLabel(c, a.recentTimeColumnTitle(t.RecentTab)+" ↓", p.TextSecondary)
+				})
 			}
 		})
 
