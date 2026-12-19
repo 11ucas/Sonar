@@ -54,6 +54,9 @@ func tabCurrentHistoryEntry(t *Tab) string {
 	if t == nil {
 		return ""
 	}
+	if t.trashView() {
+		return trashHistoryEntry
+	}
 	if t.recentView() {
 		return encodeRecentHistory(t.RecentTab)
 	}

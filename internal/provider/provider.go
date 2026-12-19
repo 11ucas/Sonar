@@ -21,6 +21,12 @@ var ErrUnsupported = errors.New("provider: operation not supported")
 
 var ErrNativeTagsUnsupported = errors.New("provider: native tags are not supported")
 
+// ErrTrashCrossVolume reports that Trash is not available across filesystem volumes.
+var ErrTrashCrossVolume = errors.New("provider: cannot move to Trash across volumes")
+
+// ErrTrashUnavailable reports that the system Trash/Recycle Bin cannot accept this item.
+var ErrTrashUnavailable = errors.New("provider: system Trash is unavailable for this item")
+
 // Capabilities describes which operations a provider supports.
 type Capabilities struct {
 	Readable        bool `json:"readable"`
@@ -78,6 +84,14 @@ type Entry struct {
 	CloudState      CloudState `json:"cloudState,omitempty"`
 	CloudStub       string     `json:"cloudStub,omitempty"`   // On-disk path for legacy .name.icloud stub files.
 	CloudAppDir     bool       `json:"cloudAppDir,omitempty"` // True for top-level aggregated iCloud App container folders.
+
+	// Trash metadata populated when browsing local trash/recycle bin entries.
+	TrashManaged      bool      `json:"trashManaged,omitempty"`
+	TrashOriginalPath string    `json:"trashOriginalPath,omitempty"`
+	TrashDeletedAt    time.Time `json:"trashDeletedAt,omitempty"`
+	TrashRestorable   bool      `json:"trashRestorable,omitempty"`
+	TrashBlockReason  string    `json:"trashBlockReason,omitempty"`
+	TrashInfoPath     string    `json:"trashInfoPath,omitempty"`
 }
 
 // IsCloudOnly reports whether this entry is not yet downloaded locally.

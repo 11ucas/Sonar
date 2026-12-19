@@ -741,7 +741,9 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 			if isS3Host(t.HostID) && t.CategoryID == "" {
 				a.viewS3DirectoryFooter(c, t)
 			}
-			if a.isTrashDir(t.HostID, t.Dir) && t.CategoryID == "" {
+			if t.trashView() {
+				a.viewTrashViewFooter(c, t)
+			} else if a.isTrashDir(t.HostID, t.Dir) && t.CategoryID == "" {
 				a.viewTrashDirectoryFooter(c, t)
 			}
 		})
@@ -749,6 +751,14 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 }
 
 func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDragState, underlay bool) {
+	if t.trashView() {
+		topOffset := float32(0)
+		if underlay {
+			topOffset = dirPaneTabsHeaderHeight + filePaneTopInset
+		}
+		a.viewTrashListResults(c, t, dragState, topOffset)
+		return
+	}
 	mode := a.effectiveViewMode(t)
 	if mode == ViewGallery {
 		a.viewGalleryWorkspace(c, t, dragState, underlay)
@@ -778,6 +788,11 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 	topOffset := float32(0)
 	if underlay {
 		topOffset = dirPaneTabsHeaderHeight + filePaneTopInset
+	}
+
+	if a.isTrashDirListing(t) {
+		a.viewStandardListResults(c, t, dragState, topOffset, underlay, true)
+		return
 	}
 
 	if mode == ViewGrid {
@@ -855,6 +870,7 @@ func (a *App) viewStandardListResults(c *ui.Context, t *Tab, dragState *dirPaneD
 	mode := a.effectiveViewMode(t)
 	showAdded := t.CategoryID == ""
 	tree := mode == ViewTree
+	trashListing := a.isTrashDirListing(t)
 	// List & Tree view shared clickable sort headers
 	listCol := ui.Column(c.Key("folder:list-content")).Grow(1).FillWidth()
 	if reveal {
@@ -892,7 +908,7 @@ func (a *App) viewStandardListResults(c *ui.Context, t *Tab, dragState *dirPaneD
 			selected := t.isPathSelected(ent.Path, i)
 			multiActive := len(t.SelectedSet) > 1
 			rowHeight := float32(32)
-			if t.CategoryID != "" {
+			if t.CategoryID != "" || trashListing {
 				rowHeight = 44
 			}
 			row := a.attachEntryDrag(
@@ -932,15 +948,25 @@ func (a *App) viewStandardListResults(c *ui.Context, t *Tab, dragState *dirPaneD
 				a.viewEntryRowIcon(c, ent)
 				dispName := a.entryDisplayName(ent)
 				nameCol := a.entryNameColor(ent)
-				if t.CategoryID != "" {
+				if t.CategoryID != "" || trashListing {
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
 						ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 							ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
 							a.viewEntryInlineTag(c, t, ent)
 							a.viewEntryDirPermissionTag(c, t, ent)
 						})
-						if parentDisp := a.compactParentPath(ent.HostID, ent.Path); parentDisp != "" {
-							ui.Text(c, parentDisp).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
+						subtitle := ""
+						if trashListing {
+							if strings.TrimSpace(ent.TrashOriginalPath) != "" {
+								subtitle = a.tf("trash.origin_prefix", ent.TrashOriginalPath)
+							} else {
+								subtitle = a.t("trash.origin_unknown")
+							}
+						} else {
+							subtitle = a.compactParentPath(ent.HostID, ent.Path)
+						}
+						if subtitle != "" {
+							ui.Text(c, subtitle).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
 						}
 					})
 				} else {
@@ -1464,8 +1490,14 @@ func (a *App) viewFileListMetaHeaders(c *ui.Context, t *Tab, cols fileListColumn
 	if cols.Size && a.sortHeaderBtn(c, t, a.t("pane.col_size"), SortSize, ui.End).Width(fileListSizeColumnWidth).Shrink(0).Clicked() {
 		a.toggleSortForTab(t, SortSize)
 	}
-	if cols.Added && a.sortHeaderBtn(c, t, a.t("pane.col_added"), SortAdded, ui.End).Width(fileListAddedColumnWidth).Shrink(0).Clicked() {
-		a.toggleSortForTab(t, SortAdded)
+	if cols.Added {
+		addedLabel := a.t("pane.col_added")
+		if a.isTrashDirListing(t) {
+			addedLabel = a.t("pane.col_deleted")
+		}
+		if a.sortHeaderBtn(c, t, addedLabel, SortAdded, ui.End).Width(fileListAddedColumnWidth).Shrink(0).Clicked() {
+			a.toggleSortForTab(t, SortAdded)
+		}
 	}
 }
 
@@ -1484,7 +1516,11 @@ func (a *App) viewFileListMetaCells(c *ui.Context, ent provider.Entry, cols file
 }
 
 func (a *App) viewAddedTime(c *ui.Context, ent provider.Entry) {
-	ui.Text(c, a.tr.CalendarTime(ent.AddedTime, time.Now())).FontSize(12).TextColor(a.entryMetaColor(ent)).Width(fileListAddedColumnWidth).Shrink(0).TextAlign(ui.End)
+	ts := ent.AddedTime
+	if ent.TrashManaged && !ent.TrashDeletedAt.IsZero() {
+		ts = ent.TrashDeletedAt
+	}
+	ui.Text(c, a.tr.CalendarTime(ts, time.Now())).FontSize(12).TextColor(a.entryMetaColor(ent)).Width(fileListAddedColumnWidth).Shrink(0).TextAlign(ui.End)
 }
 
 func (a *App) sortHeaderBtn(c *ui.Context, t *Tab, label string, field SortField, align ui.Align) ui.Element {

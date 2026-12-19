@@ -28,6 +28,7 @@ import (
 	spacepkg "github.com/11ucas/sonar/internal/space"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/11ucas/sonar/internal/transfer"
+	"github.com/11ucas/sonar/internal/trash"
 	"github.com/11ucas/sonar/internal/updater"
 )
 
@@ -41,6 +42,7 @@ type Engine struct {
 	Search       *search.Engine
 	Recent       *recent.Service
 	FileOps      *fileops.Manager
+	Trash        *trash.Service
 	Clipboard    *fileops.Clipboard
 	Space        *spacepkg.Service
 	SpaceArchive *spacepkg.ArchiveService
@@ -125,7 +127,17 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	searchEng := search.New(st)
 	searchEng.SetRegistry(reg)
 	searchEng.ConfigureSystemSearch(cfg.IndexRoots)
+	trashSvc := trash.NewLocalService(st)
 	fops := fileops.New(reg)
+	fops.SetTrashRecorder(func(ctx context.Context, originalPath, trashedPath string) {
+		trashSvc.RecordTrashed(ctx, originalPath, trashedPath)
+	})
+	fops.SetTrashForgetter(func(ctx context.Context, trashedPaths []string) {
+		_ = st.DeleteTrashRecords(ctx, trashedPaths)
+		for _, p := range trashedPaths {
+			trash.DeleteTrashMetadata(p)
+		}
+	})
 
 	pluginsDir := opts.UserPluginsDir
 	if pluginsDir == "" {
@@ -146,6 +158,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		Registry:       reg,
 		Search:         searchEng,
 		FileOps:        fops,
+		Trash:          trashSvc,
 		Clipboard:      &fileops.Clipboard{},
 		Preview:        prevMgr,
 		Updater:        updater.New(updater.Options{}),

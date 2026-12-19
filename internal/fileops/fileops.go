@@ -35,15 +35,16 @@ type MovePair struct {
 }
 
 type undoItem struct {
-	kind        opKind
-	hostID      provider.HostID
-	src         string
-	dst         string
-	moves       []MovePair
-	replaced    []MovePair // Src=original Dst path, Dst=trashedPath for safe-overwritten items
-	createdDirs []string
-	undoFn      func(context.Context) error
-	label       string
+	kind         opKind
+	hostID       provider.HostID
+	src          string
+	dst          string
+	moves        []MovePair
+	replaced     []MovePair // Src=original Dst path, Dst=trashedPath for safe-overwritten items
+	trashedPaths []string
+	createdDirs  []string
+	undoFn       func(context.Context) error
+	label        string
 }
 
 // Manager performs file operations through ProviderRegistry and maintains an undo stack.
@@ -52,10 +53,52 @@ type Manager struct {
 	mu               sync.Mutex
 	undo             []undoItem
 	compressInFlight map[string]bool
+	trashRecorder    func(ctx context.Context, originalPath, trashedPath string)
+	trashForgetter   func(ctx context.Context, trashedPaths []string)
 }
 
 func New(reg *provider.Registry) *Manager {
 	return &Manager{reg: reg}
+}
+
+// SetTrashRecorder installs a callback invoked after items are moved to Trash so
+// original-location metadata can be persisted for later Put Back.
+func (m *Manager) SetTrashRecorder(fn func(ctx context.Context, originalPath, trashedPath string)) {
+	m.mu.Lock()
+	m.trashRecorder = fn
+	m.mu.Unlock()
+}
+
+// SetTrashForgetter installs a callback invoked when trashed items are restored
+// through Undo so stale restore records can be removed.
+func (m *Manager) SetTrashForgetter(fn func(ctx context.Context, trashedPaths []string)) {
+	m.mu.Lock()
+	m.trashForgetter = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) recordTrash(ctx context.Context, originalPath, trashedPath string) {
+	m.mu.Lock()
+	fn := m.trashRecorder
+	m.mu.Unlock()
+	if fn != nil && trashedPath != "" {
+		fn(ctx, originalPath, trashedPath)
+	}
+}
+
+func (m *Manager) forgetTrash(ctx context.Context, trashedPaths ...string) {
+	m.mu.Lock()
+	fn := m.trashForgetter
+	m.mu.Unlock()
+	filtered := make([]string, 0, len(trashedPaths))
+	for _, p := range trashedPaths {
+		if p != "" {
+			filtered = append(filtered, p)
+		}
+	}
+	if fn != nil && len(filtered) > 0 {
+		fn(ctx, filtered)
+	}
 }
 
 func (m *Manager) pushUndo(it undoItem) {
@@ -253,6 +296,7 @@ func (m *Manager) Trash(ctx context.Context, hostID provider.HostID, path string
 		return err
 	}
 	if trashedPath != "" {
+		m.recordTrash(ctx, path, trashedPath)
 		m.pushUndo(undoItem{
 			kind:   opTrash,
 			hostID: hostID,
@@ -280,21 +324,25 @@ func (m *Manager) BatchTrash(ctx context.Context, hostID provider.HostID, paths 
 		return 0, fmt.Errorf("unknown host: %s", hostID)
 	}
 	var moved []MovePair
+	var trashedPaths []string
 	for _, src := range paths {
 		trashedPath, err := p.MoveToTrash(ctx, src)
 		if err != nil {
 			return len(moved), err
 		}
 		if trashedPath != "" {
+			m.recordTrash(ctx, src, trashedPath)
 			moved = append(moved, MovePair{Src: src, Dst: trashedPath})
+			trashedPaths = append(trashedPaths, trashedPath)
 		}
 	}
 	if len(moved) > 0 {
 		m.pushUndo(undoItem{
-			kind:   opBatchMove,
-			hostID: hostID,
-			moves:  moved,
-			label:  fmt.Sprintf("Trash %d items", len(moved)),
+			kind:         opBatchMove,
+			hostID:       hostID,
+			moves:        moved,
+			trashedPaths: trashedPaths,
+			label:        fmt.Sprintf("Trash %d items", len(moved)),
 		})
 	}
 	return len(moved), nil
@@ -360,16 +408,24 @@ func (m *Manager) BatchMove(ctx context.Context, hostID provider.HostID, pairs [
 		done = append(done, pair)
 	}
 	if len(done) > 0 {
+		var trashedPaths []string
+		for _, rep := range replaced {
+			m.recordTrash(ctx, rep.Src, rep.Dst)
+			if rep.Dst != "" {
+				trashedPaths = append(trashedPaths, rep.Dst)
+			}
+		}
 		if label == "" {
 			label = fmt.Sprintf("Move %d files", len(done))
 		}
 		m.pushUndo(undoItem{
-			kind:        opBatchMove,
-			hostID:      hostID,
-			moves:       done,
-			replaced:    replaced,
-			createdDirs: createdDirs,
-			label:       label,
+			kind:         opBatchMove,
+			hostID:       hostID,
+			moves:        done,
+			replaced:     replaced,
+			trashedPaths: trashedPaths,
+			createdDirs:  createdDirs,
+			label:        label,
 		})
 	}
 	return len(done), nil
@@ -401,6 +457,9 @@ func (m *Manager) Undo(ctx context.Context) (string, error) {
 		if err := p.Rename(ctx, it.dst, it.src); err != nil {
 			return "", err
 		}
+		if it.kind == opTrash {
+			m.forgetTrash(ctx, it.dst)
+		}
 	case opCopy, opMkdir:
 		if err := p.DeletePermanent(ctx, it.dst); err != nil {
 			return "", err
@@ -418,6 +477,7 @@ func (m *Manager) Undo(ctx context.Context) (string, error) {
 				}
 			}
 		}
+		m.forgetTrash(ctx, it.trashedPaths...)
 		// Remove newly created folders only if they are now empty.
 		for i := len(it.createdDirs) - 1; i >= 0; i-- {
 			if entries, err := p.ListDir(ctx, it.createdDirs[i]); err == nil && len(entries) == 0 {

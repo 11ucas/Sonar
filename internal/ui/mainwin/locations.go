@@ -41,10 +41,17 @@ func (a *App) showLocationsSection(t *Tab) bool {
 }
 
 func (a *App) trashDir() string {
-	if a.effectivePlatform() != "darwin" || strings.TrimSpace(a.homeDir) == "" {
+	if strings.TrimSpace(a.homeDir) == "" {
 		return ""
 	}
-	return filepath.Join(filepath.Clean(a.homeDir), ".Trash")
+	switch a.effectivePlatform() {
+	case "darwin":
+		return filepath.Join(filepath.Clean(a.homeDir), ".Trash")
+	case "linux":
+		return locations.ResolveLinuxTrashDir(os.Getenv("XDG_DATA_HOME"), a.homeDir)
+	default:
+		return ""
+	}
 }
 
 func (a *App) isTrashDir(hostID provider.HostID, dir string) bool {
@@ -84,7 +91,7 @@ func (a *App) isMacVolumeRoot(hostID provider.HostID, dir string) bool {
 }
 
 func (a *App) tabSupportsPathEdit(t *Tab) bool {
-	if t == nil || t.recentView() || t.spaceView() {
+	if t == nil || t.recentView() || t.spaceView() || t.trashView() {
 		return false
 	}
 	dir := a.tabDisplayDir(t)
@@ -332,15 +339,26 @@ func (a *App) redirectTabsLeavingVolume(mountPath, fallbackDir string) {
 }
 
 func (a *App) requestEmptyTrash() {
-	td := a.trashDir()
-	if td == "" || !a.macTrashHasItems {
-		return
+	if a.effectivePlatform() == "windows" {
+		svc := a.trashService()
+		if svc == nil {
+			return
+		}
+		items, err := svc.List(context.Background())
+		if err != nil || len(items) == 0 {
+			return
+		}
+	} else {
+		td := a.trashDir()
+		if td == "" || (!a.macTrashHasItems && !a.trashHasItems()) {
+			return
+		}
 	}
 	a.markWindowInteracted()
 	a.confirmThen(&confirmRequest{
-		title:       a.t("trash.empty_confirm_title"),
-		message:     a.t("trash.empty_confirm_desc"),
-		action:      a.t("trash.empty_confirm_btn"),
+		title:       a.emptyTrashConfirmTitle(),
+		message:     a.emptyTrashConfirmDesc(),
+		action:      a.emptyTrashConfirmBtn(),
 		cancel:      a.t("dialog.cancel"),
 		destructive: true,
 	}, func(confirmed bool) {
@@ -351,26 +369,71 @@ func (a *App) requestEmptyTrash() {
 }
 
 func (a *App) executeEmptyTrash() {
+	if a.effectivePlatform() == "windows" {
+		svc := a.trashService()
+		if svc == nil {
+			return
+		}
+		if _, err := svc.Empty(context.Background()); err != nil {
+			a.setTrashFeedback(a.tf("note.empty_trash_failed", err))
+			return
+		}
+		a.clearTrashRecords()
+		a.macTrashHasItems = false
+		a.setTrashFeedback(a.t("note.emptied_trash"))
+		a.reloadVisibleTabs()
+		return
+	}
 	td := a.trashDir()
 	if td == "" {
 		return
 	}
-	emptyFn := a.macEmptyTrashFn
-	if emptyFn == nil {
-		emptyFn = emptyLocalTrashDir
-	}
-	if err := emptyFn(td); err != nil {
-		a.statusNote = a.tf("note.empty_trash_failed", err)
-		return
+	if a.effectivePlatform() == "linux" {
+		if err := emptyFreeDesktopTrashDir(td); err != nil {
+			a.setTrashFeedback(a.tf("note.empty_trash_failed", err))
+			return
+		}
+		a.clearTrashRecords()
+	} else {
+		emptyFn := a.macEmptyTrashFn
+		if emptyFn == nil {
+			emptyFn = emptyLocalTrashDir
+		}
+		if err := emptyFn(td); err != nil {
+			a.setTrashFeedback(a.tf("note.empty_trash_failed", err))
+			return
+		}
+		a.clearTrashRecords()
 	}
 	a.macTrashHasItems = false
-	a.statusNote = a.t("note.emptied_trash")
+	a.setTrashFeedback(a.t("note.emptied_trash"))
 	for _, tab := range a.allTabs() {
 		if tab != nil && a.isInTrash(tab.HostID, tab.Dir) {
 			a.navigateTo(tab, provider.LocalHostID, td, "")
 		}
 	}
 	a.reloadVisibleTabs()
+}
+
+func emptyFreeDesktopTrashDir(trashFilesDir string) error {
+	if err := emptyLocalTrashDir(trashFilesDir); err != nil {
+		return err
+	}
+	infoDir := filepath.Join(filepath.Dir(trashFilesDir), "info")
+	entries, err := os.ReadDir(infoDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var firstErr error
+	for _, entry := range entries {
+		if err := os.RemoveAll(filepath.Join(infoDir, entry.Name())); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 func emptyLocalTrashDir(trashDir string) error {
@@ -397,14 +460,14 @@ func (a *App) requestDeleteImmediately(t *Tab, ents []provider.Entry) {
 	a.markWindowInteracted()
 	var msg string
 	if len(ents) == 1 {
-		msg = a.tf("trash.delete_confirm_desc", ents[0].Name)
+		msg = a.tf(a.deleteConfirmDescSingle(), ents[0].Name)
 	} else {
-		msg = a.tf("trash.delete_confirm_desc_n", len(ents))
+		msg = a.tf(a.deleteConfirmDescMulti(), len(ents))
 	}
 	a.confirmThen(&confirmRequest{
-		title:       a.t("trash.delete_confirm_title"),
+		title:       a.deleteConfirmTitle(),
 		message:     msg,
-		action:      a.t("trash.delete_confirm_btn"),
+		action:      a.deleteConfirmBtn(),
 		cancel:      a.t("dialog.cancel"),
 		destructive: true,
 	}, func(confirmed bool) {
@@ -427,9 +490,13 @@ func (a *App) executeDeleteImmediately(t *Tab, ents []provider.Entry) {
 			}
 			continue
 		}
+		if ent.TrashInfoPath != "" {
+			_ = os.Remove(ent.TrashInfoPath)
+		}
 		paths = append(paths, ent.Path)
 	}
 	if len(paths) > 0 {
+		a.deleteTrashRecords(paths)
 		if t != nil {
 			t.clearSelection()
 		}
@@ -438,11 +505,11 @@ func (a *App) executeDeleteImmediately(t *Tab, ents []provider.Entry) {
 		a.reloadVisibleTabs()
 	}
 	if firstErr != nil {
-		a.statusNote = a.tf("note.trash_failed", firstErr.Error())
+		a.setTrashFeedback(a.tf("note.trash_failed", firstErr.Error()))
 	} else if len(paths) == 1 {
-		a.statusNote = a.tf("note.trashed_one", ents[0].Name)
+		a.setTrashFeedback(a.tf("note.trash_deleted_one", ents[0].Name))
 	} else if len(paths) > 1 {
-		a.statusNote = a.tf("note.trashed_many", len(paths))
+		a.setTrashFeedback(a.tf("note.trash_deleted_many", len(paths)))
 	}
 }
 
@@ -650,7 +717,7 @@ func (a *App) viewSidebarTrashRow(c *ui.Context, t *Tab, td string) {
 			a.splitDirWithEntry(a.activeDirPaneID, ent, SplitVertical)
 		}
 		m.Separator()
-		if m.Item(a.t("menu.empty_trash")).Danger().Disabled(!a.macTrashHasItems).Chosen() {
+		if m.Item(a.emptyTrashMenuLabel()).Danger().Disabled(!a.trashHasItems()).Chosen() {
 			a.requestEmptyTrash()
 		}
 	}, a.contextMenuOptions())
@@ -676,6 +743,13 @@ func (a *App) buildLocationDirContextMenu(m *ui.Menu, ent provider.Entry, dirPat
 	if m.Item(termLabel).Icon(termIcon).Chosen() {
 		a.openInTerminal(dirPath, true)
 	}
+	if a.isTrashDir(ent.HostID, dirPath) {
+		m.Separator()
+		if m.Item(a.emptyTrashMenuLabel()).Danger().Disabled(!a.trashHasItems()).Chosen() {
+			a.requestEmptyTrash()
+		}
+		return
+	}
 	if vol != nil && vol.Ejectable {
 		m.Separator()
 		if m.Item(a.t("menu.eject")).Chosen() {
@@ -688,38 +762,12 @@ func (a *App) viewTrashDirectoryFooter(c *ui.Context, t *Tab) {
 	if t == nil || !a.isTrashDir(t.HostID, t.Dir) {
 		return
 	}
-	p := a.palette
 	hasItems := a.macTrashHasItems || len(t.Entries) > 0
-	label := a.t("trash.banner_hint")
+	hint := a.trashHintLabel()
 	if !hasItems {
-		label = a.t("trash.banner_empty")
+		hint = a.trashEmptyLabel()
 	}
-
-	ui.Row(c.Key("trash-footer")).FillWidth().Padding(8, filePaneEdgeInset, 10, 0).AlignItems(ui.Center).Gap(8).
-		Children(func() {
-			ui.Icon(c, theme.IconTrash).Size(14, 14).TextColor(p.TextMuted)
-			ui.Text(c, label).FontSize(12).TextColor(p.TextSecondary).Grow(1)
-
-			emptyBtn := ui.Row(c.Key("trash-footer-empty")).Height(26).PaddingX(10).Gap(5).
-				AlignItems(ui.Center).Justify(ui.Center).Radius(6)
-			if hasItems {
-				emptyBtn.Cursor(ui.CursorPointer).Background(p.BgHover).Border(1, p.BorderDefault)
-				if emptyBtn.Hovered() {
-					emptyBtn.Background(p.BgActive)
-				}
-				emptyBtn.Children(func() {
-					ui.Text(c, a.t("sidebar.empty_trash_btn")).FontSize(11.5).FontWeight(500).TextColor(p.AccentDanger).SingleLine()
-				})
-				if emptyBtn.Clicked() {
-					a.macTrashHasItems = true
-					a.requestEmptyTrash()
-				}
-			} else {
-				emptyBtn.Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-					ui.Text(c, a.t("sidebar.empty_trash_btn")).FontSize(11.5).FontWeight(500).TextColor(p.TextMuted).SingleLine()
-				})
-			}
-		})
+	a.viewTrashFooterBar(c, t, hasItems, hint, "trash-footer")
 }
 
 func (a *App) viewSidebarPlatformLocationsSection(c *ui.Context, t *Tab) {
@@ -728,6 +776,10 @@ func (a *App) viewSidebarPlatformLocationsSection(c *ui.Context, t *Tab) {
 		loc := item
 		icon, iconColor := a.locationIconAndColor(loc.Kind)
 		label := a.locationDisplayLabel(loc)
+		if loc.Kind == locations.KindTrash && a.effectivePlatform() == "windows" {
+			a.viewSidebarInAppTrashRow(c, t, icon, iconColor, label)
+			continue
+		}
 		if loc.ExternalApp {
 			a.viewSidebarExternalTrashRow(c, icon, iconColor, label)
 			continue

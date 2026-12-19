@@ -12,6 +12,7 @@ import (
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/locations"
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/trash"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
@@ -323,16 +324,19 @@ func TestSidebarPlatformLocationsWindowsAndLinux(t *testing.T) {
 		t.Fatalf("expected tab Dir %q after clicking System (C:), got %q", driveC, got)
 	}
 
-	// Clicking Recycle Bin invokes OS handler and does not navigate current tab
+	// Clicking Recycle Bin opens the in-app recycle bin view instead of an external app
+	app.trashSvcFn = func() *trash.Service {
+		return trash.NewService(&trash.WindowsBackend{}, app.eng.Store)
+	}
 	if err := tt.Click("回收站"); err != nil {
 		t.Fatalf("click Recycle Bin: %v", err)
 	}
 	tt.Frame()
-	if trashOpened != 1 {
-		t.Fatalf("expected openSystemTrashFn called once, got %d", trashOpened)
+	if trashOpened != 0 {
+		t.Fatalf("expected external recycle handler not called, got %d", trashOpened)
 	}
-	if got := cleanPathForHost(provider.LocalHostID, app.curTab().Dir); got != cleanPathForHost(provider.LocalHostID, driveC) {
-		t.Fatalf("expected tab Dir to remain %q after clicking Recycle Bin, got %q", driveC, got)
+	if !app.curTab().trashView() {
+		t.Fatalf("expected clicking Recycle Bin to open in-app trash view")
 	}
 
 	// 2. Linux Locations: File System (/), removable mount, and Trash directory
