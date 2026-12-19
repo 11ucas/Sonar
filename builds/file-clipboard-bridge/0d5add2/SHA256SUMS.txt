@@ -1,0 +1,11 @@
+997de11afd3c04fe6b897ffb24909a2b546621614206a11bf262aefbc2896e1b  Sonar-0.4.8-alpha.file-clipboard-bridge.0d5add2-darwin-amd64.dmg
+d5faece010c3eb04786ed759ee9bb0b7c315ea2936fc62a725cc4e1038b4bfad  Sonar-0.4.8-alpha.file-clipboard-bridge.0d5add2-darwin-arm64.dmg
+aa127d179901cd65eaaa0af717675c0109c575fb2e1e650ad91874411c874671  Sonar-0.4.8-alpha.file-clipboard-bridge.0d5add2-darwin-amd64.zip
+8766c2c9f3446d3a8b473028cb9fde4b9fde714127e913fb2a03ec2b15c17773  Sonar-0.4.8-alpha.file-clipboard-bridge.0d5add2-darwin-arm64.zip
+5be0e8571f8dd12de5e0ac95ba839640b831796a948e3fc0abff1cd7150a1eec  Sonar-0.4.8-alpha.file-clipboard-bridge.0d5add2-windows-amd64.zip
+02924df4bd7bf45065622c7ae5df1f10de300043b9cb22a4609278164423bab4  Sonar-0.4.8-alpha.file-clipboard-bridge.0d5add2-windows-arm64.zip
+67a266b99ec81f6895e06acf94fdf205e66bf658015f48753255b5ecebee9b45  Sonar-0.4.8-alpha.file-clipboard-bridge.0d5add2-windows-amd64-setup.exe
+e5ba4bd1564befa6dddca85327f45e1fc7e86c2fa1b732ee837b1869080e4786  Sonar-0.4.8-alpha.file-clipboard-bridge.0d5add2-windows-arm64-setup.exe
+aa732f4d69136dfa35e808fe767d5730e9dcf2c10461180c904c746abed7307d  sonar-0.4.8-alpha.file-clipboard-bridge.0d5add2-linux-amd64.tar.gz
+ddf9ed3f775b7257fc40750557b59e5e33c63ea3734a1982898372d5e48c20d5  sonar-0.4.8-alpha.file-clipboard-bridge.0d5add2-linux-arm64.tar.gz
+c9b04c03f179e18a73ba29e2d5e21f43d4584a74d425430b71b61bef893d0896  Sonar-0.4.8-alpha.file-clipboard-bridge.0d5add2-android.apk
