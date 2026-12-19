@@ -101,7 +101,7 @@ const (
 	NativeTagSortModified
 )
 
-const currentSchemaVersion = 8
+const currentSchemaVersion = 9
 
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
 func Open(dbPath string) (*Store, error) {
@@ -322,6 +322,56 @@ func (s *Store) migrate(fileBacked bool) error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_space_items_added ON space_items(added_at DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_space_items_expires ON space_items(expires_at);`,
+		`CREATE TABLE IF NOT EXISTS sync_configs (
+			id                  TEXT PRIMARY KEY,
+			source_path         TEXT NOT NULL UNIQUE,
+			target_host_id      TEXT NOT NULL,
+			target_host_name    TEXT NOT NULL DEFAULT '',
+			target_kind         TEXT NOT NULL DEFAULT '',
+			target_path         TEXT NOT NULL,
+			target_display_path TEXT NOT NULL DEFAULT '',
+			mode                TEXT NOT NULL DEFAULT 'realtime',
+			daily_time          TEXT NOT NULL DEFAULT '02:00',
+			include_rules_json  TEXT NOT NULL DEFAULT '[]',
+			ignore_rules_json   TEXT NOT NULL DEFAULT '[]',
+			enabled             INTEGER NOT NULL DEFAULT 1,
+			created_at          INTEGER NOT NULL,
+			updated_at          INTEGER NOT NULL
+		);`,
+		`CREATE TABLE IF NOT EXISTS sync_file_states (
+			config_id        TEXT NOT NULL REFERENCES sync_configs(id) ON DELETE CASCADE,
+			rel_path         TEXT NOT NULL,
+			source_path      TEXT NOT NULL,
+			last_status      TEXT NOT NULL DEFAULT '',
+			last_error       TEXT NOT NULL DEFAULT '',
+			last_attempt_at  INTEGER NOT NULL DEFAULT 0,
+			last_success_at  INTEGER NOT NULL DEFAULT 0,
+			source_size      INTEGER NOT NULL DEFAULT 0,
+			source_mtime_ns  INTEGER NOT NULL DEFAULT 0,
+			target_size      INTEGER NOT NULL DEFAULT 0,
+			target_mtime_ns  INTEGER NOT NULL DEFAULT 0,
+			failure_event    INTEGER NOT NULL DEFAULT 0,
+			failure_unread   INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (config_id, rel_path)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_sync_states_path ON sync_file_states(source_path, failure_unread);`,
+		`CREATE TABLE IF NOT EXISTS sync_history (
+			id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+			config_id           TEXT NOT NULL,
+			source_path         TEXT NOT NULL,
+			rel_path            TEXT NOT NULL,
+			file_name           TEXT NOT NULL,
+			target_host_id      TEXT NOT NULL DEFAULT '',
+			target_host_name    TEXT NOT NULL DEFAULT '',
+			target_kind         TEXT NOT NULL DEFAULT '',
+			target_display_path TEXT NOT NULL DEFAULT '',
+			status              TEXT NOT NULL,
+			error               TEXT NOT NULL DEFAULT '',
+			completed_at        INTEGER NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_sync_history_config ON sync_history(config_id, completed_at DESC, id DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_sync_history_source ON sync_history(source_path, completed_at DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_sync_history_completed ON sync_history(completed_at DESC);`,
 	}
 
 	for _, stmt := range stmts {

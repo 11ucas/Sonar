@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/11ucas/sonar/internal/config"
 )
 
 // HostState is the durable identity of a Sonar Connect relay room.
@@ -78,6 +80,9 @@ func saveJSONFile(path string, value any) error {
 func LoadHostState(identityDir string) (HostState, error) {
 	var state HostState
 	err := loadJSONFile(hostStatePath(identityDir), &state)
+	if err == nil {
+		state.RelayURL = config.MigrateConnectRelayURL(state.RelayURL)
+	}
 	return state, err
 }
 
@@ -98,6 +103,9 @@ func RemoveHostState(identityDir string) error {
 func LoadClientToken(identityDir, hostID string) (ClientToken, error) {
 	var token ClientToken
 	err := loadJSONFile(clientTokenPath(identityDir, hostID), &token)
+	if err == nil {
+		token.RelayURL = config.MigrateConnectRelayURL(token.RelayURL)
+	}
 	return token, err
 }
 

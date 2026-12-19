@@ -11,12 +11,13 @@ import (
 // result through confirmWaitContext; UI callers register onDone instead so
 // the UI thread never blocks on itself.
 type confirmRequest struct {
-	title       string
-	message     string
-	detail      string
-	action      string
-	cancel      string
-	destructive bool
+	title        string
+	message      string
+	detail       string
+	action       string
+	cancel       string
+	destructive  bool
+	illustration func(*ui.Context)
 
 	result chan bool
 	onDone func(bool)
@@ -206,6 +207,10 @@ func (a *App) viewConfirmPanel(c *ui.Context, req *confirmRequest) {
 			})
 			ui.Text(c, req.title).FontSize(15).FontWeight(600).TextColor(p.TextPrimary).Grow(1)
 		})
+
+		if req.illustration != nil {
+			req.illustration(c)
+		}
 
 		ui.Text(c, req.message).FontSize(12.5).TextColor(p.TextSecondary)
 

@@ -14,17 +14,15 @@ const (
 	TransportDirect = "direct"
 	TransportRelay  = "relay"
 
-	InviteTTL = 10 * time.Minute
 	TicketTTL = 30 * time.Second
 )
 
-// Invite is the non-secret room metadata plus the one-time pairing secret.
+// Invite is the room metadata plus the pairing secret shown in the QR code/URL.
 type Invite struct {
 	RelayURL    string
 	RoomID      string
 	Secret      string
 	Fingerprint string
-	ExpiresAt   time.Time
 }
 
 // ParseInvite parses https://relay/c/<room>#invite=<secret>&fp=<fingerprint>.
@@ -65,7 +63,7 @@ func ParseInvite(raw string) (Invite, error) {
 }
 
 // BuildInvite renders the invitation without placing secrets in the request path.
-func BuildInvite(relayURL, roomID, secret, fingerprint string, expiresAt time.Time) (string, error) {
+func BuildInvite(relayURL, roomID, secret, fingerprint string) (string, error) {
 	base, err := normalizeRelayURL(relayURL)
 	if err != nil {
 		return "", err
