@@ -19,13 +19,16 @@ const (
 	macVolumeInternal macVolumeKind = iota
 	macVolumeExternal
 	macVolumeOptical
+	macVolumeNetwork
 )
 
 type macVolumeInfo struct {
-	Name      string
-	Path      string
-	Kind      macVolumeKind
-	Ejectable bool
+	Name       string
+	Path       string
+	Kind       macVolumeKind
+	Ejectable  bool
+	TotalBytes uint64
+	FreeBytes  uint64
 }
 
 func (a *App) showLocationsSection(t *Tab) bool {
@@ -276,7 +279,11 @@ func (a *App) ejectMacVolume(vol macVolumeInfo) {
 	a.markWindowInteracted()
 	ejectFn := a.macVolumeEjectFn
 	if ejectFn == nil {
-		ejectFn = ejectMacVolumeDarwin
+		if vol.Kind == macVolumeNetwork {
+			ejectFn = ejectMacNetworkVolumeDarwin
+		} else {
+			ejectFn = ejectMacVolumeDarwin
+		}
 	}
 	win := a.win
 	fallbackDir := a.homeDir
@@ -289,6 +296,7 @@ func (a *App) ejectMacVolume(vol macVolumeInfo) {
 		apply := func() {
 			if err != nil {
 				a.statusNote = a.tf("note.eject_failed", vol.Name, err)
+				a.showNetworkAlert(a.t("locations.alert_title"), a.tf("note.eject_failed", vol.Name, err))
 			} else {
 				a.statusNote = a.tf("note.ejected", vol.Name)
 				a.redirectTabsLeavingVolume(vol.Path, fallbackDir)
@@ -484,16 +492,19 @@ func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
 		return
 	}
 
-	a.sidebarSectionLabel(c.Key("sidebar:locations-header"), a.t("sidebar.locations"))
+	a.viewSidebarLocationsHeader(c)
 
 	// 1. iCloud Drive
 	a.viewSidebarICloudRow(c, t)
 
-	// 2. Mounted Disks & Optical Drives
+	// 2. Mounted Disks, Optical Drives & Network Volumes
 	for _, vol := range a.macVolumes {
 		icon := theme.IconHardDrive
-		if vol.Kind == macVolumeOptical {
+		switch vol.Kind {
+		case macVolumeOptical:
 			icon = theme.IconDisc
+		case macVolumeNetwork:
+			icon = theme.IconNetworkDrive
 		}
 		a.viewSidebarVolumeRow(c, t, vol, icon)
 	}
@@ -507,18 +518,86 @@ func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
 	a.viewSidebarSpaceRow(c, t)
 }
 
-func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, key string, icon *ui.SVG, iconColor ui.Color, label, dirPath string, ejectable bool, isOptical bool) {
+func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, item locations.Item, icon *ui.SVG, iconColor ui.Color, label string) {
 	p := a.palette
+	dirPath := item.Path
 	cleanTarget := cleanPathForHost(provider.LocalHostID, dirPath)
 	active := t.CategoryID == "" && cleanPathForHost(t.HostID, t.Dir) == cleanTarget
+	isWindows := a.effectivePlatform() == "windows"
+	canDisconnect := isWindows && item.Kind == locations.KindNetwork && item.VolumeTag != ""
+	canEject := isWindows && (item.Kind == locations.KindRemovable || item.Kind == locations.KindOptical) && item.VolumeTag != ""
 
-	row := a.sidebarRow(c.Key(key), icon, iconColor, label, 0, false, active, ui.Color{}).
-		Drag(SidebarDragPayload{
-			Kind:   SidebarDragFavorite,
-			HostID: provider.LocalHostID,
-			Path:   dirPath,
-			Name:   label,
-		})
+	rowH := float32(30)
+	if item.HasCapacity() || item.Offline {
+		rowH = 44
+	}
+	row := ui.Row(c.Key("sidebar:loc:" + item.ID)).FillWidth().Height(rowH).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+	targetBg := transparentOf(p.BgHover)
+	targetText := p.TextSecondary
+	if active {
+		targetBg = p.BgActive
+		targetText = p.TextPrimary
+	} else if row.Hovered() {
+		targetBg = p.BgHover
+		targetText = p.TextPrimary
+	}
+	bg := row.AnimateColor("bg", targetBg, hoverColorAnim)
+	textCol := row.AnimateColor("fg", targetText, hoverColorAnim)
+	if bg.A > 0 {
+		row.Background(bg)
+	}
+	if iconColor == (ui.Color{}) {
+		iconColor = textCol
+	}
+	var actionClicked bool
+	row.Children(func() {
+		ui.Icon(c, icon).Size(15, 15).TextColor(iconColor)
+		if item.HasCapacity() || item.Offline {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+				ui.Text(c, label).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle()
+				if item.Offline {
+					offlineTxt := ui.Text(c, a.t("location.network_offline")).FontSize(10.5).TextColor(p.TextMuted).SingleLine()
+					a.glassTooltip(c, offlineTxt, a.t("location.network_offline_tip"))
+				} else {
+					capTxt := ui.Text(c, a.capacitySummaryText(item.TotalBytes, item.FreeBytes)).FontSize(10.5).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
+					a.glassTooltip(c, capTxt, a.capacityTooltipText(item.TotalBytes, item.FreeBytes))
+				}
+			})
+		} else {
+			ui.Text(c, label).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
+		}
+		if canDisconnect || canEject {
+			btnKey := "sidebar:loc:eject:" + item.ID
+			if canDisconnect {
+				btnKey = "sidebar:loc:disconnect:" + item.ID
+			}
+			actionBtn := ui.Box(c.Key(btnKey)).Size(22, 22).Radius(5).
+				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
+			tip := a.tf("sidebar.eject_drive_tip", label)
+			if canDisconnect {
+				tip = a.tf("sidebar.disconnect_drive_tip", label)
+			}
+			a.glassTooltip(c, actionBtn, tip)
+			targetFg := p.TextMuted
+			if actionBtn.Hovered() {
+				actionBtn.Background(p.BgActive)
+				targetFg = p.TextPrimary
+			}
+			actionBtn.Children(func() {
+				ui.Icon(c, theme.IconEject).Size(12, 12).TextColor(targetFg)
+			})
+			if actionBtn.Clicked() {
+				actionClicked = true
+			}
+		}
+	})
+
+	row.Drag(SidebarDragPayload{
+		Kind:   SidebarDragFavorite,
+		HostID: provider.LocalHostID,
+		Path:   dirPath,
+		Name:   label,
+	})
 	if _, over := ui.DragOver[DragPayload](row); over {
 		row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 	}
@@ -534,8 +613,24 @@ func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, key string, icon 
 	}
 	row.PopoverMenu(func(m *ui.Menu) {
 		a.buildLocationDirContextMenu(m, ent, dirPath, nil)
+		if canDisconnect || canEject {
+			m.Separator()
+			if canDisconnect {
+				if m.Item(a.t("menu.disconnect")).Chosen() {
+					a.disconnectPlatformDrive(item)
+				}
+			} else if m.Item(a.t("menu.eject_drive")).Chosen() {
+				a.ejectPlatformVolume(item)
+			}
+		}
 	}, a.contextMenuOptions())
-	if row.Clicked() {
+	if actionClicked {
+		if canDisconnect {
+			a.disconnectPlatformDrive(item)
+		} else {
+			a.ejectPlatformVolume(item)
+		}
+	} else if row.Clicked() {
 		a.navigateTo(t, provider.LocalHostID, dirPath, "")
 	}
 }
@@ -545,8 +640,12 @@ func (a *App) viewSidebarVolumeRow(c *ui.Context, t *Tab, vol macVolumeInfo, ico
 	cleanTarget := cleanPathForHost(provider.LocalHostID, vol.Path)
 	active := t.CategoryID == "" && cleanPathForHost(t.HostID, t.Dir) == cleanTarget
 
+	rowH := float32(30)
+	if vol.TotalBytes > 0 {
+		rowH = 44
+	}
 	var ejectClicked bool
-	row := ui.Row(c.Key("sidebar:loc:vol:" + vol.Path)).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+	row := ui.Row(c.Key("sidebar:loc:vol:" + vol.Path)).FillWidth().Height(rowH).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
 	targetBg := transparentOf(p.BgHover)
 	targetText := p.TextSecondary
 	if active {
@@ -563,7 +662,15 @@ func (a *App) viewSidebarVolumeRow(c *ui.Context, t *Tab, vol macVolumeInfo, ico
 	}
 	row.Children(func() {
 		ui.Icon(c, icon).Size(15, 15).TextColor(textCol)
-		ui.Text(c, vol.Name).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
+		if vol.TotalBytes > 0 {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+				ui.Text(c, vol.Name).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle()
+				capTxt := ui.Text(c, a.capacitySummaryText(vol.TotalBytes, vol.FreeBytes)).FontSize(10.5).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
+				a.glassTooltip(c, capTxt, a.capacityTooltipText(vol.TotalBytes, vol.FreeBytes))
+			})
+		} else {
+			ui.Text(c, vol.Name).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
+		}
 		if vol.Ejectable {
 			ejectBtn := ui.Box(c.Key("sidebar:loc:eject:"+vol.Path)).Size(22, 22).Radius(5).
 				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
@@ -723,7 +830,7 @@ func (a *App) viewTrashDirectoryFooter(c *ui.Context, t *Tab) {
 }
 
 func (a *App) viewSidebarPlatformLocationsSection(c *ui.Context, t *Tab) {
-	a.sidebarSectionLabel(c.Key("sidebar:locations-header"), a.t("sidebar.locations"))
+	a.viewSidebarLocationsHeader(c)
 	for _, item := range a.platformLocations {
 		loc := item
 		icon, iconColor := a.locationIconAndColor(loc.Kind)
@@ -735,17 +842,7 @@ func (a *App) viewSidebarPlatformLocationsSection(c *ui.Context, t *Tab) {
 		if loc.Path == "" {
 			continue
 		}
-		a.viewSidebarLocationDirRow(
-			c,
-			t,
-			"sidebar:loc:"+loc.ID,
-			icon,
-			iconColor,
-			label,
-			loc.Path,
-			false,
-			loc.Kind == locations.KindOptical,
-		)
+		a.viewSidebarLocationDirRow(c, t, loc, icon, iconColor, label)
 	}
 }
 
