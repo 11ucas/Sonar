@@ -877,6 +877,7 @@ func (a *App) splitDirPaneWithTab(targetPaneID uint64, zone PreviewDropZone, new
 	}
 	axis, before := dropZoneToSplit(zone)
 	a.dirRoot = a.insertDirSplitNode(a.dirRoot, pane.ID, newPane, axis, before)
+	a.demoteGalleryTabsForDirSplit()
 	a.activeDirPaneID = newPane.ID
 	a.showPreview = newTab.ShowPreview
 	a.updateWindowTitle()
@@ -1123,10 +1124,12 @@ func (a *App) handleDropDirTab(payload DirTabDragPayload, dstPaneID uint64, zone
 	}
 	axis, before := dropZoneToSplit(zone)
 	a.dirRoot = a.insertDirSplitNode(a.dirRoot, dstPane.ID, newPane, axis, before)
+	a.demoteGalleryTabsForDirSplit()
 	a.activeDirPaneID = newPane.ID
 	a.showPreview = tab.ShowPreview
 	a.updateWindowTitle()
 	a.syncActiveDirWatches()
+	a.syncPreviewForTab(tab)
 	a.ensureVisiblePreviewWebViews()
 }
 

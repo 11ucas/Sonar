@@ -35,7 +35,7 @@ Sonar 想解决的是：文件散落在笔记本、NAS、服务器、云存储�
 
 ### 1. 简洁一致的多端界面
 
-macOS、Windows 和 Linux 共用同一套 MyGo 原生界面：侧边栏、列表/网格/树形视图、多标签与分栏、可编辑面包屑地址栏和右侧预览区保持一致的交互与快捷键。
+macOS、Windows 和 Linux 共用同一套 MyGo 原生界面：侧边栏、列表/网格/树形/画廊视图、多标签与分栏、可编辑面包屑地址栏和右侧预览区保持一致的交互与快捷键。
 
 <p align="center">
   <img src="docs/readme/zh/01-platforms.png" alt="Sonar 在 macOS、Windows 和 Linux 上的界面" width="960" />

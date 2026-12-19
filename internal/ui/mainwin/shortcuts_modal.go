@@ -57,6 +57,7 @@ func (a *App) cheatSheetGroups() []shortcutGroup {
 				{actionID: shortcut.ActionViewList},
 				{actionID: shortcut.ActionViewGrid},
 				{actionID: shortcut.ActionViewTree},
+				{actionID: shortcut.ActionViewGallery},
 				{actionID: shortcut.ActionSplitPreviewRight},
 				{actionID: shortcut.ActionSplitPreviewDown},
 				{actionID: shortcut.ActionClosePreviewTab},

@@ -35,7 +35,7 @@ The desktop app draws a native GPU interface with Go and [MyGo](https://mygo.run
 
 ### 1. One calm interface across macOS, Windows and Linux
 
-The same native three-pane workspace on every desktop: sidebar, file views (list, grid, tree), tabs and split panes, editable breadcrumb bar and preview pane share the same shortcuts and interactions across macOS, Windows and Linux.
+The same native three-pane workspace on every desktop: sidebar, file views (list, grid, tree, gallery), tabs and split panes, editable breadcrumb bar and preview pane share the same shortcuts and interactions across macOS, Windows and Linux.
 
 <p align="center">
   <img src="docs/readme/en/01-platforms.png" alt="Sonar on macOS, Windows and Linux" width="960" />

@@ -82,19 +82,19 @@ type PreviewTab struct {
 	metaSkeletonTimer *time.Timer
 
 	// Lazy per-tab embedded WebView with LRU eviction support
-	WV              *mygo.WebView
-	LoadedURL       string
-	LastUsed        uint64
-	WVLoading       bool
-	WVSkeleton      bool
+	WV                    *mygo.WebView
+	LoadedURL             string
+	LastUsed              uint64
+	WVLoading             bool
+	WVSkeleton            bool
 	wvLoadGen             uint64
 	wvLoadBound           bool
 	wvOffFinish           func()
 	wvOffFail             func()
 	pendingToolbarActions []string
-	wvSkeletonTimer *time.Timer
-	wvFallbackTimer *time.Timer
-	onWebViewGone   func(token string)
+	wvSkeletonTimer       *time.Timer
+	wvFallbackTimer       *time.Timer
+	onWebViewGone         func(token string)
 }
 
 func (pt *PreviewTab) Title() string {
@@ -805,7 +805,16 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 }
 
 func (a *App) ensureVisiblePreviewWebViewsForTab(t *Tab) {
-	if t == nil || t.PreviewRoot == nil || a.win == nil || !t.ShowPreview {
+	if t == nil || t.PreviewRoot == nil || a.win == nil {
+		return
+	}
+	if a.isGalleryActive(t) {
+		if pt := t.GalleryPreview; pt != nil && !t.galleryPreviewLoading && t.galleryPreviewDue.IsZero() && pt.needsWebView() {
+			a.ensureTabWebView(pt)
+		}
+		return
+	}
+	if !t.ShowPreview {
 		return
 	}
 	t.PreviewRoot.walkPanes(func(pp *PreviewPane) {
@@ -918,7 +927,16 @@ func (a *App) ensureTabWebView(pt *PreviewTab) {
 func (a *App) evictWebViewsIfNeeded(incoming *PreviewTab) {
 	visible := make(map[uint64]bool)
 	for _, cur := range a.visibleDirTabs() {
-		if cur == nil || !cur.ShowPreview || cur.PreviewRoot == nil {
+		if cur == nil {
+			continue
+		}
+		if a.isGalleryActive(cur) {
+			if cur.GalleryPreview != nil {
+				visible[cur.GalleryPreview.ID] = true
+			}
+			continue
+		}
+		if !cur.ShowPreview || cur.PreviewRoot == nil {
 			continue
 		}
 		cur.PreviewRoot.walkPanes(func(pp *PreviewPane) {
@@ -930,7 +948,13 @@ func (a *App) evictWebViewsIfNeeded(incoming *PreviewTab) {
 
 	var live []*PreviewTab
 	for _, dirTab := range a.allTabs() {
-		if dirTab == nil || dirTab.PreviewRoot == nil {
+		if dirTab == nil {
+			continue
+		}
+		if pt := dirTab.GalleryPreview; pt != nil && pt.WV != nil && !pt.WV.IsDestroyed() {
+			live = append(live, pt)
+		}
+		if dirTab.PreviewRoot == nil {
 			continue
 		}
 		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
@@ -977,6 +1001,7 @@ func (a *App) destroyTabPreviewWebViews(t *Tab) {
 		return
 	}
 	a.closeMultiColumnImmediate(t)
+	a.clearGalleryPreview(t)
 	if t.PreviewRoot == nil {
 		return
 	}
@@ -1101,6 +1126,18 @@ func (a *App) syncPreviewForTab(dirTab *Tab) {
 		return
 	}
 	a.syncDirSizeScopes()
+	if a.isGalleryActive(dirTab) {
+		if !dirTab.galleryModeActive {
+			dirTab.galleryModeActive = true
+			a.ensureGalleryDefaultSelection(dirTab)
+		}
+		a.syncGalleryPreviewForTab(dirTab)
+		return
+	}
+	dirTab.galleryModeActive = false
+	if dirTab.GalleryPreview != nil && (dirTab.galleryPreviewLoading || !dirTab.galleryPreviewDue.IsZero() || dirTab.GalleryPreview.Path != "" || dirTab.GalleryPreview.WV != nil) {
+		a.clearGalleryPreview(dirTab)
+	}
 	if !dirTab.ShowPreview {
 		return
 	}
@@ -1181,7 +1218,7 @@ func (a *App) filterDraggedPreviewFiles(payload DragPayload) []provider.Entry {
 
 // openEntriesInPreviewPane opens one or more file entries as tabs in target pane (same-pane dedup).
 func (a *App) openEntriesInPreviewPane(t *Tab, paneID uint64, entries []provider.Entry, pinned bool, insertIdx int) {
-	if t == nil || len(entries) == 0 {
+	if t == nil || len(entries) == 0 || a.isGalleryActive(t) {
 		return
 	}
 	t.clearPendingAutoPreview()
@@ -1234,9 +1271,12 @@ func (a *App) openFileInNewPreviewTab(ent provider.Entry) {
 		a.statusNote = a.t("note.preview_files_only")
 		return
 	}
+	t := a.curTab()
+	if a.isGalleryActive(t) {
+		return
+	}
 	a.markWindowInteracted()
 	a.recordExplicitFileOpen(ent)
-	t := a.curTab()
 	pane := a.activePreviewPaneFor(t)
 	a.openEntriesInPreviewPane(t, pane.ID, []provider.Entry{ent}, true, -1)
 }
@@ -1251,6 +1291,9 @@ func (a *App) splitEntryRight(ent provider.Entry) {
 	a.markWindowInteracted()
 	a.recordExplicitFileOpen(ent)
 	t := a.curTab()
+	if a.isGalleryActive(t) {
+		return
+	}
 	if t != nil {
 		t.ShowPreview = true
 		a.showPreview = true
@@ -1280,7 +1323,7 @@ func (a *App) handleDropFilesToPreview(payload DragPayload, paneID uint64, zone 
 }
 
 func (a *App) splitPaneWithEntries(t *Tab, targetPaneID uint64, zone PreviewDropZone, entries []provider.Entry) {
-	if t == nil || len(entries) == 0 {
+	if t == nil || len(entries) == 0 || a.isGalleryActive(t) {
 		return
 	}
 	a.ensureTabPreviewTree(t)
@@ -1330,6 +1373,9 @@ func (a *App) splitPreviewTab(paneID, tabID uint64, axis SplitAxis) {
 	a.markWindowInteracted()
 	t := a.dirTabForPreviewPane(paneID)
 	if t == nil {
+		return
+	}
+	if a.isGalleryActive(t) {
 		return
 	}
 	a.focusPaneForTab(t)
@@ -1522,7 +1568,7 @@ func (a *App) movePreviewTabToPane(t *Tab, srcPane *PreviewPane, srcIdx int, dst
 }
 
 func (a *App) closePreviewTabIn(t *Tab, paneID, tabID uint64) {
-	if t == nil || t.PreviewRoot == nil {
+	if t == nil || t.PreviewRoot == nil || a.isGalleryActive(t) {
 		return
 	}
 	pane := t.PreviewRoot.findPane(paneID)
@@ -1565,6 +1611,9 @@ func (a *App) closePreviewTab(paneID, tabID uint64) {
 
 func (a *App) closeActivePreviewTab() {
 	t := a.curTab()
+	if a.isGalleryActive(t) {
+		return
+	}
 	pane := a.activePreviewPaneFor(t)
 	if pane == nil {
 		return

@@ -262,11 +262,17 @@ func (a *App) effectiveViewMode(t *Tab) ViewMode {
 	if t == nil {
 		return a.preferredViewMode
 	}
-	if t.CategoryID != "" && t.ViewMode == ViewTree {
-		return ViewList
-	}
 	if a.isGitProjectMode(t) {
 		return ViewTree
+	}
+	if t.ViewMode == ViewGallery {
+		if a.galleryAllowedForTab(t) {
+			return ViewGallery
+		}
+		return a.galleryFallbackModeForTab(t)
+	}
+	if t.CategoryID != "" && t.ViewMode == ViewTree {
+		return ViewList
 	}
 	return t.ViewMode
 }
@@ -418,9 +424,11 @@ func (a *App) refreshTabHiddenFilesState(t *Tab) {
 		return
 	}
 	var prevPath string
+	prevIdx := t.SelectedIdx
 	if ent, ok := a.selectedEntry(t); ok {
 		prevPath = ent.Path
 	}
+	gallery := a.isGalleryActive(t)
 
 	prevImagePrimary := t.ImagePrimary
 	t.ImagePrimary = isImagePrimary(t.Entries, t.ShowHidden)
@@ -428,8 +436,11 @@ func (a *App) refreshTabHiddenFilesState(t *Tab) {
 		if !prevImagePrimary && t.ImagePrimary && t.ViewMode == a.preferredViewMode {
 			t.ViewMode = ViewGrid
 		} else if prevImagePrimary && !t.ImagePrimary && t.ViewMode == ViewGrid && a.preferredViewMode != ViewGrid {
-			t.ViewMode = a.preferredViewMode
+			t.ViewMode = a.resolveViewModeForContext(t, a.preferredViewMode)
 		}
+	}
+	if gallery && !a.isGalleryActive(t) {
+		a.clearGalleryPreview(t)
 	}
 
 	a.applyFilterAndSort(t)
@@ -441,8 +452,21 @@ func (a *App) refreshTabHiddenFilesState(t *Tab) {
 	}
 
 	if prevPath != "" {
-		if !a.selectPathInTab(t, prevPath) {
+		if !a.selectPathInTab(t, prevPath) && !gallery {
 			t.deselectAll()
+		}
+		if gallery && a.isGalleryActive(t) {
+			if _, ok := a.selectedEntry(t); !ok && len(t.Filtered) > 0 {
+				idx := prevIdx
+				if idx < 0 {
+					idx = 0
+				}
+				if idx >= len(t.Filtered) {
+					idx = len(t.Filtered) - 1
+				}
+				t.SelectedIdx = idx
+				t.AnchorIdx = idx
+			}
 		}
 	}
 	a.pruneSelectionSet(t)
@@ -457,6 +481,9 @@ func (a *App) autoViewModeFor(t *Tab) ViewMode {
 	}
 	if t != nil && a.ImageAutoGrid() && t.ImagePrimary {
 		return ViewGrid
+	}
+	if a.preferredViewMode == ViewGallery && !a.galleryAllowedForTab(t) {
+		return a.galleryFallbackModeForTab(t)
 	}
 	return a.preferredViewMode
 }
@@ -490,7 +517,7 @@ func (a *App) applyImageAutoGridToOpenTabs(enabled bool) {
 			}
 			changed = true
 		} else if tab.ViewMode == ViewGrid && a.preferredViewMode != ViewGrid {
-			tab.ViewMode = a.preferredViewMode
+			tab.ViewMode = a.resolveViewModeForContext(tab, a.preferredViewMode)
 			if tab.ViewMode == ViewTree {
 				a.rebuildTreeRows(tab)
 				if prevPath != "" {
@@ -526,9 +553,15 @@ func (a *App) SetViewMode(mode ViewMode) {
 func (a *App) SetViewModeForTab(t *Tab, mode ViewMode) {
 	if t == nil {
 		a.preferredViewMode = mode
+		if mode != ViewGallery {
+			a.lastNonGalleryViewMode = mode
+		}
 		return
 	}
 	if a.isGitProjectMode(t) {
+		return
+	}
+	if mode == ViewGallery && !a.galleryAllowedForTab(t) {
 		return
 	}
 	a.focusPaneForTab(t)
@@ -547,6 +580,10 @@ func (a *App) SetViewModeForTab(t *Tab, mode ViewMode) {
 	}
 	if !t.IsGitRepo && !t.ImagePrimary && t.CategoryID == "" {
 		a.preferredViewMode = mode
+		if mode != ViewGallery {
+			a.lastNonGalleryViewMode = mode
+		}
+		a.persistViewModePreferences()
 	}
 
 	if a.effectiveViewMode(t) == ViewTree {
@@ -568,8 +605,23 @@ func (a *App) SetViewModeForTab(t *Tab, mode ViewMode) {
 		}
 		a.pruneSelectionSet(t)
 	}
+	if mode == ViewGallery {
+		if prevMode != ViewGallery {
+			a.suspendTabPreviewForGallery(t)
+		}
+		if _, ok := a.selectedEntry(t); !ok && len(t.Filtered) > 0 {
+			t.deselectAll()
+			t.SelectedIdx = 0
+			t.AnchorIdx = 0
+		}
+	} else if prevMode == ViewGallery {
+		a.clearGalleryPreview(t)
+	}
 	a.syncActiveDirWatches()
-	a.syncPreview()
+	a.syncPreviewForTab(t)
+	if prevMode == ViewGallery && mode != ViewGallery {
+		a.ensureVisiblePreviewWebViewsForTab(t)
+	}
 }
 
 // applyAutoViewMode sets the tab's view mode when entering a directory.
@@ -579,7 +631,7 @@ func (a *App) applyAutoViewMode(t *Tab) {
 		return
 	}
 	if t.CategoryID != "" {
-		if a.preferredViewMode == ViewGrid {
+		if a.preferredViewMode == ViewGrid || (a.preferredViewMode == ViewGallery && a.lastNonGalleryViewMode == ViewGrid) {
 			t.ViewMode = ViewGrid
 		} else {
 			t.ViewMode = ViewList
@@ -869,6 +921,9 @@ func (a *App) selectPathInTab(t *Tab, targetPath string) bool {
 			t.AnchorIdx = i
 			t.ListState.ScrollIntoView(i)
 			t.GridState.ScrollIntoView(i)
+			if a.isGalleryActive(t) {
+				a.ensureGallerySelectionVisible(t, false)
+			}
 			return true
 		}
 	}

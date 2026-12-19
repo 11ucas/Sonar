@@ -128,6 +128,7 @@ func (a *App) submitDialog() {
 	}
 	ctx := context.Background()
 	var err error
+	var renamedPath string
 	switch a.dialogKind {
 	case DialogRename:
 		newPath := joinPathForHost(a.dialogEntry.HostID, dirPathForHost(a.dialogEntry.HostID, a.dialogEntry.Path), name)
@@ -151,6 +152,7 @@ func (a *App) submitDialog() {
 			}
 			a.syncPreviewTabsOnRename(a.dialogEntry.HostID, a.dialogEntry.Path, newPath)
 			a.statusNote = a.tf("note.renamed", name)
+			renamedPath = newPath
 		}
 	case DialogNewFolder:
 		dirPath := joinPathForHost(t.HostID, targetDir, name)
@@ -179,6 +181,10 @@ func (a *App) submitDialog() {
 	a.dialogKind = DialogNone
 	a.dialogDir = ""
 	a.reloadVisibleTabs()
+	if renamedPath != "" && a.isGalleryActive(t) && a.selectPathInTab(t, renamedPath) {
+		a.ensureGallerySelectionVisible(t, false)
+		a.syncPreviewForTab(t)
+	}
 	a.refreshMultiColumnDirs(t)
 }
 
@@ -318,11 +324,13 @@ func (a *App) buildOpenToSubmenu(m *ui.Menu, t *Tab, ent provider.Entry, isMacAp
 				}
 			}
 		}
-		if sub.Item(a.t("menu.open_preview_tab")).Chosen() {
-			a.openFileInNewPreviewTab(ent)
-		}
-		if a.menuShortcut(sub.Item(a.t("menu.split_preview_right")), shortcut.ActionSplitPreviewRight).Chosen() {
-			a.splitEntryRight(ent)
+		if !a.isGalleryActive(t) {
+			if sub.Item(a.t("menu.open_preview_tab")).Chosen() {
+				a.openFileInNewPreviewTab(ent)
+			}
+			if a.menuShortcut(sub.Item(a.t("menu.split_preview_right")), shortcut.ActionSplitPreviewRight).Chosen() {
+				a.splitEntryRight(ent)
+			}
 		}
 		if ent.IsDir {
 			termLabel, termIcon := a.terminalMenuLabelAndIcon()

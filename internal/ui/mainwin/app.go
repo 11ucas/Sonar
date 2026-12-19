@@ -53,6 +53,7 @@ const (
 	ViewList ViewMode = iota
 	ViewGrid
 	ViewTree
+	ViewGallery
 )
 
 type DialogKind int
@@ -216,6 +217,21 @@ type Tab struct {
 	doubleClickSuppress   doubleClickSuppressState
 	previewDragOvershoot  float32
 	MultiCol              MultiColumnState
+
+	// Gallery view state (a read-only filmstrip coupled to a top preview and side metadata).
+	GalleryPreview        *PreviewTab
+	galleryScroll         ui.ScrollState
+	galleryPreviewDue     time.Time
+	galleryPreviewHost    provider.HostID
+	galleryPreviewPath    string
+	galleryPreviewLoading bool
+	galleryViewportW      float32
+	galleryFallbackIdx    int
+	galleryFallbackValid  bool
+	galleryFilterAnchor   string
+	galleryFilterActive   bool
+	galleryModeActive     bool
+	galleryMemory         map[string]galleryDirMemory
 }
 
 const autoPreviewExpandDelay = 200 * time.Millisecond
@@ -303,21 +319,23 @@ type App struct {
 	systemDarkFn func() bool
 
 	// Layout & preferences
-	sidebarWidth         float32
-	sidebarOpenProgress  float32
-	sidebarRenderedSpan  float32
-	sidebarTargetDelta   float32
-	sidebarAnimating     bool
-	sidebarAnim          ui.Animation
-	sidebarDragOvershoot float32
-	previewDragOvershoot float32
-	sidebarToggleBounds  ui.Rect
-	sidebarSearchBounds  ui.Rect
-	trafficLightsBounds  ui.Rect
-	showSidebar          bool
-	showPreview          bool
-	preferredViewMode    ViewMode
-	persistCfg           bool
+	sidebarWidth           float32
+	sidebarOpenProgress    float32
+	sidebarRenderedSpan    float32
+	sidebarTargetDelta     float32
+	sidebarAnimating       bool
+	sidebarAnim            ui.Animation
+	sidebarDragOvershoot   float32
+	previewDragOvershoot   float32
+	sidebarToggleBounds    ui.Rect
+	sidebarSearchBounds    ui.Rect
+	trafficLightsBounds    ui.Rect
+	showSidebar            bool
+	showPreview            bool
+	preferredViewMode      ViewMode
+	lastNonGalleryViewMode ViewMode
+	galleryForceDebounce   bool // tests: exercise deferred preview loading without a live window
+	persistCfg             bool
 
 	// Navigation, Directory Split Tree & Tabs
 	dirRoot            *DirSplitNode
@@ -688,6 +706,11 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 		macPermission:          newMacOSPermissionProvider(),
 		dirPermissionRequestFn: newDirPermissionRequester(),
 	}
+	a.preferredViewMode = viewModeFromConfig(eng.Config.PreferredViewMode, ViewList)
+	a.lastNonGalleryViewMode = nonGalleryViewModeFromConfig(eng.Config.LastNonGalleryMode, ViewList)
+	if a.preferredViewMode != ViewGallery {
+		a.lastNonGalleryViewMode = a.preferredViewMode
+	}
 	a.dirSizes = dirsize.NewManager(dirsize.Options{
 		Scan:     a.scanDirectorySize,
 		OnUpdate: a.handleDirSizeUpdate,
@@ -777,6 +800,10 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	a.refreshICloudStatus()
 	a.favorites = resolveFavorites(home, a.snapshotFavoritesConfig())
 	a.loadTab(first)
+	if a.isGalleryActive(first) {
+		a.restoreGallerySelectionAfterLoad(first, "")
+		a.syncPreviewForTab(first)
+	}
 	return a
 }
 
@@ -1474,6 +1501,9 @@ func (a *App) startDeferredInit() {
 			a.setDirTraits(first, entries)
 			a.applyAutoViewMode(first)
 			a.applyFilterAndSort(first)
+			if a.isGalleryActive(first) {
+				a.restoreGallerySelectionAfterLoad(first, "")
+			}
 			a.syncActiveDirWatches()
 			if first == a.curTab() {
 				a.syncPreview()
@@ -1700,23 +1730,49 @@ func (a *App) refreshTabPreserveSelection(t *Tab) {
 	if t.HostID != provider.LocalHostID {
 		a.refreshRemoteHostMetadataAsync(t.HostID)
 	}
-	if isS3Host(t.HostID) && t.CategoryID == "" && (a.win != nil || a.dirLoadAsyncFn != nil) {
-		a.loadDirAsync(t, t.HostID, t.Dir, "")
-		return
-	}
 	wasLoading := t.DirLoading
 	var prevPath string
+	prevIdx := t.SelectedIdx
 	if !wasLoading {
 		if ent, ok := a.selectedEntry(t); ok {
 			prevPath = ent.Path
 		}
 	}
+	if isS3Host(t.HostID) && t.CategoryID == "" && (a.win != nil || a.dirLoadAsyncFn != nil) {
+		if a.isGalleryActive(t) {
+			a.clearGalleryPreview(t)
+			t.galleryFallbackIdx = prevIdx
+			t.galleryFallbackValid = prevPath != ""
+		}
+		a.loadDirAsync(t, t.HostID, t.Dir, prevPath)
+		return
+	}
 	a.loadTabInternal(t, wasLoading)
 	if a.effectiveViewMode(t) == ViewTree {
 		a.refreshExpandedTreeDirs(t, nil)
 	}
+	found := false
 	if prevPath != "" {
-		a.selectPathInTab(t, prevPath)
+		found = a.selectPathInTab(t, prevPath)
+	}
+	if a.isGalleryActive(t) {
+		if !found {
+			t.SelectedSet = nil
+			if len(t.Filtered) > 0 {
+				idx := prevIdx
+				if idx < 0 {
+					idx = 0
+				}
+				if idx >= len(t.Filtered) {
+					idx = len(t.Filtered) - 1
+				}
+				t.SelectedIdx = idx
+				t.AnchorIdx = idx
+			} else {
+				t.deselectAll()
+			}
+		}
+		a.clearGalleryPreview(t)
 	}
 	a.pruneSelectionSet(t)
 	a.syncPreviewForTab(t)
@@ -2212,7 +2268,9 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 		a.setDirTraits(t, entries)
 		a.applyAutoViewMode(t)
 		a.applyFilterAndSort(t)
-		if selectFile != "" && a.selectPathInTab(t, selectFile) {
+		if a.isGalleryActive(t) {
+			a.restoreGallerySelectionAfterLoad(t, selectFile)
+		} else if selectFile != "" && a.selectPathInTab(t, selectFile) {
 			a.maybeAutoExpandPreviewForSelection(t)
 		}
 		if !isS3Host(hostID) {
@@ -2247,6 +2305,26 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 
 func (a *App) applyFilterAndSort(t *Tab) {
 	q := strings.ToLower(strings.TrimSpace(t.FilterText))
+	galleryMode := a.isGalleryActive(t)
+	prevIdx := t.SelectedIdx
+	var prevPath, prevAnchorPath string
+	if galleryMode {
+		if old, ok := a.selectedEntry(t); ok {
+			prevPath = old.Path
+		}
+		if t.AnchorIdx >= 0 && t.AnchorIdx < len(t.Filtered) {
+			prevAnchorPath = t.Filtered[t.AnchorIdx].Path
+		}
+	}
+	hadFilter := t.galleryFilterActive
+	activeQuery := q != ""
+	if galleryMode {
+		if activeQuery && !hadFilter {
+			t.galleryFilterAnchor = prevPath
+		}
+		t.galleryFilterActive = activeQuery
+	}
+
 	out := make([]provider.Entry, 0, len(t.Entries))
 	for _, e := range t.Entries {
 		if !a.tabShowHidden(t) && e.IsHidden && q == "" {
@@ -2267,6 +2345,101 @@ func (a *App) applyFilterAndSort(t *Tab) {
 	}
 	if a.effectiveViewMode(t) == ViewTree {
 		a.rebuildTreeRows(t)
+		return
+	}
+	if galleryMode {
+		find := func(path string) int {
+			if path == "" {
+				return -1
+			}
+			for i, e := range out {
+				if e.Path == path || samePathForHost(t.HostID, e.Path, path) {
+					return i
+				}
+			}
+			return -1
+		}
+		setSelection := func(idx int) {
+			t.SelectedIdx = idx
+			t.AnchorIdx = idx
+		}
+		oldIdx := t.SelectedIdx
+		switch {
+		case hadFilter && !activeQuery:
+			restore := t.galleryFilterAnchor
+			t.galleryFilterAnchor = ""
+			idx := find(restore)
+			if idx < 0 && prevPath != "" && prevPath != restore {
+				idx = find(prevPath)
+			}
+			if idx < 0 && len(out) > 0 {
+				idx = 0
+			}
+			if idx >= 0 {
+				setSelection(idx)
+				if idx != oldIdx {
+					t.SelectedSet = nil
+				}
+			} else {
+				t.deselectAll()
+			}
+		case activeQuery && prevPath != "":
+			if idx := find(prevPath); idx >= 0 {
+				t.SelectedIdx = idx
+				if ai := find(prevAnchorPath); ai >= 0 {
+					t.AnchorIdx = ai
+				} else {
+					t.AnchorIdx = idx
+				}
+			} else {
+				t.SelectedSet = nil
+				if len(out) > 0 {
+					setSelection(0)
+				} else {
+					t.deselectAll()
+				}
+			}
+		case prevPath != "":
+			if idx := find(prevPath); idx >= 0 {
+				t.SelectedIdx = idx
+				if ai := find(prevAnchorPath); ai >= 0 {
+					t.AnchorIdx = ai
+				} else {
+					t.AnchorIdx = idx
+				}
+			} else {
+				t.SelectedSet = nil
+				if len(out) > 0 {
+					idx := prevIdx
+					if idx < 0 {
+						idx = 0
+					}
+					if idx >= len(out) {
+						idx = len(out) - 1
+					}
+					setSelection(idx)
+				} else {
+					t.deselectAll()
+				}
+			}
+		case activeQuery:
+			t.SelectedSet = nil
+			if len(out) > 0 {
+				setSelection(0)
+			} else {
+				t.deselectAll()
+			}
+		default:
+			if t.SelectedIdx >= len(out) {
+				if len(out) == 0 {
+					t.SelectedIdx = -1
+					t.AnchorIdx = -1
+				} else {
+					t.SelectedIdx = len(out) - 1
+				}
+			}
+		}
+		a.pruneSelectionSet(t)
 		return
 	}
 	if t.SelectedIdx >= len(t.Filtered) {
@@ -2327,6 +2500,8 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.clearPendingAutoPreview()
 	a.closeMultiColumnImmediate(t)
 	t.clearDoubleClickSuppress()
+	a.rememberGalleryDirState(t)
+	a.clearGalleryPreview(t)
 	previousHostID := t.HostID
 	targetDir := cleanPathForHost(hostID, dir)
 	if previousHostID != hostID || t.CategoryID != "" || t.FilterText != "" || !samePathForHost(hostID, t.Dir, targetDir) {
@@ -2347,6 +2522,9 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.RecentListRows = nil
 	t.recentEntryToRow = nil
 	t.resetDirectorySearch()
+	t.galleryFilterAnchor = ""
+	t.galleryFilterActive = false
+	t.galleryFallbackValid = false
 	t.PathEditing = false
 	t.PathErr = ""
 	if previousHostID != hostID && t == a.curTab() {
@@ -2360,7 +2538,9 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	}
 	t.deselectAll()
 	a.loadTab(t)
-	if selectFile != "" && a.selectPathInTab(t, selectFile) {
+	if a.isGalleryActive(t) {
+		a.restoreGallerySelectionAfterLoad(t, selectFile)
+	} else if selectFile != "" && a.selectPathInTab(t, selectFile) {
 		a.maybeAutoExpandPreviewForSelection(t)
 	}
 	if !isS3Host(hostID) {
@@ -3480,34 +3660,38 @@ func (a *App) handleRowClickWithContext(c *ui.Context, t *Tab, idx int, mods ui.
 		t.clearSelection()
 		t.SelectedIdx = idx
 		t.AnchorIdx = idx
-		if a.isColumnPreviewContainer(ent) {
-			a.clearEphemeralPreviewForTab(t)
-			if a.canMultiColumnInTab(t) {
-				if t.MultiCol.Active {
-					t.clearPendingAutoPreview()
-					a.openMultiColumnForEntry(t, ent)
-				} else if c != nil && t.AutoPreview {
-					a.scheduleAutoPreviewExpand(c, t, ent)
-				} else if c == nil && t.AutoPreview {
-					t.clearPendingAutoPreview()
-					a.openMultiColumnForEntry(t, ent)
+		if a.isGalleryActive(t) {
+			t.clearPendingAutoPreview()
+		} else {
+			if a.isColumnPreviewContainer(ent) {
+				a.clearEphemeralPreviewForTab(t)
+				if a.canMultiColumnInTab(t) {
+					if t.MultiCol.Active {
+						t.clearPendingAutoPreview()
+						a.openMultiColumnForEntry(t, ent)
+					} else if c != nil && t.AutoPreview {
+						a.scheduleAutoPreviewExpand(c, t, ent)
+					} else if c == nil && t.AutoPreview {
+						t.clearPendingAutoPreview()
+						a.openMultiColumnForEntry(t, ent)
+					} else {
+						t.clearPendingAutoPreview()
+					}
 				} else {
 					t.clearPendingAutoPreview()
 				}
-			} else {
-				t.clearPendingAutoPreview()
+				return
 			}
-			return
+			if t.MultiCol.Active {
+				a.closeMultiColumn(t)
+			}
+			if c != nil && t.AutoPreview && !t.ShowPreview {
+				a.scheduleAutoPreviewExpand(c, t, ent)
+				return
+			}
+			t.clearPendingAutoPreview()
+			a.maybeAutoExpandPreviewForSelection(t)
 		}
-		if t.MultiCol.Active {
-			a.closeMultiColumn(t)
-		}
-		if c != nil && t.AutoPreview && !t.ShowPreview {
-			a.scheduleAutoPreviewExpand(c, t, ent)
-			return
-		}
-		t.clearPendingAutoPreview()
-		a.maybeAutoExpandPreviewForSelection(t)
 	}
 	a.syncPreviewForTab(t)
 }
@@ -3623,6 +3807,9 @@ func (a *App) extendSelectionByDelta(t *Tab, delta int) {
 	t.SelectedIdx = next
 	t.ListState.ScrollIntoView(next)
 	t.GridState.ScrollIntoView(next)
+	if a.isGalleryActive(t) {
+		a.ensureGallerySelectionVisible(t, a.win != nil)
+	}
 	a.syncPreview()
 }
 
@@ -4365,6 +4552,12 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			a.SetViewMode(ViewTree)
 		}
 	}
+	if a.shortcut(c, shortcut.ActionViewGallery) {
+		if !a.isGitProjectMode(a.curTab()) {
+			a.markWindowInteracted()
+			a.SetViewMode(ViewGallery)
+		}
+	}
 	if a.shortcut(c, shortcut.ActionNewTab) {
 		a.openNewTab()
 	}
@@ -4466,6 +4659,14 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		a.extendSelectionByDelta(t, -1)
 		return
 	}
+	if a.isGalleryActive(t) && c.Shortcut(ui.Shift, ui.KeyRight) {
+		a.extendSelectionByDelta(t, 1)
+		return
+	}
+	if a.isGalleryActive(t) && c.Shortcut(ui.Shift, ui.KeyLeft) {
+		a.extendSelectionByDelta(t, -1)
+		return
+	}
 
 	if a.handleMultiColumnShortcuts(c, t) {
 		if a.shortcutPlainSpace(c, shortcut.ActionTogglePreview) {
@@ -4525,6 +4726,28 @@ func (a *App) handleShortcuts(c *ui.Context) {
 				} else {
 					a.openEntry(t, ent)
 				}
+			}
+		}
+	} else if a.isGalleryActive(t) {
+		goParent := a.shortcut(c, shortcut.ActionGoParent)
+		openSel := c.Shortcut(0, ui.KeyEnter)
+		moveLeft := c.Shortcut(0, ui.KeyLeft)
+		moveRight := c.Shortcut(0, ui.KeyRight)
+		switch {
+		case moveRight || moveDown:
+			a.moveGallerySelection(t, 1)
+		case moveLeft || moveUp:
+			a.moveGallerySelection(t, -1)
+		}
+		if goParent && t.CategoryID == "" {
+			parent := a.parentDirForTab(t)
+			if parent != t.Dir {
+				a.navigateTo(t, t.HostID, parent, t.Dir)
+			}
+		}
+		if openSel {
+			if ent, ok := a.selectedEntry(t); ok {
+				a.openEntry(t, ent)
 			}
 		}
 	} else {
@@ -4601,6 +4824,9 @@ func (a *App) togglePreviewOrMultiColumn(t *Tab) {
 		a.setPreviewOpen(!a.showPreview)
 		return
 	}
+	if a.isGalleryActive(t) {
+		return
+	}
 	if a.canMultiColumnInTab(t) {
 		if t.MultiCol.Active {
 			if t.MultiCol.FocusedCol > 0 && t.MultiCol.FocusedCol <= len(t.MultiCol.Columns) {
@@ -4657,7 +4883,7 @@ func (a *App) hasBlockingOverlayOpen() bool {
 }
 
 func (a *App) scheduleAutoPreviewExpand(c *ui.Context, t *Tab, ent provider.Entry) {
-	if t == nil || !t.AutoPreview {
+	if t == nil || !t.AutoPreview || a.isGalleryActive(t) {
 		t.clearPendingAutoPreview()
 		return
 	}
@@ -4742,7 +4968,7 @@ func (a *App) tickPendingAutoPreviews(c *ui.Context) {
 }
 
 func (a *App) maybeAutoExpandPreviewForSelection(t *Tab) {
-	if t == nil || !t.AutoPreview {
+	if t == nil || !t.AutoPreview || a.isGalleryActive(t) {
 		return
 	}
 	ent, ok := a.selectedEntry(t)
@@ -4767,6 +4993,10 @@ func (a *App) handleDirBlankClick(t *Tab) {
 	t.clearPendingAutoPreview()
 	a.focusPaneForTab(t)
 	t.deselectAll()
+	if a.isGalleryActive(t) {
+		a.syncPreviewForTab(t)
+		return
+	}
 	a.closeMultiColumn(t)
 	if t.ShowPreview {
 		a.setTabPreviewOpen(t, false)
@@ -4774,7 +5004,7 @@ func (a *App) handleDirBlankClick(t *Tab) {
 }
 
 func (a *App) toggleTabAutoPreview(t *Tab) {
-	if t == nil {
+	if t == nil || a.isGalleryActive(t) {
 		return
 	}
 	t.clearPendingAutoPreview()

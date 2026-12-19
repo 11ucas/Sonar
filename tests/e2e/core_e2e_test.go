@@ -241,6 +241,34 @@ func TestE2EMainWindowCoreWorkflows(t *testing.T) {
 			t.Fatalf("expected alpha.go to remain visible after view switch key=%v", key)
 		}
 	}
+
+	// Gallery (Cmd+4): two-column layout with filmstrip navigation and instant preview/metadata.
+	tt.Key(ui.Cmd, ui.Key4)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "Gallery filmstrip"); !ok {
+		t.Fatal("expected gallery filmstrip after Cmd+4")
+	}
+	tt.Key(0, ui.KeyRight) // docs -> alpha.go
+	tt.Frame()
+	if !tt.HasText("package main") {
+		t.Fatalf("expected gallery preview to render alpha.go, texts=%v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyRight) // alpha.go -> readme.md
+	tt.Frame()
+	if !tt.HasText("# Sonar E2E") {
+		t.Fatalf("expected gallery preview to update to readme.md, texts=%v", tt.Texts())
+	}
+	tt.Key(ui.Shift, ui.KeyLeft)
+	tt.Frame()
+	if !tt.HasText("2 items selected") {
+		t.Fatalf("expected multi-select metadata summary, texts=%v", tt.Texts())
+	}
+	tt.Key(ui.Cmd, ui.Key1)
+	tt.Frame()
+	if !tt.HasText("alpha.go") {
+		t.Fatal("expected list view to remain functional after leaving gallery")
+	}
 }
 
 // TestE2ESonarSpaceWorkflow verifies the cross-platform staging-space path:

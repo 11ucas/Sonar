@@ -63,7 +63,7 @@ func (a *App) syncGitProjectState(t *Tab) {
 			t.ShowHidden = t.gitSavedShowHidden
 			t.ShowHiddenOverridden = t.gitSavedHiddenOver
 			t.ShowPreview = t.gitSavedShowPreview
-			t.ViewMode = t.gitSavedViewMode
+			t.ViewMode = a.resolveViewModeForContext(t, t.gitSavedViewMode)
 			t.gitSavedStateValid = false
 			if t == a.curTab() {
 				a.showPreview = t.ShowPreview
