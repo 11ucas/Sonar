@@ -3,85 +3,38 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
-func TestParseShellOpenArgs(t *testing.T) {
-	work := t.TempDir()
-	opts, ok := parseShellOpenArgs([]string{"--new-window", "带 空格/file.txt", "--open", "--", "-weird.txt"}, work)
-	if !ok || !opts.NewWindow || len(opts.Paths) != 2 {
-		t.Fatalf("parseShellOpenArgs = %+v ok=%v", opts, ok)
-	}
-	if want := filepath.Join(work, "带 空格/file.txt"); opts.Paths[0] != want {
-		t.Errorf("relative path = %q, want %q", opts.Paths[0], want)
-	}
-	if want := filepath.Join(work, "-weird.txt"); opts.Paths[1] != want {
-		t.Errorf("path after -- = %q, want %q", opts.Paths[1], want)
-	}
-
-	// Absolute Windows paths (drive and UNC) must not be joined to the current
-	// working directory even when parsed on another platform.
-	windowsPaths := []string{
-		`C:\Users\张三\My Documents\a.txt`,
-		`\\server\共享 文件夹\b.txt`,
-	}
-	opts, ok = parseShellOpenArgs(windowsPaths, work)
-	if !ok || opts.NewWindow || len(opts.Paths) != 2 {
-		t.Fatalf("windows paths parse = %+v ok=%v", opts, ok)
-	}
-	if runtime.GOOS == "windows" {
-		for i, want := range windowsPaths {
-			if opts.Paths[i] != want {
-				t.Errorf("windows path[%d] = %q, want %q", i, opts.Paths[i], want)
-			}
-		}
-	} else {
-		for i, want := range windowsPaths {
-			if filepath.IsAbs(opts.Paths[i]) && opts.Paths[i] != want {
-				t.Errorf("windows path[%d] unexpectedly rewritten: %q want %q", i, opts.Paths[i], want)
-			}
-		}
-	}
-
-	opts, ok = parseShellOpenArgs([]string{"--open"}, work)
-	if !ok || opts.NewWindow || len(opts.Paths) != 0 {
-		t.Fatalf("--open parse = %+v ok=%v", opts, ok)
-	}
-
-	for _, args := range [][]string{
-		nil,
-		{"send", "a.txt"},
-		{"index"},
-		{"--unknown-flag"},
-	} {
-		if _, ok := parseShellOpenArgs(args, work); ok {
-			t.Errorf("parseShellOpenArgs(%v) should not be recognized", args)
-		}
-	}
-}
-
-func TestLocalOpenTargetHandlesSpacesAndChinese(t *testing.T) {
+func TestSecondInstanceNewWindowAndOpenFlags(t *testing.T) {
 	root := t.TempDir()
-	dir := filepath.Join(root, "项目 目录")
-	file := filepath.Join(dir, "报告 2026.txt")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	file := filepath.Join(root, "报告 2026.txt")
 	if err := os.WriteFile(file, []byte("hello"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	gotDir, selected := localOpenTarget(dir)
-	if gotDir != dir || selected != "" {
-		t.Fatalf("directory target = (%q, %q), want (%q, %q)", gotDir, selected, dir, "")
+	req := secondInstanceRequestFromArgs([]string{"--new-window", file}, root, os.Stat)
+	if !req.NewWindow || req.Send || len(req.OpenTargets) != 1 || req.OpenTargets[0].Path != file {
+		t.Fatalf("--new-window request = %+v", req)
 	}
-	gotDir, selected = localOpenTarget(file)
-	if gotDir != dir || selected != file {
-		t.Fatalf("file target = (%q, %q), want (%q, %q)", gotDir, selected, dir, file)
+	emptyNew := secondInstanceRequestFromArgs([]string{"--new-window"}, root, os.Stat)
+	if !emptyNew.NewWindow || len(emptyNew.OpenTargets) != 0 {
+		t.Fatalf("bare --new-window request = %+v", emptyNew)
 	}
-	if gotDir, selected = localOpenTarget(""); gotDir != "" || selected != "" {
-		t.Fatalf("empty target = (%q, %q)", gotDir, selected)
+	// Jump List "Open Sonar" has no paths and must activate the existing window.
+	activate := secondInstanceRequestFromArgs([]string{"--open"}, root, os.Stat)
+	if activate.NewWindow || activate.Send || len(activate.OpenTargets) != 0 {
+		t.Fatalf("--open request = %+v", activate)
+	}
+	// Flags after -- are literal path arguments, not options.
+	literalName := "--new-window"
+	literal := filepath.Join(root, literalName)
+	if err := os.WriteFile(literal, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	literalReq := secondInstanceRequestFromArgs([]string{"--", literalName}, root, os.Stat)
+	if literalReq.NewWindow || len(literalReq.OpenTargets) != 1 || literalReq.OpenTargets[0].Path != literal {
+		t.Fatalf("literal -- request = %+v", literalReq)
 	}
 }
 

@@ -23,11 +23,13 @@ const (
 // Sonar window should show. It intentionally carries values only, never live
 // tabs or split/preview state from the source window.
 type WindowTarget struct {
-	kind      windowTargetKind
-	hostID    provider.HostID
-	dir       string
-	recentTab recent.TabKind
-	tag       store.NativeTagSummary
+	kind        windowTargetKind
+	hostID      provider.HostID
+	dir         string
+	selectFile  string
+	previewFile bool
+	recentTab   recent.TabKind
+	tag         store.NativeTagSummary
 }
 
 // NewDirectoryWindowTarget targets a directory on hostID.
@@ -39,6 +41,22 @@ func NewDirectoryWindowTarget(hostID provider.HostID, dir string) WindowTarget {
 		dir = cleanPathForHost(hostID, dir)
 	}
 	return WindowTarget{kind: windowTargetDirectory, hostID: hostID, dir: dir}
+}
+
+// NewFileWindowTarget targets the parent directory of a local file with the
+// file selected and its preview opened.
+func NewFileWindowTarget(hostID provider.HostID, filePath string) WindowTarget {
+	if hostID == "" {
+		hostID = provider.LocalHostID
+	}
+	filePath = cleanPathForHost(hostID, filePath)
+	return WindowTarget{
+		kind:        windowTargetDirectory,
+		hostID:      hostID,
+		dir:         cleanPathForHost(hostID, dirPathForHost(hostID, filePath)),
+		selectFile:  filePath,
+		previewFile: true,
+	}
 }
 
 // NewSpaceWindowTarget targets the local Sonar Space virtual view.
@@ -189,6 +207,9 @@ func (a *App) resolveWindowTarget(target WindowTarget) WindowTarget {
 			}
 		}
 		target.dir = cleanPathForHost(target.hostID, dir)
+		if target.selectFile != "" {
+			target.selectFile = cleanPathForHost(target.hostID, target.selectFile)
+		}
 	}
 	return target
 }
@@ -202,6 +223,10 @@ func (a *App) newInitialTabForTarget(target WindowTarget) *Tab {
 		a.prepareRecentTab(t, target.recentTab)
 	case windowTargetNativeTag:
 		a.prepareNativeTagTab(t, target.tag)
+	}
+	if target.selectFile != "" {
+		t.initialSelectFile = target.selectFile
+		t.ShowPreview = target.previewFile
 	}
 	return t
 }

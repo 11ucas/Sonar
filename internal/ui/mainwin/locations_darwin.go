@@ -15,22 +15,23 @@ import (
 	"strings"
 	"time"
 
+	"github.com/11ucas/sonar/internal/locations"
 	"github.com/fsnotify/fsnotify"
 	"golang.org/x/sys/unix"
 )
 
 type diskutilPlistInfo struct {
-	VolumeName                       string
-	MountPoint                       string
-	BusProtocol                      string
-	OpticalDeviceType                string
-	OpticalMediaType                 string
-	Internal                         bool
-	Ejectable                        bool
-	EjectableOnly                    bool
-	Removable                        bool
-	RemovableMedia                   bool
-	RemovableMediaOrExternalDevice   bool
+	VolumeName                     string
+	MountPoint                     string
+	BusProtocol                    string
+	OpticalDeviceType              string
+	OpticalMediaType               string
+	Internal                       bool
+	Ejectable                      bool
+	EjectableOnly                  bool
+	Removable                      bool
+	RemovableMedia                 bool
+	RemovableMediaOrExternalDevice bool
 }
 
 func parseDiskutilPlist(data []byte) (diskutilPlistInfo, bool) {
@@ -110,13 +111,39 @@ func parseDiskutilPlist(data []byte) (diskutilPlistInfo, bool) {
 	return info, matched
 }
 
+func macStatfsInfo(path string) (total, free uint64, fsType string) {
+	var st unix.Statfs_t
+	if err := unix.Statfs(path, &st); err != nil {
+		return 0, 0, ""
+	}
+	total = locations.MultiplyBytes(st.Blocks, uint64(st.Bsize))
+	free = locations.MultiplyBytes(st.Bavail, uint64(st.Bsize))
+	free = locations.ClampFreeBytes(total, free)
+	rawType := st.Fstypename[:]
+	if idx := bytes.IndexByte(rawType, 0); idx >= 0 {
+		rawType = rawType[:idx]
+	}
+	fsType = strings.ToLower(strings.TrimSpace(string(rawType)))
+	return total, free, fsType
+}
+
+func isMacNetworkFSType(fsType string) bool {
+	switch strings.ToLower(strings.TrimSpace(fsType)) {
+	case "smbfs", "smb", "afpfs", "afp", "nfs", "webdav", "webdavfs", "dav", "davfs", "cifs":
+		return true
+	default:
+		return false
+	}
+}
+
 func detectMacVolumesDarwin(ctx context.Context) []macVolumeInfo {
 	entries, err := os.ReadDir("/Volumes")
 	if err != nil {
-		return nil
+		entries = nil
 	}
 
 	var volumes []macVolumeInfo
+	seen := make(map[string]bool)
 	hasRoot := false
 
 	for _, entry := range entries {
@@ -127,12 +154,30 @@ func detectMacVolumesDarwin(ctx context.Context) []macVolumeInfo {
 		full := filepath.Join("/Volumes", name)
 		if resolved, err := filepath.EvalSymlinks(full); err == nil && resolved == "/" {
 			hasRoot = true
+			total, free, _ := macStatfsInfo("/")
 			volumes = append(volumes, macVolumeInfo{
-				Name:      name,
-				Path:      "/",
-				Kind:      macVolumeInternal,
-				Ejectable: false,
+				Name:       name,
+				Path:       "/",
+				Kind:       macVolumeInternal,
+				Ejectable:  false,
+				TotalBytes: total,
+				FreeBytes:  free,
 			})
+			seen["/"] = true
+			continue
+		}
+
+		total, free, fsType := macStatfsInfo(full)
+		if isMacNetworkFSType(fsType) {
+			volumes = append(volumes, macVolumeInfo{
+				Name:       name,
+				Path:       full,
+				Kind:       macVolumeNetwork,
+				Ejectable:  true,
+				TotalBytes: total,
+				FreeBytes:  free,
+			})
+			seen[full] = true
 			continue
 		}
 
@@ -144,11 +189,14 @@ func detectMacVolumesDarwin(ctx context.Context) []macVolumeInfo {
 				continue
 			}
 			volumes = append(volumes, macVolumeInfo{
-				Name:      name,
-				Path:      full,
-				Kind:      macVolumeExternal,
-				Ejectable: true,
+				Name:       name,
+				Path:       full,
+				Kind:       macVolumeExternal,
+				Ejectable:  true,
+				TotalBytes: total,
+				FreeBytes:  free,
 			})
+			seen[full] = true
 			continue
 		}
 
@@ -177,24 +225,63 @@ func detectMacVolumesDarwin(ctx context.Context) []macVolumeInfo {
 			ejectable = true
 		}
 
-		volumes = append(volumes, macVolumeInfo{
-			Name:      volName,
-			Path:      mountPath,
-			Kind:      kind,
-			Ejectable: ejectable,
-		})
+		if !seen[mountPath] {
+			volumes = append(volumes, macVolumeInfo{
+				Name:       volName,
+				Path:       mountPath,
+				Kind:       kind,
+				Ejectable:  ejectable,
+				TotalBytes: total,
+				FreeBytes:  free,
+			})
+			seen[mountPath] = true
+		}
 	}
 
-	if !hasRoot {
+	// App-managed network mounts (Connect to Server) live under the per-user
+	// data directory so mounting does not require administrator permissions.
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		root := locations.DefaultMacNetworkMountsRoot(home)
+		if rootEntries, err := os.ReadDir(root); err == nil {
+			for _, entry := range rootEntries {
+				name := entry.Name()
+				if name == "" || strings.HasPrefix(name, ".") || !entry.IsDir() {
+					continue
+				}
+				full := filepath.Join(root, name)
+				if seen[full] {
+					continue
+				}
+				total, free, fsType := macStatfsInfo(full)
+				if !isMacNetworkFSType(fsType) {
+					continue
+				}
+				volumes = append(volumes, macVolumeInfo{
+					Name:       name,
+					Path:       full,
+					Kind:       macVolumeNetwork,
+					Ejectable:  true,
+					TotalBytes: total,
+					FreeBytes:  free,
+				})
+				seen[full] = true
+			}
+		}
+	}
+
+	if !hasRoot && !seen["/"] {
 		rootName := "Macintosh HD"
 		if info, ok := inspectVolumePlist(ctx, "/"); ok && info.VolumeName != "" {
 			rootName = info.VolumeName
 		}
+		total, free, _ := macStatfsInfo("/")
 		volumes = append(volumes, macVolumeInfo{
-			Name:      rootName,
-			Path:      "/",
-			Kind:      macVolumeInternal,
-			Ejectable: false,
+			Name:       rootName,
+			Path:       "/",
+			Kind:       macVolumeInternal,
+			Ejectable:  false,
+			TotalBytes: total,
+			FreeBytes:  free,
 		})
 	}
 
@@ -246,13 +333,34 @@ func ejectMacVolumeDarwin(ctx context.Context, mountPath string) error {
 	return nil
 }
 
+func ejectMacNetworkVolumeDarwin(ctx context.Context, mountPath string) error {
+	if strings.TrimSpace(mountPath) == "" {
+		return errors.New("empty mount path")
+	}
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	return locations.UnmountMacVolume(cctx, mountPath)
+}
+
 func watchMacVolumesDarwin(ctx context.Context, onChange func()) {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
 		return
 	}
 	defer watcher.Close()
-	if err := watcher.Add("/Volumes"); err != nil {
+	watched := 0
+	if err := watcher.Add("/Volumes"); err == nil {
+		watched++
+	}
+	if home, herr := os.UserHomeDir(); herr == nil && home != "" {
+		root := locations.DefaultMacNetworkMountsRoot(home)
+		if err := os.MkdirAll(root, 0o700); err == nil {
+			if err := watcher.Add(root); err == nil {
+				watched++
+			}
+		}
+	}
+	if watched == 0 {
 		return
 	}
 

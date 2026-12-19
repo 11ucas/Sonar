@@ -109,18 +109,11 @@ func TestWindowsRegistryPlanEntriesAndLocalization(t *testing.T) {
 		{`Software\Classes\*\shell\SonarOpen`, "Icon", icon},
 		{`Software\Classes\*\shell\SonarOpen\command`, "", openCmd},
 		{`Software\Classes\*\shell\SonarSend`, "", "Send to Sonar"},
+		{`Software\Classes\*\shell\SonarSend`, "Icon", icon},
 		{`Software\Classes\*\shell\SonarSend\command`, "", sendCmd},
 		{`Software\Classes\Directory\Background\shell\SonarOpen`, "", "Open in Sonar"},
+		{`Software\Classes\Directory\Background\shell\SonarOpen`, "Icon", icon},
 		{`Software\Classes\Directory\Background\shell\SonarOpen\command`, "", bgCmd},
-		{`Software\Classes\Sonar.File`, "", "Sonar File"},
-		{`Software\Classes\Sonar.File`, "FriendlyAppName", "Sonar"},
-		{`Software\Classes\Sonar.File\DefaultIcon`, "", icon},
-		{`Software\Classes\Sonar.File\shell\open\command`, "", openCmd},
-		{`Software\Classes\Applications\sonar.exe`, "", "Sonar"},
-		{`Software\Classes\Applications\sonar.exe`, "FriendlyAppName", "Sonar"},
-		{`Software\Classes\Applications\sonar.exe\DefaultIcon`, "", icon},
-		{`Software\Classes\Applications\sonar.exe\shell\open\command`, "", openCmd},
-		{`Software\Classes\Applications\sonar.exe\SupportedTypes`, ".txt", ""},
 		{`Software\Microsoft\Windows\CurrentVersion\App Paths\sonar.exe`, "", exe},
 		{`Software\Microsoft\Windows\CurrentVersion\App Paths\sonar.exe`, "Path", `C:\Users\Alice Smith\AppData\Local\Programs\Sonar`},
 	}
@@ -135,6 +128,21 @@ func TestWindowsRegistryPlanEntriesAndLocalization(t *testing.T) {
 		}
 	}
 
+	// Default association/Open with keys are owned by fileops (#278); the
+	// context-menu plan must not overwrite them.
+	for _, key := range []string{
+		`Software\Classes\Sonar.File`,
+		`Software\Classes\Sonar.Folder`,
+		`Software\Classes\Applications\sonar.exe`,
+		`Software\Classes\*\OpenWithProgids`,
+	} {
+		for _, entry := range plan.Entries {
+			if entry.Path == key || strings.HasPrefix(entry.Path, key+`\`) {
+				t.Errorf("context-menu plan must not write %s-owned key %s", "fileops", entry.Path)
+			}
+		}
+	}
+
 	zh := buildWindowsRegistryPlan(exe, true)
 	zhChecks := []struct {
 		key, name, want string
@@ -143,7 +151,6 @@ func TestWindowsRegistryPlanEntriesAndLocalization(t *testing.T) {
 		{`Software\Classes\*\shell\SonarOpen`, "", "用 Sonar 打开"},
 		{`Software\Classes\*\shell\SonarSend`, "", "发送到 Sonar"},
 		{`Software\Classes\Directory\Background\shell\SonarOpen`, "", "在 Sonar 中打开"},
-		{`Software\Classes\Sonar.File`, "", "Sonar 文件"},
 	}
 	for _, check := range zhChecks {
 		got, ok := lookupPlanValue(zh, check.key, check.name)
@@ -179,12 +186,24 @@ func TestWindowsRegistryPlanQuotesChineseAndUNCPaths(t *testing.T) {
 	}
 }
 
+func seedOpenWithState(store *fakeRegistryStore) {
+	// State owned by internal/fileops (Issue #278) that osmenu must preserve.
+	_ = store.SetString(`Software\Classes\Sonar.Folder`, "", "Sonar Folder")
+	_ = store.SetString(`Software\Classes\Sonar.File`, "", "Sonar File")
+	_ = store.SetString(`Software\Classes\Sonar.File\DefaultIcon`, "", `C:\Program Files\Sonar\sonar.ico,0`)
+	_ = store.SetString(`Software\Classes\Sonar.File\shell\open\command`, "", `"C:\Program Files\Sonar\sonar.exe" "%1"`)
+	_ = store.SetString(`Software\Classes\Applications\sonar.exe`, "FriendlyAppName", "Sonar")
+	_ = store.SetString(`Software\Classes\Applications\sonar.exe\shell\open\command`, "", `"C:\Program Files\Sonar\sonar.exe" "%1"`)
+	_ = store.SetString(`Software\Classes\Applications\sonar.exe\SupportedTypes`, "*", "")
+	_ = store.SetString(`Software\Classes\*\OpenWithProgids`, "Sonar.File", "")
+}
+
 func TestWindowsInstallUninstallStatusAndPreference(t *testing.T) {
 	store := newFakeRegistryStore()
 	exe := `C:\Users\张三\Programs\Sonar\sonar.exe`
+	seedOpenWithState(store)
 	// Pre-existing unrelated entries must survive install/uninstall.
 	_ = store.SetString(`Software\Classes\Directory\shell\Other`, "", "Other")
-	_ = store.SetString(`Software\Classes\*\OpenWithProgids`, "Other.App", "")
 	_ = store.SetString(`Software\Classes\.txt\OpenWithProgids`, "Other.App", "")
 	_ = store.SetString(`Software\Sonar`, "InstallDir", `C:\Users\张三\Programs\Sonar`)
 
@@ -203,12 +222,6 @@ func TestWindowsInstallUninstallStatusAndPreference(t *testing.T) {
 	if enabled, ok := store.GetDWORD(windowsShellPrefKey, windowsShellPrefValue); !ok || enabled != 1 {
 		t.Fatalf("preference after install = %d (ok=%v), want 1", enabled, ok)
 	}
-	if got, ok := store.GetString(`Software\Classes\*\OpenWithProgids`, windowsProgID); !ok || got != "" {
-		t.Fatalf("OpenWithProgids [%s] present=%v value=%q", windowsProgID, ok, got)
-	}
-	if got, ok := store.GetString(`Software\Classes\.txt\OpenWithProgids`, windowsProgID); !ok || got != "" {
-		t.Fatalf(".txt OpenWithProgids [%s] present=%v value=%q", windowsProgID, ok, got)
-	}
 	if got, ok := store.GetString(`Software\Classes\Directory\shell\SonarOpen`, ""); !ok || got != "在 Sonar 中打开" {
 		t.Fatalf("folder verb label = %q (ok=%v)", got, ok)
 	}
@@ -217,6 +230,9 @@ func TestWindowsInstallUninstallStatusAndPreference(t *testing.T) {
 	}
 	if got, ok := store.GetString(`Software\Classes\Directory\Background\shell\SonarOpen\command`, ""); !ok || got != `"`+exe+`" "%V"` {
 		t.Fatalf("background command = %q (ok=%v)", got, ok)
+	}
+	if got, ok := store.GetString(`Software\Microsoft\Windows\CurrentVersion\App Paths\sonar.exe`, ""); !ok || got != exe {
+		t.Fatalf("App Paths default = %q (ok=%v), want %q", got, ok, exe)
 	}
 
 	// Status ties installation to the current executable path.
@@ -239,24 +255,32 @@ func TestWindowsInstallUninstallStatusAndPreference(t *testing.T) {
 			t.Errorf("command key %s still present after uninstall", check.Key)
 		}
 	}
-	for _, key := range []string{`Software\Classes\*\OpenWithProgids`, `Software\Classes\.txt\OpenWithProgids`} {
-		if _, ok := store.GetString(key, windowsProgID); ok {
-			t.Errorf("OpenWithProgids Sonar.File value still present under %s after uninstall", key)
+	if _, ok := store.GetString(`Software\Microsoft\Windows\CurrentVersion\App Paths\sonar.exe`, ""); ok {
+		t.Error("App Paths entry still present after uninstall")
+	}
+	// #278 open-with keys must survive #276 uninstall/toggle changes.
+	for _, check := range []struct {
+		key, name, want string
+	}{
+		{`Software\Classes\Sonar.Folder`, "", "Sonar Folder"},
+		{`Software\Classes\Sonar.File`, "", "Sonar File"},
+		{`Software\Classes\Sonar.File\DefaultIcon`, "", `C:\Program Files\Sonar\sonar.ico,0`},
+		{`Software\Classes\Applications\sonar.exe`, "FriendlyAppName", "Sonar"},
+		{`Software\Classes\Applications\sonar.exe\SupportedTypes`, "*", ""},
+		{`Software\Classes\*\OpenWithProgids`, "Sonar.File", ""},
+	} {
+		if got, ok := store.GetString(check.key, check.name); !ok || got != check.want {
+			t.Errorf("fileops-owned %s [%s] = %q (ok=%v), want %q preserved", check.key, check.name, got, ok, check.want)
 		}
 	}
 	// Unrelated entries and user configuration remain untouched.
 	for _, key := range []string{
 		`Software\Classes\Directory\shell\Other`,
-		`Software\Classes\*\OpenWithProgids`,
-		`Software\Classes\.txt\OpenWithProgids`,
 		`Software\Sonar`,
 	} {
 		if len(store.strings[key]) == 0 {
 			t.Errorf("unrelated key %s was removed by uninstall", key)
 		}
-	}
-	if got, _ := store.GetString(`Software\Classes\*\OpenWithProgids`, "Other.App"); got != "" {
-		t.Errorf("unrelated OpenWithProgids value changed: %q", got)
 	}
 	if got, _ := store.GetString(`Software\Sonar`, "InstallDir"); got != `C:\Users\张三\Programs\Sonar` {
 		t.Errorf("Software\\Sonar InstallDir changed: %q", got)
@@ -275,9 +299,13 @@ func TestWindowsEnsureInstalledRespectsPreference(t *testing.T) {
 		t.Fatalf("fresh ensure did not install: %+v", st)
 	}
 
-	// Disabled preference is preserved across updates/startups.
+	// Disabled preference is preserved even when #278 keeps Open with registered.
 	disabled := newFakeRegistryStore()
+	seedOpenWithState(disabled)
 	_ = disabled.SetDWORD(windowsShellPrefKey, windowsShellPrefValue, 0)
+	if st := windowsShellStatus(disabled, exe, false); st.Installed {
+		t.Fatalf("open-with keys alone must not count as context menu installed: %+v", st)
+	}
 	if err := ensureWindowsShell(disabled, exe, false); err != nil {
 		t.Fatalf("ensure disabled: %v", err)
 	}
