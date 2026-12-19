@@ -336,6 +336,22 @@ func runGUI() {
 					},
 					mygo.Separator(),
 					{
+						Label: tr.T("appmenu.connect_server"),
+						Click: func(*mygo.MenuItem, *mygo.Window) {
+							if cur := activeApp(); cur != nil {
+								cur.OpenConnectServer()
+								return
+							}
+							go func() {
+								a := openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
+								if a != nil {
+									a.OpenConnectServer()
+								}
+							}()
+						},
+					},
+					mygo.Separator(),
+					{
 						Label:       tr.T("appmenu.close_tab"),
 						Accelerator: closeTab,
 						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
