@@ -109,6 +109,7 @@ type Tab struct {
 	DirLoading           bool
 	dirCancel            context.CancelFunc
 	dirSkeleton          delayedSkeleton
+	initialSelectFile    string
 	CategoryID           string // non-empty when viewing a Finder tag collection or Recent view
 	CategoryLbl          string
 	NativeTagKey         string
@@ -588,6 +589,15 @@ type App struct {
 	menuAppIconFn       func(appPath string) ui.MenuIcon
 	testPreviewWebView  ui.NativeWebView
 
+	// System default folder handler integration state
+	defaultFolderStatus         fileops.DefaultFolderStatus
+	defaultFolderStatusChecked  bool
+	defaultFolderStatusFn       func() fileops.DefaultFolderStatus
+	setDefaultFolderFn          func() error
+	openDefaultFolderSettingsFn func() error
+	defaultFolderBusy           bool
+	defaultFolderErr            string
+
 	// Startup optimization, skeleton loading state & instrumentation
 	deferredInit      bool
 	favoritesLoading  bool
@@ -712,6 +722,9 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 		macPermission:          newMacOSPermissionProvider(),
 		dirPermissionRequestFn: newDirPermissionRequester(),
 	}
+	a.defaultFolderStatusFn = fileops.CurrentDefaultFolderStatus
+	a.setDefaultFolderFn = fileops.SetSonarAsDefaultFolderHandler
+	a.openDefaultFolderSettingsFn = fileops.OpenDefaultFolderSettings
 	a.preferredViewMode = viewModeFromConfig(eng.Config.PreferredViewMode, ViewList)
 	a.lastNonGalleryViewMode = nonGalleryViewModeFromConfig(eng.Config.LastNonGalleryMode, ViewList)
 	if a.preferredViewMode != ViewGallery {
@@ -778,6 +791,7 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	}
 
 	first := a.newInitialTabForTarget(target)
+	a.showPreview = first.ShowPreview
 	firstPane := &DirPane{
 		ID:        a.allocDirID(),
 		Tabs:      []*Tab{first},
@@ -806,8 +820,14 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	a.refreshICloudStatus()
 	a.favorites = resolveFavorites(home, a.snapshotFavoritesConfig())
 	a.loadTab(first)
-	if a.isGalleryActive(first) {
-		a.restoreGallerySelectionAfterLoad(first, "")
+	if target.selectFile != "" {
+		if a.isGalleryActive(first) {
+			a.restoreGallerySelectionAfterLoad(first, target.selectFile)
+		} else if a.selectPathInTab(first, target.selectFile) {
+			a.maybeAutoExpandPreviewForSelection(first)
+		}
+	}
+	if a.isGalleryActive(first) || first.ShowPreview {
 		a.syncPreviewForTab(first)
 	}
 	return a
@@ -1433,6 +1453,8 @@ func (a *App) startDeferredInit() {
 	hostID := first.HostID
 	dir := first.Dir
 	gen := first.DirGen
+	selectFile := first.initialSelectFile
+	first.initialSelectFile = ""
 	home := a.homeDir
 	favSnap := a.snapshotFavoritesConfig()
 	icloudEnabled := a.icloudEnabled()
@@ -1506,7 +1528,9 @@ func (a *App) startDeferredInit() {
 			a.applyAutoViewMode(first)
 			a.applyFilterAndSort(first)
 			if a.isGalleryActive(first) {
-				a.restoreGallerySelectionAfterLoad(first, "")
+				a.restoreGallerySelectionAfterLoad(first, selectFile)
+			} else if selectFile != "" && a.selectPathInTab(first, selectFile) {
+				a.maybeAutoExpandPreviewForSelection(first)
 			}
 			a.syncActiveDirWatches()
 			if first == a.curTab() {

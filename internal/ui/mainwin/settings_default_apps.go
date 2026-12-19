@@ -72,6 +72,8 @@ func (a *App) viewSettingsDefaultApps(c *ui.Context) {
 
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(6, 28, 22, 28).Gap(14).Children(func() {
+			a.viewDefaultFolderHandlerSettings(c)
+
 			// Card 1: Git project quick-open editor button
 			gitMode := a.GitQuickOpenApp()
 			ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {

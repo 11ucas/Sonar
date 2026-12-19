@@ -172,6 +172,27 @@ Section "$(SEC_MAIN)" SecMain
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "NoRepair" 1
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "URLInfoAbout" "https://mysonar.app/"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "URLUpdateInfo" "https://github.com/11ucas/Sonar/releases"
+
+  ; Register per-user "Open with" ProgIDs and file/folder associations.
+  WriteRegStr HKCU "Software\Classes\Sonar.Folder" "" "Sonar Folder"
+  WriteRegStr HKCU "Software\Classes\Sonar.Folder\DefaultIcon" "" "$INSTDIR\sonar.ico,0"
+  WriteRegStr HKCU "Software\Classes\Sonar.Folder\shell\open\command" "" '"$INSTDIR\sonar.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Sonar.Folder\Application" "ApplicationName" "Sonar"
+  WriteRegStr HKCU "Software\Classes\Sonar.Folder\Application" "ApplicationIcon" "$INSTDIR\sonar.ico,0"
+  WriteRegStr HKCU "Software\Classes\Sonar.File" "" "Sonar File"
+  WriteRegStr HKCU "Software\Classes\Sonar.File\DefaultIcon" "" "$INSTDIR\sonar.ico,0"
+  WriteRegStr HKCU "Software\Classes\Sonar.File\shell\open\command" "" '"$INSTDIR\sonar.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Sonar.File\Application" "ApplicationName" "Sonar"
+  WriteRegStr HKCU "Software\Classes\Sonar.File\Application" "ApplicationIcon" "$INSTDIR\sonar.ico,0"
+  WriteRegStr HKCU "Software\Classes\Applications\sonar.exe" "" "Sonar"
+  WriteRegStr HKCU "Software\Classes\Applications\sonar.exe" "FriendlyAppName" "Sonar"
+  WriteRegStr HKCU "Software\Classes\Applications\sonar.exe\DefaultIcon" "" "$INSTDIR\sonar.ico,0"
+  WriteRegStr HKCU "Software\Classes\Applications\sonar.exe\shell\open\command" "" '"$INSTDIR\sonar.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Applications\sonar.exe\SupportedTypes" "*" ""
+  WriteRegStr HKCU "Software\Classes\Directory\OpenWithProgids" "Sonar.Folder" ""
+  WriteRegStr HKCU "Software\Classes\Folder\OpenWithProgids" "Sonar.Folder" ""
+  WriteRegStr HKCU "Software\Classes\*\OpenWithProgids" "Sonar.File" ""
+  WriteRegStr HKCU "Software\Classes\AllFilesystemObjects\OpenWithProgids" "Sonar.File" ""
 SectionEnd
 
 Section "$(SEC_DESKTOP)" SecDesktop
@@ -206,4 +227,13 @@ Section "Uninstall"
   ; the install directory and are intentionally preserved.
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar"
   DeleteRegKey HKCU "Software\Sonar"
+
+  ; Clean up per-user "Open with" registrations without touching other apps.
+  DeleteRegValue HKCU "Software\Classes\Directory\OpenWithProgids" "Sonar.Folder"
+  DeleteRegValue HKCU "Software\Classes\Folder\OpenWithProgids" "Sonar.Folder"
+  DeleteRegValue HKCU "Software\Classes\*\OpenWithProgids" "Sonar.File"
+  DeleteRegValue HKCU "Software\Classes\AllFilesystemObjects\OpenWithProgids" "Sonar.File"
+  DeleteRegKey HKCU "Software\Classes\Sonar.Folder"
+  DeleteRegKey HKCU "Software\Classes\Sonar.File"
+  DeleteRegKey HKCU "Software\Classes\Applications\sonar.exe"
 SectionEnd

@@ -22,6 +22,7 @@ import (
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
@@ -194,6 +195,9 @@ func runGUI() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+	if err := fileops.EnsureOpenWithRegistered(); err != nil {
+		log.Printf("open-with registration warning: %v", err)
+	}
 	prof := newStartupProfiler()
 	prof.mark("main.start", 0)
 
@@ -210,10 +214,17 @@ func runGUI() {
 
 	mygo.Theme.SetSource(mainwin.ThemeSourceForMode(cfg.Theme))
 
+	var initialOpenTargets []openTarget
+	if !hasInitialSend && !isSendInvocation(os.Args[1:]) {
+		initialOpenTargets = resolveOpenTargets(parseOpenArgs(os.Args[1:], cwd), os.Stat)
+	}
 	startDir := engine.DefaultStartDir()
-	if !hasInitialSend && len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
-		if st, err := os.Stat(os.Args[1]); err == nil && st.IsDir() {
-			startDir = os.Args[1]
+	if !hasInitialSend && len(initialOpenTargets) > 0 {
+		first := initialOpenTargets[0]
+		if first.IsDir {
+			startDir = first.Path
+		} else {
+			startDir = filepath.Dir(first.Path)
 		}
 	}
 
@@ -255,6 +266,11 @@ func runGUI() {
 		menuKey          string
 		registeredGlobal string
 		captureSuspended bool
+
+		routeMu          sync.Mutex
+		pendingOpenMu    sync.Mutex
+		pendingOpenPaths []string
+		routeReady       bool
 	)
 
 	appForWindow := func(win *mygo.Window) *mainwin.App {
@@ -675,6 +691,68 @@ func runGUI() {
 		}
 	})
 
+	openTargetsInActiveWindow := func(targets []openTarget) {
+		if len(targets) == 0 {
+			return
+		}
+		go func() {
+			<-engReady
+			if engErr != nil || eng == nil {
+				return
+			}
+			routeMu.Lock()
+			defer routeMu.Unlock()
+			cur := activeApp()
+			if cur == nil {
+				cur = openWindow(windowTargetForOpenTarget(targets[0]), false)
+				if cur == nil {
+					return
+				}
+				targets = targets[1:]
+			}
+			cur.ShowWindow()
+			for _, target := range targets {
+				cur.OpenLocalPath(target.Path)
+			}
+			mygo.App.Focus()
+		}()
+	}
+
+	activateExistingOrOpenWindow := func() {
+		go func() {
+			<-engReady
+			if engErr != nil || eng == nil {
+				return
+			}
+			routeMu.Lock()
+			defer routeMu.Unlock()
+			if cur := activeApp(); cur != nil {
+				cur.ShowWindow()
+				mygo.App.Focus()
+				return
+			}
+			cur := openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
+			if cur != nil {
+				cur.ShowWindow()
+				mygo.App.Focus()
+			}
+		}()
+	}
+
+	enqueueOpenPaths := func(paths []string) {
+		if len(paths) == 0 {
+			return
+		}
+		pendingOpenMu.Lock()
+		if !routeReady {
+			pendingOpenPaths = append(pendingOpenPaths, paths...)
+			pendingOpenMu.Unlock()
+			return
+		}
+		pendingOpenMu.Unlock()
+		openTargetsInActiveWindow(resolveOpenTargets(paths, os.Stat))
+	}
+
 	// Re-open or show a window when the user clicks the macOS Dock icon with no visible windows.
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
 		if hasVisibleWindows {
@@ -686,14 +764,7 @@ func runGUI() {
 		if !ready {
 			return
 		}
-		if cur := activeApp(); cur != nil {
-			cur.ShowWindow()
-			return
-		}
-		<-engReady
-		if engErr == nil && eng != nil {
-			openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
-		}
+		activateExistingOrOpenWindow()
 	})
 
 	openSendModal := func(hostID provider.HostID, paths []string) {
@@ -705,6 +776,8 @@ func runGUI() {
 			if engErr != nil || eng == nil {
 				return
 			}
+			routeMu.Lock()
+			defer routeMu.Unlock()
 			cur := activeApp()
 			if cur == nil {
 				cur = openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
@@ -717,14 +790,40 @@ func runGUI() {
 		}()
 	}
 
-	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
-		if hostID, paths, ok := parseSendArgs(args, workingDir); ok {
-			openSendModal(hostID, paths)
+	// macOS Launch Services delivers files and folders opened from Finder or
+	// other apps through application:openURLs:, which MyGo exposes as OnOpenFile.
+	// Register before Run so paths opened during launch are captured as well.
+	mygo.App.OnOpenFile(func(path string) {
+		if runtime.GOOS != "darwin" {
 			return
 		}
-		if cur := activeApp(); cur != nil {
-			cur.ShowWindow()
+		if normalized, ok := openPathFromArg(path); ok {
+			enqueueOpenPaths([]string{normalized})
 		}
+	})
+
+	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
+		req := secondInstanceRequestFromArgs(args, workingDir, os.Stat)
+		if req.Send {
+			openSendModal(req.SendHost, req.SendPaths)
+			return
+		}
+		if len(req.OpenTargets) == 0 {
+			activateExistingOrOpenWindow()
+			return
+		}
+		pendingOpenMu.Lock()
+		ready := routeReady
+		if !ready {
+			for _, target := range req.OpenTargets {
+				pendingOpenPaths = append(pendingOpenPaths, target.Path)
+			}
+		}
+		pendingOpenMu.Unlock()
+		if !ready {
+			return
+		}
+		openTargetsInActiveWindow(req.OpenTargets)
 	})
 
 	mygo.App.WhenReady(func() {
@@ -733,10 +832,51 @@ func runGUI() {
 		if engErr != nil {
 			log.Fatalf("failed to initialize engine: %v", engErr)
 		}
-		firstApp := openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), true)
+
+		pendingOpenMu.Lock()
+		earlyOpenPaths := append([]string(nil), pendingOpenPaths...)
+		pendingOpenPaths = nil
+		pendingOpenMu.Unlock()
+
+		targets := initialOpenTargets
+		if !hasInitialSend && len(earlyOpenPaths) > 0 {
+			combined := append(openTargetPaths(targets), earlyOpenPaths...)
+			targets = resolveOpenTargets(combined, os.Stat)
+		}
+		initialTarget := mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir)
+		var remainingTargets []openTarget
+		if !hasInitialSend && len(targets) > 0 {
+			first := targets[0]
+			initialTarget = windowTargetForOpenTarget(first)
+			remainingTargets = targets[1:]
+			if first.IsDir {
+				startDir = first.Path
+			} else {
+				startDir = filepath.Dir(first.Path)
+			}
+		}
+
+		firstApp := openWindow(initialTarget, true)
+		pendingOpenMu.Lock()
+		routeReady = true
+		latePaths := append([]string(nil), pendingOpenPaths...)
+		pendingOpenPaths = nil
+		pendingOpenMu.Unlock()
+		if hasInitialSend && len(earlyOpenPaths) > 0 {
+			latePaths = append(earlyOpenPaths, latePaths...)
+		}
+
 		winMu.Lock()
 		initialReady = true
 		winMu.Unlock()
+		if firstApp != nil {
+			for _, target := range remainingTargets {
+				firstApp.OpenLocalPath(target.Path)
+			}
+			if len(latePaths) > 0 {
+				enqueueOpenPaths(latePaths)
+			}
+		}
 		if runtime.GOOS == "darwin" && eng.Space != nil {
 			spaceHUD = spacehud.New(spacehud.Options{
 				Service:  eng.Space,
@@ -1114,7 +1254,7 @@ func usageText() string {
 	return `Sonar — Cross-platform monochrome file manager (Go + MyGo)
 
 Usage:
-  sonar [dir]                Launch the desktop GUI (optional initial directory)
+  sonar [path ...]           Launch the desktop GUI and open folders/files
   sonar index                Show migration help for the retired index command
   sonar search [--in dir] <q> Search the system index or scan a specific directory
   sonar daemon [flags]       Run headless mTLS remote host daemon (--listen, --name, --pair)
