@@ -1,7 +1,6 @@
 package mainwin
 
 import (
-	"bytes"
 	"container/list"
 	"fmt"
 	"image"
@@ -41,9 +40,17 @@ type thumbKey struct {
 	maxSide int
 }
 
+const (
+	defaultThumbCacheCapacity = 360
+	defaultThumbCacheMaxBytes = int64(48 << 20)
+	thumbCacheWorkers         = 2
+	thumbEntryOverheadBytes   = int64(256)
+)
+
 type thumbLRUItem struct {
 	key   thumbKey
 	asset *ImageAsset
+	bytes int64
 }
 
 type decodeJob struct {
@@ -61,32 +68,78 @@ type VideoThumbLoader func(path string, maxSide int) ([]byte, error)
 type ThumbCache struct {
 	mu          sync.Mutex
 	capacity    int
+	maxBytes    int64
+	usedBytes   int64
+	closed      bool
 	items       map[thumbKey]*list.Element
 	order       *list.List
 	inflight    map[thumbKey]bool
 	jobs        chan decodeJob
+	stopCh      chan struct{}
 	onReady     func()
 	iconLoader  FileIconLoader
 	videoLoader VideoThumbLoader
 }
 
 func NewThumbCache(capacity int, onReady func()) *ThumbCache {
+	return newThumbCache(capacity, defaultThumbCacheMaxBytes, thumbCacheWorkers, onReady)
+}
+
+func newThumbCache(capacity int, maxBytes int64, workers int, onReady func()) *ThumbCache {
 	if capacity <= 0 {
-		capacity = 200
+		capacity = defaultThumbCacheCapacity
+	}
+	if maxBytes <= 0 {
+		maxBytes = defaultThumbCacheMaxBytes
+	}
+	if workers <= 0 {
+		workers = 1
 	}
 	tc := &ThumbCache{
 		capacity:    capacity,
+		maxBytes:    maxBytes,
 		items:       make(map[thumbKey]*list.Element, capacity),
 		order:       list.New(),
 		inflight:    make(map[thumbKey]bool),
 		jobs:        make(chan decodeJob, 256),
+		stopCh:      make(chan struct{}),
 		onReady:     onReady,
 		videoLoader: defaultVideoThumbLoader(),
 	}
-	for range 4 {
+	for range workers {
 		go tc.worker()
 	}
 	return tc
+}
+
+// Close stops decode workers and releases all cached CPU pixels. It is safe to
+// call more than once.
+func (tc *ThumbCache) Close() {
+	if tc == nil {
+		return
+	}
+	tc.mu.Lock()
+	if tc.closed {
+		tc.mu.Unlock()
+		return
+	}
+	tc.closed = true
+	var assets []*ImageAsset
+	for el := tc.order.Front(); el != nil; el = el.Next() {
+		if item := el.Value.(*thumbLRUItem); item != nil && item.asset != nil {
+			assets = append(assets, item.asset)
+		}
+	}
+	tc.items = make(map[thumbKey]*list.Element)
+	tc.order = list.New()
+	tc.inflight = make(map[thumbKey]bool)
+	tc.usedBytes = 0
+	tc.onReady = nil
+	tc.mu.Unlock()
+	close(tc.stopCh)
+	for _, asset := range assets {
+		releaseThumbAsset(asset)
+	}
 }
 
 func (tc *ThumbCache) SetOnReady(fn func()) {
@@ -157,7 +210,14 @@ func (tc *ThumbCache) GetVideoThumb(path string, modNs int64, maxSide int, syncL
 }
 
 func (tc *ThumbCache) getByKey(key thumbKey, syncLoad bool) *ImageAsset {
+	if tc == nil {
+		return nil
+	}
 	tc.mu.Lock()
+	if tc.closed {
+		tc.mu.Unlock()
+		return nil
+	}
 	if el, ok := tc.items[key]; ok {
 		tc.order.MoveToFront(el)
 		asset := el.Value.(*thumbLRUItem).asset
@@ -170,6 +230,12 @@ func (tc *ThumbCache) getByKey(key thumbKey, syncLoad bool) *ImageAsset {
 		tc.mu.Unlock()
 		asset := decodeThumbJob(key, iconLoader, videoLoader)
 		tc.put(key, asset)
+		tc.mu.Lock()
+		closed := tc.closed
+		tc.mu.Unlock()
+		if closed {
+			return nil
+		}
 		return asset
 	}
 	if !tc.inflight[key] {
@@ -184,41 +250,100 @@ func (tc *ThumbCache) getByKey(key thumbKey, syncLoad bool) *ImageAsset {
 	return nil
 }
 
+// imageAssetBytes estimates the combined CPU pixels, GPU texture, and mip
+// levels held by a decoded thumbnail.
+func imageAssetBytes(asset *ImageAsset) int64 {
+	if asset == nil {
+		return 0
+	}
+	if asset.Bitmap == nil {
+		return thumbEntryOverheadBytes
+	}
+	w, h := asset.Bitmap.Size()
+	if w <= 0 || h <= 0 {
+		return thumbEntryOverheadBytes
+	}
+	const bytesPerPixel = int64(12) // RGBA + GPU texture + mip levels
+	return int64(w)*int64(h)*bytesPerPixel + thumbEntryOverheadBytes
+}
+
+func releaseThumbAsset(asset *ImageAsset) {
+	if asset != nil && asset.Bitmap != nil {
+		asset.Bitmap.ReleasePixels()
+	}
+}
+
 func (tc *ThumbCache) put(key thumbKey, asset *ImageAsset) {
 	tc.mu.Lock()
 	delete(tc.inflight, key)
+	if tc.closed {
+		tc.mu.Unlock()
+		releaseThumbAsset(asset)
+		return
+	}
+	weight := imageAssetBytes(asset)
+	var replaced *ImageAsset
+	var evicted []*ImageAsset
 	if el, ok := tc.items[key]; ok {
-		el.Value.(*thumbLRUItem).asset = asset
+		item := el.Value.(*thumbLRUItem)
+		if item.asset != asset {
+			replaced = item.asset
+		}
+		tc.usedBytes -= item.bytes
+		item.asset = asset
+		item.bytes = weight
+		tc.usedBytes += weight
 		tc.order.MoveToFront(el)
 	} else {
-		el := tc.order.PushFront(&thumbLRUItem{key: key, asset: asset})
+		el := tc.order.PushFront(&thumbLRUItem{key: key, asset: asset, bytes: weight})
 		tc.items[key] = el
-		if tc.order.Len() > tc.capacity {
-			back := tc.order.Back()
-			if back != nil {
-				old := tc.order.Remove(back).(*thumbLRUItem)
-				delete(tc.items, old.key)
-				if old.asset != nil && old.asset.Bitmap != nil {
-					old.asset.Bitmap.ReleasePixels()
-				}
-			}
+		tc.usedBytes += weight
+	}
+	for tc.order.Len() > 1 && (tc.order.Len() > tc.capacity || tc.usedBytes > tc.maxBytes) {
+		back := tc.order.Back()
+		if back == nil {
+			break
+		}
+		old := tc.order.Remove(back).(*thumbLRUItem)
+		delete(tc.items, old.key)
+		tc.usedBytes -= old.bytes
+		if tc.usedBytes < 0 {
+			tc.usedBytes = 0
+		}
+		if old.asset != nil && old.asset != asset {
+			evicted = append(evicted, old.asset)
 		}
 	}
 	cb := tc.onReady
 	tc.mu.Unlock()
+	if replaced != nil {
+		releaseThumbAsset(replaced)
+	}
+	for _, old := range evicted {
+		releaseThumbAsset(old)
+	}
 	if cb != nil {
 		cb()
 	}
 }
 
 func (tc *ThumbCache) worker() {
-	for jb := range tc.jobs {
-		tc.mu.Lock()
-		iconLoader := tc.iconLoader
-		videoLoader := tc.videoLoader
-		tc.mu.Unlock()
-		asset := decodeThumbJob(jb.key, iconLoader, videoLoader)
-		tc.put(jb.key, asset)
+	for {
+		select {
+		case <-tc.stopCh:
+			return
+		case jb := <-tc.jobs:
+			tc.mu.Lock()
+			if tc.closed {
+				tc.mu.Unlock()
+				return
+			}
+			iconLoader := tc.iconLoader
+			videoLoader := tc.videoLoader
+			tc.mu.Unlock()
+			asset := decodeThumbJob(jb.key, iconLoader, videoLoader)
+			tc.put(jb.key, asset)
+		}
 	}
 }
 
@@ -290,20 +415,19 @@ func decodeImageFile(path string, maxSide int) *ImageAsset {
 	if info.Size() <= 0 || info.Size() > 40*1024*1024 {
 		return &ImageAsset{Err: fmt.Errorf("image exceeds thumbnail size limit")}
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return &ImageAsset{Err: err}
-	}
 
 	var origW, origH int
 	var format string
-	if cfg, fm, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
-		origW = cfg.Width
-		origH = cfg.Height
-		format = strings.ToUpper(fm)
+	if f, err := os.Open(path); err == nil {
+		if cfg, fm, err := image.DecodeConfig(f); err == nil {
+			origW = cfg.Width
+			origH = cfg.Height
+			format = strings.ToUpper(fm)
+		}
+		_ = f.Close()
 	}
 
-	bmp, err := ui.DecodeBitmapScaled(data, maxSide)
+	bmp, err := decodeThumbnailFile(path, maxSide, origW, origH)
 	if err != nil {
 		return &ImageAsset{OrigWidth: origW, OrigHeight: origH, Format: format, Err: err}
 	}

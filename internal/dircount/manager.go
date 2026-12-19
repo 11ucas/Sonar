@@ -11,7 +11,7 @@ const (
 	updateDebounce = 150 * time.Millisecond
 	sweepInterval  = 10 * time.Second
 
-	DefaultWorkers      = 2
+	DefaultWorkers      = 1
 	DefaultCacheTTL     = 60 * time.Second
 	DefaultRetryBackoff = 2 * time.Minute
 	DefaultScanTimeout  = 2 * time.Second
@@ -157,8 +157,10 @@ func (m *Manager) Lookup(path string) (count int, truncated bool, ok bool) {
 	return entry.count, entry.truncated, true
 }
 
-// Invalidate drops cached counts for paths inside or containing any changed
-// path, and schedules a refresh when the path is still visible.
+// Invalidate drops cached counts for changed paths and their ancestors, then
+// schedules a refresh when those paths are still visible. Descendant counts
+// stay valid because changes deeper inside a directory do not alter its
+// immediate child count.
 func (m *Manager) Invalidate(paths ...string) {
 	if m == nil || len(paths) == 0 {
 		return
@@ -172,7 +174,7 @@ func (m *Manager) Invalidate(paths ...string) {
 	m.mu.Lock()
 	for cached := range m.cache {
 		for _, changed := range cleaned {
-			if pathsRelated(cached, changed) {
+			if cacheAffectedByChange(cached, changed) {
 				delete(m.cache, cached)
 				delete(m.failed, cached)
 				break
@@ -181,7 +183,7 @@ func (m *Manager) Invalidate(paths ...string) {
 	}
 	for path := range m.failed {
 		for _, changed := range cleaned {
-			if pathsRelated(path, changed) {
+			if cacheAffectedByChange(path, changed) {
 				delete(m.failed, path)
 				break
 			}
@@ -189,7 +191,7 @@ func (m *Manager) Invalidate(paths ...string) {
 	}
 	for path := range m.jobs {
 		for _, changed := range cleaned {
-			if pathsRelated(path, changed) {
+			if cacheAffectedByChange(path, changed) {
 				m.removeJobLocked(path)
 				break
 			}
@@ -197,7 +199,7 @@ func (m *Manager) Invalidate(paths ...string) {
 	}
 	for path := range m.wanted {
 		for _, changed := range cleaned {
-			if pathsRelated(path, changed) {
+			if cacheAffectedByChange(path, changed) {
 				m.enqueueLocked(path)
 				break
 			}
@@ -394,8 +396,11 @@ func (m *Manager) signalUpdate() {
 	m.notifyMu.Unlock()
 }
 
-func pathsRelated(a, b string) bool {
-	return a == b || pathContains(a, b) || pathContains(b, a)
+// cacheAffectedByChange reports whether a cached directory path is affected by
+// a change at changed. Changes only affect the changed directory's immediate
+// child count and its ancestors' counts, not cached descendants.
+func cacheAffectedByChange(cached, changed string) bool {
+	return cached == changed || pathContains(cached, changed)
 }
 
 func pathContains(parent, child string) bool {

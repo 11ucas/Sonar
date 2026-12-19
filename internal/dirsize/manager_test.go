@@ -100,6 +100,28 @@ func TestManagerInvalidatesRelatedCache(t *testing.T) {
 	}
 }
 
+func TestManagerInvalidatingParentKeepsDescendantCache(t *testing.T) {
+	root := t.TempDir()
+	child := filepath.Join(root, "child")
+	m := NewManager(Options{
+		Workers: 1,
+		Scan: func(context.Context, string, Budget) Result {
+			return Result{Bytes: 10, Complete: true, Sizes: map[string]int64{root: 10, child: 4}}
+		},
+	})
+	defer m.Close()
+	m.SetScopes(map[string][]string{"a": {root}})
+	waitForSize(t, m, child)
+	m.SetScopes(nil)
+	m.Invalidate(root)
+	if _, ok := m.Lookup(root); ok {
+		t.Fatal("invalidating the changed directory left its cache intact")
+	}
+	if got, ok := m.Lookup(child); !ok || got != 4 {
+		t.Fatalf("invalidating a parent should keep unchanged descendant sizes, got %d ok=%v", got, ok)
+	}
+}
+
 func TestManagerDisableClearsCache(t *testing.T) {
 	root := t.TempDir()
 	m := NewManager(Options{

@@ -16,7 +16,7 @@ import (
 const (
 	DefaultMaxEntries   = 50_000
 	DefaultMaxDuration  = 500 * time.Millisecond
-	DefaultWorkers      = 2
+	DefaultWorkers      = 1
 	DefaultCacheTTL     = 60 * time.Second
 	DefaultRetryBackoff = 2 * time.Minute
 )

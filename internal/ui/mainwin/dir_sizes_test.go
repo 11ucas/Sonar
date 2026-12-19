@@ -25,9 +25,14 @@ func waitForAppFolderSize(t *testing.T, app *App, path string) int64 {
 	return 0
 }
 
+func enableFolderSizesForTest(app *App) {
+	app.SetAutoFolderSize(true)
+}
+
 func TestFolderSizesRenderAndSort(t *testing.T) {
 	app, root, cleanup := newTestAppForPreview(t)
 	defer cleanup()
+	enableFolderSizesForTest(app)
 
 	small := filepath.Join(root, "a-small")
 	large := filepath.Join(root, "z-large")
@@ -78,6 +83,7 @@ func TestFolderSizesRenderAndSort(t *testing.T) {
 func TestFolderSizeSortPlacesUnknownFoldersLast(t *testing.T) {
 	app, root, cleanup := newTestAppForPreview(t)
 	defer cleanup()
+	enableFolderSizesForTest(app)
 
 	known := filepath.Join(root, "folder1")
 	waitForAppFolderSize(t, app, known)
@@ -94,6 +100,7 @@ func TestFolderSizeSortPlacesUnknownFoldersLast(t *testing.T) {
 func TestDisablingFolderSizesClearsValues(t *testing.T) {
 	app, root, cleanup := newTestAppForPreview(t)
 	defer cleanup()
+	enableFolderSizesForTest(app)
 
 	folder := filepath.Join(root, "folder1")
 	waitForAppFolderSize(t, app, folder)
@@ -114,6 +121,7 @@ func TestFolderSizeAppearsInPreviewMetadata(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(folder, "payload.bin"), make([]byte, 1536), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	enableFolderSizesForTest(app)
 	app.refreshTabPreserveSelection(app.curTab())
 	waitForAppFolderSize(t, app, folder)
 
@@ -150,5 +158,76 @@ func TestRemoteDirectorySizeRemainsUnavailable(t *testing.T) {
 	}
 	if got := app.entryDisplaySizeText(ent); got != "--" {
 		t.Fatalf("remote directory size text = %q, want --", got)
+	}
+}
+
+func TestAutoFolderSizeDefaultsOffAndRequiresConfirmation(t *testing.T) {
+	app, _, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	if app.AutoFolderSize() {
+		t.Fatal("AutoFolderSize should default to off")
+	}
+
+	app.setAutoFolderSizeFromSettings(true)
+	if app.AutoFolderSize() {
+		t.Fatal("enabling folder sizes must wait for confirmation")
+	}
+	if !app.hasConfirmRequests() {
+		t.Fatal("expected a confirmation prompt before enabling folder sizes")
+	}
+	req := app.currentConfirm()
+	if req == nil || !strings.Contains(strings.ToLower(req.message), "memory") || !strings.Contains(strings.ToLower(req.message), "battery") {
+		t.Fatalf("confirmation should warn about memory and battery use, got %+v", req)
+	}
+	app.resolveConfirm(req, false)
+	if app.AutoFolderSize() {
+		t.Fatal("canceling the confirmation must keep folder sizes off")
+	}
+
+	app.setAutoFolderSizeFromSettings(true)
+	if req = app.currentConfirm(); req == nil {
+		t.Fatal("expected second confirmation prompt")
+	}
+	app.resolveConfirm(req, true)
+	if !app.AutoFolderSize() {
+		t.Fatal("confirming should enable folder size calculation")
+	}
+
+	app.setAutoFolderSizeFromSettings(false)
+	if app.AutoFolderSize() {
+		t.Fatal("disabling folder sizes should not require confirmation")
+	}
+}
+
+func TestGeneralSettingsSwitchConfirmsBeforeEnablingFolderSizes(t *testing.T) {
+	app, _, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	app.OpenSettingsModal(SettingsTabGeneral)
+	tt := ui.NewTester(app.View, 980, 680)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	info, ok := tt.AccessByRole(ui.RoleSwitch, app.t("settings.auto_folder_size"))
+	if !ok {
+		t.Fatal("expected RoleSwitch for Calculate Folder Sizes")
+	}
+	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.Frame()
+	if app.AutoFolderSize() {
+		t.Fatal("switch click enabled folder sizes before confirmation")
+	}
+	if !app.hasConfirmRequests() {
+		t.Fatal("switch click did not open confirmation prompt")
+	}
+	req := app.currentConfirm()
+	tt.Frame()
+	if !tt.HasText(req.title) || !tt.HasText(req.message) {
+		t.Fatalf("confirmation dialog text not rendered: title=%q message=%q", req.title, req.message)
+	}
+	app.resolveConfirm(req, false)
+	tt.Frame()
+	if app.AutoFolderSize() {
+		t.Fatal("canceling confirmation enabled folder sizes")
 	}
 }

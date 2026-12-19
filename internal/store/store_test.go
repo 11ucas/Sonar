@@ -754,3 +754,26 @@ func TestDeletePathPOSIXAndWindowsSubtrees(t *testing.T) {
 		}
 	}
 }
+
+func TestSQLiteConnectionsUseSmallPageCache(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "cache.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	for name, db := range map[string]interface {
+		QueryRow(string, ...any) *sql.Row
+	}{"write": st.db, "read": st.readDB} {
+		var cacheSize int
+		if err := db.QueryRow("PRAGMA cache_size").Scan(&cacheSize); err != nil {
+			t.Fatalf("%s PRAGMA cache_size: %v", name, err)
+		}
+		if cacheSize != -2000 {
+			t.Fatalf("%s cache_size = %d, want -2000 (2 MiB)", name, cacheSize)
+		}
+	}
+	if got := st.readDB.Stats().MaxOpenConnections; got != 2 {
+		t.Fatalf("read pool max connections = %d, want 2", got)
+	}
+}

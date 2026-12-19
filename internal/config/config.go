@@ -103,6 +103,7 @@ type Config struct {
 	GitAutoTree          bool                        `toml:"git_auto_tree"`
 	ImageAutoGrid        bool                        `toml:"image_auto_grid"`
 	AutoFolderSize       bool                        `toml:"auto_folder_size"`
+	AutoFolderSizeSet    bool                        `toml:"auto_folder_size_set,omitempty"`
 	GitQuickOpenApp      string                      `toml:"git_quick_open_app"`
 	DefaultApps          map[string]DefaultAppConfig `toml:"default_apps,omitempty"`
 	GlobalShortcut       string                      `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
@@ -291,7 +292,7 @@ func Default() *Config {
 		ShowHidden:       false,
 		GitAutoTree:      true,
 		ImageAutoGrid:    true,
-		AutoFolderSize:   true,
+		AutoFolderSize:   false,
 		GitQuickOpenApp:  GitQuickOpenVSCode,
 		GlobalShortcut:   shortcut,
 		IndexRoots:       roots,
@@ -354,6 +355,11 @@ func Load() (*Config, error) {
 	cfg.DefaultApps = NormalizeDefaultApps(cfg.DefaultApps)
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
 	cfg.IgnoreNames = mergeDefaultIgnoreNames(cfg.IgnoreNames)
+	// Older releases persisted auto_folder_size=true by default without asking.
+	// Treat missing explicit-choice marker as the new default (off).
+	if !cfg.AutoFolderSizeSet {
+		cfg.AutoFolderSize = false
+	}
 	if len(cfg.Favorites) > 0 {
 		cleaned := make([]FavoriteConfig, 0, len(cfg.Favorites))
 		for _, fav := range cfg.Favorites {

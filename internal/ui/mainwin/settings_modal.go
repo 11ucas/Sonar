@@ -357,7 +357,7 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 						ui.Text(c, a.t("settings.auto_folder_size_desc")).FontSize(11.5).TextColor(p.TextMuted)
 					})
 					if next, changed := a.viewSwitch(c, "switch:auto-folder-size", a.t("settings.auto_folder_size"), autoFolderSize); changed {
-						a.SetAutoFolderSize(next)
+						a.setAutoFolderSizeFromSettings(next)
 					}
 				})
 
