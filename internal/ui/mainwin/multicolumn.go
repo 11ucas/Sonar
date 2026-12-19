@@ -134,6 +134,26 @@ func (a *App) canMultiColumnInTab(t *Tab) bool {
 	return a.effectiveViewMode(t) == ViewList && !a.isGitProjectMode(t)
 }
 
+// tabDisplayDir returns the directory address represented by a directory tab.
+// While Miller-column browsing is active, it follows the deepest open directory
+// column so the tab title, breadcrumbs, and path editor stay in sync with the
+// selected item's containing directory. Archive columns leave the filesystem
+// address unchanged.
+func (a *App) tabDisplayDir(t *Tab) string {
+	if t == nil {
+		return ""
+	}
+	if t.MultiCol.Active && t.CategoryID == "" && !t.recentView() && !t.spaceView() {
+		for i := len(t.MultiCol.Columns) - 1; i >= 0; i-- {
+			col := t.MultiCol.Columns[i]
+			if col != nil && col.Kind == ColumnDir && col.HostID == t.HostID && col.SourcePath != "" {
+				return col.SourcePath
+			}
+		}
+	}
+	return t.Dir
+}
+
 func (a *App) colItemCanExpand(item ColumnItem) bool {
 	if item.IsArchiveMember {
 		// Inside an archive, directories can expand further, but nested archives

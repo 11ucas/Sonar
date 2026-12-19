@@ -87,7 +87,8 @@ func (a *App) tabSupportsPathEdit(t *Tab) bool {
 	if t == nil || t.recentView() || t.spaceView() {
 		return false
 	}
-	if t.CategoryID == "" && (a.isTrashDir(t.HostID, t.Dir) || a.isInTrash(t.HostID, t.Dir) || a.isMacVolumeRoot(t.HostID, t.Dir)) {
+	dir := a.tabDisplayDir(t)
+	if t.CategoryID == "" && (a.isTrashDir(t.HostID, dir) || a.isInTrash(t.HostID, dir) || a.isMacVolumeRoot(t.HostID, dir)) {
 		return false
 	}
 	return true
