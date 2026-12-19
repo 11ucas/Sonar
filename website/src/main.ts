@@ -1,5 +1,12 @@
 import './styles.css';
-import { type Lang, type Theme, getAssets } from './assets';
+import {
+  type Lang,
+  type MediaAsset,
+  type Theme,
+  VIDEO_HEIGHT,
+  VIDEO_WIDTH,
+  getAssets,
+} from './assets';
 import { contentByLang } from './i18n';
 import {
   FALLBACK_RELEASES,
@@ -27,7 +34,8 @@ interface AppState {
   paletteOpen: boolean;
   paletteQuery: string;
   paletteIndex: number;
-  lightbox: { src: string; caption: string } | null;
+  reducedMotion: boolean;
+  lightbox: { kind: 'image' | 'video'; src: string; poster?: string; caption: string } | null;
 }
 
 const GITHUB_URL = 'https://github.com/11ucas/Sonar';
@@ -52,6 +60,10 @@ function getInitialTheme(): Theme {
   return attr === 'light' ? 'light' : 'dark';
 }
 
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 const state: AppState = {
   lang: getInitialLang(),
   theme: getInitialTheme(),
@@ -65,6 +77,7 @@ const state: AppState = {
   paletteOpen: false,
   paletteQuery: '',
   paletteIndex: 0,
+  reducedMotion: prefersReducedMotion(),
   lightbox: null,
 };
 
@@ -202,11 +215,30 @@ async function copyText(text: string, button?: HTMLElement | null): Promise<void
   }
 }
 
-function getHeroShot(): { src: string; caption: string } {
+function getHeroShot(): { media: MediaAsset; caption: string } {
   const t = contentByLang[state.lang].hero;
   const assets = getAssets(state.lang);
   const activeTab = t.previewTabs.find((tab) => tab.id === state.heroPreviewId) ?? t.previewTabs[0];
-  return { src: assets[activeTab.asset], caption: activeTab.caption };
+  return { media: assets[activeTab.asset], caption: activeTab.caption };
+}
+
+function renderMediaElement(media: MediaAsset, alt: string, lazy = false): string {
+  if (media.kind === 'image' || state.reducedMotion) {
+    const src = media.kind === 'image' ? media.src : media.poster;
+    const loading = lazy ? ' loading="lazy"' : '';
+    const dims =
+      media.kind === 'video' ? ` width="${VIDEO_WIDTH}" height="${VIDEO_HEIGHT}"` : '';
+    return `<img src="${esc(src)}" alt="${esc(alt)}"${dims}${loading} />`;
+  }
+  return `<video src="${esc(media.src)}" poster="${esc(media.poster)}" width="${VIDEO_WIDTH}" height="${VIDEO_HEIGHT}" muted loop playsinline preload="metadata" aria-label="${esc(alt)}" data-autoplay-video></video>`;
+}
+
+function lightboxAttrs(media: MediaAsset, caption: string): string {
+  if (media.kind === 'video' && !state.reducedMotion) {
+    return `data-lightbox-kind="video" data-lightbox-src="${esc(media.src)}" data-lightbox-poster="${esc(media.poster)}" data-lightbox-caption="${esc(caption)}"`;
+  }
+  const src = media.kind === 'image' ? media.src : media.poster;
+  return `data-lightbox-kind="image" data-lightbox-src="${esc(src)}" data-lightbox-caption="${esc(caption)}"`;
 }
 
 const appleIconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.56-1.702"/></svg>`;
@@ -401,6 +433,12 @@ function render(): void {
   const heroExternal = detectedOs !== 'unknown' && !detectedAsset;
   const heroRequirement = requirementFor(detectedOs);
   const androidUrl = getDownloadUrl(release, 'android', 'arm64');
+  const lightboxMediaHtml =
+    state.lightbox?.kind === 'video'
+      ? `<video src="${esc(state.lightbox.src)}"${state.lightbox.poster ? ` poster="${esc(state.lightbox.poster)}"` : ''} controls autoplay muted loop playsinline></video>`
+      : state.lightbox
+        ? `<img src="${esc(state.lightbox.src)}" alt="${esc(state.lightbox.caption)}" />`
+        : '';
 
   const appEl = document.getElementById('app');
   if (!appEl) return;
@@ -579,10 +617,9 @@ function render(): void {
             <button
               type="button"
               class="hero-stage-btn"
-              data-lightbox-src="${esc(heroShot.src)}"
-              data-lightbox-caption="${esc(heroShot.caption)}"
+              ${lightboxAttrs(heroShot.media, heroShot.caption)}
             >
-              <img src="${esc(heroShot.src)}" alt="${esc(heroShot.caption)}" />
+              ${renderMediaElement(heroShot.media, heroShot.caption)}
             </button>
           </div>
 
@@ -666,10 +703,9 @@ function render(): void {
                 <div class="shot-frame feature-shot-frame">
                   <button
                     type="button"
-                    data-lightbox-src="${esc(assets[mainMedia.asset])}"
-                    data-lightbox-caption="${esc(mainMedia.alt)}"
+                    ${lightboxAttrs(assets[mainMedia.asset], mainMedia.alt)}
                   >
-                    <img src="${esc(assets[mainMedia.asset])}" alt="${esc(mainMedia.alt)}" loading="lazy" />
+                    ${renderMediaElement(assets[mainMedia.asset], mainMedia.alt, true)}
                   </button>
                 </div>
                 ${
@@ -680,10 +716,9 @@ function render(): void {
                   <div class="shot-frame feature-shot-frame">
                     <button
                       type="button"
-                      data-lightbox-src="${esc(assets[m.asset])}"
-                      data-lightbox-caption="${esc(m.alt)}"
+                      ${lightboxAttrs(assets[m.asset], m.alt)}
                     >
-                      <img src="${esc(assets[m.asset])}" alt="${esc(m.alt)}" loading="lazy" />
+                      ${renderMediaElement(assets[m.asset], m.alt, true)}
                     </button>
                   </div>`,
                         )
@@ -879,7 +914,7 @@ function render(): void {
         state.lightbox
           ? `
         <div class="lightbox-dialog">
-          <img src="${esc(state.lightbox.src)}" alt="${esc(state.lightbox.caption)}" />
+          ${lightboxMediaHtml}
           <div class="lightbox-bar">
             <span>${esc(state.lightbox.caption)}</span>
             <button type="button" class="kbd mono" data-close-lightbox>Esc</button>
@@ -891,6 +926,7 @@ function render(): void {
   `;
 
   bindEvents();
+  setupVideos();
   if (state.paletteOpen) {
     const input = document.querySelector<HTMLInputElement>('[data-palette-input]');
     if (input) {
@@ -1039,7 +1075,12 @@ function bindEvents(): void {
       const src = btn.dataset.lightboxSrc;
       const caption = btn.dataset.lightboxCaption ?? '';
       if (src) {
-        state.lightbox = { src, caption };
+        state.lightbox = {
+          kind: btn.dataset.lightboxKind === 'video' ? 'video' : 'image',
+          src,
+          poster: btn.dataset.lightboxPoster,
+          caption,
+        };
         render();
       }
     });
@@ -1056,6 +1097,39 @@ function bindEvents(): void {
     state.lightbox = null;
     render();
   });
+}
+
+let videoObserver: IntersectionObserver | null = null;
+
+function setupVideos(): void {
+  videoObserver?.disconnect();
+  videoObserver = null;
+  if (state.reducedMotion || state.lightbox) return;
+  const videos = Array.from(document.querySelectorAll<HTMLVideoElement>('video[data-autoplay-video]'));
+  if (videos.length === 0) return;
+  for (const video of videos) {
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+  }
+  if (typeof IntersectionObserver === 'undefined') {
+    for (const video of videos) void video.play().catch(() => {});
+    return;
+  }
+  videoObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const video = entry.target as HTMLVideoElement;
+        if (entry.isIntersecting) {
+          void video.play().catch(() => {});
+        } else if (!video.paused) {
+          video.pause();
+        }
+      }
+    },
+    { threshold: 0.15, rootMargin: '120px 0px' },
+  );
+  for (const video of videos) videoObserver.observe(video);
 }
 
 function bindPaletteItemClicks(): void {
@@ -1126,6 +1200,15 @@ window.addEventListener('keydown', (e) => {
         render();
       }
     }
+  }
+});
+
+const motionQuery =
+  typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+motionQuery?.addEventListener('change', (event) => {
+  if (state.reducedMotion !== event.matches) {
+    state.reducedMotion = event.matches;
+    render();
   }
 });
 
