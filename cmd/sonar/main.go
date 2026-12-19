@@ -196,9 +196,16 @@ func runGUI() {
 	}
 	prof := newStartupProfiler()
 	prof.mark("main.start", 0)
+	ensureWindowsShellIntegration()
 
 	cwd, _ := os.Getwd()
 	initialSendHost, initialSendPaths, hasInitialSend := parseSendArgs(os.Args, cwd)
+	var initialOpenPaths []string
+	if !hasInitialSend {
+		if opts, ok := parseShellOpenArgs(os.Args[1:], cwd); ok {
+			initialOpenPaths = opts.Paths
+		}
+	}
 
 	tCfg := time.Now()
 	cfg, err := config.Load()
@@ -211,7 +218,14 @@ func runGUI() {
 	mygo.Theme.SetSource(mainwin.ThemeSourceForMode(cfg.Theme))
 
 	startDir := engine.DefaultStartDir()
-	if !hasInitialSend && len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+	initialSelectFile := ""
+	if !hasInitialSend && len(initialOpenPaths) > 0 {
+		dir, selectFile := localOpenTarget(initialOpenPaths[0])
+		if dir != "" {
+			startDir = dir
+		}
+		initialSelectFile = selectFile
+	} else if !hasInitialSend && len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
 		if st, err := os.Stat(os.Args[1]); err == nil && st.IsDir() {
 			startDir = os.Args[1]
 		}
@@ -475,6 +489,7 @@ func runGUI() {
 				}
 			}
 			applyMacAppMenu(eng.Config.Language)
+			applyJumpListTasks(eng.Config.Language)
 			updateTrayQuickJumpAccelerator(effectiveGlobalShortcut())
 			if spaceHUD != nil {
 				spaceHUD.SetLanguage(eng.Config.Language)
@@ -717,14 +732,71 @@ func runGUI() {
 		}()
 	}
 
+	openNewWindow := func() {
+		go func() {
+			<-engReady
+			if engErr != nil || eng == nil {
+				return
+			}
+			openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
+		}()
+	}
+	showOrOpenWindow := func() {
+		if cur := activeApp(); cur != nil {
+			cur.ShowWindow()
+			return
+		}
+		openNewWindow()
+	}
+	openShellPaths := func(paths []string) {
+		if len(paths) == 0 {
+			return
+		}
+		go func() {
+			<-engReady
+			if engErr != nil || eng == nil {
+				return
+			}
+			cur := activeApp()
+			if cur == nil {
+				dir, selectFile := localOpenTarget(paths[0])
+				if dir == "" {
+					return
+				}
+				cur = openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, dir), false)
+				if cur == nil {
+					return
+				}
+				if selectFile != "" {
+					cur.FocusLocalPathAsync(selectFile)
+				}
+				paths = paths[1:]
+			}
+			if len(paths) > 0 {
+				cur.OpenLocalPathsAsync(paths)
+			}
+			cur.ShowWindow()
+		}()
+	}
+
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
 		if hostID, paths, ok := parseSendArgs(args, workingDir); ok {
 			openSendModal(hostID, paths)
 			return
 		}
-		if cur := activeApp(); cur != nil {
-			cur.ShowWindow()
+		if opts, ok := parseShellOpenArgs(args, workingDir); ok {
+			if opts.NewWindow {
+				openNewWindow()
+				return
+			}
+			if len(opts.Paths) > 0 {
+				openShellPaths(opts.Paths)
+				return
+			}
+			showOrOpenWindow()
+			return
 		}
+		showOrOpenWindow()
 	})
 
 	mygo.App.WhenReady(func() {
@@ -748,9 +820,18 @@ func runGUI() {
 			go spaceHUD.Start()
 		}
 		applyMacAppMenu(cfg.Language)
+		applyJumpListTasks(cfg.Language)
 		registerMacOSServices(func(paths []string) {
 			openSendModal("", paths)
 		})
+		if !hasInitialSend && firstApp != nil {
+			if initialSelectFile != "" {
+				firstApp.FocusLocalPath(initialSelectFile)
+			}
+			if len(initialOpenPaths) > 1 {
+				firstApp.OpenLocalPaths(initialOpenPaths[1:])
+			}
+		}
 		if hasInitialSend && firstApp != nil {
 			firstApp.OpenSendToRemoteModal(initialSendHost, initialSendPaths)
 		}

@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Status describes OS native context menu ("Send to Sonar") integration state.
+// Status describes OS native context menu / shell integration state.
 type Status struct {
 	Supported bool
 	Managed   bool // true when Install/Uninstall can be toggled from Settings (Linux)
@@ -40,14 +40,19 @@ func CurrentStatus() Status {
 			Installed: installed,
 			Detail:    "Nautilus / Dolphin",
 		}
+	case "windows":
+		return windowsCurrentStatus()
 	default:
 		return Status{Supported: false}
 	}
 }
 
-// Install installs OS native context menu entries for sending files to Sonar.
-// Currently manages Linux GNOME Nautilus scripts and KDE Dolphin ServiceMenus.
+// Install installs OS native context menu entries for Sonar.
+// Manages Linux Nautilus/Dolphin entries and Windows Explorer/Open-with registry entries.
 func Install() error {
+	if runtime.GOOS == "windows" {
+		return windowsInstall()
+	}
 	if runtime.GOOS != "linux" {
 		return nil
 	}
@@ -106,8 +111,11 @@ Exec=%s send %%F
 	return os.WriteFile(dolphinPath, []byte(dolphinContent), 0o644)
 }
 
-// Uninstall removes user-installed Linux context menu entries.
+// Uninstall removes user-installed OS context menu entries.
 func Uninstall() error {
+	if runtime.GOOS == "windows" {
+		return windowsUninstall()
+	}
 	if runtime.GOOS != "linux" {
 		return nil
 	}
@@ -117,6 +125,15 @@ func Uninstall() error {
 	}
 	_ = os.Remove(nautilusScriptPath(home))
 	_ = os.Remove(dolphinServiceMenuPath(home))
+	return nil
+}
+
+// EnsureInstalled applies the default-on Windows shell integration when the
+// user has not explicitly disabled it. It is a no-op on other platforms.
+func EnsureInstalled() error {
+	if runtime.GOOS == "windows" {
+		return windowsEnsureInstalled()
+	}
 	return nil
 }
 
