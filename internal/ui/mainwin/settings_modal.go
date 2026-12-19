@@ -67,7 +67,7 @@ func (a *App) OpenSettingsModal(tab string) {
 		}
 	}
 	if a.settingsTab == SettingsTabConnect {
-		a.loadConnectDrafts()
+		a.connectTab = connectTabLink
 		a.refreshSettingsConnect()
 	}
 	if a.settingsTab == SettingsTabAbout {
@@ -120,7 +120,7 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 	p := a.palette
 	tab := normalizeSettingsTab(a.settingsTab)
 
-	ui.Row(c).Width(760).Height(520).Background(p.BgElevated).Children(func() {
+	ui.Row(c).Width(860).Height(620).Background(p.BgElevated).Children(func() {
 		// Left category navigation column (matches reference layout)
 		ui.Column(c).Width(196).FillHeight().Background(p.BgSidebar).
 			BorderWidth(0, 1, 0, 0).BorderColor(p.BorderSubtle).
@@ -203,7 +203,7 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						a.refreshSettingsDevices()
 					}
 					if item.id == SettingsTabConnect {
-						a.loadConnectDrafts()
+						a.connectTab = connectTabLink
 						a.refreshSettingsConnect()
 					}
 					if item.id == SettingsTabSync {

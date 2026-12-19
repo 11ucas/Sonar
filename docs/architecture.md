@@ -441,12 +441,12 @@ Sonar Connect 让处于 NAT、防火墙或不同网络后的两台 Sonar 设备�
    * 主机在设置页或 `sonar daemon --connect` 中以 `127.0.0.1` 随机端口启动现有 mTLS daemon，再将中转隧道接入该 loopback 服务。显式 `--listen` 仍可额外开放局域网。
    * 邀请 URL 形如 `https://relay.example.com/c/<room>#invite=<secret>&fp=<host-fingerprint>`。secret 与指纹只存在于 fragment，不发送给 Worker。
    * 客户端先经中转建立 WebSocket，再在隧道内完成原有 Ed25519 mTLS 与证书指纹校验；配对请求、token 下发与后续文件操作全部位于内层 TLS 中。
-   * 邀请 10 分钟有效且单次使用。成功配对后主机登记 client-token hash，客户端将原始 reconnect token 存入 identity 目录下独立 `0600` JSON 文件；Worker 只保存 hash。
+   * 邀请在连接页签中自动生成，重新生成前持续有效并可供多台设备配对（不再有 10 分钟倒计时与一次性限制）。重新生成邀请会轮换主机端配对 secret，旧链接立即无法配对，已配对设备的 reconnect token 不受影响。成功配对后主机登记 client-token hash 与客户端平台信息，客户端将原始 reconnect token 存入 identity 目录下独立 `0600` JSON 文件；Worker 只保存 hash。
 3. **生命周期与设备管理**：
-   * 设置页新增 Sonar Connect 分类，默认关闭；显示 Off / Reconnecting / Online / Error、邀请二维码与完整 URL、倒计时、已配对客户端及撤销操作。默认使用内置的官方 Relay，自建部署可覆盖 Relay URL。关闭开关会暂停服务但保留配对，重新开启自动恢复。
-   * 修改 Relay URL 会重建主机；中转拒绝已保存房间时进入显式错误状态，由用户重置房间并重新配对客户端。
+   * 设置页 Sonar Connect 分类默认关闭：未开启时展示像素极客风开启页（Connect Logo、Slogan、「开启」按钮与二次确认）；开启后只有「连接」「已配对」两个页签。「连接」页签展示持续有效的二维码与链接（可重新生成）、关闭服务按钮，以及重连/错误时的简洁状态与重试；「已配对」页签展示设备名称、平台、配对时间与指纹，悬停设备项可断开匹配并二次确认。默认使用内置官方 Relay `https://connect.mysonar.app`（Worker 仅绑定该自定义域，`workers.dev` 关闭）；自建部署仍可通过 `config.toml`、环境变量或 CLI 覆盖。界面不再展示高级配置。关闭 Connect 会暂停服务、清空邀请并断开连接但保留配对，重新开启自动恢复。
+   * 升级时会把旧 `workers.dev` 内置中转地址自动迁移到新域名并保留房间与配对；中转拒绝已保存房间时进入显式错误状态，由用户二次确认后重置连接并重新配对客户端。
    * 撤销客户端时先删除本地证书信任并断开现有隧道，再尽力删除 Worker token；直连 daemon 的信任记录不受影响。
-   * CLI 主机使用 `sonar daemon --connect`，默认连接官方 Relay；自建部署可追加 `--relay <url>`。启动后打印邀请 URL 与终端二维码，`SIGHUP` 生成新邀请；`sonar connect clients list|revoke` 在主机停止时管理客户端。
+   * CLI 主机使用 `sonar daemon --connect`，默认连接官方 Relay；自建部署可追加 `--relay <url>`。启动后打印邀请 URL 与终端二维码，`SIGHUP` 重新生成邀请；`sonar connect clients list|revoke` 在主机停止时管理客户端。合入 `main` 的 `connectivity` 变更由 GitHub Actions 自动测试并部署 Worker。
 
 ### 8.3 跨主机联邦搜索与离线快照
 * **实时联邦查询**：搜索 `@all <关键词>` 或 `@<host> <关键词>` 时，本地 `SearchRouter` 并发向所有在线 `RemoteDaemonProvider` 派发查询（设 800ms 超时预算），结果返回后结合主机权重与匹配分实时流式归并展示。

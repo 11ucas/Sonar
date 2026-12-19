@@ -3,6 +3,13 @@
   "name": "sonar-connect",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-05",
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "connect.mysonar.app",
+      "custom_domain": true
+    }
+  ],
   "compatibility_flags": ["nodejs_compat"],
   "upload_source_maps": true,
   "observability": {

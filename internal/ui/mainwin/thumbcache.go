@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/11ucas/sonar/internal/provider"
 	"github.com/egoist/mygo/ui"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
@@ -30,11 +31,13 @@ type thumbKind uint8
 const (
 	thumbKindImage thumbKind = iota
 	thumbKindFileIcon
+	thumbKindRemoteFileIcon
 	thumbKindVideo
 )
 
 type thumbKey struct {
 	kind    thumbKind
+	hostID  provider.HostID
 	path    string
 	modNs   int64
 	maxSide int
@@ -60,25 +63,29 @@ type decodeJob struct {
 // FileIconLoader loads a native OS application/file icon as PNG bytes at size×size pixels.
 type FileIconLoader func(path string, size int) ([]byte, error)
 
+// RemoteFileIconLoader loads a native OS application/file icon from a remote host as PNG bytes.
+type RemoteFileIconLoader func(hostID provider.HostID, path string, size int) ([]byte, error)
+
 // VideoThumbLoader extracts a video's first-frame thumbnail as PNG/JPEG bytes sized to maxSide.
 type VideoThumbLoader func(path string, maxSide int) ([]byte, error)
 
 // ThumbCache is a bounded, thread-safe async LRU cache for native MyGo image thumbnails,
 // video thumbnails, previews, and native file icons.
 type ThumbCache struct {
-	mu          sync.Mutex
-	capacity    int
-	maxBytes    int64
-	usedBytes   int64
-	closed      bool
-	items       map[thumbKey]*list.Element
-	order       *list.List
-	inflight    map[thumbKey]bool
-	jobs        chan decodeJob
-	stopCh      chan struct{}
-	onReady     func()
-	iconLoader  FileIconLoader
-	videoLoader VideoThumbLoader
+	mu               sync.Mutex
+	capacity         int
+	maxBytes         int64
+	usedBytes        int64
+	closed           bool
+	items            map[thumbKey]*list.Element
+	order            *list.List
+	inflight         map[thumbKey]bool
+	jobs             chan decodeJob
+	stopCh           chan struct{}
+	onReady          func()
+	iconLoader       FileIconLoader
+	remoteIconLoader RemoteFileIconLoader
+	videoLoader      VideoThumbLoader
 }
 
 func NewThumbCache(capacity int, onReady func()) *ThumbCache {
@@ -154,6 +161,12 @@ func (tc *ThumbCache) SetFileIconLoader(fn FileIconLoader) {
 	tc.mu.Unlock()
 }
 
+func (tc *ThumbCache) SetRemoteFileIconLoader(fn RemoteFileIconLoader) {
+	tc.mu.Lock()
+	tc.remoteIconLoader = fn
+	tc.mu.Unlock()
+}
+
 func (tc *ThumbCache) SetVideoThumbLoader(fn VideoThumbLoader) {
 	tc.mu.Lock()
 	tc.videoLoader = fn
@@ -193,6 +206,22 @@ func (tc *ThumbCache) GetFileIcon(path string, modNs int64, size int, syncLoad b
 	return tc.getByKey(key, syncLoad)
 }
 
+// GetRemoteFileIcon returns a cached native OS icon fetched from a remote host.
+// Returns nil while loading asynchronously or when no RemoteFileIconLoader is configured.
+func (tc *ThumbCache) GetRemoteFileIcon(hostID provider.HostID, path string, modNs int64, size int, syncLoad bool) *ImageAsset {
+	if hostID == "" || path == "" || size <= 0 {
+		return nil
+	}
+	tc.mu.Lock()
+	hasLoader := tc.remoteIconLoader != nil
+	tc.mu.Unlock()
+	if !hasLoader {
+		return nil
+	}
+	key := thumbKey{kind: thumbKindRemoteFileIcon, hostID: hostID, path: path, modNs: modNs, maxSide: size}
+	return tc.getByKey(key, syncLoad)
+}
+
 // GetVideoThumb returns a cached video first-frame thumbnail at maxSide pixels.
 // Returns nil while loading asynchronously or when no VideoThumbLoader is configured.
 func (tc *ThumbCache) GetVideoThumb(path string, modNs int64, maxSide int, syncLoad bool) *ImageAsset {
@@ -225,10 +254,11 @@ func (tc *ThumbCache) getByKey(key thumbKey, syncLoad bool) *ImageAsset {
 		return asset
 	}
 	iconLoader := tc.iconLoader
+	remoteIconLoader := tc.remoteIconLoader
 	videoLoader := tc.videoLoader
 	if syncLoad {
 		tc.mu.Unlock()
-		asset := decodeThumbJob(key, iconLoader, videoLoader)
+		asset := decodeThumbJob(key, iconLoader, remoteIconLoader, videoLoader)
 		tc.put(key, asset)
 		tc.mu.Lock()
 		closed := tc.closed
@@ -339,18 +369,21 @@ func (tc *ThumbCache) worker() {
 				return
 			}
 			iconLoader := tc.iconLoader
+			remoteIconLoader := tc.remoteIconLoader
 			videoLoader := tc.videoLoader
 			tc.mu.Unlock()
-			asset := decodeThumbJob(jb.key, iconLoader, videoLoader)
+			asset := decodeThumbJob(jb.key, iconLoader, remoteIconLoader, videoLoader)
 			tc.put(jb.key, asset)
 		}
 	}
 }
 
-func decodeThumbJob(key thumbKey, iconLoader FileIconLoader, videoLoader VideoThumbLoader) *ImageAsset {
+func decodeThumbJob(key thumbKey, iconLoader FileIconLoader, remoteIconLoader RemoteFileIconLoader, videoLoader VideoThumbLoader) *ImageAsset {
 	switch key.kind {
 	case thumbKindFileIcon:
 		return decodeFileIcon(iconLoader, key.path, key.maxSide)
+	case thumbKindRemoteFileIcon:
+		return decodeRemoteFileIcon(remoteIconLoader, key.hostID, key.path, key.maxSide)
 	case thumbKindVideo:
 		return decodeVideoThumb(videoLoader, key.path, key.maxSide)
 	default:
@@ -392,6 +425,30 @@ func decodeFileIcon(loader FileIconLoader, path string, size int) *ImageAsset {
 	}
 	if len(data) == 0 {
 		return &ImageAsset{Err: fmt.Errorf("empty file icon data")}
+	}
+	bmp, err := ui.DecodeBitmapScaled(data, size)
+	if err != nil {
+		return &ImageAsset{Err: err}
+	}
+	origW, origH := bmp.Size()
+	return &ImageAsset{
+		Bitmap:     bmp,
+		OrigWidth:  origW,
+		OrigHeight: origH,
+		Format:     "PNG",
+	}
+}
+
+func decodeRemoteFileIcon(loader RemoteFileIconLoader, hostID provider.HostID, path string, size int) *ImageAsset {
+	if loader == nil {
+		return &ImageAsset{Err: fmt.Errorf("remote file icon loader unavailable")}
+	}
+	data, err := loader(hostID, path, size)
+	if err != nil {
+		return &ImageAsset{Err: err}
+	}
+	if len(data) == 0 {
+		return &ImageAsset{Err: fmt.Errorf("empty remote file icon data")}
 	}
 	bmp, err := ui.DecodeBitmapScaled(data, size)
 	if err != nil {

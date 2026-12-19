@@ -32,7 +32,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -43,10 +42,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,13 +53,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
-import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<MainViewModel>()
@@ -106,7 +101,6 @@ private fun Sonar(model: MainViewModel) {
                 result.data?.data?.let { model.addFolder(it, result.data?.flags ?: 0) }
             }
         }
-        var advanced by rememberSaveable { mutableStateOf(false) }
         var revoke by remember { mutableStateOf<Peer?>(null) }
         var reset by remember { mutableStateOf(false) }
         val hasSharedFolder = model.folders.any { (folder, allowed) -> folder.shared && allowed }
@@ -162,7 +156,6 @@ private fun Sonar(model: MainViewModel) {
                             else notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                         },
                         onStop = model::stopSharing,
-                        onAdvanced = { advanced = true },
                     )
                 }
                 item {
@@ -187,37 +180,6 @@ private fun Sonar(model: MainViewModel) {
             }
         }
 
-        if (advanced) {
-            var relay by remember { mutableStateOf(model.relay) }
-            var secret by remember { mutableStateOf(model.secret) }
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { advanced = false },
-                title = { Text("中转设置") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            relay,
-                            { relay = it },
-                            label = { Text("自建 HTTPS 地址") },
-                            placeholder = { Text("留空使用官方中转") },
-                        )
-                        OutlinedTextField(
-                            secret,
-                            { secret = it },
-                            label = { Text("部署密码") },
-                            visualTransformation = PasswordVisualTransformation(),
-                        )
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        model.config(relay, secret)
-                        advanced = false
-                    }) { Text("保存") }
-                },
-                dismissButton = { TextButton(onClick = { advanced = false }) { Text("取消") } },
-            )
-        }
         revoke?.let { peer ->
             Confirm("撤销共享访问", "「${peer.name.ifEmpty { "电脑" }}」将无法继续访问手机。", "撤销", { revoke = null }) {
                 revoke = null
@@ -240,7 +202,6 @@ private fun ShareCard(
     hasSharedFolder: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
-    onAdvanced: () -> Unit,
 ) {
     ElevatedCard {
         Column(
@@ -273,7 +234,6 @@ private fun ShareCard(
                 } else {
                     Button(onClick = onStart, enabled = hasSharedFolder) { Text("开启共享") }
                 }
-                TextButton(onClick = onAdvanced, enabled = !state.running) { Text("高级设置") }
             }
         }
     }
@@ -344,14 +304,7 @@ private fun FoldersCard(
 @Composable
 private fun InvitationCard(model: MainViewModel, state: ShareState) {
     val context = LocalContext.current
-    var now by remember(state.expiresAt) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(state.expiresAt) {
-        while (state.expiresAt > now) {
-            delay(1000)
-            now = System.currentTimeMillis()
-        }
-    }
-    val valid = state.url.isNotEmpty() && state.expiresAt > now
+    val valid = state.url.isNotEmpty()
 
     ElevatedCard {
         Column(
@@ -368,10 +321,9 @@ private fun InvitationCard(model: MainViewModel, state: ShareState) {
                         modifier = Modifier.size(196.dp).background(Color.White).align(Alignment.CenterHorizontally),
                     )
                 }
-                val seconds = (state.expiresAt - now).coerceAtLeast(0) / 1000
-                Text("剩余 %d:%02d · 在电脑的「添加远程主机」中粘贴链接".format(seconds / 60, seconds % 60))
+                Text("在电脑的「添加设备」中粘贴链接，或使用二维码配对。")
             } else {
-                Text("在电脑连接前，生成一次性邀请。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("中转上线后会自动生成二维码和链接。", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = model::createInvite) { Text(if (valid) "重新生成邀请" else "生成邀请") }

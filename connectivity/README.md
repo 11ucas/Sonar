@@ -1,18 +1,22 @@
 # Sonar Connect relay
 
-`connectivity/` is the self-hosted Cloudflare Worker used by Sonar Connect. It
-creates one relay room per host and pairs short-lived client and host WebSocket
-tunnels. The relay forwards opaque encrypted bytes; Sonar performs its normal
-Ed25519 mTLS handshake and pinned-certificate verification inside that tunnel.
+`connectivity/` is the Cloudflare Worker used by Sonar Connect. It creates one
+relay room per host and pairs client and host WebSocket tunnels. The relay
+forwards opaque encrypted bytes; Sonar performs its normal Ed25519 mTLS
+handshake and pinned-certificate verification inside that tunnel.
+
+The hosted relay is deployed at `https://connect.mysonar.app`. The Worker is
+bound to that custom domain only (`workers_dev` is disabled). The same source
+can be self-hosted with your own account or domain.
 
 ## Requirements
 
 - Node.js 22 or newer
 - A Cloudflare account with Workers and Durable Objects enabled
-- A custom domain or `workers.dev` HTTPS hostname
+- A custom domain in that Cloudflare account for the hosted custom domain route
 
 Dependencies are pinned in `package-lock.json`. Account IDs, routes, secrets,
-and deployed URLs are intentionally not committed.
+and deployed custom domains are configured through Wrangler or GitHub secrets.
 
 ## Local development
 
@@ -35,12 +39,31 @@ npm run deploy:dry-run
 ```
 
 The Vitest suite runs in the Workers runtime and covers room creation, optional
-deployment-password checks, guest windows, single-use session tickets,
-host/client WebSocket pairing, early-frame buffering, binary forwarding,
-hibernation, reconnect-token registration, revocation, alarms, and the landing
-page.
+deployment-password checks, persistent and timed guest windows, single-use
+session tickets, host/client WebSocket pairing, early-frame buffering, binary
+forwarding, hibernation, reconnect-token registration, revocation, alarms, and
+the landing page.
 
 ## Deploy
+
+### Hosted relay (automatic)
+
+`.github/workflows/deploy-connectivity.yml` runs on pushes to `main` that
+touch `connectivity/src/**`, `wrangler.jsonc`, package files, or the workflow
+itself. It runs typecheck, Worker tests, `deploy:dry-run`, and then
+`wrangler deploy`. Add these repository secrets in GitHub:
+
+- `CLOUDFLARE_API_TOKEN`: Workers Scripts / Workers Routes / DNS edit access for
+  the `mysonar.app` zone and account
+- `CLOUDFLARE_ACCOUNT_ID`: the Cloudflare account ID that owns the Worker and
+  the `mysonar.app` zone
+
+The custom domain route `connect.mysonar.app` is declared in
+`wrangler.jsonc` with `custom_domain: true`. Wrangler creates the DNS record
+and certificate on deploy. The deployment can also be started manually with
+`workflow_dispatch`.
+
+### Self-hosted relay
 
 1. Authenticate Wrangler:
 
@@ -49,25 +72,25 @@ page.
    ```
 
 2. Optionally set a deployment password. This blocks unauthenticated room
-   creation. It is not used for file access or pairing inside the tunnel.
-   Enter the same value in Sonar's **Settings → Sonar Connect → Advanced →
-   Deployment Password**, or export `SONAR_CONNECT_HOST_SECRET` for a CLI
-   host:
+   creation. It is not used for file access or pairing inside the tunnel. Set
+   the same value through `SONAR_CONNECT_HOST_SECRET`, `--host-secret-file`,
+   or the system keychain entry for Sonar Connect:
 
    ```bash
    npx wrangler secret put CONNECT_HOST_SECRET
    ```
 
-3. Deploy:
+3. Adjust the `routes` entry in `wrangler.jsonc` to your own domain (or
+   remove it and enable `workers_dev`) and deploy:
 
    ```bash
    npm run deploy
    ```
 
-4. For a self-hosted relay, pass the resulting HTTPS origin, such as
-   `https://connect.example.com`, with `--relay` or in Sonar's Sonar Connect
-   settings. The desktop app and CLI use the hosted relay by default. Do not
-   include `/c/<room>`; Sonar adds the room path itself.
+4. Point Sonar at the resulting HTTPS origin, such as
+   `https://connect.example.com`, with `--relay`, the
+   `SONAR_CONNECT_BASE_URL` environment variable, or `[connect] relay_url` in
+   `config.toml`. Do not include `/c/<room>`; Sonar adds the room path itself.
 
 The `CONNECT_RATE_LIMITER` binding in `wrangler.jsonc` rate-limits room
 creation and room API traffic. Durable Object SQLite state and migrations are
@@ -79,7 +102,7 @@ declared in the same file.
 | --- | --- | --- |
 | `GET` | `/healthz` | Deployment health check |
 | `POST` | `/v1/rooms` | Create a room and host token |
-| `PUT`, `DELETE` | `/v1/rooms/:room/guest` | Open or close the 10-minute guest window |
+| `PUT`, `DELETE` | `/v1/rooms/:room/guest` | Open (persistent or timed) or close guest admission |
 | `POST` | `/v1/rooms/:room/sessions` | Issue a 30-second client or host tunnel ticket |
 | `GET` | `/v1/rooms/:room/control` | Host control WebSocket |
 | `GET` | `/v1/rooms/:room/tunnel` | Per-connection tunnel WebSocket |
@@ -89,7 +112,9 @@ declared in the same file.
 
 The host control socket is authenticated with the room's random host token.
 Tunnels require a single-use ticket. Client reconnect tokens are accepted only
-while their SHA-256 hash remains registered in the room.
+while their SHA-256 hash remains registered in the room. New-client guest
+admission stays reusable while open so one invitation can pair multiple
+devices until the host rotates its pairing secret.
 
 ## Security model
 
@@ -102,12 +127,13 @@ while their SHA-256 hash remains registered in the room.
   tokens or invitation secret.
 - Each tunnel WebSocket carries one inner HTTP/TLS connection. Frames are
   limited to 64 KiB and buffered early data is capped at 1 MiB.
-- Invitations are single use and expire after ten minutes. Tunnel tickets
-  expire after 30 seconds. Guest admission is consumed when the client session
-  is created.
+- Invitations are persistent until the host regenerates them. Rotation replaces
+  the host-side pairing secret so old links stop pairing immediately;
+  already-paired clients keep their reconnect-token hashes. Tunnel tickets
+  expire after 30 seconds.
 - If a saved room is rejected after redeployment or data loss, Sonar enters an
-  explicit error state. **Reset Room** creates a fresh room and requires clients
-  to pair again.
+  explicit error state. **Reset Connection** creates a fresh room and requires
+  clients to pair again.
 - Revoking a client removes local mTLS trust first, closes existing relay
   tunnels, then best-effort deletes the Worker token.
 

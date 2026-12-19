@@ -59,7 +59,7 @@ Preview code, Markdown, images, audio and video, PDF, tables (CSV/TSV/Excel), JS
 
 ### 4. One entry point for every device
 
-**Remote computers.** Connect other Windows, macOS and Linux machines over zero-install SSH/SFTP or through Sonar Connect: enable it in **Settings → Sonar Connect**, generate a one-time 10-minute URL/QR code, and paste it on the other computer. Android acts only as a Sonar Connect share endpoint.
+**Remote computers.** Connect other Windows, macOS and Linux machines over zero-install SSH/SFTP or through Sonar Connect: enable it in **Settings → Sonar Connect**, then share the QR code or link shown in the Connection tab and paste it on the other computer. The link stays valid until you regenerate it. Android acts only as a Sonar Connect share endpoint.
 
 **Object storage.** Browse and manage buckets from AWS S3, Cloudflare R2, Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, Volcengine TOS, or any S3-compatible endpoint such as MinIO/Ceph, with preview, upload, replace and conditional-write conflict protection.
 
@@ -153,7 +153,7 @@ make build        # outputs bin/sonar
 
 - Click the address bar or press `Cmd/Ctrl+L` to type a path. `Cmd/Ctrl+/` lists all shortcuts.
 - Switch devices with the picker at the top left. Add devices under **Settings → Devices**; see [Remote devices and object storage](docs/remote-hosts.md).
-- Turn on **Settings → Sonar Connect**, then **Add device** generates a one-time link and QR code that is valid for 10 minutes. Paste it on another computer to connect.
+- Turn on **Settings → Sonar Connect**; the **Connection** tab automatically shows a QR code and link that stay valid until you regenerate them. Paste the link on another computer to connect.
 - Opening a directory that contains `.git` switches to Git Project mode.
 
 Command line:
@@ -168,7 +168,7 @@ On Windows, use `sonar-cli.exe` (or `sonar.exe` from an existing terminal) for t
 
 ## Configuration
 
-Settings live in `config.toml`: shortcuts, the Sonar Connect relay, preview plugins and more. Most of them can also be changed in the Settings UI. For example, to change shortcuts:
+Settings live in `config.toml`: shortcuts, a self-hosted Sonar Connect relay, preview plugins and more. Most of them can also be changed in the Settings UI. For example, to change shortcuts:
 
 ```toml
 [shortcuts]

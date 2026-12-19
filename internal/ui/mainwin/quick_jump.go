@@ -970,6 +970,12 @@ func (a *App) viewQuickAppCard(c *ui.Context, hit search.Hit, idx int, selected,
 						return
 					}
 				}
+				if a.usesRemoteAppIcon(ent) {
+					if asset := a.thumbs.GetRemoteFileIcon(ent.HostID, ent.Path, hit.ModTime, 128, syncLoad); asset != nil && asset.Bitmap != nil {
+						ui.Image(c, asset.Bitmap).Size(quickAppIconSize, quickAppIconSize).Fit(ui.Contain)
+						return
+					}
+				}
 				ui.Image(c, theme.FileApp).Size(42, 42)
 			})
 
