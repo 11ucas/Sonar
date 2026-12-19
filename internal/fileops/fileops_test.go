@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -325,5 +326,63 @@ func TestCrossHostCopyIgnoresTagsWhenDestinationUnsupported(t *testing.T) {
 	data, err := os.ReadFile(dstPath)
 	if err != nil || string(data) != "payload" {
 		t.Fatalf("copied content = %q err=%v", data, err)
+	}
+}
+
+func TestTrashRecorderAndForgetter(t *testing.T) {
+	tmp := t.TempDir()
+	trashDir := filepath.Join(tmp, "trash")
+	reg := provider.NewRegistry()
+	reg.Register(local.New(func(path string) (string, error) {
+		if err := os.MkdirAll(trashDir, 0o755); err != nil {
+			return "", err
+		}
+		dst := filepath.Join(trashDir, filepath.Base(path))
+		return dst, os.Rename(path, dst)
+	}))
+	mgr := New(reg)
+	var recorded, forgotten []string
+	mgr.SetTrashRecorder(func(_ context.Context, original, trashed string) {
+		recorded = append(recorded, original+" -> "+trashed)
+	})
+	mgr.SetTrashForgetter(func(_ context.Context, paths []string) {
+		forgotten = append(forgotten, paths...)
+	})
+	src := filepath.Join(tmp, "report.txt")
+	if err := os.WriteFile(src, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Trash(context.Background(), provider.LocalHostID, src); err != nil {
+		t.Fatal(err)
+	}
+	if len(recorded) != 1 || !strings.Contains(recorded[0], src) {
+		t.Fatalf("expected trash recorder invoked, got %v", recorded)
+	}
+	if _, err := mgr.Undo(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(forgotten) != 1 || !strings.HasSuffix(forgotten[0], "report.txt") {
+		t.Fatalf("expected forgetter invoked on undo, got %v", forgotten)
+	}
+	// BatchTrash compound undo forgets every trashed path and restores metadata tracking.
+	forgotten = nil
+	a := filepath.Join(tmp, "a.txt")
+	b := filepath.Join(tmp, "b.txt")
+	_ = os.WriteFile(a, []byte("a"), 0o644)
+	_ = os.WriteFile(b, []byte("b"), 0o644)
+	if n, err := mgr.BatchTrash(context.Background(), provider.LocalHostID, []string{a, b}); err != nil || n != 2 {
+		t.Fatalf("BatchTrash n=%d err=%v", n, err)
+	}
+	if _, err := mgr.Undo(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(forgotten) != 2 {
+		t.Fatalf("expected forgetter called for both batch items, got %v", forgotten)
+	}
+	if _, err := os.Stat(a); err != nil {
+		t.Fatalf("expected batch undo to restore a: %v", err)
+	}
+	if _, err := os.Stat(b); err != nil {
+		t.Fatalf("expected batch undo to restore b: %v", err)
 	}
 }

@@ -2,7 +2,7 @@ package local
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -427,48 +427,15 @@ func (p *Provider) MoveToTrash(ctx context.Context, path string) (string, error)
 	}
 	clean := filepath.Clean(path)
 	if p.trashFn != nil {
-		if trashed, err := p.trashFn(clean); err == nil {
+		trashed, err := p.trashFn(clean)
+		if err == nil {
 			return trashed, nil
+		}
+		if !errors.Is(err, provider.ErrUnsupported) {
+			return "", err
 		}
 	}
 	return fallbackTrash(clean)
-}
-
-func fallbackTrash(src string) (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	var filesDir, infoDir string
-	if runtime.GOOS == "darwin" {
-		filesDir = filepath.Join(home, ".Trash")
-	} else {
-		dataHome := os.Getenv("XDG_DATA_HOME")
-		if dataHome == "" {
-			dataHome = filepath.Join(home, ".local", "share")
-		}
-		filesDir = filepath.Join(dataHome, "Trash", "files")
-		infoDir = filepath.Join(dataHome, "Trash", "info")
-	}
-	if err := os.MkdirAll(filesDir, 0o755); err != nil {
-		return "", err
-	}
-	base := filepath.Base(src)
-	dst := filepath.Join(filesDir, base)
-	if _, err := os.Stat(dst); err == nil {
-		dst = filepath.Join(filesDir, fmt.Sprintf("%s_%d", base, time.Now().UnixNano()))
-	}
-	if err := os.Rename(src, dst); err != nil {
-		return "", err
-	}
-	if infoDir != "" {
-		if err := os.MkdirAll(infoDir, 0o755); err == nil {
-			infoPath := filepath.Join(infoDir, filepath.Base(dst)+".trashinfo")
-			content := fmt.Sprintf("[Trash Info]\nPath=%s\nDeletionDate=%s\n", src, time.Now().Format("2006-01-02T15:04:05"))
-			_ = os.WriteFile(infoPath, []byte(content), 0o644)
-		}
-	}
-	return dst, nil
 }
 
 func (p *Provider) DeletePermanent(ctx context.Context, path string) error {

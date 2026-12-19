@@ -819,6 +819,10 @@ func (a *App) viewFeatureBreadcrumbs(c *ui.Context, t *Tab) {
 			ui.Text(c, a.t("sidebar.space")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
 			return
 		}
+		if t.trashView() {
+			ui.Text(c, a.trashPlatformLabel()).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+			return
+		}
 		dir := a.tabDisplayDir(t)
 		if t.CategoryID == "" && a.isTrashDir(t.HostID, dir) {
 			ui.Text(c, a.t("sidebar.trash")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()

@@ -43,9 +43,8 @@ func platformLocations(_ string) []Item {
 
 	out = append(out, ResolveWindowsOneDriveDirs(os.Getenv, isExistingDir)...)
 	out = append(out, Item{
-		Kind:        KindTrash,
-		ID:          "trash",
-		ExternalApp: true,
+		Kind: KindTrash,
+		ID:   "trash",
 	})
 	return out
 }

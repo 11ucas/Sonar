@@ -31,6 +31,7 @@ import (
 	spacepkg "github.com/11ucas/sonar/internal/space"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/11ucas/sonar/internal/transfer"
+	"github.com/11ucas/sonar/internal/trash"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/11ucas/sonar/internal/updater"
 	"github.com/egoist/mygo"
@@ -112,6 +113,8 @@ type Tab struct {
 	initialSelectFile    string
 	CategoryID           string // non-empty when viewing a Finder tag collection or Recent view
 	CategoryLbl          string
+	TrashView            bool // true when viewing the in-app Windows Recycle Bin
+	TrashItems           []trash.Item
 	NativeTagKey         string
 	NativeTagName        string
 	NativeTagColor       uint8
@@ -298,6 +301,9 @@ func (t *Tab) Title() string {
 }
 
 func (t *Tab) TitleForDir(dir string) string {
+	if t.trashView() {
+		return t.CategoryLbl
+	}
 	if t.CategoryID != "" {
 		return t.CategoryLbl
 	}
@@ -717,6 +723,10 @@ type App struct {
 	platformLocMu         sync.Mutex
 	platformLocRefreshing bool
 	platformLocPending    bool
+
+	// Trash view feedback and injectable service for tests.
+	trashNotice string
+	trashSvcFn  func() *trash.Service
 
 	// Latest operation feedback (written but no longer rendered in a status bar)
 	statusNote string
@@ -2275,6 +2285,15 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 	t.ErrMsg = ""
 	t.DirAccess = nil
 
+	if t.trashView() {
+		if resetView {
+			t.resetTreeState()
+			t.ViewMode = ViewList
+		}
+		a.loadTrashItems(t, resetView)
+		return
+	}
+
 	if t.CategoryID != "" {
 		a.clearDirTraits(t)
 		if resetView {
@@ -2320,6 +2339,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		return
 	}
 	t.DirAccess = nil
+	a.enrichTrashEntries(t.HostID, t.Dir, entries)
 	t.Entries = entries
 	t.s3Next = next
 	a.syncNativeTagsForEntries(ctx, t.HostID, entries)
@@ -2393,6 +2413,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 
 		t.ErrMsg = ""
 		t.DirAccess = nil
+		a.enrichTrashEntries(hostID, dir, entries)
 		t.Entries = entries
 		t.s3Next = next
 		a.syncNativeTagsForEntries(ctx, hostID, entries)
@@ -2435,6 +2456,10 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 }
 
 func (a *App) applyFilterAndSort(t *Tab) {
+	if t != nil && t.trashView() {
+		a.applyTrashFilterAndSort(t)
+		return
+	}
 	q := strings.ToLower(strings.TrimSpace(t.FilterText))
 	galleryMode := a.isGalleryActive(t)
 	prevIdx := t.SelectedIdx
@@ -2644,6 +2669,8 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.Dir = targetDir
 	t.CategoryID = ""
 	t.CategoryLbl = ""
+	t.TrashView = false
+	t.TrashItems = nil
 	t.NativeTagKey = ""
 	t.NativeTagName = ""
 	t.NativeTagColor = 0
@@ -2687,6 +2714,14 @@ func (a *App) goBack(t *Tab) {
 	}
 	a.markWindowInteracted()
 	prev := t.BackStack[len(t.BackStack)-1]
+	if prev == trashHistoryEntry {
+		t.BackStack = t.BackStack[:len(t.BackStack)-1]
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.ForwardStack = append(t.ForwardStack, cur)
+		}
+		a.loadTrashInternal(t)
+		return
+	}
 	if subTab, ok := decodeRecentHistory(prev); ok {
 		t.BackStack = t.BackStack[:len(t.BackStack)-1]
 		if cur := tabCurrentHistoryEntry(t); cur != "" {
@@ -2713,6 +2748,14 @@ func (a *App) goForward(t *Tab) {
 	}
 	a.markWindowInteracted()
 	next := t.ForwardStack[len(t.ForwardStack)-1]
+	if next == trashHistoryEntry {
+		t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.BackStack = append(t.BackStack, cur)
+		}
+		a.loadTrashInternal(t)
+		return
+	}
 	if subTab, ok := decodeRecentHistory(next); ok {
 		t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
 		if cur := tabCurrentHistoryEntry(t); cur != "" {
@@ -3611,6 +3654,9 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 	t.clearPendingAutoPreview()
 	a.markWindowInteracted()
 	a.focusPaneForTab(t)
+	if t != nil && t.trashView() {
+		return
+	}
 	if a.isLocalMacApp(ent) {
 		a.launchLocalPath(ent.Path)
 		return
@@ -4298,7 +4344,7 @@ func (a *App) trashEntries(t *Tab, ents []provider.Entry) {
 		a.deleteAndroidFile(t, ents[0])
 		return
 	}
-	if ents[0].HostID == provider.LocalHostID && a.isInTrash(ents[0].HostID, ents[0].Path) {
+	if ents[0].HostID == provider.LocalHostID && a.isTrashEntry(ents[0]) {
 		a.requestDeleteImmediately(t, ents)
 		return
 	}
@@ -4341,7 +4387,7 @@ func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) {
 	}
 	n, err := a.eng.FileOps.BatchTrash(context.Background(), ents[0].HostID, paths)
 	if err != nil {
-		a.statusNote = a.tf("note.trash_failed", err.Error())
+		a.statusNote = a.trashFailureNote(err)
 		return
 	}
 	t.clearSelection()
@@ -4356,7 +4402,10 @@ func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) {
 	} else {
 		a.statusNote = a.tf("note.trashed_many", n)
 	}
-	if ents[0].HostID == provider.LocalHostID && a.effectivePlatform() == "darwin" {
+	if t != nil && t.trashView() {
+		a.trashNotice = a.statusNote
+	}
+	if ents[0].HostID == provider.LocalHostID && (a.effectivePlatform() == "darwin" || a.effectivePlatform() == "linux") {
 		a.macTrashHasItems = detectTrashHasItems(a.trashDir())
 	}
 	a.reloadVisibleTabs()

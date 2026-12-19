@@ -508,6 +508,10 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		a.androidEntryMenu(m, t, ent, selEnts)
 		return
 	}
+	if t != nil && t.trashView() {
+		a.buildTrashViewEntryMenu(m, t, ent, selEnts)
+		return
+	}
 	selCount := len(selEnts)
 	multi := selCount > 1
 	readOnly := t.recentView()
@@ -522,7 +526,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			break
 		}
 	}
-	inTrash := len(selEnts) > 0 && selEnts[0].HostID == provider.LocalHostID && a.isInTrash(selEnts[0].HostID, selEnts[0].Path)
+	inTrash := len(selEnts) > 0 && selEnts[0].HostID == provider.LocalHostID && a.isTrashEntry(selEnts[0])
 
 	if !multi {
 		if isMacApp {
@@ -566,15 +570,25 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		m.Separator()
 	}
 
+	if inTrash {
+		putLbl := a.t("menu.put_back")
+		if multi {
+			putLbl = a.tf("menu.put_back_n", selCount)
+		}
+		if m.Item(putLbl).Chosen() {
+			a.restoreTrashEntries(t, selEnts)
+		}
+		m.Separator()
+	}
 	copyLbl, cutLbl, trashLbl := a.t("menu.copy"), a.t("menu.cut"), a.t("menu.trash")
 	if inTrash {
-		trashLbl = a.t("menu.delete_immediately")
+		trashLbl = a.t("menu.delete_permanently")
 	}
 	if multi {
 		copyLbl = a.tf("menu.copy_n", selCount)
 		cutLbl = a.tf("menu.cut_n", selCount)
 		if inTrash {
-			trashLbl = a.tf("menu.delete_immediately_n", selCount)
+			trashLbl = a.tf("menu.delete_permanently_n", selCount)
 		} else {
 			trashLbl = a.tf("menu.trash_n", selCount)
 		}
@@ -672,11 +686,15 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 		a.appendOpenCurrentDirInNewWindowItem(m, t)
 		return
 	}
+	if t != nil && t.trashView() {
+		a.buildTrashViewDirMenu(m, t)
+		return
+	}
 	if a.isTrashDir(t.HostID, t.Dir) {
 		if a.appendOpenCurrentDirInNewWindowItem(m, t) {
 			m.Separator()
 		}
-		if m.Item(a.t("menu.empty_trash")).Danger().Disabled(!a.macTrashHasItems).Chosen() {
+		if m.Item(a.emptyTrashMenuLabel()).Danger().Disabled(!a.trashHasItems()).Chosen() {
 			a.requestEmptyTrash()
 		}
 		return
