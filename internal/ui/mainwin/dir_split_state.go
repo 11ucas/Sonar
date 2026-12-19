@@ -1171,13 +1171,17 @@ func (a *App) handleDropSidebarToPane(payload SidebarDragPayload, dstPaneID uint
 }
 
 func (a *App) openEntryInNewTabInPane(paneID uint64, ent provider.Entry) {
+	_ = a.openEntryInNewTabInPaneWithPreview(paneID, ent, false)
+}
+
+func (a *App) openEntryInNewTabInPaneWithPreview(paneID uint64, ent provider.Entry, previewFile bool) *Tab {
 	a.ensureDirTree()
 	pane := a.dirRoot.findPane(paneID)
 	if pane == nil {
 		pane = a.activeDirPane()
 	}
 	if pane == nil {
-		return
+		return nil
 	}
 	a.markWindowInteracted()
 	if cur := pane.activeTab(); cur != nil {
@@ -1192,9 +1196,12 @@ func (a *App) openEntryInNewTabInPane(paneID uint64, ent provider.Entry) {
 	cleanDir := cleanPathForHost(ent.HostID, targetDir)
 	if a.shouldInterceptICloudPath(ent.HostID, cleanDir) {
 		a.openICloudEnableModal(a.curTab(), cleanDir, selectFile, true)
-		return
+		return nil
 	}
 	nt := a.newWorkspaceTab(ent.HostID, cleanDir)
+	if previewFile && !ent.IsDir {
+		nt.ShowPreview = true
+	}
 	pane.Tabs = append(pane.Tabs, nt)
 	pane.ActiveIdx = len(pane.Tabs) - 1
 	pane.scrollReqTabID = nt.ID
@@ -1202,6 +1209,7 @@ func (a *App) openEntryInNewTabInPane(paneID uint64, ent provider.Entry) {
 	a.showPreview = nt.ShowPreview
 	a.loadDirInternal(nt, ent.HostID, cleanDir, selectFile)
 	a.updateWindowTitle()
+	return nt
 }
 
 func (a *App) handleDropFolderToSplitPane(payload DragPayload, dstPaneID uint64, zone PreviewDropZone) {

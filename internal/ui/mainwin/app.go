@@ -109,6 +109,7 @@ type Tab struct {
 	DirLoading           bool
 	dirCancel            context.CancelFunc
 	dirSkeleton          delayedSkeleton
+	initialSelectFile    string
 	CategoryID           string // non-empty when viewing a Finder tag collection or Recent view
 	CategoryLbl          string
 	NativeTagKey         string
@@ -603,6 +604,15 @@ type App struct {
 	menuAppIconFn       func(appPath string) ui.MenuIcon
 	testPreviewWebView  ui.NativeWebView
 
+	// System default folder handler integration state
+	defaultFolderStatus         fileops.DefaultFolderStatus
+	defaultFolderStatusChecked  bool
+	defaultFolderStatusFn       func() fileops.DefaultFolderStatus
+	setDefaultFolderFn          func() error
+	openDefaultFolderSettingsFn func() error
+	defaultFolderBusy           bool
+	defaultFolderErr            string
+
 	// Startup optimization, skeleton loading state & instrumentation
 	deferredInit      bool
 	favoritesLoading  bool
@@ -662,6 +672,42 @@ type App struct {
 	macLocRefreshing      bool
 	macLocPending         bool
 	macVolumesWatchCancel context.CancelFunc
+
+	// Network locations UI (macOS Connect to Server, Windows map/open UNC)
+	connectServerOpen     bool
+	connectServerAddr     string
+	connectServerUser     string
+	connectServerPass     string
+	connectServerRemember bool
+	connectServerErr      string
+	connectServerBusy     bool
+	connectServerGen      uint64
+	connectServerCancel   context.CancelFunc
+	macConnectFn          func(ctx context.Context, target locations.ServerTarget, username, password string) (locations.MacMountResult, error)
+	networkCredLoadFn     func(account string) (string, bool, error)
+	networkCredSaveFn     func(account, secret string) error
+
+	mapDriveOpen         bool
+	mapDriveLetter       string
+	mapDriveUNC          string
+	mapDriveUser         string
+	mapDrivePass         string
+	mapDrivePersistent   bool
+	mapDriveRemember     bool
+	mapDriveErr          string
+	mapDriveBusy         bool
+	mapDriveGen          uint64
+	platformMapDriveFn   func(req locations.WindowsMapRequest) error
+	platformDisconnectFn func(drive string) error
+	platformEjectFn      func(path string) error
+
+	openUNCOpen  bool
+	openUNCInput string
+	openUNCErr   string
+
+	networkAlertOpen    bool
+	networkAlertTitle   string
+	networkAlertMessage string
 
 	// Windows/Linux sidebar Locations (drives, mounts, cloud, trash)
 	platformLocations     []locations.Item
@@ -727,6 +773,9 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 		macPermission:          newMacOSPermissionProvider(),
 		dirPermissionRequestFn: newDirPermissionRequester(),
 	}
+	a.defaultFolderStatusFn = fileops.CurrentDefaultFolderStatus
+	a.setDefaultFolderFn = fileops.SetSonarAsDefaultFolderHandler
+	a.openDefaultFolderSettingsFn = fileops.OpenDefaultFolderSettings
 	a.preferredViewMode = viewModeFromConfig(eng.Config.PreferredViewMode, ViewList)
 	a.lastNonGalleryViewMode = nonGalleryViewModeFromConfig(eng.Config.LastNonGalleryMode, ViewList)
 	if a.preferredViewMode != ViewGallery {
@@ -810,6 +859,7 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	}
 
 	first := a.newInitialTabForTarget(target)
+	a.showPreview = first.ShowPreview
 	firstPane := &DirPane{
 		ID:        a.allocDirID(),
 		Tabs:      []*Tab{first},
@@ -838,8 +888,14 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	a.refreshICloudStatus()
 	a.favorites = resolveFavorites(home, a.snapshotFavoritesConfig())
 	a.loadTab(first)
-	if a.isGalleryActive(first) {
-		a.restoreGallerySelectionAfterLoad(first, "")
+	if target.selectFile != "" {
+		if a.isGalleryActive(first) {
+			a.restoreGallerySelectionAfterLoad(first, target.selectFile)
+		} else if a.selectPathInTab(first, target.selectFile) {
+			a.maybeAutoExpandPreviewForSelection(first)
+		}
+	}
+	if a.isGalleryActive(first) || first.ShowPreview {
 		a.syncPreviewForTab(first)
 	}
 	return a
@@ -1471,6 +1527,8 @@ func (a *App) startDeferredInit() {
 	hostID := first.HostID
 	dir := first.Dir
 	gen := first.DirGen
+	selectFile := first.initialSelectFile
+	first.initialSelectFile = ""
 	home := a.homeDir
 	favSnap := a.snapshotFavoritesConfig()
 	icloudEnabled := a.icloudEnabled()
@@ -1544,7 +1602,9 @@ func (a *App) startDeferredInit() {
 			a.applyAutoViewMode(first)
 			a.applyFilterAndSort(first)
 			if a.isGalleryActive(first) {
-				a.restoreGallerySelectionAfterLoad(first, "")
+				a.restoreGallerySelectionAfterLoad(first, selectFile)
+			} else if selectFile != "" && a.selectPathInTab(first, selectFile) {
+				a.maybeAutoExpandPreviewForSelection(first)
 			}
 			a.syncActiveDirWatches()
 			if first == a.curTab() {
@@ -2726,6 +2786,8 @@ func (a *App) submitPathInput(t *Tab) {
 		}
 	} else if (strings.HasPrefix(resolved, "~/") || strings.HasPrefix(resolved, `~\`)) && hostHome != "" {
 		resolved = joinPathForHost(t.HostID, hostHome, resolved[2:])
+	} else if t.HostID == provider.LocalHostID && a.effectivePlatform() == "windows" && favorites.LooksLikeWindowsPath(resolved) {
+		resolved = favorites.CleanWindowsPath(resolved)
 	} else if !isAbsPathForHost(t.HostID, resolved) && baseDir != "" {
 		resolved = joinPathForHost(t.HostID, baseDir, resolved)
 	}
@@ -2735,6 +2797,16 @@ func (a *App) submitPathInput(t *Tab) {
 		t.PathFocusReq = false
 		t.PathErr = ""
 		a.openICloudEnableModal(t, resolved, "", false)
+		return
+	}
+	// UNC paths can point at an offline server; navigate directly so directory
+	// loading (not the UI thread) handles any connection failure.
+	if t.HostID == provider.LocalHostID && a.effectivePlatform() == "windows" &&
+		strings.HasPrefix(resolved, "\\\\") && (a.win != nil || a.dirLoadAsyncFn != nil) {
+		t.PathEditing = false
+		t.PathFocusReq = false
+		t.PathErr = ""
+		a.navigateTo(t, t.HostID, resolved, "")
 		return
 	}
 
@@ -4504,6 +4576,34 @@ func (a *App) View(c *ui.Context) {
 		a.closeHostModal()
 	}
 
+	// macOS Connect to Server modal
+	if a.viewModal(c, "modal:connect-server", &a.connectServerOpen, false, func() {
+		a.viewConnectServerModal(c)
+	}) {
+		a.closeConnectServerModal()
+	}
+
+	// Windows Map Network Drive modal
+	if a.viewModal(c, "modal:map-drive", &a.mapDriveOpen, false, func() {
+		a.viewMapDriveModal(c)
+	}) {
+		a.closeMapDriveModal()
+	}
+
+	// Windows Open UNC Path modal
+	if a.viewModal(c, "modal:open-unc", &a.openUNCOpen, false, func() {
+		a.viewOpenUNCModal(c)
+	}) {
+		a.closeUNCPathModal()
+	}
+
+	// Network location operation alert (connect/disconnect/eject/keychain errors)
+	if a.viewModal(c, "modal:network-alert", &a.networkAlertOpen, false, func() {
+		a.viewNetworkAlertModal(c)
+	}) {
+		a.networkAlertMessage = ""
+	}
+
 	// Keyboard Shortcuts Cheat Sheet Modal
 	a.viewModal(c, "modal:shortcuts", &a.shortcutsOpen, false, func() {
 		a.viewShortcutsModal(c)
@@ -4584,6 +4684,30 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		return
 	}
+	if a.networkAlertOpen {
+		if c.Shortcut(0, ui.KeyEnter) || c.Shortcut(0, ui.KeyEscape) {
+			a.networkAlertOpen = false
+		}
+		return
+	}
+	if a.connectServerOpen {
+		if c.Shortcut(0, ui.KeyEnter) && !a.connectServerBusy {
+			a.submitConnectServer()
+		}
+		return
+	}
+	if a.mapDriveOpen {
+		if c.Shortcut(0, ui.KeyEnter) && !a.mapDriveBusy {
+			a.submitMapDrive()
+		}
+		return
+	}
+	if a.openUNCOpen {
+		if c.Shortcut(0, ui.KeyEnter) {
+			a.submitOpenUNC()
+		}
+		return
+	}
 	if a.shortcut(c, shortcut.ActionShowShortcuts) {
 		a.shortcutsOpen = !a.shortcutsOpen
 		if a.shortcutsOpen {
@@ -4615,7 +4739,8 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 	if a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
-		a.dirPermissionModalOpen || a.nativeTagPickerOpen || a.appPickerOpen {
+		a.dirPermissionModalOpen || a.nativeTagPickerOpen || a.appPickerOpen ||
+		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen {
 		return
 	}
 	if a.deviceMenuOpen {
@@ -5010,7 +5135,8 @@ func (a *App) hasBlockingOverlayOpen() bool {
 		a.settingsOpen || a.addHostOpen || a.shortcutsOpen ||
 		a.macPermissionOpen || a.deviceMenuOpen ||
 		a.icloudEnableOpen || a.icloudDeleteOpen || a.icloudStubGuardOpen ||
-		a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen
+		a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen ||
+		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen
 }
 
 func (a *App) scheduleAutoPreviewExpand(c *ui.Context, t *Tab, ent provider.Entry) {
