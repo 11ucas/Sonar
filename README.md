@@ -187,6 +187,7 @@ Most documents below are currently written in Chinese.
 - [Remote devices and object storage](docs/remote-hosts.md)
 - [Configuration](docs/configuration.md)
 - [Building and signing on macOS](docs/macos-signing.md)
+- [Windows code signing](docs/windows-signing.md)
 - [Android build](android/README.md) · [Sonar Connect relay](connectivity/README.md)
 
 ## Contributing
