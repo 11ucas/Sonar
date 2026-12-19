@@ -1510,12 +1510,18 @@ pre,
   box-shadow: var(--shadow-modal);
 }
 
-.lightbox-dialog img {
+.lightbox-dialog img,
+.lightbox-dialog video {
   display: block;
   max-width: 100%;
   max-height: 82vh;
   width: auto;
   height: auto;
+}
+
+.lightbox-dialog video {
+  background: #000;
+  outline: none;
 }
 
 .lightbox-bar {
@@ -1636,9 +1642,19 @@ pre,
 /* =========================================================
    README-aligned feature showcase & refreshed layout
    ========================================================= */
-.hero-stage img {
+.hero-stage img,
+.hero-stage video {
   aspect-ratio: auto;
   object-fit: contain;
+}
+
+.hero-stage video,
+.feature-shot-frame video {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--bg-elevated);
+  pointer-events: none;
 }
 
 .feature-showcase {
@@ -1707,7 +1723,8 @@ pre,
   gap: 0.8rem;
 }
 
-.feature-shot-frame img {
+.feature-shot-frame img,
+.feature-shot-frame video {
   aspect-ratio: auto;
   object-fit: contain;
 }
