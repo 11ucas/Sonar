@@ -1241,6 +1241,7 @@ var enMessages = map[string]string{
 	"note.favorite_exists":        "%s is already in Favorites",
 	"note.favorite_removed":       "Removed %s from Favorites",
 	"note.favorites_reset":        "Reset Favorites to defaults",
+	"note.favorite_host_offline":  "Host is offline; cannot add to Favorites",
 
 	// Application menu (macOS)
 	"appmenu.file":         "File",
@@ -2305,6 +2306,7 @@ var zhMessages = map[string]string{
 	"note.favorite_exists":        "%s 已在常用位置中",
 	"note.favorite_removed":       "已从常用位置移除 %s",
 	"note.favorites_reset":        "已恢复默认常用位置",
+	"note.favorite_host_offline":  "主机离线，无法添加到常用位置",
 
 	// Application menu (macOS)
 	"appmenu.file":         "文件",

@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -352,6 +351,8 @@ type App struct {
 	favorites          []favoriteItem
 	hostMetaMu         sync.Mutex
 	hostMetaRefreshing map[provider.HostID]bool
+	sshProbeInFlight   map[provider.HostID]bool
+	sshProbeAttempted  map[provider.HostID]sshProbeAttempt
 
 	// Finder-native tag sidebar cache (host-isolated, index-backed only).
 	nativeTags        []store.NativeTagSummary
@@ -573,6 +574,7 @@ type App struct {
 	recentLoadAsyncFn   func(fn func())
 	recentNowFn         func() time.Time
 	dirLoadAsyncFn      func(fn func())
+	favoriteAsyncFn     func(fn func())
 	scheduleSkeletonFn  func(time.Duration, func()) func()
 	openPathFn          func(path string) error
 	launchAppFn         func(path string) error
@@ -1256,9 +1258,7 @@ func (a *App) saveConfigAsync() {
 	}
 	a.eng.Config.Theme = a.ThemeMode()
 	a.eng.Config.DeviceSwitchMode = a.DeviceSwitchMode()
-	cfgCopy := *a.eng.Config
-	cfgCopy.Favorites = slices.Clone(a.eng.Config.Favorites)
-	cfgCopy.Shortcuts = cloneShortcuts(a.eng.Config.Shortcuts)
+	cfgCopy := a.eng.SnapshotConfig()
 	go func() {
 		_ = config.Save(&cfgCopy)
 	}()

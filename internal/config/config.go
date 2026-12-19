@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -61,6 +62,14 @@ type FavoriteConfig struct {
 	Kind  string `toml:"kind,omitempty"`  // "home"|"desktop"|"downloads"|"documents"|"pictures"|"applications"|"projects"|"custom"
 }
 
+// HostFavoritesConfig stores the sidebar favorite locations for one remote host.
+// Paths are stored relative to the provider's root namespace (POSIX-style paths).
+type HostFavoritesConfig struct {
+	HostID      string           `toml:"host_id"`
+	Initialized bool             `toml:"initialized,omitempty"`
+	Items       []FavoriteConfig `toml:"items,omitempty"`
+}
+
 // DefaultConnectRelayURL is the hosted relay used when no override is configured.
 const DefaultConnectRelayURL = "https://sonar-connect.sonar-connect-relay.workers.dev"
 
@@ -116,6 +125,7 @@ type Config struct {
 	TerminalCmd          string                      `toml:"terminal_cmd"`
 	Favorites            []FavoriteConfig            `toml:"favorites,omitempty"`
 	FavoritesInitialized bool                        `toml:"favorites_initialized,omitempty"`
+	HostFavorites        []HostFavoritesConfig       `toml:"host_favorites,omitempty"`
 	MacOSFDAPrompted     bool                        `toml:"macos_fda_prompted,omitempty"`
 	ICloudEnabled        bool                        `toml:"icloud_enabled,omitempty"`
 	Connect              ConnectConfig               `toml:"connect"`
@@ -375,6 +385,36 @@ func Load() (*Config, error) {
 			cleaned = append(cleaned, fav)
 		}
 		cfg.Favorites = cleaned
+	}
+	if len(cfg.HostFavorites) > 0 {
+		cleaned := make([]HostFavoritesConfig, 0, len(cfg.HostFavorites))
+		seen := make(map[string]bool, len(cfg.HostFavorites))
+		for _, hf := range cfg.HostFavorites {
+			hostID := strings.TrimSpace(hf.HostID)
+			if hostID == "" || seen[hostID] {
+				continue
+			}
+			seen[hostID] = true
+			items := make([]FavoriteConfig, 0, len(hf.Items))
+			for _, fav := range hf.Items {
+				p := strings.TrimSpace(fav.Path)
+				if p == "" {
+					continue
+				}
+				// Remote favorite paths are POSIX-style on every client OS.
+				fav.Path = pathpkg.Clean(p)
+				fav.Label = strings.TrimSpace(fav.Label)
+				fav.Kind = strings.TrimSpace(strings.ToLower(fav.Kind))
+				items = append(items, fav)
+			}
+			hf.HostID = hostID
+			hf.Items = items
+			if len(items) > 0 {
+				hf.Initialized = true
+			}
+			cleaned = append(cleaned, hf)
+		}
+		cfg.HostFavorites = cleaned
 	}
 	return cfg, nil
 }

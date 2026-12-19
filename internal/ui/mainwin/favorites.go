@@ -2,6 +2,7 @@ package mainwin
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/remote"
+	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
@@ -170,9 +172,138 @@ func (a *App) hostOS(hostID provider.HostID) string {
 					return osName
 				}
 			}
+			if hp, ok := p.(provider.HostOSProvider); ok {
+				if osName := strings.TrimSpace(hp.HostOS()); osName != "" {
+					return osName
+				}
+			}
 		}
 	}
 	return ""
+}
+
+type sshProbeAttempt struct {
+	provider provider.FileProvider
+	epoch    uint64
+}
+
+func (a *App) favoriteHostKind(hostID provider.HostID) string {
+	if hostID == provider.LocalHostID {
+		return "local"
+	}
+	if a.eng != nil && a.eng.Registry != nil {
+		if p, ok := a.eng.Registry.Get(hostID); ok {
+			return p.Kind()
+		}
+	}
+	if isS3Host(hostID) {
+		return "s3"
+	}
+	return ""
+}
+
+func (a *App) supportsEditableRemoteFavorites(hostID provider.HostID) bool {
+	if hostID == "" || hostID == provider.LocalHostID {
+		return false
+	}
+	switch a.favoriteHostKind(hostID) {
+	case "ssh", "s3":
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *App) canEditFavoritesForHost(hostID provider.HostID) bool {
+	return hostID == provider.LocalHostID || a.supportsEditableRemoteFavorites(hostID)
+}
+
+func (a *App) cleanFavoritePathForHost(hostID provider.HostID, raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if hostID == provider.LocalHostID {
+		clean := filepath.Clean(raw)
+		if clean == "." {
+			return ""
+		}
+		return clean
+	}
+	if a.favoriteHostKind(hostID) == "s3" {
+		if raw == "/" {
+			return "/"
+		}
+		clean := path.Clean(raw)
+		if clean == "." {
+			return ""
+		}
+		if !strings.HasPrefix(clean, "/") {
+			clean = "/" + clean
+		}
+		return clean
+	}
+	return cleanPathForHost(hostID, raw)
+}
+
+func (a *App) favoriteDisplayFallbackForHost(hostID provider.HostID, p, label string) string {
+	if s := strings.TrimSpace(label); s != "" {
+		return s
+	}
+	if hostID == provider.LocalHostID {
+		return favoriteDisplayFallback(p, "")
+	}
+	if a.favoriteHostKind(hostID) == "s3" {
+		return favorites.DisplayFallbackForOS(s3prov.DisplayPath(p), "", "linux")
+	}
+	return favorites.DisplayFallbackForOS(p, "", a.hostOS(hostID))
+}
+
+func (a *App) favoriteDisplayPathForHost(hostID provider.HostID, p string) string {
+	if a.favoriteHostKind(hostID) == "s3" {
+		return s3prov.DisplayPath(p)
+	}
+	return p
+}
+
+func (a *App) favoriteItemsFromConfig(hostID provider.HostID, items []config.FavoriteConfig) []favoriteItem {
+	out := make([]favoriteItem, 0, len(items))
+	for _, fc := range items {
+		kind := normalizeFavoriteKind(fc.Kind)
+		clean := a.cleanFavoritePathForHost(hostID, fc.Path)
+		if clean == "" {
+			continue
+		}
+		out = append(out, favoriteItem{
+			Kind:  kind,
+			Label: a.favoriteDisplayFallbackForHost(hostID, clean, fc.Label),
+			Path:  clean,
+			Icon:  favoriteIconForKind(kind),
+		})
+	}
+	return out
+}
+
+func (a *App) defaultHostFavoriteConfigs(hostID provider.HostID) []config.FavoriteConfig {
+	if !a.supportsEditableRemoteFavorites(hostID) {
+		return nil
+	}
+	home := a.cleanFavoritePathForHost(hostID, a.hostHomeDir(hostID))
+	if home == "" {
+		return nil
+	}
+	return []config.FavoriteConfig{{Path: home, Kind: FavKindHome}}
+}
+
+func (a *App) hostFavoriteConfigs(hostID provider.HostID) []config.FavoriteConfig {
+	if a.eng == nil {
+		return nil
+	}
+	initialized, items := a.eng.HostFavoritesSnapshot(hostID)
+	if initialized {
+		return items
+	}
+	return a.defaultHostFavoriteConfigs(hostID)
 }
 
 func (a *App) snapshotFavoritesConfig() favoritesSnapshot {
@@ -221,13 +352,24 @@ func (a *App) favoriteHomeBadgeForHost(hostID provider.HostID, item favoriteItem
 	return base
 }
 
-// favoritesForHost returns the sidebar locations for the selected host. Local
-// favorites are user-configurable; desktop Daemon/Sonar Connect hosts mirror the
-// remote device's materialized favorites read-only; other remote hosts (SSH, S3,
-// Android share, or older daemons) expose a single read-only home entry.
+// favoritesForHost returns the sidebar locations for the selected host. Local,
+// SSH, and S3 favorites are user-configurable; desktop Daemon/Sonar Connect hosts
+// mirror the remote device's materialized favorites read-only; other remote hosts
+// (Android share or older daemons) expose a single read-only home entry.
 func (a *App) favoritesForHost(hostID provider.HostID) ([]favoriteItem, bool) {
 	if hostID == provider.LocalHostID {
 		return a.favorites, a.favoritesLoading
+	}
+
+	if a.supportsEditableRemoteFavorites(hostID) {
+		initialized := false
+		if a.eng != nil {
+			initialized, _ = a.eng.HostFavoritesSnapshot(hostID)
+		}
+		if a.favoriteHostKind(hostID) == "ssh" && !initialized {
+			a.maybeProbeSSHDefaults(hostID)
+		}
+		return a.favoriteItemsFromConfig(hostID, a.hostFavoriteConfigs(hostID)), false
 	}
 
 	if a.eng != nil && a.eng.Registry != nil {
@@ -296,6 +438,50 @@ func (a *App) isFavoritePath(dirPath string) bool {
 		}
 	}
 	return false
+}
+
+func (a *App) isFavoritePathForHost(hostID provider.HostID, dirPath string) bool {
+	if hostID == provider.LocalHostID {
+		return a.isFavoritePath(dirPath)
+	}
+	if !a.supportsEditableRemoteFavorites(hostID) {
+		return false
+	}
+	clean := a.cleanFavoritePathForHost(hostID, dirPath)
+	if clean == "" {
+		return false
+	}
+	for _, fc := range a.hostFavoriteConfigs(hostID) {
+		if samePathForHost(hostID, fc.Path, clean) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) favoriteLabelForHostPath(hostID provider.HostID, dirPath string) string {
+	if hostID == provider.LocalHostID {
+		clean := filepath.Clean(strings.TrimSpace(dirPath))
+		for _, fav := range a.favorites {
+			if sameDirPath(fav.Path, clean) {
+				return a.favoriteDisplayLabel(fav)
+			}
+		}
+		if clean == "" || clean == "." {
+			return ""
+		}
+		return favoriteDisplayFallback(clean, "")
+	}
+	clean := a.cleanFavoritePathForHost(hostID, dirPath)
+	for _, item := range a.favoriteItemsFromConfig(hostID, a.hostFavoriteConfigs(hostID)) {
+		if samePathForHost(hostID, item.Path, clean) {
+			return a.favoriteDisplayLabelForHost(hostID, item)
+		}
+	}
+	if clean == "" {
+		return ""
+	}
+	return a.favoriteDisplayFallbackForHost(hostID, clean, "")
 }
 
 func (a *App) ensureFavoritesPersisted() {
@@ -488,6 +674,380 @@ func (a *App) resetDefaultFavorites() {
 	a.statusNote = a.t("note.favorites_reset")
 	a.saveConfigAsync()
 	a.notifyPrefsChanged()
+}
+
+func (a *App) addFavoriteForHost(hostID provider.HostID, dirPath string) {
+	if hostID == provider.LocalHostID {
+		a.addFavorite(dirPath)
+		return
+	}
+	if !a.supportsEditableRemoteFavorites(hostID) {
+		return
+	}
+	a.addRemoteFavoriteAsync(hostID, dirPath)
+}
+
+func (a *App) removeFavoriteForHost(hostID provider.HostID, dirPath string) bool {
+	if hostID == provider.LocalHostID {
+		return a.removeFavorite(dirPath)
+	}
+	if !a.supportsEditableRemoteFavorites(hostID) {
+		return false
+	}
+	return a.removeRemoteFavorite(hostID, dirPath)
+}
+
+func (a *App) moveFavoriteForHost(hostID provider.HostID, dirPath string, delta int) bool {
+	if hostID == provider.LocalHostID {
+		return a.moveFavorite(dirPath, delta)
+	}
+	if !a.supportsEditableRemoteFavorites(hostID) {
+		return false
+	}
+	return a.moveRemoteFavorite(hostID, dirPath, delta)
+}
+
+func (a *App) moveFavoriteToIndexForHost(hostID provider.HostID, dirPath string, targetVisible int) bool {
+	if hostID == provider.LocalHostID {
+		return a.moveFavoriteToIndex(dirPath, targetVisible)
+	}
+	if !a.supportsEditableRemoteFavorites(hostID) {
+		return false
+	}
+	return a.moveRemoteFavoriteToIndex(hostID, dirPath, targetVisible)
+}
+
+func (a *App) resetDefaultFavoritesForHost(hostID provider.HostID) {
+	if hostID == provider.LocalHostID {
+		a.resetDefaultFavorites()
+		return
+	}
+	if !a.supportsEditableRemoteFavorites(hostID) || a.eng == nil {
+		return
+	}
+	a.eng.ClearHostFavorites(hostID)
+	a.statusNote = a.t("note.favorites_reset")
+	a.saveConfigAsync()
+	a.notifyPrefsChanged()
+	if a.favoriteHostKind(hostID) == "ssh" {
+		a.hostMetaMu.Lock()
+		delete(a.sshProbeAttempted, hostID)
+		a.hostMetaMu.Unlock()
+		a.maybeProbeSSHDefaults(hostID)
+	}
+}
+
+func (a *App) addRemoteFavoriteAsync(hostID provider.HostID, rawPath string) {
+	if a.eng == nil || a.eng.Registry == nil {
+		return
+	}
+	clean := a.cleanFavoritePathForHost(hostID, rawPath)
+	if clean == "" {
+		return
+	}
+	displayName := a.favoriteDisplayFallbackForHost(hostID, clean, "")
+	if a.isFavoritePathForHost(hostID, clean) {
+		a.statusNote = a.tf("note.favorite_exists", displayName)
+		return
+	}
+	prov, ok := a.eng.Registry.Get(hostID)
+	if !ok {
+		return
+	}
+	if !prov.Online() {
+		a.statusNote = a.t("note.favorite_host_offline")
+		return
+	}
+	displayPath := a.favoriteDisplayPathForHost(hostID, clean)
+	run := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ent, err := prov.Stat(ctx, clean)
+		cancel()
+		apply := func() {
+			cur, exists := a.eng.Registry.Get(hostID)
+			if !exists || cur != prov {
+				return
+			}
+			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					a.statusNote = a.tf("note.path_not_found", displayPath)
+				} else {
+					a.statusNote = err.Error()
+				}
+				return
+			}
+			if !ent.IsDir {
+				a.statusNote = a.tf("note.path_not_found", displayPath)
+				return
+			}
+			a.addRemoteFavoriteValidated(hostID, clean)
+		}
+		if a.win != nil {
+			a.win.Update(apply)
+		} else {
+			apply()
+		}
+	}
+	a.runFavoriteAsync(run)
+}
+
+func (a *App) addRemoteFavoriteValidated(hostID provider.HostID, clean string) bool {
+	if a.eng == nil || !a.supportsEditableRemoteFavorites(hostID) {
+		return false
+	}
+	displayName := a.favoriteDisplayFallbackForHost(hostID, clean, "")
+	if a.isFavoritePathForHost(hostID, clean) {
+		a.statusNote = a.tf("note.favorite_exists", displayName)
+		return false
+	}
+	base := a.hostFavoriteConfigs(hostID)
+	next := append([]config.FavoriteConfig(nil), base...)
+	next = append(next, config.FavoriteConfig{
+		Path:  clean,
+		Label: displayName,
+		Kind:  FavKindCustom,
+	})
+	a.eng.SetHostFavorites(hostID, true, next)
+	lbl := a.tr.FavoriteLabelForKindOnPlatform(FavKindCustom, displayName, a.hostOS(hostID))
+	a.statusNote = a.tf("note.favorite_added", lbl)
+	a.saveConfigAsync()
+	a.notifyPrefsChanged()
+	return true
+}
+
+func (a *App) removeRemoteFavorite(hostID provider.HostID, rawPath string) bool {
+	if a.eng == nil || !a.supportsEditableRemoteFavorites(hostID) {
+		return false
+	}
+	clean := a.cleanFavoritePathForHost(hostID, rawPath)
+	if clean == "" {
+		return false
+	}
+	removedLabel := a.favoriteLabelForHostPath(hostID, clean)
+	base := a.hostFavoriteConfigs(hostID)
+	kept := make([]config.FavoriteConfig, 0, len(base))
+	removed := false
+	for _, fc := range base {
+		if samePathForHost(hostID, fc.Path, clean) {
+			removed = true
+			continue
+		}
+		kept = append(kept, fc)
+	}
+	if !removed {
+		return false
+	}
+	a.eng.SetHostFavorites(hostID, true, kept)
+	if removedLabel == "" {
+		removedLabel = a.favoriteDisplayFallbackForHost(hostID, clean, "")
+	}
+	a.statusNote = a.tf("note.favorite_removed", removedLabel)
+	a.saveConfigAsync()
+	a.notifyPrefsChanged()
+	return true
+}
+
+func (a *App) moveRemoteFavorite(hostID provider.HostID, rawPath string, delta int) bool {
+	if delta == 0 || !a.supportsEditableRemoteFavorites(hostID) {
+		return false
+	}
+	clean := a.cleanFavoritePathForHost(hostID, rawPath)
+	visible := a.favoriteItemsFromConfig(hostID, a.hostFavoriteConfigs(hostID))
+	idx := -1
+	for i, item := range visible {
+		if samePathForHost(hostID, item.Path, clean) {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return false
+	}
+	return a.moveRemoteFavoriteToIndex(hostID, clean, idx+delta)
+}
+
+func (a *App) moveRemoteFavoriteToIndex(hostID provider.HostID, rawPath string, targetVisible int) bool {
+	if a.eng == nil || !a.supportsEditableRemoteFavorites(hostID) {
+		return false
+	}
+	clean := a.cleanFavoritePathForHost(hostID, rawPath)
+	base := a.hostFavoriteConfigs(hostID)
+	if len(base) < 2 || targetVisible < 0 || targetVisible >= len(base) {
+		return false
+	}
+	src := -1
+	for i, fc := range base {
+		if samePathForHost(hostID, a.cleanFavoritePathForHost(hostID, fc.Path), clean) {
+			src = i
+			break
+		}
+	}
+	if src < 0 || src == targetVisible {
+		return false
+	}
+	moved := base[src]
+	if src < targetVisible {
+		copy(base[src:targetVisible], base[src+1:targetVisible+1])
+	} else {
+		copy(base[targetVisible+1:src+1], base[targetVisible:src])
+	}
+	base[targetVisible] = moved
+	a.eng.SetHostFavorites(hostID, true, base)
+	a.saveConfigAsync()
+	a.notifyPrefsChanged()
+	return true
+}
+
+func (a *App) runFavoriteAsync(fn func()) {
+	if a.favoriteAsyncFn != nil {
+		a.favoriteAsyncFn(fn)
+		return
+	}
+	go fn()
+}
+
+func (a *App) maybeProbeSSHDefaults(hostID provider.HostID) {
+	if a.eng == nil || a.eng.Registry == nil || a.favoriteHostKind(hostID) != "ssh" {
+		return
+	}
+	p, ok := a.eng.Registry.Get(hostID)
+	if !ok || !p.Online() {
+		return
+	}
+	prober, ok := p.(provider.DefaultFavoritesProber)
+	if !ok {
+		return
+	}
+	if initialized, _ := a.eng.HostFavoritesSnapshot(hostID); initialized {
+		return
+	}
+	epoch := uint64(0)
+	if cg, ok := p.(interface{ ConnectionGeneration() uint64 }); ok {
+		epoch = cg.ConnectionGeneration()
+	}
+	a.hostMetaMu.Lock()
+	if a.sshProbeInFlight == nil {
+		a.sshProbeInFlight = make(map[provider.HostID]bool)
+	}
+	if a.sshProbeAttempted == nil {
+		a.sshProbeAttempted = make(map[provider.HostID]sshProbeAttempt)
+	}
+	if a.sshProbeInFlight[hostID] {
+		a.hostMetaMu.Unlock()
+		return
+	}
+	if prev, ok := a.sshProbeAttempted[hostID]; ok && prev.provider == p && prev.epoch == epoch {
+		a.hostMetaMu.Unlock()
+		return
+	}
+	a.sshProbeInFlight[hostID] = true
+	a.sshProbeAttempted[hostID] = sshProbeAttempt{provider: p, epoch: epoch}
+	a.hostMetaMu.Unlock()
+
+	run := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		favs, err := prober.ProbeDefaultFavorites(ctx)
+		cancel()
+		apply := func() {
+			a.hostMetaMu.Lock()
+			delete(a.sshProbeInFlight, hostID)
+			a.hostMetaMu.Unlock()
+			if err != nil {
+				return
+			}
+			cur, exists := a.eng.Registry.Get(hostID)
+			if !exists || cur != p {
+				return
+			}
+			if initialized, _ := a.eng.HostFavoritesSnapshot(hostID); initialized {
+				return
+			}
+			items := make([]config.FavoriteConfig, 0, len(favs))
+			for _, fav := range favs {
+				clean := a.cleanFavoritePathForHost(hostID, fav.Path)
+				if clean == "" {
+					continue
+				}
+				kind := normalizeFavoriteKind(fav.Kind)
+				label := ""
+				if kind == FavKindCustom {
+					label = a.favoriteDisplayFallbackForHost(hostID, clean, fav.Label)
+				}
+				items = append(items, config.FavoriteConfig{Path: clean, Label: label, Kind: kind})
+			}
+			if len(items) == 0 {
+				items = a.defaultHostFavoriteConfigs(hostID)
+			}
+			a.eng.SetHostFavorites(hostID, true, items)
+			a.saveConfigAsync()
+			a.notifyPrefsChanged()
+			if a.win != nil {
+				a.win.Invalidate()
+			}
+		}
+		if a.win != nil {
+			a.win.Update(apply)
+		} else {
+			apply()
+		}
+	}
+	a.runFavoriteAsync(run)
+}
+
+func (a *App) payloadFavoriteDirsForHost(t *Tab, payload DragPayload) []string {
+	if t == nil {
+		return nil
+	}
+	if t.HostID == provider.LocalHostID {
+		return a.payloadLocalDirs(payload)
+	}
+	if !a.supportsEditableRemoteFavorites(t.HostID) || payload.HostID != t.HostID || len(payload.Paths) == 0 {
+		return nil
+	}
+	if len(payload.Paths) == 1 {
+		if !payload.IsDir {
+			return nil
+		}
+		clean := a.cleanFavoritePathForHost(t.HostID, payload.Paths[0])
+		if clean == "" {
+			return nil
+		}
+		return []string{clean}
+	}
+	dirs := make(map[string]bool)
+	add := func(e provider.Entry) {
+		if !e.IsDir {
+			return
+		}
+		if clean := a.cleanFavoritePathForHost(t.HostID, e.Path); clean != "" {
+			dirs[clean] = true
+		}
+	}
+	for _, e := range t.Entries {
+		add(e)
+	}
+	for _, e := range t.Filtered {
+		add(e)
+	}
+	for _, row := range t.TreeRows {
+		if row.Kind == TreeRowEntry {
+			add(row.Entry)
+		}
+	}
+	for _, e := range a.selectedEntries(t) {
+		add(e)
+	}
+	out := make([]string, 0, len(payload.Paths))
+	seen := make(map[string]bool, len(payload.Paths))
+	for _, p := range payload.Paths {
+		clean := a.cleanFavoritePathForHost(t.HostID, p)
+		if clean == "" || !dirs[clean] || seen[clean] {
+			continue
+		}
+		seen[clean] = true
+		out = append(out, clean)
+	}
+	return out
 }
 
 func (a *App) payloadLocalDirs(payload DragPayload) []string {
