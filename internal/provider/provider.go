@@ -212,6 +212,12 @@ type HostOSProvider interface {
 	HostOS() string
 }
 
+// FileIconProvider is optionally implemented by providers that can load the
+// target host's native application/file icon as PNG bytes.
+type FileIconProvider interface {
+	FileIconPNG(ctx context.Context, path string, size int) ([]byte, error)
+}
+
 // DefaultFavoritesProber is optionally implemented by providers that can
 // discover a remote host's standard user folders on demand.
 type DefaultFavoritesProber interface {

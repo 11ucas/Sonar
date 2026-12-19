@@ -71,7 +71,11 @@ type HostFavoritesConfig struct {
 }
 
 // DefaultConnectRelayURL is the hosted relay used when no override is configured.
-const DefaultConnectRelayURL = "https://sonar-connect.sonar-connect-relay.workers.dev"
+const DefaultConnectRelayURL = "https://connect.mysonar.app"
+
+// legacyConnectRelayURL is the retired hosted relay origin. Stored state from
+// older releases is transparently migrated to DefaultConnectRelayURL.
+const legacyConnectRelayURL = "https://sonar-connect.sonar-connect-relay.workers.dev"
 
 // ConnectConfig configures the optional Cloudflare-backed Sonar Connect host.
 type ConnectConfig struct {
@@ -84,14 +88,25 @@ func (c ConnectConfig) EffectiveRelayURL() string {
 	return NormalizeConnectRelayURL(c.RelayURL)
 }
 
-// NormalizeConnectRelayOverride trims a user-supplied relay URL. Empty means
-// the built-in relay, so the default address is never persisted in config.toml.
+// NormalizeConnectRelayOverride trims a user-supplied relay URL. Empty or
+// either built-in relay origin means the current built-in relay, so the
+// default address is never persisted in config.toml.
 func NormalizeConnectRelayOverride(raw string) string {
 	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
-	if raw == DefaultConnectRelayURL {
+	if raw == "" || raw == DefaultConnectRelayURL || strings.EqualFold(raw, legacyConnectRelayURL) {
 		return ""
 	}
 	return raw
+}
+
+// MigrateConnectRelayURL rewrites the retired built-in relay origin to the
+// current hosted relay while preserving custom relay overrides.
+func MigrateConnectRelayURL(raw string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if strings.EqualFold(trimmed, legacyConnectRelayURL) {
+		return DefaultConnectRelayURL
+	}
+	return trimmed
 }
 
 // NormalizeConnectRelayURL trims user input and falls back to the hosted relay.

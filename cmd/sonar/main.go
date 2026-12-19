@@ -976,17 +976,29 @@ func resolveConnectHostSecret(filePath string) (string, error) {
 }
 
 func issueConnectInvite(ctx context.Context, eng *engine.Engine, replacing bool) {
-	invite, err := eng.CreateConnectInvite(ctx)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Could not create Sonar Connect invitation: %v\n", err)
-		return
-	}
+	url := ""
 	if replacing {
+		invite, err := eng.CreateConnectInvite(ctx)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Could not create Sonar Connect invitation: %v\n", err)
+			return
+		}
 		fmt.Println("Previous invitation is no longer valid.")
+		url = invite.URL
+	} else {
+		url = eng.ConnectStatus().InviteURL
+		if url == "" {
+			invite, err := eng.CreateConnectInvite(ctx)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Could not create Sonar Connect invitation: %v\n", err)
+				return
+			}
+			url = invite.URL
+		}
 	}
-	fmt.Println("Sonar Connect invitation (valid 10m, single-use):")
-	fmt.Println(invite.URL)
-	if qr, err := qrcode.New(invite.URL, qrcode.Medium); err == nil {
+	fmt.Println("Sonar Connect invitation (valid until regenerated):")
+	fmt.Println(url)
+	if qr, err := qrcode.New(url, qrcode.Medium); err == nil {
 		fmt.Println(qr.ToSmallString(false))
 	}
 }
