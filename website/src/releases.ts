@@ -72,7 +72,10 @@ export function getDownloadUrl(release: ReleaseInfo, os: PlatformOS, arch: Platf
     case 'macos':
       return findAsset(release, [`-darwin-${arch === 'arm64' ? 'arm64' : 'amd64'}.dmg`, `-darwin-${arch === 'arm64' ? 'arm64' : 'amd64'}.zip`]);
     case 'windows':
-      return findAsset(release, [`-windows-${arch === 'arm64' ? 'arm64' : 'amd64'}.zip`]);
+      return findAsset(release, [
+        `-windows-${arch === 'arm64' ? 'arm64' : 'amd64'}-setup.exe`,
+        `-windows-${arch === 'arm64' ? 'arm64' : 'amd64'}.zip`,
+      ]);
     case 'linux':
       return findAsset(release, [`-linux-${arch === 'arm64' ? 'arm64' : 'amd64'}.tar.gz`]);
     case 'android':

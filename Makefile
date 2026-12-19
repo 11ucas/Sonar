@@ -50,9 +50,11 @@ package-linux:
 package-windows:
 	./packaging/windows/build-zip.sh amd64 $(VERSION)
 	./packaging/windows/build-zip.sh arm64 $(VERSION)
+	./packaging/windows/build-installer.sh amd64 $(VERSION)
+	./packaging/windows/build-installer.sh arm64 $(VERSION)
 
 package-all: package-macos package-linux package-windows
-	cd dist && shasum -a 256 $$(ls -1 *.dmg *.zip *.tar.gz 2>/dev/null) > SHA256SUMS.txt
+	cd dist && shasum -a 256 $$(ls -1 *.dmg *.zip *.exe *.tar.gz 2>/dev/null) > SHA256SUMS.txt
 
 screenshots:
 	SF_SNAPSHOT_DIR=$(CURDIR)/docs/screenshots CGO_ENABLED=0 go test -v -run TestRenderSnapshots ./internal/ui/mainwin

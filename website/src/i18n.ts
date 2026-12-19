@@ -184,9 +184,9 @@ export const contentByLang: Record<Lang, SiteContent> = {
         {
           id: 'windows',
           label: 'Windows',
-          langBadge: 'powershell',
-          command: 'sonar.exe',
-          note: '从 Releases 下载便携版 .zip，解压后运行 sonar.exe（需要 WebView2 Runtime）。',
+          langBadge: 'installer',
+          command: 'Sonar-Setup.exe',
+          note: '下载安装包按向导安装（需要 WebView2 Runtime）；也可从 Releases 下载便携版 .zip，解压后运行 sonar.exe。',
         },
         {
           id: 'linux',
@@ -409,7 +409,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
       noResults: '没有匹配的命令或区块',
       actions: {
         copyMac: '复制 macOS 一键安装命令',
-        copyWindows: '复制 Windows 启动命令',
+        copyWindows: '复制 Windows 安装命令',
         copyLinux: '复制 Linux 安装命令',
         toggleLang: '切换界面语言为 English',
         toggleTheme: '切换深色 / 浅色外观',
@@ -456,9 +456,9 @@ export const contentByLang: Record<Lang, SiteContent> = {
         {
           id: 'windows',
           label: 'Windows',
-          langBadge: 'powershell',
-          command: 'sonar.exe',
-          note: 'Download the portable .zip from Releases, extract and run sonar.exe (requires WebView2 Runtime).',
+          langBadge: 'installer',
+          command: 'Sonar-Setup.exe',
+          note: 'Download the installer and follow the wizard (requires WebView2 Runtime); or get the portable .zip from Releases and run sonar.exe.',
         },
         {
           id: 'linux',
@@ -681,7 +681,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
       noResults: 'No matching section or action',
       actions: {
         copyMac: 'Copy macOS one-line install command',
-        copyWindows: 'Copy Windows launch command',
+        copyWindows: 'Copy Windows install command',
         copyLinux: 'Copy Linux install command',
         toggleLang: 'Switch interface language to 简体中文',
         toggleTheme: 'Toggle Dark / Light appearance',

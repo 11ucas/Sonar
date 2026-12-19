@@ -62,6 +62,12 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Install NSIS (Windows installer cross-build)
+        run: |
+          if ! command -v makensis >/dev/null 2>&1; then
+            brew install nsis
+          fi
+
       - name: Package macOS, Linux, and Windows release artifacts
         env:
           SONAR_ALLOW_ADHOC: "1"
@@ -74,7 +80,9 @@ jobs:
           ./packaging/linux/build-tarball.sh arm64 "${VERSION}"
           ./packaging/windows/build-zip.sh amd64 "${VERSION}"
           ./packaging/windows/build-zip.sh arm64 "${VERSION}"
-          ls -lh dist/*.dmg dist/*.zip dist/*.tar.gz
+          ./packaging/windows/build-installer.sh amd64 "${VERSION}"
+          ./packaging/windows/build-installer.sh arm64 "${VERSION}"
+          ls -lh dist/*.dmg dist/*.zip dist/*.exe dist/*.tar.gz
 
       - uses: actions/setup-java@v4
         with:
@@ -108,7 +116,7 @@ jobs:
         run: |
           cd dist
           shopt -s nullglob
-          shasum -a 256 *.dmg *.zip *.tar.gz *.apk > SHA256SUMS.txt
+          shasum -a 256 *.dmg *.zip *.exe *.tar.gz *.apk > SHA256SUMS.txt
           ls -lh
           cat SHA256SUMS.txt
 
@@ -204,6 +212,7 @@ jobs:
           files: |
             dist/*.dmg
             dist/*.zip
+            dist/*.exe
             dist/*.tar.gz
             dist/*.apk
             dist/SHA256SUMS.txt
@@ -310,6 +319,7 @@ jobs:
           files: |
             dist/*.dmg
             dist/*.zip
+            dist/*.exe
             dist/*.tar.gz
             dist/*.apk
             dist/SHA256SUMS.txt
@@ -336,7 +346,7 @@ jobs:
             printf -- '- 准出状态：PR 全量单元测试回归已全部通过\n'
             printf -- '- macOS Apple Silicon (`arm64`): [`.dmg`](%s) · [`.zip`](%s)\n' "$(dl "Sonar-${ver}-darwin-arm64.dmg")" "$(dl "Sonar-${ver}-darwin-arm64.zip")"
             printf -- '- macOS Intel (`amd64`): [`.dmg`](%s) · [`.zip`](%s)\n' "$(dl "Sonar-${ver}-darwin-amd64.dmg")" "$(dl "Sonar-${ver}-darwin-amd64.zip")"
-            printf -- '- Windows (`amd64` / `arm64`): [`amd64.zip`](%s) · [`arm64.zip`](%s)\n' "$(dl "Sonar-${ver}-windows-amd64.zip")" "$(dl "Sonar-${ver}-windows-arm64.zip")"
+            printf -- '- Windows (`amd64` / `arm64`): [`amd64-setup.exe`](%s) · [`arm64-setup.exe`](%s) · portable [`amd64.zip`](%s) · [`arm64.zip`](%s)\n' "$(dl "Sonar-${ver}-windows-amd64-setup.exe")" "$(dl "Sonar-${ver}-windows-arm64-setup.exe")" "$(dl "Sonar-${ver}-windows-amd64.zip")" "$(dl "Sonar-${ver}-windows-arm64.zip")"
             printf -- '- Linux (`amd64` / `arm64`): [`amd64.tar.gz`](%s) · [`arm64.tar.gz`](%s)\n' "$(dl "sonar-${ver}-linux-amd64.tar.gz")" "$(dl "sonar-${ver}-linux-arm64.tar.gz")"
             printf -- '- Android 13+ (`arm64`, `x86_64`): [APK](%s)\n' "$(dl "Sonar-${ver}-android.apk")"
             printf '\nQuick install on macOS (no browser quarantine):\n```bash\ncurl -fsSL https://raw.githubusercontent.com/%s/%s/packaging/macos/install.sh | bash -s -- --version %s --base-url %s\n```\n' "$repo" "$commit" "$tag" "$cdn"
@@ -365,7 +375,7 @@ jobs:
             printf '#### 预发包下载\n'
             printf -- '- macOS Apple Silicon (`arm64`): [`.dmg`](%s) · [`.zip`](%s)\n' "$(dl "Sonar-${ver}-darwin-arm64.dmg")" "$(dl "Sonar-${ver}-darwin-arm64.zip")"
             printf -- '- macOS Intel (`amd64`): [`.dmg`](%s) · [`.zip`](%s)\n' "$(dl "Sonar-${ver}-darwin-amd64.dmg")" "$(dl "Sonar-${ver}-darwin-amd64.zip")"
-            printf -- '- Windows (`amd64` / `arm64`): [`amd64.zip`](%s) · [`arm64.zip`](%s)\n' "$(dl "Sonar-${ver}-windows-amd64.zip")" "$(dl "Sonar-${ver}-windows-arm64.zip")"
+            printf -- '- Windows (`amd64` / `arm64`): [`amd64-setup.exe`](%s) · [`arm64-setup.exe`](%s) · portable [`amd64.zip`](%s) · [`arm64.zip`](%s)\n' "$(dl "Sonar-${ver}-windows-amd64-setup.exe")" "$(dl "Sonar-${ver}-windows-arm64-setup.exe")" "$(dl "Sonar-${ver}-windows-amd64.zip")" "$(dl "Sonar-${ver}-windows-arm64.zip")"
             printf -- '- Linux (`amd64` / `arm64`): [`amd64.tar.gz`](%s) · [`arm64.tar.gz`](%s)\n' "$(dl "sonar-${ver}-linux-amd64.tar.gz")" "$(dl "sonar-${ver}-linux-arm64.tar.gz")"
             printf -- '- Android 13+ (`arm64`, `x86_64`): [APK](%s)\n' "$(dl "Sonar-${ver}-android.apk")"
           } > "$RUNNER_TEMP/preversion-comment.md"

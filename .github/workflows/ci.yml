@@ -84,13 +84,19 @@ jobs:
       - name: Run full pure-Go unit test suite (Linux)
         run: CGO_ENABLED=0 go test -v ./...
 
-      - name: Test changeset & Alpha index tooling
+      - name: Install NSIS for Windows installer packaging test
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nsis
+
+      - name: Test changeset, Alpha index & Windows packaging tooling
         run: |
           ./packaging/changesets_test.sh
           ./packaging/alpha-index_test.sh
           ./packaging/alpha-site_test.sh
           ./packaging/cleanup-alpha-releases_test.sh
           ./packaging/r2-publish_test.sh
+          ./packaging/windows/build-zip_test.sh
 
       - name: Verify zero-CGO cross-platform builds and Windows ZIP packaging
         run: |

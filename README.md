@@ -117,7 +117,7 @@ Stable builds are on [Releases](https://github.com/11ucas/Sonar/releases). Test 
 | Platform | Requirements | Package |
 | --- | --- | --- |
 | macOS | arm64 / amd64 | `.dmg`, `.zip` |
-| Windows | Windows 10/11, WebView2 Runtime | portable `.zip`, run `sonar.exe` |
+| Windows | Windows 10/11, WebView2 Runtime | installer `.exe` (recommended), portable `.zip` |
 | Linux | GTK 3, WebKitGTK 4.1 | `.tar.gz` |
 | Android | Android 13+ | `.apk`, share-only: it cannot browse local phone files |
 
@@ -128,6 +128,8 @@ curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/i
 ```
 
 If you install manually and Gatekeeper blocks the first launch, run `xattr -cr /Applications/Sonar.app`. Releases are currently ad-hoc signed, so permissions such as Full Disk Access may need to be granted again after an update. To keep them, you can [build and sign it yourself](docs/macos-signing.md).
+
+**Windows**: run `Sonar-<version>-windows-<arch>-setup.exe` and follow the wizard. It installs per user (no administrator rights required), creates Start Menu and optional desktop shortcuts, registers an uninstaller under **Settings → Apps**, and checks for the WebView2 Runtime. The portable `.zip` still works without installing: extract it and run `sonar.exe`. Both packages include `sonar-cli.exe` for command-line use.
 
 **Linux**: extract the archive and run the install script. `--with-daemon` also enables a `systemd --user` daemon.
 
@@ -159,6 +161,8 @@ sonar search --in ~/Documents "report"                        # search
 sonar daemon --listen 0.0.0.0:9842 --name nas --pair          # run a daemon on a remote machine
 sonar daemon --connect                                        # expose this machine via Sonar Connect
 ```
+
+On Windows, use `sonar-cli.exe` (or `sonar.exe` from an existing terminal) for these commands.
 
 ## Configuration
 

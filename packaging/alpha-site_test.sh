@@ -38,6 +38,7 @@ make_dist() {
   printf 'dmg' > "${dir}/Sonar-0.4.7-alpha.demo.abc1234-darwin-arm64.dmg"
   printf 'zip' > "${dir}/Sonar-0.4.7-alpha.demo.abc1234-darwin-arm64.zip"
   printf 'tar' > "${dir}/sonar-0.4.7-alpha.demo.abc1234-linux-amd64.tar.gz"
+  printf 'exe' > "${dir}/Sonar-0.4.7-alpha.demo.abc1234-windows-amd64-setup.exe"
   printf 'apk' > "${dir}/Sonar-0.4.7-alpha.demo.abc1234-android.apk"
   printf 'sums' > "${dir}/SHA256SUMS.txt"
 }
@@ -69,6 +70,7 @@ assert names == [
     "Sonar-0.4.7-alpha.demo.abc1234-android.apk",
     "Sonar-0.4.7-alpha.demo.abc1234-darwin-arm64.dmg",
     "Sonar-0.4.7-alpha.demo.abc1234-darwin-arm64.zip",
+    "Sonar-0.4.7-alpha.demo.abc1234-windows-amd64-setup.exe",
     "sonar-0.4.7-alpha.demo.abc1234-linux-amd64.tar.gz",
 ]
 for asset in rel["assets"]:

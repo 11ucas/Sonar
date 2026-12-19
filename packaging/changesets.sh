@@ -215,7 +215,7 @@ install_downloads() {
 ### Downloads
 - macOS Apple Silicon (\`arm64\`): \`Sonar-${version}-darwin-arm64.dmg\` / \`.zip\`
 - macOS Intel (\`amd64\`): \`Sonar-${version}-darwin-amd64.dmg\` / \`.zip\`
-- Windows (\`amd64\` / \`arm64\`): \`Sonar-${version}-windows-amd64.zip\` / \`Sonar-${version}-windows-arm64.zip\`
+- Windows (\`amd64\` / \`arm64\`): \`Sonar-${version}-windows-amd64-setup.exe\` / \`Sonar-${version}-windows-arm64-setup.exe\`（安装包），或便携版 \`Sonar-${version}-windows-amd64.zip\` / \`Sonar-${version}-windows-arm64.zip\`
 - Linux (\`amd64\` / \`arm64\`): \`sonar-${version}-linux-amd64.tar.gz\` / \`sonar-${version}-linux-arm64.tar.gz\`
 - Android 13+ (\`arm64\`, \`x86_64\`): \`Sonar-${version}-android.apk\`
 EOF

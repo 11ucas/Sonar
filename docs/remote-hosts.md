@@ -50,6 +50,8 @@ sonar connect clients list
 sonar connect clients revoke <fingerprint>|--all
 ```
 
+Windows 安装包和便携版中使用 `sonar-cli.exe` 执行上述命令（`sonar.exe` 是 GUI 程序，在已有终端里也支持这些子命令）。
+
 中转 Relay URL 的优先级为 `--relay` > `SONAR_CONNECT_BASE_URL` > `config.toml` 的 `[connect] relay_url` > 内置官方地址。部署口令为 `--host-secret-file` > `SONAR_CONNECT_HOST_SECRET` > 系统钥匙串；仅当中转部署时设置了 `CONNECT_HOST_SECRET` 才需要填写，它不参与端到端文件访问认证。除本地 Wrangler 开发可用的 `http://127.0.0.1:<port>` 外，只接受 HTTPS。
 
 中转服务位于 `connectivity/`，部署、测试、API 与安全说明见 [connectivity/README.md](connectivity/README.md)。

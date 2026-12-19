@@ -120,16 +120,19 @@ notes="$(SONAR_ROOT="$tmp" "$SCRIPT" notes --channel alpha --base "$base" --head
 [[ "$notes" == *"PR #9"* ]] || fail "notes missing pr"
 [[ "$notes" == *"## 更新"* ]] || fail "notes missing changelog heading"
 [[ "$notes" == *"xattr -cr /Applications/Sonar.app"* ]] || fail "notes missing install"
+[[ "$notes" == *"Sonar-0.3.29-alpha.dev-workflow.abc-windows-amd64-setup.exe"* ]] || fail "alpha notes missing windows installer"
 [[ "$notes" == *"Sonar-0.3.29-alpha.dev-workflow.abc-windows-amd64.zip"* ]] || fail "alpha notes missing windows zip"
 [[ "$notes" == *"Sonar-0.3.29-alpha.dev-workflow.abc-android.apk"* ]] || fail "alpha notes missing android apk"
 
 pre_notes="$(SONAR_ROOT="$tmp" "$SCRIPT" notes --channel preversion --base "$base" --head "$head_sha" --repo 11ucas/Sonar --version 0.3.29-rc.abc1234 --tag v0.3.29-rc.abc1234 --sha abc1234 --commit abcdef --branch release/next --pr 12)"
 [[ "$pre_notes" == *"Pre-version (RC)"* ]] || fail "preversion notes missing header"
 [[ "$pre_notes" == *"PR #12"* ]] || fail "preversion notes missing pr"
+[[ "$pre_notes" == *"Sonar-0.3.29-rc.abc1234-windows-amd64-setup.exe"* ]] || fail "preversion notes missing windows installer"
 [[ "$pre_notes" == *"Sonar-0.3.29-rc.abc1234-windows-amd64.zip"* ]] || fail "preversion notes missing windows zip"
 [[ "$pre_notes" == *"Sonar-0.3.29-rc.abc1234-android.apk"* ]] || fail "preversion notes missing android apk"
 
 main_notes="$(SONAR_ROOT="$tmp" "$SCRIPT" notes --channel main --base "$base" --head "$head_sha" --repo 11ucas/Sonar --version 0.3.29 --tag v0.3.29 --sha abc1234 --commit abcdef --branch main)"
+[[ "$main_notes" == *"Sonar-0.3.29-windows-amd64-setup.exe"* ]] || fail "main notes missing windows installer"
 [[ "$main_notes" == *"Sonar-0.3.29-windows-amd64.zip"* ]] || fail "main notes missing windows zip"
 [[ "$main_notes" == *"Sonar-0.3.29-android.apk"* ]] || fail "main notes missing android apk"
 

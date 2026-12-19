@@ -342,8 +342,8 @@ function getPaletteItems(): PaletteItem[] {
       id: 'act-copy-windows',
       group: 'action',
       label: t.palette.actions.copyWindows,
-      hint: 'sonar.exe',
-      keywords: 'copy windows portable zip exe 复制',
+      hint: 'setup.exe',
+      keywords: 'copy windows installer setup portable zip exe 复制安装',
       run: () => {
         void copyText(findCommand('windows'));
       },
