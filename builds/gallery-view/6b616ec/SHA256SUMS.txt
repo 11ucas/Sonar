@@ -1,0 +1,9 @@
+3e1f44e76cf6696f0b24f1b5adcaf13df9d7721bbdc29dc9dfe7820a8cffd417  Sonar-0.4.8-alpha.gallery-view.6b616ec-darwin-amd64.dmg
+b03e98d94df672117af124a08153863a25cf1d8fa28d730ec16e29d149803e1b  Sonar-0.4.8-alpha.gallery-view.6b616ec-darwin-arm64.dmg
+aa373914e29d6a17fd86b0793c56f15ced58bf68763167111fc343c37b89537a  Sonar-0.4.8-alpha.gallery-view.6b616ec-darwin-amd64.zip
+4e97af1a3a251b7067ce4236586f1c14fa8e10b0114ee89f751835f48ef7d93d  Sonar-0.4.8-alpha.gallery-view.6b616ec-darwin-arm64.zip
+6549aa5b93c44320e7c7e5145e51a52fdde5f440488d7eb7fd718ae919b01b8e  Sonar-0.4.8-alpha.gallery-view.6b616ec-windows-amd64.zip
+31d06051aa2d9a4b4fb318a7401f7f2528588e6419fe610750e59612b032b77f  Sonar-0.4.8-alpha.gallery-view.6b616ec-windows-arm64.zip
+401315eabe7a328c10aa7d6b400e00a5604f246a0ed6f8c4554924fe9c9da605  sonar-0.4.8-alpha.gallery-view.6b616ec-linux-amd64.tar.gz
+0b35a616f2b4500eb4234cb256b5a947b945fe60f06bf89c4650a66f510c1a9c  sonar-0.4.8-alpha.gallery-view.6b616ec-linux-arm64.tar.gz
+58dac7522b7b6a685457e2464a201574af665c9f4814cffc1e1894b6c32d5561  Sonar-0.4.8-alpha.gallery-view.6b616ec-android.apk
