@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/osmenu"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/transfer"
@@ -338,6 +339,10 @@ func (a *App) viewSettingsTransfers(c *ui.Context) {
 	if isRemoteWindow && !a.transferScopeAll {
 		scopeHost = curHost
 	}
+	var localJobs []fileops.JobView
+	if a.eng != nil && a.eng.FileOps != nil {
+		localJobs = a.eng.FileOps.Jobs()
+	}
 	var allTasks []transfer.TaskView
 	if a.eng != nil && a.eng.Transfers != nil {
 		allTasks = a.eng.Transfers.List(scopeHost)
@@ -400,14 +405,25 @@ func (a *App) viewSettingsTransfers(c *ui.Context) {
 			clearBtn.Children(func() {
 				ui.Text(c, a.t("transfer.clear_completed")).FontSize(11).TextColor(p.TextSecondary).SingleLine()
 			})
-			if clearBtn.Clicked() && a.eng != nil && a.eng.Transfers != nil {
-				_ = a.eng.Transfers.ClearCompleted(scopeHost)
+			if clearBtn.Clicked() {
+				if a.eng != nil && a.eng.Transfers != nil {
+					_ = a.eng.Transfers.ClearCompleted(scopeHost)
+				}
+				if a.eng != nil && a.eng.FileOps != nil {
+					a.eng.FileOps.ClearCompletedJobs()
+				}
 			}
 		})
 
 		// Transfer list
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Gap(8).Children(func() {
+				if len(localJobs) > 0 {
+					ui.Text(c, a.t("localops.title")).FontSize(12).FontWeight(600).TextColor(p.TextSecondary)
+					for _, jv := range localJobs {
+						a.viewLocalJobRow(c, jv)
+					}
+				}
 				if len(filtered) == 0 {
 					ui.Column(c).FillWidth().Padding(28, 16).Gap(6).AlignItems(ui.Center).
 						Radius(9).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
@@ -487,6 +503,107 @@ func (a *App) transferPillBtn(c *ui.Context, key, label string, active bool, onC
 	})
 	if btn.Clicked() && onClick != nil {
 		onClick()
+	}
+}
+
+func (a *App) viewLocalJobRow(c *ui.Context, jv fileops.JobView) {
+	p := a.palette
+	kindLabel := a.t("localops.kind_copy")
+	kindIcon := theme.IconArrowUpDown
+	if jv.Kind == fileops.JobMove {
+		kindLabel = a.t("localops.kind_move")
+		kindIcon = theme.IconArrowUpDown
+	}
+	statusLabel := a.localJobStatusLabel(jv.Status)
+	statusCol := p.TextSecondary
+	if jv.Status == fileops.JobFailed {
+		statusCol = p.AccentDanger
+	} else if jv.Status == fileops.JobRunning || jv.Status == fileops.JobQueued {
+		statusCol = p.TechBlue
+	}
+	ui.Column(c.Key("localjob-row:"+jv.ID)).FillWidth().Padding(10, 12).Gap(7).
+		Radius(9).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Icon(c, kindIcon).Size(15, 15).TextColor(statusCol)
+			ui.Column(c).Grow(1).Gap(2).Children(func() {
+				ui.Text(c, jv.Label).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+				targetDir := ""
+				if len(jv.Items) > 0 {
+					targetDir = filepath.Dir(jv.Items[0].Dst)
+				}
+				ui.Text(c, fmt.Sprintf("%s · %s", kindLabel, a.compactDisplayPath(jv.HostID, targetDir))).FontSize(11).TextColor(p.TextMuted).SingleLine()
+			})
+			ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+				switch {
+				case jv.Status == fileops.JobQueued || jv.Status == fileops.JobRunning:
+					if a.transferMiniIconBtn(c, "ljob:pause:"+jv.ID, theme.IconPause, a.t("transfer.btn_pause")).Clicked() {
+						_ = a.eng.FileOps.PauseJob(jv.ID)
+					}
+					if a.transferMiniIconBtn(c, "ljob:cancel:"+jv.ID, theme.IconClose, a.t("transfer.btn_cancel")).Clicked() {
+						_ = a.eng.FileOps.CancelJob(jv.ID)
+					}
+				case jv.Status == fileops.JobPaused:
+					if a.transferMiniIconBtn(c, "ljob:resume:"+jv.ID, theme.IconPlay, a.t("transfer.btn_resume")).Clicked() {
+						_ = a.eng.FileOps.ResumeJob(jv.ID)
+					}
+					if a.transferMiniIconBtn(c, "ljob:cancel:"+jv.ID, theme.IconClose, a.t("transfer.btn_cancel")).Clicked() {
+						_ = a.eng.FileOps.CancelJob(jv.ID)
+					}
+				case jv.Status == fileops.JobFailed || jv.Status == fileops.JobCanceled:
+					if a.transferMiniIconBtn(c, "ljob:retry:"+jv.ID, theme.IconRefresh, a.t("transfer.btn_retry")).Clicked() {
+						_ = a.eng.FileOps.RetryJob(jv.ID)
+					}
+				}
+			})
+		})
+		if jv.Status != fileops.JobCompleted && jv.Status != fileops.JobCanceled {
+			prog := float32(jv.Progress())
+			barCol := p.TechBlue
+			if jv.Status == fileops.JobPaused {
+				barCol = p.TextMuted
+			} else if jv.Status == fileops.JobFailed {
+				barCol = p.AccentDanger
+			}
+			ui.Row(c).FillWidth().Height(5).Radius(99).Background(p.BgActive).Children(func() {
+				if prog > 0 {
+					ui.Box(c).Grow(prog).FillHeight().Radius(99).Background(barCol)
+				}
+				if prog < 1 {
+					ui.Box(c).Grow(1 - prog).FillHeight()
+				}
+			})
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, statusLabel).FontSize(11).TextColor(statusCol).SingleLine()
+			if jv.TotalBytes > 0 {
+				ui.Text(c, fmt.Sprintf("· %s / %s", formatSize(jv.CopiedBytes), formatSize(jv.TotalBytes))).FontSize(11).TextColor(p.TextMuted).SingleLine()
+			}
+			if jv.TotalItems > 0 {
+				ui.Text(c, "· "+a.tf("localops.items", jv.DoneItems, jv.TotalItems)).FontSize(11).TextColor(p.TextMuted).SingleLine()
+			}
+		})
+		if jv.ErrorMsg != "" {
+			ui.Text(c, jv.ErrorMsg).FontSize(11).TextColor(p.AccentDanger)
+		}
+	})
+}
+
+func (a *App) localJobStatusLabel(st fileops.JobStatus) string {
+	switch st {
+	case fileops.JobQueued:
+		return a.t("localops.status_queued")
+	case fileops.JobRunning:
+		return a.t("localops.status_running")
+	case fileops.JobPaused:
+		return a.t("localops.status_paused")
+	case fileops.JobCompleted:
+		return a.t("localops.status_completed")
+	case fileops.JobFailed:
+		return a.t("localops.status_failed")
+	case fileops.JobCanceled:
+		return a.t("localops.status_canceled")
+	default:
+		return string(st)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -126,6 +127,14 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 			if a.eng != nil && a.eng.Transfers != nil {
 				s := a.eng.Transfers.Summary("")
 				transferDot = s.ActiveCount > 0 || s.FailedCount > 0
+			}
+			if !transferDot && a.eng != nil && a.eng.FileOps != nil {
+				for _, jv := range a.eng.FileOps.Jobs() {
+					if !jv.Status.IsTerminal() || jv.Status == fileops.JobFailed {
+						transferDot = true
+						break
+					}
+				}
 			}
 			cats := []struct {
 				id    string

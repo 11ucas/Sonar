@@ -2,6 +2,7 @@ package mainwin
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 
@@ -131,27 +132,30 @@ func (a *App) submitDialog() {
 	var renamedPath string
 	switch a.dialogKind {
 	case DialogRename:
-		newPath := joinPathForHost(a.dialogEntry.HostID, dirPathForHost(a.dialogEntry.HostID, a.dialogEntry.Path), name)
-		if newPath == a.dialogEntry.Path {
+		oldEntry := a.dialogEntry
+		newPath := joinPathForHost(oldEntry.HostID, dirPathForHost(oldEntry.HostID, oldEntry.Path), name)
+		if newPath == oldEntry.Path {
 			a.dialogOpen = false
 			return
 		}
-		err = a.eng.FileOps.Rename(ctx, a.dialogEntry.HostID, a.dialogEntry.Path, newPath)
+		if exists, dstIsDir := a.pathExistsForHost(ctx, oldEntry.HostID, newPath); exists {
+			a.dialogOpen = false
+			a.dialogKind = DialogNone
+			a.dialogDir = ""
+			a.resolveRenameConflict(t, oldEntry, name, newPath, dstIsDir)
+			return
+		}
+		err = a.eng.FileOps.Rename(ctx, oldEntry.HostID, oldEntry.Path, newPath)
+		if errors.Is(err, provider.ErrConflict) {
+			a.dialogOpen = false
+			a.dialogKind = DialogNone
+			a.dialogDir = ""
+			_, dstIsDir := a.pathExistsForHost(ctx, oldEntry.HostID, newPath)
+			a.resolveRenameConflict(t, oldEntry, name, newPath, dstIsDir)
+			return
+		}
 		if err == nil {
-			if a.dialogEntry.IsDir {
-				oldClean := cleanPathForHost(a.dialogEntry.HostID, a.dialogEntry.Path)
-				newClean := cleanPathForHost(a.dialogEntry.HostID, newPath)
-				if t.TreeExpanded[oldClean] {
-					delete(t.TreeExpanded, oldClean)
-					t.TreeExpanded[newClean] = true
-				}
-				delete(t.TreeChildren, oldClean)
-			}
-			if a.dialogEntry.HostID == provider.LocalHostID && a.eng.Store != nil {
-				_ = a.eng.Store.RenameRecentOpen(ctx, string(a.dialogEntry.HostID), a.dialogEntry.Path, newPath)
-			}
-			a.syncPreviewTabsOnRename(a.dialogEntry.HostID, a.dialogEntry.Path, newPath)
-			a.statusNote = a.tf("note.renamed", name)
+			a.applyRenameSuccess(t, oldEntry, newPath)
 			renamedPath = newPath
 		}
 	case DialogNewFolder:
@@ -186,6 +190,72 @@ func (a *App) submitDialog() {
 		a.syncPreviewForTab(t)
 	}
 	a.refreshMultiColumnDirs(t)
+}
+
+func (a *App) applyRenameSuccess(t *Tab, ent provider.Entry, newPath string) {
+	ctx := context.Background()
+	if ent.IsDir && t != nil {
+		oldClean := cleanPathForHost(ent.HostID, ent.Path)
+		newClean := cleanPathForHost(ent.HostID, newPath)
+		if t.TreeExpanded[oldClean] {
+			delete(t.TreeExpanded, oldClean)
+			t.TreeExpanded[newClean] = true
+		}
+		delete(t.TreeChildren, oldClean)
+	}
+	if ent.HostID == provider.LocalHostID && a.eng.Store != nil {
+		_ = a.eng.Store.RenameRecentOpen(ctx, string(ent.HostID), ent.Path, newPath)
+	}
+	a.syncPreviewTabsOnRename(ent.HostID, ent.Path, newPath)
+	a.statusNote = a.tf("note.renamed", filepath.Base(newPath))
+}
+
+// resolveRenameConflict opens the unified conflict dialog when an inline rename
+// targets an existing file or directory. The source item is never overwritten
+// unless the user explicitly chooses Overwrite.
+func (a *App) resolveRenameConflict(t *Tab, ent provider.Entry, name, newPath string, dstIsDir bool) {
+	entryCopy := ent
+	tab := t
+	conflicts := []moveConflictItem{{
+		Src:      ent.Path,
+		Dst:      newPath,
+		Name:     name,
+		SrcIsDir: ent.IsDir,
+		DstIsDir: dstIsDir,
+	}}
+	used := map[string]bool{}
+	a.markWindowInteracted()
+	a.moveConflict = &moveConflictState{
+		HostID:    ent.HostID,
+		DstDir:    dirPathForHost(ent.HostID, ent.Path),
+		Conflicts: conflicts,
+		UsedDsts:  used,
+		Action:    "rename",
+		OnResolved: func(pairs []fileops.MovePair, skipped int) {
+			if len(pairs) == 0 {
+				return
+			}
+			pair := pairs[0]
+			ctx := context.Background()
+			label := "Rename " + name
+			if _, err := a.eng.FileOps.BatchMove(ctx, entryCopy.HostID, []fileops.MovePair{pair}, label); err != nil {
+				a.statusNote = a.tf("note.rename_failed", err.Error())
+				return
+			}
+			if cleanPathForHost(entryCopy.HostID, pair.Dst) != cleanPathForHost(entryCopy.HostID, entryCopy.Path) {
+				a.applyRenameSuccess(tab, entryCopy, pair.Dst)
+				a.reloadVisibleTabs()
+				if tab != nil && a.isGalleryActive(tab) && a.selectPathInTab(tab, pair.Dst) {
+					a.ensureGallerySelectionVisible(tab, false)
+					a.syncPreviewForTab(tab)
+				}
+				if tab != nil {
+					a.refreshMultiColumnDirs(tab)
+				}
+			}
+		},
+	}
+	a.moveConflictOpen = true
 }
 
 func (a *App) viewActionDialog(c *ui.Context) {

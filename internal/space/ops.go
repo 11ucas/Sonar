@@ -123,6 +123,10 @@ func splitNameExt(name string, isDir bool) (string, string) {
 // planCopies computes destination paths and resolves conflicts across every
 // source host in the batch before anything is written.
 func (o *Ops) planCopies(ctx context.Context, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy) ([]plannedItem, error) {
+	return o.planCopiesWithPolicies(ctx, items, destHost, destDir, policy, nil)
+}
+
+func (o *Ops) planCopiesWithPolicies(ctx context.Context, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy, perSource map[string]transfer.ConflictPolicy) ([]plannedItem, error) {
 	dp, ok := o.reg.Get(destHost)
 	if !ok {
 		return nil, fmt.Errorf("destination host not found: %s", destHost)
@@ -137,6 +141,16 @@ func (o *Ops) planCopies(ctx context.Context, items []Item, destHost provider.Ho
 	out := make([]plannedItem, 0, len(items))
 	for _, it := range items {
 		p := plannedItem{item: it, destName: it.Name}
+		itemPolicy := policy
+		if perSource != nil {
+			if ov, ok := perSource[it.Path]; ok && ov != "" {
+				itemPolicy = ov
+			} else if it.ID != "" {
+				if ov, ok := perSource[it.ID]; ok && ov != "" {
+					itemPolicy = ov
+				}
+			}
+		}
 		baseName := it.Name
 		if baseName == "" {
 			baseName = baseNameOfPath(it.Path)
@@ -164,7 +178,7 @@ func (o *Ops) planCopies(ctx context.Context, items []Item, destHost provider.Ho
 			out = append(out, p)
 			continue
 		}
-		switch policy {
+		switch itemPolicy {
 		case transfer.ConflictSkip:
 			p.skip = true
 			p.skipMsg = "destination already exists"
@@ -216,17 +230,76 @@ func baseNameOfPath(p string) string {
 // CopyItems copies items to destDir on destHost. It supports items from any
 // number of hosts in one call and leaves staged items untouched.
 func (o *Ops) CopyItems(ctx context.Context, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy) (BatchResult, error) {
-	return o.copyOrMove(ctx, ActionCopy, items, destHost, destDir, policy)
+	return o.copyOrMove(ctx, ActionCopy, items, destHost, destDir, policy, nil)
+}
+
+// CopyItemsWithPolicies is CopyItems with optional per-source conflict policies
+// (keyed by Item.Path or Item.ID), used by the unified conflict dialog.
+func (o *Ops) CopyItemsWithPolicies(ctx context.Context, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy, perSource map[string]transfer.ConflictPolicy) (BatchResult, error) {
+	return o.copyOrMove(ctx, ActionCopy, items, destHost, destDir, policy, perSource)
 }
 
 // MoveItems moves items to destDir on destHost. Same-host items are renamed;
 // cross-host items are copied, verified, and then removed from the source.
 // Successful items are taken out of Sonar Space.
 func (o *Ops) MoveItems(ctx context.Context, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy) (BatchResult, error) {
-	return o.copyOrMove(ctx, ActionMove, items, destHost, destDir, policy)
+	return o.copyOrMove(ctx, ActionMove, items, destHost, destDir, policy, nil)
 }
 
-func (o *Ops) copyOrMove(ctx context.Context, action BatchAction, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy) (BatchResult, error) {
+// MoveItemsWithPolicies is MoveItems with optional per-source conflict policies.
+func (o *Ops) MoveItemsWithPolicies(ctx context.Context, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy, perSource map[string]transfer.ConflictPolicy) (BatchResult, error) {
+	return o.copyOrMove(ctx, ActionMove, items, destHost, destDir, policy, perSource)
+}
+
+// ScanConflicts returns top-level destination collisions for items before a
+// paste/move so the UI can show the unified conflict dialog.
+func (o *Ops) ScanConflicts(ctx context.Context, items []Item, destHost provider.HostID, destDir string) ([]transfer.ConflictItem, error) {
+	if o == nil || o.reg == nil {
+		return nil, fmt.Errorf("space operations unavailable")
+	}
+	dp, ok := o.reg.Get(destHost)
+	if !ok {
+		return nil, fmt.Errorf("destination host not found: %s", destHost)
+	}
+	var conflicts []transfer.ConflictItem
+	seen := map[string]bool{}
+	for _, it := range topLevelItems(items) {
+		name := it.Name
+		if name == "" {
+			name = baseNameOfPath(it.Path)
+		}
+		dest, err := joinDest(dp, destDir, name, it.IsDir)
+		if err != nil {
+			continue
+		}
+		key := strings.ToLower(dest)
+		if seen[key] {
+			conflicts = append(conflicts, transfer.ConflictItem{
+				SourcePath: it.Path,
+				DestPath:   dest,
+				Name:       name,
+				SrcIsDir:   it.IsDir,
+				DstIsDir:   true,
+			})
+			continue
+		}
+		if st, err := dp.Stat(ctx, dest); err == nil {
+			seen[key] = true
+			conflicts = append(conflicts, transfer.ConflictItem{
+				SourcePath: it.Path,
+				DestPath:   dest,
+				Name:       name,
+				SrcIsDir:   it.IsDir,
+				DstIsDir:   st.IsDir,
+			})
+		} else {
+			seen[key] = true
+		}
+	}
+	return conflicts, nil
+}
+
+func (o *Ops) copyOrMove(ctx context.Context, action BatchAction, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy, perSource map[string]transfer.ConflictPolicy) (BatchResult, error) {
 	res := BatchResult{Action: action}
 	if o == nil || o.svc == nil || o.reg == nil {
 		return res, fmt.Errorf("space operations unavailable")
@@ -235,7 +308,7 @@ func (o *Ops) copyOrMove(ctx context.Context, action BatchAction, items []Item, 
 	if len(items) == 0 {
 		return res, nil
 	}
-	planned, err := o.planCopies(ctx, items, destHost, destDir, policy)
+	planned, err := o.planCopiesWithPolicies(ctx, items, destHost, destDir, policy, perSource)
 	if err != nil {
 		for _, it := range items {
 			res.Items = append(res.Items, ItemResult{Item: it, Status: "failed", Error: err.Error()})
@@ -310,11 +383,17 @@ func (o *Ops) sameHostOne(ctx context.Context, action BatchAction, p plannedItem
 		r.Status, r.Error = "failed", "destination host not found"
 		return r
 	}
-	// For overwrite, move any pre-existing target to trash first.
+	if p.item.Path == p.destPath {
+		r.Status, r.Error = "failed", "source and destination are the same path"
+		return r
+	}
+	// For overwrite, move any pre-existing target to trash first; restore it if
+	// the copy/move itself fails.
+	var trashedPath string
 	if _, err := dp.Stat(ctx, p.destPath); err == nil {
-		if trashed, terr := dp.MoveToTrash(ctx, p.destPath); terr == nil && trashed != "" && action == ActionCopy {
-			// best effort backup of the replaced target
-			_ = trashed
+		trashed, terr := dp.MoveToTrash(ctx, p.destPath)
+		if terr == nil {
+			trashedPath = trashed
 		} else if terr != nil && dp.Kind() == "s3" {
 			if derr := dp.DeletePermanent(ctx, p.destPath); derr != nil {
 				r.Status, r.Error = "failed", derr.Error()
@@ -332,6 +411,9 @@ func (o *Ops) sameHostOne(ctx context.Context, action BatchAction, p plannedItem
 		err = dp.Copy(ctx, p.item.Path, p.destPath)
 	}
 	if err != nil {
+		if trashedPath != "" {
+			_ = dp.Rename(ctx, trashedPath, p.destPath)
+		}
 		r.Status, r.Error = "failed", err.Error()
 		return r
 	}

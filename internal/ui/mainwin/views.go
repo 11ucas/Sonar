@@ -651,6 +651,15 @@ func (a *App) viewCollapsedSidebarControls(c *ui.Context, wsPadLeft float32) {
 }
 
 func (a *App) viewWorkspace(c *ui.Context) {
+	if active := a.activeLocalJobs(); len(active) > 0 {
+		ui.Column(c).Fill().Background(a.palette.BgCanvas).Children(func() {
+			a.viewLocalOpsBanner(c, active)
+			ui.Box(c).Grow(1).FillWidth().Children(func() {
+				a.viewDirArea(c)
+			})
+		})
+		return
+	}
 	ui.Box(c).Fill().Background(a.palette.BgCanvas).Children(func() {
 		a.viewDirArea(c)
 	})
