@@ -1,0 +1,11 @@
+4095df8f77398c1d53838b8a5bb71a85b57097d5a1bafddb929aa13cd594b4bc  Sonar-0.4.8-alpha.windows-signpath-ready.7b4bae0-darwin-amd64.dmg
+0f80e0e7b2314b83e00e95ba38a04a484d96d5733950f0289bc45c8c8c91a18c  Sonar-0.4.8-alpha.windows-signpath-ready.7b4bae0-darwin-arm64.dmg
+84394b2a8ea0e65e57d159f53578c3151c08a612f25e921140b5f461c49d917d  Sonar-0.4.8-alpha.windows-signpath-ready.7b4bae0-darwin-amd64.zip
+1314fe3ed96acd13ffc725663c572954492804e93e4307c07b82c8227307d3a0  Sonar-0.4.8-alpha.windows-signpath-ready.7b4bae0-darwin-arm64.zip
+081110e3d29f9cd29eb5290f15e2004de13ce5be8aa93bbfa7887e8f32c98199  Sonar-0.4.8-alpha.windows-signpath-ready.7b4bae0-windows-amd64.zip
+081d50a12658fe5367d7eb2b31287cd4df41353a0a646257e43cefea5db70a46  Sonar-0.4.8-alpha.windows-signpath-ready.7b4bae0-windows-arm64.zip
+4734c51f24e3aba8a10525535de9c0dbd5bb89039a7d319bf01f45cfcc7be69f  Sonar-0.4.8-alpha.windows-signpath-ready.7b4bae0-windows-amd64-setup.exe
+df343ababed2b243cd87a526c4770e2765797b59d8822ccbd3de1da2261a1e5f  Sonar-0.4.8-alpha.windows-signpath-ready.7b4bae0-windows-arm64-setup.exe
+e3f79a9f1d948332e21c2a93529f5d3a04f38d1b948c159a4e083474e707bf2b  sonar-0.4.8-alpha.windows-signpath-ready.7b4bae0-linux-amd64.tar.gz
+6b9a50f700ea01d2981dcb9b8d78050ca4b2a528f57657d9cd9ce66350719f09  sonar-0.4.8-alpha.windows-signpath-ready.7b4bae0-linux-arm64.tar.gz
+410a0a6a50b4347cb47879ff375ec87ab11bf52570217457955e5222073131ce  Sonar-0.4.8-alpha.windows-signpath-ready.7b4bae0-android.apk
