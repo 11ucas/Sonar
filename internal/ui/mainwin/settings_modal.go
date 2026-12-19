@@ -70,6 +70,9 @@ func (a *App) OpenSettingsModal(tab string) {
 		a.connectTab = connectTabLink
 		a.refreshSettingsConnect()
 	}
+	if a.settingsTab == SettingsTabDefaultApps {
+		a.refreshDefaultFolderStatus()
+	}
 	if a.settingsTab == SettingsTabAbout {
 		a.refreshAboutAlphas()
 	}
@@ -208,6 +211,9 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 					}
 					if item.id == SettingsTabSync {
 						a.resetSyncHistory()
+					}
+					if item.id == SettingsTabDefaultApps {
+						a.refreshDefaultFolderStatus()
 					}
 					if item.id == SettingsTabAbout {
 						a.refreshAboutAlphas()
