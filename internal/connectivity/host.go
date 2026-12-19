@@ -231,9 +231,9 @@ func (h *Host) rotateInvite(ctx context.Context) (InviteInfo, error) {
 	h.mu.RLock()
 	worker := h.worker
 	state := h.state
-	status := h.status
+	control := h.control
 	h.mu.RUnlock()
-	if status.State != HostOnline || worker == nil || state.RoomID == "" || state.HostToken == "" {
+	if control == nil || worker == nil || state.RoomID == "" || state.HostToken == "" {
 		return InviteInfo{}, errors.New("Sonar Connect host is not online")
 	}
 	secret, err := NewInviteSecret()
@@ -508,11 +508,19 @@ func (h *Host) runControl(ctx context.Context) error {
 		return context.Canceled
 	}
 	h.control = ws
-	h.status = HostStatus{State: HostOnline, RelayURL: worker.BaseURL(), RoomID: state.RoomID}
 	h.mu.Unlock()
+	// Build the active invitation before flipping to Online so status pollers
+	// never observe an online host without a usable invite.
 	if err := h.ensureInvite(ctx); err != nil {
 		return err
 	}
+	h.mu.Lock()
+	if h.cancel == nil {
+		h.mu.Unlock()
+		return context.Canceled
+	}
+	h.status = HostStatus{State: HostOnline, RelayURL: worker.BaseURL(), RoomID: state.RoomID}
+	h.mu.Unlock()
 	h.emitStatus()
 	defer func() {
 		h.mu.Lock()
