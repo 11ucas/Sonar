@@ -27,6 +27,7 @@ func TestPeerTrustStoreLoadsLegacyNamesAndStructuredRecords(t *testing.T) {
 	relayPeer := PeerRecord{
 		Fingerprint: strings.Repeat("b", 64),
 		Name:        "Relay Client",
+		Platform:    "darwin",
 		PairedAt:    123,
 		LastSeenAt:  456,
 		TokenHash:   strings.Repeat("c", 64),
@@ -36,7 +37,7 @@ func TestPeerTrustStoreLoadsLegacyNamesAndStructuredRecords(t *testing.T) {
 	}
 	reloaded := NewPeerTrustStore(path)
 	got, ok := reloaded.Peer(relayPeer.Fingerprint)
-	if !ok || got != relayPeer || !got.IsRelayPeer() {
+	if !ok || got != relayPeer || !got.IsRelayPeer() || got.Platform != "darwin" {
 		t.Fatalf("unexpected relay peer: %+v ok=%v", got, ok)
 	}
 	peers := reloaded.Peers()

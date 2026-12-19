@@ -90,15 +90,17 @@ func (c *WorkerClient) CreateRoom(ctx context.Context) (RoomCredentials, error) 
 	return out, c.doJSON(req, &out)
 }
 
+// SetGuestWindow opens or closes admission for new relay pairings. A
+// non-positive ttl opens the window until it is explicitly closed or the host
+// goes offline; a positive ttl opens a time-limited window instead.
 func (c *WorkerClient) SetGuestWindow(ctx context.Context, roomID, hostToken string, open bool, ttl time.Duration) error {
-	if ttl <= 0 {
-		ttl = InviteTTL
-	}
 	method := http.MethodPut
-	body := map[string]any{"ttlSeconds": int(ttl / time.Second)}
+	var body any = map[string]any{}
 	if !open {
 		method = http.MethodDelete
 		body = nil
+	} else if ttl > 0 {
+		body = map[string]any{"ttlSeconds": int(ttl / time.Second)}
 	}
 	req, err := c.newJSONRequest(ctx, method, "/v1/rooms/"+url.PathEscape(roomID)+"/guest", body)
 	if err != nil {

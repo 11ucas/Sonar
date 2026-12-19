@@ -352,6 +352,24 @@ func TestMacOSFDAPromptedPersistence(t *testing.T) {
 	}
 }
 
+func TestConnectRelayUsesMysonarDomainAndMigratesLegacyDefault(t *testing.T) {
+	if DefaultConnectRelayURL != "https://connect.mysonar.app" {
+		t.Fatalf("default relay = %q", DefaultConnectRelayURL)
+	}
+	if got := MigrateConnectRelayURL(legacyConnectRelayURL); got != DefaultConnectRelayURL {
+		t.Fatalf("legacy relay migrated to %q", got)
+	}
+	if got := MigrateConnectRelayURL("https://custom.example.com/"); got != "https://custom.example.com" {
+		t.Fatalf("custom relay = %q", got)
+	}
+	if got := NormalizeConnectRelayOverride(legacyConnectRelayURL); got != "" {
+		t.Fatalf("legacy built-in relay override = %q, want empty", got)
+	}
+	if got := NormalizeConnectRelayOverride(DefaultConnectRelayURL); got != "" {
+		t.Fatalf("built-in relay override = %q, want empty", got)
+	}
+}
+
 func TestConnectConfigDefaultsOffWithHostedRelayAndPersists(t *testing.T) {
 	xdg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdg)

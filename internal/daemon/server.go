@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/11ucas/sonar/internal/favorites"
+	"github.com/11ucas/sonar/internal/nativeicon"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/store"
@@ -31,6 +32,7 @@ type PairRequest struct {
 	Code       string `json:"code"`
 	ClientName string `json:"clientName"`
 	CertPEM    string `json:"certPem"`
+	Platform   string `json:"platform,omitempty"`
 }
 
 // PairResponse returns daemon metadata and pinned certificate fingerprint after successful pairing.
@@ -50,6 +52,7 @@ type PairContext struct {
 	Code              string
 	ClientFingerprint string
 	ClientName        string
+	ClientPlatform    string
 	RemoteAddr        string
 }
 
@@ -93,12 +96,14 @@ type Server struct {
 	name        string
 	hostOS      string
 	favoritesFn func() ([]provider.Favorite, bool)
+	fileIcon    func(path string, size int) ([]byte, error)
 
-	mu        sync.Mutex
-	pairMu    sync.Mutex
-	pairCode  string
-	pairExpAt time.Time
-	pairHook  PairHook
+	mu           sync.Mutex
+	pairMu       sync.Mutex
+	pairCode     string
+	pairExpAt    time.Time
+	pairReusable bool
+	pairHook     PairHook
 
 	addr   string
 	server *http.Server
@@ -115,6 +120,8 @@ type Options struct {
 	// Favorites optionally resolves the host's live sidebar favorites.
 	// Return ok=false to omit favorites (e.g., Android share or restricted hosts).
 	Favorites func() ([]provider.Favorite, bool)
+	// FileIcon optionally overrides native OS icon loading (defaults to nativeicon.FileIcon).
+	FileIcon func(path string, size int) ([]byte, error)
 }
 
 func NewServer(opts Options) (*Server, error) {
@@ -140,6 +147,10 @@ func NewServer(opts Options) (*Server, error) {
 	if hostOS == "" && !opts.LocalFS.Capabilities().AndroidShare {
 		hostOS = runtime.GOOS
 	}
+	fileIcon := opts.FileIcon
+	if fileIcon == nil {
+		fileIcon = nativeicon.FileIcon
+	}
 	return &Server{
 		identity:    id,
 		trust:       NewPeerTrustStore(trustPath),
@@ -149,6 +160,7 @@ func NewServer(opts Options) (*Server, error) {
 		name:        name,
 		hostOS:      hostOS,
 		favoritesFn: opts.Favorites,
+		fileIcon:    fileIcon,
 		pairHook:    opts.PairHook,
 	}, nil
 }
@@ -170,11 +182,12 @@ func (s *Server) GeneratePairingCode(ttl time.Duration) (string, error) {
 	s.mu.Lock()
 	s.pairCode = code
 	s.pairExpAt = time.Now().Add(ttl)
+	s.pairReusable = false
 	s.mu.Unlock()
 	return code, nil
 }
 
-// SetPairingCode installs a caller-generated single-use code, used by Sonar Connect invites.
+// SetPairingCode installs a caller-generated single-use code valid for ttl.
 func (s *Server) SetPairingCode(code string, ttl time.Duration) {
 	if ttl <= 0 {
 		ttl = 10 * time.Minute
@@ -182,6 +195,17 @@ func (s *Server) SetPairingCode(code string, ttl time.Duration) {
 	s.mu.Lock()
 	s.pairCode = strings.TrimSpace(code)
 	s.pairExpAt = time.Now().Add(ttl)
+	s.pairReusable = false
+	s.mu.Unlock()
+}
+
+// SetReusablePairingCode installs a Sonar Connect invite secret that stays
+// valid across multiple pairings until replaced or cleared.
+func (s *Server) SetReusablePairingCode(code string) {
+	s.mu.Lock()
+	s.pairCode = strings.TrimSpace(code)
+	s.pairExpAt = time.Time{}
+	s.pairReusable = true
 	s.mu.Unlock()
 }
 
@@ -190,6 +214,7 @@ func (s *Server) ClearPairingCode() {
 	s.mu.Lock()
 	s.pairCode = ""
 	s.pairExpAt = time.Time{}
+	s.pairReusable = false
 	s.mu.Unlock()
 }
 
@@ -215,6 +240,7 @@ func (s *Server) Start(listenAddr string) error {
 	mux.HandleFunc("/v1/fs/list", s.requirePeer(s.handleListDir))
 	mux.HandleFunc("/v1/fs/stat", s.requirePeer(s.handleStat))
 	mux.HandleFunc("/v1/fs/tags", s.requirePeer(s.handleNativeTags))
+	mux.HandleFunc("GET /v1/fs/icon", s.requirePeer(s.handleFileIcon))
 	mux.HandleFunc("/v1/fs/read", s.requirePeer(s.handleRead))
 	mux.HandleFunc("/v1/fs/write", s.requirePeer(s.handleWrite))
 	mux.HandleFunc("/v1/fs/mkdir", s.requirePeer(s.handleMkdir))
@@ -298,7 +324,8 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	activeCode := s.pairCode
 	exp := s.pairExpAt
-	valid := activeCode != "" && time.Now().Before(exp) &&
+	reusable := s.pairReusable
+	valid := activeCode != "" && (exp.IsZero() || time.Now().Before(exp)) &&
 		subtle.ConstantTimeCompare([]byte(strings.TrimSpace(req.Code)), []byte(activeCode)) == 1
 	s.mu.Unlock()
 
@@ -333,6 +360,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 			Code:              strings.TrimSpace(req.Code),
 			ClientFingerprint: clientFP,
 			ClientName:        peerName,
+			ClientPlatform:    normalizePeerPlatform(req.Platform),
 			RemoteAddr:        r.RemoteAddr,
 		})
 		if hookErr != nil {
@@ -349,13 +377,15 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		PairedAt:    now,
 		LastSeenAt:  now,
 		TokenHash:   pairResult.ClientTokenHash,
+		Platform:    normalizePeerPlatform(req.Platform),
 	}); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	s.mu.Lock()
-	if s.pairCode == activeCode {
+	if s.pairCode == activeCode && !reusable {
 		s.pairCode = ""
+		s.pairReusable = false
 	}
 	s.mu.Unlock()
 
@@ -372,6 +402,33 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		RelayClientToken: pairResult.RelayClientToken,
 		Capabilities:     &capabilities,
 	})
+}
+
+func (s *Server) handleFileIcon(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	if path == "" {
+		http.Error(w, "path is required", http.StatusBadRequest)
+		return
+	}
+	size, err := strconv.Atoi(r.URL.Query().Get("size"))
+	if err != nil || size <= 0 {
+		size = 128
+	}
+	if size > 256 {
+		size = 256
+	}
+	if s.fileIcon == nil {
+		http.Error(w, "file icons are unavailable", http.StatusNotFound)
+		return
+	}
+	png, err := s.fileIcon(path, size)
+	if err != nil || len(png) == 0 {
+		http.Error(w, "icon unavailable", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Content-Length", strconv.Itoa(len(png)))
+	_, _ = w.Write(png)
 }
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {

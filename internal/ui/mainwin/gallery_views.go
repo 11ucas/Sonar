@@ -322,6 +322,12 @@ func (a *App) viewGalleryFileIcon(c *ui.Context, ent provider.Entry, nativeSize,
 			return
 		}
 	}
+	if a.usesRemoteAppIcon(ent) {
+		if asset := a.thumbs.GetRemoteFileIcon(ent.HostID, ent.Path, ent.ModTime.UnixNano(), pixelSize, syncLoad); asset != nil && asset.Bitmap != nil {
+			ui.Image(c, asset.Bitmap).Size(nativeSize, nativeSize).Fit(ui.Contain).Shrink(0)
+			return
+		}
+	}
 	ui.Image(c, entryIcon(ent)).Size(standardSize, standardSize)
 }
 

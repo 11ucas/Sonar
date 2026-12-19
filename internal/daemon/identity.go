@@ -135,9 +135,18 @@ func generateSelfSignedEd25519() (certPEM, keyPEM []byte, err error) {
 type PeerRecord struct {
 	Fingerprint string `json:"fingerprint"`
 	Name        string `json:"name"`
+	Platform    string `json:"platform,omitempty"`
 	PairedAt    int64  `json:"pairedAt,omitempty"`
 	LastSeenAt  int64  `json:"lastSeenAt,omitempty"`
 	TokenHash   string `json:"tokenHash,omitempty"`
+}
+
+func normalizePeerPlatform(raw string) string {
+	p := strings.ToLower(strings.TrimSpace(raw))
+	if len(p) > 32 {
+		p = p[:32]
+	}
+	return p
 }
 
 // IsRelayPeer reports whether the peer was paired through Sonar Connect.
@@ -217,6 +226,7 @@ func (p *PeerTrustStore) TrustPeer(record PeerRecord) error {
 	}
 	record.Fingerprint = fp
 	record.Name = strings.TrimSpace(record.Name)
+	record.Platform = normalizePeerPlatform(record.Platform)
 	if record.Name == "" {
 		record.Name = "peer-" + fp[:min(8, len(fp))]
 	}

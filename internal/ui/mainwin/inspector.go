@@ -133,6 +133,8 @@ func (a *App) viewNativeImageInspector(c *ui.Context, dirTab *Tab, pt *PreviewTa
 				})
 			}
 
+			a.viewSyncInspectorSection(c, ent)
+
 			// Divider
 			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 
@@ -270,6 +272,8 @@ func (a *App) viewNativeFileInspector(c *ui.Context, dirTab *Tab, pt *PreviewTab
 					}
 				})
 			}
+
+			a.viewSyncInspectorSection(c, ent)
 
 			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 

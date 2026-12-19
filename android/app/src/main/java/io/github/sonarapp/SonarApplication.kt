@@ -33,6 +33,5 @@ internal data class ShareState(
     val state: String = "",
     val error: String = "",
     val url: String = "",
-    val expiresAt: Long = 0,
     val needsReset: Boolean = false,
 )

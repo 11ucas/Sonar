@@ -27,9 +27,24 @@ import (
 	"github.com/11ucas/sonar/internal/search"
 	spacepkg "github.com/11ucas/sonar/internal/space"
 	"github.com/11ucas/sonar/internal/store"
+	sonarsync "github.com/11ucas/sonar/internal/sync"
 	"github.com/11ucas/sonar/internal/transfer"
 	"github.com/11ucas/sonar/internal/updater"
 )
+
+// SetConnectFileIcon overrides the host OS icon loader used by the Sonar Connect daemon.
+func (e *Engine) SetConnectFileIcon(fn func(path string, size int) ([]byte, error)) {
+	e.mu.Lock()
+	e.fileIcon = fn
+	e.mu.Unlock()
+}
+
+func (e *Engine) connectFileIcon() func(path string, size int) ([]byte, error) {
+	e.mu.RLock()
+	fn := e.fileIcon
+	e.mu.RUnlock()
+	return fn
+}
 
 // Engine is the unified Sonar core used by the desktop UI, headless daemon, and Android client.
 type Engine struct {
@@ -47,6 +62,7 @@ type Engine struct {
 	SpaceOps     *spacepkg.Ops
 	Preview      *preview.Manager
 	Transfers    *transfer.Manager
+	Sync         *sonarsync.Manager
 	Updater      *updater.Manager
 
 	mu                 sync.RWMutex
@@ -59,6 +75,7 @@ type Engine struct {
 	identityDir        string
 	baseIgnorePrefixes []string
 	disableWatcher     bool
+	fileIcon           func(path string, size int) ([]byte, error)
 
 	icloudMu     sync.Mutex
 	icloudCancel context.CancelFunc
@@ -83,6 +100,8 @@ type Options struct {
 	// providers. Host-only embedders still need the local engine for sharing.
 	DisableRemoteHosts bool
 	OnTiming           func(stage string, dur time.Duration)
+	// FileIcon optionally overrides the host OS icon loader used by the Sonar Connect daemon.
+	FileIcon func(path string, size int) ([]byte, error)
 }
 
 func New(cfg *config.Config, opts Options) (*Engine, error) {
@@ -151,6 +170,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		Updater:        updater.New(updater.Options{}),
 		identityDir:    idDir,
 		disableWatcher: opts.DisableWatcher,
+		fileIcon:       opts.FileIcon,
 	}
 
 	fireStatusCallbacks := func() {
@@ -226,6 +246,8 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	e.Transfers = transfer.NewManager(reg, st, transfer.Options{
 		CacheDir: transferCache,
 	})
+	e.Sync = sonarsync.NewManager(reg, st, sonarsync.Options{DisableWatchers: opts.DisableWatcher})
+	_ = e.Sync.Start()
 	spaceArtifacts := filepath.Join(config.DataDir(), "space")
 	if dbPath == ":memory:" {
 		if tmp, terr := os.MkdirTemp("", "sonar-space-"); terr == nil {
@@ -288,10 +310,31 @@ func (e *Engine) loadSavedRemoteHosts(ctx context.Context) {
 					if err != nil || token.RoomID == "" {
 						continue
 					}
+					previousRelay, previousEndpoint := dc.RelayURL, dc.Endpoint
+					dc.RelayURL = config.MigrateConnectRelayURL(dc.RelayURL)
+					if dc.RelayURL == "" {
+						dc.RelayURL = token.RelayURL
+					}
+					if dc.RelayURL == "" {
+						dc.RelayURL = config.DefaultConnectRelayURL
+					}
 					dc.Endpoint = connectDisplayURL(dc.RelayURL, dc.RoomID)
 					dp, err = remote.NewDaemonProviderWithToken(dc, e.Identity, token.Token)
 					if err != nil {
 						continue
+					}
+					if dc.RelayURL != previousRelay || dc.Endpoint != previousEndpoint {
+						if migrated, err := json.Marshal(dc); err == nil {
+							_ = e.Store.UpsertHost(ctx, store.HostRecord{
+								ID:          h.ID,
+								Name:        h.Name,
+								Kind:        h.Kind,
+								Endpoint:    dc.Endpoint,
+								Fingerprint: h.Fingerprint,
+								LastSeenAt:  h.LastSeenAt,
+								ConfigJSON:  string(migrated),
+							})
+						}
 					}
 				} else {
 					dp = remote.NewDaemonProvider(dc, e.Identity)
@@ -583,6 +626,9 @@ func (e *Engine) Close() error {
 	}
 	e.stopICloudWorker()
 	e.StopConnectHost()
+	if e.Sync != nil {
+		e.Sync.Close()
+	}
 	if e.Transfers != nil {
 		e.Transfers.Close()
 	}

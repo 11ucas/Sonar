@@ -70,8 +70,16 @@ describe("Sonar Connect relay", () => {
     };
     expect(opened).toEqual({ type: "open-session", sessionId: session.sessionId });
 
-    const burnedInvite = await createClientSession(room.roomId, null);
-    expect(burnedInvite.status).toBe(403);
+    const secondGuestSession = await createClientSession(room.roomId, null);
+    expect(secondGuestSession.status).toBe(200);
+
+    const closeGuestResponse = await SELF.fetch(`${BASE}/v1/rooms/${room.roomId}/guest`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${room.hostToken}` },
+    });
+    expect(closeGuestResponse.status).toBe(200);
+    const closedInvite = await createClientSession(room.roomId, null);
+    expect(closedInvite.status).toBe(403);
 
     const hostSessionResponse = await SELF.fetch(`${BASE}/v1/rooms/${room.roomId}/sessions`, {
       method: "POST",
@@ -197,6 +205,32 @@ describe("Sonar Connect relay", () => {
     control.close();
   });
 
+  it("keeps an open-ended guest window reusable until the host closes it", async () => {
+    const room = await createRoom();
+    const control = await openWebSocket(room, "control", room.hostToken);
+    await openGuest(room);
+
+    const stub = env.ROOMS.getByName(room.roomId) as DurableObjectStub<ConnectRoom>;
+    await runDurableObjectAlarm(stub);
+    expect((await stub.debugInfo()).guestOpen).toBe(true);
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const session = await createClientSession(room.roomId, null);
+      expect(session.status).toBe(200);
+    }
+
+    const closeGuestResponse = await SELF.fetch(`${BASE}/v1/rooms/${room.roomId}/guest`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${room.hostToken}` },
+    });
+    expect(closeGuestResponse.status).toBe(200);
+    const info = await stub.debugInfo();
+    expect(info.guestOpen).toBe(false);
+    expect(info.guestUntil).toBe(0);
+    expect((await createClientSession(room.roomId, null)).status).toBe(403);
+    control.close();
+  });
+
   it("treats CONNECT_HOST_SECRET as optional", async () => {
     const request = new Request(`${BASE}/v1/rooms`, { method: "POST" });
     expect(await matchesDeploymentPassword(request, { CONNECT_HOST_SECRET: "" } as never)).toBe(true);
@@ -254,14 +288,14 @@ async function createRoom(): Promise<Room> {
   return (await response.json()) as Room;
 }
 
-async function openGuest(room: Room, ttlSeconds = 600): Promise<void> {
+async function openGuest(room: Room, ttlSeconds?: number): Promise<void> {
   const response = await SELF.fetch(`${BASE}/v1/rooms/${room.roomId}/guest`, {
     method: "PUT",
     headers: {
       Authorization: `Bearer ${room.hostToken}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ ttlSeconds }),
+    body: JSON.stringify(ttlSeconds === undefined ? {} : { ttlSeconds }),
   });
   expect(response.status).toBe(200);
 }
