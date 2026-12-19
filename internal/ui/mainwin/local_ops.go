@@ -199,7 +199,7 @@ func (a *App) finishExternalImport(jv fileops.JobView, skipped int) {
 	}
 }
 
-func (a *App) finishClipboardJob(jv fileops.JobView, targetTab *Tab, targetDir string, isCut bool, items []fileops.ClipboardItem, pairItems []fileops.ClipboardItem, skipped int) {
+func (a *App) finishClipboardJob(jv fileops.JobView, targetTab *Tab, targetDir string, isCut, fromSystem bool, items []fileops.ClipboardItem, pairItems []fileops.ClipboardItem, skipped int) {
 	ctx := context.Background()
 	completed := make([]fileops.ClipboardItem, 0, len(jv.Items))
 	pairs := make([]fileops.MovePair, 0, len(jv.Items))
@@ -246,8 +246,11 @@ func (a *App) finishClipboardJob(jv fileops.JobView, targetTab *Tab, targetDir s
 	if cb == nil && a.eng != nil {
 		cb = a.eng.Clipboard
 	}
-	if isCut && cb != nil && jv.Status == fileops.JobCompleted && jv.FailedItems == 0 {
-		cb.Clear()
+	if isCut && jv.Status == fileops.JobCompleted && jv.FailedItems == 0 {
+		if cb != nil {
+			cb.Clear()
+		}
+		a.clearSystemClipboardAfterCut(fromSystem, items)
 	}
 	completedCount := len(completed)
 	switch {
@@ -278,7 +281,7 @@ func (a *App) finishClipboardJob(jv fileops.JobView, targetTab *Tab, targetDir s
 }
 
 // pasteLocalPlan executes a resolved local same-host paste plan asynchronously.
-func (a *App) pasteLocalPlan(targetTab *Tab, targetDir string, isCut bool, filtered []fileops.ClipboardItem, pairs []fileops.MovePair, skipped int) {
+func (a *App) pasteLocalPlan(targetTab *Tab, targetDir string, isCut, fromSystem bool, filtered []fileops.ClipboardItem, pairs []fileops.MovePair, skipped int) {
 	if len(pairs) == 0 {
 		if skipped > 0 {
 			a.statusNote = a.tf("note.move_skipped_only", skipped)
@@ -306,7 +309,7 @@ func (a *App) pasteLocalPlan(targetTab *Tab, targetDir string, isCut bool, filte
 		kind = fileops.JobMove
 	}
 	if _, err := a.startLocalJob(kind, provider.LocalHostID, pairs, label, func(jv fileops.JobView) {
-		a.finishClipboardJob(jv, targetTab, targetDir, isCut, filtered, pairItems, skipped)
+		a.finishClipboardJob(jv, targetTab, targetDir, isCut, fromSystem, filtered, pairItems, skipped)
 	}); err != nil {
 		a.statusNote = a.tf("note.paste_failed", err.Error())
 	}
