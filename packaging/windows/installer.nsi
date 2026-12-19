@@ -74,6 +74,21 @@ LangString FINISH_RUN 1028 "啟動 Sonar"
 LangString WEBVIEW2_MISSING 1033 "Sonar needs the Microsoft Edge WebView2 Runtime, which was not found on this computer.$\r$\n$\r$\nClick Yes to open the official download page in your browser, install the runtime, then continue. You can also finish installing Sonar now and install WebView2 later."
 LangString WEBVIEW2_MISSING 2052 "Sonar 需要 Microsoft Edge WebView2 Runtime，但当前电脑尚未安装。$\r$\n$\r$\n点击「是」在浏览器中打开官方下载页，安装运行时后再继续；也可以先完成 Sonar 安装，稍后自行安装 WebView2。"
 LangString WEBVIEW2_MISSING 1028 "Sonar 需要 Microsoft Edge WebView2 Runtime，但這部電腦尚未安裝。$\r$\n$\r$\n按一下「是」在瀏覽器中開啟官方下載頁面，安裝執行階段後再繼續；也可以先完成 Sonar 安裝，稍後自行安裝 WebView2。"
+LangString SEC_SHELL 1033 "Explorer context menu"
+LangString SEC_SHELL 2052 "资源管理器右键菜单"
+LangString SEC_SHELL 1028 "檔案總管右鍵功能表"
+LangString SEC_SHELL_DESC 1033 "Add Sonar to Explorer context menus for the current user."
+LangString SEC_SHELL_DESC 2052 "为当前用户添加资源管理器右键菜单。"
+LangString SEC_SHELL_DESC 1028 "為目前使用者新增檔案總管右鍵功能表。"
+LangString SHELL_OPEN_IN 1033 "Open in Sonar"
+LangString SHELL_OPEN_IN 2052 "在 Sonar 中打开"
+LangString SHELL_OPEN_IN 1028 "在 Sonar 中開啟"
+LangString SHELL_OPEN_WITH 1033 "Open with Sonar"
+LangString SHELL_OPEN_WITH 2052 "用 Sonar 打开"
+LangString SHELL_OPEN_WITH 1028 "用 Sonar 開啟"
+LangString SHELL_SEND 1033 "Send to Sonar"
+LangString SHELL_SEND 2052 "发送到 Sonar"
+LangString SHELL_SEND 1028 "傳送到 Sonar"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
@@ -89,57 +104,6 @@ LangString WEBVIEW2_MISSING 1028 "Sonar 需要 Microsoft Edge WebView2 Runtime�
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "TradChinese"
-
-Function .onInit
-  ; Use the 64-bit registry view for both WebView2 detection and uninstall metadata.
-  SetRegView 64
-  ; Pick Simplified Chinese on Chinese Windows, English otherwise.
-  System::Call 'kernel32::GetUserDefaultUILanguage() i .r0'
-  StrCmp $0 2052 setZhHans
-  StrCmp $0 4100 setZhHans
-  StrCmp $0 1028 setZhHant
-  StrCmp $0 3076 setZhHant
-  StrCpy $LANGUAGE 1033
-  Goto langDone
-setZhHans:
-  StrCpy $LANGUAGE 2052
-  Goto langDone
-setZhHant:
-  StrCpy $LANGUAGE 1028
-langDone:
-  IfSilent initDone
-  Call CheckWebView2
-  StrCmp $0 "1" initDone
-  MessageBox MB_YESNO|MB_ICONINFORMATION "$(WEBVIEW2_MISSING)" IDNO initDone
-  ExecShell "open" "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
-initDone:
-FunctionEnd
-
-Function un.onInit
-  SetRegView 64
-FunctionEnd
-
-; Sets $0 to "1" when the WebView2 Evergreen Runtime is installed.
-Function CheckWebView2
-  StrCpy $0 "0"
-  ReadRegStr $1 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
-  StrCmp $1 "" check64
-  StrCmp $1 "0.0.0.0" check64
-  StrCpy $0 "1"
-  Return
-check64:
-  ReadRegStr $1 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
-  StrCmp $1 "" checkUser
-  StrCmp $1 "0.0.0.0" checkUser
-  StrCpy $0 "1"
-  Return
-checkUser:
-  ReadRegStr $1 HKCU "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
-  StrCmp $1 "" done
-  StrCmp $1 "0.0.0.0" done
-  StrCpy $0 "1"
-done:
-FunctionEnd
 
 Section "$(SEC_MAIN)" SecMain
   SectionIn RO
@@ -173,6 +137,52 @@ Section "$(SEC_MAIN)" SecMain
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "NoRepair" 1
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "URLInfoAbout" "https://mysonar.app/"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "URLUpdateInfo" "https://github.com/11ucas/Sonar/releases"
+
+  ; Register per-user "Open with" ProgIDs and file/folder associations.
+  WriteRegStr HKCU "Software\Classes\Sonar.Folder" "" "Sonar Folder"
+  WriteRegStr HKCU "Software\Classes\Sonar.Folder\DefaultIcon" "" "$INSTDIR\sonar.ico,0"
+  WriteRegStr HKCU "Software\Classes\Sonar.Folder\shell\open\command" "" '"$INSTDIR\sonar.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Sonar.Folder\Application" "ApplicationName" "Sonar"
+  WriteRegStr HKCU "Software\Classes\Sonar.Folder\Application" "ApplicationIcon" "$INSTDIR\sonar.ico,0"
+  WriteRegStr HKCU "Software\Classes\Sonar.File" "" "Sonar File"
+  WriteRegStr HKCU "Software\Classes\Sonar.File\DefaultIcon" "" "$INSTDIR\sonar.ico,0"
+  WriteRegStr HKCU "Software\Classes\Sonar.File\shell\open\command" "" '"$INSTDIR\sonar.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Sonar.File\Application" "ApplicationName" "Sonar"
+  WriteRegStr HKCU "Software\Classes\Sonar.File\Application" "ApplicationIcon" "$INSTDIR\sonar.ico,0"
+  WriteRegStr HKCU "Software\Classes\Applications\sonar.exe" "" "Sonar"
+  WriteRegStr HKCU "Software\Classes\Applications\sonar.exe" "FriendlyAppName" "Sonar"
+  WriteRegStr HKCU "Software\Classes\Applications\sonar.exe\DefaultIcon" "" "$INSTDIR\sonar.ico,0"
+  WriteRegStr HKCU "Software\Classes\Applications\sonar.exe\shell\open\command" "" '"$INSTDIR\sonar.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Applications\sonar.exe\SupportedTypes" "*" ""
+  WriteRegStr HKCU "Software\Classes\Directory\OpenWithProgids" "Sonar.Folder" ""
+  WriteRegStr HKCU "Software\Classes\Folder\OpenWithProgids" "Sonar.Folder" ""
+  WriteRegStr HKCU "Software\Classes\*\OpenWithProgids" "Sonar.File" ""
+  WriteRegStr HKCU "Software\Classes\AllFilesystemObjects\OpenWithProgids" "Sonar.File" ""
+SectionEnd
+
+Section "$(SEC_SHELL)" SecShell
+  ; Respect an explicit opt-out saved by Sonar Settings
+  ; (HKCU\Software\Sonar\ShellIntegration\Enabled = 0).
+  ReadRegDWORD $0 HKCU "Software\Sonar\ShellIntegration" "Enabled"
+  StrCmp $0 "0" shellDone
+
+  WriteRegStr HKCU "Software\Classes\Directory\shell\SonarOpen" "" "$(SHELL_OPEN_IN)"
+  WriteRegStr HKCU "Software\Classes\Directory\shell\SonarOpen" "Icon" "$INSTDIR\sonar.exe,0"
+  WriteRegStr HKCU "Software\Classes\Directory\shell\SonarOpen\command" "" '"$INSTDIR\sonar.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\*\shell\SonarOpen" "" "$(SHELL_OPEN_WITH)"
+  WriteRegStr HKCU "Software\Classes\*\shell\SonarOpen" "Icon" "$INSTDIR\sonar.exe,0"
+  WriteRegStr HKCU "Software\Classes\*\shell\SonarOpen\command" "" '"$INSTDIR\sonar.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\*\shell\SonarSend" "" "$(SHELL_SEND)"
+  WriteRegStr HKCU "Software\Classes\*\shell\SonarSend" "Icon" "$INSTDIR\sonar.exe,0"
+  WriteRegStr HKCU "Software\Classes\*\shell\SonarSend\command" "" '"$INSTDIR\sonar.exe" send "%1"'
+  WriteRegStr HKCU "Software\Classes\Directory\Background\shell\SonarOpen" "" "$(SHELL_OPEN_IN)"
+  WriteRegStr HKCU "Software\Classes\Directory\Background\shell\SonarOpen" "Icon" "$INSTDIR\sonar.exe,0"
+  WriteRegStr HKCU "Software\Classes\Directory\Background\shell\SonarOpen\command" "" '"$INSTDIR\sonar.exe" "%V"'
+
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\sonar.exe" "" "$INSTDIR\sonar.exe"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\sonar.exe" "Path" "$INSTDIR"
+  WriteRegDWORD HKCU "Software\Sonar\ShellIntegration" "Enabled" 1
+shellDone:
 SectionEnd
 
 Section "$(SEC_DESKTOP)" SecDesktop
@@ -181,6 +191,7 @@ SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "$(SEC_MAIN_DESC)"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecShell} "$(SEC_SHELL_DESC)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "$(SEC_DESKTOP_DESC)"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
@@ -203,8 +214,97 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 
+  ; Remove per-user Explorer context menus, Open with registrations and
+  ; App Paths entries created by the app or the installer.
+  DeleteRegKey HKCU "Software\Classes\Directory\shell\SonarOpen"
+  DeleteRegKey HKCU "Software\Classes\*\shell\SonarOpen"
+  DeleteRegKey HKCU "Software\Classes\*\shell\SonarSend"
+  DeleteRegKey HKCU "Software\Classes\Directory\Background\shell\SonarOpen"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\sonar.exe"
+
   ; User configuration (config.toml, plugins) and index data live outside
   ; the install directory and are intentionally preserved.
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar"
   DeleteRegKey HKCU "Software\Sonar"
+
+  ; Clean up per-user "Open with" registrations without touching other apps.
+  DeleteRegValue HKCU "Software\Classes\Directory\OpenWithProgids" "Sonar.Folder"
+  DeleteRegValue HKCU "Software\Classes\Folder\OpenWithProgids" "Sonar.Folder"
+  DeleteRegValue HKCU "Software\Classes\*\OpenWithProgids" "Sonar.File"
+  DeleteRegValue HKCU "Software\Classes\AllFilesystemObjects\OpenWithProgids" "Sonar.File"
+  DeleteRegKey HKCU "Software\Classes\Sonar.Folder"
+  DeleteRegKey HKCU "Software\Classes\Sonar.File"
+  DeleteRegKey HKCU "Software\Classes\Applications\sonar.exe"
 SectionEnd
+
+Function .onInit
+  ; Use the 64-bit registry view for WebView2 detection, uninstall metadata
+  ; and shell registration.
+  SetRegView 64
+  ; If the user disabled Explorer integration in Sonar Settings, leave the
+  ; installer's shell-integration component unchecked unless they re-enable it.
+  ReadRegDWORD $R0 HKCU "Software\Sonar\ShellIntegration" "Enabled"
+  StrCmp $R0 "0" uncheckShell
+  Goto shellPrefDone
+uncheckShell:
+  SectionSetFlags ${SecShell} 0
+shellPrefDone:
+  ; Pick Simplified Chinese on Chinese Windows, English otherwise.
+  System::Call 'kernel32::GetUserDefaultUILanguage() i .r0'
+  StrCmp $0 2052 setZhHans
+  StrCmp $0 4100 setZhHans
+  StrCmp $0 1028 setZhHant
+  StrCmp $0 3076 setZhHant
+  StrCpy $LANGUAGE 1033
+  Goto langDone
+setZhHans:
+  StrCpy $LANGUAGE 2052
+  Goto langDone
+setZhHant:
+  StrCpy $LANGUAGE 1028
+langDone:
+  IfSilent initDone
+  Call CheckWebView2
+  StrCmp $0 "1" initDone
+  MessageBox MB_YESNO|MB_ICONINFORMATION "$(WEBVIEW2_MISSING)" IDNO initDone
+  ExecShell "open" "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+initDone:
+FunctionEnd
+
+Function .onInstSuccess
+  ; If the shell-integration component was unchecked, remember the opt-out
+  ; so the app does not silently reinstall it on first launch or next update.
+  SectionGetFlags ${SecShell} $0
+  IntOp $0 $0 & 1
+  StrCmp $0 0 shellNotSelected
+  Goto shellDone
+shellNotSelected:
+  WriteRegDWORD HKCU "Software\Sonar\ShellIntegration" "Enabled" 0
+shellDone:
+FunctionEnd
+
+Function un.onInit
+  SetRegView 64
+FunctionEnd
+
+; Sets $0 to "1" when the WebView2 Evergreen Runtime is installed.
+Function CheckWebView2
+  StrCpy $0 "0"
+  ReadRegStr $1 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  StrCmp $1 "" check64
+  StrCmp $1 "0.0.0.0" check64
+  StrCpy $0 "1"
+  Return
+check64:
+  ReadRegStr $1 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  StrCmp $1 "" checkUser
+  StrCmp $1 "0.0.0.0" checkUser
+  StrCpy $0 "1"
+  Return
+checkUser:
+  ReadRegStr $1 HKCU "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  StrCmp $1 "" done
+  StrCmp $1 "0.0.0.0" done
+  StrCpy $0 "1"
+done:
+FunctionEnd

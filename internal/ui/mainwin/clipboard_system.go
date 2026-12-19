@@ -98,6 +98,30 @@ func (a *App) clipboardPasteSource() (items []fileops.ClipboardItem, cut bool, f
 	return items, snap.Cut, true
 }
 
+// clearSystemClipboardAfterCut clears the OS clipboard after a successful cut
+// paste: an external cut is emptied, while an internal Sonar cut only clears
+// the OS clipboard when it still owns the matching cut listing.
+func (a *App) clearSystemClipboardAfterCut(fromSystem bool, items []fileops.ClipboardItem) {
+	bridge := a.systemClipboardBridge()
+	if bridge == nil {
+		return
+	}
+	if fromSystem {
+		bridge.Clear()
+		return
+	}
+	paths := make([]string, 0, len(items))
+	for _, it := range items {
+		if it.HostID != provider.LocalHostID || it.Path == "" || isS3Host(it.HostID) {
+			return
+		}
+		paths = append(paths, it.Path)
+	}
+	if len(paths) > 0 {
+		bridge.ClearIfOwned(paths, true)
+	}
+}
+
 func (a *App) showSystemClipboardLocalOnlyNotice() {
 	msg := a.t("note.system_clipboard_local_only")
 	a.statusNote = msg

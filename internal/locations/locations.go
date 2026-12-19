@@ -27,7 +27,21 @@ type Item struct {
 	VolumeTag   string
 	Path        string
 	ExternalApp bool
+
+	// Volume capacity in bytes. TotalBytes == 0 means capacity is unknown.
+	TotalBytes uint64
+	FreeBytes  uint64
+	// Remote is the network target (UNC path) for mapped network drives.
+	Remote string
+	// Offline marks a mapped network drive that is currently unreachable.
+	Offline bool
 }
+
+// HasCapacity reports whether total/free capacity is known for this item.
+func (it Item) HasCapacity() bool { return it.TotalBytes > 0 }
+
+// UsedBytes returns the used portion of this item's capacity.
+func (it Item) UsedBytes() uint64 { return UsedBytes(it.TotalBytes, it.FreeBytes) }
 
 // List returns the local sidebar location items for the current OS.
 func List(homeDir string) []Item {

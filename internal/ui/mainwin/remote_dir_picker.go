@@ -69,6 +69,29 @@ func (a *App) OpenSendToRemoteModal(hostID provider.HostID, localPaths []string)
 		chosenHost = hosts[0].ID
 	}
 
+	// Explorer launches one process per selected file, so a multi-file
+	// "Send to Sonar" reaches an already-open send picker as several calls.
+	// Merge those paths instead of replacing the pending selection.
+	if a.remotePickerOpen && a.remotePicker != nil && a.remotePicker.Action == "" &&
+		(hostID == "" || hostID == a.remotePicker.HostID) && len(a.remotePicker.SourcePaths) > 0 {
+		seen := make(map[string]bool, len(a.remotePicker.SourcePaths))
+		for _, p := range a.remotePicker.SourcePaths {
+			seen[p] = true
+		}
+		changed := false
+		for _, p := range cleanPaths {
+			if !seen[p] {
+				a.remotePicker.SourcePaths = append(a.remotePicker.SourcePaths, p)
+				seen[p] = true
+				changed = true
+			}
+		}
+		if changed && a.win != nil {
+			a.win.Invalidate()
+		}
+		return
+	}
+
 	st := &remotePickerState{
 		SourcePaths: cleanPaths,
 		HostID:      chosenHost,

@@ -171,6 +171,7 @@ func TestSystemClipboardPasteExternalFilesCopyAndCut(t *testing.T) {
 	}
 	fake.SetExternal([]string{file, folder}, false)
 	app.pasteClipboardInDir(app.curTab(), target)
+	waitLocalJobsForTest(t, app)
 
 	if data, err := os.ReadFile(filepath.Join(target, "from-finder.txt")); err != nil || string(data) != "from finder" {
 		t.Fatalf("copied file = %q, %v", string(data), err)
@@ -195,6 +196,7 @@ func TestSystemClipboardPasteExternalFilesCopyAndCut(t *testing.T) {
 	}
 	fake.SetExternal([]string{cutSrc}, true)
 	app.pasteClipboardInDir(app.curTab(), target)
+	waitLocalJobsForTest(t, app)
 	if data, err := os.ReadFile(filepath.Join(target, "move-me.txt")); err != nil || string(data) != "move" {
 		t.Fatalf("moved file = %q, %v", string(data), err)
 	}
@@ -231,6 +233,7 @@ func TestSystemClipboardExternalChangeSupersedesInternal(t *testing.T) {
 	app.copyEntriesToClipboard(app.curTab(), []provider.Entry{{HostID: provider.LocalHostID, Path: local, Name: "sonar.txt"}}, false)
 	fake.SetExternal([]string{external}, false)
 	app.pasteClipboardInDir(app.curTab(), target)
+	waitLocalJobsForTest(t, app)
 
 	if data, err := os.ReadFile(filepath.Join(target, "finder.txt")); err != nil || string(data) != "external" {
 		t.Fatalf("expected external file pasted, got %q, %v", string(data), err)
@@ -262,6 +265,7 @@ func TestSystemClipboardInternalCutPasteClearsOwnedSystemClipboard(t *testing.T)
 		t.Fatalf("system snapshot = %+v", snap)
 	}
 	app.pasteClipboardInDir(app.curTab(), target)
+	waitLocalJobsForTest(t, app)
 	if _, err := os.Stat(filepath.Join(target, "cut-src.txt")); err != nil {
 		t.Fatalf("cut paste failed: %v", err)
 	}
@@ -385,6 +389,7 @@ func TestSystemClipboardDirectoryMenuPasteEnabled(t *testing.T) {
 		t.Fatalf("choose Paste from directory menu: %v", err)
 	}
 	tt.Frame()
+	waitLocalJobsForTest(t, app)
 	if data, err := os.ReadFile(filepath.Join(target, "menu-paste.txt")); err != nil || string(data) != "menu" {
 		t.Fatalf("pasted via menu = %q, %v", string(data), err)
 	}

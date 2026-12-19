@@ -54,9 +54,32 @@ func TestDarwinSaveAndCopyPreserveFinderTagsAndFinderInfo(t *testing.T) {
 		t.Fatalf("FinderInfo size after save = %d err=%v", info, err)
 	}
 
+	marker := []byte("xattr-marker")
+	if err := unix.Setxattr(path, "user.sonar.test", marker, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Setxattr(dir, "user.sonar.dir", marker, 0); err != nil {
+		t.Fatal(err)
+	}
+	readXattr := func(target, name string) []byte {
+		t.Helper()
+		size, err := unix.Getxattr(target, name, nil)
+		if err != nil {
+			t.Fatalf("Getxattr(%s, %s): %v", target, name, err)
+		}
+		buf := make([]byte, size)
+		if _, err := unix.Getxattr(target, name, buf); err != nil {
+			t.Fatalf("Getxattr(%s, %s): %v", target, name, err)
+		}
+		return buf
+	}
+
 	copyFile := filepath.Join(dir, "copy.txt")
 	if err := p.Copy(context.Background(), path, copyFile); err != nil {
 		t.Fatal(err)
+	}
+	if got := readXattr(copyFile, "user.sonar.test"); !bytes.Equal(got, marker) {
+		t.Fatalf("generic xattr after file copy = %q", got)
 	}
 	copied, err := p.ReadNativeTags(context.Background(), copyFile)
 	if err != nil {
@@ -76,6 +99,12 @@ func TestDarwinSaveAndCopyPreserveFinderTagsAndFinderInfo(t *testing.T) {
 	}
 	if len(copiedDir) != 2 || copiedDir[0] != tags[0] || copiedDir[1] != tags[1] {
 		t.Fatalf("tags after directory copy = %+v", copiedDir)
+	}
+	if got := readXattr(copyDir, "user.sonar.dir"); !bytes.Equal(got, marker) {
+		t.Fatalf("generic directory xattr after copy = %q", got)
+	}
+	if got := readXattr(filepath.Join(copyDir, "note.txt"), "user.sonar.test"); !bytes.Equal(got, marker) {
+		t.Fatalf("generic nested file xattr after copy = %q", got)
 	}
 }
 

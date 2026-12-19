@@ -92,6 +92,7 @@ func TestTreeAncestorDescendantDeduplication(t *testing.T) {
 	app.expandTreeDir(app.curTab(), deepDir)
 
 	app.initiateSameHostMove(provider.LocalHostID, []string{subDir, deepDir, nestedFile, topFile}, dstDir)
+	waitLocalJobsForTest(t, app)
 	if _, err := os.Stat(filepath.Join(dstDir, "pkg", "deep", "a.go")); err != nil {
 		t.Fatalf("expected nested file moved via parent folder: %v", err)
 	}
@@ -862,6 +863,7 @@ func TestMoveConflictDialogOverwriteRenameSkipApplyAllCancel(t *testing.T) {
 	if err := tt.Click("Skip"); err != nil {
 		t.Fatalf("click Skip failed: %v", err)
 	}
+	waitLocalJobsForTest(t, app)
 	tt.Frame()
 
 	if app.moveConflictOpen {
@@ -914,6 +916,7 @@ func TestMoveConflictDialogOverwriteRenameSkipApplyAllCancel(t *testing.T) {
 	if err := tt.Click("Overwrite"); err != nil {
 		t.Fatalf("click Overwrite with Apply to all failed: %v", err)
 	}
+	waitLocalJobsForTest(t, app)
 	tt.Frame()
 	if app.moveConflictOpen {
 		t.Fatalf("expected modal closed after Apply to all + Overwrite")
@@ -966,6 +969,7 @@ func TestMoveConflictDialogOverwriteRenameSkipApplyAllCancel(t *testing.T) {
 	if err := tt.Click("Keep Both (Rename)"); err != nil {
 		t.Fatalf("click Keep Both on dup.txt failed: %v", err)
 	}
+	waitLocalJobsForTest(t, app)
 	tt.Frame()
 	got1, _ := os.ReadFile(filepath.Join(dstDir, "dup.txt"))
 	got2, _ := os.ReadFile(filepath.Join(dstDir, "dup copy.txt"))
