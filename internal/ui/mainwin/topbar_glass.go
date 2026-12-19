@@ -272,6 +272,10 @@ func (a *App) topbarSegIconBtn(c *ui.Context, group, itemKey string, icon *ui.SV
 }
 
 func (a *App) topbarSegIconBtnHidden(c *ui.Context, group, itemKey string, icon *ui.SVG, tip string, active, hidden bool) ui.Element {
+	return a.topbarSegIconBtnState(c, group, itemKey, icon, tip, active, hidden, false)
+}
+
+func (a *App) topbarSegIconBtnState(c *ui.Context, group, itemKey string, icon *ui.SVG, tip string, active, hidden, disabled bool) ui.Element {
 	p := a.palette
 	prefs := c.Preferences()
 	b := ui.Box(c.Key("seg-icon:" + group + ":" + itemKey)).
@@ -281,10 +285,12 @@ func (a *App) topbarSegIconBtnHidden(c *ui.Context, group, itemKey string, icon 
 		Radius(99).
 		AlignItems(ui.Center).
 		Justify(ui.Center)
+	interactive := !hidden && !disabled
 	if !hidden {
-		b.Cursor(ui.CursorPointer).
-			Label(tip).
-			Role(ui.RoleButton)
+		b.Label(tip).Role(ui.RoleButton)
+		if interactive {
+			b.Cursor(ui.CursorPointer)
+		}
 		a.glassTooltip(c, b, tip)
 	}
 
@@ -292,9 +298,11 @@ func (a *App) topbarSegIconBtnHidden(c *ui.Context, group, itemKey string, icon 
 	targetFg := p.TextSecondary
 	if active {
 		targetFg = p.TextPrimary
-	} else if !hidden && b.Hovered() {
+	} else if interactive && b.Hovered() {
 		targetBg = topbarHoverFill(p, prefs)
 		targetFg = p.TextPrimary
+	} else if disabled {
+		targetFg = p.TextMuted.Alpha(0.55)
 	}
 	bg := b.AnimateColor("seg-bg", targetBg, hoverColorAnim)
 	fg := b.AnimateColor("seg-fg", targetFg, hoverColorAnim)

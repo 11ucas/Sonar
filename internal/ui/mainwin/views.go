@@ -685,6 +685,9 @@ func (a *App) filePaneUnderlaysTopbar(t *Tab) bool {
 		t.DirAccess != nil || t.ErrMsg != "" || t.browsingSkeletonVisible() {
 		return false
 	}
+	if a.isGalleryActive(t) {
+		return false
+	}
 	if a.effectiveViewMode(t) == ViewTree {
 		return len(t.TreeRows) > 0
 	}
@@ -698,7 +701,13 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 	paneShell := ui.Box(c).Fill()
 	if t.CategoryID == "" {
 		var pendingPaneDrop func()
-		if a.attachDirDropWithSplit(c, paneShell, t.HostID, t.Dir, dragState, func(fn func()) { pendingPaneDrop = fn }) {
+		var paneDropHovered bool
+		if a.isGalleryActive(t) {
+			paneDropHovered = a.attachDirDrop(paneShell, t.HostID, t.Dir, func(fn func()) { pendingPaneDrop = fn })
+		} else {
+			paneDropHovered = a.attachDirDropWithSplit(c, paneShell, t.HostID, t.Dir, dragState, func(fn func()) { pendingPaneDrop = fn })
+		}
+		if paneDropHovered {
 			paneShell.Border(1, p.AccentInfo)
 		}
 		if pendingPaneDrop != nil {
@@ -738,6 +747,10 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDragState, underlay bool) {
 	p := a.palette
 	mode := a.effectiveViewMode(t)
+	if mode == ViewGallery {
+		a.viewGalleryWorkspace(c, t, dragState, underlay)
+		return
+	}
 	isEmpty := len(t.Filtered) == 0
 	if mode == ViewTree {
 		isEmpty = len(t.TreeRows) == 0

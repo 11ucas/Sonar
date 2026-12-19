@@ -280,6 +280,15 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 					a.markWindowInteracted()
 					a.SetViewModeForTab(t, ViewTree)
 				}
+				galleryAllowed := a.galleryAllowedForTab(t)
+				galleryTip := a.t("toolbar.gallery_view")
+				if !galleryAllowed {
+					galleryTip = a.t("toolbar.gallery_off")
+				}
+				if a.topbarSegIconBtnState(c, segGrp, "gallery", theme.IconGallery, galleryTip, curMode == ViewGallery, searchOpen, !galleryAllowed).Clicked() && !searchOpen && galleryAllowed {
+					a.markWindowInteracted()
+					a.SetViewModeForTab(t, ViewGallery)
+				}
 			})
 
 			actions := ui.Row(c.Key(fmt.Sprintf("feature-actions:%d", pane.ID))).
@@ -459,7 +468,8 @@ func (a *App) buildFeatureMoreMenu(c *ui.Context, m *ui.Menu, pane *DirPane, t *
 		return
 	}
 	gitMode := a.isGitProjectMode(t)
-	if !gitMode {
+	added := false
+	if !gitMode && !a.isGalleryActive(t) {
 		previewLabel := a.t("toolbar.preview_auto_open")
 		if t.AutoPreview {
 			previewLabel = a.t("toolbar.preview_close")
@@ -470,13 +480,23 @@ func (a *App) buildFeatureMoreMenu(c *ui.Context, m *ui.Menu, pane *DirPane, t *
 			}
 			a.toggleTabAutoPreview(t)
 		}
+		added = true
+	}
+	if !gitMode && t.CategoryID == "" {
+		if mode := a.effectiveViewMode(t); mode == ViewGrid || mode == ViewGallery {
+			if added {
+				m.Separator()
+			}
+			a.buildSortSubmenu(m, t)
+			added = true
+		}
 	}
 
 	actions := a.urlBarActionDefs(c, t)
 	if len(actions) == 0 {
 		return
 	}
-	if !gitMode {
+	if added {
 		m.Separator()
 	}
 	for _, action := range actions {

@@ -100,6 +100,8 @@ type Config struct {
 	Language             string                      `toml:"language"`           // "auto" | "en" | "zh-CN"
 	DeviceSwitchMode     string                      `toml:"device_switch_mode"` // "auto" | "current_window" | "new_window"
 	ShowHidden           bool                        `toml:"show_hidden"`
+	PreferredViewMode    string                      `toml:"preferred_view_mode,omitempty"`   // list | grid | tree | gallery
+	LastNonGalleryMode   string                      `toml:"last_non_gallery_mode,omitempty"` // fallback when gallery is unavailable
 	GitAutoTree          bool                        `toml:"git_auto_tree"`
 	ImageAutoGrid        bool                        `toml:"image_auto_grid"`
 	AutoFolderSize       bool                        `toml:"auto_folder_size"`

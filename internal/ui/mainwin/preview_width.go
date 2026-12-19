@@ -119,6 +119,11 @@ func (a *App) tabAdaptivePreviewTier(t *Tab) (tier PreviewWidthTier, hasHorizSpl
 	if t == nil || t.PreviewRoot == nil {
 		return PreviewTierNarrow, false, false
 	}
+	if a.isGalleryActive(t) {
+		// The gallery metadata column behaves like a standard-width preview pane
+		// (~400px at typical window widths) and keeps its manual resize setting.
+		return PreviewTierStandard, false, false
+	}
 	hasHorizSplit = t.PreviewRoot.hasAxis(SplitHorizontal)
 
 	// Avoid flickering to Narrow while a newly entered directory is transiently loading.

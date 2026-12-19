@@ -95,7 +95,16 @@ func (a *App) hasVisiblePreviewWebView() bool {
 			return
 		}
 		t := pane.activeTab()
-		if t == nil || !t.ShowPreview || t.PreviewRoot == nil {
+		if t == nil {
+			return
+		}
+		if a.isGalleryActive(t) {
+			if pt := t.GalleryPreview; pt != nil && !t.galleryPreviewLoading && a.previewTabUsesLiveWebView(t, pt) {
+				found = true
+			}
+			return
+		}
+		if !t.ShowPreview || t.PreviewRoot == nil {
 			return
 		}
 		t.PreviewRoot.walkPanes(func(pp *PreviewPane) {

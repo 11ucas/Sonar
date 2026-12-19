@@ -34,6 +34,7 @@ const (
 	ActionViewList          = "view_list"
 	ActionViewGrid          = "view_grid"
 	ActionViewTree          = "view_tree"
+	ActionViewGallery       = "view_gallery"
 	ActionSplitPreviewRight  = "split_preview_right"
 	ActionSplitPreviewDown   = "split_preview_down"
 	ActionSplitDirVertical   = "split_dir_vertical"
@@ -104,6 +105,7 @@ var Actions = []Action{
 	{ID: ActionViewList, Group: GroupViews, LabelKey: "shortcuts.item.view_list", Defaults: []string{"CmdOrCtrl+1"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
 	{ID: ActionViewGrid, Group: GroupViews, LabelKey: "shortcuts.item.view_grid", Defaults: []string{"CmdOrCtrl+2"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
 	{ID: ActionViewTree, Group: GroupViews, LabelKey: "shortcuts.item.view_tree", Defaults: []string{"CmdOrCtrl+3"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
+	{ID: ActionViewGallery, Group: GroupViews, LabelKey: "shortcuts.item.view_gallery", Defaults: []string{"CmdOrCtrl+4"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
 	{ID: ActionSplitPreviewRight, Group: GroupViews, LabelKey: "shortcuts.item.split_right", Defaults: []string{"CmdOrCtrl+Backslash"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
 	{ID: ActionSplitPreviewDown, Group: GroupViews, LabelKey: "shortcuts.item.split_down", Defaults: []string{"CmdOrCtrl+Shift+Backslash"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},
 	{ID: ActionSplitDirVertical, Group: GroupViews, LabelKey: "shortcuts.item.split_dir_vertical", Defaults: []string{"Alt+CmdOrCtrl+Backslash"}, Customizable: true, ShowInSettings: true, ShowInCheatSheet: true},

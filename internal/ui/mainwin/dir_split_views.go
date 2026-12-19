@@ -120,9 +120,10 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 			if t != nil {
 				a.ensureTabPreviewTree(t)
 				sideMin, mainMin := previewSplitBoundsForLeafCount(leafCount)
+				galleryActive := a.isGalleryActive(t)
 				a.viewCollapsibleSplit(c, collapsibleSplitConfig{
 					key:            fmt.Sprintf("split:preview:%d", pane.ID),
-					open:           t.ShowPreview,
+					open:           t.ShowPreview || galleryActive,
 					splitSecond:    true,
 					size:           &t.PreviewWidth,
 					overshoot:      &t.previewDragOvershoot,
@@ -154,7 +155,13 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 					},
 				},
 					func() { a.viewDirPaneContentWithDropZones(c, pane, t) },
-					func() { a.viewPreviewArea(c, t) },
+					func() {
+						if a.isGalleryActive(t) {
+							a.viewGalleryMetaArea(c, t)
+							return
+						}
+						a.viewPreviewArea(c, t)
+					},
 				)
 			}
 			a.viewDirPaneTopBar(c, pane, t, pos, leafCount)
@@ -988,18 +995,28 @@ func (a *App) viewDirPaneContentWithDropZones(c *ui.Context, pane *DirPane, t *T
 		content: content,
 	}
 
-	// 3. Single-folder DragPayload directly over pane body (300ms edge hover -> split; else file move)
-	if hasFileOver {
-		a.observeFolderDragOver(c, dragState, fileDrag)
-		if !dragState.folderReady && t.CategoryID == "" {
+	// 3. Single-folder DragPayload directly over pane body (300ms edge hover -> split; else file move).
+	// Gallery mode never edge-splits from a file drag: drops always go into the current directory.
+	if a.isGalleryActive(t) {
+		if hasFileOver && t.CategoryID == "" {
 			dragState.moveOverBody = true
 		}
-	}
-	if hasFileDrop {
-		if splitZone, ok := a.consumeFolderSplitDrop(pane.ID, fileDrop); ok {
-			a.handleDropFolderToSplitPane(fileDrop, pane.ID, splitZone)
-		} else if t.CategoryID == "" {
+		if hasFileDrop && t.CategoryID == "" {
 			a.handleDropToDir(fileDrop, t.HostID, t.Dir)
+		}
+	} else {
+		if hasFileOver {
+			a.observeFolderDragOver(c, dragState, fileDrag)
+			if !dragState.folderReady && t.CategoryID == "" {
+				dragState.moveOverBody = true
+			}
+		}
+		if hasFileDrop {
+			if splitZone, ok := a.consumeFolderSplitDrop(pane.ID, fileDrop); ok {
+				a.handleDropFolderToSplitPane(fileDrop, pane.ID, splitZone)
+			} else if t.CategoryID == "" {
+				a.handleDropToDir(fileDrop, t.HostID, t.Dir)
+			}
 		}
 	}
 
