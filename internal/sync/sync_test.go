@@ -267,9 +267,8 @@ func TestRealtimeSyncAdditiveRulesAndDrift(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(src, "empty"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(src, "a.txt"), filepath.Join(src, "link.txt")); err != nil {
-		t.Fatal(err)
-	}
+	// Symlink creation may require extra privileges on Windows; the scan must skip links when present.
+	_ = os.Symlink(filepath.Join(src, "a.txt"), filepath.Join(src, "link.txt"))
 	v, err := m.CreateConfig(ctx, ConfigInput{
 		SourcePath: src, TargetHostID: "t1", TargetPath: tgt, Mode: ModeRealtime,
 		Ignore: []Rule{{Type: RuleSuffix, Suffix: "log"}},
@@ -605,7 +604,7 @@ func TestConfigEditsDeleteAndRetentionSemantics(t *testing.T) {
 		t.Fatal("expected history rows on the new target")
 	}
 	for _, row := range hOld {
-		if row.TargetDisplayPath == tgt {
+		if row.TargetDisplayPath == filepath.ToSlash(tgt) {
 			t.Fatalf("target edit should reset old-target history, found %+v", row)
 		}
 	}

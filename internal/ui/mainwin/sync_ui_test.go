@@ -433,7 +433,7 @@ func TestSyncFailureBadgesHistoryAndInspectorMetadata(t *testing.T) {
 	if app.settingsSyncHistoryConfigID != "" || filepath.Clean(app.settingsSyncHistoryPath) != filepath.Clean(src) || !app.settingsSyncHistoryIsDir {
 		t.Fatalf("unexpected history scope: cfg=%q path=%q dir=%v", app.settingsSyncHistoryConfigID, app.settingsSyncHistoryPath, app.settingsSyncHistoryIsDir)
 	}
-	if !tt.HasText("doc.txt") || !tt.HasText(app.t("sync.history_failure")) || !tt.HasText("NAS · "+tgt) {
+	if !tt.HasText("doc.txt") || !tt.HasText(app.t("sync.history_failure")) || !tt.HasText("NAS · "+filepath.ToSlash(tgt)) {
 		t.Fatalf("expected failed history row with path/target/reason: %v", tt.Texts())
 	}
 	if eng.Sync.GlobalBadge().Kind == sonarsync.BadgeFailed {
@@ -497,7 +497,7 @@ func TestSyncFailureBadgesHistoryAndInspectorMetadata(t *testing.T) {
 	}
 	pt.ShowInspector = true
 	tt2.Frame()
-	if !tt2.HasText(app2.t("sync.meta_title")) || !tt2.HasText(app2.t("sync.meta_failed")) || !tt2.HasText("NAS · "+tgt) {
+	if !tt2.HasText(app2.t("sync.meta_title")) || !tt2.HasText(app2.t("sync.meta_failed")) || !tt2.HasText("NAS · "+filepath.ToSlash(tgt)) {
 		t.Fatalf("expected inspector sync block with failed state; texts=%v", tt2.Texts())
 	}
 
