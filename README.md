@@ -121,6 +121,8 @@ Stable builds are on [Releases](https://github.com/11ucas/Sonar/releases). Test 
 | Linux | GTK 3, WebKitGTK 4.1 | `.tar.gz` |
 | Android | Android 13+ | `.apk`, share-only: it cannot browse local phone files |
 
+**Code signing**: Windows releases are code-signed through the SignPath Foundation program. **Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).** See the [Code signing policy](CODE_SIGNING_POLICY.md) and [Privacy policy](docs/privacy.md).
+
 **macOS**: the install script is the easiest way.
 
 ```bash

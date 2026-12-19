@@ -121,6 +121,8 @@ Sonar Space 是跨主机暂存区：可以把本机、远程主机和对象存�
 | Linux | GTK 3、WebKitGTK 4.1 | `.tar.gz` |
 | Android | Android 13+ | `.apk`，只能作为共享端，不能浏览手机本地文件 |
 
+**代码签名**：Windows 版本通过 SignPath Foundation 项目进行代码签名。**Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)。** 详见[代码签名政策](CODE_SIGNING_POLICY.md)和[隐私政策](docs/privacy.md)。
+
 **macOS** 推荐用安装脚本：
 
 ```bash
