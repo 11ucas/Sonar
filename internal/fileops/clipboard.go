@@ -1,6 +1,10 @@
 package fileops
 
-import "github.com/11ucas/sonar/internal/provider"
+import (
+	"sync"
+
+	"github.com/11ucas/sonar/internal/provider"
+)
 
 // ClipboardItem is one staged file reference on an in-app clipboard.
 type ClipboardItem struct {
@@ -14,6 +18,8 @@ type ClipboardItem struct {
 // Clipboard is the process-wide in-app file clipboard. Multiple Sonar windows
 // share the same instance so copy/cut works across windows and hosts.
 type Clipboard struct {
+	mu sync.RWMutex
+
 	Items []ClipboardItem
 	IsCut bool
 
@@ -27,6 +33,8 @@ func (c *Clipboard) Set(items []ClipboardItem, cut bool) {
 	if c == nil {
 		return
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.Items = append([]ClipboardItem(nil), items...)
 	c.IsCut = cut
 	c.HostID = ""
@@ -53,6 +61,8 @@ func (c *Clipboard) Clear() {
 	if c == nil {
 		return
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.Items = nil
 	c.IsCut = false
 	c.HostID = ""
@@ -64,6 +74,8 @@ func (c *Clipboard) Empty() bool {
 	if c == nil {
 		return true
 	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	return len(c.Items) == 0 && len(c.Paths) == 0
 }
 
@@ -72,6 +84,8 @@ func (c *Clipboard) Snapshot() ([]ClipboardItem, bool) {
 	if c == nil {
 		return nil, false
 	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	if len(c.Items) > 0 {
 		return append([]ClipboardItem(nil), c.Items...), c.IsCut
 	}

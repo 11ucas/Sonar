@@ -110,6 +110,7 @@ type Tab struct {
 	DirLoading           bool
 	dirCancel            context.CancelFunc
 	dirSkeleton          delayedSkeleton
+	initialSelectFile    string
 	CategoryID           string // non-empty when viewing a Finder tag collection or Recent view
 	CategoryLbl          string
 	TrashView            bool // true when viewing the in-app Windows Recycle Bin
@@ -454,6 +455,7 @@ type App struct {
 	remotePickerOpen      bool
 	remotePicker          *remotePickerState
 	unsubTransfers        func()
+	unsubFileOps          func()
 
 	// Sonar Sync settings, modal, history and folder-picker state
 	settingsSyncHistoryOpen     bool
@@ -560,28 +562,29 @@ type App struct {
 	onGlobalShortcutChange  func(string) error
 
 	// Top-left device selector, interaction tracking, and multi-window support
-	chromePlatform    string // defaults to runtime.GOOS ("darwin" | "linux" | "windows")
-	initialHostID     provider.HostID
-	initialDir        string
-	windowInteracted  bool
-	deviceMenuOpen    bool
-	openWindowFn      func(target WindowTarget)
-	openSpaceWindowFn func()
-	closeWindowFn     func()
-	spaceWindow       bool
-	unsubSpace        func()
-	spaceResultOpen   bool
-	spaceResult       *spacepkg.BatchResult
-	spaceResultTitle  string
-	onPrefsChanged    func()
-	unsubIndexSync    func()
-	unsubIndexStatus  func()
-	unsubHostChange   func()
-	unsubConnect      func()
-	unsubPreviewSaved func()
-	unsubTheme        func()
-	unsubUpdater      func()
-	unsubFocus        func()
+	chromePlatform       string // defaults to runtime.GOOS ("darwin" | "linux" | "windows")
+	initialHostID        provider.HostID
+	initialDir           string
+	windowInteracted     bool
+	deviceMenuOpen       bool
+	openWindowFn         func(target WindowTarget)
+	openSpaceWindowFn    func()
+	closeWindowFn        func()
+	spaceWindow          bool
+	unsubSpace           func()
+	spaceResultOpen      bool
+	spaceResult          *spacepkg.BatchResult
+	spaceResultTitle     string
+	onPrefsChanged       func()
+	unsubIndexSync       func()
+	unsubIndexStatus     func()
+	unsubHostChange      func()
+	unsubConnect         func()
+	unsubPreviewSaved    func()
+	unsubTheme           func()
+	unsubUpdater         func()
+	unsubFocus           func()
+	unsubSystemClipboard func()
 
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
 	dirWatcher *index.DirWatcher
@@ -607,6 +610,15 @@ type App struct {
 	recommendedAppsFn   func(path string) []fileops.RecommendedApp
 	menuAppIconFn       func(appPath string) ui.MenuIcon
 	testPreviewWebView  ui.NativeWebView
+
+	// System default folder handler integration state
+	defaultFolderStatus         fileops.DefaultFolderStatus
+	defaultFolderStatusChecked  bool
+	defaultFolderStatusFn       func() fileops.DefaultFolderStatus
+	setDefaultFolderFn          func() error
+	openDefaultFolderSettingsFn func() error
+	defaultFolderBusy           bool
+	defaultFolderErr            string
 
 	// Startup optimization, skeleton loading state & instrumentation
 	deferredInit      bool
@@ -667,6 +679,42 @@ type App struct {
 	macLocRefreshing      bool
 	macLocPending         bool
 	macVolumesWatchCancel context.CancelFunc
+
+	// Network locations UI (macOS Connect to Server, Windows map/open UNC)
+	connectServerOpen     bool
+	connectServerAddr     string
+	connectServerUser     string
+	connectServerPass     string
+	connectServerRemember bool
+	connectServerErr      string
+	connectServerBusy     bool
+	connectServerGen      uint64
+	connectServerCancel   context.CancelFunc
+	macConnectFn          func(ctx context.Context, target locations.ServerTarget, username, password string) (locations.MacMountResult, error)
+	networkCredLoadFn     func(account string) (string, bool, error)
+	networkCredSaveFn     func(account, secret string) error
+
+	mapDriveOpen         bool
+	mapDriveLetter       string
+	mapDriveUNC          string
+	mapDriveUser         string
+	mapDrivePass         string
+	mapDrivePersistent   bool
+	mapDriveRemember     bool
+	mapDriveErr          string
+	mapDriveBusy         bool
+	mapDriveGen          uint64
+	platformMapDriveFn   func(req locations.WindowsMapRequest) error
+	platformDisconnectFn func(drive string) error
+	platformEjectFn      func(path string) error
+
+	openUNCOpen  bool
+	openUNCInput string
+	openUNCErr   string
+
+	networkAlertOpen    bool
+	networkAlertTitle   string
+	networkAlertMessage string
 
 	// Windows/Linux sidebar Locations (drives, mounts, cloud, trash)
 	platformLocations     []locations.Item
@@ -736,6 +784,9 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 		macPermission:          newMacOSPermissionProvider(),
 		dirPermissionRequestFn: newDirPermissionRequester(),
 	}
+	a.defaultFolderStatusFn = fileops.CurrentDefaultFolderStatus
+	a.setDefaultFolderFn = fileops.SetSonarAsDefaultFolderHandler
+	a.openDefaultFolderSettingsFn = fileops.OpenDefaultFolderSettings
 	a.preferredViewMode = viewModeFromConfig(eng.Config.PreferredViewMode, ViewList)
 	a.lastNonGalleryViewMode = nonGalleryViewModeFromConfig(eng.Config.LastNonGalleryMode, ViewList)
 	if a.preferredViewMode != ViewGallery {
@@ -772,6 +823,20 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	if eng.Transfers != nil {
 		a.unsubTransfers = eng.Transfers.Subscribe(a.handleTransferChange)
 	}
+	if eng.FileOps != nil {
+		a.unsubFileOps = eng.FileOps.SubscribeJobs(func() {
+			win := a.win
+			if win == nil {
+				return
+			}
+			go win.Update(func() {
+				if a.win == nil {
+					return
+				}
+				win.Invalidate()
+			})
+		})
+	}
 	if eng.Sync != nil {
 		a.unsubSync = eng.Sync.Subscribe(a.handleSyncChange)
 	}
@@ -805,6 +870,7 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	}
 
 	first := a.newInitialTabForTarget(target)
+	a.showPreview = first.ShowPreview
 	firstPane := &DirPane{
 		ID:        a.allocDirID(),
 		Tabs:      []*Tab{first},
@@ -833,8 +899,14 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	a.refreshICloudStatus()
 	a.favorites = resolveFavorites(home, a.snapshotFavoritesConfig())
 	a.loadTab(first)
-	if a.isGalleryActive(first) {
-		a.restoreGallerySelectionAfterLoad(first, "")
+	if target.selectFile != "" {
+		if a.isGalleryActive(first) {
+			a.restoreGallerySelectionAfterLoad(first, target.selectFile)
+		} else if a.selectPathInTab(first, target.selectFile) {
+			a.maybeAutoExpandPreviewForSelection(first)
+		}
+	}
+	if a.isGalleryActive(first) || first.ShowPreview {
 		a.syncPreviewForTab(first)
 	}
 	return a
@@ -1435,13 +1507,32 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		a.unsubFocus()
 		a.unsubFocus = nil
 	}
+	if a.unsubSystemClipboard != nil {
+		a.unsubSystemClipboard()
+		a.unsubSystemClipboard = nil
+	}
+	if bridge := a.systemClipboardBridge(); bridge != nil {
+		a.unsubSystemClipboard = bridge.Subscribe(func() {
+			if win := a.win; win != nil {
+				win.Update(func() {
+					if a.win == nil {
+						return
+					}
+					a.syncSystemClipboard()
+					win.Invalidate()
+				})
+			}
+		})
+	}
 	a.unsubFocus = win.OnFocus(func() {
 		if a.win != nil {
 			a.win.Update(func() {
+				a.syncSystemClipboard()
 				a.refreshVisibleRecentTabsOnFocus()
 				a.refreshVisibleSpaceTabsOnFocus()
 				a.retryVisibleDirPermissionTabs()
 				a.refreshLocationsAsync()
+				win.Invalidate()
 			})
 		}
 	})
@@ -1466,6 +1557,8 @@ func (a *App) startDeferredInit() {
 	hostID := first.HostID
 	dir := first.Dir
 	gen := first.DirGen
+	selectFile := first.initialSelectFile
+	first.initialSelectFile = ""
 	home := a.homeDir
 	favSnap := a.snapshotFavoritesConfig()
 	icloudEnabled := a.icloudEnabled()
@@ -1539,7 +1632,9 @@ func (a *App) startDeferredInit() {
 			a.applyAutoViewMode(first)
 			a.applyFilterAndSort(first)
 			if a.isGalleryActive(first) {
-				a.restoreGallerySelectionAfterLoad(first, "")
+				a.restoreGallerySelectionAfterLoad(first, selectFile)
+			} else if selectFile != "" && a.selectPathInTab(first, selectFile) {
+				a.maybeAutoExpandPreviewForSelection(first)
 			}
 			a.syncActiveDirWatches()
 			if first == a.curTab() {
@@ -1609,6 +1704,10 @@ func (a *App) Close() {
 		a.unsubTransfers()
 		a.unsubTransfers = nil
 	}
+	if a.unsubFileOps != nil {
+		a.unsubFileOps()
+		a.unsubFileOps = nil
+	}
 	if a.unsubSync != nil {
 		a.unsubSync()
 		a.unsubSync = nil
@@ -1640,6 +1739,10 @@ func (a *App) Close() {
 	if a.unsubFocus != nil {
 		a.unsubFocus()
 		a.unsubFocus = nil
+	}
+	if a.unsubSystemClipboard != nil {
+		a.unsubSystemClipboard()
+		a.unsubSystemClipboard = nil
 	}
 	if a.dirWatcher != nil {
 		_ = a.dirWatcher.Close()
@@ -2750,6 +2853,8 @@ func (a *App) submitPathInput(t *Tab) {
 		}
 	} else if (strings.HasPrefix(resolved, "~/") || strings.HasPrefix(resolved, `~\`)) && hostHome != "" {
 		resolved = joinPathForHost(t.HostID, hostHome, resolved[2:])
+	} else if t.HostID == provider.LocalHostID && a.effectivePlatform() == "windows" && favorites.LooksLikeWindowsPath(resolved) {
+		resolved = favorites.CleanWindowsPath(resolved)
 	} else if !isAbsPathForHost(t.HostID, resolved) && baseDir != "" {
 		resolved = joinPathForHost(t.HostID, baseDir, resolved)
 	}
@@ -2759,6 +2864,16 @@ func (a *App) submitPathInput(t *Tab) {
 		t.PathFocusReq = false
 		t.PathErr = ""
 		a.openICloudEnableModal(t, resolved, "", false)
+		return
+	}
+	// UNC paths can point at an offline server; navigate directly so directory
+	// loading (not the UI thread) handles any connection failure.
+	if t.HostID == provider.LocalHostID && a.effectivePlatform() == "windows" &&
+		strings.HasPrefix(resolved, "\\\\") && (a.win != nil || a.dirLoadAsyncFn != nil) {
+		t.PathEditing = false
+		t.PathFocusReq = false
+		t.PathErr = ""
+		a.navigateTo(t, t.HostID, resolved, "")
 		return
 	}
 
@@ -3989,24 +4104,7 @@ func (a *App) handleExternalOSDropToDir(dstHost provider.HostID, dstDir string, 
 		return
 	}
 	a.markWindowInteracted()
-	ctx := context.Background()
-	copied := 0
-	for _, src := range externalPaths {
-		cleanSrc := filepath.Clean(src)
-		if filepath.Dir(cleanSrc) == filepath.Clean(dstDir) {
-			continue
-		}
-		dst := uniqueTargetPath(dstDir, filepath.Base(cleanSrc))
-		if err := a.eng.FileOps.Copy(ctx, provider.LocalHostID, cleanSrc, dst); err != nil {
-			a.statusNote = a.tf("note.import_failed", err.Error())
-			return
-		}
-		copied++
-	}
-	if copied > 0 {
-		a.statusNote = a.tf("note.imported_external", copied)
-		a.reloadVisibleTabs()
-	}
+	a.importExternalOSDropToLocal(dstDir, externalPaths)
 }
 
 func (a *App) copySelectedToClipboard(t *Tab, cut bool) {
@@ -4064,7 +4162,7 @@ func (a *App) copyEntriesToClipboard(t *Tab, ents []provider.Entry, cut bool) {
 		paths = append(paths, e.Path)
 	}
 	cb := a.ensureClipboard()
-	cb.Set(items, cut)
+	a.setClipboardEntries(cb, items, cut)
 	if cut {
 		if len(paths) == 1 {
 			a.statusNote = a.tf("note.cut_one", ents[0].Name)
@@ -4085,15 +4183,21 @@ func (a *App) pasteClipboard(t *Tab) {
 }
 
 func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
-	if t != nil && isS3Host(t.HostID) {
+	if t == nil || t.CategoryID != "" {
 		return
 	}
-	cb := a.clipboard
-	if cb == nil && a.eng != nil && a.eng.Clipboard != nil {
-		cb = a.eng.Clipboard
+	items, isCut, fromSystem := a.clipboardPasteSource()
+	if len(items) == 0 {
+		return
 	}
-	items, isCut := cb.Snapshot()
-	if len(items) == 0 || t == nil || t.CategoryID != "" {
+	if isS3Host(t.HostID) {
+		if fromSystem {
+			a.showSystemClipboardLocalOnlyNotice()
+		}
+		return
+	}
+	if fromSystem && t.HostID != provider.LocalHostID {
+		a.showSystemClipboardLocalOnlyNotice()
 		return
 	}
 	if targetDir == "" {
@@ -4115,62 +4219,105 @@ func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 	if len(filtered) == 0 {
 		return
 	}
+	reqs := make([]localConflictRequest, 0, len(filtered))
+	for _, it := range filtered {
+		name := baseNameOrPath(it.Name, it.Path)
+		reqs = append(reqs, localConflictRequest{
+			Src:      it.Path,
+			Dst:      joinPathForHost(t.HostID, targetDir, name),
+			Name:     name,
+			SrcIsDir: it.IsDir,
+		})
+	}
+	localSameHost := t.HostID == provider.LocalHostID && allLocalItems(filtered)
+	a.resolveLocalConflictPlan(t.HostID, targetDir, "paste", reqs, func(pairs []fileops.MovePair, skipped int) {
+		if localSameHost {
+			a.pasteLocalPlan(t, targetDir, isCut, fromSystem, filtered, pairs, skipped)
+			return
+		}
+		a.pasteCrossHostPlan(t, targetDir, isCut, fromSystem, filtered, pairs, skipped)
+	})
+}
+
+// pasteCrossHostPlan runs non-local/cross-host pastes off the UI thread using
+// SpaceOps with per-item policies derived from the unified conflict dialog.
+func (a *App) pasteCrossHostPlan(t *Tab, targetDir string, isCut, fromSystem bool, filtered []fileops.ClipboardItem, pairs []fileops.MovePair, skipped int) {
+	if len(pairs) == 0 {
+		if skipped > 0 {
+			a.statusNote = a.tf("note.move_skipped_only", skipped)
+		}
+		return
+	}
 	opsItems := make([]spacepkg.Item, 0, len(filtered))
 	for _, it := range filtered {
 		opsItems = append(opsItems, spacepkg.Item{
 			ID: it.SpaceID, HostID: it.HostID, Path: it.Path, Name: it.Name, IsDir: it.IsDir, Kind: spacepkg.KindRef,
 		})
 	}
-	var (
-		res spacepkg.BatchResult
-		err error
-	)
-	if a.eng != nil && a.eng.SpaceOps != nil {
-		ctx := context.Background()
+	policies := policiesFromResolved(opsItems, pairs, t.HostID, targetDir)
+	cb := a.clipboard
+	if cb == nil && a.eng != nil {
+		cb = a.eng.Clipboard
+	}
+	go func() {
+		if a.eng == nil || a.eng.SpaceOps == nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
+		defer cancel()
+		var (
+			res spacepkg.BatchResult
+			err error
+		)
 		if isCut {
-			res, err = a.eng.SpaceOps.MoveItems(ctx, opsItems, t.HostID, targetDir, transfer.ConflictRename)
+			res, err = a.eng.SpaceOps.MoveItemsWithPolicies(ctx, opsItems, t.HostID, targetDir, transfer.ConflictRename, policies)
 		} else {
-			res, err = a.eng.SpaceOps.CopyItems(ctx, opsItems, t.HostID, targetDir, transfer.ConflictRename)
+			res, err = a.eng.SpaceOps.CopyItemsWithPolicies(ctx, opsItems, t.HostID, targetDir, transfer.ConflictRename, policies)
 		}
-	}
-	if err != nil {
-		a.statusNote = a.tf("note.paste_failed", err.Error())
-		return
-	}
-	if res.FailedCount() > 0 {
-		for _, r := range res.Items {
-			if r.Status == "failed" {
-				a.statusNote = a.tf("note.paste_failed", r.Error)
-				break
+		a.runOnUI(func() {
+			if err != nil {
+				a.statusNote = a.tf("note.paste_failed", err.Error())
+				return
 			}
-		}
-	} else {
-		pasted := res.CompletedCount()
-		srcHost := filtered[0].HostID
-		allSameSource := true
-		for _, it := range filtered[1:] {
-			if it.HostID != srcHost {
-				allSameSource = false
-				break
+			if res.FailedCount() > 0 {
+				for _, r := range res.Items {
+					if r.Status == "failed" {
+						a.statusNote = a.tf("note.paste_failed", r.Error)
+						break
+					}
+				}
+			} else {
+				pasted := res.CompletedCount()
+				srcHost := filtered[0].HostID
+				allSameSource := true
+				for _, it := range filtered[1:] {
+					if it.HostID != srcHost {
+						allSameSource = false
+						break
+					}
+				}
+				if allSameSource && srcHost != t.HostID {
+					a.statusNote = a.crossHostTransferNote(srcHost, t.HostID, a.tf("note.transferred_host", pasted, t.HostID))
+				} else if isCut {
+					a.statusNote = a.tf("note.moved_items", pasted)
+				} else {
+					a.statusNote = a.tf("note.pasted_items", pasted)
+				}
 			}
-		}
-		if allSameSource && srcHost != t.HostID {
-			a.statusNote = a.crossHostTransferNote(srcHost, t.HostID, a.tf("note.transferred_host", pasted, t.HostID))
-		} else if isCut {
-			a.statusNote = a.tf("note.moved_items", pasted)
-		} else {
-			a.statusNote = a.tf("note.pasted_items", pasted)
-		}
-	}
-	if isCut && res.FailedCount() == 0 {
-		cb.Clear()
-	}
-	if a.effectiveViewMode(t) == ViewTree && cleanPathForHost(t.HostID, targetDir) != cleanPathForHost(t.HostID, t.Dir) {
-		t.ensureTreeMaps()
-		t.TreeExpanded[cleanPathForHost(t.HostID, targetDir)] = true
-	}
-	a.reloadVisibleTabs()
-	a.refreshSpaceTabsNow()
+			if isCut && res.FailedCount() == 0 {
+				if cb != nil {
+					cb.Clear()
+				}
+				a.clearSystemClipboardAfterCut(fromSystem, filtered)
+			}
+			if a.effectiveViewMode(t) == ViewTree && cleanPathForHost(t.HostID, targetDir) != cleanPathForHost(t.HostID, t.Dir) {
+				t.ensureTreeMaps()
+				t.TreeExpanded[cleanPathForHost(t.HostID, targetDir)] = true
+			}
+			a.reloadVisibleTabs()
+			a.refreshSpaceTabsNow()
+		})
+	}()
 }
 
 func (a *App) trashSelected(t *Tab) {
@@ -4511,6 +4658,34 @@ func (a *App) View(c *ui.Context) {
 		a.closeHostModal()
 	}
 
+	// macOS Connect to Server modal
+	if a.viewModal(c, "modal:connect-server", &a.connectServerOpen, false, func() {
+		a.viewConnectServerModal(c)
+	}) {
+		a.closeConnectServerModal()
+	}
+
+	// Windows Map Network Drive modal
+	if a.viewModal(c, "modal:map-drive", &a.mapDriveOpen, false, func() {
+		a.viewMapDriveModal(c)
+	}) {
+		a.closeMapDriveModal()
+	}
+
+	// Windows Open UNC Path modal
+	if a.viewModal(c, "modal:open-unc", &a.openUNCOpen, false, func() {
+		a.viewOpenUNCModal(c)
+	}) {
+		a.closeUNCPathModal()
+	}
+
+	// Network location operation alert (connect/disconnect/eject/keychain errors)
+	if a.viewModal(c, "modal:network-alert", &a.networkAlertOpen, false, func() {
+		a.viewNetworkAlertModal(c)
+	}) {
+		a.networkAlertMessage = ""
+	}
+
 	// Keyboard Shortcuts Cheat Sheet Modal
 	a.viewModal(c, "modal:shortcuts", &a.shortcutsOpen, false, func() {
 		a.viewShortcutsModal(c)
@@ -4591,6 +4766,30 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		return
 	}
+	if a.networkAlertOpen {
+		if c.Shortcut(0, ui.KeyEnter) || c.Shortcut(0, ui.KeyEscape) {
+			a.networkAlertOpen = false
+		}
+		return
+	}
+	if a.connectServerOpen {
+		if c.Shortcut(0, ui.KeyEnter) && !a.connectServerBusy {
+			a.submitConnectServer()
+		}
+		return
+	}
+	if a.mapDriveOpen {
+		if c.Shortcut(0, ui.KeyEnter) && !a.mapDriveBusy {
+			a.submitMapDrive()
+		}
+		return
+	}
+	if a.openUNCOpen {
+		if c.Shortcut(0, ui.KeyEnter) {
+			a.submitOpenUNC()
+		}
+		return
+	}
 	if a.shortcut(c, shortcut.ActionShowShortcuts) {
 		a.shortcutsOpen = !a.shortcutsOpen
 		if a.shortcutsOpen {
@@ -4622,7 +4821,8 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 	if a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
-		a.dirPermissionModalOpen || a.nativeTagPickerOpen || a.appPickerOpen {
+		a.dirPermissionModalOpen || a.nativeTagPickerOpen || a.appPickerOpen ||
+		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen {
 		return
 	}
 	if a.deviceMenuOpen {
@@ -5017,7 +5217,8 @@ func (a *App) hasBlockingOverlayOpen() bool {
 		a.settingsOpen || a.addHostOpen || a.shortcutsOpen ||
 		a.macPermissionOpen || a.deviceMenuOpen ||
 		a.icloudEnableOpen || a.icloudDeleteOpen || a.icloudStubGuardOpen ||
-		a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen
+		a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen ||
+		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen
 }
 
 func (a *App) scheduleAutoPreviewExpand(c *ui.Context, t *Tab, ent provider.Entry) {

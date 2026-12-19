@@ -131,6 +131,7 @@ func TestSpaceToggleAndCrossWindowSharedClipboard(t *testing.T) {
 	app2 := NewApp(eng, dstDir)
 	t.Cleanup(func() { app2.Close() })
 	app2.pasteClipboardInDir(app2.curTab(), dstDir)
+	waitLocalJobsForTest(t, app2)
 	got, err := os.ReadFile(filepath.Join(dstDir, "note.txt"))
 	if err != nil || string(got) != "hello" {
 		t.Fatalf("pasted file = %q, %v", string(got), err)

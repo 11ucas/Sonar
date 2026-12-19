@@ -20,14 +20,25 @@ func platformLocations(_ string) []Item {
 			continue
 		}
 		tag := WindowsDriveTag(drive)
-		volLabel := readWindowsVolumeLabel(drive, kind)
-		out = append(out, Item{
+		item := Item{
 			Kind:      kind,
 			ID:        "win:" + tag,
-			Label:     volLabel,
 			VolumeTag: tag,
 			Path:      drive,
-		})
+		}
+		if kind == KindNetwork {
+			if remote, online := readWindowsNetworkRemote(drive); online {
+				item.Remote = remote
+				item.Label = WindowsShareLabel(remote)
+				item.TotalBytes, item.FreeBytes = readWindowsDriveCapacity(drive)
+			} else {
+				item.Offline = true
+			}
+		} else {
+			item.Label = readWindowsVolumeLabel(drive, kind)
+			item.TotalBytes, item.FreeBytes = readWindowsDriveCapacity(drive)
+		}
+		out = append(out, item)
 	}
 
 	out = append(out, ResolveWindowsOneDriveDirs(os.Getenv, isExistingDir)...)
@@ -72,6 +83,35 @@ func classifyWindowsDrive(driveRoot string) (Kind, bool) {
 	default:
 		return "", false
 	}
+}
+
+func readWindowsNetworkRemote(driveRoot string) (string, bool) {
+	tag := WindowsDriveTag(driveRoot)
+	if tag == "" {
+		return "", false
+	}
+	remote, err := windowsNetworkRemote(tag)
+	if err != nil || strings.TrimSpace(remote) == "" {
+		return "", false
+	}
+	return remote, true
+}
+
+func readWindowsDriveCapacity(driveRoot string) (uint64, uint64) {
+	p, err := windows.UTF16PtrFromString(driveRoot)
+	if err != nil {
+		return 0, 0
+	}
+	prevMode := windows.SetErrorMode(windows.SEM_FAILCRITICALERRORS)
+	defer windows.SetErrorMode(prevMode)
+	var freeAvail, total, totalFree uint64
+	if err := windows.GetDiskFreeSpaceEx(p, &freeAvail, &total, &totalFree); err != nil {
+		return 0, 0
+	}
+	if total == 0 {
+		return 0, 0
+	}
+	return total, ClampFreeBytes(total, freeAvail)
 }
 
 func readWindowsVolumeLabel(driveRoot string, kind Kind) string {

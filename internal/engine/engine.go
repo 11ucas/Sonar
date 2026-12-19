@@ -28,6 +28,7 @@ import (
 	spacepkg "github.com/11ucas/sonar/internal/space"
 	"github.com/11ucas/sonar/internal/store"
 	sonarsync "github.com/11ucas/sonar/internal/sync"
+	"github.com/11ucas/sonar/internal/systemclipboard"
 	"github.com/11ucas/sonar/internal/transfer"
 	"github.com/11ucas/sonar/internal/trash"
 	"github.com/11ucas/sonar/internal/updater"
@@ -49,23 +50,24 @@ func (e *Engine) connectFileIcon() func(path string, size int) ([]byte, error) {
 
 // Engine is the unified Sonar core used by the desktop UI, headless daemon, and Android client.
 type Engine struct {
-	Config       *config.Config
-	Identity     *daemon.Identity
-	Store        *store.Store
-	Registry     *provider.Registry
-	Indexer      *index.Indexer
-	Search       *search.Engine
-	Recent       *recent.Service
-	FileOps      *fileops.Manager
-	Trash        *trash.Service
-	Clipboard    *fileops.Clipboard
-	Space        *spacepkg.Service
-	SpaceArchive *spacepkg.ArchiveService
-	SpaceOps     *spacepkg.Ops
-	Preview      *preview.Manager
-	Transfers    *transfer.Manager
-	Sync         *sonarsync.Manager
-	Updater      *updater.Manager
+	Config          *config.Config
+	Identity        *daemon.Identity
+	Store           *store.Store
+	Registry        *provider.Registry
+	Indexer         *index.Indexer
+	Search          *search.Engine
+	Recent          *recent.Service
+	FileOps         *fileops.Manager
+	Trash           *trash.Service
+	Clipboard       *fileops.Clipboard
+	SystemClipboard *systemclipboard.Bridge
+	Space           *spacepkg.Service
+	SpaceArchive    *spacepkg.ArchiveService
+	SpaceOps        *spacepkg.Ops
+	Preview         *preview.Manager
+	Transfers       *transfer.Manager
+	Sync            *sonarsync.Manager
+	Updater         *updater.Manager
 
 	mu                 sync.RWMutex
 	onIndexSync        func()
@@ -170,20 +172,22 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	}
 	recordTiming("preview.NewManager", tPrev)
 
+	clipboard := &fileops.Clipboard{}
 	e := &Engine{
-		Config:         cfg,
-		Identity:       id,
-		Store:          st,
-		Registry:       reg,
-		Search:         searchEng,
-		FileOps:        fops,
-		Trash:          trashSvc,
-		Clipboard:      &fileops.Clipboard{},
-		Preview:        prevMgr,
-		Updater:        updater.New(updater.Options{}),
-		identityDir:    idDir,
-		disableWatcher: opts.DisableWatcher,
-		fileIcon:       opts.FileIcon,
+		Config:          cfg,
+		Identity:        id,
+		Store:           st,
+		Registry:        reg,
+		Search:          searchEng,
+		FileOps:         fops,
+		Trash:           trashSvc,
+		Clipboard:       clipboard,
+		SystemClipboard: systemclipboard.NewBridge(systemclipboard.DefaultBackend(), clipboard),
+		Preview:         prevMgr,
+		Updater:         updater.New(updater.Options{}),
+		identityDir:     idDir,
+		disableWatcher:  opts.DisableWatcher,
+		fileIcon:        opts.FileIcon,
 	}
 
 	fireStatusCallbacks := func() {
@@ -634,6 +638,9 @@ func (e *Engine) SetICloudEnabled(ctx context.Context, enabled bool, mobileDocsD
 }
 
 func (e *Engine) Close() error {
+	if e.SystemClipboard != nil {
+		e.SystemClipboard.Close()
+	}
 	if e.Space != nil {
 		e.Space.Close()
 	}

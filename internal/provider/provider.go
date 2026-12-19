@@ -175,6 +175,19 @@ type DirectorySizer interface {
 	DirectorySize(ctx context.Context, path string, budget DirectorySizeBudget) (DirectorySizeResult, error)
 }
 
+// OperationProgress reports progress for a local copy or move operation.
+// copied and total are in bytes; total may be 0 for metadata-only items.
+type OperationProgress func(copied, total int64)
+
+// ProgressCopyMoveProvider is optionally implemented by providers that can
+// perform copy/move with progress reporting and platform-appropriate fidelity
+// (metadata, permissions, symlinks, cross-volume fallback). The base
+// FileProvider interface stays unchanged for backward compatibility.
+type ProgressCopyMoveProvider interface {
+	CopyWithProgress(ctx context.Context, srcPath, dstPath string, progress OperationProgress) error
+	MoveWithProgress(ctx context.Context, srcPath, dstPath string, progress OperationProgress) error
+}
+
 // SafeFileProvider exposes mutations that never replace an existing target or
 // recursively remove a directory.
 type SafeFileProvider interface {

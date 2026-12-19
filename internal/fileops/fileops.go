@@ -24,6 +24,7 @@ const (
 	opMkdir
 	opCopy
 	opBatchMove
+	opBatchCopy
 	opCustom
 )
 
@@ -55,6 +56,14 @@ type Manager struct {
 	compressInFlight map[string]bool
 	trashRecorder    func(ctx context.Context, originalPath, trashedPath string)
 	trashForgetter   func(ctx context.Context, trashedPaths []string)
+
+	jobMu        sync.Mutex
+	jobs         map[string]*localJob
+	jobOrder     []string
+	jobNextID    uint64
+	jobListeners map[uint64]func()
+	nextJobSubID uint64
+	lastJobNote  time.Time
 }
 
 func New(reg *provider.Registry) *Manager {
@@ -129,6 +138,11 @@ func (m *Manager) Rename(ctx context.Context, hostID provider.HostID, oldPath, n
 	p, ok := m.reg.Get(hostID)
 	if !ok {
 		return fmt.Errorf("unknown host: %s", hostID)
+	}
+	if oldPath != newPath {
+		if _, err := p.Stat(ctx, newPath); err == nil {
+			return provider.ErrConflict
+		}
 	}
 	if err := p.Rename(ctx, oldPath, newPath); err != nil {
 		return err
@@ -463,6 +477,24 @@ func (m *Manager) Undo(ctx context.Context) (string, error) {
 	case opCopy, opMkdir:
 		if err := p.DeletePermanent(ctx, it.dst); err != nil {
 			return "", err
+		}
+	case opBatchCopy:
+		for i := len(it.moves) - 1; i >= 0; i-- {
+			if err := p.DeletePermanent(ctx, it.moves[i].Dst); err != nil {
+				return "", err
+			}
+		}
+		for i := len(it.replaced) - 1; i >= 0; i-- {
+			if it.replaced[i].Dst != "" {
+				if err := p.Rename(ctx, it.replaced[i].Dst, it.replaced[i].Src); err != nil {
+					return "", err
+				}
+			}
+		}
+		for i := len(it.createdDirs) - 1; i >= 0; i-- {
+			if entries, err := p.ListDir(ctx, it.createdDirs[i]); err == nil && len(entries) == 0 {
+				_ = p.DeletePermanent(ctx, it.createdDirs[i])
+			}
 		}
 	case opBatchMove:
 		for i := len(it.moves) - 1; i >= 0; i-- {

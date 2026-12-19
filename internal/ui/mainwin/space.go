@@ -2,6 +2,7 @@ package mainwin
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -559,11 +560,17 @@ func (a *App) ensureClipboard() *FileClipboard {
 }
 
 func (a *App) clipboardEmpty() bool {
-	if a.clipboard != nil {
-		return a.clipboard.Empty()
+	if bridge := a.systemClipboardBridge(); bridge != nil {
+		bridge.Refresh()
 	}
-	if a.eng != nil && a.eng.Clipboard != nil {
-		return a.eng.Clipboard.Empty()
+	if a.clipboard != nil && !a.clipboard.Empty() {
+		return false
+	}
+	if a.eng != nil && a.eng.Clipboard != nil && !a.eng.Clipboard.Empty() {
+		return false
+	}
+	if bridge := a.systemClipboardBridge(); bridge != nil && len(bridge.System().Paths) > 0 {
+		return false
 	}
 	return true
 }
@@ -580,7 +587,7 @@ func (a *App) copySpaceItemsToClipboard(items []spacepkg.Item, cut bool) {
 		})
 	}
 	cb := a.ensureClipboard()
-	cb.Set(clItems, cut)
+	a.setClipboardEntries(cb, clItems, cut)
 	if cut {
 		if len(items) == 1 {
 			a.statusNote = a.tf("note.cut_one", items[0].Name)
@@ -705,6 +712,43 @@ func (a *App) launchSpaceBatch(action spacepkg.BatchAction, items []spacepkg.Ite
 	}
 	a.markWindowInteracted()
 	itemsCopy := append([]spacepkg.Item(nil), items...)
+	if action == spacepkg.ActionDelete {
+		a.launchSpaceBatchWithPolicies(action, itemsCopy, destHost, destDir, nil)
+		return
+	}
+	go func() {
+		reqs := make([]localConflictRequest, 0, len(itemsCopy))
+		for _, it := range itemsCopy {
+			name := it.Name
+			if name == "" {
+				name = filepath.Base(it.Path)
+			}
+			reqs = append(reqs, localConflictRequest{
+				Src:      it.Path,
+				Dst:      joinPathForHost(destHost, destDir, name),
+				Name:     name,
+				SrcIsDir: it.IsDir,
+			})
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ready, conflicts, used := a.planLocalConflicts(ctx, destHost, destDir, reqs)
+		cancel()
+		a.runOnUI(func() {
+			a.openLocalConflictPlan(destHost, destDir, "space", ready, conflicts, used, func(pairs []fileops.MovePair, skipped int) {
+				if len(pairs) == 0 {
+					if skipped > 0 {
+						a.statusNote = a.tf("note.move_skipped_only", skipped)
+					}
+					return
+				}
+				policies := policiesFromResolved(itemsCopy, pairs, destHost, destDir)
+				a.launchSpaceBatchWithPolicies(action, itemsCopy, destHost, destDir, policies)
+			})
+		})
+	}()
+}
+
+func (a *App) launchSpaceBatchWithPolicies(action spacepkg.BatchAction, itemsCopy []spacepkg.Item, destHost provider.HostID, destDir string, policies map[string]transfer.ConflictPolicy) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
 		defer cancel()
@@ -714,11 +758,11 @@ func (a *App) launchSpaceBatch(action spacepkg.BatchAction, items []spacepkg.Ite
 		)
 		switch action {
 		case spacepkg.ActionMove:
-			res, err = a.eng.SpaceOps.MoveItems(ctx, itemsCopy, destHost, destDir, transfer.ConflictRename)
+			res, err = a.eng.SpaceOps.MoveItemsWithPolicies(ctx, itemsCopy, destHost, destDir, transfer.ConflictRename, policies)
 		case spacepkg.ActionDelete:
 			res, err = a.eng.SpaceOps.DeleteItems(ctx, itemsCopy, false)
 		default:
-			res, err = a.eng.SpaceOps.CopyItems(ctx, itemsCopy, destHost, destDir, transfer.ConflictRename)
+			res, err = a.eng.SpaceOps.CopyItemsWithPolicies(ctx, itemsCopy, destHost, destDir, transfer.ConflictRename, policies)
 		}
 		a.runOnUI(func() {
 			if err != nil {

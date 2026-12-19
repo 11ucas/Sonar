@@ -3,6 +3,7 @@ package mainwin
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -108,6 +109,9 @@ func (a *App) recordExplicitFileOpen(ent provider.Entry) {
 		return
 	}
 	a.eng.Recent.RecordOpenAsync(ent.HostID, ent.Path)
+	if runtime.GOOS == "windows" {
+		recordSystemRecentDocument(ent.Path)
+	}
 }
 
 func (a *App) navigateRecent(t *Tab, subTab recent.TabKind, pushHistory bool) {
