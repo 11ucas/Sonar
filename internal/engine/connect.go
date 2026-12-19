@@ -25,14 +25,13 @@ const ConnectHostSecretService = "Sonar Connect"
 
 // ConnectStatus is the Settings/CLI view of this device's relay host.
 type ConnectStatus struct {
-	Enabled         bool
-	State           string
-	RelayURL        string
-	RoomID          string
-	Error           string
-	NeedsReset      bool
-	InviteURL       string
-	InviteExpiresAt time.Time
+	Enabled    bool
+	State      string
+	RelayURL   string
+	RoomID     string
+	Error      string
+	NeedsReset bool
+	InviteURL  string
 }
 
 // LoadConnectHostSecret returns the deployment password stored in the OS keyring.
@@ -127,6 +126,7 @@ func (e *Engine) StartConnectHostWithFS(ctx context.Context, relayURL, hostSecre
 		Search:      e.Search,
 		PairHook:    host.Pair,
 		Favorites:   favoritesFn,
+		FileIcon:    e.connectFileIcon(),
 	})
 	if err != nil {
 		e.connectMu.Lock()
@@ -166,7 +166,7 @@ func (e *Engine) StopConnectHost() {
 	}
 }
 
-// ConnectStatus returns the current host state and its active one-time invite.
+// ConnectStatus returns the current host state and its active invite.
 func (e *Engine) ConnectStatus() ConnectStatus {
 	e.connectMu.Lock()
 	host := e.connectHost
@@ -193,12 +193,22 @@ func (e *Engine) ConnectStatus() ConnectStatus {
 	status.NeedsReset = hs.NeedsReset
 	if invite := host.ActiveInvite(); invite != nil {
 		status.InviteURL = invite.URL
-		status.InviteExpiresAt = invite.ExpiresAt
 	}
 	return status
 }
 
-// CreateConnectInvite opens the relay guest window and returns a one-time URL.
+// RetryConnectHost nudges a reconnecting relay host instead of waiting for backoff.
+func (e *Engine) RetryConnectHost() error {
+	e.connectMu.Lock()
+	host := e.connectHost
+	e.connectMu.Unlock()
+	if host == nil {
+		return errors.New("Sonar Connect host is not running")
+	}
+	return host.Retry()
+}
+
+// CreateConnectInvite rotates the invitation and returns the new URL.
 func (e *Engine) CreateConnectInvite(ctx context.Context) (connectivity.InviteInfo, error) {
 	e.connectMu.Lock()
 	host := e.connectHost
@@ -310,7 +320,7 @@ func (e *Engine) revokeRelayPeers(ctx context.Context, peers []daemon.PeerRecord
 	return nil
 }
 
-// AddConnectHost pairs with a relay host using a one-time Sonar Connect URL.
+// AddConnectHost pairs with a relay host using a Sonar Connect invite URL.
 func (e *Engine) AddConnectHost(ctx context.Context, inviteURL string) (*remote.DaemonProvider, error) {
 	return e.AddConnectHostNamed(ctx, inviteURL, "")
 }

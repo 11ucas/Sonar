@@ -3,14 +3,13 @@ package connectivity
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestInviteRoundTripKeepsSecretsInFragment(t *testing.T) {
 	roomID := "AbCdEfGhIjKlMnOp"
 	secret := strings.Repeat("s", 43)
 	fingerprint := strings.Repeat("a", 64)
-	raw, err := BuildInvite("https://relay.example.com/", roomID, secret, fingerprint, time.Time{})
+	raw, err := BuildInvite("https://relay.example.com/", roomID, secret, fingerprint)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,16 +43,16 @@ func TestInviteRejectsUnsafeOrIncompleteURLs(t *testing.T) {
 			t.Fatalf("expected invite to be rejected: %s", raw)
 		}
 	}
-	if _, err := BuildInvite("https://user:pass@relay.example.com", "AbCdEfGhIjKlMnOp", "secret", fingerprint, time.Time{}); err == nil {
+	if _, err := BuildInvite("https://user:pass@relay.example.com", "AbCdEfGhIjKlMnOp", "secret", fingerprint); err == nil {
 		t.Fatal("expected relay credentials in URL to be rejected")
 	}
-	if _, err := BuildInvite("https://relay.example.com", "AbCdEfGhIjKlMnOp", "secret", strings.Repeat("z", 64), time.Time{}); err == nil {
+	if _, err := BuildInvite("https://relay.example.com", "AbCdEfGhIjKlMnOp", "secret", strings.Repeat("z", 64)); err == nil {
 		t.Fatal("expected non-hex fingerprint to be rejected")
 	}
 }
 
 func TestLoopbackHTTPRelayIsAllowedForDevelopment(t *testing.T) {
-	raw, err := BuildInvite("http://127.0.0.1:8787", "AbCdEfGhIjKlMnOp", "secret", strings.Repeat("b", 64), time.Time{})
+	raw, err := BuildInvite("http://127.0.0.1:8787", "AbCdEfGhIjKlMnOp", "secret", strings.Repeat("b", 64))
 	if err != nil {
 		t.Fatal(err)
 	}

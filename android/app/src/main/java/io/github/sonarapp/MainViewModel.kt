@@ -24,10 +24,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     var peers by mutableStateOf(emptyList<Peer>())
         private set
     var error by mutableStateOf("")
-    var relay by mutableStateOf(app.preferences.getString("relay", "").orEmpty())
-        private set
-    var secret by mutableStateOf("")
-        private set
 
     init {
         reload()
@@ -66,12 +62,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun revoke(peer: Peer) = work({ app.core.revokePeer(peer.id) }) { refreshDevices() }
 
-    fun config(relay: String, secret: String) {
-        this.relay = relay.trim()
-        this.secret = secret
-        app.preferences.edit().putString("relay", this.relay).apply()
-    }
-
     fun startSharing() {
         if (!SharingService.canNotify(app)) {
             error = "请在系统设置中允许 Sonar 显示共享通知"
@@ -81,7 +71,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             error = "先在「授权目录」中开启至少一个目录的共享"
             return
         }
-        runCatching { SharingService.start(app, relay, secret) }
+        runCatching { SharingService.start(app) }
             .onFailure { error = it.message ?: "无法开启共享" }
     }
 

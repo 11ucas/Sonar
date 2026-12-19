@@ -44,11 +44,12 @@ func (c *Client) ResetShareRoom() error {
 func (c *Client) ListPeersJSON() (string, error) {
 	type peer struct {
 		Name        string `json:"name"`
+		Platform    string `json:"platform,omitempty"`
 		Fingerprint string `json:"fingerprint"`
 	}
 	out := make([]peer, 0)
 	for _, record := range c.eng.ListConnectPeers() {
-		out = append(out, peer{Name: record.Name, Fingerprint: record.Fingerprint})
+		out = append(out, peer{Name: record.Name, Platform: record.Platform, Fingerprint: record.Fingerprint})
 	}
 	return encodeJSON(out)
 }

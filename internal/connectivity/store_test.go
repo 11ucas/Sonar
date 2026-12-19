@@ -1,10 +1,13 @@
 package connectivity
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/11ucas/sonar/internal/config"
 )
 
 func TestRelayStateAndClientTokensAreAtomicPrivateFiles(t *testing.T) {
@@ -69,6 +72,42 @@ func TestRelayStateAndClientTokensAreAtomicPrivateFiles(t *testing.T) {
 	}
 	if _, err := LoadHostState(dir); !os.IsNotExist(err) {
 		t.Fatalf("expected host state removal, got %v", err)
+	}
+}
+
+func TestRelayStateMigratesLegacyBuiltInOrigin(t *testing.T) {
+	dir := t.TempDir()
+	legacy := "https://sonar-connect.sonar-connect-relay.workers.dev"
+	state := HostState{RelayURL: legacy, RoomID: "AbCdEfGhIjKlMnOp", HostToken: "host-token"}
+	rawState, _ := json.Marshal(state)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hostStatePath(dir), rawState, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadHostState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RelayURL != config.DefaultConnectRelayURL || got.RoomID != state.RoomID || got.HostToken != state.HostToken {
+		t.Fatalf("migrated host state = %+v", got)
+	}
+
+	token := ClientToken{Token: "client-token", RelayURL: legacy, RoomID: state.RoomID, Fingerprint: "fp"}
+	rawToken, _ := json.Marshal(token)
+	if err := os.MkdirAll(filepath.Dir(clientTokenPath(dir, "host-1")), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(clientTokenPath(dir, "host-1"), rawToken, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gotToken, err := LoadClientToken(dir, "host-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotToken.RelayURL != config.DefaultConnectRelayURL || gotToken.RoomID != token.RoomID || gotToken.Token != token.Token {
+		t.Fatalf("migrated client token = %+v", gotToken)
 	}
 }
 
