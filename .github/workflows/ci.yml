@@ -90,6 +90,7 @@ jobs:
           ./packaging/alpha-index_test.sh
           ./packaging/alpha-site_test.sh
           ./packaging/cleanup-alpha-releases_test.sh
+          ./packaging/r2-publish_test.sh
 
       - name: Verify zero-CGO cross-platform builds and Windows ZIP packaging
         run: |
