@@ -12,6 +12,7 @@ import (
 	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/provider"
+	sonarsync "github.com/11ucas/sonar/internal/sync"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
@@ -232,7 +233,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 			if btnBg.A > 0 {
 				btn.Background(btnBg)
 			}
-			var pillClicked bool
+			var pillClicked, syncIconClicked bool
 			btn.Children(func() {
 				ui.Icon(c, theme.IconSettings).Size(15, 15).TextColor(fg)
 				ui.Text(c, a.t("sidebar.settings")).FontSize(13).FontWeight(500).TextColor(fg).SingleLine()
@@ -253,8 +254,18 @@ func (a *App) viewSidebar(c *ui.Context) {
 						pillClicked = true
 					}
 				}
+				if badge := a.syncGlobalBadge(); badge.Kind != sonarsync.BadgeNone {
+					ui.Spacer(c)
+					tip := a.syncBadgeTooltip(badge, false)
+					iconEl := a.viewSyncStatusIcon(c, "sidebar:sync-status", badge, tip, 15)
+					if iconEl.Clicked() {
+						syncIconClicked = true
+					}
+				}
 			})
-			if pillClicked {
+			if syncIconClicked {
+				a.OpenSettingsModal(SettingsTabSync)
+			} else if pillClicked {
 				a.OpenSettingsModal(SettingsTabAbout)
 			} else if btn.Clicked() {
 				a.OpenSettingsModal(SettingsTabGeneral)
@@ -927,6 +938,7 @@ func (a *App) viewStandardListResults(c *ui.Context, t *Tab, dragState *dirPaneD
 					row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 				}
 			}
+			syncIconClicked := false
 			row.Children(func() {
 				if multiActive {
 					chk := ui.Box(c).Size(14, 14).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
@@ -947,6 +959,9 @@ func (a *App) viewStandardListResults(c *ui.Context, t *Tab, dragState *dirPaneD
 							ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
 							a.viewEntryInlineTag(c, t, ent)
 							a.viewEntryDirPermissionTag(c, t, ent)
+							if _, clicked := a.viewEntrySyncIcon(c, "row-sync:"+string(ent.HostID)+":"+ent.Path, ent); clicked {
+								syncIconClicked = true
+							}
 						})
 						if parentDisp := a.compactParentPath(ent.HostID, ent.Path); parentDisp != "" {
 							ui.Text(c, parentDisp).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
@@ -957,12 +972,15 @@ func (a *App) viewStandardListResults(c *ui.Context, t *Tab, dragState *dirPaneD
 						ui.Text(c, dispName).FontSize(13).TextColor(nameCol).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
 						a.viewEntryInlineTag(c, t, ent)
 						a.viewEntryDirPermissionTag(c, t, ent)
+						if _, clicked := a.viewEntrySyncIcon(c, "row-sync:"+string(ent.HostID)+":"+ent.Path, ent); clicked {
+							syncIconClicked = true
+						}
 					})
 				}
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 				a.viewFileListMetaCells(c, ent, cols)
 			})
-			if a.handleEntryClick(c, row, t, i, ent, menuOpen, nil, &pendingAction) {
+			if !syncIconClicked && a.handleEntryClick(c, row, t, i, ent, menuOpen, nil, &pendingAction) {
 				anyItemInteracted = true
 			}
 		}).Grow(1).FillWidth().Padding(topOffset+fileListHeaderHeight, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
@@ -1055,6 +1073,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 				row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 			}
 		}
+		syncIconClicked := false
 		row.Children(func() {
 			// Name column (checkbox + indent guides + disclosure chevron + icon + filename)
 			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {
@@ -1098,13 +1117,16 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 					ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(a.entryNameColor(ent)).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
 					a.viewEntryInlineTag(c, t, ent)
 					a.viewEntryDirPermissionTag(c, t, ent)
+					if _, clicked := a.viewEntrySyncIcon(c, "tree-sync:"+string(ent.HostID)+":"+ent.Path, ent); clicked {
+						syncIconClicked = true
+					}
 				})
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 			})
 			a.viewFileListMetaCells(c, ent, cols)
 		})
 		target := ent
-		if a.handleEntryClick(c, row, t, i, ent, menuOpen, func(mods ui.Modifiers) {
+		if !syncIconClicked && a.handleEntryClick(c, row, t, i, ent, menuOpen, func(mods ui.Modifiers) {
 			if target.IsDir && !a.isLocalMacApp(target) && mods == 0 {
 				a.toggleTreeDir(t, target.Path)
 			}
@@ -1237,6 +1259,7 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 	}
 	menuOpen := a.entryContextMenu(c, item, spec.tab, ent, spec.selected)
 	active = active || menuOpen
+	syncIconClicked := false
 
 	item.Children(func() {
 		iconFrame := ui.Box(c.Key(spec.key+":icon")).Size(gridIconFrameWidth, gridIconFrameHeight).Radius(10).
@@ -1249,22 +1272,47 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 		}
 		iconFrame.Background(iconFrame.AnimateColor("icon-bg", iconBg, hoverColorAnim))
 		iconFrame.Children(func() {
+			drewImage := false
 			if isImg {
 				if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 320, spec.syncLoad); asset != nil && asset.Bitmap != nil {
 					img := ui.Image(c, asset.Bitmap).Size(gridThumbWidth, gridThumbHeight).Fit(ui.Cover).Radius(6)
 					if ent.IsHidden {
 						img.Opacity(hiddenEntryIconOpacity)
 					}
-					return
+					drewImage = true
 				}
 			}
-			renderIcon := func() { a.viewGridFileIcon(c, ent) }
-			if ent.IsHidden {
-				ui.Box(c).Opacity(hiddenEntryIconOpacity).Children(renderIcon)
-			} else {
-				renderIcon()
+			if !drewImage {
+				renderIcon := func() { a.viewGridFileIcon(c, ent) }
+				if ent.IsHidden {
+					ui.Box(c).Opacity(hiddenEntryIconOpacity).Children(renderIcon)
+				} else {
+					renderIcon()
+				}
 			}
 			a.viewGridCloudBadge(c, ent)
+			if badge := a.syncEntryBadge(ent); badge.Kind != sonarsync.BadgeNone {
+				clicked := false
+				overlay := ui.Box(c.Key(spec.key+":sync-badge")).Absolute().Right(4).Bottom(2).Size(22, 22).
+					Radius(99).Background(p.BgElevated.Alpha(0.92)).Border(1, p.BorderSubtle).
+					AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
+				tip := a.syncBadgeTooltip(badge, !ent.IsDir)
+				a.glassTooltip(c, overlay, tip)
+				overlay.Role(ui.RoleButton).Label(tip)
+				overlay.Children(func() {
+					ico := a.viewSyncStatusIcon(c, spec.key+":sync-icon", badge, "", 15)
+					if ico.Clicked() {
+						clicked = true
+					}
+				})
+				if overlay.Clicked() {
+					clicked = true
+				}
+				if clicked {
+					syncIconClicked = true
+					a.openSyncHistoryForEntry(ent)
+				}
+			}
 		})
 
 		nameSlot := ui.Box(c.Key(spec.key + ":name")).Height(gridNameSlotHeight).MaxWidthPercent(100).
@@ -1317,7 +1365,7 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 			item.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 		}
 	}
-	if a.handleEntryClick(c, item, spec.tab, spec.idx, ent, menuOpen, nil, spec.pendingAction) {
+	if !syncIconClicked && a.handleEntryClick(c, item, spec.tab, spec.idx, ent, menuOpen, nil, spec.pendingAction) {
 		*spec.anyItemInteracted = true
 	}
 }

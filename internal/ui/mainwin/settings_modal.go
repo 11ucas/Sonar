@@ -21,6 +21,7 @@ const (
 	SettingsTabAppearance  = "appearance"
 	SettingsTabDevices     = "devices"
 	SettingsTabConnect     = "connect"
+	SettingsTabSync        = "sync"
 	SettingsTabShortcuts   = "shortcuts"
 	SettingsTabDefaultApps = "default_apps"
 	SettingsTabAbout       = "about"
@@ -28,7 +29,7 @@ const (
 
 func normalizeSettingsTab(tab string) string {
 	switch tab {
-	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabShortcuts, SettingsTabDefaultApps, SettingsTabAbout, SettingsTabGeneral:
+	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabSync, SettingsTabShortcuts, SettingsTabDefaultApps, SettingsTabAbout, SettingsTabGeneral:
 		return tab
 	default:
 		return SettingsTabGeneral
@@ -53,6 +54,9 @@ func (a *App) OpenSettingsModal(tab string) {
 	a.settingsDefaultAppOpen = [9]bool{}
 	a.icloudSettingsErr = ""
 	a.settingsOpen = true
+	a.resetSyncHistory()
+	a.syncRulePicker = ""
+	a.syncDeviceSelectOpen = false
 	if a.settingsTab == SettingsTabDevices {
 		a.refreshSettingsDevices()
 	}
@@ -90,6 +94,9 @@ func (a *App) onSettingsModalClosed() {
 	a.settingsLangOpen = false
 	a.settingsDefaultAppOpen = [9]bool{}
 	a.closeAppPickerModal()
+	a.resetSyncHistory()
+	a.closeSyncFolderPicker()
+	a.closeSyncEditModal()
 }
 
 func formattedVersionShort() string {
@@ -147,6 +154,7 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				{SettingsTabDevices, a.t("settings.cat_devices"), theme.IconDevice, false},
 				{SettingsTabTransfers, a.t("settings.cat_transfers"), theme.IconArrowUpDown, transferDot},
 				{SettingsTabConnect, a.t("settings.cat_connect"), theme.IconConnect, false},
+				{SettingsTabSync, a.t("settings.cat_sync"), theme.IconRefresh, false},
 				{SettingsTabShortcuts, a.t("settings.cat_shortcuts"), theme.IconKeyboard, false},
 				{SettingsTabDefaultApps, a.t("settings.cat_default_apps"), theme.IconApps, false},
 				{SettingsTabAbout, a.t("settings.cat_about"), theme.IconInfo, a.updateState().HasUpdate()},
@@ -207,6 +215,9 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						a.loadConnectDrafts()
 						a.refreshSettingsConnect()
 					}
+					if item.id == SettingsTabSync {
+						a.resetSyncHistory()
+					}
 					if item.id == SettingsTabAbout {
 						a.refreshAboutAlphas()
 					}
@@ -227,6 +238,11 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				titleKey = "settings.cat_transfers"
 			case SettingsTabConnect:
 				titleKey = "settings.cat_connect"
+			case SettingsTabSync:
+				titleKey = "settings.cat_sync"
+				if a.settingsSyncHistoryOpen {
+					titleKey = "sync.history_title"
+				}
 			case SettingsTabShortcuts:
 				titleKey = "settings.cat_shortcuts"
 			case SettingsTabDefaultApps:
@@ -238,6 +254,21 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 			}
 
 			ui.Row(c).FillWidth().Padding(20, 24, 14, 28).AlignItems(ui.Center).Gap(12).Children(func() {
+				if tab == SettingsTabSync && a.settingsSyncHistoryOpen {
+					back := ui.Box(c.Key("sync-history-back")).Size(28, 28).Radius(7).
+						AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
+						Role(ui.RoleButton).Label(a.t("sync.history_back"))
+					a.glassTooltip(c, back, a.t("sync.history_back"))
+					if back.Hovered() {
+						back.Background(p.BgHover)
+					}
+					back.Children(func() {
+						ui.Icon(c, theme.IconChevronLeft).Size(15, 15).TextColor(p.TextSecondary)
+					})
+					if back.Clicked() {
+						a.resetSyncHistory()
+					}
+				}
 				ui.Text(c, a.t(titleKey)).FontSize(18).FontWeight(600).TextColor(p.TextPrimary).Grow(1)
 
 				closeBtn := ui.Box(c.Key("settings-close")).Size(30, 30).Radius(99).
@@ -271,6 +302,12 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						a.viewSettingsTransfers(c)
 					case SettingsTabConnect:
 						a.viewSettingsConnect(c)
+					case SettingsTabSync:
+						if a.settingsSyncHistoryOpen {
+							a.viewSyncHistory(c)
+						} else {
+							a.viewSettingsSync(c)
+						}
 					case SettingsTabShortcuts:
 						a.viewSettingsShortcuts(c)
 					case SettingsTabDefaultApps:
