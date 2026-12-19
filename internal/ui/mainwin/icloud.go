@@ -191,16 +191,17 @@ func (a *App) tabDisplayTitle(t *Tab) string {
 	if t == nil {
 		return ""
 	}
+	dir := a.tabDisplayDir(t)
 	if t.CategoryID == "" && t.HostID == provider.LocalHostID {
-		if a.isTrashDir(t.HostID, t.Dir) {
+		if a.isTrashDir(t.HostID, dir) {
 			return a.t("sidebar.trash")
 		}
-		if vol, ok := a.macVolumeForDir(t.HostID, t.Dir); ok {
+		if vol, ok := a.macVolumeForDir(t.HostID, dir); ok {
 			return vol.Name
 		}
 	}
 	if t.CategoryID == "" && t.HostID == provider.LocalHostID && a.icloudActive() {
-		cleanDir := filepath.Clean(t.Dir)
+		cleanDir := filepath.Clean(dir)
 		if icloud.IsDriveRoot(a.icloudStatus.MobileDocsDir, cleanDir) {
 			return a.icloudDriveLabel()
 		}
@@ -208,7 +209,7 @@ func (a *App) tabDisplayTitle(t *Tab) string {
 			return app.DisplayName
 		}
 	}
-	return t.Title()
+	return t.TitleForDir(dir)
 }
 
 func (a *App) parentDirForTab(t *Tab) string {
@@ -227,11 +228,12 @@ func (a *App) breadcrumbsForTab(t *Tab) []crumb {
 	if t == nil {
 		return nil
 	}
+	dir := a.tabDisplayDir(t)
 	if s3, ok := a.s3Provider(t.HostID); ok {
-		return s3Breadcrumbs(t.Dir, s3.Bucket()+"/"+s3.Prefix())
+		return s3Breadcrumbs(dir, s3.Bucket()+"/"+s3.Prefix())
 	}
 	if t.HostID == provider.LocalHostID && a.icloudActive() {
-		if icrumbs, ok := icloud.Breadcrumbs(a.icloudStatus.MobileDocsDir, t.Dir, a.icloudDriveLabel(), a.currentLang()); ok {
+		if icrumbs, ok := icloud.Breadcrumbs(a.icloudStatus.MobileDocsDir, dir, a.icloudDriveLabel(), a.currentLang()); ok {
 			out := make([]crumb, len(icrumbs))
 			for i, ic := range icrumbs {
 				out[i] = crumb{label: ic.Label, path: ic.Path}
@@ -239,7 +241,7 @@ func (a *App) breadcrumbsForTab(t *Tab) []crumb {
 			return out
 		}
 	}
-	return breadcrumbSegments(t.Dir, a.hostHomeDir(t.HostID))
+	return breadcrumbSegments(dir, a.hostHomeDir(t.HostID))
 }
 
 func (a *App) openICloudSidebarEntry(t *Tab) {

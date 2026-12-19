@@ -333,16 +333,17 @@ func (a *App) viewDirPaneTopBar(c *ui.Context, pane *DirPane, t *Tab, pos dirPan
 
 func (a *App) dirTabIcon(t *Tab) *ui.SVG {
 	if t != nil && t.CategoryID == "" && t.HostID == provider.LocalHostID {
-		if a.isTrashDir(t.HostID, t.Dir) {
+		dir := a.tabDisplayDir(t)
+		if a.isTrashDir(t.HostID, dir) {
 			return theme.IconTrash
 		}
-		if vol, ok := a.macVolumeForDir(t.HostID, t.Dir); ok {
+		if vol, ok := a.macVolumeForDir(t.HostID, dir); ok {
 			if vol.Kind == macVolumeOptical {
 				return theme.IconDisc
 			}
 			return theme.IconHardDrive
 		}
-		if a.icloudActive() && cleanPathForHost(t.HostID, t.Dir) == cleanPathForHost(t.HostID, a.icloudRootDir()) {
+		if a.icloudActive() && cleanPathForHost(t.HostID, dir) == cleanPathForHost(t.HostID, a.icloudRootDir()) {
 			return theme.IconCloud
 		}
 	}
@@ -855,8 +856,8 @@ func (a *App) dirTabTooltip(t *Tab) string {
 	if t.CategoryID != "" {
 		return t.CategoryLbl
 	}
-	if t.Dir != "" {
-		return a.compactDisplayPath(t.HostID, t.Dir)
+	if dir := a.tabDisplayDir(t); dir != "" {
+		return a.compactDisplayPath(t.HostID, dir)
 	}
 	return a.tabDisplayTitle(t)
 }

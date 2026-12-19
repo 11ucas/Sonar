@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -636,4 +637,173 @@ func TestMultiColumnWidthsTrackShellResize(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	assertEqualSplit(3)
+}
+
+func TestMultiColumnTabAddressSyncsWithSelectedDirectory(t *testing.T) {
+	app, root, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	d1 := filepath.Join(root, "folder1")
+	d2 := filepath.Join(d1, "lvl2")
+	d3 := filepath.Join(d2, "lvl3")
+	if err := os.MkdirAll(d3, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d3, "deep.txt"), []byte("deep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.refreshTabPreserveSelection(app.curTab())
+
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+	tab := app.curTab()
+	rootTitle := app.tabDisplayTitle(tab)
+
+	itemIndex := func(col *PreviewColumn, name string) int {
+		t.Helper()
+		for i, it := range col.Items {
+			if it.Name == name {
+				return i
+			}
+		}
+		t.Fatalf("expected %q in column %q, got %+v", name, col.SourcePath, col.Items)
+		return -1
+	}
+	assertAddress := func(wantDir, wantTitle string) {
+		t.Helper()
+		if got := app.tabDisplayDir(tab); got != wantDir {
+			t.Fatalf("tabDisplayDir = %q, want %q", got, wantDir)
+		}
+		if got := app.tabDisplayTitle(tab); got != wantTitle {
+			t.Fatalf("tabDisplayTitle = %q, want %q", got, wantTitle)
+		}
+		if got := app.dirTabTooltip(tab); got != app.compactDisplayPath(tab.HostID, wantDir) {
+			t.Fatalf("dirTabTooltip = %q, want %q", got, app.compactDisplayPath(tab.HostID, wantDir))
+		}
+		crumbs := app.breadcrumbsForTab(tab)
+		if len(crumbs) == 0 || crumbs[len(crumbs)-1].path != wantDir {
+			t.Fatalf("breadcrumbs = %+v, want last path %q", crumbs, wantDir)
+		}
+		tt.Frame()
+		if _, ok := tt.AccessByRole(ui.RoleGroup, wantTitle); !ok {
+			t.Fatalf("expected rendered tab titled %q", wantTitle)
+		}
+	}
+
+	assertAddress(root, rootTitle)
+
+	folderEnt, ok := app.statEntryForPreview(provider.LocalHostID, d1)
+	if !ok {
+		t.Fatalf("stat %q failed", d1)
+	}
+	app.openMultiColumnForEntry(tab, folderEnt)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	assertAddress(d1, "folder1")
+
+	app.selectMultiColumnItem(tab, 1, itemIndex(tab.MultiCol.Columns[0], "lvl2"))
+	tt.Frame()
+	assertAddress(d2, "lvl2")
+
+	app.selectMultiColumnItem(tab, 2, itemIndex(tab.MultiCol.Columns[1], "lvl3"))
+	tt.Frame()
+	assertAddress(d3, "lvl3")
+
+	app.selectMultiColumnItem(tab, 3, itemIndex(tab.MultiCol.Columns[2], "deep.txt"))
+	tt.Frame()
+	assertAddress(d3, "lvl3")
+	if !tab.ShowPreview {
+		t.Fatal("expected selecting deep.txt to expand preview")
+	}
+
+	// Path editing starts from the synced multi-column address.
+	app.startPathEdit(tab)
+	if !tab.PathEditing || !strings.HasSuffix(tab.PathInput, filepath.Join("folder1", "lvl2", "lvl3")) {
+		t.Fatalf("path edit input = %q (editing=%v), want suffix folder1/lvl2/lvl3", tab.PathInput, tab.PathEditing)
+	}
+	app.cancelPathEdit(tab)
+	if pane, _ := app.dirRoot.findTabPtr(tab); pane != nil {
+		app.collapseFeatureTab(pane)
+	}
+	tt.Frame()
+
+	// Escape dismisses preview, then collapses deeper columns layer by layer back to root.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	assertAddress(d3, "lvl3")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	assertAddress(d2, "lvl2")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	assertAddress(d1, "folder1")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	assertAddress(root, rootTitle)
+}
+
+func TestMultiColumnArchiveKeepsFilesystemTabAddress(t *testing.T) {
+	app, root, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+
+	d1 := filepath.Join(root, "folder1")
+	if err := os.MkdirAll(d1, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	createTestZip(t, filepath.Join(d1, "pack.zip"), map[string]string{
+		"docs/readme.md": "# Archive Doc",
+	})
+	app.refreshTabPreserveSelection(app.curTab())
+
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+	tab := app.curTab()
+
+	folderEnt, ok := app.statEntryForPreview(provider.LocalHostID, d1)
+	if !ok {
+		t.Fatalf("stat %q failed", d1)
+	}
+	app.openMultiColumnForEntry(tab, folderEnt)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+
+	findItem := func(col *PreviewColumn, name string) int {
+		t.Helper()
+		for i, it := range col.Items {
+			if it.Name == name {
+				return i
+			}
+		}
+		t.Fatalf("expected %q in column %q, got %+v", name, col.SourcePath, col.Items)
+		return -1
+	}
+	app.selectMultiColumnItem(tab, 1, findItem(tab.MultiCol.Columns[0], "pack.zip"))
+	tt.Frame()
+	if got := app.tabDisplayDir(tab); got != d1 {
+		t.Fatalf("archive column changed tab dir to %q, want %q", got, d1)
+	}
+	if got := app.tabDisplayTitle(tab); got != "folder1" {
+		t.Fatalf("archive column tab title = %q, want folder1", got)
+	}
+
+	app.selectMultiColumnItem(tab, 2, findItem(tab.MultiCol.Columns[1], "docs"))
+	tt.Frame()
+	app.selectMultiColumnItem(tab, 3, findItem(tab.MultiCol.Columns[2], "readme.md"))
+	tt.Frame()
+	if got := app.tabDisplayDir(tab); got != d1 {
+		t.Fatalf("archive inner selection changed tab dir to %q, want %q", got, d1)
+	}
+	crumbs := app.breadcrumbsForTab(tab)
+	if len(crumbs) == 0 || crumbs[len(crumbs)-1].path != d1 {
+		t.Fatalf("archive inner selection breadcrumbs = %+v, want last %q", crumbs, d1)
+	}
+
+	// Closing multi-column restores the root directory address.
+	app.closeMultiColumn(tab)
+	tt.Frame()
+	if got := app.tabDisplayDir(tab); got != root {
+		t.Fatalf("closed multi-column tab dir = %q, want root %q", got, root)
+	}
 }

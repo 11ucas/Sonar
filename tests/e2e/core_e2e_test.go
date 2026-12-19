@@ -556,3 +556,69 @@ func TestE2EMultiColumnColumnsSplitWidthEvenly(t *testing.T) {
 		t.Fatalf("expected equal column spacing, got gap1=%.1f gap2=%.1f", gap1, gap2)
 	}
 }
+
+// TestE2EMultiColumnTabTitleSyncsSelectedDirectory verifies the top tab title
+// follows the directory of the currently selected item in multi-column view.
+func TestE2EMultiColumnTabTitleSyncsSelectedDirectory(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "docs", "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "deep.txt"), []byte("deep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default()
+	cfg.Language = i18n.LangEN
+	cfg.IndexRoots = []string{root}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:             ":memory:",
+		IdentityDir:        filepath.Join(root, "identity"),
+		UserPluginsDir:     filepath.Join(root, "plugins"),
+		DisableWatcher:     true,
+		DisableConnect:     true,
+		DisableRemoteHosts: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	app := mainwin.NewApp(eng, root)
+	defer app.Close()
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	waitFrames := func() {
+		for step := 0; step < 8; step++ {
+			tt.Frame()
+			tt.Advance(60 * time.Millisecond)
+		}
+		tt.Frame()
+	}
+	assertTabTitle := func(want string) {
+		t.Helper()
+		if _, ok := tt.AccessByRole(ui.RoleGroup, want); !ok {
+			t.Fatalf("expected tab title %q to be rendered", want)
+		}
+	}
+
+	if err := tt.Click("docs"); err != nil {
+		t.Fatalf("click docs: %v", err)
+	}
+	waitFrames()
+	assertTabTitle("docs")
+
+	if err := tt.Click("sub"); err != nil {
+		t.Fatalf("click sub: %v", err)
+	}
+	waitFrames()
+	assertTabTitle("sub")
+
+	if err := tt.Click("deep.txt"); err != nil {
+		t.Fatalf("click deep.txt: %v", err)
+	}
+	waitFrames()
+	assertTabTitle("sub")
+}

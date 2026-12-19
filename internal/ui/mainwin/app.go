@@ -294,15 +294,19 @@ func (t *Tab) deselectAll() {
 }
 
 func (t *Tab) Title() string {
+	return t.TitleForDir(t.Dir)
+}
+
+func (t *Tab) TitleForDir(dir string) string {
 	if t.CategoryID != "" {
 		return t.CategoryLbl
 	}
 	if isS3Host(t.HostID) {
-		return s3prov.DisplayPath(t.Dir)
+		return s3prov.DisplayPath(dir)
 	}
-	base := favorites.DisplayFallbackForOS(t.Dir, "", "")
+	base := favorites.DisplayFallbackForOS(dir, "", "")
 	if base == "" || base == "." {
-		return t.Dir
+		return dir
 	}
 	return base
 }
@@ -2607,9 +2611,9 @@ func (a *App) startPathEdit(t *Tab) {
 		return
 	}
 	a.markWindowInteracted()
-	disp := t.Dir
+	disp := a.tabDisplayDir(t)
 	if isS3Host(t.HostID) {
-		disp = s3prov.DisplayPath(t.Dir)
+		disp = s3prov.DisplayPath(disp)
 	}
 	hostHome := a.hostHomeDir(t.HostID)
 	if disp == "" {
@@ -2672,14 +2676,15 @@ func (a *App) submitPathInput(t *Tab) {
 	}
 	resolved := raw
 	hostHome := a.hostHomeDir(t.HostID)
+	baseDir := a.tabDisplayDir(t)
 	if resolved == "~" {
 		if hostHome != "" {
 			resolved = hostHome
 		}
 	} else if (strings.HasPrefix(resolved, "~/") || strings.HasPrefix(resolved, `~\`)) && hostHome != "" {
 		resolved = joinPathForHost(t.HostID, hostHome, resolved[2:])
-	} else if !isAbsPathForHost(t.HostID, resolved) && t.Dir != "" {
-		resolved = joinPathForHost(t.HostID, t.Dir, resolved)
+	} else if !isAbsPathForHost(t.HostID, resolved) && baseDir != "" {
+		resolved = joinPathForHost(t.HostID, baseDir, resolved)
 	}
 	resolved = cleanPathForHost(t.HostID, resolved)
 	if a.shouldInterceptICloudPath(t.HostID, resolved) {
