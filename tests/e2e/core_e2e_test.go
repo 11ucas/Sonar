@@ -269,6 +269,19 @@ func TestE2EMainWindowCoreWorkflows(t *testing.T) {
 	if !tt.HasText("alpha.go") {
 		t.Fatal("expected list view to remain functional after leaving gallery")
 	}
+
+	// Empty-state fallback: filtering with no matches shows the icon + copy block.
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("no-such-file")
+	tt.Frame()
+	if !tt.HasText("No matches in this directory") || !tt.HasText("Try a different keyword, or clear the filter") {
+		t.Fatalf("expected filtered empty-state fallback copy, texts=%v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !tt.HasText("alpha.go") {
+		t.Fatal("expected Escape to restore entries after empty-state fallback")
+	}
 }
 
 // TestE2ESonarSpaceWorkflow verifies the cross-platform staging-space path:

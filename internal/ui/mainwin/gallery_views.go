@@ -26,11 +26,7 @@ type galleryTileSpec struct {
 }
 
 func (a *App) galleryEmptyLabel(t *Tab) string {
-	label := "pane.empty"
-	if t != nil && t.directorySearching() {
-		label = "pane.no_directory_matches"
-	}
-	return a.t(label)
+	return a.paneEmptySpecFor(t).title
 }
 
 func (a *App) viewGalleryWorkspace(c *ui.Context, t *Tab, dragState *dirPaneDragState, underlay bool) {
@@ -403,12 +399,8 @@ func (a *App) viewGalleryPreviewLoading(c *ui.Context) {
 }
 
 func (a *App) viewGalleryEmptyPreview(c *ui.Context, t *Tab) {
-	p := a.palette
-	ui.Column(c).Fill().Padding(24).Gap(10).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Box(c).Padding(12).Radius(12).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-			ui.Icon(c, theme.IconGallery).Size(24, 24).TextColor(p.TextMuted)
-		})
-		ui.Text(c, a.galleryEmptyLabel(t)).FontSize(13).TextColor(p.TextMuted)
+	ui.Column(c).Fill().Padding(24).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		a.viewPaneEmptyState(c, a.paneEmptySpecFor(t))
 	})
 }
 
