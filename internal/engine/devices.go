@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"sort"
 	"strings"
 	"time"
@@ -488,6 +489,9 @@ func (e *Engine) UpdateSSHHost(ctx context.Context, hostID provider.HostID, cfg 
 	cfg.User = strings.TrimSpace(cfg.User)
 	cfg.KeyPath = strings.TrimSpace(cfg.KeyPath)
 	cfg.RootDir = strings.TrimSpace(cfg.RootDir)
+	if strings.TrimSpace(cfg.HostOS) == "" {
+		cfg.HostOS = current.HostOS
+	}
 	if cfg.Addr == "" {
 		return nil, fmt.Errorf("SSH address is required")
 	}
@@ -507,6 +511,12 @@ func (e *Engine) UpdateSSHHost(ctx context.Context, hostID provider.HostID, cfg 
 		return nil, fmt.Errorf("invalid SSH password update")
 	}
 
+	oldRoot := strings.TrimSpace(current.RootDir)
+	if oldRoot == "" {
+		if op, ok := e.activeProvider(hostID).(*sshprov.Provider); ok && op != nil {
+			oldRoot = strings.TrimSpace(op.HomeDir())
+		}
+	}
 	oldNormalized := sshprov.New(current).Config()
 	candidate := sshprov.New(cfg)
 	connectionChanged := oldNormalized.Addr != candidate.Config().Addr ||
@@ -526,6 +536,8 @@ func (e *Engine) UpdateSSHHost(ctx context.Context, hostID provider.HostID, cfg 
 	if saved.RootDir == "" && candidate.Online() && candidate.HomeDir() != "/" {
 		saved.RootDir = candidate.HomeDir()
 	}
+	newRoot := strings.TrimSpace(saved.RootDir)
+	rootChanged := oldRoot != "" && newRoot != "" && path.Clean(oldRoot) != path.Clean(newRoot)
 
 	configJSON, err := json.Marshal(saved)
 	if err != nil {
@@ -545,6 +557,9 @@ func (e *Engine) UpdateSSHHost(ctx context.Context, hostID provider.HostID, cfg 
 	}); err != nil {
 		_ = candidate.Close()
 		return nil, err
+	}
+	if rootChanged {
+		e.ClearHostFavorites(hostID)
 	}
 	if oldProvider != nil {
 		_ = oldProvider.Close()
@@ -607,6 +622,8 @@ func (e *Engine) UpdateS3Host(ctx context.Context, hostID provider.HostID, cfg s
 		return nil, err
 	}
 	saved := candidate.Config()
+	rootChanged := strings.TrimSpace(current.Bucket) != strings.TrimSpace(saved.Bucket) ||
+		strings.Trim(current.Prefix, "/") != strings.Trim(saved.Prefix, "/")
 	connectionChanged := !sameS3ConnectionConfig(current, saved) || credentialsChanged
 	oldOnline := oldProvider != nil && oldProvider.Online()
 	if connectionChanged {
@@ -657,6 +674,9 @@ func (e *Engine) UpdateS3Host(ctx context.Context, hostID provider.HostID, cfg s
 	}
 
 	e.clearSessionS3Credentials(string(hostID))
+	if rootChanged {
+		e.ClearHostFavorites(hostID)
+	}
 	candidate.SessionOnly = false
 	e.Registry.Register(candidate)
 	e.notifyHostChange(HostChangeUpdated, hostID)

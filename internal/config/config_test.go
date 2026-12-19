@@ -444,3 +444,91 @@ func TestConnectConfigDropsPersistedBuiltInRelay(t *testing.T) {
 		t.Fatalf("effective relay = %q", cfg.Connect.EffectiveRelayURL())
 	}
 }
+func TestHostFavoritesConfigRoundTrip(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.HostFavorites = []HostFavoritesConfig{
+		{
+			HostID:      "ssh-prod",
+			Initialized: true,
+			Items: []FavoriteConfig{
+				{Path: "/home/ops", Kind: "home"},
+				{Path: "/home/ops/Work App", Kind: "custom", Label: "Work App"},
+			},
+		},
+		{HostID: "s3-test", Initialized: true},
+	}
+	if err := Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.HostFavorites) != 2 {
+		t.Fatalf("host favorites len = %d, want 2: %+v", len(loaded.HostFavorites), loaded.HostFavorites)
+	}
+	ssh := loaded.HostFavorites[0]
+	if ssh.HostID != "ssh-prod" || !ssh.Initialized || len(ssh.Items) != 2 {
+		t.Fatalf("unexpected ssh host favorites: %+v", ssh)
+	}
+	if ssh.Items[1].Path != "/home/ops/Work App" || ssh.Items[1].Label != "Work App" || ssh.Items[1].Kind != "custom" {
+		t.Fatalf("unexpected ssh custom favorite: %+v", ssh.Items[1])
+	}
+	s3 := loaded.HostFavorites[1]
+	if s3.HostID != "s3-test" || !s3.Initialized || len(s3.Items) != 0 {
+		t.Fatalf("initialized empty host favorites were not preserved: %+v", s3)
+	}
+}
+
+func TestLoadNormalizesHostFavorites(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	dir := ConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(`[[host_favorites]]
+host_id = " ssh-prod "
+[[host_favorites.items]]
+path = " /home/ops/Work/ "
+label = " Work "
+kind = " CUSTOM "
+
+[[host_favorites]]
+host_id = "ssh-prod"
+initialized = true
+
+[[host_favorites]]
+host_id = "s3-encoded"
+[[host_favorites.items]]
+path = "/d-logs/d-2026"
+kind = "custom"
+label = "2026"
+`)
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.HostFavorites) != 2 {
+		t.Fatalf("expected duplicate host entries to be ignored, got %+v", cfg.HostFavorites)
+	}
+	ssh := cfg.HostFavorites[0]
+	if ssh.HostID != "ssh-prod" || !ssh.Initialized || len(ssh.Items) != 1 {
+		t.Fatalf("unexpected normalized ssh favorites: %+v", ssh)
+	}
+	if ssh.Items[0].Path != "/home/ops/Work" || ssh.Items[0].Label != "Work" || ssh.Items[0].Kind != "custom" {
+		t.Fatalf("unexpected normalized item: %+v", ssh.Items[0])
+	}
+	s3 := cfg.HostFavorites[1]
+	if s3.HostID != "s3-encoded" || !s3.Initialized || len(s3.Items) != 1 || s3.Items[0].Path != "/d-logs/d-2026" {
+		t.Fatalf("unexpected normalized s3 favorites: %+v", s3)
+	}
+}

@@ -571,6 +571,7 @@ func (a *App) buildS3DirMenu(m *ui.Menu, t *Tab, p *s3prov.Provider, dir string)
 	if m.Item(a.t("s3.refresh")).Chosen() && t.Dir == dir {
 		a.refreshTabPreserveSelection(t)
 	}
+	a.appendFavoriteToggleMenuItem(m, t.HostID, dir)
 	if !p.Capabilities().Writable {
 		return
 	}
@@ -613,6 +614,9 @@ func (a *App) buildS3EntryMenu(c *ui.Context, m *ui.Menu, t *Tab, p *s3prov.Prov
 				if sub.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
 					a.splitDirWithEntry(a.paneIDForTab(t), ent, SplitVertical)
 				}
+			})
+			m.Submenu(a.t("menu.more"), func(sub *ui.Menu) {
+				a.appendFavoriteToggleMenuItem(sub, ent.HostID, ent.Path)
 			})
 		} else if p.Capabilities().Writable && m.Item(a.t("s3.replace")).Chosen() {
 			a.pickS3Upload(p, path.Dir(ent.Path), ent.Path)

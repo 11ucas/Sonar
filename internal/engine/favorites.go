@@ -51,6 +51,100 @@ func (e *Engine) SetFavorites(initialized bool, items []config.FavoriteConfig) {
 	e.mu.Unlock()
 }
 
+// SnapshotConfig returns a deep-enough copy of the current configuration for
+// asynchronous persistence without racing background config updates.
+func (e *Engine) SnapshotConfig() config.Config {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.Config == nil {
+		return *config.Default()
+	}
+	cfg := *e.Config
+	cfg.Favorites = slices.Clone(e.Config.Favorites)
+	if e.Config.HostFavorites != nil {
+		cfg.HostFavorites = make([]config.HostFavoritesConfig, len(e.Config.HostFavorites))
+		for i, hf := range e.Config.HostFavorites {
+			cfg.HostFavorites[i] = hf
+			cfg.HostFavorites[i].Items = slices.Clone(hf.Items)
+		}
+	}
+	if e.Config.Shortcuts != nil {
+		cfg.Shortcuts = make(map[string][]string, len(e.Config.Shortcuts))
+		for k, v := range e.Config.Shortcuts {
+			cfg.Shortcuts[k] = slices.Clone(v)
+		}
+	}
+	if e.Config.DefaultApps != nil {
+		cfg.DefaultApps = make(map[string]config.DefaultAppConfig, len(e.Config.DefaultApps))
+		for k, v := range e.Config.DefaultApps {
+			cfg.DefaultApps[k] = v
+		}
+	}
+	cfg.IndexRoots = slices.Clone(e.Config.IndexRoots)
+	cfg.IgnoreNames = slices.Clone(e.Config.IgnoreNames)
+	cfg.CLIAdapters = slices.Clone(e.Config.CLIAdapters)
+	return cfg
+}
+
+// HostFavoritesSnapshot returns a thread-safe copy of the persisted favorite state for hostID.
+func (e *Engine) HostFavoritesSnapshot(hostID provider.HostID) (bool, []config.FavoriteConfig) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.Config == nil {
+		return false, nil
+	}
+	for _, hf := range e.Config.HostFavorites {
+		if hf.HostID == string(hostID) {
+			return hf.Initialized, slices.Clone(hf.Items)
+		}
+	}
+	return false, nil
+}
+
+// SetHostFavorites updates the in-memory persisted favorite state for a remote host.
+func (e *Engine) SetHostFavorites(hostID provider.HostID, initialized bool, items []config.FavoriteConfig) {
+	if hostID == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.Config == nil {
+		return
+	}
+	entry := config.HostFavoritesConfig{
+		HostID:      string(hostID),
+		Initialized: initialized,
+		Items:       slices.Clone(items),
+	}
+	for i := range e.Config.HostFavorites {
+		if e.Config.HostFavorites[i].HostID == string(hostID) {
+			e.Config.HostFavorites[i] = entry
+			return
+		}
+	}
+	e.Config.HostFavorites = append(e.Config.HostFavorites, entry)
+}
+
+// ClearHostFavorites removes the persisted favorite state for a remote host.
+func (e *Engine) ClearHostFavorites(hostID provider.HostID) {
+	if hostID == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.Config == nil || len(e.Config.HostFavorites) == 0 {
+		return
+	}
+	kept := make([]config.HostFavoritesConfig, 0, len(e.Config.HostFavorites))
+	for _, hf := range e.Config.HostFavorites {
+		if hf.HostID == string(hostID) {
+			continue
+		}
+		kept = append(kept, hf)
+	}
+	e.Config.HostFavorites = kept
+}
+
 // ResolveLocalFavorites resolves the current machine's materialized sidebar favorites.
 func (e *Engine) ResolveLocalFavorites(homeDir string) []provider.Favorite {
 	e.mu.RLock()

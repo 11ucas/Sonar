@@ -87,3 +87,25 @@ func TestWrapOptionalJSONDistinguishesNilAndEmpty(t *testing.T) {
 		t.Fatalf("expected nil slice after unmarshal of {}, got %+v", decodedNil.Favorites)
 	}
 }
+
+func TestParsePOSIXXDGUserDirs(t *testing.T) {
+	content := "XDG_DESKTOP_DIR=\"$HOME/桌面\"\n" +
+		"export XDG_DOCUMENTS_DIR=\"$" + "{HOME}/My Docs\"\n" +
+		"XDG_PICTURES_DIR=\"Photos\"\n" +
+		"XDG_MUSIC_DIR=\"$HOME\"\n" +
+		"XDG_VIDEOS_DIR=\"$HOME/\"\n"
+	got := ParsePOSIXXDGUserDirs(content, "/home/ops")
+	want := map[string]string{
+		"XDG_DESKTOP_DIR":   "/home/ops/桌面",
+		"XDG_DOCUMENTS_DIR": "/home/ops/My Docs",
+		"XDG_PICTURES_DIR":  "/home/ops/Photos",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("ParsePOSIXXDGUserDirs = %+v, want %+v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Fatalf("ParsePOSIXXDGUserDirs[%q] = %q, want %q", k, got[k], v)
+		}
+	}
+}

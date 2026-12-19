@@ -31,6 +31,10 @@ func (a *App) refreshSettingsDevices() {
 func (a *App) handleHostChange(change engine.HostChange) {
 	apply := func() {
 		if change.Kind == engine.HostChangeRemoved {
+			a.hostMetaMu.Lock()
+			delete(a.sshProbeInFlight, change.HostID)
+			delete(a.sshProbeAttempted, change.HostID)
+			a.hostMetaMu.Unlock()
 			for _, tab := range a.allTabs() {
 				if tab != nil && tab.HostID == change.HostID {
 					a.navigateTo(tab, provider.LocalHostID, a.homeDir, "")

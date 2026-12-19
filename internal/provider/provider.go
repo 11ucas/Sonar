@@ -192,6 +192,18 @@ type HostFavoritesProvider interface {
 	HostFavorites() ([]Favorite, bool)
 }
 
+// HostOSProvider is optionally implemented by providers that can report the
+// target host's operating system (e.g. SSH hosts after detection).
+type HostOSProvider interface {
+	HostOS() string
+}
+
+// DefaultFavoritesProber is optionally implemented by providers that can
+// discover a remote host's standard user folders on demand.
+type DefaultFavoritesProber interface {
+	ProbeDefaultFavorites(ctx context.Context) ([]Favorite, error)
+}
+
 // UploadSessionInfo reports the active session identifier and durable byte offset
 // on a resumable upload destination.
 type UploadSessionInfo struct {

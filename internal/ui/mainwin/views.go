@@ -47,21 +47,21 @@ func (a *App) viewSidebar(c *ui.Context) {
 
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(0, 8, 16, 8).Gap(2).Children(func() {
-				// FAVORITES (also drag-and-drop move/transfer targets; drop local folders onto header to pin!)
+				// FAVORITES (also drag-and-drop move/transfer targets; drop folders onto header to pin!)
 				favHeader := a.sidebarSectionLabel(c.Key("sidebar:fav-header"), a.t("sidebar.favorites"))
-				isLocalHost := t.HostID == provider.LocalHostID
-				if payload, over := ui.DragOver[DragPayload](favHeader); isLocalHost && over && len(a.payloadLocalDirs(payload)) > 0 {
+				canEditFavorites := a.canEditFavoritesForHost(t.HostID)
+				if payload, over := ui.DragOver[DragPayload](favHeader); canEditFavorites && over && len(a.payloadFavoriteDirsForHost(t, payload)) > 0 {
 					favHeader.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 				}
-				if payload, ok := ui.Drop[DragPayload](favHeader); isLocalHost && ok {
-					for _, dir := range a.payloadLocalDirs(payload) {
-						a.addFavorite(dir)
+				if payload, ok := ui.Drop[DragPayload](favHeader); canEditFavorites && ok {
+					for _, dir := range a.payloadFavoriteDirsForHost(t, payload) {
+						a.addFavoriteForHost(t.HostID, dir)
 					}
 				}
-				if isLocalHost {
+				if canEditFavorites {
 					favHeader.PopoverMenu(func(m *ui.Menu) {
 						if m.Item(a.t("menu.reset_favorites")).Chosen() {
-							a.resetDefaultFavorites()
+							a.resetDefaultFavoritesForHost(t.HostID)
 						}
 					}, a.contextMenuOptions())
 				}
@@ -69,7 +69,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 				a.viewSidebarRecentRow(c, t)
 
 				favorites, favoritesLoading := a.favoritesForHost(t.HostID)
-				canReorderFavs := isLocalHost && !favoritesLoading && len(favorites) > 1
+				canReorderFavs := canEditFavorites && !favoritesLoading && len(favorites) > 1
 				if canReorderFavs {
 					a.favDrag.beginFrame(c, favorites)
 				}
@@ -171,8 +171,12 @@ func (a *App) viewSidebar(c *ui.Context) {
 					*a.favDrag.rowOffset(releasedFavPath) = ui.Point{}
 					if targetIdx != startIdx {
 						oldFavs := append([]favoriteItem(nil), favorites...)
-						if a.moveFavoriteToIndex(releasedFavPath, targetIdx) {
-							a.favDrag.seedReorderTransition(oldFavs, a.favorites, releasedFavPath, releasedFavVisualY, step)
+						if a.moveFavoriteToIndexForHost(t.HostID, releasedFavPath, targetIdx) {
+							newFavs := a.favorites
+							if t.HostID != provider.LocalHostID {
+								newFavs, _ = a.favoritesForHost(t.HostID)
+							}
+							a.favDrag.seedReorderTransition(oldFavs, newFavs, releasedFavPath, releasedFavVisualY, step)
 							a.favDrag.skipDraggablePath = releasedFavPath
 							c.AnimationFrame()
 						}
@@ -183,7 +187,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 				} else if !favoritesLoading && len(favorites) == 0 {
 					ui.Row(c.Key("sidebar:fav-empty")).FillWidth().Padding(4, 8).Gap(6).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, a.t("sidebar.favorites_empty")).FontSize(12).TextColor(p.TextMuted).Grow(1)
-						if isLocalHost {
+						if canEditFavorites {
 							resetBtn := ui.Box(c.Key("sidebar:fav-reset")).Padding(2, 6).Radius(5).Cursor(ui.CursorPointer)
 							if resetBtn.Hovered() {
 								resetBtn.Background(p.BgHover)
@@ -192,7 +196,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 								ui.Text(c, a.t("sidebar.favorites_reset")).FontSize(11).FontWeight(500).TextColor(p.AccentInfo)
 							})
 							if resetBtn.Clicked() {
-								a.resetDefaultFavorites()
+								a.resetDefaultFavoritesForHost(t.HostID)
 							}
 						}
 					})

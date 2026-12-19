@@ -35,18 +35,21 @@ type Config struct {
 	KeyPath  string `json:"keyPath,omitempty"`
 	Password string `json:"password,omitempty"`
 	RootDir  string `json:"rootDir,omitempty"`
+	HostOS   string `json:"hostOS,omitempty"`
 }
 
 // Provider implements provider.FileProvider over standard SSH/SFTP with zero remote installation.
 type Provider struct {
-	cfg     Config
-	mu      sync.Mutex
-	sshConn *ssh.Client
-	sftpCli *sftp.Client
-	homeDir string
-	online  atomic.Bool
-	native  atomic.Bool
-	hasTar  atomic.Bool
+	cfg       Config
+	mu        sync.Mutex
+	sshConn   *ssh.Client
+	sftpCli   *sftp.Client
+	homeDir   string
+	hostOS    string
+	connEpoch atomic.Uint64
+	online    atomic.Bool
+	native    atomic.Bool
+	hasTar    atomic.Bool
 }
 
 func New(cfg Config) *Provider {
@@ -59,6 +62,7 @@ func New(cfg Config) *Provider {
 	p := &Provider{
 		cfg:     cfg,
 		homeDir: cfg.RootDir,
+		hostOS:  strings.ToLower(strings.TrimSpace(cfg.HostOS)),
 	}
 	return p
 }
@@ -67,7 +71,22 @@ func (p *Provider) HostID() provider.HostID { return provider.HostID(p.cfg.HostI
 func (p *Provider) DisplayName() string     { return p.cfg.Name }
 func (p *Provider) Kind() string            { return "ssh" }
 func (p *Provider) Online() bool            { return p.online.Load() }
-func (p *Provider) Config() Config          { return p.cfg }
+func (p *Provider) HostOS() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.hostOS
+}
+
+// ConnectionGeneration increments whenever a new SSH/SFTP connection is established.
+func (p *Provider) ConnectionGeneration() uint64 { return p.connEpoch.Load() }
+
+func (p *Provider) Config() Config {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	cfg := p.cfg
+	cfg.HostOS = p.hostOS
+	return cfg
+}
 
 func (p *Provider) HomeDir() string {
 	p.mu.Lock()
@@ -143,7 +162,7 @@ func (p *Provider) ensureClient(ctx context.Context) (*sftp.Client, error) {
 		return nil, err
 	}
 	sshCli := ssh.NewClient(c, chans, reqs)
-	isDarwin, hasTar := detectHostCaps(ctx, sshCli)
+	remoteOS, hasTar := detectHostCaps(ctx, sshCli)
 	sftpCli, err := sftp.NewClient(sshCli)
 	if err != nil {
 		sshCli.Close()
@@ -160,9 +179,13 @@ func (p *Provider) ensureClient(ctx context.Context) (*sftp.Client, error) {
 	}
 	p.sshConn = sshCli
 	p.sftpCli = sftpCli
+	if remoteOS != "" {
+		p.hostOS = strings.ToLower(strings.TrimSpace(remoteOS))
+	}
 	p.online.Store(true)
-	p.native.Store(isDarwin)
+	p.native.Store(p.hostOS == "darwin")
 	p.hasTar.Store(hasTar)
+	p.connEpoch.Add(1)
 	return sftpCli, nil
 }
 

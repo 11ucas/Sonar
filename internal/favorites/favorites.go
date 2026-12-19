@@ -268,6 +268,55 @@ func ParseXDGUserDirs(content, home string) map[string]string {
 	return out
 }
 
+// ParsePOSIXXDGUserDirs parses user-dirs.dirs for a POSIX remote host using
+// forward-slash paths regardless of the client operating system.
+func ParsePOSIXXDGUserDirs(content, home string) map[string]string {
+	out := make(map[string]string)
+	cleanHome := ""
+	if home != "" {
+		cleanHome = path.Clean(home)
+	}
+	for _, rawLine := range strings.Split(content, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		line = strings.TrimSpace(line)
+		eq := strings.IndexByte(line, '=')
+		if eq <= 0 {
+			continue
+		}
+		key := strings.TrimSpace(line[:eq])
+		val := strings.TrimSpace(line[eq+1:])
+		if key == "" || val == "" {
+			continue
+		}
+		val = unquoteXDGValue(val)
+		if val == "" {
+			continue
+		}
+		if cleanHome != "" {
+			if val == "$HOME" || val == "${HOME}" {
+				continue
+			}
+			if strings.HasPrefix(val, "$HOME/") {
+				val = path.Join(cleanHome, val[len("$HOME/"):])
+			} else if strings.HasPrefix(val, "${HOME}/") {
+				val = path.Join(cleanHome, val[len("${HOME}/"):])
+			} else if !path.IsAbs(val) {
+				val = path.Join(cleanHome, val)
+			}
+		}
+		cleanVal := path.Clean(val)
+		if cleanHome != "" && cleanVal == cleanHome {
+			continue
+		}
+		out[key] = cleanVal
+	}
+	return out
+}
+
 func unquoteXDGValue(val string) string {
 	if len(val) >= 2 && val[0] == '"' && val[len(val)-1] == '"' {
 		inner := val[1 : len(val)-1]

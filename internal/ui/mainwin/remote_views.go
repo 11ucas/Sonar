@@ -308,6 +308,8 @@ func (a *App) submitEditHost() {
 			a.closeHostModal()
 			a.refreshSettingsDevices()
 			a.statusNote = a.tf("note.host_updated", hostName)
+			a.saveConfigAsync()
+			a.notifyPrefsChanged()
 		}
 		if a.win != nil {
 			a.win.Update(finish)
@@ -322,7 +324,13 @@ func (a *App) removeRemoteHost(hostID provider.HostID, name string) {
 		a.statusNote = a.tf("note.remove_host_failed", err.Error())
 		return
 	}
+	a.hostMetaMu.Lock()
+	delete(a.sshProbeInFlight, hostID)
+	delete(a.sshProbeAttempted, hostID)
+	a.hostMetaMu.Unlock()
 	a.statusNote = a.tf("note.removed_host", name)
+	a.saveConfigAsync()
+	a.notifyPrefsChanged()
 }
 
 func (a *App) viewAddHostModal(c *ui.Context) {
@@ -644,7 +652,7 @@ func (a *App) viewFieldLabelRow(c *ui.Context, key, label string, optional bool,
 		if actionLabel != "" && onAction != nil {
 			ui.Spacer(c)
 			disabled := a.addHostBusy || a.addHostPickingKey
-			btn := ui.Row(c.Key("field-action:"+key)).Height(18).PaddingX(5).Radius(4).Gap(4).
+			btn := ui.Row(c.Key("field-action:" + key)).Height(18).PaddingX(5).Radius(4).Gap(4).
 				AlignItems(ui.Center).Cursor(ui.CursorPointer).
 				Role(ui.RoleButton).Label(actionLabel).Disabled(disabled)
 			fg := p.TextSecondary

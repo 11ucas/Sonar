@@ -16,9 +16,9 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func detectHostCaps(ctx context.Context, cli *ssh.Client) (isDarwin, hasTar bool) {
+func detectHostCaps(ctx context.Context, cli *ssh.Client) (remoteOS string, hasTar bool) {
 	if cli == nil || ctx.Err() != nil {
-		return false, false
+		return "", false
 	}
 	detectCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
@@ -39,10 +39,10 @@ func detectHostCaps(ctx context.Context, cli *ssh.Client) (isDarwin, hasTar bool
 				_ = r.session.Close()
 			}
 		}()
-		return false, false
+		return "", false
 	case r := <-ch:
 		if r.err != nil || r.session == nil {
-			return false, false
+			return "", false
 		}
 		session = r.session
 	}
@@ -50,16 +50,19 @@ func detectHostCaps(ctx context.Context, cli *ssh.Client) (isDarwin, hasTar bool
 	out, err := session.CombinedOutput(`u=$(uname -s 2>/dev/null || true); t=0; command -v tar >/dev/null 2>&1 && t=1; printf '%s|%s\n' "$u" "$t"`)
 	if err != nil {
 		// Fall back to checking uname only if /bin/sh syntax differs.
-		return detectDarwin(ctx, cli), false
+		if detectDarwin(ctx, cli) {
+			return "darwin", false
+		}
+		return "", false
 	}
 	parts := strings.SplitN(strings.TrimSpace(string(out)), "|", 2)
 	if len(parts) >= 1 {
-		isDarwin = strings.EqualFold(strings.TrimSpace(parts[0]), "darwin")
+		remoteOS = strings.ToLower(strings.TrimSpace(parts[0]))
 	}
 	if len(parts) == 2 {
 		hasTar = strings.TrimSpace(parts[1]) == "1"
 	}
-	return isDarwin, hasTar
+	return remoteOS, hasTar
 }
 
 // BeginOrResumeUpload creates or resumes a deterministic hidden .sonar.part sibling over SFTP.

@@ -372,6 +372,8 @@ func (e *Engine) AddSSHHost(ctx context.Context, cfg sshprov.Config) (*sshprov.P
 	}); err != nil {
 		return nil, err
 	}
+	// A newly added SSH host starts fresh; ignore any orphaned favorites for a reused host ID.
+	e.ClearHostFavorites(sp.HostID())
 	e.notifyHostChange(HostChangeAdded, sp.HostID())
 	return sp, nil
 }
@@ -412,6 +414,7 @@ func (e *Engine) RemoveHost(ctx context.Context, hostID provider.HostID) error {
 	if err := e.Store.DeleteHost(ctx, string(hostID)); err != nil {
 		return err
 	}
+	e.ClearHostFavorites(hostID)
 	if p, ok := e.Registry.Get(hostID); ok {
 		if sp, ok := p.(*sshprov.Provider); ok {
 			_ = sp.Close()
