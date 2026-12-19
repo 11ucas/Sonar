@@ -21,6 +21,7 @@ type secondInstanceRequest struct {
 	SendHost    provider.HostID
 	SendPaths   []string
 	OpenTargets []openTarget
+	NewWindow   bool
 }
 
 // parseOpenArgs extracts local folder/file paths from GUI launch arguments.
@@ -146,7 +147,23 @@ func secondInstanceRequestFromArgs(args []string, workingDir string, stat func(s
 		return secondInstanceRequest{}
 	}
 	paths := parseOpenArgs(args, workingDir)
-	return secondInstanceRequest{OpenTargets: resolveOpenTargets(paths, stat)}
+	return secondInstanceRequest{
+		OpenTargets: resolveOpenTargets(paths, stat),
+		NewWindow:   hasOpenFlag(args, "--new-window"),
+	}
+}
+
+// hasOpenFlag reports whether flag appears before the literal "--" separator.
+func hasOpenFlag(args []string, flag string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			return false
+		}
+		if arg == flag {
+			return true
+		}
+	}
+	return false
 }
 
 func isSendInvocation(args []string) bool {

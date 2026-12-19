@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -439,11 +440,7 @@ func (a *App) viewOSMenuStatusCard(c *ui.Context) {
 		ui.Icon(c, theme.IconSend).Size(14, 14).TextColor(p.TextSecondary)
 		ui.Column(c).Grow(1).Gap(2).Children(func() {
 			ui.Text(c, a.t("transfer.os_menu_title")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary)
-			descKey := "transfer.os_menu_macos_desc"
-			if st.Managed {
-				descKey = "transfer.os_menu_linux_desc"
-			}
-			ui.Text(c, a.t(descKey)).FontSize(11).TextColor(p.TextMuted)
+			ui.Text(c, a.t(osMenuDescriptionKey(runtime.GOOS, st))).FontSize(11).TextColor(p.TextMuted)
 		})
 		if st.Managed {
 			lbl := a.t("transfer.os_menu_install")
@@ -459,16 +456,31 @@ func (a *App) viewOSMenuStatusCard(c *ui.Context) {
 				ui.Text(c, lbl).FontSize(11).TextColor(p.TextPrimary).SingleLine()
 			})
 			if btn.Clicked() {
+				var err error
 				if st.Installed {
-					_ = osmenu.Uninstall()
+					err = osmenu.Uninstall()
 				} else {
-					_ = osmenu.Install()
+					err = osmenu.Install()
+				}
+				if err != nil {
+					a.statusNote = err.Error()
 				}
 			}
 		} else {
 			ui.Text(c, a.t("transfer.os_menu_installed")).FontSize(11).TextColor(p.TechBlue).SingleLine()
 		}
 	})
+}
+
+func osMenuDescriptionKey(goos string, st osmenu.Status) string {
+	switch {
+	case goos == "windows":
+		return "transfer.os_menu_windows_desc"
+	case st.Managed:
+		return "transfer.os_menu_linux_desc"
+	default:
+		return "transfer.os_menu_macos_desc"
+	}
 }
 
 func (a *App) transferPillBtn(c *ui.Context, key, label string, active bool, onClick func()) {

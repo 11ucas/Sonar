@@ -4,9 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/egoist/mygo"
 )
 
 // OpenLocalPath opens a local folder or file in a new workspace tab of this window.
@@ -30,7 +32,22 @@ func (a *App) openLocalPath(path string) {
 	if !ok {
 		return
 	}
+	if !ent.IsDir {
+		recordSystemRecentDocument(ent.Path)
+	}
 	a.openEntryInNewTabInPaneWithPreview(a.activeDirPaneID, ent, !ent.IsDir)
+}
+
+// recordSystemRecentDocument records local files opened from the OS shell with
+// the system recent-documents list (Windows Jump List Recent category).
+func recordSystemRecentDocument(path string) {
+	if runtime.GOOS != "windows" || strings.TrimSpace(path) == "" {
+		return
+	}
+	if !mygo.App.IsReady() {
+		return
+	}
+	_ = mygo.App.AddRecentDocument(path)
 }
 
 func (a *App) localEntryForPath(path string) (provider.Entry, bool) {

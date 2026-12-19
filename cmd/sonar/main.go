@@ -200,6 +200,7 @@ func runGUI() {
 	}
 	prof := newStartupProfiler()
 	prof.mark("main.start", 0)
+	ensureWindowsShellIntegration()
 
 	cwd, _ := os.Getwd()
 	initialSendHost, initialSendPaths, hasInitialSend := parseSendArgs(os.Args, cwd)
@@ -507,6 +508,7 @@ func runGUI() {
 				}
 			}
 			applyMacAppMenu(eng.Config.Language)
+			applyJumpListTasks(eng.Config.Language)
 			updateTrayQuickJumpAccelerator(effectiveGlobalShortcut())
 			if spaceHUD != nil {
 				spaceHUD.SetLanguage(eng.Config.Language)
@@ -806,6 +808,32 @@ func runGUI() {
 		}()
 	}
 
+	openNewWindow := func(targets []openTarget) {
+		go func() {
+			<-engReady
+			if engErr != nil || eng == nil {
+				return
+			}
+			routeMu.Lock()
+			defer routeMu.Unlock()
+			initialTarget := mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir)
+			var remaining []openTarget
+			if len(targets) > 0 {
+				initialTarget = windowTargetForOpenTarget(targets[0])
+				remaining = targets[1:]
+			}
+			cur := openWindow(initialTarget, false)
+			if cur == nil {
+				return
+			}
+			cur.ShowWindow()
+			for _, target := range remaining {
+				cur.OpenLocalPath(target.Path)
+			}
+			mygo.App.Focus()
+		}()
+	}
+
 	// macOS Launch Services delivers files and folders opened from Finder or
 	// other apps through application:openURLs:, which MyGo exposes as OnOpenFile.
 	// Register before Run so paths opened during launch are captured as well.
@@ -822,6 +850,10 @@ func runGUI() {
 		req := secondInstanceRequestFromArgs(args, workingDir, os.Stat)
 		if req.Send {
 			openSendModal(req.SendHost, req.SendPaths)
+			return
+		}
+		if req.NewWindow {
+			openNewWindow(req.OpenTargets)
 			return
 		}
 		if len(req.OpenTargets) == 0 {
@@ -904,6 +936,7 @@ func runGUI() {
 			go spaceHUD.Start()
 		}
 		applyMacAppMenu(cfg.Language)
+		applyJumpListTasks(cfg.Language)
 		registerMacOSServices(func(paths []string) {
 			openSendModal("", paths)
 		})
