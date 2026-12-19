@@ -559,11 +559,17 @@ func (a *App) ensureClipboard() *FileClipboard {
 }
 
 func (a *App) clipboardEmpty() bool {
-	if a.clipboard != nil {
-		return a.clipboard.Empty()
+	if bridge := a.systemClipboardBridge(); bridge != nil {
+		bridge.Refresh()
 	}
-	if a.eng != nil && a.eng.Clipboard != nil {
-		return a.eng.Clipboard.Empty()
+	if a.clipboard != nil && !a.clipboard.Empty() {
+		return false
+	}
+	if a.eng != nil && a.eng.Clipboard != nil && !a.eng.Clipboard.Empty() {
+		return false
+	}
+	if bridge := a.systemClipboardBridge(); bridge != nil && len(bridge.System().Paths) > 0 {
+		return false
 	}
 	return true
 }
@@ -580,7 +586,7 @@ func (a *App) copySpaceItemsToClipboard(items []spacepkg.Item, cut bool) {
 		})
 	}
 	cb := a.ensureClipboard()
-	cb.Set(clItems, cut)
+	a.setClipboardEntries(cb, clItems, cut)
 	if cut {
 		if len(items) == 1 {
 			a.statusNote = a.tf("note.cut_one", items[0].Name)

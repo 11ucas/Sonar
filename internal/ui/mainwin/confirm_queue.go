@@ -61,6 +61,17 @@ func (a *App) confirmThen(req *confirmRequest, onDone func(bool)) {
 	}
 }
 
+// showNotice queues an informational dialog with a single OK action. It never
+// blocks and is used for clear degradation messages (for example pasting OS
+// files into a remote/object-storage view).
+func (a *App) showNotice(title, message string) {
+	a.confirmThen(&confirmRequest{
+		title:   title,
+		message: message,
+		action:  a.t("dialog.ok"),
+	}, nil)
+}
+
 func (a *App) enqueueConfirm(req *confirmRequest) bool {
 	a.confirmMu.Lock()
 	if a.confirmClosed {
@@ -220,9 +231,13 @@ func (a *App) viewConfirmPanel(c *ui.Context, req *confirmRequest) {
 		}
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-			cancelBtn := a.glassActionButton(c, "confirm:cancel", req.cancel, glassControlNeutral)
-			if !req.focused {
-				cancelBtn.AutoFocus()
+			cancelClicked := false
+			if req.cancel != "" {
+				cancelBtn := a.glassActionButton(c, "confirm:cancel", req.cancel, glassControlNeutral)
+				if !req.focused {
+					cancelBtn.AutoFocus()
+				}
+				cancelClicked = cancelBtn.Clicked()
 			}
 
 			actionBtn := a.glassActionButton(c, "confirm:action", req.action, actionKind)
@@ -230,7 +245,7 @@ func (a *App) viewConfirmPanel(c *ui.Context, req *confirmRequest) {
 			switch {
 			case actionBtn.Clicked():
 				a.resolveConfirm(req, true)
-			case cancelBtn.Clicked():
+			case cancelClicked:
 				a.resolveConfirm(req, false)
 			case c.Shortcut(0, ui.KeyEnter):
 				a.resolveConfirm(req, false)

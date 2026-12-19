@@ -540,28 +540,29 @@ type App struct {
 	onGlobalShortcutChange  func(string) error
 
 	// Top-left device selector, interaction tracking, and multi-window support
-	chromePlatform    string // defaults to runtime.GOOS ("darwin" | "linux" | "windows")
-	initialHostID     provider.HostID
-	initialDir        string
-	windowInteracted  bool
-	deviceMenuOpen    bool
-	openWindowFn      func(target WindowTarget)
-	openSpaceWindowFn func()
-	closeWindowFn     func()
-	spaceWindow       bool
-	unsubSpace        func()
-	spaceResultOpen   bool
-	spaceResult       *spacepkg.BatchResult
-	spaceResultTitle  string
-	onPrefsChanged    func()
-	unsubIndexSync    func()
-	unsubIndexStatus  func()
-	unsubHostChange   func()
-	unsubConnect      func()
-	unsubPreviewSaved func()
-	unsubTheme        func()
-	unsubUpdater      func()
-	unsubFocus        func()
+	chromePlatform       string // defaults to runtime.GOOS ("darwin" | "linux" | "windows")
+	initialHostID        provider.HostID
+	initialDir           string
+	windowInteracted     bool
+	deviceMenuOpen       bool
+	openWindowFn         func(target WindowTarget)
+	openSpaceWindowFn    func()
+	closeWindowFn        func()
+	spaceWindow          bool
+	unsubSpace           func()
+	spaceResultOpen      bool
+	spaceResult          *spacepkg.BatchResult
+	spaceResultTitle     string
+	onPrefsChanged       func()
+	unsubIndexSync       func()
+	unsubIndexStatus     func()
+	unsubHostChange      func()
+	unsubConnect         func()
+	unsubPreviewSaved    func()
+	unsubTheme           func()
+	unsubUpdater         func()
+	unsubFocus           func()
+	unsubSystemClipboard func()
 
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
 	dirWatcher *index.DirWatcher
@@ -1402,13 +1403,32 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		a.unsubFocus()
 		a.unsubFocus = nil
 	}
+	if a.unsubSystemClipboard != nil {
+		a.unsubSystemClipboard()
+		a.unsubSystemClipboard = nil
+	}
+	if bridge := a.systemClipboardBridge(); bridge != nil {
+		a.unsubSystemClipboard = bridge.Subscribe(func() {
+			if win := a.win; win != nil {
+				win.Update(func() {
+					if a.win == nil {
+						return
+					}
+					a.syncSystemClipboard()
+					win.Invalidate()
+				})
+			}
+		})
+	}
 	a.unsubFocus = win.OnFocus(func() {
 		if a.win != nil {
 			a.win.Update(func() {
+				a.syncSystemClipboard()
 				a.refreshVisibleRecentTabsOnFocus()
 				a.refreshVisibleSpaceTabsOnFocus()
 				a.retryVisibleDirPermissionTabs()
 				a.refreshLocationsAsync()
+				win.Invalidate()
 			})
 		}
 	})
@@ -1607,6 +1627,10 @@ func (a *App) Close() {
 	if a.unsubFocus != nil {
 		a.unsubFocus()
 		a.unsubFocus = nil
+	}
+	if a.unsubSystemClipboard != nil {
+		a.unsubSystemClipboard()
+		a.unsubSystemClipboard = nil
 	}
 	if a.dirWatcher != nil {
 		_ = a.dirWatcher.Close()
@@ -3948,7 +3972,7 @@ func (a *App) copyEntriesToClipboard(t *Tab, ents []provider.Entry, cut bool) {
 		paths = append(paths, e.Path)
 	}
 	cb := a.ensureClipboard()
-	cb.Set(items, cut)
+	a.setClipboardEntries(cb, items, cut)
 	if cut {
 		if len(paths) == 1 {
 			a.statusNote = a.tf("note.cut_one", ents[0].Name)
@@ -3969,15 +3993,21 @@ func (a *App) pasteClipboard(t *Tab) {
 }
 
 func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
-	if t != nil && isS3Host(t.HostID) {
+	if t == nil || t.CategoryID != "" {
 		return
 	}
-	cb := a.clipboard
-	if cb == nil && a.eng != nil && a.eng.Clipboard != nil {
-		cb = a.eng.Clipboard
+	items, isCut, fromSystem := a.clipboardPasteSource()
+	if len(items) == 0 {
+		return
 	}
-	items, isCut := cb.Snapshot()
-	if len(items) == 0 || t == nil || t.CategoryID != "" {
+	if isS3Host(t.HostID) {
+		if fromSystem {
+			a.showSystemClipboardLocalOnlyNotice()
+		}
+		return
+	}
+	if fromSystem && t.HostID != provider.LocalHostID {
+		a.showSystemClipboardLocalOnlyNotice()
 		return
 	}
 	if targetDir == "" {
@@ -4047,7 +4077,26 @@ func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 		}
 	}
 	if isCut && res.FailedCount() == 0 {
+		cb := a.ensureClipboard()
 		cb.Clear()
+		if bridge := a.systemClipboardBridge(); bridge != nil {
+			if fromSystem {
+				bridge.Clear()
+			} else {
+				paths := make([]string, 0, len(filtered))
+				allLocal := true
+				for _, it := range filtered {
+					if it.HostID != provider.LocalHostID {
+						allLocal = false
+						break
+					}
+					paths = append(paths, it.Path)
+				}
+				if allLocal {
+					bridge.ClearIfOwned(paths, true)
+				}
+			}
+		}
 	}
 	if a.effectiveViewMode(t) == ViewTree && cleanPathForHost(t.HostID, targetDir) != cleanPathForHost(t.HostID, t.Dir) {
 		t.ensureTreeMaps()
