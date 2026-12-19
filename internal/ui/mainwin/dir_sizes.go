@@ -16,12 +16,36 @@ func (a *App) AutoFolderSize() bool {
 	return a.eng.Config.AutoFolderSize
 }
 
+// setAutoFolderSizeFromSettings handles the General settings switch. Enabling
+// requires an explicit confirmation because recursive folder scans increase
+// memory and battery use.
+func (a *App) setAutoFolderSizeFromSettings(enabled bool) {
+	if !enabled {
+		a.SetAutoFolderSize(false)
+		return
+	}
+	if a.AutoFolderSize() {
+		return
+	}
+	a.confirmThen(&confirmRequest{
+		title:   a.t("settings.auto_folder_size_warn_title"),
+		message: a.t("settings.auto_folder_size_warn_message"),
+		action:  a.t("settings.auto_folder_size_warn_action"),
+		cancel:  a.t("dialog.cancel"),
+	}, func(confirmed bool) {
+		if confirmed {
+			a.SetAutoFolderSize(true)
+		}
+	})
+}
+
 // SetAutoFolderSize persists the General setting and immediately updates visible views.
 func (a *App) SetAutoFolderSize(enabled bool) {
 	if a == nil || a.eng == nil || a.eng.Config == nil || a.eng.Config.AutoFolderSize == enabled {
 		return
 	}
 	a.eng.Config.AutoFolderSize = enabled
+	a.eng.Config.AutoFolderSizeSet = true
 	if a.dirSizes != nil {
 		a.dirSizes.SetEnabled(enabled)
 	}

@@ -200,8 +200,8 @@ func TestAutoFolderSizeConfigPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load default failed: %v", err)
 	}
-	if !cfg.AutoFolderSize {
-		t.Fatal("expected AutoFolderSize default to be true")
+	if cfg.AutoFolderSize {
+		t.Fatal("expected AutoFolderSize default to be false")
 	}
 
 	dir := ConfigDir()
@@ -215,11 +215,12 @@ func TestAutoFolderSizeConfigPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load legacy config failed: %v", err)
 	}
-	if !cfg.AutoFolderSize {
-		t.Fatal("expected legacy config without auto_folder_size to default to true")
+	if cfg.AutoFolderSize {
+		t.Fatal("expected legacy config without auto_folder_size to default to false")
 	}
 
-	cfg.AutoFolderSize = false
+	cfg.AutoFolderSize = true
+	cfg.AutoFolderSizeSet = true
 	if err := Save(cfg); err != nil {
 		t.Fatalf("Save failed: %v", err)
 	}
@@ -227,7 +228,31 @@ func TestAutoFolderSizeConfigPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load saved config failed: %v", err)
 	}
-	if reloaded.AutoFolderSize {
+	if !reloaded.AutoFolderSize {
+		t.Fatal("expected reloaded AutoFolderSize to be true")
+	}
+	// Legacy configs persisted the old default value without an explicit
+	// choice marker and must migrate to the new off default.
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("theme = \"dark\"\nauto_folder_size = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	migrated, err := Load()
+	if err != nil {
+		t.Fatalf("Load legacy enabled config failed: %v", err)
+	}
+	if migrated.AutoFolderSize {
+		t.Fatal("legacy config without explicit auto_folder_size choice should migrate to off")
+	}
+
+	reloaded.AutoFolderSize = false
+	if err := Save(reloaded); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+	reloadedAgain, err := Load()
+	if err != nil {
+		t.Fatalf("Load saved config failed: %v", err)
+	}
+	if reloadedAgain.AutoFolderSize {
 		t.Fatal("expected reloaded AutoFolderSize to be false")
 	}
 }

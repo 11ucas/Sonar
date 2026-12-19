@@ -137,6 +137,28 @@ func TestManagerInvalidatesRelatedCache(t *testing.T) {
 	}
 }
 
+func TestManagerInvalidatingParentKeepsDescendantCountCache(t *testing.T) {
+	root := t.TempDir()
+	child := filepath.Join(root, "child")
+	m := NewManager(Options{
+		Workers: 1,
+		Scan: func(context.Context, string) Result {
+			return Result{Count: 4, Complete: true}
+		},
+	})
+	defer m.Close()
+	m.SetScopes(map[string][]string{"a": {root, child}})
+	waitForCount(t, m, child)
+	m.SetScopes(nil)
+	m.Invalidate(root)
+	if _, _, ok := m.Lookup(root); ok {
+		t.Fatal("invalidating the changed directory left its count cache intact")
+	}
+	if got, _, ok := m.Lookup(child); !ok || got != 4 {
+		t.Fatalf("invalidating a parent should keep unchanged descendant counts, got %d ok=%v", got, ok)
+	}
+}
+
 func TestManagerRefreshesExpiredVisibleCount(t *testing.T) {
 	root := t.TempDir()
 	var scans atomic.Int32

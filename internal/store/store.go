@@ -135,8 +135,8 @@ func Open(dbPath string) (*Store, error) {
 			db.Close()
 			return nil, err
 		}
-		rdb.SetMaxOpenConns(4)
-		rdb.SetMaxIdleConns(4)
+		rdb.SetMaxOpenConns(2)
+		rdb.SetMaxIdleConns(2)
 		s.readDB = rdb
 	}
 	return s, nil

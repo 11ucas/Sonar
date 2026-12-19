@@ -177,8 +177,9 @@ func (m *Manager) Lookup(path string) (int64, bool) {
 	return entry.bytes, true
 }
 
-// Invalidate drops cached sizes for paths inside or containing any changed
-// path, and schedules a refresh when the path is still visible.
+// Invalidate drops cached sizes for changed paths and their ancestors, then
+// schedules a refresh when those paths are still visible. Descendant sizes stay
+// valid: a change inside a directory does not alter its children's totals.
 func (m *Manager) Invalidate(paths ...string) {
 	if m == nil || len(paths) == 0 {
 		return
@@ -192,7 +193,7 @@ func (m *Manager) Invalidate(paths ...string) {
 	m.mu.Lock()
 	for cached := range m.cache {
 		for _, changed := range cleaned {
-			if pathsRelated(cached, changed) {
+			if cacheAffectedByChange(cached, changed) {
 				delete(m.cache, cached)
 				delete(m.failed, cached)
 				break
@@ -201,7 +202,7 @@ func (m *Manager) Invalidate(paths ...string) {
 	}
 	for path := range m.failed {
 		for _, changed := range cleaned {
-			if pathsRelated(path, changed) {
+			if cacheAffectedByChange(path, changed) {
 				delete(m.failed, path)
 				break
 			}
@@ -209,7 +210,7 @@ func (m *Manager) Invalidate(paths ...string) {
 	}
 	for path := range m.jobs {
 		for _, changed := range cleaned {
-			if pathsRelated(path, changed) {
+			if cacheAffectedByChange(path, changed) {
 				m.removeJobLocked(path)
 				break
 			}
@@ -218,7 +219,7 @@ func (m *Manager) Invalidate(paths ...string) {
 	if m.enabled {
 		for path := range m.wanted {
 			for _, changed := range cleaned {
-				if pathsRelated(path, changed) {
+				if cacheAffectedByChange(path, changed) {
 					m.enqueueLocked(path)
 					break
 				}
@@ -429,8 +430,11 @@ func (m *Manager) signalUpdate() {
 	m.notifyMu.Unlock()
 }
 
-func pathsRelated(a, b string) bool {
-	return a == b || pathContains(a, b) || pathContains(b, a)
+// cacheAffectedByChange reports whether a cached folder path is affected by a
+// change at changed. Only the changed directory and its ancestors change size;
+// cached descendants keep their totals.
+func cacheAffectedByChange(cached, changed string) bool {
+	return cached == changed || pathContains(cached, changed)
 }
 
 func pathContains(parent, child string) bool {

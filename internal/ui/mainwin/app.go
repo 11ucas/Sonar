@@ -682,7 +682,7 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 		homeDir:                home,
 		chromePlatform:         runtime.GOOS,
 		settingsTab:            SettingsTabGeneral,
-		thumbs:                 NewThumbCache(360, nil),
+		thumbs:                 NewThumbCache(defaultThumbCacheCapacity, nil),
 		appNames:               newAppNameCache(defaultAppNameCacheCap, nil),
 		deferredInit:           deferLoad,
 		macPermission:          newMacOSPermissionProvider(),
@@ -1578,8 +1578,11 @@ func (a *App) Close() {
 		_ = a.dirWatcher.Close()
 		a.dirWatcher = nil
 	}
-	a.thumbs.SetFileIconLoader(nil)
-	a.thumbs.SetOnReady(nil)
+	if a.thumbs != nil {
+		a.thumbs.SetFileIconLoader(nil)
+		a.thumbs.SetOnReady(nil)
+		a.thumbs.Close()
+	}
 	if a.appNames != nil {
 		a.appNames.Close()
 	}
