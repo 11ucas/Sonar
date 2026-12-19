@@ -450,6 +450,26 @@ type App struct {
 	remotePicker          *remotePickerState
 	unsubTransfers        func()
 
+	// Sonar Sync settings, modal, history and folder-picker state
+	settingsSyncHistoryOpen     bool
+	settingsSyncHistoryConfigID string
+	settingsSyncHistoryPath     string
+	settingsSyncHistoryIsDir    bool
+	settingsSyncHistoryRows     []store.SyncHistoryRecord
+	settingsSyncHistoryLimit    int
+	syncEditOpen                bool
+	syncEditID                  string
+	syncDraft                   syncDraftState
+	syncDraftErr                string
+	syncRulePicker              string
+	syncSelectOpen              map[string]*bool
+	syncDeviceSelectOpen        bool
+	syncFolderPickerOpen        bool
+	syncFolderPicker            *syncFolderPickerState
+	syncPickerTargetDeviceOnly  bool
+	pickSyncSourceDirFn         func(defaultDir string) (string, bool)
+	unsubSync                   func()
+
 	// Unified Settings modal state
 	settingsOpen           bool
 	settingsTab            string
@@ -760,6 +780,9 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	a.unsubHostChange = eng.AddOnHostChange(a.handleHostChange)
 	if eng.Transfers != nil {
 		a.unsubTransfers = eng.Transfers.Subscribe(a.handleTransferChange)
+	}
+	if eng.Sync != nil {
+		a.unsubSync = eng.Sync.Subscribe(a.handleSyncChange)
 	}
 	a.unsubConnect = eng.AddOnConnectChange(func(status connectivity.HostStatus) {
 		if a.win == nil {
@@ -1599,6 +1622,10 @@ func (a *App) Close() {
 	if a.unsubTransfers != nil {
 		a.unsubTransfers()
 		a.unsubTransfers = nil
+	}
+	if a.unsubSync != nil {
+		a.unsubSync()
+		a.unsubSync = nil
 	}
 	if a.unsubSpace != nil {
 		a.unsubSpace()
@@ -4386,6 +4413,20 @@ func (a *App) View(c *ui.Context) {
 		a.viewSettingsModal(c)
 	}) {
 		a.onSettingsModalClosed()
+	}
+
+	// Sonar Sync create/edit modal sits above Settings.
+	if a.viewModal(c, "modal:sync-edit", &a.syncEditOpen, false, func() {
+		a.viewSyncEditModal(c)
+	}) {
+		a.closeSyncEditModal()
+	}
+
+	// Sonar Sync target folder picker sits above the edit modal.
+	if a.viewModal(c, "modal:sync-folder-picker", &a.syncFolderPickerOpen, false, func() {
+		a.viewSyncFolderPickerModal(c)
+	}) {
+		a.closeSyncFolderPicker()
 	}
 
 	// Default App Picker Modal (opened from Settings -> Default Apps)

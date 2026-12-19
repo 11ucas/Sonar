@@ -36,7 +36,7 @@ On Windows, verify a downloaded artifact with:
 Get-AuthenticodeSignature .\Sonar-<version>-windows-amd64-setup.exe | Format-List Status, SignerCertificate
 ```
 
-Signed releases show a valid Authenticode signature issued to SignPath Foundation and include a timestamp.
+Signed releases show a valid Authenticode signature issued to SignPath Foundation and include a timestamp. Setup and configuration details are in [docs/windows-signing.md](docs/windows-signing.md).
 
 ## Privacy policy
 

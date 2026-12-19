@@ -24,7 +24,17 @@ STAGE="${DIST_DIR}/${STAGE_NAME}"
 rm -rf "${STAGE}"
 mkdir -p "${STAGE}"
 
-"${ROOT_DIR}/packaging/windows/build-binaries.sh" "${ARCH}" "${VERSION}" "${STAGE}"
+if [[ -n "${SONAR_WINDOWS_BINARIES_DIR:-}" ]]; then
+  for name in sonar.exe sonar-cli.exe; do
+    if [[ ! -f "${SONAR_WINDOWS_BINARIES_DIR}/${name}" ]]; then
+      echo "Missing prebuilt binary: ${SONAR_WINDOWS_BINARIES_DIR}/${name}" >&2
+      exit 1
+    fi
+    cp "${SONAR_WINDOWS_BINARIES_DIR}/${name}" "${STAGE}/${name}"
+  done
+else
+  "${ROOT_DIR}/packaging/windows/build-binaries.sh" "${ARCH}" "${VERSION}" "${STAGE}"
+fi
 
 cp "${ROOT_DIR}/README.md" "${STAGE}/README.md"
 cp "${ROOT_DIR}/LICENSE" "${STAGE}/LICENSE"

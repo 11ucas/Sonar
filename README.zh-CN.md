@@ -185,6 +185,7 @@ rename = ["F2", ""]
 - [远程设备与对象存储](docs/remote-hosts.md)
 - [配置](docs/configuration.md)
 - [macOS 本机签名构建](docs/macos-signing.md)
+- [Windows 代码签名](docs/windows-signing.md)
 - [Android 构建](android/README.md) · [Sonar Connect 中转服务](connectivity/README.md)
 
 ## 参与贡献
