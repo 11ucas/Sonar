@@ -1,0 +1,209 @@
+; Sonar traditional Windows installer (NSIS / MUI2).
+; Cross-built from macOS or Linux by packaging/windows/build-installer.sh.
+;
+; Defines passed by the build script:
+;   VERSION         release version (may include -alpha/-rc suffixes)
+;   ARCH            amd64 | arm64
+;   NUMERIC_VERSION x.x.x.x for the PE version resource
+;   STAGE_DIR       directory containing sonar.exe, sonar-cli.exe, sonar.ico, README.md, LICENSE
+;   ICON_FILE       path to packaging/icon.ico
+;   OUTFILE         output installer .exe path
+
+Unicode true
+RequestExecutionLevel user
+ShowInstDetails nevershow
+ShowUninstDetails nevershow
+AutoCloseWindow true
+BrandingText "Sonar ${VERSION}"
+
+!ifndef VERSION
+  !define VERSION "0.0.0"
+!endif
+!ifndef ARCH
+  !define ARCH "amd64"
+!endif
+!ifndef NUMERIC_VERSION
+  !define NUMERIC_VERSION "0.0.0.0"
+!endif
+!ifndef STAGE_DIR
+  !error "STAGE_DIR must be defined"
+!endif
+!ifndef ICON_FILE
+  !error "ICON_FILE must be defined"
+!endif
+!ifndef OUTFILE
+  !define OUTFILE "Sonar-${VERSION}-windows-${ARCH}-setup.exe"
+!endif
+
+Name "Sonar"
+OutFile "${OUTFILE}"
+InstallDir "$LOCALAPPDATA\Programs\Sonar"
+InstallDirRegKey HKCU "Software\Sonar" "InstallDir"
+
+VIProductVersion "${NUMERIC_VERSION}"
+VIAddVersionKey "ProductName" "Sonar"
+VIAddVersionKey "CompanyName" "Sonar"
+VIAddVersionKey "FileDescription" "Sonar Setup"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "LegalCopyright" "MIT License"
+
+!include "MUI2.nsh"
+
+!define MUI_ABORTWARNING
+!define MUI_ICON "${ICON_FILE}"
+!define MUI_UNICON "${ICON_FILE}"
+
+; Language IDs: 1033 = English, 2052 = Simplified Chinese, 1028 = Traditional Chinese.
+LangString SEC_MAIN 1033 "Sonar application"
+LangString SEC_MAIN 2052 "Sonar 主程序"
+LangString SEC_MAIN 1028 "Sonar 主程式"
+LangString SEC_MAIN_DESC 1033 "Install Sonar, the command-line tool, documentation, Start Menu shortcuts, and the uninstaller."
+LangString SEC_MAIN_DESC 2052 "安装 Sonar 主程序、命令行工具、文档、开始菜单快捷方式和卸载程序。"
+LangString SEC_MAIN_DESC 1028 "安裝 Sonar 主程式、命令列工具、文件、開始功能表捷徑和解除安裝程式。"
+LangString SEC_DESKTOP 1033 "Desktop shortcut"
+LangString SEC_DESKTOP 2052 "创建桌面快捷方式"
+LangString SEC_DESKTOP 1028 "建立桌面捷徑"
+LangString SEC_DESKTOP_DESC 1033 "Place a Sonar shortcut on the desktop."
+LangString SEC_DESKTOP_DESC 2052 "在桌面放置 Sonar 快捷方式。"
+LangString SEC_DESKTOP_DESC 1028 "在桌面放置 Sonar 捷徑。"
+LangString FINISH_RUN 1033 "Launch Sonar"
+LangString FINISH_RUN 2052 "启动 Sonar"
+LangString FINISH_RUN 1028 "啟動 Sonar"
+LangString WEBVIEW2_MISSING 1033 "Sonar needs the Microsoft Edge WebView2 Runtime, which was not found on this computer.$\r$\n$\r$\nClick Yes to open the official download page in your browser, install the runtime, then continue. You can also finish installing Sonar now and install WebView2 later."
+LangString WEBVIEW2_MISSING 2052 "Sonar 需要 Microsoft Edge WebView2 Runtime，但当前电脑尚未安装。$\r$\n$\r$\n点击「是」在浏览器中打开官方下载页，安装运行时后再继续；也可以先完成 Sonar 安装，稍后自行安装 WebView2。"
+LangString WEBVIEW2_MISSING 1028 "Sonar 需要 Microsoft Edge WebView2 Runtime，但這部電腦尚未安裝。$\r$\n$\r$\n按一下「是」在瀏覽器中開啟官方下載頁面，安裝執行階段後再繼續；也可以先完成 Sonar 安裝，稍後自行安裝 WebView2。"
+
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_RUN "$INSTDIR\sonar.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "$(FINISH_RUN)"
+!insertmacro MUI_PAGE_FINISH
+
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+
+!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "SimpChinese"
+!insertmacro MUI_LANGUAGE "TradChinese"
+
+Function .onInit
+  ; Use the 64-bit registry view for both WebView2 detection and uninstall metadata.
+  SetRegView 64
+  ; Pick Simplified Chinese on Chinese Windows, English otherwise.
+  System::Call 'kernel32::GetUserDefaultUILanguage() i .r0'
+  StrCmp $0 2052 setZhHans
+  StrCmp $0 4100 setZhHans
+  StrCmp $0 1028 setZhHant
+  StrCmp $0 3076 setZhHant
+  StrCpy $LANGUAGE 1033
+  Goto langDone
+setZhHans:
+  StrCpy $LANGUAGE 2052
+  Goto langDone
+setZhHant:
+  StrCpy $LANGUAGE 1028
+langDone:
+  IfSilent initDone
+  Call CheckWebView2
+  StrCmp $0 "1" initDone
+  MessageBox MB_YESNO|MB_ICONINFORMATION "$(WEBVIEW2_MISSING)" IDNO initDone
+  ExecShell "open" "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+initDone:
+FunctionEnd
+
+Function un.onInit
+  SetRegView 64
+FunctionEnd
+
+; Sets $0 to "1" when the WebView2 Evergreen Runtime is installed.
+Function CheckWebView2
+  StrCpy $0 "0"
+  ReadRegStr $1 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  StrCmp $1 "" check64
+  StrCmp $1 "0.0.0.0" check64
+  StrCpy $0 "1"
+  Return
+check64:
+  ReadRegStr $1 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  StrCmp $1 "" checkUser
+  StrCmp $1 "0.0.0.0" checkUser
+  StrCpy $0 "1"
+  Return
+checkUser:
+  ReadRegStr $1 HKCU "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  StrCmp $1 "" done
+  StrCmp $1 "0.0.0.0" done
+  StrCpy $0 "1"
+done:
+FunctionEnd
+
+Section "$(SEC_MAIN)" SecMain
+  SectionIn RO
+  ; Close a running Sonar before replacing its binaries.
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM sonar.exe /F /T'
+  Pop $0
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM sonar-cli.exe /F /T'
+  Pop $0
+
+  SetOutPath "$INSTDIR"
+  File "${STAGE_DIR}/sonar.exe"
+  File "${STAGE_DIR}/sonar-cli.exe"
+  File "${STAGE_DIR}/sonar.ico"
+  File "${STAGE_DIR}/README.md"
+  File "${STAGE_DIR}/LICENSE"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+
+  CreateDirectory "$SMPROGRAMS\Sonar"
+  CreateShortCut "$SMPROGRAMS\Sonar\Sonar.lnk" "$INSTDIR\sonar.exe" "" "$INSTDIR\sonar.ico" 0
+  CreateShortCut "$SMPROGRAMS\Sonar\Uninstall Sonar.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\sonar.ico" 0
+
+  WriteRegStr HKCU "Software\Sonar" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "DisplayName" "Sonar"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "Publisher" "Sonar"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "DisplayIcon" "$INSTDIR\sonar.ico"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "NoModify" 1
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "NoRepair" 1
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "URLInfoAbout" "https://mysonar.app/"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar" "URLUpdateInfo" "https://github.com/11ucas/Sonar/releases"
+SectionEnd
+
+Section "$(SEC_DESKTOP)" SecDesktop
+  CreateShortCut "$DESKTOP\Sonar.lnk" "$INSTDIR\sonar.exe" "" "$INSTDIR\sonar.ico" 0
+SectionEnd
+
+!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "$(SEC_MAIN_DESC)"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "$(SEC_DESKTOP_DESC)"
+!insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+Section "Uninstall"
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM sonar.exe /F /T'
+  Pop $0
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM sonar-cli.exe /F /T'
+  Pop $0
+
+  Delete "$DESKTOP\Sonar.lnk"
+  Delete "$SMPROGRAMS\Sonar\Sonar.lnk"
+  Delete "$SMPROGRAMS\Sonar\Uninstall Sonar.lnk"
+  RMDir "$SMPROGRAMS\Sonar"
+
+  Delete "$INSTDIR\sonar.exe"
+  Delete "$INSTDIR\sonar-cli.exe"
+  Delete "$INSTDIR\sonar.ico"
+  Delete "$INSTDIR\README.md"
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir "$INSTDIR"
+
+  ; User configuration (config.toml, plugins) and index data live outside
+  ; the install directory and are intentionally preserved.
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonar"
+  DeleteRegKey HKCU "Software\Sonar"
+SectionEnd

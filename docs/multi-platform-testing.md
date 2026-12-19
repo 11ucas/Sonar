@@ -42,5 +42,5 @@ SONAR_E2E_BINARY=/path/to/sonar CGO_ENABLED=0 go test -tags=e2e -v -count=1 ./te
    vmpal list
    vmpal start "<VM>"
    ```
-3. 在虚拟机中直接下载对应的 Alpha / Pre-version 成品包（Windows `.zip` / Linux `.tar.gz`）解压运行，按 Issue 验收标准核对受影响行为。
+3. 在虚拟机中直接下载对应的 Alpha / Pre-version 成品包：Windows 运行 `Sonar-<版本>-windows-<架构>-setup.exe` 安装（或解压便携版 `.zip`），Linux 解压 `.tar.gz` 运行，按 Issue 验收标准核对受影响行为。
 4. 将验证结论（平台、被测版本、通过/异常说明，必要时附截图）直接评论在 PR 与对应 Issue 下即可，**无需将截图二进制提交进 Git 仓库**（如需存档结构化报告，仍可选用 [docs/test-reports/TEMPLATE.md](test-reports/TEMPLATE.md)）。

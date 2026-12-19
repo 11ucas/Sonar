@@ -36,6 +36,7 @@ require_aws() {
 content_type_for() {
   case "$1" in
     *.zip) printf 'application/zip' ;;
+    *.exe) printf 'application/vnd.microsoft.portable-executable' ;;
     *.tar.gz) printf 'application/gzip' ;;
     *.dmg) printf 'application/x-apple-diskimage' ;;
     *.apk) printf 'application/vnd.android.package-archive' ;;

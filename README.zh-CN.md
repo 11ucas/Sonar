@@ -117,7 +117,7 @@ Sonar Space 是跨主机暂存区：可以把本机、远程主机和对象存�
 | 平台 | 要求 | 安装包 |
 | --- | --- | --- |
 | macOS | arm64 / amd64 | `.dmg`、`.zip` |
-| Windows | Windows 10/11，需要 WebView2 Runtime | 便携版 `.zip`，解压后运行 `sonar.exe` |
+| Windows | Windows 10/11，需要 WebView2 Runtime | 安装包 `.exe`（推荐）、便携版 `.zip` |
 | Linux | GTK 3、WebKitGTK 4.1 | `.tar.gz` |
 | Android | Android 13+ | `.apk`，只能作为共享端，不能浏览手机本地文件 |
 
@@ -128,6 +128,8 @@ curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/i
 ```
 
 手动安装的话，如果首次打开被 Gatekeeper 拦下，执行 `xattr -cr /Applications/Sonar.app`。正式版目前是 ad-hoc 签名，更新后系统权限（如完全磁盘访问）可能需要重新授权。想长期保留权限，可以[自己签名构建](docs/macos-signing.md)。
+
+**Windows** 运行 `Sonar-<版本>-windows-<架构>-setup.exe` 按向导安装即可：默认按用户安装到 `%LOCALAPPDATA%\Programs\Sonar`（无需管理员权限），创建开始菜单和可选桌面快捷方式，在「设置 → 应用」注册卸载入口，并检测 WebView2 Runtime。仍可下载便携版 `.zip`，解压后直接运行 `sonar.exe`。两种包都附带命令行版 `sonar-cli.exe`。
 
 **Linux** 解压后运行安装脚本，加 `--with-daemon` 会同时启用 `systemd --user` 守护进程：
 
@@ -159,6 +161,8 @@ sonar search --in ~/Documents "报告"                          # 搜索
 sonar daemon --listen 0.0.0.0:9842 --name nas --pair          # 在远端机器上启动守护进程
 sonar daemon --connect                                        # 通过 Sonar Connect 暴露本机
 ```
+
+在 Windows 上请使用 `sonar-cli.exe`（或在已有终端中用 `sonar.exe`）执行这些命令。
 
 ## 配置
 

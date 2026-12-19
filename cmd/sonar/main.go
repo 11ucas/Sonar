@@ -43,6 +43,7 @@ const (
 )
 
 func main() {
+	prepareCLIStandardStreams(os.Args[1:])
 	if len(os.Args) > 1 {
 		if handled, code := handleEarlyCLI(os.Args[1:], os.Stdout, os.Stderr); handled {
 			if code != 0 {

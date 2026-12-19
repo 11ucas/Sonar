@@ -11,9 +11,10 @@ DIST="${TMP}/dist"
 mkdir -p "${DIST}"
 printf 'darwin-archive' > "${DIST}/Sonar-1.2.3-darwin-arm64.zip"
 printf 'linux-archive' > "${DIST}/sonar-1.2.3-linux-amd64.tar.gz"
+printf 'windows-setup' > "${DIST}/Sonar-1.2.3-windows-amd64-setup.exe"
 (
   cd "${DIST}"
-  shasum -a 256 Sonar-1.2.3-darwin-arm64.zip sonar-1.2.3-linux-amd64.tar.gz > SHA256SUMS.txt
+  shasum -a 256 Sonar-1.2.3-darwin-arm64.zip sonar-1.2.3-linux-amd64.tar.gz Sonar-1.2.3-windows-amd64-setup.exe > SHA256SUMS.txt
 )
 
 "${SCRIPT}" manifest "${DIST}" 1.2.3 v1.2.3 https://r2.mysonar.app/releases/v1.2.3 \
@@ -36,7 +37,7 @@ assert data["published_at"] == "2026-12-19T00:00:00Z"
 assert data["release_url"] == "https://github.com/11ucas/Sonar/releases/tag/v1.2.3"
 assert data["checksums_url"] == "https://r2.mysonar.app/releases/v1.2.3/SHA256SUMS.txt"
 by_name = {a["name"]: a for a in data["assets"]}
-assert set(by_name) == {"Sonar-1.2.3-darwin-arm64.zip", "sonar-1.2.3-linux-amd64.tar.gz"}
+assert set(by_name) == {"Sonar-1.2.3-darwin-arm64.zip", "sonar-1.2.3-linux-amd64.tar.gz", "Sonar-1.2.3-windows-amd64-setup.exe"}
 for name, asset in by_name.items():
     path = os.path.join(dist, name)
     assert asset["size"] == os.path.getsize(path)
@@ -83,7 +84,7 @@ import sys
 
 log_path, manifest_path = sys.argv[1:3]
 lines = [l.strip() for l in open(log_path, encoding="utf-8") if l.strip()]
-assert len(lines) == 4, lines
+assert len(lines) == 5, lines
 def find(token):
     matches = [line for line in lines if token in line]
     assert len(matches) == 1, (token, lines)
@@ -92,6 +93,8 @@ zip_line = find("s3://sonar-releases/releases/v1.2.3/Sonar-1.2.3-darwin-arm64.zi
 assert "max-age=31536000, immutable" in zip_line, zip_line
 assert "application/zip" in zip_line, zip_line
 assert "max-age=31536000, immutable" in find("SHA256SUMS.txt")
+setup_line = find("Sonar-1.2.3-windows-amd64-setup.exe")
+assert "application/vnd.microsoft.portable-executable" in setup_line, setup_line
 latest_line = find("latest.json")
 assert lines[-1] == latest_line, lines
 assert "max-age=30" in latest_line, latest_line
