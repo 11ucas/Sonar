@@ -31,6 +31,7 @@ type PairRequest struct {
 	Code       string `json:"code"`
 	ClientName string `json:"clientName"`
 	CertPEM    string `json:"certPem"`
+	Platform   string `json:"platform,omitempty"`
 }
 
 // PairResponse returns daemon metadata and pinned certificate fingerprint after successful pairing.
@@ -50,6 +51,7 @@ type PairContext struct {
 	Code              string
 	ClientFingerprint string
 	ClientName        string
+	ClientPlatform    string
 	RemoteAddr        string
 }
 
@@ -94,11 +96,12 @@ type Server struct {
 	hostOS      string
 	favoritesFn func() ([]provider.Favorite, bool)
 
-	mu        sync.Mutex
-	pairMu    sync.Mutex
-	pairCode  string
-	pairExpAt time.Time
-	pairHook  PairHook
+	mu           sync.Mutex
+	pairMu       sync.Mutex
+	pairCode     string
+	pairExpAt    time.Time
+	pairReusable bool
+	pairHook     PairHook
 
 	addr   string
 	server *http.Server
@@ -170,11 +173,12 @@ func (s *Server) GeneratePairingCode(ttl time.Duration) (string, error) {
 	s.mu.Lock()
 	s.pairCode = code
 	s.pairExpAt = time.Now().Add(ttl)
+	s.pairReusable = false
 	s.mu.Unlock()
 	return code, nil
 }
 
-// SetPairingCode installs a caller-generated single-use code, used by Sonar Connect invites.
+// SetPairingCode installs a caller-generated single-use code valid for ttl.
 func (s *Server) SetPairingCode(code string, ttl time.Duration) {
 	if ttl <= 0 {
 		ttl = 10 * time.Minute
@@ -182,6 +186,17 @@ func (s *Server) SetPairingCode(code string, ttl time.Duration) {
 	s.mu.Lock()
 	s.pairCode = strings.TrimSpace(code)
 	s.pairExpAt = time.Now().Add(ttl)
+	s.pairReusable = false
+	s.mu.Unlock()
+}
+
+// SetReusablePairingCode installs a Sonar Connect invite secret that stays
+// valid across multiple pairings until replaced or cleared.
+func (s *Server) SetReusablePairingCode(code string) {
+	s.mu.Lock()
+	s.pairCode = strings.TrimSpace(code)
+	s.pairExpAt = time.Time{}
+	s.pairReusable = true
 	s.mu.Unlock()
 }
 
@@ -190,6 +205,7 @@ func (s *Server) ClearPairingCode() {
 	s.mu.Lock()
 	s.pairCode = ""
 	s.pairExpAt = time.Time{}
+	s.pairReusable = false
 	s.mu.Unlock()
 }
 
@@ -298,7 +314,8 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	activeCode := s.pairCode
 	exp := s.pairExpAt
-	valid := activeCode != "" && time.Now().Before(exp) &&
+	reusable := s.pairReusable
+	valid := activeCode != "" && (exp.IsZero() || time.Now().Before(exp)) &&
 		subtle.ConstantTimeCompare([]byte(strings.TrimSpace(req.Code)), []byte(activeCode)) == 1
 	s.mu.Unlock()
 
@@ -333,6 +350,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 			Code:              strings.TrimSpace(req.Code),
 			ClientFingerprint: clientFP,
 			ClientName:        peerName,
+			ClientPlatform:    normalizePeerPlatform(req.Platform),
 			RemoteAddr:        r.RemoteAddr,
 		})
 		if hookErr != nil {
@@ -349,13 +367,15 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		PairedAt:    now,
 		LastSeenAt:  now,
 		TokenHash:   pairResult.ClientTokenHash,
+		Platform:    normalizePeerPlatform(req.Platform),
 	}); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	s.mu.Lock()
-	if s.pairCode == activeCode {
+	if s.pairCode == activeCode && !reusable {
 		s.pairCode = ""
+		s.pairReusable = false
 	}
 	s.mu.Unlock()
 

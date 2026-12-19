@@ -292,10 +292,31 @@ func (e *Engine) loadSavedRemoteHosts(ctx context.Context) {
 					if err != nil || token.RoomID == "" {
 						continue
 					}
+					previousRelay, previousEndpoint := dc.RelayURL, dc.Endpoint
+					dc.RelayURL = config.MigrateConnectRelayURL(dc.RelayURL)
+					if dc.RelayURL == "" {
+						dc.RelayURL = token.RelayURL
+					}
+					if dc.RelayURL == "" {
+						dc.RelayURL = config.DefaultConnectRelayURL
+					}
 					dc.Endpoint = connectDisplayURL(dc.RelayURL, dc.RoomID)
 					dp, err = remote.NewDaemonProviderWithToken(dc, e.Identity, token.Token)
 					if err != nil {
 						continue
+					}
+					if dc.RelayURL != previousRelay || dc.Endpoint != previousEndpoint {
+						if migrated, err := json.Marshal(dc); err == nil {
+							_ = e.Store.UpsertHost(ctx, store.HostRecord{
+								ID:          h.ID,
+								Name:        h.Name,
+								Kind:        h.Kind,
+								Endpoint:    dc.Endpoint,
+								Fingerprint: h.Fingerprint,
+								LastSeenAt:  h.LastSeenAt,
+								ConfigJSON:  string(migrated),
+							})
+						}
 					}
 				} else {
 					dp = remote.NewDaemonProvider(dc, e.Identity)

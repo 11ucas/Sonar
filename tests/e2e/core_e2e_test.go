@@ -635,3 +635,60 @@ func TestE2EMultiColumnTabTitleSyncsSelectedDirectory(t *testing.T) {
 	waitFrames()
 	assertTabTitle("sub")
 }
+
+// TestE2ESonarConnectOnboardingConfirm verifies the Sonar Connect onboarding page and enable confirmation.
+func TestE2ESonarConnectOnboardingConfirm(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	root := t.TempDir()
+	cfg := config.Default()
+	cfg.Language = i18n.LangEN
+	cfg.IndexRoots = []string{root}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:         ":memory:",
+		DisableWatcher: true,
+		DisableConnect: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	app := mainwin.NewApp(eng, root)
+	defer app.Close()
+	app.OpenSettingsModal(mainwin.SettingsTabConnect)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	const slogan = "Cross-device file management through the Sonar relay."
+	const confirmMessage = "Traffic through Sonar Connect is end-to-end encrypted. The Sonar service never stores your file information; it only relays data."
+	if !tt.HasText(slogan) || !tt.HasText("Enable") {
+		t.Fatalf("expected Sonar Connect onboarding, got %v", tt.Texts())
+	}
+	if tt.HasText("Advanced") || tt.HasText("Deployment Password") {
+		t.Fatal("advanced Sonar Connect settings must stay hidden")
+	}
+	clickButton := func(label string) {
+		t.Helper()
+		info, ok := tt.AccessByRole(ui.RoleButton, label)
+		if !ok {
+			t.Fatalf("missing button %q", label)
+		}
+		tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tt.Frame()
+	}
+	clickButton("Enable")
+	for _, text := range []string{
+		confirmMessage,
+		"Device A",
+		"Device B",
+		"Connect Cloud",
+		"End-to-end encrypted transfer",
+	} {
+		if !tt.HasText(text) {
+			t.Fatalf("expected the Sonar Connect enable confirmation to show %q", text)
+		}
+	}
+	clickButton("Cancel")
+	if tt.HasText(confirmMessage) || !tt.HasText(slogan) {
+		t.Fatal("cancel should return to the onboarding page")
+	}
+}

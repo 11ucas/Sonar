@@ -20,7 +20,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
-import java.time.Instant
 
 class SharingService : Service() {
     private val app get() = application as SonarApplication
@@ -37,15 +36,13 @@ class SharingService : Service() {
         if (session?.isActive == true) return START_NOT_STICKY
 
         startForeground(NOTIFICATION, notification("正在连接中转服务"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        val relay = intent.getStringExtra("relay").orEmpty()
-        val secret = intent.getStringExtra("secret").orEmpty()
         session = scope.launch {
             app.shareSession.withLock {
                 var failure = ""
                 try {
                     check(canNotify(this@SharingService)) { "请允许 Sonar 显示共享通知" }
                     app.shareStatus.value = ShareState(running = true, state = "reconnecting")
-                    app.core.startSharing(relay, secret, app.deviceName, app.documents.shared)
+                    app.core.startSharing("", "", app.deviceName, app.documents.shared)
                     var summary = ""
                     while (isActive && canNotify(this@SharingService)) {
                         val state = readStatus()
@@ -78,14 +75,11 @@ class SharingService : Service() {
 
     private fun readStatus(): ShareState {
         val status = JSONObject(app.core.shareStatusJSON())
-        val expiresAt = runCatching { Instant.parse(status.getString("InviteExpiresAt")).toEpochMilli() }
-            .getOrDefault(0)
         return ShareState(
             running = true,
             state = status.optString("State"),
             error = status.optString("Error"),
             url = status.optString("InviteURL"),
-            expiresAt = expiresAt,
             needsReset = status.optBoolean("NeedsReset"),
         )
     }
@@ -130,12 +124,9 @@ class SharingService : Service() {
                 manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
         }
 
-        fun start(context: Context, relay: String, secret: String) {
+        fun start(context: Context) {
             context.startForegroundService(
-                Intent(context, SharingService::class.java)
-                    .setAction(START)
-                    .putExtra("relay", relay)
-                    .putExtra("secret", secret),
+                Intent(context, SharingService::class.java).setAction(START),
             )
         }
     }

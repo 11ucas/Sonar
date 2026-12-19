@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/favorites"
@@ -143,6 +144,10 @@ func NewDaemonProviderWithToken(cfg DaemonConfig, localID *daemon.Identity, clie
 	cfg.Endpoint = normalizeEndpoint(cfg.Endpoint)
 	var transport http.RoundTripper
 	if cfg.IsRelay() {
+		cfg.RelayURL = config.MigrateConnectRelayURL(cfg.RelayURL)
+		if cfg.RelayURL == "" {
+			cfg.RelayURL = config.DefaultConnectRelayURL
+		}
 		token := strings.TrimSpace(clientToken)
 		if token == "" {
 			token = strings.TrimSpace(cfg.ClientToken)

@@ -40,10 +40,9 @@ type HostStatus struct {
 	NeedsReset bool
 }
 
-// InviteInfo describes one active one-time connection invitation.
+// InviteInfo describes the active connection invitation shown as QR/link.
 type InviteInfo struct {
-	URL       string
-	ExpiresAt time.Time
+	URL string
 }
 
 // Host owns the lifecycle of one relay room and its local daemon listener.
@@ -59,7 +58,6 @@ type Host struct {
 	cancel     context.CancelFunc
 	done       chan struct{}
 	control    *websocket.Conn
-	inviteStop *time.Timer
 	retry      chan struct{}
 	conns      map[uint64]net.Conn
 	nextConn   uint64
@@ -135,17 +133,12 @@ func (h *Host) Stop() {
 	control := h.control
 	lock := h.lock
 	done := h.done
-	timer := h.inviteStop
 	h.cancel = nil
 	h.control = nil
 	h.lock = nil
 	h.done = nil
 	h.invite = nil
-	h.inviteStop = nil
 	h.mu.Unlock()
-	if timer != nil {
-		timer.Stop()
-	}
 	if cancel != nil {
 		cancel()
 	}
@@ -182,11 +175,27 @@ func (h *Host) Status() HostStatus {
 func (h *Host) ActiveInvite() *InviteInfo {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	if h.invite == nil || time.Now().After(h.invite.ExpiresAt) {
+	if h.invite == nil {
 		return nil
 	}
 	copy := *h.invite
 	return &copy
+}
+
+// Retry nudges the reconnect loop instead of waiting for its backoff timer.
+func (h *Host) Retry() error {
+	h.mu.RLock()
+	running := h.cancel != nil
+	retry := h.retry
+	h.mu.RUnlock()
+	if !running {
+		return errors.New("Sonar Connect host is not running")
+	}
+	select {
+	case retry <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 func (h *Host) AddStatusListener(fn func(HostStatus)) func() {
@@ -205,9 +214,20 @@ func (h *Host) AddStatusListener(fn func(HostStatus)) func() {
 	}
 }
 
-// CreateInvite opens a ten-minute guest admission window and returns a URL
-// whose fragment carries the pairing secret and host certificate fingerprint.
+// CreateInvite rotates the persistent connection invitation and opens the
+// relay guest window for new clients. Previously issued invite links stop
+// pairing immediately, while already-paired clients keep their reconnect
+// tokens.
 func (h *Host) CreateInvite(ctx context.Context) (InviteInfo, error) {
+	invite, err := h.rotateInvite(ctx)
+	if err != nil {
+		return InviteInfo{}, err
+	}
+	h.emitStatus()
+	return invite, nil
+}
+
+func (h *Host) rotateInvite(ctx context.Context) (InviteInfo, error) {
 	h.mu.RLock()
 	worker := h.worker
 	state := h.state
@@ -220,28 +240,37 @@ func (h *Host) CreateInvite(ctx context.Context) (InviteInfo, error) {
 	if err != nil {
 		return InviteInfo{}, err
 	}
-	if err := worker.SetGuestWindow(ctx, state.RoomID, state.HostToken, true, InviteTTL); err != nil {
+	if err := worker.SetGuestWindow(ctx, state.RoomID, state.HostToken, true, 0); err != nil {
 		return InviteInfo{}, err
 	}
-	expires := time.Now().Add(InviteTTL)
-	inviteURL, err := BuildInvite(worker.BaseURL(), state.RoomID, secret, h.opts.Server.Identity().Fingerprint, expires)
+	inviteURL, err := BuildInvite(worker.BaseURL(), state.RoomID, secret, h.opts.Server.Identity().Fingerprint)
 	if err != nil {
-		_ = worker.SetGuestWindow(context.Background(), state.RoomID, state.HostToken, false, 0)
 		return InviteInfo{}, err
 	}
-	h.opts.Server.SetPairingCode(secret, time.Until(expires))
+	h.opts.Server.SetReusablePairingCode(secret)
 
 	h.mu.Lock()
-	if h.inviteStop != nil {
-		h.inviteStop.Stop()
-	}
-	h.invite = &InviteInfo{URL: inviteURL, ExpiresAt: expires}
-	h.inviteStop = time.AfterFunc(time.Until(expires), func() {
-		h.expireInvite(state.RoomID, state.HostToken)
-	})
+	h.invite = &InviteInfo{URL: inviteURL}
 	h.mu.Unlock()
-	h.emitStatus()
-	return InviteInfo{URL: inviteURL, ExpiresAt: expires}, nil
+	return InviteInfo{URL: inviteURL}, nil
+}
+
+// ensureInvite makes sure an online host always exposes a usable invitation.
+// Reconnects keep the existing secret so a displayed QR code stays valid.
+func (h *Host) ensureInvite(ctx context.Context) error {
+	h.mu.RLock()
+	worker := h.worker
+	state := h.state
+	active := h.invite
+	h.mu.RUnlock()
+	if worker == nil || state.RoomID == "" || state.HostToken == "" {
+		return errors.New("Sonar Connect relay is unavailable")
+	}
+	if active != nil {
+		return worker.SetGuestWindow(ctx, state.RoomID, state.HostToken, true, 0)
+	}
+	_, err := h.rotateInvite(ctx)
+	return err
 }
 
 // ResetRoom forgets the saved relay room and reconnects with fresh room
@@ -251,10 +280,6 @@ func (h *Host) ResetRoom(context.Context) error {
 	if h.cancel == nil {
 		h.mu.Unlock()
 		return errors.New("Sonar Connect host is not running")
-	}
-	if h.inviteStop != nil {
-		h.inviteStop.Stop()
-		h.inviteStop = nil
 	}
 	h.invite = nil
 	h.state = HostState{}
@@ -282,21 +307,6 @@ func (h *Host) ResetRoom(context.Context) error {
 	return nil
 }
 
-func (h *Host) expireInvite(roomID, hostToken string) {
-	h.mu.Lock()
-	h.invite = nil
-	h.inviteStop = nil
-	worker := h.worker
-	h.mu.Unlock()
-	if h.opts.Server != nil {
-		h.opts.Server.ClearPairingCode()
-	}
-	if worker != nil {
-		_ = worker.SetGuestWindow(context.Background(), roomID, hostToken, false, 0)
-	}
-	h.emitStatus()
-}
-
 // Pair implements daemon.PairHook. It registers the relay token before the
 // daemon commits certificate trust and returns the token inside the mTLS response.
 func (h *Host) Pair(ctx context.Context, pair daemon.PairContext) (daemon.PairResult, error) {
@@ -315,14 +325,6 @@ func (h *Host) Pair(ctx context.Context, pair daemon.PairContext) (daemon.PairRe
 	if err := worker.RegisterPeer(ctx, state.RoomID, state.HostToken, pair.ClientFingerprint, pair.ClientName, hash); err != nil {
 		return daemon.PairResult{}, fmt.Errorf("register relay client: %w", err)
 	}
-	_ = worker.SetGuestWindow(ctx, state.RoomID, state.HostToken, false, 0)
-	h.mu.Lock()
-	if h.inviteStop != nil {
-		h.inviteStop.Stop()
-		h.inviteStop = nil
-	}
-	h.invite = nil
-	h.mu.Unlock()
 	h.emitStatus()
 	return daemon.PairResult{
 		RelayClientToken: clientToken,
@@ -508,6 +510,9 @@ func (h *Host) runControl(ctx context.Context) error {
 	h.control = ws
 	h.status = HostStatus{State: HostOnline, RelayURL: worker.BaseURL(), RoomID: state.RoomID}
 	h.mu.Unlock()
+	if err := h.ensureInvite(ctx); err != nil {
+		return err
+	}
 	h.emitStatus()
 	defer func() {
 		h.mu.Lock()
@@ -621,10 +626,6 @@ func (h *Host) setHostError(err error, needsReset bool) {
 	if h.cancel == nil {
 		h.mu.Unlock()
 		return
-	}
-	if h.inviteStop != nil {
-		h.inviteStop.Stop()
-		h.inviteStop = nil
 	}
 	h.invite = nil
 	h.status = HostStatus{

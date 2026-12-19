@@ -494,31 +494,25 @@ type App struct {
 	openWithRecCache     map[string][]fileops.RecommendedApp
 	appMenuIconCache     map[string]ui.MenuIcon
 
-	connectRelayDraft   string
-	connectSecretDraft  string
-	connectDraftsLoaded bool
-	connectAdvanced     bool
-	connectStatus       engine.ConnectStatus
-	connectPeers        []daemon.PeerRecord
-	connectErr          string
-	connectBusy         bool
-	connectQR           *ui.Bitmap
-	connectQRURL        string
-	connectInviteExpiry time.Time
-	connectInviteTimer  *time.Timer
-	connectInviteGen    uint64
-	confirmPeerRevokeFn func(name string) bool
-	confirmMu           sync.Mutex
-	confirmQueue        []*confirmRequest
-	confirmClosed       bool
-	confirmDialogOpen   bool
-	s3Config            s3prov.Config
-	s3Credentials       s3prov.Credentials
-	s3Preset            string
-	s3ProviderOpen      bool
-	s3R2Advanced        bool
-	s3R2Temporary       bool
-	s3Task              *s3Task
+	connectTab             string
+	connectStatus          engine.ConnectStatus
+	connectPeers           []daemon.PeerRecord
+	connectErr             string
+	connectBusy            bool
+	connectQR              *ui.Bitmap
+	connectQRURL           string
+	applyConnectSettingsFn func(enable bool)
+	confirmMu              sync.Mutex
+	confirmQueue           []*confirmRequest
+	confirmClosed          bool
+	confirmDialogOpen      bool
+	s3Config               s3prov.Config
+	s3Credentials          s3prov.Credentials
+	s3Preset               string
+	s3ProviderOpen         bool
+	s3R2Advanced           bool
+	s3R2Temporary          bool
+	s3Task                 *s3Task
 
 	// v0.3 Add Remote Host modal state
 	addHostOpen             bool
@@ -1606,10 +1600,6 @@ func (a *App) Close() {
 	if a.unsubSpace != nil {
 		a.unsubSpace()
 		a.unsubSpace = nil
-	}
-	if a.connectInviteTimer != nil {
-		a.connectInviteTimer.Stop()
-		a.connectInviteTimer = nil
 	}
 	a.cancelQuickSearch()
 	for _, tab := range a.allTabs() {

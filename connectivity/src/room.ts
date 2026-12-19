@@ -98,8 +98,15 @@ export class ConnectRoom extends DurableObject<Env> {
     if (!this.hasHostControl()) {
       return conflict("host is offline");
     }
+    if (ttlSeconds <= 0) {
+      this.deleteMeta("guest_until");
+      this.setMeta("guest_open", "1");
+      await this.scheduleCleanup();
+      return { ok: true, expiresAt: 0 };
+    }
     const expiresAt = Date.now() + ttlSeconds * 1000;
     this.setMeta("guest_until", String(expiresAt));
+    this.deleteMeta("guest_open");
     await this.scheduleCleanup();
     return { ok: true, expiresAt };
   }
@@ -109,6 +116,7 @@ export class ConnectRoom extends DurableObject<Env> {
       return unauthorized();
     }
     this.deleteMeta("guest_until");
+    this.deleteMeta("guest_open");
     return { ok: true };
   }
 
@@ -128,11 +136,10 @@ export class ConnectRoom extends DurableObject<Env> {
         return unauthorized();
       }
     } else {
-      if (this.guestUntil() <= now) {
+      if (!this.guestAdmissionOpen(now)) {
         return forbidden("guest window is closed");
       }
       guest = true;
-      this.deleteMeta("guest_until");
     }
 
     const sessionId = crypto.randomUUID();
@@ -250,6 +257,7 @@ export class ConnectRoom extends DurableObject<Env> {
   async debugInfo(): Promise<{
     exists: boolean;
     hostOnline: boolean;
+    guestOpen: boolean;
     guestUntil: number;
     peerCount: number;
     sessionCount: number;
@@ -260,6 +268,7 @@ export class ConnectRoom extends DurableObject<Env> {
     return {
       exists: Boolean(this.meta("host_token_hash")),
       hostOnline: this.hasHostControl(),
+      guestOpen: this.guestOpen(),
       guestUntil: this.guestUntil(),
       peerCount: peers,
       sessionCount: sessions,
@@ -462,6 +471,14 @@ export class ConnectRoom extends DurableObject<Env> {
       expiresAt,
     );
     return ticket;
+  }
+
+  private guestOpen(): boolean {
+    return this.meta("guest_open") === "1";
+  }
+
+  private guestAdmissionOpen(now: number): boolean {
+    return this.guestOpen() || this.guestUntil() > now;
   }
 
   private guestUntil(): number {

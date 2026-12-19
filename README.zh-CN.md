@@ -59,7 +59,7 @@ macOS、Windows 和 Linux 共用同一套 MyGo 原生界面：侧边栏、列表
 
 ### 4. 一个入口，管理多种设备
 
-**远程终端**：通过零部署的 SSH/SFTP，或 Sonar Connect 中转连接其他 Windows、macOS、Linux 设备。在 **设置 → Sonar Connect** 打开开关并生成 10 分钟有效的一次性 URL/二维码，在另一台电脑粘贴即可。Android 仅作为 Sonar Connect 共享端。
+**远程终端**：通过零部署的 SSH/SFTP，或 Sonar Connect 中转连接其他 Windows、macOS、Linux 设备。在 **设置 → Sonar Connect** 开启后，在「连接」页签分享二维码或链接，在另一台电脑粘贴即可；链接在重新生成前持续有效。Android 仅作为 Sonar Connect 共享端。
 
 **对象存储**：支持 AWS S3、Cloudflare R2、阿里云 OSS、腾讯云 COS、七牛云 Kodo、火山引擎 TOS 以及 MinIO/Ceph 等 S3 兼容端点，可预览、上传、替换文件，并支持条件写入冲突保护。
 
@@ -153,7 +153,7 @@ make build        # 输出 bin/sonar
 
 - 点击地址栏或按 `Cmd/Ctrl+L` 输入路径，`Cmd/Ctrl+/` 查看所有快捷键。
 - 左上角的设备选择器用来切换设备。添加设备在 **设置 → 设备**，细节见[远程设备与对象存储](docs/remote-hosts.md)。
-- 在 **设置 → Sonar Connect** 打开开关后，**添加设备** 会生成一个 10 分钟有效的一次性链接和二维码，在另一台电脑上粘贴即可连接。
+- 在 **设置 → Sonar Connect** 开启后，「连接」页签会自动显示二维码和链接（重新生成前持续有效），在另一台电脑上粘贴即可连接。
 - 打开带 `.git` 的目录时，会进入 Git Project 模式。
 
 命令行：
@@ -168,7 +168,7 @@ sonar daemon --connect                                        # 通过 Sonar Con
 
 ## 配置
 
-配置文件是 `config.toml`，快捷键、Sonar Connect 中转地址、预览插件等都在里面，也可以在设置界面里改。例如修改快捷键：
+配置文件是 `config.toml`，快捷键、自建 Sonar Connect 中转地址、预览插件等都在里面。例如修改快捷键：
 
 ```toml
 [shortcuts]
