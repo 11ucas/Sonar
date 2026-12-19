@@ -27,13 +27,15 @@ import (
 )
 
 const (
-	DefaultRepo          = "11ucas/Sonar"
-	DefaultAPIURL        = "https://api.github.com/repos/" + DefaultRepo + "/releases/latest"
-	DefaultReleasesURL   = "https://github.com/" + DefaultRepo + "/releases/latest"
-	DefaultAlphaIndexURL = "https://11ucas.github.io/Sonar/alpha/alphas.json"
-	DefaultInitialDelay  = 4 * time.Second
-	DefaultCheckInterval = 6 * time.Hour
-	DefaultReloadDelay   = 450 * time.Millisecond
+	DefaultRepo               = "11ucas/Sonar"
+	DefaultCDNBaseURL         = "https://r2.mysonar.app"
+	DefaultReleaseManifestURL = DefaultCDNBaseURL + "/releases/latest.json"
+	DefaultAPIURL             = "https://api.github.com/repos/" + DefaultRepo + "/releases/latest"
+	DefaultReleasesURL        = "https://github.com/" + DefaultRepo + "/releases/latest"
+	DefaultAlphaIndexURL      = DefaultCDNBaseURL + "/alpha/alphas.json"
+	DefaultInitialDelay       = 4 * time.Second
+	DefaultCheckInterval      = 6 * time.Hour
+	DefaultReloadDelay        = 450 * time.Millisecond
 )
 
 // Status represents the lifecycle stage of the in-app updater.
@@ -113,19 +115,20 @@ func (s State) IsBusy() bool {
 
 // Options configures a Manager instance. Zero values use production defaults.
 type Options struct {
-	CurrentVersion string
-	APIURL         string
-	ReleasesURL    string
-	AlphaIndexURL  string
-	GOOS           string
-	GOARCH         string
-	HTTPClient     *http.Client
-	InitialDelay   time.Duration
-	CheckInterval  time.Duration
-	ReloadDelay    time.Duration
-	ExecPathFn     func() (string, error)
-	RelaunchFn     func()
-	InstallFn      func(ctx context.Context, archivePath, execPath string) error
+	CurrentVersion     string
+	ReleaseManifestURL string
+	APIURL             string
+	ReleasesURL        string
+	AlphaIndexURL      string
+	GOOS               string
+	GOARCH             string
+	HTTPClient         *http.Client
+	InitialDelay       time.Duration
+	CheckInterval      time.Duration
+	ReloadDelay        time.Duration
+	ExecPathFn         func() (string, error)
+	RelaunchFn         func()
+	InstallFn          func(ctx context.Context, archivePath, execPath string) error
 }
 
 // Manager coordinates background/manual release checks, verified downloads, atomic replacement, and reload.
@@ -150,9 +153,15 @@ func New(opts Options) *Manager {
 	if strings.TrimSpace(opts.CurrentVersion) == "" {
 		opts.CurrentVersion = version.Version
 	}
+	opts.ReleaseManifestURL = strings.TrimSpace(opts.ReleaseManifestURL)
 	opts.APIURL = strings.TrimSpace(opts.APIURL)
 	opts.ReleasesURL = strings.TrimSpace(opts.ReleasesURL)
 	opts.AlphaIndexURL = strings.TrimSpace(opts.AlphaIndexURL)
+	if opts.ReleaseManifestURL == "" {
+		if envURL := strings.TrimSpace(os.Getenv("SONAR_UPDATE_MANIFEST_URL")); envURL != "" {
+			opts.ReleaseManifestURL = envURL
+		}
+	}
 	if opts.APIURL == "" {
 		if envURL := strings.TrimSpace(os.Getenv("SONAR_UPDATE_API_URL")); envURL != "" {
 			opts.APIURL = envURL
@@ -168,9 +177,11 @@ func New(opts Options) *Manager {
 			opts.AlphaIndexURL = envURL
 		}
 	}
-	// Production default: resolve the latest release via GitHub's web redirect
-	// (no REST API 60 req/hr IP rate limit) and fall back to the REST API only if needed.
-	if opts.APIURL == "" && opts.ReleasesURL == "" {
+	// Production default: prefer the Cloudflare R2 release manifest for fast
+	// metadata and downloads, then fall back to GitHub's rate-limit-free web
+	// redirect and finally the REST API.
+	if opts.ReleaseManifestURL == "" && opts.APIURL == "" && opts.ReleasesURL == "" {
+		opts.ReleaseManifestURL = DefaultReleaseManifestURL
 		opts.ReleasesURL = DefaultReleasesURL
 		opts.APIURL = DefaultAPIURL
 	}
@@ -596,6 +607,28 @@ func (m *Manager) newRequest(ctx context.Context, url string) (*http.Request, er
 }
 
 func (m *Manager) fetchLatestRelease(ctx context.Context) (*ReleaseInfo, error) {
+	var manifestErr error
+	if manifestURL := strings.TrimSpace(m.opts.ReleaseManifestURL); manifestURL != "" {
+		manifestCtx, cancel := context.WithTimeout(ctx, releaseManifestTimeout)
+		rel, err := m.fetchLatestReleaseFromManifest(manifestCtx, manifestURL)
+		cancel()
+		if err == nil {
+			return rel, nil
+		}
+		manifestErr = err
+	}
+
+	rel, fallbackErr := m.fetchLatestReleaseFromGitHub(ctx)
+	if fallbackErr == nil {
+		return rel, nil
+	}
+	if manifestErr != nil {
+		return nil, fmt.Errorf("release manifest: %v; GitHub fallback: %w", manifestErr, fallbackErr)
+	}
+	return nil, fallbackErr
+}
+
+func (m *Manager) fetchLatestReleaseFromGitHub(ctx context.Context) (*ReleaseInfo, error) {
 	// Prefer the rate-limit-free GitHub Releases redirect when configured as default (or solely configured).
 	if m.opts.ReleasesURL != "" && (m.opts.APIURL == "" || m.opts.APIURL == DefaultAPIURL) {
 		rel, redirectErr := m.fetchLatestReleaseViaRedirect(ctx, m.opts.ReleasesURL)
