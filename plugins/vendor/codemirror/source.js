@@ -35,23 +35,33 @@ import { properties } from "@codemirror/legacy-modes/mode/properties";
 import { protobuf } from "@codemirror/legacy-modes/mode/protobuf";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { diff } from "@codemirror/legacy-modes/mode/diff";
+import { kotlin as kotlinMode, objectiveC as objectiveCMode, scala as scalaMode, dart as dartMode, csharp as csharpMode } from "@codemirror/legacy-modes/mode/clike";
 
 const sonarHighlight = HighlightStyle.define([
   { tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment], color: "var(--code-com)", fontStyle: "italic" },
   { tag: [tags.keyword, tags.controlKeyword, tags.operatorKeyword, tags.definitionKeyword, tags.moduleKeyword, tags.self, tags.modifier], color: "var(--code-kw)", fontWeight: "500" },
   { tag: [tags.string, tags.special(tags.string), tags.regexp, tags.character, tags.attributeValue], color: "var(--code-str)" },
-  { tag: [tags.number, tags.bool, tags.null, tags.atom, tags.unit], color: "var(--code-num)" },
+  { tag: [tags.number, tags.unit], color: "var(--code-num)" },
+  { tag: [tags.bool, tags.atom], color: "var(--code-kw)" },
+  { tag: [tags.null], color: "var(--code-meta)", fontStyle: "italic" },
   { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.labelName], color: "var(--code-fn)" },
   { tag: [tags.typeName, tags.className, tags.namespace, tags.definition(tags.typeName)], color: "var(--code-type)" },
   { tag: [tags.propertyName, tags.attributeName, tags.variableName, tags.definition(tags.variableName)], color: "var(--code-var)" },
   { tag: [tags.tagName, tags.angleBracket], color: "var(--code-tag)" },
   { tag: [tags.meta, tags.annotation, tags.processingInstruction, tags.documentMeta], color: "var(--code-meta)" },
+  { tag: [tags.operator, tags.punctuation, tags.separator, tags.bracket], color: "var(--text-secondary)" },
   { tag: [tags.invalid, tags.deleted], color: "var(--accent-danger)" },
   { tag: [tags.inserted], color: "var(--accent-success)" },
-  { tag: [tags.heading], color: "var(--text-primary)", fontWeight: "600" },
-  { tag: [tags.emphasis], fontStyle: "italic" },
-  { tag: [tags.strong], fontWeight: "600" },
-  { tag: [tags.link, tags.url], color: "var(--accent-info)" },
+  { tag: [tags.heading1, tags.heading2], color: "var(--code-fn)", fontWeight: "700" },
+  { tag: [tags.heading3, tags.heading4], color: "var(--code-type)", fontWeight: "600" },
+  { tag: [tags.heading5, tags.heading6], color: "var(--code-meta)", fontWeight: "600" },
+  { tag: [tags.heading], color: "var(--code-fn)", fontWeight: "600" },
+  { tag: [tags.strong], color: "var(--code-type)", fontWeight: "700" },
+  { tag: [tags.emphasis], color: "var(--code-var)", fontStyle: "italic" },
+  { tag: [tags.strikethrough], color: "var(--text-muted)", textDecoration: "line-through" },
+  { tag: [tags.monospace], color: "var(--code-str)", backgroundColor: "rgba(127, 127, 127, 0.14)" },
+  { tag: [tags.quote], color: "var(--text-secondary)", fontStyle: "italic" },
+  { tag: [tags.link, tags.url], color: "var(--accent-info)", textDecoration: "underline" },
 ]);
 
 const sonarTheme = EditorView.theme({
@@ -110,8 +120,27 @@ const sonarTheme = EditorView.theme({
   ".cm-selectionMatch": { backgroundColor: "rgba(212, 167, 44, 0.22)" },
 }, { dark: true });
 
+const LANG_ALIASES = {
+  js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "jsx",
+  ts: "typescript", mts: "typescript", cts: "typescript", tsx: "tsx",
+  py: "python", pyi: "python", rb: "ruby", rs: "rust",
+  sh: "bash", shell: "bash", zsh: "bash", fish: "bash",
+  yml: "yaml", jsonc: "json", geojson: "json", md: "markdown", mdx: "markdown", mkd: "markdown",
+  htm: "html", vue: "html", svelte: "html", xsl: "xml", plist: "xml",
+  cs: "csharp", kt: "kotlin", kts: "kotlin", m: "objectivec", mm: "objectivec",
+  cc: "cpp", cxx: "cpp", hpp: "cpp", hh: "cpp", h: "c",
+  scss: "scss", less: "less", toml: "toml", ini: "ini", cfg: "ini", conf: "nginx",
+  gradle: "gradle", gql: "graphql", patch: "diff", ps1: "powershell",
+  "c++": "cpp", "c#": "csharp", "objective-c": "objectivec",
+};
+
+function normalizedLanguageName(name) {
+  const raw = String(name || "").trim().toLowerCase();
+  return LANG_ALIASES[raw] || raw;
+}
+
 function languageExtension(name) {
-  const lang = String(name || "").toLowerCase();
+  const lang = normalizedLanguageName(name);
   switch (lang) {
     case "go": return go();
     case "rust": return rust();
@@ -121,9 +150,13 @@ function languageExtension(name) {
     case "jsx": return javascript({ jsx: true });
     case "python": return python();
     case "java": return java();
+    case "kotlin": return StreamLanguage.define(kotlinMode);
+    case "scala": return StreamLanguage.define(scalaMode);
+    case "dart": return StreamLanguage.define(dartMode);
+    case "csharp": return StreamLanguage.define(csharpMode);
+    case "objectivec": return StreamLanguage.define(objectiveCMode);
     case "c":
     case "cpp":
-    case "csharp":
       return cpp();
     case "css":
     case "scss":
@@ -139,7 +172,7 @@ function languageExtension(name) {
     case "json":
       return json();
     case "markdown":
-      return markdown();
+      return markdown({ codeLanguages: markdownCodeLanguage });
     case "sql":
       return sql();
     case "yaml":
@@ -183,6 +216,15 @@ function languageExtension(name) {
     default:
       return [];
   }
+}
+
+function markdownCodeLanguage(info) {
+  const token = String(info || "").trim().split(/\\s+/)[0].toLowerCase();
+  if (!token) return null;
+  const ext = languageExtension(token);
+  if (!ext || Array.isArray(ext)) return null;
+  if (ext.language) return ext.language;
+  return ext;
 }
 
 function create(opts) {
