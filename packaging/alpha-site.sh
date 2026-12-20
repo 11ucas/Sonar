@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Publish Alpha builds to a static site directory. The same directory is
-# deployed to GitHub Pages, so Alpha downloads no longer need GitHub Releases.
+# Publish Alpha builds to a static site directory pushed to the alpha-builds
+# branch. GitHub Pages serves the download page, while artifacts and
+# alphas.json are served from GitHub raw URLs on that branch.
 #
 # Site layout:
 #   builds/<slug>/<sha>/<artifacts...>
