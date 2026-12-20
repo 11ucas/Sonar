@@ -24,6 +24,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      R2_ENDPOINT: https://9341566f379c105f2af2500f6d3f509d.r2.cloudflarestorage.com
+      R2_BUCKET: sonar-releases
     defaults:
       run:
         working-directory: website
@@ -46,6 +49,8 @@ jobs:
       - name: Build static site
         env:
           RAW_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          NEXT_PUBLIC_STATIC_BASE: https://static.mysonar.app
+          NEXT_PUBLIC_STATIC_VERSION: ${{ hashFiles('docs/readme/zh/*', 'docs/readme/en/*') }}
         run: |
           if [ -z "${RAW_BASE_PATH}" ]; then
             export NEXT_PUBLIC_BASE_PATH="/"
@@ -53,6 +58,27 @@ jobs:
             export NEXT_PUBLIC_BASE_PATH="${RAW_BASE_PATH%/}/"
           fi
           npm run build
+
+      - name: Publish static media to Cloudflare R2
+        working-directory: .
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          set -euo pipefail
+          if [[ -z "${AWS_ACCESS_KEY_ID}" || -z "${AWS_SECRET_ACCESS_KEY}" ]]; then
+            echo "Missing Cloudflare R2 credentials: set repository secrets R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY" >&2
+            exit 1
+          fi
+          if ! command -v aws >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq awscli
+          fi
+          ./packaging/r2-publish.sh publish-media website/public/media "${R2_BUCKET}"
+          # The deployed site loads media from static.mysonar.app, so keep the
+          # GitHub Pages artifact free of the duplicate local media copies.
+          rm -rf website/out/media
 
       # Alpha builds live on a dedicated branch so every Pages deployment
       # carries the same download page and files, regardless of what triggered it.
