@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script src="/shared/sdk.js"></script>
+<script src="/shared/vendor/codemirror/sonar-edit.js"></script>
 <script src="/shared/vendor/hljs/highlight.min.js"></script>
 <script src="/shared/vendor/hljs/languages/dockerfile.min.js"></script>
 <script src="/shared/vendor/hljs/languages/nginx.min.js"></script>
@@ -46,6 +47,9 @@
     pointer-events: none;
   }
   .toast.show { opacity: 1; transform: translateY(0); }
+  .editor-host { display: none; flex: 1; min-height: 0; overflow: hidden; }
+  .editor-host.active { display: flex; flex-direction: column; }
+  .editor-host > div { flex: 1; min-height: 0; }
   @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 </style>
 </head>
@@ -64,6 +68,7 @@
       <div class="sonar-skel-row"><div class="sonar-skel" style="width:24px;height:10px"></div><div class="sonar-skel" style="width:48%;height:10px;margin-left:32px"></div></div>
     </div>
   </div>
+  <div id="editorHost" class="editor-host"></div>
 </div>
 <div id="toast" class="toast"></div>
 <script>
@@ -80,6 +85,19 @@ let searchQuery = "";
 let searchTotal = 0;
 let searchIndex = 0;
 let lastEncoding = "";
+let savedText = "";
+let loadedFull = false;
+let lastModTime = 0;
+let editMaxBytes = 4 * 1024 * 1024;
+let editMode = false;
+let editCapable = false;
+let editBlockReason = "";
+let dirty = false;
+let saving = false;
+let editor = null;
+let editReady = false;
+let initialLoadDone = false;
+let pendingEditMode = false;
 
 const EXT_LANG = {
   ".go": "go", ".rs": "rust", ".ts": "typescript", ".tsx": "typescript",
@@ -120,20 +138,27 @@ function toolbarMeta() {
   if (lastEncoding) meta.push(lastEncoding);
   const lines = rawText ? rawText.split("\n").length : 0;
   if (lines > 0) meta.push(lines + " " + window.sonar.t("lines"));
+  if (editMode && dirty) meta.push(window.sonar.t("unsaved"));
   return meta;
 }
 
 function toolbarSpec() {
   const primary = [];
-  if (!isBinary) {
-    primary.push({
-      id: "find", kind: "search", icon: "search", tooltip: window.sonar.t("find"),
-      placeholder: window.sonar.t("find"), shortcut: window.sonar.shortcut("F"),
-      value: searchIndex, total: searchTotal, disabled: highlightedLines.length === 0
-    });
+  if (editMode) {
+    primary.push({ id: "save", kind: "button", icon: "save", tooltip: window.sonar.t("save"), disabled: !dirty || saving });
+    primary.push({ id: "wrap", kind: "toggle", icon: "wrap", tooltip: window.sonar.t("wrap"), active: wrapOn });
+    primary.push({ id: "copy", kind: "button", icon: "copy", tooltip: window.sonar.t("copy") });
+  } else {
+    if (!isBinary) {
+      primary.push({
+        id: "find", kind: "search", icon: "search", tooltip: window.sonar.t("find"),
+        placeholder: window.sonar.t("find"), shortcut: window.sonar.shortcut("F"),
+        value: searchIndex, total: searchTotal, disabled: highlightedLines.length === 0
+      });
+    }
+    primary.push({ id: "wrap", kind: "toggle", icon: "wrap", tooltip: window.sonar.t("wrap"), active: wrapOn });
+    primary.push({ id: "copy", kind: "button", icon: "copy", tooltip: window.sonar.t("copy") });
   }
-  primary.push({ id: "wrap", kind: "toggle", icon: "wrap", tooltip: window.sonar.t("wrap"), active: wrapOn });
-  primary.push({ id: "copy", kind: "button", icon: "copy", tooltip: window.sonar.t("copy") });
   return { primary, secondary: [], meta: toolbarMeta() };
 }
 
@@ -151,6 +176,39 @@ function showToast(msg) {
   toast.classList.add("show");
   clearTimeout(toast._timer);
   toast._timer = setTimeout(() => toast.classList.remove("show"), 1800);
+}
+
+function setDirty(next) {
+  const v = !!next;
+  if (dirty === v) return;
+  dirty = v;
+  window.sonar.setDirty(v);
+  syncToolbar();
+}
+
+function reportCapability() {
+  window.sonar.setEditable(editCapable, editCapable ? "" : editBlockReason);
+}
+
+function updateEditabilityFromData(data) {
+  if (data && typeof data.editMaxBytes === "number") editMaxBytes = data.editMaxBytes;
+  if (data && typeof data.editable === "boolean") {
+    editCapable = data.editable;
+    editBlockReason = editCapable ? "" : (data.editBlockReason || "encoding");
+  } else if (data && data.isBinary) {
+    editCapable = false;
+    editBlockReason = "binary";
+  }
+  reportCapability();
+}
+
+async function refreshModTime() {
+  try {
+    const m = await window.sonar.getMeta();
+    if (m && typeof m.editMaxBytes === "number") editMaxBytes = m.editMaxBytes;
+    if (m && typeof m.modTimeUnix === "number") lastModTime = m.modTimeUnix;
+    return m;
+  } catch (_) { return null; }
 }
 
 function esc(s) {
@@ -313,7 +371,12 @@ function jumpMatch(delta) {
 async function loadContent(maxBytes) {
   const data = await window.sonar.readText(maxBytes);
   rawText = data.text || "";
+  savedText = rawText;
   isBinary = !!data.isBinary;
+  loadedFull = !data.truncated && !isBinary;
+  dirty = false;
+  window.sonar.setDirty(false);
+  updateEditabilityFromData(data);
   computeHighlight();
 
   lastEncoding = data.encoding || "";
@@ -329,12 +392,141 @@ async function loadContent(maxBytes) {
     banner.style.display = "flex";
     bannerMsg.textContent = window.sonar.t("truncated") + ": " + window.sonar.fmtSize(data.loadedBytes) + " / " + window.sonar.fmtSize(data.totalSize);
     loadMoreBtn.style.display = data.canLoadMore ? "inline-flex" : "none";
+  } else if (!editCapable && editBlockReason) {
+    banner.style.display = "flex";
+    bannerMsg.textContent = window.SonarEdit.editBlockedLabel(window.sonar.t.bind(window.sonar), editBlockReason);
+    loadMoreBtn.style.display = "none";
   } else {
     banner.style.display = "none";
   }
 
   syncToolbar();
   renderLines();
+}
+
+async function ensureEditor() {
+  if (editor) return true;
+  if (!loadedFull) {
+    const data = await window.sonar.readText(editMaxBytes);
+    updateEditabilityFromData(data);
+    if (data.truncated || data.isBinary || !data.editable) {
+      if (!editCapable && !editBlockReason) {
+        editBlockReason = data.isBinary ? "binary" : (data.truncated ? "too_large" : "encoding");
+      }
+      reportCapability();
+      showToast(window.SonarEdit.editBlockedLabel(window.sonar.t.bind(window.sonar), editBlockReason || "too_large"));
+      return false;
+    }
+    rawText = data.text || "";
+    savedText = rawText;
+    loadedFull = true;
+    isBinary = false;
+    lastEncoding = data.encoding || lastEncoding;
+    dirty = false;
+    window.sonar.setDirty(false);
+  }
+  computeHighlight();
+  const CM = await window.SonarEdit.loadCodeMirror();
+  editor = CM.create({
+    parent: document.getElementById("editorHost"),
+    doc: rawText,
+    language: detectedLang || "plaintext",
+    wrap: wrapOn,
+    onChange: (value) => {
+      rawText = value;
+      setDirty(rawText !== savedText);
+    },
+    onSave: () => { saveBuffer(false); },
+  });
+  editReady = true;
+  return true;
+}
+
+async function enterEditMode() {
+  if (editMode) return;
+  if (!initialLoadDone) { pendingEditMode = true; return; }
+  if (!editCapable) {
+    editMode = false;
+    syncToolbar();
+    return;
+  }
+  if (!(await ensureEditor())) {
+    editMode = false;
+    syncToolbar();
+    return;
+  }
+  editMode = true;
+  document.getElementById("viewer").style.display = "none";
+  document.getElementById("editorHost").classList.add("active");
+  document.getElementById("banner").style.display = "none";
+  editor.setWrap(wrapOn);
+  editor.setLanguage(detectedLang || "plaintext");
+  syncToolbar();
+  requestAnimationFrame(() => { if (editor) editor.focus(); });
+}
+
+function leaveEditMode() {
+  if (!editMode && !pendingEditMode) return;
+  editMode = false;
+  pendingEditMode = false;
+  document.getElementById("editorHost").classList.remove("active");
+  document.getElementById("viewer").style.display = "";
+  if (editReady) {
+    computeHighlight();
+    renderLines(searchQuery);
+  }
+  syncToolbar();
+}
+
+async function saveBuffer(force) {
+  if (saving || !editReady) return;
+  if (!force && rawText === savedText) {
+    setDirty(false);
+    return;
+  }
+  saving = true;
+  syncToolbar();
+  try {
+    const res = await window.sonar.saveText(rawText, force ? 0 : lastModTime);
+    if (res && typeof res.modTimeUnix === "number") lastModTime = res.modTimeUnix;
+    savedText = rawText;
+    setDirty(false);
+    showToast(window.sonar.t("saved"));
+  } catch (err) {
+    if (err && err.code === "conflict") {
+      window.SonarEdit.showConflictDialog({
+        onReload: () => { reloadFromDisk(); },
+        onOverwrite: () => { saveBuffer(true); },
+      });
+    } else {
+      showToast(window.sonar.t("saveFailed") + ": " + (err && err.message ? err.message : String(err)));
+    }
+  } finally {
+    saving = false;
+    syncToolbar();
+  }
+}
+
+async function reloadFromDisk() {
+  try {
+    const data = await window.sonar.readText(editMaxBytes);
+    rawText = data.text || "";
+    savedText = rawText;
+    loadedFull = !data.truncated && !data.isBinary;
+    isBinary = !!data.isBinary;
+    lastEncoding = data.encoding || lastEncoding;
+    dirty = false;
+    window.sonar.setDirty(false);
+    updateEditabilityFromData(data);
+    await refreshModTime();
+    if (editor) editor.setValue(rawText);
+    computeHighlight();
+    renderLines(searchQuery);
+    syncToolbar();
+    showToast(window.sonar.t("reloadedFromDisk"));
+  } catch (err) {
+    showToast(window.sonar.t("error") + ": " + (err && err.message ? err.message : String(err)));
+  }
 }
 
 window.sonar.onLangChange(updateLabels);
@@ -363,9 +555,14 @@ window.sonar.onToolbarAction((id, event) => {
     }
     return;
   }
+  if (id === "save") {
+    saveBuffer(false);
+    return;
+  }
   if (id === "wrap") {
     wrapOn = !wrapOn;
     document.getElementById("viewer").classList.toggle("wrapped", wrapOn);
+    if (editor) editor.setWrap(wrapOn);
     window.sonar.setToolbarState({ id: "wrap", active: wrapOn }).catch(() => {});
     return;
   }
@@ -374,6 +571,10 @@ window.sonar.onToolbarAction((id, event) => {
     return;
   }
 });
+window.sonar.onEditModeChange((on) => {
+  if (on) enterEditMode();
+  else leaveEditMode();
+});
 document.getElementById("loadMoreBtn").onclick = async () => {
   currentMaxBytes = Math.min(16 * 1024 * 1024, currentMaxBytes * 4);
   await loadContent(currentMaxBytes);
@@ -381,9 +582,15 @@ document.getElementById("loadMoreBtn").onclick = async () => {
 
 
 (async () => {
-  await window.sonar.getMeta();
+  const meta = await window.sonar.getMeta();
+  if (meta && typeof meta.editMaxBytes === "number") editMaxBytes = meta.editMaxBytes;
+  if (meta && typeof meta.modTimeUnix === "number") lastModTime = meta.modTimeUnix;
   updateLabels();
   await loadContent(currentMaxBytes);
+  initialLoadDone = true;
+  if (window.sonar.isEditMode() || pendingEditMode) {
+    enterEditMode();
+  }
 })().catch((err) => {
   document.getElementById("viewer").textContent = "Failed to load preview: " + err.message;
 });

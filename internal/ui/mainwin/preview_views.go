@@ -322,6 +322,9 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	if pt.DisplayTooltip != "" {
 		pillTip = pt.DisplayTooltip
 	}
+	if pt.Dirty {
+		pillTip += " · " + a.t("preview.unsaved")
+	}
 	a.glassTooltip(c, pill, pillTip)
 
 	pillHovered := pill.Hovered()
@@ -358,6 +361,9 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	closeClicked := false
 	pill.Children(func() {
 		a.viewFileIcon(c, pt.Plan.Entry, 12, 64)
+		if pt.Dirty {
+			ui.Box(c.Key("dirty-dot")).Size(6, 6).Radius(99).Shrink(0).Background(p.AccentWarning)
+		}
 		lbl := ui.Text(c, a.previewTabTitle(pt)).FontSize(12).TextColor(fg).SingleLine().TruncateMiddle().Grow(1).MinWidth(0)
 		if !pt.Pinned {
 			lbl.Italic()

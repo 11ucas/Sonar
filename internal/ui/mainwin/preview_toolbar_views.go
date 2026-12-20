@@ -323,15 +323,20 @@ func (a *App) viewPreviewModeControl(c *ui.Context, dirTab *Tab, pane *PreviewPa
 	}
 	p := a.palette
 	grp := fmt.Sprintf("unified-preview-mode:%d", pane.ID)
+	editBlocked := pt.EditBlockReason != ""
+	editTip := a.t("preview.tab_edit")
+	if editBlocked {
+		editTip = a.previewEditBlockReasonLabel(pt.EditBlockReason)
+	}
 	box := ui.Row(c).Height(28).Padding(1).Radius(6).Gap(1).
 		Background(p.BgCanvas).Border(1, p.BorderSubtle).AlignItems(ui.Center)
 	box.Children(func() {
-		if a.previewToolbarSegIcon(c, grp, "preview", theme.IconPreview, a.t("preview.tab_preview"), !pt.EditMode).Clicked() {
+		if a.previewToolbarSegIcon(c, grp, "preview", theme.IconPreview, a.t("preview.tab_preview"), !pt.EditMode, false).Clicked() {
 			a.focusPaneForTab(dirTab)
 			dirTab.ActivePreviewPaneID = pane.ID
 			a.setPreviewTabEditMode(pt, false)
 		}
-		if a.previewToolbarSegIcon(c, grp, "edit", theme.IconEdit, a.t("preview.tab_edit"), pt.EditMode).Clicked() {
+		if a.previewToolbarSegIcon(c, grp, "edit", theme.IconEdit, editTip, pt.EditMode, editBlocked).Clicked() {
 			a.focusPaneForTab(dirTab)
 			dirTab.ActivePreviewPaneID = pane.ID
 			a.setPreviewTabEditMode(pt, true)
@@ -339,17 +344,37 @@ func (a *App) viewPreviewModeControl(c *ui.Context, dirTab *Tab, pane *PreviewPa
 	})
 }
 
-func (a *App) previewToolbarSegIcon(c *ui.Context, group, itemKey string, icon *ui.SVG, tip string, active bool) ui.Element {
+func (a *App) previewEditBlockReasonLabel(reason string) string {
+	switch reason {
+	case "binary":
+		return a.t("preview.edit_blocked_binary")
+	case "encoding":
+		return a.t("preview.edit_blocked_encoding")
+	case "too_large":
+		return a.t("preview.edit_blocked_too_large")
+	case "":
+		return a.t("preview.tab_edit")
+	default:
+		return a.tf("preview.edit_blocked_generic", reason)
+	}
+}
+
+func (a *App) previewToolbarSegIcon(c *ui.Context, group, itemKey string, icon *ui.SVG, tip string, active, disabled bool) ui.Element {
 	p := a.palette
 	prefs := c.Preferences()
 	b := ui.Box(c.Key("preview-toolbar-seg:"+group+":"+itemKey)).Size(24, 24).Radius(4).
-		AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
+		AlignItems(ui.Center).Justify(ui.Center).
 		Label(tip).Role(ui.RoleButton)
+	if !disabled {
+		b.Cursor(ui.CursorPointer)
+	}
 	a.glassTooltip(c, b, tip)
 	targetBg := ui.Transparent
 	targetCol := p.TextMuted
 	if active {
 		targetCol = p.TextPrimary
+	} else if disabled {
+		targetCol = p.TextMuted.Alpha(0.45)
 	} else if b.Hovered() {
 		targetBg = topbarHoverFill(p, prefs)
 		targetCol = p.TextPrimary

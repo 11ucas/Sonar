@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script src="/shared/sdk.js"></script>
+<script src="/shared/vendor/codemirror/sonar-edit.js"></script>
 <link rel="stylesheet" href="/shared/vendor/katex/katex.min.css">
 <script src="/shared/vendor/marked.min.js"></script>
 <script src="/shared/vendor/hljs/highlight.min.js"></script>
@@ -91,6 +92,9 @@
     pointer-events: none;
   }
   .toast.show { opacity: 1; transform: translateY(0); }
+  .editor-host { display: none; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+  .editor-host.active { display: flex; flex-direction: column; }
+  .editor-host > div { flex: 1; min-height: 0; }
   @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 </style>
 </head>
@@ -111,6 +115,7 @@
         </div>
       </article>
     </div>
+    <div id="editorHost" class="editor-host"></div>
   </div>
 </div>
 <div id="toast" class="toast"></div>
@@ -122,6 +127,20 @@ let tocOpen = false;
 let lastEncoding = "";
 let truncatedMeta = "";
 let canLoadMore = false;
+let savedText = "";
+let loadedFull = false;
+let lastModTime = 0;
+let editMaxBytes = 4 * 1024 * 1024;
+let editMode = false;
+let editCapable = false;
+let editBlockReason = "";
+let dirty = false;
+let saving = false;
+let editor = null;
+let editReady = false;
+let initialLoadDone = false;
+let pendingEditMode = false;
+let wrapOn = false;
 
 function updateLabels() {
   const tocTitle = document.querySelector(".toc-title");
@@ -137,13 +156,23 @@ function updateLabels() {
 function toolbarSpec() {
   const primary = [];
   const secondary = [];
-  primary.push({ id: "outline", kind: "toggle", icon: "outline", tooltip: window.sonar.t("toc"), active: tocOpen });
-  if (canLoadMore) {
-    secondary.push({ id: "load-more", kind: "button", icon: "plus", tooltip: window.sonar.t("loadMore") });
+  if (editMode) {
+    primary.push({ id: "save", kind: "button", icon: "save", tooltip: window.sonar.t("save"), disabled: !dirty || saving });
+    primary.push({ id: "wrap", kind: "toggle", icon: "wrap", tooltip: window.sonar.t("wrap"), active: wrapOn });
+  } else {
+    primary.push({ id: "outline", kind: "toggle", icon: "outline", tooltip: window.sonar.t("toc"), active: tocOpen });
+    if (canLoadMore) {
+      secondary.push({ id: "load-more", kind: "button", icon: "plus", tooltip: window.sonar.t("loadMore") });
+    }
   }
   const meta = [];
-  if (lastEncoding && lastEncoding !== "UTF-8") meta.push(lastEncoding);
-  if (truncatedMeta) meta.push(truncatedMeta);
+  if (!editMode) {
+    if (lastEncoding && lastEncoding !== "UTF-8") meta.push(lastEncoding);
+    if (truncatedMeta) meta.push(truncatedMeta);
+  } else if (lastEncoding && lastEncoding !== "UTF-8") {
+    meta.push(lastEncoding);
+  }
+  if (editMode && dirty) meta.push(window.sonar.t("unsaved"));
   return { primary, secondary, meta };
 }
 
@@ -157,6 +186,149 @@ function showToast(msg) {
   toast.classList.add("show");
   clearTimeout(toast._timer);
   toast._timer = setTimeout(() => toast.classList.remove("show"), 1800);
+}
+
+function setDirty(next) {
+  const v = !!next;
+  if (dirty === v) return;
+  dirty = v;
+  window.sonar.setDirty(v);
+  syncToolbar();
+}
+
+function reportCapability() {
+  window.sonar.setEditable(editCapable, editCapable ? "" : editBlockReason);
+}
+
+function updateEditabilityFromData(data) {
+  if (data && typeof data.editMaxBytes === "number") editMaxBytes = data.editMaxBytes;
+  if (data && typeof data.editable === "boolean") {
+    editCapable = data.editable;
+    editBlockReason = editCapable ? "" : (data.editBlockReason || "encoding");
+  } else if (data && data.isBinary) {
+    editCapable = false;
+    editBlockReason = "binary";
+  }
+  reportCapability();
+}
+
+async function refreshModTime() {
+  try {
+    const m = await window.sonar.getMeta();
+    if (m && typeof m.editMaxBytes === "number") editMaxBytes = m.editMaxBytes;
+    if (m && typeof m.modTimeUnix === "number") lastModTime = m.modTimeUnix;
+    return m;
+  } catch (_) { return null; }
+}
+
+async function ensureEditor() {
+  if (editor) return true;
+  if (!loadedFull) {
+    const data = await window.sonar.readText(editMaxBytes);
+    updateEditabilityFromData(data);
+    if (data.truncated || data.isBinary || !data.editable) {
+      if (!editCapable && !editBlockReason) {
+        editBlockReason = data.isBinary ? "binary" : (data.truncated ? "too_large" : "encoding");
+      }
+      reportCapability();
+      showToast(window.SonarEdit.editBlockedLabel(window.sonar.t.bind(window.sonar), editBlockReason || "too_large"));
+      return false;
+    }
+    rawText = data.text || "";
+    savedText = rawText;
+    loadedFull = true;
+    lastEncoding = data.encoding || lastEncoding;
+    truncatedMeta = "";
+    canLoadMore = false;
+    dirty = false;
+    window.sonar.setDirty(false);
+    lastModTime = (await refreshModTime() || {}).modTimeUnix || lastModTime;
+  }
+  const CM = await window.SonarEdit.loadCodeMirror();
+  editor = CM.create({
+    parent: document.getElementById("editorHost"),
+    doc: rawText,
+    language: "markdown",
+    wrap: wrapOn,
+    onChange: (value) => {
+      rawText = value;
+      setDirty(rawText !== savedText);
+    },
+    onSave: () => { saveBuffer(false); },
+  });
+  editReady = true;
+  return true;
+}
+
+async function enterEditMode() {
+  if (editMode) return;
+  if (!initialLoadDone) { pendingEditMode = true; return; }
+  if (!editCapable) { editMode = false; syncToolbar(); return; }
+  if (!(await ensureEditor())) { editMode = false; syncToolbar(); return; }
+  editMode = true;
+  document.getElementById("toc").style.display = "none";
+  document.getElementById("docScroll").style.display = "none";
+  document.getElementById("editorHost").classList.add("active");
+  editor.setWrap(wrapOn);
+  syncToolbar();
+  requestAnimationFrame(() => { if (editor) editor.focus(); });
+}
+
+function leaveEditMode() {
+  if (!editMode && !pendingEditMode) return;
+  editMode = false;
+  pendingEditMode = false;
+  document.getElementById("editorHost").classList.remove("active");
+  document.getElementById("toc").style.display = "";
+  document.getElementById("docScroll").style.display = "";
+  renderMarkdown(rawText);
+  syncToolbar();
+}
+
+async function saveBuffer(force) {
+  if (saving || !editReady) return;
+  if (!force && rawText === savedText) { setDirty(false); return; }
+  saving = true;
+  syncToolbar();
+  try {
+    const res = await window.sonar.saveText(rawText, force ? 0 : lastModTime);
+    if (res && typeof res.modTimeUnix === "number") lastModTime = res.modTimeUnix;
+    savedText = rawText;
+    setDirty(false);
+    showToast(window.sonar.t("saved"));
+  } catch (err) {
+    if (err && err.code === "conflict") {
+      window.SonarEdit.showConflictDialog({
+        onReload: () => { reloadFromDisk(); },
+        onOverwrite: () => { saveBuffer(true); },
+      });
+    } else {
+      showToast(window.sonar.t("saveFailed") + ": " + (err && err.message ? err.message : String(err)));
+    }
+  } finally {
+    saving = false;
+    syncToolbar();
+  }
+}
+
+async function reloadFromDisk() {
+  try {
+    const data = await window.sonar.readText(editMaxBytes);
+    rawText = data.text || "";
+    savedText = rawText;
+    loadedFull = !data.truncated && !data.isBinary;
+    lastEncoding = data.encoding || lastEncoding;
+    updateEditabilityFromData(data);
+    await refreshModTime();
+    if (editor) editor.setValue(rawText);
+    dirty = false;
+    window.sonar.setDirty(false);
+    if (!editMode) renderMarkdown(rawText);
+    syncToolbar();
+    showToast(window.sonar.t("reloadedFromDisk"));
+  } catch (err) {
+    showToast(window.sonar.t("error") + ": " + (err && err.message ? err.message : String(err)));
+  }
 }
 
 function escapeHTML(s) {
@@ -330,7 +502,12 @@ function buildTOC() {
 async function loadContent(maxBytes) {
   const data = await window.sonar.readText(maxBytes);
   rawText = data.text;
+  savedText = rawText;
+  loadedFull = !data.truncated && !data.isBinary;
+  dirty = false;
+  window.sonar.setDirty(false);
   lastEncoding = data.encoding || "";
+  updateEditabilityFromData(data);
   truncatedMeta = "";
   canLoadMore = false;
   if (data.truncated) {
@@ -343,6 +520,16 @@ async function loadContent(maxBytes) {
 
 window.sonar.onLangChange(updateLabels);
 window.sonar.onToolbarAction((id) => {
+  if (id === "save") {
+    saveBuffer(false);
+    return;
+  }
+  if (id === "wrap") {
+    wrapOn = !wrapOn;
+    if (editor) editor.setWrap(wrapOn);
+    window.sonar.setToolbarState({ id: "wrap", active: wrapOn }).catch(() => {});
+    return;
+  }
   if (id === "outline") {
     tocOpen = !tocOpen;
     document.getElementById("toc").classList.toggle("open", tocOpen);
@@ -352,11 +539,21 @@ window.sonar.onToolbarAction((id) => {
     loadContent(currentMaxBytes);
   }
 });
+window.sonar.onEditModeChange((on) => {
+  if (on) enterEditMode();
+  else leaveEditMode();
+});
 
 (async () => {
-  await window.sonar.getMeta();
+  const meta = await window.sonar.getMeta();
+  if (meta && typeof meta.editMaxBytes === "number") editMaxBytes = meta.editMaxBytes;
+  if (meta && typeof meta.modTimeUnix === "number") lastModTime = meta.modTimeUnix;
   updateLabels();
   await loadContent(currentMaxBytes);
+  initialLoadDone = true;
+  if (window.sonar.isEditMode() || pendingEditMode) {
+    enterEditMode();
+  }
 })().catch((err) => {
   document.getElementById("doc").textContent = "Failed to load Markdown: " + err.message;
 });

@@ -133,16 +133,16 @@ func TestPopupMenuAndQuickJumpAvoidWebViewHoleSeam(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			app, tt, tmp := newMotionTestApp(t)
 			app.SetThemeMode(mode)
-			mdPath := filepath.Join(tmp, "notes.md")
-			_ = os.WriteFile(mdPath, []byte("# Notes\n\n- item\n"), 0o644)
-			app.loadTab(app.curTab())
+			photoPath := filepath.Join(tmp, "photo.png")
+			_ = os.WriteFile(photoPath, []byte{0x89, 'P', 'N', 'G'}, 0o644)
+			app.reloadVisibleTabs()
 			app.testPreviewWebView = &mygo.WebView{}
 			tab := app.curTab()
-			mdEnt, ok := app.statEntryForPreview(provider.LocalHostID, mdPath)
+			photoEnt, ok := app.statEntryForPreview(provider.LocalHostID, photoPath)
 			if !ok {
-				t.Fatal("failed to stat notes.md")
+				t.Fatal("failed to stat photo.png")
 			}
-			app.openFileInNewPreviewTab(mdEnt)
+			app.openFileInNewPreviewTab(photoEnt)
 			tab.ShowPreview = true
 			tt.Frame()
 			tt.Advance(320 * time.Millisecond)

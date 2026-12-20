@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script src="/shared/sdk.js"></script>
+<script src="/shared/vendor/codemirror/sonar-edit.js"></script>
 <script src="/shared/vendor/hljs/highlight.min.js"></script>
 <style>
   .wrap { display: flex; flex-direction: column; height: 100vh; }
@@ -47,6 +48,11 @@
     pointer-events: none;
   }
   .toast.show { opacity: 1; transform: translateY(0); }
+  .editor-host { display: none; flex: 1; min-height: 0; overflow: hidden; }
+  .editor-host.active { display: flex; flex-direction: column; }
+  .editor-host > div { flex: 1; min-height: 0; }
+  .edit-err { display: none; padding: 5px 12px; font-size: 11.5px; color: var(--accent-danger); background: var(--bg-sidebar); border-top: 1px solid var(--border-subtle); flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .edit-err.show { display: block; }
   @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 </style>
 </head>
@@ -60,6 +66,8 @@
       <div class="sonar-skel" style="width:62%;height:11px;margin-left:36px"></div>
     </div>
   </div>
+  <div id="editorHost" class="editor-host"></div>
+  <div id="editErr" class="edit-err"></div>
 </div>
 <div id="toast" class="toast"></div>
 <script>
@@ -74,6 +82,21 @@ let filterMatches = [];
 let filterMatchIdx = -1;
 let kindMeta = "";
 let fileSizeLabel = "";
+let savedText = "";
+let loadedFull = false;
+let lastModTime = 0;
+let editMaxBytes = 4 * 1024 * 1024;
+let editMode = false;
+let editCapable = false;
+let editBlockReason = "";
+let dirty = false;
+let saving = false;
+let editor = null;
+let editReady = false;
+let initialLoadDone = false;
+let pendingEditMode = false;
+let wrapOn = false;
+let validateTimer = null;
 
 function updateLabels() {
   syncToolbar();
@@ -82,7 +105,14 @@ function updateLabels() {
 function toolbarSpec() {
   const primary = [];
   const secondary = [];
-  {
+  const meta = [];
+  const canFormat = !parseErr;
+  if (editMode) {
+    primary.push({ id: "save", kind: "button", icon: "save", tooltip: window.sonar.t("save"), disabled: !dirty || saving || !canFormat });
+    primary.push({ id: "wrap", kind: "toggle", icon: "wrap", tooltip: window.sonar.t("wrap"), active: wrapOn });
+    secondary.push({ id: "format", kind: "button", icon: "format", tooltip: window.sonar.t("format"), disabled: !canFormat });
+    secondary.push({ id: "minify", kind: "button", icon: "minify", tooltip: window.sonar.t("minify"), disabled: !canFormat });
+  } else {
     primary.push({
       id: "view", kind: "segmented", icon: "tree", tooltip: window.sonar.t("viewMode"),
       selected: viewMode,
@@ -97,22 +127,22 @@ function toolbarSpec() {
         placeholder: window.sonar.t("find"), value: filterMatchIdx + 1, total: filterMatches.length
       });
     }
+    primary.push({ id: "copy", kind: "button", icon: "copy", tooltip: window.sonar.t("copy") });
+    secondary.push({
+      id: "expand-all", kind: "button", icon: "expand-all", tooltip: window.sonar.t("expandAll"),
+      disabled: viewMode !== "tree" || !!parseErr
+    });
+    secondary.push({
+      id: "collapse-all", kind: "button", icon: "collapse-all", tooltip: window.sonar.t("collapseAll"),
+      disabled: viewMode !== "tree" || !!parseErr
+    });
+    secondary.push({ id: "format", kind: "button", icon: "format", tooltip: window.sonar.t("format"), disabled: !canFormat });
+    secondary.push({ id: "minify", kind: "button", icon: "minify", tooltip: window.sonar.t("minify"), disabled: !canFormat });
   }
-  primary.push({ id: "copy", kind: "button", icon: "copy", tooltip: window.sonar.t("copy") });
-  const canFormat = !parseErr;
-  secondary.push({
-    id: "expand-all", kind: "button", icon: "expand-all", tooltip: window.sonar.t("expandAll"),
-    disabled: viewMode !== "tree" || !!parseErr
-  });
-  secondary.push({
-    id: "collapse-all", kind: "button", icon: "collapse-all", tooltip: window.sonar.t("collapseAll"),
-    disabled: viewMode !== "tree" || !!parseErr
-  });
-  secondary.push({ id: "format", kind: "button", icon: "format", tooltip: window.sonar.t("format"), disabled: !canFormat });
-  secondary.push({ id: "minify", kind: "button", icon: "minify", tooltip: window.sonar.t("minify"), disabled: !canFormat });
-  const meta = [];
-  if (kindMeta) meta.push(kindMeta);
+  if (parseErr && editMode) meta.push(window.sonar.t("jsonInvalid"));
+  else if (kindMeta) meta.push(kindMeta);
   if (fileSizeLabel) meta.push(fileSizeLabel);
+  if (editMode && dirty) meta.push(window.sonar.t("unsaved"));
   return { primary, secondary, meta };
 }
 
@@ -122,6 +152,199 @@ function showToast(msg) {
   toast.classList.add("show");
   clearTimeout(toast._timer);
   toast._timer = setTimeout(() => toast.classList.remove("show"), 1800);
+}
+
+function setDirty(next) {
+  const v = !!next;
+  if (dirty === v) return;
+  dirty = v;
+  window.sonar.setDirty(v);
+  syncToolbar();
+}
+
+function reportCapability() {
+  window.sonar.setEditable(editCapable, editCapable ? "" : editBlockReason);
+}
+
+function updateEditabilityFromData(data) {
+  if (data && typeof data.editMaxBytes === "number") editMaxBytes = data.editMaxBytes;
+  if (data && typeof data.editable === "boolean") {
+    editCapable = data.editable;
+    editBlockReason = editCapable ? "" : (data.editBlockReason || "encoding");
+  } else if (data && data.isBinary) {
+    editCapable = false;
+    editBlockReason = "binary";
+  }
+  reportCapability();
+}
+
+async function refreshModTime() {
+  try {
+    const m = await window.sonar.getMeta();
+    if (m && typeof m.editMaxBytes === "number") editMaxBytes = m.editMaxBytes;
+    if (m && typeof m.modTimeUnix === "number") lastModTime = m.modTimeUnix;
+    return m;
+  } catch (_) { return null; }
+}
+
+function applyParseStateToUI(showEditError) {
+  const errEl = document.getElementById("editErr");
+  if (showEditError && parseErr) {
+    errEl.textContent = window.sonar.t("jsonInvalidStatus", { msg: parseErr });
+    errEl.classList.add("show");
+  } else {
+    errEl.classList.remove("show");
+  }
+  syncToolbar();
+}
+
+function scheduleValidate() {
+  clearTimeout(validateTimer);
+  validateTimer = setTimeout(() => {
+    tryParse(rawText);
+    updateKindMeta();
+    applyParseStateToUI(true);
+  }, 150);
+}
+
+function applyBufferFormat(minify) {
+  try {
+    const obj = JSON.parse(rawText);
+    const next = minify ? JSON.stringify(obj) : JSON.stringify(obj, null, 2);
+    if (next === rawText) return;
+    rawText = next;
+    if (editor) editor.setValue(next);
+    tryParse(rawText);
+    updateKindMeta();
+    applyParseStateToUI(editMode);
+    setDirty(rawText !== savedText);
+  } catch (err) {
+    showToast(window.sonar.t("jsonInvalidStatus", { msg: err.message || String(err) }));
+  }
+}
+
+async function ensureEditor() {
+  if (editor) return true;
+  if (!loadedFull) {
+    const data = await window.sonar.readText(editMaxBytes);
+    updateEditabilityFromData(data);
+    if (data.truncated || data.isBinary || !data.editable) {
+      if (!editCapable && !editBlockReason) {
+        editBlockReason = data.isBinary ? "binary" : (data.truncated ? "too_large" : "encoding");
+      }
+      reportCapability();
+      showToast(window.SonarEdit.editBlockedLabel(window.sonar.t.bind(window.sonar), editBlockReason || "too_large"));
+      return false;
+    }
+    rawText = data.text || "";
+    savedText = rawText;
+    loadedFull = true;
+    lastModTime = (await refreshModTime() || {}).modTimeUnix || lastModTime;
+    dirty = false;
+    window.sonar.setDirty(false);
+    tryParse(rawText);
+    updateKindMeta();
+  }
+  const CM = await window.SonarEdit.loadCodeMirror();
+  editor = CM.create({
+    parent: document.getElementById("editorHost"),
+    doc: rawText,
+    language: "json",
+    wrap: wrapOn,
+    onChange: (value) => {
+      rawText = value;
+      setDirty(rawText !== savedText);
+      scheduleValidate();
+    },
+    onSave: () => { saveBuffer(false); },
+  });
+  editReady = true;
+  return true;
+}
+
+async function enterEditMode() {
+  if (editMode) return;
+  if (!initialLoadDone) { pendingEditMode = true; return; }
+  if (!editCapable) { editMode = false; syncToolbar(); return; }
+  if (!(await ensureEditor())) { editMode = false; syncToolbar(); return; }
+  editMode = true;
+  tryParse(rawText);
+  updateKindMeta();
+  document.getElementById("body").style.display = "none";
+  document.getElementById("editorHost").classList.add("active");
+  editor.setWrap(wrapOn);
+  applyParseStateToUI(true);
+  requestAnimationFrame(() => { if (editor) editor.focus(); });
+}
+
+function leaveEditMode() {
+  if (!editMode && !pendingEditMode) return;
+  clearTimeout(validateTimer);
+  editMode = false;
+  pendingEditMode = false;
+  document.getElementById("editorHost").classList.remove("active");
+  document.getElementById("editErr").classList.remove("show");
+  document.getElementById("body").style.display = "";
+  tryParse(rawText);
+  updateKindMeta();
+  renderCurrent(2);
+}
+
+async function saveBuffer(force) {
+  if (saving || !editReady) return;
+  if (!force) {
+    clearTimeout(validateTimer);
+    tryParse(rawText);
+    updateKindMeta();
+    applyParseStateToUI(editMode);
+    if (parseErr) {
+      showToast(window.sonar.t("jsonInvalidStatus", { msg: parseErr }));
+      return;
+    }
+  }
+  if (!force && rawText === savedText) { setDirty(false); return; }
+  saving = true;
+  syncToolbar();
+  try {
+    const res = await window.sonar.saveText(rawText, force ? 0 : lastModTime);
+    if (res && typeof res.modTimeUnix === "number") lastModTime = res.modTimeUnix;
+    savedText = rawText;
+    setDirty(false);
+    showToast(window.sonar.t("saved"));
+  } catch (err) {
+    if (err && err.code === "conflict") {
+      window.SonarEdit.showConflictDialog({
+        onReload: () => { reloadFromDisk(); },
+        onOverwrite: () => { saveBuffer(true); },
+      });
+    } else {
+      showToast(window.sonar.t("saveFailed") + ": " + (err && err.message ? err.message : String(err)));
+    }
+  } finally {
+    saving = false;
+    syncToolbar();
+  }
+}
+
+async function reloadFromDisk() {
+  try {
+    const data = await window.sonar.readText(editMaxBytes);
+    rawText = data.text || "";
+    savedText = rawText;
+    loadedFull = !data.truncated && !data.isBinary;
+    updateEditabilityFromData(data);
+    await refreshModTime();
+    if (editor) editor.setValue(rawText);
+    tryParse(rawText);
+    updateKindMeta();
+    dirty = false;
+    window.sonar.setDirty(false);
+    applyParseStateToUI(editMode);
+    if (!editMode) renderCurrent(2);
+    showToast(window.sonar.t("reloadedFromDisk"));
+  } catch (err) {
+    showToast(window.sonar.t("error") + ": " + (err && err.message ? err.message : String(err)));
+  }
 }
 
 function updateKindMeta() {
@@ -368,7 +591,7 @@ function renderCurrent(depth = 2) {
 }
 
 
-window.sonar.onLangChange(() => { updateLabels(); renderCurrent(2); });
+window.sonar.onLangChange(() => { updateLabels(); if (!editMode) renderCurrent(2); });
 
 function jumpFilter(delta) {
   if (!filterMatches.length) return;
@@ -379,6 +602,16 @@ function jumpFilter(delta) {
 
 window.sonar.onToolbarAction((id, event) => {
   const type = event && event.type;
+  if (id === "save") {
+    saveBuffer(false);
+    return;
+  }
+  if (id === "wrap") {
+    wrapOn = !wrapOn;
+    if (editor) editor.setWrap(wrapOn);
+    window.sonar.setToolbarState({ id: "wrap", active: wrapOn }).catch(() => {});
+    return;
+  }
   if (id === "view" && type === "segment") {
     viewMode = event.option === "raw" ? "raw" : "tree";
     renderCurrent(2);
@@ -406,24 +639,41 @@ window.sonar.onToolbarAction((id, event) => {
   if (id === "expand-all") renderTree(99, filterText);
   if (id === "collapse-all") renderTree(1, filterText);
   if (id === "format") {
-    minified = false;
-    renderRaw();
+    if (editMode) {
+      applyBufferFormat(false);
+    } else {
+      minified = false;
+      renderRaw();
+    }
   }
   if (id === "minify") {
-    minified = true;
-    renderRaw();
+    if (editMode) {
+      applyBufferFormat(true);
+    } else {
+      minified = true;
+      renderRaw();
+    }
   }
   if (id === "copy") {
-    const txt = !parseErr && !minified ? JSON.stringify(parsedJSON, null, 2) : rawText;
+    const txt = editMode ? rawText : (!parseErr && !minified ? JSON.stringify(parsedJSON, null, 2) : rawText);
     window.sonar.copyText(txt).then(() => showToast(window.sonar.t("copied")));
   }
 });
+window.sonar.onEditModeChange((on) => {
+  if (on) enterEditMode();
+  else leaveEditMode();
+});
 
 (async () => {
-  await window.sonar.getMeta();
+  const meta = await window.sonar.getMeta();
+  if (meta && typeof meta.editMaxBytes === "number") editMaxBytes = meta.editMaxBytes;
+  if (meta && typeof meta.modTimeUnix === "number") lastModTime = meta.modTimeUnix;
   updateLabels();
-  const data = await window.sonar.readText(2 * 1024 * 1024);
+  const data = await window.sonar.readText(Math.max(2 * 1024 * 1024, editMaxBytes));
   rawText = data.text || "";
+  savedText = rawText;
+  loadedFull = !data.truncated && !data.isBinary;
+  updateEditabilityFromData(data);
   const ok = tryParse(rawText);
   fileSizeLabel = window.sonar.fmtSize(data.totalSize);
   if (!ok) {
@@ -432,6 +682,10 @@ window.sonar.onToolbarAction((id, event) => {
   updateKindMeta();
   syncToolbar();
   renderCurrent(2);
+  initialLoadDone = true;
+  if (window.sonar.isEditMode() || pendingEditMode) {
+    enterEditMode();
+  }
 })().catch((err) => {
   document.getElementById("body").textContent = "Failed to load JSON: " + err.message;
 });

@@ -23,6 +23,7 @@ import (
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/locations"
+	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	"github.com/11ucas/sonar/internal/recent"
@@ -393,6 +394,7 @@ type App struct {
 	lastDropZone           PreviewDropZone
 	previewToolbarExpanded bool
 	unsubPreviewToolbar    func()
+	unsubPreviewState      func()
 
 	// Quick-Jump fuzzy search modal state
 	quickOpen          bool
@@ -1102,6 +1104,14 @@ func (a *App) toggleFullScreenWindow() {
 }
 
 func (a *App) closeWindow() {
+	if dirty := a.allDirtyPreviewTabs(); len(dirty) > 0 {
+		a.confirmDiscardDirtyPreviewTabs(dirty, a.closeWindowNow)
+		return
+	}
+	a.closeWindowNow()
+}
+
+func (a *App) closeWindowNow() {
 	if a.closeWindowFn != nil {
 		a.closeWindowFn()
 		return
@@ -1432,17 +1442,32 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	if a.unsubPreviewToolbar != nil {
 		a.unsubPreviewToolbar()
 	}
+	if a.unsubPreviewState != nil {
+		a.unsubPreviewState()
+	}
 	a.unsubPreviewToolbar = a.eng.Preview.AddOnToolbarChanged(func(string) {
 		if a.win != nil {
 			a.win.Invalidate()
 		}
 	})
+	a.unsubPreviewState = a.eng.Preview.AddOnStateChanged(func(state preview.PreviewState) {
+		apply := func() { a.applyPreviewState(state) }
+		if a.win != nil {
+			a.win.Update(apply)
+			return
+		}
+		apply()
+	})
 	a.unsubPreviewSaved = a.eng.Preview.AddOnSaved(func(hostID provider.HostID, path string) {
 		if a.win != nil {
 			a.win.Update(func() {
 				a.statusNote = a.tf("note.saved", filepath.Base(path))
+				a.applyPreviewSaved(hostID, path)
 				a.reloadVisibleTabs()
 			})
+		} else {
+			a.applyPreviewSaved(hostID, path)
+			a.reloadVisibleTabs()
 		}
 	})
 	a.eng.Preview.SetOnOpenExternal(a.openExternalURL)
@@ -1728,6 +1753,10 @@ func (a *App) Close() {
 	if a.unsubPreviewSaved != nil {
 		a.unsubPreviewSaved()
 		a.unsubPreviewSaved = nil
+	}
+	if a.unsubPreviewState != nil {
+		a.unsubPreviewState()
+		a.unsubPreviewState = nil
 	}
 	if a.unsubTheme != nil {
 		a.unsubTheme()

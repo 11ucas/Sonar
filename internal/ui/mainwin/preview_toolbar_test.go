@@ -369,17 +369,21 @@ func TestPreviewReadonlyDataFloatingActions(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
 
-	ent, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "d.json"))
+	csvPath := filepath.Join(tmp, "table.csv")
+	if err := os.WriteFile(csvPath, []byte("a,b\n1,2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, csvPath)
 	if !ok {
-		t.Fatal("failed to stat d.json")
+		t.Fatal("failed to stat table.csv")
 	}
 	app.openFileInNewPreviewTab(ent)
 	pt := app.activePreviewTab()
-	if pt == nil || pt.Plan.PluginID != "sonar.json" {
-		t.Fatalf("expected a json preview tab, got %+v", pt)
+	if pt == nil || pt.Plan.PluginID != "sonar.table" {
+		t.Fatalf("expected a table preview tab, got %+v", pt)
 	}
 	if !app.previewUsesFloatingActions(pt) {
-		t.Fatal("expected json preview to use the floating action group")
+		t.Fatal("expected table preview to use the floating action group")
 	}
 	// Even with a registered plugin toolbar, the top toolbar must not
 	// render for readonly data plugins; the FAB replaces it.
@@ -671,9 +675,13 @@ func TestPreviewBottomClearanceForFAB(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
 
-	ent, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "a.go"))
+	csvPath := filepath.Join(tmp, "clearance.csv")
+	if err := os.WriteFile(csvPath, []byte("a,b\n1,2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, csvPath)
 	if !ok {
-		t.Fatal("failed to stat a.go")
+		t.Fatal("failed to stat clearance.csv")
 	}
 	app.openFileInNewPreviewTab(ent)
 	pt := app.activePreviewTab()

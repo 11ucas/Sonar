@@ -132,21 +132,27 @@ func TestPreviewTabsEphemeralPinDedupAndEmptyState(t *testing.T) {
 		t.Fatalf("expected same-pane dedup to activate index 0 and close multi-column, got multi=%v len=%d active=%d", tab.MultiCol.Active, len(pane.Tabs), pane.ActiveIdx)
 	}
 
-	// Readonly data plugins cannot enter edit mode, and the tab stays
-	// ephemeral; explicit pinning still promotes it.
+	// Editable content plugins enter edit mode and pin the ephemeral tab;
+	// blocked runtime state still refuses edit mode.
 	app.handleRowClick(tab, 1, 0) // a.go into ephemeral slot
 	eph := pane.Tabs[1]
 	if eph.Pinned {
 		t.Fatalf("expected a.go tab to start ephemeral")
 	}
 	app.setPreviewTabEditMode(eph, true)
-	if eph.Pinned || eph.EditMode {
-		t.Fatalf("expected readonly a.go tab to refuse edit mode, got pinned=%v edit=%v", eph.Pinned, eph.EditMode)
+	if !eph.Pinned || !eph.EditMode {
+		t.Fatalf("expected editable a.go tab to enter edit mode and pin, got pinned=%v edit=%v", eph.Pinned, eph.EditMode)
 	}
-	app.pinPreviewTab(pane.ID, eph.ID, true)
-	if !eph.Pinned {
-		t.Fatalf("expected explicit pinning to promote the ephemeral tab")
+	app.setPreviewTabEditMode(eph, false)
+	if eph.EditMode {
+		t.Fatalf("expected a.go tab to leave edit mode")
 	}
+	eph.EditBlockReason = "encoding"
+	app.setPreviewTabEditMode(eph, true)
+	if eph.EditMode {
+		t.Fatalf("expected blocked a.go tab to refuse edit mode")
+	}
+	eph.EditBlockReason = ""
 
 	// Multi-item drop (including folders) opens all dropped entries as pinned tabs.
 	app.handleDropFilesToPreview(DragPayload{
