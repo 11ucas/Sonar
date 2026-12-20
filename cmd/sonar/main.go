@@ -284,15 +284,17 @@ func runGUI() {
 	}
 
 	activeApp := func() *mainwin.App {
-		if cur := appForWindow(mygo.FocusedWindow()); cur != nil {
+		if cur := appForWindow(mygo.FocusedWindow()); cur != nil && !cur.IsImageEditor() {
 			return cur
 		}
 		winMu.Lock()
 		defer winMu.Unlock()
-		if len(openApps) == 0 {
-			return nil
+		for i := len(openApps) - 1; i >= 0; i-- {
+			if !openApps[i].IsImageEditor() {
+				return openApps[i]
+			}
 		}
-		return openApps[len(openApps)-1]
+		return nil
 	}
 
 	var openWindow func(target mainwin.WindowTarget, isInitial bool) *mainwin.App
@@ -487,6 +489,24 @@ func runGUI() {
 	}
 
 	openWindow = func(target mainwin.WindowTarget, isInitial bool) *mainwin.App {
+		if target.IsImageEditor() {
+			winMu.Lock()
+			var existing *mainwin.App
+			for _, a := range openApps {
+				if a.IsImageEditor() && a.ImageEditorPath() == target.ImageEditorPath() {
+					existing = a
+					break
+				}
+			}
+			winMu.Unlock()
+			if existing != nil {
+				if sid := target.ImageEditorSessionID(); sid != "" {
+					eng.Preview.CloseImageEditor(sid)
+				}
+				existing.ShowWindow()
+				return existing
+			}
+		}
 		tWin := time.Now()
 		winApp := mainwin.NewAppForWindowTargetDeferred(eng, target)
 		winApp.EnableConfigPersistence()
@@ -563,7 +583,10 @@ func runGUI() {
 		}
 		winMu.Unlock()
 
-		win.OnClose(func(*mygo.CloseEvent) {
+		win.OnClose(func(e *mygo.CloseEvent) {
+			if winApp.HandleWindowClose(e) {
+				return
+			}
 			wasS3 := winApp.UsesS3()
 			winApp.Close()
 			winMu.Lock()

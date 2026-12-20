@@ -158,6 +158,8 @@ type Manager struct {
 	toolbars       map[string]ToolbarSpec
 	onToolbarHooks map[uint64]func(token string)
 	nextToolbarID  uint64
+
+	imageEditors *editorRegistry
 }
 
 func NewManager(reg *provider.Registry, userPluginsDir string, cliAdapters []config.CLIAdapterConfig, initialTheme string) (*Manager, error) {
@@ -187,6 +189,7 @@ func NewManager(reg *provider.Registry, userPluginsDir string, cliAdapters []con
 		onSavedHooks:   make(map[uint64]func(hostID provider.HostID, path string)),
 		toolbars:       make(map[string]ToolbarSpec),
 		onToolbarHooks: make(map[uint64]func(token string)),
+		imageEditors:   newEditorRegistry(),
 	}
 	m.loadBuiltinPlugins()
 	if userPluginsDir != "" {
@@ -399,6 +402,7 @@ func (m *Manager) ClearHostCaches(hostIDs []provider.HostID) {
 }
 
 func (m *Manager) Close() error {
+	m.CloseAllImageEditors()
 	m.innerCacheMu.Lock()
 	innerDir := m.innerCacheDir
 	m.innerCacheDir = ""
@@ -756,6 +760,10 @@ func (m *Manager) startServer() error {
 	mux.HandleFunc("/api/toolbar/register", m.handleToolbarRegister)
 	mux.HandleFunc("/api/toolbar/state", m.handleToolbarState)
 	mux.HandleFunc("/cli/view", m.handleCLIView)
+	mux.HandleFunc("/editor/", m.handleEditorPage)
+	mux.HandleFunc("/api/editor/info", m.handleEditorInfo)
+	mux.HandleFunc("/api/editor/source", m.handleEditorSource)
+	mux.HandleFunc("/api/editor/state", m.handleEditorState)
 
 	m.server = &http.Server{
 		Handler:           m.withSecurityHeaders(mux),
