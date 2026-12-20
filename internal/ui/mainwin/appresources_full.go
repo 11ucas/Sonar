@@ -28,8 +28,8 @@ func appResourceWithContent(ent provider.Entry, contentPath, ext string) provide
 		return ent
 	}
 	ent.Path = contentPath
-	if ext != "" {
-		ent.Ext = ext
+	if normalized := appResourceEntryExt(ext); normalized != "" {
+		ent.Ext = normalized
 		stem := strings.TrimSuffix(ent.Name, filepath.Ext(ent.Name))
 		ent.Name = stem + "." + ext
 	}

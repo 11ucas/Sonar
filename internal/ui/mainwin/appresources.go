@@ -381,13 +381,24 @@ func appResourceEntryPath(it appresources.Item) string {
 	return it.Path
 }
 
+// appResourceEntryExt converts the dotted-less appresources.Item.Ext into the
+// leading-dot form provider.Entry expects so image thumbnails and icons match
+// regular files.
+func appResourceEntryExt(ext string) string {
+	ext = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(ext)), ".")
+	if ext == "" {
+		return ""
+	}
+	return "." + ext
+}
+
 func appResourceEntry(it appresources.Item) provider.Entry {
 	return provider.Entry{
 		HostID:     provider.LocalHostID,
 		Path:       appResourceEntryPath(it),
 		SourcePath: it.Path,
 		Name:       it.Name,
-		Ext:        it.Ext,
+		Ext:        appResourceEntryExt(it.Ext),
 		IsDir:      false,
 		Size:       it.Size,
 		ModTime:    it.ModTime,

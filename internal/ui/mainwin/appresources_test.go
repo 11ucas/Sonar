@@ -686,6 +686,9 @@ func TestAppResourcesDecryptedImagesExportAndThumbnailFallback(t *testing.T) {
 	if direct.Path == directPath || direct.SourcePath != directPath {
 		t.Fatalf("expected decoded content path with original source, entry=%+v", direct)
 	}
+	if direct.Ext != ".png" || !IsRasterImageExt(entryIconExtension(direct)) {
+		t.Fatalf("decoded image entry should carry a dotted raster image ext, got %+v", direct)
+	}
 	if _, err := os.Stat(direct.Path); err != nil {
 		t.Fatalf("decoded cache file missing: %v", err)
 	}
@@ -734,7 +737,7 @@ func TestAppResourcesDecryptedImagesExportAndThumbnailFallback(t *testing.T) {
 	app.appResourceFullPaths[wxgfPath] = fullCachePath
 	app.appResourceFullMu.Unlock()
 	resolved, pending := app.appResourceResolveFullPreview(tab, wxgf)
-	if pending || resolved.Path != fullCachePath || resolved.Ext != "png" || resolved.Name != "wxgf.png" || resolved.SourcePath != wxgfPath {
+	if pending || resolved.Path != fullCachePath || resolved.Ext != ".png" || resolved.Name != "wxgf.png" || resolved.SourcePath != wxgfPath {
 		t.Fatalf("full preview resolve = %+v pending=%v", resolved, pending)
 	}
 	wxgfIdx := -1
