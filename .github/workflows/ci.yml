@@ -237,7 +237,7 @@ jobs:
 
       - name: Build website
         env:
-          VITE_BASE_PATH: /Sonar/
+          NEXT_PUBLIC_BASE_PATH: /Sonar/
         run: npm run build
 
   android-unit-tests:

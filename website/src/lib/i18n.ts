@@ -147,7 +147,7 @@ export interface SiteContent {
 
 export const contentByLang: Record<Lang, SiteContent> = {
   zh: {
-    metaTitle: 'Sonar | 一个入口，管理所有设备 · 跨平台文件管理器',
+    metaTitle: 'Sonar | 管理你所有设备的文件资源 · 跨平台文件管理器',
     nav: {
       features: '特色功能',
       performance: '性能实测',
@@ -161,11 +161,11 @@ export const contentByLang: Record<Lang, SiteContent> = {
       themeToDark: '切换到暗色模式',
     },
     hero: {
-      eyebrowPrefix: 'Build with',
+      eyebrowPrefix: '基于',
       eyebrowText: 'Go + MyGo · Native GPU UI',
-      title: '一个入口，管理所有设备',
+      title: '管理你所有设备的文件资源',
       subtitle:
-        '面向 macOS、Windows 与 Linux 的跨平台文件管理器。原生 GPU 界面、全局快搜、多格式预览，以及远程设备与多云对象存储，都在同一个窗口里。',
+        '美观流畅的原生 GPU 界面，跨 macOS、Windows 与 Linux 多平台运行；内置远程管理、多设备互联与多云对象存储，让文件管理更轻松。',
       terminalCta: '用终端安装',
       terminalClose: '收起终端安装',
       freeLabel: '免费',
@@ -318,13 +318,13 @@ export const contentByLang: Record<Lang, SiteContent> = {
           description:
             '桌面界面由 Go 与 MyGo 直接进行原生 GPU 绘制，不携带 Electron，也不打包 Chromium；仅富媒体预览按需挂载并复用同一个 WebView。应用默认以 `CGO_ENABLED=0` 构建为单个可执行文件。',
           metrics: [
-            { value: '148 ms', label: '冷启动到首帧（3 次中位数）' },
-            { value: '~274 MiB', label: '启动后空闲 RSS（5 秒）' },
-            { value: '9.1 / 9.5 ms', label: '20 万路径搜索 p50 / p95' },
-            { value: '34.7 MiB', label: '发布单文件体积（CGO=0）' },
+            { value: '154 ms', label: '冷启动到首帧（3 次中位数）' },
+            { value: '~137 MiB', label: '启动后空闲 RSS（5 秒）' },
+            { value: '9.6 / 11.4 ms', label: '20 万路径搜索 p50 / p95' },
+            { value: '35.7 MiB', label: '发布单文件体积（CGO=0）' },
           ],
           footnote:
-            '实测环境：Apple M1 Pro / 32 GB / macOS 26.5.1；数据基于演示素材库实测，实际表现会随机器、文件库规模与运行状态变化。',
+            '实测环境：Apple M1 Pro / 32 GB / macOS 26.5.1（2026-12-20 本机重测）；搜索为 20 万条合成路径核心引擎 5 类查询各 40 次。实际表现会随机器、文件库规模与运行状态变化。',
         },
       ],
     },
@@ -368,7 +368,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
       secondaryCta: '阅读架构文档',
     },
     footer: {
-      tagline: '一个入口，管理所有设备的跨平台文件管理器 · Go + MyGo',
+      tagline: '管理你所有设备的文件资源 · 跨平台文件管理器 · Go + MyGo',
       columns: [
         {
           title: '产品',
@@ -419,7 +419,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
     },
   },
   en: {
-    metaTitle: 'Sonar | One Entry Point for Every Device · Cross-Platform File Manager',
+    metaTitle: 'Sonar | Manage Files Across All Your Devices · Cross-Platform File Manager',
     nav: {
       features: 'Features',
       performance: 'Performance',
@@ -435,9 +435,9 @@ export const contentByLang: Record<Lang, SiteContent> = {
     hero: {
       eyebrowPrefix: 'Built with',
       eyebrowText: 'Go + MyGo · Native GPU UI',
-      title: 'One entry point for every device',
+      title: 'Manage files across all your devices',
       subtitle:
-        'A cross-platform file manager for macOS, Windows and Linux. Native GPU interface, global search, rich previews, remote devices and multi-cloud object storage — all in one window.',
+        'A beautiful, fluid native GPU interface across macOS, Windows and Linux — with remote management, multi-device connectivity and multi-cloud object storage built in.',
       terminalCta: 'Install via terminal',
       terminalClose: 'Hide terminal install',
       freeLabel: 'Free',
@@ -590,13 +590,13 @@ export const contentByLang: Record<Lang, SiteContent> = {
           description:
             'The desktop UI is drawn natively on the GPU with Go and MyGo — no Electron and no bundled Chromium. Rich previews mount a single reused WebView only when needed, and the app builds with `CGO_ENABLED=0` into one self-contained executable.',
           metrics: [
-            { value: '148 ms', label: 'Cold start to first frame (median of 3)' },
-            { value: '~274 MiB', label: 'Idle RSS 5 s after launch' },
-            { value: '9.1 / 9.5 ms', label: 'Search over 200k paths (p50 / p95)' },
-            { value: '34.7 MiB', label: 'Release binary size (CGO=0)' },
+            { value: '154 ms', label: 'Cold start to first frame (median of 3)' },
+            { value: '~137 MiB', label: 'Idle RSS 5 s after launch' },
+            { value: '9.6 / 11.4 ms', label: 'Search over 200k paths (p50 / p95)' },
+            { value: '35.7 MiB', label: 'Release binary size (CGO=0)' },
           ],
           footnote:
-            'Measured on an Apple M1 Pro / 32 GB / macOS 26.5.1 against a demo library; actual numbers depend on machine, library size and runtime state.',
+            'Measured on an Apple M1 Pro / 32 GB / macOS 26.5.1 on 2026-12-20; search uses the core engine over 200k synthetic paths (5 query types × 40 runs). Actual numbers depend on machine, library size and runtime state.',
         },
       ],
     },
@@ -640,7 +640,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
       secondaryCta: 'Read Architecture Docs',
     },
     footer: {
-      tagline: 'A file manager that reaches all your devices · Go + MyGo',
+      tagline: 'Manage files across all your devices · Cross-platform file manager · Go + MyGo',
       columns: [
         {
           title: 'Product',

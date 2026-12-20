@@ -101,14 +101,14 @@ Read and edit existing macOS Finder tags in place. Browse files by tag from the 
 
 The desktop UI is drawn natively on the GPU with Go and MyGo, with no Electron and no bundled Chromium. Rich previews mount a single reused WebView only when needed, and the app builds with `CGO_ENABLED=0` into one self-contained executable.
 
-| Measured on Apple M1 Pro / 32 GB / macOS 26.5.1 | Result |
+| Measured on Apple M1 Pro / 32 GB / macOS 26.5.1 (re-measured 2026-12-20) | Result |
 | --- | --- |
-| Cold start to first frame (fresh data dir, median of 3) | **148 ms** |
-| Idle memory after launch (5 s) | **~274 MiB RSS** |
-| Fuzzy search over 200,000 paths (core engine, p50 / p95) | **9.1 / 9.5 ms** |
-| Release binary size (`CGO_ENABLED=0`) | **34.7 MiB** |
+| Cold start to first frame (fresh data dir, median of 3) | **154 ms** |
+| Idle memory after launch (5 s) | **~137 MiB RSS** |
+| Fuzzy search over 200,000 paths (core engine, p50 / p95) | **9.6 / 11.4 ms** |
+| Release binary size (`CGO_ENABLED=0`) | **35.7 MiB** |
 
-Measured against a demo library; actual numbers depend on machine, library size and runtime state.
+Search uses the core engine over 200k synthetic paths (5 query types × 40 runs); actual numbers depend on machine, library size and runtime state.
 
 ## Install
 
