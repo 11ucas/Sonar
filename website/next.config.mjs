@@ -6,7 +6,11 @@ const nextConfig = {
   output: "export",
   basePath,
   images: { unoptimized: true },
-  env: { NEXT_PUBLIC_BASE_PATH: basePath },
+  env: {
+    NEXT_PUBLIC_BASE_PATH: basePath,
+    NEXT_PUBLIC_STATIC_BASE: process.env.NEXT_PUBLIC_STATIC_BASE ?? "",
+    NEXT_PUBLIC_STATIC_VERSION: process.env.NEXT_PUBLIC_STATIC_VERSION ?? "",
+  },
   trailingSlash: true,
 };
 
