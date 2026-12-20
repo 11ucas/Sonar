@@ -81,24 +81,21 @@ jobs:
           # Keep the GitHub Pages artifact free of the duplicate local media copies.
           rm -rf website/out/media
 
-      # Alpha builds live on a dedicated branch so every Pages deployment
-      # carries the same download page and files, regardless of what triggered it.
+      # Alpha downloads are hosted on R2 CDN; Pages only needs the small index
+      # and manifest from the dedicated alpha-builds branch. Do not copy builds/
+      # here: the historical artifacts are multiple gigabytes and exceed the
+      # GitHub Pages deployment artifact limit.
       - name: Stage Alpha download page
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          cd "${GITHUB_WORKSPACE}"
-          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          if git ls-remote --exit-code --heads "$remote" alpha-builds >/dev/null 2>&1; then
-            alpha_dir="${RUNNER_TEMP}/alpha-builds"
-            git clone --depth 1 --branch alpha-builds "$remote" "$alpha_dir"
-            rm -rf "${alpha_dir}/.git"
-            mkdir -p website/out/alpha
-            cp -R "${alpha_dir}/." website/out/alpha/
-            count="$(find website/out/alpha/builds -mindepth 2 -maxdepth 2 -type d 2>/dev/null | wc -l | tr -d ' ')"
-            echo "staged ${count} Alpha builds"
+          mkdir -p website/out/alpha
+          base="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/alpha-builds"
+          if curl -fsSL "${base}/alphas.json" -o website/out/alpha/alphas.json && \
+             curl -fsSL "${base}/index.html" -o website/out/alpha/index.html; then
+            count="$(python3 -c 'import json; print(len(json.load(open("website/out/alpha/alphas.json")).get("releases", [])))')"
+            echo "staged Alpha download page with ${count} releases"
           else
+            rm -rf website/out/alpha
             echo "alpha-builds branch does not exist yet; skipping Alpha download page"
           fi
 
