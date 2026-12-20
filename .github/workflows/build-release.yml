@@ -324,18 +324,19 @@ jobs:
           PY
 
           # The alpha-builds branch holds the current download-site files.
-          # Recreate it as a single orphan commit on every publish so pruned
-          # builds do not keep accumulating in branch history.
+          # Clone only metadata (blobless + sparse checkout) instead of the
+          # multi-gigabyte artifacts, so publishing stays fast.
           remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           site="$RUNNER_TEMP/alpha-site"
           if git ls-remote --exit-code --heads "$remote" alpha-builds >/dev/null 2>&1; then
-            git clone --depth 1 --branch alpha-builds "$remote" "$site"
-            rm -rf "$site/.git"
+            git clone --filter=blob:none --no-checkout --depth 1 --branch alpha-builds "$remote" "$site"
+            git -C "$site" sparse-checkout init --no-cone
+            git -C "$site" sparse-checkout set '/alphas.json' '/index.html' '/builds/*/*/build.json'
+            git -C "$site" checkout -q
           else
             mkdir -p "$site"
+            git -C "$site" init -q
           fi
-          git -C "$site" init -q
-          git -C "$site" checkout -q --orphan alpha-builds
 
           # Stage on top of the existing site so other branches' builds stay.
           # Build artifacts and alphas.json are served from the alpha-builds
@@ -343,12 +344,23 @@ jobs:
           base="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/alpha-builds"
           ./packaging/alpha-site.sh publish dist "$site" "$base" "$RUNNER_TEMP/alpha-meta.json"
 
-          git -C "$site" add -A
-          git -C "$site" \
+          # Pruned build directories no longer have build.json on disk; drop
+          # their remaining index entries before staging the new artifacts.
+          while IFS= read -r meta; do
+            if [[ ! -f "$site/$meta" ]]; then
+              git -C "$site" rm -r --cached -q --sparse --ignore-unmatch -- "${meta%/build.json}"
+            fi
+          done < <(git -C "$site" ls-files -- 'builds/*/*/build.json')
+          git -C "$site" add --sparse -A
+
+          # Rewrite alpha-builds as a single orphan commit so pruned artifacts
+          # stay out of branch history; existing blobs are reused by the push.
+          tree="$(git -C "$site" write-tree)"
+          commit="$(git -C "$site" \
             -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "chore: publish alpha ${version}"
-          git -C "$site" push --force "$remote" HEAD:alpha-builds
+            commit-tree "$tree" -m "chore: publish alpha ${version}")"
+          git -C "$site" push --force "$remote" "${commit}:refs/heads/alpha-builds"
 
           # A push made with GITHUB_TOKEN does not start workflows, but a
           # workflow_dispatch does, so refresh the Pages deployment explicitly.
