@@ -88,14 +88,15 @@ jobs:
       - name: Stage Alpha download page
         run: |
           set -euo pipefail
-          mkdir -p website/out/alpha
+          mkdir -p out/alpha
           base="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/alpha-builds"
-          if curl -fsSL "${base}/alphas.json" -o website/out/alpha/alphas.json && \
-             curl -fsSL "${base}/index.html" -o website/out/alpha/index.html; then
-            count="$(python3 -c 'import json; print(len(json.load(open("website/out/alpha/alphas.json")).get("releases", [])))')"
+          if curl -fsSL "${base}/alphas.json" -o out/alpha/alphas.json && \
+             curl -fsSL "${base}/index.html" -o out/alpha/index.html && \
+             test -s out/alpha/alphas.json && test -s out/alpha/index.html; then
+            count="$(python3 -c 'import json; print(len(json.load(open("out/alpha/alphas.json")).get("releases", [])))')"
             echo "staged Alpha download page with ${count} releases"
           else
-            rm -rf website/out/alpha
+            rm -rf out/alpha
             echo "alpha-builds branch does not exist yet; skipping Alpha download page"
           fi
 
