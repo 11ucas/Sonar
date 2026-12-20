@@ -212,6 +212,35 @@ jobs:
       - name: Verify Wrangler bundle
         run: npm run deploy:dry-run
 
+  static-hosting:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: static
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: static/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck static worker
+        run: npm run typecheck
+
+      - name: Test static worker
+        run: npm test
+
+      - name: Verify Wrangler bundle
+        run: npm run deploy:dry-run
+
   website:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
@@ -238,6 +267,8 @@ jobs:
       - name: Build website
         env:
           NEXT_PUBLIC_BASE_PATH: /Sonar/
+          NEXT_PUBLIC_STATIC_BASE: https://static.mysonar.app
+          NEXT_PUBLIC_STATIC_VERSION: ci
         run: npm run build
 
   android-unit-tests:
@@ -313,6 +344,7 @@ jobs:
       - macos-native-tags
       - windows-unit-tests
       - connectivity
+      - static-hosting
       - website
       - android-unit-tests
       - changeset-check
@@ -334,6 +366,7 @@ jobs:
           RES_MACOS: ${{ needs.macos-native-tags.result }}
           RES_WINDOWS: ${{ needs.windows-unit-tests.result }}
           RES_CONNECTIVITY: ${{ needs.connectivity.result }}
+          RES_STATIC_HOSTING: ${{ needs.static-hosting.result }}
           RES_WEBSITE: ${{ needs.website.result }}
           RES_ANDROID: ${{ needs.android-unit-tests.result }}
           RES_CHANGESET: ${{ needs.changeset-check.result }}
@@ -364,6 +397,7 @@ jobs:
           check_build_or_skip "macos-native-tags" "$RES_MACOS"
           check_build_or_skip "windows-unit-tests" "$RES_WINDOWS"
           check_build_or_skip "connectivity" "$RES_CONNECTIVITY"
+          check_build_or_skip "static-hosting" "$RES_STATIC_HOSTING"
           check_build_or_skip "website" "$RES_WEBSITE"
           check_build_or_skip "android-unit-tests" "$RES_ANDROID"
           if [[ "$REF" == refs/heads/feat/* || "$REF" == refs/heads/fix/* ]]; then

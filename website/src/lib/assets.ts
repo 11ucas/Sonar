@@ -23,34 +23,52 @@ export type MediaAsset =
 export const VIDEO_WIDTH = 1200;
 export const VIDEO_HEIGHT = 764;
 
-function mediaBase(lang: Lang): string {
-  return assetPath(`/media/${lang}`);
+const STATIC_BASE = (process.env.NEXT_PUBLIC_STATIC_BASE ?? '').replace(/\/+$/, '');
+const STATIC_VERSION = process.env.NEXT_PUBLIC_STATIC_VERSION ?? '';
+
+function mediaUrl(lang: Lang, file: string): string {
+  const path = `/media/${lang}/${file}`;
+  if (!STATIC_BASE) return assetPath(path);
+  const url = `${STATIC_BASE}${path}`;
+  return STATIC_VERSION ? `${url}?v=${encodeURIComponent(STATIC_VERSION)}` : url;
+}
+
+function video(lang: Lang, name: string): MediaAsset {
+  return {
+    kind: 'video',
+    src: mediaUrl(lang, `${name}.mp4`),
+    poster: mediaUrl(lang, `${name}-poster.jpg`),
+  };
+}
+
+function image(lang: Lang, file: string): MediaAsset {
+  return { kind: 'image', src: mediaUrl(lang, file) };
 }
 
 const readmeAssets: Record<Lang, Record<AssetKey, MediaAsset>> = {
   zh: {
-    hero: { kind: 'video', src: `${mediaBase('zh')}/hero.mp4`, poster: `${mediaBase('zh')}/hero-poster.jpg` },
-    platforms: { kind: 'image', src: `${mediaBase('zh')}/01-platforms.png` },
-    search: { kind: 'video', src: `${mediaBase('zh')}/02-search.mp4`, poster: `${mediaBase('zh')}/02-search-poster.jpg` },
-    preview: { kind: 'video', src: `${mediaBase('zh')}/03-preview.mp4`, poster: `${mediaBase('zh')}/03-preview-poster.jpg` },
-    devices: { kind: 'video', src: `${mediaBase('zh')}/04-devices.mp4`, poster: `${mediaBase('zh')}/04-devices-poster.jpg` },
-    storagePresets: { kind: 'image', src: `${mediaBase('zh')}/04-storage-presets.png` },
-    storageBrowse: { kind: 'image', src: `${mediaBase('zh')}/04-storage-browse.png` },
-    git: { kind: 'video', src: `${mediaBase('zh')}/05-git.mp4`, poster: `${mediaBase('zh')}/05-git-poster.jpg` },
-    space: { kind: 'video', src: `${mediaBase('zh')}/06-space.mp4`, poster: `${mediaBase('zh')}/06-space-poster.jpg` },
-    tags: { kind: 'image', src: `${mediaBase('zh')}/07-tags.png` },
+    hero: video('zh', 'hero'),
+    platforms: image('zh', '01-platforms.png'),
+    search: video('zh', '02-search'),
+    preview: video('zh', '03-preview'),
+    devices: video('zh', '04-devices'),
+    storagePresets: image('zh', '04-storage-presets.png'),
+    storageBrowse: image('zh', '04-storage-browse.png'),
+    git: video('zh', '05-git'),
+    space: video('zh', '06-space'),
+    tags: image('zh', '07-tags.png'),
   },
   en: {
-    hero: { kind: 'video', src: `${mediaBase('en')}/hero.mp4`, poster: `${mediaBase('en')}/hero-poster.jpg` },
-    platforms: { kind: 'image', src: `${mediaBase('en')}/01-platforms.png` },
-    search: { kind: 'video', src: `${mediaBase('en')}/02-search.mp4`, poster: `${mediaBase('en')}/02-search-poster.jpg` },
-    preview: { kind: 'video', src: `${mediaBase('en')}/03-preview.mp4`, poster: `${mediaBase('en')}/03-preview-poster.jpg` },
-    devices: { kind: 'video', src: `${mediaBase('en')}/04-devices.mp4`, poster: `${mediaBase('en')}/04-devices-poster.jpg` },
-    storagePresets: { kind: 'image', src: `${mediaBase('en')}/04-storage-presets.png` },
-    storageBrowse: { kind: 'image', src: `${mediaBase('en')}/04-storage-browse.png` },
-    git: { kind: 'video', src: `${mediaBase('en')}/05-git.mp4`, poster: `${mediaBase('en')}/05-git-poster.jpg` },
-    space: { kind: 'video', src: `${mediaBase('en')}/06-space.mp4`, poster: `${mediaBase('en')}/06-space-poster.jpg` },
-    tags: { kind: 'image', src: `${mediaBase('en')}/07-tags.png` },
+    hero: video('en', 'hero'),
+    platforms: image('en', '01-platforms.png'),
+    search: video('en', '02-search'),
+    preview: video('en', '03-preview'),
+    devices: video('en', '04-devices'),
+    storagePresets: image('en', '04-storage-presets.png'),
+    storageBrowse: image('en', '04-storage-browse.png'),
+    git: video('en', '05-git'),
+    space: video('en', '06-space'),
+    tags: image('en', '07-tags.png'),
   },
 };
 

@@ -36,7 +36,7 @@ func TestPreviewBridgeSecurityRangeAndReadonly(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := mgr.Resolve(ent)
-	if plan.Kind != KindWebView || plan.PluginID != "sonar.code" || plan.Editable {
+	if plan.Kind != KindWebView || plan.PluginID != "sonar.code" || !plan.Editable {
 		t.Fatalf("unexpected plan: %+v", plan)
 	}
 
@@ -89,8 +89,7 @@ func TestPreviewBridgeSecurityRangeAndReadonly(t *testing.T) {
 		t.Fatalf("single-byte range: status=%d body=%q err=%v", resp.StatusCode, part, err)
 	}
 
-	// 4. Built-in data plugins are preview-only: save is refused (403)
-	// even with edit mode forced on, and the file stays untouched.
+	// 4. Saving requires explicit edit mode and a completed full read first.
 	saveURL := mgr.BaseURL() + "/api/file/save?nonce=" + mgr.sessionNonce + "&file=" + token
 	resp, err = http.Post(saveURL, "text/plain", strings.NewReader("changed"))
 	if err != nil {
@@ -101,18 +100,33 @@ func TestPreviewBridgeSecurityRangeAndReadonly(t *testing.T) {
 		t.Fatalf("expected 403 when edit mode disabled, got %d", resp.StatusCode)
 	}
 
-	mgr.SetEditEnabled(true)
+	mgr.SetEditEnabledForToken(token, true)
+	resp, err = http.Post(saveURL, "text/plain", strings.NewReader("changed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 before a full text read, got %d", resp.StatusCode)
+	}
+
+	readURL := mgr.BaseURL() + "/api/file/text?nonce=" + mgr.sessionNonce + "&file=" + token + "&maxBytes=1048576"
+	resp, err = http.Get(readURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
 	resp, err = http.Post(saveURL, "text/plain", strings.NewReader("package updated\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("expected 403 saving a readonly data plugin, got %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 saving editable code plugin, got %d", resp.StatusCode)
 	}
 	saved, _ := os.ReadFile(codePath)
-	if string(saved) != "package main\nfunc main() {}\n" {
-		t.Fatalf("readonly plugin must not modify the file, got %q", string(saved))
+	if string(saved) != "package updated\n" {
+		t.Fatalf("expected saved content to update file, got %q", string(saved))
 	}
 }
 
@@ -185,24 +199,33 @@ func TestMultiWindowPreviewTokensReadonly(t *testing.T) {
 		}
 	}
 
-	// Both tokens route to the readonly built-in code plugin: saves are
-	// refused for either window even with edit mode forced on.
-	mgr.SetEditEnabledForToken(p1.Token, true)
-	for _, tok := range []string{p1.Token, p2.Token} {
-		resp, err := http.Post(mgr.BaseURL()+"/api/file/save?nonce="+mgr.sessionNonce+"&file="+tok, "text/plain", strings.NewReader("blocked\n"))
+	// Both window tokens can edit and save their own file independently.
+	for i, tok := range []string{p1.Token, p2.Token} {
+		readURL := mgr.BaseURL() + "/api/file/text?nonce=" + mgr.sessionNonce + "&file=" + tok + "&maxBytes=1048576"
+		resp, err := http.Get(readURL)
 		if err != nil {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusForbidden {
-			t.Fatalf("expected readonly code save to stay forbidden, got %d", resp.StatusCode)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("token %s: read text got %d", tok, resp.StatusCode)
+		}
+		mgr.SetEditEnabledForToken(tok, true)
+		payload := []string{"package one saved\n", "package two saved\n"}[i]
+		resp, err = http.Post(mgr.BaseURL()+"/api/file/save?nonce="+mgr.sessionNonce+"&file="+tok, "text/plain", strings.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("token %s: save got %d", tok, resp.StatusCode)
 		}
 	}
 	for i, fp := range []string{f1, f2} {
 		saved, _ := os.ReadFile(fp)
-		want := []string{"package one\n", "package two\n"}[i]
+		want := []string{"package one saved\n", "package two saved\n"}[i]
 		if string(saved) != want {
-			t.Fatalf("readonly plugin must not modify %s, got %q", fp, string(saved))
+			t.Fatalf("expected saved content in %s, got %q", fp, string(saved))
 		}
 	}
 }

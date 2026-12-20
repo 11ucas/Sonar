@@ -322,6 +322,9 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	if pt.DisplayTooltip != "" {
 		pillTip = pt.DisplayTooltip
 	}
+	if pt.Dirty {
+		pillTip += " · " + a.t("preview.unsaved")
+	}
 	a.glassTooltip(c, pill, pillTip)
 
 	pillHovered := pill.Hovered()
@@ -358,6 +361,9 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	closeClicked := false
 	pill.Children(func() {
 		a.viewFileIcon(c, pt.Plan.Entry, 12, 64)
+		if pt.Dirty {
+			ui.Box(c.Key("dirty-dot")).Size(6, 6).Radius(99).Shrink(0).Background(p.AccentWarning)
+		}
 		lbl := ui.Text(c, a.previewTabTitle(pt)).FontSize(12).TextColor(fg).SingleLine().TruncateMiddle().Grow(1).MinWidth(0)
 		if !pt.Pinned {
 			lbl.Italic()
@@ -647,7 +653,7 @@ func (a *App) viewPreviewFloatingActions(c *ui.Context, dirTab *Tab, pane *Previ
 		col := ui.Column(c).FillWidth().FillHeight().AlignItems(ui.Center).Justify(ui.End)
 		col.Children(func() {
 			grp := ui.Row(c.Key(fmt.Sprintf("preview-fab:%d", pt.ID))).
-				Height(previewFABHeight).Shrink(0).MaxWidthPercent(92).Padding(3).Radius(99).Gap(2).AlignItems(ui.Center)
+				Height(previewFABHeight).Shrink(0).MaxWidthPercent(98).Padding(3).Radius(99).Gap(2).AlignItems(ui.Center)
 			a.stylePreviewFABGroup(c, grp, a.previewFABUsesNativeGlass(pt))
 			grp.Children(func() {
 				if a.isNativeOnlyFloatingPreview(pt) {
@@ -660,6 +666,9 @@ func (a *App) viewPreviewFloatingActions(c *ui.Context, dirTab *Tab, pane *Previ
 					a.viewPreviewFABExtractButton(c, dirTab, pane, pt)
 				} else {
 					a.viewPreviewFABButton(c, dirTab, pane, pt, "preview", a.t("preview.tab_preview"), theme.IconPreview, isPreview)
+				}
+				if pt.isMediaImage() {
+					a.viewPreviewFABEditButton(c, dirTab, pane, pt)
 				}
 				a.viewPreviewFABDivider(c)
 				metaLabel := a.t("preview.fab_metadata")
@@ -679,7 +688,7 @@ func (a *App) previewFABPillButton(c *ui.Context, key, animPrefix, label string,
 	p := a.palette
 	prefs := c.Preferences()
 	b := ui.Row(c.Key(key)).
-		Height(28).PaddingX(11).Radius(99).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+		Height(28).PaddingX(7).Radius(99).Gap(5).AlignItems(ui.Center).Justify(ui.Center).
 		Label(label).Role(ui.RoleButton).Disabled(disabled)
 	if maxWidth > 0 {
 		b.MaxWidth(maxWidth).Shrink(1).MinWidth(0)

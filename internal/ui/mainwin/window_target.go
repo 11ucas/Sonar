@@ -18,6 +18,7 @@ const (
 	windowTargetNativeTag
 	windowTargetSpace
 	windowTargetAppResource
+	windowTargetImageEditor
 )
 
 // WindowTarget describes the stable location or virtual view a newly opened
@@ -31,6 +32,8 @@ type WindowTarget struct {
 	previewFile bool
 	recentTab   recent.TabKind
 	tag         store.NativeTagSummary
+	editorPath  string
+	editorID    string
 }
 
 // NewDirectoryWindowTarget targets a directory on hostID.
@@ -67,6 +70,18 @@ func NewSpaceWindowTarget() WindowTarget {
 
 // IsSpace reports whether the target is the Sonar Space view.
 func (t WindowTarget) IsSpace() bool { return t.kind == windowTargetSpace }
+
+// NewImageEditorWindowTarget targets an image editor window for a local file.
+func NewImageEditorWindowTarget(hostID provider.HostID, filePath, sessionID string) WindowTarget {
+	if hostID == "" {
+		hostID = provider.LocalHostID
+	}
+	return WindowTarget{kind: windowTargetImageEditor, hostID: hostID, editorPath: cleanPathForHost(hostID, filePath), editorID: sessionID}
+}
+
+func (t WindowTarget) IsImageEditor() bool          { return t.kind == windowTargetImageEditor }
+func (t WindowTarget) ImageEditorPath() string      { return t.editorPath }
+func (t WindowTarget) ImageEditorSessionID() string { return t.editorID }
 
 // NewRecentWindowTarget targets the local Recent virtual view with subTab selected.
 func NewRecentWindowTarget(subTab recent.TabKind) WindowTarget {
@@ -121,6 +136,8 @@ func (a *App) canOpenWindowTarget(target WindowTarget) bool {
 		return false
 	}
 	switch target.kind {
+	case windowTargetImageEditor:
+		return target.hostID == provider.LocalHostID && target.editorPath != "" && target.editorID != ""
 	case windowTargetSpace:
 		return true
 	case windowTargetRecent:

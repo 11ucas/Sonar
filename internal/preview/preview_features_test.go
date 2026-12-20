@@ -47,6 +47,8 @@ func TestStaticSharedAssetsAndCookieAuth(t *testing.T) {
 		"/shared/vendor/hljs/highlight.min.js",
 		"/shared/vendor/katex/katex.min.js",
 		"/shared/vendor/pdfjs/pdf.min.js",
+		"/shared/vendor/codemirror/sonar-codemirror.js",
+		"/shared/vendor/codemirror/sonar-edit.js",
 	} {
 		resp, err := http.Get(mgr.BaseURL() + p)
 		if err != nil {
@@ -122,10 +124,10 @@ func TestPluginRoutingAndUnsupportedFallback(t *testing.T) {
 		wantID   string
 		editable bool
 	}{
-		{"readme.md", []byte("# hi"), KindWebView, "sonar.markdown", false},
-		{"main.go", []byte("package main\n"), KindWebView, "sonar.code", false},
-		{"Dockerfile", []byte("FROM scratch\n"), KindWebView, "sonar.code", false},
-		{"config.json", []byte(`{"a":1}`), KindWebView, "sonar.json", false},
+		{"readme.md", []byte("# hi"), KindWebView, "sonar.markdown", true},
+		{"main.go", []byte("package main\n"), KindWebView, "sonar.code", true},
+		{"Dockerfile", []byte("FROM scratch\n"), KindWebView, "sonar.code", true},
+		{"config.json", []byte(`{"a":1}`), KindWebView, "sonar.json", true},
 		{"data.csv", []byte("a,b\n1,2\n"), KindWebView, "sonar.table", false},
 		{"sheet.xlsx", []byte("PK\x03\x04dummy"), KindWebView, "sonar.excel", false},
 		{"legacy.xls", []byte{0xD0, 0xCF, 0x11, 0xE0}, KindWebView, "sonar.excel", false},
@@ -137,7 +139,10 @@ func TestPluginRoutingAndUnsupportedFallback(t *testing.T) {
 		{"photo.png", []byte{0x89, 'P', 'N', 'G'}, KindWebView, "sonar.media", false},
 		// Unsupported files must fall back to KindNative (default file metadata view)
 		{"installer.dmg", []byte{0x00, 0x01, 0x02, 0x03, 0x04}, KindNative, "", false},
-		{"document.docx", []byte("PK\x03\x04not-a-zip-archive"), KindNative, "", false},
+		{"document.docx", []byte("PK\x03\x04not-a-zip-archive"), KindWebView, "sonar.word", false},
+		{"macro.docm", []byte("PK\x03\x04not-a-zip-archive"), KindWebView, "sonar.word", false},
+		{"template.dotx", []byte("PK\x03\x04not-a-zip-archive"), KindWebView, "sonar.word", false},
+		{"legacy.doc", []byte{0xD0, 0xCF, 0x11, 0xE0}, KindNative, "", false},
 		{"blob.bin", []byte{0x00, 0xFF, 0xFE, 0x00}, KindNative, "", false},
 	}
 

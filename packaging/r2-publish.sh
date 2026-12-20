@@ -8,6 +8,7 @@ set -euo pipefail
 #   r2-publish.sh publish-assets <dist-dir> <tag> <bucket>
 #   r2-publish.sh publish-stable <dist-dir> <version> <tag> <bucket>
 #   r2-publish.sh publish-site <site-dir> <bucket>
+#   r2-publish.sh publish-media <media-dir> <bucket>
 #
 # Upload commands read R2_ENDPOINT (required) and optionally R2_PUBLIC_BASE
 # (default: https://r2.mysonar.app). They shell out to the AWS CLI with
@@ -20,6 +21,7 @@ Usage:
   r2-publish.sh publish-assets <dist-dir> <tag> <bucket>
   r2-publish.sh publish-stable <dist-dir> <version> <tag> <bucket>
   r2-publish.sh publish-site <site-dir> <bucket>
+  r2-publish.sh publish-media <media-dir> <bucket>
 EOF
 }
 
@@ -43,6 +45,17 @@ content_type_for() {
     *.txt) printf 'text/plain; charset=utf-8' ;;
     *.json) printf 'application/json' ;;
     *.html) printf 'text/html; charset=utf-8' ;;
+    *.css) printf 'text/css; charset=utf-8' ;;
+    *.js|*.mjs) printf 'text/javascript; charset=utf-8' ;;
+    *.mp4) printf 'video/mp4' ;;
+    *.webm) printf 'video/webm' ;;
+    *.jpg|*.jpeg) printf 'image/jpeg' ;;
+    *.png) printf 'image/png' ;;
+    *.gif) printf 'image/gif' ;;
+    *.svg) printf 'image/svg+xml' ;;
+    *.webp) printf 'image/webp' ;;
+    *.avif) printf 'image/avif' ;;
+    *.ico) printf 'image/x-icon' ;;
     *) printf 'application/octet-stream' ;;
   esac
 }
@@ -186,6 +199,24 @@ publish_site() {
   fi
 }
 
+publish_media() {
+  local dir="${1%/}" bucket="$2" f rel ct
+  [[ -d "${dir}" ]] || fail "media directory not found: ${dir}"
+  require_aws
+  local uploaded=0
+  while IFS= read -r -d '' f; do
+    rel="${f#${dir}/}"
+    ct="$(content_type_for "${f}")"
+    aws s3 cp "${f}" "s3://${bucket}/website/media/${rel}" \
+      --endpoint-url "${R2_ENDPOINT}" \
+      --content-type "${ct}" \
+      --cache-control "public, max-age=31536000, immutable" \
+      --only-show-errors
+    uploaded=$((uploaded + 1))
+  done < <(find "${dir}" -type f -print0)
+  [[ "${uploaded}" -gt 0 ]] || fail "media directory has no files to upload"
+}
+
 case "${1:-}" in
   manifest)
     [[ $# -ge 5 && $# -le 7 ]] || { usage >&2; exit 2; }
@@ -202,6 +233,10 @@ case "${1:-}" in
   publish-site)
     [[ $# -eq 3 ]] || { usage >&2; exit 2; }
     publish_site "$2" "$3"
+    ;;
+  publish-media)
+    [[ $# -eq 3 ]] || { usage >&2; exit 2; }
+    publish_media "$2" "$3"
     ;;
   -h|--help|help)
     usage

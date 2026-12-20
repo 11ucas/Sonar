@@ -1,0 +1,840 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link id="themeCss" rel="stylesheet" href="/shared/theme.css">
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg-canvas); color: var(--text-primary); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; -webkit-user-select: none; user-select: none; }
+  #viewport { position: absolute; inset: 0; overflow: hidden; background: var(--bg-canvas); touch-action: none; }
+  #viewport.dragging { cursor: grabbing; }
+  #viewport.can-pan { cursor: grab; }
+  #canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; image-rendering: auto; will-change: transform; box-shadow: 0 8px 36px rgba(0,0,0,.32); background-image: conic-gradient(#c8c8c8 25%, #ffffff 0 50%, #c8c8c8 0 75%, #ffffff 0); background-size: 18px 18px; }
+  body[data-theme="dark"] #canvas { background-image: conic-gradient(#3a3a3a 25%, #262626 0 50%, #3a3a3a 0 75%, #262626 0); }
+  #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; background: var(--bg-canvas); z-index: 20; color: var(--text-secondary); font-size: 13px; }
+  #loading[hidden] { display: none; }
+  .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--border-default); border-top-color: var(--accent-info); animation: spin .85s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #cropLayer { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+  #cropLayer[hidden] { display: none; }
+  #cropBox { position: absolute; box-sizing: border-box; border: 1.5px solid #fff; box-shadow: 0 0 0 9999px rgba(0,0,0,.46), 0 0 0 1px rgba(0,0,0,.4); pointer-events: auto; cursor: move; touch-action: none; }
+  #cropBox::before { content: ""; position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(to right, transparent 33.33%, rgba(255,255,255,.35) 33.33%, rgba(255,255,255,.35) calc(33.33% + 1px), transparent calc(33.33% + 1px), transparent 66.66%, rgba(255,255,255,.35) 66.66%, rgba(255,255,255,.35) calc(66.66% + 1px), transparent calc(66.66% + 1px)), linear-gradient(to bottom, transparent 33.33%, rgba(255,255,255,.35) 33.33%, rgba(255,255,255,.35) calc(33.33% + 1px), transparent calc(33.33% + 1px), transparent 66.66%, rgba(255,255,255,.35) 66.66%, rgba(255,255,255,.35) calc(66.66% + 1px), transparent calc(66.66% + 1px)); }
+  .crop-handle { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff; border: 1px solid rgba(0,0,0,.45); box-shadow: 0 1px 3px rgba(0,0,0,.35); pointer-events: auto; touch-action: none; }
+  .crop-handle[data-handle="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+  .crop-handle[data-handle="n"] { left: 50%; top: 0; cursor: ns-resize; }
+  .crop-handle[data-handle="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+  .crop-handle[data-handle="e"] { left: 100%; top: 50%; cursor: ew-resize; }
+  .crop-handle[data-handle="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+  .crop-handle[data-handle="s"] { left: 50%; top: 100%; cursor: ns-resize; }
+  .crop-handle[data-handle="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+  .crop-handle[data-handle="w"] { left: 0; top: 50%; cursor: ew-resize; }
+  .panel { position: absolute; top: 14px; left: 0; right: 0; margin: 0 auto; width: fit-content; z-index: 10; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px); padding: 8px 10px; border-radius: 11px; background: var(--bg-elevated); border: 1px solid var(--border-default); box-shadow: 0 10px 32px rgba(0,0,0,.32); font-size: 12px; color: var(--text-primary); -webkit-user-select: none; user-select: none; flex-wrap: nowrap; justify-content: center; }
+  .panel[hidden] { display: none; }
+  .panel input[type="number"], .panel input[type="text"] { width: 66px; height: 26px; box-sizing: border-box; padding: 0 7px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text-primary); font-size: 12px; outline: none; -webkit-user-select: text; user-select: text; }
+  .panel input:focus { border-color: var(--accent-info); }
+  .panel label { display: inline-flex; align-items: center; gap: 5px; color: var(--text-secondary); white-space: nowrap; }
+  .pill { appearance: none; border: 0; height: 26px; padding: 0 9px; border-radius: 6px; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; font-family: inherit; white-space: nowrap; }
+  .pill:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .pill.active { background: var(--accent-info); color: #fff; }
+  .pill.primary { background: var(--accent-info); color: #fff; font-weight: 600; }
+  .pill.primary:hover { filter: brightness(1.08); }
+  .pill:disabled { opacity: .45; cursor: default; }
+  .pill.sep { position: relative; margin-left: 6px; }
+  .pill.sep::before { content: ""; position: absolute; left: -4px; top: 5px; bottom: 5px; width: 1px; background: var(--border-default); }
+  .panel .err { color: var(--accent-danger); font-size: 11.5px; white-space: nowrap; }
+  .checker { background-image: linear-gradient(45deg, #d0d0d0 25%, transparent 25%), linear-gradient(-45deg, #d0d0d0 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #d0d0d0 75%), linear-gradient(-45deg, transparent 75%, #d0d0d0 75%); background-size: 18px 18px; background-position: 0 0, 0 9px, 9px -9px, -9px 0; background-color: #fff; }
+  body[data-theme="dark"] .checker { background-image: linear-gradient(45deg, #3a3a3a 25%, transparent 25%), linear-gradient(-45deg, #3a3a3a 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #3a3a3a 75%), linear-gradient(-45deg, transparent 75%, #3a3a3a 75%); background-color: #262626; }
+  #toast { position: absolute; left: 50%; bottom: 54px; transform: translateX(-50%); z-index: 30; padding: 7px 14px; border-radius: 999px; background: rgba(20,20,24,.9); color: #fff; font-size: 12.5px; pointer-events: none; opacity: 0; transition: opacity .16s ease; white-space: nowrap; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body data-theme="dark">
+<div id="viewport">
+  <canvas id="canvas"></canvas>
+  <div id="cropLayer" hidden>
+    <div id="cropBox">
+      <div class="crop-handle" data-handle="nw"></div>
+      <div class="crop-handle" data-handle="n"></div>
+      <div class="crop-handle" data-handle="ne"></div>
+      <div class="crop-handle" data-handle="e"></div>
+      <div class="crop-handle" data-handle="se"></div>
+      <div class="crop-handle" data-handle="s"></div>
+      <div class="crop-handle" data-handle="sw"></div>
+      <div class="crop-handle" data-handle="w"></div>
+    </div>
+  </div>
+  <div id="cropPanel" class="panel" hidden>
+    <button type="button" class="pill" data-ratio="free"></button>
+    <button type="button" class="pill" data-ratio="1:1">1:1</button>
+    <button type="button" class="pill" data-ratio="4:3">4:3</button>
+    <button type="button" class="pill" data-ratio="3:2">3:2</button>
+    <button type="button" class="pill" data-ratio="16:9">16:9</button>
+    <button type="button" class="pill" data-ratio="orig"></button>
+    <span class="pill sep" style="pointer-events:none;background:transparent"></span>
+    <label><span id="cropWLabel"></span><input id="cropW" type="number" min="1" step="1"></label>
+    <span>×</span>
+    <label><input id="cropH" type="number" min="1" step="1"></label>
+    <button type="button" class="pill primary" id="cropApply"></button>
+    <button type="button" class="pill" id="cropCancel"></button>
+  </div>
+  <div id="resizePanel" class="panel" hidden>
+    <label><span id="resizeWLabel"></span><input id="resizeW" type="number" min="1" step="1"></label>
+    <span>×</span>
+    <label><span id="resizeHLabel"></span><input id="resizeH" type="number" min="1" step="1"></label>
+    <label><input id="resizePct" type="number" min="1" max="1600" step="0.1" style="width:58px">%</label>
+    <label><input id="resizeLock" type="checkbox" checked><span id="resizeLockLabel"></span></label>
+    <span id="resizeErr" class="err" hidden></span>
+    <button type="button" class="pill primary" id="resizeApply"></button>
+    <button type="button" class="pill" id="resizeCancel"></button>
+  </div>
+  <div id="loading">
+    <div class="spinner"></div>
+    <div id="loadingText">Loading…</div>
+  </div>
+  <div id="toast"></div>
+</div>
+<script>
+(function () {
+  'use strict';
+  const params = new URLSearchParams(location.search);
+  const nonce = params.get('nonce') || '';
+  const session = params.get('session') || '';
+  const token = params.get('token') || '';
+  const apiQuery = 'nonce=' + encodeURIComponent(nonce) + '&session=' + encodeURIComponent(session) + '&token=' + encodeURIComponent(token);
+  const MAX_HISTORY = 50;
+
+  const STR = {
+    en: {
+      loading: 'Loading image…', loadError: 'Failed to load image', crop: 'Crop', resize: 'Resize',
+      free: 'Free', original: 'Original ratio', width: 'W', height: 'H', apply: 'Apply', cancel: 'Cancel',
+      lock: 'Lock ratio', pct: 'Scale', invalidSize: 'Invalid size', tooManyPixels: 'Exceeds size limit',
+      cropNoop: 'Crop area is unchanged'
+    },
+    'zh-CN': {
+      loading: '正在加载图片…', loadError: '无法加载图片', crop: '裁剪', resize: '调整大小',
+      free: '自由', original: '原比例', width: '宽', height: '高', apply: '应用', cancel: '取消',
+      lock: '锁定比例', pct: '缩放', invalidSize: '尺寸无效', tooManyPixels: '超出尺寸上限',
+      cropNoop: '裁剪区域未变化'
+    }
+  };
+  let lang = params.get('lang') || 'en';
+  if (!STR[lang]) lang = lang.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+  function t(k) { return (STR[lang] && STR[lang][k]) || STR.en[k] || k; }
+  function applyStaticText() {
+    document.getElementById('loadingText').textContent = t('loading');
+    document.getElementById('cropApply').textContent = t('apply');
+    document.getElementById('cropCancel').textContent = t('cancel');
+    document.getElementById('cropWLabel').textContent = t('width');
+    document.getElementById('cropH').title = t('height');
+    document.querySelectorAll('#cropPanel [data-ratio]').forEach((b) => {
+      const r = b.getAttribute('data-ratio');
+      if (r === 'free') b.textContent = t('free');
+      else if (r === 'orig') b.textContent = t('original');
+    });
+    document.getElementById('resizeWLabel').textContent = t('width');
+    document.getElementById('resizeHLabel').textContent = t('height');
+    document.getElementById('resizeLockLabel').textContent = t('lock');
+    document.getElementById('resizePct').title = t('pct');
+    document.getElementById('resizeApply').textContent = t('apply');
+    document.getElementById('resizeCancel').textContent = t('cancel');
+  }
+
+  let info = null;
+  let baseImage = null;
+  let baseW = 0, baseH = 0, basePreviewW = 0, basePreviewH = 0;
+  let previewScale = 1; // source proxy pixels / full source pixels
+  let curPreviewW = 0, curPreviewH = 0, actualW = 0, actualH = 0;
+  let ops = [];
+  let past = [];
+  let future = [];
+  let savedOps = '[]';
+  let busy = false;
+  let ready = false;
+
+  const viewport = document.getElementById('viewport');
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const loadingEl = document.getElementById('loading');
+  const loadingText = document.getElementById('loadingText');
+  const cropLayer = document.getElementById('cropLayer');
+  const cropBox = document.getElementById('cropBox');
+  const cropPanel = document.getElementById('cropPanel');
+  const resizePanel = document.getElementById('resizePanel');
+  const toastEl = document.getElementById('toast');
+
+  let fitScale = 1;
+  let zoom = 1;
+  let panX = 0, panY = 0;
+  let fitMode = true;
+  let cropActive = false;
+  let cropRect = { x: 0, y: 0, w: 0, h: 0 }; // preview pixel coords
+  let cropRatio = 0; // width/height, 0 = free
+  let resizeOpen = false;
+  let resizeLock = true;
+  let toastTimer = null;
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+  }
+
+  function setTheme(theme) {
+    const th = theme === 'light' ? 'light' : 'dark';
+    document.body.dataset.theme = th;
+    const link = document.getElementById('themeCss');
+    if (link) link.href = '/shared/theme.css?theme=' + th;
+  }
+  setTheme(params.get('theme') || 'dark');
+
+  function setLang(next) {
+    lang = next && STR[next] ? next : (String(next || '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en');
+    applyStaticText();
+  }
+
+  function viewportSize() {
+    return { w: viewport.clientWidth || 1, h: viewport.clientHeight || 1 };
+  }
+
+  function computeFitScale() {
+    const v = viewportSize();
+    if (curPreviewW <= 0 || curPreviewH <= 0) return 1;
+    return Math.min(v.w / curPreviewW, v.h / curPreviewH) * 0.92;
+  }
+
+  function displayScale() {
+    return fitScale * zoom;
+  }
+
+  function applyTransform() {
+    canvas.style.width = curPreviewW + 'px';
+    canvas.style.height = curPreviewH + 'px';
+    canvas.style.transform = 'translate(' + panX + 'px,' + panY + 'px) scale(' + displayScale() + ')';
+    const bgSize = 18 / Math.max(displayScale(), 0.05);
+    canvas.style.backgroundSize = bgSize + 'px ' + bgSize + 'px';
+    updateCropOverlay();
+    scheduleStateSync(false);
+  }
+
+  function fitView() {
+    fitScale = computeFitScale();
+    zoom = 1;
+    fitMode = true;
+    const v = viewportSize();
+    const s = displayScale();
+    panX = (v.w - curPreviewW * s) / 2;
+    panY = (v.h - curPreviewH * s) / 2;
+    applyTransform();
+  }
+
+  function zoomAt(factor, cx, cy) {
+    const oldZoom = zoom;
+    const nextZoom = Math.min(32, Math.max(0.08, oldZoom * factor));
+    if (nextZoom === oldZoom) return;
+    fitScale = computeFitScale();
+    const oldScale = fitScale * oldZoom;
+    const newScale = fitScale * nextZoom;
+    const px = (cx - panX) / oldScale;
+    const py = (cy - panY) / oldScale;
+    panX = cx - px * newScale;
+    panY = cy - py * newScale;
+    zoom = nextZoom;
+    fitMode = zoom <= 1.001 && Math.abs(oldZoom - 1) < 0.0001 ? fitMode : false;
+    applyTransform();
+  }
+
+  function zoomBy(factor) {
+    const v = viewportSize();
+    zoomAt(factor, v.w / 2, v.h / 2);
+  }
+
+  function zoomActual() {
+    fitScale = computeFitScale();
+    const s = displayScale();
+    if (s <= 0) return;
+    const target = (1 / Math.max(previewScale, 0.000001)) / fitScale;
+    zoom = Math.min(32, Math.max(0.08, target));
+    fitMode = false;
+    const v = viewportSize();
+    panX = (v.w - curPreviewW * displayScale()) / 2;
+    panY = (v.h - curPreviewH * displayScale()) / 2;
+    applyTransform();
+  }
+
+  function clampPan() {
+    const v = viewportSize();
+    const s = displayScale();
+    const w = curPreviewW * s, h = curPreviewH * s;
+    const margin = 60;
+    if (w <= v.w) panX = (v.w - w) / 2;
+    else panX = Math.min(margin, Math.max(v.w - w - margin, panX));
+    if (h <= v.h) panY = (v.h - h) / 2;
+    else panY = Math.min(margin, Math.max(v.h - h - margin, panY));
+  }
+
+  // ---- Rendering ops to the preview canvas ----
+  function makeCanvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w));
+    c.height = Math.max(1, Math.round(h));
+    return c;
+  }
+
+  function renderOps() {
+    if (!baseImage) return;
+    let src = makeCanvas(basePreviewW, basePreviewH);
+    let sctx = src.getContext('2d');
+    sctx.imageSmoothingEnabled = true;
+    sctx.imageSmoothingQuality = 'high';
+    sctx.drawImage(baseImage, 0, 0, basePreviewW, basePreviewH);
+    let aw = baseW, ah = baseH;
+    for (const op of ops) {
+      if (op.type === 'rotate') {
+        const deg = ((op.degrees % 360) + 360) % 360;
+        if (deg === 0) continue;
+        const cw = src.width, ch = src.height;
+        const rotated = deg === 180 ? makeCanvas(cw, ch) : makeCanvas(ch, cw);
+        const rctx = rotated.getContext('2d');
+        rctx.imageSmoothingEnabled = true;
+        rctx.imageSmoothingQuality = 'high';
+        rctx.translate(rotated.width / 2, rotated.height / 2);
+        rctx.rotate(deg * Math.PI / 180);
+        rctx.drawImage(src, -cw / 2, -ch / 2);
+        src = rotated;
+        if (deg === 90 || deg === 270) { const t = aw; aw = ah; ah = t; }
+      } else if (op.type === 'flip') {
+        const flipped = makeCanvas(src.width, src.height);
+        const fctx = flipped.getContext('2d');
+        if (op.axis === 'h') { fctx.translate(flipped.width, 0); fctx.scale(-1, 1); }
+        else { fctx.translate(0, flipped.height); fctx.scale(1, -1); }
+        fctx.drawImage(src, 0, 0);
+        src = flipped;
+      } else if (op.type === 'crop') {
+        const sx = src.width / aw, sy = src.height / ah;
+        let rx = Math.round(op.x * sx), ry = Math.round(op.y * sy);
+        let rw = Math.max(1, Math.round(op.w * sx)), rh = Math.max(1, Math.round(op.h * sy));
+        rx = Math.max(0, Math.min(src.width - 1, rx));
+        ry = Math.max(0, Math.min(src.height - 1, ry));
+        rw = Math.max(1, Math.min(src.width - rx, rw));
+        rh = Math.max(1, Math.min(src.height - ry, rh));
+        const cropped = makeCanvas(rw, rh);
+        cropped.getContext('2d').drawImage(src, rx, ry, rw, rh, 0, 0, rw, rh);
+        src = cropped;
+        aw = op.w; ah = op.h;
+      } else if (op.type === 'resize') {
+        const sx = src.width / aw, sy = src.height / ah;
+        const rw = Math.max(1, Math.round(op.width * sx)), rh = Math.max(1, Math.round(op.height * sy));
+        const resized = makeCanvas(rw, rh);
+        const rctx = resized.getContext('2d');
+        rctx.imageSmoothingEnabled = true;
+        rctx.imageSmoothingQuality = 'high';
+        rctx.drawImage(src, 0, 0, rw, rh);
+        src = resized;
+        aw = op.width; ah = op.height;
+      }
+    }
+    curPreviewW = src.width; curPreviewH = src.height;
+    actualW = aw; actualH = ah;
+    canvas.width = src.width; canvas.height = src.height;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(src, 0, 0);
+    if (cropActive) initCropRect();
+    if (fitMode || zoom === 1) fitView(); else { fitScale = computeFitScale(); clampPan(); applyTransform(); }
+    scheduleStateSync(true);
+  }
+
+  function effectiveOps() { return ops.map((o) => Object.assign({}, o)); }
+
+  function pushOp(op) {
+    exitCrop();
+    exitResize();
+    past.push(effectiveOps());
+    if (past.length > MAX_HISTORY) past.shift();
+    ops.push(op);
+    future = [];
+    renderOps();
+  }
+
+  function undo() {
+    exitCrop(); exitResize();
+    if (!past.length) return;
+    future.unshift(effectiveOps());
+    ops = past.pop();
+    renderOps();
+  }
+
+  function redo() {
+    exitCrop(); exitResize();
+    if (!future.length) return;
+    past.push(effectiveOps());
+    if (past.length > MAX_HISTORY) past.shift();
+    ops = future.shift();
+    renderOps();
+  }
+
+  function dirty() { return JSON.stringify(ops) !== savedOps; }
+
+  let syncTimer = null;
+  let syncPending = false;
+  function collectState() {
+    return {
+      ops: effectiveOps(),
+      canUndo: past.length > 0,
+      canRedo: future.length > 0,
+      dirty: dirty(),
+      width: actualW,
+      height: actualH,
+      cropActive: cropActive,
+      activeTool: cropActive ? 'crop' : (resizeOpen ? 'resize' : ''),
+      zoomPct: Math.round(displayScale() * Math.max(previewScale, 0.000001) * 100)
+    };
+  }
+  function scheduleStateSync(immediate) {
+    if (!ready) return;
+    syncPending = true;
+    if (immediate) {
+      flushStateSync();
+      return;
+    }
+    if (syncTimer) return;
+    syncTimer = setTimeout(() => { syncTimer = null; flushStateSync(); }, 90);
+  }
+  function flushStateSync() {
+    if (!syncPending) return;
+    syncPending = false;
+    const body = JSON.stringify(collectState());
+    fetch('/api/editor/state?' + apiQuery, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+  }
+
+  // ---- Crop overlay ----
+  function cropPointToScreen(x, y) {
+    const s = displayScale();
+    return { x: panX + x * s, y: panY + y * s };
+  }
+  function initCropRect() {
+    if (!cropActive) return;
+    cropRect = { x: 0, y: 0, w: curPreviewW, h: curPreviewH };
+    cropRatio = 0;
+    updateCropPanelFromRect();
+    updateCropOverlay();
+  }
+  function updateCropOverlay() {
+    if (!cropActive) return;
+    const s = displayScale();
+    cropBox.style.left = (panX + cropRect.x * s) + 'px';
+    cropBox.style.top = (panY + cropRect.y * s) + 'px';
+    cropBox.style.width = Math.max(1, cropRect.w * s) + 'px';
+    cropBox.style.height = Math.max(1, cropRect.h * s) + 'px';
+    const locked = cropRatio > 0;
+    cropBox.querySelectorAll('.crop-handle').forEach((h) => {
+      const k = h.getAttribute('data-handle');
+      const mid = k === 'n' || k === 's' || k === 'e' || k === 'w';
+      h.style.display = locked && mid ? 'none' : '';
+    });
+    const sx = actualW / Math.max(1, curPreviewW), sy = actualH / Math.max(1, curPreviewH);
+    const cw = document.getElementById('cropW'), ch = document.getElementById('cropH');
+    if (document.activeElement !== cw) cw.value = String(Math.max(1, Math.round(cropRect.w * sx)));
+    if (document.activeElement !== ch) ch.value = String(Math.max(1, Math.round(cropRect.h * sy)));
+  }
+  function updateCropPanelFromRect() {
+    cropPanel.querySelectorAll('[data-ratio]').forEach((b) => {
+      const r = b.getAttribute('data-ratio');
+      let active = false;
+      if (cropRatio === 0) active = r === 'free';
+      else if (r === 'orig') active = true;
+      else if (r !== 'free' && r !== 'orig') {
+        const p = r.split(':').map(Number);
+        active = Math.abs(cropRatio - p[0] / p[1]) < 0.0001;
+      }
+      b.classList.toggle('active', active);
+    });
+    updateCropOverlay();
+  }
+  function setCropRatio(ratio) {
+    cropRatio = ratio;
+    if (ratio > 0) {
+      // Fit current rect into the ratio around its center, staying inside bounds.
+      let w = cropRect.w, h = w / ratio;
+      if (h > curPreviewH) { h = curPreviewH; w = h * ratio; }
+      if (w > curPreviewW) { w = curPreviewW; h = w / ratio; }
+      const cx = cropRect.x + cropRect.w / 2, cy = cropRect.y + cropRect.h / 2;
+      cropRect.w = Math.max(1, w); cropRect.h = Math.max(1, h);
+      cropRect.x = Math.min(curPreviewW - cropRect.w, Math.max(0, cx - w / 2));
+      cropRect.y = Math.min(curPreviewH - cropRect.h, Math.max(0, cy - h / 2));
+    }
+    updateCropPanelFromRect();
+  }
+  function enterCrop() {
+    if (!baseImage) return;
+    exitResize();
+    cropActive = true;
+    cropLayer.hidden = false;
+    cropPanel.hidden = false;
+    initCropRect();
+    scheduleStateSync(true);
+  }
+  function exitCrop() {
+    if (!cropActive) return;
+    cropActive = false;
+    cropLayer.hidden = true;
+    cropPanel.hidden = true;
+    scheduleStateSync(true);
+  }
+  function applyCrop() {
+    if (!cropActive) return;
+    const sx = actualW / Math.max(1, curPreviewW), sy = actualH / Math.max(1, curPreviewH);
+    let x = Math.round(cropRect.x * sx), y = Math.round(cropRect.y * sy);
+    let w = Math.round(cropRect.w * sx), h = Math.round(cropRect.h * sy);
+    x = Math.max(0, Math.min(actualW - 1, x));
+    y = Math.max(0, Math.min(actualH - 1, y));
+    w = Math.max(1, Math.min(actualW - x, w));
+    h = Math.max(1, Math.min(actualH - y, h));
+    if (x === 0 && y === 0 && w === actualW && h === actualH) {
+      exitCrop();
+      showToast(t('cropNoop'));
+      return;
+    }
+    const op = { type: 'crop', x, y, w, h };
+    cropActive = false;
+    cropLayer.hidden = true;
+    cropPanel.hidden = true;
+    past.push(effectiveOps());
+    if (past.length > MAX_HISTORY) past.shift();
+    ops.push(op);
+    future = [];
+    renderOps();
+  }
+  function cropDragStart(e) {
+    if (!cropActive) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.target.getAttribute && e.target.getAttribute('data-handle');
+    const mode = handle || 'move';
+    const start = { x: e.clientX, y: e.clientY, rect: Object.assign({}, cropRect), mode };
+    const move = (ev) => {
+      const s = displayScale();
+      const dx = (ev.clientX - start.x) / s, dy = (ev.clientY - start.y) / s;
+      const orig = start.rect;
+      if (mode === 'move') {
+        cropRect = {
+          x: Math.min(curPreviewW - orig.w, Math.max(0, orig.x + dx)),
+          y: Math.min(curPreviewH - orig.h, Math.max(0, orig.y + dy)),
+          w: orig.w, h: orig.h
+        };
+        updateCropOverlay();
+        return;
+      }
+      if (cropRatio > 0) {
+        // Corner handles only. Anchor the opposite corner and preserve the ratio.
+        const anchorLeft = mode.includes('e');
+        const anchorTop = mode.includes('s');
+        const ax = anchorLeft ? orig.x : orig.x + orig.w;
+        const ay = anchorTop ? orig.y : orig.y + orig.h;
+        const px = orig.x + (mode.includes('w') ? dx : (mode.includes('e') ? orig.w + dx : orig.w / 2));
+        const py = orig.y + (mode.includes('n') ? dy : (mode.includes('s') ? orig.h + dy : orig.h / 2));
+        let rawW = Math.abs(px - ax), rawH = Math.abs(py - ay);
+        let w = Math.max(rawW, rawH * cropRatio);
+        if (!(w > 0)) w = 1;
+        let h = w / cropRatio;
+        const maxW = anchorLeft ? curPreviewW - ax : ax;
+        const maxH = anchorTop ? curPreviewH - ay : ay;
+        const limitW = Math.min(maxW, maxH * cropRatio);
+        if (w > limitW) { w = Math.max(1, limitW); h = w / cropRatio; }
+        if (h > maxH) { h = Math.max(1, maxH); w = h * cropRatio; }
+        let x = anchorLeft ? ax : ax - w;
+        let y = anchorTop ? ay : ay - h;
+        x = Math.max(0, Math.min(curPreviewW - w, x));
+        y = Math.max(0, Math.min(curPreviewH - h, y));
+        cropRect = { x, y, w, h };
+        updateCropOverlay();
+        return;
+      }
+      let left = orig.x, top = orig.y, right = orig.x + orig.w, bottom = orig.y + orig.h;
+      if (mode.includes('w')) left = Math.min(right - 1, Math.max(0, orig.x + dx));
+      if (mode.includes('e')) right = Math.max(left + 1, Math.min(curPreviewW, orig.x + orig.w + dx));
+      if (mode.includes('n')) top = Math.min(bottom - 1, Math.max(0, orig.y + dy));
+      if (mode.includes('s')) bottom = Math.max(top + 1, Math.min(curPreviewH, orig.y + orig.h + dy));
+      cropRect = { x: left, y: top, w: Math.max(1, right - left), h: Math.max(1, bottom - top) };
+      updateCropOverlay();
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
+  // ---- Resize panel ----
+  function enterResize() {
+    exitCrop();
+    resizeOpen = true;
+    resizePanel.hidden = false;
+    document.getElementById('resizeErr').hidden = true;
+    document.getElementById('resizeW').value = String(actualW);
+    document.getElementById('resizeH').value = String(actualH);
+    document.getElementById('resizePct').value = '100';
+    document.getElementById('resizeLock').checked = true;
+    resizeLock = true;
+    scheduleStateSync(true);
+  }
+  function exitResize() {
+    if (!resizeOpen) return;
+    resizeOpen = false;
+    resizePanel.hidden = true;
+    scheduleStateSync(true);
+  }
+  function resizeSetError(msg) {
+    const el = document.getElementById('resizeErr');
+    if (!msg) { el.hidden = true; el.textContent = ''; return; }
+    el.hidden = false; el.textContent = msg;
+  }
+  function resizeDimensions() {
+    const w = Math.max(1, Math.round(parseFloat(document.getElementById('resizeW').value) || 0));
+    const h = Math.max(1, Math.round(parseFloat(document.getElementById('resizeH').value) || 0));
+    return { w, h };
+  }
+  function applyResize() {
+    const { w, h } = resizeDimensions();
+    const maxPixels = (info && info.maxPixels) || 100000000;
+    const maxSide = (info && info.maxSide) || 32768;
+    if (!(w > 0) || !(h > 0)) { resizeSetError(t('invalidSize')); return; }
+    if (w > maxSide || h > maxSide || w * h > maxPixels) { resizeSetError(t('tooManyPixels')); return; }
+    resizeSetError('');
+    const op = { type: 'resize', width: w, height: h };
+    resizeOpen = false;
+    resizePanel.hidden = true;
+    if (w === actualW && h === actualH) { scheduleStateSync(true); return; }
+    past.push(effectiveOps());
+    if (past.length > MAX_HISTORY) past.shift();
+    ops.push(op);
+    future = [];
+    renderOps();
+  }
+
+  // ---- Pointer / wheel interactions ----
+  let panDrag = null;
+  viewport.addEventListener('pointerdown', (e) => {
+    if (!baseImage || e.button === 2) return;
+    if (e.target.closest && (e.target.closest('#cropBox') || e.target.closest('.panel'))) return;
+    if (cropActive && e.button === 0 && e.pointerType === 'mouse') return; // crop mode blocks pan unless middle/space
+    const spacePan = panDrag === null && (e.button === 1 || e.getModifierState?.(' '));
+    if (cropActive) return;
+    e.preventDefault();
+    panDrag = { x: e.clientX, y: e.clientY, panX, panY, id: e.pointerId };
+    viewport.classList.add('dragging');
+    try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
+    const move = (ev) => {
+      if (!panDrag) return;
+      panX = panDrag.panX + (ev.clientX - panDrag.x);
+      panY = panDrag.panY + (ev.clientY - panDrag.y);
+      fitMode = false;
+      applyTransform();
+      updateCropOverlay();
+    };
+    const up = () => {
+      panDrag = null;
+      viewport.classList.remove('dragging');
+      viewport.removeEventListener('pointermove', move);
+      viewport.removeEventListener('pointerup', up);
+      viewport.removeEventListener('pointercancel', up);
+    };
+    viewport.addEventListener('pointermove', move);
+    viewport.addEventListener('pointerup', up);
+    viewport.addEventListener('pointercancel', up);
+  });
+  viewport.addEventListener('dblclick', (e) => {
+    if (cropActive || (e.target.closest && e.target.closest('.panel'))) return;
+    fitView();
+  });
+  viewport.addEventListener('wheel', (e) => {
+    if (!baseImage) return;
+    if (e.target.closest && e.target.closest('.panel')) return;
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      const factor = Math.exp(-e.deltaY * 0.01);
+      zoomAt(factor, e.clientX, e.clientY);
+      return;
+    }
+    if (e.deltaY === 0 && e.deltaX === 0) return;
+    if (e.ctrlKey || e.metaKey || e.deltaMode !== 0 || e.deltaX !== 0) {
+      zoomAt(Math.exp(-e.deltaY * 0.006), e.clientX, e.clientY);
+      return;
+    }
+    if (e.altKey || zoom > 1.01 || e.shiftKey) {
+      // At zoom >1 the wheel zooms too, matching the preview pane behavior.
+      zoomAt(Math.exp(-e.deltaY * 0.004), e.clientX, e.clientY);
+      return;
+    }
+    zoomAt(Math.exp(-e.deltaY * 0.004), e.clientX, e.clientY);
+  }, { passive: false });
+
+  cropBox.addEventListener('pointerdown', cropDragStart);
+  cropPanel.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-ratio]');
+    if (btn) {
+      const r = btn.getAttribute('data-ratio');
+      if (r === 'free') setCropRatio(0);
+      else if (r === 'orig') setCropRatio(actualW / Math.max(1, actualH));
+      else { const p = r.split(':').map(Number); setCropRatio(p[0] / p[1]); }
+    }
+  });
+  document.getElementById('cropApply').addEventListener('click', applyCrop);
+  document.getElementById('cropCancel').addEventListener('click', exitCrop);
+  function cropNumChanged() {
+    if (!cropActive) return;
+    const sx = actualW / Math.max(1, curPreviewW), sy = actualH / Math.max(1, curPreviewH);
+    let w = Math.max(1, Math.min(actualW - Math.round(cropRect.x * sx), Math.round(parseFloat(document.getElementById('cropW').value) || 0)));
+    let h = Math.max(1, Math.min(actualH - Math.round(cropRect.y * sy), Math.round(parseFloat(document.getElementById('cropH').value) || 0)));
+    if (cropRatio > 0) {
+      if (document.activeElement === document.getElementById('cropW')) {
+        h = Math.max(1, Math.round(w / cropRatio));
+      } else {
+        w = Math.max(1, Math.round(h * cropRatio));
+      }
+    }
+    cropRect.w = Math.max(1, Math.min(curPreviewW - cropRect.x, Math.round(w / sx)));
+    cropRect.h = Math.max(1, Math.min(curPreviewH - cropRect.y, Math.round(h / sy)));
+    updateCropOverlay();
+  }
+  document.getElementById('cropW').addEventListener('change', cropNumChanged);
+  document.getElementById('cropH').addEventListener('change', cropNumChanged);
+  document.getElementById('resizeCancel').addEventListener('click', exitResize);
+  document.getElementById('resizeApply').addEventListener('click', applyResize);
+  document.getElementById('resizeLock').addEventListener('change', (e) => { resizeLock = e.target.checked; });
+  document.getElementById('resizeW').addEventListener('input', () => {
+    if (!resizeLock) return;
+    const w = Math.max(1, Math.round(parseFloat(document.getElementById('resizeW').value) || 0));
+    const h = Math.max(1, Math.round(w * actualH / Math.max(1, actualW)));
+    document.getElementById('resizeH').value = String(h);
+    document.getElementById('resizePct').value = String(Math.round((w / actualW) * 1000) / 10);
+  });
+  document.getElementById('resizeH').addEventListener('input', () => {
+    if (!resizeLock) return;
+    const h = Math.max(1, Math.round(parseFloat(document.getElementById('resizeH').value) || 0));
+    const w = Math.max(1, Math.round(h * actualW / Math.max(1, actualH)));
+    document.getElementById('resizeW').value = String(w);
+    document.getElementById('resizePct').value = String(Math.round((h / actualH) * 1000) / 10);
+  });
+  document.getElementById('resizePct').addEventListener('input', () => {
+    const p = parseFloat(document.getElementById('resizePct').value) || 0;
+    const w = Math.max(1, Math.round(actualW * p / 100));
+    const h = Math.max(1, Math.round(actualH * p / 100));
+    document.getElementById('resizeW').value = String(w);
+    document.getElementById('resizeH').value = String(h);
+  });
+  window.addEventListener('resize', () => {
+    if (!baseImage) return;
+    fitScale = computeFitScale();
+    if (fitMode || zoom <= 1.001) fitView();
+    else { clampPan(); applyTransform(); }
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (cropActive) { e.preventDefault(); exitCrop(); }
+      else if (resizeOpen) { e.preventDefault(); exitResize(); }
+    }
+  });
+
+  // ---- Native bridge ----
+  function applyOpsAndSync() {
+    renderOps();
+  }
+  const pendingCommands = [];
+  function handleCommand(cmd, payload) {
+    if (!ready) { pendingCommands.push([cmd, payload]); return true; }
+    if (busy && cmd !== 'cancel-tool') return false;
+    switch (cmd) {
+      case 'rotate-left':
+        if (cropActive) exitCrop();
+        pushOp({ type: 'rotate', degrees: 270 }); return true;
+      case 'rotate-right':
+        if (cropActive) exitCrop();
+        pushOp({ type: 'rotate', degrees: 90 }); return true;
+      case 'flip-h':
+        if (cropActive) exitCrop();
+        pushOp({ type: 'flip', axis: 'h' }); return true;
+      case 'flip-v':
+        if (cropActive) exitCrop();
+        pushOp({ type: 'flip', axis: 'v' }); return true;
+      case 'crop':
+        if (cropActive) exitCrop(); else enterCrop();
+        return true;
+      case 'resize':
+        if (resizeOpen) exitResize(); else enterResize();
+        return true;
+      case 'undo': undo(); return true;
+      case 'redo': redo(); return true;
+      case 'zoom-fit': fitView(); return true;
+      case 'zoom-actual': zoomActual(); return true;
+      case 'zoom-in': zoomBy(1.25); return true;
+      case 'zoom-out': zoomBy(1 / 1.25); return true;
+      case 'cancel-tool':
+        if (cropActive) { exitCrop(); return true; }
+        if (resizeOpen) { exitResize(); return true; }
+        return false;
+      case 'set-busy':
+        busy = !!(payload && payload.busy);
+        return true;
+    }
+    return false;
+  }
+  window.__sonarEditor = {
+    command(cmd, payload) { return handleCommand(cmd, payload); },
+    snapshotState() { return collectState(); },
+    opsJSON() { return JSON.stringify(ops); },
+    markSaved(opsJSON) {
+      if (typeof opsJSON === 'string' && opsJSON !== JSON.stringify(ops)) {
+        scheduleStateSync(true);
+        return false;
+      }
+      savedOps = JSON.stringify(ops);
+      scheduleStateSync(true);
+      return true;
+    },
+    setTheme(theme) { setTheme(theme); },
+    setLang(next) { setLang(next); applyStaticText(); },
+    getState() { return collectState(); }
+  };
+
+  applyStaticText();
+
+  (async () => {
+    try {
+      const res = await fetch('/api/editor/info?' + apiQuery);
+      if (!res.ok) throw new Error('info ' + res.status);
+      info = await res.json();
+      setTheme(info.theme || params.get('theme') || 'dark');
+      setLang(info.lang || params.get('lang') || 'en');
+      baseW = info.width; baseH = info.height;
+      const img = new Image();
+      img.onload = () => {
+        baseImage = img;
+        basePreviewW = img.naturalWidth; basePreviewH = img.naturalHeight;
+        previewScale = basePreviewW / Math.max(1, baseW);
+        ready = true;
+        loadingEl.hidden = true;
+        renderOps();
+        while (pendingCommands.length) {
+          const [cmd, payload] = pendingCommands.shift();
+          handleCommand(cmd, payload);
+        }
+        scheduleStateSync(true);
+      };
+      img.onerror = () => {
+        loadingText.textContent = t('loadError');
+        const sp = loadingEl.querySelector('.spinner'); if (sp) sp.remove();
+      };
+      img.src = '/api/editor/source?' + apiQuery;
+    } catch (err) {
+      loadingText.textContent = t('loadError');
+      const sp = loadingEl.querySelector('.spinner'); if (sp) sp.remove();
+    }
+  })();
+})();
+</script>
+</body>
+</html>

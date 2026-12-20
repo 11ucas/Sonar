@@ -641,6 +641,30 @@ func (a *App) switchWorkspaceTab(idx int) {
 }
 
 func (a *App) closeDirTab(paneID, tabID uint64) {
+	if a.totalTabCount() <= 1 {
+		return
+	}
+	pane := a.dirRoot.findPane(paneID)
+	if pane == nil {
+		pane, _, _ = a.dirRoot.findTabByID(tabID)
+	}
+	if pane == nil {
+		return
+	}
+	_, closing := pane.findTabByID(tabID)
+	if closing == nil {
+		return
+	}
+	if dirty := a.dirtyPreviewTabsInDirTab(closing); len(dirty) > 0 {
+		a.confirmDiscardDirtyPreviewTabs(dirty, func() {
+			a.closeDirTabNow(paneID, tabID)
+		})
+		return
+	}
+	a.closeDirTabNow(paneID, tabID)
+}
+
+func (a *App) closeDirTabNow(paneID, tabID uint64) {
 	a.ensureDirTree()
 	if a.totalTabCount() <= 1 {
 		return

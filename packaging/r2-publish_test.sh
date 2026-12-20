@@ -120,3 +120,29 @@ grep -q 's3://sonar-releases/alpha/alphas.json' "${AWS_LOG}" || {
   exit 1
 }
 echo "publish-site ok"
+
+MEDIA="${TMP}/media"
+mkdir -p "${MEDIA}/zh" "${MEDIA}/en"
+printf 'video-bytes' > "${MEDIA}/zh/hero.mp4"
+printf 'poster-bytes' > "${MEDIA}/en/hero-poster.jpg"
+printf 'png-bytes' > "${MEDIA}/zh/01-platforms.png"
+: > "${AWS_LOG}"
+"${SCRIPT}" publish-media "${MEDIA}" sonar-releases
+python3 - "${AWS_LOG}" <<'PY'
+import sys
+
+lines = [l.strip() for l in open(sys.argv[1], encoding="utf-8") if l.strip()]
+assert len(lines) == 3, lines
+by_key = {}
+for line in lines:
+    key = line.split(" ")[3]
+    by_key[key] = line
+video = by_key["s3://sonar-releases/website/media/zh/hero.mp4"]
+assert "--content-type video/mp4" in video, video
+assert "--cache-control public, max-age=31536000, immutable" in video, video
+poster = by_key["s3://sonar-releases/website/media/en/hero-poster.jpg"]
+assert "--content-type image/jpeg" in poster, poster
+image = by_key["s3://sonar-releases/website/media/zh/01-platforms.png"]
+assert "--content-type image/png" in image, image
+print("publish-media ok")
+PY

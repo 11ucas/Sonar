@@ -24,6 +24,7 @@ import (
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/locations"
+	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	"github.com/11ucas/sonar/internal/recent"
@@ -407,6 +408,7 @@ type App struct {
 	lastDropZone           PreviewDropZone
 	previewToolbarExpanded bool
 	unsubPreviewToolbar    func()
+	unsubPreviewState      func()
 
 	// Quick-Jump fuzzy search modal state
 	quickOpen          bool
@@ -758,6 +760,48 @@ type App struct {
 
 	// Latest operation feedback (written but no longer rendered in a status bar)
 	statusNote string
+
+	// Image editor window state (only used when editorActive is true).
+	editorActive         bool
+	editorTargetPath     string
+	editorSessionID      string
+	editorOpenErr        string
+	editorWV             *mygo.WebView
+	editorReady          bool
+	editorInfo           preview.ImageEditorInfo
+	editorState          preview.ImageEditorState
+	editorBaseFormat     string
+	editorFormat         string
+	editorQuality        float64
+	editorKeepMeta       bool
+	editorBgHex          string
+	editorCustomBg       string
+	editorSaving         bool
+	editorSavingAs       bool
+	editorEstimate       int64
+	editorEstimateBusy   bool
+	editorEstimateGen    uint64
+	editorNotice         string
+	editorNoticeTimer    *time.Timer
+	editorErrorOpen      bool
+	editorErrorMsg       string
+	editorExportOpen     bool
+	editorSaveAsOpen     bool
+	editorSaveAsName     string
+	editorSaveAsDir      string
+	editorSaveAsErr      string
+	editorSaveAsConfirm  bool
+	editorSaveAsForce    bool
+	editorConflictOpen   bool
+	editorCloseConfirm   bool
+	editorForceClose     bool
+	editorCloseAfterSave bool
+	editorFolderOpen     bool
+	editorFolderDir      string
+	editorFolderDirs     []string
+	editorFolderErr      string
+	previewEditAlertOpen bool
+	previewEditAlertMsg  string
 }
 
 func NewApp(eng *engine.Engine, startDir string) *App {
@@ -787,6 +831,9 @@ func NewAppForWindowTargetDeferred(eng *engine.Engine, target WindowTarget) *App
 }
 
 func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, explicitTarget bool) *App {
+	if target.kind == windowTargetImageEditor {
+		return newImageEditorApp(eng, target)
+	}
 	home, _ := os.UserHomeDir()
 
 	themeMode := config.NormalizeThemeMode(eng.Config.Theme)
@@ -1047,6 +1094,14 @@ func (a *App) applyResolvedTheme() {
 
 // SyncFromConfig pulls updated shared preferences (theme, language) into this window.
 func (a *App) SyncFromConfig() {
+	if a.editorActive {
+		if a.win != nil {
+			a.win.Update(a.syncImageEditorPreferences)
+		} else {
+			a.syncImageEditorPreferences()
+		}
+		return
+	}
 	apply := func() {
 		a.refreshShortcutKeymap()
 		a.themeMode = config.NormalizeThemeMode(a.eng.Config.Theme)
@@ -1132,6 +1187,14 @@ func (a *App) toggleFullScreenWindow() {
 }
 
 func (a *App) closeWindow() {
+	if dirty := a.allDirtyPreviewTabs(); len(dirty) > 0 {
+		a.confirmDiscardDirtyPreviewTabs(dirty, a.closeWindowNow)
+		return
+	}
+	a.closeWindowNow()
+}
+
+func (a *App) closeWindowNow() {
 	if a.closeWindowFn != nil {
 		a.closeWindowFn()
 		return
@@ -1182,6 +1245,16 @@ func (a *App) isWindowMaximized() bool {
 
 // WindowTitle returns the native OS title for this window.
 func (a *App) WindowTitle() string {
+	if a.editorActive {
+		name := a.editorInfo.Name
+		if name == "" {
+			name = filepath.Base(a.editorInfo.Path)
+		}
+		if name == "" || name == "." {
+			name = "Image"
+		}
+		return a.tf("imageeditor.window_title", name)
+	}
 	if t := a.curTab(); t != nil && t.spaceView() {
 		return "Sonar — " + a.t("sidebar.space")
 	}
@@ -1403,6 +1476,10 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	if win == nil {
 		return
 	}
+	if a.editorActive {
+		a.attachImageEditorWindow(win)
+		return
+	}
 	a.thumbs.SetOnReady(func() {
 		if a.win != nil {
 			a.win.Invalidate()
@@ -1465,17 +1542,33 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	if a.unsubPreviewToolbar != nil {
 		a.unsubPreviewToolbar()
 	}
+	if a.unsubPreviewState != nil {
+		a.unsubPreviewState()
+	}
 	a.unsubPreviewToolbar = a.eng.Preview.AddOnToolbarChanged(func(string) {
 		if a.win != nil {
 			a.win.Invalidate()
 		}
 	})
+	a.unsubPreviewState = a.eng.Preview.AddOnStateChanged(func(state preview.PreviewState) {
+		apply := func() { a.applyPreviewState(state) }
+		if a.win != nil {
+			a.win.Update(apply)
+			return
+		}
+		apply()
+	})
 	a.unsubPreviewSaved = a.eng.Preview.AddOnSaved(func(hostID provider.HostID, path string) {
 		if a.win != nil {
 			a.win.Update(func() {
 				a.statusNote = a.tf("note.saved", filepath.Base(path))
+				a.applyPreviewSaved(hostID, path)
 				a.reloadVisibleTabs()
+				a.refreshPreviewTabsForSavedFile(hostID, path)
 			})
+		} else {
+			a.applyPreviewSaved(hostID, path)
+			a.reloadVisibleTabs()
 		}
 	})
 	a.eng.Preview.SetOnOpenExternal(a.openExternalURL)
@@ -1763,6 +1856,10 @@ func (a *App) Close() {
 		a.unsubPreviewSaved()
 		a.unsubPreviewSaved = nil
 	}
+	if a.unsubPreviewState != nil {
+		a.unsubPreviewState()
+		a.unsubPreviewState = nil
+	}
 	if a.unsubTheme != nil {
 		a.unsubTheme()
 		a.unsubTheme = nil
@@ -1793,6 +1890,19 @@ func (a *App) Close() {
 		a.appNames.Close()
 	}
 	a.destroyAllPreviewWebViews()
+	if a.editorActive {
+		if a.editorNoticeTimer != nil {
+			a.editorNoticeTimer.Stop()
+			a.editorNoticeTimer = nil
+		}
+		if a.editorWV != nil {
+			a.editorWV = nil
+		}
+		if a.eng != nil && a.eng.Preview != nil && a.editorSessionID != "" {
+			a.eng.Preview.CloseImageEditor(a.editorSessionID)
+			a.editorSessionID = ""
+		}
+	}
 	a.win = nil
 }
 
@@ -4626,6 +4736,10 @@ func (a *App) View(c *ui.Context) {
 	a.lastPrefs = c.Preferences()
 	c.SetTheme(a.uiTheme)
 	c.SetMenuPresentation(ui.PopoverMenus)
+	if a.editorActive {
+		a.viewImageEditor(c)
+		return
+	}
 	a.handleShortcuts(c)
 	a.tickPendingAutoPreviews(c)
 
@@ -4766,6 +4880,13 @@ func (a *App) View(c *ui.Context) {
 		a.viewNetworkAlertModal(c)
 	}) {
 		a.networkAlertMessage = ""
+	}
+
+	// Preview image editor open failure alert.
+	if a.viewModal(c, "modal:preview-edit-alert", &a.previewEditAlertOpen, false, func() {
+		a.viewPreviewEditAlertModal(c)
+	}) {
+		a.previewEditAlertOpen = false
 	}
 
 	// Keyboard Shortcuts Cheat Sheet Modal

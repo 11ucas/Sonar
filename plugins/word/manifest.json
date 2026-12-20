@@ -1,0 +1,20 @@
+{
+  "id": "sonar.word",
+  "name": "Word",
+  "version": "0.1.0",
+  "entry": "index.html",
+  "priority": 123,
+  "match": {
+    "extensions": [".docx", ".docm", ".dotx", ".dotm"],
+    "mimePrefixes": [
+      "application/vnd.openxmlformats-officedocument.wordprocessingml",
+      "application/vnd.ms-word"
+    ]
+  },
+  "capabilities": {
+    "editable": false,
+    "streaming": false,
+    "toolbar": 1
+  },
+  "permissions": ["fs:read-current"]
+}

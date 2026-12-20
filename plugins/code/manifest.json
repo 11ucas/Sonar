@@ -26,9 +26,9 @@
     "mimePrefixes": ["text/plain", "text/x-"]
   },
   "capabilities": {
-    "editable": false,
+    "editable": true,
     "streaming": true,
     "toolbar": 1
   },
-  "permissions": ["fs:read-current"]
+  "permissions": ["fs:read-current", "fs:write-current"]
 }
