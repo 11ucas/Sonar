@@ -144,6 +144,11 @@ func lerpColor(from, to ui.Color, t float32) ui.Color {
 	return ui.RGBA(lerp(from.R, to.R), lerp(from.G, to.G), lerp(from.B, to.B), 1)
 }
 
+// syncFeatureIcon is the shared glyph for Sonar Sync status and settings surfaces.
+func syncFeatureIcon() *ui.SVG {
+	return theme.IconArrowUpDown
+}
+
 // viewSyncStatusIcon renders the breathing sync icon or failure exclamation.
 func (a *App) viewSyncStatusIcon(c *ui.Context, key string, badge sonarsync.Badge, tip string, size float32) ui.Element {
 	p := a.palette
@@ -158,7 +163,7 @@ func (a *App) viewSyncStatusIcon(c *ui.Context, key string, badge sonarsync.Badg
 		phase := float32(0.5 + 0.5*math.Sin(float64(time.Now().UnixNano())/float64(time.Second)*2*math.Pi/1.6-math.Pi/2))
 		col := lerpColor(p.AccentSuccess, p.TextPrimary, phase)
 		box.Children(func() {
-			ui.Icon(c, theme.IconRefresh).Size(size, size).TextColor(col)
+			ui.Icon(c, syncFeatureIcon()).Size(size, size).TextColor(col)
 		})
 	case sonarsync.BadgeFailed:
 		box.Children(func() {
@@ -429,7 +434,7 @@ func (a *App) viewSettingsSync(c *ui.Context) {
 			ui.Column(c.Key("sync-empty")).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(10).Padding(20, 40, 60, 40).Children(func() {
 				ui.Box(c).Size(46, 46).Radius(14).Background(p.BgCanvas).Border(1, p.BorderSubtle).
 					AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Icon(c, theme.IconRefresh).Size(22, 22).TextColor(p.TextMuted)
+					ui.Icon(c, syncFeatureIcon()).Size(22, 22).TextColor(p.TextMuted)
 				})
 				ui.Text(c, a.t("sync.empty_title")).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
 				ui.Text(c, a.t("sync.empty_desc")).FontSize(12).TextColor(p.TextMuted).TextAlign(ui.Center)

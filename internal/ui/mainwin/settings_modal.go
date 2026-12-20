@@ -157,7 +157,7 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				{SettingsTabDevices, a.t("settings.cat_devices"), theme.IconDevice, false},
 				{SettingsTabTransfers, a.t("settings.cat_transfers"), theme.IconArrowUpDown, transferDot},
 				{SettingsTabConnect, a.t("settings.cat_connect"), theme.IconConnect, false},
-				{SettingsTabSync, a.t("settings.cat_sync"), theme.IconRefresh, false},
+				{SettingsTabSync, a.t("settings.cat_sync"), syncFeatureIcon(), false},
 				{SettingsTabShortcuts, a.t("settings.cat_shortcuts"), theme.IconKeyboard, false},
 				{SettingsTabDefaultApps, a.t("settings.cat_default_apps"), theme.IconApps, false},
 				{SettingsTabAbout, a.t("settings.cat_about"), theme.IconInfo, a.updateState().HasUpdate()},

@@ -15,6 +15,7 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/local"
 	sonarsync "github.com/11ucas/sonar/internal/sync"
+	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 	"github.com/zalando/go-keyring"
 )
@@ -521,6 +522,15 @@ func TestSyncFailureBadgesHistoryAndInspectorMetadata(t *testing.T) {
 	}
 	if got := len(roleButtonsNamed(tt2, "File sync failed")); got != 0 {
 		t.Fatalf("file badge should be cleared after read, got %d", got)
+	}
+}
+
+func TestSyncFeatureIconUsesUpDownArrows(t *testing.T) {
+	if got := syncFeatureIcon(); got != theme.IconArrowUpDown {
+		t.Fatalf("sync feature icon = %p, want IconArrowUpDown %p", got, theme.IconArrowUpDown)
+	}
+	if syncFeatureIcon() == theme.IconRefresh {
+		t.Fatal("sync feature icon must not reuse the refresh glyph")
 	}
 }
 

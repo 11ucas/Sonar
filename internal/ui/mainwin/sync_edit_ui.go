@@ -277,7 +277,7 @@ func (a *App) viewSyncEditModal(c *ui.Context) {
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			ui.Box(c).Size(28, 28).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).
 				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Icon(c, theme.IconRefresh).Size(14, 14).TextColor(p.AccentSuccess)
+				ui.Icon(c, syncFeatureIcon()).Size(14, 14).TextColor(p.AccentSuccess)
 			})
 			ui.Text(c, title).FontSize(14.5).FontWeight(600).TextColor(p.TextPrimary)
 			ui.Spacer(c)
