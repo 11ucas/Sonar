@@ -1,3 +1,4 @@
+import { MEDIA_MANIFEST } from '@/generated/media-manifest';
 import { assetPath } from './utils';
 
 export type Lang = 'zh' | 'en';
@@ -24,13 +25,13 @@ export const VIDEO_WIDTH = 1200;
 export const VIDEO_HEIGHT = 764;
 
 const STATIC_BASE = (process.env.NEXT_PUBLIC_STATIC_BASE ?? '').replace(/\/+$/, '');
-const STATIC_VERSION = process.env.NEXT_PUBLIC_STATIC_VERSION ?? '';
+const mediaManifest = MEDIA_MANIFEST as Record<Lang, Record<string, string>>;
 
 function mediaUrl(lang: Lang, file: string): string {
-  const path = `/media/${lang}/${file}`;
+  const hashed = mediaManifest[lang]?.[file] ?? file;
+  const path = `/media/${lang}/${hashed}`;
   if (!STATIC_BASE) return assetPath(path);
-  const url = `${STATIC_BASE}${path}`;
-  return STATIC_VERSION ? `${url}?v=${encodeURIComponent(STATIC_VERSION)}` : url;
+  return `${STATIC_BASE}${path}`;
 }
 
 function video(lang: Lang, name: string): MediaAsset {
