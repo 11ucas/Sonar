@@ -47,10 +47,6 @@ permissions:
 jobs:
   package-and-publish:
     runs-on: macos-latest
-    env:
-      R2_ENDPOINT: https://9341566f379c105f2af2500f6d3f509d.r2.cloudflarestorage.com
-      R2_BUCKET: sonar-releases
-      R2_PUBLIC_BASE: https://r2.mysonar.app
     steps:
       - uses: actions/checkout@v4
         with:
@@ -267,30 +263,6 @@ jobs:
             echo "title=Sonar ${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Publish artifacts to Cloudflare R2 CDN
-        if: inputs.channel != 'alpha'
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          RELEASE_CHANNEL: ${{ inputs.channel }}
-          RELEASE_VERSION: ${{ inputs.version }}
-          RELEASE_TAG: ${{ inputs.tag }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${AWS_ACCESS_KEY_ID}" || -z "${AWS_SECRET_ACCESS_KEY}" ]]; then
-            echo "Missing Cloudflare R2 credentials: set repository secrets R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY" >&2
-            exit 1
-          fi
-          if ! command -v aws >/dev/null 2>&1; then
-            brew install awscli
-          fi
-          if [[ "${RELEASE_CHANNEL}" == "main" ]]; then
-            ./packaging/r2-publish.sh publish-stable dist "${RELEASE_VERSION}" "${RELEASE_TAG}" "${R2_BUCKET}"
-          else
-            ./packaging/r2-publish.sh publish-assets dist "${RELEASE_TAG}" "${R2_BUCKET}"
-          fi
-
       - name: Publish Preversion (preversion only)
         if: inputs.channel == 'preversion'
         uses: softprops/action-gh-release@v2
@@ -335,7 +307,7 @@ jobs:
           html_url = (
               f"https://github.com/11ucas/Sonar/pull/{pr}"
               if pr
-              else "https://11ucas.github.io/Sonar/alpha/"
+              else "https://mysonar.app/alpha/"
           )
           with open(out, "w", encoding="utf-8") as fh:
               json.dump({
@@ -351,52 +323,49 @@ jobs:
               }, fh, ensure_ascii=False)
           PY
 
-          # The alpha-builds branch holds only the current download-site files.
-          # Force-pushing an orphan-style branch keeps binaries out of git history.
+          # The alpha-builds branch holds the current download-site files.
+          # Clone only metadata (blobless + sparse checkout) instead of the
+          # multi-gigabyte artifacts, so publishing stays fast.
           remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           site="$RUNNER_TEMP/alpha-site"
           if git ls-remote --exit-code --heads "$remote" alpha-builds >/dev/null 2>&1; then
-            git clone --depth 1 --branch alpha-builds "$remote" "$site"
+            git clone --filter=blob:none --no-checkout --depth 1 --branch alpha-builds "$remote" "$site"
+            git -C "$site" sparse-checkout init --no-cone
+            git -C "$site" sparse-checkout set '/alphas.json' '/index.html' '/builds/*/*/build.json'
+            git -C "$site" checkout -q
           else
             mkdir -p "$site"
             git -C "$site" init -q
-            git -C "$site" checkout -q --orphan alpha-builds
           fi
 
           # Stage on top of the existing site so other branches' builds stay.
-          # Downloads and alphas.json are served through the Cloudflare R2 CDN;
-          # the GitHub Pages copy remains as a human-readable fallback page.
-          base="https://r2.mysonar.app/alpha"
+          # Build artifacts and alphas.json are served from the alpha-builds
+          # branch on GitHub; GitHub Pages only hosts the download page.
+          base="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/alpha-builds"
           ./packaging/alpha-site.sh publish dist "$site" "$base" "$RUNNER_TEMP/alpha-meta.json"
 
-          git -C "$site" add -A
-          git -C "$site" \
+          # Pruned build directories no longer have build.json on disk; drop
+          # their remaining index entries before staging the new artifacts.
+          while IFS= read -r meta; do
+            if [[ ! -f "$site/$meta" ]]; then
+              git -C "$site" rm -r --cached -q --sparse --ignore-unmatch -- "${meta%/build.json}"
+            fi
+          done < <(git -C "$site" ls-files -- 'builds/*/*/build.json')
+          git -C "$site" add --sparse -A
+
+          # Rewrite alpha-builds as a single orphan commit so pruned artifacts
+          # stay out of branch history; existing blobs are reused by the push.
+          tree="$(git -C "$site" write-tree)"
+          commit="$(git -C "$site" \
             -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "chore: publish alpha ${version}"
-          git -C "$site" push --force "$remote" HEAD:alpha-builds
+            commit-tree "$tree" -m "chore: publish alpha ${version}")"
+          git -C "$site" push --force "$remote" "${commit}:refs/heads/alpha-builds"
 
           # A push made with GITHUB_TOKEN does not start workflows, but a
           # workflow_dispatch does, so refresh the Pages deployment explicitly.
           gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
           echo "published ${base} (alpha ${version})"
-
-      - name: Publish Alpha site to Cloudflare R2 CDN
-        if: inputs.channel == 'alpha'
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-        run: |
-          set -euo pipefail
-          if [[ -z "${AWS_ACCESS_KEY_ID}" || -z "${AWS_SECRET_ACCESS_KEY}" ]]; then
-            echo "Missing Cloudflare R2 credentials: set repository secrets R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY" >&2
-            exit 1
-          fi
-          if ! command -v aws >/dev/null 2>&1; then
-            brew install awscli
-          fi
-          ./packaging/r2-publish.sh publish-site "$RUNNER_TEMP/alpha-site" "${R2_BUCKET}"
 
       - name: Publish Stable Release (main)
         if: inputs.channel == 'main'
@@ -428,12 +397,12 @@ jobs:
           commit="${{ inputs.commit }}"
           slug="$(printf '%s' "$ver" | sed -E 's/^[0-9]+\.[0-9]+\.[0-9]+-alpha\.([^.]+)\..*/\1/')"
           repo="$GITHUB_REPOSITORY"
-          page="https://11ucas.github.io/Sonar/alpha/"
-          cdn="https://r2.mysonar.app/alpha"
-          dl() { printf '%s/builds/%s/%s/%s' "$cdn" "$slug" "$sha" "$1"; }
+          page="https://mysonar.app/alpha/"
+          raw="https://raw.githubusercontent.com/${repo}/alpha-builds"
+          dl() { printf '%s/builds/%s/%s/%s' "$raw" "$slug" "$sha" "$1"; }
           {
             printf '### Alpha 构建已发布：[`%s`](%s)\n\n' "$tag" "$page"
-            printf '下载页：%s（下载走 Cloudflare CDN；正式版仍在 GitHub Releases 发布）\n\n' "$page"
+            printf '下载页：%s（构建产物托管在 GitHub；正式版仍在 GitHub Releases 发布）\n\n' "$page"
             printf -- '- Branch: `%s` (`%s`)\n' "${{ inputs.branch }}" "$sha"
             printf -- '- 准出状态：PR 全量单元测试回归已全部通过\n'
             printf -- '- macOS Apple Silicon (`arm64`): [`.dmg`](%s) · [`.zip`](%s)\n' "$(dl "Sonar-${ver}-darwin-arm64.dmg")" "$(dl "Sonar-${ver}-darwin-arm64.zip")"
@@ -441,7 +410,7 @@ jobs:
             printf -- '- Windows (`amd64` / `arm64`): [`amd64-setup.exe`](%s) · [`arm64-setup.exe`](%s) · portable [`amd64.zip`](%s) · [`arm64.zip`](%s)\n' "$(dl "Sonar-${ver}-windows-amd64-setup.exe")" "$(dl "Sonar-${ver}-windows-arm64-setup.exe")" "$(dl "Sonar-${ver}-windows-amd64.zip")" "$(dl "Sonar-${ver}-windows-arm64.zip")"
             printf -- '- Linux (`amd64` / `arm64`): [`amd64.tar.gz`](%s) · [`arm64.tar.gz`](%s)\n' "$(dl "sonar-${ver}-linux-amd64.tar.gz")" "$(dl "sonar-${ver}-linux-arm64.tar.gz")"
             printf -- '- Android 13+ (`arm64`, `x86_64`): [APK](%s)\n' "$(dl "Sonar-${ver}-android.apk")"
-            printf '\nQuick install on macOS (no browser quarantine):\n```bash\ncurl -fsSL https://raw.githubusercontent.com/%s/%s/packaging/macos/install.sh | bash -s -- --version %s --base-url %s\n```\n' "$repo" "$commit" "$tag" "$cdn"
+            printf '\nQuick install on macOS (no browser quarantine):\n```bash\ncurl -fsSL https://raw.githubusercontent.com/%s/%s/packaging/macos/install.sh | bash -s -- --version %s --base-url %s\n```\n' "$repo" "$commit" "$tag" "$raw"
           } > "$RUNNER_TEMP/alpha-comment.md"
           gh pr comment "${{ steps.notes.outputs.pr }}" --repo "$repo" --body-file "$RUNNER_TEMP/alpha-comment.md"
 
@@ -457,8 +426,8 @@ jobs:
           commit="${{ inputs.commit }}"
           repo="$GITHUB_REPOSITORY"
           release_url="https://github.com/${repo}/releases/tag/${tag}"
-          cdn="https://r2.mysonar.app/releases/${tag}"
-          dl() { printf '%s/%s' "$cdn" "$1"; }
+          download_base="https://github.com/${repo}/releases/download/${tag}"
+          dl() { printf '%s/%s' "$download_base" "$1"; }
           {
             printf '### ✅ Pre-version Published (Release Gate ALL PASS): [`%s`](%s)\n\n' "$tag" "$release_url"
             printf -- '- Commit: `release/next` @ `%s`\n' "$sha"

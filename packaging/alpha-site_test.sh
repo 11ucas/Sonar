@@ -109,4 +109,39 @@ assert tags == {
 }, tags
 PY
 
+# Sparse checkout only materializes build.json for existing builds. The index
+# command must preserve their asset lists and sizes from the previous manifest.
+sparse="$tmp/sparse"
+mkdir -p "$sparse/builds/demo/abc1234" "$sparse/builds/demo/deadbee" "$sparse/builds/other/cafebeef"
+cp "$tmp/site/builds/demo/abc1234/build.json" "$sparse/builds/demo/abc1234/"
+cp "$tmp/site/builds/demo/deadbee/build.json" "$sparse/builds/demo/deadbee/"
+cp "$tmp/site/builds/other/cafebeef/build.json" "$sparse/builds/other/cafebeef/"
+cp "$tmp/site/alphas.json" "$sparse/alphas.json"
+NEW_BASE="https://raw.githubusercontent.com/11ucas/Sonar/alpha-builds"
+SOURCE_DATE_EPOCH=0 "$SCRIPT" index "$sparse" "$NEW_BASE"
+python3 - "$sparse" "$NEW_BASE" <<'PY'
+import json
+import os
+import sys
+
+site, base = sys.argv[1:3]
+with open(os.path.join(site, "alphas.json"), encoding="utf-8") as fh:
+    manifest = json.load(fh)
+assert len(manifest["releases"]) == 3, manifest
+for rel in manifest["releases"]:
+    assets = rel["assets"]
+    assert sorted(a["name"] for a in assets) == [
+        "SHA256SUMS.txt",
+        "Sonar-0.4.7-alpha.demo.abc1234-android.apk",
+        "Sonar-0.4.7-alpha.demo.abc1234-darwin-arm64.dmg",
+        "Sonar-0.4.7-alpha.demo.abc1234-darwin-arm64.zip",
+        "Sonar-0.4.7-alpha.demo.abc1234-windows-amd64-setup.exe",
+        "sonar-0.4.7-alpha.demo.abc1234-linux-amd64.tar.gz",
+    ], rel
+    for asset in assets:
+        assert asset["size"] > 0, asset
+        assert asset["browser_download_url"].startswith(base + "/builds/"), asset
+PY
+grep -q "$NEW_BASE/builds/demo/abc1234/" "$sparse/index.html" || fail "sparse index.html missing rewritten links"
+
 echo "ok"
