@@ -364,3 +364,55 @@ func TestImageEditorWindowRendersNarrowChromeControls(t *testing.T) {
 		}
 	}
 }
+
+func TestImageEditorTopBarCentersGlassControls(t *testing.T) {
+	_, ed, _, _, teardown := newTestEditorApp(t)
+	defer teardown()
+	ed.applyEditorState(preview.ImageEditorState{
+		Ops:     []imageedit.Op{{Type: "flip", Axis: "h"}},
+		CanUndo: true,
+		CanRedo: true,
+		Dirty:   true,
+		Width:   12,
+		Height:  8,
+	})
+	tt := ui.NewTester(ed.View, 1100, 720)
+	tt.Frame()
+	// The editor top bar uses the same 29pt optical center as the main window
+	// so native macOS traffic lights (Y=23) share the single center line.
+	wantCenter := editorTopBarHeight / 2
+	if editorTopBarHeight != 58 {
+		t.Fatalf("editor top bar height = %v, want 58 to align with the 29pt traffic-light center", editorTopBarHeight)
+	}
+	labels := []string{
+		ed.t("imageeditor.undo"),
+		ed.t("imageeditor.redo"),
+		ed.t("imageeditor.save"),
+		ed.t("imageeditor.save_as"),
+	}
+	prevX := float32(-1)
+	for _, label := range labels {
+		rect, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing editor top bar control %q", label)
+		}
+		centerY := rect.Y + rect.H/2
+		if diff := centerY - wantCenter; diff < -0.75 || diff > 0.75 {
+			t.Fatalf("%q centerY=%v want %v (rect=%+v)", label, centerY, wantCenter, rect)
+		}
+		if prevX >= 0 && rect.X <= prevX {
+			t.Fatalf("%q should sit to the right of previous control: x=%v prev=%v", label, rect.X, prevX)
+		}
+		prevX = rect.X
+	}
+	// Left editing tools share the same center line.
+	for _, label := range []string{ed.t("imageeditor.rotate_left"), ed.t("imageeditor.crop"), ed.t("imageeditor.export_settings")} {
+		rect, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing left tool %q", label)
+		}
+		if centerY := rect.Y + rect.H/2; centerY < wantCenter-0.75 || centerY > wantCenter+0.75 {
+			t.Fatalf("%q centerY=%v want %v (rect=%+v)", label, centerY, wantCenter, rect)
+		}
+	}
+}
