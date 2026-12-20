@@ -1,0 +1,831 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="/shared/sdk.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg-canvas); color: var(--text-primary); }
+  .wrap { display: flex; height: 100vh; overflow: hidden; }
+  .outline-pane { display: none; width: 220px; flex: 0 0 220px; border-right: 1px solid var(--border-subtle); background: var(--bg-sidebar); overflow: auto; padding: 10px 8px; }
+  .outline-pane.open { display: block; }
+  .outline-head { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); padding: 4px 8px 8px; }
+  .outline-item { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--text-secondary); font-size: 12px; line-height: 1.35; padding: 5px 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .outline-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .outline-empty { padding: 8px; font-size: 12px; color: var(--text-muted); }
+  .viewport { flex: 1; min-width: 0; overflow: auto; padding: 22px 24px 96px; position: relative; }
+  .paper { width: max-content; min-width: 100%; }
+  .paper.skeleton { width: auto; min-width: 0; max-width: 720px; margin: 0 auto; padding: 22px; }
+  .sheet { width: 816px; min-height: 1056px; background: #fff; color: #1f2328; margin: 0 auto 18px; box-shadow: 0 2px 14px rgba(0,0,0,.22); overflow-wrap: break-word; font-family: "Calibri", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 11pt; line-height: 1.45; }
+  .w-p { margin: 0 0 .35em; white-space: pre-wrap; }
+  .w-heading { margin-top: .55em; }
+  .w-list-item { display: flex; align-items: flex-start; margin: 0 0 .25em; }
+  .w-list-marker { flex: 0 0 auto; text-align: right; padding-right: .55em; white-space: nowrap; -webkit-user-select: none; user-select: none; }
+  .w-list-content { flex: 1; min-width: 0; margin: 0 0 .2em; }
+  .w-run { white-space: pre-wrap; }
+  .w-link { color: #1a66d6; text-decoration: underline; cursor: pointer; }
+  .w-img-wrap { display: inline-block; max-width: 100%; vertical-align: baseline; }
+  .w-img { display: block; max-width: 100%; height: auto; }
+  .w-img-missing { display: inline-block; padding: 4px 8px; border: 1px dashed #b6bec9; border-radius: 4px; color: #6b7280; font-size: 10pt; background: #f5f6f8; }
+  .w-table-wrap { width: 100%; overflow-x: auto; margin: .4em 0 .6em; }
+  .w-table { border-collapse: collapse; width: 100%; font-size: 10pt; line-height: 1.4; }
+  .w-table td, .w-table th { border: 1px solid #c7ced8; padding: 4px 7px; vertical-align: top; min-width: 24px; }
+  .w-table tr.header td { background: #eef2f7; font-weight: 600; }
+  .w-table .w-p { margin: 0 0 .2em; }
+  .w-table .w-table-wrap { margin: .2em 0; }
+  .word-find { background: #ffe58f; color: inherit; padding: 0; border-radius: 2px; }
+  .word-flash { animation: wordFlash 1.2s ease-out; }
+  @keyframes wordFlash { from { background: rgba(76,123,240,.16); } to { background: transparent; } }
+  .word-state-wrap { display: flex; justify-content: center; padding: 48px 24px; }
+  .word-state-wrap .sonar-card { width: 440px; max-width: 100%; margin: 0 auto; }
+  .word-error-detail { font-size: 11px; color: var(--text-muted); word-break: break-word; }
+  .word-truncated { max-width: 600px; margin: 0 auto 18px; padding: 8px 12px; text-align: center; font-size: 12px; color: var(--text-muted); border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-sidebar); }
+  .word-loading-more { max-width: 300px; margin: 0 auto 18px; text-align: center; font-size: 11px; color: var(--text-muted); }
+  .w-bookmark { display: inline-block; width: 0; height: 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <aside id="outlinePane" class="outline-pane"><div id="outlineHead" class="outline-head"></div><div id="outlineList" class="outline-list"></div></aside>
+  <main id="viewport" class="viewport">
+    <div id="paper" class="paper skeleton"></div>
+  </main>
+</div>
+<script>
+(function() {
+  "use strict";
+  const PAGE_SIZE = 150;
+  const MIN_ZOOM = 0.35;
+  const MAX_ZOOM = 3;
+  const MAX_MATCHES = 5000;
+  const viewport = document.getElementById("viewport");
+  const paper = document.getElementById("paper");
+  const outlinePane = document.getElementById("outlinePane");
+  const outlineHead = document.getElementById("outlineHead");
+  const outlineList = document.getElementById("outlineList");
+
+  let meta = null;
+  let blocks = [];
+  let totalBlocks = 0;
+  let hasMore = true;
+  let loadingPromise = null;
+  let confirmedRemote = false;
+  let blockEls = new Map();
+  let sheets = [];
+  let currentSheet = null;
+  let sheetClosed = false;
+  let outlineOpen = false;
+  let outlineInitialized = false;
+  let zoom = 1;
+  let fitMode = true;
+  let searchQuery = "";
+  let searchMatches = [];
+  let searchIndex = -1;
+  let searchToken = 0;
+  let findTimer = null;
+  let loadingMoreEl = null;
+  let truncatedShown = false;
+  let initToken = 0;
+  let lastError = null;
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+  function clearNode(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+  function px(n) {
+    return Math.round(Number(n) || 0) + "px";
+  }
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+  function escapeRegExp(s) {
+    return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  function fontFamilyCSS(run) {
+    const names = [];
+    if (run.fontFamily) names.push(run.fontFamily);
+    if (run.fontEastAsia && run.fontEastAsia !== run.fontFamily) names.push(run.fontEastAsia);
+    if (!names.length) return "sans-serif";
+    return names.map(function(n) {
+      return '"' + String(n).replace(/["\\]/g, "\\$&") + '"';
+    }).join(", ") + ", sans-serif";
+  }
+  function applyRunStyle(node, run) {
+    if (run.bold) node.style.fontWeight = "700";
+    if (run.italic) node.style.fontStyle = "italic";
+    const decos = [];
+    if (run.underline) decos.push("underline");
+    if (run.strike) decos.push("line-through");
+    if (decos.length) node.style.textDecoration = decos.join(" ");
+    if (run.color) node.style.color = run.color;
+    if (run.background) node.style.backgroundColor = run.background;
+    if (run.fontSize) node.style.fontSize = run.fontSize + "pt";
+    if (run.fontFamily || run.fontEastAsia) node.style.fontFamily = fontFamilyCSS(run);
+    if (run.superscript) node.style.verticalAlign = "super";
+    else if (run.subscript) node.style.verticalAlign = "sub";
+    if (run.caps) node.style.textTransform = "uppercase";
+  }
+  function followLink(link, kind) {
+    if (!link) return;
+    if (kind === "anchor") {
+      const name = link.charAt(0) === "#" ? link.slice(1) : link;
+      if (meta && meta.bookmarks && Object.prototype.hasOwnProperty.call(meta.bookmarks, name)) {
+        jumpToBlock(meta.bookmarks[name]);
+      }
+      return;
+    }
+    if (kind === "external") {
+      window.sonar.openExternal(link).catch(function() {});
+    }
+  }
+  function renderRun(run) {
+    if (run.image) {
+      const wrap = el("span", "w-img-wrap");
+      const img = document.createElement("img");
+      img.className = "w-img";
+      img.alt = run.image.alt || "";
+      img.loading = "lazy";
+      if (run.image.width > 0) {
+        img.style.width = run.image.width + "px";
+        if (run.image.height > 0) img.style.aspectRatio = run.image.width + " / " + run.image.height;
+      } else if (run.image.height > 0) {
+        img.style.height = run.image.height + "px";
+        img.style.width = "auto";
+      }
+      img.src = window.sonar.wordImageURL(run.image.relationId);
+      img.addEventListener("error", function() {
+        const ph = el("span", "w-img-missing", window.sonar.t("wordImageUnavailable"));
+        if (wrap.parentNode) wrap.parentNode.replaceChild(ph, wrap);
+      });
+      wrap.appendChild(img);
+      if (run.link) {
+        wrap.style.cursor = "pointer";
+        wrap.addEventListener("click", function(ev) {
+          ev.preventDefault();
+          followLink(run.link, run.linkKind);
+        });
+      }
+      return wrap;
+    }
+    if (!run.text) return null;
+    let node;
+    if (run.link) {
+      node = el("a", "w-link", run.text);
+      node.href = "#";
+      node.title = run.link;
+      node.addEventListener("click", function(ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        followLink(run.link, run.linkKind);
+      });
+    } else {
+      node = el("span", "w-run", run.text);
+    }
+    applyRunStyle(node, run);
+    return node;
+  }
+  function applyParagraphStyle(node, p, isListContent) {
+    if (p.align) node.style.textAlign = p.align;
+    if (!isListContent) {
+      if (p.marginLeft) node.style.marginLeft = px(p.marginLeft);
+      if (p.textIndent) node.style.textIndent = px(p.textIndent);
+    }
+    if (p.marginRight) node.style.marginRight = px(p.marginRight);
+    if (p.marginTop) node.style.marginTop = px(p.marginTop);
+    if (p.marginBottom) node.style.marginBottom = px(p.marginBottom);
+    if (p.lineHeight) node.style.lineHeight = String(p.lineHeight);
+    else if (p.lineHeightPx) node.style.lineHeight = px(p.lineHeightPx);
+    if (p.background) node.style.backgroundColor = p.background;
+    if (p.borderBottom) {
+      node.style.borderBottom = "1px solid " + (p.borderBottomColor || "#9aa4b2");
+      node.style.paddingBottom = "2px";
+    }
+  }
+  function appendParagraphBookmarks(node, p) {
+    if (!p.bookmarks) return;
+    for (const name of p.bookmarks) {
+      const bm = el("span", "w-bookmark");
+      bm.dataset.bookmark = name;
+      node.appendChild(bm);
+    }
+  }
+  function appendRuns(content, runs) {
+    if (!runs || !runs.length) {
+      content.appendChild(document.createElement("br"));
+      return;
+    }
+    for (const run of runs) {
+      const node = renderRun(run);
+      if (node) content.appendChild(node);
+    }
+  }
+  function renderParagraphBlock(p) {
+    const runs = p.runs || [];
+    if (p.list) {
+      const level = clamp(Number(p.list.level) || 0, 0, 8);
+      const host = el("div", "w-list-item");
+      const baseIndent = p.marginLeft ? p.marginLeft : Math.round((level + 1) * 24);
+      const markerWidth = 26;
+      host.style.paddingLeft = px(Math.max(0, baseIndent - markerWidth));
+      if (p.marginTop) host.style.marginTop = px(p.marginTop);
+      if (p.marginBottom) host.style.marginBottom = px(p.marginBottom);
+      if (p.background) host.style.backgroundColor = p.background;
+      if (p.heading) {
+        host.classList.add("w-heading");
+        host.dataset.heading = String(p.heading);
+      }
+      const marker = el("span", "w-list-marker", p.list.marker || "");
+      marker.style.width = px(markerWidth);
+      host.appendChild(marker);
+      const content = el("p", "w-p w-list-content");
+      applyParagraphStyle(content, p, true);
+      appendParagraphBookmarks(content, p);
+      appendRuns(content, runs);
+      host.appendChild(content);
+      return host;
+    }
+    const node = el("p", "w-p");
+    if (p.heading) {
+      node.classList.add("w-heading");
+      node.dataset.heading = String(p.heading);
+    }
+    applyParagraphStyle(node, p, false);
+    appendParagraphBookmarks(node, p);
+    appendRuns(node, runs);
+    return node;
+  }
+  function renderTableBlock(tbl) {
+    const wrap = el("div", "w-table-wrap");
+    const table = el("table", "w-table");
+    const rows = tbl.rows || [];
+    let hasColWidths = false;
+    if (tbl.colWidths && tbl.colWidths.length) {
+      const total = tbl.colWidths.reduce(function(a, b) { return a + (Number(b) || 0); }, 0);
+      if (total > 0) {
+        hasColWidths = true;
+        table.style.tableLayout = "fixed";
+        const cg = document.createElement("colgroup");
+        for (const w of tbl.colWidths) {
+          const col = document.createElement("col");
+          col.style.width = (((Number(w) || 0) / total) * 100).toFixed(3) + "%";
+          cg.appendChild(col);
+        }
+        table.appendChild(cg);
+      }
+    }
+    for (const row of rows) {
+      const tr = document.createElement("tr");
+      if (row.header) tr.className = "header";
+      for (const cell of (row.cells || [])) {
+        const td = document.createElement("td");
+        if (cell.colSpan > 1) td.colSpan = cell.colSpan;
+        if (cell.rowSpan > 1) td.rowSpan = cell.rowSpan;
+        if (!hasColWidths) {
+          if (cell.widthPct > 0) td.style.width = cell.widthPct + "%";
+          else if (cell.widthPx > 0) td.style.width = px(cell.widthPx);
+        }
+        if (cell.background) td.style.backgroundColor = cell.background;
+        if (cell.vAlign) td.style.verticalAlign = cell.vAlign;
+        for (const b of (cell.blocks || [])) {
+          const node = renderBlockNode(b);
+          if (node) td.appendChild(node);
+        }
+        if (!td.childNodes.length) td.appendChild(document.createElement("br"));
+        tr.appendChild(td);
+      }
+      table.appendChild(tr);
+    }
+    wrap.appendChild(table);
+    return wrap;
+  }
+  function renderBlockNode(block) {
+    if (!block) return null;
+    if (block.type === "paragraph" && block.paragraph) return renderParagraphBlock(block.paragraph);
+    if (block.type === "table" && block.table) return renderTableBlock(block.table);
+    return null;
+  }
+  function applySheetStyle(sheet) {
+    const p = (meta && meta.page) ? meta.page : {};
+    sheet.style.width = px(p.width || 816);
+    sheet.style.minHeight = px(p.height || 1056);
+    const mt = p.marginTop == null ? 96 : p.marginTop;
+    const mr = p.marginRight == null ? 96 : p.marginRight;
+    const mb = p.marginBottom == null ? 96 : p.marginBottom;
+    const ml = p.marginLeft == null ? 96 : p.marginLeft;
+    sheet.style.padding = [mt, mr, mb, ml].map(px).join(" ");
+    sheet.style.zoom = String(zoom);
+  }
+  function createSheet() {
+    const sheet = el("section", "sheet");
+    applySheetStyle(sheet);
+    paper.appendChild(sheet);
+    sheets.push(sheet);
+    return sheet;
+  }
+  function applyZoom() {
+    for (const s of sheets) s.style.zoom = String(zoom);
+  }
+  function fitWidthZoom() {
+    if (!meta || !meta.page) return 1;
+    const avail = Math.max(180, viewport.clientWidth - 56);
+    return clamp(avail / Math.max(200, meta.page.width || 816), MIN_ZOOM, 2.5);
+  }
+  function setZoom(next, keepFit) {
+    zoom = clamp(Math.round(next * 100) / 100, MIN_ZOOM, MAX_ZOOM);
+    fitMode = !!keepFit;
+    applyZoom();
+    syncToolbar();
+  }
+  function ensurePaperReady() {
+    if (paper.classList.contains("skeleton") || paper.classList.contains("state")) {
+      paper.className = "paper";
+      clearNode(paper);
+    }
+  }
+  function appendBlock(index, block) {
+    if (!block) return;
+    if (block.type === "pageBreak") {
+      if (currentSheet && currentSheet.childNodes.length) sheetClosed = true;
+      return;
+    }
+    ensurePaperReady();
+    if (!currentSheet || sheetClosed) {
+      currentSheet = createSheet();
+      sheetClosed = false;
+    }
+    const node = renderBlockNode(block);
+    if (!node) return;
+    currentSheet.appendChild(node);
+    blockEls.set(index, node);
+  }
+  function showSkeleton() {
+    paper.className = "paper skeleton";
+    clearNode(paper);
+    const stack = el("div", "sonar-skel-stack");
+    const rows = [[70, 100], [92, 86, 64], [80, 94], [88, 72, 40], [60, 30]];
+    for (const widths of rows) {
+      const row = el("div", "sonar-skel-row");
+      for (const pct of widths) {
+        const bar = el("div", "sonar-skel");
+        bar.style.width = pct + "%";
+        bar.style.height = "11px";
+        row.appendChild(bar);
+      }
+      stack.appendChild(row);
+    }
+    paper.appendChild(stack);
+  }
+  function showState(title, desc, hint, detail) {
+    paper.className = "paper";
+    clearNode(paper);
+    const wrap = el("div", "word-state-wrap");
+    const card = el("div", "sonar-card");
+    if (title) card.appendChild(el("div", "sonar-card-title", title));
+    if (desc) card.appendChild(el("div", "sonar-card-desc", desc));
+    if (hint) card.appendChild(el("div", "sonar-card-desc", hint));
+    if (detail) card.appendChild(el("div", "word-error-detail", detail));
+    wrap.appendChild(card);
+    paper.appendChild(wrap);
+  }
+  function showError(err) {
+    lastError = err;
+    const code = err && err.code ? err.code : "";
+    let key = "wordCorrupt";
+    if (code === "encrypted") key = "wordEncrypted";
+    else if (code === "too_large") key = "wordTooLarge";
+    const detail = (code && code !== "encrypted" && code !== "too_large" && code !== "corrupt")
+      ? (err && err.message ? err.message : "")
+      : ((!code && err && err.message) ? err.message : "");
+    showState(window.sonar.t("wordPreviewError"), window.sonar.t(key), window.sonar.t("wordOpenHint"), detail);
+  }
+  function showRemoteConfirm(res) {
+    paper.className = "paper state";
+    clearNode(paper);
+    const wrap = el("div", "word-state-wrap");
+    paper.appendChild(wrap);
+    window.sonar.renderRemoteConfirm(wrap, res.size, res.limitBytes, async function() {
+      confirmedRemote = true;
+      await initDocument(true);
+    });
+  }
+  function showLoadingMore(on) {
+    if (on) {
+      if (!loadingMoreEl) {
+        loadingMoreEl = el("div", "word-loading-more", window.sonar.t("loading"));
+        paper.appendChild(loadingMoreEl);
+      }
+    } else if (loadingMoreEl) {
+      if (loadingMoreEl.parentNode) loadingMoreEl.parentNode.removeChild(loadingMoreEl);
+      loadingMoreEl = null;
+    }
+  }
+  function showTruncatedNotice() {
+    if (truncatedShown) return;
+    truncatedShown = true;
+    ensurePaperReady();
+    paper.appendChild(el("div", "word-truncated", window.sonar.t("wordTruncated")));
+  }
+  async function loadNextPage() {
+    if (loadingPromise) return loadingPromise;
+    if (!meta || !hasMore) return;
+    loadingPromise = (async function() {
+      showLoadingMore(true);
+      try {
+        const res = await window.sonar.getWordBlocks({ offset: blocks.length, limit: PAGE_SIZE, confirm: confirmedRemote });
+        if (res && res.needsConfirm) {
+          hasMore = false;
+          showLoadingMore(false);
+          showRemoteConfirm(res);
+          return;
+        }
+        const got = (res && res.blocks) || [];
+        const startIndex = blocks.length;
+        for (let i = 0; i < got.length; i++) {
+          blocks.push(got[i]);
+          appendBlock(startIndex + i, got[i]);
+        }
+        totalBlocks = (res && typeof res.total === "number") ? res.total : blocks.length;
+        hasMore = !!(res && res.hasMore) && got.length > 0 && blocks.length < totalBlocks;
+        if (!got.length) hasMore = false;
+        if (!hasMore && meta && meta.truncated) showTruncatedNotice();
+      } finally {
+        showLoadingMore(false);
+      }
+    })();
+    try {
+      await loadingPromise;
+    } finally {
+      loadingPromise = null;
+    }
+    maybeFillViewport();
+  }
+  function maybeFillViewport() {
+    if (!meta || !hasMore) return;
+    if (viewport.scrollHeight > viewport.clientHeight + 80) return;
+    setTimeout(function() {
+      if (!meta || !hasMore || loadingPromise) return;
+      if (viewport.scrollHeight <= viewport.clientHeight + 80) {
+        loadNextPage().catch(showError);
+      }
+    }, 30);
+  }
+  async function ensureAllLoaded() {
+    while (hasMore) {
+      if (loadingPromise) {
+        await loadingPromise;
+        continue;
+      }
+      await loadNextPage();
+    }
+  }
+  async function ensureLoadedThrough(index) {
+    while (blocks.length <= index && hasMore) {
+      await loadNextPage();
+    }
+  }
+  function clearFindTimer() {
+    if (findTimer) {
+      clearTimeout(findTimer);
+      findTimer = null;
+    }
+  }
+  function clearSearchMarks() {
+    const marks = document.querySelectorAll("mark.word-find");
+    if (!marks.length) return;
+    const parents = new Set();
+    for (const mark of marks) {
+      const parent = mark.parentNode;
+      if (!parent) continue;
+      parent.replaceChild(document.createTextNode(mark.textContent || ""), mark);
+      parents.add(parent);
+    }
+    for (const p of parents) p.normalize();
+  }
+  function collectMatches(q) {
+    const matches = [];
+    const re = new RegExp(escapeRegExp(q), "gi");
+    for (let i = 0; i < blocks.length && matches.length < MAX_MATCHES; i++) {
+      const node = blockEls.get(i);
+      if (!node) continue;
+      const text = node.textContent || "";
+      if (!text) continue;
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(text)) !== null && matches.length < MAX_MATCHES) {
+        if (!m[0].length) {
+          re.lastIndex++;
+          continue;
+        }
+        matches.push({ blockIndex: i, start: m.index, length: m[0].length });
+        if (m.index === re.lastIndex) re.lastIndex++;
+      }
+    }
+    return matches;
+  }
+  function showSearchMatch() {
+    clearSearchMarks();
+    if (searchIndex < 0 || searchIndex >= searchMatches.length) return;
+    const match = searchMatches[searchIndex];
+    const root = blockEls.get(match.blockIndex);
+    if (!root) return;
+    const entries = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    let pos = 0;
+    let n;
+    while ((n = walker.nextNode())) {
+      const len = (n.nodeValue || "").length;
+      if (len > 0) {
+        entries.push({ node: n, start: pos, end: pos + len });
+        pos += len;
+      }
+    }
+    const start = match.start;
+    const end = match.start + match.length;
+    let firstMark = null;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const e = entries[i];
+      const s = Math.max(start, e.start) - e.start;
+      const en = Math.min(end, e.end) - e.start;
+      if (en <= s) continue;
+      let node = e.node;
+      if (s > 0) node = node.splitText(s);
+      if (en - s < (node.nodeValue || "").length) node.splitText(en - s);
+      const parent = node.parentNode;
+      if (!parent) continue;
+      const mark = document.createElement("mark");
+      mark.className = "word-find";
+      parent.insertBefore(mark, node);
+      mark.appendChild(node);
+      firstMark = mark;
+    }
+    if (firstMark) firstMark.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  async function runSearch(raw) {
+    const q = String(raw || "").trim();
+    clearFindTimer();
+    clearSearchMarks();
+    const token = ++searchToken;
+    searchMatches = [];
+    searchIndex = -1;
+    searchQuery = q;
+    syncToolbar();
+    if (!q || !meta) return;
+    try {
+      await ensureAllLoaded();
+      if (token !== searchToken) return;
+      searchMatches = collectMatches(q);
+      searchIndex = searchMatches.length ? 0 : -1;
+      syncToolbar();
+      if (searchIndex >= 0) showSearchMatch();
+    } catch (err) {
+      if (token === searchToken) showError(err);
+    }
+  }
+  function stepSearch(dir) {
+    if (!searchMatches.length) return;
+    searchIndex = (searchIndex + dir + searchMatches.length) % searchMatches.length;
+    showSearchMatch();
+    syncToolbar();
+  }
+  function clearSearch() {
+    clearFindTimer();
+    searchToken++;
+    searchQuery = "";
+    searchMatches = [];
+    searchIndex = -1;
+    clearSearchMarks();
+    syncToolbar();
+  }
+  function renderOutline() {
+    clearNode(outlineList);
+    outlineHead.textContent = window.sonar.t("outline");
+    const items = (meta && meta.outline) || [];
+    if (!items.length) {
+      outlineOpen = false;
+      outlineList.appendChild(el("div", "outline-empty", window.sonar.t("noOutline")));
+    } else {
+      if (!outlineInitialized) {
+        outlineOpen = window.innerWidth >= 860;
+        outlineInitialized = true;
+      }
+      for (const item of items) {
+        const btn = el("button", "outline-item", item.text);
+        btn.type = "button";
+        btn.title = item.text;
+        btn.style.paddingLeft = px(8 + Math.max(0, Math.min(5, (item.level || 1) - 1)) * 12);
+        btn.addEventListener("click", function() { jumpToBlock(item.block); });
+        outlineList.appendChild(btn);
+      }
+    }
+    outlinePane.classList.toggle("open", outlineOpen);
+  }
+  function applyOutlineOpen() {
+    outlinePane.classList.toggle("open", outlineOpen);
+  }
+  function jumpToBlock(index) {
+    if (typeof index !== "number" || index < 0) return;
+    ensureLoadedThrough(index).then(function() {
+      const node = blockEls.get(index);
+      if (!node) return;
+      node.scrollIntoView({ block: "start", behavior: "smooth" });
+      node.classList.remove("word-flash");
+      void node.offsetWidth;
+      node.classList.add("word-flash");
+    }).catch(showError);
+  }
+  function toolbarMeta() {
+    const arr = [];
+    if (!meta) return arr;
+    if (meta.format) arr.push(meta.format);
+    arr.push(String(meta.paragraphCount || 0) + " " + window.sonar.t("wordParagraphs"));
+    arr.push(String(meta.charCount || 0) + " " + window.sonar.t("wordChars"));
+    arr.push(Math.round(zoom * 100) + "%");
+    if (searchQuery) {
+      arr.push(searchMatches.length ? ((searchIndex + 1) + "/" + searchMatches.length) : "0/0");
+    }
+    if (meta.truncated) arr.push(window.sonar.t("truncated"));
+    return arr;
+  }
+  function toolbarSpec() {
+    const primary = [
+      {
+        id: "find", kind: "search", icon: "search",
+        tooltip: window.sonar.t("findWord"), placeholder: window.sonar.t("findWord"),
+        total: searchMatches.length
+      },
+      {
+        id: "outline", kind: "toggle", icon: "outline",
+        tooltip: window.sonar.t("outline"), active: outlineOpen,
+        disabled: !meta || !meta.outline || !meta.outline.length
+      },
+      { id: "zoomOut", kind: "button", icon: "zoom-out", tooltip: window.sonar.t("zoomOut") },
+      { id: "zoomIn", kind: "button", icon: "zoom-in", tooltip: window.sonar.t("zoomIn") },
+      { id: "fit", kind: "button", icon: "fit", tooltip: window.sonar.t("fitWidth") }
+    ];
+    return { primary: primary, secondary: [], meta: toolbarMeta() };
+  }
+  function syncToolbar() {
+    if (!window.sonar || !window.sonar.setToolbar) return;
+    window.sonar.setToolbar(toolbarSpec()).catch(function() {});
+  }
+  function resetPaper() {
+    paper.className = "paper";
+    clearNode(paper);
+    sheets = [];
+    blockEls = new Map();
+    currentSheet = null;
+    sheetClosed = false;
+    loadingMoreEl = null;
+    truncatedShown = false;
+    blocks = [];
+    totalBlocks = 0;
+    hasMore = true;
+    loadingPromise = null;
+    searchQuery = "";
+    searchMatches = [];
+    searchIndex = -1;
+    searchToken++;
+    lastError = null;
+    clearFindTimer();
+  }
+  async function initDocument(keepCurrent) {
+    const token = ++initToken;
+    if (!keepCurrent) {
+      resetPaper();
+      outlineInitialized = false;
+      showSkeleton();
+      syncToolbar();
+    }
+    try {
+      const m = await window.sonar.getWordMeta(confirmedRemote);
+      if (token !== initToken) return;
+      if (m && m.needsConfirm) {
+        showRemoteConfirm(m);
+        return;
+      }
+      if (keepCurrent) {
+        resetPaper();
+        outlineInitialized = false;
+        showSkeleton();
+        syncToolbar();
+      }
+      meta = m;
+      if (!meta.page) {
+        meta.page = { width: 816, height: 1056, marginTop: 96, marginRight: 96, marginBottom: 96, marginLeft: 96 };
+      }
+      if (!Array.isArray(meta.outline)) meta.outline = [];
+      renderOutline();
+      if (fitMode) zoom = fitWidthZoom();
+      if (!meta.blockCount) {
+        showState("", window.sonar.t("wordEmpty"), "", "");
+        syncToolbar();
+        return;
+      }
+      syncToolbar();
+      await loadNextPage();
+      if (token !== initToken) return;
+      if (!blocks.length && meta.blockCount > 0) {
+        showError({ code: "corrupt", message: "" });
+        return;
+      }
+      if (fitMode) {
+        zoom = fitWidthZoom();
+        applyZoom();
+      }
+      syncToolbar();
+    } catch (err) {
+      if (token === initToken) showError(err);
+    }
+  }
+
+  window.sonar.onLangChange(function() {
+    outlineHead.textContent = window.sonar.t("outline");
+    if (!meta || !meta.outline || !meta.outline.length) {
+      clearNode(outlineList);
+      outlineList.appendChild(el("div", "outline-empty", window.sonar.t("noOutline")));
+    }
+    if (loadingMoreEl) loadingMoreEl.textContent = window.sonar.t("loading");
+    const notice = paper.querySelector(".word-truncated");
+    if (notice) notice.textContent = window.sonar.t("wordTruncated");
+    if (lastError) showError(lastError);
+    syncToolbar();
+  });
+
+  window.sonar.onToolbarAction(function(id, event) {
+    const type = event && event.type;
+    if (id === "find") {
+      if (type === "query") {
+        searchQuery = String(event.query || "").trim();
+        clearFindTimer();
+        findTimer = setTimeout(function() {
+          findTimer = null;
+          runSearch(searchQuery);
+        }, 180);
+      } else if (type === "close") {
+        clearSearch();
+      } else if (type === "next") {
+        stepSearch(1);
+      } else if (type === "prev") {
+        stepSearch(-1);
+      } else if (type === "open") {
+        syncToolbar();
+      }
+      return;
+    }
+    if (id === "outline") {
+      if (!meta || !meta.outline || !meta.outline.length) return;
+      outlineOpen = !outlineOpen;
+      applyOutlineOpen();
+      syncToolbar();
+      if (fitMode) setZoom(fitWidthZoom(), true);
+      return;
+    }
+    if (id === "zoomIn") {
+      setZoom(zoom + 0.1, false);
+      return;
+    }
+    if (id === "zoomOut") {
+      setZoom(zoom - 0.1, false);
+      return;
+    }
+    if (id === "fit") {
+      fitMode = true;
+      setZoom(fitWidthZoom(), true);
+      return;
+    }
+  });
+
+  viewport.addEventListener("scroll", function() {
+    if (!meta || !hasMore || loadingPromise) return;
+    if (viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 500) {
+      loadNextPage().catch(showError);
+    }
+  }, { passive: true });
+
+  let resizeTimer = null;
+  window.addEventListener("resize", function() {
+    if (!fitMode || !meta) return;
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function() {
+      resizeTimer = null;
+      if (fitMode && meta) setZoom(fitWidthZoom(), true);
+    }, 80);
+  });
+
+  (async function() {
+    try {
+      await window.sonar.getMeta();
+    } catch (_) {}
+    outlineHead.textContent = window.sonar.t("outline");
+    syncToolbar();
+    await initDocument();
+  })();
+})();
+</script>
+</body>
+</html>

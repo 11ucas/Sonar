@@ -104,7 +104,7 @@ func (a *App) previewTabWidthTier(dirTab *Tab, pt *PreviewTab) PreviewWidthTier 
 	}
 	if pt.Plan.Kind == preview.KindWebView {
 		switch pt.Plan.PluginID {
-		case "sonar.code", "sonar.json", "sonar.markdown", "sonar.pdf", "sonar.table", "sonar.excel":
+		case "sonar.code", "sonar.json", "sonar.markdown", "sonar.pdf", "sonar.table", "sonar.excel", "sonar.word":
 			return PreviewTierWide
 		case "sonar.media", "sonar.archive":
 			return PreviewTierStandard

@@ -438,6 +438,28 @@ func (a *App) viewPreviewWebViewSkeleton(c *ui.Context, pluginID string) {
 					})
 				}
 			})
+		case "sonar.word":
+			// Centered paper sheet with heading, body lines and table grid
+			ui.Row(c).Fill().AlignItems(ui.Start).Justify(ui.Center).Padding(22, 20).Clip().Children(func() {
+				ui.Column(c).WidthPercent(72).Grow(1).Background(p.BgElevated).Gap(11).Padding(28, 30).BorderWidth(1).BorderColor(p.BorderSubtle).Children(func() {
+					a.skeletonBar(c, 6).WidthPercent(52).Height(18)
+					a.skeletonBar(c, 4).WidthPercent(84).Height(11)
+					a.skeletonBar(c, 4).WidthPercent(94).Height(11)
+					a.skeletonBar(c, 4).WidthPercent(72).Height(11)
+					ui.Column(c).FillWidth().Gap(0).Children(func() {
+						for i := 0; i < 3; i++ {
+							ui.Row(c).FillWidth().Height(24).AlignItems(ui.Center).Gap(10).PaddingX(8).
+								BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
+								a.skeletonBar(c, 4).WidthPercent(28).Height(10)
+								a.skeletonBar(c, 4).WidthPercent(36).Height(10)
+								a.skeletonBar(c, 4).WidthPercent(22).Height(10)
+							})
+						}
+					})
+					a.skeletonBar(c, 4).WidthPercent(88).Height(11)
+					a.skeletonBar(c, 4).WidthPercent(64).Height(11)
+				})
+			})
 		default:
 			// Markdown / PDF / Media / CLI document layout
 			ui.Column(c).Fill().Padding(20, 22).Gap(12).Clip().Children(func() {

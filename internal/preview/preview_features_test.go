@@ -137,7 +137,10 @@ func TestPluginRoutingAndUnsupportedFallback(t *testing.T) {
 		{"photo.png", []byte{0x89, 'P', 'N', 'G'}, KindWebView, "sonar.media", false},
 		// Unsupported files must fall back to KindNative (default file metadata view)
 		{"installer.dmg", []byte{0x00, 0x01, 0x02, 0x03, 0x04}, KindNative, "", false},
-		{"document.docx", []byte("PK\x03\x04not-a-zip-archive"), KindNative, "", false},
+		{"document.docx", []byte("PK\x03\x04not-a-zip-archive"), KindWebView, "sonar.word", false},
+		{"macro.docm", []byte("PK\x03\x04not-a-zip-archive"), KindWebView, "sonar.word", false},
+		{"template.dotx", []byte("PK\x03\x04not-a-zip-archive"), KindWebView, "sonar.word", false},
+		{"legacy.doc", []byte{0xD0, 0xCF, 0x11, 0xE0}, KindNative, "", false},
 		{"blob.bin", []byte{0x00, 0xFF, 0xFE, 0x00}, KindNative, "", false},
 	}
 
