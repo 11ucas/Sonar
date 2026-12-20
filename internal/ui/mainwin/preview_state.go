@@ -97,6 +97,13 @@ type PreviewTab struct {
 	wvSkeletonTimer       *time.Timer
 	wvFallbackTimer       *time.Timer
 	onWebViewGone         func(token string)
+
+	// Async local image editability inspection for the floating Edit button.
+	ImageEditInspectKey string
+	ImageEditInspecting bool
+	ImageEditInspected  bool
+	ImageEditEditable   bool
+	ImageEditReason     string
 }
 
 func (pt *PreviewTab) Title() string {

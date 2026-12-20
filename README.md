@@ -51,7 +51,7 @@ Open Quick Jump with `Cmd/Ctrl+K`. macOS uses Spotlight and Windows uses Windows
 
 ### 3. Rich previews for many formats
 
-Preview code, Markdown, images, audio and video, PDF, tables (CSV/TSV/Excel), JSON and archives in the right pane. List view also expands folders and archives in place in multiple columns. Extend formats with third-party plugins in `~/.config/sonar/plugins/` or CLI adapters in `config.toml`.
+Preview code, Markdown, images, audio and video, PDF, Word (DOCX), tables (CSV/TSV/Excel), JSON and archives in the right pane. List view also expands folders and archives in place in multiple columns. Extend formats with third-party plugins in `~/.config/sonar/plugins/` or CLI adapters in `config.toml`.
 
 <p align="center">
   <img src="docs/readme/en/03-preview.gif" alt="Switching between Markdown, code, table, PDF, archive and video previews" width="960" />
