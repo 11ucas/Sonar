@@ -54,7 +54,6 @@ func (a *App) viewDevModeSidebar(c *ui.Context, t *Tab) {
 	p := a.palette
 	sidebar := ui.Column(c.Key("dev-sidebar")).
 		Width(devSidebarWidth).Shrink(0).FillHeight().
-		Background(p.BgSidebar).
 		BorderWidth(0, 1, 0, 0).BorderColor(p.BorderSubtle)
 	sidebar.Children(func() {
 		scroll := ui.Scroll(c.Key("dev-sidebar-scroll")).FillWidth().Grow(1)
