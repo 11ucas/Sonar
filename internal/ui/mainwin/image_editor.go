@@ -26,7 +26,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const editorTopBarHeight = float32(48)
+const editorTopBarHeight = float32(58)
 
 // newImageEditorApp builds the minimal App instance backing an editor window.
 func newImageEditorApp(eng *engine.Engine, target WindowTarget) *App {
@@ -901,13 +901,10 @@ func (a *App) viewImageEditorTopBar(c *ui.Context) {
 			}
 		}
 		ui.Spacer(c)
-		if b := a.editorToolButton(c, "undo", theme.IconUndo, a.t("imageeditor.undo"), false, disabledTools || !a.editorState.CanUndo, false); b.Clicked() {
-			a.dispatchEditorCommand("undo", nil)
-		}
-		if b := a.editorToolButton(c, "redo", theme.IconRedo, a.t("imageeditor.redo"), false, disabledTools || !a.editorState.CanRedo, false); b.Clicked() {
-			a.dispatchEditorCommand("redo", nil)
-		}
-		a.viewEditorSaveSplitButton(c, disabledTools)
+		ui.Row(c.Key("editor-right-controls")).Shrink(0).AlignItems(ui.Center).Gap(dirPaneFeatureGap).Children(func() {
+			a.viewEditorHistoryGroup(c, disabledTools)
+			a.viewEditorSaveSplitButton(c, disabledTools)
+		})
 		if !a.isMacChrome() {
 			a.viewWinLinuxControls(c)
 		}
@@ -981,6 +978,35 @@ func (a *App) editorToolIconTextButton(c *ui.Context, id string, icon *ui.SVG, l
 	return b
 }
 
+// viewEditorHistoryGroup mirrors the main window's liquid glass back/forward
+// navigation pill, using it for undo/redo in the editor top bar.
+func (a *App) viewEditorHistoryGroup(c *ui.Context, disabled bool) {
+	p := a.palette
+	prefs := c.Preferences()
+	group := ui.Row(c.Key("editor-history-group")).
+		Shrink(0).Height(topbarControlSize).Padding(dirPaneFeatureGroupPad).Radius(99).
+		AlignItems(ui.Center).Gap(0)
+	group = a.styleTopbarGlassSurface(c, group,
+		topbarControlStyleFor(p, prefs, topbarControlDefault).surface,
+		topbarControlGlassMaterialFor(p, topbarControlDefault, true),
+		true,
+	)
+	group.Children(func() {
+		if a.featureNavButton(c, "editor-history-undo", theme.IconUndo, a.t("imageeditor.undo"), !disabled && a.editorState.CanUndo).Clicked() {
+			a.dispatchEditorCommand("undo", nil)
+		}
+		dividerColor := p.BorderDefault
+		if prefs.HighContrast {
+			dividerColor = p.BorderStrong
+		}
+		ui.Box(c.Key("editor-history-divider")).
+			Width(1).Height(14).Shrink(0).MarginX(1).Background(dividerColor)
+		if a.featureNavButton(c, "editor-history-redo", theme.IconRedo, a.t("imageeditor.redo"), !disabled && a.editorState.CanRedo).Clicked() {
+			a.dispatchEditorCommand("redo", nil)
+		}
+	})
+}
+
 func (a *App) viewEditorSaveSplitButton(c *ui.Context, disabled bool) {
 	p := a.palette
 	prefs := c.Preferences()
@@ -989,51 +1015,92 @@ func (a *App) viewEditorSaveSplitButton(c *ui.Context, disabled bool) {
 		label = a.t("imageeditor.saving")
 	}
 	mainDisabled := disabled || a.editorOpenErr != "" || a.editorSaving
-	btn := ui.Row(c.Key("editor-save-main")).Height(30).PaddingX(10).Radius(7).Gap(6).AlignItems(ui.Center).
-		Role(ui.RoleButton).Label(label).Disabled(mainDisabled)
-	if !mainDisabled {
-		btn.Cursor(ui.CursorPointer)
-	}
-	bgCol := p.TechBlue
+	group := ui.Row(c.Key("editor-save-group")).
+		Shrink(0).Height(topbarControlSize).Padding(dirPaneFeatureGroupPad).Radius(99).
+		AlignItems(ui.Center).Gap(0)
 	if mainDisabled {
-		bgCol = p.BgActive
-	} else if btn.Hovered() {
-		bgCol = p.TechBlueHover
+		group = a.styleTopbarGlassSurface(c, group,
+			topbarControlStyleFor(p, prefs, topbarControlDefault).surface,
+			topbarControlGlassMaterialFor(p, topbarControlDefault, false),
+			true,
+		)
+	} else if prefs.ReduceTransparency {
+		bg := p.TechBlue
+		border := p.TechBlue
+		if prefs.HighContrast {
+			border = p.BorderStrong
+		}
+		group.Background(bg).Border(1, border)
+	} else {
+		mat := liquidGlassMaterialFor(p, glassControlAccent, true)
+		border := p.TechBlue.Alpha(0.55)
+		if prefs.HighContrast {
+			border = p.BorderStrong
+		}
+		shadow := ui.RGBA(0, 0, 0, 0.24)
+		if !p.Dark {
+			shadow = ui.RGBA(15, 23, 42, 0.08)
+		}
+		group.Material(mat).Border(1, border).Shadow(0, 2, 8, 0, shadow)
 	}
-	fgCol := ui.Hex("#FFFFFF")
+
+	saveFg := ui.Hex("#FFFFFF")
 	if mainDisabled {
-		fgCol = p.TextMuted
+		saveFg = p.TextMuted
 	}
-	btn.Background(bgCol)
-	btn.Children(func() {
-		ui.Icon(c, theme.IconSave).Size(14, 14).TextColor(fgCol)
-		ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(fgCol).SingleLine()
-	})
-	if btn.Clicked() && !mainDisabled {
-		a.startEditorSave(false)
-	}
-	arrow := ui.Box(c.Key("editor-save-arrow")).Size(24, 30).Radius(7).AlignItems(ui.Center).Justify(ui.Center).
-		Role(ui.RoleButton).Label(a.t("imageeditor.save_as")).Disabled(mainDisabled)
-	if !mainDisabled {
-		arrow.Cursor(ui.CursorPointer)
-	}
-	arrowBg := bgCol
-	if !mainDisabled && arrow.Hovered() {
-		arrowBg = p.TechBlueHover
-	}
-	arrow.Background(arrowBg)
-	arrow.Children(func() {
-		ui.Icon(c, theme.IconChevronDown).Size(12, 12).TextColor(fgCol)
-	})
-	arrow.PopoverMenuButton(func(m *ui.Menu) {
-		if m.Item(a.t("imageeditor.save_as")).Disabled(mainDisabled).Chosen() {
-			a.openEditorSaveAs()
+	group.Children(func() {
+		btn := ui.Row(c.Key("editor-save-main")).
+			Height(dirPaneFeatureItemSize).PaddingX(9).Radius(99).Gap(5).AlignItems(ui.Center).
+			Role(ui.RoleButton).Label(label).Disabled(mainDisabled)
+		if !mainDisabled {
+			btn.Cursor(ui.CursorPointer)
+			if btn.Hovered() {
+				if prefs.ReduceTransparency {
+					btn.Background(p.TechBlueHover)
+				} else {
+					btn.Background(ui.RGBA(255, 255, 255, 0.16))
+				}
+			}
 		}
-		if a.editorExportOpen {
-			// no-op; export settings open separately
+		btn.Children(func() {
+			ui.Icon(c, theme.IconSave).Size(14, 14).TextColor(saveFg)
+			ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(saveFg).SingleLine()
+		})
+		if btn.Clicked() && !mainDisabled {
+			a.startEditorSave(false)
 		}
-		_ = prefs
-	}, a.previewToolbarMenuButtonOptions())
+
+		dividerColor := ui.RGBA(255, 255, 255, 0.26)
+		if mainDisabled {
+			dividerColor = p.BorderDefault
+		}
+		ui.Box(c.Key("editor-save-divider")).
+			Width(1).Height(14).Shrink(0).MarginX(1).Background(dividerColor)
+
+		arrow := ui.Box(c.Key("editor-save-arrow")).
+			Size(dirPaneFeatureItemSize, dirPaneFeatureItemSize).Radius(99).
+			AlignItems(ui.Center).Justify(ui.Center).
+			Role(ui.RoleButton).Label(a.t("imageeditor.save_as")).Disabled(mainDisabled)
+		a.glassTooltip(c, arrow, a.t("imageeditor.save_as"))
+		if !mainDisabled {
+			arrow.Cursor(ui.CursorPointer)
+			if arrow.Hovered() {
+				if prefs.ReduceTransparency {
+					arrow.Background(p.TechBlueHover)
+				} else {
+					arrow.Background(ui.RGBA(255, 255, 255, 0.16))
+				}
+			}
+		}
+		arrow.Children(func() {
+			ui.Icon(c, theme.IconChevronDown).Size(12, 12).TextColor(saveFg)
+		})
+		arrow.PopoverMenuButton(func(m *ui.Menu) {
+			if m.Item(a.t("imageeditor.save_as")).Disabled(mainDisabled).Chosen() {
+				a.openEditorSaveAs()
+			}
+		}, a.previewToolbarMenuButtonOptions())
+	})
 }
 
 func (a *App) viewImageEditorBody(c *ui.Context) {
