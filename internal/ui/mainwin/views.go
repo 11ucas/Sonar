@@ -1277,6 +1277,7 @@ type gridTileSpec struct {
 	fixedWidth        float32
 	unsupported       bool
 	thumbnailOnly     bool
+	skipThumb         bool
 }
 
 func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
@@ -1317,7 +1318,7 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 		iconFrame.Background(iconFrame.AnimateColor("icon-bg", iconBg, hoverColorAnim))
 		iconFrame.Children(func() {
 			drewImage := false
-			if isImg {
+			if isImg && !spec.skipThumb {
 				if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 320, spec.syncLoad); asset != nil && asset.Bitmap != nil {
 					img := ui.Image(c, asset.Bitmap).Size(gridThumbWidth, gridThumbHeight).Fit(ui.Cover).Radius(6)
 					if ent.IsHidden {

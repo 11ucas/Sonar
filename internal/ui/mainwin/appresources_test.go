@@ -7,6 +7,7 @@ import (
 	"crypto/md5"
 	"encoding/binary"
 	"encoding/hex"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -145,6 +146,19 @@ func TestAppResourcesWeChatSidebarViewAndFilters(t *testing.T) {
 	}
 	if len(tab.AppResourceSections) != 3 {
 		t.Fatalf("expected 3 date sections, got %+v", tab.AppResourceSections)
+	}
+	var clipEntry provider.Entry
+	for _, ent := range tab.Filtered {
+		if ent.Name == "clip.mp4" {
+			clipEntry = ent
+			break
+		}
+	}
+	if clipEntry.Path == "" || clipEntry.Ext != ".mp4" || clipEntry.MimeType != "video/mp4" {
+		t.Fatalf("video resource metadata = %+v", clipEntry)
+	}
+	if plan := app.eng.Preview.Resolve(clipEntry); plan.PluginID != "sonar.media" || plan.Entry.MimeType != "video/mp4" {
+		t.Fatalf("video preview plan = %+v", plan)
 	}
 	names := make([]string, 0, len(tab.Filtered))
 	for _, e := range tab.Filtered {
@@ -712,7 +726,7 @@ func TestAppResourcesDecryptedImagesExportAndThumbnailFallback(t *testing.T) {
 	app.appResourceFullPaths[wxgfPath] = fullCachePath
 	app.appResourceFullMu.Unlock()
 	resolved, pending := app.appResourceResolveFullPreview(tab, wxgf)
-	if pending || resolved.Path != fullCachePath || resolved.Ext != ".png" || resolved.Name != "wxgf.png" || resolved.SourcePath != wxgfPath {
+	if pending || resolved.Path != fullCachePath || resolved.Ext != ".png" || resolved.MimeType != "image/png" || resolved.Name != "wxgf.png" || resolved.SourcePath != wxgfPath {
 		t.Fatalf("full preview resolve = %+v pending=%v", resolved, pending)
 	}
 	wxgfIdx := -1
@@ -832,5 +846,90 @@ func TestAppResourcesWindowTargetAndAutoExpand(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("微信") || tt.HasText("应用资源") {
 		t.Fatalf("expected direct WeChat row while viewing it, texts=%q", tt.Texts())
+	}
+}
+
+func TestAppResourcesGridVirtualizesThumbnailRequests(t *testing.T) {
+	app, home, now := newAppResourceTestApp(t, i18n.LangZH)
+	pngBytes := makeMainwinTestPNG(t)
+	dir := filepath.Join(home, "synthetic")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const total = 120
+	items := make([]appresources.Item, 0, total)
+	for i := 0; i < total; i++ {
+		path := filepath.Join(dir, fmt.Sprintf("image-%03d.png", i))
+		if err := os.WriteFile(path, pngBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		items = append(items, appresources.Item{
+			AppID:       appresources.AppWeChat,
+			Path:        path,
+			Name:        filepath.Base(path),
+			Ext:         "png",
+			Kind:        appresources.KindImage,
+			Size:        int64(len(pngBytes)),
+			ModTime:     now.Add(-time.Duration(i) * time.Second),
+			Decoded:     true,
+			ContentPath: path,
+		})
+	}
+	app.appResourceDetectFn = func() appresources.Discovery {
+		return appresources.Discovery{Roots: []appresources.Root{{Path: filepath.Join(home, "xwechat_files"), Layout: appresources.LayoutWeChat4}}}
+	}
+	app.appResourceScanFn = func(context.Context, appresources.Discovery) appresources.ScanResult {
+		return appresources.ScanResult{Items: items}
+	}
+	app.refreshAppResourceDiscovery()
+	tab := app.curTab()
+	app.navigateAppResource(tab, true)
+	app.SetViewModeForTab(tab, ViewGrid)
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	tt.Frame()
+	if len(tab.Filtered) != total {
+		t.Fatalf("filtered items = %d, want %d", len(tab.Filtered), total)
+	}
+	app.thumbs.mu.Lock()
+	cached := len(app.thumbs.items)
+	app.thumbs.mu.Unlock()
+	if cached == 0 {
+		t.Fatal("expected visible grid tiles to load thumbnails")
+	}
+	// Only visible rows should request/decode thumbnails; rendering every item
+	// in a large resource grid would thrash the bounded thumbnail cache and
+	// make icons flash as images are evicted and re-decoded every frame.
+	if cached > 70 {
+		t.Fatalf("grid requested %d thumbnails for %d resources; expected virtualization to bound cache work", cached, total)
+	}
+}
+
+func TestAppResourceNavigationClearsTrashSidebarActive(t *testing.T) {
+	app, home, now := newAppResourceTestApp(t, i18n.LangZH)
+	_ = seedAppResourceFixture(t, home, now)
+	app.refreshAppResourceDiscovery()
+	tab := app.curTab()
+	trashDir := app.trashDir()
+	if trashDir == "" {
+		t.Skip("no trash dir on this platform")
+	}
+	tab.Dir = trashDir
+	if !sidebarTrashRowActive(tab, app.isTrashDir(tab.HostID, tab.Dir)) {
+		t.Fatal("trash row should be active while browsing trash")
+	}
+	app.navigateAppResource(tab, true)
+	if !tab.appResourceView() {
+		t.Fatal("expected app resource view")
+	}
+	if sidebarTrashRowActive(tab, app.isTrashDir(tab.HostID, tab.Dir)) {
+		t.Fatalf("trash row stayed active after opening WeChat resources (dir=%q)", tab.Dir)
+	}
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tt.HasText("微信") || !tt.HasText("废纸篓") {
+		t.Fatalf("expected WeChat and Trash in sidebar, texts=%q", tt.Texts())
 	}
 }

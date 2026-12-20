@@ -30,8 +30,11 @@ func appResourceWithContent(ent provider.Entry, contentPath, ext string) provide
 	ent.Path = contentPath
 	if normalized := appResourceEntryExt(ext); normalized != "" {
 		ent.Ext = normalized
+		if mt := appResourceEntryMime(ext); mt != "" {
+			ent.MimeType = mt
+		}
 		stem := strings.TrimSuffix(ent.Name, filepath.Ext(ent.Name))
-		ent.Name = stem + "." + ext
+		ent.Name = stem + normalized
 	}
 	return ent
 }

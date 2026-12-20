@@ -139,6 +139,7 @@ type Tab struct {
 	AppResourcePermissionBlocked bool
 	AppResourceError     string
 	AppResourceLastLoad  time.Time
+	appResourceGridViewportH float32
 	SpaceItems           []spacepkg.Item
 	SpaceGroups          []spacepkg.Group
 	SpaceRows            []spaceListRow

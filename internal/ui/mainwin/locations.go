@@ -792,9 +792,13 @@ func (a *App) viewSidebarVolumeRow(c *ui.Context, t *Tab, vol macVolumeInfo, ico
 	}
 }
 
+func sidebarTrashRowActive(t *Tab, isTrashDir bool) bool {
+	return t != nil && t.CategoryID == "" && !t.appResourceView() && isTrashDir
+}
+
 func (a *App) viewSidebarTrashRow(c *ui.Context, t *Tab, td string) {
 	p := a.palette
-	active := a.isTrashDir(t.HostID, t.Dir)
+	active := sidebarTrashRowActive(t, a.isTrashDir(t.HostID, t.Dir))
 	label := a.t("sidebar.trash")
 
 	row := a.sidebarRow(c.Key("sidebar:loc:trash"), theme.IconTrash, ui.Color{}, label, 0, false, active, ui.Color{}).

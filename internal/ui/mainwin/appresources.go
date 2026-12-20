@@ -3,6 +3,7 @@ package mainwin
 import (
 	"context"
 	"fmt"
+	"mime"
 	"os"
 	"path/filepath"
 	"strings"
@@ -383,6 +384,14 @@ func appResourceEntryExt(ext string) string {
 	return "." + ext
 }
 
+func appResourceEntryMime(ext string) string {
+	ext = appResourceEntryExt(ext)
+	if ext == "" {
+		return ""
+	}
+	return mime.TypeByExtension(ext)
+}
+
 func appResourceEntry(it appresources.Item) provider.Entry {
 	return provider.Entry{
 		HostID:     provider.LocalHostID,
@@ -390,6 +399,7 @@ func appResourceEntry(it appresources.Item) provider.Entry {
 		SourcePath: it.Path,
 		Name:       it.Name,
 		Ext:        appResourceEntryExt(it.Ext),
+		MimeType:   appResourceEntryMime(it.Ext),
 		IsDir:      false,
 		Size:       it.Size,
 		ModTime:    it.ModTime,
@@ -885,6 +895,14 @@ func (a *App) viewAppResourceListResults(c *ui.Context, t *Tab, dragState *dirPa
 	})
 }
 
+type appResourceGridRow struct {
+	Header     bool
+	SectionIdx int
+	Start      int
+	Count      int
+	LoadThumbs bool
+}
+
 func (a *App) viewAppResourceGridResults(c *ui.Context, t *Tab, _ *dirPaneDragState, topOffset float32, gridHost ui.Element) {
 	syncLoad := a.win == nil
 	multiActive := len(t.SelectedSet) > 1
@@ -892,59 +910,97 @@ func (a *App) viewAppResourceGridResults(c *ui.Context, t *Tab, _ *dirPaneDragSt
 	var itemRects []marqueeItemRect
 	anyItemInteracted := false
 
-	scrollEl := ui.Scroll(c.Key("appres:sectioned-grid")).Grow(1).FillWidth().ScrollbarStyle(fileTreeScrollbarStyle())
-	scrollEl.TrackScroll(&t.gridScroll)
-	cols, colGap := a.gridColumnMetrics(t, gridHost, scrollEl.Bounds().W-filePaneEdgeInset)
+	cols, colGap := a.gridColumnMetrics(t, gridHost, 0)
+	if cols < 1 {
+		cols = 1
+	}
 	t.GridState.cols = cols
+	viewportH := t.appResourceGridViewportH
+	if b := gridHost.Bounds(); b.H > 0 {
+		viewportH = b.H
+	}
+	if viewportH <= 0 {
+		viewportH = 700
+	}
+	scrollY := max(t.gridScroll.Y, 0)
+	const thumbOverscan float32 = 120
+	visibleFrom := scrollY - thumbOverscan
+	visibleTo := scrollY + viewportH + thumbOverscan
+	rowY := float32(4 + topOffset)
+	rows := make([]appResourceGridRow, 0, len(t.AppResourceSections)+len(t.Filtered)/cols+1)
+	for secIdx, sec := range t.AppResourceSections {
+		headerH := float32(28)
+		if secIdx > 0 {
+			headerH += 8
+		}
+		headerVisible := rowY+headerH >= visibleFrom && rowY <= visibleTo
+		rows = append(rows, appResourceGridRow{Header: true, SectionIdx: secIdx, LoadThumbs: headerVisible})
+		rowY += headerH + gridColMinGap
+		for offset := 0; offset < sec.Count; offset += cols {
+			count := min(cols, sec.Count-offset)
+			visible := rowY+gridItemHeight >= visibleFrom && rowY <= visibleTo
+			rows = append(rows, appResourceGridRow{SectionIdx: secIdx, Start: sec.Start + offset, Count: count, LoadThumbs: visible})
+			rowY += gridItemHeight + gridColMinGap
+		}
+	}
 
-	scrollEl.Children(func() {
-		ui.Column(c).FillWidth().Padding(4+topOffset, filePaneEdgeInset, filePaneBottomInset, 0).Gap(8).Children(func() {
-			for secIdx, sec := range t.AppResourceSections {
-				topPad := float32(8)
-				if secIdx == 0 {
-					topPad = 0
+	gridEl := ui.List(c.Key("appres:sectioned-grid"), &t.GridState.ListState, len(rows), func(rowIdx int) {
+		if rowIdx < 0 || rowIdx >= len(rows) {
+			return
+		}
+		r := rows[rowIdx]
+		if r.Header {
+			sec := appResourceSection{}
+			if r.SectionIdx >= 0 && r.SectionIdx < len(t.AppResourceSections) {
+				sec = t.AppResourceSections[r.SectionIdx]
+			}
+			topPad := float32(8)
+			if r.SectionIdx == 0 {
+				topPad = 0
+			}
+			a.viewAppResourceSectionHeader(c, fmt.Sprintf("appres:grid-sec:%s", sec.Key), sec.Title, sec.Count, topPad)
+			return
+		}
+		ui.Row(c).Gap(colGap).FillWidth().Children(func() {
+			for offset := 0; offset < r.Count; offset++ {
+				idx := r.Start + offset
+				if idx < 0 || idx >= len(t.Filtered) {
+					break
 				}
-				a.viewAppResourceSectionHeader(c, fmt.Sprintf("appres:grid-sec:%s", sec.Key), sec.Title, sec.Count, topPad)
-				startIdx := sec.Start
-				count := sec.Count
-				ui.Grid(c.Key(fmt.Sprintf("appres:grid-group:%s", sec.Key))).FillWidth().Columns(cols).GapX(colGap).GapY(gridColMinGap).JustifyItems(ui.Start).Children(func() {
-					for offset := 0; offset < count; offset++ {
-						idx := startIdx + offset
-						if idx < 0 || idx >= len(t.Filtered) {
-							break
-						}
-						ent := t.Filtered[idx]
-						item, _ := t.appResourceItem(ent.Path)
-						a.viewGridTile(c, gridTileSpec{
-							key:               "appres:grid:" + ent.Path,
-							tab:               t,
-							idx:               idx,
-							ent:               ent,
-							selected:          t.isPathSelected(ent.Path, idx),
-							multiActive:       multiActive,
-							pendingAction:     &pendingAction,
-							itemRects:         &itemRects,
-							anyItemInteracted: &anyItemInteracted,
-							syncLoad:          syncLoad,
-							tooltip:           true,
-							fixedWidth:        gridItemMinWidth,
-							unsupported:       item.Encrypted,
-							thumbnailOnly:     item.ThumbnailOnly,
-						})
-					}
+				ent := t.Filtered[idx]
+				item, _ := t.appResourceItem(ent.Path)
+				a.viewGridTile(c, gridTileSpec{
+					key:               "appres:grid:" + ent.Path,
+					tab:               t,
+					idx:               idx,
+					ent:               ent,
+					selected:          t.isPathSelected(ent.Path, idx),
+					multiActive:       multiActive,
+					pendingAction:     &pendingAction,
+					itemRects:         &itemRects,
+					anyItemInteracted: &anyItemInteracted,
+					syncLoad:          syncLoad,
+					tooltip:           true,
+					fixedWidth:        gridItemMinWidth,
+					unsupported:       item.Encrypted,
+					thumbnailOnly:     item.ThumbnailOnly,
+					skipThumb:         !r.LoadThumbs,
 				})
 			}
 		})
-	})
-
-	if scrollEl.Pressed() {
+	}).Grow(1).FillWidth().Gap(gridColMinGap).Padding(4+topOffset, filePaneEdgeInset, filePaneBottomInset, 0).ScrollbarStyle(fileTreeScrollbarStyle())
+	if b := gridEl.Bounds(); b.H > 0 {
+		t.appResourceGridViewportH = b.H
+	}
+	gridEl.TrackScroll(&t.gridScroll)
+	if gridEl.Pressed() {
 		a.focusPaneForTab(t)
 	}
-	scrollEl.PopoverMenu(func(m *ui.Menu) {
+	gridEl.PopoverMenu(func(m *ui.Menu) {
 		a.focusPaneForTab(t)
 		a.buildDirContextMenu(m, t)
 	}, a.contextMenuOptions())
-	a.updateMarqueeSelection(c, t, scrollEl, &t.gridScroll, itemRects, anyItemInteracted)
+	a.updateMarqueeSelection(c, t, gridEl, &t.gridScroll, itemRects, anyItemInteracted)
 	if pendingAction != nil {
 		pendingAction()
 	}
