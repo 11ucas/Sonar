@@ -38,14 +38,17 @@ const (
 
 // Item describes one downloaded resource discovered inside an app's storage.
 type Item struct {
-	AppID     AppID
-	Path      string
-	Name      string
-	Ext       string
-	Kind      ResourceKind
-	Size      int64
-	ModTime   time.Time
-	Encrypted bool // proprietary/encrypted format that cannot be previewed
+	AppID         AppID
+	Path          string
+	Name          string
+	Ext           string
+	Kind          ResourceKind
+	Size          int64
+	ModTime       time.Time
+	Encrypted     bool   // proprietary/encrypted format that could not be decoded
+	Decoded       bool   // ContentPath points to a decoded preview/export image
+	ContentPath   string // decoded local cache file used for preview, thumbnails and export
+	ThumbnailOnly bool   // WXGF original shown through WeChat's generated thumbnail
 }
 
 // MatchesFilter reports whether the item belongs to the selected type filter.
@@ -102,6 +105,7 @@ type Options struct {
 	Platform string // "darwin" | "windows"
 	HomeDir  string
 	Env      func(string) string
+	CacheDir string // optional decoded image cache directory
 }
 
 func (o Options) env(key string) string {
@@ -137,7 +141,7 @@ func Scan(ctx context.Context, opts Options, disc Discovery) ScanResult {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	st := &scanStats{}
+	st := &scanStats{opts: opts, dec: newWechatDecryptor(opts)}
 	accessibleRoots := 0
 	failedRoots := 0
 	for _, root := range disc.Roots {
@@ -189,6 +193,9 @@ func Scan(ctx context.Context, opts Options, disc Discovery) ScanResult {
 }
 
 type scanStats struct {
+	opts           Options
+	dec            *wechatDecryptor
+	accountID      string
 	items          []Item
 	permissionErr  bool
 	otherErr       bool

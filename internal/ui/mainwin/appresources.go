@@ -76,12 +76,27 @@ func (a *App) appResourceLabel() string {
 	return a.t("app_resources.wechat")
 }
 
+func (a *App) appResourceCacheDir() string {
+	if a == nil || strings.TrimSpace(a.homeDir) == "" {
+		return ""
+	}
+	switch a.effectivePlatform() {
+	case "darwin":
+		return filepath.Join(a.homeDir, "Library", "Caches", "sonar", "wechat-resources")
+	case "windows":
+		return filepath.Join(a.homeDir, "AppData", "Local", "sonar", "wechat-resources")
+	default:
+		return filepath.Join(a.homeDir, ".cache", "sonar", "wechat-resources")
+	}
+}
+
 func (a *App) appResourceOptions() appresources.Options {
 	platform := a.effectivePlatform()
 	return appresources.Options{
 		Platform: platform,
 		HomeDir:  a.homeDir,
 		Env:      os.Getenv,
+		CacheDir: a.appResourceCacheDir(),
 	}
 }
 
@@ -323,7 +338,7 @@ func (a *App) loadAppResourceItems(t *Tab, resetScroll bool) {
 		t.AppResourcePartial = res.Partial
 		t.appResourceByPath = make(map[string]appresources.Item, len(res.Items))
 		for _, it := range res.Items {
-			t.appResourceByPath[it.Path] = it
+			t.appResourceByPath[appResourceEntryPath(it)] = it
 		}
 		a.applyAppResourceFilterAndSections(t, resetScroll)
 		if !resetScroll && prevPath != "" {
@@ -359,16 +374,33 @@ func (a *App) loadAppResourceItems(t *Tab, resetScroll bool) {
 	applyResult(res)
 }
 
+func appResourceEntryPath(it appresources.Item) string {
+	if strings.TrimSpace(it.ContentPath) != "" {
+		return it.ContentPath
+	}
+	return it.Path
+}
+
 func appResourceEntry(it appresources.Item) provider.Entry {
 	return provider.Entry{
-		HostID:  provider.LocalHostID,
-		Path:    it.Path,
-		Name:    it.Name,
-		Ext:     it.Ext,
-		IsDir:   false,
-		Size:    it.Size,
-		ModTime: it.ModTime,
+		HostID:     provider.LocalHostID,
+		Path:       appResourceEntryPath(it),
+		SourcePath: it.Path,
+		Name:       it.Name,
+		Ext:        it.Ext,
+		IsDir:      false,
+		Size:       it.Size,
+		ModTime:    it.ModTime,
 	}
+}
+
+// entryDisplaySourcePath returns the original source path for entries backed by
+// a decoded app-resource cache file.
+func entryDisplaySourcePath(ent provider.Entry) string {
+	if strings.TrimSpace(ent.SourcePath) != "" {
+		return ent.SourcePath
+	}
+	return ent.Path
 }
 
 func normalizeAppResourceFilter(f appresources.Filter) appresources.Filter {
@@ -732,11 +764,23 @@ func (a *App) viewAppResourceSectionHeader(c *ui.Context, key, title string, cou
 	})
 }
 
-func (a *App) viewAppResourceUnsupportedTag(c *ui.Context) {
+func (a *App) viewAppResourceTag(c *ui.Context, label, tip string) {
 	p := a.palette
-	ui.Box(c).Padding(1, 5).Radius(4).Background(p.BgActive).Shrink(0).Children(func() {
-		ui.Text(c, a.t("app_resources.unsupported_preview")).FontSize(10).FontWeight(500).TextColor(p.TextMuted).SingleLine()
+	pill := ui.Box(c).Padding(1, 5).Radius(4).Background(p.BgActive).Shrink(0)
+	if tip != "" {
+		a.glassTooltip(c, pill, tip)
+	}
+	pill.Children(func() {
+		ui.Text(c, label).FontSize(10).FontWeight(500).TextColor(p.TextMuted).SingleLine()
 	})
+}
+
+func (a *App) viewAppResourceUnsupportedTag(c *ui.Context) {
+	a.viewAppResourceTag(c, a.t("app_resources.unsupported_preview"), "")
+}
+
+func (a *App) viewAppResourceThumbnailOnlyTag(c *ui.Context) {
+	a.viewAppResourceTag(c, a.t("app_resources.thumbnail_only"), a.t("app_resources.thumbnail_only_tip"))
 }
 
 func (a *App) viewAppResourceListResults(c *ui.Context, t *Tab, dragState *dirPaneDragState, topOffset float32, reveal bool) {
@@ -798,7 +842,11 @@ func (a *App) viewAppResourceListResults(c *ui.Context, t *Tab, dragState *dirPa
 			if row.Pressed() || row.Dragging() {
 				anyItemInteracted = true
 			}
-			a.glassTooltip(c, row, a.compactDisplayPath(ent.HostID, ent.Path))
+			sourcePath := item.Path
+			if sourcePath == "" {
+				sourcePath = ent.Path
+			}
+			a.glassTooltip(c, row, a.compactDisplayPath(ent.HostID, sourcePath))
 			menuOpen := a.entryContextMenu(c, row, t, ent, selected)
 			if selected || menuOpen {
 				row.Background(p.BgActive)
@@ -822,6 +870,8 @@ func (a *App) viewAppResourceListResults(c *ui.Context, t *Tab, dragState *dirPa
 						ui.Text(c, a.entryDisplayName(ent)).FontSize(13).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
 						if item.Encrypted {
 							a.viewAppResourceUnsupportedTag(c)
+						} else if item.ThumbnailOnly {
+							a.viewAppResourceThumbnailOnlyTag(c)
 						}
 					})
 					ui.Text(c, a.appResourceTypeLabel(item)).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
@@ -901,6 +951,7 @@ func (a *App) viewAppResourceGridResults(c *ui.Context, t *Tab, _ *dirPaneDragSt
 							tooltip:           true,
 							fixedWidth:        gridItemMinWidth,
 							unsupported:       item.Encrypted,
+							thumbnailOnly:     item.ThumbnailOnly,
 						})
 					}
 				})

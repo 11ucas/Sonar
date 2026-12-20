@@ -1276,6 +1276,7 @@ type gridTileSpec struct {
 	dropTargets       bool
 	fixedWidth        float32
 	unsupported       bool
+	thumbnailOnly     bool
 }
 
 func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
@@ -1298,7 +1299,7 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 		*spec.anyItemInteracted = true
 	}
 	if spec.tooltip {
-		a.glassTooltip(c, item, a.compactDisplayPath(ent.HostID, ent.Path))
+		a.glassTooltip(c, item, a.compactDisplayPath(ent.HostID, entryDisplaySourcePath(ent)))
 	}
 	menuOpen := a.entryContextMenu(c, item, spec.tab, ent, spec.selected)
 	active = active || menuOpen
@@ -1379,6 +1380,8 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 			meta.Children(func() { a.viewEntryDirPermissionTag(c, spec.tab, ent) })
 		} else if spec.unsupported {
 			meta.Children(func() { a.viewAppResourceUnsupportedTag(c) })
+		} else if spec.thumbnailOnly {
+			meta.Children(func() { a.viewAppResourceThumbnailOnlyTag(c) })
 		} else if metaTxt := a.gridEntryMetaText(ent); metaTxt != "" {
 			metaCol := p.TechBlueText
 			if ent.IsHidden {

@@ -465,7 +465,7 @@ func (a *App) buildMoreEntrySubmenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		}
 		if hasCopyPath {
 			if a.menuShortcut(sub.Item(a.t("menu.copy_path")), shortcut.ActionCopyPath).Chosen() {
-				c.WriteClipboard(ent.Path)
+				c.WriteClipboard(entryDisplaySourcePath(ent))
 				a.statusNote = a.t("note.copied_path")
 			}
 		}

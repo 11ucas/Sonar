@@ -137,7 +137,7 @@ func (a *App) externalEntryPath(ent provider.Entry) string {
 	if p, ok := a.s3Provider(ent.HostID); ok {
 		return "s3://" + p.Bucket() + "/" + p.Prefix() + strings.TrimPrefix(s3prov.DisplayPath(ent.Path), "/")
 	}
-	return ent.Path
+	return entryDisplaySourcePath(ent)
 }
 
 func s3Breadcrumbs(dir, label string) []crumb {

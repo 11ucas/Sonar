@@ -1,7 +1,15 @@
 package mainwin
 
 import (
+	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/md5"
+	"encoding/binary"
+	"encoding/hex"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -561,6 +569,177 @@ func TestAppResourcesVisibilityEmptyPermissionAndPartialStates(t *testing.T) {
 	tt.Frame()
 	if strings.TrimSpace(app.curTab().AppResourceError) != "" || len(app.curTab().Filtered) != 7 {
 		t.Fatalf("retry should reload resources, err=%q count=%d", app.curTab().AppResourceError, len(app.curTab().Filtered))
+	}
+}
+
+func makeMainwinTestPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	for y := 0; y < 4; y++ {
+		for x := 0; x < 4; x++ {
+			img.Set(x, y, color.RGBA{R: uint8(30 * x), G: 120, B: uint8(40 * y), A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func makeMainwinTestV2Dat(t *testing.T, magic []byte, aesKey, payload []byte, prefixLen int, xorKey byte) []byte {
+	t.Helper()
+	if prefixLen >= len(payload) {
+		prefixLen = len(payload) - 1
+	}
+	prefix := append([]byte(nil), payload[:prefixLen]...)
+	tail := payload[prefixLen:]
+	padLen := 16 - len(prefix)%16
+	if padLen == 0 {
+		padLen = 16
+	}
+	padded := append(prefix, bytes.Repeat([]byte{byte(padLen)}, padLen)...)
+	block, err := aes.NewCipher(aesKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cipherText := make([]byte, len(padded))
+	for i := 0; i < len(padded); i += 16 {
+		block.Encrypt(cipherText[i:i+16], padded[i:i+16])
+	}
+	header := make([]byte, 15)
+	copy(header[:6], magic)
+	binary.LittleEndian.PutUint32(header[6:10], uint32(prefixLen))
+	binary.LittleEndian.PutUint32(header[10:14], uint32(len(tail)))
+	header[14] = 1
+	out := append(header, cipherText...)
+	for _, b := range tail {
+		out = append(out, b^xorKey)
+	}
+	return out
+}
+
+func TestAppResourcesDecryptedImagesExportAndThumbnailFallback(t *testing.T) {
+	app, home, now := newAppResourceTestApp(t, i18n.LangZH)
+	container := filepath.Join(home, "Library", "Containers", "com.tencent.xinWeChat", "Data")
+	kvDir := filepath.Join(container, "Documents", "app_data", "net", "kvcomm")
+	if err := os.MkdirAll(kvDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kvDir, "key_123456_999_ready.statistic"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := md5.Sum([]byte("123456wxid_demo"))
+	aesKey := []byte(hex.EncodeToString(sum[:])[:16])
+	xorKey := byte(123456 & 0xff)
+	v2Magic := []byte{0x07, 0x08, 0x56, 0x32, 0x08, 0x07}
+	v1Magic := []byte{0x07, 0x08, 0x56, 0x31, 0x08, 0x07}
+	_ = v1Magic
+	imgDir := filepath.Join(container, "Documents", "xwechat_files", "wxid_demo_abcd", "msg", "attach", "chat1", "2026-12", "Img")
+	pngBytes := makeMainwinTestPNG(t)
+	directPath := filepath.Join(imgDir, "direct.dat")
+	writeAppResourceFile(t, directPath, now.Add(-time.Minute), string(makeMainwinTestV2Dat(t, v2Magic, aesKey, pngBytes, 64, xorKey)))
+	wxgfPayload := []byte{'w', 'x', 'g', 'f', 19, 0, 2, 4}
+	wxgfPayload = append(wxgfPayload, bytes.Repeat([]byte{0}, 11)...)
+	wxgfPayload = append(wxgfPayload, 0x00, 0x00, 0x00, 0x01, 0x40, 0x01)
+	wxgfPayload = append(wxgfPayload, bytes.Repeat([]byte{0x33}, 80)...)
+	wxgfPath := filepath.Join(imgDir, "wxgf.dat")
+	writeAppResourceFile(t, wxgfPath, now.Add(-2*time.Minute), string(makeMainwinTestV2Dat(t, v2Magic, aesKey, wxgfPayload, 64, xorKey)))
+	writeAppResourceFile(t, filepath.Join(imgDir, "wxgf_t.dat"), now.Add(-2*time.Minute), string(makeMainwinTestV2Dat(t, v2Magic, aesKey, pngBytes, 64, xorKey)))
+	failedPath := filepath.Join(imgDir, "broken.dat")
+	writeAppResourceFile(t, failedPath, now.Add(-3*time.Minute), "not a real dat")
+
+	app.refreshAppResourceDiscovery()
+	tab := app.curTab()
+	app.navigateAppResource(tab, true)
+	if !tab.appResourceView() || len(tab.Filtered) != 3 {
+		t.Fatalf("expected 3 resources (broken.dat + 2 decoded images), got %d", len(tab.Filtered))
+	}
+	byName := map[string]provider.Entry{}
+	for _, ent := range tab.Filtered {
+		byName[ent.Name] = ent
+	}
+	direct, ok := byName["direct.png"]
+	if !ok {
+		t.Fatalf("expected decoded direct.png, entries=%v", byName)
+	}
+	if direct.Path == directPath || direct.SourcePath != directPath {
+		t.Fatalf("expected decoded content path with original source, entry=%+v", direct)
+	}
+	if _, err := os.Stat(direct.Path); err != nil {
+		t.Fatalf("decoded cache file missing: %v", err)
+	}
+	if got, err := os.ReadFile(direct.Path); err != nil || !bytes.Equal(got, pngBytes) {
+		t.Fatalf("decoded cache bytes mismatch: len=%d err=%v", len(got), err)
+	}
+	wxgf, ok := byName["wxgf.png"]
+	if !ok || wxgf.SourcePath != wxgfPath {
+		t.Fatalf("expected wxgf.png from thumbnail, entries=%v", byName)
+	}
+	if item, ok := tab.appResourceItem(wxgf.Path); !ok || !item.ThumbnailOnly {
+		t.Fatalf("wxgf item should be thumbnail-only, got %+v ok=%v", item, ok)
+	}
+	broken, ok := byName["broken.dat"]
+	if !ok || broken.Path != failedPath || broken.SourcePath != failedPath {
+		t.Fatalf("broken.dat entry = %+v ok=%v", broken, ok)
+	}
+	if item, ok := tab.appResourceItem(broken.Path); !ok || !item.Encrypted {
+		t.Fatalf("broken.dat should stay encrypted/unsupported, got %+v", item)
+	}
+	if got := app.externalEntryPath(direct); got != directPath {
+		t.Fatalf("copy path should expose original source path, got %q", got)
+	}
+	info := app.buildFileInspectInfo(direct)
+	if info.Path != directPath || info.ParentDir != imgDir || info.HasMode {
+		t.Fatalf("inspector info = %+v", info)
+	}
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	for _, want := range []string{"direct.png", "wxgf.png", "broken.dat", "缩略图预览", "暂不支持预览"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q in decrypted resource view, texts=%q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("wxgf_t.dat") {
+		t.Fatal("thumbnail dat must not be listed separately")
+	}
+	// Grid mode renders decoded image tiles with the thumbnail fallback badge.
+	app.SetViewModeForTab(tab, ViewGrid)
+	tt.Frame()
+	if !tt.HasText("direct.png") || !tt.HasText("缩略图预览") {
+		t.Fatalf("expected grid tiles with badges, texts=%q", tt.Texts())
+	}
+	app.SetViewModeForTab(tab, ViewList)
+	tt.Frame()
+
+	// Dragging a decoded image exports the decoded PNG with its image filename.
+	idx := -1
+	for i, ent := range tab.Filtered {
+		if ent.Path == direct.Path {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		t.Fatal("decoded entry not found in filtered list")
+	}
+	payload := app.dragPayloadFor(tab, direct, idx)
+	if !payload.CopyOnly || len(payload.Paths) != 1 || payload.Paths[0] != direct.Path {
+		t.Fatalf("drag payload = %+v", payload)
+	}
+	dstDir := filepath.Join(home, "exported")
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app.handleDropToDir(payload, provider.LocalHostID, dstDir)
+	waitLocalJobsForTest(t, app)
+	got, err := os.ReadFile(filepath.Join(dstDir, "direct.png"))
+	if err != nil || !bytes.Equal(got, pngBytes) {
+		t.Fatalf("exported decoded image mismatch: len=%d err=%v", len(got), err)
+	}
+	if _, err := os.Stat(directPath); err != nil {
+		t.Fatalf("original dat must remain untouched: %v", err)
 	}
 }
 

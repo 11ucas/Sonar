@@ -200,6 +200,7 @@ func parseWindowsConfigPaths(data []byte) []string {
 }
 
 func scanWeChat4(ctx context.Context, root string, st *scanStats) {
+	st.accountID = ""
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		st.rootUnreadable = true
@@ -218,6 +219,7 @@ func scanWeChat4(ctx context.Context, root string, st *scanStats) {
 			continue
 		}
 		account := filepath.Join(root, name)
+		st.accountID = name
 		msgDir := filepath.Join(account, "msg")
 		if info, serr := os.Stat(msgDir); serr != nil || !info.IsDir() {
 			if serr != nil && !os.IsNotExist(serr) {
@@ -328,7 +330,11 @@ func scanAttachTree(ctx context.Context, attachDir string, st *scanStats) {
 			if strings.HasSuffix(strings.ToLower(name), ".tmp") {
 				return nil
 			}
-			st.addItem(path, name, ext, KindImage, fi, ext == ".dat")
+			if ext == ".dat" {
+				st.addDatImage(path, name, fi)
+			} else {
+				st.addItem(path, name, ext, KindImage, fi, false)
+			}
 		case KindVideo:
 			if videoExtensions[ext] {
 				st.addItem(path, name, ext, KindVideo, fi, false)
@@ -345,6 +351,7 @@ func scanAttachTree(ctx context.Context, attachDir string, st *scanStats) {
 }
 
 func scanWeChat3Windows(ctx context.Context, root string, st *scanStats) {
+	st.accountID = ""
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		st.rootUnreadable = true
@@ -388,6 +395,7 @@ func scanWeChat3Windows(ctx context.Context, root string, st *scanStats) {
 }
 
 func scanWeChat3Mac(ctx context.Context, root string, st *scanStats) {
+	st.accountID = ""
 	info, err := os.Stat(root)
 	if err != nil {
 		if IsPermissionError(err) {
@@ -482,7 +490,11 @@ func scanMessageTemp(ctx context.Context, messageTemp string, st *scanStats) {
 		case KindFile:
 			st.addItem(path, name, ext, classifyByExt(ext), fi, false)
 		case KindImage:
-			st.addItem(path, name, ext, KindImage, fi, ext == ".dat")
+			if ext == ".dat" {
+				st.addDatImage(path, name, fi)
+			} else {
+				st.addItem(path, name, ext, KindImage, fi, false)
+			}
 		case KindVideo:
 			if videoExtensions[ext] {
 				st.addItem(path, name, ext, KindVideo, fi, false)
@@ -575,7 +587,11 @@ func scanResourceTree(ctx context.Context, dir string, st *scanStats, classify f
 			st.recordErr(ierr)
 			return nil
 		}
-		st.addItem(path, name, ext, kind, fi, encrypted)
+		if encrypted && ext == ".dat" {
+			st.addDatImage(path, name, fi)
+		} else {
+			st.addItem(path, name, ext, kind, fi, encrypted)
+		}
 		return nil
 	})
 	if err != nil && ctx.Err() == nil {
@@ -620,6 +636,8 @@ func IsThumbnailName(name string) bool {
 	}
 	return strings.HasSuffix(stem, "_t") ||
 		strings.HasSuffix(stem, "-t") ||
+		strings.HasSuffix(stem, "_h") ||
+		strings.HasSuffix(stem, "-h") ||
 		strings.Contains(stem, "_thumb") ||
 		strings.Contains(stem, "-thumb") ||
 		strings.HasPrefix(stem, "thumb_") ||
