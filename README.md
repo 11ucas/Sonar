@@ -73,12 +73,12 @@ Preview code, Markdown, images, audio and video, PDF, Word (DOCX), tables (CSV/T
   <img src="docs/readme/en/04-storage-browse.png" alt="Browsing and previewing files in an S3 bucket" width="440" />
 </p>
 
-### 5. Git Project mode
+### 5. Dev Mode
 
-Opening a folder that contains `.git` automatically switches to Git Project mode: tree view, hidden files and preview all turn on, while branch and worktree pills appear in the toolbar. Switch or create branches and worktrees, and spot dirty status at a glance.
+Opening a folder that contains `.git` automatically enters Dev Mode: tree view, hidden files, preview and the fixed right-hand Dev sidebar turn on. Switch or create branches and worktrees from the sidebar, review uncommitted changes in a stacked diff tab, check the current branch's GitHub pull request via `gh`, and edit Code / JSON / Markdown directly by default.
 
 <p align="center">
-  <img src="docs/readme/en/05-git.gif" alt="Git Project mode with branch and worktree popovers" width="960" />
+  <img src="docs/readme/en/05-git.gif" alt="Dev Mode with branch and worktree popovers" width="960" />
 </p>
 
 ### 6. Sonar Space
@@ -154,7 +154,7 @@ make build        # outputs bin/sonar
 - Click the address bar or press `Cmd/Ctrl+L` to type a path. `Cmd/Ctrl+/` lists all shortcuts.
 - Switch devices with the picker at the top left. Add devices under **Settings → Devices**; see [Remote devices and object storage](docs/remote-hosts.md).
 - Turn on **Settings → Sonar Connect**; the **Connection** tab automatically shows a QR code and link that stay valid until you regenerate them. Paste the link on another computer to connect.
-- Opening a directory that contains `.git` switches to Git Project mode.
+- Opening a directory that contains `.git` switches to Dev Mode.
 
 Command line:
 

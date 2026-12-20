@@ -97,104 +97,123 @@ func (s *gridViewState) ScrollIntoView(item int) {
 }
 
 type Tab struct {
-	ID                   uint64
-	HostID               provider.HostID
-	Dir                  string
-	DirGen               uint64
-	s3Next               string
-	s3LoadingMore        bool
-	s3PageSkeleton       delayedSkeleton
-	s3PageRequest        uint64
-	s3AutoPage           bool
-	s3PageErr            string
-	s3TreeNext           map[string]string
-	DirLoading           bool
-	dirCancel            context.CancelFunc
-	dirSkeleton          delayedSkeleton
-	initialSelectFile    string
-	CategoryID           string // non-empty when viewing a Finder tag collection or Recent view
-	CategoryLbl          string
-	TrashView            bool // true when viewing the in-app Windows Recycle Bin
-	TrashItems           []trash.Item
-	NativeTagKey         string
-	NativeTagName        string
-	NativeTagColor       uint8
-	NativeTagMixed       bool
-	RecentTab            recent.TabKind
-	RecentMenuOpen       bool
-	RecentItems          []recent.Item
-	RecentSections       []recent.Section
-	RecentListRows       []recentListRow
-	recentEntryToRow     map[int]int
-	recentLastLoad       time.Time
-	SpaceItems           []spacepkg.Item
-	SpaceGroups          []spacepkg.Group
-	SpaceRows            []spaceListRow
-	spaceEntryToRow      map[int]int
-	SpaceStatuses        map[string]string
-	spaceItemByEntry     map[string]spacepkg.Item
-	spaceLastLoad        time.Time
-	CategoryGen          uint64
-	CategoryTotal        int
-	CategoryHasMore      bool
-	CategoryLoading      bool
-	CategoryLoadingMore  bool
-	categoryCancel       context.CancelFunc
-	categoryFilterTimer  *time.Timer
-	categorySkeleton     delayedSkeleton
-	Entries              []provider.Entry
-	Filtered             []provider.Entry
-	SelectedIdx          int
-	AnchorIdx            int
-	SelectedSet          map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
-	FilterText           string
-	SearchOpen           bool
-	searchFocusReq       bool
-	searchInput          ui.Handle
-	PathEditing          bool
-	PathInput            string
-	PathFocusReq         bool
-	PathErr              string
-	featureTabBounds     ui.Rect
-	ListState            ui.ListState
-	GridState            gridViewState
-	TreeState            ui.ListState
-	listScroll           ui.ScrollState
-	gridScroll           ui.ScrollState
-	treeScroll           ui.ScrollState
-	ViewMode             ViewMode
-	IsGitRepo            bool
-	GitProjectActive     bool
-	gitSavedViewMode     ViewMode
-	gitSavedShowHidden   bool
-	gitSavedHiddenOver   bool
-	gitSavedShowPreview  bool
-	gitSavedStateValid   bool
-	GitStatus            gitops.RepoStatus
-	GitStatusLoading     bool
-	GitStatusDir         string
-	GitStatusGen         uint64
-	GitWorktreeMenuOpen  bool
-	GitBranchMenuOpen    bool
-	GitWorktreeQuery     string
-	GitBranchQuery       string
-	gitWorktreeFocusReq  bool
-	gitBranchFocusReq    bool
-	gitWorktreeInput     ui.Handle
-	gitBranchInput       ui.Handle
-	ImagePrimary         bool // listing is mostly images; auto-grid does not change the preferred view
-	TreeExpanded         map[string]bool
-	TreeChildren         map[string][]provider.Entry
-	treeLoads            map[string]*treeDirectoryLoad
-	TreeErrors           map[string]string
-	TreeRows             []TreeRow
-	BackStack            []string
-	ForwardStack         []string
-	SortField            SortField
-	SortDesc             bool
-	ShowHidden           bool
-	ShowHiddenOverridden bool
-	ErrMsg               string
+	ID                         uint64
+	HostID                     provider.HostID
+	Dir                        string
+	DirGen                     uint64
+	s3Next                     string
+	s3LoadingMore              bool
+	s3PageSkeleton             delayedSkeleton
+	s3PageRequest              uint64
+	s3AutoPage                 bool
+	s3PageErr                  string
+	s3TreeNext                 map[string]string
+	DirLoading                 bool
+	dirCancel                  context.CancelFunc
+	dirSkeleton                delayedSkeleton
+	initialSelectFile          string
+	CategoryID                 string // non-empty when viewing a Finder tag collection or Recent view
+	CategoryLbl                string
+	TrashView                  bool // true when viewing the in-app Windows Recycle Bin
+	TrashItems                 []trash.Item
+	NativeTagKey               string
+	NativeTagName              string
+	NativeTagColor             uint8
+	NativeTagMixed             bool
+	RecentTab                  recent.TabKind
+	RecentMenuOpen             bool
+	RecentItems                []recent.Item
+	RecentSections             []recent.Section
+	RecentListRows             []recentListRow
+	recentEntryToRow           map[int]int
+	recentLastLoad             time.Time
+	SpaceItems                 []spacepkg.Item
+	SpaceGroups                []spacepkg.Group
+	SpaceRows                  []spaceListRow
+	spaceEntryToRow            map[int]int
+	SpaceStatuses              map[string]string
+	spaceItemByEntry           map[string]spacepkg.Item
+	spaceLastLoad              time.Time
+	CategoryGen                uint64
+	CategoryTotal              int
+	CategoryHasMore            bool
+	CategoryLoading            bool
+	CategoryLoadingMore        bool
+	categoryCancel             context.CancelFunc
+	categoryFilterTimer        *time.Timer
+	categorySkeleton           delayedSkeleton
+	Entries                    []provider.Entry
+	Filtered                   []provider.Entry
+	SelectedIdx                int
+	AnchorIdx                  int
+	SelectedSet                map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
+	FilterText                 string
+	SearchOpen                 bool
+	searchFocusReq             bool
+	searchInput                ui.Handle
+	PathEditing                bool
+	PathInput                  string
+	PathFocusReq               bool
+	PathErr                    string
+	featureTabBounds           ui.Rect
+	ListState                  ui.ListState
+	GridState                  gridViewState
+	TreeState                  ui.ListState
+	listScroll                 ui.ScrollState
+	gridScroll                 ui.ScrollState
+	treeScroll                 ui.ScrollState
+	ViewMode                   ViewMode
+	IsGitRepo                  bool
+	GitProjectActive           bool
+	gitSavedViewMode           ViewMode
+	gitSavedShowHidden         bool
+	gitSavedHiddenOver         bool
+	gitSavedShowPreview        bool
+	gitSavedStateValid         bool
+	GitStatus                  gitops.RepoStatus
+	GitStatusLoading           bool
+	GitStatusDir               string
+	GitStatusGen               uint64
+	gitSavedPreviewWidth       float32
+	gitSavedPreviewWidthManual bool
+	GitChanges                 []gitops.ChangeFile
+	GitChangesDir              string
+	GitChangesLoading          bool
+	GitChangesErr              string
+	GitChangesGen              uint64
+	DevDiffExpanded            map[string]bool
+	DevDiffCollapsed           map[string]bool
+	GitPRs                     []gitops.PullRequest
+	GitPRDir                   string
+	GitPRLoading               bool
+	GitPRErrCode               string
+	GitPRErrDetail             string
+	GitPRGen                   uint64
+	GitPRFetchedAt             time.Time
+	devFolderClickPath         string
+	devFolderClickPrev         bool
+	devFolderClickAt           time.Time
+	GitWorktreeMenuOpen        bool
+	GitBranchMenuOpen          bool
+	GitWorktreeQuery           string
+	GitBranchQuery             string
+	gitWorktreeFocusReq        bool
+	gitBranchFocusReq          bool
+	gitWorktreeInput           ui.Handle
+	gitBranchInput             ui.Handle
+	ImagePrimary               bool // listing is mostly images; auto-grid does not change the preferred view
+	TreeExpanded               map[string]bool
+	TreeChildren               map[string][]provider.Entry
+	treeLoads                  map[string]*treeDirectoryLoad
+	TreeErrors                 map[string]string
+	TreeRows                   []TreeRow
+	BackStack                  []string
+	ForwardStack               []string
+	SortField                  SortField
+	SortDesc                   bool
+	ShowHidden                 bool
+	ShowHiddenOverridden       bool
+	ErrMsg                     string
 
 	DirAccess *dirAccessIssue
 	// ChildDirAccess tracks subdirectories whose contents could not be read,
@@ -590,9 +609,10 @@ type App struct {
 	unsubSystemClipboard func()
 
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
-	dirWatcher *index.DirWatcher
-	dirSizes   *dirsize.Manager
-	gridCounts *dircount.Manager
+	dirWatcher      *index.DirWatcher
+	dirSizes        *dirsize.Manager
+	gridCounts      *dircount.Manager
+	devChangesTimer *time.Timer
 
 	// Optional hooks used in tests to control async Tree Mode / tag collection / Directory loading & OS launch
 	treeLoadAsyncFn     func(fn func())
@@ -1474,6 +1494,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		if a.win != nil {
 			a.win.Update(func() {
 				a.refreshDirsIfVisible(dirs)
+				a.scheduleDevModeWatcherRefresh()
 			})
 		}
 	}); err == nil {
@@ -1532,10 +1553,12 @@ func (a *App) AttachWindow(win *mygo.Window) {
 				a.applyPreviewSaved(hostID, path)
 				a.reloadVisibleTabs()
 				a.refreshPreviewTabsForSavedFile(hostID, path)
+				a.refreshDevTabsAfterSave(hostID, path)
 			})
 		} else {
 			a.applyPreviewSaved(hostID, path)
 			a.reloadVisibleTabs()
+			a.refreshDevTabsAfterSave(hostID, path)
 		}
 	})
 	a.eng.Preview.SetOnOpenExternal(a.openExternalURL)
@@ -1626,6 +1649,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 				a.refreshVisibleSpaceTabsOnFocus()
 				a.retryVisibleDirPermissionTabs()
 				a.refreshLocationsAsync()
+				a.refreshDevTabsOnFocus()
 				win.Invalidate()
 			})
 		}
@@ -1845,6 +1869,10 @@ func (a *App) Close() {
 	if a.dirWatcher != nil {
 		_ = a.dirWatcher.Close()
 		a.dirWatcher = nil
+	}
+	if a.devChangesTimer != nil {
+		a.devChangesTimer.Stop()
+		a.devChangesTimer = nil
 	}
 	if a.thumbs != nil {
 		a.thumbs.SetFileIconLoader(nil)
@@ -3773,6 +3801,11 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 		return
 	}
 	if ent.IsDir {
+		if t != nil && a.isGitProjectMode(t) {
+			a.restoreDevModeFolderExpansion(t, ent.Path)
+			a.openFolderPreviewTab(t, ent)
+			return
+		}
 		if t != nil && t.spaceView() && a.openWindowFn != nil {
 			a.openWindowFn(NewDirectoryWindowTarget(ent.HostID, ent.Path))
 			return

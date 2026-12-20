@@ -119,7 +119,7 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 		ui.Box(c.Key(fmt.Sprintf("dir-pane-body:%d", pane.ID))).Grow(1).FillWidth().Children(func() {
 			if t != nil {
 				a.ensureTabPreviewTree(t)
-				sideMin, mainMin := previewSplitBoundsForLeafCount(leafCount)
+				sideMin, mainMin := a.previewSplitBoundsForTab(t, leafCount)
 				galleryActive := a.isGalleryActive(t)
 				a.viewCollapsibleSplit(c, collapsibleSplitConfig{
 					key:            fmt.Sprintf("split:preview:%d", pane.ID),

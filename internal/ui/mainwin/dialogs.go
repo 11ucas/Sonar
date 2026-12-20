@@ -546,7 +546,8 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 				a.toggleTreeDir(t, ent.Path)
 			}
 			if m.Item(a.t("menu.enter_folder")).Chosen() {
-				a.openEntry(t, ent)
+				// Explicitly enter the folder even in Dev Mode (where double-click opens a preview tab).
+				a.navigateTo(t, ent.HostID, ent.Path, "")
 			}
 		} else {
 			if m.Item(a.t("menu.open")).Shortcut(0, ui.KeyEnter).Chosen() {

@@ -662,18 +662,31 @@ func (a *App) viewCollapsedSidebarControls(c *ui.Context, wsPadLeft float32) {
 }
 
 func (a *App) viewWorkspace(c *ui.Context) {
-	if active := a.activeLocalJobs(); len(active) > 0 {
-		ui.Column(c).Fill().Background(a.palette.BgCanvas).Children(func() {
-			a.viewLocalOpsBanner(c, active)
-			ui.Box(c).Grow(1).FillWidth().Children(func() {
-				a.viewDirArea(c)
+	p := a.palette
+	renderMain := func() {
+		if active := a.activeLocalJobs(); len(active) > 0 {
+			ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
+				a.viewLocalOpsBanner(c, active)
+				ui.Box(c).Grow(1).FillWidth().Children(func() {
+					a.viewDirArea(c)
+				})
 			})
+			return
+		}
+		ui.Box(c).Fill().Background(p.BgCanvas).Children(func() {
+			a.viewDirArea(c)
+		})
+	}
+	if devTab := a.activeDevModeTab(); devTab != nil {
+		ui.Row(c.Key("workspace:dev-mode")).Fill().Background(p.BgCanvas).Children(func() {
+			ui.Box(c.Key("workspace:dev-main")).Grow(1).MinWidth(0).FillHeight().Children(func() {
+				renderMain()
+			})
+			a.viewDevModeSidebar(c, devTab)
 		})
 		return
 	}
-	ui.Box(c).Fill().Background(a.palette.BgCanvas).Children(func() {
-		a.viewDirArea(c)
-	})
+	renderMain()
 }
 
 // filePaneEdgeInset keeps file pane content away from the pane edges.
@@ -1154,6 +1167,9 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 		target := ent
 		if !syncIconClicked && a.handleEntryClick(c, row, t, i, ent, menuOpen, func(mods ui.Modifiers) {
 			if target.IsDir && !a.isLocalMacApp(target) && mods == 0 {
+				if a.isGitProjectMode(t) {
+					a.recordDevModeFolderClick(t, target.Path)
+				}
 				a.toggleTreeDir(t, target.Path)
 			}
 		}, &pendingAction) {

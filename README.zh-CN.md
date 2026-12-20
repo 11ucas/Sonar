@@ -73,12 +73,12 @@ macOS、Windows 和 Linux 共用同一套 MyGo 原生界面：侧边栏、列表
   <img src="docs/readme/zh/04-storage-browse.png" alt="浏览并预览 S3 桶中的文件" width="440" />
 </p>
 
-### 5. Git Project 模式
+### 5. Dev Mode
 
-打开包含 `.git` 的目录会自动进入 Git Project 模式：自动启用树形视图、隐藏文件与预览区，并在工具栏显示分支和工作树胶囊；可直接切换或新建分支与 worktree，并一眼看出仓库状态。
+打开包含 `.git` 的目录会自动进入 Dev Mode：自动启用树形视图、隐藏文件、预览区与右侧固定 Dev 侧栏。可在侧栏切换或新建分支与 worktree，在堆叠 diff Tab 中审阅未提交改动，通过 `gh` 查看当前分支的 GitHub Pull Request，并默认直接编辑 Code / JSON / Markdown 文件。
 
 <p align="center">
-  <img src="docs/readme/zh/05-git.gif" alt="Git Project 模式与分支、工作树弹层" width="960" />
+  <img src="docs/readme/zh/05-git.gif" alt="Dev Mode 与分支、工作树弹层" width="960" />
 </p>
 
 ### 6. 暂存空间
@@ -154,7 +154,7 @@ make build        # 输出 bin/sonar
 - 点击地址栏或按 `Cmd/Ctrl+L` 输入路径，`Cmd/Ctrl+/` 查看所有快捷键。
 - 左上角的设备选择器用来切换设备。添加设备在 **设置 → 设备**，细节见[远程设备与对象存储](docs/remote-hosts.md)。
 - 在 **设置 → Sonar Connect** 开启后，「连接」页签会自动显示二维码和链接（重新生成前持续有效），在另一台电脑上粘贴即可连接。
-- 打开带 `.git` 的目录时，会进入 Git Project 模式。
+- 打开带 `.git` 的目录时，会进入 Dev Mode。
 
 命令行：
 

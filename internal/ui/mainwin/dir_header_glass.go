@@ -588,7 +588,7 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 				)
 			}
 		} else if t.CategoryID == "" && !isS3Host(t.HostID) {
-			if t.HostID == provider.LocalHostID && t.IsGitRepo {
+			if t.HostID == provider.LocalHostID && t.IsGitRepo && !a.isGitProjectMode(t) {
 				if mode := a.GitQuickOpenApp(); mode != config.GitQuickOpenOff {
 					icon := theme.IconVSCode
 					if mode == config.GitQuickOpenZed {

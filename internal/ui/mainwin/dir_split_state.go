@@ -567,6 +567,7 @@ func (a *App) setActiveDirPane(paneID uint64) {
 	}
 	a.updateWindowTitle()
 	a.ensureVisiblePreviewWebViews()
+	a.refreshActiveDevTabOnFocusChange(cur)
 }
 
 func (a *App) focusPaneForTab(t *Tab) {
@@ -627,6 +628,9 @@ func (a *App) switchDirTab(paneID uint64, idx int) {
 	a.updateWindowTitle()
 	a.syncActiveDirWatches()
 	a.ensureVisiblePreviewWebViews()
+	if changedTab || changedPane {
+		a.refreshActiveDevTabOnFocusChange(t)
+	}
 	if t != nil {
 		a.continueS3Search(t)
 	}

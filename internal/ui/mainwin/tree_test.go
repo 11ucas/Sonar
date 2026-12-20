@@ -458,12 +458,24 @@ func TestTreeInteractionsKeyboardFilterAndFileOps(t *testing.T) {
 		t.Fatalf("expected switching List/Tree in same dir to preserve expanded state")
 	}
 
-	// Double-click docs enters docs as new root.
+	// In Dev Mode, opening docs creates a pinned folder preview tab instead of navigating into it.
 	app.selectPathInTab(app.curTab(), docsDir)
 	app.openEntry(app.curTab(), provider.Entry{HostID: provider.LocalHostID, Path: docsDir, Name: "docs", IsDir: true})
 	tt.Frame()
-	if app.curTab().Dir != docsDir {
-		t.Fatalf("expected double-click/openEntry to navigate into docs, got %s", app.curTab().Dir)
+	if app.curTab().Dir != root {
+		t.Fatalf("expected Dev Mode openEntry to stay in %s, got %s", root, app.curTab().Dir)
+	}
+	if app.curTab().PreviewRoot == nil {
+		t.Fatalf("expected folder preview tab in Dev Mode")
+	}
+	foundDocsTab := false
+	app.curTab().PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+		if pt != nil && pt.Path == docsDir && pt.Pinned {
+			foundDocsTab = true
+		}
+	})
+	if !foundDocsTab {
+		t.Fatalf("expected pinned folder preview tab for %s", docsDir)
 	}
 }
 
@@ -668,7 +680,7 @@ func TestDoubleClickAndCollapseDoNotPanic(t *testing.T) {
 			app.curTab().TreeExpanded[alphaDir], len(app.curTab().TreeRows))
 	}
 
-	// 2. Tree Mode: double-click empty folder (index 1, followed by zzz.txt) enters non-git empty dir without panic.
+	// 2. Tree Mode in Dev Mode: double-click empty folder opens a folder preview tab without leaving root.
 	tt.Advance(600 * time.Millisecond)
 	if err := tt.Click("empty"); err != nil {
 		t.Fatalf("first click on empty failed: %v", err)
@@ -678,12 +690,27 @@ func TestDoubleClickAndCollapseDoNotPanic(t *testing.T) {
 		t.Fatalf("second click (double-click) on empty failed: %v", err)
 	}
 	tt.Frame()
-	if app.curTab().Dir != emptyDir {
-		t.Fatalf("expected Tree Mode double-click to navigate into %s, got %s", emptyDir, app.curTab().Dir)
+	if app.curTab().Dir != root {
+		t.Fatalf("expected Dev Mode Tree double-click to stay in %s, got %s", root, app.curTab().Dir)
+	}
+	if app.curTab().TreeExpanded[emptyDir] {
+		t.Fatalf("expected double-click on empty folder to keep tree expansion unchanged")
+	}
+	foundEmptyPreview := false
+	if app.curTab().PreviewRoot != nil {
+		app.curTab().PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+			if pt != nil && pt.Path == emptyDir && pt.Pinned {
+				foundEmptyPreview = true
+			}
+		})
+	}
+	if !foundEmptyPreview {
+		t.Fatalf("expected pinned folder preview tab for %s", emptyDir)
 	}
 
-	// 3. List Mode: navigate back to root, switch to List Mode, double-click empty dir without panic.
-	app.goBack(app.curTab())
+	// 3. List Mode: disable auto Dev Mode, double-click empty folder without panic.
+	app.SetGitAutoTree(false)
+	tt.Frame()
 	app.SetViewMode(ViewList)
 	tt.Frame()
 	tt.Advance(600 * time.Millisecond)
