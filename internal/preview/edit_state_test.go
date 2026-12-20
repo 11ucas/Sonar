@@ -96,6 +96,20 @@ func saveTextAPI(t *testing.T, mgr *Manager, plan Plan, body string, expectedMod
 	return resp.StatusCode, parsed.Code
 }
 
+func getMetaAPI(t *testing.T, mgr *Manager, plan Plan) map[string]any {
+	t.Helper()
+	resp, err := http.Get(mgr.BaseURL() + "/api/file/meta?nonce=" + mgr.sessionNonce + "&file=" + plan.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func postStateAPI(t *testing.T, mgr *Manager, plan Plan, payload map[string]any) (int, string) {
 	t.Helper()
 	raw, _ := json.Marshal(payload)
@@ -220,11 +234,35 @@ func TestTextSaveConflictOverwriteAndSizeLimit(t *testing.T) {
 		t.Fatalf("conflict must not modify file, got %q", string(saved))
 	}
 
-	status, code = saveTextAPI(t, mgr, plan, "{\"v\":10}\n", 0)
+	// Reloading text refreshes the metadata mtime so a follow-up save succeeds.
+	readTextAPI(t, mgr, plan, TextEditMaxBytes)
+	meta := getMetaAPI(t, mgr, plan)
+	refreshed := int64(meta["modTimeUnix"].(float64))
+	st, _ := reg.Local().Stat(context.Background(), path)
+	if refreshed != st.ModTime.UnixMilli() {
+		t.Fatalf("meta mtime=%d want refreshed %d", refreshed, st.ModTime.UnixMilli())
+	}
+	status, code = saveTextAPI(t, mgr, plan, "{\"v\":10}\n", refreshed)
+	if status != http.StatusOK {
+		t.Fatalf("save after reload failed status=%d code=%q", status, code)
+	}
+	if saved, _ := os.ReadFile(path); string(saved) != "{\"v\":10}\n" {
+		t.Fatalf("save after reload did not update file, got %q", string(saved))
+	}
+
+	// Explicit overwrite uses expected mtime 0 even when the file changed again.
+	if err := os.WriteFile(path, []byte("{\"v\":3}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	extTime = time.Now().Add(3 * time.Second)
+	if err := os.Chtimes(path, extTime, extTime); err != nil {
+		t.Fatal(err)
+	}
+	status, code = saveTextAPI(t, mgr, plan, "{\"v\":11}\n", 0)
 	if status != http.StatusOK {
 		t.Fatalf("overwrite save failed status=%d code=%q", status, code)
 	}
-	if saved, _ := os.ReadFile(path); string(saved) != "{\"v\":10}\n" {
+	if saved, _ := os.ReadFile(path); string(saved) != "{\"v\":11}\n" {
 		t.Fatalf("overwrite did not update file, got %q", string(saved))
 	}
 
@@ -233,7 +271,7 @@ func TestTextSaveConflictOverwriteAndSizeLimit(t *testing.T) {
 	if status != http.StatusRequestEntityTooLarge || code != "too_large" {
 		t.Fatalf("expected 413 too_large, got %d %q", status, code)
 	}
-	if saved, _ := os.ReadFile(path); string(saved) != "{\"v\":10}\n" {
+	if saved, _ := os.ReadFile(path); string(saved) != "{\"v\":11}\n" {
 		t.Fatalf("oversized save must not modify file, got %q", string(saved))
 	}
 }

@@ -1063,15 +1063,22 @@ func (m *Manager) handleFileText(w http.ResponseWriter, r *http.Request) {
 	// unsupported encodings even without trusting client-provided headers.
 	if !truncated {
 		meta := TextFileMeta{Encoding: dec.Encoding, BOM: bom, EOL: eol, Editable: editable}
+		st, stErr := p.Stat(r.Context(), active.Path)
 		m.mu.Lock()
 		if t, ok := m.targets[active.Token]; ok {
 			t.TextMeta = meta
 			t.HasTextMeta = true
+			if stErr == nil {
+				t.Entry = st
+			}
 			m.targets[active.Token] = t
 		}
 		if m.active.Token == active.Token {
 			m.active.TextMeta = meta
 			m.active.HasTextMeta = true
+			if stErr == nil {
+				m.active.Entry = st
+			}
 		}
 		m.mu.Unlock()
 	}
