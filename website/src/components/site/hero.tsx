@@ -73,9 +73,9 @@ export function Hero() {
               </span>
             </a>
 
-            <h1 className="w-full py-6 font-heading text-4xl font-medium !leading-[1.14] tracking-normal text-foreground sm:text-6xl md:text-7xl xl:text-8xl">
-              <span className="block">{extra.hero.titleLead}</span>
-              <span className="block bg-gradient-to-r from-violet-500 to-fuchsia-500 bg-clip-text text-transparent">
+            <h1 className="w-full whitespace-nowrap py-6 font-heading text-[clamp(1rem,4.5vw,3.75rem)] font-medium !leading-[1.14] tracking-normal text-foreground">
+              <span>{extra.hero.titleLead}</span>
+              <span className="bg-gradient-to-r from-violet-500 to-fuchsia-500 bg-clip-text text-transparent">
                 {extra.hero.titleAccent}
               </span>
             </h1>
