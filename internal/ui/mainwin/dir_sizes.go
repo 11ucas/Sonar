@@ -133,7 +133,7 @@ func (a *App) syncDirSizeScopes() {
 			}
 		}
 
-		if !t.recentView() && !(t.CategoryID == "" && a.effectiveViewMode(t) == ViewGrid) {
+		if !t.recentView() && !t.appResourceView() && !(t.CategoryID == "" && a.effectiveViewMode(t) == ViewGrid) {
 			if a.effectiveViewMode(t) == ViewTree && t.CategoryID == "" {
 				for _, row := range t.TreeRows {
 					if row.Kind == TreeRowEntry {

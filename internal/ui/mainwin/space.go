@@ -105,6 +105,7 @@ func (a *App) prepareSpaceTab(t *Tab) {
 	t.RecentSections = nil
 	t.RecentListRows = nil
 	t.recentEntryToRow = nil
+	t.clearAppResourceState()
 	t.SpaceItems = nil
 	t.SpaceGroups = nil
 	t.SpaceRows = nil
@@ -331,10 +332,10 @@ func (a *App) viewSidebarSpaceRow(c *ui.Context, t *Tab) {
 	label := a.t("sidebar.space")
 	active := t != nil && t.spaceView()
 	row := a.sidebarRow(c.Key("sidebar:space"), theme.IconSpace, p.TechBlue, label, 0, false, active, ui.Color{})
-	if _, over := ui.DragOver[DragPayload](row); over {
+	if payload, over := ui.DragOver[DragPayload](row); over && !payload.CopyOnly {
 		row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 	}
-	if payload, ok := ui.Drop[DragPayload](row); ok {
+	if payload, ok := ui.Drop[DragPayload](row); ok && !payload.CopyOnly {
 		a.addSpaceFromDragPayload(payload)
 	}
 	row.PopoverMenu(func(m *ui.Menu) {

@@ -16,7 +16,7 @@ import (
 )
 
 func (a *App) openRenameDialog(t *Tab, ent provider.Entry) {
-	if t != nil && t.recentView() {
+	if t != nil && t.readOnlyVirtualView() {
 		return
 	}
 	if isS3Host(ent.HostID) || (a.isAndroidShare(ent.HostID) && filepath.Dir(ent.Path) == "/") {
@@ -419,11 +419,11 @@ func (a *App) buildMoreEntrySubmenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 	isMacApp := a.isLocalMacApp(ent)
 
 	hasFavorite := !multi && ent.IsDir && !isMacApp && a.canEditFavoritesForHost(ent.HostID)
-	hasSpace := selCount > 0
+	hasSpace := selCount > 0 && !(t != nil && t.appResourceView())
 	hasTags := !readOnly && a.eng.NativeTagsSupported(ent.HostID)
 	hasCopyPath := !multi
-	hasReveal := !multi && t.CategoryID != ""
-	hasICloud := !multi && !ent.IsDir && ent.HostID == provider.LocalHostID
+	hasReveal := !multi && t.CategoryID != "" && !(t != nil && t.appResourceView())
+	hasICloud := !multi && !ent.IsDir && ent.HostID == provider.LocalHostID && !(t != nil && t.appResourceView())
 	if !hasFavorite && !hasSpace && !hasTags && !hasCopyPath && !hasReveal && !hasICloud {
 		return
 	}
@@ -514,7 +514,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 	}
 	selCount := len(selEnts)
 	multi := selCount > 1
-	readOnly := t.recentView()
+	readOnly := t.readOnlyVirtualView()
 
 	inTree := !t.MultiCol.Active && a.effectiveViewMode(t) == ViewTree
 	isMacApp := a.isLocalMacApp(ent)
@@ -557,7 +557,7 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			}
 		}
 		a.buildOpenToSubmenu(m, t, ent, isMacApp)
-		if !ent.IsDir && a.isArchiveEntry(ent) {
+		if !readOnly && !ent.IsDir && a.isArchiveEntry(ent) {
 			m.Submenu(a.t("menu.extract"), func(sub *ui.Menu) {
 				if sub.Item(a.t("preview.fab_extract_here")).Chosen() {
 					a.extractArchiveEntry(t, ent, "", false)
@@ -696,6 +696,13 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 		}
 		if m.Item(a.emptyTrashMenuLabel()).Danger().Disabled(!a.trashHasItems()).Chosen() {
 			a.requestEmptyTrash()
+		}
+		return
+	}
+	if t != nil && t.appResourceView() {
+		if m.Item(a.t("app_resources.refresh")).Chosen() {
+			a.refreshAppResourceDiscovery()
+			a.loadAppResourceItems(t, false)
 		}
 		return
 	}

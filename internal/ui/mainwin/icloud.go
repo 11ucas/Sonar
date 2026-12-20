@@ -941,7 +941,7 @@ func (a *App) downloadICloudEntry(t *Tab, ent provider.Entry, openAfter bool) {
 }
 
 func (a *App) evictICloudEntry(t *Tab, ent provider.Entry) {
-	if t != nil && t.recentView() {
+	if t != nil && t.readOnlyVirtualView() {
 		return
 	}
 	if ent.HostID != provider.LocalHostID || ent.IsDir || ent.Path == "" {

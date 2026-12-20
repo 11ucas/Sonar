@@ -128,7 +128,7 @@ func (a *App) allocMultiColID() uint64 {
 }
 
 func (a *App) canMultiColumnInTab(t *Tab) bool {
-	if t == nil {
+	if t == nil || t.appResourceView() {
 		return false
 	}
 	return a.effectiveViewMode(t) == ViewList && !a.isGitProjectMode(t)

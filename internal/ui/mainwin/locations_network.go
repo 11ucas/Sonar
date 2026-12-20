@@ -511,6 +511,7 @@ func (a *App) viewSidebarLocationsHeader(c *ui.Context) {
 		m.Separator()
 		if m.Item(a.t("sidebar.refresh_locations")).Chosen() {
 			a.refreshLocationsAsync()
+			a.rescanVisibleAppResourceTabs()
 		}
 	}, a.contextMenuOptions())
 }

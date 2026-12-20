@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/11ucas/sonar/internal/appresources"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
@@ -70,9 +71,10 @@ type FileClipboard = fileops.Clipboard
 
 // DragPayload carries one or more selected paths dragged within Sonar.
 type DragPayload struct {
-	HostID provider.HostID
-	Paths  []string
-	IsDir  bool
+	HostID   provider.HostID
+	Paths    []string
+	IsDir    bool
+	CopyOnly bool
 }
 
 const (
@@ -126,6 +128,16 @@ type Tab struct {
 	RecentListRows       []recentListRow
 	recentEntryToRow     map[int]int
 	recentLastLoad       time.Time
+	AppResourceItems     []appresources.Item
+	AppResourceFilter    appresources.Filter
+	AppResourceSections  []appResourceSection
+	AppResourceListRows  []appResourceListRow
+	appResourceEntryToRow map[int]int
+	appResourceByPath    map[string]appresources.Item
+	AppResourcePartial   bool
+	AppResourcePermissionBlocked bool
+	AppResourceError     string
+	AppResourceLastLoad  time.Time
 	SpaceItems           []spacepkg.Item
 	SpaceGroups          []spacepkg.Group
 	SpaceRows            []spaceListRow
@@ -725,6 +737,13 @@ type App struct {
 	platformLocRefreshing bool
 	platformLocPending    bool
 
+	// App Resources (WeChat) sidebar state, discovery, and injectable hooks for tests.
+	appResourcesExpanded   bool
+	appResourceDisc        appresources.Discovery
+	appResourceDetectFn    func() appresources.Discovery
+	appResourceScanFn      func(context.Context, appresources.Discovery) appresources.ScanResult
+	appResourceLoadAsyncFn func(func())
+
 	// Trash view feedback and injectable service for tests.
 	trashNotice string
 	trashSvcFn  func() *trash.Service
@@ -790,6 +809,7 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	a.openDefaultFolderSettingsFn = fileops.OpenDefaultFolderSettings
 	a.preferredViewMode = viewModeFromConfig(eng.Config.PreferredViewMode, ViewList)
 	a.lastNonGalleryViewMode = nonGalleryViewModeFromConfig(eng.Config.LastNonGalleryMode, ViewList)
+	a.appResourcesExpanded = eng.Config.AppResourcesExpanded
 	if a.preferredViewMode != ViewGallery {
 		a.lastNonGalleryViewMode = a.preferredViewMode
 	}
@@ -1036,6 +1056,9 @@ func (a *App) SyncFromConfig() {
 						tab.CategoryLbl = "#" + tab.NativeTagName
 					} else if tab.recentView() {
 						tab.CategoryLbl = a.t("sidebar.recent")
+					} else if tab.appResourceView() {
+						tab.CategoryLbl = a.appResourceLabel()
+						a.applyAppResourceFilterAndSections(tab, false)
 					}
 				} else {
 					a.applyFilterAndSort(tab)
@@ -1337,6 +1360,9 @@ func (a *App) SetLanguage(lang string) {
 				tab.CategoryLbl = "#" + tab.NativeTagName
 			} else if tab.recentView() {
 				tab.CategoryLbl = a.t("sidebar.recent")
+			} else if tab.appResourceView() {
+				tab.CategoryLbl = a.appResourceLabel()
+				a.applyAppResourceFilterAndSections(tab, false)
 			}
 		} else {
 			a.applyFilterAndSort(tab)
@@ -1530,6 +1556,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			a.win.Update(func() {
 				a.syncSystemClipboard()
 				a.refreshVisibleRecentTabsOnFocus()
+				a.refreshVisibleAppResourceTabsOnFocus()
 				a.refreshVisibleSpaceTabsOnFocus()
 				a.retryVisibleDirPermissionTabs()
 				a.refreshLocationsAsync()
@@ -2251,6 +2278,13 @@ func (a *App) scheduleCategoryFilter(t *Tab) {
 		}
 		return
 	}
+	if t.appResourceView() {
+		a.applyAppResourceFilterAndSections(t, true)
+		if t == a.curTab() {
+			a.syncPreviewForTab(t)
+		}
+		return
+	}
 	t.resetCategoryLoading()
 	t.clearBrowsingResults()
 	t.ErrMsg = ""
@@ -2303,6 +2337,10 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		}
 		if t.recentView() {
 			a.loadRecentItems(t, resetView)
+			return
+		}
+		if t.appResourceView() {
+			a.loadAppResourceItems(t, resetView)
 			return
 		}
 		if t.spaceView() {
@@ -2610,7 +2648,7 @@ func (a *App) applyFilterAndSort(t *Tab) {
 }
 
 func (a *App) toggleSortForTab(t *Tab, field SortField) {
-	if t == nil || t.recentView() || t.spaceView() {
+	if t == nil || t.recentView() || t.spaceView() || t.appResourceView() {
 		return
 	}
 	a.markWindowInteracted()
@@ -2680,6 +2718,7 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.RecentSections = nil
 	t.RecentListRows = nil
 	t.recentEntryToRow = nil
+	t.clearAppResourceState()
 	t.resetDirectorySearch()
 	t.galleryFilterAnchor = ""
 	t.galleryFilterActive = false
@@ -2723,6 +2762,15 @@ func (a *App) goBack(t *Tab) {
 		a.loadTrashInternal(t)
 		return
 	}
+	if prev == appResourceHistoryEntry {
+		t.BackStack = t.BackStack[:len(t.BackStack)-1]
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.ForwardStack = append(t.ForwardStack, cur)
+		}
+		a.loadAppResourceInternal(t)
+		a.updateWindowTitle()
+		return
+	}
 	if subTab, ok := decodeRecentHistory(prev); ok {
 		t.BackStack = t.BackStack[:len(t.BackStack)-1]
 		if cur := tabCurrentHistoryEntry(t); cur != "" {
@@ -2755,6 +2803,15 @@ func (a *App) goForward(t *Tab) {
 			t.BackStack = append(t.BackStack, cur)
 		}
 		a.loadTrashInternal(t)
+		return
+	}
+	if next == appResourceHistoryEntry {
+		t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.BackStack = append(t.BackStack, cur)
+		}
+		a.loadAppResourceInternal(t)
+		a.updateWindowTitle()
 		return
 	}
 	if subTab, ok := decodeRecentHistory(next); ok {
@@ -3658,6 +3715,10 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 	if t != nil && t.trashView() {
 		return
 	}
+	if t != nil && t.appResourceView() && t.appResourceUnsupported(ent.Path) {
+		a.statusNote = a.t("app_resources.unsupported_preview")
+		return
+	}
 	if a.isLocalMacApp(ent) {
 		a.launchLocalPath(ent.Path)
 		return
@@ -4051,15 +4112,16 @@ func (a *App) extendSelectionByDelta(t *Tab, delta int) {
 }
 
 func (a *App) dragPayloadFor(t *Tab, ent provider.Entry, idx int) DragPayload {
+	copyOnly := t != nil && t.appResourceView()
 	if t.isPathSelected(ent.Path, idx) && len(t.SelectedSet) > 1 {
 		ents := a.selectedEntries(t)
 		paths := make([]string, 0, len(ents))
 		for _, e := range ents {
 			paths = append(paths, e.Path)
 		}
-		return DragPayload{HostID: ent.HostID, Paths: paths}
+		return DragPayload{HostID: ent.HostID, Paths: paths, CopyOnly: copyOnly}
 	}
-	return DragPayload{HostID: ent.HostID, Paths: []string{ent.Path}, IsDir: ent.IsDir && !a.isLocalMacApp(ent)}
+	return DragPayload{HostID: ent.HostID, Paths: []string{ent.Path}, IsDir: ent.IsDir && !a.isLocalMacApp(ent), CopyOnly: copyOnly}
 }
 
 // handleDropToDir moves (same-host, single undoable batch with conflict resolution) or transfers (cross-host) dragged items into dstDir.
@@ -4069,6 +4131,10 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 	}
 	if payload.HostID == dstHost {
 		if isS3Host(dstHost) || a.isAndroidShare(dstHost) {
+			return
+		}
+		if payload.CopyOnly && dstHost == provider.LocalHostID {
+			a.copyLocalPathsToDir(payload.Paths, dstDir)
 			return
 		}
 		a.initiateSameHostMove(dstHost, payload.Paths, dstDir)
@@ -4116,7 +4182,7 @@ func (a *App) copyEntriesToClipboard(t *Tab, ents []provider.Entry, cut bool) {
 	if t != nil && isS3Host(t.HostID) {
 		return
 	}
-	if cut && t != nil && t.recentView() {
+	if cut && t != nil && t.readOnlyVirtualView() {
 		return
 	}
 	if len(ents) == 0 {
@@ -4326,7 +4392,7 @@ func (a *App) trashSelected(t *Tab) {
 }
 
 func (a *App) trashEntries(t *Tab, ents []provider.Entry) {
-	if t != nil && t.recentView() {
+	if t != nil && t.readOnlyVirtualView() {
 		return
 	}
 	if len(ents) == 0 {
@@ -4453,7 +4519,7 @@ func (a *App) compressDestinationDir(t *Tab, ents []provider.Entry) string {
 }
 
 func (a *App) compressEntries(t *Tab, ents []provider.Entry, format fileops.ArchiveFormat) {
-	if t != nil && t.recentView() {
+	if t != nil && t.readOnlyVirtualView() {
 		return
 	}
 	if !a.canCompressEntries(ents) {

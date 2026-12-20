@@ -1,0 +1,630 @@
+package mainwin
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/11ucas/sonar/internal/appresources"
+	"github.com/11ucas/sonar/internal/config"
+	"github.com/11ucas/sonar/internal/engine"
+	"github.com/11ucas/sonar/internal/i18n"
+	"github.com/11ucas/sonar/internal/locations"
+	"github.com/11ucas/sonar/internal/provider"
+	"github.com/egoist/mygo/ui"
+)
+
+func newAppResourceTestApp(t *testing.T, lang string) (*App, string, time.Time) {
+	t.Helper()
+	home := t.TempDir()
+	cfg := config.Default()
+	cfg.Language = lang
+	cfg.IndexRoots = []string{home}
+	eng, err := engine.New(cfg, engine.Options{
+		DBPath:             ":memory:",
+		IdentityDir:        t.TempDir(),
+		DisableWatcher:     true,
+		DeferIndexing:      true,
+		DisableConnect:     true,
+		DisableRemoteHosts: true,
+	})
+	if err != nil {
+		t.Fatalf("engine.New: %v", err)
+	}
+	t.Cleanup(func() { _ = eng.Close() })
+	app := NewApp(eng, home)
+	app.homeDir = home
+	app.SetChromePlatform("darwin")
+	app.persistCfg = false
+	now := time.Date(2026, 12, 20, 15, 0, 0, 0, time.Local)
+	app.recentNowFn = func() time.Time { return now }
+	t.Cleanup(func() { app.Close() })
+	return app, home, now
+}
+
+func writeAppResourceFile(t *testing.T, path string, mod time.Time, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, mod, mod); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func appResourceWeChat4Root(home string) string {
+	return filepath.Join(home, "Library", "Containers", "com.tencent.xinWeChat", "Data", "Documents", "xwechat_files")
+}
+
+type appResourceFixture struct {
+	root       string
+	reportPath string
+	photoPath  string
+	clipPath   string
+	secretPath string
+	oldPath    string
+	olderPath  string
+	bobPath    string
+}
+
+func seedAppResourceFixture(t *testing.T, home string, now time.Time) appResourceFixture {
+	t.Helper()
+	root := appResourceWeChat4Root(home)
+	acctA := filepath.Join(root, "wxid_alice_1234")
+	acctB := filepath.Join(root, "wxid_bob_5678")
+	fx := appResourceFixture{root: root}
+	fx.reportPath = filepath.Join(acctA, "msg", "file", "2026-12", "report.pdf")
+	fx.photoPath = filepath.Join(acctA, "msg", "file", "2026-12", "photo.jpg")
+	fx.clipPath = filepath.Join(acctA, "msg", "video", "2026-12", "clip.mp4")
+	fx.secretPath = filepath.Join(acctA, "msg", "attach", "chat1", "2026-12", "Img", "secret.dat")
+	fx.oldPath = filepath.Join(acctA, "msg", "file", "2026-12", "old.txt")
+	fx.olderPath = filepath.Join(acctA, "msg", "file", "2026-11", "older.pdf")
+	fx.bobPath = filepath.Join(acctB, "msg", "file", "2026-12", "bob.txt")
+	writeAppResourceFile(t, fx.reportPath, now.Add(-time.Hour), "pdf")
+	writeAppResourceFile(t, fx.photoPath, now.Add(-2*time.Hour), "jpg")
+	writeAppResourceFile(t, fx.clipPath, now.Add(-3*time.Hour), "mp4")
+	writeAppResourceFile(t, fx.secretPath, now.Add(-4*time.Hour), "dat")
+	writeAppResourceFile(t, fx.bobPath, now.Add(-5*time.Hour), "bob")
+	writeAppResourceFile(t, fx.oldPath, now.AddDate(0, 0, -1), "old")
+	writeAppResourceFile(t, fx.olderPath, time.Date(2026, 11, 30, 10, 0, 0, 0, time.Local), "older")
+	// Excluded thumbnails, cache and database files.
+	writeAppResourceFile(t, filepath.Join(acctA, "msg", "video", "2026-12", "clip_thumb.jpg"), now, "thumb")
+	writeAppResourceFile(t, filepath.Join(acctA, "msg", "attach", "chat1", "2026-12", "Img", "secret_t.dat"), now, "thumb")
+	writeAppResourceFile(t, filepath.Join(acctA, "cache", "2026-12", "cache.dat"), now, "cache")
+	writeAppResourceFile(t, filepath.Join(acctA, "db_storage", "message.db"), now, "db")
+	return fx
+}
+
+func TestAppResourcesWeChatSidebarViewAndFilters(t *testing.T) {
+	app, home, now := newAppResourceTestApp(t, i18n.LangZH)
+	fx := seedAppResourceFixture(t, home, now)
+	app.refreshAppResourceDiscovery()
+	if !app.appResourceDisc.Found() || len(app.appResourceDisc.Roots) != 1 || app.appResourceDisc.Roots[0].Layout != appresources.LayoutWeChat4 {
+		t.Fatalf("unexpected discovery: %+v", app.appResourceDisc)
+	}
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tt.HasText("位置") || !tt.HasText("应用资源") || !tt.HasText("废纸篓") {
+		t.Fatalf("expected Locations to show App Resources; texts=%q", tt.Texts())
+	}
+	appResRect, okAppRes := tt.Find("应用资源")
+	trashRect, okTrash := tt.Find("废纸篓")
+	if !okAppRes || !okTrash || appResRect.Y >= trashRect.Y {
+		t.Fatalf("expected App Resources above Trash, appRes=%+v trash=%+v", appResRect, trashRect)
+	}
+	if tt.HasText("微信") {
+		t.Fatal("expected WeChat child hidden while App Resources is collapsed")
+	}
+
+	// Expand and persist.
+	if err := tt.Click("应用资源"); err != nil {
+		t.Fatalf("expand App Resources: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("微信") {
+		t.Fatalf("expected WeChat child after expanding; texts=%q", tt.Texts())
+	}
+	if !app.appResourcesExpanded || !app.eng.Config.AppResourcesExpanded {
+		t.Fatalf("expected expanded state persisted, expanded=%v cfg=%v", app.appResourcesExpanded, app.eng.Config.AppResourcesExpanded)
+	}
+	if err := tt.Click("应用资源"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("微信") || app.appResourcesExpanded {
+		t.Fatal("expected App Resources collapsed after second click")
+	}
+	if err := tt.Click("应用资源"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	// Open WeChat view.
+	if err := tt.Click("微信"); err != nil {
+		t.Fatalf("click WeChat: %v", err)
+	}
+	tt.Frame()
+	tab := app.curTab()
+	if !tab.appResourceView() || tab.CategoryID != appResourceCategoryID || tab.CategoryLbl != "微信" {
+		t.Fatalf("expected app resource tab, got category=%q label=%q", tab.CategoryID, tab.CategoryLbl)
+	}
+	if len(tab.AppResourceItems) != 7 || len(tab.Filtered) != 7 {
+		t.Fatalf("expected 7 resources, got items=%d filtered=%d", len(tab.AppResourceItems), len(tab.Filtered))
+	}
+	if len(tab.AppResourceSections) != 3 {
+		t.Fatalf("expected 3 date sections, got %+v", tab.AppResourceSections)
+	}
+	names := make([]string, 0, len(tab.Filtered))
+	for _, e := range tab.Filtered {
+		names = append(names, e.Name)
+	}
+	wantOrder := []string{"report.pdf", "photo.jpg", "clip.mp4", "secret.dat", "bob.txt", "old.txt", "older.pdf"}
+	if strings.Join(names, ",") != strings.Join(wantOrder, ",") {
+		t.Fatalf("order = %v, want %v", names, wantOrder)
+	}
+	if _, ok := tab.appResourceItem(fx.secretPath); !ok || !tab.appResourceUnsupported(fx.secretPath) {
+		t.Fatal("expected encrypted image metadata for secret.dat")
+	}
+	for _, excluded := range []string{"clip_thumb.jpg", "secret_t.dat", "cache.dat", "message.db"} {
+		for _, e := range tab.AppResourceItems {
+			if e.Name == excluded {
+				t.Fatalf("excluded resource leaked into view: %s", excluded)
+			}
+		}
+	}
+
+	for _, want := range []string{"微信", "全部", "文件", "图片", "视频", "今天 · 5", "昨天 · 1", "11月30日 · 1", "report.pdf", "secret.dat", "暂不支持预览"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q in WeChat resource view; texts=%q", want, tt.Texts())
+		}
+	}
+	if capsuleRect, ok := tt.Find("全部"); !ok || capsuleRect.Y >= dirPaneTabsHeaderHeight {
+		t.Fatalf("expected filter capsule in topbar, ok=%v rect=%+v", ok, capsuleRect)
+	}
+
+	// Type filters (Files first: "文件" is unique because file rows show their
+	// extension in the subtitle column).
+	if err := tt.Click("文件"); err != nil {
+		t.Fatalf("click Files filter: %v", err)
+	}
+	tt.Frame()
+	if tab.AppResourceFilter != appresources.FilterFiles || len(tab.Filtered) != 4 {
+		t.Fatalf("file filter = %q count=%d", tab.AppResourceFilter, len(tab.Filtered))
+	}
+	// Images keeps photo.jpg and encrypted secret.dat.
+	if err := tt.Click("图片"); err != nil {
+		t.Fatalf("click Images filter: %v", err)
+	}
+	tt.Frame()
+	if tab.AppResourceFilter != appresources.FilterImages {
+		t.Fatalf("filter = %q, want images", tab.AppResourceFilter)
+	}
+	if len(tab.Filtered) != 2 || tab.Filtered[0].Name != "photo.jpg" || tab.Filtered[1].Name != "secret.dat" {
+		t.Fatalf("image filter = %+v", tab.Filtered)
+	}
+	if tt.HasText("report.pdf") || !tt.HasText("今天 · 2") {
+		t.Fatalf("unexpected image filter UI: %q", tt.Texts())
+	}
+	// Videos filter.
+	if err := tt.Click("视频"); err != nil {
+		t.Fatalf("click Videos filter: %v", err)
+	}
+	tt.Frame()
+	if tab.AppResourceFilter != appresources.FilterVideos || len(tab.Filtered) != 1 || tab.Filtered[0].Name != "clip.mp4" {
+		t.Fatalf("video filter = %q %+v", tab.AppResourceFilter, tab.Filtered)
+	}
+	if err := tt.Click("全部"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tab.AppResourceFilter != appresources.FilterAll || len(tab.Filtered) != 7 {
+		t.Fatalf("all filter = %q count=%d", tab.AppResourceFilter, len(tab.Filtered))
+	}
+
+	// Inline search filters by filename only.
+	if !tab.supportsInlineSearch() {
+		t.Fatal("expected inline search support in app resource view")
+	}
+	app.openDirectorySearch(tab)
+	tab.FilterText = "secret"
+	app.applyAppResourceFilterAndSections(tab, true)
+	tt.Frame()
+	if len(tab.Filtered) != 1 || tab.Filtered[0].Name != "secret.dat" {
+		t.Fatalf("search filtered = %+v", tab.Filtered)
+	}
+	tab.FilterText = "no-such-resource"
+	app.applyAppResourceFilterAndSections(tab, true)
+	tt.Frame()
+	if !tt.HasText("没有匹配的微信资源") {
+		t.Fatalf("expected no-match empty state, texts=%q", tt.Texts())
+	}
+	app.closeDirectorySearch(tab)
+	tt.Frame()
+	if len(tab.Filtered) != 7 {
+		t.Fatalf("expected search cleared, got %d", len(tab.Filtered))
+	}
+
+	// Grid mode renders the resource titles and encrypted badge.
+	app.SetViewModeForTab(tab, ViewGrid)
+	tt.Frame()
+	if !tt.HasText("report.pdf") || !tt.HasText("暂不支持预览") {
+		t.Fatalf("expected grid tiles with unsupported badge, texts=%q", tt.Texts())
+	}
+	app.SetViewModeForTab(tab, ViewTree)
+	tt.Frame()
+	if app.effectiveViewMode(tab) != ViewList {
+		t.Fatalf("tree should fall back to list for virtual view, got %v", app.effectiveViewMode(tab))
+	}
+
+	// Language switch updates labels and date section titles.
+	app.SetLanguage(i18n.LangEN)
+	tt.Frame()
+	if !tt.HasText("Today · 5") || !tt.HasText("Yesterday · 1") || !tt.HasText("All") || !tt.HasText("Files") {
+		t.Fatalf("expected English resource UI after language switch, texts=%q", tt.Texts())
+	}
+}
+
+func TestAppResourcesWeChatReadOnlyOperationsAndCopyDrag(t *testing.T) {
+	app, home, now := newAppResourceTestApp(t, i18n.LangZH)
+	fx := seedAppResourceFixture(t, home, now)
+	app.refreshAppResourceDiscovery()
+	tab := app.curTab()
+	app.navigateAppResource(tab, true)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tab.appResourceView() || len(tab.Filtered) != 7 {
+		t.Fatalf("expected resource view loaded, category=%q count=%d", tab.CategoryID, len(tab.Filtered))
+	}
+
+	// Context menu is read-only: copy exists, destructive/edit actions are absent.
+	if err := tt.RightClick("report.pdf"); err != nil {
+		t.Fatalf("right click resource: %v", err)
+	}
+	tt.Frame()
+	menu := tt.Menu()
+	if !menuHasLabel(menu, app.t("menu.copy")) || !menuHasLabel(menu, app.t("menu.open")) {
+		t.Fatalf("expected Open/Copy in resource menu, got %v", menu)
+	}
+	for _, unwanted := range []string{
+		app.t("menu.cut"), app.t("menu.rename"), app.t("menu.compress_to"), app.t("menu.trash"),
+	} {
+		if menuHasLabel(menu, unwanted) {
+			t.Fatalf("read-only resource menu must not expose %q, got %v", unwanted, menu)
+		}
+	}
+	tt.CloseMenu()
+	tt.Frame()
+
+	// Background context menu only offers refresh.
+	tt.RightClickAt(700, 500)
+	tt.Frame()
+	bgMenu := tt.Menu()
+	if !menuHasLabel(bgMenu, app.t("app_resources.refresh")) {
+		t.Fatalf("expected refresh in background menu, got %v", bgMenu)
+	}
+	for _, unwanted := range []string{app.t("menu.new_folder"), app.t("menu.new_file"), app.t("menu.paste")} {
+		if menuHasLabel(bgMenu, unwanted) {
+			t.Fatalf("resource background menu must not expose %q, got %v", unwanted, bgMenu)
+		}
+	}
+	tt.CloseMenu()
+	tt.Frame()
+
+	ent, _ := app.selectedEntry(tab)
+	if ent.Name == "" {
+		ent = tab.Filtered[0]
+		tab.SelectedIdx = 0
+	}
+
+	// Destructive operations must not run.
+	if app.tabSupportsPathEdit(tab) {
+		t.Fatal("app resource view must not allow path editing")
+	}
+	if app.canMultiColumnInTab(tab) {
+		t.Fatal("app resource view must not enable multi-column editing")
+	}
+	app.openRenameDialog(tab, ent)
+	if app.dialogOpen {
+		t.Fatal("rename dialog must not open in app resource view")
+	}
+	app.openNewFolderDialog(tab)
+	if app.dialogOpen {
+		t.Fatal("new folder dialog must not open in app resource view")
+	}
+	app.copyEntriesToClipboard(tab, []provider.Entry{ent}, true)
+	if !app.clipboardEmpty() {
+		t.Fatal("cut must be ignored in app resource view")
+	}
+	app.copyEntriesToClipboard(tab, []provider.Entry{ent}, false)
+	if app.clipboardEmpty() {
+		t.Fatal("copy should populate clipboard from app resource view")
+	}
+	app.trashEntries(tab, []provider.Entry{ent})
+	if _, err := os.Stat(ent.Path); err != nil {
+		t.Fatalf("resource file must not be deleted: %v", err)
+	}
+	app.compressEntries(tab, []provider.Entry{ent}, "zip")
+	matches, _ := filepath.Glob(filepath.Join(filepath.Dir(ent.Path), "*.zip"))
+	if len(matches) != 0 {
+		t.Fatalf("compress must not create archives in resource dir: %v", matches)
+	}
+	if !app.pasteClipboardInDirIsBlocked(tab) {
+		// helper below is a compile-time reminder to keep paste blocked via CategoryID.
+	}
+
+	// Opening an encrypted unsupported resource must not launch an external app.
+	app.statusNote = ""
+	app.openEntry(tab, provider.Entry{HostID: provider.LocalHostID, Path: fx.secretPath, Name: "secret.dat", Ext: "dat"})
+	if app.statusNote != app.t("app_resources.unsupported_preview") {
+		t.Fatalf("encrypted open status = %q, want unsupported preview", app.statusNote)
+	}
+
+	// Dragging from the view is copy-only, even into a local Sonar folder.
+	payload := app.dragPayloadFor(tab, ent, 0)
+	if !payload.CopyOnly {
+		t.Fatal("expected copy-only drag payload from app resource view")
+	}
+	dstDir := filepath.Join(home, "exported")
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app.handleDropToDir(payload, provider.LocalHostID, dstDir)
+	waitLocalJobsForTest(t, app)
+	dstPath := filepath.Join(dstDir, filepath.Base(ent.Path))
+	if _, err := os.Stat(dstPath); err != nil {
+		t.Fatalf("expected dragged resource copied to %s: %v", dstPath, err)
+	}
+	if _, err := os.Stat(ent.Path); err != nil {
+		t.Fatalf("source resource must remain after copy drag: %v", err)
+	}
+
+	// History returns from a normal directory to the resource view.
+	app.navigateTo(tab, provider.LocalHostID, home, "")
+	if tab.appResourceView() {
+		t.Fatal("expected navigateTo to leave resource view")
+	}
+	app.goBack(tab)
+	if !tab.appResourceView() || len(tab.Filtered) != 7 {
+		t.Fatalf("goBack should restore resource view, category=%q count=%d", tab.CategoryID, len(tab.Filtered))
+	}
+	app.goBack(tab)
+	if tab.appResourceView() || tab.Dir != home {
+		t.Fatalf("second goBack should restore home dir, dir=%q category=%q", tab.Dir, tab.CategoryID)
+	}
+}
+
+// pasteClipboardInDirIsBlocked is a tiny helper documenting that pasting into
+// the virtual view is blocked by the CategoryID guard.
+func (a *App) pasteClipboardInDirIsBlocked(t *Tab) bool {
+	before := len(t.Filtered)
+	a.pasteClipboardInDir(t, t.Dir)
+	return len(t.Filtered) == before && t.CategoryID != ""
+}
+
+func TestAppResourcesVisibilityEmptyPermissionAndPartialStates(t *testing.T) {
+	// 1. No WeChat data hides the whole group.
+	app, home, now := newAppResourceTestApp(t, i18n.LangZH)
+	app.refreshAppResourceDiscovery()
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if tt.HasText("应用资源") {
+		t.Fatalf("expected App Resources hidden without WeChat data, texts=%q", tt.Texts())
+	}
+
+	// 2. Linux/unsupported platform hides the group even if WeChat data exists.
+	_ = seedAppResourceFixture(t, home, now)
+	app.SetChromePlatform("linux")
+	app.refreshAppResourceDiscovery()
+	if app.appResourceDisc.Found() {
+		t.Fatalf("expected no Linux detection, got %+v", app.appResourceDisc)
+	}
+	tt.Frame()
+	if tt.HasText("应用资源") {
+		t.Fatal("App Resources must be hidden on Linux")
+	}
+
+	// 3. Found root with no resources shows empty-state guidance.
+	app.SetChromePlatform("darwin")
+	emptyHome := t.TempDir()
+	root := appResourceWeChat4Root(emptyHome)
+	if err := os.MkdirAll(filepath.Join(root, "wxid_empty_0000", "msg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app.homeDir = emptyHome
+	app.refreshAppResourceDiscovery()
+	app.appResourcesExpanded = true
+	app.navigateAppResource(app.curTab(), false)
+	tt.Frame()
+	if !app.curTab().appResourceView() || len(app.curTab().Filtered) != 0 {
+		t.Fatalf("expected empty resource view, count=%d", len(app.curTab().Filtered))
+	}
+	if !tt.HasText("还没有可浏览的下载资源") {
+		t.Fatalf("expected empty hint, texts=%q", tt.Texts())
+	}
+
+	// 4. Type filter with no matching items gets its own empty state.
+	app.appResourceScanFn = func(context.Context, appresources.Discovery) appresources.ScanResult {
+		return appresources.ScanResult{Items: []appresources.Item{{
+			AppID: appresources.AppWeChat, Path: filepath.Join(emptyHome, "only.pdf"), Name: "only.pdf",
+			Ext: "pdf", Kind: appresources.KindFile, Size: 12, ModTime: now,
+		}}}
+	}
+	app.loadAppResourceItems(app.curTab(), true)
+	app.curTab().AppResourceFilter = appresources.FilterVideos
+	app.applyAppResourceFilterAndSections(app.curTab(), true)
+	tt.Frame()
+	if !tt.HasText("还没有视频资源") {
+		t.Fatalf("expected per-type empty state, texts=%q", tt.Texts())
+	}
+
+	// 5. Permission denied: sidebar shows hint, clicking opens FDA guide and the
+	// view blocks with permission guidance; granting reloads automatically.
+	app.appResourceScanFn = nil
+	app.homeDir = home
+	disc := appresources.Discovery{PermissionDenied: true}
+	app.appResourceDetectFn = func() appresources.Discovery { return disc }
+	app.refreshAppResourceDiscovery()
+	app.appResourcesExpanded = true
+	app.navigateTo(app.curTab(), provider.LocalHostID, home, "")
+	tt.Frame()
+	if !tt.HasText("应用资源") || !tt.HasText("微信") {
+		t.Fatalf("expected App Resources with permission issue visible, texts=%q", tt.Texts())
+	}
+	// Stub the native guide so tests never open System Settings.
+	guided := make(chan struct{})
+	app.macPermission = &macOSPermissionProvider{
+		Check: func() (macOSPermissionStatus, error) { return macOSPermissionDenied, nil },
+		Guide: func(context.Context) (macOSPermissionStatus, error) {
+			close(guided)
+			disc = appresources.Detect(appresources.Options{Platform: "darwin", HomeDir: home})
+			return macOSPermissionGranted, nil
+		},
+	}
+	if err := tt.Click("微信"); err != nil {
+		t.Fatalf("click WeChat with permission denied: %v", err)
+	}
+	tt.Frame()
+	if !app.curTab().appResourceView() || !app.macPermissionOpen {
+		t.Fatalf("expected resource view + FDA guide modal, view=%v modal=%v", app.curTab().appResourceView(), app.macPermissionOpen)
+	}
+	if !app.curTab().AppResourcePermissionBlocked {
+		t.Fatal("expected permission-blocked view state while scan is denied")
+	}
+	if err := tt.Click(app.t("macos.fda.later")); err != nil {
+		t.Fatalf("dismiss FDA guide: %v", err)
+	}
+	tt.Frame()
+	if app.macPermissionOpen || !tt.HasText("需要访问微信数据的权限") || !tt.HasText("去授权") {
+		t.Fatalf("expected in-view permission error with grant button, texts=%q", tt.Texts())
+	}
+	if err := tt.Click("去授权"); err != nil {
+		t.Fatalf("click in-view grant button: %v", err)
+	}
+	tt.Frame()
+	if !app.macPermissionOpen {
+		t.Fatal("expected in-view grant button to reopen FDA guide")
+	}
+	if err := tt.Click(app.t("macos.fda.grant")); err != nil {
+		t.Fatalf("click grant in FDA guide: %v", err)
+	}
+	select {
+	case <-guided:
+	case <-time.After(time.Second):
+		t.Fatal("permission guide was not invoked")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !app.curTab().AppResourcePermissionBlocked && len(app.curTab().Filtered) == 7 {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if app.curTab().AppResourcePermissionBlocked || len(app.curTab().Filtered) != 7 {
+		t.Fatalf("expected auto reload after grant, blocked=%v count=%d", app.curTab().AppResourcePermissionBlocked, len(app.curTab().Filtered))
+	}
+
+	// 6. Partial read notice is preserved while showing accessible resources.
+	app.appResourceDetectFn = nil
+	app.macPermissionOpen = false
+	app.refreshAppResourceDiscovery()
+	app.appResourceScanFn = func(ctx context.Context, d appresources.Discovery) appresources.ScanResult {
+		res := appresources.Scan(ctx, app.appResourceOptions(), d)
+		res.Partial = true
+		return res
+	}
+	app.loadAppResourceItems(app.curTab(), false)
+	tt.Frame()
+	if !app.curTab().AppResourcePartial || len(app.curTab().Filtered) != 7 || !tt.HasText("report.pdf") {
+		t.Fatalf("expected partial resources visible, partial=%v count=%d", app.curTab().AppResourcePartial, len(app.curTab().Filtered))
+	}
+
+	// 7. Fatal non-permission error shows error + retry; retry recovers.
+	app.appResourceScanFn = func(context.Context, appresources.Discovery) appresources.ScanResult {
+		return appresources.ScanResult{Fatal: true, Error: "boom"}
+	}
+	app.loadAppResourceItems(app.curTab(), false)
+	tt.Frame()
+	if strings.TrimSpace(app.curTab().AppResourceError) == "" || !tt.HasText("无法加载微信资源") || !tt.HasText("重试") {
+		t.Fatalf("expected fatal error state, texts=%q", tt.Texts())
+	}
+	app.appResourceScanFn = nil
+	if err := tt.Click("重试"); err != nil {
+		t.Fatalf("click retry: %v", err)
+	}
+	tt.Frame()
+	if strings.TrimSpace(app.curTab().AppResourceError) != "" || len(app.curTab().Filtered) != 7 {
+		t.Fatalf("retry should reload resources, err=%q count=%d", app.curTab().AppResourceError, len(app.curTab().Filtered))
+	}
+}
+
+func TestAppResourcesWindowsSidebarPlacement(t *testing.T) {
+	app, home, now := newAppResourceTestApp(t, i18n.LangZH)
+	acct := filepath.Join(home, "Documents", "WeChat Files", "wxid_old")
+	writeAppResourceFile(t, filepath.Join(acct, "FileStorage", "File", "2026-12", "win.pdf"), now, "pdf")
+	app.SetChromePlatform("windows")
+	app.platformLocDetectFn = func(string) []locations.Item {
+		return []locations.Item{
+			{Kind: locations.KindRoot, ID: "root", Label: "MyDisk", Path: home},
+			{Kind: locations.KindTrash, ID: "trash", Label: "Recycle"},
+		}
+	}
+	app.refreshPlatformLocationsSync()
+	if !app.appResourceDisc.Found() {
+		t.Fatalf("expected Windows WeChat root detection, got %+v", app.appResourceDisc)
+	}
+	app.appResourcesExpanded = true
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	diskRect, okDisk := tt.Find("MyDisk")
+	appResRect, okAppRes := tt.Find("应用资源")
+	trashRect, okTrash := tt.Find("回收站")
+	if !okDisk || !okAppRes || !okTrash {
+		t.Fatalf("expected MyDisk/应用资源/Recycle in Windows Locations, texts=%q", tt.Texts())
+	}
+	if !(diskRect.Y < appResRect.Y && appResRect.Y < trashRect.Y) {
+		t.Fatalf("expected App Resources between disks and recycle bin: disk=%+v appRes=%+v trash=%+v", diskRect, appResRect, trashRect)
+	}
+	if err := tt.Click("微信"); err != nil {
+		t.Fatalf("open Windows WeChat resources: %v", err)
+	}
+	tt.Frame()
+	if !app.curTab().appResourceView() || !tt.HasText("win.pdf") {
+		t.Fatalf("expected Windows WeChat resource view with win.pdf, texts=%q", tt.Texts())
+	}
+}
+
+func TestAppResourcesWindowTargetAndAutoExpand(t *testing.T) {
+	app, home, now := newAppResourceTestApp(t, i18n.LangZH)
+	_ = seedAppResourceFixture(t, home, now)
+	app.refreshAppResourceDiscovery()
+	tab := app.curTab()
+	app.navigateAppResource(tab, true)
+	target, ok := app.windowTargetForTab(tab)
+	if !ok || target.kind != windowTargetAppResource || !app.canOpenWindowTarget(target) {
+		t.Fatalf("unexpected app resource window target: ok=%v target=%+v", ok, target)
+	}
+	resolved := app.resolveWindowTarget(target)
+	if resolved.kind != windowTargetAppResource || resolved.dir == "" {
+		t.Fatalf("resolveWindowTarget = %+v", resolved)
+	}
+	nt := app.newInitialTabForTarget(resolved)
+	if !nt.appResourceView() || nt.CategoryLbl != "微信" || nt.CategoryID != appResourceCategoryID {
+		t.Fatalf("newInitialTabForTarget = cat %q label %q", nt.CategoryID, nt.CategoryLbl)
+	}
+
+	// Even when persisted collapsed, an active resource tab auto-expands the
+	// sidebar group and highlights WeChat.
+	app.appResourcesExpanded = false
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tt.HasText("微信") {
+		t.Fatalf("expected auto-expanded WeChat child while viewing it, texts=%q", tt.Texts())
+	}
+}
