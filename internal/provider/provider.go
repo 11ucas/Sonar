@@ -68,6 +68,7 @@ const (
 type Entry struct {
 	HostID     HostID      `json:"hostId"`
 	Path       string      `json:"path"`
+	SourcePath string      `json:"sourcePath,omitempty"` // original source path when Path points to a decoded app-resource cache file
 	Name       string      `json:"name"`
 	Ext        string      `json:"ext"`
 	IsDir      bool        `json:"isDir"`

@@ -219,6 +219,9 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 	if !t.recentView() || searchOpen {
 		t.RecentMenuOpen = false
 	}
+	if !t.appResourceView() || searchOpen {
+		t.AppResourceMenuOpen = false
+	}
 	_, findTip, closeTip := a.inlineSearchLabels(t)
 	tip := findTip
 	if searchOpen {
@@ -256,6 +259,9 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 			}
 			if t.recentView() {
 				a.viewRecentSubTabCapsule(c, pane, t, searchOpen)
+			}
+			if t.appResourceView() {
+				a.viewAppResourceFilterCapsule(c, pane, t, searchOpen)
 			}
 			curMode := a.effectiveViewMode(t)
 			segGrp := fmt.Sprintf("view-mode:%d", pane.ID)
@@ -555,6 +561,16 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 				a.loadRecentItems(t, false)
 			},
 		})
+	case t.appResourceView():
+		actions = append(actions, urlBarActionDef{
+			key:  "appres:refresh",
+			icon: theme.IconRefresh,
+			tip:  a.t("app_resources.refresh"),
+			onClick: func() {
+				a.refreshAppResourceDiscovery()
+				a.loadAppResourceItems(t, false)
+			},
+		})
 	default:
 		if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
 			actions = append(actions, a.s3DirectoryActionDefs(t, s3)...)
@@ -813,6 +829,14 @@ func (a *App) viewFeatureBreadcrumbs(c *ui.Context, t *Tab) {
 		AlignItems(ui.Center).ClipX().Children(func() {
 		if t.recentView() {
 			ui.Text(c, a.t("sidebar.recent")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+			return
+		}
+		if t.appResourceView() {
+			ui.Text(c, a.appResourceLabel()).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+			if t.AppResourcePartial {
+				ic := ui.Icon(c, theme.IconWarning).Size(12, 12).TextColor(p.TextMuted)
+				a.glassTooltip(c, ic, a.t("app_resources.partial_notice"))
+			}
 			return
 		}
 		if t.spaceView() {

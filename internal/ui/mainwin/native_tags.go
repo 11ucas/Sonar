@@ -188,10 +188,10 @@ func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
 		if bg.A > 0 {
 			row.Background(bg)
 		}
-		if _, over := ui.DragOver[DragPayload](row); over {
+		if payload, over := ui.DragOver[DragPayload](row); over && !payload.CopyOnly {
 			row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 		}
-		if payload, ok := ui.Drop[DragPayload](row); ok {
+		if payload, ok := ui.Drop[DragPayload](row); ok && !payload.CopyOnly {
 			if payload.HostID == t.HostID {
 				a.applyNativeTagToPaths(payload.HostID, payload.Paths, tag)
 			} else {
@@ -243,6 +243,7 @@ func (a *App) prepareNativeTagTab(t *Tab, summary store.NativeTagSummary) {
 	t.CategoryID = nativeTagCategoryID(summary.Key)
 	t.CategoryLbl = "#" + summary.Name
 	t.CategoryTotal = summary.Count
+	t.clearAppResourceState()
 	t.resetDirectorySearch()
 	t.PathEditing = false
 	t.PathErr = ""
@@ -286,7 +287,7 @@ func (a *App) applyNativeTagToPaths(hostID provider.HostID, paths []string, summ
 }
 
 func (a *App) openNativeTagPicker(t *Tab, ent provider.Entry) {
-	if t == nil || t.recentView() || !a.eng.NativeTagsSupported(ent.HostID) || !ent.NativeTagsKnown {
+	if t == nil || t.readOnlyVirtualView() || !a.eng.NativeTagsSupported(ent.HostID) || !ent.NativeTagsKnown {
 		return
 	}
 	a.markWindowInteracted()
@@ -789,7 +790,7 @@ func (a *App) viewEntryInlineTag(c *ui.Context, t *Tab, ent provider.Entry) {
 	}
 	p := a.palette
 	native := a.eng.NativeTagsSupported(ent.HostID)
-	editable := native && ent.NativeTagsKnown && t != nil && !t.recentView()
+	editable := native && ent.NativeTagsKnown && t != nil && !t.readOnlyVirtualView()
 	cell := ui.Box(c.Key("inlinetag:" + string(ent.HostID) + ":" + ent.Path)).
 		MaxWidth(inlineNativeTagMaxWidth).Shrink(0).AlignItems(ui.Start)
 	if editable {

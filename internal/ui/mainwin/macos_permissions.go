@@ -44,6 +44,7 @@ func (a *App) applyMacOSPermissionResult(status macOSPermissionStatus, err error
 	if status == macOSPermissionGranted {
 		a.macPermissionOpen = false
 		a.refreshICloudStatus()
+		a.refreshVisibleAppResourceTabsAfterPermissionGrant()
 	}
 }
 

@@ -8,7 +8,7 @@ import (
 )
 
 func (t *Tab) supportsInlineSearch() bool {
-	return t != nil && (t.CategoryID == "" || t.recentView() || t.spaceView() || t.nativeTagView())
+	return t != nil && (t.CategoryID == "" || t.recentView() || t.spaceView() || t.nativeTagView() || t.appResourceView())
 }
 
 func (t *Tab) inlineSearchActive() bool {
@@ -27,6 +27,8 @@ func (a *App) inlineSearchLabels(t *Tab) (placeholder, findTip, closeTip string)
 		return a.t("space.find"), a.tf("space.find_tip", a.ShortcutDisplay(shortcut.ActionFind)), a.t("space.close_search")
 	case t.nativeTagView():
 		return a.t("native_tags.find"), a.tf("native_tags.find_tip", a.ShortcutDisplay(shortcut.ActionFind)), a.t("native_tags.close_search")
+	case t.appResourceView():
+		return a.t("app_resources.find"), a.tf("app_resources.find_tip", a.ShortcutDisplay(shortcut.ActionFind)), a.t("app_resources.close_search")
 	default:
 		return a.t("pane.find_directory"), a.tf("pane.find_directory_tip", a.ShortcutDisplay(shortcut.ActionFind)), a.t("pane.close_directory_search")
 	}
@@ -57,6 +59,13 @@ func (a *App) closeDirectorySearch(t *Tab) {
 	if t.spaceView() {
 		if hadQuery {
 			a.applySpaceFilterAndGroups(t, true)
+			a.syncPreviewForTab(t)
+		}
+		return
+	}
+	if t.appResourceView() {
+		if hadQuery {
+			a.applyAppResourceFilterAndSections(t, true)
 			a.syncPreviewForTab(t)
 		}
 		return
@@ -153,6 +162,11 @@ func (a *App) viewDirectorySearchInput(c *ui.Context, t *Tab) {
 		}
 		if t.spaceView() {
 			a.applySpaceFilterAndGroups(t, true)
+			a.syncPreviewForTab(t)
+			return
+		}
+		if t.appResourceView() {
+			a.applyAppResourceFilterAndSections(t, true)
 			a.syncPreviewForTab(t)
 			return
 		}

@@ -17,19 +17,20 @@ import (
 )
 
 const (
-	SettingsTabGeneral     = "general"
-	SettingsTabAppearance  = "appearance"
-	SettingsTabDevices     = "devices"
-	SettingsTabConnect     = "connect"
-	SettingsTabSync        = "sync"
-	SettingsTabShortcuts   = "shortcuts"
-	SettingsTabDefaultApps = "default_apps"
-	SettingsTabAbout       = "about"
+	SettingsTabGeneral      = "general"
+	SettingsTabAppearance   = "appearance"
+	SettingsTabDevices      = "devices"
+	SettingsTabConnect      = "connect"
+	SettingsTabSync         = "sync"
+	SettingsTabShortcuts    = "shortcuts"
+	SettingsTabDefaultApps  = "default_apps"
+	SettingsTabAppResources = "app_resources"
+	SettingsTabAbout        = "about"
 )
 
 func normalizeSettingsTab(tab string) string {
 	switch tab {
-	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabSync, SettingsTabShortcuts, SettingsTabDefaultApps, SettingsTabAbout, SettingsTabGeneral:
+	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabSync, SettingsTabShortcuts, SettingsTabDefaultApps, SettingsTabAppResources, SettingsTabAbout, SettingsTabGeneral:
 		return tab
 	default:
 		return SettingsTabGeneral
@@ -73,6 +74,9 @@ func (a *App) OpenSettingsModal(tab string) {
 	}
 	if a.settingsTab == SettingsTabDefaultApps {
 		a.refreshDefaultFolderStatus()
+	}
+	if a.settingsTab == SettingsTabAppResources {
+		a.settingsAppResourceTab = ""
 	}
 	if a.settingsTab == SettingsTabAbout {
 		a.refreshAboutAlphas()
@@ -160,6 +164,7 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				{SettingsTabSync, a.t("settings.cat_sync"), syncFeatureIcon(), false},
 				{SettingsTabShortcuts, a.t("settings.cat_shortcuts"), theme.IconKeyboard, false},
 				{SettingsTabDefaultApps, a.t("settings.cat_default_apps"), theme.IconApps, false},
+				{SettingsTabAppResources, a.t("settings.cat_app_resources"), theme.IconSparkles, false},
 				{SettingsTabAbout, a.t("settings.cat_about"), theme.IconInfo, a.updateState().HasUpdate()},
 			}
 			for _, cat := range cats {
@@ -253,6 +258,8 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				titleKey = "settings.cat_shortcuts"
 			case SettingsTabDefaultApps:
 				titleKey = "settings.cat_default_apps"
+			case SettingsTabAppResources:
+				titleKey = "settings.cat_app_resources"
 			case SettingsTabAbout:
 				titleKey = "settings.cat_about"
 			default:
@@ -318,6 +325,8 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						a.viewSettingsShortcuts(c)
 					case SettingsTabDefaultApps:
 						a.viewSettingsDefaultApps(c)
+					case SettingsTabAppResources:
+						a.viewSettingsAppResources(c)
 					case SettingsTabAbout:
 						a.viewSettingsAbout(c)
 					default:

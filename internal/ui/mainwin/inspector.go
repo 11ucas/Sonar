@@ -24,12 +24,13 @@ func (a *App) buildFileInspectInfo(ent provider.Entry) FileInspectInfo {
 	if ent.Path == "" {
 		return FileInspectInfo{}
 	}
+	displayPath := entryDisplaySourcePath(ent)
 	fi := FileInspectInfo{
-		Path:      ent.Path,
-		ParentDir: dirPathForHost(ent.HostID, ent.Path),
+		Path:      displayPath,
+		ParentDir: dirPathForHost(ent.HostID, displayPath),
 		Ext:       strings.TrimPrefix(strings.ToLower(ent.Ext), "."),
 	}
-	if ent.HostID == provider.LocalHostID {
+	if ent.HostID == provider.LocalHostID && strings.TrimSpace(ent.SourcePath) == "" {
 		if st, err := os.Stat(ent.Path); err == nil {
 			fi.Mode = st.Mode().Perm()
 			fi.HasMode = true
@@ -103,6 +104,9 @@ func (a *App) viewNativeImageInspector(c *ui.Context, dirTab *Tab, pt *PreviewTa
 			if pt.InspectGeneralOpen {
 				ui.Column(c).FillWidth().Gap(7).Children(func() {
 					dispParent := pt.InspectInfo.ParentDir
+					if ent.SourcePath != "" {
+						dispParent = ent.SourcePath
+					}
 					if isS3Host(ent.HostID) {
 						dispParent = a.compactDisplayPath(ent.HostID, dispParent)
 					} else if a.homeDir != "" && strings.HasPrefix(dispParent, a.homeDir) {
@@ -233,6 +237,9 @@ func (a *App) viewNativeFileInspector(c *ui.Context, dirTab *Tab, pt *PreviewTab
 			if pt.InspectGeneralOpen {
 				ui.Column(c).FillWidth().Gap(7).Children(func() {
 					dispParent := pt.InspectInfo.ParentDir
+					if ent.SourcePath != "" {
+						dispParent = ent.SourcePath
+					}
 					if a.isLocalMacApp(ent) && ent.Path != "" {
 						dispParent = ent.Path
 					} else if dispParent == "" && ent.Path != "" {

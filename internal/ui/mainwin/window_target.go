@@ -17,6 +17,7 @@ const (
 	windowTargetRecent
 	windowTargetNativeTag
 	windowTargetSpace
+	windowTargetAppResource
 	windowTargetImageEditor
 )
 
@@ -87,6 +88,11 @@ func NewRecentWindowTarget(subTab recent.TabKind) WindowTarget {
 	return WindowTarget{kind: windowTargetRecent, hostID: provider.LocalHostID, recentTab: subTab}
 }
 
+// NewAppResourceWindowTarget targets the local App Resources → WeChat view.
+func NewAppResourceWindowTarget() WindowTarget {
+	return WindowTarget{kind: windowTargetAppResource, hostID: provider.LocalHostID}
+}
+
 // NewNativeTagWindowTarget targets a Finder tag collection on hostID.
 func NewNativeTagWindowTarget(hostID provider.HostID, tag store.NativeTagSummary) WindowTarget {
 	if hostID == "" {
@@ -101,6 +107,9 @@ func (a *App) windowTargetForTab(t *Tab) (WindowTarget, bool) {
 	}
 	if t.recentView() {
 		return NewRecentWindowTarget(t.RecentTab), true
+	}
+	if t.appResourceView() {
+		return NewAppResourceWindowTarget(), true
 	}
 	if t.spaceView() {
 		return NewSpaceWindowTarget(), true
@@ -133,6 +142,8 @@ func (a *App) canOpenWindowTarget(target WindowTarget) bool {
 		return true
 	case windowTargetRecent:
 		return target.hostID == provider.LocalHostID
+	case windowTargetAppResource:
+		return target.hostID == provider.LocalHostID && a.appResourcesSupportedPlatform()
 	case windowTargetNativeTag:
 		if strings.TrimSpace(target.tag.Key) == "" {
 			return false
@@ -195,6 +206,13 @@ func (a *App) resolveWindowTarget(target WindowTarget) WindowTarget {
 		}
 		target.hostID = provider.LocalHostID
 		target.dir = cleanPathForHost(provider.LocalHostID, dir)
+	case windowTargetAppResource:
+		dir := a.hostHomeDir(provider.LocalHostID)
+		if strings.TrimSpace(dir) == "" {
+			dir = "/"
+		}
+		target.hostID = provider.LocalHostID
+		target.dir = cleanPathForHost(provider.LocalHostID, dir)
 	case windowTargetNativeTag:
 		if target.hostID == "" {
 			target.hostID = provider.LocalHostID
@@ -238,6 +256,8 @@ func (a *App) newInitialTabForTarget(target WindowTarget) *Tab {
 		a.prepareSpaceTab(t)
 	case windowTargetRecent:
 		a.prepareRecentTab(t, target.recentTab)
+	case windowTargetAppResource:
+		a.prepareAppResourceTab(t)
 	case windowTargetNativeTag:
 		a.prepareNativeTagTab(t, target.tag)
 	}

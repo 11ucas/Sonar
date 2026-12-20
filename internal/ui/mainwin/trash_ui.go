@@ -301,6 +301,7 @@ func (a *App) prepareTrashTab(t *Tab, pushHistory bool) {
 	t.RecentSections = nil
 	t.RecentListRows = nil
 	t.recentEntryToRow = nil
+	t.clearAppResourceState()
 	t.TrashView = true
 	t.TrashItems = nil
 	t.ViewMode = ViewList
@@ -627,10 +628,10 @@ func (a *App) viewSidebarInAppTrashRow(c *ui.Context, t *Tab, icon *ui.SVG, icon
 	p := a.palette
 	active := t != nil && t.trashView()
 	row := a.sidebarRow(c.Key("sidebar:loc:trash-inapp"), icon, iconColor, label, 0, false, active, ui.Color{})
-	if payload, over := ui.DragOver[DragPayload](row); over && payload.HostID == provider.LocalHostID && len(payload.Paths) > 0 {
+	if payload, over := ui.DragOver[DragPayload](row); over && !payload.CopyOnly && payload.HostID == provider.LocalHostID && len(payload.Paths) > 0 {
 		row.Border(1, p.AccentDanger).Background(p.BgHover)
 	}
-	if payload, ok := ui.Drop[DragPayload](row); ok && payload.HostID == provider.LocalHostID {
+	if payload, ok := ui.Drop[DragPayload](row); ok && !payload.CopyOnly && payload.HostID == provider.LocalHostID {
 		a.trashDroppedPaths(t, payload.Paths)
 	}
 	row.PopoverMenu(func(m *ui.Menu) {

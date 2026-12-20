@@ -143,6 +143,7 @@ type Config struct {
 	HostFavorites        []HostFavoritesConfig       `toml:"host_favorites,omitempty"`
 	MacOSFDAPrompted     bool                        `toml:"macos_fda_prompted,omitempty"`
 	ICloudEnabled        bool                        `toml:"icloud_enabled,omitempty"`
+	AppResourcesEnabled  map[string]bool             `toml:"app_resources_enabled,omitempty"`
 	Connect              ConnectConfig               `toml:"connect"`
 }
 
