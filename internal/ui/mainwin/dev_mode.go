@@ -32,6 +32,12 @@ func (a *App) activeDevModeTab() *Tab {
 	return t
 }
 
+// usesWorkspaceDevTopBar reports whether the active Dev Mode workspace renders
+// one full-width top bar spanning both the main workspace and Dev sidebar.
+func (a *App) usesWorkspaceDevTopBar() bool {
+	return a.activeDevModeTab() != nil && a.dirLeafCount() == 1
+}
+
 // previewSplitBoundsForTab returns split minimums adjusted for Dev Mode.
 func (a *App) previewSplitBoundsForTab(t *Tab, leafCount int) (sideMin, mainMin float32) {
 	sideMin, mainMin = previewSplitBoundsForLeafCount(leafCount)
@@ -53,7 +59,11 @@ func (a *App) viewDevModeSidebar(c *ui.Context, t *Tab) {
 	sidebar.Children(func() {
 		scroll := ui.Scroll(c.Key("dev-sidebar-scroll")).FillWidth().Grow(1)
 		scroll.Children(func() {
-			ui.Column(c.Key("dev-sidebar-content")).FillWidth().Padding(12, 12, 12, 12).Gap(4).Children(func() {
+			topPad := float32(12)
+			if a.usesWorkspaceDevTopBar() {
+				topPad = dirPaneTabsHeaderHeight + 6
+			}
+			ui.Column(c.Key("dev-sidebar-content")).FillWidth().Padding(topPad, 12, 12, 12).Gap(4).Children(func() {
 				a.viewDevSidebarWorktreeRow(c, t)
 				a.viewDevSidebarBranchRow(c, t)
 				a.viewDevSidebarChangesRow(c, t)

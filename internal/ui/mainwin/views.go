@@ -678,11 +678,21 @@ func (a *App) viewWorkspace(c *ui.Context) {
 		})
 	}
 	if devTab := a.activeDevModeTab(); devTab != nil {
-		ui.Row(c.Key("workspace:dev-mode")).Fill().Background(p.BgCanvas).Children(func() {
-			ui.Box(c.Key("workspace:dev-main")).Grow(1).MinWidth(0).FillHeight().Children(func() {
-				renderMain()
+		singlePane := a.dirLeafCount() == 1
+		ui.Box(c.Key("workspace:dev-mode")).Fill().Background(p.BgCanvas).Children(func() {
+			ui.Row(c.Key("workspace:dev-mode-row")).Fill().Children(func() {
+				ui.Box(c.Key("workspace:dev-main")).Grow(1).MinWidth(0).FillHeight().Children(func() {
+					renderMain()
+				})
+				a.viewDevModeSidebar(c, devTab)
 			})
-			a.viewDevModeSidebar(c, devTab)
+			// Dev Mode's top bar spans the entire workspace, passing across the
+			// right-hand Dev sidebar so sidebar content starts beneath it.
+			if singlePane {
+				if pane := a.activeDirPane(); pane != nil {
+					a.viewDirPaneTopBar(c, pane, pane.activeTab(), dirPanePos{topEdge: true, topLeft: true, topRight: true}, 1)
+				}
+			}
 		})
 		return
 	}

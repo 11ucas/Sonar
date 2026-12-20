@@ -164,7 +164,9 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 					},
 				)
 			}
-			a.viewDirPaneTopBar(c, pane, t, pos, leafCount)
+			if !a.usesWorkspaceDevTopBar() {
+				a.viewDirPaneTopBar(c, pane, t, pos, leafCount)
+			}
 		})
 	})
 }
