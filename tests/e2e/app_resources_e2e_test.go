@@ -146,7 +146,7 @@ func TestE2EAppResourcesWeChatReadOnlyView(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	for _, want := range []string{"应用资源", "微信", "report.pdf", "secret.dat", "photo.png", "暂不支持预览", "全部", "文件", "图片", "视频"} {
+	for _, want := range []string{"应用资源", "微信", "report.pdf", "secret.dat", "photo.png", "暂不支持预览", "全部"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected %q in App Resources → WeChat view, got texts %q", want, tt.Texts())
 		}
@@ -173,16 +173,24 @@ func TestE2EAppResourcesWeChatReadOnlyView(t *testing.T) {
 	tt.CloseMenu()
 	tt.Frame()
 
-	// Type filter switches to the images (decoded PNG + undecoded dat).
+	// Type filter dropdown: open the compact capsule, then choose 文件 / 图片.
+	if err := tt.Click("全部"); err != nil {
+		t.Fatalf("open filter dropdown: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("文件"); err != nil {
-		t.Fatalf("click 文件 filter: %v", err)
+		t.Fatalf("choose 文件 filter: %v", err)
 	}
 	tt.Frame()
 	if tt.HasText("photo.png") || tt.HasText("secret.dat") {
 		t.Fatalf("files filter should hide images: %q", tt.Texts())
 	}
+	if err := tt.Click("文件"); err != nil {
+		t.Fatalf("reopen filter dropdown: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("图片"); err != nil {
-		t.Fatalf("click 图片 filter: %v", err)
+		t.Fatalf("choose 图片 filter: %v", err)
 	}
 	tt.Frame()
 	if !tt.HasText("photo.png") || !tt.HasText("secret.dat") || tt.HasText("report.pdf") {

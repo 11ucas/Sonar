@@ -130,6 +130,7 @@ type Tab struct {
 	recentLastLoad       time.Time
 	AppResourceItems     []appresources.Item
 	AppResourceFilter    appresources.Filter
+	AppResourceMenuOpen  bool
 	AppResourceSections  []appResourceSection
 	AppResourceListRows  []appResourceListRow
 	appResourceEntryToRow map[int]int
@@ -743,6 +744,12 @@ type App struct {
 	appResourceDetectFn    func() appresources.Discovery
 	appResourceScanFn      func(context.Context, appresources.Discovery) appresources.ScanResult
 	appResourceLoadAsyncFn func(func())
+
+	// Lazy full-resolution WXGF decode cache for previews (never populated during scan).
+	appResourceFullMu      sync.Mutex
+	appResourceFullPaths   map[string]string
+	appResourceFullPending map[string]bool
+	appResourceFullFailed  map[string]bool
 
 	// Trash view feedback and injectable service for tests.
 	trashNotice string
@@ -3719,6 +3726,11 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 		a.statusNote = a.t("app_resources.unsupported_preview")
 		return
 	}
+	if t != nil && t.appResourceView() {
+		if fullPath := a.appResourceDecodedFullPath(ent.SourcePath); fullPath != "" && !ent.IsDir {
+			ent = appResourceWithContent(ent, fullPath, strings.TrimPrefix(strings.ToLower(filepath.Ext(fullPath)), "."))
+		}
+	}
 	if a.isLocalMacApp(ent) {
 		a.launchLocalPath(ent.Path)
 		return
@@ -4117,11 +4129,13 @@ func (a *App) dragPayloadFor(t *Tab, ent provider.Entry, idx int) DragPayload {
 		ents := a.selectedEntries(t)
 		paths := make([]string, 0, len(ents))
 		for _, e := range ents {
-			paths = append(paths, e.Path)
+			path, _ := a.appResourceEffectiveExportPath(t, e)
+			paths = append(paths, path)
 		}
 		return DragPayload{HostID: ent.HostID, Paths: paths, CopyOnly: copyOnly}
 	}
-	return DragPayload{HostID: ent.HostID, Paths: []string{ent.Path}, IsDir: ent.IsDir && !a.isLocalMacApp(ent), CopyOnly: copyOnly}
+	path, _ := a.appResourceEffectiveExportPath(t, ent)
+	return DragPayload{HostID: ent.HostID, Paths: []string{path}, IsDir: ent.IsDir && !a.isLocalMacApp(ent), CopyOnly: copyOnly}
 }
 
 // handleDropToDir moves (same-host, single undoable batch with conflict resolution) or transfers (cross-host) dragged items into dstDir.
@@ -4221,12 +4235,13 @@ func (a *App) copyEntriesToClipboard(t *Tab, ents []provider.Entry, cut bool) {
 	items := make([]fileops.ClipboardItem, 0, len(ents))
 	paths := make([]string, 0, len(ents))
 	for _, e := range ents {
-		name := e.Name
+		exportPath, exportName := a.appResourceEffectiveExportPath(t, e)
+		name := exportName
 		if name == "" {
-			name = spaceBaseName(e.Path)
+			name = spaceBaseName(exportPath)
 		}
-		items = append(items, fileops.ClipboardItem{HostID: e.HostID, Path: e.Path, Name: name, IsDir: e.IsDir})
-		paths = append(paths, e.Path)
+		items = append(items, fileops.ClipboardItem{HostID: e.HostID, Path: exportPath, Name: name, IsDir: e.IsDir})
+		paths = append(paths, exportPath)
 	}
 	cb := a.ensureClipboard()
 	a.setClipboardEntries(cb, items, cut)

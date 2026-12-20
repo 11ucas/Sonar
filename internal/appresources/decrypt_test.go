@@ -19,12 +19,13 @@ var (
 )
 
 func testWXGFPayload() []byte {
-	// Minimal WXGF header followed by an HEVC VPS start code.
-	payload := []byte{'w', 'x', 'g', 'f', 19, 0, 2, 4}
-	payload = append(payload, bytes.Repeat([]byte{0}, 11)...)
-	payload = append(payload, 0x00, 0x00, 0x00, 0x01, 0x40, 0x01)
-	payload = append(payload, bytes.Repeat([]byte{0x22}, 80)...)
-	return payload
+	// Minimal WXGF header + 4-byte big-endian partition size + HEVC VPS start code.
+	stream := append([]byte{0x00, 0x00, 0x00, 0x01, 0x40, 0x01}, bytes.Repeat([]byte{0x22}, 80)...)
+	payload := make([]byte, 23)
+	copy(payload, []byte("wxgf"))
+	payload[4] = 19
+	binary.BigEndian.PutUint32(payload[19:23], uint32(len(stream)))
+	return append(payload, stream...)
 }
 
 func testV2AESKey(code uint64, account string) []byte {

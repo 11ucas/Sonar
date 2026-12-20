@@ -188,27 +188,45 @@ func TestAppResourcesWeChatSidebarViewAndFilters(t *testing.T) {
 		}
 	}
 
-	for _, want := range []string{"微信", "全部", "文件", "图片", "视频", "今天 · 5", "昨天 · 1", "11月30日 · 1", "report.pdf", "secret.dat", "暂不支持预览"} {
+	for _, want := range []string{"微信", "全部", "今天 · 5", "昨天 · 1", "11月30日 · 1", "report.pdf", "secret.dat", "暂不支持预览"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected %q in WeChat resource view; texts=%q", want, tt.Texts())
 		}
 	}
-	if capsuleRect, ok := tt.Find("全部"); !ok || capsuleRect.Y >= dirPaneTabsHeaderHeight {
-		t.Fatalf("expected filter capsule in topbar, ok=%v rect=%+v", ok, capsuleRect)
+	capsuleRect, ok := tt.Find("全部")
+	if !ok || capsuleRect.Y >= dirPaneTabsHeaderHeight {
+		t.Fatalf("expected filter dropdown capsule in topbar, ok=%v rect=%+v", ok, capsuleRect)
 	}
-
-	// Type filters (Files first: "文件" is unique because file rows show their
-	// extension in the subtitle column).
+	if tab.AppResourceMenuOpen {
+		t.Fatal("filter dropdown should start closed")
+	}
+	capsuleX, capsuleY := capsuleRect.X+capsuleRect.W/2, capsuleRect.Y+capsuleRect.H/2
+	openFilterMenu := func() {
+		t.Helper()
+		tt.ClickAt(capsuleX, capsuleY)
+		tt.Frame()
+		if !tab.AppResourceMenuOpen {
+			t.Fatalf("expected filter dropdown to open; texts=%q", tt.Texts())
+		}
+	}
+	openFilterMenu()
+	for _, want := range []string{"全部", "文件", "图片", "视频"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected filter menu option %q, texts=%q", want, tt.Texts())
+		}
+	}
+	// Files filter.
 	if err := tt.Click("文件"); err != nil {
-		t.Fatalf("click Files filter: %v", err)
+		t.Fatalf("choose Files filter: %v", err)
 	}
 	tt.Frame()
-	if tab.AppResourceFilter != appresources.FilterFiles || len(tab.Filtered) != 4 {
-		t.Fatalf("file filter = %q count=%d", tab.AppResourceFilter, len(tab.Filtered))
+	if tab.AppResourceMenuOpen || tab.AppResourceFilter != appresources.FilterFiles || len(tab.Filtered) != 4 {
+		t.Fatalf("file filter = %q menuOpen=%v count=%d", tab.AppResourceFilter, tab.AppResourceMenuOpen, len(tab.Filtered))
 	}
 	// Images keeps photo.jpg and encrypted secret.dat.
+	openFilterMenu()
 	if err := tt.Click("图片"); err != nil {
-		t.Fatalf("click Images filter: %v", err)
+		t.Fatalf("choose Images filter: %v", err)
 	}
 	tt.Frame()
 	if tab.AppResourceFilter != appresources.FilterImages {
@@ -221,13 +239,15 @@ func TestAppResourcesWeChatSidebarViewAndFilters(t *testing.T) {
 		t.Fatalf("unexpected image filter UI: %q", tt.Texts())
 	}
 	// Videos filter.
+	openFilterMenu()
 	if err := tt.Click("视频"); err != nil {
-		t.Fatalf("click Videos filter: %v", err)
+		t.Fatalf("choose Videos filter: %v", err)
 	}
 	tt.Frame()
 	if tab.AppResourceFilter != appresources.FilterVideos || len(tab.Filtered) != 1 || tab.Filtered[0].Name != "clip.mp4" {
 		t.Fatalf("video filter = %q %+v", tab.AppResourceFilter, tab.Filtered)
 	}
+	openFilterMenu()
 	if err := tt.Click("全部"); err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +294,7 @@ func TestAppResourcesWeChatSidebarViewAndFilters(t *testing.T) {
 	// Language switch updates labels and date section titles.
 	app.SetLanguage(i18n.LangEN)
 	tt.Frame()
-	if !tt.HasText("Today · 5") || !tt.HasText("Yesterday · 1") || !tt.HasText("All") || !tt.HasText("Files") {
+	if !tt.HasText("Today · 5") || !tt.HasText("Yesterday · 1") || !tt.HasText("All") {
 		t.Fatalf("expected English resource UI after language switch, texts=%q", tt.Texts())
 	}
 }
@@ -704,6 +724,34 @@ func TestAppResourcesDecryptedImagesExportAndThumbnailFallback(t *testing.T) {
 	if tt.HasText("wxgf_t.dat") {
 		t.Fatal("thumbnail dat must not be listed separately")
 	}
+	// Once a lazy full-resolution decode exists, previews and exports prefer it.
+	fullCachePath := filepath.Join(home, "wxgf-full.png")
+	if err := os.WriteFile(fullCachePath, pngBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app.appResourceFullMu.Lock()
+	app.appResourceFullDataLocked()
+	app.appResourceFullPaths[wxgfPath] = fullCachePath
+	app.appResourceFullMu.Unlock()
+	resolved, pending := app.appResourceResolveFullPreview(tab, wxgf)
+	if pending || resolved.Path != fullCachePath || resolved.Ext != "png" || resolved.Name != "wxgf.png" || resolved.SourcePath != wxgfPath {
+		t.Fatalf("full preview resolve = %+v pending=%v", resolved, pending)
+	}
+	wxgfIdx := -1
+	for i, ent := range tab.Filtered {
+		if ent.Path == wxgf.Path {
+			wxgfIdx = i
+			break
+		}
+	}
+	if wxgfIdx < 0 {
+		t.Fatal("wxgf entry not found")
+	}
+	wxgfDragPayload := app.dragPayloadFor(tab, wxgf, wxgfIdx)
+	if !wxgfDragPayload.CopyOnly || len(wxgfDragPayload.Paths) != 1 || wxgfDragPayload.Paths[0] != fullCachePath {
+		t.Fatalf("wxgf drag should prefer full decode, got %+v", wxgfDragPayload)
+	}
+
 	// Grid mode renders decoded image tiles with the thumbnail fallback badge.
 	app.SetViewModeForTab(tab, ViewGrid)
 	tt.Frame()

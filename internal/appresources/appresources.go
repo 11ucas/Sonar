@@ -49,6 +49,7 @@ type Item struct {
 	Decoded       bool   // ContentPath points to a decoded preview/export image
 	ContentPath   string // decoded local cache file used for preview, thumbnails and export
 	ThumbnailOnly bool   // WXGF original shown through WeChat's generated thumbnail
+	AccountID     string // WeChat account directory id used to derive V2 keys lazily
 }
 
 // MatchesFilter reports whether the item belongs to the selected type filter.

@@ -261,6 +261,7 @@ func (st *scanStats) addDecodedItem(path, displayName, ext string, info fs.FileI
 		Decoded:       true,
 		ContentPath:   contentPath,
 		ThumbnailOnly: thumbnailOnly,
+		AccountID:     st.accountID,
 	})
 }
 
@@ -562,7 +563,7 @@ func wechatCacheVersionPrefix(size int64, mod time.Time) string {
 	return fmt.Sprintf("%d_%d_", size, mod.UnixNano())
 }
 
-func findCachedDecoded(opts Options, sourcePath string, size int64, mod time.Time) (contentPath, displayName, ext, mode string, ok bool) {
+func findCachedDecodedWithMode(opts Options, sourcePath string, size int64, mod time.Time, wantMode string) (contentPath, displayName, ext, mode string, ok bool) {
 	hashDir := filepath.Join(wechatCacheRoot(opts), wechatCacheHash(sourcePath))
 	entries, err := os.ReadDir(hashDir)
 	if err != nil {
@@ -574,6 +575,9 @@ func findCachedDecoded(opts Options, sourcePath string, size int64, mod time.Tim
 			continue
 		}
 		modeName := strings.TrimPrefix(entry.Name(), prefix)
+		if wantMode != "" && modeName != wantMode {
+			continue
+		}
 		switch modeName {
 		case "full", "hd", "thumb":
 		default:
@@ -596,6 +600,10 @@ func findCachedDecoded(opts Options, sourcePath string, size int64, mod time.Tim
 		}
 	}
 	return "", "", "", "", false
+}
+
+func findCachedDecoded(opts Options, sourcePath string, size int64, mod time.Time) (contentPath, displayName, ext, mode string, ok bool) {
+	return findCachedDecodedWithMode(opts, sourcePath, size, mod, "")
 }
 
 func writeCachedDecoded(opts Options, sourcePath, displayName, ext, mode string, size int64, mod time.Time, data []byte) (string, error) {

@@ -698,61 +698,75 @@ func (a *App) appResourceFilterKey(f appresources.Filter) string {
 	return filepath.Clean(string(f))
 }
 
+func (a *App) setAppResourceFilter(t *Tab, f appresources.Filter) {
+	if t == nil || !t.appResourceView() {
+		return
+	}
+	f = normalizeAppResourceFilter(f)
+	if normalizeAppResourceFilter(t.AppResourceFilter) == f {
+		return
+	}
+	t.AppResourceMenuOpen = false
+	a.markWindowInteracted()
+	a.focusPaneForTab(t)
+	t.AppResourceFilter = f
+	a.applyAppResourceFilterAndSections(t, true)
+	if t == a.curTab() {
+		a.syncPreviewForTab(t)
+	}
+}
+
+func (a *App) buildAppResourceFilterMenu(m *ui.Menu, t *Tab) {
+	if t == nil || !t.appResourceView() {
+		return
+	}
+	cur := normalizeAppResourceFilter(t.AppResourceFilter)
+	for _, opt := range a.appResourceTypeOrder() {
+		f := opt
+		if m.Item(a.appResourceFilterLabel(f)).Radio(cur == f).Chosen() {
+			a.setAppResourceFilter(t, f)
+		}
+	}
+}
+
 func (a *App) viewAppResourceFilterCapsule(c *ui.Context, pane *DirPane, t *Tab, hidden bool) {
 	if t == nil || pane == nil || !t.appResourceView() {
 		return
 	}
 	p := a.palette
 	prefs := c.Preferences()
-	group := fmt.Sprintf("appres-filter:%d", pane.ID)
-	shell := ui.Row(c.Key(fmt.Sprintf("appres-filter-group:%d", pane.ID))).
-		Shrink(0).Height(topbarControlSize).Padding(dirPaneFeatureGroupPad).Radius(99).
-		AlignItems(ui.Center).Gap(0)
-	style := topbarControlStyleFor(p, prefs, topbarControlDefault)
-	shell = a.styleTopbarGlassSurface(c, shell, style.surface, topbarControlGlassMaterialFor(p, topbarControlDefault, !hidden), true)
 	cur := normalizeAppResourceFilter(t.AppResourceFilter)
-	shell.Children(func() {
-		for _, opt := range a.appResourceTypeOrder() {
-			f := opt
-			active := cur == f
-			label := a.appResourceFilterLabel(f)
-			btn := ui.Box(c.Key(fmt.Sprintf("appres-seg:%d:%s", pane.ID, a.appResourceFilterKey(f)))).
-				Height(topbarSegmentItemHeight).PaddingX(9).Shrink(0).Radius(99).
-				AlignItems(ui.Center).Justify(ui.Center)
-			if !hidden {
-				btn.Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label)
-			}
-			targetFg := p.TextSecondary
-			if active {
-				targetFg = p.TextPrimary
-			} else if !hidden && btn.Hovered() {
-				targetFg = p.TextPrimary
-			}
-			fg := btn.AnimateColor("seg-fg", targetFg, hoverColorAnim)
-			btn.Children(func() {
-				if active {
-					a.glassLensIndicator(c, group, 99)
-				}
-				ui.Text(c, label).FontSize(11.5).FontWeight(func() int {
-					if active {
-						return 500
-					}
-					return 400
-				}()).TextColor(fg).SingleLine()
-			})
-			if !hidden && btn.Clicked() {
-				if normalizeAppResourceFilter(t.AppResourceFilter) != f {
-					a.markWindowInteracted()
-					a.focusPaneForTab(t)
-					t.AppResourceFilter = f
-					a.applyAppResourceFilterAndSections(t, true)
-					if t == a.curTab() {
-						a.syncPreviewForTab(t)
-					}
-				}
-			}
+	label := a.appResourceFilterLabel(cur)
+	btn := ui.Row(c.Key(fmt.Sprintf("appres-filter-capsule:%d", pane.ID))).
+		Shrink(0).Height(topbarControlSize).PaddingX(10).Radius(99).
+		AlignItems(ui.Center).Gap(5)
+	state := topbarControlDefault
+	if !hidden {
+		btn.Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label)
+		a.glassTooltip(c, btn, a.t("app_resources.filter_tip"))
+		if t.AppResourceMenuOpen {
+			state = topbarControlNeutralActive
+		} else if btn.Hovered() {
+			state = topbarControlHover
 		}
+	}
+	style := topbarControlStyleFor(p, prefs, state)
+	fg := btn.AnimateColor("appres-filter-fg", style.foreground, hoverColorAnim)
+	btn = a.styleTopbarGlassSurface(c, btn, style.surface, topbarControlGlassMaterialFor(p, state, !hidden), true)
+	btn.Children(func() {
+		ui.Icon(c, theme.IconFilter).Size(13, 13).TextColor(fg)
+		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(fg).SingleLine()
+		a.viewAnimatedChevron(c, fmt.Sprintf("appres-filter-chevron:%d", pane.ID), !hidden && t.AppResourceMenuOpen, 11, p.TextMuted)
 	})
+	if !hidden {
+		opts := a.featureMenuButtonOptions()
+		opts.Open = &t.AppResourceMenuOpen
+		opts.At = ui.AnchorBottomEnd
+		opts.Self = ui.AnchorTopEnd
+		btn.PopoverMenuButton(func(m *ui.Menu) {
+			a.buildAppResourceFilterMenu(m, t)
+		}, opts)
+	}
 }
 
 func (a *App) viewAppResourceSectionHeader(c *ui.Context, key, title string, count int, topPad float32) {

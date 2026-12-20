@@ -219,6 +219,9 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 	if !t.recentView() || searchOpen {
 		t.RecentMenuOpen = false
 	}
+	if !t.appResourceView() || searchOpen {
+		t.AppResourceMenuOpen = false
+	}
 	_, findTip, closeTip := a.inlineSearchLabels(t)
 	tip := findTip
 	if searchOpen {
