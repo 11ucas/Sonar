@@ -137,12 +137,12 @@ by_key = {}
 for line in lines:
     key = line.split(" ")[3]
     by_key[key] = line
-video = by_key["s3://sonar-releases/website/media/zh/hero.mp4"]
+video = by_key["s3://sonar-releases/media/zh/hero.mp4"]
 assert "--content-type video/mp4" in video, video
 assert "--cache-control public, max-age=31536000, immutable" in video, video
-poster = by_key["s3://sonar-releases/website/media/en/hero-poster.jpg"]
+poster = by_key["s3://sonar-releases/media/en/hero-poster.jpg"]
 assert "--content-type image/jpeg" in poster, poster
-image = by_key["s3://sonar-releases/website/media/zh/01-platforms.png"]
+image = by_key["s3://sonar-releases/media/zh/01-platforms.png"]
 assert "--content-type image/png" in image, image
 print("publish-media ok")
 PY

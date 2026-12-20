@@ -207,7 +207,7 @@ publish_media() {
   while IFS= read -r -d '' f; do
     rel="${f#${dir}/}"
     ct="$(content_type_for "${f}")"
-    aws s3 cp "${f}" "s3://${bucket}/website/media/${rel}" \
+    aws s3 cp "${f}" "s3://${bucket}/media/${rel}" \
       --endpoint-url "${R2_ENDPOINT}" \
       --content-type "${ct}" \
       --cache-control "public, max-age=31536000, immutable" \

@@ -4,5 +4,6 @@ out/
 dist/
 .vite/
 public/media/
+src/generated/
 next-env.d.ts
 *.tsbuildinfo
