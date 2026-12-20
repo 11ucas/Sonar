@@ -109,6 +109,9 @@ func TestAddDeviceModalRadioCardsOptionalityCheckboxesAndTooltips(t *testing.T) 
 	if !hasAccessTooltip(tt, app.t("s3.prefix_tip")) || !hasAccessTooltip(tt, app.t("s3.profile_tip")) {
 		t.Fatalf("expected S3 prefix and profile tooltips")
 	}
+	if !tt.HasText(app.t("s3.external_url")) || !hasAccessTooltip(tt, app.t("s3.external_url_tip")) {
+		t.Fatalf("expected S3 external link base URL field and tooltip in the main form")
+	}
 
 	readOnlyCB, ok := tt.AccessByRole(ui.RoleCheckBox, app.t("s3.read_only"))
 	if !ok || readOnlyCB.Checked || readOnlyCB.Description != app.t("s3.read_only_tip") {
@@ -377,10 +380,16 @@ func TestAddDeviceModalDomesticCloudStoragePresets(t *testing.T) {
 	app.selectS3Preset("aliyun-oss")
 	app.s3Config.Bucket = "demo-bucket"
 	app.s3Config.Region = "oss-cn-shanghai"
+	app.s3Config.ExternalURL = " https://cdn.example.com/files/ "
 	cfg, ok := app.prepareS3Config()
-	if !ok || cfg.Region != "cn-shanghai" || cfg.Provider != "aliyun-oss" || !cfg.Manual {
-		t.Fatalf("expected Aliyun oss- region prefix to normalize cleanly, got ok=%v cfg=%+v err=%q", ok, cfg, app.addHostErr)
+	if !ok || cfg.Region != "cn-shanghai" || cfg.Provider != "aliyun-oss" || !cfg.Manual || cfg.ExternalURL != "https://cdn.example.com/files" {
+		t.Fatalf("expected Aliyun oss- region prefix and external URL to normalize cleanly, got ok=%v cfg=%+v err=%q", ok, cfg, app.addHostErr)
 	}
+	app.s3Config.ExternalURL = "ftp://cdn.example.com"
+	if _, ok := app.prepareS3Config(); ok || app.addHostErr != app.t("s3.external_url_invalid") {
+		t.Fatalf("expected invalid external URL to fail prepareS3Config, ok=%v err=%q", ok, app.addHostErr)
+	}
+	app.s3Config.ExternalURL = ""
 	app.s3Config.Region = "bad/region"
 	if _, ok := app.prepareS3Config(); ok || app.addHostErr == "" {
 		t.Fatalf("expected invalid region slug to fail prepareS3Config")

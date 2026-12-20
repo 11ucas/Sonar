@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -113,4 +114,71 @@ func TestS3PersistsProviderAndExposesVendorBadge(t *testing.T) {
 	if err != nil || editState.S3 == nil || editState.S3.Provider != s3prov.ProviderAliyunOSS {
 		t.Fatalf("expected persisted Provider=aliyun-oss in edit state, got %+v err=%v", editState, err)
 	}
+}
+
+func TestS3ExternalLinkPersistsAndUpdatesOffline(t *testing.T) {
+	keyring.MockInit()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "<ListBucketResult/>")
+	}))
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	e := Engine{Store: st, Registry: provider.NewRegistry(), Search: search.New(st)}
+	cfg := s3prov.Config{
+		Provider: s3prov.ProviderCustom, Region: "us-east-1", Bucket: "test-bucket", Prefix: "photos/",
+		Endpoint: s.URL, PathStyle: true, Manual: true, ExternalURL: "https://cdn.example.com/photos/",
+	}
+	creds := s3prov.Credentials{AccessKey: "ak", SecretKey: "very-secret-value"}
+	p, session, err := e.AddS3(t.Context(), cfg, &creds)
+	if err != nil || session {
+		t.Fatalf("add error=%v session=%v", err, session)
+	}
+	if p.Config().ExternalURL != "https://cdn.example.com/photos" {
+		t.Fatalf("external URL was not normalized: %+v", p.Config())
+	}
+	assertStoredExternalURL := func(want string) {
+		t.Helper()
+		hosts, err := st.ListHosts(t.Context())
+		if err != nil || len(hosts) != 1 {
+			t.Fatalf("hosts=%v err=%v", hosts, err)
+		}
+		var stored s3prov.Config
+		if err := json.Unmarshal([]byte(hosts[0].ConfigJSON), &stored); err != nil {
+			t.Fatal(err)
+		}
+		if stored.ExternalURL != want {
+			t.Fatalf("stored external URL = %q, want %q", stored.ExternalURL, want)
+		}
+		if strings.Contains(hosts[0].ConfigJSON, "very-secret-value") {
+			t.Fatal("credentials persisted in host JSON")
+		}
+	}
+	assertStoredExternalURL("https://cdn.example.com/photos")
+
+	// External link changes do not require a live S3 connection to save.
+	s.Close()
+	updatedCfg := p.Config()
+	updatedCfg.ExternalURL = "https://new.example.com/root/"
+	updated, err := e.UpdateS3Host(t.Context(), p.HostID(), updatedCfg, nil)
+	if err != nil {
+		t.Fatalf("update offline external URL: %v", err)
+	}
+	if updated.Config().ExternalURL != "https://new.example.com/root" {
+		t.Fatalf("updated external URL = %q", updated.Config().ExternalURL)
+	}
+	assertStoredExternalURL("https://new.example.com/root")
+
+	updatedCfg = updated.Config()
+	updatedCfg.ExternalURL = ""
+	cleared, err := e.UpdateS3Host(t.Context(), p.HostID(), updatedCfg, nil)
+	if err != nil {
+		t.Fatalf("clear offline external URL: %v", err)
+	}
+	if cleared.Config().ExternalURL != "" {
+		t.Fatalf("cleared external URL = %q", cleared.Config().ExternalURL)
+	}
+	assertStoredExternalURL("")
 }

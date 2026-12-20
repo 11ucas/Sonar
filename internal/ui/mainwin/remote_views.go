@@ -976,6 +976,12 @@ func (a *App) prepareS3Config() (s3prov.Config, bool) {
 	cfg.Region = s3prov.NormalizeRegion(cfg.Provider, cfg.Region)
 	cfg.Profile = strings.TrimSpace(cfg.Profile)
 	cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
+	externalURL, err := s3prov.NormalizeExternalURL(cfg.ExternalURL)
+	if err != nil {
+		a.addHostErr = a.t("s3.external_url_invalid")
+		return cfg, false
+	}
+	cfg.ExternalURL = externalURL
 
 	preset, _ := s3prov.PresetByID(cfg.Provider)
 	if preset.ManualOnly {
@@ -1246,6 +1252,15 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 			tip:         a.t("s3.prefix_tip"),
 		},
 	)
+
+	a.viewModalField(c, modalFieldSpec{
+		key:         "s3-external-url",
+		label:       a.t("s3.external_url"),
+		val:         &cfg.ExternalURL,
+		placeholder: "https://cdn.example.com/files",
+		optional:    true,
+		tip:         a.t("s3.external_url_tip"),
+	})
 
 	switch a.s3Preset {
 	case s3prov.ProviderR2:

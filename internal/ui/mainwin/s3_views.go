@@ -640,6 +640,31 @@ func (a *App) buildS3EntryMenu(c *ui.Context, m *ui.Menu, t *Tab, p *s3prov.Prov
 		}
 	}
 	if len(entries) <= 1 {
+		if !ent.IsDir {
+			if link, ok := p.ExternalLink(ent.Path); ok {
+				if m.Item(a.t("menu.copy_access_link")).Chosen() {
+					c.WriteClipboard(link)
+					a.statusNote = a.t("note.copied_access_link")
+				}
+			}
+			if m.Item(a.t("menu.copy_temp_link")).Chosen() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				var link string
+				var err error
+				if a.s3PresignFn != nil {
+					link, err = a.s3PresignFn(ctx, p, ent.Path, time.Hour)
+				} else {
+					link, err = p.PresignedURL(ctx, ent.Path, time.Hour)
+				}
+				cancel()
+				if err != nil {
+					a.statusNote = a.tf("s3.presign_failed", err.Error())
+				} else {
+					c.WriteClipboard(link)
+					a.statusNote = a.t("note.copied_temp_link")
+				}
+			}
+		}
 		if m.Item(a.t("menu.copy_path")).Chosen() {
 			c.WriteClipboard(a.externalEntryPath(ent))
 		}
