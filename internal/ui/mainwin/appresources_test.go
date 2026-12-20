@@ -32,6 +32,7 @@ func newAppResourceTestApp(t *testing.T, lang string) (*App, string, time.Time) 
 	cfg := config.Default()
 	cfg.Language = lang
 	cfg.IndexRoots = []string{home}
+	cfg.AppResourcesEnabled = map[string]bool{string(appresources.AppWeChat): true}
 	eng, err := engine.New(cfg, engine.Options{
 		DBPath:             ":memory:",
 		IdentityDir:        t.TempDir(),

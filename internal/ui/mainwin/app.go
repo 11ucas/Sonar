@@ -494,6 +494,7 @@ type App struct {
 	// Unified Settings modal state
 	settingsOpen           bool
 	settingsTab            string
+	settingsAppResourceTab string
 	settingsLangOpen       bool
 	settingsDefaultAppOpen [9]bool
 	versionCopiedAt        time.Time

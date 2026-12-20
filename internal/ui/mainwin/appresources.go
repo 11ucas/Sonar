@@ -111,11 +111,79 @@ func (a *App) detectAppResourceDiscovery() appresources.Discovery {
 	return appresources.Detect(a.appResourceOptions())
 }
 
+func (a *App) appResourceAppEnabled(appID appresources.AppID) bool {
+	if a == nil || a.eng == nil || a.eng.Config == nil {
+		return false
+	}
+	return a.eng.Config.AppResourcesEnabled[string(appID)]
+}
+
+func (a *App) appResourceAnyEnabled() bool {
+	return a.appResourceAppEnabled(appresources.AppWeChat)
+}
+
 func (a *App) refreshAppResourceDiscovery() {
 	if a == nil {
 		return
 	}
+	if !a.appResourceAnyEnabled() {
+		a.appResourceDisc = appresources.Discovery{}
+		return
+	}
 	a.appResourceDisc = a.detectAppResourceDiscovery()
+}
+
+func (a *App) setAppResourceAppEnabled(appID appresources.AppID, enabled bool) {
+	if a == nil || a.eng == nil || a.eng.Config == nil {
+		return
+	}
+	if a.appResourceAppEnabled(appID) == enabled {
+		return
+	}
+	if a.eng.Config.AppResourcesEnabled == nil {
+		a.eng.Config.AppResourcesEnabled = map[string]bool{}
+	}
+	if enabled {
+		a.eng.Config.AppResourcesEnabled[string(appID)] = true
+	} else {
+		delete(a.eng.Config.AppResourcesEnabled, string(appID))
+	}
+	a.refreshAppResourceDiscovery()
+	if enabled {
+		a.rescanVisibleAppResourceTabs()
+	}
+	a.saveConfigAsync()
+}
+
+func (a *App) requestSetAppResourceAppEnabled(appID appresources.AppID, enabled bool) {
+	if a == nil {
+		return
+	}
+	if !enabled {
+		a.setAppResourceAppEnabled(appID, false)
+		if a.settingsOpen && a.settingsTab == SettingsTabAppResources {
+			a.settingsAppResourceTab = appResourceSettingsTabDisabled
+		}
+		return
+	}
+	if a.appResourceAppEnabled(appID) {
+		return
+	}
+	name := a.appResourceAppName(appID)
+	a.confirmThen(&confirmRequest{
+		title:   a.tf("settings.app_resources_confirm_title", name),
+		message: a.tf("settings.app_resources_confirm_message", name),
+		action:  a.t("settings.app_resources_confirm_action"),
+		cancel:  a.t("dialog.cancel"),
+	}, func(confirmed bool) {
+		if !confirmed {
+			return
+		}
+		a.setAppResourceAppEnabled(appID, true)
+		if a.settingsOpen && a.settingsTab == SettingsTabAppResources {
+			a.settingsAppResourceTab = appResourceSettingsTabEnabled
+		}
+	})
 }
 
 func (a *App) appResourcesSupportedPlatform() bool {
@@ -127,7 +195,7 @@ func (a *App) appResourcesSupportedPlatform() bool {
 }
 
 func (a *App) appResourcesSectionVisible() bool {
-	if !a.appResourcesSupportedPlatform() {
+	if !a.appResourcesSupportedPlatform() || !a.appResourceAnyEnabled() {
 		return false
 	}
 	return a.appResourceDisc.Found()
