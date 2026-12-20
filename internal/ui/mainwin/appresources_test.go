@@ -119,40 +119,17 @@ func TestAppResourcesWeChatSidebarViewAndFilters(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if !tt.HasText("位置") || !tt.HasText("应用资源") || !tt.HasText("废纸篓") {
-		t.Fatalf("expected Locations to show App Resources; texts=%q", tt.Texts())
+	if !tt.HasText("位置") || !tt.HasText("微信") || !tt.HasText("废纸篓") {
+		t.Fatalf("expected Locations to show WeChat; texts=%q", tt.Texts())
 	}
-	appResRect, okAppRes := tt.Find("应用资源")
+	if tt.HasText("应用资源") {
+		t.Fatalf("sidebar should not have a separate App Resources level; texts=%q", tt.Texts())
+	}
+	wechatRect, okWeChat := tt.Find("微信")
 	trashRect, okTrash := tt.Find("废纸篓")
-	if !okAppRes || !okTrash || appResRect.Y >= trashRect.Y {
-		t.Fatalf("expected App Resources above Trash, appRes=%+v trash=%+v", appResRect, trashRect)
+	if !okWeChat || !okTrash || wechatRect.Y >= trashRect.Y {
+		t.Fatalf("expected WeChat above Trash, wechat=%+v trash=%+v", wechatRect, trashRect)
 	}
-	if tt.HasText("微信") {
-		t.Fatal("expected WeChat child hidden while App Resources is collapsed")
-	}
-
-	// Expand and persist.
-	if err := tt.Click("应用资源"); err != nil {
-		t.Fatalf("expand App Resources: %v", err)
-	}
-	tt.Frame()
-	if !tt.HasText("微信") {
-		t.Fatalf("expected WeChat child after expanding; texts=%q", tt.Texts())
-	}
-	if !app.appResourcesExpanded || !app.eng.Config.AppResourcesExpanded {
-		t.Fatalf("expected expanded state persisted, expanded=%v cfg=%v", app.appResourcesExpanded, app.eng.Config.AppResourcesExpanded)
-	}
-	if err := tt.Click("应用资源"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if tt.HasText("微信") || app.appResourcesExpanded {
-		t.Fatal("expected App Resources collapsed after second click")
-	}
-	if err := tt.Click("应用资源"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
 
 	// Open WeChat view.
 	if err := tt.Click("微信"); err != nil {
@@ -442,8 +419,8 @@ func TestAppResourcesVisibilityEmptyPermissionAndPartialStates(t *testing.T) {
 	app.refreshAppResourceDiscovery()
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if tt.HasText("应用资源") {
-		t.Fatalf("expected App Resources hidden without WeChat data, texts=%q", tt.Texts())
+	if tt.HasText("微信") || tt.HasText("应用资源") {
+		t.Fatalf("expected WeChat entry hidden without WeChat data, texts=%q", tt.Texts())
 	}
 
 	// 2. Linux/unsupported platform hides the group even if WeChat data exists.
@@ -454,8 +431,8 @@ func TestAppResourcesVisibilityEmptyPermissionAndPartialStates(t *testing.T) {
 		t.Fatalf("expected no Linux detection, got %+v", app.appResourceDisc)
 	}
 	tt.Frame()
-	if tt.HasText("应用资源") {
-		t.Fatal("App Resources must be hidden on Linux")
+	if tt.HasText("微信") || tt.HasText("应用资源") {
+		t.Fatal("WeChat entry must be hidden on Linux")
 	}
 
 	// 3. Found root with no resources shows empty-state guidance.
@@ -467,7 +444,6 @@ func TestAppResourcesVisibilityEmptyPermissionAndPartialStates(t *testing.T) {
 	}
 	app.homeDir = emptyHome
 	app.refreshAppResourceDiscovery()
-	app.appResourcesExpanded = true
 	app.navigateAppResource(app.curTab(), false)
 	tt.Frame()
 	if !app.curTab().appResourceView() || len(app.curTab().Filtered) != 0 {
@@ -499,11 +475,10 @@ func TestAppResourcesVisibilityEmptyPermissionAndPartialStates(t *testing.T) {
 	disc := appresources.Discovery{PermissionDenied: true}
 	app.appResourceDetectFn = func() appresources.Discovery { return disc }
 	app.refreshAppResourceDiscovery()
-	app.appResourcesExpanded = true
 	app.navigateTo(app.curTab(), provider.LocalHostID, home, "")
 	tt.Frame()
-	if !tt.HasText("应用资源") || !tt.HasText("微信") {
-		t.Fatalf("expected App Resources with permission issue visible, texts=%q", tt.Texts())
+	if !tt.HasText("微信") || tt.HasText("应用资源") {
+		t.Fatalf("expected WeChat entry with permission issue visible, texts=%q", tt.Texts())
 	}
 	// Stub the native guide so tests never open System Settings.
 	guided := make(chan struct{})
@@ -809,17 +784,19 @@ func TestAppResourcesWindowsSidebarPlacement(t *testing.T) {
 	if !app.appResourceDisc.Found() {
 		t.Fatalf("expected Windows WeChat root detection, got %+v", app.appResourceDisc)
 	}
-	app.appResourcesExpanded = true
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 	diskRect, okDisk := tt.Find("MyDisk")
-	appResRect, okAppRes := tt.Find("应用资源")
+	wechatRect, okWeChat := tt.Find("微信")
 	trashRect, okTrash := tt.Find("回收站")
-	if !okDisk || !okAppRes || !okTrash {
-		t.Fatalf("expected MyDisk/应用资源/Recycle in Windows Locations, texts=%q", tt.Texts())
+	if !okDisk || !okWeChat || !okTrash {
+		t.Fatalf("expected MyDisk/微信/Recycle in Windows Locations, texts=%q", tt.Texts())
 	}
-	if !(diskRect.Y < appResRect.Y && appResRect.Y < trashRect.Y) {
-		t.Fatalf("expected App Resources between disks and recycle bin: disk=%+v appRes=%+v trash=%+v", diskRect, appResRect, trashRect)
+	if tt.HasText("应用资源") {
+		t.Fatalf("sidebar should not have a separate App Resources level; texts=%q", tt.Texts())
+	}
+	if !(diskRect.Y < wechatRect.Y && wechatRect.Y < trashRect.Y) {
+		t.Fatalf("expected WeChat between disks and recycle bin: disk=%+v wechat=%+v trash=%+v", diskRect, wechatRect, trashRect)
 	}
 	if err := tt.Click("微信"); err != nil {
 		t.Fatalf("open Windows WeChat resources: %v", err)
@@ -849,12 +826,11 @@ func TestAppResourcesWindowTargetAndAutoExpand(t *testing.T) {
 		t.Fatalf("newInitialTabForTarget = cat %q label %q", nt.CategoryID, nt.CategoryLbl)
 	}
 
-	// Even when persisted collapsed, an active resource tab auto-expands the
-	// sidebar group and highlights WeChat.
-	app.appResourcesExpanded = false
+	// The WeChat row is always directly visible in Locations and highlights
+	// while its resource tab is active.
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if !tt.HasText("微信") {
-		t.Fatalf("expected auto-expanded WeChat child while viewing it, texts=%q", tt.Texts())
+	if !tt.HasText("微信") || tt.HasText("应用资源") {
+		t.Fatalf("expected direct WeChat row while viewing it, texts=%q", tt.Texts())
 	}
 }

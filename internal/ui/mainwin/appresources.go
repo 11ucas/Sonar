@@ -141,15 +141,6 @@ func (a *App) anyTabAppResourceView() bool {
 	return false
 }
 
-func (a *App) toggleAppResourcesExpanded() {
-	a.markWindowInteracted()
-	a.appResourcesExpanded = !a.appResourcesExpanded
-	if a.eng != nil && a.eng.Config != nil {
-		a.eng.Config.AppResourcesExpanded = a.appResourcesExpanded
-	}
-	a.saveConfigAsync()
-}
-
 func (a *App) requestAppResourcePermission() {
 	a.markWindowInteracted()
 	if a.effectivePlatform() == "darwin" {
@@ -583,54 +574,16 @@ func (a *App) splitDirWithAppResourceAtZone(paneID uint64, zone PreviewDropZone)
 	return a.splitDirPaneWithTab(pane.ID, zone, nt)
 }
 
-func (a *App) viewSidebarAppResourcesGroup(c *ui.Context, t *Tab) {
+func (a *App) viewSidebarAppResourceRow(c *ui.Context, t *Tab) {
 	if !a.appResourcesSectionVisible() {
 		return
 	}
-	p := a.palette
-	expanded := a.appResourcesExpanded || (t != nil && t.appResourceView())
-	label := a.t("sidebar.app_resources")
-
-	parent := ui.Row(c.Key("sidebar:appres-header")).FillWidth().Height(30).PaddingX(8).Gap(6).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
-	targetBg := transparentOf(p.BgHover)
-	targetText := p.TextSecondary
-	if parent.Hovered() {
-		targetBg = p.BgHover
-		targetText = p.TextPrimary
-	}
-	bg := parent.AnimateColor("bg", targetBg, hoverColorAnim)
-	textCol := parent.AnimateColor("fg", targetText, hoverColorAnim)
-	if bg.A > 0 {
-		parent.Background(bg)
-	}
-	parent.Children(func() {
-		a.viewAnimatedChevron(c, "sidebar:appres-chevron", expanded, 11, p.TextMuted)
-		ui.Icon(c, theme.IconApps).Size(15, 15).TextColor(textCol)
-		ui.Text(c, label).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
-	})
-	parent.PopoverMenu(func(m *ui.Menu) {
-		if m.Item(a.t("sidebar.refresh_locations")).Chosen() {
-			a.refreshLocationsAsync()
-			a.rescanVisibleAppResourceTabs()
-		}
-	}, a.contextMenuOptions())
-	if parent.Clicked() {
-		a.toggleAppResourcesExpanded()
-	}
-
-	if !expanded {
-		return
-	}
-	a.viewSidebarAppResourceChildRow(c, t)
-}
-
-func (a *App) viewSidebarAppResourceChildRow(c *ui.Context, t *Tab) {
 	p := a.palette
 	label := a.appResourceLabel()
 	active := t != nil && t.appResourceView()
 	denied := a.appResourceDisc.PermissionDenied
 
-	row := ui.Row(c.Key("sidebar:appres:wechat")).FillWidth().Height(30).Padding(0, 8, 0, 26).Gap(7).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
+	row := ui.Row(c.Key("sidebar:appres:wechat")).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
 	targetBg := transparentOf(p.BgHover)
 	targetText := p.TextSecondary
 	if active {

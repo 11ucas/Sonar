@@ -738,8 +738,7 @@ type App struct {
 	platformLocRefreshing bool
 	platformLocPending    bool
 
-	// App Resources (WeChat) sidebar state, discovery, and injectable hooks for tests.
-	appResourcesExpanded   bool
+	// WeChat resources discovery and injectable hooks for tests.
 	appResourceDisc        appresources.Discovery
 	appResourceDetectFn    func() appresources.Discovery
 	appResourceScanFn      func(context.Context, appresources.Discovery) appresources.ScanResult
@@ -816,7 +815,6 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	a.openDefaultFolderSettingsFn = fileops.OpenDefaultFolderSettings
 	a.preferredViewMode = viewModeFromConfig(eng.Config.PreferredViewMode, ViewList)
 	a.lastNonGalleryViewMode = nonGalleryViewModeFromConfig(eng.Config.LastNonGalleryMode, ViewList)
-	a.appResourcesExpanded = eng.Config.AppResourcesExpanded
 	if a.preferredViewMode != ViewGallery {
 		a.lastNonGalleryViewMode = a.preferredViewMode
 	}

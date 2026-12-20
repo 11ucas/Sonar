@@ -85,8 +85,8 @@ func e2eWeChatV2Dat(t *testing.T, aesKey, payload []byte, prefixLen int, xorKey 
 	return out
 }
 
-// TestE2EAppResourcesWeChatReadOnlyView drives the real App Resources → WeChat
-// virtual view on macOS and Windows with a realistic on-disk WeChat layout,
+// TestE2EAppResourcesWeChatReadOnlyView drives the real sidebar WeChat virtual
+// view on macOS and Windows with a realistic on-disk WeChat layout,
 // including V2 .dat decryption via local kvcomm key derivation.
 func TestE2EAppResourcesWeChatReadOnlyView(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
@@ -146,10 +146,13 @@ func TestE2EAppResourcesWeChatReadOnlyView(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	for _, want := range []string{"应用资源", "微信", "report.pdf", "secret.dat", "photo.png", "暂不支持预览", "全部"} {
+	for _, want := range []string{"微信", "report.pdf", "secret.dat", "photo.png", "暂不支持预览", "全部"} {
 		if !tt.HasText(want) {
-			t.Fatalf("expected %q in App Resources → WeChat view, got texts %q", want, tt.Texts())
+			t.Fatalf("expected %q in WeChat resources view, got texts %q", want, tt.Texts())
 		}
+	}
+	if tt.HasText("应用资源") {
+		t.Fatalf("sidebar should show WeChat directly without an App Resources level: %q", tt.Texts())
 	}
 	if tt.HasText("secret_t.dat") || tt.HasText("message.db") || tt.HasText("photo.dat") {
 		t.Fatalf("excluded/decoded WeChat internals leaked into view: %q", tt.Texts())

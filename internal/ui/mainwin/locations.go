@@ -579,8 +579,8 @@ func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
 		a.viewSidebarVolumeRow(c, t, vol, icon)
 	}
 
-	// 3. App Resources (WeChat download resources)
-	a.viewSidebarAppResourcesGroup(c, t)
+	// 3. WeChat download resources
+	a.viewSidebarAppResourceRow(c, t)
 
 	// 4. Trash (~/.Trash)
 	if td := a.trashDir(); td != "" {
@@ -889,7 +889,7 @@ func (a *App) viewSidebarPlatformLocationsSection(c *ui.Context, t *Tab) {
 	for _, item := range a.platformLocations {
 		loc := item
 		if loc.Kind == locations.KindTrash && !insertedAppResources {
-			a.viewSidebarAppResourcesGroup(c, t)
+			a.viewSidebarAppResourceRow(c, t)
 			insertedAppResources = true
 		}
 		icon, iconColor := a.locationIconAndColor(loc.Kind)
@@ -908,7 +908,7 @@ func (a *App) viewSidebarPlatformLocationsSection(c *ui.Context, t *Tab) {
 		a.viewSidebarLocationDirRow(c, t, loc, icon, iconColor, label)
 	}
 	if !insertedAppResources {
-		a.viewSidebarAppResourcesGroup(c, t)
+		a.viewSidebarAppResourceRow(c, t)
 	}
 }
 
