@@ -551,11 +551,30 @@ func dirTabHasVisibleChangesTab(t *Tab) bool {
 	return found
 }
 
+func devSelectionKeyForEntry(ent provider.Entry) string {
+	if ent.Path == "" {
+		return ""
+	}
+	return string(ent.HostID) + ":" + cleanPathForHost(ent.HostID, ent.Path)
+}
+
+func (a *App) captureDevChangesSelectionKey(t *Tab) {
+	if t == nil {
+		return
+	}
+	if ent, ok := a.selectedEntry(t); ok {
+		t.devChangesSelectionKey = devSelectionKeyForEntry(ent)
+	} else {
+		t.devChangesSelectionKey = ""
+	}
+}
+
 func (a *App) openChangesTab(t *Tab) {
 	if t == nil {
 		return
 	}
 	a.ensureTabPreviewTree(t)
+	a.captureDevChangesSelectionKey(t)
 	if pane, idx, pt := findChangesTabInTree(t.PreviewRoot); pt != nil {
 		pane.ActiveIdx = idx
 		t.ActivePreviewPaneID = pane.ID

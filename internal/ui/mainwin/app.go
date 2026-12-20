@@ -176,6 +176,7 @@ type Tab struct {
 	GitStatusGen               uint64
 	gitSavedPreviewWidth       float32
 	gitSavedPreviewWidthManual bool
+	devChangesSelectionKey     string
 	GitChanges                 []gitops.ChangeFile
 	GitChangesDir              string
 	GitChangesLoading          bool
@@ -3919,6 +3920,8 @@ func (a *App) handleRowClickWithContext(c *ui.Context, t *Tab, idx int, mods ui.
 		return
 	}
 	a.focusPaneForTab(t)
+	// An explicit row interaction may switch preview away from the Changes tab.
+	t.devChangesSelectionKey = ""
 	if a.effectiveViewMode(t) == ViewTree {
 		if idx < 0 || idx >= len(t.TreeRows) || t.TreeRows[idx].Kind != TreeRowEntry {
 			return

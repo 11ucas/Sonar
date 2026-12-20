@@ -416,6 +416,9 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 			a.focusPaneForTab(dirTab)
 			dirTab.ActivePreviewPaneID = pane.ID
 			pane.ActiveIdx = idx
+			if pt.IsChanges {
+				a.captureDevChangesSelectionKey(dirTab)
+			}
 			if !pt.Pinned {
 				a.pinPreviewTab(pane.ID, pt.ID, true)
 			}
@@ -429,6 +432,9 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 				}
 			}
 			pane.ActiveIdx = idx
+			if pt.IsChanges {
+				a.captureDevChangesSelectionKey(dirTab)
+			}
 			if pt.needsWebView() && a.win != nil {
 				a.ensureTabWebView(pt)
 			}

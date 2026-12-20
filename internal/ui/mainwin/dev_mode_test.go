@@ -317,3 +317,181 @@ func TestDevModePRFallbackAndHints(t *testing.T) {
 		}
 	}
 }
+
+func TestDevModeChangesTabStaysActiveOnBackgroundRefresh(t *testing.T) {
+	repoDir := initMainwinGitRepo(t)
+	if err := os.WriteFile(filepath.Join(repoDir, "hello.ts"), []byte("const a = 1;\nconsole.log(a)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "package.json"), []byte("{\"name\":\"demo\"}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app, _ := newTestAppForTree(t, repoDir)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	tab := app.curTab()
+	if !app.isGitProjectMode(tab) {
+		t.Fatalf("expected Dev Mode")
+	}
+	// Open the selected code file as a pinned preview tab.
+	helloPath := filepath.Join(repoDir, "hello.ts")
+	if idx := devTreeRowIndex(tab, helloPath); idx < 0 {
+		t.Fatalf("hello.ts row missing")
+	}
+	if ent, ok := app.statEntryForPreview(provider.LocalHostID, helloPath); ok {
+		app.openFileInNewPreviewTab(ent)
+	}
+	tt.Frame()
+	pkgEnt, _ := app.statEntryForPreview(provider.LocalHostID, filepath.Join(repoDir, "package.json"))
+	app.openFileInNewPreviewTab(pkgEnt)
+	tt.Frame()
+
+	// Open Changes; it should become active.
+	app.openChangesTab(tab)
+	tt.Frame()
+	pane := app.activePreviewPaneFor(tab)
+	if pane == nil || pane.activeTab() == nil || !pane.activeTab().IsChanges {
+		t.Fatalf("expected Changes tab active after opening")
+	}
+
+	// A background directory refresh must not steal focus back to the selected file.
+	app.refreshTabPreserveSelection(tab)
+	tt.Frame()
+	pane = app.activePreviewPaneFor(tab)
+	if pane == nil || pane.activeTab() == nil || !pane.activeTab().IsChanges {
+		t.Fatalf("background refresh switched away from Changes tab to %+v", pane.activeTab())
+	}
+
+	// Re-activating the Changes tab via its pill updates the preserved selection key.
+	app.captureDevChangesSelectionKey(tab)
+	app.refreshTabPreserveSelection(tab)
+	pane = app.activePreviewPaneFor(tab)
+	if pane == nil || pane.activeTab() == nil || !pane.activeTab().IsChanges {
+		t.Fatalf("refresh after explicit Changes activation switched away")
+	}
+
+	// An explicit row click on the selected file still switches preview to it.
+	idx := devTreeRowIndex(tab, helloPath)
+	app.handleRowClick(tab, idx, 0)
+	tt.Frame()
+	pane = app.activePreviewPaneFor(tab)
+	if pane == nil || pane.activeTab() == nil || pane.activeTab().IsChanges {
+		t.Fatalf("expected explicit file click to switch preview away from Changes, got %+v", pane.activeTab())
+	}
+}
+
+func TestDevModeSaveDoesNotReloadEditorOrShowSkeleton(t *testing.T) {
+	repoDir := initMainwinGitRepo(t)
+	codePath := filepath.Join(repoDir, "main.go")
+	if err := os.WriteFile(codePath, []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app, _ := newTestAppForTree(t, repoDir)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, codePath)
+	if !ok {
+		t.Fatal("stat main.go failed")
+	}
+	app.openFileInNewPreviewTab(ent)
+	tt.Frame()
+	pt := app.activePreviewPaneFor(app.curTab()).activeTab()
+	if pt == nil || !pt.EditMode || !pt.Plan.Editable {
+		t.Fatalf("expected editable edit-mode tab, got %+v", pt)
+	}
+	token := pt.Plan.Token
+	loadGen := pt.LoadGen
+	pt.Dirty = true
+	// Simulate the preview save hook: it must not reload the editor tab.
+	app.applyPreviewSaved(provider.LocalHostID, codePath)
+	app.refreshPreviewTabsForSavedFile(provider.LocalHostID, codePath)
+	tt.Frame()
+	if pt.Plan.Token != token || pt.LoadGen != loadGen {
+		t.Fatalf("saving reloaded the editor tab (token %q -> %q, gen %d -> %d)", token, pt.Plan.Token, loadGen, pt.LoadGen)
+	}
+	if !pt.EditMode {
+		t.Fatalf("saving left edit mode")
+	}
+	if pt.Dirty {
+		t.Fatalf("saving should clear dirty state")
+	}
+	if pt.MetaLoading {
+		t.Fatalf("saving should not trigger metadata skeleton loading")
+	}
+}
+
+func TestDevModeFolderContextMenuHidesOpenAsRoot(t *testing.T) {
+	repoDir := initMainwinGitRepo(t)
+	if err := os.MkdirAll(filepath.Join(repoDir, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app, _ := newTestAppForTree(t, repoDir)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if err := tt.RightClick("src"); err != nil {
+		t.Fatalf("right click src: %v", err)
+	}
+	tt.Frame()
+	menu := tt.Menu()
+	for _, item := range menu {
+		if item == app.t("menu.enter_folder") {
+			t.Fatalf("Dev Mode folder context menu must not show %q: %v", app.t("menu.enter_folder"), menu)
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+}
+
+func TestDevModeFolderHoverQuickCreate(t *testing.T) {
+	repoDir := initMainwinGitRepo(t)
+	srcDir := filepath.Join(repoDir, "src")
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app, _ := newTestAppForTree(t, repoDir)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	findRowAction := func(row ui.Rect, label string) (ui.AccessInfo, bool) {
+		for _, info := range tt.AccessAll() {
+			if info.Role == ui.RoleButton && info.Name == label &&
+				info.Bounds.Y >= row.Y-6 && info.Bounds.Y <= row.Y+row.H+6 {
+				return info, true
+			}
+		}
+		return ui.AccessInfo{}, false
+	}
+
+	row, ok := tt.Find("src")
+	if !ok {
+		t.Fatalf("src row not found")
+	}
+	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.Frame()
+	newFileInfo, ok := findRowAction(row, app.t("menu.new_file"))
+	if !ok {
+		t.Fatalf("expected hover New File button on folder row")
+	}
+	newFolderInfo, ok := findRowAction(row, app.t("menu.new_folder"))
+	if !ok {
+		t.Fatalf("expected hover New Folder button on folder row")
+	}
+	tt.ClickAt(newFolderInfo.Bounds.X+newFolderInfo.Bounds.W/2, newFolderInfo.Bounds.Y+newFolderInfo.Bounds.H/2)
+	tt.Frame()
+	if !app.dialogOpen || app.dialogKind != DialogNewFolder || filepath.Clean(app.dialogDir) != filepath.Clean(srcDir) {
+		t.Fatalf("new folder action opened kind=%v dir=%q open=%v", app.dialogKind, app.dialogDir, app.dialogOpen)
+	}
+	app.dialogOpen = false
+	tt.Frame()
+	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.Frame()
+	newFileInfo, ok = findRowAction(row, app.t("menu.new_file"))
+	if !ok {
+		t.Fatalf("expected hover New File button again")
+	}
+	tt.ClickAt(newFileInfo.Bounds.X+newFileInfo.Bounds.W/2, newFileInfo.Bounds.Y+newFileInfo.Bounds.H/2)
+	tt.Frame()
+	if !app.dialogOpen || app.dialogKind != DialogNewFile || filepath.Clean(app.dialogDir) != filepath.Clean(srcDir) {
+		t.Fatalf("new file action opened kind=%v dir=%q open=%v", app.dialogKind, app.dialogDir, app.dialogOpen)
+	}
+}

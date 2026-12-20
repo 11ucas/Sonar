@@ -1266,15 +1266,26 @@ func (a *App) syncPreviewForTab(dirTab *Tab) {
 	}
 	ent, ok := a.selectedEntry(dirTab)
 	if !ok {
+		dirTab.devChangesSelectionKey = ""
 		a.clearEphemeralPreviewForTab(dirTab)
 		return
 	}
 	if a.isGitProjectMode(dirTab) && ent.IsDir {
+		dirTab.devChangesSelectionKey = devSelectionKeyForEntry(ent)
 		return
 	}
 	if a.isColumnPreviewContainer(ent) {
+		dirTab.devChangesSelectionKey = devSelectionKeyForEntry(ent)
 		a.clearEphemeralPreviewForTab(dirTab)
 		return
+	}
+
+	// While the Dev Mode Changes tab is active, background directory refreshes
+	// must not steal focus back to the currently selected file.
+	if act := pane.activeTab(); act != nil && act.IsChanges && a.isGitProjectMode(dirTab) {
+		if devSelectionKeyForEntry(ent) == dirTab.devChangesSelectionKey {
+			return
+		}
 	}
 
 	// Same-pane deduplication: if this path is already open in the active pane, activate it.
