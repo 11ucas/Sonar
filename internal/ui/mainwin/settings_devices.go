@@ -25,7 +25,13 @@ func (a *App) refreshSettingsDevices() {
 		a.settingsDevicesErr = err.Error()
 		return
 	}
-	a.settingsDevices = devices
+	filtered := make([]engine.HostDevice, 0, len(devices))
+	for _, device := range devices {
+		if isDeviceHostKind(device.Kind) {
+			filtered = append(filtered, device)
+		}
+	}
+	a.settingsDevices = filtered
 }
 
 func (a *App) handleHostChange(change engine.HostChange) {
@@ -51,6 +57,8 @@ func (a *App) handleHostChange(change engine.HostChange) {
 		if a.settingsOpen && a.settingsTab == SettingsTabDevices {
 			a.refreshSettingsDevices()
 		}
+		a.locationHostsSet = false
+		a.refreshLocationHosts()
 		a.updateWindowTitle()
 		if a.win != nil {
 			a.win.Invalidate()
@@ -94,6 +102,9 @@ func (a *App) viewSettingsDevices(c *ui.Context) {
 			ui.Column(c).FillWidth().Gap(6).Children(func() {
 				remoteCount := 0
 				for _, device := range a.settingsDevices {
+					if !isDeviceHostKind(device.Kind) {
+						continue
+					}
 					item := device
 					if item.ID != provider.LocalHostID {
 						remoteCount++

@@ -290,14 +290,14 @@ func TestSidebarICloudVisibilityPlatformAndOptInModal(t *testing.T) {
 		t.Fatal("expected iCloud section hidden on Windows")
 	}
 
-	// Remote host hides iCloud section even on macOS
+	// Sonar Connect daemon host hides iCloud section even on macOS
 	fx.app.SetChromePlatform("darwin")
-	sshHost := &stubRemoteProvider{id: "ssh-dev", name: "dev", kind: "ssh", homeDir: "/home/dev", online: true}
-	fx.eng.Registry.Register(sshHost)
-	fx.app.SelectDevice(sshHost.id, sshHost.homeDir)
+	daemonHost := &stubRemoteProvider{id: "daemon-dev", name: "dev", kind: "daemon", homeDir: "/home/dev", online: true}
+	fx.eng.Registry.Register(daemonHost)
+	fx.app.SelectDevice(daemonHost.id, daemonHost.homeDir)
 	tt.Frame()
 	if tt.HasText("iCloud 云盘") {
-		t.Fatal("expected iCloud section hidden when viewing remote host")
+		t.Fatal("expected iCloud section hidden when viewing Sonar Connect daemon host")
 	}
 
 	// 5. macOS when iCloud Drive does NOT exist on disk -> sidebar entry still visible (zero probe),

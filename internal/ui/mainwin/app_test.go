@@ -556,6 +556,7 @@ func TestDeviceSelectorAndSwitchLogic(t *testing.T) {
 		t.Fatalf("expected default DeviceSwitchMode=%q, got %q", config.DeviceSwitchAuto, app.DeviceSwitchMode())
 	}
 
+	prodBefore := countText(tt, "prod-box") // SSH location row in the sidebar is expected.
 	localName := app.hostDisplayName(app.currentHostInfo())
 	if err := tt.Click(localName); err != nil {
 		t.Fatalf("expected top-left device selector trigger %q to be clickable: %v", localName, err)
@@ -564,8 +565,8 @@ func TestDeviceSelectorAndSwitchLogic(t *testing.T) {
 	if !app.deviceMenuOpen {
 		t.Fatalf("expected device dropdown to open after clicking trigger")
 	}
-	if !tt.HasText("linux-nas") || !tt.HasText("prod-box") || !tt.HasText("Add Device...") {
-		t.Fatalf("expected dropdown to list remote devices and bottom 'Add Device...' option")
+	if !tt.HasText("linux-nas") || countText(tt, "prod-box") != prodBefore || !tt.HasText("Add Device...") {
+		t.Fatalf("expected dropdown to list only Sonar Connect devices and bottom 'Add Device...' option")
 	}
 	// Just opening/closing dropdown should NOT mark the window as interacted
 	if !app.IsCleanInitialState() {

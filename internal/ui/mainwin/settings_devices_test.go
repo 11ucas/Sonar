@@ -107,21 +107,19 @@ func TestSettingsDevicesNavigationStatesAndLocalReadOnly(t *testing.T) {
 	app.settingsDevicesSet = true
 	tt.Frame()
 
-	if !tt.HasText("alpha-nas") || !tt.HasText("Offline") ||
-		!tt.HasText("session-bucket") || !tt.HasText("This session") {
-		t.Fatalf("expected offline and session-only device states")
+	if !tt.HasText("alpha-nas") || !tt.HasText("Offline") {
+		t.Fatalf("expected offline daemon state in Devices settings")
 	}
-	if got := countRoleButtons(tt, app.t("settings.devices_edit")); got != 2 {
-		t.Fatalf("expected edit actions only on remote rows, got %d", got)
+	if got := countRoleButtons(tt, app.t("settings.devices_edit")); got != 1 {
+		t.Fatalf("expected edit action only on the daemon row, got %d", got)
 	}
-	if got := countRoleButtons(tt, app.t("device.remove_host")); got != 2 {
-		t.Fatalf("expected remove actions only on remote rows, got %d", got)
+	if got := countRoleButtons(tt, app.t("device.remove_host")); got != 1 {
+		t.Fatalf("expected remove action only on the daemon row, got %d", got)
 	}
 
 	app.SetLanguage(i18n.LangZH)
 	tt.Frame()
-	if !tt.HasText("设备") || !tt.HasText("已添加的设备") ||
-		!tt.HasText("离线") || !tt.HasText("仅本次会话") {
+	if !tt.HasText("设备") || !tt.HasText("已添加的设备") || !tt.HasText("离线") {
 		t.Fatalf("expected complete Chinese Devices settings copy")
 	}
 }
@@ -222,7 +220,22 @@ func TestSettingsDeviceEditPrefillAndTypeLock(t *testing.T) {
 			app.OpenSettingsModal(SettingsTabDevices)
 			tt := ui.NewTester(app.View, 1280, 800)
 			tt.Frame()
-			clickRoleButton(t, tt, app.t("settings.devices_edit"))
+			if tc.name == "daemon" {
+				clickRoleButton(t, tt, app.t("settings.devices_edit"))
+			} else {
+				for _, device := range app.settingsDevices {
+					if device.ID == tc.hostID {
+						t.Fatalf("expected %s host to be absent from Settings -> Devices", tc.name)
+					}
+				}
+				if got := countRoleButtons(tt, app.t("settings.devices_edit")); got != 0 {
+					t.Fatalf("expected no editable Settings device rows for %s host, got %d", tc.name, got)
+				}
+				app.CloseSettingsModal()
+				tt.Frame()
+				app.openEditHostModal(tc.hostID)
+				tt.Frame()
+			}
 
 			if !app.addHostOpen || app.addHostMode != "edit" || app.addHostEditID != tc.hostID {
 				t.Fatalf("expected edit modal for %s, got open=%v mode=%q id=%q",
@@ -232,8 +245,20 @@ func TestSettingsDeviceEditPrefillAndTypeLock(t *testing.T) {
 				t.Fatalf("expected locked kind %q, got %q", tc.name, app.addHostKind)
 			}
 			tc.assertApp(t, app)
-			if !tt.HasText(app.t("remote.edit_title")) || !tt.HasText(app.t("remote.save_changes")) {
-				t.Fatalf("expected shared edit modal copy")
+			titleKey := "remote.edit_title"
+			if tc.name == "daemon" {
+				titleKey = "remote.edit_title"
+				if app.addHostOrigin != "device" {
+					t.Fatalf("expected daemon edit origin=device, got %q", app.addHostOrigin)
+				}
+			} else {
+				titleKey = "remote.edit_location_title"
+				if app.addHostOrigin != "location" {
+					t.Fatalf("expected %s edit origin=location, got %q", tc.name, app.addHostOrigin)
+				}
+			}
+			if !tt.HasText(app.t(titleKey)) || !tt.HasText(app.t("remote.save_changes")) {
+				t.Fatalf("expected shared edit modal copy %q, got %v", app.t(titleKey), tt.Texts())
 			}
 			if tc.name == "daemon" {
 				if tt.HasText(app.t("remote.pairing_code")) || tt.HasText(app.t("remote.ssh")) {
@@ -248,8 +273,11 @@ func TestSettingsDeviceEditPrefillAndTypeLock(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if app.addHostOpen || !app.settingsOpen || app.settingsTab != SettingsTabDevices {
-				t.Fatalf("expected cancel to close only the host editor and keep Settings open")
+			if app.addHostOpen {
+				t.Fatalf("expected cancel to close host editor")
+			}
+			if tc.name == "daemon" && (!app.settingsOpen || app.settingsTab != SettingsTabDevices) {
+				t.Fatalf("expected cancel to keep Settings open for daemon edit")
 			}
 		})
 	}
@@ -258,9 +286,9 @@ func TestSettingsDeviceEditPrefillAndTypeLock(t *testing.T) {
 func TestSettingsAddKeepsCurrentDeviceAndTopLeftAddSwitches(t *testing.T) {
 	app, eng, _ := newSettingsDevicesTestApp(t)
 	host := &stubRemoteProvider{
-		id:      "ssh-added",
+		id:      "daemon-added",
 		name:    "added-host",
-		kind:    "ssh",
+		kind:    "daemon",
 		homeDir: "/home/added",
 		online:  true,
 	}
@@ -298,7 +326,7 @@ func TestRemoveHostConfirmationInSettingsAndDeviceMenu(t *testing.T) {
 	t.Run("settings", func(t *testing.T) {
 		app, eng, _ := newSettingsDevicesTestApp(t)
 		host := &stubRemoteProvider{
-			id: "ssh-settings", name: "settings-host", kind: "ssh", homeDir: "/home/settings", online: true,
+			id: "daemon-settings", name: "settings-host", kind: "daemon", homeDir: "/home/settings", online: true,
 		}
 		eng.Registry.Register(host)
 		app.OpenSettingsModal(SettingsTabDevices)
@@ -335,7 +363,7 @@ func TestRemoveHostConfirmationInSettingsAndDeviceMenu(t *testing.T) {
 	t.Run("device menu", func(t *testing.T) {
 		app, eng, _ := newSettingsDevicesTestApp(t)
 		host := &stubRemoteProvider{
-			id: "ssh-menu", name: "menu-host", kind: "ssh", homeDir: "/home/menu", online: true,
+			id: "daemon-menu", name: "menu-host", kind: "daemon", homeDir: "/home/menu", online: true,
 		}
 		eng.Registry.Register(host)
 		app.deviceMenuOpen = true
@@ -486,17 +514,25 @@ func TestSettingsDevicesShowObjectStorageVendorBadges(t *testing.T) {
 	app.OpenSettingsModal(SettingsTabDevices)
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if !tt.HasText("hangzhou-oss") || !tt.HasText("OSS") {
-		t.Fatalf("expected Settings Devices row to display OSS vendor badge")
+	for _, device := range app.settingsDevices {
+		if device.Kind == "s3" || device.Kind == "ssh" {
+			t.Fatalf("Settings Devices must not contain SSH/S3 host %q", device.Name)
+		}
+	}
+	if got := countRoleButtons(tt, app.t("settings.devices_edit")); got != 0 {
+		t.Fatalf("expected no editable Settings device rows for object storage, got %d", got)
 	}
 
-	// Opening edit preserves Provider=aliyun-oss even with custom CNAME endpoint and auto-expands Advanced settings.
-	clickRoleButton(t, tt, app.t("settings.devices_edit"))
+	// Object storage connections are managed from Locations; edit preserves vendor badge and advanced state.
+	app.CloseSettingsModal()
+	tt.Frame()
+	app.openEditHostModal(provider.HostID(ossCfg.ID))
+	tt.Frame()
+	if !tt.HasText(app.t("remote.edit_location_title")) || !tt.HasText("OSS") || !tt.HasText(app.t("s3.custom_endpoint")) {
+		t.Fatalf("expected Edit Location modal header badge OSS and expanded custom endpoint field, got %v", tt.Texts())
+	}
 	if app.s3Preset != s3prov.ProviderAliyunOSS || !app.s3R2Advanced {
 		t.Fatalf("expected edit to restore aliyun-oss preset and expand advanced settings for custom endpoint, got preset=%q adv=%v",
 			app.s3Preset, app.s3R2Advanced)
-	}
-	if !tt.HasText("OSS") || !tt.HasText(app.t("s3.custom_endpoint")) {
-		t.Fatalf("expected edit modal header badge OSS and expanded custom endpoint field")
 	}
 }

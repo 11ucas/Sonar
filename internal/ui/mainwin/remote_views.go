@@ -19,10 +19,65 @@ import (
 
 func (a *App) openAddHostModal() {
 	a.resetHostModal("daemon", false, "")
+	a.addHostOrigin = "device"
 }
 
 func (a *App) openAddHostModalFromSettings() {
 	a.resetHostModal("daemon", true, "")
+	a.addHostOrigin = "device"
+}
+
+func (a *App) defaultAddLocationKind() string {
+	switch a.effectivePlatform() {
+	case "darwin":
+		return "connect-server"
+	case "windows":
+		return "map-drive"
+	default:
+		return "s3"
+	}
+}
+
+func (a *App) addLocationKinds() []string {
+	switch a.effectivePlatform() {
+	case "darwin":
+		return []string{"connect-server", "s3", "ssh"}
+	case "windows":
+		return []string{"map-drive", "open-unc", "s3", "ssh"}
+	default:
+		return []string{"s3", "ssh"}
+	}
+}
+
+func (a *App) openAddLocationModal() {
+	kind := a.defaultAddLocationKind()
+	a.resetHostModal(kind, false, "")
+	a.addHostOrigin = "location"
+	a.selectAddLocationKind(kind)
+}
+
+func (a *App) prepareAddLocationKind(kind string) {
+	switch kind {
+	case "connect-server":
+		if a.effectivePlatform() == "darwin" {
+			a.prepareConnectServerForm()
+		}
+	case "map-drive":
+		if a.effectivePlatform() == "windows" {
+			a.prepareMapDriveForm()
+		}
+	case "open-unc":
+		if a.effectivePlatform() == "windows" {
+			a.prepareOpenUNCForm()
+		}
+	}
+}
+
+func (a *App) selectAddLocationKind(kind string) {
+	a.addHostKind = kind
+	a.addHostErr = ""
+	a.s3ProviderOpen = false
+	a.prepareAddLocationKind(kind)
 }
 
 func (a *App) openEditHostModal(hostID provider.HostID) {
@@ -31,7 +86,12 @@ func (a *App) openEditHostModal(hostID provider.HostID) {
 		a.statusNote = err.Error()
 		return
 	}
-	a.resetHostModal(state.Device.Kind, true, hostID)
+	origin := "device"
+	if isLocationHostKind(state.Device.Kind) {
+		origin = "location"
+	}
+	a.resetHostModal(state.Device.Kind, origin == "device", hostID)
+	a.addHostOrigin = origin
 	a.addHostMode = "edit"
 	a.addHostKind = state.Device.Kind
 	a.addHostEditID = hostID
@@ -84,6 +144,7 @@ func (a *App) openEditHostModal(hostID provider.HostID) {
 
 func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.HostID) {
 	a.addHostOpen = true
+	a.addHostOrigin = "device"
 	a.addHostMode = "add"
 	a.addHostFromSettings = fromSettings
 	a.addHostEditID = editID
@@ -111,7 +172,18 @@ func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.Hos
 }
 
 func (a *App) closeHostModal() {
+	if a.addHostOrigin == "location" {
+		switch a.addHostKind {
+		case "connect-server":
+			a.closeConnectServerModal()
+		case "map-drive":
+			a.closeMapDriveModal()
+		case "open-unc":
+			a.closeUNCPathModal()
+		}
+	}
 	a.addHostOpen = false
+	a.addHostOrigin = ""
 	a.addHostBusy = false
 	a.addHostPickingKey = false
 	a.addHostCode = ""
@@ -121,23 +193,57 @@ func (a *App) closeHostModal() {
 	a.s3Credentials = s3prov.Credentials{}
 }
 
+func (a *App) addHostModalBusy() bool {
+	if a.addHostBusy {
+		return true
+	}
+	switch a.addHostKind {
+	case "connect-server":
+		return a.connectServerBusy
+	case "map-drive":
+		return a.mapDriveBusy
+	}
+	return false
+}
+
 func (a *App) completeHostAdd(hostID provider.HostID, homeDir string) {
 	fromSettings := a.addHostFromSettings
+	origin := a.addHostOrigin
 	a.closeHostModal()
 	a.refreshSettingsDevices()
+	a.refreshLocationHosts()
+	if origin == "location" {
+		if t := a.curTab(); t != nil {
+			a.openLocationHost(t, hostID, homeDir)
+		}
+		return
+	}
 	if !fromSettings {
 		a.SelectDevice(hostID, homeDir)
 	}
 }
 
 func (a *App) submitAddHost() {
-	if a.addHostBusy {
+	if a.addHostModalBusy() {
 		return
 	}
 	a.addHostErr = ""
 	if a.addHostMode == "edit" {
 		a.submitEditHost()
 		return
+	}
+	if a.addHostOrigin == "location" {
+		switch a.addHostKind {
+		case "connect-server":
+			a.submitConnectServer()
+			return
+		case "map-drive":
+			a.submitMapDrive()
+			return
+		case "open-unc":
+			a.submitOpenUNC()
+			return
+		}
 	}
 	if a.addHostKind == "s3" {
 		a.submitS3Host()
@@ -306,7 +412,10 @@ func (a *App) submitEditHost() {
 				hostName = name
 			}
 			a.closeHostModal()
+			a.settingsDevicesSet = false
 			a.refreshSettingsDevices()
+			a.locationHostsSet = false
+			a.refreshLocationHosts()
 			a.statusNote = a.tf("note.host_updated", hostName)
 			a.saveConfigAsync()
 			a.notifyPrefsChanged()
@@ -320,6 +429,14 @@ func (a *App) submitEditHost() {
 }
 
 func (a *App) removeRemoteHost(hostID provider.HostID, name string) {
+	a.removeHostWithNote(hostID, name, "note.removed_host")
+}
+
+func (a *App) removeLocationHost(hostID provider.HostID, name string) {
+	a.removeHostWithNote(hostID, name, "note.removed_location")
+}
+
+func (a *App) removeHostWithNote(hostID provider.HostID, name, noteKey string) {
 	if err := a.eng.RemoveHost(context.Background(), hostID); err != nil {
 		a.statusNote = a.tf("note.remove_host_failed", err.Error())
 		return
@@ -328,17 +445,95 @@ func (a *App) removeRemoteHost(hostID provider.HostID, name string) {
 	delete(a.sshProbeInFlight, hostID)
 	delete(a.sshProbeAttempted, hostID)
 	a.hostMetaMu.Unlock()
-	a.statusNote = a.tf("note.removed_host", name)
+	a.locationHostsSet = false
+	a.refreshLocationHosts()
+	a.statusNote = a.tf(noteKey, name)
 	a.saveConfigAsync()
 	a.notifyPrefsChanged()
 }
 
+func (a *App) addHostModalTitle() string {
+	if a.addHostMode == "edit" {
+		if a.addHostOrigin == "location" {
+			return a.t("remote.edit_location_title")
+		}
+		return a.t("remote.edit_title")
+	}
+	if a.addHostOrigin == "location" {
+		return a.t("locations.add_title")
+	}
+	return a.t("remote.title")
+}
+
+func (a *App) addHostModalIcon() (*ui.SVG, ui.Color) {
+	p := a.palette
+	switch a.addHostKind {
+	case "s3":
+		return theme.IconCloud, p.IconBlue
+	case "ssh":
+		return theme.IconTerminal, p.IconTeal
+	case "connect-server", "map-drive", "open-unc":
+		return theme.IconNetworkDrive, p.IconBlue
+	default:
+		return theme.IconDevice, p.IconCyan
+	}
+}
+
+func (a *App) addHostModalError() string {
+	switch a.addHostKind {
+	case "connect-server", "map-drive", "open-unc":
+		// Network location forms render their own inline validation error.
+		return ""
+	default:
+		return a.addHostErr
+	}
+}
+
+func (a *App) addHostModalCTA() string {
+	busy := a.addHostModalBusy()
+	if a.addHostMode == "edit" {
+		if a.addHostBusy {
+			return a.t("remote.saving")
+		}
+		return a.t("remote.save_changes")
+	}
+	switch a.addHostKind {
+	case "daemon":
+		if busy {
+			return a.t("remote.connecting")
+		}
+		return a.t("remote.connect")
+	case "s3":
+		if busy {
+			return a.t("remote.connecting")
+		}
+		return a.t("remote.connect_s3")
+	case "ssh":
+		if busy {
+			return a.t("remote.connecting")
+		}
+		return a.t("remote.connect_ssh")
+	case "connect-server":
+		if a.connectServerBusy {
+			return a.t("locations.connecting")
+		}
+		return a.t("locations.connect_btn")
+	case "map-drive":
+		if a.mapDriveBusy {
+			return a.t("locations.mapping")
+		}
+		return a.t("locations.map_btn")
+	case "open-unc":
+		return a.t("locations.open_btn")
+	default:
+		return a.t("remote.connect")
+	}
+}
+
 func (a *App) viewAddHostModal(c *ui.Context) {
 	p := a.palette
-	titleKey := "remote.title"
-	if a.addHostMode == "edit" {
-		titleKey = "remote.edit_title"
-	}
+	busy := a.addHostModalBusy()
+	headerIcon, headerTint := a.addHostModalIcon()
 
 	ui.Column(c).Width(560).Children(func() {
 		// Header
@@ -346,21 +541,21 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
 			ui.Box(c).Size(28, 28).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).
 				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
+				ui.Icon(c, headerIcon).Size(14, 14).TextColor(headerTint)
 			})
-			ui.Text(c, a.t(titleKey)).FontSize(14.5).FontWeight(600).TextColor(p.TextPrimary)
+			ui.Text(c, a.addHostModalTitle()).FontSize(14.5).FontWeight(600).TextColor(p.TextPrimary)
 			if a.addHostMode == "edit" {
 				a.viewModalKindBadge(c, a.addHostKind)
 			}
 			ui.Spacer(c)
-			a.viewModalCloseButton(c, "add-host-close", a.addHostBusy, a.closeHostModal)
+			a.viewModalCloseButton(c, "add-host-close", busy, a.closeHostModal)
 		})
 
 		// Scrollable Body
 		ui.Scroll(c).FillWidth().MaxHeight(640).Children(func() {
 			ui.Column(c).FillWidth().Padding(14, 20, 14, 20).Gap(10).Children(func() {
-				if a.addHostMode != "edit" {
-					a.viewDeviceKindCards(c)
+				if a.addHostMode != "edit" && a.addHostOrigin == "location" {
+					a.viewAddLocationKindCards(c)
 					ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 				}
 
@@ -370,14 +565,20 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 						a.viewDaemonFormFields(c)
 					case "s3":
 						a.viewS3ConnectionFields(c)
+					case "connect-server":
+						a.viewConnectServerFields(c, a.connectServerBusy)
+					case "map-drive":
+						a.viewMapDriveFields(c, a.mapDriveBusy)
+					case "open-unc":
+						a.viewOpenUNCFields(c)
 					default:
 						a.viewSSHFormFields(c)
 					}
 
-					if a.addHostErr != "" {
+					if errMsg := a.addHostModalError(); errMsg != "" {
 						ui.Box(c).FillWidth().Padding(9, 12).Radius(7).
 							Background(p.BgSidebar).Border(1, p.AccentDanger).Children(func() {
-							ui.Text(c, a.addHostErr).FontSize(11.5).TextColor(p.AccentDanger)
+							ui.Text(c, errMsg).FontSize(11.5).TextColor(p.AccentDanger)
 						})
 					}
 				})
@@ -390,43 +591,25 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 			cancelBtn := ui.Box(c.Key("add-host-cancel")).Padding(7, 14).Radius(7).
 				Background(p.BgActive).Border(1, p.BorderDefault).
 				Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(a.t("dialog.cancel")).
-				Disabled(a.addHostBusy)
-			if cancelBtn.Hovered() && !a.addHostBusy {
+				Disabled(busy)
+			if cancelBtn.Hovered() && !busy {
 				cancelBtn.Border(1, p.BorderStrong)
 			}
 			cancelBtn.Children(func() {
 				ui.Text(c, a.t("dialog.cancel")).FontSize(12.5).TextColor(p.TextSecondary)
 			})
-			if cancelBtn.Clicked() && !a.addHostBusy {
+			if cancelBtn.Clicked() && !busy {
 				a.closeHostModal()
 			}
 
-			ctaLabel := a.t("remote.pair_connect")
-			switch a.addHostKind {
-			case "daemon":
-				ctaLabel = a.t("remote.connect")
-			case "ssh":
-				ctaLabel = a.t("remote.connect_ssh")
-			case "s3":
-				ctaLabel = a.t("remote.connect_s3")
-			}
-			if a.addHostMode == "edit" {
-				ctaLabel = a.t("remote.save_changes")
-			}
-			if a.addHostBusy {
-				if a.addHostMode == "edit" {
-					ctaLabel = a.t("remote.saving")
-				} else {
-					ctaLabel = a.t("remote.connecting")
-				}
-			}
+			ctaLabel := a.addHostModalCTA()
 			okBtn := ui.Box(c.Key("add-host-submit")).Padding(7, 16).Radius(7).
 				Background(p.TextPrimary).Cursor(ui.CursorPointer).
-				Role(ui.RoleButton).Label(ctaLabel).Disabled(a.addHostBusy)
+				Role(ui.RoleButton).Label(ctaLabel).Disabled(busy)
 			okBtn.Children(func() {
 				ui.Text(c, ctaLabel).FontSize(12.5).FontWeight(500).TextColor(p.BgCanvas)
 			})
-			if okBtn.Clicked() && !a.addHostBusy {
+			if okBtn.Clicked() && !busy {
 				a.submitAddHost()
 			}
 		})
@@ -484,27 +667,50 @@ func (a *App) viewModalKindBadge(c *ui.Context, kind string) {
 	})
 }
 
-func (a *App) viewDeviceKindCards(c *ui.Context) {
+func (a *App) addLocationCardMeta(kind string) (label string, icon *ui.SVG, tint ui.Color) {
 	p := a.palette
-	choices := []struct {
-		id    string
-		label string
-		icon  *ui.SVG
-		tint  ui.Color
-	}{
-		{"daemon", a.t("remote.daemon"), theme.IconConnect, p.IconCyan},
-		{"s3", a.t("remote.object_storage"), theme.IconCloud, p.IconBlue},
-		{"ssh", a.t("remote.ssh"), theme.IconTerminal, p.IconTeal},
+	switch kind {
+	case "connect-server":
+		return a.t("sidebar.connect_server"), theme.IconNetworkDrive, p.IconBlue
+	case "map-drive":
+		return a.t("sidebar.map_network_drive"), theme.IconNetworkDrive, p.IconBlue
+	case "open-unc":
+		return a.t("sidebar.open_unc"), theme.IconNetworkDrive, p.IconBlue
+	case "s3":
+		return a.t("remote.object_storage"), theme.IconCloud, p.IconBlue
+	default:
+		return a.t("remote.ssh"), theme.IconTerminal, p.IconTeal
 	}
+}
 
+func (a *App) viewAddLocationKindCards(c *ui.Context) {
+	busy := a.addHostModalBusy()
+	card := func(kind string) {
+		label, icon, tint := a.addLocationCardMeta(kind)
+		cur := a.addHostKind
+		if a.viewVerticalRadioCard(c, "add-location-kind:"+kind, &cur, kind, icon, label, tint) && !busy {
+			a.selectAddLocationKind(kind)
+		}
+	}
+	kinds := a.addLocationKinds()
+	if len(kinds) == 4 {
+		ui.RadioGroup(c, func() {
+			ui.Column(c).FillWidth().Gap(10).Children(func() {
+				ui.Row(c).FillWidth().Gap(10).Children(func() {
+					card(kinds[0])
+					card(kinds[1])
+				})
+				ui.Row(c).FillWidth().Gap(10).Children(func() {
+					card(kinds[2])
+					card(kinds[3])
+				})
+			})
+		}).FillWidth().Label(a.t("remote.kind_group"))
+		return
+	}
 	ui.RadioGroup(c, func() {
-		for _, ch := range choices {
-			cur := a.addHostKind
-			if a.viewVerticalRadioCard(c, "add-host-kind:"+ch.id, &cur, ch.id, ch.icon, ch.label, ch.tint) && !a.addHostBusy {
-				a.addHostKind = ch.id
-				a.s3ProviderOpen = false
-				a.addHostErr = ""
-			}
+		for _, kind := range kinds {
+			card(kind)
 		}
 	}).Row().FillWidth().Gap(10).Label(a.t("remote.kind_group"))
 }
@@ -515,7 +721,7 @@ func (a *App) viewVerticalRadioCard(c *ui.Context, key string, selected *string,
 	card := ui.RadioBase(c.Key(key), selected, value).
 		Grow(1).MinWidth(0).Height(58).Radius(10).Padding(8, 10).
 		AlignItems(ui.Center).Justify(ui.Center).
-		Cursor(ui.CursorPointer).Label(label).Disabled(a.addHostBusy)
+		Cursor(ui.CursorPointer).Label(label).Disabled(a.addHostModalBusy())
 
 	targetBg := p.BgSidebar
 	targetBorder := p.BorderSubtle
@@ -526,7 +732,7 @@ func (a *App) viewVerticalRadioCard(c *ui.Context, key string, selected *string,
 		targetBorder = p.BorderStrong
 		targetIcon = tint
 		targetText = p.TextPrimary
-	} else if card.Hovered() && !a.addHostBusy {
+	} else if card.Hovered() && !a.addHostModalBusy() {
 		targetBg = p.BgHover
 		targetBorder = p.BorderDefault
 		targetIcon = p.TextSecondary

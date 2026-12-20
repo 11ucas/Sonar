@@ -430,8 +430,18 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 	triggerBg := selectorBtn.AnimateColor("bg", targetBg, hoverColorAnim)
 	triggerBorder := selectorBtn.AnimateColor("border", targetBorder, hoverColorAnim)
 
+	selectorIcon := theme.IconDevice
+	selectorTint := p.IconCyan
+	switch curHost.Kind {
+	case "s3":
+		selectorIcon = theme.IconCloud
+		selectorTint = p.IconBlue
+	case "ssh":
+		selectorIcon = theme.IconTerminal
+		selectorTint = p.IconTeal
+	}
 	selectorBtn.Background(triggerBg).Border(1, triggerBorder).Children(func() {
-		ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
+		ui.Icon(c, selectorIcon).Size(14, 14).TextColor(selectorTint)
 		ui.Text(c, a.hostDisplayName(curHost)).FontSize(12.5).FontWeight(600).
 			TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
 		a.viewAnimatedChevron(c, "device-selector-chevron", a.deviceMenuOpen, 12, p.TextMuted)
@@ -449,6 +459,9 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 		ui.Column(c).FillWidth().Gap(2).Children(func() {
 			for _, h := range a.eng.Registry.Hosts() {
 				host := h
+				if !isDeviceHostKind(host.Kind) {
+					continue
+				}
 				isActive := host.ID == curHost.ID
 				dotColor := p.TextMuted
 				if host.Online {

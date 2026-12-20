@@ -66,23 +66,23 @@ func TestAddDeviceModalIconsAreMyGoCompatible(t *testing.T) {
 }
 
 func TestAddDeviceModalRadioCardsOptionalityCheckboxesAndTooltips(t *testing.T) {
-	app, _, _ := newSettingsDevicesTestApp(t)
-	app.openAddHostModal()
+	app, _, _ := newLocationsTestApp(t, i18n.LangEN)
+	app.openAddLocationModal()
 	tt := ui.NewTester(app.View, 1280, 860)
 	tt.Frame()
 
 	// Clean header title, close button, and no Device ID clutter in footer.
-	if !tt.HasText(app.t("remote.title")) || tt.HasText("Device ID:") {
-		t.Fatalf("expected unified Add Device title without Device ID footer clutter")
+	if !tt.HasText(app.t("locations.add_title")) || tt.HasText("Device ID:") {
+		t.Fatalf("expected unified Add Location title without Device ID footer clutter")
 	}
 
-	// Tier-1 device kind radio cards.
-	daemonRadio, ok := tt.AccessByRole(ui.RoleRadio, app.t("remote.daemon"))
-	if !ok || !daemonRadio.Checked {
-		t.Fatalf("expected Sonar Connect radio card to be checked initially: ok=%v checked=%v", ok, daemonRadio.Checked)
+	// Tier-1 location kind radio cards.
+	connectRadio, ok := tt.AccessByRole(ui.RoleRadio, app.t("sidebar.connect_server"))
+	if !ok || !connectRadio.Checked {
+		t.Fatalf("expected Connect to Server radio card to be checked initially: ok=%v checked=%v", ok, connectRadio.Checked)
 	}
-	if !hasAccessTooltip(tt, app.t("remote.connect_hint")) {
-		t.Fatalf("expected Sonar Connect URL tooltip")
+	if !hasAccessTooltip(tt, app.t("locations.connect_addr_tip")) {
+		t.Fatalf("expected Connect to Server address tooltip")
 	}
 
 	// Switch to Object Storage via radio card.
@@ -195,14 +195,14 @@ func TestAddDeviceModalRadioCardsOptionalityCheckboxesAndTooltips(t *testing.T) 
 	// Chinese localization check.
 	app.SetLanguage(i18n.LangZH)
 	tt.Frame()
-	if !tt.HasText("添加设备") || !tt.HasText("可选") {
-		t.Fatalf("expected Chinese Add Device title and Optional label")
+	if !tt.HasText("添加位置") || !tt.HasText("可选") {
+		t.Fatalf("expected Chinese Add Location title and Optional label")
 	}
 
 	// Close button dismisses modal.
 	clickAccessRole(t, tt, ui.RoleButton, app.t("settings.close"))
 	if app.addHostOpen {
-		t.Fatalf("expected header close button to dismiss Add Device modal")
+		t.Fatalf("expected header close button to dismiss Add Location modal")
 	}
 }
 
@@ -218,8 +218,8 @@ func TestAddDeviceModalImportSSHPrivateKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app.openAddHostModal()
-	app.addHostKind = "ssh"
+	app.openAddLocationModal()
+	app.selectAddLocationKind("ssh")
 	tt := ui.NewTester(app.View, 1280, 860)
 	tt.Frame()
 
@@ -264,8 +264,8 @@ func TestAddDeviceModalImportSSHPrivateKey(t *testing.T) {
 }
 
 func TestAddDeviceModalDomesticCloudStoragePresets(t *testing.T) {
-	app, _, _ := newSettingsDevicesTestApp(t)
-	app.openAddHostModal()
+	app, _, _ := newLocationsTestApp(t, i18n.LangEN)
+	app.openAddLocationModal()
 	tt := ui.NewTester(app.View, 1280, 860)
 	tt.Frame()
 

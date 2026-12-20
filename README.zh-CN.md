@@ -152,7 +152,7 @@ make build        # 输出 bin/sonar
 ## 使用
 
 - 点击地址栏或按 `Cmd/Ctrl+L` 输入路径，`Cmd/Ctrl+/` 查看所有快捷键。
-- 左上角的设备选择器用来切换设备。添加设备在 **设置 → 设备**，细节见[远程设备与对象存储](docs/remote-hosts.md)。
+- 左上角的设备选择器用来切换 Sonar Connect 设备，添加设备在 **设置 → 设备**；SSH/SFTP 与对象存储通过侧边栏「位置」添加和管理，细节见[远程设备与对象存储](docs/remote-hosts.md)。
 - 在 **设置 → Sonar Connect** 开启后，「连接」页签会自动显示二维码和链接（重新生成前持续有效），在另一台电脑上粘贴即可连接。
 - 打开带 `.git` 的目录时，会进入 Git Project 模式。
 

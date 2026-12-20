@@ -118,20 +118,20 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 		t.Fatalf("expected macOS-specific Locations items hidden on non-darwin platform")
 	}
 
-	// Remote host hides local Mac Locations section
+	// Sonar Connect daemon hides local Mac Locations section
 	app.SetChromePlatform("darwin")
-	sshHost := &stubRemoteProvider{
-		id:      "ssh-linux",
+	daemonHost := &stubRemoteProvider{
+		id:      "daemon-linux",
 		name:    "linux-box",
-		kind:    "ssh",
+		kind:    "daemon",
 		homeDir: "/home/ops",
 		online:  true,
 	}
-	app.eng.Registry.Register(sshHost)
-	app.SelectDevice(sshHost.id, sshHost.homeDir)
+	app.eng.Registry.Register(daemonHost)
+	app.SelectDevice(daemonHost.id, daemonHost.homeDir)
 	tt.Frame()
 	if tt.HasText("废纸篓") || tt.HasText("Audio CD") || tt.HasText("iCloud 云盘") {
-		t.Fatalf("expected Locations section hidden on remote host")
+		t.Fatalf("expected Locations section hidden on Sonar Connect daemon host")
 	}
 }
 

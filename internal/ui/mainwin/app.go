@@ -488,6 +488,8 @@ type App struct {
 	settingsDevices        []engine.HostDevice
 	settingsDevicesErr     string
 	settingsDevicesSet     bool
+	locationHosts          []engine.HostDevice
+	locationHostsSet       bool
 
 	// Default app picker modal & Open With menu state
 	appPickerOpen        bool
@@ -527,8 +529,9 @@ type App struct {
 
 	// v0.3 Add Remote Host modal state
 	addHostOpen             bool
+	addHostOrigin           string // "device" | "location"
 	addHostMode             string // "add" | "edit"
-	addHostKind             string // "daemon" | "ssh" | "s3"
+	addHostKind             string // "daemon" | "ssh" | "s3" | "connect-server" | "map-drive" | "open-unc"
 	addHostIsRelay          bool
 	addHostFromSettings     bool
 	addHostEditID           provider.HostID
@@ -1250,6 +1253,17 @@ func (a *App) currentHostInfo() provider.HostInfo {
 	for _, h := range hosts {
 		if h.ID == hostID {
 			return h
+		}
+	}
+	if hostID != provider.LocalHostID {
+		if host, ok := a.locationHostInfo(hostID); ok {
+			return provider.HostInfo{
+				ID:      host.ID,
+				Name:    locationHostDisplayName(host),
+				Kind:    host.Kind,
+				HomeDir: host.HomeDir,
+				Online:  host.Online,
+			}
 		}
 	}
 	for _, h := range hosts {

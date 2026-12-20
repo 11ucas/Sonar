@@ -32,8 +32,14 @@ type macVolumeInfo struct {
 }
 
 func (a *App) showLocationsSection(t *Tab) bool {
-	if t == nil || t.HostID != provider.LocalHostID {
+	if t == nil {
 		return false
+	}
+	if t.HostID != provider.LocalHostID {
+		kind, ok := a.locationHostKind(t.HostID)
+		if !ok || !isLocationHostKind(kind) {
+			return false
+		}
 	}
 	switch a.effectivePlatform() {
 	case "darwin", "windows", "linux":
@@ -142,6 +148,7 @@ func (a *App) refreshMacLocationsSync() {
 }
 
 func (a *App) refreshLocationsAsync() {
+	a.refreshLocationHosts()
 	if a.effectivePlatform() == "darwin" {
 		a.refreshMacLocationsAsync()
 		return
@@ -547,6 +554,9 @@ func (a *App) trashDroppedPaths(t *Tab, paths []string) {
 }
 
 func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
+	if !a.locationHostsSet {
+		a.refreshLocationHosts()
+	}
 	if !a.showLocationsSection(t) {
 		a.sidebarSectionLabel(c.Key("sidebar:locations-header"), a.t("sidebar.locations"))
 		a.viewSidebarSpaceRow(c, t)
@@ -576,12 +586,15 @@ func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
 		a.viewSidebarVolumeRow(c, t, vol, icon)
 	}
 
-	// 3. Trash (~/.Trash)
+	// 3. Added SSH / object storage locations
+	a.viewSidebarLocationHosts(c, t)
+
+	// 4. Trash (~/.Trash)
 	if td := a.trashDir(); td != "" {
 		a.viewSidebarTrashRow(c, t, td)
 	}
 
-	// 4. Sonar Space is global across hosts and always sits at the bottom.
+	// 5. Sonar Space is global across hosts and always sits at the bottom.
 	a.viewSidebarSpaceRow(c, t)
 }
 
@@ -589,7 +602,7 @@ func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, item locations.It
 	p := a.palette
 	dirPath := item.Path
 	cleanTarget := cleanPathForHost(provider.LocalHostID, dirPath)
-	active := t.CategoryID == "" && cleanPathForHost(t.HostID, t.Dir) == cleanTarget
+	active := t.HostID == provider.LocalHostID && t.CategoryID == "" && cleanPathForHost(t.HostID, t.Dir) == cleanTarget
 	isWindows := a.effectivePlatform() == "windows"
 	canDisconnect := isWindows && item.Kind == locations.KindNetwork && item.VolumeTag != ""
 	canEject := isWindows && (item.Kind == locations.KindRemovable || item.Kind == locations.KindOptical) && item.VolumeTag != ""
@@ -705,7 +718,7 @@ func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, item locations.It
 func (a *App) viewSidebarVolumeRow(c *ui.Context, t *Tab, vol macVolumeInfo, icon *ui.SVG) {
 	p := a.palette
 	cleanTarget := cleanPathForHost(provider.LocalHostID, vol.Path)
-	active := t.CategoryID == "" && cleanPathForHost(t.HostID, t.Dir) == cleanTarget
+	active := t.HostID == provider.LocalHostID && t.CategoryID == "" && cleanPathForHost(t.HostID, t.Dir) == cleanTarget
 
 	rowH := float32(30)
 	if vol.TotalBytes > 0 {
@@ -879,23 +892,35 @@ func (a *App) viewTrashDirectoryFooter(c *ui.Context, t *Tab) {
 
 func (a *App) viewSidebarPlatformLocationsSection(c *ui.Context, t *Tab) {
 	a.viewSidebarLocationsHeader(c)
+	var trashItems []locations.Item
 	for _, item := range a.platformLocations {
-		loc := item
-		icon, iconColor := a.locationIconAndColor(loc.Kind)
-		label := a.locationDisplayLabel(loc)
-		if loc.Kind == locations.KindTrash && a.effectivePlatform() == "windows" {
-			a.viewSidebarInAppTrashRow(c, t, icon, iconColor, label)
+		if item.Kind == locations.KindTrash {
+			trashItems = append(trashItems, item)
 			continue
 		}
-		if loc.ExternalApp {
-			a.viewSidebarExternalTrashRow(c, icon, iconColor, label)
-			continue
-		}
-		if loc.Path == "" {
-			continue
-		}
-		a.viewSidebarLocationDirRow(c, t, loc, icon, iconColor, label)
+		a.viewSidebarPlatformLocationItem(c, t, item)
 	}
+	a.viewSidebarLocationHosts(c, t)
+	for _, item := range trashItems {
+		a.viewSidebarPlatformLocationItem(c, t, item)
+	}
+}
+
+func (a *App) viewSidebarPlatformLocationItem(c *ui.Context, t *Tab, loc locations.Item) {
+	icon, iconColor := a.locationIconAndColor(loc.Kind)
+	label := a.locationDisplayLabel(loc)
+	if loc.Kind == locations.KindTrash && a.effectivePlatform() == "windows" {
+		a.viewSidebarInAppTrashRow(c, t, icon, iconColor, label)
+		return
+	}
+	if loc.ExternalApp {
+		a.viewSidebarExternalTrashRow(c, icon, iconColor, label)
+		return
+	}
+	if loc.Path == "" {
+		return
+	}
+	a.viewSidebarLocationDirRow(c, t, loc, icon, iconColor, label)
 }
 
 func (a *App) viewSidebarExternalTrashRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label string) {

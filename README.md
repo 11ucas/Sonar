@@ -152,7 +152,7 @@ make build        # outputs bin/sonar
 ## Usage
 
 - Click the address bar or press `Cmd/Ctrl+L` to type a path. `Cmd/Ctrl+/` lists all shortcuts.
-- Switch devices with the picker at the top left. Add devices under **Settings → Devices**; see [Remote devices and object storage](docs/remote-hosts.md).
+- Switch Sonar Connect devices with the picker at the top left and add them under **Settings → Devices**. Add SSH/SFTP and object storage from **Locations** in the sidebar; see [Remote devices and object storage](docs/remote-hosts.md).
 - Turn on **Settings → Sonar Connect**; the **Connection** tab automatically shows a QR code and link that stay valid until you regenerate them. Paste the link on another computer to connect.
 - Opening a directory that contains `.git` switches to Git Project mode.
 

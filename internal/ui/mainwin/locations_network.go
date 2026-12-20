@@ -106,11 +106,7 @@ func (a *App) OpenConnectServer() {
 	a.openConnectServerModal()
 }
 
-func (a *App) openConnectServerModal() {
-	if a.effectivePlatform() != "darwin" {
-		return
-	}
-	a.markWindowInteracted()
+func (a *App) prepareConnectServerForm() {
 	a.connectServerGen++
 	if a.connectServerCancel != nil {
 		a.connectServerCancel()
@@ -122,6 +118,14 @@ func (a *App) openConnectServerModal() {
 	a.connectServerRemember = true
 	a.connectServerErr = ""
 	a.connectServerBusy = false
+}
+
+func (a *App) openConnectServerModal() {
+	if a.effectivePlatform() != "darwin" {
+		return
+	}
+	a.markWindowInteracted()
+	a.prepareConnectServerForm()
 	a.connectServerOpen = true
 }
 
@@ -137,10 +141,18 @@ func (a *App) closeConnectServerModal() {
 	a.connectServerErr = ""
 }
 
+func (a *App) connectServerFormActive(fromAddLocation bool) bool {
+	if a.connectServerOpen {
+		return true
+	}
+	return fromAddLocation && a.addHostOpen && a.addHostOrigin == "location" && a.addHostKind == "connect-server"
+}
+
 func (a *App) submitConnectServer() {
 	if a.connectServerBusy {
 		return
 	}
+	fromAddLocation := a.addHostOpen && a.addHostOrigin == "location" && a.addHostKind == "connect-server"
 	target, err := locations.ParseServerAddress(a.connectServerAddr)
 	if err != nil {
 		a.connectServerErr = a.networkErrorMessage(err)
@@ -177,7 +189,7 @@ func (a *App) submitConnectServer() {
 			saveErr = a.credentialSave(account, password)
 		}
 		apply := func() {
-			if gen != a.connectServerGen || !a.connectServerOpen {
+			if gen != a.connectServerGen || !a.connectServerFormActive(fromAddLocation) {
 				return
 			}
 			a.connectServerCancel = nil
@@ -190,15 +202,23 @@ func (a *App) submitConnectServer() {
 				return
 			}
 			a.connectServerBusy = false
-			a.connectServerOpen = false
-			a.connectServerAddr = ""
-			a.connectServerUser = ""
-			a.connectServerPass = ""
-			a.connectServerErr = ""
-			a.connectServerGen++
+			if fromAddLocation {
+				a.closeHostModal()
+			} else {
+				a.connectServerOpen = false
+				a.connectServerAddr = ""
+				a.connectServerUser = ""
+				a.connectServerPass = ""
+				a.connectServerErr = ""
+				a.connectServerGen++
+			}
 			a.statusNote = a.tf("note.connected_server", target.DisplayURL())
 			a.refreshMacLocationsAsync()
-			if t := a.curTab(); t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" {
+			if fromAddLocation {
+				if t := a.curTab(); t != nil && res.MountPoint != "" {
+					a.navigateTo(t, provider.LocalHostID, res.MountPoint, "")
+				}
+			} else if t := a.curTab(); t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" {
 				a.navigateTo(t, provider.LocalHostID, res.MountPoint, "")
 			}
 			if saveErr != nil {
@@ -235,11 +255,7 @@ func (a *App) windowsDriveInUse(drive string) bool {
 	return false
 }
 
-func (a *App) openMapDriveModal() {
-	if a.effectivePlatform() != "windows" {
-		return
-	}
-	a.markWindowInteracted()
+func (a *App) prepareMapDriveForm() {
 	a.mapDriveGen++
 	a.mapDriveLetter = a.suggestWindowsDriveLetter()
 	a.mapDriveUNC = ""
@@ -249,6 +265,14 @@ func (a *App) openMapDriveModal() {
 	a.mapDriveRemember = true
 	a.mapDriveErr = ""
 	a.mapDriveBusy = false
+}
+
+func (a *App) openMapDriveModal() {
+	if a.effectivePlatform() != "windows" {
+		return
+	}
+	a.markWindowInteracted()
+	a.prepareMapDriveForm()
 	a.mapDriveOpen = true
 }
 
@@ -260,10 +284,18 @@ func (a *App) closeMapDriveModal() {
 	a.mapDriveErr = ""
 }
 
+func (a *App) mapDriveFormActive(fromAddLocation bool) bool {
+	if a.mapDriveOpen {
+		return true
+	}
+	return fromAddLocation && a.addHostOpen && a.addHostOrigin == "location" && a.addHostKind == "map-drive"
+}
+
 func (a *App) submitMapDrive() {
 	if a.mapDriveBusy {
 		return
 	}
+	fromAddLocation := a.addHostOpen && a.addHostOrigin == "location" && a.addHostKind == "map-drive"
 	req, err := locations.ValidateWindowsMapRequest(locations.WindowsMapRequest{
 		Drive:      a.mapDriveLetter,
 		UNC:        a.mapDriveUNC,
@@ -303,7 +335,7 @@ func (a *App) submitMapDrive() {
 			saveErr = a.credentialSave(account, password)
 		}
 		apply := func() {
-			if gen != a.mapDriveGen || !a.mapDriveOpen {
+			if gen != a.mapDriveGen || !a.mapDriveFormActive(fromAddLocation) {
 				return
 			}
 			if mapErr != nil {
@@ -315,17 +347,23 @@ func (a *App) submitMapDrive() {
 				return
 			}
 			a.mapDriveBusy = false
-			a.mapDriveOpen = false
-			a.mapDriveLetter = ""
-			a.mapDriveUNC = ""
-			a.mapDriveUser = ""
-			a.mapDrivePass = ""
-			a.mapDriveErr = ""
-			a.mapDriveGen++
+			if fromAddLocation {
+				a.closeHostModal()
+			} else {
+				a.mapDriveOpen = false
+				a.mapDriveLetter = ""
+				a.mapDriveUNC = ""
+				a.mapDriveUser = ""
+				a.mapDrivePass = ""
+				a.mapDriveErr = ""
+				a.mapDriveGen++
+			}
 			a.statusNote = a.tf("note.mapped_drive", req.Drive, req.UNC)
 			a.refreshPlatformLocationsAsync()
-			if t := a.curTab(); t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" {
-				a.navigateTo(t, provider.LocalHostID, req.Drive+"\\", "")
+			if t := a.curTab(); t != nil {
+				if fromAddLocation || (t.HostID == provider.LocalHostID && t.CategoryID == "") {
+					a.navigateTo(t, provider.LocalHostID, req.Drive+"\\", "")
+				}
 			}
 			if saveErr != nil {
 				a.showNetworkAlert(a.t("locations.alert_title"), a.tf("locations.keychain_save_failed", saveErr.Error()))
@@ -342,13 +380,17 @@ func (a *App) submitMapDrive() {
 	}()
 }
 
+func (a *App) prepareOpenUNCForm() {
+	a.openUNCInput = ""
+	a.openUNCErr = ""
+}
+
 func (a *App) openUNCPathModal() {
 	if a.effectivePlatform() != "windows" {
 		return
 	}
 	a.markWindowInteracted()
-	a.openUNCInput = ""
-	a.openUNCErr = ""
+	a.prepareOpenUNCForm()
 	a.openUNCOpen = true
 }
 
@@ -359,14 +401,19 @@ func (a *App) closeUNCPathModal() {
 }
 
 func (a *App) submitOpenUNC() {
+	fromAddLocation := a.addHostOpen && a.addHostOrigin == "location" && a.addHostKind == "open-unc"
 	unc, err := locations.NormalizeWindowsUNC(a.openUNCInput)
 	if err != nil {
 		a.openUNCErr = a.networkErrorMessage(err)
 		return
 	}
-	a.openUNCOpen = false
-	a.openUNCInput = ""
-	a.openUNCErr = ""
+	if fromAddLocation {
+		a.closeHostModal()
+	} else {
+		a.openUNCOpen = false
+		a.openUNCInput = ""
+		a.openUNCErr = ""
+	}
 	if t := a.curTab(); t != nil {
 		a.navigateTo(t, provider.LocalHostID, unc, "")
 	}
@@ -464,19 +511,11 @@ func (a *App) redirectTabsLeavingWindowsDrive(driveRoot, fallbackDir string) {
 }
 
 func (a *App) viewSidebarLocationsHeader(c *ui.Context) {
-	plat := a.effectivePlatform()
-	if plat != "darwin" && plat != "windows" {
-		a.sidebarSectionLabel(c.Key("sidebar:locations-header"), a.t("sidebar.locations"))
-		return
-	}
 	p := a.palette
 	header := ui.Row(c.Key("sidebar:locations-header")).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Gap(4)
 	header.Children(func() {
 		ui.Text(c, a.t("sidebar.locations")).FontSize(11).FontWeight(500).TextColor(p.TextMuted).Grow(1)
-		tip := a.t("sidebar.map_network_drive")
-		if plat == "darwin" {
-			tip = a.t("sidebar.connect_server")
-		}
+		tip := a.t("locations.add_menu")
 		addBtn := ui.Box(c.Key("sidebar:loc:add")).Size(20, 20).Radius(5).
 			AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
 			Role(ui.RoleButton).Label(tip)
@@ -488,29 +527,19 @@ func (a *App) viewSidebarLocationsHeader(c *ui.Context) {
 			ui.Icon(c, theme.IconPlus).Size(12, 12).TextColor(p.TextMuted)
 		})
 		if addBtn.Clicked() {
-			if plat == "darwin" {
-				a.openConnectServerModal()
-			} else {
-				a.openMapDriveModal()
-			}
+			a.openAddLocationModal()
 		}
 	})
 	header.PopoverMenu(func(m *ui.Menu) {
-		if plat == "darwin" {
-			if m.Item(a.t("sidebar.connect_server")).Chosen() {
-				a.openConnectServerModal()
-			}
-		} else {
-			if m.Item(a.t("sidebar.map_network_drive")).Chosen() {
-				a.openMapDriveModal()
-			}
-			if m.Item(a.t("sidebar.open_unc")).Chosen() {
-				a.openUNCPathModal()
-			}
+		if m.Item(a.t("locations.add_menu")).Chosen() {
+			a.openAddLocationModal()
 		}
 		m.Separator()
 		if m.Item(a.t("sidebar.refresh_locations")).Chosen() {
 			a.refreshLocationsAsync()
+			if a.win != nil {
+				a.win.Invalidate()
+			}
 		}
 	}, a.contextMenuOptions())
 }
@@ -608,6 +637,63 @@ func (a *App) viewNetworkModalFooter(c *ui.Context, cancelKey, cancelLabel strin
 	})
 }
 
+func (a *App) viewConnectServerFields(c *ui.Context, busy bool) {
+	ui.Column(c).FillWidth().Gap(10).Children(func() {
+		a.viewNetworkModalField(c, "connect-addr", a.t("locations.connect_addr"), &a.connectServerAddr,
+			a.t("locations.connect_addr_ph"), false, busy, false, a.t("locations.connect_addr_tip"), a.submitConnectServer)
+		ui.Row(c).FillWidth().Gap(12).Children(func() {
+			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+				a.viewNetworkModalField(c, "connect-user", a.t("remote.username"), &a.connectServerUser,
+					a.t("remote.username_ph"), false, busy, true, "", a.submitConnectServer)
+			})
+			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+				a.viewNetworkModalField(c, "connect-pass", a.t("remote.password"), &a.connectServerPass,
+					a.t("remote.password_ph"), true, busy, true, "", a.submitConnectServer)
+			})
+		})
+		a.viewNetworkCheckbox(c, "connect-remember", a.t("locations.connect_remember"), "", &a.connectServerRemember, busy)
+		a.viewNetworkModalError(c, a.connectServerErr)
+	})
+}
+
+func (a *App) viewMapDriveFields(c *ui.Context, busy bool) {
+	ui.Column(c).FillWidth().Gap(10).Children(func() {
+		ui.Row(c).FillWidth().Gap(12).Children(func() {
+			ui.Box(c).Width(112).Children(func() {
+				a.viewNetworkModalField(c, "map-drive-letter", a.t("locations.map_drive_letter"), &a.mapDriveLetter,
+					"Z:", false, busy, false, "", a.submitMapDrive)
+			})
+			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+				a.viewNetworkModalField(c, "map-unc", a.t("locations.map_unc"), &a.mapDriveUNC,
+					a.t("locations.map_unc_ph"), false, busy, false, "", a.submitMapDrive)
+			})
+		})
+		ui.Row(c).FillWidth().Gap(12).Children(func() {
+			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+				a.viewNetworkModalField(c, "map-user", a.t("remote.username"), &a.mapDriveUser,
+					a.t("remote.username_ph"), false, busy, true, "", a.submitMapDrive)
+			})
+			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+				a.viewNetworkModalField(c, "map-pass", a.t("remote.password"), &a.mapDrivePass,
+					a.t("remote.password_ph"), true, busy, true, "", a.submitMapDrive)
+			})
+		})
+		ui.Row(c).FillWidth().Gap(18).AlignItems(ui.Center).Children(func() {
+			a.viewNetworkCheckbox(c, "map-persistent", a.t("locations.map_persistent"), "", &a.mapDrivePersistent, busy)
+			a.viewNetworkCheckbox(c, "map-remember", a.t("locations.map_remember"), "", &a.mapDriveRemember, busy)
+		})
+		a.viewNetworkModalError(c, a.mapDriveErr)
+	})
+}
+
+func (a *App) viewOpenUNCFields(c *ui.Context) {
+	ui.Column(c).FillWidth().Gap(10).Children(func() {
+		a.viewNetworkModalField(c, "open-unc", a.t("locations.map_unc"), &a.openUNCInput,
+			a.t("locations.open_unc_ph"), false, false, false, "", a.submitOpenUNC)
+		a.viewNetworkModalError(c, a.openUNCErr)
+	})
+}
+
 func (a *App) viewConnectServerModal(c *ui.Context) {
 	p := a.palette
 	busy := a.connectServerBusy
@@ -623,20 +709,7 @@ func (a *App) viewConnectServerModal(c *ui.Context) {
 			a.viewModalCloseButton(c, "connect-server-close", false, a.closeConnectServerModal)
 		})
 		ui.Column(c).FillWidth().Padding(14, 20).Gap(10).Children(func() {
-			a.viewNetworkModalField(c, "connect-addr", a.t("locations.connect_addr"), &a.connectServerAddr,
-				a.t("locations.connect_addr_ph"), false, busy, false, a.t("locations.connect_addr_tip"), a.submitConnectServer)
-			ui.Row(c).FillWidth().Gap(12).Children(func() {
-				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-					a.viewNetworkModalField(c, "connect-user", a.t("remote.username"), &a.connectServerUser,
-						a.t("remote.username_ph"), false, busy, true, "", a.submitConnectServer)
-				})
-				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-					a.viewNetworkModalField(c, "connect-pass", a.t("remote.password"), &a.connectServerPass,
-						a.t("remote.password_ph"), true, busy, true, "", a.submitConnectServer)
-				})
-			})
-			a.viewNetworkCheckbox(c, "connect-remember", a.t("locations.connect_remember"), "", &a.connectServerRemember, busy)
-			a.viewNetworkModalError(c, a.connectServerErr)
+			a.viewConnectServerFields(c, busy)
 		})
 		submitLabel := a.t("locations.connect_btn")
 		if busy {
@@ -662,31 +735,7 @@ func (a *App) viewMapDriveModal(c *ui.Context) {
 			a.viewModalCloseButton(c, "map-drive-close", false, a.closeMapDriveModal)
 		})
 		ui.Column(c).FillWidth().Padding(14, 20).Gap(10).Children(func() {
-			ui.Row(c).FillWidth().Gap(12).Children(func() {
-				ui.Box(c).Width(112).Children(func() {
-					a.viewNetworkModalField(c, "map-drive-letter", a.t("locations.map_drive_letter"), &a.mapDriveLetter,
-						"Z:", false, busy, false, "", a.submitMapDrive)
-				})
-				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-					a.viewNetworkModalField(c, "map-unc", a.t("locations.map_unc"), &a.mapDriveUNC,
-						a.t("locations.map_unc_ph"), false, busy, false, "", a.submitMapDrive)
-				})
-			})
-			ui.Row(c).FillWidth().Gap(12).Children(func() {
-				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-					a.viewNetworkModalField(c, "map-user", a.t("remote.username"), &a.mapDriveUser,
-						a.t("remote.username_ph"), false, busy, true, "", a.submitMapDrive)
-				})
-				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-					a.viewNetworkModalField(c, "map-pass", a.t("remote.password"), &a.mapDrivePass,
-						a.t("remote.password_ph"), true, busy, true, "", a.submitMapDrive)
-				})
-			})
-			ui.Row(c).FillWidth().Gap(18).AlignItems(ui.Center).Children(func() {
-				a.viewNetworkCheckbox(c, "map-persistent", a.t("locations.map_persistent"), "", &a.mapDrivePersistent, busy)
-				a.viewNetworkCheckbox(c, "map-remember", a.t("locations.map_remember"), "", &a.mapDriveRemember, busy)
-			})
-			a.viewNetworkModalError(c, a.mapDriveErr)
+			a.viewMapDriveFields(c, busy)
 		})
 		submitLabel := a.t("locations.map_btn")
 		if busy {
@@ -711,9 +760,7 @@ func (a *App) viewOpenUNCModal(c *ui.Context) {
 			a.viewModalCloseButton(c, "open-unc-close", false, a.closeUNCPathModal)
 		})
 		ui.Column(c).FillWidth().Padding(14, 20).Gap(10).Children(func() {
-			a.viewNetworkModalField(c, "open-unc", a.t("locations.map_unc"), &a.openUNCInput,
-				a.t("locations.open_unc_ph"), false, false, false, "", a.submitOpenUNC)
-			a.viewNetworkModalError(c, a.openUNCErr)
+			a.viewOpenUNCFields(c)
 		})
 		a.viewNetworkModalFooter(c, "open-unc-cancel", a.t("dialog.cancel"), false, a.closeUNCPathModal,
 			"open-unc-submit", a.t("locations.open_btn"), false, a.submitOpenUNC)
