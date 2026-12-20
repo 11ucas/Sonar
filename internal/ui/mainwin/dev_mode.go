@@ -60,7 +60,8 @@ func (a *App) viewDevModeSidebar(c *ui.Context, t *Tab) {
 		scroll.Children(func() {
 			topPad := float32(12)
 			if a.usesWorkspaceDevTopBar() {
-				topPad = dirPaneTabsHeaderHeight + 6
+				// Align the sidebar's first row with the file pane column header.
+				topPad = dirPaneTabsHeaderHeight + filePaneTopInset
 			}
 			ui.Column(c.Key("dev-sidebar-content")).FillWidth().Padding(topPad, 12, 12, 12).Gap(4).Children(func() {
 				a.viewDevSidebarWorktreeRow(c, t)
