@@ -152,13 +152,14 @@ func TestSettingsDeviceEditPrefillAndTypeLock(t *testing.T) {
 	}
 	sshJSON, _ := json.Marshal(sshCfg)
 	s3Cfg := s3prov.Config{
-		ID:       "s3-photos",
-		Name:     "photos",
-		Bucket:   "photos-bucket",
-		Prefix:   "photos/",
-		Region:   "us-east-1",
-		Endpoint: "https://s3.example.test",
-		Manual:   true,
+		ID:          "s3-photos",
+		Name:        "photos",
+		Bucket:      "photos-bucket",
+		Prefix:      "photos/",
+		Region:      "us-east-1",
+		Endpoint:    "https://s3.example.test",
+		ExternalURL: "https://cdn.example.com/photos",
+		Manual:      true,
 	}
 	s3JSON, _ := json.Marshal(s3Cfg)
 
@@ -203,8 +204,8 @@ func TestSettingsDeviceEditPrefillAndTypeLock(t *testing.T) {
 			assertApp: func(t *testing.T, app *App) {
 				t.Helper()
 				if app.addHostName != "photos" || app.s3Config.Bucket != "photos-bucket" ||
-					app.s3Config.Prefix != "photos/" || !app.s3Config.Manual ||
-					app.addHostS3HasCredentials || app.s3Preset != "custom" {
+					app.s3Config.Prefix != "photos/" || app.s3Config.ExternalURL != "https://cdn.example.com/photos" ||
+					!app.s3Config.Manual || app.addHostS3HasCredentials || app.s3Preset != "custom" {
 					t.Fatalf("unexpected S3 edit prefill: name=%q cfg=%+v preset=%q",
 						app.addHostName, app.s3Config, app.s3Preset)
 				}

@@ -521,6 +521,7 @@ type App struct {
 	s3R2Advanced           bool
 	s3R2Temporary          bool
 	s3Task                 *s3Task
+	s3PresignFn            func(context.Context, *s3prov.Provider, string, time.Duration) (string, error)
 
 	// v0.3 Add Remote Host modal state
 	addHostOpen             bool

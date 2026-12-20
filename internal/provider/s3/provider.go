@@ -25,6 +25,7 @@ import (
 type Config struct {
 	ID, Name, Bucket, Prefix, Endpoint, Region, Profile string
 	Provider                                            string `json:",omitempty"`
+	ExternalURL                                         string `json:",omitempty"`
 	Manual, PathStyle, ReadOnly, ConditionalWrites      bool
 }
 
@@ -45,6 +46,11 @@ func New(ctx context.Context, cfg Config, creds *Credentials) (*Provider, error)
 	cfg.Provider = ResolveProvider(cfg.Provider, cfg.Endpoint)
 	cfg.Region = NormalizeRegion(cfg.Provider, cfg.Region)
 	cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
+	externalURL, err := NormalizeExternalURL(cfg.ExternalURL)
+	if err != nil {
+		return nil, err
+	}
+	cfg.ExternalURL = externalURL
 	if cfg.Bucket == "" || strings.ContainsAny(cfg.Bucket, "/\\") || cfg.Region == "" {
 		return nil, fmt.Errorf("bucket and region are required")
 	}
