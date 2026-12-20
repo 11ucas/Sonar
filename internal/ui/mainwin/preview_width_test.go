@@ -191,6 +191,18 @@ func TestPreviewWidthTierClassification(t *testing.T) {
 			want: PreviewTierWide,
 		},
 		{
+			name: "word plugin",
+			pt: &PreviewTab{
+				Path: filepath.Join(tmp, "report.docx"),
+				Plan: preview.Plan{
+					Kind:     preview.KindWebView,
+					PluginID: "sonar.word",
+					Entry:    provider.Entry{Path: filepath.Join(tmp, "report.docx"), Ext: ".docx"},
+				},
+			},
+			want: PreviewTierWide,
+		},
+		{
 			name: "cli adapter",
 			pt: &PreviewTab{
 				Path: filepath.Join(tmp, "out.log"),
@@ -357,7 +369,7 @@ func TestPreviewWidthManualOverrideSurvivesCollapseAndResetsOnDoubleClick(t *tes
 	divX := 1280 - adaptiveWide - 0.5
 	tt.Press(divX, 300)
 	tt.Move(divX+80, 300)
-	tt.Release(divX + 80, 300)
+	tt.Release(divX+80, 300)
 	tt.Frame()
 
 	if !app.curTab().PreviewWidthManual {

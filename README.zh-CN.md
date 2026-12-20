@@ -51,7 +51,7 @@ macOS、Windows 和 Linux 共用同一套 MyGo 原生界面：侧边栏、列表
 
 ### 3. 丰富的多格式预览
 
-右侧预览区内置代码、Markdown、图片/音视频、PDF、表格（CSV/TSV/Excel）、JSON 与压缩包预览；列表视图还支持多栏展开浏览文件夹与压缩包内容。可在 `~/.config/sonar/plugins/` 安装第三方插件，或在 `config.toml` 中接入 CLI 适配器扩展格式。
+右侧预览区内置代码、Markdown、图片/音视频、PDF、Word（DOCX）、表格（CSV/TSV/Excel）、JSON 与压缩包预览；列表视图还支持多栏展开浏览文件夹与压缩包内容。可在 `~/.config/sonar/plugins/` 安装第三方插件，或在 `config.toml` 中接入 CLI 适配器扩展格式。
 
 <p align="center">
   <img src="docs/readme/zh/03-preview.gif" alt="在 Markdown、代码、表格、PDF、压缩包和视频预览间切换" width="960" />

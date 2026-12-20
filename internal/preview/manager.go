@@ -50,6 +50,7 @@ var ReadonlyDataPluginIDs = map[string]bool{
 	"sonar.json":     true,
 	"sonar.table":    true,
 	"sonar.excel":    true,
+	"sonar.word":     true,
 }
 
 // IsReadonlyDataPlugin reports whether pluginID uses the floating
@@ -130,6 +131,7 @@ type Manager struct {
 	server       *http.Server
 	remoteCache  *RemoteCache
 	excelCache   *excelCache
+	wordCache    *wordCache
 	safeHomeDir  string
 
 	innerCacheMu    sync.Mutex
@@ -177,6 +179,7 @@ func NewManager(reg *provider.Registry, userPluginsDir string, cliAdapters []con
 		sessionNonce:   nonceHex,
 		remoteCache:    rc,
 		excelCache:     newExcelCache(),
+		wordCache:      newWordCache(),
 		safeHomeDir:    filepath.Clean(homeDir),
 		theme:          initialTheme,
 		lang:           "en",
@@ -389,6 +392,9 @@ func (m *Manager) ClearHostCaches(hostIDs []provider.HostID) {
 	}
 	if m.excelCache != nil {
 		m.excelCache.dropHosts(drop)
+	}
+	if m.wordCache != nil {
+		m.wordCache.dropHosts(drop)
 	}
 }
 
@@ -738,6 +744,9 @@ func (m *Manager) startServer() error {
 	mux.HandleFunc("/api/csv/parse", m.handleCSVParse)
 	mux.HandleFunc("/api/excel/meta", m.handleExcelMeta)
 	mux.HandleFunc("/api/excel/sheet", m.handleExcelSheet)
+	mux.HandleFunc("/api/word/meta", m.handleWordMeta)
+	mux.HandleFunc("/api/word/blocks", m.handleWordBlocks)
+	mux.HandleFunc("/api/word/image", m.handleWordImage)
 	mux.HandleFunc("/api/archive/list", m.handleArchiveList)
 	mux.HandleFunc("/api/archive/read", m.handleArchiveRead)
 	mux.HandleFunc("/api/archive/raw", m.handleArchiveRaw)
@@ -2000,6 +2009,22 @@ const previewSDKJS = `(function() {
     return p + "?" + q.toString();
   }
 
+  async function wordAPIError(res) {
+    let text = "";
+    let code = "";
+    try {
+      text = await res.text();
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed === "object") {
+        code = parsed.code || "";
+        text = parsed.message || text;
+      }
+    } catch (_) {}
+    const err = new Error(text || ("HTTP " + res.status));
+    err.code = code;
+    return err;
+  }
+
   function applyTheme(nextTheme) {
     currentTheme = nextTheme === "light" ? "light" : "dark";
     themeLink.href = "/shared/theme.css?theme=" + encodeURIComponent(currentTheme) + "&t=" + Date.now();
@@ -2057,7 +2082,16 @@ const previewSDKJS = `(function() {
       zoomIn: "Zoom in", zoomOut: "Zoom out", actualSize: "Actual size", fitView: "Fit",
       rotate: "Rotate 90°", transparency: "Transparency grid",
       findPrev: "Previous match", findNext: "Next match", closeFind: "Close find",
-      copyContent: "Copy", saveFile: "Save", openFind: "Find"
+      copyContent: "Copy", saveFile: "Save", openFind: "Find",
+      findWord: "Find in document...", wordParagraphs: "paragraphs", wordChars: "characters",
+      wordEmpty: "This document is empty",
+      wordPreviewError: "Word Preview Unavailable",
+      wordEncrypted: "This Word document is encrypted or uses an unsupported legacy format.",
+      wordCorrupt: "This Word document is damaged and cannot be previewed.",
+      wordTooLarge: "This Word document is too large to preview.",
+      wordTruncated: "This document is long; only the first part is shown.",
+      wordImageUnavailable: "Image unavailable",
+      wordOpenHint: "Open this file in your default word processor to view the full content."
     },
     "zh-CN": {
       save: "保存", saving: "正在保存...", saved: "已保存", copy: "复制", copied: "已复制",
@@ -2093,7 +2127,16 @@ const previewSDKJS = `(function() {
       zoomIn: "放大", zoomOut: "缩小", actualSize: "实际大小", fitView: "适应窗口",
       rotate: "旋转 90°", transparency: "透明网格",
       findPrev: "上一个匹配", findNext: "下一个匹配", closeFind: "关闭查找",
-      copyContent: "复制", saveFile: "保存", openFind: "查找"
+      copyContent: "复制", saveFile: "保存", openFind: "查找",
+      findWord: "文档内查找...", wordParagraphs: "段", wordChars: "字",
+      wordEmpty: "该文档为空",
+      wordPreviewError: "无法预览 Word 文档",
+      wordEncrypted: "该 Word 文档已加密，或使用了暂不支持的旧版格式。",
+      wordCorrupt: "该 Word 文档已损坏，无法预览。",
+      wordTooLarge: "该 Word 文档体积过大，暂无法预览。",
+      wordTruncated: "文档较长，仅展示前面的内容。",
+      wordImageUnavailable: "图片无法显示",
+      wordOpenHint: "可使用系统默认的 Word 编辑器打开此文件查看完整内容。"
     }
   };
 
@@ -2187,6 +2230,23 @@ const previewSDKJS = `(function() {
       const res = await fetch(authURL("/api/excel/sheet", q));
       if (!res.ok) throw new Error(await res.text());
       return res.json();
+    },
+    async getWordMeta(confirm = false) {
+      const res = await fetch(authURL("/api/word/meta", confirm ? { confirm: "1" } : {}));
+      if (!res.ok) throw await wordAPIError(res);
+      return res.json();
+    },
+    async getWordBlocks(opts = {}) {
+      const q = {};
+      if (opts.offset != null) q.offset = String(opts.offset);
+      if (opts.limit != null) q.limit = String(opts.limit);
+      if (opts.confirm) q.confirm = "1";
+      const res = await fetch(authURL("/api/word/blocks", q));
+      if (!res.ok) throw await wordAPIError(res);
+      return res.json();
+    },
+    wordImageURL(id) {
+      return authURL("/api/word/image", { id: String(id || "") });
     },
     async listArchive(confirm = false) {
       const res = await fetch(authURL("/api/archive/list", confirm ? { confirm: "1" } : {}));
