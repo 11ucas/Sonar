@@ -48,9 +48,9 @@ jobs:
           RAW_BASE_PATH: ${{ steps.pages.outputs.base_path }}
         run: |
           if [ -z "${RAW_BASE_PATH}" ]; then
-            export VITE_BASE_PATH="/"
+            export NEXT_PUBLIC_BASE_PATH="/"
           else
-            export VITE_BASE_PATH="${RAW_BASE_PATH%/}/"
+            export NEXT_PUBLIC_BASE_PATH="${RAW_BASE_PATH%/}/"
           fi
           npm run build
 
@@ -67,9 +67,9 @@ jobs:
             alpha_dir="${RUNNER_TEMP}/alpha-builds"
             git clone --depth 1 --branch alpha-builds "$remote" "$alpha_dir"
             rm -rf "${alpha_dir}/.git"
-            mkdir -p website/dist/alpha
-            cp -R "${alpha_dir}/." website/dist/alpha/
-            count="$(find website/dist/alpha/builds -mindepth 2 -maxdepth 2 -type d 2>/dev/null | wc -l | tr -d ' ')"
+            mkdir -p website/out/alpha
+            cp -R "${alpha_dir}/." website/out/alpha/
+            count="$(find website/out/alpha/builds -mindepth 2 -maxdepth 2 -type d 2>/dev/null | wc -l | tr -d ' ')"
             echo "staged ${count} Alpha builds"
           else
             echo "alpha-builds branch does not exist yet; skipping Alpha download page"
@@ -78,7 +78,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: website/dist
+          path: website/out
 
   deploy:
     needs: build
