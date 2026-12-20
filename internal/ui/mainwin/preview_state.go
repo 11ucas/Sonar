@@ -61,6 +61,8 @@ type PreviewTab struct {
 	ArchiveInnerPath      string
 	Plan                  preview.Plan
 	EditMode              bool
+	Dirty                 bool
+	EditBlockReason       string
 	ShowInspector         bool
 	DirSummary            string
 	DirAccess             *dirAccessIssue
@@ -978,7 +980,7 @@ func (a *App) evictWebViewsIfNeeded(incoming *PreviewTab) {
 	for len(live) >= maxLiveWebViews {
 		victimIdx := -1
 		for i, t := range live {
-			if t == incoming || visible[t.ID] || t.EditMode {
+			if t == incoming || visible[t.ID] || t.EditMode || t.Dirty {
 				continue
 			}
 			if victimIdx < 0 || t.LastUsed < live[victimIdx].LastUsed {
@@ -1001,6 +1003,102 @@ func (a *App) evictWebViewsIfNeeded(incoming *PreviewTab) {
 		live[victimIdx].destroyWebView()
 		live = append(live[:victimIdx], live[victimIdx+1:]...)
 	}
+}
+
+func (a *App) applyPreviewState(state preview.PreviewState) {
+	if state.Token == "" {
+		return
+	}
+	for _, dirTab := range a.allTabs() {
+		if dirTab == nil || dirTab.PreviewRoot == nil {
+			continue
+		}
+		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+			if pt == nil || pt.Plan.Token != state.Token {
+				return
+			}
+			pt.Dirty = state.Dirty
+			pt.EditBlockReason = state.EditBlockReason
+			if state.EditBlockReason != "" && pt.EditMode {
+				pt.EditMode = false
+				a.eng.Preview.SetEditEnabledForToken(pt.Plan.Token, false)
+				if pt.WV != nil && !pt.WV.IsDestroyed() {
+					_, _ = pt.WV.Page().Eval("window.sonarSetEditMode && window.sonarSetEditMode(false)")
+				}
+			}
+		})
+	}
+}
+
+func (a *App) applyPreviewSaved(hostID provider.HostID, path string) {
+	for _, dirTab := range a.allTabs() {
+		if dirTab == nil || dirTab.PreviewRoot == nil {
+			continue
+		}
+		dirTab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+			if pt == nil || pt.HostID != hostID || pt.Path != path {
+				return
+			}
+			if ent, ok := a.statEntryForPreview(hostID, path); ok {
+				pt.Plan.Entry = ent
+			}
+			pt.Dirty = false
+		})
+	}
+}
+
+func (a *App) dirtyPreviewTabCount(tabs []*PreviewTab) int {
+	n := 0
+	for _, pt := range tabs {
+		if pt != nil && pt.Dirty {
+			n++
+		}
+	}
+	return n
+}
+
+func (a *App) dirtyPreviewTabsInDirTab(t *Tab) []*PreviewTab {
+	if t == nil || t.PreviewRoot == nil {
+		return nil
+	}
+	var out []*PreviewTab
+	t.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+		if pt != nil && pt.Dirty {
+			out = append(out, pt)
+		}
+	})
+	return out
+}
+
+func (a *App) allDirtyPreviewTabs() []*PreviewTab {
+	var out []*PreviewTab
+	for _, t := range a.allTabs() {
+		out = append(out, a.dirtyPreviewTabsInDirTab(t)...)
+	}
+	return out
+}
+
+func (a *App) confirmDiscardDirtyPreviewTabs(tabs []*PreviewTab, onDiscard func()) {
+	n := a.dirtyPreviewTabCount(tabs)
+	if n == 0 {
+		onDiscard()
+		return
+	}
+	msg := a.t("preview.dirty_close_message")
+	if n > 1 {
+		msg = a.tf("preview.dirty_close_message_many", n)
+	}
+	a.confirmThen(&confirmRequest{
+		title:       a.t("preview.dirty_close_title"),
+		message:     msg,
+		action:      a.t("preview.discard_changes"),
+		cancel:      a.t("dialog.cancel"),
+		destructive: true,
+	}, func(ok bool) {
+		if ok {
+			onDiscard()
+		}
+	})
 }
 
 func (a *App) destroyTabPreviewWebViews(t *Tab) {
@@ -1613,7 +1711,25 @@ func (a *App) closePreviewTabIn(t *Tab, paneID, tabID uint64) {
 }
 
 func (a *App) closePreviewTab(paneID, tabID uint64) {
-	a.closePreviewTabIn(a.dirTabForPreviewPane(paneID), paneID, tabID)
+	t := a.dirTabForPreviewPane(paneID)
+	if t == nil || t.PreviewRoot == nil {
+		return
+	}
+	pane := t.PreviewRoot.findPane(paneID)
+	if pane == nil {
+		return
+	}
+	_, tab := pane.findTabByID(tabID)
+	if tab == nil {
+		return
+	}
+	if tab.Dirty {
+		a.confirmDiscardDirtyPreviewTabs([]*PreviewTab{tab}, func() {
+			a.closePreviewTabIn(t, paneID, tabID)
+		})
+		return
+	}
+	a.closePreviewTabIn(t, paneID, tabID)
 }
 
 func (a *App) closeActivePreviewTab() {
@@ -1629,7 +1745,7 @@ func (a *App) closeActivePreviewTab() {
 	if act == nil {
 		return
 	}
-	a.closePreviewTabIn(t, pane.ID, act.ID)
+	a.closePreviewTab(pane.ID, act.ID)
 }
 
 func (a *App) closeOtherPreviewTabs(paneID, keepTabID uint64) {
@@ -1641,17 +1757,33 @@ func (a *App) closeOtherPreviewTabs(paneID, keepTabID uint64) {
 	if pane == nil {
 		return
 	}
-	a.markWindowInteracted()
-	var kept []*PreviewTab
+	var others []*PreviewTab
 	for _, pt := range pane.Tabs {
-		if pt.ID == keepTabID {
-			kept = append(kept, pt)
-		} else {
-			pt.destroyWebView()
+		if pt.ID != keepTabID {
+			others = append(others, pt)
 		}
 	}
-	pane.Tabs = kept
-	pane.ActiveIdx = 0
+	a.confirmDiscardDirtyPreviewTabs(others, func() {
+		t := a.dirTabForPreviewPane(paneID)
+		if t == nil || t.PreviewRoot == nil {
+			return
+		}
+		pane := t.PreviewRoot.findPane(paneID)
+		if pane == nil {
+			return
+		}
+		a.markWindowInteracted()
+		var kept []*PreviewTab
+		for _, pt := range pane.Tabs {
+			if pt.ID == keepTabID {
+				kept = append(kept, pt)
+			} else {
+				pt.destroyWebView()
+			}
+		}
+		pane.Tabs = kept
+		pane.ActiveIdx = 0
+	})
 }
 
 func (a *App) closePreviewTabsToRight(paneID, tabID uint64) {
@@ -1667,14 +1799,29 @@ func (a *App) closePreviewTabsToRight(paneID, tabID uint64) {
 	if idx < 0 || idx >= len(pane.Tabs)-1 {
 		return
 	}
-	a.markWindowInteracted()
-	for _, pt := range pane.Tabs[idx+1:] {
-		pt.destroyWebView()
-	}
-	pane.Tabs = pane.Tabs[:idx+1]
-	if pane.ActiveIdx >= len(pane.Tabs) {
-		pane.ActiveIdx = len(pane.Tabs) - 1
-	}
+	affected := append([]*PreviewTab(nil), pane.Tabs[idx+1:]...)
+	a.confirmDiscardDirtyPreviewTabs(affected, func() {
+		t := a.dirTabForPreviewPane(paneID)
+		if t == nil || t.PreviewRoot == nil {
+			return
+		}
+		pane := t.PreviewRoot.findPane(paneID)
+		if pane == nil {
+			return
+		}
+		idx, _ := pane.findTabByID(tabID)
+		if idx < 0 || idx >= len(pane.Tabs)-1 {
+			return
+		}
+		a.markWindowInteracted()
+		for _, pt := range pane.Tabs[idx+1:] {
+			pt.destroyWebView()
+		}
+		pane.Tabs = pane.Tabs[:idx+1]
+		if pane.ActiveIdx >= len(pane.Tabs) {
+			pane.ActiveIdx = len(pane.Tabs) - 1
+		}
+	})
 }
 
 func (a *App) closeAllPreviewTabsInPane(paneID uint64) {
@@ -1686,25 +1833,35 @@ func (a *App) closeAllPreviewTabsInPane(paneID uint64) {
 	if pane == nil {
 		return
 	}
-	a.markWindowInteracted()
-	for _, pt := range pane.Tabs {
-		pt.destroyWebView()
-	}
-	pane.Tabs = nil
-	pane.ActiveIdx = 0
-	if t.PreviewRoot.leafCount() > 1 {
-		t.PreviewRoot = collapseEmptyPane(t.PreviewRoot, pane.ID)
-		if t.ActivePreviewPaneID == pane.ID {
-			if first := t.PreviewRoot.firstLeaf(); first != nil {
-				t.ActivePreviewPaneID = first.ID
+	a.confirmDiscardDirtyPreviewTabs(append([]*PreviewTab(nil), pane.Tabs...), func() {
+		t := a.dirTabForPreviewPane(paneID)
+		if t == nil || t.PreviewRoot == nil {
+			return
+		}
+		pane := t.PreviewRoot.findPane(paneID)
+		if pane == nil {
+			return
+		}
+		a.markWindowInteracted()
+		for _, pt := range pane.Tabs {
+			pt.destroyWebView()
+		}
+		pane.Tabs = nil
+		pane.ActiveIdx = 0
+		if t.PreviewRoot.leafCount() > 1 {
+			t.PreviewRoot = collapseEmptyPane(t.PreviewRoot, pane.ID)
+			if t.ActivePreviewPaneID == pane.ID {
+				if first := t.PreviewRoot.firstLeaf(); first != nil {
+					t.ActivePreviewPaneID = first.ID
+				}
 			}
 		}
-	}
-	if t.PreviewRoot.totalTabCount() == 0 {
-		a.setTabPreviewOpen(t, false)
-		return
-	}
-	a.syncTabAdaptivePreviewWidth(t, 0)
+		if t.PreviewRoot.totalTabCount() == 0 {
+			a.setTabPreviewOpen(t, false)
+			return
+		}
+		a.syncTabAdaptivePreviewWidth(t, 0)
+	})
 }
 
 func (a *App) pinPreviewTab(paneID, tabID uint64, pinned bool) {
@@ -1733,6 +1890,9 @@ func (a *App) pinPreviewTab(paneID, tabID uint64, pinned bool) {
 
 func (a *App) setPreviewTabEditMode(pt *PreviewTab, enabled bool) {
 	if pt == nil || !pt.Plan.Editable {
+		return
+	}
+	if enabled && pt.EditBlockReason != "" {
 		return
 	}
 	a.markWindowInteracted()

@@ -9,9 +9,9 @@
     "mimePrefixes": ["text/markdown"]
   },
   "capabilities": {
-    "editable": false,
+    "editable": true,
     "streaming": true,
     "toolbar": 1
   },
-  "permissions": ["fs:read-current"]
+  "permissions": ["fs:read-current", "fs:write-current"]
 }

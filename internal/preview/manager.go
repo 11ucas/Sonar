@@ -45,12 +45,9 @@ const (
 // floating bottom action group instead. Their content keeps its own
 // in-page controls, but they never offer editing.
 var ReadonlyDataPluginIDs = map[string]bool{
-	"sonar.code":     true,
-	"sonar.markdown": true,
-	"sonar.json":     true,
-	"sonar.table":    true,
-	"sonar.excel":    true,
-	"sonar.word":     true,
+	"sonar.table": true,
+	"sonar.excel": true,
+	"sonar.word":  true,
 }
 
 // IsReadonlyDataPlugin reports whether pluginID uses the floating
@@ -110,13 +107,18 @@ type Plan struct {
 
 // ActiveTarget stores the currently authorized file for the sandboxed WebView plugin.
 type ActiveTarget struct {
-	Token       string
-	HostID      provider.HostID
-	Path        string
-	Entry       provider.Entry
-	PluginID    string
-	EditEnabled bool
-	CLIAdapter  *config.CLIAdapterConfig
+	Token           string
+	HostID          provider.HostID
+	Path            string
+	Entry           provider.Entry
+	PluginID        string
+	EditEnabled     bool
+	Dirty           bool
+	EditAvailable   bool
+	EditBlockReason string
+	TextMeta        TextFileMeta
+	HasTextMeta     bool
+	CLIAdapter      *config.CLIAdapterConfig
 }
 
 // Manager resolves preview plugins and hosts the authenticated Loopback Bridge HTTP server.
@@ -159,6 +161,9 @@ type Manager struct {
 	onToolbarHooks map[uint64]func(token string)
 	nextToolbarID  uint64
 
+	onStateHooks map[uint64]func(PreviewState)
+	nextStateID  uint64
+
 	imageEditors *editorRegistry
 }
 
@@ -189,6 +194,7 @@ func NewManager(reg *provider.Registry, userPluginsDir string, cliAdapters []con
 		onSavedHooks:   make(map[uint64]func(hostID provider.HostID, path string)),
 		toolbars:       make(map[string]ToolbarSpec),
 		onToolbarHooks: make(map[uint64]func(token string)),
+		onStateHooks:   make(map[uint64]func(PreviewState)),
 		imageEditors:   newEditorRegistry(),
 	}
 	m.loadBuiltinPlugins()
@@ -632,12 +638,13 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 			fileToken := randomHex(12)
 			m.mu.Lock()
 			m.registerTargetLocked(ActiveTarget{
-				Token:       fileToken,
-				HostID:      entry.HostID,
-				Path:        entry.Path,
-				Entry:       entry,
-				PluginID:    lp.manifest.ID,
-				EditEnabled: false,
+				Token:         fileToken,
+				HostID:        entry.HostID,
+				Path:          entry.Path,
+				Entry:         entry,
+				PluginID:      lp.manifest.ID,
+				EditEnabled:   false,
+				EditAvailable: true,
 			})
 			theme := m.theme
 			lang := m.lang
@@ -743,6 +750,7 @@ func (m *Manager) startServer() error {
 	mux.HandleFunc("/api/file/stream", m.handleFileStream)
 	mux.HandleFunc("/api/file/text", m.handleFileText)
 	mux.HandleFunc("/api/file/save", m.handleFileSave)
+	mux.HandleFunc("/api/file/state", m.handleFileState)
 	mux.HandleFunc("/api/file/relative", m.handleFileRelative)
 	mux.HandleFunc("/api/cache/progress", m.handleCacheProgress)
 	mux.HandleFunc("/api/csv/parse", m.handleCSVParse)
@@ -936,6 +944,7 @@ func (m *Manager) handleFileMeta(w http.ResponseWriter, r *http.Request) {
 		"mimeType":             active.Entry.MimeType,
 		"modTimeUnix":          active.Entry.ModTime.UnixMilli(),
 		"editEnabled":          active.EditEnabled,
+		"editMaxBytes":         TextEditMaxBytes,
 		"theme":                m.Theme(),
 		"lang":                 m.Lang(),
 		"remoteAutoCacheLimit": RemoteAutoCacheLimit,
@@ -1063,45 +1072,82 @@ func (m *Manager) handleFileText(w http.ResponseWriter, r *http.Request) {
 	}
 
 	dec := DecodeTextBytes(raw, truncated)
+	eol, mixedEOL := DetectEOL(dec.Text)
+	editable, editBlockReason := TextEditability(dec, totalSize)
+	bom := dec.Encoding == "UTF-8 BOM"
+
+	// Cache complete-read text metadata so saves can preserve EOL/BOM and reject
+	// unsupported encodings even without trusting client-provided headers.
+	if !truncated {
+		meta := TextFileMeta{Encoding: dec.Encoding, BOM: bom, EOL: eol, Editable: editable}
+		st, stErr := p.Stat(r.Context(), active.Path)
+		m.mu.Lock()
+		if t, ok := m.targets[active.Token]; ok {
+			t.TextMeta = meta
+			t.HasTextMeta = true
+			if stErr == nil {
+				t.Entry = st
+			}
+			m.targets[active.Token] = t
+		}
+		if m.active.Token == active.Token {
+			m.active.TextMeta = meta
+			m.active.HasTextMeta = true
+			if stErr == nil {
+				m.active.Entry = st
+			}
+		}
+		m.mu.Unlock()
+	}
+
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"text":        dec.Text,
-		"encoding":    dec.Encoding,
-		"isBinary":    dec.IsBinary,
-		"totalSize":   totalSize,
-		"loadedBytes": int64(len(raw)),
-		"truncated":   truncated,
-		"canLoadMore": truncated && int64(len(raw)) < hardTextCap,
+		"text":            dec.Text,
+		"encoding":        dec.Encoding,
+		"isBinary":        dec.IsBinary,
+		"totalSize":       totalSize,
+		"loadedBytes":     int64(len(raw)),
+		"truncated":       truncated,
+		"canLoadMore":     truncated && int64(len(raw)) < hardTextCap,
+		"eol":             eol,
+		"mixedEol":        mixedEOL,
+		"bom":             bom,
+		"editable":        editable,
+		"editBlockReason": editBlockReason,
+		"editMaxBytes":    TextEditMaxBytes,
 	})
 }
 
 func (m *Manager) handleFileSave(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
 	active, ok := m.checkFileToken(r)
 	if !ok {
-		http.Error(w, "invalid file token", http.StatusForbidden)
+		writeJSONError(w, http.StatusForbidden, "invalid_token", "invalid file token")
 		return
 	}
 	lp, exists := m.byID[active.PluginID]
-	if !exists || !lp.manifest.HasPermission("fs:write-current") {
-		http.Error(w, "plugin lacks fs:write-current permission", http.StatusForbidden)
+	if !exists || !lp.manifest.Capabilities.Editable || !lp.manifest.HasPermission("fs:write-current") {
+		writeJSONError(w, http.StatusForbidden, "permission_denied", "plugin lacks fs:write-current permission")
 		return
 	}
 	if !active.EditEnabled {
-		http.Error(w, "edit mode is disabled", http.StatusForbidden)
+		writeJSONError(w, http.StatusForbidden, "edit_disabled", "edit mode is disabled")
 		return
 	}
 	p, ok := m.reg.Get(active.HostID)
 	if !ok {
-		http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
+		writeJSONError(w, http.StatusServiceUnavailable, "provider_unavailable", "provider unavailable")
 		return
 	}
-
 	if p.Kind() == "s3" {
-		http.Error(w, "S3 preview is read-only", http.StatusForbidden)
+		writeJSONError(w, http.StatusForbidden, "readonly", "S3 preview is read-only")
+		return
+	}
+	if !active.HasTextMeta || !active.TextMeta.Editable {
+		writeJSONError(w, http.StatusUnprocessableEntity, "encoding_not_editable", "file encoding or size is not editable")
 		return
 	}
 
@@ -1112,31 +1158,32 @@ func (m *Manager) handleFileSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	body, err := io.ReadAll(io.LimitReader(r.Body, 16*1024*1024))
+	r.Body = http.MaxBytesReader(w, r.Body, TextEditMaxBytes)
+	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if err := p.WriteFile(r.Context(), active.Path, bytes.NewReader(body), expectedMod); err != nil {
-		if errors.Is(err, provider.ErrConflict) {
-			http.Error(w, "file was modified externally", http.StatusConflict)
+		if isMaxBytesError(err) {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, "too_large", "file exceeds text edit size limit")
 			return
 		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeJSONError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	normalized := NormalizeTextForSave(string(body), active.TextMeta)
+	if err := p.WriteFile(r.Context(), active.Path, bytes.NewReader(normalized), expectedMod); err != nil {
+		if errors.Is(err, provider.ErrConflict) {
+			writeJSONError(w, http.StatusConflict, "conflict", "file was modified externally")
+			return
+		}
+		writeJSONError(w, http.StatusInternalServerError, "write_failed", err.Error())
 		return
 	}
 
 	if st, err := p.Stat(r.Context(), active.Path); err == nil {
-		m.mu.Lock()
-		if m.active.Token == active.Token {
-			m.active.Entry = st
-		}
-		if m.targets != nil {
-			if t, ok := m.targets[active.Token]; ok {
-				t.Entry = st
-				m.targets[active.Token] = t
-			}
-		}
+		state, _ := m.mutateTargetState(active.Token, func(at *ActiveTarget) {
+			at.Entry = st
+			at.Dirty = false
+		})
+		m.mu.RLock()
 		cbs := make([]func(provider.HostID, string), 0, 1+len(m.onSavedHooks))
 		if m.onSaved != nil {
 			cbs = append(cbs, m.onSaved)
@@ -1146,10 +1193,11 @@ func (m *Manager) handleFileSave(w http.ResponseWriter, r *http.Request) {
 				cbs = append(cbs, fn)
 			}
 		}
-		m.mu.Unlock()
+		m.mu.RUnlock()
 		for _, cb := range cbs {
 			cb(active.HostID, active.Path)
 		}
+		m.notifyState(state)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"ok":          true,
@@ -1158,6 +1206,8 @@ func (m *Manager) handleFileSave(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	state, _ := m.mutateTargetState(active.Token, func(at *ActiveTarget) { at.Dirty = false })
+	m.notifyState(state)
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = io.WriteString(w, `{"ok":true}`)
 }
@@ -1973,6 +2023,10 @@ const previewSDKJS = `(function() {
 
   const themeListeners = [];
   const langListeners = [];
+  const editModeListeners = [];
+  let editMode = false;
+  let lastDirtyState = null;
+  let lastEditableState = null;
   let toolbarHandler = null;
   const ICONS = {
     copy: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>',
@@ -2052,8 +2106,16 @@ const previewSDKJS = `(function() {
     }
   }
 
+  function applyEditMode(next) {
+    editMode = !!next;
+    for (const fn of editModeListeners) {
+      try { fn(editMode); } catch (_) {}
+    }
+  }
+
   window.sonarSetTheme = applyTheme;
   window.sonarSetLang = applyLang;
+  window.sonarSetEditMode = applyEditMode;
 
   const I18N = {
     en: {
@@ -2091,6 +2153,14 @@ const previewSDKJS = `(function() {
       rotate: "Rotate 90°", transparency: "Transparency grid",
       findPrev: "Previous match", findNext: "Next match", closeFind: "Close find",
       copyContent: "Copy", saveFile: "Save", openFind: "Find",
+      unsaved: "Unsaved changes", saveFailed: "Save failed", savingFailed: "Save failed",
+      conflictTitle: "File changed on disk", conflictDesc: "This file was modified by another app since it was loaded.",
+      reloadFromDisk: "Reload", overwriteSave: "Overwrite", cancel: "Cancel",
+      editUnavailable: "Editing unavailable", editBlockedBinary: "Binary files cannot be edited",
+      editBlockedEncoding: "Only UTF-8 files can be edited", editBlockedTooLarge: "File is too large to edit (max 4 MB)",
+      reloadedFromDisk: "Reloaded from disk", overwriteConfirm: "Overwrite external changes?",
+      jsonInvalid: "Invalid JSON", jsonInvalidStatus: "Invalid JSON: {msg}", lineCount: "lines",
+      savedToDisk: "Saved",
       findWord: "Find in document...", wordParagraphs: "paragraphs", wordChars: "characters",
       wordEmpty: "This document is empty",
       wordPreviewError: "Word Preview Unavailable",
@@ -2136,6 +2206,14 @@ const previewSDKJS = `(function() {
       rotate: "旋转 90°", transparency: "透明网格",
       findPrev: "上一个匹配", findNext: "下一个匹配", closeFind: "关闭查找",
       copyContent: "复制", saveFile: "保存", openFind: "查找",
+      unsaved: "有未保存的修改", saveFailed: "保存失败", savingFailed: "保存失败",
+      conflictTitle: "文件已被外部修改", conflictDesc: "该文件在加载后已被其他应用修改。",
+      reloadFromDisk: "重新加载", overwriteSave: "覆盖保存", cancel: "取消",
+      editUnavailable: "暂不可编辑", editBlockedBinary: "二进制文件不可编辑",
+      editBlockedEncoding: "仅支持编辑 UTF-8 编码文件", editBlockedTooLarge: "文件过大，暂不支持编辑（上限 4 MB）",
+      reloadedFromDisk: "已从磁盘重新加载", overwriteConfirm: "确定覆盖外部修改吗？",
+      jsonInvalid: "JSON 语法错误", jsonInvalidStatus: "JSON 语法错误：{msg}", lineCount: "行",
+      savedToDisk: "已保存",
       findWord: "文档内查找...", wordParagraphs: "段", wordChars: "字",
       wordEmpty: "该文档为空",
       wordPreviewError: "无法预览 Word 文档",
@@ -2177,6 +2255,30 @@ const previewSDKJS = `(function() {
     },
     onThemeChange(fn) { themeListeners.push(fn); },
     onLangChange(fn) { langListeners.push(fn); },
+    onEditModeChange(fn) { editModeListeners.push(fn); if (editMode) { try { fn(editMode); } catch (_) {} } },
+    isEditMode() { return editMode; },
+    async setState(payload) {
+      const res = await fetch(authURL("/api/file/state"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload || {}),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    setDirty(dirty) {
+      const v = !!dirty;
+      if (lastDirtyState === v) return Promise.resolve();
+      lastDirtyState = v;
+      return this.setState({ dirty: v }).catch(() => { lastDirtyState = null; });
+    },
+    setEditable(editable, reason) {
+      const v = !!editable;
+      const r = v ? "" : String(reason || "");
+      if (lastEditableState && lastEditableState.editable === v && lastEditableState.reason === r) return Promise.resolve();
+      lastEditableState = { editable: v, reason: r };
+      return this.setState({ editable: v, editBlockReason: r }).catch(() => { lastEditableState = null; });
+    },
     authURL,
     streamURL(extra) {
       return authURL("/api/file/stream", extra);
@@ -2193,6 +2295,7 @@ const previewSDKJS = `(function() {
       const m = await res.json();
       if (m.lang) applyLang(m.lang);
       if (m.theme && m.theme !== currentTheme) applyTheme(m.theme);
+      if (typeof m.editEnabled === "boolean") applyEditMode(m.editEnabled);
       return m;
     },
     async readText(maxBytes = 512 * 1024) {
@@ -2209,7 +2312,19 @@ const previewSDKJS = `(function() {
         },
         body: text,
       });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) {
+        let code = "save_failed";
+        let message = await res.text();
+        try {
+          const data = JSON.parse(message);
+          if (data && data.code) code = data.code;
+          if (data && data.message) message = data.message;
+        } catch (_) {}
+        const err = new Error(message || code);
+        err.code = code;
+        err.status = res.status;
+        throw err;
+      }
       return res.json();
     },
     async parseCSV(opts = {}) {
