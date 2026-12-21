@@ -141,15 +141,25 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 	bar.Label(accessible)
 
 	type dragState struct {
-		down     bool
-		dragging bool
-		startX   float32
-		startPos float32
-		pos      float32
-		raw      float32
+		down      bool
+		dragging  bool
+		startX    float32
+		startPos  float32
+		pos       float32
+		raw       float32
+		holdUntil time.Time
 	}
 	state := ui.Local(bar, "drag", func() dragState { return dragState{pos: float32(*selected), raw: float32(*selected)} })
 	innerW := ui.Local(bar, "innerW", func() float32 { return 0 })
+	lastSel := ui.Local(bar, "lastSel", func() int { return *selected })
+	const minLift = 240 * time.Millisecond
+	now := c.Now()
+	if *selected != *lastSel {
+		*lastSel = *selected
+		if motionEnabled(scope) {
+			state.holdUntil = now.Add(minLift)
+		}
+	}
 	if !state.down {
 		state.pos = float32(*selected)
 		state.raw = float32(*selected)
@@ -165,8 +175,24 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 	targetPos := float32(*selected)
 	anim := spring(scope)
 	pressTarget := float32(0)
-	if state.down {
+	pressAnim := ui.Animation{Spring: ui.SpringOptions{Duration: 360 * time.Millisecond, Bounce: 0.28}}
+	if !motionEnabled(scope) {
+		if state.down {
+			pressTarget = 1
+		}
+		state.holdUntil = time.Time{}
+	} else if state.down {
 		pressTarget = 1
+	} else if !state.holdUntil.IsZero() {
+		if now.Before(state.holdUntil) {
+			pressTarget = 1
+			c.After(state.holdUntil.Sub(now))
+		} else {
+			state.holdUntil = time.Time{}
+		}
+	}
+	if pressTarget == 0 {
+		pressAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 300 * time.Millisecond, Bounce: 0.14}}
 	}
 	if state.dragging {
 		targetPos = state.pos
@@ -195,6 +221,9 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 						state.startPos = float32(*selected)
 						state.pos = state.startPos
 						state.raw = state.startPos
+						if motionEnabled(scope) {
+							state.holdUntil = now.Add(minLift)
+						}
 						return true
 					case ui.InputPointerMove:
 						if !state.down || ev.Button != 0 {
@@ -215,6 +244,9 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 							return false
 						}
 						state.down = false
+						if ev.Canceled {
+							state.holdUntil = time.Time{}
+						}
 						if state.dragging && !ev.Canceled {
 							chosen := int(state.pos + 0.5)
 							if chosen < 0 {
@@ -253,14 +285,14 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 		press := pressTarget
 		if motionEnabled(scope) {
 			idx = overlay.AnimateTo("lens", targetPos, anim)
-			press = overlay.AnimateTo("press", pressTarget, quickSpring(scope))
+			press = overlay.AnimateTo("press", pressTarget, pressAnim)
 		}
 		overlay.Draw(func(p *ui.Painter, r ui.Rect) {
 			*innerW = r.W
 			w := r.W / float32(n)
 			travel := clampFloat32(abs32(targetPos-idx), 0, 1.5)
-			scaleX := 1 + 0.26*travel + 0.10*press
-			scaleY := 1 - 0.10*travel + 0.10*press
+			scaleX := 1 + 0.26*travel + 0.24*press
+			scaleY := 1 - 0.10*travel + 0.24*press
 			if stretch > 1 {
 				scaleX += (stretch - 1) * 1.6
 			}

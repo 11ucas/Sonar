@@ -35,7 +35,7 @@
 - Initial independent module `github.com/11ucas/mygo-liquid-glass`.
 - Glass materials: `Surface`, `Group`, `Highlight`, `GlassScope`/`DefaultScope`.
 - Controls: `Button`, `Switch` (54×24 reference layout: white pill thumb on a green/gray track; holding or tapping lifts it into a larger clear glass lens (58×38 at full lift with a bouncy 420 ms rise; quick taps stay lifted briefly before falling back) that minifies and pinches the track and content beneath it (refracted smaller at the rim), dragging across previews the landing side with rubber-band resistance and commits on release, tap/Space/Enter toggle), `Slider`, `Segmented`.
-- Bars: `Toolbar`, `TabBar` with draggable, overscroll-stretching lens.
+- Bars: `Toolbar`, `TabBar` with a draggable, overscroll-stretching lens that swells about 24% while pressed and holds briefly after a quick tap.
 - Overlays: `Menu`, `ContextMenu`, `Select` (expands in place from its trigger), `Dialog`, `Popover`.
 - Backdrop-refracting lens and pointer-highlight shaders using `ui/shader`.
 - Gallery window in `examples/gallery`.

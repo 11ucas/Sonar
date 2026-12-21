@@ -386,3 +386,40 @@ func TestGroupAndHighlightRender(t *testing.T) {
 		t.Fatalf("group panes missing: %v", tt.Texts())
 	}
 }
+
+func TestTabBarPressSwellsAndHolds(t *testing.T) {
+	sel := 0
+	scope := NewScope(DefaultTheme(true))
+	tabs := []Tab{{Label: "Home"}, {Label: "Search"}, {Label: "Files"}}
+	view := func(c *ui.Context) {
+		ui.Box(c).Fill().Background(ui.Hex("#224466")).Padding(24).Width(360).Children(func() {
+			TabBar(c, &sel, tabs, TabBarOptions{Scope: &scope, Label: "Tabs"})
+		})
+	}
+	tt := ui.NewTester(view, 420, 140)
+	rect, ok := tt.Find("Tabs")
+	if !ok {
+		t.Fatal("tab bar not found")
+	}
+	innerW := rect.W - 6
+	segW := innerW / 3
+	cx := rect.X + 3 + segW*0.5
+	cy := rect.Y + rect.H/2
+	tt.Press(cx, cy)
+	if !tt.FramePending() {
+		t.Fatal("tab bar press did not animate")
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Release(cx, cy)
+	if sel != 0 {
+		t.Fatalf("tap on selected tab changed selection to %d", sel)
+	}
+	// A quick tap keeps the lens swollen briefly before settling.
+	if !tt.FramePending() {
+		t.Fatal("tab bar lens did not hold its swell after tap")
+	}
+	tt.Advance(900 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatal("tab bar press animation did not settle")
+	}
+}
