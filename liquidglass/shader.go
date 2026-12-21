@@ -21,6 +21,7 @@ var Refract float
 var Dispersion float
 var Rim float
 var EdgeWidth float
+var Pinch float
 var Tint vec4
 
 func sdRoundBox(p vec2, b vec2, r float) float {
@@ -39,7 +40,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	// Pull the sample point toward the center: the middle magnifies by
 	// 1/Magnify, and the rim bends more strongly, as a thick rounded lens.
 	bend := (1.0 - edge) * (1.0 - edge)
-	k := (1.0 / Magnify) * (1.0 - Refract*bend)
+	k := (1.0 / Magnify) * (1.0 - Refract*bend + Pinch*bend)
 	s := q * k
 	sample := Center + s
 	spread := Dispersion * bend
@@ -107,12 +108,20 @@ func paintLensShader(p *ui.Painter, r ui.Rect, lens LensOptions) {
 	if edge <= 0 {
 		edge = 1
 	}
-	lensShader.Draw(p, r, shader.Options{Uniforms: map[string]any{
-		"Center":     []float32{halfX, halfY},
+	// A pinching thumb lens samples outside its own outline, so paint and
+	// capture the backdrop over a larger rectangle around the lens.
+	margin := float32(0)
+	if lens.Pinch > 0 {
+		margin = (halfX+halfY)*lens.Pinch + 2
+	}
+	draw := ui.Rect{X: r.X - margin, Y: r.Y - margin, W: r.W + 2*margin, H: r.H + 2*margin}
+	lensShader.Draw(p, draw, shader.Options{Uniforms: map[string]any{
+		"Center":     []float32{halfX + margin, halfY + margin},
 		"Half":       []float32{halfX, halfY},
 		"Radius":     min(halfX, halfY),
 		"Magnify":    lens.Magnify,
 		"Refract":    lens.Refraction,
+		"Pinch":      lens.Pinch,
 		"Dispersion": lens.Dispersion,
 		"Rim":        lens.Rim,
 		"EdgeWidth":  edge,

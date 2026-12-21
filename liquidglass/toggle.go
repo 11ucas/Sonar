@@ -189,7 +189,7 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 	root.Value(fmt.Sprintf("%v", *on))
 
 	e := clampFloat32(lift, 0, 1.15)
-	lens := themedLens(t, t.ThumbTint, t.ClearTint.Alpha(0.55), clampFloat32(e, 0, 1))
+	lens := themedThumbLens(t, clampFloat32(e, 0, 1))
 	root.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, trackCol, r.H/2)
 		dir := float32(1)
@@ -201,8 +201,8 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 		cx := offCenter + pos*travelX*dir
 		cy := r.Y + r.H/2
 		grow := clampFloat32(e, 0, 1)
-		lensW := thumbW + 8*grow
-		lensH := thumbH + 9*grow
+		lensW := thumbW + 18*grow
+		lensH := thumbH + 13*grow
 		if e > 0.02 {
 			lensRect := ui.Rect{X: cx - lensW/2, Y: cy - lensH/2, W: lensW, H: lensH}
 			p.Shadow(lensRect, lensH/2, 0, 2, 5+2*grow, 0, ui.RGBA(0, 0, 0, 0.18+0.08*grow))
@@ -270,8 +270,8 @@ func Slider(c *ui.Context, value *float64, lo, hi float64, options ...SliderOpti
 		energy = s.AnimateTo("energy", energyTarget, spring(scope))
 	}
 	// Hover only warms the thumb; holding or dragging opens it into a
-	// larger, transparent liquid glass lens.
-	lens := themedLens(t, t.ThumbTint, t.ClearTint.Alpha(0.55), energy)
+	// larger, transparent liquid glass lens that pinches what it covers.
+	lens := themedThumbLens(t, energy)
 
 	s.Draw(func(p *ui.Painter, r ui.Rect) {
 		inset := float32(24)

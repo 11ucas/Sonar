@@ -72,3 +72,19 @@ func themedLens(theme Theme, restTint, activeTint ui.Color, energy float32) Lens
 	lens.Rim = lerp32(0.28, min(lens.Rim, 1)*0.65, energy)
 	return lens
 }
+
+// themedThumbLens is the lens of a pressed switch or slider thumb: at rest
+// it is a solid-ish pill tint, and as it lifts it opens into clear glass
+// whose rim pinches outward so the track and content behind look shrunken
+// and bent through thick glass.
+func themedThumbLens(theme Theme, energy float32) LensOptions {
+	lens := theme.Lens.withDefaults(theme)
+	e := clampFloat32(energy, 0, 1)
+	lens.Tint = theme.ThumbTint.Mix(theme.ClearTint.Alpha(0.55), e)
+	lens.Magnify = lerp32(1, 0.9, e)
+	lens.Refraction = 0
+	lens.Pinch = lerp32(0.08, 0.80, e)
+	lens.Dispersion = lerp32(0, 0.09, e)
+	lens.Rim = lerp32(0.28, 0.65, e)
+	return lens
+}

@@ -35,6 +35,10 @@ type LensOptions struct {
 	// Dispersion splits the red and blue channels near the rim, from 0 to
 	// 1. Zero uses the default (0.08).
 	Dispersion float32
+	// Pinch bends the rim of a thumb lens outward, sampling beyond the lens
+	// so the content under it looks shrunken through thick glass. Zero keeps
+	// the normal magnifying lens.
+	Pinch float32
 	// Rim is the strength of the specular highlight on the lens rim. Zero
 	// uses the default (1).
 	Rim float32
