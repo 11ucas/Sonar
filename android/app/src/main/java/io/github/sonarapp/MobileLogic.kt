@@ -66,6 +66,27 @@ internal fun friendlyPairingError(raw: String): String {
     }
 }
 
+internal data class FolderAliasValidation(
+    val trimmed: String,
+    val valid: Boolean,
+    val message: String?,
+)
+
+internal fun validateFolderAlias(input: String, currentName: String): FolderAliasValidation {
+    val trimmed = input.trim()
+    val message = when {
+        trimmed.isEmpty() -> "名称不能为空"
+        trimmed.length > 32 -> "名称不能超过 32 个字符"
+        trimmed.any { it == '/' || it == '\\' } -> "名称不能包含 / 或 \\"
+        else -> null
+    }
+    return FolderAliasValidation(
+        trimmed = trimmed,
+        valid = message == null && trimmed != currentName,
+        message = message,
+    )
+}
+
 internal fun friendlyFolderError(raw: String): String {
     val message = raw.trim()
     return when {

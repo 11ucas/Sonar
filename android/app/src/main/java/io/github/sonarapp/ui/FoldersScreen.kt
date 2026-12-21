@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import io.github.sonarapp.Folder
 import io.github.sonarapp.FolderItem
 import io.github.sonarapp.MainViewModel
+import io.github.sonarapp.validateFolderAlias
 
 @Composable
 internal fun FoldersScreen(
@@ -244,8 +245,8 @@ private fun RenameFolderDialog(
     onConfirm: (String) -> Unit,
 ) {
     var value by remember(folder.name) { mutableStateOf(folder.name) }
-    val trimmed = value.trim()
-    val valid = trimmed.isNotEmpty() && trimmed.length <= 32 && trimmed != folder.name && trimmed.none { it == '/' || it == '\\' }
+    val validation = validateFolderAlias(value, folder.name)
+    val valid = validation.valid
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -260,9 +261,9 @@ private fun RenameFolderDialog(
                     label = { Text("目录名称") },
                     shape = RoundedCornerShape(14.dp),
                 )
-                if (value.isNotEmpty() && !valid) {
+                validation.message?.let { message ->
                     Text(
-                        "名称需为 1–32 个字符，且不能包含 / 或 \\",
+                        message,
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalSonarColors.current.danger,
                         modifier = Modifier.padding(top = 6.dp),
@@ -271,7 +272,7 @@ private fun RenameFolderDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(trimmed) }, enabled = valid) {
+            TextButton(onClick = { onConfirm(validation.trimmed) }, enabled = valid) {
                 Text("保存", color = if (valid) MaterialTheme.colorScheme.onSurface else LocalSonarColors.current.textMuted)
             }
         },
