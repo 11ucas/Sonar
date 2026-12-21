@@ -19,13 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +56,7 @@ import io.github.sonarapp.ui.FoldersScreen
 import io.github.sonarapp.ui.PairingSheet
 import io.github.sonarapp.ui.QrScannerScreen
 import io.github.sonarapp.ui.SettingsScreen
+import io.github.sonarapp.ui.SonarIcons
 import io.github.sonarapp.ui.SonarTheme
 import io.github.sonarapp.ui.decodeQrFromImage
 import kotlinx.coroutines.launch
@@ -93,9 +87,9 @@ private data class TabItem(
 )
 
 private val tabs = listOf(
-    TabItem("连接", Icons.Outlined.QrCodeScanner, Icons.Filled.QrCodeScanner),
-    TabItem("目录", Icons.Outlined.Folder, Icons.Filled.Folder),
-    TabItem("设置", Icons.Outlined.Settings, Icons.Filled.Settings),
+    TabItem("连接", SonarIcons.QrCodeScanner, SonarIcons.QrCodeScanner),
+    TabItem("目录", SonarIcons.Folder, SonarIcons.Folder),
+    TabItem("设置", SonarIcons.Settings, SonarIcons.Settings),
 )
 
 @Composable

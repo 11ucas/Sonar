@@ -15,10 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -115,7 +111,7 @@ internal fun ConnectScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                Icons.Outlined.Folder,
+                                SonarIcons.Folder,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
@@ -238,7 +234,7 @@ private fun OfflineHero(
             PrimaryButton(
                 text = "扫描电脑二维码",
                 onClick = onScan,
-                icon = Icons.Outlined.QrCodeScanner,
+                icon = SonarIcons.QrCodeScanner,
             )
             if (!hasFolders) {
                 Spacer(Modifier.height(12.dp))
@@ -253,7 +249,7 @@ private fun OfflineHero(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            Icons.Outlined.Folder,
+                            SonarIcons.Folder,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -373,7 +369,7 @@ private fun ActiveHero(
                             )
                         }
                         Icon(
-                            Icons.Outlined.ChevronRight,
+                            SonarIcons.ChevronRight,
                             contentDescription = null,
                             tint = colors.textMuted,
                             modifier = Modifier.size(20.dp),
@@ -393,7 +389,7 @@ private fun ActiveHero(
                     PrimaryButton(
                         text = "扫描新电脑",
                         onClick = onScan,
-                        icon = Icons.Outlined.QrCodeScanner,
+                        icon = SonarIcons.QrCodeScanner,
                         modifier = Modifier.weight(1f),
                     )
                 }

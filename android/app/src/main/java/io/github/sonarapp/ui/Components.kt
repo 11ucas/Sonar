@@ -26,13 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.DesktopWindows
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.Laptop
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -158,7 +151,7 @@ fun HeroArtwork(active: Boolean, modifier: Modifier = Modifier, size: Dp = 188.d
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (active) Icons.Outlined.Devices else Icons.Outlined.QrCodeScanner,
+                imageVector = if (active) SonarIcons.Devices else SonarIcons.QrCodeScanner,
                 contentDescription = null,
                 tint = if (active) tone else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(32.dp),
@@ -318,11 +311,11 @@ fun platformLabel(platform: String): String = when (platform.trim().lowercase())
 }
 
 fun platformIcon(platform: String): ImageVector = when (platform.trim().lowercase()) {
-    "macos", "darwin", "osx" -> Icons.Outlined.Laptop
-    "windows", "win32", "windows_amd64", "windows_arm64" -> Icons.Outlined.DesktopWindows
-    "linux" -> Icons.Outlined.Computer
-    "android", "ios" -> Icons.Outlined.PhoneAndroid
-    else -> Icons.Outlined.Computer
+    "macos", "darwin", "osx" -> SonarIcons.Laptop
+    "windows", "win32", "windows_amd64", "windows_arm64" -> SonarIcons.DesktopWindows
+    "linux" -> SonarIcons.Computer
+    "android", "ios" -> SonarIcons.PhoneAndroid
+    else -> SonarIcons.Computer
 }
 
 @Composable

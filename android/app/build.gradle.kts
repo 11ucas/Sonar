@@ -36,6 +36,13 @@ android {
         }
     }
     buildFeatures { compose = true }
+    packaging {
+        jniLibs {
+            // Compress native libraries in the APK so the dual-ABI Alpha stays
+            // below GitHub's 100 MB file limit; they are extracted on install.
+            useLegacyPackaging = true
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -59,7 +66,6 @@ dependencies {
     implementation(coreFiles)
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")

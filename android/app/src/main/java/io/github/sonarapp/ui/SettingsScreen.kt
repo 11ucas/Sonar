@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -115,7 +113,7 @@ internal fun SettingsScreen(model: MainViewModel) {
                                 )
                             }
                             Icon(
-                                Icons.Outlined.ChevronRight,
+                                SonarIcons.ChevronRight,
                                 contentDescription = null,
                                 tint = LocalSonarColors.current.textMuted,
                                 modifier = Modifier.size(20.dp),
@@ -250,7 +248,7 @@ private fun SettingRow(
         }
         if (onClick != null) {
             Icon(
-                Icons.Outlined.ChevronRight,
+                SonarIcons.ChevronRight,
                 contentDescription = null,
                 tint = LocalSonarColors.current.textMuted,
                 modifier = Modifier.size(20.dp),

@@ -21,11 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -155,7 +150,7 @@ internal fun InviteSheet(
                                 copyToClipboard(context, "Sonar Connect", share.url)
                                 Toast.makeText(context, "链接已复制", Toast.LENGTH_SHORT).show()
                             }) {
-                                Icon(Icons.Outlined.ContentCopy, contentDescription = "复制链接")
+                                Icon(SonarIcons.ContentCopy, contentDescription = "复制链接")
                             }
                         }
                     }
@@ -180,7 +175,7 @@ internal fun InviteSheet(
                             shape = CircleShape,
                             border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         ) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(SonarIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("重新生成", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                         }
@@ -191,7 +186,7 @@ internal fun InviteSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            Icons.Outlined.Lock,
+                            SonarIcons.Lock,
                             contentDescription = null,
                             modifier = Modifier.size(12.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -308,7 +303,7 @@ internal fun PeerDetailSheet(
                         copyToClipboard(context, "Sonar Connect 指纹", peer.id)
                         Toast.makeText(context, "指纹已复制", Toast.LENGTH_SHORT).show()
                     }) {
-                        Icon(Icons.Outlined.ContentCopy, contentDescription = "复制指纹")
+                        Icon(SonarIcons.ContentCopy, contentDescription = "复制指纹")
                     }
                 }
             }
@@ -430,7 +425,7 @@ internal fun ThemeModeSheet(
                     RadioButton(selected = selected, onClick = { onSelect(mode); onDismiss() })
                     Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     if (selected) {
-                        Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+                        Icon(SonarIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }

@@ -19,12 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -121,7 +115,7 @@ private fun ChoosingContent(
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(
-                    Icons.Outlined.Lock,
+                    SonarIcons.Lock,
                     contentDescription = null,
                     modifier = Modifier.size(12.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -178,7 +172,7 @@ private fun ChoosingContent(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            Icons.Outlined.Folder,
+                            SonarIcons.Folder,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp),
@@ -225,7 +219,7 @@ private fun ChoosingContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    Icons.Outlined.Add,
+                    SonarIcons.Add,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(22.dp),
@@ -320,7 +314,7 @@ private fun ConnectedContent(pending: PendingPairing) {
                         modifier = Modifier.size(64.dp),
                     ) {}
                     Icon(
-                        Icons.Outlined.Check,
+                        SonarIcons.Check,
                         contentDescription = null,
                         tint = success,
                         modifier = Modifier.size(32.dp),
@@ -372,7 +366,7 @@ private fun FailedContent(
                 modifier = Modifier.size(56.dp),
             ) {}
             Icon(
-                Icons.Outlined.ErrorOutline,
+                SonarIcons.ErrorOutline,
                 contentDescription = null,
                 tint = danger,
                 modifier = Modifier.size(28.dp),

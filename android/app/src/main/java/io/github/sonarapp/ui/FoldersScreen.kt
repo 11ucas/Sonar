@@ -14,11 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,7 +72,7 @@ internal fun FoldersScreen(
                     )
                 }
                 IconButton(onClick = onPickFolder) {
-                    Icon(Icons.Outlined.Add, contentDescription = "添加目录")
+                    Icon(SonarIcons.Add, contentDescription = "添加目录")
                 }
             }
         }
@@ -85,7 +80,7 @@ internal fun FoldersScreen(
             item {
                 SonarCard(contentPadding = PaddingValues(0.dp)) {
                     EmptyState(
-                        icon = Icons.Outlined.FolderOpen,
+                        icon = SonarIcons.FolderOpen,
                         title = "还没有授权目录",
                         description = "选择手机上的文件夹，授权后可按需共享给已连接的电脑。",
                     ) {
@@ -168,7 +163,7 @@ private fun FolderCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(
-                icon = Icons.Outlined.Folder,
+                icon = SonarIcons.Folder,
                 size = 42.dp,
                 iconSize = 20.dp,
                 tint = if (allowed) MaterialTheme.colorScheme.onSurface else colors.textMuted,
@@ -215,7 +210,7 @@ private fun FolderCard(
             }
             Box {
                 IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Outlined.MoreVert, contentDescription = "更多操作")
+                    Icon(SonarIcons.MoreVert, contentDescription = "更多操作")
                 }
                 DropdownMenu(
                     expanded = menuOpen,

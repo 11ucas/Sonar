@@ -33,12 +33,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.FlashOff
-import androidx.compose.material.icons.outlined.FlashOn
-import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -273,12 +267,12 @@ private fun ScannerOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ScannerRoundButton(onClick = onClose, contentDescription = "关闭扫码") {
-                    Icon(Icons.Outlined.Close, contentDescription = null, tint = Color.White)
+                    Icon(SonarIcons.Close, contentDescription = null, tint = Color.White)
                 }
                 Spacer(Modifier.weight(1f))
                 ScannerRoundButton(onClick = onToggleTorch, contentDescription = if (torchOn) "关闭手电筒" else "打开手电筒") {
                     Icon(
-                        if (torchOn) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff,
+                        if (torchOn) SonarIcons.FlashOn else SonarIcons.FlashOff,
                         contentDescription = null,
                         tint = if (torchOn) Color(0xFFFFD166) else Color.White,
                     )
@@ -330,7 +324,7 @@ private fun ScannerOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(SonarIcons.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text("从相册选择", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     }
                 }
@@ -434,7 +428,7 @@ private fun CameraPermissionContent(
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp)) {
             ScannerRoundButton(onClick = onClose, contentDescription = "关闭扫码") {
-                Icon(Icons.Outlined.Close, contentDescription = null, tint = Color.White)
+                Icon(SonarIcons.Close, contentDescription = null, tint = Color.White)
             }
         }
         Column(
@@ -446,7 +440,7 @@ private fun CameraPermissionContent(
                 Modifier.size(72.dp).background(Color(0xFF1A1B1E), RoundedCornerShape(24.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Outlined.CameraAlt, contentDescription = null, tint = Color(0xFFECEEF1), modifier = Modifier.size(30.dp))
+                Icon(SonarIcons.CameraAlt, contentDescription = null, tint = Color(0xFFECEEF1), modifier = Modifier.size(30.dp))
             }
             Spacer(Modifier.height(20.dp))
             Text("需要相机权限", color = Color(0xFFECEEF1), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -488,7 +482,7 @@ private fun CameraPermissionContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(SonarIcons.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("从相册选择", fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 }
