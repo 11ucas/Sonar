@@ -41,9 +41,12 @@ var pages = []struct {
 	{"surfaces", "Surfaces"},
 	{"buttons", "Buttons"},
 	{"controls", "Controls"},
+	{"morph", "Morph"},
+	{"pager", "Page Control"},
 	{"bars", "Bars"},
 	{"menus", "Menus"},
 	{"select", "Select"},
+	{"fields", "Fields"},
 	{"overlays", "Overlays"},
 }
 
@@ -71,6 +74,13 @@ type app struct {
 	checked       bool
 	dialogOpen    bool
 	popoverOpen   bool
+	morphExpanded bool
+	pageIndex     int
+	pageIndexLong int
+	searchQuery   string
+	noticeHidden  bool
+	sheetOpen     bool
+	calloutOpen   bool
 }
 
 func main() {
@@ -136,12 +146,18 @@ func (a *app) view(c *ui.Context) {
 					a.buttonsPage(c)
 				case "controls":
 					a.controlsPage(c)
+				case "morph":
+					a.morphPage(c)
+				case "pager":
+					a.pagerPage(c)
 				case "bars":
 					a.barsPage(c)
 				case "menus":
 					a.menusPage(c)
 				case "select":
 					a.selectPage(c)
+				case "fields":
+					a.fieldsPage(c)
 				case "overlays":
 					a.overlaysPage(c)
 				default:
@@ -242,6 +258,9 @@ func (a *app) overviewPage(c *ui.Context) {
 			{"surfaces", "Surfaces", "Regular and clear glass, merged panes and pointer highlights."},
 			{"buttons", "Buttons", "Default, prominent, danger and icon buttons."},
 			{"controls", "Controls", "Switches, sliders and segmented controls with lenses."},
+			{"morph", "Morph", "A glass group that springs from one piece into many."},
+			{"pager", "Page Control", "A glass capsule of page dots with a scrubbing lens."},
+			{"fields", "Fields", "Glass search fields and notice banners."},
 			{"bars", "Bars", "Floating toolbars and draggable tab bars."},
 			{"menus", "Menus", "Popup menus and context menus drawn in the window."},
 			{"select", "Select", "A glass pill whose grouped options expand in place."},
@@ -365,6 +384,46 @@ func (a *app) controlsPage(c *ui.Context) {
 	ui.Text(c, "Segmented can also be seen in the sidebar for the appearance switcher.").FontSize(12).TextColor(t.TextMuted)
 }
 
+func (a *app) morphPage(c *ui.Context) {
+	scope := a.scope(c)
+	t := c.Theme()
+	ui.Text(c, "Morph keeps a stable glass footprint: collapsed it shows the first piece centered, expanded it springs the other pieces out into a row or column with scale and fade.").
+		FontSize(13).TextColor(t.TextMuted)
+	demoBackdrop(c, "Morph", "Click Actions to expand or collapse the glass group.", func() {
+		pieces := []liquidglass.MorphPiece{
+			{Label: "Actions", Icon: iconLayers, OnClick: func() { a.morphExpanded = !a.morphExpanded }},
+			{Label: "Share", Icon: iconShare, OnClick: func() { a.lastAction = "Morph: Share" }},
+			{Label: "Favorite", Icon: iconStar, OnClick: func() { a.lastAction = "Morph: Favorite" }},
+			{Label: "Delete", Icon: iconTrash, OnClick: func() { a.lastAction = "Morph: Delete" }},
+		}
+		ui.Row(c).Justify(ui.Center).FillWidth().Children(func() {
+			ui.Box(c).Width(484).Height(56).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				liquidglass.Morph(c, a.morphExpanded, pieces, liquidglass.MorphOptions{Scope: &scope, Gap: 10, Radius: 22})
+			})
+		})
+		if a.lastAction != "" {
+			ui.Text(c, a.lastAction).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.78))
+		}
+	})
+}
+
+func (a *app) pagerPage(c *ui.Context) {
+	scope := a.scope(c)
+	t := c.Theme()
+	ui.Text(c, "Page Control is a glass pill with page dots and a lens on the current page. Click, drag across the dots to scrub, or use the arrow keys once focused.").
+		FontSize(13).TextColor(t.TextMuted)
+	demoBackdrop(c, "Page Control", "Click, drag across the dots, or use the arrow keys.", func() {
+		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
+			liquidglass.PageControl(c, &a.pageIndex, 5, liquidglass.PageControlOptions{Scope: &scope, Label: "Page"})
+			ui.Textf(c, "Page %d of 5", a.pageIndex+1).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.78))
+		})
+		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
+			liquidglass.PageControl(c, &a.pageIndexLong, 12, liquidglass.PageControlOptions{Scope: &scope, Label: "Long pages", MaxVisible: 5})
+			ui.Textf(c, "Page %d of 12 (window of 5)", a.pageIndexLong+1).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.78))
+		})
+	})
+}
+
 func (a *app) barsPage(c *ui.Context) {
 	scope := a.scope(c)
 	t := c.Theme()
@@ -477,15 +536,50 @@ func (a *app) selectPage(c *ui.Context) {
 	})
 }
 
+func (a *app) fieldsPage(c *ui.Context) {
+	scope := a.scope(c)
+	t := c.Theme()
+	ui.Text(c, "Search Field is a glass pill with a magnifier, search input and clear button. Notice is a glass banner with an optional action and dismiss button.").
+		FontSize(13).TextColor(t.TextMuted)
+	demoBackdrop(c, "Fields", "Type to search, clear it, or act on the notice.", func() {
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			liquidglass.SearchField(c, &a.searchQuery, liquidglass.SearchFieldOptions{
+				Scope: &scope, Label: "Search library", Placeholder: "Search library", Width: 300,
+			})
+			if a.searchQuery != "" {
+				ui.Textf(c, "Searching for %q", a.searchQuery).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.78))
+			}
+		})
+		if !a.noticeHidden {
+			liquidglass.Notice(c, liquidglass.NoticeOptions{
+				Scope: &scope, Icon: iconShare, Accent: ui.Hex("#7CA4FF"),
+				Title: "Update available", Message: "A new version of Liquid Glass is ready to install.",
+				ActionLabel: "Install", OnAction: func() { a.lastAction = "Notice: Install" },
+				OnDismiss: func() { a.noticeHidden = true },
+			})
+		} else {
+			if liquidglass.Button(c, "Restore notice", liquidglass.ButtonOptions{Scope: &scope, Compact: true}).Clicked() {
+				a.noticeHidden = false
+			}
+		}
+		if a.lastAction != "" {
+			ui.Text(c, a.lastAction).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.78))
+		}
+	})
+}
+
 func (a *app) overlaysPage(c *ui.Context) {
 	scope := a.scope(c)
 	t := c.Theme()
-	ui.Text(c, "Dialogs spring in over a dimmed backdrop; popovers anchor to the control that opened them and close on Escape or a click outside.").
+	ui.Text(c, "Dialogs and action sheets spring in over a dimmed backdrop; popovers and callouts anchor to the control that opened them and close on Escape or a click outside.").
 		FontSize(13).TextColor(t.TextMuted)
-	demoBackdrop(c, "Overlays", "Open the dialog or the popover below.", func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+	demoBackdrop(c, "Overlays", "Open the dialog, action sheet, popover or callout below.", func() {
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Wrap().Children(func() {
 			if liquidglass.Button(c, "Open dialog", liquidglass.ButtonOptions{Scope: &scope, Prominent: true}).Clicked() {
 				a.dialogOpen = true
+			}
+			if liquidglass.Button(c, "Open action sheet", liquidglass.ButtonOptions{Scope: &scope, Icon: iconFolder}).Clicked() {
+				a.sheetOpen = true
 			}
 			anchor := liquidglass.Button(c, "Show popover", liquidglass.ButtonOptions{Scope: &scope, Icon: iconLayers})
 			if anchor.Clicked() {
@@ -497,6 +591,16 @@ func (a *app) overlaysPage(c *ui.Context) {
 				Content: func() {
 					ui.Text(c, "Anchored glass panel").FontSize(13).TextColor(t.Text)
 					ui.Text(c, "Click outside or press Escape to close.").FontSize(12).TextColor(t.TextMuted)
+				},
+			})
+			tipAnchor := liquidglass.Button(c, "Show callout", liquidglass.ButtonOptions{Scope: &scope, Icon: iconStar})
+			if tipAnchor.Clicked() {
+				a.calloutOpen = !a.calloutOpen
+			}
+			liquidglass.Callout(c, tipAnchor, &a.calloutOpen, liquidglass.CalloutOptions{
+				Scope: &scope, Title: "Callout", Width: 240,
+				Content: func() {
+					ui.Text(c, "A glass bubble with a tip pointing at its anchor.").FontSize(12.5).TextColor(t.TextMuted)
 				},
 			})
 		})
@@ -511,6 +615,14 @@ func (a *app) overlaysPage(c *ui.Context) {
 				{Label: "Cancel"},
 				{Label: "Delete", Danger: true, OnClick: func() { a.lastAction = "Dialog: deleted" }},
 			},
+		})
+		liquidglass.ActionSheet(c, &a.sheetOpen, liquidglass.ActionSheetOptions{
+			Scope: &scope, Title: "File options", Description: "Choose what to do with report.pdf.",
+			Actions: []liquidglass.ActionSheetAction{
+				{Label: "Keep both", Primary: true, Icon: iconLayers, OnClick: func() { a.lastAction = "Sheet: keep both" }},
+				{Label: "Replace", Danger: true, Icon: iconTrash, OnClick: func() { a.lastAction = "Sheet: replace" }},
+			},
+			CancelLabel: "Cancel",
 		})
 	})
 }

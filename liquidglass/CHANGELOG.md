@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.2.0
+
+- `Morph`: stable-footprint glass group that spreads its pieces from the first
+  piece on expand and gathers them back on collapse, with pose springs.
+- `PageControl`: glass capsule of page dots with a lens on the current page,
+  click/drag scrubbing, arrow keys and a sliding window for long page counts.
+- `ActionSheet`: bottom-aligned glass sheet with title, description, stacked
+  action rows and a separate cancel pill, with spring slide-up and dismissal.
+- `Callout`: anchored glass bubble with a tip pointing at its anchor, closing
+  on Escape or an outside press.
+- `SearchField`: glass search pill with magnifier, input, clear button,
+  Escape-to-clear and submit handling.
+- `Notice`: glass banner with icon, title, message, action button and dismiss
+  button.
+
 ## v0.1.0
 
 - Initial independent module `github.com/11ucas/mygo-liquid-glass`.

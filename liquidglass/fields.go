@@ -1,0 +1,167 @@
+package liquidglass
+
+import (
+	"github.com/egoist/mygo/ui"
+)
+
+var (
+	fieldSearchIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3.3 3.3"/></svg>`))
+	fieldCrossIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg>`))
+	noticeInfoIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.8"/><path d="M8 7.2v3.6M8 4.9v.2"/></svg>`))
+)
+
+// SearchFieldOptions configures a SearchField.
+type SearchFieldOptions struct {
+	Scope *GlassScope
+	Style Style
+	// Label is the accessible name of the field; zero uses "Search".
+	Label string
+	// Placeholder is shown while the field is empty.
+	Placeholder string
+	// Width sets the field width; zero lets the layout decide.
+	Width float32
+	// OnChange runs after the text changes.
+	OnChange func(string)
+	// OnSubmit runs when Return is pressed in the field.
+	OnSubmit func(string)
+}
+
+// SearchField returns a glass search pill: a magnifier icon, a search text
+// input and a clear button that appears while there is text. Escape clears
+// the field when it has focus.
+func SearchField(c *ui.Context, value *string, options ...SearchFieldOptions) ui.Element {
+	var opts SearchFieldOptions
+	if len(options) > 0 {
+		opts = options[0]
+	}
+	scope := resolveScope(c, opts.Scope)
+	t := scope.Theme
+	style := opts.Style.withDefaults(scope, 20)
+	label := opts.Label
+	if label == "" {
+		label = "Search"
+	}
+	placeholder := opts.Placeholder
+	if placeholder == "" {
+		placeholder = label
+	}
+	root := ui.Row(c).Height(40).Radius(style.Radius).Padding(0, 14).Gap(8).
+		AlignItems(ui.Center).Border(1, t.Border.Alpha(0.7)).
+		Material(glassMaterial(scope, style, false))
+	if opts.Width > 0 {
+		root.Width(opts.Width)
+	}
+	root.Children(func() {
+		ui.Icon(c, fieldSearchIcon).Size(16, 16).TextColor(t.TextMuted)
+		input := ui.TextInputBase(c, value).Grow(1).Height(24).
+			Label(label).Placeholder(placeholder).FontSize(14).
+			TextColor(t.Text).PlaceholderColor(t.TextMuted)
+		input.OnChange(func() {
+			if opts.OnChange != nil {
+				opts.OnChange(*value)
+			}
+		})
+		if input.Submitted() && opts.OnSubmit != nil {
+			opts.OnSubmit(*value)
+		}
+		input.HandleInput(func(ev ui.InputEvent) bool {
+			if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape && *value != "" {
+				*value = ""
+				if opts.OnChange != nil {
+					opts.OnChange("")
+				}
+				return true
+			}
+			return false
+		})
+		if *value != "" {
+			clear := ui.ButtonBase(c).Label("Clear search").Size(24, 24).Radius(12).
+				AlignItems(ui.Center).Justify(ui.Center)
+			clear.AnimatePose(poseFor(scope, clear.Pressed(), clear.Hovered(), 0.9, 1.06), spring(scope))
+			clear.Children(func() {
+				ui.Icon(c, fieldCrossIcon).Size(14, 14).TextColor(t.TextMuted)
+				pointerGlow(c, clear, scope, 12)
+			})
+			if clear.Clicked() {
+				*value = ""
+				if opts.OnChange != nil {
+					opts.OnChange("")
+				}
+			}
+		}
+	})
+	return root
+}
+
+// NoticeOptions configures a Notice banner.
+type NoticeOptions struct {
+	Scope *GlassScope
+	Style Style
+	Icon  *ui.SVG
+	// Accent colors the icon; zero uses the primary text color.
+	Accent      ui.Color
+	Title       string
+	Message     string
+	ActionLabel string
+	OnAction    func()
+	// OnDismiss, when set, shows a dismiss button labelled "Dismiss".
+	OnDismiss func()
+	// Width sets the banner width; zero fills the layout.
+	Width float32
+}
+
+// Notice returns a glass notice banner with an optional icon, title,
+// message, action button and dismiss button.
+func Notice(c *ui.Context, options ...NoticeOptions) ui.Element {
+	var opts NoticeOptions
+	if len(options) > 0 {
+		opts = options[0]
+	}
+	scope := resolveScope(c, opts.Scope)
+	t := scope.Theme
+	style := opts.Style.withDefaults(scope, 20)
+	icon := opts.Icon
+	if icon == nil {
+		icon = noticeInfoIcon
+	}
+	iconColor := opts.Accent
+	if iconColor.A == 0 {
+		iconColor = t.Text
+	}
+	root := ui.Row(c).Padding(9, 12).Radius(style.Radius).Gap(10).
+		AlignItems(ui.Center).Border(1, t.Border.Alpha(0.7)).
+		Material(glassMaterial(scope, style, false))
+	if opts.Width > 0 {
+		root.Width(opts.Width)
+	}
+	root.Children(func() {
+		ui.Icon(c, icon).Size(18, 18).TextColor(iconColor)
+		ui.Column(c).Grow(1).Gap(1).Children(func() {
+			if opts.Title != "" {
+				ui.Text(c, opts.Title).FontSize(13).Bold().TextColor(t.Text).SingleLine()
+			}
+			if opts.Message != "" {
+				ui.Text(c, opts.Message).FontSize(12).TextColor(t.TextMuted)
+			}
+		})
+		if opts.ActionLabel != "" {
+			btn := Button(c, opts.ActionLabel, ButtonOptions{Scope: &scope, Compact: true, Label: opts.ActionLabel})
+			if btn.Clicked() && opts.OnAction != nil {
+				opts.OnAction()
+			}
+		}
+		if opts.OnDismiss != nil {
+			dismiss := ui.ButtonBase(c).Label("Dismiss").Size(28, 28).Radius(14).
+				AlignItems(ui.Center).Justify(ui.Center)
+			dismiss.AnimatePose(poseFor(scope, dismiss.Pressed(), dismiss.Hovered(), 0.9, 1.06), spring(scope))
+			dismiss.Children(func() {
+				ui.Icon(c, fieldCrossIcon).Size(14, 14).TextColor(t.TextMuted)
+				pointerGlow(c, dismiss, scope, 14)
+			})
+			if dismiss.Clicked() {
+				opts.OnDismiss()
+			}
+		}
+	})
+	return root
+}

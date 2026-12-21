@@ -108,6 +108,82 @@ func TestGallerySelectPage(t *testing.T) {
 	}
 }
 
+func TestGalleryMorphPage(t *testing.T) {
+	a := testApp()
+	a.page = "morph"
+	tt := ui.NewTester(a.view, 1100, 760)
+	if err := tt.Click("Actions"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.morphExpanded {
+		t.Fatal("morph did not expand")
+	}
+	tt.Advance(700 * time.Millisecond)
+	if err := tt.Click("Share"); err != nil {
+		t.Fatal(err)
+	}
+	if a.lastAction != "Morph: Share" {
+		t.Fatalf("lastAction = %q", a.lastAction)
+	}
+}
+
+func TestGalleryPagerPage(t *testing.T) {
+	a := testApp()
+	a.page = "pager"
+	tt := ui.NewTester(a.view, 1100, 760)
+	if !tt.HasText("Page 1 of 5") {
+		t.Fatalf("pager content missing: %v", tt.Texts())
+	}
+	rect, ok := tt.Find("Long pages")
+	if !ok {
+		t.Fatalf("long page control not found")
+	}
+	tt.ClickAt(rect.X+12+10+2*20, rect.Y+rect.H/2)
+	if a.pageIndexLong != 2 {
+		t.Fatalf("pageIndexLong = %d, want 2", a.pageIndexLong)
+	}
+	if !tt.HasText("Page 3 of 12 (window of 5)") {
+		t.Fatalf("pager label did not update: %v", tt.Texts())
+	}
+}
+
+func TestGalleryFieldsPage(t *testing.T) {
+	a := testApp()
+	a.page = "fields"
+	tt := ui.NewTester(a.view, 1100, 760)
+	if err := tt.Click("Search library"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("carrot")
+	if a.searchQuery != "carrot" || !tt.HasText(`Searching for "carrot"`) {
+		t.Fatalf("query=%q texts=%v", a.searchQuery, tt.Texts())
+	}
+	if err := tt.Click("Clear search"); err != nil {
+		t.Fatal(err)
+	}
+	if a.searchQuery != "" {
+		t.Fatalf("query after clear = %q", a.searchQuery)
+	}
+	if err := tt.Click("Install"); err != nil {
+		t.Fatal(err)
+	}
+	if a.lastAction != "Notice: Install" {
+		t.Fatalf("lastAction = %q", a.lastAction)
+	}
+	if err := tt.Click("Dismiss"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.noticeHidden || tt.HasText("Update available") {
+		t.Fatal("notice did not hide")
+	}
+	if err := tt.Click("Restore notice"); err != nil {
+		t.Fatal(err)
+	}
+	if a.noticeHidden || !tt.HasText("Update available") {
+		t.Fatal("notice did not restore")
+	}
+}
+
 func TestGalleryOverlaysPage(t *testing.T) {
 	a := testApp()
 	a.page = "overlays"
@@ -133,6 +209,35 @@ func TestGalleryOverlaysPage(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	if a.popoverOpen {
 		t.Fatal("popover did not close on Escape")
+	}
+	// Action sheet opens, chooses and closes.
+	if err := tt.Click("Open action sheet"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(600 * time.Millisecond)
+	if !tt.HasText("File options") {
+		t.Fatalf("action sheet did not open: %v", tt.Texts())
+	}
+	if err := tt.Click("Keep both"); err != nil {
+		t.Fatal(err)
+	}
+	if a.lastAction != "Sheet: keep both" {
+		t.Fatalf("lastAction = %q", a.lastAction)
+	}
+	tt.Advance(700 * time.Millisecond)
+	if tt.HasText("File options") {
+		t.Fatalf("action sheet did not close: %v", tt.Texts())
+	}
+	// Callout opens from its anchor and closes on Escape.
+	if err := tt.Click("Show callout"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("A glass bubble with a tip pointing at its anchor.") {
+		t.Fatalf("callout did not open: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.calloutOpen {
+		t.Fatal("callout did not close on Escape")
 	}
 }
 

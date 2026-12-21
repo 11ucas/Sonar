@@ -115,7 +115,7 @@ go run ./examples/gallery
 
 The API mirrors the 23 top-level components of the
 [unzoid/liquid-glass](https://github.com/unzoid/liquid-glass) reference
-library. This module is at **v0.1** and ships the first 15:
+library. The module currently ships **21 of the 23** top-level components (v0.1 and v0.2); `GlassComposer` and `GlassColorPicker` remain for v0.3.
 
 | Reference component | This package | Status |
 |---|---|---|
@@ -133,13 +133,13 @@ library. This module is at **v0.1** and ships the first 15:
 | GlassContextMenu | `ContextMenu` | v0.1 |
 | GlassDialog | `Dialog` / `DialogAction` | v0.1 |
 | GlassPopover | `Popover` | v0.1 |
-| GlassMorph | — | v0.2 |
-| GlassPageControl | — | v0.2 |
+| GlassMorph | `Morph` / `MorphPiece` | v0.2 |
+| GlassPageControl | `PageControl` | v0.2 |
 | GlassSelect | `Select` / `SelectGroup` / `SelectOption` | v0.1 |
-| GlassActionSheet | — | v0.2 |
-| GlassCallout | — | v0.2 |
-| GlassSearchField | — | v0.2 |
-| GlassNotice | — | v0.2 |
+| GlassActionSheet | `ActionSheet` / `ActionSheetAction` | v0.2 |
+| GlassCallout | `Callout` | v0.2 |
+| GlassSearchField | `SearchField` | v0.2 |
+| GlassNotice | `Notice` | v0.2 |
 | GlassComposer | — | v0.3 |
 | GlassColorPicker | — | v0.3 |
 
