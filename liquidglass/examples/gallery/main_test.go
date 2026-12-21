@@ -1,0 +1,120 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func testApp() *app {
+	return &app{
+		page: "overview", appearance: 0, appliedTheme: 0,
+		slider: 62, steppedSlider: 40, sortBy: "Name",
+	}
+}
+
+func TestGalleryPagesRender(t *testing.T) {
+	a := testApp()
+	tt := ui.NewTester(a.view, 1100, 760)
+	if !tt.HasText("Liquid Glass for MyGo") {
+		t.Fatalf("overview did not render, texts = %v", tt.Texts())
+	}
+	checks := []struct{ nav, want string }{
+		{"Surfaces", "Regular glass"},
+		{"Buttons", "Default"},
+		{"Controls", "Notifications"},
+		{"Bars", "Demo toolbar"},
+		{"Menus", "Current sort: Name"},
+		{"Overlays", "Open dialog"},
+		{"Overview", "Liquid Glass for MyGo"},
+	}
+	for _, c := range checks {
+		if err := tt.Click(c.nav); err != nil {
+			t.Fatalf("click %q: %v", c.nav, err)
+		}
+		if !tt.HasText(c.want) {
+			t.Fatalf("page %q missing %q, texts = %v", c.nav, c.want, tt.Texts())
+		}
+	}
+}
+
+func TestGallerySidebarSwitches(t *testing.T) {
+	a := testApp()
+	tt := ui.NewTester(a.view, 1100, 760)
+	clickSwitch := func(label string) {
+		rect, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("label %q not found", label)
+		}
+		tt.ClickAt(176, rect.Y+rect.H/2)
+	}
+	clickSwitch("Reduce transparency")
+	if !a.simulateReduceTransparency {
+		t.Fatal("reduce transparency switch did not toggle")
+	}
+	clickSwitch("Reduce motion")
+	if !a.simulateReduceMotion {
+		t.Fatal("reduce motion switch did not toggle")
+	}
+}
+
+func TestGalleryMenuPage(t *testing.T) {
+	a := testApp()
+	a.page = "menus"
+	tt := ui.NewTester(a.view, 1100, 760)
+	if err := tt.Click("Options"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Move to Trash") {
+		t.Fatalf("menu did not open: %v", tt.Texts())
+	}
+	if err := tt.Click("Move to Trash"); err != nil {
+		t.Fatal(err)
+	}
+	if a.lastAction != "Moved to Trash" {
+		t.Fatalf("lastAction = %q", a.lastAction)
+	}
+}
+
+func TestGalleryOverlaysPage(t *testing.T) {
+	a := testApp()
+	a.page = "overlays"
+	tt := ui.NewTester(a.view, 1100, 760)
+	if err := tt.Click("Open dialog"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.dialogOpen || !tt.HasText("Delete report?") {
+		t.Fatalf("dialog did not open: %v", tt.Texts())
+	}
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	if a.dialogOpen || a.lastAction != "Dialog: deleted" {
+		t.Fatalf("dialog open=%v lastAction=%q", a.dialogOpen, a.lastAction)
+	}
+	if err := tt.Click("Show popover"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Anchored glass panel") {
+		t.Fatalf("popover did not open: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.popoverOpen {
+		t.Fatal("popover did not close on Escape")
+	}
+}
+
+func TestGalleryBarsPage(t *testing.T) {
+	a := testApp()
+	a.page = "bars"
+	tt := ui.NewTester(a.view, 1100, 760)
+	if err := tt.Click("Files"); err != nil {
+		t.Fatal(err)
+	}
+	if a.tab != 2 {
+		t.Fatalf("tab = %d, want 2", a.tab)
+	}
+	if !tt.HasText("Files") {
+		t.Fatalf("tab content missing: %v", tt.Texts())
+	}
+}

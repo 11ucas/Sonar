@@ -1,6 +1,8 @@
 package mainwin
 
 import (
+	lg "github.com/11ucas/mygo-liquid-glass"
+	"github.com/11ucas/sonar/internal/ui/glassui"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
@@ -228,74 +230,21 @@ func paintLiquidGlassSwitchKnob(painter *ui.Painter, track ui.Rect, pos, press f
 }
 
 // glassActionButton builds an interactive Liquid Glass button for glass
-// dialogs and modal action footers. Prominent primary/destructive buttons use
-// tinted Liquid Glass; secondary buttons use clear/frosted neutral glass.
+// dialogs and modal action footers using the standalone liquid glass library.
+// Prominent primary/destructive buttons use tinted Liquid Glass; secondary
+// buttons use frosted neutral glass.
 func (a *App) glassActionButton(c *ui.Context, key, label string, kind glassControlKind) ui.Element {
-	p := a.palette
-	prefs := c.Preferences()
-	b := ui.ButtonBase(c.Key(key)).
-		Padding(6, 14).Radius(99).
-		Cursor(ui.CursorPointer).Label(label)
-
-	isProminent := kind == glassControlAccent || kind == glassControlDanger
-	fg := p.TextPrimary
-	if isProminent {
-		fg = ui.Hex("#FFFFFF")
+	scope := glassui.Scope(a.palette, c.Preferences())
+	opts := lg.ButtonOptions{
+		Scope: &scope,
+		Key:   key,
+		Label: label,
 	}
-
-	if prefs.ReduceTransparency {
-		bg := p.BgActive
-		border := p.BorderDefault
-		switch kind {
-		case glassControlAccent:
-			bg = p.TechBlue
-			border = p.TechBlue
-			if b.Hovered() {
-				bg = p.TechBlueHover
-			}
-		case glassControlDanger:
-			bg = p.AccentDanger
-			border = p.AccentDanger
-			if b.Hovered() {
-				bg = p.AccentDanger.Alpha(0.88)
-			}
-		default:
-			if b.Hovered() {
-				bg = p.BgHover
-			}
-		}
-		if prefs.HighContrast {
-			border = p.BorderStrong
-		}
-		b.Background(bg).Border(1, border)
-	} else {
-		matKind := kind
-		if !isProminent && b.Hovered() {
-			matKind = glassControlHover
-		}
-		border := popupGlassBorder(p)
-		shadow := ui.RGBA(0, 0, 0, 0.24)
-		if !p.Dark {
-			shadow = ui.RGBA(15, 23, 42, 0.08)
-		}
-		if kind == glassControlAccent {
-			border = p.TechBlue.Alpha(0.55)
-		} else if kind == glassControlDanger {
-			border = p.AccentDanger.Alpha(0.55)
-		}
-		if prefs.HighContrast {
-			border = p.BorderStrong
-		}
-		b.Material(liquidGlassMaterialFor(p, matKind, true)).
-			Border(1, border).
-			Shadow(0, 2, 8, 0, shadow)
+	switch kind {
+	case glassControlAccent:
+		opts.Prominent = true
+	case glassControlDanger:
+		opts.Danger = true
 	}
-
-	weight := 500
-	if isProminent {
-		weight = 600
-	}
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(12.5).FontWeight(weight).TextColor(fg).SingleLine()
-	})
+	return lg.Button(c, label, opts).Padding(6, 14).Radius(99)
 }
