@@ -34,6 +34,7 @@ class SharingService : Service() {
             return START_NOT_STICKY
         }
         if (session?.isActive == true) return START_NOT_STICKY
+        val relay = intent.getStringExtra(EXTRA_RELAY)?.trim().orEmpty()
 
         startForeground(NOTIFICATION, notification("正在连接中转服务"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         session = scope.launch {
@@ -42,14 +43,15 @@ class SharingService : Service() {
                 try {
                     check(canNotify(this@SharingService)) { "请允许 Sonar 显示共享通知" }
                     app.shareStatus.value = ShareState(running = true, state = "reconnecting")
-                    app.core.startSharing("", "", app.deviceName, app.documents.shared)
+                    app.core.startSharing(relay, "", app.deviceName, app.documents.shared)
                     var summary = ""
                     while (isActive && canNotify(this@SharingService)) {
                         val state = readStatus()
                         app.shareStatus.value = state
+                        val shared = app.documents.folders().count { (folder, allowed) -> folder.shared && allowed }
                         val text = when (state.state) {
-                            "online" -> "电脑可以访问已共享的目录"
-                            "error" -> "Sonar Connect 连接异常"
+                            "online" -> if (shared == 1) "电脑可以访问 1 个已共享目录" else "电脑可以访问 $shared 个已共享目录"
+                            "error" -> "Sonar Connect 连接异常，点击查看"
                             else -> "正在重新连接中转服务"
                         }
                         if (summary != text && canNotify(this@SharingService)) {
@@ -91,7 +93,7 @@ class SharingService : Service() {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_sonar_notification)
-            .setContentTitle("Sonar Connect")
+            .setContentTitle("Sonar 正在共享")
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -103,12 +105,16 @@ class SharingService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        if (app.shareStatus.value.running) {
+            app.shareStatus.value = ShareState()
+        }
         super.onDestroy()
     }
 
     companion object {
         private const val START = "io.github.sonarapp.START_SHARING"
         private const val STOP = "io.github.sonarapp.STOP_SHARING"
+        private const val EXTRA_RELAY = "io.github.sonarapp.EXTRA_RELAY"
         private const val CHANNEL = "sonar-connect"
         private const val NOTIFICATION = 31
 
@@ -124,10 +130,16 @@ class SharingService : Service() {
                 manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
         }
 
-        fun start(context: Context) {
+        fun start(context: Context, relay: String = "") {
             context.startForegroundService(
-                Intent(context, SharingService::class.java).setAction(START),
+                Intent(context, SharingService::class.java)
+                    .setAction(START)
+                    .putExtra(EXTRA_RELAY, relay),
             )
+        }
+
+        fun stop(context: Context) {
+            context.startService(Intent(context, SharingService::class.java).setAction(STOP))
         }
     }
 }

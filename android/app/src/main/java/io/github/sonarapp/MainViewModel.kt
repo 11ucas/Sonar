@@ -11,82 +11,444 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
+import java.io.IOException
 
-internal data class Peer(val id: String, val name: String)
+internal data class Peer(
+    val id: String,
+    val name: String,
+    val platform: String = "",
+    val pairedAt: Long = 0,
+)
+
+internal data class FolderItem(val folder: Folder, val allowed: Boolean)
+
+internal data class PairingRequest(
+    val raw: String,
+    val deviceName: String,
+    val platform: String,
+    val relayUrl: String,
+    val sessionId: String,
+)
+
+internal enum class PairingPhase { Choosing, Starting, Waiting, Connected, Failed }
+
+internal data class PendingPairing(
+    val request: PairingRequest,
+    val selected: Set<String>,
+    val phase: PairingPhase = PairingPhase.Choosing,
+    val error: String = "",
+    val expired: Boolean = false,
+)
+
+internal data class ScanNotice(val message: String, val transient: Boolean)
 
 internal class MainViewModel(application: Application) : AndroidViewModel(application) {
     val app = application as SonarApplication
-    var folders by mutableStateOf(emptyList<Pair<Folder, Boolean>>())
+
+    var folders by mutableStateOf(emptyList<FolderItem>())
         private set
     var peers by mutableStateOf(emptyList<Peer>())
         private set
-    var error by mutableStateOf("")
+    var pendingPairing by mutableStateOf<PendingPairing?>(null)
+        private set
+    var pairingNotice by mutableStateOf("")
+        private set
+    var scanNotice by mutableStateOf<ScanNotice?>(null)
+        private set
+    var scanBusy by mutableStateOf(false)
+        private set
+    var message by mutableStateOf<String?>(null)
+        private set
+    var deviceName by mutableStateOf(app.deviceName)
+        private set
+    var themeMode by mutableStateOf(app.themeMode)
+        private set
+
+    private var pairingJob: Job? = null
+    private var startedSharingForPairing = false
 
     init {
         reload()
     }
 
     fun reload() {
-        loadFolders()
-        refreshDevices()
+        viewModelScope.launch {
+            loadFoldersNow()
+            refreshDevicesNow()
+        }
     }
 
-    private fun loadFolders() = work({ app.documents.folders() }) { folders = it }
-
-    fun addFolder(uri: Uri, flags: Int) = work({ app.documents.add(uri, flags) }) { loadFolders() }
-
-    fun removeFolder(folder: Folder) = work({ app.documents.remove(folder) }) {
-        loadFolders()
-        refreshDevices()
+    private suspend fun loadFoldersNow() {
+        folders = withContext(Dispatchers.IO) {
+            app.documents.folders().map { FolderItem(it.first, it.second) }
+        }
     }
 
-    fun share(folder: Folder, enabled: Boolean) = work({ app.documents.share(folder, enabled) }) {
-        loadFolders()
+    private suspend fun refreshDevicesNow() {
+        peers = withContext(Dispatchers.IO) {
+            runCatching {
+                val array = JSONArray(app.core.listPeersJSON())
+                List(array.length()) { index ->
+                    val peer = array.getJSONObject(index)
+                    Peer(
+                        id = peer.getString("fingerprint"),
+                        name = peer.optString("name"),
+                        platform = peer.optString("platform"),
+                        pairedAt = peer.optLong("pairedAt"),
+                    )
+                }.sortedWith(compareByDescending<Peer> { it.pairedAt }.thenBy { it.name.lowercase() })
+            }.getOrDefault(emptyList())
+        }
     }
 
-    fun refreshDevices() = work({
-        JSONArray(app.core.listPeersJSON()).let { array ->
-            List(array.length()) {
-                val peer = array.getJSONObject(it)
-                Peer(peer.getString("fingerprint"), peer.getString("name"))
+    fun addFolder(uri: Uri, flags: Int, selectForPairing: Boolean = false) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { app.documents.add(uri, flags) }
+                loadFoldersNow()
+                val pending = pendingPairing
+                if (selectForPairing && pending != null) {
+                    pairingNotice = ""
+                    pendingPairing = pending.copy(
+                        selected = pending.selected + uri.toString(),
+                        phase = PairingPhase.Choosing,
+                        error = "",
+                    )
+                } else {
+                    showMessage("已添加目录")
+                }
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                val text = friendlyFolderError(ex.message ?: "无法添加目录")
+                if (pendingPairing != null) pairingNotice = text else showMessage(text)
             }
         }
-    }) { peers = it }
+    }
 
-    fun createInvite() = work({ app.core.createInvite() }) {}
+    fun removeFolder(folder: Folder) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { app.documents.remove(folder) }
+                loadFoldersNow()
+                val pending = pendingPairing
+                if (pending != null) {
+                    pendingPairing = pending.copy(selected = pending.selected - folder.uri.toString())
+                }
+                refreshDevicesNow()
+                showMessage("已移除目录「${folder.name}」")
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                showMessage(friendlyFolderError(ex.message ?: "无法移除目录"))
+            }
+        }
+    }
 
-    fun resetShareRoom() = work({ app.core.resetShareRoom() }) { refreshDevices() }
+    fun share(folder: Folder, enabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { app.documents.share(folder, enabled) }
+                loadFoldersNow()
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                showMessage(friendlyFolderError(ex.message ?: "无法更新目录共享"))
+            }
+        }
+    }
 
-    fun revoke(peer: Peer) = work({ app.core.revokePeer(peer.id) }) { refreshDevices() }
+    fun renameFolder(folder: Folder, newName: String) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { app.documents.rename(folder, newName) }
+                loadFoldersNow()
+                showMessage("已重命名为「${newName.trim()}」")
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                showMessage(friendlyFolderError(ex.message ?: "无法重命名目录"))
+            }
+        }
+    }
 
-    fun startSharing() {
+    fun revoke(peer: Peer) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { app.core.revokePeer(peer.id) }
+                refreshDevicesNow()
+                showMessage("已断开与「${peer.name.ifEmpty { "电脑" }}」的连接")
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                showMessage(friendlyPairingError(ex.message ?: "操作失败"))
+            }
+        }
+    }
+
+    fun resetShareRoom() {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { app.core.resetShareRoom() }
+                refreshDevicesNow()
+                showMessage("已重置共享房间")
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                showMessage(friendlyPairingError(ex.message ?: "重置失败"))
+            }
+        }
+    }
+
+    fun createInvite() {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { app.core.createInvite() }
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                showMessage("无法重新生成邀请，请稍后重试")
+            }
+        }
+    }
+
+    fun startSharing(relay: String = "") {
         if (!SharingService.canNotify(app)) {
-            error = "请在系统设置中允许 Sonar 显示共享通知"
+            showMessage("请在系统设置中允许 Sonar 显示共享通知")
             return
         }
-        if (folders.none { (folder, allowed) -> folder.shared && allowed }) {
-            error = "先在「授权目录」中开启至少一个目录的共享"
+        if (folders.none { it.allowed && it.folder.shared }) {
+            showMessage("先在「目录」中开启至少一个目录的共享")
             return
         }
-        runCatching { SharingService.start(app) }
-            .onFailure { error = it.message ?: "无法开启共享" }
+        runCatching { SharingService.start(app, relay) }
+            .onFailure { showMessage(it.message ?: "无法开启共享") }
     }
 
     fun stopSharing() {
         app.stopService(Intent(app, SharingService::class.java))
+        app.shareStatus.value = ShareState()
     }
 
-    private fun <T> work(block: () -> T, done: (T) -> Unit): Job = viewModelScope.launch {
-        try {
-            val result = withContext(Dispatchers.IO) { block() }
-            done(result)
-        } catch (ex: CancellationException) {
-            throw ex
-        } catch (ex: Exception) {
-            error = ex.message ?: "操作失败"
+    fun restartSharing() {
+        if (!SharingService.canNotify(app)) {
+            showMessage("请在系统设置中允许 Sonar 显示共享通知")
+            return
         }
+        viewModelScope.launch {
+            app.stopService(Intent(app, SharingService::class.java))
+            app.shareStatus.value = ShareState()
+            delay(350)
+            if (folders.none { it.allowed && it.folder.shared }) {
+                showMessage("先在「目录」中开启至少一个目录的共享")
+                return@launch
+            }
+            runCatching { SharingService.start(app) }
+                .onFailure { showMessage(it.message ?: "无法开启共享") }
+        }
+    }
+
+    fun updateDeviceName(value: String) {
+        val trimmed = value.trim()
+        if (trimmed.isEmpty()) {
+            showMessage("设备名称不能为空")
+            return
+        }
+        if (trimmed.length > 32) {
+            showMessage("设备名称不能超过 32 个字符")
+            return
+        }
+        app.deviceName = trimmed
+        deviceName = trimmed
+        showMessage(if (app.shareStatus.value.running) "设备名称已保存，重新连接后生效" else "设备名称已保存")
+    }
+
+    fun updateThemeMode(mode: String) {
+        app.themeMode = mode
+        themeMode = mode
+    }
+
+    fun handleScannedQr(raw: String, onAccepted: () -> Unit) {
+        if (scanBusy) return
+        val trimmed = raw.trim()
+        scanNotice = null
+        when (qrKindFor(trimmed)) {
+            QrKind.ComputerInvite -> {
+                scanNotice = ScanNotice(
+                    "这是 Sonar 电脑端的连接码。请在电脑的「添加设备」中选择「用手机扫码」。",
+                    transient = false,
+                )
+                return
+            }
+            QrKind.Other -> {
+                scanNotice = ScanNotice("这不是 Sonar 的配对二维码", transient = true)
+                return
+            }
+            QrKind.Pairing -> Unit
+        }
+        scanBusy = true
+        viewModelScope.launch {
+            try {
+                val details = withContext(Dispatchers.IO) {
+                    parsePairingDetails(app.core.parsePairingQR(trimmed))
+                }
+                val selection = defaultFolderSelection(
+                    folders.map { FolderChoice(it.folder.uri.toString(), it.allowed, it.folder.shared) },
+                )
+                pendingPairing = PendingPairing(
+                    request = PairingRequest(
+                        raw = trimmed,
+                        deviceName = details.deviceName.trim().ifEmpty { "电脑" },
+                        platform = details.platform.trim(),
+                        relayUrl = details.relayUrl,
+                        sessionId = details.sessionId,
+                    ),
+                    selected = selection,
+                )
+                pairingNotice = ""
+                scanNotice = null
+                onAccepted()
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                scanNotice = ScanNotice("不是有效的 Sonar 配对二维码，请重新扫描", transient = true)
+            } finally {
+                scanBusy = false
+            }
+        }
+    }
+
+    fun clearScanNotice() {
+        scanNotice = null
+    }
+
+    fun togglePairingFolder(folder: Folder, selected: Boolean) {
+        val pending = pendingPairing ?: return
+        val key = folder.uri.toString()
+        pairingNotice = ""
+        pendingPairing = pending.copy(
+            selected = if (selected) pending.selected + key else pending.selected - key,
+            error = "",
+        )
+    }
+
+    fun editPendingPairing() {
+        val pending = pendingPairing ?: return
+        pairingJob?.cancel()
+        pairingJob = null
+        pairingNotice = ""
+        pendingPairing = pending.copy(phase = PairingPhase.Choosing, error = "", expired = false)
+    }
+
+    fun clearPairingNotice() {
+        pairingNotice = ""
+    }
+
+    fun notifyPairingPermissionDenied() {
+        pairingNotice = "需要通知权限才能保持共享，请允许 Sonar 发送通知后重试"
+    }
+
+    private fun updatePending(transform: (PendingPairing) -> PendingPairing) {
+        val current = pendingPairing ?: return
+        pendingPairing = transform(current)
+    }
+
+    fun confirmPairing() {
+        val pending = pendingPairing ?: return
+        if (pending.phase == PairingPhase.Starting || pending.phase == PairingPhase.Waiting) return
+        if (pending.selected.isEmpty()) {
+            pairingNotice = "至少选择一个目录"
+            return
+        }
+        pairingNotice = ""
+        pairingJob?.cancel()
+        pairingJob = viewModelScope.launch {
+            val request = pending.request
+            try {
+                withContext(Dispatchers.IO) {
+                    folders.forEach { item ->
+                        val want = item.allowed && item.folder.uri.toString() in pending.selected
+                        if (item.allowed && item.folder.shared != want) {
+                            app.documents.share(item.folder, want)
+                        }
+                    }
+                }
+                loadFoldersNow()
+                updatePending { it.copy(phase = PairingPhase.Starting, error = "", expired = false) }
+                if (!SharingService.canNotify(app)) {
+                    notifyPairingPermissionDenied()
+                    updatePending { it.copy(phase = PairingPhase.Choosing) }
+                    return@launch
+                }
+                val currentShare = app.shareStatus.value
+                if (!currentShare.running) {
+                    startedSharingForPairing = true
+                    SharingService.start(app, request.relayUrl)
+                }
+                updatePending { it.copy(phase = PairingPhase.Waiting) }
+                val share = withTimeoutOrNull(20_000) {
+                    app.shareStatus.filter {
+                        it.running && (it.url.isNotEmpty() || it.state == "error" || it.needsReset)
+                    }.first()
+                } ?: throw IOException("等待中转连接超时")
+                if (share.state == "error" || share.needsReset) {
+                    throw IOException(share.error.ifEmpty { "中转服务暂时不可用" })
+                }
+                withContext(Dispatchers.IO) { app.core.claimPairing(request.raw, share.url) }
+                startedSharingForPairing = false
+                updatePending { it.copy(phase = PairingPhase.Connected, error = "") }
+                refreshDevicesNow()
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                val text = friendlyPairingError(ex.message ?: "连接失败")
+                updatePending {
+                    it.copy(
+                        phase = PairingPhase.Failed,
+                        error = text,
+                        expired = text.contains("过期") || text.contains("失效"),
+                    )
+                }
+                if (startedSharingForPairing) {
+                    app.stopService(Intent(app, SharingService::class.java))
+                    app.shareStatus.value = ShareState()
+                    startedSharingForPairing = false
+                }
+            }
+        }
+    }
+
+    fun cancelPendingPairing() {
+        pairingJob?.cancel()
+        pairingJob = null
+        if (startedSharingForPairing) {
+            app.stopService(Intent(app, SharingService::class.java))
+            app.shareStatus.value = ShareState()
+            startedSharingForPairing = false
+        }
+        pendingPairing = null
+        pairingNotice = ""
+    }
+
+    fun dismissPairing() {
+        pairingJob = null
+        startedSharingForPairing = false
+        pendingPairing = null
+        pairingNotice = ""
+    }
+
+    fun showMessage(text: String) {
+        message = text
+    }
+
+    fun consumeMessage() {
+        message = null
     }
 }

@@ -19,12 +19,31 @@ class SonarApplication : Application() {
             listFiles()?.filter { it.isFile }?.forEach { it.delete() }
         }
     }
-    internal val deviceName get() = Build.MODEL.trim().ifEmpty { "Sonar Android" }
+    internal val defaultDeviceName: String
+        get() = Build.MODEL.trim().ifEmpty { "Sonar Android" }
+    internal var deviceName: String
+        get() = preferences.getString(KEY_DEVICE_NAME, null)?.trim()?.takeIf { it.isNotEmpty() } ?: defaultDeviceName
+        set(value) {
+            preferences.edit().putString(KEY_DEVICE_NAME, value.trim()).apply()
+        }
+    internal var themeMode: String
+        get() = preferences.getString(KEY_THEME_MODE, THEME_SYSTEM) ?: THEME_SYSTEM
+        set(value) {
+            preferences.edit().putString(KEY_THEME_MODE, value).apply()
+        }
     internal fun temporaryFile(): File = File.createTempFile("sonar-", ".part", stageDir)
 
     override fun onCreate() {
         super.onCreate()
         SharingService.createChannel(this)
+    }
+
+    companion object {
+        const val KEY_DEVICE_NAME = "device_name"
+        const val KEY_THEME_MODE = "theme_mode"
+        const val THEME_SYSTEM = "system"
+        const val THEME_DARK = "dark"
+        const val THEME_LIGHT = "light"
     }
 }
 

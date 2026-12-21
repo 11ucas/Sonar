@@ -4,11 +4,12 @@
 interface __BaseEnv_Env {
 	CONNECT_RATE_LIMITER: RateLimit;
 	ROOMS: DurableObjectNamespace<import("./src/index").ConnectRoom>;
+	PAIR_SESSIONS: DurableObjectNamespace<import("./src/index").PairSession>;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
 		mainModule: typeof import("./src/index");
-		durableNamespaces: "ConnectRoom";
+		durableNamespaces: "ConnectRoom" | "PairSession";
 	}
 	interface Env extends __BaseEnv_Env {}
 }

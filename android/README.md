@@ -2,10 +2,21 @@
 
 Android 13 and later, for arm64 devices and x86_64 emulators. Install the signed APK
 from the [Alpha download page](https://mysonar.app/alpha/) (GitHub Pages index,
-artifacts hosted on GitHub, not a Release). Open **Sonar Connect** to authorize local folders,
-turn on sharing, generate an invitation, and let a desktop access the folders you
-marked for sharing. The app does not scan invitations, browse other devices, or
-provide local file browsing of its own.
+artifacts hosted on GitHub, not a Release). Open Sonar and use the **连接 / 目录 / 设置**
+tabs to share local folders with your computers.
+
+## Connect a computer
+
+- **电脑显示二维码，手机扫码**：in Sonar on your computer, open **Add Device → Sonar Connect**
+  and choose **Scan with phone**. In the Android app tap **扫描电脑二维码**, confirm the
+  folders to share, and tap **允许访问**. The desktop pairs automatically through Sonar
+  Connect and opens the phone's shared folders.
+- **手机显示二维码，电脑粘贴**：use **让电脑连接这台手机** on the Connect tab to show the
+  phone's invitation QR code or copy its link into the desktop's Sonar Connect URL field.
+
+The app is still a share-only endpoint: it does not browse other devices or local phone
+files, and the Go mobile bridge does not expose outbound client APIs. Camera permission is
+used only for QR scanning (CameraX + bundled ML Kit barcode model).
 
 ## Build and test
 

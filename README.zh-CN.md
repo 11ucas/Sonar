@@ -59,7 +59,7 @@ macOS、Windows 和 Linux 共用同一套 MyGo 原生界面：侧边栏、列表
 
 ### 4. 一个入口，管理多种设备
 
-**远程终端**：通过零部署的 SSH/SFTP，或 Sonar Connect 中转连接其他 Windows、macOS、Linux 设备。在 **设置 → Sonar Connect** 开启后，在「连接」页签分享二维码或链接，在另一台电脑粘贴即可；链接在重新生成前持续有效。Android 仅作为 Sonar Connect 共享端。
+**远程终端**：通过零部署的 SSH/SFTP，或 Sonar Connect 中转连接其他 Windows、macOS、Linux 设备。在 **设置 → Sonar Connect** 开启后，在「连接」页签分享二维码或链接，在另一台电脑粘贴即可；链接在重新生成前持续有效。连接手机时，在「添加设备 → Sonar Connect」选择「用手机扫码」，再用 Android App 扫描一次性二维码并确认要开放的目录即可。Android 仅作为 Sonar Connect 共享端。
 
 **对象存储**：支持 AWS S3、Cloudflare R2、阿里云 OSS、腾讯云 COS、七牛云 Kodo、火山引擎 TOS 以及 MinIO/Ceph 等 S3 兼容端点，可预览、上传、替换文件，并支持条件写入冲突保护。
 

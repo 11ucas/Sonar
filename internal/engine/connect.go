@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -206,6 +207,24 @@ func (e *Engine) RetryConnectHost() error {
 		return errors.New("Sonar Connect host is not running")
 	}
 	return host.Retry()
+}
+
+// CreateConnectPairing starts a short-lived, single-use phone pairing session
+// on the configured Sonar Connect relay. The desktop shows session.QRURL() as
+// a QR code and waits for the phone to return its invitation.
+func (e *Engine) CreateConnectPairing(ctx context.Context) (*connectivity.PairingSession, error) {
+	relayURL := ""
+	if e.Config != nil {
+		relayURL = e.Config.Connect.EffectiveRelayURL()
+	}
+	secret := strings.TrimSpace(os.Getenv("SONAR_CONNECT_HOST_SECRET"))
+	if secret == "" {
+		if stored, err := LoadConnectHostSecret(); err == nil {
+			secret = stored
+		}
+	}
+	name, _ := os.Hostname()
+	return connectivity.CreatePairingSession(ctx, relayURL, secret, name, runtime.GOOS)
 }
 
 // CreateConnectInvite rotates the invitation and returns the new URL.

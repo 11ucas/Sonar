@@ -267,12 +267,16 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
 
-      - name: Verify Android host-only permissions
+      - name: Verify Android guest permissions
         working-directory: android
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions app/build/outputs/apk/debug/app-debug.apk | tee /tmp/sonar-android-permissions.txt
-          if grep -q 'android.permission.CAMERA' /tmp/sonar-android-permissions.txt; then
-            echo 'Android APK must not request CAMERA'
+          if ! grep -q 'android.permission.CAMERA' /tmp/sonar-android-permissions.txt; then
+            echo 'Android APK must request CAMERA for QR scanning'
+            exit 1
+          fi
+          if grep -Eq 'android.permission.(ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|RECORD_AUDIO|READ_CONTACTS|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)' /tmp/sonar-android-permissions.txt; then
+            echo 'Android APK must not request unrelated sensitive permissions'
             exit 1
           fi
 

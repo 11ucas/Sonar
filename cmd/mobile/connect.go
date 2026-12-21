@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/11ucas/sonar/internal/connectivity"
 )
 
 func (c *Client) StartSharing(relay, secret, deviceName string, documents SharedDocuments) error {
@@ -35,6 +37,11 @@ func (c *Client) CreateInvite() error {
 	return err
 }
 
+// RetrySharing nudges the mobile host to reconnect to the relay immediately.
+func (c *Client) RetrySharing() error {
+	return c.eng.RetryConnectHost()
+}
+
 func (c *Client) ResetShareRoom() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -46,12 +53,42 @@ func (c *Client) ListPeersJSON() (string, error) {
 		Name        string `json:"name"`
 		Platform    string `json:"platform,omitempty"`
 		Fingerprint string `json:"fingerprint"`
+		PairedAt    int64  `json:"pairedAt,omitempty"`
+		LastSeenAt  int64  `json:"lastSeenAt,omitempty"`
 	}
 	out := make([]peer, 0)
 	for _, record := range c.eng.ListConnectPeers() {
-		out = append(out, peer{Name: record.Name, Platform: record.Platform, Fingerprint: record.Fingerprint})
+		out = append(out, peer{
+			Name:        record.Name,
+			Platform:    record.Platform,
+			Fingerprint: record.Fingerprint,
+			PairedAt:    record.PairedAt,
+			LastSeenAt:  record.LastSeenAt,
+		})
 	}
 	return encodeJSON(out)
+}
+
+// ParsePairingQR validates a desktop phone-pairing QR code scanned by the
+// device and returns its fields as JSON for the UI confirmation sheet.
+func (c *Client) ParsePairingQR(raw string) (string, error) {
+	qr, err := connectivity.ParsePairingQR(raw)
+	if err != nil {
+		return "", err
+	}
+	return encodeJSON(qr)
+}
+
+// ClaimPairing encrypts the mobile host's invitation URL to the desktop's
+// ephemeral public key and submits it to the one-time relay pairing session.
+func (c *Client) ClaimPairing(raw, inviteURL string) error {
+	qr, err := connectivity.ParsePairingQR(raw)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return connectivity.ClaimPairingSession(ctx, qr, inviteURL)
 }
 
 func (c *Client) RevokePeer(fingerprint string) error {

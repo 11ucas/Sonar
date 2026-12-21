@@ -2,62 +2,64 @@ package io.github.sonarapp
 
 import android.Manifest
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Intent
-import android.graphics.Bitmap
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
-import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
+import io.github.sonarapp.ui.ConnectScreen
+import io.github.sonarapp.ui.FoldersScreen
+import io.github.sonarapp.ui.PairingSheet
+import io.github.sonarapp.ui.QrScannerScreen
+import io.github.sonarapp.ui.SettingsScreen
+import io.github.sonarapp.ui.SonarIcons
+import io.github.sonarapp.ui.SonarTheme
+import io.github.sonarapp.ui.decodeQrFromImage
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<MainViewModel>()
@@ -65,7 +67,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { Sonar(model) }
+        setContent {
+            SonarTheme(themeMode = model.themeMode) {
+                SonarApp(model)
+            }
+        }
     }
 
     override fun onResume() {
@@ -74,323 +80,229 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val palette = lightColorScheme(
-    primary = Color(0xFF245948),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD9EDE1),
-    onPrimaryContainer = Color(0xFF153D30),
-    background = Color(0xFFF7F8F3),
-    surface = Color(0xFFFDFDF9),
-    surfaceVariant = Color(0xFFE7EBE3),
-    onSurface = Color(0xFF192720),
-    onSurfaceVariant = Color(0xFF46534A),
-    outline = Color(0xFF75847A),
+private data class TabItem(
+    val label: String,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector,
+)
+
+private val tabs = listOf(
+    TabItem("连接", SonarIcons.QrCodeScanner, SonarIcons.QrCodeScanner),
+    TabItem("目录", SonarIcons.Folder, SonarIcons.Folder),
+    TabItem("设置", SonarIcons.Settings, SonarIcons.Settings),
 )
 
 @Composable
-private fun Sonar(model: MainViewModel) {
-    MaterialTheme(colorScheme = palette) {
-        val context = LocalContext.current
-        val share by model.app.shareStatus.collectAsStateWithLifecycle()
-        val snack = remember { SnackbarHostState() }
-        val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) model.startSharing() else model.error = "共享需要可见的状态通知"
-        }
-        val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == Activity.RESULT_OK) {
-                result.data?.data?.let { model.addFolder(it, result.data?.flags ?: 0) }
+private fun SonarApp(model: MainViewModel) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val share by model.app.shareStatus.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var tabIndex by rememberSaveable { mutableIntStateOf(0) }
+    var scannerOpen by rememberSaveable { mutableStateOf(false) }
+
+    // Camera permission state follows the app lifecycle so returning from
+    // system settings immediately updates the scanner.
+    var cameraGranted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+    var cameraAsked by rememberSaveable { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                cameraGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
             }
         }
-        var revoke by remember { mutableStateOf<Peer?>(null) }
-        var reset by remember { mutableStateOf(false) }
-        val hasSharedFolder = model.folders.any { (folder, allowed) -> folder.shared && allowed }
-        val openFolderPicker = {
-            folderPicker.launch(
-                Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                    .addFlags(
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
-                    )
-                    .putExtra(Intent.EXTRA_LOCAL_ONLY, true),
-            )
-        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraAsked = true
+        cameraGranted = granted
+    }
+    val permanentlyDenied = !cameraGranted && cameraAsked &&
+        (activity == null || !activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA))
 
-        LaunchedEffect(model.error) {
-            if (model.error.isNotEmpty()) {
-                val message = model.error
-                snack.showSnackbar(message)
-                if (model.error == message) model.error = ""
+    var pendingNotificationAction by remember { mutableStateOf<Pair<() -> Unit, () -> Unit>?>(null) }
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val pending = pendingNotificationAction
+        pendingNotificationAction = null
+        if (granted) pending?.first?.invoke() else pending?.second?.invoke()
+    }
+    val requestNotificationThen: (() -> Unit, () -> Unit) -> Unit = { action, onDenied ->
+        if (SharingService.canNotify(context)) {
+            action()
+        } else {
+            pendingNotificationAction = action to onDenied
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            result.data?.data?.let { uri ->
+                model.addFolder(uri, result.data?.flags ?: 0, selectForPairing = model.pendingPairing != null)
             }
         }
-        LaunchedEffect(share.url, share.state) { model.refreshDevices() }
+    }
+    val pickFolder: () -> Unit = {
+        folderPicker.launch(
+            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+                )
+                .putExtra(Intent.EXTRA_LOCAL_ONLY, true),
+        )
+    }
 
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val raw = decodeQrFromImage(context, uri)
+                if (raw == null) {
+                    model.showMessage("图片中没有找到二维码")
+                } else {
+                    model.handleScannedQr(raw) { scannerOpen = false }
+                }
+            }
+        }
+    }
+    val pickImage: () -> Unit = {
+        imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    LaunchedEffect(model.message) {
+        val message = model.message ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        model.consumeMessage()
+    }
+
+    val darkTheme = when (model.themeMode) {
+        SonarApplication.THEME_DARK -> true
+        SonarApplication.THEME_LIGHT -> false
+        else -> isSystemInDarkTheme()
+    }
+    val view = LocalView.current
+    SideEffect {
+        if (view.isInEditMode) return@SideEffect
+        val window = activity?.window ?: return@SideEffect
+        val controller = WindowCompat.getInsetsController(window, view)
+        val lightBars = !darkTheme && !scannerOpen
+        controller.isAppearanceLightStatusBars = lightBars
+        controller.isAppearanceLightNavigationBars = lightBars
+    }
+
+    BackHandler(enabled = scannerOpen) {
+        scannerOpen = false
+    }
+
+    Box(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snack) },
-        ) { insets ->
-            LazyColumn(
-                modifier = Modifier.padding(insets).fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                item {
-                    Text(
-                        "Sonar Connect",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "让已配对的电脑访问手机上授权的目录。",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-                item {
-                    ShareCard(
-                        state = share,
-                        sharedFolders = model.folders.count { (folder, allowed) -> folder.shared && allowed },
-                        hasSharedFolder = hasSharedFolder,
-                        onStart = {
-                            if (SharingService.canNotify(context)) model.startSharing()
-                            else notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        },
-                        onStop = model::stopSharing,
-                    )
-                }
-                item {
-                    FoldersCard(
-                        folders = model.folders,
-                        onAuthorize = openFolderPicker,
-                        onShare = model::share,
-                        onRemove = model::removeFolder,
-                    )
-                }
-                if (share.state == "online") {
-                    item { InvitationCard(model, share) }
-                }
-                item {
-                    PeersCard(
-                        peers = model.peers,
-                        needsReset = share.needsReset,
-                        onRevoke = { revoke = it },
-                        onReset = { reset = true },
-                    )
-                }
-            }
-        }
-
-        revoke?.let { peer ->
-            Confirm("撤销共享访问", "「${peer.name.ifEmpty { "电脑" }}」将无法继续访问手机。", "撤销", { revoke = null }) {
-                revoke = null
-                model.revoke(peer)
-            }
-        }
-        if (reset) {
-            Confirm("重置共享房间", "已配对电脑需要重新配对。", "重置", { reset = false }) {
-                reset = false
-                model.resetShareRoom()
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShareCard(
-    state: ShareState,
-    sharedFolders: Int,
-    hasSharedFolder: Boolean,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
-) {
-    ElevatedCard {
-        Column(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                when {
-                    !state.running -> "共享已关闭"
-                    state.state == "online" -> "共享已开启"
-                    state.state == "error" -> "连接异常"
-                    else -> "正在连接"
-                },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Medium,
-            )
-            Text("已共享 $sharedFolders 个本地目录")
-            if (!state.running && !hasSharedFolder) {
-                Text(
-                    "先在下方授权目录，并打开「允许电脑访问」。",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (state.error.isNotEmpty()) {
-                Text(state.error, color = MaterialTheme.colorScheme.error)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state.running) {
-                    OutlinedButton(onClick = onStop) { Text("停止共享") }
-                } else {
-                    Button(onClick = onStart, enabled = hasSharedFolder) { Text("开启共享") }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FoldersCard(
-    folders: List<Pair<Folder, Boolean>>,
-    onAuthorize: () -> Unit,
-    onShare: (Folder, Boolean) -> Unit,
-    onRemove: (Folder) -> Unit,
-) {
-    ElevatedCard {
-        Column(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "授权目录",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                Button(onClick = onAuthorize) { Text("授权目录") }
-            }
-            Text(
-                "授权后，还要打开目录开关，电脑才能访问。",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (folders.isEmpty()) {
-                Text(
-                    "尚未授权目录。",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp),
-                )
-            }
-            folders.forEach { (folder, allowed) ->
-                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            if (allowed) {
-                                if (folder.shared) "电脑可读写" else "尚未共享"
-                            } else {
-                                "授权已失效，请重新授权"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = allowed && folder.shared,
-                        onCheckedChange = { onShare(folder, it) },
-                        enabled = allowed,
-                        modifier = Modifier.semantics { contentDescription = "允许电脑访问 ${folder.name}" },
-                    )
-                }
-                TextButton(
-                    onClick = { onRemove(folder) },
-                    modifier = Modifier.align(Alignment.End),
-                ) { Text("移除授权目录") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InvitationCard(model: MainViewModel, state: ShareState) {
-    val context = LocalContext.current
-    val valid = state.url.isNotEmpty()
-
-    ElevatedCard {
-        Column(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("电脑邀请", style = MaterialTheme.typography.titleMedium)
-            if (valid) {
-                val code = remember(state.url) { runCatching { qrCode(state.url) }.getOrNull() }
-                code?.let {
-                    Image(
-                        bitmap = it.asImageBitmap(),
-                        contentDescription = "Sonar Connect 配对二维码",
-                        modifier = Modifier.size(196.dp).background(Color.White).align(Alignment.CenterHorizontally),
-                    )
-                }
-                Text("在电脑的「添加设备」中粘贴链接，或使用二维码配对。")
-            } else {
-                Text("中转上线后会自动生成二维码和链接。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = model::createInvite) { Text(if (valid) "重新生成邀请" else "生成邀请") }
-                if (valid) {
-                    OutlinedButton(onClick = {
-                        val clip = ClipData.newPlainText("Sonar Connect", state.url)
-                        clip.description.extras = PersistableBundle().apply {
-                            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        tonalElevation = 0.dp,
+                    ) {
+                        tabs.forEachIndexed { index, tab ->
+                            val selected = tabIndex == index
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { tabIndex = index },
+                                icon = {
+                                    Icon(
+                                        if (selected) tab.selectedIcon else tab.icon,
+                                        contentDescription = null,
+                                    )
+                                },
+                                label = { Text(tab.label) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onSurface,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    indicatorColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                            )
                         }
-                        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-                    }) { Text("复制链接") }
+                    }
+                }
+            },
+        ) { innerPadding ->
+            Box(Modifier.fillMaxSize().padding(innerPadding)) {
+                when (tabIndex) {
+                    0 -> ConnectScreen(
+                        model = model,
+                        share = share,
+                        onScan = {
+                            model.clearScanNotice()
+                            scannerOpen = true
+                        },
+                        onOpenFolders = { tabIndex = 1 },
+                        onStartInviteSharing = {
+                            requestNotificationThen(
+                                { model.startSharing() },
+                                { model.showMessage("需要通知权限才能保持共享") },
+                            )
+                        },
+                    )
+                    1 -> FoldersScreen(model = model, onPickFolder = pickFolder)
+                    else -> SettingsScreen(model = model)
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun PeersCard(
-    peers: List<Peer>,
-    needsReset: Boolean,
-    onRevoke: (Peer) -> Unit,
-    onReset: () -> Unit,
-) {
-    ElevatedCard {
-        Column(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("已配对电脑", style = MaterialTheme.typography.titleMedium)
-            if (peers.isEmpty()) {
-                Text("暂无已配对电脑。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            peers.forEach { peer ->
-                ListItem(
-                    headlineContent = { Text(peer.name.ifEmpty { "电脑" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = { Text(peer.id.take(12)) },
-                    trailingContent = { TextButton(onClick = { onRevoke(peer) }) { Text("撤销") } },
-                )
-            }
-            if (needsReset) {
-                OutlinedButton(onClick = onReset) { Text("重置共享房间") }
-            }
+        if (scannerOpen) {
+            QrScannerScreen(
+                hasPermission = cameraGranted,
+                permanentlyDenied = permanentlyDenied,
+                onRequestPermission = {
+                    cameraAsked = true
+                    cameraLauncher.launch(Manifest.permission.CAMERA)
+                },
+                onOpenSettings = {
+                    val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        .setData(Uri.fromParts("package", context.packageName, null))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(intent) }
+                },
+                scanBusy = model.scanBusy,
+                notice = model.scanNotice,
+                onClearNotice = { model.clearScanNotice() },
+                onDetected = { raw ->
+                    model.handleScannedQr(raw) { scannerOpen = false }
+                },
+                onClose = { scannerOpen = false },
+                onPickImage = pickImage,
+            )
         }
     }
-}
 
-private fun qrCode(url: String): Bitmap {
-    val size = 512
-    val matrix = QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, size, size)
-    val pixels = IntArray(size * size) {
-        if (matrix[it % size, it / size]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+    model.pendingPairing?.let { pending ->
+        PairingSheet(
+            pending = pending,
+            model = model,
+            onDismiss = { model.cancelPendingPairing() },
+            onCompleted = { model.dismissPairing() },
+            onRescan = {
+                model.cancelPendingPairing()
+                model.clearScanNotice()
+                scannerOpen = true
+            },
+            onConfirm = {
+                requestNotificationThen(
+                    { model.confirmPairing() },
+                    { model.notifyPairingPermissionDenied() },
+                )
+            },
+            onPickFolder = pickFolder,
+        )
     }
-    return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
-}
-
-@Composable
-private fun Confirm(title: String, body: String, action: String, onCancel: () -> Unit, confirm: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text(title) },
-        text = { Text(body) },
-        confirmButton = {
-            TextButton(onClick = confirm) {
-                Text(action, color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = { TextButton(onClick = onCancel) { Text("取消") } },
-    )
 }
