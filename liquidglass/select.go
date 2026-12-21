@@ -3,6 +3,7 @@ package liquidglass
 import (
 	"time"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -51,11 +52,12 @@ const (
 )
 
 // Select returns a glass select pill: a trigger showing the chosen option
-// with icons and up/down chevrons. Opening it expands its option list in
-// place, growing out of the trigger over it and shrinking back into it when
-// closed. It supports grouped options, disabled items, a check mark on the
-// chosen item, pointer and keyboard navigation, and type-ahead through
-// MyGo's SelectBase.
+// with icons and up/down chevrons. Opening it melts the trigger into a drop
+// of glass that grows and falls in place into the option list, while the
+// list content settles from a slightly enlarged, faded state; closing
+// reverses the drop back into the trigger. It supports grouped options,
+// disabled items, a check mark on the chosen item, pointer and keyboard
+// navigation, and type-ahead through MyGo's SelectBase.
 func Select(c *ui.Context, value *string, groups []SelectGroup, options ...SelectOptions) ui.Element {
 	var opts SelectOptions
 	if len(options) > 0 {
@@ -68,6 +70,7 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 		width = 220
 	}
 	style := opts.Style.withDefaults(scope, selectTriggerH/2)
+	mat := glassMaterial(scope, style, false)
 
 	selectedLabel, selectedIcon := *value, opts.Icon
 	for _, g := range groups {
@@ -90,21 +93,23 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 		}
 	}
 
-	var fullH float32 = 2*selectPanelPad + 2*selectBorder
+	contentH := float32(0)
 	groupCount := 0
 	for _, g := range groups {
 		if len(g.Options) == 0 {
 			continue
 		}
 		if groupCount > 0 {
-			fullH += selectSepH
+			contentH += selectSepH
 		}
 		if g.Label != "" {
-			fullH += selectGroupH
+			contentH += selectGroupH
 		}
-		fullH += float32(len(g.Options)) * selectOptionH
+		contentH += float32(len(g.Options)) * selectOptionH
 		groupCount++
 	}
+	innerPad := selectPanelPad + selectBorder
+	fullH := 2*innerPad + contentH
 	if fullH < selectTriggerH {
 		fullH = selectTriggerH
 	}
@@ -120,8 +125,8 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 			opts.OnChange(*value)
 		}
 	}
-	// The select closed since the last pass: keep the list until it has
-	// shrunk back into the trigger.
+	// The select closed since the last pass: keep the list until the drop
+	// has shrunk back into the trigger.
 	if !*open && *shown {
 		*open, *closing = true, true
 	}
@@ -132,7 +137,7 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 		trig.Width(width).Height(selectTriggerH).Radius(selectTriggerH/2).
 			Padding(0, 16).Row().Gap(10).AlignItems(ui.Center).
 			Border(1, t.Border.Alpha(0.7)).
-			Material(glassMaterial(scope, style, false))
+			Material(mat)
 		if opts.Label != "" {
 			trig.Label(opts.Label)
 		}
@@ -146,95 +151,152 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 			pointerGlow(c, trig, scope, selectTriggerH/2)
 		})
 
-		var target float32
+		// The trigger melts away as the drop opens and returns as it closes.
+		trigEnd := float32(1)
+		if *open && !*closing {
+			trigEnd = 0
+		}
+		trigScale := trigEnd
+		if motionEnabled(scope) {
+			trigScale = trig.AnimateTo("trigger", trigEnd, ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0.22}})
+		}
+		if trigScale < 0.995 {
+			trigScale = clampFloat32(trigScale, 0, 1.05)
+			trig.Scale(trigScale, trigScale)
+		}
+
+		// One spring drives the liquid drop: its growth, the drop's fall
+		// from the trigger center to the panel, the corner rounding and the
+		// content settling.
+		target := float32(0)
 		if *open && !*closing {
 			target = 1
 		}
-		grow := target
+		h := target
 		if motionEnabled(scope) {
-			grow = trig.AnimateTo("grow", target, ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.14}})
-			if *closing && grow < 0.006 {
+			h = trig.AnimateTo("open", target, ui.Animation{Spring: ui.SpringOptions{Duration: 380 * time.Millisecond, Bounce: 0.22}})
+			if *closing && h < 0.006 {
 				*open, *closing = false, false
-				grow = 0
+				h = 0
 			}
 		} else {
 			*closing = false
 		}
-		g := clampFloat32(grow, 0, 1)
-		panelH := selectTriggerH + g*(fullH-selectTriggerH)
 
-		shadow := ui.RGBA(0, 0, 0, 0.38)
-		if !t.Dark {
-			shadow = ui.RGBA(0, 0, 0, 0.16)
+		// Geometry of the glass drop in panel coordinates, where the panel's
+		// top-left corner sits on the trigger's top-left corner.
+		hh := clampFloat32(h, 0, 1.05)
+		seed := (18.0 / 56.0) * min(width, selectTriggerH)
+		if seed < 8 {
+			seed = 8
 		}
+		blobW := lerp32(seed, width, hh)
+		blobH := blobW * lerp32(1, fullH/width, hh)
+		centerX := width / 2
+		centerY := selectTriggerH/2 + (fullH/2-selectTriggerH/2)*hh
+		blobX := centerX - blobW/2
+		blobY := centerY - blobH/2
+		radius := min(blobW, blobH) / 2
+		// The drop starts as a pill and relaxes to the panel's corner radius
+		// only near the end of the growth, as the reference does at 78 %.
+		round := clamp01((1 - hh) / 0.22)
+		corner := lerp32(min(radius, selectTriggerH/2), radius, round)
+
+		settle := clamp01((hh - 0.58) / 0.34)
+		settleSmooth := settle * settle * (3 - 2*settle)
+		follow := 1 - settleSmooth
+		alphaT := clamp01((hh - 0.18) / 0.52)
+		contentAlpha := alphaT * alphaT * (3 - 2*alphaT)
+		contentScale := lerp32(1.22, 1, settleSmooth)
+		contentShift := (centerY - fullH/2) * follow
+
 		panel := sel.Popup(func(panel ui.Element) {
-			panel.AttachTo(trig, ui.AnchorTopStart, ui.AnchorTopStart).
-				Width(width).Height(panelH).ClipY().
-				Padding(selectPanelPad).Radius(selectTriggerH/2).
-				Border(1, t.Border.Alpha(0.8)).
-				Material(glassMaterial(scope, style, false)).
-				Shadow(0, 14, 36, 0, shadow)
-			if *closing {
-				panel.IgnoreInput(true)
-			}
-			hi := ui.RGBA(255, 255, 255, 0.09)
-			hiStrong := ui.RGBA(255, 255, 255, 0.14)
-			if !t.Dark {
-				hi = ui.RGBA(0, 0, 0, 0.06)
-				hiStrong = ui.RGBA(0, 0, 0, 0.09)
-			}
-			built := 0
-			for _, group := range groups {
-				if len(group.Options) == 0 {
-					continue
-				}
-				if built > 0 {
-					ui.Row(c).Height(selectSepH).AlignItems(ui.Center).Padding(0, 8).Children(func() {
-						ui.Box(c).Height(1).FillWidth().Background(t.Border.Alpha(0.55))
-					})
-				}
-				if group.Label != "" {
-					ui.Row(c).Height(selectGroupH).Padding(0, 10).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, group.Label).FontSize(12).TextColor(t.TextMuted)
-					})
-				}
-				for _, opt := range group.Options {
-					option := opt
-					label := option.Label
-					if label == "" {
-						label = option.Value
+			// Anchor to the unscaled root so the melting trigger's own scale
+			// does not drag the drop along with it.
+			panel.AttachTo(root, ui.AnchorTopStart, ui.AnchorTopStart).
+				Width(width).Height(fullH).
+				IgnoreInput(*closing || h < 0.9)
+			panel.Draw(func(p *ui.Painter, r ui.Rect) {
+				blob := ui.Rect{X: r.X + blobX, Y: r.Y + blobY, W: blobW, H: blobH}
+				glass.Paint(p, blob, corner, glass.Glass{Style: style.Material.glassStyle(), Tint: style.Tint})
+				p.Stroke(blob, t.Border.Alpha(0.75), corner, selectBorder)
+			})
+			panel.Children(func() {
+				clip := ui.Box(c).Width(width).Height(fullH).
+					ClipInset(blobY, width-blobX-blobW, fullH-blobY-blobH, blobX, corner)
+				clip.Children(func() {
+					inner := ui.Column(c).Width(width).Padding(innerPad)
+					if contentScale != 1 {
+						inner.Scale(contentScale, contentScale)
 					}
-					selected := *value == option.Value
-					item := sel.Item(option.Value).Row().Height(selectOptionH).Radius(14).
-						Padding(0, 10).Gap(10).AlignItems(ui.Center).Disabled(option.Disabled)
-					if selected || item.Highlighted() {
-						bg := hi
-						if item.Highlighted() {
-							bg = hiStrong
-						}
-						item.Background(bg)
+					if contentShift != 0 {
+						inner.Translate(0, contentShift)
 					}
-					textColor := t.Text
-					if option.Disabled {
-						textColor = t.TextMuted.Alpha(0.6)
+					if contentAlpha < 0.999 {
+						inner.Opacity(contentAlpha)
 					}
-					item.Children(func() {
-						if option.Icon != nil {
-							ui.Icon(c, option.Icon).Size(17, 17).TextColor(textColor)
-						} else {
-							ui.Box(c).Size(17, 17)
+					inner.Children(func() {
+						hi := ui.RGBA(255, 255, 255, 0.09)
+						hiStrong := ui.RGBA(255, 255, 255, 0.14)
+						if !t.Dark {
+							hi = ui.RGBA(0, 0, 0, 0.06)
+							hiStrong = ui.RGBA(0, 0, 0, 0.09)
 						}
-						txt := ui.Text(c, label).FontSize(14).TextColor(textColor).SingleLine().Grow(1)
-						if selected {
-							txt.Bold()
-						}
-						if selected {
-							ui.Icon(c, selectCheck).Size(16, 16).TextColor(t.Text)
+						built := 0
+						for _, group := range groups {
+							if len(group.Options) == 0 {
+								continue
+							}
+							if built > 0 {
+								ui.Row(c).Height(selectSepH).AlignItems(ui.Center).Padding(0, 8).Children(func() {
+									ui.Box(c).Height(1).FillWidth().Background(t.Border.Alpha(0.55))
+								})
+							}
+							if group.Label != "" {
+								ui.Row(c).Height(selectGroupH).Padding(0, 10).AlignItems(ui.Center).Children(func() {
+									ui.Text(c, group.Label).FontSize(12).TextColor(t.TextMuted)
+								})
+							}
+							for _, opt := range group.Options {
+								option := opt
+								label := option.Label
+								if label == "" {
+									label = option.Value
+								}
+								selected := *value == option.Value
+								item := sel.Item(option.Value).Row().Height(selectOptionH).Radius(14).
+									Padding(0, 10).Gap(10).AlignItems(ui.Center).Disabled(option.Disabled)
+								if selected || item.Highlighted() {
+									bg := hi
+									if item.Highlighted() {
+										bg = hiStrong
+									}
+									item.Background(bg)
+								}
+								textColor := t.Text
+								if option.Disabled {
+									textColor = t.TextMuted.Alpha(0.6)
+								}
+								item.Children(func() {
+									if option.Icon != nil {
+										ui.Icon(c, option.Icon).Size(17, 17).TextColor(textColor)
+									} else {
+										ui.Box(c).Size(17, 17)
+									}
+									txt := ui.Text(c, label).FontSize(14).TextColor(textColor).SingleLine().Grow(1)
+									if selected {
+										txt.Bold()
+									}
+									if selected {
+										ui.Icon(c, selectCheck).Size(16, 16).TextColor(t.Text)
+									}
+								})
+							}
+							built++
 						}
 					})
-				}
-				built++
-			}
+				})
+			})
 		})
 		*shown = panel.Valid()
 	})
