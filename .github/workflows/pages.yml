@@ -24,6 +24,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      R2_ENDPOINT: https://9341566f379c105f2af2500f6d3f509d.r2.cloudflarestorage.com
+      R2_BUCKET: sonar-releases
     defaults:
       run:
         working-directory: website
@@ -46,6 +49,7 @@ jobs:
       - name: Build static site
         env:
           RAW_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          NEXT_PUBLIC_STATIC_BASE: https://static.mysonar.app
         run: |
           if [ -z "${RAW_BASE_PATH}" ]; then
             export NEXT_PUBLIC_BASE_PATH="/"
@@ -54,24 +58,45 @@ jobs:
           fi
           npm run build
 
-      # Alpha builds live on a dedicated branch so every Pages deployment
-      # carries the same download page and files, regardless of what triggered it.
-      - name: Stage Alpha download page
+      - name: Publish static media to Cloudflare R2
+        working-directory: .
         env:
-          GH_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
         run: |
           set -euo pipefail
-          cd "${GITHUB_WORKSPACE}"
-          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          if git ls-remote --exit-code --heads "$remote" alpha-builds >/dev/null 2>&1; then
-            alpha_dir="${RUNNER_TEMP}/alpha-builds"
-            git clone --depth 1 --branch alpha-builds "$remote" "$alpha_dir"
-            rm -rf "${alpha_dir}/.git"
-            mkdir -p website/out/alpha
-            cp -R "${alpha_dir}/." website/out/alpha/
-            count="$(find website/out/alpha/builds -mindepth 2 -maxdepth 2 -type d 2>/dev/null | wc -l | tr -d ' ')"
-            echo "staged ${count} Alpha builds"
+          if [[ -z "${AWS_ACCESS_KEY_ID}" || -z "${AWS_SECRET_ACCESS_KEY}" ]]; then
+            echo "Missing Cloudflare R2 credentials: set repository secrets R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY" >&2
+            exit 1
+          fi
+          if ! command -v aws >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq awscli
+          fi
+          # Media is served directly from the R2 bucket behind the
+          # static.mysonar.app custom domain; Cloudflare CDN caches these
+          # extensions using the immutable Cache-Control header set on upload.
+          ./packaging/r2-publish.sh publish-media website/public/media "${R2_BUCKET}"
+          # Keep the GitHub Pages artifact free of the duplicate local media copies.
+          rm -rf website/out/media
+
+      # Alpha downloads are hosted on R2 CDN; Pages only needs the small index
+      # and manifest from the dedicated alpha-builds branch. Do not copy builds/
+      # here: the historical artifacts are multiple gigabytes and exceed the
+      # GitHub Pages deployment artifact limit.
+      - name: Stage Alpha download page
+        run: |
+          set -euo pipefail
+          mkdir -p out/alpha
+          base="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/alpha-builds"
+          if curl -fsSL "${base}/alphas.json" -o out/alpha/alphas.json && \
+             curl -fsSL "${base}/index.html" -o out/alpha/index.html && \
+             test -s out/alpha/alphas.json && test -s out/alpha/index.html; then
+            count="$(python3 -c 'import json; print(len(json.load(open("out/alpha/alphas.json")).get("releases", [])))')"
+            echo "staged Alpha download page with ${count} releases"
           else
+            rm -rf out/alpha
             echo "alpha-builds branch does not exist yet; skipping Alpha download page"
           fi
 

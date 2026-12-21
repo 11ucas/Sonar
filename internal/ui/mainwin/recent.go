@@ -61,6 +61,9 @@ func tabCurrentHistoryEntry(t *Tab) string {
 	if t.recentView() {
 		return encodeRecentHistory(t.RecentTab)
 	}
+	if t.appResourceView() {
+		return appResourceHistoryEntry
+	}
 	if t.CategoryID == "" && t.Dir != "" {
 		return t.Dir
 	}
@@ -156,6 +159,7 @@ func (a *App) prepareRecentTab(t *Tab, subTab recent.TabKind) {
 	t.RecentSections = nil
 	t.RecentListRows = nil
 	t.recentEntryToRow = nil
+	t.clearAppResourceState()
 	t.resetDirectorySearch()
 	t.PathEditing = false
 	t.PathErr = ""
@@ -362,7 +366,16 @@ func (a *App) applyRecentFilterAndSections(t *Tab, resetScroll bool) {
 }
 
 func (a *App) recentListRowForEntry(t *Tab, entryIdx int) int {
-	if t == nil || !t.recentView() {
+	if t == nil {
+		return entryIdx
+	}
+	if t.appResourceView() {
+		if rowIdx, ok := t.appResourceEntryToRow[entryIdx]; ok {
+			return rowIdx
+		}
+		return entryIdx
+	}
+	if !t.recentView() {
 		return entryIdx
 	}
 	if rowIdx, ok := t.recentEntryToRow[entryIdx]; ok {

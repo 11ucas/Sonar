@@ -169,6 +169,47 @@ func (a *App) importExternalOSDropToLocal(dstDir string, externalPaths []string)
 	})
 }
 
+// copyLocalPathsToDir copies files dragged out of a read-only virtual view
+// into a local destination directory, resolving name conflicts like paste/import.
+func (a *App) copyLocalPathsToDir(paths []string, dstDir string) {
+	cleanDst := filepath.Clean(dstDir)
+	var reqs []localConflictRequest
+	for _, src := range paths {
+		cleanSrc := filepath.Clean(src)
+		if cleanSrc == "" || filepath.Dir(cleanSrc) == cleanDst {
+			continue
+		}
+		fi, err := os.Lstat(cleanSrc)
+		if err != nil {
+			continue
+		}
+		base := filepath.Base(cleanSrc)
+		reqs = append(reqs, localConflictRequest{
+			Src:      cleanSrc,
+			Dst:      joinPathForHost(provider.LocalHostID, cleanDst, base),
+			Name:     base,
+			SrcIsDir: fi.IsDir(),
+		})
+	}
+	if len(reqs) == 0 {
+		return
+	}
+	a.resolveLocalConflictPlan(provider.LocalHostID, cleanDst, "import", reqs, func(pairs []fileops.MovePair, skipped int) {
+		if len(pairs) == 0 {
+			if skipped > 0 {
+				a.statusNote = a.tf("note.move_skipped_only", skipped)
+			}
+			return
+		}
+		label := a.tf("note.importing_external", len(pairs))
+		if _, err := a.startLocalJob(fileops.JobCopy, provider.LocalHostID, pairs, label, func(jv fileops.JobView) {
+			a.finishExternalImport(jv, skipped)
+		}); err != nil {
+			a.statusNote = a.tf("note.import_failed", err.Error())
+		}
+	})
+}
+
 func (a *App) finishExternalImport(jv fileops.JobView, skipped int) {
 	completed := 0
 	failed := 0

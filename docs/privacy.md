@@ -8,7 +8,7 @@ Sonar is an open-source file manager for macOS, Windows, Linux, and Android. Thi
 - Sonar does **not** upload your files, file listings, or filesystem contents. Files are read, indexed, previewed, and stored locally on your device.
 - Settings, search index data, favorites, and caches are stored locally on your device (for example under `~/.config/sonar` and `~/.local/share/sonar`).
 - Network connections are made only for functionality you configure or request:
-  - **Update checks and downloads** contact release metadata and artifacts hosted on `r2.mysonar.app` and `github.com`. These standard HTTPS requests include your IP address and the application version in the User-Agent header.
+  - **Update checks and downloads** contact release metadata and artifacts hosted on `github.com` and `raw.githubusercontent.com`. These standard HTTPS requests include your IP address and the application version in the User-Agent header.
   - **Remote devices and cloud storage** (SSH/SFTP, paired Sonar daemons, Sonar Connect, S3/R2/OSS/COS/Kodo/TOS or compatible object storage) send data only to the endpoints you configure and when you use those features.
   - **Credentials** you enter are stored locally (in the system keychain where available) and sent only to the corresponding configured service.
 - Sonar does not use third-party advertising or tracking SDKs.

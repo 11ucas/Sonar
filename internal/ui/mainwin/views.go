@@ -769,6 +769,10 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 		ui.Column(c.Key("file-pane-content")).Fill().Padding(paneTopPad, 0, 0, filePaneEdgeInset).Gap(8).Children(func() {
 			ui.Column(c.Key("directory:results")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 				switch {
+				case t.appResourceView() && t.AppResourcePermissionBlocked:
+					a.viewAppResourceErrorState(c, t, true)
+				case t.appResourceView() && t.AppResourceError != "":
+					a.viewAppResourceErrorState(c, t, false)
 				case t.DirAccess != nil:
 					a.viewDirPermissionFallback(c, t)
 				case t.ErrMsg != "":
@@ -835,6 +839,18 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 
 	if a.isTrashDirListing(t) {
 		a.viewStandardListResults(c, t, dragState, topOffset, underlay, true)
+		return
+	}
+
+	if t.appResourceView() {
+		if mode == ViewGrid {
+			gridHost := ui.Column(c.Key("folder:grid-content")).Grow(1).FillWidth().Transition(contentRevealTransition)
+			gridHost.Children(func() {
+				a.viewAppResourceGridResults(c, t, dragState, topOffset, gridHost)
+			})
+			return
+		}
+		a.viewAppResourceListResults(c, t, dragState, topOffset, true)
 		return
 	}
 
@@ -1328,13 +1344,16 @@ type gridTileSpec struct {
 	tooltip           bool
 	dropTargets       bool
 	fixedWidth        float32
+	unsupported       bool
+	thumbnailOnly     bool
+	skipThumb         bool
 }
 
 func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 	p := a.palette
 	ent := spec.ent
 	isMacApp := a.isLocalMacApp(ent)
-	isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && !ent.IsCloudOnly() && IsRasterImageExt(entryIconExtension(ent))
+	isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && !ent.IsCloudOnly() && !spec.unsupported && IsRasterImageExt(entryIconExtension(ent))
 	active := spec.selected
 
 	tileCol := ui.Column(c.Key(spec.key)).Height(gridItemHeight).Padding(4).Gap(4).AlignItems(ui.Center).
@@ -1350,7 +1369,7 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 		*spec.anyItemInteracted = true
 	}
 	if spec.tooltip {
-		a.glassTooltip(c, item, a.compactDisplayPath(ent.HostID, ent.Path))
+		a.glassTooltip(c, item, a.compactDisplayPath(ent.HostID, entryDisplaySourcePath(ent)))
 	}
 	menuOpen := a.entryContextMenu(c, item, spec.tab, ent, spec.selected)
 	active = active || menuOpen
@@ -1368,7 +1387,7 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 		iconFrame.Background(iconFrame.AnimateColor("icon-bg", iconBg, hoverColorAnim))
 		iconFrame.Children(func() {
 			drewImage := false
-			if isImg {
+			if isImg && !spec.skipThumb {
 				if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 320, spec.syncLoad); asset != nil && asset.Bitmap != nil {
 					img := ui.Image(c, asset.Bitmap).Size(gridThumbWidth, gridThumbHeight).Fit(ui.Cover).Radius(6)
 					if ent.IsHidden {
@@ -1429,6 +1448,10 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 			AlignItems(ui.Center).Justify(ui.Center)
 		if spec.tab != nil && ent.IsDir && spec.tab.childDirAccess(ent.HostID, ent.Path) != nil {
 			meta.Children(func() { a.viewEntryDirPermissionTag(c, spec.tab, ent) })
+		} else if spec.unsupported {
+			meta.Children(func() { a.viewAppResourceUnsupportedTag(c) })
+		} else if spec.thumbnailOnly {
+			meta.Children(func() { a.viewAppResourceThumbnailOnlyTag(c) })
 		} else if metaTxt := a.gridEntryMetaText(ent); metaTxt != "" {
 			metaCol := p.TechBlueText
 			if ent.IsHidden {

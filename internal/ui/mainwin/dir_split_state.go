@@ -867,6 +867,10 @@ func (a *App) cloneTabForSplit(src *Tab) *Tab {
 		a.loadRecentInternal(nt, src.RecentTab)
 		return nt
 	}
+	if src.appResourceView() {
+		a.loadAppResourceInternal(nt)
+		return nt
+	}
 	if src.nativeTagView() {
 		a.navigateNativeTag(nt, store.NativeTagSummary{
 			Key:   src.NativeTagKey,

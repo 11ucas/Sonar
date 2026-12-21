@@ -4,6 +4,7 @@
   "version": "0.4.0",
   "scripts": {
     "assets": "node scripts/sync-assets.mjs",
+    "pretypecheck": "npm run assets",
     "dev": "npm run assets && next dev",
     "build": "npm run assets && next build",
     "typecheck": "tsc --noEmit"

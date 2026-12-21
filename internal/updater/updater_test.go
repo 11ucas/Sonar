@@ -20,6 +20,31 @@ import (
 	"testing"
 )
 
+func TestUpdaterDefaultsUseGitHub(t *testing.T) {
+	t.Setenv("SONAR_UPDATE_API_URL", "")
+	t.Setenv("SONAR_UPDATE_RELEASES_URL", "")
+	t.Setenv("SONAR_ALPHA_INDEX_URL", "")
+
+	mgr := New(Options{})
+	if mgr.opts.APIURL != DefaultAPIURL {
+		t.Fatalf("default API URL = %q, want %q", mgr.opts.APIURL, DefaultAPIURL)
+	}
+	if mgr.opts.ReleasesURL != DefaultReleasesURL {
+		t.Fatalf("default releases URL = %q, want %q", mgr.opts.ReleasesURL, DefaultReleasesURL)
+	}
+	if mgr.opts.AlphaIndexURL != DefaultAlphaIndexURL {
+		t.Fatalf("default alpha index URL = %q, want %q", mgr.opts.AlphaIndexURL, DefaultAlphaIndexURL)
+	}
+	if !strings.HasPrefix(DefaultAlphaIndexURL, "https://raw.githubusercontent.com/"+DefaultRepo+"/alpha-builds/") {
+		t.Fatalf("default alpha index URL %q is not hosted on GitHub", DefaultAlphaIndexURL)
+	}
+	for _, rawURL := range []string{mgr.opts.APIURL, mgr.opts.ReleasesURL, mgr.opts.AlphaIndexURL} {
+		if strings.Contains(rawURL, "r2.mysonar.app") {
+			t.Fatalf("default updater URL %q still points at Cloudflare R2", rawURL)
+		}
+	}
+}
+
 func TestIsNewerVersion(t *testing.T) {
 	cases := []struct {
 		cur  string

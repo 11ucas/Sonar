@@ -94,7 +94,7 @@ func (a *App) isMacVolumeRoot(hostID provider.HostID, dir string) bool {
 }
 
 func (a *App) tabSupportsPathEdit(t *Tab) bool {
-	if t == nil || t.recentView() || t.spaceView() || t.trashView() {
+	if t == nil || t.recentView() || t.spaceView() || t.trashView() || t.appResourceView() {
 		return false
 	}
 	dir := a.tabDisplayDir(t)
@@ -135,6 +135,7 @@ func (a *App) refreshMacLocationsSync() {
 	if a.effectivePlatform() != "darwin" {
 		return
 	}
+	a.refreshAppResourceDiscovery()
 	vols := a.detectMacVolumes(context.Background())
 	hasTrash := detectTrashHasItems(a.trashDir())
 	a.macVolumes = vols
@@ -142,6 +143,7 @@ func (a *App) refreshMacLocationsSync() {
 }
 
 func (a *App) refreshLocationsAsync() {
+	a.refreshAppResourceDiscovery()
 	if a.effectivePlatform() == "darwin" {
 		a.refreshMacLocationsAsync()
 		return
@@ -161,6 +163,7 @@ func (a *App) refreshPlatformLocationsSync() {
 	if plat != "windows" && plat != "linux" {
 		return
 	}
+	a.refreshAppResourceDiscovery()
 	a.platformLocations = a.detectPlatformLocations(a.homeDir)
 }
 
@@ -576,12 +579,15 @@ func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
 		a.viewSidebarVolumeRow(c, t, vol, icon)
 	}
 
-	// 3. Trash (~/.Trash)
+	// 3. WeChat download resources
+	a.viewSidebarAppResourceRow(c, t)
+
+	// 4. Trash (~/.Trash)
 	if td := a.trashDir(); td != "" {
 		a.viewSidebarTrashRow(c, t, td)
 	}
 
-	// 4. Sonar Space is global across hosts and always sits at the bottom.
+	// 5. Sonar Space is global across hosts and always sits at the bottom.
 	a.viewSidebarSpaceRow(c, t)
 }
 
@@ -665,10 +671,10 @@ func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, item locations.It
 		Path:   dirPath,
 		Name:   label,
 	})
-	if _, over := ui.DragOver[DragPayload](row); over {
+	if payload, over := ui.DragOver[DragPayload](row); over && !(payload.CopyOnly && a.isTrashDir(provider.LocalHostID, dirPath)) {
 		row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 	}
-	if payload, ok := ui.Drop[DragPayload](row); ok {
+	if payload, ok := ui.Drop[DragPayload](row); ok && !(payload.CopyOnly && a.isTrashDir(provider.LocalHostID, dirPath)) {
 		a.handleDropToDir(payload, provider.LocalHostID, dirPath)
 	}
 
@@ -786,9 +792,13 @@ func (a *App) viewSidebarVolumeRow(c *ui.Context, t *Tab, vol macVolumeInfo, ico
 	}
 }
 
+func sidebarTrashRowActive(t *Tab, isTrashDir bool) bool {
+	return t != nil && t.CategoryID == "" && !t.appResourceView() && isTrashDir
+}
+
 func (a *App) viewSidebarTrashRow(c *ui.Context, t *Tab, td string) {
 	p := a.palette
-	active := a.isTrashDir(t.HostID, t.Dir)
+	active := sidebarTrashRowActive(t, a.isTrashDir(t.HostID, t.Dir))
 	label := a.t("sidebar.trash")
 
 	row := a.sidebarRow(c.Key("sidebar:loc:trash"), theme.IconTrash, ui.Color{}, label, 0, false, active, ui.Color{}).
@@ -798,10 +808,10 @@ func (a *App) viewSidebarTrashRow(c *ui.Context, t *Tab, td string) {
 			Path:   td,
 			Name:   label,
 		})
-	if payload, over := ui.DragOver[DragPayload](row); over && payload.HostID == provider.LocalHostID && len(payload.Paths) > 0 {
+	if payload, over := ui.DragOver[DragPayload](row); over && !payload.CopyOnly && payload.HostID == provider.LocalHostID && len(payload.Paths) > 0 {
 		row.Border(1, p.AccentDanger).Background(p.BgHover)
 	}
-	if payload, ok := ui.Drop[DragPayload](row); ok && payload.HostID == provider.LocalHostID {
+	if payload, ok := ui.Drop[DragPayload](row); ok && !payload.CopyOnly && payload.HostID == provider.LocalHostID {
 		a.trashDroppedPaths(t, payload.Paths)
 	}
 
@@ -879,8 +889,13 @@ func (a *App) viewTrashDirectoryFooter(c *ui.Context, t *Tab) {
 
 func (a *App) viewSidebarPlatformLocationsSection(c *ui.Context, t *Tab) {
 	a.viewSidebarLocationsHeader(c)
+	insertedAppResources := false
 	for _, item := range a.platformLocations {
 		loc := item
+		if loc.Kind == locations.KindTrash && !insertedAppResources {
+			a.viewSidebarAppResourceRow(c, t)
+			insertedAppResources = true
+		}
 		icon, iconColor := a.locationIconAndColor(loc.Kind)
 		label := a.locationDisplayLabel(loc)
 		if loc.Kind == locations.KindTrash && a.effectivePlatform() == "windows" {
@@ -895,6 +910,9 @@ func (a *App) viewSidebarPlatformLocationsSection(c *ui.Context, t *Tab) {
 			continue
 		}
 		a.viewSidebarLocationDirRow(c, t, loc, icon, iconColor, label)
+	}
+	if !insertedAppResources {
+		a.viewSidebarAppResourceRow(c, t)
 	}
 }
 

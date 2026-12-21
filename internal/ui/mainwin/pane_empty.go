@@ -3,6 +3,7 @@ package mainwin
 import (
 	"strings"
 
+	"github.com/11ucas/sonar/internal/appresources"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
@@ -24,6 +25,21 @@ func (a *App) paneEmptySpecFor(t *Tab) paneEmptySpec {
 			return paneEmptySpec{icon: theme.IconSearch, title: a.t("recent.no_matches"), hint: a.t("pane.filter_empty_hint")}
 		}
 		return paneEmptySpec{icon: theme.IconClock, title: a.t("recent.empty"), hint: a.t("recent.empty_hint")}
+	case t != nil && t.appResourceView():
+		if filtered {
+			return paneEmptySpec{icon: theme.IconSearch, title: a.t("app_resources.no_matches"), hint: a.t("pane.filter_empty_hint")}
+		}
+		if len(t.AppResourceItems) > 0 {
+			switch normalizeAppResourceFilter(t.AppResourceFilter) {
+			case appresources.FilterFiles:
+				return paneEmptySpec{icon: theme.IconDoc, title: a.t("app_resources.empty_files"), hint: a.t("app_resources.empty_filter_hint")}
+			case appresources.FilterImages:
+				return paneEmptySpec{icon: theme.IconImage, title: a.t("app_resources.empty_images"), hint: a.t("app_resources.empty_filter_hint")}
+			case appresources.FilterVideos:
+				return paneEmptySpec{icon: theme.IconPlay, title: a.t("app_resources.empty_videos"), hint: a.t("app_resources.empty_filter_hint")}
+			}
+		}
+		return paneEmptySpec{icon: theme.IconChat, title: a.t("app_resources.empty"), hint: a.t("app_resources.empty_hint")}
 	case t != nil && t.spaceView():
 		if filtered {
 			return paneEmptySpec{icon: theme.IconSearch, title: a.t("space.no_matches"), hint: a.t("pane.filter_empty_hint")}

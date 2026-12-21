@@ -543,6 +543,13 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	if pt == nil {
 		return
 	}
+	if dirTab != nil && dirTab.appResourceView() {
+		var needDecode bool
+		ent, needDecode = a.appResourceResolveFullPreview(dirTab, ent)
+		if needDecode {
+			defer a.appResourceScheduleFullPreview(dirTab, pt, ent)
+		}
+	}
 	a.closePreviewToolbarSearch(pt)
 	if pt.Plan.Token != "" {
 		a.eng.Preview.ClearToolbar(pt.Plan.Token)

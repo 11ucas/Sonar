@@ -6,7 +6,7 @@ set -euo pipefail
 #   curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash
 #   curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash -s -- --with-daemon
 #   curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash -s -- --version v0.3.1 --user
-#   curl -fsSL .../install.sh | bash -s -- --version v0.4.7-alpha.demo.abc1234 --base-url https://11ucas.github.io/Sonar/alpha/
+#   curl -fsSL .../install.sh | bash -s -- --version v0.4.7-alpha.demo.abc1234 --base-url https://raw.githubusercontent.com/11ucas/Sonar/alpha-builds
 
 REPO="11ucas/Sonar"
 TAG=""
@@ -75,7 +75,7 @@ fi
 VERSION="${TAG#v}"
 ASSET="Sonar-${VERSION}-darwin-${ARCH}.zip"
 if [[ -n "${BASE_URL}" ]]; then
-  # Alpha builds are hosted on the Pages download page, not in Releases.
+  # Alpha builds are hosted on the alpha-builds branch, not in Releases.
   SLUG="$(printf '%s' "${VERSION}" | sed -E 's/^[0-9]+\.[0-9]+\.[0-9]+-alpha\.([^.]+)\..*/\1/')"
   SHA="$(printf '%s' "${VERSION}" | sed -E 's/.*\.([0-9a-f]+)$/\1/')"
   if [[ -z "${SLUG}" || "${SLUG}" == "${VERSION}" || -z "${SHA}" || "${SHA}" == "${VERSION}" ]]; then

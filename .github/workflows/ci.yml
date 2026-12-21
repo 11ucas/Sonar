@@ -238,6 +238,7 @@ jobs:
       - name: Build website
         env:
           NEXT_PUBLIC_BASE_PATH: /Sonar/
+          NEXT_PUBLIC_STATIC_BASE: https://static.mysonar.app
         run: npm run build
 
   android-unit-tests:

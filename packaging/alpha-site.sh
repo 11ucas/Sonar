@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Publish Alpha builds to a static site directory. The same directory is
-# deployed to GitHub Pages, so Alpha downloads no longer need GitHub Releases.
+# Publish Alpha builds to a static site directory pushed to the alpha-builds
+# branch. GitHub Pages serves the download page, while artifacts and
+# alphas.json are served from GitHub raw URLs on that branch.
 #
 # Site layout:
 #   builds/<slug>/<sha>/<artifacts...>
@@ -73,8 +74,39 @@ import html
 import json
 import os
 import sys
+from urllib.parse import unquote, urlparse
 
 site, base = sys.argv[1], sys.argv[2]
+
+# When the alpha-builds branch is checked out sparsely for publishing, old
+# build directories only contain build.json. Keep their asset metadata from
+# the previous index so links and sizes survive the rewrite.
+old_assets = {}
+old_index = os.path.join(site, "alphas.json")
+if os.path.isfile(old_index):
+    try:
+        with open(old_index, encoding="utf-8") as fh:
+            previous = json.load(fh)
+    except (OSError, ValueError):
+        previous = {}
+    for release in previous.get("releases") or []:
+        for asset in release.get("assets") or []:
+            name = str(asset.get("name") or "")
+            raw_url = str(asset.get("browser_download_url") or "")
+            if not name or not raw_url:
+                continue
+            path = urlparse(raw_url).path
+            marker = "/builds/"
+            idx = path.rfind(marker)
+            if idx < 0:
+                continue
+            parts = [unquote(part) for part in path[idx + len(marker):].split("/")]
+            if len(parts) != 3:
+                continue
+            slug, sha, asset_name = parts
+            if asset_name != name:
+                continue
+            old_assets.setdefault((slug, sha), {})[name] = int(asset.get("size") or 0)
 
 releases = []
 rows = []
@@ -97,16 +129,22 @@ for build_dir in sorted(glob.glob(os.path.join(site, "builds", "*", "*"))):
     html_url = str(meta.get("html_url") or "") or f"{base}/index.html"
     rel_dir = f"builds/{slug}/{sha}"
 
-    assets = []
+    asset_sizes = {}
     for name in sorted(os.listdir(build_dir)):
         path = os.path.join(build_dir, name)
         if not os.path.isfile(path) or name == "build.json":
             continue
-        assets.append({
+        asset_sizes[name] = os.path.getsize(path)
+    for name, size in old_assets.get((slug, sha), {}).items():
+        asset_sizes.setdefault(name, size)
+    assets = [
+        {
             "name": name,
-            "size": os.path.getsize(path),
+            "size": size,
             "browser_download_url": f"{base}/{rel_dir}/{name}",
-        })
+        }
+        for name, size in sorted(asset_sizes.items())
+    ]
 
     releases.append({
         "tag_name": tag,

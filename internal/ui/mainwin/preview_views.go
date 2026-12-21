@@ -1117,7 +1117,7 @@ func (a *App) viewNativePreviewFallback(c *ui.Context, dirTab *Tab, pt *PreviewT
 					a.skeletonBar(c, 4).Width(112).Height(12)
 				}
 			}
-			a.kvRow(c, a.t("inspector.path"), ent.Path)
+			a.kvRow(c, a.t("inspector.path"), entryDisplaySourcePath(ent))
 			a.kvRow(c, a.t("inspector.size"), a.entryDisplaySizeText(ent))
 			a.kvRow(c, a.t("inspector.type"), ent.MimeType)
 			a.kvRow(c, a.t("inspector.modified"), a.tr.AbsTime(ent.ModTime, "2006-01-02 15:04:05"))

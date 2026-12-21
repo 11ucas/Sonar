@@ -706,7 +706,11 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, topBar ui.Element, l
 						dstHost := curTabItem.HostID
 						dstDir := curTabItem.Dir
 						if dropPayload.HostID == dstHost {
-							if a.canMovePayloadToTab(dropPayload, curTabItem) {
+							if dropPayload.CopyOnly {
+								pendingTabOp = func() {
+									a.handleDropToDir(dropPayload, dstHost, dstDir)
+								}
+							} else if a.canMovePayloadToTab(dropPayload, curTabItem) {
 								pendingTabOp = func() {
 									a.initiateSameHostMove(dropPayload.HostID, dropPayload.Paths, dstDir)
 								}

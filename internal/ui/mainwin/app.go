@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/11ucas/sonar/internal/appresources"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
@@ -71,9 +72,10 @@ type FileClipboard = fileops.Clipboard
 
 // DragPayload carries one or more selected paths dragged within Sonar.
 type DragPayload struct {
-	HostID provider.HostID
-	Paths  []string
-	IsDir  bool
+	HostID   provider.HostID
+	Paths    []string
+	IsDir    bool
+	CopyOnly bool
 }
 
 const (
@@ -97,124 +99,136 @@ func (s *gridViewState) ScrollIntoView(item int) {
 }
 
 type Tab struct {
-	ID                         uint64
-	HostID                     provider.HostID
-	Dir                        string
-	DirGen                     uint64
-	s3Next                     string
-	s3LoadingMore              bool
-	s3PageSkeleton             delayedSkeleton
-	s3PageRequest              uint64
-	s3AutoPage                 bool
-	s3PageErr                  string
-	s3TreeNext                 map[string]string
-	DirLoading                 bool
-	dirCancel                  context.CancelFunc
-	dirSkeleton                delayedSkeleton
-	initialSelectFile          string
-	CategoryID                 string // non-empty when viewing a Finder tag collection or Recent view
-	CategoryLbl                string
-	TrashView                  bool // true when viewing the in-app Windows Recycle Bin
-	TrashItems                 []trash.Item
-	NativeTagKey               string
-	NativeTagName              string
-	NativeTagColor             uint8
-	NativeTagMixed             bool
-	RecentTab                  recent.TabKind
-	RecentMenuOpen             bool
-	RecentItems                []recent.Item
-	RecentSections             []recent.Section
-	RecentListRows             []recentListRow
-	recentEntryToRow           map[int]int
-	recentLastLoad             time.Time
-	SpaceItems                 []spacepkg.Item
-	SpaceGroups                []spacepkg.Group
-	SpaceRows                  []spaceListRow
-	spaceEntryToRow            map[int]int
-	SpaceStatuses              map[string]string
-	spaceItemByEntry           map[string]spacepkg.Item
-	spaceLastLoad              time.Time
-	CategoryGen                uint64
-	CategoryTotal              int
-	CategoryHasMore            bool
-	CategoryLoading            bool
-	CategoryLoadingMore        bool
-	categoryCancel             context.CancelFunc
-	categoryFilterTimer        *time.Timer
-	categorySkeleton           delayedSkeleton
-	Entries                    []provider.Entry
-	Filtered                   []provider.Entry
-	SelectedIdx                int
-	AnchorIdx                  int
-	SelectedSet                map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
-	FilterText                 string
-	SearchOpen                 bool
-	searchFocusReq             bool
-	searchInput                ui.Handle
-	PathEditing                bool
-	PathInput                  string
-	PathFocusReq               bool
-	PathErr                    string
-	featureTabBounds           ui.Rect
-	ListState                  ui.ListState
-	GridState                  gridViewState
-	TreeState                  ui.ListState
-	listScroll                 ui.ScrollState
-	gridScroll                 ui.ScrollState
-	treeScroll                 ui.ScrollState
-	ViewMode                   ViewMode
-	IsGitRepo                  bool
-	GitProjectActive           bool
-	gitSavedViewMode           ViewMode
-	gitSavedShowHidden         bool
-	gitSavedHiddenOver         bool
-	gitSavedShowPreview        bool
-	gitSavedStateValid         bool
-	GitStatus                  gitops.RepoStatus
-	GitStatusLoading           bool
-	GitStatusDir               string
-	GitStatusGen               uint64
-	gitSavedPreviewWidth       float32
-	gitSavedPreviewWidthManual bool
-	devChangesSelectionKey     string
-	GitChanges                 []gitops.ChangeFile
-	GitChangesDir              string
-	GitChangesLoading          bool
-	GitChangesErr              string
-	GitChangesGen              uint64
-	DevDiffExpanded            map[string]bool
-	DevDiffCollapsed           map[string]bool
-	GitPRs                     []gitops.PullRequest
-	GitPRDir                   string
-	GitPRLoading               bool
-	GitPRErrCode               string
-	GitPRErrDetail             string
-	GitPRGen                   uint64
-	GitPRFetchedAt             time.Time
-	devFolderClickPath         string
-	devFolderClickPrev         bool
-	devFolderClickAt           time.Time
-	GitWorktreeMenuOpen        bool
-	GitBranchMenuOpen          bool
-	GitWorktreeQuery           string
-	GitBranchQuery             string
-	gitWorktreeFocusReq        bool
-	gitBranchFocusReq          bool
-	gitWorktreeInput           ui.Handle
-	gitBranchInput             ui.Handle
-	ImagePrimary               bool // listing is mostly images; auto-grid does not change the preferred view
-	TreeExpanded               map[string]bool
-	TreeChildren               map[string][]provider.Entry
-	treeLoads                  map[string]*treeDirectoryLoad
-	TreeErrors                 map[string]string
-	TreeRows                   []TreeRow
-	BackStack                  []string
-	ForwardStack               []string
-	SortField                  SortField
-	SortDesc                   bool
-	ShowHidden                 bool
-	ShowHiddenOverridden       bool
-	ErrMsg                     string
+	ID                           uint64
+	HostID                       provider.HostID
+	Dir                          string
+	DirGen                       uint64
+	s3Next                       string
+	s3LoadingMore                bool
+	s3PageSkeleton               delayedSkeleton
+	s3PageRequest                uint64
+	s3AutoPage                   bool
+	s3PageErr                    string
+	s3TreeNext                   map[string]string
+	DirLoading                   bool
+	dirCancel                    context.CancelFunc
+	dirSkeleton                  delayedSkeleton
+	initialSelectFile            string
+	CategoryID                   string // non-empty when viewing a Finder tag collection or Recent view
+	CategoryLbl                  string
+	TrashView                    bool // true when viewing the in-app Windows Recycle Bin
+	TrashItems                   []trash.Item
+	NativeTagKey                 string
+	NativeTagName                string
+	NativeTagColor               uint8
+	NativeTagMixed               bool
+	RecentTab                    recent.TabKind
+	RecentMenuOpen               bool
+	RecentItems                  []recent.Item
+	RecentSections               []recent.Section
+	RecentListRows               []recentListRow
+	recentEntryToRow             map[int]int
+	recentLastLoad               time.Time
+	AppResourceItems             []appresources.Item
+	AppResourceFilter            appresources.Filter
+	AppResourceMenuOpen          bool
+	AppResourceSections          []appResourceSection
+	AppResourceListRows          []appResourceListRow
+	appResourceEntryToRow        map[int]int
+	appResourceByPath            map[string]appresources.Item
+	AppResourcePartial           bool
+	AppResourcePermissionBlocked bool
+	AppResourceError             string
+	AppResourceLastLoad          time.Time
+	appResourceGridViewportH     float32
+	SpaceItems                   []spacepkg.Item
+	SpaceGroups                  []spacepkg.Group
+	SpaceRows                    []spaceListRow
+	spaceEntryToRow              map[int]int
+	SpaceStatuses                map[string]string
+	spaceItemByEntry             map[string]spacepkg.Item
+	spaceLastLoad                time.Time
+	CategoryGen                  uint64
+	CategoryTotal                int
+	CategoryHasMore              bool
+	CategoryLoading              bool
+	CategoryLoadingMore          bool
+	categoryCancel               context.CancelFunc
+	categoryFilterTimer          *time.Timer
+	categorySkeleton             delayedSkeleton
+	Entries                      []provider.Entry
+	Filtered                     []provider.Entry
+	SelectedIdx                  int
+	AnchorIdx                    int
+	SelectedSet                  map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
+	FilterText                   string
+	SearchOpen                   bool
+	searchFocusReq               bool
+	searchInput                  ui.Handle
+	PathEditing                  bool
+	PathInput                    string
+	PathFocusReq                 bool
+	PathErr                      string
+	featureTabBounds             ui.Rect
+	ListState                    ui.ListState
+	GridState                    gridViewState
+	TreeState                    ui.ListState
+	listScroll                   ui.ScrollState
+	gridScroll                   ui.ScrollState
+	treeScroll                   ui.ScrollState
+	ViewMode                     ViewMode
+	IsGitRepo                    bool
+	GitProjectActive             bool
+	gitSavedViewMode             ViewMode
+	gitSavedShowHidden           bool
+	gitSavedHiddenOver           bool
+	gitSavedShowPreview          bool
+	gitSavedStateValid           bool
+	GitStatus                    gitops.RepoStatus
+	GitStatusLoading             bool
+	GitStatusDir                 string
+	GitStatusGen                 uint64
+	gitSavedPreviewWidth         float32
+	gitSavedPreviewWidthManual   bool
+	devChangesSelectionKey       string
+	GitChanges                   []gitops.ChangeFile
+	GitChangesDir                string
+	GitChangesLoading            bool
+	GitChangesErr                string
+	GitChangesGen                uint64
+	DevDiffExpanded              map[string]bool
+	DevDiffCollapsed             map[string]bool
+	GitPRs                       []gitops.PullRequest
+	GitPRDir                     string
+	GitPRLoading                 bool
+	GitPRErrCode                 string
+	GitPRErrDetail               string
+	GitPRGen                     uint64
+	GitPRFetchedAt               time.Time
+	devFolderClickPath           string
+	devFolderClickPrev           bool
+	devFolderClickAt             time.Time
+	GitWorktreeMenuOpen          bool
+	GitBranchMenuOpen            bool
+	GitWorktreeQuery             string
+	GitBranchQuery               string
+	gitWorktreeFocusReq          bool
+	gitBranchFocusReq            bool
+	gitWorktreeInput             ui.Handle
+	gitBranchInput               ui.Handle
+	ImagePrimary                 bool // listing is mostly images; auto-grid does not change the preferred view
+	TreeExpanded                 map[string]bool
+	TreeChildren                 map[string][]provider.Entry
+	treeLoads                    map[string]*treeDirectoryLoad
+	TreeErrors                   map[string]string
+	TreeRows                     []TreeRow
+	BackStack                    []string
+	ForwardStack                 []string
+	SortField                    SortField
+	SortDesc                     bool
+	ShowHidden                   bool
+	ShowHiddenOverridden         bool
+	ErrMsg                       string
 
 	DirAccess *dirAccessIssue
 	// ChildDirAccess tracks subdirectories whose contents could not be read,
@@ -502,6 +516,7 @@ type App struct {
 	// Unified Settings modal state
 	settingsOpen           bool
 	settingsTab            string
+	settingsAppResourceTab string
 	settingsLangOpen       bool
 	settingsDefaultAppOpen [9]bool
 	versionCopiedAt        time.Time
@@ -747,6 +762,18 @@ type App struct {
 	platformLocMu         sync.Mutex
 	platformLocRefreshing bool
 	platformLocPending    bool
+
+	// WeChat resources discovery and injectable hooks for tests.
+	appResourceDisc        appresources.Discovery
+	appResourceDetectFn    func() appresources.Discovery
+	appResourceScanFn      func(context.Context, appresources.Discovery) appresources.ScanResult
+	appResourceLoadAsyncFn func(func())
+
+	// Lazy full-resolution WXGF decode cache for previews (never populated during scan).
+	appResourceFullMu      sync.Mutex
+	appResourceFullPaths   map[string]string
+	appResourceFullPending map[string]bool
+	appResourceFullFailed  map[string]bool
 
 	// Trash view feedback and injectable service for tests.
 	trashNotice string
@@ -1112,6 +1139,9 @@ func (a *App) SyncFromConfig() {
 						tab.CategoryLbl = "#" + tab.NativeTagName
 					} else if tab.recentView() {
 						tab.CategoryLbl = a.t("sidebar.recent")
+					} else if tab.appResourceView() {
+						tab.CategoryLbl = a.appResourceLabel()
+						a.applyAppResourceFilterAndSections(tab, false)
 					}
 				} else {
 					a.applyFilterAndSort(tab)
@@ -1431,6 +1461,9 @@ func (a *App) SetLanguage(lang string) {
 				tab.CategoryLbl = "#" + tab.NativeTagName
 			} else if tab.recentView() {
 				tab.CategoryLbl = a.t("sidebar.recent")
+			} else if tab.appResourceView() {
+				tab.CategoryLbl = a.appResourceLabel()
+				a.applyAppResourceFilterAndSections(tab, false)
 			}
 		} else {
 			a.applyFilterAndSort(tab)
@@ -1647,6 +1680,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 			a.win.Update(func() {
 				a.syncSystemClipboard()
 				a.refreshVisibleRecentTabsOnFocus()
+				a.refreshVisibleAppResourceTabsOnFocus()
 				a.refreshVisibleSpaceTabsOnFocus()
 				a.retryVisibleDirPermissionTabs()
 				a.refreshLocationsAsync()
@@ -2390,6 +2424,13 @@ func (a *App) scheduleCategoryFilter(t *Tab) {
 		}
 		return
 	}
+	if t.appResourceView() {
+		a.applyAppResourceFilterAndSections(t, true)
+		if t == a.curTab() {
+			a.syncPreviewForTab(t)
+		}
+		return
+	}
 	t.resetCategoryLoading()
 	t.clearBrowsingResults()
 	t.ErrMsg = ""
@@ -2442,6 +2483,10 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		}
 		if t.recentView() {
 			a.loadRecentItems(t, resetView)
+			return
+		}
+		if t.appResourceView() {
+			a.loadAppResourceItems(t, resetView)
 			return
 		}
 		if t.spaceView() {
@@ -2749,7 +2794,7 @@ func (a *App) applyFilterAndSort(t *Tab) {
 }
 
 func (a *App) toggleSortForTab(t *Tab, field SortField) {
-	if t == nil || t.recentView() || t.spaceView() {
+	if t == nil || t.recentView() || t.spaceView() || t.appResourceView() {
 		return
 	}
 	a.markWindowInteracted()
@@ -2819,6 +2864,7 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.RecentSections = nil
 	t.RecentListRows = nil
 	t.recentEntryToRow = nil
+	t.clearAppResourceState()
 	t.resetDirectorySearch()
 	t.galleryFilterAnchor = ""
 	t.galleryFilterActive = false
@@ -2862,6 +2908,15 @@ func (a *App) goBack(t *Tab) {
 		a.loadTrashInternal(t)
 		return
 	}
+	if prev == appResourceHistoryEntry {
+		t.BackStack = t.BackStack[:len(t.BackStack)-1]
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.ForwardStack = append(t.ForwardStack, cur)
+		}
+		a.loadAppResourceInternal(t)
+		a.updateWindowTitle()
+		return
+	}
 	if subTab, ok := decodeRecentHistory(prev); ok {
 		t.BackStack = t.BackStack[:len(t.BackStack)-1]
 		if cur := tabCurrentHistoryEntry(t); cur != "" {
@@ -2894,6 +2949,15 @@ func (a *App) goForward(t *Tab) {
 			t.BackStack = append(t.BackStack, cur)
 		}
 		a.loadTrashInternal(t)
+		return
+	}
+	if next == appResourceHistoryEntry {
+		t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.BackStack = append(t.BackStack, cur)
+		}
+		a.loadAppResourceInternal(t)
+		a.updateWindowTitle()
 		return
 	}
 	if subTab, ok := decodeRecentHistory(next); ok {
@@ -3797,6 +3861,15 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 	if t != nil && t.trashView() {
 		return
 	}
+	if t != nil && t.appResourceView() && t.appResourceUnsupported(ent.Path) {
+		a.statusNote = a.t("app_resources.unsupported_preview")
+		return
+	}
+	if t != nil && t.appResourceView() {
+		if fullPath := a.appResourceDecodedFullPath(ent.SourcePath); fullPath != "" && !ent.IsDir {
+			ent = appResourceWithContent(ent, fullPath, strings.TrimPrefix(strings.ToLower(filepath.Ext(fullPath)), "."))
+		}
+	}
 	if a.isLocalMacApp(ent) {
 		a.launchLocalPath(ent.Path)
 		return
@@ -4197,15 +4270,18 @@ func (a *App) extendSelectionByDelta(t *Tab, delta int) {
 }
 
 func (a *App) dragPayloadFor(t *Tab, ent provider.Entry, idx int) DragPayload {
+	copyOnly := t != nil && t.appResourceView()
 	if t.isPathSelected(ent.Path, idx) && len(t.SelectedSet) > 1 {
 		ents := a.selectedEntries(t)
 		paths := make([]string, 0, len(ents))
 		for _, e := range ents {
-			paths = append(paths, e.Path)
+			path, _ := a.appResourceEffectiveExportPath(t, e)
+			paths = append(paths, path)
 		}
-		return DragPayload{HostID: ent.HostID, Paths: paths}
+		return DragPayload{HostID: ent.HostID, Paths: paths, CopyOnly: copyOnly}
 	}
-	return DragPayload{HostID: ent.HostID, Paths: []string{ent.Path}, IsDir: ent.IsDir && !a.isLocalMacApp(ent)}
+	path, _ := a.appResourceEffectiveExportPath(t, ent)
+	return DragPayload{HostID: ent.HostID, Paths: []string{path}, IsDir: ent.IsDir && !a.isLocalMacApp(ent), CopyOnly: copyOnly}
 }
 
 // handleDropToDir moves (same-host, single undoable batch with conflict resolution) or transfers (cross-host) dragged items into dstDir.
@@ -4215,6 +4291,10 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 	}
 	if payload.HostID == dstHost {
 		if isS3Host(dstHost) || a.isAndroidShare(dstHost) {
+			return
+		}
+		if payload.CopyOnly && dstHost == provider.LocalHostID {
+			a.copyLocalPathsToDir(payload.Paths, dstDir)
 			return
 		}
 		a.initiateSameHostMove(dstHost, payload.Paths, dstDir)
@@ -4262,7 +4342,7 @@ func (a *App) copyEntriesToClipboard(t *Tab, ents []provider.Entry, cut bool) {
 	if t != nil && isS3Host(t.HostID) {
 		return
 	}
-	if cut && t != nil && t.recentView() {
+	if cut && t != nil && t.readOnlyVirtualView() {
 		return
 	}
 	if len(ents) == 0 {
@@ -4301,12 +4381,13 @@ func (a *App) copyEntriesToClipboard(t *Tab, ents []provider.Entry, cut bool) {
 	items := make([]fileops.ClipboardItem, 0, len(ents))
 	paths := make([]string, 0, len(ents))
 	for _, e := range ents {
-		name := e.Name
+		exportPath, exportName := a.appResourceEffectiveExportPath(t, e)
+		name := exportName
 		if name == "" {
-			name = spaceBaseName(e.Path)
+			name = spaceBaseName(exportPath)
 		}
-		items = append(items, fileops.ClipboardItem{HostID: e.HostID, Path: e.Path, Name: name, IsDir: e.IsDir})
-		paths = append(paths, e.Path)
+		items = append(items, fileops.ClipboardItem{HostID: e.HostID, Path: exportPath, Name: name, IsDir: e.IsDir})
+		paths = append(paths, exportPath)
 	}
 	cb := a.ensureClipboard()
 	a.setClipboardEntries(cb, items, cut)
@@ -4472,7 +4553,7 @@ func (a *App) trashSelected(t *Tab) {
 }
 
 func (a *App) trashEntries(t *Tab, ents []provider.Entry) {
-	if t != nil && t.recentView() {
+	if t != nil && t.readOnlyVirtualView() {
 		return
 	}
 	if len(ents) == 0 {
@@ -4599,7 +4680,7 @@ func (a *App) compressDestinationDir(t *Tab, ents []provider.Entry) string {
 }
 
 func (a *App) compressEntries(t *Tab, ents []provider.Entry, format fileops.ArchiveFormat) {
-	if t != nil && t.recentView() {
+	if t != nil && t.readOnlyVirtualView() {
 		return
 	}
 	if !a.canCompressEntries(ents) {
