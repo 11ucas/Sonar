@@ -249,6 +249,13 @@ func (p *DaemonProvider) baseURL() string {
 // SetOnline updates the cached connectivity state without performing a network request.
 func (p *DaemonProvider) SetOnline(online bool) { p.online.Store(online) }
 
+// Connect probes the daemon and refreshes its cached connectivity state.
+// Sync and other background callers use it to restore direct or relay connections on demand.
+func (p *DaemonProvider) Connect(ctx context.Context) error {
+	_, err := p.Ping(ctx)
+	return err
+}
+
 func (p *DaemonProvider) Capabilities() provider.Capabilities {
 	p.capsMu.RLock()
 	defer p.capsMu.RUnlock()

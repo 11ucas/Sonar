@@ -35,6 +35,17 @@ func newSyncUITarget(id, name string) *syncUITarget {
 	return t
 }
 
+type syncUIConnectTarget struct {
+	*syncUITarget
+	connects atomic.Int32
+}
+
+func (t *syncUIConnectTarget) Connect(ctx context.Context) error {
+	t.connects.Add(1)
+	t.online.Store(true)
+	return nil
+}
+
 func (t *syncUITarget) HostID() provider.HostID { return t.id }
 func (t *syncUITarget) DisplayName() string     { return t.name }
 func (t *syncUITarget) Kind() string            { return "daemon" }
@@ -50,7 +61,7 @@ func (t *syncUITarget) WriteFile(ctx context.Context, p string, r io.Reader, exp
 	return t.FileProvider.WriteFile(ctx, p, r, expected)
 }
 
-func newSyncUITestApp(t *testing.T, startDir string, target *syncUITarget) (*App, *engine.Engine) {
+func newSyncUITestApp(t *testing.T, startDir string, target provider.FileProvider) (*App, *engine.Engine) {
 	t.Helper()
 	keyring.MockInit()
 	t.Cleanup(keyring.MockInit)
@@ -384,6 +395,40 @@ func TestSettingsSyncCreateFlowMenusHistoryAndDelete(t *testing.T) {
 	}
 	if !tt.HasText(app.t("sync.empty_title")) {
 		t.Fatalf("expected empty state after delete: %v", tt.Texts())
+	}
+}
+
+func TestSyncEditAutoConnectsOfflineTargetWhenSelected(t *testing.T) {
+	src := t.TempDir()
+	writeSyncTestFile(t, filepath.Join(src, "a.txt"), "hello")
+	target := &syncUIConnectTarget{syncUITarget: newSyncUITarget("t1", "NAS")}
+	target.online.Store(false)
+	app, _ := newSyncUITestApp(t, src, target)
+	app.OpenSettingsModal(SettingsTabSync)
+	app.openSyncNewModal()
+	app.syncDraft.SourcePath = src
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	if err := tt.Click(app.t("sync.target_device_placeholder")); err != nil {
+		t.Fatalf("open target device select: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("NAS"); err != nil {
+		t.Fatalf("select offline NAS target: %v", err)
+	}
+	tt.Frame()
+	waitSyncCondition(t, 3*time.Second, "auto-connect selected target", func() bool {
+		return target.Online() && target.connects.Load() > 0 && !app.syncTargetConnecting["t1"]
+	})
+	tt.Frame()
+	if tt.HasText(app.t("sync.target_connecting_hint")) {
+		t.Fatalf("connecting hint should clear after auto-connect: %v", tt.Texts())
+	}
+	// The target folder button becomes usable after the automatic connection.
+	clickRoleButton(t, tt, app.t("sync.choose_folder"))
+	if !app.syncFolderPickerOpen || app.syncFolderPicker == nil {
+		t.Fatalf("expected target folder picker to open after auto-connect")
 	}
 }
 

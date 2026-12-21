@@ -489,6 +489,7 @@ type App struct {
 	syncDeviceSelectOpen        bool
 	syncFolderPickerOpen        bool
 	syncFolderPicker            *syncFolderPickerState
+	syncTargetConnecting        map[provider.HostID]bool
 	syncPickerTargetDeviceOnly  bool
 	pickSyncSourceDirFn         func(defaultDir string) (string, bool)
 	unsubSync                   func()

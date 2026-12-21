@@ -613,7 +613,7 @@ func (m *Manager) validateTargetDirectory(ctx context.Context, p provider.FilePr
 	if p == nil {
 		return validationErr("target_removed", "")
 	}
-	if !p.Online() {
+	if !ensureTargetOnline(ctx, p) {
 		return validationErr("target_offline", p.DisplayName())
 	}
 	if !p.Capabilities().Writable {
@@ -625,9 +625,15 @@ func (m *Manager) validateTargetDirectory(ctx context.Context, p provider.FilePr
 	if p.Kind() == "s3" && !requireExists {
 		return nil
 	}
-	checkCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	st, err := p.Stat(checkCtx, targetPath)
+	stat := func() (provider.Entry, error) {
+		checkCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		return p.Stat(checkCtx, targetPath)
+	}
+	st, err := stat()
+	if err != nil && !p.Online() && ensureTargetOnline(ctx, p) {
+		st, err = stat()
+	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || strings.Contains(strings.ToLower(err.Error()), "not exist") || strings.Contains(strings.ToLower(err.Error()), "not found") {
 			return validationErr("target_root_missing", targetDisplayPath(p, targetPath))
