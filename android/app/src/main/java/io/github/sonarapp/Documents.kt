@@ -68,6 +68,13 @@ internal fun overlappingTrees(first: String, second: String): Boolean {
     return a.equals(b, true) || a.startsWith("$b/", true) || b.startsWith("$a/", true)
 }
 
+internal fun storageLocation(treeId: String): String {
+    val volume = treeId.substringBefore(':', treeId)
+    val relative = treeId.substringAfter(':', "").trim('/')
+    val volumeName = if (volume.equals("primary", ignoreCase = true)) "内部存储" else volume
+    return if (relative.isEmpty()) volumeName else "$volumeName/$relative"
+}
+
 internal data class Folder(
     val name: String,
     val uri: Uri,
@@ -77,6 +84,7 @@ internal data class Folder(
     val path get() = "/$name"
     val treeId get() = DocumentsContract.getTreeDocumentId(uri)
     val document get() = DocumentsContract.buildDocumentUriUsingTree(uri, treeId)
+    val location get() = storageLocation(treeId)
 }
 
 internal class Documents(context: Context) {
@@ -169,6 +177,15 @@ internal class Documents(context: Context) {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
         }
+    }
+
+    fun rename(folder: Folder, newName: String) = synchronized(lock) {
+        val name = newName.trim()
+        require(name.length in 1..32) { "目录名称需为 1–32 个字符" }
+        require(validName(name)) { "目录名称包含不支持的字符" }
+        val root = roots.firstOrNull { it.uri == folder.uri } ?: throw IOException("找不到该目录")
+        require(roots.none { it != root && it.name == name }) { "已存在同名目录" }
+        store(roots.map { if (it == root) it.copy(name = name, version = ++sequence) else it })
     }
 
     fun share(folder: Folder, enabled: Boolean) = synchronized(lock) {

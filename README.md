@@ -59,7 +59,7 @@ Preview code, Markdown, images, audio and video, PDF, Word (DOCX), tables (CSV/T
 
 ### 4. One entry point for every device
 
-**Remote computers.** Connect other Windows, macOS and Linux machines over zero-install SSH/SFTP or through Sonar Connect: enable it in **Settings → Sonar Connect**, then share the QR code or link shown in the Connection tab and paste it on the other computer. The link stays valid until you regenerate it. Android acts only as a Sonar Connect share endpoint.
+**Remote computers.** Connect other Windows, macOS and Linux machines over zero-install SSH/SFTP or through Sonar Connect: enable it in **Settings → Sonar Connect**, then share the QR code or link shown in the Connection tab and paste it on the other computer. The link stays valid until you regenerate it. To connect a phone, choose **Scan with phone** in **Add Device → Sonar Connect**, then scan the one-time QR code from the Android app and confirm which folders to share. Android acts only as a Sonar Connect share endpoint.
 
 **Object storage.** Browse and manage buckets from AWS S3, Cloudflare R2, Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, Volcengine TOS, or any S3-compatible endpoint such as MinIO/Ceph, with preview, upload, replace and conditional-write conflict protection.
 

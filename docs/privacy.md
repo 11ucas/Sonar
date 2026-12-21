@@ -13,6 +13,11 @@ Sonar is an open-source file manager for macOS, Windows, Linux, and Android. Thi
   - **Credentials** you enter are stored locally (in the system keychain where available) and sent only to the corresponding configured service.
 - Sonar does not use third-party advertising or tracking SDKs.
 
+## Android application
+
+- Camera access is used only to scan Sonar Connect pairing QR codes shown by your computer. QR codes are decoded on-device with the bundled ML Kit barcode model; camera frames and selected images are never uploaded or stored.
+- Shared folders are accessible only to paired computers through end-to-end encrypted Sonar Connect tunnels; the relay stores only encrypted pairing payloads and token hashes.
+
 ## Website and downloads
 
 - The project website is a static site and does not use advertising or analytics trackers.

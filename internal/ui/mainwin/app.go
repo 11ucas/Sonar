@@ -581,6 +581,12 @@ type App struct {
 	addHostErr              string
 	addHostBusy             bool
 	addHostPickingKey       bool
+	pairingSession          *connectivity.PairingSession
+	pairingQR               *ui.Bitmap
+	pairingQRURL            string
+	pairingCancel           context.CancelFunc
+	pairingState            string
+	pairingErr              string
 	confirmHostRemovalFn    func(name string) bool
 	pickSSHKeyFn            func(defaultPath string) (string, error)
 

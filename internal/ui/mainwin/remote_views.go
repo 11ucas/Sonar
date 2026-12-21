@@ -83,6 +83,7 @@ func (a *App) openEditHostModal(hostID provider.HostID) {
 }
 
 func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.HostID) {
+	a.cancelPhonePairing()
 	a.addHostOpen = true
 	a.addHostMode = "add"
 	a.addHostFromSettings = fromSettings
@@ -111,6 +112,7 @@ func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.Hos
 }
 
 func (a *App) closeHostModal() {
+	a.cancelPhonePairing()
 	a.addHostOpen = false
 	a.addHostBusy = false
 	a.addHostPickingKey = false
@@ -759,13 +761,25 @@ func (a *App) viewDaemonFormFields(c *ui.Context) {
 		placeholder = a.t("remote.endpoint_ph")
 		tip = a.t("remote.daemon_edit_hint")
 	}
-	a.viewModalField(c, modalFieldSpec{
+	spec := modalFieldSpec{
 		key:         "daemon-endpoint",
 		label:       label,
 		val:         &a.addHostEndpoint,
 		placeholder: placeholder,
 		tip:         tip,
-	})
+	}
+	if a.addHostMode == "add" && a.addHostKind == "daemon" {
+		spec.actionLabel = a.t("remote.scan_phone")
+		if a.pairingState != "" && a.pairingState != "creating" {
+			spec.actionLabel = a.t("remote.scan_phone_again")
+		}
+		spec.actionIcon = theme.IconQRCode
+		spec.onAction = a.startPhonePairing
+	}
+	a.viewModalField(c, spec)
+	if a.addHostMode == "add" && a.addHostKind == "daemon" {
+		a.viewPhonePairingPanel(c)
+	}
 }
 
 func (a *App) viewSSHFormFields(c *ui.Context) {

@@ -425,7 +425,7 @@ func hasAccessTooltip(tt *ui.Tester, desc string) bool {
 	return false
 }
 
-func TestAddConnectHostModalIsURLOnly(t *testing.T) {
+func TestAddConnectHostModalKeepsURLField(t *testing.T) {
 	app, _, _ := newSettingsDevicesTestApp(t)
 	app.openAddHostModalFromSettings()
 	tt := ui.NewTester(app.View, 1280, 800)
