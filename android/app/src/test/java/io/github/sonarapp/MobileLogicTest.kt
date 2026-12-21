@@ -33,6 +33,30 @@ class MobileLogicTest {
     }
 
     @Test
+    fun folderAliasValidationDistinguishesUnchangedFromInvalid() {
+        val unchanged = validateFolderAlias("Documents", "Documents")
+        assertEquals("Documents", unchanged.trimmed)
+        assertFalse(unchanged.valid)
+        assertTrue(unchanged.message == null)
+
+        val spacedUnchanged = validateFolderAlias("  Documents  ", "Documents")
+        assertFalse(spacedUnchanged.valid)
+        assertTrue(spacedUnchanged.message == null)
+
+        val valid = validateFolderAlias("Docs", "Documents")
+        assertTrue(valid.valid)
+        assertTrue(valid.message == null)
+
+        val empty = validateFolderAlias("   ", "Documents")
+        assertFalse(empty.valid)
+        assertTrue(empty.message!!.contains("不能为空"))
+
+        val slash = validateFolderAlias("a/b", "Documents")
+        assertFalse(slash.valid)
+        assertTrue(slash.message!!.contains("/"))
+    }
+
+    @Test
     fun mapsPairingErrorsToFriendlyCopy() {
         assertTrue(friendlyPairingError("pairing session expired").contains("过期"))
         assertTrue(friendlyPairingError("relay HTTP 410: gone").contains("过期"))

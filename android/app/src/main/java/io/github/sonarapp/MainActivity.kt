@@ -44,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -202,6 +204,11 @@ private fun SonarApp(model: MainViewModel) {
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
+            modifier = if (scannerOpen) {
+                Modifier.semantics { hideFromAccessibility() }
+            } else {
+                Modifier
+            },
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {

@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -99,7 +100,20 @@ internal fun QrScannerScreen(
             onClearNotice()
         }
     }
-    Box(Modifier.fillMaxSize().background(Color(0xFF08090A))) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFF08090A))
+            // Consume touches over the whole screen so the occluded main UI
+            // cannot receive taps through empty areas of the scanner.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent()
+                    }
+                }
+            },
+    ) {
         if (!hasPermission) {
             CameraPermissionContent(
                 permanentlyDenied = permanentlyDenied,
