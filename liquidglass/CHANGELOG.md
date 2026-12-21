@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.3.0
+
+- `Composer`: glass message pill with input, tinted round send button, Enter
+  to send, trimming and clearing, disabled state and the glowing focus ring.
+- `ColorPicker`: eased HSV color wheel drawn from a cached bitmap, a colored
+  knob that lifts into a clear refracting glass lens while pressed, pointer
+  dragging, keyboard hue/saturation with Shift steps, disabled state and
+  OnChange/OnCommit callbacks. Together with v0.1 and v0.2 this completes all
+  23 top-level components of the reference library.
+
 ## v0.2.0
 
 - `Morph`: stable-footprint glass group that spreads its pieces from the first

@@ -47,6 +47,7 @@ var pages = []struct {
 	{"menus", "Menus"},
 	{"select", "Select"},
 	{"fields", "Fields"},
+	{"color", "Color Picker"},
 	{"overlays", "Overlays"},
 }
 
@@ -79,12 +80,15 @@ type app struct {
 	pageIndexLong int
 	searchQuery   string
 	noticeHidden  bool
+	composerText  string
+	lastSent      string
+	colorValue    string
 	sheetOpen     bool
 	calloutOpen   bool
 }
 
 func main() {
-	a := &app{page: "overview", appearance: 0, appliedTheme: -1, slider: 62, steppedSlider: 40, sortBy: "Name", selectValue: "Carrot"}
+	a := &app{page: "overview", appearance: 0, appliedTheme: -1, slider: 62, steppedSlider: 40, sortBy: "Name", selectValue: "Carrot", colorValue: "#34c759"}
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Liquid Glass Gallery",
@@ -158,6 +162,8 @@ func (a *app) view(c *ui.Context) {
 					a.selectPage(c)
 				case "fields":
 					a.fieldsPage(c)
+				case "color":
+					a.colorPage(c)
 				case "overlays":
 					a.overlaysPage(c)
 				default:
@@ -260,7 +266,8 @@ func (a *app) overviewPage(c *ui.Context) {
 			{"controls", "Controls", "Switches, sliders and segmented controls with lenses."},
 			{"morph", "Morph", "A glass group that springs from one piece into many."},
 			{"pager", "Page Control", "A glass capsule of page dots with a scrubbing lens."},
-			{"fields", "Fields", "Glass search fields and notice banners."},
+			{"fields", "Fields", "Glass search fields, notice banners and composer."},
+			{"color", "Color Picker", "A hue/saturation wheel whose knob lifts into a glass lens."},
 			{"bars", "Bars", "Floating toolbars and draggable tab bars."},
 			{"menus", "Menus", "Popup menus and context menus drawn in the window."},
 			{"select", "Select", "A glass pill whose grouped options expand in place."},
@@ -539,15 +546,24 @@ func (a *app) selectPage(c *ui.Context) {
 func (a *app) fieldsPage(c *ui.Context) {
 	scope := a.scope(c)
 	t := c.Theme()
-	ui.Text(c, "Search Field is a glass pill with a magnifier, search input and clear button; focusing it shows a glowing blue ring. Notice is a glass banner with an optional action and dismiss button.").
+	ui.Text(c, "Search Field and Composer are glass pills with a glowing blue focus ring; Search clears, Composer sends. Notice is a glass banner with an optional action and dismiss button.").
 		FontSize(13).TextColor(t.TextMuted)
-	demoBackdrop(c, "Fields", "Type to search, clear it, or act on the notice.", func() {
+	demoBackdrop(c, "Fields", "Type to search, send a message, or act on the notice.", func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 			liquidglass.SearchField(c, &a.searchQuery, liquidglass.SearchFieldOptions{
 				Scope: &scope, Label: "Search library", Placeholder: "Search library", Width: 300,
 			})
 			if a.searchQuery != "" {
 				ui.Textf(c, "Searching for %q", a.searchQuery).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.78))
+			}
+		})
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			liquidglass.Composer(c, &a.composerText, liquidglass.ComposerOptions{
+				Scope: &scope, Label: "Composer message", Placeholder: "Write a message", Width: 300,
+				OnSend: func(message string) { a.lastSent = message; a.lastAction = "Composer: sent" },
+			})
+			if a.lastSent != "" {
+				ui.Text(c, "Sent: "+a.lastSent).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.78))
 			}
 		})
 		if !a.noticeHidden {
@@ -565,6 +581,25 @@ func (a *app) fieldsPage(c *ui.Context) {
 		if a.lastAction != "" {
 			ui.Text(c, a.lastAction).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.78))
 		}
+	})
+}
+
+func (a *app) colorPage(c *ui.Context) {
+	scope := a.scope(c)
+	t := c.Theme()
+	ui.Text(c, "Color Picker is a hue and saturation wheel. Pressing it lifts the knob into a clear glass lens that follows the pointer, holding the exact color at its centre; arrow keys turn hue and change saturation.").
+		FontSize(13).TextColor(t.TextMuted)
+	demoBackdrop(c, "Color Picker", "Press or drag on the wheel, or use the arrow keys once focused.", func() {
+		ui.Row(c).Gap(24).AlignItems(ui.Center).Children(func() {
+			liquidglass.ColorPicker(c, &a.colorValue, liquidglass.ColorPickerOptions{
+				Scope: &scope, Label: "Color", Size: 200,
+			})
+			ui.Column(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(72, 72).Radius(20).Background(ui.Hex(a.colorValue)).
+					Border(1, ui.RGBA(255, 255, 255, 0.35))
+				ui.Textf(c, "Color %s", a.colorValue).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.82)).SingleLine()
+			})
+		})
 	})
 }
 

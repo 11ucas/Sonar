@@ -115,7 +115,7 @@ go run ./examples/gallery
 
 The API mirrors the 23 top-level components of the
 [unzoid/liquid-glass](https://github.com/unzoid/liquid-glass) reference
-library. The module currently ships **21 of the 23** top-level components (v0.1 and v0.2); `GlassComposer` and `GlassColorPicker` remain for v0.3.
+library. The module now ships **all 23** top-level components across v0.1–v0.3.
 
 | Reference component | This package | Status |
 |---|---|---|
@@ -140,8 +140,8 @@ library. The module currently ships **21 of the 23** top-level components (v0.1 
 | GlassCallout | `Callout` | v0.2 |
 | GlassSearchField | `SearchField` | v0.2 |
 | GlassNotice | `Notice` | v0.2 |
-| GlassComposer | — | v0.3 |
-| GlassColorPicker | — | v0.3 |
+| GlassComposer | `Composer` | v0.3 |
+| GlassColorPicker | `ColorPicker` | v0.3 |
 
 Sub-components from the React library (Trigger, Popup, Item, Separator,
 Spacer, Close and so on) are expressed as Go option structs, data slices and

@@ -1,8 +1,10 @@
 package liquidglass
 
 import (
+	"strings"
 	"time"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -10,7 +12,36 @@ var (
 	fieldSearchIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3.3 3.3"/></svg>`))
 	fieldCrossIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg>`))
 	noticeInfoIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.8"/><path d="M8 7.2v3.6M8 4.9v.2"/></svg>`))
+	fieldSendIcon   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg>`))
 )
+
+// fieldFocusRing adds the glowing blue focus ring overlay to a glass field
+// capsule while input is focused. It must be called last inside the field's
+// Children so the ring paints above the field's content.
+func fieldFocusRing(c *ui.Context, input ui.Element, scope GlassScope, focusColor ui.Color) {
+	if focusColor.A == 0 {
+		focusColor = ui.Hex("#007AFF")
+	}
+	glowTarget := float32(0)
+	if input.Focused() {
+		glowTarget = 1
+	}
+	ring := ui.Box(c).Absolute().Fill().PassThrough()
+	glow := glowTarget
+	if motionEnabled(scope) {
+		glow = ring.AnimateTo("focus-ring", glowTarget, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut})
+	}
+	if glow <= 0.001 {
+		return
+	}
+	ring.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Stroke(ui.Rect{X: r.X - 1, Y: r.Y - 1, W: r.W + 2, H: r.H + 2},
+			focusColor.Alpha(0.20*glow), r.H/2+1, 7)
+		p.Stroke(r, focusColor.Alpha(0.60*glow), r.H/2, 3.4)
+		p.Stroke(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2},
+			focusColor.Alpha(0.95*glow), r.H/2-1, 1.6)
+	})
+}
 
 // SearchFieldOptions configures a SearchField.
 type SearchFieldOptions struct {
@@ -98,27 +129,7 @@ func SearchField(c *ui.Context, value *string, options ...SearchFieldOptions) ui
 				}
 			}
 		}
-		// Glowing blue focus ring around the whole capsule while focused,
-		// drawn as three layered strokes like the reference search ring.
-		glowTarget := float32(0)
-		if input.Focused() {
-			glowTarget = 1
-		}
-		ring := ui.Box(c).Absolute().Fill().PassThrough().Radius(style.Radius)
-		glow := glowTarget
-		if motionEnabled(scope) {
-			glow = ring.AnimateTo("focus-ring", glowTarget, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut})
-		}
-		if glow > 0.001 {
-			ring.Draw(func(p *ui.Painter, r ui.Rect) {
-				// Soft outer halo, mid glow and crisp inner ring.
-				p.Stroke(ui.Rect{X: r.X - 1, Y: r.Y - 1, W: r.W + 2, H: r.H + 2},
-					focusColor.Alpha(0.20*glow), r.H/2+1, 7)
-				p.Stroke(r, focusColor.Alpha(0.60*glow), r.H/2, 3.4)
-				p.Stroke(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2},
-					focusColor.Alpha(0.95*glow), r.H/2-1, 1.6)
-			})
-		}
+		fieldFocusRing(c, input, scope, focusColor)
 	})
 	return root
 }
@@ -192,6 +203,111 @@ func Notice(c *ui.Context, options ...NoticeOptions) ui.Element {
 				opts.OnDismiss()
 			}
 		}
+	})
+	return root
+}
+
+// ComposerOptions configures a Composer.
+type ComposerOptions struct {
+	Scope *GlassScope
+	Style Style
+	// Label is the accessible name of the input; zero uses "Message".
+	Label string
+	// Placeholder is shown while the composer is empty.
+	Placeholder string
+	// SendLabel is the accessible label of the send button; zero uses
+	// "Send".
+	SendLabel string
+	// Width sets the composer width; zero lets the layout decide.
+	Width float32
+	// Disabled disables the input and the send button.
+	Disabled bool
+	// FocusColor colors the glowing capsule ring while the input is focused.
+	FocusColor ui.Color
+	// OnChange runs after the text changes.
+	OnChange func(string)
+	// OnSend runs with the trimmed message when sent; the composer clears
+	// its text before calling it.
+	OnSend func(string)
+}
+
+// Composer is a glass message pill with a text input and a round send
+// button. Return sends when the trimmed message is not empty; the send
+// button is tinted with the accent color when available. It shares the
+// SearchField's glowing focus ring and clears on send.
+func Composer(c *ui.Context, value *string, options ...ComposerOptions) ui.Element {
+	var opts ComposerOptions
+	if len(options) > 0 {
+		opts = options[0]
+	}
+	scope := resolveScope(c, opts.Scope)
+	t := scope.Theme
+	style := opts.Style.withDefaults(scope, 22)
+	label := opts.Label
+	if label == "" {
+		label = "Message"
+	}
+	placeholder := opts.Placeholder
+	if placeholder == "" {
+		placeholder = label
+	}
+	sendLabel := opts.SendLabel
+	if sendLabel == "" {
+		sendLabel = "Send"
+	}
+	sendNow := func() {
+		msg := strings.TrimSpace(*value)
+		if msg == "" || opts.Disabled {
+			return
+		}
+		*value = ""
+		if opts.OnChange != nil {
+			opts.OnChange("")
+		}
+		if opts.OnSend != nil {
+			opts.OnSend(msg)
+		}
+	}
+	root := ui.Row(c).Height(44).Radius(style.Radius).Padding(4, 6, 4, 16).Gap(8).
+		AlignItems(ui.Center).Border(1, t.Border.Alpha(0.7)).
+		Material(glassMaterial(scope, style, false))
+	if opts.Width > 0 {
+		root.Width(opts.Width)
+	}
+	root.Children(func() {
+		input := ui.TextInputBase(c, value).Grow(1).Height(24).
+			Label(label).Placeholder(placeholder).FontSize(14).
+			TextColor(t.Text).PlaceholderColor(t.TextMuted)
+		if opts.Disabled {
+			input.Disabled(true)
+		}
+		input.OnChange(func() {
+			if opts.OnChange != nil {
+				opts.OnChange(*value)
+			}
+		})
+		submitted := input.Submitted()
+		canSend := strings.TrimSpace(*value) != "" && !opts.Disabled
+		send := ui.ButtonBase(c).Label(sendLabel).Size(34, 34).Radius(17).
+			AlignItems(ui.Center).Justify(ui.Center).Disabled(!canSend)
+		iconColor := t.AccentText
+		if canSend {
+			send.Material(glass.Glass{Style: glass.Regular, Tint: t.Accent.Alpha(0.86), Interactive: true})
+			send.AnimatePose(poseFor(scope, send.Pressed(), send.Hovered(), 0.92, 1.06), spring(scope))
+		} else {
+			send.Material(glassMaterial(scope, Style{Material: Clear}, false))
+			iconColor = t.TextMuted.Alpha(0.65)
+		}
+		send.Children(func() {
+			ui.Icon(c, fieldSendIcon).Size(16, 16).TextColor(iconColor)
+		})
+		if send.Clicked() && canSend {
+			sendNow()
+		}
+		if submitted && canSend {
+			sendNow()
+		}
+		fieldFocusRing(c, input, scope, opts.FocusColor)
 	})
 	return root
 }

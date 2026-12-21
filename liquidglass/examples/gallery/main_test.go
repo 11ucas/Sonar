@@ -10,7 +10,7 @@ import (
 func testApp() *app {
 	return &app{
 		page: "overview", appearance: 0, appliedTheme: 0,
-		slider: 62, steppedSlider: 40, sortBy: "Name", selectValue: "Carrot",
+		slider: 62, steppedSlider: 40, sortBy: "Name", selectValue: "Carrot", colorValue: "#34c759",
 	}
 }
 
@@ -181,6 +181,42 @@ func TestGalleryFieldsPage(t *testing.T) {
 	}
 	if a.noticeHidden || !tt.HasText("Update available") {
 		t.Fatal("notice did not restore")
+	}
+	if err := tt.Click("Composer message"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("hello there")
+	if a.composerText != "hello there" {
+		t.Fatalf("composer text = %q", a.composerText)
+	}
+	if err := tt.Click("Send"); err != nil {
+		t.Fatal(err)
+	}
+	if a.lastSent != "hello there" || a.composerText != "" {
+		t.Fatalf("lastSent=%q composerText=%q", a.lastSent, a.composerText)
+	}
+	if !tt.HasText("Sent: hello there") {
+		t.Fatalf("sent label missing: %v", tt.Texts())
+	}
+}
+
+func TestGalleryColorPage(t *testing.T) {
+	a := testApp()
+	a.page = "color"
+	tt := ui.NewTesterWith(a.view, 1100, 760, ui.TesterOptions{Dark: true})
+	if !tt.HasText("Color #34c759") {
+		t.Fatalf("initial color label missing: %v", tt.Texts())
+	}
+	rect, ok := tt.Find("Color")
+	if !ok {
+		t.Fatal("color picker not found")
+	}
+	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
+	if a.colorValue != "#ffffff" {
+		t.Fatalf("color after center click = %q, want #ffffff", a.colorValue)
+	}
+	if !tt.HasText("Color #ffffff") {
+		t.Fatalf("color label did not update: %v", tt.Texts())
 	}
 }
 
