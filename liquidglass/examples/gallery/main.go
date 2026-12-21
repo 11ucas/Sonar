@@ -462,7 +462,7 @@ func (a *app) selectPage(c *ui.Context) {
 		}
 		// Leave room above and below the trigger so the list can expand
 		// around the chosen option, which stays at the trigger's position.
-		ui.Box(c).Height(200)
+		ui.Box(c).Height(130)
 		ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
 			liquidglass.Select(c, &a.selectValue, groups, liquidglass.SelectOptions{
 				Scope: &scope, Label: "Produce", Width: 280,

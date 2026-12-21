@@ -231,11 +231,13 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 		contentScale := lerp32(1.16, 1, settleSmooth)
 		_ = follow
 
-		// A zero-size anchor at the panel's final top-left corner, shifted so
-		// that the chosen option stays at the trigger's absolute position.
-		// Attaching to it (instead of translating the attached panel) lets
-		// MyGo keep the panel inside the window only when it truly overflows.
-		anchor := ui.Box(c).Absolute().Left(0).Top(panelOffsetY).Size(0, 0)
+		// An invisible anchor the size of the final panel at its intended
+		// top-left corner, shifted so the chosen option stays at the trigger's
+		// absolute position. Matching the panel's size means MyGo's window
+		// collision check only nudges the panel inside the window when it truly
+		// overflows, instead of flipping it to the other side of a small anchor.
+		anchor := ui.Box(c).Absolute().Left(0).Top(panelOffsetY).
+			Width(width).Height(fullH).PassThrough()
 		panel := sel.Popup(func(panel ui.Element) {
 			panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorTopStart).
 				Width(width).Height(fullH).
