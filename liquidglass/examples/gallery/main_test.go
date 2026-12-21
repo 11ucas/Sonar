@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -9,7 +10,7 @@ import (
 func testApp() *app {
 	return &app{
 		page: "overview", appearance: 0, appliedTheme: 0,
-		slider: 62, steppedSlider: 40, sortBy: "Name",
+		slider: 62, steppedSlider: 40, sortBy: "Name", selectValue: "Carrot",
 	}
 }
 
@@ -73,6 +74,32 @@ func TestGalleryMenuPage(t *testing.T) {
 	}
 	if a.lastAction != "Moved to Trash" {
 		t.Fatalf("lastAction = %q", a.lastAction)
+	}
+}
+
+func TestGallerySelectPage(t *testing.T) {
+	a := testApp()
+	a.page = "select"
+	tt := ui.NewTester(a.view, 1100, 760)
+	if !tt.HasText("Carrot") {
+		t.Fatalf("select trigger missing: %v", tt.Texts())
+	}
+	if err := tt.Click("Produce"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(600 * time.Millisecond)
+	if !tt.HasText("Broccoli") {
+		t.Fatalf("select did not open: %v", tt.Texts())
+	}
+	if err := tt.Click("Spinach"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(600 * time.Millisecond)
+	if a.selectValue != "Spinach" {
+		t.Fatalf("selectValue = %q, want Spinach", a.selectValue)
+	}
+	if !tt.HasText("Selected: Spinach") {
+		t.Fatalf("selected label not updated: %v", tt.Texts())
 	}
 }
 

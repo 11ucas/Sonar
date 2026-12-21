@@ -109,7 +109,7 @@ go run ./examples/gallery
 
 The API mirrors the 23 top-level components of the
 [unzoid/liquid-glass](https://github.com/unzoid/liquid-glass) reference
-library. This module is at **v0.1** and ships the first 14:
+library. This module is at **v0.1** and ships the first 15:
 
 | Reference component | This package | Status |
 |---|---|---|
@@ -129,7 +129,7 @@ library. This module is at **v0.1** and ships the first 14:
 | GlassPopover | `Popover` | v0.1 |
 | GlassMorph | — | v0.2 |
 | GlassPageControl | — | v0.2 |
-| GlassSelect | — | v0.2 |
+| GlassSelect | `Select` / `SelectGroup` / `SelectOption` | v0.1 |
 | GlassActionSheet | — | v0.2 |
 | GlassCallout | — | v0.2 |
 | GlassSearchField | — | v0.2 |

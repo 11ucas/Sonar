@@ -27,6 +27,10 @@ var (
 	iconGear   = icon(`<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M12.4 3.6 11 5M5 11l-1.4 1.4"/>`)
 	iconPlus   = icon(`<path d="M8 3v10M3 8h10"/>`)
 	iconShare  = icon(`<path d="M8 10V2.5M5.2 5.2 8 2.5l2.8 2.7"/><path d="M3 8.5v4.5h10V8.5"/>`)
+	iconLeaf   = icon(`<path d="M13 3c-5.5 0-9 2.8-9 7.8 3.8 0 8-1.2 9-7.8z"/><path d="M4 13c2.2-3 5-5 8-7"/>`)
+	iconApple  = icon(`<circle cx="8" cy="9.3" r="4.3"/><path d="M8 5c0-1.5.8-2.3 2-2.5"/>`)
+	iconBanana = icon(`<path d="M4 4c1 5 4.5 8 9.5 8-1 2-3 2.6-5 2.6C5 14.6 2.5 11 3 4z"/>`)
+	iconBerry  = icon(`<circle cx="8" cy="9.5" r="4"/><path d="M8 5.5V3"/>`)
 	iconTrash  = icon(`<path d="M3 4.5h10M6.2 4.5V3h3.6v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>`)
 )
 
@@ -39,6 +43,7 @@ var pages = []struct {
 	{"controls", "Controls"},
 	{"bars", "Bars"},
 	{"menus", "Menus"},
+	{"select", "Select"},
 	{"overlays", "Overlays"},
 }
 
@@ -62,13 +67,14 @@ type app struct {
 	lastAction    string
 	menuOpen      bool
 	sortBy        string
+	selectValue   string
 	checked       bool
 	dialogOpen    bool
 	popoverOpen   bool
 }
 
 func main() {
-	a := &app{page: "overview", appearance: 0, appliedTheme: -1, slider: 62, steppedSlider: 40, sortBy: "Name"}
+	a := &app{page: "overview", appearance: 0, appliedTheme: -1, slider: 62, steppedSlider: 40, sortBy: "Name", selectValue: "Carrot"}
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Liquid Glass Gallery",
@@ -134,6 +140,8 @@ func (a *app) view(c *ui.Context) {
 					a.barsPage(c)
 				case "menus":
 					a.menusPage(c)
+				case "select":
+					a.selectPage(c)
 				case "overlays":
 					a.overlaysPage(c)
 				default:
@@ -236,6 +244,7 @@ func (a *app) overviewPage(c *ui.Context) {
 			{"controls", "Controls", "Switches, sliders and segmented controls with lenses."},
 			{"bars", "Bars", "Floating toolbars and draggable tab bars."},
 			{"menus", "Menus", "Popup menus and context menus drawn in the window."},
+			{"select", "Select", "A glass pill whose grouped options expand in place."},
 			{"overlays", "Overlays", "Dialogs and popovers over dimmed backdrops."},
 		}
 		ui.Row(c).Wrap().Gap(12).AlignItems(ui.Stretch).Children(func() {
@@ -428,6 +437,41 @@ func (a *app) menusPage(c *ui.Context) {
 		}
 	})
 	_ = t
+}
+
+func (a *app) selectPage(c *ui.Context) {
+	scope := a.scope(c)
+	t := c.Theme()
+	ui.Text(c, "Select is a glass pill showing the chosen option. Tapping it expands its grouped list in place, growing out of the trigger and shrinking back when closed.").
+		FontSize(13).TextColor(t.TextMuted)
+	demoBackdrop(c, "Select", "Tap the pill: the list grows out of the trigger in place.", func() {
+		groups := []liquidglass.SelectGroup{
+			{Label: "Fruits", Options: []liquidglass.SelectOption{
+				{Value: "Apple", Label: "Apple", Icon: iconApple},
+				{Value: "Banana", Label: "Banana", Icon: iconBanana},
+				{Value: "Blueberry", Label: "Blueberry", Icon: iconBerry, Disabled: true},
+				{Value: "Grapes", Label: "Grapes", Icon: iconBerry},
+			}},
+			{Label: "Vegetables", Options: []liquidglass.SelectOption{
+				{Value: "Carrot", Label: "Carrot", Icon: iconLeaf},
+				{Value: "Broccoli", Label: "Broccoli", Icon: iconLeaf},
+				{Value: "Spinach", Label: "Spinach", Icon: iconLeaf},
+			}},
+		}
+		ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
+			liquidglass.Select(c, &a.selectValue, groups, liquidglass.SelectOptions{
+				Scope: &scope, Label: "Produce", Width: 280,
+				OnChange: func(v string) { a.lastAction = "Selected " + v },
+			})
+			ui.Text(c, "Selected: "+a.selectValue).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.78))
+		})
+		if a.lastAction != "" {
+			ui.Text(c, a.lastAction).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.62))
+		}
+		// Leave room under the trigger so the expanded list stays over the
+		// colorful backdrop, as it would over a page in an app.
+		ui.Box(c).Height(300)
+	})
 }
 
 func (a *app) overlaysPage(c *ui.Context) {
