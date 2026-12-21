@@ -668,9 +668,6 @@ func (a *App) viewChangesTab(c *ui.Context, dirTab *Tab) {
 		scroll := ui.Scroll(c.Key("dev-changes-scroll")).Fill()
 		scroll.Children(func() {
 			ui.Column(c.Key("dev-changes-list")).FillWidth().Padding(12, 12, 12, 12).Gap(10).Children(func() {
-				if dirTab.GitChangesLoading {
-					ui.Text(c, a.t("dev.changes_loading")).FontSize(11).TextColor(p.TextMuted)
-				}
 				if dirTab.GitChangesErr != "" {
 					ui.Text(c, a.t("dev.changes_load_failed")).FontSize(11).TextColor(p.AccentDanger)
 				}

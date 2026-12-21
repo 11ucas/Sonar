@@ -49,3 +49,37 @@ func TestDirWatcherLiveChangeDetection(t *testing.T) {
 		t.Fatalf("timed out waiting for DirWatcher live notification")
 	}
 }
+
+func TestDirWatcherIgnoresChmodOnly(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file.txt")
+	if err := os.WriteFile(file, []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	notified := make(chan []string, 4)
+	dw, err := NewDirWatcher(func(dirs []string) {
+		select {
+		case notified <- dirs:
+		default:
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dw.Close()
+	dw.SetDirs(dir)
+	time.Sleep(150 * time.Millisecond)
+	select {
+	case dirs := <-notified:
+		t.Fatalf("unexpected initial notification: %v", dirs)
+	default:
+	}
+	if err := os.Chmod(file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case dirs := <-notified:
+		t.Fatalf("chmod-only change must not notify, got %v", dirs)
+	case <-time.After(400 * time.Millisecond):
+	}
+}
