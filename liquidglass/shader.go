@@ -56,8 +56,10 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	hl := (1.0 - edge)
 	hl = hl * hl * hl * Rim * (0.05 + 0.16*top)
 	col = col + vec3(hl, hl, hl)
-	// Tint with straight alpha blended in premultiplied space.
-	ta := clamp(Tint.a*(1.0-0.45*edge), 0.0, 1.0)
+	// Tint with straight alpha blended in premultiplied space. Resting
+	// thumbs carry a high tint alpha so they read as solid pills; pressed
+	// lenses carry a low alpha and stay transparent.
+	ta := clamp(Tint.a*(0.86+0.14*edge), 0.0, 1.0)
 	col = col*(1.0-ta) + Tint.rgb*ta
 	al = al*(1.0-ta) + ta
 	return vec4(col*al, al) * a

@@ -51,7 +51,7 @@ func TestPressedThumbOpensIntoClearGlass(t *testing.T) {
 	if !ok {
 		t.Fatal("slider not found")
 	}
-	cx := rect.X + 14 + (rect.W-28)*0.5
+	cx := rect.X + 24 + (rect.W-48)*0.5
 	cy := rect.Y + rect.H/2
 	at := func() [4]uint8 {
 		img := tt.Image()
@@ -81,9 +81,9 @@ func TestPressedThumbGrows(t *testing.T) {
 	}
 	tt := ui.NewTester(view, 360, 120)
 	rect, _ := tt.Find("Level")
-	cx := rect.X + 14 + (rect.W-28)*0.5
+	cx := rect.X + 24 + (rect.W-48)*0.5
 	cy := rect.Y + rect.H/2
-	px, py := int(cx)+13, int(cy)
+	px, py := int(cx)+18, int(cy)
 	at := func() [4]uint8 {
 		img := tt.Image()
 		o := img.PixOffset(px, py)

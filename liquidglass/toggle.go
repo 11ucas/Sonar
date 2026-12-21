@@ -99,9 +99,10 @@ type SliderOptions struct {
 	Label string
 }
 
-// Slider returns a glass slider whose thumb is a refracting lens that grows
-// and glows while hovered or dragged, with spring-loaded travel. Drag, arrow
-// keys, Home and End set the bound value.
+// Slider returns a glass slider whose thumb is a rounded capsule: it rests
+// as a restrained solid pill and swells into a larger, transparent
+// refracting liquid glass lens while hovered or dragged, with spring-loaded
+// travel. Drag, arrow keys, Home and End set the bound value.
 func Slider(c *ui.Context, value *float64, lo, hi float64, options ...SliderOptions) ui.Element {
 	var opts SliderOptions
 	if len(options) > 0 {
@@ -109,7 +110,7 @@ func Slider(c *ui.Context, value *float64, lo, hi float64, options ...SliderOpti
 	}
 	scope := resolveScope(c, opts.Scope)
 	t := scope.Theme
-	s := ui.SliderBase(c, value, lo, hi).Height(28).PaddingX(13)
+	s := ui.SliderBase(c, value, lo, hi).Height(36).PaddingX(24)
 	if opts.Label != "" {
 		s.Label(opts.Label)
 	}
@@ -144,7 +145,7 @@ func Slider(c *ui.Context, value *float64, lo, hi float64, options ...SliderOpti
 	lens := themedLens(t, t.ThumbTint, t.ClearTint.Alpha(0.55), energy)
 
 	s.Draw(func(p *ui.Painter, r ui.Rect) {
-		inset := float32(14)
+		inset := float32(24)
 		cy := r.Y + r.H/2
 		track := ui.Rect{X: r.X + inset, Y: cy - 4, W: r.W - 2*inset, H: 8}
 		if track.W < 0 {
@@ -163,15 +164,18 @@ func Slider(c *ui.Context, value *float64, lo, hi float64, options ...SliderOpti
 		if progress.W > 0 {
 			p.Fill(progress, t.Accent.Alpha(0.82), 4)
 		}
-		size := float32(22) * (1 + 0.34*energy)
+		// A capsule (wider than tall) like a slider handle: it grows by nearly
+		// half its rest size while pressed, with a spring overshoot.
+		scale := 1 + 0.52*energy
+		tw, th := 32*scale, 24*scale
 		cx := r.X + inset + (r.W-2*inset)*disp
 		if energy > 0.04 && !scope.ReduceTransparency {
-			halo := size/2 + 4*energy
+			halo := max(tw, th)/2 + 4*energy
 			p.Fill(ui.Rect{X: cx - halo, Y: cy - halo, W: halo * 2, H: halo * 2},
-				t.Accent.Alpha(0.08*energy), halo)
+				t.Accent.Alpha(0.07*energy), halo)
 		}
-		knob := ui.Rect{X: cx - size/2, Y: cy - size/2, W: size, H: size}
-		p.Shadow(knob, size/2, 0, 1, 2.5, 0, ui.RGBA(0, 0, 0, 0.20))
+		knob := ui.Rect{X: cx - tw/2, Y: cy - th/2, W: tw, H: th}
+		p.Shadow(knob, th/2, 0, 1, 2.5, 0, ui.RGBA(0, 0, 0, 0.20))
 		paintLens(p, knob, scope, lens, ui.Transparent)
 	})
 	return s
