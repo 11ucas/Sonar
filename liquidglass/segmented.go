@@ -41,28 +41,52 @@ func Segmented(c *ui.Context, selected *int, labels []string, options ...Segment
 	if opts.Label != "" {
 		track.Label(opts.Label)
 	}
+	var lensIdx, lensPress float32
+	lensTarget := float32(*selected)
 	track.Children(func() {
 		// The lens paints behind the labels so the selected label stays
-		// crisp while the backdrop beneath it refracts.
+		// crisp while the backdrop beneath it refracts. It stretches while
+		// traveling and squashes while a segment is pressed, then springs
+		// back into place.
 		overlay := ui.Box(c).Absolute().Top(3).Bottom(3).Left(3).Right(3).PassThrough()
-		idx := float32(*selected)
-		if motionEnabled(scope) {
-			idx = overlay.AnimateTo("lens", float32(*selected), spring(scope))
-		}
 		overlay.Draw(func(p *ui.Painter, r ui.Rect) {
 			w := r.W / float32(n)
-			x := r.X + w*idx
-			paintLens(p, ui.Rect{X: x + 1, Y: r.Y, W: w - 2, H: r.H}, scope, t.Lens, t.ClearTint)
+			travel := clampFloat32(abs32(lensTarget-lensIdx), 0, 1.2)
+			scaleX := 1 + 0.30*travel - 0.05*lensPress
+			scaleY := 1 - 0.12*travel - 0.10*lensPress
+			lensW := w * scaleX
+			lensH := r.H * scaleY
+			if lensW < 4 {
+				lensW = 4
+			}
+			if lensH < 4 {
+				lensH = 4
+			}
+			cx := r.X + w*(lensIdx+0.5)
+			paintLens(p, ui.Rect{X: cx - lensW/2, Y: r.Y + (r.H-lensH)/2, W: lensW, H: lensH}, scope, t.Lens, t.ClearTint)
 		})
+		anyPressed := false
 		for i, label := range labels {
 			item := seg.Segment(i).Grow(1).Padding(6, 12).Radius(max(style.Radius-3, 4)).
 				AlignItems(ui.Center).Justify(ui.Center).Label(label)
+			pressed := item.Pressed()
+			if pressed {
+				anyPressed = true
+			}
+			item.AnimatePose(poseFor(scope, pressed, item.Hovered() && i != *selected, 0.93, 1.02), spring(scope))
 			item.Children(func() {
 				txt := ui.Text(c, label).FontSize(13).TextColor(t.Text)
 				if i == *selected {
 					txt.Bold()
 				}
 			})
+		}
+		if motionEnabled(scope) {
+			lensIdx = overlay.AnimateTo("lens", float32(*selected), spring(scope))
+			lensPress = overlay.AnimateTo("press", boolFloat32(anyPressed), quickSpring(scope))
+		} else {
+			lensIdx = float32(*selected)
+			lensPress = boolFloat32(anyPressed)
 		}
 	})
 	return track
@@ -139,9 +163,13 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 	}
 	targetPos := float32(*selected)
 	anim := spring(scope)
+	pressTarget := float32(0)
+	if state.down {
+		pressTarget = 1
+	}
 	if state.dragging {
 		targetPos = state.pos
-		anim = ui.Animation{Duration: 45 * time.Millisecond, Ease: ui.EaseOut}
+		anim = ui.Animation{Spring: ui.SpringOptions{Duration: 140 * time.Millisecond, Bounce: 0.10}}
 	}
 	stretch := float32(1)
 	if overshoot > 0 {
@@ -152,6 +180,7 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 		for i, tab := range tabs {
 			item := list.Tab(i).Grow(1).Padding(7, 12).Radius(max(style.Radius-3, 4)).
 				AlignItems(ui.Center).Justify(ui.Center).Gap(6).Label(tab.Label)
+			item.AnimatePose(poseFor(scope, item.Pressed(), false, 0.93, 0), spring(scope))
 			if i == *selected {
 				item.HandleInput(func(ev ui.InputEvent) bool {
 					switch ev.Kind {
@@ -220,18 +249,30 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 		}
 		overlay := ui.Box(c).Absolute().Top(3).Bottom(3).Left(3).Right(3).PassThrough()
 		idx := targetPos
+		press := pressTarget
 		if motionEnabled(scope) {
 			idx = overlay.AnimateTo("lens", targetPos, anim)
+			press = overlay.AnimateTo("press", pressTarget, quickSpring(scope))
 		}
 		overlay.Draw(func(p *ui.Painter, r ui.Rect) {
 			*innerW = r.W
 			w := r.W / float32(n)
-			lensW := w - 2
+			travel := clampFloat32(abs32(targetPos-idx), 0, 1.5)
+			scaleX := 1 + 0.26*travel + 0.10*press
+			scaleY := 1 - 0.10*travel - 0.06*press
 			if stretch > 1 {
-				lensW += (stretch - 1) * w * 2
+				scaleX += (stretch - 1) * 1.6
 			}
-			x := r.X + w*idx + (w-lensW)/2
-			paintLens(p, ui.Rect{X: x, Y: r.Y, W: lensW, H: r.H}, scope, t.Lens, t.ClearTint)
+			lensW := (w - 2) * scaleX
+			lensH := r.H * scaleY
+			if lensW < 4 {
+				lensW = 4
+			}
+			if lensH < 4 {
+				lensH = 4
+			}
+			cx := r.X + w*(idx+0.5)
+			paintLens(p, ui.Rect{X: cx - lensW/2, Y: r.Y + (r.H-lensH)/2, W: lensW, H: lensH}, scope, t.Lens, t.ClearTint)
 		})
 	})
 	sx := stretch

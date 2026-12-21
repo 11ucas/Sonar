@@ -237,10 +237,3 @@ func glassMaterial(scope GlassScope, style Style, interactive bool) glass.Glass 
 }
 
 func motionEnabled(scope GlassScope) bool { return !scope.ReduceMotion }
-
-func spring(scope GlassScope) ui.Animation {
-	if scope.ReduceMotion {
-		return ui.Animation{Duration: 1}
-	}
-	return ui.Snappy
-}

@@ -77,6 +77,9 @@ func Button(c *ui.Context, label string, options ...ButtonOptions) ui.Element {
 	b := ui.ButtonBase(c).Label(accessible).Radius(style.Radius).
 		Padding(padY, padX).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
 		Border(1, scope.Theme.Border.Alpha(0.7)).Material(mat)
+	if !b.IsDisabled() {
+		b.AnimatePose(poseFor(scope, b.Pressed(), b.Hovered(), 0.95, 1.025), spring(scope))
+	}
 	b.Children(func() {
 		if opts.Icon != nil {
 			ui.Icon(c, opts.Icon).Size(16, 16).TextColor(text)
@@ -87,6 +90,7 @@ func Button(c *ui.Context, label string, options ...ButtonOptions) ui.Element {
 				t.Bold()
 			}
 		}
+		pointerGlow(c, b, scope, style.Radius)
 	})
 	return b
 }

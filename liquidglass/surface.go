@@ -132,3 +132,31 @@ func Highlight(c *ui.Context, options ...HighlightOptions) ui.Element {
 	})
 	return el
 }
+
+// pointerGlow builds an absolute, pass-through overlay that follows the
+// pointer over parent with a soft specular glow. Call it inside the parent's
+// Children after the parent's content; the parent's pointer position is read
+// while building that closure.
+func pointerGlow(c *ui.Context, parent ui.Element, scope GlassScope, radius float32) ui.Element {
+	lx := ui.Local(parent, "lgx", func() float32 { return 0 })
+	ly := ui.Local(parent, "lgy", func() float32 { return 0 })
+	x, y, over := parent.PointerPosition()
+	if over {
+		*lx, *ly = x, y
+	}
+	target := float32(0)
+	if over && !scope.ReduceTransparency {
+		target = 1
+	}
+	glowEl := ui.Box(c).Absolute().Fill().Radius(radius).PassThrough()
+	glow := target
+	if motionEnabled(scope) {
+		glow = glowEl.AnimateTo("glow", target, quickSpring(scope))
+	}
+	if glow > 0.001 {
+		glowEl.Draw(func(p *ui.Painter, r ui.Rect) {
+			paintHighlight(p, r, *lx, *ly, 0.55*glow, ui.RGBA(255, 255, 255, 0.86))
+		})
+	}
+	return glowEl
+}

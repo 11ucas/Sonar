@@ -71,7 +71,7 @@ func buildMenu(m *ui.Menu, items []MenuItem) {
 	}
 }
 
-func menuPanel(scope GlassScope, radius float32) func(ui.Element) {
+func menuPanel(c *ui.Context, scope GlassScope, radius float32) func(ui.Element) {
 	if radius <= 0 {
 		radius = 16
 	}
@@ -86,6 +86,14 @@ func menuPanel(scope GlassScope, radius float32) func(ui.Element) {
 			Border(1, t.Border.Alpha(0.8)).
 			Material(glassMaterial(scope, Style{}, false)).
 			Shadow(0, 16, 44, 0, shadow)
+		entered := ui.Local(panel, "entered", func() bool { return false })
+		pose := ui.Pose{}
+		if !*entered && motionEnabled(scope) {
+			pose = ui.Pose{Scale: 0.94, Y: -4, Fade: 0.35}
+			*entered = true
+			c.Invalidate()
+		}
+		panel.AnimatePose(pose, spring(scope))
 	}
 }
 
@@ -116,7 +124,7 @@ func Menu(c *ui.Context, label string, items []MenuItem, options ...MenuOptions)
 		Compact: opts.Compact,
 	})
 	btn.PopoverMenuButton(func(m *ui.Menu) { buildMenu(m, items) }, ui.PopoverMenuButtonOptions{
-		Panel: menuPanel(scope, opts.Radius),
+		Panel: menuPanel(c, scope, opts.Radius),
 	})
 	return btn
 }
@@ -139,7 +147,7 @@ func ContextMenu(c *ui.Context, target ui.Element, items []MenuItem, options ...
 	}
 	scope := resolveScope(c, opts.Scope)
 	target.PopoverMenu(func(m *ui.Menu) { buildMenu(m, items) }, ui.PopoverMenuOptions{
-		Panel: menuPanel(scope, opts.Radius),
+		Panel: menuPanel(c, scope, opts.Radius),
 	})
 	return target
 }

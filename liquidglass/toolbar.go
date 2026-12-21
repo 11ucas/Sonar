@@ -50,7 +50,8 @@ func Toolbar(c *ui.Context, items []ToolbarItem, options ...ToolbarOptions) ui.E
 				ui.Box(c).Grow(1)
 				continue
 			}
-			b := ui.ButtonBase(c).Label(it.Label).Padding(6, 9).Radius(max(style.Radius-4, 6)).
+			radius := max(style.Radius-4, 6)
+			b := ui.ButtonBase(c).Label(it.Label).Padding(6, 9).Radius(radius).
 				Gap(6).AlignItems(ui.Center).Disabled(it.Disabled)
 			hover := b.Hovered() && !it.Disabled
 			bgTarget := ui.Transparent
@@ -61,6 +62,9 @@ func Toolbar(c *ui.Context, items []ToolbarItem, options ...ToolbarOptions) ui.E
 				b.Background(bgTarget)
 			} else {
 				b.Background(b.AnimateColor("hover", bgTarget, ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut}))
+			}
+			if !it.Disabled {
+				b.AnimatePose(poseFor(scope, b.Pressed(), b.Hovered(), 0.92, 1.04), spring(scope))
 			}
 			color := t.Text
 			if it.Disabled {
@@ -74,6 +78,7 @@ func Toolbar(c *ui.Context, items []ToolbarItem, options ...ToolbarOptions) ui.E
 				if it.Label != "" && it.Icon == nil {
 					ui.Text(c, it.Label).FontSize(13).TextColor(color)
 				}
+				pointerGlow(c, b, scope, radius)
 			})
 			if b.Clicked() && !it.Disabled && onClick != nil {
 				onClick()

@@ -64,7 +64,7 @@ func Dialog(c *ui.Context, open *bool, options ...DialogOptions) ui.Element {
 		entered := ui.Local(panel, "entered", func() bool { return false })
 		pose := ui.Pose{}
 		if !*entered && motionEnabled(scope) {
-			pose = ui.Pose{Scale: 0.96, Y: 6, Fade: 0.45}
+			pose = ui.Pose{Scale: 0.90, Y: 12, Fade: 0.55}
 			*entered = true
 			c.Invalidate()
 		}
@@ -139,6 +139,14 @@ func Popover(c *ui.Context, anchor ui.Element, open *bool, options ...PopoverOpt
 			Border(1, t.Border.Alpha(0.8)).
 			Material(glassMaterial(scope, style, false)).
 			Shadow(0, 18, 48, 0, shadow)
+		entered := ui.Local(panel, "entered", func() bool { return false })
+		pose := ui.Pose{}
+		if !*entered && motionEnabled(scope) {
+			pose = ui.Pose{Scale: 0.92, Y: 8, Fade: 0.5}
+			*entered = true
+			c.Invalidate()
+		}
+		panel.AnimatePose(pose, spring(scope))
 		if opts.Title != "" {
 			ui.Text(c, opts.Title).FontSize(14).Bold().TextColor(t.Text)
 		}
