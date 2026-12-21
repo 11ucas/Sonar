@@ -67,11 +67,15 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 	sw.Border(1, t.Border.Alpha(0.8))
 	sw.AnimatePose(poseFor(scope, pressed, hovered, 0.96, 1.025), spring(scope))
 
+	// While pressed or gliding between ends, the knob swells and opens from
+	// a solid thumb into a transparent refracting lens.
+	mid := 4 * pos * (1 - pos)
+	open := max(energy, mid)
+	lens := themedLens(t, t.ThumbTint, t.ClearTint.Alpha(0.55), open)
+
 	sw.Draw(func(p *ui.Painter, r ui.Rect) {
-		// The knob stretches horizontally while pressed and mid-travel, as
-		// a soft droplet, then springs back into a circle.
-		kw := knobD * (1 + 0.30*energy)
-		kh := knobD * (1 - 0.06*energy)
+		kw := knobD * (1 + 0.34*open)
+		kh := knobD * (1 + 0.10*open)
 		travel := r.W - 2*pad - kw
 		if travel < 0 {
 			travel = 0
@@ -79,7 +83,8 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 		x := r.X + pad + pos*travel
 		y := r.Y + (r.H-kh)/2
 		knob := ui.Rect{X: x, Y: y, W: kw, H: kh}
-		paintLens(p, knob, scope, t.Lens, ui.Transparent)
+		p.Shadow(knob, kh/2, 0, 1, 2.5, 0, ui.RGBA(0, 0, 0, 0.20))
+		paintLens(p, knob, scope, lens, ui.Transparent)
 	})
 	return sw
 }
@@ -134,6 +139,9 @@ func Slider(c *ui.Context, value *float64, lo, hi float64, options ...SliderOpti
 		disp = s.AnimateTo("pos", atTarget, quickSpring(scope))
 		energy = s.AnimateTo("energy", energyTarget, spring(scope))
 	}
+	// Hover only warms the thumb; holding or dragging opens it into a
+	// larger, transparent liquid glass lens.
+	lens := themedLens(t, t.ThumbTint, t.ClearTint.Alpha(0.55), energy)
 
 	s.Draw(func(p *ui.Painter, r ui.Rect) {
 		inset := float32(14)
@@ -153,17 +161,18 @@ func Slider(c *ui.Context, value *float64, lo, hi float64, options ...SliderOpti
 		progress := track
 		progress.W = track.W * disp
 		if progress.W > 0 {
-			p.Fill(progress, t.Accent.Alpha(0.88), 4)
+			p.Fill(progress, t.Accent.Alpha(0.82), 4)
 		}
-		size := float32(22) * (1 + 0.30*energy)
+		size := float32(22) * (1 + 0.34*energy)
 		cx := r.X + inset + (r.W-2*inset)*disp
-		if energy > 0.02 && !scope.ReduceTransparency {
-			halo := size/2 + 5*energy
+		if energy > 0.04 && !scope.ReduceTransparency {
+			halo := size/2 + 4*energy
 			p.Fill(ui.Rect{X: cx - halo, Y: cy - halo, W: halo * 2, H: halo * 2},
-				t.Accent.Alpha(0.16*energy), halo)
+				t.Accent.Alpha(0.08*energy), halo)
 		}
 		knob := ui.Rect{X: cx - size/2, Y: cy - size/2, W: size, H: size}
-		paintLens(p, knob, scope, t.Lens, ui.Transparent)
+		p.Shadow(knob, size/2, 0, 1, 2.5, 0, ui.RGBA(0, 0, 0, 0.20))
+		paintLens(p, knob, scope, lens, ui.Transparent)
 	})
 	return s
 }

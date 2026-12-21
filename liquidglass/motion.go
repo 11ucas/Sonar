@@ -51,3 +51,24 @@ func clampFloat32(v, lo, hi float32) float32 {
 	}
 	return v
 }
+
+// lerp32 interpolates a to b by t from 0 to 1.
+func lerp32(a, b, t float32) float32 {
+	t = clampFloat32(t, 0, 1)
+	return a + (b-a)*t
+}
+
+// themedLens blends a lens from its resting look toward a clearer, more
+// refractive liquid glass look as energy rises from 0 (at rest) to 1
+// (pressed or dragged). Resting thumbs keep a solid-ish fill; pressed ones
+// open into transparent glass.
+func themedLens(theme Theme, restTint, activeTint ui.Color, energy float32) LensOptions {
+	lens := theme.Lens.withDefaults(theme)
+	energy = clampFloat32(energy, 0, 1)
+	lens.Tint = restTint.Mix(activeTint, energy)
+	lens.Magnify = lerp32(1.02, max(lens.Magnify, 1.16), energy)
+	lens.Refraction = lerp32(0.08, max(lens.Refraction, 0.52), energy)
+	lens.Dispersion = lerp32(0, max(lens.Dispersion, 0.08), energy)
+	lens.Rim = lerp32(0.28, min(lens.Rim, 1)*0.65, energy)
+	return lens
+}

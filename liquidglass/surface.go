@@ -102,11 +102,11 @@ func Highlight(c *ui.Context, options ...HighlightOptions) ui.Element {
 	scope := resolveScope(c, opts.Scope)
 	tint := opts.Tint
 	if tint.A == 0 {
-		tint = ui.RGBA(255, 255, 255, 0.8)
+		tint = ui.RGBA(255, 255, 255, 0.58)
 	}
 	intensity := opts.Intensity
 	if intensity <= 0 {
-		intensity = 0.7
+		intensity = 0.42
 	}
 	el := ui.Box(c).Absolute().Fill().PassThrough().Radius(22)
 	anim := ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut}
@@ -155,7 +155,7 @@ func pointerGlow(c *ui.Context, parent ui.Element, scope GlassScope, radius floa
 	}
 	if glow > 0.001 {
 		glowEl.Draw(func(p *ui.Painter, r ui.Rect) {
-			paintHighlight(p, r, *lx, *ly, 0.55*glow, ui.RGBA(255, 255, 255, 0.86))
+			paintHighlight(p, r, *lx, *ly, 0.26*glow, ui.RGBA(255, 255, 255, 0.60))
 		})
 	}
 	return glowEl

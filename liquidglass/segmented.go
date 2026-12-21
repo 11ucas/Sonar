@@ -52,8 +52,8 @@ func Segmented(c *ui.Context, selected *int, labels []string, options ...Segment
 		overlay.Draw(func(p *ui.Painter, r ui.Rect) {
 			w := r.W / float32(n)
 			travel := clampFloat32(abs32(lensTarget-lensIdx), 0, 1.2)
-			scaleX := 1 + 0.30*travel - 0.05*lensPress
-			scaleY := 1 - 0.12*travel - 0.10*lensPress
+			scaleX := 1 + 0.30*travel + 0.06*lensPress
+			scaleY := 1 - 0.12*travel + 0.07*lensPress
 			lensW := w * scaleX
 			lensH := r.H * scaleY
 			if lensW < 4 {
@@ -63,7 +63,8 @@ func Segmented(c *ui.Context, selected *int, labels []string, options ...Segment
 				lensH = 4
 			}
 			cx := r.X + w*(lensIdx+0.5)
-			paintLens(p, ui.Rect{X: cx - lensW/2, Y: r.Y + (r.H-lensH)/2, W: lensW, H: lensH}, scope, t.Lens, t.ClearTint)
+			lens := themedLens(t, t.ClearTint, t.ClearTint.Alpha(0.55), clampFloat32(lensPress*0.85+travel*0.20, 0, 1))
+			paintLens(p, ui.Rect{X: cx - lensW/2, Y: r.Y + (r.H-lensH)/2, W: lensW, H: lensH}, scope, lens, ui.Transparent)
 		})
 		anyPressed := false
 		for i, label := range labels {
@@ -259,7 +260,7 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 			w := r.W / float32(n)
 			travel := clampFloat32(abs32(targetPos-idx), 0, 1.5)
 			scaleX := 1 + 0.26*travel + 0.10*press
-			scaleY := 1 - 0.10*travel - 0.06*press
+			scaleY := 1 - 0.10*travel + 0.10*press
 			if stretch > 1 {
 				scaleX += (stretch - 1) * 1.6
 			}
@@ -272,7 +273,8 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 				lensH = 4
 			}
 			cx := r.X + w*(idx+0.5)
-			paintLens(p, ui.Rect{X: cx - lensW/2, Y: r.Y + (r.H-lensH)/2, W: lensW, H: lensH}, scope, t.Lens, t.ClearTint)
+			lens := themedLens(t, t.ClearTint, t.ClearTint.Alpha(0.55), clampFloat32(press*0.85+travel*0.20, 0, 1))
+			paintLens(p, ui.Rect{X: cx - lensW/2, Y: r.Y + (r.H-lensH)/2, W: lensW, H: lensH}, scope, lens, ui.Transparent)
 		})
 	})
 	sx := stretch

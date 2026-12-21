@@ -54,7 +54,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	// Rim highlight, brighter along the top edge.
 	top := clamp(0.5 - q.y/max(Half.y, 0.001), 0.0, 1.0)
 	hl := (1.0 - edge)
-	hl = hl * hl * hl * Rim * (0.12 + 0.30*top)
+	hl = hl * hl * hl * Rim * (0.05 + 0.16*top)
 	col = col + vec3(hl, hl, hl)
 	// Tint with straight alpha blended in premultiplied space.
 	ta := clamp(Tint.a*(1.0-0.45*edge), 0.0, 1.0)

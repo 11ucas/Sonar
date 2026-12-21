@@ -92,6 +92,10 @@ go run ./examples/gallery
   bend what is behind the control, with a slight chromatic split and a
   specular rim. On the CPU renderer, or with Reduce Transparency, lenses fall
   back to the glass plugin's Clear material.
+- Switch and slider thumbs rest as restrained solid pills, then swell and
+  open into transparent, refracting liquid glass lenses while pressed or
+  dragged. Highlights and rim light are kept subtle so content stays the
+  focus.
 - Motion uses MyGo springs (`ui.AnimateTo`). When a scope has
   `ReduceMotion` set, or MyGo's Reduce Motion preference is on, positions
   jump directly while drags still follow the pointer.

@@ -38,6 +38,68 @@ func TestHighlightFollowsPointer(t *testing.T) {
 	}
 }
 
+func TestPressedThumbOpensIntoClearGlass(t *testing.T) {
+	scope := NewScope(DefaultTheme(false))
+	v := 50.0
+	view := func(c *ui.Context) {
+		ui.Box(c).Fill().Background(ui.RGB(220, 40, 40)).Padding(30).Width(320).Children(func() {
+			Slider(c, &v, 0, 100, SliderOptions{Scope: &scope, Label: "Level"})
+		})
+	}
+	tt := ui.NewTester(view, 360, 120)
+	rect, ok := tt.Find("Level")
+	if !ok {
+		t.Fatal("slider not found")
+	}
+	cx := rect.X + 14 + (rect.W-28)*0.5
+	cy := rect.Y + rect.H/2
+	at := func() [4]uint8 {
+		img := tt.Image()
+		o := img.PixOffset(int(cx), int(cy))
+		return [4]uint8{img.Pix[o], img.Pix[o+1], img.Pix[o+2], img.Pix[o+3]}
+	}
+	rest := at()
+	tt.Move(cx, cy)
+	tt.Advance(400 * time.Millisecond)
+	tt.Press(cx, cy)
+	tt.Advance(700 * time.Millisecond)
+	pressed := at()
+	// At rest the thumb is nearly solid white (green high); while pressed it
+	// must open into transparent glass so the red backdrop reads through.
+	if pressed[1] >= rest[1]-40 {
+		t.Fatalf("pressed thumb did not become transparent: rest=%v pressed=%v", rest, pressed)
+	}
+}
+
+func TestPressedThumbGrows(t *testing.T) {
+	scope := NewScope(DefaultTheme(false))
+	v := 50.0
+	view := func(c *ui.Context) {
+		ui.Box(c).Fill().Background(ui.RGB(220, 40, 40)).Padding(30).Width(320).Children(func() {
+			Slider(c, &v, 0, 100, SliderOptions{Scope: &scope, Label: "Level"})
+		})
+	}
+	tt := ui.NewTester(view, 360, 120)
+	rect, _ := tt.Find("Level")
+	cx := rect.X + 14 + (rect.W-28)*0.5
+	cy := rect.Y + rect.H/2
+	px, py := int(cx)+13, int(cy)
+	at := func() [4]uint8 {
+		img := tt.Image()
+		o := img.PixOffset(px, py)
+		return [4]uint8{img.Pix[o], img.Pix[o+1], img.Pix[o+2], img.Pix[o+3]}
+	}
+	restOut := at()
+	tt.Move(cx, cy)
+	tt.Advance(400 * time.Millisecond)
+	tt.Press(cx, cy)
+	tt.Advance(700 * time.Millisecond)
+	pressedOut := at()
+	if pressedOut == restOut {
+		t.Fatalf("pressed thumb did not grow over the backdrop: rest=%v pressed=%v", restOut, pressedOut)
+	}
+}
+
 func TestButtonPressSpringsAndSettles(t *testing.T) {
 	scope := NewScope(DefaultTheme(false))
 	view := func(c *ui.Context) {

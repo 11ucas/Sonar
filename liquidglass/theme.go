@@ -69,8 +69,11 @@ type Theme struct {
 	Dark bool
 	// SurfaceTint is the tint of regular glass surfaces.
 	SurfaceTint ui.Color
-	// ClearTint is the tint of clear glass and lenses.
+	// ClearTint is the restrained tint of clear glass and lenses.
 	ClearTint ui.Color
+	// ThumbTint is the resting fill of switch and slider thumbs before they
+	// open into clear glass while pressed.
+	ThumbTint ui.Color
 	// HoverTint is the tint added to a hovered glass surface.
 	HoverTint ui.Color
 	// Accent colors selected and prominent controls.
@@ -99,7 +102,8 @@ func DefaultTheme(dark bool) Theme {
 		return Theme{
 			Dark:        true,
 			SurfaceTint: ui.RGBA(34, 36, 42, 0.46),
-			ClearTint:   ui.RGBA(255, 255, 255, 0.14),
+			ClearTint:   ui.RGBA(255, 255, 255, 0.10),
+			ThumbTint:   ui.RGBA(236, 240, 248, 0.84),
 			HoverTint:   ui.RGBA(255, 255, 255, 0.06),
 			Accent:      ui.Hex("#3B9BFF"),
 			AccentText:  ui.Hex("#FFFFFF"),
@@ -108,13 +112,14 @@ func DefaultTheme(dark bool) Theme {
 			Border:      ui.RGBA(255, 255, 255, 0.12),
 			Danger:      ui.Hex("#FF6961"),
 			Overlay:     ui.RGBA(0, 0, 0, 0.42),
-			Lens:        LensOptions{Tint: ui.RGBA(255, 255, 255, 0.14)},
+			Lens:        LensOptions{Tint: ui.RGBA(255, 255, 255, 0.10)},
 		}
 	}
 	return Theme{
 		Dark:        false,
 		SurfaceTint: ui.RGBA(246, 247, 250, 0.58),
-		ClearTint:   ui.RGBA(255, 255, 255, 0.72),
+		ClearTint:   ui.RGBA(255, 255, 255, 0.42),
+		ThumbTint:   ui.RGBA(255, 255, 255, 0.92),
 		HoverTint:   ui.RGBA(255, 255, 255, 0.20),
 		Accent:      ui.Hex("#1677FF"),
 		AccentText:  ui.Hex("#FFFFFF"),
@@ -123,7 +128,7 @@ func DefaultTheme(dark bool) Theme {
 		Border:      ui.RGBA(0, 0, 0, 0.10),
 		Danger:      ui.Hex("#D64545"),
 		Overlay:     ui.RGBA(0, 0, 0, 0.26),
-		Lens:        LensOptions{Tint: ui.RGBA(255, 255, 255, 0.72)},
+		Lens:        LensOptions{Tint: ui.RGBA(255, 255, 255, 0.42)},
 	}
 }
 
@@ -134,6 +139,9 @@ func (t Theme) withDefaults() Theme {
 	}
 	if t.ClearTint.A == 0 {
 		t.ClearTint = d.ClearTint
+	}
+	if t.ThumbTint.A == 0 {
+		t.ThumbTint = d.ThumbTint
 	}
 	if t.HoverTint.A == 0 {
 		t.HoverTint = d.HoverTint
