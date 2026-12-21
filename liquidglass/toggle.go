@@ -20,13 +20,14 @@ type SwitchOptions struct {
 }
 
 type switchState struct {
-	down     bool
-	moved    bool
-	startX   float32
-	startPos float32
-	pos      float32
-	lastPos  float32
-	landing  bool
+	down      bool
+	moved     bool
+	startX    float32
+	startPos  float32
+	pos       float32
+	lastPos   float32
+	landing   bool
+	holdUntil time.Time
 }
 
 func rubberBandPull(v float32) float32 {
@@ -69,6 +70,8 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 		return switchState{pos: v, lastPos: v, landing: *on}
 	})
 
+	const minLift = 280 * time.Millisecond
+	now := c.Now()
 	root.HandleInput(func(ev ui.InputEvent) bool {
 		switch ev.Kind {
 		case ui.InputPointerDown:
@@ -81,6 +84,9 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 			st.startPos = clampFloat32(st.lastPos, 0, 1)
 			st.pos = st.startPos
 			st.landing = *on
+			if motionEnabled(scope) {
+				st.holdUntil = now.Add(minLift)
+			}
 			return true
 		case ui.InputPointerMove:
 			if !st.down {
@@ -113,6 +119,7 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 			if ev.Canceled {
 				st.moved = false
 				st.pos = boolFloat32(*on)
+				st.holdUntil = time.Time{}
 				return true
 			}
 			if st.moved {
@@ -132,6 +139,9 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 				*on = !*on
 				st.pos = boolFloat32(*on)
 				st.landing = *on
+				if motionEnabled(scope) {
+					st.holdUntil = now.Add(minLift)
+				}
 				return true
 			}
 		}
@@ -156,12 +166,30 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 	}
 	st.lastPos = pos
 	liftTarget := float32(0)
-	if st.down {
+	liftAnim := ui.Animation{Spring: ui.SpringOptions{Duration: 420 * time.Millisecond, Bounce: 0.34}}
+	if !motionEnabled(scope) {
+		if st.down {
+			liftTarget = 1
+		}
+		st.holdUntil = time.Time{}
+	} else if st.down {
 		liftTarget = 1
+	} else if !st.holdUntil.IsZero() {
+		if now.Before(st.holdUntil) {
+			// Keep a quick tap lifted long enough for the thumbnail to swell
+			// and fall back visibly.
+			liftTarget = 1
+			c.After(st.holdUntil.Sub(now))
+		} else {
+			st.holdUntil = time.Time{}
+		}
+	}
+	if liftTarget == 0 {
+		liftAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 360 * time.Millisecond, Bounce: 0.16}}
 	}
 	lift := liftTarget
 	if motionEnabled(scope) {
-		lift = root.AnimateTo("lift", liftTarget, quickSpring(scope))
+		lift = root.AnimateTo("lift", liftTarget, liftAnim)
 	}
 
 	onColor := opts.OnTint
@@ -184,11 +212,11 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 	}
 	trackCol := trackTarget
 	if motionEnabled(scope) {
-		trackCol = root.AnimateColor("track", trackTarget, ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut})
+		trackCol = root.AnimateColor("track", trackTarget, ui.Animation{Duration: 300 * time.Millisecond, Ease: ui.EaseOut})
 	}
 	root.Value(fmt.Sprintf("%v", *on))
 
-	e := clampFloat32(lift, 0, 1.15)
+	e := clampFloat32(lift, 0, 1.35)
 	lens := themedThumbLens(t, clampFloat32(e, 0, 1))
 	root.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, trackCol, r.H/2)
@@ -200,12 +228,12 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 		}
 		cx := offCenter + pos*travelX*dir
 		cy := r.Y + r.H/2
-		grow := clampFloat32(e, 0, 1)
-		lensW := thumbW + 18*grow
-		lensH := thumbH + 13*grow
+		grow := e
+		lensW := thumbW + 26*grow
+		lensH := thumbH + 18*grow
 		if e > 0.02 {
 			lensRect := ui.Rect{X: cx - lensW/2, Y: cy - lensH/2, W: lensW, H: lensH}
-			p.Shadow(lensRect, lensH/2, 0, 2, 5+2*grow, 0, ui.RGBA(0, 0, 0, 0.18+0.08*grow))
+			p.Shadow(lensRect, lensH/2, 0, 2, 5+3*grow, 0, ui.RGBA(0, 0, 0, 0.18+0.08*grow))
 			paintLens(p, lensRect, scope, lens, ui.Transparent)
 		}
 		faceOp := 1 - clampFloat32(e, 0, 1)

@@ -93,9 +93,11 @@ go run ./examples/gallery
   specular rim. On the CPU renderer, or with Reduce Transparency, lenses fall
   back to the glass plugin's Clear material.
 - Switch follows the reference 54×24 layout: a white 32×20 pill thumb on a
-  green/gray capsule track. Holding it lifts the thumb into a clear
-  refracting glass lens that grows past the track and pinches/minifies the
-  track and content it covers so they look shrunken through the glass;
+  green/gray capsule track. Holding or tapping it lifts the thumb into a clear refracting glass lens
+  (about 58×38 at full lift, with spring overshoot) that grows past the track
+  and pinches/minifies the track and content it covers so they look shrunken
+  through the glass; a quick tap stays lifted briefly so the swell is
+  visible before it falls back;
   dragging moves it across
   with rubber-band resistance and previews the landing side, committing on
   release, while a tap (or Space/Enter) toggles it.
