@@ -558,7 +558,7 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 			icon: theme.IconRefresh,
 			tip:  a.t("recent.refresh"),
 			onClick: func() {
-				a.loadRecentItems(t, false)
+				a.loadRecentItemsFresh(t, false)
 			},
 		})
 	case t.appResourceView():

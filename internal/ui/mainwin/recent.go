@@ -211,6 +211,14 @@ func (a *App) refreshVisibleRecentTabsOnFocus() {
 }
 
 func (a *App) loadRecentItems(t *Tab, resetScroll bool) {
+	a.loadRecentItemsMode(t, resetScroll, false)
+}
+
+func (a *App) loadRecentItemsFresh(t *Tab, resetScroll bool) {
+	a.loadRecentItemsMode(t, resetScroll, true)
+}
+
+func (a *App) loadRecentItemsMode(t *Tab, resetScroll bool, fresh bool) {
 	if t == nil || !t.recentView() {
 		return
 	}
@@ -236,6 +244,9 @@ func (a *App) loadRecentItems(t *Tab, resetScroll bool) {
 	collectFn := func() ([]recent.Item, error) {
 		if a.eng == nil || a.eng.Recent == nil {
 			return nil, nil
+		}
+		if fresh {
+			return a.eng.Recent.CollectFresh(ctx, subTab, recent.DefaultLimit)
 		}
 		return a.eng.Recent.Collect(ctx, subTab, recent.DefaultLimit)
 	}
