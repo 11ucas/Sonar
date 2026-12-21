@@ -76,6 +76,15 @@ func TestSelectExpandsInPlaceAndChooses(t *testing.T) {
 	if value != "Banana" {
 		t.Fatalf("value = %q, want Banana", value)
 	}
+	// While folding closed after choosing another option, the panel keeps the
+	// old choice's placement and highlight (no jump to the new option).
+	if b, ok := tt.Find("Broccoli"); ok {
+		if d := (b.Y + b.H/2 - 40) - trigCenterY; d < -4 || d > 4 {
+			t.Fatalf("panel jumped on closing: old chosen row moved by %.1f", d)
+		}
+	} else {
+		t.Fatalf("panel missing while closing: %v", tt.Texts())
+	}
 	tt.Advance(600 * time.Millisecond)
 	if tt.FramePending() {
 		t.Fatal("select closing did not settle")

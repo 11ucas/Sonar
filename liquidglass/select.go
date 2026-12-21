@@ -72,10 +72,66 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 	style := opts.Style.withDefaults(scope, selectTriggerH/2)
 	mat := glassMaterial(scope, style, false)
 
-	selectedLabel, selectedIcon := *value, opts.Icon
+	innerPad := selectPanelPad + selectBorder
+	contentH := float32(0)
+	rowCenters := map[string]float32{}
+	cursor := innerPad
+	groupCount := 0
+	for _, g := range groups {
+		if len(g.Options) == 0 {
+			continue
+		}
+		if groupCount > 0 {
+			contentH += selectSepH
+			cursor += selectSepH
+		}
+		if g.Label != "" {
+			contentH += selectGroupH
+			cursor += selectGroupH
+		}
+		for _, o := range g.Options {
+			rowCenters[o.Value] = cursor + selectOptionH/2
+			cursor += selectOptionH
+		}
+		contentH += float32(len(g.Options)) * selectOptionH
+		groupCount++
+	}
+	fullH := 2*innerPad + contentH
+	if fullH < selectTriggerH {
+		fullH = selectTriggerH
+	}
+
+	root := ui.Box(c)
+	open := ui.Local(root, "open", func() bool { return false })
+	closing := ui.Local(root, "closing", func() bool { return false })
+	shown := ui.Local(root, "shown", func() bool { return false })
+	prev := ui.Local(root, "prev", func() string { return *value })
+	frozenValue := ui.Local(root, "frozenValue", func() string { return *value })
+	frozenOffset := ui.Local(root, "frozenOffset", func() float32 { return 0 })
+	if *value != *prev {
+		*prev = *value
+		if opts.OnChange != nil {
+			opts.OnChange(*value)
+		}
+	}
+	// The select closed since the last pass: keep the list until the frame
+	// has folded back into the trigger.
+	if !*open && *shown {
+		*open, *closing = true, true
+	}
+	// While folding closed after a choice, keep the old choice's label,
+	// highlight and panel placement frozen. Otherwise the panel would jump
+	// to the newly chosen row's position as soon as the list starts closing.
+	dispValue := *value
+	if *closing {
+		dispValue = *frozenValue
+	} else {
+		*frozenValue = *value
+	}
+	selectedLabel, selectedIcon := dispValue, opts.Icon
 	for _, g := range groups {
 		for _, o := range g.Options {
-			if o.Value != *value {
+			if o.Value != dispValue {
 				continue
 			}
 			if o.Label != "" {
@@ -92,65 +148,26 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 			selectedLabel = "Select"
 		}
 	}
-
-	innerPad := selectPanelPad + selectBorder
-	contentH := float32(0)
-	selectedRowCenter := selectTriggerH / 2
-	foundSelected := false
-	cursor := innerPad
-	groupCount := 0
-	for _, g := range groups {
-		if len(g.Options) == 0 {
-			continue
-		}
-		if groupCount > 0 {
-			contentH += selectSepH
-			cursor += selectSepH
-		}
-		if g.Label != "" {
-			contentH += selectGroupH
-			cursor += selectGroupH
-		}
-		for _, o := range g.Options {
-			if !foundSelected && o.Value == *value {
-				selectedRowCenter = cursor + selectOptionH/2
-				foundSelected = true
-			}
-			cursor += selectOptionH
-		}
-		contentH += float32(len(g.Options)) * selectOptionH
-		groupCount++
-	}
-	fullH := 2*innerPad + contentH
-	if fullH < selectTriggerH {
-		fullH = selectTriggerH
-	}
 	// Keep the chosen option at the trigger's absolute position: the panel
 	// is placed so that the chosen row's center coincides with the trigger's
 	// center, which means the list grows around the selection (upwards for a
 	// choice near the end, downwards for a choice near the start).
+	selectedRowCenter := selectTriggerH / 2
+	if rc, ok := rowCenters[dispValue]; ok {
+		selectedRowCenter = rc
+	}
 	panelOffsetY := float32(0)
-	if foundSelected {
+	if _, ok := rowCenters[dispValue]; ok {
 		panelOffsetY = selectTriggerH/2 - selectedRowCenter
 	}
-	startCenterY := selectTriggerH/2 - panelOffsetY
-
-	root := ui.Box(c)
-	open := ui.Local(root, "open", func() bool { return false })
-	closing := ui.Local(root, "closing", func() bool { return false })
-	shown := ui.Local(root, "shown", func() bool { return false })
-	prev := ui.Local(root, "prev", func() string { return *value })
-	if *value != *prev {
-		*prev = *value
-		if opts.OnChange != nil {
-			opts.OnChange(*value)
-		}
+	if !*closing {
+		*frozenOffset = panelOffsetY
 	}
-	// The select closed since the last pass: keep the list until the drop
-	// has shrunk back into the trigger.
-	if !*open && *shown {
-		*open, *closing = true, true
+	useOffset := panelOffsetY
+	if *closing {
+		useOffset = *frozenOffset
 	}
+	startCenterY := selectTriggerH/2 - useOffset
 
 	root.Children(func() {
 		sel := ui.SelectBaseOpen(c, value, open)
@@ -231,7 +248,7 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 		// absolute position. Matching the panel's size means MyGo's window
 		// collision check only nudges the panel inside the window when it truly
 		// overflows, instead of flipping it to the other side of a small anchor.
-		anchor := ui.Box(c).Absolute().Left(0).Top(panelOffsetY).
+		anchor := ui.Box(c).Absolute().Left(0).Top(useOffset).
 			Width(width).Height(fullH).PassThrough()
 		panel := sel.Popup(func(panel ui.Element) {
 			panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorTopStart).
@@ -281,7 +298,7 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 								if label == "" {
 									label = option.Value
 								}
-								selected := *value == option.Value
+								selected := dispValue == option.Value
 								item := sel.Item(option.Value).Row().Height(selectOptionH).Radius(14).
 									Padding(0, 10).Gap(10).AlignItems(ui.Center).Disabled(option.Disabled)
 								if selected || item.Highlighted() {

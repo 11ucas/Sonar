@@ -120,7 +120,9 @@ Menus melt into a liquid drop: the trigger shrinks away while a rounded
   rectangle stretches taller (with a slight liquid width bulge) around the
   chosen row into the full list panel, keeping the chosen option at the
   trigger's absolute position while the list content fades in clipped to the
-  frame; closing folds the panel back into the trigger pill.
+  frame; closing folds the panel back into the trigger pill (while folding close after
+a new choice, the old choice's placement and highlight stay frozen so the
+panel does not jump to the new row).
 - Motion uses MyGo springs (`ui.AnimateTo`). When a scope has
   `ReduceMotion` set, or MyGo's Reduce Motion preference is on, positions
   jump directly while drags still follow the pointer.
