@@ -96,6 +96,12 @@ go run ./examples/gallery
   a rounded capsule, slightly wider than tall), then swell and open into
   transparent, refracting liquid glass lenses while pressed or dragged.
   Highlights and rim light are kept subtle so content stays the focus.
+- Selects and menus melt into a liquid drop: the trigger shrinks away while
+  a rounded glass drop grows from it to the final panel (for Selects the
+  chosen row stays at the trigger's absolute position, so the list adapts
+  upward or downward around it), content settling from slightly enlarged
+  and faded, and the drop shrinks back into the trigger on close. Context
+  menus grow out of the click point.
 - Motion uses MyGo springs (`ui.AnimateTo`). When a scope has
   `ReduceMotion` set, or MyGo's Reduce Motion preference is on, positions
   jump directly while drags still follow the pointer.

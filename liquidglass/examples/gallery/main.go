@@ -405,17 +405,19 @@ func (a *app) menusPage(c *ui.Context) {
 		FontSize(13).TextColor(t.TextMuted)
 	demoBackdrop(c, "Menus", "Open the menu or right-click the file row.", func() {
 		items := []liquidglass.MenuItem{
-			{Label: "Rename", ShortcutMods: ui.Cmd, ShortcutKey: ui.KeyR, OnChoose: func() { a.lastAction = "Rename" }},
-			{Label: "Duplicate", OnChoose: func() { a.lastAction = "Duplicate" }},
+			{Label: "Options", Heading: true},
+			{Label: "Rename", Icon: iconFolder, Shortcut: "⌘R", OnChoose: func() { a.lastAction = "Rename" }},
+			{Label: "Share", Icon: iconShare, Subtitle: "Send to a contact", OnChoose: func() { a.lastAction = "Share" }},
+			{Label: "Duplicate", Icon: iconLayers, OnChoose: func() { a.lastAction = "Duplicate" }},
+			{Label: "Pinned", Icon: iconStar, Checkable: true, Checked: a.checked, OnChoose: func() { a.checked = !a.checked; a.lastAction = "Toggled pinned" }},
 			{Separator: true},
-			{Label: "Pinned", Checkable: true, Checked: a.checked, OnChoose: func() { a.checked = !a.checked; a.lastAction = "Toggled pinned" }},
-			{Label: "Sort by", Submenu: []liquidglass.MenuItem{
+			{Label: "Sort by", Icon: iconSearch, Submenu: []liquidglass.MenuItem{
 				{Label: "Name", Radio: true, Checked: a.sortBy == "Name", OnChoose: func() { a.sortBy = "Name"; a.lastAction = "Sort by Name" }},
 				{Label: "Date", Radio: true, Checked: a.sortBy == "Date", OnChoose: func() { a.sortBy = "Date"; a.lastAction = "Sort by Date" }},
 				{Label: "Size", Radio: true, Checked: a.sortBy == "Size", OnChoose: func() { a.sortBy = "Size"; a.lastAction = "Sort by Size" }},
 			}},
 			{Separator: true},
-			{Label: "Move to Trash", Danger: true, OnChoose: func() { a.lastAction = "Moved to Trash" }},
+			{Label: "Move to Trash", Icon: iconTrash, Danger: true, OnChoose: func() { a.lastAction = "Moved to Trash" }},
 		}
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 			liquidglass.Menu(c, "Options", items, liquidglass.MenuOptions{Scope: &scope, Icon: iconGear})

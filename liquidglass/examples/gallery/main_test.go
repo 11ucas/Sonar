@@ -66,6 +66,7 @@ func TestGalleryMenuPage(t *testing.T) {
 	if err := tt.Click("Options"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(600 * time.Millisecond)
 	if !tt.HasText("Move to Trash") {
 		t.Fatalf("menu did not open: %v", tt.Texts())
 	}
@@ -74,6 +75,10 @@ func TestGalleryMenuPage(t *testing.T) {
 	}
 	if a.lastAction != "Moved to Trash" {
 		t.Fatalf("lastAction = %q", a.lastAction)
+	}
+	tt.Advance(600 * time.Millisecond)
+	if tt.HasText("Move to Trash") {
+		t.Fatalf("menu did not close: %v", tt.Texts())
 	}
 }
 

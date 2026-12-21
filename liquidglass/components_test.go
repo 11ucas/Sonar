@@ -240,6 +240,10 @@ func TestMenuChoosesItemAndSubmenu(t *testing.T) {
 	if err := tt.Click("Options"); err != nil {
 		t.Fatal(err)
 	}
+	if !tt.FramePending() {
+		t.Fatal("menu did not animate opening")
+	}
+	tt.Advance(600 * time.Millisecond)
 	if !tt.HasText("Rename") {
 		t.Fatalf("menu did not open, texts = %v", tt.Texts())
 	}
@@ -249,10 +253,12 @@ func TestMenuChoosesItemAndSubmenu(t *testing.T) {
 	if chosen != "rename" {
 		t.Fatalf("chosen = %q, want rename", chosen)
 	}
+	tt.Advance(600 * time.Millisecond)
 	// Open again and pick a submenu item.
 	if err := tt.Click("Options"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(600 * time.Millisecond)
 	if err := tt.Click("Sort"); err != nil {
 		t.Fatal(err)
 	}
@@ -282,6 +288,7 @@ func TestContextMenuOpensOnRightClick(t *testing.T) {
 	if err := tt.RightClick("Report.txt"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(600 * time.Millisecond)
 	if !tt.HasText("Archive") {
 		t.Fatalf("context menu did not open, texts = %v", tt.Texts())
 	}
