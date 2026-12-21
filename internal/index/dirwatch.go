@@ -97,7 +97,7 @@ func (dw *DirWatcher) loop() {
 			if !ok {
 				return
 			}
-			if ev.Op&(fsnotify.Create|fsnotify.Remove|fsnotify.Rename|fsnotify.Write|fsnotify.Chmod) != 0 {
+			if ev.Op&(fsnotify.Create|fsnotify.Remove|fsnotify.Rename|fsnotify.Write) != 0 {
 				dirty[filepath.Clean(filepath.Dir(ev.Name))] = true
 			}
 		case _, ok := <-dw.watcher.Errors:

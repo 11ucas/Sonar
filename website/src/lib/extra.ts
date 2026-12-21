@@ -49,7 +49,7 @@ export interface ExtraContent {
 export const extraByLang: Record<Lang, ExtraContent> = {
   zh: {
     metaDescription:
-      '面向 macOS、Windows、Linux 与 Android 共享端的跨平台文件管理器。基于 Go 与 MyGo 原生 GPU 界面，集全局搜索、多格式预览、SSH/Sonar Connect 远程设备、多云对象存储、Git Project 模式、暂存空间与 Finder 原生标签。',
+      '面向 macOS、Windows、Linux 与 Android 共享端的跨平台文件管理器。基于 Go 与 MyGo 原生 GPU 界面，集全局搜索、多格式预览、SSH/Sonar Connect 远程设备、多云对象存储、Dev Mode、暂存空间与 Finder 原生标签。',
     hero: {
       titleLead: '管理你所有设备的',
       titleAccent: '文件资源',
@@ -125,7 +125,7 @@ export const extraByLang: Record<Lang, ExtraContent> = {
           chips: ['SSH / SFTP', 'Sonar Connect', 'S3 · R2 · OSS', 'COS · Kodo · TOS'],
         },
         git: {
-          summary: '打开含 .git 的目录自动进入 Git Project 模式，分支、worktree 与修改状态一眼可见。',
+          summary: '打开含 .git 的目录自动进入 Dev Mode：右侧侧栏管理分支、worktree、Changes diff 与 Pull Request，默认编辑代码文件。',
         },
         space: {
           summary: '跨主机暂存区按 5 分钟时间窗分组，支持批量复制、移动与原地压缩。',
@@ -203,7 +203,7 @@ export const extraByLang: Record<Lang, ExtraContent> = {
   },
   en: {
     metaDescription:
-      'A cross-platform file manager for macOS, Windows and Linux, built with Go & MyGo. Global search, rich previews, remote SSH/Sonar Connect devices, multi-cloud object storage, Git Project mode, Sonar Space and Finder tags.',
+      'A cross-platform file manager for macOS, Windows and Linux, built with Go & MyGo. Global search, rich previews, remote SSH/Sonar Connect devices, multi-cloud object storage, Dev Mode, Sonar Space and Finder tags.',
     hero: {
       titleLead: 'Manage files across ',
       titleAccent: 'all your devices',
@@ -279,7 +279,7 @@ export const extraByLang: Record<Lang, ExtraContent> = {
           chips: ['SSH / SFTP', 'Sonar Connect', 'S3 · R2 · OSS', 'COS · Kodo · TOS'],
         },
         git: {
-          summary: 'Opening a folder with .git enters Git Project mode — branches, worktrees and dirty state at a glance.',
+          summary: 'Opening a folder with .git enters Dev Mode — manage branches, worktrees, Changes diffs and pull requests in the right sidebar, with code files editable by default.',
         },
         space: {
           summary: 'A cross-host staging area grouped by 5-minute windows with batch copy, move and in-place compression.',

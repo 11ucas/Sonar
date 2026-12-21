@@ -662,18 +662,41 @@ func (a *App) viewCollapsedSidebarControls(c *ui.Context, wsPadLeft float32) {
 }
 
 func (a *App) viewWorkspace(c *ui.Context) {
-	if active := a.activeLocalJobs(); len(active) > 0 {
-		ui.Column(c).Fill().Background(a.palette.BgCanvas).Children(func() {
-			a.viewLocalOpsBanner(c, active)
-			ui.Box(c).Grow(1).FillWidth().Children(func() {
-				a.viewDirArea(c)
+	p := a.palette
+	renderMain := func() {
+		if active := a.activeLocalJobs(); len(active) > 0 {
+			ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
+				a.viewLocalOpsBanner(c, active)
+				ui.Box(c).Grow(1).FillWidth().Children(func() {
+					a.viewDirArea(c)
+				})
 			})
+			return
+		}
+		ui.Box(c).Fill().Background(p.BgCanvas).Children(func() {
+			a.viewDirArea(c)
+		})
+	}
+	if devTab := a.activeDevModeTab(); devTab != nil {
+		singlePane := a.dirLeafCount() == 1
+		ui.Box(c.Key("workspace:dev-mode")).Fill().Background(p.BgCanvas).Children(func() {
+			ui.Row(c.Key("workspace:dev-mode-row")).Fill().Children(func() {
+				ui.Box(c.Key("workspace:dev-main")).Grow(1).MinWidth(0).FillHeight().Children(func() {
+					renderMain()
+				})
+				a.viewDevModeSidebar(c, devTab)
+			})
+			// Dev Mode's top bar spans the entire workspace, passing across the
+			// right-hand Dev sidebar so sidebar content starts beneath it.
+			if singlePane {
+				if pane := a.activeDirPane(); pane != nil {
+					a.viewDirPaneTopBar(c, pane, pane.activeTab(), dirPanePos{topEdge: true, topLeft: true, topRight: true}, 1)
+				}
+			}
 		})
 		return
 	}
-	ui.Box(c).Fill().Background(a.palette.BgCanvas).Children(func() {
-		a.viewDirArea(c)
-	})
+	renderMain()
 }
 
 // filePaneEdgeInset keeps file pane content away from the pane edges.
@@ -1116,6 +1139,7 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 			}
 		}
 		syncIconClicked := false
+		rowActionClicked := false
 		row.Children(func() {
 			// Name column (checkbox + indent guides + disclosure chevron + icon + filename)
 			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(6).Children(func() {
@@ -1166,10 +1190,55 @@ func (a *App) viewTreeEntries(c *ui.Context, t *Tab, cols fileListColumns, dragS
 				a.viewEntryCloudStatus(c, t, ent, &pendingAction)
 			})
 			a.viewFileListMetaCells(c, ent, cols)
+			if hovered && a.isGitProjectMode(t) && ent.IsDir && !isMacApp && !t.directorySearching() {
+				actions := ui.Row(c.Key("dev-folder-actions:" + ent.Path)).Shrink(0).AlignItems(ui.Center).Gap(2)
+				actions.Children(func() {
+					newFileBtn := ui.Box(c.Key("dev-folder-new-file:"+ent.Path)).Size(22, 22).Radius(5).Shrink(0).
+						AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
+						Role(ui.RoleButton).Label(a.t("menu.new_file"))
+					a.glassTooltip(c, newFileBtn, a.t("menu.new_file"))
+					newFileCol := p.TextMuted
+					if newFileBtn.Hovered() {
+						newFileBtn.Background(p.BgActive)
+						newFileCol = p.TextPrimary
+					}
+					newFileBtn.Children(func() {
+						ui.Icon(c, theme.IconFilePlus).Size(13, 13).TextColor(newFileCol)
+					})
+					if newFileBtn.Clicked() {
+						rowActionClicked = true
+						a.markWindowInteracted()
+						a.focusPaneForTab(t)
+						a.openNewFileDialogInDir(t, ent.Path)
+					}
+
+					newFolderBtn := ui.Box(c.Key("dev-folder-new-folder:"+ent.Path)).Size(22, 22).Radius(5).Shrink(0).
+						AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
+						Role(ui.RoleButton).Label(a.t("menu.new_folder"))
+					a.glassTooltip(c, newFolderBtn, a.t("menu.new_folder"))
+					newFolderCol := p.TextMuted
+					if newFolderBtn.Hovered() {
+						newFolderBtn.Background(p.BgActive)
+						newFolderCol = p.TextPrimary
+					}
+					newFolderBtn.Children(func() {
+						ui.Icon(c, theme.IconFolderPlus).Size(13, 13).TextColor(newFolderCol)
+					})
+					if newFolderBtn.Clicked() {
+						rowActionClicked = true
+						a.markWindowInteracted()
+						a.focusPaneForTab(t)
+						a.openNewFolderDialogInDir(t, ent.Path)
+					}
+				})
+			}
 		})
 		target := ent
-		if !syncIconClicked && a.handleEntryClick(c, row, t, i, ent, menuOpen, func(mods ui.Modifiers) {
+		if !syncIconClicked && !rowActionClicked && a.handleEntryClick(c, row, t, i, ent, menuOpen, func(mods ui.Modifiers) {
 			if target.IsDir && !a.isLocalMacApp(target) && mods == 0 {
+				if a.isGitProjectMode(t) {
+					a.recordDevModeFolderClick(t, target.Path)
+				}
 				a.toggleTreeDir(t, target.Path)
 			}
 		}, &pendingAction) {

@@ -242,7 +242,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
     featuresSection: {
       title: '八个亮点，一个窗口',
       subtitle:
-        '简洁的多端界面、全局搜索、多格式预览、多设备与对象存储、Git Project 模式、暂存空间、Finder 原生标签，以及基于 MyGo 的性能与内存。',
+        '简洁的多端界面、全局搜索、多格式预览、多设备与对象存储、Dev Mode、暂存空间、Finder 原生标签，以及基于 MyGo 的性能与内存。',
       items: [
         {
           id: 'platforms',
@@ -289,11 +289,11 @@ export const contentByLang: Record<Lang, SiteContent> = {
         },
         {
           id: 'git',
-          eyebrow: '05 · GIT PROJECT',
-          title: 'Git Project 模式',
+          eyebrow: '05 · DEV MODE',
+          title: 'Dev Mode',
           description:
-            '打开包含 `.git` 的目录会自动进入 Git Project 模式：树形视图、隐藏文件与预览区自动就绪，工具栏显示分支和工作树胶囊，可切换或新建分支 / worktree，并一眼看出仓库状态。',
-          media: [{ asset: 'git', alt: 'Git Project 模式与分支、工作树弹层' }],
+            '打开包含 `.git` 的目录会自动进入 Dev Mode：树形视图、隐藏文件、预览区与右侧固定 Dev 侧栏自动就绪，可管理分支 / worktree、审阅 Changes diff、查看 Pull Request，并默认编辑 Code / JSON / Markdown。',
+          media: [{ asset: 'git', alt: 'Dev Mode 与分支、工作树弹层' }],
         },
         {
           id: 'space',
@@ -514,7 +514,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
     featuresSection: {
       title: 'Eight highlights, one window',
       subtitle:
-        'One consistent cross-platform interface, global search, rich previews, remote devices and object storage, Git Project mode, Sonar Space, native Finder tags, and MyGo-powered speed and memory.',
+        'One consistent cross-platform interface, global search, rich previews, remote devices and object storage, Dev Mode, Sonar Space, native Finder tags, and MyGo-powered speed and memory.',
       items: [
         {
           id: 'platforms',
@@ -561,11 +561,11 @@ export const contentByLang: Record<Lang, SiteContent> = {
         },
         {
           id: 'git',
-          eyebrow: '05 · GIT PROJECT',
-          title: 'Git Project mode',
+          eyebrow: '05 · DEV MODE',
+          title: 'Dev Mode',
           description:
-            'Opening a folder that contains `.git` automatically enters Git Project mode: tree view, hidden files and preview turn on, branch and worktree pills appear in the toolbar, and you can switch or create branches and worktrees while spotting dirty state at a glance.',
-          media: [{ asset: 'git', alt: 'Git Project mode with branch and worktree popovers' }],
+            'Opening a folder that contains `.git` automatically enters Dev Mode: tree view, hidden files, preview and the fixed right-hand Dev sidebar turn on. Manage branches and worktrees, review Changes diffs, check pull requests, and edit Code / JSON / Markdown by default.',
+          media: [{ asset: 'git', alt: 'Dev Mode with branch and worktree popovers' }],
         },
         {
           id: 'space',

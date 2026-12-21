@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     type: "website",
     title: "Sonar — Manage Files Across All Your Devices",
     description:
-      "A cross-platform file manager for macOS, Windows and Linux, built with Go & MyGo. Global search, rich previews, remote SSH/Sonar Connect devices, multi-cloud object storage, Git Project mode, Sonar Space and Finder tags.",
+      "A cross-platform file manager for macOS, Windows and Linux, built with Go & MyGo. Global search, rich previews, remote SSH/Sonar Connect devices, multi-cloud object storage, Dev Mode, Sonar Space and Finder tags.",
   },
 };
 

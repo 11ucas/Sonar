@@ -52,6 +52,19 @@ func (a *App) previewSplitBounds() (sideMin, mainMin float32) {
 	return previewSplitBoundsForLeafCount(leafCount)
 }
 
+func (a *App) dirLeafCount() int {
+	if a.dirRoot != nil {
+		if n := a.dirRoot.leafCount(); n > 0 {
+			return n
+		}
+	}
+	return 1
+}
+
+func (a *App) previewSplitBoundsForActiveTab(t *Tab) (sideMin, mainMin float32) {
+	return a.previewSplitBoundsForTab(t, a.dirLeafCount())
+}
+
 func (a *App) estimateDirPaneWidth(t *Tab) float32 {
 	if t != nil && t.lastDirPaneWidth > 0 {
 		return t.lastDirPaneWidth
@@ -70,6 +83,9 @@ func (a *App) estimateDirPaneWidth(t *Tab) float32 {
 		side = fitCollapsibleSplitSize(side, w, splitGap, 180, 320, 0)
 		workspace -= side + splitGap
 	}
+	if a.activeDevModeTab() != nil {
+		workspace -= devSidebarWidth
+	}
 	if workspace < 0 {
 		workspace = 0
 	}
@@ -82,6 +98,9 @@ func (a *App) estimateDirPaneWidth(t *Tab) float32 {
 func (a *App) previewTabWidthTier(dirTab *Tab, pt *PreviewTab) PreviewWidthTier {
 	if pt == nil || pt.Path == "" {
 		return PreviewTierNarrow
+	}
+	if pt.IsChanges {
+		return PreviewTierWide
 	}
 	followsDirectory := dirTab != nil && !pt.Pinned
 	if followsDirectory && (dirTab.ErrMsg != "" || dirTab.DirAccess != nil) {
@@ -157,6 +176,13 @@ func (a *App) computeAdaptivePreviewWidth(t *Tab, total, sideMin, mainMin float3
 	if target > spec.max {
 		target = spec.max
 	}
+	if a.isGitProjectMode(t) {
+		// Dev Mode: the directory pane defaults to its minimum width so the
+		// preview fills the remaining workspace left of the Dev sidebar.
+		width = fitCollapsibleSplitSize(total-mainMin, total, 0, sideMin, 0, mainMin)
+		key = fmt.Sprintf("%d:dev:%t", tier, hasHorizSplit)
+		return key, tier, width
+	}
 	if hasHorizSplit {
 		horizFloor := float32(math.Round(float64(total) * 0.58))
 		if horizFloor < 640 {
@@ -185,7 +211,7 @@ func (a *App) syncTabAdaptivePreviewWidth(t *Tab, total float32) {
 	if t.PreviewWidthManual {
 		return
 	}
-	sideMin, mainMin := a.previewSplitBounds()
+	sideMin, mainMin := a.previewSplitBoundsForActiveTab(t)
 	key, tier, targetW := a.computeAdaptivePreviewWidth(t, total, sideMin, mainMin)
 	if t.previewSettledOpen && t.previewAdaptiveKey != "" && key != t.previewAdaptiveKey {
 		t.previewWidthAnimating = true
@@ -224,7 +250,7 @@ func (a *App) resetTabPreviewWidthAdaptive(t *Tab, total float32) float32 {
 	} else {
 		total = a.estimateDirPaneWidth(t)
 	}
-	sideMin, mainMin := a.previewSplitBounds()
+	sideMin, mainMin := a.previewSplitBoundsForActiveTab(t)
 	key, tier, targetW := a.computeAdaptivePreviewWidth(t, total, sideMin, mainMin)
 	t.previewAdaptiveKey = key
 	t.previewAdaptiveTier = tier
