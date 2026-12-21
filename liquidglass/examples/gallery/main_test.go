@@ -138,7 +138,7 @@ func TestGalleryPagerPage(t *testing.T) {
 	if !ok {
 		t.Fatalf("long page control not found")
 	}
-	tt.ClickAt(rect.X+12+10+2*20, rect.Y+rect.H/2)
+	tt.ClickAt(rect.X+12+8+2*16, rect.Y+rect.H/2)
 	if a.pageIndexLong != 2 {
 		t.Fatalf("pageIndexLong = %d, want 2", a.pageIndexLong)
 	}

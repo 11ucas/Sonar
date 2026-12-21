@@ -410,7 +410,7 @@ func (a *app) morphPage(c *ui.Context) {
 func (a *app) pagerPage(c *ui.Context) {
 	scope := a.scope(c)
 	t := c.Theme()
-	ui.Text(c, "Page Control is a glass pill with page dots and a lens on the current page. Click, drag across the dots to scrub, or use the arrow keys once focused.").
+	ui.Text(c, "Page Control is a glass pill of small page dots with a brighter, larger dot on the current page; edge dots shrink when more pages lie past them. Click, drag across the dots to scrub, or use the arrow keys once focused.").
 		FontSize(13).TextColor(t.TextMuted)
 	demoBackdrop(c, "Page Control", "Click, drag across the dots, or use the arrow keys.", func() {
 		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {

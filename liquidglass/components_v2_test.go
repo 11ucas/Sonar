@@ -63,7 +63,7 @@ func TestPageControlClickDragAndKeys(t *testing.T) {
 	if !ok {
 		t.Fatal("page control not found")
 	}
-	dotX := func(i int) float32 { return rect.X + 12 + 10 + float32(i)*20 }
+	dotX := func(i int) float32 { return rect.X + 12 + 8 + float32(i)*16 }
 	cy := rect.Y + rect.H/2
 	// Click the third dot.
 	tt.ClickAt(dotX(2), cy)
@@ -100,7 +100,7 @@ func TestPageControlWindowFollowsPage(t *testing.T) {
 	}
 	tt := ui.NewTester(view, 320, 120)
 	rect, _ := tt.Find("Pages")
-	dotX := func(i int) float32 { return rect.X + 12 + 10 + float32(i)*20 }
+	dotX := func(i int) float32 { return rect.X + 12 + 8 + float32(i)*16 }
 	cy := rect.Y + rect.H/2
 	tt.ClickAt(dotX(2), cy)
 	if page != 2 {
@@ -269,5 +269,83 @@ func TestActionSheetActionsCancelAndClose(t *testing.T) {
 	tt.Advance(700 * time.Millisecond)
 	if tt.HasText("Choose action") {
 		t.Fatal("action sheet did not close after Cancel")
+	}
+}
+
+func TestPageControlEdgeAndSelectedDots(t *testing.T) {
+	scope := NewScope(DefaultTheme(false))
+	page := 5
+	view := func(c *ui.Context) {
+		ui.Box(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
+			ui.Row(c).Center().Fill().Children(func() {
+				PageControl(c, &page, 12, PageControlOptions{Scope: &scope, Label: "Pages", MaxVisible: 5})
+			})
+		})
+	}
+	tt := ui.NewTester(view, 320, 120)
+	tt.Advance(400 * time.Millisecond)
+	rect, _ := tt.Find("Pages")
+	img := tt.Image()
+	sample := func(x, y int) uint8 {
+		o := img.PixOffset(x, y)
+		return img.Pix[o]
+	}
+	cy := int(rect.Y + rect.H/2)
+	activeX := int(rect.X + 12 + 8 + 2*16)
+	if got := sample(activeX, cy); got > 120 {
+		t.Fatalf("active dot pixel = %d, want dark", got)
+	}
+	edgeX := int(rect.X + 12 + 8)
+	if got := sample(edgeX+3, cy); got < 240 {
+		t.Fatalf("edge dot is not smaller: pixel at +3 = %d, want background", got)
+	}
+	normalX := int(rect.X + 12 + 8 + 16)
+	if got := sample(normalX+3, cy); got > 230 {
+		t.Fatalf("normal dot missing at +3: pixel = %d", got)
+	}
+}
+
+func TestPageControlExtendedKeysAndDisabled(t *testing.T) {
+	scope := NewScope(DefaultTheme(true))
+	page := 4
+	view := func(c *ui.Context) {
+		ui.Box(c).Fill().Padding(24).Children(func() {
+			PageControl(c, &page, 10, PageControlOptions{Scope: &scope, Label: "Pages", MaxVisible: 5})
+		})
+	}
+	tt := ui.NewTester(view, 320, 120)
+	rect, _ := tt.Find("Pages")
+	tt.ClickAt(rect.X+12+8+2*16, rect.Y+rect.H/2)
+	if page != 4 {
+		t.Fatalf("page after click = %d, want 4", page)
+	}
+	tt.Key(0, ui.KeyPageUp)
+	if page != 9 {
+		t.Fatalf("page after PageUp = %d, want 9", page)
+	}
+	tt.Key(0, ui.KeyPageDown)
+	if page != 4 {
+		t.Fatalf("page after PageDown = %d, want 4", page)
+	}
+	tt.Key(0, ui.KeyUp)
+	if page != 5 {
+		t.Fatalf("page after Up = %d, want 5", page)
+	}
+	tt.Key(0, ui.KeyDown)
+	if page != 4 {
+		t.Fatalf("page after Down = %d, want 4", page)
+	}
+
+	page2 := 1
+	view2 := func(c *ui.Context) {
+		ui.Box(c).Fill().Padding(24).Children(func() {
+			PageControl(c, &page2, 5, PageControlOptions{Scope: &scope, Label: "Disabled pages", Disabled: true})
+		})
+	}
+	tt2 := ui.NewTester(view2, 320, 120)
+	r2, _ := tt2.Find("Disabled pages")
+	tt2.ClickAt(r2.X+12+8+3*16, r2.Y+r2.H/2)
+	if page2 != 1 {
+		t.Fatalf("disabled page control changed to %d", page2)
 	}
 }
