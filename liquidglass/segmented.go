@@ -292,7 +292,7 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 			w := r.W / float32(n)
 			travel := clampFloat32(abs32(targetPos-idx), 0, 1.5)
 			scaleX := 1 + 0.26*travel + 0.24*press
-			scaleY := 1 - 0.10*travel + 0.24*press
+			scaleY := 1 - 0.10*travel + 0.60*press
 			if stretch > 1 {
 				scaleX += (stretch - 1) * 1.6
 			}
@@ -305,7 +305,7 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 				lensH = 4
 			}
 			cx := r.X + w*(idx+0.5)
-			lens := themedLens(t, t.ClearTint, t.ClearTint.Alpha(0.55), clampFloat32(press*0.85+travel*0.20, 0, 1))
+			lens := themedBarLens(t, clampFloat32(press*0.85+travel*0.20, 0, 1))
 			paintLens(p, ui.Rect{X: cx - lensW/2, Y: r.Y + (r.H-lensH)/2, W: lensW, H: lensH}, scope, lens, ui.Transparent)
 		})
 	})

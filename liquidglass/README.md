@@ -105,9 +105,12 @@ go run ./examples/gallery
   then swell and open into transparent, refracting liquid glass lenses that
   pinch and minify the content beneath them while pressed or dragged. Highlights and rim light are kept subtle so content
   stays the focus.
-- Tab bar and segmented lenses spring between items, stretch while traveling,
-and swell about 24% while pressed or after a tap (with a brief hold so the
-swell is visible) before settling back.
+- Tab bar lenses spring between items, stretch while traveling, and swell while
+pressed or after a tap (about 24% wider and 60% taller, with a brief hold so
+the swell is visible) before settling back. The taller lifted lens turns
+into clearer glass that pinches/minifies the covered label, bar and page
+content around its rim so they look shrunken through the glass. Segmented
+lenses spring between segments and stretch while traveling.
 
 Selects and menus melt into a liquid drop: the trigger shrinks away while
   a rounded glass drop grows from it to the final panel (for Selects the

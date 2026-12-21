@@ -88,3 +88,20 @@ func themedThumbLens(theme Theme, energy float32) LensOptions {
 	lens.Rim = lerp32(0.28, 0.65, e)
 	return lens
 }
+
+// themedBarLens is the traveling lens of a tab bar or segmented control. At
+// rest it is a subtle clear pill that leaves labels crisp; as it is pressed
+// or dragged it grows clearer and pinches/minifies what is beneath its rim,
+// sampling the page around the bar so the covered content looks shrunken
+// through the glass.
+func themedBarLens(theme Theme, energy float32) LensOptions {
+	lens := theme.Lens.withDefaults(theme)
+	e := clampFloat32(energy, 0, 1)
+	lens.Tint = theme.ClearTint.Mix(theme.ClearTint.Alpha(0.55), e)
+	lens.Magnify = lerp32(1, 0.9, e)
+	lens.Refraction = lerp32(0.04, 0, e)
+	lens.Pinch = lerp32(0.02, 0.72, e)
+	lens.Dispersion = lerp32(0.02, 0.09, e)
+	lens.Rim = lerp32(0.28, 0.65, e)
+	return lens
+}
