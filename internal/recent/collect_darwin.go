@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"runtime"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,22 +25,22 @@ const (
 )
 
 type spotlightRecentAPI struct {
-	stringCreate    func(uintptr, string, uint32) uintptr
-	stringGet       func(uintptr, *byte, int, uint32) bool
-	arrayCreate     func(uintptr, *uintptr, int, uintptr) uintptr
-	release         func(uintptr)
-	getTypeID       func(uintptr) uintptr
-	dateGetTypeID   func() uintptr
-	dateGetAbsTime  func(uintptr) float64
-	runLoop         func(uintptr, float64, bool) int32
-	queryCreate     func(uintptr, uintptr, uintptr, uintptr) uintptr
-	queryScope      func(uintptr, uintptr, uint32)
-	execute         func(uintptr, uint64) bool
-	done            func(uintptr) bool
-	count           func(uintptr) int
-	resultAt        func(uintptr, int) uintptr
-	copyAttr        func(uintptr, uintptr) uintptr
-	stop            func(uintptr)
+	stringCreate   func(uintptr, string, uint32) uintptr
+	stringGet      func(uintptr, *byte, int, uint32) bool
+	arrayCreate    func(uintptr, *uintptr, int, uintptr) uintptr
+	release        func(uintptr)
+	getTypeID      func(uintptr) uintptr
+	dateGetTypeID  func() uintptr
+	dateGetAbsTime func(uintptr) float64
+	runLoop        func(uintptr, float64, bool) int32
+	queryCreate    func(uintptr, uintptr, uintptr, uintptr) uintptr
+	queryScope     func(uintptr, uintptr, uint32)
+	execute        func(uintptr, uint64) bool
+	done           func(uintptr) bool
+	count          func(uintptr) int
+	resultAt       func(uintptr, int) uintptr
+	copyAttr       func(uintptr, uintptr) uintptr
+	stop           func(uintptr)
 }
 
 var loadSpotlightRecent = sync.OnceValues(func() (spotlightRecentAPI, error) {
@@ -83,13 +86,79 @@ var loadSpotlightRecent = sync.OnceValues(func() (spotlightRecentAPI, error) {
 
 func collectPlatformCandidates(ctx context.Context, kind TabKind, roots []string, since time.Time, ignoreNames map[string]struct{}, limit int) ([]candidate, error) {
 	cands, err := querySpotlightRecent(ctx, kind, roots, since, ignoreNames, limit)
-	if err == nil && (len(cands) > 0 || kind == TabOpened) {
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return walkRecentFiles(ctx, kind, roots, since, ignoreNames, limit)
+	}
+	hadSpotlight := len(cands) > 0
+	if kind != TabOpened {
+		cands = append(cands, collectDirectRootCandidates(kind, roots, since, ignoreNames, true)...)
+		sort.Slice(cands, func(i, j int) bool {
+			if !cands[i].Timestamp.Equal(cands[j].Timestamp) {
+				return cands[i].Timestamp.After(cands[j].Timestamp)
+			}
+			return cands[i].Path < cands[j].Path
+		})
+		if limit > 0 && len(cands) > limit {
+			cands = cands[:limit]
+		}
+	}
+	if hadSpotlight || kind == TabOpened {
 		return cands, nil
 	}
-	if kind == TabOpened {
-		return nil, err
+	// Spotlight also returns no results for directories it does not index
+	// (temporary folders, unindexed volumes), so retain the bounded walk as a
+	// fallback. Results are cached by Service so it does not run repeatedly.
+	walked, walkErr := walkRecentFiles(ctx, kind, roots, since, ignoreNames, limit)
+	if walkErr != nil {
+		if len(cands) > 0 {
+			return cands, nil
+		}
+		return nil, walkErr
 	}
-	return walkRecentFiles(ctx, kind, roots, since, ignoreNames, limit)
+	if len(walked) > 0 {
+		return walked, nil
+	}
+	return cands, nil
+}
+
+// spotlightQueryScopes returns the top-level subdirectories that Spotlight
+// should search. Searching individual allowed directories instead of the whole
+// root keeps ignored trees such as ~/Library out of the query entirely; files
+// directly under a root are collected separately by collectDirectRootCandidates.
+func spotlightQueryScopes(roots []string, ignoreNames map[string]struct{}) []string {
+	seen := make(map[string]struct{})
+	var scopes []string
+	for _, root := range roots {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			if strings.HasPrefix(name, ".") {
+				continue
+			}
+			if _, ignored := ignoreNames[name]; ignored {
+				continue
+			}
+			if strings.HasSuffix(strings.ToLower(name), ".app") {
+				continue
+			}
+			scope := filepath.Join(root, name)
+			if _, dup := seen[scope]; dup {
+				continue
+			}
+			seen[scope] = struct{}{}
+			scopes = append(scopes, scope)
+		}
+	}
+	return scopes
 }
 
 func spotlightDateAttr(kind TabKind) string {
@@ -119,6 +188,13 @@ func querySpotlightRecent(ctx context.Context, kind TabKind, roots []string, sin
 	if err != nil {
 		return nil, err
 	}
+	scopes := roots
+	if kind != TabOpened {
+		scopes = spotlightQueryScopes(roots, ignoreNames)
+		if len(scopes) == 0 {
+			return nil, nil
+		}
+	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
@@ -136,8 +212,8 @@ func querySpotlightRecent(ctx context.Context, kind TabKind, roots []string, sin
 		defer api.release(ref)
 	}
 
-	scope := make([]uintptr, len(roots))
-	for i, root := range roots {
+	scope := make([]uintptr, len(scopes))
+	for i, root := range scopes {
 		scope[i] = makeString(root)
 		if scope[i] == 0 {
 			return nil, errors.New("could not allocate Spotlight scope")
@@ -236,6 +312,9 @@ func querySpotlightRecent(ctx context.Context, kind TabKind, roots []string, sin
 			Path:      path,
 			Timestamp: ts,
 		})
+		if limit > 0 && len(out) >= limit {
+			break
+		}
 	}
 
 	sort.Slice(out, func(i, j int) bool {

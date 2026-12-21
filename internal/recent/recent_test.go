@@ -244,8 +244,8 @@ func TestServiceCollectMergesOpensFiltersAndCapsLimit(t *testing.T) {
 	})
 	svc.platformCollect = func(_ context.Context, _ TabKind, _ []string, _ time.Time, _ map[string]struct{}, _ int) ([]candidate, error) {
 		return []candidate{
-			{Path: f1, Timestamp: now.Add(-2 * time.Hour)},       // older than Sonar record
-			{Path: f2, Timestamp: now.Add(-30 * time.Minute)},    // Today
+			{Path: f1, Timestamp: now.Add(-2 * time.Hour)},    // older than Sonar record
+			{Path: f2, Timestamp: now.Add(-30 * time.Minute)}, // Today
 			{Path: fHidden, Timestamp: now.Add(-10 * time.Second)},
 			{Path: fIgnored, Timestamp: now.Add(-10 * time.Second)},
 			{Path: subDir, Timestamp: now.Add(-10 * time.Second)}, // directory must be excluded
@@ -273,6 +273,133 @@ func TestServiceCollectMergesOpensFiltersAndCapsLimit(t *testing.T) {
 	}
 	if len(limited) != 1 || limited[0].Entry.Path != f1 {
 		t.Fatalf("expected only f1 with limit=1, got %+v", limited)
+	}
+}
+
+func TestServiceCollectCachesAddedAndModified(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 8, 15, 0, 0, 0, time.UTC)
+	file := filepath.Join(dir, "recent.txt")
+	if err := os.WriteFile(file, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	modTime := now.Add(-time.Minute)
+	if err := os.Chtimes(file, modTime, modTime); err != nil {
+		t.Fatal(err)
+	}
+
+	calls := map[TabKind]int{}
+	svc := New(Options{
+		RootsFn: func() []string { return []string{dir} },
+		NowFn:   func() time.Time { return now },
+	})
+	svc.platformCollect = func(_ context.Context, kind TabKind, _ []string, _ time.Time, _ map[string]struct{}, _ int) ([]candidate, error) {
+		calls[kind]++
+		return []candidate{{Path: file, Timestamp: now.Add(-time.Minute)}}, nil
+	}
+
+	ctx := context.Background()
+	items, err := svc.Collect(ctx, TabModified, 10)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("first Collect(Modified) = %d items, err=%v", len(items), err)
+	}
+	if calls[TabModified] != 1 {
+		t.Fatalf("expected 1 platform collect, got %d", calls[TabModified])
+	}
+
+	// Second call within TTL reuses the cached result.
+	items, err = svc.Collect(ctx, TabModified, 10)
+	if err != nil || len(items) != 1 || calls[TabModified] != 1 {
+		t.Fatalf("cached Collect(Modified) = %d items, calls=%d, err=%v", len(items), calls[TabModified], err)
+	}
+
+	// A smaller limit is served from the same cache entry.
+	items, err = svc.Collect(ctx, TabModified, 1)
+	if err != nil || len(items) != 1 || calls[TabModified] != 1 {
+		t.Fatalf("limited cached Collect(Modified) = %d items, calls=%d, err=%v", len(items), calls[TabModified], err)
+	}
+
+	// A larger limit than cached requires a fresh platform scan.
+	if _, err = svc.Collect(ctx, TabModified, 20); err != nil {
+		t.Fatal(err)
+	}
+	if calls[TabModified] != 2 {
+		t.Fatalf("expected larger limit to recollect, calls=%d", calls[TabModified])
+	}
+
+	// Added and Modified use separate cache entries.
+	if _, err = svc.Collect(ctx, TabAdded, 10); err != nil {
+		t.Fatal(err)
+	}
+	if calls[TabAdded] != 1 {
+		t.Fatalf("expected separate Added collect, calls=%d", calls[TabAdded])
+	}
+	if _, err = svc.Collect(ctx, TabAdded, 10); err != nil {
+		t.Fatal(err)
+	}
+	if calls[TabAdded] != 1 {
+		t.Fatalf("expected cached Added collect, calls=%d", calls[TabAdded])
+	}
+
+	// Expiry forces a new scan.
+	now = now.Add(recentCacheTTL + time.Second)
+	if _, err = svc.Collect(ctx, TabModified, 10); err != nil {
+		t.Fatal(err)
+	}
+	if calls[TabModified] != 3 {
+		t.Fatalf("expected expiry to recollect, calls=%d", calls[TabModified])
+	}
+
+	// Explicit refresh bypasses and replaces the cache.
+	if _, err = svc.CollectFresh(ctx, TabModified, 10); err != nil {
+		t.Fatal(err)
+	}
+	if calls[TabModified] != 4 {
+		t.Fatalf("expected CollectFresh to recollect, calls=%d", calls[TabModified])
+	}
+	if _, err = svc.Collect(ctx, TabModified, 10); err != nil {
+		t.Fatal(err)
+	}
+	if calls[TabModified] != 4 {
+		t.Fatalf("expected CollectFresh result to be cached, calls=%d", calls[TabModified])
+	}
+
+	// Recently Opened is never cached so newly recorded opens show immediately.
+	if _, err = svc.Collect(ctx, TabOpened, 10); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.Collect(ctx, TabOpened, 10); err != nil {
+		t.Fatal(err)
+	}
+	if calls[TabOpened] != 2 {
+		t.Fatalf("expected Opened to bypass cache, calls=%d", calls[TabOpened])
+	}
+}
+
+func TestCollectDirectRootCandidatesFiltersIgnoredAndHidden(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	rootFile := filepath.Join(dir, "root.txt")
+	oldFile := filepath.Join(dir, "old.txt")
+	ignoredFile := filepath.Join(dir, "node_modules")
+	hiddenFile := filepath.Join(dir, ".hidden")
+	subDir := filepath.Join(dir, "docs")
+	for _, path := range []string{rootFile, oldFile, ignoredFile, hiddenFile} {
+		if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := now.Add(-10 * 24 * time.Hour)
+	if err := os.Chtimes(oldFile, old, old); err != nil {
+		t.Fatal(err)
+	}
+	ignore := map[string]struct{}{"node_modules": {}}
+	cands := collectDirectRootCandidates(TabModified, []string{dir}, now.Add(-WeekWindow), ignore, false)
+	if len(cands) != 1 || cands[0].Path != rootFile {
+		t.Fatalf("expected only rootFile, got %+v", cands)
 	}
 }
 
