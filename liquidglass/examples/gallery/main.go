@@ -458,6 +458,9 @@ func (a *app) selectPage(c *ui.Context) {
 				{Value: "Spinach", Label: "Spinach", Icon: iconLeaf},
 			}},
 		}
+		// Leave room above and below the trigger so the list can expand
+		// around the chosen option, which stays at the trigger's position.
+		ui.Box(c).Height(200)
 		ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
 			liquidglass.Select(c, &a.selectValue, groups, liquidglass.SelectOptions{
 				Scope: &scope, Label: "Produce", Width: 280,
@@ -468,8 +471,6 @@ func (a *app) selectPage(c *ui.Context) {
 		if a.lastAction != "" {
 			ui.Text(c, a.lastAction).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.62))
 		}
-		// Leave room under the trigger so the expanded list stays over the
-		// colorful backdrop, as it would over a page in an app.
 		ui.Box(c).Height(300)
 	})
 }

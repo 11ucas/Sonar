@@ -93,7 +93,11 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 		}
 	}
 
+	innerPad := selectPanelPad + selectBorder
 	contentH := float32(0)
+	selectedRowCenter := selectTriggerH / 2
+	foundSelected := false
+	cursor := innerPad
 	groupCount := 0
 	for _, g := range groups {
 		if len(g.Options) == 0 {
@@ -101,18 +105,35 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 		}
 		if groupCount > 0 {
 			contentH += selectSepH
+			cursor += selectSepH
 		}
 		if g.Label != "" {
 			contentH += selectGroupH
+			cursor += selectGroupH
+		}
+		for _, o := range g.Options {
+			if !foundSelected && o.Value == *value {
+				selectedRowCenter = cursor + selectOptionH/2
+				foundSelected = true
+			}
+			cursor += selectOptionH
 		}
 		contentH += float32(len(g.Options)) * selectOptionH
 		groupCount++
 	}
-	innerPad := selectPanelPad + selectBorder
 	fullH := 2*innerPad + contentH
 	if fullH < selectTriggerH {
 		fullH = selectTriggerH
 	}
+	// Keep the chosen option at the trigger's absolute position: the panel
+	// is placed so that the chosen row's center coincides with the trigger's
+	// center, which means the list grows around the selection (upwards for a
+	// choice near the end, downwards for a choice near the start).
+	panelOffsetY := float32(0)
+	if foundSelected {
+		panelOffsetY = selectTriggerH/2 - selectedRowCenter
+	}
+	startCenterY := selectTriggerH/2 - panelOffsetY
 
 	root := ui.Box(c)
 	open := ui.Local(root, "open", func() bool { return false })
@@ -193,7 +214,7 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 		blobW := lerp32(seed, width, hh)
 		blobH := blobW * lerp32(1, fullH/width, hh)
 		centerX := width / 2
-		centerY := selectTriggerH/2 + (fullH/2-selectTriggerH/2)*hh
+		centerY := startCenterY + (fullH/2-startCenterY)*hh
 		blobX := centerX - blobW/2
 		blobY := centerY - blobH/2
 		radius := min(blobW, blobH) / 2
@@ -207,13 +228,16 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 		follow := 1 - settleSmooth
 		alphaT := clamp01((hh - 0.18) / 0.52)
 		contentAlpha := alphaT * alphaT * (3 - 2*alphaT)
-		contentScale := lerp32(1.22, 1, settleSmooth)
-		contentShift := (centerY - fullH/2) * follow
+		contentScale := lerp32(1.16, 1, settleSmooth)
+		_ = follow
 
+		// A zero-size anchor at the panel's final top-left corner, shifted so
+		// that the chosen option stays at the trigger's absolute position.
+		// Attaching to it (instead of translating the attached panel) lets
+		// MyGo keep the panel inside the window only when it truly overflows.
+		anchor := ui.Box(c).Absolute().Left(0).Top(panelOffsetY).Size(0, 0)
 		panel := sel.Popup(func(panel ui.Element) {
-			// Anchor to the unscaled root so the melting trigger's own scale
-			// does not drag the drop along with it.
-			panel.AttachTo(root, ui.AnchorTopStart, ui.AnchorTopStart).
+			panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorTopStart).
 				Width(width).Height(fullH).
 				IgnoreInput(*closing || h < 0.9)
 			panel.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -228,9 +252,6 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 					inner := ui.Column(c).Width(width).Padding(innerPad)
 					if contentScale != 1 {
 						inner.Scale(contentScale, contentScale)
-					}
-					if contentShift != 0 {
-						inner.Translate(0, contentShift)
 					}
 					if contentAlpha < 0.999 {
 						inner.Opacity(contentAlpha)

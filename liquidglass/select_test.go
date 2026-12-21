@@ -23,14 +23,17 @@ func TestSelectExpandsInPlaceAndChooses(t *testing.T) {
 		}},
 	}
 	view := func(c *ui.Context) {
-		ui.Box(c).Fill().Background(ui.Hex("#224466")).Padding(30).Children(func() {
+		ui.Column(c).Fill().Background(ui.Hex("#224466")).PaddingLeft(30).Children(func() {
+			// Leave room above the trigger so a list that adapts around a lower
+			// chosen option stays inside the window.
+			ui.Box(c).Height(240)
 			Select(c, &value, groups, SelectOptions{
 				Scope: &scope, Label: "Produce", Width: 280,
 				OnChange: func(v string) { changes = append(changes, v) },
 			})
 		})
 	}
-	tt := ui.NewTester(view, 420, 420)
+	tt := ui.NewTester(view, 420, 720)
 	trig, ok := tt.Find("Produce")
 	if !ok {
 		t.Fatal("select trigger not found")
@@ -49,10 +52,20 @@ func TestSelectExpandsInPlaceAndChooses(t *testing.T) {
 	if !ok {
 		t.Fatalf("group label not shown, texts = %v", tt.Texts())
 	}
-	// The list grows in place over the trigger: its first row starts at the
-	// trigger's top-left corner rather than below the trigger.
-	if fruits.Y < trig.Y || fruits.Y > trig.Y+16 || fruits.X < trig.X || fruits.X > trig.X+24 {
-		t.Fatalf("list not anchored in place: trigger=%v first row=%v", trig, fruits)
+	// The chosen option (Carrot) stays at the trigger's absolute position:
+	// the panel adapts by growing upward around it. Broccoli is the next
+	// row, 40 DIPs below the chosen row.
+	broccoli, ok := tt.Find("Broccoli")
+	if !ok {
+		t.Fatalf("Broccoli not shown: %v", tt.Texts())
+	}
+	trigCenterY := trig.Y + trig.H/2
+	rowCenterY := broccoli.Y + broccoli.H/2 - 40
+	if d := rowCenterY - trigCenterY; d < -4 || d > 4 {
+		t.Fatalf("chosen row moved from trigger center by %.1f: trigger=%v broccoli=%v", d, trig, broccoli)
+	}
+	if fruits.Y >= trig.Y {
+		t.Fatalf("list did not adapt upward for a lower choice: trigger=%v fruits=%v", trig, fruits)
 	}
 	if !tt.HasText("Broccoli") || !tt.HasText("Blueberry") {
 		t.Fatalf("options missing: %v", tt.Texts())
@@ -78,6 +91,22 @@ func TestSelectExpandsInPlaceAndChooses(t *testing.T) {
 	}
 	if err := tt.Click("Blueberry"); err == nil {
 		t.Fatal("disabled option could be clicked")
+	}
+
+	// Reopen with Banana chosen: the panel placement adapts again so that
+	// Banana stays at the trigger's position and the rows below it move up
+	// accordingly (Broccoli is now 155 DIPs below the chosen row).
+	if err := tt.Click("Produce"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(600 * time.Millisecond)
+	broccoli, ok = tt.Find("Broccoli")
+	if !ok {
+		t.Fatalf("Broccoli not shown after reopening: %v", tt.Texts())
+	}
+	rowCenterY = broccoli.Y + broccoli.H/2 - 155
+	if d := rowCenterY - trigCenterY; d < -4 || d > 4 {
+		t.Fatalf("placement did not adapt to new choice: off by %.1f", d)
 	}
 }
 
