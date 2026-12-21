@@ -112,12 +112,15 @@ into clearer glass that pinches/minifies the covered label, bar and page
 content around its rim so they look shrunken through the glass. Segmented
 lenses spring between segments and stretch while traveling.
 
-Selects and menus melt into a liquid drop: the trigger shrinks away while
-  a rounded glass drop grows from it to the final panel (for Selects the
-  chosen row stays at the trigger's absolute position, so the list adapts
-  upward or downward around it), content settling from slightly enlarged
-  and faded, and the drop shrinks back into the trigger on close. Context
-  menus grow out of the click point.
+Menus melt into a liquid drop: the trigger shrinks away while a rounded
+  glass drop grows from it to the final panel, content settling from slightly
+  enlarged and faded, and the drop shrinks back into the trigger on close.
+  Context menus grow out of the click point.
+- Selects unfold from their trigger's own pill frame: the frame's rounded
+  rectangle stretches taller (with a slight liquid width bulge) around the
+  chosen row into the full list panel, keeping the chosen option at the
+  trigger's absolute position while the list content fades in clipped to the
+  frame; closing folds the panel back into the trigger pill.
 - Motion uses MyGo springs (`ui.AnimateTo`). When a scope has
   `ReduceMotion` set, or MyGo's Reduce Motion preference is on, positions
   jump directly while drags still follow the pointer.

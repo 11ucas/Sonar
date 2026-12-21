@@ -510,7 +510,7 @@ func (a *app) menusPage(c *ui.Context) {
 func (a *app) selectPage(c *ui.Context) {
 	scope := a.scope(c)
 	t := c.Theme()
-	ui.Text(c, "Select is a glass pill showing the chosen option. Tapping it expands its grouped list in place, growing out of the trigger and shrinking back when closed.").
+	ui.Text(c, "Select is a glass pill showing the chosen option. Tapping it stretches its pill frame open in place around the chosen option into the grouped list, which folds back into the trigger when closed.").
 		FontSize(13).TextColor(t.TextMuted)
 	demoBackdrop(c, "Select", "Tap the pill: the list grows out of the trigger in place.", func() {
 		groups := []liquidglass.SelectGroup{

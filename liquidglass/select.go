@@ -204,32 +204,27 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 			*closing = false
 		}
 
-		// Geometry of the glass drop in panel coordinates, where the panel's
-		// top-left corner sits on the trigger's top-left corner.
-		hh := clampFloat32(h, 0, 1.05)
-		seed := (18.0 / 56.0) * min(width, selectTriggerH)
-		if seed < 8 {
-			seed = 8
-		}
-		blobW := lerp32(seed, width, hh)
-		blobH := blobW * lerp32(1, fullH/width, hh)
+		// The trigger's own pill frame stretches open into the panel: the
+		// shape starts at the trigger rectangle (same width and 44px height,
+		// centered on the trigger) and grows up and down around the chosen
+		// row to the full panel. A small width bulge mid-way gives the glass
+		// a liquid swell as it unfurls.
+		hh := clampFloat32(h, 0, 1.03)
+		val := clampFloat32(h, 0, 1)
+		bulge := 4 * val * (1 - val)
+		blobW := width * (1 + 0.055*bulge)
+		blobH := lerp32(selectTriggerH, fullH, hh)
 		centerX := width / 2
 		centerY := startCenterY + (fullH/2-startCenterY)*hh
 		blobX := centerX - blobW/2
 		blobY := centerY - blobH/2
-		radius := min(blobW, blobH) / 2
-		// The drop starts as a pill and relaxes to the panel's corner radius
-		// only near the end of the growth, as the reference does at 78 %.
-		round := clamp01((1 - hh) / 0.22)
-		corner := lerp32(min(radius, selectTriggerH/2), radius, round)
+		corner := min(min(blobW, blobH)/2, selectTriggerH/2)
 
-		settle := clamp01((hh - 0.58) / 0.34)
+		settle := clamp01((val - 0.58) / 0.34)
 		settleSmooth := settle * settle * (3 - 2*settle)
-		follow := 1 - settleSmooth
-		alphaT := clamp01((hh - 0.18) / 0.52)
+		alphaT := clamp01((val - 0.18) / 0.52)
 		contentAlpha := alphaT * alphaT * (3 - 2*alphaT)
 		contentScale := lerp32(1.16, 1, settleSmooth)
-		_ = follow
 
 		// An invisible anchor the size of the final panel at its intended
 		// top-left corner, shifted so the chosen option stays at the trigger's
