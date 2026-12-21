@@ -95,7 +95,9 @@ func ActionSheet(c *ui.Context, open *bool, options ...ActionSheetOptions) ui.El
 	pc := clampFloat32(p, 0, 1)
 
 	root.Children(func() {
-		panel := ui.DialogBase(c, live, func(backdrop, panel ui.Element) {
+		shownThis := *live
+		flag := shownThis
+		panel := ui.DialogBase(c, &flag, func(backdrop, panel ui.Element) {
 			backdrop.Column().Fill().Padding(16).AlignItems(ui.Center).Justify(ui.End).
 				Background(t.Overlay)
 			panel.Width(width).Column().Gap(8)
@@ -183,6 +185,15 @@ func ActionSheet(c *ui.Context, open *bool, options ...ActionSheetOptions) ui.El
 				}
 			}
 		})
+		if shownThis && !flag {
+			// Dismissed through the backdrop or Escape: tell the caller and
+			// keep the sheet alive while it slides down.
+			if *open {
+				*open = false
+			}
+			*live = true
+			*closing = true
+		}
 		*shown = panel.Valid()
 	})
 	return root

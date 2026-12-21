@@ -1,6 +1,8 @@
 package liquidglass
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,6 +26,9 @@ type SearchFieldOptions struct {
 	OnChange func(string)
 	// OnSubmit runs when Return is pressed in the field.
 	OnSubmit func(string)
+	// FocusColor colors the glowing capsule ring shown while the input is
+	// focused; zero uses #007AFF.
+	FocusColor ui.Color
 }
 
 // SearchField returns a glass search pill: a magnifier icon, a search text
@@ -44,6 +49,10 @@ func SearchField(c *ui.Context, value *string, options ...SearchFieldOptions) ui
 	placeholder := opts.Placeholder
 	if placeholder == "" {
 		placeholder = label
+	}
+	focusColor := opts.FocusColor
+	if focusColor.A == 0 {
+		focusColor = ui.Hex("#007AFF")
 	}
 	root := ui.Row(c).Height(40).Radius(style.Radius).Padding(0, 14).Gap(8).
 		AlignItems(ui.Center).Border(1, t.Border.Alpha(0.7)).
@@ -88,6 +97,27 @@ func SearchField(c *ui.Context, value *string, options ...SearchFieldOptions) ui
 					opts.OnChange("")
 				}
 			}
+		}
+		// Glowing blue focus ring around the whole capsule while focused,
+		// drawn as three layered strokes like the reference search ring.
+		glowTarget := float32(0)
+		if input.Focused() {
+			glowTarget = 1
+		}
+		ring := ui.Box(c).Absolute().Fill().PassThrough().Radius(style.Radius)
+		glow := glowTarget
+		if motionEnabled(scope) {
+			glow = ring.AnimateTo("focus-ring", glowTarget, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut})
+		}
+		if glow > 0.001 {
+			ring.Draw(func(p *ui.Painter, r ui.Rect) {
+				// Soft outer halo, mid glow and crisp inner ring.
+				p.Stroke(ui.Rect{X: r.X - 1, Y: r.Y - 1, W: r.W + 2, H: r.H + 2},
+					focusColor.Alpha(0.20*glow), r.H/2+1, 7)
+				p.Stroke(r, focusColor.Alpha(0.60*glow), r.H/2, 3.4)
+				p.Stroke(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2},
+					focusColor.Alpha(0.95*glow), r.H/2-1, 1.6)
+			})
 		}
 	})
 	return root

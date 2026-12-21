@@ -349,3 +349,122 @@ func TestPageControlExtendedKeysAndDisabled(t *testing.T) {
 		t.Fatalf("disabled page control changed to %d", page2)
 	}
 }
+
+func TestSearchFieldFocusRing(t *testing.T) {
+	scope := NewScope(DefaultTheme(true))
+	text := ""
+	view := func(c *ui.Context) {
+		ui.Box(c).Fill().Background(ui.RGB(30, 40, 50)).Padding(24).Children(func() {
+			SearchField(c, &text, SearchFieldOptions{Scope: &scope, Label: "Find", Placeholder: "Search", Width: 320})
+		})
+	}
+	tt := ui.NewTester(view, 400, 100)
+	sample := func() [3]uint8 {
+		img := tt.Image()
+		o := img.PixOffset(24+160, 24+2)
+		return [3]uint8{img.Pix[o], img.Pix[o+1], img.Pix[o+2]}
+	}
+	before := sample()
+	if int(before[2])-int(before[0]) > 30 {
+		t.Fatalf("field already had a blue ring before focus: %v", before)
+	}
+	if err := tt.Click("Find"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(400 * time.Millisecond)
+	after := sample()
+	if int(after[2])-int(after[0]) <= 40 || after[2] < 120 {
+		t.Fatalf("focus ring not blue after focus: before=%v after=%v", before, after)
+	}
+	if tt.FramePending() {
+		t.Fatal("focus ring animation did not settle")
+	}
+}
+
+func TestDialogAnimatesOpenAndClose(t *testing.T) {
+	scope := NewScope(DefaultTheme(true))
+	open := false
+	view := func(c *ui.Context) {
+		ui.Box(c).Fill().Padding(24).Children(func() {
+			if Button(c, "Open dialog", ButtonOptions{Scope: &scope}).Clicked() {
+				open = true
+			}
+			Dialog(c, &open, DialogOptions{
+				Scope: &scope, Title: "Animated dialog", Description: "Hello",
+				Actions: []DialogAction{{Label: "Close"}},
+			})
+		})
+	}
+	tt := ui.NewTester(view, 520, 360)
+	if err := tt.Click("Open dialog"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.FramePending() {
+		t.Fatal("dialog did not animate opening")
+	}
+	tt.Advance(600 * time.Millisecond)
+	if !tt.HasText("Animated dialog") {
+		t.Fatalf("dialog did not open: %v", tt.Texts())
+	}
+	if tt.FramePending() {
+		t.Fatal("dialog opening did not settle")
+	}
+	if err := tt.Click("Close"); err != nil {
+		t.Fatal(err)
+	}
+	if open {
+		t.Fatal("dialog action did not close")
+	}
+	if !tt.FramePending() {
+		t.Fatal("dialog did not animate closing")
+	}
+	tt.Advance(700 * time.Millisecond)
+	if tt.HasText("Animated dialog") {
+		t.Fatalf("dialog did not disappear: %v", tt.Texts())
+	}
+	// Escape closes through DialogBase and still plays the exit motion.
+	if err := tt.Click("Open dialog"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(600 * time.Millisecond)
+	tt.Key(0, ui.KeyEscape)
+	if open {
+		t.Fatal("Escape did not close the dialog")
+	}
+	if !tt.FramePending() {
+		t.Fatal("Escape dismissal did not animate closing")
+	}
+	tt.Advance(700 * time.Millisecond)
+	if tt.HasText("Animated dialog") || tt.FramePending() {
+		t.Fatalf("dialog did not finish closing: %v", tt.Texts())
+	}
+}
+
+func TestActionSheetEscapeClosesAndAnimates(t *testing.T) {
+	scope := NewScope(DefaultTheme(true))
+	open := true
+	view := func(c *ui.Context) {
+		ui.Box(c).Fill().Padding(24).Children(func() {
+			ActionSheet(c, &open, ActionSheetOptions{
+				Scope: &scope, Title: "Sheet title",
+				Actions: []ActionSheetAction{{Label: "One"}},
+			})
+		})
+	}
+	tt := ui.NewTester(view, 640, 480)
+	tt.Advance(600 * time.Millisecond)
+	if !tt.HasText("Sheet title") {
+		t.Fatal("sheet not shown")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if open {
+		t.Fatal("Escape did not close the sheet")
+	}
+	if !tt.FramePending() {
+		t.Fatal("sheet did not animate closing")
+	}
+	tt.Advance(700 * time.Millisecond)
+	if tt.HasText("Sheet title") || tt.FramePending() {
+		t.Fatalf("sheet did not finish closing: %v", tt.Texts())
+	}
+}

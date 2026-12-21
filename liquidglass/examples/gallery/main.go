@@ -539,7 +539,7 @@ func (a *app) selectPage(c *ui.Context) {
 func (a *app) fieldsPage(c *ui.Context) {
 	scope := a.scope(c)
 	t := c.Theme()
-	ui.Text(c, "Search Field is a glass pill with a magnifier, search input and clear button. Notice is a glass banner with an optional action and dismiss button.").
+	ui.Text(c, "Search Field is a glass pill with a magnifier, search input and clear button; focusing it shows a glowing blue ring. Notice is a glass banner with an optional action and dismiss button.").
 		FontSize(13).TextColor(t.TextMuted)
 	demoBackdrop(c, "Fields", "Type to search, clear it, or act on the notice.", func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {

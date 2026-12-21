@@ -10,10 +10,13 @@
   long page counts.
 - `ActionSheet`: bottom-aligned glass sheet with title, description, stacked
   action rows and a separate cancel pill, with spring slide-up and dismissal.
+- `Dialog`: bouncy scale/shift/fade entrance with a fading scrim, and a faster
+  exit animation that also plays for Escape and backdrop dismissal.
 - `Callout`: anchored glass bubble with a tip pointing at its anchor, closing
   on Escape or an outside press.
 - `SearchField`: glass search pill with magnifier, input, clear button,
-  Escape-to-clear and submit handling.
+  Escape-to-clear, submit handling and a glowing blue focus ring around the
+  capsule while the input is focused.
 - `Notice`: glass banner with icon, title, message, action button and dismiss
   button.
 

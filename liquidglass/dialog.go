@@ -1,6 +1,8 @@
 package liquidglass
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -52,54 +54,154 @@ func Dialog(c *ui.Context, open *bool, options ...DialogOptions) ui.Element {
 	if !t.Dark {
 		shadow = ui.RGBA(0, 0, 0, 0.20)
 	}
-	return ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		backdrop.Background(t.Overlay)
-		panel.Width(width).Padding(20).Gap(12).Radius(style.Radius).
-			Border(1, t.Border.Alpha(0.8)).
-			Material(glassMaterial(scope, style, false)).
-			Shadow(0, 24, 64, 0, shadow)
-		if opts.Title != "" {
-			panel.Label(opts.Title)
+
+	root := ui.Box(c)
+	live := ui.Local(root, "live", func() bool { return false })
+	closing := ui.Local(root, "closing", func() bool { return false })
+	shown := ui.Local(root, "shown", func() bool { return false })
+	inited := ui.Local(root, "inited", func() bool { return false })
+	if *open {
+		*live = true
+		*closing = false
+	} else if *live && *shown {
+		*closing = true
+	}
+
+	// Like the reference dialog: open from a slightly smaller, lower and
+	// transparent panel with a bouncy spring while the scrim fades in;
+	// close to a slightly smaller panel with faster, non-bouncy springs.
+	const (
+		scaleFrom float32 = 0.88
+		scaleExit float32 = 0.91
+		shiftFrom float32 = 8
+		shiftExit float32 = 4
+	)
+	active := *open || *closing || *live
+	var sc, sh, al, scr float32
+	if !active {
+		if !*inited {
+			// Initialize the animation channels at the closed start pose.
+			// Spelling them out once avoids any frame while closed.
+			sc = root.AnimateTo("dialog-scale", scaleFrom, ui.Animation{Duration: 1})
+			sh = root.AnimateTo("dialog-shift", shiftFrom, ui.Animation{Duration: 1})
+			al = root.AnimateTo("dialog-alpha", 0, ui.Animation{Duration: 1})
+			scr = root.AnimateTo("dialog-scrim", 0, ui.Animation{Duration: 1})
+			_, _, _, _ = sc, sh, al, scr
+			*inited = true
 		}
-		entered := ui.Local(panel, "entered", func() bool { return false })
-		pose := ui.Pose{}
-		if !*entered && motionEnabled(scope) {
-			pose = ui.Pose{Scale: 0.90, Y: 12, Fade: 0.55}
-			*entered = true
-			c.Invalidate()
+		return root
+	}
+	if !*inited {
+		*inited = true
+		if *open && !*closing {
+			sc = root.AnimateTo("dialog-scale", 1, ui.Animation{Duration: 1})
+			sh = root.AnimateTo("dialog-shift", 0, ui.Animation{Duration: 1})
+			al = root.AnimateTo("dialog-alpha", 1, ui.Animation{Duration: 1})
+			scr = root.AnimateTo("dialog-scrim", 1, ui.Animation{Duration: 1})
+		} else {
+			sc = root.AnimateTo("dialog-scale", scaleFrom, ui.Animation{Duration: 1})
+			sh = root.AnimateTo("dialog-shift", shiftFrom, ui.Animation{Duration: 1})
+			al = root.AnimateTo("dialog-alpha", 0, ui.Animation{Duration: 1})
+			scr = root.AnimateTo("dialog-scrim", 0, ui.Animation{Duration: 1})
 		}
-		panel.AnimatePose(pose, spring(scope))
-		if opts.Title != "" {
-			ui.Text(c, opts.Title).FontSize(18).Bold().TextColor(t.Text)
+	}
+
+	scaleTarget, shiftTarget, alphaTarget, scrimTarget := scaleExit, shiftExit, float32(0), float32(0)
+	opening := false
+	if *open && !*closing {
+		scaleTarget, shiftTarget, alphaTarget, scrimTarget = 1, 0, 1, 1
+		opening = true
+	}
+	scaleAnim := ui.Animation{Spring: ui.SpringOptions{Duration: 380 * time.Millisecond, Bounce: 0.22}}
+	shiftAnim := ui.Animation{Spring: ui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0.12}}
+	alphaAnim := ui.Animation{Spring: ui.SpringOptions{Duration: 200 * time.Millisecond}}
+	scrimAnim := ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond}}
+	if !opening {
+		scaleAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 200 * time.Millisecond}}
+		shiftAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 180 * time.Millisecond}}
+		alphaAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 150 * time.Millisecond}}
+		scrimAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 170 * time.Millisecond}}
+	}
+	sc, sh, al, scr = scaleTarget, shiftTarget, alphaTarget, scrimTarget
+	if motionEnabled(scope) {
+		sc = root.AnimateTo("dialog-scale", scaleTarget, scaleAnim)
+		sh = root.AnimateTo("dialog-shift", shiftTarget, shiftAnim)
+		al = root.AnimateTo("dialog-alpha", alphaTarget, alphaAnim)
+		scr = root.AnimateTo("dialog-scrim", scrimTarget, scrimAnim)
+		if *closing && al < 0.006 {
+			*live, *closing = false, false
+			al = 0
 		}
-		if opts.Description != "" {
-			ui.Text(c, opts.Description).FontSize(13).TextColor(t.TextMuted)
-		}
-		if opts.Body != nil {
-			opts.Body()
-		}
-		if len(opts.Actions) > 0 {
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				for _, action := range opts.Actions {
-					act := action
-					b := Button(c, act.Label, ButtonOptions{
-						Scope:     &scope,
-						Prominent: act.Primary,
-						Danger:    act.Danger,
-						Compact:   true,
-					})
-					if b.Clicked() {
-						if !act.KeepOpen {
-							*open = false
-						}
-						if act.OnClick != nil {
-							act.OnClick()
+	} else if *closing {
+		*live, *closing = false, false
+	}
+
+	root.Children(func() {
+		shownThis := *live
+		flag := shownThis
+		panel := ui.DialogBase(c, &flag, func(backdrop, panel ui.Element) {
+			backdrop.Background(t.Overlay.Alpha(clamp01(scr)))
+			panel.Width(width).Padding(20).Gap(12).Radius(style.Radius).
+				Border(1, t.Border.Alpha(0.8)).
+				Material(glassMaterial(scope, style, false)).
+				Shadow(0, 24, 64, 0, shadow)
+			if *closing {
+				panel.IgnoreInput(true)
+			}
+			a := clamp01(al)
+			if sc != 1 && sc > 0.01 {
+				panel.Scale(sc, sc)
+			}
+			if sh != 0 {
+				panel.Translate(0, sh)
+			}
+			if a < 0.999 {
+				panel.Opacity(a)
+			}
+			if opts.Title != "" {
+				panel.Label(opts.Title)
+				ui.Text(c, opts.Title).FontSize(18).Bold().TextColor(t.Text)
+			}
+			if opts.Description != "" {
+				ui.Text(c, opts.Description).FontSize(13).TextColor(t.TextMuted)
+			}
+			if opts.Body != nil {
+				opts.Body()
+			}
+			if len(opts.Actions) > 0 {
+				ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+					for _, action := range opts.Actions {
+						act := action
+						b := Button(c, act.Label, ButtonOptions{
+							Scope:     &scope,
+							Prominent: act.Primary,
+							Danger:    act.Danger,
+							Compact:   true,
+						})
+						if b.Clicked() {
+							if !act.KeepOpen {
+								*open = false
+							}
+							if act.OnClick != nil {
+								act.OnClick()
+							}
 						}
 					}
-				}
-			})
+				})
+			}
+		})
+		if shownThis && !flag {
+			// DialogBase dismissed the dialog through its backdrop or
+			// Escape: tell the caller and keep it alive for the exit motion.
+			if *open {
+				*open = false
+			}
+			*live = true
+			*closing = true
 		}
+		*shown = panel.Valid()
 	})
+	return root
 }
 
 // PopoverOptions configures a Popover.
