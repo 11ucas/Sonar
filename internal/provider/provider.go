@@ -19,6 +19,9 @@ var ErrConflict = errors.New("provider: file modified externally")
 
 var ErrUnsupported = errors.New("provider: operation not supported")
 
+// ErrHostOffline is returned when a remote host cannot be reached.
+var ErrHostOffline = errors.New("provider: host is offline")
+
 var ErrNativeTagsUnsupported = errors.New("provider: native tags are not supported")
 
 // ErrTrashCrossVolume reports that Trash is not available across filesystem volumes.
@@ -132,6 +135,32 @@ type RemoteSearchHit struct {
 	Snippet      string      `json:"snippet,omitempty"`
 	Score        float64     `json:"score"`
 	MatchIndices []int       `json:"matchIndices,omitempty"`
+}
+
+// Connector is optionally implemented by providers that can establish an
+// on-demand connection (for example saved SSH, S3, or Sonar Connect hosts).
+type Connector interface {
+	Connect(ctx context.Context) error
+}
+
+// EnsureOnline returns nil when p is online. If p is offline and implements
+// Connector, EnsureOnline asks it to connect once and then re-checks Online.
+func EnsureOnline(ctx context.Context, p FileProvider) error {
+	if p == nil {
+		return ErrHostOffline
+	}
+	if p.Online() {
+		return nil
+	}
+	if c, ok := p.(Connector); ok {
+		if err := c.Connect(ctx); err != nil {
+			return err
+		}
+	}
+	if !p.Online() {
+		return ErrHostOffline
+	}
+	return nil
 }
 
 // FileProvider abstracts file operations across local and remote locations.

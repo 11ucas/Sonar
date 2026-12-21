@@ -120,6 +120,17 @@ func TestE2ESonarSyncDaemonTarget(t *testing.T) {
 		return len(clientEng.Sync.History(cfgView.ID, "", false)) >= 2
 	})
 
+	// A cached offline provider state must auto-reconnect before syncing.
+	dp.SetOnline(false)
+	if err := os.WriteFile(filepath.Join(sourceDir, "auto.txt"), []byte("reconnected"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	clientEng.Sync.SyncNow(cfgView.ID)
+	waitSyncE2E(t, "auto-reconnect offline daemon target", func() bool {
+		b, err := os.ReadFile(filepath.Join(targetDir, "auto.txt"))
+		return err == nil && string(b) == "reconnected" && dp.Online()
+	})
+
 	// UI: Settings > Sync lists the configured folder and target.
 	app := mainwin.NewApp(clientEng, clientRoot)
 	defer app.Close()

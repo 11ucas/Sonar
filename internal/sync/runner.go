@@ -351,9 +351,6 @@ func (r *runner) run(immediate bool) {
 			continue
 		case tr := <-r.triggerCh:
 			if tr.full {
-				if unavailable {
-					continue
-				}
 				if ok := r.runCycle(nil, true); ok {
 					now = r.m.now()
 					r.afterFullCycle(now, &nextDaily, &nextVerify)
@@ -432,16 +429,22 @@ func (r *runner) checkAvailability(dp provider.FileProvider) (string, string) {
 	if dp == nil {
 		return UnavailableTargetRemoved, ""
 	}
-	if !dp.Online() {
+	if !ensureTargetOnline(r.ctx, dp) {
 		return UnavailableTargetOffline, dp.DisplayName()
 	}
 	if !dp.Capabilities().Writable {
 		return UnavailableTargetReadOnly, dp.DisplayName()
 	}
 	if dp.Kind() != "s3" {
-		ctx, cancel := context.WithTimeout(r.ctx, 15*time.Second)
-		st, err := dp.Stat(ctx, r.cfg.TargetPath)
-		cancel()
+		stat := func() (provider.Entry, error) {
+			ctx, cancel := context.WithTimeout(r.ctx, 15*time.Second)
+			defer cancel()
+			return dp.Stat(ctx, r.cfg.TargetPath)
+		}
+		st, err := stat()
+		if err != nil && !dp.Online() && ensureTargetOnline(r.ctx, dp) {
+			st, err = stat()
+		}
 		if err != nil {
 			if !dp.Online() {
 				return UnavailableTargetOffline, dp.DisplayName()
@@ -505,6 +508,9 @@ func (r *runner) runCycle(paths map[string]struct{}, full bool) bool {
 		}
 		st, has := r.states[t.Rel]
 		need, err := r.needsUpload(dp, t, st, has)
+		if err != nil && !dp.Online() && ensureTargetOnline(r.ctx, dp) {
+			need, err = r.needsUpload(dp, t, st, has)
+		}
 		if err != nil {
 			if !dp.Online() {
 				r.setScanning(false)
@@ -542,7 +548,11 @@ func (r *runner) runCycle(paths map[string]struct{}, full bool) bool {
 			}
 			if isConfigLevelError(err, dp) {
 				r.clearActive()
-				r.setUnavailable(UnavailableTargetError, err.Error())
+				if dp != nil && !dp.Online() {
+					r.setUnavailable(UnavailableTargetOffline, dp.DisplayName())
+				} else {
+					r.setUnavailable(UnavailableTargetError, err.Error())
+				}
 				return false
 			}
 			nowMs := r.m.now().UnixMilli()
