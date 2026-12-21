@@ -1,6 +1,9 @@
 package liquidglass
 
 import (
+	"fmt"
+	"time"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -8,14 +11,39 @@ import (
 type SwitchOptions struct {
 	Scope *GlassScope
 	Style Style
-	// OnTint colors the track while the switch is on; zero uses the
-	// theme accent.
+	// OnTint colors the track while on; zero uses the system green
+	// (#34c759 light, #30d158 dark).
 	OnTint ui.Color
+	// OffTint colors the track while off; zero uses #e9e9ea in light and
+	// #59595e in dark.
+	OffTint ui.Color
 }
 
-// Switch returns a glass switch whose knob is a refracting lens that
-// stretches while pressed and springs elastically between the off and on
-// positions.
+type switchState struct {
+	down     bool
+	moved    bool
+	startX   float32
+	startPos float32
+	pos      float32
+	lastPos  float32
+	landing  bool
+}
+
+func rubberBandPull(v float32) float32 {
+	sign := float32(1)
+	if v < 0 {
+		sign, v = -1, -v
+	}
+	return sign * (v * 0.35 / (1 + v*0.45))
+}
+
+// Switch is a 54×24 glass switch. At rest its 32×20 white pill thumb sits on
+// a colored track; holding it lifts the thumb into a clear refracting glass
+// lens that follows the pointer across the track (pulling past either end
+// with rubber-band resistance and previewing the side it would land on). A
+// tap toggles it, and dragging across commits the side it lands on, with a
+// spring back to rest when released. Space and Enter toggle it while
+// focused.
 func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 	var opts SwitchOptions
 	if len(options) > 0 {
@@ -24,69 +52,170 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 	scope := resolveScope(c, opts.Scope)
 	t := scope.Theme
 	const (
-		width, height = float32(52), float32(32)
-		pad           = float32(3)
-		knobD         = height - 2*pad
+		trackW   = float32(54)
+		trackH   = float32(24)
+		inset    = float32(2)
+		thumbW   = float32(32)
+		thumbH   = float32(20)
+		travelX  = trackW - thumbW - 2*inset
+		dragSlop = float32(4)
 	)
-	sw := ui.SwitchBase(c, on).Width(width).Height(height).Radius(height / 2)
-	pressed := sw.Pressed()
-	hovered := sw.Hovered()
+	rtl := c.Direction() == ui.RightToLeft
 
-	posTarget := float32(0)
-	if *on {
-		posTarget = 1
+	root := ui.Box(c).Width(trackW).Height(trackH).Focusable().
+		Role(ui.RoleSwitch).Checked(*on)
+	st := ui.Local(root, "switch", func() switchState {
+		v := boolFloat32(*on)
+		return switchState{pos: v, lastPos: v, landing: *on}
+	})
+
+	root.HandleInput(func(ev ui.InputEvent) bool {
+		switch ev.Kind {
+		case ui.InputPointerDown:
+			if ev.Button != 0 {
+				return false
+			}
+			st.down = true
+			st.moved = false
+			st.startX = ev.X
+			st.startPos = clampFloat32(st.lastPos, 0, 1)
+			st.pos = st.startPos
+			st.landing = *on
+			return true
+		case ui.InputPointerMove:
+			if !st.down {
+				return false
+			}
+			dx := ev.X - st.startX
+			if !st.moved && abs32(dx) > dragSlop {
+				st.moved = true
+			}
+			if st.moved {
+				dir := float32(1)
+				if rtl {
+					dir = -1
+				}
+				raw := st.startPos + dx*dir/travelX
+				edge := clampFloat32(raw, 0, 1)
+				st.pos = edge + rubberBandPull(raw-edge)
+				if rtl {
+					st.landing = ev.X <= trackW/2
+				} else {
+					st.landing = ev.X >= trackW/2
+				}
+			}
+			return true
+		case ui.InputPointerUp:
+			if !st.down {
+				return false
+			}
+			st.down = false
+			if ev.Canceled {
+				st.moved = false
+				st.pos = boolFloat32(*on)
+				return true
+			}
+			if st.moved {
+				*on = st.landing
+			} else {
+				*on = !*on
+			}
+			st.moved = false
+			st.pos = boolFloat32(*on)
+			st.landing = *on
+			return true
+		case ui.InputKeyDown:
+			if ev.Repeat {
+				return false
+			}
+			if ev.Key == ui.KeySpace || ev.Key == ui.KeyEnter {
+				*on = !*on
+				st.pos = boolFloat32(*on)
+				st.landing = *on
+				return true
+			}
+		}
+		return false
+	})
+
+	previewOn := *on
+	if st.down && st.moved {
+		previewOn = st.landing
+	}
+	posTarget := boolFloat32(previewOn)
+	if st.down && st.moved {
+		posTarget = st.pos
+	}
+	posAnim := spring(scope)
+	if st.down && st.moved {
+		posAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 160 * time.Millisecond, Bounce: 0.08}}
 	}
 	pos := posTarget
-	energyTarget := boolFloat32(pressed)
-	energy := energyTarget
 	if motionEnabled(scope) {
-		pos = sw.AnimateTo("pos", posTarget, spring(scope))
-		energy = sw.AnimateTo("energy", energyTarget, spring(scope))
+		pos = root.AnimateTo("pos", posTarget, posAnim)
+	}
+	st.lastPos = pos
+	liftTarget := float32(0)
+	if st.down {
+		liftTarget = 1
+	}
+	lift := liftTarget
+	if motionEnabled(scope) {
+		lift = root.AnimateTo("lift", liftTarget, quickSpring(scope))
 	}
 
-	off := ui.RGBA(0, 0, 0, 0.14)
-	if t.Dark {
-		off = ui.RGBA(255, 255, 255, 0.16)
-	}
-	if hovered && !*on {
-		off = off.Alpha(1.35)
-	}
 	onColor := opts.OnTint
 	if onColor.A == 0 {
-		onColor = t.Accent.Alpha(0.90)
-	}
-	target := off
-	if *on {
-		target = onColor
-	}
-	if motionEnabled(scope) {
-		sw.Background(sw.AnimateColor("track", target, spring(scope)))
-	} else {
-		sw.Background(target)
-	}
-	sw.Border(1, t.Border.Alpha(0.8))
-	sw.AnimatePose(poseFor(scope, pressed, hovered, 0.96, 1.025), spring(scope))
-
-	// While pressed or gliding between ends, the knob swells and opens from
-	// a solid thumb into a transparent refracting lens.
-	mid := 4 * pos * (1 - pos)
-	open := max(energy, mid)
-	lens := themedLens(t, t.ThumbTint, t.ClearTint.Alpha(0.55), open)
-
-	sw.Draw(func(p *ui.Painter, r ui.Rect) {
-		kw := knobD * (1 + 0.34*open)
-		kh := knobD * (1 + 0.10*open)
-		travel := r.W - 2*pad - kw
-		if travel < 0 {
-			travel = 0
+		onColor = ui.Hex("#34c759")
+		if t.Dark {
+			onColor = ui.Hex("#30d158")
 		}
-		x := r.X + pad + pos*travel
-		y := r.Y + (r.H-kh)/2
-		knob := ui.Rect{X: x, Y: y, W: kw, H: kh}
-		p.Shadow(knob, kh/2, 0, 1, 2.5, 0, ui.RGBA(0, 0, 0, 0.20))
-		paintLens(p, knob, scope, lens, ui.Transparent)
+	}
+	offColor := opts.OffTint
+	if offColor.A == 0 {
+		offColor = ui.Hex("#e9e9ea")
+		if t.Dark {
+			offColor = ui.Hex("#59595e")
+		}
+	}
+	trackTarget := offColor
+	if previewOn {
+		trackTarget = onColor
+	}
+	trackCol := trackTarget
+	if motionEnabled(scope) {
+		trackCol = root.AnimateColor("track", trackTarget, ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut})
+	}
+	root.Value(fmt.Sprintf("%v", *on))
+
+	e := clampFloat32(lift, 0, 1.15)
+	lens := themedLens(t, t.ThumbTint, t.ClearTint.Alpha(0.55), clampFloat32(e, 0, 1))
+	root.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(r, trackCol, r.H/2)
+		dir := float32(1)
+		offCenter := r.X + inset + thumbW/2
+		if rtl {
+			dir = -1
+			offCenter = r.X + trackW - inset - thumbW/2
+		}
+		cx := offCenter + pos*travelX*dir
+		cy := r.Y + r.H/2
+		grow := clampFloat32(e, 0, 1)
+		lensW := thumbW + 8*grow
+		lensH := thumbH + 9*grow
+		if e > 0.02 {
+			lensRect := ui.Rect{X: cx - lensW/2, Y: cy - lensH/2, W: lensW, H: lensH}
+			p.Shadow(lensRect, lensH/2, 0, 2, 5+2*grow, 0, ui.RGBA(0, 0, 0, 0.18+0.08*grow))
+			paintLens(p, lensRect, scope, lens, ui.Transparent)
+		}
+		faceOp := 1 - clampFloat32(e, 0, 1)
+		if faceOp > 0.01 {
+			face := ui.Rect{X: cx - thumbW/2, Y: cy - thumbH/2, W: thumbW, H: thumbH}
+			p.Shadow(face, thumbH/2, 0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.16*faceOp))
+			p.Fill(face, ui.RGBA(255, 255, 255, 0.97*faceOp), thumbH/2)
+		}
 	})
-	return sw
+	return root
 }
 
 // SliderOptions configures a glass slider.

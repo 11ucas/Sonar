@@ -92,10 +92,15 @@ go run ./examples/gallery
   bend what is behind the control, with a slight chromatic split and a
   specular rim. On the CPU renderer, or with Reduce Transparency, lenses fall
   back to the glass plugin's Clear material.
-- Switch and slider thumbs rest as restrained solid pills (the slider thumb
-  a rounded capsule, slightly wider than tall), then swell and open into
-  transparent, refracting liquid glass lenses while pressed or dragged.
-  Highlights and rim light are kept subtle so content stays the focus.
+- Switch follows the reference 54×24 layout: a white 32×20 pill thumb on a
+  green/gray capsule track. Holding it lifts the thumb into a clear
+  refracting glass lens that grows past the track; dragging moves it across
+  with rubber-band resistance and previews the landing side, committing on
+  release, while a tap (or Space/Enter) toggles it.
+- Slider thumbs rest as restrained solid capsules, slightly wider than tall,
+  then swell and open into transparent, refracting liquid glass lenses while
+  pressed or dragged. Highlights and rim light are kept subtle so content
+  stays the focus.
 - Selects and menus melt into a liquid drop: the trigger shrinks away while
   a rounded glass drop grows from it to the final panel (for Selects the
   chosen row stays at the trigger's absolute position, so the list adapts

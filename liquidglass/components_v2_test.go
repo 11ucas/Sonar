@@ -468,3 +468,106 @@ func TestActionSheetEscapeClosesAndAnimates(t *testing.T) {
 		t.Fatalf("sheet did not finish closing: %v", tt.Texts())
 	}
 }
+
+func TestSwitchTapLiftToggleAndKeys(t *testing.T) {
+	scope := NewScope(DefaultTheme(true))
+	on := false
+	view := func(c *ui.Context) {
+		ui.Box(c).Fill().Background(ui.Hex("#224466")).Padding(30).Children(func() {
+			Switch(c, &on, SwitchOptions{Scope: &scope}).Label("Enable glass")
+		})
+	}
+	tt := ui.NewTester(view, 220, 120)
+	rect, ok := tt.Find("Enable glass")
+	if !ok {
+		t.Fatal("switch not found")
+	}
+	if rect.W != 54 || rect.H != 24 {
+		t.Fatalf("switch size = %vx%v, want 54x24", rect.W, rect.H)
+	}
+	// Press and hold: lift starts, but the state toggles only on release.
+	tt.Press(rect.X+rect.W/2, rect.Y+rect.H/2)
+	if on {
+		t.Fatal("switch toggled before release")
+	}
+	if !tt.FramePending() {
+		t.Fatal("switch lift did not animate while pressed")
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Release(rect.X+rect.W/2, rect.Y+rect.H/2)
+	if !on {
+		t.Fatal("tap did not toggle the switch")
+	}
+	tt.Advance(800 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatal("switch did not settle after tap")
+	}
+	// Keyboard Space toggles it while focused.
+	tt.Key(0, ui.KeySpace)
+	if on {
+		t.Fatal("Space did not toggle the switch back")
+	}
+	tt.Advance(800 * time.Millisecond)
+	tt.Key(0, ui.KeyEnter)
+	if !on {
+		t.Fatal("Enter did not toggle the switch")
+	}
+	tt.Advance(800 * time.Millisecond)
+}
+
+func TestSwitchDragAcrossCommitsOnRelease(t *testing.T) {
+	scope := NewScope(DefaultTheme(true))
+	on := false
+	view := func(c *ui.Context) {
+		ui.Box(c).Fill().Background(ui.Hex("#224466")).Padding(30).Children(func() {
+			Switch(c, &on, SwitchOptions{Scope: &scope}).Label("Enable glass")
+		})
+	}
+	tt := ui.NewTester(view, 220, 120)
+	rect, _ := tt.Find("Enable glass")
+	cy := rect.Y + rect.H/2
+	// Drag from the off thumb across the middle; state changes only on release.
+	tt.Press(rect.X+18, cy)
+	tt.Move(rect.X+32, cy)
+	tt.Move(rect.X+42, cy)
+	if on {
+		t.Fatal("drag changed state before release")
+	}
+	tt.Release(rect.X+46, cy)
+	if !on {
+		t.Fatal("drag right did not switch on")
+	}
+	tt.Advance(800 * time.Millisecond)
+	// Drag back left past the middle commits off.
+	tt.Press(rect.X+36, cy)
+	tt.Move(rect.X+24, cy)
+	tt.Move(rect.X+14, cy)
+	if !on {
+		t.Fatal("drag changed state before release")
+	}
+	tt.Release(rect.X+10, cy)
+	if on {
+		t.Fatal("drag left did not switch off")
+	}
+	tt.Advance(800 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatal("switch did not settle after drag")
+	}
+}
+
+func TestSwitchDisabled(t *testing.T) {
+	scope := NewScope(DefaultTheme(false))
+	on := false
+	view := func(c *ui.Context) {
+		ui.Box(c).Fill().Padding(30).Children(func() {
+			Switch(c, &on, SwitchOptions{Scope: &scope}).Label("Disabled switch").Disabled(true)
+		})
+	}
+	tt := ui.NewTester(view, 220, 120)
+	if err := tt.Click("Disabled switch"); err == nil && on {
+		t.Fatal("disabled switch toggled")
+	}
+	if on {
+		t.Fatal("disabled switch toggled")
+	}
+}
