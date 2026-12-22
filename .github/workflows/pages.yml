@@ -10,6 +10,16 @@ on:
       - "docs/screenshots/**"
       - "packaging/icon.svg"
       - ".github/workflows/pages.yml"
+  # Releases created by workflows do not emit release events for other
+  # workflows (GITHUB_TOKEN suppression); build-release.yml also dispatches this
+  # workflow explicitly. This covers manually published releases.
+  release:
+    types:
+      - published
+  schedule:
+    # Safety net so the site converges to the latest releases even if a release
+    # dispatch is missed.
+    - cron: "23 */6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -32,6 +42,10 @@ jobs:
         working-directory: website
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Always build the current site code from main, even when the
+          # workflow is triggered by a release tag or a scheduled run.
+          ref: main
 
       - uses: actions/setup-node@v4
         with:
@@ -50,6 +64,7 @@ jobs:
         env:
           RAW_BASE_PATH: ${{ steps.pages.outputs.base_path }}
           NEXT_PUBLIC_STATIC_BASE: https://static.mysonar.app
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "${RAW_BASE_PATH}" ]; then
             export NEXT_PUBLIC_BASE_PATH="/"

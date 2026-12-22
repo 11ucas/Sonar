@@ -399,6 +399,12 @@ jobs:
             dist/*.apk
             dist/SHA256SUMS.txt
 
+      - name: Refresh website release data
+        if: inputs.channel == 'main' || inputs.channel == 'preversion'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
+
       - name: Comment Alpha download links on PR
         if: inputs.channel == 'alpha' && steps.notes.outputs.pr != ''
         env:
