@@ -142,6 +142,12 @@ func (b *Bundle) FavoriteLabelForKindOnPlatform(kind, fallback, goos string) str
 		return b.T("fav.documents")
 	case "pictures":
 		return b.T("fav.pictures")
+	case "photos":
+		return b.T("fav.photos")
+	case "videos":
+		return b.T("fav.videos")
+	case "audio":
+		return b.T("fav.audio")
 	case "applications":
 		return b.T("fav.applications")
 	case "projects":
@@ -272,6 +278,7 @@ var enMessages = map[string]string{
 	"android.deleted":        "Deleted %s",
 	"android.single_file":    "Select one file for this Android sharing operation.",
 	"android.conflict":       "A file with that name already exists. Choose a different name.",
+	"android.read_only":      "This location is read-only.",
 
 	"s3.searching_directory": "Searching this directory…",
 	"s3.search_incomplete":   "Search incomplete",
@@ -284,6 +291,9 @@ var enMessages = map[string]string{
 	"fav.documents":        "Documents",
 	"fav.documents_darwin": "Documents",
 	"fav.pictures":         "Pictures",
+	"fav.photos":           "Photos",
+	"fav.videos":           "Videos",
+	"fav.audio":            "Audio",
 	"fav.applications":     "Applications",
 	"fav.projects":         "Projects",
 
@@ -1773,6 +1783,7 @@ var zhMessages = map[string]string{
 	"android.deleted":        "已删除 %s",
 	"android.single_file":    "这项 Android 共享操作只支持单个文件。",
 	"android.conflict":       "已存在同名文件，请更换名称。",
+	"android.read_only":      "此位置为只读，无法修改。",
 
 	"s3.searching_directory": "正在搜索当前目录…",
 	"s3.search_incomplete":   "搜索未完成",
@@ -1785,6 +1796,9 @@ var zhMessages = map[string]string{
 	"fav.documents":        "文档",
 	"fav.documents_darwin": "文稿",
 	"fav.pictures":         "图片",
+	"fav.photos":           "照片",
+	"fav.videos":           "视频",
+	"fav.audio":            "音频",
 	"fav.applications":     "应用程序",
 	"fav.projects":         "项目",
 

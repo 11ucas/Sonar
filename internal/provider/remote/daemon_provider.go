@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -295,17 +296,44 @@ func (p *DaemonProvider) HostOS() string {
 	return p.cfg.OS
 }
 
-// HostFavorites returns the last known materialized sidebar favorites reported by the remote daemon.
-// known is false for older daemons that do not expose favorites or for Android share hosts.
+// HostFavorites returns the last known sidebar favorites reported by the remote
+// host, including Android share read-only media locations. known is false for
+// older daemons or hosts that do not expose favorites.
 func (p *DaemonProvider) HostFavorites() ([]provider.Favorite, bool) {
 	p.capsMu.RLock()
 	defer p.capsMu.RUnlock()
-	if p.caps.AndroidShare || p.cfg.Favorites == nil {
+	if p.cfg.Favorites == nil {
 		return nil, false
 	}
 	out := make([]provider.Favorite, len(*p.cfg.Favorites))
 	copy(out, *p.cfg.Favorites)
 	return out, true
+}
+
+// IsReadOnlyPath reports whether path is covered by a read-only favorite
+// advertised by the remote host (for example Android media collections).
+func (p *DaemonProvider) IsReadOnlyPath(raw string) bool {
+	favs, ok := p.HostFavorites()
+	if !ok {
+		return false
+	}
+	clean := path.Clean(raw)
+	if clean == "." || clean == "" {
+		return false
+	}
+	for _, fav := range favs {
+		if !fav.ReadOnly {
+			continue
+		}
+		base := path.Clean(fav.Path)
+		if base == "/" {
+			return true
+		}
+		if clean == base || strings.HasPrefix(clean, strings.TrimSuffix(base, "/")+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *DaemonProvider) baseURL() string {
@@ -351,7 +379,11 @@ func (p *DaemonProvider) Ping(ctx context.Context) (daemon.InfoResponse, error) 
 	}
 	if info.Capabilities.AndroidShare {
 		p.cfg.OS = ""
-		p.cfg.Favorites = nil
+		if info.Favorites != nil {
+			p.cfg.Favorites = favorites.CloneOptional(info.Favorites)
+		} else {
+			p.cfg.Favorites = nil
+		}
 	} else {
 		if osName := strings.TrimSpace(info.OS); osName != "" {
 			p.cfg.OS = osName

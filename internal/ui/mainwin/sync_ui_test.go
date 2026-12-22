@@ -419,7 +419,7 @@ func TestSyncEditAutoConnectsOfflineTargetWhenSelected(t *testing.T) {
 	}
 	tt.Frame()
 	waitSyncCondition(t, 3*time.Second, "auto-connect selected target", func() bool {
-		return target.Online() && target.connects.Load() > 0 && !app.syncTargetConnecting["t1"]
+		return target.Online() && target.connects.Load() > 0 && !app.syncTargetConnectingFor("t1")
 	})
 	tt.Frame()
 	if tt.HasText(app.t("sync.target_connecting_hint")) {

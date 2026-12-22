@@ -668,7 +668,7 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 				PluginID:   lp.manifest.ID,
 				PluginName: lp.manifest.Name,
 				PluginPath: lp.dir,
-				Editable:   lp.manifest.Capabilities.Editable && lp.manifest.HasPermission("fs:write-current") && (p == nil || p.Kind() != "s3"),
+				Editable:   lp.manifest.Capabilities.Editable && lp.manifest.HasPermission("fs:write-current") && (p == nil || (p.Kind() != "s3" && !providerPathReadOnly(p, entry.Path))),
 				Token:      fileToken,
 				URL:        u,
 				Entry:      entry,
@@ -1074,6 +1074,10 @@ func (m *Manager) handleFileText(w http.ResponseWriter, r *http.Request) {
 	dec := DecodeTextBytes(raw, truncated)
 	eol, mixedEOL := DetectEOL(dec.Text)
 	editable, editBlockReason := TextEditability(dec, totalSize)
+	if providerPathReadOnly(p, active.Path) {
+		editable = false
+		editBlockReason = "readonly"
+	}
 	bom := dec.Encoding == "UTF-8 BOM"
 
 	// Cache complete-read text metadata so saves can preserve EOL/BOM and reject
@@ -1142,8 +1146,8 @@ func (m *Manager) handleFileSave(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusServiceUnavailable, "provider_unavailable", "provider unavailable")
 		return
 	}
-	if p.Kind() == "s3" {
-		writeJSONError(w, http.StatusForbidden, "readonly", "S3 preview is read-only")
+	if p.Kind() == "s3" || providerPathReadOnly(p, active.Path) {
+		writeJSONError(w, http.StatusForbidden, "readonly", "location is read-only")
 		return
 	}
 	if !active.HasTextMeta || !active.TextMeta.Editable {

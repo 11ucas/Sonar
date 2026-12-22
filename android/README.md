@@ -18,6 +18,13 @@ The app is still a share-only endpoint: it does not browse other devices or loca
 files, and the Go mobile bridge does not expose outbound client APIs. Camera permission is
 used only for QR scanning (CameraX + bundled ML Kit barcode model).
 
+On the **目录** tab you can also enable **只读媒体** for photos/videos and music/audio. These
+are exposed through Android's MediaStore as read-only `/Photos`, `/Videos`, and `/Audio`
+virtual locations and appear in the desktop's sidebar favorites for every paired computer.
+They are grouped by their media-store relative path, cannot be modified or deleted, and do
+not cover documents, Downloads, or app data. On Android 14+ the user may grant access to a
+selected subset of photos/videos; that partial grant may expire and can be re-selected.
+
 ## Build and test
 
 Use the Go version in the root go.mod, JDK 17, Android SDK 36, build-tools 36.0.0,

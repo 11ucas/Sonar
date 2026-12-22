@@ -88,6 +88,14 @@ func TestWrapOptionalJSONDistinguishesNilAndEmpty(t *testing.T) {
 	}
 }
 
+func TestNormalizeKindRecognizesMediaKinds(t *testing.T) {
+	for _, kind := range []string{KindPhotos, KindVideos, KindAudio} {
+		if got := NormalizeKind("  " + kind + " "); got != kind {
+			t.Fatalf("NormalizeKind(%q) = %q, want %q", kind, got, kind)
+		}
+	}
+}
+
 func TestParsePOSIXXDGUserDirs(t *testing.T) {
 	content := "XDG_DESKTOP_DIR=\"$HOME/桌面\"\n" +
 		"export XDG_DOCUMENTS_DIR=\"$" + "{HOME}/My Docs\"\n" +

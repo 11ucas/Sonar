@@ -583,7 +583,7 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 					a.refreshTabPreserveSelection(t)
 				},
 			})
-			if t.Dir != "/" {
+			if t.Dir != "/" && !a.isReadOnlyPathForHost(t.HostID, t.Dir) {
 				actions = append(actions,
 					urlBarActionDef{
 						key:  "android-upload",

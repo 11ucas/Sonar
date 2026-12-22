@@ -3,6 +3,7 @@ package mainwin
 import (
 	"context"
 	"errors"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -20,6 +21,10 @@ func (a *App) openRenameDialog(t *Tab, ent provider.Entry) {
 		return
 	}
 	if isS3Host(ent.HostID) || (a.isAndroidShare(ent.HostID) && filepath.Dir(ent.Path) == "/") {
+		return
+	}
+	if a.isReadOnlyPathForHost(ent.HostID, path.Dir(ent.Path)) {
+		a.statusNote = a.t("android.read_only")
 		return
 	}
 	if a.isProtectedICloudAppContainer(ent) {
@@ -53,6 +58,10 @@ func (a *App) openNewFolderDialogInDir(t *Tab, targetDir string) {
 	if targetDir == "" {
 		targetDir = t.Dir
 	}
+	if a.isReadOnlyPathForHost(t.HostID, targetDir) {
+		a.statusNote = a.t("android.read_only")
+		return
+	}
 	if p, ok := a.s3Provider(t.HostID); ok && !p.ConditionalWrites() {
 		a.statusNote = a.t("s3.write_unavailable")
 		return
@@ -80,6 +89,10 @@ func (a *App) openNewFileDialogInDir(t *Tab, targetDir string) {
 	}
 	if targetDir == "" {
 		targetDir = t.Dir
+	}
+	if a.isReadOnlyPathForHost(t.HostID, targetDir) {
+		a.statusNote = a.t("android.read_only")
+		return
 	}
 	if p, ok := a.s3Provider(t.HostID); ok && !p.Capabilities().Writable {
 		a.statusNote = a.t("s3.write_unavailable")

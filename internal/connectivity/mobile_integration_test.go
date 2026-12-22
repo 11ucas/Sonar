@@ -148,6 +148,76 @@ func TestMobileHostAdvertisesPlatformLANAddresses(t *testing.T) {
 	}
 }
 
+func TestMobileHostAdvertisesReadOnlyMediaFavorites(t *testing.T) {
+	relay := newFakeRelay(t)
+	desktop := newConnectTestEngine(t, relay.URL(), t.TempDir(), t.TempDir())
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+
+	root := t.TempDir()
+	mediaRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "file.txt"), []byte("shared"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mediaRoot, "photo.jpg"), []byte("jpeg-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	documents := &mobileTestDocuments{root: root, mediaRoot: mediaRoot}
+	app, err := mobile.NewClient(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	if err := app.StartSharing(relay.URL(), "", "Phone", documents); err != nil {
+		t.Fatal(err)
+	}
+	waitMobileShare(t, app)
+	if err := app.CreateInvite(); err != nil {
+		t.Fatal(err)
+	}
+	phone, err := desktop.AddConnectHost(ctx, mobileShareStatus(t, app).InviteURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	favs, known := phone.HostFavorites()
+	if !known || len(favs) != 2 || favs[1].Kind != "photos" || favs[1].Path != "/Photos" || !favs[1].ReadOnly {
+		t.Fatalf("unexpected Android media favorites: known=%v favs=%+v", known, favs)
+	}
+	if !phone.IsReadOnlyPath("/Photos/photo.jpg") || phone.IsReadOnlyPath("/Shared/file.txt") {
+		t.Fatal("Android media favorites must mark only media paths read-only")
+	}
+	entries, err := phone.ListDir(ctx, "/Photos")
+	if err != nil || len(entries) != 1 || entries[0].Name != "photo.jpg" {
+		t.Fatalf("wrong Android media entries: %+v (%v)", entries, err)
+	}
+	body, _, err := phone.OpenRead(ctx, "/Photos/photo.jpg", provider.ReadRange{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, readErr := io.ReadAll(body)
+	body.Close()
+	if readErr != nil || string(got) != "jpeg-bytes" {
+		t.Fatalf("media read = %q (%v)", got, readErr)
+	}
+	if err := phone.CreateFile(ctx, "/Photos/new.jpg", strings.NewReader("x")); err == nil {
+		t.Fatal("Android media accepted a write")
+	}
+	if err := phone.MkdirSingle(ctx, "/Photos/New"); err == nil {
+		t.Fatal("Android media accepted mkdir")
+	}
+	if err := phone.RenameNoReplace(ctx, "/Photos/photo.jpg", "/Photos/renamed.jpg"); err == nil {
+		t.Fatal("Android media accepted rename")
+	}
+	if err := phone.RemoveSingle(ctx, "/Photos/photo.jpg"); err == nil {
+		t.Fatal("Android media accepted delete")
+	}
+	if err := phone.CreateFile(ctx, "/Shared/new.txt", strings.NewReader("ok")); err != nil {
+		t.Fatalf("shared Android folder must stay writable: %v", err)
+	}
+}
+
 type testMobileStatus struct {
 	State        string
 	InviteURL    string
@@ -181,8 +251,20 @@ func waitMobileShare(t *testing.T, app *mobile.Client) {
 }
 
 type mobileTestDocuments struct {
-	root    string
-	revoked atomic.Bool
+	root      string
+	mediaRoot string
+	revoked   atomic.Bool
+}
+
+func (d *mobileTestDocuments) mediaLocal(path string) (string, error) {
+	if d.mediaRoot == "" || d.revoked.Load() || !strings.HasPrefix(path, "/Photos/") {
+		return "", errors.New("media document unavailable")
+	}
+	name := strings.TrimPrefix(path, "/Photos/")
+	if name == "" || strings.ContainsAny(name, "/\\") || strings.Contains(name, "..") {
+		return "", errors.New("media document unavailable")
+	}
+	return filepath.Join(d.mediaRoot, name), nil
 }
 
 func (d *mobileTestDocuments) local(path string) (string, error) {
@@ -213,25 +295,37 @@ func (d *mobileTestDocuments) ListJSON(path string) (string, error) {
 	}
 	switch path {
 	case "/":
+		if d.mediaRoot != "" {
+			return `[{"path":"/Shared","name":"Shared","isDir":true},{"path":"/Photos","name":"Photos","isDir":true}]`, nil
+		}
 		return `[{"path":"/Shared","name":"Shared","isDir":true}]`, nil
 	case "/Shared":
-		entries, err := os.ReadDir(d.root)
-		if err != nil {
-			return "", err
+		return d.dirJSON(d.root, "/Shared")
+	case "/Photos":
+		if d.mediaRoot == "" {
+			return "", errors.New("media document unavailable")
 		}
-		out := make([]map[string]any, 0, len(entries))
-		for _, entry := range entries {
-			info, err := entry.Info()
-			if err != nil {
-				return "", err
-			}
-			out = append(out, d.entryJSON("/Shared/"+entry.Name(), entry.Name(), info))
-		}
-		raw, err := json.Marshal(out)
-		return string(raw), err
+		return d.dirJSON(d.mediaRoot, "/Photos")
 	default:
 		return "", fmt.Errorf("unshared path %q", path)
 	}
+}
+
+func (d *mobileTestDocuments) dirJSON(root, prefix string) (string, error) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return "", err
+	}
+	out := make([]map[string]any, 0, len(entries))
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil {
+			return "", err
+		}
+		out = append(out, d.entryJSON(prefix+"/"+entry.Name(), entry.Name(), info))
+	}
+	raw, err := json.Marshal(out)
+	return string(raw), err
 }
 
 func (d *mobileTestDocuments) StatJSON(path string) (string, error) {
@@ -241,9 +335,17 @@ func (d *mobileTestDocuments) StatJSON(path string) (string, error) {
 	if path == "/Shared" && !d.revoked.Load() {
 		return `{"path":"/Shared","name":"Shared","isDir":true}`, nil
 	}
+	if path == "/Photos" && d.mediaRoot != "" && !d.revoked.Load() {
+		return `{"path":"/Photos","name":"Photos","isDir":true}`, nil
+	}
 	local, err := d.local(path)
 	if err != nil {
-		return "", err
+		if strings.HasPrefix(path, "/Photos/") {
+			local, err = d.mediaLocal(path)
+		}
+		if err != nil {
+			return "", err
+		}
 	}
 	info, err := os.Stat(local)
 	if err != nil {
@@ -253,18 +355,38 @@ func (d *mobileTestDocuments) StatJSON(path string) (string, error) {
 	return string(raw), err
 }
 
+func (d *mobileTestDocuments) FavoritesJSON() (string, error) {
+	if d.revoked.Load() {
+		return "", errors.New("document unavailable")
+	}
+	if d.mediaRoot != "" {
+		return `[{"kind":"home","path":"/"},{"kind":"photos","path":"/Photos","readOnly":true}]`, nil
+	}
+	return `[{"kind":"home","path":"/"}]`, nil
+}
+
 func (d *mobileTestDocuments) AccessVersion(path string) (int64, error) {
-	if path == "/" || path == "/Shared" {
+	if path == "/" || path == "/Shared" || path == "/Photos" {
 		return 1, nil
 	}
-	if _, err := d.local(path); err != nil {
+	local, err := d.local(path)
+	if err != nil && strings.HasPrefix(path, "/Photos/") {
+		local, err = d.mediaLocal(path)
+	}
+	if err != nil {
 		return 0, err
+	}
+	if local == "" {
+		return 0, errors.New("document unavailable")
 	}
 	return 1, nil
 }
 
 func (d *mobileTestDocuments) OpenReadFD(path string) (int64, error) {
 	local, err := d.local(path)
+	if err != nil && strings.HasPrefix(path, "/Photos/") {
+		local, err = d.mediaLocal(path)
+	}
 	if err != nil {
 		return -1, err
 	}

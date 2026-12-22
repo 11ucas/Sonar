@@ -93,6 +93,31 @@ func (a *App) openSyncNewModal() {
 // connectSyncTargetAsync establishes an on-demand connection to an offline
 // sync target (S3, SSH, Sonar Connect) and optionally runs onConnected after
 // the provider becomes online.
+func (a *App) syncTargetConnectingFor(hostID provider.HostID) bool {
+	a.syncTargetConnectingMu.Lock()
+	defer a.syncTargetConnectingMu.Unlock()
+	return a.syncTargetConnecting[hostID]
+}
+
+func (a *App) beginSyncTargetConnect(hostID provider.HostID) bool {
+	a.syncTargetConnectingMu.Lock()
+	defer a.syncTargetConnectingMu.Unlock()
+	if a.syncTargetConnecting == nil {
+		a.syncTargetConnecting = map[provider.HostID]bool{}
+	}
+	if a.syncTargetConnecting[hostID] {
+		return false
+	}
+	a.syncTargetConnecting[hostID] = true
+	return true
+}
+
+func (a *App) finishSyncTargetConnect(hostID provider.HostID) {
+	a.syncTargetConnectingMu.Lock()
+	delete(a.syncTargetConnecting, hostID)
+	a.syncTargetConnectingMu.Unlock()
+}
+
 func (a *App) connectSyncTargetAsync(hostID provider.HostID, onConnected func()) {
 	if a == nil || hostID == "" || a.eng == nil || a.eng.Registry == nil {
 		return
@@ -104,19 +129,15 @@ func (a *App) connectSyncTargetAsync(hostID provider.HostID, onConnected func())
 	if _, ok := prov.(provider.Connector); !ok {
 		return
 	}
-	if a.syncTargetConnecting == nil {
-		a.syncTargetConnecting = map[provider.HostID]bool{}
-	}
-	if a.syncTargetConnecting[hostID] {
+	if !a.beginSyncTargetConnect(hostID) {
 		return
 	}
-	a.syncTargetConnecting[hostID] = true
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		err := provider.EnsureOnline(ctx, prov)
 		finish := func() {
-			delete(a.syncTargetConnecting, hostID)
+			a.finishSyncTargetConnect(hostID)
 			if err == nil && onConnected != nil && a.syncEditOpen && provider.HostID(a.syncDraft.TargetHostID) == hostID {
 				onConnected()
 			}
@@ -414,7 +435,7 @@ func (a *App) viewSyncEditModal(c *ui.Context) {
 					ui.Text(c, a.t("sync.field_target_folder")).FontSize(12.5).FontWeight(600).TextColor(p.TextPrimary).Padding(6, 0, 0, 0)
 					online, writable, exists := a.syncDraftTargetBrowseInfo()
 					targetHostID := provider.HostID(draft.TargetHostID)
-					connecting := exists && a.syncTargetConnecting[targetHostID]
+					connecting := exists && a.syncTargetConnectingFor(targetHostID)
 					canBrowse := draft.TargetHostID != "" && exists && online && writable
 					canRequestConnect := exists && writable && !online && a.syncTargetConnectable(targetHostID) && !connecting
 					tgtRow := ui.Row(c.Key("sync-target-row")).FillWidth().Height(36).PaddingX(9).Gap(8).
@@ -739,7 +760,7 @@ func (a *App) loadSyncPickerDir(dir string) {
 			}
 			a.syncFolderPicker.Loading = false
 			a.syncFolderPicker.Offline = !prov.Online()
-			a.syncFolderPicker.ReadOnly = !prov.Capabilities().Writable
+			a.syncFolderPicker.ReadOnly = !prov.Capabilities().Writable || a.isReadOnlyPathForHost(hostID, dir)
 			if err != nil {
 				a.syncFolderPicker.Err = err.Error()
 				a.syncFolderPicker.Entries = nil

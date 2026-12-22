@@ -42,6 +42,34 @@ import io.github.sonarapp.peerPathLabel
 import kotlinx.coroutines.delay
 
 @Composable
+private fun OpenMediaRow(title: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            SonarIcons.Folder,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            title,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "仅可阅读",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 internal fun ConnectScreen(
     model: MainViewModel,
     share: ShareState,
@@ -57,6 +85,7 @@ internal fun ConnectScreen(
     val online = share.running && share.state == "online"
     val reconnecting = share.running && !online && share.state != "error"
     val sharedFolders = model.folders.filter { it.allowed && it.folder.shared }
+    val mediaOpenCount = (if (model.mediaState.visualEnabled) 1 else 0) + (if (model.mediaState.audioEnabled) 1 else 0)
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -100,7 +129,7 @@ internal fun ConnectScreen(
                     share = share,
                     online = online,
                     reconnecting = reconnecting,
-                    sharedCount = sharedFolders.size,
+                    sharedCount = sharedFolders.size + mediaOpenCount,
                     onScan = onScan,
                     onStop = { showStopConfirm = true },
                     onRetry = { model.restartSharing() },
@@ -109,7 +138,7 @@ internal fun ConnectScreen(
                 )
             }
         }
-        if (online && sharedFolders.isNotEmpty()) {
+        if (online && (sharedFolders.isNotEmpty() || mediaOpenCount > 0)) {
             item {
                 SectionLabel("已开放目录", modifier = Modifier.padding(top = 4.dp))
             }
@@ -147,7 +176,16 @@ internal fun ConnectScreen(
                             )
                         }
                     }
-                    if (sharedFolders.size > 4) {
+                    if (mediaOpenCount > 0) {
+                        if (sharedFolders.isNotEmpty()) {
+                            HorizontalDivider(modifier = Modifier.padding(start = 46.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                        if (model.mediaState.visualEnabled) OpenMediaRow("照片与视频")
+                        if (model.mediaState.visualEnabled && model.mediaState.audioEnabled) {
+                            HorizontalDivider(modifier = Modifier.padding(start = 46.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                        if (model.mediaState.audioEnabled) OpenMediaRow("音乐与音频")
+                    } else if (sharedFolders.size > 4) {
                         HorizontalDivider(modifier = Modifier.padding(start = 46.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     }
                     Row(
@@ -331,7 +369,7 @@ private fun ActiveHero(
         }
         Spacer(Modifier.height(6.dp))
         val summary = when {
-            online -> "${model.peers.size} 台电脑已配对 · $sharedCount 个目录已开放"
+            online -> "${model.peers.size} 台电脑已配对 · $sharedCount 个位置已开放"
             reconnecting -> "正在重新连接中转服务，请稍候"
             else -> share.error.ifEmpty { "无法连接中转服务" }
         }

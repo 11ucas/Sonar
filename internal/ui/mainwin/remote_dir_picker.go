@@ -182,7 +182,7 @@ func (a *App) selectRemotePickerHost(hostID provider.HostID) {
 		if (startDir == "/" || st.AllHosts) && prov.HomeDir() != "" {
 			startDir = prov.HomeDir()
 		}
-		st.ReadOnly = !prov.Capabilities().Writable
+		st.ReadOnly = !prov.Capabilities().Writable || a.isReadOnlyPathForHost(hostID, startDir)
 		st.Offline = !prov.Online()
 	}
 	a.loadRemotePickerDir(startDir)
@@ -233,7 +233,7 @@ func (a *App) loadRemotePickerDir(dir string) {
 			}
 			a.remotePicker.Loading = false
 			a.remotePicker.Offline = !prov.Online()
-			a.remotePicker.ReadOnly = !prov.Capabilities().Writable
+			a.remotePicker.ReadOnly = !prov.Capabilities().Writable || a.isReadOnlyPathForHost(hostID, dir)
 			if err != nil {
 				a.remotePicker.Err = err.Error()
 				a.remotePicker.Entries = nil

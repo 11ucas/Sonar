@@ -512,6 +512,7 @@ type App struct {
 	syncFolderPickerOpen        bool
 	syncFolderPicker            *syncFolderPickerState
 	syncTargetConnecting        map[provider.HostID]bool
+	syncTargetConnectingMu      sync.Mutex
 	syncPickerTargetDeviceOnly  bool
 	pickSyncSourceDirFn         func(defaultDir string) (string, bool)
 	unsubSync                   func()
@@ -4313,6 +4314,10 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 	if len(payload.Paths) == 0 || dstDir == "" {
 		return
 	}
+	if a.isReadOnlyPathForHost(dstHost, dstDir) {
+		a.statusNote = a.t("android.read_only")
+		return
+	}
 	if payload.HostID == dstHost {
 		if isS3Host(dstHost) || a.isAndroidShare(dstHost) {
 			return
@@ -4344,6 +4349,10 @@ func (a *App) handleExternalOSDrop(t *Tab, externalPaths []string) {
 // handleExternalOSDropToDir imports OS-dropped local files/folders into a specific host & directory.
 func (a *App) handleExternalOSDropToDir(dstHost provider.HostID, dstDir string, externalPaths []string) {
 	if dstDir == "" || len(externalPaths) == 0 {
+		return
+	}
+	if a.isReadOnlyPathForHost(dstHost, dstDir) {
+		a.statusNote = a.t("android.read_only")
 		return
 	}
 	if dstHost != provider.LocalHostID {
@@ -4454,6 +4463,10 @@ func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 	}
 	if targetDir == "" {
 		targetDir = t.Dir
+	}
+	if a.isReadOnlyPathForHost(t.HostID, targetDir) {
+		a.statusNote = a.t("android.read_only")
+		return
 	}
 	a.markWindowInteracted()
 	filtered := make([]fileops.ClipboardItem, 0, len(items))

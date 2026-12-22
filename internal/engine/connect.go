@@ -122,7 +122,9 @@ func (e *Engine) StartConnectHostWithFS(ctx context.Context, relayURL, hostSecre
 		fs = e.Registry.Local()
 	}
 	var favoritesFn func() ([]provider.Favorite, bool)
-	if !fs.Capabilities().AndroidShare {
+	if fp, ok := fs.(provider.HostFavoritesProvider); ok {
+		favoritesFn = fp.HostFavorites
+	} else if !fs.Capabilities().AndroidShare {
 		favoritesFn = func() ([]provider.Favorite, bool) {
 			return e.ResolveLocalFavorites(fs.HomeDir()), true
 		}

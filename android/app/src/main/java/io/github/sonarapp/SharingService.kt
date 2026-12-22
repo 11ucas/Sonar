@@ -50,9 +50,11 @@ class SharingService : Service() {
                         runCatching { app.core.setLANAddresses(lanAddressesJSON(this@SharingService)) }
                         val state = readStatus()
                         app.shareStatus.value = state
-                        val shared = app.documents.folders().count { (folder, allowed) -> folder.shared && allowed }
+                        val media = app.documents.mediaState()
+                        val shared = app.documents.folders().count { (folder, allowed) -> folder.shared && allowed } +
+                            (if (media.visualEnabled) 2 else 0) + (if (media.audioEnabled) 1 else 0)
                         val text = when (state.state) {
-                            "online" -> if (shared == 1) "电脑可以访问 1 个已共享目录" else "电脑可以访问 $shared 个已共享目录"
+                            "online" -> if (shared == 1) "电脑可以访问 1 个已共享位置" else "电脑可以访问 $shared 个已共享位置"
                             "error" -> "Sonar Connect 连接异常，点击查看"
                             else -> "正在重新连接中转服务"
                         }
