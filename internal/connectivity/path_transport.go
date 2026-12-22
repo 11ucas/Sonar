@@ -37,6 +37,9 @@ type PathTransport struct {
 	worker    *WorkerClient
 	tlsConfig *tls.Config
 	tr        *http.Transport
+	baseCtx   context.Context
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
 
 	now               func() time.Time
 	directDialTimeout time.Duration
@@ -60,6 +63,7 @@ type PathTransport struct {
 	nextHook       uint64
 	refreshing     bool
 	lastRefreshReq time.Time
+	closed         bool
 }
 
 // NewTransport returns an HTTP transport that prefers direct LAN connections
@@ -72,10 +76,13 @@ func NewTransport(cfg RelayConfig, localID *daemon.Identity) (*PathTransport, er
 	if err != nil {
 		return nil, err
 	}
+	baseCtx, cancel := context.WithCancel(context.Background())
 	t := &PathTransport{
 		cfg:               cfg,
 		localID:           localID,
 		worker:            worker,
+		baseCtx:           baseCtx,
+		cancel:            cancel,
 		now:               time.Now,
 		directDialTimeout: defaultDirectDialTimeout,
 		probeTimeout:      defaultProbeTimeout,
@@ -118,6 +125,27 @@ func (t *PathTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // CloseIdleConnections closes pooled direct and relay connections.
 func (t *PathTransport) CloseIdleConnections() { t.tr.CloseIdleConnections() }
+
+// Close stops background probes and discovery refreshes and closes idle connections.
+func (t *PathTransport) Close() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	if t.closed {
+		t.mu.Unlock()
+		return
+	}
+	t.closed = true
+	t.generation++
+	cancel := t.cancel
+	t.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	t.tr.CloseIdleConnections()
+	t.wg.Wait()
+}
 
 // ConnectionPath returns the current path used for new connections.
 func (t *PathTransport) ConnectionPath() provider.ConnectionPath {
@@ -279,20 +307,22 @@ func normalizeDirectInfo(info daemon.DirectInfo) daemon.DirectInfo {
 func (t *PathTransport) triggerRefreshAsync(force bool) {
 	now := t.now()
 	t.mu.Lock()
-	if t.refreshing || (!force && now.Sub(t.lastRefreshReq) < 15*time.Second) {
+	if t.closed || t.refreshing || (!force && now.Sub(t.lastRefreshReq) < 15*time.Second) {
 		t.mu.Unlock()
 		return
 	}
 	t.refreshing = true
 	t.lastRefreshReq = now
+	t.wg.Add(1)
 	t.mu.Unlock()
 	go func() {
+		defer t.wg.Done()
 		defer func() {
 			t.mu.Lock()
 			t.refreshing = false
 			t.mu.Unlock()
 		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		ctx, cancel := context.WithTimeout(t.baseCtx, 4*time.Second)
 		defer cancel()
 		_ = t.RefreshDirect(ctx)
 	}()
@@ -432,7 +462,7 @@ func (t *PathTransport) recordRelayFailure(gen uint64, fallback bool) {
 func (t *PathTransport) maybeStartProbe(gen uint64) {
 	now := t.now()
 	t.mu.Lock()
-	if t.probing || t.preferred == pathLAN || !t.info.Available || len(t.info.Candidates) == 0 {
+	if t.closed || t.probing || t.preferred == pathLAN || !t.info.Available || len(t.info.Candidates) == 0 {
 		t.mu.Unlock()
 		return
 	}
@@ -448,8 +478,12 @@ func (t *PathTransport) maybeStartProbe(gen uint64) {
 	if t.setPathLocked() {
 		t.notifyPathLocked()
 	}
+	t.wg.Add(1)
 	t.mu.Unlock()
-	go t.runProbe(gen)
+	go func() {
+		defer t.wg.Done()
+		t.runProbe(gen)
+	}()
 }
 
 func (t *PathTransport) orderCandidatesLocked() []daemon.DirectCandidate {
@@ -504,7 +538,7 @@ func (t *PathTransport) runProbe(probeGen uint64) {
 	if len(candidates) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(t.baseCtx, timeout)
 	defer cancel()
 	conn, candidate, err := t.dialDirectCandidates(ctx, candidates)
 	if err != nil {

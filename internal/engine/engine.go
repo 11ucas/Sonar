@@ -673,6 +673,15 @@ func (e *Engine) Close() error {
 	if e.Preview != nil {
 		_ = e.Preview.Close()
 	}
+	if e.Registry != nil {
+		for _, host := range e.Registry.Hosts() {
+			if p, ok := e.Registry.Get(host.ID); ok {
+				if dp, ok := p.(*remote.DaemonProvider); ok {
+					dp.Close()
+				}
+			}
+		}
+	}
 	if e.Store != nil {
 		return e.Store.Close()
 	}

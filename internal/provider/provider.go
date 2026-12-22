@@ -22,6 +22,10 @@ var ErrUnsupported = errors.New("provider: operation not supported")
 // ErrHostOffline is returned when a remote host cannot be reached.
 var ErrHostOffline = errors.New("provider: host is offline")
 
+// ErrHostAccessDenied is returned when a remote host rejects this client's
+// credentials (for example after revocation or unpairing).
+var ErrHostAccessDenied = errors.New("provider: host authorization failed")
+
 var ErrNativeTagsUnsupported = errors.New("provider: native tags are not supported")
 
 // ErrTrashCrossVolume reports that Trash is not available across filesystem volumes.

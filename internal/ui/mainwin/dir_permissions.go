@@ -175,6 +175,18 @@ func (a *App) applyDirLoadError(t *Tab, hostID provider.HostID, dir string, err 
 	if t == nil || err == nil {
 		return
 	}
+	if hostID != provider.LocalHostID {
+		if kind := a.remoteUnavailableKind(hostID, err); kind != "" {
+			t.DirAccess = nil
+			t.ErrMsg = err.Error()
+			t.RemoteUnavailable = kind
+			if kind == remoteUnavailableOffline {
+				a.scheduleRemoteHostRetry(t, hostID, dir)
+			}
+			return
+		}
+	}
+	t.RemoteUnavailable = ""
 	if a.handleICloudDirError(hostID, dir, err) {
 		t.DirAccess = nil
 		t.ErrMsg = err.Error()

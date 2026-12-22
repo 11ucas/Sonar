@@ -109,6 +109,43 @@ func PairWithDaemon(ctx context.Context, endpoint, pairingCode, clientName strin
 	}, nil
 }
 
+func remoteHTTPStatusError(status int, format string, args ...any) error {
+	base := fmt.Errorf(format, args...)
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return fmt.Errorf("%w: %v", provider.ErrHostAccessDenied, base)
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return fmt.Errorf("%w: %v", provider.ErrHostOffline, base)
+	}
+	return base
+}
+
+func (p *DaemonProvider) transportError(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	if ctx != nil && errors.Is(ctx.Err(), context.Canceled) {
+		return err
+	}
+	var relayErr *connectivity.HTTPError
+	if errors.As(err, &relayErr) {
+		if relayErr.StatusCode == http.StatusUnauthorized || relayErr.StatusCode == http.StatusForbidden {
+			return fmt.Errorf("%w: %v", provider.ErrHostAccessDenied, err)
+		}
+		return fmt.Errorf("%w: %v", provider.ErrHostOffline, err)
+	}
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
+	return fmt.Errorf("%w: %v", provider.ErrHostOffline, err)
+}
+
+func markTransportFailure(p *DaemonProvider, err error) {
+	if errors.Is(err, provider.ErrHostOffline) || errors.Is(err, provider.ErrHostAccessDenied) {
+		p.online.Store(false)
+	}
+}
+
 // DaemonProvider connects to a paired remote Sonar daemon over mTLS with pinned certificate verification.
 // Implements file access and negotiated system search.
 type DaemonProvider struct {
@@ -238,6 +275,14 @@ func (p *DaemonProvider) OnPathChange(fn func(provider.ConnectionPath)) func() {
 		return func() {}
 	}
 	return p.pathTransport.OnPathChange(fn)
+}
+
+// Close stops background transport probes and refreshes for this provider.
+func (p *DaemonProvider) Close() {
+	if p == nil || p.pathTransport == nil {
+		return
+	}
+	p.pathTransport.Close()
 }
 
 // HostOS returns the last known operating system reported by the remote daemon.
@@ -397,14 +442,18 @@ func (p *DaemonProvider) openRead(client *http.Client, ctx context.Context, path
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		p.online.Store(false)
-		return nil, 0, err
+		if ctx.Err() == nil {
+			p.online.Store(false)
+		}
+		return nil, 0, p.transportError(ctx, err)
 	}
 	p.online.Store(true)
 	if resp.StatusCode >= 400 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		resp.Body.Close()
-		return nil, 0, fmt.Errorf("remote read (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		statusErr := remoteHTTPStatusError(resp.StatusCode, "remote read (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		markTransportFailure(p, statusErr)
+		return nil, 0, statusErr
 	}
 	total, err := strconv.ParseInt(resp.Header.Get("X-Sonar-Total-Size"), 10, 64)
 	if err != nil {
@@ -423,8 +472,10 @@ func (p *DaemonProvider) WriteFile(ctx context.Context, path string, r io.Reader
 	}
 	resp, err := p.client.Do(req)
 	if err != nil {
-		p.online.Store(false)
-		return err
+		if ctx.Err() == nil {
+			p.online.Store(false)
+		}
+		return p.transportError(ctx, err)
 	}
 	defer resp.Body.Close()
 	p.online.Store(true)
@@ -433,7 +484,9 @@ func (p *DaemonProvider) WriteFile(ctx context.Context, path string, r io.Reader
 	}
 	if resp.StatusCode >= 400 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("remote write (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		statusErr := remoteHTTPStatusError(resp.StatusCode, "remote write (%d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		markTransportFailure(p, statusErr)
+		return statusErr
 	}
 	return nil
 }
@@ -485,13 +538,15 @@ func (p *DaemonProvider) getBytes(ctx context.Context, pathAndQuery string) ([]b
 		if ctx.Err() == nil {
 			p.online.Store(false)
 		}
-		return nil, err
+		return nil, p.transportError(ctx, err)
 	}
 	defer resp.Body.Close()
 	p.online.Store(true)
 	if resp.StatusCode >= 400 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, fmt.Errorf("remote HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		statusErr := remoteHTTPStatusError(resp.StatusCode, "remote HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		markTransportFailure(p, statusErr)
+		return nil, statusErr
 	}
 	const maxBytes = 2 << 20
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
@@ -514,13 +569,15 @@ func (p *DaemonProvider) getJSON(ctx context.Context, pathAndQuery string, dst a
 		if ctx.Err() == nil {
 			p.online.Store(false)
 		}
-		return err
+		return p.transportError(ctx, err)
 	}
 	defer resp.Body.Close()
 	p.online.Store(true)
 	if resp.StatusCode >= 400 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("remote HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		statusErr := remoteHTTPStatusError(resp.StatusCode, "remote HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		markTransportFailure(p, statusErr)
+		return statusErr
 	}
 	if dst != nil {
 		return json.NewDecoder(resp.Body).Decode(dst)
@@ -540,14 +597,18 @@ func (p *DaemonProvider) postJSON(ctx context.Context, path string, body any, ds
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := p.client.Do(req)
 	if err != nil {
-		p.online.Store(false)
-		return err
+		if ctx.Err() == nil {
+			p.online.Store(false)
+		}
+		return p.transportError(ctx, err)
 	}
 	defer resp.Body.Close()
 	p.online.Store(true)
 	if resp.StatusCode >= 400 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("remote HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		statusErr := remoteHTTPStatusError(resp.StatusCode, "remote HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		markTransportFailure(p, statusErr)
+		return statusErr
 	}
 	if dst != nil {
 		return json.NewDecoder(resp.Body).Decode(dst)

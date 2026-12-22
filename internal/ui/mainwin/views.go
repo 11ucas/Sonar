@@ -781,6 +781,8 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 					a.viewAppResourceErrorState(c, t, false)
 				case t.DirAccess != nil:
 					a.viewDirPermissionFallback(c, t)
+				case t.RemoteUnavailable != "":
+					a.viewRemoteHostFallback(c, t)
 				case t.ErrMsg != "":
 					ui.Box(c).Padding(16).Children(func() {
 						ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)
