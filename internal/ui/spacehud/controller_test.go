@@ -9,6 +9,7 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 	spacepkg "github.com/11ucas/sonar/internal/space"
 	"github.com/11ucas/sonar/internal/store"
+	"github.com/egoist/mygo/ui"
 )
 
 func testNotchMetrics() screenMetrics {
@@ -305,5 +306,50 @@ func TestFrameCentersOnOffsetNotchedScreen(t *testing.T) {
 	wantY := 100 + 982 - 94
 	if f.W != wantW || f.H != 94 || f.X != wantX || f.Y != wantY {
 		t.Fatalf("frame = %+v, want X=%d Y=%d W=%d H=94", f, wantX, wantY, wantW)
+	}
+}
+
+func TestSetEnabledFalseStaysHiddenAndCancelsActive(t *testing.T) {
+	c, _, now, haptics := newTestController(t, "zh-CN")
+	m := testNotchMetrics()
+
+	// Start dragging so panel becomes visible.
+	c.advanceLocked(*now, dragPollState{MouseDown: false, ChangeCount: 1}, m)
+	*now = now.Add(50 * time.Millisecond)
+	_, show, _, _, _, _, _ := c.advanceLocked(*now, dragPollState{MouseDown: true, ChangeCount: 2, HasFiles: true}, m)
+	if !show || !c.shown || c.state != stateDragging {
+		t.Fatalf("expected active dragging state, got show=%v shown=%v state=%v", show, c.shown, c.state)
+	}
+
+	// Disabling hides immediately and ignores future drags/events.
+	c.SetEnabled(false)
+	if c.shown || c.state != stateHidden {
+		t.Fatalf("expected hidden after SetEnabled(false), got shown=%v state=%v", c.shown, c.state)
+	}
+	*now = now.Add(50 * time.Millisecond)
+	_, show, _, _, _, active, _ := c.advanceLocked(*now, dragPollState{MouseDown: true, ChangeCount: 3, HasFiles: true}, m)
+	if show || active || c.state != stateHidden {
+		t.Fatalf("disabled controller must ignore drags, got show=%v active=%v state=%v", show, active, c.state)
+	}
+	c.onEvent(spacepkg.Event{Kind: spacepkg.EventAdded, Added: 1, At: *now})
+	c.NotifyAlreadyStaged()
+	if c.state != stateHidden || len(*haptics) != 0 {
+		t.Fatalf("disabled controller must ignore confirm events, got state=%v haptics=%v", c.state, *haptics)
+	}
+}
+
+func TestViewClearsRootThemeBackground(t *testing.T) {
+	c, _, _, _ := newTestController(t, "zh-CN")
+	c.metrics = testNotchMetrics()
+	c.state = stateDragging
+	c.animRadius.set(hudDragRadius)
+	var seenBg ui.Color
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		c.View(ctx)
+		seenBg = ctx.Theme().Background
+	}, 292, 94)
+	tt.Frame()
+	if seenBg.A != 0 {
+		t.Fatalf("expected root theme background to be transparent, got %+v", seenBg)
 	}
 }

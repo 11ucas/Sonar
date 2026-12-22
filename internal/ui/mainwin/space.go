@@ -55,6 +55,28 @@ func (a *App) notifySpaceAlreadyStaged() {
 	}
 }
 
+// SpaceNotchEnabled reports whether the macOS notch drag-to-stage animation is enabled.
+func (a *App) SpaceNotchEnabled() bool {
+	if a == nil || a.eng == nil || a.eng.Config == nil {
+		return true
+	}
+	return a.eng.Config.SpaceNotchEnabled
+}
+
+// SetSpaceNotchEnabled updates the macOS notch drag-to-stage animation preference,
+// persists it, and notifies peer windows / the process-wide HUD controller.
+func (a *App) SetSpaceNotchEnabled(enabled bool) {
+	if a == nil || a.eng == nil || a.eng.Config == nil {
+		return
+	}
+	if a.eng.Config.SpaceNotchEnabled == enabled {
+		return
+	}
+	a.eng.Config.SpaceNotchEnabled = enabled
+	a.saveConfigAsync()
+	a.notifyPrefsChanged()
+}
+
 // SonarDragFormatString returns the MIME format used by cross-window and remote
 // Sonar file drags so external drop targets such as the macOS notch HUD can
 // accept them without importing mainwin.

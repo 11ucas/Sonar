@@ -300,6 +300,9 @@ func runGUI() {
 	var openWindow func(target mainwin.WindowTarget, isInitial bool) *mainwin.App
 	var openSpaceWindow func() *mainwin.App
 	var spaceHUD *spacehud.Controller
+	trayReady := make(chan struct{})
+	var trayReadyOnce sync.Once
+	markTrayReady := func() { trayReadyOnce.Do(func() { close(trayReady) }) }
 
 	// On macOS, replace MyGo's default File -> Close Window (Cmd+W -> performClose:)
 	// with tab-aware Close Tab (Cmd+W) so pressing Cmd+W closes tabs one by one
@@ -537,6 +540,7 @@ func runGUI() {
 			updateTrayQuickJumpAccelerator(effectiveGlobalShortcut())
 			if spaceHUD != nil {
 				spaceHUD.SetLanguage(eng.Config.Language)
+				spaceHUD.SetEnabled(eng.Config.SpaceNotchEnabled)
 			}
 		})
 
@@ -687,6 +691,7 @@ func runGUI() {
 					tray = t
 					winMu.Unlock()
 				}
+				markTrayReady()
 				prof.mark("tray.created", time.Since(tTray))
 
 				startupLogPath := filepath.Join(config.DataDir(), "startup.log")
@@ -954,13 +959,27 @@ func runGUI() {
 			}
 		}
 		if runtime.GOOS == "darwin" && eng.Space != nil {
-			spaceHUD = spacehud.New(spacehud.Options{
-				Service:         eng.Space,
-				Language:        eng.Config.Language,
-				SonarDragFormat: mainwin.SonarDragFormatString(),
-				DecodeSonarDrag: mainwin.DecodeSonarDragRefs,
-			})
-			go spaceHUD.Start()
+			go func() {
+				// Wait for the system tray so spaceHUD can use a borderless MyGoFlyout
+				// NSPanel (no NSWindowStyleMaskTitled gray rounded bezel on macOS 26/27).
+				select {
+				case <-trayReady:
+				case <-time.After(3 * time.Second):
+				}
+				winMu.Lock()
+				t := tray
+				hud := spacehud.New(spacehud.Options{
+					Service:         eng.Space,
+					Language:        eng.Config.Language,
+					Tray:            t,
+					SonarDragFormat: mainwin.SonarDragFormatString(),
+					DecodeSonarDrag: mainwin.DecodeSonarDragRefs,
+				})
+				hud.SetEnabled(eng.Config.SpaceNotchEnabled)
+				spaceHUD = hud
+				winMu.Unlock()
+				hud.Start()
+			}()
 		}
 		applyMacAppMenu(cfg.Language)
 		applyJumpListTasks(cfg.Language)

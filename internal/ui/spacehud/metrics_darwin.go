@@ -271,7 +271,12 @@ func configureHUDWindow(win *mygo.Window) {
 		ns.Send(objc.RegisterName("setHidesOnDeactivate:"), 0)
 		ns.Send(objc.RegisterName("setMovable:"), 0)
 		ns.Send(objc.RegisterName("setHasShadow:"), 0)
+		ns.Send(objc.RegisterName("setOpaque:"), 0)
+		if clear := objc.ID(objc.GetClass("NSColor")).Send(objc.RegisterName("clearColor")); clear != 0 {
+			ns.Send(objc.RegisterName("setBackgroundColor:"), clear)
+		}
 		ns.Send(objc.RegisterName("setIgnoresMouseEvents:"), 0)
+		ns.Send(objc.RegisterName("invalidateShadow"))
 	})
 }
 

@@ -129,6 +129,7 @@ func (s *springVal) step(target, dt, stiffness, damping float32) bool {
 type Options struct {
 	Service         *spacepkg.Service
 	Language        string
+	Tray            *mygo.Tray
 	SonarDragFormat string
 	DecodeSonarDrag func([]byte) ([]spacepkg.Ref, bool)
 }
@@ -137,6 +138,7 @@ type Options struct {
 type Controller struct {
 	svc             *spacepkg.Service
 	tr              *i18n.Bundle
+	tray            *mygo.Tray
 	sonarDragFormat string
 	decodeSonarDrag func([]byte) ([]spacepkg.Ref, bool)
 
@@ -157,6 +159,7 @@ type Controller struct {
 	lastDropGuard time.Time
 
 	metrics      screenMetrics
+	enabled      bool
 	shown        bool
 	started      bool
 	reduceMotion bool
@@ -190,8 +193,10 @@ func New(opts Options) *Controller {
 	return &Controller{
 		svc:             opts.Service,
 		tr:              i18n.New(lang),
+		tray:            opts.Tray,
 		sonarDragFormat: opts.SonarDragFormat,
 		decodeSonarDrag: opts.DecodeSonarDrag,
+		enabled:         true,
 		nowFn:           time.Now,
 		metricsFn:       readScreenMetrics,
 		pollDragFn:      pollFileDragState,
@@ -278,28 +283,45 @@ func (c *Controller) Start() {
 		initW = int(metrics.NotchWidth + 2*hudEarRadius)
 		initH = int(metrics.BarHeight)
 	}
-	win := mygo.NewWindow(mygo.WindowOptions{
-		Title:             "Sonar Space",
-		Width:             initW,
-		Height:            initH,
-		UseContentSize:    true,
-		BackgroundColor:   "rgba(0, 0, 0, 0)",
-		Hidden:            true,
-		Frameless:         true,
-		Transparent:       true,
-		DisableResize:     true,
-		DisableMove:       true,
-		DisableMinimize:   true,
-		DisableMaximize:   true,
-		DisableClose:      true,
-		DisableFullScreen: true,
-		DisableShadow:     true,
-		AlwaysOnTop:       true,
-		SkipTaskbar:       true,
-		Panel:             true,
-		CornerRadius:      0,
-		Content:           ui.View(c.View),
-	})
+	var win *mygo.Window
+	if c.tray != nil {
+		// On macOS, NewFlyout creates a pure borderless NSPanel (no NSWindowStyleMaskTitled
+		// and no NSTitlebarView), avoiding the macOS 26/27 rounded gray bezel behind
+		// the transparent outer ear gutters.
+		win = mygo.NewFlyout(mygo.FlyoutOptions{
+			Tray:         c.tray,
+			Width:        initW,
+			Height:       initH,
+			Hidden:       true,
+			Focusable:    false,
+			Shadow:       false,
+			CornerRadius: 0,
+			Content:      ui.View(c.View),
+		})
+	} else {
+		win = mygo.NewWindow(mygo.WindowOptions{
+			Title:             "Sonar Space",
+			Width:             initW,
+			Height:            initH,
+			UseContentSize:    true,
+			BackgroundColor:   "rgba(0, 0, 0, 0)",
+			Hidden:            true,
+			Frameless:         true,
+			Transparent:       true,
+			DisableResize:     true,
+			DisableMove:       true,
+			DisableMinimize:   true,
+			DisableMaximize:   true,
+			DisableClose:      true,
+			DisableFullScreen: true,
+			DisableShadow:     true,
+			AlwaysOnTop:       true,
+			SkipTaskbar:       true,
+			Panel:             true,
+			CornerRadius:      0,
+			Content:           ui.View(c.View),
+		})
+	}
 	if win == nil {
 		return
 	}
@@ -333,10 +355,52 @@ func (c *Controller) SetLanguage(lang string) {
 	c.mu.Unlock()
 }
 
+// SetEnabled enables or disables the notch drag-to-stage animation at runtime.
+// Disabling immediately hides the panel and ignores drag/Space events.
+func (c *Controller) SetEnabled(enabled bool) {
+	if c == nil {
+		return
+	}
+	var hide bool
+	c.mu.Lock()
+	if c.enabled == enabled {
+		c.mu.Unlock()
+		return
+	}
+	c.enabled = enabled
+	if !enabled {
+		c.state = stateHidden
+		c.confirmKind = confirmNone
+		c.confirmCount = 0
+		c.confirmStart = time.Time{}
+		c.confirmUntil = time.Time{}
+		c.pendingDrop = false
+		c.hovering = false
+		c.dragSessionActive = false
+		c.dragSessionShown = false
+		c.lastFrame = hudFrame{}
+		if c.shown {
+			c.shown = false
+			hide = true
+		}
+	}
+	c.mu.Unlock()
+	if hide && c.win != nil {
+		c.win.Hide()
+	}
+	c.wake()
+}
+
 // NotifyAlreadyStaged triggers the compact "Already in Space" confirmation on
 // notched Macs when another Sonar entry point tries to stage duplicate items.
 func (c *Controller) NotifyAlreadyStaged() {
 	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	enabled := c.enabled
+	c.mu.Unlock()
+	if !enabled {
 		return
 	}
 	metrics := c.readMetrics()
@@ -360,7 +424,7 @@ func (c *Controller) onEvent(ev spacepkg.Event) {
 	}
 	now := c.now()
 	c.mu.Lock()
-	skip := c.pendingDrop || (!c.lastOwnDropAt.IsZero() && now.Sub(c.lastOwnDropAt) <= hudEventDedupWindow)
+	skip := !c.enabled || c.pendingDrop || (!c.lastOwnDropAt.IsZero() && now.Sub(c.lastOwnDropAt) <= hudEventDedupWindow)
 	c.mu.Unlock()
 	if skip {
 		return
@@ -406,6 +470,12 @@ func (c *Controller) loop() {
 
 func (c *Controller) step() bool {
 	if c == nil || c.win == nil {
+		return false
+	}
+	c.mu.Lock()
+	enabled := c.enabled
+	c.mu.Unlock()
+	if !enabled {
 		return false
 	}
 	now := c.now()
@@ -478,6 +548,18 @@ func (c *Controller) step() bool {
 func (c *Controller) advanceLocked(now time.Time, drag dragPollState, freshMetrics screenMetrics) (
 	haptic *hapticKind, show, hide bool, newF *hudFrame, inval, active, needRefresh bool,
 ) {
+	// 0. Disabled controller stays dormant and hidden.
+	if !c.enabled {
+		if c.shown {
+			c.shown = false
+			c.state = stateHidden
+			c.lastFrame = hudFrame{}
+			return nil, false, true, nil, false, false, false
+		}
+		c.state = stateHidden
+		return nil, false, false, nil, false, false, false
+	}
+
 	// 1. Track system-wide file drag pasteboard transitions.
 	if !c.dragBaselineReady {
 		c.dragBaselineReady = true
@@ -863,7 +945,7 @@ func drawNotchShell(painter *ui.Painter, r ui.Rect, bottomR float32) {
 	if r.W <= 2*hudEarRadius || r.H <= 0 {
 		return
 	}
-	black := ui.RGBA(0, 0, 0, 0.99)
+	black := ui.RGBA(0, 0, 0, 1)
 	body := ui.Rect{
 		X: r.X + hudEarRadius,
 		Y: r.Y,
@@ -966,6 +1048,14 @@ func drawInfoGlyph(painter *ui.Painter, r ui.Rect) {
 
 // View renders the notch-only HUD frame.
 func (c *Controller) View(ctx *ui.Context) {
+	// mygo's hidden window root defaults its fill to ctx.Theme().Background
+	// (dark gray in dark mode, white in light mode), which would paint behind
+	// the transparent outer ear gutters. Force it transparent every frame.
+	if t := ctx.Theme(); t != nil {
+		tr := *t
+		tr.Background = ui.Transparent
+		ctx.SetTheme(&tr)
+	}
 	snap := c.snapshot()
 	primary := ui.RGBA(255, 255, 255, 0.96)
 

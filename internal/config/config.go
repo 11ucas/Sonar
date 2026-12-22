@@ -143,6 +143,7 @@ type Config struct {
 	HostFavorites        []HostFavoritesConfig       `toml:"host_favorites,omitempty"`
 	MacOSFDAPrompted     bool                        `toml:"macos_fda_prompted,omitempty"`
 	ICloudEnabled        bool                        `toml:"icloud_enabled,omitempty"`
+	SpaceNotchEnabled    bool                        `toml:"space_notch_enabled"`
 	AppResourcesEnabled  map[string]bool             `toml:"app_resources_enabled,omitempty"`
 	Connect              ConnectConfig               `toml:"connect"`
 }
@@ -319,7 +320,8 @@ func Default() *Config {
 		DeviceSwitchMode: DeviceSwitchAuto,
 		ShowHidden:       false,
 		GitAutoTree:      true,
-		ImageAutoGrid:    true,
+		ImageAutoGrid:     true,
+		SpaceNotchEnabled: true,
 		AutoFolderSize:   false,
 		GitQuickOpenApp:  GitQuickOpenVSCode,
 		GlobalShortcut:   shortcut,
