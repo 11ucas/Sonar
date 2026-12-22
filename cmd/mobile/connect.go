@@ -5,11 +5,41 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
 )
+
+// SetLANAddresses updates the LAN candidates advertised by the mobile host.
+// Android apps pass addresses obtained through ConnectivityManager /
+// NetworkInterface because direct netlink enumeration is restricted there.
+func (c *Client) SetLANAddresses(addressesJSON string) error {
+	var addresses []string
+	if strings.TrimSpace(addressesJSON) != "" {
+		if err := json.Unmarshal([]byte(addressesJSON), &addresses); err != nil {
+			return err
+		}
+	}
+	clean := make([]string, 0, len(addresses))
+	for _, raw := range addresses {
+		addr := strings.TrimSpace(raw)
+		if net.ParseIP(addr) != nil {
+			clean = append(clean, addr)
+		}
+	}
+	c.lanMu.Lock()
+	c.lanAddresses = clean
+	c.lanMu.Unlock()
+	return nil
+}
+
+func (c *Client) lanAddressSnapshot() []string {
+	c.lanMu.RLock()
+	defer c.lanMu.RUnlock()
+	return append([]string(nil), c.lanAddresses...)
+}
 
 func (c *Client) StartSharing(relay, secret, deviceName string, documents SharedDocuments) error {
 	if documents == nil {

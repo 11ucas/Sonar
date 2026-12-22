@@ -16,6 +16,7 @@ func TestMacOSInfoPlistDeclaresFolderUsageDescriptions(t *testing.T) {
 		"NSDesktopFolderUsageDescription",
 		"NSDocumentsFolderUsageDescription",
 		"NSDownloadsFolderUsageDescription",
+		"NSLocalNetworkUsageDescription",
 		"NSNetworkVolumesUsageDescription",
 		"NSRemovableVolumesUsageDescription",
 	} {
@@ -35,6 +36,7 @@ func TestMacOSInfoPlistLocalizesFolderUsageDescriptions(t *testing.T) {
 		"NSDesktopFolderUsageDescription",
 		"NSDocumentsFolderUsageDescription",
 		"NSDownloadsFolderUsageDescription",
+		"NSLocalNetworkUsageDescription",
 		"NSNetworkVolumesUsageDescription",
 		"NSRemovableVolumesUsageDescription",
 	} {

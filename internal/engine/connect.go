@@ -108,12 +108,15 @@ func (e *Engine) StartConnectHostWithFS(ctx context.Context, relayURL, hostSecre
 	if name == "" {
 		name, _ = os.Hostname()
 	}
+	e.mu.RLock()
+	candidateAddresses := e.connectLANAddresses
+	e.mu.RUnlock()
 	host := connectivity.NewHost(connectivity.HostOptions{
 		IdentityDir:        e.identityDir,
 		RelayURL:           relayURL,
 		HostSecret:         hostSecret,
 		ListenAddr:         listenAddr,
-		CandidateAddresses: e.connectLANAddresses,
+		CandidateAddresses: candidateAddresses,
 	})
 	if fs == nil {
 		fs = e.Registry.Local()

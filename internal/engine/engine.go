@@ -48,6 +48,15 @@ func (e *Engine) connectFileIcon() func(path string, size int) ([]byte, error) {
 	return fn
 }
 
+// SetConnectLANAddresses installs a dynamic LAN candidate provider used by a
+// running Sonar Connect host. Mobile embedders supply addresses discovered via
+// platform APIs because Android restricts direct interface enumeration.
+func (e *Engine) SetConnectLANAddresses(fn func() []string) {
+	e.mu.Lock()
+	e.connectLANAddresses = fn
+	e.mu.Unlock()
+}
+
 // Engine is the unified Sonar core used by the desktop UI, headless daemon, and Android client.
 type Engine struct {
 	Config          *config.Config

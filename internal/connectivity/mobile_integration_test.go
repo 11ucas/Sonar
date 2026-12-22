@@ -123,6 +123,31 @@ func TestMobileHostAcceptsDesktop(t *testing.T) {
 	}
 }
 
+func TestMobileHostAdvertisesPlatformLANAddresses(t *testing.T) {
+	relay := newFakeRelay(t)
+	root := t.TempDir()
+	documents := &mobileTestDocuments{root: root}
+	app, err := mobile.NewClient(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	if err := app.SetLANAddresses(`["10.254.254.254"]`); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.StartSharing(relay.URL(), "", "Phone", documents); err != nil {
+		t.Fatal(err)
+	}
+	waitMobileShare(t, app)
+	status := mobileShareStatus(t, app)
+	if !status.LANAvailable || !strings.HasPrefix(status.LANAddr, "10.254.254.254:") {
+		t.Fatalf("mobile host did not advertise platform LAN address: %+v", status)
+	}
+	if err := app.SetLANAddresses("not-json"); err == nil {
+		t.Fatal("expected invalid LAN address JSON to be rejected")
+	}
+}
+
 type testMobileStatus struct {
 	State        string
 	InviteURL    string

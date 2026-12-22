@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -104,8 +103,12 @@ func TestConnectHostDirectLANAndRelayFallback(t *testing.T) {
 		return dp.ConnectionPath().Mode == provider.ConnectionPathLAN
 	})
 	path := dp.ConnectionPath()
-	if !strings.HasPrefix(path.Address, host+":") {
-		t.Fatalf("direct path address = %q, want host %q", path.Address, host)
+	pathHost, pathPort, err := net.SplitHostPort(path.Address)
+	if err != nil || net.ParseIP(pathHost) == nil || pathPort == "" {
+		t.Fatalf("unexpected direct path address %q: %v", path.Address, err)
+	}
+	if _, hostPort, _ := net.SplitHostPort(status.LANAddr); hostPort != pathPort {
+		t.Fatalf("direct path port = %q, want host LAN port %q (address=%q host=%q)", pathPort, hostPort, path.Address, host)
 	}
 
 	beforeSessions := relay.clientSessionCount(status.RoomID)

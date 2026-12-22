@@ -440,7 +440,7 @@ Sonar Connect 让处于 NAT、防火墙或不同网络后的两台 Sonar 设备�
    * WebSocket 使用 Hibernatable API 与 attachment/tag，Durable Object 休眠后仍能恢复控制连接和隧道。可选 `CONNECT_HOST_SECRET` 只限制房间创建，不参与隧道内 mTLS；`CONNECT_RATE_LIMITER` 限制公网滥用。
 2. **配对与证书固定**：
    * 主机在设置页或 `sonar daemon --connect` 中以 `127.0.0.1` 随机端口启动现有 mTLS daemon，再将中转隧道接入该 loopback 服务。显式 `--listen` 仍可额外开放局域网。
-   * **同一局域网直连**：桌面与 Android 主机在开启 Sonar Connect 时默认额外启动局域网 mTLS listener（与 loopback 共用同一 daemon、身份证书、信任库和上传 session），通过需要已配对客户端证书的 `GET /v1/direct` 向客户端公告私有网段候选地址。客户端优先通过局域网直连；不可达、直连中断或 Relay 离线时自动回落，并在客户端与主机界面显示「局域网直连 / 经中转」状态与原因。局域网地址不进入邀请 URL 或 Relay 明文，撤销设备时两条路径同时失效。
+   * **同一局域网直连**：桌面与 Android 主机在开启 Sonar Connect 时默认额外启动局域网 mTLS listener（与 loopback 共用同一 daemon、身份证书、信任库和上传 session），通过需要已配对客户端证书的 `GET /v1/direct` 向客户端公告私有网段候选地址。客户端优先通过局域网直连；不可达、直连中断或 Relay 离线时自动回落，并在客户端与主机界面显示「局域网直连 / 经中转」状态与原因。局域网地址不进入邀请 URL 或 Relay 明文，撤销设备时两条路径同时失效；Android 应用通过 `ConnectivityManager` / `NetworkInterface` 采集本地地址并动态传给 Go core，避免受限应用进程无法直接枚举网卡。
    * 邀请 URL 形如 `https://relay.example.com/c/<room>#invite=<secret>&fp=<host-fingerprint>`。secret 与指纹只存在于 fragment，不发送给 Worker。
    * 客户端先经中转建立 WebSocket，再在隧道内完成原有 Ed25519 mTLS 与证书指纹校验；配对请求、token 下发与后续文件操作全部位于内层 TLS 中。
    * 邀请在连接页签中自动生成，重新生成前持续有效并可供多台设备配对（不再有 10 分钟倒计时与一次性限制）。重新生成邀请会轮换主机端配对 secret，旧链接立即无法配对，已配对设备的 reconnect token 不受影响。成功配对后主机登记 client-token hash 与客户端平台信息，客户端将原始 reconnect token 存入 identity 目录下独立 `0600` JSON 文件；Worker 只保存 hash。
