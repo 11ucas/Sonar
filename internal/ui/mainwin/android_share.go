@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"path/filepath"
 	"time"
 
@@ -14,6 +15,9 @@ import (
 )
 
 func (a *App) isAndroidShare(id provider.HostID) bool {
+	if a.eng == nil || a.eng.Registry == nil {
+		return false
+	}
 	p, ok := a.eng.Registry.Get(id)
 	return ok && p.Capabilities().AndroidShare
 }
@@ -27,6 +31,7 @@ func (a *App) androidEntryMenu(m *ui.Menu, t *Tab, ent provider.Entry, selected 
 		selPaths = append(selPaths, e.Path)
 	}
 	singleFile := !ent.IsDir && len(selected) == 1
+	readOnly := a.isReadOnlyPathForHost(ent.HostID, path.Dir(ent.Path))
 	if ent.IsDir && len(selected) == 1 && m.Item(a.t("menu.open")).Chosen() {
 		a.openEntry(t, ent)
 	}
@@ -51,11 +56,11 @@ func (a *App) androidEntryMenu(m *ui.Menu, t *Tab, ent provider.Entry, selected 
 		if a.menuShortcut(m.Item(a.t("menu.copy")), shortcut.ActionCopy).Chosen() {
 			a.copyEntriesToClipboard(t, selected, false)
 		}
-		if a.menuShortcut(m.Item(a.t("android.delete")), shortcut.ActionTrash).Danger().Chosen() {
+		if !readOnly && a.menuShortcut(m.Item(a.t("android.delete")), shortcut.ActionTrash).Danger().Chosen() {
 			a.deleteAndroidFile(t, ent)
 		}
 	}
-	if len(selected) == 1 && filepath.Dir(ent.Path) != "/" {
+	if !readOnly && len(selected) == 1 && filepath.Dir(ent.Path) != "/" {
 		if a.menuShortcut(m.Item(a.t("menu.rename")), shortcut.ActionRename).Chosen() {
 			a.openRenameDialog(t, ent)
 		}
@@ -78,7 +83,7 @@ func (a *App) androidEntryMenu(m *ui.Menu, t *Tab, ent provider.Entry, selected 
 }
 
 func (a *App) androidDirectoryMenu(m *ui.Menu, t *Tab, dir string) {
-	if dir == "/" {
+	if dir == "/" || a.isReadOnlyPathForHost(t.HostID, dir) {
 		return
 	}
 	if m.Item(a.t("android.upload")).Chosen() {
@@ -94,6 +99,10 @@ func (a *App) androidDirectoryMenu(m *ui.Menu, t *Tab, dir string) {
 
 func (a *App) pickAndroidUpload(host provider.HostID, dir string) {
 	if a.win == nil {
+		return
+	}
+	if a.isReadOnlyPathForHost(host, dir) {
+		a.statusNote = a.t("android.read_only")
 		return
 	}
 	win, title := a.win, a.t("android.upload")
@@ -151,6 +160,10 @@ func (a *App) startAndroidTransfer(srcHost provider.HostID, src string, dstHost 
 
 func (a *App) deleteAndroidFile(t *Tab, ent provider.Entry) {
 	if ent.IsDir || a.win == nil || a.s3Task != nil {
+		return
+	}
+	if a.isReadOnlyPathForHost(ent.HostID, path.Dir(ent.Path)) {
+		a.statusNote = a.t("android.read_only")
 		return
 	}
 	p, _ := a.eng.Registry.Get(ent.HostID)

@@ -212,13 +212,14 @@ internal fun InviteSheet(
                     }
                 }
                 else -> {
-                    val hasSharedFolder = model.folders.any { it.allowed && it.folder.shared }
+                    val hasSharedFolder = model.folders.any { it.allowed && it.folder.shared } ||
+                        model.mediaState.visualEnabled || model.mediaState.audioEnabled
                     if (share.error.isNotEmpty()) {
                         Text(share.error, color = LocalSonarColors.current.danger, style = MaterialTheme.typography.bodyMedium)
                     }
                     if (!hasSharedFolder) {
                         Text(
-                            "还没有开启共享的目录，请先在「目录」中添加目录并打开共享开关。",
+                            "还没有开启共享的目录或只读媒体，请先在「目录」中添加目录或开启只读媒体。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = LocalSonarColors.current.warning,
                         )

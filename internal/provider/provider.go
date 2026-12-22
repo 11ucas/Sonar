@@ -19,6 +19,9 @@ var ErrConflict = errors.New("provider: file modified externally")
 
 var ErrUnsupported = errors.New("provider: operation not supported")
 
+// ErrReadOnly reports that the target location is read-only.
+var ErrReadOnly = errors.New("provider: location is read-only")
+
 // ErrHostOffline is returned when a remote host cannot be reached.
 var ErrHostOffline = errors.New("provider: host is offline")
 
@@ -57,9 +60,10 @@ type NativeTag struct {
 
 // Favorite describes a sidebar favorite location exposed by a host.
 type Favorite struct {
-	Kind  string `json:"kind"`
-	Label string `json:"label,omitempty"`
-	Path  string `json:"path"`
+	Kind     string `json:"kind"`
+	Label    string `json:"label,omitempty"`
+	Path     string `json:"path"`
+	ReadOnly bool   `json:"readOnly,omitempty"`
 }
 
 // CloudState describes the local materialization state of an iCloud Drive file.
@@ -257,6 +261,12 @@ type HostFavoritesProvider interface {
 // target host's operating system (e.g. SSH hosts after detection).
 type HostOSProvider interface {
 	HostOS() string
+}
+
+// ReadOnlyPathProvider is optionally implemented by providers that expose
+// per-path read-only locations, such as Android's read-only media library.
+type ReadOnlyPathProvider interface {
+	IsReadOnlyPath(path string) bool
 }
 
 // FileIconProvider is optionally implemented by providers that can load the

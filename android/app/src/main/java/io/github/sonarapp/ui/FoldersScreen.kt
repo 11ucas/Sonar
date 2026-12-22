@@ -1,5 +1,7 @@
 package io.github.sonarapp.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import io.github.sonarapp.Folder
 import io.github.sonarapp.FolderItem
 import io.github.sonarapp.MainViewModel
+import io.github.sonarapp.MediaAccess
 import io.github.sonarapp.validateFolderAlias
 
 @Composable
@@ -52,6 +56,12 @@ internal fun FoldersScreen(
     var removeTarget by remember { mutableStateOf<Folder?>(null) }
     val allowedCount = model.folders.count { it.allowed }
     val sharedCount = model.folders.count { it.allowed && it.folder.shared }
+    val visualPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        model.applyMediaPermission(audio = false)
+    }
+    val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        model.applyMediaPermission(audio = true)
+    }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -76,6 +86,29 @@ internal fun FoldersScreen(
                     Icon(SonarIcons.Add, contentDescription = "添加目录")
                 }
             }
+        }
+        item { SectionLabel("只读媒体", modifier = Modifier.padding(top = 4.dp)) }
+        item {
+            MediaCard(
+                state = model.mediaState,
+                onVisualToggle = { enabled ->
+                    if (enabled) {
+                        visualPermissionLauncher.launch(model.app.documents.mediaPermissionRequest(audio = false))
+                    } else {
+                        model.setMediaVisualEnabled(false)
+                    }
+                },
+                onAudioToggle = { enabled ->
+                    if (enabled) {
+                        audioPermissionLauncher.launch(model.app.documents.mediaPermissionRequest(audio = true))
+                    } else {
+                        model.setMediaAudioEnabled(false)
+                    }
+                },
+                onReselectVisual = {
+                    visualPermissionLauncher.launch(model.app.documents.mediaPermissionRequest(audio = false))
+                },
+            )
         }
         if (model.folders.isEmpty()) {
             item {
@@ -282,4 +315,84 @@ private fun RenameFolderDialog(
             }
         },
     )
+}
+
+@Composable
+private fun MediaCard(
+    state: MediaAccess,
+    onVisualToggle: (Boolean) -> Unit,
+    onAudioToggle: (Boolean) -> Unit,
+    onReselectVisual: () -> Unit,
+) {
+    val colors = LocalSonarColors.current
+    SonarCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MediaRow(
+                title = "照片与视频",
+                subtitle = when {
+                    state.visualEnabled && state.visualPermission == "partial" -> "已开启 · 仅可访问所选项目（可能过期）"
+                    state.visualEnabled -> "已开启 · 电脑可只读浏览"
+                    state.visualPermission != "none" -> "未共享"
+                    else -> "默认关闭，开启时请求系统权限"
+                },
+                checked = state.visualEnabled,
+                onCheckedChange = onVisualToggle,
+                description = "允许电脑只读浏览照片和视频",
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            MediaRow(
+                title = "音乐与音频",
+                subtitle = when {
+                    state.audioEnabled -> "已开启 · 电脑可只读浏览"
+                    state.audioPermission -> "未共享"
+                    else -> "默认关闭，开启时请求系统权限"
+                },
+                checked = state.audioEnabled,
+                onCheckedChange = onAudioToggle,
+                description = "允许电脑只读浏览音乐和音频",
+            )
+            if (state.visualEnabled && state.visualPermission == "partial") {
+                TextButton(onClick = onReselectVisual, modifier = Modifier.align(Alignment.End)) {
+                    Text("重新选择照片和视频")
+                }
+            }
+            Text(
+                "开启后所有已配对电脑可在「常用位置」只读浏览，不能修改或删除；文档、下载和应用数据仍需通过授权目录共享。",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MediaRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    description: String,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.semantics {
+                contentDescription = description
+            },
+        )
+    }
 }

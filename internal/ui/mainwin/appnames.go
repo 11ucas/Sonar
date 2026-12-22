@@ -249,6 +249,11 @@ func (a *App) entryDisplayName(ent provider.Entry) string {
 	if ent.Name == "" {
 		return ""
 	}
+	if a.isAndroidShare(ent.HostID) {
+		if item, ok := a.advertisedFavoriteItemForHostPath(ent.HostID, ent.Path); ok {
+			return a.favoriteDisplayLabelForHost(ent.HostID, item)
+		}
+	}
 	lang := i18n.LangEN
 	if a.tr != nil {
 		lang = a.tr.Lang()

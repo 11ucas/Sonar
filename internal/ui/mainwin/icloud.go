@@ -209,6 +209,11 @@ func (a *App) tabDisplayTitle(t *Tab) string {
 			return app.DisplayName
 		}
 	}
+	if t.CategoryID == "" && a.isAndroidShare(t.HostID) {
+		if item, ok := a.advertisedFavoriteItemForHostPath(t.HostID, dir); ok {
+			return a.favoriteDisplayLabelForHost(t.HostID, item)
+		}
+	}
 	return t.TitleForDir(dir)
 }
 
@@ -241,7 +246,15 @@ func (a *App) breadcrumbsForTab(t *Tab) []crumb {
 			return out
 		}
 	}
-	return breadcrumbSegments(dir, a.hostHomeDir(t.HostID))
+	crumbs := breadcrumbSegments(dir, a.hostHomeDir(t.HostID))
+	if t.CategoryID == "" && a.isAndroidShare(t.HostID) {
+		for i := range crumbs {
+			if item, ok := a.advertisedFavoriteItemForHostPath(t.HostID, crumbs[i].path); ok {
+				crumbs[i].label = a.favoriteDisplayLabelForHost(t.HostID, item)
+			}
+		}
+	}
+	return crumbs
 }
 
 func (a *App) openICloudSidebarEntry(t *Tab) {

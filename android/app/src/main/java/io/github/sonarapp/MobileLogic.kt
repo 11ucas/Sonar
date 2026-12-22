@@ -78,6 +78,7 @@ internal fun validateFolderAlias(input: String, currentName: String): FolderAlia
         trimmed.isEmpty() -> "名称不能为空"
         trimmed.length > 32 -> "名称不能超过 32 个字符"
         trimmed.any { it == '/' || it == '\\' } -> "名称不能包含 / 或 \\"
+        isReservedMediaRootName(trimmed) -> "此名称为系统保留"
         else -> null
     }
     return FolderAliasValidation(

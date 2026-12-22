@@ -62,6 +62,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     var folders by mutableStateOf(emptyList<FolderItem>())
         private set
+    var mediaState by mutableStateOf(MediaAccess(false, "none", false, false))
+        private set
     var peers by mutableStateOf(emptyList<Peer>())
         private set
     var pendingPairing by mutableStateOf<PendingPairing?>(null)
@@ -88,7 +90,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun reload() {
         viewModelScope.launch {
+            withContext(Dispatchers.IO) { app.documents.refreshMediaAccess() }
             loadFoldersNow()
+            loadMediaStateNow()
             refreshDevicesNow()
         }
     }
@@ -96,6 +100,51 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private suspend fun loadFoldersNow() {
         folders = withContext(Dispatchers.IO) {
             app.documents.folders().map { FolderItem(it.first, it.second) }
+        }
+    }
+
+    private suspend fun loadMediaStateNow() {
+        mediaState = withContext(Dispatchers.IO) { app.documents.mediaState() }
+    }
+
+    fun setMediaVisualEnabled(enabled: Boolean) = setMediaEnabled(audio = false, enabled = enabled)
+
+    fun setMediaAudioEnabled(enabled: Boolean) = setMediaEnabled(audio = true, enabled = enabled)
+
+    private fun setMediaEnabled(audio: Boolean, enabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    if (audio) app.documents.setMediaAudioEnabled(enabled)
+                    else app.documents.setMediaVisualEnabled(enabled)
+                }
+                loadMediaStateNow()
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                showMessage(friendlyFolderError(ex.message ?: "无法更新媒体设置"))
+            }
+        }
+    }
+
+    fun applyMediaPermission(audio: Boolean) {
+        viewModelScope.launch {
+            try {
+                val granted = withContext(Dispatchers.IO) { app.documents.hasMediaPermission(audio) }
+                if (!granted) {
+                    showMessage(if (audio) "未获得音频读取权限" else "未获得照片和视频读取权限")
+                } else {
+                    withContext(Dispatchers.IO) {
+                        if (audio) app.documents.setMediaAudioEnabled(true)
+                        else app.documents.setMediaVisualEnabled(true)
+                    }
+                }
+                loadMediaStateNow()
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                showMessage(friendlyFolderError(ex.message ?: "无法更新媒体设置"))
+            }
         }
     }
 
@@ -238,8 +287,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             showMessage("请在系统设置中允许 Sonar 显示共享通知")
             return
         }
-        if (folders.none { it.allowed && it.folder.shared }) {
-            showMessage("先在「目录」中开启至少一个目录的共享")
+        val media = app.documents.mediaState()
+        if (folders.none { it.allowed && it.folder.shared } && !media.visualEnabled && !media.audioEnabled) {
+            showMessage("先在「目录」中开启至少一个共享目录或只读媒体")
             return
         }
         runCatching { SharingService.start(app, relay) }
@@ -260,8 +310,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             app.stopService(Intent(app, SharingService::class.java))
             app.shareStatus.value = ShareState()
             delay(350)
-            if (folders.none { it.allowed && it.folder.shared }) {
-                showMessage("先在「目录」中开启至少一个目录的共享")
+            val media = withContext(Dispatchers.IO) { app.documents.mediaState() }
+            if (folders.none { it.allowed && it.folder.shared } && !media.visualEnabled && !media.audioEnabled) {
+                showMessage("先在「目录」中开启至少一个共享目录或只读媒体")
                 return@launch
             }
             runCatching { SharingService.start(app) }
@@ -377,8 +428,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun confirmPairing() {
         val pending = pendingPairing ?: return
         if (pending.phase == PairingPhase.Starting || pending.phase == PairingPhase.Waiting) return
-        if (pending.selected.isEmpty()) {
-            pairingNotice = "至少选择一个目录"
+        val media = app.documents.mediaState()
+        if (pending.selected.isEmpty() && !media.visualEnabled && !media.audioEnabled) {
+            pairingNotice = "至少选择一个目录，或在「目录」中开启只读媒体"
             return
         }
         pairingNotice = ""

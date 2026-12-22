@@ -54,6 +54,12 @@ class MobileLogicTest {
         val slash = validateFolderAlias("a/b", "Documents")
         assertFalse(slash.valid)
         assertTrue(slash.message!!.contains("/"))
+
+        for (reserved in listOf("Photos", "videos", "AUDIO")) {
+            val result = validateFolderAlias(reserved, "Documents")
+            assertFalse(result.valid)
+            assertTrue(result.message!!.contains("保留"))
+        }
     }
 
     @Test

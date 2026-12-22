@@ -1,13 +1,17 @@
 package io.github.sonarapp
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.system.Os
 import android.system.OsConstants
 import android.webkit.MimeTypeMap
+import androidx.core.content.ContextCompat
 import mobile.ShareAccess
 import mobile.SharedDocuments
 import org.json.JSONArray
@@ -19,6 +23,15 @@ import java.time.Instant
 private const val STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 private const val FOLDERS = "folders"
 private const val PENDING = "pending-documents"
+private const val MEDIA_VISUAL = "media-visual"
+private const val MEDIA_AUDIO = "media-audio"
+
+internal data class MediaAccess(
+    val visualEnabled: Boolean,
+    val visualPermission: String,
+    val audioEnabled: Boolean,
+    val audioPermission: Boolean,
+)
 
 internal data class Entry(
     val path: String,
@@ -88,6 +101,7 @@ internal data class Folder(
 }
 
 internal class Documents(context: Context) {
+    private val appContext = context.applicationContext ?: context
     private val resolver = context.contentResolver
     private val prefs = context.getSharedPreferences("sonar-documents", Context.MODE_PRIVATE)
     private val lock = Any()
@@ -96,6 +110,10 @@ internal class Documents(context: Context) {
     private val inProgress = mutableSetOf<String>()
     private val activeDocuments = mutableSetOf<String>()
     private val deferredReleases = mutableMapOf<Uri, String>()
+    private val media = MediaLibrary(context)
+    @Volatile
+    private var mediaEpoch = 1L
+    private var mediaSignature = ""
     private val columns = arrayOf(
         Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE,
         Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED,
@@ -106,6 +124,8 @@ internal class Documents(context: Context) {
         for (pending in prefs.getStringSet(PENDING, emptySet()).orEmpty().toList()) {
             cleanIncomplete(pending)
         }
+        sanitizeReservedRoots()
+        refreshMediaAccess()
     }
 
     private fun load(): List<Folder> {
@@ -122,6 +142,142 @@ internal class Documents(context: Context) {
         })
         check(prefs.edit().putString(FOLDERS, json.toString()).commit()) { "无法保存目录设置" }
         roots = value
+    }
+
+    private fun sanitizeReservedRoots() {
+        if (roots.none { isReservedMediaRootName(it.name) }) return
+        val used = roots.map { it.name.lowercase() }.toMutableSet()
+        val fixed = roots.map { root ->
+            if (!isReservedMediaRootName(root.name)) {
+                root
+            } else {
+                var index = 2
+                var candidate: String
+                do {
+                    candidate = "${root.name} ($index)"
+                    index++
+                } while (candidate.lowercase() in used)
+                used.add(candidate.lowercase())
+                root.copy(name = candidate, version = ++sequence)
+            }
+        }
+        store(fixed)
+    }
+
+    private fun granted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(appContext, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun visualPermission(): String {
+        if (granted(Manifest.permission.READ_MEDIA_IMAGES) || granted(Manifest.permission.READ_MEDIA_VIDEO)) {
+            return "full"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        ) {
+            return "partial"
+        }
+        return "none"
+    }
+
+    private fun hasAudioPermission(): Boolean = granted(Manifest.permission.READ_MEDIA_AUDIO)
+
+    private fun visualEnabled(): Boolean =
+        prefs.getBoolean(MEDIA_VISUAL, false) && visualPermission() != "none"
+
+    private fun audioEnabled(): Boolean =
+        prefs.getBoolean(MEDIA_AUDIO, false) && hasAudioPermission()
+
+    private fun mediaEnabled(kind: MediaKind): Boolean = when (kind) {
+        MediaKind.Photos, MediaKind.Videos -> visualEnabled()
+        MediaKind.Audio -> audioEnabled()
+    }
+
+    fun mediaState(): MediaAccess = MediaAccess(
+        visualEnabled = visualEnabled(),
+        visualPermission = visualPermission(),
+        audioEnabled = audioEnabled(),
+        audioPermission = hasAudioPermission(),
+    )
+
+    fun mediaPermissionRequest(audio: Boolean): Array<String> {
+        if (audio) return arrayOf(Manifest.permission.READ_MEDIA_AUDIO)
+        return buildList {
+            add(Manifest.permission.READ_MEDIA_IMAGES)
+            add(Manifest.permission.READ_MEDIA_VIDEO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            }
+        }.toTypedArray()
+    }
+
+    fun hasMediaPermission(audio: Boolean): Boolean =
+        if (audio) hasAudioPermission() else visualPermission() != "none"
+
+    fun setMediaVisualEnabled(enabled: Boolean) {
+        check(prefs.edit().putBoolean(MEDIA_VISUAL, enabled).commit()) { "无法保存媒体设置" }
+        refreshMediaAccess()
+    }
+
+    fun setMediaAudioEnabled(enabled: Boolean) {
+        check(prefs.edit().putBoolean(MEDIA_AUDIO, enabled).commit()) { "无法保存媒体设置" }
+        refreshMediaAccess()
+    }
+
+    @Synchronized
+    fun refreshMediaAccess() {
+        val visualPerm = visualPermission()
+        val audioPerm = hasAudioPermission()
+        if (prefs.getBoolean(MEDIA_VISUAL, false) && visualPerm == "none") {
+            prefs.edit().putBoolean(MEDIA_VISUAL, false).commit()
+        }
+        if (prefs.getBoolean(MEDIA_AUDIO, false) && !audioPerm) {
+            prefs.edit().putBoolean(MEDIA_AUDIO, false).commit()
+        }
+        val signature = listOf(
+            prefs.getBoolean(MEDIA_VISUAL, false).toString(),
+            prefs.getBoolean(MEDIA_AUDIO, false).toString(),
+            visualPerm,
+            audioPerm.toString(),
+        ).joinToString("|")
+        if (signature != mediaSignature) {
+            mediaSignature = signature
+            mediaEpoch++
+            media.invalidate()
+        }
+    }
+
+    private fun mediaRootEntries(): List<Entry> = buildList {
+        if (visualEnabled()) {
+            add(Entry(MediaKind.Photos.root, MediaKind.Photos.rootName, true))
+            add(Entry(MediaKind.Videos.root, MediaKind.Videos.rootName, true))
+        }
+        if (audioEnabled()) {
+            add(Entry(MediaKind.Audio.root, MediaKind.Audio.rootName, true))
+        }
+    }
+
+    private fun mediaTarget(path: String): MediaKind? {
+        val kind = mediaKindForPath(path) ?: return null
+        if (!mediaEnabled(kind)) throw IOException("目录不可用或授权已撤销")
+        return kind
+    }
+
+    private fun rejectMediaWrite(path: String) {
+        if (mediaKindForPath(path) != null) throw IOException("此位置仅可阅读")
+    }
+
+    fun favoritesJson(): String {
+        refreshMediaAccess()
+        val items = JSONArray()
+        items.put(JSONObject().put("kind", "home").put("path", "/"))
+        if (visualEnabled()) {
+            items.put(JSONObject().put("kind", "photos").put("path", MediaKind.Photos.root).put("readOnly", true))
+            items.put(JSONObject().put("kind", "videos").put("path", MediaKind.Videos.root).put("readOnly", true))
+        }
+        if (audioEnabled()) {
+            items.put(JSONObject().put("kind", "audio").put("path", MediaKind.Audio.root).put("readOnly", true))
+        }
+        return items.toString()
     }
 
     private fun allowed(uri: Uri) = resolver.persistedUriPermissions.any {
@@ -156,7 +312,7 @@ internal class Documents(context: Context) {
         } else {
             val name = relative.substringAfterLast('/').takeIf(::validName) ?: "Folder"
             val alias = generateSequence(1) { it + 1 }.map { if (it == 1) name else "$name ($it)" }
-                .first { candidate -> roots.none { it.name == candidate } }
+                .first { candidate -> roots.none { it.name == candidate } && !isReservedMediaRootName(candidate) }
             store(roots + Folder(alias, uri, false, ++sequence))
         }
     }
@@ -183,6 +339,7 @@ internal class Documents(context: Context) {
         val name = newName.trim()
         require(name.length in 1..32) { "目录名称需为 1–32 个字符" }
         require(validName(name)) { "目录名称包含不支持的字符" }
+        require(!isReservedMediaRootName(name)) { "目录名称为系统保留" }
         val root = roots.firstOrNull { it.uri == folder.uri } ?: throw IOException("找不到该目录")
         require(roots.none { it != root && it.name == name }) { "已存在同名目录" }
         store(roots.map { if (it == root) it.copy(name = name, version = ++sequence) else it })
@@ -247,7 +404,7 @@ internal class Documents(context: Context) {
     fun list(path: String, sharedOnly: Boolean = false): List<Entry> = synchronized(lock) {
         if (path == "/") {
             roots.filter { (!sharedOnly || it.shared) && allowed(it.uri) }
-                .map { Entry(it.path, it.name, true) }
+                .map { Entry(it.path, it.name, true) } + mediaRootEntries()
         } else {
             val tree = root(path, sharedOnly)
             val parent = document(tree, path)
@@ -275,6 +432,7 @@ internal class Documents(context: Context) {
     }
 
     fun mkdir(path: String, sharedOnly: Boolean = false) = synchronized(lock) {
+        rejectMediaWrite(path)
         val (_, parent) = target(path, sharedOnly)
         val name = path.substringAfterLast('/')
         val uri = DocumentsContract.createDocument(resolver, parent.uri, Document.MIME_TYPE_DIR, name)
@@ -283,6 +441,8 @@ internal class Documents(context: Context) {
     }
 
     fun rename(oldPath: String, newPath: String, sharedOnly: Boolean = false) = synchronized(lock) {
+        rejectMediaWrite(oldPath)
+        rejectMediaWrite(newPath)
         require(parentPath(oldPath) == parentPath(newPath)) { "只能在同一目录中重命名" }
         if (oldPath == newPath) return@synchronized
         val (tree, _) = target(newPath, sharedOnly)
@@ -293,6 +453,7 @@ internal class Documents(context: Context) {
     }
 
     fun delete(path: String, sharedOnly: Boolean = false) = synchronized(lock) {
+        rejectMediaWrite(path)
         val source = document(root(path, sharedOnly), path)
         require(!source.entry.directory) { "手机共享区只能删除文件" }
         check(DocumentsContract.deleteDocument(resolver, source.uri)) { "删除失败" }
@@ -332,6 +493,7 @@ internal class Documents(context: Context) {
         cancelled: () -> Boolean,
         expectedVersion: Long? = null,
     ) {
+        rejectMediaWrite(path)
         val name = path.substringAfterLast('/')
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
             ?: "application/octet-stream"
@@ -392,30 +554,64 @@ internal class Documents(context: Context) {
     }
 
     private inner class ShareBridge : SharedDocuments {
-        override fun listJSON(path: String) = JSONArray(list(path, true).map(Entry::json)).toString()
-
-        override fun statJSON(path: String) = synchronized(lock) {
-            val entry = if (path == "/") Entry("/", "Android", true) else document(root(path, true), path).entry
-            entry.json().toString()
+        override fun listJSON(path: String): String {
+            mediaTarget(path)?.let { kind ->
+                return JSONArray(media.list(kind, path).map(Entry::json)).toString()
+            }
+            return synchronized(lock) { JSONArray(list(path, true).map(Entry::json)).toString() }
         }
 
-        override fun accessVersion(path: String) = synchronized(lock) { root(path, true).version }
-
-        override fun openReadFD(path: String): Long = synchronized(lock) {
-            val source = document(root(path, true), path)
-            check(!source.entry.directory) { "请选择文件" }
-            val fd = resolver.openFileDescriptor(source.uri, "r") ?: throw IOException("无法打开文件")
-            fd.use { it.detachFd().toLong() }
+        override fun statJSON(path: String): String {
+            mediaTarget(path)?.let { kind ->
+                val entry = media.stat(kind, path) ?: throw IOException("找不到 ${path.substringAfterLast('/')}")
+                return entry.json().toString()
+            }
+            return synchronized(lock) {
+                val entry = if (path == "/") Entry("/", "Android", true) else document(root(path, true), path).entry
+                entry.json().toString()
+            }
         }
+
+        override fun accessVersion(path: String): Long {
+            mediaTarget(path)?.let { return mediaEpoch }
+            return synchronized(lock) { root(path, true).version }
+        }
+
+        override fun openReadFD(path: String): Long {
+            mediaTarget(path)?.let { kind ->
+                return media.openReadFD(kind, path)
+            }
+            return synchronized(lock) {
+                val source = document(root(path, true), path)
+                check(!source.entry.directory) { "请选择文件" }
+                val fd = resolver.openFileDescriptor(source.uri, "r") ?: throw IOException("无法打开文件")
+                fd.use { it.detachFd().toLong() }
+            }
+        }
+
+        override fun favoritesJSON(): String = favoritesJson()
 
         override fun saveNewFile(path: String, stagingFile: String, access: ShareAccess) {
+            rejectMediaWrite(path)
             val version = accessVersion(path)
             check(!access.cancelled()) { "目录授权已变更" }
             save(path, File(stagingFile), true, access::cancelled, version)
         }
 
-        override fun makeDirectory(path: String) = mkdir(path, true)
-        override fun renameDocument(oldPath: String, newPath: String) = rename(oldPath, newPath, true)
-        override fun deleteFile(path: String) = delete(path, true)
+        override fun makeDirectory(path: String) {
+            rejectMediaWrite(path)
+            mkdir(path, true)
+        }
+
+        override fun renameDocument(oldPath: String, newPath: String) {
+            rejectMediaWrite(oldPath)
+            rejectMediaWrite(newPath)
+            rename(oldPath, newPath, true)
+        }
+
+        override fun deleteFile(path: String) {
+            rejectMediaWrite(path)
+            delete(path, true)
+        }
     }
 }

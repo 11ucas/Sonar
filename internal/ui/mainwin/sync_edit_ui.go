@@ -739,7 +739,7 @@ func (a *App) loadSyncPickerDir(dir string) {
 			}
 			a.syncFolderPicker.Loading = false
 			a.syncFolderPicker.Offline = !prov.Online()
-			a.syncFolderPicker.ReadOnly = !prov.Capabilities().Writable
+			a.syncFolderPicker.ReadOnly = !prov.Capabilities().Writable || a.isReadOnlyPathForHost(hostID, dir)
 			if err != nil {
 				a.syncFolderPicker.Err = err.Error()
 				a.syncFolderPicker.Entries = nil

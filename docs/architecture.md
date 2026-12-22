@@ -457,7 +457,7 @@ Sonar Connect 让处于 NAT、防火墙或不同网络后的两台 Sonar 设备�
 ### 8.4 Android 端定位与代码复用
 * Android 是仅接受电脑连接的共享端：Kotlin Jetpack Compose 采用与桌面统一的黑白灰设计语言，分为「连接 / 目录 / 设置」三页，管理共享状态、目录授权、已配对电脑与设备设置，不提供主动浏览远程主机或传输入口。
 * 核心扫码链路仍走 Sonar Connect：电脑端「添加设备 → Sonar Connect → 用手机扫码」展示 2 分钟有效、单次使用的一次性配对二维码；手机 CameraX + ML Kit 扫码并确认目录后，将自身邀请 URL 用电脑临时 X25519 公钥加密回传中转，电脑解密后走原有 `PairWithInvite` + Ed25519 mTLS 配对。中转只保存密文与 claim token 哈希，不接触邀请密钥；手机出示二维码/链接由电脑粘贴的既有流程保留为备选。
-* 通过 `gomobile` 导出共享文件系统、邀请、配对二维码解析/认领和客户端撤销能力；Android 的 Storage Access Framework 适配器只向已授权目录暴露 `SharedDocuments`，电脑端仍可读写这些目录。
+* 通过 `gomobile` 导出共享文件系统、邀请、配对二维码解析/认领和客户端撤销能力；Android 的 Storage Access Framework 适配器只向已授权目录暴露 `SharedDocuments`，电脑端仍可读写这些目录。可选的只读媒体开关通过 MediaStore 暴露 `/Photos`、`/Videos`、`/Audio` 虚拟目录并以 `readOnly` favorites 上报，Go 与 Kotlin 两层都拒绝写入，电脑端常用位置只读显示。
 * 移动端启动时禁用持久化远程主机恢复，并幂等删除旧出站 host、离线缓存与 client token；设备身份、共享房间、入站信任和目录授权保留。
 
 ---

@@ -133,6 +133,25 @@ func TestDaemonFavoritesSyncEmptyOfflineAndAndroidShare(t *testing.T) {
 		t.Fatalf("AndroidShare HostOS = %q, want empty", p.HostOS())
 	}
 	if androidFavs, ok := p.HostFavorites(); ok || len(androidFavs) != 0 {
-		t.Fatalf("AndroidShare must not expose favorites, got ok=%v favs=%+v", ok, androidFavs)
+		t.Fatalf("AndroidShare without favorites must report unknown, got ok=%v favs=%+v", ok, androidFavs)
+	}
+
+	// 5. Android share may advertise read-only media locations alongside home.
+	body = `{"hostId":"remote-mac","name":"Pixel","homeDir":"/","favorites":[{"kind":"home","path":"/"},{"kind":"photos","path":"/Photos","readOnly":true},{"kind":"videos","path":"/Videos","readOnly":true}],"capabilities":{"readable":true,"writable":true,"androidShare":true}}`
+	if _, err := p.Ping(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p.HostOS() != "" {
+		t.Fatalf("AndroidShare HostOS = %q, want empty", p.HostOS())
+	}
+	mediaFavs, ok := p.HostFavorites()
+	if !ok || len(mediaFavs) != 3 || !mediaFavs[1].ReadOnly || mediaFavs[1].Path != "/Photos" {
+		t.Fatalf("unexpected Android media favorites: ok=%v favs=%+v", ok, mediaFavs)
+	}
+	if !p.IsReadOnlyPath("/Photos/DCIM/Camera/a.jpg") || !p.IsReadOnlyPath("/Videos") {
+		t.Fatal("Android media favorites must be read-only")
+	}
+	if p.IsReadOnlyPath("/Shared/a.jpg") || p.IsReadOnlyPath("/PhotosArchive/a.jpg") {
+		t.Fatal("non-media Android paths must stay writable")
 	}
 }

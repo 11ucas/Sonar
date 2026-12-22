@@ -156,7 +156,7 @@ type Options struct {
 	Search      *search.Engine
 	PairHook    PairHook
 	// Favorites optionally resolves the host's live sidebar favorites.
-	// Return ok=false to omit favorites (e.g., Android share or restricted hosts).
+	// Return ok=false to omit favorites (e.g., restricted hosts).
 	Favorites func() ([]provider.Favorite, bool)
 	// FileIcon optionally overrides native OS icon loading (defaults to nativeicon.FileIcon).
 	FileIcon func(path string, size int) ([]byte, error)
@@ -582,18 +582,22 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) hostOSAndFavorites() (string, *[]provider.Favorite) {
+	hostOS := s.hostOS
 	if s.localFS.Capabilities().AndroidShare {
-		return "", nil
+		hostOS = ""
 	}
 	if s.favoritesFn != nil {
 		items, ok := s.favoritesFn()
 		if !ok {
-			return s.hostOS, nil
+			return hostOS, nil
 		}
-		return s.hostOS, favorites.WrapOptional(items)
+		return hostOS, favorites.WrapOptional(items)
+	}
+	if s.localFS.Capabilities().AndroidShare {
+		return hostOS, nil
 	}
 	items := favorites.Resolve(s.localFS.HomeDir(), favorites.Snapshot{})
-	return s.hostOS, favorites.WrapOptional(items)
+	return hostOS, favorites.WrapOptional(items)
 }
 
 func (s *Server) handleListDir(w http.ResponseWriter, r *http.Request) {

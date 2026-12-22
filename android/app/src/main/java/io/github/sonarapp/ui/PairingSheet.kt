@@ -103,6 +103,7 @@ private fun ChoosingContent(
 ) {
     val selectedCount = pending.selected.size
     val allowedFolders = model.folders.filter { it.allowed }
+    val mediaReadOnly = model.mediaState.visualEnabled || model.mediaState.audioEnabled
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         IconBadge(icon = platformIcon(pending.request.platform), size = 48.dp, iconSize = 24.dp)
@@ -157,7 +158,8 @@ private fun ChoosingContent(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        "选择手机上的文件夹，授权后再允许电脑访问。",
+                        if (mediaReadOnly) "只读媒体已开启，可直接允许访问；也可继续选择要共享的目录。"
+                        else "选择手机上的文件夹，授权后再允许电脑访问。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -234,7 +236,7 @@ private fun ChoosingContent(
         }
     }
     Text(
-        "电脑只能访问此处开启的目录，可随时在设置中断开。",
+        "电脑可访问此处开启的共享目录，以及手机「目录」中已开启的只读媒体；可随时在设置中断开。",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 4.dp),
@@ -262,7 +264,7 @@ private fun ChoosingContent(
     PrimaryButton(
         text = "允许访问",
         onClick = onConfirm,
-        enabled = selectedCount > 0,
+        enabled = selectedCount > 0 || mediaReadOnly,
     )
     TextAction("取消", onClick = onDismiss, modifier = Modifier.align(Alignment.CenterHorizontally))
     }

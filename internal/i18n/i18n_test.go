@@ -62,6 +62,18 @@ func TestBundleHelpers(t *testing.T) {
 	if zh.FavoriteLabelForKindOnPlatform("pictures", "Pictures", "linux") != "图片" {
 		t.Fatalf("unexpected ZH pictures label: %s", zh.FavoriteLabelForKindOnPlatform("pictures", "Pictures", "linux"))
 	}
+	for _, tc := range []struct{ kind, wantZH, wantEN string }{
+		{"photos", "照片", "Photos"},
+		{"videos", "视频", "Videos"},
+		{"audio", "音频", "Audio"},
+	} {
+		if got := zh.FavoriteLabelForKindOnPlatform(tc.kind, "", ""); got != tc.wantZH {
+			t.Fatalf("ZH %s label = %q, want %q", tc.kind, got, tc.wantZH)
+		}
+		if got := en.FavoriteLabelForKindOnPlatform(tc.kind, "", ""); got != tc.wantEN {
+			t.Fatalf("EN %s label = %q, want %q", tc.kind, got, tc.wantEN)
+		}
+	}
 	if zh.FavoriteLabelForKindOnPlatform("custom", "Downloads", "linux") != "Downloads" {
 		t.Fatalf("expected custom folder label kept verbatim, got %s", zh.FavoriteLabelForKindOnPlatform("custom", "Downloads", "linux"))
 	}
