@@ -277,23 +277,20 @@ jobs:
             echo "title=Sonar ${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Publish Preversion (preversion only)
+      - name: Upload Pre-version artifacts (preversion only)
         if: inputs.channel == 'preversion'
-        uses: softprops/action-gh-release@v2
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ inputs.tag }}
-          target_commitish: ${{ inputs.commit }}
-          name: "${{ steps.notes.outputs.title }}"
-          prerelease: true
-          make_latest: false
-          body_path: ${{ steps.notes.outputs.path }}
-          files: |
+          name: sonar-preversion-${{ inputs.tag }}
+          path: |
             dist/*.dmg
             dist/*.zip
             dist/*.exe
             dist/*.tar.gz
             dist/*.apk
             dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Publish Alpha site to GitHub Pages
         if: inputs.channel == 'alpha'
@@ -400,7 +397,7 @@ jobs:
             dist/SHA256SUMS.txt
 
       - name: Refresh website release data
-        if: inputs.channel == 'main' || inputs.channel == 'preversion'
+        if: inputs.channel == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
@@ -434,31 +431,24 @@ jobs:
           } > "$RUNNER_TEMP/alpha-comment.md"
           gh pr comment "${{ steps.notes.outputs.pr }}" --repo "$repo" --body-file "$RUNNER_TEMP/alpha-comment.md"
 
-      - name: Comment Pre-version release links on Release Issue and PR
+      - name: Comment Pre-version build links on Release Issue and PR
         if: inputs.channel == 'preversion'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="${{ inputs.tag }}"
-          ver="${{ inputs.version }}"
           sha="${{ inputs.sha }}"
-          commit="${{ inputs.commit }}"
           repo="$GITHUB_REPOSITORY"
-          release_url="https://github.com/${repo}/releases/tag/${tag}"
-          download_base="https://github.com/${repo}/releases/download/${tag}"
-          dl() { printf '%s/%s' "$download_base" "$1"; }
+          run_url="https://github.com/${repo}/actions/runs/${GITHUB_RUN_ID}"
+          artifact_name="sonar-preversion-${tag}"
           {
-            printf '### ✅ Pre-version Published (Release Gate ALL PASS): [`%s`](%s)\n\n' "$tag" "$release_url"
+            printf '### ✅ Pre-version Built (Release Gate ALL PASS): [`%s`](%s)\n\n' "$tag" "$run_url"
             printf -- '- Commit: `release/next` @ `%s`\n' "$sha"
+            printf -- '- 产物托管：GitHub Actions Artifact (`%s`，保留 7 天；GitHub Releases 仅保留正式版)\n' "$artifact_name"
             printf -- '- 准出状态：全量单元测试回归 + 多系统核心 E2E 回归（Linux / macOS / Windows / Android）+ Pre-version 构建全部通过\n'
             printf -- '- 下一步：上海时间 `18:00` 自动合入 `release/next` 并发布正式版\n\n'
-            printf '#### 预发包下载\n'
-            printf -- '- macOS Apple Silicon (`arm64`): [`.dmg`](%s) · [`.zip`](%s)\n' "$(dl "Sonar-${ver}-darwin-arm64.dmg")" "$(dl "Sonar-${ver}-darwin-arm64.zip")"
-            printf -- '- macOS Intel (`amd64`): [`.dmg`](%s) · [`.zip`](%s)\n' "$(dl "Sonar-${ver}-darwin-amd64.dmg")" "$(dl "Sonar-${ver}-darwin-amd64.zip")"
-            printf -- '- Windows (`amd64` / `arm64`): [`amd64-setup.exe`](%s) · [`arm64-setup.exe`](%s) · portable [`amd64.zip`](%s) · [`arm64.zip`](%s)\n' "$(dl "Sonar-${ver}-windows-amd64-setup.exe")" "$(dl "Sonar-${ver}-windows-arm64-setup.exe")" "$(dl "Sonar-${ver}-windows-amd64.zip")" "$(dl "Sonar-${ver}-windows-arm64.zip")"
-            printf -- '- Linux (`amd64` / `arm64`): [`amd64.tar.gz`](%s) · [`arm64.tar.gz`](%s)\n' "$(dl "sonar-${ver}-linux-amd64.tar.gz")" "$(dl "sonar-${ver}-linux-arm64.tar.gz")"
-            printf -- '- Android 13+ (`arm64`, `x86_64`): [APK](%s)\n' "$(dl "Sonar-${ver}-android.apk")"
+            printf '请前往 [Actions 运行页面](%s) 下载预发包（含 macOS `.dmg`/`.zip`、Windows 安装包/便携 `.zip`、Linux `.tar.gz`、Android `.apk` 与 `SHA256SUMS.txt`）。\n' "$run_url"
           } > "$RUNNER_TEMP/preversion-comment.md"
 
           if [[ -n "${{ inputs.release_issue }}" ]]; then
