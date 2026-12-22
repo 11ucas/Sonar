@@ -10,7 +10,7 @@ import (
 var AppLogo = ui.MustParseSVG(packaging.IconSVG)
 
 // BrandLogoLight and BrandLogoDark are the horizontal SONAR brand lockups
-// (abstract diamond fox + all-caps SONAR wordmark) embedded from packaging/.
+// (minimal winking fox + all-caps SONAR wordmark) embedded from packaging/.
 var (
 	BrandLogoLight = ui.MustParseSVG(packaging.LogoLightSVG)
 	BrandLogoDark  = ui.MustParseSVG(packaging.LogoDarkSVG)
@@ -41,7 +41,7 @@ func BrandLogo(dark bool) *ui.SVG {
 
 // Crisp 1.5px stroke monochrome SVG icons (Lucide-inspired) that inherit currentColor.
 var (
-	IconLogo = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.2 11.4 L4.2 4.6 C4.1 3.8 5.0 3.4 5.7 3.9 L9.8 7.0 C11.2 6.6 12.8 6.6 14.2 7.0 L18.3 3.9 C19.0 3.4 19.9 3.8 19.8 4.6 L18.8 11.4 C20.1 12.6 20.5 14.2 19.2 15.6 C17.6 17.6 14.8 20.2 12.0 20.2 C9.2 20.2 6.4 17.6 4.8 15.6 C3.5 14.2 3.9 12.6 5.2 11.4 Z"/><circle cx="8.9" cy="12.5" r="1.15" fill="currentColor" stroke="none"/><path d="M13.8 12.7 C14.5 11.7 15.7 11.7 16.4 12.7"/><path d="M11.1 15.2 L12.0 16.1 L12.9 15.2"/><path d="M10.1 17.4 C11.0 18.1 13.2 18.1 14.2 17.0"/></svg>`)
+	IconLogo = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.4 10.6 C5.6 8.6 5.6 6.8 5.4 5.2 C5.3 4.0 6.5 3.4 7.4 4.2 L10.2 6.6 C11.4 6.2 12.6 6.2 13.8 6.6 L16.6 4.2 C17.5 3.4 18.7 4.0 18.6 5.2 C18.4 6.8 18.4 8.6 18.6 10.6 C19.6 12.0 20.4 13.2 20.4 14.2 C20.4 15.2 19.7 16.0 18.8 16.6 L13.5 20.4 C12.6 21.0 11.4 21.0 10.5 20.4 L5.2 16.6 C4.3 16.0 3.6 15.2 3.6 14.2 C3.6 13.2 4.4 12.0 5.4 10.6 Z"/><circle cx="8.8" cy="12.2" r="1.25" fill="currentColor" stroke="none"/><path d="M13.8 12.6 C14.5 11.4 15.8 11.4 16.5 12.6"/><path d="M10.8 15.6 C10.8 15.1 11.3 14.9 12.0 14.9 C12.7 14.9 13.2 15.1 13.2 15.6 C13.2 16.2 12.5 17.0 12.0 17.0 C11.5 17.0 10.8 16.2 10.8 15.6 Z" fill="currentColor" stroke="none"/></svg>`)
 
 	IconFolder = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>`)
 

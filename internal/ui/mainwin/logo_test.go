@@ -116,18 +116,18 @@ func TestAboutPageRendersFullColorAppLogo(t *testing.T) {
 	tt.Frame()
 	img := tt.Image()
 
-	// Verify the macOS blue backdrop, vibrant fox orange fur, and teal/violet multi-source cards render in color.
-	if !hasColorNear(img, color.RGBA{R: 0x17, G: 0x74, B: 0xf4, A: 0xff}, 32) {
+	// Verify the Sonar blue backdrop, vibrant fox orange fur, crisp cream cheek mask, and dark wink/nose ink render in color.
+	if !hasColorNear(img, color.RGBA{R: 0x19, G: 0x73, B: 0xf2, A: 0xff}, 32) {
 		t.Fatal("expected About page to render AppLogo primary blue backdrop")
 	}
-	if !hasColorNear(img, color.RGBA{R: 0xf9, G: 0x69, B: 0x2c, A: 0xff}, 32) {
+	if !hasColorNear(img, color.RGBA{R: 0xff, G: 0x68, B: 0x26, A: 0xff}, 32) {
 		t.Fatal("expected About page to render AppLogo fox orange fur")
 	}
-	if !hasColorNear(img, color.RGBA{R: 0x3d, G: 0xc1, B: 0xa4, A: 0xff}, 42) {
-		t.Fatal("expected About page to render AppLogo emerald-teal multi-source card")
+	if !hasColorNear(img, color.RGBA{R: 0xff, G: 0xf4, B: 0xea, A: 0xff}, 24) {
+		t.Fatal("expected About page to render AppLogo cream-white fox cheeks")
 	}
-	if !hasColorNear(img, color.RGBA{R: 0x9d, G: 0x78, B: 0xf5, A: 0xff}, 42) {
-		t.Fatal("expected About page to render AppLogo violet multi-source card")
+	if !hasColorNear(img, color.RGBA{R: 0x1b, G: 0x18, B: 0x29, A: 0xff}, 24) {
+		t.Fatal("expected About page to render AppLogo dark wink eye and nose")
 	}
 }
 
