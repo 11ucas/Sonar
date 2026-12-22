@@ -6,8 +6,11 @@ set -euo pipefail
 #
 # On macOS this requires a stable code-signing identity so TCC permissions survive
 # rebuilds. Run packaging/macos/setup-local-signing.sh once, or set
-# SONAR_CODESIGN_IDENTITY. SONAR_ALLOW_ADHOC=1 explicitly permits an unstable
-# ad-hoc build (used for public releases until Developer ID signing is available).
+# SONAR_CODESIGN_IDENTITY. Developer ID Application identities are signed with
+# Hardened Runtime and a secure timestamp; set SONAR_NOTARIZE=1 (with
+# SONAR_NOTARY_KEY_PATH, SONAR_NOTARY_KEY_ID and SONAR_NOTARY_ISSUER_ID) to also
+# notarize and staple both the .app and .dmg. SONAR_ALLOW_ADHOC=1 explicitly
+# permits an unstable ad-hoc build for local tests.
 
 ARCH="${1:-arm64}"
 VERSION="${2:-0.3.0}"
@@ -21,6 +24,12 @@ LOCAL_SIGN_IDENTITY="Sonar Local Signing"
 SIGN_IDENTITY="${SONAR_CODESIGN_IDENTITY:-}"
 ALLOW_ADHOC="${SONAR_ALLOW_ADHOC:-0}"
 SIGNING_MODE="${SONAR_SIGNING_MODE:-release}"
+NOTARIZE="${SONAR_NOTARIZE:-0}"
+
+if [[ "${NOTARIZE}" == "1" && "$(uname -s)" != "Darwin" ]]; then
+  echo "Error: SONAR_NOTARIZE=1 is only supported on macOS." >&2
+  exit 1
+fi
 
 if [[ "$(uname -s)" == "Darwin" ]]; then
   if [[ -z "${SIGN_IDENTITY}" ]] && security find-identity -v -p codesigning 2>/dev/null | grep -Fq "\"${LOCAL_SIGN_IDENTITY}\""; then
@@ -43,6 +52,23 @@ EOF
       "Developer ID Application:"*) SIGNING_MODE="release" ;;
       *) SIGNING_MODE="local" ;;
     esac
+  fi
+  if [[ "${NOTARIZE}" == "1" ]]; then
+    if [[ "${SIGN_IDENTITY}" != "Developer ID Application:"* ]]; then
+      echo "Error: SONAR_NOTARIZE=1 requires a Developer ID Application signing identity." >&2
+      exit 1
+    fi
+    for var in SONAR_NOTARY_KEY_PATH SONAR_NOTARY_KEY_ID SONAR_NOTARY_ISSUER_ID; do
+      if [[ -z "${!var:-}" ]]; then
+        echo "Error: SONAR_NOTARIZE=1 requires ${var}." >&2
+        exit 1
+      fi
+    done
+    if [[ ! -f "${SONAR_NOTARY_KEY_PATH}" ]]; then
+      echo "Error: notarization key file not found: ${SONAR_NOTARY_KEY_PATH}" >&2
+      exit 1
+    fi
+    SIGNING_MODE="release"
   fi
 fi
 
@@ -93,14 +119,27 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   xattr -cr "${APP_DIR}" 2>/dev/null || true
   if [[ -n "${SIGN_IDENTITY}" ]]; then
     echo "==> Signing Sonar.app with stable identity: ${SIGN_IDENTITY}"
-    codesign --force --sign "${SIGN_IDENTITY}" "${APP_DIR}/Contents/MacOS/sonar"
-    codesign --force --sign "${SIGN_IDENTITY}" "${APP_DIR}"
+    SIGN_ARGS=(--force --sign "${SIGN_IDENTITY}")
+    DMG_SIGN_ARGS=(--force --sign "${SIGN_IDENTITY}")
+    if [[ "${SIGN_IDENTITY}" == "Developer ID Application:"* ]]; then
+      echo "==> Enabling Hardened Runtime and secure timestamp for Developer ID signing"
+      SIGN_ARGS+=(--timestamp --options runtime)
+      DMG_SIGN_ARGS+=(--timestamp)
+    fi
+    codesign "${SIGN_ARGS[@]}" "${APP_DIR}/Contents/MacOS/sonar"
+    codesign "${SIGN_ARGS[@]}" "${APP_DIR}"
   else
     echo "==> WARNING: applying ad-hoc signature; macOS privacy permissions will not be stable."
     codesign --force --sign - "${APP_DIR}/Contents/MacOS/sonar"
     codesign --force --sign - "${APP_DIR}"
   fi
   codesign --verify --deep --strict --verbose=2 "${APP_DIR}"
+
+  if [[ "${NOTARIZE}" == "1" ]]; then
+    "${ROOT_DIR}/packaging/macos/notarize.sh" "${APP_DIR}"
+    echo "==> Assessing notarized Sonar.app with Gatekeeper"
+    spctl --assess --type execute --verbose=2 "${APP_DIR}"
+  fi
 
   # Package a clean .zip containing ONLY Sonar.app at top level (preserving signatures & metadata).
   ZIP_PATH="${ROOT_DIR}/dist/Sonar-${VERSION}-darwin-${ARCH}.zip"
@@ -119,6 +158,13 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   rm -f "${DMG_PATH}"
   hdiutil create -volname "Sonar" -srcfolder "${DMG_STAGE}" -ov -format UDZO "${DMG_PATH}" >/dev/null
   hdiutil verify "${DMG_PATH}" >/dev/null
+  if [[ "${NOTARIZE}" == "1" ]]; then
+    echo "==> Signing ${DMG_PATH} with ${SIGN_IDENTITY}"
+    codesign "${DMG_SIGN_ARGS[@]}" "${DMG_PATH}"
+    "${ROOT_DIR}/packaging/macos/notarize.sh" "${DMG_PATH}"
+    echo "==> Assessing notarized disk image with Gatekeeper"
+    spctl --assess --type open --context context:primary-signature --verbose=2 "${DMG_PATH}"
+  fi
   rm -rf "${DMG_STAGE}"
   echo "==> Packaged ${DMG_PATH}"
 else
