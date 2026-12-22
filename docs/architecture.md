@@ -109,7 +109,7 @@ sonar/
 ├── plugins/                   # 内置 WebView 预览插件源码（构建后 embed 进二进制）
 │   ├── sdk/                   # TypeScript 插件 SDK (@sonar/preview-sdk)
 │   ├── code/                  # 代码高亮 / 搜索 / 可选轻量编辑（CodeMirror 6）
-│   ├── markdown/              # Markdown 实时渲染（含 Mermaid/KaTeX）+ 可选源码编辑
+│   ├── markdown/              # Markdown 预览（markdown-it + KaTeX）+ 所见即所得 / 源码编辑
 │   ├── pdf/                   # PDF.js 分页浏览与文本搜索
 │   ├── media/                 # 图片缩放/EXIF、音视频播放
 │   ├── table/                 # CSV / TSV / JSON / Parquet 表格排序与筛选
