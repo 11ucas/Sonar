@@ -121,7 +121,7 @@ Stable builds are on [Releases](https://github.com/11ucas/Sonar/releases). Test 
 | Linux | GTK 3, WebKitGTK 4.1 | `.tar.gz` |
 | Android | Android 13+ | `.apk`, share-only: it cannot browse local phone files |
 
-**Code signing**: Windows releases are code-signed through the SignPath Foundation program. **Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).** See the [Code signing policy](CODE_SIGNING_POLICY.md) and [Privacy policy](docs/privacy.md).
+**Code signing**: Windows releases are code-signed through the SignPath Foundation program. **Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).** macOS releases are signed with an Apple Developer ID and notarized by Apple. See the [Code signing policy](CODE_SIGNING_POLICY.md) and [Privacy policy](docs/privacy.md).
 
 **macOS**: the install script is the easiest way.
 
@@ -129,7 +129,7 @@ Stable builds are on [Releases](https://github.com/11ucas/Sonar/releases). Test 
 curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash
 ```
 
-If you install manually and Gatekeeper blocks the first launch, run `xattr -cr /Applications/Sonar.app`. Releases are currently ad-hoc signed, so permissions such as Full Disk Access may need to be granted again after an update. To keep them, you can [build and sign it yourself](docs/macos-signing.md).
+macOS releases are signed with a Developer ID and notarized by Apple, so `.dmg` and `.zip` builds open without Gatekeeper warnings. If you are upgrading from an older ad-hoc build, grant Full Disk Access and other permissions once more after this update; later updates keep them. To build and sign locally from source, see [macOS code signing and notarization](docs/macos-signing.md).
 
 **Windows**: run `Sonar-<version>-windows-<arch>-setup.exe` and follow the wizard. It installs per user (no administrator rights required), creates Start Menu and optional desktop shortcuts, registers an uninstaller under **Settings → Apps**, and checks for the WebView2 Runtime. The portable `.zip` still works without installing: extract it and run `sonar.exe`. Both packages include `sonar-cli.exe` for command-line use.
 
@@ -186,7 +186,7 @@ Most documents below are currently written in Chinese.
 - [UI design guidelines](docs/ui-design.md)
 - [Remote devices and object storage](docs/remote-hosts.md)
 - [Configuration](docs/configuration.md)
-- [Building and signing on macOS](docs/macos-signing.md)
+- [macOS code signing and notarization](docs/macos-signing.md)
 - [Windows code signing](docs/windows-signing.md)
 - [Android build](android/README.md) · [Sonar Connect relay](connectivity/README.md)
 

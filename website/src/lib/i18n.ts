@@ -352,7 +352,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
       releasesNote: '需要查看全部产物、校验和与历史版本？前往',
       releasesLinkText: 'GitHub Releases',
       macosNote:
-        '若通过浏览器手动下载 macOS ad-hoc 签名版被拦截，可执行一次 xattr -cr /Applications/Sonar.app；需要长期固定完全磁盘访问权限可使用仓库内的本机固定签名构建脚本。',
+        'macOS 版本使用 Developer ID 签名并经 Apple 公证，首次打开无需额外处理；从旧 ad-hoc 版本升级时，需要最后重新授权一次完全磁盘访问等系统权限。',
     },
     openSourceSection: {
       title: '开放源码，持续演进',
@@ -624,7 +624,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
       releasesNote: 'Looking for all builds, checksums and older versions? Visit',
       releasesLinkText: 'GitHub Releases',
       macosNote:
-        'If macOS Gatekeeper blocks a manually downloaded ad-hoc build, run xattr -cr /Applications/Sonar.app once, or use the repo local fixed-signing build script for persistent Full Disk Access permissions.',
+        'macOS builds are signed with Developer ID and notarized by Apple, so they open normally. When upgrading from an older ad-hoc build, grant system permissions such as Full Disk Access once more.',
     },
     openSourceSection: {
       title: 'Open source on GitHub',

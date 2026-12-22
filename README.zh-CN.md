@@ -121,7 +121,7 @@ Sonar Space 是跨主机暂存区：可以把本机、远程主机和对象存�
 | Linux | GTK 3、WebKitGTK 4.1 | `.tar.gz` |
 | Android | Android 13+ | `.apk`，只能作为共享端，不能浏览手机本地文件 |
 
-**代码签名**：Windows 版本通过 SignPath Foundation 项目进行代码签名。**Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)。** 详见[代码签名政策](CODE_SIGNING_POLICY.md)和[隐私政策](docs/privacy.md)。
+**代码签名**：Windows 版本通过 SignPath Foundation 项目进行代码签名。**Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)。** macOS 版本使用 Apple Developer ID 签名并通过 Apple 公证。详见[代码签名政策](CODE_SIGNING_POLICY.md)和[隐私政策](docs/privacy.md)。
 
 **macOS** 推荐用安装脚本：
 
@@ -129,7 +129,7 @@ Sonar Space 是跨主机暂存区：可以把本机、远程主机和对象存�
 curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash
 ```
 
-手动安装的话，如果首次打开被 Gatekeeper 拦下，执行 `xattr -cr /Applications/Sonar.app`。正式版目前是 ad-hoc 签名，更新后系统权限（如完全磁盘访问）可能需要重新授权。想长期保留权限，可以[自己签名构建](docs/macos-signing.md)。
+macOS 版本使用 Developer ID 签名并经 Apple 公证，`.dmg` 和 `.zip` 首次打开不会再被 Gatekeeper 拦截。从旧 ad-hoc 版本升级到本版本时，需要最后重新授权一次完全磁盘访问等系统权限，之后的更新会沿用这些授权。想从源码自行构建和签名，参见[macOS 代码签名与公证](docs/macos-signing.md)。
 
 **Windows** 运行 `Sonar-<版本>-windows-<架构>-setup.exe` 按向导安装即可：默认按用户安装到 `%LOCALAPPDATA%\Programs\Sonar`（无需管理员权限），创建开始菜单和可选桌面快捷方式，在「设置 → 应用」注册卸载入口，并检测 WebView2 Runtime。仍可下载便携版 `.zip`，解压后直接运行 `sonar.exe`。两种包都附带命令行版 `sonar-cli.exe`。
 
@@ -184,7 +184,7 @@ rename = ["F2", ""]
 - [UI 设计规范](docs/ui-design.md)
 - [远程设备与对象存储](docs/remote-hosts.md)
 - [配置](docs/configuration.md)
-- [macOS 本机签名构建](docs/macos-signing.md)
+- [macOS 代码签名与公证](docs/macos-signing.md)
 - [Windows 代码签名](docs/windows-signing.md)
 - [Android 构建](android/README.md) · [Sonar Connect 中转服务](connectivity/README.md)
 
