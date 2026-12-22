@@ -620,6 +620,7 @@ type App struct {
 	deviceMenuOpen       bool
 	openWindowFn         func(target WindowTarget)
 	openSpaceWindowFn    func()
+	spaceAlreadyStagedFn func()
 	closeWindowFn        func()
 	spaceWindow          bool
 	unsubSpace           func()

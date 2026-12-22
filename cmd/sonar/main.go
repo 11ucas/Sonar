@@ -516,6 +516,11 @@ func runGUI() {
 		winApp.SetOpenSpaceWindowHandler(func() {
 			go openSpaceWindow()
 		})
+		winApp.SetSpaceAlreadyStagedHandler(func() {
+			if spaceHUD != nil {
+				spaceHUD.NotifyAlreadyStaged()
+			}
+		})
 		winApp.SetShortcutCaptureHandler(suspendShortcutCapture)
 		winApp.SetGlobalShortcutHandler(applyGlobalShortcut)
 		winApp.SetOnPrefsChanged(func() {
@@ -950,11 +955,10 @@ func runGUI() {
 		}
 		if runtime.GOOS == "darwin" && eng.Space != nil {
 			spaceHUD = spacehud.New(spacehud.Options{
-				Service:  eng.Space,
-				Language: eng.Config.Language,
-				OpenSpace: func() {
-					openSpaceWindow()
-				},
+				Service:         eng.Space,
+				Language:        eng.Config.Language,
+				SonarDragFormat: mainwin.SonarDragFormatString(),
+				DecodeSonarDrag: mainwin.DecodeSonarDragRefs,
 			})
 			go spaceHUD.Start()
 		}
