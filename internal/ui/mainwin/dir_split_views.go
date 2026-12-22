@@ -461,7 +461,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, topBar ui.Element, l
 			scrollEl := ui.ScrollHorizontal(c.Key(fmt.Sprintf("dir-tabs-scroll:%d", pane.ID))).
 				MinWidth(0).Shrink(1).FillHeight().
 				TrackScroll(&pane.tabScroll).Scrollbars(false).
-				AlignItems(ui.Center).Gap(dirPaneFeatureGap)
+				AlignItems(ui.Center)
 
 			if filePayload, over := ui.DragOver[DragPayload](scrollEl); over && filePayload.IsDir && len(filePayload.Paths) == 1 {
 				scrollEl.Background(p.AccentInfoBg).Radius(8)
@@ -522,253 +522,366 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, topBar ui.Element, l
 					releasedTabVisualX float32
 				)
 
-				for i, tab := range pane.Tabs {
-				idx := i
-				curTabItem := tab
-				active := idx == pane.ActiveIdx
-				isMorphSource := hiddenTabID != 0 && hiddenTabID == curTabItem.ID
-
-				el := ui.Row(c.Key(fmt.Sprintf("dir-tab:%d", curTabItem.ID))).
-					Height(topbarTabHeight).Padding(0, 9, 0, 11).Gap(6).
-					MinWidth(dirTabMinWidth).MaxWidth(dirTabMaxWidth).
-					Shrink(0).AlignItems(ui.Center).Radius(99).Clip().Cursor(ui.CursorPointer).
-					Drag(DirTabDragPayload{PaneID: pane.ID, TabID: curTabItem.ID})
-				if isMorphSource {
-					el.Opacity(0)
-				} else if !hideBaseRoles {
-					el.Role(ui.RoleGroup).Label(a.tabDisplayTitle(curTabItem))
-					a.glassTooltip(c, el, a.dirTabTooltip(curTabItem))
+				motion := pane.tabMotion.beginFrame(pane.Tabs, c.Now())
+				liveByID := make(map[uint64]*Tab, len(pane.Tabs))
+				for _, tab := range pane.Tabs {
+					if tab != nil {
+						liveByID[tab.ID] = tab
+					}
 				}
+				nextSnaps := make(map[uint64]dirTabVisualSnap, len(pane.Tabs))
+				prevLiveSeen := false
+				prevWasGhost := false
+				var prevGhostP float32
+				leadingFreshGap := false
+				var leadingFreshP float32
+				idx := -1
 
-				if canReorderTabs {
-					lb := el.LayoutBounds()
-					pane.tabDrag.recordLayout(curTabItem.ID, lb)
+				for slotIdx, slot := range motion.slots {
+					if slot.ghost != nil {
+						closeP := a.viewDirTabExitGhost(c, pane.ID, slot.ghost, slotIdx == 0)
+						prevWasGhost = true
+						prevGhostP = clamp01(closeP)
+						continue
+					}
+					curTabItem := liveByID[slot.id]
+					if curTabItem == nil {
+						continue
+					}
+					idx++
+					active := idx == pane.ActiveIdx
+					isMorphSource := hiddenTabID != 0 && hiddenTabID == curTabItem.ID
+					freshNow := motion.fresh[curTabItem.ID]
+					title := a.tabDisplayTitle(curTabItem)
+					icon := a.dirTabIcon(curTabItem)
+					targetW := dirTabTargetWidth(c, title, canClose)
 
-					if el.Pressed() && !el.Dragging() {
-						pxTop, pyTop, _ := topBar.PointerPosition()
-						ptrWinX, _ := topBar.LocalToWindow(pxTop, pyTop)
-						pane.tabDrag.pressTabID = curTabItem.ID
-						pane.tabDrag.pressWindowX = ptrWinX
+					el := ui.Row(c.Key(fmt.Sprintf("dir-tab:%d", curTabItem.ID))).
+						Height(topbarTabHeight).Shrink(0).MinWidth(0).AlignItems(ui.Center).
+						Radius(99).Clip().Cursor(ui.CursorPointer).
+						Drag(DirTabDragPayload{PaneID: pane.ID, TabID: curTabItem.ID})
+					if isMorphSource {
+						el.Opacity(0)
+					} else if !hideBaseRoles {
+						el.Role(ui.RoleGroup).Label(title)
+						a.glassTooltip(c, el, a.dirTabTooltip(curTabItem))
 					}
 
-					if el.Dragging() {
-						pxTop, pyTop, _ := topBar.PointerPosition()
-						ptrWinX, ptrWinY := topBar.LocalToWindow(pxTop, pyTop)
-						sb := scrollEl.Bounds()
-						inTabBarY := sb.H <= 0 || (ptrWinY >= sb.Y-40 && ptrWinY <= sb.Y+sb.H+40)
-						inTabBarX := sb.W <= 0 || (ptrWinX >= sb.X-24 && ptrWinX <= sb.X+sb.W+24)
-						if inTabBarY && inTabBarX {
-							if !pane.tabDrag.active || pane.tabDrag.tabID != curTabItem.ID {
-								pane.tabDrag.active = true
-								pane.tabDrag.tabID = curTabItem.ID
-								pane.tabDrag.startIdx = idx
-								if pane.tabDrag.pressTabID != curTabItem.ID {
-									pane.tabDrag.pressTabID = curTabItem.ID
-									if eb := el.Bounds(); eb.W > 0 {
-										pane.tabDrag.pressWindowX = eb.X + eb.W/2
-									} else {
-										pane.tabDrag.pressWindowX = ptrWinX
+					if freshNow {
+						el.Jump("tab-width", 0)
+						el.Jump("tab-content", 0)
+					}
+					width := max(float32(0), el.AnimateTo("tab-width", targetW, dirTabWidthAnim))
+					contentAnim := dirTabContentAnim
+					if c.Preferences().ReduceMotion {
+						contentAnim = dirTabContentReduceAnim
+					}
+					contentP := clamp01(el.AnimateTo("tab-content", 1, contentAnim))
+
+					gapBefore := dirPaneFeatureGap
+					if slotIdx == 0 {
+						gapBefore = 0
+						if freshNow && targetW > 0 {
+							leadingFreshGap = true
+							leadingFreshP = clamp01(width / targetW)
+						}
+					} else if freshNow {
+						ratio := float32(1)
+						if targetW > 0 {
+							ratio = clamp01(width / targetW)
+						}
+						gapBefore *= ratio
+					} else if leadingFreshGap {
+						gapBefore *= leadingFreshP
+						leadingFreshGap = false
+					} else if !prevLiveSeen && prevWasGhost {
+						gapBefore *= clamp01(prevGhostP)
+					}
+					el.Width(width).MarginLeft(gapBefore)
+					prevLiveSeen = true
+					prevWasGhost = false
+
+					hovered := !isMorphSource && el.Hovered()
+					hoverTarget := float32(0)
+					if hovered && !active {
+						hoverTarget = 1
+					}
+					hoverP := clamp01(el.AnimateTo("tab-hover", hoverTarget, dirTabHoverAnim))
+
+					activeTarget := float32(0)
+					if active {
+						activeTarget = 1
+					}
+					activeAnim := dirTabActiveOutAnim
+					if active {
+						activeAnim = dirTabActiveInAnim
+						if !freshNow && motion.hasGhosts {
+							if prev, ok := pane.tabMotion.snaps[curTabItem.ID]; ok && !prev.active {
+								activeAnim = dirTabActiveHandoffAnim
+								if c.Preferences().ReduceMotion {
+									activeAnim = dirTabActiveHandoffReduceAnim
+								}
+							}
+						}
+					}
+					activeP := clamp01(el.AnimateTo("tab-active", activeTarget, activeAnim))
+
+					style := a.dirTabCapsuleStyle(c, activeP, hoverP, 1, clamp01(width/14))
+					applyDirTabCapsule(el, style)
+
+					if canReorderTabs {
+						lb := el.LayoutBounds()
+						pane.tabDrag.recordLayout(curTabItem.ID, lb)
+
+						if el.Pressed() && !el.Dragging() {
+							pxTop, pyTop, _ := topBar.PointerPosition()
+							ptrWinX, _ := topBar.LocalToWindow(pxTop, pyTop)
+							pane.tabDrag.pressTabID = curTabItem.ID
+							pane.tabDrag.pressWindowX = ptrWinX
+						}
+
+						if el.Dragging() {
+							pxTop, pyTop, _ := topBar.PointerPosition()
+							ptrWinX, ptrWinY := topBar.LocalToWindow(pxTop, pyTop)
+							sb := scrollEl.Bounds()
+							inTabBarY := sb.H <= 0 || (ptrWinY >= sb.Y-40 && ptrWinY <= sb.Y+sb.H+40)
+							inTabBarX := sb.W <= 0 || (ptrWinX >= sb.X-24 && ptrWinX <= sb.X+sb.W+24)
+							if inTabBarY && inTabBarX {
+								if !pane.tabDrag.active || pane.tabDrag.tabID != curTabItem.ID {
+									pane.tabDrag.active = true
+									pane.tabDrag.tabID = curTabItem.ID
+									pane.tabDrag.startIdx = idx
+									if pane.tabDrag.pressTabID != curTabItem.ID {
+										pane.tabDrag.pressTabID = curTabItem.ID
+										if eb := el.Bounds(); eb.W > 0 {
+											pane.tabDrag.pressWindowX = eb.X + eb.W/2
+										} else {
+											pane.tabDrag.pressWindowX = ptrWinX
+										}
 									}
 								}
-							}
-							if lb.W > 0 {
-								pane.tabDrag.draggedWidth = lb.W
-							}
-							minX := -float32(idx) * dirTabMaxWidth
-							maxX := float32(len(pane.Tabs)-1-idx) * dirTabMaxWidth
-							if lb.W > 0 {
-								if firstR := pane.tabDrag.layoutRects[pane.Tabs[0].ID]; firstR.W > 0 {
-									minX = firstR.X - lb.X
+								if lb.W > 0 {
+									pane.tabDrag.draggedWidth = lb.W
 								}
-								if lastR := pane.tabDrag.layoutRects[pane.Tabs[len(pane.Tabs)-1].ID]; lastR.W > 0 {
-									maxX = (lastR.X + lastR.W) - (lb.X + lb.W)
+								minX := -float32(idx) * dirTabMaxWidth
+								maxX := float32(len(pane.Tabs)-1-idx) * dirTabMaxWidth
+								if lb.W > 0 {
+									if firstR := pane.tabDrag.layoutRects[pane.Tabs[0].ID]; firstR.W > 0 {
+										minX = firstR.X - lb.X
+									}
+									if lastR := pane.tabDrag.layoutRects[pane.Tabs[len(pane.Tabs)-1].ID]; lastR.W > 0 {
+										maxX = (lastR.X + lastR.W) - (lb.X + lb.W)
+									}
+								}
+								if minX > 0 {
+									minX = 0
+								}
+								if maxX < 0 {
+									maxX = 0
+								}
+								draggedX := rubberbandAxis(ptrWinX-pane.tabDrag.pressWindowX, minX, maxX)
+								pane.tabDrag.lastDraggedX = draggedX
+								pane.tabDrag.targetIdx = pane.tabDrag.targetIndexForDrag(pane.Tabs, idx, draggedX)
+								liftScale := el.AnimateTo("tab-drag-scale", 1.02, favDragLiftAnim)
+								el.ZIndex(10).
+									Translate(draggedX, 0).
+									Scale(liftScale, liftScale).
+									Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.22)).
+									Cursor(ui.CursorGrabbing)
+							} else {
+								el.AnimateTo("tab-drag-scale", 1.0, favDragLiftAnim)
+								if pane.tabDrag.active && pane.tabDrag.tabID == curTabItem.ID {
+									pane.tabDrag.targetIdx = idx
+									pane.tabDrag.lastDraggedX = 0
 								}
 							}
-							if minX > 0 {
-								minX = 0
-							}
-							if maxX < 0 {
-								maxX = 0
-							}
-							draggedX := rubberbandAxis(ptrWinX-pane.tabDrag.pressWindowX, minX, maxX)
-							pane.tabDrag.lastDraggedX = draggedX
-							pane.tabDrag.targetIdx = pane.tabDrag.targetIndexForDrag(pane.Tabs, idx, draggedX)
-							liftScale := el.AnimateTo("tab-drag-scale", 1.02, favDragLiftAnim)
-							el.ZIndex(10).
-								Translate(draggedX, 0).
-								Scale(liftScale, liftScale).
-								Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.22)).
-								Cursor(ui.CursorGrabbing)
 						} else {
 							el.AnimateTo("tab-drag-scale", 1.0, favDragLiftAnim)
 							if pane.tabDrag.active && pane.tabDrag.tabID == curTabItem.ID {
-								pane.tabDrag.targetIdx = idx
-								pane.tabDrag.lastDraggedX = 0
+								releasedTabID = curTabItem.ID
+								releasedTabVisualX = pane.tabDrag.lastDraggedX
+							} else {
+								targetShift := pane.tabDrag.siblingTargetShift(idx, dirPaneFeatureGap)
+								if shiftX := pane.tabDrag.stepSlotAnim(c, curTabItem.ID, targetShift); shiftX != 0 {
+									el.Translate(shiftX, 0)
+								}
 							}
 						}
-					} else {
-						el.AnimateTo("tab-drag-scale", 1.0, favDragLiftAnim)
-						if pane.tabDrag.active && pane.tabDrag.tabID == curTabItem.ID {
-							releasedTabID = curTabItem.ID
-							releasedTabVisualX = pane.tabDrag.lastDraggedX
+					}
+
+					if !el.Pressed() || curTabItem.featureTabBounds.W <= 0 {
+						if b := el.Bounds(); b.W > 0 && b.H > 0 {
+							curTabItem.featureTabBounds = b
+						}
+					}
+					targetFg := p.TextSecondary
+					if active || hovered {
+						targetFg = p.TextPrimary
+					}
+					fg := el.AnimateColor("tab-fg", targetFg, hoverColorAnim)
+
+					// Cross-pane tab drop on pill (same-pane reorder uses live slot-claiming animation above)
+					insertSide := 0
+					if dragTab, over := ui.DragOver[DirTabDragPayload](el); over && dragTab.PaneID != pane.ID {
+						px, _, ptrOver := el.PointerPosition()
+						b := el.Bounds()
+						if ptrOver && b.W > 0 && px >= b.W/2 {
+							insertSide = 1
 						} else {
-							targetShift := pane.tabDrag.siblingTargetShift(idx, dirPaneFeatureGap)
-							if shiftX := pane.tabDrag.stepSlotAnim(c, curTabItem.ID, targetShift); shiftX != 0 {
-								el.Translate(shiftX, 0)
+							insertSide = -1
+						}
+						el.Background(p.AccentInfoBg)
+					}
+					el.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+						if insertSide == 0 {
+							return
+						}
+						x := r.X
+						if insertSide > 0 {
+							x = r.X + r.W - 2
+						}
+						pt.Fill(ui.Rect{X: x, Y: r.Y + 4, W: 2, H: r.H - 8}, p.AccentInfo, 1)
+					})
+					if dropTab, ok := ui.Drop[DirTabDragPayload](el); ok && dropTab.PaneID != pane.ID {
+						px, _, ptrOver := el.PointerPosition()
+						b := el.Bounds()
+						insertIdx := idx
+						if ptrOver && b.W > 0 && px >= b.W/2 {
+							insertIdx = idx + 1
+						}
+						srcPaneID, tabID := dropTab.PaneID, dropTab.TabID
+						dstPaneID := pane.ID
+						pendingTabOp = func() {
+							a.moveDirTabToPane(srcPaneID, tabID, dstPaneID, insertIdx)
+						}
+					}
+
+					// Existing file drag-to-tab move/transfer + external OS drop + 500ms spring-load auto-switch
+					if curTabItem.CategoryID == "" && curTabItem.Dir != "" {
+						var tabHovered bool
+						if payload, over := ui.DragOver[DragPayload](el); over {
+							if a.canMovePayloadToTab(payload, curTabItem) || payload.HostID != curTabItem.HostID {
+								tabHovered = true
+							}
+							if !(active && pane.ID == a.activeDirPaneID) && len(payload.Paths) > 0 {
+								hoveredDragTab = curTabItem
+								hoveredDragPaneID = pane.ID
 							}
 						}
-					}
-				}
-
-				if !scrollLocked && pane.scrollReqTabID == curTabItem.ID {
-					el.ScrollIntoView(ui.ScrollIntoViewOptions{
-						Inline:    ui.ScrollNearest,
-						Animation: &tabScrollAnim,
-					})
-					pane.scrollReqTabID = 0
-				}
-
-				// Identical Tab styling whether unsplit or split.
-				hovered := !isMorphSource && el.Hovered()
-				tabMat, useTabGlass := topbarTabGlassMaterialFor(p, active, hovered)
-				el = a.styleTopbarGlassSurface(c, el, topbarTabSurfaceFor(p, c.Preferences(), active, hovered), tabMat, useTabGlass)
-				if !el.Pressed() || curTabItem.featureTabBounds.W <= 0 {
-					if b := el.Bounds(); b.W > 0 && b.H > 0 {
-						curTabItem.featureTabBounds = b
-					}
-				}
-				targetFg := p.TextSecondary
-				if active || hovered {
-					targetFg = p.TextPrimary
-				}
-				fg := el.AnimateColor("tab-fg", targetFg, hoverColorAnim)
-
-				// Cross-pane tab drop on pill (same-pane reorder uses live slot-claiming animation above)
-				insertSide := 0
-				if dragTab, over := ui.DragOver[DirTabDragPayload](el); over && dragTab.PaneID != pane.ID {
-					px, _, ptrOver := el.PointerPosition()
-					b := el.Bounds()
-					if ptrOver && b.W > 0 && px >= b.W/2 {
-						insertSide = 1
-					} else {
-						insertSide = -1
-					}
-					el.Background(p.AccentInfoBg)
-				}
-				el.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-					if insertSide == 0 {
-						return
-					}
-					x := r.X
-					if insertSide > 0 {
-						x = r.X + r.W - 2
-					}
-					pt.Fill(ui.Rect{X: x, Y: r.Y + 4, W: 2, H: r.H - 8}, p.AccentInfo, 1)
-				})
-				if dropTab, ok := ui.Drop[DirTabDragPayload](el); ok && dropTab.PaneID != pane.ID {
-					px, _, ptrOver := el.PointerPosition()
-					b := el.Bounds()
-					insertIdx := idx
-					if ptrOver && b.W > 0 && px >= b.W/2 {
-						insertIdx = idx + 1
-					}
-					srcPaneID, tabID := dropTab.PaneID, dropTab.TabID
-					dstPaneID := pane.ID
-					pendingTabOp = func() {
-						a.moveDirTabToPane(srcPaneID, tabID, dstPaneID, insertIdx)
-					}
-				}
-
-				// Existing file drag-to-tab move/transfer + external OS drop + 500ms spring-load auto-switch
-				if curTabItem.CategoryID == "" && curTabItem.Dir != "" {
-					var tabHovered bool
-					if payload, over := ui.DragOver[DragPayload](el); over {
-						if a.canMovePayloadToTab(payload, curTabItem) || payload.HostID != curTabItem.HostID {
+						if el.FileDragOver() {
 							tabHovered = true
+							if !(active && pane.ID == a.activeDirPaneID) {
+								hoveredDragTab = curTabItem
+								hoveredDragPaneID = pane.ID
+							}
 						}
-						if !(active && pane.ID == a.activeDirPaneID) && len(payload.Paths) > 0 {
-							hoveredDragTab = curTabItem
-							hoveredDragPaneID = pane.ID
+						if tabHovered {
+							el.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 						}
-					}
-					if el.FileDragOver() {
-						tabHovered = true
-						if !(active && pane.ID == a.activeDirPaneID) {
-							hoveredDragTab = curTabItem
-							hoveredDragPaneID = pane.ID
-						}
-					}
-					if tabHovered {
-						el.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
-					}
-					if payload, ok := ui.Drop[DragPayload](el); ok {
-						dropPayload := payload
-						dstHost := curTabItem.HostID
-						dstDir := curTabItem.Dir
-						if dropPayload.HostID == dstHost {
-							if dropPayload.CopyOnly {
+						if payload, ok := ui.Drop[DragPayload](el); ok {
+							dropPayload := payload
+							dstHost := curTabItem.HostID
+							dstDir := curTabItem.Dir
+							if dropPayload.HostID == dstHost {
+								if dropPayload.CopyOnly {
+									pendingTabOp = func() {
+										a.handleDropToDir(dropPayload, dstHost, dstDir)
+									}
+								} else if a.canMovePayloadToTab(dropPayload, curTabItem) {
+									pendingTabOp = func() {
+										a.initiateSameHostMove(dropPayload.HostID, dropPayload.Paths, dstDir)
+									}
+								}
+							} else {
 								pendingTabOp = func() {
 									a.handleDropToDir(dropPayload, dstHost, dstDir)
 								}
-							} else if a.canMovePayloadToTab(dropPayload, curTabItem) {
-								pendingTabOp = func() {
-									a.initiateSameHostMove(dropPayload.HostID, dropPayload.Paths, dstDir)
+							}
+						}
+						if extFiles := el.DroppedFiles(); len(extFiles) > 0 {
+							files := append([]string(nil), extFiles...)
+							dstHost := curTabItem.HostID
+							dstDir := curTabItem.Dir
+							pendingTabOp = func() {
+								a.handleExternalOSDropToDir(dstHost, dstDir, files)
+							}
+						}
+					}
+
+					el.Children(func() {
+						a.dirTabCapsuleLayers(c, style)
+						content := ui.Row(c.Key("tab-content")).
+							Width(targetW).Height(topbarTabHeight).
+							Padding(0, 9, 0, 11).Gap(6).Shrink(0).AlignItems(ui.Center).
+							ZIndex(1).Opacity(contentP)
+						if contentX := -dirTabFadeShift * (1 - contentP); contentX != 0 {
+							content.Translate(contentX, 0)
+						}
+						if !scrollLocked && pane.scrollReqTabID == curTabItem.ID {
+							if !motion.hasGhosts && el.Settled("tab-width") {
+								content.ScrollIntoView(ui.ScrollIntoViewOptions{
+									Inline:    ui.ScrollNearest,
+									Animation: &tabScrollAnim,
+								})
+								pane.scrollReqTabID = 0
+							} else {
+								// Keep frames coming so the deferred reveal runs once the
+								// tab has its final width and closing ghosts are gone.
+								c.AnimationFrame()
+							}
+						}
+						content.Children(func() {
+							dirTabIconElement(c, icon, fg, 13)
+							ui.Text(c, title).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
+							if canClose {
+								closeBtn := a.topbarTabCloseButton(c)
+								if closeBtn.Clicked() {
+									paneID, tabID := pane.ID, curTabItem.ID
+									pendingTabOp = func() {
+										a.closeDirTab(paneID, tabID)
+									}
 								}
 							}
-						} else {
-							pendingTabOp = func() {
-								a.handleDropToDir(dropPayload, dstHost, dstDir)
+						})
+					})
+
+					el.PopoverMenu(func(m *ui.Menu) {
+						a.buildDirTabContextMenu(m, pane, curTabItem, idx, leafCount, canClose, &pendingTabOp)
+					}, a.contextMenuOptions())
+
+					if !scrollLocked {
+						if active {
+							if a.tabSupportsPathEdit(curTabItem) && el.DoubleClicked() {
+								a.focusPaneForTab(curTabItem)
+								a.ensureFeatureTabExpanded(pane, curTabItem)
+								a.startPathEdit(curTabItem)
+							} else if el.Clicked() {
+								a.focusPaneForTab(curTabItem)
+								if a.tabSupportsPathEdit(curTabItem) && pane.featureExpandedTabID != curTabItem.ID {
+									a.expandFeatureTab(pane, curTabItem, c.Now())
+								}
 							}
-						}
-					}
-					if extFiles := el.DroppedFiles(); len(extFiles) > 0 {
-						files := append([]string(nil), extFiles...)
-						dstHost := curTabItem.HostID
-						dstDir := curTabItem.Dir
-						pendingTabOp = func() {
-							a.handleExternalOSDropToDir(dstHost, dstDir, files)
-						}
-					}
-				}
-
-				el.Children(func() {
-					ui.Icon(c, a.dirTabIcon(curTabItem)).Size(13, 13).Shrink(0).TextColor(fg)
-					ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
-					if canClose {
-						closeBtn := a.topbarTabCloseButton(c)
-						if closeBtn.Clicked() {
-							paneID, tabID := pane.ID, curTabItem.ID
-							pendingTabOp = func() {
-								a.closeDirTab(paneID, tabID)
-							}
-						}
-					}
-				})
-
-				el.PopoverMenu(func(m *ui.Menu) {
-					a.buildDirTabContextMenu(m, pane, curTabItem, idx, leafCount, canClose, &pendingTabOp)
-				}, a.contextMenuOptions())
-
-				if !scrollLocked {
-					if active {
-						if a.tabSupportsPathEdit(curTabItem) && el.DoubleClicked() {
-							a.focusPaneForTab(curTabItem)
-							a.ensureFeatureTabExpanded(pane, curTabItem)
-							a.startPathEdit(curTabItem)
 						} else if el.Clicked() {
-							a.focusPaneForTab(curTabItem)
-							if a.tabSupportsPathEdit(curTabItem) && pane.featureExpandedTabID != curTabItem.ID {
-								a.expandFeatureTab(pane, curTabItem, c.Now())
+							paneID, tabIdx := pane.ID, idx
+							pendingTabOp = func() {
+								a.switchDirTab(paneID, tabIdx)
 							}
 						}
-					} else if el.Clicked() {
-						paneID, tabIdx := pane.ID, idx
-						pendingTabOp = func() {
-							a.switchDirTab(paneID, tabIdx)
-						}
+					}
+					nextSnaps[curTabItem.ID] = dirTabVisualSnap{
+						title:    title,
+						icon:     icon,
+						fg:       fg,
+						width:    width,
+						targetW:  targetW,
+						active:   active,
+						activeP:  activeP,
+						hoverP:   hoverP,
+						contentP: contentP,
+						canClose: canClose,
 					}
 				}
-				}
+				pane.tabMotion.endFrame(nextSnaps)
 				if canReorderTabs && releasedTabID != 0 {
 					targetIdx := pane.tabDrag.targetIdx
 					startIdx := pane.tabDrag.startIdx

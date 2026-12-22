@@ -514,6 +514,8 @@ func TestFeatureBarExpandedMiddleTabFillsAreaAndLocksScroll(t *testing.T) {
 	}
 	pane := app.activeDirPane()
 	tt.Frame()
+	tt.Advance(700 * time.Millisecond)
+	tt.Frame()
 	tt.Frame()
 
 	// Scroll to the middle and select a tab sitting in the middle of the strip.
@@ -731,6 +733,8 @@ func TestFeatureBarExpandAndCollapseSpringMotion(t *testing.T) {
 	app.openNewTab()
 	app.navigateTo(app.curTab(), app.curTab().HostID, dirB, "")
 	app.switchDirTab(pane.ID, 0)
+	tt.Frame()
+	tt.Advance(700 * time.Millisecond)
 	tt.Frame()
 	tt.Frame()
 	tab0Rest, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[0]))
