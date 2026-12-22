@@ -3,12 +3,13 @@
 import { useState } from "react";
 import {
   BookOpen,
+  Cloud,
+  Columns2,
   Download,
   Eye,
   Github,
   Layers,
   Menu,
-  Monitor,
   Moon,
   Network,
   Palette,
@@ -38,7 +39,7 @@ import { getDownloadUrl } from "@/lib/releases";
 import { ALPHA_URL, GITHUB_URL, RELEASES_URL } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
-const FEATURE_MENU_ICONS: LucideIcon[] = [Search, Eye, Server, Monitor];
+const FEATURE_MENU_ICONS: LucideIcon[] = [Server, Cloud, Columns2, Eye, Search];
 const DOCS_MENU_ICONS: LucideIcon[] = [BookOpen, Layers, Network, Settings, Palette, Rocket];
 
 export default function MobileNavbar() {

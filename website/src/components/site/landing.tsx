@@ -1,12 +1,11 @@
 "use client";
 
-import { FeatureBento } from "./feature-bento";
 import { Hero } from "./hero";
 import { InstallSection } from "./install-section";
 import { Lightbox } from "./lightbox";
 import { OpenSourceSection } from "./open-source-section";
-import { ProcessSection } from "./process-section";
 import { QuickJump } from "./quick-jump";
+import { VerticalShowcase } from "./showcase/vertical-showcase";
 import { TrustStrip } from "./trust-strip";
 import Footer from "@/components/navigation/footer";
 import { Navbar } from "@/components/navigation/navbar";
@@ -22,8 +21,7 @@ export function Landing() {
       <main id="top" className="relative z-0 mx-auto mt-8 w-full md:mt-12 lg:mt-16">
         <Hero />
         <TrustStrip />
-        <FeatureBento />
-        <ProcessSection />
+        <VerticalShowcase />
         <InstallSection />
         <OpenSourceSection />
       </main>

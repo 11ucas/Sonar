@@ -7,7 +7,11 @@
 </h1>
 
 <p align="center">
-  A file manager that reaches all your devices. macOS, Windows, Linux and Android.
+  <strong>Beyond Finder — your native file workspace across every device.</strong>
+</p>
+
+<p align="center">
+  Go + MyGo Native GPU UI · macOS / Windows / Linux / Android · 154 ms cold start · ~137 MiB RSS · 35.7 MiB single binary
 </p>
 
 <p align="center">
@@ -25,81 +29,19 @@
   <img src="docs/readme/en/hero.gif" alt="Sonar desktop app in action" width="960" />
 </p>
 
-## About
+## Why Sonar?
 
-Your files are scattered across a laptop, a NAS, servers, cloud storage and a phone, and you end up switching between several tools to reach them. In Sonar they are just devices in one window: search them, preview them, and copy between them.
+Your files are scattered across a laptop, a Windows desktop, a NAS, Linux servers, cloud object storage and your phone — forcing you to jump between Finder, Explorer, SSH terminals, SFTP clients, cloud consoles and heavy editors just to move a file or edit two lines of config.
 
-The desktop app draws a native GPU interface with Go and [MyGo](https://mygo.run/zh), with no Electron. The Android app uses Kotlin and Jetpack Compose. Both share one Go core.
+**Sonar brings them all into one native GPU window**: lightweight and consistent across platforms, with free split panes, in-place previews and editing, and millisecond global search via `Cmd/Ctrl+K`.
 
-## Features
+The desktop app renders natively on the GPU with Go and [MyGo](https://mygo.run/zh) — no Electron and no bundled Chromium. The Android share endpoint uses Kotlin and Jetpack Compose. Both share one Go core.
 
-### 1. One calm interface across macOS, Windows and Linux
+## Core Selling Points
 
-The same native three-pane workspace on every desktop: sidebar, file views (list, grid, tree, gallery), tabs and split panes, editable breadcrumb bar and preview pane share the same shortcuts and interactions across macOS, Windows and Linux.
+### 1. Native GPU Rendering: Fast, Lean, Cross-Platform
 
-<p align="center">
-  <img src="docs/readme/en/01-platforms.png" alt="Sonar on macOS, Windows and Linux" width="960" />
-</p>
-
-### 2. Global search that understands prefixes
-
-Open Quick Jump with `Cmd/Ctrl+K`. macOS uses Spotlight and Windows uses Windows Search; Linux, SSH and S3 search the current directory and its subfolders. Use `/` for folders, `#` for Finder tags, `?` for file contents and `@host` for paired devices (`@all` for federated search); results highlight matched path segments and jump straight to the file.
-
-<p align="center">
-  <img src="docs/readme/en/02-search.gif" alt="Global Quick Jump search with / # ? @ prefixes" width="960" />
-</p>
-
-### 3. Rich previews for many formats
-
-Preview code, Markdown, images, audio and video, PDF, Word (DOCX), tables (CSV/TSV/Excel), JSON and archives in the right pane. List view also expands folders and archives in place in multiple columns. Extend formats with third-party plugins in `~/.config/sonar/plugins/` or CLI adapters in `config.toml`.
-
-<p align="center">
-  <img src="docs/readme/en/03-preview.gif" alt="Switching between Markdown, code, table, PDF, archive and video previews" width="960" />
-</p>
-
-### 4. One entry point for every device
-
-**Remote computers.** Connect other Windows, macOS and Linux machines over zero-install SSH/SFTP or through Sonar Connect: enable it in **Settings → Sonar Connect**, then share the QR code or link shown in the Connection tab and paste it on the other computer. The link stays valid until you regenerate it. To connect a phone, choose **Scan with phone** in **Add Device → Sonar Connect**, then scan the one-time QR code from the Android app and confirm which folders to share. Android acts only as a Sonar Connect share endpoint.
-
-**Object storage.** Browse and manage buckets from AWS S3, Cloudflare R2, Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, Volcengine TOS, or any S3-compatible endpoint such as MinIO/Ceph, with preview, upload, replace and conditional-write conflict protection.
-
-<p align="center">
-  <img src="docs/readme/en/04-devices.gif" alt="Switching to a remote SSH device and browsing its files" width="960" />
-</p>
-
-<p align="center">
-  <img src="docs/readme/en/04-storage-presets.png" alt="Object storage provider presets" width="440" />
-  &nbsp;
-  <img src="docs/readme/en/04-storage-browse.png" alt="Browsing and previewing files in an S3 bucket" width="440" />
-</p>
-
-### 5. Dev Mode
-
-Opening a folder that contains `.git` automatically enters Dev Mode: tree view, hidden files, preview and the fixed right-hand Dev sidebar turn on. Switch or create branches and worktrees from the sidebar, review uncommitted changes in a stacked diff tab, check the current branch's GitHub pull request via `gh`, and edit Code / JSON / Markdown directly by default.
-
-<p align="center">
-  <img src="docs/readme/en/05-git.gif" alt="Dev Mode with branch and worktree popovers" width="960" />
-</p>
-
-### 6. Sonar Space
-
-A cross-host staging area for files from local, remote and cloud devices. Items are grouped by 5-minute windows and expire after 7 days on their own; select any batch to copy, cut, move, send, compress (ZIP / TAR / TAR.GZ / TAR.XZ / TAR.ZST) or remove. On macOS a notch/top capsule shows pending items.
-
-<p align="center">
-  <img src="docs/readme/en/06-space.gif" alt="Adding files to Sonar Space and compressing them in place" width="960" />
-</p>
-
-### 7. Native Finder tags
-
-Read and edit existing macOS Finder tags in place. Browse files by tag from the sidebar, with sorting, filtering, pagination and drag-and-drop editing, and manage tags in bulk from **More → Set Finder Tags**, including creating new tags and colors. Hosts without tag support hide the tag column and tell you tags will not copy across hosts.
-
-<p align="center">
-  <img src="docs/readme/en/07-tags.png" alt="Finder Tags editor with native tag colors" width="960" />
-</p>
-
-### 8. Built on MyGo: speed and memory
-
-The desktop UI is drawn natively on the GPU with Go and MyGo, with no Electron and no bundled Chromium. Rich previews mount a single reused WebView only when needed, and the app builds with `CGO_ENABLED=0` into one self-contained executable.
+No Electron memory overhead and no sluggish scrolling. Sonar draws its entire desktop interface natively on the GPU with Go and MyGo, mounting a single reused system WebView only when needed for rich previews and editing. Built with `CGO_ENABLED=0` into one self-contained executable with unified shortcuts across macOS, Windows and Linux.
 
 | Measured on Apple M1 Pro / 32 GB / macOS 26.5.1 (re-measured 2026-12-20) | Result |
 | --- | --- |
@@ -108,7 +50,94 @@ The desktop UI is drawn natively on the GPU with Go and MyGo, with no Electron a
 | Fuzzy search over 200,000 paths (core engine, p50 / p95) | **9.6 / 11.4 ms** |
 | Release binary size (`CGO_ENABLED=0`) | **35.7 MiB** |
 
-Search uses the core engine over 200k synthetic paths (5 query types × 40 runs); actual numbers depend on machine, library size and runtime state.
+> Search uses the core engine over 200k synthetic paths (5 query types × 40 runs); actual numbers depend on machine, library size and runtime state.
+
+<p align="center">
+  <img src="docs/readme/en/01-platforms.png" alt="Sonar running natively on macOS, Windows and Linux" width="960" />
+</p>
+
+### 2. Multi-Device Access: One Entry Point for Every Machine
+
+Add your **macOS, Windows, Linux and Android** devices to the top-left device picker and manage remote files as naturally as local folders:
+
+- **Zero-deploy SSH / SFTP**: Reuse existing SSH keys or passwords to browse servers and NAS boxes, pin remote favorites, search and edit configs in place — no server agent required.
+- **Sonar Connect**: Automatically prefers **LAN mTLS direct** on the same network (full local bandwidth, zero relay overhead) and falls back seamlessly to the official relay (`connect.mysonar.app`) or your self-hosted relay when away.
+
+### 3. Real-World Device Flows: Scan or Paste a Link
+
+- **Mac ⇄ Windows**: Enable **Settings → Sonar Connect** to get a persistent link and QR code; paste it once on the other desktop to pair. Enjoy LAN direct transfers, drag-and-drop copying and one-way folder sync with **Sonar Sync**.
+- **Mac / Win ⇄ Android**: Open **Add Device → Sonar Connect → Scan with phone** on desktop, scan the one-time QR code from the Android app and approve only the folders you want to share — preview and export original photos wirelessly with no cables or MTP headaches. Android acts as a share endpoint only.
+- **Local ⇄ Linux / NAS**: Connect over zero-install SSH/SFTP to inspect logs, edit configs with syntax highlighting and pull backups in one window.
+
+<p align="center">
+  <img src="docs/readme/en/04-devices.gif" alt="Switching to a remote device and browsing its files seamlessly" width="960" />
+</p>
+
+### 4. Multi-Cloud Object Storage: Major Global & Domestic Providers
+
+Manage buckets across cloud providers without juggling browser consoles. Pick a built-in preset, enter your region ID and let Sonar derive the S3-compatible endpoint automatically:
+
+| Providers | Built-in Capabilities |
+| --- | --- |
+| **AWS S3 & Cloudflare R2** | Local AWS Profile or key auth, atomic conditional-write protection (`If-Match`) enabled by default |
+| **Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, Volcengine TOS** | Auto-derived endpoints from region ID, custom VPC/acceleration/CNAME override, pre-check conflict protection |
+| **MinIO / Ceph & Custom S3** | Path-style addressing, start prefix scoping and optional read-only mode |
+
+Preview objects in place, upload and replace safely, store credentials in the system keychain, and configure **external URLs / temporary signed links** for one-click copying.
+
+<p align="center">
+  <img src="docs/readme/en/04-storage-presets.png" alt="Object storage provider presets" width="440" />
+  &nbsp;
+  <img src="docs/readme/en/04-storage-browse.png" alt="Browsing and previewing files in an object storage bucket" width="440" />
+</p>
+
+### 5. Multi-Tab & Free Split Layouts: Stop Juggling Windows
+
+Organize assets, compare two files or move data across drives inside a single calm window:
+
+- **Multi-Tab Workspace**: Spring-animated tab reordering, cross-pane tab dragging, and drop-a-folder onto the tab bar to open a new tab.
+- **Free Directory Splits (up to 4 panes)**: Mix **vertical splits** and **horizontal splits** freely, or **drag any tab or folder to a pane edge** to split on the fly.
+- **Split Previews**: Open multiple preview tabs and split the preview pane **right or down** to compare two documents, configs or images side by side.
+
+### 6. Full-Format Preview & In-Place Editing
+
+Inspect and edit everyday files right inside Sonar without waiting for heavy apps to launch:
+
+| Capability | Highlights |
+| --- | --- |
+| **WYSIWYG Markdown Editing** | Write directly in rendered Markdown (headings, checklists, callouts, tables, code blocks, math, images, slash menu & selection toolbar), toggle back to CodeMirror source in one click, with encoding/EOL preservation and mtime conflict checks |
+| **In-Place Code & Config Editing** | Syntax-highlighted editing and saving for dozens of languages and configs (Go, TS, Python, YAML, TOML, JSON, Dockerfile) — works locally and over SSH/SFTP |
+| **Multi-Column Archive Preview** | Click `.zip`, `.tar.gz`, `.7z` or `.rar` in List view to expand contents across columns and preview files inside without extracting first |
+| **Dedicated Image Editor** | Open a standalone Liquid Glass editor from any image preview to **rotate, flip, crop, resize, convert formats and compress**, with undo/redo, Save As and full EXIF/ICC preservation |
+
+Also includes built-in previews for **PDF, Word (.docx), Excel / CSV / TSV, JSON, audio and video**, extensible via third-party plugins in `~/.config/sonar/plugins/` or CLI adapters in `config.toml`.
+
+<p align="center">
+  <img src="docs/readme/en/03-preview.gif" alt="Switching between Markdown, code, table, PDF, archive and video previews" width="960" />
+</p>
+
+### 7. Millisecond Global Search: `Cmd/Ctrl+K` with Semantic Prefixes
+
+macOS reuses Spotlight, Windows reuses Windows Search, and Linux / SSH / S3 search recursively inside folders — with **9.6 ms (p50)** fuzzy matching over 200,000 paths in the core engine.
+
+| Prefix | Filter | Example |
+| --- | --- | --- |
+| `/` | Folders only | `/design` |
+| `#` | macOS Finder tags | `#important` |
+| `?` | File contents | `?relay` |
+| `@host` / `@all` | Paired device or federated search across all hosts | `@studio` / `@all release` |
+
+<p align="center">
+  <img src="docs/readme/en/02-search.gif" alt="Global Quick Jump search with / # ? @ prefixes" width="960" />
+</p>
+
+## More Thoughtful Details
+
+- **Dev Mode**: Opening a `.git` folder automatically activates tree view, hidden files and a right-hand Dev sidebar for branches, worktrees, stacked Changes diffs, GitHub PRs via `gh` and default-editable code files.
+- **Sonar Space**: Cross-host staging shelf to collect files from local, remote and cloud devices, then batch copy, move, send or compress (ZIP / TAR / TAR.GZ / TAR.XZ / TAR.ZST), with a macOS top capsule reminder.
+- **Sonar Sync**: One-way folder sync from your machine to another paired device with automatic reconnect and resume when offline targets return.
+- **Native Finder Tags & WeChat Assets**: Read and batch-edit macOS Finder color tags in place, plus optional read-only browsing and export of WeChat app image assets.
+- **Deep OS Integration**: Shared file clipboard with Finder & Windows Explorer, system Open With routing, in-app Trash/Recycle Bin restore, and checksum-verified cross-volume moves.
 
 ## Install
 
@@ -119,7 +148,7 @@ Stable builds are on [Releases](https://github.com/11ucas/Sonar/releases). Test 
 | macOS | arm64 / amd64 | `.dmg`, `.zip` |
 | Windows | Windows 10/11, WebView2 Runtime | installer `.exe` (recommended), portable `.zip` |
 | Linux | GTK 3, WebKitGTK 4.1 | `.tar.gz` |
-| Android | Android 13+ | `.apk`, share-only: it cannot browse local phone files |
+| Android | Android 13+ | `.apk`, Sonar Connect share endpoint for desktop access |
 
 **Code signing**: Windows releases are code-signed through the SignPath Foundation program. **Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).** macOS releases are signed with an Apple Developer ID and notarized by Apple. See the [Code signing policy](CODE_SIGNING_POLICY.md) and [Privacy policy](docs/privacy.md).
 
@@ -153,7 +182,7 @@ make build        # outputs bin/sonar
 
 - Click the address bar or press `Cmd/Ctrl+L` to type a path. `Cmd/Ctrl+/` lists all shortcuts.
 - Switch devices with the picker at the top left. Add devices under **Settings → Devices**; see [Remote devices and object storage](docs/remote-hosts.md).
-- Turn on **Settings → Sonar Connect**; the **Connection** tab automatically shows a QR code and link that stay valid until you regenerate them. Paste the link on another computer to connect.
+- Turn on **Settings → Sonar Connect**; the **Connection** tab automatically shows a QR code and link that stay valid until you regenerate them. Paste the link on another computer to connect — same-LAN peers upgrade to direct automatically.
 - Opening a directory that contains `.git` switches to Dev Mode.
 
 Command line:

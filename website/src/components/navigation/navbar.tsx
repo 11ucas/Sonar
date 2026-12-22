@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import {
   BookOpen,
+  Cloud,
+  Columns2,
   Download,
   Eye,
   Layers,
-  Monitor,
   Moon,
   Network,
   Palette,
@@ -35,7 +36,7 @@ import { SonarLogo } from "@/components/site/logo";
 import MobileNavbar from "./mobile-navbar";
 import { useSite } from "@/components/site/site-provider";
 
-const FEATURE_MENU_ICONS: LucideIcon[] = [Search, Eye, Server, Monitor];
+const FEATURE_MENU_ICONS: LucideIcon[] = [Server, Cloud, Columns2, Eye, Search];
 const DOCS_MENU_ICONS: LucideIcon[] = [BookOpen, Layers, Network, Settings, Palette, Rocket];
 
 const NavMenuListItem = ({
@@ -124,8 +125,8 @@ export function Navbar() {
               <NavigationMenuItem>
                 <NavigationMenuTrigger>{t.nav.features}</NavigationMenuTrigger>
                 <NavigationMenuContent>
-                  <ul className="grid gap-1 rounded-xl p-4 md:w-[440px] lg:w-[520px] lg:grid-cols-[.75fr_1fr]">
-                    <li className="relative row-span-4 overflow-hidden rounded-lg pr-2">
+                  <ul className="grid gap-1 rounded-xl p-4 md:w-[460px] lg:w-[540px] lg:grid-cols-[.75fr_1fr]">
+                    <li className="relative row-span-5 overflow-hidden rounded-lg pr-2">
                       <div className="absolute inset-0 z-10 h-full w-[calc(100%-10px)] bg-[linear-gradient(to_right,rgba(120,120,120,0.22)_1px,transparent_1px),linear-gradient(to_bottom,rgba(120,120,120,0.22)_1px,transparent_1px)] bg-[size:1rem_1rem]" />
                       <NavigationMenuLink asChild className="relative z-20">
                         <a

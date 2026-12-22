@@ -147,10 +147,10 @@ export interface SiteContent {
 
 export const contentByLang: Record<Lang, SiteContent> = {
   zh: {
-    metaTitle: 'Sonar | 管理你所有设备的文件资源 · 跨平台文件管理器',
+    metaTitle: 'Sonar | 不止 Finder，你的全设备原生文件工作台',
     nav: {
-      features: '特色功能',
-      performance: '性能实测',
+      features: '核心卖点',
+      performance: '原生性能',
       install: '安装下载',
       docs: '文档',
       releases: 'Releases',
@@ -161,11 +161,11 @@ export const contentByLang: Record<Lang, SiteContent> = {
       themeToDark: '切换到暗色模式',
     },
     hero: {
-      eyebrowPrefix: '基于',
-      eyebrowText: 'Go + MyGo · Native GPU UI',
-      title: '管理你所有设备的文件资源',
+      eyebrowPrefix: '原生 GPU 驱动',
+      eyebrowText: 'Go + MyGo · 无 Electron · 约 137 MiB 内存',
+      title: '不止 Finder，你的全设备原生文件工作台',
       subtitle:
-        '美观流畅的原生 GPU 界面，跨 macOS、Windows 与 Linux 多平台运行；内置远程管理、多设备互联与多云对象存储，让文件管理更轻松。',
+        '把本机、远程电脑、Android 手机与主流云对象存储收进同一个原生窗口。轻量流畅、自由分屏、原地预览编辑，按下 ⌘K 毫秒直达。',
       terminalCta: '用终端安装',
       terminalClose: '收起终端安装',
       freeLabel: '免费',
@@ -227,22 +227,22 @@ export const contentByLang: Record<Lang, SiteContent> = {
       captureBadge: '真实实拍',
     },
     trustStrip: {
-      title: 'Windows、macOS、Linux 共用一个窗口；Android 作为 Sonar Connect 共享端接入',
+      title: 'macOS · Windows · Linux 原生桌面统一体验 · Android 扫码接入共享 · 签名公证开箱即用',
       items: [
-        { label: 'Windows', sub: '10 / 11 · WebView2' },
-        { label: 'macOS', sub: 'arm64 / amd64' },
+        { label: 'Windows', sub: '10 / 11 · SignPath 签名' },
+        { label: 'macOS', sub: 'arm64 / amd64 · Apple 公证' },
         { label: 'Linux', sub: 'GTK 3 + WebKitGTK 4.1' },
-        { label: 'MyGo GPU', sub: '原生界面 · 无 Electron' },
-        { label: 'Pure Go', sub: 'CGO_ENABLED=0' },
-        { label: 'SSH / SFTP', sub: '零部署远程连接' },
-        { label: 'Sonar Connect', sub: '链接 / 二维码中转' },
+        { label: 'MyGo GPU', sub: '154 ms 启动 · ~137 MiB' },
+        { label: 'Pure Go', sub: 'CGO=0 · 35.7 MiB 单文件' },
+        { label: 'SSH / SFTP', sub: '零部署远程直连' },
+        { label: 'Sonar Connect', sub: '局域网直连 · 跨网中转' },
         { label: 'Object Storage', sub: 'S3 · R2 · OSS · COS · Kodo · TOS' },
       ],
     },
     featuresSection: {
-      title: '八个亮点，一个窗口',
+      title: '七大核心卖点，一个原生窗口',
       subtitle:
-        '简洁的多端界面、全局搜索、多格式预览、多设备与对象存储、Dev Mode、暂存空间、Finder 原生标签，以及基于 MyGo 的性能与内存。',
+        '原生 GPU 性能、多设备互联、跨端场景、多云对象存储、多 Tab 自由分屏、全格式预览编辑与毫秒级全局搜索。',
       items: [
         {
           id: 'platforms',
@@ -368,13 +368,17 @@ export const contentByLang: Record<Lang, SiteContent> = {
       secondaryCta: '阅读架构文档',
     },
     footer: {
-      tagline: '管理你所有设备的文件资源 · 跨平台文件管理器 · Go + MyGo',
+      tagline: '不止 Finder，你的全设备原生文件工作台 · Go + MyGo',
       columns: [
         {
           title: '产品',
           links: [
-            { label: '特色功能', href: '#features' },
-            { label: '性能实测', href: '#performance' },
+            { label: '原生性能', href: '#performance' },
+            { label: '多设备互联', href: '#devices' },
+            { label: '多云对象存储', href: '#storage' },
+            { label: '多 Tab 与分屏', href: '#split' },
+            { label: '预览与编辑', href: '#preview-edit' },
+            { label: '全局搜索', href: '#search' },
             { label: '安装下载', href: '#install' },
           ],
         },
@@ -419,7 +423,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
     },
   },
   en: {
-    metaTitle: 'Sonar | Manage Files Across All Your Devices · Cross-Platform File Manager',
+    metaTitle: 'Sonar | Beyond Finder — Your Native Workspace for Every Device',
     nav: {
       features: 'Features',
       performance: 'Performance',
@@ -433,11 +437,11 @@ export const contentByLang: Record<Lang, SiteContent> = {
       themeToDark: 'Switch to Dark theme',
     },
     hero: {
-      eyebrowPrefix: 'Built with',
-      eyebrowText: 'Go + MyGo · Native GPU UI',
-      title: 'Manage files across all your devices',
+      eyebrowPrefix: 'Native GPU UI',
+      eyebrowText: 'Go + MyGo · No Electron · ~137 MiB RSS',
+      title: 'Beyond Finder, your native workspace for every device',
       subtitle:
-        'A beautiful, fluid native GPU interface across macOS, Windows and Linux — with remote management, multi-device connectivity and multi-cloud object storage built in.',
+        'Bring local drives, remote computers, Android and major cloud object storage into one native GPU window — with free split panes, in-place editing and millisecond global search.',
       terminalCta: 'Install via terminal',
       terminalClose: 'Hide terminal install',
       freeLabel: 'Free',
@@ -499,22 +503,22 @@ export const contentByLang: Record<Lang, SiteContent> = {
       captureBadge: 'Real capture',
     },
     trustStrip: {
-      title: 'One window for Windows, macOS and Linux; Android joins as a Sonar Connect share endpoint',
+      title: 'Native on macOS, Windows & Linux · Android QR share endpoint · Code-signed & notarized',
       items: [
-        { label: 'Windows', sub: '10 / 11 · WebView2' },
-        { label: 'macOS', sub: 'arm64 / amd64' },
+        { label: 'Windows', sub: '10 / 11 · SignPath Signed' },
+        { label: 'macOS', sub: 'arm64 / amd64 · Notarized' },
         { label: 'Linux', sub: 'GTK 3 + WebKitGTK 4.1' },
-        { label: 'MyGo GPU', sub: 'Native UI · No Electron' },
-        { label: 'Pure Go', sub: 'CGO_ENABLED=0' },
+        { label: 'MyGo GPU', sub: '154 ms start · ~137 MiB' },
+        { label: 'Pure Go', sub: 'CGO=0 · 35.7 MiB binary' },
         { label: 'SSH / SFTP', sub: 'Zero-deploy remote' },
-        { label: 'Sonar Connect', sub: 'Link / QR relay' },
+        { label: 'Sonar Connect', sub: 'LAN direct · Relay fallback' },
         { label: 'Object Storage', sub: 'S3 · R2 · OSS · COS · Kodo · TOS' },
       ],
     },
     featuresSection: {
-      title: 'Eight highlights, one window',
+      title: 'Seven core pillars, one native window',
       subtitle:
-        'One consistent cross-platform interface, global search, rich previews, remote devices and object storage, Dev Mode, Sonar Space, native Finder tags, and MyGo-powered speed and memory.',
+        'Native GPU speed, multi-device access, real-world flows, multi-cloud object storage, free split layouts, in-place preview & editing, and millisecond global search.',
       items: [
         {
           id: 'platforms',
@@ -640,13 +644,17 @@ export const contentByLang: Record<Lang, SiteContent> = {
       secondaryCta: 'Read Architecture Docs',
     },
     footer: {
-      tagline: 'Manage files across all your devices · Cross-platform file manager · Go + MyGo',
+      tagline: 'Beyond Finder, your native workspace for every device · Go + MyGo',
       columns: [
         {
           title: 'Product',
           links: [
-            { label: 'Features', href: '#features' },
-            { label: 'Performance', href: '#performance' },
+            { label: 'Native Performance', href: '#performance' },
+            { label: 'Multi-Device Access', href: '#devices' },
+            { label: 'Object Storage', href: '#storage' },
+            { label: 'Tabs & Split Panes', href: '#split' },
+            { label: 'Preview & Edit', href: '#preview-edit' },
+            { label: 'Global Search', href: '#search' },
             { label: 'Install', href: '#install' },
           ],
         },
