@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.sonarapp.MainViewModel
 import io.github.sonarapp.Peer
 import io.github.sonarapp.peerPathLabel
@@ -46,6 +47,7 @@ internal fun SettingsScreen(model: MainViewModel) {
     var detailPeer by remember { mutableStateOf<Peer?>(null) }
     var resetConfirm by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { model.refreshPeers() }
+    val updateState by model.updateState.collectAsStateWithLifecycle()
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -69,6 +71,14 @@ internal fun SettingsScreen(model: MainViewModel) {
     ) {
         item {
             Text("设置", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+        }
+        if (updateState.showReminder) {
+            item {
+                UpdateAvailableCard(
+                    state = updateState,
+                    onClick = { model.openUpdateSheet() },
+                )
+            }
         }
         item { SectionLabel("设备") }
         item {
@@ -180,6 +190,13 @@ internal fun SettingsScreen(model: MainViewModel) {
                     },
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                val updateLabel = updateRowValue(updateState)
+                SettingRow(
+                    title = "检查更新",
+                    value = updateLabel.ifBlank { null },
+                    onClick = { model.checkForUpdatesManually() },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingRow(
                     title = "隐私政策",
                     onClick = {
@@ -215,6 +232,15 @@ internal fun SettingsScreen(model: MainViewModel) {
             peer = peer,
             onDismiss = { detailPeer = null },
             onRevoke = { model.revoke(peer) },
+        )
+    }
+    val availableUpdate = updateState.available
+    if (model.updateSheetOpen && availableUpdate != null) {
+        UpdateSheet(
+            model = model,
+            state = updateState,
+            release = availableUpdate,
+            onDismiss = { model.closeUpdateSheet() },
         )
     }
     if (resetConfirm) {

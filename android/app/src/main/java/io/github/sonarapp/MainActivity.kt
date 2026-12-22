@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -79,6 +81,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         model.reload()
+        model.onAppResumed()
     }
 }
 
@@ -101,6 +104,8 @@ private fun SonarApp(model: MainViewModel) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val share by model.app.shareStatus.collectAsStateWithLifecycle()
+    val updateState by model.updateState.collectAsStateWithLifecycle()
+    val showUpdateBadge = updateState.showReminder
     val snackbarHostState = remember { SnackbarHostState() }
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     var scannerOpen by rememberSaveable { mutableStateOf(false) }
@@ -224,10 +229,16 @@ private fun SonarApp(model: MainViewModel) {
                                 selected = selected,
                                 onClick = { tabIndex = index },
                                 icon = {
-                                    Icon(
-                                        if (selected) tab.selectedIcon else tab.icon,
-                                        contentDescription = null,
-                                    )
+                                    BadgedBox(
+                                        badge = {
+                                            if (index == 2 && showUpdateBadge) Badge()
+                                        },
+                                    ) {
+                                        Icon(
+                                            if (selected) tab.selectedIcon else tab.icon,
+                                            contentDescription = null,
+                                        )
+                                    }
                                 },
                                 label = { Text(tab.label) },
                                 colors = NavigationBarItemDefaults.colors(
