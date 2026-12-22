@@ -27,6 +27,8 @@ type switchState struct {
 	pos       float32
 	lastPos   float32
 	landing   bool
+	startOn   bool
+	commit    bool
 	holdUntil time.Time
 }
 
@@ -64,11 +66,20 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 	rtl := c.Direction() == ui.RightToLeft
 
 	root := ui.Box(c).Width(trackW).Height(trackH).Focusable().
-		Role(ui.RoleSwitch).Checked(*on)
+		Role(ui.RoleSwitch)
 	st := ui.Local(root, "switch", func() switchState {
 		v := boolFloat32(*on)
 		return switchState{pos: v, lastPos: v, landing: *on}
 	})
+	// Input handlers run before the next frame is built. The gesture stores
+	// its result in the persistent state, and the build applies it to the
+	// caller's binding so a local copy holds the new value just like MyGo's
+	// own controls.
+	if st.commit {
+		*on = st.landing
+		st.commit = false
+	}
+	root.Checked(*on)
 
 	const minLift = 280 * time.Millisecond
 	now := c.Now()
@@ -84,6 +95,7 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 			st.startPos = clampFloat32(st.lastPos, 0, 1)
 			st.pos = st.startPos
 			st.landing = *on
+			st.startOn = *on
 			if motionEnabled(scope) {
 				st.holdUntil = now.Add(minLift)
 			}
@@ -118,27 +130,29 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 			st.down = false
 			if ev.Canceled {
 				st.moved = false
-				st.pos = boolFloat32(*on)
+				st.pos = boolFloat32(st.startOn)
+				st.landing = st.startOn
 				st.holdUntil = time.Time{}
 				return true
 			}
-			if st.moved {
-				*on = st.landing
-			} else {
-				*on = !*on
+			target := st.landing
+			if !st.moved {
+				target = !st.startOn
 			}
 			st.moved = false
-			st.pos = boolFloat32(*on)
-			st.landing = *on
+			st.landing = target
+			st.pos = boolFloat32(target)
+			st.commit = true
 			return true
 		case ui.InputKeyDown:
 			if ev.Repeat {
 				return false
 			}
 			if ev.Key == ui.KeySpace || ev.Key == ui.KeyEnter {
-				*on = !*on
-				st.pos = boolFloat32(*on)
-				st.landing = *on
+				target := !*on
+				st.landing = target
+				st.pos = boolFloat32(target)
+				st.commit = true
 				if motionEnabled(scope) {
 					st.holdUntil = now.Add(minLift)
 				}

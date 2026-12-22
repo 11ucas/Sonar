@@ -2,6 +2,16 @@
 
 ## v0.3.0
 
+- `TextField`: glass text input pill sharing the SearchField focus ring, with
+  placeholder, width, disabled, password masking, submit and change callbacks.
+- `SearchField`: added `Disabled` and `AutoFocus` options.
+- `Select`: added `Height` for compact triggers, `Disabled`, a generic
+  `TriggerLeading` builder for custom leading content, and `OnOpenChange`.
+- `Menu`: added icon-only triggers (`IconOnly`) and `OnOpenChange`; `Switch`
+  now applies pointer and keyboard changes to the caller's binding during the
+  next build even when the binding is a local copy.
+- `Segmented`: reserves room for the widest label so equal-width segments do
+  not ellipsize the active bold label.
 - `Composer`: glass message pill with input, tinted round send button, Enter
   to send, trimming and clearing, disabled state and the glowing focus ring.
 - `ColorPicker`: eased HSV color wheel drawn from a cached bitmap, a colored

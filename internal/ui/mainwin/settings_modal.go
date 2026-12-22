@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	lg "github.com/11ucas/mygo-liquid-glass"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/i18n"
@@ -52,7 +53,6 @@ func (a *App) OpenSettingsModal(tab string) {
 	a.deviceMenuOpen = false
 	a.settingsTab = normalizeSettingsTab(tab)
 	a.settingsLangOpen = false
-	a.settingsDefaultAppOpen = [9]bool{}
 	a.icloudSettingsErr = ""
 	a.settingsOpen = true
 	a.resetSyncHistory()
@@ -99,7 +99,6 @@ func (a *App) onSettingsModalClosed() {
 	a.shortcutErrSlot = -1
 	a.shortcutPageErr = nil
 	a.settingsLangOpen = false
-	a.settingsDefaultAppOpen = [9]bool{}
 	a.closeAppPickerModal()
 	a.resetSyncHistory()
 	a.closeSyncFolderPicker()
@@ -215,7 +214,6 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 					}
 					a.settingsTab = item.id
 					a.settingsLangOpen = false
-					a.settingsDefaultAppOpen = [9]bool{}
 					if item.id == SettingsTabDevices {
 						a.refreshSettingsDevices()
 					}
@@ -268,36 +266,16 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 
 			ui.Row(c).FillWidth().Padding(20, 24, 14, 28).AlignItems(ui.Center).Gap(12).Children(func() {
 				if tab == SettingsTabSync && a.settingsSyncHistoryOpen {
-					back := ui.Box(c.Key("sync-history-back")).Size(28, 28).Radius(7).
-						AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
-						Role(ui.RoleButton).Label(a.t("sync.history_back"))
+					back := a.glassIconButton(c, "sync-history-back", a.t("sync.history_back"), theme.IconChevronLeft, 30)
 					a.glassTooltip(c, back, a.t("sync.history_back"))
-					if back.Hovered() {
-						back.Background(p.BgHover)
-					}
-					back.Children(func() {
-						ui.Icon(c, theme.IconChevronLeft).Size(15, 15).TextColor(p.TextSecondary)
-					})
 					if back.Clicked() {
 						a.resetSyncHistory()
 					}
 				}
 				ui.Text(c, a.t(titleKey)).FontSize(18).FontWeight(600).TextColor(p.TextPrimary).Grow(1)
 
-				closeBtn := ui.Box(c.Key("settings-close")).Size(30, 30).Radius(99).
-					AlignItems(ui.Center).Justify(ui.Center).
-					Cursor(ui.CursorPointer)
+				closeBtn := a.glassIconButton(c, "settings-close", a.t("settings.close"), theme.IconClose, 30)
 				a.glassTooltip(c, closeBtn, a.t("settings.close"))
-				closeState := topbarControlDefault
-				if closeBtn.Hovered() {
-					closeState = topbarControlHover
-				}
-				closeStyle := topbarControlStyleFor(p, c.Preferences(), closeState)
-				closeBtn = a.styleTopbarGlassSurface(c, closeBtn, closeStyle.surface, topbarControlGlassMaterialFor(p, closeState, true), true)
-				closeFg := closeBtn.AnimateColor("fg", closeStyle.foreground, hoverColorAnim)
-				closeBtn.Children(func() {
-					ui.Icon(c, theme.IconClose).Size(14, 14).TextColor(closeFg)
-				})
 				if closeBtn.Clicked() {
 					a.CloseSettingsModal()
 				}
@@ -370,17 +348,21 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 				ui.Column(c).FillWidth().Padding(13, 16).Gap(8).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 						ui.Text(c, a.t("settings.device_switch")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary).Grow(1)
-						ui.Row(c).Padding(2).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-							if a.segBtn(c, "device-switch", "auto", a.t("settings.device_switch_auto"), switchMode == config.DeviceSwitchAuto).Clicked() {
-								a.SetDeviceSwitchMode(config.DeviceSwitchAuto)
-							}
-							if a.segBtn(c, "device-switch", "current", a.t("settings.device_switch_current"), switchMode == config.DeviceSwitchCurrentWindow).Clicked() {
-								a.SetDeviceSwitchMode(config.DeviceSwitchCurrentWindow)
-							}
-							if a.segBtn(c, "device-switch", "new", a.t("settings.device_switch_new"), switchMode == config.DeviceSwitchNewWindow).Clicked() {
-								a.SetDeviceSwitchMode(config.DeviceSwitchNewWindow)
-							}
-						})
+						modeIdx := 0
+						modes := []string{config.DeviceSwitchAuto, config.DeviceSwitchCurrentWindow, config.DeviceSwitchNewWindow}
+						switch switchMode {
+						case config.DeviceSwitchCurrentWindow:
+							modeIdx = 1
+						case config.DeviceSwitchNewWindow:
+							modeIdx = 2
+						}
+						if a.glassSegmented(c, "device-switch", &modeIdx, []string{
+							a.t("settings.device_switch_auto"),
+							a.t("settings.device_switch_current"),
+							a.t("settings.device_switch_new"),
+						}, a.t("settings.device_switch")) {
+							a.SetDeviceSwitchMode(modes[modeIdx])
+						}
 					})
 					ui.Text(c, a.t(hintKey)).FontSize(11.5).TextColor(p.TextMuted)
 				})
@@ -441,7 +423,6 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 }
 
 func (a *App) viewLanguageSelect(c *ui.Context) {
-	p := a.palette
 	curLang := a.Language()
 	langVal := curLang
 
@@ -452,63 +433,20 @@ func (a *App) viewLanguageSelect(c *ui.Context) {
 		return a.t("settings.lang_en")
 	}
 
-	sel := ui.SelectBaseOpen(c, &langVal, &a.settingsLangOpen)
-
-	targetTriggerBg := p.BgHover
-	targetTriggerBorder := p.BorderDefault
-	if a.settingsLangOpen {
-		targetTriggerBg = p.BgActive
-		targetTriggerBorder = p.BorderStrong
-	} else if sel.Trigger.Hovered() {
-		targetTriggerBorder = p.BorderStrong
-	}
-	triggerBg := sel.Trigger.AnimateColor("bg", targetTriggerBg, hoverColorAnim)
-	triggerBorder := sel.Trigger.AnimateColor("border", targetTriggerBorder, hoverColorAnim)
-
-	sel.Trigger.Width(136).Height(30).PaddingX(10).Radius(7).
-		Background(triggerBg).Border(1, triggerBorder).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
-		Cursor(ui.CursorPointer).Children(func() {
-		ui.Text(c, labelFor(curLang)).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-		a.viewAnimatedChevron(c, "lang-select-chevron", a.settingsLangOpen, 12, p.TextMuted)
+	scope := a.glassScope(c)
+	lg.Select(c.Key("settings-language"), &langVal, []lg.SelectGroup{{
+		Options: []lg.SelectOption{
+			{Value: i18n.LangZH, Label: labelFor(i18n.LangZH)},
+			{Value: i18n.LangEN, Label: labelFor(i18n.LangEN)},
+		},
+	}}, lg.SelectOptions{
+		Scope:        &scope,
+		Label:        a.t("settings.language"),
+		Width:        150,
+		OnOpenChange: func(open bool) { a.settingsLangOpen = open },
 	})
 
-	sel.Popup(func(panel ui.Element) {
-		panel.Width(136).Margin(4, 0, 0, 0).Padding(4).Radius(8).
-			Transition(dropdownTransition)
-		a.styleGlassPanel(panel)
-		options := []string{i18n.LangZH, i18n.LangEN}
-		for _, code := range options {
-			optCode := code
-			isSelected := optCode == curLang
-			item := sel.Item(optCode).FillWidth().Height(28).PaddingX(9).Radius(6).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Cursor(ui.CursorPointer)
-			targetBg := transparentOf(p.BgHover)
-			targetFg := p.TextSecondary
-			weight := 400
-			if isSelected {
-				targetBg = popupSelectedBackground(p)
-				targetFg = p.TextPrimary
-				weight = 500
-			} else if item.Highlighted() || item.Hovered() {
-				targetBg = popupHoverBackground(p)
-				targetFg = p.TextPrimary
-			}
-			bg := item.AnimateColor("bg", targetBg, hoverColorAnim)
-			fg := item.AnimateColor("fg", targetFg, hoverColorAnim)
-			if bg.A > 0 {
-				item.Background(bg)
-			}
-			item.Children(func() {
-				ui.Text(c, labelFor(optCode)).FontSize(12.5).FontWeight(weight).TextColor(fg).SingleLine()
-				if isSelected {
-					ui.Text(c, "✓").FontSize(11.5).FontWeight(600).TextColor(p.TextPrimary)
-				}
-			})
-		}
-	})
-
-	if sel.Trigger.Changed() || langVal != curLang {
+	if langVal != curLang {
 		a.SetLanguage(langVal)
 	}
 }
@@ -525,17 +463,21 @@ func (a *App) viewSettingsAppearance(c *ui.Context) {
 					ui.Text(c, a.t("settings.theme_desc")).FontSize(11.5).TextColor(p.TextMuted)
 				})
 
-				ui.Row(c).Padding(2).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-					if a.segBtn(c, "theme-mode", "system", a.t("settings.theme_system"), mode == config.ThemeSystem).Clicked() {
-						a.SetThemeMode(config.ThemeSystem)
-					}
-					if a.segBtn(c, "theme-mode", "dark", a.t("settings.theme_dark"), mode == config.ThemeDark).Clicked() {
-						a.SetThemeMode(config.ThemeDark)
-					}
-					if a.segBtn(c, "theme-mode", "light", a.t("settings.theme_light"), mode == config.ThemeLight).Clicked() {
-						a.SetThemeMode(config.ThemeLight)
-					}
-				})
+				modeIdx := 0
+				modes := []string{config.ThemeSystem, config.ThemeDark, config.ThemeLight}
+				switch mode {
+				case config.ThemeDark:
+					modeIdx = 1
+				case config.ThemeLight:
+					modeIdx = 2
+				}
+				if a.glassSegmented(c, "theme-mode", &modeIdx, []string{
+					a.t("settings.theme_system"),
+					a.t("settings.theme_dark"),
+					a.t("settings.theme_light"),
+				}, a.t("settings.theme")) {
+					a.SetThemeMode(modes[modeIdx])
+				}
 			})
 		})
 	})
@@ -610,15 +552,7 @@ func (a *App) viewSettingsAbout(c *ui.Context) {
 								})
 								ui.Text(c, a.t("about.new_version_desc")).FontSize(11.5).TextColor(p.TextMuted)
 							})
-							updateBtn := ui.Row(c).Height(32).PaddingX(14).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
-								Radius(7).Background(p.TechBlue).Cursor(ui.CursorPointer)
-							if updateBtn.Hovered() {
-								updateBtn.Background(p.TechBlueHover)
-							}
-							updateBtn.Children(func() {
-								ui.Icon(c, theme.IconDownload).Size(13, 13).TextColor(ui.Hex("#FFFFFF"))
-								ui.Text(c, a.t("about.update_btn")).FontSize(12.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
-							})
+							updateBtn := a.glassButton(c, "about-update", a.t("about.update_btn"), glassControlAccent, theme.IconDownload, false)
 							if updateBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
 								a.eng.Updater.StartUpdate()
 							}
@@ -669,26 +603,12 @@ func (a *App) viewSettingsAbout(c *ui.Context) {
 								ui.Text(c, errText).FontSize(11.5).TextColor(p.TextMuted)
 							})
 							if upd.Latest != nil {
-								retryBtn := ui.Row(c).Height(30).PaddingX(12).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
-									Radius(7).Background(p.TechBlue).Cursor(ui.CursorPointer)
-								if retryBtn.Hovered() {
-									retryBtn.Background(p.TechBlueHover)
-								}
-								retryBtn.Children(func() {
-									ui.Text(c, a.t("about.retry_update")).FontSize(12).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
-								})
+								retryBtn := a.glassButton(c, "about-retry-update", a.t("about.retry_update"), glassControlAccent, nil, true)
 								if retryBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
 									a.eng.Updater.StartUpdate()
 								}
 							} else {
-								retryBtn := ui.Row(c).Height(30).PaddingX(12).AlignItems(ui.Center).Justify(ui.Center).
-									Radius(7).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-								if retryBtn.Hovered() {
-									retryBtn.Background(p.BgHover).Border(1, p.BorderStrong)
-								}
-								retryBtn.Children(func() {
-									ui.Text(c, a.t("about.retry_check")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-								})
+								retryBtn := a.glassButton(c, "about-retry-check", a.t("about.retry_check"), glassControlNeutral, nil, true)
 								if retryBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
 									a.eng.Updater.CheckNow()
 								}
@@ -701,15 +621,7 @@ func (a *App) viewSettingsAbout(c *ui.Context) {
 									ui.Text(c, a.tf("about.stable_switch_title", stableTag)).FontSize(13).FontWeight(600).TextColor(p.TextPrimary).SingleLine()
 									ui.Text(c, a.t("about.stable_switch_desc")).FontSize(11.5).TextColor(p.TextMuted)
 								})
-								switchBtn := ui.Row(c).Height(32).PaddingX(14).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
-									Radius(7).Background(p.TechBlue).Cursor(ui.CursorPointer)
-								if switchBtn.Hovered() {
-									switchBtn.Background(p.TechBlueHover)
-								}
-								switchBtn.Children(func() {
-									ui.Icon(c, theme.IconDownload).Size(13, 13).TextColor(ui.Hex("#FFFFFF"))
-									ui.Text(c, a.t("about.stable_switch_btn")).FontSize(12.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
-								})
+								switchBtn := a.glassButton(c, "about-stable-switch", a.t("about.stable_switch_btn"), glassControlAccent, theme.IconDownload, false)
 								if switchBtn.Clicked() && a.eng != nil && a.eng.Updater != nil && !upd.IsBusy() {
 									a.eng.Updater.SwitchTo(upd.StableOffer)
 								}
@@ -723,15 +635,7 @@ func (a *App) viewSettingsAbout(c *ui.Context) {
 								ui.Text(c, a.t("about.update_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
 								ui.Text(c, desc).FontSize(11.5).TextColor(p.TextMuted)
 							})
-							checkBtn := ui.Row(c).Height(30).PaddingX(12).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
-								Radius(7).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-							if checkBtn.Hovered() {
-								checkBtn.Background(p.BgHover).Border(1, p.BorderStrong)
-							}
-							checkBtn.Children(func() {
-								ui.Icon(c, theme.IconRefresh).Size(12, 12).TextColor(p.TextSecondary)
-								ui.Text(c, a.t("about.check_btn")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-							})
+							checkBtn := a.glassButton(c, "about-check", a.t("about.check_btn"), glassControlNeutral, theme.IconRefresh, true)
 							if checkBtn.Clicked() && a.eng != nil && a.eng.Updater != nil {
 								a.eng.Updater.CheckNow()
 							}
@@ -765,15 +669,7 @@ func (a *App) viewSettingsAlphaCard(c *ui.Context, upd updater.State) {
 				ui.Text(c, a.t("about.alpha_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
 				ui.Text(c, a.t("about.alpha_desc")).FontSize(11.5).TextColor(p.TextMuted)
 			})
-			refreshBtn := ui.Row(c).Height(30).PaddingX(12).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
-				Radius(7).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-			if refreshBtn.Hovered() {
-				refreshBtn.Background(p.BgHover).Border(1, p.BorderStrong)
-			}
-			refreshBtn.Children(func() {
-				ui.Icon(c, theme.IconRefresh).Size(12, 12).TextColor(p.TextSecondary)
-				ui.Text(c, a.t("about.alpha_refresh")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-			})
+			refreshBtn := a.glassButton(c, "about-alpha-refresh", a.t("about.alpha_refresh"), glassControlNeutral, theme.IconRefresh, true)
 			if refreshBtn.Clicked() {
 				a.refreshAboutAlphas()
 			}
@@ -817,17 +713,7 @@ func (a *App) viewSettingsAlphaCard(c *ui.Context, upd updater.State) {
 					})
 					return
 				}
-				btn := ui.Row(c).Height(30).PaddingX(12).AlignItems(ui.Center).Justify(ui.Center).
-					Radius(7).Background(p.BgActive).Border(1, p.BorderDefault)
-				if !busy {
-					btn.Cursor(ui.CursorPointer)
-					if btn.Hovered() {
-						btn.Background(p.BgHover).Border(1, p.BorderStrong)
-					}
-				}
-				btn.Children(func() {
-					ui.Text(c, a.t("about.alpha_switch")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-				})
+				btn := a.glassButton(c, "about-alpha-switch:"+formatReleaseTag(&item), a.t("about.alpha_switch"), glassControlNeutral, nil, true).Disabled(busy)
 				if btn.Clicked() && !busy && a.eng != nil && a.eng.Updater != nil {
 					a.eng.Updater.SwitchTo(&item)
 				}

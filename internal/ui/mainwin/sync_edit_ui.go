@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	lg "github.com/11ucas/mygo-liquid-glass"
 	"github.com/11ucas/sonar/internal/provider"
 	sonarsync "github.com/11ucas/sonar/internal/sync"
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -85,7 +86,6 @@ func (a *App) openSyncNewModal() {
 	a.syncDraft = syncDraftState{Mode: sonarsync.ModeRealtime, DailyTime: "02:00"}
 	a.syncDraftErr = ""
 	a.syncRulePicker = ""
-	a.syncSelectOpen = map[string]*bool{}
 	a.syncDeviceSelectOpen = false
 	a.syncEditOpen = true
 }
@@ -135,7 +135,6 @@ func (a *App) openSyncEditModal(id string) {
 	}
 	a.syncDraftErr = ""
 	a.syncRulePicker = ""
-	a.syncSelectOpen = map[string]*bool{}
 	a.syncDeviceSelectOpen = false
 	a.syncEditOpen = true
 }
@@ -226,37 +225,17 @@ func (a *App) saveSyncEdit() {
 }
 
 func (a *App) syncInputFrame(c *ui.Context, key string, value *string, placeholder string, width float32) ui.Element {
-	p := a.palette
-	frame := ui.Row(c.Key(key+"-frame")).Height(28).PaddingX(8).AlignItems(ui.Center).
-		Background(p.BgInput).Border(1, p.BorderDefault).Radius(6)
+	frame := a.glassTextField(c, key+"-frame", value, placeholder, placeholder).Height(34).Radius(17)
 	if width > 0 {
 		frame.Width(width)
 	} else {
 		frame.Grow(1).MinWidth(0)
 	}
-	frame.Children(func() {
-		a.styledTextInput(c, value).Placeholder(placeholder)
-	})
-	a.highlightFocusedInputFrame(frame)
 	return frame
 }
 
 func (a *App) syncSecondaryButton(c *ui.Context, key, label string, disabled bool, onClick func()) ui.Element {
-	p := a.palette
-	btn := ui.Row(c.Key(key)).Height(30).PaddingX(11).AlignItems(ui.Center).Justify(ui.Center).
-		Radius(7).Background(p.BgActive).Border(1, p.BorderDefault).
-		Role(ui.RoleButton).Label(label)
-	if disabled {
-		btn.Opacity(0.45)
-	} else {
-		btn.Cursor(ui.CursorPointer)
-		if btn.Hovered() {
-			btn.Background(p.BgHover).Border(1, p.BorderStrong)
-		}
-	}
-	btn.Children(func() {
-		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-	})
+	btn := a.glassButton(c, key, label, glassControlNeutral, nil, true).Disabled(disabled)
 	if !disabled && btn.Clicked() && onClick != nil {
 		onClick()
 	}
@@ -351,7 +330,6 @@ func (a *App) viewSyncEditModal(c *ui.Context) {
 							}
 							a.syncDraftErr = ""
 							a.closeSyncFolderPicker()
-							a.syncSelectOpen["sync-target-device"] = new(bool)
 						}
 					}
 
@@ -428,27 +406,11 @@ func (a *App) viewSyncEditModal(c *ui.Context) {
 			} else {
 				ui.Spacer(c)
 			}
-			cancel := ui.Row(c.Key("sync-edit-cancel")).Height(30).PaddingX(12).AlignItems(ui.Center).Justify(ui.Center).
-				Radius(7).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).
-				Role(ui.RoleButton).Label(a.t("dialog.cancel"))
-			if cancel.Hovered() {
-				cancel.Background(p.BgHover)
-			}
-			cancel.Children(func() {
-				ui.Text(c, a.t("dialog.cancel")).FontSize(12).TextColor(p.TextSecondary).SingleLine()
-			})
+			cancel := a.glassButton(c, "sync-edit-cancel", a.t("dialog.cancel"), glassControlNeutral, nil, true)
 			if cancel.Clicked() {
 				a.closeSyncEditModal()
 			}
-			save := ui.Row(c.Key("sync-edit-save")).Height(30).PaddingX(14).AlignItems(ui.Center).Justify(ui.Center).
-				Radius(7).Background(p.TextPrimary).Cursor(ui.CursorPointer).
-				Role(ui.RoleButton).Label(a.t("sync.save"))
-			if save.Hovered() {
-				save.Opacity(0.88)
-			}
-			save.Children(func() {
-				ui.Text(c, a.t("sync.save")).FontSize(12).FontWeight(600).TextColor(p.BgCanvas).SingleLine()
-			})
+			save := a.glassPrimaryButton(c, "sync-edit-save", a.t("sync.save"), nil, true)
 			if save.Clicked() {
 				a.saveSyncEdit()
 			}
@@ -506,7 +468,7 @@ func (a *App) viewSyncRuleEditor(c *ui.Context, key, title, desc, emptyText stri
 		for idx := range *rules {
 			rule := &(*rules)[idx]
 			rowKey := fmt.Sprintf("sync-rule:%s:%d", key, idx)
-			row := ui.Row(c.Key(rowKey)).FillWidth().Height(36).PaddingX(8).Gap(6).AlignItems(ui.Center).
+			row := ui.Row(c.Key(rowKey)).FillWidth().Padding(4, 8).Gap(6).AlignItems(ui.Center).
 				Radius(7).Background(p.BgCanvas).Border(1, p.BorderSubtle)
 			row.Children(func() {
 				typeLabel := a.t("sync.rule_type_glob")
@@ -525,24 +487,16 @@ func (a *App) viewSyncRuleEditor(c *ui.Context, key, title, desc, emptyText stri
 				case sonarsync.RuleSuffix:
 					a.syncInputFrame(c, rowKey+":suffix", &rule.Suffix, a.t("sync.rule_suffix_placeholder"), 0)
 				case sonarsync.RuleSize:
-					if next, changed := a.activeSyncSelect(c, "sync-rule-op:"+key+":"+strconv.Itoa(idx), rule.Op, syncSizeOpOptions, 58); changed {
+					if next, changed := a.activeSyncSelect(c, "sync-rule-op:"+key+":"+strconv.Itoa(idx), rule.Op, syncSizeOpOptions, 86); changed {
 						rule.Op = next
 					}
 					a.syncInputFrame(c, rowKey+":value", &rule.Value, a.t("sync.rule_size_placeholder"), 0)
-					if next, changed := a.activeSyncSelect(c, "sync-rule-unit:"+key+":"+strconv.Itoa(idx), rule.Unit, syncSizeUnitOptions, 72); changed {
+					if next, changed := a.activeSyncSelect(c, "sync-rule-unit:"+key+":"+strconv.Itoa(idx), rule.Unit, syncSizeUnitOptions, 96); changed {
 						rule.Unit = next
 					}
 				}
-				removeBtn := ui.Box(c.Key(rowKey+":remove")).Size(24, 24).Radius(5).
-					AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
-					Role(ui.RoleButton).Label(a.t("sync.rule_remove"))
+				removeBtn := a.glassIconButton(c, rowKey+":remove", a.t("sync.rule_remove"), theme.IconClose, 28)
 				a.glassTooltip(c, removeBtn, a.t("sync.rule_remove"))
-				if removeBtn.Hovered() {
-					removeBtn.Background(p.BgHover)
-				}
-				removeBtn.Children(func() {
-					ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(p.TextMuted)
-				})
 				if removeBtn.Clicked() {
 					removeIdx = idx
 				}
@@ -555,16 +509,7 @@ func (a *App) viewSyncRuleEditor(c *ui.Context, key, title, desc, emptyText stri
 
 		// Add rule flow: first choose the rule type, then fill the new row.
 		addKey := "sync-add-rule:" + key
-		addBtn := ui.Row(c.Key(addKey)).Height(28).PaddingX(8).Gap(5).Radius(6).
-			AlignItems(ui.Center).Cursor(ui.CursorPointer).AlignSelf(ui.Start).
-			Role(ui.RoleButton).Label(a.t("sync.add_rule"))
-		if addBtn.Hovered() || a.syncRulePicker == key {
-			addBtn.Background(p.BgHover)
-		}
-		addBtn.Children(func() {
-			ui.Icon(c, theme.IconPlus).Size(12, 12).TextColor(p.TextSecondary)
-			ui.Text(c, a.t("sync.add_rule")).FontSize(12).FontWeight(500).TextColor(p.TextSecondary).SingleLine()
-		})
+		addBtn := a.glassButton(c, addKey, a.t("sync.add_rule"), glassControlNeutral, theme.IconPlus, true).AlignSelf(ui.Start)
 		if addBtn.Clicked() {
 			if a.syncRulePicker == key {
 				a.syncRulePicker = ""
@@ -576,15 +521,7 @@ func (a *App) viewSyncRuleEditor(c *ui.Context, key, title, desc, emptyText stri
 			ui.Row(c).Padding(2, 0, 0, 0).AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Text(c, a.t("sync.rule_pick_type")).FontSize(11.5).TextColor(p.TextMuted)
 				addType := func(ruleType, labelKey string) {
-					chip := ui.Row(c.Key(addKey+":"+ruleType)).Height(26).PaddingX(9).AlignItems(ui.Center).Justify(ui.Center).
-						Radius(6).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).
-						Role(ui.RoleButton).Label(a.t(labelKey))
-					if chip.Hovered() {
-						chip.Background(p.BgHover).Border(1, p.BorderStrong)
-					}
-					chip.Children(func() {
-						ui.Text(c, a.t(labelKey)).FontSize(11.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-					})
+					chip := a.glassButton(c, addKey+":"+ruleType, a.t(labelKey), glassControlNeutral, nil, true)
 					if chip.Clicked() {
 						draft := syncRuleDraft{Type: ruleType}
 						if ruleType == sonarsync.RuleSize {
@@ -738,29 +675,25 @@ func (a *App) viewSyncFolderPickerModal(c *ui.Context) {
 
 		// Path bar
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			upBtn := ui.Box(c.Key("sync-picker-up")).Size(28, 28).Radius(6).Background(p.BgCanvas).
-				Border(1, p.BorderSubtle).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
+			upBtn := a.glassIconButton(c, "sync-picker-up", a.t("transfer.picker_up"), theme.IconBack, 34)
 			a.glassTooltip(c, upBtn, a.t("transfer.picker_up"))
-			upBtn.Children(func() {
-				ui.Icon(c, theme.IconBack).Size(13, 13).TextColor(p.TextSecondary)
-			})
 			if upBtn.Clicked() && prov != nil {
 				a.loadSyncPickerDir(formatRemoteParentDir(prov, st.CurrentDir))
 			}
-			pathFrame := ui.Row(c.Key("sync-picker-path-frame")).Grow(1).MinWidth(0).Height(28).PaddingX(8).
-				AlignItems(ui.Center).Background(p.BgInput).Border(1, p.BorderDefault).Radius(6)
-			pathFrame.Children(func() {
-				inp := a.styledTextInput(c, &st.PathInput).Placeholder(a.t("transfer.picker_path_placeholder")).Height(28)
-				if inp.Submitted() && prov != nil {
-					a.loadSyncPickerDir(a.remotePickerParseInput(prov, st.PathInput))
-				}
-			})
-			a.highlightFocusedInputFrame(pathFrame)
-			refBtn := ui.Box(c.Key("sync-picker-refresh")).Size(28, 28).Radius(6).Background(p.BgCanvas).
-				Border(1, p.BorderSubtle).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
-			refBtn.Children(func() {
-				ui.Icon(c, theme.IconRefresh).Size(13, 13).TextColor(p.TextSecondary)
-			})
+			pfScope := a.glassScope(c)
+			lg.TextField(c.Key("sync-picker-path"), &st.PathInput, lg.TextFieldOptions{
+				Scope:       &pfScope,
+				Label:       a.t("transfer.picker_path_placeholder"),
+				Placeholder: a.t("transfer.picker_path_placeholder"),
+				FocusColor:  p.AccentInfo,
+				OnSubmit: func(string) {
+					if prov != nil {
+						a.loadSyncPickerDir(a.remotePickerParseInput(prov, st.PathInput))
+					}
+				},
+			}).Height(34).Radius(17).Grow(1).MinWidth(0)
+			refBtn := a.glassIconButton(c, "sync-picker-refresh", a.t("transfer.btn_retry"), theme.IconRefresh, 34)
+			a.glassTooltip(c, refBtn, a.t("transfer.btn_retry"))
 			if refBtn.Clicked() {
 				a.loadSyncPickerDir(st.CurrentDir)
 			}
@@ -778,9 +711,7 @@ func (a *App) viewSyncFolderPickerModal(c *ui.Context) {
 			ui.Row(c).FillWidth().Padding(7, 10).Gap(8).AlignItems(ui.Center).Radius(6).
 				Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
 				ui.Text(c, msg).FontSize(11.5).TextColor(p.AccentDanger).Grow(1)
-				reconn := ui.Box(c.Key("sync-picker-reconnect")).Padding(3, 8).Radius(5).Background(p.BgActive).Cursor(ui.CursorPointer).Children(func() {
-					ui.Text(c, a.t("transfer.picker_reconnect")).FontSize(11).TextColor(p.TextPrimary).SingleLine()
-				})
+				reconn := a.glassButton(c, "sync-picker-reconnect", a.t("transfer.picker_reconnect"), glassControlNeutral, nil, true)
 				if reconn.Clicked() {
 					a.loadSyncPickerDir(st.CurrentDir)
 				}
@@ -835,29 +766,16 @@ func (a *App) viewSyncFolderPickerModal(c *ui.Context) {
 		targetDisplay := a.remotePickerDisplayPath(prov, targetDir)
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, targetDisplay).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle().Grow(1).MinWidth(0)
-			cancel := ui.Row(c.Key("sync-picker-cancel")).Height(30).PaddingX(12).AlignItems(ui.Center).Justify(ui.Center).
-				Radius(6).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).
-				Role(ui.RoleButton).Label(a.t("dialog.cancel"))
-			cancel.Children(func() {
-				ui.Text(c, a.t("dialog.cancel")).FontSize(12.5).TextColor(p.TextSecondary).SingleLine()
-			})
+			cancel := a.glassButton(c, "sync-picker-cancel", a.t("dialog.cancel"), glassControlNeutral, nil, true)
 			if cancel.Clicked() {
 				a.closeSyncFolderPicker()
 			}
 			confirmLabel := a.t("sync.picker_confirm")
-			confirm := ui.Row(c.Key("sync-picker-confirm")).Height(30).PaddingX(12).AlignItems(ui.Center).Justify(ui.Center).
-				Radius(6).Background(p.TextPrimary).Role(ui.RoleButton).Label(confirmLabel)
-			if st.ReadOnly || st.Offline || st.Err != "" || st.Loading {
-				confirm.Opacity(0.45)
-			} else {
-				confirm.Cursor(ui.CursorPointer)
-				if confirm.Clicked() {
-					a.confirmSyncFolderPicker()
-				}
+			confirmDisabled := st.ReadOnly || st.Offline || st.Err != "" || st.Loading
+			confirm := a.glassPrimaryButton(c, "sync-picker-confirm", confirmLabel, nil, true).Disabled(confirmDisabled)
+			if !confirmDisabled && confirm.Clicked() {
+				a.confirmSyncFolderPicker()
 			}
-			confirm.Children(func() {
-				ui.Text(c, confirmLabel).FontSize(12.5).FontWeight(600).TextColor(p.BgCanvas).SingleLine()
-			})
 		})
 	})
 }

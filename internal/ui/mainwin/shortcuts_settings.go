@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	lg "github.com/11ucas/mygo-liquid-glass"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
@@ -39,32 +40,17 @@ func (a *App) viewSettingsShortcuts(c *ui.Context) {
 	hasCustom := a.shortcutHasCustomizations()
 
 	ui.Column(c).Fill().Padding(6, 28, 18, 28).Gap(10).Children(func() {
-		ui.Row(c).FillWidth().Height(30).AlignItems(ui.Center).Gap(8).Children(func() {
-			searchField := ui.Row(c).Grow(1).Height(28).PaddingX(8).AlignItems(ui.Center).Gap(6).
-				Background(p.BgInput).Border(1, p.BorderDefault).Radius(6)
-			searchField.Children(func() {
-				ui.Icon(c, theme.IconSearch).Size(13, 13).TextColor(p.TextMuted)
-				a.styledTextInput(c, &a.shortcutFilter).
-					Disabled(a.shortcutRecordingAction != "").
-					Placeholder(a.t("settings.shortcuts_filter_placeholder"))
-			})
-			a.highlightFocusedInputFrame(searchField)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			scope := a.glassScope(c)
+			lg.SearchField(c.Key("settings-shortcuts-filter"), &a.shortcutFilter, lg.SearchFieldOptions{
+				Scope:       &scope,
+				Label:       a.t("settings.shortcuts_filter_placeholder"),
+				Placeholder: a.t("settings.shortcuts_filter_placeholder"),
+				FocusColor:  p.AccentInfo,
+				Disabled:    a.shortcutRecordingAction != "",
+			}).Grow(1)
 
-			reset := ui.Row(c).Key("settings-shortcuts-reset-all").Height(28).PaddingX(10).
-				Radius(6).Border(1, p.BorderDefault).AlignItems(ui.Center).Justify(ui.Center).
-				Background(p.BgCanvas)
-			if hasCustom {
-				reset.Cursor(ui.CursorPointer)
-				if reset.Hovered() {
-					reset.Background(p.BgHover).Border(1, p.BorderStrong)
-				}
-			} else {
-				reset.Disabled(true)
-			}
-			reset.Children(func() {
-				ui.Text(c, a.t("settings.shortcuts_reset_all")).FontSize(11.5).
-					FontWeight(500).TextColor(p.TextSecondary).SingleLine()
-			})
+			reset := a.glassButton(c, "settings-shortcuts-reset-all", a.t("settings.shortcuts_reset_all"), glassControlNeutral, nil, true).Disabled(!hasCustom)
 			if hasCustom && reset.Clicked() {
 				if err := a.resetAllShortcuts(); err != nil {
 					a.shortcutPageErr = err
@@ -152,16 +138,8 @@ func (a *App) viewShortcutSettingsRow(c *ui.Context, action shortcut.Action) {
 			}
 
 			if action.Customizable && customized {
-				reset := ui.Box(c).Key("settings-shortcut-reset:"+action.ID).
-					Size(22, 22).Radius(5).AlignItems(ui.Center).Justify(ui.Center).
-					Cursor(ui.CursorPointer)
+				reset := a.glassIconButton(c, "settings-shortcut-reset:"+action.ID, a.t("settings.shortcuts_reset"), theme.IconRefresh, 22)
 				a.glassTooltip(c, reset, a.t("settings.shortcuts_reset"))
-				if reset.Hovered() {
-					reset.Background(p.BgHover)
-				}
-				reset.Children(func() {
-					ui.Text(c, "↺").FontSize(12).TextColor(p.TextMuted)
-				})
 				if reset.Clicked() {
 					if err := a.resetShortcutAction(action.ID); err != nil {
 						a.shortcutPageErr = nil
@@ -217,16 +195,8 @@ func (a *App) viewShortcutKeycap(c *ui.Context, row ui.Element, action shortcut.
 	}
 
 	if action.Customizable && !binding.IsZero() && !recording && row.Hovered() {
-		clear := ui.Box(c.Key("settings-shortcut-clear:"+action.ID+":"+strconv.Itoa(slot))).
-			Size(18, 18).Radius(4).AlignItems(ui.Center).Justify(ui.Center).
-			Cursor(ui.CursorPointer)
+		clear := a.glassIconButton(c, "settings-shortcut-clear:"+action.ID+":"+strconv.Itoa(slot), a.t("settings.shortcuts_clear"), theme.IconClose, 20)
 		a.glassTooltip(c, clear, a.t("settings.shortcuts_clear"))
-		if clear.Hovered() {
-			clear.Background(p.BgHover)
-		}
-		clear.Children(func() {
-			ui.Text(c, "×").FontSize(12).TextColor(p.TextMuted)
-		})
 		if clear.Clicked() {
 			a.cancelShortcutRecording()
 			if err := a.clearShortcutSlot(action.ID, slot); err != nil {

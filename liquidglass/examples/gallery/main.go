@@ -79,6 +79,7 @@ type app struct {
 	pageIndex     int
 	pageIndexLong int
 	searchQuery   string
+	textValue     string
 	noticeHidden  bool
 	composerText  string
 	lastSent      string
@@ -546,15 +547,23 @@ func (a *app) selectPage(c *ui.Context) {
 func (a *app) fieldsPage(c *ui.Context) {
 	scope := a.scope(c)
 	t := c.Theme()
-	ui.Text(c, "Search Field and Composer are glass pills with a glowing blue focus ring; Search clears, Composer sends. Notice is a glass banner with an optional action and dismiss button.").
+	ui.Text(c, "Search Field, Text Field and Composer are glass pills with a glowing blue focus ring; Search clears, Composer sends. Notice is a glass banner with an optional action and dismiss button.").
 		FontSize(13).TextColor(t.TextMuted)
-	demoBackdrop(c, "Fields", "Type to search, send a message, or act on the notice.", func() {
+	demoBackdrop(c, "Fields", "Type to search, fill a field, send a message, or act on the notice.", func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 			liquidglass.SearchField(c, &a.searchQuery, liquidglass.SearchFieldOptions{
 				Scope: &scope, Label: "Search library", Placeholder: "Search library", Width: 300,
 			})
 			if a.searchQuery != "" {
 				ui.Textf(c, "Searching for %q", a.searchQuery).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.78))
+			}
+		})
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			liquidglass.TextField(c, &a.textValue, liquidglass.TextFieldOptions{
+				Scope: &scope, Label: "Display name", Placeholder: "Display name", Width: 300,
+			})
+			if a.textValue != "" {
+				ui.Textf(c, "Hello, %s", a.textValue).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.78))
 			}
 		})
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {

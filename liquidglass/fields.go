@@ -53,6 +53,10 @@ type SearchFieldOptions struct {
 	Placeholder string
 	// Width sets the field width; zero lets the layout decide.
 	Width float32
+	// Disabled disables text entry and hides the clear button.
+	Disabled bool
+	// AutoFocus focuses the input on the first frame it is shown.
+	AutoFocus bool
 	// OnChange runs after the text changes.
 	OnChange func(string)
 	// OnSubmit runs when Return is pressed in the field.
@@ -91,11 +95,19 @@ func SearchField(c *ui.Context, value *string, options ...SearchFieldOptions) ui
 	if opts.Width > 0 {
 		root.Width(opts.Width)
 	}
+	autoFocused := ui.Local(root, "auto-focused", func() bool { return false })
 	root.Children(func() {
 		ui.Icon(c, fieldSearchIcon).Size(16, 16).TextColor(t.TextMuted)
 		input := ui.TextInputBase(c, value).Grow(1).Height(24).
 			Label(label).Placeholder(placeholder).FontSize(14).
 			TextColor(t.Text).PlaceholderColor(t.TextMuted)
+		if opts.Disabled {
+			input.Disabled(true)
+		}
+		if opts.AutoFocus && !*autoFocused {
+			input.Focus(ui.FocusOptions{PreventScroll: true})
+			*autoFocused = true
+		}
 		input.OnChange(func() {
 			if opts.OnChange != nil {
 				opts.OnChange(*value)
@@ -114,7 +126,7 @@ func SearchField(c *ui.Context, value *string, options ...SearchFieldOptions) ui
 			}
 			return false
 		})
-		if *value != "" {
+		if *value != "" && !opts.Disabled {
 			clear := ui.ButtonBase(c).Label("Clear search").Size(24, 24).Radius(12).
 				AlignItems(ui.Center).Justify(ui.Center)
 			clear.AnimatePose(poseFor(scope, clear.Pressed(), clear.Hovered(), 0.9, 1.06), spring(scope))
@@ -130,6 +142,72 @@ func SearchField(c *ui.Context, value *string, options ...SearchFieldOptions) ui
 			}
 		}
 		fieldFocusRing(c, input, scope, focusColor)
+	})
+	return root
+}
+
+// TextFieldOptions configures a TextField.
+type TextFieldOptions struct {
+	Scope *GlassScope
+	Style Style
+	// Label is the accessible name of the field; zero uses "Text".
+	Label string
+	// Placeholder is shown while the field is empty.
+	Placeholder string
+	// Width sets the field width; zero lets the layout decide.
+	Width float32
+	// Disabled disables text entry.
+	Disabled bool
+	// Password masks the input text.
+	Password bool
+	// OnChange runs after the text changes.
+	OnChange func(string)
+	// OnSubmit runs when Return is pressed in the field.
+	OnSubmit func(string)
+	// FocusColor colors the glowing capsule ring shown while the input is
+	// focused; zero uses #007AFF.
+	FocusColor ui.Color
+}
+
+// TextField returns a glass text input pill sharing the SearchField's frosted
+// capsule and glowing focus ring, without the search icon or clear button.
+func TextField(c *ui.Context, value *string, options ...TextFieldOptions) ui.Element {
+	var opts TextFieldOptions
+	if len(options) > 0 {
+		opts = options[0]
+	}
+	scope := resolveScope(c, opts.Scope)
+	t := scope.Theme
+	style := opts.Style.withDefaults(scope, 20)
+	label := opts.Label
+	if label == "" {
+		label = "Text"
+	}
+	root := ui.Row(c).Height(40).Radius(style.Radius).Padding(0, 14).Gap(8).
+		AlignItems(ui.Center).Border(1, t.Border.Alpha(0.7)).
+		Material(glassMaterial(scope, style, false))
+	if opts.Width > 0 {
+		root.Width(opts.Width)
+	}
+	root.Children(func() {
+		input := ui.TextInputBase(c, value).Grow(1).Height(24).
+			Label(label).Placeholder(opts.Placeholder).FontSize(14).
+			TextColor(t.Text).PlaceholderColor(t.TextMuted)
+		if opts.Disabled {
+			input.Disabled(true)
+		}
+		if opts.Password {
+			input.Password()
+		}
+		input.OnChange(func() {
+			if opts.OnChange != nil {
+				opts.OnChange(*value)
+			}
+		})
+		if input.Submitted() && opts.OnSubmit != nil {
+			opts.OnSubmit(*value)
+		}
+		fieldFocusRing(c, input, scope, opts.FocusColor)
 	})
 	return root
 }

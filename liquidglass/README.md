@@ -136,7 +136,8 @@ panel does not jump to the new row).
 
 The API mirrors the 23 top-level components of the
 [unzoid/liquid-glass](https://github.com/unzoid/liquid-glass) reference
-library. The module now ships **all 23** top-level components across v0.1–v0.3.
+library. The module now ships **all 23** top-level components across v0.1–v0.3,
+plus a MyGo `TextField` companion to `SearchField` for plain glass text inputs.
 
 | Reference component | This package | Status |
 |---|---|---|
@@ -160,6 +161,7 @@ library. The module now ships **all 23** top-level components across v0.1–v0.3
 | GlassActionSheet | `ActionSheet` / `ActionSheetAction` | v0.2 |
 | GlassCallout | `Callout` | v0.2 |
 | GlassSearchField | `SearchField` | v0.2 |
+| — (MyGo extension) | `TextField` | v0.3 |
 | GlassNotice | `Notice` | v0.2 |
 | GlassComposer | `Composer` | v0.3 |
 | GlassColorPicker | `ColorPicker` | v0.3 |

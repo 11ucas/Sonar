@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
@@ -79,10 +80,7 @@ func TestSettingsDefaultAppsAndAppPickerFlow(t *testing.T) {
 	if app.GitQuickOpenApp() != config.GitQuickOpenZed {
 		t.Fatalf("expected GitQuickOpenApp=zed, got %q", app.GitQuickOpenApp())
 	}
-	if err := tt.Click("关闭"); err != nil {
-		t.Fatalf("click 关闭 failed: %v", err)
-	}
-	tt.Frame()
+	clickAccessRole(t, tt, ui.RoleRadio, "关闭")
 	if app.GitQuickOpenApp() != config.GitQuickOpenOff {
 		t.Fatalf("expected GitQuickOpenApp=off, got %q", app.GitQuickOpenApp())
 	}
@@ -92,10 +90,12 @@ func TestSettingsDefaultAppsAndAppPickerFlow(t *testing.T) {
 		t.Fatalf("click 跟随系统 dropdown failed: %v", err)
 	}
 	tt.Frame()
+	tt.Advance(450 * time.Millisecond)
 	if err := tt.Click("从应用中选择…"); err != nil {
 		t.Fatalf("click 从应用中选择… failed: %v", err)
 	}
 	tt.Frame()
+	tt.Advance(450 * time.Millisecond)
 	if !app.appPickerOpen || app.appPickerCategory != config.DefaultAppCategoryImage {
 		t.Fatalf("expected app picker open for image, got open=%v cat=%q", app.appPickerOpen, app.appPickerCategory)
 	}
@@ -147,6 +147,7 @@ func TestSettingsDefaultAppsAndAppPickerFlow(t *testing.T) {
 		t.Fatalf("click Pixelmator Pro dropdown failed: %v", err)
 	}
 	tt.Frame()
+	tt.Advance(450 * time.Millisecond)
 	if err := tt.Click("跟随系统"); err != nil {
 		t.Fatalf("click 跟随系统 option failed: %v", err)
 	}

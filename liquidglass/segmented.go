@@ -32,6 +32,14 @@ func Segmented(c *ui.Context, selected *int, labels []string, options ...Segment
 	if *selected >= n {
 		*selected = n - 1
 	}
+	maxLabelW := float32(0)
+	for _, label := range labels {
+		w, _ := c.MeasureText(0, ui.Span{Text: label, Size: 13, Weight: 700})
+		if w > maxLabelW {
+			maxLabelW = w
+		}
+	}
+	segmentMinW := maxLabelW + 26
 	t := scope.Theme
 	style := opts.Style.withDefaults(scope, 18)
 	seg := ui.SegmentedBase(c, selected, n)
@@ -70,13 +78,16 @@ func Segmented(c *ui.Context, selected *int, labels []string, options ...Segment
 		for i, label := range labels {
 			item := seg.Segment(i).Grow(1).Padding(6, 12).Radius(max(style.Radius-3, 4)).
 				AlignItems(ui.Center).Justify(ui.Center).Label(label)
+			if segmentMinW > 0 {
+				item.MinWidth(segmentMinW)
+			}
 			pressed := item.Pressed()
 			if pressed {
 				anyPressed = true
 			}
 			item.AnimatePose(poseFor(scope, pressed, item.Hovered() && i != *selected, 0.93, 1.02), spring(scope))
 			item.Children(func() {
-				txt := ui.Text(c, label).FontSize(13).TextColor(t.Text)
+				txt := ui.Text(c, label).FontSize(13).TextColor(t.Text).SingleLine()
 				if i == *selected {
 					txt.Bold()
 				}

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	lg "github.com/11ucas/mygo-liquid-glass"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -75,10 +76,8 @@ func (a *App) viewConnectOnboarding(c *ui.Context) {
 	palette := a.palette
 	reduceMotion := c.Preferences().ReduceMotion
 	sloganColor := palette.TextSecondary
-	buttonColor, buttonHover, ink := connectHeroButtonL, connectHeroButtonHiL, connectHeroInkLight
 	if palette.Dark {
 		sloganColor = connectHeroTextDark
-		buttonColor, buttonHover, ink = connectHeroButton, connectHeroButtonHi, connectHeroInkDark
 	}
 	ui.Column(c).Fill().Clip().Background(palette.BgElevated).
 		Draw(func(p *ui.Painter, r ui.Rect) {
@@ -92,22 +91,22 @@ func (a *App) viewConnectOnboarding(c *ui.Context) {
 			TextColor(sloganColor).TextAlign(ui.Center)
 		ui.Box(c).Height(4)
 
-		enable := ui.Row(c.Key("connect-enable")).Height(38).PaddingX(30).Radius(9).
-			AlignItems(ui.Center).Justify(ui.Center).
-			Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(a.t("settings.connect_enable"))
-		target := buttonColor
-		if enable.Hovered() {
-			target = buttonHover
+		scope := a.glassScope(c)
+		scope.Theme.Accent = connectAccent(palette)
+		if palette.Dark {
+			scope.Theme.AccentText = connectHeroInkDark
+		} else {
+			scope.Theme.AccentText = connectHeroInkLight
 		}
-		bg := enable.AnimateColor("bg", target, hoverColorAnim)
-		enable.Background(bg)
+		enable := lg.Button(c, a.t("settings.connect_enable"), lg.ButtonOptions{
+			Scope:     &scope,
+			Key:       "connect-enable",
+			Label:     a.t("settings.connect_enable"),
+			Prominent: true,
+		}).Padding(9, 30).Radius(19)
 		if enable.Clicked() {
 			a.requestEnableConnect()
 		}
-		enable.Children(func() {
-			ui.Text(c, a.t("settings.connect_enable")).FontSize(13).FontWeight(600).
-				TextColor(ink).SingleLine()
-		})
 	})
 }
 
@@ -224,41 +223,20 @@ func connectPixelHash(col, row int) uint32 {
 }
 
 func (a *App) viewConnectTabs(c *ui.Context, active string) {
-	p := a.palette
-	ui.Row(c).FillWidth().Padding(14, 24, 0, 24).Children(func() {
-		ui.Row(c).Grow(1).Padding(3).Radius(9).Background(p.BgSidebar).
-			Border(1, p.BorderSubtle).Gap(3).Children(func() {
-			a.viewConnectTabButton(c, connectTabLink, a.t("settings.connect_tab_link"), active == connectTabLink)
-			a.viewConnectTabButton(c, connectTabPaired, a.t("settings.connect_tab_paired"), active == connectTabPaired)
-		})
-	})
-}
-
-func (a *App) viewConnectTabButton(c *ui.Context, id, label string, active bool) {
-	p := a.palette
-	btn := ui.Row(c.Key("connect-tab:" + id)).Grow(1).Height(30).
-		AlignItems(ui.Center).Justify(ui.Center).Radius(7).Clip().
-		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label)
-	targetBg := transparentOf(p.BgCanvas)
-	targetBorder := ui.RGBA(0, 0, 0, 0)
-	targetFg := p.TextSecondary
-	if active {
-		targetBg = p.BgCanvas
-		targetBorder = p.BorderSubtle
-		targetFg = p.TextPrimary
-	} else if btn.Hovered() {
-		targetBg = transparentOf(p.BgHover)
-		targetFg = p.TextPrimary
+	idx := 0
+	if active == connectTabPaired {
+		idx = 1
 	}
-	bg := btn.AnimateColor("bg", targetBg, hoverColorAnim)
-	border := btn.AnimateColor("border", targetBorder, hoverColorAnim)
-	fg := btn.AnimateColor("fg", targetFg, hoverColorAnim)
-	btn.Background(bg).Border(1, border)
-	btn.Children(func() {
-		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(fg).SingleLine()
+	ui.Row(c).FillWidth().Padding(14, 24, 0, 24).Children(func() {
+		a.glassSegmentedEl(c, "connect-tabs", &idx, []string{
+			a.t("settings.connect_tab_link"),
+			a.t("settings.connect_tab_paired"),
+		}, "").Grow(1)
 	})
-	if btn.Clicked() {
-		a.connectTab = id
+	if active == connectTabLink && idx == 1 {
+		a.connectTab = connectTabPaired
+	} else if active == connectTabPaired && idx == 0 {
+		a.connectTab = connectTabLink
 	}
 }
 
@@ -536,40 +514,26 @@ func connectPlatformPresentation(platform string) (*ui.SVG, string) {
 
 func (a *App) connectButton(c *ui.Context, key, label string, icon *ui.SVG, kind connectButtonKind, disabled bool) bool {
 	p := a.palette
-	bg, fg, border := p.BgCanvas, p.TextSecondary, p.BorderDefault
-	hoverBg, hoverFg, hoverBorder := p.BgHover, p.TextPrimary, p.BorderStrong
+	scope := a.glassScope(c)
+	scope.Theme.Accent = connectAccent(p)
+	if p.Dark {
+		scope.Theme.AccentText = connectHeroInkDark
+	} else {
+		scope.Theme.AccentText = connectHeroInkLight
+	}
+	opts := lg.ButtonOptions{
+		Scope:   &scope,
+		Key:     key,
+		Label:   label,
+		Icon:    icon,
+		Compact: true,
+	}
 	switch kind {
 	case connectButtonPrimary:
-		bg, fg, border = p.TextPrimary, p.BgCanvas, p.TextPrimary
-		hoverBg, hoverFg, hoverBorder = p.TextPrimary, p.BgCanvas, p.TextPrimary
+		opts.Prominent = true
 	case connectButtonDanger:
-		fg, border = p.AccentDanger, p.AccentDanger.Alpha(0.35)
-		hoverBg, hoverFg, hoverBorder = p.AccentDanger.Alpha(0.10), p.AccentDanger, p.AccentDanger.Alpha(0.55)
+		opts.Danger = true
 	}
-	if disabled {
-		bg, fg, border = p.BgActive, p.TextMuted, p.BorderSubtle
-		hoverBg, hoverFg, hoverBorder = bg, fg, border
-	}
-	btn := ui.Row(c.Key(key)).Height(30).PaddingX(12).Radius(8).
-		AlignItems(ui.Center).Justify(ui.Center).Gap(6).
-		Role(ui.RoleButton).Label(label)
-	if !disabled {
-		btn.Cursor(ui.CursorPointer)
-	}
-	h := btn.Hovered()
-	targetBg, targetFg, targetBorder := bg, fg, border
-	if h && !disabled {
-		targetBg, targetFg, targetBorder = hoverBg, hoverFg, hoverBorder
-	}
-	bgCol := btn.AnimateColor("bg", targetBg, hoverColorAnim)
-	borderCol := btn.AnimateColor("border", targetBorder, hoverColorAnim)
-	fgCol := btn.AnimateColor("fg", targetFg, hoverColorAnim)
-	btn.Background(bgCol).Border(1, borderCol)
-	btn.Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(13, 13).TextColor(fgCol)
-		}
-		ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(fgCol).SingleLine()
-	})
+	btn := lg.Button(c, label, opts).Disabled(disabled)
 	return !disabled && btn.Clicked()
 }

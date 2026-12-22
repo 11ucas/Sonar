@@ -232,12 +232,18 @@ type MenuOptions struct {
 	Icon  *ui.SVG
 	// Compact uses a smaller trigger button.
 	Compact bool
+	// IconOnly hides the visible label and uses label as the accessible
+	// name, for compact icon-trigger menus. Requires Icon; when Icon is nil
+	// the label is still shown.
+	IconOnly bool
 	// Width is the panel width; zero uses 220 DIPs.
 	Width float32
 	// Gap is the distance between the trigger and the panel; zero uses 6.
 	Gap float32
 	// Radius overrides the panel corner radius (20 by default).
 	Radius float32
+	// OnOpenChange runs when the menu opens or closes.
+	OnOpenChange func(bool)
 }
 
 // Menu returns a glass button that opens a glass menu with the given
@@ -275,6 +281,7 @@ func Menu(c *ui.Context, label string, items []MenuItem, options ...MenuOptions)
 
 	root := ui.Box(c)
 	open := ui.Local(root, "open", func() bool { return false })
+	reportedOpen := ui.Local(root, "reported-open", func() bool { return false })
 	closing := ui.Local(root, "closing", func() bool { return false })
 	shown := ui.Local(root, "shown", func() bool { return false })
 	if !*open && *shown {
@@ -293,6 +300,9 @@ func Menu(c *ui.Context, label string, items []MenuItem, options ...MenuOptions)
 		}
 		trig.Row().Height(trigH).Radius(trigH/2).Padding(0, 14).
 			Gap(8).AlignItems(ui.Center).Border(1, t.Border.Alpha(0.7)).Material(mat)
+		if label != "" {
+			trig.Label(label)
+		}
 		trig.AnimatePose(poseFor(scope, trig.Pressed(), trig.Hovered(), 0.97, 1.02), spring(scope))
 		trig.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			if !*open && !*closing {
@@ -303,7 +313,9 @@ func Menu(c *ui.Context, label string, items []MenuItem, options ...MenuOptions)
 			if opts.Icon != nil {
 				ui.Icon(c, opts.Icon).Size(16, 16).TextColor(t.Text)
 			}
-			ui.Text(c, label).FontSize(13.5).TextColor(t.Text).SingleLine()
+			if !opts.IconOnly || opts.Icon == nil {
+				ui.Text(c, label).FontSize(13.5).TextColor(t.Text).SingleLine()
+			}
 			pointerGlow(c, trig, scope, menuTriggerH/2)
 		})
 
@@ -400,6 +412,13 @@ func Menu(c *ui.Context, label string, items []MenuItem, options ...MenuOptions)
 			)
 		})
 		*shown = panel.Valid()
+		logicalOpen := *open && !*closing
+		if logicalOpen != *reportedOpen {
+			*reportedOpen = logicalOpen
+			if opts.OnOpenChange != nil {
+				opts.OnOpenChange(logicalOpen)
+			}
+		}
 	})
 	return root
 }

@@ -79,41 +79,20 @@ func (a *App) viewSettingsAppResources(c *ui.Context) {
 }
 
 func (a *App) viewAppResourceSettingsTabs(c *ui.Context, active string) {
-	p := a.palette
-	ui.Row(c).FillWidth().Padding(14, 24, 0, 24).Children(func() {
-		ui.Row(c).Grow(1).Padding(3).Radius(9).Background(p.BgSidebar).
-			Border(1, p.BorderSubtle).Gap(3).Children(func() {
-			a.viewAppResourceSettingsTabButton(c, appResourceSettingsTabEnabled, a.t("settings.app_resources_tab_enabled"), active == appResourceSettingsTabEnabled)
-			a.viewAppResourceSettingsTabButton(c, appResourceSettingsTabDisabled, a.t("settings.app_resources_tab_disabled"), active == appResourceSettingsTabDisabled)
-		})
-	})
-}
-
-func (a *App) viewAppResourceSettingsTabButton(c *ui.Context, id, label string, active bool) {
-	p := a.palette
-	btn := ui.Row(c.Key("appres-settings-tab:" + id)).Grow(1).Height(30).
-		AlignItems(ui.Center).Justify(ui.Center).Radius(7).Clip().
-		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label)
-	targetBg := transparentOf(p.BgCanvas)
-	targetBorder := ui.RGBA(0, 0, 0, 0)
-	targetFg := p.TextSecondary
-	if active {
-		targetBg = p.BgCanvas
-		targetBorder = p.BorderSubtle
-		targetFg = p.TextPrimary
-	} else if btn.Hovered() {
-		targetBg = transparentOf(p.BgHover)
-		targetFg = p.TextPrimary
+	idx := 0
+	if active == appResourceSettingsTabDisabled {
+		idx = 1
 	}
-	bg := btn.AnimateColor("bg", targetBg, hoverColorAnim)
-	border := btn.AnimateColor("border", targetBorder, hoverColorAnim)
-	fg := btn.AnimateColor("fg", targetFg, hoverColorAnim)
-	btn.Background(bg).Border(1, border)
-	btn.Children(func() {
-		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(fg).SingleLine()
+	ui.Row(c).FillWidth().Padding(14, 24, 0, 24).Children(func() {
+		a.glassSegmentedEl(c, "appres-settings-tabs", &idx, []string{
+			a.t("settings.app_resources_tab_enabled"),
+			a.t("settings.app_resources_tab_disabled"),
+		}, "").Grow(1)
 	})
-	if btn.Clicked() && !active {
-		a.settingsAppResourceTab = id
+	if active == appResourceSettingsTabEnabled && idx == 1 {
+		a.settingsAppResourceTab = appResourceSettingsTabDisabled
+	} else if active == appResourceSettingsTabDisabled && idx == 0 {
+		a.settingsAppResourceTab = appResourceSettingsTabEnabled
 	}
 }
 

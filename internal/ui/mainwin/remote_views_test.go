@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -33,6 +34,7 @@ func selectS3ProviderOption(t *testing.T, app *App, tt *ui.Tester, optionLabel s
 		if !app.s3ProviderOpen {
 			t.Fatalf("expected clicking provider trigger %q to open dropdown", curLabel)
 		}
+		tt.Advance(450 * time.Millisecond)
 	}
 	if err := tt.Click(optionLabel); err != nil {
 		t.Fatalf("click S3 provider option %q: %v", optionLabel, err)
@@ -41,6 +43,7 @@ func selectS3ProviderOption(t *testing.T, app *App, tt *ui.Tester, optionLabel s
 	if app.s3ProviderOpen {
 		t.Fatalf("expected selecting %q to close provider dropdown", optionLabel)
 	}
+	tt.Advance(450 * time.Millisecond)
 }
 
 func TestAddDeviceModalIconsAreMyGoCompatible(t *testing.T) {
@@ -397,12 +400,16 @@ func TestAddDeviceModalDomesticCloudStoragePresets(t *testing.T) {
 
 	// Chinese localization check for top-level card and all 4 domestic preset labels inside dropdown.
 	app.SetLanguage(i18n.LangZH)
-	app.s3ProviderOpen = true
 	tt.Frame()
+	curLabel, _, _ := app.s3PresetDisplayMeta(app.s3Preset)
+	if err := tt.Click(curLabel); err != nil {
+		t.Fatalf("click S3 provider trigger %q: %v", curLabel, err)
+	}
+	tt.Frame()
+	tt.Advance(450 * time.Millisecond)
 	for _, want := range []string{"对象存储", "阿里云 OSS", "腾讯云 COS", "七牛云 Kodo", "火山引擎 TOS"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected Chinese label %q in Add Device modal", want)
 		}
 	}
-	app.s3ProviderOpen = false
 }

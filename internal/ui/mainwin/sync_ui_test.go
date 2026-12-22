@@ -195,10 +195,12 @@ func TestSettingsSyncCreateFlowMenusHistoryAndDelete(t *testing.T) {
 		t.Fatalf("open target device select: %v", err)
 	}
 	tt.Frame()
+	tt.Advance(450 * time.Millisecond)
 	if err := tt.Click("NAS"); err != nil {
 		t.Fatalf("select NAS target: %v", err)
 	}
 	tt.Frame()
+	tt.Advance(450 * time.Millisecond)
 	if app.syncDraft.TargetHostID != "t1" {
 		t.Fatalf("target host not selected: %q", app.syncDraft.TargetHostID)
 	}
@@ -309,36 +311,34 @@ func TestSettingsSyncCreateFlowMenusHistoryAndDelete(t *testing.T) {
 		t.Fatalf("expected list row with source, target and timing: %v", tt.Texts())
 	}
 
-	// More menu: disable/enable retains config and target file.
-	hoverSyncRow(t, tt, filepath.Base(src))
-	clickNamedControl(t, tt, app.t("sync.more"))
-	if err := tt.ChooseMenuItem(app.t("sync.menu_disable")); err != nil {
-		t.Fatalf("disable menu: %v (menu=%v)", err, tt.Menu())
+	chooseSyncMenu := func(label string) {
+		t.Helper()
+		hoverSyncRow(t, tt, filepath.Base(src))
+		clickNamedControl(t, tt, app.t("sync.more"))
+		tt.Frame()
+		tt.Advance(450 * time.Millisecond)
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("choose sync menu %q: %v", label, err)
+		}
+		tt.Frame()
+		tt.Advance(450 * time.Millisecond)
 	}
-	tt.Frame()
+
+	// More menu: disable/enable retains config and target file.
+	chooseSyncMenu(app.t("sync.menu_disable"))
 	if eng.Sync.Configs()[0].Enabled {
 		t.Fatal("config should be disabled")
 	}
 	if !tt.HasText(app.t("sync.status_disabled")) {
 		t.Fatalf("expected disabled row status: %v", tt.Texts())
 	}
-	hoverSyncRow(t, tt, filepath.Base(src))
-	clickNamedControl(t, tt, app.t("sync.more"))
-	if err := tt.ChooseMenuItem(app.t("sync.menu_enable")); err != nil {
-		t.Fatalf("enable menu: %v (menu=%v)", err, tt.Menu())
-	}
-	tt.Frame()
+	chooseSyncMenu(app.t("sync.menu_enable"))
 	if !eng.Sync.Configs()[0].Enabled {
 		t.Fatal("config should be re-enabled")
 	}
 
 	// History subpage and back navigation.
-	hoverSyncRow(t, tt, filepath.Base(src))
-	clickNamedControl(t, tt, app.t("sync.more"))
-	if err := tt.ChooseMenuItem(app.t("sync.menu_history")); err != nil {
-		t.Fatalf("history menu: %v (menu=%v)", err, tt.Menu())
-	}
-	tt.Frame()
+	chooseSyncMenu(app.t("sync.menu_history"))
 	if !app.settingsSyncHistoryOpen || !tt.HasText("Sync History") || !tt.HasText("a.txt") || !tt.HasText(app.t("sync.history_success")) {
 		t.Fatalf("expected config history page with success row: %v", tt.Texts())
 	}
@@ -365,12 +365,7 @@ func TestSettingsSyncCreateFlowMenusHistoryAndDelete(t *testing.T) {
 	}
 
 	// Delete requires confirmation; target files remain.
-	hoverSyncRow(t, tt, filepath.Base(src))
-	clickNamedControl(t, tt, app.t("sync.more"))
-	if err := tt.ChooseMenuItem(app.t("sync.menu_delete")); err != nil {
-		t.Fatalf("delete menu: %v (menu=%v)", err, tt.Menu())
-	}
-	tt.Frame()
+	chooseSyncMenu(app.t("sync.menu_delete"))
 	if !tt.HasText(app.t("sync.delete_title")) {
 		t.Fatalf("expected delete confirmation: %v", tt.Texts())
 	}

@@ -372,40 +372,40 @@ func (a *App) viewSettingsTransfers(c *ui.Context) {
 		// Top controls: scope switch (remote windows) + status filters + Clear Completed
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			if isRemoteWindow {
-				a.transferPillBtn(c, "tscope:cur", a.t("transfer.scope_current"), !a.transferScopeAll, func() {
-					a.transferScopeAll = false
-				})
-				a.transferPillBtn(c, "tscope:all", a.t("transfer.scope_all"), a.transferScopeAll, func() {
-					a.transferScopeAll = true
-				})
+				scopeIdx := 0
+				if a.transferScopeAll {
+					scopeIdx = 1
+				}
+				if a.glassSegmented(c, "transfer-scope", &scopeIdx, []string{
+					a.t("transfer.scope_current"),
+					a.t("transfer.scope_all"),
+				}, "") {
+					a.transferScopeAll = scopeIdx == 1
+				}
 				ui.Box(c).Width(1).Height(14).Background(p.BorderSubtle)
 			}
 
-			filters := []struct {
-				id, label string
-			}{
-				{transferFilterAll, a.t("transfer.filter_all")},
-				{transferFilterActive, a.t("transfer.filter_active")},
-				{transferFilterCompleted, a.t("transfer.filter_completed")},
-				{transferFilterFailed, a.t("transfer.filter_failed")},
+			filterIDs := []string{transferFilterAll, transferFilterActive, transferFilterCompleted, transferFilterFailed}
+			filterLabels := []string{
+				a.t("transfer.filter_all"),
+				a.t("transfer.filter_active"),
+				a.t("transfer.filter_completed"),
+				a.t("transfer.filter_failed"),
 			}
-			for _, f := range filters {
-				flt := f
-				a.transferPillBtn(c, "tflt:"+flt.id, flt.label, a.transferFilter == flt.id, func() {
-					a.transferFilter = flt.id
-				})
+			filterIdx := 0
+			for i, id := range filterIDs {
+				if a.transferFilter == id {
+					filterIdx = i
+					break
+				}
+			}
+			if a.glassSegmented(c, "transfer-filter", &filterIdx, filterLabels, "") {
+				a.transferFilter = filterIDs[filterIdx]
 			}
 
 			ui.Spacer(c)
 
-			clearBtn := ui.Box(c.Key("transfers:clear-done")).Padding(4, 9).Radius(6).
-				Background(p.BgCanvas).Border(1, p.BorderSubtle).Cursor(ui.CursorPointer)
-			if clearBtn.Hovered() {
-				clearBtn.Border(1, p.BorderStrong)
-			}
-			clearBtn.Children(func() {
-				ui.Text(c, a.t("transfer.clear_completed")).FontSize(11).TextColor(p.TextSecondary).SingleLine()
-			})
+			clearBtn := a.glassButton(c, "transfers:clear-done", a.t("transfer.clear_completed"), glassControlNeutral, nil, true)
 			if clearBtn.Clicked() {
 				if a.eng != nil && a.eng.Transfers != nil {
 					_ = a.eng.Transfers.ClearCompleted(scopeHost)
@@ -463,14 +463,7 @@ func (a *App) viewOSMenuStatusCard(c *ui.Context) {
 			if st.Installed {
 				lbl = a.t("transfer.os_menu_uninstall")
 			}
-			btn := ui.Box(c.Key("transfers:os-menu-toggle")).Padding(4, 10).Radius(6).
-				Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-			if btn.Hovered() {
-				btn.Border(1, p.BorderStrong)
-			}
-			btn.Children(func() {
-				ui.Text(c, lbl).FontSize(11).TextColor(p.TextPrimary).SingleLine()
-			})
+			btn := a.glassButton(c, "transfers:os-menu-toggle", lbl, glassControlNeutral, nil, true)
 			if btn.Clicked() {
 				var err error
 				if st.Installed {
@@ -496,25 +489,6 @@ func osMenuDescriptionKey(goos string, st osmenu.Status) string {
 		return "transfer.os_menu_linux_desc"
 	default:
 		return "transfer.os_menu_macos_desc"
-	}
-}
-
-func (a *App) transferPillBtn(c *ui.Context, key, label string, active bool, onClick func()) {
-	p := a.palette
-	bg := p.BgCanvas
-	fg := p.TextSecondary
-	border := p.BorderSubtle
-	if active {
-		bg = p.BgActive
-		fg = p.TextPrimary
-		border = p.BorderStrong
-	}
-	btn := ui.Box(c.Key(key)).Padding(4, 9).Radius(6).Background(bg).Border(1, border).Cursor(ui.CursorPointer)
-	btn.Children(func() {
-		ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
-	})
-	if btn.Clicked() && onClick != nil {
-		onClick()
 	}
 }
 
@@ -786,16 +760,8 @@ func (a *App) viewTransferRow(c *ui.Context, tv transfer.TaskView) {
 }
 
 func (a *App) transferMiniIconBtn(c *ui.Context, key string, icon *ui.SVG, tip string) ui.Element {
-	p := a.palette
-	b := ui.Box(c.Key(key)).Size(26, 26).Radius(6).AlignItems(ui.Center).Justify(ui.Center).
-		Cursor(ui.CursorPointer)
+	b := a.glassIconButton(c, key, tip, icon, 26)
 	a.glassTooltip(c, b, tip)
-	if b.Hovered() {
-		b.Background(p.BgHover)
-	}
-	b.Children(func() {
-		ui.Icon(c, icon).Size(13, 13).TextColor(p.TextSecondary)
-	})
 	return b
 }
 

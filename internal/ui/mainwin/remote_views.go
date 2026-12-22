@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	lg "github.com/11ucas/mygo-liquid-glass"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
@@ -358,7 +359,7 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 
 		// Scrollable Body
 		ui.Scroll(c).FillWidth().MaxHeight(640).Children(func() {
-			ui.Column(c).FillWidth().Padding(14, 20, 14, 20).Gap(10).Children(func() {
+			ui.Column(c).FillWidth().Padding(14, 20, 14, 20).Gap(8).Children(func() {
 				if a.addHostMode != "edit" {
 					a.viewDeviceKindCards(c)
 					ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
@@ -387,16 +388,7 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 		// Footer
 		ui.Row(c).FillWidth().Padding(12, 20).AlignItems(ui.Center).Justify(ui.End).Gap(8).
 			Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-			cancelBtn := ui.Box(c.Key("add-host-cancel")).Padding(7, 14).Radius(7).
-				Background(p.BgActive).Border(1, p.BorderDefault).
-				Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(a.t("dialog.cancel")).
-				Disabled(a.addHostBusy)
-			if cancelBtn.Hovered() && !a.addHostBusy {
-				cancelBtn.Border(1, p.BorderStrong)
-			}
-			cancelBtn.Children(func() {
-				ui.Text(c, a.t("dialog.cancel")).FontSize(12.5).TextColor(p.TextSecondary)
-			})
+			cancelBtn := a.glassButton(c, "add-host-cancel", a.t("dialog.cancel"), glassControlNeutral, nil, true).Disabled(a.addHostBusy)
 			if cancelBtn.Clicked() && !a.addHostBusy {
 				a.closeHostModal()
 			}
@@ -420,12 +412,7 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 					ctaLabel = a.t("remote.connecting")
 				}
 			}
-			okBtn := ui.Box(c.Key("add-host-submit")).Padding(7, 16).Radius(7).
-				Background(p.TextPrimary).Cursor(ui.CursorPointer).
-				Role(ui.RoleButton).Label(ctaLabel).Disabled(a.addHostBusy)
-			okBtn.Children(func() {
-				ui.Text(c, ctaLabel).FontSize(12.5).FontWeight(500).TextColor(p.BgCanvas)
-			})
+			okBtn := a.glassPrimaryButton(c, "add-host-submit", ctaLabel, nil, true).Disabled(a.addHostBusy)
 			if okBtn.Clicked() && !a.addHostBusy {
 				a.submitAddHost()
 			}
@@ -434,29 +421,8 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 }
 
 func (a *App) viewModalCloseButton(c *ui.Context, key string, disabled bool, onClose func()) {
-	p := a.palette
-	btn := ui.Box(c.Key(key)).Size(28, 28).Radius(99).
-		AlignItems(ui.Center).Justify(ui.Center).
-		Cursor(ui.CursorPointer).
-		Role(ui.RoleButton).Label(a.t("settings.close")).Disabled(disabled)
+	btn := a.glassIconButton(c, key, a.t("settings.close"), theme.IconClose, 28).Disabled(disabled)
 	a.glassTooltip(c, btn, a.t("settings.close"))
-	targetBg := transparentOf(p.BgHover)
-	targetBorder := p.BorderSubtle
-	targetFg := p.TextMuted
-	if btn.Hovered() && !disabled {
-		targetBg = p.BgHover
-		targetBorder = p.BorderDefault
-		targetFg = p.TextPrimary
-	}
-	bg := btn.AnimateColor("bg", targetBg, hoverColorAnim)
-	border := btn.AnimateColor("border", targetBorder, hoverColorAnim)
-	fg := btn.AnimateColor("fg", targetFg, hoverColorAnim)
-	if bg.A > 0 {
-		btn.Background(bg)
-	}
-	btn.Border(1, border).Children(func() {
-		ui.Icon(c, theme.IconClose).Size(13, 13).TextColor(fg)
-	})
 	if btn.Clicked() && !disabled {
 		onClose()
 	}
@@ -613,18 +579,17 @@ type modalFieldSpec struct {
 }
 
 func (a *App) viewModalField(c *ui.Context, spec modalFieldSpec) {
-	p := a.palette
 	ui.Column(c).FillWidth().Gap(4).Children(func() {
 		a.viewFieldLabelRow(c, spec.key, spec.label, spec.optional, spec.tip, spec.actionLabel, spec.actionIcon, spec.onAction)
-		field := ui.Row(c).FillWidth().Height(32).PaddingX(10).AlignItems(ui.Center).
-			Background(p.BgInput).Border(1, p.BorderDefault).Radius(7)
-		field.Children(func() {
-			inp := a.styledTextInput(c, spec.val).Placeholder(spec.placeholder).Disabled(a.addHostBusy)
-			if spec.password {
-				inp.Password()
-			}
-		})
-		a.highlightFocusedInputFrame(field)
+		scope := a.glassScope(c)
+		lg.TextField(c.Key("modal-field:"+spec.key), spec.val, lg.TextFieldOptions{
+			Scope:       &scope,
+			Label:       spec.label,
+			Placeholder: spec.placeholder,
+			FocusColor:  a.palette.AccentInfo,
+			Disabled:    a.addHostBusy,
+			Password:    spec.password,
+		}).Height(30).Radius(15)
 	})
 }
 
@@ -652,20 +617,8 @@ func (a *App) viewFieldLabelRow(c *ui.Context, key, label string, optional bool,
 		if actionLabel != "" && onAction != nil {
 			ui.Spacer(c)
 			disabled := a.addHostBusy || a.addHostPickingKey
-			btn := ui.Row(c.Key("field-action:" + key)).Height(18).PaddingX(5).Radius(4).Gap(4).
-				AlignItems(ui.Center).Cursor(ui.CursorPointer).
-				Role(ui.RoleButton).Label(actionLabel).Disabled(disabled)
-			fg := p.TextSecondary
-			if btn.Hovered() && !disabled {
-				btn.Background(p.BgHover)
-				fg = p.TextPrimary
-			}
-			btn.Children(func() {
-				if actionIcon != nil {
-					ui.Icon(c, actionIcon).Size(11, 11).TextColor(fg)
-				}
-				ui.Text(c, actionLabel).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
-			})
+			btn := a.glassButton(c, "field-action:"+key, actionLabel, glassControlNeutral, actionIcon, true).
+				Height(24).Padding(2, 6).Radius(12).Disabled(disabled)
 			if btn.Clicked() && !disabled {
 				onAction()
 			}
@@ -918,12 +871,13 @@ func (a *App) formFieldRow(c *ui.Context, label string, val *string, placeholder
 	p := a.palette
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 		ui.Text(c, label).FontSize(12.5).TextColor(p.TextSecondary).Width(104)
-		field := ui.Row(c).Grow(1).Height(32).PaddingX(10).AlignItems(ui.Center).
-			Background(p.BgInput).Border(1, p.BorderDefault).Radius(6)
-		field.Children(func() {
-			a.styledTextInput(c, val).Placeholder(placeholder)
-		})
-		a.highlightFocusedInputFrame(field)
+		scope := a.glassScope(c)
+		lg.TextField(c.Key("form-field:"+label), val, lg.TextFieldOptions{
+			Scope:       &scope,
+			Label:       label,
+			Placeholder: placeholder,
+			FocusColor:  p.AccentInfo,
+		}).Height(30).Radius(15).Grow(1).MinWidth(0)
 	})
 }
 
@@ -1101,86 +1055,35 @@ func (a *App) s3ProviderFieldHints(id string) (regionTip, bucketPh, bucketTip, a
 }
 
 func (a *App) viewS3ProviderSelect(c *ui.Context) {
-	p := a.palette
 	allPresets := s3prov.Presets()
 	curID := a.s3Preset
 	selVal := curID
-	curLabel, curIcon, curTint := a.s3PresetDisplayMeta(curID)
+	options := make([]lg.SelectOption, 0, len(allPresets))
+	for _, preset := range allPresets {
+		optLabel, optIcon, _ := a.s3PresetDisplayMeta(preset.ID)
+		options = append(options, lg.SelectOption{Value: preset.ID, Label: optLabel, Icon: optIcon})
+	}
 
 	ui.Column(c).FillWidth().Gap(4).Children(func() {
 		a.viewFieldLabelRow(c, "s3-provider", a.t("s3.provider_group"), false, "", "", nil, nil)
-
-		sel := ui.SelectBaseOpen(c.Key("s3-provider-select"), &selVal, &a.s3ProviderOpen)
-
-		targetBg := p.BgInput
-		targetBorder := p.BorderDefault
-		if a.s3ProviderOpen {
-			targetBg = p.BgActive
-			targetBorder = p.BorderStrong
-		} else if sel.Trigger.Hovered() && !a.addHostBusy {
-			targetBg = p.BgHover
-			targetBorder = p.BorderStrong
-		}
-		triggerBg := sel.Trigger.AnimateColor("bg", targetBg, hoverColorAnim)
-		triggerBorder := sel.Trigger.AnimateColor("border", targetBorder, hoverColorAnim)
-
-		sel.Trigger.FillWidth().Height(32).PaddingX(10).Radius(7).
-			Background(triggerBg).Border(1, triggerBorder).
-			AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
-			Cursor(ui.CursorPointer).Label(a.t("s3.provider_group")).Disabled(a.addHostBusy).
-			Children(func() {
-				ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(7).Children(func() {
-					ui.Icon(c, curIcon).Size(14, 14).TextColor(curTint)
-					ui.Text(c, curLabel).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-				})
-				a.viewAnimatedChevron(c, "s3-provider-chevron", a.s3ProviderOpen, 12, p.TextMuted)
-			})
-
-		sel.Popup(func(panel ui.Element) {
-			panel.Width(520).Margin(4, 0, 0, 0).Padding(4).Radius(8).
-				Transition(dropdownTransition)
-			a.styleGlassPanel(panel)
-			for _, preset := range allPresets {
-				optID := preset.ID
-				optLabel, optIcon, optTint := a.s3PresetDisplayMeta(optID)
-				isSelected := optID == curID
-				item := sel.Item(optID).FillWidth().Height(30).PaddingX(10).Radius(6).
-					AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
-					Cursor(ui.CursorPointer).Label(optLabel)
-
-				itemBgTarget := transparentOf(p.BgHover)
-				itemFgTarget := p.TextSecondary
-				itemIconTarget := p.TextMuted
-				weight := 400
-				if isSelected {
-					itemBgTarget = popupSelectedBackground(p)
-					itemFgTarget = p.TextPrimary
-					itemIconTarget = optTint
-					weight = 500
-				} else if item.Highlighted() || item.Hovered() {
-					itemBgTarget = popupHoverBackground(p)
-					itemFgTarget = p.TextPrimary
-					itemIconTarget = optTint
+		scope := a.glassScope(c)
+		lg.Select(c.Key("s3-provider-select"), &selVal, []lg.SelectGroup{{Options: options}}, lg.SelectOptions{
+			Scope:    &scope,
+			Label:    a.t("s3.provider_group"),
+			Width:    520,
+			Height:   32,
+			Disabled: a.addHostBusy,
+			OnOpenChange: func(open bool) {
+				a.s3ProviderOpen = open
+			},
+			TriggerLeading: func(lc *ui.Context, value string) {
+				_, icon, tint := a.s3PresetDisplayMeta(value)
+				if icon != nil {
+					ui.Icon(lc, icon).Size(18, 18).TextColor(tint)
 				}
-				bg := item.AnimateColor("bg", itemBgTarget, hoverColorAnim)
-				fg := item.AnimateColor("fg", itemFgTarget, hoverColorAnim)
-				ic := item.AnimateColor("icon", itemIconTarget, hoverColorAnim)
-				if bg.A > 0 {
-					item.Background(bg)
-				}
-				item.Children(func() {
-					ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Icon(c, optIcon).Size(14, 14).TextColor(ic)
-						ui.Text(c, optLabel).FontSize(12.5).FontWeight(weight).TextColor(fg).SingleLine()
-					})
-					if isSelected {
-						ui.Text(c, "✓").FontSize(11.5).FontWeight(600).TextColor(p.TextPrimary)
-					}
-				})
-			}
+			},
 		})
-
-		if !a.addHostBusy && (sel.Trigger.Changed() || selVal != curID) {
+		if !a.addHostBusy && selVal != curID {
 			a.selectS3Preset(selVal)
 		}
 	})
@@ -1305,23 +1208,12 @@ func (a *App) viewS3ConnectionFields(c *ui.Context) {
 			if r2 {
 				advLabel = a.t("s3.r2_advanced")
 			}
-			adv := ui.Row(c.Key("s3-r2-advanced")).Height(24).PaddingX(6).Radius(5).
-				AlignItems(ui.Center).Gap(5).Cursor(ui.CursorPointer).
-				Role(ui.RoleButton).Label(advLabel).
-				Expanded(a.s3R2Advanced).Disabled(a.addHostBusy)
-			advFg := p.TextSecondary
-			if adv.Hovered() && !a.addHostBusy {
-				adv.Background(p.BgHover)
-				advFg = p.TextPrimary
+			icon := theme.IconChevronRight
+			if a.s3R2Advanced {
+				icon = theme.IconChevronDown
 			}
-			adv.Children(func() {
-				icon := theme.IconChevronRight
-				if a.s3R2Advanced {
-					icon = theme.IconChevronDown
-				}
-				ui.Icon(c, icon).Size(12, 12).TextColor(p.TextMuted)
-				ui.Text(c, advLabel).FontSize(11.5).FontWeight(500).TextColor(advFg).SingleLine()
-			})
+			adv := a.glassButton(c, "s3-r2-advanced", advLabel, glassControlNeutral, icon, true).
+				Expanded(a.s3R2Advanced).Disabled(a.addHostBusy)
 			if adv.Clicked() && !a.addHostBusy {
 				a.s3R2Advanced = !a.s3R2Advanced
 			}

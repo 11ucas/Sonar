@@ -78,7 +78,6 @@ func TestLiquidGlassSpringSettleTimes(t *testing.T) {
 		name string
 		opts ui.SpringOptions
 	}{
-		{"switchKnobAnim", switchKnobAnim.Spring},
 		{"glassLensSpringAnim", glassLensSpringAnim.Spring},
 	} {
 		settle := tc.opts.SettleTime()
@@ -131,7 +130,7 @@ func TestLiquidGlassSegmentedLensAndSwitchRender(t *testing.T) {
 	tt.Frame()
 	tt.Advance(55 * time.Millisecond)
 	midSwitch := cloneImage(tt.Image())
-	tt.Advance(230 * time.Millisecond)
+	tt.Advance(800 * time.Millisecond)
 	settledSwitch := cloneImage(tt.Image())
 	if imagesEqual(midSwitch, settledSwitch) {
 		t.Fatal("expected refracting switch knob mid-travel frame to differ from settled frame")

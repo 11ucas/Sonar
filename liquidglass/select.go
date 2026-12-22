@@ -33,13 +33,26 @@ type SelectOptions struct {
 	Style Style
 	// Label is the accessible name of the select trigger.
 	Label string
+	// Disabled prevents opening the list.
+	Disabled bool
 	// Icon is shown in the trigger when the chosen option has no icon.
 	Icon *ui.SVG
+	// TriggerLeading builds optional leading content shown before the
+	// trigger's label, such as an icon for the chosen value. When set it
+	// replaces the chosen option's icon in the trigger; option icons still
+	// render in the list. It receives the library's context and the value
+	// currently displayed by the trigger (the frozen value while the list
+	// folds closed). It renders content into the trigger's current parent.
+	TriggerLeading func(c *ui.Context, value string)
 	// Width is the width of the trigger and of the expanding list; zero
 	// uses 220 DIPs.
 	Width float32
+	// Height is the height of the trigger; zero uses 44 DIPs.
+	Height float32
 	// OnChange runs when the chosen value changes.
 	OnChange func(string)
+	// OnOpenChange runs when the list opens or closes.
+	OnOpenChange func(bool)
 }
 
 const (
@@ -69,7 +82,11 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 	if width <= 0 {
 		width = 220
 	}
-	style := opts.Style.withDefaults(scope, selectTriggerH/2)
+	triggerH := opts.Height
+	if triggerH <= 0 {
+		triggerH = selectTriggerH
+	}
+	style := opts.Style.withDefaults(scope, triggerH/2)
 	mat := glassMaterial(scope, style, false)
 
 	innerPad := selectPanelPad + selectBorder
@@ -97,12 +114,13 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 		groupCount++
 	}
 	fullH := 2*innerPad + contentH
-	if fullH < selectTriggerH {
-		fullH = selectTriggerH
+	if fullH < triggerH {
+		fullH = triggerH
 	}
 
 	root := ui.Box(c)
 	open := ui.Local(root, "open", func() bool { return false })
+	reportedOpen := ui.Local(root, "reported-open", func() bool { return false })
 	closing := ui.Local(root, "closing", func() bool { return false })
 	shown := ui.Local(root, "shown", func() bool { return false })
 	prev := ui.Local(root, "prev", func() string { return *value })
@@ -152,13 +170,13 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 	// is placed so that the chosen row's center coincides with the trigger's
 	// center, which means the list grows around the selection (upwards for a
 	// choice near the end, downwards for a choice near the start).
-	selectedRowCenter := selectTriggerH / 2
+	selectedRowCenter := triggerH / 2
 	if rc, ok := rowCenters[dispValue]; ok {
 		selectedRowCenter = rc
 	}
 	panelOffsetY := float32(0)
 	if _, ok := rowCenters[dispValue]; ok {
-		panelOffsetY = selectTriggerH/2 - selectedRowCenter
+		panelOffsetY = triggerH/2 - selectedRowCenter
 	}
 	if !*closing {
 		*frozenOffset = panelOffsetY
@@ -167,26 +185,31 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 	if *closing {
 		useOffset = *frozenOffset
 	}
-	startCenterY := selectTriggerH/2 - useOffset
+	startCenterY := triggerH/2 - useOffset
 
 	root.Children(func() {
 		sel := ui.SelectBaseOpen(c, value, open)
 		trig := sel.Trigger
-		trig.Width(width).Height(selectTriggerH).Radius(selectTriggerH/2).
+		trig.Width(width).Height(triggerH).Radius(triggerH/2).
 			Padding(0, 16).Row().Gap(10).AlignItems(ui.Center).
 			Border(1, t.Border.Alpha(0.7)).
 			Material(mat)
 		if opts.Label != "" {
 			trig.Label(opts.Label)
 		}
+		if opts.Disabled {
+			trig.Disabled(true)
+		}
 		trig.AnimatePose(poseFor(scope, trig.Pressed(), trig.Hovered(), 0.975, 1.015), spring(scope))
 		trig.Children(func() {
-			if selectedIcon != nil {
+			if opts.TriggerLeading != nil {
+				opts.TriggerLeading(c, dispValue)
+			} else if selectedIcon != nil {
 				ui.Icon(c, selectedIcon).Size(18, 18).TextColor(t.Text)
 			}
 			ui.Text(c, selectedLabel).FontSize(14).TextColor(t.Text).SingleLine().Grow(1)
 			ui.Icon(c, selectChevrons).Size(16, 16).TextColor(t.TextMuted)
-			pointerGlow(c, trig, scope, selectTriggerH/2)
+			pointerGlow(c, trig, scope, triggerH/2)
 		})
 
 		// The trigger melts away as the drop opens and returns as it closes.
@@ -230,12 +253,12 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 		val := clampFloat32(h, 0, 1)
 		bulge := 4 * val * (1 - val)
 		blobW := width * (1 + 0.055*bulge)
-		blobH := lerp32(selectTriggerH, fullH, hh)
+		blobH := lerp32(triggerH, fullH, hh)
 		centerX := width / 2
 		centerY := startCenterY + (fullH/2-startCenterY)*hh
 		blobX := centerX - blobW/2
 		blobY := centerY - blobH/2
-		corner := min(min(blobW, blobH)/2, selectTriggerH/2)
+		corner := min(min(blobW, blobH)/2, triggerH/2)
 
 		settle := clamp01((val - 0.58) / 0.34)
 		settleSmooth := settle * settle * (3 - 2*settle)
@@ -334,6 +357,13 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 			})
 		})
 		*shown = panel.Valid()
+		logicalOpen := *open && !*closing
+		if logicalOpen != *reportedOpen {
+			*reportedOpen = logicalOpen
+			if opts.OnOpenChange != nil {
+				opts.OnOpenChange(logicalOpen)
+			}
+		}
 	})
 	return root
 }

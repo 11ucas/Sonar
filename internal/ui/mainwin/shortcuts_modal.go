@@ -148,24 +148,8 @@ func (a *App) viewShortcutsModal(c *ui.Context) {
 			ui.Icon(c, theme.IconLogo).Size(16, 16).TextColor(p.IconBrand)
 			ui.Text(c, a.t("shortcuts.title")).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
 			ui.Spacer(c)
-			searchField := ui.Row(c).Width(200).Height(28).PaddingX(8).AlignItems(ui.Center).Gap(6).
-				Background(p.BgInput).Border(1, p.BorderDefault).Radius(6)
-			searchField.Children(func() {
-				ui.Icon(c, theme.IconSearch).Size(13, 13).TextColor(p.TextMuted)
-				a.styledTextInput(c, &a.shortcutsQuery).
-					Placeholder(a.t("shortcuts.filter_placeholder"))
-			})
-			a.highlightFocusedInputFrame(searchField)
-			customize := ui.Row(c).Height(28).PaddingX(9).Radius(6).
-				Border(1, p.BorderDefault).AlignItems(ui.Center).Gap(5).Cursor(ui.CursorPointer)
-			if customize.Hovered() {
-				customize.Background(p.BgHover).Border(1, p.BorderStrong)
-			}
-			customize.Children(func() {
-				ui.Icon(c, theme.IconKeyboard).Size(12, 12).TextColor(p.TextSecondary)
-				ui.Text(c, a.t("settings.shortcuts_customize")).FontSize(11.5).
-					FontWeight(500).TextColor(p.TextSecondary).SingleLine()
-			})
+			a.glassSearchField(c, "shortcuts-modal-filter", &a.shortcutsQuery, a.t("shortcuts.title"), a.t("shortcuts.filter_placeholder")).Width(220)
+			customize := a.glassButton(c, "shortcuts-modal-customize", a.t("settings.shortcuts_customize"), glassControlNeutral, theme.IconKeyboard, true)
 			if customize.Clicked() {
 				a.shortcutsOpen = false
 				a.OpenSettingsModal(SettingsTabShortcuts)

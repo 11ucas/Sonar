@@ -109,33 +109,16 @@ func (a *App) viewMacOSPermissionModal(c *ui.Context) {
 		ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 		ui.Row(c).FillWidth().Padding(16, 24).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Spacer(c)
-			later := ui.Row(c.Key("macos-fda-later")).Height(32).PaddingX(14).
-				AlignItems(ui.Center).Justify(ui.Center).Radius(7).
-				Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer).Children(func() {
-				ui.Text(c, a.t("macos.fda.later")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary)
-			})
+			later := a.glassButton(c, "macos-fda-later", a.t("macos.fda.later"), glassControlNeutral, nil, true)
 			if later.Clicked() {
 				a.macPermissionOpen = false
 			}
 
-			guide := ui.Row(c.Key("macos-fda-guide")).Height(32).PaddingX(14).
-				AlignItems(ui.Center).Justify(ui.Center).Radius(7).
-				Background(p.TechBlue).Cursor(ui.CursorPointer)
+			label := a.t("macos.fda.grant")
 			if a.macPermissionBusy {
-				guide.Background(p.BgActive)
+				label = a.t("macos.fda.opening")
 			}
-			guide.Children(func() {
-				label := a.t("macos.fda.grant")
-				if a.macPermissionBusy {
-					label = a.t("macos.fda.opening")
-				}
-				fg := ui.Hex("#FFFFFF")
-				if a.macPermissionBusy {
-					fg = p.TextMuted
-				}
-				ui.Icon(c, theme.IconExternal).Size(13, 13).TextColor(fg)
-				ui.Text(c, label).FontSize(12.5).FontWeight(600).TextColor(fg)
-			})
+			guide := a.glassButton(c, "macos-fda-guide", label, glassControlAccent, theme.IconExternal, true).Disabled(a.macPermissionBusy)
 			if guide.Clicked() && !a.macPermissionBusy {
 				a.macPermissionOpen = false
 				a.OpenMacOSPermissionGuide()
@@ -184,16 +167,7 @@ func (a *App) viewMacOSPermissionSettings(c *ui.Context) {
 				if a.macPermissionBusy {
 					label = a.t("macos.fda.opening")
 				}
-				btn := ui.Row(c.Key("settings:macos-fda")).Height(30).PaddingX(12).Gap(6).
-					AlignItems(ui.Center).Justify(ui.Center).Radius(7).
-					Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-				if btn.Hovered() && !a.macPermissionBusy {
-					btn.Background(p.BgHover).Border(1, p.BorderStrong)
-				}
-				btn.Children(func() {
-					ui.Icon(c, theme.IconExternal).Size(12, 12).TextColor(p.TextSecondary)
-					ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(p.TextPrimary)
-				})
+				btn := a.glassButton(c, "settings:macos-fda", label, glassControlNeutral, theme.IconExternal, true).Disabled(a.macPermissionBusy)
 				if btn.Clicked() && !a.macPermissionBusy {
 					a.OpenMacOSPermissionGuide()
 				}

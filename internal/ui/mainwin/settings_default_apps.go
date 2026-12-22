@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	lg "github.com/11ucas/mygo-liquid-glass"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/ui/theme"
@@ -82,17 +83,21 @@ func (a *App) viewSettingsDefaultApps(c *ui.Context) {
 						ui.Text(c, a.t("settings.git_open_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
 						ui.Text(c, a.t("settings.git_open_desc")).FontSize(11.5).TextColor(p.TextMuted)
 					})
-					ui.Row(c).Shrink(0).Padding(2).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).Gap(2).Children(func() {
-						if a.segBtn(c, "git-quick-open", "vscode", a.t("settings.git_open_vscode"), gitMode == config.GitQuickOpenVSCode).Clicked() {
-							a.SetGitQuickOpenApp(config.GitQuickOpenVSCode)
-						}
-						if a.segBtn(c, "git-quick-open", "zed", a.t("settings.git_open_zed"), gitMode == config.GitQuickOpenZed).Clicked() {
-							a.SetGitQuickOpenApp(config.GitQuickOpenZed)
-						}
-						if a.segBtn(c, "git-quick-open", "off", a.t("settings.git_open_off"), gitMode == config.GitQuickOpenOff).Clicked() {
-							a.SetGitQuickOpenApp(config.GitQuickOpenOff)
-						}
-					})
+					idx := 0
+					modes := []string{config.GitQuickOpenVSCode, config.GitQuickOpenZed, config.GitQuickOpenOff}
+					switch gitMode {
+					case config.GitQuickOpenZed:
+						idx = 1
+					case config.GitQuickOpenOff:
+						idx = 2
+					}
+					if a.glassSegmented(c, "git-quick-open", &idx, []string{
+						a.t("settings.git_open_vscode"),
+						a.t("settings.git_open_zed"),
+						a.t("settings.git_open_off"),
+					}, a.t("settings.git_open_title")) {
+						a.SetGitQuickOpenApp(modes[idx])
+					}
 				})
 			})
 
@@ -104,7 +109,7 @@ func (a *App) viewSettingsDefaultApps(c *ui.Context) {
 				})
 
 				cats := config.DefaultAppCategories()
-				for idx, cat := range cats {
+				for _, cat := range cats {
 					cat := cat
 					ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 					ui.Row(c.Key("default-app-row:"+cat)).FillWidth().Padding(11, 16).AlignItems(ui.Center).Gap(14).Children(func() {
@@ -115,7 +120,7 @@ func (a *App) viewSettingsDefaultApps(c *ui.Context) {
 							}
 						})
 
-						a.viewDefaultAppSelect(c, idx, cat)
+						a.viewDefaultAppSelect(c, cat)
 					})
 				}
 			})
@@ -123,114 +128,39 @@ func (a *App) viewSettingsDefaultApps(c *ui.Context) {
 	})
 }
 
-func (a *App) viewDefaultAppSelect(c *ui.Context, idx int, cat string) {
-	p := a.palette
+func (a *App) viewDefaultAppSelect(c *ui.Context, cat string) {
 	configured := a.DefaultAppForCategory(cat)
 	hasCustom := configured.IsConfigured()
 
 	curVal := defaultAppOptSystem
-	displayName := a.t("settings.default_app_system")
 	if hasCustom {
 		curVal = defaultAppOptCurrent
-		displayName = configured.DisplayName()
 	}
 
 	selVal := curVal
-	openFlag := &a.settingsDefaultAppOpen[idx]
-	sel := ui.SelectBaseOpen(c.Key("default-app-select:"+cat), &selVal, openFlag)
-
-	targetTriggerBg := p.BgHover
-	targetTriggerBorder := p.BorderDefault
-	if *openFlag {
-		targetTriggerBg = p.BgActive
-		targetTriggerBorder = p.BorderStrong
-	} else if sel.Trigger.Hovered() {
-		targetTriggerBorder = p.BorderStrong
+	options := []lg.SelectOption{
+		{Value: defaultAppOptSystem, Label: a.t("settings.default_app_system")},
 	}
-	triggerBg := sel.Trigger.AnimateColor("bg", targetTriggerBg, hoverColorAnim)
-	triggerBorder := sel.Trigger.AnimateColor("border", targetTriggerBorder, hoverColorAnim)
+	if hasCustom {
+		options = append(options, lg.SelectOption{Value: defaultAppOptCurrent, Label: configured.DisplayName()})
+	}
+	options = append(options, lg.SelectOption{Value: defaultAppOptChoose, Label: a.t("settings.default_app_choose")})
 
-	sel.Trigger.Width(182).Height(30).PaddingX(10).Radius(7).
-		Background(triggerBg).Border(1, triggerBorder).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6).
-		Cursor(ui.CursorPointer).Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(6).Children(func() {
-			if hasCustom {
-				a.viewAppIcon(c, configured.Path, 14, 32)
+	var leading func(*ui.Context, string)
+	if hasCustom {
+		leading = func(lc *ui.Context, value string) {
+			if value == defaultAppOptCurrent {
+				a.viewAppIcon(lc, configured.Path, 14, 32)
 			}
-			ui.Text(c, displayName).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-		})
-		a.viewAnimatedChevron(c, "default-app-chevron:"+cat, *openFlag, 12, p.TextMuted)
-	})
-
-	sel.Popup(func(panel ui.Element) {
-		panel.Width(196).Margin(4, 0, 0, 0).Padding(4).Radius(8).
-			Transition(dropdownTransition)
-		a.styleGlassPanel(panel)
-
-		type selectOpt struct {
-			id       string
-			label    string
-			selected bool
-			appPath  string
-			hasIcon  bool
 		}
-		opts := []selectOpt{
-			{id: defaultAppOptSystem, label: a.t("settings.default_app_system"), selected: !hasCustom},
-		}
-		if hasCustom {
-			opts = append(opts, selectOpt{
-				id:       defaultAppOptCurrent,
-				label:    configured.DisplayName(),
-				selected: true,
-				appPath:  configured.Path,
-				hasIcon:  true,
-			})
-		}
-		opts = append(opts, selectOpt{
-			id:    defaultAppOptChoose,
-			label: a.t("settings.default_app_choose"),
-		})
+	}
+	a.glassSelect(c, "default-app-select:"+cat, &selVal, options, 204, a.t(defaultAppCategoryLabelKey(cat)), leading)
 
-		for _, opt := range opts {
-			item := sel.Item(opt.id).FillWidth().Height(28).PaddingX(9).Radius(6).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Cursor(ui.CursorPointer)
-			targetBg := transparentOf(p.BgHover)
-			targetFg := p.TextSecondary
-			weight := 400
-			if opt.selected {
-				targetBg = popupSelectedBackground(p)
-				targetFg = p.TextPrimary
-				weight = 500
-			} else if item.Highlighted() || item.Hovered() {
-				targetBg = popupHoverBackground(p)
-				targetFg = p.TextPrimary
-			}
-			bg := item.AnimateColor("bg", targetBg, hoverColorAnim)
-			fg := item.AnimateColor("fg", targetFg, hoverColorAnim)
-			if bg.A > 0 {
-				item.Background(bg)
-			}
-			item.Children(func() {
-				ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(6).Children(func() {
-					if opt.hasIcon {
-						a.viewAppIcon(c, opt.appPath, 14, 32)
-					}
-					ui.Text(c, opt.label).FontSize(12.5).FontWeight(weight).TextColor(fg).SingleLine()
-				})
-				if opt.selected {
-					ui.Text(c, "✓").FontSize(11.5).FontWeight(600).TextColor(p.TextPrimary)
-				}
-			})
-		}
-	})
-
-	if sel.Trigger.Changed() || selVal != curVal {
+	if selVal != curVal {
 		switch selVal {
 		case defaultAppOptSystem:
 			a.SetDefaultAppForCategory(cat, config.DefaultAppConfig{})
 		case defaultAppOptChoose:
-			*openFlag = false
 			a.openAppPickerModal(cat)
 		}
 	}
@@ -419,17 +349,15 @@ func (a *App) viewAppPickerModal(c *ui.Context) {
 
 		// Search input
 		ui.Box(c).FillWidth().Padding(0, 18, 10, 18).Children(func() {
-			searchBox := ui.Row(c).FillWidth().Height(34).PaddingX(10).AlignItems(ui.Center).Gap(8).
-				Background(p.BgInput).Border(1, p.BorderDefault).Radius(7)
-			searchBox.Children(func() {
-				ui.Icon(c, theme.IconSearch).Size(14, 14).TextColor(p.TextMuted)
-				inp := a.styledTextInput(c, &a.appPickerQuery).Placeholder(a.t("settings.app_picker_search"))
-				if a.appPickerFocusReq {
-					inp.Focus(ui.FocusOptions{PreventScroll: true})
-					a.appPickerFocusReq = false
-				}
-			})
-			a.highlightFocusedInputFrame(searchBox)
+			scope := a.glassScope(c)
+			lg.SearchField(c.Key("app-picker-search"), &a.appPickerQuery, lg.SearchFieldOptions{
+				Scope:       &scope,
+				Label:       a.t("settings.app_picker_title"),
+				Placeholder: a.t("settings.app_picker_search"),
+				FocusColor:  p.AccentInfo,
+				AutoFocus:   a.appPickerFocusReq,
+			}).FillWidth()
+			a.appPickerFocusReq = false
 		})
 
 		// List body
@@ -490,26 +418,12 @@ func (a *App) viewAppPickerModal(c *ui.Context) {
 		// Footer
 		ui.Row(c).FillWidth().Padding(12, 18).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 			Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-			browseBtn := ui.Row(c.Key("app-picker-browse")).Height(30).PaddingX(12).AlignItems(ui.Center).Justify(ui.Center).
-				Radius(6).Background(p.BgCanvas).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-			if browseBtn.Hovered() {
-				browseBtn.Background(p.BgHover).Border(1, p.BorderStrong)
-			}
-			browseBtn.Children(func() {
-				ui.Text(c, a.t("settings.app_picker_browse")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-			})
+			browseBtn := a.glassButton(c, "app-picker-browse", a.t("settings.app_picker_browse"), glassControlNeutral, nil, true)
 			if browseBtn.Clicked() {
 				a.browseCustomAppForCategory()
 			}
 
-			cancelBtn := ui.Row(c.Key("app-picker-cancel")).Height(30).PaddingX(12).AlignItems(ui.Center).Justify(ui.Center).
-				Radius(6).Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-			if cancelBtn.Hovered() {
-				cancelBtn.Background(p.BgHover).Border(1, p.BorderStrong)
-			}
-			cancelBtn.Children(func() {
-				ui.Text(c, a.t("settings.app_picker_cancel")).FontSize(12).TextColor(p.TextSecondary).SingleLine()
-			})
+			cancelBtn := a.glassButton(c, "app-picker-cancel", a.t("settings.app_picker_cancel"), glassControlNeutral, nil, true)
 			if cancelBtn.Clicked() {
 				a.closeAppPickerModal()
 			}

@@ -485,7 +485,6 @@ type App struct {
 	syncDraft                   syncDraftState
 	syncDraftErr                string
 	syncRulePicker              string
-	syncSelectOpen              map[string]*bool
 	syncDeviceSelectOpen        bool
 	syncFolderPickerOpen        bool
 	syncFolderPicker            *syncFolderPickerState
@@ -498,7 +497,6 @@ type App struct {
 	settingsTab            string
 	settingsAppResourceTab string
 	settingsLangOpen       bool
-	settingsDefaultAppOpen [9]bool
 	versionCopiedAt        time.Time
 	settingsDevices        []engine.HostDevice
 	settingsDevicesErr     string
