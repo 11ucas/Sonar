@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/11ucas/sonar/internal/i18n"
@@ -144,7 +145,6 @@ func TestSafeMenuAcceleratorProtectsTextInputs(t *testing.T) {
 		shortcut.ActionNewFolder,
 		shortcut.ActionNewFile,
 		shortcut.ActionCloseTabOrWindow,
-		shortcut.ActionCloseWindow,
 		shortcut.ActionViewList,
 		shortcut.ActionViewGrid,
 		shortcut.ActionViewTree,
@@ -162,6 +162,19 @@ func TestSafeMenuAcceleratorProtectsTextInputs(t *testing.T) {
 		if got := safeMenuAccelerator(km, id); got == "" {
 			t.Fatalf("expected safe accelerator for %s, got empty string", id)
 		}
+	}
+
+	// ActionCloseWindow only defines a default shortcut on darwin.
+	if runtime.GOOS == "darwin" {
+		if got := safeMenuAccelerator(km, shortcut.ActionCloseWindow); got == "" {
+			t.Fatalf("expected safe accelerator for %s on darwin, got empty string", shortcut.ActionCloseWindow)
+		}
+	}
+	darwinKM := shortcut.NewKeymap(map[string][]string{
+		shortcut.ActionCloseWindow: {"Alt+CmdOrCtrl+W"},
+	}, "")
+	if got := safeMenuAccelerator(darwinKM, shortcut.ActionCloseWindow); got == "" {
+		t.Fatalf("expected safe accelerator for explicit %s binding, got empty string", shortcut.ActionCloseWindow)
 	}
 }
 
