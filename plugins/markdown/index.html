@@ -45,11 +45,19 @@
   .doc a:hover { text-decoration: underline; }
   .doc ul, .doc ol { padding-left: 22px; margin: 10px 0; }
   .doc li { margin: 4px 0; line-height: 1.62; }
-  .doc li input[type="checkbox"] { margin-right: 6px; accent-color: var(--accent-info); }
   .doc ul[data-type="taskList"] { list-style: none; padding-left: 4px; }
-  .doc ul[data-type="taskList"] li[data-type="taskItem"] { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0; }
-  .doc ul[data-type="taskList"] li[data-type="taskItem"] > input[type="checkbox"] { margin: 5px 0 0; flex-shrink: 0; }
-  .doc ul[data-type="taskList"] li[data-type="taskItem"] > p { margin: 0; flex: 1; min-width: 0; }
+  .doc ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0; }
+  .doc ul[data-type="taskList"] li > label { margin: 5px 0 0; flex-shrink: 0; display: inline-flex; align-items: center; user-select: none; }
+  .doc ul[data-type="taskList"] li > label input[type="checkbox"] {
+    appearance: none; -webkit-appearance: none; width: 14px; height: 14px; margin: 0;
+    border: 1.5px solid var(--border-strong); border-radius: 4px; background: transparent; cursor: pointer; position: relative;
+  }
+  .doc ul[data-type="taskList"] li > label input[type="checkbox"]:checked { background: var(--accent-info); border-color: var(--accent-info); }
+  .doc ul[data-type="taskList"] li > label input[type="checkbox"]:checked::after {
+    content: ''; position: absolute; left: 3.5px; top: 1px; width: 4px; height: 8px;
+    border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+  }
+  .doc ul[data-type="taskList"] li > p, .doc ul[data-type="taskList"] li > div { margin: 0; flex: 1; min-width: 0; }
   .doc blockquote {
     margin: 12px 0; padding: 6px 14px; border-left: 3px solid var(--accent-info);
     background: var(--bg-sidebar); border-radius: 0 6px 6px 0; color: var(--text-secondary);
@@ -602,12 +610,14 @@ function decorateImages(doc) {
 }
 
 function decorateTaskLists(doc) {
-  doc.querySelectorAll('li[data-type="taskItem"]').forEach((li) => {
+  doc.querySelectorAll('ul[data-type="taskList"] > li').forEach((li) => {
+    const label = document.createElement("label");
     const cb = document.createElement("input");
     cb.type = "checkbox";
     cb.disabled = true;
     cb.checked = li.getAttribute("data-checked") === "true";
-    li.insertBefore(cb, li.firstChild);
+    label.append(cb, document.createElement("span"));
+    li.insertBefore(label, li.firstChild);
   });
 }
 
