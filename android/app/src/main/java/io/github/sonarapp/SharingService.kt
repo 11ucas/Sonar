@@ -83,6 +83,9 @@ class SharingService : Service() {
             error = status.optString("Error"),
             url = status.optString("InviteURL"),
             needsReset = status.optBoolean("NeedsReset"),
+            lanAvailable = status.optBoolean("LANAvailable"),
+            lanAddr = status.optString("LANAddr"),
+            lanError = status.optString("LANError"),
         )
     }
 

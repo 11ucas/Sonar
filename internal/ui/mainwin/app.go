@@ -543,6 +543,7 @@ type App struct {
 	connectTab             string
 	connectStatus          engine.ConnectStatus
 	connectPeers           []daemon.PeerRecord
+	connectPeerActivities  []daemon.PeerActivity
 	connectErr             string
 	connectBusy            bool
 	connectQR              *ui.Bitmap

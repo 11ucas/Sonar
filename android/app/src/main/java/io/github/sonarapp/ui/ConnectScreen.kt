@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import io.github.sonarapp.MainViewModel
 import io.github.sonarapp.Peer
 import io.github.sonarapp.ShareState
+import io.github.sonarapp.peerPathLabel
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun ConnectScreen(
@@ -54,6 +57,13 @@ internal fun ConnectScreen(
     val online = share.running && share.state == "online"
     val reconnecting = share.running && !online && share.state != "error"
     val sharedFolders = model.folders.filter { it.allowed && it.folder.shared }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            model.refreshPeers()
+            delay(2000)
+        }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -332,6 +342,17 @@ private fun ActiveHero(
             modifier = Modifier.padding(start = 19.dp),
         )
         if (online) {
+            val lanText = if (share.lanAvailable) {
+                if (share.lanAddr.isNotEmpty()) "局域网直连已开启 · ${share.lanAddr}" else "局域网直连已开启"
+            } else {
+                "局域网直连不可用，已配对电脑将经中转连接"
+            }
+            Text(
+                lanText,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (share.lanAvailable) colors.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 19.dp, top = 2.dp),
+            )
             if (model.peers.isEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -366,6 +387,16 @@ private fun ActiveHero(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                peerPathLabel(peer.path),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = when (peer.path) {
+                                    "lan" -> colors.success
+                                    "relay" -> colors.warning
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
                             )
                         }
                         Icon(

@@ -25,7 +25,15 @@ internal data class Peer(
     val name: String,
     val platform: String = "",
     val pairedAt: Long = 0,
+    val path: String = "",
+    val address: String = "",
 )
+
+internal fun peerPathLabel(path: String): String = when (path) {
+    "lan" -> "局域网直连"
+    "relay" -> "经中转"
+    else -> "未连接"
+}
 
 internal data class FolderItem(val folder: Folder, val allowed: Boolean)
 
@@ -91,6 +99,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    fun refreshPeers() {
+        viewModelScope.launch { refreshDevicesNow() }
+    }
+
     private suspend fun refreshDevicesNow() {
         peers = withContext(Dispatchers.IO) {
             runCatching {
@@ -102,6 +114,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                         name = peer.optString("name"),
                         platform = peer.optString("platform"),
                         pairedAt = peer.optLong("pairedAt"),
+                        path = peer.optString("path"),
+                        address = peer.optString("address"),
                     )
                 }.sortedWith(compareByDescending<Peer> { it.pairedAt }.thenBy { it.name.lowercase() })
             }.getOrDefault(emptyList())

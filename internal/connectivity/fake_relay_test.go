@@ -22,9 +22,10 @@ import (
 type fakeRelay struct {
 	server *httptest.Server
 
-	mu           sync.Mutex
-	rooms        map[string]*fakeRelayRoom
-	controlOpens map[string]int
+	mu            sync.Mutex
+	rooms         map[string]*fakeRelayRoom
+	controlOpens  map[string]int
+	clientSession map[string]int
 }
 
 type fakeRelayRoom struct {
@@ -65,7 +66,7 @@ type fakeSocket struct {
 
 func newFakeRelay(t *testing.T) *fakeRelay {
 	t.Helper()
-	relay := &fakeRelay{rooms: make(map[string]*fakeRelayRoom), controlOpens: make(map[string]int)}
+	relay := &fakeRelay{rooms: make(map[string]*fakeRelayRoom), controlOpens: make(map[string]int), clientSession: make(map[string]int)}
 	relay.server = httptest.NewServer(http.HandlerFunc(relay.serveHTTP))
 	t.Cleanup(relay.server.Close)
 	return relay
@@ -236,6 +237,7 @@ func (f *fakeRelay) serveSessions(w http.ResponseWriter, r *http.Request, room *
 		peerHash:  peerHash,
 	}
 	room.sessions[session.id] = session
+	f.clientSession[room.id]++
 	ticket := fakeToken(32)
 	room.tickets[fakeHash(ticket)] = &fakeRelayTicket{
 		sessionID: session.id,
@@ -451,6 +453,29 @@ func (f *fakeRelay) controlCount(roomID string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.controlOpens[roomID]
+}
+
+func (f *fakeRelay) clientSessionCount(roomID string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.clientSession[roomID]
+}
+
+func (f *fakeRelay) dropTunnels(roomID string) {
+	f.mu.Lock()
+	room := f.rooms[roomID]
+	var sockets []*fakeSocket
+	if room != nil {
+		for _, tunnels := range room.tunnels {
+			for _, socket := range tunnels {
+				sockets = append(sockets, socket)
+			}
+		}
+	}
+	f.mu.Unlock()
+	for _, socket := range sockets {
+		_ = socket.close(websocket.StatusGoingAway, "relay tunnels reset")
+	}
 }
 
 func (s *fakeSocket) send(data []byte) error {

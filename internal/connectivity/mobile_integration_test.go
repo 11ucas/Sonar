@@ -57,6 +57,25 @@ func TestMobileHostAcceptsDesktop(t *testing.T) {
 	if _, err := phone.ListDir(ctx, "/Shared/../private"); err == nil {
 		t.Fatal("noncanonical path reached the provider")
 	}
+	if mobileShareStatus(t, app).LANAvailable {
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) && phone.ConnectionPath().Mode != provider.ConnectionPathLAN {
+			time.Sleep(25 * time.Millisecond)
+		}
+		if phone.ConnectionPath().Mode != provider.ConnectionPathLAN {
+			t.Fatalf("phone desktop did not switch to LAN direct: %+v", phone.ConnectionPath())
+		}
+		if _, err := phone.ListDir(ctx, "/"); err != nil {
+			t.Fatalf("LAN direct list failed: %v", err)
+		}
+		rawPeers, err := app.ListPeersJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(rawPeers, `"path":"lan"`) {
+			t.Fatalf("Android peer list did not expose LAN path: %s", rawPeers)
+		}
+	}
 	body, _, err := phone.OpenRead(ctx, "/Shared/file.txt", provider.ReadRange{Length: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -105,8 +124,11 @@ func TestMobileHostAcceptsDesktop(t *testing.T) {
 }
 
 type testMobileStatus struct {
-	State     string
-	InviteURL string
+	State        string
+	InviteURL    string
+	LANAvailable bool
+	LANAddr      string
+	LANError     string
 }
 
 func mobileShareStatus(t *testing.T, app *mobile.Client) testMobileStatus {

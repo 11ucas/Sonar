@@ -418,6 +418,20 @@ func (a *App) viewConnectLinkTab(c *ui.Context, status engine.ConnectStatus) {
 				})
 				ui.Text(c, a.t("settings.connect_link_hint")).FontSize(10.5).
 					TextColor(p.TextMuted).TextAlign(ui.Center)
+				ui.Row(c).FillWidth().Padding(7, 10).Radius(9).Background(p.BgCanvas).
+					Border(1, p.BorderSubtle).AlignItems(ui.Center).Gap(7).Children(func() {
+					dot := p.TextMuted
+					label := a.t("settings.connect_lan_unavailable")
+					if status.LANAvailable {
+						dot = p.AccentSuccess
+						label = a.tf("settings.connect_lan_ready", status.LANAddr)
+					}
+					ui.Box(c).Size(6, 6).Radius(99).Background(dot)
+					text := ui.Text(c, label).FontSize(10.5).TextColor(p.TextSecondary).Grow(1).SingleLine()
+					if status.LANError != "" {
+						a.glassTooltip(c, text, status.LANError)
+					}
+				})
 			} else if online {
 				ui.Column(c).Padding(20, 0, 8, 0).AlignItems(ui.Center).Gap(8).Children(func() {
 					ui.Text(c, a.t("settings.connect_generating")).FontSize(11.5).
@@ -498,8 +512,11 @@ func (a *App) viewConnectPairedTab(c *ui.Context) {
 							time.Unix(peer.PairedAt, 0).Format("2006-01-02 15:04")))
 					}
 					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, name).FontSize(12.5).FontWeight(500).
-							TextColor(p.TextPrimary).SingleLine()
+						ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+							ui.Text(c, name).FontSize(12.5).FontWeight(500).
+								TextColor(p.TextPrimary).SingleLine()
+							a.viewConnectPeerPathBadge(c, peer.Fingerprint)
+						})
 						ui.Text(c, strings.Join(meta, " · ")).FontSize(10.5).
 							TextColor(p.TextMuted).SingleLine()
 						if fp := shortFingerprint(peer.Fingerprint); fp != "" {

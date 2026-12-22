@@ -39,6 +39,8 @@ type DaemonConfig struct {
 	AdvertisedCapabilities *provider.Capabilities `json:"capabilities,omitempty"`
 	// ClientToken is attached by Engine from a 0600 file and never serialized here.
 	ClientToken string `json:"-"`
+	// IdentityDir is attached by Engine for direct LAN candidate caching and never serialized here.
+	IdentityDir string `json:"-"`
 }
 
 // IsRelay reports whether this host is reached through Sonar Connect.
@@ -110,10 +112,11 @@ func PairWithDaemon(ctx context.Context, endpoint, pairingCode, clientName strin
 // DaemonProvider connects to a paired remote Sonar daemon over mTLS with pinned certificate verification.
 // Implements file access and negotiated system search.
 type DaemonProvider struct {
-	cfg     DaemonConfig
-	client  *http.Client
-	online  atomic.Bool
-	initErr error
+	cfg           DaemonConfig
+	client        *http.Client
+	pathTransport *connectivity.PathTransport
+	online        atomic.Bool
+	initErr       error
 
 	capsMu sync.RWMutex
 	caps   provider.Capabilities
@@ -143,6 +146,7 @@ func NewDaemonProvider(cfg DaemonConfig, localID *daemon.Identity) *DaemonProvid
 func NewDaemonProviderWithToken(cfg DaemonConfig, localID *daemon.Identity, clientToken string) (*DaemonProvider, error) {
 	cfg.Endpoint = normalizeEndpoint(cfg.Endpoint)
 	var transport http.RoundTripper
+	var pathTransport *connectivity.PathTransport
 	if cfg.IsRelay() {
 		cfg.RelayURL = config.MigrateConnectRelayURL(cfg.RelayURL)
 		if cfg.RelayURL == "" {
@@ -157,10 +161,13 @@ func NewDaemonProviderWithToken(cfg DaemonConfig, localID *daemon.Identity, clie
 			RoomID:      cfg.RoomID,
 			Fingerprint: cfg.Fingerprint,
 			ClientToken: token,
+			HostID:      cfg.HostID,
+			IdentityDir: cfg.IdentityDir,
 		}, localID)
 		if err != nil {
 			return nil, err
 		}
+		pathTransport = relayTransport
 		transport = relayTransport
 	} else {
 		transport = &http.Transport{
@@ -175,7 +182,8 @@ func NewDaemonProviderWithToken(cfg DaemonConfig, localID *daemon.Identity, clie
 	}
 	cfg.Favorites = favorites.CloneOptional(cfg.Favorites)
 	dp := &DaemonProvider{
-		cfg: cfg,
+		cfg:           cfg,
+		pathTransport: pathTransport,
 		client: &http.Client{
 			Transport: transport,
 			Timeout:   20 * time.Second,
@@ -215,6 +223,22 @@ func (p *DaemonProvider) Config() DaemonConfig {
 	return cfg
 }
 func (p *DaemonProvider) IsRelay() bool { return p.cfg.IsRelay() }
+
+// ConnectionPath reports the active LAN/relay transport for relay-backed hosts.
+func (p *DaemonProvider) ConnectionPath() provider.ConnectionPath {
+	if p.pathTransport == nil {
+		return provider.ConnectionPath{}
+	}
+	return p.pathTransport.ConnectionPath()
+}
+
+// OnPathChange registers a listener for LAN/relay path transitions.
+func (p *DaemonProvider) OnPathChange(fn func(provider.ConnectionPath)) func() {
+	if p.pathTransport == nil {
+		return func() {}
+	}
+	return p.pathTransport.OnPathChange(fn)
+}
 
 // HostOS returns the last known operating system reported by the remote daemon.
 func (p *DaemonProvider) HostOS() string {
@@ -270,6 +294,9 @@ func (p *DaemonProvider) Ping(ctx context.Context) (daemon.InfoResponse, error) 
 		return daemon.InfoResponse{}, err
 	}
 	p.online.Store(true)
+	if p.pathTransport != nil {
+		_ = p.pathTransport.RefreshDirect(ctx)
+	}
 	p.capsMu.Lock()
 	p.caps = info.Capabilities
 	capsCopy := info.Capabilities

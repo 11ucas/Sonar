@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"time"
 
 	"github.com/11ucas/sonar/internal/connectivity"
+	"github.com/11ucas/sonar/internal/daemon"
 )
 
 func (c *Client) StartSharing(relay, secret, deviceName string, documents SharedDocuments) error {
@@ -55,16 +57,34 @@ func (c *Client) ListPeersJSON() (string, error) {
 		Fingerprint string `json:"fingerprint"`
 		PairedAt    int64  `json:"pairedAt,omitempty"`
 		LastSeenAt  int64  `json:"lastSeenAt,omitempty"`
+		Path        string `json:"path,omitempty"`
+		Address     string `json:"address,omitempty"`
 	}
+	activityByFingerprint := make(map[string]daemon.PeerActivity)
+	for _, activity := range c.eng.ConnectPeerActivities() {
+		activityByFingerprint[activity.Fingerprint] = activity
+	}
+	now := time.Now()
 	out := make([]peer, 0)
 	for _, record := range c.eng.ListConnectPeers() {
-		out = append(out, peer{
+		item := peer{
 			Name:        record.Name,
 			Platform:    record.Platform,
 			Fingerprint: record.Fingerprint,
 			PairedAt:    record.PairedAt,
 			LastSeenAt:  record.LastSeenAt,
-		})
+		}
+		if activity, ok := activityByFingerprint[record.Fingerprint]; ok && now.Sub(activity.LastSeenAt) <= 30*time.Second {
+			if activity.Listener == daemon.ListenerLAN {
+				item.Path = "lan"
+				if host, _, err := net.SplitHostPort(activity.RemoteAddr); err == nil {
+					item.Address = host
+				}
+			} else {
+				item.Path = "relay"
+			}
+		}
+		out = append(out, item)
 	}
 	return encodeJSON(out)
 }

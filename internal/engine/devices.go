@@ -23,6 +23,7 @@ const (
 	HostChangeAdded   = "added"
 	HostChangeUpdated = "updated"
 	HostChangeRemoved = "removed"
+	HostChangePath    = "path"
 )
 
 // HostDevice is the persisted or in-memory device view shown by Settings.
@@ -38,6 +39,7 @@ type HostDevice struct {
 	SessionOnly      bool
 	NeedsCredentials bool
 	Editable         bool
+	Path             provider.ConnectionPath
 }
 
 // HostEditState contains non-secret fields needed to populate the shared host editor.
@@ -104,6 +106,9 @@ func (e *Engine) ListHostDevices(ctx context.Context) ([]HostDevice, error) {
 		}
 		if bp, ok := p.(provider.BadgeProvider); ok {
 			device.Badge = bp.Badge()
+		}
+		if pp, ok := p.(provider.ConnectionPathProvider); ok {
+			device.Path = pp.ConnectionPath()
 		}
 		if persisted {
 			device.Location = hostRecordLocation(record)
@@ -388,10 +393,12 @@ func (e *Engine) UpdateDaemonHost(ctx context.Context, hostID provider.HostID, n
 		if err != nil {
 			return nil, fmt.Errorf("load Sonar Connect credentials: %w", err)
 		}
+		next.IdentityDir = e.identityDir
 		candidate, err := remote.NewDaemonProviderWithToken(next, e.Identity, token.Token)
 		if err != nil {
 			return nil, err
 		}
+		e.registerDaemonPathHook(candidate)
 		if existing, ok := e.activeProvider(hostID).(*remote.DaemonProvider); ok {
 			candidate.SetOnline(existing.Online())
 		}

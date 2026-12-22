@@ -29,6 +29,15 @@ type HostOptions struct {
 	HostSecret  string
 	ListenAddr  string
 	Server      *daemon.Server
+
+	// DisableLAN turns off the LAN-facing mTLS listener. Relay remains available.
+	DisableLAN bool
+	// LANListenAddr optionally overrides the LAN listener bind address
+	// (default ":0", dual-stack when available). Useful for tests and restricted environments.
+	LANListenAddr string
+	// CandidateAddresses optionally overrides the LAN addresses advertised to
+	// paired clients. Defaults to enumerating private interface addresses.
+	CandidateAddresses func() []string
 }
 
 // HostStatus is a snapshot for Settings and CLI output.
@@ -38,6 +47,10 @@ type HostStatus struct {
 	RoomID     string
 	Error      string
 	NeedsReset bool
+
+	LANAvailable bool
+	LANAddr      string
+	LANError     string
 }
 
 // InviteInfo describes the active connection invitation shown as QR/link.
@@ -63,6 +76,12 @@ type Host struct {
 	nextConn   uint64
 	listeners  map[uint64]func(HostStatus)
 	nextListen uint64
+
+	lanPort      int
+	lanIPv4Only  bool
+	lanAvailable bool
+	lanAddr      string
+	lanError     string
 }
 
 func NewHost(opts HostOptions) *Host {
@@ -103,10 +122,12 @@ func (h *Host) Start(ctx context.Context) error {
 		_ = lock.Close()
 		return err
 	}
+	h.opts.Server.SetDirectInfoProvider(h.DirectInfo)
 	if err := h.opts.Server.Start(h.opts.ListenAddr); err != nil {
 		_ = lock.Close()
 		return err
 	}
+	h.startLANListener()
 
 	runCtx, cancel := context.WithCancel(ctx)
 	h.mu.Lock()
@@ -114,7 +135,7 @@ func (h *Host) Start(ctx context.Context) error {
 	h.lock = lock
 	h.cancel = cancel
 	h.done = make(chan struct{})
-	h.status = HostStatus{State: HostReconnecting, RelayURL: worker.BaseURL()}
+	h.status = HostStatus{State: HostReconnecting, RelayURL: worker.BaseURL(), LANAvailable: h.lanAvailable, LANAddr: h.lanAddr, LANError: h.lanError}
 	done := h.done
 	h.mu.Unlock()
 	h.emitStatus()
@@ -162,6 +183,11 @@ func (h *Host) Stop() {
 	h.mu.Lock()
 	h.status = HostStatus{State: HostOffline}
 	h.worker = nil
+	h.lanPort = 0
+	h.lanIPv4Only = false
+	h.lanAvailable = false
+	h.lanAddr = ""
+	h.lanError = ""
 	h.mu.Unlock()
 	h.emitStatus()
 }
@@ -283,7 +309,7 @@ func (h *Host) ResetRoom(context.Context) error {
 	}
 	h.invite = nil
 	h.state = HostState{}
-	h.status = HostStatus{State: HostReconnecting}
+	h.status = HostStatus{State: HostReconnecting, LANAvailable: h.lanAvailable, LANAddr: h.lanAddr, LANError: h.lanError}
 	control := h.control
 	retry := h.retry
 	h.mu.Unlock()
@@ -330,6 +356,13 @@ func (h *Host) Pair(ctx context.Context, pair daemon.PairContext) (daemon.PairRe
 		RelayClientToken: clientToken,
 		ClientTokenHash:  hash,
 	}, nil
+}
+
+func (h *Host) PeerActivities() []daemon.PeerActivity {
+	if h.opts.Server == nil {
+		return nil
+	}
+	return h.opts.Server.PeerActivities()
 }
 
 func (h *Host) Peers() []daemon.PeerRecord {
@@ -519,7 +552,7 @@ func (h *Host) runControl(ctx context.Context) error {
 		h.mu.Unlock()
 		return context.Canceled
 	}
-	h.status = HostStatus{State: HostOnline, RelayURL: worker.BaseURL(), RoomID: state.RoomID}
+	h.status = HostStatus{State: HostOnline, RelayURL: worker.BaseURL(), RoomID: state.RoomID, LANAvailable: h.lanAvailable, LANAddr: h.lanAddr, LANError: h.lanError}
 	h.mu.Unlock()
 	h.emitStatus()
 	defer func() {
@@ -616,10 +649,13 @@ func (h *Host) setConnecting(err error) {
 		return
 	}
 	h.status = HostStatus{
-		State:    HostReconnecting,
-		RelayURL: relayURL,
-		RoomID:   h.state.RoomID,
-		Error:    message,
+		State:        HostReconnecting,
+		RelayURL:     relayURL,
+		RoomID:       h.state.RoomID,
+		Error:        message,
+		LANAvailable: h.lanAvailable,
+		LANAddr:      h.lanAddr,
+		LANError:     h.lanError,
 	}
 	h.mu.Unlock()
 	h.emitStatus()
@@ -637,11 +673,14 @@ func (h *Host) setHostError(err error, needsReset bool) {
 	}
 	h.invite = nil
 	h.status = HostStatus{
-		State:      HostError,
-		RelayURL:   h.worker.BaseURL(),
-		RoomID:     h.state.RoomID,
-		Error:      message,
-		NeedsReset: needsReset,
+		State:        HostError,
+		RelayURL:     h.worker.BaseURL(),
+		RoomID:       h.state.RoomID,
+		Error:        message,
+		NeedsReset:   needsReset,
+		LANAvailable: h.lanAvailable,
+		LANAddr:      h.lanAddr,
+		LANError:     h.lanError,
 	}
 	h.mu.Unlock()
 	if h.opts.Server != nil {
