@@ -214,6 +214,8 @@ func TestOpenInNewWindowFromDirectoryAndVirtualTabs(t *testing.T) {
 		t.Fatal("failed to open Recent tab")
 	}
 	tt.Frame()
+	tt.Advance(700 * time.Millisecond)
+	tt.Frame()
 	beforeRecentTabs := app.totalTabCount()
 	menu = clickTabMenu(recentTab)
 	if !menuHasLabel(menu, label) {

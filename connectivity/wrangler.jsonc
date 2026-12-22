@@ -28,6 +28,10 @@
       {
         "name": "ROOMS",
         "class_name": "ConnectRoom"
+      },
+      {
+        "name": "PAIR_SESSIONS",
+        "class_name": "PairSession"
       }
     ]
   },
@@ -35,6 +39,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["ConnectRoom"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["PairSession"]
     }
   ],
   "ratelimits": [

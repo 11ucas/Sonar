@@ -34,13 +34,20 @@ func (a *App) syncGitProjectState(t *Tab) {
 		return
 	}
 	if a.isGitProjectMode(t) {
-		if !t.GitProjectActive {
+		entered := !t.GitProjectActive
+		if entered {
 			t.gitSavedViewMode = t.ViewMode
 			t.gitSavedShowHidden = t.ShowHidden
 			t.gitSavedHiddenOver = t.ShowHiddenOverridden
 			t.gitSavedShowPreview = t.ShowPreview
+			t.gitSavedPreviewWidth = t.PreviewWidth
+			t.gitSavedPreviewWidthManual = t.PreviewWidthManual
 			t.gitSavedStateValid = true
 			t.GitProjectActive = true
+			// Dev Mode defaults the file pane to its minimum width so the preview
+			// fills the remaining workspace.
+			t.PreviewWidthManual = false
+			t.previewAdaptiveKey = ""
 		}
 		t.ViewMode = ViewTree
 		t.ShowHidden = true
@@ -49,6 +56,10 @@ func (a *App) syncGitProjectState(t *Tab) {
 			a.showPreview = true
 		}
 		a.refreshTabGitStatusAsync(t)
+		if entered {
+			a.refreshTabChangesAsync(t)
+			a.refreshTabPRAsync(t, true)
+		}
 		return
 	}
 
@@ -59,10 +70,28 @@ func (a *App) syncGitProjectState(t *Tab) {
 		t.GitStatus = gitops.RepoStatus{}
 		t.GitStatusDir = ""
 		t.GitStatusLoading = false
+		t.GitChangesGen++
+		t.GitChanges = nil
+		t.GitChangesDir = ""
+		t.GitChangesLoading = false
+		t.GitChangesErr = ""
+		t.DevDiffExpanded = nil
+		t.DevDiffCollapsed = nil
+		t.GitPRGen++
+		t.GitPRs = nil
+		t.GitPRDir = ""
+		t.GitPRLoading = false
+		t.GitPRErrCode = ""
+		t.GitPRErrDetail = ""
+		t.GitPRFetchedAt = time.Time{}
+		a.closeChangesTabsForTab(t)
 		if t.gitSavedStateValid {
 			t.ShowHidden = t.gitSavedShowHidden
 			t.ShowHiddenOverridden = t.gitSavedHiddenOver
 			t.ShowPreview = t.gitSavedShowPreview
+			t.PreviewWidth = t.gitSavedPreviewWidth
+			t.PreviewWidthManual = t.gitSavedPreviewWidthManual
+			t.previewAdaptiveKey = ""
 			t.ViewMode = a.resolveViewModeForContext(t, t.gitSavedViewMode)
 			t.gitSavedStateValid = false
 			if t == a.curTab() {
@@ -128,6 +157,8 @@ func (a *App) runGitActionAsync(t *Tab, dir string, fn func(context.Context) err
 			onSuccess()
 		}
 		a.refreshTabGitStatusAsync(t)
+		a.refreshTabChangesAsync(t)
+		a.refreshTabPRAsync(t, true)
 		a.reloadVisibleTabs()
 	}
 
@@ -256,104 +287,7 @@ func (a *App) viewGitProjectHeaderRight(c *ui.Context, pane *DirPane, t *Tab, se
 	p := a.palette
 	prefs := c.Preferences()
 
-	// 1. Worktree Pill
-	wtName := t.GitStatus.CurrentWorktreeName
-	if wtName == "" {
-		wtName = "main"
-	}
-	wtBtn := ui.Row(c.Key(fmt.Sprintf("git-worktree-pill:%d", pane.ID))).
-		Shrink(0).Height(topbarControlSize).PaddingX(10).Gap(5).Radius(99).
-		AlignItems(ui.Center)
-	if !searchOpen {
-		wtBtn.Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(a.t("git.worktree_tip"))
-		a.glassTooltip(c, wtBtn, a.t("git.worktree_tip"))
-	}
-	wtState := topbarControlDefault
-	if t.GitWorktreeMenuOpen {
-		wtState = topbarControlNeutralActive
-	}
-	wtBtn = a.styleTopbarGlassSurface(c, wtBtn,
-		topbarControlStyleFor(p, prefs, wtState).surface,
-		topbarControlGlassMaterialFor(p, wtState, !searchOpen),
-		true,
-	)
-	wtBtn.Children(func() {
-		ui.Icon(c, theme.IconWorktree).Size(13, 13).Shrink(0).TextColor(p.AccentInfo)
-		ui.Text(c, wtName).FontSize(12).FontWeight(600).TextColor(p.TextPrimary).SingleLine().MaxWidth(140).TruncateMiddle()
-	})
-	if !searchOpen && wtBtn.Clicked() {
-		a.markWindowInteracted()
-		a.focusPaneForTab(t)
-		t.GitBranchMenuOpen = false
-		t.GitWorktreeMenuOpen = !t.GitWorktreeMenuOpen
-		if t.GitWorktreeMenuOpen {
-			t.GitWorktreeQuery = ""
-			t.gitWorktreeFocusReq = true
-			a.refreshTabGitStatusAsync(t)
-		}
-	}
-	a.viewGitWorktreePopover(c, wtBtn, t)
-
-	// 2. Branch Pill
-	branchName := t.GitStatus.CurrentBranch
-	if branchName == "" {
-		branchName = "..."
-	}
-	branchBtn := ui.Row(c.Key(fmt.Sprintf("git-branch-pill:%d", pane.ID))).
-		Shrink(0).Height(topbarControlSize).PaddingX(10).Gap(5).Radius(99).
-		AlignItems(ui.Center)
-	if !searchOpen {
-		branchBtn.Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(a.t("git.branch_tip"))
-		a.glassTooltip(c, branchBtn, a.t("git.branch_tip"))
-	}
-	iconFg := gitBranchTextColor
-	labelFg := gitBranchTextColor
-	if !t.GitStatus.IsRepo {
-		// Detection not finished yet: use default topbar button style instead of flashing green.
-		brState := topbarControlDefault
-		if t.GitBranchMenuOpen {
-			brState = topbarControlNeutralActive
-		}
-		branchBtn = a.styleTopbarGlassSurface(c, branchBtn,
-			topbarControlStyleFor(p, prefs, brState).surface,
-			topbarControlGlassMaterialFor(p, brState, !searchOpen),
-			true,
-		)
-		iconFg = p.TextSecondary
-		labelFg = p.TextPrimary
-	} else {
-		branchBg := gitBranchColorOther
-		if t.GitStatus.Dirty {
-			branchBg = gitBranchColorDirty
-		} else if t.GitStatus.IsMainBranch {
-			branchBg = gitBranchColorMain
-		}
-		if !searchOpen && t.GitBranchMenuOpen {
-			branchBg = branchBg.Alpha(0.88)
-		} else if !searchOpen && branchBtn.Hovered() {
-			branchBg = branchBg.Alpha(0.90)
-		}
-		branchBtn.Background(branchBg)
-	}
-	branchBtn.Children(func() {
-		ui.Icon(c, theme.IconGitBranch).Size(13, 13).Shrink(0).TextColor(iconFg)
-		ui.Text(c, branchName).FontSize(12).FontWeight(600).TextColor(labelFg).SingleLine().MaxWidth(150).TruncateMiddle()
-		ui.Icon(c, theme.IconChevronDown).Size(11, 11).Shrink(0).TextColor(iconFg.Alpha(0.85))
-	})
-	if !searchOpen && branchBtn.Clicked() {
-		a.markWindowInteracted()
-		a.focusPaneForTab(t)
-		t.GitWorktreeMenuOpen = false
-		t.GitBranchMenuOpen = !t.GitBranchMenuOpen
-		if t.GitBranchMenuOpen {
-			t.GitBranchQuery = ""
-			t.gitBranchFocusReq = true
-			a.refreshTabGitStatusAsync(t)
-		}
-	}
-	a.viewGitBranchPopover(c, branchBtn, t)
-
-	// 3. ButtonGroup: New File, New Folder, Search, More (...)
+	// Actions group: New File, New Folder, Search, More.
 	actions := ui.Row(c.Key(fmt.Sprintf("feature-actions:%d", pane.ID))).
 		Shrink(0).Height(topbarControlSize).Padding(dirPaneFeatureGroupPad).Radius(99).
 		AlignItems(ui.Center).Gap(0)
@@ -392,8 +326,9 @@ func (a *App) viewGitProjectHeaderRight(c *ui.Context, pane *DirPane, t *Tab, se
 			}, a.featureMenuButtonOptions())
 		}
 	})
-}
 
+	a.viewDevModeOpenEditorButton(c, pane, t, searchOpen)
+}
 
 func (a *App) viewGitWorktreePopover(c *ui.Context, anchor ui.Element, t *Tab) {
 	p := a.palette

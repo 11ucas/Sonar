@@ -109,7 +109,7 @@ func (a *App) viewSettingsDefaultApps(c *ui.Context) {
 				})
 
 				cats := config.DefaultAppCategories()
-				for _, cat := range cats {
+				for idx, cat := range cats {
 					cat := cat
 					ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 					ui.Row(c.Key("default-app-row:"+cat)).FillWidth().Padding(11, 16).AlignItems(ui.Center).Gap(14).Children(func() {
@@ -120,7 +120,7 @@ func (a *App) viewSettingsDefaultApps(c *ui.Context) {
 							}
 						})
 
-						a.viewDefaultAppSelect(c, cat)
+						a.viewDefaultAppSelect(c, idx, cat)
 					})
 				}
 			})
@@ -128,7 +128,7 @@ func (a *App) viewSettingsDefaultApps(c *ui.Context) {
 	})
 }
 
-func (a *App) viewDefaultAppSelect(c *ui.Context, cat string) {
+func (a *App) viewDefaultAppSelect(c *ui.Context, idx int, cat string) {
 	configured := a.DefaultAppForCategory(cat)
 	hasCustom := configured.IsConfigured()
 
@@ -154,7 +154,10 @@ func (a *App) viewDefaultAppSelect(c *ui.Context, cat string) {
 			}
 		}
 	}
-	a.glassSelect(c, "default-app-select:"+cat, &selVal, options, 204, a.t(defaultAppCategoryLabelKey(cat)), leading)
+	openPtr := &a.settingsDefaultAppOpen[idx]
+	a.glassSelect(c, "default-app-select:"+cat, &selVal, options, 204, a.t(defaultAppCategoryLabelKey(cat)), leading, func(open bool) {
+		*openPtr = open
+	})
 
 	if selVal != curVal {
 		switch selVal {

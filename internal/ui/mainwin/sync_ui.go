@@ -318,6 +318,14 @@ func (a *App) activeSyncSelect(c *ui.Context, key, current string, options []syn
 	if width <= 0 {
 		width = 160
 	}
+	if a.syncSelectOpen == nil {
+		a.syncSelectOpen = map[string]*bool{}
+	}
+	openPtr := a.syncSelectOpen[key]
+	if openPtr == nil {
+		openPtr = new(bool)
+		a.syncSelectOpen[key] = openPtr
+	}
 	val := current
 	opts := make([]lg.SelectOption, 0, len(options))
 	found := false
@@ -331,7 +339,9 @@ func (a *App) activeSyncSelect(c *ui.Context, key, current string, options []syn
 	if !found && current == "" {
 		label = a.t("sync.target_device_placeholder")
 	}
-	a.glassSelect(c, key, &val, opts, width, label, nil)
+	a.glassSelect(c, key, &val, opts, width, label, nil, func(open bool) {
+		*openPtr = open
+	})
 	if val != current {
 		return val, true
 	}

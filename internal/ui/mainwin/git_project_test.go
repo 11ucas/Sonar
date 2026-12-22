@@ -137,7 +137,11 @@ func TestGitProjectWorktreeAndBranchPopovers(t *testing.T) {
 		t.Fatalf("expected main worktree row in popover")
 	}
 
-	// Open branch popover by clicking branch pill.
+	// Close the worktree popover before opening the branch row underneath it.
+	tab.GitWorktreeMenuOpen = false
+	tt.Frame()
+
+	// Open branch popover by clicking branch row.
 	brInfo, ok := tt.AccessByRole(ui.RoleButton, app.t("git.branch_tip"))
 	if !ok {
 		t.Fatalf("expected branch pill")

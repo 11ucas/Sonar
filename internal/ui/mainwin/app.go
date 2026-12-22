@@ -99,116 +99,138 @@ func (s *gridViewState) ScrollIntoView(item int) {
 }
 
 type Tab struct {
-	ID                   uint64
-	HostID               provider.HostID
-	Dir                  string
-	DirGen               uint64
-	s3Next               string
-	s3LoadingMore        bool
-	s3PageSkeleton       delayedSkeleton
-	s3PageRequest        uint64
-	s3AutoPage           bool
-	s3PageErr            string
-	s3TreeNext           map[string]string
-	DirLoading           bool
-	dirCancel            context.CancelFunc
-	dirSkeleton          delayedSkeleton
-	initialSelectFile    string
-	CategoryID           string // non-empty when viewing a Finder tag collection or Recent view
-	CategoryLbl          string
-	TrashView            bool // true when viewing the in-app Windows Recycle Bin
-	TrashItems           []trash.Item
-	NativeTagKey         string
-	NativeTagName        string
-	NativeTagColor       uint8
-	NativeTagMixed       bool
-	RecentTab            recent.TabKind
-	RecentMenuOpen       bool
-	RecentItems          []recent.Item
-	RecentSections       []recent.Section
-	RecentListRows       []recentListRow
-	recentEntryToRow     map[int]int
-	recentLastLoad       time.Time
-	AppResourceItems     []appresources.Item
-	AppResourceFilter    appresources.Filter
-	AppResourceMenuOpen  bool
-	AppResourceSections  []appResourceSection
-	AppResourceListRows  []appResourceListRow
-	appResourceEntryToRow map[int]int
-	appResourceByPath    map[string]appresources.Item
-	AppResourcePartial   bool
+	ID                           uint64
+	HostID                       provider.HostID
+	Dir                          string
+	DirGen                       uint64
+	s3Next                       string
+	s3LoadingMore                bool
+	s3PageSkeleton               delayedSkeleton
+	s3PageRequest                uint64
+	s3AutoPage                   bool
+	s3PageErr                    string
+	s3TreeNext                   map[string]string
+	DirLoading                   bool
+	dirCancel                    context.CancelFunc
+	dirSkeleton                  delayedSkeleton
+	initialSelectFile            string
+	CategoryID                   string // non-empty when viewing a Finder tag collection or Recent view
+	CategoryLbl                  string
+	TrashView                    bool // true when viewing the in-app Windows Recycle Bin
+	TrashItems                   []trash.Item
+	NativeTagKey                 string
+	NativeTagName                string
+	NativeTagColor               uint8
+	NativeTagMixed               bool
+	RecentTab                    recent.TabKind
+	RecentMenuOpen               bool
+	RecentItems                  []recent.Item
+	RecentSections               []recent.Section
+	RecentListRows               []recentListRow
+	recentEntryToRow             map[int]int
+	recentLastLoad               time.Time
+	AppResourceItems             []appresources.Item
+	AppResourceFilter            appresources.Filter
+	AppResourceMenuOpen          bool
+	AppResourceSections          []appResourceSection
+	AppResourceListRows          []appResourceListRow
+	appResourceEntryToRow        map[int]int
+	appResourceByPath            map[string]appresources.Item
+	AppResourcePartial           bool
 	AppResourcePermissionBlocked bool
-	AppResourceError     string
-	AppResourceLastLoad  time.Time
-	appResourceGridViewportH float32
-	SpaceItems           []spacepkg.Item
-	SpaceGroups          []spacepkg.Group
-	SpaceRows            []spaceListRow
-	spaceEntryToRow      map[int]int
-	SpaceStatuses        map[string]string
-	spaceItemByEntry     map[string]spacepkg.Item
-	spaceLastLoad        time.Time
-	CategoryGen          uint64
-	CategoryTotal        int
-	CategoryHasMore      bool
-	CategoryLoading      bool
-	CategoryLoadingMore  bool
-	categoryCancel       context.CancelFunc
-	categoryFilterTimer  *time.Timer
-	categorySkeleton     delayedSkeleton
-	Entries              []provider.Entry
-	Filtered             []provider.Entry
-	SelectedIdx          int
-	AnchorIdx            int
-	SelectedSet          map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
-	FilterText           string
-	SearchOpen           bool
-	searchFocusReq       bool
-	searchInput          ui.Handle
-	PathEditing          bool
-	PathInput            string
-	PathFocusReq         bool
-	PathErr              string
-	featureTabBounds     ui.Rect
-	ListState            ui.ListState
-	GridState            gridViewState
-	TreeState            ui.ListState
-	listScroll           ui.ScrollState
-	gridScroll           ui.ScrollState
-	treeScroll           ui.ScrollState
-	ViewMode             ViewMode
-	IsGitRepo            bool
-	GitProjectActive     bool
-	gitSavedViewMode     ViewMode
-	gitSavedShowHidden   bool
-	gitSavedHiddenOver   bool
-	gitSavedShowPreview  bool
-	gitSavedStateValid   bool
-	GitStatus            gitops.RepoStatus
-	GitStatusLoading     bool
-	GitStatusDir         string
-	GitStatusGen         uint64
-	GitWorktreeMenuOpen  bool
-	GitBranchMenuOpen    bool
-	GitWorktreeQuery     string
-	GitBranchQuery       string
-	gitWorktreeFocusReq  bool
-	gitBranchFocusReq    bool
-	gitWorktreeInput     ui.Handle
-	gitBranchInput       ui.Handle
-	ImagePrimary         bool // listing is mostly images; auto-grid does not change the preferred view
-	TreeExpanded         map[string]bool
-	TreeChildren         map[string][]provider.Entry
-	treeLoads            map[string]*treeDirectoryLoad
-	TreeErrors           map[string]string
-	TreeRows             []TreeRow
-	BackStack            []string
-	ForwardStack         []string
-	SortField            SortField
-	SortDesc             bool
-	ShowHidden           bool
-	ShowHiddenOverridden bool
-	ErrMsg               string
+	AppResourceError             string
+	AppResourceLastLoad          time.Time
+	appResourceGridViewportH     float32
+	SpaceItems                   []spacepkg.Item
+	SpaceGroups                  []spacepkg.Group
+	SpaceRows                    []spaceListRow
+	spaceEntryToRow              map[int]int
+	SpaceStatuses                map[string]string
+	spaceItemByEntry             map[string]spacepkg.Item
+	spaceLastLoad                time.Time
+	CategoryGen                  uint64
+	CategoryTotal                int
+	CategoryHasMore              bool
+	CategoryLoading              bool
+	CategoryLoadingMore          bool
+	categoryCancel               context.CancelFunc
+	categoryFilterTimer          *time.Timer
+	categorySkeleton             delayedSkeleton
+	Entries                      []provider.Entry
+	Filtered                     []provider.Entry
+	SelectedIdx                  int
+	AnchorIdx                    int
+	SelectedSet                  map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
+	FilterText                   string
+	SearchOpen                   bool
+	searchFocusReq               bool
+	searchInput                  ui.Handle
+	PathEditing                  bool
+	PathInput                    string
+	PathFocusReq                 bool
+	PathErr                      string
+	featureTabBounds             ui.Rect
+	ListState                    ui.ListState
+	GridState                    gridViewState
+	TreeState                    ui.ListState
+	listScroll                   ui.ScrollState
+	gridScroll                   ui.ScrollState
+	treeScroll                   ui.ScrollState
+	ViewMode                     ViewMode
+	IsGitRepo                    bool
+	GitProjectActive             bool
+	gitSavedViewMode             ViewMode
+	gitSavedShowHidden           bool
+	gitSavedHiddenOver           bool
+	gitSavedShowPreview          bool
+	gitSavedStateValid           bool
+	GitStatus                    gitops.RepoStatus
+	GitStatusLoading             bool
+	GitStatusDir                 string
+	GitStatusGen                 uint64
+	gitSavedPreviewWidth         float32
+	gitSavedPreviewWidthManual   bool
+	devChangesSelectionKey       string
+	GitChanges                   []gitops.ChangeFile
+	GitChangesDir                string
+	GitChangesLoading            bool
+	GitChangesErr                string
+	GitChangesGen                uint64
+	DevDiffExpanded              map[string]bool
+	DevDiffCollapsed             map[string]bool
+	GitPRs                       []gitops.PullRequest
+	GitPRDir                     string
+	GitPRLoading                 bool
+	GitPRErrCode                 string
+	GitPRErrDetail               string
+	GitPRGen                     uint64
+	GitPRFetchedAt               time.Time
+	devFolderClickPath           string
+	devFolderClickPrev           bool
+	devFolderClickAt             time.Time
+	GitWorktreeMenuOpen          bool
+	GitBranchMenuOpen            bool
+	GitWorktreeQuery             string
+	GitBranchQuery               string
+	gitWorktreeFocusReq          bool
+	gitBranchFocusReq            bool
+	gitWorktreeInput             ui.Handle
+	gitBranchInput               ui.Handle
+	ImagePrimary                 bool // listing is mostly images; auto-grid does not change the preferred view
+	TreeExpanded                 map[string]bool
+	TreeChildren                 map[string][]provider.Entry
+	treeLoads                    map[string]*treeDirectoryLoad
+	TreeErrors                   map[string]string
+	TreeRows                     []TreeRow
+	BackStack                    []string
+	ForwardStack                 []string
+	SortField                    SortField
+	SortDesc                     bool
+	ShowHidden                   bool
+	ShowHiddenOverridden         bool
+	ErrMsg                       string
+	RemoteUnavailable            string
+	remoteRetryTimer             *time.Timer
 
 	DirAccess *dirAccessIssue
 	// ChildDirAccess tracks subdirectories whose contents could not be read,
@@ -485,22 +507,28 @@ type App struct {
 	syncDraft                   syncDraftState
 	syncDraftErr                string
 	syncRulePicker              string
+	syncSelectOpen              map[string]*bool
 	syncDeviceSelectOpen        bool
 	syncFolderPickerOpen        bool
 	syncFolderPicker            *syncFolderPickerState
+	syncTargetConnecting        map[provider.HostID]bool
+	syncTargetConnectingMu      sync.Mutex
 	syncPickerTargetDeviceOnly  bool
 	pickSyncSourceDirFn         func(defaultDir string) (string, bool)
 	unsubSync                   func()
 
-	// Unified Settings modal state
+	// Unified Settings page state
 	settingsOpen           bool
+	settingsPageProgress   float32
 	settingsTab            string
 	settingsAppResourceTab string
 	settingsLangOpen       bool
+	settingsDefaultAppOpen [9]bool
 	versionCopiedAt        time.Time
 	settingsDevices        []engine.HostDevice
 	settingsDevicesErr     string
 	settingsDevicesSet     bool
+	remoteRetryDelay       time.Duration
 
 	// Default app picker modal & Open With menu state
 	appPickerOpen        bool
@@ -520,6 +548,7 @@ type App struct {
 	connectTab             string
 	connectStatus          engine.ConnectStatus
 	connectPeers           []daemon.PeerRecord
+	connectPeerActivities  []daemon.PeerActivity
 	connectErr             string
 	connectBusy            bool
 	connectQR              *ui.Bitmap
@@ -558,6 +587,12 @@ type App struct {
 	addHostErr              string
 	addHostBusy             bool
 	addHostPickingKey       bool
+	pairingSession          *connectivity.PairingSession
+	pairingQR               *ui.Bitmap
+	pairingQRURL            string
+	pairingCancel           context.CancelFunc
+	pairingState            string
+	pairingErr              string
 	confirmHostRemovalFn    func(name string) bool
 	pickSSHKeyFn            func(defaultPath string) (string, error)
 
@@ -603,9 +638,10 @@ type App struct {
 	unsubSystemClipboard func()
 
 	// Dedicated active-directory real-time fsnotify watcher (works at any depth)
-	dirWatcher *index.DirWatcher
-	dirSizes   *dirsize.Manager
-	gridCounts *dircount.Manager
+	dirWatcher      *index.DirWatcher
+	dirSizes        *dirsize.Manager
+	gridCounts      *dircount.Manager
+	devChangesTimer *time.Timer
 
 	// Optional hooks used in tests to control async Tree Mode / tag collection / Directory loading & OS launch
 	treeLoadAsyncFn     func(fn func())
@@ -1505,6 +1541,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		if a.win != nil {
 			a.win.Update(func() {
 				a.refreshDirsIfVisible(dirs)
+				a.scheduleDevModeWatcherRefresh()
 			})
 		}
 	}); err == nil {
@@ -1563,10 +1600,12 @@ func (a *App) AttachWindow(win *mygo.Window) {
 				a.applyPreviewSaved(hostID, path)
 				a.reloadVisibleTabs()
 				a.refreshPreviewTabsForSavedFile(hostID, path)
+				a.refreshDevTabsAfterSave(hostID, path)
 			})
 		} else {
 			a.applyPreviewSaved(hostID, path)
 			a.reloadVisibleTabs()
+			a.refreshDevTabsAfterSave(hostID, path)
 		}
 	})
 	a.eng.Preview.SetOnOpenExternal(a.openExternalURL)
@@ -1658,6 +1697,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 				a.refreshVisibleSpaceTabsOnFocus()
 				a.retryVisibleDirPermissionTabs()
 				a.refreshLocationsAsync()
+				a.refreshDevTabsOnFocus()
 				win.Invalidate()
 			})
 		}
@@ -1877,6 +1917,10 @@ func (a *App) Close() {
 	if a.dirWatcher != nil {
 		_ = a.dirWatcher.Close()
 		a.dirWatcher = nil
+	}
+	if a.devChangesTimer != nil {
+		a.devChangesTimer.Stop()
+		a.devChangesTimer = nil
 	}
 	if a.thumbs != nil {
 		a.thumbs.SetFileIconLoader(nil)
@@ -2158,6 +2202,11 @@ func (t *Tab) resetDirLoading() {
 	if t == nil {
 		return
 	}
+	if t.remoteRetryTimer != nil {
+		t.remoteRetryTimer.Stop()
+		t.remoteRetryTimer = nil
+	}
+	t.RemoteUnavailable = ""
 	t.DirGen++
 	t.s3Next = ""
 	t.s3LoadingMore = false
@@ -2473,6 +2522,10 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 	p, ok := a.eng.Registry.Get(t.HostID)
 	if !ok {
 		t.ErrMsg = a.t("note.host_unavailable")
+		if t.HostID != provider.LocalHostID {
+			t.RemoteUnavailable = remoteUnavailableOffline
+			a.scheduleRemoteHostRetry(t, t.HostID, t.Dir)
+		}
 		t.DirAccess = nil
 		a.clearDirTraits(t)
 		if resetView {
@@ -2522,6 +2575,10 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 	p, ok := a.eng.Registry.Get(hostID)
 	if !ok {
 		t.ErrMsg = a.t("note.host_unavailable")
+		if hostID != provider.LocalHostID {
+			t.RemoteUnavailable = remoteUnavailableOffline
+			a.scheduleRemoteHostRetry(t, hostID, dir)
+		}
 		t.DirAccess = nil
 		t.Entries = nil
 		t.Filtered = nil
@@ -3844,6 +3901,11 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 		return
 	}
 	if ent.IsDir {
+		if t != nil && a.isGitProjectMode(t) {
+			a.restoreDevModeFolderExpansion(t, ent.Path)
+			a.openFolderPreviewTab(t, ent)
+			return
+		}
 		if t != nil && t.spaceView() && a.openWindowFn != nil {
 			a.openWindowFn(NewDirectoryWindowTarget(ent.HostID, ent.Path))
 			return
@@ -3957,6 +4019,8 @@ func (a *App) handleRowClickWithContext(c *ui.Context, t *Tab, idx int, mods ui.
 		return
 	}
 	a.focusPaneForTab(t)
+	// An explicit row interaction may switch preview away from the Changes tab.
+	t.devChangesSelectionKey = ""
 	if a.effectiveViewMode(t) == ViewTree {
 		if idx < 0 || idx >= len(t.TreeRows) || t.TreeRows[idx].Kind != TreeRowEntry {
 			return
@@ -4251,6 +4315,10 @@ func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstD
 	if len(payload.Paths) == 0 || dstDir == "" {
 		return
 	}
+	if a.isReadOnlyPathForHost(dstHost, dstDir) {
+		a.statusNote = a.t("android.read_only")
+		return
+	}
 	if payload.HostID == dstHost {
 		if isS3Host(dstHost) || a.isAndroidShare(dstHost) {
 			return
@@ -4282,6 +4350,10 @@ func (a *App) handleExternalOSDrop(t *Tab, externalPaths []string) {
 // handleExternalOSDropToDir imports OS-dropped local files/folders into a specific host & directory.
 func (a *App) handleExternalOSDropToDir(dstHost provider.HostID, dstDir string, externalPaths []string) {
 	if dstDir == "" || len(externalPaths) == 0 {
+		return
+	}
+	if a.isReadOnlyPathForHost(dstHost, dstDir) {
+		a.statusNote = a.t("android.read_only")
 		return
 	}
 	if dstHost != provider.LocalHostID {
@@ -4392,6 +4464,10 @@ func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
 	}
 	if targetDir == "" {
 		targetDir = t.Dir
+	}
+	if a.isReadOnlyPathForHost(t.HostID, targetDir) {
+		a.statusNote = a.t("android.read_only")
+		return
 	}
 	a.markWindowInteracted()
 	filtered := make([]fileops.ClipboardItem, 0, len(items))
@@ -4742,30 +4818,113 @@ func (a *App) View(c *ui.Context) {
 	a.tickPendingAutoPreviews(c)
 
 	p := a.palette
-	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
-		// Main body: Sidebar + Unified Workspace (Top Tab Bar spanning File Pane & Preview Area)
-		ui.Box(c).Grow(1).FillWidth().Children(func() {
-			a.viewCollapsibleSplit(c, collapsibleSplitConfig{
-				key:           "split:sidebar",
-				open:          a.showSidebar,
-				size:          &a.sidebarWidth,
-				overshoot:     &a.sidebarDragOvershoot,
-				sideMin:       180,
-				sideMax:       320,
-				resetSize:     224,
-				subtleDivider: true,
-				onProgress: func(st collapsibleSplitState) {
-					a.sidebarOpenProgress = st.Progress
-					a.sidebarRenderedSpan = st.Span
-					a.sidebarTargetDelta = st.TargetSpan - st.Span
-					a.sidebarAnimating = st.Animating
-					a.sidebarAnim = st.Anim
+	stage := ui.Box(c.Key("window-page-stage")).Fill().Background(p.BgCanvas).Clip()
+	settingsTarget := float32(0)
+	settingsAnim := settingsPageExitAnim
+	if a.settingsOpen {
+		settingsTarget = 1
+		settingsAnim = settingsPageEnterAnim
+	}
+	settingsProg := stage.AnimateTo("settings-page", settingsTarget, settingsAnim)
+	if !a.settingsOpen && settingsProg <= 0.001 {
+		settingsProg = stage.Jump("settings-page", 0)
+	}
+	if settingsProg < 0 {
+		settingsProg = 0
+	} else if settingsProg > 1 {
+		settingsProg = 1
+	}
+	settingsSettled := stage.Settled("settings-page")
+	settingsSettledOpen := a.settingsOpen && settingsSettled && settingsProg >= 0.999
+	settingsVisible := a.settingsOpen || (!settingsSettled && settingsProg > 0.001) || settingsProg > 0.001
+	settingsTransitioning := settingsVisible && !settingsSettledOpen
+	a.settingsPageProgress = settingsProg
+
+	stage.Children(func() {
+		// Layer 1: Main workspace (Sidebar + Unified Workspace), parallaxing left while Settings pushes in.
+		mainLayer := ui.Column(c.Key("window-main-layer")).
+			Absolute().Top(0).Left(0).Right(0).Bottom(0).
+			Background(p.BgCanvas)
+		if settingsSettledOpen {
+			mainLayer.Hidden(true)
+		} else if settingsVisible {
+			if a.settingsOpen {
+				mainLayer.IgnoreInput(true)
+			}
+			if settingsProg > 0 {
+				mainLayer.TranslatePercent(-settingsPageParallaxPct*settingsProg, 0)
+			}
+		}
+		mainLayer.Children(func() {
+			// Main body: Sidebar + Unified Workspace (Top Tab Bar spanning File Pane & Preview Area)
+			ui.Box(c).Grow(1).FillWidth().Children(func() {
+				a.viewCollapsibleSplit(c, collapsibleSplitConfig{
+					key:           "split:sidebar",
+					open:          a.showSidebar,
+					size:          &a.sidebarWidth,
+					overshoot:     &a.sidebarDragOvershoot,
+					sideMin:       180,
+					sideMax:       320,
+					resetSize:     224,
+					subtleDivider: true,
+					onProgress: func(st collapsibleSplitState) {
+						a.sidebarOpenProgress = st.Progress
+						a.sidebarRenderedSpan = st.Span
+						a.sidebarTargetDelta = st.TargetSpan - st.Span
+						a.sidebarAnimating = st.Animating
+						a.sidebarAnim = st.Anim
+					},
 				},
-			},
-				func() { a.viewWorkspace(c) },
-				func() { a.viewSidebar(c) },
-			)
+					func() { a.viewWorkspace(c) },
+					func() { a.viewSidebar(c) },
+				)
+			})
 		})
+
+		// Layer 2: Subtle dimming scrim over the receding workspace during page flip.
+		if settingsTransitioning && settingsProg > 0 {
+			scrimMax := float32(0.10)
+			if p.Dark {
+				scrimMax = 0.30
+			}
+			scrim := ui.Box(c.Key("settings-page-scrim")).
+				Absolute().Top(0).Left(0).Right(0).Bottom(0).
+				Background(ui.RGBA(0, 0, 0, scrimMax*settingsProg))
+			if a.settingsOpen {
+				_ = scrim.Clicked()
+			} else {
+				scrim.PassThrough()
+			}
+		}
+
+		// Layer 3: Full-window Settings page sliding in from the right.
+		if settingsVisible {
+			settingsLayer := ui.Box(c.Key("window-settings-layer")).
+				Absolute().Top(0).Left(0).Right(0).Bottom(0).
+				Background(p.BgElevated)
+			if !a.settingsOpen {
+				settingsLayer.IgnoreInput(true)
+			}
+			if settingsProg < 1 {
+				settingsLayer.TranslatePercent((1-settingsProg)*100, 0)
+			}
+			if settingsTransitioning && settingsProg > 0 {
+				shadowAlpha := float32(0.16)
+				if p.Dark {
+					shadowAlpha = 0.38
+				}
+				settingsLayer.Shadow(-10, 0, 28, 0, ui.RGBA(0, 0, 0, shadowAlpha*settingsProg))
+			}
+			settingsLayer.Children(func() {
+				a.viewSettingsModal(c)
+				if settingsTransitioning && settingsProg > 0 {
+					ui.Box(c.Key("settings-page-edge")).
+						Absolute().Top(0).Left(0).Bottom(0).Width(1).
+						Background(p.BorderSubtle.Alpha(settingsProg)).
+						PassThrough()
+				}
+			})
+		}
 	})
 
 	// Quick-Jump fuzzy search modal overlay (Liquid Glass categorized palette)
@@ -4815,13 +4974,6 @@ func (a *App) View(c *ui.Context) {
 		a.viewRemoteDirPickerModal(c)
 	}) {
 		a.closeRemotePicker()
-	}
-
-	// Unified Settings Modal
-	if a.viewModal(c, "modal:settings", &a.settingsOpen, false, func() {
-		a.viewSettingsModal(c)
-	}) {
-		a.onSettingsModalClosed()
 	}
 
 	// Sonar Sync create/edit modal sits above Settings.
@@ -5021,9 +5173,22 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen {
 		return
 	}
-	if a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
+	if a.settingsOpen {
+		if !a.hasSettingsChildModalOpen() && !a.hasSettingsDropdownOpen() {
+			if c.Shortcut(0, ui.KeyEscape) || a.shortcut(c, shortcut.ActionHistoryBack) {
+				if a.settingsTab == SettingsTabSync && a.settingsSyncHistoryOpen {
+					a.resetSyncHistory()
+				} else {
+					a.CloseSettingsModal()
+				}
+			}
+		}
+		return
+	}
+	if a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
 		a.dirPermissionModalOpen || a.nativeTagPickerOpen || a.appPickerOpen ||
-		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen {
+		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen ||
+		a.syncEditOpen || a.syncFolderPickerOpen {
 		return
 	}
 	if a.deviceMenuOpen {
@@ -5411,6 +5576,33 @@ func (a *App) clearAllPendingAutoPreviews() {
 	for _, t := range a.allTabs() {
 		t.clearPendingAutoPreview()
 	}
+}
+
+func (a *App) hasSettingsChildModalOpen() bool {
+	return a.syncEditOpen || a.syncFolderPickerOpen || a.appPickerOpen ||
+		a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
+		a.dirPermissionModalOpen || a.icloudEnableOpen || a.icloudDeleteOpen ||
+		a.icloudStubGuardOpen || a.connectServerOpen || a.mapDriveOpen ||
+		a.openUNCOpen || a.networkAlertOpen || a.dialogOpen || a.archivePwd.Open ||
+		a.nativeTagPickerOpen || a.moveConflictOpen || a.transferConflictOpen ||
+		a.remotePickerOpen || a.spaceResultOpen || a.quickOpen || a.previewEditAlertOpen
+}
+
+func (a *App) hasSettingsDropdownOpen() bool {
+	if a.settingsLangOpen || a.syncDeviceSelectOpen || a.syncRulePicker != "" {
+		return true
+	}
+	for _, open := range a.settingsDefaultAppOpen {
+		if open {
+			return true
+		}
+	}
+	for _, open := range a.syncSelectOpen {
+		if open != nil && *open {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) hasBlockingOverlayOpen() bool {

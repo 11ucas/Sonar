@@ -2,5 +2,6 @@
     <string name="app_name">Sonar</string>
     <style name="Theme.Sonar" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">#FFFFFFFF</item>
     </style>
 </resources>

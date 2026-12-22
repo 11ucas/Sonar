@@ -352,6 +352,8 @@ func (a *App) previewEditBlockReasonLabel(reason string) string {
 		return a.t("preview.edit_blocked_encoding")
 	case "too_large":
 		return a.t("preview.edit_blocked_too_large")
+	case "readonly":
+		return a.t("preview.fab_edit_readonly")
 	case "":
 		return a.t("preview.tab_edit")
 	default:

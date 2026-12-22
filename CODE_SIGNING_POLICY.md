@@ -38,6 +38,23 @@ Get-AuthenticodeSignature .\Sonar-<version>-windows-amd64-setup.exe | Format-Lis
 
 Signed releases show a valid Authenticode signature issued to SignPath Foundation and include a timestamp. Setup and configuration details are in [docs/windows-signing.md](docs/windows-signing.md).
 
+## macOS code signing
+
+macOS release artifacts are built by this repository's GitHub Actions workflows (`.github/workflows/build-release.yml`), signed with a `Developer ID Application` certificate issued by Apple to the project maintainer, and notarized by Apple's notary service. The private signing key is stored only in GitHub Actions encrypted secrets and is never part of this repository.
+
+Signed artifacts:
+
+- `Sonar.app` inside `Sonar-<version>-darwin-<arch>.zip`
+- `Sonar-<version>-darwin-<arch>.dmg`
+
+The app and disk image are signed with Hardened Runtime and a secure timestamp, and both carry a stapled Apple notarization ticket. Verification on macOS:
+
+```bash
+codesign --verify --deep --strict --verbose=2 /Applications/Sonar.app
+spctl --assess --type execute --verbose=4 /Applications/Sonar.app
+xcrun stapler validate /Applications/Sonar.app
+```
+
 ## Privacy policy
 
 See [docs/privacy.md](docs/privacy.md).

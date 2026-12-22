@@ -1,0 +1,42 @@
+{
+  "latest": {
+    "tag": "v0.4.9-rc.abe9ad0",
+    "version": "0.4.9-rc.abe9ad0",
+    "prerelease": true,
+    "htmlUrl": "https://github.com/11ucas/Sonar/releases/tag/v0.4.9-rc.abe9ad0",
+    "assets": [
+      "SHA256SUMS.txt",
+      "Sonar-0.4.9-rc.abe9ad0-android.apk",
+      "Sonar-0.4.9-rc.abe9ad0-darwin-amd64.dmg",
+      "Sonar-0.4.9-rc.abe9ad0-darwin-amd64.zip",
+      "Sonar-0.4.9-rc.abe9ad0-darwin-arm64.dmg",
+      "Sonar-0.4.9-rc.abe9ad0-darwin-arm64.zip",
+      "sonar-0.4.9-rc.abe9ad0-linux-amd64.tar.gz",
+      "sonar-0.4.9-rc.abe9ad0-linux-arm64.tar.gz",
+      "Sonar-0.4.9-rc.abe9ad0-windows-amd64-setup.exe",
+      "Sonar-0.4.9-rc.abe9ad0-windows-amd64.zip",
+      "Sonar-0.4.9-rc.abe9ad0-windows-arm64-setup.exe",
+      "Sonar-0.4.9-rc.abe9ad0-windows-arm64.zip"
+    ]
+  },
+  "stable": {
+    "tag": "v0.4.8",
+    "version": "0.4.8",
+    "prerelease": false,
+    "htmlUrl": "https://github.com/11ucas/Sonar/releases/tag/v0.4.8",
+    "assets": [
+      "SHA256SUMS.txt",
+      "Sonar-0.4.8-android.apk",
+      "Sonar-0.4.8-darwin-amd64.dmg",
+      "Sonar-0.4.8-darwin-amd64.zip",
+      "Sonar-0.4.8-darwin-arm64.dmg",
+      "Sonar-0.4.8-darwin-arm64.zip",
+      "sonar-0.4.8-linux-amd64.tar.gz",
+      "sonar-0.4.8-linux-arm64.tar.gz",
+      "Sonar-0.4.8-windows-amd64-setup.exe",
+      "Sonar-0.4.8-windows-amd64.zip",
+      "Sonar-0.4.8-windows-arm64-setup.exe",
+      "Sonar-0.4.8-windows-arm64.zip"
+    ]
+  }
+}

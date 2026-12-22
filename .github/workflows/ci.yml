@@ -253,14 +253,51 @@ jobs:
       - name: Install website dependencies
         run: npm ci
 
+      - name: Test website release sync
+        run: npm test
+
       - name: Typecheck website
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: npm run typecheck
 
       - name: Build website
         env:
           NEXT_PUBLIC_BASE_PATH: /Sonar/
           NEXT_PUBLIC_STATIC_BASE: https://static.mysonar.app
+          GH_TOKEN: ${{ github.token }}
         run: npm run build
+
+  wysiwyg-tests:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: plugins/wysiwyg
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: plugins/wysiwyg/package-lock.json
+
+      - name: Install WYSIWYG editor dependencies
+        run: npm ci
+
+      - name: Typecheck WYSIWYG editor
+        run: npm run typecheck
+
+      - name: Run WYSIWYG round-trip and editor tests
+        run: npm test
+
+      - name: Verify committed vendor bundle is up to date
+        run: |
+          npm run build
+          git diff --exit-code -- ../vendor/wysiwyg
 
   android-unit-tests:
     needs: changes
@@ -288,12 +325,16 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
 
-      - name: Verify Android host-only permissions
+      - name: Verify Android guest permissions
         working-directory: android
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions app/build/outputs/apk/debug/app-debug.apk | tee /tmp/sonar-android-permissions.txt
-          if grep -q 'android.permission.CAMERA' /tmp/sonar-android-permissions.txt; then
-            echo 'Android APK must not request CAMERA'
+          if ! grep -q 'android.permission.CAMERA' /tmp/sonar-android-permissions.txt; then
+            echo 'Android APK must request CAMERA for QR scanning'
+            exit 1
+          fi
+          if grep -Eq 'android.permission.(ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|RECORD_AUDIO|READ_CONTACTS|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)' /tmp/sonar-android-permissions.txt; then
+            echo 'Android APK must not request unrelated sensitive permissions'
             exit 1
           fi
 
@@ -336,6 +377,7 @@ jobs:
       - windows-unit-tests
       - connectivity
       - website
+      - wysiwyg-tests
       - android-unit-tests
       - changeset-check
     if: always()
@@ -357,6 +399,7 @@ jobs:
           RES_WINDOWS: ${{ needs.windows-unit-tests.result }}
           RES_CONNECTIVITY: ${{ needs.connectivity.result }}
           RES_WEBSITE: ${{ needs.website.result }}
+          RES_WYSIWYG: ${{ needs.wysiwyg-tests.result }}
           RES_ANDROID: ${{ needs.android-unit-tests.result }}
           RES_CHANGESET: ${{ needs.changeset-check.result }}
           REF: ${{ github.ref }}
@@ -387,6 +430,7 @@ jobs:
           check_build_or_skip "windows-unit-tests" "$RES_WINDOWS"
           check_build_or_skip "connectivity" "$RES_CONNECTIVITY"
           check_build_or_skip "website" "$RES_WEBSITE"
+          check_build_or_skip "wysiwyg-tests" "$RES_WYSIWYG"
           check_build_or_skip "android-unit-tests" "$RES_ANDROID"
           if [[ "$REF" == refs/heads/feat/* || "$REF" == refs/heads/fix/* ]]; then
             check_success "changeset-check" "$RES_CHANGESET"

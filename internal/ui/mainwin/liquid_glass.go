@@ -303,13 +303,14 @@ func (a *App) glassSegmented(c *ui.Context, key any, selected *int, labels []str
 }
 
 // glassSelect renders a Liquid Glass select pill for a flat option list.
-func (a *App) glassSelect(c *ui.Context, key any, value *string, options []lg.SelectOption, width float32, label string, leading func(*ui.Context, string)) ui.Element {
+func (a *App) glassSelect(c *ui.Context, key any, value *string, options []lg.SelectOption, width float32, label string, leading func(*ui.Context, string), onOpenChange func(bool)) ui.Element {
 	scope := a.glassScope(c)
 	return lg.Select(c.Key(key), value, []lg.SelectGroup{{Options: options}}, lg.SelectOptions{
 		Scope:          &scope,
 		Label:          label,
 		Width:          width,
 		TriggerLeading: leading,
+		OnOpenChange:   onOpenChange,
 	})
 }
 

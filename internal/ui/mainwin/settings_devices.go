@@ -30,6 +30,16 @@ func (a *App) refreshSettingsDevices() {
 
 func (a *App) handleHostChange(change engine.HostChange) {
 	apply := func() {
+		if change.Kind == engine.HostChangePath && a.eng != nil && a.eng.Registry != nil {
+			if p, ok := a.eng.Registry.Get(change.HostID); ok {
+				if pp, ok := p.(provider.ConnectionPathProvider); ok {
+					path := pp.ConnectionPath()
+					if path.Mode == provider.ConnectionPathRelay && path.Reason == provider.ConnectionPathFallback {
+						a.statusNote = a.tf("note.connect_path_fallback", p.DisplayName())
+					}
+				}
+			}
+		}
 		if change.Kind == engine.HostChangeRemoved {
 			a.hostMetaMu.Lock()
 			delete(a.sshProbeInFlight, change.HostID)
@@ -143,6 +153,9 @@ func (a *App) viewSettingsDeviceRow(c *ui.Context, device engine.HostDevice) {
 				ui.Box(c).Size(6, 6).Radius(99).Background(dotColor)
 				ui.Text(c, name).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine().TruncateMiddle()
 				a.viewDeviceKindBadge(c, device.Kind, device.Badge)
+				if device.Kind == "daemon" {
+					a.viewConnectionPathBadge(c, device.Path)
+				}
 				if statusLabel != "" {
 					ui.Box(c).Padding(1, 5).Radius(4).Background(p.BgKbd).Children(func() {
 						ui.Text(c, statusLabel).FontSize(9.5).FontWeight(500).TextColor(p.TextMuted).SingleLine()

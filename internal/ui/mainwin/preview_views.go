@@ -360,7 +360,11 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 
 	closeClicked := false
 	pill.Children(func() {
-		a.viewFileIcon(c, pt.Plan.Entry, 12, 64)
+		if pt.IsChanges {
+			ui.Icon(c, theme.IconCode).Size(12, 12).TextColor(fg)
+		} else {
+			a.viewFileIcon(c, pt.Plan.Entry, 12, 64)
+		}
 		if pt.Dirty {
 			ui.Box(c.Key("dirty-dot")).Size(6, 6).Radius(99).Shrink(0).Background(p.AccentWarning)
 		}
@@ -412,6 +416,9 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 			a.focusPaneForTab(dirTab)
 			dirTab.ActivePreviewPaneID = pane.ID
 			pane.ActiveIdx = idx
+			if pt.IsChanges {
+				a.captureDevChangesSelectionKey(dirTab)
+			}
 			if !pt.Pinned {
 				a.pinPreviewTab(pane.ID, pt.ID, true)
 			}
@@ -425,6 +432,9 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 				}
 			}
 			pane.ActiveIdx = idx
+			if pt.IsChanges {
+				a.captureDevChangesSelectionKey(dirTab)
+			}
 			if pt.needsWebView() && a.win != nil {
 				a.ensureTabWebView(pt)
 			}
@@ -535,7 +545,9 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 
 	content.Children(func() {
 		followsDirectory := dirTab != nil && (pt == nil || pt.Path == "" || !pt.Pinned)
-		if followsDirectory && dirTab.browsingSkeletonVisible() {
+		if pt != nil && pt.IsChanges {
+			a.viewChangesTab(c, dirTab)
+		} else if followsDirectory && dirTab.browsingSkeletonVisible() {
 			a.viewPreviewStartupSkeleton(c)
 		} else if followsDirectory && dirTab.browsingResultsPending() && len(dirTab.Filtered) == 0 {
 			// Keep the pane blank until there is a result or a skeleton to show.

@@ -3,12 +3,10 @@ package connectivity
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"runtime"
 	"strings"
@@ -29,6 +27,8 @@ type RelayConfig struct {
 	RoomID      string
 	Fingerprint string
 	ClientToken string
+	HostID      string
+	IdentityDir string
 }
 
 // PairResult contains the information needed to persist a relay host.
@@ -43,37 +43,6 @@ type PairResult struct {
 	RoomID       string
 	ClientToken  string
 	Capabilities *provider.Capabilities
-}
-
-// NewTransport returns an HTTP/1.1 mTLS transport carried over relay WebSockets.
-func NewTransport(cfg RelayConfig, localID *daemon.Identity) (*http.Transport, error) {
-	if localID == nil {
-		return nil, errors.New("local identity is required")
-	}
-	worker, err := NewWorkerClient(cfg.RelayURL, "")
-	if err != nil {
-		return nil, err
-	}
-	dialer := &relayDialer{
-		worker:      worker,
-		roomID:      cfg.RoomID,
-		clientToken: strings.TrimSpace(cfg.ClientToken),
-	}
-	return &http.Transport{
-		DialContext:           dialer.DialContext,
-		ForceAttemptHTTP2:     false,
-		MaxIdleConnsPerHost:   8,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   15 * time.Second,
-		ResponseHeaderTimeout: 20 * time.Second,
-		TLSClientConfig: &tls.Config{
-			MinVersion:            tls.VersionTLS13,
-			Certificates:          []tls.Certificate{localID.TLSCert},
-			InsecureSkipVerify:    true,
-			VerifyPeerCertificate: daemon.VerifyPinnedCert(cfg.Fingerprint),
-			NextProtos:            []string{"http/1.1"},
-		},
-	}, nil
 }
 
 // PairWithInvite performs a zero-config relay pairing. The invitation secret is
@@ -139,26 +108,4 @@ func PairWithInvite(ctx context.Context, inviteURL, clientName string, localID *
 		ClientToken:  pr.RelayClientToken,
 		Capabilities: pr.Capabilities,
 	}, nil
-}
-
-type relayDialer struct {
-	worker      *WorkerClient
-	roomID      string
-	clientToken string
-}
-
-func (d *relayDialer) DialContext(ctx context.Context, _, _ string) (net.Conn, error) {
-	var (
-		ticket SessionTicket
-		err    error
-	)
-	if d.clientToken != "" {
-		ticket, err = d.worker.CreateReconnectSession(ctx, d.roomID, d.clientToken)
-	} else {
-		ticket, err = d.worker.CreateClientSession(ctx, d.roomID, "")
-	}
-	if err != nil {
-		return nil, err
-	}
-	return d.worker.DialTunnel(ctx, d.roomID, ticket.Ticket)
 }

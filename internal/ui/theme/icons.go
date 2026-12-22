@@ -10,7 +10,7 @@ import (
 var AppLogo = ui.MustParseSVG(packaging.IconSVG)
 
 // BrandLogoLight and BrandLogoDark are the horizontal SONAR brand lockups
-// (abstract diamond fox + all-caps SONAR wordmark) embedded from packaging/.
+// (minimal winking fox + all-caps SONAR wordmark) embedded from packaging/.
 var (
 	BrandLogoLight = ui.MustParseSVG(packaging.LogoLightSVG)
 	BrandLogoDark  = ui.MustParseSVG(packaging.LogoDarkSVG)
@@ -41,7 +41,7 @@ func BrandLogo(dark bool) *ui.SVG {
 
 // Crisp 1.5px stroke monochrome SVG icons (Lucide-inspired) that inherit currentColor.
 var (
-	IconLogo = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.2 11.4 L4.2 4.6 C4.1 3.8 5.0 3.4 5.7 3.9 L9.8 7.0 C11.2 6.6 12.8 6.6 14.2 7.0 L18.3 3.9 C19.0 3.4 19.9 3.8 19.8 4.6 L18.8 11.4 C20.1 12.6 20.5 14.2 19.2 15.6 C17.6 17.6 14.8 20.2 12.0 20.2 C9.2 20.2 6.4 17.6 4.8 15.6 C3.5 14.2 3.9 12.6 5.2 11.4 Z"/><circle cx="8.9" cy="12.5" r="1.15" fill="currentColor" stroke="none"/><path d="M13.8 12.7 C14.5 11.7 15.7 11.7 16.4 12.7"/><path d="M11.1 15.2 L12.0 16.1 L12.9 15.2"/><path d="M10.1 17.4 C11.0 18.1 13.2 18.1 14.2 17.0"/></svg>`)
+	IconLogo = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.4 10.6 C5.6 8.6 5.6 6.8 5.4 5.2 C5.3 4.0 6.5 3.4 7.4 4.2 L10.2 6.6 C11.4 6.2 12.6 6.2 13.8 6.6 L16.6 4.2 C17.5 3.4 18.7 4.0 18.6 5.2 C18.4 6.8 18.4 8.6 18.6 10.6 C19.6 12.0 20.4 13.2 20.4 14.2 C20.4 15.2 19.7 16.0 18.8 16.6 L13.5 20.4 C12.6 21.0 11.4 21.0 10.5 20.4 L5.2 16.6 C4.3 16.0 3.6 15.2 3.6 14.2 C3.6 13.2 4.4 12.0 5.4 10.6 Z"/><circle cx="8.8" cy="12.2" r="1.25" fill="currentColor" stroke="none"/><path d="M13.8 12.6 C14.5 11.4 15.8 11.4 16.5 12.6"/><path d="M10.8 15.6 C10.8 15.1 11.3 14.9 12.0 14.9 C12.7 14.9 13.2 15.1 13.2 15.6 C13.2 16.2 12.5 17.0 12.0 17.0 C11.5 17.0 10.8 16.2 10.8 15.6 Z" fill="currentColor" stroke="none"/></svg>`)
 
 	IconFolder = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>`)
 
@@ -53,6 +53,10 @@ var (
 
 	IconImage = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`)
 
+	IconVideo = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><polygon points="16 10 22 7 22 17 16 14"/></svg>`)
+
+	IconAudio = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`)
+
 	IconArchive = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="5" rx="1"/><path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/></svg>`)
 
 	IconSpace = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16l9 5 9-5"/></svg>`)
@@ -63,11 +67,14 @@ var (
 
 	IconDevice = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`)
 
+	IconDeviceOffline = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="5" y1="18" x2="19" y2="3"/></svg>`)
+
 	IconPlatformMac     = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M2 20h20"/><path d="M10 16h4"/></svg>`)
 	IconPlatformWindows = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18"/><path d="M3 12h18"/></svg>`)
 	IconPlatformLinux   = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="M13 15h4"/></svg>`)
 	IconPlatformAndroid = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>`)
 
+	IconQRCode  = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><line x1="21" y1="14" x2="21" y2="14.01"/><line x1="14" y1="21" x2="14" y2="21.01"/><path d="M17 21h4v-4"/></svg>`)
 	IconConnect = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M8.5 12h7"/><path d="M6 9.5V6a2 2 0 0 1 2-2h2"/><path d="M18 14.5V18a2 2 0 0 1-2 2h-2"/></svg>`)
 
 	IconSearch = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`)
@@ -226,7 +233,8 @@ var (
 
 	IconWorktree = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v18"/><path d="M6 12h6a4 4 0 0 1 4 4v5"/><path d="M6 7h9a3 3 0 0 1 3 3v2"/><circle cx="16" cy="20" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>`)
 
-	IconGitBranch = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>`)
+	IconGitBranch      = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>`)
+	IconGitPullRequest = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>`)
 
 	IconChat = mustIcon(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/><circle cx="8.5" cy="11.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="12.5" cy="11.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="16.5" cy="11.5" r="0.9" fill="currentColor" stroke="none"/></svg>`)
 

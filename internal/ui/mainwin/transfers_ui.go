@@ -101,6 +101,10 @@ func (a *App) initiateTransfer(
 	if a.eng == nil || a.eng.Transfers == nil || len(srcPaths) == 0 || dstDir == "" {
 		return
 	}
+	if a.isReadOnlyPathForHost(dstHost, dstDir) {
+		a.statusNote = a.t("android.read_only")
+		return
+	}
 	pathsCopy := append([]string(nil), srcPaths...)
 	a.markWindowInteracted()
 

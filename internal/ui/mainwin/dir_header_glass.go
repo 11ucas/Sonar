@@ -561,7 +561,7 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 			icon: theme.IconRefresh,
 			tip:  a.t("recent.refresh"),
 			onClick: func() {
-				a.loadRecentItems(t, false)
+				a.loadRecentItemsFresh(t, false)
 			},
 		})
 	case t.appResourceView():
@@ -586,7 +586,7 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 					a.refreshTabPreserveSelection(t)
 				},
 			})
-			if t.Dir != "/" {
+			if t.Dir != "/" && !a.isReadOnlyPathForHost(t.HostID, t.Dir) {
 				actions = append(actions,
 					urlBarActionDef{
 						key:  "android-upload",
@@ -607,7 +607,7 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 				)
 			}
 		} else if t.CategoryID == "" && !isS3Host(t.HostID) {
-			if t.HostID == provider.LocalHostID && t.IsGitRepo {
+			if t.HostID == provider.LocalHostID && t.IsGitRepo && !a.isGitProjectMode(t) {
 				if mode := a.GitQuickOpenApp(); mode != config.GitQuickOpenOff {
 					icon := theme.IconVSCode
 					if mode == config.GitQuickOpenZed {

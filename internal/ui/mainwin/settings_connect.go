@@ -30,6 +30,7 @@ func (a *App) refreshSettingsConnect() {
 	if a.eng != nil {
 		a.connectStatus = a.eng.ConnectStatus()
 		a.connectPeers = sortConnectPeers(a.eng.ListConnectPeers())
+		a.connectPeerActivities = a.eng.ConnectPeerActivities()
 	}
 	if a.connectStatus.InviteURL == "" {
 		a.connectQR = nil

@@ -1498,7 +1498,12 @@ func (a *App) refreshPreviewTabsForSavedFile(hostID provider.HostID, savedPath s
 		return
 	}
 	reload := func(dirTab *Tab, pt *PreviewTab) {
-		if pt == nil || pt.HostID != hostID || cleanPathForHost(hostID, pt.Path) != clean {
+		if pt == nil || pt.IsChanges || pt.HostID != hostID || cleanPathForHost(hostID, pt.Path) != clean {
+			return
+		}
+		// Editable text previews update themselves on save; reloading them would
+		// flash the skeleton and reset the editor cursor/undo history.
+		if pt.Plan.Editable || devModeDefaultEditPlugin(pt.Plan.PluginID) {
 			return
 		}
 		wasInspector := pt.ShowInspector

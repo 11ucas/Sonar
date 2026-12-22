@@ -20,8 +20,9 @@ func String() string {
 }
 
 // IsLocalSigned reports whether this build uses a local self-signed identity.
-// Such builds disable in-app updates so a public ad-hoc artifact cannot replace
-// the stable code identity macOS uses for privacy permissions.
+// Such builds disable in-app updates so a public artifact signed with a
+// different identity cannot replace the stable code identity macOS uses for
+// privacy permissions.
 func IsLocalSigned() bool {
 	return SigningMode == SigningModeLocal
 }

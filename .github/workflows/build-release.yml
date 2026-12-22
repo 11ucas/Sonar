@@ -64,9 +64,19 @@ jobs:
             brew install nsis
           fi
 
+      - name: Set up macOS code signing
+        env:
+          SONAR_MACOS_CERT_P12_B64: ${{ secrets.SONAR_MACOS_CERT_P12_B64 }}
+          SONAR_MACOS_CERT_PASSWORD: ${{ secrets.SONAR_MACOS_CERT_PASSWORD }}
+          SONAR_MACOS_KEYCHAIN_PASSWORD: ${{ secrets.SONAR_MACOS_KEYCHAIN_PASSWORD }}
+          SONAR_MACOS_NOTARY_KEY_P8_B64: ${{ secrets.SONAR_MACOS_NOTARY_KEY_P8_B64 }}
+          SONAR_MACOS_NOTARY_KEY_ID: ${{ secrets.SONAR_MACOS_NOTARY_KEY_ID }}
+          SONAR_MACOS_NOTARY_ISSUER_ID: ${{ secrets.SONAR_MACOS_NOTARY_ISSUER_ID }}
+        run: ./packaging/macos/ci-signing.sh setup
+
       - name: Package macOS and Linux release artifacts
         env:
-          SONAR_ALLOW_ADHOC: "1"
+          SONAR_NOTARIZE: "1"
         run: |
           rm -rf dist
           VERSION="${{ inputs.version }}"
@@ -74,6 +84,10 @@ jobs:
           ./packaging/macos/build-app.sh amd64 "${VERSION}"
           ./packaging/linux/build-tarball.sh amd64 "${VERSION}"
           ./packaging/linux/build-tarball.sh arm64 "${VERSION}"
+
+      - name: Clean up macOS code signing
+        if: always()
+        run: ./packaging/macos/ci-signing.sh cleanup
 
       - name: Build Windows binaries
         run: |
@@ -384,6 +398,12 @@ jobs:
             dist/*.tar.gz
             dist/*.apk
             dist/SHA256SUMS.txt
+
+      - name: Refresh website release data
+        if: inputs.channel == 'main' || inputs.channel == 'preversion'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
 
       - name: Comment Alpha download links on PR
         if: inputs.channel == 'alpha' && steps.notes.outputs.pr != ''

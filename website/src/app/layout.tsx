@@ -6,17 +6,17 @@ import { assetPath } from "@/lib/utils";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://mysonar.app"),
-  title: "Sonar | 管理你所有设备的文件资源 · 跨平台文件管理器",
+  title: "Sonar | 不止 Finder，你的全设备原生文件工作台",
   description:
-    "美观流畅的原生 GPU 界面，跨 macOS、Windows 与 Linux 多平台运行；内置远程管理、多设备互联与多云对象存储，让文件管理更轻松。",
+    "基于 Go 与 MyGo 原生 GPU 渲染，轻量流畅跨 macOS、Windows、Linux 与 Android。一窗打通 SSH/SFTP 与 Sonar Connect 多端互联、多云对象存储、多 Tab 自由分屏、全格式预览编辑与毫秒级全局搜索。",
   icons: {
     icon: [{ url: assetPath("/favicon.svg"), type: "image/svg+xml" }],
   },
   openGraph: {
     type: "website",
-    title: "Sonar — Manage Files Across All Your Devices",
+    title: "Sonar — Beyond Finder. Your Native File Workspace Across Every Device.",
     description:
-      "A cross-platform file manager for macOS, Windows and Linux, built with Go & MyGo. Global search, rich previews, remote SSH/Sonar Connect devices, multi-cloud object storage, Git Project mode, Sonar Space and Finder tags.",
+      "Native GPU-rendered file workspace for macOS, Windows, Linux and Android. Multi-device access over SSH/SFTP & Sonar Connect, multi-cloud object storage, split tabs & previews, WYSIWYG Markdown/code/image editing, and millisecond global search.",
   },
 };
 

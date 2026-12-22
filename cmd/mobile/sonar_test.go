@@ -1,7 +1,11 @@
 package mobile_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -120,5 +124,38 @@ func TestMobileClientStartsHostOnlyAndPurgesLegacyOutboundState(t *testing.T) {
 	}
 	if _, ok := daemon.NewPeerTrustStore(filepath.Join(identityDir, "trusted_peers.json")).Peer(trustedFingerprint); !ok {
 		t.Fatal("trusted inbound desktop was removed")
+	}
+}
+
+func TestMobileParsesPairingQRAndRejectsOtherCodes(t *testing.T) {
+	client, err := mobile.NewClient(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+
+	if _, err := client.ParsePairingQR("https://example.com/hello"); err == nil {
+		t.Fatal("expected non-pairing QR to be rejected")
+	}
+	if _, err := client.ParsePairingQR("https://connect.mysonar.app/c/aaaaaaaaaaaaaaaaaaaa#invite=x&fp=y"); err == nil {
+		t.Fatal("expected computer invitation QR to be rejected as a pairing code")
+	}
+	pub := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
+	fragment := url.Values{}
+	fragment.Set("claim", strings.Repeat("c", 32))
+	fragment.Set("pk", pub)
+	fragment.Set("n", "MacBook Pro")
+	fragment.Set("p", "darwin")
+	raw := "https://connect.mysonar.app/p/" + strings.Repeat("s", 20) + "#" + fragment.Encode()
+	out, err := client.ParsePairingQR(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed connectivity.PairingQR
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.DeviceName != "MacBook Pro" || parsed.Platform != "darwin" || parsed.SessionID != strings.Repeat("s", 20) {
+		t.Fatalf("unexpected parsed pairing QR: %+v", parsed)
 	}
 }

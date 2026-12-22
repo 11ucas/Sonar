@@ -19,6 +19,16 @@ var ErrConflict = errors.New("provider: file modified externally")
 
 var ErrUnsupported = errors.New("provider: operation not supported")
 
+// ErrReadOnly reports that the target location is read-only.
+var ErrReadOnly = errors.New("provider: location is read-only")
+
+// ErrHostOffline is returned when a remote host cannot be reached.
+var ErrHostOffline = errors.New("provider: host is offline")
+
+// ErrHostAccessDenied is returned when a remote host rejects this client's
+// credentials (for example after revocation or unpairing).
+var ErrHostAccessDenied = errors.New("provider: host authorization failed")
+
 var ErrNativeTagsUnsupported = errors.New("provider: native tags are not supported")
 
 // ErrTrashCrossVolume reports that Trash is not available across filesystem volumes.
@@ -50,9 +60,10 @@ type NativeTag struct {
 
 // Favorite describes a sidebar favorite location exposed by a host.
 type Favorite struct {
-	Kind  string `json:"kind"`
-	Label string `json:"label,omitempty"`
-	Path  string `json:"path"`
+	Kind     string `json:"kind"`
+	Label    string `json:"label,omitempty"`
+	Path     string `json:"path"`
+	ReadOnly bool   `json:"readOnly,omitempty"`
 }
 
 // CloudState describes the local materialization state of an iCloud Drive file.
@@ -132,6 +143,32 @@ type RemoteSearchHit struct {
 	Snippet      string      `json:"snippet,omitempty"`
 	Score        float64     `json:"score"`
 	MatchIndices []int       `json:"matchIndices,omitempty"`
+}
+
+// Connector is optionally implemented by providers that can establish an
+// on-demand connection (for example saved SSH, S3, or Sonar Connect hosts).
+type Connector interface {
+	Connect(ctx context.Context) error
+}
+
+// EnsureOnline returns nil when p is online. If p is offline and implements
+// Connector, EnsureOnline asks it to connect once and then re-checks Online.
+func EnsureOnline(ctx context.Context, p FileProvider) error {
+	if p == nil {
+		return ErrHostOffline
+	}
+	if p.Online() {
+		return nil
+	}
+	if c, ok := p.(Connector); ok {
+		if err := c.Connect(ctx); err != nil {
+			return err
+		}
+	}
+	if !p.Online() {
+		return ErrHostOffline
+	}
+	return nil
 }
 
 // FileProvider abstracts file operations across local and remote locations.
@@ -226,6 +263,12 @@ type HostOSProvider interface {
 	HostOS() string
 }
 
+// ReadOnlyPathProvider is optionally implemented by providers that expose
+// per-path read-only locations, such as Android's read-only media library.
+type ReadOnlyPathProvider interface {
+	IsReadOnlyPath(path string) bool
+}
+
 // FileIconProvider is optionally implemented by providers that can load the
 // target host's native application/file icon as PNG bytes.
 type FileIconProvider interface {
@@ -301,6 +344,28 @@ type BadgeProvider interface {
 	Badge() string
 }
 
+// ConnectionPath reports how a remote host is currently reached.
+type ConnectionPath struct {
+	Mode    string // "" | "lan" | "relay"
+	Address string
+	Reason  string
+}
+
+const (
+	ConnectionPathLAN             = "lan"
+	ConnectionPathRelay           = "relay"
+	ConnectionPathProbing         = "probing"
+	ConnectionPathNotSameLAN      = "not_same_lan"
+	ConnectionPathHostUnavailable = "host_unavailable"
+	ConnectionPathLegacyHost      = "legacy_host"
+	ConnectionPathFallback        = "fallback"
+)
+
+// ConnectionPathProvider is implemented by providers that can report their transport.
+type ConnectionPathProvider interface {
+	ConnectionPath() ConnectionPath
+}
+
 // HostInfo describes a registered host for UI display.
 type HostInfo struct {
 	ID           HostID
@@ -310,6 +375,7 @@ type HostInfo struct {
 	HomeDir      string
 	Online       bool
 	Capabilities Capabilities
+	Path         ConnectionPath
 }
 
 // Registry manages all active FileProviders.
@@ -385,6 +451,10 @@ func (r *Registry) Hosts() []HostInfo {
 		if bp, ok := p.(BadgeProvider); ok {
 			badge = bp.Badge()
 		}
+		var path ConnectionPath
+		if pp, ok := p.(ConnectionPathProvider); ok {
+			path = pp.ConnectionPath()
+		}
 		out = append(out, HostInfo{
 			ID:           id,
 			Name:         p.DisplayName(),
@@ -393,6 +463,7 @@ func (r *Registry) Hosts() []HostInfo {
 			HomeDir:      p.HomeDir(),
 			Online:       p.Online(),
 			Capabilities: p.Capabilities(),
+			Path:         path,
 		})
 	}
 	return out

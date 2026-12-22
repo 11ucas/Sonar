@@ -60,7 +60,7 @@ func TestSettingsDefaultAppsAndAppPickerFlow(t *testing.T) {
 	if app.settingsTab != SettingsTabDefaultApps {
 		t.Fatalf("settingsTab = %q, want %q", app.settingsTab, SettingsTabDefaultApps)
 	}
-	if !tt.HasText("Git 项目快捷打开") || !tt.HasText("文件默认打开应用") {
+	if !tt.HasText("Dev Mode 快捷打开") || !tt.HasText("文件默认打开应用") {
 		t.Fatalf("expected Default Apps settings sections to render")
 	}
 	for _, want := range []string{"图片", "Word 文档", "PPT", "Excel", "代码文件", "音频", "视频", "网页"} {
@@ -182,16 +182,23 @@ func TestGitQuickOpenButtonVisibilityAndAction(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	if !app.curTab().IsGitRepo {
-		t.Fatalf("expected gitRepo to be marked IsGitRepo")
+	if !app.curTab().IsGitRepo || !app.isGitProjectMode(app.curTab()) {
+		t.Fatalf("expected gitRepo to be in Dev Mode")
 	}
+	// In Dev Mode the quick-open action moved from the More menu to a top-bar button.
 	openFeatureMoreMenu(t, tt, app)
-	if menu := tt.Menu(); !menuHasItem(menu, "Open in VS Code") {
-		t.Fatalf("expected Open in VS Code quick-open action in the more menu, got %v", menu)
+	if menu := tt.Menu(); menuHasItem(menu, "Open in VS Code") {
+		t.Fatalf("expected Open in VS Code removed from the more menu in Dev Mode, got %v", menu)
 	}
-	if err := tt.ChooseMenuItem("Open in VS Code"); err != nil {
-		t.Fatalf("choose VS Code action failed: %v", err)
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	vscodeLabel := app.tf("pane.open_git_editor_tip", "VS Code")
+	btn, ok := tt.AccessByRole(ui.RoleButton, vscodeLabel)
+	if !ok {
+		t.Fatalf("expected Open in VS Code top-bar button")
 	}
+	tt.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
 	tt.Frame()
 	if openedDir != gitRepo || openedEditor != config.GitQuickOpenVSCode {
 		t.Fatalf("opened (%q, %q), want (%q, %q)", openedDir, openedEditor, gitRepo, config.GitQuickOpenVSCode)
@@ -200,13 +207,12 @@ func TestGitQuickOpenButtonVisibilityAndAction(t *testing.T) {
 	// Switch preference to Zed.
 	app.SetGitQuickOpenApp(config.GitQuickOpenZed)
 	tt.Frame()
-	openFeatureMoreMenu(t, tt, app)
-	if menu := tt.Menu(); !menuHasItem(menu, "Open in Zed") {
-		t.Fatalf("expected Open in Zed quick-open action in the more menu, got %v", menu)
+	zedLabel := app.tf("pane.open_git_editor_tip", "Zed")
+	btn, ok = tt.AccessByRole(ui.RoleButton, zedLabel)
+	if !ok {
+		t.Fatalf("expected Open in Zed top-bar button")
 	}
-	if err := tt.ChooseMenuItem("Open in Zed"); err != nil {
-		t.Fatalf("choose Zed action failed: %v", err)
-	}
+	tt.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
 	tt.Frame()
 	if openedDir != gitRepo || openedEditor != config.GitQuickOpenZed {
 		t.Fatalf("opened (%q, %q), want (%q, %q)", openedDir, openedEditor, gitRepo, config.GitQuickOpenZed)
@@ -216,7 +222,9 @@ func TestGitQuickOpenButtonVisibilityAndAction(t *testing.T) {
 	app.openDirInEditorFn = func(dir, editor string) error {
 		return errors.New("Zed not found")
 	}
-	chooseFeatureMoreMenu(t, tt, app, "Open in Zed")
+	btn, _ = tt.AccessByRole(ui.RoleButton, zedLabel)
+	tt.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
+	tt.Frame()
 	if app.statusNote == "" {
 		t.Fatalf("expected statusNote when editor launch fails")
 	}
@@ -225,23 +233,17 @@ func TestGitQuickOpenButtonVisibilityAndAction(t *testing.T) {
 	app.statusNote = ""
 	app.SetGitQuickOpenApp(config.GitQuickOpenOff)
 	tt.Frame()
-	openFeatureMoreMenu(t, tt, app)
-	if menu := tt.Menu(); menuHasItem(menu, "Open in Zed") || menuHasItem(menu, "Open in VS Code") {
-		t.Fatalf("expected Git quick-open action hidden when set to off: %v", menu)
+	if _, ok := tt.AccessByRole(ui.RoleButton, zedLabel); ok {
+		t.Fatalf("expected quick-open button hidden when set to off")
 	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
 
 	// Non-git directory hides the button even when setting is VSCode.
 	app.SetGitQuickOpenApp(config.GitQuickOpenVSCode)
 	app.navigateTo(app.curTab(), provider.LocalHostID, plainDir, "")
 	tt.Frame()
-	openFeatureMoreMenu(t, tt, app)
-	if menu := tt.Menu(); menuHasItem(menu, "Open in VS Code") {
-		t.Fatalf("expected VSCode action hidden in non-git directory: %v", menu)
+	if _, ok := tt.AccessByRole(ui.RoleButton, vscodeLabel); ok {
+		t.Fatalf("expected VSCode button hidden in non-git directory")
 	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
 }
 
 func TestDefaultAppRoutingFallbackAndPreviewTooltip(t *testing.T) {

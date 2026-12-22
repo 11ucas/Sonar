@@ -18,6 +18,9 @@ const (
 	KindDownloads    = "downloads"
 	KindDocuments    = "documents"
 	KindPictures     = "pictures"
+	KindPhotos       = "photos"
+	KindVideos       = "videos"
+	KindAudio        = "audio"
 	KindApplications = "applications"
 	KindProjects     = "projects"
 	KindCustom       = "custom"
@@ -60,6 +63,12 @@ func NormalizeKind(kind string) string {
 		return KindDocuments
 	case KindPictures:
 		return KindPictures
+	case KindPhotos:
+		return KindPhotos
+	case KindVideos:
+		return KindVideos
+	case KindAudio:
+		return KindAudio
 	case KindApplications:
 		return KindApplications
 	case KindProjects:

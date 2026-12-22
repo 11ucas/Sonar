@@ -5,7 +5,8 @@
 <script src="/shared/sdk.js"></script>
 <script src="/shared/vendor/codemirror/sonar-edit.js"></script>
 <link rel="stylesheet" href="/shared/vendor/katex/katex.min.css">
-<script src="/shared/vendor/marked.min.js"></script>
+<link rel="stylesheet" href="/shared/vendor/wysiwyg/sonar-wysiwyg.css">
+<script src="/shared/vendor/wysiwyg/sonar-md.js"></script>
 <script src="/shared/vendor/hljs/highlight.min.js"></script>
 <script src="/shared/vendor/hljs/languages/dockerfile.min.js"></script>
 <script src="/shared/vendor/hljs/languages/nginx.min.js"></script>
@@ -44,12 +45,37 @@
   .doc a:hover { text-decoration: underline; }
   .doc ul, .doc ol { padding-left: 22px; margin: 10px 0; }
   .doc li { margin: 4px 0; line-height: 1.62; }
-  .doc li input[type="checkbox"] { margin-right: 6px; accent-color: var(--accent-info); }
+  .doc ul[data-type="taskList"] { list-style: none; padding-left: 4px; }
+  .doc ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0; }
+  .doc ul[data-type="taskList"] li > label { margin: 5px 0 0; flex-shrink: 0; display: inline-flex; align-items: center; user-select: none; }
+  .doc ul[data-type="taskList"] li > label input[type="checkbox"] {
+    appearance: none; -webkit-appearance: none; width: 14px; height: 14px; margin: 0;
+    border: 1.5px solid var(--border-strong); border-radius: 4px; background: transparent; cursor: pointer; position: relative;
+  }
+  .doc ul[data-type="taskList"] li > label input[type="checkbox"]:checked { background: var(--accent-info); border-color: var(--accent-info); }
+  .doc ul[data-type="taskList"] li > label input[type="checkbox"]:checked::after {
+    content: ''; position: absolute; left: 3.5px; top: 1px; width: 4px; height: 8px;
+    border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+  }
+  .doc ul[data-type="taskList"] li > p, .doc ul[data-type="taskList"] li > div { margin: 0; flex: 1; min-width: 0; }
   .doc blockquote {
     margin: 12px 0; padding: 6px 14px; border-left: 3px solid var(--accent-info);
     background: var(--bg-sidebar); border-radius: 0 6px 6px 0; color: var(--text-secondary);
   }
   .doc blockquote p { margin: 4px 0; color: var(--text-secondary); }
+  .doc .callout-box {
+    margin: 12px 0; padding: 8px 14px; border-left: 3px solid var(--accent-info);
+    background: var(--bg-sidebar); border-radius: 0 6px 6px 0;
+  }
+  .doc .callout-box[data-kind="tip"] { border-left-color: var(--accent-success); }
+  .doc .callout-box[data-kind="warning"] { border-left-color: var(--accent-warning); }
+  .doc .callout-box[data-kind="important"] { border-left-color: var(--accent-danger); }
+  .doc .callout-head { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--accent-info); margin: 2px 0 4px; }
+  .doc .callout-box[data-kind="tip"] .callout-head { color: var(--accent-success); }
+  .doc .callout-box[data-kind="warning"] .callout-head { color: var(--accent-warning); }
+  .doc .callout-box[data-kind="important"] .callout-head { color: var(--accent-danger); }
+  .doc .callout-head::before { content: ''; width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+  .doc .callout-box p { margin: 4px 0; color: var(--text-primary); }
   .doc code {
     background: var(--bg-active); padding: 1.5px 5px; border-radius: 4px; font-size: 12px;
   }
@@ -70,10 +96,12 @@
   }
   .doc pre code { background: transparent; padding: 0; font-size: inherit; }
   .doc hr { border: none; border-top: 1px solid var(--border-subtle); margin: 20px 0; }
+  .doc .table-scroll { overflow-x: auto; margin: 14px 0; }
   .doc table {
     border-collapse: collapse; width: 100%; margin: 14px 0; font-size: 12.5px;
     display: block; overflow-x: auto;
   }
+  .doc .table-scroll table { margin: 0; display: table; overflow-x: visible; }
   .doc th, .doc td {
     border: 1px solid var(--border-default); padding: 7px 11px; text-align: left;
   }
@@ -83,18 +111,33 @@
     max-width: 100%; height: auto; border-radius: 6px; margin: 8px 0;
     border: 1px solid var(--border-subtle);
   }
+  .doc [align="center"] { text-align: center; }
+  .doc [align="center"] img { display: inline-block; vertical-align: middle; margin: 2px 3px; border: 0; }
+  .doc details {
+    margin: 12px 0; padding: 2px 13px; border: 1px solid var(--border-default);
+    border-radius: 8px; background: var(--bg-sidebar);
+  }
+  .doc summary { padding: 8px 0; cursor: pointer; font-weight: 600; }
+  .doc details[open] > summary { margin-bottom: 8px; border-bottom: 1px solid var(--border-subtle); }
+  .doc .raw-details-body { padding-bottom: 8px; }
+  .doc .raw-details-body > :first-child { margin-top: 0; }
+  .doc .raw-details-body > :last-child { margin-bottom: 0; }
   .doc .katex-block { overflow-x: auto; padding: 8px 0; text-align: center; }
+  .doc .katex-display { margin: 0; }
   .toast {
-    position: fixed; right: 14px; bottom: 14px; z-index: 20; padding: 7px 11px;
+    position: fixed; right: 14px; bottom: 14px; z-index: 90; padding: 7px 11px;
     border-radius: 7px; background: var(--bg-elevated); border: 1px solid var(--border-strong);
     color: var(--text-primary); font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.3);
     opacity: 0; transform: translateY(4px); transition: opacity 0.12s, transform 0.12s;
-    pointer-events: none;
+    pointer-events: none; max-width: 360px;
   }
   .toast.show { opacity: 1; transform: translateY(0); }
   .editor-host { display: none; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
   .editor-host.active { display: flex; flex-direction: column; }
   .editor-host > div { flex: 1; min-height: 0; }
+  .wy-host { display: none; flex: 1; min-height: 0; min-width: 0; overflow: hidden; flex-direction: column; }
+  .wy-host.active { display: flex; }
+  #wyEditor { flex: 1; min-height: 0; overflow: auto; }
   @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 </style>
 </head>
@@ -116,6 +159,7 @@
       </article>
     </div>
     <div id="editorHost" class="editor-host"></div>
+    <div id="wyHost" class="wy-host"><div id="wyEditor" class="wy-editor"></div></div>
   </div>
 </div>
 <div id="toast" class="toast"></div>
@@ -136,11 +180,28 @@ let editCapable = false;
 let editBlockReason = "";
 let dirty = false;
 let saving = false;
-let editor = null;
+let editor = null;           // CodeMirror（源码模式）
 let editReady = false;
 let initialLoadDone = false;
 let pendingEditMode = false;
 let wrapOn = false;
+let editorMode = "wysiwyg";  // "wysiwyg" | "source"
+let wy = null;               // SonarWysiwyg 实例
+let wyStartedDirty = false;  // 进入所见即所得前是否已有未保存的源码修改
+let wyFallback = "";         // 非空表示该文档只能使用源码编辑
+let wyRuntimePromise = null;
+let editToken = 0;
+
+const FALLBACK_KEYS = {
+  mdx: "wysiwygFallbackMdx",
+  frontmatter: "wysiwygFallbackFrontmatter",
+  too_large: "wysiwygFallbackTooLarge",
+  reference_links: "wysiwygFallbackReferenceLinks",
+  footnotes: "wysiwygFallbackFootnotes",
+  inline_html: "wysiwygFallbackInlineHtml",
+  unstable: "wysiwygFallbackUnstable",
+  load_failed: "wysiwygLoadFailed",
+};
 
 function updateLabels() {
   const tocTitle = document.querySelector(".toc-title");
@@ -153,12 +214,21 @@ function updateLabels() {
   syncToolbar();
 }
 
+function fallbackLabel(reason) {
+  return window.sonar.t(FALLBACK_KEYS[reason] || "wysiwygFallbackUnstable");
+}
+
 function toolbarSpec() {
   const primary = [];
   const secondary = [];
   if (editMode) {
     primary.push({ id: "save", kind: "button", icon: "save", tooltip: window.sonar.t("save"), disabled: !dirty || saving });
-    primary.push({ id: "wrap", kind: "toggle", icon: "wrap", tooltip: window.sonar.t("wrap"), active: wrapOn });
+    if (!wyFallback) {
+      primary.push({ id: "source", kind: "toggle", icon: "code", tooltip: window.sonar.t("sourceMode"), active: editorMode === "source" });
+    }
+    if (editorMode === "source") {
+      primary.push({ id: "wrap", kind: "toggle", icon: "wrap", tooltip: window.sonar.t("wrap"), active: wrapOn });
+    }
   } else {
     primary.push({ id: "outline", kind: "toggle", icon: "outline", tooltip: window.sonar.t("toc"), active: tocOpen });
     if (canLoadMore) {
@@ -169,10 +239,11 @@ function toolbarSpec() {
   if (!editMode) {
     if (lastEncoding && lastEncoding !== "UTF-8") meta.push(lastEncoding);
     if (truncatedMeta) meta.push(truncatedMeta);
-  } else if (lastEncoding && lastEncoding !== "UTF-8") {
-    meta.push(lastEncoding);
+  } else {
+    if (lastEncoding && lastEncoding !== "UTF-8") meta.push(lastEncoding);
+    if (wyFallback) meta.push(fallbackLabel(wyFallback));
+    if (dirty) meta.push(window.sonar.t("unsaved"));
   }
-  if (editMode && dirty) meta.push(window.sonar.t("unsaved"));
   return { primary, secondary, meta };
 }
 
@@ -185,7 +256,7 @@ function showToast(msg) {
   toast.textContent = msg;
   toast.classList.add("show");
   clearTimeout(toast._timer);
-  toast._timer = setTimeout(() => toast.classList.remove("show"), 1800);
+  toast._timer = setTimeout(() => toast.classList.remove("show"), 2200);
 }
 
 function setDirty(next) {
@@ -221,29 +292,34 @@ async function refreshModTime() {
   } catch (_) { return null; }
 }
 
-async function ensureEditor() {
-  if (editor) return true;
-  if (!loadedFull) {
-    const data = await window.sonar.readText(editMaxBytes);
-    updateEditabilityFromData(data);
-    if (data.truncated || data.isBinary || !data.editable) {
-      if (!editCapable && !editBlockReason) {
-        editBlockReason = data.isBinary ? "binary" : (data.truncated ? "too_large" : "encoding");
-      }
-      reportCapability();
-      showToast(window.SonarEdit.editBlockedLabel(window.sonar.t.bind(window.sonar), editBlockReason || "too_large"));
-      return false;
+// 首次进入编辑时读取完整（不超过编辑上限）的文本；之后 rawText 由当前编辑器维护。
+async function ensureFullContent() {
+  if (loadedFull) return true;
+  const data = await window.sonar.readText(editMaxBytes);
+  updateEditabilityFromData(data);
+  if (data.truncated || data.isBinary || !data.editable) {
+    if (!editCapable && !editBlockReason) {
+      editBlockReason = data.isBinary ? "binary" : (data.truncated ? "too_large" : "encoding");
     }
-    rawText = data.text || "";
-    savedText = rawText;
-    loadedFull = true;
-    lastEncoding = data.encoding || lastEncoding;
-    truncatedMeta = "";
-    canLoadMore = false;
-    dirty = false;
-    window.sonar.setDirty(false);
-    lastModTime = (await refreshModTime() || {}).modTimeUnix || lastModTime;
+    reportCapability();
+    showToast(window.SonarEdit.editBlockedLabel(window.sonar.t.bind(window.sonar), editBlockReason || "too_large"));
+    return false;
   }
+  rawText = data.text || "";
+  savedText = rawText;
+  loadedFull = true;
+  lastEncoding = data.encoding || lastEncoding;
+  truncatedMeta = "";
+  canLoadMore = false;
+  dirty = false;
+  window.sonar.setDirty(false);
+  lastModTime = (await refreshModTime() || {}).modTimeUnix || lastModTime;
+  return true;
+}
+
+async function ensureSourceEditor() {
+  if (editor) return true;
+  if (!(await ensureFullContent())) return false;
   const CM = await window.SonarEdit.loadCodeMirror();
   editor = CM.create({
     parent: document.getElementById("editorHost"),
@@ -252,7 +328,7 @@ async function ensureEditor() {
     wrap: wrapOn,
     onChange: (value) => {
       rawText = value;
-      setDirty(rawText !== savedText);
+      if (editMode && editorMode === "source") setDirty(rawText !== savedText);
     },
     onSave: () => { saveBuffer(false); },
   });
@@ -260,25 +336,161 @@ async function ensureEditor() {
   return true;
 }
 
+function destroySourceEditor() {
+  if (editor) {
+    try { editor.destroy(); } catch (_) {}
+    editor = null;
+  }
+  editReady = false;
+  const host = document.getElementById("editorHost");
+  if (host) host.innerHTML = "";
+}
+
+function destroyWysiwyg() {
+  if (wy) {
+    try { wy.destroy(); } catch (_) {}
+    wy = null;
+  }
+  const mount = document.getElementById("wyEditor");
+  if (mount) mount.innerHTML = "";
+  wyStartedDirty = false;
+}
+
+function loadWysiwygRuntime() {
+  if (window.SonarWysiwyg) return Promise.resolve(window.SonarWysiwyg);
+  if (!wyRuntimePromise) {
+    wyRuntimePromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "/shared/vendor/wysiwyg/sonar-wysiwyg.js";
+      script.onload = () => {
+        if (window.SonarWysiwyg) resolve(window.SonarWysiwyg);
+        else { wyRuntimePromise = null; reject(new Error("wysiwyg bundle did not initialize")); }
+      };
+      script.onerror = () => { wyRuntimePromise = null; reject(new Error("failed to load wysiwyg bundle")); };
+      document.head.appendChild(script);
+    });
+  }
+  return wyRuntimePromise;
+}
+
+function resolveEditorImage(src) {
+  if (/^(?:data:|blob:)/i.test(src)) return src;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("//")) return "";
+  return window.sonar.relativeURL(src);
+}
+
+function sanitizeHref(href) {
+  const s = (href || "").trim();
+  if (/^\s*(javascript|vbscript|data):/i.test(s)) return "";
+  return s;
+}
+
+function handleEditorLink(href) {
+  const safe = sanitizeHref(href);
+  if (!safe) return;
+  if (/^(https?:|mailto:)/i.test(safe)) { window.sonar.openExternal(safe); return; }
+  window.sonar.openRelative(safe);
+}
+
+async function activateSource() {
+  if (wy && wy.hasChanges()) rawText = wy.getMarkdown();
+  destroyWysiwyg();
+  if (!(await ensureSourceEditor())) return false;
+  editorMode = "source";
+  document.getElementById("wyHost").classList.remove("active");
+  document.getElementById("editorHost").classList.add("active");
+  if (editor.getValue() !== rawText) editor.setValue(rawText);
+  editor.setWrap(wrapOn);
+  setDirty(rawText !== savedText);
+  syncToolbar();
+  requestAnimationFrame(() => { if (editor && editMode && editorMode === "source") editor.focus(); });
+  return true;
+}
+
+async function activateWysiwyg() {
+  if (!loadedFull) {
+    if (!(await ensureFullContent())) return false;
+  }
+  let runtime;
+  try {
+    runtime = await loadWysiwygRuntime();
+  } catch (_) {
+    wyFallback = "load_failed";
+    await activateSource();
+    showToast(fallbackLabel("load_failed"));
+    return false;
+  }
+  const reason = runtime.wysiwygFallbackReason(rawText, fileMeta && fileMeta.name ? fileMeta.name : "");
+  if (reason) {
+    const changed = wyFallback !== reason;
+    wyFallback = reason;
+    await activateSource();
+    if (changed) showToast(fallbackLabel(reason));
+    return false;
+  }
+  let next = null;
+  try {
+    next = runtime.createWysiwyg({
+      element: document.getElementById("wyEditor"),
+      resolveImageSrc: resolveEditorImage,
+      onOpenLink: handleEditorLink,
+      onToast: (msg) => showToast(msg),
+      onChange: () => { if (wy) setDirty(wy.hasChanges() || wyStartedDirty); },
+    });
+    next.setMarkdown(rawText);
+  } catch (err) {
+    try { if (next) next.destroy(); } catch (_) {}
+    const mount = document.getElementById("wyEditor");
+    if (mount) mount.innerHTML = "";
+    wyFallback = "unstable";
+    await activateSource();
+    showToast(fallbackLabel("unstable"));
+    return false;
+  }
+  destroySourceEditor();
+  wy = next;
+  wyStartedDirty = rawText !== savedText;
+  wyFallback = "";
+  editorMode = "wysiwyg";
+  document.getElementById("editorHost").classList.remove("active");
+  document.getElementById("wyHost").classList.add("active");
+  setDirty(wy.hasChanges() || wyStartedDirty);
+  syncToolbar();
+  requestAnimationFrame(() => { if (wy && editMode && editorMode === "wysiwyg") wy.focus(); });
+  return true;
+}
+
+async function toggleSourceMode() {
+  if (!editMode || wyFallback) return;
+  if (editorMode === "source") await activateWysiwyg();
+  else await activateSource();
+}
+
 async function enterEditMode() {
   if (editMode) return;
   if (!initialLoadDone) { pendingEditMode = true; return; }
   if (!editCapable) { editMode = false; syncToolbar(); return; }
-  if (!(await ensureEditor())) { editMode = false; syncToolbar(); return; }
+  const token = ++editToken;
+  if (!(await ensureFullContent())) { editMode = false; syncToolbar(); return; }
+  if (token !== editToken || !window.sonar.isEditMode()) return;
   editMode = true;
+  wyFallback = "";
   document.getElementById("toc").style.display = "none";
   document.getElementById("docScroll").style.display = "none";
-  document.getElementById("editorHost").classList.add("active");
-  editor.setWrap(wrapOn);
+  await activateWysiwyg();
   syncToolbar();
-  requestAnimationFrame(() => { if (editor) editor.focus(); });
 }
 
 function leaveEditMode() {
   if (!editMode && !pendingEditMode) return;
+  editToken++;
+  if (editMode && editorMode === "wysiwyg" && wy && wy.hasChanges()) rawText = wy.getMarkdown();
+  destroyWysiwyg();
+  destroySourceEditor();
   editMode = false;
   pendingEditMode = false;
   document.getElementById("editorHost").classList.remove("active");
+  document.getElementById("wyHost").classList.remove("active");
   document.getElementById("toc").style.display = "";
   document.getElementById("docScroll").style.display = "";
   renderMarkdown(rawText);
@@ -286,7 +498,11 @@ function leaveEditMode() {
 }
 
 async function saveBuffer(force) {
-  if (saving || !editReady) return;
+  if (saving) return;
+  if (editMode && editorMode === "wysiwyg" && wy) {
+    if (wy.hasChanges()) rawText = wy.getMarkdown();
+    else if (!wyStartedDirty) { setDirty(false); return; }
+  }
   if (!force && rawText === savedText) { setDirty(false); return; }
   saving = true;
   syncToolbar();
@@ -294,6 +510,7 @@ async function saveBuffer(force) {
     const res = await window.sonar.saveText(rawText, force ? 0 : lastModTime);
     if (res && typeof res.modTimeUnix === "number") lastModTime = res.modTimeUnix;
     savedText = rawText;
+    if (wy) { wy.markClean(); wyStartedDirty = false; }
     setDirty(false);
     showToast(window.sonar.t("saved"));
   } catch (err) {
@@ -318,12 +535,26 @@ async function reloadFromDisk() {
     savedText = rawText;
     loadedFull = !data.truncated && !data.isBinary;
     lastEncoding = data.encoding || lastEncoding;
+    truncatedMeta = "";
+    canLoadMore = false;
     updateEditabilityFromData(data);
     await refreshModTime();
-    if (editor) editor.setValue(rawText);
     dirty = false;
+    wyStartedDirty = false;
     window.sonar.setDirty(false);
-    if (!editMode) renderMarkdown(rawText);
+    if (editMode) {
+      destroyWysiwyg();
+      destroySourceEditor();
+      wyFallback = "";
+      if (editCapable) {
+        await activateWysiwyg();
+      } else {
+        leaveEditMode();
+        return;
+      }
+    } else {
+      renderMarkdown(rawText);
+    }
     syncToolbar();
     showToast(window.sonar.t("reloadedFromDisk"));
   } catch (err) {
@@ -335,93 +566,75 @@ function escapeHTML(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-// Protect fenced/inline code before KaTeX substitution so $ inside code stays untouched.
-function renderMathPlaceholders(md) {
-  const codeTokens = [];
-  const mathTokens = [];
-  let out = md.replace(/```[\s\S]*?```|`[^`\n]+`/g, (m) => {
-    const id = codeTokens.push(m) - 1;
-    return "SONAR_CODE_TOK_" + id + "_END";
+function decorateCodeBlocks(doc) {
+  const t = window.sonar.t.bind(window.sonar);
+  doc.querySelectorAll("pre > code").forEach((code) => {
+    const pre = code.parentElement;
+    if (!pre || !pre.parentElement) return;
+    const cls = Array.from(code.classList).find((c) => c.indexOf("language-") === 0) || "";
+    const lang = cls ? cls.slice(9).trim().split(/\s+/)[0] : "";
+    const source = code.textContent || "";
+    let highlighted = escapeHTML(source);
+    if (window.hljs) {
+      try {
+        if (lang && hljs.getLanguage(lang)) highlighted = hljs.highlight(source, { language: lang, ignoreIllegals: true }).value;
+        else highlighted = hljs.highlightAuto(source).value;
+      } catch (_) {}
+    }
+    const wrap = document.createElement("div");
+    wrap.className = "code-block";
+    wrap.innerHTML = '<div class="code-head"><span class="mono">' + escapeHTML(lang || "text") +
+      '</span><button class="code-copy sonar-icon-btn compact" type="button" title="' + t("copy") +
+      '" aria-label="' + t("copy") + '">' + window.sonar.icon("copy") + '</button></div>' +
+      '<pre><code class="hljs">' + highlighted + '</code></pre>';
+    pre.parentElement.replaceChild(wrap, pre);
   });
-
-  if (window.katex) {
-    // Block math $$...$$
-    out = out.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr) => {
-      try {
-        const rendered = window.katex.renderToString(expr.trim(), { displayMode: true, throwOnError: false });
-        const id = mathTokens.push('<div class="katex-block">' + rendered + '</div>') - 1;
-        return "\nSONAR_MATH_TOK_" + id + "_END\n";
-      } catch {
-        return "$$" + expr + "$$";
-      }
-    });
-    // Inline math $...$ (avoid matching currency like $5 and $10)
-    out = out.replace(/(^|[^\\$])\$([^\s$][^$\n]*?[^\s$\\]|[^\s$\\])\$/g, (full, pre, expr) => {
-      try {
-        const rendered = window.katex.renderToString(expr.trim(), { displayMode: false, throwOnError: false });
-        const id = mathTokens.push(rendered) - 1;
-        return pre + "SONAR_MATH_TOK_" + id + "_END";
-      } catch {
-        return full;
-      }
-    });
-  }
-
-  out = out.replace(/SONAR_CODE_TOK_(\d+)_END/g, (_, i) => codeTokens[Number(i)]);
-  return { text: out, mathTokens };
 }
 
-function sanitizeHref(href) {
-  const s = (href || "").trim();
-  if (/^\s*(javascript|vbscript|data):/i.test(s)) return "";
-  return s;
+function decorateImages(doc) {
+  doc.querySelectorAll("img[src]").forEach((img) => {
+    const raw = (img.getAttribute("src") || "").trim();
+    if (!raw) return;
+    if (/^(?:data:|blob:)/i.test(raw)) return;
+    if (raw.indexOf(location.origin) === 0) return;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.indexOf("//") === 0) {
+      // 远程绝对地址与 file:// 在离线 CSP 下不可读，保留原有文字徽标。
+      const badge = document.createElement("span");
+      badge.className = "sonar-badge";
+      badge.textContent = "🖼 " + (img.getAttribute("alt") || raw);
+      img.replaceWith(badge);
+      return;
+    }
+    img.setAttribute("src", window.sonar.relativeURL(raw));
+  });
+}
+
+function decorateTaskLists(doc) {
+  doc.querySelectorAll('ul[data-type="taskList"] > li').forEach((li) => {
+    const label = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.disabled = true;
+    cb.checked = li.getAttribute("data-checked") === "true";
+    label.append(cb, document.createElement("span"));
+    li.insertBefore(label, li.firstChild);
+  });
 }
 
 function renderMarkdown(md) {
-  const { text, mathTokens } = renderMathPlaceholders(md);
-  const renderer = new marked.Renderer();
-
-  renderer.code = function(tokenOrCode, infostring) {
-    const code = typeof tokenOrCode === "object" ? (tokenOrCode.text || "") : String(tokenOrCode || "");
-    const lang = (typeof tokenOrCode === "object" ? (tokenOrCode.lang || "") : String(infostring || "")).trim().split(/\s+/)[0];
-    let highlighted = escapeHTML(code);
-    if (window.hljs) {
-      try {
-        if (lang && hljs.getLanguage(lang)) {
-          highlighted = hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
-        } else {
-          highlighted = hljs.highlightAuto(code).value;
-        }
-      } catch (_) {}
-    }
-    const label = lang ? escapeHTML(lang) : "text";
-    const copyLabel = window.sonar.t("copy");
-    return '<div class="code-block">' +
-      '<div class="code-head"><span class="mono">' + label + '</span>' +
-      '<button class="code-copy sonar-icon-btn compact" type="button" title="' + copyLabel + '" aria-label="' + copyLabel + '">' +
-      window.sonar.icon("copy") + '</button></div>' +
-      '<pre><code class="hljs">' + highlighted + '</code></pre></div>';
-  };
-
-  renderer.image = function(tokenOrHref, title, text) {
-    const href = typeof tokenOrHref === "object" ? (tokenOrHref.href || "") : String(tokenOrHref || "");
-    const alt = typeof tokenOrHref === "object" ? (tokenOrHref.text || "") : String(text || "");
-    const ttl = typeof tokenOrHref === "object" ? (tokenOrHref.title || "") : String(title || "");
-    let src = href.trim();
-    if (src && !/^(https?:|data:|blob:)/i.test(src)) {
-      src = window.sonar.relativeURL(src);
-    } else if (/^https?:/i.test(src)) {
-      // Blocked by zero-network CSP; keep alt text visible cleanly.
-      return '<span class="sonar-badge">🖼 ' + escapeHTML(alt || src) + '</span>';
-    }
-    return '<img src="' + escapeHTML(src) + '" alt="' + escapeHTML(alt) + '"' + (ttl ? ' title="' + escapeHTML(ttl) + '"' : '') + ' loading="lazy">';
-  };
-
-  marked.setOptions({ gfm: true, breaks: false, renderer });
-  let html = marked.parse(text);
-  html = html.replace(/SONAR_MATH_TOK_(\d+)_END/g, (_, i) => mathTokens[Number(i)] || "");
-
   const doc = document.getElementById("doc");
+  let html;
+  try {
+    html = window.SonarMarkdown.markdownToCleanHtml(md, {
+      renderMath: true,
+      softLineBreaks: false,
+      upgradeTasks: true,
+      resolveImgSrc: (src) => /^(?:https?:|file:)/i.test(src) || src.indexOf("//") === 0 ? "" : resolveEditorImage(src),
+    });
+  } catch (err) {
+    doc.textContent = "Failed to load Markdown: " + (err && err.message ? err.message : String(err));
+    return;
+  }
   doc.innerHTML = html;
 
   // Strip potentially unsafe raw HTML scripts/event handlers if present in markdown source.
@@ -431,6 +644,10 @@ function renderMarkdown(md) {
       if (attr.name.toLowerCase().startsWith("on")) el.removeAttribute(attr.name);
     }
   });
+
+  decorateTaskLists(doc);
+  decorateImages(doc);
+  decorateCodeBlocks(doc);
 
   // Wire code copy buttons.
   doc.querySelectorAll(".code-copy").forEach((btn) => {
@@ -524,6 +741,10 @@ window.sonar.onToolbarAction((id) => {
     saveBuffer(false);
     return;
   }
+  if (id === "source") {
+    toggleSourceMode();
+    return;
+  }
   if (id === "wrap") {
     wrapOn = !wrapOn;
     if (editor) editor.setWrap(wrapOn);
@@ -542,6 +763,14 @@ window.sonar.onToolbarAction((id) => {
 window.sonar.onEditModeChange((on) => {
   if (on) enterEditMode();
   else leaveEditMode();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (!editMode || e.defaultPrevented) return;
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    saveBuffer(false);
+  }
 });
 
 (async () => {

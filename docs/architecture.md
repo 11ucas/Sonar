@@ -109,7 +109,7 @@ sonar/
 ├── plugins/                   # 内置 WebView 预览插件源码（构建后 embed 进二进制）
 │   ├── sdk/                   # TypeScript 插件 SDK (@sonar/preview-sdk)
 │   ├── code/                  # 代码高亮 / 搜索 / 可选轻量编辑（CodeMirror 6）
-│   ├── markdown/              # Markdown 实时渲染（含 Mermaid/KaTeX）+ 可选源码编辑
+│   ├── markdown/              # Markdown 预览（markdown-it + KaTeX）+ 所见即所得 / 源码编辑
 │   ├── pdf/                   # PDF.js 分页浏览与文本搜索
 │   ├── media/                 # 图片缩放/EXIF、音视频播放
 │   ├── table/                 # CSV / TSV / JSON / Parquet 表格排序与筛选
@@ -440,6 +440,7 @@ Sonar Connect 让处于 NAT、防火墙或不同网络后的两台 Sonar 设备�
    * WebSocket 使用 Hibernatable API 与 attachment/tag，Durable Object 休眠后仍能恢复控制连接和隧道。可选 `CONNECT_HOST_SECRET` 只限制房间创建，不参与隧道内 mTLS；`CONNECT_RATE_LIMITER` 限制公网滥用。
 2. **配对与证书固定**：
    * 主机在设置页或 `sonar daemon --connect` 中以 `127.0.0.1` 随机端口启动现有 mTLS daemon，再将中转隧道接入该 loopback 服务。显式 `--listen` 仍可额外开放局域网。
+   * **同一局域网直连**：桌面与 Android 主机在开启 Sonar Connect 时默认额外启动局域网 mTLS listener（与 loopback 共用同一 daemon、身份证书、信任库和上传 session），通过需要已配对客户端证书的 `GET /v1/direct` 向客户端公告私有网段候选地址。客户端优先通过局域网直连；不可达、直连中断或 Relay 离线时自动回落，并在客户端与主机界面显示「局域网直连 / 经中转」状态与原因。局域网地址不进入邀请 URL 或 Relay 明文，撤销设备时两条路径同时失效；Android 应用通过 `ConnectivityManager` / `NetworkInterface` 采集本地地址并动态传给 Go core，避免受限应用进程无法直接枚举网卡。
    * 邀请 URL 形如 `https://relay.example.com/c/<room>#invite=<secret>&fp=<host-fingerprint>`。secret 与指纹只存在于 fragment，不发送给 Worker。
    * 客户端先经中转建立 WebSocket，再在隧道内完成原有 Ed25519 mTLS 与证书指纹校验；配对请求、token 下发与后续文件操作全部位于内层 TLS 中。
    * 邀请在连接页签中自动生成，重新生成前持续有效并可供多台设备配对（不再有 10 分钟倒计时与一次性限制）。重新生成邀请会轮换主机端配对 secret，旧链接立即无法配对，已配对设备的 reconnect token 不受影响。成功配对后主机登记 client-token hash 与客户端平台信息，客户端将原始 reconnect token 存入 identity 目录下独立 `0600` JSON 文件；Worker 只保存 hash。
@@ -454,8 +455,9 @@ Sonar Connect 让处于 NAT、防火墙或不同网络后的两台 Sonar 设备�
 * **可选元数据快照**：对常连远程主机，支持后台增量拉取压缩后的轻量路径与基础元数据快照存入本地 SQLite（`host_id != 'local'`），即便远程主机休眠或断网，依然可离线查目录结构，点击预览/打开时提示主机离线。
 
 ### 8.4 Android 端定位与代码复用
-* Android 是仅接受电脑连接的共享端：Kotlin Jetpack Compose 单页管理授权目录、共享服务、邀请二维码与已配对电脑，不再提供主动连接、远程浏览或传输入口。
-* 通过 `gomobile` 导出共享文件系统、邀请和客户端撤销能力；Android 的 Storage Access Framework 适配器只向已授权目录暴露 `SharedDocuments`，电脑端仍可读写这些目录。
+* Android 是仅接受电脑连接的共享端：Kotlin Jetpack Compose 采用与桌面统一的黑白灰设计语言，分为「连接 / 目录 / 设置」三页，管理共享状态、目录授权、已配对电脑与设备设置，不提供主动浏览远程主机或传输入口。
+* 核心扫码链路仍走 Sonar Connect：电脑端「添加设备 → Sonar Connect → 用手机扫码」展示 2 分钟有效、单次使用的一次性配对二维码；手机 CameraX + ML Kit 扫码并确认目录后，将自身邀请 URL 用电脑临时 X25519 公钥加密回传中转，电脑解密后走原有 `PairWithInvite` + Ed25519 mTLS 配对。中转只保存密文与 claim token 哈希，不接触邀请密钥；手机出示二维码/链接由电脑粘贴的既有流程保留为备选。
+* 通过 `gomobile` 导出共享文件系统、邀请、配对二维码解析/认领和客户端撤销能力；Android 的 Storage Access Framework 适配器只向已授权目录暴露 `SharedDocuments`，电脑端仍可读写这些目录。可选的只读媒体开关通过 MediaStore 暴露 `/Photos`、`/Videos`、`/Audio` 虚拟目录并以 `readOnly` favorites 上报，Go 与 Kotlin 两层都拒绝写入，电脑端常用位置只读显示。
 * 移动端启动时禁用持久化远程主机恢复，并幂等删除旧出站 host、离线缓存与 client token；设备身份、共享房间、入站信任和目录授权保留。
 
 ---
@@ -464,7 +466,7 @@ Sonar Connect 让处于 NAT、防火墙或不同网络后的两台 Sonar 设备�
 
 | 平台/领域 | 关键适配点与对策 |
 | :--- | :--- |
-| **macOS** | • 本机构建使用固定钥匙串签名身份，公开 Release 在取得 Developer ID 前仍为 ad-hoc；<br>• 首次启动完成首帧后检查「完全磁盘访问权限（Full Disk Access）」，授权前暂停主目录全量扫描、内容索引与文件监听，通过 MyGo `permissionflow` 引导用户拖入应用；<br>• 全局快捷键需要辅助功能权限，回收站调用 macOS 原生 Trash API / `~/.Trash` 语义；<br>• WebView 底层为系统 `WKWebView`，需注意大视频 Range 请求响应头（`Accept-Ranges: bytes`、`206 Partial Content`）规范。 |
+| **macOS** | • 本机构建使用固定钥匙串签名身份；公开 Release 使用 Developer ID Application 签名并启用 Hardened Runtime，经 Apple 公证与 stapler 装订；<br>• 首次启动完成首帧后检查「完全磁盘访问权限（Full Disk Access）」，授权前暂停主目录全量扫描、内容索引与文件监听，通过 MyGo `permissionflow` 引导用户拖入应用；<br>• 全局快捷键需要辅助功能权限，回收站调用 macOS 原生 Trash API / `~/.Trash` 语义；<br>• WebView 底层为系统 `WKWebView`，需注意大视频 Range 请求响应头（`Accept-Ranges: bytes`、`206 Partial Content`）规范。 |
 | **Linux** | • 遵循 XDG Base Directory（配置 `~/.config/sonar`，数据 `~/.local/share/sonar`，缓存 `~/.cache/sonar`）与 FreeDesktop Trash 规范；<br>• WebView 依赖 `WebKitGTK 4.1`，系统托盘需检测 `libayatana-appindicator3`（缺失时优雅降级不崩溃）；<br>• **Wayland 全局快捷键限制**：X11 可直接用 `GlobalShortcut.Register`，Wayland 下优先尝试 XDG Desktop Portal `GlobalShortcuts`，并提供 CLI 触发命令 `sonar toggle-search` 供用户在 GNOME/KDE/Hyprland 系统快捷键中一键绑定。 |
 | **大目录与大文件保护** | • 目录列表严格使用虚拟滚动，单目录 10 万文件渲染耗时 < 16ms；<br>• 预览与内容提取均有大小与超时阈值，防止打开数 GB 日志或异常压缩包导致 OOM。 |
 | **操作安全与撤销** | • 文件复制/移动/重命名/移入回收站均记录到持久化操作日志，支持 `Cmd/Ctrl+Z` 多步撤销；<br>• WebView 插件写回文件必须做 `mtime` 冲突检测，冲突时弹窗提供「另存为 / 覆盖 / 放弃」。 |

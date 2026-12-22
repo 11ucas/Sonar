@@ -668,7 +668,7 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 				PluginID:   lp.manifest.ID,
 				PluginName: lp.manifest.Name,
 				PluginPath: lp.dir,
-				Editable:   lp.manifest.Capabilities.Editable && lp.manifest.HasPermission("fs:write-current") && (p == nil || p.Kind() != "s3"),
+				Editable:   lp.manifest.Capabilities.Editable && lp.manifest.HasPermission("fs:write-current") && (p == nil || (p.Kind() != "s3" && !providerPathReadOnly(p, entry.Path))),
 				Token:      fileToken,
 				URL:        u,
 				Entry:      entry,
@@ -1074,6 +1074,10 @@ func (m *Manager) handleFileText(w http.ResponseWriter, r *http.Request) {
 	dec := DecodeTextBytes(raw, truncated)
 	eol, mixedEOL := DetectEOL(dec.Text)
 	editable, editBlockReason := TextEditability(dec, totalSize)
+	if providerPathReadOnly(p, active.Path) {
+		editable = false
+		editBlockReason = "readonly"
+	}
 	bom := dec.Encoding == "UTF-8 BOM"
 
 	// Cache complete-read text metadata so saves can preserve EOL/BOM and reject
@@ -1142,8 +1146,8 @@ func (m *Manager) handleFileSave(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusServiceUnavailable, "provider_unavailable", "provider unavailable")
 		return
 	}
-	if p.Kind() == "s3" {
-		writeJSONError(w, http.StatusForbidden, "readonly", "S3 preview is read-only")
+	if p.Kind() == "s3" || providerPathReadOnly(p, active.Path) {
+		writeJSONError(w, http.StatusForbidden, "readonly", "location is read-only")
 		return
 	}
 	if !active.HasTextMeta || !active.TextMeta.Editable {
@@ -2159,6 +2163,14 @@ const previewSDKJS = `(function() {
       editUnavailable: "Editing unavailable", editBlockedBinary: "Binary files cannot be edited",
       editBlockedEncoding: "Only UTF-8 files can be edited", editBlockedTooLarge: "File is too large to edit (max 4 MB)",
       reloadedFromDisk: "Reloaded from disk", overwriteConfirm: "Overwrite external changes?",
+      sourceMode: "Source editor", wysiwygLoadFailed: "Could not load the WYSIWYG editor; switched to source",
+      wysiwygFallbackMdx: "MDX files use the source editor",
+      wysiwygFallbackFrontmatter: "Frontmatter detected - using source editor",
+      wysiwygFallbackTooLarge: "Large file - using source editor",
+      wysiwygFallbackReferenceLinks: "Reference links - using source editor",
+      wysiwygFallbackFootnotes: "Footnotes - using source editor",
+      wysiwygFallbackInlineHtml: "Inline HTML - using source editor",
+      wysiwygFallbackUnstable: "Unsupported syntax - using source editor",
       jsonInvalid: "Invalid JSON", jsonInvalidStatus: "Invalid JSON: {msg}", lineCount: "lines",
       savedToDisk: "Saved",
       findWord: "Find in document...", wordParagraphs: "paragraphs", wordChars: "characters",
@@ -2212,6 +2224,14 @@ const previewSDKJS = `(function() {
       editUnavailable: "暂不可编辑", editBlockedBinary: "二进制文件不可编辑",
       editBlockedEncoding: "仅支持编辑 UTF-8 编码文件", editBlockedTooLarge: "文件过大，暂不支持编辑（上限 4 MB）",
       reloadedFromDisk: "已从磁盘重新加载", overwriteConfirm: "确定覆盖外部修改吗？",
+      sourceMode: "源码编辑", wysiwygLoadFailed: "无法加载所见即所得编辑器，已切换到源码编辑",
+      wysiwygFallbackMdx: "MDX 文件使用源码编辑",
+      wysiwygFallbackFrontmatter: "含 frontmatter，使用源码编辑",
+      wysiwygFallbackTooLarge: "文件较大，使用源码编辑",
+      wysiwygFallbackReferenceLinks: "引用式链接使用源码编辑",
+      wysiwygFallbackFootnotes: "脚注使用源码编辑",
+      wysiwygFallbackInlineHtml: "行内 HTML 使用源码编辑",
+      wysiwygFallbackUnstable: "特殊语法使用源码编辑",
       jsonInvalid: "JSON 语法错误", jsonInvalidStatus: "JSON 语法错误：{msg}", lineCount: "行",
       savedToDisk: "已保存",
       findWord: "文档内查找...", wordParagraphs: "段", wordChars: "字",

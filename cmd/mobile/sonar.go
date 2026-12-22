@@ -22,6 +22,9 @@ type Client struct {
 	stagingDir  string
 	identityDir string
 	hostMu      sync.Mutex
+
+	lanMu        sync.RWMutex
+	lanAddresses []string
 }
 
 // NewClient initializes a lightweight mobile Sonar core rooted inside appDataDir.
@@ -61,6 +64,7 @@ func NewClient(appDataDir string) (*Client, error) {
 		stagingDir:  staging,
 		identityDir: filepath.Join(appDataDir, "identity"),
 	}
+	eng.SetConnectLANAddresses(c.lanAddressSnapshot)
 	c.purgeLegacyOutboundHosts()
 	return c, nil
 }

@@ -25,16 +25,20 @@ const (
 	FavKindDownloads    = favorites.KindDownloads
 	FavKindDocuments    = favorites.KindDocuments
 	FavKindPictures     = favorites.KindPictures
+	FavKindPhotos       = favorites.KindPhotos
+	FavKindVideos       = favorites.KindVideos
+	FavKindAudio        = favorites.KindAudio
 	FavKindApplications = favorites.KindApplications
 	FavKindProjects     = favorites.KindProjects
 	FavKindCustom       = favorites.KindCustom
 )
 
 type favoriteItem struct {
-	Kind  string
-	Label string
-	Path  string
-	Icon  *ui.SVG
+	Kind     string
+	Label    string
+	Path     string
+	Icon     *ui.SVG
+	ReadOnly bool
 }
 
 type favoriteCandidate = favorites.Candidate
@@ -57,6 +61,12 @@ func favoriteIconForKind(kind string) *ui.SVG {
 		return theme.IconDoc
 	case FavKindPictures:
 		return theme.IconImage
+	case FavKindPhotos:
+		return theme.IconImage
+	case FavKindVideos:
+		return theme.IconVideo
+	case FavKindAudio:
+		return theme.IconAudio
 	case FavKindApplications:
 		return theme.IconGrid
 	case FavKindProjects:
@@ -78,6 +88,12 @@ func favoriteIconColorForKind(p theme.Palette, kind string) ui.Color {
 		return p.IconAmber
 	case FavKindPictures:
 		return p.IconRose
+	case FavKindPhotos:
+		return p.IconRose
+	case FavKindVideos:
+		return p.IconIndigo
+	case FavKindAudio:
+		return p.IconTeal
 	case FavKindApplications:
 		return p.IconCyan
 	case FavKindProjects:
@@ -112,10 +128,11 @@ func favoriteItemsFromProvider(items []provider.Favorite, hostID provider.HostID
 			continue
 		}
 		out = append(out, favoriteItem{
-			Kind:  kind,
-			Label: favorites.DisplayFallbackForOS(clean, it.Label, targetOS),
-			Path:  clean,
-			Icon:  favoriteIconForKind(kind),
+			Kind:     kind,
+			Label:    favorites.DisplayFallbackForOS(clean, it.Label, targetOS),
+			Path:     clean,
+			Icon:     favoriteIconForKind(kind),
+			ReadOnly: it.ReadOnly,
 		})
 	}
 	return out
@@ -404,8 +421,7 @@ func (a *App) refreshRemoteHostMetadataAsync(hostID provider.HostID) {
 	if !ok {
 		return
 	}
-	dp, ok := p.(*remote.DaemonProvider)
-	if !ok || dp.Capabilities().AndroidShare {
+	if _, ok := p.(*remote.DaemonProvider); !ok {
 		return
 	}
 	a.hostMetaMu.Lock()
@@ -459,6 +475,52 @@ func (a *App) isFavoritePathForHost(hostID provider.HostID, dirPath string) bool
 	return false
 }
 
+// advertisedFavoriteItemForHostPath returns the localized favorite item
+// advertised by a remote host when dirPath exactly matches its path.
+func (a *App) advertisedFavoriteItemForHostPath(hostID provider.HostID, dirPath string) (favoriteItem, bool) {
+	if hostID == "" || hostID == provider.LocalHostID || a.eng == nil || a.eng.Registry == nil {
+		return favoriteItem{}, false
+	}
+	p, ok := a.eng.Registry.Get(hostID)
+	if !ok {
+		return favoriteItem{}, false
+	}
+	fp, ok := p.(provider.HostFavoritesProvider)
+	if !ok {
+		return favoriteItem{}, false
+	}
+	favs, known := fp.HostFavorites()
+	if !known {
+		return favoriteItem{}, false
+	}
+	clean := cleanPathForHost(hostID, dirPath)
+	for _, fav := range favs {
+		if samePathForHost(hostID, fav.Path, clean) {
+			items := favoriteItemsFromProvider([]provider.Favorite{fav}, hostID, fp.HostOS())
+			if len(items) == 1 {
+				return items[0], true
+			}
+		}
+	}
+	return favoriteItem{}, false
+}
+
+// isReadOnlyPathForHost reports whether the host marks dir as a read-only
+// location (for example Android media collections).
+func (a *App) isReadOnlyPathForHost(hostID provider.HostID, dir string) bool {
+	if hostID == "" || hostID == provider.LocalHostID || a.eng == nil || a.eng.Registry == nil {
+		return false
+	}
+	p, ok := a.eng.Registry.Get(hostID)
+	if !ok {
+		return false
+	}
+	if ro, ok := p.(provider.ReadOnlyPathProvider); ok {
+		return ro.IsReadOnlyPath(dir)
+	}
+	return false
+}
+
 func (a *App) favoriteLabelForHostPath(hostID provider.HostID, dirPath string) string {
 	if hostID == provider.LocalHostID {
 		clean := filepath.Clean(strings.TrimSpace(dirPath))
@@ -477,6 +539,9 @@ func (a *App) favoriteLabelForHostPath(hostID provider.HostID, dirPath string) s
 		if samePathForHost(hostID, item.Path, clean) {
 			return a.favoriteDisplayLabelForHost(hostID, item)
 		}
+	}
+	if item, ok := a.advertisedFavoriteItemForHostPath(hostID, clean); ok {
+		return a.favoriteDisplayLabelForHost(hostID, item)
 	}
 	if clean == "" {
 		return ""

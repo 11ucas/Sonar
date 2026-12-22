@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/11ucas/sonar/internal/config"
@@ -50,6 +51,10 @@ const (
 	TodayWindow   = 24 * time.Hour
 	WeekWindow    = 7 * 24 * time.Hour
 	DefaultLimit  = 200
+
+	// recentCacheTTL bounds how long platform scans for Recently Added/Modified
+	// are reused before querying the OS metadata index again.
+	recentCacheTTL = 15 * time.Second
 )
 
 // Item pairs a resolved local file Entry with the timestamp relevant to the active sub-tab.
@@ -247,6 +252,17 @@ func NormalizeRoots(roots []string) []string {
 	return out
 }
 
+type cacheKey struct {
+	kind  TabKind
+	roots string
+}
+
+type cachedCollect struct {
+	items    []Item
+	loadedAt time.Time
+	limit    int
+}
+
 // Service collects recent local files across platform metadata sources and Sonar's own open log.
 type Service struct {
 	store           *store.Store
@@ -256,6 +272,10 @@ type Service struct {
 	nowFn           func() time.Time
 	isDarwin        bool
 	platformCollect func(ctx context.Context, kind TabKind, roots []string, since time.Time, ignoreNames map[string]struct{}, limit int) ([]candidate, error)
+
+	cacheMu  sync.Mutex
+	cache    map[cacheKey]cachedCollect
+	cacheGen uint64
 }
 
 // Options configures a Service instance.
@@ -329,7 +349,18 @@ func (s *Service) RecordOpenAsync(hostID provider.HostID, path string) {
 }
 
 // Collect queries and resolves up to limit recent local files for kind within the past 7 days.
+// Recently Added and Recently Modified results are briefly cached; Recently Opened is always
+// read fresh so explicit opens recorded by Sonar appear immediately.
 func (s *Service) Collect(ctx context.Context, kind TabKind, limit int) ([]Item, error) {
+	return s.collect(ctx, kind, limit, false)
+}
+
+// CollectFresh bypasses and replaces any cached result for kind.
+func (s *Service) CollectFresh(ctx context.Context, kind TabKind, limit int) ([]Item, error) {
+	return s.collect(ctx, kind, limit, true)
+}
+
+func (s *Service) collect(ctx context.Context, kind TabKind, limit int, fresh bool) ([]Item, error) {
 	if s == nil {
 		return nil, nil
 	}
@@ -337,11 +368,57 @@ func (s *Service) Collect(ctx context.Context, kind TabKind, limit int) ([]Item,
 		limit = DefaultLimit
 	}
 	now := s.nowFn()
-	since := now.Add(-WeekWindow)
 	roots := NormalizeRoots(s.rootsFn())
 	if len(roots) == 0 {
 		return nil, nil
 	}
+	if kind == TabOpened {
+		return s.collectNow(ctx, kind, limit, now, roots)
+	}
+
+	key := cacheKey{kind: kind, roots: strings.Join(roots, "\x00")}
+	var gen uint64
+	if fresh {
+		s.cacheMu.Lock()
+		s.cacheGen++
+		gen = s.cacheGen
+		delete(s.cache, key)
+		s.cacheMu.Unlock()
+	} else {
+		s.cacheMu.Lock()
+		gen = s.cacheGen
+		if ent, ok := s.cache[key]; ok && ent.limit >= limit {
+			age := now.Sub(ent.loadedAt)
+			if age >= 0 && age < recentCacheTTL {
+				items := append([]Item(nil), ent.items[:min(limit, len(ent.items))]...)
+				s.cacheMu.Unlock()
+				return items, nil
+			}
+		}
+		s.cacheMu.Unlock()
+	}
+
+	items, err := s.collectNow(ctx, kind, limit, now, roots)
+	if err != nil {
+		return items, err
+	}
+	s.cacheMu.Lock()
+	if s.cacheGen == gen {
+		if s.cache == nil {
+			s.cache = make(map[cacheKey]cachedCollect)
+		}
+		s.cache[key] = cachedCollect{
+			items:    append([]Item(nil), items...),
+			loadedAt: now,
+			limit:    limit,
+		}
+	}
+	s.cacheMu.Unlock()
+	return items, nil
+}
+
+func (s *Service) collectNow(ctx context.Context, kind TabKind, limit int, now time.Time, roots []string) ([]Item, error) {
+	since := now.Add(-WeekWindow)
 
 	merged := make(map[string]time.Time, limit*2)
 	addCandidate := func(path string, ts time.Time) {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -33,6 +34,37 @@ func (t *testTarget) DisplayName() string     { return t.name }
 func (t *testTarget) Kind() string            { return "daemon" }
 func (t *testTarget) HomeDir() string         { return "" }
 func (t *testTarget) Online() bool            { return t.online.Load() }
+
+type connectorTarget struct {
+	*testTarget
+	mu         sync.Mutex
+	connects   int
+	connectErr error
+}
+
+func (t *connectorTarget) Connect(ctx context.Context) error {
+	t.mu.Lock()
+	t.connects++
+	err := t.connectErr
+	t.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	t.online.Store(true)
+	return nil
+}
+
+func (t *connectorTarget) setConnectError(err error) {
+	t.mu.Lock()
+	t.connectErr = err
+	t.mu.Unlock()
+}
+
+func (t *connectorTarget) connectCount() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.connects
+}
 
 func newTestManager(t *testing.T, opts Options) (*Manager, *provider.Registry, *store.Store) {
 	t.Helper()
@@ -492,6 +524,97 @@ func TestConfigUnavailableNoFileFailuresAndRecovery(t *testing.T) {
 		_, err := os.Stat(filepath.Join(tgt, "y.txt"))
 		return len(vs) == 1 && vs[0].UnavailableCode == "" && err == nil
 	})
+}
+
+func TestSyncAutoConnectsOfflineTargetAndSyncNowRetries(t *testing.T) {
+	ctx := context.Background()
+	opts := defaultTestOptions()
+	opts.UnavailableRetry = time.Hour
+	m, reg, st := newTestManager(t, opts)
+	target := &connectorTarget{testTarget: newTestTarget("t1", "Target")}
+	target.online.Store(false)
+	reg.Register(target)
+	src := t.TempDir()
+	tgt := t.TempDir()
+	writeFile(t, filepath.Join(src, "a.txt"), "a")
+
+	// Creating a config connected to a restored/offline target should connect on demand.
+	v, err := m.CreateConfig(ctx, ConfigInput{SourcePath: src, TargetHostID: "t1", TargetPath: tgt, Mode: ModeRealtime})
+	if err != nil {
+		t.Fatalf("create config with reconnectable offline target: %v", err)
+	}
+	if !target.Online() || target.connectCount() == 0 {
+		t.Fatalf("expected validation to auto-connect target, online=%v connects=%d", target.Online(), target.connectCount())
+	}
+	waitFor(t, 5*time.Second, "initial auto-connected sync", func() bool {
+		_, err := os.Stat(filepath.Join(tgt, "a.txt"))
+		return err == nil
+	})
+	before, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+
+	// Connection failure reports offline without file failures.
+	target.online.Store(false)
+	target.setConnectError(fmt.Errorf("unreachable"))
+	writeFile(t, filepath.Join(src, "b.txt"), "b")
+	m.SyncNow(v.ID)
+	waitFor(t, 5*time.Second, "offline after failed auto-connect", func() bool {
+		vs := m.Configs()
+		return len(vs) == 1 && vs[0].UnavailableCode == UnavailableTargetOffline
+	})
+	after, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	if len(after) != len(before) {
+		t.Fatalf("failed auto-connect must not add file failure rows: before=%d after=%d", len(before), len(after))
+	}
+	if b := m.GlobalBadge(); b.Kind == BadgeFailed {
+		t.Fatalf("offline auto-connect must not create failed badge: %+v", b)
+	}
+
+	// Manual SyncNow must immediately attempt reconnect instead of waiting for the retry timer.
+	target.setConnectError(nil)
+	m.SyncNow(v.ID)
+	waitFor(t, 5*time.Second, "SyncNow reconnect and sync", func() bool {
+		_, err := os.Stat(filepath.Join(tgt, "b.txt"))
+		vs := m.Configs()
+		return err == nil && len(vs) == 1 && vs[0].UnavailableCode == ""
+	})
+}
+
+func TestSyncRetryTimerReconnectsTarget(t *testing.T) {
+	ctx := context.Background()
+	m, reg, _ := newTestManager(t, defaultTestOptions())
+	target := &connectorTarget{testTarget: newTestTarget("t1", "Target")}
+	reg.Register(target)
+	src := t.TempDir()
+	tgt := t.TempDir()
+	writeFile(t, filepath.Join(src, "a.txt"), "a")
+	v, err := m.CreateConfig(ctx, ConfigInput{SourcePath: src, TargetHostID: "t1", TargetPath: tgt, Mode: ModeRealtime})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, "initial sync", func() bool {
+		_, err := os.Stat(filepath.Join(tgt, "a.txt"))
+		return err == nil
+	})
+
+	target.online.Store(false)
+	target.setConnectError(fmt.Errorf("unreachable"))
+	writeFile(t, filepath.Join(src, "b.txt"), "b")
+	m.SyncNow(v.ID)
+	waitFor(t, 5*time.Second, "offline after failed auto-connect", func() bool {
+		vs := m.Configs()
+		return len(vs) == 1 && vs[0].UnavailableCode == UnavailableTargetOffline
+	})
+
+	// Clearing the failure lets the periodic unavailable retry reconnect and sync.
+	target.setConnectError(nil)
+	waitFor(t, 5*time.Second, "retry timer reconnect and sync", func() bool {
+		_, err := os.Stat(filepath.Join(tgt, "b.txt"))
+		vs := m.Configs()
+		return err == nil && len(vs) == 1 && vs[0].UnavailableCode == ""
+	})
+	if target.connectCount() < 2 {
+		t.Fatalf("expected repeated auto-connect attempts, got %d", target.connectCount())
+	}
 }
 
 func TestNestedConfigsBadgeDedupeAndScopedRead(t *testing.T) {

@@ -1,7 +1,8 @@
 import { ConnectRoom, type RelayResult } from "./room";
-import { randomToken, secureEqual } from "./crypto";
+import { PAIR_TTL_MS, PairSession } from "./pair";
+import { randomToken, secureEqual, sha256Hex } from "./crypto";
 
-export { ConnectRoom };
+export { ConnectRoom, PairSession };
 
 type RuntimeEnv = Env & {
   CONNECT_HOST_SECRET?: string;
@@ -9,6 +10,8 @@ type RuntimeEnv = Env & {
 
 const ROOM_ID = /^[A-Za-z0-9_-]{16,64}$/;
 const FINGERPRINT = /^[0-9a-f]{64}$/;
+const PAIR_PUBLIC_KEY = /^[A-Za-z0-9_-]{43}$/;
+const PAIR_CIPHERTEXT = /^[A-Za-z0-9_-]{32,4096}$/;
 const MAX_GUEST_TTL_SECONDS = 600;
 
 export default {
@@ -22,6 +25,16 @@ export default {
         return methodNotAllowed("POST");
       }
       return createRoom(request, env);
+    }
+    if (url.pathname === "/v1/pair-sessions") {
+      if (request.method !== "POST") {
+        return methodNotAllowed("POST");
+      }
+      return createPairSession(request, env);
+    }
+    const pairRoute = parsePairRoute(url.pathname);
+    if (pairRoute) {
+      return handlePairRoute(request, env, url, pairRoute.action, pairRoute.sessionId);
     }
     if (url.pathname.startsWith("/c/")) {
       return connectLanding(url, env);
@@ -143,6 +156,82 @@ async function createRoom(request: Request, env: RuntimeEnv): Promise<Response> 
     return relayResponse(result);
   }
   return Response.json({ roomId, hostToken });
+}
+
+async function createPairSession(request: Request, env: RuntimeEnv): Promise<Response> {
+  if (!(await allowRequest(env, request, "create-pair"))) {
+    return jsonError(429, "rate limit exceeded");
+  }
+  if (!(await matchesDeploymentPassword(request, env))) {
+    return jsonError(403, "invalid deployment password");
+  }
+  const body = await readJSON<{ publicKey?: string }>(request);
+  const publicKey = String(body.publicKey ?? "");
+  if (!PAIR_PUBLIC_KEY.test(publicKey)) {
+    return jsonError(400, "invalid public key");
+  }
+  const sessionId = randomToken(16);
+  const claimToken = randomToken(32);
+  const expiresAt = Date.now() + PAIR_TTL_MS;
+  const result = await env.PAIR_SESSIONS.getByName(sessionId).init(
+    await sha256Hex(claimToken),
+    publicKey,
+    expiresAt,
+  );
+  if (!result.ok) {
+    return relayResponse(result);
+  }
+  return Response.json({ sessionId, claimToken, expiresAt });
+}
+
+async function handlePairRoute(
+  request: Request,
+  env: RuntimeEnv,
+  url: URL,
+  action: "status" | "claim",
+  sessionId: string,
+): Promise<Response> {
+  const expectedMethod = action === "status" ? "GET" : "PUT";
+  if (request.method !== expectedMethod) {
+    return methodNotAllowed(expectedMethod);
+  }
+  if (action === "claim" && !(await allowRequest(env, request, "pair:" + sessionId.slice(0, 8)))) {
+    return jsonError(429, "rate limit exceeded");
+  }
+  const token = bearer(request);
+  if (!token) {
+    return jsonError(401, "claim token required");
+  }
+  const stub = env.PAIR_SESSIONS.getByName(sessionId);
+  if (action === "status") {
+    return relayResponse(await stub.status(token));
+  }
+  const body = await readJSON<{ ciphertext?: string }>(request);
+  const ciphertext = String(body.ciphertext ?? "");
+  if (!PAIR_CIPHERTEXT.test(ciphertext)) {
+    return jsonError(400, "invalid ciphertext");
+  }
+  return relayResponse(await stub.claim(token, ciphertext));
+}
+
+function parsePairRoute(
+  pathname: string,
+): { sessionId: string; action: "status" | "claim" } | null {
+  const parts = pathname.split("/").filter(Boolean);
+  if (parts.length < 3 || parts[0] !== "v1" || parts[1] !== "pair-sessions") {
+    return null;
+  }
+  const sessionId = parts[2];
+  if (!ROOM_ID.test(sessionId)) {
+    return null;
+  }
+  if (parts.length === 3) {
+    return { sessionId, action: "status" };
+  }
+  if (parts.length === 4 && parts[3] === "claim") {
+    return { sessionId, action: "claim" };
+  }
+  return null;
 }
 
 async function connectLanding(url: URL, env: RuntimeEnv): Promise<Response> {

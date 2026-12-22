@@ -63,6 +63,7 @@ type PreviewTab struct {
 	EditMode              bool
 	Dirty                 bool
 	EditBlockReason       string
+	IsChanges             bool
 	ShowInspector         bool
 	DirSummary            string
 	DirAccess             *dirAccessIssue
@@ -732,6 +733,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 		plan := a.eng.Preview.Resolve(ent)
 		pt.Plan = plan
 		pt.InspectInfo = a.buildFileInspectInfo(ent)
+		a.maybeEnterDevModeDefaultEdit(dirTab, pt)
 
 		if strings.HasPrefix(ent.MimeType, "text/") || ent.MimeType == "application/json" {
 			if p, ok := a.eng.Registry.Get(ent.HostID); ok {
@@ -750,6 +752,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	// OS permissions / MIME sniffing asynchronously off the UI thread.
 	plan := a.eng.Preview.Resolve(ent)
 	pt.Plan = plan
+	a.maybeEnterDevModeDefaultEdit(dirTab, pt)
 	pt.InspectInfo = FileInspectInfo{
 		Path:      ent.Path,
 		ParentDir: dirPathForHost(ent.HostID, ent.Path),
@@ -809,6 +812,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 			pt.InspectInfo = info
 			if upgradedPlan != nil {
 				pt.Plan = *upgradedPlan
+				a.maybeEnterDevModeDefaultEdit(dirTab, pt)
 				if pt.needsWebView() {
 					a.ensureTabWebView(pt)
 				}
@@ -1026,6 +1030,11 @@ func (a *App) applyPreviewState(state preview.PreviewState) {
 			}
 			pt.Dirty = state.Dirty
 			pt.EditBlockReason = state.EditBlockReason
+			if state.Dirty && pt.EditMode && !pt.Pinned {
+				// Auto-entered Dev Mode edit tabs stay reusable until the user
+				// actually modifies them; then pin them to protect unsaved work.
+				pt.Pinned = true
+			}
 			if state.EditBlockReason != "" && pt.EditMode {
 				pt.EditMode = false
 				a.eng.Preview.SetEditEnabledForToken(pt.Plan.Token, false)
@@ -1264,15 +1273,26 @@ func (a *App) syncPreviewForTab(dirTab *Tab) {
 	}
 	ent, ok := a.selectedEntry(dirTab)
 	if !ok {
+		dirTab.devChangesSelectionKey = ""
 		a.clearEphemeralPreviewForTab(dirTab)
 		return
 	}
 	if a.isGitProjectMode(dirTab) && ent.IsDir {
+		dirTab.devChangesSelectionKey = devSelectionKeyForEntry(ent)
 		return
 	}
 	if a.isColumnPreviewContainer(ent) {
+		dirTab.devChangesSelectionKey = devSelectionKeyForEntry(ent)
 		a.clearEphemeralPreviewForTab(dirTab)
 		return
+	}
+
+	// While the Dev Mode Changes tab is active, background directory refreshes
+	// must not steal focus back to the currently selected file.
+	if act := pane.activeTab(); act != nil && act.IsChanges && a.isGitProjectMode(dirTab) {
+		if devSelectionKeyForEntry(ent) == dirTab.devChangesSelectionKey {
+			return
+		}
 	}
 
 	// Same-pane deduplication: if this path is already open in the active pane, activate it.
@@ -1896,6 +1916,10 @@ func (a *App) pinPreviewTab(paneID, tabID uint64, pinned bool) {
 }
 
 func (a *App) setPreviewTabEditMode(pt *PreviewTab, enabled bool) {
+	a.setPreviewTabEditModeOpts(pt, enabled, enabled)
+}
+
+func (a *App) setPreviewTabEditModeOpts(pt *PreviewTab, enabled, pin bool) {
 	if pt == nil || !pt.Plan.Editable {
 		return
 	}
@@ -1904,7 +1928,7 @@ func (a *App) setPreviewTabEditMode(pt *PreviewTab, enabled bool) {
 	}
 	a.markWindowInteracted()
 	pt.EditMode = enabled
-	if enabled {
+	if enabled && pin {
 		pt.Pinned = true
 	}
 	a.eng.Preview.SetEditEnabledForToken(pt.Plan.Token, enabled)
@@ -1915,6 +1939,27 @@ func (a *App) setPreviewTabEditMode(pt *PreviewTab, enabled bool) {
 		}
 		_, _ = pt.WV.Page().Eval("window.sonarSetEditMode && window.sonarSetEditMode(" + flag + ")")
 	}
+}
+
+func devModeDefaultEditPlugin(pluginID string) bool {
+	switch pluginID {
+	case "sonar.code", "sonar.json", "sonar.markdown":
+		return true
+	default:
+		return false
+	}
+}
+
+// maybeEnterDevModeDefaultEdit makes editable Code/JSON/Markdown previews
+// start in edit mode while in Dev Mode, without pinning the tab yet.
+func (a *App) maybeEnterDevModeDefaultEdit(dirTab *Tab, pt *PreviewTab) {
+	if dirTab == nil || pt == nil || !a.isGitProjectMode(dirTab) || pt.ReadOnly {
+		return
+	}
+	if !pt.Plan.Editable || pt.EditBlockReason != "" || !devModeDefaultEditPlugin(pt.Plan.PluginID) {
+		return
+	}
+	a.setPreviewTabEditModeOpts(pt, true, false)
 }
 
 // syncPreviewTabsOnRename updates any open preview tab across all directory tabs referencing oldPath.

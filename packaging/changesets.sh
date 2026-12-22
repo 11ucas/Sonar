@@ -233,10 +233,7 @@ EOF
   install_downloads "$version"
   cat <<EOF
 
-> **macOS note (ad-hoc signed build)**: If you download \`.dmg\` or \`.zip\` via a browser, drag \`Sonar.app\` to \`/Applications\` and run once:
-> \`\`\`bash
-> xattr -cr /Applications/Sonar.app
-> \`\`\`
+> **macOS note**: Builds are signed with Developer ID and notarized by Apple, so browser downloads open normally. If you are upgrading from an ad-hoc build, grant system permissions such as Full Disk Access once more after this update.
 EOF
 }
 
@@ -252,10 +249,7 @@ EOF
   install_downloads "$version"
   cat <<EOF
 
-> **macOS note (ad-hoc signed build)**: If you download \`.dmg\` or \`.zip\` via a browser, drag \`Sonar.app\` to \`/Applications\` and run once:
-> \`\`\`bash
-> xattr -cr /Applications/Sonar.app
-> \`\`\`
+> **macOS note**: Builds are signed with Developer ID and notarized by Apple, so browser downloads open normally. If you are upgrading from an ad-hoc build, grant system permissions such as Full Disk Access once more after this update.
 EOF
 }
 
@@ -271,10 +265,7 @@ EOF
   install_downloads "$version"
   cat <<EOF
 
-> **Manual \`.dmg\` / \`.zip\` install on macOS**: Drag \`Sonar.app\` to \`/Applications\`. Because builds are ad-hoc signed without Apple Notarization, if macOS Gatekeeper blocks first launch after browser download, run once:
-> \`\`\`bash
-> xattr -cr /Applications/Sonar.app
-> \`\`\`
+> **macOS note**: Builds are signed with Developer ID and notarized by Apple, so browser downloads open normally. If you are upgrading from an ad-hoc build, grant system permissions such as Full Disk Access once more after this update.
 EOF
 }
 

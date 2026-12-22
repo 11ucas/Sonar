@@ -13,13 +13,15 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 )
 
-// SharedDocuments is implemented by Android's Storage Access Framework adapter.
-// All paths are virtual and descriptors transfer ownership to Go.
+// SharedDocuments is implemented by Android's filesystem adapter (SAF roots plus
+// optional read-only MediaStore collections). All paths are virtual and descriptors
+// transfer ownership to Go.
 type SharedDocuments interface {
 	ListJSON(path string) (string, error)
 	StatJSON(path string) (string, error)
 	AccessVersion(path string) (int64, error)
 	OpenReadFD(path string) (int64, error)
+	FavoritesJSON() (string, error)
 	SaveNewFile(path, stagingFile string, access *ShareAccess) error
 	MakeDirectory(path string) error
 	RenameDocument(oldPath, newPath string) error
@@ -40,14 +42,66 @@ type sharedFS struct {
 
 var _ provider.FileProvider = (*sharedFS)(nil)
 var _ provider.SafeFileProvider = (*sharedFS)(nil)
+var _ provider.HostFavoritesProvider = (*sharedFS)(nil)
+var _ provider.ReadOnlyPathProvider = (*sharedFS)(nil)
 
 func (*sharedFS) HostID() provider.HostID { return provider.LocalHostID }
 func (*sharedFS) DisplayName() string     { return "Android" }
 func (*sharedFS) Kind() string            { return "local" }
 func (*sharedFS) HomeDir() string         { return "/" }
 func (*sharedFS) Online() bool            { return true }
+func (*sharedFS) HostOS() string          { return "" }
 func (*sharedFS) Capabilities() provider.Capabilities {
 	return provider.Capabilities{Readable: true, Writable: true, SafeMutations: true, AndroidShare: true}
+}
+
+// HostFavorites exposes Android sidebar locations (home plus enabled read-only
+// media collections) to the daemon's /v1/info response.
+func (s *sharedFS) HostFavorites() ([]provider.Favorite, bool) {
+	raw, err := s.docs.FavoritesJSON()
+	if err != nil {
+		return nil, false
+	}
+	var out []provider.Favorite
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+// IsReadOnlyPath reports whether p falls under a read-only location advertised
+// by the Android adapter.
+func (s *sharedFS) IsReadOnlyPath(raw string) bool {
+	favs, ok := s.HostFavorites()
+	if !ok {
+		return false
+	}
+	clean := path.Clean(raw)
+	if clean == "." || clean == "" {
+		return false
+	}
+	for _, fav := range favs {
+		if !fav.ReadOnly {
+			continue
+		}
+		base := path.Clean(fav.Path)
+		if base == "/" {
+			return true
+		}
+		if clean == base || strings.HasPrefix(clean, strings.TrimSuffix(base, "/")+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *sharedFS) rejectReadOnly(paths ...string) error {
+	for _, p := range paths {
+		if s.IsReadOnlyPath(p) {
+			return provider.ErrReadOnly
+		}
+	}
+	return nil
 }
 
 func virtualPath(p string, depth int) error {
@@ -159,6 +213,9 @@ func (s *sharedFS) OpenRead(ctx context.Context, p string, r provider.ReadRange)
 }
 
 func (s *sharedFS) CreateFile(ctx context.Context, p string, source io.Reader) error {
+	if err := s.rejectReadOnly(p); err != nil {
+		return err
+	}
 	access, err := s.access(ctx, p)
 	if err != nil {
 		return err
@@ -186,6 +243,9 @@ func (s *sharedFS) MkdirSingle(ctx context.Context, p string) error {
 	if err := errors.Join(ctx.Err(), virtualPath(p, 2)); err != nil {
 		return err
 	}
+	if err := s.rejectReadOnly(p); err != nil {
+		return err
+	}
 	return s.docs.MakeDirectory(p)
 }
 
@@ -197,6 +257,9 @@ func (s *sharedFS) RenameNoReplace(ctx context.Context, oldPath, newPath string)
 	}
 	if path.Dir(oldPath) != path.Dir(newPath) {
 		return provider.ErrUnsupported
+	}
+	if err := s.rejectReadOnly(oldPath, newPath); err != nil {
+		return err
 	}
 	return s.docs.RenameDocument(oldPath, newPath)
 }
@@ -213,6 +276,9 @@ func (*sharedFS) MoveToTrash(context.Context, string) (string, error) {
 
 func (s *sharedFS) RemoveSingle(ctx context.Context, p string) error {
 	if err := errors.Join(ctx.Err(), virtualPath(p, 2)); err != nil {
+		return err
+	}
+	if err := s.rejectReadOnly(p); err != nil {
 		return err
 	}
 	if entry, err := s.Stat(ctx, p); err != nil {
