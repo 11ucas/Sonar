@@ -232,13 +232,19 @@ jobs:
       - name: Install website dependencies
         run: npm ci
 
+      - name: Test website release sync
+        run: npm test
+
       - name: Typecheck website
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: npm run typecheck
 
       - name: Build website
         env:
           NEXT_PUBLIC_BASE_PATH: /Sonar/
           NEXT_PUBLIC_STATIC_BASE: https://static.mysonar.app
+          GH_TOKEN: ${{ github.token }}
         run: npm run build
 
   wysiwyg-tests:
