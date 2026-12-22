@@ -1,5 +1,6 @@
 // Package mobile provides a gomobile-compatible facade (primitive types only)
-// for building the Android client library (AAR) on top of Sonar's pure-Go core.
+// for building the Android (AAR) and iOS (xcframework) client libraries on top
+// of Sonar's pure-Go core.
 package mobile
 
 import (
@@ -16,7 +17,8 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 )
 
-// Client is the top-level mobile handle exported to Kotlin / Java via `gomobile bind`.
+// Client is the top-level mobile handle exported to Kotlin / Java and Swift
+// via `gomobile bind`.
 type Client struct {
 	eng         *engine.Engine
 	stagingDir  string

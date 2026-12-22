@@ -5,7 +5,9 @@ COMMIT     ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS    := -s -w -X github.com/11ucas/sonar/internal/version.Version=$(VERSION) -X github.com/11ucas/sonar/internal/version.Commit=$(COMMIT) -X github.com/11ucas/sonar/internal/version.BuildDate=$(BUILD_DATE)
 
-.PHONY: all test e2e build build-linux build-macos-arm64 build-macos-amd64 build-windows-amd64 build-windows-arm64 package-macos package-linux package-windows package-all screenshots clean
+IOS_DESTINATION ?= platform=iOS Simulator,name=iPhone 17
+
+.PHONY: all test e2e build build-linux build-macos-arm64 build-macos-amd64 build-windows-amd64 build-windows-arm64 package-macos package-linux package-windows package-all screenshots ios-core ios-build ios-test clean
 
 all: test build
 
@@ -59,5 +61,14 @@ package-all: package-macos package-linux package-windows
 screenshots:
 	SF_SNAPSHOT_DIR=$(CURDIR)/docs/screenshots CGO_ENABLED=0 go test -v -run TestRenderSnapshots ./internal/ui/mainwin
 
+ios-core:
+	./ios/build-core.sh "$(CURDIR)/ios/build/SonarCore.xcframework"
+
+ios-build: ios-core
+	cd ios && xcodebuild -project Sonar.xcodeproj -scheme Sonar -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData MARKETING_VERSION="$(VERSION)" CODE_SIGNING_ALLOWED=NO build
+
+ios-test: ios-core
+	cd ios && xcodebuild test -project Sonar.xcodeproj -scheme Sonar -destination "$(IOS_DESTINATION)" -derivedDataPath build/DerivedData MARKETING_VERSION="$(VERSION)" CODE_SIGNING_ALLOWED=NO
+
 clean:
-	rm -rf bin dist
+	rm -rf bin dist ios/build
