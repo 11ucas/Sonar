@@ -515,11 +515,18 @@ func connectPlatformPresentation(platform string) (*ui.SVG, string) {
 func (a *App) connectButton(c *ui.Context, key, label string, icon *ui.SVG, kind connectButtonKind, disabled bool) bool {
 	p := a.palette
 	scope := a.glassScope(c)
-	scope.Theme.Accent = connectAccent(p)
-	if p.Dark {
-		scope.Theme.AccentText = connectHeroInkDark
-	} else {
-		scope.Theme.AccentText = connectHeroInkLight
+	// Only the green primary action uses Connect's ink; danger buttons keep
+	// the shared light-on-danger text color used by other glass buttons.
+	switch kind {
+	case connectButtonPrimary:
+		scope.Theme.Accent = connectAccent(p)
+		if p.Dark {
+			scope.Theme.AccentText = connectHeroInkDark
+		} else {
+			scope.Theme.AccentText = connectHeroInkLight
+		}
+	case connectButtonDanger:
+		scope.Theme.AccentText = ui.Hex("#FFFFFF")
 	}
 	opts := lg.ButtonOptions{
 		Scope:   &scope,
