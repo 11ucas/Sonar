@@ -25,6 +25,15 @@ They are grouped by their media-store relative path, cannot be modified or delet
 not cover documents, Downloads, or app data. On Android 14+ the user may grant access to a
 selected subset of photos/videos; that partial grant may expire and can be re-selected.
 
+## In-app updates
+
+Open **设置 → 关于 → 检查更新** to check for a new version; the app also checks silently
+at launch at most once every 24 hours. Stable and RC builds follow the latest stable GitHub
+Release, while Alpha builds follow the latest build of the same feature slug on the Alpha
+index. Downloads require HTTPS, must match the published `SHA256SUMS.txt`, and must be
+signed with the same certificate as the installed app before the system installer is opened.
+Android always asks the user to confirm installation.
+
 ## Build and test
 
 Use the Go version in the root go.mod, JDK 17, Android SDK 36, build-tools 36.0.0,

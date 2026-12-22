@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import io.github.sonarapp.updater.UpdateCheckResult
+import io.github.sonarapp.updater.UpdatePhase
 import org.json.JSONArray
 import java.io.IOException
 
@@ -59,7 +61,10 @@ internal data class ScanNotice(val message: String, val transient: Boolean)
 
 internal class MainViewModel(application: Application) : AndroidViewModel(application) {
     val app = application as SonarApplication
+    val updateState = app.updater.state
 
+    var updateSheetOpen by mutableStateOf(false)
+        private set
     var folders by mutableStateOf(emptyList<FolderItem>())
         private set
     var mediaState by mutableStateOf(MediaAccess(false, "none", false, false))
@@ -83,9 +88,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     private var pairingJob: Job? = null
     private var startedSharingForPairing = false
+    private var updateDownloadJob: Job? = null
 
     init {
         reload()
+        viewModelScope.launch { app.updater.autoCheckIfDue() }
     }
 
     fun reload() {
@@ -338,6 +345,59 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun updateThemeMode(mode: String) {
         app.themeMode = mode
         themeMode = mode
+    }
+
+    fun onAppResumed() {
+        app.updater.onAppResumed()
+    }
+
+    fun openUpdateSheet() {
+        if (app.updater.state.value.available != null) updateSheetOpen = true
+    }
+
+    fun closeUpdateSheet() {
+        updateSheetOpen = false
+    }
+
+    fun checkForUpdatesManually() {
+        val snapshot = app.updater.state.value
+        if (snapshot.checking) return
+        if (snapshot.phase == UpdatePhase.DOWNLOADING || snapshot.phase == UpdatePhase.VERIFYING) {
+            updateSheetOpen = true
+            return
+        }
+        viewModelScope.launch {
+            when (val result = app.updater.check(manual = true)) {
+                is UpdateCheckResult.UpdateAvailable -> updateSheetOpen = true
+                is UpdateCheckResult.UpToDate -> showMessage(result.message)
+                is UpdateCheckResult.Disabled -> showMessage(result.message)
+                is UpdateCheckResult.Failed -> showMessage(result.message)
+            }
+        }
+    }
+
+    fun downloadUpdate() {
+        if (updateDownloadJob?.isActive == true) return
+        updateDownloadJob = viewModelScope.launch { app.updater.downloadAndVerify() }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+    }
+
+    fun ignoreUpdate() {
+        cancelUpdateDownload()
+        app.updater.ignoreAvailable()
+        updateSheetOpen = false
+    }
+
+    fun installUpdate() {
+        app.updater.installReadyUpdate()
+    }
+
+    fun reportUpdateInstallError(message: String) {
+        app.updater.reportInstallError(message)
     }
 
     fun handleScannedQr(raw: String, onAccepted: () -> Unit) {

@@ -128,4 +128,10 @@ internal object SonarIcons {
         "M8 8h11v12H8z",
         "M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3",
     )
+    val Download = strokeIcon(
+        "Download",
+        "M12 4v11",
+        "M7.5 10.5L12 15l4.5-4.5",
+        "M5 19h14",
+    )
 }

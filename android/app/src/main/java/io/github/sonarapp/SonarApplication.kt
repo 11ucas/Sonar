@@ -2,6 +2,7 @@ package io.github.sonarapp
 
 import android.app.Application
 import android.os.Build
+import io.github.sonarapp.updater.UpdateManager
 import mobile.Mobile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -11,6 +12,7 @@ class SonarApplication : Application() {
     internal val preferences by lazy { getSharedPreferences("sonar", MODE_PRIVATE) }
     internal val documents by lazy { Documents(this) }
     internal val core by lazy { Mobile.newClient(noBackupFilesDir.resolve("core").absolutePath) }
+    internal val updater by lazy { UpdateManager(this) }
     internal val shareStatus = MutableStateFlow(ShareState())
     internal val shareSession = Mutex()
     internal val stageDir by lazy {
