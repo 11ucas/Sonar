@@ -49,32 +49,37 @@ export interface ExtraContent {
 export const extraByLang: Record<Lang, ExtraContent> = {
   zh: {
     metaDescription:
-      '面向 macOS、Windows、Linux 与 Android 共享端的跨平台文件管理器。基于 Go 与 MyGo 原生 GPU 界面，集全局搜索、多格式预览、SSH/Sonar Connect 远程设备、多云对象存储、Dev Mode、暂存空间与 Finder 原生标签。',
+      '不止 Finder，你的全设备原生文件工作台。基于 Go 与 MyGo 原生 GPU 渲染，跨 macOS、Windows、Linux 与 Android 统一管理本机、远程主机与多云对象存储，支持多 Tab 自由分屏、全格式预览编辑与毫秒级全局搜索。',
     hero: {
-      titleLead: '管理你所有设备的',
-      titleAccent: '文件资源',
+      titleLead: '不止 Finder，',
+      titleAccent: '你的全设备原生文件工作台',
     },
     nav: {
       featuresMenu: [
         {
-          label: '全局搜索',
-          description: '带 / # ? @ 前缀的 Quick Jump',
-          href: '#search',
-        },
-        {
-          label: '多格式预览',
-          description: '代码、Markdown、PDF、表格与音视频',
-          href: '#preview',
-        },
-        {
-          label: '多设备与对象存储',
-          description: 'SSH/SFTP、Sonar Connect 与多云对象存储',
+          label: '多设备互联与场景',
+          description: 'SSH/SFTP、局域网直连、Sonar Connect 与 Android 扫码',
           href: '#devices',
         },
         {
-          label: '跨平台原生界面',
-          description: 'macOS、Windows 与 Linux 同一套界面',
-          href: '#platforms',
+          label: '多云对象存储',
+          description: 'AWS S3、R2、阿里云 OSS、腾讯云 COS、七牛与火山引擎',
+          href: '#storage',
+        },
+        {
+          label: '多 Tab 与自由分屏',
+          description: '垂直/水平/拖拽分屏与预览区分屏对照',
+          href: '#split',
+        },
+        {
+          label: '全格式预览与原地编辑',
+          description: 'Markdown 所见即所得、代码编辑、压缩包多栏与图片编辑',
+          href: '#preview-edit',
+        },
+        {
+          label: '毫秒级全局搜索',
+          description: '带 / # ? @ 前缀的 Quick Jump 联邦快搜',
+          href: '#search',
         },
       ],
       docsMenu: [
@@ -203,32 +208,37 @@ export const extraByLang: Record<Lang, ExtraContent> = {
   },
   en: {
     metaDescription:
-      'A cross-platform file manager for macOS, Windows and Linux, built with Go & MyGo. Global search, rich previews, remote SSH/Sonar Connect devices, multi-cloud object storage, Dev Mode, Sonar Space and Finder tags.',
+      'Beyond Finder — your native GPU-rendered file workspace across macOS, Windows, Linux and Android. Manage local drives, SSH/SFTP, Sonar Connect devices and multi-cloud object storage with split tabs, in-place editing and millisecond search.',
     hero: {
-      titleLead: 'Manage files across ',
-      titleAccent: 'all your devices',
+      titleLead: 'Beyond Finder, ',
+      titleAccent: 'your native workspace for every device',
     },
     nav: {
       featuresMenu: [
         {
-          label: 'Global search',
-          description: 'Quick Jump with / # ? @ prefixes',
-          href: '#search',
-        },
-        {
-          label: 'Rich previews',
-          description: 'Code, Markdown, PDF, tables, audio and video',
-          href: '#preview',
-        },
-        {
-          label: 'Devices & object storage',
-          description: 'SSH/SFTP, Sonar Connect and multi-cloud storage',
+          label: 'Multi-device access',
+          description: 'SSH/SFTP, LAN direct, Sonar Connect & Android QR',
           href: '#devices',
         },
         {
-          label: 'Native cross-platform UI',
-          description: 'One interface on macOS, Windows and Linux',
-          href: '#platforms',
+          label: 'Multi-cloud object storage',
+          description: 'AWS S3, R2, Alibaba OSS, Tencent COS, Qiniu & Volcengine',
+          href: '#storage',
+        },
+        {
+          label: 'Multi-tab & split panes',
+          description: 'Vertical, horizontal, drag-to-split & preview splits',
+          href: '#split',
+        },
+        {
+          label: 'Preview & in-place edit',
+          description: 'WYSIWYG Markdown, code edit, archive columns & image editor',
+          href: '#preview-edit',
+        },
+        {
+          label: 'Millisecond global search',
+          description: 'Quick Jump with / # ? @ federated search prefixes',
+          href: '#search',
         },
       ],
       docsMenu: [

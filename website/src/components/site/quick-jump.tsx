@@ -19,6 +19,7 @@ interface PaletteItem {
 
 export function QuickJump() {
   const {
+    lang,
     t,
     paletteOpen,
     openPalette,
@@ -41,20 +42,60 @@ export function QuickJump() {
       t.hero.installTabs.find((tab) => tab.id === id)?.command ?? "";
     return [
       {
-        id: "jump-features",
-        group: "jump",
-        label: t.nav.features,
-        hint: "#features",
-        keywords: "features ui preview search devices storage git space tags 特色 功能 界面",
-        run: () => scrollToSection("#features"),
-      },
-      {
         id: "jump-performance",
         group: "jump",
         label: t.nav.performance,
         hint: "#performance",
-        keywords: "performance mygo speed memory rss startup search benchmark 性能 内存",
+        keywords: "performance mygo gpu speed memory rss startup 性能 内存 原生",
         run: () => scrollToSection("#performance"),
+      },
+      {
+        id: "jump-devices",
+        group: "jump",
+        label: lang === "zh" ? "多设备互联" : "Multi-Device Access",
+        hint: "#devices",
+        keywords: "devices remote ssh sftp sonar connect lan relay android 多设备 互联 远程",
+        run: () => scrollToSection("#devices"),
+      },
+      {
+        id: "jump-scenarios",
+        group: "jump",
+        label: lang === "zh" ? "跨端互联场景" : "Device Scenarios",
+        hint: "#scenarios",
+        keywords: "scenarios mac windows android qr pair sync 场景 扫码 互传",
+        run: () => scrollToSection("#scenarios"),
+      },
+      {
+        id: "jump-storage",
+        group: "jump",
+        label: lang === "zh" ? "多云对象存储" : "Object Storage",
+        hint: "#storage",
+        keywords: "s3 r2 oss cos kodo tos minio bucket 对象存储 云存储 外链",
+        run: () => scrollToSection("#storage"),
+      },
+      {
+        id: "jump-split",
+        group: "jump",
+        label: lang === "zh" ? "多 Tab 与自由分屏" : "Multi-Tab & Split Panes",
+        hint: "#split",
+        keywords: "tab split vertical horizontal drag preview 分屏 标签 拖拽",
+        run: () => scrollToSection("#split"),
+      },
+      {
+        id: "jump-preview-edit",
+        group: "jump",
+        label: lang === "zh" ? "全格式预览与原地编辑" : "Preview & In-Place Edit",
+        hint: "#preview-edit",
+        keywords: "preview edit markdown wysiwyg code archive image 预览 编辑 压缩包 图片",
+        run: () => scrollToSection("#preview-edit"),
+      },
+      {
+        id: "jump-search",
+        group: "jump",
+        label: lang === "zh" ? "毫秒级全局搜索" : "Global Search",
+        hint: "#search",
+        keywords: "search quick jump spotlight prefix 全局搜索 前缀",
+        run: () => scrollToSection("#search"),
       },
       {
         id: "jump-install",
@@ -122,7 +163,7 @@ export function QuickJump() {
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, toggleLang, toggleTheme, reducedMotion]);
+  }, [lang, t, toggleLang, toggleTheme, reducedMotion]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

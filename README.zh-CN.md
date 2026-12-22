@@ -7,7 +7,11 @@
 </h1>
 
 <p align="center">
-  一个能连上你所有设备的文件管理器，支持 macOS、Windows、Linux 和 Android。
+  <strong>不止 Finder，你的全设备原生文件工作台。</strong>
+</p>
+
+<p align="center">
+  Go + MyGo 原生 GPU 渲染 · macOS / Windows / Linux / Android · 154 ms 冷启动 · ~137 MiB 内存 · 35.7 MiB 单文件
 </p>
 
 <p align="center">
@@ -25,81 +29,19 @@
   <img src="docs/readme/zh/hero.gif" alt="Sonar 桌面端动态演示" width="960" />
 </p>
 
-## 简介
+## 为什么做 Sonar？
 
-Sonar 想解决的是：文件散落在笔记本、NAS、服务器、云存储和手机里，却要在好几个工具之间来回切。在 Sonar 里它们是同一个窗口里的几个设备，可以直接搜索、预览，也可以在设备之间拷贝。
+日常文件散落在笔记本、公司台式机、NAS、云服务器、云对象存储和手机里——为了找一个文件、传一张原图或改两行配置，不得不在 Finder、资源管理器、SSH 终端、SFTP 工具、云控制台和重型编辑器之间来回切换。
 
-桌面端用 Go 和 [MyGo](https://mygo.run/zh) 绘制原生 GPU 界面，不带 Electron。Android 端用 Kotlin 和 Jetpack Compose，两端共用一套 Go 核心。
+**Sonar 把它们全部收进同一个原生 GPU 窗口里**：轻量流畅、三端统一、自由分屏、原地预览编辑，按下 `Cmd/Ctrl+K` 毫秒级跨设备直达。
 
-## 特性
+桌面端由 Go 与 [MyGo](https://mygo.run/zh) 直接进行原生 GPU 绘制，不携带 Electron 或 Chromium；Android 共享端使用 Kotlin 与 Jetpack Compose，两端共用一套 Go 核心。
 
-### 1. 简洁一致的多端界面
+## 核心卖点
 
-macOS、Windows 和 Linux 共用同一套 MyGo 原生界面：侧边栏、列表/网格/树形/画廊视图、多标签与分栏、可编辑面包屑地址栏和右侧预览区保持一致的交互与快捷键。
+### 1. 原生 GPU 渲染：轻量、流畅、多平台统一
 
-<p align="center">
-  <img src="docs/readme/zh/01-platforms.png" alt="Sonar 在 macOS、Windows 和 Linux 上的界面" width="960" />
-</p>
-
-### 2. 全局搜索
-
-`Cmd/Ctrl+K` 打开全局快搜：macOS 复用 Spotlight，Windows 复用 Windows Search，Linux、SSH 与 S3 可搜索当前目录及子目录。`/` 只搜目录，`#` 按 Finder 标签筛选，`?` 搜索文件正文，`@主机` 搜已配对设备（`@all` 联邦搜索）；结果会高亮匹配片段并直接定位文件。
-
-<p align="center">
-  <img src="docs/readme/zh/02-search.gif" alt="带 / # ? @ 前缀的全局快搜" width="960" />
-</p>
-
-### 3. 丰富的多格式预览
-
-右侧预览区内置代码、Markdown、图片/音视频、PDF、Word（DOCX）、表格（CSV/TSV/Excel）、JSON 与压缩包预览；列表视图还支持多栏展开浏览文件夹与压缩包内容。可在 `~/.config/sonar/plugins/` 安装第三方插件，或在 `config.toml` 中接入 CLI 适配器扩展格式。
-
-<p align="center">
-  <img src="docs/readme/zh/03-preview.gif" alt="在 Markdown、代码、表格、PDF、压缩包和视频预览间切换" width="960" />
-</p>
-
-### 4. 一个入口，管理多种设备
-
-**远程终端**：通过零部署的 SSH/SFTP，或 Sonar Connect 中转连接其他 Windows、macOS、Linux 设备。在 **设置 → Sonar Connect** 开启后，在「连接」页签分享二维码或链接，在另一台电脑粘贴即可；链接在重新生成前持续有效。连接手机时，在「添加设备 → Sonar Connect」选择「用手机扫码」，再用 Android App 扫描一次性二维码并确认要开放的目录即可。Android 仅作为 Sonar Connect 共享端。
-
-**对象存储**：支持 AWS S3、Cloudflare R2、阿里云 OSS、腾讯云 COS、七牛云 Kodo、火山引擎 TOS 以及 MinIO/Ceph 等 S3 兼容端点，可预览、上传、替换文件，并支持条件写入冲突保护。
-
-<p align="center">
-  <img src="docs/readme/zh/04-devices.gif" alt="切换到远程 SSH 设备并浏览文件" width="960" />
-</p>
-
-<p align="center">
-  <img src="docs/readme/zh/04-storage-presets.png" alt="对象存储服务商预设" width="440" />
-  &nbsp;
-  <img src="docs/readme/zh/04-storage-browse.png" alt="浏览并预览 S3 桶中的文件" width="440" />
-</p>
-
-### 5. Dev Mode
-
-打开包含 `.git` 的目录会自动进入 Dev Mode：自动启用树形视图、隐藏文件、预览区与右侧固定 Dev 侧栏。可在侧栏切换或新建分支与 worktree，在堆叠 diff Tab 中审阅未提交改动，通过 `gh` 查看当前分支的 GitHub Pull Request，并默认直接编辑 Code / JSON / Markdown 文件。
-
-<p align="center">
-  <img src="docs/readme/zh/05-git.gif" alt="Dev Mode 与分支、工作树弹层" width="960" />
-</p>
-
-### 6. 暂存空间
-
-Sonar Space 是跨主机暂存区：可以把本机、远程主机和对象存储中的文件先收集到一起，按 5 分钟时间窗分组，单条 7 天后自动过期；支持批量复制、剪切、移动、发送、压缩到暂存空间（ZIP / TAR / TAR.GZ / TAR.XZ / TAR.ZST）和移出。macOS 刘海或顶部胶囊会显示待处理提醒。
-
-<p align="center">
-  <img src="docs/readme/zh/06-space.gif" alt="将文件加入暂存空间并原地压缩" width="960" />
-</p>
-
-### 7. Finder 原生标签
-
-在 macOS 上直接读写文件已有的 Finder 原生标签。侧边栏按标签聚合浏览，支持分页、排序、过滤与拖拽编辑；在 **更多 → 设置 Finder 标签** 中可多选批量勾选、新建标签并选择颜色。目标主机不支持标签时界面会隐藏标签列，并提示标签不会随跨主机操作复制。
-
-<p align="center">
-  <img src="docs/readme/zh/07-tags.png" alt="带原生标签颜色的 Finder 标签编辑器" width="960" />
-</p>
-
-### 8. 基于 MyGo 的性能与内存
-
-桌面界面由 Go 与 MyGo 直接进行原生 GPU 绘制，不携带 Electron，也不打包 Chromium；仅富媒体预览按需挂载并复用同一个 WebView。应用默认以 `CGO_ENABLED=0` 构建为单个可执行文件。
+告别 Electron 动辄数百 MB 内存开销与启动卡顿。Sonar 主界面完全由 Go 与 MyGo 原生 GPU 绘制，仅在富媒体预览与文档编辑时按需复用单个系统 WebView，默认以 `CGO_ENABLED=0` 编译为单个可执行文件；在 macOS、Windows 与 Linux 上保持一致的界面与快捷键。
 
 | 实测环境：Apple M1 Pro / 32 GB / macOS 26.5.1（2026-12-20 重测） | 结果 |
 | --- | --- |
@@ -108,7 +50,94 @@ Sonar Space 是跨主机暂存区：可以把本机、远程主机和对象存�
 | 20 万路径模糊搜索（核心引擎，p50 / p95） | **9.6 / 11.4 ms** |
 | 发布构建单文件体积（`CGO_ENABLED=0`） | **35.7 MiB** |
 
-搜索为 20 万条合成路径核心引擎，5 类查询各 40 次；实际表现会随机器、文件库规模与运行状态变化。
+> 搜索为 20 万条合成路径核心引擎，5 类查询各 40 次；实际表现会随机器、文件库规模与运行状态变化。
+
+<p align="center">
+  <img src="docs/readme/zh/01-platforms.png" alt="Sonar 在 macOS、Windows 和 Linux 上的原生界面" width="960" />
+</p>
+
+### 2. 多设备互联：一个入口管理你的所有终端
+
+把 **macOS、Windows、Linux 和 Android** 全部添加到左上角的设备选择器里，远程管理就像操作本地文件夹一样直接：
+
+- **SSH / SFTP 零部署**：复用现有密钥或密码，无需在远端服务器或 NAS 安装任何客户端，即可浏览、收藏常用目录、搜文件与原地改配置。
+- **Sonar Connect 智能互联**：同一局域网内自动优先 **mTLS 直连**（流量不绕公网、跑满内网带宽），跨网环境自动无缝回落至内置官方中转（`connect.mysonar.app`）或自建中转。
+
+### 3. 跨端互联场景：扫码或粘贴链接即连
+
+- **Mac ⇄ Windows（桌面互访）**：在 **设置 → Sonar Connect** 开启服务生成持久链接/二维码，在另一台电脑粘贴一次即可配对；同网自动直连，支持跨系统拖拽拷贝与 **Sonar Sync** 文件夹单向自动同步。
+- **Mac / Win ⇄ Android（电脑直管手机）**：在桌面端 **添加设备 → Sonar Connect → 用手机扫码**，用 Android 端扫码并勾选授权目录，电脑即可无线高速预览并导出原图与文件（免数据线、免云盘压缩）。Android 仅作为共享端。
+- **本机 ⇄ Linux 服务器 / NAS**：零部署 SSH/SFTP 直连，日志预览、配置文件高亮编辑与备份拉取在一个窗口完成。
+
+<p align="center">
+  <img src="docs/readme/zh/04-devices.gif" alt="切换到远程设备并像本地目录一样浏览和预览文件" width="960" />
+</p>
+
+### 4. 多云对象存储：国内外主流大厂云桶一窗搞定
+
+无需在各家厚重的云控制台网页间来回登录切换，内置原生服务商预设，填地域 ID 自动推导 S3 兼容端点：
+
+| 服务商 | 接入方式与特性 |
+| --- | --- |
+| **AWS S3 / Cloudflare R2** | 支持本地 AWS Profile 与密钥认证，默认开启原子条件写入保护（`If-Match`） |
+| **阿里云 OSS / 腾讯云 COS / 七牛云 Kodo / 火山引擎 TOS** | 填地域 ID 自动推导端点，支持内网/加速/CNAME 自定义覆盖与冲突预检防覆盖 |
+| **MinIO / Ceph 等自定义 S3** | 支持路径式寻址、自定义前缀与只读模式 |
+
+支持直接预览、上传替换、凭据安全存入系统钥匙串，以及**外链配置与一键复制访问链接 / 临时链接**。
+
+<p align="center">
+  <img src="docs/readme/zh/04-storage-presets.png" alt="对象存储服务商预设" width="440" />
+  &nbsp;
+  <img src="docs/readme/zh/04-storage-browse.png" alt="浏览并预览对象存储桶中的文件" width="440" />
+</p>
+
+### 5. 多 Tab 与自由分屏：告别满屏窗口打架
+
+整理素材、对照文档或跨主机搬运文件时，不必再开三四个窗口叠来叠去：
+
+- **多 Tab 标签页**：支持弹簧占位拖拽重排、跨窗格移动，以及拖拽文件夹到顶栏直接新建 Tab。
+- **目录自由分屏（最多 4 窗格）**：支持**垂直分屏**、**水平分屏**，以及**拖拽 Tab 或文件夹贴近窗格边缘直接触发分屏**，跨分屏拖拽文件一步到位。
+- **预览区同样支持分屏**：右侧预览区支持多预览 Tab 与**向右 / 向下分屏预览**，一边翻目录、一边并排对照两份代码或文档。
+
+### 6. 全格式预览与原地编辑：不必动辄启动重型软件
+
+看一眼、改两行，在 Sonar 里即开即完成：
+
+| 核心能力 | 说明 |
+| --- | --- |
+| **Markdown 所见即所得** | 默认进入所见即所得排版写作（标题、任务清单、Callout、表格、代码块、公式、图片、斜杠菜单与气泡格式条），一键切回 CodeMirror 源码，自动保留编码换行并做 mtime 冲突检测 |
+| **代码与配置原地编辑** | 覆盖 Go、TS、Python、YAML、TOML、JSON、Dockerfile 等几十种格式，语法高亮与行号清晰，连上 SSH 远端主机也能直接修改保存 |
+| **压缩包免解压多栏预览** | 列表视图单击 `.zip` / `.tar.gz` / `.7z` / `.rar` 等压缩包，直接在主目录区横向多栏逐级展开浏览内部文件并即时预览，无需先解压弄乱目录 |
+| **独立图片编辑能力** | 从图片预览一键打开独立液态玻璃编辑窗口，支持**旋转、翻转、裁剪、缩放、格式转换与压缩**，支持撤销重做、覆盖或另存为并完整保留 EXIF/ICC 元数据 |
+
+此外同样原生内置 **PDF、Word（.docx）、Excel / CSV / TSV、JSON、音视频** 预览，并可通过 `~/.config/sonar/plugins/` 第三方插件或 `config.toml` CLI 适配器持续扩展。
+
+<p align="center">
+  <img src="docs/readme/zh/03-preview.gif" alt="在 Markdown、代码、表格、PDF、压缩包与媒体预览间切换" width="960" />
+</p>
+
+### 7. 毫秒级全局搜索：`Cmd/Ctrl+K` 语义前缀直达
+
+macOS 复用 Spotlight，Windows 复用 Windows Search，Linux / SSH / S3 支持当前目录及子目录递归检索；核心模糊引擎 20 万路径匹配仅 **9.6 ms（p50）**。
+
+| 前缀 | 用途 | 示例 |
+| --- | --- | --- |
+| `/` | 只搜文件夹 | `/design` |
+| `#` | 按 macOS Finder 标签筛选 | `#重要` |
+| `?` | 搜索文件正文内容 | `?relay` |
+| `@主机` / `@all` | 搜索指定已配对设备或全设备联邦搜索 | `@studio` / `@all release` |
+
+<p align="center">
+  <img src="docs/readme/zh/02-search.gif" alt="带 / # ? @ 前缀的全局快搜" width="960" />
+</p>
+
+## 更多顺手细节
+
+- **Dev Mode（开发模式）**：打开含 `.git` 的目录自动启用树形视图、隐藏文件与右侧固定 Dev 侧栏，管理分支 / worktree、审阅 Changes diff、查看 GitHub PR 并默认可编辑代码文件。
+- **Sonar Space（跨机暂存空间）**：跨本机、远端与云桶先收集文件，批量复制、移动、发送或原地打包压缩（ZIP / TAR / TAR.GZ / TAR.XZ / TAR.ZST），macOS 带顶部胶囊提醒。
+- **Sonar Sync（目录自动同步）**：将本机文件夹单向自动同步到另一台已配对设备，目标离线恢复后自动重连续传。
+- **Finder 原生标签 & 微信资源**：macOS 完整读写原生彩色标签并支持批量编辑；支持只读浏览与导出微信应用图片资源。
+- **深度融入系统**：与 Finder / Windows 资源管理器剪贴板直接互通，支持系统「打开方式」路由、应用内废纸篓放回与清空、跨卷安全校验移动。
 
 ## 安装
 
@@ -119,7 +148,7 @@ Sonar Space 是跨主机暂存区：可以把本机、远程主机和对象存�
 | macOS | arm64 / amd64 | `.dmg`、`.zip` |
 | Windows | Windows 10/11，需要 WebView2 Runtime | 安装包 `.exe`（推荐）、便携版 `.zip` |
 | Linux | GTK 3、WebKitGTK 4.1 | `.tar.gz` |
-| Android | Android 13+ | `.apk`，只能作为共享端，不能浏览手机本地文件 |
+| Android | Android 13+ | `.apk`，作为 Sonar Connect 共享端供电脑连接 |
 
 **代码签名**：Windows 版本通过 SignPath Foundation 项目进行代码签名。**Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)。** macOS 版本使用 Apple Developer ID 签名并通过 Apple 公证。详见[代码签名政策](CODE_SIGNING_POLICY.md)和[隐私政策](docs/privacy.md)。
 
@@ -153,8 +182,8 @@ make build        # 输出 bin/sonar
 
 - 点击地址栏或按 `Cmd/Ctrl+L` 输入路径，`Cmd/Ctrl+/` 查看所有快捷键。
 - 左上角的设备选择器用来切换设备。添加设备在 **设置 → 设备**，细节见[远程设备与对象存储](docs/remote-hosts.md)。
-- 在 **设置 → Sonar Connect** 开启后，「连接」页签会自动显示二维码和链接（重新生成前持续有效），在另一台电脑上粘贴即可连接。
-- 打开带 `.git` 的目录时，会进入 Dev Mode。
+- 在 **设置 → Sonar Connect** 开启后，「连接」页签会自动显示二维码和链接（重新生成前持续有效），在另一台电脑上粘贴即可连接；同局域网自动优先直连。
+- 打开带 `.git` 的目录时，会自动进入 Dev Mode。
 
 命令行：
 
