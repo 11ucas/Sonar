@@ -53,4 +53,7 @@ internal data class ShareState(
     val error: String = "",
     val url: String = "",
     val needsReset: Boolean = false,
+    val lanAvailable: Boolean = false,
+    val lanAddr: String = "",
+    val lanError: String = "",
 )

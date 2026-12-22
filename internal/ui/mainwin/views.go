@@ -434,6 +434,9 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 		ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
 		ui.Text(c, a.hostDisplayName(curHost)).FontSize(12.5).FontWeight(600).
 			TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
+		if curHost.Kind == "daemon" {
+			a.viewConnectionPathBadge(c, curHost.Path)
+		}
 		a.viewAnimatedChevron(c, "device-selector-chevron", a.deviceMenuOpen, 12, p.TextMuted)
 	})
 	if selectorBtn.Clicked() {
@@ -479,6 +482,9 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 						ui.Text(c, a.hostDisplayName(host)).FontSize(12.5).FontWeight(weight).
 							TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
 						a.viewDeviceKindBadge(c, host.Kind, host.Badge)
+						if host.Kind == "daemon" {
+							a.viewConnectionPathBadge(c, host.Path)
+						}
 						if isActive {
 							ui.Text(c, "✓").FontSize(11.5).FontWeight(600).TextColor(p.TextPrimary)
 						}
@@ -775,6 +781,8 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 					a.viewAppResourceErrorState(c, t, false)
 				case t.DirAccess != nil:
 					a.viewDirPermissionFallback(c, t)
+				case t.RemoteUnavailable != "":
+					a.viewRemoteHostFallback(c, t)
 				case t.ErrMsg != "":
 					ui.Box(c).Padding(16).Children(func() {
 						ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)

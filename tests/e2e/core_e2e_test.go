@@ -659,7 +659,7 @@ func TestE2ESonarConnectOnboardingConfirm(t *testing.T) {
 	tt.Frame()
 
 	const slogan = "Cross-device file management through the Sonar relay."
-	const confirmMessage = "Traffic through Sonar Connect is end-to-end encrypted. The Sonar service never stores your file information; it only relays data."
+	const confirmMessage = "Devices on the same LAN connect directly without going through the relay. When a direct connection is unavailable, traffic is end-to-end encrypted and relayed through Sonar Connect, which never stores your file information."
 	if !tt.HasText(slogan) || !tt.HasText("Enable") {
 		t.Fatalf("expected Sonar Connect onboarding, got %v", tt.Texts())
 	}

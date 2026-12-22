@@ -86,6 +86,36 @@ type pathOpReq struct {
 	Tags    []provider.NativeTag `json:"tags,omitempty"`
 }
 
+// DirectCandidate is one LAN mTLS endpoint advertised by a Sonar Connect host.
+type DirectCandidate struct {
+	Address string `json:"address"`
+	Port    int    `json:"port"`
+}
+
+// DirectInfo describes whether a host can accept direct LAN connections and
+// which private addresses paired clients should try.
+type DirectInfo struct {
+	Version           int               `json:"version"`
+	Available         bool              `json:"available"`
+	Candidates        []DirectCandidate `json:"candidates,omitempty"`
+	UnavailableReason string            `json:"unavailableReason,omitempty"`
+}
+
+const (
+	ListenerLocal = "local"
+	ListenerLAN   = "lan"
+)
+
+// PeerActivity records the latest authenticated request path for a paired client.
+type PeerActivity struct {
+	Fingerprint string
+	Listener    string
+	RemoteAddr  string
+	LastSeenAt  time.Time
+}
+
+type listenerKindKey struct{}
+
 // Server is the headless mTLS Sonar remote host daemon.
 type Server struct {
 	identity    *Identity
@@ -105,8 +135,16 @@ type Server struct {
 	pairReusable bool
 	pairHook     PairHook
 
-	addr   string
-	server *http.Server
+	directInfoMu sync.RWMutex
+	directInfo   func() DirectInfo
+
+	peerMu         sync.Mutex
+	peerActivities map[string]PeerActivity
+
+	startMu  sync.Mutex
+	servers  []*http.Server
+	listener string
+	addr     string
 }
 
 type Options struct {
@@ -218,24 +256,39 @@ func (s *Server) ClearPairingCode() {
 	s.mu.Unlock()
 }
 
-// Start binds an mTLS TLS 1.3 listener on listenAddr (e.g. "0.0.0.0:9842" or "127.0.0.1:0").
-func (s *Server) Start(listenAddr string) error {
-	ln, err := net.Listen("tcp", listenAddr)
-	if err != nil {
-		return err
-	}
-	s.addr = ln.Addr().String()
+// SetDirectInfoProvider installs the callback used by /v1/direct. It is only
+// served to already-paired clients over mTLS.
+func (s *Server) SetDirectInfoProvider(fn func() DirectInfo) {
+	s.directInfoMu.Lock()
+	s.directInfo = fn
+	s.directInfoMu.Unlock()
+}
 
-	tlsCfg := &tls.Config{
+// PeerActivities returns the latest authenticated request source per paired client.
+func (s *Server) PeerActivities() []PeerActivity {
+	s.peerMu.Lock()
+	defer s.peerMu.Unlock()
+	out := make([]PeerActivity, 0, len(s.peerActivities))
+	for _, activity := range s.peerActivities {
+		out = append(out, activity)
+	}
+	return out
+}
+
+func (s *Server) tlsConfig() *tls.Config {
+	return &tls.Config{
 		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{s.identity.TLSCert},
 		// Request client certificate without failing TLS handshake so /v1/pair can run before trust is established.
 		// Every non-pairing route strictly enforces trusted client certificate verification in requirePeer().
 		ClientAuth: tls.RequestClientCert,
 	}
+}
 
+func (s *Server) newMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/pair", s.handlePair)
+	mux.HandleFunc("/v1/direct", s.requirePeer(s.handleDirect))
 	mux.HandleFunc("/v1/info", s.requirePeer(s.handleInfo))
 	mux.HandleFunc("/v1/fs/list", s.requirePeer(s.handleListDir))
 	mux.HandleFunc("/v1/fs/stat", s.requirePeer(s.handleStat))
@@ -266,30 +319,98 @@ func (s *Server) Start(listenAddr string) error {
 	mux.HandleFunc("GET /v1/system-search", s.requirePeer(s.handleSystemSearch))
 	mux.HandleFunc("GET /v1/search", s.requirePeer(retiredSearch))
 	mux.HandleFunc("GET /v1/snapshot", s.requirePeer(retiredSearch))
+	return mux
+}
 
-	s.server = &http.Server{
-		Handler:           mux,
+func (s *Server) serveListener(ln net.Listener, kind string) error {
+	tlsCfg := s.tlsConfig()
+	mux := s.newMux()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), listenerKindKey{}, kind)
+		mux.ServeHTTP(w, r.WithContext(ctx))
+	})
+	server := &http.Server{
+		Handler:           handler,
 		TLSConfig:         tlsCfg,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-
+	s.startMu.Lock()
+	s.servers = append(s.servers, server)
+	s.startMu.Unlock()
 	tlsLn := tls.NewListener(ln, tlsCfg)
-	if !s.localFS.Capabilities().AndroidShare && s.localFS.Capabilities().Writable {
-		go s.CleanupStaleUploadSessions(7 * 24 * time.Hour)
-	}
 	go func() {
-		_ = s.server.Serve(tlsLn)
+		_ = server.Serve(tlsLn)
 	}()
 	return nil
 }
 
+// Start binds the primary mTLS TLS 1.3 listener on listenAddr (e.g. "0.0.0.0:9842" or "127.0.0.1:0").
+func (s *Server) Start(listenAddr string) error {
+	ln, err := net.Listen("tcp", listenAddr)
+	if err != nil {
+		return err
+	}
+	s.addr = ln.Addr().String()
+	s.listener = ListenerLocal
+	if !s.localFS.Capabilities().AndroidShare && s.localFS.Capabilities().Writable {
+		go s.CleanupStaleUploadSessions(7 * 24 * time.Hour)
+	}
+	return s.serveListener(ln, ListenerLocal)
+}
+
+// AddLANListener binds an additional LAN-facing mTLS listener that shares the
+// same identity, trust store, pairing state and upload sessions as Start.
+func (s *Server) AddLANListener(listenAddr string) (string, error) {
+	ln, err := net.Listen("tcp", listenAddr)
+	if err != nil {
+		return "", err
+	}
+	if err := s.serveListener(ln, ListenerLAN); err != nil {
+		_ = ln.Close()
+		return "", err
+	}
+	return ln.Addr().String(), nil
+}
+
 func (s *Server) Close() error {
-	if s.server == nil {
+	s.startMu.Lock()
+	servers := append([]*http.Server(nil), s.servers...)
+	s.servers = nil
+	s.startMu.Unlock()
+	if len(servers) == 0 {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	return s.server.Shutdown(ctx)
+	var firstErr error
+	for _, server := range servers {
+		if err := server.Shutdown(ctx); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+func (s *Server) handleDirect(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.directInfoMu.RLock()
+	provider := s.directInfo
+	s.directInfoMu.RUnlock()
+	info := DirectInfo{Version: 1, Available: false, UnavailableReason: "disabled"}
+	if provider != nil {
+		info = provider()
+		if info.Version == 0 {
+			info.Version = 1
+		}
+	}
+	if info.Candidates == nil {
+		info.Candidates = []DirectCandidate{}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(info)
 }
 
 func (s *Server) requirePeer(next http.HandlerFunc) http.HandlerFunc {
@@ -303,6 +424,21 @@ func (s *Server) requirePeer(next http.HandlerFunc) http.HandlerFunc {
 			http.Error(w, "untrusted peer certificate", http.StatusForbidden)
 			return
 		}
+		kind, _ := r.Context().Value(listenerKindKey{}).(string)
+		if kind == "" {
+			kind = ListenerLocal
+		}
+		s.peerMu.Lock()
+		if s.peerActivities == nil {
+			s.peerActivities = make(map[string]PeerActivity)
+		}
+		s.peerActivities[fp] = PeerActivity{
+			Fingerprint: fp,
+			Listener:    kind,
+			RemoteAddr:  r.RemoteAddr,
+			LastSeenAt:  time.Now(),
+		}
+		s.peerMu.Unlock()
 		next(w, r)
 	}
 }

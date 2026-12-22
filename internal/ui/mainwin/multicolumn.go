@@ -78,6 +78,7 @@ type PreviewColumn struct {
 	LoadGen       uint64
 	Cancel        context.CancelFunc
 	ErrMsg        string
+	Unavailable   string
 	DirAccess     *dirAccessIssue
 	Encrypted     bool
 	ICloudOnly    bool
@@ -397,6 +398,7 @@ func (a *App) startColumnLoad(t *Tab, col *PreviewColumn, confirmRemote bool) {
 	}
 	col.cancelLoad()
 	col.ErrMsg = ""
+	col.Unavailable = ""
 	col.DirAccess = nil
 	col.Encrypted = false
 	col.ICloudOnly = false
@@ -415,6 +417,9 @@ func (a *App) loadDirColumn(t *Tab, col *PreviewColumn) {
 	p, ok := a.eng.Registry.Get(col.HostID)
 	if !ok {
 		col.ErrMsg = "provider unavailable"
+		if col.HostID != provider.LocalHostID {
+			col.Unavailable = remoteUnavailableOffline
+		}
 		return
 	}
 	gen := col.LoadGen
@@ -430,9 +435,6 @@ func (a *App) loadDirColumn(t *Tab, col *PreviewColumn) {
 		col.Skeleton.reset()
 		col.Loading = false
 		if err != nil {
-			if ctx.Err() == context.Canceled {
-				return
-			}
 			col.RawEntries = nil
 			col.Items = nil
 			if col.HostID == provider.LocalHostID && isDirPermissionError(err) {
@@ -443,10 +445,14 @@ func (a *App) loadDirColumn(t *Tab, col *PreviewColumn) {
 				col.DirAccess = issue
 				t.setChildDirAccess(col.HostID, col.SourcePath, issue)
 			} else {
+				if col.HostID != provider.LocalHostID {
+					col.Unavailable = a.remoteUnavailableKind(col.HostID, err)
+				}
 				col.ErrMsg = err.Error()
 			}
 			return
 		}
+		col.Unavailable = ""
 		col.DirAccess = nil
 		t.clearChildDirAccess(col.HostID, col.SourcePath)
 		col.RawEntries = entries
@@ -545,9 +551,6 @@ func (a *App) loadArchiveColumn(t *Tab, col *PreviewColumn, confirmRemote bool) 
 		col.Loading = false
 		col.Downloading = false
 		if err != nil {
-			if ctx.Err() == context.Canceled {
-				return
-			}
 			if errors.Is(err, preview.ErrRemoteConfirmRequired) {
 				col.NeedsConfirm = true
 				return

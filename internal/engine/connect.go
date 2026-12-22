@@ -33,6 +33,10 @@ type ConnectStatus struct {
 	Error      string
 	NeedsReset bool
 	InviteURL  string
+
+	LANAvailable bool
+	LANAddr      string
+	LANError     string
 }
 
 // LoadConnectHostSecret returns the deployment password stored in the OS keyring.
@@ -104,11 +108,15 @@ func (e *Engine) StartConnectHostWithFS(ctx context.Context, relayURL, hostSecre
 	if name == "" {
 		name, _ = os.Hostname()
 	}
+	e.mu.RLock()
+	candidateAddresses := e.connectLANAddresses
+	e.mu.RUnlock()
 	host := connectivity.NewHost(connectivity.HostOptions{
-		IdentityDir: e.identityDir,
-		RelayURL:    relayURL,
-		HostSecret:  hostSecret,
-		ListenAddr:  listenAddr,
+		IdentityDir:        e.identityDir,
+		RelayURL:           relayURL,
+		HostSecret:         hostSecret,
+		ListenAddr:         listenAddr,
+		CandidateAddresses: candidateAddresses,
 	})
 	if fs == nil {
 		fs = e.Registry.Local()
@@ -192,6 +200,9 @@ func (e *Engine) ConnectStatus() ConnectStatus {
 	status.RoomID = hs.RoomID
 	status.Error = hs.Error
 	status.NeedsReset = hs.NeedsReset
+	status.LANAvailable = hs.LANAvailable
+	status.LANAddr = hs.LANAddr
+	status.LANError = hs.LANError
 	if invite := host.ActiveInvite(); invite != nil {
 		status.InviteURL = invite.URL
 	}
@@ -248,6 +259,17 @@ func (e *Engine) ListConnectPeers() []daemon.PeerRecord {
 	}
 	trust := daemon.NewPeerTrustStore(filepath.Join(e.identityDir, "trusted_peers.json"))
 	return relayPeers(trust.Peers())
+}
+
+// ConnectPeerActivities returns recent authenticated request paths for paired clients.
+func (e *Engine) ConnectPeerActivities() []daemon.PeerActivity {
+	e.connectMu.Lock()
+	host := e.connectHost
+	e.connectMu.Unlock()
+	if host == nil {
+		return nil
+	}
+	return host.PeerActivities()
 }
 
 // RevokeConnectPeer removes local trust first, then best-effort revokes the relay token.
@@ -379,6 +401,7 @@ func (e *Engine) AddConnectHostNamed(ctx context.Context, inviteURL, localName s
 		RelayURL:               result.RelayURL,
 		RoomID:                 result.RoomID,
 		AdvertisedCapabilities: result.Capabilities,
+		IdentityDir:            e.identityDir,
 	}
 	dp, err := remote.NewDaemonProviderWithToken(cfg, e.Identity, result.ClientToken)
 	if err != nil {
@@ -412,6 +435,7 @@ func (e *Engine) AddConnectHostNamed(ctx context.Context, inviteURL, localName s
 		return nil, err
 	}
 	dp.SetOnline(pingErr == nil)
+	e.registerDaemonPathHook(dp)
 	e.Registry.Register(dp)
 	e.notifyHostChange(HostChangeAdded, dp.HostID())
 	return dp, nil
@@ -480,6 +504,16 @@ func (e *Engine) notifyConnectChange(status connectivity.HostStatus) {
 	for _, fn := range hooks {
 		fn(status)
 	}
+}
+
+func (e *Engine) registerDaemonPathHook(dp *remote.DaemonProvider) {
+	if dp == nil || !dp.IsRelay() {
+		return
+	}
+	hostID := dp.HostID()
+	dp.OnPathChange(func(provider.ConnectionPath) {
+		e.notifyHostChange(HostChangePath, hostID)
+	})
 }
 
 // RelayHostID returns the ID used by Sonar Connect peers for this device.

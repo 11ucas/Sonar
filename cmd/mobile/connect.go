@@ -4,10 +4,42 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
+	"strings"
 	"time"
 
 	"github.com/11ucas/sonar/internal/connectivity"
+	"github.com/11ucas/sonar/internal/daemon"
 )
+
+// SetLANAddresses updates the LAN candidates advertised by the mobile host.
+// Android apps pass addresses obtained through ConnectivityManager /
+// NetworkInterface because direct netlink enumeration is restricted there.
+func (c *Client) SetLANAddresses(addressesJSON string) error {
+	var addresses []string
+	if strings.TrimSpace(addressesJSON) != "" {
+		if err := json.Unmarshal([]byte(addressesJSON), &addresses); err != nil {
+			return err
+		}
+	}
+	clean := make([]string, 0, len(addresses))
+	for _, raw := range addresses {
+		addr := strings.TrimSpace(raw)
+		if net.ParseIP(addr) != nil {
+			clean = append(clean, addr)
+		}
+	}
+	c.lanMu.Lock()
+	c.lanAddresses = clean
+	c.lanMu.Unlock()
+	return nil
+}
+
+func (c *Client) lanAddressSnapshot() []string {
+	c.lanMu.RLock()
+	defer c.lanMu.RUnlock()
+	return append([]string(nil), c.lanAddresses...)
+}
 
 func (c *Client) StartSharing(relay, secret, deviceName string, documents SharedDocuments) error {
 	if documents == nil {
@@ -55,16 +87,34 @@ func (c *Client) ListPeersJSON() (string, error) {
 		Fingerprint string `json:"fingerprint"`
 		PairedAt    int64  `json:"pairedAt,omitempty"`
 		LastSeenAt  int64  `json:"lastSeenAt,omitempty"`
+		Path        string `json:"path,omitempty"`
+		Address     string `json:"address,omitempty"`
 	}
+	activityByFingerprint := make(map[string]daemon.PeerActivity)
+	for _, activity := range c.eng.ConnectPeerActivities() {
+		activityByFingerprint[activity.Fingerprint] = activity
+	}
+	now := time.Now()
 	out := make([]peer, 0)
 	for _, record := range c.eng.ListConnectPeers() {
-		out = append(out, peer{
+		item := peer{
 			Name:        record.Name,
 			Platform:    record.Platform,
 			Fingerprint: record.Fingerprint,
 			PairedAt:    record.PairedAt,
 			LastSeenAt:  record.LastSeenAt,
-		})
+		}
+		if activity, ok := activityByFingerprint[record.Fingerprint]; ok && now.Sub(activity.LastSeenAt) <= 30*time.Second {
+			if activity.Listener == daemon.ListenerLAN {
+				item.Path = "lan"
+				if host, _, err := net.SplitHostPort(activity.RemoteAddr); err == nil {
+					item.Address = host
+				}
+			} else {
+				item.Path = "relay"
+			}
+		}
+		out = append(out, item)
 	}
 	return encodeJSON(out)
 }

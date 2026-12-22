@@ -57,6 +57,25 @@ func TestMobileHostAcceptsDesktop(t *testing.T) {
 	if _, err := phone.ListDir(ctx, "/Shared/../private"); err == nil {
 		t.Fatal("noncanonical path reached the provider")
 	}
+	if mobileShareStatus(t, app).LANAvailable {
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) && phone.ConnectionPath().Mode != provider.ConnectionPathLAN {
+			time.Sleep(25 * time.Millisecond)
+		}
+		if phone.ConnectionPath().Mode != provider.ConnectionPathLAN {
+			t.Fatalf("phone desktop did not switch to LAN direct: %+v", phone.ConnectionPath())
+		}
+		if _, err := phone.ListDir(ctx, "/"); err != nil {
+			t.Fatalf("LAN direct list failed: %v", err)
+		}
+		rawPeers, err := app.ListPeersJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(rawPeers, `"path":"lan"`) {
+			t.Fatalf("Android peer list did not expose LAN path: %s", rawPeers)
+		}
+	}
 	body, _, err := phone.OpenRead(ctx, "/Shared/file.txt", provider.ReadRange{Length: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -104,9 +123,37 @@ func TestMobileHostAcceptsDesktop(t *testing.T) {
 	}
 }
 
+func TestMobileHostAdvertisesPlatformLANAddresses(t *testing.T) {
+	relay := newFakeRelay(t)
+	root := t.TempDir()
+	documents := &mobileTestDocuments{root: root}
+	app, err := mobile.NewClient(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	if err := app.SetLANAddresses(`["10.254.254.254"]`); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.StartSharing(relay.URL(), "", "Phone", documents); err != nil {
+		t.Fatal(err)
+	}
+	waitMobileShare(t, app)
+	status := mobileShareStatus(t, app)
+	if !status.LANAvailable || !strings.HasPrefix(status.LANAddr, "10.254.254.254:") {
+		t.Fatalf("mobile host did not advertise platform LAN address: %+v", status)
+	}
+	if err := app.SetLANAddresses("not-json"); err == nil {
+		t.Fatal("expected invalid LAN address JSON to be rejected")
+	}
+}
+
 type testMobileStatus struct {
-	State     string
-	InviteURL string
+	State        string
+	InviteURL    string
+	LANAvailable bool
+	LANAddr      string
+	LANError     string
 }
 
 func mobileShareStatus(t *testing.T, app *mobile.Client) testMobileStatus {

@@ -57,6 +57,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import io.github.sonarapp.MainViewModel
 import io.github.sonarapp.Peer
 import io.github.sonarapp.ShareState
+import io.github.sonarapp.peerPathLabel
 import io.github.sonarapp.SonarApplication
 import java.time.Instant
 import java.time.ZoneId
@@ -288,6 +289,8 @@ internal fun PeerDetailSheet(
                 InfoRow("平台", platformLabel(peer.platform))
                 HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 InfoRow("配对于", formatPairedDate(peer.pairedAt))
+                HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                InfoRow("连接方式", peerPathLabel(peer.path) + if (peer.path == "lan" && peer.address.isNotEmpty()) " · ${peer.address}" else "")
                 HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

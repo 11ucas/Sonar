@@ -22,6 +22,10 @@ var ErrUnsupported = errors.New("provider: operation not supported")
 // ErrHostOffline is returned when a remote host cannot be reached.
 var ErrHostOffline = errors.New("provider: host is offline")
 
+// ErrHostAccessDenied is returned when a remote host rejects this client's
+// credentials (for example after revocation or unpairing).
+var ErrHostAccessDenied = errors.New("provider: host authorization failed")
+
 var ErrNativeTagsUnsupported = errors.New("provider: native tags are not supported")
 
 // ErrTrashCrossVolume reports that Trash is not available across filesystem volumes.
@@ -330,6 +334,28 @@ type BadgeProvider interface {
 	Badge() string
 }
 
+// ConnectionPath reports how a remote host is currently reached.
+type ConnectionPath struct {
+	Mode    string // "" | "lan" | "relay"
+	Address string
+	Reason  string
+}
+
+const (
+	ConnectionPathLAN             = "lan"
+	ConnectionPathRelay           = "relay"
+	ConnectionPathProbing         = "probing"
+	ConnectionPathNotSameLAN      = "not_same_lan"
+	ConnectionPathHostUnavailable = "host_unavailable"
+	ConnectionPathLegacyHost      = "legacy_host"
+	ConnectionPathFallback        = "fallback"
+)
+
+// ConnectionPathProvider is implemented by providers that can report their transport.
+type ConnectionPathProvider interface {
+	ConnectionPath() ConnectionPath
+}
+
 // HostInfo describes a registered host for UI display.
 type HostInfo struct {
 	ID           HostID
@@ -339,6 +365,7 @@ type HostInfo struct {
 	HomeDir      string
 	Online       bool
 	Capabilities Capabilities
+	Path         ConnectionPath
 }
 
 // Registry manages all active FileProviders.
@@ -414,6 +441,10 @@ func (r *Registry) Hosts() []HostInfo {
 		if bp, ok := p.(BadgeProvider); ok {
 			badge = bp.Badge()
 		}
+		var path ConnectionPath
+		if pp, ok := p.(ConnectionPathProvider); ok {
+			path = pp.ConnectionPath()
+		}
 		out = append(out, HostInfo{
 			ID:           id,
 			Name:         p.DisplayName(),
@@ -422,6 +453,7 @@ func (r *Registry) Hosts() []HostInfo {
 			HomeDir:      p.HomeDir(),
 			Online:       p.Online(),
 			Capabilities: p.Capabilities(),
+			Path:         path,
 		})
 	}
 	return out

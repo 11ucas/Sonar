@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.sonarapp.MainViewModel
 import io.github.sonarapp.Peer
+import io.github.sonarapp.peerPathLabel
 import io.github.sonarapp.SonarApplication
 
 @Composable
@@ -43,6 +45,7 @@ internal fun SettingsScreen(model: MainViewModel) {
     var themeOpen by remember { mutableStateOf(false) }
     var detailPeer by remember { mutableStateOf<Peer?>(null) }
     var resetConfirm by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { model.refreshPeers() }
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -110,6 +113,16 @@ internal fun SettingsScreen(model: MainViewModel) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    peerPathLabel(peer.path),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = when (peer.path) {
+                                        "lan" -> LocalSonarColors.current.success
+                                        "relay" -> LocalSonarColors.current.warning
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
                                 )
                             }
                             Icon(

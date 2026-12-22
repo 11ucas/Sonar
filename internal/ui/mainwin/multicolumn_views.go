@@ -338,6 +338,8 @@ func (a *App) viewMultiColumnChild(c *ui.Context, t *Tab, colIdx int, col *Previ
 			a.viewMultiColumnEncryptedPlaceholder(c, t, col, topOffset)
 		case col.DirAccess != nil:
 			a.viewMultiColumnDirPermission(c, t, col, topOffset)
+		case col.ErrMsg != "" && col.Unavailable != "":
+			a.viewMultiColumnRemoteOffline(c, t, col, topOffset)
 		case col.ErrMsg != "":
 			ui.Column(c).Fill().Padding(topOffset+16, 14, 16, 14).Gap(8).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				ui.Text(c, col.ErrMsg).FontSize(12).TextColor(p.AccentDanger).TextAlign(ui.Center)

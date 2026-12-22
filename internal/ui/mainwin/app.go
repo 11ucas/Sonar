@@ -229,6 +229,8 @@ type Tab struct {
 	ShowHidden                   bool
 	ShowHiddenOverridden         bool
 	ErrMsg                       string
+	RemoteUnavailable            string
+	remoteRetryTimer             *time.Timer
 
 	DirAccess *dirAccessIssue
 	// ChildDirAccess tracks subdirectories whose contents could not be read,
@@ -524,6 +526,7 @@ type App struct {
 	settingsDevices        []engine.HostDevice
 	settingsDevicesErr     string
 	settingsDevicesSet     bool
+	remoteRetryDelay       time.Duration
 
 	// Default app picker modal & Open With menu state
 	appPickerOpen        bool
@@ -543,6 +546,7 @@ type App struct {
 	connectTab             string
 	connectStatus          engine.ConnectStatus
 	connectPeers           []daemon.PeerRecord
+	connectPeerActivities  []daemon.PeerActivity
 	connectErr             string
 	connectBusy            bool
 	connectQR              *ui.Bitmap
@@ -2196,6 +2200,11 @@ func (t *Tab) resetDirLoading() {
 	if t == nil {
 		return
 	}
+	if t.remoteRetryTimer != nil {
+		t.remoteRetryTimer.Stop()
+		t.remoteRetryTimer = nil
+	}
+	t.RemoteUnavailable = ""
 	t.DirGen++
 	t.s3Next = ""
 	t.s3LoadingMore = false
@@ -2511,6 +2520,10 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 	p, ok := a.eng.Registry.Get(t.HostID)
 	if !ok {
 		t.ErrMsg = a.t("note.host_unavailable")
+		if t.HostID != provider.LocalHostID {
+			t.RemoteUnavailable = remoteUnavailableOffline
+			a.scheduleRemoteHostRetry(t, t.HostID, t.Dir)
+		}
 		t.DirAccess = nil
 		a.clearDirTraits(t)
 		if resetView {
@@ -2560,6 +2573,10 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 	p, ok := a.eng.Registry.Get(hostID)
 	if !ok {
 		t.ErrMsg = a.t("note.host_unavailable")
+		if hostID != provider.LocalHostID {
+			t.RemoteUnavailable = remoteUnavailableOffline
+			a.scheduleRemoteHostRetry(t, hostID, dir)
+		}
 		t.DirAccess = nil
 		t.Entries = nil
 		t.Filtered = nil

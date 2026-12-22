@@ -48,6 +48,15 @@ func (e *Engine) connectFileIcon() func(path string, size int) ([]byte, error) {
 	return fn
 }
 
+// SetConnectLANAddresses installs a dynamic LAN candidate provider used by a
+// running Sonar Connect host. Mobile embedders supply addresses discovered via
+// platform APIs because Android restricts direct interface enumeration.
+func (e *Engine) SetConnectLANAddresses(fn func() []string) {
+	e.mu.Lock()
+	e.connectLANAddresses = fn
+	e.mu.Unlock()
+}
+
 // Engine is the unified Sonar core used by the desktop UI, headless daemon, and Android client.
 type Engine struct {
 	Config          *config.Config
@@ -69,17 +78,18 @@ type Engine struct {
 	Sync            *sonarsync.Manager
 	Updater         *updater.Manager
 
-	mu                 sync.RWMutex
-	onIndexSync        func()
-	nextListenerID     uint64
-	indexSyncHooks     map[uint64]func()
-	indexStatusHooks   map[uint64]func()
-	hostChangeHooks    map[uint64]func(HostChange)
-	sessionS3Creds     map[string]s3prov.Credentials
-	identityDir        string
-	baseIgnorePrefixes []string
-	disableWatcher     bool
-	fileIcon           func(path string, size int) ([]byte, error)
+	mu                  sync.RWMutex
+	onIndexSync         func()
+	nextListenerID      uint64
+	indexSyncHooks      map[uint64]func()
+	indexStatusHooks    map[uint64]func()
+	hostChangeHooks     map[uint64]func(HostChange)
+	sessionS3Creds      map[string]s3prov.Credentials
+	identityDir         string
+	baseIgnorePrefixes  []string
+	disableWatcher      bool
+	fileIcon            func(path string, size int) ([]byte, error)
+	connectLANAddresses func() []string
 
 	icloudMu     sync.Mutex
 	icloudCancel context.CancelFunc
@@ -106,6 +116,8 @@ type Options struct {
 	OnTiming           func(stage string, dur time.Duration)
 	// FileIcon optionally overrides the host OS icon loader used by the Sonar Connect daemon.
 	FileIcon func(path string, size int) ([]byte, error)
+	// ConnectLANAddresses optionally overrides the LAN candidate addresses advertised by the Connect host (primarily tests).
+	ConnectLANAddresses func() []string
 }
 
 func New(cfg *config.Config, opts Options) (*Engine, error) {
@@ -174,20 +186,21 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 
 	clipboard := &fileops.Clipboard{}
 	e := &Engine{
-		Config:          cfg,
-		Identity:        id,
-		Store:           st,
-		Registry:        reg,
-		Search:          searchEng,
-		FileOps:         fops,
-		Trash:           trashSvc,
-		Clipboard:       clipboard,
-		SystemClipboard: systemclipboard.NewBridge(systemclipboard.DefaultBackend(), clipboard),
-		Preview:         prevMgr,
-		Updater:         updater.New(updater.Options{}),
-		identityDir:     idDir,
-		disableWatcher:  opts.DisableWatcher,
-		fileIcon:        opts.FileIcon,
+		Config:              cfg,
+		Identity:            id,
+		Store:               st,
+		Registry:            reg,
+		Search:              searchEng,
+		FileOps:             fops,
+		Trash:               trashSvc,
+		Clipboard:           clipboard,
+		SystemClipboard:     systemclipboard.NewBridge(systemclipboard.DefaultBackend(), clipboard),
+		Preview:             prevMgr,
+		Updater:             updater.New(updater.Options{}),
+		identityDir:         idDir,
+		disableWatcher:      opts.DisableWatcher,
+		fileIcon:            opts.FileIcon,
+		connectLANAddresses: opts.ConnectLANAddresses,
 	}
 
 	fireStatusCallbacks := func() {
@@ -336,10 +349,12 @@ func (e *Engine) loadSavedRemoteHosts(ctx context.Context) {
 						dc.RelayURL = config.DefaultConnectRelayURL
 					}
 					dc.Endpoint = connectDisplayURL(dc.RelayURL, dc.RoomID)
+					dc.IdentityDir = e.identityDir
 					dp, err = remote.NewDaemonProviderWithToken(dc, e.Identity, token.Token)
 					if err != nil {
 						continue
 					}
+					e.registerDaemonPathHook(dp)
 					if dc.RelayURL != previousRelay || dc.Endpoint != previousEndpoint {
 						if migrated, err := json.Marshal(dc); err == nil {
 							_ = e.Store.UpsertHost(ctx, store.HostRecord{
@@ -657,6 +672,15 @@ func (e *Engine) Close() error {
 	}
 	if e.Preview != nil {
 		_ = e.Preview.Close()
+	}
+	if e.Registry != nil {
+		for _, host := range e.Registry.Hosts() {
+			if p, ok := e.Registry.Get(host.ID); ok {
+				if dp, ok := p.(*remote.DaemonProvider); ok {
+					dp.Close()
+				}
+			}
+		}
 	}
 	if e.Store != nil {
 		return e.Store.Close()

@@ -43,9 +43,11 @@ class SharingService : Service() {
                 try {
                     check(canNotify(this@SharingService)) { "请允许 Sonar 显示共享通知" }
                     app.shareStatus.value = ShareState(running = true, state = "reconnecting")
+                    runCatching { app.core.setLANAddresses(lanAddressesJSON(this@SharingService)) }
                     app.core.startSharing(relay, "", app.deviceName, app.documents.shared)
                     var summary = ""
                     while (isActive && canNotify(this@SharingService)) {
+                        runCatching { app.core.setLANAddresses(lanAddressesJSON(this@SharingService)) }
                         val state = readStatus()
                         app.shareStatus.value = state
                         val shared = app.documents.folders().count { (folder, allowed) -> folder.shared && allowed }
@@ -83,6 +85,9 @@ class SharingService : Service() {
             error = status.optString("Error"),
             url = status.optString("InviteURL"),
             needsReset = status.optBoolean("NeedsReset"),
+            lanAvailable = status.optBoolean("LANAvailable"),
+            lanAddr = status.optString("LANAddr"),
+            lanError = status.optString("LANError"),
         )
     }
 
