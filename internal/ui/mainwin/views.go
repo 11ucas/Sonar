@@ -12,6 +12,7 @@ import (
 	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/provider"
+	"github.com/11ucas/sonar/internal/search"
 	sonarsync "github.com/11ucas/sonar/internal/sync"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
@@ -1325,16 +1326,17 @@ func (a *App) handleEntryClick(c *ui.Context, el ui.Element, t *Tab, idx int, en
 }
 
 const (
-	gridColMinGap       float32 = 10
-	gridItemMinWidth    float32 = 144
-	gridItemHeight      float32 = 160
-	gridIconFrameWidth  float32 = 108
-	gridIconFrameHeight float32 = 84
-	gridIconSize        float32 = 64
-	gridThumbWidth      float32 = 100
-	gridThumbHeight     float32 = 76
-	gridNameSlotHeight  float32 = 34
-	gridMetaLineHeight  float32 = 15
+	gridColMinGap          float32 = 10
+	gridItemMinWidth       float32 = 144
+	gridItemHeight         float32 = 160
+	gridIconFrameWidth     float32 = 108
+	gridIconFrameHeight    float32 = 84
+	gridIconSize           float32 = 64
+	gridThumbWidth         float32 = 100
+	gridThumbHeight        float32 = 76
+	gridVideoPlayBadgeSize float32 = 28
+	gridNameSlotHeight     float32 = 34
+	gridMetaLineHeight     float32 = 15
 )
 
 type gridTileSpec struct {
@@ -1361,7 +1363,10 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 	p := a.palette
 	ent := spec.ent
 	isMacApp := a.isLocalMacApp(ent)
-	isImg := ent.HostID == provider.LocalHostID && !ent.IsDir && !ent.IsCloudOnly() && !spec.unsupported && IsRasterImageExt(entryIconExtension(ent))
+	isLocalThumbable := ent.HostID == provider.LocalHostID && !ent.IsDir && !ent.IsCloudOnly() && !spec.unsupported
+	ext := entryIconExtension(ent)
+	isImg := isLocalThumbable && IsRasterImageExt(ext)
+	isVideo := isLocalThumbable && search.IsVideoExt(ext)
 	active := spec.selected
 
 	tileCol := ui.Column(c.Key(spec.key)).Height(gridItemHeight).Padding(4).Gap(4).AlignItems(ui.Center).
@@ -1395,13 +1400,38 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 		iconFrame.Background(iconFrame.AnimateColor("icon-bg", iconBg, hoverColorAnim))
 		iconFrame.Children(func() {
 			drewImage := false
-			if isImg && !spec.skipThumb {
-				if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 320, spec.syncLoad); asset != nil && asset.Bitmap != nil {
-					img := ui.Image(c, asset.Bitmap).Size(gridThumbWidth, gridThumbHeight).Fit(ui.Cover).Radius(6)
-					if ent.IsHidden {
-						img.Opacity(hiddenEntryIconOpacity)
+			if !spec.skipThumb {
+				if isImg {
+					if asset := a.thumbs.Get(ent.Path, ent.ModTime.UnixNano(), 320, spec.syncLoad); asset != nil && asset.Bitmap != nil {
+						img := ui.Image(c, asset.Bitmap).Size(gridThumbWidth, gridThumbHeight).Fit(ui.Cover).Radius(6)
+						if ent.IsHidden {
+							img.Opacity(hiddenEntryIconOpacity)
+						}
+						drewImage = true
 					}
-					drewImage = true
+				} else if isVideo {
+					if asset := a.thumbs.GetVideoThumb(ent.Path, ent.ModTime.UnixNano(), 320, spec.syncLoad); asset != nil && asset.Bitmap != nil {
+						img := ui.Image(c, asset.Bitmap).Size(gridThumbWidth, gridThumbHeight).Fit(ui.Cover).Radius(6)
+						if ent.IsHidden {
+							img.Opacity(hiddenEntryIconOpacity)
+						}
+						playBadge := ui.Box(c.Key(spec.key+":play-badge")).
+							Absolute().
+							Left((gridIconFrameWidth-gridVideoPlayBadgeSize)/2).
+							Top((gridIconFrameHeight-gridVideoPlayBadgeSize)/2).
+							Size(gridVideoPlayBadgeSize, gridVideoPlayBadgeSize).Radius(99).
+							Background(ui.RGBA(14, 16, 22, 0.62)).
+							Border(1, ui.RGBA(255, 255, 255, 0.36)).
+							AlignItems(ui.Center).Justify(ui.Center).
+							PassThrough()
+						if ent.IsHidden {
+							playBadge.Opacity(hiddenEntryIconOpacity)
+						}
+						playBadge.Children(func() {
+							ui.Icon(c, theme.IconPlay).Size(12, 12).Translate(1, 0).TextColor(ui.Hex("#FFFFFF"))
+						})
+						drewImage = true
+					}
 				}
 			}
 			if !drewImage {
