@@ -47,7 +47,7 @@ type SelectOptions struct {
 	// Width is the width of the trigger and of the expanding list; zero
 	// uses 220 DIPs.
 	Width float32
-	// Height is the height of the trigger; zero uses 44 DIPs.
+	// Height is the height of the trigger; zero uses the 32 DIP default.
 	Height float32
 	// OnChange runs when the chosen value changes.
 	OnChange func(string)
@@ -56,12 +56,12 @@ type SelectOptions struct {
 }
 
 const (
-	selectTriggerH = float32(44)
-	selectPanelPad = float32(8)
+	selectTriggerH = controlH
+	selectPanelPad = float32(6)
 	selectBorder   = float32(1)
-	selectGroupH   = float32(26)
-	selectOptionH  = float32(40)
-	selectSepH     = float32(9)
+	selectGroupH   = float32(22)
+	selectOptionH  = float32(32)
+	selectSepH     = float32(7)
 )
 
 // Select returns a glass select pill: a trigger showing the chosen option
@@ -191,7 +191,7 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 		sel := ui.SelectBaseOpen(c, value, open)
 		trig := sel.Trigger
 		trig.Width(width).Height(triggerH).Radius(triggerH/2).
-			Padding(0, 16).Row().Gap(10).AlignItems(ui.Center).
+			Padding(0, 12).Row().Gap(8).AlignItems(ui.Center).
 			Border(1, t.Border.Alpha(0.7)).
 			Material(mat)
 		if opts.Label != "" {
@@ -205,10 +205,10 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 			if opts.TriggerLeading != nil {
 				opts.TriggerLeading(c, dispValue)
 			} else if selectedIcon != nil {
-				ui.Icon(c, selectedIcon).Size(18, 18).TextColor(t.Text)
+				ui.Icon(c, selectedIcon).Size(16, 16).TextColor(t.Text)
 			}
-			ui.Text(c, selectedLabel).FontSize(14).TextColor(t.Text).SingleLine().Grow(1)
-			ui.Icon(c, selectChevrons).Size(16, 16).TextColor(t.TextMuted)
+			ui.Text(c, selectedLabel).FontSize(13.5).TextColor(t.Text).SingleLine().Grow(1)
+			ui.Icon(c, selectChevrons).Size(14, 14).TextColor(t.TextMuted)
 			pointerGlow(c, trig, scope, triggerH/2)
 		})
 
@@ -322,8 +322,8 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 									label = option.Value
 								}
 								selected := dispValue == option.Value
-								item := sel.Item(option.Value).Row().Height(selectOptionH).Radius(14).
-									Padding(0, 10).Gap(10).AlignItems(ui.Center).Disabled(option.Disabled)
+								item := sel.Item(option.Value).Row().Height(selectOptionH).Radius(10).
+									Padding(0, 8).Gap(8).AlignItems(ui.Center).Disabled(option.Disabled)
 								if selected || item.Highlighted() {
 									bg := hi
 									if item.Highlighted() {
@@ -337,16 +337,16 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 								}
 								item.Children(func() {
 									if option.Icon != nil {
-										ui.Icon(c, option.Icon).Size(17, 17).TextColor(textColor)
+										ui.Icon(c, option.Icon).Size(15, 15).TextColor(textColor)
 									} else {
-										ui.Box(c).Size(17, 17)
+										ui.Box(c).Size(15, 15)
 									}
-									txt := ui.Text(c, label).FontSize(14).TextColor(textColor).SingleLine().Grow(1)
+									txt := ui.Text(c, label).FontSize(13).TextColor(textColor).SingleLine().Grow(1)
 									if selected {
 										txt.Bold()
 									}
 									if selected {
-										ui.Icon(c, selectCheck).Size(16, 16).TextColor(t.Text)
+										ui.Icon(c, selectCheck).Size(14, 14).TextColor(t.Text)
 									}
 								})
 							}

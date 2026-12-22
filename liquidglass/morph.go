@@ -30,7 +30,7 @@ type MorphOptions struct {
 	PieceWidth float32
 }
 
-const morphHeight = float32(40)
+const morphHeight = controlH
 
 // Morph lays out glass pieces in a stable footprint. When expanded is false
 // only the first piece shows, centered over the footprint; when true the

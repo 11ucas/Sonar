@@ -12,6 +12,10 @@
   next build even when the binding is a local copy.
 - `Segmented`: reserves room for the widest label so equal-width segments do
   not ellipsize the active bold label.
+- Unified default control sizing: buttons, fields, selects, menus, segmented
+  controls, tab bars, sliders, toolbars, page controls and morph pieces align
+  on a 32 DIP height (28 DIP compact); `Switch` uses a proportional 40×22
+  track with a 24×16 thumb instead of 54×24.
 - `Composer`: glass message pill with input, tinted round send button, Enter
   to send, trimming and clearing, disabled state and the glowing focus ring.
 - `ColorPicker`: eased HSV color wheel drawn from a cached bitmap, a colored
@@ -44,7 +48,7 @@
 
 - Initial independent module `github.com/11ucas/mygo-liquid-glass`.
 - Glass materials: `Surface`, `Group`, `Highlight`, `GlassScope`/`DefaultScope`.
-- Controls: `Button`, `Switch` (54×24 reference layout: white pill thumb on a green/gray track; holding or tapping lifts it into a larger clear glass lens (58×38 at full lift with a bouncy 420 ms rise; quick taps stay lifted briefly before falling back) that minifies and pinches the track and content beneath it (refracted smaller at the rim), dragging across previews the landing side with rubber-band resistance and commits on release, tap/Space/Enter toggle), `Slider`, `Segmented`.
+- Controls: `Button`, `Switch` (40×22 track: white pill thumb on a green/gray track; holding or tapping lifts it into a larger clear glass lens with a bouncy 420 ms rise; quick taps stay lifted briefly before falling back; the lens minifies and pinches the track and content beneath it, dragging across previews the landing side with rubber-band resistance and commits on release, tap/Space/Enter toggle), `Slider`, `Segmented`.
 - Bars: `Toolbar`, `TabBar` with a draggable, overscroll-stretching lens that swells about 24% wider and 60% taller while pressed, pinches/minifies the content it covers so it looks shrunken, and holds briefly after a quick tap.
 - Overlays: `Menu`, `ContextMenu`, `Select` (its pill frame stretches open into the list in place around the chosen row; closing after a new choice keeps the previous placement and highlight frozen until folded back), `Dialog`, `Popover`.
 - Backdrop-refracting lens and pointer-highlight shaders using `ui/shader`.

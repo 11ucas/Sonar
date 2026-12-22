@@ -40,7 +40,7 @@ func rubberBandPull(v float32) float32 {
 	return sign * (v * 0.35 / (1 + v*0.45))
 }
 
-// Switch is a 54×24 glass switch. At rest its 32×20 white pill thumb sits on
+// Switch is a 40×22 glass switch. At rest its 24×16 white pill thumb sits on
 // a colored track; holding it lifts the thumb into a clear refracting glass
 // lens that follows the pointer across the track (pulling past either end
 // with rubber-band resistance and previewing the side it would land on). A
@@ -55,13 +55,13 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 	scope := resolveScope(c, opts.Scope)
 	t := scope.Theme
 	const (
-		trackW   = float32(54)
-		trackH   = float32(24)
+		trackW   = float32(40)
+		trackH   = float32(22)
 		inset    = float32(2)
-		thumbW   = float32(32)
-		thumbH   = float32(20)
+		thumbW   = float32(24)
+		thumbH   = float32(16)
 		travelX  = trackW - thumbW - 2*inset
-		dragSlop = float32(4)
+		dragSlop = float32(3)
 	)
 	rtl := c.Direction() == ui.RightToLeft
 
@@ -243,8 +243,8 @@ func Switch(c *ui.Context, on *bool, options ...SwitchOptions) ui.Element {
 		cx := offCenter + pos*travelX*dir
 		cy := r.Y + r.H/2
 		grow := e
-		lensW := thumbW + 26*grow
-		lensH := thumbH + 18*grow
+		lensW := thumbW + 20*grow
+		lensH := thumbH + 14*grow
 		if e > 0.02 {
 			lensRect := ui.Rect{X: cx - lensW/2, Y: cy - lensH/2, W: lensW, H: lensH}
 			p.Shadow(lensRect, lensH/2, 0, 2, 5+3*grow, 0, ui.RGBA(0, 0, 0, 0.18+0.08*grow))
@@ -281,7 +281,7 @@ func Slider(c *ui.Context, value *float64, lo, hi float64, options ...SliderOpti
 	}
 	scope := resolveScope(c, opts.Scope)
 	t := scope.Theme
-	s := ui.SliderBase(c, value, lo, hi).Height(36).PaddingX(24)
+	s := ui.SliderBase(c, value, lo, hi).Height(controlH).PaddingX(18)
 	if opts.Label != "" {
 		s.Label(opts.Label)
 	}
@@ -316,9 +316,9 @@ func Slider(c *ui.Context, value *float64, lo, hi float64, options ...SliderOpti
 	lens := themedThumbLens(t, energy)
 
 	s.Draw(func(p *ui.Painter, r ui.Rect) {
-		inset := float32(24)
+		inset := float32(18)
 		cy := r.Y + r.H/2
-		track := ui.Rect{X: r.X + inset, Y: cy - 4, W: r.W - 2*inset, H: 8}
+		track := ui.Rect{X: r.X + inset, Y: cy - 3, W: r.W - 2*inset, H: 6}
 		if track.W < 0 {
 			track.W = 0
 		}
@@ -329,16 +329,16 @@ func Slider(c *ui.Context, value *float64, lo, hi float64, options ...SliderOpti
 		if scope.ReduceTransparency {
 			trackColor = ui.RGBA(128, 128, 128, 0.45)
 		}
-		p.Fill(track, trackColor, 4)
+		p.Fill(track, trackColor, 3)
 		progress := track
 		progress.W = track.W * disp
 		if progress.W > 0 {
-			p.Fill(progress, t.Accent.Alpha(0.82), 4)
+			p.Fill(progress, t.Accent.Alpha(0.82), 3)
 		}
 		// A capsule (wider than tall) like a slider handle: it grows by nearly
 		// half its rest size while pressed, with a spring overshoot.
 		scale := 1 + 0.52*energy
-		tw, th := 32*scale, 24*scale
+		tw, th := 26*scale, 18*scale
 		cx := r.X + inset + (r.W-2*inset)*disp
 		if energy > 0.04 && !scope.ReduceTransparency {
 			halo := max(tw, th)/2 + 4*energy

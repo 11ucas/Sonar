@@ -92,10 +92,14 @@ go run ./examples/gallery
   bend what is behind the control, with a slight chromatic split and a
   specular rim. On the CPU renderer, or with Reduce Transparency, lenses fall
   back to the glass plugin's Clear material.
-- Switch follows the reference 54×24 layout: a white 32×20 pill thumb on a
-  green/gray capsule track. Holding or tapping it lifts the thumb into a clear refracting glass lens
-  (about 58×38 at full lift, with spring overshoot) that grows past the track
-  and pinches/minifies the track and content it covers so they look shrunken
+- Controls share a unified 32 DIP default height (28 DIP compact) so buttons,
+  select triggers, menu triggers, text/search fields, segmented controls, tab
+  bars, sliders, toolbars, page controls and morph pieces line up side by side;
+  toggles use a proportional 40×22 track with a 24×16 thumb.
+- Switch: a white 24×16 pill thumb on a green/gray capsule track. Holding or
+  tapping it lifts the thumb into a clear refracting glass lens (about 44×30
+  at full lift, with spring overshoot) that grows past the track and
+  pinches/minifies the track and content it covers so they look shrunken
   through the glass; a quick tap stays lifted briefly so the swell is
   visible before it falls back;
   dragging moves it across

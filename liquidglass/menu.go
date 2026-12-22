@@ -40,13 +40,13 @@ type MenuItem struct {
 }
 
 const (
-	menuItemH     = float32(36)
-	menuSubtitleH = float32(46)
-	menuHeadingH  = float32(24)
-	menuSepH      = float32(9)
-	menuPanelPad  = float32(6)
+	menuItemH     = float32(32)
+	menuSubtitleH = float32(40)
+	menuHeadingH  = float32(22)
+	menuSepH      = float32(7)
+	menuPanelPad  = float32(5)
 	menuBorder    = float32(1)
-	menuTriggerH  = float32(40)
+	menuTriggerH  = controlH
 )
 
 // menuOptions configures Menu and ContextMenu panels.
@@ -122,7 +122,7 @@ func buildMenuItems(c *ui.Context, m ui.MenuParts, items []MenuItem, scope Glass
 		default:
 			row = m.Item()
 		}
-		row.Row().Height(h).Radius(12).Padding(0, 10).Gap(10).AlignItems(ui.Center).Disabled(item.Disabled)
+		row.Row().Height(h).Radius(10).Padding(0, 8).Gap(8).AlignItems(ui.Center).Disabled(item.Disabled)
 		if row.Highlighted() {
 			row.Background(hiStrong)
 		} else if item.Checked && (item.Checkable || item.Radio) {
@@ -143,18 +143,18 @@ func buildMenuItems(c *ui.Context, m ui.MenuParts, items []MenuItem, scope Glass
 		row.Children(func() {
 			if hasIcons {
 				if icon != nil {
-					ui.Icon(c, icon).Size(16, 16).TextColor(color)
+					ui.Icon(c, icon).Size(15, 15).TextColor(color)
 				} else {
-					ui.Box(c).Size(16, 16)
+					ui.Box(c).Size(15, 15)
 				}
 			}
 			if subtitle != "" {
 				ui.Column(c).Grow(1).Gap(0).Children(func() {
-					ui.Text(c, label).FontSize(14).TextColor(color).SingleLine()
-					ui.Text(c, subtitle).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+					ui.Text(c, label).FontSize(13).TextColor(color).SingleLine()
+					ui.Text(c, subtitle).FontSize(11).TextColor(t.TextMuted).SingleLine()
 				})
 			} else {
-				txt := ui.Text(c, label).FontSize(14).TextColor(color).SingleLine().Grow(1)
+				txt := ui.Text(c, label).FontSize(13).TextColor(color).SingleLine().Grow(1)
 				if item.Radio && checked {
 					txt.FontWeight(500)
 				}
@@ -240,7 +240,7 @@ type MenuOptions struct {
 	Width float32
 	// Gap is the distance between the trigger and the panel; zero uses 6.
 	Gap float32
-	// Radius overrides the panel corner radius (20 by default).
+	// Radius overrides the panel corner radius (16 by default).
 	Radius float32
 	// OnOpenChange runs when the menu opens or closes.
 	OnOpenChange func(bool)
@@ -269,7 +269,7 @@ func Menu(c *ui.Context, label string, items []MenuItem, options ...MenuOptions)
 	}
 	panelRadius := opts.Radius
 	if panelRadius <= 0 {
-		panelRadius = 20
+		panelRadius = controlH / 2
 	}
 	style := opts.Style.withDefaults(scope, menuTriggerH/2)
 	mat := glassMaterial(scope, style, false)
@@ -296,10 +296,10 @@ func Menu(c *ui.Context, label string, items []MenuItem, options ...MenuOptions)
 		trig := m.Trigger
 		trigH := menuTriggerH
 		if opts.Compact {
-			trigH = 34
+			trigH = controlHCompact
 		}
-		trig.Row().Height(trigH).Radius(trigH/2).Padding(0, 14).
-			Gap(8).AlignItems(ui.Center).Border(1, t.Border.Alpha(0.7)).Material(mat)
+		trig.Row().Height(trigH).Radius(trigH/2).Padding(0, 12).
+			Gap(6).AlignItems(ui.Center).Border(1, t.Border.Alpha(0.7)).Material(mat)
 		if label != "" {
 			trig.Label(label)
 		}
@@ -311,12 +311,12 @@ func Menu(c *ui.Context, label string, items []MenuItem, options ...MenuOptions)
 		})
 		trig.Children(func() {
 			if opts.Icon != nil {
-				ui.Icon(c, opts.Icon).Size(16, 16).TextColor(t.Text)
+				ui.Icon(c, opts.Icon).Size(15, 15).TextColor(t.Text)
 			}
 			if !opts.IconOnly || opts.Icon == nil {
-				ui.Text(c, label).FontSize(13.5).TextColor(t.Text).SingleLine()
+				ui.Text(c, label).FontSize(13).TextColor(t.Text).SingleLine()
 			}
-			pointerGlow(c, trig, scope, menuTriggerH/2)
+			pointerGlow(c, trig, scope, trigH/2)
 		})
 
 		trigEnd := float32(1)
@@ -429,7 +429,7 @@ type ContextMenuOptions struct {
 	Style Style
 	// Width is the panel width; zero uses 220 DIPs.
 	Width float32
-	// Radius overrides the panel corner radius (20 by default).
+	// Radius overrides the panel corner radius (16 by default).
 	Radius float32
 }
 
@@ -450,9 +450,9 @@ func ContextMenu(c *ui.Context, target ui.Element, items []MenuItem, options ...
 	}
 	panelRadius := opts.Radius
 	if panelRadius <= 0 {
-		panelRadius = 20
+		panelRadius = controlH / 2
 	}
-	style := opts.Style.withDefaults(scope, 18)
+	style := opts.Style.withDefaults(scope, 16)
 	mat := glassMaterial(scope, style, false)
 	innerPad := menuPanelPad + menuBorder
 	fullH := 2*innerPad + menuItemsHeight(items)

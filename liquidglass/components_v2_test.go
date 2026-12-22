@@ -482,8 +482,8 @@ func TestSwitchTapLiftToggleAndKeys(t *testing.T) {
 	if !ok {
 		t.Fatal("switch not found")
 	}
-	if rect.W != 54 || rect.H != 24 {
-		t.Fatalf("switch size = %vx%v, want 54x24", rect.W, rect.H)
+	if rect.W != 40 || rect.H != 22 {
+		t.Fatalf("switch size = %vx%v, want 40x22", rect.W, rect.H)
 	}
 	// Press and hold: lift starts, but the state toggles only on release.
 	tt.Press(rect.X+rect.W/2, rect.Y+rect.H/2)
@@ -527,25 +527,26 @@ func TestSwitchDragAcrossCommitsOnRelease(t *testing.T) {
 	rect, _ := tt.Find("Enable glass")
 	cy := rect.Y + rect.H/2
 	// Drag from the off thumb across the middle; state changes only on release.
-	tt.Press(rect.X+18, cy)
-	tt.Move(rect.X+32, cy)
-	tt.Move(rect.X+42, cy)
+	mx := rect.X + rect.W/2
+	tt.Press(rect.X+12, cy)
+	tt.Move(mx-2, cy)
+	tt.Move(mx+6, cy)
 	if on {
 		t.Fatal("drag changed state before release")
 	}
-	tt.Release(rect.X+46, cy)
+	tt.Release(mx+10, cy)
 	if !on {
 		t.Fatal("drag right did not switch on")
 	}
 	tt.Advance(800 * time.Millisecond)
 	// Drag back left past the middle commits off.
-	tt.Press(rect.X+36, cy)
-	tt.Move(rect.X+24, cy)
-	tt.Move(rect.X+14, cy)
+	tt.Press(mx+6, cy)
+	tt.Move(mx-2, cy)
+	tt.Move(mx-8, cy)
 	if !on {
 		t.Fatal("drag changed state before release")
 	}
-	tt.Release(rect.X+10, cy)
+	tt.Release(mx-12, cy)
 	if on {
 		t.Fatal("drag left did not switch off")
 	}

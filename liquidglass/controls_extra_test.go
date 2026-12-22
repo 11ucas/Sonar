@@ -119,7 +119,7 @@ func TestSelectLeadingContentHeightAndOpenState(t *testing.T) {
 	view := func(c *ui.Context) {
 		ui.Box(c).Fill().Padding(24).Width(420).Children(func() {
 			Select(c, &value, groups, SelectOptions{
-				Scope: &scope, Label: "Fruit", Width: 300, Height: 32,
+				Scope: &scope, Label: "Fruit", Width: 300,
 				OnOpenChange: func(open bool) { openStates = append(openStates, open) },
 				TriggerLeading: func(c *ui.Context, value string) {
 					ui.Text(c, "★").TextColor(ui.Hex("#ffcc00"))
@@ -133,7 +133,7 @@ func TestSelectLeadingContentHeightAndOpenState(t *testing.T) {
 		t.Fatal("select trigger not found")
 	}
 	if info.Bounds.H < 31 || info.Bounds.H > 33 {
-		t.Fatalf("select trigger height = %.1f, want 32", info.Bounds.H)
+		t.Fatalf("default select trigger height = %.1f, want 32", info.Bounds.H)
 	}
 	if !tt.HasText("★") {
 		t.Fatalf("trigger leading content not rendered: %v", tt.Texts())
@@ -263,5 +263,51 @@ func TestSwitchAcceptsLocalBindingCopy(t *testing.T) {
 	tt.Frame()
 	if applied {
 		t.Fatal("second click did not toggle local binding back off")
+	}
+}
+
+func TestDefaultControlHeightsAreUnified(t *testing.T) {
+	scope := NewScope(DefaultTheme(false))
+	sel, tab, page := 0, 0, 1
+	on := false
+	sliderVal := 50.0
+	fruit := "apple"
+	view := func(c *ui.Context) {
+		ui.Box(c).Padding(12).Gap(6).Children(func() {
+			Button(c, "Save", ButtonOptions{Scope: &scope})
+			Button(c, "Small", ButtonOptions{Scope: &scope, Compact: true})
+			Segmented(c, &sel, []string{"Day", "Week"}, SegmentedOptions{Scope: &scope, Label: "Period"})
+			TabBar(c, &tab, []Tab{{Label: "One"}, {Label: "Two"}}, TabBarOptions{Scope: &scope, Label: "Tabs"})
+			Select(c, &fruit, []SelectGroup{{Options: []SelectOption{{Value: "apple", Label: "Apple"}}}}, SelectOptions{Scope: &scope, Label: "Fruit", Width: 180})
+			Menu(c, "Options", []MenuItem{{Label: "One"}}, MenuOptions{Scope: &scope})
+			Menu(c, "Compact options", []MenuItem{{Label: "One"}}, MenuOptions{Scope: &scope, Compact: true})
+			Switch(c, &on, SwitchOptions{Scope: &scope}).Label("Toggle")
+			Slider(c, &sliderVal, 0, 100, SliderOptions{Scope: &scope, Label: "Level"})
+			PageControl(c, &page, 5, PageControlOptions{Scope: &scope, Label: "Pages"})
+		})
+	}
+	tt := ui.NewTester(view, 420, 540)
+	check := func(role ui.Role, name string, wantH float32) {
+		t.Helper()
+		info, ok := tt.AccessByRole(role, name)
+		if !ok {
+			t.Fatalf("role=%v name=%q not found", role, name)
+		}
+		if info.Bounds.H < wantH-0.5 || info.Bounds.H > wantH+0.5 {
+			t.Fatalf("role=%v name=%q height = %.1f, want %.0f", role, name, info.Bounds.H, wantH)
+		}
+	}
+	check(ui.RoleButton, "Save", 32)
+	check(ui.RoleButton, "Small", 28)
+	check(ui.RoleRadioGroup, "Period", 32)
+	check(ui.RoleTabList, "Tabs", 32)
+	check(ui.RolePopUpButton, "Fruit", 32)
+	check(ui.RoleMenuButton, "Options", 32)
+	check(ui.RoleMenuButton, "Compact options", 28)
+	check(ui.RoleSlider, "Level", 32)
+	check(ui.RoleSlider, "Pages", 32)
+	sw, ok := tt.AccessByRole(ui.RoleSwitch, "Toggle")
+	if !ok || sw.Bounds.W != 40 || sw.Bounds.H != 22 {
+		t.Fatalf("switch bounds = (%+v, %v), want 40x22", sw.Bounds, ok)
 	}
 }

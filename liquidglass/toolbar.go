@@ -34,8 +34,8 @@ func Toolbar(c *ui.Context, items []ToolbarItem, options ...ToolbarOptions) ui.E
 	}
 	scope := resolveScope(c, opts.Scope)
 	t := scope.Theme
-	style := opts.Style.withDefaults(scope, 22)
-	bar := ui.Row(c).Padding(4).Radius(style.Radius).Gap(2).AlignItems(ui.Center).
+	style := opts.Style.withDefaults(scope, controlH/2)
+	bar := ui.Row(c).Height(controlH).Padding(3).Radius(style.Radius).Gap(2).AlignItems(ui.Center).
 		Material(glassMaterial(scope, style, false)).Border(1, t.Border.Alpha(0.7))
 	if opts.Label != "" {
 		bar.Label(opts.Label)
@@ -43,7 +43,7 @@ func Toolbar(c *ui.Context, items []ToolbarItem, options ...ToolbarOptions) ui.E
 	bar.Children(func() {
 		for _, it := range items {
 			if it.Separator {
-				ui.Box(c).Width(1).Height(20).MarginX(4).Background(t.Border.Alpha(0.8))
+				ui.Box(c).Width(1).Height(18).MarginX(4).Background(t.Border.Alpha(0.8))
 				continue
 			}
 			if it.Spacer {
@@ -51,8 +51,8 @@ func Toolbar(c *ui.Context, items []ToolbarItem, options ...ToolbarOptions) ui.E
 				continue
 			}
 			radius := max(style.Radius-4, 6)
-			b := ui.ButtonBase(c).Label(it.Label).Padding(6, 9).Radius(radius).
-				Gap(6).AlignItems(ui.Center).Disabled(it.Disabled)
+			b := ui.ButtonBase(c).Label(it.Label).Height(controlH-6).Padding(0, 9).Radius(radius).
+				Gap(5).AlignItems(ui.Center).Disabled(it.Disabled)
 			hover := b.Hovered() && !it.Disabled
 			bgTarget := ui.Transparent
 			if hover {
@@ -73,7 +73,7 @@ func Toolbar(c *ui.Context, items []ToolbarItem, options ...ToolbarOptions) ui.E
 			onClick := it.OnClick
 			b.Children(func() {
 				if it.Icon != nil {
-					ui.Icon(c, it.Icon).Size(16, 16).TextColor(color)
+					ui.Icon(c, it.Icon).Size(15, 15).TextColor(color)
 				}
 				if it.Label != "" && it.Icon == nil {
 					ui.Text(c, it.Label).FontSize(13).TextColor(color)

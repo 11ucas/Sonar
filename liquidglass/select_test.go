@@ -60,7 +60,7 @@ func TestSelectExpandsInPlaceAndChooses(t *testing.T) {
 		t.Fatalf("Broccoli not shown: %v", tt.Texts())
 	}
 	trigCenterY := trig.Y + trig.H/2
-	rowCenterY := broccoli.Y + broccoli.H/2 - 40
+	rowCenterY := broccoli.Y + broccoli.H/2 - 32
 	if d := rowCenterY - trigCenterY; d < -4 || d > 4 {
 		t.Fatalf("chosen row moved from trigger center by %.1f: trigger=%v broccoli=%v", d, trig, broccoli)
 	}
@@ -79,7 +79,7 @@ func TestSelectExpandsInPlaceAndChooses(t *testing.T) {
 	// While folding closed after choosing another option, the panel keeps the
 	// old choice's placement and highlight (no jump to the new option).
 	if b, ok := tt.Find("Broccoli"); ok {
-		if d := (b.Y + b.H/2 - 40) - trigCenterY; d < -4 || d > 4 {
+		if d := (b.Y + b.H/2 - 32) - trigCenterY; d < -4 || d > 4 {
 			t.Fatalf("panel jumped on closing: old chosen row moved by %.1f", d)
 		}
 	} else {
@@ -104,7 +104,7 @@ func TestSelectExpandsInPlaceAndChooses(t *testing.T) {
 
 	// Reopen with Banana chosen: the panel placement adapts again so that
 	// Banana stays at the trigger's position and the rows below it move up
-	// accordingly (Broccoli is now 155 DIPs below the chosen row).
+	// accordingly (Broccoli is now 125 DIPs below the chosen row).
 	if err := tt.Click("Produce"); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestSelectExpandsInPlaceAndChooses(t *testing.T) {
 	if !ok {
 		t.Fatalf("Broccoli not shown after reopening: %v", tt.Texts())
 	}
-	rowCenterY = broccoli.Y + broccoli.H/2 - 155
+	rowCenterY = broccoli.Y + broccoli.H/2 - 125
 	if d := rowCenterY - trigCenterY; d < -4 || d > 4 {
 		t.Fatalf("placement did not adapt to new choice: off by %.1f", d)
 	}

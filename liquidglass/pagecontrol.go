@@ -58,7 +58,7 @@ func PageControl(c *ui.Context, current *int, count int, options ...PageControlO
 	const (
 		pitch  = float32(16)
 		pad    = float32(12)
-		height = float32(36)
+		height = controlH
 	)
 	width := 2*pad + float32(visible)*pitch
 	radius := height / 2

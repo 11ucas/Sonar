@@ -359,7 +359,7 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 
 		// Scrollable Body
 		ui.Scroll(c).FillWidth().MaxHeight(640).Children(func() {
-			ui.Column(c).FillWidth().Padding(14, 20, 14, 20).Gap(8).Children(func() {
+			ui.Column(c).FillWidth().Padding(10, 20, 10, 20).Gap(8).Children(func() {
 				if a.addHostMode != "edit" {
 					a.viewDeviceKindCards(c)
 					ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
@@ -589,7 +589,7 @@ func (a *App) viewModalField(c *ui.Context, spec modalFieldSpec) {
 			FocusColor:  a.palette.AccentInfo,
 			Disabled:    a.addHostBusy,
 			Password:    spec.password,
-		}).Height(30).Radius(15)
+		})
 	})
 }
 
@@ -618,7 +618,7 @@ func (a *App) viewFieldLabelRow(c *ui.Context, key, label string, optional bool,
 			ui.Spacer(c)
 			disabled := a.addHostBusy || a.addHostPickingKey
 			btn := a.glassButton(c, "field-action:"+key, actionLabel, glassControlNeutral, actionIcon, true).
-				Height(24).Padding(2, 6).Radius(12).Disabled(disabled)
+				Height(24).Padding(0, 6).Radius(12).Disabled(disabled)
 			if btn.Clicked() && !disabled {
 				onAction()
 			}
@@ -877,7 +877,7 @@ func (a *App) formFieldRow(c *ui.Context, label string, val *string, placeholder
 			Label:       label,
 			Placeholder: placeholder,
 			FocusColor:  p.AccentInfo,
-		}).Height(30).Radius(15).Grow(1).MinWidth(0)
+		}).Grow(1).MinWidth(0)
 	})
 }
 
@@ -1071,7 +1071,6 @@ func (a *App) viewS3ProviderSelect(c *ui.Context) {
 			Scope:    &scope,
 			Label:    a.t("s3.provider_group"),
 			Width:    520,
-			Height:   32,
 			Disabled: a.addHostBusy,
 			OnOpenChange: func(open bool) {
 				a.s3ProviderOpen = open

@@ -41,9 +41,9 @@ func Segmented(c *ui.Context, selected *int, labels []string, options ...Segment
 	}
 	segmentMinW := maxLabelW + 26
 	t := scope.Theme
-	style := opts.Style.withDefaults(scope, 18)
+	style := opts.Style.withDefaults(scope, controlH/2)
 	seg := ui.SegmentedBase(c, selected, n)
-	track := seg.Track.Padding(3).Radius(style.Radius).
+	track := seg.Track.Height(controlH).Padding(2).AlignItems(ui.Center).Radius(style.Radius).
 		Material(glassMaterial(scope, style, false)).
 		Border(1, t.Border.Alpha(0.7))
 	if opts.Label != "" {
@@ -56,7 +56,7 @@ func Segmented(c *ui.Context, selected *int, labels []string, options ...Segment
 		// crisp while the backdrop beneath it refracts. It stretches while
 		// traveling and squashes while a segment is pressed, then springs
 		// back into place.
-		overlay := ui.Box(c).Absolute().Top(3).Bottom(3).Left(3).Right(3).PassThrough()
+		overlay := ui.Box(c).Absolute().Top(2).Bottom(2).Left(2).Right(2).PassThrough()
 		overlay.Draw(func(p *ui.Painter, r ui.Rect) {
 			w := r.W / float32(n)
 			travel := clampFloat32(abs32(lensTarget-lensIdx), 0, 1.2)
@@ -76,7 +76,7 @@ func Segmented(c *ui.Context, selected *int, labels []string, options ...Segment
 		})
 		anyPressed := false
 		for i, label := range labels {
-			item := seg.Segment(i).Grow(1).Padding(6, 12).Radius(max(style.Radius-3, 4)).
+			item := seg.Segment(i).Grow(1).Height(controlH-4).Padding(0, 12).Radius(max(style.Radius-3, 4)).
 				AlignItems(ui.Center).Justify(ui.Center).Label(label)
 			if segmentMinW > 0 {
 				item.MinWidth(segmentMinW)
@@ -139,10 +139,10 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 		*selected = n - 1
 	}
 	t := scope.Theme
-	style := opts.Style.withDefaults(scope, 22)
+	style := opts.Style.withDefaults(scope, controlH/2)
 	list := ui.TabsBase(c, selected, n)
 	bar := list.List
-	bar.Padding(3).Radius(style.Radius).
+	bar.Height(controlH).Padding(2).AlignItems(ui.Center).Radius(style.Radius).
 		Material(glassMaterial(scope, style, false)).
 		Border(1, t.Border.Alpha(0.7))
 	accessible := opts.Label
@@ -216,7 +216,7 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 
 	bar.Children(func() {
 		for i, tab := range tabs {
-			item := list.Tab(i).Grow(1).Padding(7, 12).Radius(max(style.Radius-3, 4)).
+			item := list.Tab(i).Grow(1).Height(controlH-4).Padding(0, 12).Radius(max(style.Radius-3, 4)).
 				AlignItems(ui.Center).Justify(ui.Center).Gap(6).Label(tab.Label)
 			item.AnimatePose(poseFor(scope, item.Pressed(), false, 0.93, 0), spring(scope))
 			if i == *selected {
@@ -291,7 +291,7 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab, options ...TabBarOptions) 
 				}
 			})
 		}
-		overlay := ui.Box(c).Absolute().Top(3).Bottom(3).Left(3).Right(3).PassThrough()
+		overlay := ui.Box(c).Absolute().Top(2).Bottom(2).Left(2).Right(2).PassThrough()
 		idx := targetPos
 		press := pressTarget
 		if motionEnabled(scope) {

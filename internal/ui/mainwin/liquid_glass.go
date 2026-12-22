@@ -190,7 +190,7 @@ func (a *App) glassActionButton(c *ui.Context, key, label string, kind glassCont
 	case glassControlDanger:
 		opts.Danger = true
 	}
-	return lg.Button(c, label, opts).Padding(6, 14).Radius(99)
+	return lg.Button(c, label, opts).Padding(0, 14).Radius(99)
 }
 
 // glassButton builds a settings-page Liquid Glass button with the Sonar

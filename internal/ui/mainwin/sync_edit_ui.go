@@ -225,7 +225,7 @@ func (a *App) saveSyncEdit() {
 }
 
 func (a *App) syncInputFrame(c *ui.Context, key string, value *string, placeholder string, width float32) ui.Element {
-	frame := a.glassTextField(c, key+"-frame", value, placeholder, placeholder).Height(34).Radius(17)
+	frame := a.glassTextField(c, key+"-frame", value, placeholder, placeholder)
 	if width > 0 {
 		frame.Width(width)
 	} else {
@@ -487,11 +487,11 @@ func (a *App) viewSyncRuleEditor(c *ui.Context, key, title, desc, emptyText stri
 				case sonarsync.RuleSuffix:
 					a.syncInputFrame(c, rowKey+":suffix", &rule.Suffix, a.t("sync.rule_suffix_placeholder"), 0)
 				case sonarsync.RuleSize:
-					if next, changed := a.activeSyncSelect(c, "sync-rule-op:"+key+":"+strconv.Itoa(idx), rule.Op, syncSizeOpOptions, 86); changed {
+					if next, changed := a.activeSyncSelect(c, "sync-rule-op:"+key+":"+strconv.Itoa(idx), rule.Op, syncSizeOpOptions, 72); changed {
 						rule.Op = next
 					}
 					a.syncInputFrame(c, rowKey+":value", &rule.Value, a.t("sync.rule_size_placeholder"), 0)
-					if next, changed := a.activeSyncSelect(c, "sync-rule-unit:"+key+":"+strconv.Itoa(idx), rule.Unit, syncSizeUnitOptions, 96); changed {
+					if next, changed := a.activeSyncSelect(c, "sync-rule-unit:"+key+":"+strconv.Itoa(idx), rule.Unit, syncSizeUnitOptions, 84); changed {
 						rule.Unit = next
 					}
 				}
@@ -691,7 +691,7 @@ func (a *App) viewSyncFolderPickerModal(c *ui.Context) {
 						a.loadSyncPickerDir(a.remotePickerParseInput(prov, st.PathInput))
 					}
 				},
-			}).Height(34).Radius(17).Grow(1).MinWidth(0)
+			}).Grow(1).MinWidth(0)
 			refBtn := a.glassIconButton(c, "sync-picker-refresh", a.t("transfer.btn_retry"), theme.IconRefresh, 34)
 			a.glassTooltip(c, refBtn, a.t("transfer.btn_retry"))
 			if refBtn.Clicked() {

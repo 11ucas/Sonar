@@ -103,7 +103,7 @@ func (a *App) viewConnectOnboarding(c *ui.Context) {
 			Key:       "connect-enable",
 			Label:     a.t("settings.connect_enable"),
 			Prominent: true,
-		}).Padding(9, 30).Radius(19)
+		}).Padding(0, 24)
 		if enable.Clicked() {
 			a.requestEnableConnect()
 		}

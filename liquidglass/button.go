@@ -37,15 +37,13 @@ func Button(c *ui.Context, label string, options ...ButtonOptions) ui.Element {
 		c = c.Key(opts.Key)
 	}
 	scope := resolveScope(c, opts.Scope)
-	style := opts.Style.withDefaults(scope, 20)
-	padY, padX := float32(8), float32(16)
+	h := controlH
+	padX := float32(14)
 	if opts.Compact {
-		padY, padX = 6, 10
-		style.Radius = 16
-		if opts.Style.Radius > 0 {
-			style.Radius = opts.Style.Radius
-		}
+		h = controlHCompact
+		padX = controlPadXSm
 	}
+	style := opts.Style.withDefaults(scope, h/2)
 	text := scope.Theme.Text
 	var mat glass.Glass
 	switch {
@@ -74,8 +72,8 @@ func Button(c *ui.Context, label string, options ...ButtonOptions) ui.Element {
 	if accessible == "" {
 		accessible = label
 	}
-	b := ui.ButtonBase(c).Label(accessible).Radius(style.Radius).
-		Padding(padY, padX).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+	b := ui.ButtonBase(c).Label(accessible).Height(h).Radius(style.Radius).
+		Padding(0, padX).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
 		Border(1, scope.Theme.Border.Alpha(0.7)).Material(mat)
 	if !b.IsDisabled() {
 		b.AnimatePose(poseFor(scope, b.Pressed(), b.Hovered(), 0.95, 1.025), spring(scope))

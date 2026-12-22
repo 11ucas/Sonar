@@ -76,7 +76,7 @@ func SearchField(c *ui.Context, value *string, options ...SearchFieldOptions) ui
 	}
 	scope := resolveScope(c, opts.Scope)
 	t := scope.Theme
-	style := opts.Style.withDefaults(scope, 20)
+	style := opts.Style.withDefaults(scope, controlH/2)
 	label := opts.Label
 	if label == "" {
 		label = "Search"
@@ -89,7 +89,7 @@ func SearchField(c *ui.Context, value *string, options ...SearchFieldOptions) ui
 	if focusColor.A == 0 {
 		focusColor = ui.Hex("#007AFF")
 	}
-	root := ui.Row(c).Height(40).Radius(style.Radius).Padding(0, 14).Gap(8).
+	root := ui.Row(c).Height(controlH).Radius(style.Radius).Padding(0, 10).Gap(6).
 		AlignItems(ui.Center).Border(1, t.Border.Alpha(0.7)).
 		Material(glassMaterial(scope, style, false))
 	if opts.Width > 0 {
@@ -97,9 +97,9 @@ func SearchField(c *ui.Context, value *string, options ...SearchFieldOptions) ui
 	}
 	autoFocused := ui.Local(root, "auto-focused", func() bool { return false })
 	root.Children(func() {
-		ui.Icon(c, fieldSearchIcon).Size(16, 16).TextColor(t.TextMuted)
-		input := ui.TextInputBase(c, value).Grow(1).Height(24).
-			Label(label).Placeholder(placeholder).FontSize(14).
+		ui.Icon(c, fieldSearchIcon).Size(14, 14).TextColor(t.TextMuted)
+		input := ui.TextInputBase(c, value).Grow(1).Height(22).
+			Label(label).Placeholder(placeholder).FontSize(13).
 			TextColor(t.Text).PlaceholderColor(t.TextMuted)
 		if opts.Disabled {
 			input.Disabled(true)
@@ -127,12 +127,12 @@ func SearchField(c *ui.Context, value *string, options ...SearchFieldOptions) ui
 			return false
 		})
 		if *value != "" && !opts.Disabled {
-			clear := ui.ButtonBase(c).Label("Clear search").Size(24, 24).Radius(12).
+			clear := ui.ButtonBase(c).Label("Clear search").Size(22, 22).Radius(11).
 				AlignItems(ui.Center).Justify(ui.Center)
 			clear.AnimatePose(poseFor(scope, clear.Pressed(), clear.Hovered(), 0.9, 1.06), spring(scope))
 			clear.Children(func() {
-				ui.Icon(c, fieldCrossIcon).Size(14, 14).TextColor(t.TextMuted)
-				pointerGlow(c, clear, scope, 12)
+				ui.Icon(c, fieldCrossIcon).Size(13, 13).TextColor(t.TextMuted)
+				pointerGlow(c, clear, scope, 11)
 			})
 			if clear.Clicked() {
 				*value = ""
@@ -178,20 +178,20 @@ func TextField(c *ui.Context, value *string, options ...TextFieldOptions) ui.Ele
 	}
 	scope := resolveScope(c, opts.Scope)
 	t := scope.Theme
-	style := opts.Style.withDefaults(scope, 20)
+	style := opts.Style.withDefaults(scope, controlH/2)
 	label := opts.Label
 	if label == "" {
 		label = "Text"
 	}
-	root := ui.Row(c).Height(40).Radius(style.Radius).Padding(0, 14).Gap(8).
+	root := ui.Row(c).Height(controlH).Radius(style.Radius).Padding(0, 10).Gap(6).
 		AlignItems(ui.Center).Border(1, t.Border.Alpha(0.7)).
 		Material(glassMaterial(scope, style, false))
 	if opts.Width > 0 {
 		root.Width(opts.Width)
 	}
 	root.Children(func() {
-		input := ui.TextInputBase(c, value).Grow(1).Height(24).
-			Label(label).Placeholder(opts.Placeholder).FontSize(14).
+		input := ui.TextInputBase(c, value).Grow(1).Height(22).
+			Label(label).Placeholder(opts.Placeholder).FontSize(13).
 			TextColor(t.Text).PlaceholderColor(t.TextMuted)
 		if opts.Disabled {
 			input.Disabled(true)
@@ -320,7 +320,7 @@ func Composer(c *ui.Context, value *string, options ...ComposerOptions) ui.Eleme
 	}
 	scope := resolveScope(c, opts.Scope)
 	t := scope.Theme
-	style := opts.Style.withDefaults(scope, 22)
+	style := opts.Style.withDefaults(scope, controlH/2)
 	label := opts.Label
 	if label == "" {
 		label = "Message"
@@ -346,15 +346,15 @@ func Composer(c *ui.Context, value *string, options ...ComposerOptions) ui.Eleme
 			opts.OnSend(msg)
 		}
 	}
-	root := ui.Row(c).Height(44).Radius(style.Radius).Padding(4, 6, 4, 16).Gap(8).
+	root := ui.Row(c).Height(controlH).Radius(style.Radius).Padding(0, 3, 0, 12).Gap(6).
 		AlignItems(ui.Center).Border(1, t.Border.Alpha(0.7)).
 		Material(glassMaterial(scope, style, false))
 	if opts.Width > 0 {
 		root.Width(opts.Width)
 	}
 	root.Children(func() {
-		input := ui.TextInputBase(c, value).Grow(1).Height(24).
-			Label(label).Placeholder(placeholder).FontSize(14).
+		input := ui.TextInputBase(c, value).Grow(1).Height(22).
+			Label(label).Placeholder(placeholder).FontSize(13).
 			TextColor(t.Text).PlaceholderColor(t.TextMuted)
 		if opts.Disabled {
 			input.Disabled(true)
@@ -366,7 +366,7 @@ func Composer(c *ui.Context, value *string, options ...ComposerOptions) ui.Eleme
 		})
 		submitted := input.Submitted()
 		canSend := strings.TrimSpace(*value) != "" && !opts.Disabled
-		send := ui.ButtonBase(c).Label(sendLabel).Size(34, 34).Radius(17).
+		send := ui.ButtonBase(c).Label(sendLabel).Size(26, 26).Radius(13).
 			AlignItems(ui.Center).Justify(ui.Center).Disabled(!canSend)
 		iconColor := t.AccentText
 		if canSend {
@@ -377,7 +377,7 @@ func Composer(c *ui.Context, value *string, options ...ComposerOptions) ui.Eleme
 			iconColor = t.TextMuted.Alpha(0.65)
 		}
 		send.Children(func() {
-			ui.Icon(c, fieldSendIcon).Size(16, 16).TextColor(iconColor)
+			ui.Icon(c, fieldSendIcon).Size(14, 14).TextColor(iconColor)
 		})
 		if send.Clicked() && canSend {
 			sendNow()
