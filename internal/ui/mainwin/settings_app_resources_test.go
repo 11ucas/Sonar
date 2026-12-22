@@ -3,6 +3,7 @@ package mainwin
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/egoist/mygo/ui"
@@ -25,6 +26,7 @@ func TestSettingsAppResourcesEnableConfirmAndDisableFlow(t *testing.T) {
 
 	app.OpenSettingsModal(SettingsTabAppResources)
 	tt.Frame()
+	tt.Advance(320 * time.Millisecond)
 	for _, want := range []string{
 		app.t("settings.cat_app_resources"),
 		app.t("settings.app_resources_tab_enabled"),
@@ -98,6 +100,7 @@ func TestSettingsAppResourcesEnableConfirmAndDisableFlow(t *testing.T) {
 
 	app.CloseSettingsModal()
 	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 	if !tt.HasText("微信") {
 		t.Fatalf("sidebar should show WeChat after enabling; texts=%q", tt.Texts())
 	}
@@ -105,6 +108,7 @@ func TestSettingsAppResourcesEnableConfirmAndDisableFlow(t *testing.T) {
 	// Disabling is immediate, clears discovery, and hides the sidebar entry.
 	app.OpenSettingsModal(SettingsTabAppResources)
 	tt.Frame()
+	tt.Advance(320 * time.Millisecond)
 	if got := app.effectiveAppResourceSettingsTab(); got != appResourceSettingsTabEnabled {
 		t.Fatalf("reopened tab = %q, want enabled", got)
 	}
@@ -123,6 +127,7 @@ func TestSettingsAppResourcesEnableConfirmAndDisableFlow(t *testing.T) {
 	}
 	app.CloseSettingsModal()
 	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 	if tt.HasText("微信") || app.appResourcesSectionVisible() {
 		t.Fatalf("sidebar WeChat entry should disappear after disabling; texts=%q", tt.Texts())
 	}

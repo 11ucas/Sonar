@@ -635,6 +635,7 @@ func TestDeviceSelectorAndSwitchLogic(t *testing.T) {
 	defer aCur.Close()
 	aCur.OpenSettingsModal(SettingsTabGeneral)
 	ttCur.Frame()
+	ttCur.Advance(320 * time.Millisecond)
 	if !ttCur.HasText("Device Switch") || !ttCur.HasText("Smart (Default)") || !ttCur.HasText("Current Window") || !ttCur.HasText("New Window") {
 		t.Fatalf("expected settings modal to display device switch customization options")
 	}
@@ -658,6 +659,7 @@ func TestDeviceSelectorAndSwitchLogic(t *testing.T) {
 	aNew.SetLanguage(i18n.LangZH)
 	aNew.OpenSettingsModal(SettingsTabGeneral)
 	ttNew.Frame()
+	ttNew.Advance(320 * time.Millisecond)
 	if !ttNew.HasText("设备切换") || !ttNew.HasText("智能（默认）") || !ttNew.HasText("新窗口") {
 		t.Fatalf("expected Chinese settings labels for device switch mode")
 	}
@@ -840,6 +842,7 @@ func TestRenderSnapshots(t *testing.T) {
 	app.SetChromePlatform("darwin")
 	app.OpenSettingsModal(SettingsTabGeneral)
 	tt.Frame()
+	tt.Advance(320 * time.Millisecond)
 	savePNG("settings-general-zh-dark.png")
 	app.settingsLangOpen = true
 	tt.Frame()
@@ -910,11 +913,12 @@ func TestSettingsModalGeneralAndAppearance(t *testing.T) {
 		t.Fatalf("expected bottom-left Settings button in sidebar")
 	}
 
-	// Click bottom-left Settings button to open modal on General
+	// Click bottom-left Settings button to open Settings page on General
 	if err := tt.Click("Settings"); err != nil {
 		t.Fatalf("expected sidebar Settings button to be clickable: %v", err)
 	}
 	tt.Frame()
+	tt.Advance(320 * time.Millisecond)
 	if !app.settingsOpen || app.settingsTab != SettingsTabGeneral {
 		t.Fatalf("expected Settings modal open on General, got open=%v tab=%q", app.settingsOpen, app.settingsTab)
 	}
@@ -1141,6 +1145,7 @@ func TestSettingsAboutAndUpdateFlow(t *testing.T) {
 		t.Fatalf("click 新版本 capsule: %v", err)
 	}
 	tt.Frame()
+	tt.Advance(320 * time.Millisecond)
 	if !app.settingsOpen || app.settingsTab != SettingsTabAbout {
 		t.Fatalf("expected clicking 新版本 capsule to open About tab, got open=%v tab=%q", app.settingsOpen, app.settingsTab)
 	}

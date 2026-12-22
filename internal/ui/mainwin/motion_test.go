@@ -893,3 +893,168 @@ func TestGridSelectionStaysVisibleAfterPreviewExpandAndCollapse(t *testing.T) {
 		t.Fatalf("expected %s to remain visible after collapsing preview", targetName)
 	}
 }
+
+func TestSettingsPageFlipTransition(t *testing.T) {
+	app, _, _ := newMotionTestApp(t)
+	tt := ui.NewTester(app.View, 1440, 860)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	closedImg := cloneImage(tt.Image())
+
+	// 1. Enter push transition: progress advances monotonically (0 -> 1) and settles cleanly.
+	app.OpenSettingsModal(SettingsTabGeneral)
+	tt.Frame()
+	if !tt.FramePending() {
+		t.Fatal("expected Settings page push transition to schedule frames")
+	}
+	tt.Advance(70 * time.Millisecond)
+	midEnterProg := app.settingsPageProgress
+	if midEnterProg <= 0.05 || midEnterProg >= 0.99 {
+		t.Fatalf("expected mid-enter settingsPageProgress in (0.05, 0.99), got %v", midEnterProg)
+	}
+	midEnterImg := cloneImage(tt.Image())
+	if imagesEqual(closedImg, midEnterImg) {
+		t.Fatal("expected mid-enter page flip frame to differ from closed workspace")
+	}
+
+	tt.Advance(260 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatalf("expected Settings page enter transition to settle within 330ms (progress=%v)", app.settingsPageProgress)
+	}
+	if app.settingsPageProgress < 0.999 {
+		t.Fatalf("expected settled open settingsPageProgress=1, got %v", app.settingsPageProgress)
+	}
+	settledOpenImg := cloneImage(tt.Image())
+	if imagesEqual(midEnterImg, settledOpenImg) {
+		t.Fatal("expected settled open Settings page to differ from mid-enter frame")
+	}
+
+	// Main workspace content should be hidden once settled so background hits cannot leak.
+	if tt.HasText("alpha.txt") {
+		t.Fatal("expected background workspace file list to be hidden while Settings page is settled open")
+	}
+
+	// 2. Centered MaxWidth layout check on wide 1440px window:
+	// Right detail pane spans [224, 1440] (width 1216), so centered 760px column sits around x=452..1212.
+	langRect, ok := tt.Find("Language")
+	if !ok {
+		t.Fatal("expected Language label inside Settings General page")
+	}
+	if langRect.X < 400 || langRect.X > 600 {
+		t.Fatalf("expected centered settings content on 1440px window (Language X in [400,600]), got %.1f", langRect.X)
+	}
+
+	// 3. Escape layering: open Language Select -> first Esc closes dropdown only, NOT Settings.
+	if err := tt.Click("English"); err != nil {
+		t.Fatalf("click English select: %v", err)
+	}
+	tt.Frame()
+	if !app.settingsLangOpen {
+		t.Fatal("expected Language select dropdown to open")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if app.settingsLangOpen {
+		t.Fatal("expected first Escape to close Language select dropdown")
+	}
+	if !app.settingsOpen {
+		t.Fatal("expected Settings page to stay open when Escape dismissed child dropdown")
+	}
+
+	// Open Add Device child modal from Devices tab -> Esc closes child modal only, NOT Settings.
+	app.settingsTab = SettingsTabDevices
+	app.openAddHostModalFromSettings()
+	tt.Frame()
+	tt.Advance(220 * time.Millisecond)
+	if !app.addHostOpen {
+		t.Fatal("expected Add Device modal to open above Settings page")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	if app.addHostOpen {
+		t.Fatal("expected Escape to close Add Device child modal")
+	}
+	if !app.settingsOpen {
+		t.Fatal("expected Settings page to stay open when Escape dismissed Add Device modal")
+	}
+
+	// 4. Clicking top-left circular '<' Back button triggers pop exit transition back to workspace.
+	backInfo, ok := tt.AccessByRole(ui.RoleButton, app.t("settings.back"))
+	if !ok {
+		t.Fatal("expected top-left Back button in Settings page")
+	}
+	tt.ClickAt(backInfo.Bounds.X+backInfo.Bounds.W/2, backInfo.Bounds.Y+backInfo.Bounds.H/2)
+	tt.Move(0, 0)
+	tt.Frame()
+	if app.settingsOpen {
+		t.Fatal("expected clicking Back button to close Settings page")
+	}
+	if !tt.FramePending() {
+		t.Fatal("expected Settings page exit transition to animate")
+	}
+	tt.Advance(60 * time.Millisecond)
+	midExitProg := app.settingsPageProgress
+	if midExitProg <= 0.01 || midExitProg >= 0.99 {
+		t.Fatalf("expected mid-exit settingsPageProgress in (0.01, 0.99), got %v", midExitProg)
+	}
+	tt.Advance(240 * time.Millisecond)
+	if tt.FramePending() || app.settingsPageProgress != 0 {
+		t.Fatalf("expected Settings page exit transition to settle at 0 (pending=%v prog=%v)", tt.FramePending(), app.settingsPageProgress)
+	}
+	if !imagesEqual(closedImg, tt.Image()) {
+		t.Fatal("expected workspace appearance to restore cleanly after Settings page pop exit")
+	}
+
+	// 5. Mid-flight reversal: open halfway then press Cmd+[ (ActionHistoryBack) to reverse smoothly.
+	app.OpenSettingsModal(SettingsTabGeneral)
+	tt.Frame()
+	tt.Advance(65 * time.Millisecond)
+	revStart := app.settingsPageProgress
+	if revStart <= 0.05 || revStart >= 0.99 {
+		t.Fatalf("expected mid-flight progress before reversal, got %v", revStart)
+	}
+	tt.Key(ui.Cmd, ui.KeyBracketLeft)
+	tt.Frame()
+	if app.settingsOpen {
+		t.Fatal("expected Cmd+[ to dismiss Settings page")
+	}
+	tt.Advance(45 * time.Millisecond)
+	if app.settingsPageProgress >= revStart {
+		t.Fatalf("expected reversed exit progress to decrease below %v, got %v", revStart, app.settingsPageProgress)
+	}
+	tt.Advance(260 * time.Millisecond)
+	if tt.FramePending() || app.settingsPageProgress != 0 || !imagesEqual(closedImg, tt.Image()) {
+		t.Fatalf("expected mid-flight reversal to settle cleanly back to closed workspace (pending=%v prog=%v)", tt.FramePending(), app.settingsPageProgress)
+	}
+
+	// 6. Win/Linux chrome: Settings topbar renders window controls when !isMacChrome().
+	app.SetChromePlatform("linux")
+	app.OpenSettingsModal(SettingsTabGeneral)
+	tt.Frame()
+	tt.Advance(320 * time.Millisecond)
+	if _, ok := tt.AccessByRole(ui.RoleButton, app.t("settings.back")); !ok {
+		t.Fatal("expected Back button on Linux chrome")
+	}
+	// Verify ReduceMotion snaps instantaneously without pending animation frames.
+	app.CloseSettingsModal()
+	tt.Frame()
+	tt.Advance(320 * time.Millisecond)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	app.OpenSettingsModal(SettingsTabGeneral)
+	tt.Frame()
+	if app.settingsPageProgress != 1 {
+		t.Fatalf("expected ReduceMotion open to snap progress to 1 immediately, got %v", app.settingsPageProgress)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if app.settingsOpen || app.settingsPageProgress != 0 {
+		t.Fatalf("expected ReduceMotion Escape close to snap progress to 0 immediately (open=%v prog=%v)", app.settingsOpen, app.settingsPageProgress)
+	}
+	tt.Advance(200 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatal("expected all non-motion fades to settle under ReduceMotion")
+	}
+}

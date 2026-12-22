@@ -517,8 +517,9 @@ type App struct {
 	pickSyncSourceDirFn         func(defaultDir string) (string, bool)
 	unsubSync                   func()
 
-	// Unified Settings modal state
+	// Unified Settings page state
 	settingsOpen           bool
+	settingsPageProgress   float32
 	settingsTab            string
 	settingsAppResourceTab string
 	settingsLangOpen       bool
@@ -4817,30 +4818,113 @@ func (a *App) View(c *ui.Context) {
 	a.tickPendingAutoPreviews(c)
 
 	p := a.palette
-	ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
-		// Main body: Sidebar + Unified Workspace (Top Tab Bar spanning File Pane & Preview Area)
-		ui.Box(c).Grow(1).FillWidth().Children(func() {
-			a.viewCollapsibleSplit(c, collapsibleSplitConfig{
-				key:           "split:sidebar",
-				open:          a.showSidebar,
-				size:          &a.sidebarWidth,
-				overshoot:     &a.sidebarDragOvershoot,
-				sideMin:       180,
-				sideMax:       320,
-				resetSize:     224,
-				subtleDivider: true,
-				onProgress: func(st collapsibleSplitState) {
-					a.sidebarOpenProgress = st.Progress
-					a.sidebarRenderedSpan = st.Span
-					a.sidebarTargetDelta = st.TargetSpan - st.Span
-					a.sidebarAnimating = st.Animating
-					a.sidebarAnim = st.Anim
+	stage := ui.Box(c.Key("window-page-stage")).Fill().Background(p.BgCanvas).Clip()
+	settingsTarget := float32(0)
+	settingsAnim := settingsPageExitAnim
+	if a.settingsOpen {
+		settingsTarget = 1
+		settingsAnim = settingsPageEnterAnim
+	}
+	settingsProg := stage.AnimateTo("settings-page", settingsTarget, settingsAnim)
+	if !a.settingsOpen && settingsProg <= 0.001 {
+		settingsProg = stage.Jump("settings-page", 0)
+	}
+	if settingsProg < 0 {
+		settingsProg = 0
+	} else if settingsProg > 1 {
+		settingsProg = 1
+	}
+	settingsSettled := stage.Settled("settings-page")
+	settingsSettledOpen := a.settingsOpen && settingsSettled && settingsProg >= 0.999
+	settingsVisible := a.settingsOpen || (!settingsSettled && settingsProg > 0.001) || settingsProg > 0.001
+	settingsTransitioning := settingsVisible && !settingsSettledOpen
+	a.settingsPageProgress = settingsProg
+
+	stage.Children(func() {
+		// Layer 1: Main workspace (Sidebar + Unified Workspace), parallaxing left while Settings pushes in.
+		mainLayer := ui.Column(c.Key("window-main-layer")).
+			Absolute().Top(0).Left(0).Right(0).Bottom(0).
+			Background(p.BgCanvas)
+		if settingsSettledOpen {
+			mainLayer.Hidden(true)
+		} else if settingsVisible {
+			if a.settingsOpen {
+				mainLayer.IgnoreInput(true)
+			}
+			if settingsProg > 0 {
+				mainLayer.TranslatePercent(-settingsPageParallaxPct*settingsProg, 0)
+			}
+		}
+		mainLayer.Children(func() {
+			// Main body: Sidebar + Unified Workspace (Top Tab Bar spanning File Pane & Preview Area)
+			ui.Box(c).Grow(1).FillWidth().Children(func() {
+				a.viewCollapsibleSplit(c, collapsibleSplitConfig{
+					key:           "split:sidebar",
+					open:          a.showSidebar,
+					size:          &a.sidebarWidth,
+					overshoot:     &a.sidebarDragOvershoot,
+					sideMin:       180,
+					sideMax:       320,
+					resetSize:     224,
+					subtleDivider: true,
+					onProgress: func(st collapsibleSplitState) {
+						a.sidebarOpenProgress = st.Progress
+						a.sidebarRenderedSpan = st.Span
+						a.sidebarTargetDelta = st.TargetSpan - st.Span
+						a.sidebarAnimating = st.Animating
+						a.sidebarAnim = st.Anim
+					},
 				},
-			},
-				func() { a.viewWorkspace(c) },
-				func() { a.viewSidebar(c) },
-			)
+					func() { a.viewWorkspace(c) },
+					func() { a.viewSidebar(c) },
+				)
+			})
 		})
+
+		// Layer 2: Subtle dimming scrim over the receding workspace during page flip.
+		if settingsTransitioning && settingsProg > 0 {
+			scrimMax := float32(0.10)
+			if p.Dark {
+				scrimMax = 0.30
+			}
+			scrim := ui.Box(c.Key("settings-page-scrim")).
+				Absolute().Top(0).Left(0).Right(0).Bottom(0).
+				Background(ui.RGBA(0, 0, 0, scrimMax*settingsProg))
+			if a.settingsOpen {
+				_ = scrim.Clicked()
+			} else {
+				scrim.PassThrough()
+			}
+		}
+
+		// Layer 3: Full-window Settings page sliding in from the right.
+		if settingsVisible {
+			settingsLayer := ui.Box(c.Key("window-settings-layer")).
+				Absolute().Top(0).Left(0).Right(0).Bottom(0).
+				Background(p.BgElevated)
+			if !a.settingsOpen {
+				settingsLayer.IgnoreInput(true)
+			}
+			if settingsProg < 1 {
+				settingsLayer.TranslatePercent((1-settingsProg)*100, 0)
+			}
+			if settingsTransitioning && settingsProg > 0 {
+				shadowAlpha := float32(0.16)
+				if p.Dark {
+					shadowAlpha = 0.38
+				}
+				settingsLayer.Shadow(-10, 0, 28, 0, ui.RGBA(0, 0, 0, shadowAlpha*settingsProg))
+			}
+			settingsLayer.Children(func() {
+				a.viewSettingsModal(c)
+				if settingsTransitioning && settingsProg > 0 {
+					ui.Box(c.Key("settings-page-edge")).
+						Absolute().Top(0).Left(0).Bottom(0).Width(1).
+						Background(p.BorderSubtle.Alpha(settingsProg)).
+						PassThrough()
+				}
+			})
+		}
 	})
 
 	// Quick-Jump fuzzy search modal overlay (Liquid Glass categorized palette)
@@ -4890,13 +4974,6 @@ func (a *App) View(c *ui.Context) {
 		a.viewRemoteDirPickerModal(c)
 	}) {
 		a.closeRemotePicker()
-	}
-
-	// Unified Settings Modal
-	if a.viewModal(c, "modal:settings", &a.settingsOpen, false, func() {
-		a.viewSettingsModal(c)
-	}) {
-		a.onSettingsModalClosed()
 	}
 
 	// Sonar Sync create/edit modal sits above Settings.
@@ -5096,9 +5173,22 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen {
 		return
 	}
-	if a.settingsOpen || a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
+	if a.settingsOpen {
+		if !a.hasSettingsChildModalOpen() && !a.hasSettingsDropdownOpen() {
+			if c.Shortcut(0, ui.KeyEscape) || a.shortcut(c, shortcut.ActionHistoryBack) {
+				if a.settingsTab == SettingsTabSync && a.settingsSyncHistoryOpen {
+					a.resetSyncHistory()
+				} else {
+					a.CloseSettingsModal()
+				}
+			}
+		}
+		return
+	}
+	if a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
 		a.dirPermissionModalOpen || a.nativeTagPickerOpen || a.appPickerOpen ||
-		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen {
+		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen ||
+		a.syncEditOpen || a.syncFolderPickerOpen {
 		return
 	}
 	if a.deviceMenuOpen {
@@ -5486,6 +5576,33 @@ func (a *App) clearAllPendingAutoPreviews() {
 	for _, t := range a.allTabs() {
 		t.clearPendingAutoPreview()
 	}
+}
+
+func (a *App) hasSettingsChildModalOpen() bool {
+	return a.syncEditOpen || a.syncFolderPickerOpen || a.appPickerOpen ||
+		a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
+		a.dirPermissionModalOpen || a.icloudEnableOpen || a.icloudDeleteOpen ||
+		a.icloudStubGuardOpen || a.connectServerOpen || a.mapDriveOpen ||
+		a.openUNCOpen || a.networkAlertOpen || a.dialogOpen || a.archivePwd.Open ||
+		a.nativeTagPickerOpen || a.moveConflictOpen || a.transferConflictOpen ||
+		a.remotePickerOpen || a.spaceResultOpen || a.quickOpen || a.previewEditAlertOpen
+}
+
+func (a *App) hasSettingsDropdownOpen() bool {
+	if a.settingsLangOpen || a.syncDeviceSelectOpen || a.syncRulePicker != "" {
+		return true
+	}
+	for _, open := range a.settingsDefaultAppOpen {
+		if open {
+			return true
+		}
+	}
+	for _, open := range a.syncSelectOpen {
+		if open != nil && *open {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) hasBlockingOverlayOpen() bool {

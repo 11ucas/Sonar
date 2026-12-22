@@ -31,6 +31,10 @@ const (
 	panelExpandDuration   = 220 * time.Millisecond
 	panelCollapseDuration = 180 * time.Millisecond
 	previewWidthDuration  = 160 * time.Millisecond
+
+	settingsPageEnterDuration = 280 * time.Millisecond
+	settingsPageExitDuration  = 240 * time.Millisecond
+	settingsPageParallaxPct   = float32(25)
 )
 
 var (
@@ -160,6 +164,18 @@ var (
 	previewWidthAnim = ui.Animation{
 		Duration: previewWidthDuration,
 		Ease:     ui.EaseOut,
+	}
+
+	settingsPageEase = ui.CubicBezier(0.22, 1, 0.36, 1)
+
+	settingsPageEnterAnim = ui.Animation{
+		Duration: settingsPageEnterDuration,
+		Ease:     settingsPageEase,
+	}
+
+	settingsPageExitAnim = ui.Animation{
+		Duration: settingsPageExitDuration,
+		Ease:     settingsPageEase,
 	}
 
 	favDragLiftAnim = ui.Animation{

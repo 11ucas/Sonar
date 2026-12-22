@@ -691,4 +691,11 @@ func TestE2ESonarConnectOnboardingConfirm(t *testing.T) {
 	if tt.HasText(confirmMessage) || !tt.HasText(slogan) {
 		t.Fatal("cancel should return to the onboarding page")
 	}
+
+	// Clicking the top-left Back button exits the full-window Settings page back to workspace.
+	clickButton("Back")
+	tt.Advance(320 * time.Millisecond)
+	if !tt.HasText("Settings") {
+		t.Fatal("expected workspace sidebar Settings button to return after closing Settings page")
+	}
 }

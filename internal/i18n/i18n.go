@@ -1004,6 +1004,7 @@ var enMessages = map[string]string{
 	// Unified Settings modal
 	"settings.title":                          "Settings",
 	"settings.nav_title":                      "Settings",
+	"settings.back":                           "Back",
 	"settings.close":                          "Close",
 	"settings.cat_general":                    "General",
 	"settings.cat_appearance":                 "Appearance",
@@ -2509,6 +2510,7 @@ var zhMessages = map[string]string{
 	// Unified Settings modal
 	"settings.title":                          "设置",
 	"settings.nav_title":                      "设置",
+	"settings.back":                           "返回",
 	"settings.close":                          "关闭",
 	"settings.cat_general":                    "通用",
 	"settings.cat_appearance":                 "外观",
