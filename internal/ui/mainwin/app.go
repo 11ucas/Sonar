@@ -627,6 +627,8 @@ type App struct {
 	spaceResult          *spacepkg.BatchResult
 	spaceResultTitle     string
 	onPrefsChanged       func()
+	onMenuStateChanged   func()
+	lastMenuStateKey     string
 	unsubIndexSync       func()
 	unsubIndexStatus     func()
 	unsubHostChange      func()
@@ -1698,6 +1700,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 				a.retryVisibleDirPermissionTabs()
 				a.refreshLocationsAsync()
 				a.refreshDevTabsOnFocus()
+				a.notifyMenuStateIfChanged()
 				win.Invalidate()
 			})
 		}
@@ -5092,6 +5095,7 @@ func (a *App) View(c *ui.Context) {
 	// Unified confirmation queue renders last so it stays above Settings and
 	// other modals even when a background task asks for confirmation.
 	a.viewConfirmModal(c)
+	a.notifyMenuStateIfChanged()
 }
 
 func (a *App) handleShortcuts(c *ui.Context) {

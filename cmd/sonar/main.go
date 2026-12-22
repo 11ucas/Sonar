@@ -301,9 +301,9 @@ func runGUI() {
 	var openSpaceWindow func() *mainwin.App
 	var spaceHUD *spacehud.Controller
 
-	// On macOS, replace MyGo's default File -> Close Window (Cmd+W -> performClose:)
-	// with tab-aware Close Tab (Cmd+W) so pressing Cmd+W closes tabs one by one
-	// before closing the window, without quitting the application.
+	// On macOS, install a Finder-aligned native menu bar localized to Sonar's
+	// active language, with tab-aware Close Tab (Cmd+W), dynamic view/sort/nav
+	// state, and shortcut-safe accelerators.
 	applyMacAppMenu := func(lang string) {
 		if runtime.GOOS != "darwin" {
 			return
@@ -313,87 +313,245 @@ func runGUI() {
 		if eng != nil {
 			km = shortcut.NewKeymap(eng.Config.Shortcuts, eng.Config.GlobalShortcut)
 		}
-		newTab := km.Accelerator(shortcut.ActionNewTab)
-		closeTab := km.Accelerator(shortcut.ActionCloseTabOrWindow)
-		closeWindow := km.Accelerator(shortcut.ActionCloseWindow)
+		var state mainwin.MenuState
+		if focused := appForWindow(mygo.FocusedWindow()); focused != nil {
+			state = focused.MenuState()
+		} else if cur := activeApp(); cur != nil {
+			state = cur.MenuState()
+		}
 		winMu.Lock()
 		suspended := captureSuspended
-		key := fmt.Sprintf("%s|%s|%s|%s|%t", norm, newTab, closeTab, closeWindow, suspended)
-		same := menuLang == norm && menuKey == key && mygo.App.Menu() != nil
+		key := macMenuKey(norm, km, state, suspended)
+		langChanged := menuLang != norm
+		same := !langChanged && menuKey == key && mygo.App.Menu() != nil
 		menuLang = norm
 		menuKey = key
 		winMu.Unlock()
 		if same {
 			return
 		}
-		if suspended {
-			mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{{Role: mygo.RoleAppMenu}}))
-			return
+		if langChanged {
+			mygo.App.SetLocale(norm)
 		}
-		tr := i18n.New(norm)
-		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-			{Role: mygo.RoleAppMenu},
-			{
-				Label: tr.T("appmenu.file"),
-				Submenu: []*mygo.MenuItem{
-					{
-						Label: tr.T("appmenu.new_window"),
-						Click: func(*mygo.MenuItem, *mygo.Window) {
-							go openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
-						},
-					},
-					{
-						Label:       tr.T("appmenu.new_tab"),
-						Accelerator: newTab,
-						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-							if cur := appForWindow(win); cur != nil {
-								cur.OpenNewTab()
-							} else {
-								go openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
-							}
-						},
-					},
-					mygo.Separator(),
-					{
-						Label: tr.T("appmenu.connect_server"),
-						Click: func(*mygo.MenuItem, *mygo.Window) {
-							if cur := activeApp(); cur != nil {
-								cur.OpenConnectServer()
-								return
-							}
-							go func() {
-								a := openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
-								if a != nil {
-									a.OpenConnectServer()
-								}
-							}()
-						},
-					},
-					mygo.Separator(),
-					{
-						Label:       tr.T("appmenu.close_tab"),
-						Accelerator: closeTab,
-						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-							if cur := appForWindow(win); cur != nil {
-								cur.CloseActiveTabOrWindow()
-							}
-						},
-					},
-					{
-						Label:       tr.T("appmenu.close_window"),
-						Accelerator: closeWindow,
-						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-							if win != nil {
-								win.Close()
-							}
-						},
-					},
-				},
+		ensureApp := func(win *mygo.Window, fn func(*mainwin.App)) {
+			if cur := appForWindow(win); cur != nil && !cur.IsImageEditor() {
+				fn(cur)
+				return
+			}
+			if cur := activeApp(); cur != nil {
+				fn(cur)
+				return
+			}
+			go func() {
+				if a := openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false); a != nil {
+					fn(a)
+				}
+			}()
+		}
+		targetApp := func(win *mygo.Window) *mainwin.App {
+			if cur := appForWindow(win); cur != nil && !cur.IsImageEditor() {
+				return cur
+			}
+			return activeApp()
+		}
+		items := buildMacMenuTemplate(norm, km, state, suspended, macMenuActions{
+			About: func(win *mygo.Window) {
+				ensureApp(win, func(a *mainwin.App) { a.OpenSettingsModal(mainwin.SettingsTabAbout) })
 			},
-			{Role: mygo.RoleEditMenu},
-			{Role: mygo.RoleViewMenu},
-			{Role: mygo.RoleWindowMenu},
-		}))
+			CheckUpdates: func(win *mygo.Window) {
+				ensureApp(win, func(a *mainwin.App) { a.CheckForUpdates() })
+			},
+			Settings: func(win *mygo.Window) {
+				ensureApp(win, func(a *mainwin.App) { a.OpenSettingsModal(mainwin.SettingsTabGeneral) })
+			},
+			NewWindow: func() {
+				go openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
+			},
+			NewTab: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.OpenNewTab()
+				} else {
+					go openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
+				}
+			},
+			NewFolder: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.NewFolder()
+				}
+			},
+			NewFile: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.NewFile()
+				}
+			},
+			OpenSelected: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.OpenSelected()
+				}
+			},
+			OpenInNewTab: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.OpenSelectedInNewTab()
+				}
+			},
+			OpenInNewWindow: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.OpenSelectedInNewWindow()
+				}
+			},
+			Rename: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.RenameSelected()
+				}
+			},
+			ToggleSpace: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.ToggleSpaceForSelected()
+				}
+			},
+			MoveToTrash: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.TrashSelected()
+				}
+			},
+			EmptyTrash: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.EmptyTrash()
+				}
+			},
+			CloseTab: func(win *mygo.Window) {
+				if cur := appForWindow(win); cur != nil {
+					cur.CloseActiveTabOrWindow()
+				}
+			},
+			ClosePreviewTab: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.CloseActivePreviewTab()
+				}
+			},
+			CloseWindow: func(win *mygo.Window) {
+				if win != nil {
+					win.Close()
+				}
+			},
+			CopyPath: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.CopySelectedPath()
+				}
+			},
+			FindInFolder: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.FindInFolder()
+				}
+			},
+			QuickJump: func(win *mygo.Window) {
+				ensureApp(win, func(a *mainwin.App) { a.OpenQuickJump() })
+			},
+			SetViewMode: func(win *mygo.Window, mode mainwin.ViewMode) {
+				if cur := targetApp(win); cur != nil {
+					cur.SetViewMode(mode)
+				}
+			},
+			SetSortField: func(win *mygo.Window, field mainwin.SortField) {
+				if cur := targetApp(win); cur != nil {
+					cur.SetSortField(field)
+				}
+			},
+			SetSortDesc: func(win *mygo.Window, desc bool) {
+				if cur := targetApp(win); cur != nil {
+					cur.SetSortDesc(desc)
+				}
+			},
+			ToggleSidebar: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.ToggleSidebar()
+				}
+			},
+			TogglePreview: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.TogglePreview()
+				}
+			},
+			ToggleHiddenFiles: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.ToggleHiddenFiles()
+				}
+			},
+			SplitPreviewRight: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.SplitPreviewRight()
+				}
+			},
+			SplitPreviewDown: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.SplitPreviewDown()
+				}
+			},
+			SplitDirVertical: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.SplitDirVertical()
+				}
+			},
+			SplitDirHorizontal: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.SplitDirHorizontal()
+				}
+			},
+			Refresh: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.RefreshActiveView()
+				}
+			},
+			GoBack: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.GoBack()
+				}
+			},
+			GoForward: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.GoForward()
+				}
+			},
+			GoParent: func(win *mygo.Window) {
+				if cur := targetApp(win); cur != nil {
+					cur.GoParent()
+				}
+			},
+			GoRecent: func(win *mygo.Window) {
+				ensureApp(win, func(a *mainwin.App) { a.GoRecent() })
+			},
+			GoLocalDir: func(win *mygo.Window, dir string) {
+				ensureApp(win, func(a *mainwin.App) { a.GoLocalDir(dir) })
+			},
+			GoICloudDrive: func(win *mygo.Window) {
+				ensureApp(win, func(a *mainwin.App) { a.GoICloudDrive() })
+			},
+			GoTrash: func(win *mygo.Window) {
+				ensureApp(win, func(a *mainwin.App) { a.GoTrash() })
+			},
+			OpenSpace: func() {
+				go openSpaceWindow()
+			},
+			GoToFolder: func(win *mygo.Window) {
+				ensureApp(win, func(a *mainwin.App) { a.EditPath() })
+			},
+			ConnectServer: func(win *mygo.Window) {
+				ensureApp(win, func(a *mainwin.App) { a.OpenConnectServer() })
+			},
+			ShowShortcuts: func(win *mygo.Window) {
+				ensureApp(win, func(a *mainwin.App) { a.ToggleShortcutsModal() })
+			},
+			ShowMacOSPermissions: func(win *mygo.Window) {
+				ensureApp(win, func(a *mainwin.App) { a.OpenMacOSPermissionGuide() })
+			},
+			OpenReleaseNotes: func(win *mygo.Window) {
+				ensureApp(win, func(a *mainwin.App) { a.OpenReleaseNotes() })
+			},
+			OpenReportIssue: func(win *mygo.Window) {
+				ensureApp(win, func(a *mainwin.App) { a.OpenReportIssue() })
+			},
+		})
+		mygo.App.SetMenu(mygo.NewMenu(items))
 	}
 
 	globalHotkeyCallback := func() {
@@ -518,6 +676,11 @@ func runGUI() {
 		})
 		winApp.SetShortcutCaptureHandler(suspendShortcutCapture)
 		winApp.SetGlobalShortcutHandler(applyGlobalShortcut)
+		winApp.SetOnMenuStateChanged(func() {
+			if eng != nil {
+				applyMacAppMenu(eng.Config.Language)
+			}
+		})
 		winApp.SetOnPrefsChanged(func() {
 			winMu.Lock()
 			peers := append([]*mainwin.App(nil), openApps...)
@@ -612,6 +775,9 @@ func runGUI() {
 			winMu.Unlock()
 			if wasS3 && !stillS3 {
 				eng.ClearS3PreviewCaches()
+			}
+			if eng != nil {
+				applyMacAppMenu(eng.Config.Language)
 			}
 		})
 
