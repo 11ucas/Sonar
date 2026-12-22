@@ -1,6 +1,7 @@
 package mainwin
 
 import (
+	"github.com/11ucas/sonar/internal/ui/glassui"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
@@ -8,7 +9,7 @@ import (
 
 const (
 	topbarControlSize       float32 = 30
-	topbarSegmentItemHeight float32 = 24
+	topbarSegmentItemHeight float32 = 26
 	topbarTabHeight         float32 = 30
 	topbarTabCloseSize      float32 = 18
 	topbarShadowOffsetY     float32 = 2
@@ -183,32 +184,30 @@ func topbarHoverFill(p theme.Palette, prefs ui.Preferences) ui.Color {
 }
 
 func topbarControlGlassMaterialFor(p theme.Palette, state topbarControlState, interactive bool) glass.Glass {
+	th := glassui.Scope(p, ui.Preferences{}).Theme
 	switch state {
 	case topbarControlHover:
-		return liquidGlassMaterialFor(p, glassControlHover, interactive)
+		return glass.Glass{Style: glass.Regular, Tint: th.ClearTint, Interactive: interactive}
 	case topbarControlAccent:
 		tint := p.AccentInfo.Alpha(0.24)
 		if p.Dark {
 			tint = p.AccentInfo.Alpha(0.38)
 		}
-		return glass.Glass{
-			Style:       glass.Regular,
-			Tint:        tint,
-			Interactive: interactive,
-		}
+		return glass.Glass{Style: glass.Regular, Tint: tint, Interactive: interactive}
 	case topbarControlNeutralActive:
-		return liquidGlassMaterialFor(p, glassControlElevated, interactive)
+		return glass.Glass{Style: glass.Regular, Tint: th.ClearTint, Interactive: interactive}
 	default:
-		return liquidGlassMaterialFor(p, glassControlNeutral, interactive)
+		return glass.Glass{Style: glass.Regular, Tint: th.SurfaceTint, Interactive: interactive}
 	}
 }
 
 func topbarTabGlassMaterialFor(p theme.Palette, active, hovered bool) (glass.Glass, bool) {
+	th := glassui.Scope(p, ui.Preferences{}).Theme
 	if active {
-		return liquidGlassMaterialFor(p, glassControlElevated, true), true
+		return glass.Glass{Style: glass.Regular, Tint: th.ClearTint, Interactive: true}, true
 	}
 	if hovered {
-		return liquidGlassMaterialFor(p, glassControlNeutral, true), true
+		return glass.Glass{Style: glass.Regular, Tint: th.SurfaceTint, Interactive: true}, true
 	}
 	return glass.Glass{}, false
 }
@@ -236,35 +235,9 @@ func (a *App) styleTopbarGlassSurface(c *ui.Context, el ui.Element, surface topb
 }
 
 func (a *App) topbarCircleButton(c *ui.Context, key string, icon *ui.SVG, tip string, iconSize float32, active topbarButtonState) ui.Element {
-	p := a.palette
-	b := ui.Box(c.Key(key)).
-		Size(topbarControlSize, topbarControlSize).
-		Shrink(0).
-		Radius(99).
-		AlignItems(ui.Center).
-		Justify(ui.Center).
-		Cursor(ui.CursorPointer).
-		Label(tip).
-		Role(ui.RoleButton)
+	b := a.glassCircleButton(c, key, tip, icon, topbarControlSize, iconSize, active == topbarButtonAccent)
 	a.glassTooltip(c, b, tip)
-
-	state := topbarControlDefault
-	switch active {
-	case topbarButtonAccent:
-		state = topbarControlAccent
-	case topbarButtonNeutralActive:
-		state = topbarControlNeutralActive
-	default:
-		if b.Hovered() {
-			state = topbarControlHover
-		}
-	}
-	style := topbarControlStyleFor(p, c.Preferences(), state)
-	b = a.styleTopbarGlassSurface(c, b, style.surface, topbarControlGlassMaterialFor(p, state, true), true)
-	fg := b.AnimateColor("topbar-fg", style.foreground, hoverColorAnim)
-	return b.Children(func() {
-		ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(fg)
-	})
+	return b
 }
 
 func (a *App) topbarSegIconBtn(c *ui.Context, group, itemKey string, icon *ui.SVG, tip string, active bool) ui.Element {

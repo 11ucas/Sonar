@@ -413,28 +413,26 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 	p := a.palette
 	curHost := a.currentHostInfo()
 
-	selectorBtn := ui.Row(c.Key("device-selector-trigger")).FillWidth().Height(32).PaddingX(9).Gap(7).
-		AlignItems(ui.Center).Radius(7).
+	selectorBtn := ui.Row(c.Key("device-selector-trigger")).FillWidth().Height(topbarControlSize).PaddingX(10).Gap(7).
+		AlignItems(ui.Center).Radius(99).
 		Cursor(ui.CursorPointer)
 	a.glassTooltip(c, selectorBtn, a.t("device.selector_tip"))
 
-	targetBg := p.BgHover
-	targetBorder := p.BorderSubtle
+	state := topbarControlDefault
 	if a.deviceMenuOpen {
-		targetBg = p.BgActive
-		targetBorder = p.BorderStrong
+		state = topbarControlNeutralActive
 	} else if selectorBtn.Hovered() {
-		targetBg = p.BgActive
-		targetBorder = p.BorderDefault
+		state = topbarControlHover
 	}
-	triggerBg := selectorBtn.AnimateColor("bg", targetBg, hoverColorAnim)
-	triggerBorder := selectorBtn.AnimateColor("border", targetBorder, hoverColorAnim)
+	style := topbarControlStyleFor(p, c.Preferences(), state)
+	selectorBtn = a.styleTopbarGlassSurface(c, selectorBtn, style.surface, topbarControlGlassMaterialFor(p, state, true), true)
 
-	selectorBtn.Background(triggerBg).Border(1, triggerBorder).Children(func() {
+	selectorBtn.Children(func() {
 		ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
 		ui.Text(c, a.hostDisplayName(curHost)).FontSize(12.5).FontWeight(600).
 			TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
 		a.viewAnimatedChevron(c, "device-selector-chevron", a.deviceMenuOpen, 12, p.TextMuted)
+		a.glassHighlight(c, 15)
 	})
 	if selectorBtn.Clicked() {
 		a.deviceMenuOpen = !a.deviceMenuOpen
@@ -604,7 +602,7 @@ func (a *App) macTrafficLightInset(c *ui.Context) float32 {
 
 func (a *App) viewCollapsedSidebarControls(c *ui.Context, wsPadLeft float32) {
 	const (
-		btnW = float32(25) // iconBtn: 5px pad + 15px icon + 5px pad
+		btnW = topbarControlSize
 		gap  = float32(6)
 	)
 	if a.isMacChrome() {
@@ -1640,7 +1638,9 @@ func (a *App) kvRow(c *ui.Context, k, v string) {
 }
 
 func (a *App) iconBtn(c *ui.Context, icon *ui.SVG, tip string) ui.Element {
-	return a.styleIconButton(c, ui.Box(c), icon, tip)
+	b := a.glassCircleButton(c, nil, tip, icon, topbarControlSize, 15, false)
+	a.glassTooltip(c, b, tip)
+	return b
 }
 
 func (a *App) viewGitQuickOpenButton(c *ui.Context, t *Tab) {

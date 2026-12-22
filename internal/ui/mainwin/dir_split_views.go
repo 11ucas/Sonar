@@ -527,7 +527,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, topBar ui.Element, l
 				isMorphSource := hiddenTabID != 0 && hiddenTabID == curTabItem.ID
 
 				el := ui.Row(c.Key(fmt.Sprintf("dir-tab:%d", curTabItem.ID))).
-					Height(topbarTabHeight).Padding(0, 9, 0, 11).Gap(6).
+					Height(topbarTabHeight).Padding(0, 10, 0, 12).Gap(7).
 					MinWidth(dirTabMinWidth).MaxWidth(dirTabMaxWidth).
 					Shrink(0).AlignItems(ui.Center).Radius(99).Clip().Cursor(ui.CursorPointer).
 					Drag(DirTabDragPayload{PaneID: pane.ID, TabID: curTabItem.ID})
@@ -730,8 +730,8 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, topBar ui.Element, l
 				}
 
 				el.Children(func() {
-					ui.Icon(c, a.dirTabIcon(curTabItem)).Size(13, 13).Shrink(0).TextColor(fg)
-					ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
+					ui.Icon(c, a.dirTabIcon(curTabItem)).Size(14, 14).Shrink(0).TextColor(fg)
+					ui.Text(c, a.tabDisplayTitle(curTabItem)).FontSize(13).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
 					if canClose {
 						closeBtn := a.topbarTabCloseButton(c)
 						if closeBtn.Clicked() {
@@ -740,6 +740,9 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, topBar ui.Element, l
 								a.closeDirTab(paneID, tabID)
 							}
 						}
+					}
+					if useTabGlass {
+						a.glassHighlight(c, topbarTabHeight/2)
 					}
 				})
 

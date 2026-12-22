@@ -267,7 +267,7 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	}
 	app.shortcutsQuery = "drag"
 	tt.Frame()
-	if !tt.HasText("Drag & Drop") || tt.HasText("Toggle sidebar") {
+	if !tt.HasText("Drag & Drop") || tt.HasText("Toggle preview pane") {
 		t.Fatalf("expected shortcuts filter 'drag' to show Drag & Drop and hide unrelated shortcuts")
 	}
 	app.shortcutsQuery = ""

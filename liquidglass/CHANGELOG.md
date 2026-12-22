@@ -16,6 +16,7 @@
   controls, tab bars, sliders, toolbars, page controls and morph pieces align
   on a 32 DIP height (28 DIP compact); `Switch` uses a proportional 40×22
   track with a 24×16 thumb instead of 54×24.
+- `Button`: added `IconSize` for custom icon-only sizes and a pointer cursor.
 - `Composer`: glass message pill with input, tinted round send button, Enter
   to send, trimming and clearing, disabled state and the glowing focus ring.
 - `ColorPicker`: eased HSV color wheel drawn from a cached bitmap, a colored

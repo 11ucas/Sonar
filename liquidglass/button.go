@@ -11,6 +11,8 @@ type ButtonOptions struct {
 	Style Style
 	// Icon shows an icon before the label.
 	Icon *ui.SVG
+	// IconSize sets the icon size; zero uses 16 DIPs.
+	IconSize float32
 	// Prominent fills the button with the theme accent, for a primary
 	// action.
 	Prominent bool
@@ -74,13 +76,18 @@ func Button(c *ui.Context, label string, options ...ButtonOptions) ui.Element {
 	}
 	b := ui.ButtonBase(c).Label(accessible).Height(h).Radius(style.Radius).
 		Padding(0, padX).Gap(6).AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).
 		Border(1, scope.Theme.Border.Alpha(0.7)).Material(mat)
 	if !b.IsDisabled() {
 		b.AnimatePose(poseFor(scope, b.Pressed(), b.Hovered(), 0.95, 1.025), spring(scope))
 	}
 	b.Children(func() {
 		if opts.Icon != nil {
-			ui.Icon(c, opts.Icon).Size(16, 16).TextColor(text)
+			iconSize := opts.IconSize
+			if iconSize <= 0 {
+				iconSize = 16
+			}
+			ui.Icon(c, opts.Icon).Size(iconSize, iconSize).TextColor(text)
 		}
 		if label != "" {
 			t := ui.Text(c, label).TextColor(text)

@@ -90,9 +90,11 @@ func liquidGlassMaterialFor(p theme.Palette, kind glassControlKind, interactive 
 }
 
 // glassLensIndicatorMaterial returns the refracting clear lens material used
-// by traveling segmented-control selection indicators.
+// by traveling segmented-control selection indicators, using the standalone
+// liquid glass library's clear tint for the active theme.
 func glassLensIndicatorMaterial(p theme.Palette) glass.Glass {
-	return liquidGlassMaterialFor(p, glassControlLens, false)
+	th := glassui.Scope(p, ui.Preferences{}).Theme
+	return glass.Glass{Style: glass.Clear, Tint: th.ClearTint}
 }
 
 // paintGlassSpecularRim draws a subtle hairline specular highlight around the
@@ -245,6 +247,42 @@ func (a *App) glassIconButton(c *ui.Context, key any, label string, icon *ui.SVG
 		Icon:    icon,
 		Compact: true,
 	}).Width(size).Height(size).Padding(0).Radius(size / 2).Gap(0)
+}
+
+// glassCircleButton builds a circular icon-only Liquid Glass button for top
+// bar controls. The caller chooses the hit target size; the library Button
+// supplies the interactive glass, press spring and pointer highlight.
+func (a *App) glassCircleButton(c *ui.Context, key any, label string, icon *ui.SVG, size, iconSize float32, prominent bool) ui.Element {
+	scope := a.glassScope(c)
+	if size <= 0 {
+		size = topbarControlSize
+	}
+	if iconSize <= 0 {
+		iconSize = 15
+	}
+	opts := lg.ButtonOptions{
+		Scope:    &scope,
+		Label:    label,
+		Icon:     icon,
+		IconSize: iconSize,
+		Style:    lg.Style{Radius: size / 2},
+	}
+	if key != nil {
+		opts.Key = key
+	}
+	if prominent {
+		opts.Prominent = true
+	}
+	b := lg.Button(c, "", opts).Width(size).Height(size).Padding(0).Radius(size / 2)
+	shadow := topbarControlStyleFor(a.palette, c.Preferences(), topbarControlDefault).surface.shadow
+	return b.Shadow(0, topbarShadowOffsetY, topbarShadowBlur, 0, shadow)
+}
+
+// glassHighlight layers the library's pointer-following specular highlight
+// over a glass top bar group.
+func (a *App) glassHighlight(c *ui.Context, radius float32) ui.Element {
+	scope := a.glassScope(c)
+	return lg.Highlight(c, lg.HighlightOptions{Scope: &scope, Intensity: 0.26}).Radius(radius)
 }
 
 // glassSegmentedEl builds a Liquid Glass segmented control.

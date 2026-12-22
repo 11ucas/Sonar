@@ -10,7 +10,9 @@ import (
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/shortcut"
+	"github.com/11ucas/sonar/internal/ui/glassui"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -825,5 +827,45 @@ func TestTopbarProgressiveBlurShowsScrolledContent(t *testing.T) {
 	}
 	if changed < 200 {
 		t.Fatalf("expected scrolled grid content to show progressively blurred through the topbar, only %d pixels changed", changed)
+	}
+}
+
+func TestTopbarReferenceMetricsAndGlassMaterial(t *testing.T) {
+	if topbarControlSize != 30 || topbarSegmentItemHeight != 26 ||
+		dirPaneFeatureItemSize != 26 || dirPaneFeatureGroupPad != 2 {
+		t.Fatalf("topbar metrics = control %.0f, segment %.0f, item %.0f, pad %.0f; want 30/26/26/2",
+			topbarControlSize, topbarSegmentItemHeight, dirPaneFeatureItemSize, dirPaneFeatureGroupPad)
+	}
+	for _, pal := range []theme.Palette{theme.Dark, theme.Light} {
+		th := glassui.Scope(pal, ui.Preferences{}).Theme
+		mat := topbarControlGlassMaterialFor(pal, topbarControlDefault, true)
+		if mat.Style != glass.Regular || !mat.Interactive {
+			t.Fatalf("default topbar material = %+v, want interactive Regular glass", mat)
+		}
+		if !topbarTestColorsEqual(mat.Tint, th.SurfaceTint) {
+			t.Fatalf("default topbar tint = %+v, want scope SurfaceTint %+v", mat.Tint, th.SurfaceTint)
+		}
+		active, ok := topbarTabGlassMaterialFor(pal, true, false)
+		if !ok || active.Style != glass.Regular || !active.Interactive || !topbarTestColorsEqual(active.Tint, th.ClearTint) {
+			t.Fatalf("active tab material = (%+v, %v), want interactive ClearTint glass", active, ok)
+		}
+		lens := glassLensIndicatorMaterial(pal)
+		if lens.Style != glass.Clear || !topbarTestColorsEqual(lens.Tint, th.ClearTint) {
+			t.Fatalf("lens material = %+v, want ClearTint Clear glass", lens)
+		}
+	}
+	app, _, _, _ := newDirSplitTestApp(t, i18n.LangEN)
+	app.SetChromePlatform("darwin")
+	app.setSidebarOpen(true)
+	tt := ui.NewTester(app.View, 1320, 820)
+	tt.Frame()
+	for _, label := range []string{app.t("sidebar.toggle_hide"), app.t("sidebar.quick_jump")} {
+		info, ok := tt.AccessByRole(ui.RoleButton, label)
+		if !ok {
+			t.Fatalf("missing sidebar topbar button %q", label)
+		}
+		if info.Bounds.W != topbarControlSize || info.Bounds.H != topbarControlSize {
+			t.Fatalf("%q bounds = %+v, want %vx%v", label, info.Bounds, topbarControlSize, topbarControlSize)
+		}
 	}
 }
