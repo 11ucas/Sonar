@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	lg "github.com/11ucas/mygo-liquid-glass"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/store"
 	sonarsync "github.com/11ucas/sonar/internal/sync"
@@ -314,7 +315,9 @@ func (a *App) formatSyncTime(ms int64, withSeconds bool) string {
 }
 
 func (a *App) activeSyncSelect(c *ui.Context, key, current string, options []syncSelectOption, width float32) (string, bool) {
-	p := a.palette
+	if width <= 0 {
+		width = 160
+	}
 	if a.syncSelectOpen == nil {
 		a.syncSelectOpen = map[string]*bool{}
 	}
@@ -324,75 +327,22 @@ func (a *App) activeSyncSelect(c *ui.Context, key, current string, options []syn
 		a.syncSelectOpen[key] = openPtr
 	}
 	val := current
-	sel := ui.SelectBaseOpen(c, &val, openPtr)
-	label := current
-	foundOpt := false
+	opts := make([]lg.SelectOption, 0, len(options))
+	found := false
 	for _, opt := range options {
+		opts = append(opts, lg.SelectOption{Value: opt.Value, Label: opt.Label})
 		if opt.Value == current {
-			label = opt.Label
-			foundOpt = true
-			break
+			found = true
 		}
 	}
-	if !foundOpt && current == "" {
+	label := ""
+	if !found && current == "" {
 		label = a.t("sync.target_device_placeholder")
 	}
-	targetBg := p.BgInput
-	targetBorder := p.BorderDefault
-	if *openPtr {
-		targetBg = p.BgActive
-		targetBorder = p.BorderStrong
-	} else if sel.Trigger.Hovered() {
-		targetBorder = p.BorderStrong
-	}
-	bg := sel.Trigger.AnimateColor("bg", targetBg, hoverColorAnim)
-	border := sel.Trigger.AnimateColor("border", targetBorder, hoverColorAnim)
-	trigWidth := width
-	if trigWidth <= 0 {
-		trigWidth = 160
-	}
-	sel.Trigger.Width(trigWidth).Height(32).PaddingX(10).Radius(7).
-		Background(bg).Border(1, border).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
-		Cursor(ui.CursorPointer).Children(func() {
-		ui.Text(c, label).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
-		a.viewAnimatedChevron(c, "sync-select-chevron:"+key, *openPtr, 12, p.TextMuted)
+	a.glassSelect(c, key, &val, opts, width, label, nil, func(open bool) {
+		*openPtr = open
 	})
-
-	sel.Popup(func(panel ui.Element) {
-		panel.MinWidth(trigWidth).MaxWidth(360).Margin(4, 0, 0, 0).Padding(4).Radius(8).
-			Transition(dropdownTransition)
-		a.styleGlassPanel(panel)
-		for _, opt := range options {
-			option := opt
-			isSelected := option.Value == current
-			item := sel.Item(option.Value).FillWidth().Height(30).PaddingX(9).Radius(6).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Cursor(ui.CursorPointer)
-			targetItemBg := transparentOf(p.BgHover)
-			targetItemFg := p.TextSecondary
-			weight := 400
-			if isSelected {
-				targetItemBg = popupSelectedBackground(p)
-				targetItemFg = p.TextPrimary
-				weight = 500
-			} else if item.Highlighted() || item.Hovered() {
-				targetItemBg = popupHoverBackground(p)
-				targetItemFg = p.TextPrimary
-			}
-			ibg := item.AnimateColor("bg", targetItemBg, hoverColorAnim)
-			ifg := item.AnimateColor("fg", targetItemFg, hoverColorAnim)
-			if ibg.A > 0 {
-				item.Background(ibg)
-			}
-			item.Children(func() {
-				ui.Text(c, option.Label).FontSize(12.5).FontWeight(weight).TextColor(ifg).SingleLine().TruncateMiddle().Grow(1)
-				if isSelected {
-					ui.Text(c, "✓").FontSize(11.5).FontWeight(600).TextColor(p.TextPrimary)
-				}
-			})
-		}
-	})
-	if sel.Trigger.Changed() || val != current {
+	if val != current {
 		return val, true
 	}
 	return current, false
@@ -410,17 +360,7 @@ func (a *App) viewSettingsSync(c *ui.Context) {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Text(c, a.t("sync.list_desc")).FontSize(12).TextColor(p.TextMuted)
 			})
-			newBtn := ui.Row(c.Key("sync-new-btn")).Height(30).PaddingX(12).Gap(6).
-				AlignItems(ui.Center).Justify(ui.Center).Radius(7).
-				Background(p.TextPrimary).Cursor(ui.CursorPointer).
-				Role(ui.RoleButton).Label(a.t("sync.new"))
-			if newBtn.Hovered() {
-				newBtn.Opacity(0.88)
-			}
-			newBtn.Children(func() {
-				ui.Icon(c, theme.IconPlus).Size(13, 13).TextColor(p.BgCanvas)
-				ui.Text(c, a.t("sync.new")).FontSize(12.5).FontWeight(600).TextColor(p.BgCanvas).SingleLine()
-			})
+			newBtn := a.glassPrimaryButton(c, "sync-new-btn", a.t("sync.new"), theme.IconPlus, true)
 			if newBtn.Clicked() {
 				a.openSyncNewModal()
 			}
@@ -438,14 +378,7 @@ func (a *App) viewSettingsSync(c *ui.Context) {
 				})
 				ui.Text(c, a.t("sync.empty_title")).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
 				ui.Text(c, a.t("sync.empty_desc")).FontSize(12).TextColor(p.TextMuted).TextAlign(ui.Center)
-				emptyBtn := ui.Row(c.Key("sync-empty-new")).Height(30).PaddingX(12).Gap(6).
-					AlignItems(ui.Center).Justify(ui.Center).Radius(7).
-					Background(p.TextPrimary).Cursor(ui.CursorPointer).
-					Role(ui.RoleButton).Label(a.t("sync.new"))
-				emptyBtn.Children(func() {
-					ui.Icon(c, theme.IconPlus).Size(13, 13).TextColor(p.BgCanvas)
-					ui.Text(c, a.t("sync.new")).FontSize(12.5).FontWeight(600).TextColor(p.BgCanvas).SingleLine()
-				})
+				emptyBtn := a.glassPrimaryButton(c, "sync-empty-new", a.t("sync.new"), theme.IconPlus, true)
 				if emptyBtn.Clicked() {
 					a.openSyncNewModal()
 				}
@@ -500,57 +433,40 @@ func (a *App) viewSyncConfigRow(c *ui.Context, cv sonarsync.ConfigView) {
 			})
 		})
 
-		// Hover-revealed actions remain in layout (transparent when idle) so the menu anchor stays stable.
+		// Row actions stay visible so the liquid glass menu anchor remains stable.
 		actions := ui.Row(c.Key("sync-row-actions:" + cfg.ID)).Gap(2).AlignItems(ui.Center)
 		actions.Children(func() {
 			editTip := a.t("sync.edit")
-			editBtn := ui.Box(c.Key("sync-edit-btn:"+cfg.ID)).Size(28, 28).Radius(6).
-				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
-				Role(ui.RoleButton).Label(editTip)
+			editBtn := a.glassIconButton(c, "sync-edit-btn:"+cfg.ID, editTip, theme.IconEdit, 28)
 			a.glassTooltip(c, editBtn, editTip)
-			if editBtn.Hovered() {
-				editBtn.Background(p.BgHover)
-			}
-			editBtn.Children(func() {
-				ui.Icon(c, theme.IconEdit).Size(14, 14).TextColor(p.TextSecondary)
-			})
 			if editBtn.Clicked() {
 				a.openSyncEditModal(cfg.ID)
 			}
 
 			moreTip := a.t("sync.more")
-			moreBtn := ui.Box(c.Key("sync-more-btn:"+cfg.ID)).Size(28, 28).Radius(6).
-				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
-				Role(ui.RoleButton).Label(moreTip)
-			a.glassTooltip(c, moreBtn, moreTip)
-			if moreBtn.Hovered() {
-				moreBtn.Background(p.BgHover)
+			enableLabel := a.t("sync.menu_enable")
+			if cfg.Enabled {
+				enableLabel = a.t("sync.menu_disable")
 			}
-			moreBtn.Children(func() {
-				ui.Icon(c, theme.IconMore).Size(15, 15).TextColor(p.TextSecondary)
-			})
-			moreBtn.PopoverMenuButton(func(menu *ui.Menu) {
-				enableLabel := a.t("sync.menu_enable")
-				if cfg.Enabled {
-					enableLabel = a.t("sync.menu_disable")
-				}
-				if menu.Item(enableLabel).Chosen() {
+			items := []lg.MenuItem{
+				{Label: enableLabel, OnChoose: func() {
 					if m := a.syncManager(); m != nil {
 						_ = m.SetEnabled(cfg.ID, !cfg.Enabled)
 					}
-				}
-				if menu.Item(a.t("sync.menu_history")).Chosen() {
-					a.openSyncHistoryForConfig(cfg.ID)
-				}
-				menu.Separator()
-				if menu.Item(a.t("sync.menu_delete")).Chosen() {
-					a.confirmDeleteSyncConfig(cfg)
-				}
-			}, a.previewToolbarMenuButtonOptions())
+				}},
+				{Label: a.t("sync.menu_history"), OnChoose: func() { a.openSyncHistoryForConfig(cfg.ID) }},
+				{Separator: true},
+				{Label: a.t("sync.menu_delete"), Danger: true, OnChoose: func() { a.confirmDeleteSyncConfig(cfg) }},
+			}
+			scope := a.glassScope(c)
+			moreBtn := lg.Menu(c.Key("sync-more-btn:"+cfg.ID), moreTip, items, lg.MenuOptions{
+				Scope:    &scope,
+				Icon:     theme.IconMore,
+				IconOnly: true,
+				Compact:  true,
+			})
+			a.glassTooltip(c, moreBtn, moreTip)
 		})
-		if !row.Hovered() && !row.FocusWithin() {
-			actions.Opacity(0)
-		}
 	})
 }
 
@@ -624,13 +540,7 @@ func (a *App) viewSyncHistory(c *ui.Context) {
 				}
 			}
 			if len(rows) > len(shown) {
-				more := ui.Row(c.Key("sync-history-more")).FillWidth().Height(36).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
-				if more.Hovered() {
-					more.Background(p.BgHover)
-				}
-				more.Children(func() {
-					ui.Text(c, a.t("sync.history_more")).FontSize(12).FontWeight(500).TextColor(p.TechBlueText).SingleLine()
-				})
+				more := a.glassButton(c, "sync-history-more", a.t("sync.history_more"), glassControlNeutral, nil, true).FillWidth()
 				if more.Clicked() {
 					a.settingsSyncHistoryLimit += 100
 				}

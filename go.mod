@@ -35,6 +35,7 @@ require (
 )
 
 require (
+	github.com/11ucas/mygo-liquid-glass v0.0.0
 	github.com/andybalholm/brotli v1.2.2 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.29 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.12 // indirect
@@ -92,3 +93,5 @@ tool (
 	github.com/tc-hib/go-winres
 	golang.org/x/mobile/cmd/gobind
 )
+
+replace github.com/11ucas/mygo-liquid-glass => ./liquidglass

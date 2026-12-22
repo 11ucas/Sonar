@@ -1,0 +1,16 @@
+MyGo Liquid Glass
+Copyright (c) 2026 11ucas
+
+This library is an independent Go implementation of Liquid Glass components
+for MyGo. It imports only public packages of MyGo:
+github.com/egoist/mygo/ui, github.com/egoist/mygo/ui/shader and
+github.com/egoist/mygo/plugins/glass.
+
+Component scope, interaction ideas and optical parameters were informed by
+the open-source Liquid Glass project by unzoid (MIT License):
+  https://github.com/unzoid/liquid-glass
+which builds on the renderer from Glass HQ's Liquid Glass (MIT License):
+  https://github.com/Glass-HQ/liquid-glass
+
+No source code from those projects is included; this is a native Go
+implementation written for MyGo.

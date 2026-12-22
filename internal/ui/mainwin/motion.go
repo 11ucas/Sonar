@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	lg "github.com/11ucas/mygo-liquid-glass"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
@@ -20,8 +21,6 @@ const (
 	dropdownEnterDuration = 150 * time.Millisecond
 	dropdownExitDuration  = 100 * time.Millisecond
 
-	switchDuration       = 160 * time.Millisecond
-	switchPressDuration  = 100 * time.Millisecond
 	segIndicatorDuration = 160 * time.Millisecond
 	settingsTabDuration  = 120 * time.Millisecond
 	contentRevealDur     = 120 * time.Millisecond
@@ -108,32 +107,12 @@ var (
 		NonMotion: true,
 	}
 
-	switchKnobAnim = ui.Animation{
-		Spring: ui.SpringOptions{
-			Duration:  140 * time.Millisecond,
-			Bounce:    0.16,
-			Precision: 0.008,
-		},
-	}
-
 	glassLensSpringAnim = ui.Animation{
 		Spring: ui.SpringOptions{
 			Duration:  145 * time.Millisecond,
 			Bounce:    0.14,
 			Precision: 0.008,
 		},
-	}
-
-	switchPressAnim = ui.Animation{
-		Duration: switchPressDuration,
-		Ease:     ui.EaseOut,
-	}
-
-	switchTrackAnim = ui.Animation{
-		Duration:  switchDuration,
-		Ease:      ui.EaseOut,
-		Oklab:     true,
-		NonMotion: true,
 	}
 
 	chevronAnim = ui.Animation{
@@ -371,33 +350,18 @@ func (a *App) viewModalWithOptions(c *ui.Context, key string, open *bool, quick 
 	return dismissed
 }
 
-// viewSwitch renders a custom sliding-knob toggle switch with smooth track
-// color interpolation, 160ms knob travel, and subtle press micro-stretch.
+// viewSwitch renders the shared liquid glass switch. It keeps the
+// (next, changed) helper signature so settings call sites stay compact.
 func (a *App) viewSwitch(c *ui.Context, key string, label string, on bool) (bool, bool) {
 	p := a.palette
+	scope := a.glassScope(c)
 	val := on
-	sw := ui.SwitchBase(c.Key(key), &val).
-		Size(36, 20).Radius(10).
-		Cursor(ui.CursorPointer).
-		Label(label)
-
-	pos := sw.AnimateTo("knob", boolToFloat32(val), switchKnobAnim)
-	press := sw.AnimateTo("press", boolToFloat32(sw.Pressed()), switchPressAnim)
-
-	targetTrack := p.BorderStrong
-	if val {
-		targetTrack = p.AccentSuccess
-	} else if sw.Hovered() {
-		targetTrack = p.TextMuted
-	}
-	trackCol := sw.AnimateColor("track", targetTrack, switchTrackAnim)
-	sw.Background(trackCol)
-
-	sw.Draw(func(painter *ui.Painter, r ui.Rect) {
-		paintLiquidGlassSwitchKnob(painter, r, pos, press, p.Dark)
-	})
-
-	return val, sw.Changed()
+	lg.Switch(c.Key(key), &val, lg.SwitchOptions{
+		Scope:   &scope,
+		OnTint:  p.AccentSuccess,
+		OffTint: p.BorderStrong,
+	}).Label(label)
+	return val, val != on
 }
 
 // viewAnimatedChevron renders a downward chevron that smoothly rotates 180deg

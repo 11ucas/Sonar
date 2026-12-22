@@ -154,7 +154,7 @@ func TestSwitchAndSegmentedControlAnimations(t *testing.T) {
 	}
 	tt.Advance(70 * time.Millisecond)
 	midSwitchImg := cloneImage(tt.Image())
-	tt.Advance(220 * time.Millisecond)
+	tt.Advance(1000 * time.Millisecond)
 	afterSwitchImg := cloneImage(tt.Image())
 	if imagesEqual(beforeImg, afterSwitchImg) {
 		t.Fatalf("expected Switch visual state to change after toggling")
@@ -179,7 +179,7 @@ func TestSwitchAndSegmentedControlAnimations(t *testing.T) {
 	if !tt.FramePending() {
 		t.Fatalf("expected segmented control click to animate sliding indicator")
 	}
-	tt.Advance(300 * time.Millisecond)
+	tt.Advance(1000 * time.Millisecond)
 	if tt.FramePending() {
 		t.Fatalf("expected segmented control indicator animation to settle")
 	}

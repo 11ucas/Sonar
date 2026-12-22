@@ -155,7 +155,7 @@ func TestSettingsConnectLinkTabShowsTabsPersistentInviteAndActions(t *testing.T)
 		t.Fatalf("expected close to disable Sonar Connect, got %v", applied)
 	}
 
-	clickRoleButton(t, tt, app.t("settings.connect_tab_paired"))
+	clickAccessRole(t, tt, ui.RoleRadio, app.t("settings.connect_tab_paired"))
 	if app.connectTab != connectTabPaired {
 		t.Fatalf("expected Paired tab selection, got %q", app.connectTab)
 	}
@@ -243,7 +243,7 @@ func TestSettingsConnectReconnectingAndErrorStatesOfferRetryWithoutRawError(t *t
 			if len(applied) != 1 || !applied[0] {
 				t.Fatalf("expected retry to restart the relay host, got %v", applied)
 			}
-			clickRoleButton(t, tt, app.t("settings.connect_tab_paired"))
+			clickAccessRole(t, tt, ui.RoleRadio, app.t("settings.connect_tab_paired"))
 			if app.connectTab != connectTabPaired {
 				t.Fatal("expected Paired tab to remain reachable while reconnecting")
 			}

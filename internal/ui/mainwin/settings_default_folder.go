@@ -107,34 +107,17 @@ func (a *App) viewDefaultFolderHandlerSettings(c *ui.Context) {
 				}
 			})
 			if st.Settable && !st.IsDefault {
-				btn := ui.Row(c.Key("settings:default-folder-set")).Height(30).PaddingX(12).Gap(6).
-					AlignItems(ui.Center).Justify(ui.Center).Radius(7).
-					Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-				if btn.Hovered() && !a.defaultFolderBusy {
-					btn.Background(p.BgHover).Border(1, p.BorderStrong)
+				label := a.t("settings.default_folder_set")
+				if a.defaultFolderBusy {
+					label = a.t("settings.default_folder_setting")
 				}
-				btn.Children(func() {
-					label := a.t("settings.default_folder_set")
-					if a.defaultFolderBusy {
-						label = a.t("settings.default_folder_setting")
-					}
-					ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-				})
+				btn := a.glassButton(c, "settings:default-folder-set", label, glassControlNeutral, nil, true).Disabled(a.defaultFolderBusy)
 				if btn.Clicked() && !a.defaultFolderBusy {
 					a.applySetDefaultFolderHandler()
 				}
 			}
 			if st.CanOpenSettings {
-				btn := ui.Row(c.Key("settings:default-folder-settings")).Height(30).PaddingX(12).Gap(6).
-					AlignItems(ui.Center).Justify(ui.Center).Radius(7).
-					Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-				if btn.Hovered() {
-					btn.Background(p.BgHover).Border(1, p.BorderStrong)
-				}
-				btn.Children(func() {
-					ui.Icon(c, theme.IconExternal).Size(12, 12).TextColor(p.TextSecondary)
-					ui.Text(c, a.t("settings.default_folder_open_settings")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-				})
+				btn := a.glassButton(c, "settings:default-folder-settings", a.t("settings.default_folder_open_settings"), glassControlNeutral, theme.IconExternal, true)
 				if btn.Clicked() {
 					a.openDefaultFolderSettings()
 				}

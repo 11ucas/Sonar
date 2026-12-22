@@ -552,76 +552,36 @@ func (a *App) viewICloudEnableModal(c *ui.Context) {
 			ui.Row(c).Margin(6, 0, 0, 0).Gap(10).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				switch a.icloudEnableState {
 				case "denied":
-					openBtn := ui.Row(c.Key("icloud-enable-open-settings")).Height(34).PaddingX(16).Gap(6).
-						AlignItems(ui.Center).Justify(ui.Center).Radius(8).
-						Background(p.TechBlue).Cursor(ui.CursorPointer)
-					if openBtn.Hovered() {
-						openBtn.Background(p.TechBlueHover)
-					}
-					openBtn.Children(func() {
-						ui.Icon(c, theme.IconExternal).Size(13, 13).TextColor(ui.Hex("#FFFFFF"))
-						ui.Text(c, a.t("icloud.open_system_settings")).FontSize(12.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
-					})
+					openBtn := a.glassButton(c, "icloud-enable-open-settings", a.t("icloud.open_system_settings"), glassControlAccent, theme.IconExternal, false)
 					if openBtn.Clicked() {
 						a.openICloudSystemSettings()
 					}
 
-					retryBtn := ui.Row(c.Key("icloud-enable-retry")).Height(34).PaddingX(14).Gap(6).
-						AlignItems(ui.Center).Justify(ui.Center).Radius(8).
-						Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-					if retryBtn.Hovered() && !a.icloudEnableBusy {
-						retryBtn.Background(p.BgHover).Border(1, p.BorderStrong)
+					retryLabel := a.t("icloud.retry_check")
+					if a.icloudEnableBusy {
+						retryLabel = a.t("icloud.enabling_btn")
 					}
-					retryBtn.Children(func() {
-						label := a.t("icloud.retry_check")
-						if a.icloudEnableBusy {
-							label = a.t("icloud.enabling_btn")
-						}
-						ui.Icon(c, theme.IconRefresh).Size(13, 13).TextColor(p.TextSecondary)
-						ui.Text(c, label).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-					})
+					retryBtn := a.glassButton(c, "icloud-enable-retry", retryLabel, glassControlNeutral, theme.IconRefresh, false).Disabled(a.icloudEnableBusy)
 					if retryBtn.Clicked() && !a.icloudEnableBusy {
 						a.requestEnableICloud(false)
 					}
 
 				case "unavailable":
-					retryBtn := ui.Row(c.Key("icloud-enable-retry")).Height(34).PaddingX(18).Gap(6).
-						AlignItems(ui.Center).Justify(ui.Center).Radius(8).
-						Background(p.TechBlue).Cursor(ui.CursorPointer)
-					if retryBtn.Hovered() && !a.icloudEnableBusy {
-						retryBtn.Background(p.TechBlueHover)
+					retryLabel := a.t("icloud.retry_check")
+					if a.icloudEnableBusy {
+						retryLabel = a.t("icloud.enabling_btn")
 					}
-					retryBtn.Children(func() {
-						label := a.t("icloud.retry_check")
-						if a.icloudEnableBusy {
-							label = a.t("icloud.enabling_btn")
-						}
-						ui.Icon(c, theme.IconRefresh).Size(13, 13).TextColor(ui.Hex("#FFFFFF"))
-						ui.Text(c, label).FontSize(12.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
-					})
+					retryBtn := a.glassButton(c, "icloud-enable-retry", retryLabel, glassControlAccent, theme.IconRefresh, false).Disabled(a.icloudEnableBusy)
 					if retryBtn.Clicked() && !a.icloudEnableBusy {
 						a.requestEnableICloud(false)
 					}
 
 				default:
-					btnBg := p.TechBlue
-					btnFg := ui.Hex("#FFFFFF")
 					btnLabel := a.t("icloud.enable_btn")
 					if a.icloudEnableBusy {
-						btnBg = p.BgActive
-						btnFg = p.TextMuted
 						btnLabel = a.t("icloud.enabling_btn")
 					}
-					enableBtn := ui.Row(c.Key("icloud-enable-confirm")).Height(36).PaddingX(24).Gap(7).
-						AlignItems(ui.Center).Justify(ui.Center).Radius(8).
-						Background(btnBg).Cursor(ui.CursorPointer)
-					if !a.icloudEnableBusy && enableBtn.Hovered() {
-						enableBtn.Background(p.TechBlueHover)
-					}
-					enableBtn.Children(func() {
-						ui.Icon(c, theme.IconCloud).Size(14, 14).TextColor(btnFg)
-						ui.Text(c, btnLabel).FontSize(13).FontWeight(600).TextColor(btnFg).SingleLine()
-					})
+					enableBtn := a.glassButton(c, "icloud-enable-confirm", btnLabel, glassControlAccent, theme.IconCloud, false).Disabled(a.icloudEnableBusy)
 					if enableBtn.Clicked() && !a.icloudEnableBusy {
 						a.requestEnableICloud(false)
 					}
@@ -630,27 +590,8 @@ func (a *App) viewICloudEnableModal(c *ui.Context) {
 		})
 
 		// Top-right circular close button matching Settings modal
-		closeBtn := ui.Box(c.Key("icloud-enable-close")).Absolute().Top(14).Right(14).
-			Size(30, 30).Radius(99).AlignItems(ui.Center).Justify(ui.Center).
-			Cursor(ui.CursorPointer)
+		closeBtn := a.glassIconButton(c, "icloud-enable-close", a.t("icloud.enable_close"), theme.IconClose, 30).Absolute().Top(14).Right(14)
 		a.glassTooltip(c, closeBtn, a.t("icloud.enable_close"))
-		targetCloseBg := transparentOf(p.BgHover)
-		targetCloseBorder := p.BorderDefault
-		targetCloseFg := p.TextSecondary
-		if closeBtn.Hovered() {
-			targetCloseBg = p.BgHover
-			targetCloseBorder = p.BorderStrong
-			targetCloseFg = p.TextPrimary
-		}
-		closeBg := closeBtn.AnimateColor("bg", targetCloseBg, hoverColorAnim)
-		closeBorder := closeBtn.AnimateColor("border", targetCloseBorder, hoverColorAnim)
-		closeFg := closeBtn.AnimateColor("fg", targetCloseFg, hoverColorAnim)
-		if closeBg.A > 0 {
-			closeBtn.Background(closeBg)
-		}
-		closeBtn.Border(1, closeBorder).Children(func() {
-			ui.Icon(c, theme.IconClose).Size(14, 14).TextColor(closeFg)
-		})
 		if closeBtn.Clicked() {
 			a.closeICloudEnableModal()
 		}
@@ -696,34 +637,16 @@ func (a *App) viewICloudSettings(c *ui.Context) {
 					ui.Text(c, a.t(errKey)).FontSize(11).TextColor(p.AccentDanger)
 					ui.Row(c).Margin(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 						if a.icloudSettingsErr == "denied" {
-							openBtn := ui.Row(c.Key("settings:icloud-open-settings")).Height(26).PaddingX(10).Gap(5).
-								AlignItems(ui.Center).Justify(ui.Center).Radius(6).
-								Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-							if openBtn.Hovered() {
-								openBtn.Background(p.BgHover).Border(1, p.BorderStrong)
-							}
-							openBtn.Children(func() {
-								ui.Icon(c, theme.IconExternal).Size(11, 11).TextColor(p.TextSecondary)
-								ui.Text(c, a.t("icloud.open_system_settings")).FontSize(11.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-							})
+							openBtn := a.glassButton(c, "settings:icloud-open-settings", a.t("icloud.open_system_settings"), glassControlNeutral, theme.IconExternal, true)
 							if openBtn.Clicked() {
 								a.openICloudSystemSettings()
 							}
 						}
-						retryBtn := ui.Row(c.Key("settings:icloud-retry")).Height(26).PaddingX(10).Gap(5).
-							AlignItems(ui.Center).Justify(ui.Center).Radius(6).
-							Background(p.BgActive).Border(1, p.BorderDefault).Cursor(ui.CursorPointer)
-						if retryBtn.Hovered() && !a.icloudEnableBusy {
-							retryBtn.Background(p.BgHover).Border(1, p.BorderStrong)
+						retryLabel := a.t("icloud.retry_check")
+						if a.icloudEnableBusy {
+							retryLabel = a.t("icloud.enabling_btn")
 						}
-						retryBtn.Children(func() {
-							label := a.t("icloud.retry_check")
-							if a.icloudEnableBusy {
-								label = a.t("icloud.enabling_btn")
-							}
-							ui.Icon(c, theme.IconRefresh).Size(11, 11).TextColor(p.TextSecondary)
-							ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
-						})
+						retryBtn := a.glassButton(c, "settings:icloud-retry", retryLabel, glassControlNeutral, theme.IconRefresh, true).Disabled(a.icloudEnableBusy)
 						if retryBtn.Clicked() && !a.icloudEnableBusy {
 							a.requestEnableICloud(true)
 						}

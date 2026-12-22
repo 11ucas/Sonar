@@ -1,6 +1,8 @@
 package mainwin
 
 import (
+	lg "github.com/11ucas/mygo-liquid-glass"
+	"github.com/11ucas/sonar/internal/ui/glassui"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
@@ -88,9 +90,11 @@ func liquidGlassMaterialFor(p theme.Palette, kind glassControlKind, interactive 
 }
 
 // glassLensIndicatorMaterial returns the refracting clear lens material used
-// by traveling segmented-control selection indicators.
+// by traveling segmented-control selection indicators, using the standalone
+// liquid glass library's clear tint for the active theme.
 func glassLensIndicatorMaterial(p theme.Palette) glass.Glass {
-	return liquidGlassMaterialFor(p, glassControlLens, false)
+	th := glassui.Scope(p, ui.Preferences{}).Theme
+	return glass.Glass{Style: glass.Clear, Tint: th.ClearTint}
 }
 
 // paintGlassSpecularRim draws a subtle hairline specular highlight around the
@@ -165,137 +169,169 @@ func (a *App) glassLensIndicator(c *ui.Context, group string, radius float32) ui
 	return indicator.Transition(segIndicatorTransition(group))
 }
 
-// paintLiquidGlassSwitchKnob paints the toggle switch knob. At rest it sits as
-// a crisp luminous pill; while pressed or gliding across the track it swells
-// and opens into a clear refracting Liquid Glass lens that bends the track
-// color behind it, echoing Apple's Liquid Glass switch behavior.
-func paintLiquidGlassSwitchKnob(painter *ui.Painter, track ui.Rect, pos, press float32, dark bool) {
-	const inset = float32(2)
-	d := track.H - 2*inset
-	if d <= 0 {
-		return
-	}
-	prefs := painter.Preferences()
-	// Travel energy peaks at 1.0 mid-cross and when held, settling to 0 at rest.
-	midTravel := 4 * pos * (1 - pos)
-	if midTravel < 0 {
-		midTravel = 0
-	}
-	energy := max(press, midTravel)
-	if prefs.ReduceMotion {
-		energy = press
-	}
-
-	stretchX := energy * 3.5
-	swellY := energy * 1.2
-	kw := d + stretchX
-	kh := min(track.H-1, d+swellY)
-	travel := track.W - 2*inset - kw
-	knob := ui.Rect{
-		X: track.X + inset + pos*travel,
-		Y: track.Y + (track.H-kh)/2,
-		W: kw,
-		H: kh,
-	}
-	rad := kh / 2
-
-	shadowAlpha := float32(0.26) + 0.08*energy
-	painter.Shadow(knob, rad, 0, 1+0.5*energy, 3+2*energy, 0, ui.RGBA(0, 0, 0, shadowAlpha))
-
-	if prefs.ReduceTransparency || energy <= 0.04 {
-		painter.Fill(knob, ui.RGB(255, 255, 255), rad)
-		if !prefs.ReduceTransparency {
-			rim := ui.RGBA(255, 255, 255, 0.85)
-			if dark {
-				rim = ui.RGBA(255, 255, 255, 0.55)
-			}
-			painter.Stroke(knob, rim, rad, 0.75)
-		}
-		return
-	}
-
-	// Open into a clear refracting glass lens as the knob swells and crosses.
-	tintAlpha := 0.92 - 0.68*energy
-	if tintAlpha < 0.20 {
-		tintAlpha = 0.20
-	}
-	glass.Paint(painter, knob, rad, glass.Glass{
-		Style: glass.Clear,
-		Tint:  ui.RGBA(255, 255, 255, tintAlpha),
-	})
-	rimAlpha := 0.55 + 0.30*energy
-	painter.Stroke(knob, ui.RGBA(255, 255, 255, rimAlpha), rad, 0.85)
+// glassScope returns the liquid glass scope matching Sonar's palette and
+// the window's Reduce Motion / Reduce Transparency preferences.
+func (a *App) glassScope(c *ui.Context) lg.GlassScope {
+	return glassui.Scope(a.palette, c.Preferences())
 }
 
 // glassActionButton builds an interactive Liquid Glass button for glass
-// dialogs and modal action footers. Prominent primary/destructive buttons use
-// tinted Liquid Glass; secondary buttons use clear/frosted neutral glass.
+// dialogs and modal action footers using the standalone liquid glass library.
+// Prominent primary/destructive buttons use tinted Liquid Glass; secondary
+// buttons use frosted neutral glass.
 func (a *App) glassActionButton(c *ui.Context, key, label string, kind glassControlKind) ui.Element {
-	p := a.palette
-	prefs := c.Preferences()
-	b := ui.ButtonBase(c.Key(key)).
-		Padding(6, 14).Radius(99).
-		Cursor(ui.CursorPointer).Label(label)
-
-	isProminent := kind == glassControlAccent || kind == glassControlDanger
-	fg := p.TextPrimary
-	if isProminent {
-		fg = ui.Hex("#FFFFFF")
+	scope := a.glassScope(c)
+	opts := lg.ButtonOptions{
+		Scope: &scope,
+		Key:   key,
+		Label: label,
 	}
-
-	if prefs.ReduceTransparency {
-		bg := p.BgActive
-		border := p.BorderDefault
-		switch kind {
-		case glassControlAccent:
-			bg = p.TechBlue
-			border = p.TechBlue
-			if b.Hovered() {
-				bg = p.TechBlueHover
-			}
-		case glassControlDanger:
-			bg = p.AccentDanger
-			border = p.AccentDanger
-			if b.Hovered() {
-				bg = p.AccentDanger.Alpha(0.88)
-			}
-		default:
-			if b.Hovered() {
-				bg = p.BgHover
-			}
-		}
-		if prefs.HighContrast {
-			border = p.BorderStrong
-		}
-		b.Background(bg).Border(1, border)
-	} else {
-		matKind := kind
-		if !isProminent && b.Hovered() {
-			matKind = glassControlHover
-		}
-		border := popupGlassBorder(p)
-		shadow := ui.RGBA(0, 0, 0, 0.24)
-		if !p.Dark {
-			shadow = ui.RGBA(15, 23, 42, 0.08)
-		}
-		if kind == glassControlAccent {
-			border = p.TechBlue.Alpha(0.55)
-		} else if kind == glassControlDanger {
-			border = p.AccentDanger.Alpha(0.55)
-		}
-		if prefs.HighContrast {
-			border = p.BorderStrong
-		}
-		b.Material(liquidGlassMaterialFor(p, matKind, true)).
-			Border(1, border).
-			Shadow(0, 2, 8, 0, shadow)
+	switch kind {
+	case glassControlAccent:
+		opts.Prominent = true
+	case glassControlDanger:
+		opts.Danger = true
 	}
+	return lg.Button(c, label, opts).Padding(0, 14).Radius(99)
+}
 
-	weight := 500
-	if isProminent {
-		weight = 600
+// glassButton builds a settings-page Liquid Glass button with the Sonar
+// palette. kind selects the accent/danger glass tint; icon is optional;
+// compact reduces padding for inline actions.
+func (a *App) glassButton(c *ui.Context, key any, label string, kind glassControlKind, icon *ui.SVG, compact bool) ui.Element {
+	scope := a.glassScope(c)
+	opts := lg.ButtonOptions{
+		Scope:   &scope,
+		Key:     key,
+		Label:   label,
+		Icon:    icon,
+		Compact: compact,
 	}
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(12.5).FontWeight(weight).TextColor(fg).SingleLine()
+	switch kind {
+	case glassControlAccent:
+		opts.Prominent = true
+	case glassControlDanger:
+		opts.Danger = true
+	}
+	return lg.Button(c, label, opts)
+}
+
+// glassPrimaryButton builds a prominent Liquid Glass button that keeps
+// Sonar's monochrome emphasis (light-on-dark in light mode, dark-on-light
+// in dark mode) instead of using the blue accent.
+func (a *App) glassPrimaryButton(c *ui.Context, key any, label string, icon *ui.SVG, compact bool) ui.Element {
+	scope := a.glassScope(c)
+	scope.Theme.Accent = a.palette.TextPrimary
+	scope.Theme.AccentText = a.palette.BgCanvas
+	return lg.Button(c, label, lg.ButtonOptions{
+		Scope:     &scope,
+		Key:       key,
+		Label:     label,
+		Icon:      icon,
+		Compact:   compact,
+		Prominent: true,
+	})
+}
+
+// glassIconButton builds a compact icon-only Liquid Glass button with an
+// accessible label and a circular hit target of the requested size.
+func (a *App) glassIconButton(c *ui.Context, key any, label string, icon *ui.SVG, size float32) ui.Element {
+	scope := a.glassScope(c)
+	if size <= 0 {
+		size = 28
+	}
+	return lg.Button(c, "", lg.ButtonOptions{
+		Scope:   &scope,
+		Key:     key,
+		Label:   label,
+		Icon:    icon,
+		Compact: true,
+	}).Width(size).Height(size).Padding(0).Radius(size / 2).Gap(0)
+}
+
+// glassCircleButton builds a circular icon-only Liquid Glass button for top
+// bar controls. The caller chooses the hit target size; the library Button
+// supplies the interactive glass, press spring and pointer highlight.
+func (a *App) glassCircleButton(c *ui.Context, key any, label string, icon *ui.SVG, size, iconSize float32, prominent bool) ui.Element {
+	scope := a.glassScope(c)
+	if size <= 0 {
+		size = topbarControlSize
+	}
+	if iconSize <= 0 {
+		iconSize = 15
+	}
+	opts := lg.ButtonOptions{
+		Scope:    &scope,
+		Label:    label,
+		Icon:     icon,
+		IconSize: iconSize,
+		Style:    lg.Style{Radius: size / 2},
+	}
+	if key != nil {
+		opts.Key = key
+	}
+	if prominent {
+		opts.Prominent = true
+	}
+	b := lg.Button(c, "", opts).Width(size).Height(size).Padding(0).Radius(size / 2)
+	shadow := topbarControlStyleFor(a.palette, c.Preferences(), topbarControlDefault).surface.shadow
+	return b.Shadow(0, topbarShadowOffsetY, topbarShadowBlur, 0, shadow)
+}
+
+// glassHighlight layers the library's pointer-following specular highlight
+// over a glass top bar group.
+func (a *App) glassHighlight(c *ui.Context, radius float32) ui.Element {
+	scope := a.glassScope(c)
+	return lg.Highlight(c, lg.HighlightOptions{Scope: &scope, Intensity: 0.26}).Radius(radius)
+}
+
+// glassSegmentedEl builds a Liquid Glass segmented control.
+func (a *App) glassSegmentedEl(c *ui.Context, key any, selected *int, labels []string, label string) ui.Element {
+	scope := a.glassScope(c)
+	return lg.Segmented(c.Key(key), selected, labels, lg.SegmentedOptions{
+		Scope: &scope,
+		Label: label,
+	})
+}
+
+// glassSegmented renders a Liquid Glass segmented control and reports
+// whether the selection changed this frame.
+func (a *App) glassSegmented(c *ui.Context, key any, selected *int, labels []string, label string) bool {
+	prev := *selected
+	a.glassSegmentedEl(c, key, selected, labels, label)
+	return *selected != prev
+}
+
+// glassSelect renders a Liquid Glass select pill for a flat option list.
+func (a *App) glassSelect(c *ui.Context, key any, value *string, options []lg.SelectOption, width float32, label string, leading func(*ui.Context, string), onOpenChange func(bool)) ui.Element {
+	scope := a.glassScope(c)
+	return lg.Select(c.Key(key), value, []lg.SelectGroup{{Options: options}}, lg.SelectOptions{
+		Scope:          &scope,
+		Label:          label,
+		Width:          width,
+		TriggerLeading: leading,
+		OnOpenChange:   onOpenChange,
+	})
+}
+
+// glassSearchField renders a Liquid Glass search pill.
+func (a *App) glassSearchField(c *ui.Context, key any, value *string, label, placeholder string) ui.Element {
+	scope := a.glassScope(c)
+	return lg.SearchField(c.Key(key), value, lg.SearchFieldOptions{
+		Scope:       &scope,
+		Label:       label,
+		Placeholder: placeholder,
+		FocusColor:  a.palette.AccentInfo,
+	})
+}
+
+// glassTextField renders a Liquid Glass text input pill.
+func (a *App) glassTextField(c *ui.Context, key any, value *string, label, placeholder string) ui.Element {
+	scope := a.glassScope(c)
+	return lg.TextField(c.Key(key), value, lg.TextFieldOptions{
+		Scope:       &scope,
+		Label:       label,
+		Placeholder: placeholder,
+		FocusColor:  a.palette.AccentInfo,
 	})
 }

@@ -812,7 +812,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, topBar ui.Element, l
 						a.dirTabCapsuleLayers(c, style)
 						content := ui.Row(c.Key("tab-content")).
 							Width(targetW).Height(topbarTabHeight).
-							Padding(0, 9, 0, 11).Gap(6).Shrink(0).AlignItems(ui.Center).
+							Padding(0, 10, 0, 12).Gap(7).Shrink(0).AlignItems(ui.Center).
 							ZIndex(1).Opacity(contentP)
 						if contentX := -dirTabFadeShift * (1 - contentP); contentX != 0 {
 							content.Translate(contentX, 0)
@@ -831,8 +831,8 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, topBar ui.Element, l
 							}
 						}
 						content.Children(func() {
-							dirTabIconElement(c, icon, fg, 13)
-							ui.Text(c, title).FontSize(12.5).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
+							dirTabIconElement(c, icon, fg, 14)
+							ui.Text(c, title).FontSize(13).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
 							if canClose {
 								closeBtn := a.topbarTabCloseButton(c)
 								if closeBtn.Clicked() {

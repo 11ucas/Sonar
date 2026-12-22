@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	lg "github.com/11ucas/mygo-liquid-glass"
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/i18n"
@@ -21,6 +22,7 @@ import (
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/shortcut"
+	"github.com/11ucas/sonar/internal/ui/glassui"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -1259,7 +1261,8 @@ func (a *App) viewEditorExportSettingsFields(c *ui.Context) {
 		}
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(p.TextSecondary).Shrink(0)
-			ui.Slider(c, &a.editorQuality, 1, 100).Grow(1).OnChange(func() { a.scheduleEditorEstimate() })
+			scope := glassui.Scope(p, c.Preferences())
+			lg.Slider(c, &a.editorQuality, 1, 100, lg.SliderOptions{Scope: &scope, Label: label}).Grow(1).OnChange(func() { a.scheduleEditorEstimate() })
 			ui.Text(c, fmt.Sprintf("%d", int(math.Round(a.editorQuality)))).FontSize(12).TextColor(p.TextPrimary).Width(28).SingleLine()
 		})
 	})

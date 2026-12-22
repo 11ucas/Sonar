@@ -267,7 +267,7 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	}
 	app.shortcutsQuery = "drag"
 	tt.Frame()
-	if !tt.HasText("Drag & Drop") || tt.HasText("Toggle sidebar") {
+	if !tt.HasText("Drag & Drop") || tt.HasText("Toggle preview pane") {
 		t.Fatalf("expected shortcuts filter 'drag' to show Drag & Drop and hide unrelated shortcuts")
 	}
 	app.shortcutsQuery = ""
@@ -941,10 +941,12 @@ func TestSettingsModalGeneralAndAppearance(t *testing.T) {
 	if !app.settingsLangOpen || !tt.HasText("中文") {
 		t.Fatalf("expected language Select dropdown to open with native '中文' option")
 	}
+	tt.Advance(450 * time.Millisecond)
 	if err := tt.Click("中文"); err != nil {
 		t.Fatalf("expected '中文' option to be selectable: %v", err)
 	}
 	tt.Frame()
+	tt.Advance(450 * time.Millisecond)
 	if app.Language() != i18n.LangZH || peer.Language() != i18n.LangZH {
 		t.Fatalf("expected both app and peer window to switch to zh-CN, got app=%s peer=%s", app.Language(), peer.Language())
 	}

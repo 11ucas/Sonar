@@ -84,6 +84,12 @@ jobs:
       - name: Run full pure-Go unit test suite (Linux)
         run: CGO_ENABLED=0 go test -v ./...
 
+      - name: Test liquid glass component module
+        run: |
+          cd liquidglass
+          go vet ./...
+          CGO_ENABLED=0 go test ./...
+
       - name: Install NSIS for Windows installer packaging test
         run: |
           sudo apt-get update -qq
@@ -126,6 +132,12 @@ jobs:
       - name: Run full unit test suite (macOS)
         run: CGO_ENABLED=0 go test -v ./...
 
+      - name: Test liquid glass component module
+        run: |
+          cd liquidglass
+          go vet ./...
+          CGO_ENABLED=0 go test ./...
+
       - name: Run lightweight core E2E suite (macOS)
         run: CGO_ENABLED=0 go test -tags=e2e -v -count=1 ./tests/e2e/...
 
@@ -142,6 +154,15 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+
+      - name: Test liquid glass component module
+        shell: powershell
+        run: |
+          Push-Location liquidglass
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test ./...
+          exit $LASTEXITCODE
 
       - name: Run Windows unit test suite and build binary
         shell: powershell

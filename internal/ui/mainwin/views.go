@@ -610,7 +610,7 @@ func (a *App) macTrafficLightInset(c *ui.Context) float32 {
 
 func (a *App) viewCollapsedSidebarControls(c *ui.Context, wsPadLeft float32) {
 	const (
-		btnW = float32(25) // iconBtn: 5px pad + 15px icon + 5px pad
+		btnW = topbarControlSize
 		gap  = float32(6)
 	)
 	if a.isMacChrome() {
@@ -1717,7 +1717,9 @@ func (a *App) kvRow(c *ui.Context, k, v string) {
 }
 
 func (a *App) iconBtn(c *ui.Context, icon *ui.SVG, tip string) ui.Element {
-	return a.styleIconButton(c, ui.Box(c), icon, tip)
+	b := a.glassCircleButton(c, nil, tip, icon, topbarControlSize, 15, false)
+	a.glassTooltip(c, b, tip)
+	return b
 }
 
 func (a *App) viewGitQuickOpenButton(c *ui.Context, t *Tab) {

@@ -82,13 +82,7 @@ func (a *App) viewSettingsDevices(c *ui.Context) {
 	ui.Column(c).Fill().Padding(6, 28, 22, 28).Gap(12).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Text(c, a.t("settings.devices_manage_title")).FontSize(12.5).FontWeight(500).TextColor(p.TextSecondary).Grow(1)
-			addBtn := ui.Row(c.Key("settings-devices-add")).Height(30).PaddingX(10).Gap(6).
-				Radius(7).Background(p.TextPrimary).Cursor(ui.CursorPointer).AlignItems(ui.Center).
-				Role(ui.RoleButton).Label(a.t("device.add_device"))
-			addBtn.Children(func() {
-				ui.Icon(c, theme.IconPlus).Size(12, 12).TextColor(p.BgCanvas)
-				ui.Text(c, a.t("device.add_device")).FontSize(12).FontWeight(500).TextColor(p.BgCanvas).SingleLine()
-			})
+			addBtn := a.glassPrimaryButton(c, "settings-devices-add", a.t("device.add_device"), theme.IconPlus, true)
 			if addBtn.Clicked() {
 				a.openAddHostModalFromSettings()
 			}
@@ -187,28 +181,9 @@ func (a *App) viewSettingsDeviceRow(c *ui.Context, device engine.HostDevice) {
 }
 
 func (a *App) deviceActionButton(c *ui.Context, key string, icon *ui.SVG, tip string, danger bool) ui.Element {
-	p := a.palette
-	btn := ui.Box(c.Key(key)).Size(26, 26).Radius(6).AlignItems(ui.Center).Justify(ui.Center).
-		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(tip)
+	_ = danger
+	btn := a.glassIconButton(c, key, tip, icon, 26)
 	a.glassTooltip(c, btn, tip)
-	if btn.Hovered() {
-		if danger {
-			btn.Background(p.BgHover)
-		} else {
-			btn.Background(p.BgHover)
-		}
-	}
-	col := p.TextMuted
-	if btn.Hovered() {
-		if danger {
-			col = p.AccentDanger
-		} else {
-			col = p.TextPrimary
-		}
-	}
-	btn.Children(func() {
-		ui.Icon(c, icon).Size(13, 13).TextColor(col)
-	})
 	return btn
 }
 

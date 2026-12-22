@@ -177,6 +177,7 @@ func (a *App) viewFeatureNavGroup(c *ui.Context, t *Tab) ui.Element {
 			a.focusPaneForTab(t)
 			a.goForward(t)
 		}
+		a.glassHighlight(c, 15)
 	})
 	return group
 }
@@ -203,7 +204,7 @@ func (a *App) featureNavButton(c *ui.Context, key string, icon *ui.SVG, tip stri
 	bg := b.AnimateColor("feature-nav-bg", targetBg, hoverColorAnim)
 	fg := b.AnimateColor("feature-nav-fg", targetFg, hoverColorAnim)
 	b.Background(bg).Children(func() {
-		ui.Icon(c, icon).Size(13, 13).TextColor(fg)
+		ui.Icon(c, icon).Size(14, 14).TextColor(fg)
 	})
 	return b
 }
@@ -266,8 +267,8 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 			curMode := a.effectiveViewMode(t)
 			segGrp := fmt.Sprintf("view-mode:%d", pane.ID)
 			segShell := ui.Row(c.Key(fmt.Sprintf("view-mode-group:%d", pane.ID))).
-				Shrink(0).Height(topbarControlSize).Padding(3).Radius(99).
-				AlignItems(ui.Center).Gap(2)
+				Shrink(0).Height(topbarControlSize).Padding(2).Radius(99).
+				AlignItems(ui.Center).Gap(3)
 			segShell = a.styleTopbarGlassSurface(c, segShell,
 				topbarControlStyleFor(p, prefs, topbarControlDefault).surface,
 				topbarControlGlassMaterialFor(p, topbarControlDefault, !searchOpen),
@@ -295,11 +296,12 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 					a.markWindowInteracted()
 					a.SetViewModeForTab(t, ViewGallery)
 				}
+				a.glassHighlight(c, 15)
 			})
 
 			actions := ui.Row(c.Key(fmt.Sprintf("feature-actions:%d", pane.ID))).
 				Shrink(0).Height(topbarControlSize).Padding(dirPaneFeatureGroupPad).Radius(99).
-				AlignItems(ui.Center).Gap(0)
+				AlignItems(ui.Center).Gap(2)
 			actions = a.styleTopbarGlassSurface(c, actions,
 				topbarControlStyleFor(p, prefs, topbarControlDefault).surface,
 				topbarControlGlassMaterialFor(p, topbarControlDefault, !searchOpen),
@@ -320,6 +322,7 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 						a.openDirectorySearch(t)
 					}
 				}
+				a.glassHighlight(c, 15)
 			})
 		})
 
