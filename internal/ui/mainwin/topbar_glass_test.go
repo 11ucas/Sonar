@@ -734,6 +734,8 @@ func TestFeatureBarExpandAndCollapseSpringMotion(t *testing.T) {
 	app.navigateTo(app.curTab(), app.curTab().HostID, dirB, "")
 	app.switchDirTab(pane.ID, 0)
 	tt.Frame()
+	tt.Advance(700 * time.Millisecond)
+	tt.Frame()
 	tt.Frame()
 	tab0Rest, _ := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(pane.Tabs[0]))
 	tt.ClickAt(tab0Rest.Bounds.X+tab0Rest.Bounds.W/2, tab0Rest.Bounds.Y+tab0Rest.Bounds.H/2)
