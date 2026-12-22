@@ -78,6 +78,7 @@ type DirPane struct {
 	featureExpandLeft    float32
 	featureExpandRight   float32
 	tabDrag              dirTabDragState
+	tabMotion            dirTabMotionState
 }
 
 type dirTabDragState struct {
