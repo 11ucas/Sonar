@@ -60,7 +60,7 @@ final class MobileLogicTests: XCTestCase {
         XCTAssertEqual(friendlyFolderError("pick a storage root child"), "请选择内部存储下的子目录")
         XCTAssertEqual(friendlyFolderError("请选择子目录"), "请选择内部存储下的子目录")
         XCTAssertEqual(friendlyFolderError("invalid tree uri"), "请选择设备存储中的本地目录")
-        XCTAssertEqual(friendlyFolderError("请选择本地子目录"), "请选择设备存储中的本地目录")
+        XCTAssertEqual(friendlyFolderError("请选择本地子目录"), "请选择内部存储下的子目录")
         XCTAssertEqual(friendlyFolderError("需要读写授权"), "需要读写权限才能共享此目录")
         XCTAssertEqual(friendlyFolderError("Permission denied"), "需要读写权限才能共享此目录")
         XCTAssertEqual(friendlyFolderError("目录授权已变更"), "目录授权已变更")

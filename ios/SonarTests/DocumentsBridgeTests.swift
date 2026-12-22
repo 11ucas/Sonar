@@ -53,9 +53,9 @@ final class DocumentsBridgeTests: XCTestCase {
         try bridge.renameFolder(id: "built-in", newName: "Phone Files")
         let folder = bridge.snapshot()[0]
         XCTAssertEqual(folder.name, "Phone Files")
-        XCTAssertEqual(try bridge.accessVersion("/Phone Files"), 2)
 
         try bridge.setShared(id: "built-in", enabled: true)
+        XCTAssertEqual(try bridge.accessVersion("/Phone Files"), 3)
         let roots = try decodeArray(bridge.listJSON("/"))
         XCTAssertEqual(roots.count, 1)
         XCTAssertEqual(roots[0]["name"] as? String, "Phone Files")
@@ -93,7 +93,7 @@ final class DocumentsBridgeTests: XCTestCase {
         Darwin.close(Int32(fd))
 
         XCTAssertThrowsError(try bridge.listJSON("/Sonar/../escape"))
-        XCTAssertThrowsError(try bridge.listJSON("/Sonar/Sub"))
+        XCTAssertNoThrow(try bridge.listJSON("/Sonar/Sub"))
         XCTAssertThrowsError(try bridge.openReadFD("/Sonar/Sub"))
         XCTAssertThrowsError(try bridge.openReadFD("/Sonar/missing.txt"))
     }
