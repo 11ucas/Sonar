@@ -512,6 +512,7 @@ type App struct {
 	syncFolderPickerOpen        bool
 	syncFolderPicker            *syncFolderPickerState
 	syncTargetConnecting        map[provider.HostID]bool
+	syncTargetConnectingMu      sync.Mutex
 	syncPickerTargetDeviceOnly  bool
 	pickSyncSourceDirFn         func(defaultDir string) (string, bool)
 	unsubSync                   func()
