@@ -6,7 +6,9 @@
   placeholder, width, disabled, password masking, submit and change callbacks.
 - `SearchField`: added `Disabled` and `AutoFocus` options.
 - `Select`: added `Height` for compact triggers, `Disabled`, a generic
-  `TriggerLeading` builder for custom leading content, and `OnOpenChange`.
+  `TriggerLeading` builder for custom leading content, and `OnOpenChange`;
+  narrow lists hide the empty icon gutter when no option has an icon so short
+  labels and the selected check mark stay readable.
 - `Menu`: added icon-only triggers (`IconOnly`) and `OnOpenChange`; `Switch`
   now applies pointer and keyboard changes to the caller's binding during the
   next build even when the binding is a local copy.

@@ -387,7 +387,7 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 
 		// Footer
 		ui.Row(c).FillWidth().Padding(12, 20).AlignItems(ui.Center).Justify(ui.End).Gap(8).
-			Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
+			BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
 			cancelBtn := a.glassButton(c, "add-host-cancel", a.t("dialog.cancel"), glassControlNeutral, nil, true).Disabled(a.addHostBusy)
 			if cancelBtn.Clicked() && !a.addHostBusy {
 				a.closeHostModal()

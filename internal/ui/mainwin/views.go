@@ -413,26 +413,28 @@ func (a *App) viewDeviceSelector(c *ui.Context) {
 	p := a.palette
 	curHost := a.currentHostInfo()
 
-	selectorBtn := ui.Row(c.Key("device-selector-trigger")).FillWidth().Height(topbarControlSize).PaddingX(10).Gap(7).
-		AlignItems(ui.Center).Radius(99).
+	selectorBtn := ui.Row(c.Key("device-selector-trigger")).FillWidth().Height(32).PaddingX(9).Gap(7).
+		AlignItems(ui.Center).Radius(7).
 		Cursor(ui.CursorPointer)
 	a.glassTooltip(c, selectorBtn, a.t("device.selector_tip"))
 
-	state := topbarControlDefault
+	targetBg := p.BgHover
+	targetBorder := p.BorderSubtle
 	if a.deviceMenuOpen {
-		state = topbarControlNeutralActive
+		targetBg = p.BgActive
+		targetBorder = p.BorderStrong
 	} else if selectorBtn.Hovered() {
-		state = topbarControlHover
+		targetBg = p.BgActive
+		targetBorder = p.BorderDefault
 	}
-	style := topbarControlStyleFor(p, c.Preferences(), state)
-	selectorBtn = a.styleTopbarGlassSurface(c, selectorBtn, style.surface, topbarControlGlassMaterialFor(p, state, true), true)
+	triggerBg := selectorBtn.AnimateColor("bg", targetBg, hoverColorAnim)
+	triggerBorder := selectorBtn.AnimateColor("border", targetBorder, hoverColorAnim)
 
-	selectorBtn.Children(func() {
+	selectorBtn.Background(triggerBg).Border(1, triggerBorder).Children(func() {
 		ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
 		ui.Text(c, a.hostDisplayName(curHost)).FontSize(12.5).FontWeight(600).
 			TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
 		a.viewAnimatedChevron(c, "device-selector-chevron", a.deviceMenuOpen, 12, p.TextMuted)
-		a.glassHighlight(c, 15)
 	})
 	if selectorBtn.Clicked() {
 		a.deviceMenuOpen = !a.deviceMenuOpen

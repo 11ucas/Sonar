@@ -311,3 +311,30 @@ func TestDefaultControlHeightsAreUnified(t *testing.T) {
 		t.Fatalf("switch bounds = (%+v, %v), want 40x22", sw.Bounds, ok)
 	}
 }
+
+func TestSelectNarrowListKeepsSelectedLabelVisible(t *testing.T) {
+	scope := NewScope(DefaultTheme(true))
+	value := "KB"
+	view := func(c *ui.Context) {
+		ui.Box(c).Fill().Padding(24).Width(260).Children(func() {
+			Select(c, &value, []SelectGroup{{Options: []SelectOption{
+				{Value: "KB", Label: "KB"},
+				{Value: "MB", Label: "MB"},
+				{Value: "GB", Label: "GB"},
+			}}}, SelectOptions{Scope: &scope, Label: "Unit", Width: 84})
+		})
+	}
+	tt := ui.NewTester(view, 320, 260)
+	tt.Click("Unit")
+	tt.Frame()
+	tt.Advance(500 * time.Millisecond)
+	for _, label := range []string{"KB", "MB", "GB"} {
+		info, ok := tt.AccessByRole(ui.RoleOption, label)
+		if !ok {
+			t.Fatalf("missing option %q: %v", label, tt.Texts())
+		}
+		if info.Bounds.W < 40 {
+			t.Fatalf("option %q bounds = %+v, want readable width", label, info.Bounds)
+		}
+	}
+}

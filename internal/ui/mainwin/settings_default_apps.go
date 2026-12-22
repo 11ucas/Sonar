@@ -417,7 +417,7 @@ func (a *App) viewAppPickerModal(c *ui.Context) {
 
 		// Footer
 		ui.Row(c).FillWidth().Padding(12, 18).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-			Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
+			BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
 			browseBtn := a.glassButton(c, "app-picker-browse", a.t("settings.app_picker_browse"), glassControlNeutral, nil, true)
 			if browseBtn.Clicked() {
 				a.browseCustomAppForCategory()

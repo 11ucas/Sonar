@@ -269,8 +269,7 @@ func (a *App) viewSyncEditModal(c *ui.Context) {
 				// 1. Source folder
 				ui.Column(c).FillWidth().Gap(5).Children(func() {
 					ui.Text(c, a.t("sync.field_source")).FontSize(12.5).FontWeight(600).TextColor(p.TextPrimary)
-					srcRow := ui.Row(c.Key("sync-source-row")).FillWidth().Height(36).PaddingX(9).Gap(8).
-						AlignItems(ui.Center).Radius(8).Background(p.BgCanvas).Border(1, p.BorderSubtle)
+					srcRow := ui.Row(c.Key("sync-source-row")).FillWidth().AlignItems(ui.Center).Gap(8)
 					srcRow.Children(func() {
 						ui.Icon(c, theme.IconFolder).Size(14, 14).TextColor(p.TextSecondary)
 						if draft.SourcePath != "" {
@@ -336,8 +335,7 @@ func (a *App) viewSyncEditModal(c *ui.Context) {
 					ui.Text(c, a.t("sync.field_target_folder")).FontSize(12.5).FontWeight(600).TextColor(p.TextPrimary).Padding(6, 0, 0, 0)
 					online, writable, exists := a.syncDraftTargetBrowseInfo()
 					canBrowse := draft.TargetHostID != "" && exists && online && writable
-					tgtRow := ui.Row(c.Key("sync-target-row")).FillWidth().Height(36).PaddingX(9).Gap(8).
-						AlignItems(ui.Center).Radius(8).Background(p.BgCanvas).Border(1, p.BorderSubtle)
+					tgtRow := ui.Row(c.Key("sync-target-row")).FillWidth().AlignItems(ui.Center).Gap(8)
 					tgtRow.Children(func() {
 						ui.Icon(c, theme.IconFolder).Size(14, 14).TextColor(p.TextSecondary)
 						if draft.TargetPath != "" {
@@ -431,11 +429,11 @@ func (a *App) syncDraftTargetBrowseInfo() (online bool, writable bool, exists bo
 
 func (a *App) viewSyncTimingCard(c *ui.Context, key, value, title, desc string, selected bool, onClick func()) {
 	p := a.palette
-	card := ui.Column(c.Key(key)).Grow(1).MinWidth(0).Padding(10, 12).Gap(3).Radius(8).
+	card := ui.Column(c.Key(key)).Grow(1).MinWidth(0).Padding(10, 12).Gap(3).Radius(10).
 		Background(p.BgCanvas).Border(1, p.BorderSubtle).Cursor(ui.CursorPointer).
 		Role(ui.RoleButton).Label(title)
 	if selected {
-		card.Background(p.BgActive).Border(1, p.TechBlue)
+		card.Background(p.BgActive).Border(1, p.BorderStrong)
 	} else if card.Hovered() {
 		card.Border(1, p.BorderStrong)
 	}
@@ -468,8 +466,7 @@ func (a *App) viewSyncRuleEditor(c *ui.Context, key, title, desc, emptyText stri
 		for idx := range *rules {
 			rule := &(*rules)[idx]
 			rowKey := fmt.Sprintf("sync-rule:%s:%d", key, idx)
-			row := ui.Row(c.Key(rowKey)).FillWidth().Padding(4, 8).Gap(6).AlignItems(ui.Center).
-				Radius(7).Background(p.BgCanvas).Border(1, p.BorderSubtle)
+			row := ui.Row(c.Key(rowKey)).FillWidth().AlignItems(ui.Center).Gap(8)
 			row.Children(func() {
 				typeLabel := a.t("sync.rule_type_glob")
 				switch rule.Type {
@@ -478,9 +475,8 @@ func (a *App) viewSyncRuleEditor(c *ui.Context, key, title, desc, emptyText stri
 				case sonarsync.RuleSize:
 					typeLabel = a.t("sync.rule_type_size")
 				}
-				ui.Box(c).Padding(2, 6).Radius(4).Background(p.BgActive).Children(func() {
-					ui.Text(c, typeLabel).FontSize(10.5).FontWeight(500).TextColor(p.TextSecondary).SingleLine()
-				})
+				ui.Text(c, typeLabel).FontSize(11.5).FontWeight(500).TextColor(p.TextMuted).
+					Width(34).Shrink(0).SingleLine()
 				switch rule.Type {
 				case sonarsync.RuleGlob:
 					a.syncInputFrame(c, rowKey+":glob", &rule.Pattern, a.t("sync.rule_glob_placeholder"), 0)
@@ -675,7 +671,7 @@ func (a *App) viewSyncFolderPickerModal(c *ui.Context) {
 
 		// Path bar
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			upBtn := a.glassIconButton(c, "sync-picker-up", a.t("transfer.picker_up"), theme.IconBack, 34)
+			upBtn := a.glassIconButton(c, "sync-picker-up", a.t("transfer.picker_up"), theme.IconBack, 32)
 			a.glassTooltip(c, upBtn, a.t("transfer.picker_up"))
 			if upBtn.Clicked() && prov != nil {
 				a.loadSyncPickerDir(formatRemoteParentDir(prov, st.CurrentDir))
@@ -692,7 +688,7 @@ func (a *App) viewSyncFolderPickerModal(c *ui.Context) {
 					}
 				},
 			}).Grow(1).MinWidth(0)
-			refBtn := a.glassIconButton(c, "sync-picker-refresh", a.t("transfer.btn_retry"), theme.IconRefresh, 34)
+			refBtn := a.glassIconButton(c, "sync-picker-refresh", a.t("transfer.btn_retry"), theme.IconRefresh, 32)
 			a.glassTooltip(c, refBtn, a.t("transfer.btn_retry"))
 			if refBtn.Clicked() {
 				a.loadSyncPickerDir(st.CurrentDir)

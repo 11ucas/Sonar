@@ -94,6 +94,7 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 	rowCenters := map[string]float32{}
 	cursor := innerPad
 	groupCount := 0
+	hasOptionIcons := false
 	for _, g := range groups {
 		if len(g.Options) == 0 {
 			continue
@@ -107,6 +108,9 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 			cursor += selectGroupH
 		}
 		for _, o := range g.Options {
+			if o.Icon != nil {
+				hasOptionIcons = true
+			}
 			rowCenters[o.Value] = cursor + selectOptionH/2
 			cursor += selectOptionH
 		}
@@ -336,10 +340,12 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 									textColor = t.TextMuted.Alpha(0.6)
 								}
 								item.Children(func() {
-									if option.Icon != nil {
-										ui.Icon(c, option.Icon).Size(15, 15).TextColor(textColor)
-									} else {
-										ui.Box(c).Size(15, 15)
+									if hasOptionIcons {
+										if option.Icon != nil {
+											ui.Icon(c, option.Icon).Size(15, 15).TextColor(textColor)
+										} else {
+											ui.Box(c).Size(15, 15)
+										}
 									}
 									txt := ui.Text(c, label).FontSize(13).TextColor(textColor).SingleLine().Grow(1)
 									if selected {
