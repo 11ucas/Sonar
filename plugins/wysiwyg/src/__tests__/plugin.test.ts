@@ -185,6 +185,7 @@ describe('Markdown 插件集成', () => {
       expect(d.querySelector('#wyEditor .ProseMirror')?.classList.contains('wy-prosemirror')).toBe(true);
       let primary = h.toolbarSpecs[h.toolbarSpecs.length - 1].primary;
       expect(primary.map((i: any) => i.id)).toEqual(['save', 'source']);
+      expect(h.dirtyStates[h.dirtyStates.length - 1]).toBe(false);
       expect(primary.find((i: any) => i.id === 'source').active).toBe(false);
 
       h.toolbar('source');

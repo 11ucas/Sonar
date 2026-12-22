@@ -46,20 +46,20 @@
 
 /* ---------- 任务列表 ---------- */
 .wy-prosemirror ul[data-type="taskList"] { list-style: none; padding-left: 4px; margin: 10px 0; }
-.wy-prosemirror ul[data-type="taskList"] li[data-type="taskItem"] { display: flex; align-items: flex-start; gap: 8px; margin: 4px 0; padding: 0; }
-.wy-prosemirror ul[data-type="taskList"] li[data-type="taskItem"] > label { flex-shrink: 0; display: inline-flex; align-items: center; margin-top: 5px; user-select: none; }
-.wy-prosemirror ul[data-type="taskList"] li[data-type="taskItem"] > label input[type="checkbox"] {
+.wy-prosemirror ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 8px; margin: 4px 0; padding: 0; }
+.wy-prosemirror ul[data-type="taskList"] li > label { flex-shrink: 0; display: inline-flex; align-items: center; margin-top: 5px; user-select: none; }
+.wy-prosemirror ul[data-type="taskList"] li > label input[type="checkbox"] {
   appearance: none; -webkit-appearance: none; width: 14px; height: 14px; margin: 0;
   border: 1.5px solid var(--border-strong); border-radius: 4px; background: transparent; cursor: pointer; position: relative;
 }
-.wy-prosemirror ul[data-type="taskList"] li[data-type="taskItem"] > label input[type="checkbox"]:checked { background: var(--accent-info); border-color: var(--accent-info); }
-.wy-prosemirror ul[data-type="taskList"] li[data-type="taskItem"] > label input[type="checkbox"]:checked::after {
+.wy-prosemirror ul[data-type="taskList"] li > label input[type="checkbox"]:checked { background: var(--accent-info); border-color: var(--accent-info); }
+.wy-prosemirror ul[data-type="taskList"] li > label input[type="checkbox"]:checked::after {
   content: ''; position: absolute; left: 3.5px; top: 1px; width: 4px; height: 8px;
   border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
 }
-.wy-prosemirror ul[data-type="taskList"] li[data-type="taskItem"] > div { flex: 1; min-width: 0; }
-.wy-prosemirror ul[data-type="taskList"] li[data-type="taskItem"] > div > p { margin: 3px 0; }
-.wy-prosemirror ul[data-type="taskList"] li[data-type="taskItem"][data-checked="true"] > div { color: var(--text-secondary); }
+.wy-prosemirror ul[data-type="taskList"] li > div { flex: 1; min-width: 0; }
+.wy-prosemirror ul[data-type="taskList"] li > div > p { margin: 3px 0; }
+.wy-prosemirror ul[data-type="taskList"] li[data-checked="true"] > div { color: var(--text-secondary); }
 
 /* ---------- 表格 ---------- */
 .wy-prosemirror .tableWrapper { overflow-x: auto; margin: 14px 0; }
@@ -231,7 +231,7 @@
 .wy-table-bar button.confirming, .wy-bubble-bar button.confirming { background: var(--accent-danger); color: #fff; }
 .bar-sep { width: 1px; height: 16px; background: var(--border-default); margin: 0 3px; flex-shrink: 0; }
 .wy-bubble-bar { flex-direction: column; align-items: stretch; }
-.bubble-main-row { display: contents; }
+.bubble-main-row { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; }
 .bubble-link-row { display: flex; align-items: center; gap: 4px; }
 .bubble-link-row input {
   width: 220px; height: 26px; box-sizing: border-box; padding: 0 8px; border-radius: 5px;

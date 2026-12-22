@@ -214,7 +214,6 @@ export class BubbleToolbarController {
     // 主工具条容器（保持按钮引用，点击格式按钮可连点叠加并实时高亮）
     this.mainRow = document.createElement('div');
     this.mainRow.className = 'bubble-main-row';
-    this.mainRow.style.display = 'contents';
 
     const formatItems: Array<{
       key: Exclude<FormatKey, 'link'>;
