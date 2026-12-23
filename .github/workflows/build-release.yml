@@ -214,6 +214,43 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK"
           cp "$APK" "dist/Sonar-${SONAR_ANDROID_VERSION}-android.apk"
 
+      - name: Check iOS signing configuration
+        id: ios-signing-check
+        if: ${{ inputs.channel != 'alpha' }}
+        env:
+          SONAR_IOS_CERT_P12_B64: ${{ secrets.SONAR_IOS_CERT_P12_B64 }}
+        run: |
+          if [ -n "${SONAR_IOS_CERT_P12_B64:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::iOS signing secrets are not configured; skipping TestFlight upload."
+          fi
+
+      - name: Set up iOS code signing
+        if: steps.ios-signing-check.outputs.enabled == 'true'
+        env:
+          SONAR_IOS_CERT_P12_B64: ${{ secrets.SONAR_IOS_CERT_P12_B64 }}
+          SONAR_IOS_CERT_PASSWORD: ${{ secrets.SONAR_IOS_CERT_PASSWORD }}
+          SONAR_IOS_PROFILE_B64: ${{ secrets.SONAR_IOS_PROFILE_B64 }}
+          SONAR_APPSTORE_CONNECT_KEY_P8_B64: ${{ secrets.SONAR_APPSTORE_CONNECT_KEY_P8_B64 }}
+        run: ./ios/ci-signing.sh setup
+
+      - name: Build and upload iOS to TestFlight
+        if: steps.ios-signing-check.outputs.enabled == 'true'
+        env:
+          SONAR_IOS_TEAM_ID: ${{ vars.SONAR_IOS_TEAM_ID || '3R35JXWR94' }}
+          SONAR_IOS_PROFILE_NAME: ${{ vars.SONAR_IOS_PROFILE_NAME || 'Sonar App Store Distribution' }}
+          SONAR_APPSTORE_CONNECT_KEY_ID: ${{ secrets.SONAR_APPSTORE_CONNECT_KEY_ID }}
+          SONAR_APPSTORE_CONNECT_ISSUER_ID: ${{ secrets.SONAR_APPSTORE_CONNECT_ISSUER_ID }}
+          MARKETING_VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: ./ios/package-ios.sh
+
+      - name: Clean up iOS code signing
+        if: always() && steps.ios-signing-check.outputs.enabled == 'true'
+        run: ./ios/ci-signing.sh cleanup
+
       - name: Generate SHA256SUMS.txt
         run: |
           cd dist
