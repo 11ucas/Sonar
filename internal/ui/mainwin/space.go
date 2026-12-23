@@ -2,6 +2,7 @@ package mainwin
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"time"
@@ -40,6 +41,74 @@ func (a *App) IsSpaceWindow() bool { return a != nil && a.spaceWindow }
 // Sonar Space window.
 func (a *App) SetOpenSpaceWindowHandler(fn func()) {
 	a.openSpaceWindowFn = fn
+}
+
+// SetSpaceAlreadyStagedHandler configures an optional callback invoked when a
+// user tries to stage items that are already present in Sonar Space.
+func (a *App) SetSpaceAlreadyStagedHandler(fn func()) {
+	a.spaceAlreadyStagedFn = fn
+}
+
+func (a *App) notifySpaceAlreadyStaged() {
+	if a != nil && a.spaceAlreadyStagedFn != nil {
+		go a.spaceAlreadyStagedFn()
+	}
+}
+
+// SpaceNotchEnabled reports whether the macOS notch drag-to-stage animation is enabled.
+func (a *App) SpaceNotchEnabled() bool {
+	if a == nil || a.eng == nil || a.eng.Config == nil {
+		return true
+	}
+	return a.eng.Config.SpaceNotchEnabled
+}
+
+// SetSpaceNotchEnabled updates the macOS notch drag-to-stage animation preference,
+// persists it, and notifies peer windows / the process-wide HUD controller.
+func (a *App) SetSpaceNotchEnabled(enabled bool) {
+	if a == nil || a.eng == nil || a.eng.Config == nil {
+		return
+	}
+	if a.eng.Config.SpaceNotchEnabled == enabled {
+		return
+	}
+	a.eng.Config.SpaceNotchEnabled = enabled
+	a.saveConfigAsync()
+	a.notifyPrefsChanged()
+}
+
+// SonarDragFormatString returns the MIME format used by cross-window and remote
+// Sonar file drags so external drop targets such as the macOS notch HUD can
+// accept them without importing mainwin.
+func SonarDragFormatString() string {
+	return string(sonarDragFormat)
+}
+
+// DecodeSonarDragRefs decodes raw sonarDragFormat bytes into staging-space refs.
+func DecodeSonarDragRefs(raw []byte) ([]spacepkg.Ref, bool) {
+	if len(raw) == 0 {
+		return nil, false
+	}
+	var payload DragPayload
+	if err := json.Unmarshal(raw, &payload); err != nil || payload.HostID == "" || len(payload.Paths) == 0 {
+		return nil, false
+	}
+	refs := make([]spacepkg.Ref, 0, len(payload.Paths))
+	for _, p := range payload.Paths {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		refs = append(refs, spacepkg.Ref{
+			HostID: payload.HostID,
+			Path:   p,
+			Name:   spaceBaseName(p),
+			IsDir:  payload.IsDir,
+		})
+	}
+	if len(refs) == 0 {
+		return nil, false
+	}
+	return refs, true
 }
 
 // ShowSpaceView focuses an existing Space window and switches it back to the
@@ -411,6 +480,7 @@ func (a *App) addSpaceRefs(refs []spacepkg.Ref) {
 	}
 	if len(res.Added) == 0 {
 		a.statusNote = a.t("space.already_staged")
+		a.notifySpaceAlreadyStaged()
 	} else if len(res.Added) == 1 {
 		a.statusNote = a.tf("space.added_one", res.Added[0].Name)
 	} else {
@@ -484,6 +554,7 @@ func (a *App) toggleSpaceForEntries(ents []provider.Entry) {
 	}
 	if added == 0 {
 		a.statusNote = a.t("space.already_staged")
+		a.notifySpaceAlreadyStaged()
 	} else if added == 1 {
 		a.statusNote = a.t("space.added_many_one")
 	} else {

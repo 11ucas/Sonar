@@ -176,3 +176,37 @@ func TestSpaceMenuOffersRemoveFromSpace(t *testing.T) {
 		t.Fatalf("remove left %d items", len(items))
 	}
 }
+
+func TestDecodeSonarDragRefsAndAlreadyStagedHandler(t *testing.T) {
+	raw := encodeSonarDragPayload(DragPayload{
+		HostID: "ssh-dev",
+		Paths:  []string{"/home/dev/report.pdf", " "},
+		IsDir:  false,
+	})
+	refs, ok := DecodeSonarDragRefs(raw)
+	if !ok || len(refs) != 1 {
+		t.Fatalf("DecodeSonarDragRefs = %+v, %v", refs, ok)
+	}
+	if refs[0].HostID != "ssh-dev" || refs[0].Path != "/home/dev/report.pdf" || refs[0].Name != "report.pdf" {
+		t.Fatalf("unexpected decoded ref: %+v", refs[0])
+	}
+	if _, ok := DecodeSonarDragRefs([]byte("invalid")); ok {
+		t.Fatal("expected invalid payload to fail decode")
+	}
+
+	app, _, home, _ := newSpaceTestApp(t, "zh-CN")
+	notified := make(chan struct{}, 2)
+	app.SetSpaceAlreadyStagedHandler(func() { notified <- struct{}{} })
+	src := filepath.Join(home, "dup.txt")
+	if err := os.WriteFile(src, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ref := spacepkg.Ref{HostID: provider.LocalHostID, Path: src, Name: "dup.txt"}
+	app.addSpaceRefs([]spacepkg.Ref{ref})
+	app.addSpaceRefs([]spacepkg.Ref{ref})
+	select {
+	case <-notified:
+	case <-time.After(time.Second):
+		t.Fatal("expected already-staged callback on duplicate add")
+	}
+}

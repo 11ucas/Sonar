@@ -3,6 +3,7 @@
 package spacehud
 
 import (
+	"encoding/hex"
 	"sync"
 	"unsafe"
 
@@ -45,6 +46,22 @@ func nsString(s string) objc.ID {
 	return objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), unsafe.Pointer(&b[0]))
 }
 
+func goString(id objc.ID) string {
+	if id == 0 {
+		return ""
+	}
+	ptr := id.Send(objc.RegisterName("UTF8String"))
+	if ptr == 0 {
+		return ""
+	}
+	p := (*byte)(unsafe.Pointer(ptr))
+	var n int
+	for *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 {
+		n++
+	}
+	return string(unsafe.Slice(p, n))
+}
+
 // kvcFloats reads a struct property through KVC, which boxes structs in NSValue
 // and avoids architecture-specific objc_msgSend struct-return conventions.
 func kvcFloats(o objc.ID, key string, count int) ([]float64, bool) {
@@ -72,54 +89,147 @@ func readScreenMetrics() screenMetrics {
 	return out
 }
 
+// readScreenMetricsRaw scans all connected NSScreens and returns metrics for
+// the display that has a physical camera notch. Returns HasNotch=false when
+// no notched display is active (e.g. non-notch Mac or clamshell external setup).
 func readScreenMetricsRaw() screenMetrics {
 	ensureDarwinHUD()
 	var out screenMetrics
-	out.BarHeight = 36
-	func() {
-		screens := objc.ID(objc.GetClass("NSScreen")).Send(objc.RegisterName("screens"))
-		if screens == 0 {
-			return
-		}
-		n := int(screens.Send(objc.RegisterName("count")))
-		if n <= 0 {
-			return
-		}
-		scr := screens.Send(objc.RegisterName("objectAtIndex:"), uintptr(0))
+	screens := objc.ID(objc.GetClass("NSScreen")).Send(objc.RegisterName("screens"))
+	if screens == 0 {
+		return out
+	}
+	n := int(screens.Send(objc.RegisterName("count")))
+	for i := 0; i < n; i++ {
+		scr := screens.Send(objc.RegisterName("objectAtIndex:"), uintptr(i))
 		if scr == 0 {
-			return
+			continue
 		}
-		var frameH, frameY, frameW, visibleH, visibleY float64
-		if f, ok := kvcFloats(scr, "frame", 4); ok {
-			// NSRect: origin.x, origin.y, size.width, size.height (bottom-left origin)
-			frameY, frameH, frameW = f[1], f[3], f[2]
-		}
-		if f, ok := kvcFloats(scr, "visibleFrame", 4); ok {
-			visibleY, visibleH = f[1], f[3]
-		}
-		if frameH > 0 {
-			out.MenuBarHeight = float32(frameH + frameY - (visibleH + visibleY))
-			if out.MenuBarHeight < 0 {
-				out.MenuBarHeight = 0
-			}
+		frame, okF := kvcFloats(scr, "frame", 4)
+		if !okF || frame[2] <= 0 || frame[3] <= 0 {
+			continue
 		}
 		insets, hasInsets := kvcFloats(scr, "safeAreaInsets", 4)
 		left, okL := kvcFloats(scr, "auxiliaryTopLeftArea", 4)
 		right, okR := kvcFloats(scr, "auxiliaryTopRightArea", 4)
-		if hasInsets && okL && okR && insets[0] > 0 && left[2] > 0 && right[2] > 0 {
-			// The auxiliary top areas cover the usable menu bar left and right of
-			// the physical notch; what remains in the middle is the notch.
-			gap := frameW - (left[2] + right[2])
-			if gap > 40 && gap < 400 {
-				out.HasNotch = true
-				out.NotchWidth = float32(gap)
-				out.BarHeight = float32(insets[0])
+		if !hasInsets || !okL || !okR || insets[0] <= 0 || left[2] <= 0 || right[2] <= 0 {
+			continue
+		}
+		// The auxiliary top areas cover the usable menu bar left and right of
+		// the physical notch; what remains in the middle is the notch.
+		gap := frame[2] - (left[2] + right[2])
+		if gap <= 40 || gap >= 400 {
+			continue
+		}
+		barH := float32(insets[0])
+		if barH < 28 {
+			barH = 28
+		}
+		out.HasNotch = true
+		out.NotchWidth = float32(gap)
+		out.BarHeight = barH
+		out.AppKitX = float32(frame[0])
+		out.AppKitY = float32(frame[1])
+		out.ScreenW = float32(frame[2])
+		out.ScreenH = float32(frame[3])
+		if vis, okV := kvcFloats(scr, "visibleFrame", 4); okV {
+			mb := float32((frame[1] + frame[3]) - (vis[1] + vis[3]))
+			if mb > 0 {
+				out.MenuBarHeight = mb
 			}
 		}
-	}()
-	if out.BarHeight < 28 {
-		out.BarHeight = 28
+		return out
 	}
+	return out
+}
+
+func pollFileDragState(sonarDragFormat string) dragPollState {
+	var out dragPollState
+	mygo.RunOnMain(func() {
+		out = pollFileDragStateRaw(sonarDragFormat)
+	})
+	return out
+}
+
+func pollFileDragStateRaw(sonarDragFormat string) dragPollState {
+	ensureDarwinHUD()
+	var out dragPollState
+	evCls := objc.GetClass("NSEvent")
+	if evCls != 0 {
+		mask := uint(objc.ID(evCls).Send(objc.RegisterName("pressedMouseButtons")))
+		out.MouseDown = (mask & 1) != 0
+	}
+	pbCls := objc.GetClass("NSPasteboard")
+	if pbCls == 0 {
+		return out
+	}
+	pb := objc.ID(pbCls).Send(objc.RegisterName("pasteboardWithName:"), nsString("Apple CFPasteboard drag"))
+	if pb == 0 {
+		return out
+	}
+	out.ChangeCount = int64(pb.Send(objc.RegisterName("changeCount")))
+	if !out.MouseDown {
+		return out
+	}
+	types := pb.Send(objc.RegisterName("types"))
+	if types == 0 {
+		return out
+	}
+	var sonarMime string
+	if sonarDragFormat != "" {
+		sonarMime = "dev.mygo.mime." + hex.EncodeToString([]byte(sonarDragFormat))
+	}
+	count := int(types.Send(objc.RegisterName("count")))
+	for i := 0; i < count; i++ {
+		tObj := types.Send(objc.RegisterName("objectAtIndex:"), uintptr(i))
+		if tObj == 0 {
+			continue
+		}
+		s := goString(tObj)
+		if s == "public.file-url" ||
+			s == "NSFilenamesPboardType" ||
+			s == "com.apple.NSFilePromiseItemMetaData" ||
+			(sonarMime != "" && s == sonarMime) {
+			out.HasFiles = true
+			return out
+		}
+	}
+	return out
+}
+
+func performHaptic(kind hapticKind) {
+	ensureDarwinHUD()
+	mygo.RunOnMain(func() {
+		cls := objc.GetClass("NSHapticFeedbackManager")
+		if cls == 0 {
+			return
+		}
+		perf := objc.ID(cls).Send(objc.RegisterName("defaultPerformer"))
+		if perf == 0 {
+			return
+		}
+		pattern := int(0) // NSHapticFeedbackPatternGeneric
+		if kind == hapticAlignment {
+			pattern = 1 // NSHapticFeedbackPatternAlignment
+		}
+		perf.Send(objc.RegisterName("performFeedbackPattern:performanceTime:"), pattern, int(0))
+	})
+}
+
+func reduceMotionEnabled() bool {
+	var out bool
+	ensureDarwinHUD()
+	mygo.RunOnMain(func() {
+		wsCls := objc.GetClass("NSWorkspace")
+		if wsCls == 0 {
+			return
+		}
+		ws := objc.ID(wsCls).Send(objc.RegisterName("sharedWorkspace"))
+		if ws == 0 {
+			return
+		}
+		out = ws.Send(objc.RegisterName("accessibilityDisplayShouldReduceMotion")) != 0
+	})
 	return out
 }
 
@@ -161,12 +271,19 @@ func configureHUDWindow(win *mygo.Window) {
 		ns.Send(objc.RegisterName("setHidesOnDeactivate:"), 0)
 		ns.Send(objc.RegisterName("setMovable:"), 0)
 		ns.Send(objc.RegisterName("setHasShadow:"), 0)
+		ns.Send(objc.RegisterName("setOpaque:"), 0)
+		if clear := objc.ID(objc.GetClass("NSColor")).Send(objc.RegisterName("clearColor")); clear != 0 {
+			ns.Send(objc.RegisterName("setBackgroundColor:"), clear)
+		}
+		ns.Send(objc.RegisterName("setIgnoresMouseEvents:"), 0)
+		ns.Send(objc.RegisterName("invalidateShadow"))
 	})
 }
 
-// setHUDFrame places the panel using AppKit coordinates, bypassing MyGo's
-// work-area clamping so the HUD can merge with the physical notch at y=0.
-func setHUDFrame(win *mygo.Window, r mygo.Rectangle, screenY, screenH float32) {
+// setHUDFrame places the panel directly in AppKit coordinates on the notched
+// screen, bypassing MyGo's work-area clamping so the top edge stays flush with
+// the physical notch bezel.
+func setHUDFrame(win *mygo.Window, r hudFrame) {
 	if win == nil {
 		return
 	}
@@ -174,14 +291,11 @@ func setHUDFrame(win *mygo.Window, r mygo.Rectangle, screenY, screenH float32) {
 	mygo.RunOnMain(func() {
 		h := win.NativeHandle()
 		if h == 0 || hudSetFrame == nil {
-			win.SetBounds(r)
 			return
 		}
-		top := float64(r.Y) - float64(screenY)
-		fy := float64(screenH) - top - float64(r.Height)
 		hudSetFrame(objc.ID(h), objc.RegisterName("setFrame:display:"), hudNSRect{
-			Origin: hudNSPoint{X: float64(r.X), Y: fy},
-			Size:   hudNSSize{W: float64(r.Width), H: float64(r.Height)},
+			Origin: hudNSPoint{X: float64(r.X), Y: float64(r.Y)},
+			Size:   hudNSSize{W: float64(r.W), H: float64(r.H)},
 		}, 1)
 	})
 }

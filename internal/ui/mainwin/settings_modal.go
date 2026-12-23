@@ -137,13 +137,33 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 		ui.Column(c).Width(settingsNavColumnWidth).FillHeight().Shrink(0).Background(p.BgSidebar).
 			BorderWidth(0, 1, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
 			// Top window chrome band matching the main sidebar height so macOS traffic lights stay anchored.
+			// The circular '<' back button sits right-aligned inside the sidebar edge.
 			ui.Row(c).FillWidth().Height(dirPaneTabsHeaderHeight).
-				Padding(dirPaneTabsTopPad, 8, dirPaneFeatureBottomPad, 0).
+				Padding(dirPaneTabsTopPad, 12, dirPaneFeatureBottomPad, 0).
 				AlignItems(ui.Center).Gap(4).DragWindow().Children(func() {
 				if a.isMacChrome() {
 					a.viewMacTrafficLights(c)
 				}
 				ui.Box(c).Grow(1).FillHeight().DragWindow()
+
+				backBtn := ui.Box(c.Key("settings-back")).Size(topbarControlSize, topbarControlSize).Radius(99).
+					AlignItems(ui.Center).Justify(ui.Center).
+					Cursor(ui.CursorPointer).
+					Role(ui.RoleButton).Label(a.t("settings.back"))
+				a.glassTooltip(c, backBtn, a.t("settings.back"))
+				backState := topbarControlDefault
+				if backBtn.Hovered() {
+					backState = topbarControlHover
+				}
+				backStyle := topbarControlStyleFor(p, c.Preferences(), backState)
+				backBtn = a.styleTopbarGlassSurface(c, backBtn, backStyle.surface, topbarControlGlassMaterialFor(p, backState, true), true)
+				backFg := backBtn.AnimateColor("fg", backStyle.foreground, hoverColorAnim)
+				backBtn.Children(func() {
+					ui.Icon(c, theme.IconChevronLeft).Size(15, 15).TextColor(backFg)
+				})
+				if backBtn.Clicked() {
+					a.CloseSettingsModal()
+				}
 			})
 
 			ui.Column(c).Grow(1).FillWidth().Padding(4, 12, 16, 12).Gap(3).Children(func() {
@@ -254,29 +274,10 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 
 		// Right settings detail pane
 		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(p.BgElevated).Children(func() {
-			// Top window chrome bar: circular '<' back button on left, DragWindow spacer, Win/Linux controls on right
+			// Top window chrome bar: DragWindow spacer, Win/Linux controls on right
 			ui.Row(c.Key("settings-topbar")).FillWidth().Height(dirPaneTabsHeaderHeight).
 				Padding(dirPaneTabsTopPad, dirPaneFeatureInset, dirPaneFeatureBottomPad, dirPaneFeatureInset).
 				AlignItems(ui.Center).Gap(8).DragWindow().Children(func() {
-				backBtn := ui.Box(c.Key("settings-back")).Size(topbarControlSize, topbarControlSize).Radius(99).
-					AlignItems(ui.Center).Justify(ui.Center).
-					Cursor(ui.CursorPointer).
-					Role(ui.RoleButton).Label(a.t("settings.back"))
-				a.glassTooltip(c, backBtn, a.t("settings.back"))
-				backState := topbarControlDefault
-				if backBtn.Hovered() {
-					backState = topbarControlHover
-				}
-				backStyle := topbarControlStyleFor(p, c.Preferences(), backState)
-				backBtn = a.styleTopbarGlassSurface(c, backBtn, backStyle.surface, topbarControlGlassMaterialFor(p, backState, true), true)
-				backFg := backBtn.AnimateColor("fg", backStyle.foreground, hoverColorAnim)
-				backBtn.Children(func() {
-					ui.Icon(c, theme.IconChevronLeft).Size(15, 15).TextColor(backFg)
-				})
-				if backBtn.Clicked() {
-					a.CloseSettingsModal()
-				}
-
 				ui.Box(c).Grow(1).FillHeight().DragWindow()
 
 				if !a.isMacChrome() {
@@ -476,6 +477,19 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 						a.SetShowHiddenDefault(next)
 					}
 				})
+
+				if a.effectivePlatform() == "darwin" {
+					spaceNotch := a.SpaceNotchEnabled()
+					ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
+						ui.Column(c).Grow(1).Gap(2).Children(func() {
+							ui.Text(c, a.t("settings.space_notch")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+							ui.Text(c, a.t("settings.space_notch_desc")).FontSize(11.5).TextColor(p.TextMuted)
+						})
+						if next, changed := a.viewSwitch(c, "switch:space-notch", a.t("settings.space_notch"), spaceNotch); changed {
+							a.SetSpaceNotchEnabled(next)
+						}
+					})
+				}
 			})
 
 			a.viewICloudSettings(c)
