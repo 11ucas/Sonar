@@ -19,4 +19,6 @@ make ios-test IOS_DESTINATION='platform=iOS Simulator,name=iPhone 17'   # XCTest
 
 也可以直接用 Xcode 打开 `ios/Sonar.xcodeproj`，选择 `Sonar` scheme 与任意 iPhone 模拟器运行。Xcode 构建阶段会在 `SonarCore.xcframework` 缺失或 Go 源码更新时自动调用 `build-core.sh`。
 
-PR CI 与 Release Gate 的 `ios-unit-tests` 作业在 GitHub macOS runner 上运行同样的模拟器构建、XCTest 与轻量 XCUITest；首期不做签名、真机安装或 TestFlight 分发。
+PR CI 与 Release Gate 的 `ios-unit-tests` 作业在 GitHub macOS runner 上运行同样的模拟器构建、XCTest 与轻量 XCUITest。
+
+签名、TestFlight 上传与 CI Secrets 见 [docs/ios-signing.md](../docs/ios-signing.md)。
