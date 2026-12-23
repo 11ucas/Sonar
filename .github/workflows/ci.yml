@@ -348,6 +348,60 @@ jobs:
             exit 1
           fi
 
+  ios-unit-tests:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Report Xcode toolchain
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available | head -20
+
+      - name: Build Go core xcframework
+        run: ./ios/build-core.sh "$PWD/ios/build/SonarCore.xcframework"
+
+      - name: Run iOS simulator build and tests
+        run: |
+          set -euo pipefail
+          DEVICE_ID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[d for r in sorted(data.get("devices", {}), reverse=True) for d in data["devices"][r] if d.get("isAvailable") and d.get("name", "").startswith("iPhone")]; print(devices[0]["udid"] if devices else "")')"
+          if [ -z "$DEVICE_ID" ]; then
+            RUNTIME_ID="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; data=json.load(sys.stdin); runtimes=[r for r in data.get("runtimes", []) if r.get("isAvailable") and r.get("platform") == "iOS"]; print(runtimes[0]["identifier"] if runtimes else "")')"
+            if [ -z "$RUNTIME_ID" ]; then
+              echo "No available iOS simulator runtime found"
+              echo "Available runtimes:"
+              xcrun simctl list runtimes
+              exit 1
+            fi
+            DEVICE_ID="$(xcrun simctl create "Sonar CI iPhone" "$RUNTIME_ID")"
+          fi
+          echo "Using simulator $DEVICE_ID"
+          xcodebuild test \
+            -project ios/Sonar.xcodeproj \
+            -scheme Sonar \
+            -destination "platform=iOS Simulator,id=$DEVICE_ID" \
+            -derivedDataPath ios/build/DerivedData \
+            -resultBundlePath ios/build/Tests.xcresult \
+            MARKETING_VERSION="$(cat VERSION)" \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ios/build/ios-tests.log
+
+      - name: Upload iOS test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-results
+          path: |
+            ios/build/Tests.xcresult
+            ios/build/ios-tests.log
+          if-no-files-found: ignore
+
   changeset-check:
     if: startsWith(github.ref, 'refs/heads/feat/') || startsWith(github.ref, 'refs/heads/fix/')
     runs-on: ubuntu-latest
@@ -379,6 +433,7 @@ jobs:
       - website
       - wysiwyg-tests
       - android-unit-tests
+      - ios-unit-tests
       - changeset-check
     if: always()
     runs-on: ubuntu-latest
@@ -401,6 +456,7 @@ jobs:
           RES_WEBSITE: ${{ needs.website.result }}
           RES_WYSIWYG: ${{ needs.wysiwyg-tests.result }}
           RES_ANDROID: ${{ needs.android-unit-tests.result }}
+          RES_IOS: ${{ needs.ios-unit-tests.result }}
           RES_CHANGESET: ${{ needs.changeset-check.result }}
           REF: ${{ github.ref }}
         run: |
@@ -432,6 +488,7 @@ jobs:
           check_build_or_skip "website" "$RES_WEBSITE"
           check_build_or_skip "wysiwyg-tests" "$RES_WYSIWYG"
           check_build_or_skip "android-unit-tests" "$RES_ANDROID"
+          check_build_or_skip "ios-unit-tests" "$RES_IOS"
           if [[ "$REF" == refs/heads/feat/* || "$REF" == refs/heads/fix/* ]]; then
             check_success "changeset-check" "$RES_CHANGESET"
           fi

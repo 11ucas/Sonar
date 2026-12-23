@@ -7,15 +7,16 @@ import (
 	"io"
 	"os"
 	"path"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/11ucas/sonar/internal/provider"
 )
 
-// SharedDocuments is implemented by Android's filesystem adapter (SAF roots plus
-// optional read-only MediaStore collections). All paths are virtual and descriptors
-// transfer ownership to Go.
+// SharedDocuments is implemented by the Android filesystem adapter (SAF roots
+// plus optional read-only MediaStore collections) and the iOS document provider
+// adapter. All paths are virtual and descriptors transfer ownership to Go.
 type SharedDocuments interface {
 	ListJSON(path string) (string, error)
 	StatJSON(path string) (string, error)
@@ -28,7 +29,7 @@ type SharedDocuments interface {
 	DeleteFile(path string) error
 }
 
-// ShareAccess lets the Android adapter abort publishing files after cancellation or revocation.
+// ShareAccess lets mobile adapters abort publishing files after cancellation or revocation.
 type ShareAccess struct {
 	check func() error
 }
@@ -46,11 +47,16 @@ var _ provider.HostFavoritesProvider = (*sharedFS)(nil)
 var _ provider.ReadOnlyPathProvider = (*sharedFS)(nil)
 
 func (*sharedFS) HostID() provider.HostID { return provider.LocalHostID }
-func (*sharedFS) DisplayName() string     { return "Android" }
-func (*sharedFS) Kind() string            { return "local" }
-func (*sharedFS) HomeDir() string         { return "/" }
-func (*sharedFS) Online() bool            { return true }
-func (*sharedFS) HostOS() string          { return "" }
+func (*sharedFS) DisplayName() string {
+	if runtime.GOOS == "ios" {
+		return "iOS"
+	}
+	return "Android"
+}
+func (*sharedFS) Kind() string    { return "local" }
+func (*sharedFS) HomeDir() string { return "/" }
+func (*sharedFS) Online() bool    { return true }
+func (*sharedFS) HostOS() string  { return "" }
 func (*sharedFS) Capabilities() provider.Capabilities {
 	return provider.Capabilities{Readable: true, Writable: true, SafeMutations: true, AndroidShare: true}
 }

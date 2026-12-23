@@ -13,8 +13,8 @@ import (
 )
 
 // SetLANAddresses updates the LAN candidates advertised by the mobile host.
-// Android apps pass addresses obtained through ConnectivityManager /
-// NetworkInterface because direct netlink enumeration is restricted there.
+// Mobile apps pass addresses obtained through their platform network APIs
+// because direct interface enumeration is restricted there.
 func (c *Client) SetLANAddresses(addressesJSON string) error {
 	var addresses []string
 	if strings.TrimSpace(addressesJSON) != "" {
