@@ -1420,6 +1420,9 @@ func (a *App) SelectDevice(hostID provider.HostID, targetDir string) {
 
 	t := a.curTab()
 	if t != nil && t.HostID == hostID && t.CategoryID == "" {
+		// Picking the device that is already open used to be a silent no-op, so a
+		// remote host that went offline could never be retried from the selector.
+		a.reopenSelectedRemoteHost(t, hostID)
 		return
 	}
 

@@ -23,6 +23,17 @@ internal fun qrKindFor(raw: String): QrKind {
     }
 }
 
+/**
+ * Decides whether reopening the app should bring foreground sharing back.
+ *
+ * Sharing only lives inside a foreground service, so it ends whenever the app
+ * is closed or its process is reclaimed. The paired computers keep their
+ * credentials and stay offline until the phone serves again, which is why the
+ * saved intent has to be replayed here instead of waiting for a new QR scan.
+ */
+internal fun shouldResumeSharing(intent: Boolean, running: Boolean, hasShareableContent: Boolean): Boolean =
+    intent && !running && hasShareableContent
+
 internal data class FolderChoice(val key: String, val allowed: Boolean, val shared: Boolean)
 
 internal fun defaultFolderSelection(items: List<FolderChoice>): Set<String> {

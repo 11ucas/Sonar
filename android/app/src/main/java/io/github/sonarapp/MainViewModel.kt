@@ -101,6 +101,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             loadFoldersNow()
             loadMediaStateNow()
             refreshDevicesNow()
+            resumeSharingIfNeeded()
         }
     }
 
@@ -294,8 +295,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             showMessage("请在系统设置中允许 Sonar 显示共享通知")
             return
         }
-        val media = app.documents.mediaState()
-        if (folders.none { it.allowed && it.folder.shared } && !media.visualEnabled && !media.audioEnabled) {
+        if (!hasShareableContent()) {
             showMessage("先在「目录」中开启至少一个共享目录或只读媒体")
             return
         }
@@ -304,8 +304,36 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun stopSharing() {
-        app.stopService(Intent(app, SharingService::class.java))
+        SharingService.stop(app)
         app.shareStatus.value = ShareState()
+    }
+
+    /**
+     * Resumes sharing after the app is reopened while the user still expects
+     * paired computers to reach this phone. Only the saved intent decides: the
+     * service never outlives the process, so [shareStatus] alone cannot tell
+     * "stopped by the user" apart from "stopped by Android".
+     */
+    fun resumeSharingIfNeeded() {
+        val hasContent = hasShareableContent()
+        if (app.sharingIntent && !hasContent) {
+            // Nothing left to serve; forget the intent so this stops retrying.
+            app.sharingIntent = false
+        }
+        if (!shouldResumeSharing(app.sharingIntent, app.shareStatus.value.running, hasContent)) {
+            return
+        }
+        if (!SharingService.canNotify(app)) {
+            // Keep the intent: the user may only need to re-enable
+            // notifications, and a later resume should still work.
+            return
+        }
+        runCatching { SharingService.start(app, app.sharingRelay) }
+    }
+
+    private fun hasShareableContent(): Boolean {
+        val media = app.documents.mediaState()
+        return folders.any { it.allowed && it.folder.shared } || media.visualEnabled || media.audioEnabled
     }
 
     fun restartSharing() {
@@ -322,7 +350,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 showMessage("先在「目录」中开启至少一个共享目录或只读媒体")
                 return@launch
             }
-            runCatching { SharingService.start(app) }
+            runCatching { SharingService.start(app, app.sharingRelay) }
                 .onFailure { showMessage(it.message ?: "无法开启共享") }
         }
     }
@@ -543,9 +571,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                     )
                 }
                 if (startedSharingForPairing) {
-                    app.stopService(Intent(app, SharingService::class.java))
-                    app.shareStatus.value = ShareState()
-                    startedSharingForPairing = false
+                    stopSharingForPairing()
                 }
             }
         }
@@ -555,9 +581,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         pairingJob?.cancel()
         pairingJob = null
         if (startedSharingForPairing) {
-            app.stopService(Intent(app, SharingService::class.java))
-            app.shareStatus.value = ShareState()
-            startedSharingForPairing = false
+            stopSharingForPairing()
         }
         pendingPairing = null
         pairingNotice = ""
@@ -568,6 +592,14 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         startedSharingForPairing = false
         pendingPairing = null
         pairingNotice = ""
+    }
+
+    // A pairing attempt may have started sharing just to hand out an invitation.
+    // Rolling it back also clears the saved intent so the next launch stays idle.
+    private fun stopSharingForPairing() {
+        SharingService.stop(app)
+        app.shareStatus.value = ShareState()
+        startedSharingForPairing = false
     }
 
     fun showMessage(text: String) {

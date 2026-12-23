@@ -29,20 +29,50 @@ class SharingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action != START || !canNotify(this)) {
+        when (intent?.action) {
+            STOP -> {
+                // An explicit stop is the only thing that clears the saved
+                // intent, so reopening the app keeps sharing off until the user
+                // turns it back on.
+                app.sharingIntent = false
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            START -> {
+                app.sharingIntent = true
+                app.sharingRelay = intent?.getStringExtra(EXTRA_RELAY)?.trim().orEmpty()
+            }
+            null -> {
+                // Android restarted the service on its own with a null intent.
+                // Resume only while the user still expects this phone to share.
+                if (!app.sharingIntent) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+            }
+            else -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
+        if (!canNotify(this)) {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (session?.isActive == true) return START_NOT_STICKY
-        val relay = intent.getStringExtra(EXTRA_RELAY)?.trim().orEmpty()
+        // A second start while a session runs keeps the sticky policy of that
+        // session instead of downgrading it.
+        if (session?.isActive == true) return START_STICKY
+        val relay = intent?.getStringExtra(EXTRA_RELAY)?.trim().orEmpty().ifEmpty { app.sharingRelay }
 
         startForeground(NOTIFICATION, notification("正在连接中转服务"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        // Publish the running state before the coroutine starts so a second
+        // resume pass observes it instead of requesting another session.
+        app.shareStatus.value = ShareState(running = true, state = "reconnecting")
         session = scope.launch {
             app.shareSession.withLock {
                 var failure = ""
                 try {
                     check(canNotify(this@SharingService)) { "请允许 Sonar 显示共享通知" }
-                    app.shareStatus.value = ShareState(running = true, state = "reconnecting")
                     runCatching { app.core.setLANAddresses(lanAddressesJSON(this@SharingService)) }
                     app.core.startSharing(relay, "", app.deviceName, app.documents.shared)
                     var summary = ""
@@ -72,11 +102,16 @@ class SharingService : Service() {
                 } finally {
                     runCatching { app.core.stopSharing() }
                     app.shareStatus.value = ShareState(error = failure)
+                    // The saved intent survives, so reopening the app or a later
+                    // system restart can bring sharing back without a new scan.
                     stopSelfResult(startId)
                 }
             }
         }
-        return START_NOT_STICKY
+        // Sticky so Android restarts the service with a null intent after the
+        // process is reclaimed; onStartCommand then resumes only if the user
+        // still wants to share.
+        return START_STICKY
     }
 
     private fun readStatus(): ShareState {
@@ -145,8 +180,15 @@ class SharingService : Service() {
             )
         }
 
+        /**
+         * Stops sharing and forgets the saved intent so the next launch stays idle.
+         *
+         * Uses stopService so the foreground notification disappears immediately;
+         * clearing the intent first is what keeps the next launch from resuming.
+         */
         fun stop(context: Context) {
-            context.startService(Intent(context, SharingService::class.java).setAction(STOP))
+            (context.applicationContext as? SonarApplication)?.sharingIntent = false
+            context.stopService(Intent(context, SharingService::class.java))
         }
     }
 }
