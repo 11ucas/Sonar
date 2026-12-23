@@ -33,6 +33,29 @@ class SonarApplication : Application() {
         set(value) {
             preferences.edit().putString(KEY_THEME_MODE, value).apply()
         }
+
+    /**
+     * Whether the user wants this phone to keep serving paired computers.
+     *
+     * The foreground service is not sticky, so an app restart, a killed process,
+     * or a reboot all end foreground sharing. This flag survives those events so
+     * reopening Sonar can resume sharing instead of silently going offline.
+     */
+    internal var sharingIntent: Boolean
+        get() = preferences.getBoolean(KEY_SHARING_INTENT, false)
+        set(value) {
+            // Commit instead of apply: this flag decides whether the next launch
+            // resumes sharing, and the process may be killed right after a stop.
+            preferences.edit().putBoolean(KEY_SHARING_INTENT, value).commit()
+        }
+
+    /** Relay override captured by a phone-pairing QR code, reused when sharing resumes. */
+    internal var sharingRelay: String
+        get() = preferences.getString(KEY_SHARING_RELAY, "").orEmpty().trim()
+        set(value) {
+            preferences.edit().putString(KEY_SHARING_RELAY, value.trim()).commit()
+        }
+
     internal fun temporaryFile(): File = File.createTempFile("sonar-", ".part", stageDir)
 
     override fun onCreate() {
@@ -43,6 +66,8 @@ class SonarApplication : Application() {
     companion object {
         const val KEY_DEVICE_NAME = "device_name"
         const val KEY_THEME_MODE = "theme_mode"
+        const val KEY_SHARING_INTENT = "sharing_intent"
+        const val KEY_SHARING_RELAY = "sharing_relay"
         const val THEME_SYSTEM = "system"
         const val THEME_DARK = "dark"
         const val THEME_LIGHT = "light"

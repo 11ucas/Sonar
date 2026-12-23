@@ -15,13 +15,20 @@ import (
 
 type offlineTestProvider struct {
 	*stubRemoteProvider
-	mu        sync.Mutex
-	listErr   error
-	path      provider.ConnectionPath
-	callCount int
+	mu           sync.Mutex
+	listErr      error
+	path         provider.ConnectionPath
+	callCount    int
+	androidShare bool
 }
 
 func (p *offlineTestProvider) ConnectionPath() provider.ConnectionPath { return p.path }
+
+func (p *offlineTestProvider) Capabilities() provider.Capabilities {
+	caps := p.stubRemoteProvider.Capabilities()
+	caps.AndroidShare = p.androidShare
+	return caps
+}
 
 func (p *offlineTestProvider) ListDir(_ context.Context, _ string) ([]provider.Entry, error) {
 	p.mu.Lock()
@@ -207,6 +214,98 @@ func TestRemoteHostOrdinaryErrorStillShowsRawError(t *testing.T) {
 	}
 	if tt.HasText(app.tf("remote_offline.title", "Studio NAS")) {
 		t.Fatal("ordinary path error must not show offline fallback")
+	}
+}
+
+func TestSelectingOpenOfflineDeviceRetriesInsteadOfNoOp(t *testing.T) {
+	app, p, hostID := newOfflineFallbackTestApp(t, provider.ErrHostOffline)
+	app.remoteRetryDelay = time.Hour // disable the automatic retry for this assertion.
+	app.SelectDevice(hostID, "/srv")
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tt.HasText(app.tf("remote_offline.title", "Studio NAS")) {
+		t.Fatal("expected the offline fallback before reconnecting")
+	}
+
+	// The tab already shows this host, which used to make SelectDevice a no-op.
+	before := p.calls()
+	entry := provider.Entry{HostID: hostID, Path: "/srv/back.txt", Name: "back.txt"}
+	p.setError(nil, entry)
+	app.SelectDevice(hostID, "/srv")
+	tt.Frame()
+
+	if p.calls() <= before {
+		t.Fatalf("re-selecting the open device did not reconnect: calls=%d", p.calls())
+	}
+	if app.curTab().RemoteUnavailable != "" {
+		t.Fatalf("available host kept the offline fallback: %q", app.curTab().RemoteUnavailable)
+	}
+	if !tt.HasText("back.txt") {
+		t.Fatalf("reconnected directory was not rendered; texts=%v", tt.Texts())
+	}
+}
+
+func TestSelectingOpenHealthyDeviceRefreshesOnce(t *testing.T) {
+	app, p, hostID := newOfflineFallbackTestApp(t, nil, provider.Entry{HostID: "offline-nas", Path: "/srv/ok.txt", Name: "ok.txt"})
+	p.online = true
+	app.SelectDevice(hostID, "/srv")
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if app.curTab().RemoteUnavailable != "" {
+		t.Fatalf("healthy host should render normally: %q", app.curTab().RemoteUnavailable)
+	}
+	// Picking the open device is an explicit reconnect, so exactly one fresh
+	// listing is requested instead of looping.
+	before := p.calls()
+	app.SelectDevice(hostID, "/srv")
+	if p.calls() != before+1 {
+		t.Fatalf("reselecting a healthy device should refresh once: calls %d -> %d", before, p.calls())
+	}
+	if !tt.HasText("ok.txt") {
+		t.Fatalf("healthy directory should stay rendered; texts=%v", tt.Texts())
+	}
+}
+
+func TestSelectingOpenOfflineDeviceKeepsFallbackWhenStillOffline(t *testing.T) {
+	app, p, hostID := newOfflineFallbackTestApp(t, provider.ErrHostOffline)
+	app.remoteRetryDelay = time.Hour
+	app.SelectDevice(hostID, "/srv")
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	before := p.calls()
+	app.SelectDevice(hostID, "/srv")
+	tt.Frame()
+	if p.calls() <= before {
+		t.Fatalf("re-selecting the open device did not retry: calls=%d", p.calls())
+	}
+	if !tt.HasText(app.tf("remote_offline.title", "Studio NAS")) {
+		t.Fatalf("still-offline device should keep the fallback; texts=%v", tt.Texts())
+	}
+}
+
+func TestSelectingOpenLocalDeviceStaysNoOp(t *testing.T) {
+	app, _, _ := newSettingsDevicesTestApp(t)
+	app.dirLoadAsyncFn = func(fn func()) { fn() }
+	host := provider.LocalHostID
+	app.SelectDevice(host, app.hostHomeDir(host))
+	before := app.curTab().DirGen
+	app.SelectDevice(host, app.hostHomeDir(host))
+	if app.curTab().DirGen != before {
+		t.Fatalf("local reselect must not reload the directory: gen %d -> %d", before, app.curTab().DirGen)
+	}
+}
+
+func TestMobileShareHostOfflineExplainsSharing(t *testing.T) {
+	app, p, hostID := newOfflineFallbackTestApp(t, provider.ErrHostOffline)
+	p.androidShare = true
+	app.SelectDevice(hostID, "/srv")
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tt.HasText(app.t("remote_offline.desc_mobile")) {
+		t.Fatalf("mobile share host should explain that the phone stopped sharing; texts=%v", tt.Texts())
+	}
+	if tt.HasText(app.t("remote_offline.desc")) {
+		t.Fatal("mobile share host must not use the generic desktop copy")
 	}
 }
 

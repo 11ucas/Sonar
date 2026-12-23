@@ -63,6 +63,17 @@ class MobileLogicTest {
     }
 
     @Test
+    fun resumesSharingOnlyWhenTheUserStillExpectsIt() {
+        // The saved intent is the whole point: a foreground service never
+        // survives the process, so an idle phone must come back online when the
+        // app is reopened instead of forcing a new QR scan.
+        assertTrue(shouldResumeSharing(intent = true, running = false, hasShareableContent = true))
+        assertFalse(shouldResumeSharing(intent = false, running = false, hasShareableContent = true))
+        assertFalse(shouldResumeSharing(intent = true, running = true, hasShareableContent = true))
+        assertFalse(shouldResumeSharing(intent = true, running = false, hasShareableContent = false))
+    }
+
+    @Test
     fun mapsPairingErrorsToFriendlyCopy() {
         assertTrue(friendlyPairingError("pairing session expired").contains("过期"))
         assertTrue(friendlyPairingError("relay HTTP 410: gone").contains("过期"))
