@@ -218,3 +218,13 @@ func TestHostBypassedMatchesExceptionsList(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultHTTPTransportConfiguresTimeouts(t *testing.T) {
+	tr := defaultHTTPTransport()
+	if tr.DialContext == nil {
+		t.Fatalf("expected defaultHTTPTransport to configure DialContext")
+	}
+	if tr.TLSHandshakeTimeout != defaultTLSHandshakeTimeout {
+		t.Fatalf("TLSHandshakeTimeout = %v, want %v", tr.TLSHandshakeTimeout, defaultTLSHandshakeTimeout)
+	}
+}

@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/11ucas/sonar/internal/version"
@@ -34,6 +35,16 @@ const (
 	DefaultInitialDelay  = 4 * time.Second
 	DefaultCheckInterval = 6 * time.Hour
 	DefaultReloadDelay   = 450 * time.Millisecond
+
+	// Download resilience defaults. Steady slow downloads are allowed up to an
+	// hour overall, while stalled connections trip the idle timeout and resume
+	// automatically via HTTP Range requests.
+	defaultDownloadMaxDuration      = 60 * time.Minute
+	defaultDownloadIdleTimeout      = 45 * time.Second
+	defaultDownloadMaxRetries       = 4
+	defaultDownloadMaxTotalAttempts = 20
+	defaultDownloadRetryBaseDelay   = 1 * time.Second
+	defaultDownloadRetryMaxDelay    = 10 * time.Second
 )
 
 // Status represents the lifecycle stage of the in-app updater.
@@ -141,6 +152,15 @@ type Manager struct {
 	nextSubID     uint64
 	subs          map[uint64]func(State)
 
+	// Tunable download retry/timeout settings; production defaults are set in
+	// New and tests may override them directly.
+	downloadMaxDuration      time.Duration
+	downloadIdleTimeout      time.Duration
+	downloadMaxRetries       int
+	downloadMaxTotalAttempts int
+	downloadRetryBaseDelay   time.Duration
+	downloadRetryMaxDelay    time.Duration
+
 	bgMu     sync.Mutex
 	bgCancel context.CancelFunc
 }
@@ -212,7 +232,13 @@ func New(opts Options) *Manager {
 			Status:         StatusIdle,
 			CurrentVersion: opts.CurrentVersion,
 		},
-		subs: make(map[uint64]func(State)),
+		subs:                     make(map[uint64]func(State)),
+		downloadMaxDuration:      defaultDownloadMaxDuration,
+		downloadIdleTimeout:      defaultDownloadIdleTimeout,
+		downloadMaxRetries:       defaultDownloadMaxRetries,
+		downloadMaxTotalAttempts: defaultDownloadMaxTotalAttempts,
+		downloadRetryBaseDelay:   defaultDownloadRetryBaseDelay,
+		downloadRetryMaxDelay:    defaultDownloadRetryMaxDelay,
 	}
 	if ownClient {
 		m.defaultClient = true
@@ -505,7 +531,11 @@ func (m *Manager) applyUpdate(ctx context.Context, override *ReleaseInfo) error 
 	defer os.RemoveAll(tmpDir)
 
 	archivePath := filepath.Join(tmpDir, rel.AssetName)
-	dlCtx, dlCancel := context.WithTimeout(ctx, 15*time.Minute)
+	dlCtx := ctx
+	var dlCancel context.CancelFunc = func() {}
+	if m.downloadMaxDuration > 0 {
+		dlCtx, dlCancel = context.WithTimeout(ctx, m.downloadMaxDuration)
+	}
 	actualHash, err := m.downloadWithProgress(dlCtx, rel.AssetURL, archivePath, rel.AssetSize)
 	dlCancel()
 	if err != nil {
@@ -882,45 +912,146 @@ func ParseChecksumForAsset(r io.Reader, assetName string) (string, error) {
 	return "", fmt.Errorf("%w for %s in SHA256SUMS.txt", errChecksumNotFound, assetName)
 }
 
-func (m *Manager) downloadWithProgress(ctx context.Context, url, dstPath string, expectedSize int64) (string, error) {
-	req, err := m.newRequest(ctx, url)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Accept", "application/octet-stream")
-	resp, err := m.opts.HTTPClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
+type downloadHTTPError struct {
+	status int
+}
 
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download HTTP %d", resp.StatusCode)
+func (e *downloadHTTPError) Error() string {
+	return fmt.Sprintf("download HTTP %d", e.status)
+}
+
+func isRetryableDownloadStatus(status int) bool {
+	switch status {
+	case http.StatusRequestTimeout,
+		http.StatusTooManyRequests,
+		http.StatusInternalServerError,
+		http.StatusBadGateway,
+		http.StatusServiceUnavailable,
+		http.StatusGatewayTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+// parseContentRange parses an HTTP Content-Range header with unit "bytes".
+// It supports both satisfied ranges ("bytes <start>-<end>/<total|*>") and
+// unsatisfied ranges ("bytes */<total>") returned on HTTP 416.
+func parseContentRange(header string) (start, end, total int64, unsatisfied bool, ok bool) {
+	s := strings.TrimSpace(header)
+	if len(s) < 6 || !strings.EqualFold(s[:6], "bytes ") {
+		return 0, 0, 0, false, false
+	}
+	rest := strings.TrimSpace(s[6:])
+	rangePart, totalPart, found := strings.Cut(rest, "/")
+	if !found {
+		return 0, 0, 0, false, false
+	}
+	rangePart = strings.TrimSpace(rangePart)
+	totalPart = strings.TrimSpace(totalPart)
+
+	if totalPart == "*" {
+		total = -1
+	} else {
+		n, err := strconv.ParseInt(totalPart, 10, 64)
+		if err != nil || n < 0 {
+			return 0, 0, 0, false, false
+		}
+		total = n
 	}
 
-	total := resp.ContentLength
-	if total <= 0 {
-		total = expectedSize
+	if rangePart == "*" {
+		if total < 0 {
+			return 0, 0, 0, false, false
+		}
+		return 0, 0, total, true, true
 	}
 
-	out, err := os.Create(dstPath)
+	startStr, endStr, dashFound := strings.Cut(rangePart, "-")
+	if !dashFound {
+		return 0, 0, 0, false, false
+	}
+	st, err1 := strconv.ParseInt(strings.TrimSpace(startStr), 10, 64)
+	en, err2 := strconv.ParseInt(strings.TrimSpace(endStr), 10, 64)
+	if err1 != nil || err2 != nil || st < 0 || en < st {
+		return 0, 0, 0, false, false
+	}
+	if total >= 0 && en >= total {
+		return 0, 0, 0, false, false
+	}
+	return st, en, total, false, true
+}
+
+func extractIfRangeValidator(h http.Header) string {
+	if etag := strings.TrimSpace(h.Get("ETag")); etag != "" && !strings.HasPrefix(etag, "W/") && !strings.HasPrefix(etag, "w/") {
+		return etag
+	}
+	if lm := strings.TrimSpace(h.Get("Last-Modified")); lm != "" {
+		return lm
+	}
+	return ""
+}
+
+type downloadProgressState struct {
+	out        *os.File
+	downloaded int64
+	total      int64
+	validator  string
+	emit       func(force bool)
+}
+
+func (ps *downloadProgressState) resetToZero() error {
+	if err := ps.out.Truncate(0); err != nil {
+		return err
+	}
+	if _, err := ps.out.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	ps.downloaded = 0
+	ps.validator = ""
+	ps.emit(true)
+	return nil
+}
+
+func (m *Manager) downloadWithProgress(ctx context.Context, rawURL, dstPath string, expectedSize int64) (string, error) {
+	out, err := os.OpenFile(dstPath, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o600)
 	if err != nil {
 		return "", err
 	}
 	defer out.Close()
 
-	hasher := sha256.New()
-	writer := io.MultiWriter(out, hasher)
+	maxRetries := m.downloadMaxRetries
+	if maxRetries < 0 {
+		maxRetries = 0
+	}
+	maxTotalAttempts := m.downloadMaxTotalAttempts
+	if maxTotalAttempts < maxRetries+1 {
+		maxTotalAttempts = maxRetries + 1
+	}
+	idleTimeout := m.downloadIdleTimeout
+	if idleTimeout <= 0 {
+		idleTimeout = defaultDownloadIdleTimeout
+	}
+	baseDelay := m.downloadRetryBaseDelay
+	if baseDelay <= 0 {
+		baseDelay = defaultDownloadRetryBaseDelay
+	}
+	maxDelay := m.downloadRetryMaxDelay
+	if maxDelay < baseDelay {
+		maxDelay = baseDelay
+	}
 
-	buf := make([]byte, 32*1024)
-	var downloaded int64
+	ps := &downloadProgressState{
+		out:   out,
+		total: expectedSize,
+	}
+
 	lastEmit := time.Now()
 	lastPct := -1.0
-
-	emit := func(force bool) {
+	ps.emit = func(force bool) {
 		var pct float64
-		if total > 0 {
-			pct = float64(downloaded) / float64(total)
+		if ps.total > 0 {
+			pct = float64(ps.downloaded) / float64(ps.total)
 			if pct > 1 {
 				pct = 1
 			}
@@ -932,37 +1063,276 @@ func (m *Manager) downloadWithProgress(ctx context.Context, url, dstPath string,
 		lastPct = pct
 
 		m.mu.Lock()
-		m.state.DownloadedBytes = downloaded
-		m.state.TotalBytes = total
+		m.state.DownloadedBytes = ps.downloaded
+		m.state.TotalBytes = ps.total
 		m.state.Progress = pct
 		snap, cbs := m.snapshotForNotifyLocked()
 		m.mu.Unlock()
 		dispatchNotify(snap, cbs)
 	}
 
-	emit(true)
+	ps.emit(true)
+
+	buf := make([]byte, 32*1024)
+	consecutiveNoProgress := 0
+	var lastErr error
+
+	for attempt := 0; attempt < maxTotalAttempts; attempt++ {
+		prevDownloaded := ps.downloaded
+		done, retryable, attemptErr := m.downloadAttempt(ctx, rawURL, expectedSize, idleTimeout, ps, buf)
+		if done {
+			if err := out.Sync(); err != nil {
+				return "", err
+			}
+			ps.emit(true)
+			if _, err := out.Seek(0, io.SeekStart); err != nil {
+				return "", err
+			}
+			hasher := sha256.New()
+			if _, err := io.Copy(hasher, out); err != nil {
+				return "", err
+			}
+			return hex.EncodeToString(hasher.Sum(nil)), nil
+		}
+
+		// Clean partial slice (e.g. server capped a 206 window): immediately
+		// request the next byte range without counting as a failure.
+		if attemptErr == nil {
+			if ps.downloaded > prevDownloaded {
+				consecutiveNoProgress = 0
+			} else {
+				consecutiveNoProgress++
+				lastErr = io.ErrUnexpectedEOF
+				if consecutiveNoProgress > maxRetries {
+					break
+				}
+			}
+			continue
+		}
+
+		lastErr = attemptErr
+		if !retryable || ctx.Err() != nil {
+			return "", lastErr
+		}
+
+		madeProgress := ps.downloaded > prevDownloaded
+		if madeProgress {
+			consecutiveNoProgress = 0
+		} else {
+			consecutiveNoProgress++
+			if consecutiveNoProgress > maxRetries {
+				break
+			}
+		}
+
+		if attempt+1 >= maxTotalAttempts {
+			break
+		}
+
+		var delay time.Duration
+		if madeProgress {
+			delay = baseDelay / 2
+			if delay > 250*time.Millisecond {
+				delay = 250 * time.Millisecond
+			}
+		} else {
+			delay = baseDelay
+			for i := 1; i < consecutiveNoProgress; i++ {
+				if delay >= maxDelay/2 {
+					delay = maxDelay
+					break
+				}
+				delay *= 2
+			}
+			if delay > maxDelay {
+				delay = maxDelay
+			}
+		}
+
+		if delay > 0 {
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return "", ctx.Err()
+			case <-timer.C:
+			}
+		}
+	}
+
+	if lastErr == nil {
+		lastErr = io.ErrUnexpectedEOF
+	}
+	return "", lastErr
+}
+
+// downloadAttempt executes one HTTP GET (with Range when resuming) bounded by
+// an idle watchdog that resets whenever new body bytes arrive.
+//
+// Return values:
+//   - done=true: full file has been written to ps.out.
+//   - done=false, err==nil: a valid partial 206 window finished cleanly and the
+//     caller should immediately request the next range.
+//   - done=false, err!=nil: attempt failed; retryable indicates whether another
+//     attempt may succeed.
+func (m *Manager) downloadAttempt(
+	ctx context.Context,
+	rawURL string,
+	expectedSize int64,
+	idleTimeout time.Duration,
+	ps *downloadProgressState,
+	buf []byte,
+) (done bool, retryable bool, err error) {
+	attemptCtx, attemptCancel := context.WithCancel(ctx)
+	var stalled atomic.Bool
+	watchdog := time.AfterFunc(idleTimeout, func() {
+		stalled.Store(true)
+		attemptCancel()
+	})
+	defer func() {
+		watchdog.Stop()
+		attemptCancel()
+	}()
+
+	req, err := m.newRequest(attemptCtx, rawURL)
+	if err != nil {
+		return false, false, err
+	}
+	req.Header.Set("Accept", "application/octet-stream")
+	requestedRange := ps.downloaded > 0
+	if requestedRange {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", ps.downloaded))
+		if ps.validator != "" {
+			req.Header.Set("If-Range", ps.validator)
+		}
+	}
+
+	resp, err := m.opts.HTTPClient.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return false, false, ctx.Err()
+		}
+		if stalled.Load() {
+			return false, true, fmt.Errorf("download stalled for %s waiting for response", idleTimeout)
+		}
+		return false, true, err
+	}
+	defer resp.Body.Close()
+
+	var chunkExpected int64 = -1
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+		if requestedRange {
+			// Server does not support Range (or If-Range changed); restart cleanly from byte 0.
+			if err := ps.resetToZero(); err != nil {
+				return false, false, err
+			}
+		}
+		if resp.ContentLength > 0 {
+			ps.total = resp.ContentLength
+		} else if ps.total <= 0 {
+			ps.total = expectedSize
+		}
+		if v := extractIfRangeValidator(resp.Header); v != "" {
+			ps.validator = v
+		}
+		chunkExpected = resp.ContentLength
+
+	case http.StatusPartialContent:
+		if !requestedRange {
+			return false, false, &downloadHTTPError{status: resp.StatusCode}
+		}
+		start, end, total, unsatisfied, ok := parseContentRange(resp.Header.Get("Content-Range"))
+		if !ok || unsatisfied || start != ps.downloaded {
+			// Malformed or mismatched range: discard partial file and retry from byte 0.
+			wantOffset := ps.downloaded
+			if err := ps.resetToZero(); err != nil {
+				return false, false, err
+			}
+			return false, true, fmt.Errorf("unexpected Content-Range %q for offset %d", resp.Header.Get("Content-Range"), wantOffset)
+		}
+		if total > 0 {
+			if ps.total > 0 && total != ps.total {
+				// Remote asset size changed between chunks; restart from byte 0.
+				oldTotal := ps.total
+				if err := ps.resetToZero(); err != nil {
+					return false, false, err
+				}
+				ps.total = total
+				return false, true, fmt.Errorf("remote asset size changed from %d to %d", oldTotal, total)
+			}
+			ps.total = total
+		}
+		chunkExpected = end - start + 1
+		if resp.ContentLength >= 0 && resp.ContentLength != chunkExpected {
+			if err := ps.resetToZero(); err != nil {
+				return false, false, err
+			}
+			return false, true, fmt.Errorf("inconsistent partial Content-Length %d vs Content-Range length %d", resp.ContentLength, chunkExpected)
+		}
+		if v := extractIfRangeValidator(resp.Header); v != "" {
+			ps.validator = v
+		}
+
+	case http.StatusRequestedRangeNotSatisfiable:
+		if requestedRange {
+			_, _, total, unsatisfied, ok := parseContentRange(resp.Header.Get("Content-Range"))
+			if ok && unsatisfied && total > 0 && ps.downloaded == total {
+				ps.total = total
+				return true, false, nil
+			}
+			if err := ps.resetToZero(); err != nil {
+				return false, false, err
+			}
+			return false, true, &downloadHTTPError{status: resp.StatusCode}
+		}
+		return false, false, &downloadHTTPError{status: resp.StatusCode}
+
+	default:
+		return false, isRetryableDownloadStatus(resp.StatusCode), &downloadHTTPError{status: resp.StatusCode}
+	}
+
+	// Headers arrived; reset the idle watchdog before streaming the body.
+	watchdog.Reset(idleTimeout)
+
+	var attemptRead int64
 	for {
 		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
-			if _, wErr := writer.Write(buf[:n]); wErr != nil {
-				return "", wErr
+			watchdog.Reset(idleTimeout)
+			if _, wErr := ps.out.Write(buf[:n]); wErr != nil {
+				return false, false, wErr
 			}
-			downloaded += int64(n)
-			emit(false)
+			attemptRead += int64(n)
+			ps.downloaded += int64(n)
+			ps.emit(false)
 		}
 		if readErr == io.EOF {
 			break
 		}
 		if readErr != nil {
-			return "", readErr
+			if ctx.Err() != nil {
+				return false, false, ctx.Err()
+			}
+			if stalled.Load() {
+				return false, true, fmt.Errorf("download stalled for %s without data", idleTimeout)
+			}
+			return false, true, readErr
 		}
 	}
-	if err := out.Sync(); err != nil {
-		return "", err
-	}
-	emit(true)
 
-	return hex.EncodeToString(hasher.Sum(nil)), nil
+	if chunkExpected >= 0 && attemptRead < chunkExpected {
+		return false, true, io.ErrUnexpectedEOF
+	}
+	if ps.total > 0 && ps.downloaded < ps.total {
+		if resp.StatusCode == http.StatusPartialContent && chunkExpected >= 0 && attemptRead == chunkExpected {
+			// Clean bounded 206 window; caller will fetch the remaining range.
+			return false, true, nil
+		}
+		return false, true, io.ErrUnexpectedEOF
+	}
+	return true, false, nil
 }
 
 // --- Platform Installation & Atomic Replacement ---
