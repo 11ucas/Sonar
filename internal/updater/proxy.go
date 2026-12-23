@@ -6,6 +6,13 @@ import (
 	"net/url"
 	"strings"
 	"sync/atomic"
+	"time"
+)
+
+const (
+	defaultDialTimeout         = 20 * time.Second
+	defaultDialKeepAlive       = 30 * time.Second
+	defaultTLSHandshakeTimeout = 20 * time.Second
 )
 
 // systemProxyFunc resolves the operating system's configured proxy for a
@@ -84,13 +91,22 @@ func (m *Manager) proxyForURL(req *http.Request) (*url.URL, error) {
 }
 
 // defaultHTTPTransport clones the process-wide default transport so the
-// updater can install its own per-request proxy resolution without mutating
-// http.DefaultTransport for the rest of the app.
+// updater can install its own per-request proxy resolution and dial/TLS
+// timeouts without mutating http.DefaultTransport for the rest of the app.
 func defaultHTTPTransport() *http.Transport {
+	var tr *http.Transport
 	if def, ok := http.DefaultTransport.(*http.Transport); ok {
-		return def.Clone()
+		tr = def.Clone()
+	} else {
+		tr = &http.Transport{Proxy: http.ProxyFromEnvironment}
 	}
-	return &http.Transport{Proxy: http.ProxyFromEnvironment}
+	dialer := &net.Dialer{
+		Timeout:   defaultDialTimeout,
+		KeepAlive: defaultDialKeepAlive,
+	}
+	tr.DialContext = dialer.DialContext
+	tr.TLSHandshakeTimeout = defaultTLSHandshakeTimeout
+	return tr
 }
 
 // hostBypassed reports whether hostname matches a macOS system-proxy
