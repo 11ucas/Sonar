@@ -197,6 +197,10 @@ func (a *App) viewDeviceKindBadge(c *ui.Context, kind, badge string) {
 		label = a.t("device.connect_badge")
 	case "ssh":
 		label = a.t("device.ssh_badge")
+	case "smb":
+		label = a.t("device.smb_badge")
+	case "webdav":
+		label = a.t("device.webdav_badge")
 	case "s3":
 		if b := strings.TrimSpace(badge); b != "" {
 			label = b

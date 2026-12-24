@@ -27,8 +27,8 @@ import (
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
-	"github.com/11ucas/sonar/internal/recent"
 	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
+	"github.com/11ucas/sonar/internal/recent"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
 	spacepkg "github.com/11ucas/sonar/internal/space"
@@ -569,40 +569,58 @@ type App struct {
 	s3PresignFn            func(context.Context, *s3prov.Provider, string, time.Duration) (string, error)
 
 	// v0.3 Add Remote Host modal state
-	addHostOpen             bool
-	addHostMode             string // "add" | "edit"
-	addHostKind             string // "daemon" | "ssh" | "s3"
-	addHostIsRelay          bool
-	addHostFromSettings     bool
-	addHostEditID           provider.HostID
-	addHostName             string
-	addHostEndpoint         string
-	addHostCode             string
-	addHostSSHUser          string
-	addHostSSHKey           string
-	addHostSSHPass          string
-	addHostSSHRoot          string
-	addHostSSHProxyJump     string
-	addHostSSHImportAlias   string
-	addHostSSHKeyPassphrase string
-	addHostSSHKeyPersist    bool
-	addHostSSHHasPassword   bool
-	addHostSSHClearPass     bool
-	addHostS3HasCredentials bool
-	addHostErr              string
-	addHostBusy             bool
-	addHostPickingKey       bool
-	pairingSession          *connectivity.PairingSession
-	pairingQR               *ui.Bitmap
-	pairingQRURL            string
-	pairingCancel           context.CancelFunc
-	pairingState            string
-	pairingErr              string
-	confirmHostRemovalFn    func(name string) bool
-	pickSSHKeyFn            func(defaultPath string) (string, error)
-	sshConfigHosts          []sshprov.SSHConfigHost
-	sshConfigLoadErr        string
-	sshConfigLoaded         bool
+	addHostOpen              bool
+	addHostMode              string // "add" | "edit"
+	addHostKind              string // "daemon" | "ssh" | "smb" | "webdav" | "s3"
+	addHostIsRelay           bool
+	addHostFromSettings      bool
+	addHostEditID            provider.HostID
+	addHostName              string
+	addHostEndpoint          string
+	addHostCode              string
+	addHostSSHUser           string
+	addHostSSHKey            string
+	addHostSSHPass           string
+	addHostSSHRoot           string
+	addHostSSHProxyJump      string
+	addHostSSHImportAlias    string
+	addHostSSHKeyPassphrase  string
+	addHostSSHKeyPersist     bool
+	addHostSSHHasPassword    bool
+	addHostSSHClearPass      bool
+	addHostSMBAddr           string
+	addHostSMBPort           string
+	addHostSMBShare          string
+	addHostSMBRoot           string
+	addHostSMBUser           string
+	addHostSMBPass           string
+	addHostSMBDomain         string
+	addHostSMBHasPassword    bool
+	addHostSMBClearPass      bool
+	addHostWebDAVURL         string
+	addHostWebDAVRoot        string
+	addHostWebDAVUser        string
+	addHostWebDAVPass        string
+	addHostWebDAVToken       string
+	addHostWebDAVAuth        string
+	addHostWebDAVHasPassword bool
+	addHostWebDAVHasToken    bool
+	addHostWebDAVClearCred   bool
+	addHostS3HasCredentials  bool
+	addHostErr               string
+	addHostBusy              bool
+	addHostPickingKey        bool
+	pairingSession           *connectivity.PairingSession
+	pairingQR                *ui.Bitmap
+	pairingQRURL             string
+	pairingCancel            context.CancelFunc
+	pairingState             string
+	pairingErr               string
+	confirmHostRemovalFn     func(name string) bool
+	pickSSHKeyFn             func(defaultPath string) (string, error)
+	sshConfigHosts           []sshprov.SSHConfigHost
+	sshConfigLoadErr         string
+	sshConfigLoaded          bool
 
 	// Keyboard shortcuts cheat sheet modal
 	shortcutsOpen  bool

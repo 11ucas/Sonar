@@ -87,6 +87,8 @@ type Engine struct {
 	sessionS3Creds      map[string]s3prov.Credentials
 	sshSecretStore      sshprov.SecretStore
 	sessionSSHPassword  map[string]string
+	sessionNetworkCreds map[string]config.NetworkCredentials
+	sessionNetworkHosts map[string]bool
 	identityDir         string
 	baseIgnorePrefixes  []string
 	disableWatcher      bool
@@ -394,6 +396,8 @@ func (e *Engine) loadSavedRemoteHosts(ctx context.Context) {
 				sp := sshprov.New(sc)
 				e.Registry.Register(sp)
 			}
+		case "smb", "webdav":
+			e.restoreNetworkHost(ctx, h)
 		}
 	}
 }
@@ -488,6 +492,23 @@ func (e *Engine) RemoveHost(ctx context.Context, hostID provider.HostID) error {
 		}
 	}
 	_ = e.deleteSSHPassword(string(hostID))
+	if record.Kind == "smb" || record.Kind == "webdav" {
+		networkHost, _, parseErr := parseNetworkHostRecord(record)
+		if parseErr != nil {
+			if p, ok := e.Registry.Get(hostID); ok {
+				if activeHost, ok := networkHostFromActiveProvider(p); ok {
+					networkHost = activeHost
+					parseErr = nil
+				}
+			}
+		}
+		if parseErr == nil {
+			sessionOnly := e.NetworkCredentialsSessionOnly(hostID)
+			if err := e.deleteNetworkCredentials(networkHost); err != nil && !sessionOnly {
+				return err
+			}
+		}
+	}
 	if record.Kind == "daemon" {
 		var dc remote.DaemonConfig
 		if json.Unmarshal([]byte(record.ConfigJSON), &dc) == nil && dc.IsRelay() {
@@ -499,9 +520,7 @@ func (e *Engine) RemoveHost(ctx context.Context, hostID provider.HostID) error {
 	}
 	e.ClearHostFavorites(hostID)
 	if p, ok := e.Registry.Get(hostID); ok {
-		if sp, ok := p.(*sshprov.Provider); ok {
-			_ = sp.Close()
-		}
+		closeNetworkProvider(p)
 	}
 	e.Registry.Unregister(hostID)
 	e.clearSessionS3Credentials(string(hostID))

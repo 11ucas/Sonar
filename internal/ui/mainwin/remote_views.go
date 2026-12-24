@@ -5,10 +5,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	lg "github.com/11ucas/mygo-liquid-glass"
+	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
@@ -55,6 +57,37 @@ func (a *App) openEditHostModal(hostID provider.HostID) {
 			a.addHostSSHRoot = state.SSH.RootDir
 			a.addHostSSHProxyJump = state.SSH.ProxyJump
 			a.addHostSSHHasPassword = state.HasSSHPassword
+		}
+	case "smb":
+		if state.Network != nil {
+			a.addHostName = state.Network.Name
+			a.addHostSMBAddr = state.Network.Address
+			if state.Network.Port > 0 {
+				a.addHostSMBPort = strconv.Itoa(state.Network.Port)
+			}
+			a.addHostSMBShare = state.Network.Share
+			a.addHostSMBRoot = state.Network.RootDir
+			a.addHostSMBUser = state.Network.Username
+			a.addHostSMBPass = ""
+			a.addHostSMBDomain = state.NetworkDomain
+			a.addHostSMBHasPassword = state.HasNetworkPassword
+			a.addHostSMBClearPass = false
+		}
+	case "webdav":
+		if state.Network != nil {
+			a.addHostName = state.Network.Name
+			a.addHostWebDAVURL = state.Network.Address
+			a.addHostWebDAVRoot = state.Network.RootDir
+			a.addHostWebDAVUser = state.Network.Username
+			a.addHostWebDAVPass = ""
+			a.addHostWebDAVToken = ""
+			a.addHostWebDAVAuth = state.Network.AuthMethod
+			if a.addHostWebDAVAuth != config.NetworkAuthToken {
+				a.addHostWebDAVAuth = config.NetworkAuthPassword
+			}
+			a.addHostWebDAVHasPassword = state.HasNetworkPassword
+			a.addHostWebDAVHasToken = state.HasNetworkBearerToken
+			a.addHostWebDAVClearCred = false
 		}
 	case "s3":
 		if state.S3 != nil {
@@ -106,6 +139,24 @@ func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.Hos
 	a.addHostSSHKeyPersist = false
 	a.addHostSSHHasPassword = false
 	a.addHostSSHClearPass = false
+	a.addHostSMBAddr = ""
+	a.addHostSMBPort = ""
+	a.addHostSMBShare = ""
+	a.addHostSMBRoot = ""
+	a.addHostSMBUser = ""
+	a.addHostSMBPass = ""
+	a.addHostSMBDomain = ""
+	a.addHostSMBHasPassword = false
+	a.addHostSMBClearPass = false
+	a.addHostWebDAVURL = ""
+	a.addHostWebDAVRoot = ""
+	a.addHostWebDAVUser = ""
+	a.addHostWebDAVPass = ""
+	a.addHostWebDAVToken = ""
+	a.addHostWebDAVAuth = config.NetworkAuthPassword
+	a.addHostWebDAVHasPassword = false
+	a.addHostWebDAVHasToken = false
+	a.addHostWebDAVClearCred = false
 	a.addHostS3HasCredentials = false
 	a.addHostErr = ""
 	a.addHostBusy = false
@@ -129,6 +180,11 @@ func (a *App) closeHostModal() {
 	a.addHostSSHImportAlias = ""
 	a.addHostSSHKeyPassphrase = ""
 	a.addHostSSHKeyPersist = false
+	a.addHostSMBPass = ""
+	a.addHostSMBClearPass = false
+	a.addHostWebDAVPass = ""
+	a.addHostWebDAVToken = ""
+	a.addHostWebDAVClearCred = false
 	a.s3ProviderOpen = false
 	a.s3Credentials = s3prov.Credentials{}
 }
@@ -149,6 +205,14 @@ func (a *App) submitAddHost() {
 	a.addHostErr = ""
 	if a.addHostMode == "edit" {
 		a.submitEditHost()
+		return
+	}
+	if a.addHostKind == "smb" {
+		a.submitAddSMBHost()
+		return
+	}
+	if a.addHostKind == "webdav" {
+		a.submitAddWebDAVHost()
 		return
 	}
 	if a.addHostKind == "s3" {
@@ -237,6 +301,270 @@ func (a *App) submitAddHost() {
 	}()
 }
 
+func rootHasParentTraversal(root string) bool {
+	slash := strings.ReplaceAll(strings.TrimSpace(root), "\\", "/")
+	for _, segment := range strings.Split(slash, "/") {
+		if segment == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) parseNetworkHostPort(raw string) (int, bool) {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return 0, true
+	}
+	port, err := strconv.Atoi(text)
+	if err != nil || port < 1 || port > 65535 {
+		a.addHostErr = a.t("remote.err_port")
+		return 0, false
+	}
+	return port, true
+}
+
+func (a *App) validateSMBHostInput(host config.NetworkHost) bool {
+	if strings.TrimSpace(host.Address) == "" {
+		a.addHostErr = a.t("remote.err_smb_addr")
+		return false
+	}
+	if strings.Contains(host.Address, "://") {
+		a.addHostErr = a.t("remote.err_smb_addr")
+		return false
+	}
+	share := strings.TrimSpace(host.Share)
+	if share == "" {
+		a.addHostErr = a.t("remote.err_smb_share")
+		return false
+	}
+	if strings.ContainsAny(share, "/\\\x00") {
+		a.addHostErr = a.t("remote.err_smb_share_invalid")
+		return false
+	}
+	if rootHasParentTraversal(host.RootDir) {
+		a.addHostErr = a.t("remote.err_root_invalid")
+		return false
+	}
+	return true
+}
+
+func (a *App) validateWebDAVHostInput(host config.NetworkHost) bool {
+	raw := strings.TrimSpace(host.Address)
+	if raw == "" {
+		a.addHostErr = a.t("remote.err_webdav_url")
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		a.addHostErr = a.t("remote.err_webdav_url")
+		return false
+	}
+	if u.User != nil {
+		a.addHostErr = a.t("remote.err_webdav_url_creds")
+		return false
+	}
+	if rootHasParentTraversal(host.RootDir) {
+		a.addHostErr = a.t("remote.err_root_invalid")
+		return false
+	}
+	return true
+}
+
+func (a *App) prepareSMBHost() (config.NetworkHost, config.NetworkCredentials, bool) {
+	port, ok := a.parseNetworkHostPort(a.addHostSMBPort)
+	if !ok {
+		return config.NetworkHost{}, config.NetworkCredentials{}, false
+	}
+	host := config.NetworkHost{
+		Protocol:   config.NetworkProtocolSMB,
+		Name:       strings.TrimSpace(a.addHostName),
+		Address:    strings.TrimSpace(a.addHostSMBAddr),
+		Port:       port,
+		RootDir:    strings.TrimSpace(a.addHostSMBRoot),
+		Share:      strings.TrimSpace(a.addHostSMBShare),
+		Username:   strings.TrimSpace(a.addHostSMBUser),
+		AuthMethod: config.NetworkAuthPassword,
+	}
+	if !a.validateSMBHostInput(host) {
+		return config.NetworkHost{}, config.NetworkCredentials{}, false
+	}
+	creds := config.NetworkCredentials{
+		Password: strings.TrimSpace(a.addHostSMBPass),
+		Domain:   strings.TrimSpace(a.addHostSMBDomain),
+	}
+	return host, creds, true
+}
+
+func (a *App) prepareSMBUpdate() (config.NetworkHost, engine.NetworkCredentialUpdate, bool) {
+	host, creds, ok := a.prepareSMBHost()
+	if !ok {
+		return config.NetworkHost{}, engine.NetworkCredentialUpdate{}, false
+	}
+	host.HostID = string(a.addHostEditID)
+	update := engine.NetworkCredentialUpdate{Credentials: config.NetworkCredentials{Domain: creds.Domain}}
+	switch {
+	case creds.Password != "":
+		update.Mode = engine.SecretReplace
+		update.Credentials.Password = creds.Password
+	case a.addHostSMBClearPass:
+		update.Mode = engine.SecretClear
+	case a.addHostSMBHasPassword:
+		update.Mode = engine.SecretKeep
+	default:
+		update.Mode = engine.SecretReplace
+	}
+	return host, update, true
+}
+
+func (a *App) prepareWebDAVHost() (config.NetworkHost, config.NetworkCredentials, bool) {
+	auth := strings.TrimSpace(a.addHostWebDAVAuth)
+	if auth != config.NetworkAuthToken {
+		auth = config.NetworkAuthPassword
+	}
+	host := config.NetworkHost{
+		Protocol:   config.NetworkProtocolWebDAV,
+		Name:       strings.TrimSpace(a.addHostName),
+		Address:    strings.TrimSpace(a.addHostWebDAVURL),
+		RootDir:    strings.TrimSpace(a.addHostWebDAVRoot),
+		Username:   strings.TrimSpace(a.addHostWebDAVUser),
+		AuthMethod: auth,
+	}
+	if !a.validateWebDAVHostInput(host) {
+		return config.NetworkHost{}, config.NetworkCredentials{}, false
+	}
+	var creds config.NetworkCredentials
+	if auth == config.NetworkAuthToken {
+		token := strings.TrimSpace(a.addHostWebDAVToken)
+		if token == "" {
+			a.addHostErr = a.t("remote.err_webdav_token")
+			return config.NetworkHost{}, config.NetworkCredentials{}, false
+		}
+		creds.BearerToken = token
+	} else {
+		creds.Password = strings.TrimSpace(a.addHostWebDAVPass)
+	}
+	return host, creds, true
+}
+
+func (a *App) prepareWebDAVUpdate() (config.NetworkHost, engine.NetworkCredentialUpdate, bool) {
+	host, creds, ok := a.prepareWebDAVUpdateBase()
+	if !ok {
+		return config.NetworkHost{}, engine.NetworkCredentialUpdate{}, false
+	}
+	update := engine.NetworkCredentialUpdate{}
+	if host.AuthMethod == config.NetworkAuthToken {
+		switch {
+		case creds.BearerToken != "":
+			update.Mode = engine.SecretReplace
+			update.Credentials.BearerToken = creds.BearerToken
+		case a.addHostWebDAVClearCred:
+			update.Mode = engine.SecretClear
+			host.AuthMethod = config.NetworkAuthPassword
+		case a.addHostWebDAVHasToken:
+			update.Mode = engine.SecretKeep
+		default:
+			a.addHostErr = a.t("remote.err_webdav_token")
+			return config.NetworkHost{}, engine.NetworkCredentialUpdate{}, false
+		}
+	} else {
+		switch {
+		case creds.Password != "":
+			update.Mode = engine.SecretReplace
+			update.Credentials.Password = creds.Password
+		case a.addHostWebDAVClearCred:
+			update.Mode = engine.SecretClear
+		case a.addHostWebDAVHasPassword:
+			update.Mode = engine.SecretKeep
+		default:
+			update.Mode = engine.SecretReplace
+		}
+	}
+	return host, update, true
+}
+
+func (a *App) prepareWebDAVUpdateBase() (config.NetworkHost, config.NetworkCredentials, bool) {
+	auth := strings.TrimSpace(a.addHostWebDAVAuth)
+	if auth != config.NetworkAuthToken {
+		auth = config.NetworkAuthPassword
+	}
+	host := config.NetworkHost{
+		HostID:     string(a.addHostEditID),
+		Protocol:   config.NetworkProtocolWebDAV,
+		Name:       strings.TrimSpace(a.addHostName),
+		Address:    strings.TrimSpace(a.addHostWebDAVURL),
+		RootDir:    strings.TrimSpace(a.addHostWebDAVRoot),
+		Username:   strings.TrimSpace(a.addHostWebDAVUser),
+		AuthMethod: auth,
+	}
+	if !a.validateWebDAVHostInput(host) {
+		return config.NetworkHost{}, config.NetworkCredentials{}, false
+	}
+	var creds config.NetworkCredentials
+	if auth == config.NetworkAuthToken {
+		creds.BearerToken = strings.TrimSpace(a.addHostWebDAVToken)
+	} else {
+		creds.Password = strings.TrimSpace(a.addHostWebDAVPass)
+	}
+	return host, creds, true
+}
+
+func (a *App) submitAddSMBHost() {
+	host, creds, ok := a.prepareSMBHost()
+	if !ok {
+		return
+	}
+	a.addHostBusy = true
+	go func() {
+		p, err := a.eng.AddNetworkHost(context.Background(), host, creds)
+		finish := func() {
+			a.addHostBusy = false
+			if err != nil {
+				a.addHostErr = err.Error()
+				return
+			}
+			a.statusNote = a.tf("note.connected_smb", p.DisplayName())
+			if a.eng.NetworkCredentialsSessionOnly(p.HostID()) {
+				a.statusNote = a.t("remote.credentials_session_only")
+			}
+			a.completeHostAdd(p.HostID(), p.HomeDir())
+		}
+		if a.win != nil {
+			a.win.Update(finish)
+		} else {
+			finish()
+		}
+	}()
+}
+
+func (a *App) submitAddWebDAVHost() {
+	host, creds, ok := a.prepareWebDAVHost()
+	if !ok {
+		return
+	}
+	a.addHostBusy = true
+	go func() {
+		p, err := a.eng.AddNetworkHost(context.Background(), host, creds)
+		finish := func() {
+			a.addHostBusy = false
+			if err != nil {
+				a.addHostErr = err.Error()
+				return
+			}
+			a.statusNote = a.tf("note.connected_webdav", p.DisplayName())
+			if a.eng.NetworkCredentialsSessionOnly(p.HostID()) {
+				a.statusNote = a.t("remote.credentials_session_only")
+			}
+			a.completeHostAdd(p.HostID(), p.HomeDir())
+		}
+		if a.win != nil {
+			a.win.Update(finish)
+		} else {
+			finish()
+		}
+	}()
+}
+
 func (a *App) submitEditHost() {
 	name := strings.TrimSpace(a.addHostName)
 	var run func(context.Context) (string, error)
@@ -286,6 +614,30 @@ func (a *App) submitEditHost() {
 		}
 		run = func(ctx context.Context) (string, error) {
 			updated, err := a.eng.UpdateSSHHost(ctx, a.addHostEditID, cfg, password)
+			if err != nil {
+				return "", err
+			}
+			return updated.DisplayName(), nil
+		}
+	case "smb":
+		host, update, ok := a.prepareSMBUpdate()
+		if !ok {
+			return
+		}
+		run = func(ctx context.Context) (string, error) {
+			updated, err := a.eng.UpdateNetworkHost(ctx, a.addHostEditID, host, update)
+			if err != nil {
+				return "", err
+			}
+			return updated.DisplayName(), nil
+		}
+	case "webdav":
+		host, update, ok := a.prepareWebDAVUpdate()
+		if !ok {
+			return
+		}
+		run = func(ctx context.Context) (string, error) {
+			updated, err := a.eng.UpdateNetworkHost(ctx, a.addHostEditID, host, update)
 			if err != nil {
 				return "", err
 			}
@@ -344,12 +696,17 @@ func (a *App) submitEditHost() {
 				hostName = name
 			}
 			sessionOnlyPassword := a.addHostKind == "ssh" && a.eng.SSHPasswordSessionOnly(a.addHostEditID)
+			sessionOnlyNetwork := (a.addHostKind == "smb" || a.addHostKind == "webdav") &&
+				a.eng.NetworkCredentialsSessionOnly(a.addHostEditID)
 			a.persistAddHostKeyPassphrase()
 			a.closeHostModal()
 			a.refreshSettingsDevices()
 			a.statusNote = a.tf("note.host_updated", hostName)
 			if sessionOnlyPassword {
 				a.statusNote = a.t("remote.ssh_password_session_only")
+			}
+			if sessionOnlyNetwork {
+				a.statusNote = a.t("remote.credentials_session_only")
 			}
 			a.saveConfigAsync()
 			a.notifyPrefsChanged()
@@ -413,6 +770,10 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 						a.viewDaemonFormFields(c)
 					case "s3":
 						a.viewS3ConnectionFields(c)
+					case "smb":
+						a.viewSMBFormFields(c)
+					case "webdav":
+						a.viewWebDAVFormFields(c)
 					default:
 						a.viewSSHFormFields(c)
 					}
@@ -441,6 +802,10 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 				ctaLabel = a.t("remote.connect")
 			case "ssh":
 				ctaLabel = a.t("remote.connect_ssh")
+			case "smb":
+				ctaLabel = a.t("remote.connect_smb")
+			case "webdav":
+				ctaLabel = a.t("remote.connect_webdav")
 			case "s3":
 				ctaLabel = a.t("remote.connect_s3")
 			}
@@ -484,6 +849,14 @@ func (a *App) viewModalKindBadge(c *ui.Context, kind string) {
 		icon = theme.IconTerminal
 		label = a.t("device.ssh_badge")
 		tint = p.IconTeal
+	case "smb":
+		icon = theme.IconServer
+		label = a.t("device.smb_badge")
+		tint = p.IconAmber
+	case "webdav":
+		icon = theme.IconGlobe
+		label = a.t("device.webdav_badge")
+		tint = p.IconIndigo
 	}
 	ui.Row(c).Padding(3, 8).Radius(6).Gap(5).AlignItems(ui.Center).
 		Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
@@ -503,6 +876,8 @@ func (a *App) viewDeviceKindCards(c *ui.Context) {
 		{"daemon", a.t("remote.daemon"), theme.IconConnect, p.IconCyan},
 		{"s3", a.t("remote.object_storage"), theme.IconCloud, p.IconBlue},
 		{"ssh", a.t("remote.ssh"), theme.IconTerminal, p.IconTeal},
+		{"smb", a.t("remote.smb"), theme.IconServer, p.IconAmber},
+		{"webdav", a.t("remote.webdav"), theme.IconGlobe, p.IconIndigo},
 	}
 
 	ui.RadioGroup(c, func() {
@@ -854,6 +1229,184 @@ func (a *App) viewSSHFormFields(c *ui.Context) {
 		optional:    true,
 		tip:         a.t("remote.root_path_tip"),
 	})
+}
+
+func (a *App) viewSMBFormFields(c *ui.Context) {
+	a.viewModalField(c, modalFieldSpec{
+		key:         "smb-name",
+		label:       a.t("remote.display_name"),
+		val:         &a.addHostName,
+		placeholder: a.t("remote.display_name_ph"),
+		optional:    true,
+	})
+	ui.Row(c).FillWidth().Gap(12).Children(func() {
+		ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+			a.viewModalField(c, modalFieldSpec{
+				key:         "smb-addr",
+				label:       a.t("remote.smb_address"),
+				val:         &a.addHostSMBAddr,
+				placeholder: a.t("remote.smb_address_ph"),
+			})
+		})
+		ui.Box(c).Width(120).Children(func() {
+			a.viewModalField(c, modalFieldSpec{
+				key:         "smb-port",
+				label:       a.t("remote.port"),
+				val:         &a.addHostSMBPort,
+				placeholder: "445",
+				optional:    true,
+			})
+		})
+	})
+	a.viewModalFieldPair(c,
+		modalFieldSpec{
+			key:         "smb-share",
+			label:       a.t("remote.smb_share"),
+			val:         &a.addHostSMBShare,
+			placeholder: a.t("remote.smb_share_ph"),
+		},
+		modalFieldSpec{
+			key:         "smb-root",
+			label:       a.t("remote.root_path"),
+			val:         &a.addHostSMBRoot,
+			placeholder: a.t("remote.smb_root_ph"),
+			optional:    true,
+			tip:         a.t("remote.smb_root_tip"),
+		},
+	)
+	a.viewModalFieldPair(c,
+		modalFieldSpec{
+			key:         "smb-domain",
+			label:       a.t("remote.smb_domain"),
+			val:         &a.addHostSMBDomain,
+			placeholder: a.t("remote.smb_domain_ph"),
+			optional:    true,
+		},
+		modalFieldSpec{
+			key:         "smb-user",
+			label:       a.t("remote.username"),
+			val:         &a.addHostSMBUser,
+			placeholder: a.t("remote.username_ph"),
+			optional:    true,
+		},
+	)
+	passwordPlaceholder := a.t("remote.password_ph")
+	if a.addHostMode == "edit" && a.addHostSMBHasPassword {
+		passwordPlaceholder = a.t("remote.password_saved")
+	}
+	a.viewModalField(c, modalFieldSpec{
+		key:         "smb-pass",
+		label:       a.t("remote.password"),
+		val:         &a.addHostSMBPass,
+		placeholder: passwordPlaceholder,
+		optional:    true,
+		password:    true,
+	})
+	if a.addHostSMBPass != "" {
+		a.addHostSMBClearPass = false
+	}
+	if a.addHostMode == "edit" && a.addHostSMBHasPassword {
+		prev := a.addHostSMBClearPass
+		a.viewModalCheckbox(c, "smb-clear-pass", a.t("remote.clear_password"), "", &a.addHostSMBClearPass)
+		if !prev && a.addHostSMBClearPass {
+			a.addHostSMBPass = ""
+		}
+	}
+}
+
+func (a *App) viewWebDAVFormFields(c *ui.Context) {
+	a.viewModalField(c, modalFieldSpec{
+		key:         "webdav-name",
+		label:       a.t("remote.display_name"),
+		val:         &a.addHostName,
+		placeholder: a.t("remote.display_name_ph"),
+		optional:    true,
+	})
+	a.viewModalField(c, modalFieldSpec{
+		key:         "webdav-url",
+		label:       a.t("remote.webdav_url"),
+		val:         &a.addHostWebDAVURL,
+		placeholder: a.t("remote.webdav_url_ph"),
+		tip:         a.t("remote.webdav_url_tip"),
+	})
+	a.viewModalField(c, modalFieldSpec{
+		key:         "webdav-root",
+		label:       a.t("remote.root_path"),
+		val:         &a.addHostWebDAVRoot,
+		placeholder: a.t("remote.webdav_root_ph"),
+		optional:    true,
+		tip:         a.t("remote.webdav_root_tip"),
+	})
+	authMode := strings.TrimSpace(a.addHostWebDAVAuth)
+	if authMode != config.NetworkAuthToken {
+		authMode = config.NetworkAuthPassword
+	}
+	ui.RadioGroup(c, func() {
+		curPassword := authMode
+		if a.viewCompactRadioCard(c, "webdav-auth:password", &curPassword, config.NetworkAuthPassword, theme.IconUser, a.t("remote.webdav_auth_password"), a.palette.IconCyan) && !a.addHostBusy {
+			a.addHostWebDAVAuth = config.NetworkAuthPassword
+			a.addHostErr = ""
+		}
+		curToken := authMode
+		if a.viewCompactRadioCard(c, "webdav-auth:token", &curToken, config.NetworkAuthToken, theme.IconKey, a.t("remote.webdav_auth_token"), a.palette.IconAmber) && !a.addHostBusy {
+			a.addHostWebDAVAuth = config.NetworkAuthToken
+			a.addHostErr = ""
+		}
+	}).Row().FillWidth().Gap(8).Label(a.t("remote.webdav_auth_group"))
+
+	if authMode == config.NetworkAuthToken {
+		tokenPlaceholder := a.t("remote.webdav_token_ph")
+		if a.addHostMode == "edit" && a.addHostWebDAVHasToken {
+			tokenPlaceholder = a.t("remote.password_saved")
+		}
+		a.viewModalField(c, modalFieldSpec{
+			key:         "webdav-token",
+			label:       a.t("remote.webdav_token"),
+			val:         &a.addHostWebDAVToken,
+			placeholder: tokenPlaceholder,
+			password:    true,
+		})
+		if a.addHostWebDAVToken != "" {
+			a.addHostWebDAVClearCred = false
+		}
+		if a.addHostMode == "edit" && a.addHostWebDAVHasToken {
+			prev := a.addHostWebDAVClearCred
+			a.viewModalCheckbox(c, "webdav-clear-cred", a.t("remote.clear_password"), "", &a.addHostWebDAVClearCred)
+			if !prev && a.addHostWebDAVClearCred {
+				a.addHostWebDAVToken = ""
+			}
+		}
+	} else {
+		a.viewModalField(c, modalFieldSpec{
+			key:         "webdav-user",
+			label:       a.t("remote.username"),
+			val:         &a.addHostWebDAVUser,
+			placeholder: a.t("remote.username_ph"),
+			optional:    true,
+		})
+		passwordPlaceholder := a.t("remote.password_ph")
+		if a.addHostMode == "edit" && a.addHostWebDAVHasPassword {
+			passwordPlaceholder = a.t("remote.password_saved")
+		}
+		a.viewModalField(c, modalFieldSpec{
+			key:         "webdav-pass",
+			label:       a.t("remote.password"),
+			val:         &a.addHostWebDAVPass,
+			placeholder: passwordPlaceholder,
+			optional:    true,
+			password:    true,
+		})
+		if a.addHostWebDAVPass != "" {
+			a.addHostWebDAVClearCred = false
+		}
+		if a.addHostMode == "edit" && a.addHostWebDAVHasPassword {
+			prev := a.addHostWebDAVClearCred
+			a.viewModalCheckbox(c, "webdav-clear-cred", a.t("remote.clear_password"), "", &a.addHostWebDAVClearCred)
+			if !prev && a.addHostWebDAVClearCred {
+				a.addHostWebDAVPass = ""
+			}
+		}
+	}
 }
 
 func (a *App) sshKeyPickerDefaultPath() string {
