@@ -2,12 +2,14 @@ package engine
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
+	"golang.org/x/crypto/ssh"
 )
 
 func TestHostFavoritesEngineLifecycle(t *testing.T) {
@@ -79,11 +81,13 @@ func TestUpdateSSHHostClearsFavoritesOnlyWhenRootChanges(t *testing.T) {
 	defer stop()
 
 	p, err := eng.AddSSHHost(ctx, sshprov.Config{
-		Name:    "ssh-prod",
-		Addr:    addr,
-		User:    "sonar",
-		KeyPath: keyPath,
-		RootDir: root,
+		Name:            "ssh-prod",
+		Addr:            addr,
+		User:            "sonar",
+		KeyPath:         keyPath,
+		RootDir:         root,
+		KnownHostsPath:  filepath.Join(t.TempDir(), "known_hosts"),
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 	})
 	if err != nil {
 		t.Fatal(err)

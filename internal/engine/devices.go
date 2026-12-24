@@ -576,6 +576,33 @@ func (e *Engine) UpdateSSHHost(ctx context.Context, hostID provider.HostID, cfg 
 	return candidate, nil
 }
 
+// TrustSSHHostKey persists a first-seen SSH host key. Callers retry the
+// original connection afterwards; that retry keeps structured host-key errors
+// intact if another key changed in the meantime.
+func (e *Engine) TrustSSHHostKey(knownHostsPath, addr, authorizedKeyLine string) error {
+	key, err := sshprov.ParseAuthorizedKeyLine(authorizedKeyLine)
+	if err != nil {
+		return fmt.Errorf("parse SSH host key: %w", err)
+	}
+	if err := sshprov.TrustHostKey(knownHostsPath, addr, key); err != nil {
+		return fmt.Errorf("write known_hosts: %w", err)
+	}
+	return nil
+}
+
+// ReplaceSSHHostKey replaces a conflicting host key after explicit user
+// confirmation. It removes every old entry for the address atomically.
+func (e *Engine) ReplaceSSHHostKey(knownHostsPath, addr, authorizedKeyLine string) error {
+	key, err := sshprov.ParseAuthorizedKeyLine(authorizedKeyLine)
+	if err != nil {
+		return fmt.Errorf("parse SSH host key: %w", err)
+	}
+	if err := sshprov.ReplaceHostKey(knownHostsPath, addr, key); err != nil {
+		return fmt.Errorf("replace known_hosts entry: %w", err)
+	}
+	return nil
+}
+
 // UpdateS3Host applies an S3 edit atomically. Nil credentials preserve the saved set; an omitted
 // session token on a replacement means the replacement has no session token.
 func (e *Engine) UpdateS3Host(ctx context.Context, hostID provider.HostID, cfg s3prov.Config, creds *s3prov.Credentials) (*s3prov.Provider, error) {

@@ -5004,8 +5004,13 @@ func (a *App) View(c *ui.Context) {
 		a.closeAppPickerModal()
 	}
 
-	// Add Remote Host Modal (v0.3)
-	if a.viewModal(c, "modal:add-host", &a.addHostOpen, false, func() {
+	// Add Remote Host Modal (v0.3). It stays open while an SSH host-key
+	// confirmation is pending so the retry can complete in place.
+	confirmPending := a.hasHostKeyConfirmRequest()
+	if a.viewModalWithOptions(c, "modal:add-host", &a.addHostOpen, false, modalOptions{
+		dismissOnBackdrop: !confirmPending,
+		forceBackdrop:     confirmPending,
+	}, func() {
 		a.viewAddHostModal(c)
 	}) {
 		a.closeHostModal()

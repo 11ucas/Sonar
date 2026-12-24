@@ -14,9 +14,12 @@ type confirmRequest struct {
 	title        string
 	message      string
 	detail       string
+	fields       []confirmField
 	action       string
 	cancel       string
 	destructive  bool
+	hostKey      bool
+	hostKeyKey   string
 	illustration func(*ui.Context)
 
 	result chan bool
@@ -24,6 +27,12 @@ type confirmRequest struct {
 
 	resolved bool // guarded by App.confirmMu
 	focused  bool // UI thread only
+}
+
+// confirmField is a labelled value rendered in a monospace detail block.
+type confirmField struct {
+	Label string
+	Value string
 }
 
 // confirmWaitContext queues req and blocks the calling goroutine until the
@@ -101,6 +110,47 @@ func (a *App) hasConfirmRequests() bool {
 	a.confirmMu.Lock()
 	defer a.confirmMu.Unlock()
 	return len(a.confirmQueue) > 0
+}
+
+func (a *App) hasHostKeyConfirmRequest() bool {
+	a.confirmMu.Lock()
+	defer a.confirmMu.Unlock()
+	for _, req := range a.confirmQueue {
+		if req != nil && req.hostKey {
+			return true
+		}
+	}
+	return false
+}
+
+// reuseHostKeyConfirm returns the pending confirmation for the same host-key
+// challenge, if one exists. Reconnect paths can race while a dialog is open;
+// attaching to the existing request avoids duplicate prompts.
+func (a *App) reuseHostKeyConfirm(req *confirmRequest) bool {
+	if req == nil || req.hostKeyKey == "" {
+		return false
+	}
+	a.confirmMu.Lock()
+	defer a.confirmMu.Unlock()
+	if a.confirmClosed {
+		return false
+	}
+	for _, pending := range a.confirmQueue {
+		if pending == nil || pending.resolved || pending.hostKeyKey != req.hostKeyKey {
+			continue
+		}
+		prev := pending.onDone
+		pending.onDone = func(confirmed bool) {
+			if prev != nil {
+				prev(confirmed)
+			}
+			if confirmed && req.onDone != nil {
+				req.onDone(true)
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func (a *App) resolveConfirm(req *confirmRequest, confirmed bool) {
@@ -225,12 +275,25 @@ func (a *App) viewConfirmPanel(c *ui.Context, req *confirmRequest) {
 
 		ui.Text(c, req.message).FontSize(12.5).TextColor(p.TextSecondary)
 
-		if req.detail != "" {
+		if len(req.fields) > 0 || req.detail != "" {
 			ui.Scroll(c).FillWidth().MaxHeight(180).Children(func() {
 				ui.Box(c).FillWidth().Padding(8, 10).Radius(7).
 					Background(p.BgInput).Border(1, p.BorderSubtle).Children(func() {
-					ui.Text(c, req.detail).Font("DejaVu Sans Mono").FontSize(11).
-						TextColor(p.TextMuted)
+					if len(req.fields) == 0 {
+						ui.Text(c, req.detail).Font("DejaVu Sans Mono").FontSize(11).
+							TextColor(p.TextMuted)
+						return
+					}
+					ui.Column(c).FillWidth().Gap(6).Children(func() {
+						for _, field := range req.fields {
+							ui.Column(c).FillWidth().Gap(1).Children(func() {
+								ui.Text(c, field.Label).FontSize(10).FontWeight(600).
+									TextColor(p.TextMuted)
+								ui.Text(c, field.Value).Font("DejaVu Sans Mono").FontSize(11).
+									TextColor(accent).Selectable()
+							})
+						}
+					})
 				})
 			})
 		}

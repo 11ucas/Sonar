@@ -7,13 +7,16 @@ import (
 	"time"
 
 	"github.com/11ucas/sonar/internal/provider"
+	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
-	remoteUnavailableOffline      = "offline"
-	remoteUnavailableUnauthorized = "unauthorized"
+	remoteUnavailableOffline       = "offline"
+	remoteUnavailableUnauthorized  = "unauthorized"
+	remoteUnavailableUnknownKey    = "ssh-unknown-key"
+	remoteUnavailableMismatchedKey = "ssh-key-changed"
 
 	remoteRetryDefaultDelay = 5 * time.Second
 )
@@ -21,6 +24,14 @@ const (
 func remoteUnavailableKindForError(err error) string {
 	if err == nil {
 		return ""
+	}
+	var unknown *sshprov.HostKeyUnknownError
+	if errors.As(err, &unknown) {
+		return remoteUnavailableUnknownKey
+	}
+	var mismatch *sshprov.HostKeyMismatchError
+	if errors.As(err, &mismatch) {
+		return remoteUnavailableMismatchedKey
 	}
 	if errors.Is(err, provider.ErrHostAccessDenied) {
 		return remoteUnavailableUnauthorized
@@ -176,11 +187,19 @@ func (a *App) viewRemoteHostFallback(c *ui.Context, t *Tab) {
 		name = a.t("settings.connect_device_fallback")
 	}
 	unauthorized := t.RemoteUnavailable == remoteUnavailableUnauthorized
+	keyUnknown := t.RemoteUnavailable == remoteUnavailableUnknownKey
+	keyMismatch := t.RemoteUnavailable == remoteUnavailableMismatchedKey
 	titleKey := "remote_offline.title"
 	descKey := "remote_offline.desc"
 	if unauthorized {
 		titleKey = "remote_offline.denied_title"
 		descKey = "remote_offline.denied_desc"
+	} else if keyUnknown {
+		titleKey = "remote_offline.key_unknown_title"
+		descKey = "remote_offline.key_unknown_desc"
+	} else if keyMismatch {
+		titleKey = "remote_offline.key_changed_title"
+		descKey = "remote_offline.key_changed_desc"
 	} else if a.remoteHostIsMobileShare(t.HostID) {
 		descKey = "remote_offline.desc_mobile"
 	} else if path.Mode == provider.ConnectionPathLAN {
@@ -189,6 +208,10 @@ func (a *App) viewRemoteHostFallback(c *ui.Context, t *Tab) {
 	icon := theme.IconDeviceOffline
 	if unauthorized {
 		icon = theme.IconLock
+	} else if keyMismatch {
+		icon = theme.IconWarning
+	} else if keyUnknown {
+		icon = theme.IconKey
 	}
 
 	ui.Column(c).Fill().Padding(24).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
@@ -218,11 +241,15 @@ func (a *App) viewRemoteHostFallback(c *ui.Context, t *Tab) {
 				})
 			}
 
-			if !unauthorized {
+			if !unauthorized && !keyUnknown && !keyMismatch {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 					ui.Box(c).Size(5, 5).Radius(99).Background(p.TextMuted)
 					ui.Text(c, a.t("remote_offline.auto_retry")).FontSize(11).TextColor(p.TextMuted).TextAlign(ui.Center)
 				})
+			}
+			if keyMismatch {
+				ui.Text(c, a.t("remote_offline.key_changed_hint")).FontSize(11.5).
+					TextColor(p.AccentDanger).TextAlign(ui.Center).MaxWidth(380)
 			}
 
 			ui.Row(c).Margin(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
