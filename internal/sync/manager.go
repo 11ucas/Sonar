@@ -72,6 +72,9 @@ type Manager struct {
 	opts Options
 	now  func() time.Time
 
+	// applyOverride replaces apply.Apply in tests; nil uses the real engine.
+	applyOverride applyFunc
+
 	opMu sync.Mutex // serializes config mutations and runner replacement
 
 	mu      sync.Mutex
