@@ -60,6 +60,7 @@ func (a *App) OpenSettingsModal(tab string) {
 		} else {
 			a.transferScopeAll = true
 		}
+		a.initTransferSettingsInput()
 	}
 	if a.settingsTab == SettingsTabConnect {
 		a.connectTab = connectTabLink

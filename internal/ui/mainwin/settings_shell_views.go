@@ -141,6 +141,9 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 							a.connectTab = connectTabLink
 							a.refreshSettingsConnect()
 						}
+						if item.id == SettingsTabTransfers {
+							a.initTransferSettingsInput()
+						}
 						if item.id == SettingsTabSync {
 							a.resetSyncHistory()
 						}
