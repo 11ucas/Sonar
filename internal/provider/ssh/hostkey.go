@@ -228,12 +228,16 @@ func TrustHostKey(knownHostsPath, addr string, key ssh.PublicKey) error {
 	normalized := knownhosts.Normalize(addr)
 	for _, line := range lines {
 		hosts, pattern, lineKey, ok := parseKnownHostsLine(line)
-		if !ok || lineKey == nil || !bytes.Equal(key.Marshal(), lineKey.Marshal()) {
+		if !ok || lineKey == nil || !knownHostsEntryTargets(hosts, pattern, normalized, addr) {
 			continue
 		}
-		if knownHostsEntryTargets(hosts, pattern, normalized, addr) {
+		if bytes.Equal(key.Marshal(), lineKey.Marshal()) {
 			return nil
 		}
+		// The user approved this fingerprint, but known_hosts changed since
+		// the challenge was shown. Treat it as a mismatch instead of trusting
+		// both keys; the caller must ask the user to verify the new key.
+		return fmt.Errorf("SSH host %s already has a different trusted key; verify the new fingerprint before replacing it", hostOnly(normalized))
 	}
 	lines = append(lines, strings.TrimSpace(string(knownhosts.Line([]string{normalized}, key))))
 	return writeKnownHostsLines(resolved, lines)

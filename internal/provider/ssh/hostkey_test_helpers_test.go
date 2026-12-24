@@ -170,6 +170,44 @@ func TestReplaceHostKeyDefaultPortVariants(t *testing.T) {
 	}
 }
 
+func TestTrustHostKeyRefusesDifferentExistingKey(t *testing.T) {
+	knownHosts := filepath.Join(t.TempDir(), "known_hosts")
+	existingSigner := testSigner(t)
+	approvedSigner := testSigner(t)
+	existing := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(existingSigner.PublicKey())))
+	if err := os.WriteFile(knownHosts, []byte("example.com "+existing+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := TrustHostKey(knownHosts, "example.com:22", approvedSigner.PublicKey())
+	if err == nil {
+		t.Fatal("trusting a different key for an existing host must fail")
+	}
+	data, readErr := os.ReadFile(knownHosts)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if got := strings.TrimSpace(string(data)); got != "example.com "+existing {
+		t.Fatalf("known_hosts must keep only the previously trusted key:\n%s", got)
+	}
+}
+
+func TestTrustHostKeyIsIdempotent(t *testing.T) {
+	knownHosts := filepath.Join(t.TempDir(), "known_hosts")
+	signer := testSigner(t)
+	for i := 0; i < 3; i++ {
+		if err := TrustHostKey(knownHosts, "example.com:22", signer.PublicKey()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(knownHosts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(strings.TrimSpace(string(data)), "\n") + 1; got != 1 {
+		t.Fatalf("repeated trust wrote %d entries, want 1:\n%s", got, data)
+	}
+}
+
 func testSigner(t *testing.T) ssh.Signer {
 	t.Helper()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
