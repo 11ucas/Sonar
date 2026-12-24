@@ -101,7 +101,7 @@ const (
 	NativeTagSortModified
 )
 
-const currentSchemaVersion = 10
+const currentSchemaVersion = 11
 
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
 func Open(dbPath string) (*Store, error) {
@@ -379,6 +379,20 @@ func (s *Store) migrate(fileBacked bool) error {
 		`CREATE INDEX IF NOT EXISTS idx_sync_history_config ON sync_history(config_id, completed_at DESC, id DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_sync_history_source ON sync_history(source_path, completed_at DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_sync_history_completed ON sync_history(completed_at DESC);`,
+		`CREATE TABLE IF NOT EXISTS mcp_audit_logs (
+			id          INTEGER PRIMARY KEY AUTOINCREMENT,
+			ts_ns       INTEGER NOT NULL,
+			client_name TEXT NOT NULL DEFAULT '',
+			tool_name   TEXT NOT NULL,
+			risk_level  TEXT NOT NULL DEFAULT 'L0',
+			host_id     TEXT NOT NULL DEFAULT '',
+			path        TEXT NOT NULL DEFAULT '',
+			decision    TEXT NOT NULL,
+			reason      TEXT NOT NULL DEFAULT '',
+			duration_ms INTEGER NOT NULL DEFAULT 0,
+			meta_json   TEXT NOT NULL DEFAULT '{}'
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_mcp_audit_ts ON mcp_audit_logs(ts_ns DESC);`,
 	}
 
 	for _, stmt := range stmts {
