@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -59,13 +60,23 @@ func CleanPathForHost(hostID provider.HostID, p string) string {
 	return path.Clean(p)
 }
 
+// usesWindowsPaths reports whether p on hostID follows Windows path syntax:
+// any Windows-looking path (drive letter / UNC) or a path on a local Windows
+// host, including rooted paths without a drive letter.
+func usesWindowsPaths(hostID provider.HostID, p string) bool {
+	if favorites.LooksLikeWindowsPath(p) {
+		return true
+	}
+	return hostID == provider.LocalHostID && runtime.GOOS == "windows"
+}
+
 // BaseName returns the display base name of a path on its host conventions.
 func BaseName(hostID provider.HostID, p string) string {
 	clean := CleanPathForHost(hostID, p)
 	if clean == "" {
 		return ""
 	}
-	if favorites.LooksLikeWindowsPath(clean) {
+	if usesWindowsPaths(hostID, clean) {
 		trimmed := strings.TrimRight(clean, `\`)
 		if len(trimmed) == 2 && trimmed[1] == ':' {
 			return trimmed + `\`
@@ -229,22 +240,23 @@ func RewriteMemberPaths(items []config.WorkspaceConfig, hostID provider.HostID, 
 }
 
 func rewritePrefix(cur, oldPath, newPath string, hostID provider.HostID) (string, bool) {
-	if cur == oldPath {
-		return newPath, true
-	}
-	win := hostID != provider.LocalHostID && favorites.LooksLikeWindowsPath(oldPath) ||
-		(hostID == provider.LocalHostID && favorites.LooksLikeWindowsPath(oldPath))
+	win := usesWindowsPaths(hostID, oldPath)
 	equal := func(a, b string) bool {
 		if win {
 			return strings.EqualFold(a, b)
 		}
 		return a == b
 	}
-	prefix := oldPath
+	if equal(cur, oldPath) {
+		return newPath, true
+	}
 	sep := "/"
 	if win {
 		sep = `\`
+	} else if hostID == provider.LocalHostID {
+		sep = string(filepath.Separator)
 	}
+	prefix := oldPath
 	if !strings.HasSuffix(prefix, sep) {
 		prefix += sep
 	}

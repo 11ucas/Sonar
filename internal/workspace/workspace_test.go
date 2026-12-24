@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -10,33 +11,62 @@ import (
 )
 
 func TestRewriteMemberPathsExactAndNested(t *testing.T) {
+	root := string(filepath.Separator)
+	proj := filepath.Join(root, "proj")
+	nested := filepath.Join(proj, "sub", "file.txt")
+	sibling := filepath.Join(root, "proj-other", "x")
+	moved := filepath.Join(root, "moved")
+	movedNested := filepath.Join(moved, "sub", "file.txt")
 	items := []config.WorkspaceConfig{{
 		ID: "ws-1", Name: "W",
 		Members: []config.WorkspaceMemberConfig{
-			{HostID: "local", Path: "/proj", Name: "proj", IsDir: true},
-			{HostID: "local", Path: "/proj/sub/file.txt", Name: "file.txt", IsDir: false, Ext: ".txt"},
-			{HostID: "local", Path: "/proj-other/x", Name: "x", IsDir: false},
+			{HostID: "local", Path: proj, Name: "proj", IsDir: true},
+			{HostID: "local", Path: nested, Name: "file.txt", IsDir: false, Ext: ".txt"},
+			{HostID: "local", Path: sibling, Name: "x", IsDir: false},
 			{HostID: "ssh-1", Path: "/proj/sub", Name: "sub", IsDir: true},
 		},
 	}}
-	n := RewriteMemberPaths(items, provider.LocalHostID, "/proj", "/moved")
+	n := RewriteMemberPaths(items, provider.LocalHostID, proj, moved)
 	if n != 2 {
 		t.Fatalf("changed = %d, want 2", n)
 	}
-	if got := items[0].Members[0].Path; got != "/moved" {
-		t.Fatalf("exact member = %q, want /moved", got)
+	if got := items[0].Members[0].Path; got != moved {
+		t.Fatalf("exact member = %q, want %q", got, moved)
 	}
-	if got := items[0].Members[1].Path; got != "/moved/sub/file.txt" {
-		t.Fatalf("nested member = %q, want /moved/sub/file.txt", got)
+	if got := items[0].Members[1].Path; got != movedNested {
+		t.Fatalf("nested member = %q, want %q", got, movedNested)
 	}
 	if items[0].Members[1].Name != "file.txt" {
 		t.Fatalf("nested name = %q, want file.txt", items[0].Members[1].Name)
 	}
-	if got := items[0].Members[2].Path; got != "/proj-other/x" {
+	if got := items[0].Members[2].Path; got != sibling {
 		t.Fatalf("prefix-sibling must not rewrite, got %q", got)
 	}
 	if got := items[0].Members[3].Path; got != "/proj/sub" {
 		t.Fatalf("other-host member must not rewrite, got %q", got)
+	}
+}
+
+func TestRewriteMemberPathsLocalRelative(t *testing.T) {
+	oldPath := "proj"
+	nested := filepath.Join("proj", "sub", "file.txt")
+	newPath := "moved"
+	items := []config.WorkspaceConfig{{
+		ID: "ws-1", Name: "W",
+		Members: []config.WorkspaceMemberConfig{
+			{HostID: "local", Path: oldPath, Name: "proj", IsDir: true},
+			{HostID: "local", Path: nested, Name: "file.txt", IsDir: false, Ext: ".txt"},
+		},
+	}}
+	if n := RewriteMemberPaths(items, provider.LocalHostID, oldPath, newPath); n != 2 {
+		t.Fatalf("relative changed = %d, want 2", n)
+	}
+	if got := items[0].Members[0].Path; got != newPath {
+		t.Fatalf("relative exact = %q, want %q", got, newPath)
+	}
+	wantNested := filepath.Join(newPath, "sub", "file.txt")
+	if got := items[0].Members[1].Path; got != wantNested {
+		t.Fatalf("relative nested = %q, want %q", got, wantNested)
 	}
 }
 
@@ -92,8 +122,19 @@ func TestNameTakenCaseInsensitive(t *testing.T) {
 }
 
 func TestCleanPathBaseNameExtAndLookup(t *testing.T) {
-	if got := CleanPathForHost(provider.LocalHostID, "/a//b/../c.txt"); got != "/a/c.txt" {
-		t.Fatalf("local clean = %q", got)
+	localRaw := string(filepath.Separator) + "a//b/../c.txt"
+	if got, want := CleanPathForHost(provider.LocalHostID, localRaw), filepath.Clean(localRaw); got != want {
+		t.Fatalf("local clean = %q, want %q", got, want)
+	}
+	localFile := filepath.Join(string(filepath.Separator), "docs", "report.PDF")
+	if got := BaseName(provider.LocalHostID, localFile); got != "report.PDF" {
+		t.Fatalf("local base = %q", got)
+	}
+	if got := ExtOf(provider.LocalHostID, localFile); got != ".pdf" {
+		t.Fatalf("local ext = %q", got)
+	}
+	if got := BaseName(provider.LocalHostID, filepath.Join("docs", "report.PDF")); got != "report.PDF" {
+		t.Fatalf("local relative base = %q", got)
 	}
 	if got := CleanPathForHost("ssh-1", "/srv//app/../data/"); got != "/srv/data" {
 		t.Fatalf("remote posix clean = %q", got)
@@ -139,6 +180,28 @@ func TestCleanPathBaseNameExtAndLookup(t *testing.T) {
 	}
 }
 
+func TestRewriteMemberPathsLocalWindowsStylePath(t *testing.T) {
+	items := []config.WorkspaceConfig{{
+		ID: "ws-1", Name: "W",
+		Members: []config.WorkspaceMemberConfig{
+			{HostID: "local", Path: `C:\proj`, Name: "proj", IsDir: true},
+			{HostID: "local", Path: `c:\PROJ\sub\a.TXT`, Name: "a.TXT", IsDir: false, Ext: ".txt"},
+		},
+	}}
+	if n := RewriteMemberPaths(items, provider.LocalHostID, `C:\proj`, `D:\work`); n != 2 {
+		t.Fatalf("local windows-style changed = %d, want 2", n)
+	}
+	if got := items[0].Members[0].Path; got != `D:\work` {
+		t.Fatalf("local windows-style exact = %q", got)
+	}
+	if got := items[0].Members[1].Path; got != `D:\work\sub\a.TXT` {
+		t.Fatalf("local windows-style nested = %q", got)
+	}
+	if got := BaseName(provider.LocalHostID, `C:\Proj\file.txt`); got != "file.txt" {
+		t.Fatalf("local windows-style base = %q", got)
+	}
+}
+
 func TestRewriteMemberPathsWindowsCaseInsensitiveAndNoop(t *testing.T) {
 	items := []config.WorkspaceConfig{{
 		ID: "ws-1", Name: "W",
@@ -178,8 +241,12 @@ func TestContainsMemberWindowsPathNormalization(t *testing.T) {
 }
 
 func TestMemberFromEntryCache(t *testing.T) {
-	ent := provider.Entry{HostID: provider.LocalHostID, Path: "/docs/report.PDF", IsDir: false}
+	entPath := filepath.Join(string(filepath.Separator), "docs", "report.PDF")
+	ent := provider.Entry{HostID: provider.LocalHostID, Path: entPath, IsDir: false}
 	m := MemberFromEntry(ent)
+	if m.Path != CleanPathForHost(provider.LocalHostID, entPath) {
+		t.Fatalf("member path = %q, want cleaned %q", m.Path, CleanPathForHost(provider.LocalHostID, entPath))
+	}
 	if m.Name != "report.PDF" || m.Ext != ".pdf" {
 		t.Fatalf("unexpected cache: %+v", m)
 	}
