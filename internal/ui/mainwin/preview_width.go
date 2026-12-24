@@ -99,7 +99,7 @@ func (a *App) previewTabWidthTier(dirTab *Tab, pt *PreviewTab) PreviewWidthTier 
 	if pt == nil || pt.Path == "" {
 		return PreviewTierNarrow
 	}
-	if pt.IsChanges {
+	if pt.IsChanges || pt.command != nil {
 		return PreviewTierWide
 	}
 	followsDirectory := dirTab != nil && !pt.Pinned

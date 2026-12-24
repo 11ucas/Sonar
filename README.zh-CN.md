@@ -126,6 +126,7 @@ macOS 复用 Spotlight，Windows 复用 Windows Search，Linux / SSH / S3 支持
 | `#` | 按 macOS Finder 标签筛选 | `#重要` |
 | `?` | 搜索文件正文内容 | `?relay` |
 | `@主机` / `@all` | 搜索指定已配对设备或全设备联邦搜索 | `@studio` / `@all release` |
+| `$` | 在当前设备与目录执行命令（策略门 + 只读流式输出 Tab），或按名称/别名运行已保存的工具动作 | `$ echo hi` / `$ build` |
 
 <p align="center">
   <img src="docs/readme/zh/02-search.gif" alt="带 / # ? @ 前缀的全局快搜" width="960" />

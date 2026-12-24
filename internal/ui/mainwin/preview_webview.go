@@ -38,6 +38,9 @@ func (pt *PreviewTab) destroyWebView() {
 	if pt == nil {
 		return
 	}
+	if pt.command != nil {
+		_ = pt.command.cancelRun()
+	}
 	pt.stopMetaTimer()
 	pt.stopWVTimers()
 	if pt.wvOffFinish != nil {

@@ -26,6 +26,7 @@ const (
 	ModeTag                       // Prefix "#"
 	ModeContent                   // Prefix "?"
 	ModeHost                      // Prefix "@host"
+	ModeCommand                   // Prefix "$" (Quick Jump command mode)
 )
 
 // ParsedQuery represents a user query split into mode, optional filter, and search terms.
@@ -38,7 +39,9 @@ type ParsedQuery struct {
 	Terms    string
 }
 
-// ParseQuery interprets prefix syntax: `/`, `#`, `?`, `@host`.
+// ParseQuery interprets prefix syntax: `/`, `#`, `?`, `@host`, `$ command`.
+// The leading character alone selects the mode, so `$` commands keep their
+// own shell syntax (including any `/`, `#`, `?` or `@` characters).
 func ParseQuery(raw string) ParsedQuery {
 	s := strings.TrimSpace(raw)
 	q := ParsedQuery{Raw: raw, Mode: ModeAll, Terms: s}
@@ -80,6 +83,9 @@ func ParseQuery(raw string) ParsedQuery {
 			q.Host = strings.ToLower(rest)
 			q.Terms = ""
 		}
+	case '$':
+		q.Mode = ModeCommand
+		q.Terms = strings.TrimSpace(s[1:])
 	}
 	return q
 }
