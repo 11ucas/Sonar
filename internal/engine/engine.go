@@ -85,6 +85,8 @@ type Engine struct {
 	indexStatusHooks    map[uint64]func()
 	hostChangeHooks     map[uint64]func(HostChange)
 	sessionS3Creds      map[string]s3prov.Credentials
+	sshSecretStore      sshprov.SecretStore
+	sessionSSHPassword  map[string]string
 	identityDir         string
 	baseIgnorePrefixes  []string
 	disableWatcher      bool
@@ -388,6 +390,7 @@ func (e *Engine) loadSavedRemoteHosts(ctx context.Context) {
 			if err := json.Unmarshal([]byte(h.ConfigJSON), &sc); err == nil && sc.Addr != "" {
 				sc.HostID = h.ID
 				sc.Name = h.Name
+				sc = e.sshConfigForConnection(ctx, sc)
 				sp := sshprov.New(sc)
 				e.Registry.Register(sp)
 			}
@@ -432,6 +435,7 @@ func (e *Engine) PairAndAddDaemon(ctx context.Context, displayName, endpoint, pa
 
 // AddSSHHost verifies connectivity to an SSH/SFTP server, registers it, and persists its configuration.
 func (e *Engine) AddSSHHost(ctx context.Context, cfg sshprov.Config) (*sshprov.Provider, error) {
+	cfg = e.sshConfigForConnection(ctx, cfg)
 	sp := sshprov.New(cfg)
 	if err := sp.Connect(ctx); err != nil {
 		return nil, err
@@ -439,15 +443,15 @@ func (e *Engine) AddSSHHost(ctx context.Context, cfg sshprov.Config) (*sshprov.P
 	e.Registry.Register(sp)
 	savedCfg := sp.Config()
 	savedCfg.RootDir = sp.HomeDir()
-	cfgBytes, _ := json.Marshal(savedCfg)
-	if err := e.Store.UpsertHost(ctx, store.HostRecord{
+	var password *string
+	if cfg.Password != "" {
+		value := cfg.Password
+		password = &value
+	}
+	if err := e.persistSSHConfig(ctx, store.HostRecord{
 		ID:         string(sp.HostID()),
-		Name:       sp.DisplayName(),
-		Kind:       "ssh",
-		Endpoint:   savedCfg.Addr,
 		LastSeenAt: time.Now().Unix(),
-		ConfigJSON: string(cfgBytes),
-	}); err != nil {
+	}, savedCfg, password); err != nil {
 		return nil, err
 	}
 	// A newly added SSH host starts fresh; ignore any orphaned favorites for a reused host ID.
@@ -483,6 +487,7 @@ func (e *Engine) RemoveHost(ctx context.Context, hostID provider.HostID) error {
 			}
 		}
 	}
+	_ = e.deleteSSHPassword(string(hostID))
 	if record.Kind == "daemon" {
 		var dc remote.DaemonConfig
 		if json.Unmarshal([]byte(record.ConfigJSON), &dc) == nil && dc.IsRelay() {

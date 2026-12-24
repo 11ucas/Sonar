@@ -303,7 +303,9 @@ func (e *Engine) GetHostEditState(ctx context.Context, hostID provider.HostID) (
 		if cfg.Name == "" {
 			cfg.Name = device.Name
 		}
-		state.HasSSHPassword = cfg.Password != ""
+		if strings.TrimSpace(cfg.Password) != "" || e.loadSSHPassword(string(hostID)) != "" {
+			state.HasSSHPassword = true
+		}
 		cfg.Password = ""
 		state.SSH = &cfg
 	case "s3":
@@ -495,6 +497,7 @@ func (e *Engine) UpdateSSHHost(ctx context.Context, hostID provider.HostID, cfg 
 	cfg.Addr = strings.TrimSpace(cfg.Addr)
 	cfg.User = strings.TrimSpace(cfg.User)
 	cfg.KeyPath = strings.TrimSpace(cfg.KeyPath)
+	cfg.ProxyJump = strings.TrimSpace(cfg.ProxyJump)
 	cfg.RootDir = strings.TrimSpace(cfg.RootDir)
 	if strings.TrimSpace(cfg.HostOS) == "" {
 		cfg.HostOS = current.HostOS
@@ -508,30 +511,41 @@ func (e *Engine) UpdateSSHHost(ctx context.Context, hostID provider.HostID, cfg 
 	if cfg.Name == "" {
 		cfg.Name = cfg.Addr
 	}
+	var passwordUpdate *string
 	switch password {
 	case SecretKeep:
-		cfg.Password = current.Password
+		cfg.Password = ""
 	case SecretClear:
 		cfg.Password = ""
+		empty := ""
+		passwordUpdate = &empty
 	case SecretReplace:
+		value := cfg.Password
+		passwordUpdate = &value
 	default:
 		return nil, fmt.Errorf("invalid SSH password update")
 	}
-
-	oldRoot := strings.TrimSpace(current.RootDir)
-	if oldRoot == "" {
-		if op, ok := e.activeProvider(hostID).(*sshprov.Provider); ok && op != nil {
-			oldRoot = strings.TrimSpace(op.HomeDir())
-		}
+	if password != SecretReplace {
+		cfg.Password = e.loadSSHPassword(string(hostID))
 	}
-	oldNormalized := sshprov.New(current).Config()
-	candidate := sshprov.New(cfg)
-	connectionChanged := oldNormalized.Addr != candidate.Config().Addr ||
-		oldNormalized.User != candidate.Config().User ||
-		oldNormalized.KeyPath != candidate.Config().KeyPath ||
-		oldNormalized.RootDir != candidate.Config().RootDir ||
-		password != SecretKeep
+	oldRoot := strings.TrimSpace(current.RootDir)
 	oldProvider, _ := e.activeProvider(hostID).(*sshprov.Provider)
+	if oldRoot == "" && oldProvider != nil {
+		oldRoot = strings.TrimSpace(oldProvider.HomeDir())
+	}
+	cfg.SecretStore = e.sshSecrets()
+	if strings.TrimSpace(cfg.KeyPassphrase) == "" && oldProvider != nil {
+		cfg.KeyPassphrase = oldProvider.Config().KeyPassphrase
+	}
+	oldNormalized := sshprov.NormalizedConfig(current)
+	candidate := sshprov.New(cfg)
+	newNormalized := sshprov.NormalizedConfig(cfg)
+	connectionChanged := oldNormalized.Addr != newNormalized.Addr ||
+		oldNormalized.User != newNormalized.User ||
+		oldNormalized.KeyPath != newNormalized.KeyPath ||
+		oldNormalized.ProxyJump != newNormalized.ProxyJump ||
+		oldNormalized.RootDir != newNormalized.RootDir ||
+		password != SecretKeep
 	if connectionChanged {
 		if err := candidate.Connect(ctx); err != nil {
 			return nil, err
@@ -546,22 +560,12 @@ func (e *Engine) UpdateSSHHost(ctx context.Context, hostID provider.HostID, cfg 
 	newRoot := strings.TrimSpace(saved.RootDir)
 	rootChanged := oldRoot != "" && newRoot != "" && path.Clean(oldRoot) != path.Clean(newRoot)
 
-	configJSON, err := json.Marshal(saved)
-	if err != nil {
-		return nil, err
-	}
 	lastSeen := record.LastSeenAt
 	if candidate.Online() || lastSeen == 0 {
 		lastSeen = time.Now().Unix()
 	}
-	if err := e.Store.UpsertHost(ctx, store.HostRecord{
-		ID:         string(hostID),
-		Name:       saved.Name,
-		Kind:       "ssh",
-		Endpoint:   saved.Addr,
-		LastSeenAt: lastSeen,
-		ConfigJSON: string(configJSON),
-	}); err != nil {
+	record.LastSeenAt = lastSeen
+	if err := e.persistSSHConfig(ctx, record, saved, passwordUpdate); err != nil {
 		_ = candidate.Close()
 		return nil, err
 	}

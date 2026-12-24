@@ -11,16 +11,21 @@ import (
 // result through confirmWaitContext; UI callers register onDone instead so
 // the UI thread never blocks on itself.
 type confirmRequest struct {
-	title        string
-	message      string
-	detail       string
-	fields       []confirmField
-	action       string
-	cancel       string
-	destructive  bool
-	hostKey      bool
-	hostKeyKey   string
-	illustration func(*ui.Context)
+	title         string
+	message       string
+	detail        string
+	fields        []confirmField
+	action        string
+	cancel        string
+	destructive   bool
+	hostKey       bool
+	hostKeyKey    string
+	illustration  func(*ui.Context)
+	field         *confirmFieldSpec
+	onSubmitField func() bool
+	// manualResolve means onSubmitField drives the dialog lifetime (for
+	// example an async SSH retry) and viewConfirmPanel must not resolve it.
+	manualResolve bool
 
 	result chan bool
 	onDone func(bool)
@@ -33,6 +38,20 @@ type confirmRequest struct {
 type confirmField struct {
 	Label string
 	Value string
+}
+
+// confirmFieldSpec renders an interactive input inside a confirmation, used
+// by the SSH private-key passphrase prompt.
+type confirmFieldSpec struct {
+	label       string
+	placeholder string
+	password    bool
+	checkbox    string
+	value       *string
+	persist     *bool
+	error       *string
+	focus       *bool
+	busy        *bool
 }
 
 // confirmWaitContext queues req and blocks the calling goroutine until the
@@ -274,6 +293,7 @@ func (a *App) viewConfirmPanel(c *ui.Context, req *confirmRequest) {
 		}
 
 		ui.Text(c, req.message).FontSize(12.5).TextColor(p.TextSecondary)
+		a.viewConfirmField(c, req.field)
 
 		if len(req.fields) > 0 || req.detail != "" {
 			ui.Scroll(c).FillWidth().MaxHeight(180).Children(func() {
@@ -302,7 +322,7 @@ func (a *App) viewConfirmPanel(c *ui.Context, req *confirmRequest) {
 			cancelClicked := false
 			if req.cancel != "" {
 				cancelBtn := a.glassActionButton(c, "confirm:cancel", req.cancel, glassControlNeutral)
-				if !req.focused {
+				if !req.focused && req.field == nil {
 					cancelBtn.AutoFocus()
 				}
 				cancelClicked = cancelBtn.Clicked()
@@ -312,13 +332,49 @@ func (a *App) viewConfirmPanel(c *ui.Context, req *confirmRequest) {
 
 			switch {
 			case actionBtn.Clicked():
-				a.resolveConfirm(req, true)
+				if req.manualResolve {
+					_ = req.onSubmitField()
+				} else if req.onSubmitField == nil || req.onSubmitField() {
+					a.resolveConfirm(req, true)
+				}
 			case cancelClicked:
 				a.resolveConfirm(req, false)
-			case c.Shortcut(0, ui.KeyEnter):
+			case req.onSubmitField != nil && c.Shortcut(0, ui.KeyEnter):
+				_ = req.onSubmitField()
+			case req.onSubmitField == nil && c.Shortcut(0, ui.KeyEnter):
 				a.resolveConfirm(req, false)
 			}
 		})
 	})
 	req.focused = true
+}
+
+func (a *App) viewConfirmField(c *ui.Context, field *confirmFieldSpec) {
+	if field == nil || field.value == nil {
+		return
+	}
+	p := a.palette
+	ui.Column(c).FillWidth().Gap(6).Children(func() {
+		ui.Text(c, field.label).FontSize(11.5).FontWeight(500).TextColor(p.TextMuted)
+		inputRow := ui.Row(c).FillWidth().Height(36).PaddingX(10).AlignItems(ui.Center).
+			Background(p.BgInput).Border(1, p.BorderDefault).Radius(7)
+		inputRow.Children(func() {
+			inp := a.styledTextInput(c.Key("confirm-field-input"), field.value).
+				Placeholder(field.placeholder).Disabled(field.busy != nil && *field.busy)
+			if field.password {
+				inp.Password()
+			}
+			if field.focus != nil && *field.focus {
+				inp.AutoFocus()
+				*field.focus = false
+			}
+		})
+		a.highlightFocusedInputFrame(inputRow)
+		if field.checkbox != "" && field.persist != nil {
+			a.viewModalCheckbox(c, "confirm-field-persist", field.checkbox, "", field.persist)
+		}
+		if field.error != nil && *field.error != "" {
+			ui.Text(c, *field.error).FontSize(11.5).TextColor(p.AccentDanger)
+		}
+	})
 }

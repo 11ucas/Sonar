@@ -53,6 +53,7 @@ func (a *App) openEditHostModal(hostID provider.HostID) {
 			a.addHostSSHKey = state.SSH.KeyPath
 			a.addHostSSHPass = ""
 			a.addHostSSHRoot = state.SSH.RootDir
+			a.addHostSSHProxyJump = state.SSH.ProxyJump
 			a.addHostSSHHasPassword = state.HasSSHPassword
 		}
 	case "s3":
@@ -85,6 +86,7 @@ func (a *App) openEditHostModal(hostID provider.HostID) {
 
 func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.HostID) {
 	a.cancelPhonePairing()
+	a.resetSSHConfigCache()
 	a.addHostOpen = true
 	a.addHostMode = "add"
 	a.addHostFromSettings = fromSettings
@@ -98,6 +100,10 @@ func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.Hos
 	a.addHostSSHKey = "~/.ssh/id_ed25519"
 	a.addHostSSHPass = ""
 	a.addHostSSHRoot = ""
+	a.addHostSSHProxyJump = ""
+	a.addHostSSHImportAlias = ""
+	a.addHostSSHKeyPassphrase = ""
+	a.addHostSSHKeyPersist = false
 	a.addHostSSHHasPassword = false
 	a.addHostSSHClearPass = false
 	a.addHostS3HasCredentials = false
@@ -120,6 +126,9 @@ func (a *App) closeHostModal() {
 	a.addHostCode = ""
 	a.addHostSSHPass = ""
 	a.addHostSSHClearPass = false
+	a.addHostSSHImportAlias = ""
+	a.addHostSSHKeyPassphrase = ""
+	a.addHostSSHKeyPersist = false
 	a.s3ProviderOpen = false
 	a.s3Credentials = s3prov.Credentials{}
 }
@@ -186,12 +195,14 @@ func (a *App) submitAddHost() {
 		return
 	}
 	cfg := sshprov.Config{
-		Name:     name,
-		Addr:     endpoint,
-		User:     user,
-		KeyPath:  strings.TrimSpace(a.addHostSSHKey),
-		Password: a.addHostSSHPass,
-		RootDir:  strings.TrimSpace(a.addHostSSHRoot),
+		Name:          name,
+		Addr:          endpoint,
+		User:          user,
+		KeyPath:       strings.TrimSpace(a.addHostSSHKey),
+		Password:      strings.TrimSpace(a.addHostSSHPass),
+		ProxyJump:     strings.TrimSpace(a.addHostSSHProxyJump),
+		RootDir:       strings.TrimSpace(a.addHostSSHRoot),
+		KeyPassphrase: a.addHostSSHKeyPassphrase,
 	}
 	a.addHostBusy = true
 	go func() {
@@ -205,9 +216,13 @@ func (a *App) submitAddHost() {
 					})
 					return
 				}
+				if a.handleSSHAuthPrompt(err, a.applyAddHostKeyPassphrase, a.submitAddHost) {
+					return
+				}
 				a.addHostErr = err.Error()
 				return
 			}
+			a.persistAddHostKeyPassphrase()
 			a.statusNote = a.tf("note.connected_ssh", sp.DisplayName())
 			a.completeHostAdd(sp.HostID(), sp.HomeDir())
 		}
@@ -257,12 +272,14 @@ func (a *App) submitEditHost() {
 			password = engine.SecretClear
 		}
 		cfg := sshprov.Config{
-			Name:     name,
-			Addr:     endpoint,
-			User:     user,
-			KeyPath:  strings.TrimSpace(a.addHostSSHKey),
-			Password: a.addHostSSHPass,
-			RootDir:  strings.TrimSpace(a.addHostSSHRoot),
+			Name:          name,
+			Addr:          endpoint,
+			User:          user,
+			KeyPath:       strings.TrimSpace(a.addHostSSHKey),
+			Password:      strings.TrimSpace(a.addHostSSHPass),
+			ProxyJump:     strings.TrimSpace(a.addHostSSHProxyJump),
+			RootDir:       strings.TrimSpace(a.addHostSSHRoot),
+			KeyPassphrase: a.addHostSSHKeyPassphrase,
 		}
 		run = func(ctx context.Context) (string, error) {
 			updated, err := a.eng.UpdateSSHHost(ctx, a.addHostEditID, cfg, password)
@@ -314,12 +331,16 @@ func (a *App) submitEditHost() {
 					})
 					return
 				}
+				if a.handleSSHAuthPrompt(err, a.applyAddHostKeyPassphrase, a.submitEditHost) {
+					return
+				}
 				a.addHostErr = err.Error()
 				return
 			}
 			if hostName == "" {
 				hostName = name
 			}
+			a.persistAddHostKeyPassphrase()
 			a.closeHostModal()
 			a.refreshSettingsDevices()
 			a.statusNote = a.tf("note.host_updated", hostName)
@@ -748,6 +769,9 @@ func (a *App) viewDaemonFormFields(c *ui.Context) {
 }
 
 func (a *App) viewSSHFormFields(c *ui.Context) {
+	if a.addHostMode == "add" {
+		a.viewSSHConfigImport(c)
+	}
 	a.viewModalField(c, modalFieldSpec{
 		key:         "ssh-name",
 		label:       a.t("remote.display_name"),
@@ -769,6 +793,15 @@ func (a *App) viewSSHFormFields(c *ui.Context) {
 			placeholder: a.t("remote.username_ph"),
 		},
 	)
+
+	a.viewModalField(c, modalFieldSpec{
+		key:         "ssh-proxy-jump",
+		label:       a.t("remote.proxy_jump"),
+		val:         &a.addHostSSHProxyJump,
+		placeholder: a.t("remote.proxy_jump_ph"),
+		optional:    true,
+		tip:         a.t("remote.proxy_jump_tip"),
+	})
 
 	passwordPlaceholder := a.t("remote.password_ph")
 	if a.addHostMode == "edit" && a.addHostSSHHasPassword {
