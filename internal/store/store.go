@@ -102,7 +102,7 @@ const (
 	NativeTagSortModified
 )
 
-const currentSchemaVersion = 11
+const currentSchemaVersion = 12
 
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
 func Open(dbPath string) (*Store, error) {
@@ -380,6 +380,33 @@ func (s *Store) migrate(fileBacked bool) error {
 		`CREATE INDEX IF NOT EXISTS idx_sync_history_config ON sync_history(config_id, completed_at DESC, id DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_sync_history_source ON sync_history(source_path, completed_at DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_sync_history_completed ON sync_history(completed_at DESC);`,
+		`CREATE TABLE IF NOT EXISTS saved_plans (
+			id                     TEXT PRIMARY KEY,
+			name                   TEXT NOT NULL,
+			left_host_id           TEXT NOT NULL,
+			left_path              TEXT NOT NULL,
+			right_host_id          TEXT NOT NULL,
+			right_path             TEXT NOT NULL,
+			direction              TEXT NOT NULL DEFAULT 'left-to-right',
+			delete_extras          INTEGER NOT NULL DEFAULT 0,
+			include_rules_json     TEXT NOT NULL DEFAULT '[]',
+			exclude_rules_json     TEXT NOT NULL DEFAULT '[]',
+			allow_weak             INTEGER NOT NULL DEFAULT 0,
+			allow_conflicts        INTEGER NOT NULL DEFAULT 0,
+			compare_hash           INTEGER NOT NULL DEFAULT 1,
+			verify_retries         INTEGER NOT NULL DEFAULT 1,
+			schedule_mode          TEXT NOT NULL DEFAULT 'manual',
+			daily_time             TEXT NOT NULL DEFAULT '02:00',
+			enabled                INTEGER NOT NULL DEFAULT 0,
+			last_run_at            INTEGER NOT NULL DEFAULT 0,
+			last_status            TEXT NOT NULL DEFAULT '',
+			last_batch_id          TEXT NOT NULL DEFAULT '',
+			last_error             TEXT NOT NULL DEFAULT '',
+			last_summary_json      TEXT NOT NULL DEFAULT '{}',
+			created_at             INTEGER NOT NULL,
+			updated_at             INTEGER NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_saved_plans_created ON saved_plans(created_at ASC, id ASC);`,
 		`CREATE TABLE IF NOT EXISTS operation_logs (
 			id             INTEGER PRIMARY KEY AUTOINCREMENT,
 			ts_ns          INTEGER NOT NULL,

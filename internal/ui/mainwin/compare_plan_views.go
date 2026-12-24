@@ -251,6 +251,14 @@ func (a *App) viewComparePlanSetup(c *ui.Context) {
 						})
 					})
 				}
+				if st.SaveNotice != "" {
+					ui.Box(c).FillWidth().Padding(9, 12).Radius(7).Background(p.BgSidebar).Border(1, p.AccentSuccess).Children(func() {
+						ui.Row(c).AlignItems(ui.Center).Gap(7).Children(func() {
+							ui.Icon(c, theme.IconCheck).Size(13, 13).TextColor(p.AccentSuccess)
+							ui.Text(c, st.SaveNotice).FontSize(11.5).TextColor(p.AccentSuccess).Grow(1).MinWidth(0)
+						})
+					})
+				}
 				if st.Busy {
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 						ui.Icon(c, theme.IconRefresh).Size(13, 13).TextColor(p.AccentInfo)
@@ -271,6 +279,13 @@ func (a *App) viewComparePlanSetup(c *ui.Context) {
 				closeBtn := a.glassButton(c, "cmp-setup-close", a.t("compare_plan.close"), glassControlNeutral, nil, true)
 				if closeBtn.Clicked() {
 					a.closeComparePlan()
+				}
+				savePlan := a.glassButton(c, "cmp-save-plan", a.t("compare_plan.save_as_plan"), glassControlNeutral, nil, true)
+				if savePlan.Clicked() {
+					a.openComparePlanSavePlan()
+					if a.win != nil {
+						a.win.Invalidate()
+					}
 				}
 				start := a.glassPrimaryButton(c, "cmp-start", a.t("compare_plan.compare_btn"), nil, true)
 				if start.Clicked() {
@@ -707,6 +722,13 @@ func (a *App) viewComparePlanPlan(c *ui.Context) {
 			closeBtn := a.glassButton(c, "cmp-plan-close", a.t("compare_plan.close"), glassControlNeutral, nil, true)
 			if closeBtn.Clicked() {
 				a.closeComparePlan()
+			}
+			savePlan := a.glassButton(c, "cmp-plan-save-plan", a.t("compare_plan.save_as_plan"), glassControlNeutral, nil, true)
+			if savePlan.Clicked() {
+				a.openComparePlanSavePlan()
+				if a.win != nil {
+					a.win.Invalidate()
+				}
 			}
 			selected := a.comparePlanSelectedActionCount()
 			exec := a.glassPrimaryButton(c, "cmp-plan-execute", a.t("compare_plan.plan.execute"), nil, true).Disabled(selected == 0)

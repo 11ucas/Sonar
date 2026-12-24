@@ -21,6 +21,7 @@ func TestNormalizeSettingsTabGolden(t *testing.T) {
 		SettingsTabConnect,
 		SettingsTabSync,
 		SettingsTabTimeline,
+		SettingsTabPlans,
 		SettingsTabShortcuts,
 		SettingsTabDefaultApps,
 		SettingsTabAppResources,
@@ -61,6 +62,7 @@ func TestSettingsModalCategoryListAndSubpageNavigation(t *testing.T) {
 		{SettingsTabConnect, "settings.cat_connect"},
 		{SettingsTabSync, "settings.cat_sync"},
 		{SettingsTabTimeline, "settings.cat_timeline"},
+		{SettingsTabPlans, "settings.cat_plans"},
 		{SettingsTabShortcuts, "settings.cat_shortcuts"},
 		{SettingsTabDefaultApps, "settings.cat_default_apps"},
 		{SettingsTabAppResources, "settings.cat_app_resources"},
@@ -119,6 +121,7 @@ func TestSettingsModalOpenResetsTransientStatePerCategory(t *testing.T) {
 		SettingsTabConnect,
 		SettingsTabSync,
 		SettingsTabTimeline,
+		SettingsTabPlans,
 		SettingsTabShortcuts,
 		SettingsTabDefaultApps,
 		SettingsTabAppResources,
@@ -136,6 +139,12 @@ func TestSettingsModalOpenResetsTransientStatePerCategory(t *testing.T) {
 		app.settingsSyncHistoryLimit = 100
 		app.syncRulePicker = "rule"
 		app.syncDeviceSelectOpen = true
+		app.savedPlanDraftOpen = true
+		app.savedPlanDraftID = "plan-stale"
+		app.savedPlanDraft.Name = "Stale"
+		app.savedPlanDraftErr = "stale error"
+		app.savedPlanDraftConfirm = "weak"
+		app.savedPlansErr = "stale plans error"
 		app.settingsAppResourceTab = appResourceSettingsTabEnabled
 		app.connectTab = connectTabPaired
 		app.transferScopeAll = false
@@ -161,6 +170,11 @@ func TestSettingsModalOpenResetsTransientStatePerCategory(t *testing.T) {
 		}
 		if tab == SettingsTabAppResources && app.settingsAppResourceTab != "" {
 			t.Fatalf("App Resources open did not reset subpage: %q", app.settingsAppResourceTab)
+		}
+		if app.savedPlanDraftOpen || app.savedPlanDraftID != "" || app.savedPlanDraft.Name != "" ||
+			app.savedPlanDraftErr != "" || app.savedPlanDraftConfirm != "" || app.savedPlanBusy == nil {
+			t.Fatalf("OpenSettingsModal(%q) did not reset saved plan transient state: open=%v id=%q name=%q err=%q confirm=%q busy=%v",
+				tab, app.savedPlanDraftOpen, app.savedPlanDraftID, app.savedPlanDraft.Name, app.savedPlanDraftErr, app.savedPlanDraftConfirm, app.savedPlanBusy)
 		}
 		if tab == SettingsTabTransfers && !app.transferScopeAll {
 			t.Fatal("local Transfers open should show all-scope jobs")

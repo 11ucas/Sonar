@@ -210,7 +210,7 @@ func TestMCPAuditV10ToV11Migration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if version != currentSchemaVersion {
-		t.Fatalf("user_version = %d, want 11", version)
+		t.Fatalf("user_version = %d, want %d", version, currentSchemaVersion)
 	}
 
 	var fileCount, recentCount int
