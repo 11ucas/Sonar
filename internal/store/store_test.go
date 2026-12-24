@@ -149,32 +149,234 @@ func TestNativeTagPaginationSortFilterAndUpdates(t *testing.T) {
 	}
 }
 
-func TestMigrationV5RetiresAIDataAndPreservesNativeTags(t *testing.T) {
-	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "legacy.db")
+var legacyAIObjects = []struct {
+	kind string
+	name string
+}{
+	{"table", "file_ai_meta"},
+	{"table", "file_tags"},
+	{"table", "ai_jobs"},
+	{"table", "categories"},
+	{"trigger", "trg_file_ai_meta_insert"},
+	{"trigger", "trg_file_ai_meta_update"},
+	{"trigger", "trg_file_ai_meta_delete"},
+	{"index", "idx_file_ai_category"},
+	{"index", "idx_file_tags_tag"},
+	{"index", "idx_files_cat_mtime"},
+	{"index", "idx_files_cat_name"},
+	{"index", "idx_files_cat_size"},
+	{"index", "idx_files_host_cat_mtime"},
+	{"index", "idx_files_host_cat_name"},
+	{"index", "idx_files_host_cat_size"},
+}
 
-	rawDB, err := sql.Open("sqlite", dbPath)
+var legacyAIColumns = []struct {
+	table  string
+	column string
+}{
+	{"files", "category_id"},
+	{"content_fts", "tags"},
+}
+
+func assertNoLegacyAIObjects(t *testing.T, st *Store) {
+	t.Helper()
+	for _, object := range legacyAIObjects {
+		var count int
+		if err := st.db.QueryRow(
+			`SELECT COUNT(*) FROM sqlite_master WHERE type = ? AND name = ?`, object.kind, object.name,
+		).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 0 {
+			t.Fatalf("legacy AI %s %q still exists", object.kind, object.name)
+		}
+	}
+	for _, column := range legacyAIColumns {
+		has, err := st.hasColumn(column.table, column.column)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if has {
+			t.Fatalf("legacy AI column %s.%s still exists", column.table, column.column)
+		}
+	}
+}
+
+func TestFreshSchemaV11HasNoLegacyAIObjects(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "fresh.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{
+	defer st.Close()
+
+	var version int
+	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != 11 {
+		t.Fatalf("user_version = %d, want 11", version)
+	}
+	assertNoLegacyAIObjects(t, st)
+
+	var ftsSQL string
+	if err := st.db.QueryRow(
+		`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'content_fts'`,
+	).Scan(&ftsSQL); err != nil {
+		t.Fatal(err)
+	}
+	for _, column := range []string{"host_id", "path", "title", "body"} {
+		if !strings.Contains(ftsSQL, column) {
+			t.Fatalf("content_fts schema is missing %q: %s", column, ftsSQL)
+		}
+	}
+	if strings.Contains(ftsSQL, "tags") {
+		t.Fatalf("content_fts schema still contains tags: %s", ftsSQL)
+	}
+}
+
+func TestMigrateDropLegacyAIPreservesUserData(t *testing.T) {
+	for _, version := range []int{3, 4, 5, 10} {
+		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
+			ctx := context.Background()
+			dbPath := filepath.Join(t.TempDir(), fmt.Sprintf("legacy-v%d.db", version))
+			seedLegacyAIDatabase(t, dbPath, version)
+
+			st, err := Open(dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+
+			assertMigratedLegacyAIData(t, ctx, st, version)
+			assertNoLegacyAIObjects(t, st)
+
+			if err := st.Close(); err != nil {
+				t.Fatal(err)
+			}
+			st, err = Open(dbPath)
+			if err != nil {
+				t.Fatalf("reopen migrated database: %v", err)
+			}
+			defer st.Close()
+			if err := st.migrateDropLegacyAI(11); err != nil {
+				t.Fatalf("repeat migration: %v", err)
+			}
+			assertMigratedLegacyAIData(t, ctx, st, version)
+			assertNoLegacyAIObjects(t, st)
+		})
+	}
+}
+
+func TestMigrateDropLegacyAIUnknownHistoricalVersion(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "legacy-direct.db")
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
 		`CREATE TABLE files (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			host_id TEXT NOT NULL DEFAULT 'local',
 			path TEXT NOT NULL,
-			parent_path TEXT NOT NULL,
-			name TEXT NOT NULL,
-			ext TEXT NOT NULL DEFAULT '',
-			is_dir INTEGER NOT NULL DEFAULT 0,
-			size INTEGER NOT NULL DEFAULT 0,
-			mtime_ns INTEGER NOT NULL DEFAULT 0,
-			ctime_ns INTEGER NOT NULL DEFAULT 0,
-			mime_type TEXT NOT NULL DEFAULT '',
-			content_hash TEXT NOT NULL DEFAULT '',
-			indexed_at INTEGER NOT NULL,
-			category_id TEXT NOT NULL DEFAULT '',
-			UNIQUE(host_id, path)
+			category_id TEXT NOT NULL DEFAULT ''
 		);`,
+		`CREATE TABLE file_native_tags (
+			file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+			tag_key TEXT NOT NULL
+		);`,
+		`CREATE TABLE file_ai_meta (file_id INTEGER PRIMARY KEY, category_id TEXT NOT NULL DEFAULT '');`,
+		`CREATE TABLE file_tags (file_id INTEGER NOT NULL, tag TEXT NOT NULL);`,
+		`CREATE TABLE ai_jobs (id INTEGER PRIMARY KEY);`,
+		`CREATE TABLE categories (id TEXT PRIMARY KEY);`,
+		`CREATE VIRTUAL TABLE content_fts USING fts5(host_id UNINDEXED, path UNINDEXED, title, body, tags);`,
+		`CREATE INDEX idx_files_cat_name ON files(category_id, path);`,
+		`CREATE INDEX idx_file_native_tags_key ON file_native_tags(tag_key, file_id);`,
+		`CREATE TRIGGER trg_file_ai_meta_insert AFTER INSERT ON file_ai_meta BEGIN
+			UPDATE files SET category_id = NEW.category_id WHERE id = NEW.file_id;
+		END;`,
+		`INSERT INTO files(id, path, category_id) VALUES(1, '/keep/me.md', 'legacy');`,
+		`INSERT INTO file_native_tags(file_id, tag_key) VALUES(1, 'focus');`,
+		`INSERT INTO content_fts(host_id, path, title, body, tags)
+			VALUES('local', '/keep/me.md', 'keep', 'kept_body_token', 'legacy');`,
+		`PRAGMA user_version = 10;`,
+	} {
+		if _, err := raw.Exec(stmt); err != nil {
+			raw.Close()
+			t.Fatalf("seed direct migration database failed on %q: %v", stmt, err)
+		}
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err = sql.Open("sqlite", "file:"+dbPath+sqliteWriteParams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	st := &Store{db: raw, readDB: raw}
+	if err := st.migrateDropLegacyAI(10); err != nil {
+		t.Fatalf("direct migration: %v", err)
+	}
+	var files, nativeTags int
+	if err := raw.QueryRow(`SELECT COUNT(*) FROM files WHERE path = '/keep/me.md'`).Scan(&files); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.QueryRow(`SELECT COUNT(*) FROM file_native_tags WHERE file_id = 1 AND tag_key = 'focus'`).Scan(&nativeTags); err != nil {
+		t.Fatal(err)
+	}
+	if files != 1 || nativeTags != 1 {
+		t.Fatalf("direct migration lost files or Finder tags: files=%d native_tags=%d", files, nativeTags)
+	}
+	hits, err := st.SearchContent(ctx, "kept_body_token", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].Path != "/keep/me.md" {
+		t.Fatalf("direct migration lost content FTS rows: %+v", hits)
+	}
+	var userVersion int
+	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&userVersion); err != nil {
+		t.Fatal(err)
+	}
+	if userVersion != 10 {
+		t.Fatalf("migration helper changed user_version to %d", userVersion)
+	}
+	if err := st.migrateDropLegacyAI(10); err != nil {
+		t.Fatalf("repeat direct migration: %v", err)
+	}
+	assertNoLegacyAIObjects(t, st)
+}
+
+func seedLegacyAIDatabase(t *testing.T, dbPath string, version int) {
+	t.Helper()
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+
+	fileColumns := `id INTEGER PRIMARY KEY AUTOINCREMENT,
+		host_id TEXT NOT NULL DEFAULT 'local',
+		path TEXT NOT NULL,
+		parent_path TEXT NOT NULL,
+		name TEXT NOT NULL,
+		ext TEXT NOT NULL DEFAULT '',
+		is_dir INTEGER NOT NULL DEFAULT 0,
+		size INTEGER NOT NULL DEFAULT 0,
+		mtime_ns INTEGER NOT NULL DEFAULT 0,
+		mime_type TEXT NOT NULL DEFAULT '',
+		content_hash TEXT NOT NULL DEFAULT '',
+		indexed_at INTEGER NOT NULL,
+		category_id TEXT NOT NULL DEFAULT '',
+		UNIQUE(host_id, path)`
+	if version >= 4 {
+		fileColumns = strings.Replace(fileColumns, "mtime_ns INTEGER NOT NULL DEFAULT 0,",
+			"mtime_ns INTEGER NOT NULL DEFAULT 0,\n\t\tctime_ns INTEGER NOT NULL DEFAULT 0,", 1)
+	}
+	statements := []string{
+		`PRAGMA foreign_keys = ON;`,
+		`CREATE TABLE files (` + fileColumns + `);`,
 		`CREATE TABLE categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '', is_builtin INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0);`,
 		`CREATE TABLE file_ai_meta (
 			file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
@@ -203,77 +405,85 @@ func TestMigrationV5RetiresAIDataAndPreservesNativeTags(t *testing.T) {
 			updated_at INTEGER NOT NULL,
 			UNIQUE(file_id)
 		);`,
+		`CREATE TABLE hosts (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			kind TEXT NOT NULL,
+			endpoint TEXT NOT NULL,
+			fingerprint TEXT NOT NULL DEFAULT '',
+			last_seen_at INTEGER NOT NULL DEFAULT 0,
+			config_json TEXT NOT NULL DEFAULT '{}'
+		);`,
 		`CREATE VIRTUAL TABLE content_fts USING fts5(
 			host_id UNINDEXED, path UNINDEXED, title, body, tags, tokenize = 'unicode61'
 		);`,
-		`INSERT INTO files(id, host_id, path, parent_path, name, ext, size, mtime_ns, ctime_ns, indexed_at, category_id) VALUES
-			(1, 'local', '/legacy/main.go', '/legacy', 'main.go', '.go', 512, 1000, 1000, 1, 'code'),
-			(2, 'local', '/legacy/report.md', '/legacy', 'report.md', '.md', 256, 2000, 2000, 1, 'work_docs');`,
+		`CREATE INDEX idx_file_ai_category ON file_ai_meta(category_id);`,
+		`CREATE INDEX idx_file_tags_tag ON file_tags(tag);`,
+		`CREATE INDEX idx_file_native_tags_key ON file_native_tags(tag_key, file_id);`,
+		`CREATE INDEX idx_files_cat_mtime ON files(category_id, mtime_ns DESC, id DESC) WHERE category_id != '';`,
+		`CREATE INDEX idx_files_cat_name ON files(category_id, name COLLATE NOCASE ASC, id ASC) WHERE category_id != '';`,
+		`CREATE INDEX idx_files_cat_size ON files(category_id, size DESC, id DESC) WHERE category_id != '';`,
+		`CREATE INDEX idx_files_host_cat_mtime ON files(host_id, category_id, mtime_ns DESC, id DESC) WHERE category_id != '';`,
+		`CREATE INDEX idx_files_host_cat_name ON files(host_id, category_id, name COLLATE NOCASE ASC, id ASC) WHERE category_id != '';`,
+		`CREATE INDEX idx_files_host_cat_size ON files(host_id, category_id, size DESC, id DESC) WHERE category_id != '';`,
+		`CREATE TRIGGER trg_file_ai_meta_insert
+		 AFTER INSERT ON file_ai_meta
+		 WHEN NEW.category_id IS NOT NULL AND NEW.category_id != ''
+		 BEGIN UPDATE files SET category_id = NEW.category_id WHERE id = NEW.file_id; END;`,
+		`CREATE TRIGGER trg_file_ai_meta_update
+		 AFTER UPDATE OF category_id ON file_ai_meta
+		 WHEN COALESCE(OLD.category_id, '') != COALESCE(NEW.category_id, '')
+		 BEGIN UPDATE files SET category_id = COALESCE(NEW.category_id, '') WHERE id = NEW.file_id; END;`,
+		`CREATE TRIGGER trg_file_ai_meta_delete
+		 AFTER DELETE ON file_ai_meta
+		 WHEN OLD.category_id IS NOT NULL AND OLD.category_id != ''
+		 BEGIN UPDATE files SET category_id = '' WHERE id = OLD.file_id; END;`,
+		`INSERT INTO files(id, host_id, path, parent_path, name, ext, size, mtime_ns, indexed_at, category_id)
+		 VALUES(1, 'local', '/legacy/main.go', '/legacy', 'main.go', '.go', 512, 1000, 1, 'code');`,
+		`INSERT INTO files(id, host_id, path, parent_path, name, ext, size, mtime_ns, indexed_at, category_id)
+		 VALUES(2, 'remote-1', '/srv/offline/report.md', '/srv/offline', 'report.md', '.md', 256, 2000, 1, 'work_docs');`,
 		`INSERT INTO categories VALUES ('code', 'Code Projects', 'code', 1, 30), ('work_docs', 'Work Docs', 'doc', 1, 20);`,
 		`INSERT INTO file_ai_meta(file_id, category_id, summary, source, confidence, is_locked, classified_at) VALUES
-			(1, 'code', 'AI generated summary', 'ai', 0.9, 1, 1),
-			(2, 'work_docs', 'Another summary', 'rule', 1.0, 0, 1);`,
-		`INSERT INTO file_tags(file_id, tag) VALUES (1, 'ai-tag'), (2, 'report');`,
+			(1, 'code', 'legacy summary', 'ai', 0.9, 1, 1),
+			(2, 'work_docs', 'offline summary', 'rule', 1.0, 0, 1);`,
+		`INSERT INTO file_tags(file_id, tag) VALUES (1, 'legacy-ai'), (2, 'legacy-remote');`,
 		`INSERT INTO file_native_tags(file_id, tag_name, tag_key, color, ordinal) VALUES
 			(1, 'Focus', 'focus', 4, 0),
+			(1, 'Work Docs', 'work docs', 1, 1),
 			(2, 'Archive', 'archive', 2, 0);`,
 		`INSERT INTO ai_jobs(file_id, status, attempts, last_error, updated_at) VALUES (1, 'pending', 0, '', 1);`,
+		`INSERT INTO hosts(id, name, kind, endpoint, fingerprint, last_seen_at, config_json) VALUES
+			('remote-1', 'Offline Server', 'ssh', 'example.test:22', 'fp', 123, '{}');`,
 		`INSERT INTO content_fts(host_id, path, title, body, tags) VALUES
-			('local', '/legacy/main.go', 'main.go', 'AI generated summary', 'ai-tag');`,
-		`PRAGMA user_version = 4;`,
-	} {
-		if _, err := rawDB.Exec(q); err != nil {
-			rawDB.Close()
-			t.Fatalf("seed legacy db failed on %q: %v", q, err)
+			('local', '/legacy/main.go', 'main.go', 'preserved_searchable_body', 'legacy-ai'),
+			('remote-1', '/srv/offline/report.md', 'report.md', 'offline_snapshot_body', 'legacy-remote');`,
+	}
+	for _, stmt := range statements {
+		if _, err := raw.Exec(stmt); err != nil {
+			t.Fatalf("seed v%d database failed on %q: %v", version, stmt, err)
 		}
 	}
-	if err := rawDB.Close(); err != nil {
+	if _, err := raw.Exec(fmt.Sprintf(`PRAGMA user_version = %d;`, version)); err != nil {
 		t.Fatal(err)
 	}
+}
 
-	st, err := Open(dbPath)
-	if err != nil {
+func assertMigratedLegacyAIData(t *testing.T, ctx context.Context, st *Store, version int) {
+	t.Helper()
+	var userVersion int
+	if err := st.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&userVersion); err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
-
-	for _, table := range []string{"file_ai_meta", "file_tags", "ai_jobs", "categories"} {
-		var count int
-		if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&count); err != nil {
-			t.Fatalf("count %s: %v", table, err)
-		}
-		if count != 0 {
-			t.Fatalf("expected %s to be empty after v5 migration, got %d rows", table, count)
-		}
-	}
-	var categorized int
-	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM files WHERE category_id != ''`).Scan(&categorized); err != nil {
-		t.Fatal(err)
-	}
-	if categorized != 0 {
-		t.Fatalf("expected every files.category_id to be cleared, got %d rows", categorized)
-	}
-	var ftsCount int
-	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM content_fts`).Scan(&ftsCount); err != nil {
-		t.Fatal(err)
-	}
-	if ftsCount != 0 {
-		t.Fatalf("expected legacy content_fts to be empty, got %d rows", ftsCount)
-	}
-	var version int
-	if err := st.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
-		t.Fatal(err)
-	}
-	if version != currentSchemaVersion {
-		t.Fatalf("user_version = %d, want %d", version, currentSchemaVersion)
+	if userVersion != 11 {
+		t.Fatalf("user_version = %d, want 11", userVersion)
 	}
 
 	tags, err := st.ListNativeTagsForHost(ctx, "local")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tags) != 2 || tags[0].Key != "archive" || tags[1].Key != "focus" {
-		t.Fatalf("unexpected native tags after migration: %+v", tags)
+	if len(tags) != 2 || tags[0].Key != "focus" || tags[1].Key != "work docs" {
+		t.Fatalf("unexpected Finder tags after v%d migration: %+v", version, tags)
 	}
 	page, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
 		HostID: "local", TagKey: "focus", SortBy: NativeTagSortName, Limit: 10,
@@ -282,48 +492,52 @@ func TestMigrationV5RetiresAIDataAndPreservesNativeTags(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(page.Records) != 1 || page.Records[0].Path != "/legacy/main.go" {
-		t.Fatalf("expected Finder-tagged legacy record, got %+v", page.Records)
+		t.Fatalf("expected Finder-tagged record after v%d migration, got %+v", version, page.Records)
 	}
-	if got := page.Records[0].NativeTags; !page.Records[0].NativeTagsKnown || len(got) != 1 || got[0].Name != "Focus" {
-		t.Fatalf("expected native tags on migrated record, got known=%v tags=%+v", page.Records[0].NativeTagsKnown, got)
+	if got := page.Records[0].NativeTags; !page.Records[0].NativeTagsKnown || len(got) != 2 || got[0].Name != "Focus" {
+		t.Fatalf("expected Finder tags on migrated record, got known=%v tags=%+v", page.Records[0].NativeTagsKnown, got)
+	}
+	hits, err := st.SearchKnownFiles(ctx, "local", "focus", true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].Path != "/legacy/main.go" {
+		t.Fatalf("#tag search after v%d migration = %+v", version, hits)
 	}
 
-	for _, object := range []struct {
-		kind string
-		name string
-	}{
-		{"table", "file_ai_meta"},
-		{"table", "file_tags"},
-		{"table", "ai_jobs"},
-		{"table", "categories"},
-		{"index", "idx_files_cat_name"},
-		{"index", "idx_file_native_tags_key"},
-		{"trigger", "trg_file_ai_meta_insert"},
-		{"trigger", "trg_file_ai_meta_update"},
-		{"trigger", "trg_file_ai_meta_delete"},
-	} {
-		var count int
-		if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = ? AND name = ?`, object.kind, object.name).Scan(&count); err != nil {
-			t.Fatal(err)
-		}
-		if count != 1 {
-			t.Fatalf("expected compatibility %s %q to remain", object.kind, object.name)
-		}
+	contentHits, err := st.SearchContent(ctx, "preserved_searchable_body", 10)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, column := range []struct {
-		table string
-		name  string
-	}{
-		{"files", "category_id"},
-		{"content_fts", "tags"},
-	} {
-		has, err := st.hasColumn(column.table, column.name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !has {
-			t.Fatalf("expected compatibility column %s.%s to remain", column.table, column.name)
-		}
+	if len(contentHits) != 1 || contentHits[0].Path != "/legacy/main.go" {
+		t.Fatalf("content search after v%d migration = %+v", version, contentHits)
+	}
+	if snippet := contentHits[0].Snippet; !strings.Contains(snippet, "[preserved_searchable_body]") {
+		t.Fatalf("content snippet after v%d migration = %q", version, snippet)
+	}
+	remoteHits, err := st.SearchContent(ctx, "offline_snapshot_body", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remoteHits) != 1 || remoteHits[0].HostID != "remote-1" {
+		t.Fatalf("remote content after v%d migration = %+v", version, remoteHits)
+	}
+
+	hosts, err := st.ListHosts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hosts) != 1 || hosts[0].ID != "remote-1" || hosts[0].Name != "Offline Server" {
+		t.Fatalf("remote hosts after v%d migration = %+v", version, hosts)
+	}
+	remotePage, err := st.FilesByNativeTagPage(ctx, NativeTagPageOptions{
+		HostID: "remote-1", TagKey: "archive", Limit: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remotePage.Records) != 1 || remotePage.Records[0].Path != "/srv/offline/report.md" {
+		t.Fatalf("remote snapshot after v%d migration = %+v", version, remotePage.Records)
 	}
 }
 
@@ -344,15 +558,6 @@ func TestSearchKnownFilesUsesOnlyFinderNativeTags(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	notes, ok, err := st.GetFileByPath(ctx, "local", "/docs/Notes.md")
-	if err != nil || !ok {
-		t.Fatalf("load notes: ok=%v err=%v", ok, err)
-	}
-	// Legacy AI tags remain in the compatibility table but must never be searched.
-	if _, err := st.db.ExecContext(ctx, `INSERT INTO file_tags(file_id, tag) VALUES(?, 'legacy-ai')`, notes.ID); err != nil {
-		t.Fatal(err)
-	}
-
 	hits, err := st.SearchKnownFiles(ctx, "local", "fin", false, true)
 	if err != nil {
 		t.Fatal(err)
@@ -367,16 +572,9 @@ func TestSearchKnownFilesUsesOnlyFinderNativeTags(t *testing.T) {
 	if len(hits) != 1 || hits[0].Path != "/docs/Budget.md" {
 		t.Fatalf("exact native tag search = %+v", hits)
 	}
-	hits, err = st.SearchKnownFiles(ctx, "local", "legacy-ai", false, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(hits) != 0 {
-		t.Fatalf("legacy AI tag leaked into search: %+v", hits)
-	}
 }
 
-func TestSearchContentIgnoresLegacyTagsColumn(t *testing.T) {
+func TestSearchContentSnippetUsesBodyColumn(t *testing.T) {
 	ctx := context.Background()
 	st, err := Open(filepath.Join(t.TempDir(), "content.db"))
 	if err != nil {
@@ -391,19 +589,15 @@ func TestSearchContentIgnoresLegacyTagsColumn(t *testing.T) {
 	if err := st.UpsertContentFTS(ctx, hostID, path, "Quarterly report", "body_token"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.db.ExecContext(ctx, `UPDATE content_fts SET tags = 'legacy_ai_tag' WHERE host_id = ? AND path = ?`, hostID, path); err != nil {
-		t.Fatal(err)
-	}
-
-	if hits, err := st.SearchContent(ctx, "legacy_ai_tag", 10); err != nil || len(hits) != 0 {
-		t.Fatalf("legacy tags column leaked into content search: hits=%+v err=%v", hits, err)
-	}
 	hits, err := st.SearchContent(ctx, "body_token", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(hits) != 1 || hits[0].Path != path {
 		t.Fatalf("body search = %+v", hits)
+	}
+	if !strings.Contains(hits[0].Snippet, "[body_token]") {
+		t.Fatalf("expected body snippet, got %q", hits[0].Snippet)
 	}
 }
 

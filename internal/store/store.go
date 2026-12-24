@@ -102,7 +102,7 @@ const (
 	NativeTagSortModified
 )
 
-const currentSchemaVersion = 10
+const currentSchemaVersion = 11
 
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
 func Open(dbPath string) (*Store, error) {
@@ -183,7 +183,6 @@ func (s *Store) migrate(fileBacked bool) error {
 			mime_type     TEXT NOT NULL DEFAULT '',
 			content_hash  TEXT NOT NULL DEFAULT '',
 			indexed_at    INTEGER NOT NULL,
-			category_id   TEXT NOT NULL DEFAULT '',
 			UNIQUE(host_id, path)
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_files_parent ON files(host_id, parent_path);`,
@@ -196,29 +195,6 @@ func (s *Store) migrate(fileBacked bool) error {
 			last_visit_at INTEGER NOT NULL,
 			PRIMARY KEY (host_id, path)
 		);`,
-		`CREATE TABLE IF NOT EXISTS categories (
-			id            TEXT PRIMARY KEY,
-			name          TEXT NOT NULL,
-			icon          TEXT NOT NULL DEFAULT '',
-			is_builtin    INTEGER NOT NULL DEFAULT 1,
-			sort_order    INTEGER NOT NULL DEFAULT 0
-		);`,
-		`CREATE TABLE IF NOT EXISTS file_ai_meta (
-			file_id       INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
-			category_id   TEXT REFERENCES categories(id) ON DELETE SET NULL,
-			summary       TEXT NOT NULL DEFAULT '',
-			source        TEXT NOT NULL,
-			confidence    REAL NOT NULL DEFAULT 1.0,
-			is_locked     INTEGER NOT NULL DEFAULT 0,
-			classified_at INTEGER NOT NULL
-		);`,
-		`CREATE INDEX IF NOT EXISTS idx_file_ai_category ON file_ai_meta(category_id);`,
-		`CREATE TABLE IF NOT EXISTS file_tags (
-			file_id       INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
-			tag           TEXT NOT NULL,
-			PRIMARY KEY (file_id, tag)
-		);`,
-		`CREATE INDEX IF NOT EXISTS idx_file_tags_tag ON file_tags(tag);`,
 		`CREATE TABLE IF NOT EXISTS file_native_tags (
 			file_id       INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
 			tag_name      TEXT NOT NULL,
@@ -233,7 +209,6 @@ func (s *Store) migrate(fileBacked bool) error {
 			path UNINDEXED,
 			title,
 			body,
-			tags,
 			tokenize = 'unicode61'
 		);`,
 		`CREATE TABLE IF NOT EXISTS hosts (
@@ -248,15 +223,6 @@ func (s *Store) migrate(fileBacked bool) error {
 		`CREATE TABLE IF NOT EXISTS schema_meta (
 			key   TEXT PRIMARY KEY,
 			value TEXT NOT NULL
-		);`,
-		`CREATE TABLE IF NOT EXISTS ai_jobs (
-			id            INTEGER PRIMARY KEY AUTOINCREMENT,
-			file_id       INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
-			status        TEXT NOT NULL DEFAULT 'pending',
-			attempts      INTEGER NOT NULL DEFAULT 0,
-			last_error    TEXT NOT NULL DEFAULT '',
-			updated_at    INTEGER NOT NULL,
-			UNIQUE(file_id)
 		);`,
 		`CREATE TABLE IF NOT EXISTS transfers (
 			id                TEXT PRIMARY KEY,
@@ -388,13 +354,10 @@ func (s *Store) migrate(fileBacked bool) error {
 		}
 	}
 
-	if err := s.migrateCategoryIndexes(); err != nil {
-		return err
-	}
 	if err := s.migrateNativeTags(userVer); err != nil {
 		return err
 	}
-	if err := s.migrateRetireAI(userVer); err != nil {
+	if err := s.migrateDropLegacyAI(userVer); err != nil {
 		return err
 	}
 	if _, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d;`, currentSchemaVersion)); err != nil {
@@ -427,11 +390,10 @@ func (s *Store) migrateNativeTags(fromVer int) error {
 	return nil
 }
 
-// migrateRetireAI removes all legacy AI classification data once when upgrading
-// from a pre-v5 database. The empty compatibility tables and columns stay in
-// place for one stable release so older Alpha builds can still open the file.
-func (s *Store) migrateRetireAI(fromVer int) error {
-	if fromVer >= 5 {
+// migrateDropLegacyAI removes the retired AI classification schema from any
+// pre-v11 database. It runs in one transaction and is safe to repeat.
+func (s *Store) migrateDropLegacyAI(fromVer int) error {
+	if fromVer >= currentSchemaVersion {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -439,16 +401,75 @@ func (s *Store) migrateRetireAI(fromVer int) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, stmt := range []string{
-		`DELETE FROM file_ai_meta`,
-		`DELETE FROM file_tags`,
-		`DELETE FROM ai_jobs`,
-		`DELETE FROM categories`,
-		`UPDATE files SET category_id = ''`,
-		`DELETE FROM content_fts`,
+	for _, name := range []string{
+		"trg_file_ai_meta_insert",
+		"trg_file_ai_meta_update",
+		"trg_file_ai_meta_delete",
 	} {
+		stmt := `DROP TRIGGER IF EXISTS ` + name
 		if _, err := tx.Exec(stmt); err != nil {
-			return fmt.Errorf("retire AI classification: %w", err)
+			return fmt.Errorf("drop legacy AI trigger %s: %w", name, err)
+		}
+	}
+	for _, name := range []string{
+		"idx_file_ai_category",
+		"idx_file_tags_tag",
+		"idx_files_cat_mtime",
+		"idx_files_cat_name",
+		"idx_files_cat_size",
+		"idx_files_host_cat_mtime",
+		"idx_files_host_cat_name",
+		"idx_files_host_cat_size",
+	} {
+		stmt := `DROP INDEX IF EXISTS ` + name
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("drop legacy AI index %s: %w", name, err)
+		}
+	}
+	for _, name := range []string{
+		"file_ai_meta",
+		"file_tags",
+		"ai_jobs",
+		"categories",
+	} {
+		stmt := `DROP TABLE IF EXISTS ` + name
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("drop legacy AI table %s: %w", name, err)
+		}
+	}
+
+	hasCategory, err := hasColumn(tx, "files", "category_id")
+	if err != nil {
+		return err
+	}
+	if hasCategory {
+		if _, err := tx.Exec(`ALTER TABLE files DROP COLUMN category_id`); err != nil {
+			return fmt.Errorf("drop files.category_id: %w", err)
+		}
+	}
+
+	hasFTSTags, err := hasColumn(tx, "content_fts", "tags")
+	if err != nil {
+		return err
+	}
+	if hasFTSTags {
+		for _, stmt := range []string{
+			`DROP TABLE IF EXISTS content_fts_v11`,
+			`CREATE VIRTUAL TABLE content_fts_v11 USING fts5(
+				host_id UNINDEXED,
+				path UNINDEXED,
+				title,
+				body,
+				tokenize = 'unicode61'
+			);`,
+			`INSERT INTO content_fts_v11(host_id, path, title, body)
+			 SELECT host_id, path, title, body FROM content_fts;`,
+			`DROP TABLE content_fts;`,
+			`ALTER TABLE content_fts_v11 RENAME TO content_fts;`,
+		} {
+			if _, err := tx.Exec(stmt); err != nil {
+				return fmt.Errorf("migrate content_fts to v11: %w", err)
+			}
 		}
 	}
 	return tx.Commit()
@@ -469,7 +490,15 @@ func (s *Store) CompleteNativeTagBackfill(ctx context.Context) error {
 }
 
 func (s *Store) hasColumn(table, col string) (bool, error) {
-	rows, err := s.db.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
+	return hasColumn(s.db, table, col)
+}
+
+type queryer interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+func hasColumn(q queryer, table, col string) (bool, error) {
+	rows, err := q.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
 	if err != nil {
 		return false, err
 	}
@@ -488,59 +517,6 @@ func (s *Store) hasColumn(table, col string) (bool, error) {
 		}
 	}
 	return false, rows.Err()
-}
-
-func (s *Store) migrateCategoryIndexes() error {
-	hasCat, err := s.hasColumn("files", "category_id")
-	if err != nil {
-		return err
-	}
-	if !hasCat {
-		if _, err := s.db.Exec(`ALTER TABLE files ADD COLUMN category_id TEXT NOT NULL DEFAULT ''`); err != nil {
-			return fmt.Errorf("add files.category_id: %w", err)
-		}
-		if _, err := s.db.Exec(`
-			UPDATE files
-			SET category_id = COALESCE((SELECT m.category_id FROM file_ai_meta m WHERE m.file_id = files.id), '')
-			WHERE id IN (SELECT file_id FROM file_ai_meta WHERE category_id IS NOT NULL AND category_id != '')
-		`); err != nil {
-			return fmt.Errorf("backfill files.category_id: %w", err)
-		}
-	}
-
-	postStmts := []string{
-		`CREATE TRIGGER IF NOT EXISTS trg_file_ai_meta_insert
-		 AFTER INSERT ON file_ai_meta
-		 WHEN NEW.category_id IS NOT NULL AND NEW.category_id != ''
-		 BEGIN
-		     UPDATE files SET category_id = NEW.category_id WHERE id = NEW.file_id;
-		 END;`,
-		`CREATE TRIGGER IF NOT EXISTS trg_file_ai_meta_update
-		 AFTER UPDATE OF category_id ON file_ai_meta
-		 WHEN COALESCE(OLD.category_id, '') != COALESCE(NEW.category_id, '')
-		 BEGIN
-		     UPDATE files SET category_id = COALESCE(NEW.category_id, '') WHERE id = NEW.file_id;
-		 END;`,
-		`CREATE TRIGGER IF NOT EXISTS trg_file_ai_meta_delete
-		 AFTER DELETE ON file_ai_meta
-		 WHEN OLD.category_id IS NOT NULL AND OLD.category_id != ''
-		 BEGIN
-		     UPDATE files SET category_id = '' WHERE id = OLD.file_id;
-		 END;`,
-		`CREATE INDEX IF NOT EXISTS idx_files_cat_mtime ON files(category_id, mtime_ns DESC, id DESC) WHERE category_id != '';`,
-		`CREATE INDEX IF NOT EXISTS idx_files_cat_name ON files(category_id, name COLLATE NOCASE ASC, id ASC) WHERE category_id != '';`,
-		`CREATE INDEX IF NOT EXISTS idx_files_cat_size ON files(category_id, size DESC, id DESC) WHERE category_id != '';`,
-		`CREATE INDEX IF NOT EXISTS idx_files_host_cat_mtime ON files(host_id, category_id, mtime_ns DESC, id DESC) WHERE category_id != '';`,
-		`CREATE INDEX IF NOT EXISTS idx_files_host_cat_name ON files(host_id, category_id, name COLLATE NOCASE ASC, id ASC) WHERE category_id != '';`,
-		`CREATE INDEX IF NOT EXISTS idx_files_host_cat_size ON files(host_id, category_id, size DESC, id DESC) WHERE category_id != '';`,
-	}
-	for _, stmt := range postStmts {
-		if _, err := s.db.Exec(stmt); err != nil {
-			return fmt.Errorf("migrate category index failed on %q: %w", stmt[:min(48, len(stmt))], err)
-		}
-	}
-
-	return nil
 }
 
 // UpsertFiles inserts or updates a batch of file metadata records in one transaction.
