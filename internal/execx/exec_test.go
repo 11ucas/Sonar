@@ -401,3 +401,34 @@ func (p nonExecProvider) Online() bool            { return true }
 func (p nonExecProvider) Capabilities() provider.Capabilities {
 	return provider.Capabilities{Readable: true, Writable: true}
 }
+
+func TestExecAvailability(t *testing.T) {
+	disabledCfg := config.DefaultPolicyConfig()
+	disabledCfg.Enabled = true
+	svc, _, guard, _, _ := newExecTestService(t, disabledCfg)
+	if err := svc.Availability("local"); !errors.Is(err, policy.ErrExecDisabled) {
+		t.Fatalf("disabled availability = %v, want ErrExecDisabled", err)
+	}
+
+	guard.UpdateConfig(enabledExecPolicy("local"))
+	if err := svc.Availability("local"); err != nil {
+		t.Fatalf("enabled local availability = %v", err)
+	}
+	if err := svc.Availability("ssh-other"); !errors.Is(err, policy.ErrHostNotAllowed) {
+		t.Fatalf("ungranted host availability = %v, want ErrHostNotAllowed", err)
+	}
+
+	resolver := &staticResolver{providers: map[provider.HostID]provider.FileProvider{
+		"local":    localprov.New(nil),
+		"daemon-1": nonExecProvider{id: "daemon-1", kind: "daemon"},
+	}}
+	guard.UpdateConfig(enabledExecPolicy("local", "daemon-1"))
+	svc = NewService(guard, nil, resolver)
+	if err := svc.Availability("daemon-1"); !errors.Is(err, provider.ErrUnsupported) {
+		t.Fatalf("unsupported host availability = %v, want ErrUnsupported", err)
+	}
+	var nilSvc *Service
+	if err := nilSvc.Availability("local"); !errors.Is(err, policy.ErrExecDisabled) {
+		t.Fatalf("nil service availability = %v, want ErrExecDisabled", err)
+	}
+}

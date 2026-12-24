@@ -207,7 +207,8 @@ type Config struct {
 	TransferBandwidthLimitKBps int `toml:"transfer_bandwidth_limit_kbps,omitempty"`
 	// TransferVerifyChecksum enables post-transfer SHA-256 verification (retry
 	// then fail on mismatch). Default false keeps the legacy fast path.
-	TransferVerifyChecksum bool `toml:"transfer_verify_checksum,omitempty"`
+	TransferVerifyChecksum bool               `toml:"transfer_verify_checksum,omitempty"`
+	ToolActions            []ToolActionConfig `toml:"tool_actions,omitempty"`
 }
 
 // TransferBandwidthLimitBytesPerSec returns the configured global transfer limit in bytes/sec (0=unlimited).
@@ -461,6 +462,7 @@ func Load() (*Config, error) {
 	cfg.Policy = NormalizePolicyConfig(cfg.Policy)
 	cfg.MCP = NormalizeMCPConfig(cfg.MCP)
 	cfg.TransferBandwidthLimitKBps = NormalizeTransferBandwidthLimitKBps(cfg.TransferBandwidthLimitKBps)
+	cfg.ToolActions = NormalizeToolActions(cfg.ToolActions)
 	cfg.IgnoreNames = mergeDefaultIgnoreNames(cfg.IgnoreNames)
 	// Older releases persisted auto_folder_size=true by default without asking.
 	// Treat missing explicit-choice marker as the new default (off).
@@ -660,6 +662,7 @@ func Save(cfg *Config) error {
 	cfg.Policy = NormalizePolicyConfig(cfg.Policy)
 	cfg.MCP = NormalizeMCPConfig(cfg.MCP)
 	cfg.TransferBandwidthLimitKBps = NormalizeTransferBandwidthLimitKBps(cfg.TransferBandwidthLimitKBps)
+	cfg.ToolActions = NormalizeToolActions(cfg.ToolActions)
 	dir := ConfigDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

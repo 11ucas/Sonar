@@ -91,6 +91,24 @@ func NewService(guard *policy.Guard, st *store.Store, resolver Resolver) *Servic
 	return &Service{guard: guard, store: st, resolver: resolver}
 }
 
+// Availability reports whether hostID can execute commands at all, without
+// evaluating a specific command: the shared policy and exec switch must be on,
+// the host must hold the exec permission, and its provider must implement
+// CommandExecutor. Unsupported hosts return provider.ErrUnsupported.
+func (s *Service) Availability(hostID string) error {
+	hostID = strings.TrimSpace(hostID)
+	if s == nil || s.guard == nil {
+		return policy.ErrExecDisabled
+	}
+	if err := s.guard.CheckExecHost(hostID); err != nil {
+		return err
+	}
+	if _, _, err := s.resolveExecutor(hostID); err != nil {
+		return err
+	}
+	return nil
+}
+
 // Check evaluates whether command may run on hostID without executing it.
 // Hard denials (disabled exec, missing host permission, allowlist/blocked
 // dangerous command) return an error. A dangerous command in confirm mode

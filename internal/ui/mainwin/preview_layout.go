@@ -195,7 +195,7 @@ func (a *App) splitPreviewTab(paneID, tabID uint64, axis SplitAxis) {
 	} else {
 		src = pane.activeTab()
 	}
-	if src == nil || src.Path == "" {
+	if src == nil || src.Path == "" || src.command != nil {
 		return
 	}
 	if t.PreviewRoot.leafCount() >= maxPreviewPanes {

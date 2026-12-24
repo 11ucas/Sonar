@@ -506,6 +506,18 @@ type App struct {
 	quickPendingQ      string
 	quickSearchDelay   time.Duration // tests set this to force a debounce delay; 0 uses the default
 	quickSearchWake    func(fn func())
+	quickCommandSel    int
+
+	// Command panel ($ mode) risk ack, output scroll, and Save Tool Action modal state.
+	commandRiskAcked    bool
+	commandOutputScroll ui.ScrollState
+	commandSaveOpen     bool
+	commandSaveName     string
+	commandSaveAliases  string
+	commandSaveCommand  string
+	commandSaveHost     provider.HostID
+	commandSaveDir      string
+	commandSaveErr      string
 
 	// File action modal state (Rename / New Folder / New File)
 	dialogOpen       bool
@@ -3419,6 +3431,10 @@ func (a *App) scheduleQuickSearch() {
 	if a.quickResultsValid && q == a.quickResultsQ && directory == a.quickScanDir {
 		return
 	}
+	if search.ParseQuery(q).Mode == search.ModeCommand {
+		a.searchQuickJump("")
+		return
+	}
 	delay := a.quickSearchDebounceDelay()
 	if delay <= 0 {
 		a.searchQuickJump(directory)
@@ -3460,6 +3476,7 @@ func (a *App) closeQuickJump() {
 	a.quickStatus = ""
 	a.quickScanDir = ""
 	a.quickWorkspaceID = ""
+	a.quickCommandSel = 0
 	a.cancelQuickSearch()
 	a.resetQuickSelection()
 }
@@ -3474,7 +3491,7 @@ func (a *App) quickDirectoryTarget() (string, bool) {
 		return "", false
 	}
 	pq := search.ParseQuery(a.quickQuery)
-	if pq.Terms == "" || pq.Mode == search.ModeHost || pq.Mode == search.ModeTag {
+	if pq.Terms == "" || pq.Mode == search.ModeHost || pq.Mode == search.ModeTag || pq.Mode == search.ModeCommand {
 		return "", false
 	}
 	return t.Dir, true
@@ -3528,6 +3545,14 @@ func (a *App) searchQuickJump(directory string) {
 	a.quickOtherHits = nil
 	a.resetQuickSelection()
 	a.quickResultsValid = false
+
+	if search.ParseQuery(q).Mode == search.ModeCommand {
+		a.quickScanDir = ""
+		a.quickResultsQ = q
+		a.quickResultsValid = true
+		a.quickCommandSel = 0
+		return
+	}
 
 	host := provider.LocalHostID
 	t := a.curTab()
@@ -5409,6 +5434,10 @@ func (a *App) View(c *ui.Context) {
 		a.workspaceDeleteID = ""
 		a.workspaceDeleteName = ""
 	}
+	// Save Tool Action modal (from a read-only command output tab)
+	a.viewModal(c, "modal:command-save", &a.commandSaveOpen, false, func() {
+		a.viewCommandSaveModal(c)
+	})
 
 	// Unified confirmation queue renders last so it stays above Settings and
 	// other modals even when a background task asks for confirmation.
@@ -5522,7 +5551,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.addHostOpen || a.rcloneImportOpen || a.shortcutsOpen || a.macPermissionOpen ||
 		a.dirPermissionModalOpen || a.nativeTagPickerOpen || a.appPickerOpen ||
 		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen ||
-		a.syncEditOpen || a.syncFolderPickerOpen {
+		a.syncEditOpen || a.syncFolderPickerOpen || a.commandSaveOpen {
 		return
 	}
 	if a.deviceMenuOpen {
