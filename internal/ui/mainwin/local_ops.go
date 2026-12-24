@@ -261,6 +261,7 @@ func (a *App) finishClipboardJob(jv fileops.JobView, targetTab *Tab, targetDir s
 		}
 	}
 	touched := map[string]bool{cleanPathForHost(provider.LocalHostID, targetDir): true}
+	wsChanged := 0
 	if isCut {
 		for _, pair := range pairs {
 			if a.eng.Store != nil {
@@ -268,6 +269,7 @@ func (a *App) finishClipboardJob(jv fileops.JobView, targetTab *Tab, targetDir s
 			}
 			touched[cleanPathForHost(provider.LocalHostID, dirPathForHost(provider.LocalHostID, pair.Src))] = true
 			a.syncPreviewTabsOnRename(provider.LocalHostID, pair.Src, pair.Dst)
+			wsChanged += a.rewriteWorkspaceMemberPaths(provider.LocalHostID, pair.Src, pair.Dst)
 		}
 		// Update Sonar Space staging references for successful cuts.
 		var removeIDs []string
@@ -309,6 +311,9 @@ func (a *App) finishClipboardJob(jv fileops.JobView, targetTab *Tab, targetDir s
 		a.statusNote = a.tf("note.moved_items", completedCount)
 	default:
 		a.statusNote = a.tf("note.pasted_items", completedCount)
+	}
+	if wsChanged > 0 {
+		a.statusNote = a.t("note.workspace_path_updated")
 	}
 	if targetTab != nil && a.effectiveViewMode(targetTab) == ViewTree &&
 		cleanPathForHost(targetTab.HostID, targetDir) != cleanPathForHost(targetTab.HostID, targetTab.Dir) {

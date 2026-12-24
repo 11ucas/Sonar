@@ -198,12 +198,14 @@ func (a *App) executePreparedMove(hostID provider.HostID, cleanDst string, pairs
 
 	touchedDirs := make(map[string]bool, len(pairs)+1)
 	touchedDirs[cleanDst] = true
+	wsChanged := 0
 	for _, pair := range pairs {
 		if hostID == provider.LocalHostID && a.eng.Store != nil {
 			_ = a.eng.Store.RenameRecentOpen(ctx, string(hostID), pair.Src, pair.Dst)
 		}
 		touchedDirs[dirPathForHost(hostID, pair.Src)] = true
 		a.syncPreviewTabsOnRename(hostID, pair.Src, pair.Dst)
+		wsChanged += a.rewriteWorkspaceMemberPaths(hostID, pair.Src, pair.Dst)
 	}
 
 	if cur := a.curTab(); cur != nil {
@@ -213,6 +215,9 @@ func (a *App) executePreparedMove(hostID provider.HostID, cleanDst string, pairs
 		a.statusNote = a.tf("note.drop_moved_skipped", moved, dstLabel, skipped)
 	} else {
 		a.statusNote = a.tf("note.drop_moved", moved, dstLabel)
+	}
+	if wsChanged > 0 {
+		a.statusNote = a.t("note.workspace_path_updated")
 	}
 	a.reloadAffectedTabs(hostID, touchedDirs)
 }
@@ -235,12 +240,14 @@ func (a *App) finishPreparedMove(jv fileops.JobView, hostID provider.HostID, cle
 	}
 	touchedDirs := make(map[string]bool, len(completed)+1)
 	touchedDirs[cleanDst] = true
+	wsChanged := 0
 	for _, pair := range completed {
 		if hostID == provider.LocalHostID && a.eng.Store != nil {
 			_ = a.eng.Store.RenameRecentOpen(ctx, string(hostID), pair.Src, pair.Dst)
 		}
 		touchedDirs[dirPathForHost(hostID, pair.Src)] = true
 		a.syncPreviewTabsOnRename(hostID, pair.Src, pair.Dst)
+		wsChanged += a.rewriteWorkspaceMemberPaths(hostID, pair.Src, pair.Dst)
 	}
 	if len(completed) > 0 {
 		if cur := a.curTab(); cur != nil {
@@ -263,6 +270,9 @@ func (a *App) finishPreparedMove(jv fileops.JobView, hostID provider.HostID, cle
 		a.statusNote = a.tf("note.drop_moved_skipped", moved, dstLabel, skipped)
 	default:
 		a.statusNote = a.tf("note.drop_moved", moved, dstLabel)
+	}
+	if wsChanged > 0 {
+		a.statusNote = a.t("note.workspace_path_updated")
 	}
 	a.reloadAffectedTabs(hostID, touchedDirs)
 }

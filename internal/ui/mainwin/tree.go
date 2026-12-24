@@ -950,7 +950,7 @@ func (a *App) pruneSelectionSet(t *Tab) {
 	}
 	present := make(map[string]bool, len(t.Filtered))
 	for _, e := range t.Filtered {
-		present[e.Path] = true
+		present[t.selectionKeyForTab(e)] = true
 	}
 	for p := range t.SelectedSet {
 		if !present[p] {

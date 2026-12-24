@@ -100,6 +100,12 @@ func (a *App) handleDropSidebarToPane(payload SidebarDragPayload, dstPaneID uint
 			return
 		}
 		a.openRecentInNewTab(dstPaneID, recent.TabOpened)
+	case SidebarDragWorkspace:
+		if isSplitZone {
+			a.splitDirWithWorkspaceAtZone(dstPaneID, payload.WorkspaceID, zone)
+			return
+		}
+		a.openWorkspaceInNewTab(dstPaneID, payload.WorkspaceID)
 	}
 }
 

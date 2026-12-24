@@ -301,6 +301,79 @@ func TestFavoritesConfigPersistence(t *testing.T) {
 	}
 }
 
+func TestWorkspaceConfigCleaningAndRoundTrip(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load default failed: %v", err)
+	}
+	cfg.Workspaces = []WorkspaceConfig{
+		{ID: "  ", Name: "NoID"},
+		{ID: "ws-1", Name: "  Demo  ", Icon: " folder ", Members: []WorkspaceMemberConfig{
+			{HostID: " local ", Path: "/tmp//demo/../demo/a.txt", Name: " a.txt "},
+			{HostID: "local", Path: "/tmp/demo/a.txt"},
+			{HostID: "", Path: "/tmp/nohost"},
+			{HostID: "local", Path: "   "},
+		}},
+	}
+	if err := Save(cfg); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+
+	reloaded, err := Load()
+	if err != nil {
+		t.Fatalf("Load saved config failed: %v", err)
+	}
+	if len(reloaded.Workspaces) != 1 {
+		t.Fatalf("expected 1 cleaned workspace, got %+v", reloaded.Workspaces)
+	}
+	ws := reloaded.Workspaces[0]
+	if ws.Name != "Demo" || ws.Icon != "folder" {
+		t.Fatalf("unexpected cleaned workspace header: %+v", ws)
+	}
+	if len(ws.Members) != 1 {
+		t.Fatalf("expected 1 deduped member, got %+v", ws.Members)
+	}
+	m := ws.Members[0]
+	if m.HostID != "local" || m.Path != filepath.Clean("/tmp/demo/a.txt") || m.Name != "a.txt" {
+		t.Fatalf("unexpected cleaned member: %+v", m)
+	}
+}
+
+func TestWorkspaceConfigCleaningRemotePathsAndDuplicateIDs(t *testing.T) {
+	got := CleanWorkspaceConfigs([]WorkspaceConfig{
+		{ID: "ws-1", Name: " A ", Color: " blue ", Members: []WorkspaceMemberConfig{
+			{HostID: "ssh-1", Path: "/srv//a/../b"},
+			{HostID: "ssh-1", Path: "/srv/b"},
+			{HostID: "ssh-1", Path: "/srv/A"},
+			{HostID: "ssh-win", Path: "c:/work//x/../y"},
+			{HostID: "ssh-win", Path: `C:\work\y`},
+		}},
+		{ID: "ws-1", Name: "Duplicate ID"},
+		{ID: "ws-2", Name: "B"},
+	})
+	if len(got) != 2 {
+		t.Fatalf("expected 2 workspaces (duplicate ID dropped), got %+v", got)
+	}
+	if got[0].Name != "A" || got[0].Color != "blue" || got[1].Name != "B" {
+		t.Fatalf("unexpected workspace headers: %+v", got)
+	}
+	if len(got[0].Members) != 3 {
+		t.Fatalf("expected 3 cleaned/deduped members, got %+v", got[0].Members)
+	}
+	if got[0].Members[0].Path != "/srv/b" {
+		t.Fatalf("remote posix path not cleaned: %+v", got[0].Members[0])
+	}
+	if got[0].Members[1].Path != "/srv/A" {
+		t.Fatalf("remote posix case must be preserved: %+v", got[0].Members[1])
+	}
+	if got[0].Members[2].Path != `C:\work\y` {
+		t.Fatalf("remote windows path not normalized: %+v", got[0].Members[2])
+	}
+}
+
 func TestLoadMergesDefaultIgnoreNames(t *testing.T) {
 	xdg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdg)

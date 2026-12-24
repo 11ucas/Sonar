@@ -129,6 +129,8 @@ func (a *App) viewFilePane(c *ui.Context, t *Tab, dragState *dirPaneDragState) {
 					ui.Box(c).Padding(16).Children(func() {
 						ui.Text(c, a.tf("pane.error_prefix", t.ErrMsg)).FontSize(12.5).TextColor(p.AccentDanger)
 					})
+				case t.workspaceView():
+					a.viewWorkspaceResults(c, t, dragState, underlay)
 				case t.browsingSkeletonVisible():
 					a.viewFolderSkeleton(c, t)
 				default:

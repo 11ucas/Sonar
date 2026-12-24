@@ -11,6 +11,7 @@ import (
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	wsdef "github.com/11ucas/sonar/internal/workspace"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
@@ -414,6 +415,16 @@ func (a *App) revealQuickHitInSonar(hit search.Hit, openPreview bool) {
 			a.recordExplicitFileOpen(ent)
 		}
 		tab := a.curTab()
+		if tab != nil && tab.workspaceView() {
+			if rm, ok := a.workspaceMemberForHit(tab, hit.HostID, hit.Path); ok {
+				root := rm.Entry.Path
+				if !rm.Entry.IsDir {
+					root = dirPathForHost(hit.HostID, root)
+				}
+				a.setWorkspaceMemberContext(tab, tab.WorkspaceID, tab.WorkspaceName, root, hit.HostID)
+				tab.WorkspaceCtxLabel = wsdef.DisplayNameOf(rm.Member)
+			}
+		}
 		a.navigateTo(tab, hit.HostID, targetDir, selectPath)
 		if openPreview && tab != nil {
 			a.setTabPreviewOpen(tab, true)
@@ -479,6 +490,10 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 							return a.moveQuickHorizontal(1)
 						}
 					case k.Mods == 0 && k.Key == ui.KeyTab:
+						if _, ok := a.quickWorkspaceTarget(); ok {
+							a.toggleQuickWorkspaceScope()
+							return true
+						}
 						if _, ok := a.quickDirectoryTarget(); ok {
 							a.toggleQuickScope()
 							return true
@@ -553,7 +568,13 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 
 		// 2. Scope & Hit Count Subheader
 		ui.Row(c.Key("quick:status-bar")).FillWidth().Padding(8, 16, 4, 16).AlignItems(ui.Center).Gap(8).Children(func() {
-			if a.quickScanDir != "" {
+			if a.quickWorkspaceID != "" {
+				name := a.quickWorkspaceID
+				if ws, ok := a.workspaceByID(a.quickWorkspaceID); ok {
+					name = ws.Name
+				}
+				ui.Text(c, a.tf("quick.workspace_scope", name)).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle().Grow(1)
+			} else if a.quickScanDir != "" {
 				ui.Text(c, a.tf("quick.scan_scope", a.quickScanDir)).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle().Grow(1)
 			} else if pq.Mode == search.ModeTag {
 				ui.Text(c, a.t("quick.known_scope")).FontSize(11).TextColor(p.TextMuted).SingleLine().Grow(1)
@@ -1209,6 +1230,36 @@ func (a *App) quickGlassKbdHint(c *ui.Context, key, label string) {
 func (a *App) quickScopeTab(c *ui.Context) {
 	p := a.palette
 	prefs := c.Preferences()
+	if _, ok := a.quickWorkspaceTarget(); ok {
+		label := a.t("quick.tab_scope_subdir")
+		fg := p.TextMuted
+		scoped := a.quickWorkspaceID != ""
+		if scoped {
+			label = a.t("quick.tab_scope_global")
+			fg = p.AccentInfo
+		}
+		b := ui.Box(c.Key("quick:scope-tab")).Padding(3, 8).Radius(99).Cursor(ui.CursorPointer).KeepFocus().Shrink(0)
+		if prefs.ReduceTransparency {
+			if scoped {
+				b.Background(p.AccentInfoBg).Border(1, p.AccentInfo.Alpha(0.35))
+			} else if b.Hovered() {
+				b.Background(p.BgHover)
+			}
+		} else if scoped {
+			b.Material(topbarControlGlassMaterialFor(p, topbarControlAccent, true)).
+				Border(1, p.AccentInfo.Alpha(0.45))
+		} else if b.Hovered() {
+			b.Material(liquidGlassMaterialFor(p, glassControlHover, true)).
+				Border(1, popupGlassBorder(p))
+		}
+		b.Children(func() {
+			ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
+		})
+		if b.Clicked() {
+			a.toggleQuickWorkspaceScope()
+		}
+		return
+	}
 	if _, ok := a.quickDirectoryTarget(); !ok {
 		return
 	}
