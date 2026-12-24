@@ -66,6 +66,10 @@ type Provider struct {
 	online    atomic.Bool
 	native    atomic.Bool
 	hasTar    atomic.Bool
+
+	// execSessionFactory is an optional test/embedding hook. Nil uses real
+	// SSH sessions created from the provider's connection.
+	execSessionFactory func(context.Context) (sshExecSession, error)
 }
 
 func New(cfg Config) *Provider {
@@ -233,6 +237,7 @@ func (p *Provider) Capabilities() provider.Capabilities {
 		NativeTags:      p.native.Load(),
 		ResumableUpload: true,
 		ArchiveTransfer: p.hasTar.Load(),
+		Exec:            true,
 	}
 }
 

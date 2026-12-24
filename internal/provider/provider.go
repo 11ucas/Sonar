@@ -49,6 +49,7 @@ type Capabilities struct {
 	AndroidShare    bool `json:"androidShare,omitempty"`
 	ResumableUpload bool `json:"resumableUpload,omitempty"`
 	ArchiveTransfer bool `json:"archiveTransfer,omitempty"`
+	Exec            bool `json:"exec,omitempty"`
 }
 
 // NativeTag is a Finder tag attached directly to a filesystem item.
