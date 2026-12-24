@@ -8,10 +8,12 @@ import (
 )
 
 func TestOSMenuPathsShellQuoteAndFileExists(t *testing.T) {
-	if got, want := nautilusScriptPath("/Users/alice"), "/Users/alice/.local/share/nautilus/scripts/Send to Sonar"; got != want {
+	// Implementation uses filepath.Join; construct expectations the same way
+	// so Linux/macOS keep POSIX paths and Windows matches its separators.
+	if got, want := nautilusScriptPath("/Users/alice"), filepath.Join("/Users/alice", ".local", "share", "nautilus", "scripts", "Send to Sonar"); got != want {
 		t.Fatalf("nautilusScriptPath = %q, want %q", got, want)
 	}
-	if got, want := dolphinServiceMenuPath("/Users/alice"), "/Users/alice/.local/share/kio/servicemenus/sonar-send.desktop"; got != want {
+	if got, want := dolphinServiceMenuPath("/Users/alice"), filepath.Join("/Users/alice", ".local", "share", "kio", "servicemenus", "sonar-send.desktop"); got != want {
 		t.Fatalf("dolphinServiceMenuPath = %q, want %q", got, want)
 	}
 

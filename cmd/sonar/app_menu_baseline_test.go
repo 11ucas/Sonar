@@ -73,7 +73,9 @@ func TestBuildMacMenuTemplateGoldenStructureAndChecks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read menu golden: %v", err)
 	}
-	if want := string(wantBytes); got != want {
+	// Git checkouts on Windows may materialize LF golden files with CRLF.
+	want := strings.ReplaceAll(string(wantBytes), "\r\n", "\n")
+	if got != want {
 		t.Fatalf("macOS menu template drifted from %s (re-run with UPDATE_MAINWIN_MENU_GOLDEN=1 after an intentional change):\n%s", goldenPath, firstDiffLine(got, want))
 	}
 }
