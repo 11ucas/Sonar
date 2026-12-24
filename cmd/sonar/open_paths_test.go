@@ -98,11 +98,12 @@ func TestSecondInstanceRequestRouting(t *testing.T) {
 	}
 
 	// Existing "send" routing remains intact and is never treated as a folder path.
-	sendReq := secondInstanceRequestFromArgs([]string{"send", "--host", "ssh-prod", "a.txt", "/abs/b.txt"}, root, os.Stat)
+	absSend := filepath.Join(t.TempDir(), "abs", "b.txt")
+	sendReq := secondInstanceRequestFromArgs([]string{"send", "--host", "ssh-prod", "a.txt", absSend}, root, os.Stat)
 	if !sendReq.Send || sendReq.SendHost != "ssh-prod" || len(sendReq.SendPaths) != 2 {
 		t.Fatalf("send request = %+v", sendReq)
 	}
-	if sendReq.SendPaths[0] != filepath.Join(root, "a.txt") || sendReq.SendPaths[1] != "/abs/b.txt" {
+	if sendReq.SendPaths[0] != filepath.Join(root, "a.txt") || sendReq.SendPaths[1] != absSend {
 		t.Fatalf("send paths = %#v", sendReq.SendPaths)
 	}
 	if malformedSend := secondInstanceRequestFromArgs([]string{"send"}, root, os.Stat); malformedSend.Send || len(malformedSend.OpenTargets) != 0 {

@@ -212,10 +212,10 @@ func TestNativeTagViewShowsParentPathAndScopesByHost(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 820)
 	tt.Frame()
-	if !tt.HasText(filepath.Join(dir, "repo-alpha", "docs")) {
+	if !tt.HasText(app.compactParentPath(provider.LocalHostID, filepath.Join(dir, "repo-alpha", "docs", "0002-runtime-soft-quota.md"))) {
 		t.Fatalf("expected tag list row to render parent path for repo-alpha")
 	}
-	if !tt.HasText(filepath.Join(dir, "repo-beta", "docs")) {
+	if !tt.HasText(app.compactParentPath(provider.LocalHostID, filepath.Join(dir, "repo-beta", "docs", "0002-runtime-soft-quota.md"))) {
 		t.Fatalf("expected tag list row to render parent path for repo-beta")
 	}
 	if tt.HasText("/srv/remote-only/docs") {

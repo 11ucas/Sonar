@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -97,10 +98,13 @@ func newICloudTestFixtureWithEnabled(t *testing.T, createICloud bool, lang strin
 		if err := os.WriteFile(filepath.Join(pagesDocs, "Drafts", "Essay.pages"), []byte("pages"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		// Synced ~/Desktop pointing to iCloud Drive/Desktop
-		homeDesktop := filepath.Join(home, "Desktop")
-		if err := os.Symlink(filepath.Join(driveRoot, "Desktop"), homeDesktop); err != nil {
-			t.Fatal(err)
+		// iCloud's synced ~/Desktop is a macOS-only symlink. Windows runners
+		// usually lack SeCreateSymbolicLinkPrivilege, so skip it there.
+		if runtime.GOOS != "windows" {
+			homeDesktop := filepath.Join(home, "Desktop")
+			if err := os.Symlink(filepath.Join(driveRoot, "Desktop"), homeDesktop); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 
@@ -679,8 +683,8 @@ func TestICloudPreviewGuardrailDownloadAndEvict(t *testing.T) {
 		t.Fatalf("expected evicted file to transition back to CloudOnly, got ok=%v ent=%+v", ok, sel)
 	}
 
-	// Verify synced ~/Desktop file is recognized as iCloud path
-	if !app.isICloudPath(filepath.Join(fx.homeDesktop, "desk.txt")) {
+	// Verify synced ~/Desktop file is recognized as iCloud path on macOS.
+	if runtime.GOOS != "windows" && !app.isICloudPath(filepath.Join(fx.homeDesktop, "desk.txt")) {
 		t.Fatal("expected synced ~/Desktop file to be treated as iCloud path")
 	}
 }

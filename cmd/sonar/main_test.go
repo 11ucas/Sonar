@@ -82,13 +82,16 @@ func TestResolveConnectRelayURLPrecedence(t *testing.T) {
 }
 
 func TestParseSendArgs(t *testing.T) {
-	host, paths, ok := parseSendArgs([]string{"sonar", "send", "--host", "ssh-prod", "a.txt", "/abs/b.txt"}, "/work")
-	wantAbs := filepath.Clean("/abs/b.txt")
-	if !ok || host != "ssh-prod" || len(paths) != 2 || paths[0] != filepath.Join("/work", "a.txt") || paths[1] != wantAbs {
+	root := t.TempDir()
+	workDir := filepath.Join(root, "work")
+	absDir := filepath.Join(root, "abs")
+	tmpDir := filepath.Join(root, "tmp")
+	host, paths, ok := parseSendArgs([]string{"sonar", "send", "--host", "ssh-prod", "a.txt", filepath.Join(absDir, "b.txt")}, workDir)
+	if !ok || host != "ssh-prod" || len(paths) != 2 || paths[0] != filepath.Join(workDir, "a.txt") || paths[1] != filepath.Join(absDir, "b.txt") {
 		t.Fatalf("unexpected parseSendArgs result: host=%q paths=%v ok=%v", host, paths, ok)
 	}
-	host2, paths2, ok2 := parseSendArgs([]string{"send", "--host=s3-1", "--", "-weird.txt"}, "/tmp")
-	if !ok2 || host2 != "s3-1" || len(paths2) != 1 || paths2[0] != filepath.Join("/tmp", "-weird.txt") {
+	host2, paths2, ok2 := parseSendArgs([]string{"send", "--host=s3-1", "--", "-weird.txt"}, tmpDir)
+	if !ok2 || host2 != "s3-1" || len(paths2) != 1 || paths2[0] != filepath.Join(tmpDir, "-weird.txt") {
 		t.Fatalf("unexpected parseSendArgs -- result: host=%q paths=%v ok=%v", host2, paths2, ok2)
 	}
 	if _, _, ok3 := parseSendArgs([]string{"sonar", "/tmp"}, "/tmp"); ok3 {

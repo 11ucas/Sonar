@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -16,6 +17,9 @@ import (
 )
 
 func TestICloudIndexingDeduplicationAndContentGuardrails(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("iCloud Drive is macOS-only; Windows lacks the symlink privilege this fixture needs")
+	}
 	home := t.TempDir()
 	md := icloud.MobileDocsDir(home)
 	driveRoot := icloud.DriveRoot(home)

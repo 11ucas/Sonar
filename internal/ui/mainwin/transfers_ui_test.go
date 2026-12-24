@@ -102,8 +102,12 @@ func (s *stubTransferRemote) Mkdir(ctx context.Context, p string) error {
 func (s *stubTransferRemote) Rename(ctx context.Context, oldP, newP string) error {
 	return os.Rename(s.full(oldP), s.full(newP))
 }
-func (s *stubTransferRemote) Copy(ctx context.Context, _, _ string) error       { return provider.ErrUnsupported }
-func (s *stubTransferRemote) MoveToTrash(ctx context.Context, _ string) (string, error) { return "", provider.ErrUnsupported }
+func (s *stubTransferRemote) Copy(ctx context.Context, _, _ string) error {
+	return provider.ErrUnsupported
+}
+func (s *stubTransferRemote) MoveToTrash(ctx context.Context, _ string) (string, error) {
+	return "", provider.ErrUnsupported
+}
 func (s *stubTransferRemote) DeletePermanent(ctx context.Context, p string) error {
 	return os.RemoveAll(s.full(p))
 }

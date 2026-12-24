@@ -371,7 +371,21 @@ func SameDirPath(a, b string) bool {
 
 // InferKind returns the built-in favorite kind matching dirPath on this OS, or KindCustom.
 func InferKind(home, dirPath string) string {
-	for _, cand := range PlatformDefaultCandidates(home) {
+	candidates := PlatformDefaultCandidates(home)
+	if home != "" && dirPath != "" {
+		// Windows KnownFolderPath points at the real profile folders, which can
+		// differ from the app's configured home in tests and portable setups.
+		for _, cand := range []Candidate{
+			{Kind: KindHome, Path: home},
+			{Kind: KindDesktop, Path: filepath.Join(home, "Desktop")},
+			{Kind: KindDownloads, Path: filepath.Join(home, "Downloads")},
+			{Kind: KindDocuments, Path: filepath.Join(home, "Documents")},
+			{Kind: KindPictures, Path: filepath.Join(home, "Pictures")},
+		} {
+			candidates = append(candidates, cand)
+		}
+	}
+	for _, cand := range candidates {
 		if SameDirPath(cand.Path, dirPath) {
 			return NormalizeKind(cand.Kind)
 		}

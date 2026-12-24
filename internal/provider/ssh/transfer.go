@@ -71,7 +71,7 @@ func (p *Provider) BeginOrResumeUpload(ctx context.Context, sessionID, targetPat
 	if err != nil {
 		return provider.UploadSessionInfo{}, err
 	}
-	clean := path.Clean(targetPath)
+	clean := sftpTransportPath(cleanRemotePath(targetPath))
 	if err := cli.MkdirAll(path.Dir(clean)); err != nil {
 		return provider.UploadSessionInfo{}, err
 	}
@@ -104,7 +104,7 @@ func (p *Provider) WriteUploadChunk(ctx context.Context, sessionID, targetPath s
 	}
 	partPath := sessionID
 	if partPath == "" {
-		partPath = sshPartPath(path.Clean(targetPath))
+		partPath = sshPartPath(sftpTransportPath(cleanRemotePath(targetPath)))
 	}
 	f, err := cli.OpenFile(partPath, os.O_CREATE|os.O_WRONLY)
 	if err != nil {
@@ -127,7 +127,7 @@ func (p *Provider) CommitUpload(ctx context.Context, sessionID, targetPath strin
 	if err != nil {
 		return err
 	}
-	clean := path.Clean(targetPath)
+	clean := sftpTransportPath(cleanRemotePath(targetPath))
 	partPath := sessionID
 	if partPath == "" {
 		partPath = sshPartPath(clean)
@@ -156,7 +156,7 @@ func (p *Provider) AbortUpload(ctx context.Context, sessionID, targetPath string
 	}
 	partPath := sessionID
 	if partPath == "" {
-		partPath = sshPartPath(path.Clean(targetPath))
+		partPath = sshPartPath(sftpTransportPath(cleanRemotePath(targetPath)))
 	}
 	err = cli.Remove(partPath)
 	if errors.Is(err, os.ErrNotExist) {
@@ -171,7 +171,7 @@ func (p *Provider) SetMetadata(ctx context.Context, filePath string, mode uint32
 	if err != nil {
 		return err
 	}
-	clean := path.Clean(filePath)
+	clean := sftpTransportPath(cleanRemotePath(filePath))
 	if mode != 0 {
 		_ = cli.Chmod(clean, os.FileMode(mode&0o777))
 	}
@@ -191,7 +191,7 @@ func (p *Provider) SupportsArchiveTransfer(ctx context.Context) bool {
 
 // ArchiveTempPath returns a hidden temporary archive path inside destDir.
 func (p *Provider) ArchiveTempPath(destDir, taskID string) string {
-	return path.Join(path.Clean(destDir), ".sonar-pkg-"+taskID+".tar.gz")
+	return path.Join(sftpTransportPath(cleanRemotePath(destDir)), ".sonar-pkg-"+taskID+".tar.gz")
 }
 
 // PackArchive runs remote tar -czf on baseDir with relPaths and returns the archive byte size.
@@ -207,7 +207,7 @@ func (p *Provider) PackArchive(ctx context.Context, baseDir string, relPaths []s
 		return 0, errors.New("no paths to archive")
 	}
 	var args strings.Builder
-	fmt.Fprintf(&args, "tar -czf %s -C %s --", shellArg(path.Clean(archivePath)), shellArg(path.Clean(baseDir)))
+	fmt.Fprintf(&args, "tar -czf %s -C %s --", shellArg(sftpTransportPath(cleanRemotePath(archivePath))), shellArg(sftpTransportPath(cleanRemotePath(baseDir))))
 	for _, rel := range relPaths {
 		cleanRel := path.Clean(rel)
 		if cleanRel == "." || cleanRel == ".." || strings.HasPrefix(cleanRel, "/") || strings.HasPrefix(cleanRel, "../") || strings.HasPrefix(cleanRel, "-") {
@@ -219,7 +219,7 @@ func (p *Provider) PackArchive(ctx context.Context, baseDir string, relPaths []s
 	if err := p.runSSHCommand(ctx, args.String()); err != nil {
 		return 0, err
 	}
-	info, err := cli.Stat(path.Clean(archivePath))
+	info, err := cli.Stat(sftpTransportPath(cleanRemotePath(archivePath)))
 	if err != nil {
 		return 0, err
 	}
@@ -235,11 +235,11 @@ func (p *Provider) ExtractArchive(ctx context.Context, archivePath, destDir stri
 	if !p.hasTar.Load() {
 		return provider.ErrUnsupported
 	}
-	cleanDest := path.Clean(destDir)
+	cleanDest := sftpTransportPath(cleanRemotePath(destDir))
 	if err := cli.MkdirAll(cleanDest); err != nil {
 		return err
 	}
-	cmd := fmt.Sprintf("tar -xzf %s -C %s", shellArg(path.Clean(archivePath)), shellArg(cleanDest))
+	cmd := fmt.Sprintf("tar -xzf %s -C %s", shellArg(sftpTransportPath(cleanRemotePath(archivePath))), shellArg(cleanDest))
 	return p.runSSHCommand(ctx, cmd)
 }
 
@@ -249,7 +249,7 @@ func (p *Provider) RemoveArchive(ctx context.Context, archivePath string) error 
 	if err != nil {
 		return err
 	}
-	err = cli.Remove(path.Clean(archivePath))
+	err = cli.Remove(sftpTransportPath(cleanRemotePath(archivePath)))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

@@ -758,6 +758,7 @@ func cleanIndexPath(p string) string {
 }
 
 const subtreeWhere = `host_id = ? AND (path = ? OR substr(path, 1, length(?)) = ? OR substr(path, 1, length(?)) = ?)`
+const windowsSubtreeWhere = `host_id = ? AND (lower(path) = lower(?) OR substr(lower(path), 1, length(?)) = lower(?) OR substr(lower(path), 1, length(?)) = lower(?))`
 
 // subtreeArgs returns the SQL arguments for a literal path plus its "/" and "\"
 // child prefixes. substr matching keeps "_" and "%" literal, unlike LIKE.
@@ -768,33 +769,42 @@ func subtreeArgs(hostID, clean string) []any {
 	return []any{hostID, clean, slashPrefix, slashPrefix, backslashPrefix, backslashPrefix}
 }
 
+func subtreeQuery(clean string) string {
+	if hasWindowsVolume(clean) || strings.ContainsRune(clean, '\\') {
+		return windowsSubtreeWhere
+	}
+	return subtreeWhere
+}
+
 // DeletePath removes a file or directory subtree from the index, full-text table, and frecency cache.
 func (s *Store) DeletePath(ctx context.Context, hostID, path string) error {
-	args := subtreeArgs(hostID, cleanIndexPath(path))
-	_, err := s.db.ExecContext(ctx, `DELETE FROM files WHERE `+subtreeWhere, args...)
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM content_fts WHERE `+subtreeWhere, args...)
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM frecency WHERE `+subtreeWhere, args...)
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM recent_opens WHERE `+subtreeWhere, args...)
+	clean := cleanIndexPath(path)
+	where := subtreeQuery(clean)
+	args := subtreeArgs(hostID, clean)
+	_, err := s.db.ExecContext(ctx, `DELETE FROM files WHERE `+where, args...)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM content_fts WHERE `+where, args...)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM frecency WHERE `+where, args...)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM recent_opens WHERE `+where, args...)
 	return err
 }
 
 // PruneStale removes entries under root whose indexed_at is older than scanStart.
 func (s *Store) PruneStale(ctx context.Context, hostID, root string, scanStart int64) error {
 	clean := cleanIndexPath(root)
-	trimmed := strings.TrimRight(clean, `/\`)
-	args := []any{hostID, clean, trimmed + "/", trimmed + "/", trimmed + `\`, trimmed + `\`, scanStart}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM files WHERE `+subtreeWhere+` AND indexed_at < ?`, args...)
+	args := append(subtreeArgs(hostID, clean), scanStart)
+	_, err := s.db.ExecContext(ctx, `DELETE FROM files WHERE `+subtreeQuery(clean)+` AND indexed_at < ?`, args...)
 	return err
 }
 
 // ListFileFingerprints returns existing size/mtime/is_dir metadata for all indexed paths under root.
 // Used by the indexer for diff-based incremental scans that avoid rewriting unchanged rows.
 func (s *Store) ListFileFingerprints(ctx context.Context, hostID, root string) (map[string]FileFingerprint, error) {
-	args := subtreeArgs(hostID, cleanIndexPath(root))
+	clean := cleanIndexPath(root)
+	args := subtreeArgs(hostID, clean)
 	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT path, size, mtime_ns, ctime_ns, is_dir
 		FROM files
-		WHERE `+subtreeWhere, args...)
+		WHERE `+subtreeQuery(clean), args...)
 	if err != nil {
 		return nil, err
 	}
