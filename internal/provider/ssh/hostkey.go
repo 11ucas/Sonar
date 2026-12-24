@@ -409,8 +409,10 @@ func knownHostsEntryTargets(hosts []string, pattern, normalized, addr string) bo
 	if addr != "" && addr != normalized {
 		candidates = append(candidates, addr)
 	}
+	// A bare host name implicitly means port 22. A host name with an explicit
+	// non-default port is a different known_hosts entry and must be preserved.
 	host := hostOnly(normalized)
-	if host != "" && host != normalized {
+	if host == normalized {
 		candidates = append(candidates, host)
 	}
 	if pattern != "" && strings.HasPrefix(pattern, "|") {

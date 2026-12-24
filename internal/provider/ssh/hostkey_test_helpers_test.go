@@ -111,6 +111,65 @@ func TestReplaceHostKeyPreservesOtherPlainHosts(t *testing.T) {
 	}
 }
 
+func TestReplaceHostKeyPreservesOtherPorts(t *testing.T) {
+	knownHosts := filepath.Join(t.TempDir(), "known_hosts")
+	oldSigner := testSigner(t)
+	otherPortSigner := testSigner(t)
+	newSigner := testSigner(t)
+	line := func(host string, signer ssh.Signer) string {
+		return host + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+	}
+	body := strings.Join([]string{
+		line("ops.example.com", oldSigner),
+		line("[ops.example.com]:2222", otherPortSigner),
+	}, "\n") + "\n"
+	if err := os.WriteFile(knownHosts, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ReplaceHostKey(knownHosts, "ops.example.com:22", newSigner.PublicKey()); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(knownHosts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(data)
+	if strings.Contains(got, strings.TrimSpace(string(ssh.MarshalAuthorizedKey(oldSigner.PublicKey())))) {
+		t.Fatalf("replace kept the old default-port key:\n%s", got)
+	}
+	if !strings.Contains(got, line("[ops.example.com]:2222", otherPortSigner)) {
+		t.Fatalf("replace removed another port's host key:\n%s", got)
+	}
+	if !strings.Contains(got, line("ops.example.com", newSigner)) {
+		t.Fatalf("replace did not write the new default-port key:\n%s", got)
+	}
+}
+
+func TestReplaceHostKeyDefaultPortVariants(t *testing.T) {
+	for _, addr := range []string{"example.com:22", "example.com", "[example.com]:22"} {
+		t.Run(addr, func(t *testing.T) {
+			knownHosts := filepath.Join(t.TempDir(), "known_hosts")
+			oldSigner := testSigner(t)
+			newSigner := testSigner(t)
+			body := "example.com " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(oldSigner.PublicKey()))) + "\n"
+			if err := os.WriteFile(knownHosts, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := ReplaceHostKey(knownHosts, addr, newSigner.PublicKey()); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(knownHosts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(data), string(ssh.MarshalAuthorizedKey(oldSigner.PublicKey()))) {
+				t.Fatalf("replace with %q kept the old entry:\n%s", addr, data)
+			}
+		})
+	}
+}
+
 func testSigner(t *testing.T) ssh.Signer {
 	t.Helper()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
