@@ -37,6 +37,8 @@ type fakeRemoteProvider struct {
 	extractCount    atomic.Int32
 	removeArchCount atomic.Int32
 	abortCount      atomic.Int32
+	corruptWrites   atomic.Bool
+	writeChunks     atomic.Int32
 
 	mu       sync.Mutex
 	sessions map[string]string // sessionID -> staging file path
@@ -166,8 +168,12 @@ func (f *fakeRemoteProvider) Mkdir(ctx context.Context, p string) error {
 func (f *fakeRemoteProvider) Rename(ctx context.Context, oldP, newP string) error {
 	return os.Rename(f.hostPath(oldP), f.hostPath(newP))
 }
-func (f *fakeRemoteProvider) Copy(ctx context.Context, _, _ string) error       { return provider.ErrUnsupported }
-func (f *fakeRemoteProvider) MoveToTrash(ctx context.Context, _ string) (string, error) { return "", provider.ErrUnsupported }
+func (f *fakeRemoteProvider) Copy(ctx context.Context, _, _ string) error {
+	return provider.ErrUnsupported
+}
+func (f *fakeRemoteProvider) MoveToTrash(ctx context.Context, _ string) (string, error) {
+	return "", provider.ErrUnsupported
+}
 func (f *fakeRemoteProvider) DeletePermanent(ctx context.Context, p string) error {
 	return os.RemoveAll(f.hostPath(p))
 }
@@ -194,6 +200,17 @@ func (f *fakeRemoteProvider) BeginOrResumeUpload(ctx context.Context, sessionID,
 func (f *fakeRemoteProvider) WriteUploadChunk(ctx context.Context, sessionID, targetPath string, offset int64, data io.Reader, length int64) (int64, error) {
 	if f.writeHook != nil {
 		f.writeHook(offset)
+	}
+	f.writeChunks.Add(1)
+	if f.corruptWrites.Load() {
+		buf, rerr := io.ReadAll(data)
+		if rerr != nil {
+			return offset, rerr
+		}
+		if len(buf) > 0 {
+			buf[0] ^= 0xff
+		}
+		data = bytes.NewReader(buf)
 	}
 	f.mu.Lock()
 	stage, ok := f.sessions[sessionID]
