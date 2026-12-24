@@ -24,6 +24,7 @@ import (
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/i18n"
+	mcpgw "github.com/11ucas/sonar/internal/mcp"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
@@ -64,6 +65,9 @@ func main() {
 			return
 		case "connect":
 			runConnect(os.Args[2:])
+			return
+		case "mcp":
+			runCLIMCP(os.Args[2:])
 			return
 		case "send":
 			runGUI()
@@ -195,6 +199,31 @@ func runGUI() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+	trayOnly := false
+	dataDirOverride := ""
+	guiArgs := make([]string, 0, len(os.Args[1:]))
+	for i := 0; i < len(os.Args[1:]); i++ {
+		arg := os.Args[1:][i]
+		switch {
+		case arg == "--tray-only":
+			trayOnly = true
+		case strings.HasPrefix(arg, "--data-dir="):
+			dataDirOverride = strings.TrimSpace(strings.TrimPrefix(arg, "--data-dir="))
+		case arg == "--data-dir":
+			if i+1 < len(os.Args[1:]) {
+				dataDirOverride = strings.TrimSpace(os.Args[1:][i+1])
+				i++
+			}
+		default:
+			guiArgs = append(guiArgs, arg)
+		}
+	}
+	if dataDirOverride != "" {
+		if err := os.MkdirAll(dataDirOverride, 0o700); err != nil {
+			log.Printf("data dir override (%s) unavailable: %v", dataDirOverride, err)
+			dataDirOverride = ""
+		}
+	}
 	if err := fileops.EnsureOpenWithRegistered(); err != nil {
 		log.Printf("open-with registration warning: %v", err)
 	}
@@ -216,8 +245,8 @@ func runGUI() {
 	mygo.Theme.SetSource(mainwin.ThemeSourceForMode(cfg.Theme))
 
 	var initialOpenTargets []openTarget
-	if !hasInitialSend && !isSendInvocation(os.Args[1:]) {
-		initialOpenTargets = resolveOpenTargets(parseOpenArgs(os.Args[1:], cwd), os.Stat)
+	if !hasInitialSend && !isSendInvocation(guiArgs) {
+		initialOpenTargets = resolveOpenTargets(parseOpenArgs(guiArgs, cwd), os.Stat)
 	}
 	startDir := engine.DefaultStartDir()
 	if !hasInitialSend && len(initialOpenTargets) > 0 {
@@ -239,17 +268,26 @@ func runGUI() {
 	go func() {
 		defer close(engReady)
 		tEng := time.Now()
-		eng, engErr = engine.New(cfg, engine.Options{
+		engOpts := engine.Options{
 			TrashFn: mygo.Shell.TrashItemResult,
 
 			OnTiming: func(stage string, dur time.Duration) {
 				prof.mark("engine."+stage, dur)
 			},
-		})
+		}
+		if dataDirOverride != "" {
+			engOpts.DBPath = filepath.Join(dataDirOverride, "index.db")
+			engOpts.IdentityDir = filepath.Join(dataDirOverride, "identity")
+		}
+		eng, engErr = engine.New(cfg, engOpts)
 		prof.mark("engine.New.total", time.Since(tEng))
 	}()
+	var mcpGateway *mcpgw.Gateway
 	defer func() {
 		<-engReady
+		if mcpGateway != nil {
+			_ = mcpGateway.Stop()
+		}
 		if eng != nil {
 			_ = eng.Close()
 		}
@@ -649,6 +687,106 @@ func runGUI() {
 		applyMacAppMenu(eng.Config.Language)
 	}
 
+	// startupIntegrations defers the non-critical OS integrations (updater,
+	// global shortcut, tray icon, search index) until after the initial window
+	// paints its first frame. It is also the startup path for --tray-only,
+	// where no main window exists and firstFrame is nil.
+	startupIntegrations := func(firstFrame <-chan struct{}) {
+		go func() {
+			if firstFrame != nil {
+				select {
+				case <-firstFrame:
+				case <-time.After(150 * time.Millisecond):
+				}
+			}
+
+			if eng.Updater != nil && !version.IsLocalSigned() {
+				eng.Updater.SetRelaunchHandler(func() {
+					mygo.App.Relaunch()
+				})
+				eng.Updater.Start(context.Background())
+			}
+
+			tHot := time.Now()
+			if acc := effectiveGlobalShortcut(); acc != "" {
+				if err := applyGlobalShortcut(acc); err != nil {
+					log.Printf("global shortcut (%s) unavailable: %v", acc, err)
+				}
+			}
+			prof.mark("global_shortcut.register", time.Since(tHot))
+
+			// Register system tray (gracefully skipped on Linux desktops without appindicator3).
+			tTray := time.Now()
+			tr := i18n.New(cfg.Language)
+			trayIcon := renderTrayIconPNG()
+			trayQuickJump = &mygo.MenuItem{
+				Label:       tr.T("tray.quick_jump"),
+				Accelerator: effectiveGlobalShortcut(),
+				Click: func(*mygo.MenuItem, *mygo.Window) {
+					globalHotkeyCallback()
+				},
+			}
+			trayMenu := mygo.NewMenu([]*mygo.MenuItem{
+				{
+					Label: tr.T("tray.open"),
+					Click: func(*mygo.MenuItem, *mygo.Window) {
+						if cur := activeApp(); cur != nil {
+							cur.ShowWindow()
+						} else {
+							go openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
+						}
+					},
+				},
+				trayQuickJump,
+
+				mygo.Separator(),
+				{
+					Label: tr.T("tray.quit"),
+					Role:  mygo.RoleQuit,
+				},
+			})
+			t, err := mygo.NewTray(mygo.TrayOptions{
+				Icon:           trayIcon,
+				IconIsTemplate: true,
+				ToolTip:        "Sonar",
+				Menu:           trayMenu,
+			})
+			if err != nil {
+				log.Printf("system tray unavailable: %v", err)
+			} else {
+				winMu.Lock()
+				tray = t
+				winMu.Unlock()
+			}
+			markTrayReady()
+			prof.mark("tray.created", time.Since(tTray))
+
+			// In --tray-only mode there is no window to keep the app alive, so a
+			// failed tray would leave an invisible process holding the MCP
+			// gateway (and the single-instance lock). Exit instead.
+			winMu.Lock()
+			missingTray := tray == nil
+			winMu.Unlock()
+			if trayOnly && missingTray {
+				log.Printf("no window or system tray available; exiting")
+				mygo.App.Quit()
+				return
+			}
+
+			if eng.LocalSearchIndexSupported() {
+				eng.StartLocalSearchIndex(engine.LocalIndexOptions{
+					InitialDelay: 5 * time.Second,
+				})
+			}
+
+			startupLogPath := filepath.Join(config.DataDir(), "startup.log")
+			prof.flushToFile(startupLogPath)
+			time.AfterFunc(1200*time.Millisecond, func() {
+				prof.flushToFile(startupLogPath)
+			})
+		}()
+	}
+
 	openWindow = func(target mainwin.WindowTarget, isInitial bool) *mainwin.App {
 		if target.IsImageEditor() {
 			winMu.Lock()
@@ -791,87 +929,7 @@ func runGUI() {
 		})
 
 		if isInitial {
-			// Defer non-critical OS integrations (updater, global shortcut, tray icon) until
-			// after the initial window paints its first frame so launch never stalls behind them.
-			go func() {
-				select {
-				case <-firstFrameCh:
-				case <-time.After(150 * time.Millisecond):
-				}
-
-				if eng.Updater != nil && !version.IsLocalSigned() {
-					eng.Updater.SetRelaunchHandler(func() {
-						mygo.App.Relaunch()
-					})
-					eng.Updater.Start(context.Background())
-				}
-
-				tHot := time.Now()
-				if acc := effectiveGlobalShortcut(); acc != "" {
-					if err := applyGlobalShortcut(acc); err != nil {
-						log.Printf("global shortcut (%s) unavailable: %v", acc, err)
-					}
-				}
-				prof.mark("global_shortcut.register", time.Since(tHot))
-
-				// Register system tray (gracefully skipped on Linux desktops without appindicator3).
-				tTray := time.Now()
-				tr := i18n.New(cfg.Language)
-				trayIcon := renderTrayIconPNG()
-				trayQuickJump = &mygo.MenuItem{
-					Label:       tr.T("tray.quick_jump"),
-					Accelerator: effectiveGlobalShortcut(),
-					Click: func(*mygo.MenuItem, *mygo.Window) {
-						globalHotkeyCallback()
-					},
-				}
-				trayMenu := mygo.NewMenu([]*mygo.MenuItem{
-					{
-						Label: tr.T("tray.open"),
-						Click: func(*mygo.MenuItem, *mygo.Window) {
-							if cur := activeApp(); cur != nil {
-								cur.ShowWindow()
-							} else {
-								go openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
-							}
-						},
-					},
-					trayQuickJump,
-
-					mygo.Separator(),
-					{
-						Label: tr.T("tray.quit"),
-						Role:  mygo.RoleQuit,
-					},
-				})
-				t, err := mygo.NewTray(mygo.TrayOptions{
-					Icon:           trayIcon,
-					IconIsTemplate: true,
-					ToolTip:        "Sonar",
-					Menu:           trayMenu,
-				})
-				if err != nil {
-					log.Printf("system tray unavailable: %v", err)
-				} else {
-					winMu.Lock()
-					tray = t
-					winMu.Unlock()
-				}
-				markTrayReady()
-				prof.mark("tray.created", time.Since(tTray))
-
-				if eng.LocalSearchIndexSupported() {
-					eng.StartLocalSearchIndex(engine.LocalIndexOptions{
-						InitialDelay: 5 * time.Second,
-					})
-				}
-
-				startupLogPath := filepath.Join(config.DataDir(), "startup.log")
-				prof.flushToFile(startupLogPath)
-				time.AfterFunc(1200*time.Millisecond, func() {
-					prof.flushToFile(startupLogPath)
-				})
-			}()
+			startupIntegrations(firstFrameCh)
 		}
 
 		return winApp
@@ -1085,6 +1143,16 @@ func runGUI() {
 		if engErr != nil {
 			log.Fatalf("failed to initialize engine: %v", engErr)
 		}
+		gwOpts := mcpgw.GatewayOptions{}
+		if dataDirOverride != "" {
+			gwOpts.DataDir = dataDirOverride
+		}
+		mcpGateway = mcpgw.NewGateway(eng, gwOpts)
+		if eng.Config.MCP.Enabled {
+			if err := mcpGateway.Start(); err != nil {
+				log.Printf("MCP gateway start failed: %v", err)
+			}
+		}
 
 		pendingOpenMu.Lock()
 		earlyOpenPaths := append([]string(nil), pendingOpenPaths...)
@@ -1109,7 +1177,10 @@ func runGUI() {
 			}
 		}
 
-		firstApp := openWindow(initialTarget, true)
+		var firstApp *mainwin.App
+		if !trayOnly {
+			firstApp = openWindow(initialTarget, true)
+		}
 		pendingOpenMu.Lock()
 		routeReady = true
 		latePaths := append([]string(nil), pendingOpenPaths...)
@@ -1129,6 +1200,11 @@ func runGUI() {
 			if len(latePaths) > 0 {
 				enqueueOpenPaths(latePaths)
 			}
+		}
+		if trayOnly {
+			// No initial window means openWindow never runs, so create the tray
+			// and other startup integrations here without showing a window.
+			startupIntegrations(nil)
 		}
 		if runtime.GOOS == "darwin" && eng.Space != nil {
 			go func() {
@@ -1628,5 +1704,6 @@ Usage:
   sonar search [--in dir] <q> Search the system/path index or scan a specific directory
   sonar daemon [flags]       Run headless mTLS remote host daemon (--listen, --name, --pair, --index, --index-root)
   sonar daemon --connect     Run a Sonar Connect relay host (--relay, --host-secret-file, --index, --index-root)
-  sonar connect clients ...  List or revoke paired Sonar Connect clients while the host is stopped`
+  sonar connect clients ...  List or revoke paired Sonar Connect clients while the host is stopped
+  sonar mcp [flags]          Serve the MCP Safe File Gateway over stdio (--when-closed=launch|headless|error)`
 }
