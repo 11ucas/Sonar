@@ -10,11 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/remote"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
+	smbprov "github.com/11ucas/sonar/internal/provider/smb"
 	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
+	webdavprov "github.com/11ucas/sonar/internal/provider/webdav"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/zalando/go-keyring"
 )
@@ -44,12 +47,16 @@ type HostDevice struct {
 
 // HostEditState contains non-secret fields needed to populate the shared host editor.
 type HostEditState struct {
-	Device           HostDevice
-	Daemon           *remote.DaemonConfig
-	SSH              *sshprov.Config
-	S3               *s3prov.Config
-	HasSSHPassword   bool
-	HasS3Credentials bool
+	Device                HostDevice
+	Daemon                *remote.DaemonConfig
+	SSH                   *sshprov.Config
+	S3                    *s3prov.Config
+	Network               *config.NetworkHost
+	NetworkDomain         string
+	HasSSHPassword        bool
+	HasS3Credentials      bool
+	HasNetworkPassword    bool
+	HasNetworkBearerToken bool
 }
 
 // HostChange is emitted after a successful host add, update, or removal.
@@ -145,6 +152,21 @@ func (e *Engine) ListHostDevices(ctx context.Context) ([]HostDevice, error) {
 				device.Badge = s3prov.BadgeLabel("", record.Endpoint)
 			}
 		}
+		if record.Kind == "smb" || record.Kind == "webdav" {
+			if host, embedded, parseErr := parseNetworkHostRecord(record); parseErr == nil {
+				host.HostID = id
+				host = host.Normalize()
+				device.Location = networkHostLocation(host)
+				device.Badge = protocolLabel(host.Protocol)
+				creds, err := e.loadNetworkCredentials(host)
+				if err == nil && creds.Empty() && !embedded.Empty() {
+					creds = embedded
+				}
+				if err != nil || networkHostNeedsCredentials(host, creds) {
+					device.NeedsCredentials = true
+				}
+			}
+		}
 		out = append(out, device)
 	}
 
@@ -179,6 +201,12 @@ func providerLocation(p provider.FileProvider) string {
 	case *sshprov.Provider:
 		cfg := value.Config()
 		return sshLocation(cfg)
+	case *smbprov.Provider:
+		cfg := value.Config()
+		return networkHostLocation(networkHostFromSMBConfig(cfg, cfg.HostID, cfg.Name))
+	case *webdavprov.Provider:
+		cfg := value.Config()
+		return networkHostLocation(networkHostFromWebDAVConfig(cfg, cfg.HostID, cfg.Name))
 	case *s3prov.Provider:
 		return s3Location(value.Config())
 	default:
@@ -204,6 +232,11 @@ func hostRecordLocation(record store.HostRecord) string {
 		var cfg s3prov.Config
 		if json.Unmarshal([]byte(record.ConfigJSON), &cfg) == nil && strings.TrimSpace(cfg.Bucket) != "" {
 			return s3Location(cfg)
+		}
+		return record.Endpoint
+	case "smb", "webdav":
+		if host, _, err := parseNetworkHostRecord(record); err == nil {
+			return networkHostLocation(host)
 		}
 		return record.Endpoint
 	default:
@@ -327,6 +360,45 @@ func (e *Engine) GetHostEditState(ctx context.Context, hostID provider.HostID) (
 			}
 		}
 		state.S3 = &cfg
+	case "smb", "webdav":
+		var host config.NetworkHost
+		var embedded config.NetworkCredentials
+		parsed := false
+		if hasRecord {
+			parsedHost, parsedCreds, err := parseNetworkHostRecord(record)
+			if err == nil && (parsedHost.Protocol == config.NetworkProtocolSMB || parsedHost.Protocol == config.NetworkProtocolWebDAV) {
+				host = parsedHost
+				embedded = parsedCreds
+				parsed = true
+			}
+		}
+		if !parsed && active != nil {
+			if activeHost, ok := networkHostFromActiveProvider(active); ok &&
+				(activeHost.Protocol == config.NetworkProtocolSMB || activeHost.Protocol == config.NetworkProtocolWebDAV) {
+				host = activeHost
+				parsed = true
+			}
+		}
+		if !parsed {
+			return HostEditState{}, fmt.Errorf("decode %s host config", device.Kind)
+		}
+		host.HostID = string(hostID)
+		if strings.TrimSpace(host.Name) == "" {
+			host.Name = device.Name
+		}
+		host = host.Normalize()
+		creds, err := e.loadNetworkCredentials(host)
+		if err != nil {
+			return HostEditState{}, err
+		}
+		if creds.Empty() && !embedded.Empty() {
+			creds = embedded
+		}
+		creds = normalizeCredentialsForHost(host, creds)
+		state.Network = &host
+		state.NetworkDomain = creds.Domain
+		state.HasNetworkPassword = creds.Password != ""
+		state.HasNetworkBearerToken = creds.BearerToken != ""
 	default:
 		return HostEditState{}, fmt.Errorf("unsupported host kind %q", device.Kind)
 	}

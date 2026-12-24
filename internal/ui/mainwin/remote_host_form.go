@@ -45,6 +45,10 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 						a.viewDaemonFormFields(c)
 					case "s3":
 						a.viewS3ConnectionFields(c)
+					case "smb":
+						a.viewSMBFormFields(c)
+					case "webdav":
+						a.viewWebDAVFormFields(c)
 					default:
 						a.viewSSHFormFields(c)
 					}
@@ -73,6 +77,10 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 				ctaLabel = a.t("remote.connect")
 			case "ssh":
 				ctaLabel = a.t("remote.connect_ssh")
+			case "smb":
+				ctaLabel = a.t("remote.connect_smb")
+			case "webdav":
+				ctaLabel = a.t("remote.connect_webdav")
 			case "s3":
 				ctaLabel = a.t("remote.connect_s3")
 			}
@@ -116,6 +124,14 @@ func (a *App) viewModalKindBadge(c *ui.Context, kind string) {
 		icon = theme.IconTerminal
 		label = a.t("device.ssh_badge")
 		tint = p.IconTeal
+	case "smb":
+		icon = theme.IconServer
+		label = a.t("device.smb_badge")
+		tint = p.IconAmber
+	case "webdav":
+		icon = theme.IconGlobe
+		label = a.t("device.webdav_badge")
+		tint = p.IconIndigo
 	}
 	ui.Row(c).Padding(3, 8).Radius(6).Gap(5).AlignItems(ui.Center).
 		Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
@@ -135,6 +151,8 @@ func (a *App) viewDeviceKindCards(c *ui.Context) {
 		{"daemon", a.t("remote.daemon"), theme.IconConnect, p.IconCyan},
 		{"s3", a.t("remote.object_storage"), theme.IconCloud, p.IconBlue},
 		{"ssh", a.t("remote.ssh"), theme.IconTerminal, p.IconTeal},
+		{"smb", a.t("remote.smb"), theme.IconServer, p.IconAmber},
+		{"webdav", a.t("remote.webdav"), theme.IconGlobe, p.IconIndigo},
 	}
 
 	ui.RadioGroup(c, func() {
