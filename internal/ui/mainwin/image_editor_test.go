@@ -256,7 +256,7 @@ func TestImageEditorWindowToolbarAndSaveFlows(t *testing.T) {
 	ed.editorInfo.Name = "taken.png"
 	ed.editorInfo.Path = takenPath
 	ed.editorInfo.Dir = tmp
-	ed.editorSessionID = ed.editorSessionID // session path already switched by save-as
+	_ = ed.editorSessionID // session path already switched by save-as
 	time.Sleep(20 * time.Millisecond)
 	if err := os.WriteFile(takenPath, append(mustReadEditor(t, takenPath), 0), 0o644); err != nil {
 		t.Fatal(err)
