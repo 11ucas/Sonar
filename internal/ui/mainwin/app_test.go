@@ -934,7 +934,7 @@ func TestSettingsModalGeneralAndAppearance(t *testing.T) {
 		!tt.HasText("Connect") || !tt.HasText("Shortcuts") || !tt.HasText("About") {
 		t.Fatalf("expected the six remaining settings categories")
 	}
-	if tt.HasText("AI") {
+	if _, ok := tt.Find("AI"); ok {
 		t.Fatalf("expected retired AI settings category to be absent")
 	}
 	if tt.HasText(formattedVersionShort()) {

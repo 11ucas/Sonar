@@ -24,6 +24,7 @@ import (
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/locations"
+	"github.com/11ucas/sonar/internal/mcp/clientcfg"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
@@ -528,6 +529,18 @@ type App struct {
 	settingsDevices        []engine.HostDevice
 	settingsDevicesErr     string
 	settingsDevicesSet     bool
+	settingsMCPDevices     []engine.HostDevice
+	settingsMCPDevicesErr  string
+	settingsMCPDevicesSet  bool
+	settingsMCPClients     []clientcfg.ClientSpec
+	settingsMCPAudit       []store.MCPAuditRecord
+	settingsMCPAuditErr    string
+	settingsMCPFeedback    string
+	settingsMCPFeedbackErr bool
+	settingsMCPRootInput   string
+	mcpClientOptsFn        func() clientcfg.Options
+	mcpStatusProvider      func() MCPGatewayStatus
+	onMCPConfigChanged     func(config.MCPConfig)
 	remoteRetryDelay       time.Duration
 
 	// Default app picker modal & Open With menu state
@@ -1060,6 +1073,17 @@ func (a *App) notifyPrefsChanged() {
 	if a.onPrefsChanged != nil {
 		a.onPrefsChanged()
 	}
+}
+
+// SetMCPStatusProvider configures the live MCP gateway status source.
+func (a *App) SetMCPStatusProvider(fn func() MCPGatewayStatus) {
+	a.mcpStatusProvider = fn
+}
+
+// SetOnMCPConfigChanged configures a callback notified after an MCP setting is
+// changed and normalized so the live gateway can restart or reload.
+func (a *App) SetOnMCPConfigChanged(fn func(config.MCPConfig)) {
+	a.onMCPConfigChanged = fn
 }
 
 // ThemeSourceForMode maps a Sonar theme mode to MyGo's native ThemeSource.
