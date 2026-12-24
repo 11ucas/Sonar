@@ -583,3 +583,54 @@ func TestSearchIndexModeDefaultAndRoundTrip(t *testing.T) {
 		t.Fatalf("loaded SearchIndexMode = %q, want %q", loaded.SearchIndexMode, SearchIndexOff)
 	}
 }
+
+func TestTransferHardeningConfigDefaultsAndPersistence(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TransferBandwidthLimitKBps != 0 || cfg.TransferVerifyChecksum {
+		t.Fatalf("expected transfer hardening defaults off/unlimited, got kbps=%d verify=%v", cfg.TransferBandwidthLimitKBps, cfg.TransferVerifyChecksum)
+	}
+	if cfg.TransferBandwidthLimitBytesPerSec() != 0 {
+		t.Fatalf("expected 0 bytes/sec default, got %d", cfg.TransferBandwidthLimitBytesPerSec())
+	}
+
+	cfg.TransferBandwidthLimitKBps = 512
+	cfg.TransferVerifyChecksum = true
+	if err := Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.TransferBandwidthLimitKBps != 512 || !loaded.TransferVerifyChecksum {
+		t.Fatalf("transfer settings did not persist: kbps=%d verify=%v", loaded.TransferBandwidthLimitKBps, loaded.TransferVerifyChecksum)
+	}
+	if got := loaded.TransferBandwidthLimitBytesPerSec(); got != 512*1024 {
+		t.Fatalf("TransferBandwidthLimitBytesPerSec() = %d, want %d", got, 512*1024)
+	}
+
+	// Negative legacy/corrupt values normalize to unlimited.
+	dir := ConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("transfer_bandwidth_limit_kbps = -5\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	normalized, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normalized.TransferBandwidthLimitKBps != 0 {
+		t.Fatalf("negative bandwidth should normalize to 0, got %d", normalized.TransferBandwidthLimitKBps)
+	}
+	if got := NormalizeTransferBandwidthLimitKBps(-1); got != 0 {
+		t.Fatalf("NormalizeTransferBandwidthLimitKBps(-1) = %d, want 0", got)
+	}
+}
