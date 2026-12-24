@@ -102,7 +102,7 @@ const (
 	NativeTagSortModified
 )
 
-const currentSchemaVersion = 10
+const currentSchemaVersion = 11
 
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
 func Open(dbPath string) (*Store, error) {
@@ -380,6 +380,35 @@ func (s *Store) migrate(fileBacked bool) error {
 		`CREATE INDEX IF NOT EXISTS idx_sync_history_config ON sync_history(config_id, completed_at DESC, id DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_sync_history_source ON sync_history(source_path, completed_at DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_sync_history_completed ON sync_history(completed_at DESC);`,
+		`CREATE TABLE IF NOT EXISTS operation_logs (
+			id             INTEGER PRIMARY KEY AUTOINCREMENT,
+			ts_ns          INTEGER NOT NULL,
+			source         TEXT NOT NULL,
+			host_id        TEXT NOT NULL DEFAULT '',
+			path           TEXT NOT NULL DEFAULT '',
+			action         TEXT NOT NULL,
+			params_summary TEXT NOT NULL DEFAULT '',
+			result         TEXT NOT NULL DEFAULT '',
+			reason         TEXT NOT NULL DEFAULT '',
+			risk_level     TEXT NOT NULL DEFAULT 'L0',
+			client_name    TEXT NOT NULL DEFAULT '',
+			duration_ms    INTEGER NOT NULL DEFAULT 0,
+			batch_id       TEXT NOT NULL DEFAULT '',
+			undoable       INTEGER NOT NULL DEFAULT 0,
+			undo_of        INTEGER NOT NULL DEFAULT 0,
+			undo_state     TEXT NOT NULL DEFAULT '',
+			meta_json      TEXT NOT NULL DEFAULT '{}'
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_operation_logs_ts ON operation_logs(ts_ns DESC, id DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_operation_logs_source_ts ON operation_logs(source, ts_ns DESC, id DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_operation_logs_host_ts ON operation_logs(host_id, ts_ns DESC, id DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_operation_logs_batch ON operation_logs(batch_id, ts_ns ASC, id ASC);`,
+		`CREATE INDEX IF NOT EXISTS idx_operation_logs_undo_of ON operation_logs(undo_of);`,
+		`CREATE VIEW IF NOT EXISTS mcp_audit_logs AS
+			SELECT id, ts_ns, client_name, action AS tool_name, risk_level, host_id, path,
+			       result AS decision, reason, duration_ms, meta_json
+			FROM operation_logs
+			WHERE source = 'mcp';`,
 	}
 
 	for _, stmt := range stmts {
