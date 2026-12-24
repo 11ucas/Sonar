@@ -2154,3 +2154,250 @@ func computePreviewDropZone(localX, localY, w, h float32, allowSplit bool) Previ
 	}
 	return DropZoneCenter
 }
+
+func (a *App) togglePreviewOrMultiColumn(t *Tab) {
+	if t == nil {
+		a.setPreviewOpen(!a.showPreview)
+		return
+	}
+	if a.isGalleryActive(t) {
+		return
+	}
+	if a.canMultiColumnInTab(t) {
+		if t.MultiCol.Active {
+			if t.MultiCol.FocusedCol > 0 && t.MultiCol.FocusedCol <= len(t.MultiCol.Columns) {
+				col := t.MultiCol.Columns[t.MultiCol.FocusedCol-1]
+				if col.SelectedIdx >= 0 && col.SelectedIdx < len(col.Items) && !a.colItemCanExpand(col.Items[col.SelectedIdx]) {
+					a.setTabPreviewOpen(t, !t.ShowPreview)
+					return
+				}
+			}
+			a.closeMultiColumn(t)
+			return
+		}
+		if ent, ok := a.selectedEntry(t); ok && a.isColumnPreviewContainer(ent) {
+			a.openMultiColumnForEntry(t, ent)
+			return
+		}
+	}
+	if ent, ok := a.selectedEntry(t); ok && a.isColumnPreviewContainer(ent) {
+		// In Grid/Tree views, folders/archives do not auto-open the right-hand preview pane.
+		return
+	}
+	a.setTabPreviewOpen(t, !t.ShowPreview)
+}
+
+func (a *App) setSidebarOpen(open bool) {
+	a.showSidebar = open
+	if !open {
+		a.deviceMenuOpen = false
+	}
+}
+
+// UsesS3 reports whether any workspace tab in this window is browsing an S3 host.
+func (a *App) UsesS3() bool {
+	for _, t := range a.allTabs() {
+		if t != nil && isS3Host(t.HostID) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) clearAllPendingAutoPreviews() {
+	for _, t := range a.allTabs() {
+		t.clearPendingAutoPreview()
+	}
+}
+
+func (a *App) hasSettingsChildModalOpen() bool {
+	return a.syncEditOpen || a.syncFolderPickerOpen || a.appPickerOpen ||
+		a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
+		a.dirPermissionModalOpen || a.icloudEnableOpen || a.icloudDeleteOpen ||
+		a.icloudStubGuardOpen || a.connectServerOpen || a.mapDriveOpen ||
+		a.openUNCOpen || a.networkAlertOpen || a.dialogOpen || a.archivePwd.Open ||
+		a.nativeTagPickerOpen || a.moveConflictOpen || a.transferConflictOpen ||
+		a.remotePickerOpen || a.spaceResultOpen || a.quickOpen || a.previewEditAlertOpen
+}
+
+func (a *App) hasSettingsDropdownOpen() bool {
+	if a.settingsLangOpen || a.syncDeviceSelectOpen || a.syncRulePicker != "" {
+		return true
+	}
+	for _, open := range a.settingsDefaultAppOpen {
+		if open {
+			return true
+		}
+	}
+	for _, open := range a.syncSelectOpen {
+		if open != nil && *open {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) hasBlockingOverlayOpen() bool {
+	return a.quickOpen || a.dialogOpen || a.archivePwd.Open || a.nativeTagPickerOpen ||
+		a.settingsOpen || a.addHostOpen || a.shortcutsOpen ||
+		a.macPermissionOpen || a.deviceMenuOpen ||
+		a.icloudEnableOpen || a.icloudDeleteOpen || a.icloudStubGuardOpen ||
+		a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen ||
+		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen
+}
+
+func (a *App) scheduleAutoPreviewExpand(c *ui.Context, t *Tab, ent provider.Entry) {
+	if t == nil || !t.AutoPreview || a.isGalleryActive(t) {
+		t.clearPendingAutoPreview()
+		return
+	}
+	isColContainer := a.isColumnPreviewContainer(ent)
+	if isColContainer {
+		if !a.canMultiColumnInTab(t) || t.MultiCol.Active {
+			t.clearPendingAutoPreview()
+			return
+		}
+	} else if t.ShowPreview {
+		t.clearPendingAutoPreview()
+		return
+	}
+	if c == nil {
+		t.clearPendingAutoPreview()
+		if isColContainer {
+			a.openMultiColumnForEntry(t, ent)
+		} else {
+			a.maybeAutoExpandPreviewForSelection(t)
+			a.syncPreviewForTab(t)
+		}
+		return
+	}
+	t.pendingAutoPreview = pendingAutoPreviewState{
+		due:    c.Now().Add(autoPreviewExpandDelay),
+		hostID: ent.HostID,
+		path:   ent.Path,
+	}
+	c.After(autoPreviewExpandDelay)
+}
+
+func (a *App) tickPendingAutoPreviews(c *ui.Context) {
+	if c == nil {
+		return
+	}
+	if a.hasBlockingOverlayOpen() || a.marquee.Active {
+		a.clearAllPendingAutoPreviews()
+		return
+	}
+	visible := make(map[*Tab]bool)
+	for _, vt := range a.visibleDirTabs() {
+		if vt != nil {
+			visible[vt] = true
+		}
+	}
+	now := c.Now()
+	for _, t := range a.allTabs() {
+		if t == nil || t.pendingAutoPreview.due.IsZero() {
+			continue
+		}
+		if !visible[t] || !t.AutoPreview || t.selectedCount() != 1 {
+			t.clearPendingAutoPreview()
+			continue
+		}
+		ent, ok := a.selectedEntry(t)
+		if !ok || ent.HostID != t.pendingAutoPreview.hostID || !samePathForHost(ent.HostID, ent.Path, t.pendingAutoPreview.path) {
+			t.clearPendingAutoPreview()
+			continue
+		}
+		isColContainer := a.isColumnPreviewContainer(ent)
+		if isColContainer {
+			if !a.canMultiColumnInTab(t) || t.MultiCol.Active {
+				t.clearPendingAutoPreview()
+				continue
+			}
+		} else if t.ShowPreview {
+			t.clearPendingAutoPreview()
+			continue
+		}
+		if rem := t.pendingAutoPreview.due.Sub(now); rem > 0 {
+			c.After(rem)
+			continue
+		}
+		t.clearPendingAutoPreview()
+		if isColContainer {
+			a.openMultiColumnForEntry(t, ent)
+		} else {
+			a.maybeAutoExpandPreviewForSelection(t)
+			a.syncPreviewForTab(t)
+		}
+	}
+}
+
+func (a *App) maybeAutoExpandPreviewForSelection(t *Tab) {
+	if t == nil || !t.AutoPreview || a.isGalleryActive(t) {
+		return
+	}
+	ent, ok := a.selectedEntry(t)
+	if !ok {
+		return
+	}
+	if a.isColumnPreviewContainer(ent) {
+		if a.canMultiColumnInTab(t) && !t.MultiCol.Active {
+			a.openMultiColumnForEntry(t, ent)
+		}
+		return
+	}
+	if !t.ShowPreview {
+		a.setTabPreviewOpen(t, true)
+	}
+}
+
+func (a *App) toggleTabAutoPreview(t *Tab) {
+	if t == nil || a.isGalleryActive(t) {
+		return
+	}
+	t.clearPendingAutoPreview()
+	a.markWindowInteracted()
+	if t.AutoPreview {
+		t.AutoPreview = false
+		a.closeMultiColumn(t)
+		a.setTabPreviewOpen(t, false)
+		return
+	}
+	t.AutoPreview = true
+	if ent, ok := a.selectedEntry(t); ok {
+		if a.isColumnPreviewContainer(ent) {
+			if a.canMultiColumnInTab(t) {
+				a.openMultiColumnForEntry(t, ent)
+			}
+			return
+		}
+		a.setTabPreviewOpen(t, true)
+	} else if t.PreviewRoot != nil && t.PreviewRoot.totalTabCount() > 0 {
+		a.setTabPreviewOpen(t, true)
+	}
+}
+
+func (a *App) setTabPreviewOpen(t *Tab, open bool) {
+	if t == nil {
+		return
+	}
+	if a.isGitProjectMode(t) && !open {
+		return
+	}
+	t.clearPendingAutoPreview()
+	t.ShowPreview = open
+	if t == a.curTab() {
+		a.showPreview = open
+	}
+	if open {
+		a.syncPreviewForTab(t)
+		a.syncTabAdaptivePreviewWidth(t, 0)
+		a.ensureVisiblePreviewWebViewsForTab(t)
+	}
+}
+
+func (a *App) setPreviewOpen(open bool) {
+	a.showPreview = open
+	if t := a.curTab(); t != nil {
+		a.setTabPreviewOpen(t, open)
+	}
+}
