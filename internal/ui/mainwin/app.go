@@ -28,6 +28,7 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	"github.com/11ucas/sonar/internal/recent"
+	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
 	spacepkg "github.com/11ucas/sonar/internal/space"
@@ -484,16 +485,18 @@ type App struct {
 	moveConflict     *moveConflictState
 
 	// Unified Transfer UI state (Settings -> Transfers, Conflict dialog, Remote Directory Picker)
-	transferScopeAll      bool
-	transferFilter        string
-	transferExpanded      map[string]bool
-	transferSeenCompleted map[string]bool
-	transferConflictOpen  bool
-	transferConflict      *transferConflictState
-	remotePickerOpen      bool
-	remotePicker          *remotePickerState
-	unsubTransfers        func()
-	unsubFileOps          func()
+	transferScopeAll       bool
+	transferFilter         string
+	transferBandwidthInput string
+	transferBandwidthErr   string
+	transferExpanded       map[string]bool
+	transferSeenCompleted  map[string]bool
+	transferConflictOpen   bool
+	transferConflict       *transferConflictState
+	remotePickerOpen       bool
+	remotePicker           *remotePickerState
+	unsubTransfers         func()
+	unsubFileOps           func()
 
 	// Sonar Sync settings, modal, history and folder-picker state
 	settingsSyncHistoryOpen     bool
@@ -581,6 +584,10 @@ type App struct {
 	addHostSSHKey           string
 	addHostSSHPass          string
 	addHostSSHRoot          string
+	addHostSSHProxyJump     string
+	addHostSSHImportAlias   string
+	addHostSSHKeyPassphrase string
+	addHostSSHKeyPersist    bool
 	addHostSSHHasPassword   bool
 	addHostSSHClearPass     bool
 	addHostS3HasCredentials bool
@@ -595,6 +602,9 @@ type App struct {
 	pairingErr              string
 	confirmHostRemovalFn    func(name string) bool
 	pickSSHKeyFn            func(defaultPath string) (string, error)
+	sshConfigHosts          []sshprov.SSHConfigHost
+	sshConfigLoadErr        string
+	sshConfigLoaded         bool
 
 	// Keyboard shortcuts cheat sheet modal
 	shortcutsOpen  bool
@@ -1168,6 +1178,8 @@ func (a *App) SyncFromConfig() {
 		a.applyGitAutoTreeToOpenTabs(a.eng.Config.GitAutoTree)
 		a.applyImageAutoGridToOpenTabs(a.eng.Config.ImageAutoGrid)
 		a.applyShowHiddenDefaultToOpenTabs(a.eng.Config.ShowHidden)
+		a.syncTransferRuntimeFromConfig()
+		a.syncTransferBandwidthInput()
 		a.rebuildFavoritesFromConfig()
 		if a.effectivePlatform() == "darwin" {
 			if !a.icloudEnabled() {

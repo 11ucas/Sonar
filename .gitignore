@@ -1,6 +1,7 @@
 # Binaries and build outputs
 /bin/
 /dist/
+/perf-report/
 *.exe
 *.dll
 *.so

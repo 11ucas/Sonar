@@ -111,6 +111,7 @@ jobs:
           ./packaging/changesets_test.sh
           ./packaging/alpha-index_test.sh
           ./packaging/alpha-site_test.sh
+          ./packaging/perf-gate_test.sh
           ./packaging/cleanup-alpha-releases_test.sh
           ./packaging/r2-publish_test.sh
           ./packaging/windows/build-zip_test.sh
