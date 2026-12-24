@@ -394,7 +394,7 @@ func TestDirPermissionFallbackGrantFlow(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	for _, want := range []string{"Folder Access Required", "Grant Access to Sonar", "~/Documents"} {
+	for _, want := range []string{"Folder Access Required", "Grant Access to Sonar", "~" + string(filepath.Separator) + "Documents"} {
 		if !tt.HasText(want) {
 			t.Fatalf("permission fallback does not contain %q", want)
 		}

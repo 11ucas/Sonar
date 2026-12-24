@@ -169,32 +169,7 @@ jobs:
         run: |
           go build -o sonar.exe ./cmd/sonar
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # Track remaining 7 packages with pre-existing Windows path/POSIX test issues in #221;
-          # switch to `./...` once #221 lands.
-          go test `
-            ./cmd/mobile `
-            ./internal/connectivity `
-            ./internal/daemon `
-            ./internal/dircount `
-            ./internal/dirsize `
-            ./internal/engine `
-            ./internal/favorites `
-            ./internal/fileops `
-            ./internal/gitops `
-            ./internal/i18n `
-            ./internal/icloud `
-            ./internal/locations `
-            ./internal/nativetag `
-            ./internal/preview `
-            ./internal/provider/local `
-            ./internal/provider/remote `
-            ./internal/provider/s3 `
-            ./internal/recent `
-            ./internal/search `
-            ./internal/shortcut `
-            ./internal/transfer `
-            ./internal/version `
-            ./packaging
+          go test ./...
           exit $LASTEXITCODE
 
       - name: Run lightweight core E2E suite (Windows)

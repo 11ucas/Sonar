@@ -755,6 +755,232 @@ func TestDeletePathPOSIXAndWindowsSubtrees(t *testing.T) {
 	}
 }
 
+func TestDeletePathTreatsSQLWildcardCharactersLiterally(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	for _, tc := range []struct {
+		name string
+		root string
+		gone []string
+		kept []string
+	}{
+		{
+			name: "posix",
+			root: "/repo/foo_bar%",
+			gone: []string{
+				"/repo/foo_bar%/a.txt",
+				"/repo/foo_bar%/nested/b.txt",
+				"/repo/foo_bar%/itself",
+				"/repo/foo_bar%/sibling.txt",
+				"/repo/foo_bar%/sibling/a.txt",
+			},
+			kept: []string{
+				"/repo/fooXbarZ/a.txt",
+				"/repo/fooZbarQ/a.txt",
+			},
+		},
+		{
+			name: "windows",
+			root: `C:\repo\foo_bar%`,
+			gone: []string{
+				`C:\repo\foo_bar%\a.txt`,
+				`C:\repo\foo_bar%\nested\b.txt`,
+				`C:\repo\foo_bar%\itself`,
+				`C:\repo\foo_bar%\sibling.txt`,
+				`C:\repo\foo_bar%\sibling\a.txt`,
+			},
+			kept: []string{
+				`C:\repo\fooXbarZ\a.txt`,
+				`C:\repo\fooZbarQ\a.txt`,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			records := make([]FileRecord, 0, len(tc.gone)+len(tc.kept))
+			for _, p := range append(append([]string{}, tc.gone...), tc.kept...) {
+				records = append(records, FileRecord{
+					HostID: "local", Path: p, ParentPath: filepath.Dir(p), Name: filepath.Base(p), IndexedAt: 1,
+				})
+			}
+			if err := st.UpsertFiles(ctx, records); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				_ = st.DeletePathsBatch(ctx, "local", append(append([]string{}, tc.gone...), tc.kept...))
+			}()
+
+			if err := st.DeletePath(ctx, "local", tc.root); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range tc.gone {
+				if _, ok, err := st.GetFileByPath(ctx, "local", p); err != nil || ok {
+					t.Fatalf("expected %q deleted, ok=%v err=%v", p, ok, err)
+				}
+			}
+			for _, p := range tc.kept {
+				if _, ok, err := st.GetFileByPath(ctx, "local", p); err != nil || !ok {
+					t.Fatalf("expected %q kept, ok=%v err=%v", p, ok, err)
+				}
+			}
+		})
+	}
+}
+
+func TestPruneStaleHandlesPOSIXAndWindowsSubtrees(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	const oldScan, newScan = int64(10), int64(20)
+	records := []FileRecord{
+		{HostID: "local", Path: "/repo/a.txt", Name: "a.txt", IndexedAt: oldScan},
+		{HostID: "local", Path: "/repo/sub/b.txt", Name: "b.txt", IndexedAt: oldScan},
+		{HostID: "local", Path: "/repo/sub/c.txt", Name: "c.txt", IndexedAt: newScan},
+		{HostID: "local", Path: "/repo/other/d.txt", Name: "d.txt", IndexedAt: oldScan},
+		{HostID: "local", Path: "/repoX/e.txt", Name: "e.txt", IndexedAt: oldScan},
+		{HostID: "local", Path: `/repo\f.txt`, Name: "f.txt", IndexedAt: oldScan},
+		{HostID: "local", Path: `/repo\sub\g.txt`, Name: "g.txt", IndexedAt: oldScan},
+		{HostID: "local", Path: `/repo\sub\h.txt`, Name: "h.txt", IndexedAt: newScan},
+		{HostID: "local", Path: `C:\repo\i.txt`, Name: "i.txt", IndexedAt: oldScan},
+		{HostID: "local", Path: `C:\repo\sub\j.txt`, Name: "j.txt", IndexedAt: oldScan},
+		{HostID: "local", Path: `C:\repo\sub\k.txt`, Name: "k.txt", IndexedAt: newScan},
+		{HostID: "local", Path: `C:\repoX\l.txt`, Name: "l.txt", IndexedAt: oldScan},
+	}
+	if err := st.UpsertFiles(ctx, records); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, root := range []string{"/repo", `/repo\`, `C:\repo`} {
+		if err := st.PruneStale(ctx, "local", root, newScan); err != nil {
+			t.Fatalf("PruneStale(%q): %v", root, err)
+		}
+	}
+
+	gone := []string{
+		"/repo/a.txt", "/repo/sub/b.txt", "/repo/other/d.txt", `/repo\f.txt`, `/repo\sub\g.txt`,
+		`C:\repo\i.txt`, `C:\repo\sub\j.txt`,
+	}
+	kept := []string{
+		"/repo/sub/c.txt", "/repoX/e.txt", `/repo\sub\h.txt`, `C:\repo\sub\k.txt`, `C:\repoX\l.txt`,
+	}
+	for _, p := range gone {
+		if _, ok, err := st.GetFileByPath(ctx, "local", p); err != nil || ok {
+			t.Fatalf("expected stale %q pruned, ok=%v err=%v", p, ok, err)
+		}
+	}
+	for _, p := range kept {
+		if _, ok, err := st.GetFileByPath(ctx, "local", p); err != nil || !ok {
+			t.Fatalf("expected %q kept, ok=%v err=%v", p, ok, err)
+		}
+	}
+}
+
+func TestListFileFingerprintsHandlesPOSIXAndWindowsSubtrees(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name string
+		root string
+		want map[string]int64
+	}{
+		{name: "posix", root: "/repo", want: map[string]int64{"/repo/a.txt": 1, "/repo/sub/b.txt": 2, "/repo/sub": 0}},
+		{name: "windows", root: `C:\repo`, want: map[string]int64{`C:\repo\e.txt`: 5, `C:\repo\sub\f.txt`: 6}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, err := Open(":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+
+			records := []FileRecord{
+				{HostID: "local", Path: "/repo/a.txt", Name: "a.txt", Size: 1, IndexedAt: 1},
+				{HostID: "local", Path: "/repo/sub/b.txt", Name: "b.txt", Size: 2, IndexedAt: 1},
+				{HostID: "local", Path: "/repo/sub", Name: "sub", IsDir: true, IndexedAt: 1},
+				{HostID: "local", Path: "/repoX/c.txt", Name: "c.txt", Size: 3, IndexedAt: 1},
+				{HostID: "local", Path: `C:\repo\e.txt`, Name: "e.txt", Size: 5, IndexedAt: 1},
+				{HostID: "local", Path: `C:\repo\sub\f.txt`, Name: "f.txt", Size: 6, IndexedAt: 1},
+				{HostID: "local", Path: `C:\repoX\g.txt`, Name: "g.txt", Size: 7, IndexedAt: 1},
+				{HostID: "other", Path: "/repo/h.txt", Name: "h.txt", Size: 8, IndexedAt: 1},
+			}
+			if err := st.UpsertFiles(ctx, records); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := st.ListFileFingerprints(ctx, "local", tc.root)
+			if err != nil {
+				t.Fatalf("ListFileFingerprints(%q): %v", tc.root, err)
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("ListFileFingerprints(%q) returned %d entries, want %d: %+v", tc.root, len(got), len(tc.want), got)
+			}
+			for p, size := range tc.want {
+				fp, ok := got[p]
+				if !ok {
+					t.Fatalf("ListFileFingerprints(%q) missing %q: %+v", tc.root, p, got)
+				}
+				if size != 0 && fp.Size != size {
+					t.Fatalf("ListFileFingerprints(%q)[%q].Size = %d, want %d", tc.root, p, fp.Size, size)
+				}
+			}
+		})
+	}
+}
+
+func TestListFilesUnderPrefixHandlesPOSIXAndWindowsSubtrees(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	records := []FileRecord{
+		{HostID: "local", Path: "/repo/a.txt", Name: "a.txt", ModTimeNs: 1, IndexedAt: 1},
+		{HostID: "local", Path: "/repo/sub/b.txt", Name: "b.txt", ModTimeNs: 2, IndexedAt: 2},
+		{HostID: "local", Path: "/repo/sub", Name: "sub", IsDir: true, ModTimeNs: 1, IndexedAt: 1},
+		{HostID: "local", Path: "/repoX/c.txt", Name: "c.txt", ModTimeNs: 3, IndexedAt: 3},
+		{HostID: "local", Path: "/repo/foo_bar%/d.txt", Name: "d.txt", ModTimeNs: 4, IndexedAt: 4},
+		{HostID: "local", Path: "/repo/fooXbarZ/e.txt", Name: "e.txt", ModTimeNs: 5, IndexedAt: 5},
+		{HostID: "local", Path: `C:\repo\g.txt`, Name: "g.txt", ModTimeNs: 7, IndexedAt: 7},
+		{HostID: "local", Path: `C:\repo\sub\h.txt`, Name: "h.txt", ModTimeNs: 8, IndexedAt: 8},
+		{HostID: "local", Path: `C:\repoX\i.txt`, Name: "i.txt", ModTimeNs: 9, IndexedAt: 9},
+		{HostID: "other", Path: "/repo/j.txt", Name: "j.txt", ModTimeNs: 10, IndexedAt: 10},
+	}
+	if err := st.UpsertFiles(ctx, records); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		root string
+		want []string
+	}{
+		{"/repo", []string{"/repo/fooXbarZ/e.txt", "/repo/foo_bar%/d.txt", "/repo/sub/b.txt", "/repo/a.txt"}},
+		{"/repo/foo_bar%", []string{"/repo/foo_bar%/d.txt"}},
+		{`C:\repo`, []string{`C:\repo\sub\h.txt`, `C:\repo\g.txt`}},
+		{`C:\repo\`, []string{`C:\repo\sub\h.txt`, `C:\repo\g.txt`}},
+	} {
+		got, err := st.ListFilesUnderPrefix(ctx, "local", tc.root, 100)
+		if err != nil {
+			t.Fatalf("ListFilesUnderPrefix(%q): %v", tc.root, err)
+		}
+		paths := make([]string, len(got))
+		for i, rec := range got {
+			paths[i] = rec.Path
+		}
+		if strings.Join(paths, "\n") != strings.Join(tc.want, "\n") {
+			t.Fatalf("ListFilesUnderPrefix(%q) = %v, want %v", tc.root, paths, tc.want)
+		}
+	}
+}
+
 func TestSQLiteConnectionsUseSmallPageCache(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "cache.db"))
 	if err != nil {

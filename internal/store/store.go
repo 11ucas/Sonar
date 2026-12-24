@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -713,37 +714,87 @@ func (s *Store) UpdateFileContentHash(ctx context.Context, fileID int64, hash st
 	return err
 }
 
-// DeletePath removes a file or directory subtree from the index, full-text table, and frecency cache.
-func (s *Store) DeletePath(ctx context.Context, hostID, path string) error {
-	clean := filepath.Clean(path)
+func hasWindowsVolume(p string) bool {
+	if len(p) < 2 || p[1] != ':' {
+		return false
+	}
+	c := p[0]
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func cleanWindowsIndexPath(p string) string {
+	slash := strings.ReplaceAll(p, `\`, "/")
+	if strings.HasPrefix(slash, "//") {
+		cleaned := path.Clean("/" + strings.TrimLeft(slash, "/"))
+		if cleaned == "/" {
+			return `\\`
+		}
+		return `\` + strings.ReplaceAll(cleaned, "/", `\`)
+	}
+	if hasWindowsVolume(slash) {
+		vol := slash[:2]
+		rest := slash[2:]
+		if rest == "" || rest == "/" {
+			return vol + `\`
+		}
+		cleaned := path.Clean("/" + strings.TrimLeft(rest, "/"))
+		if cleaned == "/" {
+			return vol + `\`
+		}
+		return vol + strings.ReplaceAll(cleaned, "/", `\`)
+	}
+	return strings.ReplaceAll(path.Clean(slash), "/", `\`)
+}
+
+// cleanIndexPath cleans a path stored in the index without assuming the host OS
+// matches the process OS. Windows paths (drive letters or backslashes) keep
+// Windows separators; POSIX remote paths keep forward slashes even when the
+// process itself runs on Windows.
+func cleanIndexPath(p string) string {
+	if hasWindowsVolume(p) || strings.ContainsRune(p, '\\') {
+		return cleanWindowsIndexPath(p)
+	}
+	return path.Clean(p)
+}
+
+const subtreeWhere = `host_id = ? AND (path = ? OR substr(path, 1, length(?)) = ? OR substr(path, 1, length(?)) = ?)`
+
+// subtreeArgs returns the SQL arguments for a literal path plus its "/" and "\"
+// child prefixes. substr matching keeps "_" and "%" literal, unlike LIKE.
+func subtreeArgs(hostID, clean string) []any {
 	trimmed := strings.TrimRight(clean, `/\`)
 	slashPrefix := trimmed + "/"
 	backslashPrefix := trimmed + `\`
-	const where = `host_id = ? AND (path = ? OR substr(path, 1, length(?)) = ? OR substr(path, 1, length(?)) = ?)`
-	_, err := s.db.ExecContext(ctx, `DELETE FROM files WHERE `+where, hostID, clean, slashPrefix, slashPrefix, backslashPrefix, backslashPrefix)
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM content_fts WHERE `+where, hostID, clean, slashPrefix, slashPrefix, backslashPrefix, backslashPrefix)
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM frecency WHERE `+where, hostID, clean, slashPrefix, slashPrefix, backslashPrefix, backslashPrefix)
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM recent_opens WHERE `+where, hostID, clean, slashPrefix, slashPrefix, backslashPrefix, backslashPrefix)
+	return []any{hostID, clean, slashPrefix, slashPrefix, backslashPrefix, backslashPrefix}
+}
+
+// DeletePath removes a file or directory subtree from the index, full-text table, and frecency cache.
+func (s *Store) DeletePath(ctx context.Context, hostID, path string) error {
+	args := subtreeArgs(hostID, cleanIndexPath(path))
+	_, err := s.db.ExecContext(ctx, `DELETE FROM files WHERE `+subtreeWhere, args...)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM content_fts WHERE `+subtreeWhere, args...)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM frecency WHERE `+subtreeWhere, args...)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM recent_opens WHERE `+subtreeWhere, args...)
 	return err
 }
 
 // PruneStale removes entries under root whose indexed_at is older than scanStart.
 func (s *Store) PruneStale(ctx context.Context, hostID, root string, scanStart int64) error {
-	prefix := strings.TrimRight(root, "/") + "/%"
-	_, err := s.db.ExecContext(ctx, `DELETE FROM files WHERE host_id = ? AND (path = ? OR path LIKE ?) AND indexed_at < ?`, hostID, root, prefix, scanStart)
+	clean := cleanIndexPath(root)
+	trimmed := strings.TrimRight(clean, `/\`)
+	args := []any{hostID, clean, trimmed + "/", trimmed + "/", trimmed + `\`, trimmed + `\`, scanStart}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM files WHERE `+subtreeWhere+` AND indexed_at < ?`, args...)
 	return err
 }
 
 // ListFileFingerprints returns existing size/mtime/is_dir metadata for all indexed paths under root.
 // Used by the indexer for diff-based incremental scans that avoid rewriting unchanged rows.
 func (s *Store) ListFileFingerprints(ctx context.Context, hostID, root string) (map[string]FileFingerprint, error) {
-	clean := filepath.Clean(root)
-	prefix := strings.TrimRight(clean, "/") + "/%"
+	args := subtreeArgs(hostID, cleanIndexPath(root))
 	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT path, size, mtime_ns, ctime_ns, is_dir
 		FROM files
-		WHERE host_id = ? AND (path = ? OR path LIKE ?)
-	`, hostID, clean, prefix)
+		WHERE `+subtreeWhere, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -859,15 +910,17 @@ func (s *Store) ListFilesUnderPrefix(ctx context.Context, hostID, rootDir string
 	if limit <= 0 {
 		limit = 2000
 	}
-	clean := strings.TrimRight(filepath.Clean(rootDir), "/")
-	prefix := clean + "/%"
+	clean := strings.TrimRight(cleanIndexPath(rootDir), `/\`)
+	slashPrefix := clean + "/"
+	backslashPrefix := clean + `\`
 	rows, err := s.readDB.QueryContext(ctx, `
 		SELECT f.id, f.host_id, f.path, f.parent_path, f.name, f.ext, f.is_dir, f.size, f.mtime_ns, f.ctime_ns, f.mime_type, f.content_hash
 		FROM files f
-		WHERE f.host_id = ? AND f.is_dir = 0 AND f.path LIKE ?
+		WHERE f.host_id = ? AND f.is_dir = 0
+			AND (substr(f.path, 1, length(?)) = ? OR substr(f.path, 1, length(?)) = ?)
 		ORDER BY f.mtime_ns DESC
 		LIMIT ?
-	`, hostID, prefix, limit)
+	`, hostID, slashPrefix, slashPrefix, backslashPrefix, backslashPrefix, limit)
 	if err != nil {
 		return nil, err
 	}

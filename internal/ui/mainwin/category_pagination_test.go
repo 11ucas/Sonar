@@ -3,6 +3,7 @@ package mainwin
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -171,12 +172,12 @@ func TestNativeTagViewShowsParentPathAndScopesByHost(t *testing.T) {
 	now := time.Now().Unix()
 	if err := eng.Store.UpsertFiles(context.Background(), []store.FileRecord{
 		{
-			HostID: "local", Path: dir + "/repo-alpha/docs/0002-runtime-soft-quota.md", ParentPath: dir + "/repo-alpha/docs",
+			HostID: "local", Path: filepath.Join(dir, "repo-alpha", "docs", "0002-runtime-soft-quota.md"), ParentPath: filepath.Join(dir, "repo-alpha", "docs"),
 			Name: "0002-runtime-soft-quota.md", Ext: ".md", Size: 2800, ModTimeNs: 1700000000000000000, IndexedAt: now,
 			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "work_docs", Color: 4}},
 		},
 		{
-			HostID: "local", Path: dir + "/repo-beta/docs/0002-runtime-soft-quota.md", ParentPath: dir + "/repo-beta/docs",
+			HostID: "local", Path: filepath.Join(dir, "repo-beta", "docs", "0002-runtime-soft-quota.md"), ParentPath: filepath.Join(dir, "repo-beta", "docs"),
 			Name: "0002-runtime-soft-quota.md", Ext: ".md", Size: 2800, ModTimeNs: 1700000100000000000, IndexedAt: now,
 			NativeTagsKnown: true, NativeTags: []provider.NativeTag{{Name: "work_docs", Color: 4}},
 		},
@@ -211,10 +212,10 @@ func TestNativeTagViewShowsParentPathAndScopesByHost(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 820)
 	tt.Frame()
-	if !tt.HasText(dir + "/repo-alpha/docs") {
+	if !tt.HasText(filepath.Join(dir, "repo-alpha", "docs")) {
 		t.Fatalf("expected tag list row to render parent path for repo-alpha")
 	}
-	if !tt.HasText(dir + "/repo-beta/docs") {
+	if !tt.HasText(filepath.Join(dir, "repo-beta", "docs")) {
 		t.Fatalf("expected tag list row to render parent path for repo-beta")
 	}
 	if tt.HasText("/srv/remote-only/docs") {

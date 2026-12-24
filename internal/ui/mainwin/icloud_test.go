@@ -560,7 +560,7 @@ func TestICloudAggregationBreadcrumbsNavigationAndTree(t *testing.T) {
 
 	// Verify address bar edit keeps real POSIX path
 	app.startPathEdit(tab)
-	if !strings.Contains(tab.PathInput, "Library/Mobile Documents/com~apple~Pages/Documents/Drafts") {
+	if !strings.Contains(filepath.ToSlash(tab.PathInput), "Library/Mobile Documents/com~apple~Pages/Documents/Drafts") {
 		t.Fatalf("expected real POSIX path in address bar edit, got %q", tab.PathInput)
 	}
 	app.cancelPathEdit(tab)

@@ -355,6 +355,9 @@ func SameDirPath(a, b string) bool {
 	if ca == cb {
 		return true
 	}
+	if runtime.GOOS == "windows" && LooksLikeWindowsPath(ca) && LooksLikeWindowsPath(cb) {
+		return strings.EqualFold(CleanWindowsPath(ca), CleanWindowsPath(cb))
+	}
 	fa, errA := os.Stat(ca)
 	if errA != nil {
 		return false
