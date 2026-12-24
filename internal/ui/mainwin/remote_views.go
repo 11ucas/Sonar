@@ -753,6 +753,14 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 				a.viewModalKindBadge(c, a.addHostKind)
 			}
 			ui.Spacer(c)
+			if a.addHostMode != "edit" {
+				importBtn := a.glassButton(c, "add-host-import-rclone", a.t("settings.devices_import_rclone"), glassControlNeutral, theme.IconUpload, true).
+					Disabled(a.addHostBusy)
+				if importBtn.Clicked() && !a.addHostBusy {
+					a.closeHostModal()
+					a.openRcloneImportModal()
+				}
+			}
 			a.viewModalCloseButton(c, "add-host-close", a.addHostBusy, a.closeHostModal)
 		})
 
