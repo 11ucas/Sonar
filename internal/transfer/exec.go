@@ -175,6 +175,7 @@ func (m *Manager) finishTask(mt *managedTask, runErr error) {
 	}
 	m.persistTask(recCopy)
 	if Status(recCopy.Status).IsTerminal() {
+		m.recordTransferOperation(recCopy, itemsCopy)
 		m.pruneHistory()
 	}
 	m.wakeScheduler()
@@ -718,19 +719,40 @@ func (m *Manager) runPerFileTransfer(ctx context.Context, mt *managedTask, sp, d
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			createdDir := false
 			if dp.HostID() == provider.LocalHostID {
+				if _, statErr := os.Stat(it.DestPath); statErr != nil {
+					createdDir = true
+				}
 				if err := os.MkdirAll(it.DestPath, 0o755); err != nil {
 					return err
 				}
-			} else if safeProv, ok := dp.(provider.SafeFileProvider); ok && dp.Capabilities().SafeMutations {
-				_ = safeProv.MkdirSingle(ctx, it.DestPath)
 			} else {
-				err := dp.Mkdir(ctx, it.DestPath)
-				if err != nil && !errors.Is(err, provider.ErrConflict) && !errors.Is(err, provider.ErrUnsupported) {
-					// If directory already exists on remote, ignore.
-					if _, statErr := dp.Stat(ctx, it.DestPath); statErr != nil {
-						return err
+				if _, statErr := dp.Stat(ctx, it.DestPath); statErr != nil {
+					createdDir = true
+				}
+				if safeProv, ok := dp.(provider.SafeFileProvider); ok && dp.Capabilities().SafeMutations {
+					_ = safeProv.MkdirSingle(ctx, it.DestPath)
+				} else {
+					err := dp.Mkdir(ctx, it.DestPath)
+					if err != nil && !errors.Is(err, provider.ErrConflict) && !errors.Is(err, provider.ErrUnsupported) {
+						// If directory already exists on remote, ignore.
+						if _, statErr := dp.Stat(ctx, it.DestPath); statErr != nil {
+							return err
+						}
 					}
+				}
+			}
+			if createdDir {
+				cpBytes, _ := json.Marshal(ItemCheckpoint{CreatedDir: true})
+				m.mu.Lock()
+				if i < len(mt.items) {
+					mt.items[i].CheckpointJSON = string(cpBytes)
+				}
+				itemCopy := mt.items[i]
+				m.mu.Unlock()
+				if m.store != nil {
+					_ = m.store.UpdateTransferItem(ctx, itemCopy)
 				}
 			}
 			m.markItemStatus(mt, i, ItemCompleted, 0, "")
@@ -834,6 +856,30 @@ func (m *Manager) transferSingleItem(
 			it.DestPath = finalDest
 			m.updateItemRecord(mt, idx, it)
 		}
+		if cp.RollbackMeta == nil {
+			if _, statErr := dp.Stat(ctx, it.DestPath); statErr == nil {
+				if rec := m.operationRecorder(); rec != nil {
+					meta, perr := rec.PrepareTransferItem(ctx, TransferItemOperation{
+						TaskID:       mt.rec.ID,
+						Direction:    Direction(mt.rec.Direction),
+						SourceHostID: provider.HostID(mt.rec.SourceHostID),
+						DestHostID:   provider.HostID(mt.rec.DestHostID),
+						SourcePath:   it.SourcePath,
+						DestPath:     it.DestPath,
+						RelPath:      it.RelPath,
+						IsDir:        false,
+						Overwrite:    true,
+					})
+					if perr != nil {
+						return perr
+					}
+					if meta != nil {
+						cp.RollbackMeta = meta
+						m.saveItemCheckpoint(mt, idx, &it, &cp)
+					}
+				}
+			}
+		}
 	}
 
 	m.markItemStatus(mt, idx, ItemRunning, -1, "")
@@ -922,7 +968,9 @@ func (m *Manager) validateSourceCheckpoint(ctx context.Context, sp provider.File
 				_ = mp.AbortMultipartUpload(ctx, it.DestPath, cp.S3UploadID)
 			}
 		}
-		*cp = ItemCheckpoint{}
+		createdDir := cp.CreatedDir
+		rollbackMeta := cp.RollbackMeta
+		*cp = ItemCheckpoint{CreatedDir: createdDir, RollbackMeta: rollbackMeta}
 		it.TransferredBytes = 0
 	}
 
