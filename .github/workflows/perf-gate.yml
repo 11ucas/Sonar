@@ -1,0 +1,65 @@
+name: Performance Gate
+
+on:
+  # Daily baseline check. Kept out of PR CI so ordinary changes never wait on
+  # the macOS GUI runner, and can be triggered manually from Actions.
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: "Fresh launches sampled for cold start and idle RSS (median is used)"
+        required: false
+        default: "3"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  perf-gate:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test perf gate tooling
+        run: |
+          ./packaging/perf-gate_test.sh
+          go test ./packaging -run '^TestPerfGate' -count=1
+
+      - name: Run performance gate
+        env:
+          PERF_SAMPLES_INPUT: ${{ github.event.inputs.samples || '3' }}
+        run: |
+          ./packaging/perf-gate.sh run --samples "${PERF_SAMPLES_INPUT:-3}" --out-dir perf-report
+
+      - name: Add fallback failure summary
+        if: failure()
+        run: |
+          if [[ ! -f perf-report/report.md ]]; then
+            {
+              echo "## 性能回归门禁：FAILED"
+              echo ""
+              echo "度量脚本在生成报告前失败，请查看 job 日志。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-gate-report
+          path: perf-report/
+          if-no-files-found: ignore
+          retention-days: 30
