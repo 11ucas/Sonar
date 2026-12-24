@@ -9,6 +9,7 @@ import (
 func TestParseSSHConfigIncludesWildcardsAndIdentityTilde(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	sshDir := filepath.Join(home, ".ssh")
 	if err := os.MkdirAll(filepath.Join(sshDir, "conf.d"), 0o700); err != nil {
 		t.Fatal(err)
@@ -55,12 +56,12 @@ Include conf.d/*.conf
 		t.Fatal("prod-api missing")
 	}
 	if prod.HostName != "10.0.0.9" || prod.User != "deploys" || prod.Port != "2200" ||
-		prod.ProxyJump != "bastion" || prod.IdentityFile != filepath.Join(home, ".ssh", "id_common") {
+		prod.ProxyJump != "bastion" || filepath.Clean(prod.IdentityFile) != filepath.Join(home, ".ssh", "id_common") {
 		t.Fatalf("unexpected prod-api merge: %+v", prod)
 	}
 	bastion, ok := FindSSHConfigHost(hosts, "bastion")
 	if !ok || bastion.User != "jumpsmith" || bastion.Port != "2222" ||
-		bastion.IdentityFile != filepath.Join(home, ".ssh", "id_jump # key") {
+		filepath.Clean(bastion.IdentityFile) != filepath.Join(home, ".ssh", "id_jump # key") {
 		t.Fatalf("unexpected bastion config: %+v ok=%v", bastion, ok)
 	}
 	staging, ok := FindSSHConfigHost(hosts, "staging")
@@ -75,6 +76,7 @@ Include conf.d/*.conf
 func TestParseSSHConfigMissingAndIncludeCycleDoNotFail(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	sshDir := filepath.Join(home, ".ssh")
 	if err := os.MkdirAll(sshDir, 0o700); err != nil {
 		t.Fatal(err)
