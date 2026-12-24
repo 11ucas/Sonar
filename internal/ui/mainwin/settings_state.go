@@ -16,6 +16,7 @@ const (
 	SettingsTabDevices      = "devices"
 	SettingsTabConnect      = "connect"
 	SettingsTabSync         = "sync"
+	SettingsTabTimeline     = "timeline"
 	SettingsTabShortcuts    = "shortcuts"
 	SettingsTabDefaultApps  = "default_apps"
 	SettingsTabAppResources = "app_resources"
@@ -24,7 +25,7 @@ const (
 
 func normalizeSettingsTab(tab string) string {
 	switch tab {
-	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabSync, SettingsTabShortcuts, SettingsTabDefaultApps, SettingsTabAppResources, SettingsTabAbout, SettingsTabGeneral:
+	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabSync, SettingsTabTimeline, SettingsTabShortcuts, SettingsTabDefaultApps, SettingsTabAppResources, SettingsTabAbout, SettingsTabGeneral:
 		return tab
 	default:
 		return SettingsTabGeneral
@@ -72,6 +73,9 @@ func (a *App) OpenSettingsModal(tab string) {
 	if a.settingsTab == SettingsTabAppResources {
 		a.settingsAppResourceTab = ""
 	}
+	if a.settingsTab == SettingsTabTimeline {
+		a.enterOperationTimeline()
+	}
 	if a.settingsTab == SettingsTabAbout {
 		a.refreshAboutAlphas()
 	}
@@ -97,6 +101,10 @@ func (a *App) onSettingsModalClosed() {
 	a.resetSyncHistory()
 	a.closeSyncFolderPicker()
 	a.closeSyncEditModal()
+	a.timelineSelectOpen = map[string]*bool{}
+	a.clearTimelineSelection()
+	a.timelineFeedback = ""
+	a.timelineFeedbackErr = false
 }
 
 func (a *App) LocalPathIndexEnabled() bool {
