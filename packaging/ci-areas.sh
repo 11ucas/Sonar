@@ -92,6 +92,7 @@ internal/nativetag
 internal/oplog
 internal/preview
 internal/provider
+internal/rcloneconf
 internal/recent
 internal/search
 internal/space

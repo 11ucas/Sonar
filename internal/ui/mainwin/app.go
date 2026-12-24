@@ -704,17 +704,29 @@ type App struct {
 	addHostErr               string
 	addHostBusy              bool
 	addHostPickingKey        bool
-	pairingSession           *connectivity.PairingSession
-	pairingQR                *ui.Bitmap
-	pairingQRURL             string
-	pairingCancel            context.CancelFunc
-	pairingState             string
-	pairingErr               string
-	confirmHostRemovalFn     func(name string) bool
-	pickSSHKeyFn             func(defaultPath string) (string, error)
-	sshConfigHosts           []sshprov.SSHConfigHost
-	sshConfigLoadErr         string
-	sshConfigLoaded          bool
+
+	// rclone.conf import modal state
+	rcloneImportOpen    bool
+	rcloneImportPath    string
+	rcloneImportPreview *engine.RcloneImportPreview
+	rcloneImportErr     string
+	rcloneImportBusy    bool
+	rcloneImportResult  *engine.RcloneImportResult
+	rcloneImportApplied bool
+	rcloneApplyFn       func(context.Context, string, []string) (engine.RcloneImportResult, error)
+	rclonePickFileFn    func(defaultPath string) (string, error)
+
+	pairingSession       *connectivity.PairingSession
+	pairingQR            *ui.Bitmap
+	pairingQRURL         string
+	pairingCancel        context.CancelFunc
+	pairingState         string
+	pairingErr           string
+	confirmHostRemovalFn func(name string) bool
+	pickSSHKeyFn         func(defaultPath string) (string, error)
+	sshConfigHosts       []sshprov.SSHConfigHost
+	sshConfigLoadErr     string
+	sshConfigLoaded      bool
 
 	// Keyboard shortcuts cheat sheet modal
 	shortcutsOpen  bool
@@ -5286,6 +5298,13 @@ func (a *App) View(c *ui.Context) {
 		a.closeHostModal()
 	}
 
+	// rclone.conf import modal (opened from Devices settings or Add Device).
+	if a.viewModal(c, "modal:rclone-import", &a.rcloneImportOpen, false, func() {
+		a.viewRcloneImportModal(c)
+	}) {
+		a.closeRcloneImportModal()
+	}
+
 	// macOS Connect to Server modal
 	if a.viewModal(c, "modal:connect-server", &a.connectServerOpen, false, func() {
 		a.viewConnectServerModal(c)
@@ -5500,7 +5519,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
+	if a.addHostOpen || a.rcloneImportOpen || a.shortcutsOpen || a.macPermissionOpen ||
 		a.dirPermissionModalOpen || a.nativeTagPickerOpen || a.appPickerOpen ||
 		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen ||
 		a.syncEditOpen || a.syncFolderPickerOpen {
@@ -5900,7 +5919,8 @@ func (a *App) hasSettingsChildModalOpen() bool {
 		a.icloudStubGuardOpen || a.connectServerOpen || a.mapDriveOpen ||
 		a.openUNCOpen || a.networkAlertOpen || a.dialogOpen || a.archivePwd.Open ||
 		a.nativeTagPickerOpen || a.moveConflictOpen || a.transferConflictOpen ||
-		a.remotePickerOpen || a.spaceResultOpen || a.quickOpen || a.previewEditAlertOpen
+		a.remotePickerOpen || a.spaceResultOpen || a.quickOpen || a.previewEditAlertOpen ||
+		a.rcloneImportOpen
 }
 
 func (a *App) hasSettingsDropdownOpen() bool {
@@ -5931,7 +5951,8 @@ func (a *App) hasBlockingOverlayOpen() bool {
 		a.macPermissionOpen || a.deviceMenuOpen ||
 		a.icloudEnableOpen || a.icloudDeleteOpen || a.icloudStubGuardOpen ||
 		a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen ||
-		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen
+		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen ||
+		a.rcloneImportOpen
 }
 
 func (a *App) scheduleAutoPreviewExpand(c *ui.Context, t *Tab, ent provider.Entry) {
