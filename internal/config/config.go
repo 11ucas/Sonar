@@ -165,6 +165,8 @@ type Config struct {
 	SpaceNotchEnabled    bool                        `toml:"space_notch_enabled"`
 	AppResourcesEnabled  map[string]bool             `toml:"app_resources_enabled,omitempty"`
 	Connect              ConnectConfig               `toml:"connect"`
+	Policy               PolicyConfig                `toml:"policy"`
+	MCP                  MCPConfig                   `toml:"mcp"`
 }
 
 // DefaultIgnoreNames returns the built-in directory and file names excluded from indexing.
@@ -334,20 +336,22 @@ func Default() *Config {
 		shortcut = "CmdOrCtrl+Shift+F"
 	}
 	return &Config{
-		Theme:            ThemeSystem,
-		Language:         "auto",
-		DeviceSwitchMode: DeviceSwitchAuto,
-		ShowHidden:       false,
-		GitAutoTree:      true,
+		Theme:             ThemeSystem,
+		Language:          "auto",
+		DeviceSwitchMode:  DeviceSwitchAuto,
+		ShowHidden:        false,
+		GitAutoTree:       true,
 		ImageAutoGrid:     true,
 		SpaceNotchEnabled: true,
-		AutoFolderSize:   false,
-		GitQuickOpenApp:  GitQuickOpenVSCode,
-		GlobalShortcut:   shortcut,
-		SearchIndexMode:  SearchIndexAuto,
-		IndexRoots:       roots,
-		IgnoreNames:      DefaultIgnoreNames(),
-		CLIAdapters:      []CLIAdapterConfig{},
+		AutoFolderSize:    false,
+		GitQuickOpenApp:   GitQuickOpenVSCode,
+		GlobalShortcut:    shortcut,
+		SearchIndexMode:   SearchIndexAuto,
+		IndexRoots:        roots,
+		IgnoreNames:       DefaultIgnoreNames(),
+		CLIAdapters:       []CLIAdapterConfig{},
+		Policy:            DefaultPolicyConfig(),
+		MCP:               DefaultMCPConfig(),
 	}
 }
 
@@ -405,6 +409,8 @@ func Load() (*Config, error) {
 	cfg.GitQuickOpenApp = NormalizeGitQuickOpenApp(cfg.GitQuickOpenApp)
 	cfg.DefaultApps = NormalizeDefaultApps(cfg.DefaultApps)
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
+	cfg.Policy = NormalizePolicyConfig(cfg.Policy)
+	cfg.MCP = NormalizeMCPConfig(cfg.MCP)
 	cfg.IgnoreNames = mergeDefaultIgnoreNames(cfg.IgnoreNames)
 	// Older releases persisted auto_folder_size=true by default without asking.
 	// Treat missing explicit-choice marker as the new default (off).
@@ -501,6 +507,8 @@ func Save(cfg *Config) error {
 	cfg.GitQuickOpenApp = NormalizeGitQuickOpenApp(cfg.GitQuickOpenApp)
 	cfg.DefaultApps = NormalizeDefaultApps(cfg.DefaultApps)
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
+	cfg.Policy = NormalizePolicyConfig(cfg.Policy)
+	cfg.MCP = NormalizeMCPConfig(cfg.MCP)
 	dir := ConfigDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
