@@ -17,6 +17,7 @@ import (
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
+	"github.com/11ucas/sonar/internal/oplog"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/local"
@@ -67,6 +68,7 @@ type Engine struct {
 	Search          *search.Engine
 	Recent          *recent.Service
 	FileOps         *fileops.Manager
+	Oplog           *oplog.Service
 	Trash           *trash.Service
 	Clipboard       *fileops.Clipboard
 	SystemClipboard *systemclipboard.Bridge
@@ -88,6 +90,7 @@ type Engine struct {
 	sshSecretStore      sshprov.SecretStore
 	sessionSSHPassword  map[string]string
 	identityDir         string
+	oplogTempDir        string
 	baseIgnorePrefixes  []string
 	disableWatcher      bool
 	fileIcon            func(path string, size int) ([]byte, error)
@@ -176,6 +179,17 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 			trash.DeleteTrashMetadata(p)
 		}
 	})
+	oplogBackupDir := filepath.Join(config.DataDir(), "oplog-backups")
+	var oplogTempDir string
+	if dbPath == ":memory:" {
+		if tmp, terr := os.MkdirTemp("", "sonar-oplog-"); terr == nil {
+			oplogBackupDir = tmp
+			oplogTempDir = tmp
+		}
+	}
+	oplogSvc := oplog.New(oplog.Options{Store: st, Registry: reg, BackupDir: oplogBackupDir})
+	_, _ = oplogSvc.Prune(context.Background())
+	fops.SetOperationRecorder(oplogSvc)
 
 	pluginsDir := opts.UserPluginsDir
 	if pluginsDir == "" {
@@ -197,12 +211,14 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		Registry:            reg,
 		Search:              searchEng,
 		FileOps:             fops,
+		Oplog:               oplogSvc,
 		Trash:               trashSvc,
 		Clipboard:           clipboard,
 		SystemClipboard:     systemclipboard.NewBridge(systemclipboard.DefaultBackend(), clipboard),
 		Preview:             prevMgr,
 		Updater:             updater.New(updater.Options{}),
 		identityDir:         idDir,
+		oplogTempDir:        oplogTempDir,
 		disableWatcher:      opts.DisableWatcher,
 		fileIcon:            opts.FileIcon,
 		connectLANAddresses: opts.ConnectLANAddresses,
@@ -283,6 +299,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		BandwidthLimitBytesPerSec: cfg.TransferBandwidthLimitBytesPerSec(),
 		VerifyChecksum:            cfg.TransferVerifyChecksum,
 	})
+	e.Transfers.SetOperationRecorder(oplogSvc)
 	e.Sync = sonarsync.NewManager(reg, st, sonarsync.Options{DisableWatchers: opts.DisableWatcher})
 	_ = e.Sync.Start()
 	spaceArtifacts := filepath.Join(config.DataDir(), "space")
@@ -692,6 +709,9 @@ func (e *Engine) Close() error {
 				}
 			}
 		}
+	}
+	if e.oplogTempDir != "" {
+		_ = os.RemoveAll(e.oplogTempDir)
 	}
 	if e.Store != nil {
 		return e.Store.Close()

@@ -147,6 +147,10 @@ type ItemCheckpoint struct {
 	SourceSize      int64                    `json:"sourceSize,omitempty"`
 	SourceModTimeNs int64                    `json:"sourceModTimeNs,omitempty"`
 	SourceETag      string                   `json:"sourceEtag,omitempty"`
+	// CreatedDir marks a destination directory that did not exist before this transfer.
+	CreatedDir bool `json:"createdDir,omitempty"`
+	// RollbackMeta stores opaque durable-rollback preparation metadata (e.g. backup ref).
+	RollbackMeta map[string]any `json:"rollbackMeta,omitempty"`
 }
 
 // TaskView is an immutable UI-ready snapshot of a transfer task.
