@@ -79,6 +79,7 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 					{SettingsTabTransfers, a.t("settings.cat_transfers"), theme.IconArrowUpDown, transferDot},
 					{SettingsTabConnect, a.t("settings.cat_connect"), theme.IconConnect, false},
 					{SettingsTabSync, a.t("settings.cat_sync"), syncFeatureIcon(), false},
+					{SettingsTabTimeline, a.t("settings.cat_timeline"), theme.IconClock, false},
 					{SettingsTabShortcuts, a.t("settings.cat_shortcuts"), theme.IconKeyboard, false},
 					{SettingsTabDefaultApps, a.t("settings.cat_default_apps"), theme.IconApps, false},
 					{SettingsTabAppResources, a.t("settings.cat_app_resources"), theme.IconSparkles, false},
@@ -134,6 +135,7 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						a.settingsLangOpen = false
 						a.settingsDefaultAppOpen = [9]bool{}
 						a.syncSelectOpen = map[string]*bool{}
+						a.timelineSelectOpen = map[string]*bool{}
 						if item.id == SettingsTabDevices {
 							a.refreshSettingsDevices()
 						}
@@ -146,6 +148,9 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						}
 						if item.id == SettingsTabSync {
 							a.resetSyncHistory()
+						}
+						if item.id == SettingsTabTimeline {
+							a.enterOperationTimeline()
 						}
 						if item.id == SettingsTabDefaultApps {
 							a.refreshDefaultFolderStatus()
@@ -187,6 +192,8 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				if a.settingsSyncHistoryOpen {
 					titleKey = "sync.history_title"
 				}
+			case SettingsTabTimeline:
+				titleKey = "settings.cat_timeline"
 			case SettingsTabShortcuts:
 				titleKey = "settings.cat_shortcuts"
 			case SettingsTabDefaultApps:
@@ -248,6 +255,8 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						} else {
 							a.viewSettingsSync(c)
 						}
+					case SettingsTabTimeline:
+						a.viewSettingsTimeline(c)
 					case SettingsTabShortcuts:
 						a.viewSettingsShortcuts(c)
 					case SettingsTabDefaultApps:

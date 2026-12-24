@@ -533,6 +533,23 @@ type App struct {
 	settingsDevicesSet     bool
 	remoteRetryDelay       time.Duration
 
+	// Operation history / timeline (lazy-loaded only when the page opens)
+	timelineLoaded      bool
+	timelineErr         string
+	timelineRows        []store.OperationRecord
+	timelineHasMore     bool
+	timelineOffset      int
+	timelineFilter      timelineFilterState
+	timelineSelectedID  int64
+	timelineSelected    *store.OperationRecord
+	timelineBatchRows   []store.OperationRecord
+	timelineBatchErr    string
+	timelineFeedback    string
+	timelineFeedbackErr bool
+	timelineSelectOpen  map[string]*bool
+	timelineHosts       []engine.HostDevice
+	timelineHostsLoaded bool
+
 	// Default app picker modal & Open With menu state
 	appPickerOpen        bool
 	appPickerCategory    string
@@ -5616,6 +5633,11 @@ func (a *App) hasSettingsChildModalOpen() bool {
 func (a *App) hasSettingsDropdownOpen() bool {
 	if a.settingsLangOpen || a.syncDeviceSelectOpen || a.syncRulePicker != "" {
 		return true
+	}
+	for _, open := range a.timelineSelectOpen {
+		if open != nil && *open {
+			return true
+		}
 	}
 	for _, open := range a.settingsDefaultAppOpen {
 		if open {
