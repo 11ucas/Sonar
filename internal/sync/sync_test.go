@@ -283,6 +283,9 @@ func TestCreateValidationAndOverlap(t *testing.T) {
 	if _, err := m.CreateConfig(ctx, ConfigInput{SourcePath: t.TempDir(), TargetHostID: "t1", TargetPath: filepath.Join(tgtRoot, "missing")}); err == nil {
 		t.Fatal("missing target root must be rejected")
 	}
+	// Close the manager before t.TempDir cleanups run so background sync work
+	// cannot race directory removal on slower CI hosts.
+	t.Cleanup(func() { m.Close() })
 }
 
 func TestRealtimeSyncAdditiveRulesAndDrift(t *testing.T) {
@@ -499,6 +502,10 @@ func TestConfigUnavailableNoFileFailuresAndRecovery(t *testing.T) {
 	waitFor(t, 5*time.Second, "initial sync", func() bool {
 		_, err := os.Stat(filepath.Join(tgt, "x.txt"))
 		return err == nil
+	})
+	waitFor(t, 5*time.Second, "initial sync history", func() bool {
+		h, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+		return len(h) == 1 && h[0].Status == store.SyncStatusSuccess
 	})
 	before, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
 	target.online.Store(false)
