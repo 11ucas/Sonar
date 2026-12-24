@@ -198,8 +198,10 @@ type Engine struct {
 	reg              *provider.Registry
 	homeDir          string
 	icloudMobileDocs string
-	excludePrefixes  []string
-	mu               sync.RWMutex
+	excludePrefixes    []string
+	pathIndexEnabled   bool
+	pathIndexTruncated bool
+	mu                 sync.RWMutex
 	entries          []memEntry
 	pathIndex        map[string]int // "hostID\x00path" -> index in entries
 	frecency         map[string]float64

@@ -15,12 +15,17 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
+// DefaultMaxEntries bounds path-only index scans so giant network or NAS mounts
+// cannot exhaust memory or run indefinitely.
+const DefaultMaxEntries = 300_000
+
 // Status describes the live state of the local indexer.
 type Status struct {
 	Indexing    bool
 	Indexed     int
 	LastScanAt  time.Time
 	WatchingCnt int
+	Truncated   bool
 }
 
 // Indexer maintains the base-layer path & metadata index and real-time fsnotify watcher.
@@ -37,6 +42,7 @@ type Indexer struct {
 	mu               sync.RWMutex
 	status           Status
 	maxWatches       int
+	maxEntries       int
 	scannedOnce      bool
 }
 
@@ -51,7 +57,28 @@ func New(st *store.Store, roots []string, ignoreNames []string, onUpdated func()
 		ignoreSet:  ig,
 		onUpdated:  onUpdated,
 		maxWatches: 2048, // safe cap for Linux inotify limits
+		maxEntries: DefaultMaxEntries,
 	}
+}
+
+// SetRoots replaces the configured scan/watch roots.
+func (idx *Indexer) SetRoots(roots []string) {
+	cleaned := make([]string, 0, len(roots))
+	for _, r := range roots {
+		if r = strings.TrimSpace(r); r != "" {
+			cleaned = append(cleaned, filepath.Clean(r))
+		}
+	}
+	idx.mu.Lock()
+	idx.roots = cleaned
+	idx.mu.Unlock()
+}
+
+// SetMaxEntries sets a hard entry cap per scan. A value <= 0 disables the cap.
+func (idx *Indexer) SetMaxEntries(limit int) {
+	idx.mu.Lock()
+	idx.maxEntries = limit
+	idx.mu.Unlock()
 }
 
 // SetICloudMobileDocs registers the macOS ~/Library/Mobile Documents directory so that
@@ -70,10 +97,11 @@ func (idx *Indexer) SetICloudMobileDocs(dir string) {
 func (idx *Indexer) effectiveRoots() []string {
 	idx.mu.RLock()
 	md := idx.icloudMobileDocs
+	configured := append([]string(nil), idx.roots...)
 	idx.mu.RUnlock()
 
-	seen := make(map[string]struct{}, len(idx.roots)+8)
-	out := make([]string, 0, len(idx.roots)+8)
+	seen := make(map[string]struct{}, len(configured)+8)
+	out := make([]string, 0, len(configured)+8)
 	add := func(r string) {
 		if strings.TrimSpace(r) == "" {
 			return
@@ -85,7 +113,7 @@ func (idx *Indexer) effectiveRoots() []string {
 		seen[c] = struct{}{}
 		out = append(out, c)
 	}
-	for _, r := range idx.roots {
+	for _, r := range configured {
 		add(r)
 	}
 	if md != "" {
@@ -248,6 +276,7 @@ func (idx *Indexer) scanRoots(ctx context.Context, roots []string) {
 	}
 	idx.status.Indexing = true
 	hadInitial := idx.scannedOnce
+	maxEntries := idx.maxEntries
 	idx.mu.Unlock()
 	idx.notifyStatus()
 
@@ -258,7 +287,9 @@ func (idx *Indexer) scanRoots(ctx context.Context, roots []string) {
 	upsertedCount := 0
 	deletedCount := 0
 	batchesFlushed := 0
+	seenEntries := 0
 	scanFailed := false
+	truncated := false
 
 	flush := func() {
 		if len(batch) == 0 {
@@ -285,9 +316,13 @@ func (idx *Indexer) scanRoots(ctx context.Context, roots []string) {
 		if root == "" {
 			continue
 		}
+		if truncated || ctx.Err() != nil {
+			break
+		}
 		cleanRoot := filepath.Clean(root)
 		existing, fpErr := idx.store.ListFileFingerprints(ctx, string(provider.LocalHostID), cleanRoot)
 		igStack := newIgnoreStack(cleanRoot)
+		rootTruncated := false
 
 		walkErr := filepath.WalkDir(cleanRoot, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -307,6 +342,12 @@ func (idx *Indexer) scanRoots(ctx context.Context, roots []string) {
 					return nil
 				}
 			}
+			if maxEntries > 0 && seenEntries >= maxEntries {
+				truncated = true
+				rootTruncated = true
+				return fs.SkipAll
+			}
+			seenEntries++
 			info, err := d.Info()
 			if err != nil {
 				return nil
@@ -372,7 +413,8 @@ func (idx *Indexer) scanRoots(ctx context.Context, roots []string) {
 			scanFailed = true
 		}
 		flush()
-		if ctx.Err() == nil {
+		// Never prune stale entries when the walk was capped early; unvisited paths may still exist.
+		if ctx.Err() == nil && !rootTruncated {
 			if fpErr == nil && len(existing) > 0 {
 				stale := make([]string, 0, len(existing))
 				for p := range existing {
@@ -390,13 +432,14 @@ func (idx *Indexer) scanRoots(ctx context.Context, roots []string) {
 	}
 
 	total := idx.store.TotalFiles(ctx, string(provider.LocalHostID))
-	if backfillNativeTags && ctx.Err() == nil && !scanFailed {
+	if backfillNativeTags && ctx.Err() == nil && !scanFailed && !truncated {
 		_ = idx.store.CompleteNativeTagBackfill(ctx)
 	}
 	idx.mu.Lock()
 	idx.status.Indexing = false
 	idx.status.Indexed = total
 	idx.status.LastScanAt = time.Now()
+	idx.status.Truncated = truncated
 	idx.scannedOnce = true
 	idx.mu.Unlock()
 	idx.notifyStatus()

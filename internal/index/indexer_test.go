@@ -265,3 +265,50 @@ func TestScanAllBackfillsNativeTagsAndRefreshesCTimeOnlyChanges(t *testing.T) {
 		t.Fatalf("ctime-refreshed native tags = %+v", rec.NativeTags)
 	}
 }
+
+func TestScanAllRespectsMaxEntriesCapAndSkipsStalePruningWhenTruncated(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	root := t.TempDir()
+	for _, name := range []string{"a.txt", "b.txt", "c.txt", "d.txt", "e.txt"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Pre-populate an existing indexed file inside root that would be visited late.
+	lastFile := filepath.Join(root, "e.txt")
+	if err := st.UpsertFiles(ctx, []store.FileRecord{{
+		HostID: "local", Path: lastFile, ParentPath: root, Name: "e.txt", Ext: ".txt", Size: 5, IndexedAt: 1,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	idx := New(st, []string{root}, nil, nil)
+	idx.SetMaxEntries(3) // root + 2 files -> truncated before reaching e.txt
+	idx.ScanAll(ctx)
+
+	status := idx.Status()
+	if !status.Truncated {
+		t.Fatalf("expected Truncated=true when scan hits maxEntries cap, got %+v", status)
+	}
+	// Truncated walk must not prune unvisited entries.
+	if _, ok, err := st.GetFileByPath(ctx, "local", lastFile); err != nil || !ok {
+		t.Fatalf("truncated scan must not prune unvisited entry %q: ok=%v err=%v", lastFile, ok, err)
+	}
+
+	// Raising the cap completes cleanly and clears Truncated.
+	idx.SetMaxEntries(100)
+	idx.ScanAll(ctx)
+	if idx.Status().Truncated {
+		t.Fatalf("expected Truncated=false after uncapped scan, got %+v", idx.Status())
+	}
+	if total := st.TotalFiles(ctx, "local"); total < 6 {
+		t.Fatalf("expected root + 5 files indexed, got %d", total)
+	}
+}

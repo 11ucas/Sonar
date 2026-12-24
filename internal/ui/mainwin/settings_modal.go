@@ -105,6 +105,25 @@ func (a *App) onSettingsModalClosed() {
 	a.closeSyncEditModal()
 }
 
+func (a *App) LocalPathIndexEnabled() bool {
+	if a.eng == nil || a.eng.Config == nil {
+		return true
+	}
+	return config.NormalizeSearchIndexMode(a.eng.Config.SearchIndexMode) != config.SearchIndexOff
+}
+
+func (a *App) SetLocalPathIndexEnabled(enabled bool) {
+	if a.eng == nil || a.eng.Config == nil {
+		return
+	}
+	if a.LocalPathIndexEnabled() == enabled {
+		return
+	}
+	a.eng.SetLocalSearchIndexEnabled(enabled)
+	a.saveConfigAsync()
+	a.notifyPrefsChanged()
+}
+
 func formattedVersionShort() string {
 	v := strings.TrimSpace(version.Version)
 	if v == "" {
@@ -477,6 +496,19 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 						a.SetShowHiddenDefault(next)
 					}
 				})
+
+				if a.eng != nil && a.eng.LocalSearchIndexSupported() {
+					pathIndexEnabled := a.LocalPathIndexEnabled()
+					ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
+						ui.Column(c).Grow(1).Gap(2).Children(func() {
+							ui.Text(c, a.t("settings.linux_path_index")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+							ui.Text(c, a.t("settings.linux_path_index_desc")).FontSize(11.5).TextColor(p.TextMuted)
+						})
+						if next, changed := a.viewSwitch(c, "switch:linux-path-index", a.t("settings.linux_path_index"), pathIndexEnabled); changed {
+							a.SetLocalPathIndexEnabled(next)
+						}
+					})
+				}
 
 				if a.effectivePlatform() == "darwin" {
 					spaceNotch := a.SpaceNotchEnabled()

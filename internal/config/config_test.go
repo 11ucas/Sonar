@@ -550,3 +550,34 @@ label = "2026"
 		t.Fatalf("unexpected normalized s3 favorites: %+v", s3)
 	}
 }
+
+func TestSearchIndexModeDefaultAndRoundTrip(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	if got := NormalizeSearchIndexMode(""); got != SearchIndexAuto {
+		t.Fatalf("NormalizeSearchIndexMode(\"\") = %q, want %q", got, SearchIndexAuto)
+	}
+	if got := NormalizeSearchIndexMode(" OFF "); got != SearchIndexOff {
+		t.Fatalf("NormalizeSearchIndexMode(\" OFF \") = %q, want %q", got, SearchIndexOff)
+	}
+	if got := NormalizeSearchIndexMode("bogus"); got != SearchIndexAuto {
+		t.Fatalf("NormalizeSearchIndexMode(\"bogus\") = %q, want %q", got, SearchIndexAuto)
+	}
+
+	cfg := Default()
+	if cfg.SearchIndexMode != SearchIndexAuto {
+		t.Fatalf("default SearchIndexMode = %q, want %q", cfg.SearchIndexMode, SearchIndexAuto)
+	}
+	cfg.SearchIndexMode = SearchIndexOff
+	if err := Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.SearchIndexMode != SearchIndexOff {
+		t.Fatalf("loaded SearchIndexMode = %q, want %q", loaded.SearchIndexMode, SearchIndexOff)
+	}
+}
