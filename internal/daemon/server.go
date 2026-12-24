@@ -292,6 +292,7 @@ func (s *Server) newMux() *http.ServeMux {
 	mux.HandleFunc("/v1/info", s.requirePeer(s.handleInfo))
 	mux.HandleFunc("/v1/fs/list", s.requirePeer(s.handleListDir))
 	mux.HandleFunc("/v1/fs/stat", s.requirePeer(s.handleStat))
+	mux.HandleFunc("GET /v1/fs/hash", s.requirePeer(s.handleHash))
 	mux.HandleFunc("/v1/fs/tags", s.requirePeer(s.handleNativeTags))
 	mux.HandleFunc("GET /v1/fs/icon", s.requirePeer(s.handleFileIcon))
 	mux.HandleFunc("/v1/fs/read", s.requirePeer(s.handleRead))
@@ -629,6 +630,30 @@ func (s *Server) handleStat(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(ent)
 }
 
+func (s *Server) handleHash(w http.ResponseWriter, r *http.Request) {
+	p := strings.TrimSpace(r.URL.Query().Get("path"))
+	if p == "" {
+		http.Error(w, "path is required", http.StatusBadRequest)
+		return
+	}
+	hasher, ok := s.localFS.(provider.Hasher)
+	if !ok {
+		http.Error(w, "content hashing is not supported on this host", http.StatusNotImplemented)
+		return
+	}
+	res, err := hasher.Hash(r.Context(), p)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(res)
+}
+
 func (s *Server) handleNativeTags(w http.ResponseWriter, r *http.Request) {
 	if !s.localFS.Capabilities().NativeTags {
 		http.Error(w, "native tags are not supported on this host", http.StatusNotImplemented)
@@ -837,6 +862,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) capabilities() provider.Capabilities {
 	caps := s.localFS.Capabilities()
+	_, caps.Hash = s.localFS.(provider.Hasher)
 	caps.SystemSearch = !caps.AndroidShare && s.search.HasSystemSearch()
 	if !caps.AndroidShare && caps.Writable {
 		caps.ResumableUpload = true
