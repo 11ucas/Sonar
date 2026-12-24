@@ -64,6 +64,9 @@ func tabCurrentHistoryEntry(t *Tab) string {
 	if t.appResourceView() {
 		return appResourceHistoryEntry
 	}
+	if t.workspaceView() {
+		return encodeWorkspaceHistory(t.WorkspaceID)
+	}
 	if t.CategoryID == "" && t.Dir != "" {
 		return t.Dir
 	}
@@ -141,6 +144,7 @@ func (a *App) prepareRecentTab(t *Tab, subTab recent.TabKind) {
 	if t == nil {
 		return
 	}
+	a.clearWorkspaceContext(t)
 	t.clearPendingAutoPreview()
 	t.clearDoubleClickSuppress()
 	t.resetDirLoading()

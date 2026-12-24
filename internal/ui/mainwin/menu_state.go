@@ -141,6 +141,21 @@ func (a *App) MenuState() MenuState {
 		s.CanTrash = !s.InTrashView && !t.spaceView()
 		s.CanOpenNewTab = len(ents) == 1 && (ent.IsDir || !a.isLocalMacApp(ent))
 		s.CanOpenNewWindow = len(ents) == 1 && ent.IsDir
+		if t.workspaceView() {
+			allUnavailable := true
+			for _, e := range ents {
+				if rm, ok := a.workspaceMemberForEntry(t, e); !ok || !rm.unavailable() {
+					allUnavailable = false
+					break
+				}
+			}
+			if allUnavailable {
+				s.CanRename = false
+				s.CanTrash = false
+				s.CanOpenNewTab = false
+				s.CanOpenNewWindow = false
+			}
+		}
 	}
 	return s
 }

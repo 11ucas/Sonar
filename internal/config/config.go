@@ -80,6 +80,31 @@ type FavoriteConfig struct {
 	Kind  string `toml:"kind,omitempty"`  // "home"|"desktop"|"downloads"|"documents"|"pictures"|"applications"|"projects"|"custom"
 }
 
+// WorkspaceMemberConfig is a live reference to a file or folder on some host,
+// plus the metadata cached when the member was added (used only while the host
+// is unreachable or the path cannot be verified).
+type WorkspaceMemberConfig struct {
+	HostID  string `toml:"host_id"`
+	Path    string `toml:"path"`
+	Alias   string `toml:"alias,omitempty"` // reserved; empty uses the real file name
+	Name    string `toml:"name,omitempty"`
+	IsDir   bool   `toml:"is_dir,omitempty"`
+	Ext     string `toml:"ext,omitempty"`
+	Size    int64  `toml:"size,omitempty"`
+	ModTime string `toml:"mod_time,omitempty"` // RFC3339, empty when unknown
+}
+
+// WorkspaceConfig is one user-defined workspace: a named, flat collection of
+// live references into any configured host, shown as a virtual directory.
+type WorkspaceConfig struct {
+	ID      string                  `toml:"id"`
+	Name    string                  `toml:"name"`
+	Icon    string                  `toml:"icon,omitempty"`  // preset key, see workspace icon registry
+	Color   string                  `toml:"color,omitempty"` // preset key, empty means none
+	Version int                     `toml:"version,omitempty"`
+	Members []WorkspaceMemberConfig `toml:"members,omitempty"`
+}
+
 // HostFavoritesConfig stores the sidebar favorite locations for one remote host.
 // Paths are stored relative to the provider's root namespace (POSIX-style paths).
 type HostFavoritesConfig struct {
@@ -160,6 +185,7 @@ type Config struct {
 	Favorites            []FavoriteConfig            `toml:"favorites,omitempty"`
 	FavoritesInitialized bool                        `toml:"favorites_initialized,omitempty"`
 	HostFavorites        []HostFavoritesConfig       `toml:"host_favorites,omitempty"`
+	Workspaces           []WorkspaceConfig           `toml:"workspaces,omitempty"`
 	MacOSFDAPrompted     bool                        `toml:"macos_fda_prompted,omitempty"`
 	ICloudEnabled        bool                        `toml:"icloud_enabled,omitempty"`
 	SpaceNotchEnabled    bool                        `toml:"space_notch_enabled"`
@@ -455,7 +481,107 @@ func Load() (*Config, error) {
 		}
 		cfg.HostFavorites = cleaned
 	}
+	cfg.Workspaces = CleanWorkspaceConfigs(cfg.Workspaces)
 	return cfg, nil
+}
+
+// CleanWorkspaceConfigs trims workspace definitions loaded from disk: empty
+// names/IDs and members without a host or path are dropped, member paths are
+// cleaned, and duplicate members inside one workspace collapse to the first.
+func CleanWorkspaceConfigs(in []WorkspaceConfig) []WorkspaceConfig {
+	if len(in) == 0 {
+		return in
+	}
+	out := make([]WorkspaceConfig, 0, len(in))
+	seenIDs := make(map[string]struct{}, len(in))
+	for _, ws := range in {
+		ws.ID = strings.TrimSpace(ws.ID)
+		ws.Name = strings.TrimSpace(ws.Name)
+		ws.Icon = strings.TrimSpace(ws.Icon)
+		ws.Color = strings.TrimSpace(ws.Color)
+		if ws.ID == "" || ws.Name == "" {
+			continue
+		}
+		if _, dup := seenIDs[ws.ID]; dup {
+			continue
+		}
+		seenIDs[ws.ID] = struct{}{}
+		seen := make(map[string]struct{}, len(ws.Members))
+		members := make([]WorkspaceMemberConfig, 0, len(ws.Members))
+		for _, m := range ws.Members {
+			m.HostID = strings.TrimSpace(m.HostID)
+			p := strings.TrimSpace(m.Path)
+			if m.HostID == "" || p == "" {
+				continue
+			}
+			m.Path = cleanWorkspaceMemberPath(m.HostID, p)
+			m.Alias = strings.TrimSpace(m.Alias)
+			m.Name = strings.TrimSpace(m.Name)
+			m.Ext = strings.TrimSpace(m.Ext)
+			key := m.HostID + "\x00" + m.Path
+			if isWindowsWorkspacePath(m.Path) || (m.HostID == "local" && runtime.GOOS == "windows") {
+				key = strings.ToLower(key)
+			}
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			members = append(members, m)
+		}
+		ws.Members = members
+		out = append(out, ws)
+	}
+	return out
+}
+
+// cleanWorkspaceMemberPath normalizes a persisted member path using the
+// conventions of its host: local paths follow the running OS, Windows-looking
+// remote paths use backslashes, and other remote paths stay POSIX-style.
+func cleanWorkspaceMemberPath(hostID, p string) string {
+	if hostID == "local" {
+		if isWindowsWorkspacePath(p) {
+			return cleanWindowsWorkspacePath(p)
+		}
+		return filepath.Clean(p)
+	}
+	if isWindowsWorkspacePath(p) {
+		return cleanWindowsWorkspacePath(p)
+	}
+	return pathpkg.Clean(p)
+}
+
+func isWindowsWorkspacePath(p string) bool {
+	if len(p) >= 2 && p[1] == ':' && ((p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z')) {
+		return true
+	}
+	return strings.HasPrefix(p, `\\`)
+}
+
+func cleanWindowsWorkspacePath(raw string) string {
+	isUNC := strings.HasPrefix(raw, `\\`) || strings.HasPrefix(raw, "//")
+	slash := strings.ReplaceAll(raw, `\`, "/")
+	if isUNC {
+		trimmed := strings.TrimLeft(slash, "/")
+		cleaned := pathpkg.Clean("/" + trimmed)
+		if cleaned == "/" {
+			return `\\`
+		}
+		return `\` + strings.ReplaceAll(cleaned, "/", `\`)
+	}
+	if len(slash) >= 2 && slash[1] == ':' && ((slash[0] >= 'a' && slash[0] <= 'z') || (slash[0] >= 'A' && slash[0] <= 'Z')) {
+		vol := strings.ToUpper(slash[:1]) + ":"
+		rest := slash[2:]
+		if rest == "" || rest == "/" {
+			return vol + `\`
+		}
+		cleaned := pathpkg.Clean("/" + strings.TrimLeft(rest, "/"))
+		if cleaned == "/" {
+			return vol + `\`
+		}
+		return vol + strings.ReplaceAll(cleaned, "/", `\`)
+	}
+	cleaned := pathpkg.Clean(slash)
+	return strings.ReplaceAll(cleaned, "/", `\`)
 }
 
 func removeLegacyAISection(path string, data []byte) error {

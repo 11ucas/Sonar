@@ -16,6 +16,12 @@ func (a *App) openRenameDialog(t *Tab, ent provider.Entry) {
 	if t != nil && t.readOnlyVirtualView() {
 		return
 	}
+	if t != nil && t.workspaceView() {
+		if rm, ok := a.workspaceMemberForEntry(t, ent); ok && rm.unavailable() {
+			a.statusNote = a.workspaceUnavailableBadge(rm)
+			return
+		}
+	}
 	if isS3Host(ent.HostID) || (a.isAndroidShare(ent.HostID) && filepath.Dir(ent.Path) == "/") {
 		return
 	}
@@ -48,6 +54,10 @@ func (a *App) openNewFolderDialog(t *Tab) {
 }
 
 func (a *App) openNewFolderDialogInDir(t *Tab, targetDir string) {
+	if t != nil && t.workspaceView() {
+		a.statusNote = a.t("workspace.root_new_hint")
+		return
+	}
 	if t == nil || t.CategoryID != "" {
 		return
 	}
@@ -80,6 +90,10 @@ func (a *App) openNewFileDialog(t *Tab) {
 }
 
 func (a *App) openNewFileDialogInDir(t *Tab, targetDir string) {
+	if t != nil && t.workspaceView() {
+		a.statusNote = a.t("workspace.root_new_hint")
+		return
+	}
 	if t == nil || t.CategoryID != "" {
 		return
 	}
@@ -217,6 +231,7 @@ func (a *App) applyRenameSuccess(t *Tab, ent provider.Entry, newPath string) {
 	}
 	a.syncPreviewTabsOnRename(ent.HostID, ent.Path, newPath)
 	a.statusNote = a.tf("note.renamed", filepath.Base(newPath))
+	a.rewriteWorkspaceMemberPaths(ent.HostID, ent.Path, newPath)
 }
 
 // resolveRenameConflict opens the unified conflict dialog when an inline rename

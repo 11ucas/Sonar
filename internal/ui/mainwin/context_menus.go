@@ -189,6 +189,10 @@ func (a *App) buildMoreEntrySubmenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 
 func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provider.Entry, selEnts []provider.Entry) {
 	t.clearPendingAutoPreview()
+	if t != nil && t.workspaceView() {
+		a.buildWorkspaceEntryMenu(c, m, t, ent, selEnts)
+		return
+	}
 	if t != nil && t.spaceView() {
 		a.buildSpaceEntryMenu(m, t, ent, selEnts)
 		return
@@ -311,6 +315,9 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			}
 		})
 	}
+	if len(selEnts) > 0 {
+		a.buildAddToWorkspaceMenu(m, selEnts)
+	}
 	m.Separator()
 
 	if len(selEnts) > 0 {
@@ -401,13 +408,13 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 		}
 		return
 	}
-	if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Disabled(t.CategoryID != "").Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.new_folder")), shortcut.ActionNewFolder).Disabled(t.CategoryID != "" || t.workspaceView()).Chosen() {
 		a.openNewFolderDialog(t)
 	}
-	if a.menuShortcut(m.Item(a.t("menu.new_file")), shortcut.ActionNewFile).Disabled(t.CategoryID != "").Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.new_file")), shortcut.ActionNewFile).Disabled(t.CategoryID != "" || t.workspaceView()).Chosen() {
 		a.openNewFileDialog(t)
 	}
-	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboardEmpty() || t.CategoryID != "").Chosen() {
+	if a.menuShortcut(m.Item(a.t("menu.paste")), shortcut.ActionPaste).Disabled(a.clipboardEmpty() || t.CategoryID != "" || t.workspaceView()).Chosen() {
 		a.pasteClipboardInDir(t, t.Dir)
 	}
 	a.appendOpenCurrentDirInNewWindowItem(m, t)

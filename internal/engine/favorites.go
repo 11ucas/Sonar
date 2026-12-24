@@ -80,6 +80,9 @@ func (e *Engine) SnapshotConfig() config.Config {
 			cfg.DefaultApps[k] = v
 		}
 	}
+	if e.Config.Workspaces != nil {
+		cfg.Workspaces = cloneWorkspaces(e.Config.Workspaces)
+	}
 	cfg.IndexRoots = slices.Clone(e.Config.IndexRoots)
 	cfg.IgnoreNames = slices.Clone(e.Config.IgnoreNames)
 	cfg.CLIAdapters = slices.Clone(e.Config.CLIAdapters)

@@ -43,6 +43,9 @@ type gridTileSpec struct {
 	unsupported       bool
 	thumbnailOnly     bool
 	skipThumb         bool
+	// workspaceBadge, when non-nil, renders a workspace host/unavailable
+	// badge in the meta line (virtual-root grid tiles only).
+	workspaceBadge *workspaceResolvedMember
 }
 
 func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
@@ -61,6 +64,9 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 		tileCol.Width(spec.fixedWidth).Shrink(0)
 	} else {
 		tileCol.FillWidth()
+	}
+	if spec.workspaceBadge != nil && spec.workspaceBadge.unavailable() {
+		tileCol.Opacity(0.55)
 	}
 	item := a.attachEntryDrag(tileCol, spec.tab, ent, spec.idx)
 	*spec.itemRects = append(*spec.itemRects, marqueeItemRect{Path: ent.Path, Idx: spec.idx, Bounds: item.Bounds()})
@@ -170,7 +176,20 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 
 		meta := ui.Box(c.Key(spec.key + ":meta")).Height(gridMetaLineHeight).MaxWidthPercent(100).
 			AlignItems(ui.Center).Justify(ui.Center)
-		if spec.tab != nil && ent.IsDir && spec.tab.childDirAccess(ent.HostID, ent.Path) != nil {
+		if spec.workspaceBadge != nil {
+			rm := *spec.workspaceBadge
+			meta.Children(func() {
+				if rm.unavailable() {
+					col := p.AccentWarning
+					if rm.Missing || rm.HostRemoved {
+						col = p.AccentDanger
+					}
+					ui.Text(c, a.workspaceUnavailableBadge(rm)).FontSize(10.5).TextColor(col).SingleLine().TruncateMiddle()
+				} else {
+					ui.Text(c, "@"+a.hostDisplayLabel(ent.HostID)).FontSize(10.5).TextColor(p.TextMuted).SingleLine()
+				}
+			})
+		} else if spec.tab != nil && ent.IsDir && spec.tab.childDirAccess(ent.HostID, ent.Path) != nil {
 			meta.Children(func() { a.viewEntryDirPermissionTag(c, spec.tab, ent) })
 		} else if spec.unsupported {
 			meta.Children(func() { a.viewAppResourceUnsupportedTag(c) })

@@ -195,6 +195,8 @@ func (a *App) viewSidebar(c *ui.Context) {
 					})
 				}
 
+				a.viewSidebarWorkspacesSection(c, t)
+
 				a.viewSidebarLocationsSection(c, t)
 
 				// Finder-native tags (host-scoped, index-backed only). SSH-only Macs
@@ -536,6 +538,16 @@ func (a *App) sidebarRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label 
 }
 
 func (a *App) sidebarRowWithBadge(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label, badge string, count int, countLoading bool, active bool, statusDot ui.Color) ui.Element {
+	return a.sidebarRowWithBadgeGlyph(c, "", icon, iconColor, label, badge, count, countLoading, active, statusDot)
+}
+
+// sidebarRowGlyph is sidebarRow with an optional emoji/text glyph shown
+// instead of the SVG icon when glyph is non-empty.
+func (a *App) sidebarRowGlyph(c *ui.Context, glyph string, icon *ui.SVG, iconColor ui.Color, label string, count int, countLoading bool, active bool, statusDot ui.Color) ui.Element {
+	return a.sidebarRowWithBadgeGlyph(c, glyph, icon, iconColor, label, "", count, countLoading, active, statusDot)
+}
+
+func (a *App) sidebarRowWithBadgeGlyph(c *ui.Context, glyph string, icon *ui.SVG, iconColor ui.Color, label, badge string, count int, countLoading bool, active bool, statusDot ui.Color) ui.Element {
 	p := a.palette
 	row := ui.Row(c).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
 	targetBg := transparentOf(p.BgHover)
@@ -556,7 +568,13 @@ func (a *App) sidebarRowWithBadge(c *ui.Context, icon *ui.SVG, iconColor ui.Colo
 		iconColor = textCol
 	}
 	return row.Children(func() {
-		if icon != nil {
+		if glyph != "" {
+			// Fixed-width slot keeps labels aligned even when the
+			// platform emoji font renders a glyph wider/narrower.
+			ui.Box(c).Size(18, 18).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Text(c, glyph).FontSize(13).SingleLine()
+			})
+		} else if icon != nil {
 			ui.Icon(c, icon).Size(15, 15).TextColor(iconColor)
 		}
 		if badge != "" {

@@ -129,7 +129,11 @@ func (a *App) updateMarqueeSelection(c *ui.Context, t *Tab, container ui.Element
 			lastIdx := -1
 			for _, it := range m.SeenItems {
 				if rectsIntersect(selRect, it.Bounds) {
-					nextSet[it.Path] = true
+					key := it.Path
+					if t.workspaceView() && it.Idx >= 0 && it.Idx < len(t.Filtered) {
+						key = t.selectionKeyForTab(t.Filtered[it.Idx])
+					}
+					nextSet[key] = true
 					lastIdx = max(lastIdx, it.Idx)
 				}
 			}

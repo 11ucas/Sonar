@@ -36,6 +36,7 @@ import (
 	"github.com/11ucas/sonar/internal/trash"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/11ucas/sonar/internal/updater"
+	wsdef "github.com/11ucas/sonar/internal/workspace"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -99,29 +100,48 @@ func (s *gridViewState) ScrollIntoView(item int) {
 }
 
 type Tab struct {
-	ID                           uint64
-	HostID                       provider.HostID
-	Dir                          string
-	DirGen                       uint64
-	s3Next                       string
-	s3LoadingMore                bool
-	s3PageSkeleton               delayedSkeleton
-	s3PageRequest                uint64
-	s3AutoPage                   bool
-	s3PageErr                    string
-	s3TreeNext                   map[string]string
-	DirLoading                   bool
-	dirCancel                    context.CancelFunc
-	dirSkeleton                  delayedSkeleton
-	initialSelectFile            string
-	CategoryID                   string // non-empty when viewing a Finder tag collection or Recent view
-	CategoryLbl                  string
-	TrashView                    bool // true when viewing the in-app Windows Recycle Bin
-	TrashItems                   []trash.Item
-	NativeTagKey                 string
-	NativeTagName                string
-	NativeTagColor               uint8
-	NativeTagMixed               bool
+	ID                uint64
+	HostID            provider.HostID
+	Dir               string
+	DirGen            uint64
+	s3Next            string
+	s3LoadingMore     bool
+	s3PageSkeleton    delayedSkeleton
+	s3PageRequest     uint64
+	s3AutoPage        bool
+	s3PageErr         string
+	s3TreeNext        map[string]string
+	DirLoading        bool
+	dirCancel         context.CancelFunc
+	dirSkeleton       delayedSkeleton
+	initialSelectFile string
+	CategoryID        string // non-empty when viewing a Finder tag collection or Recent view
+	CategoryLbl       string
+	TrashView         bool // true when viewing the in-app Windows Recycle Bin
+	TrashItems        []trash.Item
+	NativeTagKey      string
+	NativeTagName     string
+	NativeTagColor    uint8
+	NativeTagMixed    bool
+	WorkspaceID       string // non-empty when viewing a workspace virtual root
+	WorkspaceName     string
+	WorkspaceIcon     string
+	WorkspaceColor    string
+	WorkspaceMembers  []workspaceResolvedMember
+	WorkspaceGen      uint64
+	WorkspaceLoading  bool
+	// WorkspaceCtxID/RootPath remember the workspace a real directory was
+	// entered from (double-clicking a folder member), so breadcrumbs can show
+	// Workspace › Member › subdirs (Q11). Cleared whenever navigation leaves
+	// the member subtree via favorites/device selector/path bar.
+	WorkspaceCtxID     string
+	WorkspaceCtxName   string
+	WorkspaceCtxRoot   string // real path of the entered member folder
+	WorkspaceCtxHostID provider.HostID
+	// WorkspaceCtxLabel preserves the member display name typed at entry
+	// time for breadcrumb rendering (the workspace definition may have
+	// been renamed concurrently).
+	WorkspaceCtxLabel            string
 	RecentTab                    recent.TabKind
 	RecentMenuOpen               bool
 	RecentItems                  []recent.Item
@@ -300,8 +320,26 @@ func (t *Tab) clearDoubleClickSuppress() {
 	}
 }
 
+// selectionKeyForTab returns the SelectedSet key for an entry. The workspace
+// virtual root keys by host+path so identical path strings on different
+// hosts stay independent; ordinary directories keep the plain path.
+func (t *Tab) selectionKeyForTab(ent provider.Entry) string {
+	if t != nil && t.WorkspaceID != "" {
+		return workspaceSelectionKey(ent.HostID, ent.Path)
+	}
+	return ent.Path
+}
+
 func (t *Tab) isPathSelected(path string, idx int) bool {
 	if len(t.SelectedSet) > 0 {
+		if t.WorkspaceID != "" {
+			// Cross-host members may share a path string; the virtual root
+			// keys selection by host+path (see workspaceSelectionKey).
+			if idx >= 0 && idx < len(t.Filtered) {
+				return t.SelectedSet[workspaceSelectionKey(t.Filtered[idx].HostID, t.Filtered[idx].Path)]
+			}
+			return t.SelectedSet[path]
+		}
 		return t.SelectedSet[path]
 	}
 	return t.SelectedIdx >= 0 && idx == t.SelectedIdx
@@ -334,6 +372,9 @@ func (t *Tab) deselectAll() {
 }
 
 func (t *Tab) Title() string {
+	if t.WorkspaceID != "" {
+		return t.WorkspaceName
+	}
 	return t.TitleForDir(t.Dir)
 }
 
@@ -456,6 +497,7 @@ type App struct {
 	quickSearching     bool
 	quickStatus        search.Status
 	quickScanDir       string
+	quickWorkspaceID   string // non-empty when the palette is scoped to the current workspace (Q18)
 	quickSearchCancel  context.CancelFunc
 	quickSearchAsyncFn func(fn func())
 	quickSearchTimer   *time.Timer
@@ -474,6 +516,39 @@ type App struct {
 	dialogEntry      provider.Entry
 	dialogInput      string
 	dialogErr        string
+
+	// Workspace sidebar + editor modal state
+	workspaces           []config.WorkspaceConfig
+	workspaceEditOpen    bool
+	workspaceEditID      string // empty = creating
+	workspaceEditName    string
+	workspaceEditIcon    string
+	workspaceEditColor   string
+	workspaceEditMembers []config.WorkspaceMemberConfig
+	workspaceEditErr     string
+	// workspaceEditBaseSnapshot deep-copies the definition being edited at
+	// open time; saving compares against the current definition so a peer
+	// window's rewrite is detected (warn-then-overwrite, Q24). The
+	// workspaceEditBaseRev counter is kept only as a cheap same-window hint.
+	workspaceEditBaseSnapshot     *config.WorkspaceConfig
+	workspaceEditBaseRev          int
+	workspaceEditConfirmOverwrite bool
+	workspacePickerHost           provider.HostID
+	workspacePickerDir            string
+	workspacePickerEntries        []provider.Entry
+	workspacePickerErr            string
+	workspaceDeleteOpen           bool
+	workspaceDeleteID             string
+	workspaceDeleteName           string
+	workspaceDeleteTab            *Tab
+	workspaceDeleteEntries        []provider.Entry
+	workspaceDeleteDirWarn        bool
+	// workspacePendingRealDelete holds the member entries whose real files
+	// were (or will be) deleted by an async provider flow; the references
+	// are removed from the workspace only after the underlying deletion
+	// succeeds. Consumed by the flow's finish callback / failure note.
+	workspacePendingRealDelete []provider.Entry
+	workspaceMemberVersion     int
 
 	// Multi-selection marquee, top-tab drag hover auto-switch, and move conflict modal
 	marquee        marqueeState
@@ -1000,6 +1075,7 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	if deferLoad {
 		a.favorites = initialFavorites(home)
 		a.favoritesLoading = true
+		a.rebuildWorkspacesFromConfig()
 		if first.CategoryID == "" {
 			first.DirLoading = true
 		} else {
@@ -1010,6 +1086,7 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 
 	a.refreshICloudStatus()
 	a.favorites = resolveFavorites(home, a.snapshotFavoritesConfig())
+	a.rebuildWorkspacesFromConfig()
 	a.loadTab(first)
 	if target.selectFile != "" {
 		if a.isGalleryActive(first) {
@@ -1169,6 +1246,23 @@ func (a *App) SyncFromConfig() {
 		a.applyImageAutoGridToOpenTabs(a.eng.Config.ImageAutoGrid)
 		a.applyShowHiddenDefaultToOpenTabs(a.eng.Config.ShowHidden)
 		a.rebuildFavoritesFromConfig()
+		a.rebuildWorkspacesFromConfig()
+		// Refresh open workspace roots so peer-window edits (add/remove/
+		// rename members, reorder) show up in this window too (Q24).
+		for _, ws := range a.workspaces {
+			a.refreshWorkspaceTabs(ws.ID)
+		}
+		for _, tab := range a.allTabs() {
+			if tab.workspaceView() {
+				if _, ok := a.workspaceByID(tab.WorkspaceID); !ok {
+					a.handleWorkspaceDeleted(tab.WorkspaceID)
+				}
+			} else if tab.WorkspaceCtxID != "" {
+				if _, ok := a.workspaceByID(tab.WorkspaceCtxID); !ok {
+					a.clearWorkspaceMemberContext(tab)
+				}
+			}
+		}
 		if a.effectivePlatform() == "darwin" {
 			if !a.icloudEnabled() {
 				a.icloudStatus = icloud.Status{}
@@ -2435,6 +2529,13 @@ func (a *App) scheduleCategoryFilter(t *Tab) {
 	if t == nil || t.CategoryID == "" {
 		return
 	}
+	if t.workspaceView() {
+		a.applyFilterAndSort(t)
+		if t == a.curTab() {
+			a.syncPreviewForTab(t)
+		}
+		return
+	}
 	if t.spaceView() {
 		a.applySpaceFilterAndGroups(t, true)
 		if t == a.curTab() {
@@ -2505,6 +2606,13 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		if resetView {
 			t.resetTreeState()
 			a.applyAutoViewMode(t)
+		}
+		if t.workspaceView() {
+			if t.WorkspaceLoading {
+				return
+			}
+			a.navigateWorkspace(t, t.WorkspaceID, false)
+			return
 		}
 		if t.recentView() {
 			a.loadRecentItems(t, resetView)
@@ -2839,6 +2947,10 @@ func (a *App) toggleSortForTab(t *Tab, field SortField) {
 	} else {
 		t.SortDesc = field == SortModified || field == SortSize || field == SortAdded
 	}
+	if t.workspaceView() {
+		a.applyFilterAndSort(t)
+		return
+	}
 	if t.CategoryID != "" {
 		a.loadCategoryPage(t, false, true)
 		return
@@ -2893,6 +3005,17 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.NativeTagName = ""
 	t.NativeTagColor = 0
 	t.NativeTagMixed = false
+	t.WorkspaceID = ""
+	t.WorkspaceName = ""
+	t.WorkspaceIcon = ""
+	t.WorkspaceColor = ""
+	t.WorkspaceMembers = nil
+	t.WorkspaceGen++
+	// Preserve (revalidate) the "entered from a workspace member"
+	// breadcrumb context when staying below the member root (Q11).
+	if !t.workspaceCtxValid() {
+		a.clearWorkspaceMemberContext(t)
+	}
 	t.RecentItems = nil
 	t.RecentSections = nil
 	t.RecentListRows = nil
@@ -2950,6 +3073,15 @@ func (a *App) goBack(t *Tab) {
 		a.updateWindowTitle()
 		return
 	}
+	if wsID, ok := decodeWorkspaceHistory(prev); ok {
+		t.BackStack = t.BackStack[:len(t.BackStack)-1]
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.ForwardStack = append(t.ForwardStack, cur)
+		}
+		a.navigateWorkspace(t, wsID, false)
+		a.updateWindowTitle()
+		return
+	}
 	if subTab, ok := decodeRecentHistory(prev); ok {
 		t.BackStack = t.BackStack[:len(t.BackStack)-1]
 		if cur := tabCurrentHistoryEntry(t); cur != "" {
@@ -2993,6 +3125,15 @@ func (a *App) goForward(t *Tab) {
 		a.updateWindowTitle()
 		return
 	}
+	if wsID, ok := decodeWorkspaceHistory(next); ok {
+		t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.BackStack = append(t.BackStack, cur)
+		}
+		a.navigateWorkspace(t, wsID, false)
+		a.updateWindowTitle()
+		return
+	}
 	if subTab, ok := decodeRecentHistory(next); ok {
 		t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
 		if cur := tabCurrentHistoryEntry(t); cur != "" {
@@ -3014,7 +3155,7 @@ func (a *App) goForward(t *Tab) {
 }
 
 func (a *App) startPathEdit(t *Tab) {
-	if !a.tabSupportsPathEdit(t) {
+	if t == nil || !a.tabSupportsPathEdit(t) || t.workspaceView() {
 		return
 	}
 	a.markWindowInteracted()
@@ -3237,6 +3378,13 @@ func (a *App) scheduleQuickSearch() {
 
 func (a *App) openQuickJump() {
 	a.quickOpen = true
+	if t := a.curTab(); t != nil && t.workspaceView() {
+		// Starting from a workspace virtual root scopes the palette to the
+		// workspace by default; Tab switches back to global search.
+		a.quickWorkspaceID = t.WorkspaceID
+	} else {
+		a.quickWorkspaceID = ""
+	}
 	a.resetQuickSelection()
 	a.runQuickSearch()
 }
@@ -3252,6 +3400,7 @@ func (a *App) closeQuickJump() {
 	a.quickOtherHits = nil
 	a.quickStatus = ""
 	a.quickScanDir = ""
+	a.quickWorkspaceID = ""
 	a.cancelQuickSearch()
 	a.resetQuickSelection()
 }
@@ -3302,6 +3451,18 @@ func (a *App) searchQuickJump(directory string) {
 	a.cancelInFlightQuickSearch()
 	gen := a.quickSearchGen
 	a.quickScanDir, a.quickStatus = directory, ""
+	if a.quickWorkspaceID == "" {
+		a.quickScanDir = directory
+	} else {
+		// Workspace scope wins over the directory scope; directory is
+		// carried only when the caller explicitly scoped a directory.
+		if directory == "" {
+			a.quickScanDir = ""
+		} else {
+			a.quickScanDir = directory
+			a.quickWorkspaceID = ""
+		}
+	}
 	a.quickHits = nil
 	a.quickMediaHits = nil
 	a.quickAppHits = nil
@@ -3330,6 +3491,13 @@ func (a *App) searchQuickJump(directory string) {
 	pq := search.ParseQuery(q)
 	if pq.Mode == search.ModeHost {
 		request.HostID = provider.LocalHostID
+	}
+	if a.quickWorkspaceID != "" && pq.Terms != "" && pq.Mode != search.ModeHost && pq.Mode != search.ModeTag {
+		a.searchQuickJumpWorkspace(gen, q, pq)
+		return
+	}
+	if pq.Mode == search.ModeHost || pq.Mode == search.ModeTag {
+		a.quickWorkspaceID = ""
 	}
 	// On sources without an index, the quick palette can immediately filter
 	// the entries already loaded in the directory. It never lists more here.
@@ -3894,6 +4062,12 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 	if t != nil && t.trashView() {
 		return
 	}
+	if t != nil && t.workspaceView() {
+		if rm, ok := a.workspaceMemberForEntry(t, ent); ok && rm.unavailable() {
+			a.statusNote = a.workspaceUnavailableBadge(rm)
+			return
+		}
+	}
 	if t != nil && t.appResourceView() && t.appResourceUnsupported(ent.Path) {
 		a.statusNote = a.t("app_resources.unsupported_preview")
 		return
@@ -3908,6 +4082,17 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 		return
 	}
 	if ent.IsDir {
+		if t != nil && t.workspaceView() {
+			// Remember the workspace/member this directory was entered
+			// from so breadcrumbs inside the subtree show the virtual
+			// path (Q11) and the sidebar row stays active.
+			label := ent.Name
+			if rm, ok := a.workspaceMemberForEntry(t, ent); ok {
+				label = wsdef.DisplayNameOf(rm.Member)
+			}
+			a.setWorkspaceMemberContext(t, t.WorkspaceID, t.WorkspaceName, ent.Path, ent.HostID)
+			t.WorkspaceCtxLabel = label
+		}
 		if t != nil && a.isGitProjectMode(t) {
 			a.restoreDevModeFolderExpansion(t, ent.Path)
 			a.openFolderPreviewTab(t, ent)
@@ -4002,6 +4187,16 @@ func (a *App) selectedEntries(t *Tab) []provider.Entry {
 	}
 	if len(t.SelectedSet) > 0 {
 		out := make([]provider.Entry, 0, len(t.SelectedSet))
+		if t.workspaceView() {
+			for _, e := range t.Filtered {
+				if t.SelectedSet[workspaceSelectionKey(e.HostID, e.Path)] {
+					out = append(out, e)
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
 		for _, e := range t.Filtered {
 			if t.SelectedSet[e.Path] {
 				out = append(out, e)
@@ -4055,7 +4250,7 @@ func (a *App) handleRowClickWithContext(c *ui.Context, t *Tab, idx int, mods ui.
 			t.SelectedSet = make(map[string]bool, hi-lo+1)
 			for k := lo; k <= hi; k++ {
 				if t.TreeRows[k].Kind == TreeRowEntry {
-					t.SelectedSet[t.TreeRows[k].Entry.Path] = true
+					t.SelectedSet[t.selectionKeyForTab(t.TreeRows[k].Entry)] = true
 				}
 			}
 			t.SelectedIdx = idx
@@ -4064,13 +4259,13 @@ func (a *App) handleRowClickWithContext(c *ui.Context, t *Tab, idx int, mods ui.
 			if t.SelectedSet == nil {
 				t.SelectedSet = make(map[string]bool)
 				if prev, ok := a.selectedEntry(t); ok {
-					t.SelectedSet[prev.Path] = true
+					t.SelectedSet[t.selectionKeyForTab(prev)] = true
 				}
 			}
-			if t.SelectedSet[ent.Path] {
-				delete(t.SelectedSet, ent.Path)
+			if t.SelectedSet[t.selectionKeyForTab(ent)] {
+				delete(t.SelectedSet, t.selectionKeyForTab(ent))
 			} else {
-				t.SelectedSet[ent.Path] = true
+				t.SelectedSet[t.selectionKeyForTab(ent)] = true
 			}
 			if len(t.SelectedSet) == 0 {
 				t.deselectAll()
@@ -4123,7 +4318,7 @@ func (a *App) handleRowClickWithContext(c *ui.Context, t *Tab, idx int, mods ui.
 		}
 		t.SelectedSet = make(map[string]bool, hi-lo+1)
 		for k := lo; k <= hi; k++ {
-			t.SelectedSet[t.Filtered[k].Path] = true
+			t.SelectedSet[t.selectionKeyForTab(t.Filtered[k])] = true
 		}
 		t.SelectedIdx = idx
 	case mods&(ui.Cmd|ui.Ctrl) != 0:
@@ -4131,13 +4326,13 @@ func (a *App) handleRowClickWithContext(c *ui.Context, t *Tab, idx int, mods ui.
 		if t.SelectedSet == nil {
 			t.SelectedSet = make(map[string]bool)
 			if prev, ok := a.selectedEntry(t); ok {
-				t.SelectedSet[prev.Path] = true
+				t.SelectedSet[t.selectionKeyForTab(prev)] = true
 			}
 		}
-		if t.SelectedSet[ent.Path] {
-			delete(t.SelectedSet, ent.Path)
+		if t.SelectedSet[t.selectionKeyForTab(ent)] {
+			delete(t.SelectedSet, t.selectionKeyForTab(ent))
 		} else {
-			t.SelectedSet[ent.Path] = true
+			t.SelectedSet[t.selectionKeyForTab(ent)] = true
 		}
 		if len(t.SelectedSet) == 0 {
 			t.deselectAll()
@@ -4199,7 +4394,7 @@ func (a *App) selectAllInTab(t *Tab) {
 		t.SelectedSet = make(map[string]bool, n)
 		for _, r := range t.TreeRows {
 			if r.Kind == TreeRowEntry {
-				t.SelectedSet[r.Entry.Path] = true
+				t.SelectedSet[t.selectionKeyForTab(r.Entry)] = true
 			}
 		}
 		a.statusNote = a.tf("note.selected_all", n)
@@ -4211,7 +4406,7 @@ func (a *App) selectAllInTab(t *Tab) {
 	a.markWindowInteracted()
 	t.SelectedSet = make(map[string]bool, len(t.Filtered))
 	for _, e := range t.Filtered {
-		t.SelectedSet[e.Path] = true
+		t.SelectedSet[t.selectionKeyForTab(e)] = true
 	}
 	a.statusNote = a.tf("note.selected_all", len(t.Filtered))
 }
@@ -4250,7 +4445,7 @@ func (a *App) extendSelectionByDelta(t *Tab, delta int) {
 		t.SelectedSet = make(map[string]bool, hi-lo+1)
 		for k := lo; k <= hi; k++ {
 			if t.TreeRows[k].Kind == TreeRowEntry {
-				t.SelectedSet[t.TreeRows[k].Entry.Path] = true
+				t.SelectedSet[t.selectionKeyForTab(t.TreeRows[k].Entry)] = true
 			}
 		}
 		t.SelectedIdx = next
@@ -4291,7 +4486,7 @@ func (a *App) extendSelectionByDelta(t *Tab, delta int) {
 	}
 	t.SelectedSet = make(map[string]bool, hi-lo+1)
 	for k := lo; k <= hi; k++ {
-		t.SelectedSet[t.Filtered[k].Path] = true
+		t.SelectedSet[t.selectionKeyForTab(t.Filtered[k])] = true
 	}
 	t.SelectedIdx = next
 	t.ListState.ScrollIntoView(next)
@@ -4308,6 +4503,12 @@ func (a *App) dragPayloadFor(t *Tab, ent provider.Entry, idx int) DragPayload {
 		ents := a.selectedEntries(t)
 		paths := make([]string, 0, len(ents))
 		for _, e := range ents {
+			// The payload carries a single HostID; in the workspace root a
+			// multi-selection may span hosts, so only same-host paths ride
+			// along with the dragged entry.
+			if t.workspaceView() && e.HostID != ent.HostID {
+				continue
+			}
 			path, _ := a.appResourceEffectiveExportPath(t, e)
 			paths = append(paths, path)
 		}
@@ -4452,6 +4653,10 @@ func (a *App) pasteClipboard(t *Tab) {
 }
 
 func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
+	if t != nil && t.workspaceView() {
+		a.statusNote = a.t("workspace.root_new_hint")
+		return
+	}
 	if t == nil || t.CategoryID != "" {
 		return
 	}
@@ -4577,6 +4782,17 @@ func (a *App) pasteCrossHostPlan(t *Tab, targetDir string, isCut, fromSystem boo
 					a.statusNote = a.tf("note.pasted_items", pasted)
 				}
 			}
+			if isCut {
+				wsChanged := 0
+				for _, item := range res.Items {
+					if item.Status == "completed" && item.Item.HostID == t.HostID && item.DestPath != "" {
+						wsChanged += a.rewriteWorkspaceMemberPaths(t.HostID, item.Item.Path, item.DestPath)
+					}
+				}
+				if wsChanged > 0 {
+					a.statusNote = a.t("note.workspace_path_updated")
+				}
+			}
 			if isCut && res.FailedCount() == 0 {
 				if cb != nil {
 					cb.Clear()
@@ -4602,6 +4818,10 @@ func (a *App) trashEntries(t *Tab, ents []provider.Entry) {
 		return
 	}
 	if len(ents) == 0 {
+		return
+	}
+	if t != nil && t.workspaceView() {
+		a.requestWorkspaceMemberDelete(t, ents)
 		return
 	}
 	if p, ok := a.s3Provider(ents[0].HostID); ok {
@@ -4649,9 +4869,9 @@ func (a *App) trashEntries(t *Tab, ents []provider.Entry) {
 	a.executeTrashEntries(t, deletable)
 }
 
-func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) {
+func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) bool {
 	if len(ents) == 0 {
-		return
+		return false
 	}
 	a.markWindowInteracted()
 	paths := make([]string, 0, len(ents))
@@ -4661,9 +4881,11 @@ func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) {
 	n, err := a.eng.FileOps.BatchTrash(context.Background(), ents[0].HostID, paths)
 	if err != nil {
 		a.statusNote = a.trashFailureNote(err)
-		return
+		return false
 	}
-	t.clearSelection()
+	if t != nil {
+		t.clearSelection()
+	}
 	if ents[0].HostID == provider.LocalHostID && a.eng.Store != nil {
 		for _, p := range paths {
 			_ = a.eng.Store.DeleteRecentOpen(context.Background(), string(ents[0].HostID), p)
@@ -4683,6 +4905,7 @@ func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) {
 	}
 	a.reloadVisibleTabs()
 	a.refreshMultiColumnDirs(t)
+	return true
 }
 
 func (a *App) canCompressEntries(ents []provider.Entry) bool {
@@ -5101,6 +5324,26 @@ func (a *App) View(c *ui.Context) {
 		a.closeArchivePasswordModal()
 	}
 
+	if a.viewModalWithOptions(c, "modal:workspace-editor", &a.workspaceEditOpen, false, modalOptions{}, func() {
+		a.viewWorkspaceEditorModal(c)
+	}) {
+		a.closeWorkspaceEditor()
+	}
+
+	if a.viewModalWithOptions(c, "modal:workspace-delete", &a.workspaceDeleteOpen, false, modalOptions{
+		dismissOnBackdrop: false,
+	}, func() {
+		if a.workspaceDeleteID != "" && len(a.workspaceDeleteEntries) == 0 {
+			a.viewWorkspaceConfirmDeleteModal(c)
+		} else {
+			a.viewWorkspaceDeleteModal(c)
+		}
+	}) {
+		a.cancelWorkspaceMemberDelete()
+		a.workspaceDeleteID = ""
+		a.workspaceDeleteName = ""
+	}
+
 	// Unified confirmation queue renders last so it stays above Settings and
 	// other modals even when a background task asks for confirmation.
 	a.viewConfirmModal(c)
@@ -5181,6 +5424,18 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 	if a.icloudStubGuardOpen {
+		return
+	}
+	if a.workspaceDeleteOpen {
+		if c.Shortcut(0, ui.KeyEnter) && len(a.workspaceDeleteEntries) > 0 {
+			// Default focus is the safe "remove from workspace" action.
+			// The delete-workspace-definition modal (no entries) never
+			// confirms on Enter; require an explicit button click there.
+			a.confirmRemoveMembersOnly()
+		}
+		return
+	}
+	if a.workspaceEditOpen {
 		return
 	}
 	if a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen {
