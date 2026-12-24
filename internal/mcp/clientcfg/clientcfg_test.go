@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -17,7 +18,7 @@ func testOptions(t *testing.T) Options {
 		home = resolved
 	}
 	return Options{
-		BinaryPath: "/Applications/Sonar.app/Contents/MacOS/sonar",
+		BinaryPath: filepath.FromSlash("/Applications/Sonar.app/Contents/MacOS/sonar"),
 		HomeDir:    home,
 		AppDataDir: filepath.Join(home, "AppData", "Roaming"),
 		GOOS:       "darwin",
@@ -51,8 +52,9 @@ func readTOML(t *testing.T, path string) map[string]any {
 }
 
 func TestResolveBinaryPath(t *testing.T) {
-	if got := ResolveBinaryPath("  /usr/local/bin/sonar  ", "darwin"); got != "/usr/local/bin/sonar" {
-		t.Fatalf("ResolveBinaryPath = %q", got)
+	binPath := filepath.FromSlash("/usr/local/bin/sonar")
+	if got := ResolveBinaryPath("  "+binPath+"  ", "darwin"); got != binPath {
+		t.Fatalf("ResolveBinaryPath = %q, want %q", got, binPath)
 	}
 	if got := ResolveBinaryPath("relative/sonar", "darwin"); !filepath.IsAbs(got) {
 		t.Fatalf("relative path was not absolutized: %q", got)
@@ -139,10 +141,10 @@ func TestListClientsPathsAndSpecs(t *testing.T) {
 
 func TestShellQuoteHandlesSpaces(t *testing.T) {
 	opts := testOptions(t)
-	opts.BinaryPath = "/Applications/Sonar App.app/sonar"
+	opts.BinaryPath = filepath.FromSlash("/Applications/Sonar App.app/sonar")
 	for _, spec := range ListClients(opts) {
 		if spec.ID == ClientClaudeCode || spec.ID == ClientCodexCLI {
-			if !strings.Contains(spec.CLICommand, `"/Applications/Sonar App.app/sonar"`) {
+			if !strings.Contains(spec.CLICommand, `"`+opts.BinaryPath+`"`) {
 				t.Fatalf("%s did not quote the binary: %q", spec.ID, spec.CLICommand)
 			}
 		}
@@ -427,8 +429,8 @@ func TestInstallPermissionsAndAtomicWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("mode = %o, want 600", perm)
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %o, want 600", info.Mode().Perm())
 	}
 	entries, err := os.ReadDir(filepath.Dir(path))
 	if err != nil {

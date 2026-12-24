@@ -171,6 +171,11 @@ func snippet(id ClientID, binary string) string {
 }
 
 func shellQuote(path string) string {
+	// On POSIX shells backslashes are escape characters; on Windows cmd/PowerShell
+	// they are path separators and must be kept verbatim inside double quotes.
+	if runtime.GOOS == "windows" {
+		return `"` + strings.ReplaceAll(path, `"`, `""`) + `"`
+	}
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(path) + `"`
 }
 

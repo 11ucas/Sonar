@@ -98,6 +98,18 @@ func clickMCPAccessRoleIndex(t *testing.T, tt *ui.Tester, role ui.Role, name str
 			continue
 		}
 		if found == index {
+			// Accessible nodes below the fold have zero bounds until scrolled into
+			// view; scroll before resolving the clickable bounds.
+			if info.Bounds.W <= 0 || info.Bounds.H <= 0 {
+				tt.Scroll(640, 450, 0, 2000)
+				tt.Frame()
+				for _, refreshed := range tt.AccessAll() {
+					if refreshed.Role == role && refreshed.Name == name && refreshed.Bounds.W > 0 && refreshed.Bounds.H > 0 {
+						clickAccessInfo(t, tt, refreshed)
+						return
+					}
+				}
+			}
 			clickAccessInfo(t, tt, info)
 			return
 		}

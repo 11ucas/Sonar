@@ -30,16 +30,18 @@ func TestDefaultMCPConfigIsDisabled(t *testing.T) {
 }
 
 func TestNormalizeMCPConfig(t *testing.T) {
+	localDocs := filepath.FromSlash("/Users/me/Docs/")
+	localDocsClean := filepath.FromSlash("/Users/me/Docs")
 	got := NormalizeMCPConfig(MCPConfig{
 		Enabled:  true,
 		Mode:     "  SAFE_WRITE ",
 		HTTPPort: 70000,
 		Hosts: []MCPHostRule{
-			{HostID: " local ", Permission: "READ", AllowedRoots: []string{"/Users/me/Docs/", "/Users/me/Docs", "~ /x"}},
+			{HostID: " local ", Permission: "READ", AllowedRoots: []string{localDocs, localDocsClean, "~ /x"}},
 			{HostID: "s3-bucket", Permission: "read_write", AllowedRoots: []string{"invoices//2026/./", "/invoices/2026"}},
 			{HostID: "", Permission: "read"},
 			{HostID: "ssh-prod", Permission: "banana"},
-			{HostID: "local", Permission: "read_write", AllowedRoots: []string{"/Users/me/Docs"}},
+			{HostID: "local", Permission: "read_write", AllowedRoots: []string{localDocsClean}},
 		},
 		DenylistExceptions: []string{" ~/.ssh/config ", "~/.ssh/config", "   "},
 	})
@@ -59,7 +61,7 @@ func TestNormalizeMCPConfig(t *testing.T) {
 	if local.Permission != MCPHostPermReadWrite {
 		t.Fatalf("later duplicate rule must win, got %q", local.Permission)
 	}
-	if !reflect.DeepEqual(local.AllowedRoots, []string{"/Users/me/Docs"}) {
+	if !reflect.DeepEqual(local.AllowedRoots, []string{localDocsClean}) {
 		t.Fatalf("local roots = %#v", local.AllowedRoots)
 	}
 	s3, ok := got.HostRule("s3-bucket")
@@ -81,6 +83,7 @@ func TestNormalizeMCPConfig(t *testing.T) {
 func TestMCPConfigTOMLRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
+	localProjects := filepath.FromSlash("/Users/me/Projects")
 
 	cfg, err := Load()
 	if err != nil {
@@ -93,7 +96,7 @@ func TestMCPConfigTOMLRoundTrip(t *testing.T) {
 		HTTPPort:      19843,
 		WeChatEnabled: true,
 	}
-	cfg.MCP.SetHostRule(MCPHostRule{HostID: "local", Permission: MCPHostPermReadWrite, AllowedRoots: []string{"/Users/me/Projects"}})
+	cfg.MCP.SetHostRule(MCPHostRule{HostID: "local", Permission: MCPHostPermReadWrite, AllowedRoots: []string{localProjects}})
 	cfg.MCP.SetHostRule(MCPHostRule{HostID: "s3-media", Permission: MCPHostPermRead})
 	cfg.MCP.DenylistExceptions = []string{"~/.ssh/config"}
 
@@ -126,6 +129,7 @@ func TestLoadNormalizesMCPConfig(t *testing.T) {
 	if err := os.MkdirAll(ConfigDir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	localDocsClean := filepath.FromSlash("/Users/me/Docs")
 	raw := []byte(`[mcp]
 enabled = true
 mode = "SAFE_WRITE"
@@ -155,7 +159,7 @@ allowed_roots = ["//invoices/./2026/"]
 	if len(cfg.MCP.Hosts) != 2 {
 		t.Fatalf("hosts = %+v", cfg.MCP.Hosts)
 	}
-	if cfg.MCP.Hosts[0].HostID != "local" || !reflect.DeepEqual(cfg.MCP.Hosts[0].AllowedRoots, []string{"/Users/me/Docs"}) {
+	if cfg.MCP.Hosts[0].HostID != "local" || !reflect.DeepEqual(cfg.MCP.Hosts[0].AllowedRoots, []string{localDocsClean}) {
 		t.Fatalf("local rule not normalized: %+v", cfg.MCP.Hosts[0])
 	}
 	if !reflect.DeepEqual(cfg.MCP.Hosts[1].AllowedRoots, []string{"/invoices/2026"}) {
@@ -171,9 +175,11 @@ func TestMCPConfigHostRuleHelpers(t *testing.T) {
 	if _, ok := cfg.HostRule("local"); ok {
 		t.Fatal("empty config must not report a rule")
 	}
-	cfg.SetHostRule(MCPHostRule{HostID: "local", Permission: "read", AllowedRoots: []string{"/a/"}})
+	localA := filepath.FromSlash("/a/")
+	localAClean := filepath.FromSlash("/a")
+	cfg.SetHostRule(MCPHostRule{HostID: "local", Permission: "read", AllowedRoots: []string{localA}})
 	rule, ok := cfg.HostRule("local")
-	if !ok || rule.Permission != MCPHostPermRead || !reflect.DeepEqual(rule.AllowedRoots, []string{"/a"}) {
+	if !ok || rule.Permission != MCPHostPermRead || !reflect.DeepEqual(rule.AllowedRoots, []string{localAClean}) {
 		t.Fatalf("unexpected rule: %+v (ok=%v)", rule, ok)
 	}
 	cfg.SetHostRule(MCPHostRule{HostID: "local", Permission: "read_write"})

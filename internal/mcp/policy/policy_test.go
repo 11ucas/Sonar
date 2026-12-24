@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -363,6 +364,11 @@ func TestGuardCaseInsensitiveDenylistOnDarwinAndWindows(t *testing.T) {
 		}
 	}
 	// Linux stays case-sensitive, so ".SSH" is just an ordinary directory.
+	if runtime.GOOS == "windows" {
+		// Windows filesystems fold case regardless of the simulated GOOS value,
+		// so the test's uppercase path is physically the same .ssh directory.
+		t.Skip("case-sensitive filesystem assertion requires POSIX")
+	}
 	linuxOpts := env.options(localReadWriteConfig(env.home))
 	linuxOpts.GOOS = "linux"
 	upperSSHConfig := filepath.Join(env.home, ".SSH", "config")

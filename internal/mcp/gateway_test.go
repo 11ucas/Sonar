@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -95,7 +96,7 @@ func TestDiscoveryFileIsPrivateAndDiscoverable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("discovery permissions = %o", st.Mode().Perm())
 	}
 	if _, ok := DiscoverGateway(dir); ok {
