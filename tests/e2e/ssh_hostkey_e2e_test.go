@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"testing"
 
@@ -46,12 +47,13 @@ func TestE2ESSHHostKeyTOFUAndRotation(t *testing.T) {
 	defer eng.Close()
 
 	knownHosts := filepath.Join(t.TempDir(), "known_hosts")
+	remoteDir := path.Clean(filepath.ToSlash(remoteRoot))
 	sshCfg := sshprov.Config{
 		Name:           "e2e-tofu",
 		Addr:           addr,
 		User:           "sonar",
 		Password:       "SI_SECRET_PASSWORD_E2ETOFU",
-		RootDir:        remoteRoot,
+		RootDir:        remoteDir,
 		KnownHostsPath: knownHosts,
 	}
 
@@ -67,7 +69,7 @@ func TestE2ESSHHostKeyTOFUAndRotation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("trusted add failed: %v", err)
 	}
-	entries, err := host.ListDir(ctx, remoteRoot)
+	entries, err := host.ListDir(ctx, remoteDir)
 	if err != nil || len(entries) != 1 || entries[0].Name != "hello.txt" {
 		t.Fatalf("trusted listing failed: entries=%+v err=%v", entries, err)
 	}
