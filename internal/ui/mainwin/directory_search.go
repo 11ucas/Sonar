@@ -230,7 +230,17 @@ func (a *App) viewDirectoryCrumb(c *ui.Context, t *Tab, seg crumb, isLast bool) 
 		btn.Shrink(0)
 	}
 	targetBg := transparentOf(p.BgHover)
-	if btn.Hovered() {
+	if wsID := decodeWorkspaceCrumbPath(seg.path); wsID != "" {
+		if ws, ok := a.workspaceByID(wsID); ok {
+			if accentCol, hasColor := a.workspaceAccentColor(ws.Color); hasColor {
+				targetBg = accentCol.Alpha(0.16)
+				if btn.Hovered() {
+					targetBg = accentCol.Alpha(0.24)
+					targetCol = p.TextPrimary
+				}
+			}
+		}
+	} else if btn.Hovered() {
 		targetBg = p.BgHover
 		targetCol = p.TextPrimary
 	}
@@ -244,7 +254,8 @@ func (a *App) viewDirectoryCrumb(c *ui.Context, t *Tab, seg crumb, isLast bool) 
 	})
 	if !isLast {
 		var pendingCrumbDrop func()
-		if a.attachDirDrop(btn, t.HostID, seg.path, func(fn func()) { pendingCrumbDrop = fn }) {
+		isWorkspaceCrumb := decodeWorkspaceCrumbPath(seg.path) != ""
+		if !isWorkspaceCrumb && a.attachDirDrop(btn, t.HostID, seg.path, func(fn func()) { pendingCrumbDrop = fn }) {
 			btn.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 		}
 		if pendingCrumbDrop != nil {
@@ -257,7 +268,11 @@ func (a *App) viewDirectoryCrumb(c *ui.Context, t *Tab, seg crumb, isLast bool) 
 				a.startPathEdit(t)
 			}
 		} else {
-			a.navigateTo(t, t.HostID, seg.path, "")
+			if wsID := decodeWorkspaceCrumbPath(seg.path); wsID != "" {
+				a.navigateWorkspace(t, wsID, true)
+			} else {
+				a.navigateTo(t, t.HostID, seg.path, "")
+			}
 		}
 	}
 }

@@ -215,13 +215,14 @@ func TestEntryContextMenuSimplifiedLayout(t *testing.T) {
 	tt.Frame()
 	archiveMenu := tt.Menu()
 	archiveTop := entryMenuTopLabels(archiveMenu)
-	if len(archiveTop) > 10 {
-		t.Fatalf("archive context menu has %d top-level items, want <= 10: %v", len(archiveTop), archiveTop)
+	if len(archiveTop) > 11 {
+		t.Fatalf("archive context menu has %d top-level items, want <= 11: %v", len(archiveTop), archiveTop)
 	}
 	requireMenuLabels(t, archiveTop, []string{
 		app.t("menu.open"),
 		app.t("menu.open_to"),
 		app.t("menu.extract"),
+		app.t("menu.add_to_workspace"),
 		app.t("menu.more"),
 	}, []string{
 		app.t("preview.fab_extract_here"),
@@ -329,8 +330,8 @@ func TestColumnContextMenuItemUsesSharedSimplifiedLayout(t *testing.T) {
 	}
 	tt.Frame()
 	fileTop := entryMenuTopLabels(tt.Menu())
-	if len(fileTop) > 10 {
-		t.Fatalf("column file context menu has %d top-level items, want <= 10: %v", len(fileTop), fileTop)
+	if len(fileTop) > 11 {
+		t.Fatalf("column file context menu has %d top-level items, want <= 11: %v", len(fileTop), fileTop)
 	}
 	requireMenuLabels(t, fileTop, []string{
 		app.t("menu.open"),
@@ -338,6 +339,7 @@ func TestColumnContextMenuItemUsesSharedSimplifiedLayout(t *testing.T) {
 		app.t("menu.copy"),
 		app.t("menu.cut"),
 		app.t("menu.rename"),
+		app.t("menu.add_to_workspace"),
 		app.t("menu.more"),
 		app.t("menu.trash"),
 	}, []string{

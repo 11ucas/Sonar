@@ -433,6 +433,17 @@ func (a *App) cloneTabForSplit(src *Tab) *Tab {
 	nt.ViewMode = src.ViewMode
 	nt.AutoPreview = src.AutoPreview
 	nt.ShowPreview = false
+	if src.workspaceView() {
+		a.navigateWorkspace(nt, src.WorkspaceID, false)
+		return nt
+	}
+	if src.WorkspaceCtxID != "" {
+		nt.WorkspaceCtxID = src.WorkspaceCtxID
+		nt.WorkspaceCtxName = src.WorkspaceCtxName
+		nt.WorkspaceCtxRoot = src.WorkspaceCtxRoot
+		nt.WorkspaceCtxHostID = src.WorkspaceCtxHostID
+		nt.WorkspaceCtxLabel = src.WorkspaceCtxLabel
+	}
 	if src.recentView() {
 		a.loadRecentInternal(nt, src.RecentTab)
 		return nt
@@ -548,6 +559,7 @@ func (a *App) splitDirWithEntryAtZone(targetPaneID uint64, ent provider.Entry, z
 		return nil
 	}
 	nt := a.newWorkspaceTab(ent.HostID, cleanDir)
+	a.applyWorkspaceMemberContextForNewTab(nt, ent, cleanDir, selectFile)
 	a.loadDirInternal(nt, ent.HostID, cleanDir, selectFile)
 	return a.splitDirPaneWithTab(targetPaneID, zone, nt)
 }
@@ -712,6 +724,7 @@ func (a *App) openEntryInNewTabInPaneWithPreview(paneID uint64, ent provider.Ent
 	pane.scrollReqTabID = nt.ID
 	a.activeDirPaneID = pane.ID
 	a.showPreview = nt.ShowPreview
+	a.applyWorkspaceMemberContextForNewTab(nt, ent, cleanDir, selectFile)
 	a.loadDirInternal(nt, ent.HostID, cleanDir, selectFile)
 	a.updateWindowTitle()
 	return nt

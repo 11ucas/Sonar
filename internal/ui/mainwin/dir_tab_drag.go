@@ -36,18 +36,20 @@ const (
 	SidebarDragICloud
 	SidebarDragNativeTag
 	SidebarDragRecent
+	SidebarDragWorkspace
 )
 
 // SidebarDragPayload carries a sidebar entry dragged onto a directory pane.
 type SidebarDragPayload struct {
-	Kind     SidebarDragKind
-	HostID   provider.HostID
-	Path     string
-	Name     string
-	TagKey   string
-	TagName  string
-	TagColor uint8
-	TagMixed bool
+	Kind        SidebarDragKind
+	HostID      provider.HostID
+	Path        string
+	Name        string
+	TagKey      string
+	TagName     string
+	TagColor    uint8
+	TagMixed    bool
+	WorkspaceID string
 }
 
 // dirFolderHoverState tracks edge-hover timing when dragging a single folder

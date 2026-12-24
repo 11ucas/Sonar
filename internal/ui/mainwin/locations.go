@@ -94,7 +94,7 @@ func (a *App) isMacVolumeRoot(hostID provider.HostID, dir string) bool {
 }
 
 func (a *App) tabSupportsPathEdit(t *Tab) bool {
-	if t == nil || t.recentView() || t.spaceView() || t.trashView() || t.appResourceView() {
+	if t == nil || t.recentView() || t.spaceView() || t.trashView() || t.appResourceView() || t.workspaceView() {
 		return false
 	}
 	dir := a.tabDisplayDir(t)

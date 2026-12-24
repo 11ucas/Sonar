@@ -274,6 +274,7 @@ func (a *App) prepareTrashTab(t *Tab, pushHistory bool) {
 	if t == nil {
 		return
 	}
+	a.clearWorkspaceContext(t)
 	if pushHistory {
 		if cur := tabCurrentHistoryEntry(t); cur != "" && !t.trashView() {
 			t.BackStack = append(t.BackStack, cur)
