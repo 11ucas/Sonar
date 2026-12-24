@@ -10,3 +10,13 @@
 - **正式版**：GitHub Releases 只放正式版；Alpha 测试构建不进入 Releases。应用「关于」页也从 Alpha 下载页读取各功能分支的最新构建。
 - **合并到 `main` 分支**：不打正式版。有未发布的 changeset 时，Actions 会开或更新 `release/next` PR，正文是这一批的更新日志。
 - **每天下午 6 点（上海时间）**：`release/next` 里还有待发布的变更时，Actions 会合并这个 PR 并发布。没有变更就不发布。版本按 `VERSION` 与最新稳定标签递增（如 `v0.3.0` → `v0.3.1`），构建全平台产物 + `SHA256SUMS.txt`，作为正式 **Latest Release**。更新日志收录上一个稳定标签之后新增的 `.changesets/` 说明。升大版本或中版本时，更新根目录 `VERSION`。
+
+## v1 集成分支（RELEASE_BASE）
+
+仓库变量 `RELEASE_BASE` 默认是 `main`。v1.0 开发期把它设为 `release/v1.0` 后：
+
+- `Open PR` 把 `feat/`、`fix/` 分支的 PR 开向该分支，PR 正文用 `Refs #N`（不自动关闭 Issue）；
+- `Changeset`、`CI` 的 diff 基线和 Alpha 说明的 changeset 收集都改为相对 `origin/<RELEASE_BASE>`；
+- 每日发版仍只监听 `main`，集成分支上的合并不发布。
+
+发布前恢复变量为 `main` 并把集成分支合回 `main`（见 `docs/v1-roadmap.md`）。

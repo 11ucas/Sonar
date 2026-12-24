@@ -26,10 +26,11 @@ jobs:
       - name: Check branch and changeset
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ vars.RELEASE_BASE || 'main' }}
         run: |
-          git fetch origin main
+          git fetch origin "${BASE_REF}"
           ./packaging/changesets.sh check \
-            --base origin/main \
+            --base "origin/${BASE_REF}" \
             --head HEAD \
             --branch "${{ github.ref_name }}" \
             --repo "${{ github.repository }}" \
@@ -38,21 +39,23 @@ jobs:
       - name: Open pull request
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ vars.RELEASE_BASE || 'main' }}
         run: |
           set -euo pipefail
           branch="${{ github.ref_name }}"
           repo="$GITHUB_REPOSITORY"
-          # Match the branch name alone. owner:branch returns no rows for this repo.
-          existing="$(gh pr list --repo "$repo" --head "$branch" --base main --state open --json url --jq '.[0].url // empty')"
+          base_ref="${BASE_REF}"
+          # Match the branch name and target base alone. owner:branch returns no rows for this repo.
+          existing="$(gh pr list --repo "$repo" --head "$branch" --base "$base_ref" --state open --json url --jq '.[0].url // empty')"
           if [[ -n "$existing" ]]; then
             echo "PR already open: $existing"
             exit 0
           fi
-          title="$(./packaging/changesets.sh pr-title --base origin/main --head HEAD --branch "$branch")"
-          ./packaging/changesets.sh pr-body --base origin/main --head HEAD --branch "$branch" --repo "$repo" > "$RUNNER_TEMP/pr-body.md"
-          url="$(gh pr create --repo "$repo" --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md")"
+          title="$(./packaging/changesets.sh pr-title --base "origin/${base_ref}" --head HEAD --branch "$branch")"
+          ./packaging/changesets.sh pr-body --base "origin/${base_ref}" --head HEAD --branch "$branch" --base-branch "$base_ref" --repo "$repo" > "$RUNNER_TEMP/pr-body.md"
+          url="$(gh pr create --repo "$repo" --base "$base_ref" --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md")"
           echo "Opened $url"
-          issue="$(./packaging/changesets.sh issues --base origin/main --head HEAD --branch "$branch")"
-          report="$(./packaging/changesets.sh issue-report --base origin/main --head HEAD --branch "$branch" --repo "$repo")"
+          issue="$(./packaging/changesets.sh issues --base "origin/${base_ref}" --head HEAD --branch "$branch")"
+          report="$(./packaging/changesets.sh issue-report --base "origin/${base_ref}" --head HEAD --branch "$branch" --repo "$repo")"
           comment="$(printf '开发已提交：%s\n\n%s' "$url" "$report")"
           gh issue comment "$issue" --repo "$repo" --body "$comment"
