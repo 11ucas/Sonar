@@ -91,6 +91,7 @@ func (p *Provider) Capabilities() provider.Capabilities {
 		Watchable:     true,
 		NativeTags:    nativeTagsSupported(),
 		SafeMutations: runtime.GOOS == "darwin" || runtime.GOOS == "linux",
+		Exec:          true,
 	}
 }
 
