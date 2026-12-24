@@ -284,3 +284,97 @@ func TestSearchExcludePrefixesSkipsSystemKnownAndDirectoryScans(t *testing.T) {
 		t.Fatalf("parent live scan descended into excluded prefix: %+v", res)
 	}
 }
+
+func TestPathIndexFallbackSupportsGlobalPathsDirsMediaAndBlocksLegacyFTS(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	root := t.TempDir()
+	reportsDir := filepath.Join(root, "Reports")
+	if err := os.MkdirAll(reportsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	docFile := writeSearchFixture(t, reportsDir, "q4-qzbudget99.md", "secret content")
+	photoFile := writeSearchFixture(t, reportsDir, "qzbudget99-chart.png", "fake-png")
+	removedFile := filepath.Join(reportsDir, "qzbudget99-deleted.md")
+	outsideFile := writeSearchFixture(t, t.TempDir(), "qzbudget99-outside.md", "outside")
+
+	if err := st.UpsertFiles(ctx, []store.FileRecord{
+		{HostID: "local", Path: reportsDir, ParentPath: root, Name: "Reports", IsDir: true, IndexedAt: 1},
+		{HostID: "local", Path: docFile, ParentPath: reportsDir, Name: "q4-qzbudget99.md", Ext: ".md", Size: 14, IndexedAt: 1},
+		{HostID: "local", Path: photoFile, ParentPath: reportsDir, Name: "qzbudget99-chart.png", Ext: ".png", Size: 8, IndexedAt: 1},
+		{HostID: "local", Path: removedFile, ParentPath: reportsDir, Name: "qzbudget99-deleted.md", Ext: ".md", Size: 5, IndexedAt: 1},
+		{HostID: "local", Path: outsideFile, ParentPath: filepath.Dir(outsideFile), Name: "qzbudget99-outside.md", Ext: ".md", Size: 7, IndexedAt: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertContentFTS(ctx, "local", docFile, "q4-qzbudget99.md", "legacy_fts_secret"); err != nil {
+		t.Fatal(err)
+	}
+
+	e := New(st)
+	e.SetRegistry(provider.NewRegistry())
+	e.reg.Register(local.New(nil))
+	e.ConfigureSystemSearch([]string{root})
+	e.DisableNativeSystemSearch()
+	if err := e.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Disabled before SetPathIndexEnabled(true).
+	if e.HasSystemSearch() || e.HasPathIndex() {
+		t.Fatalf("expected path index disabled by default when native search is absent")
+	}
+	if res := e.QuerySystem(ctx, "qzbudget99", 20); res.Status != Unavailable {
+		t.Fatalf("expected Unavailable when path index is off, got %+v", res)
+	}
+
+	e.SetPathIndexEnabled(true)
+	if !e.HasPathIndex() || !e.HasSystemSearch() || e.HasNativeSystemSearch() {
+		t.Fatalf("unexpected search capabilities: native=%v path=%v sys=%v", e.HasNativeSystemSearch(), e.HasPathIndex(), e.HasSystemSearch())
+	}
+
+	// Global path search finds live in-scope files and rejects stale/outside paths.
+	res := e.QuerySystem(ctx, "qzbudget99", 20)
+	if res.Status != Complete || len(res.Hits) != 2 {
+		t.Fatalf("expected 2 live hits (doc + photo), got %+v", res)
+	}
+	for _, h := range res.Hits {
+		if h.Path == removedFile || h.Path == outsideFile {
+			t.Fatalf("path index leaked stale or out-of-scope hit: %+v", h)
+		}
+		if len(h.MatchIndices) == 0 {
+			t.Fatalf("expected match indices for %+v", h)
+		}
+	}
+
+	// Directory-only search (/ prefix).
+	dirRes := e.QuerySystem(ctx, "/reports", 20)
+	if dirRes.Status != Complete || len(dirRes.Hits) != 1 || dirRes.Hits[0].Path != reportsDir || !dirRes.Hits[0].IsDir {
+		t.Fatalf("unexpected dir-only result: %+v", dirRes)
+	}
+
+	// Categorized query populates Media bucket for photos/videos on Linux.
+	catRes := e.Query(ctx, Request{Query: "qzbudget99", Categorized: true, Platform: "linux"}, nil)
+	if catRes.Status != Complete || len(catRes.Media) != 1 || catRes.Media[0].Path != photoFile {
+		t.Fatalf("expected photo in Media bucket, got %+v", catRes)
+	}
+	if len(catRes.Others) != 1 || catRes.Others[0].Path != docFile {
+		t.Fatalf("expected doc in Others bucket, got %+v", catRes)
+	}
+
+	// Content search (? prefix) must stay Unavailable and never leak legacy content_fts.
+	if contentRes := e.QuerySystem(ctx, "?legacy_fts_secret", 20); contentRes.Status != Unavailable || len(contentRes.Hits) != 0 {
+		t.Fatalf("expected ? content search to be Unavailable in path-only mode, got %+v", contentRes)
+	}
+
+	// Truncated flag surfaces Partial status.
+	e.SetPathIndexTruncated(true)
+	if partialRes := e.QuerySystem(ctx, "qzbudget99", 20); partialRes.Status != Partial || len(partialRes.Hits) != 2 {
+		t.Fatalf("expected Partial status when truncated, got %+v", partialRes)
+	}
+}

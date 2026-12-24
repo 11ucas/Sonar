@@ -128,6 +128,7 @@ func TestE2EAppResourcesWeChatReadOnlyView(t *testing.T) {
 	cfg := config.Default()
 	cfg.Language = i18n.LangZH
 	cfg.IndexRoots = []string{home}
+	cfg.FavoritesInitialized = true
 	cfg.AppResourcesEnabled = map[string]bool{"wechat": true}
 	eng, err := engine.New(cfg, engine.Options{
 		DBPath:             filepath.Join(t.TempDir(), "e2e.db"),

@@ -61,7 +61,21 @@ type remoteSystemIndex interface {
 }
 
 func (e *Engine) ConfigureSystemSearch(roots []string) {
+	e.mu.Lock()
 	e.system = platformSystemIndex()
+	e.setSearchRootsLocked(roots)
+	e.mu.Unlock()
+}
+
+// SetSearchRoots replaces the allowed global search roots without modifying
+// the active OS system search backend.
+func (e *Engine) SetSearchRoots(roots []string) {
+	e.mu.Lock()
+	e.setSearchRootsLocked(roots)
+	e.mu.Unlock()
+}
+
+func (e *Engine) setSearchRootsLocked(roots []string) {
 	e.searchRoots = nil
 	for _, root := range roots {
 		if strings.TrimSpace(root) == "" {
@@ -73,8 +87,57 @@ func (e *Engine) ConfigureSystemSearch(roots []string) {
 	}
 }
 
-func (e *Engine) HasSystemSearch() bool {
+// DisableNativeSystemSearch clears the OS-native search backend so the engine
+// exercises the path-only fallback path (useful on platforms or tests without
+// Spotlight / Windows Search).
+func (e *Engine) DisableNativeSystemSearch() {
+	e.mu.Lock()
+	e.system = nil
+	e.mu.Unlock()
+}
+
+// SetPathIndexEnabled controls the lightweight path-only fallback index used
+// on platforms without an OS system search backend (e.g., Linux desktop and
+// headless Linux/NAS daemons).
+func (e *Engine) SetPathIndexEnabled(enabled bool) {
+	e.mu.Lock()
+	e.pathIndexEnabled = enabled
+	if !enabled {
+		e.pathIndexTruncated = false
+	}
+	e.mu.Unlock()
+}
+
+// SetPathIndexTruncated records whether the most recent path-only scan hit its
+// entry cap so callers can report Partial status.
+func (e *Engine) SetPathIndexTruncated(truncated bool) {
+	e.mu.Lock()
+	e.pathIndexTruncated = truncated
+	e.mu.Unlock()
+}
+
+// HasNativeSystemSearch reports whether an OS-native search backend (Spotlight
+// or Windows Search) is configured for this engine.
+func (e *Engine) HasNativeSystemSearch() bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
 	return e.system != nil && len(e.searchRoots) != 0
+}
+
+// HasPathIndex reports whether the lightweight path-only fallback index is
+// active for global path/directory/media search (when no OS search exists).
+func (e *Engine) HasPathIndex() bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.system == nil && e.pathIndexEnabled && len(e.searchRoots) != 0
+}
+
+// HasSystemSearch reports whether global search is available via either an OS
+// system index or the lightweight path-only fallback index.
+func (e *Engine) HasSystemSearch() bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return len(e.searchRoots) != 0 && (e.system != nil || e.pathIndexEnabled)
 }
 
 // Query runs a search and optionally emits result batches. Live scans emit each
@@ -127,11 +190,24 @@ func (e *Engine) QuerySystem(ctx context.Context, raw string, limit int) Result 
 	if !e.HasSystemSearch() {
 		return Result{Status: Unavailable}
 	}
+	if !e.HasNativeSystemSearch() {
+		if pq.Mode == ModeContent {
+			// Path-only fallback never queries legacy content_fts; content search
+			// uses explicit live directory scans instead.
+			return Result{Status: Unavailable}
+		}
+		return e.queryPathIndex(ctx, pq, limit, false)
+	}
+
+	e.mu.RLock()
+	sys := e.system
+	searchRoots := append([]string(nil), e.searchRoots...)
+	e.mu.RUnlock()
 
 	queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	candidateLimit := max(128, limit*8)
-	paths, err := e.system.paths(queryCtx, e.searchRoots, pq, candidateLimit)
+	paths, err := sys.paths(queryCtx, searchRoots, pq, candidateLimit)
 	result := Result{Status: Complete}
 	if ctx.Err() != nil {
 		return Result{Status: Canceled}
@@ -143,8 +219,8 @@ func (e *Engine) QuerySystem(ctx context.Context, raw string, limit int) Result 
 		result.Status = Partial
 	}
 
-	roots := make([]string, 0, len(e.searchRoots))
-	for _, root := range e.searchRoots {
+	roots := make([]string, 0, len(searchRoots))
+	for _, root := range searchRoots {
 		if resolved, err := filepath.EvalSymlinks(root); err == nil {
 			roots = append(roots, resolved)
 		}
@@ -155,7 +231,7 @@ func (e *Engine) QuerySystem(ctx context.Context, raw string, limit int) Result 
 		if ctx.Err() != nil {
 			return Result{Status: Canceled}
 		}
-		if !filepath.IsAbs(path) || e.isExcludedPath(path) || !inRoots(path, e.searchRoots) {
+		if !filepath.IsAbs(path) || e.isExcludedPath(path) || !inRoots(path, searchRoots) {
 			continue
 		}
 		resolved, err := filepath.EvalSymlinks(path)
@@ -176,6 +252,146 @@ func (e *Engine) QuerySystem(ctx context.Context, raw string, limit int) Result 
 	return result
 }
 
+func (e *Engine) queryPathIndex(ctx context.Context, pq ParsedQuery, limit int, mediaOnly bool) Result {
+	if ctx.Err() != nil {
+		return Result{Status: Canceled}
+	}
+	rawTokens := strings.Fields(strings.ToLower(pq.Terms))
+	if len(rawTokens) == 0 {
+		return Result{Status: Complete}
+	}
+	tokens := make([]compiledToken, len(rawTokens))
+	for i, tok := range rawTokens {
+		ascii := isASCIIString(tok)
+		var runes []rune
+		if !ascii {
+			runes = []rune(tok)
+		}
+		tokens[i] = compiledToken{raw: tok, runes: runes, isASCII: ascii}
+	}
+
+	candidateLimit := max(64, limit*4)
+	invTokens := 0.55 / float64(len(tokens))
+
+	e.mu.RLock()
+	entries := e.entries
+	searchRoots := append([]string(nil), e.searchRoots...)
+	truncated := e.pathIndexTruncated
+	h := newTopKHeap(candidateLimit)
+
+	for i := range entries {
+		if i&8191 == 0 && ctx.Err() != nil {
+			e.mu.RUnlock()
+			return Result{Status: Canceled}
+		}
+		ent := &entries[i]
+		if ent.hostID != string(provider.LocalHostID) {
+			continue
+		}
+		if pq.Mode == ModeDirsOnly && !ent.isDir {
+			continue
+		}
+		if mediaOnly && (ent.isDir || ClassifyMediaKind(ent.name, false) == MediaNone) {
+			continue
+		}
+		upper := 0.55 + ent.baseScore
+		if h.full() && upper < h.minScore() {
+			continue
+		}
+
+		matchedAll := true
+		totalTokenScore := 0.0
+		for k := range tokens {
+			tok := &tokens[k]
+			var sc float64
+			var matched bool
+			if ent.isASCII && tok.isASCII {
+				sc, matched = fuzzyScoreASCII(ent.lowerPath, ent.displayPath, ent.lastSlash, tok.raw)
+			} else {
+				pRunes := tok.runes
+				if pRunes == nil {
+					pRunes = []rune(tok.raw)
+				}
+				sc, _, matched = fuzzyMatchPathRunes(ent.lowerPath, ent.displayPath, pRunes, false)
+			}
+			if !matched {
+				matchedAll = false
+				break
+			}
+			totalTokenScore += sc
+		}
+		if !matchedAll {
+			continue
+		}
+		cand := scoredCandidate{idx: i, score: totalTokenScore*invTokens + ent.baseScore, dispLen: len(ent.displayPath)}
+		if !h.full() || worseCandidate(h.items[0], cand) {
+			h.push(cand)
+		}
+	}
+
+	winners := h.sortedDesc()
+	candidates := make([]Hit, len(winners))
+	for i, w := range winners {
+		ent := &entries[w.idx]
+		var matchedIdx []int
+		for k := range tokens {
+			tok := &tokens[k]
+			if ent.isASCII && tok.isASCII {
+				matchedIdx = appendASCIIIndices(matchedIdx, ent.lowerPath, tok.raw)
+			} else {
+				pRunes := tok.runes
+				if pRunes == nil {
+					pRunes = []rune(tok.raw)
+				}
+				_, idxs, _ := fuzzyMatchPathRunes(ent.lowerPath, ent.displayPath, pRunes, true)
+				matchedIdx = append(matchedIdx, idxs...)
+			}
+		}
+		candidates[i] = hitFromEntry(ent, w.score, matchedIdx)
+	}
+	e.mu.RUnlock()
+
+	roots := make([]string, 0, len(searchRoots))
+	for _, root := range searchRoots {
+		if resolved, err := filepath.EvalSymlinks(root); err == nil {
+			roots = append(roots, resolved)
+		}
+	}
+
+	hits := make([]Hit, 0, min(limit, len(candidates)))
+	seen := make(map[string]bool, len(candidates))
+	for _, hit := range candidates {
+		if ctx.Err() != nil {
+			return Result{Status: Canceled}
+		}
+		if !filepath.IsAbs(hit.Path) || e.isExcludedPath(hit.Path) || !inRoots(hit.Path, searchRoots) {
+			continue
+		}
+		resolved, err := filepath.EvalSymlinks(hit.Path)
+		if err != nil || e.isExcludedPath(resolved) || !inRoots(resolved, roots) || seen[pathKey(resolved)] {
+			continue
+		}
+		info, err := os.Stat(resolved)
+		if err != nil || (pq.Mode == ModeDirsOnly && !info.IsDir()) || (mediaOnly && info.IsDir()) {
+			continue
+		}
+		seen[pathKey(resolved)] = true
+		hit.IsDir = info.IsDir()
+		hit.Size = info.Size()
+		hit.ModTime = info.ModTime().UnixNano()
+		hits = append(hits, hit)
+		if len(hits) >= limit {
+			break
+		}
+	}
+
+	status := Complete
+	if truncated {
+		status = Partial
+	}
+	return Result{Hits: hits, Status: status}
+}
+
 func (e *Engine) querySystemMedia(ctx context.Context, pq ParsedQuery, limit int) []Hit {
 	if limit <= 0 {
 		limit = DefaultMediaLimit
@@ -183,19 +399,26 @@ func (e *Engine) querySystemMedia(ctx context.Context, pq ParsedQuery, limit int
 	if pq.Mode != ModeAll || pq.Terms == "" || !e.HasSystemSearch() {
 		return nil
 	}
-	mediaIdx, ok := e.system.(mediaSystemIndex)
+	if !e.HasNativeSystemSearch() {
+		return e.queryPathIndex(ctx, pq, limit, true).Hits
+	}
+	e.mu.RLock()
+	sys := e.system
+	searchRoots := append([]string(nil), e.searchRoots...)
+	e.mu.RUnlock()
+	mediaIdx, ok := sys.(mediaSystemIndex)
 	if !ok {
 		return nil
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	candidateLimit := max(64, limit*4)
-	paths, err := mediaIdx.mediaPaths(queryCtx, e.searchRoots, pq, candidateLimit)
+	paths, err := mediaIdx.mediaPaths(queryCtx, searchRoots, pq, candidateLimit)
 	if ctx.Err() != nil || (err != nil && !errors.Is(err, context.DeadlineExceeded) && len(paths) == 0) {
 		return nil
 	}
-	roots := make([]string, 0, len(e.searchRoots))
-	for _, root := range e.searchRoots {
+	roots := make([]string, 0, len(searchRoots))
+	for _, root := range searchRoots {
 		if resolved, err := filepath.EvalSymlinks(root); err == nil {
 			roots = append(roots, resolved)
 		}
@@ -206,7 +429,7 @@ func (e *Engine) querySystemMedia(ctx context.Context, pq ParsedQuery, limit int
 		if ctx.Err() != nil {
 			return nil
 		}
-		if !filepath.IsAbs(p) || e.isExcludedPath(p) || !inRoots(p, e.searchRoots) {
+		if !filepath.IsAbs(p) || e.isExcludedPath(p) || !inRoots(p, searchRoots) {
 			continue
 		}
 		resolved, err := filepath.EvalSymlinks(p)

@@ -860,6 +860,12 @@ func runGUI() {
 				markTrayReady()
 				prof.mark("tray.created", time.Since(tTray))
 
+				if eng.LocalSearchIndexSupported() {
+					eng.StartLocalSearchIndex(engine.LocalIndexOptions{
+						InitialDelay: 5 * time.Second,
+					})
+				}
+
 				startupLogPath := filepath.Join(config.DataDir(), "startup.log")
 				prof.flushToFile(startupLogPath)
 				time.AfterFunc(1200*time.Millisecond, func() {
@@ -1176,7 +1182,26 @@ func renderTrayIconPNG() []byte {
 }
 
 func runCLIIndex() {
-	fmt.Fprintln(os.Stderr, "Sonar no longer builds a search index. Use sonar search <query> or sonar search --in <directory> <query>.")
+	cfg, _ := config.Load()
+	eng, err := engine.New(cfg, engine.Options{DisableWatcher: true, DisableConnect: true})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer eng.Close()
+
+	if !eng.LocalSearchIndexSupported() {
+		fmt.Fprintln(os.Stderr, "This platform uses native OS search (Spotlight / Windows Search). Use sonar search <query> or sonar search --in <directory> <query>.")
+		return
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	eng.Indexer.ScanAll(ctx)
+	st := eng.Indexer.Status()
+	if st.Truncated {
+		fmt.Printf("Indexed %d paths (reached entry limit; results may be partial).\n", st.Indexed)
+		return
+	}
+	fmt.Printf("Indexed %d paths.\n", st.Indexed)
 }
 
 func runCLISearch(args []string) {
@@ -1204,6 +1229,9 @@ func runCLISearch(args []string) {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	if *dir == "" {
+		eng.EnableCachedLocalSearchIndex(ctx)
+	}
 	result := eng.Search.Query(ctx, search.Request{Query: query, Directory: *dir, Limit: 20}, nil)
 	for i, h := range result.Hits {
 		kind := "F"
@@ -1226,6 +1254,59 @@ func runCLISearch(args []string) {
 	}
 }
 
+type stringSliceFlag []string
+
+func (s *stringSliceFlag) String() string {
+	return strings.Join(*s, ",")
+}
+
+func (s *stringSliceFlag) Set(value string) error {
+	for _, part := range strings.Split(value, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			*s = append(*s, part)
+		}
+	}
+	return nil
+}
+
+func resolveDaemonIndexOptions(mode string, roots []string, cfg *config.Config) (enabled bool, opts engine.LocalIndexOptions, err error) {
+	normalized := strings.ToLower(strings.TrimSpace(mode))
+	if normalized == "" {
+		normalized = "auto"
+	}
+	var cleanedRoots []string
+	for _, r := range roots {
+		r = strings.TrimSpace(r)
+		if r == "" {
+			continue
+		}
+		abs, absErr := filepath.Abs(r)
+		if absErr != nil {
+			return false, engine.LocalIndexOptions{}, fmt.Errorf("invalid --index-root %q: %w", r, absErr)
+		}
+		cleanedRoots = append(cleanedRoots, abs)
+	}
+	opts = engine.LocalIndexOptions{
+		RescanInterval: 30 * time.Minute,
+		Roots:          cleanedRoots,
+	}
+	switch normalized {
+	case "off":
+		return false, opts, nil
+	case "on":
+		opts.Force = true
+		return true, opts, nil
+	case "auto":
+		if cfg != nil && config.NormalizeSearchIndexMode(cfg.SearchIndexMode) == config.SearchIndexOff {
+			return false, opts, nil
+		}
+		return true, opts, nil
+	default:
+		return false, engine.LocalIndexOptions{}, fmt.Errorf("invalid --index value %q (expected auto, on, or off)", mode)
+	}
+}
+
 func runDaemon(args []string) {
 	fs := flag.NewFlagSet("daemon", flag.ExitOnError)
 	listen := fs.String("listen", "", "TLS listen address")
@@ -1234,15 +1315,30 @@ func runDaemon(args []string) {
 	connectMode := fs.Bool("connect", false, "run as a Sonar Connect relay host")
 	relay := fs.String("relay", "", "Sonar Connect relay URL")
 	hostSecretFile := fs.String("host-secret-file", "", "file containing the relay deployment password")
+	indexMode := fs.String("index", "auto", "path-only search index on hosts without OS search: auto, on, or off")
+	var indexRoots stringSliceFlag
+	fs.Var(&indexRoots, "index-root", "directory root to index for global/federated search (repeatable or comma-separated)")
 	_ = fs.Parse(args)
 
 	cfg, _ := config.Load()
+	startIndex, indexOpts, err := resolveDaemonIndexOptions(*indexMode, indexRoots, cfg)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if len(indexOpts.Roots) > 0 {
+		cfg.IndexRoots = indexOpts.Roots
+	}
 	eng, err := engine.New(cfg, engine.Options{DisableConnect: true})
 	if err != nil {
 		log.Fatalf("failed to start sonar engine: %v", err)
 	}
 	defer eng.Close()
 	eng.SetReloadFavoritesFromDisk(true)
+	if startIndex {
+		eng.StartLocalSearchIndex(indexOpts)
+	} else {
+		eng.StopLocalSearchIndex()
+	}
 
 	if *connectMode {
 		relayURL := resolveConnectRelayURL(*relay, cfg)
@@ -1528,9 +1624,9 @@ func usageText() string {
 
 Usage:
   sonar [path ...]           Launch the desktop GUI and open folders/files
-  sonar index                Show migration help for the retired index command
-  sonar search [--in dir] <q> Search the system index or scan a specific directory
-  sonar daemon [flags]       Run headless mTLS remote host daemon (--listen, --name, --pair)
-  sonar daemon --connect     Run a Sonar Connect relay host (--relay, --host-secret-file)
+  sonar index                Refresh the lightweight path index on hosts without OS search (Linux)
+  sonar search [--in dir] <q> Search the system/path index or scan a specific directory
+  sonar daemon [flags]       Run headless mTLS remote host daemon (--listen, --name, --pair, --index, --index-root)
+  sonar daemon --connect     Run a Sonar Connect relay host (--relay, --host-secret-file, --index, --index-root)
   sonar connect clients ...  List or revoke paired Sonar Connect clients while the host is stopped`
 }

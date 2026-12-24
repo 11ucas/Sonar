@@ -573,7 +573,11 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			case a.quickSearching:
 				label = a.t("quick.searching")
 			case a.quickStatus == search.Unavailable:
-				label = a.t("quick.unavailable")
+				if pq.Mode == search.ModeContent && a.quickScanDir == "" && a.eng != nil && a.eng.Search != nil && a.eng.Search.HasPathIndex() {
+					label = a.t("quick.content_needs_tab")
+				} else {
+					label = a.t("quick.unavailable")
+				}
 			case a.quickStatus == search.Canceled:
 				label = a.t("quick.canceled")
 			}

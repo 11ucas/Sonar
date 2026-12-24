@@ -102,3 +102,42 @@ func TestDefaultWindowDimensions(t *testing.T) {
 		t.Fatalf("default window size %dx%d must be at least min size %dx%d", defaultWindowWidth, defaultWindowHeight, minWindowWidth, minWindowHeight)
 	}
 }
+
+func TestResolveDaemonIndexOptions(t *testing.T) {
+	cfg := config.Default()
+	enabled, opts, err := resolveDaemonIndexOptions("auto", nil, cfg)
+	if err != nil || !enabled || opts.Force || opts.RescanInterval <= 0 {
+		t.Fatalf("auto default: enabled=%v opts=%+v err=%v", enabled, opts, err)
+	}
+
+	cfgOff := config.Default()
+	cfgOff.SearchIndexMode = config.SearchIndexOff
+	enabled, _, err = resolveDaemonIndexOptions("auto", nil, cfgOff)
+	if err != nil || enabled {
+		t.Fatalf("auto with config off should disable: enabled=%v err=%v", enabled, err)
+	}
+	enabled, opts, err = resolveDaemonIndexOptions("on", nil, cfgOff)
+	if err != nil || !enabled || !opts.Force {
+		t.Fatalf("explicit on should override config off: enabled=%v opts=%+v err=%v", enabled, opts, err)
+	}
+
+	enabled, _, err = resolveDaemonIndexOptions("off", nil, cfg)
+	if err != nil || enabled {
+		t.Fatalf("explicit off should disable: enabled=%v err=%v", enabled, err)
+	}
+
+	rootA := t.TempDir()
+	rootB := t.TempDir()
+	var flagVal stringSliceFlag
+	if err := flagVal.Set(rootA + "," + rootB); err != nil {
+		t.Fatal(err)
+	}
+	enabled, opts, err = resolveDaemonIndexOptions("auto", flagVal, cfg)
+	if err != nil || !enabled || len(opts.Roots) != 2 || opts.Roots[0] != rootA || opts.Roots[1] != rootB {
+		t.Fatalf("roots parse failed: enabled=%v opts=%+v err=%v", enabled, opts, err)
+	}
+
+	if _, _, err := resolveDaemonIndexOptions("invalid", nil, cfg); err == nil {
+		t.Fatal("expected error for invalid --index mode")
+	}
+}

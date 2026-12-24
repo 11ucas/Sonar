@@ -200,3 +200,111 @@ func TestDaemonMTLSPairingRemoteFSFederatedSearchAndOfflineSnapshot(t *testing.T
 		t.Fatalf("retired offline search returned %+v", result)
 	}
 }
+
+func TestDaemonPathIndexFederatedSearchOnLinuxHost(t *testing.T) {
+	ctx := context.Background()
+
+	remoteRoot := t.TempDir()
+	remoteData := filepath.Join(remoteRoot, "nas-share")
+	if err := os.MkdirAll(filepath.Join(remoteData, "backups"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	backupPath := filepath.Join(remoteData, "backups", "postgres-2026.sql")
+	if err := os.WriteFile(backupPath, []byte("SELECT 1;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	remoteCfg := config.Default()
+	remoteCfg.IndexRoots = []string{remoteData}
+	remoteEng, err := engine.New(remoteCfg, engine.Options{
+		DBPath:         ":memory:",
+		IdentityDir:    filepath.Join(remoteRoot, "id"),
+		UserPluginsDir: t.TempDir(),
+		DisableWatcher: true,
+		DisableConnect: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer remoteEng.Close()
+
+	// Simulate a headless Linux/NAS host without Spotlight or Windows Search.
+	remoteEng.Search.DisableNativeSystemSearch()
+	if !remoteEng.StartLocalSearchIndex(engine.LocalIndexOptions{}) {
+		t.Fatal("expected daemon local path index to start")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if res := remoteEng.Search.QuerySystem(ctx, "postgres-2026", 5); len(res.Hits) == 1 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	srv, err := daemon.NewServer(daemon.Options{
+		IdentityDir: filepath.Join(remoteRoot, "daemon-id"),
+		DisplayName: "nas-box",
+		LocalFS:     remoteEng.Registry.Local(),
+		Store:       remoteEng.Store,
+		Search:      remoteEng.Search,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Start("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	clientRoot := t.TempDir()
+	clientCfg := config.Default()
+	clientCfg.IndexRoots = []string{clientRoot}
+	clientEng, err := engine.New(clientCfg, engine.Options{
+		DBPath:         ":memory:",
+		IdentityDir:    filepath.Join(clientRoot, "client-id"),
+		UserPluginsDir: t.TempDir(),
+		DisableWatcher: true,
+		DisableConnect: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clientEng.Close()
+	clientEng.Search.DisableNativeSystemSearch()
+
+	code, err := srv.GeneratePairingCode(5 * time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dp, err := clientEng.PairAndAddDaemon(ctx, "nas-box", srv.Addr(), code)
+	if err != nil {
+		t.Fatalf("pair failed: %v", err)
+	}
+	if !dp.Capabilities().SystemSearch {
+		t.Fatal("expected Linux daemon with path index to advertise SystemSearch capability")
+	}
+
+	// @nas-box federated search hits the Linux daemon's path index over mTLS.
+	res := clientEng.Search.Query(ctx, search.Request{Query: "@nas-box postgres-2026"}, nil)
+	if res.Status != search.Complete || len(res.Hits) != 1 || res.Hits[0].HostID != dp.HostID() || res.Hits[0].Path != backupPath {
+		t.Fatalf("unexpected @nas-box federated search result: %+v", res)
+	}
+
+	// @all federated search also includes the Linux daemon.
+	allRes := clientEng.Search.Query(ctx, search.Request{Query: "@all postgres-2026"}, nil)
+	if allRes.Status != search.Complete || len(allRes.Hits) != 1 || allRes.Hits[0].Path != backupPath {
+		t.Fatalf("unexpected @all federated search result: %+v", allRes)
+	}
+
+	// Directory-only search on the remote Linux daemon.
+	dirRes := clientEng.Search.Query(ctx, search.Request{HostID: dp.HostID(), Query: "/backups"}, nil)
+	if dirRes.Status != search.Complete || len(dirRes.Hits) != 1 || !dirRes.Hits[0].IsDir {
+		t.Fatalf("unexpected remote dir search result: %+v", dirRes)
+	}
+
+	// Content search (?) remains Unavailable on path-only Linux daemon (no legacy FTS).
+	contentRes := clientEng.Search.Query(ctx, search.Request{HostID: dp.HostID(), Query: "?SELECT"}, nil)
+	if contentRes.Status != search.Unavailable || len(contentRes.Hits) != 0 {
+		t.Fatalf("expected Unavailable for remote ? content search on path-only daemon, got %+v", contentRes)
+	}
+}

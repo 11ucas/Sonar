@@ -94,6 +94,9 @@ type Engine struct {
 	icloudMu     sync.Mutex
 	icloudCancel context.CancelFunc
 
+	localIndexMu     sync.Mutex
+	localIndexCancel context.CancelFunc
+
 	connectLifecycleMu      sync.Mutex
 	connectMu               sync.Mutex
 	connectHost             *connectivity.Host
@@ -659,6 +662,7 @@ func (e *Engine) Close() error {
 	if e.Space != nil {
 		e.Space.Close()
 	}
+	e.stopLocalSearchIndex()
 	e.stopICloudWorker()
 	e.StopConnectHost()
 	if e.Sync != nil {

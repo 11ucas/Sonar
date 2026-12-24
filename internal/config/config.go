@@ -38,6 +38,24 @@ func NormalizeThemeMode(mode string) string {
 	}
 }
 
+// SearchIndexMode controls the lightweight path-only fallback index used on
+// platforms without an OS system search backend (such as Linux desktops and
+// headless Linux/NAS daemons).
+const (
+	SearchIndexAuto = "auto" // Enable path-only fallback index when no OS system search exists
+	SearchIndexOff  = "off"  // Disable background path-only fallback index
+)
+
+// NormalizeSearchIndexMode returns a valid search index mode, defaulting to SearchIndexAuto.
+func NormalizeSearchIndexMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case SearchIndexOff:
+		return SearchIndexOff
+	default:
+		return SearchIndexAuto
+	}
+}
+
 // Device switching behavior modes when selecting another device in the top-left selector.
 const (
 	DeviceSwitchAuto          = "auto"           // Current window if untouched at initial root; otherwise new window
@@ -134,6 +152,7 @@ type Config struct {
 	DefaultApps          map[string]DefaultAppConfig `toml:"default_apps,omitempty"`
 	GlobalShortcut       string                      `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
 	Shortcuts            map[string][]string         `toml:"shortcuts,omitempty"`
+	SearchIndexMode      string                      `toml:"search_index_mode,omitempty"` // "auto" | "off"
 	IndexRoots           []string                    `toml:"index_roots"`
 	IgnoreNames          []string                    `toml:"ignore_names"`
 	CLIAdapters          []CLIAdapterConfig          `toml:"cli_adapters"`
@@ -325,6 +344,7 @@ func Default() *Config {
 		AutoFolderSize:   false,
 		GitQuickOpenApp:  GitQuickOpenVSCode,
 		GlobalShortcut:   shortcut,
+		SearchIndexMode:  SearchIndexAuto,
 		IndexRoots:       roots,
 		IgnoreNames:      DefaultIgnoreNames(),
 		CLIAdapters:      []CLIAdapterConfig{},
@@ -381,6 +401,7 @@ func Load() (*Config, error) {
 	}
 	cfg.Theme = NormalizeThemeMode(cfg.Theme)
 	cfg.DeviceSwitchMode = NormalizeDeviceSwitchMode(cfg.DeviceSwitchMode)
+	cfg.SearchIndexMode = NormalizeSearchIndexMode(cfg.SearchIndexMode)
 	cfg.GitQuickOpenApp = NormalizeGitQuickOpenApp(cfg.GitQuickOpenApp)
 	cfg.DefaultApps = NormalizeDefaultApps(cfg.DefaultApps)
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
@@ -476,6 +497,7 @@ func removeLegacyAISection(path string, data []byte) error {
 
 // Save writes the current config to config.toml.
 func Save(cfg *Config) error {
+	cfg.SearchIndexMode = NormalizeSearchIndexMode(cfg.SearchIndexMode)
 	cfg.GitQuickOpenApp = NormalizeGitQuickOpenApp(cfg.GitQuickOpenApp)
 	cfg.DefaultApps = NormalizeDefaultApps(cfg.DefaultApps)
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
