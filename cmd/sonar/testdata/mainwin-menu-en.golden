@@ -1,0 +1,104 @@
+"Sonar" role="appMenu" type="" checked=false disabled=false
+  "About Sonar" role="" type="" checked=false disabled=false
+  "Check for Updates…" role="" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Settings…" role="" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "" role="services" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "" role="hide" type="" checked=false disabled=false
+  "" role="hideOthers" type="" checked=false disabled=false
+  "" role="unhide" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "" role="quit" type="" checked=false disabled=false
+"File" role="" type="" checked=false disabled=false
+  "New Window" role="" type="" checked=false disabled=false
+  "New Tab" role="" type="" checked=false disabled=false
+  "New Folder…" role="" type="" checked=false disabled=false
+  "New File…" role="" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Open" role="" type="" checked=false disabled=false
+  "Open in New Tab" role="" type="" checked=false disabled=false
+  "Open in New Window" role="" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Rename…" role="" type="" checked=false disabled=false
+  "Remove from Sonar Space" role="" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Move to Trash" role="" type="" checked=false disabled=false
+  "Empty Trash…" role="" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Close Tab" role="" type="" checked=false disabled=false
+  "Close Preview Tab" role="" type="" checked=false disabled=false
+  "Close Window" role="" type="" checked=false disabled=false
+"Edit" role="" type="" checked=false disabled=false
+  "" role="undo" type="" checked=false disabled=false
+  "" role="redo" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "" role="cut" type="" checked=false disabled=false
+  "" role="copy" type="" checked=false disabled=false
+  "" role="paste" type="" checked=false disabled=false
+  "" role="delete" type="" checked=false disabled=false
+  "" role="selectAll" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Copy Full Path" role="" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Find in Folder…" role="" type="" checked=false disabled=false
+  "Quick Jump…" role="" type="" checked=false disabled=false
+"View" role="" type="" checked=false disabled=false
+  "as List" role="" type="radio" checked=false disabled=false
+  "as Grid" role="" type="radio" checked=true disabled=false
+  "as Tree" role="" type="radio" checked=false disabled=false
+  "as Gallery" role="" type="radio" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Sort By" role="" type="" checked=false disabled=false
+    "Name" role="" type="radio" checked=false disabled=false
+    "Size" role="" type="radio" checked=true disabled=false
+    "Date Modified" role="" type="radio" checked=false disabled=false
+    "Date Added" role="" type="radio" checked=false disabled=true
+    "" role="" type="separator" checked=false disabled=false
+    "Ascending" role="" type="radio" checked=false disabled=false
+    "Descending" role="" type="radio" checked=true disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Hide Sidebar" role="" type="" checked=false disabled=false
+  "Hide Preview" role="" type="" checked=false disabled=false
+  "Show Hidden Files" role="" type="checkbox" checked=true disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Split Preview Right" role="" type="" checked=false disabled=false
+  "Split Preview Down" role="" type="" checked=false disabled=false
+  "Split View Vertically" role="" type="" checked=false disabled=false
+  "Split View Horizontally" role="" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Refresh" role="" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Enter Full Screen" role="togglefullscreen" type="" checked=false disabled=false
+"Go" role="" type="" checked=false disabled=false
+  "Back" role="" type="" checked=false disabled=false
+  "Forward" role="" type="" checked=false disabled=false
+  "Enclosing Folder" role="" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Recents" role="" type="" checked=false disabled=false
+  "Desktop" role="" type="" checked=false disabled=false
+  "Documents" role="" type="" checked=false disabled=false
+  "Downloads" role="" type="" checked=false disabled=false
+  "Home" role="" type="" checked=false disabled=false
+  "Applications" role="" type="" checked=false disabled=false
+  "iCloud Drive" role="" type="" checked=false disabled=false
+  "Trash" role="" type="" checked=false disabled=false
+  "Sonar Space" role="" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Go to Folder…" role="" type="" checked=false disabled=false
+  "Connect to Server…" role="" type="" checked=false disabled=false
+"Window" role="windowMenu" type="" checked=false disabled=false
+  "" role="minimize" type="" checked=false disabled=false
+  "" role="zoom" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Sonar Space" role="" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "" role="front" type="" checked=false disabled=false
+"Help" role="help" type="" checked=false disabled=false
+  "Keyboard Shortcuts" role="" type="" checked=false disabled=false
+  "macOS Permissions Guide…" role="" type="" checked=false disabled=false
+  "" role="" type="separator" checked=false disabled=false
+  "Check for Updates…" role="" type="" checked=false disabled=false
+  "Release Notes" role="" type="" checked=false disabled=false
+  "Report an Issue" role="" type="" checked=false disabled=false
