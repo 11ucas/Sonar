@@ -19,7 +19,7 @@ concurrency:
 jobs:
   # Stable releases are published only from main when release/next has been
   # merged (updating CHANGELOG.md) and pending changesets exist.
-  # Alpha releases are published from ci.yml only after full PR unit tests PASS.
+  # Alpha packages are built on demand from PR /alpha comments via alpha.yml.
   # Pre-version (RC) releases are published from release-gate.yml after full
   # unit tests and multi-system core E2E PASS.
   prepare:

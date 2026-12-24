@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Classifies changed paths into CI areas so platform-heavy jobs (macOS, iOS,
-# Android, website, connectivity, WYSIWYG, Alpha packaging) only run when a
-# change can actually affect them. Every area maps 1:1 onto a ci.yml job:
+# Android, website, connectivity, WYSIWYG) only run when a change can actually
+# affect them. Every area maps 1:1 onto a ci.yml job:
 #
 #   linux        -> test-and-build      pure-Go suite, cross builds, Linux E2E
 #   macos        -> macos-native-tags   full macOS unit suite + macOS E2E
@@ -11,7 +11,9 @@
 #   website      -> website             Next.js site build
 #   connectivity -> connectivity        relay TypeScript tests
 #   wysiwyg      -> wysiwyg-tests       editor bundle build/tests
-#   alpha        -> publish-alpha       signed macOS/Windows/Linux/Android build
+#
+# Alpha packaging is no longer part of PR CI; it is requested on demand with
+# the /alpha PR comment workflow.
 
 # Usage:
 #   ./packaging/ci-areas.sh --all
@@ -27,7 +29,7 @@
 # Prints one `<area>=true|false` line per area, ready for $GITHUB_OUTPUT.
 set -euo pipefail
 
-ALL_AREAS="linux macos windows ios android website connectivity wysiwyg alpha"
+ALL_AREAS="linux macos windows ios android website connectivity wysiwyg"
 # Areas that verify CI scheduling without waiting on the macOS runner pool.
 CI_ONLY_AREAS="linux windows android website connectivity wysiwyg"
 ON=" "
@@ -151,7 +153,7 @@ classify_path() {
   # Editing the workflow or these scripts is verified by the fast set below
   # unless the same change also touches real code.
   case "$path" in
-    .github/workflows/*|packaging/ci-areas.sh|packaging/ci-areas_test.sh|packaging/ci-gate.sh|packaging/ci-gate_test.sh)
+    .github/workflows/*|packaging/ci-areas.sh|packaging/ci-areas_test.sh|packaging/ci-gate.sh|packaging/ci-gate_test.sh|packaging/alpha-command.sh|packaging/alpha-command_test.sh|packaging/alpha-comment.sh|packaging/alpha-comment_test.sh|packaging/release-assets.sh|packaging/release-assets_test.sh)
       CI_SCRIPT_SEEN=1
       return 0
       ;;
@@ -180,14 +182,14 @@ classify_path() {
 
   case "$path" in
     go.mod|go.sum|VERSION)
-      enable linux macos windows alpha
+      enable linux macos windows
       enable_mobile
       return 0
       ;;
     liquidglass/*)
       # Pure-Go component module with no darwin-fenced code; Linux and Windows
       # already run its tests, so macOS adds no coverage.
-      enable linux windows alpha
+      enable linux windows
       return 0
       ;;
     connectivity/*)
@@ -207,7 +209,7 @@ classify_path() {
       return 0
       ;;
     packaging/*)
-      enable linux windows alpha
+      enable linux windows
       return 0
       ;;
     tests/*)
@@ -220,7 +222,7 @@ classify_path() {
       return 0
       ;;
     cmd/sonar/*)
-      enable linux macos windows alpha
+      enable linux macos windows
       return 0
       ;;
     plugins/wysiwyg/*)
@@ -228,12 +230,12 @@ classify_path() {
       return 0
       ;;
     plugins/vendor/wysiwyg/*)
-      enable linux windows alpha
+      enable linux windows
       enable_mobile
       return 0
       ;;
     plugins/*)
-      enable linux windows alpha
+      enable linux windows
       enable_mobile
       return 0
       ;;
@@ -241,7 +243,7 @@ classify_path() {
 
   if [[ "$path" == internal/* ]]; then
     # Every internal package is compiled into the desktop app and its tests.
-    enable linux windows alpha
+    enable linux windows
     if in_list "$path" ${MOBILE_PACKAGES}; then
       enable_mobile
     fi
@@ -266,7 +268,7 @@ classify_path() {
 
   case "$path" in
     cmd/*|*.go)
-      enable linux windows alpha
+      enable linux windows
       return 0
       ;;
     *)

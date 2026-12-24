@@ -27,7 +27,7 @@ expect_desktop() {
   shift
   local got
   got="$(areas_for "$@")"
-  [[ "$got" == *linux* && "$got" == *windows* && "$got" == *alpha* ]] || fail "${desc}: desktop areas missing (got '${got}')"
+  [[ "$got" == *linux* && "$got" == *windows* ]] || fail "${desc}: desktop areas missing (got '${got}')"
   [[ "$got" != *macos* ]] || fail "${desc}: macOS should not run (got '${got}')"
   [[ "$got" != *ios* ]] || fail "${desc}: iOS should not run (got '${got}')"
   [[ "$got" != *android* ]] || fail "${desc}: Android should not run (got '${got}')"
@@ -40,26 +40,29 @@ ci_only="linux windows android website connectivity wysiwyg "
 expect "workflow edit uses fast runners" "$ci_only" ".github/workflows/ci.yml"
 expect "classifier edit uses fast runners" "$ci_only" "packaging/ci-areas.sh"
 expect "gate edit uses fast runners" "$ci_only" "packaging/ci-gate.sh" "packaging/ci-gate_test.sh"
+expect "alpha command edit uses fast runners" "$ci_only" "packaging/alpha-command.sh"
+expect "alpha comment edit uses fast runners" "$ci_only" "packaging/alpha-comment.sh"
+expect "release assets edit uses fast runners" "$ci_only" "packaging/release-assets.sh"
 expect "CI edit plus docs stays fast" "$ci_only" \
   ".github/workflows/ci.yml" "README.md" ".changesets/x.md"
 expect "CI edit plus workflow-only files stays fast" "$ci_only" \
   ".github/workflows/e2e.yml" ".github/workflows/release-gate.yml"
 # A CI edit that also touches real code must keep that code's full coverage.
 expect "CI edit plus darwin code still runs macOS" \
-  "linux macos windows ios android alpha " \
+  "linux macos windows ios android " \
   ".github/workflows/ci.yml" "internal/nativetag/tags.go"
 expect "CI edit plus mobile code still runs iOS/Android" \
   "linux ios android " \
   ".github/workflows/ci.yml" "cmd/mobile/sonar.go"
 expect "CI edit plus desktop UI keeps desktop coverage" \
-  "linux windows alpha " \
+  "linux windows " \
   ".github/workflows/ci.yml" "internal/ui/mainwin/app.go"
 
 # --- always-on inputs ------------------------------------------------------
 
-expect "go.mod runs everything that compiles Go" "linux macos windows ios android alpha " "go.mod"
-expect "go.sum runs everything that compiles Go" "linux macos windows ios android alpha " "go.sum"
-expect "VERSION runs every Go build" "linux macos windows ios android alpha " "VERSION"
+expect "go.mod runs everything that compiles Go" "linux macos windows ios android " "go.mod"
+expect "go.sum runs everything that compiles Go" "linux macos windows ios android " "go.sum"
+expect "VERSION runs every Go build" "linux macos windows ios android " "VERSION"
 
 # --- documentation and repo metadata --------------------------------------
 
@@ -80,7 +83,7 @@ expect_desktop "packaging scripts" "packaging/windows/build-zip.sh" "packaging/m
 
 # The desktop entrypoint owns darwin-only wiring (menus, tray, permissions), so
 # it keeps the macOS suite even though it is not shared UI.
-expect "desktop entrypoint" "linux macos windows alpha " "cmd/sonar/main.go"
+expect "desktop entrypoint" "linux macos windows " "cmd/sonar/main.go"
 
 # --- macOS-specific code --------------------------------------------------
 
@@ -125,8 +128,8 @@ expect "Android project" "android " "android/app/build.gradle.kts" \
 expect "website" "website " "website/package.json" "website/src/app/page.tsx"
 expect "connectivity relay" "connectivity " "connectivity/src/index.ts"
 expect "WYSIWYG sources" "wysiwyg " "plugins/wysiwyg/src/md-entry.ts"
-expect "WYSIWYG vendor bundle" "linux windows ios android alpha " "plugins/vendor/wysiwyg/sonar-md.js"
-expect "built-in plugins" "linux windows ios android alpha " "plugins/embed.go" "plugins/markdown/manifest.json"
+expect "WYSIWYG vendor bundle" "linux windows ios android " "plugins/vendor/wysiwyg/sonar-md.js"
+expect "built-in plugins" "linux windows ios android " "plugins/embed.go" "plugins/markdown/manifest.json"
 expect "E2E suite" "linux macos windows " "tests/e2e/core_e2e_test.go"
 
 # --- dependency lists must match reality ---------------------------------
@@ -166,16 +169,16 @@ done < <(cd "$ROOT" && git ls-files '*_darwin*.go')
 
 # The full-suite verdict is what main, release/next and workflow_call use.
 all="$(cd "$ROOT" && "$AREAS" --all | sed -n 's/=true$//p' | tr '\n' ' ')"
-[[ "$all" == "linux macos windows ios android website connectivity wysiwyg alpha " ]] \
+[[ "$all" == "linux macos windows ios android website connectivity wysiwyg " ]] \
   || fail "--all should enable every area, got '${all}'"
 
 # Unknown inputs are treated as build-affecting instead of silently skipped.
 unknown="$(areas_for "tooling/new-thing.bin" 2>/dev/null)"
-[[ "$unknown" == "linux macos windows ios android website connectivity wysiwyg alpha " ]] \
+[[ "$unknown" == "linux macos windows ios android website connectivity wysiwyg " ]] \
   || fail "unknown path should run every area, got '${unknown}'"
 
 # Real git mode must emit a verdict for every area.
 verdict="$(cd "$ROOT" && "$AREAS" --base HEAD --head HEAD 2>/dev/null | wc -l | tr -d ' ')"
-[[ "$verdict" == "9" ]] || fail "git mode should emit 9 verdicts, got ${verdict}"
+[[ "$verdict" == "8" ]] || fail "git mode should emit 8 verdicts, got ${verdict}"
 
 echo "ok"

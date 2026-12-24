@@ -3,7 +3,7 @@
 每次改代码都按这个顺序做。不要跳步，也不要直接推 `main`。
 
 ```text
-开发 PR：新需求/缺陷 → 创建 Feature/Bug Issue → 开分支开发 → 本地单测 + 当前端验收 + 补自动化 E2E → 推送自动开 PR → GitHub Actions 全量单测 + 三端轻量 E2E → ALL PASS 后自动构建发布 Alpha →（仅 OS 原生特性按需用 Alpha 成品包在 VMPal 复验）→ ALL PASS 可合入
+开发 PR：新需求/缺陷 → 创建 Feature/Bug Issue → 开分支开发 → 本地单测 + 当前端验收 + 补自动化 E2E → 推送自动开 PR → GitHub Actions 按改动范围定向检查 + pr-gate →（仅 OS 原生特性按需评论 /alpha <平台> 构建 Alpha 后在 VMPal 复验）→ ALL PASS 可合入
 每日发版：每日发版 Issue + release/next PR → GitHub Actions 全量单测回归 + 多系统重型核心 E2E 回归 + Build Pre-version → ALL PASS → 每日 18:00 自动合入并发布正式版（关闭发版 Issue）
 ```
 
@@ -51,7 +51,7 @@
    - **本地核心 E2E 与当前端验收**：
      - 日常共享逻辑 / 共享 UI 改动**无需每个 PR 本地开 VMPal 虚拟机**，也无需提交截图进 Git 仓库。在本机（当前系统）对照 Issue 验收标准验证本次改动，并运行 `make e2e` 验证核心路径即可；跨端回归交由 PR CI 在 Linux / macOS / Windows 三端自动执行全量单测 + 轻量 `tests/e2e`。
      - 若本次改动属于核心用户路径，应顺手将可自动化的端到端用例补充进 `tests/e2e/`（`//go:build e2e`），让后续每个 PR 的三端 CI 与每日发版自动回归。
-     - **仅当改动涉及强 OS 原生特性**（窗口毛玻璃/标题栏/原生菜单、文件系统路径/权限/回收站、安装包/自更新、字体/高 DPI 渲染等）时，才按 [docs/multi-platform-testing.md](docs/multi-platform-testing.md) 在受影响的 VMPal 虚拟机中验收——推荐直接下载 PR 自动生成的 Alpha 包或每日 Pre-version 成品包验证（免 VM 内编译），结论和截图直接贴在 PR / Issue 评论，无需提交大体积截图进仓库。
+     - **仅当改动涉及强 OS 原生特性**（窗口毛玻璃/标题栏/原生菜单、文件系统路径/权限/回收站、安装包/自更新、字体/高 DPI 渲染等）时，才按 [docs/multi-platform-testing.md](docs/multi-platform-testing.md) 在受影响的 VMPal 虚拟机中验收——推荐在 PR 的 `pr-gate` 通过后评论 `/alpha <平台>` 按需生成 Alpha 包，或使用每日 Pre-version 成品包验证（免 VM 内编译），结论和截图直接贴在 PR / Issue 评论，无需提交大体积截图进仓库。
 
 4. 在第一次推送前新增 `.changesets/<slug>.md`：
 
@@ -81,8 +81,8 @@
 
    不要自己执行 `gh pr create`。推送后：
    - `Open PR` workflow 会开向 `main` 的 PR，正文包含单独一行的 `Closes #<编号>`，并在 Issue 下评论 PR 链接与验证摘要。
-   - `CI` workflow 会触发**全量单元测试回归**（Linux / macOS / Windows / Android / Connectivity / Website）、**三端轻量 `tests/e2e`**（复用现有 Linux / macOS / Windows Runner，不跑重型模拟器与系统索引）与 changeset 检查；若 PR 仅改动文档或非构建文件（`*.md`、`docs/**`、`.changesets/**`、`.agents/**`、`.cursor/**`、`LICENSE`），会自动跳过构建、单测与 Alpha 打包，仅做规范校验并在十余秒内放行 `pr-gate`。
-   - 仅当 `pr-gate`（全量单测 + 三端轻量 E2E + changeset 检查）**全部 PASS** 后，才自动构建并发布 Alpha 包（含 macOS `.dmg`/`.zip`、Windows `.zip`、Linux `.tar.gz`、Android 签名 `.apk`）并在 PR 下评论下载链接（纯文档 PR 不发 Alpha）。
+   - `CI` workflow 会根据 `packaging/ci-areas.sh` 对本次改动分类，**只运行受影响的检查**（Linux / macOS / Windows / iOS / Android / Connectivity / Website / WYSIWYG），并汇总到 `pr-gate`；未命中的平台 job 会跳过，纯文档改动只做分支与 changeset 校验。`main`、`release/next` 和 Release Gate 仍会运行全量检查。
+   - PR 默认**不再自动构建 Alpha**。需要成品包验收时，在 `pr-gate` 通过后评论 `/alpha macos`、`/alpha windows`、`/alpha linux`、`/alpha android` 或 `/alpha all`（仅仓库写权限成员可用）；`Alpha On Demand` workflow 会按请求的平台构建并评论实际产物的下载链接。只有请求 macOS 时才会占用 macOS 打包 runner；Pre-version 和正式版仍构建全部平台产物并上传 iOS TestFlight。
 
 6. 看结果：
 
