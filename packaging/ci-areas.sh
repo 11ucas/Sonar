@@ -76,7 +76,6 @@ enabled() {
 # coverage. Desktop-only packages (cmd/sonar, internal/ui/**, packaging) are
 # deliberately absent.
 MOBILE_PACKAGES="
-plugins
 internal/config
 internal/connectivity
 internal/daemon
@@ -90,6 +89,7 @@ internal/imageedit
 internal/index
 internal/nativeicon
 internal/nativetag
+internal/oplog
 internal/preview
 internal/provider
 internal/recent
@@ -102,6 +102,7 @@ internal/transfer
 internal/trash
 internal/updater
 internal/version
+plugins
 "
 
 # Packages whose runtime behaviour is macOS-specific (Finder tags and xattrs,
