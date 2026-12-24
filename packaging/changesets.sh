@@ -270,6 +270,7 @@ EOF
 }
 
 base=""
+base_branch=""
 head=""
 branch=""
 repo=""
@@ -285,6 +286,7 @@ parse_args() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --base) base="${2-}"; shift 2 ;;
+      --base-branch) base_branch="${2-}"; shift 2 ;;
       --head) head="${2-}"; shift 2 ;;
       --branch) branch="${2-}"; shift 2 ;;
       --repo) repo="${2-}"; shift 2 ;;
@@ -344,7 +346,10 @@ case "$cmd" in
     added_notes "$base" "$head"
     require_feature_note "$branch"
     read_changeset "$ROOT/$NOTE"
-    printf '## Summary\n\n%s\n\nCloses #%s\n\n## Test plan\n\n- [ ] CI 通过\n- [ ] 对照 Issue 里的验收标准核对过\n\n## 多系统验证\n\n' "$BODY" "$ISSUE"
+    # Issues stay open for integration-branch PRs; only the default branch closes them.
+    closing="Closes"
+    [[ -z "$base_branch" || "$base_branch" == "main" ]] || closing="Refs"
+    printf '## Summary\n\n%s\n\n%s #%s\n\n## Test plan\n\n- [ ] CI 通过\n- [ ] 对照 Issue 里的验收标准核对过\n\n## 多系统验证\n\n' "$BODY" "$closing" "$ISSUE"
     emit_verification "$head" "$repo" "$ISSUE"
     ;;
   verification)

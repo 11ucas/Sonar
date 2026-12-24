@@ -383,17 +383,18 @@ jobs:
         id: notes
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ vars.RELEASE_BASE || 'main' }}
         run: |
           set -euo pipefail
           channel="${{ inputs.channel }}"
           pr="${{ inputs.pr_number }}"
           base=""
           if [[ "$channel" == "alpha" ]]; then
-            git fetch origin main
-            base="origin/main"
+            git fetch origin "${BASE_REF}"
+            base="origin/${BASE_REF}"
             if [[ -z "$pr" ]]; then
               for _ in 1 2 3 4 5 6; do
-                pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "${{ inputs.branch }}" --base main --state open --json number --jq '.[0].number // empty')"
+                pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "${{ inputs.branch }}" --base "${BASE_REF}" --state open --json number --jq '.[0].number // empty')"
                 [[ -n "$pr" ]] && break
                 sleep 5
               done

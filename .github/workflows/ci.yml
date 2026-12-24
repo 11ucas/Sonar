@@ -55,6 +55,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
+          BASE_REF: ${{ vars.RELEASE_BASE || 'main' }}
         run: |
           set -euo pipefail
           verdicts="$(mktemp)"
@@ -63,10 +64,11 @@ jobs:
             ./packaging/ci-areas.sh --all > "${verdicts}"
           else
             # Feature/fix branches always compare the whole branch against the
-            # merge base with main, so a follow-up push cannot hide platform
-            # work that is still part of the pull request.
-            git fetch --quiet --filter=blob:none origin main
-            ./packaging/ci-areas.sh --base origin/main --head HEAD > "${verdicts}"
+            # merge base with the target base branch (RELEASE_BASE, default main),
+            # so a follow-up push cannot hide platform work that is still part of
+            # the pull request.
+            git fetch --quiet --filter=blob:none origin "${BASE_REF}"
+            ./packaging/ci-areas.sh --base "origin/${BASE_REF}" --head HEAD > "${verdicts}"
           fi
           cat "${verdicts}"
           cat "${verdicts}" >> "$GITHUB_OUTPUT"
@@ -411,10 +413,11 @@ jobs:
       - name: Require branch name and changeset
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ vars.RELEASE_BASE || 'main' }}
         run: |
-          git fetch origin main
+          git fetch origin "${BASE_REF}"
           ./packaging/changesets.sh check \
-            --base origin/main \
+            --base "origin/${BASE_REF}" \
             --head HEAD \
             --branch "${{ github.ref_name }}" \
             --repo "${{ github.repository }}" \

@@ -25,8 +25,9 @@ jobs:
       - name: Require branch name and changeset
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ vars.RELEASE_BASE || 'main' }}
         run: |
-          base_ref="main"
+          base_ref="${BASE_REF}"
           branch="${{ github.ref_name }}"
           git fetch origin "$base_ref"
           ./packaging/changesets.sh check \
