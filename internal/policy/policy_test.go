@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -254,10 +255,61 @@ func TestGuardSecretFilesDenylist(t *testing.T) {
 			t.Errorf("%q err = %v, want allowed", p, err)
 		}
 	}
-	for _, root := range []string{"/etc/passwd", "/usr/bin/env", "/System/Library/x", "/bin/sh"} {
+	// System-directory paths are platform-specific: on Windows a leading "/"
+	// is drive-relative and canonicalizes under the home directory, so assert
+	// the actual system roots for the host OS here.
+	var systemPaths []string
+	if runtime.GOOS == "windows" {
+		systemRoot := os.Getenv("SystemRoot")
+		if systemRoot == "" {
+			systemRoot = `C:\Windows`
+		}
+		systemPaths = []string{
+			filepath.Join(systemRoot, "System32", "drivers", "etc", "hosts"),
+			filepath.Join(systemRoot, "win.ini"),
+			`C:\Program Files\Common Files\x`,
+			`C:\Program Files (x86)\Common Files\x`,
+		}
+	} else {
+		systemPaths = []string{"/etc/passwd", "/usr/bin/env", "/System/Library/x", "/bin/sh"}
+	}
+	for _, root := range systemPaths {
 		if _, err := g.CheckPath("local", root, false); !errors.Is(err, ErrSensitivePathBlocked) {
 			t.Errorf("system path %q err = %v, want ErrSensitivePathBlocked", root, err)
 		}
+	}
+}
+
+// TestSensitiveSystemDirsPlatformIndependent exercises the denylist matching
+// for both Unix and Windows system roots on every host OS, independent of
+// filepath semantics.
+func TestSensitiveSystemDirsPlatformIndependent(t *testing.T) {
+	env := newTestEnv(t)
+	cases := []struct {
+		name string
+		goos string
+		path string
+	}{
+		{"darwin etc", "darwin", "/etc/passwd"},
+		{"darwin system", "darwin", "/System/Library/CoreServices"},
+		{"linux usr", "linux", "/usr/bin/env"},
+		{"linux bin", "linux", "/bin/sh"},
+		{"windows dir", "windows", `C:\Windows\System32\cmd.exe`},
+		{"windows dir lower", "windows", `c:\windows\system32\cmd.exe`},
+		{"windows program files", "windows", `C:\Program Files\App\x.exe`},
+		{"windows program files x86", "windows", `C:\Program Files (x86)\App\x.exe`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewGuard(GuardOptions{
+				Config: localReadWritePolicy(env.home), HomeDir: env.home,
+				ConfigDir: env.configDir, DataDir: env.dataDir, GOOS: tc.goos,
+			})
+			category, blocked := g.matchSensitive(tc.path, true)
+			if !blocked || category != categorySystemDirs {
+				t.Fatalf("matchSensitive(%q) = %q, %v; want %q, true", tc.path, category, blocked, categorySystemDirs)
+			}
+		})
 	}
 }
 
