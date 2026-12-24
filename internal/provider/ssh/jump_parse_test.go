@@ -7,7 +7,9 @@ import (
 )
 
 func TestParseJumpHostsAddressForms(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	p := New(Config{Addr: "target.example.com:22", User: "default"})
 	p.cfg.ProxyJump = "jump,ops@bastion.example.com:2222,[::1]:2200,sonar@10.0.0.5"
 	jumps, err := p.parseJumpHosts()
@@ -33,6 +35,7 @@ func TestParseJumpHostsAddressForms(t *testing.T) {
 func TestParseJumpHostsResolvesConfigAlias(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	sshDir := filepath.Join(home, ".ssh")
 	if err := os.MkdirAll(sshDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -55,7 +58,7 @@ func TestParseJumpHostsResolvesConfigAlias(t *testing.T) {
 		t.Fatalf("jumps = %+v", jumps)
 	}
 	if jumps[0].Addr != "192.0.2.10:2201" || jumps[0].User != "jumper" ||
-		jumps[0].KeyPath != filepath.Join(home, ".ssh", "id_jump") {
+		filepath.Clean(jumps[0].KeyPath) != filepath.Join(home, ".ssh", "id_jump") {
 		t.Fatalf("alias not resolved: %+v", jumps[0])
 	}
 }

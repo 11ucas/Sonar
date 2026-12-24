@@ -13,6 +13,7 @@ import (
 func TestSSHConfigImportBackfillsEditableFields(t *testing.T) {
 	app, _, home := newSettingsDevicesTestApp(t)
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	sshDir := filepath.Join(home, ".ssh")
 	if err := os.MkdirAll(sshDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -40,7 +41,7 @@ func TestSSHConfigImportBackfillsEditableFields(t *testing.T) {
 	if app.addHostName != "prod-api" ||
 		app.addHostEndpoint != "api.internal.example.com:2222" ||
 		app.addHostSSHUser != "deploys" ||
-		app.addHostSSHKey != filepath.Join(home, ".ssh", "prod_ed25519") ||
+		filepath.Clean(app.addHostSSHKey) != filepath.Join(home, ".ssh", "prod_ed25519") ||
 		app.addHostSSHProxyJump != "bastion" {
 		t.Fatalf("import backfill mismatch: name=%q endpoint=%q user=%q key=%q jump=%q",
 			app.addHostName, app.addHostEndpoint, app.addHostSSHUser, app.addHostSSHKey, app.addHostSSHProxyJump)

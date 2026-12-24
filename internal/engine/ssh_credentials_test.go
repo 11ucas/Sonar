@@ -27,6 +27,7 @@ func TestLegacySSHPasswordMigratesToKeychainAfterRestore(t *testing.T) {
 	defer stop()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	sshDir := filepath.Join(home, ".ssh")
 	if err := os.MkdirAll(sshDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -148,6 +149,7 @@ func TestSSHPasswordStaysInKeychainWhenStoreUnavailable(t *testing.T) {
 	defer stop()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	knownHosts := filepath.Join(home, ".ssh", "known_hosts")
 	if err := os.MkdirAll(filepath.Dir(knownHosts), 0o700); err != nil {
 		t.Fatal(err)
