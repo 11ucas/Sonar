@@ -23,6 +23,7 @@ import (
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
+	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
 	spacepkg "github.com/11ucas/sonar/internal/space"
@@ -278,6 +279,10 @@ type App struct {
 	addHostSSHKey           string
 	addHostSSHPass          string
 	addHostSSHRoot          string
+	addHostSSHProxyJump     string
+	addHostSSHImportAlias   string
+	addHostSSHKeyPassphrase string
+	addHostSSHKeyPersist    bool
 	addHostSSHHasPassword   bool
 	addHostSSHClearPass     bool
 	addHostS3HasCredentials bool
@@ -292,6 +297,9 @@ type App struct {
 	pairingErr              string
 	confirmHostRemovalFn    func(name string) bool
 	pickSSHKeyFn            func(defaultPath string) (string, error)
+	sshConfigHosts          []sshprov.SSHConfigHost
+	sshConfigLoadErr        string
+	sshConfigLoaded         bool
 
 	// Keyboard shortcuts cheat sheet modal
 	shortcutsOpen  bool
