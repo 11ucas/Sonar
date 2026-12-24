@@ -11,6 +11,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/11ucas/sonar/internal/config"
@@ -47,7 +49,7 @@ func TestE2ESSHHostKeyTOFUAndRotation(t *testing.T) {
 	defer eng.Close()
 
 	knownHosts := filepath.Join(t.TempDir(), "known_hosts")
-	remoteDir := path.Clean(filepath.ToSlash(remoteRoot))
+	remoteDir := sftpVirtualPath(remoteRoot)
 	sshCfg := sshprov.Config{
 		Name:           "e2e-tofu",
 		Addr:           addr,
@@ -101,6 +103,17 @@ func TestE2ESSHHostKeyTOFUAndRotation(t *testing.T) {
 	if _, err := eng.UpdateSSHHost(ctx, hostID, sshCfg, engine.SecretKeep); err != nil {
 		t.Fatalf("replace + reconnect failed: %v", err)
 	}
+}
+
+// sftpVirtualPath converts a native server root into the absolute POSIX-style
+// path the SFTP protocol exposes. On Windows, pkg/sftp maps "/C:/dir" to
+// "C:\dir"; a bare "C:/dir" would instead be treated as relative to workDir.
+func sftpVirtualPath(native string) string {
+	virtual := filepath.ToSlash(native)
+	if runtime.GOOS == "windows" && !path.IsAbs(virtual) {
+		virtual = "/" + strings.TrimLeft(virtual, "/")
+	}
+	return path.Clean(virtual)
 }
 
 func startE2ESSHServer(t *testing.T, root string) (string, func(ssh.Signer), func()) {
