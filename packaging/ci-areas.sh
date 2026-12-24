@@ -75,6 +75,7 @@ enabled() {
 # deliberately absent.
 MOBILE_PACKAGES="
 plugins
+internal/appresources
 internal/config
 internal/connectivity
 internal/daemon

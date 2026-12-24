@@ -55,8 +55,16 @@ type ClientSpec struct {
 var ErrUnknownClient = errors.New("mcp/clientcfg: unknown client")
 
 // ResolveBinaryPath prefers exePath and falls back to the running executable.
+// On Windows, POSIX-style paths such as "/Applications/Sonar.app/..." or
+// "/usr/local/bin/sonar" are drive-relative and must be anchored to the
+// current drive before calling filepath.Abs.
 func ResolveBinaryPath(exePath, goos string) string {
 	if p := strings.TrimSpace(exePath); p != "" {
+		if goos == "windows" && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") {
+			if cwd, err := os.Getwd(); err == nil && len(cwd) >= 2 && cwd[1] == ':' {
+				p = cwd[:2] + p
+			}
+		}
 		if abs, err := filepath.Abs(p); err == nil {
 			p = abs
 		}
