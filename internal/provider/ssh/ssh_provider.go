@@ -36,6 +36,11 @@ type Config struct {
 	Password string `json:"password,omitempty"`
 	RootDir  string `json:"rootDir,omitempty"`
 	HostOS   string `json:"hostOS,omitempty"`
+
+	// KnownHostsPath and HostKeyCallback are runtime overrides for tests and
+	// embedding. They are intentionally never persisted.
+	KnownHostsPath  string              `json:"-"`
+	HostKeyCallback ssh.HostKeyCallback `json:"-"`
 }
 
 // Provider implements provider.FileProvider over standard SSH/SFTP with zero remote installation.
@@ -142,10 +147,17 @@ func (p *Provider) ensureClient(ctx context.Context) (*sftp.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	hostKeyCallback := p.cfg.HostKeyCallback
+	if hostKeyCallback == nil {
+		hostKeyCallback, _, err = NewHostKeyCallback(p.cfg.KnownHostsPath, p.cfg.Addr)
+		if err != nil {
+			return nil, err
+		}
+	}
 	sshCfg := &ssh.ClientConfig{
 		User:            p.cfg.User,
 		Auth:            auths,
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // v0.3 MVP; production known_hosts verification can be layered on top
+		HostKeyCallback: hostKeyCallback,
 		Timeout:         10 * time.Second,
 	}
 

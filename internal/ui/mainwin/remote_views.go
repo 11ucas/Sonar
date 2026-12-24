@@ -199,6 +199,12 @@ func (a *App) submitAddHost() {
 		finish := func() {
 			a.addHostBusy = false
 			if err != nil {
+				if challenge := newSSHHostKeyChallenge(err); challenge != nil {
+					a.resolveSSHHostKeyChallenge(context.Background(), challenge, func() {
+						a.submitAddHost()
+					})
+					return
+				}
 				a.addHostErr = err.Error()
 				return
 			}
@@ -302,6 +308,12 @@ func (a *App) submitEditHost() {
 		finish := func() {
 			a.addHostBusy = false
 			if err != nil {
+				if challenge := newSSHHostKeyChallenge(err); challenge != nil {
+					a.resolveSSHHostKeyChallenge(context.Background(), challenge, func() {
+						a.submitEditHost()
+					})
+					return
+				}
 				a.addHostErr = err.Error()
 				return
 			}

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -393,12 +394,14 @@ func TestUpdateSSHHostKeepsAndClearsSavedPassword(t *testing.T) {
 	defer stop()
 
 	p, err := eng.AddSSHHost(context.Background(), sshprov.Config{
-		Name:     "ssh-prod",
-		Addr:     addr,
-		User:     "sonar",
-		KeyPath:  keyPath,
-		Password: "saved-password",
-		RootDir:  root,
+		Name:            "ssh-prod",
+		Addr:            addr,
+		User:            "sonar",
+		KeyPath:         keyPath,
+		Password:        "saved-password",
+		RootDir:         root,
+		KnownHostsPath:  filepath.Join(t.TempDir(), "known_hosts"),
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -451,6 +454,77 @@ func TestUpdateSSHHostKeepsAndClearsSavedPassword(t *testing.T) {
 	}
 }
 
+func TestEngineSSHHostKeyUnknownTrustAndMismatchReplace(t *testing.T) {
+	eng, _ := newDeviceTestEngine(t)
+	root := t.TempDir()
+	addr, keyPath, setHostKey, stop := startRotatingDeviceSSHServer(t, root)
+	defer stop()
+	knownHosts := filepath.Join(t.TempDir(), "known_hosts")
+	ctx := context.Background()
+	cfg := sshprov.Config{
+		Name:           "tofu",
+		Addr:           addr,
+		User:           "sonar",
+		KeyPath:        keyPath,
+		RootDir:        root,
+		KnownHostsPath: knownHosts,
+	}
+
+	_, err := eng.AddSSHHost(ctx, cfg)
+	var unknown *sshprov.HostKeyUnknownError
+	if !errors.As(err, &unknown) {
+		t.Fatalf("AddSSHHost must preserve HostKeyUnknownError, got %v", err)
+	}
+	if err := eng.TrustSSHHostKey(unknown.KnownHostsPath, unknown.Addr, unknown.AuthorizedKeyLine); err != nil {
+		t.Fatal(err)
+	}
+	host, err := eng.AddSSHHost(ctx, cfg)
+	if err != nil {
+		t.Fatalf("AddSSHHost after trusting the key failed: %v", err)
+	}
+	hostID := host.HostID()
+	if err := host.Close(); err != nil {
+		t.Fatal(err)
+	}
+	closed := sshprov.New(cfg)
+	closedCfg := closed.Config()
+	closedCfg.HostKeyCallback = nil
+	closed = sshprov.New(closedCfg)
+	eng.Registry.Register(closed)
+
+	_, newPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newSigner, err := ssh.NewSignerFromKey(newPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setHostKey(newSigner)
+
+	state, err := eng.GetHostEditState(ctx, hostID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := *state.SSH
+	edit.Name = "tofu-renamed"
+	edit.RootDir = filepath.Join(root, "edited-root")
+	_, err = eng.UpdateSSHHost(ctx, hostID, edit, SecretKeep)
+	var mismatch *sshprov.HostKeyMismatchError
+	if !errors.As(err, &mismatch) {
+		t.Fatalf("UpdateSSHHost must preserve HostKeyMismatchError, got %v", err)
+	}
+	if mismatch.KnownHostsPath != knownHosts || mismatch.AuthorizedKeyLine == "" {
+		t.Fatalf("unexpected mismatch payload: %+v", mismatch)
+	}
+	if err := eng.ReplaceSSHHostKey(mismatch.KnownHostsPath, mismatch.Addr, mismatch.AuthorizedKeyLine); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.UpdateSSHHost(ctx, hostID, edit, SecretKeep); err != nil {
+		t.Fatalf("UpdateSSHHost after replacing the key failed: %v", err)
+	}
+}
+
 func readSSHHostConfig(t *testing.T, st *store.Store, hostID provider.HostID) sshprov.Config {
 	t.Helper()
 	hosts, err := st.ListHosts(context.Background())
@@ -471,6 +545,11 @@ func readSSHHostConfig(t *testing.T, st *store.Store, hostID provider.HostID) ss
 }
 
 func startDeviceSSHServer(t *testing.T, root string) (string, string, func()) {
+	addr, keyPath, _, stop := startRotatingDeviceSSHServer(t, root)
+	return addr, keyPath, stop
+}
+
+func startRotatingDeviceSSHServer(t *testing.T, root string) (string, string, func(ssh.Signer), func()) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -484,15 +563,24 @@ func startDeviceSSHServer(t *testing.T, root string) (string, string, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &ssh.ServerConfig{
-		PublicKeyCallback: func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-			if conn.User() == "sonar" && bytes.Equal(key.Marshal(), allowed.Marshal()) {
-				return &ssh.Permissions{}, nil
-			}
-			return nil, os.ErrPermission
-		},
+	var hostMu sync.RWMutex
+	hostSigners := []ssh.Signer{hostSigner}
+	serverConfig := func() *ssh.ServerConfig {
+		cfg := &ssh.ServerConfig{
+			PublicKeyCallback: func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+				if conn.User() == "sonar" && bytes.Equal(key.Marshal(), allowed.Marshal()) {
+					return &ssh.Permissions{}, nil
+				}
+				return nil, os.ErrPermission
+			},
+		}
+		hostMu.RLock()
+		for _, signer := range hostSigners {
+			cfg.AddHostKey(signer)
+		}
+		hostMu.RUnlock()
+		return cfg
 	}
-	cfg.AddHostKey(hostSigner)
 
 	block, err := ssh.MarshalPrivateKey(priv, "")
 	if err != nil {
@@ -515,7 +603,7 @@ func startDeviceSSHServer(t *testing.T, root string) (string, string, func()) {
 			}
 			go func(raw net.Conn) {
 				defer raw.Close()
-				_, chans, reqs, err := ssh.NewServerConn(raw, cfg)
+				_, chans, reqs, err := ssh.NewServerConn(raw, serverConfig())
 				if err != nil {
 					return
 				}
@@ -546,7 +634,12 @@ func startDeviceSSHServer(t *testing.T, root string) (string, string, func()) {
 			}(conn)
 		}
 	}()
-	return ln.Addr().String(), keyPath, func() { _ = ln.Close() }
+	setHostKey := func(signer ssh.Signer) {
+		hostMu.Lock()
+		hostSigners = []ssh.Signer{signer}
+		hostMu.Unlock()
+	}
+	return ln.Addr().String(), keyPath, setHostKey, func() { _ = ln.Close() }
 }
 
 func TestRemoveHostEmitsRemovedAndClearsSessionCredentials(t *testing.T) {

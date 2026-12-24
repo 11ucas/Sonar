@@ -285,6 +285,9 @@ type modalOptions struct {
 	dismissOnBackdrop bool
 	radius            float32
 	liquidGlassShell  bool
+	// forceBackdrop disables click-through on the backdrop. Used while a
+	// stacked confirmation needs to keep the host editor open beneath it.
+	forceBackdrop bool
 }
 
 // viewModal renders the standard opaque dialog modal. Callers that need a
@@ -312,17 +315,20 @@ func (a *App) viewModalWithOptions(c *ui.Context, key string, open *bool, quick 
 
 	dismissed := false
 	ui.Overlay(c, func() {
-		ui.Box(c.Key(key + ":backdrop")).
+		backdrop := ui.Box(c.Key(key + ":backdrop")).
 			Absolute().Left(0).Top(0).Right(0).Bottom(0).
 			Background(ui.RGBA(0, 0, 0, 0.30)).
-			PassThrough().
 			Transition(backdropTr)
+		if !options.forceBackdrop {
+			backdrop.PassThrough()
+		}
 
 		stage := ui.Box(c.Key(key + ":stage")).
 			Absolute().Left(0).Top(0).Right(0).Bottom(0).
 			Center().Modal().
 			Transition(panelTr)
-		if (options.dismissOnBackdrop && stage.Clicked()) || stage.OverlayShortcut(0, ui.KeyEscape) {
+		if (options.dismissOnBackdrop && stage.Clicked()) ||
+			(stage.OverlayShortcut(0, ui.KeyEscape) && !options.forceBackdrop) {
 			*open = false
 			dismissed = true
 		}

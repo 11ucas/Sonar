@@ -178,12 +178,15 @@ func TestSSHProbeDefaultFavoritesLinuxXDGAndFiltering(t *testing.T) {
 	addr, stop := startProbeSFTPServer(t, root, "Linux", true)
 	defer stop()
 	ctx := context.Background()
+	knownHosts, insecureKey := insecureTestHostKey(t)
 	p := New(Config{
-		Name:     "prod",
-		Addr:     addr,
-		User:     "sonar",
-		Password: "secret-pass",
-		RootDir:  root,
+		Name:            "prod",
+		Addr:            addr,
+		User:            "sonar",
+		Password:        "secret-pass",
+		RootDir:         root,
+		KnownHostsPath:  knownHosts,
+		HostKeyCallback: insecureKey,
 	})
 	defer p.Close()
 	if err := p.Connect(ctx); err != nil {
@@ -244,12 +247,15 @@ func TestSSHProbeDefaultFavoritesCustomRoot(t *testing.T) {
 	addr, stop := startProbeSFTPServer(t, root, "Linux", true)
 	defer stop()
 	ctx := context.Background()
+	knownHosts, insecureKey := insecureTestHostKey(t)
 	p := New(Config{
-		Name:     "custom-root",
-		Addr:     addr,
-		User:     "sonar",
-		Password: "secret-pass",
-		RootDir:  sub,
+		Name:            "custom-root",
+		Addr:            addr,
+		User:            "sonar",
+		Password:        "secret-pass",
+		RootDir:         sub,
+		KnownHostsPath:  knownHosts,
+		HostKeyCallback: insecureKey,
 	})
 	defer p.Close()
 	if err := p.Connect(ctx); err != nil {
@@ -285,12 +291,15 @@ func TestSSHProbeDefaultFavoritesDarwinCustomRootOmitsApplications(t *testing.T)
 	addr, stop := startProbeSFTPServer(t, root, "Darwin", true)
 	defer stop()
 	ctx := context.Background()
+	knownHosts, insecureKey := insecureTestHostKey(t)
 	p := New(Config{
-		Name:     "mac-root",
-		Addr:     addr,
-		User:     "sonar",
-		Password: "secret-pass",
-		RootDir:  sub,
+		Name:            "mac-root",
+		Addr:            addr,
+		User:            "sonar",
+		Password:        "secret-pass",
+		RootDir:         sub,
+		KnownHostsPath:  knownHosts,
+		HostKeyCallback: insecureKey,
 	})
 	defer p.Close()
 	if err := p.Connect(ctx); err != nil {
@@ -318,12 +327,15 @@ func TestSSHProbeDefaultFavoritesUnsupportedOS(t *testing.T) {
 	addr, stop := startProbeSFTPServer(t, root, "FreeBSD", true)
 	defer stop()
 	ctx := context.Background()
+	knownHosts, insecureKey := insecureTestHostKey(t)
 	p := New(Config{
-		Name:     "bsd",
-		Addr:     addr,
-		User:     "sonar",
-		Password: "secret-pass",
-		RootDir:  root,
+		Name:            "bsd",
+		Addr:            addr,
+		User:            "sonar",
+		Password:        "secret-pass",
+		RootDir:         root,
+		KnownHostsPath:  knownHosts,
+		HostKeyCallback: insecureKey,
 	})
 	defer p.Close()
 	if err := p.Connect(ctx); err != nil {
