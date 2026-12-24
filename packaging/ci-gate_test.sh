@@ -67,6 +67,9 @@ expect_pass "main push ignores changeset-check" \
 expect_fail "required job skipped" RES_IOS=skipped
 expect_fail "required job failed" RES_MACOS=failure
 expect_fail "required job cancelled" RES_ANDROID=cancelled
+expect_fail "required job abandoned (runner never picked it up)" RES_IOS=abandoned
+expect_fail "required job startup_failure" RES_IOS=startup_failure
+expect_fail "required job neutral" RES_IOS=neutral
 expect_fail "unexpected run when not required" AREA_MACOS=false
 expect_fail "skipped job on a docs-only PR still runs" \
   RES_LINUX=skipped AREA_LINUX=false RES_MACOS=success AREA_MACOS=false

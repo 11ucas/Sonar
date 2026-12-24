@@ -148,6 +148,19 @@ jobs:
       - name: Run lightweight core E2E suite (macOS)
         run: CGO_ENABLED=0 go test -tags=e2e -v -count=1 ./tests/e2e/...
 
+  # The macOS runner pool is the scarce resource. ios-unit-tests deliberately
+  # avoids it while the macOS unit suite is still running, so a wide-reaching
+  # PR does not queue the Xcode job behind (and starve it for) the Go suite.
+  macos-suite-done:
+    needs: macos-native-tags
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Release the macOS slot for ios-unit-tests
+        run: |
+          echo "macos-native-tags result=${{ needs.macos-native-tags.result }}"
+
   windows-unit-tests:
     needs: changes
     if: needs.changes.outputs.windows == 'true'
@@ -331,7 +344,7 @@ jobs:
           fi
 
   ios-unit-tests:
-    needs: changes
+    needs: [changes, macos-suite-done]
     if: needs.changes.outputs.ios == 'true'
     runs-on: macos-latest
     timeout-minutes: 45
