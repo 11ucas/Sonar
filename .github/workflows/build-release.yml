@@ -37,6 +37,11 @@ on:
         required: false
         default: ""
         type: string
+      platforms:
+        description: "Comma-separated platforms for alpha builds (macos,linux,windows,android); preversion/main always build everything"
+        required: false
+        default: "macos,linux,windows,android"
+        type: string
 
 permissions:
   actions: write
@@ -45,24 +50,20 @@ permissions:
   issues: write
 
 jobs:
-  package-and-publish:
+  # Only macOS packaging needs the scarce macOS runner. iOS TestFlight builds
+  # (preversion/main only) share this runner so full releases do not hold two
+  # macOS runners at once.
+  package-macos:
+    if: ${{ inputs.channel != 'alpha' || contains(inputs.platforms, 'macos') }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.commit }}
-          fetch-depth: 0
-          fetch-tags: true
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-
-      - name: Install NSIS (Windows installer cross-build)
-        run: |
-          if ! command -v makensis >/dev/null 2>&1; then
-            brew install nsis
-          fi
 
       - name: Set up macOS code signing
         env:
@@ -74,20 +75,109 @@ jobs:
           SONAR_MACOS_NOTARY_ISSUER_ID: ${{ secrets.SONAR_MACOS_NOTARY_ISSUER_ID }}
         run: ./packaging/macos/ci-signing.sh setup
 
-      - name: Package macOS and Linux release artifacts
+      - name: Package macOS release artifacts
         env:
           SONAR_NOTARIZE: "1"
         run: |
+          set -euo pipefail
           rm -rf dist
           VERSION="${{ inputs.version }}"
           ./packaging/macos/build-app.sh arm64 "${VERSION}"
           ./packaging/macos/build-app.sh amd64 "${VERSION}"
-          ./packaging/linux/build-tarball.sh amd64 "${VERSION}"
-          ./packaging/linux/build-tarball.sh arm64 "${VERSION}"
 
       - name: Clean up macOS code signing
         if: always()
         run: ./packaging/macos/ci-signing.sh cleanup
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonar-package-macos
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+
+      - name: Check iOS signing configuration
+        id: ios-signing-check
+        if: ${{ inputs.channel != 'alpha' }}
+        env:
+          SONAR_IOS_CERT_P12_B64: ${{ secrets.SONAR_IOS_CERT_P12_B64 }}
+        run: |
+          if [ -n "${SONAR_IOS_CERT_P12_B64:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::iOS signing secrets are not configured; skipping TestFlight upload."
+          fi
+
+      - name: Set up iOS code signing
+        if: steps.ios-signing-check.outputs.enabled == 'true'
+        env:
+          SONAR_IOS_CERT_P12_B64: ${{ secrets.SONAR_IOS_CERT_P12_B64 }}
+          SONAR_IOS_CERT_PASSWORD: ${{ secrets.SONAR_IOS_CERT_PASSWORD }}
+          SONAR_IOS_PROFILE_B64: ${{ secrets.SONAR_IOS_PROFILE_B64 }}
+          SONAR_APPSTORE_CONNECT_KEY_P8_B64: ${{ secrets.SONAR_APPSTORE_CONNECT_KEY_P8_B64 }}
+        run: ./ios/ci-signing.sh setup
+
+      - name: Build and upload iOS to TestFlight
+        if: steps.ios-signing-check.outputs.enabled == 'true'
+        env:
+          SONAR_IOS_TEAM_ID: ${{ vars.SONAR_IOS_TEAM_ID || '3R35JXWR94' }}
+          SONAR_IOS_PROFILE_NAME: ${{ vars.SONAR_IOS_PROFILE_NAME || 'Sonar App Store Distribution' }}
+          SONAR_APPSTORE_CONNECT_KEY_ID: ${{ secrets.SONAR_APPSTORE_CONNECT_KEY_ID }}
+          SONAR_APPSTORE_CONNECT_ISSUER_ID: ${{ secrets.SONAR_APPSTORE_CONNECT_ISSUER_ID }}
+          MARKETING_VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: ./ios/package-ios.sh
+
+      - name: Clean up iOS code signing
+        if: always() && steps.ios-signing-check.outputs.enabled == 'true'
+        run: ./ios/ci-signing.sh cleanup
+
+  package-linux:
+    if: ${{ inputs.channel != 'alpha' || contains(inputs.platforms, 'linux') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Package Linux release artifacts
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          VERSION="${{ inputs.version }}"
+          ./packaging/linux/build-tarball.sh amd64 "${VERSION}"
+          ./packaging/linux/build-tarball.sh arm64 "${VERSION}"
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonar-package-linux
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  package-windows:
+    if: ${{ inputs.channel != 'alpha' || contains(inputs.platforms, 'windows') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install NSIS (Windows installer cross-build)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nsis
 
       - name: Build Windows binaries
         run: |
@@ -186,6 +276,27 @@ jobs:
         if: always()
         run: rm -rf dist/windows-binaries dist/windows-binaries-signed dist/windows-installers dist/windows-installers-signed
 
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonar-package-windows
+          path: |
+            dist/*.zip
+            dist/*.exe
+          if-no-files-found: error
+
+  package-android:
+    if: ${{ inputs.channel != 'alpha' || contains(inputs.platforms, 'android') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -214,50 +325,59 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK"
           cp "$APK" "dist/Sonar-${SONAR_ANDROID_VERSION}-android.apk"
 
-      - name: Check iOS signing configuration
-        id: ios-signing-check
-        if: ${{ inputs.channel != 'alpha' }}
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonar-package-android
+          path: dist/Sonar-*-android.apk
+          if-no-files-found: error
+
+  publish:
+    needs: [package-macos, package-linux, package-windows, package-android]
+    # Skipped platform jobs are expected for a subset Alpha build; publish only
+    # when every platform job that ran succeeded and nothing was cancelled.
+    if: ${{ always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    # Serialize publications so two on-demand Alpha runs cannot race while
+    # rewriting the alpha-builds branch.
+    concurrency:
+      group: sonar-release-publish-${{ inputs.channel == 'alpha' && 'alpha-site' || inputs.channel }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: sonar-package-*
+          path: dist
+          merge-multiple: true
+
+      - name: Verify release artifacts and generate SHA256SUMS.txt
         env:
-          SONAR_IOS_CERT_P12_B64: ${{ secrets.SONAR_IOS_CERT_P12_B64 }}
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          PLATFORMS: ${{ inputs.platforms }}
         run: |
-          if [ -n "${SONAR_IOS_CERT_P12_B64:-}" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::iOS signing secrets are not configured; skipping TestFlight upload."
-          fi
-
-      - name: Set up iOS code signing
-        if: steps.ios-signing-check.outputs.enabled == 'true'
-        env:
-          SONAR_IOS_CERT_P12_B64: ${{ secrets.SONAR_IOS_CERT_P12_B64 }}
-          SONAR_IOS_CERT_PASSWORD: ${{ secrets.SONAR_IOS_CERT_PASSWORD }}
-          SONAR_IOS_PROFILE_B64: ${{ secrets.SONAR_IOS_PROFILE_B64 }}
-          SONAR_APPSTORE_CONNECT_KEY_P8_B64: ${{ secrets.SONAR_APPSTORE_CONNECT_KEY_P8_B64 }}
-        run: ./ios/ci-signing.sh setup
-
-      - name: Build and upload iOS to TestFlight
-        if: steps.ios-signing-check.outputs.enabled == 'true'
-        env:
-          SONAR_IOS_TEAM_ID: ${{ vars.SONAR_IOS_TEAM_ID || '3R35JXWR94' }}
-          SONAR_IOS_PROFILE_NAME: ${{ vars.SONAR_IOS_PROFILE_NAME || 'Sonar App Store Distribution' }}
-          SONAR_APPSTORE_CONNECT_KEY_ID: ${{ secrets.SONAR_APPSTORE_CONNECT_KEY_ID }}
-          SONAR_APPSTORE_CONNECT_ISSUER_ID: ${{ secrets.SONAR_APPSTORE_CONNECT_ISSUER_ID }}
-          MARKETING_VERSION: ${{ inputs.version }}
-          BUILD_NUMBER: ${{ github.run_number }}
-        run: ./ios/package-ios.sh
-
-      - name: Clean up iOS code signing
-        if: always() && steps.ios-signing-check.outputs.enabled == 'true'
-        run: ./ios/ci-signing.sh cleanup
-
-      - name: Generate SHA256SUMS.txt
-        run: |
-          cd dist
-          shopt -s nullglob
-          shasum -a 256 *.dmg *.zip *.exe *.tar.gz *.apk > SHA256SUMS.txt
-          ls -lh
-          cat SHA256SUMS.txt
+          set -euo pipefail
+          ./packaging/release-assets.sh check dist "$VERSION" "$CHANNEL" "$PLATFORMS"
+          sha256() {
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "$@"
+            else
+              shasum -a 256 "$@"
+            fi
+          }
+          : > dist/SHA256SUMS.txt
+          while IFS= read -r file; do
+            (cd dist && sha256 "$file") >> dist/SHA256SUMS.txt
+          done < <(./packaging/release-assets.sh list "$VERSION" "$CHANNEL" "$PLATFORMS")
+          ls -lh dist
+          cat dist/SHA256SUMS.txt
 
       - name: Write release notes
         id: notes
@@ -440,36 +560,22 @@ jobs:
         if: inputs.channel == 'main' || inputs.channel == 'preversion'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
+        run: gh workflow run pages.yml --ref main --repo "${GITHUB_REPOSITORY}"
 
       - name: Comment Alpha download links on PR
         if: inputs.channel == 'alpha' && steps.notes.outputs.pr != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.sha }}
+          COMMIT: ${{ inputs.commit }}
+          BRANCH: ${{ inputs.branch }}
+          PLATFORMS: ${{ inputs.platforms }}
         run: |
           set -euo pipefail
-          tag="${{ inputs.tag }}"
-          ver="${{ inputs.version }}"
-          sha="${{ inputs.sha }}"
-          commit="${{ inputs.commit }}"
-          slug="$(printf '%s' "$ver" | sed -E 's/^[0-9]+\.[0-9]+\.[0-9]+-alpha\.([^.]+)\..*/\1/')"
-          repo="$GITHUB_REPOSITORY"
-          page="https://mysonar.app/alpha/"
-          raw="https://raw.githubusercontent.com/${repo}/alpha-builds"
-          dl() { printf '%s/builds/%s/%s/%s' "$raw" "$slug" "$sha" "$1"; }
-          {
-            printf '### Alpha 构建已发布：[`%s`](%s)\n\n' "$tag" "$page"
-            printf '下载页：%s（构建产物托管在 GitHub；正式版仍在 GitHub Releases 发布）\n\n' "$page"
-            printf -- '- Branch: `%s` (`%s`)\n' "${{ inputs.branch }}" "$sha"
-            printf -- '- 准出状态：PR 全量单元测试回归已全部通过\n'
-            printf -- '- macOS Apple Silicon (`arm64`): [`.dmg`](%s) · [`.zip`](%s)\n' "$(dl "Sonar-${ver}-darwin-arm64.dmg")" "$(dl "Sonar-${ver}-darwin-arm64.zip")"
-            printf -- '- macOS Intel (`amd64`): [`.dmg`](%s) · [`.zip`](%s)\n' "$(dl "Sonar-${ver}-darwin-amd64.dmg")" "$(dl "Sonar-${ver}-darwin-amd64.zip")"
-            printf -- '- Windows (`amd64` / `arm64`): [`amd64-setup.exe`](%s) · [`arm64-setup.exe`](%s) · portable [`amd64.zip`](%s) · [`arm64.zip`](%s)\n' "$(dl "Sonar-${ver}-windows-amd64-setup.exe")" "$(dl "Sonar-${ver}-windows-arm64-setup.exe")" "$(dl "Sonar-${ver}-windows-amd64.zip")" "$(dl "Sonar-${ver}-windows-arm64.zip")"
-            printf -- '- Linux (`amd64` / `arm64`): [`amd64.tar.gz`](%s) · [`arm64.tar.gz`](%s)\n' "$(dl "sonar-${ver}-linux-amd64.tar.gz")" "$(dl "sonar-${ver}-linux-arm64.tar.gz")"
-            printf -- '- Android 13+ (`arm64`, `x86_64`): [APK](%s)\n' "$(dl "Sonar-${ver}-android.apk")"
-            printf '\nQuick install on macOS (no browser quarantine):\n```bash\ncurl -fsSL https://raw.githubusercontent.com/%s/%s/packaging/macos/install.sh | bash -s -- --version %s --base-url %s\n```\n' "$repo" "$commit" "$tag" "$raw"
-          } > "$RUNNER_TEMP/alpha-comment.md"
-          gh pr comment "${{ steps.notes.outputs.pr }}" --repo "$repo" --body-file "$RUNNER_TEMP/alpha-comment.md"
+          ./packaging/alpha-comment.sh "$GITHUB_REPOSITORY" "$TAG" "$VERSION" "$SHA" "$COMMIT" "$BRANCH" "$PLATFORMS" > "$RUNNER_TEMP/alpha-comment.md"
+          gh pr comment "${{ steps.notes.outputs.pr }}" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/alpha-comment.md"
 
       - name: Comment Pre-version release links on Release Issue and PR
         if: inputs.channel == 'preversion'
@@ -504,4 +610,3 @@ jobs:
           if [[ -n "${{ steps.notes.outputs.pr }}" ]]; then
             gh pr comment "${{ steps.notes.outputs.pr }}" --repo "$repo" --body-file "$RUNNER_TEMP/preversion-comment.md"
           fi
-

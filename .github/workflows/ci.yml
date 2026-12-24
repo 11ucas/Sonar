@@ -40,7 +40,6 @@ jobs:
       website: ${{ steps.filter.outputs.website }}
       connectivity: ${{ steps.filter.outputs.connectivity }}
       wysiwyg: ${{ steps.filter.outputs.wysiwyg }}
-      alpha: ${{ steps.filter.outputs.alpha }}
     steps:
       # Blobless + sparse checkout keeps this job to a few seconds even though
       # the repository is large; the classifier only needs file names and the
@@ -104,6 +103,9 @@ jobs:
         run: |
           ./packaging/ci-areas_test.sh
           ./packaging/ci-gate_test.sh
+          ./packaging/alpha-command_test.sh
+          ./packaging/alpha-comment_test.sh
+          ./packaging/release-assets_test.sh
           ./packaging/changesets_test.sh
           ./packaging/alpha-index_test.sh
           ./packaging/alpha-site_test.sh
@@ -433,20 +435,13 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    outputs:
-      should_publish_alpha: ${{ steps.meta.outputs.should_publish_alpha }}
-      version: ${{ steps.meta.outputs.version }}
-      tag: ${{ steps.meta.outputs.tag }}
-      sha: ${{ steps.meta.outputs.sha }}
-      commit: ${{ steps.meta.outputs.commit }}
     steps:
-      # Blobless history is enough for the gate script and for the Alpha
-      # version computation, and keeps this job well under a minute.
+      # Blobless history is enough for the gate script and keeps this job
+      # well under a minute.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           filter: blob:none
-          fetch-tags: true
 
       - name: Verify all required unit test jobs passed
         env:
@@ -473,36 +468,6 @@ jobs:
         # and successful when it is true; anything else blocks the PR.
         run: ./packaging/ci-gate.sh
 
-      - name: Compute Alpha metadata
-        id: meta
-        env:
-          AREA_ALPHA: ${{ needs.changes.outputs.alpha }}
-        run: |
-          if [[ "${AREA_ALPHA}" != "true" ]]; then
-            echo "No build inputs changed; skipping Alpha build and release."
-            echo "should_publish_alpha=false" >> "$GITHUB_OUTPUT"
-          elif [[ "${{ github.ref }}" == refs/heads/feat/* || "${{ github.ref }}" == refs/heads/fix/* ]]; then
-            COMMIT="$(git rev-parse HEAD)"
-            SHORT_SHA="$(git rev-parse --short HEAD)"
-            VERSION="$(./packaging/next-version.sh alpha "${{ github.ref_name }}" "$SHORT_SHA")"
-            echo "should_publish_alpha=true" >> "$GITHUB_OUTPUT"
-            echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
-            echo "sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-            echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_publish_alpha=false" >> "$GITHUB_OUTPUT"
-          fi
 
-  publish-alpha:
-    needs: pr-gate
-    if: needs.pr-gate.outputs.should_publish_alpha == 'true'
-    uses: ./.github/workflows/build-release.yml
-    with:
-      channel: alpha
-      version: ${{ needs.pr-gate.outputs.version }}
-      tag: ${{ needs.pr-gate.outputs.tag }}
-      commit: ${{ needs.pr-gate.outputs.commit }}
-      sha: ${{ needs.pr-gate.outputs.sha }}
-      branch: ${{ github.ref_name }}
-    secrets: inherit
+# Alpha packages are built on demand from a PR comment (/alpha <platforms>)
+# through alpha.yml instead of automatically after every PR check.

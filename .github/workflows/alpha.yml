@@ -1,0 +1,190 @@
+name: Alpha On Demand
+
+# Builds Alpha packages on demand from a PR comment:
+#   /alpha macos
+#   /alpha windows linux
+#   /alpha android
+#   /alpha all
+#
+# Pull requests are opened by this repo's own token, so pull_request events do
+# not run workflows. issue_comment works for PR comments; the command is
+# validated before any PR code is checked out or secrets are used.
+
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number"
+        required: true
+        type: string
+      platforms:
+        description: "Platforms: macos, linux, windows, android, all (space or comma separated)"
+        required: true
+        default: "all"
+        type: string
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  prepare:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.issue.pull_request != null && startsWith(github.event.comment.body, '/alpha')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ready: ${{ steps.request.outputs.ready }}
+      pr_number: ${{ steps.request.outputs.pr_number }}
+      platforms: ${{ steps.request.outputs.platforms }}
+      branch: ${{ steps.request.outputs.branch }}
+      commit: ${{ steps.meta.outputs.commit }}
+      sha: ${{ steps.meta.outputs.sha }}
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Checkout trusted workflow scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+
+      - name: Validate /alpha request
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_ACTOR: ${{ github.event.comment.user.login }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_IS_PR: ${{ github.event.issue.pull_request != null }}
+          INPUT_PR_NUMBER: ${{ inputs.pr_number }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
+          DISPATCH_ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          error_file="$RUNNER_TEMP/alpha-request-error.md"
+          reject() {
+            printf '%s\n' "$1" > "$error_file"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Rejected /alpha request: $1" >&2
+            exit 0
+          }
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            pr_number="$INPUT_PR_NUMBER"
+            actor="$DISPATCH_ACTOR"
+            body="/alpha $INPUT_PLATFORMS"
+          else
+            if [[ "$ISSUE_IS_PR" != "true" ]]; then
+              exit 0
+            fi
+            pr_number="$ISSUE_NUMBER"
+            actor="$COMMENT_ACTOR"
+            body="$COMMENT_BODY"
+          fi
+          if [[ ! "$pr_number" =~ ^[0-9]+$ ]]; then
+            reject "无法识别 PR 编号。"
+          fi
+          echo "pr_number=$pr_number" >> "$GITHUB_OUTPUT"
+
+          parse_err="$RUNNER_TEMP/alpha-parse-error.txt"
+          if ! platforms="$(./packaging/alpha-command.sh parse "$body" 2>"$parse_err")"; then
+            reject "命令格式错误：$(cat "$parse_err")"
+          fi
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+
+          permission="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$actor/permission" --jq '.permission // empty' 2>/dev/null || true)"
+          case "$permission" in
+            admin|maintain|write) ;;
+            *) reject "只有仓库写权限成员可以使用 \`/alpha\`（$actor 的权限：${permission:-none}）。" ;;
+          esac
+
+          pr_meta="$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json state,headRefOid,headRefName,isCrossRepository --jq '[.state, .headRefOid, .headRefName, (.isCrossRepository|tostring)] | @tsv' 2>/dev/null || true)"
+          if [[ -z "$pr_meta" ]]; then
+            reject "找不到 PR #$pr_number。"
+          fi
+          IFS=$'\t' read -r state commit branch cross_repo <<< "$pr_meta"
+          if [[ "$state" != "OPEN" ]]; then
+            reject "PR #$pr_number 不是打开状态（state=$state）。"
+          fi
+          if [[ "$cross_repo" == "true" ]]; then
+            reject "出于安全考虑，不为 fork 仓库的 PR 构建 Alpha 包。"
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+          conclusion="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$commit&per_page=50" --jq '[.workflow_runs[] | select(.status == "completed")] | sort_by(.created_at) | last | .conclusion // ""')"
+          if [[ "$conclusion" != "success" ]]; then
+            reject "当前提交 \`${commit:0:7}\` 的 CI 还没有全部通过（状态：${conclusion:-暂无完成记录}），请等 pr-gate 通过后再执行 \`/alpha\`。"
+          fi
+
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Comment rejected request
+        if: steps.request.outputs.ready != 'true' && steps.request.outputs.pr_number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.request.outputs.pr_number }}
+        run: |
+          set -euo pipefail
+          if [[ -f "$RUNNER_TEMP/alpha-request-error.md" ]]; then
+            reason="$(cat "$RUNNER_TEMP/alpha-request-error.md")"
+            printf '无法触发 Alpha 构建：%s\n' "$reason" > "$RUNNER_TEMP/alpha-reject.md"
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/alpha-reject.md"
+          fi
+
+      - name: Checkout pull request head
+        if: steps.request.outputs.ready == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.request.outputs.commit }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Compute Alpha metadata
+        id: meta
+        if: steps.request.outputs.ready == 'true'
+        env:
+          BRANCH: ${{ steps.request.outputs.branch }}
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          sha="$(git rev-parse --short HEAD)"
+          version="$(./packaging/next-version.sh alpha "$BRANCH" "$sha")"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.ready == 'true'
+    uses: ./.github/workflows/build-release.yml
+    with:
+      channel: alpha
+      version: ${{ needs.prepare.outputs.version }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      commit: ${{ needs.prepare.outputs.commit }}
+      sha: ${{ needs.prepare.outputs.sha }}
+      branch: ${{ needs.prepare.outputs.branch }}
+      pr_number: ${{ needs.prepare.outputs.pr_number }}
+      platforms: ${{ needs.prepare.outputs.platforms }}
+    secrets: inherit
+
+  notify-failure:
+    needs: [prepare, build]
+    if: ${{ always() && needs.prepare.outputs.ready == 'true' && needs.build.result != 'success' && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Comment Alpha build failure on PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.prepare.outputs.pr_number }}
+          PLATFORMS: ${{ needs.prepare.outputs.platforms }}
+          RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "❌ Alpha 构建失败（\`$PLATFORMS\`）：$RUN_URL"
