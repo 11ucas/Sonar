@@ -101,6 +101,12 @@ type EnqueueRequest struct {
 	// RootNameOverrides maps a top-level source path to its planned destination name.
 	// Used by batch operations that resolve naming conflicts globally before enqueueing.
 	RootNameOverrides map[string]string
+	// BandwidthLimitBytesPerSec optionally overrides the manager-wide bandwidth
+	// limit for this task. Zero inherits the global setting.
+	BandwidthLimitBytesPerSec int64
+	// VerifyChecksum optionally overrides the manager-wide post-transfer
+	// SHA-256 verification setting for this task. Nil inherits the global setting.
+	VerifyChecksum *bool
 	// OnComplete is an optional in-memory callback fired when the task reaches a terminal state
 	// (used e.g. by macOS NSFilePromiseProvider completion handlers).
 	OnComplete func(TaskView)
@@ -124,6 +130,10 @@ type TaskCheckpoint struct {
 	PerSourcePolicy map[string]ConflictPolicy `json:"perSourcePolicy,omitempty"`
 	// RootNameOverrides preserves pre-planned top-level destination names.
 	RootNameOverrides map[string]string `json:"rootNameOverrides,omitempty"`
+	// Per-task transfer hardening options persisted with the task checkpoint.
+	BandwidthLimitBytesPerSec int64 `json:"bandwidthLimitBytesPerSec,omitempty"`
+	VerifyChecksum            *bool `json:"verifyChecksum,omitempty"`
+	ChecksumVerified          bool  `json:"checksumVerified,omitempty"`
 }
 
 // ItemCheckpoint stores durable item-level resumable state.
@@ -161,6 +171,8 @@ type TaskView struct {
 	SpeedBytesPerSec int64
 	ConflictPolicy   ConflictPolicy
 	ErrorMsg         string
+	ChecksumVerified bool
+	Duration         time.Duration
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	CompletedAt      time.Time
@@ -206,6 +218,32 @@ type ItemView struct {
 	ErrorMsg         string
 }
 
+// HistoryEntry is one persisted transfer queue history row: task type,
+// source/destination, size, duration, result and timestamps.
+type HistoryEntry struct {
+	ID               string
+	Direction        Direction
+	SourceHostID     provider.HostID
+	DestHostID       provider.HostID
+	SourceHostName   string
+	DestHostName     string
+	DisplayName      string
+	SourcePaths      []string
+	DestDir          string
+	Status           Status
+	ArchiveMode      bool
+	TotalFiles       int
+	CompletedFiles   int
+	TotalBytes       int64
+	TransferredBytes int64
+	ErrorMsg         string
+	ChecksumVerified bool
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	CompletedAt      time.Time
+	Duration         time.Duration
+}
+
 // Summary aggregates live transfer activity for the window status capsule.
 type Summary struct {
 	ActiveCount      int
@@ -225,6 +263,12 @@ type Options struct {
 	ArchiveThreshold   int
 	MaxTerminalHistory int
 	OrphanTTL          time.Duration
+	// BandwidthLimitBytesPerSec caps global transfer throughput (0=unlimited).
+	BandwidthLimitBytesPerSec int64
+	// VerifyChecksum enables post-transfer SHA-256 verification by default.
+	VerifyChecksum bool
+	// RetryBaseDelay overrides the exponential retry base delay (tests use small values).
+	RetryBaseDelay time.Duration
 }
 
 const (

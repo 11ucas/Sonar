@@ -244,6 +244,19 @@ func (a *App) viewTransferRow(c *ui.Context, tv transfer.TaskView) {
 			}
 		})
 
+		// Persisted history metadata: creation time, elapsed duration and checksum result.
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			if !tv.CreatedAt.IsZero() {
+				ui.Text(c, a.tf("transfer.history_created", tv.CreatedAt.Local().Format("2006-01-02 15:04"))).FontSize(10.5).TextColor(p.TextMuted).SingleLine()
+			}
+			if tv.Duration > 0 {
+				ui.Text(c, "· "+a.tf("transfer.history_duration", formatTransferDuration(tv.Duration))).FontSize(10.5).TextColor(p.TextMuted).SingleLine()
+			}
+			if tv.ChecksumVerified {
+				ui.Text(c, "· "+a.t("transfer.checksum_verified")).FontSize(10.5).TextColor(p.AccentSuccess).SingleLine()
+			}
+		})
+
 		if tv.ErrorMsg != "" {
 			ui.Text(c, tv.ErrorMsg).FontSize(11).TextColor(p.AccentDanger)
 		}

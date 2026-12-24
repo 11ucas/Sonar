@@ -485,16 +485,18 @@ type App struct {
 	moveConflict     *moveConflictState
 
 	// Unified Transfer UI state (Settings -> Transfers, Conflict dialog, Remote Directory Picker)
-	transferScopeAll      bool
-	transferFilter        string
-	transferExpanded      map[string]bool
-	transferSeenCompleted map[string]bool
-	transferConflictOpen  bool
-	transferConflict      *transferConflictState
-	remotePickerOpen      bool
-	remotePicker          *remotePickerState
-	unsubTransfers        func()
-	unsubFileOps          func()
+	transferScopeAll       bool
+	transferFilter         string
+	transferBandwidthInput string
+	transferBandwidthErr   string
+	transferExpanded       map[string]bool
+	transferSeenCompleted  map[string]bool
+	transferConflictOpen   bool
+	transferConflict       *transferConflictState
+	remotePickerOpen       bool
+	remotePicker           *remotePickerState
+	unsubTransfers         func()
+	unsubFileOps           func()
 
 	// Sonar Sync settings, modal, history and folder-picker state
 	settingsSyncHistoryOpen     bool
@@ -1176,6 +1178,8 @@ func (a *App) SyncFromConfig() {
 		a.applyGitAutoTreeToOpenTabs(a.eng.Config.GitAutoTree)
 		a.applyImageAutoGridToOpenTabs(a.eng.Config.ImageAutoGrid)
 		a.applyShowHiddenDefaultToOpenTabs(a.eng.Config.ShowHidden)
+		a.syncTransferRuntimeFromConfig()
+		a.syncTransferBandwidthInput()
 		a.rebuildFavoritesFromConfig()
 		if a.effectivePlatform() == "darwin" {
 			if !a.icloudEnabled() {
