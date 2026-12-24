@@ -540,7 +540,7 @@ func (r *runner) runCycle(paths map[string]struct{}, full bool) bool {
 		if r.ctx.Err() != nil {
 			break
 		}
-		out, err := r.m.uploadFile(r.ctx, r.cfg, dp, t)
+		out, err := r.applyFile(r.ctx, dp, t)
 		if err != nil {
 			if r.ctx.Err() != nil {
 				r.unmarkActive(t.Rel)
