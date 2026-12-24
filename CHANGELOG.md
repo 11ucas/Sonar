@@ -1,5 +1,94 @@
 # 更新日志
 
+## v0.4.10
+
+### [#397](https://github.com/11ucas/Sonar/issues/397)
+
+v1 集成分支工具链适配：PR 目标分支、changeset/CI 基线与 Alpha 说明可通过仓库变量 RELEASE_BASE 指向集成分支。
+
+默认仍为 main。设置 RELEASE_BASE=release/v1.0 后，功能分支会开向集成分支、diff 基线随目标分支计算，PR 正文使用 Refs #N 而不提前关闭 Issue。
+
+### [#427](https://github.com/11ucas/Sonar/issues/427)
+
+新增 v1.0 开发路线图与集成分支发布约定。
+
+文档说明 v1.0.0 的主线、里程碑、Issue 依赖与发布流程，供后续迭代按图推进。
+
+### [#382](https://github.com/11ucas/Sonar/issues/382)
+
+Markdown 预览与所见即所得编辑支持 Mermaid 图表。
+
+### [#395](https://github.com/11ucas/Sonar/issues/395)
+
+PR 按改动范围执行 CI；Alpha 构建改为在 PR 评论 `/alpha <平台>` 按需触发，只打包请求的平台，macOS 打包才占用 macOS runner。
+
+### [#393](https://github.com/11ucas/Sonar/issues/393)
+
+撤销未达到预期的 mainwin 内部拆分重构，恢复原有源码结构，避免继续扩大拆分带来的维护与回归风险。
+
+### [#383](https://github.com/11ucas/Sonar/issues/383)
+
+按改动路径跳过无关的 macOS / iOS / Android 等重型 CI 任务，同一 PR 连续推送时立即取消过期运行，PR 等待时间大幅缩短。
+
+纯桌面 UI、桌面入口、文档、官网与连通性服务的改动不再占用 macOS runner，也不再触发 iOS 模拟器与 Android 构建；只要改动真正影响对应平台，仍会照常执行。主分支与每日发版的回归范围不变，每天仍会跑三端全量单测与重型 E2E。
+
+### [#221](https://github.com/11ucas/Sonar/issues/221)
+
+修复 Windows 下索引路径分隔符与文件权限测试，并将 Windows 单元测试恢复为全量 `go test ./...`。
+
+### [#374](https://github.com/11ucas/Sonar/issues/374)
+
+SSH 连接新增 known_hosts 校验、首次信任确认与指纹变更告警。
+
+首次连接会展示主机地址、密钥类型与 SHA256 指纹，确认后才写入 known_hosts 并继续连接；如果服务器指纹发生变化，Sonar 会以高危告警阻止连接，默认取消，只有明确确认后才会替换旧指纹并重连。
+
+### [#375](https://github.com/11ucas/Sonar/issues/375)
+
+修复 Linux 本机全局搜索与 Linux/NAS Daemon 联邦搜索，新增轻量路径索引回退。
+
+在缺少系统索引（Spotlight / Windows Search）的 Linux 桌面端与无头 Linux/NAS `sonar daemon` 上启用仅路径元数据的轻量索引（不提取文件正文），恢复 `Cmd/Ctrl+K` 全局文件名/目录/媒体搜索与 `@host` / `@all` 联邦检索；支持扫描条目上限保护、`config.toml` 的 `search_index_mode`（`auto` / `off`）、Linux 设置页开关，以及 `sonar daemon --index` / `--index-root` 参数。
+
+### [#371](https://github.com/11ucas/Sonar/issues/371)
+
+优化应用内更新下载稳定性，支持断点续传、自动重试与空闲超时，并修复 macOS 系统代理失效问题。
+
+更新包下载遇到建连超时、连接中断或卡死时会自动重试并通过 HTTP Range 断点续传（服务端不支持 Range 时自动回退重下），下载总上限放宽至 60 分钟并引入 45 秒空闲读超时；同时修复 macOS 系统代理（含 HTTP/HTTPS/SOCKS 与 PAC 自动配置）此前因 CoreFoundation 符号名和键名偏差未生效的问题。
+
+### [#360](https://github.com/11ucas/Sonar/issues/360)
+
+暂存空间新增 macOS 刘海/灵动岛拖入动效（仅刘海屏，移除常驻待处理胶囊）
+
+- 在带物理刘海的 Mac 上，拖起 Finder / 桌面或 Sonar 内部及远程文件时，顶部刘海会弹性展开并显示「放入暂存区」；拖入释放后会有轻微回弹与打勾动画（重复文件提示「已在暂存区」），右键菜单或侧边栏加入暂存区也会复用该轻确认反馈。无操作时完全隐藏，不再显示常驻的「待处理」胶囊；无刘海 Mac 及其他平台不启用此效果。
+- **设置 → 通用** 新增「刘海暂存动效」开关（仅 macOS 显示，默认开启，支持实时启停并持久化）。
+- 使用纯无边框 `MyGoFlyout` 并清除 `mygo` 根节点主题背景，确保深浅模式下刘海两侧凹圆角外围完全透明。
+- 优化设置页布局：将圆形 `<` 返回按钮移至左侧边栏顶部右对齐位置。
+
+### [#370](https://github.com/11ucas/Sonar/issues/370)
+
+修复手机重开 App 后不恢复共享、电脑点击已配对设备无法自动重连的问题。
+
+Android 现在会记住「共享中」状态：重新打开 App、进程被系统回收或手机重启后自动恢复共享，只有点「停止共享」才会关闭。恢复后已配对电脑无需重新扫码即可继续访问手机共享目录。
+
+桌面端在手机离线时会说明「手机已停止共享」，选中当前已经打开的离线设备也会立刻重新连接，手机恢复共享后目录自动回来。
+
+### [#368](https://github.com/11ucas/Sonar/issues/368)
+
+iOS 版支持 TestFlight 内测分发，并修复 App Store 上传失败与每次填写出口合规的问题。
+
+App Icon 改为不含 Alpha 通道的标准图标，Info.plist 声明不使用非豁免加密；新增 iOS 签名与打包上传脚本，正式版与预发布构建会归档、导出并上传 TestFlight。
+
+### [#365](https://github.com/11ucas/Sonar/issues/365)
+
+修复官网「当前系统」卡片下载按钮点不动的问题。
+
+安装区会给当前系统的卡片加一层流光边框，这层装饰此前盖在卡片上方并吞掉了点击。现在它不再拦截鼠标事件，macOS、Windows、Linux 用户可以正常点按自己的下载按钮。
+
+### [#346](https://github.com/11ucas/Sonar/issues/346)
+
+新增原生 iOS App，完整对标移动端 Sonar Connect 共享端交互。
+
+iOS 版提供连接、目录、设置三页：可扫描电脑配对二维码并在确认目录后允许电脑访问，也可展示手机邀请二维码或复制链接；支持内置 Sonar 目录与「文件」中的目录授权、共享开关、重命名校验、已配对电脑详情与连接路径、深浅主题。共享仅在前台活跃期间保持，切到后台会断开并在回到前台时自动重连；适配 iOS 17+ 的 iPhone 与 iPad，并复用现有 Go 核心。
+
 ## v0.4.9
 
 ### [#359](https://github.com/11ucas/Sonar/issues/359)
