@@ -83,6 +83,15 @@
     position: relative; margin: 14px 0; border-radius: 8px; overflow: hidden;
     border: 1px solid var(--border-subtle); background: var(--bg-sidebar);
   }
+  .doc .mermaid-block {
+    margin: 14px 0; padding: 14px 16px; border-radius: 8px; overflow-x: auto;
+    border: 1px solid var(--border-subtle); background: var(--bg-sidebar); text-align: center;
+  }
+  .doc .mermaid-block svg { max-width: 100%; height: auto; }
+  .doc .mermaid-loading { padding: 18px 0; color: var(--text-muted); font-size: 12px; }
+  .doc .mermaid-error { text-align: left; }
+  .doc .mermaid-error-head { margin-bottom: 8px; color: var(--accent-danger); font-size: 12px; }
+  .doc .mermaid-error pre { margin: 0; padding: 10px 12px; overflow-x: auto; border-radius: 6px; background: var(--bg-canvas); font-size: 12px; }
   .doc .code-head {
     display: flex; align-items: center; justify-content: space-between;
     padding: 5px 10px; background: var(--bg-elevated); border-bottom: 1px solid var(--border-subtle);
@@ -190,6 +199,8 @@ let wy = null;               // SonarWysiwyg 实例
 let wyStartedDirty = false;  // 进入所见即所得前是否已有未保存的源码修改
 let wyFallback = "";         // 非空表示该文档只能使用源码编辑
 let wyRuntimePromise = null;
+let mermaidRuntimePromise = null;
+let renderToken = 0;
 let editToken = 0;
 
 const FALLBACK_KEYS = {
@@ -354,6 +365,69 @@ function destroyWysiwyg() {
   const mount = document.getElementById("wyEditor");
   if (mount) mount.innerHTML = "";
   wyStartedDirty = false;
+}
+
+function loadMermaidRuntime() {
+  if (window.SonarMermaid) return Promise.resolve(window.SonarMermaid);
+  if (!mermaidRuntimePromise) {
+    const url = "/shared/vendor/wysiwyg/mermaid/sonar-mermaid.js";
+    mermaidRuntimePromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.type = "module";
+      script.src = url;
+      script.onload = () => {
+        if (window.SonarMermaid) resolve(window.SonarMermaid);
+        else { mermaidRuntimePromise = null; reject(new Error("mermaid bundle did not initialize")); }
+      };
+      script.onerror = () => { mermaidRuntimePromise = null; reject(new Error("failed to load mermaid bundle")); };
+      document.head.appendChild(script);
+    })
+      .catch((err) => {
+        mermaidRuntimePromise = null;
+        throw err;
+      });
+  }
+  return mermaidRuntimePromise;
+}
+
+function mermaidErrorBlock(source, error) {
+  const wrap = document.createElement("div");
+  wrap.className = "mermaid-error";
+  const head = document.createElement("div");
+  head.className = "mermaid-error-head";
+  head.textContent = "Mermaid: " + error;
+  const pre = document.createElement("pre");
+  const code = document.createElement("code");
+  code.textContent = source;
+  pre.append(code);
+  wrap.append(head, pre);
+  return wrap;
+}
+
+async function decorateMermaidBlocks(doc, token) {
+  const blocks = Array.from(doc.querySelectorAll(".mermaid-block[data-mermaid-source]"));
+  if (!blocks.length) return;
+  let runtime;
+  try {
+    runtime = await loadMermaidRuntime();
+  } catch (err) {
+    blocks.forEach((block) => {
+      if (token === renderToken) block.replaceChildren(mermaidErrorBlock(block.dataset.mermaidSource || "", err && err.message ? err.message : String(err)));
+    });
+    return;
+  }
+  await Promise.all(blocks.map(async (block) => {
+    const source = block.dataset.mermaidSource || "";
+    const result = await runtime.render(source, { theme: window.sonar.theme });
+    if (token !== renderToken || !block.isConnected) return;
+    if (!result.svg) {
+      block.replaceChildren(mermaidErrorBlock(source, result.error || "render failed"));
+      return;
+    }
+    const tpl = document.createElement("template");
+    tpl.innerHTML = result.svg;
+    block.replaceChildren(tpl.content);
+  }));
 }
 
 function loadWysiwygRuntime() {
@@ -623,6 +697,7 @@ function decorateTaskLists(doc) {
 
 function renderMarkdown(md) {
   const doc = document.getElementById("doc");
+  const token = ++renderToken;
   let html;
   try {
     html = window.SonarMarkdown.markdownToCleanHtml(md, {
@@ -648,6 +723,7 @@ function renderMarkdown(md) {
   decorateTaskLists(doc);
   decorateImages(doc);
   decorateCodeBlocks(doc);
+  decorateMermaidBlocks(doc, token);
 
   // Wire code copy buttons.
   doc.querySelectorAll(".code-copy").forEach((btn) => {
@@ -736,6 +812,10 @@ async function loadContent(maxBytes) {
 }
 
 window.sonar.onLangChange(updateLabels);
+window.sonar.onThemeChange(() => {
+  if (!editMode) renderMarkdown(rawText);
+  else if (editorMode === "wysiwyg" && wy) wy.refreshMermaid();
+});
 window.sonar.onToolbarAction((id) => {
   if (id === "save") {
     saveBuffer(false);

@@ -30,6 +30,26 @@ const mdHtmlParser = new MarkdownIt({
 const imageExt = /\.(?:png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
 const documentExt = /\.(?:md|markdown|mdown|txt)$/i;
 
+function isMermaidFence(info: string | undefined): boolean {
+  return /^[ \t]*mermaid[ \t]*$/i.test(info || '');
+}
+
+function mermaidMarker(source: string): string {
+  return `<div data-type="mermaid" data-mermaid-b64="${encodeRawHtml(source)}"></div>`;
+}
+
+export function mermaidSourceFromElement(el: Element): string {
+  return decodeRawHtmlB64(el.getAttribute('data-mermaid-b64') || '');
+}
+
+const defaultFence = mdHtmlParser.renderer.rules.fence ?? ((tokens, idx, options, _env, renderer) =>
+  renderer.renderToken(tokens, idx, options));
+mdHtmlParser.renderer.rules.fence = (tokens, idx, options, env, renderer) => {
+  const token = tokens[idx];
+  if (!isMermaidFence(token.info)) return defaultFence(tokens, idx, options, env, renderer);
+  return mermaidMarker(token.content);
+};
+
 // 只还原空格和中文等字符的编码，保留原有百分号转义和域名规范化结果。
 const normalizeLink = mdHtmlParser.normalizeLink;
 mdHtmlParser.normalizeLink = url => {
@@ -840,6 +860,13 @@ function serializeBlocks(nodes?: JSONContent[], indent = '', blockLines?: BlockL
         parts.push(`${fence}${lang}\n${body}\n${fence}`);
         break;
       }
+      case 'mermaid': {
+        const raw = String(n.attrs?.code ?? '');
+        const fence = backtickFence(raw, 3);
+        const body = raw.endsWith('\n') ? raw.slice(0, -1) : raw;
+        parts.push(`${fence}mermaid\n${body}\n${fence}`);
+        break;
+      }
       case 'mathBlock': {
         const lines = String(n.attrs?.latex ?? '').split(/\r\n?|\n/);
         // 与解析器一致，缩进四列的行不会结束公式。
@@ -987,11 +1014,14 @@ export function matchSourceBlocks(markdown: string, doc: JSONContent): BlockLine
     } else if (element.matches('[data-type="math-block"]')) {
       type = 'mathBlock';
       text = element.getAttribute('data-latex') || '';
+    } else if (element.matches('[data-type="mermaid"]')) {
+      type = 'mermaid';
+      text = mermaidSourceFromElement(element);
     }
     return { line, id: element.querySelector('img') ? '' : key(type, text) };
   });
   const content = (node: JSONContent): string => node.text ?? node.content?.map(content).join('') ?? '';
-  const keys = (doc.content || []).map(n => key(n.type, n.attrs?.raw ?? n.attrs?.latex ?? content(n)));
+  const keys = (doc.content || []).map(n => key(n.type, n.attrs?.raw ?? n.attrs?.latex ?? n.attrs?.code ?? content(n)));
   // 两边都只出现一次才允许匹配；遇到图片拆段时，在附近重新找下一块。
   function unique(ids: string[]) {
     const seen = new Map<string, number>();
@@ -1094,6 +1124,19 @@ function cleanTemplate(markdown: string, opts: CleanOptions, anchors?: PreviewAn
       }
     }
     el.replaceWith(frag.content);
+  });
+  tpl.content.querySelectorAll('div[data-type="mermaid"]').forEach((el) => {
+    const source = mermaidSourceFromElement(el);
+    el.className = 'mermaid-block';
+    el.setAttribute('role', 'img');
+    el.setAttribute('aria-label', 'Mermaid diagram');
+    el.removeAttribute('data-type');
+    el.removeAttribute('data-mermaid-b64');
+    (el as HTMLElement).dataset.mermaidSource = source;
+    const loading = document.createElement('div');
+    loading.className = 'mermaid-loading';
+    loading.textContent = 'Rendering Mermaid diagram...';
+    el.replaceChildren(loading);
   });
   if (opts.renderMath) {
     tpl.content.querySelectorAll<HTMLElement>('[data-latex]').forEach((el) => {

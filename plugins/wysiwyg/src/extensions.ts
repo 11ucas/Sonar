@@ -10,6 +10,7 @@ import { DOMSerializer, type Node as PMNode } from '@tiptap/pm/model';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { iconSvg } from './icons';
 import { mdApi } from './md-api';
+import { renderMermaid, type MermaidRenderResult } from './mermaid';
 
 const CODE_LANGS = [
   '', 'javascript', 'typescript', 'python', 'bash', 'shell', 'yaml', 'json', 'html', 'css', 'scss',
@@ -686,6 +687,134 @@ export const EnhancedCodeBlock = CodeBlock.extend<CodeBlockOptions>({
           window.clearTimeout(resetTimer);
           closeMenu(false);
         },
+      };
+    };
+  },
+});
+
+interface MermaidBlockOptions {
+  theme?: () => string;
+}
+
+declare global {
+  interface HTMLElement {
+    refreshMermaid?: () => void;
+  }
+}
+
+/** Mermaid 图表：保存原始围栏源码，按主题异步渲染为 SVG，语法错误时回退到可复制的代码 */
+export const MermaidBlock = Node.create<MermaidBlockOptions>({
+  name: 'mermaid',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  isolating: true,
+
+  addOptions() {
+    return { theme: undefined };
+  },
+
+  addAttributes() {
+    return {
+      code: {
+        default: '',
+        parseHTML: (el: HTMLElement) => mdApi().decodeRawHtmlB64(el.getAttribute('data-mermaid-b64') || ''),
+        renderHTML: (attrs: Record<string, unknown>) => ({
+          'data-type': 'mermaid',
+          'data-mermaid-b64': mdApi().encodeRawHtml(String(attrs.code ?? '')),
+        }),
+      },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-type="mermaid"]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ['div', mergeAttributes(HTMLAttributes, { class: 'mermaid-block' })];
+  },
+
+  addNodeView() {
+    return ({ node }) => {
+      let currentNode = node;
+      let token = 0;
+      let renderedKey = '';
+      let inFlightKey = '';
+      const dom = document.createElement('div');
+      dom.className = 'mermaid-block';
+      dom.contentEditable = 'false';
+      const stage = document.createElement('div');
+      stage.className = 'mermaid-stage';
+      dom.append(stage);
+
+      const theme = () => this.options.theme?.() || (globalThis as { sonar?: { theme?: string } }).sonar?.theme || 'dark';
+
+      const paintError = (source: string, error: string) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'mermaid-error';
+        const head = document.createElement('div');
+        head.className = 'mermaid-error-head';
+        head.textContent = `Mermaid 渲染失败：${error}`;
+        const pre = document.createElement('pre');
+        const code = document.createElement('code');
+        code.textContent = source;
+        pre.append(code);
+        wrap.append(head, pre);
+        stage.replaceChildren(wrap);
+      };
+
+      const draw = async (force = false) => {
+        const source = String(currentNode.attrs.code || '');
+        const nextTheme = theme();
+        const key = `${nextTheme}\n${source}`;
+        // 主题切换与宿主刷新可能同时触发，同一份源码与主题只渲染一次。
+        if (key === inFlightKey) return;
+        if (!force && key === renderedKey && stage.firstChild) return;
+        inFlightKey = key;
+        const id = ++token;
+        stage.replaceChildren(Object.assign(document.createElement('div'), {
+          className: 'mermaid-loading',
+          textContent: 'Rendering Mermaid diagram...',
+        }));
+        let result: MermaidRenderResult;
+        try {
+          result = await renderMermaid(source, { theme: nextTheme });
+        } catch (error) {
+          result = { svg: '', error: error instanceof Error ? error.message : String(error) };
+        }
+        if (inFlightKey === key) inFlightKey = '';
+        if (id !== token) return;
+        renderedKey = key;
+        if (!result.svg) {
+          paintError(source, result.error);
+          return;
+        }
+        const tpl = document.createElement('template');
+        tpl.innerHTML = result.svg;
+        stage.replaceChildren(tpl.content);
+      };
+
+      draw();
+      const refresh = () => { if (dom.isConnected) draw(true); };
+      const observer = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
+        if (dom.isConnected) draw(true);
+      });
+      observer?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+      dom.refreshMermaid = refresh;
+      return {
+        dom,
+        update(updatedNode) {
+          if (updatedNode.type.name !== 'mermaid') return false;
+          const changed = updatedNode.attrs.code !== currentNode.attrs.code;
+          currentNode = updatedNode;
+          draw(changed);
+          return true;
+        },
+        destroy() {
+          observer?.disconnect();
+        },
+        stopEvent: (event) => event.target instanceof globalThis.Node && dom.contains(event.target),
       };
     };
   },

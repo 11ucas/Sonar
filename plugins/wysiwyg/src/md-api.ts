@@ -9,6 +9,7 @@ export interface MarkdownApi {
   decodeRawHtmlB64(value: string): string;
   encodeRawHtml(raw: string): string;
   markdownToCleanHtml(markdown: string, opts?: Record<string, unknown>): string;
+  mermaidSourceFromElement(el: Element): string;
 }
 
 export function mdApi(): MarkdownApi {

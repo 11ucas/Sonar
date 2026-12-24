@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, rm } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,6 +30,19 @@ await build({
   outfile: resolve(outDir, 'sonar-wysiwyg.js'),
   globalName: 'SonarWysiwyg',
 });
+
+const mermaidOutDir = resolve(outDir, 'mermaid');
+await rm(mermaidOutDir, { recursive: true, force: true });
+await build({
+  ...common,
+  entryPoints: ['src/mermaid-entry.ts'],
+  outdir: mermaidOutDir,
+  splitting: true,
+  format: 'esm',
+  entryNames: 'sonar-mermaid',
+  chunkNames: 'chunks/[name]-[hash]',
+});
+await copyFile(resolve(root, 'node_modules/mermaid/LICENSE'), resolve(mermaidOutDir, 'LICENSE'));
 
 await build({
   ...common,
