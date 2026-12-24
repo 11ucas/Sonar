@@ -20,6 +20,10 @@ permissions:
   issues: write
 
 concurrency:
+  # One run per ref: a new push to a feature/fix branch cancels the previous
+  # run so stale macOS/iOS jobs release their runners immediately. main and
+  # release/next keep running so Release Gate and the daily release are never
+  # cancelled mid-flight.
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/release/next' }}
 
@@ -28,50 +32,51 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      docs_only: ${{ steps.filter.outputs.docs_only }}
+      linux: ${{ steps.filter.outputs.linux }}
+      macos: ${{ steps.filter.outputs.macos }}
+      windows: ${{ steps.filter.outputs.windows }}
+      ios: ${{ steps.filter.outputs.ios }}
+      android: ${{ steps.filter.outputs.android }}
+      website: ${{ steps.filter.outputs.website }}
+      connectivity: ${{ steps.filter.outputs.connectivity }}
+      wysiwyg: ${{ steps.filter.outputs.wysiwyg }}
+      alpha: ${{ steps.filter.outputs.alpha }}
     steps:
-      - name: Force full checks on main, release/next, and workflow_call
-        id: bypass
-        if: github.event_name == 'workflow_call' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/next'
-        run: echo "docs_only=false" >> "$GITHUB_OUTPUT"
-
+      # Blobless + sparse checkout keeps this job to a few seconds even though
+      # the repository is large; the classifier only needs file names and the
+      # packaging/ci-areas.sh script.
       - uses: actions/checkout@v4
-        if: steps.bypass.outputs.docs_only != 'false'
         with:
           fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: packaging
 
-      - name: Detect docs-only changes
+      - name: Detect changed areas
         id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          if [[ "${{ steps.bypass.outputs.docs_only }}" == "false" ]]; then
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          verdicts="$(mktemp)"
+          if [[ "${EVENT_NAME}" == "workflow_call" || "${REF}" == "refs/heads/main" || "${REF}" == "refs/heads/release/next" ]]; then
+            echo "Full checks requested for ${EVENT_NAME} on ${REF}."
+            ./packaging/ci-areas.sh --all > "${verdicts}"
+          else
+            # Feature/fix branches always compare the whole branch against the
+            # merge base with main, so a follow-up push cannot hide platform
+            # work that is still part of the pull request.
+            git fetch --quiet --filter=blob:none origin main
+            ./packaging/ci-areas.sh --base origin/main --head HEAD > "${verdicts}"
           fi
-          git fetch origin main --quiet
-          mapfile -t files < <(git diff --name-only origin/main...HEAD)
-          if [[ "${#files[@]}" -eq 0 ]]; then
-            echo "No changed files detected vs origin/main; running full checks."
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          docs_only=true
-          for f in "${files[@]}"; do
-            case "$f" in
-              *.md|docs/*|.changesets/*|.agents/*|.cursor/*|LICENSE) ;;
-              *)
-                echo "Non-doc change detected: $f"
-                docs_only=false
-                ;;
-            esac
-          done
-          echo "docs_only=${docs_only}" >> "$GITHUB_OUTPUT"
+          cat "${verdicts}"
+          cat "${verdicts}" >> "$GITHUB_OUTPUT"
 
   # Keep the job IDs test-and-build, connectivity, and macos-native-tags stable
   # so main's existing branch ruleset checks remain matched.
   test-and-build:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -97,6 +102,8 @@ jobs:
 
       - name: Test changeset, Alpha index & Windows packaging tooling
         run: |
+          ./packaging/ci-areas_test.sh
+          ./packaging/ci-gate_test.sh
           ./packaging/changesets_test.sh
           ./packaging/alpha-index_test.sh
           ./packaging/alpha-site_test.sh
@@ -119,7 +126,7 @@ jobs:
 
   macos-native-tags:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.macos == 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -143,7 +150,7 @@ jobs:
 
   windows-unit-tests:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     env:
@@ -181,7 +188,7 @@ jobs:
 
   connectivity:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.connectivity == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -210,7 +217,7 @@ jobs:
 
   website:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.website == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -245,7 +252,7 @@ jobs:
 
   wysiwyg-tests:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.wysiwyg == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -276,7 +283,7 @@ jobs:
 
   android-unit-tests:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -325,7 +332,7 @@ jobs:
 
   ios-unit-tests:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.ios == 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -420,10 +427,17 @@ jobs:
       sha: ${{ steps.meta.outputs.sha }}
       commit: ${{ steps.meta.outputs.commit }}
     steps:
+      # Blobless history is enough for the gate script and for the Alpha
+      # version computation, and keeps this job well under a minute.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          fetch-tags: true
+
       - name: Verify all required unit test jobs passed
         env:
           RES_CHANGES: ${{ needs.changes.result }}
-          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           RES_LINUX: ${{ needs.test-and-build.result }}
           RES_MACOS: ${{ needs.macos-native-tags.result }}
           RES_WINDOWS: ${{ needs.windows-unit-tests.result }}
@@ -433,56 +447,26 @@ jobs:
           RES_ANDROID: ${{ needs.android-unit-tests.result }}
           RES_IOS: ${{ needs.ios-unit-tests.result }}
           RES_CHANGESET: ${{ needs.changeset-check.result }}
+          AREA_LINUX: ${{ needs.changes.outputs.linux }}
+          AREA_MACOS: ${{ needs.changes.outputs.macos }}
+          AREA_WINDOWS: ${{ needs.changes.outputs.windows }}
+          AREA_CONNECTIVITY: ${{ needs.changes.outputs.connectivity }}
+          AREA_WEBSITE: ${{ needs.changes.outputs.website }}
+          AREA_WYSIWYG: ${{ needs.changes.outputs.wysiwyg }}
+          AREA_ANDROID: ${{ needs.changes.outputs.android }}
+          AREA_IOS: ${{ needs.changes.outputs.ios }}
           REF: ${{ github.ref }}
-        run: |
-          set -euo pipefail
-          failed=0
-          check_success() {
-            local name="$1" val="$2"
-            echo "${name}: ${val}"
-            if [[ "$val" != "success" ]]; then
-              failed=1
-            fi
-          }
-          check_build_or_skip() {
-            local name="$1" val="$2"
-            echo "${name}: ${val}"
-            if [[ "$DOCS_ONLY" == "true" ]]; then
-              if [[ "$val" != "success" && "$val" != "skipped" ]]; then
-                failed=1
-              fi
-            elif [[ "$val" != "success" ]]; then
-              failed=1
-            fi
-          }
-          check_success "changes" "$RES_CHANGES"
-          check_build_or_skip "test-and-build" "$RES_LINUX"
-          check_build_or_skip "macos-native-tags" "$RES_MACOS"
-          check_build_or_skip "windows-unit-tests" "$RES_WINDOWS"
-          check_build_or_skip "connectivity" "$RES_CONNECTIVITY"
-          check_build_or_skip "website" "$RES_WEBSITE"
-          check_build_or_skip "wysiwyg-tests" "$RES_WYSIWYG"
-          check_build_or_skip "android-unit-tests" "$RES_ANDROID"
-          check_build_or_skip "ios-unit-tests" "$RES_IOS"
-          if [[ "$REF" == refs/heads/feat/* || "$REF" == refs/heads/fix/* ]]; then
-            check_success "changeset-check" "$RES_CHANGESET"
-          fi
-          if [[ "$failed" -ne 0 ]]; then
-            echo "PR Gate failed: one or more required unit test / changeset checks did not pass." >&2
-            exit 1
-          fi
-
-      - uses: actions/checkout@v4
-        if: (startsWith(github.ref, 'refs/heads/feat/') || startsWith(github.ref, 'refs/heads/fix/')) && needs.changes.outputs.docs_only != 'true'
-        with:
-          fetch-depth: 0
-          fetch-tags: true
+        # A path-filtered job is expected to be skipped when its area is false
+        # and successful when it is true; anything else blocks the PR.
+        run: ./packaging/ci-gate.sh
 
       - name: Compute Alpha metadata
         id: meta
+        env:
+          AREA_ALPHA: ${{ needs.changes.outputs.alpha }}
         run: |
-          if [[ "${{ needs.changes.outputs.docs_only }}" == "true" ]]; then
-            echo "Docs-only PR detected; skipping Alpha build and release."
+          if [[ "${AREA_ALPHA}" != "true" ]]; then
+            echo "No build inputs changed; skipping Alpha build and release."
             echo "should_publish_alpha=false" >> "$GITHUB_OUTPUT"
           elif [[ "${{ github.ref }}" == refs/heads/feat/* || "${{ github.ref }}" == refs/heads/fix/* ]]; then
             COMMIT="$(git rev-parse HEAD)"
