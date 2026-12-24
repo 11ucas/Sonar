@@ -66,6 +66,8 @@ type Manager struct {
 	globalLimiter  *bandwidthLimiter
 	verifyChecksum bool
 
+	opRecorder OperationRecorder
+
 	wakeCh chan struct{}
 	stopCh chan struct{}
 	wg     sync.WaitGroup
@@ -575,6 +577,7 @@ func (m *Manager) Cancel(taskID string) error {
 
 	m.cleanupTaskArtifacts(recCopy, cpCopy, itemsCopy)
 	m.persistTask(recCopy)
+	m.recordTransferOperation(recCopy, itemsCopy)
 	m.pruneHistory()
 	m.notify(true)
 	for _, fn := range onDone {
