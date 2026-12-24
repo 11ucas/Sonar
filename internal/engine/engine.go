@@ -14,9 +14,11 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
+	"github.com/11ucas/sonar/internal/execx"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
+	"github.com/11ucas/sonar/internal/policy"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/local"
@@ -63,6 +65,8 @@ type Engine struct {
 	Identity        *daemon.Identity
 	Store           *store.Store
 	Registry        *provider.Registry
+	PolicyGuard     *policy.Guard
+	Exec            *execx.Service
 	Indexer         *index.Indexer
 	Search          *search.Engine
 	Recent          *recent.Service
@@ -187,12 +191,22 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	}
 	recordTiming("preview.NewManager", tPrev)
 
+	homeDir, _ := os.UserHomeDir()
+	policyGuard := policy.NewGuard(policy.GuardOptions{
+		Config:    cfg.Policy,
+		HomeDir:   homeDir,
+		ConfigDir: config.ConfigDir(),
+		DataDir:   config.DataDir(),
+	})
+
 	clipboard := &fileops.Clipboard{}
 	e := &Engine{
 		Config:              cfg,
 		Identity:            id,
 		Store:               st,
 		Registry:            reg,
+		PolicyGuard:         policyGuard,
+		Exec:                execx.NewService(policyGuard, st, reg),
 		Search:              searchEng,
 		FileOps:             fops,
 		Trash:               trashSvc,

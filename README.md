@@ -126,6 +126,7 @@ macOS reuses Spotlight, Windows reuses Windows Search, and Linux / SSH / S3 sear
 | `#` | macOS Finder tags | `#important` |
 | `?` | File contents | `?relay` |
 | `@host` / `@all` | Paired device or federated search across all hosts | `@studio` / `@all release` |
+| `$` | Run a command on the current device & directory (policy guarded, streamed to a read-only output tab) or run a saved tool action by name/alias | `$ echo hi` / `$ build` |
 
 <p align="center">
   <img src="docs/readme/en/02-search.gif" alt="Global Quick Jump search with / # ? @ prefixes" width="960" />

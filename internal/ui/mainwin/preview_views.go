@@ -362,6 +362,8 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	pill.Children(func() {
 		if pt.IsChanges {
 			ui.Icon(c, theme.IconCode).Size(12, 12).TextColor(fg)
+		} else if pt.command != nil {
+			ui.Icon(c, theme.IconTerminal).Size(12, 12).TextColor(fg)
 		} else {
 			a.viewFileIcon(c, pt.Plan.Entry, 12, 64)
 		}
@@ -453,7 +455,7 @@ func (a *App) buildPreviewTabContextMenu(m *ui.Menu, dirTab *Tab, pane *PreviewP
 		}
 	}
 	m.Separator()
-	canSplit := dirTab.PreviewRoot.leafCount() < maxPreviewPanes
+	canSplit := dirTab.PreviewRoot.leafCount() < maxPreviewPanes && pt.command == nil
 	if a.menuShortcut(m.Item(a.t("preview.menu_split_right")), shortcut.ActionSplitPreviewRight).Disabled(!canSplit).Chosen() {
 		a.splitPreviewTab(pane.ID, pt.ID, SplitHorizontal)
 	}
@@ -547,6 +549,8 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 		followsDirectory := dirTab != nil && (pt == nil || pt.Path == "" || !pt.Pinned)
 		if pt != nil && pt.IsChanges {
 			a.viewChangesTab(c, dirTab)
+		} else if pt != nil && pt.command != nil {
+			a.viewCommandOutputTab(c, dirTab, pt)
 		} else if followsDirectory && dirTab.browsingSkeletonVisible() {
 			a.viewPreviewStartupSkeleton(c)
 		} else if followsDirectory && dirTab.browsingResultsPending() && len(dirTab.Filtered) == 0 {

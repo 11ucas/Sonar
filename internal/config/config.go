@@ -167,6 +167,7 @@ type Config struct {
 	Connect              ConnectConfig               `toml:"connect"`
 	Policy               PolicyConfig                `toml:"policy"`
 	MCP                  MCPConfig                   `toml:"mcp"`
+	ToolActions          []ToolActionConfig          `toml:"tool_actions,omitempty"`
 }
 
 // DefaultIgnoreNames returns the built-in directory and file names excluded from indexing.
@@ -411,6 +412,7 @@ func Load() (*Config, error) {
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
 	cfg.Policy = NormalizePolicyConfig(cfg.Policy)
 	cfg.MCP = NormalizeMCPConfig(cfg.MCP)
+	cfg.ToolActions = NormalizeToolActions(cfg.ToolActions)
 	cfg.IgnoreNames = mergeDefaultIgnoreNames(cfg.IgnoreNames)
 	// Older releases persisted auto_folder_size=true by default without asking.
 	// Treat missing explicit-choice marker as the new default (off).
@@ -509,6 +511,7 @@ func Save(cfg *Config) error {
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
 	cfg.Policy = NormalizePolicyConfig(cfg.Policy)
 	cfg.MCP = NormalizeMCPConfig(cfg.MCP)
+	cfg.ToolActions = NormalizeToolActions(cfg.ToolActions)
 	dir := ConfigDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
