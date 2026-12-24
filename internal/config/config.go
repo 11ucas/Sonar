@@ -174,6 +174,8 @@ type Config struct {
 	SpaceNotchEnabled    bool                        `toml:"space_notch_enabled"`
 	AppResourcesEnabled  map[string]bool             `toml:"app_resources_enabled,omitempty"`
 	Connect              ConnectConfig               `toml:"connect"`
+	Policy               PolicyConfig                `toml:"policy"`
+	MCP                  MCPConfig                   `toml:"mcp"`
 	// TransferBandwidthLimitKBps caps global upload/download bandwidth in KiB/s.
 	// 0 (default) disables throttling.
 	TransferBandwidthLimitKBps int `toml:"transfer_bandwidth_limit_kbps,omitempty"`
@@ -371,8 +373,8 @@ func Default() *Config {
 		IndexRoots:        roots,
 		IgnoreNames:       DefaultIgnoreNames(),
 		CLIAdapters:       []CLIAdapterConfig{},
-		// TransferBandwidthLimitKBps=0 (unlimited) and TransferVerifyChecksum=false
-		// preserve existing transfer behavior by default.
+		Policy:            DefaultPolicyConfig(),
+		MCP:               DefaultMCPConfig(),
 	}
 }
 
@@ -430,6 +432,8 @@ func Load() (*Config, error) {
 	cfg.GitQuickOpenApp = NormalizeGitQuickOpenApp(cfg.GitQuickOpenApp)
 	cfg.DefaultApps = NormalizeDefaultApps(cfg.DefaultApps)
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
+	cfg.Policy = NormalizePolicyConfig(cfg.Policy)
+	cfg.MCP = NormalizeMCPConfig(cfg.MCP)
 	cfg.TransferBandwidthLimitKBps = NormalizeTransferBandwidthLimitKBps(cfg.TransferBandwidthLimitKBps)
 	cfg.IgnoreNames = mergeDefaultIgnoreNames(cfg.IgnoreNames)
 	// Older releases persisted auto_folder_size=true by default without asking.
@@ -527,6 +531,8 @@ func Save(cfg *Config) error {
 	cfg.GitQuickOpenApp = NormalizeGitQuickOpenApp(cfg.GitQuickOpenApp)
 	cfg.DefaultApps = NormalizeDefaultApps(cfg.DefaultApps)
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
+	cfg.Policy = NormalizePolicyConfig(cfg.Policy)
+	cfg.MCP = NormalizeMCPConfig(cfg.MCP)
 	cfg.TransferBandwidthLimitKBps = NormalizeTransferBandwidthLimitKBps(cfg.TransferBandwidthLimitKBps)
 	dir := ConfigDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
