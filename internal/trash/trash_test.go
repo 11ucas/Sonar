@@ -385,7 +385,7 @@ func TestFreeDesktopBackendListRestoreDeleteAndRelativePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Broken/orphan info file without data should still be listed as missing data.
-	if err := os.WriteFile(filepath.Join(root, "info", "gone.trashinfo"), FormatTrashInfo("/tmp/gone", at), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "info", "gone.trashinfo"), FormatTrashInfo(filepath.Join(t.TempDir(), "gone"), at), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

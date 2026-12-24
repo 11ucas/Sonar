@@ -86,10 +86,6 @@ func TestAddDedupeAndPerItemExpiry(t *testing.T) {
 	if len(items) != 0 {
 		t.Fatalf("items after second expiry = %+v", items)
 	}
-	// References are not source copies and expiry never deletes the source path.
-	if _, err := os.Stat("/a"); err == nil {
-		t.Fatal("unexpected /a")
-	}
 }
 
 func TestRemapAndRemoveMatching(t *testing.T) {

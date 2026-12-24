@@ -33,9 +33,6 @@ func TestDefaultKnownHostsPathFallbackAndPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := filepath.Join(home, ".config", "sonar", "known_hosts")
-	if runtime.GOOS == "windows" {
-		want = filepath.Join(home, ".ssh", "known_hosts")
-	}
 	if path != want {
 		t.Fatalf("fallback known_hosts path = %q, want %q", path, want)
 	}

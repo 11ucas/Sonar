@@ -129,7 +129,7 @@ func TestURIListRoundTripAndFiltering(t *testing.T) {
 	if got[0] != `C:\Users\a b.txt` {
 		t.Fatalf("drive path = %q", got[0])
 	}
-	if !strings.HasSuffix(got[1], "share/y") || !strings.HasPrefix(got[1], `\\remote`) {
+	if !strings.HasSuffix(got[1], filepath.Join("share", "y")) || !strings.HasPrefix(got[1], `\\remote`) {
 		t.Fatalf("UNC path = %q", got[1])
 	}
 

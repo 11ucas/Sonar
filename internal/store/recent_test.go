@@ -17,9 +17,10 @@ func TestRecentOpensCRUDAndOrdering(t *testing.T) {
 	ctx := context.Background()
 	base := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 
-	pOld := filepath.Clean("/tmp/work/old.txt")
-	pMid := filepath.Clean("/tmp/work/mid.txt")
-	pNew := filepath.Clean("/tmp/work/new.txt")
+	workDir := filepath.Join(t.TempDir(), "work")
+	pOld := filepath.Join(workDir, "old.txt")
+	pMid := filepath.Join(workDir, "mid.txt")
+	pNew := filepath.Join(workDir, "new.txt")
 
 	if err := st.RecordFileOpen(ctx, "local", pOld, base.Add(-10*24*time.Hour)); err != nil {
 		t.Fatalf("RecordFileOpen old: %v", err)
@@ -51,7 +52,7 @@ func TestRecentOpensCRUDAndOrdering(t *testing.T) {
 	}
 
 	// Rename moves timestamp to the destination path.
-	pRenamed := filepath.Clean("/tmp/work/renamed.txt")
+	pRenamed := filepath.Join(workDir, "renamed.txt")
 	if err := st.RenameRecentOpen(ctx, "local", pMid, pRenamed); err != nil {
 		t.Fatalf("RenameRecentOpen: %v", err)
 	}
@@ -64,7 +65,7 @@ func TestRecentOpensCRUDAndOrdering(t *testing.T) {
 	}
 
 	// DeletePath removes subtree entries from recent_opens too.
-	if err := st.DeletePath(ctx, "local", "/tmp/work"); err != nil {
+	if err := st.DeletePath(ctx, "local", workDir); err != nil {
 		t.Fatalf("DeletePath: %v", err)
 	}
 	recs, err = st.ListRecentOpens(ctx, "local", time.Time{}, 10)
