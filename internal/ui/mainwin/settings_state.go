@@ -16,6 +16,7 @@ const (
 	SettingsTabDevices      = "devices"
 	SettingsTabConnect      = "connect"
 	SettingsTabSync         = "sync"
+	SettingsTabPlans        = "plans"
 	SettingsTabShortcuts    = "shortcuts"
 	SettingsTabDefaultApps  = "default_apps"
 	SettingsTabAppResources = "app_resources"
@@ -24,7 +25,7 @@ const (
 
 func normalizeSettingsTab(tab string) string {
 	switch tab {
-	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabSync, SettingsTabShortcuts, SettingsTabDefaultApps, SettingsTabAppResources, SettingsTabAbout, SettingsTabGeneral:
+	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabSync, SettingsTabPlans, SettingsTabShortcuts, SettingsTabDefaultApps, SettingsTabAppResources, SettingsTabAbout, SettingsTabGeneral:
 		return tab
 	default:
 		return SettingsTabGeneral
@@ -48,9 +49,16 @@ func (a *App) OpenSettingsModal(tab string) {
 	a.settingsLangOpen = false
 	a.icloudSettingsErr = ""
 	a.settingsOpen = true
+	a.closeSavedPlanDraft()
+	a.savedPlansErr = ""
+	a.savedPlanBusy = map[string]bool{}
+	a.savedPlanRunErr = map[string]string{}
 	a.resetSyncHistory()
 	a.syncRulePicker = ""
 	a.syncDeviceSelectOpen = false
+	if a.settingsTab == SettingsTabPlans {
+		a.refreshSettingsPlans()
+	}
 	if a.settingsTab == SettingsTabDevices {
 		a.refreshSettingsDevices()
 	}
@@ -97,6 +105,7 @@ func (a *App) onSettingsModalClosed() {
 	a.resetSyncHistory()
 	a.closeSyncFolderPicker()
 	a.closeSyncEditModal()
+	a.closeSavedPlanDraft()
 }
 
 func (a *App) LocalPathIndexEnabled() bool {
