@@ -82,6 +82,10 @@ func (a *App) viewSettingsDevices(c *ui.Context) {
 	ui.Column(c).Fill().Padding(6, 28, 22, 28).Gap(12).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Text(c, a.t("settings.devices_manage_title")).FontSize(12.5).FontWeight(500).TextColor(p.TextSecondary).Grow(1)
+			importBtn := a.glassButton(c, "settings-devices-import-rclone", a.t("settings.devices_import_rclone"), glassControlNeutral, theme.IconUpload, true)
+			if importBtn.Clicked() {
+				a.openRcloneImportModal()
+			}
 			addBtn := a.glassPrimaryButton(c, "settings-devices-add", a.t("device.add_device"), theme.IconPlus, true)
 			if addBtn.Clicked() {
 				a.openAddHostModalFromSettings()
