@@ -36,6 +36,9 @@ type managedTask struct {
 	action    pendingAction
 	onDone    []func(TaskView)
 
+	// per-task bandwidth limiter override (nil = inherit global)
+	limiter *bandwidthLimiter
+
 	// live speed tracking (in-memory only)
 	speedBytesPerSec int64
 	lastSampleTime   time.Time
@@ -57,6 +60,11 @@ type Manager struct {
 	lastNotify     time.Time
 	notifyPending  bool
 	notifyTimer    *time.Timer
+
+	// transfer hardening live configuration
+	bandwidthLimit int64
+	globalLimiter  *bandwidthLimiter
+	verifyChecksum bool
 
 	wakeCh chan struct{}
 	stopCh chan struct{}
@@ -85,6 +93,12 @@ func NewManager(reg *provider.Registry, st *store.Store, opts Options) *Manager 
 	if opts.OrphanTTL <= 0 {
 		opts.OrphanTTL = DefaultOrphanTTL
 	}
+	if opts.RetryBaseDelay <= 0 {
+		opts.RetryBaseDelay = time.Second
+	}
+	if opts.BandwidthLimitBytesPerSec < 0 {
+		opts.BandwidthLimitBytesPerSec = 0
+	}
 	if opts.CacheDir == "" {
 		if base, err := os.UserCacheDir(); err == nil && base != "" {
 			opts.CacheDir = filepath.Join(base, "sonar", "transfers")
@@ -94,13 +108,16 @@ func NewManager(reg *provider.Registry, st *store.Store, opts Options) *Manager 
 	}
 
 	m := &Manager{
-		reg:       reg,
-		store:     st,
-		opts:      opts,
-		tasks:     make(map[string]*managedTask),
-		listeners: make(map[uint64]func()),
-		wakeCh:    make(chan struct{}, 1),
-		stopCh:    make(chan struct{}),
+		reg:            reg,
+		store:          st,
+		opts:           opts,
+		tasks:          make(map[string]*managedTask),
+		listeners:      make(map[uint64]func()),
+		bandwidthLimit: opts.BandwidthLimitBytesPerSec,
+		globalLimiter:  newBandwidthLimiter(opts.BandwidthLimitBytesPerSec),
+		verifyChecksum: opts.VerifyChecksum,
+		wakeCh:         make(chan struct{}, 1),
+		stopCh:         make(chan struct{}),
 	}
 
 	m.restoreFromStore()
@@ -200,6 +217,9 @@ func (m *Manager) restoreFromStore() {
 		mt := &managedTask{rec: r}
 		_ = json.Unmarshal([]byte(r.SourcePathsJSON), &mt.srcPaths)
 		_ = json.Unmarshal([]byte(r.CheckpointJSON), &mt.cp)
+		if mt.cp.BandwidthLimitBytesPerSec > 0 {
+			mt.limiter = newBandwidthLimiter(mt.cp.BandwidthLimitBytesPerSec)
+		}
 		if items, err := m.store.ListTransferItems(ctx, r.ID); err == nil {
 			mt.items = items
 		}
@@ -380,8 +400,16 @@ func (m *Manager) Enqueue(req EnqueueRequest) (TaskView, error) {
 	id := newTaskID()
 	pathsJSON, _ := json.Marshal(cleanPaths)
 	cp := TaskCheckpoint{
-		PerSourcePolicy:   req.PerSourcePolicy,
-		RootNameOverrides: req.RootNameOverrides,
+		PerSourcePolicy:           req.PerSourcePolicy,
+		RootNameOverrides:         req.RootNameOverrides,
+		BandwidthLimitBytesPerSec: req.BandwidthLimitBytesPerSec,
+	}
+	if cp.BandwidthLimitBytesPerSec < 0 {
+		cp.BandwidthLimitBytesPerSec = 0
+	}
+	if req.VerifyChecksum != nil {
+		v := *req.VerifyChecksum
+		cp.VerifyChecksum = &v
 	}
 	cpJSON, _ := json.Marshal(cp)
 
@@ -413,6 +441,9 @@ func (m *Manager) Enqueue(req EnqueueRequest) (TaskView, error) {
 		rec:      rec,
 		srcPaths: cleanPaths,
 		cp:       cp,
+	}
+	if cp.BandwidthLimitBytesPerSec > 0 {
+		mt.limiter = newBandwidthLimiter(cp.BandwidthLimitBytesPerSec)
 	}
 	if req.OnComplete != nil {
 		mt.onDone = append(mt.onDone, req.OnComplete)
@@ -476,7 +507,11 @@ func (m *Manager) Resume(taskID string) error {
 	mt.action = actionNone
 	mt.rec.Status = string(StatusQueued)
 	mt.rec.ErrorMsg = ""
+	mt.rec.CompletedAt = 0
 	mt.rec.UpdatedAt = time.Now().UnixMilli()
+	mt.cp.ChecksumVerified = false
+	cpBytes, _ := json.Marshal(mt.cp)
+	mt.rec.CheckpointJSON = string(cpBytes)
 	for i := range mt.items {
 		if mt.items[i].Status == string(ItemFailed) || mt.items[i].Status == string(ItemRunning) {
 			mt.items[i].Status = string(ItemPending)
@@ -610,6 +645,179 @@ func (m *Manager) ClearCompleted(hostID provider.HostID) error {
 		_ = m.store.ClearCompletedTransfers(context.Background(), string(hostID))
 	}
 	m.notify(true)
+	return nil
+}
+
+// ClearHistory removes all terminal records (completed, failed, canceled)
+// from memory and SQLite. Active/paused tasks are preserved.
+func (m *Manager) ClearHistory(hostID provider.HostID) error {
+	m.mu.Lock()
+	filtered := m.order[:0]
+	for _, id := range m.order {
+		mt := m.tasks[id]
+		if mt == nil {
+			continue
+		}
+		st := Status(mt.rec.Status)
+		matchesHost := hostID == "" || mt.rec.SourceHostID == string(hostID) || mt.rec.DestHostID == string(hostID)
+		if matchesHost && st.IsTerminal() {
+			delete(m.tasks, id)
+			continue
+		}
+		filtered = append(filtered, id)
+	}
+	m.order = filtered
+	m.mu.Unlock()
+
+	if m.store != nil {
+		_ = m.store.ClearTerminalTransfers(context.Background(), string(hostID))
+	}
+	m.notify(true)
+	return nil
+}
+
+// History returns recent transfer queue history newest-first. Unlike List,
+// it exposes the persisted history fields (duration, checksum result, times).
+func (m *Manager) History(hostID provider.HostID, limit int) []HistoryEntry {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if limit <= 0 {
+		limit = 100
+	}
+	out := make([]HistoryEntry, 0, min(limit, len(m.order)))
+	for _, id := range m.order {
+		if len(out) >= limit {
+			break
+		}
+		mt := m.tasks[id]
+		if mt == nil {
+			continue
+		}
+		if hostID != "" && mt.rec.SourceHostID != string(hostID) && mt.rec.DestHostID != string(hostID) {
+			continue
+		}
+		out = append(out, m.historyEntryLocked(mt))
+	}
+	return out
+}
+
+func (m *Manager) historyEntryLocked(mt *managedTask) HistoryEntry {
+	r := mt.rec
+	v := m.taskViewLocked(mt)
+	return HistoryEntry{
+		ID:               r.ID,
+		Direction:        Direction(r.Direction),
+		SourceHostID:     provider.HostID(r.SourceHostID),
+		DestHostID:       provider.HostID(r.DestHostID),
+		SourceHostName:   r.SourceHostName,
+		DestHostName:     r.DestHostName,
+		DisplayName:      r.DisplayName,
+		SourcePaths:      append([]string(nil), mt.srcPaths...),
+		DestDir:          r.DestDir,
+		Status:           Status(r.Status),
+		ArchiveMode:      r.ArchiveMode,
+		TotalFiles:       r.TotalFiles,
+		CompletedFiles:   r.CompletedFiles,
+		TotalBytes:       r.TotalBytes,
+		TransferredBytes: r.TransferredBytes,
+		ErrorMsg:         r.ErrorMsg,
+		ChecksumVerified: mt.cp.ChecksumVerified,
+		CreatedAt:        v.CreatedAt,
+		UpdatedAt:        v.UpdatedAt,
+		CompletedAt:      v.CompletedAt,
+		Duration:         v.Duration,
+	}
+}
+
+// SetBandwidthLimitBytesPerSec updates the live global transfer throughput cap.
+// Zero disables throttling. Existing paused/active checkpoints are unaffected.
+func (m *Manager) SetBandwidthLimitBytesPerSec(bytesPerSec int64) {
+	if bytesPerSec < 0 {
+		bytesPerSec = 0
+	}
+	m.mu.Lock()
+	if m.bandwidthLimit == bytesPerSec {
+		m.mu.Unlock()
+		return
+	}
+	m.bandwidthLimit = bytesPerSec
+	m.globalLimiter = newBandwidthLimiter(bytesPerSec)
+	m.mu.Unlock()
+	m.notify(true)
+}
+
+// BandwidthLimitBytesPerSec returns the live global transfer throughput cap.
+func (m *Manager) BandwidthLimitBytesPerSec() int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.bandwidthLimit
+}
+
+// SetVerifyChecksum toggles the default post-transfer SHA-256 verification.
+func (m *Manager) SetVerifyChecksum(enabled bool) {
+	m.mu.Lock()
+	changed := m.verifyChecksum != enabled
+	m.verifyChecksum = enabled
+	m.mu.Unlock()
+	if changed {
+		m.notify(true)
+	}
+}
+
+// VerifyChecksum reports the default post-transfer SHA-256 verification setting.
+func (m *Manager) VerifyChecksum() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.verifyChecksum
+}
+
+// SetTaskBandwidthLimitBytesPerSec overrides the bandwidth limit for one task.
+// Zero removes the override and inherits the global limit.
+func (m *Manager) SetTaskBandwidthLimitBytesPerSec(taskID string, bytesPerSec int64) error {
+	if bytesPerSec < 0 {
+		bytesPerSec = 0
+	}
+	m.mu.Lock()
+	mt, ok := m.tasks[taskID]
+	if !ok {
+		m.mu.Unlock()
+		return os.ErrNotExist
+	}
+	mt.cp.BandwidthLimitBytesPerSec = bytesPerSec
+	if bytesPerSec > 0 {
+		mt.limiter = newBandwidthLimiter(bytesPerSec)
+	} else {
+		mt.limiter = nil
+	}
+	cpBytes, _ := json.Marshal(mt.cp)
+	mt.rec.CheckpointJSON = string(cpBytes)
+	recCopy := mt.rec
+	m.mu.Unlock()
+	m.persistTask(recCopy)
+	return nil
+}
+
+// SetTaskVerifyChecksum overrides checksum verification for one task.
+// Nil removes the override and inherits the global setting.
+func (m *Manager) SetTaskVerifyChecksum(taskID string, enabled *bool) error {
+	m.mu.Lock()
+	mt, ok := m.tasks[taskID]
+	if !ok {
+		m.mu.Unlock()
+		return os.ErrNotExist
+	}
+	if enabled == nil {
+		mt.cp.VerifyChecksum = nil
+	} else {
+		v := *enabled
+		mt.cp.VerifyChecksum = &v
+	}
+	mt.cp.ChecksumVerified = false
+	cpBytes, _ := json.Marshal(mt.cp)
+	mt.rec.CheckpointJSON = string(cpBytes)
+	recCopy := mt.rec
+	m.mu.Unlock()
+	m.persistTask(recCopy)
 	return nil
 }
 
@@ -760,11 +968,19 @@ func (m *Manager) taskViewLocked(mt *managedTask) TaskView {
 		SpeedBytesPerSec: mt.speedBytesPerSec,
 		ConflictPolicy:   ConflictPolicy(r.ConflictPolicy),
 		ErrorMsg:         r.ErrorMsg,
+		ChecksumVerified: mt.cp.ChecksumVerified,
 		CreatedAt:        time.UnixMilli(r.CreatedAt),
 		UpdatedAt:        time.UnixMilli(r.UpdatedAt),
 	}
 	if r.CompletedAt > 0 {
 		v.CompletedAt = time.UnixMilli(r.CompletedAt)
+	}
+	endMs := r.CompletedAt
+	if endMs == 0 {
+		endMs = r.UpdatedAt
+	}
+	if r.CreatedAt > 0 && endMs > r.CreatedAt {
+		v.Duration = time.Duration(endMs-r.CreatedAt) * time.Millisecond
 	}
 	return v
 }

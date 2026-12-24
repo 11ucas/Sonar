@@ -67,6 +67,7 @@ func (a *App) OpenSettingsModal(tab string) {
 		} else {
 			a.transferScopeAll = true
 		}
+		a.initTransferSettingsInput()
 	}
 	if a.settingsTab == SettingsTabConnect {
 		a.connectTab = connectTabLink
@@ -276,6 +277,9 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						if item.id == SettingsTabConnect {
 							a.connectTab = connectTabLink
 							a.refreshSettingsConnect()
+						}
+						if item.id == SettingsTabTransfers {
+							a.initTransferSettingsInput()
 						}
 						if item.id == SettingsTabSync {
 							a.resetSyncHistory()

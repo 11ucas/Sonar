@@ -277,7 +277,9 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		transferCache = filepath.Join(config.DataDir(), "transfers")
 	}
 	e.Transfers = transfer.NewManager(reg, st, transfer.Options{
-		CacheDir: transferCache,
+		CacheDir:                  transferCache,
+		BandwidthLimitBytesPerSec: cfg.TransferBandwidthLimitBytesPerSec(),
+		VerifyChecksum:            cfg.TransferVerifyChecksum,
 	})
 	e.Sync = sonarsync.NewManager(reg, st, sonarsync.Options{DisableWatchers: opts.DisableWatcher})
 	_ = e.Sync.Start()

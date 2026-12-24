@@ -73,6 +73,15 @@ func NormalizeDeviceSwitchMode(mode string) string {
 	}
 }
 
+// NormalizeTransferBandwidthLimitKBps clamps a configured global transfer
+// bandwidth limit. Zero means unlimited (the default behavior).
+func NormalizeTransferBandwidthLimitKBps(kbps int) int {
+	if kbps < 0 {
+		return 0
+	}
+	return kbps
+}
+
 // FavoriteConfig represents a persisted sidebar favorite directory entry.
 type FavoriteConfig struct {
 	Path  string `toml:"path"`
@@ -167,6 +176,20 @@ type Config struct {
 	Connect              ConnectConfig               `toml:"connect"`
 	Policy               PolicyConfig                `toml:"policy"`
 	MCP                  MCPConfig                   `toml:"mcp"`
+	// TransferBandwidthLimitKBps caps global upload/download bandwidth in KiB/s.
+	// 0 (default) disables throttling.
+	TransferBandwidthLimitKBps int `toml:"transfer_bandwidth_limit_kbps,omitempty"`
+	// TransferVerifyChecksum enables post-transfer SHA-256 verification (retry
+	// then fail on mismatch). Default false keeps the legacy fast path.
+	TransferVerifyChecksum bool `toml:"transfer_verify_checksum,omitempty"`
+}
+
+// TransferBandwidthLimitBytesPerSec returns the configured global transfer limit in bytes/sec (0=unlimited).
+func (c *Config) TransferBandwidthLimitBytesPerSec() int64 {
+	if c == nil {
+		return 0
+	}
+	return int64(NormalizeTransferBandwidthLimitKBps(c.TransferBandwidthLimitKBps)) * 1024
 }
 
 // DefaultIgnoreNames returns the built-in directory and file names excluded from indexing.
@@ -411,6 +434,7 @@ func Load() (*Config, error) {
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
 	cfg.Policy = NormalizePolicyConfig(cfg.Policy)
 	cfg.MCP = NormalizeMCPConfig(cfg.MCP)
+	cfg.TransferBandwidthLimitKBps = NormalizeTransferBandwidthLimitKBps(cfg.TransferBandwidthLimitKBps)
 	cfg.IgnoreNames = mergeDefaultIgnoreNames(cfg.IgnoreNames)
 	// Older releases persisted auto_folder_size=true by default without asking.
 	// Treat missing explicit-choice marker as the new default (off).
@@ -509,6 +533,7 @@ func Save(cfg *Config) error {
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
 	cfg.Policy = NormalizePolicyConfig(cfg.Policy)
 	cfg.MCP = NormalizeMCPConfig(cfg.MCP)
+	cfg.TransferBandwidthLimitKBps = NormalizeTransferBandwidthLimitKBps(cfg.TransferBandwidthLimitKBps)
 	dir := ConfigDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
