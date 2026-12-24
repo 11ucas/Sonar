@@ -203,11 +203,34 @@ func (idx *Indexer) shouldIgnorePath(fullPath, name string) bool {
 		return false
 	}
 	for _, pref := range prefixes {
-		if clean == pref || strings.HasPrefix(clean, pref+string(os.PathSeparator)) {
+		if pathEqualOrUnder(clean, pref, string(os.PathSeparator), false) {
+			return true
+		}
+		if strings.ContainsRune(pref, '\\') && pathEqualOrUnder(fullPath, pref, `\`, true) {
 			return true
 		}
 	}
 	return false
+}
+
+func pathEqualOrUnder(path, root, sep string, fold bool) bool {
+	equal := func(a, b string) bool {
+		if fold {
+			return strings.EqualFold(a, b)
+		}
+		return a == b
+	}
+	if equal(path, root) {
+		return true
+	}
+	prefix := path[:min(len(path), len(root))]
+	if len(path) <= len(root)+len(sep) || !equal(prefix, root) {
+		return false
+	}
+	if path[len(root):len(root)+len(sep)] != sep {
+		return false
+	}
+	return true
 }
 
 // isGitWorktreeDir reports whether dir is a linked Git worktree checkout
