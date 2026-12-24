@@ -519,6 +519,9 @@ type App struct {
 	pickSyncSourceDirFn         func(defaultDir string) (string, bool)
 	unsubSync                   func()
 
+	// Compare & Plan modal state
+	comparePlan comparePlanState
+
 	// Unified Settings page state
 	settingsOpen           bool
 	settingsPageProgress   float32
@@ -649,6 +652,7 @@ type App struct {
 	devChangesTimer *time.Timer
 
 	// Optional hooks used in tests to control async Tree Mode / tag collection / Directory loading & OS launch
+	comparePlanAsyncFn  func(fn func())
 	treeLoadAsyncFn     func(fn func())
 	categoryLoadAsyncFn func(fn func())
 	recentLoadAsyncFn   func(fn func())
@@ -5001,6 +5005,17 @@ func (a *App) View(c *ui.Context) {
 		a.closeSyncFolderPicker()
 	}
 
+	// Compare & Plan modal (read-only compare, plan review, and apply results).
+	if a.viewModalWithOptions(c, "modal:compare-plan", &a.comparePlan.Open, false, modalOptions{
+		dismissOnBackdrop: false,
+		liquidGlassShell:  true,
+		radius:            14,
+	}, func() {
+		a.viewComparePlanModal(c)
+	}) {
+		a.closeComparePlan()
+	}
+
 	// Default App Picker Modal (opened from Settings -> Default Apps)
 	if a.viewModal(c, "modal:app-picker", &a.appPickerOpen, false, func() {
 		a.viewAppPickerModal(c)
@@ -5127,6 +5142,9 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		} else if c.Shortcut(0, ui.KeyEscape) && !a.archivePwd.Busy {
 			a.closeArchivePasswordModal()
 		}
+		return
+	}
+	if a.comparePlan.Open {
 		return
 	}
 	// If Rename / New Folder / New File dialog is open, handle Enter / Escape only.
@@ -5602,7 +5620,8 @@ func (a *App) hasSettingsChildModalOpen() bool {
 		a.icloudStubGuardOpen || a.connectServerOpen || a.mapDriveOpen ||
 		a.openUNCOpen || a.networkAlertOpen || a.dialogOpen || a.archivePwd.Open ||
 		a.nativeTagPickerOpen || a.moveConflictOpen || a.transferConflictOpen ||
-		a.remotePickerOpen || a.spaceResultOpen || a.quickOpen || a.previewEditAlertOpen
+		a.remotePickerOpen || a.spaceResultOpen || a.quickOpen || a.previewEditAlertOpen ||
+		a.comparePlan.Open
 }
 
 func (a *App) hasSettingsDropdownOpen() bool {
@@ -5628,7 +5647,8 @@ func (a *App) hasBlockingOverlayOpen() bool {
 		a.macPermissionOpen || a.deviceMenuOpen ||
 		a.icloudEnableOpen || a.icloudDeleteOpen || a.icloudStubGuardOpen ||
 		a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen ||
-		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen
+		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen ||
+		a.comparePlan.Open
 }
 
 func (a *App) scheduleAutoPreviewExpand(c *ui.Context, t *Tab, ent provider.Entry) {

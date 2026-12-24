@@ -501,6 +501,20 @@ func (a *App) buildFeatureMoreMenu(c *ui.Context, m *ui.Menu, pane *DirPane, t *
 		}
 	}
 
+	if !gitMode && t.CategoryID == "" {
+		if added {
+			m.Separator()
+		}
+		if m.Item(a.t("compare_plan.menu")).Chosen() {
+			if pane != nil {
+				a.setActiveDirPane(pane.ID)
+			}
+			a.focusPaneForTab(t)
+			a.OpenComparePlan()
+		}
+		added = true
+	}
+
 	actions := a.urlBarActionDefs(c, t)
 	if len(actions) == 0 {
 		return
