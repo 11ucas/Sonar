@@ -25,6 +25,7 @@ import (
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/i18n"
 	mcpgw "github.com/11ucas/sonar/internal/mcp"
+	"github.com/11ucas/sonar/internal/mcp/clientcfg"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
@@ -809,6 +810,24 @@ func runGUI() {
 		tWin := time.Now()
 		winApp := mainwin.NewAppForWindowTargetDeferred(eng, target)
 		winApp.EnableConfigPersistence()
+		winApp.SetMCPStatusProvider(func() mainwin.MCPGatewayStatus {
+			status := mcpGateway.Status()
+			return mainwin.MCPGatewayStatus{
+				Running:          status.Running,
+				IPCAddr:          status.IPCAddr,
+				HTTPAddr:         status.HTTPAddr,
+				ConnectedClients: status.ConnectedClients,
+				Error:            status.Error,
+			}
+		})
+		winApp.SetOnMCPConfigChanged(func(cfg config.MCPConfig) {
+			if err := mcpGateway.ApplyConfig(cfg); err != nil {
+				log.Printf("MCP gateway reload failed: %v", err)
+			}
+		})
+		winApp.SetMCPClientOptionsProvider(func() clientcfg.Options {
+			return clientcfg.Options{BinaryPath: sonarExecutablePath()}
+		})
 		winApp.SetOpenWindowHandler(func(next mainwin.WindowTarget) {
 			go openWindow(next, false)
 		})

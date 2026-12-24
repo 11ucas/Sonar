@@ -777,6 +777,12 @@ func (a *App) SetMCPStatusProvider(fn func() MCPGatewayStatus) {
 	a.mcpStatusProvider = fn
 }
 
+// SetMCPClientOptionsProvider configures how Settings resolves the sonar binary
+// path and platform config paths when writing AI client configurations.
+func (a *App) SetMCPClientOptionsProvider(fn func() clientcfg.Options) {
+	a.mcpClientOptsFn = fn
+}
+
 // SetOnMCPConfigChanged configures a callback notified after an MCP setting is
 // changed and normalized so the live gateway can restart or reload.
 func (a *App) SetOnMCPConfigChanged(fn func(config.MCPConfig)) {

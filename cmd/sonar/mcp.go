@@ -173,12 +173,9 @@ func headlessRoots(cfg *config.Config, override string) []string {
 }
 
 func launchTrayOnly(extraArgs ...string) error {
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	if resolved, rerr := filepath.EvalSymlinks(exe); rerr == nil {
-		exe = resolved
+	exe := sonarExecutablePath()
+	if exe == "" {
+		return errors.New("sonar executable path is unavailable")
 	}
 	args := append(trayOnlyArgs(), extraArgs...)
 	cmd := exec.Command(exe, args...)
@@ -191,6 +188,17 @@ func launchTrayOnly(extraArgs ...string) error {
 		return err
 	}
 	return cmd.Process.Release()
+}
+
+func sonarExecutablePath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if resolved, rerr := filepath.EvalSymlinks(exe); rerr == nil {
+		exe = resolved
+	}
+	return filepath.Clean(exe)
 }
 
 func trayOnlyArgs() []string {
