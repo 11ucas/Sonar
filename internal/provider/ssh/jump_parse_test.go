@@ -63,6 +63,37 @@ func TestParseJumpHostsResolvesConfigAlias(t *testing.T) {
 	}
 }
 
+func TestParseJumpHostsAliasExplicitPortOverridesConfigPort(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	sshDir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	config := []byte(`Host bastion
+  HostName 192.0.2.10
+  User jumper
+  Port 2201
+  IdentityFile ~/.ssh/id_jump
+`)
+	if err := os.WriteFile(filepath.Join(sshDir, "config"), config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := New(Config{Addr: "target:22", User: "target-user", ProxyJump: "ops@bastion:2222"})
+	jumps, err := p.parseJumpHosts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jumps) != 1 {
+		t.Fatalf("jumps = %+v", jumps)
+	}
+	if jumps[0].Addr != "192.0.2.10:2222" || jumps[0].User != "ops" ||
+		filepath.Clean(jumps[0].KeyPath) != filepath.Join(home, ".ssh", "id_jump") {
+		t.Fatalf("explicit alias port should override config port: %+v", jumps[0])
+	}
+}
+
 func TestNormalizeSSHAddrHandlesIPv6AndLists(t *testing.T) {
 	cases := map[string]string{
 		"host":        "host:22",

@@ -535,7 +535,7 @@ func (e *Engine) UpdateSSHHost(ctx context.Context, hostID provider.HostID, cfg 
 	}
 	cfg.SecretStore = e.sshSecrets()
 	if strings.TrimSpace(cfg.KeyPassphrase) == "" && oldProvider != nil {
-		cfg.KeyPassphrase = oldProvider.Config().KeyPassphrase
+		cfg.KeyPassphrase = oldProvider.SessionPassphrase()
 	}
 	oldNormalized := sshprov.NormalizedConfig(current)
 	candidate := sshprov.New(cfg)

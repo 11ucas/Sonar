@@ -181,4 +181,7 @@ func TestEncryptedKeySessionPassphraseDoesNotPersist(t *testing.T) {
 	if got := p.Config().KeyPassphrase; got != "" {
 		t.Fatalf("Config() must not expose the passphrase, got %q", got)
 	}
+	if got := p.SessionPassphrase(); got != testKeyPassphrase {
+		t.Fatalf("SessionPassphrase() = %q, want the in-memory passphrase", got)
+	}
 }

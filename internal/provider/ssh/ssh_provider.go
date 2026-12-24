@@ -122,6 +122,14 @@ func (p *Provider) SetSessionPassphrase(passphrase string) {
 	p.mu.Unlock()
 }
 
+// SessionPassphrase returns the in-memory passphrase, if one is set. It lets
+// callers rebuild a provider config for edits without persisting the value.
+func (p *Provider) SessionPassphrase() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.cfg.KeyPassphrase
+}
+
 // ResetConnection closes the current SSH/SFTP session so the next operation
 // reconnects. Closing the target first lets the deferred jump connections
 // unwind from the inside out.
@@ -436,8 +444,10 @@ func (p *Provider) parseJumpHosts() ([]jumpHost, error) {
 			addr = strings.TrimSpace(part[at+1:])
 		}
 		alias := addr
+		explicitPort := ""
 		if host, port, ok := splitJumpAddress(addr); ok {
 			alias = host
+			explicitPort = port
 			addr = net.JoinHostPort(strings.Trim(host, "[]"), port)
 		}
 		if !looksLikeNetworkAddress(alias) {
@@ -445,7 +455,14 @@ func (p *Provider) parseJumpHosts() ([]jumpHost, error) {
 				configHosts, _ = LoadDefaultSSHConfig()
 			}
 			if host, ok := FindSSHConfigHost(configHosts, alias); ok {
-				hostAddr := HostAddress(host.HostName, host.Port)
+				hostName, hostPort := host.HostName, host.Port
+				if explicitPort != "" {
+					hostPort = explicitPort
+					if h, _, err := net.SplitHostPort(hostName); err == nil {
+						hostName = h
+					}
+				}
+				hostAddr := HostAddress(hostName, hostPort)
 				if hostAddr != "" {
 					addr = hostAddr
 				}

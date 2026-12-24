@@ -222,8 +222,11 @@ func (a *App) submitAddHost() {
 				a.addHostErr = err.Error()
 				return
 			}
-			a.persistAddHostKeyPassphrase()
 			a.statusNote = a.tf("note.connected_ssh", sp.DisplayName())
+			if a.eng.SSHPasswordSessionOnly(sp.HostID()) {
+				a.statusNote = a.t("remote.ssh_password_session_only")
+			}
+			a.persistAddHostKeyPassphrase()
 			a.completeHostAdd(sp.HostID(), sp.HomeDir())
 		}
 		if a.win != nil {
@@ -340,10 +343,14 @@ func (a *App) submitEditHost() {
 			if hostName == "" {
 				hostName = name
 			}
+			sessionOnlyPassword := a.addHostKind == "ssh" && a.eng.SSHPasswordSessionOnly(a.addHostEditID)
 			a.persistAddHostKeyPassphrase()
 			a.closeHostModal()
 			a.refreshSettingsDevices()
 			a.statusNote = a.tf("note.host_updated", hostName)
+			if sessionOnlyPassword {
+				a.statusNote = a.t("remote.ssh_password_session_only")
+			}
 			a.saveConfigAsync()
 			a.notifyPrefsChanged()
 		}

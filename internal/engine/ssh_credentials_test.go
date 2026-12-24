@@ -132,6 +132,9 @@ func TestRemoveSSHHostDeletesSavedPassword(t *testing.T) {
 	if value, err := secrets.Get(sshPasswordService, hostID); err != nil || value == "" {
 		t.Fatalf("expected password in store, value=%q err=%v", value, err)
 	}
+	if eng.SSHPasswordSessionOnly(host.HostID()) {
+		t.Fatal("keychain-backed password must not be reported as session-only")
+	}
 	if err := eng.RemoveHost(context.Background(), host.HostID()); err != nil {
 		t.Fatal(err)
 	}
@@ -169,6 +172,9 @@ func TestSSHPasswordStaysInKeychainWhenStoreUnavailable(t *testing.T) {
 	}
 	if got := eng.loadSSHPassword(string(host.HostID())); got != password {
 		t.Fatalf("session fallback lost the password, got %q", got)
+	}
+	if !eng.SSHPasswordSessionOnly(host.HostID()) {
+		t.Fatal("expected session-only password fallback to be reported to the UI")
 	}
 	saved := sshprov.Config{}
 	hosts, err := st.ListHosts(context.Background())

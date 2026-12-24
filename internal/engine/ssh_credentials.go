@@ -37,6 +37,18 @@ func (e *Engine) SSHSecretStore() sshprov.SecretStore {
 	return e.sshSecrets()
 }
 
+// SSHPasswordSessionOnly reports whether hostID's password is currently held
+// only in memory because the OS keychain was unavailable.
+func (e *Engine) SSHPasswordSessionOnly(hostID provider.HostID) bool {
+	key := strings.TrimSpace(string(hostID))
+	if key == "" {
+		return false
+	}
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.sessionSSHPassword[key] != ""
+}
+
 // SaveSSHKeyPassphrase stores a private-key passphrase in the configured
 // secret store. Callers should only invoke it when the user opted in.
 func (e *Engine) SaveSSHKeyPassphrase(keyPath, passphrase string) error {
