@@ -93,6 +93,7 @@ internal/index
 internal/nativeicon
 internal/nativetag
 internal/oplog
+internal/plans
 internal/policy
 internal/preview
 internal/provider
