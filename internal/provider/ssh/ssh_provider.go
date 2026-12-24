@@ -34,13 +34,23 @@ type Config struct {
 	User     string `json:"user"`
 	KeyPath  string `json:"keyPath,omitempty"`
 	Password string `json:"password,omitempty"`
-	RootDir  string `json:"rootDir,omitempty"`
-	HostOS   string `json:"hostOS,omitempty"`
+	// ProxyJump optionally routes the connection through one or more jump
+	// hosts (OpenSSH syntax: jump, user@jump:port, or a ~/.ssh/config alias).
+	ProxyJump string `json:"proxyJump,omitempty"`
+	RootDir   string `json:"rootDir,omitempty"`
+	HostOS    string `json:"hostOS,omitempty"`
 
 	// KnownHostsPath and HostKeyCallback are runtime overrides for tests and
 	// embedding. They are intentionally never persisted.
 	KnownHostsPath  string              `json:"-"`
 	HostKeyCallback ssh.HostKeyCallback `json:"-"`
+
+	// KeyPassphrase is the private-key passphrase for this connection only.
+	// Persisted passphrases live in the OS keychain, never in config_json.
+	KeyPassphrase string `json:"-"`
+	// SecretStore overrides keychain storage for passphrases. A nil value uses
+	// the platform keychain.
+	SecretStore SecretStore `json:"-"`
 }
 
 // Provider implements provider.FileProvider over standard SSH/SFTP with zero remote installation.
@@ -49,6 +59,7 @@ type Provider struct {
 	mu        sync.Mutex
 	sshConn   *ssh.Client
 	sftpCli   *sftp.Client
+	jumpConns []*ssh.Client
 	homeDir   string
 	hostOS    string
 	connEpoch atomic.Uint64
@@ -58,18 +69,24 @@ type Provider struct {
 }
 
 func New(cfg Config) *Provider {
-	if !strings.Contains(cfg.Addr, ":") {
-		cfg.Addr = cfg.Addr + ":22"
-	}
 	if cfg.HostID == "" {
 		cfg.HostID = "ssh-" + sanitizeID(cfg.Name)
 	}
+	cfg.Addr = normalizeSSHAddr(cfg.Addr, "22")
 	p := &Provider{
 		cfg:     cfg,
 		homeDir: cfg.RootDir,
 		hostOS:  strings.ToLower(strings.TrimSpace(cfg.HostOS)),
 	}
 	return p
+}
+
+// NormalizedConfig returns the persisted connection fields with the same
+// address normalization New applies. Runtime-only overrides are left intact so
+// callers can compare or reuse a config without accidentally dropping them.
+func NormalizedConfig(cfg Config) Config {
+	cfg.Addr = normalizeSSHAddr(cfg.Addr, "22")
+	return cfg
 }
 
 func (p *Provider) HostID() provider.HostID { return provider.HostID(p.cfg.HostID) }
@@ -89,8 +106,48 @@ func (p *Provider) Config() Config {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	cfg := p.cfg
+	cfg.Password = ""
+	cfg.KeyPassphrase = ""
+	cfg.SecretStore = nil
 	cfg.HostOS = p.hostOS
 	return cfg
+}
+
+// SetSessionPassphrase applies a passphrase for subsequent connection attempts
+// without persisting it. It is used by the reconnect prompt after a saved host
+// was restored without decrypting its private key.
+func (p *Provider) SetSessionPassphrase(passphrase string) {
+	p.mu.Lock()
+	p.cfg.KeyPassphrase = passphrase
+	p.mu.Unlock()
+}
+
+// SessionPassphrase returns the in-memory passphrase, if one is set. It lets
+// callers rebuild a provider config for edits without persisting the value.
+func (p *Provider) SessionPassphrase() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.cfg.KeyPassphrase
+}
+
+// ResetConnection closes the current SSH/SFTP session so the next operation
+// reconnects. Closing the target first lets the deferred jump connections
+// unwind from the inside out.
+func (p *Provider) ResetConnection() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.online.Store(false)
+	var closeErr error
+	if p.sftpCli != nil {
+		_ = p.sftpCli.Close()
+		p.sftpCli = nil
+	}
+	if p.sshConn != nil {
+		closeErr = p.sshConn.Close()
+		p.sshConn = nil
+	}
+	p.closeJumpsLocked()
+	return closeErr
 }
 
 func (p *Provider) HomeDir() string {
@@ -186,19 +243,7 @@ func (p *Provider) Connect(ctx context.Context) error {
 }
 
 func (p *Provider) Close() error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.online.Store(false)
-	if p.sftpCli != nil {
-		_ = p.sftpCli.Close()
-		p.sftpCli = nil
-	}
-	if p.sshConn != nil {
-		err := p.sshConn.Close()
-		p.sshConn = nil
-		return err
-	}
-	return nil
+	return p.ResetConnection()
 }
 
 func (p *Provider) ensureClient(ctx context.Context) (*sftp.Client, error) {
@@ -211,37 +256,30 @@ func (p *Provider) ensureClient(ctx context.Context) (*sftp.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	hostKeyCallback := p.cfg.HostKeyCallback
-	if hostKeyCallback == nil {
-		hostKeyCallback, _, err = NewHostKeyCallback(p.cfg.KnownHostsPath, p.cfg.Addr)
+	sshCfg := &ssh.ClientConfig{
+		User:    p.cfg.User,
+		Auth:    auths,
+		Timeout: 10 * time.Second,
+	}
+	if p.cfg.HostKeyCallback != nil {
+		sshCfg.HostKeyCallback = p.cfg.HostKeyCallback
+	} else {
+		sshCfg.HostKeyCallback, _, err = NewHostKeyCallback(p.cfg.KnownHostsPath, p.cfg.Addr)
 		if err != nil {
 			return nil, err
 		}
 	}
-	sshCfg := &ssh.ClientConfig{
-		User:            p.cfg.User,
-		Auth:            auths,
-		HostKeyCallback: hostKeyCallback,
-		Timeout:         10 * time.Second,
-	}
 
-	dialer := net.Dialer{Timeout: 10 * time.Second}
-	rawConn, err := dialer.DialContext(ctx, "tcp", p.cfg.Addr)
+	sshCli, jumps, err := p.dialClient(ctx, sshCfg)
 	if err != nil {
 		p.online.Store(false)
 		return nil, err
 	}
-	c, chans, reqs, err := ssh.NewClientConn(rawConn, p.cfg.Addr, sshCfg)
-	if err != nil {
-		rawConn.Close()
-		p.online.Store(false)
-		return nil, err
-	}
-	sshCli := ssh.NewClient(c, chans, reqs)
 	remoteOS, hasTar := detectHostCaps(ctx, sshCli)
 	sftpCli, err := sftp.NewClient(sshCli)
 	if err != nil {
 		sshCli.Close()
+		closeSSHClients(jumps)
 		p.online.Store(false)
 		return nil, err
 	}
@@ -255,6 +293,7 @@ func (p *Provider) ensureClient(ctx context.Context) (*sftp.Client, error) {
 	}
 	p.homeDir = normalizeRemoteHome(p.homeDir)
 	p.sshConn = sshCli
+	p.jumpConns = jumps
 	p.sftpCli = sftpCli
 	if remoteOS != "" {
 		p.hostOS = strings.ToLower(strings.TrimSpace(remoteOS))
@@ -275,6 +314,243 @@ func normalizeRemoteHome(p string) string {
 		return ""
 	}
 	return sftpTransportPath(cleanRemotePath(p))
+}
+
+func (p *Provider) closeJumpsLocked() {
+	closeSSHClients(p.jumpConns)
+	p.jumpConns = nil
+}
+
+// JumpConnectionCount reports how many jump connections are currently held
+// open. It exists so tests can verify rollback and Close do not leak hops.
+func (p *Provider) JumpConnectionCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.jumpConns)
+}
+
+func closeSSHClients(clients []*ssh.Client) {
+	for i := len(clients) - 1; i >= 0; i-- {
+		if clients[i] != nil {
+			_ = clients[i].Close()
+		}
+	}
+}
+
+// dialClient opens the target connection directly or through ProxyJump. Jump
+// connections are returned in outer-to-inner order so Close can unwind them.
+func (p *Provider) dialClient(ctx context.Context, targetCfg *ssh.ClientConfig) (*ssh.Client, []*ssh.Client, error) {
+	jumps, err := p.parseJumpHosts()
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(jumps) == 0 {
+		dialer := net.Dialer{Timeout: 10 * time.Second}
+		rawConn, err := dialer.DialContext(ctx, "tcp", p.cfg.Addr)
+		if err != nil {
+			return nil, nil, err
+		}
+		cli, err := newSSHClient(rawConn, p.cfg.Addr, targetCfg)
+		if err != nil {
+			return nil, nil, err
+		}
+		return cli, nil, nil
+	}
+
+	dialer := net.Dialer{Timeout: 10 * time.Second}
+	rawConn, err := dialer.DialContext(ctx, "tcp", jumps[0].Addr)
+	if err != nil {
+		return nil, nil, err
+	}
+	firstCfg, err := p.jumpClientConfig(jumps[0])
+	if err != nil {
+		rawConn.Close()
+		return nil, nil, err
+	}
+	current, err := newSSHClient(rawConn, jumps[0].Addr, firstCfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	opened := []*ssh.Client{current}
+	fail := func(cause error) (*ssh.Client, []*ssh.Client, error) {
+		closeSSHClients(opened)
+		return nil, nil, cause
+	}
+
+	for i := 1; i < len(jumps); i++ {
+		next := jumps[i]
+		conn, err := current.Dial("tcp", next.Addr)
+		if err != nil {
+			return fail(err)
+		}
+		cfg, err := p.jumpClientConfig(next)
+		if err != nil {
+			_ = conn.Close()
+			return fail(err)
+		}
+		client, err := newSSHClient(conn, next.Addr, cfg)
+		if err != nil {
+			_ = conn.Close()
+			return fail(err)
+		}
+		opened = append(opened, client)
+		current = client
+	}
+
+	conn, err := current.Dial("tcp", p.cfg.Addr)
+	if err != nil {
+		return fail(err)
+	}
+	target, err := newSSHClient(conn, p.cfg.Addr, targetCfg)
+	if err != nil {
+		_ = conn.Close()
+		return fail(err)
+	}
+	return target, opened, nil
+}
+
+func newSSHClient(raw net.Conn, addr string, cfg *ssh.ClientConfig) (*ssh.Client, error) {
+	c, chans, reqs, err := ssh.NewClientConn(raw, addr, cfg)
+	if err != nil {
+		_ = raw.Close()
+		return nil, err
+	}
+	return ssh.NewClient(c, chans, reqs), nil
+}
+
+type jumpHost struct {
+	Addr    string
+	User    string
+	KeyPath string
+}
+
+func (p *Provider) parseJumpHosts() ([]jumpHost, error) {
+	spec := strings.TrimSpace(p.cfg.ProxyJump)
+	if spec == "" || strings.EqualFold(spec, "none") {
+		return nil, nil
+	}
+	var configHosts []SSHConfigHost
+	parts := strings.Split(spec, ",")
+	out := make([]jumpHost, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		user, addr := "", part
+		keyPath := ""
+		if at := strings.LastIndex(part, "@"); at >= 0 {
+			user = strings.TrimSpace(part[:at])
+			addr = strings.TrimSpace(part[at+1:])
+		}
+		alias := addr
+		explicitPort := ""
+		if host, port, ok := splitJumpAddress(addr); ok {
+			alias = host
+			explicitPort = port
+			addr = net.JoinHostPort(strings.Trim(host, "[]"), port)
+		}
+		if !looksLikeNetworkAddress(alias) {
+			if configHosts == nil {
+				configHosts, _ = LoadDefaultSSHConfig()
+			}
+			if host, ok := FindSSHConfigHost(configHosts, alias); ok {
+				hostName, hostPort := host.HostName, host.Port
+				if explicitPort != "" {
+					hostPort = explicitPort
+					if h, _, err := net.SplitHostPort(hostName); err == nil {
+						hostName = h
+					}
+				}
+				hostAddr := HostAddress(hostName, hostPort)
+				if hostAddr != "" {
+					addr = hostAddr
+				}
+				if user == "" {
+					user = host.User
+				}
+				keyPath = host.IdentityFile
+			}
+		}
+		addr = normalizeSSHAddr(addr, "22")
+		if user == "" {
+			user = p.cfg.User
+		}
+		out = append(out, jumpHost{Addr: addr, User: user, KeyPath: keyPath})
+	}
+	return out, nil
+}
+
+func splitJumpAddress(addr string) (string, string, bool) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr, "", false
+	}
+	return host, port, true
+}
+
+func looksLikeNetworkAddress(host string) bool {
+	host = strings.Trim(host, "[]")
+	if net.ParseIP(host) != nil {
+		return true
+	}
+	return strings.Contains(host, ".")
+}
+
+// normalizeSSHAddr applies the OpenSSH default port without mistaking a bare
+// IPv6 literal or a comma-separated value for host:port syntax.
+func normalizeSSHAddr(addr, defaultPort string) string {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return addr
+	}
+	// A comma-separated ProxyJump chain is expanded hop by hop; it is not a
+	// host:port pair and must never receive a trailing default port here.
+	if strings.Contains(addr, ",") {
+		return addr
+	}
+	if strings.HasPrefix(addr, "[") {
+		if host, port, err := net.SplitHostPort(addr); err == nil {
+			return net.JoinHostPort(strings.Trim(host, "[]"), port)
+		}
+		if strings.HasSuffix(addr, "]") {
+			return net.JoinHostPort(strings.Trim(addr, "[]"), defaultPort)
+		}
+		return addr
+	}
+	if _, _, err := net.SplitHostPort(addr); err == nil {
+		return addr
+	}
+	if net.ParseIP(addr) != nil {
+		return net.JoinHostPort(addr, defaultPort)
+	}
+	return net.JoinHostPort(addr, defaultPort)
+}
+
+func (p *Provider) jumpClientConfig(jump jumpHost) (*ssh.ClientConfig, error) {
+	authCfg := p.cfg
+	if jump.KeyPath != "" {
+		authCfg.KeyPath = jump.KeyPath
+		authCfg.KeyPassphrase = ""
+	}
+	auths, err := buildAuthMethods(authCfg)
+	if err != nil {
+		return nil, err
+	}
+	cfg := &ssh.ClientConfig{
+		User:    jump.User,
+		Auth:    auths,
+		Timeout: 10 * time.Second,
+	}
+	if p.cfg.HostKeyCallback != nil {
+		cfg.HostKeyCallback = p.cfg.HostKeyCallback
+	} else {
+		cfg.HostKeyCallback, _, err = NewHostKeyCallback(p.cfg.KnownHostsPath, jump.Addr)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return cfg, nil
 }
 
 func detectDarwin(ctx context.Context, cli *ssh.Client) bool {
@@ -319,6 +595,7 @@ func detectDarwin(ctx context.Context, cli *ssh.Client) bool {
 
 func buildAuthMethods(cfg Config) ([]ssh.AuthMethod, error) {
 	var auths []ssh.AuthMethod
+	var keyPassErr error
 	if cfg.KeyPath != "" {
 		kp := cfg.KeyPath
 		if strings.HasPrefix(kp, "~/") {
@@ -327,8 +604,11 @@ func buildAuthMethods(cfg Config) ([]ssh.AuthMethod, error) {
 			}
 		}
 		if keyBytes, err := os.ReadFile(kp); err == nil {
-			if signer, err := ssh.ParsePrivateKey(keyBytes); err == nil {
+			signer, err := parsePrivateKeySigner(cfg, kp, keyBytes)
+			if err == nil && signer != nil {
 				auths = append(auths, ssh.PublicKeys(signer))
+			} else if err != nil {
+				keyPassErr = err
 			}
 		}
 	}
@@ -340,10 +620,69 @@ func buildAuthMethods(cfg Config) ([]ssh.AuthMethod, error) {
 	if cfg.Password != "" {
 		auths = append(auths, ssh.Password(cfg.Password))
 	}
+	if len(auths) == 0 && keyPassErr != nil {
+		return nil, keyPassErr
+	}
 	if len(auths) == 0 {
 		return nil, errors.New("no SSH auth method configured (provide private key, password, or SSH_AUTH_SOCK)")
 	}
 	return auths, nil
+}
+
+func parsePrivateKeySigner(cfg Config, keyPath string, keyBytes []byte) (ssh.Signer, error) {
+	signer, err := ssh.ParsePrivateKey(keyBytes)
+	if err == nil {
+		return signer, nil
+	}
+	var missing *ssh.PassphraseMissingError
+	if !errors.As(err, &missing) {
+		return nil, nil
+	}
+	if passphrase := strings.TrimSpace(cfg.KeyPassphrase); passphrase != "" {
+		signer, err = ssh.ParsePrivateKeyWithPassphrase(keyBytes, []byte(cfg.KeyPassphrase))
+		if err != nil {
+			return nil, &KeyPassphraseInvalidError{KeyPath: keyPath, Host: cfg.Addr}
+		}
+		return signer, nil
+	}
+	if store := cfg.SecretStore; store != nil {
+		if saved, err := secretLookup(store, KeyPassphraseService, SecretNameForKey(keyPath)); err == nil && saved != "" {
+			signer, err = ssh.ParsePrivateKeyWithPassphrase(keyBytes, []byte(saved))
+			if err == nil {
+				return signer, nil
+			}
+			return nil, &KeyPassphraseInvalidError{KeyPath: keyPath, Host: cfg.Addr}
+		}
+	}
+	return nil, &KeyPassphraseRequiredError{KeyPath: keyPath, Host: cfg.Addr}
+}
+
+// NeedsKeyPassphrase reports whether the configured private key is encrypted
+// and no session passphrase is currently set. Saved keychain passphrases stay
+// unread here so callers can decide whether to prompt.
+func (p *Provider) NeedsKeyPassphrase() bool {
+	p.mu.Lock()
+	cfg := p.cfg
+	p.mu.Unlock()
+	if strings.TrimSpace(cfg.KeyPath) == "" || strings.TrimSpace(cfg.KeyPassphrase) != "" {
+		return false
+	}
+	keyPath := cfg.KeyPath
+	if strings.HasPrefix(keyPath, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			keyPath = filepath.Join(home, keyPath[2:])
+		}
+	}
+	keyBytes, err := os.ReadFile(keyPath)
+	if err != nil {
+		return false
+	}
+	if _, err := ssh.ParsePrivateKey(keyBytes); err == nil {
+		return false
+	} else {
+		var missing *ssh.PassphraseMissingError
+		return errors.As(err, &missing)
+	}
 }
 
 func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entry, error) {
