@@ -19,14 +19,26 @@
 #   ./packaging/ci-areas.sh --path internal/ui/mainwin/app.go
 #   printf '%s\n' internal/nativetag/tags.go | ./packaging/ci-areas.sh --stdin
 #
+# A pull request that only touches CI scheduling (this file, its tests, or
+# .github/workflows/**) plus inert files is verified with the Ubuntu/Windows
+# areas only: it cannot change product behaviour, and the daily Release Gate
+# still runs every area including macOS and iOS.
+#
 # Prints one `<area>=true|false` line per area, ready for $GITHUB_OUTPUT.
 set -euo pipefail
 
 ALL_AREAS="linux macos windows ios android website connectivity wysiwyg alpha"
+# Areas that verify CI scheduling without waiting on the macOS runner pool.
+CI_ONLY_AREAS="linux windows android website connectivity wysiwyg"
 ON=" "
 
+TOTAL_PATHS=0
+CI_SCRIPT_SEEN=0
+NON_CI_SEEN=0
+
 usage() {
-  sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
+  # Print the header comment block (after the shebang) without the '# ' prefix.
+  sed -n '2,/^[^#]/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
 }
 
 enable() {
@@ -134,12 +146,17 @@ in_list() {
 classify_path() {
   local path="${1#./}" base
   base="${path##*/}"
+  TOTAL_PATHS=$((TOTAL_PATHS + 1))
 
-  # Editing the workflow or this classifier re-runs every area so the change is
-  # verified by the jobs it governs.
+  # Editing the workflow or these scripts is verified by the fast set below
+  # unless the same change also touches real code.
   case "$path" in
     .github/workflows/*|packaging/ci-areas.sh|packaging/ci-areas_test.sh|packaging/ci-gate.sh|packaging/ci-gate_test.sh)
-      enable_all
+      CI_SCRIPT_SEEN=1
+      return 0
+      ;;
+    .github/*)
+      # Templates, CODEOWNERS and dependabot config never build anything.
       return 0
       ;;
   esac
@@ -154,10 +171,12 @@ classify_path() {
 
   # Documentation, changesets and repo metadata never build or test a platform.
   case "$path" in
-    *.md|docs/*|.changesets/*|.agents/*|.cursor/*|.github/CODEOWNERS|.github/ISSUE_TEMPLATE/*|.github/*.md|.gitignore|.gitattributes|LICENSE|skills-lock.json)
+    *.md|docs/*|.changesets/*|.agents/*|.cursor/*|.gitignore|.gitattributes|LICENSE|skills-lock.json)
       return 0
       ;;
   esac
+
+  NON_CI_SEEN=1
 
   case "$path" in
     go.mod|go.sum|VERSION)
@@ -344,5 +363,12 @@ esac
 for path in ${paths[@]+"${paths[@]}"}; do
   classify_path "${path}"
 done
+
+# A CI-scheduling-only change is verified on the fast runners instead of the
+# macOS pool. Anything that touches real code keeps the areas classified above.
+if [[ "${TOTAL_PATHS}" -gt 0 && "${CI_SCRIPT_SEEN}" -eq 1 && "${NON_CI_SEEN}" -eq 0 ]]; then
+  echo "ci-areas: CI scheduling change only; verifying with ${CI_ONLY_AREAS}" >&2
+  enable ${CI_ONLY_AREAS}
+fi
 
 emit

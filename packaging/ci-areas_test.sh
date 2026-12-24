@@ -33,12 +33,30 @@ expect_desktop() {
   [[ "$got" != *android* ]] || fail "${desc}: Android should not run (got '${got}')"
 }
 
+# --- CI scheduling changes use the fast (non-macOS) runner set ------------
+
+ci_only="linux windows android website connectivity wysiwyg "
+
+expect "workflow edit uses fast runners" "$ci_only" ".github/workflows/ci.yml"
+expect "classifier edit uses fast runners" "$ci_only" "packaging/ci-areas.sh"
+expect "gate edit uses fast runners" "$ci_only" "packaging/ci-gate.sh" "packaging/ci-gate_test.sh"
+expect "CI edit plus docs stays fast" "$ci_only" \
+  ".github/workflows/ci.yml" "README.md" ".changesets/x.md"
+expect "CI edit plus workflow-only files stays fast" "$ci_only" \
+  ".github/workflows/e2e.yml" ".github/workflows/release-gate.yml"
+# A CI edit that also touches real code must keep that code's full coverage.
+expect "CI edit plus darwin code still runs macOS" \
+  "linux macos windows ios android alpha " \
+  ".github/workflows/ci.yml" "internal/nativetag/tags.go"
+expect "CI edit plus mobile code still runs iOS/Android" \
+  "linux ios android " \
+  ".github/workflows/ci.yml" "cmd/mobile/sonar.go"
+expect "CI edit plus desktop UI keeps desktop coverage" \
+  "linux windows alpha " \
+  ".github/workflows/ci.yml" "internal/ui/mainwin/app.go"
+
 # --- always-on inputs ------------------------------------------------------
 
-expect "workflow edit runs everything" "linux macos windows ios android website connectivity wysiwyg alpha " \
-  ".github/workflows/ci.yml"
-expect "classifier edit runs everything" "linux macos windows ios android website connectivity wysiwyg alpha " \
-  "packaging/ci-areas.sh"
 expect "go.mod runs everything that compiles Go" "linux macos windows ios android alpha " "go.mod"
 expect "go.sum runs everything that compiles Go" "linux macos windows ios android alpha " "go.sum"
 expect "VERSION runs every Go build" "linux macos windows ios android alpha " "VERSION"
