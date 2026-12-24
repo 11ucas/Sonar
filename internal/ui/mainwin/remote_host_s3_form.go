@@ -3,10 +3,11 @@ package mainwin
 import (
 	lg "github.com/11ucas/mygo-liquid-glass"
 
+	"strings"
+
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
-	"strings"
 )
 
 func (a *App) s3PresetDisplayMeta(id string) (label string, icon *ui.SVG, tint ui.Color) {

@@ -5,9 +5,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
@@ -52,6 +54,37 @@ func (a *App) openEditHostModal(hostID provider.HostID) {
 			a.addHostSSHRoot = state.SSH.RootDir
 			a.addHostSSHProxyJump = state.SSH.ProxyJump
 			a.addHostSSHHasPassword = state.HasSSHPassword
+		}
+	case "smb":
+		if state.Network != nil {
+			a.addHostName = state.Network.Name
+			a.addHostSMBAddr = state.Network.Address
+			if state.Network.Port > 0 {
+				a.addHostSMBPort = strconv.Itoa(state.Network.Port)
+			}
+			a.addHostSMBShare = state.Network.Share
+			a.addHostSMBRoot = state.Network.RootDir
+			a.addHostSMBUser = state.Network.Username
+			a.addHostSMBPass = ""
+			a.addHostSMBDomain = state.NetworkDomain
+			a.addHostSMBHasPassword = state.HasNetworkPassword
+			a.addHostSMBClearPass = false
+		}
+	case "webdav":
+		if state.Network != nil {
+			a.addHostName = state.Network.Name
+			a.addHostWebDAVURL = state.Network.Address
+			a.addHostWebDAVRoot = state.Network.RootDir
+			a.addHostWebDAVUser = state.Network.Username
+			a.addHostWebDAVPass = ""
+			a.addHostWebDAVToken = ""
+			a.addHostWebDAVAuth = state.Network.AuthMethod
+			if a.addHostWebDAVAuth != config.NetworkAuthToken {
+				a.addHostWebDAVAuth = config.NetworkAuthPassword
+			}
+			a.addHostWebDAVHasPassword = state.HasNetworkPassword
+			a.addHostWebDAVHasToken = state.HasNetworkBearerToken
+			a.addHostWebDAVClearCred = false
 		}
 	case "s3":
 		if state.S3 != nil {
@@ -103,6 +136,24 @@ func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.Hos
 	a.addHostSSHKeyPersist = false
 	a.addHostSSHHasPassword = false
 	a.addHostSSHClearPass = false
+	a.addHostSMBAddr = ""
+	a.addHostSMBPort = ""
+	a.addHostSMBShare = ""
+	a.addHostSMBRoot = ""
+	a.addHostSMBUser = ""
+	a.addHostSMBPass = ""
+	a.addHostSMBDomain = ""
+	a.addHostSMBHasPassword = false
+	a.addHostSMBClearPass = false
+	a.addHostWebDAVURL = ""
+	a.addHostWebDAVRoot = ""
+	a.addHostWebDAVUser = ""
+	a.addHostWebDAVPass = ""
+	a.addHostWebDAVToken = ""
+	a.addHostWebDAVAuth = config.NetworkAuthPassword
+	a.addHostWebDAVHasPassword = false
+	a.addHostWebDAVHasToken = false
+	a.addHostWebDAVClearCred = false
 	a.addHostS3HasCredentials = false
 	a.addHostErr = ""
 	a.addHostBusy = false
@@ -126,6 +177,11 @@ func (a *App) closeHostModal() {
 	a.addHostSSHImportAlias = ""
 	a.addHostSSHKeyPassphrase = ""
 	a.addHostSSHKeyPersist = false
+	a.addHostSMBPass = ""
+	a.addHostSMBClearPass = false
+	a.addHostWebDAVPass = ""
+	a.addHostWebDAVToken = ""
+	a.addHostWebDAVClearCred = false
 	a.s3ProviderOpen = false
 	a.s3Credentials = s3prov.Credentials{}
 }
@@ -146,6 +202,14 @@ func (a *App) submitAddHost() {
 	a.addHostErr = ""
 	if a.addHostMode == "edit" {
 		a.submitEditHost()
+		return
+	}
+	if a.addHostKind == "smb" {
+		a.submitAddSMBHost()
+		return
+	}
+	if a.addHostKind == "webdav" {
+		a.submitAddWebDAVHost()
 		return
 	}
 	if a.addHostKind == "s3" {
@@ -288,6 +352,30 @@ func (a *App) submitEditHost() {
 			}
 			return updated.DisplayName(), nil
 		}
+	case "smb":
+		host, update, ok := a.prepareSMBUpdate()
+		if !ok {
+			return
+		}
+		run = func(ctx context.Context) (string, error) {
+			updated, err := a.eng.UpdateNetworkHost(ctx, a.addHostEditID, host, update)
+			if err != nil {
+				return "", err
+			}
+			return updated.DisplayName(), nil
+		}
+	case "webdav":
+		host, update, ok := a.prepareWebDAVUpdate()
+		if !ok {
+			return
+		}
+		run = func(ctx context.Context) (string, error) {
+			updated, err := a.eng.UpdateNetworkHost(ctx, a.addHostEditID, host, update)
+			if err != nil {
+				return "", err
+			}
+			return updated.DisplayName(), nil
+		}
 	case "s3":
 		cfg, ok := a.prepareS3Config()
 		if !ok {
@@ -341,12 +429,17 @@ func (a *App) submitEditHost() {
 				hostName = name
 			}
 			sessionOnlyPassword := a.addHostKind == "ssh" && a.eng.SSHPasswordSessionOnly(a.addHostEditID)
+			sessionOnlyNetwork := (a.addHostKind == "smb" || a.addHostKind == "webdav") &&
+				a.eng.NetworkCredentialsSessionOnly(a.addHostEditID)
 			a.persistAddHostKeyPassphrase()
 			a.closeHostModal()
 			a.refreshSettingsDevices()
 			a.statusNote = a.tf("note.host_updated", hostName)
 			if sessionOnlyPassword {
 				a.statusNote = a.t("remote.ssh_password_session_only")
+			}
+			if sessionOnlyNetwork {
+				a.statusNote = a.t("remote.credentials_session_only")
 			}
 			a.saveConfigAsync()
 			a.notifyPrefsChanged()
