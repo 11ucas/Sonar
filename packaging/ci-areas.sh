@@ -81,6 +81,7 @@ internal/connectivity
 internal/daemon
 internal/dirsize
 internal/engine
+internal/execx
 internal/favorites
 internal/fileops
 internal/i18n
@@ -90,6 +91,7 @@ internal/index
 internal/nativeicon
 internal/nativetag
 internal/oplog
+internal/policy
 internal/preview
 internal/provider
 internal/recent
