@@ -16,6 +16,19 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+func remoteTestPath(t *testing.T, p string) string {
+	t.Helper()
+	if len(p) >= 3 && p[1] == ':' && (p[2] == '/' || p[2] == '\\') {
+		return "/" + p[:1] + ":" + filepath.ToSlash(p[2:])
+	}
+	return filepath.ToSlash(p)
+}
+
+func remoteJoin(t *testing.T, dir, name string) string {
+	t.Helper()
+	return path.Join(remoteTestPath(t, dir), name)
+}
+
 func startProbeSFTPServer(t *testing.T, rootDir, remoteOS string, allowExec bool) (string, func()) {
 	t.Helper()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -158,6 +171,7 @@ func TestSSHDefaultFavoriteCandidates(t *testing.T) {
 
 func TestSSHProbeDefaultFavoritesLinuxXDGAndFiltering(t *testing.T) {
 	root := t.TempDir()
+	remoteRoot := remoteTestPath(t, root)
 	mustMkdirAll(t,
 		filepath.Join(root, "Desktop"),
 		filepath.Join(root, "MyDocs"),
@@ -184,7 +198,7 @@ func TestSSHProbeDefaultFavoritesLinuxXDGAndFiltering(t *testing.T) {
 		Addr:            addr,
 		User:            "sonar",
 		Password:        "secret-pass",
-		RootDir:         root,
+		RootDir:         remoteRoot,
 		KnownHostsPath:  knownHosts,
 		HostKeyCallback: insecureKey,
 	})
@@ -201,16 +215,15 @@ func TestSSHProbeDefaultFavoritesLinuxXDGAndFiltering(t *testing.T) {
 	if p.ConnectionGeneration() == 0 {
 		t.Fatal("expected nonzero connection generation after connect")
 	}
-
 	favs, err := p.ProbeDefaultFavorites(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []provider.Favorite{
-		{Kind: favorites.KindHome, Label: "Home", Path: root},
-		{Kind: favorites.KindDesktop, Label: "Desktop", Path: path.Join(root, "Desktop")},
-		{Kind: favorites.KindDocuments, Label: "Documents", Path: path.Join(root, "MyDocs")},
-		{Kind: favorites.KindPictures, Label: "Pictures", Path: path.Join(root, "Pictures")},
+		{Kind: favorites.KindHome, Label: "Home", Path: remoteRoot},
+		{Kind: favorites.KindDesktop, Label: "Desktop", Path: remoteJoin(t, remoteRoot, "Desktop")},
+		{Kind: favorites.KindDocuments, Label: "Documents", Path: remoteJoin(t, remoteRoot, "MyDocs")},
+		{Kind: favorites.KindPictures, Label: "Pictures", Path: remoteJoin(t, remoteRoot, "Pictures")},
 	}
 	if len(favs) != len(want) {
 		t.Fatalf("probed favorites = %+v, want %+v", favs, want)
@@ -235,6 +248,7 @@ func TestSSHProbeDefaultFavoritesLinuxXDGAndFiltering(t *testing.T) {
 func TestSSHProbeDefaultFavoritesCustomRoot(t *testing.T) {
 	root := t.TempDir()
 	sub := filepath.Join(root, "app")
+	remoteSub := remoteTestPath(t, sub)
 	mustMkdirAll(t,
 		filepath.Join(root, "OutsideDocs"),
 		filepath.Join(root, ".config"),
@@ -253,7 +267,7 @@ func TestSSHProbeDefaultFavoritesCustomRoot(t *testing.T) {
 		Addr:            addr,
 		User:            "sonar",
 		Password:        "secret-pass",
-		RootDir:         sub,
+		RootDir:         remoteSub,
 		KnownHostsPath:  knownHosts,
 		HostKeyCallback: insecureKey,
 	})
@@ -266,9 +280,9 @@ func TestSSHProbeDefaultFavoritesCustomRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []provider.Favorite{
-		{Kind: favorites.KindHome, Label: "Home", Path: sub},
-		{Kind: favorites.KindDesktop, Label: "Desktop", Path: path.Join(sub, "Desktop")},
-		{Kind: favorites.KindDocuments, Label: "Documents", Path: path.Join(sub, "Documents")},
+		{Kind: favorites.KindHome, Label: "Home", Path: remoteSub},
+		{Kind: favorites.KindDesktop, Label: "Desktop", Path: remoteJoin(t, remoteSub, "Desktop")},
+		{Kind: favorites.KindDocuments, Label: "Documents", Path: remoteJoin(t, remoteSub, "Documents")},
 	}
 	if len(favs) != len(want) {
 		t.Fatalf("custom root probed favorites = %+v, want %+v", favs, want)
@@ -283,6 +297,7 @@ func TestSSHProbeDefaultFavoritesCustomRoot(t *testing.T) {
 func TestSSHProbeDefaultFavoritesDarwinCustomRootOmitsApplications(t *testing.T) {
 	root := t.TempDir()
 	sub := filepath.Join(root, "app")
+	remoteSub := remoteTestPath(t, sub)
 	mustMkdirAll(t,
 		filepath.Join(root, ".config"),
 		filepath.Join(sub, "Desktop"),
@@ -297,7 +312,7 @@ func TestSSHProbeDefaultFavoritesDarwinCustomRootOmitsApplications(t *testing.T)
 		Addr:            addr,
 		User:            "sonar",
 		Password:        "secret-pass",
-		RootDir:         sub,
+		RootDir:         remoteSub,
 		KnownHostsPath:  knownHosts,
 		HostKeyCallback: insecureKey,
 	})
@@ -317,7 +332,7 @@ func TestSSHProbeDefaultFavoritesDarwinCustomRootOmitsApplications(t *testing.T)
 			t.Fatalf("custom root must not include /Applications: %+v", favs)
 		}
 	}
-	if favs[0].Path != sub || favs[1].Path != path.Join(sub, "Desktop") || favs[2].Path != path.Join(sub, "Documents") {
+	if favs[0].Path != remoteSub || favs[1].Path != remoteJoin(t, remoteSub, "Desktop") || favs[2].Path != remoteJoin(t, remoteSub, "Documents") {
 		t.Fatalf("unexpected custom root darwin favorites: %+v", favs)
 	}
 }

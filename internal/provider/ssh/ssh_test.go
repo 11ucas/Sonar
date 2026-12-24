@@ -131,6 +131,7 @@ func (s *rotatingSSHServer) serverConfig(wantUser, wantPass string) *ssh.ServerC
 
 func TestSSHProviderZeroInstallOperations(t *testing.T) {
 	root := t.TempDir()
+	remoteRoot := remoteTestPath(t, root)
 	sample := filepath.Join(root, "deploy.yaml")
 	if err := os.WriteFile(sample, []byte("service: sonar\nreplicas: 3\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -146,7 +147,7 @@ func TestSSHProviderZeroInstallOperations(t *testing.T) {
 		Addr:            addr,
 		User:            "sonar",
 		Password:        "secret-pass",
-		RootDir:         root,
+		RootDir:         remoteRoot,
 		KnownHostsPath:  knownHosts,
 		HostKeyCallback: insecureKey,
 	})
@@ -163,13 +164,13 @@ func TestSSHProviderZeroInstallOperations(t *testing.T) {
 	}
 
 	// ListDir
-	entries, err := p.ListDir(ctx, root)
+	entries, err := p.ListDir(ctx, remoteRoot)
 	if err != nil || len(entries) != 1 || entries[0].Name != "deploy.yaml" {
 		t.Fatalf("unexpected SSH ListDir: %+v err=%v", entries, err)
 	}
 
 	// Ranged OpenRead (streaming preview support!)
-	rc, total, err := p.OpenRead(ctx, sample, provider.ReadRange{Offset: 9, Length: 5})
+	rc, total, err := p.OpenRead(ctx, remoteJoin(t, remoteRoot, "deploy.yaml"), provider.ReadRange{Offset: 9, Length: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,19 +181,19 @@ func TestSSHProviderZeroInstallOperations(t *testing.T) {
 	}
 
 	// Mkdir + WriteFile + Rename + DeletePermanent
-	subDir := filepath.Join(root, "configs")
+	subDir := remoteJoin(t, remoteRoot, "configs")
 	if err := p.Mkdir(ctx, subDir); err != nil {
 		t.Fatal(err)
 	}
-	newFile := filepath.Join(subDir, "app.toml")
+	newFile := remoteJoin(t, subDir, "app.toml")
 	if err := p.WriteFile(ctx, newFile, strings.NewReader("port = 9842\n"), time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	renamed := filepath.Join(subDir, "sonar.toml")
+	renamed := remoteJoin(t, subDir, "sonar.toml")
 	if err := p.Rename(ctx, newFile, renamed); err != nil {
 		t.Fatal(err)
 	}
-	if st, err := p.Stat(ctx, renamed); err != nil || st.Name != "sonar.toml" {
+	if st, err := p.Stat(ctx, renamed); err != nil || filepath.Base(st.Path) != "sonar.toml" {
 		t.Fatalf("expected renamed file sonar.toml, got %+v err=%v", st, err)
 	}
 	if err := p.DeletePermanent(ctx, subDir); err != nil {
@@ -245,7 +246,7 @@ func TestSSHHostKeyTOFUTrustAndReconnect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := info.Mode().Perm(); got != 0o600 {
+	if got := info.Mode().Perm(); runtime.GOOS != "windows" && got != 0o600 {
 		t.Fatalf("known_hosts mode = %o, want 600", got)
 	}
 

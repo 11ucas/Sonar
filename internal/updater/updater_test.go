@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -253,8 +254,10 @@ func TestEndToEndLinuxUpdateAndReload(t *testing.T) {
 	if !bytes.Equal(gotBytes, newBin) {
 		t.Fatalf("replaced binary content mismatch (len got=%d want=%d)", len(gotBytes), len(newBin))
 	}
-	if info, err := os.Stat(fakeExec); err != nil || info.Mode().Perm()&0o111 == 0 {
-		t.Fatalf("expected executable permissions on replaced binary, mode=%v err=%v", info.Mode(), err)
+	if info, err := os.Stat(fakeExec); err != nil {
+		t.Fatalf("stat replaced binary: %v", err)
+	} else if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
+		t.Fatalf("expected executable permissions on replaced binary, mode=%v", info.Mode())
 	}
 
 	mu.Lock()

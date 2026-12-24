@@ -87,6 +87,40 @@ func TestScanAllIncrementalDiffAndIgnorePrefixes(t *testing.T) {
 	}
 }
 
+func TestShouldIgnorePathHandlesDualSeparatorsAndCase(t *testing.T) {
+	idx := New(nil, nil, nil, nil)
+	idx.SetIgnorePrefixes(`C:\Users\alice\AppData\Local\Sonar`)
+
+	for _, p := range []string{
+		`C:\Users\alice\AppData\Local\Sonar\index.db`,
+		`C:\Users\alice\AppData\Local\Sonar`,
+		`c:\users\alice\appdata\local\sonar\index.db`,
+	} {
+		if !idx.shouldIgnorePath(p, filepath.Base(p)) {
+			t.Fatalf("expected %q to be ignored", p)
+		}
+	}
+	for _, p := range []string{
+		`C:\Users\alice\AppData\Local\SonarExtra\index.db`,
+		`C:\Users\alice\AppData\Local\Sonar2`,
+	} {
+		if idx.shouldIgnorePath(p, filepath.Base(p)) {
+			t.Fatalf("expected %q to be kept", p)
+		}
+	}
+}
+
+func TestIgnorePrefixOnPOSIXIsCaseSensitive(t *testing.T) {
+	idx := New(nil, nil, nil, nil)
+	idx.SetIgnorePrefixes("/home/alice/Sonar")
+	if !idx.shouldIgnorePath("/home/alice/Sonar/index.db", "index.db") {
+		t.Fatal("expected exact POSIX prefix to be ignored")
+	}
+	if idx.shouldIgnorePath("/home/alice/sonar/index.db", "index.db") {
+		t.Fatal("POSIX prefix matching must remain case-sensitive")
+	}
+}
+
 func TestScanAllSkipsLinkedGitWorktreesAndGoPkgMod(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()

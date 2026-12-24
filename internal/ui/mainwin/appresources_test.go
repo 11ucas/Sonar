@@ -201,14 +201,24 @@ func TestAppResourcesWeChatSidebarViewAndFilters(t *testing.T) {
 			t.Fatalf("expected filter dropdown to open; texts=%q", tt.Texts())
 		}
 	}
+	chooseFilter := func(label string) {
+		t.Helper()
+		openFilterMenu()
+		if err := tt.ChooseMenuItem(label); err != nil {
+			t.Fatalf("choose %s filter: %v", label, err)
+		}
+		tt.Frame()
+	}
 	openFilterMenu()
 	for _, want := range []string{"全部", "文件", "图片", "视频"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected filter menu option %q, texts=%q", want, tt.Texts())
 		}
 	}
+	tt.CloseMenu()
 	// Files filter.
-	if err := tt.Click("文件"); err != nil {
+	openFilterMenu()
+	if err := tt.ChooseMenuItem("文件"); err != nil {
 		t.Fatalf("choose Files filter: %v", err)
 	}
 	tt.Frame()
@@ -216,11 +226,7 @@ func TestAppResourcesWeChatSidebarViewAndFilters(t *testing.T) {
 		t.Fatalf("file filter = %q menuOpen=%v count=%d", tab.AppResourceFilter, tab.AppResourceMenuOpen, len(tab.Filtered))
 	}
 	// Images keeps photo.jpg and encrypted secret.dat.
-	openFilterMenu()
-	if err := tt.Click("图片"); err != nil {
-		t.Fatalf("choose Images filter: %v", err)
-	}
-	tt.Frame()
+	chooseFilter("图片")
 	if tab.AppResourceFilter != appresources.FilterImages {
 		t.Fatalf("filter = %q, want images", tab.AppResourceFilter)
 	}
@@ -231,19 +237,11 @@ func TestAppResourcesWeChatSidebarViewAndFilters(t *testing.T) {
 		t.Fatalf("unexpected image filter UI: %q", tt.Texts())
 	}
 	// Videos filter.
-	openFilterMenu()
-	if err := tt.Click("视频"); err != nil {
-		t.Fatalf("choose Videos filter: %v", err)
-	}
-	tt.Frame()
+	chooseFilter("视频")
 	if tab.AppResourceFilter != appresources.FilterVideos || len(tab.Filtered) != 1 || tab.Filtered[0].Name != "clip.mp4" {
 		t.Fatalf("video filter = %q %+v", tab.AppResourceFilter, tab.Filtered)
 	}
-	openFilterMenu()
-	if err := tt.Click("全部"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	chooseFilter("全部")
 	if tab.AppResourceFilter != appresources.FilterAll || len(tab.Filtered) != 7 {
 		t.Fatalf("all filter = %q count=%d", tab.AppResourceFilter, len(tab.Filtered))
 	}

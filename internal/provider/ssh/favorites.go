@@ -31,6 +31,14 @@ func (p *Provider) ProbeDefaultFavorites(ctx context.Context) ([]provider.Favori
 	base := strings.TrimSpace(p.homeDir)
 	cfgRoot := strings.TrimSpace(p.cfg.RootDir)
 	p.mu.Unlock()
+	toTransport := func(p string) string {
+		if p == "" {
+			return ""
+		}
+		return sftpTransportPath(cleanRemotePath(p))
+	}
+	base = toTransport(base)
+	cfgRoot = toTransport(cfgRoot)
 
 	if remoteOS != "darwin" && remoteOS != "linux" {
 		return nil, fmt.Errorf("unsupported remote OS %q", remoteOS)
@@ -58,7 +66,7 @@ func (p *Provider) ProbeDefaultFavorites(ctx context.Context) ([]provider.Favori
 			homeForXDG = base
 		}
 		if data, err := readRemoteFileLimited(cli, path.Join(homeForXDG, ".config", "user-dirs.dirs"), maxRemoteUserDirsBytes); err == nil {
-			xdg = favorites.ParsePOSIXXDGUserDirs(string(data), homeForXDG)
+			xdg = favorites.ParsePOSIXXDGUserDirs(string(data), base)
 		}
 	}
 
@@ -77,6 +85,7 @@ func (p *Provider) ProbeDefaultFavorites(ctx context.Context) ([]provider.Favori
 		if clean == "." {
 			continue
 		}
+		transportPath := sftpTransportPath(clean)
 		dedupeKey := clean
 		if remoteOS == "darwin" {
 			// Default macOS volumes are case-insensitive; avoid listing projects/Projects twice.
@@ -85,7 +94,7 @@ func (p *Provider) ProbeDefaultFavorites(ctx context.Context) ([]provider.Favori
 		if seen[dedupeKey] {
 			continue
 		}
-		info, err := cli.Stat(clean)
+		info, err := cli.Stat(transportPath)
 		if err != nil || !info.IsDir() {
 			continue
 		}

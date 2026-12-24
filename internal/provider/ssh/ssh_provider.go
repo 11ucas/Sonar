@@ -98,9 +98,73 @@ func (p *Provider) HomeDir() string {
 	h := p.homeDir
 	p.mu.Unlock()
 	if h != "" {
-		return h
+		return sftpTransportPath(cleanRemotePath(h))
 	}
 	return "/"
+}
+
+func hasWindowsVolume(p string) bool {
+	if len(p) < 2 || p[1] != ':' {
+		return false
+	}
+	c := p[0]
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+// cleanRemotePath normalizes both POSIX SFTP paths and Windows drive/UNC paths
+// exposed by Windows OpenSSH without turning POSIX "/" into "\".
+func cleanRemotePath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	if !strings.ContainsRune(p, '\\') && !hasWindowsVolume(p) && !isSlashWindowsVolume(p) {
+		return path.Clean(p)
+	}
+	if isSlashWindowsVolume(p) {
+		return "/" + p[1:2] + ":" + path.Clean(p[3:])
+	}
+	slash := strings.ReplaceAll(p, `\`, "/")
+	if strings.HasPrefix(slash, "//") {
+		cleaned := path.Clean("/" + strings.TrimLeft(slash, "/"))
+		if cleaned == "/" {
+			return `\\`
+		}
+		return `\` + strings.ReplaceAll(cleaned, "/", `\`)
+	}
+	if hasWindowsVolume(slash) {
+		vol := slash[:2]
+		rest := slash[2:]
+		if rest == "" || rest == "/" {
+			return vol + `\`
+		}
+		cleaned := path.Clean("/" + strings.TrimLeft(rest, "/"))
+		if cleaned == "/" {
+			return vol + `\`
+		}
+		return vol + strings.ReplaceAll(cleaned, "/", `\`)
+	}
+	return strings.ReplaceAll(path.Clean(slash), "/", `\`)
+}
+
+func isSlashWindowsVolume(p string) bool {
+	if len(p) < 4 || p[0] != '/' || p[2] != ':' || p[3] != '/' {
+		return false
+	}
+	c := p[1]
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+// sftpTransportPath converts a host-native Windows path to the POSIX form that
+// Windows OpenSSH's SFTP server expects ("C:\Users" -> "/C:/Users").
+func sftpTransportPath(p string) string {
+	if hasWindowsVolume(p) {
+		return "/" + p[:1] + ":" + strings.ReplaceAll(p[2:], `\`, "/")
+	}
+	if strings.ContainsRune(p, '\\') {
+		return strings.ReplaceAll(p, `\`, "/")
+	}
+	return p
 }
 
 func (p *Provider) Capabilities() provider.Capabilities {
@@ -189,6 +253,7 @@ func (p *Provider) ensureClient(ctx context.Context) (*sftp.Client, error) {
 			p.homeDir = "/"
 		}
 	}
+	p.homeDir = normalizeRemoteHome(p.homeDir)
 	p.sshConn = sshCli
 	p.sftpCli = sftpCli
 	if remoteOS != "" {
@@ -199,6 +264,17 @@ func (p *Provider) ensureClient(ctx context.Context) (*sftp.Client, error) {
 	p.hasTar.Store(hasTar)
 	p.connEpoch.Add(1)
 	return sftpCli, nil
+}
+
+// normalizeRemoteHome keeps host-native Windows paths for display while making
+// the value usable by the SFTP transport. Windows OpenSSH reports either a
+// drive path or the POSIX transport form, and neither may retain "\" here.
+func normalizeRemoteHome(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	return sftpTransportPath(cleanRemotePath(p))
 }
 
 func detectDarwin(ctx context.Context, cli *ssh.Client) bool {
@@ -275,8 +351,8 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 	if err != nil {
 		return nil, err
 	}
-	clean := path.Clean(dirPath)
-	infos, err := cli.ReadDirContext(ctx, clean)
+	clean := cleanRemotePath(dirPath)
+	infos, err := cli.ReadDirContext(ctx, sftpTransportPath(clean))
 	if err != nil {
 		return nil, err
 	}
@@ -284,6 +360,9 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 	for _, info := range infos {
 		name := info.Name()
 		full := path.Join(clean, name)
+		if p.hostOS == "windows" {
+			full = strings.ReplaceAll(full, "/", `\`)
+		}
 		ext := ""
 		mt := "inode/directory"
 		if !info.IsDir() {
@@ -335,12 +414,12 @@ func (p *Provider) Stat(ctx context.Context, filePath string) (provider.Entry, e
 	if err != nil {
 		return provider.Entry{}, err
 	}
-	clean := path.Clean(filePath)
-	info, err := cli.Stat(clean)
+	clean := cleanRemotePath(filePath)
+	info, err := cli.Stat(sftpTransportPath(clean))
 	if err != nil {
 		return provider.Entry{}, err
 	}
-	name := path.Base(clean)
+	name := strings.TrimRight(filepath.Base(strings.ReplaceAll(clean, `\`, "/")), "/")
 	ext := ""
 	mt := "inode/directory"
 	if !info.IsDir() {
@@ -528,7 +607,7 @@ func (p *Provider) OpenRead(ctx context.Context, filePath string, r provider.Rea
 	if err != nil {
 		return nil, 0, err
 	}
-	f, err := cli.Open(path.Clean(filePath))
+	f, err := cli.Open(sftpTransportPath(cleanRemotePath(filePath)))
 	if err != nil {
 		return nil, 0, err
 	}
@@ -554,11 +633,11 @@ func (p *Provider) WriteFile(ctx context.Context, filePath string, r io.Reader, 
 	if err != nil {
 		return err
 	}
-	clean := path.Clean(filePath)
+	clean := cleanRemotePath(filePath)
 	var previousTags []provider.NativeTag
 	hadPreviousTags := false
 	if !expectedModTime.IsZero() {
-		if st, err := cli.Stat(clean); err == nil {
+		if st, err := cli.Stat(sftpTransportPath(clean)); err == nil {
 			if !st.ModTime().Truncate(time.Second).Equal(expectedModTime.Truncate(time.Second)) {
 				return provider.ErrConflict
 			}
@@ -572,7 +651,7 @@ func (p *Provider) WriteFile(ctx context.Context, filePath string, r io.Reader, 
 			}
 		}
 	} else if p.native.Load() {
-		if st, err := cli.Stat(clean); err == nil && !st.IsDir() {
+		if st, err := cli.Stat(sftpTransportPath(clean)); err == nil && !st.IsDir() {
 			tags, err := p.ReadNativeTags(ctx, clean)
 			if err != nil {
 				return fmt.Errorf("preserve remote Finder tags: %w", err)
@@ -581,8 +660,9 @@ func (p *Provider) WriteFile(ctx context.Context, filePath string, r io.Reader, 
 			hadPreviousTags = true
 		}
 	}
-	_ = cli.MkdirAll(path.Dir(clean))
-	f, err := cli.Create(clean)
+	transportPath := sftpTransportPath(clean)
+	_ = cli.MkdirAll(path.Dir(transportPath))
+	f, err := cli.Create(transportPath)
 	if err != nil {
 		return err
 	}
@@ -606,7 +686,7 @@ func (p *Provider) Mkdir(ctx context.Context, dirPath string) error {
 	if err != nil {
 		return err
 	}
-	return cli.MkdirAll(path.Clean(dirPath))
+	return cli.MkdirAll(sftpTransportPath(cleanRemotePath(dirPath)))
 }
 
 func (p *Provider) Rename(ctx context.Context, oldPath, newPath string) error {
@@ -614,7 +694,7 @@ func (p *Provider) Rename(ctx context.Context, oldPath, newPath string) error {
 	if err != nil {
 		return err
 	}
-	return cli.Rename(path.Clean(oldPath), path.Clean(newPath))
+	return cli.Rename(sftpTransportPath(cleanRemotePath(oldPath)), sftpTransportPath(cleanRemotePath(newPath)))
 }
 
 func (p *Provider) Copy(ctx context.Context, srcPath, dstPath string) error {
@@ -622,7 +702,7 @@ func (p *Provider) Copy(ctx context.Context, srcPath, dstPath string) error {
 	if err != nil {
 		return err
 	}
-	return copySSHPath(ctx, p, cli, path.Clean(srcPath), path.Clean(dstPath))
+	return copySSHPath(ctx, p, cli, sftpTransportPath(cleanRemotePath(srcPath)), sftpTransportPath(cleanRemotePath(dstPath)))
 }
 
 func copySSHPath(ctx context.Context, p *Provider, cli *sftp.Client, src, dst string) error {
@@ -685,7 +765,7 @@ func (p *Provider) MoveToTrash(ctx context.Context, filePath string) (string, er
 	trashDir := path.Join(p.HomeDir(), ".sonar-trash")
 	_ = cli.MkdirAll(trashDir)
 	dst := path.Join(trashDir, fmt.Sprintf("%s_%d", path.Base(filePath), time.Now().UnixNano()))
-	if err := cli.Rename(path.Clean(filePath), dst); err != nil {
+	if err := cli.Rename(sftpTransportPath(cleanRemotePath(filePath)), sftpTransportPath(dst)); err != nil {
 		return "", err
 	}
 	return dst, nil
@@ -696,7 +776,7 @@ func (p *Provider) DeletePermanent(ctx context.Context, filePath string) error {
 	if err != nil {
 		return err
 	}
-	return cli.RemoveAll(path.Clean(filePath))
+	return cli.RemoveAll(sftpTransportPath(cleanRemotePath(filePath)))
 }
 
 func mimeForExt(ext string) string {

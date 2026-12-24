@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -177,8 +178,10 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	// Verify permission toggle updates real file mode & symbolic string
 	app.goBack(app.curTab())
 	alphaPath := filepath.Join(tmp, "alpha.go")
-	if err := os.Chmod(alphaPath, 0o644); err != nil {
-		t.Fatal(err)
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(alphaPath, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for i, e := range app.curTab().Filtered {
 		if e.Name == "alpha.go" {
@@ -187,12 +190,17 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 		}
 	}
 	actPrev := app.activePreviewTab()
-	if actPrev == nil || formatPermSymbolic(actPrev.InspectInfo.Mode) != "rw-r--r--" {
-		t.Fatalf("unexpected initial mode: %+v", actPrev)
+	if actPrev == nil {
+		t.Fatal("expected an active preview tab for alpha.go")
 	}
-	app.toggleTabPermissionBit(actPrev, 0o100) // toggle owner X
-	if formatPermSymbolic(actPrev.InspectInfo.Mode) != "rwxr--r--" {
-		t.Fatalf("expected rwxr--r-- after toggle, got %s", formatPermSymbolic(actPrev.InspectInfo.Mode))
+	if runtime.GOOS != "windows" && formatPermSymbolic(actPrev.InspectInfo.Mode) != "rw-r--r--" {
+		t.Fatalf("unexpected initial mode: %s", formatPermSymbolic(actPrev.InspectInfo.Mode))
+	}
+	if runtime.GOOS != "windows" {
+		app.toggleTabPermissionBit(actPrev, 0o100) // toggle owner X
+		if formatPermSymbolic(actPrev.InspectInfo.Mode) != "rwxr--r--" {
+			t.Fatalf("expected rwxr--r-- after toggle, got %s", formatPermSymbolic(actPrev.InspectInfo.Mode))
+		}
 	}
 
 	// Editable breadcrumb address bar (Cmd+L -> enter dir path / file path / invalid path / Esc)
@@ -926,7 +934,7 @@ func TestSettingsModalGeneralAndAppearance(t *testing.T) {
 		!tt.HasText("Connect") || !tt.HasText("Shortcuts") || !tt.HasText("About") {
 		t.Fatalf("expected the six remaining settings categories")
 	}
-	if tt.HasText("AI") {
+	if _, ok := tt.Find("AI"); ok {
 		t.Fatalf("expected retired AI settings category to be absent")
 	}
 	if tt.HasText(formattedVersionShort()) {
