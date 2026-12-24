@@ -18,6 +18,7 @@ import {
   LineBreakDisplay,
   MathBlock,
   MathInline,
+  MermaidBlock,
   RawHtmlBlock,
   ResizableImage,
   SmartClipboard,
@@ -52,6 +53,7 @@ export interface WysiwygInstance {
   markClean(): void;
   getHeadings(): HeadingItem[];
   focus(): void;
+  refreshMermaid(): void;
   destroy(): void;
 }
 
@@ -131,6 +133,7 @@ function buildExtensions(resolveImageSrc?: (src: string) => string, hooks: {
     }),
     MathInline,
     MathBlock,
+    MermaidBlock.configure({ theme: () => (globalThis as { sonar?: { theme?: string } }).sonar?.theme || 'dark' }),
     LineBreakDisplay.configure({ getSoftLineBreaks: SOFT_BREAKS }),
     RawHtmlBlock.configure({
       getSoftLineBreaks: SOFT_BREAKS,
@@ -439,6 +442,10 @@ export function createWysiwyg(opts: WysiwygOptions): WysiwygInstance {
     },
     focus() {
       editor.commands.focus();
+    },
+    refreshMermaid() {
+      if (editor.isDestroyed) return;
+      editor.view.dom.querySelectorAll<HTMLElement>('.mermaid-block').forEach((el) => el.refreshMermaid?.());
     },
     destroy() {
       for (const edit of rawHtmlEdits) edit.cancel();

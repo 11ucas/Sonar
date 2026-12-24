@@ -4,6 +4,7 @@ import {
   editorJsonToMarkdown,
   encodeRawHtml,
   isAllowedImage,
+  matchSourceBlocks,
   markdownToCleanHtml,
   markdownToEditorHtml,
   renderRawHtmlPreview,
@@ -96,6 +97,36 @@ describe('Markdown → 编辑器 HTML', () => {
     expect(root.querySelector('br')).not.toBeNull();
     expect(root.textContent).toContain('<span onclick="x">乙</span>');
   });
+
+  it('Mermaid 围栏转成保留源码的占位块，其他代码围栏不受影响', () => {
+    const root = parseFragment(markdownToEditorHtml([
+      '```mermaid',
+      'flowchart LR',
+      '  A --> B',
+      '```',
+      '',
+      '```js',
+      'const a = 1;',
+      '```',
+    ].join('\n')));
+    const mermaid = root.querySelector('[data-type="mermaid"]');
+    expect(decodeRawHtmlB64(mermaid?.getAttribute('data-mermaid-b64') || '')).toBe('flowchart LR\n  A --> B\n');
+    expect(root.querySelector('pre code.language-js')?.textContent).toContain('const a = 1;');
+  });
+
+  it('Mermaid 源码块能与编辑节点按行号对应', () => {
+    const markdown = '# 标题\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n正文\n';
+    const doc = {
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: '标题' }] },
+        { type: 'mermaid', attrs: { code: 'flowchart LR\n  A --> B\n' } },
+        { type: 'paragraph', content: [{ type: 'text', text: '正文' }] },
+      ],
+    };
+    const blocks = matchSourceBlocks(markdown, doc);
+    expect(blocks).toContainEqual({ index: 1, line: 2 });
+  });
 });
 
 describe('纯净预览 HTML', () => {
@@ -153,6 +184,13 @@ describe('纯净预览 HTML', () => {
     expect(renderRawHtmlPreview('<img src="x.png" onerror="alert(1)">')).not.toContain('onerror');
     expect(renderRawHtmlPreview('<a href="javascript:alert(1)">x</a>')).not.toContain('javascript:');
   });
+
+  it('纯净预览把 Mermaid 占位块换成待渲染容器', () => {
+    const root = parseFragment(markdownToCleanHtml('```mermaid\ngraph TD\n  A-->B\n```'));
+    const block = root.querySelector('.mermaid-block');
+    expect(block?.getAttribute('data-mermaid-source')).toBe('graph TD\n  A-->B\n');
+    expect(block?.querySelector('.mermaid-loading')).not.toBeNull();
+  });
 });
 
 describe('图片地址校验', () => {
@@ -182,6 +220,7 @@ describe('ProseMirror JSON → Markdown 序列化', () => {
           { type: 'tableRow', content: [{ type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: '1' }] }] }] },
         ] },
         { type: 'codeBlock', attrs: { language: 'js' }, content: [{ type: 'text', text: 'const a = 1;\n' }] },
+        { type: 'mermaid', attrs: { code: 'flowchart LR\n  A --> B\n' } },
         { type: 'mathBlock', attrs: { latex: 'E = mc^2' } },
         { type: 'rawHtmlBlock', attrs: { raw: '<details>原样</details>' } },
       ],
@@ -192,6 +231,7 @@ describe('ProseMirror JSON → Markdown 序列化', () => {
     expect(md).toContain('- [x] 完成');
     expect(md).toContain('| 甲 |');
     expect(md).toContain('```js\nconst a = 1;\n```');
+    expect(md).toContain('```mermaid\nflowchart LR\n  A --> B\n```');
     expect(md).toContain('$$\nE = mc^2\n$$');
     expect(md).toContain('<details>原样</details>');
   });

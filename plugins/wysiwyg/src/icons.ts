@@ -30,6 +30,7 @@ export type IconName =
   | 'task'
   | 'quote'
   | 'math'
+  | 'diagram'
   | 'hr'
   | 'bold'
   | 'italic'
@@ -156,6 +157,9 @@ const ICON_DEFS: Record<IconName, IconDef> = {
   },
   math: {
     body: '<path d="M18 6H6l6 6-6 6h12"/>',
+  },
+  diagram: {
+    body: '<rect x="3" y="4" width="7" height="5" rx="1.5"/><rect x="14" y="15" width="7" height="5" rx="1.5"/><path d="M10 6.5h4a3 3 0 0 1 3 3V15M7 9v6"/>',
   },
   hr: {
     body: '<path d="M4 12h16"/><path d="M7 6h10M7 18h10" stroke-dasharray="2 3"/>',

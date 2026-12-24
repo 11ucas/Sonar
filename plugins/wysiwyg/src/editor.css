@@ -144,6 +144,17 @@
 .wy-prosemirror .code-block-wrap pre code { background: transparent; padding: 0; font-size: inherit; font-family: inherit; }
 .wy-prosemirror .code-block-wrap .hidden { display: none !important; }
 
+/* ---------- Mermaid ---------- */
+.wy-prosemirror .mermaid-block {
+  margin: 14px 0; padding: 14px 16px; border-radius: 8px; overflow-x: auto;
+  border: 1px solid var(--border-subtle); background: var(--bg-sidebar); text-align: center;
+}
+.wy-prosemirror .mermaid-block svg { max-width: 100%; height: auto; }
+.wy-prosemirror .mermaid-loading { padding: 18px 0; color: var(--text-muted); font-size: 12px; }
+.wy-prosemirror .mermaid-error { text-align: left; }
+.wy-prosemirror .mermaid-error-head { margin-bottom: 8px; color: var(--accent-danger); font-size: 12px; }
+.wy-prosemirror .mermaid-error pre { margin: 0; padding: 10px 12px; overflow-x: auto; border-radius: 6px; background: var(--bg-canvas); font-size: 12px; }
+
 /* ---------- 原始 HTML 块 ---------- */
 .wy-prosemirror .raw-html-block { position: relative; margin: 1em 0; border-radius: 8px; }
 .wy-prosemirror .raw-html-block.is-anchor-only { margin: 0; }

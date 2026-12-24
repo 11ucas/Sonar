@@ -52,6 +52,7 @@ func TestStaticSharedAssetsAndCookieAuth(t *testing.T) {
 		"/shared/vendor/wysiwyg/sonar-md.js",
 		"/shared/vendor/wysiwyg/sonar-wysiwyg.js",
 		"/shared/vendor/wysiwyg/sonar-wysiwyg.css",
+		"/shared/vendor/wysiwyg/mermaid/sonar-mermaid.js",
 	} {
 		resp, err := http.Get(mgr.BaseURL() + p)
 		if err != nil {

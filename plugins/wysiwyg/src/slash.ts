@@ -51,6 +51,18 @@ const SLASH_ITEMS: SlashItem[] = [
     run: (ed) => ed.chain().focus().toggleCodeBlock().run(),
   },
   {
+    id: 'mermaid',
+    icon: 'diagram',
+    title: 'Mermaid 图表',
+    desc: '流程图、时序图等',
+    kbd: '```mermaid',
+    keywords: 'mermaid diagram flowchart sequence 图表 tubiao liucheng',
+    run: (ed) => ed.chain().focus().insertContent({
+      type: 'mermaid',
+      attrs: { code: 'flowchart LR\n  A[开始] --> B[结束]\n' },
+    }).run(),
+  },
+  {
     id: 'table',
     icon: 'table',
     title: '表格',

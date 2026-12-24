@@ -6,5 +6,6 @@ export {
   markdownHasInlineHtml,
   markdownToCleanHtml,
   markdownToEditorHtml,
+  mermaidSourceFromElement,
   renderRawHtmlPreview,
 } from './markdown';

@@ -18,6 +18,7 @@ interface Harness {
   dirtyStates: boolean[];
   openedExternal: string[];
   openedRelative: string[];
+  themeHandlers: ((theme: string) => void)[];
   cm: any;
   cmCreated: string[];
   enterEdit(on: boolean): void;
@@ -26,7 +27,11 @@ interface Harness {
   close(): void;
 }
 
-async function boot(markdown: string, meta: Record<string, unknown> = {}): Promise<Harness> {
+async function boot(
+  markdown: string,
+  meta: Record<string, unknown> = {},
+  opts: { failMermaidLoad?: boolean } = {},
+): Promise<Harness> {
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', (err: unknown) => { console.error('[jsdom]', err); });
   virtualConsole.on('error', (...args: unknown[]) => { console.error('[console.error]', ...args); });
@@ -42,6 +47,7 @@ async function boot(markdown: string, meta: Record<string, unknown> = {}): Promi
   const dirtyStates: boolean[] = [];
   const openedExternal: string[] = [];
   const openedRelative: string[] = [];
+  const themeHandlers: ((theme: string) => void)[] = [];
   const cmCreated: string[] = [];
   let cm: any = null;
   let editHandler: ((on: boolean) => void) | null = null;
@@ -78,7 +84,29 @@ async function boot(markdown: string, meta: Record<string, unknown> = {}): Promi
     highlight: (code: string) => ({ value: code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }),
     highlightAuto: (code: string) => ({ value: code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }),
   };
+  const renderMermaidStub = async (source: string, opts: { theme?: string }) => source.includes('INVALID')
+    ? { svg: '', error: 'Parse error' }
+    : {
+      svg: '<svg data-mermaid-stub="1" data-theme="' + (opts && opts.theme ? opts.theme : '') + '"><text>' +
+        source.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</text></svg>',
+      error: '',
+    };
+  if (opts.failMermaidLoad) {
+    const head = win.document.head;
+    const append = head.appendChild.bind(head);
+    head.appendChild = ((node: Node) => {
+      if (node instanceof win.HTMLScriptElement) {
+        const script = node as HTMLScriptElement;
+        if (!script.src.includes('sonar-mermaid.js')) return append(node);
+        win.setTimeout(() => script.onerror?.(new win.Event('error')), 0);
+        return node;
+      }
+      return append(node);
+    }) as typeof head.appendChild;
+  }
+  if (!opts.failMermaidLoad) win.SonarMermaid = { render: renderMermaidStub };
   win.sonar = {
+    theme: 'dark',
     t: (key: string) => key,
     setToolbar: async (spec: any) => { toolbarSpecs.push(spec); return {}; },
     setToolbarState: async () => ({}),
@@ -86,7 +114,9 @@ async function boot(markdown: string, meta: Record<string, unknown> = {}): Promi
     setEditable: async () => ({}),
     getMeta: async () => ({
       name: 'guide.md', ext: '.md', editMaxBytes: 4 * 1024 * 1024, modTimeUnix: 1700000000,
-      editEnabled: false, theme: 'dark', lang: 'zh-CN', ...meta,
+      editEnabled: false, theme: win.sonar.theme, lang: 'zh-CN',
+      ...meta,
+      ...(meta.theme ? { theme: String(meta.theme) } : {}),
     }),
     readText: async () => ({
       text, editable: true, editBlockReason: '', editMaxBytes: 4 * 1024 * 1024,
@@ -95,6 +125,7 @@ async function boot(markdown: string, meta: Record<string, unknown> = {}): Promi
     }),
     saveText: async (next: string) => { saved.push(next); text = next; return { ok: true, modTimeUnix: 1700000001 }; },
     onLangChange: () => {},
+    onThemeChange: (fn: (theme: string) => void) => { themeHandlers.push(fn); },
     onToolbarAction: (fn: any) => { toolbarHandler = fn; },
     onEditModeChange: (fn: any) => { editHandler = fn; },
     isEditMode: () => editModeFlag,
@@ -105,6 +136,16 @@ async function boot(markdown: string, meta: Record<string, unknown> = {}): Promi
     openRelative: (href: string) => { openedRelative.push(href); },
     copyText: async () => {},
   };
+  if (win.SonarMermaid) {
+    win.SonarMermaid.runtime = {
+      initialize() {},
+      render: async (_id: string, source: string) => {
+        const result = await renderMermaidStub(source, { theme: win.sonar.theme });
+        if (result.error) throw new Error(result.error);
+        return { svg: result.svg };
+      },
+    };
+  }
   try {
     win.eval(mdBundle + '\n;window.SonarMarkdown = SonarMarkdown;');
     win.eval(editorBundle + '\n;window.SonarWysiwyg = SonarWysiwyg;');
@@ -113,7 +154,7 @@ async function boot(markdown: string, meta: Record<string, unknown> = {}): Promi
   const wait = (ms = 30) => new Promise<void>(r => setTimeout(r, ms));
   await wait(40);
   return {
-    dom, saved, toolbarSpecs, dirtyStates, openedExternal, openedRelative, get cm() { return cm; }, cmCreated,
+    dom, saved, toolbarSpecs, dirtyStates, openedExternal, openedRelative, themeHandlers, get cm() { return cm; }, cmCreated,
     enterEdit(on: boolean) { editModeFlag = on; editHandler?.(on); },
     toolbar(id: string) { toolbarHandler?.(id); },
     wait,
@@ -241,6 +282,86 @@ describe('Markdown 插件集成', () => {
       expect(h.saved).toEqual([]);
       expect(h.dom.window.document.getElementById('wyHost')?.classList.contains('active')).toBe(false);
       expect(h.dom.window.document.querySelector('#doc h1')?.textContent).toBe('标题');
+    } finally {
+      h.close();
+    }
+  });
+
+  it('Mermaid 围栏在只读预览渲染为 SVG，并随主题重新渲染', async () => {
+    const h = await boot('```mermaid\nflowchart LR\n  A --> B\n```\n');
+    try {
+      const doc = h.dom.window.document;
+      await h.wait(80);
+      expect(doc.querySelector('.mermaid-block svg[data-mermaid-stub="1"]')?.getAttribute('data-theme')).toBe('dark');
+      expect(doc.querySelector('.mermaid-block')?.textContent).toContain('flowchart LR');
+      expect(h.themeHandlers.length).toBe(1);
+      (h.dom.window as any).sonar.theme = 'light';
+      h.themeHandlers[0]('light');
+      await h.wait(80);
+      expect(doc.querySelector('.mermaid-block svg[data-mermaid-stub="1"]')?.getAttribute('data-theme')).toBe('light');
+    } finally {
+      h.close();
+    }
+  });
+
+  it('Mermaid 懒加载失败时显示错误与源码，不影响文档其余内容', async () => {
+    const h = await boot('# 标题\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n正文\n', {}, { failMermaidLoad: true });
+    try {
+      const d = h.dom.window.document;
+      await h.wait(80);
+      const block = d.querySelector('#doc .mermaid-block');
+      expect(block?.querySelector('.mermaid-error-head')?.textContent).toContain('failed to load mermaid bundle');
+      expect(block?.querySelector('pre code')?.textContent).toContain('flowchart LR');
+      expect(d.getElementById('doc')?.querySelector('h1')?.textContent).toBe('标题');
+      expect(d.getElementById('doc')?.textContent).toContain('正文');
+    } finally {
+      h.close();
+    }
+  });
+
+  it('Mermaid 语法错误回退到提示与可选源码，编辑模式与源码模式保留围栏', async () => {
+    const source = '```mermaid\nflowchart LR\n  INVALID --> B\n```\n';
+    const h = await boot(source);
+    try {
+      const d = h.dom.window.document;
+      await h.wait(80);
+      const docBlock = d.querySelector('#doc .mermaid-block');
+      expect(docBlock?.querySelector('.mermaid-error-head')?.textContent).toContain('Parse error');
+      expect(docBlock?.querySelector('pre code')?.textContent).toContain('INVALID --> B');
+
+      h.enterEdit(true);
+      await h.wait(120);
+      const editorBlock = d.querySelector('#wyEditor .mermaid-block');
+      expect(editorBlock?.querySelector('.mermaid-error-head')?.textContent).toContain('Parse error');
+      expect(editorBlock?.querySelector('pre code')?.textContent).toContain('INVALID --> B');
+
+      h.toolbar('source');
+      await h.wait(80);
+      expect(h.cmCreated[0]).toBe(source);
+
+      h.toolbar('source');
+      await h.wait(120);
+      expect(d.querySelector('#wyEditor .ProseMirror')?.textContent).not.toContain('```mermaid');
+
+      h.enterEdit(false);
+      await h.wait(80);
+      expect(d.querySelector('#doc .mermaid-error-head')?.textContent).toContain('Parse error');
+    } finally {
+      h.close();
+    }
+  });
+
+  it('编辑模式内切换主题会重新渲染 Mermaid', async () => {
+    const h = await boot('```mermaid\nflowchart LR\n  A --> B\n```\n');
+    try {
+      const d = h.dom.window.document;
+      h.enterEdit(true);
+      await h.wait(120);
+      expect(d.querySelector('#wyEditor .mermaid-block svg[data-mermaid-stub="1"]')?.getAttribute('data-theme')).toBe('dark');
+      (h.dom.window as any).sonar.theme = 'light';
+      h.themeHandlers[0]('light');
+      await h.wait(120);
+      expect(d.querySelector('#wyEditor .mermaid-block svg[data-mermaid-stub="1"]')?.getAttribute('data-theme')).toBe('light');
     } finally {
       h.close();
     }

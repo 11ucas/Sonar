@@ -100,6 +100,20 @@ describe('所见即所得编辑器', () => {
     }
   });
 
+  it('Mermaid 图表载入为原子节点，保存时保留原始围栏', () => {
+    const source = '```mermaid\nflowchart LR\n  subgraph A\n    A --> B\n  end\nend\n```\n';
+    const { host, wy } = mount(source);
+    try {
+      expect(wy.editor.state.doc.firstChild?.type.name).toBe('mermaid');
+      expect(wy.editor.state.doc.firstChild?.attrs.code).toBe('flowchart LR\n  subgraph A\n    A --> B\n  end\nend\n');
+      expect(host.querySelector('.mermaid-block')).not.toBeNull();
+      expect(wy.getMarkdown()).toBe(source);
+      expect(isWysiwygStable(source)).toBe(true);
+    } finally {
+      wy.destroy();
+    }
+  });
+
   it('无法解析的远程图片去除显示地址但保留节点', () => {
     const { wy } = mount('![远程](https://example.com/a.png)', () => '');
     try {
