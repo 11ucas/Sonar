@@ -297,11 +297,11 @@ export const contentByLang: Record<Lang, SiteContent> = {
         },
         {
           id: 'space',
-          eyebrow: '06 · SONAR SPACE',
-          title: '暂存空间',
+          eyebrow: '06 · STAGING AREA',
+          title: '暂存区',
           description:
-            '跨主机暂存区：把本机、远程主机和对象存储中的文件先收集到一起，按 5 分钟时间窗分组，单条 7 天后自动过期；支持批量复制、剪切、移动、发送、压缩到暂存空间（ZIP / TAR / TAR.GZ / TAR.XZ / TAR.ZST）和移出。macOS 刘海或顶部胶囊会显示待处理提醒。',
-          media: [{ asset: 'space', alt: '将文件加入暂存空间并原地压缩' }],
+            '临时中转托盘：把本机、远程主机和对象存储中的文件拖入文件目录底部的暂存区，在小网格里多选或框选，再拖到另一个文件夹即完成移动；归位取消暂存、文件留在原位。macOS 刘海支持拖入动效，暂存区为空时不显示。',
+          media: [{ asset: 'space', alt: '底部暂存区小网格与跨文件夹整理' }],
         },
         {
           id: 'tags',
@@ -573,11 +573,11 @@ export const contentByLang: Record<Lang, SiteContent> = {
         },
         {
           id: 'space',
-          eyebrow: '06 · SONAR SPACE',
-          title: 'Sonar Space',
+          eyebrow: '06 · STAGING AREA',
+          title: 'Staging Area',
           description:
-            'A cross-host staging area: collect files from local, remote and cloud devices first, grouped by 5-minute windows and expiring after 7 days. Batch copy, cut, move, send, compress (ZIP / TAR / TAR.GZ / TAR.XZ / TAR.ZST) or remove items; on macOS a notch/top capsule shows pending items.',
-          media: [{ asset: 'space', alt: 'Adding files to Sonar Space and compressing them in place' }],
+            'A temporary tray at the bottom of the file pane: drag in files from local, remote and cloud folders, select them in a compact grid or with a marquee, then drag them out to move them into place. Put back clears the staged reference without touching files. The macOS notch reacts to drops, and nothing shows while the staging area is empty.',
+          media: [{ asset: 'space', alt: 'Bottom Staging Area grid for organizing files across folders' }],
         },
         {
           id: 'tags',

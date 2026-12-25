@@ -271,7 +271,7 @@ func (a *App) finishClipboardJob(jv fileops.JobView, targetTab *Tab, targetDir s
 			a.syncPreviewTabsOnRename(provider.LocalHostID, pair.Src, pair.Dst)
 			wsChanged += a.rewriteWorkspaceMemberPaths(provider.LocalHostID, pair.Src, pair.Dst)
 		}
-		// Update Sonar Space staging references for successful cuts.
+		// Update staging area references for successful cuts.
 		var removeIDs []string
 		if a.eng.Space != nil {
 			for i, ci := range completed {
@@ -323,7 +323,7 @@ func (a *App) finishClipboardJob(jv fileops.JobView, targetTab *Tab, targetDir s
 	if completedCount > 0 {
 		a.reloadAffectedTabs(provider.LocalHostID, touched)
 	}
-	a.refreshSpaceTabsNow()
+	a.reloadSpaceItems()
 }
 
 // pasteLocalPlan executes a resolved local same-host paste plan asynchronously.

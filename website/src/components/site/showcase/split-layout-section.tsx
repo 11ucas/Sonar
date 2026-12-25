@@ -312,7 +312,7 @@ export function SplitLayoutSection() {
                   />
                   <RealSonarDirPane
                     id="sonar-split-2"
-                    tabs={["~/Backups/Logs", "Sonar Space"]}
+                    tabs={["~/Backups/Logs", "Staging Area"]}
                     activeRow={1}
                     files={[
                       { name: "december-archive.tar.zst", size: "84.0 MB", time: "昨天", kind: "archive" },

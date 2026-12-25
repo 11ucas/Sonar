@@ -64,7 +64,10 @@ func decodeSonarDragData(d mygotransfer.Data) (DragPayload, bool) {
 		return DragPayload{}, false
 	}
 	var p DragPayload
-	if err := json.Unmarshal(b, &p); err != nil || len(p.Paths) == 0 || p.HostID == "" {
+	if err := json.Unmarshal(b, &p); err != nil {
+		return DragPayload{}, false
+	}
+	if len(p.Staged) == 0 && (len(p.Paths) == 0 || p.HostID == "") {
 		return DragPayload{}, false
 	}
 	return p, true
@@ -77,6 +80,9 @@ func (a *App) attachEntryDrag(el ui.Element, t *Tab, ent provider.Entry, idx int
 	}
 	payload := a.dragPayloadFor(t, ent, idx)
 	el.Drag(payload)
+	if el.Dragging() {
+		a.fileDragActive = true
+	}
 
 	// Native cross-window / OS drag requires a live OS window; skip in headless ui.NewTester frames
 	// so pure-Go pointer-drag tests exercise ui.Drag[DragPayload] directly.

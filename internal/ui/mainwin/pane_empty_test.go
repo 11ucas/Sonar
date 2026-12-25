@@ -55,20 +55,6 @@ func TestPaneEmptySpecsByContext(t *testing.T) {
 					wantHintKey:  "pane.filter_empty_hint",
 				},
 				{
-					name:         "space empty",
-					tab:          &Tab{CategoryID: spaceCategoryID},
-					wantIcon:     theme.IconSpace,
-					wantTitleKey: "space.empty",
-					wantHintKey:  "space.empty_hint",
-				},
-				{
-					name:         "space filtered",
-					tab:          &Tab{CategoryID: spaceCategoryID, SearchOpen: true, FilterText: "zzz"},
-					wantIcon:     theme.IconSearch,
-					wantTitleKey: "space.no_matches",
-					wantHintKey:  "pane.filter_empty_hint",
-				},
-				{
 					name:         "native tag empty",
 					tab:          &Tab{CategoryID: nativeTagCategoryID("work")},
 					wantIcon:     theme.IconTag,

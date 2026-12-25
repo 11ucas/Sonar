@@ -5,11 +5,10 @@ import (
 	"testing"
 
 	"github.com/11ucas/sonar/internal/provider"
-	spacepkg "github.com/11ucas/sonar/internal/space"
 )
 
 func TestMenuStateKeyGoldenAndFieldSensitive(t *testing.T) {
-	const wantZeroKey = "false|false|false|0|0|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false"
+	const wantZeroKey = "false|false|0|0|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false|false"
 	if got := (MenuState{}).Key(); got != wantZeroKey {
 		t.Fatalf("zero MenuState.Key() = %q, want %q", got, wantZeroKey)
 	}
@@ -17,7 +16,6 @@ func TestMenuStateKeyGoldenAndFieldSensitive(t *testing.T) {
 	base := MenuState{
 		HasWindow:        true,
 		IsImageEditor:    false,
-		IsSpaceWindow:    false,
 		ViewMode:         ViewTree,
 		SortField:        SortSize,
 		SortDesc:         true,
@@ -48,7 +46,7 @@ func TestMenuStateKeyGoldenAndFieldSensitive(t *testing.T) {
 		HasDownloads:     true,
 		HasApplications:  true,
 	}
-	const wantBaseKey = "true|false|false|2|1|true|true|true|true|true|false|true|true|true|true|true|true|true|true|false|true|false|true|true|false|false|true|true|true|true|true|true"
+	const wantBaseKey = "true|false|2|1|true|true|true|true|true|false|true|true|true|true|true|true|true|true|false|true|false|true|true|false|false|true|true|true|true|true|true"
 	if got := base.Key(); got != wantBaseKey {
 		t.Fatalf("fixture MenuState.Key() = %q, want %q", got, wantBaseKey)
 	}
@@ -169,27 +167,17 @@ func TestMenuStateSelectionTrashSpaceGalleryAndNotify(t *testing.T) {
 	}
 	tab.deselectAll()
 
-	// Selected entry already present in Sonar Space flips the add/remove label state.
+	// Selected entry already present in the staging area flips the add/put-back state.
 	spacePath := tab.Filtered[fileIdx].Path
 	tab.SelectedIdx = fileIdx
-	tab.spaceItemByEntry = map[string]spacepkg.Item{
-		spaceEntryKey(tab.HostID, spacePath): {},
+	app.spaceStagedKeys = map[string]bool{
+		spaceEntryKey(tab.HostID, spacePath): true,
 	}
 	s = app.MenuState()
 	if !s.HasSelection || !s.SelectedInSpace || !s.CanRename {
-		t.Fatalf("staged directory selection state = %+v", s)
+		t.Fatalf("staged selection state = %+v", s)
 	}
-	tab.spaceItemByEntry = nil
-
-	// Sonar Space view disables rename/trash and always reports SelectedInSpace.
-	origCat := tab.CategoryID
-	tab.CategoryID = spaceCategoryID
-	s = app.MenuState()
-	if !s.IsCategoryView || !s.SelectedInSpace || s.CanRename || s.CanTrash ||
-		s.CanCreateInDir || s.CanGoParent {
-		t.Fatalf("space view state = %+v", s)
-	}
-	tab.CategoryID = origCat
+	app.spaceStagedKeys = nil
 
 	// Trash view disables rename/trash/create and exposes empty-trash capability.
 	origDir := tab.Dir

@@ -26,7 +26,7 @@ const copy = {
     steps: [
       ["打开设置 → AI 网关（MCP）", "启用网关，按设备选择允许访问的文件夹；默认不开放整个用户目录。"],
       ["一键配置你的 AI 客户端", "内置 Claude Code、Codex CLI、Cursor、Claude Desktop 的配置写入与命令复制。"],
-      ["在客户端中开始提问", "AI 可通过标准 MCP 搜索、列出并读取已授权文件；结果可暂存到 Sonar Space。"],
+      ["在客户端中开始提问", "AI 可通过标准 MCP 搜索、列出并读取已授权文件；结果可暂存到暂存区。"],
     ],
     featuresTitle: "安全模型",
     features: [
@@ -44,7 +44,7 @@ const copy = {
       ["sonar_list_dir", "浏览目录"],
       ["sonar_stat", "查看文件元数据"],
       ["sonar_read_file", "按预算只读文件内容"],
-      ["sonar_space_stage", "暂存引用到 Sonar Space"],
+      ["sonar_space_stage", "暂存引用到暂存区"],
     ],
     commandTitle: "手动启动",
     command: "sonar mcp --when-closed=launch",
@@ -59,7 +59,7 @@ const copy = {
     steps: [
       ["Open Settings → AI Gateway (MCP)", "Enable the gateway and allow only the devices and folders you choose. Your home folder is never exposed by default."],
       ["Configure your AI client", "Built-in setup for Claude Code, Codex CLI, Cursor and Claude Desktop, with config writing and copyable commands."],
-      ["Start asking in your client", "AI clients search, list and read authorized files over standard MCP; results can be staged in Sonar Space."],
+      ["Start asking in your client", "AI clients search, list and read authorized files over standard MCP; results can be staged in the Staging Area."],
     ],
     featuresTitle: "Security model",
     features: [
@@ -77,7 +77,7 @@ const copy = {
       ["sonar_list_dir", "List a directory"],
       ["sonar_stat", "Inspect file metadata"],
       ["sonar_read_file", "Read file content with budgets"],
-      ["sonar_space_stage", "Stage references in Sonar Space"],
+      ["sonar_space_stage", "Stage references in Staging Area"],
     ],
     commandTitle: "Run manually",
     command: "sonar mcp --when-closed=launch",

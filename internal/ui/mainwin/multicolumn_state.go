@@ -136,7 +136,7 @@ func (a *App) tabDisplayDir(t *Tab) string {
 	if t == nil {
 		return ""
 	}
-	if t.MultiCol.Active && t.CategoryID == "" && !t.recentView() && !t.spaceView() {
+	if t.MultiCol.Active && t.CategoryID == "" && !t.recentView() {
 		for i := len(t.MultiCol.Columns) - 1; i >= 0; i-- {
 			col := t.MultiCol.Columns[i]
 			if col != nil && col.Kind == ColumnDir && col.HostID == t.HostID && col.SourcePath != "" {

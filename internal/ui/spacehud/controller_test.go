@@ -31,7 +31,7 @@ func newTestController(t *testing.T, lang string) (*Controller, *spacepkg.Servic
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	svc := spacepkg.New(st, t.TempDir())
+	svc := spacepkg.New(st)
 	now := time.Date(2026, 12, 22, 14, 0, 0, 0, time.UTC)
 	svc.SetClock(func() time.Time { return now })
 	var haptics []hapticKind
@@ -244,8 +244,8 @@ func TestExternalEventAddedShowsConfirmationFromHidden(t *testing.T) {
 	if c.state != stateConfirming || c.confirmKind != confirmAdded {
 		t.Fatalf("expected external EventAdded to enter confirmAdded, got state=%v kind=%v", c.state, c.confirmKind)
 	}
-	if snap := c.snapshot(); snap.confirmLabel != "Added to Space" {
-		t.Fatalf("en added label = %q, want Added to Space", snap.confirmLabel)
+	if snap := c.snapshot(); snap.confirmLabel != "Added to Staging Area" {
+		t.Fatalf("en added label = %q, want Added to Staging Area", snap.confirmLabel)
 	}
 	if len(*haptics) != 1 || (*haptics)[0] != hapticSuccess {
 		t.Fatalf("expected hapticSuccess, got %v", *haptics)

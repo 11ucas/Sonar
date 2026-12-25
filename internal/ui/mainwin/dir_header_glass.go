@@ -553,15 +553,6 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 	}
 	var actions []urlBarActionDef
 	switch {
-	case t.spaceView():
-		actions = append(actions, urlBarActionDef{
-			key:  "space:refresh",
-			icon: theme.IconRefresh,
-			tip:  a.t("space.refresh"),
-			onClick: func() {
-				a.loadSpaceItems(t, false)
-			},
-		})
 	case t.recentView():
 		actions = append(actions, urlBarActionDef{
 			key:  "recent:refresh",
@@ -838,7 +829,7 @@ func (a *App) tabShowsPathHostBadge(t *Tab) bool {
 	if t == nil || t.HostID == "" || t.HostID == provider.LocalHostID {
 		return false
 	}
-	if t.recentView() || t.appResourceView() || t.workspaceView() || t.spaceView() || t.trashView() {
+	if t.recentView() || t.appResourceView() || t.workspaceView() || t.trashView() {
 		return false
 	}
 	return true
@@ -885,10 +876,6 @@ func (a *App) viewFeatureBreadcrumbs(c *ui.Context, t *Tab) {
 				ic := ui.Icon(c, theme.IconWarning).Size(12, 12).TextColor(p.TextMuted)
 				a.glassTooltip(c, ic, a.t("app_resources.partial_notice"))
 			}
-			return
-		}
-		if t.spaceView() {
-			ui.Text(c, a.t("sidebar.space")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
 			return
 		}
 		if t.trashView() {

@@ -16,7 +16,6 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/daemon"
 	"github.com/11ucas/sonar/internal/engine"
-	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
 	spacepkg "github.com/11ucas/sonar/internal/space"
@@ -284,24 +283,24 @@ func TestE2EMainWindowCoreWorkflows(t *testing.T) {
 	}
 }
 
-// TestE2ESonarSpaceWorkflow verifies the cross-platform staging-space path:
-// adding references, grouped rendering, copying without touching the source,
-// archiving into a real managed file, and moving/removing staged entries.
-func TestE2ESonarSpaceWorkflow(t *testing.T) {
+// TestE2EStagingAreaWorkflow verifies the cross-platform staging-area path:
+// adding references idempotently, rendering the bottom panel, putting items
+// back without touching sources, and moving staged files out.
+func TestE2EStagingAreaWorkflow(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	srcDir := filepath.Join(root, "src")
 	if err := os.MkdirAll(srcDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	srcFile := filepath.Join(srcDir, "space-note.txt")
-	if err := os.WriteFile(srcFile, []byte("sonar space payload"), 0o644); err != nil {
+	srcFile := filepath.Join(srcDir, "staging-note.txt")
+	if err := os.WriteFile(srcFile, []byte("staging area payload"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	cfg := config.Default()
 	cfg.Language = i18n.LangEN
-	cfg.IndexRoots = []string{srcDir}
+	cfg.IndexRoots = []string{root}
 	eng, err := engine.New(cfg, engine.Options{
 		DBPath:             ":memory:",
 		IdentityDir:        filepath.Join(root, "identity"),
@@ -315,84 +314,71 @@ func TestE2ESonarSpaceWorkflow(t *testing.T) {
 	}
 	defer eng.Close()
 
-	added, err := eng.Space.AddRefs(ctx, []spacepkg.Ref{{HostID: provider.LocalHostID, Path: srcFile, Name: "space-note.txt"}})
-	if err != nil || len(added.Added) != 1 {
-		t.Fatalf("AddRefs: added=%d err=%v", len(added.Added), err)
-	}
-	if dup, err := eng.Space.AddRefs(ctx, []spacepkg.Ref{{HostID: provider.LocalHostID, Path: srcFile, Name: "space-note.txt"}}); err != nil || len(dup.Added) != 0 || dup.Skipped != 1 {
-		t.Fatalf("duplicate AddRefs should be idempotent: %+v %v", dup, err)
-	}
-
 	app := mainwin.NewApp(eng, root)
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if !tt.HasText("Space") {
-		t.Fatal("sidebar should render the Sonar Space entry")
+	if tt.HasText("Staging Area") {
+		t.Fatal("empty staging area should not render the bottom panel")
 	}
-	if err := tt.Click("Space"); err != nil {
-		t.Fatal(err)
+
+	added, err := eng.Space.AddRefs(ctx, []spacepkg.Ref{{HostID: provider.LocalHostID, Path: srcFile, Name: "staging-note.txt"}})
+	if err != nil || len(added.Added) != 1 {
+		t.Fatalf("AddRefs: added=%d err=%v", len(added.Added), err)
 	}
-	tt.Frame()
-	if tt.HasText("Sonar Space is empty") {
-		t.Fatal("staged item was not rendered in Sonar Space")
-	}
-	if !tt.HasText("space-note.txt") {
-		t.Fatal("staged file name missing from Sonar Space view")
-	}
-	if err := tt.RightClick("space-note.txt"); err != nil {
-		t.Fatal(err)
+	if dup, err := eng.Space.AddRefs(ctx, []spacepkg.Ref{{HostID: provider.LocalHostID, Path: srcFile, Name: "staging-note.txt"}}); err != nil || len(dup.Added) != 0 || dup.Skipped != 1 {
+		t.Fatalf("duplicate AddRefs should be idempotent: %+v %v", dup, err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Copy", "Move to…", "Send to…", "Compress to Sonar Space", "Remove from Sonar Space", "Delete"} {
+	for _, want := range []string{"Staging Area", "staging-note.txt", "Select All", "Put Back", "Put All Back"} {
 		if !tt.HasText(want) {
-			t.Fatalf("Space context menu missing %q", want)
+			t.Fatalf("staging panel missing %q", want)
 		}
 	}
 
+	// Put all back drops staged references only; the source file stays in place.
+	if err := tt.Click("Put All Back"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if items, _ := eng.Space.List(ctx); len(items) != 0 {
+		t.Fatalf("staged after put all back = %d, want 0", len(items))
+	}
+	if _, err := os.Stat(srcFile); err != nil {
+		t.Fatalf("put back must keep source file: %v", err)
+	}
+	if tt.HasText("Staging Area") {
+		t.Fatal("panel should hide after staging becomes empty")
+	}
+
+	// Stage again and move the file out: source moves, destination gains it,
+	// and the staging reference disappears.
+	if _, err := eng.Space.AddRefs(ctx, []spacepkg.Ref{{HostID: provider.LocalHostID, Path: srcFile, Name: "staging-note.txt"}}); err != nil {
+		t.Fatal(err)
+	}
 	items, err := eng.Space.List(ctx)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("Space.List: %+v %v", items, err)
 	}
-
 	destDir := filepath.Join(root, "dest")
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	res, err := eng.SpaceOps.CopyItems(ctx, items, provider.LocalHostID, destDir, transfer.ConflictRename)
-	if err != nil || res.CompletedCount() != 1 {
-		t.Fatalf("SpaceOps.CopyItems: %+v %v", res, err)
-	}
-	if got, err := os.ReadFile(filepath.Join(destDir, "space-note.txt")); err != nil || string(got) != "sonar space payload" {
-		t.Fatalf("copied file content = %q, err=%v", string(got), err)
-	}
-	if _, err := os.Stat(srcFile); err != nil {
-		t.Fatalf("copy must keep source file: %v", err)
-	}
-	if remaining, _ := eng.Space.List(ctx); len(remaining) != 1 {
-		t.Fatalf("copy must keep staged item, got %d", len(remaining))
-	}
-
-	archive, err := eng.SpaceArchive.Archive(ctx, items, fileops.ArchiveFormatZip, spacepkg.ArchiveOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if archive.Kind != spacepkg.KindManaged {
-		t.Fatalf("archive kind = %q, want managed", archive.Kind)
-	}
-	if info, err := os.Stat(archive.Path); err != nil || info.Size() == 0 {
-		t.Fatalf("archive file missing: %v", err)
-	}
-	all, _ := eng.Space.List(ctx)
-	if len(all) != 2 {
-		t.Fatalf("staged after archive = %d, want 2", len(all))
-	}
-
-	moved, err := eng.SpaceOps.MoveItems(ctx, all, provider.LocalHostID, destDir, transfer.ConflictRename)
-	if err != nil || moved.CompletedCount() != 2 {
+	moved, err := eng.SpaceOps.MoveItems(ctx, items, provider.LocalHostID, destDir, transfer.ConflictRename)
+	if err != nil || moved.CompletedCount() != 1 {
 		t.Fatalf("SpaceOps.MoveItems: %+v %v", moved, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(destDir, "staging-note.txt")); err != nil || string(got) != "staging area payload" {
+		t.Fatalf("moved file content = %q, err=%v", string(got), err)
+	}
+	if _, err := os.Stat(srcFile); !os.IsNotExist(err) {
+		t.Fatalf("source should be gone after move: %v", err)
 	}
 	if remaining, _ := eng.Space.List(ctx); len(remaining) != 0 {
 		t.Fatalf("staged after move = %d, want 0", len(remaining))
+	}
+	tt.Frame()
+	if tt.HasText("Staging Area") {
+		t.Fatal("panel should hide after last staged item is moved out")
 	}
 }
 

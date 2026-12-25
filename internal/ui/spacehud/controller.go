@@ -1,4 +1,4 @@
-// Package spacehud renders the notch-only macOS Sonar Space drop HUD.
+// Package spacehud renders the notch-only macOS Staging Area drop HUD.
 package spacehud
 
 import (
@@ -125,7 +125,7 @@ func (s *springVal) step(target, dt, stiffness, damping float32) bool {
 	return true
 }
 
-// Options configures the process-wide notch-only Sonar Space HUD.
+// Options configures the process-wide notch-only Staging Area HUD.
 type Options struct {
 	Service         *spacepkg.Service
 	Language        string
@@ -300,7 +300,7 @@ func (c *Controller) Start() {
 		})
 	} else {
 		win = mygo.NewWindow(mygo.WindowOptions{
-			Title:             "Sonar Space",
+			Title:             "Staging Area",
 			Width:             initW,
 			Height:            initH,
 			UseContentSize:    true,

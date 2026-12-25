@@ -22,7 +22,7 @@
   "Open in New Window" role="" type="" checked=false disabled=false
   "" role="" type="separator" checked=false disabled=false
   "Rename…" role="" type="" checked=false disabled=false
-  "Remove from Sonar Space" role="" type="" checked=false disabled=false
+  "Put Back" role="" type="" checked=false disabled=false
   "" role="" type="separator" checked=false disabled=false
   "Move to Trash" role="" type="" checked=false disabled=false
   "Empty Trash…" role="" type="" checked=false disabled=false
@@ -84,15 +84,12 @@
   "Applications" role="" type="" checked=false disabled=false
   "iCloud Drive" role="" type="" checked=false disabled=false
   "Trash" role="" type="" checked=false disabled=false
-  "Sonar Space" role="" type="" checked=false disabled=false
   "" role="" type="separator" checked=false disabled=false
   "Go to Folder…" role="" type="" checked=false disabled=false
   "Connect to Server…" role="" type="" checked=false disabled=false
 "Window" role="windowMenu" type="" checked=false disabled=false
   "" role="minimize" type="" checked=false disabled=false
   "" role="zoom" type="" checked=false disabled=false
-  "" role="" type="separator" checked=false disabled=false
-  "Sonar Space" role="" type="" checked=false disabled=false
   "" role="" type="separator" checked=false disabled=false
   "" role="front" type="" checked=false disabled=false
 "Help" role="help" type="" checked=false disabled=false

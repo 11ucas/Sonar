@@ -193,10 +193,6 @@ func (a *App) buildEntryContextMenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 		a.buildWorkspaceEntryMenu(c, m, t, ent, selEnts)
 		return
 	}
-	if t != nil && t.spaceView() {
-		a.buildSpaceEntryMenu(m, t, ent, selEnts)
-		return
-	}
 	if p, ok := a.s3Provider(ent.HostID); ok {
 		a.buildS3EntryMenu(c, m, t, p, ent, selEnts)
 		return

@@ -300,7 +300,6 @@ func runGUI() {
 		winMu            sync.Mutex
 		initialReady     bool
 		openApps         []*mainwin.App
-		spaceWindow      *mainwin.App
 		appsByWindow     = make(map[*mygo.Window]*mainwin.App)
 		menuLang         string
 		menuKey          string
@@ -337,7 +336,6 @@ func runGUI() {
 	}
 
 	var openWindow func(target mainwin.WindowTarget, isInitial bool) *mainwin.App
-	var openSpaceWindow func() *mainwin.App
 	var spaceHUD *spacehud.Controller
 	trayReady := make(chan struct{})
 	var trayReadyOnce sync.Once
@@ -570,9 +568,6 @@ func runGUI() {
 			},
 			GoTrash: func(win *mygo.Window) {
 				ensureApp(win, func(a *mainwin.App) { a.GoTrash() })
-			},
-			OpenSpace: func() {
-				go openSpaceWindow()
 			},
 			GoToFolder: func(win *mygo.Window) {
 				ensureApp(win, func(a *mainwin.App) { a.EditPath() })
@@ -837,9 +832,6 @@ func runGUI() {
 		winApp.SetOpenWindowHandler(func(next mainwin.WindowTarget) {
 			go openWindow(next, false)
 		})
-		winApp.SetOpenSpaceWindowHandler(func() {
-			go openSpaceWindow()
-		})
 		winApp.SetSpaceAlreadyStagedHandler(func() {
 			if spaceHUD != nil {
 				spaceHUD.NotifyAlreadyStaged()
@@ -913,9 +905,6 @@ func runGUI() {
 		winMu.Lock()
 		openApps = append(openApps, winApp)
 		appsByWindow[win] = winApp
-		if target.IsSpace() {
-			spaceWindow = winApp
-		}
 		winMu.Unlock()
 
 		win.OnClose(func(e *mygo.CloseEvent) {
@@ -926,9 +915,6 @@ func runGUI() {
 			winApp.Close()
 			winMu.Lock()
 			delete(appsByWindow, win)
-			if spaceWindow == winApp {
-				spaceWindow = nil
-			}
 			for i, existing := range openApps {
 				if existing == winApp {
 					openApps = append(openApps[:i], openApps[i+1:]...)
@@ -958,17 +944,6 @@ func runGUI() {
 		}
 
 		return winApp
-	}
-
-	openSpaceWindow = func() *mainwin.App {
-		winMu.Lock()
-		existing := spaceWindow
-		winMu.Unlock()
-		if existing != nil {
-			existing.ShowSpaceView()
-			return existing
-		}
-		return openWindow(mainwin.NewSpaceWindowTarget(), false)
 	}
 
 	defer func() {

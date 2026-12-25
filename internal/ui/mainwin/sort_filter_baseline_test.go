@@ -229,7 +229,6 @@ func TestDirectorySearchPredicatesAndReset(t *testing.T) {
 	supported := []*Tab{
 		{},
 		{CategoryID: recentCategoryID},
-		{CategoryID: spaceCategoryID},
 		{CategoryID: nativeTagCategoryID("work")},
 		{CategoryID: appResourceCategoryID},
 	}
