@@ -494,3 +494,39 @@ func TestIsStagedDragPayload(t *testing.T) {
 		t.Fatal("staged drag payload should be detected")
 	}
 }
+
+func TestDropOnTransientStripStagesFile(t *testing.T) {
+	app, eng, home, _ := newSpaceTestApp(t, "zh-CN")
+	src := filepath.Join(home, "drag-onto-strip.txt")
+	if err := os.WriteFile(src, []byte("strip payload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.reloadVisibleTabs()
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	rowRect, ok := tt.Find("drag-onto-strip.txt")
+	if !ok {
+		t.Fatal("source row not found")
+	}
+	x, y := rowRect.X+rowRect.W/2, rowRect.Y+rowRect.H/2
+	tt.Press(x, y)
+	tt.Frame()
+	tt.Move(x+20, y+10)
+	tt.Frame()
+	// Drop inside the transient bottom-right staging target (190x38 at right/bottom 14/12).
+	tt.Move(1180, 770)
+	tt.Frame()
+	if !tt.HasText("拖到此处暂存") {
+		t.Fatal("transient drop target should be visible while dragging")
+	}
+	tt.Release(1180, 770)
+	tt.Frame()
+	waitFor(t, func() bool {
+		items, _ := eng.Space.List(context.Background())
+		return len(items) == 1 && items[0].Path == src
+	})
+	tt.Frame()
+	if !tt.HasText("暂存区") {
+		t.Fatal("staging panel should appear after dropping onto transient target")
+	}
+}

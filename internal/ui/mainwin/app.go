@@ -814,6 +814,7 @@ type App struct {
 	spaceScroll          ui.ScrollState
 	spaceMarquee         spacePanelMarquee
 	fileDragActive       bool
+	fileDragSticky       bool
 	onPrefsChanged       func()
 	onMenuStateChanged   func()
 	lastMenuStateKey     string
@@ -5108,7 +5109,8 @@ func uniqueTargetPath(dir, name string) string {
 
 // View builds the full MyGo Native UI frame.
 func (a *App) View(c *ui.Context) {
-	a.fileDragActive = false
+	a.fileDragActive = a.fileDragSticky
+	a.fileDragSticky = false
 	if !a.firstFrameFired {
 		a.firstFrameFired = true
 		if fn := a.onFirstFrame; fn != nil {
