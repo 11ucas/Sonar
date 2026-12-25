@@ -628,6 +628,9 @@ type App struct {
 	settingsMCPAuditClientOpen  bool
 	settingsMCPAuditTimeOpen    bool
 	settingsMCPManualPathOpen   bool
+	settingsMCPManualPathHost   string
+	mcpRootPickerOpen           bool
+	mcpRootPicker               *mcpRootPickerState
 	settingsMCPGuardrailOpen    bool
 	settingsMCPFeedback         string
 	settingsMCPFeedbackErr      bool
@@ -644,6 +647,7 @@ type App struct {
 	onSemanticConfigChanged     func(config.SemanticConfig)
 	syncPickerTargetDeviceOnly  bool
 	pickSyncSourceDirFn         func(defaultDir string) (string, bool)
+	pickMCPRootsFn              func(defaultDir string) []string
 	unsubSync                   func()
 
 	// Unified Settings page state
@@ -5360,6 +5364,13 @@ func (a *App) View(c *ui.Context) {
 		a.closeSyncFolderPicker()
 	}
 
+	// MCP remote folder picker sits above Settings.
+	if a.viewModal(c, "modal:mcp-root-picker", &a.mcpRootPickerOpen, false, func() {
+		a.viewMCPRootPickerModal(c)
+	}) {
+		a.closeMCPRootPicker()
+	}
+
 	// Default App Picker Modal (opened from Settings -> Default Apps)
 	if a.viewModal(c, "modal:app-picker", &a.appPickerOpen, false, func() {
 		a.viewAppPickerModal(c)
@@ -5607,7 +5618,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.addHostOpen || a.rcloneImportOpen || a.shortcutsOpen || a.macPermissionOpen ||
 		a.dirPermissionModalOpen || a.nativeTagPickerOpen || a.appPickerOpen ||
 		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen ||
-		a.syncEditOpen || a.syncFolderPickerOpen || a.commandSaveOpen {
+		a.syncEditOpen || a.syncFolderPickerOpen || a.mcpRootPickerOpen || a.commandSaveOpen {
 		return
 	}
 	if a.deviceMenuOpen {
@@ -5998,7 +6009,7 @@ func (a *App) clearAllPendingAutoPreviews() {
 }
 
 func (a *App) hasSettingsChildModalOpen() bool {
-	return a.syncEditOpen || a.syncFolderPickerOpen || a.appPickerOpen ||
+	return a.syncEditOpen || a.syncFolderPickerOpen || a.mcpRootPickerOpen || a.appPickerOpen ||
 		a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
 		a.dirPermissionModalOpen || a.icloudEnableOpen || a.icloudDeleteOpen ||
 		a.icloudStubGuardOpen || a.connectServerOpen || a.mapDriveOpen ||

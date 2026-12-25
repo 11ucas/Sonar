@@ -12,6 +12,7 @@ import (
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/mcp/clientcfg"
+	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/egoist/mygo/ui"
 )
@@ -554,6 +555,174 @@ func TestSettingsMCPChineseTranslationsAndTabNavigation(t *testing.T) {
 	tt.Frame()
 	if !app.settingsMCPAuditLoaded || !tt.HasText(app.t("settings.mcp_audit_empty")) {
 		t.Fatalf("audit tab did not load empty state; texts=%q", tt.Texts())
+	}
+}
+
+func TestSettingsMCPLocalFolderPickerAddsMultiple(t *testing.T) {
+	app, eng, root := newMCPSettingsTestApp(t)
+	customA := filepath.Join(root, "Projects")
+	customB := filepath.Join(root, "Design")
+	for _, dir := range []string{customA, customB} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eng.Config.MCP.SetHostRule(config.MCPHostRule{HostID: "local", Permission: config.MCPHostPermRead})
+	picks := 0
+	app.pickMCPRootsFn = func(string) []string {
+		picks++
+		return []string{customA, customB, customA}
+	}
+	app.OpenSettingsModal(SettingsTabMCP)
+	tt := ui.NewTester(app.View, 1280, 900)
+	tt.Frame()
+	clickMCPTab(t, tt, app, "settings.mcp_tab_permissions")
+	clickMCPAccessRole(t, tt, ui.RoleButton, app.t("settings.mcp_add_custom"))
+	tt.Frame()
+	if picks != 1 {
+		t.Fatalf("local root picker called %d times, want 1", picks)
+	}
+	if app.mcpRootPickerOpen {
+		t.Fatal("local device must not open the remote root picker")
+	}
+	rule, _ := eng.Config.MCP.HostRule("local")
+	if rule.Permission != config.MCPHostPermRead {
+		t.Fatalf("local permission = %q, want read", rule.Permission)
+	}
+	if len(rule.AllowedRoots) != 2 || !containsString(rule.AllowedRoots, customA) || !containsString(rule.AllowedRoots, customB) {
+		t.Fatalf("local allowed roots = %#v, want [%q %q]", rule.AllowedRoots, customA, customB)
+	}
+	if !tt.HasText(app.tf("settings.mcp_roots_added_fmt", 2)) || !tt.HasText(app.tf("settings.mcp_authorized_roots_fmt", 2)) {
+		t.Fatalf("expected batch-added feedback and folder count; texts=%q", tt.Texts())
+	}
+
+	clickMCPAccessRole(t, tt, ui.RoleButton, app.t("settings.mcp_add_custom"))
+	tt.Frame()
+	rule, _ = eng.Config.MCP.HostRule("local")
+	if len(rule.AllowedRoots) != 2 {
+		t.Fatalf("duplicate picks changed roots: %#v", rule.AllowedRoots)
+	}
+	if !tt.HasText(app.t("settings.mcp_roots_already_added")) {
+		t.Fatalf("expected already-added feedback; texts=%q", tt.Texts())
+	}
+}
+
+func TestSettingsMCPRemoteDeviceFolderPicker(t *testing.T) {
+	app, eng, _ := newMCPSettingsTestApp(t)
+	remote := &stubRemoteProvider{
+		id:      "remote-cf",
+		name:    "cf",
+		kind:    "ssh",
+		homeDir: "/home/cf",
+		online:  true,
+		entries: []provider.Entry{
+			{HostID: "remote-cf", Path: "/home/cf/Docs", Name: "Docs", IsDir: true},
+			{HostID: "remote-cf", Path: "/home/cf/Pics", Name: "Pics", IsDir: true},
+			{HostID: "remote-cf", Path: "/home/cf/notes.txt", Name: "notes.txt"},
+		},
+	}
+	eng.Registry.Register(remote)
+	eng.Config.MCP.SetHostRule(config.MCPHostRule{HostID: "remote-cf", Permission: config.MCPHostPermRead})
+	app.pickMCPRootsFn = func(string) []string {
+		t.Fatal("local folder picker must not open for a remote device")
+		return nil
+	}
+	app.OpenSettingsModal(SettingsTabMCP)
+	tt := ui.NewTester(app.View, 1280, 900)
+	tt.Frame()
+	clickMCPTab(t, tt, app, "settings.mcp_tab_permissions")
+
+	clickMCPAccessRole(t, tt, ui.RoleButton, app.t("settings.mcp_add_custom"))
+	if !app.mcpRootPickerOpen || app.mcpRootPicker == nil || app.mcpRootPicker.HostID != "remote-cf" {
+		t.Fatalf("expected remote root picker for remote-cf, open=%v picker=%+v", app.mcpRootPickerOpen, app.mcpRootPicker)
+	}
+	waitSyncCondition(t, 3*time.Second, "remote MCP picker entries loaded", func() bool {
+		return app.mcpRootPicker != nil && !app.mcpRootPicker.Loading && app.mcpRootPicker.Err == ""
+	})
+	tt.Frame()
+	for _, want := range []string{app.tf("settings.mcp_root_picker_title", "cf"), "Docs", "Pics"} {
+		if !tt.HasText(want) {
+			t.Fatalf("remote picker missing %q; texts=%q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("notes.txt") {
+		t.Fatalf("remote picker should only list folders; texts=%q", tt.Texts())
+	}
+
+	clickMCPAccessRole(t, tt, ui.RoleCheckBox, "Docs")
+	clickMCPAccessRole(t, tt, ui.RoleCheckBox, "Pics")
+	tt.Frame()
+	if got := app.mcpRootPicker.selectedPaths(); !sameStrings(got, []string{"/home/cf/Docs", "/home/cf/Pics"}) {
+		t.Fatalf("selected remote paths = %#v", got)
+	}
+	clickMCPAccessRole(t, tt, ui.RoleButton, app.tf("settings.mcp_root_picker_add_selected", 2))
+	tt.Frame()
+	if app.mcpRootPickerOpen {
+		t.Fatal("remote picker stayed open after confirm")
+	}
+	rule, _ := eng.Config.MCP.HostRule("remote-cf")
+	if !sameStrings(rule.AllowedRoots, []string{"/home/cf/Docs", "/home/cf/Pics"}) {
+		t.Fatalf("remote allowed roots = %#v", rule.AllowedRoots)
+	}
+	localRule, _ := eng.Config.MCP.HostRule("local")
+	if len(localRule.AllowedRoots) != 0 {
+		t.Fatalf("remote picker modified local roots: %#v", localRule.AllowedRoots)
+	}
+	if !tt.HasText(app.tf("settings.mcp_roots_added_fmt", 2)) {
+		t.Fatalf("expected remote add feedback; texts=%q", tt.Texts())
+	}
+
+	// Opening again and confirming without checking any row adds the current directory.
+	clickMCPAccessRole(t, tt, ui.RoleButton, app.t("settings.mcp_add_custom"))
+	waitSyncCondition(t, 3*time.Second, "remote MCP picker reopened", func() bool {
+		return app.mcpRootPicker != nil && !app.mcpRootPicker.Loading && app.mcpRootPicker.Err == ""
+	})
+	tt.Frame()
+	clickMCPAccessRole(t, tt, ui.RoleButton, app.t("settings.mcp_root_picker_add_current"))
+	tt.Frame()
+	rule, _ = eng.Config.MCP.HostRule("remote-cf")
+	if len(rule.AllowedRoots) != 3 || !containsString(rule.AllowedRoots, "/home/cf") {
+		t.Fatalf("remote current-folder add = %#v, want /home/cf", rule.AllowedRoots)
+	}
+
+	// Manual paths on a remote device are validated and stored on that remote host.
+	clickMCPAccessRole(t, tt, ui.RoleButton, app.t("settings.mcp_manual_path"))
+	app.settingsMCPRootInput = "/home/cf/Projects"
+	clickMCPAccessRole(t, tt, ui.RoleButton, app.t("settings.mcp_add_path"))
+	tt.Frame()
+	rule, _ = eng.Config.MCP.HostRule("remote-cf")
+	if len(rule.AllowedRoots) != 4 || !containsString(rule.AllowedRoots, "/home/cf/Projects") {
+		t.Fatalf("remote manual root = %#v, want /home/cf/Projects", rule.AllowedRoots)
+	}
+	localRule, _ = eng.Config.MCP.HostRule("local")
+	if len(localRule.AllowedRoots) != 0 {
+		t.Fatalf("remote manual path modified local roots: %#v", localRule.AllowedRoots)
+	}
+}
+
+func TestSettingsMCPRemoteDeviceOfflinePicker(t *testing.T) {
+	app, eng, _ := newMCPSettingsTestApp(t)
+	eng.Registry.Register(&stubRemoteProvider{
+		id: "remote-off", name: "linux", kind: "daemon", homeDir: "/home/ops", online: false,
+	})
+	eng.Config.MCP.SetHostRule(config.MCPHostRule{HostID: "remote-off", Permission: config.MCPHostPermRead})
+	app.OpenSettingsModal(SettingsTabMCP)
+	tt := ui.NewTester(app.View, 1280, 900)
+	tt.Frame()
+	clickMCPTab(t, tt, app, "settings.mcp_tab_permissions")
+	clickMCPAccessRole(t, tt, ui.RoleButton, app.t("settings.mcp_add_custom"))
+	tt.Frame()
+	if !app.mcpRootPickerOpen || app.mcpRootPicker == nil || !app.mcpRootPicker.Offline {
+		t.Fatalf("offline remote picker state = open:%v picker:%+v", app.mcpRootPickerOpen, app.mcpRootPicker)
+	}
+	for _, want := range []string{
+		app.tf("settings.mcp_root_picker_title", "linux"),
+		app.t("settings.mcp_root_picker_offline"),
+		app.t("settings.mcp_root_picker_reconnect"),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("offline remote picker missing %q; texts=%q", want, tt.Texts())
+		}
 	}
 }
 

@@ -68,6 +68,8 @@ func (a *App) OpenSettingsModal(tab string) {
 	a.settingsMCPAuditClientOpen = false
 	a.settingsMCPAuditTimeOpen = false
 	a.settingsMCPManualPathOpen = false
+	a.settingsMCPManualPathHost = ""
+	a.closeMCPRootPicker()
 	a.settingsMCPGuardrailOpen = false
 	if a.settingsTab == SettingsTabDevices {
 		a.refreshSettingsDevices()
@@ -124,6 +126,7 @@ func (a *App) onSettingsModalClosed() {
 	a.resetSyncHistory()
 	a.closeSyncFolderPicker()
 	a.closeSyncEditModal()
+	a.closeMCPRootPicker()
 	a.timelineSelectOpen = map[string]*bool{}
 	a.clearTimelineSelection()
 	a.timelineFeedback = ""
