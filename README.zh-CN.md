@@ -22,6 +22,7 @@
   <a href="https://mysonar.app/">官网</a> ·
   <a href="https://github.com/11ucas/Sonar/releases">下载</a> ·
   <a href="https://mysonar.app/alpha/">Alpha 构建</a> ·
+  <a href="https://mysonar.app/mcp">MCP 网关</a> ·
   <a href="CHANGELOG.md">更新日志</a>
 </p>
 
@@ -118,7 +119,7 @@
 
 ### 7. 毫秒级全局搜索：`Cmd/Ctrl+K` 语义前缀直达
 
-macOS 复用 Spotlight，Windows 复用 Windows Search，Linux / SSH / S3 支持当前目录及子目录递归检索；核心模糊引擎 20 万路径匹配仅 **9.6 ms（p50）**。
+macOS 复用 Spotlight，Windows 复用 Windows Search，Linux / SSH / S3 支持当前目录及子目录递归检索；核心模糊引擎 20 万路径匹配仅 **9.6 ms（p50）**。可在 **设置 → 语义搜索** 可选开启语义召回（Ollama 或 OpenAI 兼容 Embedding 服务，默认关闭），与 `?` 内容搜索结果混合排序并展示片段，服务不可用时自动回退关键词搜索。
 
 | 前缀 | 用途 | 示例 |
 | --- | --- | --- |
@@ -131,6 +132,17 @@ macOS 复用 Spotlight，Windows 复用 Windows Search，Linux / SSH / S3 支持
 <p align="center">
   <img src="docs/readme/zh/02-search.gif" alt="带 / # ? @ 前缀的全局快搜" width="960" />
 </p>
+
+### 8. AI Agent 安全文件网关（MCP）：让 AI 助手只读你授权的文件
+
+`sonar mcp` 通过标准 MCP 向 Claude Code、Codex CLI、Cursor、Claude Desktop 暴露一组受控文件工具，复用 Sonar 的设备连接、搜索索引和多格式读取能力——覆盖本机、SSH、SMB、WebDAV、对象存储、Sonar Connect 与微信资源，同时不向 AI 开放整个文件系统。
+
+- **默认关闭、默认只读**：按设备和文件夹授权；`~/.ssh`、云凭据、钥匙串、浏览器凭据、`.env` 与私钥等敏感路径硬编码拦截，永远不可豁免。
+- **仅本机通信**：macOS/Linux 使用 Unix Socket，Windows 使用 Named Pipe；可选 Streamable HTTP 仅绑定本机回环并校验 Host/Origin/Bearer Token。所有允许与拒绝调用写入本地审计日志，可在「设置 → AI 网关（MCP）」筛选查看。
+- **一键配置客户端**：在设置页或通过 `sonar mcp --when-closed=launch|headless|error` 接入。
+- **预算化多格式读取**：文本/代码、Word、Excel/CSV、PDF、图片、压缩包成员与微信 `.dat`，统一字节/行数/页数/分辨率限制，并保护 iCloud 仅云端文件不被静默下载。
+
+详见 [MCP 配置与安全说明](docs/configuration.md#ai-网关mcp) 和 [mysonar.app/mcp](https://mysonar.app/mcp)。
 
 ## 更多顺手细节
 
@@ -214,6 +226,7 @@ rename = ["F2", ""]
 - [UI 设计规范](docs/ui-design.md)
 - [远程设备与对象存储](docs/remote-hosts.md)
 - [配置](docs/configuration.md)
+- [AI Agent 安全文件网关（MCP）](docs/configuration.md#ai-网关mcp)
 - [macOS 代码签名与公证](docs/macos-signing.md)
 - [Windows 代码签名](docs/windows-signing.md)
 - [Android 构建](android/README.md) · [Sonar Connect 中转服务](connectivity/README.md)

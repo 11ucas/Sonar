@@ -202,6 +202,7 @@ type Config struct {
 	Connect              ConnectConfig               `toml:"connect"`
 	Policy               PolicyConfig                `toml:"policy"`
 	MCP                  MCPConfig                   `toml:"mcp"`
+	Semantic             SemanticConfig              `toml:"semantic" json:"semantic"`
 	// TransferBandwidthLimitKBps caps global upload/download bandwidth in KiB/s.
 	// 0 (default) disables throttling.
 	TransferBandwidthLimitKBps int `toml:"transfer_bandwidth_limit_kbps,omitempty"`
@@ -402,6 +403,7 @@ func Default() *Config {
 		CLIAdapters:       []CLIAdapterConfig{},
 		Policy:            DefaultPolicyConfig(),
 		MCP:               DefaultMCPConfig(),
+		Semantic:          DefaultSemanticConfig(),
 	}
 }
 
@@ -461,6 +463,7 @@ func Load() (*Config, error) {
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
 	cfg.Policy = NormalizePolicyConfig(cfg.Policy)
 	cfg.MCP = NormalizeMCPConfig(cfg.MCP)
+	cfg.Semantic = NormalizeSemanticConfig(cfg.Semantic)
 	cfg.TransferBandwidthLimitKBps = NormalizeTransferBandwidthLimitKBps(cfg.TransferBandwidthLimitKBps)
 	cfg.ToolActions = NormalizeToolActions(cfg.ToolActions)
 	cfg.IgnoreNames = mergeDefaultIgnoreNames(cfg.IgnoreNames)
@@ -661,6 +664,7 @@ func Save(cfg *Config) error {
 	cfg.Connect.RelayURL = NormalizeConnectRelayOverride(cfg.Connect.RelayURL)
 	cfg.Policy = NormalizePolicyConfig(cfg.Policy)
 	cfg.MCP = NormalizeMCPConfig(cfg.MCP)
+	cfg.Semantic = NormalizeSemanticConfig(cfg.Semantic)
 	cfg.TransferBandwidthLimitKBps = NormalizeTransferBandwidthLimitKBps(cfg.TransferBandwidthLimitKBps)
 	cfg.ToolActions = NormalizeToolActions(cfg.ToolActions)
 	dir := ConfigDir()

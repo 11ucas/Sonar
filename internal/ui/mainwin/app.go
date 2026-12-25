@@ -24,6 +24,7 @@ import (
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/locations"
+	"github.com/11ucas/sonar/internal/mcp/clientcfg"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
@@ -608,6 +609,31 @@ type App struct {
 	syncFolderPicker            *syncFolderPickerState
 	syncTargetConnecting        map[provider.HostID]bool
 	syncTargetConnectingMu      sync.Mutex
+
+	// MCP gateway settings state
+	settingsMCPDevices          []engine.HostDevice
+	settingsMCPDevicesErr       string
+	settingsMCPDevicesSet       bool
+	settingsMCPClients          []clientcfg.ClientSpec
+	settingsMCPAudit            []store.MCPAuditRecord
+	settingsMCPAuditErr         string
+	settingsMCPAuditResult      string
+	settingsMCPAuditHost        string
+	settingsMCPAuditClient      string
+	settingsMCPAuditTime        string
+	settingsMCPFeedback         string
+	settingsMCPFeedbackErr      bool
+	settingsMCPRootInput        string
+	mcpClientOptsFn             func() clientcfg.Options
+	mcpStatusProvider           func() MCPGatewayStatus
+	onMCPConfigChanged          func(config.MCPConfig)
+	settingsSemanticProvider    string
+	settingsSemanticEndpoint    string
+	settingsSemanticModel       string
+	settingsSemanticAPIKey      string
+	settingsSemanticFeedback    string
+	settingsSemanticFeedbackErr bool
+	onSemanticConfigChanged     func(config.SemanticConfig)
 	syncPickerTargetDeviceOnly  bool
 	pickSyncSourceDirFn         func(defaultDir string) (string, bool)
 	unsubSync                   func()
@@ -1205,6 +1231,23 @@ func (a *App) SetCloseWindowHandler(fn func()) {
 // SetOnPrefsChanged configures a callback notified when shared settings (theme/language/device-switch/shortcuts) change.
 func (a *App) SetOnPrefsChanged(fn func()) {
 	a.onPrefsChanged = fn
+}
+
+// SetMCPStatusProvider configures the live MCP gateway status source.
+func (a *App) SetMCPStatusProvider(fn func() MCPGatewayStatus) {
+	a.mcpStatusProvider = fn
+}
+
+// SetMCPClientOptionsProvider configures how Settings resolves the Sonar binary
+// path and platform config paths when writing AI client configurations.
+func (a *App) SetMCPClientOptionsProvider(fn func() clientcfg.Options) {
+	a.mcpClientOptsFn = fn
+}
+
+// SetOnMCPConfigChanged configures a callback notified after an MCP setting is
+// changed and normalized so the live gateway can restart or reload.
+func (a *App) SetOnMCPConfigChanged(fn func(config.MCPConfig)) {
+	a.onMCPConfigChanged = fn
 }
 
 func (a *App) notifyPrefsChanged() {

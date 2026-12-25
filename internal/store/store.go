@@ -102,7 +102,7 @@ const (
 	NativeTagSortModified
 )
 
-const currentSchemaVersion = 12
+const currentSchemaVersion = 13
 
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
 func Open(dbPath string) (*Store, error) {
@@ -451,6 +451,9 @@ func (s *Store) migrate(fileBacked bool) error {
 		return err
 	}
 	if err := s.migrateRetireAI(userVer); err != nil {
+		return err
+	}
+	if err := s.migrateSemanticIndex(userVer); err != nil {
 		return err
 	}
 	if _, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d;`, currentSchemaVersion)); err != nil {
@@ -839,6 +842,8 @@ func (s *Store) DeletePath(ctx context.Context, hostID, path string) error {
 	args := subtreeArgs(hostID, clean)
 	_, err := s.db.ExecContext(ctx, `DELETE FROM files WHERE `+where, args...)
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM content_fts WHERE `+where, args...)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM semantic_chunks WHERE `+where, args...)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM semantic_files WHERE `+where, args...)
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM frecency WHERE `+where, args...)
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM recent_opens WHERE `+where, args...)
 	return err
@@ -903,17 +908,38 @@ func (s *Store) DeletePathsBatch(ctx context.Context, hostID string, paths []str
 			tx.Rollback()
 			return err
 		}
+		delSemanticChunks, err := tx.PrepareContext(ctx, `DELETE FROM semantic_chunks WHERE host_id = ? AND path = ?`)
+		if err != nil {
+			delFile.Close()
+			delFTS.Close()
+			tx.Rollback()
+			return err
+		}
+		delSemanticFiles, err := tx.PrepareContext(ctx, `DELETE FROM semantic_files WHERE host_id = ? AND path = ?`)
+		if err != nil {
+			delFile.Close()
+			delFTS.Close()
+			delSemanticChunks.Close()
+			tx.Rollback()
+			return err
+		}
 		for _, p := range paths[start:end] {
 			if _, err := delFile.ExecContext(ctx, hostID, p); err != nil {
 				delFile.Close()
 				delFTS.Close()
+				delSemanticChunks.Close()
+				delSemanticFiles.Close()
 				tx.Rollback()
 				return err
 			}
 			_, _ = delFTS.ExecContext(ctx, hostID, p)
+			_, _ = delSemanticChunks.ExecContext(ctx, hostID, p)
+			_, _ = delSemanticFiles.ExecContext(ctx, hostID, p)
 		}
 		delFile.Close()
 		delFTS.Close()
+		delSemanticChunks.Close()
+		delSemanticFiles.Close()
 		if err := tx.Commit(); err != nil {
 			return err
 		}
@@ -1446,6 +1472,12 @@ func (s *Store) DeleteHost(ctx context.Context, hostID string) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM content_fts WHERE host_id = ?`, hostID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM semantic_chunks WHERE host_id = ?`, hostID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM semantic_files WHERE host_id = ?`, hostID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM hosts WHERE id = ?`, hostID); err != nil {
