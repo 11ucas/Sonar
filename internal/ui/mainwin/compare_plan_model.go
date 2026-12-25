@@ -62,6 +62,7 @@ type comparePlanState struct {
 	Plan         *apply.Plan
 	PlanSelected map[string]bool
 	PlanErr      string
+	SaveNotice   string
 
 	ExecBusy   bool
 	ExecResult *apply.Result
@@ -555,6 +556,7 @@ func (a *App) comparePlanResetDerived() {
 	st.Plan = nil
 	st.PlanSelected = nil
 	st.PlanErr = ""
+	st.SaveNotice = ""
 	st.ExecResult = nil
 	st.ExecErr = ""
 	st.ConfirmAllow = ""

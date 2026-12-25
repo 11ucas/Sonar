@@ -24,6 +24,7 @@ import (
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/locations"
+	"github.com/11ucas/sonar/internal/plans"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
@@ -610,6 +611,21 @@ type App struct {
 	// Compare & Plan modal state
 	comparePlan comparePlanState
 
+	// Saved plans settings, draft editor and manual run state
+	savedPlans                []plans.Plan
+	savedPlansErr             string
+	savedPlanDraftOpen        bool
+	savedPlanDraftID          string
+	savedPlanDraft            savedPlanDraft
+	savedPlanDraftErr         string
+	savedPlanDraftConfirm     string
+	savedPlanDraftFromCompare bool
+	savedPlanSelectOpen       map[string]*bool
+	savedPlanBusy             map[string]bool
+	savedPlanRunErr           map[string]string
+	savedPlanAsyncFn          func(fn func())
+	unsubPlans                func()
+
 	// Unified Settings page state
 	settingsOpen           bool
 	settingsPageProgress   float32
@@ -1099,6 +1115,9 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	}
 	if eng.Sync != nil {
 		a.unsubSync = eng.Sync.Subscribe(a.handleSyncChange)
+	}
+	if eng.SavedPlans != nil {
+		a.unsubPlans = eng.SavedPlans.Subscribe(a.handleSavedPlansChange)
 	}
 	a.unsubConnect = eng.AddOnConnectChange(func(status connectivity.HostStatus) {
 		if a.win == nil {
@@ -2053,6 +2072,10 @@ func (a *App) Close() {
 	if a.unsubSync != nil {
 		a.unsubSync()
 		a.unsubSync = nil
+	}
+	if a.unsubPlans != nil {
+		a.unsubPlans()
+		a.unsubPlans = nil
 	}
 	if a.unsubSpace != nil {
 		a.unsubSpace()
@@ -5319,6 +5342,13 @@ func (a *App) View(c *ui.Context) {
 		a.closeComparePlan()
 	}
 
+	// Saved plan create/edit modal (opened from Settings -> Plans or Compare & Plan).
+	if a.viewModal(c, "modal:saved-plan-edit", &a.savedPlanDraftOpen, false, func() {
+		a.viewSavedPlanDraftModal(c)
+	}) {
+		a.closeSavedPlanDraft()
+	}
+
 	// Default App Picker Modal (opened from Settings -> Default Apps)
 	if a.viewModal(c, "modal:app-picker", &a.appPickerOpen, false, func() {
 		a.viewAppPickerModal(c)
@@ -5475,6 +5505,12 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			a.submitArchivePasswordModal()
 		} else if c.Shortcut(0, ui.KeyEscape) && !a.archivePwd.Busy {
 			a.closeArchivePasswordModal()
+		}
+		return
+	}
+	if a.savedPlanDraftOpen {
+		if c.Shortcut(0, ui.KeyEscape) {
+			a.closeSavedPlanDraft()
 		}
 		return
 	}
@@ -5960,7 +5996,7 @@ func (a *App) clearAllPendingAutoPreviews() {
 }
 
 func (a *App) hasSettingsChildModalOpen() bool {
-	return a.syncEditOpen || a.syncFolderPickerOpen || a.appPickerOpen ||
+	return a.syncEditOpen || a.syncFolderPickerOpen || a.savedPlanDraftOpen || a.appPickerOpen ||
 		a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
 		a.dirPermissionModalOpen || a.icloudEnableOpen || a.icloudDeleteOpen ||
 		a.icloudStubGuardOpen || a.connectServerOpen || a.mapDriveOpen ||
