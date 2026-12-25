@@ -173,7 +173,7 @@ func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *Pr
 	}
 
 	showPluginActions := !pt.ShowInspector &&
-		(pt.Plan.Kind == preview.KindWebView || pt.Plan.Kind == preview.KindCLI)
+		(pt.Plan.Kind == preview.KindWebView || pt.Plan.Kind == preview.KindCLI || pt.Plan.Kind == preview.KindNativeCode)
 	if !showPluginActions {
 		return layout
 	}
@@ -1083,6 +1083,10 @@ func (a *App) executePreviewToolbarEntry(pt *PreviewTab, entry previewToolbarEnt
 
 func (a *App) dispatchPreviewToolbarAction(pt *PreviewTab, id string, event map[string]any) {
 	if pt == nil || id == "" {
+		return
+	}
+	if pt.Plan.Kind == preview.KindNativeCode {
+		a.dispatchNativeCodeToolbarAction(pt, id)
 		return
 	}
 	payload := map[string]any{"id": id}

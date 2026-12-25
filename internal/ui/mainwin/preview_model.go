@@ -68,6 +68,9 @@ type PreviewTab struct {
 	DirSummary            string
 	DirAccess             *dirAccessIssue
 	NativeTextBody        string
+	NativeWrap            bool
+	nativeFocus           bool
+	nativeCode            *nativeCodeDoc
 	command               *commandTabState // non-nil for read-only command output tabs
 	ToolbarSearchOpen     bool
 	ToolbarSearchID       string

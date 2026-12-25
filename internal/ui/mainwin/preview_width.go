@@ -118,7 +118,7 @@ func (a *App) previewTabWidthTier(dirTab *Tab, pt *PreviewTab) PreviewWidthTier 
 	if pt.ShowInspector {
 		return PreviewTierNarrow
 	}
-	if pt.NativeTextBody != "" || pt.Plan.Kind == preview.KindCLI {
+	if pt.NativeTextBody != "" || pt.Plan.Kind == preview.KindCLI || pt.Plan.Kind == preview.KindNativeCode {
 		return PreviewTierWide
 	}
 	if pt.Plan.Kind == preview.KindWebView {

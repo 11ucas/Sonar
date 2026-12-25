@@ -568,6 +568,8 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 				a.viewNativeImageInspector(c, dirTab, pt)
 			} else if pt.ShowInspector && !pt.Plan.Entry.IsDir {
 				a.viewNativeFileInspector(c, dirTab, pt)
+			} else if pt.Plan.Kind == preview.KindNativeCode {
+				a.viewPreviewNativeCode(c, dirTab, pt)
 			} else if pt.needsWebView() && (a.win != nil || a.testPreviewWebView != nil) {
 				var wv ui.NativeWebView
 				if a.win != nil {

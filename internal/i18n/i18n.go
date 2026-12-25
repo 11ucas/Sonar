@@ -4629,3 +4629,33 @@ var zhMessages = map[string]string{
 	"plans.err.running":                               "该计划正在运行中。",
 	"plans.err.generic":                               "计划执行失败：%s",
 }
+
+func init() {
+	enMessages["preview.native_save"] = "Save"
+	enMessages["preview.native_wrap"] = "Wrap lines"
+	enMessages["preview.native_find"] = "Find"
+	enMessages["preview.native_loading"] = "Loading..."
+	enMessages["preview.native_saving"] = "Saving..."
+	enMessages["preview.native_load_failed"] = "Could not load file: %s"
+	enMessages["preview.native_save_failed"] = "Save failed: %s"
+	enMessages["preview.native_conflict_title"] = "File Changed on Disk"
+	enMessages["preview.native_conflict_message"] = "The file was modified by another app since it was loaded. Overwrite it with your edits?"
+	enMessages["preview.native_conflict_overwrite"] = "Overwrite"
+	enMessages["preview.native_format"] = "Format JSON"
+	enMessages["preview.native_minify"] = "Minify JSON"
+	enMessages["preview.native_json_invalid"] = "Invalid JSON: %s"
+
+	zhMessages["preview.native_save"] = "保存"
+	zhMessages["preview.native_wrap"] = "自动换行"
+	zhMessages["preview.native_find"] = "查找"
+	zhMessages["preview.native_loading"] = "正在加载…"
+	zhMessages["preview.native_saving"] = "正在保存…"
+	zhMessages["preview.native_load_failed"] = "无法加载文件：%s"
+	zhMessages["preview.native_save_failed"] = "保存失败：%s"
+	zhMessages["preview.native_conflict_title"] = "文件已被外部修改"
+	zhMessages["preview.native_conflict_message"] = "该文件在加载后已被其他应用修改，仍要用当前内容覆盖吗？"
+	zhMessages["preview.native_conflict_overwrite"] = "覆盖"
+	zhMessages["preview.native_format"] = "格式化 JSON"
+	zhMessages["preview.native_minify"] = "压缩 JSON"
+	zhMessages["preview.native_json_invalid"] = "JSON 格式错误：%s"
+}
