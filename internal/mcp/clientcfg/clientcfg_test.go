@@ -18,7 +18,7 @@ func testOptions(t *testing.T) Options {
 		home = resolved
 	}
 	return Options{
-		BinaryPath: filepath.FromSlash("/Applications/Sonar.app/Contents/MacOS/sonar"),
+		BinaryPath: filepath.Join(home, "Applications", "Sonar.app", "Contents", "MacOS", "sonar"),
 		HomeDir:    home,
 		AppDataDir: filepath.Join(home, "AppData", "Roaming"),
 		GOOS:       "darwin",
@@ -52,7 +52,7 @@ func readTOML(t *testing.T, path string) map[string]any {
 }
 
 func TestResolveBinaryPath(t *testing.T) {
-	binPath := filepath.FromSlash("/usr/local/bin/sonar")
+	binPath := filepath.Join(t.TempDir(), "bin", "sonar")
 	if got := ResolveBinaryPath("  "+binPath+"  ", "darwin"); got != binPath {
 		t.Fatalf("ResolveBinaryPath = %q, want %q", got, binPath)
 	}
@@ -141,7 +141,7 @@ func TestListClientsPathsAndSpecs(t *testing.T) {
 
 func TestShellQuoteHandlesSpaces(t *testing.T) {
 	opts := testOptions(t)
-	opts.BinaryPath = filepath.FromSlash("/Applications/Sonar App.app/sonar")
+	opts.BinaryPath = filepath.Join(t.TempDir(), "Sonar App.app", "sonar")
 	for _, spec := range ListClients(opts) {
 		if spec.ID == ClientClaudeCode || spec.ID == ClientCodexCLI {
 			if !strings.Contains(spec.CLICommand, `"`+opts.BinaryPath+`"`) {
