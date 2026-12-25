@@ -91,10 +91,12 @@ func (e *planEnv) close(t *testing.T) {
 }
 
 func TestNormalizeInputDefaultsAndValidation(t *testing.T) {
+	leftPath := t.TempDir()
+	rightPath := t.TempDir()
 	base := Input{
 		Name:    "  Backup  ",
-		Left:    compare.Side{HostID: provider.LocalHostID, Path: "/tmp/left/"},
-		Right:   compare.Side{HostID: provider.LocalHostID, Path: "/tmp/right"},
+		Left:    compare.Side{HostID: provider.LocalHostID, Path: leftPath},
+		Right:   compare.Side{HostID: provider.LocalHostID, Path: rightPath},
 		Hash:    true,
 		Include: []compare.Rule{{Type: compare.RuleGlob, Pattern: " *.txt "}},
 	}

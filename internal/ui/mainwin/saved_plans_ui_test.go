@@ -63,10 +63,12 @@ func TestSavedPlanDraftHelpersAndValidationErrors(t *testing.T) {
 
 	app, _, cleanup := newTestAppForPreview(t)
 	defer cleanup()
+	leftPath := t.TempDir()
+	rightPath := t.TempDir()
 	app.savedPlanDraft = savedPlanDraft{
 		Name:       "",
-		LeftHostID: string(provider.LocalHostID), LeftPath: "/left",
-		RightHostID: string(provider.LocalHostID), RightPath: "/right",
+		LeftHostID: string(provider.LocalHostID), LeftPath: leftPath,
+		RightHostID: string(provider.LocalHostID), RightPath: rightPath,
 		Direction: apply.LeftToRight, Hash: true, VerifyRetries: "1",
 		ScheduleMode: plans.ScheduleDaily, DailyTime: "02:00", Enabled: true,
 	}
@@ -76,12 +78,12 @@ func TestSavedPlanDraftHelpersAndValidationErrors(t *testing.T) {
 		t.Fatalf("empty name error = %q", msg)
 	}
 	app.savedPlanDraft.Name = "Plan"
-	app.savedPlanDraft.RightPath = "/left"
+	app.savedPlanDraft.RightPath = leftPath
 	_, err = app.savedPlanDraftInput()
 	if msg := app.savedPlanErrText(err); msg != app.t("plans.err.same_side") {
 		t.Fatalf("same side error = %q", msg)
 	}
-	app.savedPlanDraft.RightPath = "/right"
+	app.savedPlanDraft.RightPath = rightPath
 	app.savedPlanDraft.VerifyRetries = "-1"
 	_, err = app.savedPlanDraftInput()
 	if msg := app.savedPlanErrText(err); msg != app.t("plans.err.invalid_verify_retries") {
