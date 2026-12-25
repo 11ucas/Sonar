@@ -51,6 +51,27 @@ func decodeRecentHistory(raw string) (recent.TabKind, bool) {
 	}
 }
 
+const dirHistoryPrefix = "\x00dir:"
+
+func encodeDirHistory(hostID provider.HostID, dir string) string {
+	if hostID == "" {
+		hostID = provider.LocalHostID
+	}
+	return dirHistoryPrefix + string(hostID) + "\x00" + dir
+}
+
+func decodeDirHistory(raw string) (provider.HostID, string, bool) {
+	if !strings.HasPrefix(raw, dirHistoryPrefix) {
+		return "", "", false
+	}
+	rest := strings.TrimPrefix(raw, dirHistoryPrefix)
+	idx := strings.IndexByte(rest, 0)
+	if idx <= 0 {
+		return "", "", false
+	}
+	return provider.HostID(rest[:idx]), rest[idx+1:], true
+}
+
 func tabCurrentHistoryEntry(t *Tab) string {
 	if t == nil {
 		return ""
@@ -68,7 +89,7 @@ func tabCurrentHistoryEntry(t *Tab) string {
 		return encodeWorkspaceHistory(t.WorkspaceID)
 	}
 	if t.CategoryID == "" && t.Dir != "" {
-		return t.Dir
+		return encodeDirHistory(t.HostID, t.Dir)
 	}
 	return ""
 }
@@ -454,11 +475,8 @@ func (a *App) splitDirWithRecentAtZone(targetPaneID uint64, zone PreviewDropZone
 }
 
 func (a *App) viewSidebarRecentRow(c *ui.Context, t *Tab) {
-	if t == nil || t.HostID != provider.LocalHostID {
-		return
-	}
 	p := a.palette
-	active := t.recentView()
+	active := t != nil && t.recentView()
 	label := a.t("sidebar.recent")
 	row := a.sidebarRow(c.Key("sidebar:recent"), theme.IconClock, p.AccentInfo, label, 0, false, active, ui.Color{}).
 		Drag(SidebarDragPayload{

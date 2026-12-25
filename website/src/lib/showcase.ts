@@ -340,14 +340,14 @@ export const showcaseByLang: Record<Lang, ShowcaseContent> = {
       eyebrow: "02 · 多设备互联",
       title: "一个入口，管理你所有的终端文件。",
       subtitle:
-        "文件散落在 MacBook、公司 Windows、Linux 服务器和 Android 手机里，却要在好几个工具间来回切？把它们全部添加进 Sonar，左上角一键切换，远程就像本地一样顺手。",
+        "文件散落在 MacBook、公司 Windows、Linux 服务器和 Android 手机里，却要在好几个工具间来回切？把它们全部添加进 Sonar 的侧边栏「位置」，远程就像本地一样顺手。",
       networkModeLabel: "当前网络环境模拟",
       lanLabel: "同一局域网（优先直连）",
       wanLabel: "跨网远程（中转接力）",
       leftColumnTitle: "你的所有设备",
       centerTitle: "Sonar 连接引擎",
       centerSub: "自动探测最优链路 · 端到端加密",
-      rightColumnTitle: "左上角一键切换 · 像本地一样浏览",
+      rightColumnTitle: "侧边栏位置 · 像本地一样浏览",
       openLocalFeel: "支持跨设备预览、搜索、拖拽复制与同步",
       devices: [
         {
@@ -520,7 +520,7 @@ export const showcaseByLang: Record<Lang, ShowcaseContent> = {
             {
               step: "03",
               title: "电脑直接高速预览与导出",
-              desc: "手机立即出现在桌面端设备栏，直接大图预览、批量导出原图，不经过任何云端压缩。",
+              desc: "手机立即出现在桌面端侧边栏「位置」，直接大图预览、批量导出原图，不经过任何云端压缩。",
             },
           ],
           highlights: ["免数据线免 MTP", "按目录最小权限授权", "同网直连零压缩"],
@@ -1226,7 +1226,7 @@ export const showcaseByLang: Record<Lang, ShowcaseContent> = {
             {
               step: "03",
               title: "Browse & export originals fast",
-              desc: "Your phone appears right in the desktop device picker for instant previews and lossless export.",
+              desc: "Your phone appears under Locations in the desktop sidebar for instant previews and lossless export.",
             },
           ],
           highlights: ["No cables or MTP", "Folder-scoped consent", "Lossless LAN transfers"],

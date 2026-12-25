@@ -873,6 +873,7 @@ func (a *App) addRemoteFavoriteValidated(hostID provider.HostID, clean string) b
 		Kind:  FavKindCustom,
 	})
 	a.eng.SetHostFavorites(hostID, true, next)
+	a.setSidebarRemoteExpanded(hostID, true)
 	lbl := a.tr.FavoriteLabelForKindOnPlatform(FavKindCustom, displayName, a.hostOS(hostID))
 	a.statusNote = a.tf("note.favorite_added", lbl)
 	a.saveConfigAsync()

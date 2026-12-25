@@ -45,6 +45,7 @@ func (a *App) handleHostChange(change engine.HostChange) {
 			delete(a.sshProbeInFlight, change.HostID)
 			delete(a.sshProbeAttempted, change.HostID)
 			a.hostMetaMu.Unlock()
+			delete(a.sidebarRemoteExpanded, change.HostID)
 			for _, tab := range a.allTabs() {
 				if tab != nil && tab.HostID == change.HostID {
 					a.navigateTo(tab, provider.LocalHostID, a.homeDir, "")
@@ -52,7 +53,6 @@ func (a *App) handleHostChange(change engine.HostChange) {
 					tab.ForwardStack = nil
 				}
 			}
-			a.deviceMenuOpen = false
 			if a.addHostMode == "edit" && a.addHostEditID == change.HostID {
 				a.closeHostModal()
 			}

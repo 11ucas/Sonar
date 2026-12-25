@@ -135,7 +135,7 @@ type Tab struct {
 	// WorkspaceCtxID/RootPath remember the workspace a real directory was
 	// entered from (double-clicking a folder member), so breadcrumbs can show
 	// Workspace › Member › subdirs (Q11). Cleared whenever navigation leaves
-	// the member subtree via favorites/device selector/path bar.
+	// the member subtree via favorites/locations/path bar.
 	WorkspaceCtxID     string
 	WorkspaceCtxName   string
 	WorkspaceCtxRoot   string // real path of the entered member folder
@@ -799,12 +799,11 @@ type App struct {
 	onShortcutCapture       func(bool)
 	onGlobalShortcutChange  func(string) error
 
-	// Top-left device selector, interaction tracking, and multi-window support
+	// Window chrome, interaction tracking, and multi-window support
 	chromePlatform       string // defaults to runtime.GOOS ("darwin" | "linux" | "windows")
 	initialHostID        provider.HostID
 	initialDir           string
 	windowInteracted     bool
-	deviceMenuOpen       bool
 	openWindowFn         func(target WindowTarget)
 	openSpaceWindowFn    func()
 	spaceAlreadyStagedFn func()
@@ -863,13 +862,14 @@ type App struct {
 	defaultFolderErr            string
 
 	// Startup optimization, skeleton loading state & instrumentation
-	deferredInit      bool
-	favoritesLoading  bool
-	favoritesSkeleton delayedSkeleton
-	favDrag           favoriteDragState
-	firstFrameFired   bool
-	onFirstFrame      func()
-	onStartupTiming   func(stage string, dur time.Duration)
+	deferredInit          bool
+	favoritesLoading      bool
+	favoritesSkeleton     delayedSkeleton
+	favDrag               favoriteDragState
+	sidebarRemoteExpanded map[provider.HostID]bool
+	firstFrameFired       bool
+	onFirstFrame          func()
+	onStartupTiming       func(stage string, dur time.Duration)
 
 	// macOS Full Disk Access onboarding
 	macPermission        *macOSPermissionProvider
@@ -1517,12 +1517,24 @@ func (a *App) WindowTitle() string {
 		}
 		return a.tf("imageeditor.window_title", name)
 	}
-	if t := a.curTab(); t != nil && t.spaceView() {
-		return "Sonar — " + a.t("sidebar.space")
-	}
-	h := a.currentHostInfo()
-	if h.ID != provider.LocalHostID && h.Name != "" {
-		return "Sonar — " + h.Name
+	if t := a.curTab(); t != nil {
+		if t.spaceView() {
+			return "Sonar — " + a.t("sidebar.space")
+		}
+		if t.workspaceView() && strings.TrimSpace(t.WorkspaceName) != "" {
+			return "Sonar — " + t.WorkspaceName
+		}
+		if t.WorkspaceCtxID != "" && t.workspaceCtxValid() {
+			name := strings.TrimSpace(t.WorkspaceCtxName)
+			if name == "" {
+				if ws, ok := a.workspaceByID(t.WorkspaceCtxID); ok {
+					name = ws.Name
+				}
+			}
+			if name != "" {
+				return "Sonar — " + name
+			}
+		}
 	}
 	return "Sonar"
 }
@@ -1530,31 +1542,6 @@ func (a *App) WindowTitle() string {
 func (a *App) updateWindowTitle() {
 	if a.win != nil {
 		a.win.SetTitle(a.WindowTitle())
-	}
-}
-
-func (a *App) currentHostInfo() provider.HostInfo {
-	hostID := provider.LocalHostID
-	if t := a.curTab(); t != nil && t.HostID != "" {
-		hostID = t.HostID
-	}
-	hosts := a.eng.Registry.Hosts()
-	for _, h := range hosts {
-		if h.ID == hostID {
-			return h
-		}
-	}
-	for _, h := range hosts {
-		if h.ID == provider.LocalHostID {
-			return h
-		}
-	}
-	return provider.HostInfo{
-		ID:      provider.LocalHostID,
-		Name:    a.t("device.this_machine"),
-		Kind:    "local",
-		HomeDir: a.homeDir,
-		Online:  true,
 	}
 }
 
@@ -1609,33 +1596,10 @@ func (a *App) IsCleanInitialState() bool {
 	return cleanPathForHost(t.HostID, t.Dir) == a.initialDir
 }
 
-// DeviceSwitchMode returns the active normalized device switching policy.
-func (a *App) DeviceSwitchMode() string {
-	return config.NormalizeDeviceSwitchMode(a.eng.Config.DeviceSwitchMode)
-}
-
-// SetDeviceSwitchMode updates and persists the device switching policy.
-func (a *App) SetDeviceSwitchMode(mode string) {
-	a.eng.Config.DeviceSwitchMode = config.NormalizeDeviceSwitchMode(mode)
-	a.saveConfigAsync()
-	a.notifyPrefsChanged()
-}
-
-func (a *App) shouldOpenDeviceInNewWindow() bool {
-	switch a.DeviceSwitchMode() {
-	case config.DeviceSwitchCurrentWindow:
-		return false
-	case config.DeviceSwitchNewWindow:
-		return true
-	default:
-		return !a.IsCleanInitialState()
-	}
-}
-
-// SelectDevice switches to hostID either in the current window or in a new window
-// according to the configured DeviceSwitchMode and window interaction state.
+// SelectDevice opens hostID like a sidebar location in the current tab.
+// Remote devices are ordinary folders now; use context menus for new tabs,
+// windows, or split panes.
 func (a *App) SelectDevice(hostID provider.HostID, targetDir string) {
-	a.deviceMenuOpen = false
 	if hostID == "" {
 		hostID = provider.LocalHostID
 	}
@@ -1643,35 +1607,15 @@ func (a *App) SelectDevice(hostID provider.HostID, targetDir string) {
 		targetDir = a.hostHomeDir(hostID)
 	}
 	targetDir = cleanPathForHost(hostID, targetDir)
-
 	t := a.curTab()
-	if t != nil && t.HostID == hostID && t.CategoryID == "" {
-		// Picking the device that is already open used to be a silent no-op, so a
-		// remote host that went offline could never be retried from the selector.
-		a.reopenSelectedRemoteHost(t, hostID)
+	if t == nil {
 		return
 	}
-
-	if a.shouldOpenDeviceInNewWindow() && a.openWindowFn != nil {
-		a.openWindowFn(NewDirectoryWindowTarget(hostID, targetDir))
-		name := string(hostID)
-		if p, ok := a.eng.Registry.Get(hostID); ok && p.DisplayName() != "" {
-			name = p.DisplayName()
-		}
-		a.statusNote = a.tf("device.opened_new_window", name)
+	if hostID == provider.LocalHostID && t.HostID == provider.LocalHostID && t.CategoryID == "" &&
+		!t.workspaceView() && samePathForHost(provider.LocalHostID, t.Dir, targetDir) {
 		return
 	}
-
-	if a.IsCleanInitialState() {
-		a.initialHostID = hostID
-		a.initialDir = targetDir
-		t.BackStack = nil
-		t.ForwardStack = nil
-		a.loadDirInternal(t, hostID, targetDir, "")
-		a.windowInteracted = false
-	} else {
-		a.navigateTo(t, hostID, targetDir, "")
-	}
+	a.navigateSidebarLocation(t, hostID, targetDir)
 	a.updateWindowTitle()
 }
 
@@ -1728,7 +1672,6 @@ func (a *App) saveConfigAsync() {
 		return
 	}
 	a.eng.Config.Theme = a.ThemeMode()
-	a.eng.Config.DeviceSwitchMode = a.DeviceSwitchMode()
 	cfgCopy := a.eng.SnapshotConfig()
 	go func() {
 		_ = config.Save(&cfgCopy)
@@ -3102,7 +3045,7 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 	}
 	if t.HostID != hostID && (isS3Host(t.HostID) || isS3Host(hostID)) {
 		t.BackStack, t.ForwardStack = nil, nil
-	} else if cur := tabCurrentHistoryEntry(t); cur != "" && (cur != cleanDir || t.HostID != hostID) {
+	} else if cur := tabCurrentHistoryEntry(t); cur != "" && cur != encodeDirHistory(hostID, cleanDir) {
 		t.BackStack = append(t.BackStack, cur)
 		if len(t.BackStack) > 40 {
 			t.BackStack = t.BackStack[1:]
@@ -3222,15 +3165,19 @@ func (a *App) goBack(t *Tab) {
 		a.updateWindowTitle()
 		return
 	}
-	if a.shouldInterceptICloudPath(t.HostID, prev) {
-		a.openICloudEnableModal(t, prev, "", false)
+	hostID, dir := t.HostID, prev
+	if h, d, ok := decodeDirHistory(prev); ok {
+		hostID, dir = h, d
+	}
+	if a.shouldInterceptICloudPath(hostID, dir) {
+		a.openICloudEnableModal(t, dir, "", false)
 		return
 	}
 	t.BackStack = t.BackStack[:len(t.BackStack)-1]
 	if cur := tabCurrentHistoryEntry(t); cur != "" {
 		t.ForwardStack = append(t.ForwardStack, cur)
 	}
-	a.loadDirInternal(t, t.HostID, prev, "")
+	a.loadDirInternal(t, hostID, dir, "")
 }
 
 func (a *App) goForward(t *Tab) {
@@ -3274,15 +3221,19 @@ func (a *App) goForward(t *Tab) {
 		a.updateWindowTitle()
 		return
 	}
-	if a.shouldInterceptICloudPath(t.HostID, next) {
-		a.openICloudEnableModal(t, next, "", false)
+	hostID, dir := t.HostID, next
+	if h, d, ok := decodeDirHistory(next); ok {
+		hostID, dir = h, d
+	}
+	if a.shouldInterceptICloudPath(hostID, dir) {
+		a.openICloudEnableModal(t, dir, "", false)
 		return
 	}
 	t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
 	if cur := tabCurrentHistoryEntry(t); cur != "" {
 		t.BackStack = append(t.BackStack, cur)
 	}
-	a.loadDirInternal(t, t.HostID, next, "")
+	a.loadDirInternal(t, hostID, dir, "")
 }
 
 func (a *App) startPathEdit(t *Tab) {
@@ -5621,9 +5572,6 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		a.syncEditOpen || a.syncFolderPickerOpen || a.mcpRootPickerOpen || a.commandSaveOpen {
 		return
 	}
-	if a.deviceMenuOpen {
-		return
-	}
 	if a.shortcut(c, shortcut.ActionEditPath) {
 		a.closeQuickJump()
 		a.startPathEdit(a.curTab())
@@ -5987,9 +5935,6 @@ func (a *App) togglePreviewOrMultiColumn(t *Tab) {
 
 func (a *App) setSidebarOpen(open bool) {
 	a.showSidebar = open
-	if !open {
-		a.deviceMenuOpen = false
-	}
 }
 
 // UsesS3 reports whether any workspace tab in this window is browsing an S3 host.
@@ -6044,7 +5989,7 @@ func (a *App) hasSettingsDropdownOpen() bool {
 func (a *App) hasBlockingOverlayOpen() bool {
 	return a.quickOpen || a.dialogOpen || a.archivePwd.Open || a.nativeTagPickerOpen ||
 		a.settingsOpen || a.addHostOpen || a.shortcutsOpen ||
-		a.macPermissionOpen || a.deviceMenuOpen ||
+		a.macPermissionOpen ||
 		a.icloudEnableOpen || a.icloudDeleteOpen || a.icloudStubGuardOpen ||
 		a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen ||
 		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen ||

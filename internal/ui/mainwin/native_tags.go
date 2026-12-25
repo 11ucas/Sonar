@@ -150,10 +150,11 @@ func finderTagColor(color uint8, mixed bool, p theme.Palette) ui.Color {
 }
 
 func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
-	if !a.eng.NativeTagIndexSupported(t.HostID) {
+	hostID := provider.LocalHostID
+	if !a.eng.NativeTagIndexSupported(hostID) {
 		return
 	}
-	a.ensureNativeTagsLoaded(t.HostID)
+	a.ensureNativeTagsLoaded(hostID)
 	if len(a.nativeTags) == 0 {
 		return
 	}
@@ -163,12 +164,12 @@ func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
 	})
 	for _, summary := range a.nativeTags {
 		tag := summary
-		active := t.nativeTagView() && t.NativeTagKey == tag.Key
-		row := ui.Row(c.Key("sidebar:native-tag:" + string(t.HostID) + ":" + tag.Key)).
+		active := t != nil && t.nativeTagView() && t.HostID == hostID && t.NativeTagKey == tag.Key
+		row := ui.Row(c.Key("sidebar:native-tag:" + string(hostID) + ":" + tag.Key)).
 			FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
 			Drag(SidebarDragPayload{
 				Kind:     SidebarDragNativeTag,
-				HostID:   t.HostID,
+				HostID:   hostID,
 				TagKey:   tag.Key,
 				TagName:  tag.Name,
 				TagColor: tag.Color,
@@ -192,7 +193,7 @@ func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
 			row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 		}
 		if payload, ok := ui.Drop[DragPayload](row); ok && !payload.CopyOnly {
-			if payload.HostID == t.HostID {
+			if payload.HostID == hostID {
 				a.applyNativeTagToPaths(payload.HostID, payload.Paths, tag)
 			} else {
 				a.statusNote = a.t("native_tags.same_host_only")
@@ -200,15 +201,15 @@ func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
 		}
 		row.PopoverMenu(func(m *ui.Menu) {
 			if m.Item(a.t("menu.open_new_tab")).Chosen() {
-				a.openNativeTagInNewTab(a.activeDirPaneID, t.HostID, tag)
+				a.openNativeTagInNewTab(a.activeDirPaneID, hostID, tag)
 			}
-			a.appendOpenInNewWindowItem(m, NewNativeTagWindowTarget(t.HostID, tag))
+			a.appendOpenInNewWindowItem(m, NewNativeTagWindowTarget(hostID, tag))
 			canSplit := a.dirPaneCount() < maxDirPanes
 			if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
-				a.splitDirWithNativeTag(a.activeDirPaneID, t.HostID, tag, SplitHorizontal)
+				a.splitDirWithNativeTag(a.activeDirPaneID, hostID, tag, SplitHorizontal)
 			}
 			if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
-				a.splitDirWithNativeTag(a.activeDirPaneID, t.HostID, tag, SplitVertical)
+				a.splitDirWithNativeTag(a.activeDirPaneID, hostID, tag, SplitVertical)
 			}
 		}, a.contextMenuOptions())
 		row.Children(func() {
@@ -220,10 +221,21 @@ func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
 			})
 		})
 		if row.Clicked() {
-			a.navigateNativeTag(t, tag)
+			a.navigateSidebarNativeTag(t, tag)
 		}
 	}
 	ui.Box(c).FillWidth().Height(2)
+}
+
+func (a *App) navigateSidebarNativeTag(t *Tab, summary store.NativeTagSummary) {
+	if t == nil {
+		return
+	}
+	hostID := provider.LocalHostID
+	if t.HostID != hostID {
+		a.navigateSidebarLocation(t, hostID, a.hostHomeDir(hostID))
+	}
+	a.navigateNativeTag(t, summary)
 }
 
 // prepareNativeTagTab switches tab state to a Finder tag collection without

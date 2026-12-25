@@ -126,7 +126,7 @@ export const extraByLang: Record<Lang, ExtraContent> = {
           summary: '代码、Markdown、图片、音视频、PDF、表格、JSON 与压缩包都在右侧直接预览。',
         },
         devices: {
-          summary: '把 SSH/SFTP、Sonar Connect 与多云对象存储放进左上角设备选择器。',
+          summary: '把 SSH/SFTP、Sonar Connect 与多云对象存储放进侧边栏「位置」。',
           chips: ['SSH / SFTP', 'Sonar Connect', 'S3 · R2 · OSS', 'COS · Kodo · TOS'],
         },
         git: {
@@ -285,7 +285,7 @@ export const extraByLang: Record<Lang, ExtraContent> = {
           summary: 'Code, Markdown, images, audio/video, PDF, tables, JSON and archives preview right in the side pane.',
         },
         devices: {
-          summary: 'SSH/SFTP, Sonar Connect and multi-cloud object storage all live in the top-left device picker.',
+          summary: 'SSH/SFTP, Sonar Connect and multi-cloud object storage all live under Locations in the sidebar.',
           chips: ['SSH / SFTP', 'Sonar Connect', 'S3 · R2 · OSS', 'COS · Kodo · TOS'],
         },
         git: {

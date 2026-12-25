@@ -834,11 +834,37 @@ func (a *App) viewFeaturePathInput(c *ui.Context, t *Tab) {
 	}
 }
 
+func (a *App) tabShowsPathHostBadge(t *Tab) bool {
+	if t == nil || t.HostID == "" || t.HostID == provider.LocalHostID {
+		return false
+	}
+	if t.recentView() || t.appResourceView() || t.workspaceView() || t.spaceView() || t.trashView() {
+		return false
+	}
+	return true
+}
+
+func (a *App) viewPathHostBadge(c *ui.Context, t *Tab) {
+	p := a.palette
+	name := a.hostDisplayLabel(t.HostID)
+	badge := ui.Row(c.Key(fmt.Sprintf("path-host-badge:%d", t.ID))).Shrink(0).Height(22).Padding(1, 6).Radius(4).
+		Gap(4).AlignItems(ui.Center).Background(p.BgKbd)
+	badge.Children(func() {
+		ui.Icon(c, theme.IconDevice).Size(11, 11).TextColor(p.IconCyan)
+		ui.Text(c, name).FontSize(11).FontWeight(500).TextColor(p.TextSecondary).SingleLine()
+	})
+	a.glassTooltip(c, badge, a.tf("pane.host_badge_tip", name))
+}
+
 func (a *App) viewFeatureBreadcrumbs(c *ui.Context, t *Tab) {
 	p := a.palette
 	ui.Row(c.Key(fmt.Sprintf("feature-breadcrumbs:%d", t.ID))).
 		Grow(1).MinWidth(0).Height(topbarControlSize).
 		AlignItems(ui.Center).ClipX().Children(func() {
+		if a.tabShowsPathHostBadge(t) {
+			a.viewPathHostBadge(c, t)
+			ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted).Shrink(0)
+		}
 		if t.recentView() {
 			ui.Text(c, a.t("sidebar.recent")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
 			return

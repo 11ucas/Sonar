@@ -332,13 +332,13 @@ func TestRemoveHostConfirmationInSettingsAndDeviceMenu(t *testing.T) {
 		}
 	})
 
-	t.Run("device menu", func(t *testing.T) {
+	t.Run("sidebar remote location", func(t *testing.T) {
 		app, eng, _ := newSettingsDevicesTestApp(t)
 		host := &stubRemoteProvider{
 			id: "ssh-menu", name: "menu-host", kind: "ssh", homeDir: "/home/menu", online: true,
 		}
 		eng.Registry.Register(host)
-		app.deviceMenuOpen = true
+		app.setSidebarRemoteExpanded(host.id, true)
 		tt := ui.NewTester(app.View, 1280, 800)
 		tt.Frame()
 
@@ -348,7 +348,17 @@ func TestRemoveHostConfirmationInSettingsAndDeviceMenu(t *testing.T) {
 			confirmed++
 			return allowRemoval
 		}
-		clickRoleButton(t, tt, app.t("device.remove_host"))
+		openMenu := func() {
+			if err := tt.RightClick("menu-host"); err != nil {
+				t.Fatalf("right-click remote location: %v", err)
+			}
+			tt.Frame()
+		}
+		openMenu()
+		if err := tt.Click(app.t("device.remove_host")); err != nil {
+			t.Fatalf("click remove menu item: %v", err)
+		}
+		tt.Frame()
 		if confirmed != 1 {
 			t.Fatalf("expected one removal confirmation, got %d", confirmed)
 		}
@@ -357,12 +367,16 @@ func TestRemoveHostConfirmationInSettingsAndDeviceMenu(t *testing.T) {
 		}
 
 		allowRemoval = true
-		clickRoleButton(t, tt, app.t("device.remove_host"))
+		openMenu()
+		if err := tt.Click(app.t("device.remove_host")); err != nil {
+			t.Fatalf("click remove menu item again: %v", err)
+		}
+		tt.Frame()
 		if confirmed != 2 {
 			t.Fatalf("expected a second removal confirmation, got %d", confirmed)
 		}
-		if _, ok := eng.Registry.Get(host.id); ok || app.deviceMenuOpen {
-			t.Fatalf("expected confirmed device-menu removal")
+		if _, ok := eng.Registry.Get(host.id); ok || app.isSidebarRemoteExpanded(host.id) {
+			t.Fatalf("expected confirmed sidebar-location removal and state cleanup")
 		}
 	})
 }
@@ -388,6 +402,7 @@ func TestHostRemovalReturnsAllTabsAndWindowsToLocal(t *testing.T) {
 	other.settingsOpen = true
 	other.settingsTab = SettingsTabDevices
 	other.settingsDevicesSet = true
+	other.setSidebarRemoteExpanded(host.id, true)
 	other.openEditHostModal(host.id)
 	otherTT := ui.NewTester(other.View, 1280, 800)
 	otherTT.Frame()
@@ -408,8 +423,8 @@ func TestHostRemovalReturnsAllTabsAndWindowsToLocal(t *testing.T) {
 	if !other.settingsOpen || other.settingsTab != SettingsTabDevices {
 		t.Fatalf("expected Devices settings to stay open after host removal")
 	}
-	if other.addHostOpen || other.deviceMenuOpen {
-		t.Fatalf("expected stale host modal and device menu to close")
+	if other.addHostOpen || other.isSidebarRemoteExpanded(host.id) {
+		t.Fatalf("expected stale host modal to close and remote location state to clear")
 	}
 	if app.curTab().HostID != provider.LocalHostID {
 		t.Fatalf("expected the other window to remain local, got %q", app.curTab().HostID)

@@ -137,11 +137,12 @@ func TestSidebarRemoteFavoritesCrossOSLabelsAndWindowsPaths(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	// 1. Switch to macOS remote: should use macOS ZH terms ("文稿", "应用程序") + custom "ClientWork".
-	app.SelectDevice(macRemote.id, macRemote.homeDir)
+	// 1. Remote device favorites are folded under the device row in Locations;
+	// local Favorites stay visible and do not get mixed with remote favorites.
+	app.setSidebarRemoteExpanded(macRemote.id, true)
 	tt.Frame()
-	if tt.HasText("LocalOnlyFolder") {
-		t.Fatal("local favorites leaked into macOS remote sidebar")
+	if !tt.HasText("LocalOnlyFolder") {
+		t.Fatal("global sidebar should keep local favorites visible")
 	}
 	for _, want := range []string{"主目录", "文稿", "应用程序", "ClientWork"} {
 		if !tt.HasText(want) {
@@ -156,17 +157,22 @@ func TestSidebarRemoteFavoritesCrossOSLabelsAndWindowsPaths(t *testing.T) {
 		t.Fatalf("unexpected location after clicking remote Applications: host=%q dir=%q", app.curTab().HostID, app.curTab().Dir)
 	}
 
-	// 2. Switch to Windows remote while local chrome is darwin: should use Windows ZH term ("文档") + basename "RepoA".
+	// 2. Collapse macOS and expand Windows remote while local chrome is darwin:
+	// should use Windows ZH term ("文档") + basename "RepoA".
+	app.setSidebarRemoteExpanded(macRemote.id, false)
+	app.setSidebarRemoteExpanded(winRemote.id, true)
 	app.SetChromePlatform("darwin")
-	app.SelectDevice(winRemote.id, winRemote.homeDir)
 	tt.Frame()
+	if !tt.HasText("LocalOnlyFolder") {
+		t.Fatal("local favorites must remain visible in global sidebar")
+	}
 	for _, want := range []string{"主目录", "文档", "图片", "RepoA"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected Windows remote sidebar to show %q", want)
 		}
 	}
 	if tt.HasText("文稿") || tt.HasText("应用程序") {
-		t.Fatal("macOS terms leaked into Windows remote sidebar")
+		t.Fatal("macOS terms leaked into collapsed macOS device row")
 	}
 	if err := tt.Click("文档"); err != nil {
 		t.Fatalf("click Windows remote Documents: %v", err)
@@ -204,18 +210,20 @@ func TestSidebarRemoteFavoritesCrossOSLabelsAndWindowsPaths(t *testing.T) {
 		t.Fatalf("unexpected non-home Windows breadcrumbs: %+v", driveCrumbs)
 	}
 
-	// 3. Switch to remote host with explicitly cleared favorites: shows empty state without reset button.
-	app.SelectDevice(emptyRemote.id, emptyRemote.homeDir)
+	// 3. Expand remote host with explicitly cleared favorites: shows empty state without reset button.
+	app.setSidebarRemoteExpanded(winRemote.id, false)
+	app.setSidebarRemoteExpanded(emptyRemote.id, true)
 	tt.Frame()
 	if !tt.HasText("暂无常用位置") {
 		t.Fatal("expected empty remote favorites notice")
 	}
 	if tt.HasText("恢复默认") {
-		t.Fatal("remote empty favorites must not render local Reset Defaults button")
+		t.Fatal("read-only remote empty favorites must not render Reset Defaults button")
 	}
 
-	// 4. Switch to legacy daemon (known=false): falls back to single Home entry.
-	app.SelectDevice(legacyRemote.id, legacyRemote.homeDir)
+	// 4. Expand legacy daemon (known=false): falls back to single Home entry.
+	app.setSidebarRemoteExpanded(emptyRemote.id, false)
+	app.setSidebarRemoteExpanded(legacyRemote.id, true)
 	tt.Frame()
 	if !tt.HasText("主目录") || tt.HasText("暂无常用位置") {
 		t.Fatal("legacy daemon should fall back to single Home entry")
@@ -305,6 +313,7 @@ func TestSidebarRemoteFavoritesLiveRefreshAndOfflineFallback(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 
 	app.SelectDevice(dp.HostID(), remoteHome)
+	app.setSidebarRemoteExpanded(dp.HostID(), true)
 	tt.Frame()
 	if !tt.HasText("AlphaBox") || tt.HasText("BetaBox") {
 		t.Fatal("expected initial synced remote favorite AlphaBox")

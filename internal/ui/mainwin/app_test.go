@@ -67,12 +67,11 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	if len(app.curTab().Filtered) != 3 {
 		t.Fatalf("expected 3 entries in temp dir, got %d", len(app.curTab().Filtered))
 	}
-	localName := app.hostDisplayName(app.currentHostInfo())
-	if !tt.HasText(localName) || !tt.HasText("alpha.go") {
-		t.Fatalf("expected rendered UI to contain local device %q and alpha.go", localName)
+	if !tt.HasText("alpha.go") {
+		t.Fatalf("expected rendered UI to contain alpha.go")
 	}
-	if tt.HasText("Sonar") {
-		t.Fatalf("expected brand title 'Sonar' to be replaced by top-left device selector")
+	if tt.HasText("This Machine") || tt.HasText("Switch device") {
+		t.Fatalf("expected top-left device selector to be removed")
 	}
 	if tt.HasText("Devices") {
 		t.Fatalf("expected old sidebar 'Devices' section to be removed")
@@ -492,12 +491,10 @@ func (s *stubRemoteProvider) Copy(context.Context, string, string) error        
 func (s *stubRemoteProvider) MoveToTrash(context.Context, string) (string, error) { return "", nil }
 func (s *stubRemoteProvider) DeletePermanent(context.Context, string) error       { return nil }
 
-func TestDeviceSelectorAndSwitchLogic(t *testing.T) {
+func TestSidebarRemoteLocationsReplaceDeviceSelector(t *testing.T) {
 	tmp := t.TempDir()
 	_ = os.WriteFile(filepath.Join(tmp, "a.txt"), []byte("hello"), 0o644)
 	_ = os.WriteFile(filepath.Join(tmp, "b.txt"), []byte("world"), 0o644)
-	subDir := filepath.Join(tmp, "sub")
-	_ = os.Mkdir(subDir, 0o755)
 
 	cfg := config.Default()
 	cfg.Language = i18n.LangEN
@@ -534,157 +531,68 @@ func TestDeviceSelectorAndSwitchLogic(t *testing.T) {
 	eng.Registry.Register(nas)
 	eng.Registry.Register(prod)
 
-	type openReq struct {
-		hostID provider.HostID
-		dir    string
-	}
-	var opened []openReq
-
-	newTestApp := func() (*App, *ui.Tester) {
-		opened = nil
-		a := NewApp(eng, tmp)
-		a.SetOpenWindowHandler(func(target WindowTarget) {
-			if target.kind != windowTargetDirectory {
-				t.Fatalf("expected directory window target, got kind=%v", target.kind)
-			}
-			opened = append(opened, openReq{hostID: target.hostID, dir: target.dir})
-		})
-		tt := ui.NewTester(a.View, 1280, 800)
-		tt.Frame()
-		return a, tt
-	}
-
-	// 1. Default auto mode: top-left selector opens dropdown with local, remote devices, and Add Device
-	app, tt := newTestApp()
+	var opened []WindowTarget
+	app := NewApp(eng, tmp)
 	defer app.Close()
-	if !app.IsCleanInitialState() {
-		t.Fatalf("expected fresh window to be in clean initial state")
-	}
-	if app.DeviceSwitchMode() != config.DeviceSwitchAuto {
-		t.Fatalf("expected default DeviceSwitchMode=%q, got %q", config.DeviceSwitchAuto, app.DeviceSwitchMode())
-	}
-
-	localName := app.hostDisplayName(app.currentHostInfo())
-	if err := tt.Click(localName); err != nil {
-		t.Fatalf("expected top-left device selector trigger %q to be clickable: %v", localName, err)
-	}
+	app.SetOpenWindowHandler(func(target WindowTarget) { opened = append(opened, target) })
+	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if !app.deviceMenuOpen {
-		t.Fatalf("expected device dropdown to open after clicking trigger")
+
+	if tt.HasText("This Machine") || tt.HasText("Switch device") {
+		t.Fatal("top-left device selector should be gone")
 	}
-	if !tt.HasText("linux-nas") || !tt.HasText("prod-box") || !tt.HasText("Add Device...") {
-		t.Fatalf("expected dropdown to list remote devices and bottom 'Add Device...' option")
-	}
-	// Just opening/closing dropdown should NOT mark the window as interacted
-	if !app.IsCleanInitialState() {
-		t.Fatalf("opening device selector dropdown should keep window clean")
+	for _, want := range []string{"linux-nas", "prod-box", "Add Device..."} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected Locations to show %q", want)
+		}
 	}
 
-	// Clicking "Add Device..." closes dropdown and opens Add Remote Host modal
 	if err := tt.Click("Add Device..."); err != nil {
-		t.Fatalf("expected 'Add Device...' option to be clickable: %v", err)
+		t.Fatalf("click Add Device: %v", err)
 	}
 	tt.Frame()
-	if app.deviceMenuOpen || !app.addHostOpen {
-		t.Fatalf("expected 'Add Device...' to close dropdown and open Add Remote Host modal")
+	if !app.addHostOpen {
+		t.Fatal("Add Device... should open the add-host modal")
 	}
-	app.addHostOpen = false
+	app.closeHostModal()
 	tt.Frame()
 
-	// 2. Rule 1: Clean window switches device in-place (current window)
+	if err := tt.Click("linux-nas"); err != nil {
+		t.Fatalf("click remote location row: %v", err)
+	}
+	tt.Frame()
+	if app.curTab().HostID != nas.id || app.curTab().Dir != nas.homeDir {
+		t.Fatalf("clicking remote location should navigate current tab, got %s:%s", app.curTab().HostID, app.curTab().Dir)
+	}
+	if len(opened) != 0 {
+		t.Fatalf("clicking a remote location must not open a new window, got %+v", opened)
+	}
+
+	// Even after interaction and with a legacy device switch config value,
+	// clicking another device behaves like opening a folder in the current tab.
+	eng.Config.DeviceSwitchMode = config.DeviceSwitchNewWindow
+	app.markWindowInteracted()
+	if err := tt.Click("prod-box"); err != nil {
+		t.Fatalf("click second remote location: %v", err)
+	}
+	tt.Frame()
+	if app.curTab().HostID != prod.id || app.curTab().Dir != prod.homeDir || len(opened) != 0 {
+		t.Fatalf("expected in-tab navigation to prod-box, got host=%s dir=%s opened=%+v", app.curTab().HostID, app.curTab().Dir, opened)
+	}
+
+	app.OpenSettingsModal(SettingsTabGeneral)
+	tt.Frame()
+	tt.Advance(320 * time.Millisecond)
+	if tt.HasText("Device Switch") || tt.HasText("Smart (Default)") || tt.HasText("New Window") {
+		t.Fatal("Device Switch setting should be removed from General settings")
+	}
+	app.CloseSettingsModal()
+	tt.Frame()
+
 	app.SelectDevice(nas.id, nas.homeDir)
 	tt.Frame()
-	if len(opened) != 0 {
-		t.Fatalf("expected clean window switch to stay in current window, but opened %+v", opened)
-	}
-	if app.curTab().HostID != nas.id || app.curTab().Dir != nas.homeDir {
-		t.Fatalf("expected current window to switch to %s:%s, got %s:%s", nas.id, nas.homeDir, app.curTab().HostID, app.curTab().Dir)
-	}
-	if !app.IsCleanInitialState() {
-		t.Fatalf("expected clean device switch to keep window clean at new device root")
-	}
-	// Switching again before interacting still switches in-place
-	app.SelectDevice(prod.id, prod.homeDir)
-	if len(opened) != 0 || app.curTab().HostID != prod.id {
-		t.Fatalf("expected second clean switch to stay in current window on %s, got host=%s opened=%+v", prod.id, app.curTab().HostID, opened)
-	}
-
-	// 3. Rule 2: Once interacted (selection, preview toggle, navigation, filter, new tab), switching opens a new window
-	cases := []struct {
-		name string
-		act  func(a *App, tt *ui.Tester)
-	}{
-		{"row_click_selection", func(a *App, tt *ui.Tester) { a.handleRowClick(a.curTab(), 0, 0) }},
-		{"keyboard_selection", func(a *App, tt *ui.Tester) { tt.Key(0, ui.KeyDown); tt.Frame() }},
-		{"toggle_preview", func(a *App, tt *ui.Tester) { tt.Key(0, ui.KeySpace); tt.Frame() }},
-		{"navigate_subdir", func(a *App, tt *ui.Tester) { a.navigateTo(a.curTab(), provider.LocalHostID, subDir, "") }},
-		{"new_tab", func(a *App, tt *ui.Tester) { tt.Key(ui.Cmd, ui.KeyT); tt.Frame() }},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			a, ttr := newTestApp()
-			defer a.Close()
-			tc.act(a, ttr)
-			if a.IsCleanInitialState() {
-				t.Fatalf("expected action %s to mark window as interacted", tc.name)
-			}
-			a.SelectDevice(nas.id, nas.homeDir)
-			if len(opened) != 1 || opened[0].hostID != nas.id || opened[0].dir != nas.homeDir {
-				t.Fatalf("expected action %s to open %s in a new window, got %+v", tc.name, nas.id, opened)
-			}
-			if a.curTab().HostID != provider.LocalHostID {
-				t.Fatalf("expected original window to stay on local host, got %s", a.curTab().HostID)
-			}
-		})
-	}
-
-	// 4. Settings customization: Current Window mode always switches in-place even after interaction
-	aCur, ttCur := newTestApp()
-	defer aCur.Close()
-	aCur.OpenSettingsModal(SettingsTabGeneral)
-	ttCur.Frame()
-	ttCur.Advance(320 * time.Millisecond)
-	if !ttCur.HasText("Device Switch") || !ttCur.HasText("Smart (Default)") || !ttCur.HasText("Current Window") || !ttCur.HasText("New Window") {
-		t.Fatalf("expected settings modal to display device switch customization options")
-	}
-	if err := ttCur.Click("Current Window"); err != nil {
-		t.Fatalf("expected 'Current Window' option in settings modal to be clickable: %v", err)
-	}
-	ttCur.Frame()
-	if aCur.DeviceSwitchMode() != config.DeviceSwitchCurrentWindow {
-		t.Fatalf("expected DeviceSwitchMode=%q after click, got %q", config.DeviceSwitchCurrentWindow, aCur.DeviceSwitchMode())
-	}
-	aCur.CloseSettingsModal()
-	aCur.handleRowClick(aCur.curTab(), 0, 0) // interact
-	aCur.SelectDevice(nas.id, nas.homeDir)
-	if len(opened) != 0 || aCur.curTab().HostID != nas.id {
-		t.Fatalf("expected Current Window mode to switch in-place even after interaction, opened=%+v host=%s", opened, aCur.curTab().HostID)
-	}
-
-	// 5. Settings customization: New Window mode always opens a new window even when clean
-	aNew, ttNew := newTestApp()
-	defer aNew.Close()
-	aNew.SetLanguage(i18n.LangZH)
-	aNew.OpenSettingsModal(SettingsTabGeneral)
-	ttNew.Frame()
-	ttNew.Advance(320 * time.Millisecond)
-	if !ttNew.HasText("设备切换") || !ttNew.HasText("智能（默认）") || !ttNew.HasText("新窗口") {
-		t.Fatalf("expected Chinese settings labels for device switch mode")
-	}
-	if err := ttNew.Click("新窗口"); err != nil {
-		t.Fatalf("expected '新窗口' option to be clickable: %v", err)
-	}
-	ttNew.Frame()
-	aNew.CloseSettingsModal()
-	if aNew.DeviceSwitchMode() != config.DeviceSwitchNewWindow {
-		t.Fatalf("expected DeviceSwitchMode=%q, got %q", config.DeviceSwitchNewWindow, aNew.DeviceSwitchMode())
-	}
-	if !aNew.IsCleanInitialState() {
-		t.Fatalf("changing settings should not mark window as interacted")
-	}
-	aNew.SelectDevice(prod.id, prod.homeDir)
-	if len(opened) != 1 || opened[0].hostID != prod.id {
-		t.Fatalf("expected New Window mode to open new window even when clean, got %+v", opened)
+	if app.curTab().HostID != nas.id || len(opened) != 0 {
+		t.Fatalf("SelectDevice should navigate current tab, got host=%s opened=%+v", app.curTab().HostID, opened)
 	}
 }
 
@@ -744,7 +652,7 @@ func TestRenderSnapshots(t *testing.T) {
 	savePNG("main-dark.png")
 	savePNG("main-macos-dark.png")
 
-	// 1a. Top-left Device Selector dropdown open (macOS chrome + sample remote device)
+	// 1a. Remote device listed under Locations with its favorites expanded
 	eng.Registry.Register(&stubRemoteProvider{
 		id:      "demo-nas",
 		name:    "linux-nas",
@@ -752,10 +660,10 @@ func TestRenderSnapshots(t *testing.T) {
 		homeDir: "/srv/nas",
 		online:  true,
 	})
-	app.deviceMenuOpen = true
+	app.setSidebarRemoteExpanded("demo-nas", true)
 	tt.Frame()
-	savePNG("device-dropdown-dark.png")
-	app.deviceMenuOpen = false
+	savePNG("remote-locations-dark.png")
+	app.setSidebarRemoteExpanded("demo-nas", false)
 
 	// 1a-win. Linux / Windows chrome with top-right minimize/maximize/close controls
 	app.SetChromePlatform("linux")
@@ -840,10 +748,10 @@ func TestRenderSnapshots(t *testing.T) {
 	app.SetChromePlatform("darwin")
 	tt.Frame()
 	savePNG("main-zh-dark.png")
-	app.deviceMenuOpen = true
+	app.setSidebarRemoteExpanded("demo-nas", true)
 	tt.Frame()
-	savePNG("device-dropdown-zh-dark.png")
-	app.deviceMenuOpen = false
+	savePNG("remote-locations-zh-dark.png")
+	app.setSidebarRemoteExpanded("demo-nas", false)
 	app.SetChromePlatform("linux")
 	tt.Frame()
 	savePNG("main-zh-win-linux-dark.png")

@@ -2484,6 +2484,11 @@ var enMessages = map[string]string{
 	"settings.mcp_root_picker_selected_fmt":     "%d folders selected",
 	"settings.mcp_roots_added_fmt":              "Added %d folders",
 	"settings.mcp_roots_already_added":          "Those folders are already allowed.",
+
+	"sidebar.remote_expand_tip": "Show folders on %s",
+	"device.reconnect":          "Reconnect",
+	"device.online":             "Online",
+	"pane.host_badge_tip":       "This folder is on %s",
 }
 
 var zhMessages = map[string]string{
@@ -4772,6 +4777,11 @@ var zhMessages = map[string]string{
 	"settings.mcp_root_picker_selected_fmt":     "已选择 %d 个文件夹",
 	"settings.mcp_roots_added_fmt":              "已添加 %d 个文件夹",
 	"settings.mcp_roots_already_added":          "这些文件夹已在授权列表中。",
+
+	"sidebar.remote_expand_tip": "显示 %s 的文件夹",
+	"device.reconnect":          "重新连接",
+	"device.online":             "在线",
+	"pane.host_badge_tip":       "此文件夹位于 %s",
 }
 
 func init() {

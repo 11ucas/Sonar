@@ -276,7 +276,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
           id: 'devices',
           eyebrow: '04 · DEVICES',
           title: '一个入口，管理多种设备',
-          description: '把本机、远程终端和对象存储都放进左上角的设备选择器里，像浏览本地文件夹一样切换和预览。',
+          description: '把本机、远程终端和对象存储都放进侧边栏「位置」里，像浏览本地文件夹一样打开和预览。',
           bullets: [
             '远程终端：SSH/SFTP 零部署，或通过 Sonar Connect 的持续有效链接/二维码中转连接其他 Windows、macOS、Linux 设备；Android 仅作为共享端。',
             '对象存储：AWS S3、Cloudflare R2、阿里云 OSS、腾讯云 COS、七牛云 Kodo、火山引擎 TOS，以及 MinIO/Ceph 等 S3 兼容端点。',
@@ -552,7 +552,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
           id: 'devices',
           eyebrow: '04 · DEVICES',
           title: 'One entry point for every device',
-          description: 'Your local machine, remote computers and object storage all live in the top-left device picker — switch and preview files as naturally as a local folder.',
+          description: 'Your local machine, remote computers and object storage all live under Locations in the sidebar — open and preview files as naturally as a local folder.',
           bullets: [
             'Remote computers: zero-install SSH/SFTP, or Sonar Connect persistent link/QR relay to other Windows, macOS and Linux machines; Android joins as a share-only endpoint.',
             'Object storage: AWS S3, Cloudflare R2, Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, Volcengine TOS, plus S3-compatible endpoints such as MinIO and Ceph.',
