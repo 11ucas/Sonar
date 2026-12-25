@@ -545,16 +545,25 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 		t.Fatalf("expected renamed Locations & Devices section and unified add row; texts=%v", tt.Texts())
 	}
 
-	// The section header + opens the unified modal with Network Location selected.
+	// The section header + opens the unified modal with Connect Server selected.
 	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
 	for _, want := range []string{
-		"Add Location or Device", "Network Location", "Sonar Connect", "Object Storage",
+		"Add Location or Device", "Connect Server", "Sonar Connect", "Object Storage",
 		"SSH / SFTP", "SMB", "WebDAV", "Connect to Server", "Server Address",
 		"Remember password in Keychain",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("unified modal missing %q; texts=%v", want, tt.Texts())
 		}
+	}
+	var kindLabels []string
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleRadio {
+			kindLabels = append(kindLabels, info.Name)
+		}
+	}
+	if len(kindLabels) != 6 || kindLabels[0] != "Sonar Connect" || kindLabels[len(kindLabels)-1] != "Connect Server" {
+		t.Fatalf("expected Sonar Connect first and Connect Server last in type cards, got %v", kindLabels)
 	}
 	if !app.addHostOpen || app.addHostKind != "netloc" || !app.connectServerModalOpen() {
 		t.Fatalf("expected unified modal on netloc (darwin), open=%v kind=%q macOpen=%v", app.addHostOpen, app.addHostKind, app.connectServerModalOpen())
@@ -568,8 +577,8 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	if !app.addHostOpen || app.addHostKind != "daemon" || app.connectServerModalOpen() {
 		t.Fatalf("expected unified modal to switch to daemon, open=%v kind=%q macOpen=%v", app.addHostOpen, app.addHostKind, app.connectServerModalOpen())
 	}
-	if !tt.HasText("Sonar Connect URL") || !tt.HasText("Network Location") {
-		t.Fatalf("expected daemon form while keeping Network Location choice; texts=%v", tt.Texts())
+	if !tt.HasText("Sonar Connect URL") || !tt.HasText("Connect Server") {
+		t.Fatalf("expected daemon form while keeping Connect Server choice; texts=%v", tt.Texts())
 	}
 	if err := tt.Click("SSH / SFTP"); err != nil {
 		t.Fatalf("choose SSH card: %v", err)
@@ -578,8 +587,8 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	if app.addHostKind != "ssh" {
 		t.Fatalf("expected SSH kind after card click, got %q", app.addHostKind)
 	}
-	if err := tt.Click("Network Location"); err != nil {
-		t.Fatalf("choose Network Location card: %v", err)
+	if err := tt.Click("Connect Server"); err != nil {
+		t.Fatalf("choose Connect Server card: %v", err)
 	}
 	tt.Frame()
 	if app.addHostKind != "netloc" || !tt.HasText("Connect to Server") || !tt.HasText("Server Address") {
@@ -589,7 +598,7 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	tt.Frame()
 
 	// The bottom add row opens the same unified modal, defaulting to devices while
-	// still exposing the Network Location choice.
+	// still exposing the Connect Server choice.
 	if err := tt.Click("Add Location or Device…"); err != nil {
 		t.Fatalf("click unified add row: %v", err)
 	}
@@ -597,11 +606,11 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	if !app.addHostOpen || app.addHostKind != "daemon" || app.connectServerModalOpen() {
 		t.Fatalf("expected unified modal from add row on daemon, open=%v kind=%q", app.addHostOpen, app.addHostKind)
 	}
-	if !tt.HasText("Network Location") || !tt.HasText("Sonar Connect URL") {
+	if !tt.HasText("Connect Server") || !tt.HasText("Sonar Connect URL") {
 		t.Fatalf("expected unified modal with both location and device choices; texts=%v", tt.Texts())
 	}
-	if err := tt.Click("Network Location"); err != nil {
-		t.Fatalf("select Network Location from add row modal: %v", err)
+	if err := tt.Click("Connect Server"); err != nil {
+		t.Fatalf("select Connect Server from add row modal: %v", err)
 	}
 	tt.Frame()
 	if app.addHostKind != "netloc" || !tt.HasText("Connect to Server") {
@@ -615,7 +624,7 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	app.SetChromePlatform("windows")
 	tt.Frame()
 	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
-	for _, want := range []string{"Network Location", "Map Network Drive", "Drive"} {
+	for _, want := range []string{"Map Drive", "Map Network Drive", "Drive"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Windows unified modal missing %q; texts=%v", want, tt.Texts())
 		}

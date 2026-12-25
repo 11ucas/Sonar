@@ -219,19 +219,22 @@ func (a *App) selectAddHostKind(kind string) {
 
 func (a *App) viewAddKindCards(c *ui.Context) {
 	p := a.palette
-	choices := make([]addHostKindChoice, 0, 6)
+	choices := []addHostKindChoice{
+		{"daemon", a.t("remote.daemon"), theme.IconConnect, p.IconCyan},
+		{"s3", a.t("remote.object_storage"), theme.IconCloud, p.IconBlue},
+		{"ssh", a.t("remote.ssh"), theme.IconTerminal, p.IconTeal},
+		{"smb", a.t("remote.smb"), theme.IconServer, p.IconAmber},
+		{"webdav", a.t("remote.webdav"), theme.IconGlobe, p.IconIndigo},
+	}
 	if a.osNetworkLocationSupported() {
+		labelKey := "remote.connect_server_card"
+		if a.effectivePlatform() == "windows" {
+			labelKey = "remote.map_drive_card"
+		}
 		choices = append(choices, addHostKindChoice{
-			"netloc", a.t("remote.network_location"), theme.IconNetworkDrive, p.AccentInfo,
+			"netloc", a.t(labelKey), theme.IconNetworkDrive, p.AccentInfo,
 		})
 	}
-	choices = append(choices,
-		addHostKindChoice{"daemon", a.t("remote.daemon"), theme.IconConnect, p.IconCyan},
-		addHostKindChoice{"s3", a.t("remote.object_storage"), theme.IconCloud, p.IconBlue},
-		addHostKindChoice{"ssh", a.t("remote.ssh"), theme.IconTerminal, p.IconTeal},
-		addHostKindChoice{"smb", a.t("remote.smb"), theme.IconServer, p.IconAmber},
-		addHostKindChoice{"webdav", a.t("remote.webdav"), theme.IconGlobe, p.IconIndigo},
-	)
 	current := a.addHostKind
 	if current == "unc" {
 		current = "netloc"
@@ -266,7 +269,7 @@ func (a *App) viewVerticalRadioCard(c *ui.Context, key string, selected *string,
 	p := a.palette
 	active := *selected == value
 	card := ui.RadioBase(c.Key(key), selected, value).
-		Grow(1).MinWidth(0).Height(58).Radius(10).Padding(8, 6).
+		Grow(1).MinWidth(0).Height(58).Radius(10).Padding(8, 4).
 		AlignItems(ui.Center).Justify(ui.Center).
 		Cursor(ui.CursorPointer).Label(label).Disabled(a.addHostFormBusy())
 
@@ -302,7 +305,7 @@ func (a *App) viewVerticalRadioCard(c *ui.Context, key string, selected *string,
 			if active {
 				weight = 500
 			}
-			ui.Text(c, label).FontSize(12).FontWeight(weight).TextColor(fg).SingleLine()
+			ui.Text(c, label).FontSize(11.5).FontWeight(weight).TextColor(fg).SingleLine()
 		})
 	})
 	return card.Changed()

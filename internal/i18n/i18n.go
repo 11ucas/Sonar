@@ -2506,6 +2506,9 @@ var enMessages = map[string]string{
 	"remote.unc_path":                    "UNC Path",
 
 	"remote.device_group": "Devices",
+
+	"remote.connect_server_card": "Connect Server",
+	"remote.map_drive_card":      "Map Drive",
 }
 
 var zhMessages = map[string]string{
@@ -4816,6 +4819,9 @@ var zhMessages = map[string]string{
 	"remote.unc_path":                    "UNC 路径",
 
 	"remote.device_group": "设备",
+
+	"remote.connect_server_card": "连接服务器",
+	"remote.map_drive_card":      "映射驱动器",
 }
 
 func init() {
