@@ -63,11 +63,11 @@ func TestPreviewRoutingPredicatesAndWidthMatrix(t *testing.T) {
 	if !media.isRasterImage() || !media.isNativeImage() || media.needsWebView() {
 		t.Fatal("local png native image tab should be a raster/native image without WebView")
 	}
-	video := &PreviewTab{Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.media", Entry: provider.Entry{
+	video := &PreviewTab{Plan: preview.Plan{Kind: preview.KindNativeVideo, PluginID: "native.video", Entry: provider.Entry{
 		HostID: provider.LocalHostID, Path: filepath.Join(tmp, "clip.mp4"), Ext: ".mp4",
 	}}}
-	if video.isRasterImage() || video.isNativeImage() || !video.needsWebView() {
-		t.Fatal("video should stay a sonar.media WebView, not a native image")
+	if video.isRasterImage() || video.isNativeImage() || video.needsWebView() {
+		t.Fatal("video should be a native video preview, not an image or WebView")
 	}
 	if !(&PreviewTab{Plan: preview.Plan{PluginID: "sonar.archive"}}).isArchive() {
 		t.Fatal("sonar.archive tab should report isArchive")

@@ -6,9 +6,9 @@
   "priority": 115,
   "match": {
     "extensions": [
-      ".mp4", ".webm", ".mov", ".m4v", ".mp3", ".wav", ".ogg", ".flac", ".m4a"
+      ".mp3", ".wav", ".ogg", ".flac", ".m4a"
     ],
-    "mimePrefixes": ["video/", "audio/"]
+    "mimePrefixes": ["audio/"]
   },
   "capabilities": {
     "editable": false,
