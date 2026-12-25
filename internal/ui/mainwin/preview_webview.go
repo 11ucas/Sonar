@@ -40,6 +40,7 @@ func (pt *PreviewTab) destroyWebView() {
 	}
 	pt.nativeCode = nil
 	pt.nativeFocus = false
+	pt.resetNativeImage()
 	if pt.command != nil {
 		_ = pt.command.cancelRun()
 	}
@@ -90,6 +91,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	gen := pt.LoadGen
 	pt.nativeCode = nil
 	pt.nativeFocus = false
+	pt.resetNativeImage()
 	hadPrev := pt.Path != ""
 	pt.stopMetaTimer()
 	pt.MetaLoading = false
@@ -268,7 +270,9 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 		pt.InspectInfo = a.buildFileInspectInfo(ent)
 		a.maybeEnterDevModeDefaultEdit(dirTab, pt)
 
-		if plan.Kind == preview.KindNativeCode {
+		if plan.Kind == preview.KindNativeImage {
+			a.startNativeImageLoad(pt, ent, gen)
+		} else if plan.Kind == preview.KindNativeCode {
 			a.startNativeCodeLoad(pt, ent, gen)
 		} else if strings.HasPrefix(ent.MimeType, "text/") || ent.MimeType == "application/json" {
 			if p, ok := a.eng.Registry.Get(ent.HostID); ok {
@@ -309,7 +313,9 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 			})
 		})
 	}
-	if plan.Kind == preview.KindNativeCode {
+	if plan.Kind == preview.KindNativeImage {
+		a.startNativeImageLoad(pt, ent, gen)
+	} else if plan.Kind == preview.KindNativeCode {
 		a.startNativeCodeLoad(pt, ent, gen)
 	} else if pt.needsWebView() {
 		a.ensureTabWebView(pt)
@@ -350,7 +356,9 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 			if upgradedPlan != nil {
 				pt.Plan = *upgradedPlan
 				a.maybeEnterDevModeDefaultEdit(dirTab, pt)
-				if pt.Plan.Kind == preview.KindNativeCode {
+				if pt.Plan.Kind == preview.KindNativeImage {
+					a.startNativeImageLoad(pt, resolvedEnt, gen)
+				} else if pt.Plan.Kind == preview.KindNativeCode {
 					a.startNativeCodeLoad(pt, resolvedEnt, gen)
 				} else if pt.needsWebView() {
 					a.ensureTabWebView(pt)

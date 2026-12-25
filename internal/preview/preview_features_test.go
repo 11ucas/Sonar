@@ -140,7 +140,11 @@ func TestPluginRoutingAndUnsupportedFallback(t *testing.T) {
 		{"backup.tar.zst", []byte{0x28, 0xB5, 0x2F, 0xFD}, KindWebView, "sonar.archive", false},
 		{"pack.7z", []byte("7z\xBC\xAF\x27\x1C"), KindWebView, "sonar.archive", false},
 		{"pack.rar", []byte("Rar!\x1A\x07\x00"), KindWebView, "sonar.archive", false},
-		{"photo.png", []byte{0x89, 'P', 'N', 'G'}, KindWebView, "sonar.media", false},
+		{"photo.png", []byte{0x89, 'P', 'N', 'G'}, KindNative, "", false},
+		{"clip.mp4", []byte("\x00\x00\x00\x18ftypmp42"), KindWebView, "sonar.media", false},
+		{"song.mp3", []byte("ID3"), KindWebView, "sonar.media", false},
+		{"anim.gif", []byte("GIF89a"), KindNative, "", false},
+		{"logo.svg", []byte("<svg></svg>"), KindNative, "", false},
 		// Unsupported files must fall back to KindNative (default file metadata view)
 		{"installer.dmg", []byte{0x00, 0x01, 0x02, 0x03, 0x04}, KindNative, "", false},
 		{"document.docx", []byte("PK\x03\x04not-a-zip-archive"), KindWebView, "sonar.word", false},

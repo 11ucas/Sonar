@@ -46,9 +46,13 @@ type nativeCodeRead struct {
 	err   error
 }
 
-// previewPlanForEntry upgrades the built-in Code and JSON plugins to the
-// native MyGo editor for every host, including read-only locations.
+// previewPlanForEntry upgrades built-in image previews to the native MyGo
+// image viewer and the built-in Code and JSON plugins to the native MyGo
+// editor for every host, including read-only locations.
 func (a *App) previewPlanForEntry(ent provider.Entry, plan preview.Plan) preview.Plan {
+	if next, ok := nativeImagePlanForEntry(ent, plan); ok {
+		return next
+	}
 	if plan.Kind != preview.KindWebView {
 		return plan
 	}

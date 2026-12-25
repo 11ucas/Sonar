@@ -666,7 +666,7 @@ func (a *App) schedulePreviewImageEditInspect(pt *PreviewTab) {
 }
 
 func (a *App) previewImageEditAvailability(pt *PreviewTab) (bool, string) {
-	if pt == nil || !pt.isMediaImage() {
+	if pt == nil || !pt.isNativeImage() {
 		return false, imageedit.ReasonUnsupported
 	}
 	ent := pt.Plan.Entry

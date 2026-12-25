@@ -121,6 +121,9 @@ func (a *App) previewTabWidthTier(dirTab *Tab, pt *PreviewTab) PreviewWidthTier 
 	if pt.NativeTextBody != "" || pt.Plan.Kind == preview.KindCLI || pt.Plan.Kind == preview.KindNativeCode {
 		return PreviewTierWide
 	}
+	if pt.Plan.Kind == preview.KindNativeImage {
+		return PreviewTierStandard
+	}
 	if pt.Plan.Kind == preview.KindWebView {
 		switch pt.Plan.PluginID {
 		case "sonar.code", "sonar.json", "sonar.markdown", "sonar.pdf", "sonar.table", "sonar.excel", "sonar.word":
