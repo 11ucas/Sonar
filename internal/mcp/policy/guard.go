@@ -180,6 +180,11 @@ func (g *Guard) FilterSearchHits(hits []search.Hit) []search.Hit {
 }
 
 // SensitiveCategoriesSummary lists the protected categories for UI display.
+func SensitiveCategoriesSummary() []string {
+	return corepolicy.SensitiveCategoriesSummary()
+}
+
+// SensitiveCategoriesSummary lists the protected categories for UI display.
 func (g *Guard) SensitiveCategoriesSummary() []string {
 	return corepolicy.SensitiveCategoriesSummary()
 }

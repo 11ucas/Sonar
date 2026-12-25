@@ -20,12 +20,13 @@ const (
 	SettingsTabShortcuts    = "shortcuts"
 	SettingsTabDefaultApps  = "default_apps"
 	SettingsTabAppResources = "app_resources"
+	SettingsTabMCP          = "mcp"
 	SettingsTabAbout        = "about"
 )
 
 func normalizeSettingsTab(tab string) string {
 	switch tab {
-	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabSync, SettingsTabTimeline, SettingsTabShortcuts, SettingsTabDefaultApps, SettingsTabAppResources, SettingsTabAbout, SettingsTabGeneral:
+	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabSync, SettingsTabTimeline, SettingsTabShortcuts, SettingsTabDefaultApps, SettingsTabAppResources, SettingsTabMCP, SettingsTabAbout, SettingsTabGeneral:
 		return tab
 	default:
 		return SettingsTabGeneral
@@ -52,6 +53,13 @@ func (a *App) OpenSettingsModal(tab string) {
 	a.resetSyncHistory()
 	a.syncRulePicker = ""
 	a.syncDeviceSelectOpen = false
+	a.settingsMCPFeedback = ""
+	a.settingsMCPFeedbackErr = false
+	a.settingsMCPRootInput = ""
+	a.settingsMCPAuditResult = ""
+	a.settingsMCPAuditHost = ""
+	a.settingsMCPAuditClient = ""
+	a.settingsMCPAuditTime = ""
 	if a.settingsTab == SettingsTabDevices {
 		a.refreshSettingsDevices()
 	}
@@ -78,6 +86,9 @@ func (a *App) OpenSettingsModal(tab string) {
 	}
 	if a.settingsTab == SettingsTabAbout {
 		a.refreshAboutAlphas()
+	}
+	if a.settingsTab == SettingsTabMCP {
+		a.refreshSettingsMCP()
 	}
 	if a.macPermission != nil && a.win != nil {
 		go a.evaluateMacOSPermissionForWindow(a.win)

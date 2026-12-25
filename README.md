@@ -22,6 +22,7 @@
   <a href="https://mysonar.app/">Website</a> ·
   <a href="https://github.com/11ucas/Sonar/releases">Download</a> ·
   <a href="https://mysonar.app/alpha/">Alpha builds</a> ·
+  <a href="https://mysonar.app/mcp">MCP Gateway</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
@@ -132,6 +133,17 @@ macOS reuses Spotlight, Windows reuses Windows Search, and Linux / SSH / S3 sear
   <img src="docs/readme/en/02-search.gif" alt="Global Quick Jump search with / # ? @ prefixes" width="960" />
 </p>
 
+### 8. AI Agent File Gateway (MCP): Let AI Clients Read Authorized Files Safely
+
+`sonar mcp` exposes a small, guarded file tool surface to Claude Code, Codex CLI, Cursor and Claude Desktop over standard MCP. It reuses Sonar's device connections, search index and multi-format reader — local files, SSH, SMB, WebDAV, object storage, Sonar Connect and WeChat resources — without giving AI clients broad filesystem access.
+
+- **Off by default, read-only by default**: grant access per device and per folder; sensitive paths such as `~/.ssh`, cloud credentials, keychains, `.env` and private keys are hardcoded blocks.
+- **Local-only transport**: Unix Socket on macOS/Linux, Windows Named Pipe, optional loopback Streamable HTTP with Host/Origin/Bearer validation; every call is written to the local audit log and visible in Settings → AI Gateway (MCP).
+- **One-click client setup**: configure Claude Code, Codex CLI, Cursor and Claude Desktop from Settings, or run `sonar mcp --when-closed=launch|headless|error`.
+- **Budgeted multi-format reads**: text/code, Word, Excel/CSV, PDF, images, archive members and WeChat `.dat` with byte/line/page/image limits and iCloud CloudOnly protection.
+
+See the [MCP setup and security documentation](docs/configuration.md#ai-网关mcp) and [mysonar.app/mcp](https://mysonar.app/mcp).
+
 ## More Thoughtful Details
 
 - **Dev Mode**: Opening a `.git` folder automatically activates tree view, hidden files and a right-hand Dev sidebar for branches, worktrees, stacked Changes diffs, GitHub PRs via `gh` and default-editable code files.
@@ -216,6 +228,7 @@ Most documents below are currently written in Chinese.
 - [UI design guidelines](docs/ui-design.md)
 - [Remote devices and object storage](docs/remote-hosts.md)
 - [Configuration](docs/configuration.md)
+- [AI Agent File Gateway (MCP)](docs/configuration.md#ai-网关mcp)
 - [macOS code signing and notarization](docs/macos-signing.md)
 - [Windows code signing](docs/windows-signing.md)
 - [Android build](android/README.md) · [Sonar Connect relay](connectivity/README.md)

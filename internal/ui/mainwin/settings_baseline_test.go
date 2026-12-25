@@ -24,6 +24,7 @@ func TestNormalizeSettingsTabGolden(t *testing.T) {
 		SettingsTabShortcuts,
 		SettingsTabDefaultApps,
 		SettingsTabAppResources,
+		SettingsTabMCP,
 		SettingsTabAbout,
 	}
 	seen := map[string]bool{}
@@ -64,6 +65,7 @@ func TestSettingsModalCategoryListAndSubpageNavigation(t *testing.T) {
 		{SettingsTabShortcuts, "settings.cat_shortcuts"},
 		{SettingsTabDefaultApps, "settings.cat_default_apps"},
 		{SettingsTabAppResources, "settings.cat_app_resources"},
+		{SettingsTabMCP, "settings.cat_mcp"},
 		{SettingsTabAbout, "settings.cat_about"},
 	}
 
@@ -122,6 +124,7 @@ func TestSettingsModalOpenResetsTransientStatePerCategory(t *testing.T) {
 		SettingsTabShortcuts,
 		SettingsTabDefaultApps,
 		SettingsTabAppResources,
+		SettingsTabMCP,
 		SettingsTabAbout,
 	}
 

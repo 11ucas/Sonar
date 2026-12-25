@@ -127,7 +127,18 @@ type Options struct {
 	// DisableRemoteHosts skips restoring persisted outbound daemon, SSH, and S3
 	// providers. Host-only embedders still need the local engine for sharing.
 	DisableRemoteHosts bool
-	OnTiming           func(stage string, dur time.Duration)
+	// DisablePreviewServer skips creating the loopback HTTP preview manager so a
+	// headless CLI/MCP run never opens a preview server or materializes a preview
+	// cache directory next to a running Desktop Sonar instance.
+	DisablePreviewServer bool
+	// DisableSync skips creating the folder-sync manager and starting its runners.
+	DisableSync bool
+	// DisableTransferRestore skips constructing the transfer manager. This is
+	// critical for headless runs: transfer.NewManager performs restoreFromStore,
+	// which calls Store.PauseInterruptedTransfers and would otherwise mark a
+	// Desktop Sonar instance's active transfers as paused.
+	DisableTransferRestore bool
+	OnTiming               func(stage string, dur time.Duration)
 	// FileIcon optionally overrides the host OS icon loader used by the Sonar Connect daemon.
 	FileIcon func(path string, size int) ([]byte, error)
 	// ConnectLANAddresses optionally overrides the LAN candidate addresses advertised by the Connect host (primarily tests).
@@ -201,13 +212,16 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	if pluginsDir == "" {
 		pluginsDir = config.PluginsDir()
 	}
-	tPrev := time.Now()
-	prevMgr, err := preview.NewManager(reg, pluginsDir, cfg.CLIAdapters, cfg.Theme)
-	if err != nil {
-		st.Close()
-		return nil, err
+	var prevMgr *preview.Manager
+	if !opts.DisablePreviewServer {
+		tPrev := time.Now()
+		prevMgr, err = preview.NewManager(reg, pluginsDir, cfg.CLIAdapters, cfg.Theme)
+		if err != nil {
+			st.Close()
+			return nil, err
+		}
+		recordTiming("preview.NewManager", tPrev)
 	}
-	recordTiming("preview.NewManager", tPrev)
 
 	homeDir, _ := os.UserHomeDir()
 	policyGuard := policy.NewGuard(policy.GuardOptions{
@@ -306,18 +320,22 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	}
 	recordTiming("loadSavedRemoteHosts", tHosts)
 
-	var transferCache string
-	if dbPath != ":memory:" {
-		transferCache = filepath.Join(config.DataDir(), "transfers")
+	if !opts.DisableTransferRestore {
+		var transferCache string
+		if dbPath != ":memory:" {
+			transferCache = filepath.Join(config.DataDir(), "transfers")
+		}
+		e.Transfers = transfer.NewManager(reg, st, transfer.Options{
+			CacheDir:                  transferCache,
+			BandwidthLimitBytesPerSec: cfg.TransferBandwidthLimitBytesPerSec(),
+			VerifyChecksum:            cfg.TransferVerifyChecksum,
+		})
+		e.Transfers.SetOperationRecorder(oplogSvc)
 	}
-	e.Transfers = transfer.NewManager(reg, st, transfer.Options{
-		CacheDir:                  transferCache,
-		BandwidthLimitBytesPerSec: cfg.TransferBandwidthLimitBytesPerSec(),
-		VerifyChecksum:            cfg.TransferVerifyChecksum,
-	})
-	e.Transfers.SetOperationRecorder(oplogSvc)
-	e.Sync = sonarsync.NewManager(reg, st, sonarsync.Options{DisableWatchers: opts.DisableWatcher})
-	_ = e.Sync.Start()
+	if !opts.DisableSync {
+		e.Sync = sonarsync.NewManager(reg, st, sonarsync.Options{DisableWatchers: opts.DisableWatcher})
+		_ = e.Sync.Start()
+	}
 	spaceArtifacts := filepath.Join(config.DataDir(), "space")
 	if dbPath == ":memory:" {
 		if tmp, terr := os.MkdirTemp("", "sonar-space-"); terr == nil {
