@@ -115,6 +115,21 @@ jobs:
             echo "alpha-builds branch does not exist yet; skipping Alpha download page"
           fi
 
+      - name: Stage Pre-version download page
+        run: |
+          set -euo pipefail
+          mkdir -p out/preversion
+          base="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/preversion-builds"
+          if curl -fsSL "${base}/preversions.json" -o out/preversion/preversions.json && \
+             curl -fsSL "${base}/index.html" -o out/preversion/index.html && \
+             test -s out/preversion/preversions.json && test -s out/preversion/index.html; then
+            count="$(python3 -c 'import json; print(len(json.load(open("out/preversion/preversions.json")).get("releases", [])))')"
+            echo "staged Pre-version download page with ${count} releases"
+          else
+            rm -rf out/preversion
+            echo "preversion-builds branch does not exist yet; skipping Pre-version download page"
+          fi
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
