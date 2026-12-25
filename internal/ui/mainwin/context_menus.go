@@ -117,7 +117,8 @@ func (a *App) buildMoreEntrySubmenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 	hasCopyPath := !multi
 	hasReveal := !multi && t.CategoryID != "" && !(t != nil && t.appResourceView())
 	hasICloud := !multi && !ent.IsDir && ent.HostID == provider.LocalHostID && !(t != nil && t.appResourceView())
-	if !hasFavorite && !hasSpace && !hasTags && !hasCopyPath && !hasReveal && !hasICloud {
+	hasCompare := !multi && ent.IsDir && ent.HostID != "" && !isMacApp && !(t != nil && t.trashView())
+	if !hasFavorite && !hasSpace && !hasTags && !hasCopyPath && !hasReveal && !hasICloud && !hasCompare {
 		return
 	}
 	m.Submenu(a.t("menu.more"), func(sub *ui.Menu) {
@@ -166,6 +167,11 @@ func (a *App) buildMoreEntrySubmenu(c *ui.Context, m *ui.Menu, t *Tab, ent provi
 			if sub.Item(a.t("menu.reveal_in_folder")).Chosen() {
 				parentDir := dirPathForHost(ent.HostID, ent.Path)
 				a.navigateTo(t, ent.HostID, parentDir, ent.Name)
+			}
+		}
+		if hasCompare {
+			if sub.Item(a.t("compare_plan.menu_for_folder")).Chosen() {
+				a.OpenComparePlanForFolder(ent.HostID, ent.Path)
 			}
 		}
 		if hasICloud {
@@ -425,6 +431,9 @@ func (a *App) buildDirContextMenu(m *ui.Menu, t *Tab) {
 		}
 	}
 	m.Separator()
+	if m.Item(a.t("compare_plan.menu")).Chosen() {
+		a.OpenComparePlan()
+	}
 	termLabel, termIcon := a.terminalMenuLabelAndIcon()
 	if m.Item(termLabel).Icon(termIcon).Disabled(t.CategoryID != "").Chosen() {
 		a.openInTerminal(t.Dir, true)

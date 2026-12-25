@@ -205,6 +205,35 @@ func (a *App) viewSidebar(c *ui.Context) {
 			})
 		})
 
+		// Compare & Plan entry pinned above Settings.
+		ui.Box(c).FillWidth().Padding(8, 8, 0, 8).Children(func() {
+			cmpBtn := ui.Row(c.Key("sidebar:compare-plan-btn")).FillWidth().Height(32).PaddingX(8).Gap(7).
+				AlignItems(ui.Center).Justify(ui.Start).Radius(6).
+				Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(a.t("compare_plan.sidebar"))
+			a.glassTooltip(c, cmpBtn, a.t("compare_plan.sidebar_tip"))
+			targetBg := transparentOf(p.BgHover)
+			targetFg := p.TextSecondary
+			if a.comparePlan.Open {
+				targetBg = p.BgActive
+				targetFg = p.TextPrimary
+			} else if cmpBtn.Hovered() {
+				targetBg = p.BgHover
+				targetFg = p.TextPrimary
+			}
+			bg := cmpBtn.AnimateColor("bg", targetBg, hoverColorAnim)
+			fg := cmpBtn.AnimateColor("fg", targetFg, hoverColorAnim)
+			if bg.A > 0 {
+				cmpBtn.Background(bg)
+			}
+			cmpBtn.Children(func() {
+				ui.Icon(c, theme.IconArrowUpDown).Size(15, 15).TextColor(fg)
+				ui.Text(c, a.t("compare_plan.sidebar")).FontSize(13).FontWeight(500).TextColor(fg).SingleLine()
+			})
+			if cmpBtn.Clicked() {
+				a.OpenComparePlan()
+			}
+		})
+
 		// Bottom-pinned Settings button (left-aligned like other sidebar rows, plus optional tech-blue update capsule)
 		ui.Box(c).FillWidth().Padding(8, 8, 10, 8).Children(func() {
 			upd := a.updateState()
