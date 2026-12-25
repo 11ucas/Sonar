@@ -53,7 +53,39 @@ func (a *App) effectiveMCPClientOpts() clientcfg.Options {
 func (a *App) refreshSettingsMCP() {
 	a.refreshSettingsMCPDevices()
 	a.refreshMCPClients()
-	a.refreshMCPAudit()
+	if a.settingsMCPSubTab == mcpSettingsTabAudit && !a.settingsMCPAuditLoaded {
+		a.refreshMCPAudit()
+	}
+}
+
+const (
+	mcpSettingsTabGateway     = "gateway"
+	mcpSettingsTabPermissions = "permissions"
+	mcpSettingsTabClients     = "clients"
+	mcpSettingsTabAudit       = "audit"
+)
+
+func normalizeMCPSettingsTab(tab string) string {
+	switch strings.ToLower(strings.TrimSpace(tab)) {
+	case mcpSettingsTabPermissions:
+		return mcpSettingsTabPermissions
+	case mcpSettingsTabClients:
+		return mcpSettingsTabClients
+	case mcpSettingsTabAudit:
+		return mcpSettingsTabAudit
+	default:
+		return mcpSettingsTabGateway
+	}
+}
+
+func (a *App) selectMCPSettingsTab(tab string) {
+	tab = normalizeMCPSettingsTab(tab)
+	a.settingsMCPSubTab = tab
+	a.settingsMCPFeedback = ""
+	a.settingsMCPFeedbackErr = false
+	if tab == mcpSettingsTabAudit && !a.settingsMCPAuditLoaded {
+		a.refreshMCPAudit()
+	}
 }
 
 func (a *App) refreshSettingsMCPDevices() {
@@ -79,6 +111,7 @@ func (a *App) refreshMCPClients() {
 func (a *App) refreshMCPAudit() {
 	a.settingsMCPAuditErr = ""
 	a.settingsMCPAudit = nil
+	a.settingsMCPAuditLoaded = true
 	if a.eng == nil || a.eng.Store == nil {
 		return
 	}
@@ -113,28 +146,42 @@ func (a *App) viewSettingsMCP(c *ui.Context) {
 	if !a.settingsMCPDevicesSet {
 		a.refreshSettingsMCP()
 	}
+	a.settingsMCPSubTab = normalizeMCPSettingsTab(a.settingsMCPSubTab)
 	p := a.palette
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(6, 28, 22, 28).Gap(14).Children(func() {
-			a.viewMCPMasterCard(c)
-			a.viewMCPDevicesCard(c)
-			a.viewMCPClientsCard(c)
-			a.viewMCPAuditCard(c)
-			if strings.TrimSpace(a.settingsMCPFeedback) != "" {
-				feedbackColor := p.AccentSuccess
-				if a.settingsMCPFeedbackErr {
-					feedbackColor = p.AccentDanger
-				}
-				ui.Box(c).FillWidth().Padding(9, 11).Radius(7).Background(p.BgSidebar).
-					Border(1, p.BorderSubtle).Children(func() {
-					ui.Text(c, a.settingsMCPFeedback).FontSize(11.5).TextColor(feedbackColor)
-				})
+	ui.Column(c).Fill().Padding(6, 28, 22, 28).Gap(12).Children(func() {
+		a.viewMCPStatusHeader(c)
+		a.viewMCPSubTabs(c)
+		if strings.TrimSpace(a.settingsMCPFeedback) != "" {
+			feedbackColor := p.AccentSuccess
+			if a.settingsMCPFeedbackErr {
+				feedbackColor = p.AccentDanger
 			}
+			ui.Box(c).FillWidth().Padding(8, 11).Radius(7).Background(p.BgSidebar).
+				Border(1, p.BorderSubtle).Children(func() {
+				ui.Text(c, a.settingsMCPFeedback).FontSize(11.5).TextColor(feedbackColor)
+			})
+		}
+		ui.Scroll(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
+			ui.Column(c).FillWidth().Gap(12).Children(func() {
+				switch a.settingsMCPSubTab {
+				case mcpSettingsTabPermissions:
+					a.viewMCPDevicesCard(c)
+				case mcpSettingsTabClients:
+					a.viewMCPClientsCard(c)
+				case mcpSettingsTabAudit:
+					if !a.settingsMCPAuditLoaded {
+						a.refreshMCPAudit()
+					}
+					a.viewMCPAuditCard(c)
+				default:
+					a.viewMCPGatewayTab(c)
+				}
+			})
 		})
 	})
 }
 
-func (a *App) viewMCPMasterCard(c *ui.Context) {
+func (a *App) viewMCPStatusHeader(c *ui.Context) {
 	p := a.palette
 	if a.eng == nil || a.eng.Config == nil {
 		return
@@ -143,7 +190,7 @@ func (a *App) viewMCPMasterCard(c *ui.Context) {
 	status := a.mcpStatus()
 	ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).
 		Children(func() {
-			ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
+			ui.Column(c).FillWidth().Padding(12, 16).Gap(7).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 					ui.Text(c, a.t("settings.mcp_title")).FontSize(13).FontWeight(600).
 						TextColor(p.TextPrimary).Grow(1)
@@ -169,6 +216,9 @@ func (a *App) viewMCPMasterCard(c *ui.Context) {
 						})
 					}
 				}
+				if strings.TrimSpace(status.Error) != "" {
+					ui.Text(c, status.Error).FontSize(11).TextColor(p.AccentDanger).SingleLine().TruncateMiddle()
+				}
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(14).Children(func() {
 					ui.Column(c).Grow(1).Gap(2).Children(func() {
 						ui.Text(c, a.t("settings.mcp_enable")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
@@ -184,8 +234,55 @@ func (a *App) viewMCPMasterCard(c *ui.Context) {
 					ui.Text(c, a.t("settings.mcp_mode_desc")).FontSize(10.5).TextColor(p.TextMuted).Grow(1)
 				})
 			})
-			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
-			ui.Column(c).FillWidth().Padding(14, 16).Gap(4).Children(func() {
+		})
+}
+
+func (a *App) viewMCPSubTabs(c *ui.Context) {
+	p := a.palette
+	tabs := []struct{ id, key string }{
+		{mcpSettingsTabGateway, "settings.mcp_tab_gateway"},
+		{mcpSettingsTabPermissions, "settings.mcp_tab_permissions"},
+		{mcpSettingsTabClients, "settings.mcp_tab_clients"},
+		{mcpSettingsTabAudit, "settings.mcp_tab_audit"},
+	}
+	ui.Row(c.Key("settings-mcp-tabs")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+		for _, info := range tabs {
+			info := info
+			active := a.settingsMCPSubTab == info.id
+			label := a.t(info.key)
+			btn := ui.Box(c.Key("settings-mcp-tab:"+info.id)).Padding(6, 12).Radius(7).
+				Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label)
+			if active {
+				btn.Background(p.AccentInfoBg).Border(1, p.AccentInfo)
+			} else {
+				btn.Border(1, p.BorderSubtle)
+				if btn.Hovered() {
+					btn.Background(p.BgHover)
+				}
+			}
+			btn.Children(func() {
+				col := p.TextSecondary
+				if active {
+					col = p.AccentInfo
+				}
+				ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(col).SingleLine()
+			})
+			if btn.Clicked() {
+				a.selectMCPSettingsTab(info.id)
+			}
+		}
+	})
+}
+
+func (a *App) viewMCPGatewayTab(c *ui.Context) {
+	p := a.palette
+	if a.eng == nil || a.eng.Config == nil {
+		return
+	}
+	cfg := a.eng.Config.MCP
+	ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).
+		Children(func() {
+			ui.Column(c).FillWidth().Padding(14, 16).Gap(9).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(14).Children(func() {
 					ui.Column(c).Grow(1).Gap(2).Children(func() {
 						ui.Text(c, a.t("settings.mcp_http")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
@@ -201,6 +298,15 @@ func (a *App) viewMCPMasterCard(c *ui.Context) {
 				})
 				ui.Text(c, a.tf("settings.mcp_http_port_fallback", config.DefaultMCPHTTPPort)).
 					FontSize(10.5).TextColor(p.TextMuted)
+				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+				ui.Text(c, a.t("settings.mcp_manual_title")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary)
+				ui.Text(c, a.t("settings.mcp_manual_desc")).FontSize(11).TextColor(p.TextMuted)
+				ui.Box(c).FillWidth().Padding(8, 10).Radius(6).Background(p.BgSidebar).
+					Border(1, p.BorderSubtle).Children(func() {
+					ui.Text(c, "sonar mcp --when-closed=launch").Font("DejaVu Sans Mono").
+						FontSize(11).TextColor(p.TextPrimary).SingleLine()
+				})
+				ui.Text(c, a.t("settings.mcp_privacy_note")).FontSize(10.5).TextColor(p.TextMuted)
 			})
 		})
 }

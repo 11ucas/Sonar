@@ -161,6 +161,8 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 							a.refreshAboutAlphas()
 						}
 						if item.id == SettingsTabMCP {
+							a.settingsMCPSubTab = mcpSettingsTabGateway
+							a.settingsMCPAuditLoaded = false
 							a.refreshSettingsMCP()
 						}
 						if item.id == SettingsTabSemantic {

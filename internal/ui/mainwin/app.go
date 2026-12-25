@@ -621,6 +621,8 @@ type App struct {
 	settingsMCPAuditHost        string
 	settingsMCPAuditClient      string
 	settingsMCPAuditTime        string
+	settingsMCPSubTab           string
+	settingsMCPAuditLoaded      bool
 	settingsMCPFeedback         string
 	settingsMCPFeedbackErr      bool
 	settingsMCPRootInput        string
