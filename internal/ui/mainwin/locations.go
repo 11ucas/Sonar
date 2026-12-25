@@ -555,7 +555,6 @@ func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
 	for _, entry := range a.orderedSidebarLocationEntries(a.sidebarLocationEntries()) {
 		a.viewSidebarLocationEntry(c, t, entry)
 	}
-	a.viewSidebarAddRemoteDeviceRow(c)
 }
 
 func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, item locations.Item, icon *ui.SVG, iconColor ui.Color, label string) {

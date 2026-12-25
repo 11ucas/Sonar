@@ -541,18 +541,15 @@ func TestSidebarRemoteLocationsReplaceDeviceSelector(t *testing.T) {
 	if tt.HasText("This Machine") || tt.HasText("Switch device") {
 		t.Fatal("top-left device selector should be gone")
 	}
-	for _, want := range []string{"linux-nas", "prod-box", "Add Location or Device…"} {
+	for _, want := range []string{"linux-nas", "prod-box"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected Locations to show %q", want)
 		}
 	}
 
-	if err := tt.Click("Add Location or Device…"); err != nil {
-		t.Fatalf("click Add Device: %v", err)
-	}
-	tt.Frame()
+	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
 	if !app.addHostOpen {
-		t.Fatal("Add Location or Device… should open the unified add modal")
+		t.Fatal("Locations & Devices add button should open the unified add modal")
 	}
 	app.closeHostModal()
 	tt.Frame()

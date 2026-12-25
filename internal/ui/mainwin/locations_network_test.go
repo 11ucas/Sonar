@@ -541,8 +541,8 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	if !tt.HasText("Locations & Devices") || !tt.HasText("Add Location or Device…") {
-		t.Fatalf("expected renamed Locations & Devices section and unified add row; texts=%v", tt.Texts())
+	if !tt.HasText("Locations & Devices") || tt.HasText("Add Location or Device…") {
+		t.Fatalf("expected renamed Locations & Devices section without bottom add row; texts=%v", tt.Texts())
 	}
 
 	// The section header + opens the unified modal with Connect Server selected.
@@ -592,28 +592,6 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	}
 	tt.Frame()
 	if app.addHostKind != "netloc" || !tt.HasText("Connect to Server") || !tt.HasText("Server Address") {
-		t.Fatalf("expected network location form after card switch, kind=%q texts=%v", app.addHostKind, tt.Texts())
-	}
-	app.closeHostModal()
-	tt.Frame()
-
-	// The bottom add row opens the same unified modal, defaulting to devices while
-	// still exposing the Connect Server choice.
-	if err := tt.Click("Add Location or Device…"); err != nil {
-		t.Fatalf("click unified add row: %v", err)
-	}
-	tt.Frame()
-	if !app.addHostOpen || app.addHostKind != "daemon" || app.connectServerModalOpen() {
-		t.Fatalf("expected unified modal from add row on daemon, open=%v kind=%q", app.addHostOpen, app.addHostKind)
-	}
-	if !tt.HasText("Connect Server") || !tt.HasText("Sonar Connect URL") {
-		t.Fatalf("expected unified modal with both location and device choices; texts=%v", tt.Texts())
-	}
-	if err := tt.Click("Connect Server"); err != nil {
-		t.Fatalf("select Connect Server from add row modal: %v", err)
-	}
-	tt.Frame()
-	if app.addHostKind != "netloc" || !tt.HasText("Connect to Server") {
 		t.Fatalf("expected network location form after card switch, kind=%q texts=%v", app.addHostKind, tt.Texts())
 	}
 	app.closeHostModal()

@@ -36,10 +36,13 @@ func TestE2EUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	for _, want := range []string{"Locations & Devices", "Add Location or Device…"} {
+	for _, want := range []string{"Locations & Devices"} {
 		if !tt.HasText(want) {
 			t.Fatalf("sidebar missing %q; texts=%v", want, tt.Texts())
 		}
+	}
+	if tt.HasText("Add Location or Device…") {
+		t.Fatalf("bottom add row should be removed; texts=%v", tt.Texts())
 	}
 
 	// Header + opens the unified modal with all location/device types in one list.
@@ -81,21 +84,4 @@ func TestE2EUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
-	// Sidebar add row opens the same unified modal.
-	if err := tt.Click("Add Location or Device…"); err != nil {
-		t.Fatalf("click sidebar add row: %v", err)
-	}
-	tt.Frame()
-	for _, want := range []string{"Add Location or Device", "Connect Server", "Sonar Connect", "Sonar Connect URL"} {
-		if !tt.HasText(want) {
-			t.Fatalf("modal from sidebar add row missing %q; texts=%v", want, tt.Texts())
-		}
-	}
-	if err := tt.Click("Connect Server"); err != nil {
-		t.Fatalf("select Connect Server from add row modal: %v", err)
-	}
-	tt.Frame()
-	if !tt.HasText("Connect to Server") {
-		t.Fatalf("expected network location form; texts=%v", tt.Texts())
-	}
 }
