@@ -1163,7 +1163,8 @@ func isNotExist(err error) bool {
 	// Remote providers (daemon/SSH/S3) surface missing paths as transport
 	// errors carrying the remote OS message rather than wrapping os.ErrNotExist.
 	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "not exist") || strings.Contains(s, "no such file") || strings.Contains(s, "not found")
+	return strings.Contains(s, "not exist") || strings.Contains(s, "no such file") || strings.Contains(s, "not found") ||
+		strings.Contains(s, "cannot find the file") || strings.Contains(s, "cannot find the path") || strings.Contains(s, "system cannot find")
 }
 
 func hashPath(ctx context.Context, p provider.FileProvider, path string, entry provider.Entry) (provider.HashResult, error) {

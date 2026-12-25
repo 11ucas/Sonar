@@ -673,7 +673,8 @@ func isNotExistError(err error) bool {
 		return true
 	}
 	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "not exist") || strings.Contains(s, "no such file") || strings.Contains(s, "not found")
+	return strings.Contains(s, "not exist") || strings.Contains(s, "no such file") || strings.Contains(s, "not found") ||
+		strings.Contains(s, "cannot find the file") || strings.Contains(s, "cannot find the path") || strings.Contains(s, "system cannot find")
 }
 
 // scanTree walks startAbs and returns matched regular files. covered receives
