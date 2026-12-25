@@ -2,7 +2,6 @@ package mainwin
 
 import (
 	lg "github.com/11ucas/mygo-liquid-glass"
-	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/egoist/mygo/ui"
 )
@@ -12,7 +11,7 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(6, 28, 22, 28).Gap(14).Children(func() {
-			// Grouped card: Language + Device Switch
+			// Grouped card: Language + preferences
 			ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
 				// Language Select row
 				ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
@@ -22,40 +21,6 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 					})
 
 					a.viewLanguageSelect(c)
-				})
-
-				// Divider
-				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
-
-				// Device Switch row
-				switchMode := a.DeviceSwitchMode()
-				hintKey := "settings.device_switch_hint_auto"
-				switch switchMode {
-				case config.DeviceSwitchCurrentWindow:
-					hintKey = "settings.device_switch_hint_cur"
-				case config.DeviceSwitchNewWindow:
-					hintKey = "settings.device_switch_hint_new"
-				}
-				ui.Column(c).FillWidth().Padding(13, 16).Gap(8).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-						ui.Text(c, a.t("settings.device_switch")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary).Grow(1)
-						modeIdx := 0
-						modes := []string{config.DeviceSwitchAuto, config.DeviceSwitchCurrentWindow, config.DeviceSwitchNewWindow}
-						switch switchMode {
-						case config.DeviceSwitchCurrentWindow:
-							modeIdx = 1
-						case config.DeviceSwitchNewWindow:
-							modeIdx = 2
-						}
-						if a.glassSegmented(c, "device-switch", &modeIdx, []string{
-							a.t("settings.device_switch_auto"),
-							a.t("settings.device_switch_current"),
-							a.t("settings.device_switch_new"),
-						}, a.t("settings.device_switch")) {
-							a.SetDeviceSwitchMode(modes[modeIdx])
-						}
-					})
-					ui.Text(c, a.t(hintKey)).FontSize(11.5).TextColor(p.TextMuted)
 				})
 
 				// Divider

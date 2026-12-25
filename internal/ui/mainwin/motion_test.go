@@ -223,30 +223,7 @@ func TestSelectDropdownDevicePopoverAndContextMenuAnimations(t *testing.T) {
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
 
-	// 2. Top-left Device Selector Popover dropdown enter & exit.
-	closedDeviceImg := cloneImage(tt.Image())
-	app.deviceMenuOpen = true
-	tt.Frame()
-	if !tt.FramePending() {
-		t.Fatalf("expected device dropdown enter + chevron rotation to animate")
-	}
-	tt.Advance(60 * time.Millisecond)
-	devMid := cloneImage(tt.Image())
-	tt.Advance(220 * time.Millisecond)
-	if imagesEqual(devMid, tt.Image()) || imagesEqual(closedDeviceImg, tt.Image()) {
-		t.Fatalf("expected device dropdown to animate from mid-frame to settled open state")
-	}
-	app.deviceMenuOpen = false
-	tt.Frame()
-	if !tt.FramePending() {
-		t.Fatalf("expected device dropdown exit animation to run")
-	}
-	tt.Advance(250 * time.Millisecond)
-	if !imagesEqual(closedDeviceImg, tt.Image()) {
-		t.Fatalf("expected device dropdown exit to restore closed frame cleanly")
-	}
-
-	// 3. Right-click PopoverMenu context menu enter & exit.
+	// 2. Right-click PopoverMenu context menu enter & exit.
 	if err := tt.RightClick("alpha.txt"); err != nil {
 		t.Fatalf("right-click alpha.txt: %v", err)
 	}
@@ -419,10 +396,9 @@ func TestSidebarAndPreviewExpandCollapseAnimations(t *testing.T) {
 			openImg := cloneImage(tt.Image())
 
 			// 1. Sidebar collapse via Cmd+B.
-			app.deviceMenuOpen = true
 			app.setSidebarOpen(false)
-			if app.deviceMenuOpen {
-				t.Fatalf("expected setSidebarOpen(false) to close open device popover")
+			if app.showSidebar {
+				t.Fatalf("expected setSidebarOpen(false) to hide sidebar")
 			}
 			app.showSidebar = true
 			tt.Frame()

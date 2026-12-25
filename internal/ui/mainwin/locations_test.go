@@ -118,7 +118,7 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 		t.Fatalf("expected macOS-specific Locations items hidden on non-darwin platform")
 	}
 
-	// Remote host hides local Mac Locations section
+	// Global sidebar keeps local Mac Locations visible while listing remote devices.
 	app.SetChromePlatform("darwin")
 	sshHost := &stubRemoteProvider{
 		id:      "ssh-linux",
@@ -130,8 +130,10 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 	app.eng.Registry.Register(sshHost)
 	app.SelectDevice(sshHost.id, sshHost.homeDir)
 	tt.Frame()
-	if tt.HasText("废纸篓") || tt.HasText("Audio CD") || tt.HasText("iCloud 云盘") {
-		t.Fatalf("expected Locations section hidden on remote host")
+	for _, want := range []string{"废纸篓", "Audio CD", "iCloud 云盘", "linux-box", "添加设备..."} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected global Locations to keep showing %q while viewing remote host", want)
+		}
 	}
 }
 

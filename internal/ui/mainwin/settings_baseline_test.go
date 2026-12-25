@@ -129,7 +129,6 @@ func TestSettingsModalOpenResetsTransientStatePerCategory(t *testing.T) {
 	}
 
 	for _, tab := range tabs {
-		app.deviceMenuOpen = true
 		app.settingsLangOpen = true
 		app.settingsSyncHistoryOpen = true
 		app.settingsSyncHistoryConfigID = "cfg"
@@ -147,9 +146,9 @@ func TestSettingsModalOpenResetsTransientStatePerCategory(t *testing.T) {
 		if !app.settingsOpen || app.settingsTab != tab {
 			t.Fatalf("OpenSettingsModal(%q): open=%v tab=%q", tab, app.settingsOpen, app.settingsTab)
 		}
-		if app.deviceMenuOpen || app.settingsLangOpen || app.syncRulePicker != "" || app.syncDeviceSelectOpen {
-			t.Fatalf("OpenSettingsModal(%q) left transient UI state: deviceMenu=%v lang=%v rule=%q deviceSelect=%v",
-				tab, app.deviceMenuOpen, app.settingsLangOpen, app.syncRulePicker, app.syncDeviceSelectOpen)
+		if app.settingsLangOpen || app.syncRulePicker != "" || app.syncDeviceSelectOpen {
+			t.Fatalf("OpenSettingsModal(%q) left transient UI state: lang=%v rule=%q deviceSelect=%v",
+				tab, app.settingsLangOpen, app.syncRulePicker, app.syncDeviceSelectOpen)
 		}
 		if app.settingsSyncHistoryOpen || app.settingsSyncHistoryConfigID != "" ||
 			app.settingsSyncHistoryPath != "" || app.settingsSyncHistoryIsDir ||

@@ -46,7 +46,6 @@ func (a *App) updateState() updater.State {
 
 // OpenSettingsModal opens the unified two-pane Settings modal on the requested category tab.
 func (a *App) OpenSettingsModal(tab string) {
-	a.deviceMenuOpen = false
 	a.settingsTab = normalizeSettingsTab(tab)
 	a.settingsLangOpen = false
 	a.icloudSettingsErr = ""

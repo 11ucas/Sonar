@@ -294,7 +294,7 @@ func (a *App) openICloudSidebarEntry(t *Tab) {
 		a.openICloudEnableModal(t, a.localICloudRootDir(), "", false)
 		return
 	}
-	a.navigateTo(t, provider.LocalHostID, a.icloudStatus.RootDir, "")
+	a.navigateSidebarLocation(t, provider.LocalHostID, a.icloudStatus.RootDir)
 }
 
 func (a *App) openICloudEnableModal(t *Tab, targetPath, selectFile string, openInNewTab bool) {
@@ -479,13 +479,13 @@ func (a *App) handleICloudDirError(hostID provider.HostID, dir string, err error
 }
 
 func (a *App) viewSidebarICloudRow(c *ui.Context, t *Tab) {
-	if t == nil || t.HostID != provider.LocalHostID || !a.showICloudSection() {
+	if t == nil || !a.showICloudSection() {
 		return
 	}
 	p := a.palette
 	rootDir := a.icloudRootDir()
-	cleanCurDir := cleanPathForHost(t.HostID, t.Dir)
-	active := a.icloudActive() && t.CategoryID == "" && cleanCurDir == cleanPathForHost(t.HostID, rootDir)
+	cleanCurDir := cleanPathForHost(provider.LocalHostID, t.Dir)
+	active := a.icloudActive() && t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" && !t.workspaceCtxValid() && cleanCurDir == cleanPathForHost(provider.LocalHostID, rootDir)
 
 	row := ui.Row(c.Key("sidebar:icloud:drive")).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
 	targetBg := transparentOf(p.BgHover)
@@ -549,7 +549,7 @@ func (a *App) viewSidebarICloudRow(c *ui.Context, t *Tab) {
 			}
 		}, a.contextMenuOptions())
 	}
-	if row.Clicked() {
+	if row.Clicked() && t != nil {
 		a.openICloudSidebarEntry(t)
 	}
 }

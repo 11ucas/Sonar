@@ -98,6 +98,7 @@ func TestS3EditableFavoritesMenusLabelsAndValidation(t *testing.T) {
 	app, eng := newS3FavoritesTestApp(t)
 	hostID := provider.HostID("s3-fav")
 	tt := ui.NewTester(app.View, 1280, 800)
+	app.setSidebarRemoteExpanded(hostID, true)
 	tt.Frame()
 
 	if !tt.HasText("Home") {
@@ -214,6 +215,8 @@ func TestSSHProbedFavoritesPersistAndResetReprobes(t *testing.T) {
 	cfg := config.Default()
 	cfg.Language = i18n.LangZH
 	cfg.IndexRoots = []string{localDir}
+	cfg.FavoritesInitialized = true
+	cfg.Favorites = nil
 	eng, err := engine.New(cfg, engine.Options{
 		DBPath:         ":memory:",
 		IdentityDir:    t.TempDir(),
@@ -253,6 +256,7 @@ func TestSSHProbedFavoritesPersistAndResetReprobes(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 	app.SelectDevice(host.id, host.homeDir)
+	app.setSidebarRemoteExpanded(host.id, true)
 	tt.Frame()
 
 	if host.probeCalls != 1 {
@@ -359,6 +363,7 @@ func TestSSHProbeFailureRetriesOnNextConnectionAndUserEditWins(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 	app.SelectDevice(host.id, host.homeDir)
+	app.setSidebarRemoteExpanded(host.id, true)
 	tt.Frame()
 	if host.probeCalls != 1 {
 		t.Fatalf("probe calls = %d, want 1", host.probeCalls)
@@ -404,6 +409,7 @@ func TestSSHProbeFailureRetriesOnNextConnectionAndUserEditWins(t *testing.T) {
 	var queued []func()
 	app.favoriteAsyncFn = func(fn func()) { queued = append(queued, fn) }
 	app.SelectDevice(resetHost.id, resetHost.homeDir)
+	app.setSidebarRemoteExpanded(resetHost.id, true)
 	tt.Frame()
 	if len(queued) != 1 {
 		t.Fatalf("expected one queued probe, got %d", len(queued))

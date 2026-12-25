@@ -33,35 +33,30 @@ func (a *App) viewSidebar(c *ui.Context) {
 			}
 		})
 
-		// Pinned Device Selector positioned cleanly below the window chrome bar
-		ui.Box(c).FillWidth().Padding(2, 8, 6, 8).Children(func() {
-			a.viewDeviceSelector(c)
-		})
-
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(0, 8, 16, 8).Gap(2).Children(func() {
-				// FAVORITES (also drag-and-drop move/transfer targets; drop folders onto header to pin!)
+				// FAVORITES (local machine; remote device favorites live under Locations)
 				favHeader := a.sidebarSectionLabel(c.Key("sidebar:fav-header"), a.t("sidebar.favorites"))
-				canEditFavorites := a.canEditFavoritesForHost(t.HostID)
-				if payload, over := ui.DragOver[DragPayload](favHeader); canEditFavorites && over && len(a.payloadFavoriteDirsForHost(t, payload)) > 0 {
+				canEditFavorites := a.canEditFavoritesForHost(provider.LocalHostID)
+				if payload, over := ui.DragOver[DragPayload](favHeader); canEditFavorites && over && len(a.payloadLocalDirs(payload)) > 0 {
 					favHeader.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 				}
 				if payload, ok := ui.Drop[DragPayload](favHeader); canEditFavorites && ok {
-					for _, dir := range a.payloadFavoriteDirsForHost(t, payload) {
-						a.addFavoriteForHost(t.HostID, dir)
+					for _, dir := range a.payloadLocalDirs(payload) {
+						a.addFavoriteForHost(provider.LocalHostID, dir)
 					}
 				}
 				if canEditFavorites {
 					favHeader.PopoverMenu(func(m *ui.Menu) {
 						if m.Item(a.t("menu.reset_favorites")).Chosen() {
-							a.resetDefaultFavoritesForHost(t.HostID)
+							a.resetDefaultFavoritesForHost(provider.LocalHostID)
 						}
 					}, a.contextMenuOptions())
 				}
 
 				a.viewSidebarRecentRow(c, t)
 
-				favorites, favoritesLoading := a.favoritesForHost(t.HostID)
+				favorites, favoritesLoading := a.favoritesForHost(provider.LocalHostID)
 				canReorderFavs := canEditFavorites && !favoritesLoading && len(favorites) > 1
 				if canReorderFavs {
 					a.favDrag.beginFrame(c, favorites)
@@ -76,13 +71,14 @@ func (a *App) viewSidebar(c *ui.Context) {
 				for idx, fav := range favorites {
 					favIdx := idx
 					favItem := fav
-					active := t.CategoryID == "" && samePathForHost(t.HostID, t.Dir, favItem.Path)
-					row := a.sidebarRowWithBadge(c.Key("sidebar:fav:"+string(t.HostID)+":"+favItem.Path), favItem.Icon, favoriteIconColorForKind(p, favItem.Kind), a.favoriteDisplayLabelForHost(t.HostID, favItem), a.favoriteHomeBadgeForHost(t.HostID, favItem), 0, false, active, ui.Color{}).
+					active := t.CategoryID == "" && t.HostID == provider.LocalHostID && !t.workspaceCtxValid() &&
+						samePathForHost(provider.LocalHostID, t.Dir, favItem.Path)
+					row := a.sidebarRowWithBadge(c.Key("sidebar:fav:"+string(provider.LocalHostID)+":"+favItem.Path), favItem.Icon, favoriteIconColorForKind(p, favItem.Kind), a.favoriteDisplayLabelForHost(provider.LocalHostID, favItem), a.favoriteHomeBadgeForHost(provider.LocalHostID, favItem), 0, false, active, ui.Color{}).
 						Drag(SidebarDragPayload{
 							Kind:   SidebarDragFavorite,
-							HostID: t.HostID,
+							HostID: provider.LocalHostID,
 							Path:   favItem.Path,
-							Name:   a.favoriteDisplayLabelForHost(t.HostID, favItem),
+							Name:   a.favoriteDisplayLabelForHost(provider.LocalHostID, favItem),
 						})
 					if canReorderFavs {
 						step := a.favDrag.effectiveStep()
@@ -146,13 +142,13 @@ func (a *App) viewSidebar(c *ui.Context) {
 						row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 					}
 					if payload, ok := ui.Drop[DragPayload](row); ok {
-						a.handleDropToDir(payload, t.HostID, favItem.Path)
+						a.handleDropToDir(payload, provider.LocalHostID, favItem.Path)
 					}
 					row.PopoverMenu(func(m *ui.Menu) {
-						a.buildFavoriteContextMenu(m, favItem, t.HostID, favIdx, len(favorites))
+						a.buildFavoriteContextMenu(m, favItem, provider.LocalHostID, favIdx, len(favorites))
 					}, a.contextMenuOptions())
 					if row.Clicked() {
-						a.navigateTo(t, t.HostID, favItem.Path, "")
+						a.navigateSidebarLocation(t, provider.LocalHostID, favItem.Path)
 					}
 				}
 				if canReorderFavs && releasedFavPath != "" {
@@ -164,11 +160,8 @@ func (a *App) viewSidebar(c *ui.Context) {
 					*a.favDrag.rowOffset(releasedFavPath) = ui.Point{}
 					if targetIdx != startIdx {
 						oldFavs := append([]favoriteItem(nil), favorites...)
-						if a.moveFavoriteToIndexForHost(t.HostID, releasedFavPath, targetIdx) {
+						if a.moveFavoriteToIndexForHost(provider.LocalHostID, releasedFavPath, targetIdx) {
 							newFavs := a.favorites
-							if t.HostID != provider.LocalHostID {
-								newFavs, _ = a.favoritesForHost(t.HostID)
-							}
 							a.favDrag.seedReorderTransition(oldFavs, newFavs, releasedFavPath, releasedFavVisualY, step)
 							a.favDrag.skipDraggablePath = releasedFavPath
 							c.AnimationFrame()
@@ -189,7 +182,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 								ui.Text(c, a.t("sidebar.favorites_reset")).FontSize(11).FontWeight(500).TextColor(p.AccentInfo)
 							})
 							if resetBtn.Clicked() {
-								a.resetDefaultFavoritesForHost(t.HostID)
+								a.resetDefaultFavoritesForHost(provider.LocalHostID)
 							}
 						}
 					})
@@ -400,130 +393,6 @@ func (a *App) viewWinLinuxControls(c *ui.Context) {
 		if closeBtn.Clicked() {
 			a.closeWindow()
 		}
-	})
-}
-
-func (a *App) viewDeviceSelector(c *ui.Context) {
-	p := a.palette
-	curHost := a.currentHostInfo()
-
-	selectorBtn := ui.Row(c.Key("device-selector-trigger")).FillWidth().Height(32).PaddingX(9).Gap(7).
-		AlignItems(ui.Center).Radius(7).
-		Cursor(ui.CursorPointer)
-	a.glassTooltip(c, selectorBtn, a.t("device.selector_tip"))
-
-	targetBg := p.BgHover
-	targetBorder := p.BorderSubtle
-	if a.deviceMenuOpen {
-		targetBg = p.BgActive
-		targetBorder = p.BorderStrong
-	} else if selectorBtn.Hovered() {
-		targetBg = p.BgActive
-		targetBorder = p.BorderDefault
-	}
-	triggerBg := selectorBtn.AnimateColor("bg", targetBg, hoverColorAnim)
-	triggerBorder := selectorBtn.AnimateColor("border", targetBorder, hoverColorAnim)
-
-	selectorBtn.Background(triggerBg).Border(1, triggerBorder).Children(func() {
-		ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
-		ui.Text(c, a.hostDisplayName(curHost)).FontSize(12.5).FontWeight(600).
-			TextColor(p.TextPrimary).SingleLine().TruncateMiddle().Grow(1)
-		if curHost.Kind == "daemon" {
-			a.viewConnectionPathBadge(c, curHost.Path)
-		}
-		a.viewAnimatedChevron(c, "device-selector-chevron", a.deviceMenuOpen, 12, p.TextMuted)
-	})
-	if selectorBtn.Clicked() {
-		a.deviceMenuOpen = !a.deviceMenuOpen
-	}
-
-	ui.PopoverBase(c, selectorBtn, &a.deviceMenuOpen, func(panel ui.Element) {
-		panel.MinWidth(max(selectorBtn.Bounds().W, 220)).MaxWidth(280).
-			Margin(4, 0, 0, 0).Padding(5).Radius(8).
-			Transition(dropdownTransition)
-		a.styleGlassPanel(panel)
-
-		ui.Column(c).FillWidth().Gap(2).Children(func() {
-			for _, h := range a.eng.Registry.Hosts() {
-				host := h
-				isActive := host.ID == curHost.ID
-				dotColor := p.TextMuted
-				if host.Online {
-					dotColor = p.AccentSuccess
-				}
-				row := ui.Row(c.Key("device-row:" + host.ID)).FillWidth().Height(32).PaddingX(6).Gap(4).AlignItems(ui.Center).Radius(6)
-				targetRowBg := transparentOf(p.BgHover)
-				targetTextCol := p.TextSecondary
-				weight := 400
-				if isActive {
-					targetRowBg = popupSelectedBackground(p)
-					targetTextCol = p.TextPrimary
-					weight = 500
-				} else if row.Hovered() {
-					targetRowBg = popupHoverBackground(p)
-					targetTextCol = p.TextPrimary
-				}
-				rowBg := row.AnimateColor("bg", targetRowBg, hoverColorAnim)
-				textCol := row.AnimateColor("fg", targetTextCol, hoverColorAnim)
-				if rowBg.A > 0 {
-					row.Background(rowBg)
-				}
-				row.Children(func() {
-					itemBtn := ui.Row(c).Grow(1).MinWidth(0).FillHeight().Gap(7).
-						AlignItems(ui.Center).Cursor(ui.CursorPointer).Children(func() {
-						ui.Box(c).Size(6, 6).Radius(99).Background(dotColor)
-						ui.Icon(c, theme.IconDevice).Size(14, 14).TextColor(p.IconCyan)
-						ui.Text(c, a.hostDisplayName(host)).FontSize(12.5).FontWeight(weight).
-							TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
-						a.viewDeviceKindBadge(c, host.Kind, host.Badge)
-						if host.Kind == "daemon" {
-							a.viewConnectionPathBadge(c, host.Path)
-						}
-						if isActive {
-							ui.Text(c, "✓").FontSize(11.5).FontWeight(600).TextColor(p.TextPrimary)
-						}
-					})
-					if itemBtn.Clicked() {
-						a.SelectDevice(host.ID, host.HomeDir)
-					}
-
-					if host.ID != provider.LocalHostID {
-						rmBtn := ui.Box(c).Padding(3).Radius(4).Cursor(ui.CursorPointer).
-							Role(ui.RoleButton).Label(a.t("device.remove_host"))
-						a.glassTooltip(c, rmBtn, a.t("device.remove_host"))
-						rmBtn.Children(func() {
-							ui.Icon(c, theme.IconClose).Size(11, 11).TextColor(p.TextMuted)
-						})
-						if rmBtn.Clicked() {
-							a.confirmRemoveRemoteHost(host.ID, a.hostDisplayName(host))
-						}
-					}
-				})
-			}
-
-			// Divider
-			ui.Box(c).FillWidth().Height(1).Margin(3, 4).Background(p.BorderSubtle)
-
-			// Bottom option: Add Device
-			addRow := ui.Row(c.Key("device-add-row")).FillWidth().Height(30).PaddingX(8).Gap(8).
-				AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
-			targetAddBg := transparentOf(p.BgHover)
-			if addRow.Hovered() {
-				targetAddBg = popupHoverBackground(p)
-			}
-			addBg := addRow.AnimateColor("bg", targetAddBg, hoverColorAnim)
-			if addBg.A > 0 {
-				addRow.Background(addBg)
-			}
-			addRow.Children(func() {
-				ui.Icon(c, theme.IconPlus).Size(14, 14).TextColor(p.TextSecondary)
-				ui.Text(c, a.t("device.add_device")).FontSize(12.5).TextColor(p.TextPrimary).SingleLine().Grow(1)
-			})
-			if addRow.Clicked() {
-				a.deviceMenuOpen = false
-				a.openAddHostModal()
-			}
-		})
 	})
 }
 

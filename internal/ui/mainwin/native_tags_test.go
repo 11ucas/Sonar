@@ -493,3 +493,35 @@ func TestNativeTagTopbarInlineSearch(t *testing.T) {
 		t.Fatalf("closing empty native tag search should not reload category: gen before=%d after=%d", genBefore, tab.CategoryGen)
 	}
 }
+
+func TestNativeTagSidebarStaysLocalOnRemoteHost(t *testing.T) {
+	app, eng, _, _ := newNativeTagUIApp(t)
+	host := &stubRemoteProvider{
+		id: "ssh-remote", name: "remote-box", kind: "ssh",
+		homeDir: "/home/remote", online: true,
+		entries: []provider.Entry{{HostID: "ssh-remote", Path: "/home/remote/a.txt", Name: "a.txt"}},
+	}
+	eng.Registry.Register(host)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	if !tt.HasText("Known tags") || !tt.HasText("#Work") {
+		t.Fatal("expected local native tag sidebar")
+	}
+
+	app.SelectDevice(host.id, host.homeDir)
+	tt.Frame()
+	if app.curTab().HostID != host.id {
+		t.Fatalf("expected remote tab, got %s", app.curTab().HostID)
+	}
+	if !tt.HasText("#Work") {
+		t.Fatal("local native tag sidebar should stay visible on remote host")
+	}
+	if err := tt.Click("#Work"); err != nil {
+		t.Fatalf("click local tag from remote host: %v", err)
+	}
+	tt.Frame()
+	tab := app.curTab()
+	if tab.HostID != provider.LocalHostID || !tab.nativeTagView() || tab.NativeTagKey != "work" {
+		t.Fatalf("expected local native tag collection, got host=%s tag=%q view=%v", tab.HostID, tab.NativeTagKey, tab.nativeTagView())
+	}
+}

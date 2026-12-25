@@ -31,10 +31,7 @@ type macVolumeInfo struct {
 	FreeBytes  uint64
 }
 
-func (a *App) showLocationsSection(t *Tab) bool {
-	if t == nil || t.HostID != provider.LocalHostID {
-		return false
-	}
+func (a *App) showLocationsSection(_ *Tab) bool {
 	switch a.effectivePlatform() {
 	case "darwin", "windows", "linux":
 		return true
@@ -550,18 +547,20 @@ func (a *App) trashDroppedPaths(t *Tab, paths []string) {
 }
 
 func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
-	if !a.showLocationsSection(t) {
+	if a.showLocationsSection(t) {
+		if a.effectivePlatform() != "darwin" {
+			a.viewSidebarPlatformLocationsSection(c, t)
+		} else {
+			a.viewSidebarDarwinLocations(c, t)
+		}
+	} else {
 		a.sidebarSectionLabel(c.Key("sidebar:locations-header"), a.t("sidebar.locations"))
-		a.viewSidebarSpaceRow(c, t)
-		return
 	}
+	a.viewSidebarRemoteLocations(c, t)
+	a.viewSidebarSpaceRow(c, t)
+}
 
-	if a.effectivePlatform() != "darwin" {
-		a.viewSidebarPlatformLocationsSection(c, t)
-		a.viewSidebarSpaceRow(c, t)
-		return
-	}
-
+func (a *App) viewSidebarDarwinLocations(c *ui.Context, t *Tab) {
 	a.viewSidebarLocationsHeader(c)
 
 	// 1. iCloud Drive
@@ -586,16 +585,13 @@ func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
 	if td := a.trashDir(); td != "" {
 		a.viewSidebarTrashRow(c, t, td)
 	}
-
-	// 5. Sonar Space is global across hosts and always sits at the bottom.
-	a.viewSidebarSpaceRow(c, t)
 }
 
 func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, item locations.Item, icon *ui.SVG, iconColor ui.Color, label string) {
 	p := a.palette
 	dirPath := item.Path
 	cleanTarget := cleanPathForHost(provider.LocalHostID, dirPath)
-	active := t.CategoryID == "" && cleanPathForHost(t.HostID, t.Dir) == cleanTarget
+	active := t.CategoryID == "" && t.HostID == provider.LocalHostID && !t.workspaceCtxValid() && cleanPathForHost(provider.LocalHostID, t.Dir) == cleanTarget
 	isWindows := a.effectivePlatform() == "windows"
 	canDisconnect := isWindows && item.Kind == locations.KindNetwork && item.VolumeTag != ""
 	canEject := isWindows && (item.Kind == locations.KindRemovable || item.Kind == locations.KindOptical) && item.VolumeTag != ""
@@ -704,14 +700,14 @@ func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, item locations.It
 			a.ejectPlatformVolume(item)
 		}
 	} else if row.Clicked() {
-		a.navigateTo(t, provider.LocalHostID, dirPath, "")
+		a.navigateSidebarLocation(t, provider.LocalHostID, dirPath)
 	}
 }
 
 func (a *App) viewSidebarVolumeRow(c *ui.Context, t *Tab, vol macVolumeInfo, icon *ui.SVG) {
 	p := a.palette
 	cleanTarget := cleanPathForHost(provider.LocalHostID, vol.Path)
-	active := t.CategoryID == "" && cleanPathForHost(t.HostID, t.Dir) == cleanTarget
+	active := t.CategoryID == "" && t.HostID == provider.LocalHostID && !t.workspaceCtxValid() && cleanPathForHost(provider.LocalHostID, t.Dir) == cleanTarget
 
 	rowH := float32(30)
 	if vol.TotalBytes > 0 {
@@ -788,7 +784,7 @@ func (a *App) viewSidebarVolumeRow(c *ui.Context, t *Tab, vol macVolumeInfo, ico
 	if ejectClicked {
 		a.ejectMacVolume(vol)
 	} else if row.Clicked() {
-		a.navigateTo(t, provider.LocalHostID, vol.Path, "")
+		a.navigateSidebarLocation(t, provider.LocalHostID, vol.Path)
 	}
 }
 
@@ -840,7 +836,7 @@ func (a *App) viewSidebarTrashRow(c *ui.Context, t *Tab, td string) {
 	}, a.contextMenuOptions())
 
 	if row.Clicked() {
-		a.navigateTo(t, provider.LocalHostID, td, "")
+		a.navigateSidebarLocation(t, provider.LocalHostID, td)
 	}
 }
 
