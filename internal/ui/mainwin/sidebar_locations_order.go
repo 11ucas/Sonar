@@ -14,7 +14,6 @@ const (
 	sidebarAppResourceLocationID = "appres:wechat"
 	sidebarTrashLocationID       = "trash"
 	sidebarInAppTrashLocationID  = "trash:inapp"
-	sidebarSpaceLocationID       = "space"
 )
 
 type sidebarLocationEntryKind int
@@ -28,7 +27,6 @@ const (
 	sidebarLocationInAppTrash
 	sidebarLocationExternalTrash
 	sidebarLocationRemote
-	sidebarLocationSpace
 )
 
 type sidebarLocationEntry struct {
@@ -102,7 +100,6 @@ func (a *App) sidebarLocationEntries() []sidebarLocationEntry {
 			Host: host,
 		})
 	}
-	entries = append(entries, sidebarLocationEntry{ID: sidebarSpaceLocationID, Kind: sidebarLocationSpace})
 	return entries
 }
 
@@ -356,8 +353,6 @@ func (a *App) viewSidebarLocationEntry(c *ui.Context, t *Tab, entry sidebarLocat
 		a.viewSidebarExternalTrashRow(c, entry.Location, icon, iconColor, a.locationDisplayLabel(entry.Location))
 	case sidebarLocationRemote:
 		a.viewSidebarRemoteHostRow(c, t, entry.Host)
-	case sidebarLocationSpace:
-		a.viewSidebarSpaceRow(c, t)
 	}
 }
 
