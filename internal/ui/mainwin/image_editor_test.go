@@ -121,7 +121,7 @@ func TestPreviewFABEditEntryAndAvailability(t *testing.T) {
 	animPath := filepath.Join(tmp, "anim.gif")
 	animStat, _ := os.Stat(animPath)
 	animEntry := provider.Entry{HostID: provider.LocalHostID, Path: animPath, Name: "anim.gif", Ext: ".gif", MimeType: "image/gif", ModTime: animStat.ModTime(), Size: animStat.Size()}
-	apt := &PreviewTab{HostID: provider.LocalHostID, Path: animEntry.Path, Plan: preview.Plan{PluginID: "sonar.media", Entry: animEntry}}
+	apt := &PreviewTab{HostID: provider.LocalHostID, Path: animEntry.Path, Plan: preview.Plan{Kind: preview.KindNativeImage, Entry: animEntry}}
 	info, _ := app.eng.Preview.InspectLocalImage(provider.LocalHostID, animEntry.Path)
 	apt.ImageEditInspected = true
 	apt.ImageEditInspectKey = app.previewImageEditInspectionKey(apt)
@@ -130,11 +130,11 @@ func TestPreviewFABEditEntryAndAvailability(t *testing.T) {
 	if enabled, reason := app.previewImageEditAvailability(apt); enabled || reason != imageedit.ReasonAnimated {
 		t.Fatalf("expected animated disabled, got %v %q", enabled, reason)
 	}
-	remote := &PreviewTab{HostID: provider.HostID("ssh:remote"), Path: "/remote/a.png", Plan: preview.Plan{PluginID: "sonar.media", Entry: provider.Entry{HostID: provider.HostID("ssh:remote"), Path: "/remote/a.png", Name: "a.png", Ext: ".png", MimeType: "image/png"}}}
+	remote := &PreviewTab{HostID: provider.HostID("ssh:remote"), Path: "/remote/a.png", Plan: preview.Plan{Kind: preview.KindNativeImage, Entry: provider.Entry{HostID: provider.HostID("ssh:remote"), Path: "/remote/a.png", Name: "a.png", Ext: ".png", MimeType: "image/png"}}}
 	if enabled, reason := app.previewImageEditAvailability(remote); enabled || reason != imageedit.ReasonLocalOnly {
 		t.Fatalf("expected remote disabled, got %v %q", enabled, reason)
 	}
-	svg := &PreviewTab{HostID: provider.LocalHostID, Path: "/tmp/a.svg", Plan: preview.Plan{PluginID: "sonar.media", Entry: provider.Entry{HostID: provider.LocalHostID, Path: "/tmp/a.svg", Name: "a.svg", Ext: ".svg", MimeType: "image/svg+xml"}}}
+	svg := &PreviewTab{HostID: provider.LocalHostID, Path: "/tmp/a.svg", Plan: preview.Plan{Kind: preview.KindNativeImage, Entry: provider.Entry{HostID: provider.LocalHostID, Path: "/tmp/a.svg", Name: "a.svg", Ext: ".svg", MimeType: "image/svg+xml"}}}
 	if enabled, reason := app.previewImageEditAvailability(svg); enabled || reason != imageedit.ReasonUnsupported {
 		t.Fatalf("expected svg disabled, got %v %q", enabled, reason)
 	}
@@ -330,7 +330,10 @@ func TestSavedFileRefreshesOpenPreviewTab(t *testing.T) {
 	if pt == nil {
 		t.Fatal("no preview tab")
 	}
-	oldToken := pt.Plan.Token
+	if pt.nativeImage == nil || pt.nativeImage.status != nativeImageReady || pt.nativeImage.width != 4 || pt.nativeImage.height != 3 {
+		t.Fatalf("expected ready native preview 4x3, got %+v", pt.nativeImage)
+	}
+	oldDoc := pt.nativeImage
 	// Simulate an editor overwrite with different dimensions/bytes.
 	info, err := app.eng.Preview.OpenImageEditor(provider.LocalHostID, path)
 	if err != nil {
@@ -341,8 +344,11 @@ func TestSavedFileRefreshesOpenPreviewTab(t *testing.T) {
 	}
 	app.eng.Preview.CloseImageEditor(info.SessionID)
 	app.refreshPreviewTabsForSavedFile(provider.LocalHostID, path)
-	if pt.Plan.Token == oldToken {
-		t.Fatal("expected preview tab to receive a fresh token after saved file refresh")
+	if pt.nativeImage == oldDoc || pt.nativeImage == nil || pt.nativeImage.status != nativeImageReady {
+		t.Fatalf("expected native image preview to reload after saved file refresh, got %+v", pt.nativeImage)
+	}
+	if pt.nativeImage.width != 8 || pt.nativeImage.height != 6 {
+		t.Fatalf("refreshed native image dims = %dx%d, want 8x6", pt.nativeImage.width, pt.nativeImage.height)
 	}
 	if pt.Plan.Entry.Size == ent.Size {
 		t.Fatal("expected preview entry size to update after save")

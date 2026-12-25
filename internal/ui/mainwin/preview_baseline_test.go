@@ -57,17 +57,17 @@ func TestPreviewRoutingPredicatesAndWidthMatrix(t *testing.T) {
 	if got := (&PreviewTab{Path: "/a/b.txt"}).Title(); got != "b.txt" {
 		t.Errorf("path base title = %q, want b.txt", got)
 	}
-	media := &PreviewTab{Plan: preview.Plan{PluginID: "sonar.media", Entry: provider.Entry{
+	media := &PreviewTab{Plan: preview.Plan{Kind: preview.KindNativeImage, Entry: provider.Entry{
 		HostID: provider.LocalHostID, Path: filepath.Join(tmp, "pic.png"), Ext: ".png",
 	}}}
-	if !media.isRasterImage() || !media.isMediaImage() {
-		t.Fatal("local png media tab should be a raster/media image")
+	if !media.isRasterImage() || !media.isNativeImage() || media.needsWebView() {
+		t.Fatal("local png native image tab should be a raster/native image without WebView")
 	}
-	video := &PreviewTab{Plan: preview.Plan{PluginID: "sonar.media", Entry: provider.Entry{
+	video := &PreviewTab{Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.media", Entry: provider.Entry{
 		HostID: provider.LocalHostID, Path: filepath.Join(tmp, "clip.mp4"), Ext: ".mp4",
 	}}}
-	if video.isRasterImage() || video.isMediaImage() {
-		t.Fatal("video should not be classified as raster/media image")
+	if video.isRasterImage() || video.isNativeImage() || !video.needsWebView() {
+		t.Fatal("video should stay a sonar.media WebView, not a native image")
 	}
 	if !(&PreviewTab{Plan: preview.Plan{PluginID: "sonar.archive"}}).isArchive() {
 		t.Fatal("sonar.archive tab should report isArchive")
@@ -123,7 +123,8 @@ func TestPreviewRoutingPredicatesAndWidthMatrix(t *testing.T) {
 		{"webview-table", nil, &PreviewTab{Path: baseEntry("a.csv").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.table", Entry: baseEntry("a.csv")}}, PreviewTierWide},
 		{"webview-excel", nil, &PreviewTab{Path: baseEntry("a.xlsx").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.excel", Entry: baseEntry("a.xlsx")}}, PreviewTierWide},
 		{"webview-word", nil, &PreviewTab{Path: baseEntry("a.docx").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.word", Entry: baseEntry("a.docx")}}, PreviewTierWide},
-		{"webview-media", nil, &PreviewTab{Path: baseEntry("a.png").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.media", Entry: baseEntry("a.png")}}, PreviewTierStandard},
+		{"native-image", nil, &PreviewTab{Path: baseEntry("a.png").Path, Plan: preview.Plan{Kind: preview.KindNativeImage, Entry: baseEntry("a.png")}}, PreviewTierStandard},
+		{"webview-media", nil, &PreviewTab{Path: baseEntry("clip.mp4").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.media", Entry: baseEntry("clip.mp4")}}, PreviewTierStandard},
 		{"webview-archive-metadata", nil, &PreviewTab{Path: baseEntry("a.zip").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.archive", Entry: baseEntry("a.zip")}}, PreviewTierNarrow},
 		{"webview-archive-inner", nil, &PreviewTab{Path: baseEntry("inner.txt").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.archive", Entry: baseEntry("inner.txt")}}, PreviewTierStandard},
 		{"webview-other", nil, &PreviewTab{Path: baseEntry("a.bin").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "third.party", Entry: baseEntry("a.bin")}}, PreviewTierStandard},

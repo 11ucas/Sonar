@@ -728,6 +728,19 @@ var enMessages = map[string]string{
 	"preview.fab_zoom_in":              "Zoom in",
 	"preview.fab_rotate":               "Rotate 90°",
 
+	// Native image preview states
+	"preview.image_unsupported_title":      "Preview isn't supported for this image",
+	"preview.image_unsupported_desc":       "Native preview doesn't support %s files yet",
+	"preview.image_animated_desc":          "Animated %s files aren't supported by native preview yet",
+	"preview.image_too_large_title":        "This image is too large to preview",
+	"preview.image_too_large_desc":         "%d × %d exceeds the 100 MP or 32,768 px limit",
+	"preview.image_too_large_desc_generic": "The image exceeds the 100 MP or 32,768 px limit",
+	"preview.image_decode_failed_title":    "Couldn't decode this image",
+	"preview.image_decode_failed_desc":     "The file may be corrupted or isn't a valid image",
+	"preview.image_read_failed_title":      "Couldn't read this image",
+	"preview.image_read_failed_desc":       "Check permissions or the connection, then try again",
+	"preview.image_retry":                  "Retry",
+
 	// Image editor
 	"preview.fab_edit":                    "Edit",
 	"preview.fab_edit_format":             "This image format can't be edited yet",
@@ -3037,6 +3050,19 @@ var zhMessages = map[string]string{
 	"preview.fab_zoom_out":             "缩小",
 	"preview.fab_zoom_in":              "放大",
 	"preview.fab_rotate":               "旋转 90°",
+
+	// Native image preview states
+	"preview.image_unsupported_title":      "暂不支持预览此图片",
+	"preview.image_unsupported_desc":       "%s 格式暂不支持原生预览",
+	"preview.image_animated_desc":          "动图（%s）暂不支持原生预览",
+	"preview.image_too_large_title":        "图片过大，无法预览",
+	"preview.image_too_large_desc":         "%d × %d，超过 1 亿像素或最长边 32768 像素的上限",
+	"preview.image_too_large_desc_generic": "图片超过 1 亿像素或最长边 32768 像素的上限",
+	"preview.image_decode_failed_title":    "无法解码此图片",
+	"preview.image_decode_failed_desc":     "文件可能已损坏，或不是有效的图片",
+	"preview.image_read_failed_title":      "读取图片失败",
+	"preview.image_read_failed_desc":       "请检查访问权限或网络连接后重试",
+	"preview.image_retry":                  "重试",
 
 	// Image editor
 	"preview.fab_edit":                    "编辑",

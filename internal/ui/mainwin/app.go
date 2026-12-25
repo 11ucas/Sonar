@@ -464,6 +464,7 @@ type App struct {
 
 	// Shared Preview counters & transient drag-drop state (split trees live per directory Tab)
 	thumbs                 *ThumbCache
+	nativeImageCache       *nativeImageCache
 	appNames               *appNameCache
 	nextPreviewID          uint64
 	wvClock                uint64

@@ -71,6 +71,10 @@ type PreviewTab struct {
 	NativeWrap            bool
 	nativeFocus           bool
 	nativeCode            *nativeCodeDoc
+	nativeImage           *nativeImageDoc
+	nativeImageViewW      float32
+	nativeImageViewH      float32
+	nativeImageViewDPR    float32
 	command               *commandTabState // non-nil for read-only command output tabs
 	ToolbarSearchOpen     bool
 	ToolbarSearchID       string
@@ -177,29 +181,17 @@ func (a *App) previewTabIsMetadataOnly(pt *PreviewTab) bool {
 	return a.isArchiveEntry(pt.Plan.Entry)
 }
 
-// isMediaImage reports whether pt is an image handled by the built-in
-// media plugin (video and audio keep their own page controls and the
-// top toolbar).
-func (pt *PreviewTab) isMediaImage() bool {
-	if pt == nil || pt.Plan.PluginID != "sonar.media" {
-		return false
-	}
-	ent := pt.Plan.Entry
-	if ent.Path == "" || ent.IsDir || ent.IsCloudOnly() {
-		return false
-	}
-	mime := strings.ToLower(ent.MimeType)
-	if strings.HasPrefix(mime, "video/") || strings.HasPrefix(mime, "audio/") {
-		return false
-	}
-	if strings.HasPrefix(mime, "image/") {
-		return true
-	}
-	switch strings.ToLower(ent.Ext) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico":
-		return true
-	}
-	return false
+// isNativeImage reports whether pt is an image rendered by the built-in
+// native MyGo image preview (replacing the former sonar.media image
+// WebView; video and audio keep their own page controls and top toolbar).
+func (pt *PreviewTab) isNativeImage() bool {
+	return pt != nil && pt.Plan.Kind == preview.KindNativeImage
+}
+
+// nativeImageReady reports whether pt's native image preview has a bitmap
+// ready to show (as opposed to loading or an unsupported/error card).
+func (pt *PreviewTab) nativeImageReady() bool {
+	return pt != nil && pt.nativeImage != nil && pt.nativeImage.status == nativeImageReady && pt.nativeImage.currentBitmap() != nil
 }
 
 func (pt *PreviewTab) needsWebView() bool {

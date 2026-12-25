@@ -1089,6 +1089,10 @@ func (a *App) dispatchPreviewToolbarAction(pt *PreviewTab, id string, event map[
 		a.dispatchNativeCodeToolbarAction(pt, id)
 		return
 	}
+	if pt.Plan.Kind == preview.KindNativeImage {
+		a.dispatchNativeImageToolbarAction(pt, id, event)
+		return
+	}
 	payload := map[string]any{"id": id}
 	for k, v := range event {
 		payload[k] = v

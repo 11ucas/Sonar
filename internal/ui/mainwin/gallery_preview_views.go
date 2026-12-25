@@ -51,6 +51,10 @@ func (a *App) viewGalleryPreviewContent(c *ui.Context, t *Tab) {
 		}
 		return
 	}
+	if pt.Plan.Kind == preview.KindNativeImage {
+		a.viewPreviewNativeImage(c, pt, true)
+		return
+	}
 	if pt.needsWebView() {
 		if a.win != nil || a.testPreviewWebView != nil {
 			var wv ui.NativeWebView
