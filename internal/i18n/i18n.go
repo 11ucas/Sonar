@@ -2489,6 +2489,15 @@ var enMessages = map[string]string{
 	"device.reconnect":          "Reconnect",
 	"device.online":             "Online",
 	"pane.host_badge_tip":       "This folder is on %s",
+
+	"sidebar.favorite_remote_tip": "Remote host · %s",
+	"sidebar.pin_location":        "Pin to Top",
+	"sidebar.unpin_location":      "Unpin",
+	"sidebar.location_pinned_tip": "Pinned",
+	"sidebar.conn_type":           "Type",
+	"sidebar.conn_status":         "Status",
+	"sidebar.conn_link":           "Connection",
+	"sidebar.conn_folder":         "Folder",
 }
 
 var zhMessages = map[string]string{
@@ -4782,6 +4791,15 @@ var zhMessages = map[string]string{
 	"device.reconnect":          "重新连接",
 	"device.online":             "在线",
 	"pane.host_badge_tip":       "此文件夹位于 %s",
+
+	"sidebar.favorite_remote_tip": "远程主机 · %s",
+	"sidebar.pin_location":        "置顶",
+	"sidebar.unpin_location":      "取消置顶",
+	"sidebar.location_pinned_tip": "已置顶",
+	"sidebar.conn_type":           "类型",
+	"sidebar.conn_status":         "状态",
+	"sidebar.conn_link":           "连接",
+	"sidebar.conn_folder":         "主目录",
 }
 
 func init() {

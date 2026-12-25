@@ -37,6 +37,7 @@ const (
 	SidebarDragNativeTag
 	SidebarDragRecent
 	SidebarDragWorkspace
+	SidebarDragLocation
 )
 
 // SidebarDragPayload carries a sidebar entry dragged onto a directory pane.
@@ -50,6 +51,7 @@ type SidebarDragPayload struct {
 	TagColor    uint8
 	TagMixed    bool
 	WorkspaceID string
+	LocationID  string
 }
 
 // dirFolderHoverState tracks edge-hover timing when dragging a single folder

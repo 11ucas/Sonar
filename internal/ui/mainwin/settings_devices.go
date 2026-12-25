@@ -45,7 +45,7 @@ func (a *App) handleHostChange(change engine.HostChange) {
 			delete(a.sshProbeInFlight, change.HostID)
 			delete(a.sshProbeAttempted, change.HostID)
 			a.hostMetaMu.Unlock()
-			delete(a.sidebarRemoteExpanded, change.HostID)
+			a.removeSidebarLocationID(sidebarRemoteLocationID(change.HostID))
 			for _, tab := range a.allTabs() {
 				if tab != nil && tab.HostID == change.HostID {
 					a.navigateTo(tab, provider.LocalHostID, a.homeDir, "")
@@ -193,23 +193,7 @@ func (a *App) deviceActionButton(c *ui.Context, key string, icon *ui.SVG, tip st
 
 func (a *App) viewDeviceKindBadge(c *ui.Context, kind, badge string) {
 	p := a.palette
-	label := "S3"
-	switch kind {
-	case "local":
-		label = a.t("device.local_badge")
-	case "daemon":
-		label = a.t("device.connect_badge")
-	case "ssh":
-		label = a.t("device.ssh_badge")
-	case "smb":
-		label = a.t("device.smb_badge")
-	case "webdav":
-		label = a.t("device.webdav_badge")
-	case "s3":
-		if b := strings.TrimSpace(badge); b != "" {
-			label = b
-		}
-	}
+	label := a.deviceKindLabel(kind, badge)
 	ui.Box(c).Padding(1, 5).Radius(4).Background(p.BgKbd).Children(func() {
 		ui.Text(c, label).FontSize(9.5).TextColor(p.TextMuted).SingleLine()
 	})

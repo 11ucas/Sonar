@@ -862,14 +862,13 @@ type App struct {
 	defaultFolderErr            string
 
 	// Startup optimization, skeleton loading state & instrumentation
-	deferredInit          bool
-	favoritesLoading      bool
-	favoritesSkeleton     delayedSkeleton
-	favDrag               favoriteDragState
-	sidebarRemoteExpanded map[provider.HostID]bool
-	firstFrameFired       bool
-	onFirstFrame          func()
-	onStartupTiming       func(stage string, dur time.Duration)
+	deferredInit      bool
+	favoritesLoading  bool
+	favoritesSkeleton delayedSkeleton
+	favDrag           favoriteDragState
+	firstFrameFired   bool
+	onFirstFrame      func()
+	onStartupTiming   func(stage string, dur time.Duration)
 
 	// macOS Full Disk Access onboarding
 	macPermission        *macOSPermissionProvider
@@ -3105,6 +3104,9 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 		if hostID != provider.LocalHostID {
 			a.refreshRemoteHostMetadataAsync(hostID)
 		}
+	}
+	if hostID != provider.LocalHostID {
+		a.maybeProbeSSHDefaults(hostID)
 	}
 	if a.win != nil || a.dirLoadAsyncFn != nil {
 		a.loadDirAsync(t, hostID, t.Dir, selectFile)

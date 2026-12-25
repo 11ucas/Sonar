@@ -483,6 +483,7 @@ func (a *App) viewSidebarICloudRow(c *ui.Context, t *Tab) {
 		return
 	}
 	p := a.palette
+	locationID := sidebarICloudLocationID
 	rootDir := a.icloudRootDir()
 	cleanCurDir := cleanPathForHost(provider.LocalHostID, t.Dir)
 	active := a.icloudActive() && t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" && !t.workspaceCtxValid() && cleanCurDir == cleanPathForHost(provider.LocalHostID, rootDir)
@@ -512,26 +513,33 @@ func (a *App) viewSidebarICloudRow(c *ui.Context, t *Tab) {
 			ui.Icon(c, theme.IconWarning).Size(13, 13).TextColor(p.TextMuted)
 		}
 	})
+	icloudEnt := provider.Entry{
+		HostID: provider.LocalHostID,
+		Path:   rootDir,
+		Name:   a.icloudDriveLabel(),
+		IsDir:  true,
+	}
+	drag := SidebarDragPayload{Kind: SidebarDragLocation, LocationID: locationID}
 	if a.icloudActive() {
-		icloudEnt := provider.Entry{
-			HostID: provider.LocalHostID,
-			Path:   rootDir,
-			Name:   a.icloudDriveLabel(),
-			IsDir:  true,
+		drag = SidebarDragPayload{
+			Kind:       SidebarDragICloud,
+			HostID:     provider.LocalHostID,
+			Path:       rootDir,
+			Name:       a.icloudDriveLabel(),
+			LocationID: locationID,
 		}
-		row.Drag(SidebarDragPayload{
-			Kind:   SidebarDragICloud,
-			HostID: provider.LocalHostID,
-			Path:   rootDir,
-			Name:   a.icloudDriveLabel(),
-		})
 		if _, over := ui.DragOver[DragPayload](row); over {
 			row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 		}
 		if payload, ok := ui.Drop[DragPayload](row); ok {
 			a.handleDropToDir(payload, provider.LocalHostID, rootDir)
 		}
-		row.PopoverMenu(func(m *ui.Menu) {
+	}
+	row.Drag(drag)
+	a.attachSidebarLocationReorder(row, locationID)
+	a.appendSidebarPinnedMarker(c, row, locationID)
+	row.PopoverMenu(func(m *ui.Menu) {
+		if a.icloudActive() {
 			if m.Item(a.t("menu.open_new_tab")).Chosen() {
 				a.openInNewTab(icloudEnt)
 			}
@@ -547,8 +555,10 @@ func (a *App) viewSidebarICloudRow(c *ui.Context, t *Tab) {
 			if m.Item(termLabel).Icon(termIcon).Chosen() {
 				a.openInTerminal(rootDir, true)
 			}
-		}, a.contextMenuOptions())
-	}
+			m.Separator()
+		}
+		a.appendSidebarLocationPinMenuItem(m, locationID)
+	}, a.contextMenuOptions())
 	if row.Clicked() && t != nil {
 		a.openICloudSidebarEntry(t)
 	}

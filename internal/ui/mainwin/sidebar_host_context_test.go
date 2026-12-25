@@ -110,19 +110,13 @@ func TestSidebarStaysGlobalAcrossRemoteHostNavigation(t *testing.T) {
 		t.Fatalf("window title should stay neutral for remote folders, got %q", app.WindowTitle())
 	}
 
-	// Expanding the remote device reveals its favorites in place without
-	// swapping any other sidebar sections.
-	app.setSidebarRemoteExpanded(sshHost.id, true)
+	// Connection type/route labels are not shown inline on the device row.
+	tt.Move(900, 600)
 	tt.Frame()
-	if !tt.HasText("Home") || !tt.HasText("LOCAL-ONLY") {
-		t.Fatal("expected nested remote favorites alongside unchanged local sidebar")
-	}
-	if err := tt.Click("Home"); err != nil {
-		t.Fatalf("click nested remote favorite: %v", err)
-	}
-	tt.Frame()
-	if app.curTab().HostID != sshHost.id || app.curTab().Dir != sshHost.homeDir {
-		t.Fatalf("nested remote favorite navigated to %s:%s", app.curTab().HostID, app.curTab().Dir)
+	for _, hidden := range []string{app.t("device.ssh_badge"), app.t("device.connect_badge"), app.t("settings.path_relay"), app.t("settings.path_lan")} {
+		if tt.HasText(hidden) {
+			t.Fatalf("connection badge %q should only appear in the hover popover; texts=%v", hidden, tt.Texts())
+		}
 	}
 
 	// Mobile/daemon remote host navigation still leaves local tiles visible.
@@ -235,7 +229,7 @@ func TestCrossHostBackForwardHistory(t *testing.T) {
 	check("forward 3", provider.LocalHostID, localFavorite)
 }
 
-func TestSidebarRemoteDeviceContextMenuAndFavoriteAutoExpand(t *testing.T) {
+func TestSidebarRemoteDeviceContextMenuAndGlobalFavoriteAdd(t *testing.T) {
 	app, _, _, sshHost, _, _ := newGlobalSidebarTestApp(t, nil)
 	app.favoriteAsyncFn = func(fn func()) { fn() }
 	tt := ui.NewTester(app.View, 1280, 800)
@@ -272,14 +266,15 @@ func TestSidebarRemoteDeviceContextMenuAndFavoriteAutoExpand(t *testing.T) {
 		t.Fatalf("reconnect should open remote location, got %s:%s", app.curTab().HostID, app.curTab().Dir)
 	}
 
-	// Adding a remote favorite auto-expands that device and shows the new folder.
-	if app.isSidebarRemoteExpanded(sshHost.id) {
-		t.Fatal("device should start collapsed before adding a favorite")
-	}
+	// Adding a remote favorite puts it in the global Favorites section above,
+	// with the remote host tooltip marker attached.
 	app.addFavoriteForHost(sshHost.id, "/home/ops/OnlyFavorite")
 	tt.Frame()
-	if !app.isSidebarRemoteExpanded(sshHost.id) || !tt.HasText("OnlyFavorite") {
-		t.Fatalf("expected remote favorite add to expand device and render row, expanded=%v texts=%v", app.isSidebarRemoteExpanded(sshHost.id), tt.Texts())
+	if !tt.HasText("OnlyFavorite") {
+		t.Fatalf("expected remote favorite in global Favorites; texts=%v", tt.Texts())
+	}
+	if !tt.HasText(app.tf("sidebar.favorite_remote_tip", sshHost.name)) {
+		t.Fatalf("expected remote favorite marker tooltip for %q; texts=%v", sshHost.name, tt.Texts())
 	}
 }
 
