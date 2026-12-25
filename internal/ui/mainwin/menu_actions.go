@@ -81,7 +81,7 @@ func (a *App) OpenSelectedInNewWindow() {
 func (a *App) RenameSelected() {
 	a.runOnUI(func() {
 		t := a.curTab()
-		if t == nil || a.IsImageEditor() || t.trashView() || a.isTrashDirListing(t) || t.spaceView() {
+		if t == nil || a.IsImageEditor() || t.trashView() || a.isTrashDirListing(t) {
 			return
 		}
 		if ent, ok := a.selectedEntry(t); ok {
@@ -91,19 +91,11 @@ func (a *App) RenameSelected() {
 	})
 }
 
-// ToggleSpaceForSelected adds or removes the selected entries from Sonar Space.
+// ToggleSpaceForSelected adds or removes the selected entries from the staging area.
 func (a *App) ToggleSpaceForSelected() {
 	a.runOnUI(func() {
 		t := a.curTab()
 		if t == nil || a.IsImageEditor() {
-			return
-		}
-		if t.spaceView() {
-			items := a.selectedSpaceItems(t)
-			if len(items) > 0 {
-				a.removeSpaceItems(items)
-				a.notifyMenuStateIfChanged()
-			}
 			return
 		}
 		ents := a.selectedEntries(t)
@@ -118,7 +110,7 @@ func (a *App) ToggleSpaceForSelected() {
 func (a *App) TrashSelected() {
 	a.runOnUI(func() {
 		t := a.curTab()
-		if t == nil || a.IsImageEditor() || t.trashView() || a.isTrashDirListing(t) || t.spaceView() {
+		if t == nil || a.IsImageEditor() || t.trashView() || a.isTrashDirListing(t) {
 			return
 		}
 		a.trashSelected(t)

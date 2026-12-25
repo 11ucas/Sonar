@@ -12,17 +12,14 @@ import (
 func (a *App) viewWorkspace(c *ui.Context) {
 	p := a.palette
 	renderMain := func() {
-		if active := a.activeLocalJobs(); len(active) > 0 {
-			ui.Column(c).Fill().Background(p.BgCanvas).Children(func() {
+		ui.Column(c.Key("workspace:main-column")).Fill().Background(p.BgCanvas).Children(func() {
+			if active := a.activeLocalJobs(); len(active) > 0 {
 				a.viewLocalOpsBanner(c, active)
-				ui.Box(c).Grow(1).FillWidth().Children(func() {
-					a.viewDirArea(c)
-				})
+			}
+			ui.Box(c.Key("workspace:dir-area")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+				a.viewDirArea(c)
 			})
-			return
-		}
-		ui.Box(c).Fill().Background(p.BgCanvas).Children(func() {
-			a.viewDirArea(c)
+			a.viewSpacePanel(c)
 		})
 	}
 	if devTab := a.activeDevModeTab(); devTab != nil {
@@ -213,10 +210,6 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 				a.viewRecentGridResults(c, t, dragState, topOffset, gridHost)
 				return
 			}
-			if t.spaceView() {
-				a.viewSpaceGridResults(c, t, dragState, topOffset, gridHost)
-				return
-			}
 			a.viewGridEntries(c, t, dragState, topOffset, gridHost)
 		})
 		return
@@ -255,10 +248,6 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 				a.viewRecentListResults(c, t, dragState, topOffset, !justFinishedClosing)
 				return
 			}
-			if t.spaceView() {
-				a.viewSpaceListResults(c, t, dragState, topOffset, !justFinishedClosing)
-				return
-			}
 			a.viewStandardListResults(c, t, dragState, topOffset, underlay, !justFinishedClosing)
 		})
 		return
@@ -268,11 +257,6 @@ func (a *App) viewDirectoryResults(c *ui.Context, t *Tab, dragState *dirPaneDrag
 		a.viewRecentListResults(c, t, dragState, topOffset, true)
 		return
 	}
-	if t.spaceView() {
-		a.viewSpaceListResults(c, t, dragState, topOffset, true)
-		return
-	}
-
 	a.viewStandardListResults(c, t, dragState, topOffset, underlay, true)
 }
 

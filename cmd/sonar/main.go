@@ -30,7 +30,6 @@ import (
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/mainwin"
-	"github.com/11ucas/sonar/internal/ui/spacehud"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/11ucas/sonar/internal/version"
 	"github.com/egoist/mygo"
@@ -300,7 +299,6 @@ func runGUI() {
 		winMu            sync.Mutex
 		initialReady     bool
 		openApps         []*mainwin.App
-		spaceWindow      *mainwin.App
 		appsByWindow     = make(map[*mygo.Window]*mainwin.App)
 		menuLang         string
 		menuKey          string
@@ -337,11 +335,6 @@ func runGUI() {
 	}
 
 	var openWindow func(target mainwin.WindowTarget, isInitial bool) *mainwin.App
-	var openSpaceWindow func() *mainwin.App
-	var spaceHUD *spacehud.Controller
-	trayReady := make(chan struct{})
-	var trayReadyOnce sync.Once
-	markTrayReady := func() { trayReadyOnce.Do(func() { close(trayReady) }) }
 
 	// On macOS, install a Finder-aligned native menu bar localized to Sonar's
 	// active language, with tab-aware Close Tab (Cmd+W), dynamic view/sort/nav
@@ -571,9 +564,6 @@ func runGUI() {
 			GoTrash: func(win *mygo.Window) {
 				ensureApp(win, func(a *mainwin.App) { a.GoTrash() })
 			},
-			OpenSpace: func() {
-				go openSpaceWindow()
-			},
 			GoToFolder: func(win *mygo.Window) {
 				ensureApp(win, func(a *mainwin.App) { a.EditPath() })
 			},
@@ -759,7 +749,6 @@ func runGUI() {
 				tray = t
 				winMu.Unlock()
 			}
-			markTrayReady()
 			prof.mark("tray.created", time.Since(tTray))
 
 			// In --tray-only mode there is no window to keep the app alive, so a
@@ -837,14 +826,6 @@ func runGUI() {
 		winApp.SetOpenWindowHandler(func(next mainwin.WindowTarget) {
 			go openWindow(next, false)
 		})
-		winApp.SetOpenSpaceWindowHandler(func() {
-			go openSpaceWindow()
-		})
-		winApp.SetSpaceAlreadyStagedHandler(func() {
-			if spaceHUD != nil {
-				spaceHUD.NotifyAlreadyStaged()
-			}
-		})
 		winApp.SetShortcutCaptureHandler(suspendShortcutCapture)
 		winApp.SetGlobalShortcutHandler(applyGlobalShortcut)
 		winApp.SetOnMenuStateChanged(func() {
@@ -864,10 +845,6 @@ func runGUI() {
 			applyMacAppMenu(eng.Config.Language)
 			applyJumpListTasks(eng.Config.Language)
 			updateTrayQuickJumpAccelerator(effectiveGlobalShortcut())
-			if spaceHUD != nil {
-				spaceHUD.SetLanguage(eng.Config.Language)
-				spaceHUD.SetEnabled(eng.Config.SpaceNotchEnabled)
-			}
 		})
 
 		firstFrameCh := make(chan struct{})
@@ -913,9 +890,6 @@ func runGUI() {
 		winMu.Lock()
 		openApps = append(openApps, winApp)
 		appsByWindow[win] = winApp
-		if target.IsSpace() {
-			spaceWindow = winApp
-		}
 		winMu.Unlock()
 
 		win.OnClose(func(e *mygo.CloseEvent) {
@@ -926,9 +900,6 @@ func runGUI() {
 			winApp.Close()
 			winMu.Lock()
 			delete(appsByWindow, win)
-			if spaceWindow == winApp {
-				spaceWindow = nil
-			}
 			for i, existing := range openApps {
 				if existing == winApp {
 					openApps = append(openApps[:i], openApps[i+1:]...)
@@ -960,21 +931,7 @@ func runGUI() {
 		return winApp
 	}
 
-	openSpaceWindow = func() *mainwin.App {
-		winMu.Lock()
-		existing := spaceWindow
-		winMu.Unlock()
-		if existing != nil {
-			existing.ShowSpaceView()
-			return existing
-		}
-		return openWindow(mainwin.NewSpaceWindowTarget(), false)
-	}
-
 	defer func() {
-		if spaceHUD != nil {
-			spaceHUD.Close()
-		}
 		winMu.Lock()
 		remaining := append([]*mainwin.App(nil), openApps...)
 		openApps = nil
@@ -1228,29 +1185,6 @@ func runGUI() {
 			if len(latePaths) > 0 {
 				enqueueOpenPaths(latePaths)
 			}
-		}
-		if runtime.GOOS == "darwin" && eng.Space != nil {
-			go func() {
-				// Wait for the system tray so spaceHUD can use a borderless MyGoFlyout
-				// NSPanel (no NSWindowStyleMaskTitled gray rounded bezel on macOS 26/27).
-				select {
-				case <-trayReady:
-				case <-time.After(3 * time.Second):
-				}
-				winMu.Lock()
-				t := tray
-				hud := spacehud.New(spacehud.Options{
-					Service:         eng.Space,
-					Language:        eng.Config.Language,
-					Tray:            t,
-					SonarDragFormat: mainwin.SonarDragFormatString(),
-					DecodeSonarDrag: mainwin.DecodeSonarDragRefs,
-				})
-				hud.SetEnabled(eng.Config.SpaceNotchEnabled)
-				spaceHUD = hud
-				winMu.Unlock()
-				hud.Start()
-			}()
 		}
 		applyMacAppMenu(cfg.Language)
 		applyJumpListTasks(cfg.Language)

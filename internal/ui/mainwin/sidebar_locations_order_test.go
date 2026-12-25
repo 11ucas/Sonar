@@ -27,8 +27,8 @@ func TestSidebarLocationsReorderAndPinPersist(t *testing.T) {
 	sshID := sidebarRemoteLocationID(sshHost.id)
 	daemonID := sidebarRemoteLocationID(daemonHost.id)
 	if indexOf(ids, sidebarICloudLocationID) < 0 || indexOf(ids, volID) < 0 || indexOf(ids, sshID) < 0 ||
-		indexOf(ids, daemonID) < 0 || indexOf(ids, sidebarSpaceLocationID) < 0 {
-		t.Fatalf("expected Locations entries for local, remote, and Space; got %v", ids)
+		indexOf(ids, daemonID) < 0 {
+		t.Fatalf("expected Locations entries for local and remote hosts; got %v", ids)
 	}
 	if !(indexOf(ids, volID) < indexOf(ids, sshID) && indexOf(ids, sshID) < indexOf(ids, daemonID)) {
 		t.Fatalf("unexpected default order: %v", ids)
@@ -105,23 +105,23 @@ func TestSidebarLocationsReorderAndPinPersist(t *testing.T) {
 		t.Fatalf("unpinned row should move to first unpinned slot: %v", ids)
 	}
 
-	// Dropping unpinned Space below a pinned row places it at the start of the
+	// Dropping an unpinned volume below a pinned row places it at the start of the
 	// unpinned group without adding a pin; pinning it then moves it to the top.
-	app.reorderSidebarLocation(sidebarSpaceLocationID, daemonID, true)
+	app.reorderSidebarLocation(volID, daemonID, true)
 	order, pinned = eng.SidebarLocationsSnapshot()
-	if len(pinned) != 1 || pinned[0] != daemonID || order[0] != daemonID || order[1] != sidebarSpaceLocationID {
-		t.Fatalf("dropping unpinned Space below pinned row should keep it unpinned after daemon: order=%v pinned=%v", order, pinned)
+	if len(pinned) != 1 || pinned[0] != daemonID || order[0] != daemonID || order[1] != volID {
+		t.Fatalf("dropping unpinned volume below pinned row should keep it unpinned after daemon: order=%v pinned=%v", order, pinned)
 	}
-	app.setSidebarLocationPinned(sidebarSpaceLocationID, true)
+	app.setSidebarLocationPinned(volID, true)
 	order, pinned = eng.SidebarLocationsSnapshot()
-	if order[0] != sidebarSpaceLocationID || pinned[0] != sidebarSpaceLocationID {
-		t.Fatalf("pinning Space should move it to the very top: order=%v pinned=%v", order, pinned)
+	if order[0] != volID || pinned[0] != volID {
+		t.Fatalf("pinning volume should move it to the very top: order=%v pinned=%v", order, pinned)
 	}
 
 	// Dragging a pinned item below an unpinned item moves it into the unpinned group.
 	app.reorderSidebarLocation(daemonID, volID, true)
 	order, pinned = eng.SidebarLocationsSnapshot()
-	if len(pinned) != 1 || pinned[0] != sidebarSpaceLocationID {
+	if len(pinned) != 1 || pinned[0] != volID {
 		t.Fatalf("dragging pinned row below unpinned rows should unpin it: order=%v pinned=%v", order, pinned)
 	}
 	if indexOf(order, daemonID) <= indexOf(order, volID) {

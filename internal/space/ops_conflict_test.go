@@ -34,7 +34,7 @@ func TestScanConflictsAndPerItemPolicies(t *testing.T) {
 			policies[it.Path] = transfer.ConflictSkip
 		}
 	}
-	res, err := ops.CopyItemsWithPolicies(ctx, items, "host-c", "/dest", transfer.ConflictRename, policies)
+	res, err := ops.MoveItemsWithPolicies(ctx, items, "host-c", "/dest", transfer.ConflictRename, policies)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +47,12 @@ func TestScanConflictsAndPerItemPolicies(t *testing.T) {
 	if got, ok := c.get("/dest/same copy.txt"); !ok || got != "from-a" {
 		t.Fatalf("renamed copy = %q %v", got, ok)
 	}
+	if _, ok := a.get("/one/same.txt"); ok {
+		t.Fatal("moved source should be gone")
+	}
+	if _, ok := b.get("/two/same.txt"); !ok {
+		t.Fatal("skipped source should remain")
+	}
 }
 
 func TestSameHostOverwriteReplacesDirectory(t *testing.T) {
@@ -56,7 +62,7 @@ func TestSameHostOverwriteReplacesDirectory(t *testing.T) {
 	a.put("/dest/docs", "old.md", "old")
 	_, _ = svc.AddRefs(ctx, []Ref{{HostID: "host-a", Path: "/src/docs", Name: "docs", IsDir: true}})
 	items, _ := svc.List(ctx)
-	res, err := ops.CopyItems(ctx, items, "host-a", "/dest", transfer.ConflictOverwrite)
+	res, err := ops.MoveItems(ctx, items, "host-a", "/dest", transfer.ConflictOverwrite)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,5 +74,8 @@ func TestSameHostOverwriteReplacesDirectory(t *testing.T) {
 	}
 	if _, ok := a.get("/dest/docs/old.md"); ok {
 		t.Fatal("overwrite should replace existing directory instead of merging")
+	}
+	if _, ok := a.get("/src/docs/new.md"); ok {
+		t.Fatal("source should be moved, not copied")
 	}
 }
