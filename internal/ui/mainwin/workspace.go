@@ -759,6 +759,7 @@ func (a *App) addEntriesToWorkspacePrompt(entries []provider.Entry, presetNew bo
 	a.markWindowInteracted()
 	a.workspaceEditOpen = true
 	a.workspaceEditID = ""
+	a.workspaceEditStep = workspaceEditorStepDetails
 	a.workspaceEditName = ""
 	a.workspaceEditIcon = "folder"
 	a.workspaceEditColor = ""
@@ -767,6 +768,10 @@ func (a *App) addEntriesToWorkspacePrompt(entries []provider.Entry, presetNew bo
 	a.workspaceEditBaseSnapshot = nil
 	a.workspaceEditBaseRev = a.workspaceMemberVersion
 	a.workspaceEditConfirmOverwrite = false
+	a.workspacePickerConnectingHost = ""
+	a.workspacePickerConnectGen++
+	a.workspacePickerSelectedKey = ""
+	a.workspaceMemberSelectedKey = ""
 	if !presetNew {
 		for _, ent := range entries {
 			a.workspaceEditMembers = append(a.workspaceEditMembers, wsdef.MemberFromEntry(ent))

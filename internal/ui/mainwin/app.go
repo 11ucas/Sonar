@@ -535,6 +535,7 @@ type App struct {
 	workspaces           []config.WorkspaceConfig
 	workspaceEditOpen    bool
 	workspaceEditID      string // empty = creating
+	workspaceEditStep    int
 	workspaceEditName    string
 	workspaceEditIcon    string
 	workspaceEditColor   string
@@ -551,6 +552,10 @@ type App struct {
 	workspacePickerDir            string
 	workspacePickerEntries        []provider.Entry
 	workspacePickerErr            string
+	workspacePickerSelectedKey    string
+	workspaceMemberSelectedKey    string
+	workspacePickerConnectingHost provider.HostID
+	workspacePickerConnectGen     int
 	workspaceDeleteOpen           bool
 	workspaceDeleteID             string
 	workspaceDeleteName           string
