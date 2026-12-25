@@ -80,7 +80,6 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 					{SettingsTabConnect, a.t("settings.cat_connect"), theme.IconConnect, false},
 					{SettingsTabSync, a.t("settings.cat_sync"), syncFeatureIcon(), false},
 					{SettingsTabTimeline, a.t("settings.cat_timeline"), theme.IconClock, false},
-					{SettingsTabPlans, a.t("settings.cat_plans"), theme.IconClock, false},
 					{SettingsTabShortcuts, a.t("settings.cat_shortcuts"), theme.IconKeyboard, false},
 					{SettingsTabDefaultApps, a.t("settings.cat_default_apps"), theme.IconApps, false},
 					{SettingsTabAppResources, a.t("settings.cat_app_resources"), theme.IconSparkles, false},
@@ -152,9 +151,6 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						}
 						if item.id == SettingsTabTimeline {
 							a.enterOperationTimeline()
-						} else if item.id == SettingsTabPlans {
-							a.savedPlansErr = ""
-							a.refreshSettingsPlans()
 						}
 						if item.id == SettingsTabDefaultApps {
 							a.refreshDefaultFolderStatus()
@@ -198,8 +194,6 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				}
 			case SettingsTabTimeline:
 				titleKey = "settings.cat_timeline"
-			case SettingsTabPlans:
-				titleKey = "settings.cat_plans"
 			case SettingsTabShortcuts:
 				titleKey = "settings.cat_shortcuts"
 			case SettingsTabDefaultApps:
@@ -263,8 +257,6 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						}
 					case SettingsTabTimeline:
 						a.viewSettingsTimeline(c)
-					case SettingsTabPlans:
-						a.viewSettingsPlans(c)
 					case SettingsTabShortcuts:
 						a.viewSettingsShortcuts(c)
 					case SettingsTabDefaultApps:

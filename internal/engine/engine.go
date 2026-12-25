@@ -19,7 +19,6 @@ import (
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/oplog"
-	"github.com/11ucas/sonar/internal/plans"
 	"github.com/11ucas/sonar/internal/policy"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
@@ -83,7 +82,6 @@ type Engine struct {
 	Preview         *preview.Manager
 	Transfers       *transfer.Manager
 	Sync            *sonarsync.Manager
-	SavedPlans      *plans.Manager
 	Updater         *updater.Manager
 
 	mu                  sync.RWMutex
@@ -320,7 +318,6 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	e.Transfers.SetOperationRecorder(oplogSvc)
 	e.Sync = sonarsync.NewManager(reg, st, sonarsync.Options{DisableWatchers: opts.DisableWatcher})
 	_ = e.Sync.Start()
-	e.initSavedPlans()
 	spaceArtifacts := filepath.Join(config.DataDir(), "space")
 	if dbPath == ":memory:" {
 		if tmp, terr := os.MkdirTemp("", "sonar-space-"); terr == nil {
@@ -727,9 +724,6 @@ func (e *Engine) Close() error {
 	e.StopConnectHost()
 	if e.Sync != nil {
 		e.Sync.Close()
-	}
-	if e.SavedPlans != nil {
-		e.SavedPlans.Close()
 	}
 	if e.Transfers != nil {
 		e.Transfers.Close()

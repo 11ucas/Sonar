@@ -97,6 +97,9 @@ func TestWorkspaceSidebarEmptyStateAndCreate(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, app.t("sidebar.workspaces_add")); !ok {
 		t.Fatalf("sidebar icon add-workspace button missing")
 	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, app.t("compare_plan.sidebar")); ok {
+		t.Fatalf("Compare & Plan sidebar entry should be removed")
+	}
 	clickRoleButton(t, tt, app.t("sidebar.workspaces_add"))
 	if !app.workspaceEditOpen {
 		t.Fatalf("sidebar icon button must open workspace editor")
