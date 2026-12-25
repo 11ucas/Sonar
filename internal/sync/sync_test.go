@@ -1128,13 +1128,22 @@ func TestSyncOverwritesExistingTargetWithSameSizeAndMtime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 5*time.Second, "same-size same-mtime overwrite", func() bool {
-		if readFile(t, tgtFile) != "AAAA" {
-			return false
+	deadline := time.Now().Add(5 * time.Second)
+	overwritten := false
+	for time.Now().Before(deadline) {
+		if readFile(t, tgtFile) == "AAAA" {
+			h, _ := m.st.ListSyncHistory(ctx, v.ID, "", false, 100)
+			if len(h) == 1 && h[0].Status == store.SyncStatusSuccess {
+				overwritten = true
+				break
+			}
 		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !overwritten {
 		h, _ := m.st.ListSyncHistory(ctx, v.ID, "", false, 100)
-		return len(h) == 1 && h[0].Status == store.SyncStatusSuccess
-	})
+		t.Fatalf("same-size same-mtime overwrite failed; target=%q history=%+v configs=%+v", readFile(t, tgtFile), h, m.Configs())
+	}
 	waitFor(t, 3*time.Second, "cycle complete", func() bool {
 		vs := m.Configs()
 		return len(vs) == 1 && !vs[0].Checking
