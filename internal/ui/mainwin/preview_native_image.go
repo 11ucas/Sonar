@@ -701,7 +701,7 @@ func (a *App) viewPreviewNativeImage(c *ui.Context, pt *PreviewTab, gallery bool
 			a.viewNativeImageSkeleton(c, gallery)
 			return
 		}
-		a.viewNativeImageCanvas(c, pt, d, gallery)
+		a.viewNativeImageCanvas(c, pt, d)
 	case nativeImageLoading:
 		a.viewNativeImageSkeleton(c, gallery)
 	default:
@@ -717,13 +717,14 @@ func (a *App) viewNativeImageSkeleton(c *ui.Context, gallery bool) {
 	})
 }
 
-func (a *App) viewNativeImageCanvas(c *ui.Context, pt *PreviewTab, d *nativeImageDoc, gallery bool) {
-	top, right, bottom, left := nativeImageContentPadding(gallery)
+func (a *App) viewNativeImageCanvas(c *ui.Context, pt *PreviewTab, d *nativeImageDoc) {
 	d.ensureFit()
 	a.maybeRequestNativeImageHighRes(pt, d)
 
+	// The viewer covers the whole preview card; the top image controls and
+	// the bottom action group float above it, just like the old WebView surface.
 	keyBase := fmt.Sprintf("native-image:%d", pt.ID)
-	outer := ui.Box(c.Key(keyBase)).Fill().Padding(top, right, bottom, left).Clip()
+	outer := ui.Box(c.Key(keyBase)).Fill().Clip()
 	outer.Children(func() {
 		el := ui.Box(c.Key(keyBase + ":viewer")).Fill().Clip().Focusable().
 			Role(ui.RoleImage).Label(pt.Title())

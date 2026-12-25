@@ -833,10 +833,11 @@ func TestNativeImageViewerRendersAndAcceptsTesterInput(t *testing.T) {
 	if !ok {
 		t.Fatal("expected bottom floating action group")
 	}
-	// The top icon group is centered over the preview pane and sits 20px below
-	// its content top; the viewer content is padded 82px top / 70px bottom.
-	viewerTop := zoomOut.Y - 3 + 62
-	viewerBottom := previewBtn.Y - 16
+	// The top icon group floats 20px below the content top (pill padding 3px)
+	// and the bottom action group floats 20px above the content bottom; the
+	// native viewer itself covers the full content area behind both groups.
+	viewerTop := zoomOut.Y - 23
+	viewerBottom := previewBtn.Y + 51
 	cx := (zoomOut.X + fitBtn.X + fitBtn.W) / 2
 	cy := (viewerTop + viewerBottom) / 2
 	if cx <= 0 || cy <= 0 || viewerBottom <= viewerTop {
