@@ -94,6 +94,15 @@ func TestWorkspaceSidebarEmptyStateAndCreate(t *testing.T) {
 	if !tt.HasText(app.t("sidebar.workspaces_empty")) {
 		t.Fatalf("expected empty-workspace hint")
 	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, app.t("sidebar.workspaces_add")); !ok {
+		t.Fatalf("sidebar icon add-workspace button missing")
+	}
+	clickRoleButton(t, tt, app.t("sidebar.workspaces_add"))
+	if !app.workspaceEditOpen {
+		t.Fatalf("sidebar icon button must open workspace editor")
+	}
+	app.closeWorkspaceEditor()
+	tt.Frame()
 
 	// Create via the editor directly (deterministic, no pixel clicking).
 	app.openWorkspaceEditor("")

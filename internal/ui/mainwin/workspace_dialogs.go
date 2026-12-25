@@ -659,7 +659,7 @@ func (a *App) viewWorkspacePicker(c *ui.Context) {
 			ui.Text(c, a.workspacePickerErr).FontSize(11.5).TextColor(p.AccentDanger)
 		}
 
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Stretch).Children(func() {
+		ui.Row(c.Key("workspace-picker:shuttle")).FillWidth().Gap(10).AlignItems(ui.Stretch).Padding(10).Radius(10).Background(p.BgInput).Border(1, p.BorderSubtle).Children(func() {
 			// Left: available entries from the current host/path.
 			ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
