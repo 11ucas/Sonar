@@ -686,7 +686,7 @@ func (a *App) viewMCPDeviceBlock(c *ui.Context, cfg *config.MCPConfig, device en
 			ui.Row(c.Key(fmt.Sprintf("mcp-root:%s:%d", device.ID, idx))).FillWidth().Padding(8, 14).
 				AlignItems(ui.Center).Gap(9).Children(func() {
 				ui.Icon(c, theme.IconFolder).Size(15, 15).TextColor(p.AccentInfo)
-				label, displayPath := a.mcpRootDisplay(root)
+				label, displayPath := a.mcpRootDisplayForHost(device.ID, root)
 				ui.Text(c, label).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
 				ui.Text(c, displayPath).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle().Grow(1).MinWidth(0)
 				if a.mcpIconButton(c, fmt.Sprintf("mcp-root-remove:%s:%d", device.ID, idx), a.tf("settings.mcp_remove_root", label), theme.IconClose, false) {
@@ -760,9 +760,12 @@ func (a *App) viewMCPQuickAddRow(c *ui.Context, cfg *config.MCPConfig, device en
 	ui.Column(c).FillWidth().Padding(8, 14).Gap(8).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			if a.mcpSmallButton(c, "mcp-pick-root", theme.IconPlus, a.t("settings.mcp_add_custom"), false) {
-				path, ok := a.pickMCPRoot()
-				if ok {
-					a.addMCPLocalRoot(path)
+				if device.ID == provider.LocalHostID {
+					if paths := a.pickMCPRoots(); len(paths) > 0 {
+						a.reportMCPRootsAdded(a.addMCPRoots(device.ID, paths...))
+					}
+				} else {
+					a.openMCPRootPicker(device)
 				}
 			}
 			if device.ID == provider.LocalHostID {
@@ -798,14 +801,20 @@ func (a *App) viewMCPQuickAddRow(c *ui.Context, cfg *config.MCPConfig, device en
 				ui.Text(c, manualLabel).FontSize(10.5).TextColor(p.TextMuted).SingleLine()
 			})
 			if manual.Clicked() {
-				a.settingsMCPManualPathOpen = !a.settingsMCPManualPathOpen
+				if a.settingsMCPManualPathOpen && a.settingsMCPManualPathHost == string(device.ID) {
+					a.settingsMCPManualPathOpen = false
+					a.settingsMCPManualPathHost = ""
+				} else {
+					a.settingsMCPManualPathOpen = true
+					a.settingsMCPManualPathHost = string(device.ID)
+				}
 			}
 		})
-		if a.settingsMCPManualPathOpen {
+		if a.settingsMCPManualPathOpen && a.settingsMCPManualPathHost == string(device.ID) {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 				a.glassTextField(c, "mcp-root-input", &a.settingsMCPRootInput, a.t("settings.mcp_custom_placeholder"), a.t("settings.mcp_custom_placeholder")).Grow(1).MinWidth(0)
 				if a.mcpSmallButton(c, "mcp-add-path", nil, a.t("settings.mcp_add_path"), false) {
-					if err := a.addMCPCustomRoot(a.settingsMCPRootInput); err != nil {
+					if err := a.addMCPCustomRootForHost(device.ID, a.settingsMCPRootInput); err != nil {
 						a.setMCPFeedback(a.t(err.Error()), true)
 					}
 				}
@@ -858,6 +867,29 @@ func (a *App) mcpRootDisplay(path string) (string, string) {
 	return label, display
 }
 
+func (a *App) mcpRootDisplayForHost(hostID provider.HostID, path string) (string, string) {
+	if hostID == provider.LocalHostID {
+		return a.mcpRootDisplay(path)
+	}
+	clean := cleanPathForHost(hostID, path)
+	label := clean
+	slash := strings.ReplaceAll(clean, "\\", "/")
+	if base := pathpkg.Base(strings.TrimRight(slash, "/")); base != "" && base != "." && base != "/" {
+		label = base
+	}
+	switch strings.ToLower(label) {
+	case "documents":
+		label = a.t("settings.mcp_add_documents")
+	case "downloads":
+		label = a.t("settings.mcp_add_downloads")
+	case "desktop":
+		label = a.t("settings.mcp_add_desktop")
+	case "pictures":
+		label = a.t("settings.mcp_add_pictures")
+	}
+	return label, clean
+}
+
 func (a *App) mcpDeviceName(device engine.HostDevice) string {
 	if device.ID == provider.LocalHostID {
 		return a.t("device.this_machine")
@@ -888,60 +920,154 @@ func (a *App) mcpHomeDir() string {
 	return home
 }
 
-func (a *App) pickMCPRoot() (string, bool) {
-	if a.pickSyncSourceDirFn != nil {
-		return a.pickSyncSourceDirFn(a.homeDir)
+func (a *App) pickMCPRoots() []string {
+	if a.pickMCPRootsFn != nil {
+		return append([]string(nil), a.pickMCPRootsFn(a.homeDir)...)
 	}
 	if a.win == nil {
-		return "", false
+		return nil
 	}
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Parent: a.win, Title: a.t("settings.mcp_pick_folder"), DefaultPath: a.homeDir, Directory: true,
+		Parent: a.win, Title: a.t("settings.mcp_pick_folder"), DefaultPath: a.homeDir, Directory: true, Multiple: true,
 	})
-	if err != nil || len(paths) == 0 || strings.TrimSpace(paths[0]) == "" {
-		return "", false
+	if err != nil || len(paths) == 0 {
+		return nil
 	}
-	return paths[0], true
+	out := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if picked := strings.TrimSpace(path); picked != "" {
+			out = append(out, picked)
+		}
+	}
+	return out
 }
 
-func (a *App) addMCPCustomRoot(raw string) error {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return errorStringKey("settings.mcp_add_path_empty")
+func (a *App) reportMCPRootsAdded(added int) {
+	if added > 0 {
+		a.setMCPFeedback(a.tf("settings.mcp_roots_added_fmt", added), false)
+		return
 	}
-	if strings.HasPrefix(raw, "~"+string(os.PathSeparator)) {
-		raw = filepath.Join(a.mcpHomeDir(), strings.TrimPrefix(raw, "~"+string(os.PathSeparator)))
-	}
-	if !filepath.IsAbs(raw) {
-		return errorStringKey("settings.mcp_add_path_invalid")
-	}
-	info, err := os.Stat(raw)
-	if err != nil || !info.IsDir() {
-		return errorStringKey("settings.mcp_add_path_missing")
-	}
-	a.addMCPLocalRoot(raw)
-	a.settingsMCPRootInput = ""
-	return nil
+	a.setMCPFeedback(a.t("settings.mcp_roots_already_added"), false)
 }
 
 type errorStringKey string
 
 func (e errorStringKey) Error() string { return string(e) }
 
-func (a *App) addMCPLocalRoot(path string) {
-	if a.eng == nil || a.eng.Config == nil {
-		return
+func (a *App) addMCPRoots(hostID provider.HostID, paths ...string) int {
+	if a.eng == nil || a.eng.Config == nil || hostID == "" {
+		return 0
 	}
 	cfg := &a.eng.Config.MCP
-	rule, _ := cfg.HostRule(string(provider.LocalHostID))
-	roots := append(append([]string(nil), rule.AllowedRoots...), path)
+	rule, _ := cfg.HostRule(string(hostID))
+	perm := rule.Permission
+	if perm != config.MCPHostPermRead && perm != config.MCPHostPermReadWrite {
+		perm = config.MCPHostPermRead
+	}
+	roots := append([]string(nil), rule.AllowedRoots...)
+	added := 0
+	for _, raw := range paths {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		clean := cleanPathForHost(hostID, raw)
+		if clean == "" || clean == "." {
+			continue
+		}
+		exists := false
+		for _, existing := range roots {
+			if samePathForHost(hostID, existing, clean) {
+				exists = true
+				break
+			}
+		}
+		if exists {
+			continue
+		}
+		roots = append(roots, clean)
+		added++
+	}
+	if added == 0 && perm == rule.Permission && len(roots) == len(rule.AllowedRoots) {
+		return 0
+	}
 	cfg.SetHostRule(config.MCPHostRule{
-		HostID:       string(provider.LocalHostID),
-		Permission:   config.MCPHostPermRead,
+		HostID:       string(hostID),
+		Permission:   perm,
 		AllowedRoots: roots,
 	})
 	a.saveMCPConfig()
 	a.refreshSettingsMCPDevices()
+	return added
+}
+
+func (a *App) addMCPLocalRoot(path string) {
+	a.addMCPRoots(provider.LocalHostID, path)
+}
+
+func (a *App) addMCPCustomRoot(raw string) error {
+	return a.addMCPCustomRootForHost(provider.LocalHostID, raw)
+}
+
+func (a *App) addMCPCustomRootForHost(hostID provider.HostID, raw string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return errorStringKey("settings.mcp_add_path_empty")
+	}
+	if hostID == provider.LocalHostID {
+		if raw == "~" {
+			raw = a.mcpHomeDir()
+		} else if strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, "~"+string(os.PathSeparator)) {
+			raw = filepath.Join(a.mcpHomeDir(), raw[2:])
+		}
+		if !filepath.IsAbs(raw) {
+			return errorStringKey("settings.mcp_add_path_invalid")
+		}
+		info, err := os.Stat(raw)
+		if err != nil || !info.IsDir() {
+			return errorStringKey("settings.mcp_add_path_missing")
+		}
+		added := a.addMCPRoots(hostID, raw)
+		a.reportMCPRootsAdded(added)
+		a.settingsMCPRootInput = ""
+		a.settingsMCPManualPathOpen = false
+		a.settingsMCPManualPathHost = ""
+		return nil
+	}
+	if a.eng == nil || a.eng.Registry == nil {
+		return errorStringKey("settings.mcp_root_picker_host_missing")
+	}
+	prov, ok := a.eng.Registry.Get(hostID)
+	if !ok || prov == nil {
+		return errorStringKey("settings.mcp_root_picker_host_missing")
+	}
+	if !prov.Online() {
+		return errorStringKey("settings.mcp_root_picker_offline")
+	}
+	home := strings.TrimSpace(prov.HomeDir())
+	if raw == "~" || strings.HasPrefix(raw, "~/") {
+		if home == "" {
+			return errorStringKey("settings.mcp_add_path_invalid")
+		}
+		if raw == "~" {
+			raw = home
+		} else {
+			raw = joinPathForHost(hostID, home, strings.TrimPrefix(raw, "~/"))
+		}
+	}
+	parsed := a.remotePickerParseInput(prov, raw)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	entry, err := prov.Stat(ctx, parsed)
+	cancel()
+	if err != nil || !entry.IsDir {
+		return errorStringKey("settings.mcp_add_path_missing")
+	}
+	added := a.addMCPRoots(hostID, parsed)
+	a.reportMCPRootsAdded(added)
+	a.settingsMCPRootInput = ""
+	a.settingsMCPManualPathOpen = false
+	a.settingsMCPManualPathHost = ""
+	return nil
 }
 
 func removeString(target string, values []string) []string {

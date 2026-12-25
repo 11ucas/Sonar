@@ -211,6 +211,8 @@ func TestSettingsModalCloseCleanupOwnsSubpagesAndShortcutCapture(t *testing.T) {
 	app.syncDeviceSelectOpen = true
 	app.syncFolderPickerOpen = true
 	app.syncFolderPicker = &syncFolderPickerState{HostID: "h"}
+	app.mcpRootPickerOpen = true
+	app.mcpRootPicker = &mcpRootPickerState{HostID: "h"}
 	app.settingsSyncHistoryOpen = true
 	app.settingsSyncHistoryConfigID = "cfg"
 	app.settingsSyncHistoryPath = "/tmp/x"
@@ -240,6 +242,9 @@ func TestSettingsModalCloseCleanupOwnsSubpagesAndShortcutCapture(t *testing.T) {
 		app.appPickerErr != "" || app.appPickerAlwaysOpen {
 		t.Fatalf("app picker not cleared: open=%v target=%v query=%q err=%q always=%v",
 			app.appPickerOpen, app.appPickerTargetEntry, app.appPickerQuery, app.appPickerErr, app.appPickerAlwaysOpen)
+	}
+	if app.mcpRootPickerOpen || app.mcpRootPicker != nil {
+		t.Fatalf("mcp root picker not cleared: open=%v picker=%+v", app.mcpRootPickerOpen, app.mcpRootPicker)
 	}
 	if app.syncEditOpen || app.syncEditID != "" || app.syncDraftErr != "" ||
 		app.syncRulePicker != "" || app.syncDeviceSelectOpen ||
