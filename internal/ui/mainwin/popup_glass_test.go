@@ -50,8 +50,8 @@ func TestPopupGlassMaterialAndInteractiveColors(t *testing.T) {
 
 func TestHasVisiblePreviewWebViewDetection(t *testing.T) {
 	app, tt, tmp := newMotionTestApp(t)
-	mdPath := filepath.Join(tmp, "notes.md")
-	_ = os.WriteFile(mdPath, []byte("# Notes\n\n- item\n"), 0o644)
+	mdPath := filepath.Join(tmp, "notes.csv")
+	_ = os.WriteFile(mdPath, []byte("name,value\nalpha,1\n"), 0o644)
 	app.loadTab(app.curTab())
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -134,16 +134,16 @@ func TestPopupMenuAndQuickJumpAvoidWebViewHoleSeam(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			app, tt, tmp := newMotionTestApp(t)
 			app.SetThemeMode(mode)
-			// A Markdown plugin page keeps a WebView preview surface (images are
-			// native now) so the WebView OpHole seam is still exercised.
-			photoPath := filepath.Join(tmp, "note.md")
-			_ = os.WriteFile(photoPath, []byte("# WebView surface\n\nPreview body.\n"), 0o644)
+			// A CSV plugin page keeps a WebView preview surface (Markdown, images,
+			// code and JSON are native now) so the WebView OpHole seam is still exercised.
+			photoPath := filepath.Join(tmp, "note.csv")
+			_ = os.WriteFile(photoPath, []byte("name,value\nalpha,1\n"), 0o644)
 			app.reloadVisibleTabs()
 			app.testPreviewWebView = &mygo.WebView{}
 			tab := app.curTab()
 			photoEnt, ok := app.statEntryForPreview(provider.LocalHostID, photoPath)
 			if !ok {
-				t.Fatal("failed to stat note.md")
+				t.Fatal("failed to stat note.csv")
 			}
 			app.openFileInNewPreviewTab(photoEnt)
 			tab.ShowPreview = true

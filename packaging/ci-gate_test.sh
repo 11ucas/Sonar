@@ -15,10 +15,10 @@ run_gate() {
   env \
     RES_CHANGES=success RES_CHANGESET=success \
     RES_LINUX=success RES_MACOS=success RES_WINDOWS=success \
-    RES_CONNECTIVITY=success RES_WEBSITE=success RES_WYSIWYG=success \
+    RES_CONNECTIVITY=success RES_WEBSITE=success \
     RES_ANDROID=success RES_IOS=success \
     AREA_LINUX=true AREA_MACOS=true AREA_WINDOWS=true \
-    AREA_CONNECTIVITY=true AREA_WEBSITE=true AREA_WYSIWYG=true \
+    AREA_CONNECTIVITY=true AREA_WEBSITE=true \
     AREA_ANDROID=true AREA_IOS=true \
     REF=refs/heads/feat/example-2026-12-24 \
     "$@" \
@@ -53,10 +53,10 @@ expect_pass "path-filtered desktop-only PR" \
 
 expect_pass "docs-only PR (every job skipped)" \
   RES_LINUX=skipped RES_MACOS=skipped RES_WINDOWS=skipped \
-  RES_CONNECTIVITY=skipped RES_WEBSITE=skipped RES_WYSIWYG=skipped \
+  RES_CONNECTIVITY=skipped RES_WEBSITE=skipped \
   RES_ANDROID=skipped RES_IOS=skipped \
   AREA_LINUX=false AREA_MACOS=false AREA_WINDOWS=false \
-  AREA_CONNECTIVITY=false AREA_WEBSITE=false AREA_WYSIWYG=false \
+  AREA_CONNECTIVITY=false AREA_WEBSITE=false \
   AREA_ANDROID=false AREA_IOS=false
 
 expect_pass "main push ignores changeset-check" \

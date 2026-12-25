@@ -72,6 +72,7 @@ type PreviewTab struct {
 	nativeFocus           bool
 	nativeCode            *nativeCodeDoc
 	nativeImage           *nativeImageDoc
+	nativeMarkdown        *nativeMarkdownDoc
 	nativeImageViewW      float32
 	nativeImageViewH      float32
 	nativeImageViewDPR    float32

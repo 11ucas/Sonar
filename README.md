@@ -106,7 +106,7 @@ Inspect and edit everyday files right inside Sonar without waiting for heavy app
 
 | Capability | Highlights |
 | --- | --- |
-| **WYSIWYG Markdown Editing** | Write directly in rendered Markdown (headings, checklists, callouts, tables, code blocks, math, Mermaid diagrams, images, slash menu & selection toolbar), toggle back to CodeMirror source in one click, with encoding/EOL preservation and mtime conflict checks |
+| **Native Markdown Preview & Editing** | Render Markdown with native MyGo views (headings, checklists, GFM tables, alerts, footnotes, code highlighting, images, outline, collapsible frontmatter) and edit in a native WYSIWYG editor or native source editor in one click, with encoding/EOL preservation and conflict checks. Formulas and Mermaid show as TeX/highlighted code without running page JavaScript; blocks WYSIWYG cannot lay out yet stay inline as editable source boxes, and whole-document fallbacks edit source inside WYSIWYG mode instead of disabling it |
 | **In-Place Code & Config Editing** | Syntax-highlighted editing and saving for dozens of languages and configs (Go, TS, Python, YAML, TOML, JSON, Dockerfile) — works locally and over SSH/SFTP |
 | **Multi-Column Archive Preview** | Click `.zip`, `.tar.gz`, `.7z` or `.rar` in List view to expand contents across columns and preview files inside without extracting first |
 | **Dedicated Image Editor** | Open a standalone Liquid Glass editor from any image preview to **rotate, flip, crop, resize, convert formats and compress**, with undo/redo, Save As and full EXIF/ICC preservation |

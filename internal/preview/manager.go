@@ -34,13 +34,14 @@ import (
 type Kind int
 
 const (
-	KindNative       Kind = iota // Directory summary, metadata, or unsupported binary
-	KindWebView                  // Embedded ui.WebView running a built-in or user plugin
-	KindCLI                      // Local CLI adapter output rendered in universal shell
-	KindIncompatible             // Matched plugin cannot run with the current toolbar protocol
-	KindNativeCode               // Built-in native MyGo code editor replacing the code/JSON WebView plugins
-	KindNativeImage              // Built-in native MyGo image preview replacing the sonar.media image WebView
-	KindNativeVideo              // Built-in native MyGo video player replacing the media WebView video branch
+	KindNative         Kind = iota // Directory summary, metadata, or unsupported binary
+	KindWebView                    // Embedded ui.WebView running a built-in or user plugin
+	KindCLI                        // Local CLI adapter output rendered in universal shell
+	KindIncompatible               // Matched plugin cannot run with the current toolbar protocol
+	KindNativeCode                 // Built-in native MyGo code editor replacing the code/JSON WebView plugins
+	KindNativeImage                // Built-in native MyGo image preview replacing the sonar.media image WebView
+	KindNativeVideo                // Built-in native MyGo video player replacing the media WebView video branch
+	KindNativeMarkdown             // Built-in native MyGo Markdown preview, rich-text editor and source editor
 )
 
 // ReadonlyDataPluginIDs are the built-in data-display plugins that are
@@ -1341,6 +1342,27 @@ func isSensitiveSystemPath(p string) bool {
 		}
 	}
 	return false
+}
+
+// ResolveRelativeTarget resolves a relative Markdown link against the active
+// file using the same path and sensitive-directory guards as the preview
+// bridge. Native previews use it before opening relative files.
+func (m *Manager) ResolveRelativeTarget(hostID provider.HostID, activeFilePath, rel string) (string, error) {
+	return m.resolveSafeRelativePath(hostID, activeFilePath, rel)
+}
+
+// ResolveRelativeImage resolves a relative Markdown image reference and
+// checks its extension against the image allow-list shared by the WebView
+// image bridge and native Markdown previews.
+func (m *Manager) ResolveRelativeImage(hostID provider.HostID, activeFilePath, rel string) (string, error) {
+	target, err := m.resolveSafeRelativePath(hostID, activeFilePath, rel)
+	if err != nil {
+		return "", err
+	}
+	if !isAllowedRelativeImageExt(filepath.Ext(target)) {
+		return "", errors.New("only image assets may be loaded")
+	}
+	return target, nil
 }
 
 func isAllowedRelativeImageExt(ext string) bool {
