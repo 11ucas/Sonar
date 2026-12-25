@@ -25,12 +25,11 @@ type BridgeOptions struct {
 // its Unix socket or loopback TCP address.
 func HTTPClientForDiscovery(info DiscoveryInfo) *http.Client {
 	transport := &http.Transport{}
-	if strings.EqualFold(info.IPCNetwork, IPCNetworkUnix) {
-		socketPath := info.IPCAddr
+	if strings.EqualFold(info.IPCNetwork, IPCNetworkUnix) || strings.EqualFold(info.IPCNetwork, IPCNetworkPipe) {
+		network, addr := info.IPCNetwork, info.IPCAddr
 		transport.DisableCompression = true
 		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
-			d := net.Dialer{}
-			return d.DialContext(ctx, "unix", socketPath)
+			return dialLocalIPC(ctx, network, addr)
 		}
 	}
 	return &http.Client{Transport: transport, Timeout: 0}
@@ -63,6 +62,9 @@ func MCPHTTPClientForDiscovery(info DiscoveryInfo) *http.Client {
 func bridgeEndpoint(info DiscoveryInfo) string {
 	if strings.EqualFold(info.IPCNetwork, IPCNetworkTCP) {
 		return "http://" + info.IPCAddr + "/mcp"
+	}
+	if strings.EqualFold(info.IPCNetwork, IPCNetworkPipe) {
+		return "http://pipe/mcp"
 	}
 	return "http://unix/mcp"
 }

@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -283,12 +284,21 @@ func TestMCPGatewayEndToEnd(t *testing.T) {
 	if info.HTTPAddr == "" || info.IPCAddr == "" || len(info.Token) != 64 {
 		t.Fatalf("bad discovery info: %+v", info)
 	}
-	if st, err := os.Stat(filepath.Join(dataDir, mcpgw.DiscoveryFileName)); err != nil || st.Mode().Perm() != 0o600 {
+	if st, err := os.Stat(filepath.Join(dataDir, mcpgw.DiscoveryFileName)); err != nil {
+		t.Fatalf("discovery file missing: %v", err)
+	} else if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("discovery permissions err=%v mode=%v", err, st.Mode().Perm())
 	}
 
 	httpClient := mcpgw.MCPHTTPClientForDiscovery(info)
-	session := standardMCPClient(t, "http://unix/mcp", httpClient)
+	endpoint := "http://unix/mcp"
+	switch info.IPCNetwork {
+	case mcpgw.IPCNetworkTCP:
+		endpoint = "http://" + info.IPCAddr + "/mcp"
+	case mcpgw.IPCNetworkPipe:
+		endpoint = "http://pipe/mcp"
+	}
+	session := standardMCPClient(t, endpoint, httpClient)
 
 	tools, err := session.ListTools(t.Context(), nil)
 	if err != nil {

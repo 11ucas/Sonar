@@ -30,6 +30,7 @@ const (
 	DiscoveryFileName = "mcp-gateway.json"
 	IPCNetworkUnix    = "unix"
 	IPCNetworkTCP     = "tcp"
+	IPCNetworkPipe    = "pipe"
 )
 
 // GatewayStatus is safe to surface in Settings and status indicators.
@@ -543,6 +544,9 @@ func healthEndpoint(info DiscoveryInfo) string {
 	if strings.EqualFold(info.IPCNetwork, IPCNetworkTCP) {
 		return "http://" + info.IPCAddr + "/health"
 	}
+	if strings.EqualFold(info.IPCNetwork, IPCNetworkPipe) {
+		return "http://pipe/health"
+	}
 	return "http://unix/health"
 }
 
@@ -550,6 +554,9 @@ func healthEndpoint(info DiscoveryInfo) string {
 func IPCNetworkName(network string) string {
 	if strings.EqualFold(network, IPCNetworkTCP) {
 		return "tcp"
+	}
+	if strings.EqualFold(network, IPCNetworkPipe) {
+		return "pipe"
 	}
 	return "unix"
 }

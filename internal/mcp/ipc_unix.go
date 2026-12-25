@@ -3,6 +3,7 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -35,4 +36,9 @@ func listenLocalIPC(dataDir string) (network, addr string, listener net.Listener
 		return "", "", nil, err
 	}
 	return IPCNetworkUnix, socketPath, ln, nil
+}
+
+func dialLocalIPC(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := net.Dialer{}
+	return d.DialContext(ctx, "unix", addr)
 }
