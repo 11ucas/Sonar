@@ -119,7 +119,7 @@
 
 ### 7. 毫秒级全局搜索：`Cmd/Ctrl+K` 语义前缀直达
 
-macOS 复用 Spotlight，Windows 复用 Windows Search，Linux / SSH / S3 支持当前目录及子目录递归检索；核心模糊引擎 20 万路径匹配仅 **9.6 ms（p50）**。
+macOS 复用 Spotlight，Windows 复用 Windows Search，Linux / SSH / S3 支持当前目录及子目录递归检索；核心模糊引擎 20 万路径匹配仅 **9.6 ms（p50）**。可在 **设置 → 语义搜索** 可选开启语义召回（Ollama 或 OpenAI 兼容 Embedding 服务，默认关闭），与 `?` 内容搜索结果混合排序并展示片段，服务不可用时自动回退关键词搜索。
 
 | 前缀 | 用途 | 示例 |
 | --- | --- | --- |

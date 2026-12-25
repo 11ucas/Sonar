@@ -119,7 +119,7 @@ Also includes built-in previews for **PDF, Word (.docx), Excel / CSV / TSV, JSON
 
 ### 7. Millisecond Global Search: `Cmd/Ctrl+K` with Semantic Prefixes
 
-macOS reuses Spotlight, Windows reuses Windows Search, and Linux / SSH / S3 search recursively inside folders — with **9.6 ms (p50)** fuzzy matching over 200,000 paths in the core engine.
+macOS reuses Spotlight, Windows reuses Windows Search, and Linux / SSH / S3 search recursively inside folders — with **9.6 ms (p50)** fuzzy matching over 200,000 paths in the core engine. Optionally enable **Settings → Semantic Search** (Ollama or OpenAI-compatible embedding service, off by default) to blend semantic recall into `?` content search with snippets and graceful keyword fallback.
 
 | Prefix | Filter | Example |
 | --- | --- | --- |
