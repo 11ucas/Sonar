@@ -55,6 +55,10 @@ type Options struct {
 	// VerifyRetries is the number of extra copy attempts after a planned
 	// content-hash verification mismatch (default 1 extra attempt).
 	VerifyRetries int
+	// SkipChecksumVerify disables transfer SHA-256 verification and the
+	// plan-level destination hash check. Sync sets this to preserve its legacy
+	// write path without extra hash round-trips against remote targets.
+	SkipChecksumVerify bool
 	// Force overrides Blocked actions globally.
 	Force bool
 	// AllowWeak allows weak-confidence actions even if Blocked.
@@ -314,7 +318,7 @@ func Apply(ctx context.Context, resolver compare.Resolver, plan *Plan, opts Opti
 				MaxSubFileWorkers:         1,
 				RetryBaseDelay:            opts.RetryDelay,
 				BandwidthLimitBytesPerSec: opts.BandwidthLimitBytesPerSec,
-				VerifyChecksum:            true,
+				VerifyChecksum:            !opts.SkipChecksumVerify,
 			})
 			defer run.transferMgr.Close()
 		}
@@ -640,7 +644,7 @@ func (b *batchRun) runCopy(i int) (status ActionStatus, reason, errMsg string, a
 		}
 		switch view.Status {
 		case transfer.StatusCompleted:
-			if !view.ChecksumVerified {
+			if !view.ChecksumVerified && !b.opts.SkipChecksumVerify {
 				return StatusFailed, "", "copy completed without checksum verification", attempts, false, view.TransferredBytes
 			}
 			okVerify, err := b.verifyDestination(i)
@@ -723,6 +727,9 @@ func (b *batchRun) cleanupTransferTask(id string, status transfer.Status) {
 }
 
 func (b *batchRun) verifyDestination(i int) (bool, error) {
+	if b.opts.SkipChecksumVerify {
+		return true, nil
+	}
 	act := &b.results[i].Action
 	st := b.stages[i]
 	expected := st.sourceHash

@@ -86,8 +86,9 @@ func (r *runner) applyFile(ctx context.Context, dp provider.FileProvider, task f
 		OperationSource: store.OperationSourceSync,
 		// Sync is additive and overwrites in place without retaining rollback
 		// copies; Match/Ignore already selected this exact file so always copy.
-		SkipBackups: true,
-		ForceCopy:   true,
+		SkipBackups:        true,
+		ForceCopy:          true,
+		SkipChecksumVerify: true,
 	}
 
 	res, applyErr := r.m.applyPlan(ctx, compare.FromRegistry(r.m.reg), plan, opts)
