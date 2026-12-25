@@ -77,6 +77,7 @@ enabled() {
 # deliberately absent.
 MOBILE_PACKAGES="
 internal/apply
+internal/appresources
 internal/compare
 internal/config
 internal/connectivity
@@ -99,6 +100,7 @@ internal/provider
 internal/rcloneconf
 internal/recent
 internal/search
+internal/semantic
 internal/space
 internal/store
 internal/sync

@@ -90,7 +90,7 @@ func TestSemanticHybridRankingDedupeSnippetAndFallback(t *testing.T) {
 	if hits[0].Snippet != "semantic chunk for budget" {
 		t.Fatalf("expected semantic snippet on keyword duplicate, got %q", hits[0].Snippet)
 	}
-	if hits[1].Snippet != "hybrid semantic forecast snippet" || hits[1].DisplayPath != "~/forecast.txt" || hits[1].Name != "forecast.txt" {
+	if hits[1].Snippet != "hybrid semantic forecast snippet" || hits[1].DisplayPath != filepath.Join("~", "forecast.txt") || hits[1].Name != "forecast.txt" {
 		t.Fatalf("semantic-only hit metadata = %+v", hits[1])
 	}
 	if hits[0].Score <= hits[1].Score {

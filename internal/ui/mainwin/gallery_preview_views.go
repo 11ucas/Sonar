@@ -43,6 +43,14 @@ func (a *App) viewGalleryPreviewContent(c *ui.Context, t *Tab) {
 		a.viewGalleryArtworkPlaceholder(c, ent)
 		return
 	}
+	if pt.Plan.Kind == preview.KindNativeCode {
+		if pt.NativeTextBody != "" {
+			a.viewGalleryNativeText(c, pt)
+		} else {
+			a.viewGalleryPreviewLoading(c)
+		}
+		return
+	}
 	if pt.needsWebView() {
 		if a.win != nil || a.testPreviewWebView != nil {
 			var wv ui.NativeWebView

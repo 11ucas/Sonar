@@ -25,6 +25,10 @@ func testOptions(t *testing.T) Options {
 	}
 }
 
+func resolvedBinary(opts Options) string {
+	return ResolveBinaryPath(opts.BinaryPath, opts.GOOS)
+}
+
 func readJSON(t *testing.T, path string) map[string]any {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -53,8 +57,12 @@ func readTOML(t *testing.T, path string) map[string]any {
 
 func TestResolveBinaryPath(t *testing.T) {
 	binPath := filepath.FromSlash("/usr/local/bin/sonar")
-	if got := ResolveBinaryPath("  "+binPath+"  ", "darwin"); got != binPath {
-		t.Fatalf("ResolveBinaryPath = %q, want %q", got, binPath)
+	wantAbs, err := filepath.Abs(binPath)
+	if err != nil {
+		t.Fatalf("filepath.Abs: %v", err)
+	}
+	if got := ResolveBinaryPath("  "+binPath+"  ", "darwin"); got != wantAbs {
+		t.Fatalf("ResolveBinaryPath = %q, want %q", got, wantAbs)
 	}
 	if got := ResolveBinaryPath("relative/sonar", "darwin"); !filepath.IsAbs(got) {
 		t.Fatalf("relative path was not absolutized: %q", got)
@@ -142,9 +150,10 @@ func TestListClientsPathsAndSpecs(t *testing.T) {
 func TestShellQuoteHandlesSpaces(t *testing.T) {
 	opts := testOptions(t)
 	opts.BinaryPath = filepath.FromSlash("/Applications/Sonar App.app/sonar")
+	quoted := `"` + resolvedBinary(opts) + `"`
 	for _, spec := range ListClients(opts) {
 		if spec.ID == ClientClaudeCode || spec.ID == ClientCodexCLI {
-			if !strings.Contains(spec.CLICommand, `"`+opts.BinaryPath+`"`) {
+			if !strings.Contains(spec.CLICommand, quoted) {
 				t.Fatalf("%s did not quote the binary: %q", spec.ID, spec.CLICommand)
 			}
 		}
@@ -201,8 +210,8 @@ func TestInstallJSONPreservesExistingServers(t *testing.T) {
 				t.Fatalf("other MCP server lost: %+v", servers)
 			}
 			sonar := servers["sonar"].(map[string]any)
-			if sonar["command"] != opts.BinaryPath {
-				t.Fatalf("command = %v, want %q", sonar["command"], opts.BinaryPath)
+			if want := resolvedBinary(opts); sonar["command"] != want {
+				t.Fatalf("command = %v, want %q", sonar["command"], want)
 			}
 			args := sonar["args"].([]any)
 			if len(args) != 1 || args[0] != "mcp" {
@@ -258,8 +267,8 @@ func TestInstallFreshFileAndUninstall(t *testing.T) {
 	}
 	servers := readJSON(t, path)["mcpServers"].(map[string]any)
 	sonar := servers["sonar"].(map[string]any)
-	if sonar["command"] != opts.BinaryPath {
-		t.Fatalf("command = %v", sonar["command"])
+	if want := resolvedBinary(opts); sonar["command"] != want {
+		t.Fatalf("command = %v, want %q", sonar["command"], want)
 	}
 	// Uninstall on a file we created removes just the entry and drops the
 	// now-empty mcpServers object.
@@ -329,8 +338,8 @@ model = "gpt-5-codex-mini"
 		t.Fatalf("other server lost: %+v", servers)
 	}
 	sonar := servers["sonar"].(map[string]any)
-	if sonar["command"] != opts.BinaryPath {
-		t.Fatalf("command = %v, want %q", sonar["command"], opts.BinaryPath)
+	if want := resolvedBinary(opts); sonar["command"] != want {
+		t.Fatalf("command = %v, want %q", sonar["command"], want)
 	}
 	if args := sonar["args"].([]any); len(args) != 1 || args[0] != "mcp" {
 		t.Fatalf("args = %+v", sonar["args"])
@@ -371,7 +380,7 @@ func TestInstallTOMLFreshFile(t *testing.T) {
 		t.Fatalf("fresh install created backup %q", backup)
 	}
 	servers := readTOML(t, path)["mcp_servers"].(map[string]any)
-	if servers["sonar"].(map[string]any)["command"] != opts.BinaryPath {
+	if servers["sonar"].(map[string]any)["command"] != resolvedBinary(opts) {
 		t.Fatalf("unexpected sonar entry: %+v", servers["sonar"])
 	}
 }
