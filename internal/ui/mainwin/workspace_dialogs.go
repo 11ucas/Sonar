@@ -447,23 +447,50 @@ func (a *App) viewWorkspaceEditorModal(c *ui.Context) {
 	p := a.palette
 	title := a.t("workspace.create")
 	if a.workspaceEditID != "" {
-		title = a.t("workspace.edit")
+		title = a.t("workspace.edit_title")
 	}
 	step := a.workspaceEditStep
 	if step != workspaceEditorStepMembers {
 		step = workspaceEditorStepDetails
 	}
-	stepLabel := a.t("workspace.step_basic")
-	if step == workspaceEditorStepMembers {
-		stepLabel = a.t("workspace.step_members")
-	}
 	ui.Column(c).Width(680).MaxHeight(680).Padding(18).Gap(12).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
-				ui.Text(c, a.tf("workspace.step_fmt", step+1, 2, stepLabel)).FontSize(11).TextColor(p.TextMuted)
-			})
+			ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.TextPrimary).Grow(1)
 			a.viewModalCloseButton(c, "workspace-editor:close", false, func() { a.closeWorkspaceEditor() })
+		})
+		ui.Row(c.Key("workspace-editor:progress")).FillWidth().Gap(10).Children(func() {
+			steps := []struct {
+				icon  *ui.SVG
+				label string
+			}{
+				{theme.IconPalette, a.t("workspace.step_basic")},
+				{theme.IconUser, a.t("workspace.step_members")},
+			}
+			for i, info := range steps {
+				idx := i
+				stepInfo := info
+				reached := idx <= step
+				current := idx == step
+				ui.Column(c.Key(fmt.Sprintf("workspace-editor:progress:%d", idx))).Grow(1).Gap(5).Children(func() {
+					seg := ui.Box(c).FillWidth().Height(3).Radius(99).Background(p.BgActive)
+					if reached {
+						seg.Background(p.TechBlue)
+					}
+					ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
+						iconCol := p.TextMuted
+						textCol := p.TextMuted
+						if current {
+							iconCol = p.TechBlue
+							textCol = p.TextPrimary
+						} else if reached {
+							iconCol = p.TextSecondary
+							textCol = p.TextSecondary
+						}
+						ui.Icon(c, stepInfo.icon).Size(12, 12).TextColor(iconCol)
+						ui.Text(c, stepInfo.label).FontSize(10.5).FontWeight(500).TextColor(textCol).SingleLine()
+					})
+				})
+			}
 		})
 
 		// The middle step content scrolls so the footer buttons stay visible
@@ -682,15 +709,22 @@ func (a *App) viewWorkspacePicker(c *ui.Context) {
 					})
 				} else {
 					ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, a.workspacePickerDir).FontSize(11).TextColor(p.TextMuted).Grow(1).SingleLine().TruncateMiddle()
 						parent := dirPathForHost(a.workspacePickerHost, a.workspacePickerDir)
 						if parent != a.workspacePickerDir && parent != "" {
-							up := ui.Box(c.Key("workspace-pick-up")).Padding(2, 7).Radius(5).Cursor(ui.CursorPointer).Background(p.BgHover)
-							up.Children(func() { ui.Text(c, "..").FontSize(12).TextColor(p.TextSecondary) })
+							tip := a.t("workspace.parent_dir")
+							up := ui.Box(c.Key("workspace-pick-up")).Size(22, 22).Radius(6).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(tip)
+							if up.Hovered() {
+								up.Background(p.BgHover)
+							}
+							a.glassTooltip(c, up, tip)
+							up.Children(func() {
+								ui.Icon(c, theme.IconArrowUp).Size(13, 13).TextColor(p.TextSecondary)
+							})
 							if up.Clicked() {
 								a.loadWorkspacePickerDir(parent)
 							}
 						}
+						ui.Text(c, a.workspacePickerDir).FontSize(11).TextColor(p.TextMuted).Grow(1).SingleLine().TruncateMiddle()
 					})
 					ui.Scroll(c).FillWidth().Height(200).ScrollbarStyle(fileTreeScrollbarStyle()).Children(func() {
 						ui.Column(c).FillWidth().Gap(2).Children(func() {

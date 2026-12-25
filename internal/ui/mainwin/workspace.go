@@ -1118,18 +1118,18 @@ func (a *App) viewSidebarWorkspacesSection(c *ui.Context, t *Tab) {
 	p := a.palette
 	ui.Row(c.Key("sidebar:ws-header")).FillWidth().Padding(12, 8, 4, 8).Radius(6).AlignItems(ui.Center).Gap(6).Children(func() {
 		ui.Text(c, a.t("sidebar.workspaces")).FontSize(11).FontWeight(500).TextColor(p.TextMuted).Grow(1)
-		addBtn := ui.Box(c.Key("sidebar:ws-add")).Size(18, 18).Radius(4).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(a.t("sidebar.workspaces_add"))
+		addBtn := ui.Box(c.Key("sidebar:ws-add")).Size(20, 20).Radius(5).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(a.t("sidebar.workspaces_add"))
 		hovered := addBtn.Hovered()
 		if hovered {
 			addBtn.Background(p.BgHover)
 		}
 		a.glassTooltip(c, addBtn, a.t("sidebar.workspaces_add"))
 		addBtn.Children(func() {
-			col := p.TextMuted
+			col := p.TextSecondary
 			if hovered {
-				col = p.TextSecondary
+				col = p.TextPrimary
 			}
-			ui.Icon(c, theme.IconPlus).Size(12, 12).TextColor(col)
+			ui.Icon(c, theme.IconPlus).Size(13, 13).TextColor(col)
 		})
 		if addBtn.Clicked() {
 			a.openWorkspaceEditor("")
