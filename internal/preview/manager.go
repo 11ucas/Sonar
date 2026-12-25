@@ -38,6 +38,7 @@ const (
 	KindWebView                  // Embedded ui.WebView running a built-in or user plugin
 	KindCLI                      // Local CLI adapter output rendered in universal shell
 	KindIncompatible             // Matched plugin cannot run with the current toolbar protocol
+	KindNativeCode               // Built-in native MyGo code editor replacing the code/JSON WebView plugins
 )
 
 // ReadonlyDataPluginIDs are the built-in data-display plugins that are

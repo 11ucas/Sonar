@@ -24,18 +24,18 @@ func TestPreviewLiveThemeLangInspectorAndUnsupportedFallback(t *testing.T) {
 	}
 	app.reloadVisibleTabs()
 
-	// 1. Open d.json -> should route to sonar.json as an editable content plugin.
-	jsonEnt, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "d.json"))
+	// 1. Open b.md -> should route to sonar.markdown as an editable content plugin.
+	mdEnt, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "b.md"))
 	if !ok {
-		t.Fatal("failed to stat d.json")
+		t.Fatal("failed to stat b.md")
 	}
-	app.openFileInNewPreviewTab(jsonEnt)
+	app.openFileInNewPreviewTab(mdEnt)
 	pt := app.activePreviewTab()
-	if pt == nil || pt.Plan.Kind != preview.KindWebView || pt.Plan.PluginID != "sonar.json" || !pt.Plan.Editable {
-		t.Fatalf("unexpected json preview tab plan: %+v", pt)
+	if pt == nil || pt.Plan.Kind != preview.KindWebView || pt.Plan.PluginID != "sonar.markdown" || !pt.Plan.Editable {
+		t.Fatalf("unexpected markdown preview tab plan: %+v", pt)
 	}
 	if preview.IsReadonlyDataPlugin(pt.Plan.PluginID) {
-		t.Fatalf("expected sonar.json to use the top content toolbar, got %+v", pt.Plan)
+		t.Fatalf("expected sonar.markdown to use the top content toolbar, got %+v", pt.Plan)
 	}
 	origToken := pt.Plan.Token
 
@@ -59,7 +59,7 @@ func TestPreviewLiveThemeLangInspectorAndUnsupportedFallback(t *testing.T) {
 
 	// 4. Toggling ShowInspector yields WebView and renders native Inspector metadata.
 	if !pt.needsWebView() {
-		t.Fatalf("expected d.json to need WebView before Inspector toggle")
+		t.Fatalf("expected b.md to need WebView before Inspector toggle")
 	}
 	pt.ShowInspector = true
 	if pt.needsWebView() {

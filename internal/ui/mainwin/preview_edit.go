@@ -125,6 +125,19 @@ func (a *App) setPreviewTabEditModeOpts(pt *PreviewTab, enabled, pin bool) {
 		pt.Pinned = true
 	}
 	a.eng.Preview.SetEditEnabledForToken(pt.Plan.Token, enabled)
+	if pt.Plan.Kind == preview.KindNativeCode {
+		if doc := pt.nativeCode; doc != nil && doc.st != nil {
+			doc.st.ReadOnly = !enabled || !doc.editable
+			if enabled && doc.editable && pin {
+				pt.nativeFocus = true
+			}
+		}
+		a.syncNativeCodeToolbar(pt)
+		if a.win != nil {
+			a.win.Invalidate()
+		}
+		return
+	}
 	if pt.WV != nil && !pt.WV.IsDestroyed() {
 		flag := "false"
 		if enabled {

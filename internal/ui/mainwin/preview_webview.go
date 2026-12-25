@@ -38,6 +38,8 @@ func (pt *PreviewTab) destroyWebView() {
 	if pt == nil {
 		return
 	}
+	pt.nativeCode = nil
+	pt.nativeFocus = false
 	if pt.command != nil {
 		_ = pt.command.cancelRun()
 	}
@@ -86,6 +88,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	pt.ToolbarInputs = nil
 	pt.LoadGen++
 	gen := pt.LoadGen
+	pt.nativeCode = nil
+	pt.nativeFocus = false
 	hadPrev := pt.Path != ""
 	pt.stopMetaTimer()
 	pt.MetaLoading = false
@@ -259,12 +263,14 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 				ent = full
 			}
 		}
-		plan := a.eng.Preview.Resolve(ent)
+		plan := a.previewPlanForEntry(ent, a.eng.Preview.Resolve(ent))
 		pt.Plan = plan
 		pt.InspectInfo = a.buildFileInspectInfo(ent)
 		a.maybeEnterDevModeDefaultEdit(dirTab, pt)
 
-		if strings.HasPrefix(ent.MimeType, "text/") || ent.MimeType == "application/json" {
+		if plan.Kind == preview.KindNativeCode {
+			a.startNativeCodeLoad(pt, ent, gen)
+		} else if strings.HasPrefix(ent.MimeType, "text/") || ent.MimeType == "application/json" {
 			if p, ok := a.eng.Registry.Get(ent.HostID); ok {
 				if rc, _, err := p.OpenRead(context.Background(), ent.Path, provider.ReadRange{Length: 8192}); err == nil {
 					buf := make([]byte, 8192)
@@ -279,7 +285,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 
 	// Live GUI path: resolve fast in-memory preview plan immediately, and load
 	// OS permissions / MIME sniffing asynchronously off the UI thread.
-	plan := a.eng.Preview.Resolve(ent)
+	plan := a.previewPlanForEntry(ent, a.eng.Preview.Resolve(ent))
 	pt.Plan = plan
 	a.maybeEnterDevModeDefaultEdit(dirTab, pt)
 	pt.InspectInfo = FileInspectInfo{
@@ -303,7 +309,9 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 			})
 		})
 	}
-	if pt.needsWebView() {
+	if plan.Kind == preview.KindNativeCode {
+		a.startNativeCodeLoad(pt, ent, gen)
+	} else if pt.needsWebView() {
 		a.ensureTabWebView(pt)
 	}
 
@@ -323,7 +331,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 		info := a.buildFileInspectInfo(resolvedEnt)
 		var upgradedPlan *preview.Plan
 		if needSniff && resolvedEnt.MimeType != ent.MimeType {
-			next := a.eng.Preview.Resolve(resolvedEnt)
+			next := a.previewPlanForEntry(resolvedEnt, a.eng.Preview.Resolve(resolvedEnt))
 			if next.Kind != initialKind || next.PluginID != initialPluginID {
 				upgradedPlan = &next
 			}
@@ -342,7 +350,9 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 			if upgradedPlan != nil {
 				pt.Plan = *upgradedPlan
 				a.maybeEnterDevModeDefaultEdit(dirTab, pt)
-				if pt.needsWebView() {
+				if pt.Plan.Kind == preview.KindNativeCode {
+					a.startNativeCodeLoad(pt, resolvedEnt, gen)
+				} else if pt.needsWebView() {
 					a.ensureTabWebView(pt)
 				}
 				a.syncTabAdaptivePreviewWidth(dirTab, 0)
