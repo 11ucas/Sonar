@@ -1,0 +1,11 @@
+c42efb609718d272a020b14208532769f9e1d0bb467d1150c70d180d6144f0a9  Sonar-0.4.9-alpha.github-build-artifacts.b1f7c4a-darwin-amd64.dmg
+ede65f8bed9be1ae026f4a7df699ae76a0c18393dcde1b97bdfdcb2b54100af4  Sonar-0.4.9-alpha.github-build-artifacts.b1f7c4a-darwin-arm64.dmg
+ce8091845dd9b0a56f9c9b2088dfe70f8a3962581541f58216131d50f59fe2de  Sonar-0.4.9-alpha.github-build-artifacts.b1f7c4a-darwin-amd64.zip
+f8be3508ed8bd8b40c0e80cf1bfbd28ed690bb56913ef8e322bc41b6b7ad9859  Sonar-0.4.9-alpha.github-build-artifacts.b1f7c4a-darwin-arm64.zip
+38305e15b70ebd484555c14aa3aed34287daff7acab2304c231203c25491ca2f  Sonar-0.4.9-alpha.github-build-artifacts.b1f7c4a-windows-amd64.zip
+65ddca88d5f521cc19eac1dd2af709afbee532d763cd78ab6fe1a8b4b7f17620  Sonar-0.4.9-alpha.github-build-artifacts.b1f7c4a-windows-arm64.zip
+9e76021a6d641584775b90b5050f428d77c6cb2a758a99d1e17cdaf9003f8f0d  Sonar-0.4.9-alpha.github-build-artifacts.b1f7c4a-windows-amd64-setup.exe
+60643e85c7c1061839b01de59a3d4462a4cb8b29902fc41eb5f76fc99542612b  Sonar-0.4.9-alpha.github-build-artifacts.b1f7c4a-windows-arm64-setup.exe
+46d2fb8e88a81604c346c54adc524565e64a848f6b456758adebfbe5ae009b1b  sonar-0.4.9-alpha.github-build-artifacts.b1f7c4a-linux-amd64.tar.gz
+dabd38cc593d6b7744717c98ecced2d545e77c7ee6d3d2a646cb7a3593e1e763  sonar-0.4.9-alpha.github-build-artifacts.b1f7c4a-linux-arm64.tar.gz
+f1eb32c15394692428f441eedf8336c24fd52ea9f2a6f3386f4f1ae25e409d6d  Sonar-0.4.9-alpha.github-build-artifacts.b1f7c4a-android.apk

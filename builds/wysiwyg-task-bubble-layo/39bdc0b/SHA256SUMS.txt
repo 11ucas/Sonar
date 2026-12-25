@@ -1,0 +1,11 @@
+b3d420f229e21aa7db87b6265a891fc887f7bdd0744ea008f7231c862f765fc3  Sonar-0.4.9-alpha.wysiwyg-task-bubble-layo.39bdc0b-darwin-amd64.dmg
+69745d3089f952c4c85f4d72f47a19d83f94acfff18bb65efdb6d743552f6b1d  Sonar-0.4.9-alpha.wysiwyg-task-bubble-layo.39bdc0b-darwin-arm64.dmg
+47ac7486edd5118a57bf3103250a3f5b5fa3883572f609b4004fb5a6348b4e57  Sonar-0.4.9-alpha.wysiwyg-task-bubble-layo.39bdc0b-darwin-amd64.zip
+ad0d18e7431fcb9ebe0020c614dca37d37d8d5d59cfefe11703e5c557a4172e0  Sonar-0.4.9-alpha.wysiwyg-task-bubble-layo.39bdc0b-darwin-arm64.zip
+b7ee8c4c2b69a35517645b16f32034ddc785a3b3a57e054d6b1253ba9a85b4ed  Sonar-0.4.9-alpha.wysiwyg-task-bubble-layo.39bdc0b-windows-amd64.zip
+ea99542ad4a0b60f7966d8ae3517a8ff64674f3ddb0d55181219ee1024572af5  Sonar-0.4.9-alpha.wysiwyg-task-bubble-layo.39bdc0b-windows-arm64.zip
+03c789706bd4c698fc9e82541d4b61ca0e472f869bb79f015d5e52b54e4e538a  Sonar-0.4.9-alpha.wysiwyg-task-bubble-layo.39bdc0b-windows-amd64-setup.exe
+6fc17bc479c5ba8b7d7205f7b18ad30647f4de22f4964316994ca064772e2010  Sonar-0.4.9-alpha.wysiwyg-task-bubble-layo.39bdc0b-windows-arm64-setup.exe
+00ab9ef27d473fae6933109cca183130aa80fea5fb2ba90241a8fe935c004f37  sonar-0.4.9-alpha.wysiwyg-task-bubble-layo.39bdc0b-linux-amd64.tar.gz
+0601cc184cfe6f0035aaa6b7bd932572eb5713264c10e05aafe4e8a35ef276c5  sonar-0.4.9-alpha.wysiwyg-task-bubble-layo.39bdc0b-linux-arm64.tar.gz
+349d84b2cdb387cff5a136b73b0a5623a638a00d350e5d40b380bd7def94e801  Sonar-0.4.9-alpha.wysiwyg-task-bubble-layo.39bdc0b-android.apk

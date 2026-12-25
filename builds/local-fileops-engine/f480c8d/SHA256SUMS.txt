@@ -1,0 +1,11 @@
+c952b003bc640563b5341fa6d40165beb4bce157248ad0826ae08b187382fe0d  Sonar-0.4.8-alpha.local-fileops-engine.f480c8d-darwin-amd64.dmg
+66e00e686d3a3be737526a028660961ffefa03f9c435d7115f6011589ee0d7cd  Sonar-0.4.8-alpha.local-fileops-engine.f480c8d-darwin-arm64.dmg
+6c7d58888ff46cb359eb6375f1325fd65e921812304109eeccf91dd3c235f878  Sonar-0.4.8-alpha.local-fileops-engine.f480c8d-darwin-amd64.zip
+7cfde2801ed9946b4a61228d0893b72104a1300af74175e6df8a1057cc8bb398  Sonar-0.4.8-alpha.local-fileops-engine.f480c8d-darwin-arm64.zip
+8a0ba9014af8484eb5a4951fd6377879604acfd2502f207ced309e50f172bb60  Sonar-0.4.8-alpha.local-fileops-engine.f480c8d-windows-amd64.zip
+2ecad3773df1cab2572e1caa6af794785e3ec5bfcdfb23094f1d36d2b283d1ff  Sonar-0.4.8-alpha.local-fileops-engine.f480c8d-windows-arm64.zip
+e6a501af2c16713730fbcad7e444bac103a76c5f0e85a5178d2fc6b354737cb6  Sonar-0.4.8-alpha.local-fileops-engine.f480c8d-windows-amd64-setup.exe
+fd1045699ce468bfad10325f549986685ad16ac6c62c04a2c416fbdd4a9c1282  Sonar-0.4.8-alpha.local-fileops-engine.f480c8d-windows-arm64-setup.exe
+dd9d3d6e6d39bfa56e87b76995165a06b482eff7506d737d3083e49d9a2180a0  sonar-0.4.8-alpha.local-fileops-engine.f480c8d-linux-amd64.tar.gz
+4ba0cfe4941ffa9f37c70c9a52c3e02af90909e5daf106dd2f21b444ad9e30ff  sonar-0.4.8-alpha.local-fileops-engine.f480c8d-linux-arm64.tar.gz
+c667a49815e776822598046f651d1dbbce5fcf3fffaf58641ef5bc91f16dec25  Sonar-0.4.8-alpha.local-fileops-engine.f480c8d-android.apk

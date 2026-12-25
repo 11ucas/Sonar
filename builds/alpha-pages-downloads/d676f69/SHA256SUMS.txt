@@ -1,0 +1,7 @@
+ca47ba30c157f45c6af68e44b3aacad247c2e1013a126828bac35b036e13ad70  Sonar-0.4.7-alpha.alpha-pages-downloads.d676f69-darwin-amd64.dmg
+916c7852fd59ba7096bec6feb2ec77820c9450803ebf630771c67cbdf7b5b1dc  Sonar-0.4.7-alpha.alpha-pages-downloads.d676f69-darwin-arm64.dmg
+096a3106ce081ff881ed181c95eefce5a15403453baabd961552d2f75795d299  Sonar-0.4.7-alpha.alpha-pages-downloads.d676f69-darwin-amd64.zip
+177712c09a30e0b77d6cecb41da4f3f10a9ff0f1bda8446e0173e258b29cc4f8  Sonar-0.4.7-alpha.alpha-pages-downloads.d676f69-darwin-arm64.zip
+4dae2cf14d1acc6bcdf9a5d076465e57fa22750e386cab7a26a097351a6d0b3e  sonar-0.4.7-alpha.alpha-pages-downloads.d676f69-linux-amd64.tar.gz
+b0dbffb8b52ec2cee589c4123e20f3d0af9a21c774476fde0eda73413bc700b4  sonar-0.4.7-alpha.alpha-pages-downloads.d676f69-linux-arm64.tar.gz
+faa651271593adc46aa43e660b1ee819ab8cc4fe7ea7a44b45a07af9b312994d  Sonar-0.4.7-alpha.alpha-pages-downloads.d676f69-android.apk

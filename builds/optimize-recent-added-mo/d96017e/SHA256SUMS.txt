@@ -1,0 +1,11 @@
+658ecc374bd49ba8c1c2f22d4e58db1e76c4f4f42d03c3bf5eecd02f4a6e5899  Sonar-0.4.9-alpha.optimize-recent-added-mo.d96017e-darwin-amd64.dmg
+1a0ad54e15ebcf71ca239a55ec282e31698ccb4f0bf811514828257167709d0e  Sonar-0.4.9-alpha.optimize-recent-added-mo.d96017e-darwin-arm64.dmg
+39fc84612282108c8b10e7ca16cd474b5eab9b384b42c42e59ac69576c5707ea  Sonar-0.4.9-alpha.optimize-recent-added-mo.d96017e-darwin-amd64.zip
+16d7853a0f786862659a99066d12af4818dbf79d622394ab7d0b31badf676c37  Sonar-0.4.9-alpha.optimize-recent-added-mo.d96017e-darwin-arm64.zip
+14a9e62aff4cd0e1466bb5b2bf7ba216067d052f3caa8d2e24d07cf3d7ccb816  Sonar-0.4.9-alpha.optimize-recent-added-mo.d96017e-windows-amd64.zip
+c417edcdcca686e65b502c6073e04a8d71ba8e0199a40accfd4c0dfb99387977  Sonar-0.4.9-alpha.optimize-recent-added-mo.d96017e-windows-arm64.zip
+3ee0e80278aba398f69b37e1efde50dede9011232a96e16644a66adf2c9403ab  Sonar-0.4.9-alpha.optimize-recent-added-mo.d96017e-windows-amd64-setup.exe
+64065ad925fde0ae56324418b220c34768d40aa4cfecb5e0fdf2fef20323dbd2  Sonar-0.4.9-alpha.optimize-recent-added-mo.d96017e-windows-arm64-setup.exe
+4058d2f57ea39a933043de1870d2eb0a9506d1fc0838a0753ccbf3a1d0b076e5  sonar-0.4.9-alpha.optimize-recent-added-mo.d96017e-linux-amd64.tar.gz
+2c36b388120823e91869e5bbf9ff420fb57b16ef70cc3dd3ef653ec5332c22e1  sonar-0.4.9-alpha.optimize-recent-added-mo.d96017e-linux-arm64.tar.gz
+ad5ca6dcc33fea6243d5f4916e8ae7c1c5d50166a36cde5376e92ee8af0cdbc2  Sonar-0.4.9-alpha.optimize-recent-added-mo.d96017e-android.apk

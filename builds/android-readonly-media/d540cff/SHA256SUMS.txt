@@ -1,0 +1,11 @@
+30b5395b7beb05b40d5fbce3a12e577e495aaa4f4f4c9028bf9db6d0d821bb5f  Sonar-0.4.9-alpha.android-readonly-media.d540cff-darwin-amd64.dmg
+fc2dfb19483b5fc332de4d51205f1fb0b6a24506b99f9d4944a20b3bb0b87da6  Sonar-0.4.9-alpha.android-readonly-media.d540cff-darwin-arm64.dmg
+7d6bbce412d74b569c22ef51fec0f7364e69b1d36b0e0e329f44838aaedd347d  Sonar-0.4.9-alpha.android-readonly-media.d540cff-darwin-amd64.zip
+f415b0d26a2cdf025c49e2c7b0b9cc37feeb9ee389e1d41d967bb2d39ebb846d  Sonar-0.4.9-alpha.android-readonly-media.d540cff-darwin-arm64.zip
+c470081e2dbe4a2d8b0da5c01f12712decbe8aec4192e38e754be319786cdecc  Sonar-0.4.9-alpha.android-readonly-media.d540cff-windows-amd64.zip
+aa1a90d36ad88dbb1d3ac4a378b54dec1d6e38b6c0027d1ac90e2884f9ce4400  Sonar-0.4.9-alpha.android-readonly-media.d540cff-windows-arm64.zip
+8789e58fb893b7a203f27ae525c05f3e21600df062cced6cd63f8c0ad1bd908a  Sonar-0.4.9-alpha.android-readonly-media.d540cff-windows-amd64-setup.exe
+3a6d60115acaf086287f6e7455b3ceaed3aa3a68882fd227441399e5bf8051c3  Sonar-0.4.9-alpha.android-readonly-media.d540cff-windows-arm64-setup.exe
+cb0a4ec478085dd4808a2d6bb9dccfd6aeeac910c5369c9bcf619538d6a036e1  sonar-0.4.9-alpha.android-readonly-media.d540cff-linux-amd64.tar.gz
+cb6655071f51d92a3183905444b2b70501bbd6069ba38bbc5e0555f7fff5e55d  sonar-0.4.9-alpha.android-readonly-media.d540cff-linux-arm64.tar.gz
+b9e626a5f4ba5e637be36ac7bbb76fa0355560b3597374cd2bebfaab17f5b106  Sonar-0.4.9-alpha.android-readonly-media.d540cff-android.apk

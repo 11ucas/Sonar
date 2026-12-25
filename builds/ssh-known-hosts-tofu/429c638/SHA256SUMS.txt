@@ -1,0 +1,11 @@
+50bbf0cd924397860392a0ba665d9d99d9fc35ca4c923ee503bbde8811202586  Sonar-0.4.10-alpha.ssh-known-hosts-tofu.429c638-darwin-amd64.dmg
+d30280f80bf813da86a4eaa5d1f5aeec8b537f84232ef0d0b70a992a22d9bd81  Sonar-0.4.10-alpha.ssh-known-hosts-tofu.429c638-darwin-arm64.dmg
+ec210fe59e2a469d20dd23d2fea9f0756c2a26688b7a618d22ad8074b871b13a  Sonar-0.4.10-alpha.ssh-known-hosts-tofu.429c638-darwin-amd64.zip
+3fd886d9c70b4ef6310cb2ecc2284f5a6be88e2e1e9f677773ff7286b38ab12f  Sonar-0.4.10-alpha.ssh-known-hosts-tofu.429c638-darwin-arm64.zip
+1f7c1f3c98558513b3c6a55da42730d2edb83e3b1e306985e39710d1611eba7c  Sonar-0.4.10-alpha.ssh-known-hosts-tofu.429c638-windows-amd64.zip
+e72a9d7b63fcbf1cae28ce6c91e8d28ceca9a44727eefb921eff4ec53a7fa31d  Sonar-0.4.10-alpha.ssh-known-hosts-tofu.429c638-windows-arm64.zip
+3a0ec9e78ff3375f16ed1fb282a46cd2979553fc901d990afe477117957b9430  Sonar-0.4.10-alpha.ssh-known-hosts-tofu.429c638-windows-amd64-setup.exe
+357fe5ce1059a46902803f9c3c062409f4d861bcebc2e1d0c989678f642236a3  Sonar-0.4.10-alpha.ssh-known-hosts-tofu.429c638-windows-arm64-setup.exe
+e4d85be4799e6d34f2db0ad31160824e4134803f03201ccaab9ecab47047e426  sonar-0.4.10-alpha.ssh-known-hosts-tofu.429c638-linux-amd64.tar.gz
+2053111e983ed157b1264986acd6cfc6f46d969e4833ea2e861e2d29e36bc7bc  sonar-0.4.10-alpha.ssh-known-hosts-tofu.429c638-linux-arm64.tar.gz
+65d01c2a178b0ce95e415e6043d39cd4ca03ed9acbc7ae2927885c6cdd629e32  Sonar-0.4.10-alpha.ssh-known-hosts-tofu.429c638-android.apk

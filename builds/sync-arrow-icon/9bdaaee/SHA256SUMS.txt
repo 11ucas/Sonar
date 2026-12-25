@@ -1,0 +1,11 @@
+ca18df7f21b6214e954c56656b7f926a4f22f24016ddad907a7cb0b9501d98f2  Sonar-0.4.9-alpha.sync-arrow-icon.9bdaaee-darwin-amd64.dmg
+78dfdba95de473c92dbfc566af4b4a4302f375a30c139d228b731a159f1f2ab2  Sonar-0.4.9-alpha.sync-arrow-icon.9bdaaee-darwin-arm64.dmg
+56dbac1e745b1579712ace5e1236ef3ff93d0ea3d81c287e843d38c8910e6126  Sonar-0.4.9-alpha.sync-arrow-icon.9bdaaee-darwin-amd64.zip
+2713bd8c9aeb6a38a4cfc213d9badc224d2ef9d0f685ed370fdd0ed84e011aa9  Sonar-0.4.9-alpha.sync-arrow-icon.9bdaaee-darwin-arm64.zip
+e3149ca65e095161c1178e24b0e917c192a75a8227de1a2d7a094cf40240521a  Sonar-0.4.9-alpha.sync-arrow-icon.9bdaaee-windows-amd64.zip
+070eca94596f7af256ef053428bc65e609028b7ae9b2294233a8c1b12fc7670a  Sonar-0.4.9-alpha.sync-arrow-icon.9bdaaee-windows-arm64.zip
+73bd05359507b6346a955757550cc110e1af6651529cb78e41db66dcc55e0280  Sonar-0.4.9-alpha.sync-arrow-icon.9bdaaee-windows-amd64-setup.exe
+5d64af471ecd79ea9600875b289bb8368f11f6775e750f14433c6010790a1964  Sonar-0.4.9-alpha.sync-arrow-icon.9bdaaee-windows-arm64-setup.exe
+53327433d52dc4509b729616d3ad87e71824f05318f023e4c056e7e39181fb78  sonar-0.4.9-alpha.sync-arrow-icon.9bdaaee-linux-amd64.tar.gz
+37a6025bb6a2cfb2faafb5d8d7d426120c979030fa125d98cb35c90b638641e1  sonar-0.4.9-alpha.sync-arrow-icon.9bdaaee-linux-arm64.tar.gz
+a56b06229504f318425b76566c6bde12550c6129f668993831cd823969da8467  Sonar-0.4.9-alpha.sync-arrow-icon.9bdaaee-android.apk

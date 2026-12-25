@@ -1,0 +1,11 @@
+b56b82df20e9824a5eff615f4e3c2a3a8937e6b0c4e38851b37b37415e0eeaaf  Sonar-0.4.8-alpha.network-locations.02adc43-darwin-amd64.dmg
+f9e1596359c7db27afa82f970810397cf9a1500c855731dd261bca0b7e49c559  Sonar-0.4.8-alpha.network-locations.02adc43-darwin-arm64.dmg
+9250d2552ce220af35b5156da122b9b677380cce11efc7a753da28a575b5d45e  Sonar-0.4.8-alpha.network-locations.02adc43-darwin-amd64.zip
+95a778e2325a53364deac1fb2f9078adf0c3205cfaf1f234fd7d280513466853  Sonar-0.4.8-alpha.network-locations.02adc43-darwin-arm64.zip
+2e6ba30cbf27374f192320ee0ab62b8453e0bbf590a142a2dc45a77207740f58  Sonar-0.4.8-alpha.network-locations.02adc43-windows-amd64.zip
+f3b05d473fe8e41bb2fb431c414197584be4498147807f9a52abd63edec55361  Sonar-0.4.8-alpha.network-locations.02adc43-windows-arm64.zip
+c6571c4111f2d332bb554fe0f8aa40ceedae171404d52e6e7ee9243b3cba8b06  Sonar-0.4.8-alpha.network-locations.02adc43-windows-amd64-setup.exe
+e006e7325a50c7ef41bf69647fb963c692dcc6f3f24837ac0a2b41844072b0e8  Sonar-0.4.8-alpha.network-locations.02adc43-windows-arm64-setup.exe
+06b9b8122bd52f27c8e77f02d99d79a9620633b9447bf52cf0cc9d97c50bf920  sonar-0.4.8-alpha.network-locations.02adc43-linux-amd64.tar.gz
+ce7cac37c382cd4ffa860edb78c5deaa8078487a6b83467c5cc405cbc3eb7e1e  sonar-0.4.8-alpha.network-locations.02adc43-linux-arm64.tar.gz
+21ed033919ad67fb8e117f91a477af139579cb2e7787be9ef8516d280a56c4d1  Sonar-0.4.8-alpha.network-locations.02adc43-android.apk

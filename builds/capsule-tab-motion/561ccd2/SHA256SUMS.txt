@@ -1,0 +1,11 @@
+3fbbebcae1f47cf678d60c777b98ac8b9c8ebead958887bad9d9b3979abb4310  Sonar-0.4.9-alpha.capsule-tab-motion.561ccd2-darwin-amd64.dmg
+803ac5a5a9b8293dfbc6047d056544b29114b847249a64c758f3c181f5e32d63  Sonar-0.4.9-alpha.capsule-tab-motion.561ccd2-darwin-arm64.dmg
+25681e0b64911ab5859fe88ce5e88601f96b2edeecc154427caf6bde54fcf219  Sonar-0.4.9-alpha.capsule-tab-motion.561ccd2-darwin-amd64.zip
+1d8e27eefaf27430f1705f8f803e239cdce81da58a5af202cc1e713549ed1542  Sonar-0.4.9-alpha.capsule-tab-motion.561ccd2-darwin-arm64.zip
+6e244fa3c59f2881e15af7af1762550512fec20c61259fd0945ae889f2979843  Sonar-0.4.9-alpha.capsule-tab-motion.561ccd2-windows-amd64.zip
+9e0116849ff633fe336e9d19cfa549e60780b764db24d82c406d15afa1ff4ebd  Sonar-0.4.9-alpha.capsule-tab-motion.561ccd2-windows-arm64.zip
+6bf4d75699b075783e3b164099d86694bece39313a7fc2996ae334ca17144c56  Sonar-0.4.9-alpha.capsule-tab-motion.561ccd2-windows-amd64-setup.exe
+23d3fb49089837a130d6c216fe66f24f2f7a73005f3ca7e899caa7edd7a8e5b1  Sonar-0.4.9-alpha.capsule-tab-motion.561ccd2-windows-arm64-setup.exe
+1154972a4c0dcf82eebbd667e0affcad043ba90541105aea80611e0c846cd842  sonar-0.4.9-alpha.capsule-tab-motion.561ccd2-linux-amd64.tar.gz
+e4eb52b81f400c53d5bf7205c90437865ce4286ece0639146550c14cc5057294  sonar-0.4.9-alpha.capsule-tab-motion.561ccd2-linux-arm64.tar.gz
+0af17e654520f3fe5d5c5ca45434c3529012edeeb36b2ecfb4fa0488c39e8ccc  Sonar-0.4.9-alpha.capsule-tab-motion.561ccd2-android.apk

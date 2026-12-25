@@ -1,0 +1,11 @@
+5ac7eea5730ac2e5aa975bc6d51e5e044ea5583db093534e8bbbdf49feb64993  Sonar-0.4.9-alpha.dev-mode.3c51304-darwin-amd64.dmg
+2eb166535094d7a82036e10244568cc7fd0b879469f9037882ccae6108c5bca4  Sonar-0.4.9-alpha.dev-mode.3c51304-darwin-arm64.dmg
+6d564ca73d8ba4727e09bf72427004b47f801a8f552dd82de73af21c854fe687  Sonar-0.4.9-alpha.dev-mode.3c51304-darwin-amd64.zip
+81ef75ab6fa9e8167c643fcbffd96829af7496a072f8ee869950c48b1f7d172e  Sonar-0.4.9-alpha.dev-mode.3c51304-darwin-arm64.zip
+364be227bfdffb0ac7ec6514567d47a5043cdbf303b3a97b057a9bd14a6341da  Sonar-0.4.9-alpha.dev-mode.3c51304-windows-amd64.zip
+0098863d00173102dc79de3d656493773a39222cb6367ddc986e94cea239c1f2  Sonar-0.4.9-alpha.dev-mode.3c51304-windows-arm64.zip
+caf1fb90cef50cadef3265fbf12d4967c00480ea71406be605b0b22b69d64fd5  Sonar-0.4.9-alpha.dev-mode.3c51304-windows-amd64-setup.exe
+5d174e5492dc290fa286a6da0f163c69891cb2926d6e5813ae8a096385f51f7c  Sonar-0.4.9-alpha.dev-mode.3c51304-windows-arm64-setup.exe
+6be8c1999396dc0bf3786c2adf0d3a28734a307d78e3db0fdfbfe4851b01a15d  sonar-0.4.9-alpha.dev-mode.3c51304-linux-amd64.tar.gz
+71aa1348d5d6a709d6815e3c66696c60fdc8b89527257da4ad0c3d238a23729c  sonar-0.4.9-alpha.dev-mode.3c51304-linux-arm64.tar.gz
+2a1c22837ac3074024f0d0f49f5c93fb2fa2c9bdafc37c203fc941865e6abae4  Sonar-0.4.9-alpha.dev-mode.3c51304-android.apk

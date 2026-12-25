@@ -1,0 +1,11 @@
+e7b7b653b2205f2aebac0f4bf55559df099bfd4d2c80aad7a3fd6dc5bf61feeb  Sonar-0.4.9-alpha.move-storage-ssh-to-loca.46f86cc-darwin-amd64.dmg
+0ff0b88648cbfc1d9450a45955180406a434a2ac59dde89d9e8b1d12dde521b3  Sonar-0.4.9-alpha.move-storage-ssh-to-loca.46f86cc-darwin-arm64.dmg
+d2eb213ecd1ebe8aebe0e554e45c5efe852cc35387171287e87f87e24b7c828e  Sonar-0.4.9-alpha.move-storage-ssh-to-loca.46f86cc-darwin-amd64.zip
+90dc3690d42f3f61b1ab5f305fd8c61e5c413230c2eba32c8a82765c09c43d56  Sonar-0.4.9-alpha.move-storage-ssh-to-loca.46f86cc-darwin-arm64.zip
+b86b0ce0c1da25a368c10a2cf93ebfbed7e73395958090fb3cd54b275f4af4f1  Sonar-0.4.9-alpha.move-storage-ssh-to-loca.46f86cc-windows-amd64.zip
+5671184ee8b0ff977f78f7802bfdab0da5a759f5c91e5505025dacda307f1881  Sonar-0.4.9-alpha.move-storage-ssh-to-loca.46f86cc-windows-arm64.zip
+692ff635b4e8d0f7ad1219757b1903b32ec9581ec86462c28a0273ec4f84ccb3  Sonar-0.4.9-alpha.move-storage-ssh-to-loca.46f86cc-windows-amd64-setup.exe
+14b6cd579b93b3050ac7b5fe83ad3f1329505efa8cb5e7a2d9782afe25eb1562  Sonar-0.4.9-alpha.move-storage-ssh-to-loca.46f86cc-windows-arm64-setup.exe
+78c3149874f71b730a30f3b5aa75af3c9356f28555e1e58679e4495d03df97d3  sonar-0.4.9-alpha.move-storage-ssh-to-loca.46f86cc-linux-amd64.tar.gz
+35e06e324594e7bc5e91c80425e3786c6f042f899e96bff31f8275ba7f035914  sonar-0.4.9-alpha.move-storage-ssh-to-loca.46f86cc-linux-arm64.tar.gz
+859f1a3edcbf311c8325d83c3b3be701631d2d4b2120b1bd7cae3d7aaeca4269  Sonar-0.4.9-alpha.move-storage-ssh-to-loca.46f86cc-android.apk

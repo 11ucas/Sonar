@@ -1,0 +1,11 @@
+064e205a312534144256bfd5e9b8ee1f1fa347b1bf4d3b35428e92461f14705a  Sonar-0.4.9-alpha.website-hero-title-singl.5e715f6-darwin-amd64.dmg
+b431910965477529311ad06e66b6756b855dac05d1f36b730eeb14c55fb17d68  Sonar-0.4.9-alpha.website-hero-title-singl.5e715f6-darwin-arm64.dmg
+ddcf978704346829687740a3fa91d01f96e188339ac423e389c864664645b394  Sonar-0.4.9-alpha.website-hero-title-singl.5e715f6-darwin-amd64.zip
+a9a8e936aca8afd8fe39099af2cd05cf98995b0327566fb385422e5387e3a586  Sonar-0.4.9-alpha.website-hero-title-singl.5e715f6-darwin-arm64.zip
+625fcb40d3deda59dc724b4ea3cfd3ed3e5084ccebe345241aec2bf82c055c4e  Sonar-0.4.9-alpha.website-hero-title-singl.5e715f6-windows-amd64.zip
+b34087a451f6af66e7521f7934a5b1dc32510c0b92001c5d6a5c65361598bb2b  Sonar-0.4.9-alpha.website-hero-title-singl.5e715f6-windows-arm64.zip
+a0afcb04d495b1bb1aa236430fbac71972f7a1a9198b240ba3e576e0e4d9cae1  Sonar-0.4.9-alpha.website-hero-title-singl.5e715f6-windows-amd64-setup.exe
+2bc9e7c8810f253da761a4e5a1ad3262128a0735bec4f6c8950da272c26c4bc6  Sonar-0.4.9-alpha.website-hero-title-singl.5e715f6-windows-arm64-setup.exe
+d879ad74e3f96ebfe61d84980307412e17377977f50796e968703c3e03a92146  sonar-0.4.9-alpha.website-hero-title-singl.5e715f6-linux-amd64.tar.gz
+2ee20f2c3929e94800a1884c7f81e63914cdd0d03e884c119b475eef3610985a  sonar-0.4.9-alpha.website-hero-title-singl.5e715f6-linux-arm64.tar.gz
+c47a116ddfd2e32cbb965e5e96426be101320040e5b3bca19141f450eb2fab07  Sonar-0.4.9-alpha.website-hero-title-singl.5e715f6-android.apk

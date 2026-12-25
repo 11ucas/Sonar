@@ -1,0 +1,11 @@
+59c272711139a1be771120423f42d4872f0438a75600ee3cad397de1e505d463  Sonar-0.4.9-alpha.app-resources-wechat.5850473-darwin-amd64.dmg
+363ba046bb35bb65add586725f238998446f275eb2af2bbb19ef1855494cca29  Sonar-0.4.9-alpha.app-resources-wechat.5850473-darwin-arm64.dmg
+28b1e9477646e24f6d9fc419e3bae2114e38a16ec1bdac8aaacf27fa0fa0f10f  Sonar-0.4.9-alpha.app-resources-wechat.5850473-darwin-amd64.zip
+3b1c73ed49b532f4dae9220c8caa045beffdd7184ea0df164352726489a37713  Sonar-0.4.9-alpha.app-resources-wechat.5850473-darwin-arm64.zip
+78f0e6de575b3caa6fa7df8c4c23aab5b4a75a6656058f1ae84c100d7683ee43  Sonar-0.4.9-alpha.app-resources-wechat.5850473-windows-amd64.zip
+190c22456556674552645563beb6b932c8efd6cd400c7f6297ef4acc15413493  Sonar-0.4.9-alpha.app-resources-wechat.5850473-windows-arm64.zip
+0e9affdf9f7bba1f73801d84ecf63f99a98b4ee3d830a5aad6f1e9878c8dc71b  Sonar-0.4.9-alpha.app-resources-wechat.5850473-windows-amd64-setup.exe
+aeab214c0348ebbd89423512b117f0f6e0535a25eb043dc6a96ede8869810e04  Sonar-0.4.9-alpha.app-resources-wechat.5850473-windows-arm64-setup.exe
+ace4fc1da144b78719bb70d9d6635bd56879f1ffcfc5fd91893685ef61f66ed8  sonar-0.4.9-alpha.app-resources-wechat.5850473-linux-amd64.tar.gz
+9f145db4ed9db054148bbfa7a7f1ee7fcbad8273afac94d9d92fa71462e40a16  sonar-0.4.9-alpha.app-resources-wechat.5850473-linux-arm64.tar.gz
+ddb377809ac93d022fd81d933f6ac6e2820ff5d58da59f6361f1a898d4eecd73  Sonar-0.4.9-alpha.app-resources-wechat.5850473-android.apk

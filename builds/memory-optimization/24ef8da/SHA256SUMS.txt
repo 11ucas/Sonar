@@ -1,0 +1,9 @@
+20fea637d066a920226110521e03a3c26ecfd664da9ce0033c059bd60752ec91  Sonar-0.4.8-alpha.memory-optimization.24ef8da-darwin-amd64.dmg
+0e78ec3c4450eb9c40ad9446c68277b9d93f957cc5be5596c28c8262f2a812d9  Sonar-0.4.8-alpha.memory-optimization.24ef8da-darwin-arm64.dmg
+88fd888cd955d90a2e2483719bdadc12f0fadb4b521d22d92107c814754f0781  Sonar-0.4.8-alpha.memory-optimization.24ef8da-darwin-amd64.zip
+aa16a62131697463c66ac76cac277e86531635794dae4691e83cb2406c7b0aa2  Sonar-0.4.8-alpha.memory-optimization.24ef8da-darwin-arm64.zip
+81b1523deb1472139fd84c2cc7228b6706e579683fb8ecf2bbca64facb6aa3f5  Sonar-0.4.8-alpha.memory-optimization.24ef8da-windows-amd64.zip
+4677a743d09a700a89abe6867c8b20f534aa1cd576cf827a8378e566a15fd29a  Sonar-0.4.8-alpha.memory-optimization.24ef8da-windows-arm64.zip
+2c6745554f5e9ec029a0036f143b90c3c69d2d08e8d9bb37ae635d07542c87b9  sonar-0.4.8-alpha.memory-optimization.24ef8da-linux-amd64.tar.gz
+c6fb0304b0b6fdb39e93d946c49d5c0107ae9719c9a3c2b00882c453d1fcd4db  sonar-0.4.8-alpha.memory-optimization.24ef8da-linux-arm64.tar.gz
+d6f717a0226340dda8480222535f4c53f9a8ead434cc11a98f30df8f85997d03  Sonar-0.4.8-alpha.memory-optimization.24ef8da-android.apk

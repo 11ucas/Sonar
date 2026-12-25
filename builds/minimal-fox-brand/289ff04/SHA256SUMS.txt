@@ -1,0 +1,11 @@
+1a3e4567167154b0590324130777cfe1e109f338e61e1a735e7759133e73be6b  Sonar-0.4.9-alpha.minimal-fox-brand.289ff04-darwin-amd64.dmg
+361a8572c900d9317dd98ba6e2962b43ef20213fcd0fd13243f24a479a115131  Sonar-0.4.9-alpha.minimal-fox-brand.289ff04-darwin-arm64.dmg
+134465e117b3d09fea95d4cb9e3c72a233bd616faa9566654c47ebfdfeb29388  Sonar-0.4.9-alpha.minimal-fox-brand.289ff04-darwin-amd64.zip
+959c3807ee573c81186fcf104c018e288177127adbdbb0e98c91a7ad48a9a406  Sonar-0.4.9-alpha.minimal-fox-brand.289ff04-darwin-arm64.zip
+0934eba630ce0ff4e4388f754f396f9cc9e8b45588f72dee6db232034007d598  Sonar-0.4.9-alpha.minimal-fox-brand.289ff04-windows-amd64.zip
+5cc1fa817903e619000f799a149f3a5d9455ceca059c4cf99eaed87e4bbf3285  Sonar-0.4.9-alpha.minimal-fox-brand.289ff04-windows-arm64.zip
+72d4f4141facf13f6255f6e10f21770f3c530cfc0aaeaabcfa7dcc6ee7c0d05c  Sonar-0.4.9-alpha.minimal-fox-brand.289ff04-windows-amd64-setup.exe
+f7e2a91929413bc9854a26cdf06f4781ace27d30bc293f6ee0475f59b8e98dfb  Sonar-0.4.9-alpha.minimal-fox-brand.289ff04-windows-arm64-setup.exe
+72f3771a5e8774013c95b2d031c1b8f190e3ebe827449017c02c0d2d21e5f33f  sonar-0.4.9-alpha.minimal-fox-brand.289ff04-linux-amd64.tar.gz
+a1a594e4687b1e24f0eddf16bbeb2d654e223f9e64f35ea7632f6d06b980e018  sonar-0.4.9-alpha.minimal-fox-brand.289ff04-linux-arm64.tar.gz
+2843ec3cd43f395ada8c739ff85ef50a94b4ebde89a729544c07a85016e10642  Sonar-0.4.9-alpha.minimal-fox-brand.289ff04-android.apk

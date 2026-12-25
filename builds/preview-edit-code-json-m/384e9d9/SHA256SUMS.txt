@@ -1,0 +1,11 @@
+9cdc7ce45a19040d7d97a7dbd2a92bd3824350cd5c9aecbeef1b8e09b31eae27  Sonar-0.4.9-alpha.preview-edit-code-json-m.384e9d9-darwin-amd64.dmg
+1252d6faa355cca06e9bfa0546047bc0dbf88e87530f39162460c8ae25ad6db4  Sonar-0.4.9-alpha.preview-edit-code-json-m.384e9d9-darwin-arm64.dmg
+098d77f10aaae46721d0e6fa81c56072ba593844fa36d741ce7bb6ab31354866  Sonar-0.4.9-alpha.preview-edit-code-json-m.384e9d9-darwin-amd64.zip
+32a9789d970d250a87be4f8dea5e97a4ada75367c5fb1feb58f40285ec67e62c  Sonar-0.4.9-alpha.preview-edit-code-json-m.384e9d9-darwin-arm64.zip
+abfadbfcac9cbf351233e423109872c1af98749dec8ac989ca8dc35f668d4de1  Sonar-0.4.9-alpha.preview-edit-code-json-m.384e9d9-windows-amd64.zip
+f6a12e928b3027b958251ea3b8d2cdc3fe74aaf414821abe385b3e397ee46f62  Sonar-0.4.9-alpha.preview-edit-code-json-m.384e9d9-windows-arm64.zip
+d50ae880c9415af71643d4efc26f387630ee2f120e89b961cc4df919e4074668  Sonar-0.4.9-alpha.preview-edit-code-json-m.384e9d9-windows-amd64-setup.exe
+c443f2c9520cbbb66d52d5c11d5bf8d54637957c390cc030520b5139d6178683  Sonar-0.4.9-alpha.preview-edit-code-json-m.384e9d9-windows-arm64-setup.exe
+78cc451b649c31418d6da6852efa378bb678b7360e1a80088eca5e42a3dbd5a6  sonar-0.4.9-alpha.preview-edit-code-json-m.384e9d9-linux-amd64.tar.gz
+1dc01a0fee825b9af5c08410defb551ba6c3951535fa3176920e5a2a75b671c2  sonar-0.4.9-alpha.preview-edit-code-json-m.384e9d9-linux-arm64.tar.gz
+9a1544826f0061a209409cc428b49c6e2035b3032cebd800f3557469e2509ab8  Sonar-0.4.9-alpha.preview-edit-code-json-m.384e9d9-android.apk

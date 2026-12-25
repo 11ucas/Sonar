@@ -1,0 +1,11 @@
+4b131d692d04e5c9a572ff01e63b23f0366bb8f892791e7aacc4f1392f00ecc2  Sonar-0.4.10-alpha.website-download-click.61765ef-darwin-amd64.dmg
+10cee76c28952cc39dc0ddcdda6244511472922243a06bdc507bef592687aceb  Sonar-0.4.10-alpha.website-download-click.61765ef-darwin-arm64.dmg
+a75717f0426ee44f56f0528dde54ba21fa65135b0c52f93c7c4bb59010c1dec4  Sonar-0.4.10-alpha.website-download-click.61765ef-darwin-amd64.zip
+12dc80e9d3a56de19046c0164ec38933b0f230e1f1da644f2804a915b23bd04e  Sonar-0.4.10-alpha.website-download-click.61765ef-darwin-arm64.zip
+923f263665ee4ec7c396a14d29b746e139aaef56afada98275c7473e01918ac1  Sonar-0.4.10-alpha.website-download-click.61765ef-windows-amd64.zip
+c568dfb1699a13c80dd991b698e723f087b5ee881f48004be6d4774d3da660aa  Sonar-0.4.10-alpha.website-download-click.61765ef-windows-arm64.zip
+29fe0b4c041cfa70ddc988e5d9219585fafc1a6efa21efee571a8d2ab4ec0637  Sonar-0.4.10-alpha.website-download-click.61765ef-windows-amd64-setup.exe
+594d493f2bcfafe21f14da4d15db411637624abf252164393824bfca14b662b0  Sonar-0.4.10-alpha.website-download-click.61765ef-windows-arm64-setup.exe
+e904ee15730d2e93e405898572a1625be974038bc2b96fc1c93b2105595e5dfd  sonar-0.4.10-alpha.website-download-click.61765ef-linux-amd64.tar.gz
+a6cab4c4f9ad9e43c0d0e07c45b10df8c3e33b2ae56030c0b4f2387c1b1ca943  sonar-0.4.10-alpha.website-download-click.61765ef-linux-arm64.tar.gz
+9f3d919955c9318bd97af26f4facea2ad715dd2c2512ea31b4b4f70343a1d1c5  Sonar-0.4.10-alpha.website-download-click.61765ef-android.apk

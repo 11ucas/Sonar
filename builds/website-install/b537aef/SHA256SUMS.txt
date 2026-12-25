@@ -1,0 +1,9 @@
+439490bf243bb3407b88b05b222bdfca05b98b1b8cd0a4b998d5dc5732ca3d01  Sonar-0.4.7-alpha.website-install.b537aef-darwin-amd64.dmg
+2e43313a62873db2f38f8fa567263cc8cf85df0d18f6e04eff51e101cbc84a1b  Sonar-0.4.7-alpha.website-install.b537aef-darwin-arm64.dmg
+265e98cd879fd64349b4c3cd0325ef035d03a275ca9743b7baddb2f474582a68  Sonar-0.4.7-alpha.website-install.b537aef-darwin-amd64.zip
+bf6f8c5871efd81e75a551876a9a2b5039fca9183614455d378a0790c7252d25  Sonar-0.4.7-alpha.website-install.b537aef-darwin-arm64.zip
+a9158e79fd799716f0739b30cd6ac75d49aaf86b20e0d0dc3f47cd63cc3a2c6a  Sonar-0.4.7-alpha.website-install.b537aef-windows-amd64.zip
+21f0d228d22ea83e9fc4e2d760e51783109e597f468ce3d55e7b8f1a808934e7  Sonar-0.4.7-alpha.website-install.b537aef-windows-arm64.zip
+d16e829a1d32b6bea66784f63ef1549537b55ce0e53207692ef650ea0358464d  sonar-0.4.7-alpha.website-install.b537aef-linux-amd64.tar.gz
+41b250320bbfb5895feeb8fafc821a9b60fc1da1101feeedad410f269e61dc14  sonar-0.4.7-alpha.website-install.b537aef-linux-arm64.tar.gz
+d0a78ad6bd3fd7a602b9a6545463dd48bf26280781e35b679d678f4332d21700  Sonar-0.4.7-alpha.website-install.b537aef-android.apk

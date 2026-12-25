@@ -1,0 +1,9 @@
+f37eb11d97d558f059fff1568a95c1ac38b7b7dc2a6cd8598bf0fa023fdb7839  Sonar-0.4.8-alpha.cloudflare-r2-update-cdn.21953d9-darwin-amd64.dmg
+1aa11e84347958cce48a6cf8949e33d52bdf48cc19cd4413f8cb388e9c98967a  Sonar-0.4.8-alpha.cloudflare-r2-update-cdn.21953d9-darwin-arm64.dmg
+de98464cf3f6e02af5d770fd8844982b49300584df4e2554df4d3dbbfe5afb74  Sonar-0.4.8-alpha.cloudflare-r2-update-cdn.21953d9-darwin-amd64.zip
+96949a625afd35c3ee53223dec6f5489b1d56ec747fc605cd0449331bf90c33c  Sonar-0.4.8-alpha.cloudflare-r2-update-cdn.21953d9-darwin-arm64.zip
+147c8b70163f702146089aa47127766c1854230f69f3c90dedaba988d307904e  Sonar-0.4.8-alpha.cloudflare-r2-update-cdn.21953d9-windows-amd64.zip
+5639a6c96d65595c5807fb98a51baa181c6187af928b0dcfdb06486d59347e34  Sonar-0.4.8-alpha.cloudflare-r2-update-cdn.21953d9-windows-arm64.zip
+1d988046e2d8397aaea8e518fc6d6492191ee65248cb06cdd37b41bd19104901  sonar-0.4.8-alpha.cloudflare-r2-update-cdn.21953d9-linux-amd64.tar.gz
+ac567dbed45d93467509c61ce9f2af77c41e512bff01c04bf32eeba0f9d406e0  sonar-0.4.8-alpha.cloudflare-r2-update-cdn.21953d9-linux-arm64.tar.gz
+06cf332973b16bd1da48c1091860e2cd1c33eab7f6789bc413a4f27dd8aa9f8a  Sonar-0.4.8-alpha.cloudflare-r2-update-cdn.21953d9-android.apk

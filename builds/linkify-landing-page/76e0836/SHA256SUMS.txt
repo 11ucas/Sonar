@@ -1,0 +1,11 @@
+1a83962f0fd7b5ca0055eff437257e1ec6cc6a2e63ba9424455833cb8e81ce45  Sonar-0.4.9-alpha.linkify-landing-page.76e0836-darwin-amd64.dmg
+184d30afcbff17a57988c5c30f41e472d30d653f05d99f6f1dc5f5940f2ce5e7  Sonar-0.4.9-alpha.linkify-landing-page.76e0836-darwin-arm64.dmg
+b0985c4fbc75a8494435fb65c54ffbb0edb87fb4f88cb27605216306a7e9e1d0  Sonar-0.4.9-alpha.linkify-landing-page.76e0836-darwin-amd64.zip
+d06b3ea1348d360a489cb81f24be546ebb9f91f057612afb194f9b48f1cf8db6  Sonar-0.4.9-alpha.linkify-landing-page.76e0836-darwin-arm64.zip
+94bd5f874b2e17c532cd004aa3bf4c0c403dd983f5127a5ff22f9bfba19b9791  Sonar-0.4.9-alpha.linkify-landing-page.76e0836-windows-amd64.zip
+3f5955001e866eb70d2c40e1ffa7bda4cb980aa7a5c52858614911fa7940112d  Sonar-0.4.9-alpha.linkify-landing-page.76e0836-windows-arm64.zip
+ae576ae47f46e5b7c0a413cc825f2b5c90a1423046d4bdc0546397ba7016ca67  Sonar-0.4.9-alpha.linkify-landing-page.76e0836-windows-amd64-setup.exe
+ce9965c870934cde180ad6b67a788b31df906df38e5bdb22918bd9f03538f8dc  Sonar-0.4.9-alpha.linkify-landing-page.76e0836-windows-arm64-setup.exe
+8a1de1b9abf8125037f68bdf1f73f33490926c8552a631827a49196b34b417cc  sonar-0.4.9-alpha.linkify-landing-page.76e0836-linux-amd64.tar.gz
+edd8d287f5656bb6d011efdec962a54eba46edd3d8d2a5f2101a13257e14f9f7  sonar-0.4.9-alpha.linkify-landing-page.76e0836-linux-arm64.tar.gz
+b9921628482a051ea9320285c76bc700d7db5cb5c25a3dc19b9b5cb0a230b6db  Sonar-0.4.9-alpha.linkify-landing-page.76e0836-android.apk
