@@ -121,7 +121,7 @@ func TestAppResourcesWeChatSidebarViewAndFilters(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if !tt.HasText("位置") || !tt.HasText("微信") || !tt.HasText("废纸篓") {
+	if !tt.HasText("位置与设备") || !tt.HasText("微信") || !tt.HasText("废纸篓") {
 		t.Fatalf("expected Locations to show WeChat; texts=%q", tt.Texts())
 	}
 	if tt.HasText("应用资源") {

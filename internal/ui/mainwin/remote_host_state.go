@@ -117,6 +117,7 @@ func (a *App) openEditHostModal(hostID provider.HostID) {
 func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.HostID) {
 	a.cancelPhonePairing()
 	a.resetSSHConfigCache()
+	a.resetNetworkLocationState()
 	a.addHostOpen = true
 	a.addHostMode = "add"
 	a.addHostFromSettings = fromSettings
@@ -168,6 +169,7 @@ func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.Hos
 
 func (a *App) closeHostModal() {
 	a.cancelPhonePairing()
+	a.resetNetworkLocationState()
 	a.addHostOpen = false
 	a.addHostBusy = false
 	a.addHostPickingKey = false
@@ -202,6 +204,19 @@ func (a *App) submitAddHost() {
 	a.addHostErr = ""
 	if a.addHostMode == "edit" {
 		a.submitEditHost()
+		return
+	}
+	if a.addHostKind == "netloc" {
+		switch a.effectivePlatform() {
+		case "darwin":
+			a.submitConnectServer()
+		case "windows":
+			a.submitMapDrive()
+		}
+		return
+	}
+	if a.addHostKind == "unc" {
+		a.submitOpenUNC()
 		return
 	}
 	if a.addHostKind == "smb" {

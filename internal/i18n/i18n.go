@@ -335,7 +335,7 @@ var enMessages = map[string]string{
 	"sidebar.icloud":                     "iCloud",
 	"sidebar.icloud_drive":               "iCloud Drive",
 	"sidebar.icloud_not_enabled_tip":     "iCloud Drive is not enabled — click to set up",
-	"sidebar.locations":                  "Locations",
+	"sidebar.locations":                  "Locations & Devices",
 	"sidebar.trash":                      "Trash",
 	"location.local_disk":                "Local Disk (%s)",
 	"location.removable_disk":            "Removable Disk (%s)",
@@ -1789,10 +1789,10 @@ var enMessages = map[string]string{
 	"jump_list.open_desc":              "Show the Sonar window",
 
 	// Add Device modal
-	"remote.title":                        "Add Device",
+	"remote.title":                        "Add Location or Device",
 	"remote.edit_title":                   "Edit Device",
 	"remote.optional":                     "Optional",
-	"remote.kind_group":                   "Device Type",
+	"remote.kind_group":                   "Type",
 	"remote.daemon":                       "Sonar Connect",
 	"remote.object_storage":               "Object Storage",
 	"remote.ssh":                          "SSH / SFTP",
@@ -2498,6 +2498,14 @@ var enMessages = map[string]string{
 	"sidebar.conn_status":         "Status",
 	"sidebar.conn_link":           "Connection",
 	"sidebar.conn_folder":         "Folder",
+
+	"sidebar.add_location_or_device":     "Add Location or Device…",
+	"sidebar.add_location_or_device_tip": "Add Location or Device",
+	"remote.location_group":              "Location",
+	"remote.network_location":            "Network Location",
+	"remote.unc_path":                    "UNC Path",
+
+	"remote.device_group": "Devices",
 }
 
 var zhMessages = map[string]string{
@@ -2637,7 +2645,7 @@ var zhMessages = map[string]string{
 	"sidebar.icloud":                     "iCloud",
 	"sidebar.icloud_drive":               "iCloud 云盘",
 	"sidebar.icloud_not_enabled_tip":     "iCloud 云盘未启用，点击设置",
-	"sidebar.locations":                  "位置",
+	"sidebar.locations":                  "位置与设备",
 	"sidebar.trash":                      "废纸篓",
 	"location.local_disk":                "本地磁盘 (%s)",
 	"location.removable_disk":            "可移动磁盘 (%s)",
@@ -4091,10 +4099,10 @@ var zhMessages = map[string]string{
 	"jump_list.open_desc":              "显示 Sonar 窗口",
 
 	// Add Device modal
-	"remote.title":                        "添加设备",
+	"remote.title":                        "添加位置或设备",
 	"remote.edit_title":                   "编辑设备",
 	"remote.optional":                     "可选",
-	"remote.kind_group":                   "设备类型",
+	"remote.kind_group":                   "类型",
 	"remote.daemon":                       "Sonar Connect",
 	"remote.object_storage":               "对象存储",
 	"remote.ssh":                          "SSH / SFTP",
@@ -4800,6 +4808,14 @@ var zhMessages = map[string]string{
 	"sidebar.conn_status":         "状态",
 	"sidebar.conn_link":           "连接",
 	"sidebar.conn_folder":         "主目录",
+
+	"sidebar.add_location_or_device":     "添加位置或设备…",
+	"sidebar.add_location_or_device_tip": "添加位置或设备",
+	"remote.location_group":              "位置",
+	"remote.network_location":            "网络位置",
+	"remote.unc_path":                    "UNC 路径",
+
+	"remote.device_group": "设备",
 }
 
 func init() {

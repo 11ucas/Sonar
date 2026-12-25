@@ -106,11 +106,28 @@ func (a *App) OpenConnectServer() {
 	a.openConnectServerModal()
 }
 
-func (a *App) openConnectServerModal() {
-	if a.effectivePlatform() != "darwin" {
-		return
-	}
-	a.markWindowInteracted()
+func (a *App) osNetworkLocationSupported() bool {
+	p := a.effectivePlatform()
+	return p == "darwin" || p == "windows"
+}
+
+func (a *App) connectServerModalOpen() bool {
+	return a.addHostOpen && a.addHostMode == "add" && a.addHostKind == "netloc" && a.effectivePlatform() == "darwin"
+}
+
+func (a *App) mapDriveModalOpen() bool {
+	return a.addHostOpen && a.addHostMode == "add" && a.addHostKind == "netloc" && a.effectivePlatform() == "windows"
+}
+
+func (a *App) openUNCModalOpen() bool {
+	return a.addHostOpen && a.addHostMode == "add" && a.addHostKind == "unc" && a.effectivePlatform() == "windows"
+}
+
+func (a *App) addHostFormBusy() bool {
+	return a.addHostBusy || a.connectServerBusy || a.mapDriveBusy
+}
+
+func (a *App) resetNetworkLocationState() {
 	a.connectServerGen++
 	if a.connectServerCancel != nil {
 		a.connectServerCancel()
@@ -119,10 +136,42 @@ func (a *App) openConnectServerModal() {
 	a.connectServerAddr = ""
 	a.connectServerUser = ""
 	a.connectServerPass = ""
-	a.connectServerRemember = true
+	a.connectServerRemember = false
 	a.connectServerErr = ""
 	a.connectServerBusy = false
-	a.connectServerOpen = true
+
+	a.mapDriveGen++
+	a.mapDriveLetter = ""
+	a.mapDriveUNC = ""
+	a.mapDriveUser = ""
+	a.mapDrivePass = ""
+	a.mapDrivePersistent = false
+	a.mapDriveRemember = false
+	a.mapDriveErr = ""
+	a.mapDriveBusy = false
+
+	a.openUNCInput = ""
+	a.openUNCErr = ""
+}
+
+func (a *App) openNetworkLocationModal() {
+	switch a.effectivePlatform() {
+	case "darwin":
+		a.openConnectServerModal()
+	case "windows":
+		a.openMapDriveModal()
+	default:
+		a.openAddHostModal()
+	}
+}
+
+func (a *App) openConnectServerModal() {
+	if a.effectivePlatform() != "darwin" {
+		return
+	}
+	a.markWindowInteracted()
+	a.resetHostModal("netloc", false, "")
+	a.connectServerRemember = true
 }
 
 func (a *App) closeConnectServerModal() {
@@ -131,10 +180,12 @@ func (a *App) closeConnectServerModal() {
 		a.connectServerCancel()
 		a.connectServerCancel = nil
 	}
-	a.connectServerOpen = false
 	a.connectServerBusy = false
 	a.connectServerPass = ""
 	a.connectServerErr = ""
+	if a.connectServerModalOpen() {
+		a.addHostOpen = false
+	}
 }
 
 func (a *App) submitConnectServer() {
@@ -177,7 +228,7 @@ func (a *App) submitConnectServer() {
 			saveErr = a.credentialSave(account, password)
 		}
 		apply := func() {
-			if gen != a.connectServerGen || !a.connectServerOpen {
+			if gen != a.connectServerGen || !a.connectServerModalOpen() {
 				return
 			}
 			a.connectServerCancel = nil
@@ -190,7 +241,7 @@ func (a *App) submitConnectServer() {
 				return
 			}
 			a.connectServerBusy = false
-			a.connectServerOpen = false
+			a.addHostOpen = false
 			a.connectServerAddr = ""
 			a.connectServerUser = ""
 			a.connectServerPass = ""
@@ -240,24 +291,20 @@ func (a *App) openMapDriveModal() {
 		return
 	}
 	a.markWindowInteracted()
-	a.mapDriveGen++
+	a.resetHostModal("netloc", false, "")
 	a.mapDriveLetter = a.suggestWindowsDriveLetter()
-	a.mapDriveUNC = ""
-	a.mapDriveUser = ""
-	a.mapDrivePass = ""
 	a.mapDrivePersistent = true
 	a.mapDriveRemember = true
-	a.mapDriveErr = ""
-	a.mapDriveBusy = false
-	a.mapDriveOpen = true
 }
 
 func (a *App) closeMapDriveModal() {
 	a.mapDriveGen++
-	a.mapDriveOpen = false
 	a.mapDriveBusy = false
 	a.mapDrivePass = ""
 	a.mapDriveErr = ""
+	if a.mapDriveModalOpen() {
+		a.addHostOpen = false
+	}
 }
 
 func (a *App) submitMapDrive() {
@@ -303,7 +350,7 @@ func (a *App) submitMapDrive() {
 			saveErr = a.credentialSave(account, password)
 		}
 		apply := func() {
-			if gen != a.mapDriveGen || !a.mapDriveOpen {
+			if gen != a.mapDriveGen || !a.mapDriveModalOpen() {
 				return
 			}
 			if mapErr != nil {
@@ -315,7 +362,7 @@ func (a *App) submitMapDrive() {
 				return
 			}
 			a.mapDriveBusy = false
-			a.mapDriveOpen = false
+			a.addHostOpen = false
 			a.mapDriveLetter = ""
 			a.mapDriveUNC = ""
 			a.mapDriveUser = ""
@@ -347,15 +394,15 @@ func (a *App) openUNCPathModal() {
 		return
 	}
 	a.markWindowInteracted()
-	a.openUNCInput = ""
-	a.openUNCErr = ""
-	a.openUNCOpen = true
+	a.resetHostModal("unc", false, "")
 }
 
 func (a *App) closeUNCPathModal() {
-	a.openUNCOpen = false
 	a.openUNCInput = ""
 	a.openUNCErr = ""
+	if a.openUNCModalOpen() {
+		a.addHostOpen = false
+	}
 }
 
 func (a *App) submitOpenUNC() {
@@ -364,7 +411,9 @@ func (a *App) submitOpenUNC() {
 		a.openUNCErr = a.networkErrorMessage(err)
 		return
 	}
-	a.openUNCOpen = false
+	if a.openUNCModalOpen() {
+		a.addHostOpen = false
+	}
 	a.openUNCInput = ""
 	a.openUNCErr = ""
 	if t := a.curTab(); t != nil {
@@ -473,10 +522,7 @@ func (a *App) viewSidebarLocationsHeader(c *ui.Context) {
 	header := ui.Row(c.Key("sidebar:locations-header")).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Gap(4)
 	header.Children(func() {
 		ui.Text(c, a.t("sidebar.locations")).FontSize(11).FontWeight(500).TextColor(p.TextMuted).Grow(1)
-		tip := a.t("sidebar.map_network_drive")
-		if plat == "darwin" {
-			tip = a.t("sidebar.connect_server")
-		}
+		tip := a.t("sidebar.add_location_or_device_tip")
 		addBtn := ui.Box(c.Key("sidebar:loc:add")).Size(20, 20).Radius(5).
 			AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
 			Role(ui.RoleButton).Label(tip)
@@ -488,22 +534,14 @@ func (a *App) viewSidebarLocationsHeader(c *ui.Context) {
 			ui.Icon(c, theme.IconPlus).Size(12, 12).TextColor(p.TextMuted)
 		})
 		if addBtn.Clicked() {
-			if plat == "darwin" {
-				a.openConnectServerModal()
-			} else {
-				a.openMapDriveModal()
-			}
+			a.openNetworkLocationModal()
 		}
 	})
 	header.PopoverMenu(func(m *ui.Menu) {
-		if plat == "darwin" {
-			if m.Item(a.t("sidebar.connect_server")).Chosen() {
-				a.openConnectServerModal()
-			}
-		} else {
-			if m.Item(a.t("sidebar.map_network_drive")).Chosen() {
-				a.openMapDriveModal()
-			}
+		if m.Item(a.t("sidebar.add_location_or_device")).Chosen() {
+			a.openNetworkLocationModal()
+		}
+		if plat == "windows" {
 			if m.Item(a.t("sidebar.open_unc")).Chosen() {
 				a.openUNCPathModal()
 			}
@@ -569,155 +607,63 @@ func (a *App) viewNetworkCheckbox(c *ui.Context, key, label, tip string, value *
 	})
 }
 
-func (a *App) viewNetworkModalError(c *ui.Context, message string) {
-	if message == "" {
-		return
-	}
+func (a *App) viewConnectServerFields(c *ui.Context, busy bool) {
 	p := a.palette
-	ui.Box(c).FillWidth().Padding(9, 12).Radius(7).
-		Background(p.BgSidebar).Border(1, p.AccentDanger).Children(func() {
-		ui.Text(c, message).FontSize(11.5).TextColor(p.AccentDanger)
+	ui.Column(c).FillWidth().Gap(9).Children(func() {
+		ui.Text(c, a.t("locations.connect_title")).FontSize(13.5).FontWeight(600).TextColor(p.TextPrimary)
+		a.viewNetworkModalField(c, "connect-addr", a.t("locations.connect_addr"), &a.connectServerAddr,
+			a.t("locations.connect_addr_ph"), false, busy, false, a.t("locations.connect_addr_tip"), a.submitAddHost)
+		ui.Row(c).FillWidth().Gap(12).Children(func() {
+			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+				a.viewNetworkModalField(c, "connect-user", a.t("remote.username"), &a.connectServerUser,
+					a.t("remote.username_ph"), false, busy, true, "", a.submitAddHost)
+			})
+			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+				a.viewNetworkModalField(c, "connect-pass", a.t("remote.password"), &a.connectServerPass,
+					a.t("remote.password_ph"), true, busy, true, "", a.submitAddHost)
+			})
+		})
+		a.viewNetworkCheckbox(c, "connect-remember", a.t("locations.connect_remember"), "", &a.connectServerRemember, busy)
 	})
 }
 
-func (a *App) viewNetworkModalFooter(c *ui.Context, cancelKey, cancelLabel string, cancelDisabled bool, cancel func(), submitKey, submitLabel string, submitDisabled bool, submit func()) {
+func (a *App) viewMapDriveFields(c *ui.Context, busy bool) {
 	p := a.palette
-	ui.Row(c).FillWidth().Padding(12, 20).AlignItems(ui.Center).Justify(ui.End).Gap(8).
-		Background(p.BgSidebar).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-		cancelBtn := ui.Box(c.Key(cancelKey)).Padding(7, 14).Radius(7).
-			Background(p.BgActive).Border(1, p.BorderDefault).
-			Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(cancelLabel).
-			Disabled(cancelDisabled)
-		if cancelBtn.Hovered() && !cancelDisabled {
-			cancelBtn.Border(1, p.BorderStrong)
-		}
-		cancelBtn.Children(func() {
-			ui.Text(c, cancelLabel).FontSize(12.5).TextColor(p.TextSecondary)
+	ui.Column(c).FillWidth().Gap(9).Children(func() {
+		ui.Text(c, a.t("locations.map_title")).FontSize(13.5).FontWeight(600).TextColor(p.TextPrimary)
+		ui.Row(c).FillWidth().Gap(12).Children(func() {
+			ui.Box(c).Width(112).Children(func() {
+				a.viewNetworkModalField(c, "map-drive-letter", a.t("locations.map_drive_letter"), &a.mapDriveLetter,
+					"Z:", false, busy, false, "", a.submitAddHost)
+			})
+			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+				a.viewNetworkModalField(c, "map-unc", a.t("locations.map_unc"), &a.mapDriveUNC,
+					a.t("locations.map_unc_ph"), false, busy, false, "", a.submitAddHost)
+			})
 		})
-		if cancelBtn.Clicked() && !cancelDisabled {
-			cancel()
-		}
-		okBtn := ui.Box(c.Key(submitKey)).Padding(7, 16).Radius(7).
-			Background(p.TextPrimary).Cursor(ui.CursorPointer).
-			Role(ui.RoleButton).Label(submitLabel).Disabled(submitDisabled)
-		okBtn.Children(func() {
-			ui.Text(c, submitLabel).FontSize(12.5).FontWeight(500).TextColor(p.BgCanvas)
+		ui.Row(c).FillWidth().Gap(12).Children(func() {
+			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+				a.viewNetworkModalField(c, "map-user", a.t("remote.username"), &a.mapDriveUser,
+					a.t("remote.username_ph"), false, busy, true, "", a.submitAddHost)
+			})
+			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+				a.viewNetworkModalField(c, "map-pass", a.t("remote.password"), &a.mapDrivePass,
+					a.t("remote.password_ph"), true, busy, true, "", a.submitAddHost)
+			})
 		})
-		if okBtn.Clicked() && !submitDisabled {
-			submit()
-		}
+		ui.Row(c).FillWidth().Gap(18).AlignItems(ui.Center).Children(func() {
+			a.viewNetworkCheckbox(c, "map-persistent", a.t("locations.map_persistent"), "", &a.mapDrivePersistent, busy)
+			a.viewNetworkCheckbox(c, "map-remember", a.t("locations.map_remember"), "", &a.mapDriveRemember, busy)
+		})
 	})
 }
 
-func (a *App) viewConnectServerModal(c *ui.Context) {
+func (a *App) viewOpenUNCFields(c *ui.Context, busy bool) {
 	p := a.palette
-	busy := a.connectServerBusy
-	ui.Column(c).Width(520).Children(func() {
-		ui.Row(c).FillWidth().Padding(14, 20).AlignItems(ui.Center).Gap(10).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-			ui.Box(c).Size(28, 28).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).
-				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Icon(c, theme.IconNetworkDrive).Size(14, 14).TextColor(p.AccentInfo)
-			})
-			ui.Text(c, a.t("locations.connect_title")).FontSize(14.5).FontWeight(600).TextColor(p.TextPrimary)
-			ui.Spacer(c)
-			a.viewModalCloseButton(c, "connect-server-close", false, a.closeConnectServerModal)
-		})
-		ui.Column(c).FillWidth().Padding(14, 20).Gap(10).Children(func() {
-			a.viewNetworkModalField(c, "connect-addr", a.t("locations.connect_addr"), &a.connectServerAddr,
-				a.t("locations.connect_addr_ph"), false, busy, false, a.t("locations.connect_addr_tip"), a.submitConnectServer)
-			ui.Row(c).FillWidth().Gap(12).Children(func() {
-				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-					a.viewNetworkModalField(c, "connect-user", a.t("remote.username"), &a.connectServerUser,
-						a.t("remote.username_ph"), false, busy, true, "", a.submitConnectServer)
-				})
-				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-					a.viewNetworkModalField(c, "connect-pass", a.t("remote.password"), &a.connectServerPass,
-						a.t("remote.password_ph"), true, busy, true, "", a.submitConnectServer)
-				})
-			})
-			a.viewNetworkCheckbox(c, "connect-remember", a.t("locations.connect_remember"), "", &a.connectServerRemember, busy)
-			a.viewNetworkModalError(c, a.connectServerErr)
-		})
-		submitLabel := a.t("locations.connect_btn")
-		if busy {
-			submitLabel = a.t("locations.connecting")
-		}
-		a.viewNetworkModalFooter(c, "connect-cancel", a.t("dialog.cancel"), false, a.closeConnectServerModal,
-			"connect-submit", submitLabel, busy, a.submitConnectServer)
-	})
-}
-
-func (a *App) viewMapDriveModal(c *ui.Context) {
-	p := a.palette
-	busy := a.mapDriveBusy
-	ui.Column(c).Width(540).Children(func() {
-		ui.Row(c).FillWidth().Padding(14, 20).AlignItems(ui.Center).Gap(10).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-			ui.Box(c).Size(28, 28).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).
-				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Icon(c, theme.IconNetworkDrive).Size(14, 14).TextColor(p.AccentInfo)
-			})
-			ui.Text(c, a.t("locations.map_title")).FontSize(14.5).FontWeight(600).TextColor(p.TextPrimary)
-			ui.Spacer(c)
-			a.viewModalCloseButton(c, "map-drive-close", false, a.closeMapDriveModal)
-		})
-		ui.Column(c).FillWidth().Padding(14, 20).Gap(10).Children(func() {
-			ui.Row(c).FillWidth().Gap(12).Children(func() {
-				ui.Box(c).Width(112).Children(func() {
-					a.viewNetworkModalField(c, "map-drive-letter", a.t("locations.map_drive_letter"), &a.mapDriveLetter,
-						"Z:", false, busy, false, "", a.submitMapDrive)
-				})
-				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-					a.viewNetworkModalField(c, "map-unc", a.t("locations.map_unc"), &a.mapDriveUNC,
-						a.t("locations.map_unc_ph"), false, busy, false, "", a.submitMapDrive)
-				})
-			})
-			ui.Row(c).FillWidth().Gap(12).Children(func() {
-				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-					a.viewNetworkModalField(c, "map-user", a.t("remote.username"), &a.mapDriveUser,
-						a.t("remote.username_ph"), false, busy, true, "", a.submitMapDrive)
-				})
-				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-					a.viewNetworkModalField(c, "map-pass", a.t("remote.password"), &a.mapDrivePass,
-						a.t("remote.password_ph"), true, busy, true, "", a.submitMapDrive)
-				})
-			})
-			ui.Row(c).FillWidth().Gap(18).AlignItems(ui.Center).Children(func() {
-				a.viewNetworkCheckbox(c, "map-persistent", a.t("locations.map_persistent"), "", &a.mapDrivePersistent, busy)
-				a.viewNetworkCheckbox(c, "map-remember", a.t("locations.map_remember"), "", &a.mapDriveRemember, busy)
-			})
-			a.viewNetworkModalError(c, a.mapDriveErr)
-		})
-		submitLabel := a.t("locations.map_btn")
-		if busy {
-			submitLabel = a.t("locations.mapping")
-		}
-		a.viewNetworkModalFooter(c, "map-cancel", a.t("dialog.cancel"), false, a.closeMapDriveModal,
-			"map-submit", submitLabel, busy, a.submitMapDrive)
-	})
-}
-
-func (a *App) viewOpenUNCModal(c *ui.Context) {
-	p := a.palette
-	ui.Column(c).Width(480).Children(func() {
-		ui.Row(c).FillWidth().Padding(14, 20).AlignItems(ui.Center).Gap(10).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
-			ui.Box(c).Size(28, 28).Radius(7).Background(p.BgSidebar).Border(1, p.BorderSubtle).
-				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Icon(c, theme.IconNetworkDrive).Size(14, 14).TextColor(p.AccentInfo)
-			})
-			ui.Text(c, a.t("locations.open_unc_title")).FontSize(14.5).FontWeight(600).TextColor(p.TextPrimary)
-			ui.Spacer(c)
-			a.viewModalCloseButton(c, "open-unc-close", false, a.closeUNCPathModal)
-		})
-		ui.Column(c).FillWidth().Padding(14, 20).Gap(10).Children(func() {
-			a.viewNetworkModalField(c, "open-unc", a.t("locations.map_unc"), &a.openUNCInput,
-				a.t("locations.open_unc_ph"), false, false, false, "", a.submitOpenUNC)
-			a.viewNetworkModalError(c, a.openUNCErr)
-		})
-		a.viewNetworkModalFooter(c, "open-unc-cancel", a.t("dialog.cancel"), false, a.closeUNCPathModal,
-			"open-unc-submit", a.t("locations.open_btn"), false, a.submitOpenUNC)
+	ui.Column(c).FillWidth().Gap(9).Children(func() {
+		ui.Text(c, a.t("locations.open_unc_title")).FontSize(13.5).FontWeight(600).TextColor(p.TextPrimary)
+		a.viewNetworkModalField(c, "open-unc", a.t("locations.map_unc"), &a.openUNCInput,
+			a.t("locations.open_unc_ph"), false, busy, false, "", a.submitAddHost)
 	})
 }
 

@@ -198,7 +198,7 @@ func TestAddDeviceModalRadioCardsOptionalityCheckboxesAndTooltips(t *testing.T) 
 	// Chinese localization check.
 	app.SetLanguage(i18n.LangZH)
 	tt.Frame()
-	if !tt.HasText("添加设备") || !tt.HasText("可选") {
+	if !tt.HasText("添加位置或设备") || !tt.HasText("可选") {
 		t.Fatalf("expected Chinese Add Device title and Optional label")
 	}
 

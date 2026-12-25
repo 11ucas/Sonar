@@ -922,7 +922,6 @@ type App struct {
 	macVolumesWatchCancel context.CancelFunc
 
 	// Network locations UI (macOS Connect to Server, Windows map/open UNC)
-	connectServerOpen     bool
 	connectServerAddr     string
 	connectServerUser     string
 	connectServerPass     string
@@ -935,7 +934,6 @@ type App struct {
 	networkCredLoadFn     func(account string) (string, bool, error)
 	networkCredSaveFn     func(account, secret string) error
 
-	mapDriveOpen         bool
 	mapDriveLetter       string
 	mapDriveUNC          string
 	mapDriveUser         string
@@ -949,7 +947,6 @@ type App struct {
 	platformDisconnectFn func(drive string) error
 	platformEjectFn      func(path string) error
 
-	openUNCOpen  bool
 	openUNCInput string
 	openUNCErr   string
 
@@ -5350,27 +5347,6 @@ func (a *App) View(c *ui.Context) {
 		a.closeRcloneImportModal()
 	}
 
-	// macOS Connect to Server modal
-	if a.viewModal(c, "modal:connect-server", &a.connectServerOpen, false, func() {
-		a.viewConnectServerModal(c)
-	}) {
-		a.closeConnectServerModal()
-	}
-
-	// Windows Map Network Drive modal
-	if a.viewModal(c, "modal:map-drive", &a.mapDriveOpen, false, func() {
-		a.viewMapDriveModal(c)
-	}) {
-		a.closeMapDriveModal()
-	}
-
-	// Windows Open UNC Path modal
-	if a.viewModal(c, "modal:open-unc", &a.openUNCOpen, false, func() {
-		a.viewOpenUNCModal(c)
-	}) {
-		a.closeUNCPathModal()
-	}
-
 	// Network location operation alert (connect/disconnect/eject/keychain errors)
 	if a.viewModal(c, "modal:network-alert", &a.networkAlertOpen, false, func() {
 		a.viewNetworkAlertModal(c)
@@ -5496,24 +5472,6 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if a.connectServerOpen {
-		if c.Shortcut(0, ui.KeyEnter) && !a.connectServerBusy {
-			a.submitConnectServer()
-		}
-		return
-	}
-	if a.mapDriveOpen {
-		if c.Shortcut(0, ui.KeyEnter) && !a.mapDriveBusy {
-			a.submitMapDrive()
-		}
-		return
-	}
-	if a.openUNCOpen {
-		if c.Shortcut(0, ui.KeyEnter) {
-			a.submitOpenUNC()
-		}
-		return
-	}
 	if a.shortcut(c, shortcut.ActionShowShortcuts) {
 		a.shortcutsOpen = !a.shortcutsOpen
 		if a.shortcutsOpen {
@@ -5570,7 +5528,7 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if a.addHostOpen || a.rcloneImportOpen || a.shortcutsOpen || a.macPermissionOpen ||
 		a.dirPermissionModalOpen || a.nativeTagPickerOpen || a.appPickerOpen ||
-		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen ||
+		a.networkAlertOpen ||
 		a.syncEditOpen || a.syncFolderPickerOpen || a.mcpRootPickerOpen || a.commandSaveOpen {
 		return
 	}
@@ -5959,8 +5917,7 @@ func (a *App) hasSettingsChildModalOpen() bool {
 	return a.syncEditOpen || a.syncFolderPickerOpen || a.mcpRootPickerOpen || a.appPickerOpen ||
 		a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
 		a.dirPermissionModalOpen || a.icloudEnableOpen || a.icloudDeleteOpen ||
-		a.icloudStubGuardOpen || a.connectServerOpen || a.mapDriveOpen ||
-		a.openUNCOpen || a.networkAlertOpen || a.dialogOpen || a.archivePwd.Open ||
+		a.icloudStubGuardOpen || a.networkAlertOpen || a.dialogOpen || a.archivePwd.Open ||
 		a.nativeTagPickerOpen || a.moveConflictOpen || a.transferConflictOpen ||
 		a.remotePickerOpen || a.spaceResultOpen || a.quickOpen || a.previewEditAlertOpen ||
 		a.rcloneImportOpen
@@ -5994,7 +5951,7 @@ func (a *App) hasBlockingOverlayOpen() bool {
 		a.macPermissionOpen ||
 		a.icloudEnableOpen || a.icloudDeleteOpen || a.icloudStubGuardOpen ||
 		a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen ||
-		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen ||
+		a.networkAlertOpen ||
 		a.rcloneImportOpen
 }
 

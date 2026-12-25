@@ -82,7 +82,7 @@ func TestSidebarStaysGlobalAcrossRemoteHostNavigation(t *testing.T) {
 	if !tt.HasText("LOCAL-ONLY") {
 		t.Fatal("expected local favorites in sidebar")
 	}
-	for _, want := range []string{"linux-box", "nas", "Add Device..."} {
+	for _, want := range []string{"linux-box", "nas", "Add Location or Device…"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected remote devices in Locations: %q", want)
 		}
@@ -98,7 +98,7 @@ func TestSidebarStaysGlobalAcrossRemoteHostNavigation(t *testing.T) {
 	if app.curTab().HostID != sshHost.id || app.curTab().Dir != sshHost.homeDir {
 		t.Fatalf("expected current tab on ssh host, got %s:%s", app.curTab().HostID, app.curTab().Dir)
 	}
-	for _, want := range []string{"LOCAL-ONLY", "Favorites", "Workspaces", "Locations", "linux-box", "nas", "Add Device..."} {
+	for _, want := range []string{"LOCAL-ONLY", "Favorites", "Workspaces", "Locations & Devices", "linux-box", "nas", "Add Location or Device…"} {
 		if !tt.HasText(want) {
 			t.Fatalf("global sidebar should keep showing %q while viewing remote directory", want)
 		}
@@ -164,7 +164,7 @@ func TestWorkspaceRemoteMemberKeepsSidebarAndShowsPathBadge(t *testing.T) {
 	if tab.HostID != sshHost.id || !tab.workspaceCtxValid() {
 		t.Fatalf("expected remote workspace member context, got host=%s dir=%s ctx=%q", tab.HostID, tab.Dir, tab.WorkspaceCtxID)
 	}
-	for _, want := range []string{"LOCAL-ONLY", "RemoteWS", "Projects", "linux-box", "nas", "Locations"} {
+	for _, want := range []string{"LOCAL-ONLY", "RemoteWS", "Projects", "linux-box", "nas", "Locations & Devices"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected sidebar to stay global inside remote workspace member; missing %q", want)
 		}
