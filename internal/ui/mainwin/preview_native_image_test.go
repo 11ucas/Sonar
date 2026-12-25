@@ -221,8 +221,8 @@ func TestNativeImagePlanClassificationAndStrictNative(t *testing.T) {
 	if isImagePreviewEntry(videoEnt) {
 		t.Fatal("video must not be treated as an image")
 	}
-	if got := app.previewPlanForEntry(videoEnt, app.eng.Preview.Resolve(videoEnt)); got.Kind != preview.KindWebView || got.PluginID != "sonar.media" {
-		t.Fatalf("video plan = %+v, want sonar.media WebView", got)
+	if got := app.previewPlanForEntry(videoEnt, app.eng.Preview.Resolve(videoEnt)); got.Kind != preview.KindNativeVideo || got.PluginID != "native.video" {
+		t.Fatalf("video plan = %+v, want native.video", got)
 	}
 
 	// Direct fuzzy checks for classification boundaries.
