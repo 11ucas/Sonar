@@ -151,27 +151,76 @@ func TestSpacePanelSelectTileAndPutAllBack(t *testing.T) {
 	}
 }
 
-func TestSpaceDropStripShowsWhenEmptyDuringDrag(t *testing.T) {
-	app, _, home, _ := newSpaceTestApp(t, "zh-CN")
-	src := filepath.Join(home, "drag-source.txt")
-	if err := os.WriteFile(src, []byte("x"), 0o644); err != nil {
+func TestDragFileShowsToolbarStagingTargetAndStages(t *testing.T) {
+	app, eng, home, _ := newSpaceTestApp(t, "zh-CN")
+	src := filepath.Join(home, "toolbar-drop.txt")
+	if err := os.WriteFile(src, []byte("toolbar payload"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	app.reloadVisibleTabs()
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	rect, ok := tt.Find("drag-source.txt")
+	if tt.HasText("放入暂存区") {
+		t.Fatal("staging drop target must stay hidden before a drag starts")
+	}
+	rowRect, ok := tt.Find("toolbar-drop.txt")
 	if !ok {
-		t.Fatal("source file row not found")
+		t.Fatal("source row not found")
 	}
-	cx, cy := rect.X+rect.W/2, rect.Y+rect.H/2
-	tt.Press(cx, cy)
-	tt.Move(cx+20, cy+10)
+	x, y := rowRect.X+rowRect.W/2, rowRect.Y+rowRect.H/2
+	tt.Press(x, y)
 	tt.Frame()
-	if !tt.HasText("拖到此处暂存") {
-		t.Fatal("empty staging area should show transient drop target while dragging")
+	tt.Move(x+20, y+10)
+	tt.Frame()
+	if !tt.HasText("放入暂存区") {
+		t.Fatal("toolbar should replace its buttons with the staging drop target during drag")
 	}
-	tt.Release(cx+20, cy+10)
+	target, ok := tt.Find("放入暂存区")
+	if !ok {
+		t.Fatal("staging drop target label not found")
+	}
+	tx, ty := target.X+target.W/2, target.Y+target.H/2
+	tt.Move(tx, ty)
+	tt.Frame()
+	if !tt.HasText("松开以放入暂存区") {
+		t.Fatal("hovering the toolbar target should switch to release label")
+	}
+	tt.Release(tx, ty)
+	tt.Frame()
+	waitFor(t, func() bool {
+		items, _ := eng.Space.List(context.Background())
+		return len(items) == 1 && items[0].Path == src
+	})
+	tt.Frame()
+	if !tt.HasText("暂存区") {
+		t.Fatal("staging panel should appear after dropping on toolbar target")
+	}
+}
+
+func TestExternalFilesDroppedOnToolbarTargetStage(t *testing.T) {
+	app, eng, _, _ := newSpaceTestApp(t, "zh-CN")
+	external := filepath.Join(t.TempDir(), "toolbar-os.txt")
+	if err := os.WriteFile(external, []byte("os payload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	// Top-right feature controls area.
+	if !tt.DragFiles(1200, 26) {
+		t.Fatal("external file drag was not accepted over the toolbar area")
+	}
+	tt.Frame()
+	if !tt.HasText("松开以放入暂存区") && !tt.HasText("放入暂存区") {
+		t.Fatal("staging drop target should appear when external files hover the toolbar area")
+	}
+	if !tt.DropFiles(1200, 26, external) {
+		t.Fatal("external file drop onto toolbar area was not accepted")
+	}
+	tt.Frame()
+	waitFor(t, func() bool {
+		items, _ := eng.Space.List(context.Background())
+		return len(items) == 1 && items[0].Path == external
+	})
 }
 
 func TestStagedDropMovesFileAndRemovesStage(t *testing.T) {
@@ -265,45 +314,16 @@ func TestSpaceToggleFromContextMenuHelpers(t *testing.T) {
 	}
 }
 
-func TestDecodeSonarDragRefsAndAlreadyStagedHandler(t *testing.T) {
-	raw := encodeSonarDragPayload(DragPayload{
-		HostID: "ssh-dev",
-		Paths:  []string{"/home/dev/report.pdf", " "},
-		IsDir:  false,
-	})
-	refs, ok := DecodeSonarDragRefs(raw)
-	if !ok || len(refs) != 1 {
-		t.Fatalf("DecodeSonarDragRefs = %+v, %v", refs, ok)
-	}
-	if refs[0].HostID != "ssh-dev" || refs[0].Path != "/home/dev/report.pdf" || refs[0].Name != "report.pdf" {
-		t.Fatalf("unexpected decoded ref: %+v", refs[0])
-	}
-	if _, ok := DecodeSonarDragRefs([]byte("invalid")); ok {
-		t.Fatal("expected invalid payload to fail decode")
+func TestDecodeSonarDragDataAcceptsStagedPayload(t *testing.T) {
+	normal := encodeSonarDragPayload(DragPayload{HostID: "ssh-dev", Paths: []string{"/home/dev/report.pdf"}})
+	d := mygotransfer.New(mygotransfer.NewItem(mygotransfer.Bytes(sonarDragFormat, normal)))
+	if p, ok := decodeSonarDragData(d); !ok || p.HostID != "ssh-dev" || len(p.Paths) != 1 {
+		t.Fatalf("decodeSonarDragData normal = %+v, %v", p, ok)
 	}
 	stagedRaw := encodeSonarDragPayload(DragPayload{Staged: []StagedDragItem{{ID: "1", HostID: "ssh-dev", Path: "/a", Name: "a"}}})
-	if _, ok := DecodeSonarDragRefs(stagedRaw); ok {
-		t.Fatal("staged drag payload must not be decoded as new staging refs")
-	}
-	d := mygotransfer.New(mygotransfer.NewItem(mygotransfer.Bytes(sonarDragFormat, stagedRaw)))
+	d = mygotransfer.New(mygotransfer.NewItem(mygotransfer.Bytes(sonarDragFormat, stagedRaw)))
 	if p, ok := decodeSonarDragData(d); !ok || len(p.Staged) != 1 {
 		t.Fatalf("decodeSonarDragData staged = %+v, %v", p, ok)
-	}
-
-	app, _, home, _ := newSpaceTestApp(t, "zh-CN")
-	notified := make(chan struct{}, 2)
-	app.SetSpaceAlreadyStagedHandler(func() { notified <- struct{}{} })
-	src := filepath.Join(home, "dup.txt")
-	if err := os.WriteFile(src, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ref := spacepkg.Ref{HostID: provider.LocalHostID, Path: src, Name: "dup.txt"}
-	app.addSpaceRefs([]spacepkg.Ref{ref})
-	app.addSpaceRefs([]spacepkg.Ref{ref})
-	select {
-	case <-notified:
-	case <-time.After(time.Second):
-		t.Fatal("expected already-staged callback on duplicate add")
 	}
 }
 
@@ -481,52 +501,35 @@ func TestExternalFilesDroppedOnSpacePanelStage(t *testing.T) {
 	}
 }
 
-func TestIsStagedDragPayload(t *testing.T) {
-	if IsStagedDragPayload(nil) || IsStagedDragPayload([]byte("not-json")) {
-		t.Fatal("empty or invalid payload must not count as staged drag")
-	}
-	normal := encodeSonarDragPayload(DragPayload{HostID: "ssh-dev", Paths: []string{"/a/b.txt"}})
-	if IsStagedDragPayload(normal) {
-		t.Fatal("normal file drag must not be treated as staged drag")
-	}
-	staged := encodeSonarDragPayload(DragPayload{Staged: []StagedDragItem{{ID: "1", HostID: "local", Path: "/a/b.txt", Name: "b.txt"}}})
-	if !IsStagedDragPayload(staged) {
-		t.Fatal("staged drag payload should be detected")
-	}
-}
-
-func TestDropOnTransientStripStagesFile(t *testing.T) {
-	app, eng, home, _ := newSpaceTestApp(t, "zh-CN")
-	src := filepath.Join(home, "drag-onto-strip.txt")
-	if err := os.WriteFile(src, []byte("strip payload"), 0o644); err != nil {
+func TestStagingTileDragDoesNotShowStagingTarget(t *testing.T) {
+	app, eng, _, _ := newSpaceTestApp(t, "zh-CN")
+	src := filepath.Join(t.TempDir(), "out.txt")
+	if err := os.WriteFile(src, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app.reloadVisibleTabs()
+	_, _ = eng.Space.AddRefs(context.Background(), []spacepkg.Ref{{HostID: provider.LocalHostID, Path: src, Name: "out.txt"}})
+	app.reloadSpaceItems()
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	rowRect, ok := tt.Find("drag-onto-strip.txt")
+	tt.Frame()
+	tile, ok := tt.Find("out.txt")
 	if !ok {
-		t.Fatal("source row not found")
+		t.Fatal("staged tile not found")
 	}
-	x, y := rowRect.X+rowRect.W/2, rowRect.Y+rowRect.H/2
+	x, y := tile.X+tile.W/2, tile.Y+tile.H/2
 	tt.Press(x, y)
 	tt.Frame()
-	tt.Move(x+20, y+10)
+	tt.Move(x-20, y-10)
 	tt.Frame()
-	// Drop inside the transient bottom-right staging target (190x38 at right/bottom 14/12).
-	tt.Move(1180, 770)
+	tt.Move(1200, 26)
 	tt.Frame()
-	if !tt.HasText("拖到此处暂存") {
-		t.Fatal("transient drop target should be visible while dragging")
+	if tt.HasText("放入暂存区") || tt.HasText("松开以放入暂存区") {
+		t.Fatal("dragging a staged tile out must not offer the staging drop target")
 	}
-	tt.Release(1180, 770)
+	tt.Release(600, 15)
 	tt.Frame()
-	waitFor(t, func() bool {
-		items, _ := eng.Space.List(context.Background())
-		return len(items) == 1 && items[0].Path == src
-	})
-	tt.Frame()
-	if !tt.HasText("暂存区") {
-		t.Fatal("staging panel should appear after dropping onto transient target")
+	items, _ := eng.Space.List(context.Background())
+	if len(items) != 1 {
+		t.Fatalf("staging item should remain after cancelled drag, got %d", len(items))
 	}
 }

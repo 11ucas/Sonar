@@ -18,9 +18,6 @@ func (a *App) viewWorkspace(c *ui.Context) {
 			}
 			ui.Box(c.Key("workspace:dir-area")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 				a.viewDirArea(c)
-				if len(a.spaceItems) == 0 && a.fileDragActive {
-					a.viewSpaceDropStrip(c)
-				}
 			})
 			a.viewSpacePanel(c)
 		})

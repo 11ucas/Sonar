@@ -232,6 +232,19 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 	right := ui.Row(c.Key(fmt.Sprintf("feature-right:%d", pane.ID))).
 		Shrink(0).Height(topbarControlSize).AlignItems(ui.Center)
 
+	showDropTarget, hoverDropTarget, pendingSpaceDrop := a.stagingToolbarDropState(right, t)
+	dropTarget := float32(0)
+	dropAnim := dirPaneFeatureCollapseAnim
+	if showDropTarget {
+		dropTarget = 1
+		dropAnim = dirPaneFeatureExpandAnim
+	}
+	dropOpen := right.AnimateTo("space-drop-open", dropTarget, dropAnim)
+	dropSettled := right.Settled("space-drop-open")
+	dropContentAlpha := right.AnimateTo("space-drop-content", boolToFloat32(showDropTarget), dirPaneFeatureContentAnim)
+	dropHover := right.AnimateTo("space-drop-hover", boolToFloat32(hoverDropTarget), dirPaneFeatureContentAnim)
+	dropReplacing := showDropTarget || !dropSettled
+
 	searchTarget := float32(0)
 	searchAnim := dirPaneFeatureCollapseAnim
 	if searchOpen {
@@ -244,6 +257,10 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 	searchMorphActive := searchAllowed && (searchOpen || !searchSettled)
 
 	right.Children(func() {
+		if dropReplacing {
+			a.viewStagingDropTarget(c, pane, dropOpen, dropHover, hoverDropTarget, dropContentAlpha)
+			return
+		}
 		baseOpacity := float32(1)
 		if searchMorphActive {
 			baseOpacity = clamp01(1 - searchProgress*1.45)
@@ -334,6 +351,9 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 			a.viewFeatureSearchCapsule(c, pane, t, right.Bounds().W, searchProgress, searchContentAlpha, searchOpen)
 		}
 	})
+	if pendingSpaceDrop != nil {
+		pendingSpaceDrop()
+	}
 	return right
 }
 

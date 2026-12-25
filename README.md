@@ -147,7 +147,7 @@ See the [MCP setup and security documentation](docs/configuration.md#ai-网关mc
 ## More Thoughtful Details
 
 - **Dev Mode**: Opening a `.git` folder automatically activates tree view, hidden files and a right-hand Dev sidebar for branches, worktrees, stacked Changes diffs, GitHub PRs via `gh` and default-editable code files.
-- **Staging Area**: A bottom staging tray to collect files from local, remote and cloud folders, select them in a compact grid (click, multi-select, select all or marquee), then drag them out to move them into place; put items back without touching files, with a macOS notch drop animation.
+- **Staging Area**: A bottom staging tray to collect files from local, remote and cloud folders, select them in a compact grid (click, multi-select, select all or marquee), then drag them out to move them into place; put items back without touching files; while dragging, the top-right toolbar buttons turn into a dashed drop target on every platform.
 - **Sonar Sync**: One-way folder sync from your machine to another paired device with automatic reconnect and resume when offline targets return.
 - **Native Finder Tags & WeChat Assets**: Read and batch-edit macOS Finder color tags in place, plus optional read-only browsing and export of WeChat app image assets.
 - **Deep OS Integration**: Shared file clipboard with Finder & Windows Explorer, system Open With routing, in-app Trash/Recycle Bin restore, and checksum-verified cross-volume moves.

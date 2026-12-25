@@ -800,7 +800,6 @@ type App struct {
 	initialDir           string
 	windowInteracted     bool
 	openWindowFn         func(target WindowTarget)
-	spaceAlreadyStagedFn func()
 	closeWindowFn        func()
 	unsubSpace           func()
 	spaceResultOpen      bool
@@ -815,6 +814,7 @@ type App struct {
 	spaceMarquee         spacePanelMarquee
 	fileDragActive       bool
 	fileDragSticky       bool
+	fileDragTab          *Tab
 	onPrefsChanged       func()
 	onMenuStateChanged   func()
 	lastMenuStateKey     string

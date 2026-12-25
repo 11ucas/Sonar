@@ -83,19 +83,6 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 						}
 					})
 				}
-
-				if a.effectivePlatform() == "darwin" {
-					spaceNotch := a.SpaceNotchEnabled()
-					ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-						ui.Column(c).Grow(1).Gap(2).Children(func() {
-							ui.Text(c, a.t("settings.space_notch")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-							ui.Text(c, a.t("settings.space_notch_desc")).FontSize(11.5).TextColor(p.TextMuted)
-						})
-						if next, changed := a.viewSwitch(c, "switch:space-notch", a.t("settings.space_notch"), spaceNotch); changed {
-							a.SetSpaceNotchEnabled(next)
-						}
-					})
-				}
 			})
 
 			a.viewICloudSettings(c)

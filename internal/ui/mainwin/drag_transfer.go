@@ -83,6 +83,7 @@ func (a *App) attachEntryDrag(el ui.Element, t *Tab, ent provider.Entry, idx int
 	if el.Dragging() {
 		a.fileDragActive = true
 		a.fileDragSticky = true
+		a.fileDragTab = t
 	}
 
 	// Native cross-window / OS drag requires a live OS window; skip in headless ui.NewTester frames

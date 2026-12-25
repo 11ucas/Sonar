@@ -300,7 +300,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
           eyebrow: '06 · STAGING AREA',
           title: '暂存区',
           description:
-            '临时中转托盘：把本机、远程主机和对象存储中的文件拖入文件目录底部的暂存区，在小网格里多选或框选，再拖到另一个文件夹即完成移动；归位取消暂存、文件留在原位。macOS 刘海支持拖入动效，暂存区为空时不显示。',
+            '临时中转托盘：把本机、远程主机和对象存储中的文件拖入文件目录底部的暂存区，在小网格里多选或框选，再拖到另一个文件夹即完成移动；归位取消暂存、文件留在原位；拖拽时顶部右侧按钮区切换为虚线放置目标，全平台通用，暂存区为空时不显示面板。',
           media: [{ asset: 'space', alt: '底部暂存区小网格与跨文件夹整理' }],
         },
         {
@@ -576,7 +576,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
           eyebrow: '06 · STAGING AREA',
           title: 'Staging Area',
           description:
-            'A temporary tray at the bottom of the file pane: drag in files from local, remote and cloud folders, select them in a compact grid or with a marquee, then drag them out to move them into place. Put back clears the staged reference without touching files. The macOS notch reacts to drops, and nothing shows while the staging area is empty.',
+            'A temporary tray at the bottom of the file pane: drag in files from local, remote and cloud folders, select them in a compact grid or with a marquee, then drag them out to move them into place. Put back clears the staged reference without touching files. While dragging, the top-right toolbar buttons become a dashed drop target on every platform, and nothing shows while the staging area is empty.',
           media: [{ asset: 'space', alt: 'Bottom Staging Area grid for organizing files across folders' }],
         },
         {

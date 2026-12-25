@@ -341,7 +341,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	e.Space = spacepkg.New(st)
 	e.SpaceOps = spacepkg.NewOps(e.Space, reg, e.Transfers)
 	if dbPath != ":memory:" {
-		// Legacy Sonar Space archives were owned by the staging space; the
+		// Legacy staging archives were owned by the old staging space; the
 		// simplified staging area only keeps references.
 		_ = os.RemoveAll(filepath.Join(config.DataDir(), "space"))
 	}

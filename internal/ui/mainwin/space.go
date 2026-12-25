@@ -2,7 +2,6 @@ package mainwin
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -49,90 +48,6 @@ type spacePanelMarquee struct {
 
 func spaceEntryKey(hostID provider.HostID, path string) string {
 	return string(hostID) + "\x00" + path
-}
-
-// SetSpaceAlreadyStagedHandler configures an optional callback invoked when a
-// user tries to stage items that are already present in the staging area.
-func (a *App) SetSpaceAlreadyStagedHandler(fn func()) {
-	a.spaceAlreadyStagedFn = fn
-}
-
-func (a *App) notifySpaceAlreadyStaged() {
-	if a != nil && a.spaceAlreadyStagedFn != nil {
-		go a.spaceAlreadyStagedFn()
-	}
-}
-
-// SpaceNotchEnabled reports whether the macOS notch drag-to-stage animation is enabled.
-func (a *App) SpaceNotchEnabled() bool {
-	if a == nil || a.eng == nil || a.eng.Config == nil {
-		return true
-	}
-	return a.eng.Config.SpaceNotchEnabled
-}
-
-// SetSpaceNotchEnabled updates the macOS notch drag-to-stage animation preference,
-// persists it, and notifies peer windows / the process-wide HUD controller.
-func (a *App) SetSpaceNotchEnabled(enabled bool) {
-	if a == nil || a.eng == nil || a.eng.Config == nil {
-		return
-	}
-	if a.eng.Config.SpaceNotchEnabled == enabled {
-		return
-	}
-	a.eng.Config.SpaceNotchEnabled = enabled
-	a.saveConfigAsync()
-	a.notifyPrefsChanged()
-}
-
-// SonarDragFormatString returns the MIME format used by cross-window and remote
-// Sonar file drags so external drop targets such as the macOS notch HUD can
-// accept them without importing mainwin.
-func SonarDragFormatString() string {
-	return string(sonarDragFormat)
-}
-
-// DecodeSonarDragRefs decodes raw sonarDragFormat bytes into staging-area refs.
-func DecodeSonarDragRefs(raw []byte) ([]spacepkg.Ref, bool) {
-	if len(raw) == 0 {
-		return nil, false
-	}
-	var payload DragPayload
-	if err := json.Unmarshal(raw, &payload); err != nil || payload.HostID == "" || len(payload.Paths) == 0 {
-		return nil, false
-	}
-	if payload.HasStaged() {
-		return nil, false
-	}
-	refs := make([]spacepkg.Ref, 0, len(payload.Paths))
-	for _, p := range payload.Paths {
-		if strings.TrimSpace(p) == "" {
-			continue
-		}
-		refs = append(refs, spacepkg.Ref{
-			HostID: payload.HostID,
-			Path:   p,
-			Name:   spaceBaseName(p),
-			IsDir:  payload.IsDir,
-		})
-	}
-	if len(refs) == 0 {
-		return nil, false
-	}
-	return refs, true
-}
-
-// IsStagedDragPayload reports whether raw sonar drag bytes carry items dragged
-// out of the staging area (used by the macOS notch HUD to skip its drop prompt).
-func IsStagedDragPayload(raw []byte) bool {
-	if len(raw) == 0 {
-		return false
-	}
-	var payload DragPayload
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		return false
-	}
-	return payload.HasStaged()
 }
 
 func spaceBaseName(p string) string {
@@ -322,7 +237,6 @@ func (a *App) addSpaceRefs(refs []spacepkg.Ref) {
 	}
 	if len(res.Added) == 0 {
 		a.statusNote = a.t("space.already_staged")
-		a.notifySpaceAlreadyStaged()
 	} else if len(res.Added) == 1 {
 		a.statusNote = a.tf("space.added_one", res.Added[0].Name)
 	} else {
@@ -391,7 +305,6 @@ func (a *App) toggleSpaceForEntries(ents []provider.Entry) {
 	}
 	if added == 0 {
 		a.statusNote = a.t("space.already_staged")
-		a.notifySpaceAlreadyStaged()
 	} else if added == 1 {
 		a.statusNote = a.t("space.added_many_one")
 	} else {
@@ -829,6 +742,109 @@ func (a *App) viewSpacePanelButton(c *ui.Context, key, label string, disabled, p
 	return !disabled && btn.Clicked()
 }
 
+func (a *App) stagingToolbarDropState(right ui.Element, t *Tab) (show, hovered bool, pending func()) {
+	dropOpts := mygotransfer.DropOptions{
+		Formats:    []mygotransfer.Format{sonarDragFormat, mygotransfer.FileList},
+		Operations: mygotransfer.Copy,
+	}
+	payload, payloadOver := ui.DragOver[DragPayload](right)
+	payloadOK := payloadOver && !payload.HasStaged() && len(payload.Paths) > 0
+	fileOver := right.FileDragOver()
+	_, dataOver := ui.DataDragOver(right, dropOpts)
+	sourceActive := a.fileDragActive && a.fileDragTab == t
+	show = sourceActive || payloadOK || fileOver || dataOver
+	hovered = show && (payloadOK || fileOver || dataOver)
+	if p, ok := ui.Drop[DragPayload](right); ok {
+		pp := p
+		if !pp.HasStaged() && len(pp.Paths) > 0 {
+			pending = func() { a.addSpaceFromDragPayload(pp) }
+		}
+	}
+	if drop, ok := ui.DropData(right, dropOpts); ok {
+		d := drop
+		pending = func() {
+			if payload, ok := decodeSonarDragData(d.Data); ok {
+				if !payload.HasStaged() {
+					a.addSpaceFromDragPayload(payload)
+				}
+				return
+			}
+			if files, err := d.Data.Files(); err == nil && len(files) > 0 {
+				a.addSpaceLocalPaths(files)
+			}
+		}
+	}
+	if files := right.DroppedFiles(); len(files) > 0 {
+		fc := append([]string(nil), files...)
+		pending = func() { a.addSpaceLocalPaths(fc) }
+	}
+	return show, hovered, pending
+}
+
+func spaceDropRoundedRect(r ui.Rect, rad float32) *ui.Path {
+	if rad < 0 {
+		rad = 0
+	}
+	maxR := min(r.W, r.H) / 2
+	if rad > maxR {
+		rad = maxR
+	}
+	k := float32(0.55228475) * rad
+	x0, y0, x1, y1 := r.X, r.Y, r.X+r.W, r.Y+r.H
+	return new(ui.Path).
+		MoveTo(x0+rad, y0).
+		LineTo(x1-rad, y0).
+		CubeTo(x1-rad+k, y0, x1, y0+rad-k, x1, y0+rad).
+		LineTo(x1, y1-rad).
+		CubeTo(x1, y1-rad+k, x1-rad+k, y1, x1-rad, y1).
+		LineTo(x0+rad, y1).
+		CubeTo(x0+rad-k, y1, x0, y1-rad+k, x0, y1-rad).
+		LineTo(x0, y0+rad).
+		CubeTo(x0, y0+rad-k, x0+rad-k, y0, x0+rad, y0).
+		Close()
+}
+
+func (a *App) viewStagingDropTarget(c *ui.Context, pane *DirPane, openProg, hoverProg float32, hovered bool, contentAlpha float32) ui.Element {
+	p := a.palette
+	w := float32(190) + 14*hoverProg
+	label := a.t("space.drop.prompt")
+	if hovered {
+		label = a.t("space.drop.release")
+	}
+	scale := 0.92 + 0.08*openProg
+	if scale < 0.8 {
+		scale = 0.8
+	}
+	el := ui.Row(c.Key(fmt.Sprintf("space-drop-target:%d", pane.ID))).
+		Shrink(0).Width(w).Height(topbarControlSize).Radius(99).Clip().
+		AlignItems(ui.Center).Justify(ui.Center).Gap(7).
+		Role(ui.RoleButton).Label(label).Scale(scale, scale)
+	el.Draw(func(painter *ui.Painter, r ui.Rect) {
+		inset := float32(0.75)
+		rr := ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}
+		if rr.W <= 0 || rr.H <= 0 {
+			return
+		}
+		rad := min(float32(11), rr.H/2)
+		fill := lerpColor(p.BgElevated.Alpha(0.86), p.AccentInfoBg, hoverProg)
+		border := lerpColor(p.BorderStrong, p.AccentInfo, hoverProg)
+		if hoverProg > 0.01 {
+			painter.StrokePath(spaceDropRoundedRect(rr, rad), 3.2, p.AccentInfo.Alpha(0.22*hoverProg))
+		}
+		painter.FillPath(spaceDropRoundedRect(rr, rad), fill)
+		painter.StrokePath(spaceDropRoundedRect(rr, rad).Dash(0, 5, 4), 1.15+0.45*hoverProg, border)
+	})
+	alpha := clamp01(contentAlpha)
+	el.Children(func() {
+		ui.Image(c, theme.AppLogo).Size(18, 18).Fit(ui.Contain).Shrink(0)
+		lbl := ui.Text(c, label).FontSize(11.5).FontWeight(600).TextColor(p.TextPrimary).SingleLine().Shrink(1).MinWidth(0)
+		if alpha < 1 {
+			lbl = lbl.Opacity(alpha)
+		}
+	})
+	return el
+}
+
 func (a *App) viewSpacePanel(c *ui.Context) {
 	items := a.spaceItems
 	if len(items) == 0 {
@@ -1015,67 +1031,6 @@ func (a *App) viewSpaceTile(c *ui.Context, idx int, it spacepkg.Item, selectedIt
 		a.selectSpaceTile(it.ID, c.Modifiers(), idx)
 	}
 	return tile
-}
-
-func (a *App) viewSpaceDropStrip(c *ui.Context) {
-	if len(a.spaceItems) > 0 {
-		return
-	}
-	p := a.palette
-	strip := ui.Row(c.Key("space-drop-strip")).Absolute().Right(14).Bottom(12).ZIndex(5).Width(190).Height(38).Padding(0, 12).Gap(6).AlignItems(ui.Center).
-		Radius(19).Background(p.BgElevated).Border(1, p.BorderDefault)
-	dropOpts := mygotransfer.DropOptions{
-		Formats:    []mygotransfer.Format{sonarDragFormat, mygotransfer.FileList},
-		Operations: mygotransfer.Copy,
-	}
-	var pendingDrop func()
-	dropHover := false
-	if payload, over := ui.DragOver[DragPayload](strip); over && !payload.HasStaged() {
-		dropHover = true
-	}
-	if _, over := ui.DataDragOver(strip, dropOpts); over {
-		dropHover = true
-	}
-	if strip.FileDragOver() {
-		dropHover = true
-	}
-	if payload, ok := ui.Drop[DragPayload](strip); ok {
-		p := payload
-		if !p.HasStaged() {
-			pendingDrop = func() { a.addSpaceFromDragPayload(p) }
-		}
-	}
-	if drop, ok := ui.DropData(strip, dropOpts); ok {
-		d := drop
-		pendingDrop = func() {
-			if payload, ok := decodeSonarDragData(d.Data); ok {
-				if !payload.HasStaged() {
-					a.addSpaceFromDragPayload(payload)
-				}
-				return
-			}
-			if files, err := d.Data.Files(); err == nil && len(files) > 0 {
-				a.addSpaceLocalPaths(files)
-			}
-		}
-	}
-	if files := strip.DroppedFiles(); len(files) > 0 {
-		filesCopy := append([]string(nil), files...)
-		pendingDrop = func() { a.addSpaceLocalPaths(filesCopy) }
-	}
-	if dropHover {
-		strip.Background(p.AccentInfoBg).Border(1, p.AccentInfo)
-	}
-	strip.Children(func() {
-		ui.Icon(c, theme.IconSpace).Size(14, 14).TextColor(p.TechBlueText)
-		ui.Text(c, a.t("space.panel.drop_here")).FontSize(12).FontWeight(500).TextColor(p.TextPrimary)
-		if dropHover {
-			ui.Text(c, a.t("space.panel.drop_release")).FontSize(11).TextColor(p.AccentInfo)
-		}
-	})
-	if pendingDrop != nil {
-		pendingDrop()
-	}
 }
 
 func (a *App) updateSpacePanelMarquee(c *ui.Context, container ui.Element, scroll *ui.ScrollState, tiles []spaceTileRect, anyTileInteracted bool) {
