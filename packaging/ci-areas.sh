@@ -76,6 +76,8 @@ enabled() {
 # coverage. Desktop-only packages (cmd/sonar, internal/ui/**, packaging) are
 # deliberately absent.
 MOBILE_PACKAGES="
+internal/apply
+internal/compare
 internal/config
 internal/connectivity
 internal/daemon

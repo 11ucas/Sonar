@@ -55,6 +55,10 @@ type Options struct {
 	// VerifyRetries is the number of extra copy attempts after a planned
 	// content-hash verification mismatch (default 1 extra attempt).
 	VerifyRetries int
+	// SkipChecksumVerify disables transfer SHA-256 verification and the
+	// plan-level destination hash check. Sync sets this to preserve its legacy
+	// write path without extra hash round-trips against remote targets.
+	SkipChecksumVerify bool
 	// Force overrides Blocked actions globally.
 	Force bool
 	// AllowWeak allows weak-confidence actions even if Blocked.
@@ -65,6 +69,15 @@ type Options struct {
 	StopOnError bool
 	// Timeout bounds the whole Apply batch when positive (in addition to ctx).
 	Timeout time.Duration
+	// OperationSource overrides operation_logs.source for recorded actions.
+	// Empty keeps the default (transfer for copies, fileops for deletes).
+	OperationSource string
+	// SkipBackups disables local rollback backups before overwriting or
+	// deleting targets. Overwrites and deletes then become non-undoable.
+	SkipBackups bool
+	// ForceCopy disables the idempotency skip for copy actions whose target
+	// already matches the source, so the file is always rewritten.
+	ForceCopy bool
 }
 
 // Engine binds a provider resolver to Apply options.
@@ -249,34 +262,36 @@ func Apply(ctx context.Context, resolver compare.Resolver, plan *Plan, opts Opti
 
 	// Phase 1b: back up existing targets for every action about to overwrite or
 	// delete. A backup failure fails the action before any destructive write.
-	for i := range run.results {
-		res := &run.results[i]
-		if res.Status != "" {
-			continue
-		}
-		if ctx.Err() != nil {
-			run.finish(i, StatusCanceled, "batch canceled before backup", ctx.Err().Error())
-			continue
-		}
-		st := run.stages[i]
-		if st == nil || (st.kind != ActionCopy && st.kind != ActionDelete) {
-			continue
-		}
-		if !st.targetExists {
-			continue
-		}
-		backup, err := createBackup(ctx, opts.BackupDir, batchID, i, res.Action.RelPath,
-			st.targetProvider, res.Action.TargetHostID, res.Action.TargetPath, st.targetEntry)
-		if err != nil {
-			if ctx.Err() != nil {
-				run.finish(i, StatusCanceled, "batch canceled during backup", ctx.Err().Error())
-			} else {
-				run.finish(i, StatusFailed, "", "backup failed: "+err.Error())
+	if !opts.SkipBackups {
+		for i := range run.results {
+			res := &run.results[i]
+			if res.Status != "" {
+				continue
 			}
-			continue
+			if ctx.Err() != nil {
+				run.finish(i, StatusCanceled, "batch canceled before backup", ctx.Err().Error())
+				continue
+			}
+			st := run.stages[i]
+			if st == nil || (st.kind != ActionCopy && st.kind != ActionDelete) {
+				continue
+			}
+			if !st.targetExists {
+				continue
+			}
+			backup, err := createBackup(ctx, opts.BackupDir, batchID, i, res.Action.RelPath,
+				st.targetProvider, res.Action.TargetHostID, res.Action.TargetPath, st.targetEntry)
+			if err != nil {
+				if ctx.Err() != nil {
+					run.finish(i, StatusCanceled, "batch canceled during backup", ctx.Err().Error())
+				} else {
+					run.finish(i, StatusFailed, "", "backup failed: "+err.Error())
+				}
+				continue
+			}
+			st.backup = backup
+			res.Backup = backup
 		}
-		st.backup = backup
-		res.Backup = backup
 	}
 
 	// Phase 2: execute staged actions through a worker pool. The transfer
@@ -303,7 +318,7 @@ func Apply(ctx context.Context, resolver compare.Resolver, plan *Plan, opts Opti
 				MaxSubFileWorkers:         1,
 				RetryBaseDelay:            opts.RetryDelay,
 				BandwidthLimitBytesPerSec: opts.BandwidthLimitBytesPerSec,
-				VerifyChecksum:            true,
+				VerifyChecksum:            !opts.SkipChecksumVerify,
 			})
 			defer run.transferMgr.Close()
 		}
@@ -507,7 +522,7 @@ func (b *batchRun) validateCopy(i int) {
 		st.targetExists = true
 		// Idempotency: repeated apply of an already-completed copy skips when
 		// the current target already matches the current source content.
-		if equivalentEntries(srcEntry, srcHash, tgtEntry, tgtHash) {
+		if !b.opts.ForceCopy && equivalentEntries(srcEntry, srcHash, tgtEntry, tgtHash) {
 			b.finish(i, StatusSkipped, "already applied: target already matches source", "")
 			return
 		}
@@ -629,7 +644,7 @@ func (b *batchRun) runCopy(i int) (status ActionStatus, reason, errMsg string, a
 		}
 		switch view.Status {
 		case transfer.StatusCompleted:
-			if !view.ChecksumVerified {
+			if !view.ChecksumVerified && !b.opts.SkipChecksumVerify {
 				return StatusFailed, "", "copy completed without checksum verification", attempts, false, view.TransferredBytes
 			}
 			okVerify, err := b.verifyDestination(i)
@@ -712,6 +727,9 @@ func (b *batchRun) cleanupTransferTask(id string, status transfer.Status) {
 }
 
 func (b *batchRun) verifyDestination(i int) (bool, error) {
+	if b.opts.SkipChecksumVerify {
+		return true, nil
+	}
 	act := &b.results[i].Action
 	st := b.stages[i]
 	expected := st.sourceHash
@@ -757,10 +775,17 @@ func (b *batchRun) finish(i int, status ActionStatus, reason, errMsg string) {
 	st := b.stages[i]
 	kind := res.Action.Kind
 	if kind == ActionCopy || kind == ActionDelete {
+		undoable := true
+		if b.opts.SkipBackups {
+			// Without a backup an overwrite or delete cannot be reversed.
+			if kind == ActionDelete || (kind == ActionCopy && res.Action.Target != nil && res.Action.Target.Entry != nil) {
+				undoable = false
+			}
+		}
 		if status == StatusSuccess {
-			res.Undoable = true
+			res.Undoable = undoable
 		} else if (status == StatusFailed || status == StatusCanceled) && st != nil && st.started {
-			res.Undoable = true
+			res.Undoable = undoable
 		}
 		if res.Undoable {
 			res.UndoState = "available"
@@ -893,6 +918,9 @@ func (b *batchRun) logAction(i int) {
 	source := store.OperationSourceFileops
 	if act.Kind == ActionCopy {
 		source = store.OperationSourceTransfer
+	}
+	if override := strings.TrimSpace(b.opts.OperationSource); override != "" {
+		source = override
 	}
 	risk := "L1"
 	if kind == "overwrite" || kind == "delete" {
@@ -1126,7 +1154,17 @@ func statMaybeMissing(ctx context.Context, p provider.FileProvider, path string)
 }
 
 func isNotExist(err error) bool {
-	return errors.Is(err, os.ErrNotExist) || os.IsNotExist(err)
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, os.ErrNotExist) || os.IsNotExist(err) {
+		return true
+	}
+	// Remote providers (daemon/SSH/S3) surface missing paths as transport
+	// errors carrying the remote OS message rather than wrapping os.ErrNotExist.
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "not exist") || strings.Contains(s, "no such file") || strings.Contains(s, "not found") ||
+		strings.Contains(s, "cannot find the file") || strings.Contains(s, "cannot find the path") || strings.Contains(s, "system cannot find")
 }
 
 func hashPath(ctx context.Context, p provider.FileProvider, path string, entry provider.Entry) (provider.HashResult, error) {
