@@ -243,7 +243,7 @@ func (a *App) viewSidebarAddRemoteDeviceRow(c *ui.Context) {
 	}
 	row.Children(func() {
 		ui.Icon(c, theme.IconPlus).Size(14, 14).TextColor(p.TextSecondary)
-		ui.Text(c, a.t("device.add_device")).FontSize(12.5).TextColor(textCol).SingleLine().Grow(1)
+		ui.Text(c, a.t("sidebar.add_location_or_device")).FontSize(12.5).TextColor(textCol).SingleLine().Grow(1)
 	})
 	if row.Clicked() {
 		a.openAddHostModal()

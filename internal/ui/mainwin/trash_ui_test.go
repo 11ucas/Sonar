@@ -36,7 +36,7 @@ func TestSidebarWindowsRecycleBinOpensInAppView(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	for _, want := range []string{"位置", "System (C:)", "回收站"} {
+	for _, want := range []string{"位置与设备", "System (C:)", "回收站"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected Windows Locations to contain %q", want)
 		}

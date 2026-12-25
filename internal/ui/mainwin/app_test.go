@@ -73,8 +73,8 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	if tt.HasText("This Machine") || tt.HasText("Switch device") {
 		t.Fatalf("expected top-left device selector to be removed")
 	}
-	if tt.HasText("Devices") {
-		t.Fatalf("expected old sidebar 'Devices' section to be removed")
+	if !tt.HasText("Locations & Devices") {
+		t.Fatalf("expected unified Locations & Devices sidebar section")
 	}
 	if tt.HasText("Folders") || tt.HasText(".. (") {
 		t.Fatalf("expected sidebar 'Folders' section to be removed")
@@ -541,18 +541,18 @@ func TestSidebarRemoteLocationsReplaceDeviceSelector(t *testing.T) {
 	if tt.HasText("This Machine") || tt.HasText("Switch device") {
 		t.Fatal("top-left device selector should be gone")
 	}
-	for _, want := range []string{"linux-nas", "prod-box", "Add Device..."} {
+	for _, want := range []string{"linux-nas", "prod-box", "Add Location or Device…"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected Locations to show %q", want)
 		}
 	}
 
-	if err := tt.Click("Add Device..."); err != nil {
+	if err := tt.Click("Add Location or Device…"); err != nil {
 		t.Fatalf("click Add Device: %v", err)
 	}
 	tt.Frame()
 	if !app.addHostOpen {
-		t.Fatal("Add Device... should open the add-host modal")
+		t.Fatal("Add Location or Device… should open the unified add modal")
 	}
 	app.closeHostModal()
 	tt.Frame()

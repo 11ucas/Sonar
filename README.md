@@ -59,7 +59,7 @@ No Electron memory overhead and no sluggish scrolling. Sonar draws its entire de
 
 ### 2. Multi-Device Access: One Entry Point for Every Machine
 
-Add your **macOS, Windows, Linux and Android** devices and open them from **Locations** in the sidebar — remote files behave just like local folders:
+Add your **macOS, Windows, Linux and Android** devices and open them from **Locations & Devices** in the sidebar — remote files behave just like local folders, and network locations and devices share one add dialog:
 
 - **Zero-deploy SSH / SFTP**: Reuse existing SSH keys or passwords to browse servers and NAS boxes, pin remote favorites, search and edit configs in place — no server agent required.
 - **Sonar Connect**: Automatically prefers **LAN mTLS direct** on the same network (full local bandwidth, zero relay overhead) and falls back seamlessly to the official relay (`connect.mysonar.app`) or your self-hosted relay when away.

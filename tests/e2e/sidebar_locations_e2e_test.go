@@ -73,7 +73,7 @@ func TestE2ESidebarGlobalLocationsAcrossWorkspaceAndRemote(t *testing.T) {
 	if tt.HasText("This Machine") || tt.HasText("Switch device") {
 		t.Fatal("top-left device selector should be removed")
 	}
-	for _, want := range []string{"LOCAL-ONLY", "e2e-ssh", "RemoteWS", "Add Device..."} {
+	for _, want := range []string{"LOCAL-ONLY", "e2e-ssh", "RemoteWS", "Add Location or Device…"} {
 		if !tt.HasText(want) {
 			t.Fatalf("global sidebar missing %q; texts=%v", want, tt.Texts())
 		}
@@ -93,7 +93,7 @@ func TestE2ESidebarGlobalLocationsAcrossWorkspaceAndRemote(t *testing.T) {
 		t.Fatalf("open workspace member: %v", err)
 	}
 	tt.Frame()
-	for _, want := range []string{"LOCAL-ONLY", "e2e-ssh", "RemoteWS", "Add Device..."} {
+	for _, want := range []string{"LOCAL-ONLY", "e2e-ssh", "RemoteWS", "Add Location or Device…"} {
 		if !tt.HasText(want) {
 			t.Fatalf("sidebar swapped while entering remote workspace member; missing %q", want)
 		}
@@ -111,7 +111,7 @@ func TestE2ESidebarGlobalLocationsAcrossWorkspaceAndRemote(t *testing.T) {
 	if !tt.HasText("notes.txt") {
 		t.Fatalf("remote directory did not render; texts=%v", tt.Texts())
 	}
-	for _, want := range []string{"LOCAL-ONLY", "e2e-ssh", "Add Device..."} {
+	for _, want := range []string{"LOCAL-ONLY", "e2e-ssh", "Add Location or Device…"} {
 		if !tt.HasText(want) {
 			t.Fatalf("sidebar missing %q after opening remote location", want)
 		}

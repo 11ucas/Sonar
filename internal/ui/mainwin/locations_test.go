@@ -80,7 +80,7 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	for _, want := range []string{"位置", "iCloud 云盘", "Macintosh HD", "Sonar", "Audio CD", "废纸篓"} {
+	for _, want := range []string{"位置与设备", "iCloud 云盘", "Macintosh HD", "Sonar", "Audio CD", "废纸篓"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected sidebar Locations to contain %q", want)
 		}
@@ -130,7 +130,7 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 	app.eng.Registry.Register(sshHost)
 	app.SelectDevice(sshHost.id, sshHost.homeDir)
 	tt.Frame()
-	for _, want := range []string{"废纸篓", "Audio CD", "iCloud 云盘", "linux-box", "添加设备..."} {
+	for _, want := range []string{"废纸篓", "Audio CD", "iCloud 云盘", "linux-box", "添加位置或设备…"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected global Locations to keep showing %q while viewing remote host", want)
 		}
@@ -312,7 +312,7 @@ func TestSidebarPlatformLocationsWindowsAndLinux(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	for _, want := range []string{"位置", "System (C:)", "本地磁盘 (D:)", "光驱 (E:)", "回收站"} {
+	for _, want := range []string{"位置与设备", "System (C:)", "本地磁盘 (D:)", "光驱 (E:)", "回收站"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected Windows Locations to contain %q", want)
 		}

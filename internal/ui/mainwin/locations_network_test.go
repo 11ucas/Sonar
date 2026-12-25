@@ -197,7 +197,7 @@ func TestOpenUNCPathModal(t *testing.T) {
 	app.SetChromePlatform("windows")
 	app.dirLoadAsyncFn = func(func()) {}
 	app.openUNCPathModal()
-	if !app.openUNCOpen {
+	if !app.openUNCModalOpen() {
 		t.Fatal("expected Open UNC modal to open")
 	}
 	tt := ui.NewTester(app.View, 1280, 800)
@@ -210,15 +210,15 @@ func TestOpenUNCPathModal(t *testing.T) {
 	app.openUNCInput = "not-a-unc"
 	app.submitOpenUNC()
 	tt.Frame()
-	if !app.openUNCOpen || !strings.Contains(app.openUNCErr, "UNC") {
-		t.Fatalf("expected validation error, open=%v err=%q", app.openUNCOpen, app.openUNCErr)
+	if !app.openUNCModalOpen() || !strings.Contains(app.openUNCErr, "UNC") {
+		t.Fatalf("expected validation error, open=%v err=%q", app.openUNCModalOpen(), app.openUNCErr)
 	}
 	if !tt.HasText(app.openUNCErr) {
 		t.Fatalf("expected validation error rendered, got %v", tt.Texts())
 	}
 	app.openUNCInput = `//nas/share/photos`
 	app.submitOpenUNC()
-	if app.openUNCOpen {
+	if app.openUNCModalOpen() {
 		t.Fatal("expected modal to close after valid UNC")
 	}
 	if got := app.curTab().Dir; got != `\\nas\share\photos` {
@@ -250,8 +250,8 @@ func TestConnectServerModalValidationSuccessAndCredentials(t *testing.T) {
 		return nil
 	}
 	app.openConnectServerModal()
-	if !app.connectServerOpen || !app.connectServerRemember {
-		t.Fatalf("expected Connect modal with remember default, open=%v remember=%v", app.connectServerOpen, app.connectServerRemember)
+	if !app.connectServerModalOpen() || !app.connectServerRemember {
+		t.Fatalf("expected Connect modal with remember default, open=%v remember=%v", app.connectServerModalOpen(), app.connectServerRemember)
 	}
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
@@ -268,8 +268,8 @@ func TestConnectServerModalValidationSuccessAndCredentials(t *testing.T) {
 	}
 	app.connectServerAddr = "ftp://nas/share"
 	app.submitConnectServer()
-	if !app.connectServerOpen || !strings.Contains(app.connectServerErr, `Unsupported protocol "ftp"`) {
-		t.Fatalf("expected protocol validation error, open=%v err=%q", app.connectServerOpen, app.connectServerErr)
+	if !app.connectServerModalOpen() || !strings.Contains(app.connectServerErr, `Unsupported protocol "ftp"`) {
+		t.Fatalf("expected protocol validation error, open=%v err=%q", app.connectServerModalOpen(), app.connectServerErr)
 	}
 	tt.Frame()
 	if !tt.HasText(app.connectServerErr) {
@@ -299,7 +299,7 @@ func TestConnectServerModalValidationSuccessAndCredentials(t *testing.T) {
 	app.connectServerUser = "alice"
 	app.connectServerPass = "s3cret"
 	app.submitConnectServer()
-	waitForLocationsCondition(t, func() bool { return !app.connectServerBusy && !app.connectServerOpen })
+	waitForLocationsCondition(t, func() bool { return !app.connectServerBusy && !app.connectServerModalOpen() })
 	waitForLocationsCondition(t, func() bool { return strings.Contains(app.statusNote, "Connected to smb://nas.local/share") })
 	if len(connected) != 3 || connected[0] != "smb://nas.local/share" || connected[1] != "alice" || connected[2] != "s3cret" {
 		t.Fatalf("unexpected connect call: %+v", connected)
@@ -330,7 +330,7 @@ func TestConnectServerModalValidationSuccessAndCredentials(t *testing.T) {
 	if connected[2] != "stored-pass" {
 		t.Fatalf("expected stored credential to be used, got %q", connected[2])
 	}
-	waitForLocationsCondition(t, func() bool { return !app.connectServerOpen })
+	waitForLocationsCondition(t, func() bool { return !app.connectServerModalOpen() })
 }
 
 func TestConnectServerFailureCancelAndKeychainWarning(t *testing.T) {
@@ -349,8 +349,8 @@ func TestConnectServerFailureCancelAndKeychainWarning(t *testing.T) {
 	app.connectServerPass = "wrong"
 	app.submitConnectServer()
 	waitForLocationsCondition(t, func() bool { return !app.connectServerBusy })
-	if !app.connectServerOpen || app.connectServerErr != "Authentication failed. Check the username and password." {
-		t.Fatalf("expected auth failure in modal, open=%v err=%q", app.connectServerOpen, app.connectServerErr)
+	if !app.connectServerModalOpen() || app.connectServerErr != "Authentication failed. Check the username and password." {
+		t.Fatalf("expected auth failure in modal, open=%v err=%q", app.connectServerModalOpen(), app.connectServerErr)
 	}
 
 	// Cancel while busy cancels the context and ignores the stale completion.
@@ -372,8 +372,8 @@ func TestConnectServerFailureCancelAndKeychainWarning(t *testing.T) {
 	app.closeConnectServerModal()
 	<-canceled
 	close(release)
-	if app.connectServerOpen || app.connectServerBusy || app.connectServerPass != "" {
-		t.Fatalf("expected modal fully reset after cancel: open=%v busy=%v pass=%q", app.connectServerOpen, app.connectServerBusy, app.connectServerPass)
+	if app.connectServerModalOpen() || app.connectServerBusy || app.connectServerPass != "" {
+		t.Fatalf("expected modal fully reset after cancel: open=%v busy=%v pass=%q", app.connectServerModalOpen(), app.connectServerBusy, app.connectServerPass)
 	}
 
 	// Keychain save failure still connects but surfaces an alert.
@@ -390,7 +390,7 @@ func TestConnectServerFailureCancelAndKeychainWarning(t *testing.T) {
 	if !strings.Contains(app.networkAlertMessage, "could not be saved to the keychain") {
 		t.Fatalf("unexpected keychain warning: %q", app.networkAlertMessage)
 	}
-	if app.connectServerOpen {
+	if app.connectServerModalOpen() {
 		t.Fatal("expected connect modal closed after success")
 	}
 	tt := ui.NewTester(app.View, 1280, 800)
@@ -411,7 +411,7 @@ func TestConnectServerFailureCancelAndKeychainWarning(t *testing.T) {
 	app.connectServerPass = "pw"
 	app.connectServerRemember = false
 	app.submitConnectServer()
-	waitForLocationsCondition(t, func() bool { return !app.connectServerOpen && !app.connectServerBusy })
+	waitForLocationsCondition(t, func() bool { return !app.connectServerModalOpen() && !app.connectServerBusy })
 	time.Sleep(20 * time.Millisecond)
 	if saveCalls != 0 {
 		t.Fatalf("expected no credential save when remember unchecked, got %d", saveCalls)
@@ -438,8 +438,8 @@ func TestMapDriveModalFlow(t *testing.T) {
 	}
 
 	app.openMapDriveModal()
-	if !app.mapDriveOpen || app.mapDriveLetter != "Z:" || !app.mapDrivePersistent || !app.mapDriveRemember {
-		t.Fatalf("unexpected map modal defaults: open=%v letter=%q persistent=%v remember=%v", app.mapDriveOpen, app.mapDriveLetter, app.mapDrivePersistent, app.mapDriveRemember)
+	if !app.mapDriveModalOpen() || app.mapDriveLetter != "Z:" || !app.mapDrivePersistent || !app.mapDriveRemember {
+		t.Fatalf("unexpected map modal defaults: open=%v letter=%q persistent=%v remember=%v", app.mapDriveModalOpen(), app.mapDriveLetter, app.mapDrivePersistent, app.mapDriveRemember)
 	}
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
@@ -452,8 +452,8 @@ func TestMapDriveModalFlow(t *testing.T) {
 	app.mapDriveLetter = "1"
 	app.mapDriveUNC = `\\nas\share`
 	app.submitMapDrive()
-	if !app.mapDriveOpen || !strings.Contains(app.mapDriveErr, "drive letter") {
-		t.Fatalf("expected drive validation error, open=%v err=%q", app.mapDriveOpen, app.mapDriveErr)
+	if !app.mapDriveModalOpen() || !strings.Contains(app.mapDriveErr, "drive letter") {
+		t.Fatalf("expected drive validation error, open=%v err=%q", app.mapDriveModalOpen(), app.mapDriveErr)
 	}
 	app.mapDriveLetter = "C"
 	app.mapDriveUNC = `\\nas\share`
@@ -500,7 +500,7 @@ func TestMapDriveModalFlow(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("expected network locations refresh after mapping")
 	}
-	waitForLocationsCondition(t, func() bool { return !app.mapDriveOpen && !app.mapDriveBusy })
+	waitForLocationsCondition(t, func() bool { return !app.mapDriveModalOpen() && !app.mapDriveBusy })
 
 	// Map failure keeps modal open with a clear error.
 	app.platformMapDriveFn = func(locations.WindowsMapRequest) error {
@@ -511,8 +511,8 @@ func TestMapDriveModalFlow(t *testing.T) {
 	app.mapDriveUNC = `\\nas\share`
 	app.submitMapDrive()
 	waitForLocationsCondition(t, func() bool { return !app.mapDriveBusy })
-	if !app.mapDriveOpen || app.mapDriveErr != "Another connection uses different credentials. Disconnect it first." {
-		t.Fatalf("expected map failure error in modal, open=%v err=%q", app.mapDriveOpen, app.mapDriveErr)
+	if !app.mapDriveModalOpen() || app.mapDriveErr != "Another connection uses different credentials. Disconnect it first." {
+		t.Fatalf("expected map failure error in modal, open=%v err=%q", app.mapDriveModalOpen(), app.mapDriveErr)
 	}
 
 	// Cancel while busy ignores the stale result.
@@ -531,7 +531,101 @@ func TestMapDriveModalFlow(t *testing.T) {
 	app.statusNote = "sentinel"
 	close(release)
 	time.Sleep(30 * time.Millisecond)
-	if app.statusNote != "sentinel" || app.mapDriveOpen || app.mapDriveBusy {
-		t.Fatalf("stale map completion should be ignored: note=%q open=%v busy=%v", app.statusNote, app.mapDriveOpen, app.mapDriveBusy)
+	if app.statusNote != "sentinel" || app.mapDriveModalOpen() || app.mapDriveBusy {
+		t.Fatalf("stale map completion should be ignored: note=%q open=%v busy=%v", app.statusNote, app.mapDriveModalOpen(), app.mapDriveBusy)
 	}
+}
+
+func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
+	app, _, _ := newLocationsTestApp(t, i18n.LangEN)
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	if !tt.HasText("Locations & Devices") || !tt.HasText("Add Location or Device…") {
+		t.Fatalf("expected renamed Locations & Devices section and unified add row; texts=%v", tt.Texts())
+	}
+
+	// The section header + opens the unified modal with Network Location selected.
+	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
+	for _, want := range []string{
+		"Add Location or Device", "Network Location", "Sonar Connect", "Object Storage",
+		"SSH / SFTP", "SMB", "WebDAV", "Connect to Server", "Server Address",
+		"Remember password in Keychain",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("unified modal missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	if !app.addHostOpen || app.addHostKind != "netloc" || !app.connectServerModalOpen() {
+		t.Fatalf("expected unified modal on netloc (darwin), open=%v kind=%q macOpen=%v", app.addHostOpen, app.addHostKind, app.connectServerModalOpen())
+	}
+
+	// Selecting a device type card swaps the form inside the same unified list.
+	if err := tt.Click("Sonar Connect"); err != nil {
+		t.Fatalf("choose Sonar Connect card: %v", err)
+	}
+	tt.Frame()
+	if !app.addHostOpen || app.addHostKind != "daemon" || app.connectServerModalOpen() {
+		t.Fatalf("expected unified modal to switch to daemon, open=%v kind=%q macOpen=%v", app.addHostOpen, app.addHostKind, app.connectServerModalOpen())
+	}
+	if !tt.HasText("Sonar Connect URL") || !tt.HasText("Network Location") {
+		t.Fatalf("expected daemon form while keeping Network Location choice; texts=%v", tt.Texts())
+	}
+	if err := tt.Click("SSH / SFTP"); err != nil {
+		t.Fatalf("choose SSH card: %v", err)
+	}
+	tt.Frame()
+	if app.addHostKind != "ssh" {
+		t.Fatalf("expected SSH kind after card click, got %q", app.addHostKind)
+	}
+	if err := tt.Click("Network Location"); err != nil {
+		t.Fatalf("choose Network Location card: %v", err)
+	}
+	tt.Frame()
+	if app.addHostKind != "netloc" || !tt.HasText("Connect to Server") || !tt.HasText("Server Address") {
+		t.Fatalf("expected network location form after card switch, kind=%q texts=%v", app.addHostKind, tt.Texts())
+	}
+	app.closeHostModal()
+	tt.Frame()
+
+	// The bottom add row opens the same unified modal, defaulting to devices while
+	// still exposing the Network Location choice.
+	if err := tt.Click("Add Location or Device…"); err != nil {
+		t.Fatalf("click unified add row: %v", err)
+	}
+	tt.Frame()
+	if !app.addHostOpen || app.addHostKind != "daemon" || app.connectServerModalOpen() {
+		t.Fatalf("expected unified modal from add row on daemon, open=%v kind=%q", app.addHostOpen, app.addHostKind)
+	}
+	if !tt.HasText("Network Location") || !tt.HasText("Sonar Connect URL") {
+		t.Fatalf("expected unified modal with both location and device choices; texts=%v", tt.Texts())
+	}
+	if err := tt.Click("Network Location"); err != nil {
+		t.Fatalf("select Network Location from add row modal: %v", err)
+	}
+	tt.Frame()
+	if app.addHostKind != "netloc" || !tt.HasText("Connect to Server") {
+		t.Fatalf("expected network location form after card switch, kind=%q texts=%v", app.addHostKind, tt.Texts())
+	}
+	app.closeHostModal()
+	tt.Frame()
+
+	// Windows keeps Map Network Drive and Open UNC Path under the same Network
+	// Location type via an in-form mode switch.
+	app.SetChromePlatform("windows")
+	tt.Frame()
+	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
+	for _, want := range []string{"Network Location", "Map Network Drive", "Drive"} {
+		if !tt.HasText(want) {
+			t.Fatalf("Windows unified modal missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Open UNC Path"); err != nil {
+		t.Fatalf("choose UNC mode: %v", err)
+	}
+	tt.Frame()
+	if app.addHostKind != "unc" || !app.openUNCModalOpen() || !tt.HasText("Open UNC Path") {
+		t.Fatalf("expected UNC form in unified modal, kind=%q openUNC=%v texts=%v", app.addHostKind, app.openUNCModalOpen(), tt.Texts())
+	}
+	app.closeHostModal()
 }

@@ -10,12 +10,13 @@ import (
 
 func (a *App) viewAddHostModal(c *ui.Context) {
 	p := a.palette
+	busy := a.addHostFormBusy()
 	titleKey := "remote.title"
 	if a.addHostMode == "edit" {
 		titleKey = "remote.edit_title"
 	}
 
-	ui.Column(c).Width(560).Children(func() {
+	ui.Column(c).Width(660).Children(func() {
 		// Header
 		ui.Row(c).FillWidth().Padding(14, 20).AlignItems(ui.Center).Gap(10).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
@@ -28,27 +29,39 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 				a.viewModalKindBadge(c, a.addHostKind)
 			}
 			ui.Spacer(c)
-			if a.addHostMode != "edit" {
+			if a.addHostMode != "edit" && a.addHostKind != "netloc" && a.addHostKind != "unc" {
 				importBtn := a.glassButton(c, "add-host-import-rclone", a.t("settings.devices_import_rclone"), glassControlNeutral, theme.IconUpload, true).
-					Disabled(a.addHostBusy)
-				if importBtn.Clicked() && !a.addHostBusy {
+					Disabled(busy)
+				if importBtn.Clicked() && !busy {
 					a.closeHostModal()
 					a.openRcloneImportModal()
 				}
 			}
-			a.viewModalCloseButton(c, "add-host-close", a.addHostBusy, a.closeHostModal)
+			a.viewModalCloseButton(c, "add-host-close", busy, a.closeHostModal)
 		})
 
 		// Scrollable Body
 		ui.Scroll(c).FillWidth().MaxHeight(640).Children(func() {
 			ui.Column(c).FillWidth().Padding(10, 20, 10, 20).Gap(8).Children(func() {
 				if a.addHostMode != "edit" {
-					a.viewDeviceKindCards(c)
+					a.viewAddKindCards(c)
 					ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
 				}
 
 				ui.Column(c).FillWidth().Gap(9).Children(func() {
 					switch a.addHostKind {
+					case "netloc":
+						if a.effectivePlatform() == "darwin" {
+							a.viewConnectServerFields(c, a.connectServerBusy)
+						} else if a.effectivePlatform() == "windows" {
+							a.viewNetworkLocationModeSwitch(c, busy)
+							a.viewMapDriveFields(c, a.mapDriveBusy)
+						}
+					case "unc":
+						if a.effectivePlatform() == "windows" {
+							a.viewNetworkLocationModeSwitch(c, busy)
+						}
+						a.viewOpenUNCFields(c, busy)
 					case "daemon":
 						a.viewDaemonFormFields(c)
 					case "s3":
@@ -61,10 +74,21 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 						a.viewSSHFormFields(c)
 					}
 
-					if a.addHostErr != "" {
+					errMsg := a.addHostErr
+					switch a.addHostKind {
+					case "netloc":
+						if a.effectivePlatform() == "darwin" {
+							errMsg = a.connectServerErr
+						} else if a.effectivePlatform() == "windows" {
+							errMsg = a.mapDriveErr
+						}
+					case "unc":
+						errMsg = a.openUNCErr
+					}
+					if errMsg != "" {
 						ui.Box(c).FillWidth().Padding(9, 12).Radius(7).
 							Background(p.BgSidebar).Border(1, p.AccentDanger).Children(func() {
-							ui.Text(c, a.addHostErr).FontSize(11.5).TextColor(p.AccentDanger)
+							ui.Text(c, errMsg).FontSize(11.5).TextColor(p.AccentDanger)
 						})
 					}
 				})
@@ -74,13 +98,27 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 		// Footer
 		ui.Row(c).FillWidth().Padding(12, 20).AlignItems(ui.Center).Justify(ui.End).Gap(8).
 			BorderWidth(1, 0, 0, 0).BorderColor(p.BorderSubtle).Children(func() {
-			cancelBtn := a.glassButton(c, "add-host-cancel", a.t("dialog.cancel"), glassControlNeutral, nil, true).Disabled(a.addHostBusy)
-			if cancelBtn.Clicked() && !a.addHostBusy {
+			cancelBtn := a.glassButton(c, "add-host-cancel", a.t("dialog.cancel"), glassControlNeutral, nil, true).Disabled(busy)
+			if cancelBtn.Clicked() && !busy {
 				a.closeHostModal()
 			}
 
 			ctaLabel := a.t("remote.pair_connect")
 			switch a.addHostKind {
+			case "netloc":
+				if a.effectivePlatform() == "darwin" {
+					ctaLabel = a.t("locations.connect_btn")
+					if a.connectServerBusy {
+						ctaLabel = a.t("locations.connecting")
+					}
+				} else {
+					ctaLabel = a.t("locations.map_btn")
+					if a.mapDriveBusy {
+						ctaLabel = a.t("locations.mapping")
+					}
+				}
+			case "unc":
+				ctaLabel = a.t("locations.open_btn")
 			case "daemon":
 				ctaLabel = a.t("remote.connect")
 			case "ssh":
@@ -94,16 +132,14 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 			}
 			if a.addHostMode == "edit" {
 				ctaLabel = a.t("remote.save_changes")
-			}
-			if a.addHostBusy {
-				if a.addHostMode == "edit" {
+				if a.addHostBusy {
 					ctaLabel = a.t("remote.saving")
-				} else {
-					ctaLabel = a.t("remote.connecting")
 				}
+			} else if busy && a.addHostKind != "netloc" {
+				ctaLabel = a.t("remote.connecting")
 			}
-			okBtn := a.glassPrimaryButton(c, "add-host-submit", ctaLabel, nil, true).Disabled(a.addHostBusy)
-			if okBtn.Clicked() && !a.addHostBusy {
+			okBtn := a.glassPrimaryButton(c, "add-host-submit", ctaLabel, nil, true).Disabled(busy)
+			if okBtn.Clicked() && !busy {
 				a.submitAddHost()
 			}
 		})
@@ -148,40 +184,91 @@ func (a *App) viewModalKindBadge(c *ui.Context, kind string) {
 	})
 }
 
-func (a *App) viewDeviceKindCards(c *ui.Context) {
-	p := a.palette
-	choices := []struct {
-		id    string
-		label string
-		icon  *ui.SVG
-		tint  ui.Color
-	}{
-		{"daemon", a.t("remote.daemon"), theme.IconConnect, p.IconCyan},
-		{"s3", a.t("remote.object_storage"), theme.IconCloud, p.IconBlue},
-		{"ssh", a.t("remote.ssh"), theme.IconTerminal, p.IconTeal},
-		{"smb", a.t("remote.smb"), theme.IconServer, p.IconAmber},
-		{"webdav", a.t("remote.webdav"), theme.IconGlobe, p.IconIndigo},
-	}
+type addHostKindChoice struct {
+	id    string
+	label string
+	icon  *ui.SVG
+	tint  ui.Color
+}
 
+func (a *App) selectAddHostKind(kind string) {
+	if a.addHostFormBusy() || kind == a.addHostKind {
+		return
+	}
+	if a.addHostKind == "netloc" || a.addHostKind == "unc" {
+		a.resetNetworkLocationState()
+	}
+	a.addHostKind = kind
+	a.s3ProviderOpen = false
+	a.addHostErr = ""
+	switch kind {
+	case "netloc":
+		switch a.effectivePlatform() {
+		case "darwin":
+			a.connectServerRemember = true
+		case "windows":
+			a.mapDriveLetter = a.suggestWindowsDriveLetter()
+			a.mapDrivePersistent = true
+			a.mapDriveRemember = true
+		}
+	case "unc":
+		a.openUNCInput = ""
+		a.openUNCErr = ""
+	}
+}
+
+func (a *App) viewAddKindCards(c *ui.Context) {
+	p := a.palette
+	choices := make([]addHostKindChoice, 0, 6)
+	if a.osNetworkLocationSupported() {
+		choices = append(choices, addHostKindChoice{
+			"netloc", a.t("remote.network_location"), theme.IconNetworkDrive, p.AccentInfo,
+		})
+	}
+	choices = append(choices,
+		addHostKindChoice{"daemon", a.t("remote.daemon"), theme.IconConnect, p.IconCyan},
+		addHostKindChoice{"s3", a.t("remote.object_storage"), theme.IconCloud, p.IconBlue},
+		addHostKindChoice{"ssh", a.t("remote.ssh"), theme.IconTerminal, p.IconTeal},
+		addHostKindChoice{"smb", a.t("remote.smb"), theme.IconServer, p.IconAmber},
+		addHostKindChoice{"webdav", a.t("remote.webdav"), theme.IconGlobe, p.IconIndigo},
+	)
+	current := a.addHostKind
+	if current == "unc" {
+		current = "netloc"
+	}
 	ui.RadioGroup(c, func() {
 		for _, ch := range choices {
-			cur := a.addHostKind
-			if a.viewVerticalRadioCard(c, "add-host-kind:"+ch.id, &cur, ch.id, ch.icon, ch.label, ch.tint) && !a.addHostBusy {
-				a.addHostKind = ch.id
-				a.s3ProviderOpen = false
-				a.addHostErr = ""
+			cur := current
+			if a.viewVerticalRadioCard(c, "add-host-kind:"+ch.id, &cur, ch.id, ch.icon, ch.label, ch.tint) {
+				a.selectAddHostKind(ch.id)
 			}
 		}
-	}).Row().FillWidth().Gap(10).Label(a.t("remote.kind_group"))
+	}).Row().FillWidth().Gap(8).Label(a.t("remote.kind_group"))
+}
+
+func (a *App) viewNetworkLocationModeSwitch(c *ui.Context, busy bool) {
+	selected := "netloc"
+	if a.addHostKind == "unc" {
+		selected = "unc"
+	}
+	ui.RadioGroup(c, func() {
+		cur := selected
+		if a.viewCompactRadioCard(c, "add-location-mode:map", &cur, "netloc", theme.IconNetworkDrive, a.t("locations.map_title"), a.palette.AccentInfo) {
+			a.selectAddHostKind("netloc")
+		}
+		if a.viewCompactRadioCard(c, "add-location-mode:unc", &cur, "unc", theme.IconFolder, a.t("locations.open_unc_title"), a.palette.IconBlue) {
+			a.selectAddHostKind("unc")
+		}
+	}).Row().FillWidth().Gap(8).Label(a.t("remote.location_group"))
 }
 
 func (a *App) viewVerticalRadioCard(c *ui.Context, key string, selected *string, value string, icon *ui.SVG, label string, tint ui.Color) bool {
 	p := a.palette
 	active := *selected == value
 	card := ui.RadioBase(c.Key(key), selected, value).
-		Grow(1).MinWidth(0).Height(58).Radius(10).Padding(8, 10).
+		Grow(1).MinWidth(0).Height(58).Radius(10).Padding(8, 6).
 		AlignItems(ui.Center).Justify(ui.Center).
-		Cursor(ui.CursorPointer).Label(label).Disabled(a.addHostBusy)
+		Cursor(ui.CursorPointer).Label(label).Disabled(a.addHostFormBusy())
 
 	targetBg := p.BgSidebar
 	targetBorder := p.BorderSubtle
@@ -192,7 +279,7 @@ func (a *App) viewVerticalRadioCard(c *ui.Context, key string, selected *string,
 		targetBorder = p.BorderStrong
 		targetIcon = tint
 		targetText = p.TextPrimary
-	} else if card.Hovered() && !a.addHostBusy {
+	} else if card.Hovered() && !a.addHostFormBusy() {
 		targetBg = p.BgHover
 		targetBorder = p.BorderDefault
 		targetIcon = p.TextSecondary
@@ -227,7 +314,7 @@ func (a *App) viewCompactRadioCard(c *ui.Context, key string, selected *string, 
 	card := ui.RadioBase(c.Key(key), selected, value).
 		Grow(1).MinWidth(0).Height(31).Radius(8).PaddingX(8).Gap(5).
 		AlignItems(ui.Center).Justify(ui.Center).
-		Cursor(ui.CursorPointer).Label(label).Disabled(a.addHostBusy)
+		Cursor(ui.CursorPointer).Label(label).Disabled(a.addHostFormBusy())
 
 	targetBg := p.BgSidebar
 	targetBorder := p.BorderSubtle
@@ -238,7 +325,7 @@ func (a *App) viewCompactRadioCard(c *ui.Context, key string, selected *string, 
 		targetBorder = p.BorderStrong
 		targetIcon = tint
 		targetText = p.TextPrimary
-	} else if card.Hovered() && !a.addHostBusy {
+	} else if card.Hovered() && !a.addHostFormBusy() {
 		targetBg = p.BgHover
 		targetBorder = p.BorderDefault
 		targetIcon = p.TextSecondary
