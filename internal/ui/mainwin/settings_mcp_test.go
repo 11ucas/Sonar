@@ -118,14 +118,20 @@ func clickMCPAccessRoleIndex(t *testing.T, tt *ui.Tester, role ui.Role, name str
 	t.Fatalf("expected role=%v accessible name %q at index %d; access=%+v", role, name, index, tt.AccessAll())
 }
 
+func clickMCPTab(t *testing.T, tt *ui.Tester, app *App, key string) {
+	t.Helper()
+	clickMCPAccessRole(t, tt, ui.RoleButton, app.t(key))
+	tt.Frame()
+}
+
 func TestSettingsMCPTabShowsAllFourSections(t *testing.T) {
 	app, _, root := newMCPSettingsTestApp(t)
 	app.OpenSettingsModal(SettingsTabMCP)
 	tt := ui.NewTester(app.View, 1280, 900)
 	tt.Frame()
 
-	if app.settingsTab != SettingsTabMCP {
-		t.Fatalf("settingsTab = %q, want %q", app.settingsTab, SettingsTabMCP)
+	if app.settingsTab != SettingsTabMCP || app.settingsMCPSubTab != mcpSettingsTabGateway {
+		t.Fatalf("settingsTab=%q subTab=%q, want MCP/gateway", app.settingsTab, app.settingsMCPSubTab)
 	}
 	for _, want := range []string{
 		app.t("settings.cat_mcp"),
@@ -133,40 +139,68 @@ func TestSettingsMCPTabShowsAllFourSections(t *testing.T) {
 		app.t("settings.mcp_status_running"),
 		"ipc:///tmp/sonar-mcp.sock",
 		"http://127.0.0.1:19842",
+		app.t("settings.mcp_tab_gateway"),
+		app.t("settings.mcp_tab_permissions"),
+		app.t("settings.mcp_tab_clients"),
+		app.t("settings.mcp_tab_audit"),
+		app.t("settings.mcp_http"),
+		app.t("settings.mcp_manual_title"),
+		"sonar mcp --when-closed=launch",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q in the gateway tab; texts=%q", want, tt.Texts())
+		}
+	}
+	for _, hidden := range []string{
+		app.t("settings.mcp_devices_title"),
+		app.t("settings.mcp_clients_title"),
+		app.t("settings.mcp_audit_title"),
+	} {
+		if tt.HasText(hidden) {
+			t.Fatalf("gateway tab must not render %q; texts=%q", hidden, tt.Texts())
+		}
+	}
+	if _, ok := findAccessRole(tt, ui.RoleSwitch, app.t("settings.mcp_enable")); !ok {
+		t.Fatal("expected the master MCP switch in the fixed header")
+	}
+	if _, ok := findAccessRole(tt, ui.RoleSwitch, app.t("settings.mcp_http")); !ok {
+		t.Fatal("expected the HTTP switch in the gateway tab")
+	}
+
+	clickMCPTab(t, tt, app, "settings.mcp_tab_permissions")
+	if app.settingsMCPSubTab != mcpSettingsTabPermissions {
+		t.Fatalf("subTab=%q, want permissions", app.settingsMCPSubTab)
+	}
+	for _, want := range []string{
 		app.t("settings.mcp_devices_title"),
 		app.t("device.this_machine"),
 		app.t("settings.mcp_wechat"),
 		app.t("settings.mcp_guard_title"),
 		"SSH private keys & known_hosts",
-		app.t("settings.mcp_clients_title"),
-		app.t("settings.mcp_audit_title"),
-		app.t("settings.mcp_audit_empty"),
+		app.t("settings.mcp_title"), // fixed header stays visible
 	} {
 		if !tt.HasText(want) {
-			t.Fatalf("expected %q in the MCP settings tab; texts=%q", want, tt.Texts())
+			t.Fatalf("expected %q in permissions tab; texts=%q", want, tt.Texts())
 		}
 	}
-	clientNames := []string{"Claude Code", "Codex CLI", "Cursor", "Claude Desktop"}
-	for _, name := range clientNames {
-		found := false
-		for _, text := range tt.Texts() {
-			if text == name {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("expected client card %q; texts=%q", name, tt.Texts())
-		}
-	}
-	if _, ok := findAccessRole(tt, ui.RoleSwitch, app.t("settings.mcp_enable")); !ok {
-		t.Fatal("expected the master MCP switch")
+	if tt.HasText(app.t("settings.mcp_clients_title")) || tt.HasText(app.t("settings.mcp_audit_title")) {
+		t.Fatalf("permissions tab rendered another tab's content: %q", tt.Texts())
 	}
 	if _, ok := findAccessRole(tt, ui.RoleSwitch, app.t("settings.mcp_wechat")); !ok {
-		t.Fatal("expected the WeChat switch")
+		t.Fatal("expected the WeChat switch in permissions tab")
 	}
-	if _, ok := findAccessRole(tt, ui.RoleSwitch, app.t("settings.mcp_http")); !ok {
-		t.Fatal("expected the HTTP switch")
+
+	clickMCPTab(t, tt, app, "settings.mcp_tab_clients")
+	if app.settingsMCPSubTab != mcpSettingsTabClients {
+		t.Fatalf("subTab=%q, want clients", app.settingsMCPSubTab)
+	}
+	if !tt.HasText(app.t("settings.mcp_clients_title")) {
+		t.Fatalf("expected client setup in clients tab; texts=%q", tt.Texts())
+	}
+	for _, name := range []string{"Claude Code", "Codex CLI", "Cursor", "Claude Desktop"} {
+		if !tt.HasText(name) {
+			t.Fatalf("expected client card %q; texts=%q", name, tt.Texts())
+		}
 	}
 	for _, wantPath := range []string{
 		filepath.Join(root, ".claude.json"),
@@ -176,6 +210,25 @@ func TestSettingsMCPTabShowsAllFourSections(t *testing.T) {
 		if !tt.HasText(wantPath) {
 			t.Fatalf("expected client config path %q", wantPath)
 		}
+	}
+	if tt.HasText(app.t("settings.mcp_devices_title")) || tt.HasText(app.t("settings.mcp_audit_title")) {
+		t.Fatalf("clients tab rendered another tab's content: %q", tt.Texts())
+	}
+
+	if app.settingsMCPAuditLoaded || len(app.settingsMCPAudit) != 0 {
+		t.Fatal("audit must not load before its tab is opened")
+	}
+	clickMCPTab(t, tt, app, "settings.mcp_tab_audit")
+	if !app.settingsMCPAuditLoaded {
+		t.Fatal("audit should load when its tab opens")
+	}
+	for _, want := range []string{app.t("settings.mcp_audit_title"), app.t("settings.mcp_audit_empty")} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q in audit tab; texts=%q", want, tt.Texts())
+		}
+	}
+	if tt.HasText(app.t("settings.mcp_devices_title")) || tt.HasText(app.t("settings.mcp_clients_title")) {
+		t.Fatalf("audit tab rendered another tab's content: %q", tt.Texts())
 	}
 }
 
@@ -205,6 +258,7 @@ func TestSettingsMCPTogglesPersistAndNotify(t *testing.T) {
 		t.Fatalf("HTTP switch callback = %+v", got)
 	}
 
+	clickMCPTab(t, tt, app, "settings.mcp_tab_permissions")
 	clickMCPAccessRole(t, tt, ui.RoleSwitch, app.t("settings.mcp_wechat"))
 	if !eng.Config.MCP.WeChatEnabled {
 		t.Fatal("WeChat switch did not persist")
@@ -249,6 +303,7 @@ func TestSettingsMCPCustomRootsAndRemoval(t *testing.T) {
 	app.OpenSettingsModal(SettingsTabMCP)
 	tt := ui.NewTester(app.View, 1280, 900)
 	tt.Frame()
+	clickMCPTab(t, tt, app, "settings.mcp_tab_permissions")
 
 	app.settingsMCPRootInput = custom
 	clickMCPAccessRole(t, tt, ui.RoleButton, app.t("settings.mcp_add_path"))
@@ -282,6 +337,7 @@ func TestSettingsMCPClientInstallAndUninstall(t *testing.T) {
 	app.OpenSettingsModal(SettingsTabMCP)
 	tt := ui.NewTester(app.View, 1280, 900)
 	tt.Frame()
+	clickMCPTab(t, tt, app, "settings.mcp_tab_clients")
 
 	claudeCodeCfg := filepath.Join(root, ".claude.json")
 	cursorCfg := filepath.Join(root, ".cursor", "mcp.json")
@@ -369,6 +425,10 @@ func TestSettingsMCPAuditRowsRenderFromStore(t *testing.T) {
 	app.OpenSettingsModal(SettingsTabMCP)
 	tt := ui.NewTester(app.View, 1280, 900)
 	tt.Frame()
+	if app.settingsMCPAuditLoaded || len(app.settingsMCPAudit) != 0 {
+		t.Fatalf("audit loaded before Audit tab was opened: loaded=%v rows=%d", app.settingsMCPAuditLoaded, len(app.settingsMCPAudit))
+	}
+	clickMCPTab(t, tt, app, "settings.mcp_tab_audit")
 	for _, want := range []string{
 		"Claude Code", "read_file", "notes.txt", app.t("settings.mcp_audit_decision_allowed"),
 		"Cursor", "list_dir", "~/.ssh", app.t("settings.mcp_audit_decision_denied"),
@@ -409,20 +469,44 @@ func TestSettingsMCPChineseTranslationsAndTabNavigation(t *testing.T) {
 	for _, want := range []string{
 		"AI 网关（MCP）",
 		"Sonar 安全文件网关",
-		"一键配置 AI 客户端",
-		"始终受保护",
-		"最近的 AI 活动",
+		"网关",
+		"权限",
+		"AI 客户端",
+		"审计",
+		app.t("settings.mcp_manual_title"),
+		"sonar mcp --when-closed=launch",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected zh-CN text %q; texts=%q", want, tt.Texts())
 		}
 	}
+	if countRoleButtons(tt, "AI 网关（MCP）") != 0 {
+		t.Fatal("nav items should remain plain rows, not buttons")
+	}
+
+	clickMCPAccessRole(t, tt, ui.RoleButton, "权限")
+	tt.Frame()
+	if app.settingsMCPSubTab != mcpSettingsTabPermissions || !tt.HasText("权限") {
+		t.Fatal("Chinese permissions tab did not open")
+	}
+	if !tt.HasText("始终受保护") || !tt.HasText("微信应用资源") {
+		t.Fatalf("permissions tab missing zh-CN content; texts=%q", tt.Texts())
+	}
 	clickMCPAccessRole(t, tt, ui.RoleRadio, "只读")
+	tt.Frame()
 	if !tt.HasText("允许的文件夹") || countRoleButtons(tt, app.tf("settings.mcp_remove_root", "Documents")) != 1 {
 		t.Fatalf("expected zh-CN local folder controls; texts=%q", tt.Texts())
 	}
-	if countRoleButtons(tt, "AI 网关（MCP）") != 0 {
-		t.Fatal("nav items should remain plain rows, not buttons")
+
+	clickMCPAccessRole(t, tt, ui.RoleButton, "AI 客户端")
+	tt.Frame()
+	if !tt.HasText("一键配置 AI 客户端") {
+		t.Fatalf("clients tab missing zh-CN title; texts=%q", tt.Texts())
+	}
+	clickMCPAccessRole(t, tt, ui.RoleButton, "审计")
+	tt.Frame()
+	if !tt.HasText("最近的 AI 活动") {
+		t.Fatalf("audit tab missing zh-CN title; texts=%q", tt.Texts())
 	}
 }
 
