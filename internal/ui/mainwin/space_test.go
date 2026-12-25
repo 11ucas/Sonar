@@ -205,15 +205,19 @@ func TestExternalFilesDroppedOnToolbarTargetStage(t *testing.T) {
 	}
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	// Top-right feature controls area.
-	if !tt.DragFiles(1200, 26) {
+	// Top-right feature controls area; non-macOS chrome reserves room for window controls.
+	x := float32(1200)
+	if app.effectivePlatform() != "darwin" {
+		x = 1080
+	}
+	if !tt.DragFiles(x, 26) {
 		t.Fatal("external file drag was not accepted over the toolbar area")
 	}
 	tt.Frame()
 	if !tt.HasText("松开以放入暂存区") && !tt.HasText("放入暂存区") {
 		t.Fatal("staging drop target should appear when external files hover the toolbar area")
 	}
-	if !tt.DropFiles(1200, 26, external) {
+	if !tt.DropFiles(x, 26, external) {
 		t.Fatal("external file drop onto toolbar area was not accepted")
 	}
 	tt.Frame()
