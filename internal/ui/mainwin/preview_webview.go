@@ -41,6 +41,7 @@ func (pt *PreviewTab) destroyWebView() {
 	pt.nativeCode = nil
 	pt.nativeFocus = false
 	pt.resetNativeImage()
+	pt.destroyNativeVideo()
 	if pt.command != nil {
 		_ = pt.command.cancelRun()
 	}
@@ -92,6 +93,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	pt.nativeCode = nil
 	pt.nativeFocus = false
 	pt.resetNativeImage()
+	pt.destroyNativeVideo()
 	hadPrev := pt.Path != ""
 	pt.stopMetaTimer()
 	pt.MetaLoading = false
@@ -274,6 +276,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 			a.startNativeImageLoad(pt, ent, gen)
 		} else if plan.Kind == preview.KindNativeCode {
 			a.startNativeCodeLoad(pt, ent, gen)
+		} else if plan.Kind == preview.KindNativeVideo {
+			a.startNativeVideoIfAvailable(pt, ent, gen)
 		} else if strings.HasPrefix(ent.MimeType, "text/") || ent.MimeType == "application/json" {
 			if p, ok := a.eng.Registry.Get(ent.HostID); ok {
 				if rc, _, err := p.OpenRead(context.Background(), ent.Path, provider.ReadRange{Length: 8192}); err == nil {
@@ -317,6 +321,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 		a.startNativeImageLoad(pt, ent, gen)
 	} else if plan.Kind == preview.KindNativeCode {
 		a.startNativeCodeLoad(pt, ent, gen)
+	} else if plan.Kind == preview.KindNativeVideo {
+		a.startNativeVideoIfAvailable(pt, ent, gen)
 	} else if pt.needsWebView() {
 		a.ensureTabWebView(pt)
 	}
@@ -354,12 +360,17 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 			pt.MetaSkeleton = false
 			pt.InspectInfo = info
 			if upgradedPlan != nil {
+				if pt.Plan.Kind == preview.KindNativeVideo && upgradedPlan.Kind != preview.KindNativeVideo {
+					pt.destroyNativeVideo()
+				}
 				pt.Plan = *upgradedPlan
 				a.maybeEnterDevModeDefaultEdit(dirTab, pt)
 				if pt.Plan.Kind == preview.KindNativeImage {
 					a.startNativeImageLoad(pt, resolvedEnt, gen)
 				} else if pt.Plan.Kind == preview.KindNativeCode {
 					a.startNativeCodeLoad(pt, resolvedEnt, gen)
+				} else if pt.Plan.Kind == preview.KindNativeVideo {
+					a.startNativeVideoIfAvailable(pt, resolvedEnt, gen)
 				} else if pt.needsWebView() {
 					a.ensureTabWebView(pt)
 				}

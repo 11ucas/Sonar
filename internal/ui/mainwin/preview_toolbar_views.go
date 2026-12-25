@@ -425,6 +425,9 @@ func (a *App) togglePreviewInspector(dirTab *Tab, pane *PreviewPane, pt *Preview
 		dirTab.ActivePreviewPaneID = pane.ID
 	}
 	pt.ShowInspector = !pt.ShowInspector
+	if pt.ShowInspector {
+		pt.destroyNativeVideo()
+	}
 	if !pt.ShowInspector && pt.needsWebView() {
 		a.ensureTabWebView(pt)
 	}

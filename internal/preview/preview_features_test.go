@@ -141,7 +141,7 @@ func TestPluginRoutingAndUnsupportedFallback(t *testing.T) {
 		{"pack.7z", []byte("7z\xBC\xAF\x27\x1C"), KindWebView, "sonar.archive", false},
 		{"pack.rar", []byte("Rar!\x1A\x07\x00"), KindWebView, "sonar.archive", false},
 		{"photo.png", []byte{0x89, 'P', 'N', 'G'}, KindNative, "", false},
-		{"clip.mp4", []byte("\x00\x00\x00\x18ftypmp42"), KindWebView, "sonar.media", false},
+		{"clip.mp4", []byte("\x00\x00\x00\x18ftypmp42"), KindNativeVideo, "native.video", false},
 		{"song.mp3", []byte("ID3"), KindWebView, "sonar.media", false},
 		{"anim.gif", []byte("GIF89a"), KindNative, "", false},
 		{"logo.svg", []byte("<svg></svg>"), KindNative, "", false},

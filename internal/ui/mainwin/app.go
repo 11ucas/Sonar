@@ -469,6 +469,15 @@ type App struct {
 	previewToolbarExpanded bool
 	unsubPreviewToolbar    func()
 	unsubPreviewState      func()
+	unsubLeaveFullScreen   func()
+	videoFullscreen        *PreviewTab
+	// Native video preferences live for this process only (shared across files).
+	videoRate       float64
+	videoVolume     float64
+	videoVolumeSet  bool
+	videoMuted      bool
+	videoOpenPathFn func(string) (nativeVideoPlayer, error)
+	videoOpenURLFn  func(string) (nativeVideoPlayer, error)
 
 	// Quick-Jump fuzzy search modal state
 	quickOpen          bool
@@ -1751,6 +1760,17 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	if a.unsubPreviewState != nil {
 		a.unsubPreviewState()
 	}
+	if a.unsubLeaveFullScreen != nil {
+		a.unsubLeaveFullScreen()
+		a.unsubLeaveFullScreen = nil
+	}
+	a.unsubLeaveFullScreen = win.OnLeaveFullScreen(func() {
+		if a.win != nil {
+			a.win.Update(func() { a.onWindowLeftFullScreen() })
+			return
+		}
+		a.onWindowLeftFullScreen()
+	})
 	a.unsubPreviewToolbar = a.eng.Preview.AddOnToolbarChanged(func(string) {
 		if a.win != nil {
 			a.win.Invalidate()
@@ -2069,6 +2089,10 @@ func (a *App) Close() {
 	if a.unsubPreviewState != nil {
 		a.unsubPreviewState()
 		a.unsubPreviewState = nil
+	}
+	if a.unsubLeaveFullScreen != nil {
+		a.unsubLeaveFullScreen()
+		a.unsubLeaveFullScreen = nil
 	}
 	if a.unsubTheme != nil {
 		a.unsubTheme()
@@ -5129,6 +5153,12 @@ func (a *App) View(c *ui.Context) {
 		return
 	}
 	a.handleShortcuts(c)
+	if pt := a.videoFullscreen; pt != nil && pt.nativeVideo != nil && pt.nativeVideo.fullscreen {
+		a.viewNativeVideoFullscreen(c, pt)
+		a.viewConfirmModal(c)
+		return
+	}
+	a.syncNativeVideoLifecycle()
 	a.tickPendingAutoPreviews(c)
 
 	p := a.palette
@@ -5440,6 +5470,18 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.hasConfirmRequests() {
 		return
 	}
+	// Video fullscreen captures keyboard navigation inside its overlay.
+	if a.videoFullscreen != nil {
+		pt := a.videoFullscreen
+		if pt.nativeVideo == nil {
+			a.videoFullscreen = nil
+		} else {
+			if c.Shortcut(0, ui.KeyEscape) || c.Shortcut(0, ui.KeyF) {
+				a.toggleNativeVideoFullscreen(pt)
+			}
+			return
+		}
+	}
 	// If encrypted archive password modal is open, handle Enter / Escape only.
 	if a.archivePwd.Open {
 		if c.Shortcut(0, ui.KeyEnter) {
@@ -5618,8 +5660,9 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 
-	// Skip file shortcuts while typing in a TextInput
-	if c.FocusTakesText() {
+	// Skip file shortcuts while typing in a TextInput or while the native
+	// video player has keyboard focus (it consumes its own player keys).
+	if c.FocusTakesText() || a.nativeVideoHasFocus(c) {
 		return
 	}
 
