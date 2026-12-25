@@ -172,37 +172,39 @@ func NormalizeConnectRelayURL(raw string) string {
 
 // Config holds user-configurable runtime settings for Sonar.
 type Config struct {
-	Theme                string                      `toml:"theme"`              // "system" | "dark" | "light"
-	Language             string                      `toml:"language"`           // "auto" | "en" | "zh-CN"
-	DeviceSwitchMode     string                      `toml:"device_switch_mode"` // "auto" | "current_window" | "new_window"
-	ShowHidden           bool                        `toml:"show_hidden"`
-	PreferredViewMode    string                      `toml:"preferred_view_mode,omitempty"`   // list | grid | tree | gallery
-	LastNonGalleryMode   string                      `toml:"last_non_gallery_mode,omitempty"` // fallback when gallery is unavailable
-	GitAutoTree          bool                        `toml:"git_auto_tree"`
-	ImageAutoGrid        bool                        `toml:"image_auto_grid"`
-	AutoFolderSize       bool                        `toml:"auto_folder_size"`
-	AutoFolderSizeSet    bool                        `toml:"auto_folder_size_set,omitempty"`
-	GitQuickOpenApp      string                      `toml:"git_quick_open_app"`
-	DefaultApps          map[string]DefaultAppConfig `toml:"default_apps,omitempty"`
-	GlobalShortcut       string                      `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
-	Shortcuts            map[string][]string         `toml:"shortcuts,omitempty"`
-	SearchIndexMode      string                      `toml:"search_index_mode,omitempty"` // "auto" | "off"
-	IndexRoots           []string                    `toml:"index_roots"`
-	IgnoreNames          []string                    `toml:"ignore_names"`
-	CLIAdapters          []CLIAdapterConfig          `toml:"cli_adapters"`
-	TerminalCmd          string                      `toml:"terminal_cmd"`
-	Favorites            []FavoriteConfig            `toml:"favorites,omitempty"`
-	FavoritesInitialized bool                        `toml:"favorites_initialized,omitempty"`
-	HostFavorites        []HostFavoritesConfig       `toml:"host_favorites,omitempty"`
-	Workspaces           []WorkspaceConfig           `toml:"workspaces,omitempty"`
-	MacOSFDAPrompted     bool                        `toml:"macos_fda_prompted,omitempty"`
-	ICloudEnabled        bool                        `toml:"icloud_enabled,omitempty"`
-	SpaceNotchEnabled    bool                        `toml:"space_notch_enabled"`
-	AppResourcesEnabled  map[string]bool             `toml:"app_resources_enabled,omitempty"`
-	Connect              ConnectConfig               `toml:"connect"`
-	Policy               PolicyConfig                `toml:"policy"`
-	MCP                  MCPConfig                   `toml:"mcp"`
-	Semantic             SemanticConfig              `toml:"semantic" json:"semantic"`
+	Theme                 string                      `toml:"theme"`              // "system" | "dark" | "light"
+	Language              string                      `toml:"language"`           // "auto" | "en" | "zh-CN"
+	DeviceSwitchMode      string                      `toml:"device_switch_mode"` // "auto" | "current_window" | "new_window"
+	ShowHidden            bool                        `toml:"show_hidden"`
+	PreferredViewMode     string                      `toml:"preferred_view_mode,omitempty"`   // list | grid | tree | gallery
+	LastNonGalleryMode    string                      `toml:"last_non_gallery_mode,omitempty"` // fallback when gallery is unavailable
+	GitAutoTree           bool                        `toml:"git_auto_tree"`
+	ImageAutoGrid         bool                        `toml:"image_auto_grid"`
+	AutoFolderSize        bool                        `toml:"auto_folder_size"`
+	AutoFolderSizeSet     bool                        `toml:"auto_folder_size_set,omitempty"`
+	GitQuickOpenApp       string                      `toml:"git_quick_open_app"`
+	DefaultApps           map[string]DefaultAppConfig `toml:"default_apps,omitempty"`
+	GlobalShortcut        string                      `toml:"global_shortcut"` // e.g. "CmdOrCtrl+Shift+F"
+	Shortcuts             map[string][]string         `toml:"shortcuts,omitempty"`
+	SearchIndexMode       string                      `toml:"search_index_mode,omitempty"` // "auto" | "off"
+	IndexRoots            []string                    `toml:"index_roots"`
+	IgnoreNames           []string                    `toml:"ignore_names"`
+	CLIAdapters           []CLIAdapterConfig          `toml:"cli_adapters"`
+	TerminalCmd           string                      `toml:"terminal_cmd"`
+	Favorites             []FavoriteConfig            `toml:"favorites,omitempty"`
+	FavoritesInitialized  bool                        `toml:"favorites_initialized,omitempty"`
+	HostFavorites         []HostFavoritesConfig       `toml:"host_favorites,omitempty"`
+	SidebarLocationOrder  []string                    `toml:"sidebar_location_order,omitempty"`
+	SidebarLocationPinned []string                    `toml:"sidebar_location_pinned,omitempty"`
+	Workspaces            []WorkspaceConfig           `toml:"workspaces,omitempty"`
+	MacOSFDAPrompted      bool                        `toml:"macos_fda_prompted,omitempty"`
+	ICloudEnabled         bool                        `toml:"icloud_enabled,omitempty"`
+	SpaceNotchEnabled     bool                        `toml:"space_notch_enabled"`
+	AppResourcesEnabled   map[string]bool             `toml:"app_resources_enabled,omitempty"`
+	Connect               ConnectConfig               `toml:"connect"`
+	Policy                PolicyConfig                `toml:"policy"`
+	MCP                   MCPConfig                   `toml:"mcp"`
+	Semantic              SemanticConfig              `toml:"semantic" json:"semantic"`
 	// TransferBandwidthLimitKBps caps global upload/download bandwidth in KiB/s.
 	// 0 (default) disables throttling.
 	TransferBandwidthLimitKBps int `toml:"transfer_bandwidth_limit_kbps,omitempty"`
@@ -516,8 +518,27 @@ func Load() (*Config, error) {
 		}
 		cfg.HostFavorites = cleaned
 	}
+	cfg.SidebarLocationOrder = cleanSidebarLocationIDs(cfg.SidebarLocationOrder)
+	cfg.SidebarLocationPinned = cleanSidebarLocationIDs(cfg.SidebarLocationPinned)
 	cfg.Workspaces = CleanWorkspaceConfigs(cfg.Workspaces)
 	return cfg, nil
+}
+
+func cleanSidebarLocationIDs(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(in))
+	seen := make(map[string]bool, len(in))
+	for _, raw := range in {
+		id := strings.TrimSpace(raw)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
 }
 
 // CleanWorkspaceConfigs trims workspace definitions loaded from disk: empty

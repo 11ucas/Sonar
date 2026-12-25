@@ -35,15 +35,19 @@ func (a *App) viewSidebar(c *ui.Context) {
 
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(0, 8, 16, 8).Gap(2).Children(func() {
-				// FAVORITES (local machine; remote device favorites live under Locations)
+				// FAVORITES (local and remote hosts share one global list)
 				favHeader := a.sidebarSectionLabel(c.Key("sidebar:fav-header"), a.t("sidebar.favorites"))
 				canEditFavorites := a.canEditFavoritesForHost(provider.LocalHostID)
-				if payload, over := ui.DragOver[DragPayload](favHeader); canEditFavorites && over && len(a.payloadLocalDirs(payload)) > 0 {
-					favHeader.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+				if payload, over := ui.DragOver[DragPayload](favHeader); over {
+					if _, dirs := a.sidebarFavoriteDropTargets(t, payload); len(dirs) > 0 {
+						favHeader.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
+					}
 				}
-				if payload, ok := ui.Drop[DragPayload](favHeader); canEditFavorites && ok {
-					for _, dir := range a.payloadLocalDirs(payload) {
-						a.addFavoriteForHost(provider.LocalHostID, dir)
+				if payload, ok := ui.Drop[DragPayload](favHeader); ok {
+					if dropHost, dirs := a.sidebarFavoriteDropTargets(t, payload); len(dirs) > 0 {
+						for _, dir := range dirs {
+							a.addFavoriteForHost(dropHost, dir)
+						}
 					}
 				}
 				if canEditFavorites {
@@ -57,6 +61,7 @@ func (a *App) viewSidebar(c *ui.Context) {
 				a.viewSidebarRecentRow(c, t)
 
 				favorites, favoritesLoading := a.favoritesForHost(provider.LocalHostID)
+				remoteFavorites := a.sidebarRemoteFavoriteEntries()
 				canReorderFavs := canEditFavorites && !favoritesLoading && len(favorites) > 1
 				if canReorderFavs {
 					a.favDrag.beginFrame(c, favorites)
@@ -168,9 +173,12 @@ func (a *App) viewSidebar(c *ui.Context) {
 						}
 					}
 				}
+				for _, remoteFav := range remoteFavorites {
+					a.viewSidebarRemoteFavoriteRow(c, t, remoteFav)
+				}
 				if favoritesLoading && a.favoritesSkeleton.visible {
 					a.viewSidebarFavoritesSkeleton(c)
-				} else if !favoritesLoading && len(favorites) == 0 {
+				} else if !favoritesLoading && len(favorites) == 0 && len(remoteFavorites) == 0 {
 					ui.Row(c.Key("sidebar:fav-empty")).FillWidth().Padding(4, 8).Gap(6).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, a.t("sidebar.favorites_empty")).FontSize(12).TextColor(p.TextMuted).Grow(1)
 						if canEditFavorites {

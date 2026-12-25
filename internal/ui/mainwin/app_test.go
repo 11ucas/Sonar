@@ -652,7 +652,7 @@ func TestRenderSnapshots(t *testing.T) {
 	savePNG("main-dark.png")
 	savePNG("main-macos-dark.png")
 
-	// 1a. Remote device listed under Locations with its favorites expanded
+	// 1a. Remote device listed under Locations
 	eng.Registry.Register(&stubRemoteProvider{
 		id:      "demo-nas",
 		name:    "linux-nas",
@@ -660,10 +660,8 @@ func TestRenderSnapshots(t *testing.T) {
 		homeDir: "/srv/nas",
 		online:  true,
 	})
-	app.setSidebarRemoteExpanded("demo-nas", true)
 	tt.Frame()
 	savePNG("remote-locations-dark.png")
-	app.setSidebarRemoteExpanded("demo-nas", false)
 
 	// 1a-win. Linux / Windows chrome with top-right minimize/maximize/close controls
 	app.SetChromePlatform("linux")
@@ -748,10 +746,8 @@ func TestRenderSnapshots(t *testing.T) {
 	app.SetChromePlatform("darwin")
 	tt.Frame()
 	savePNG("main-zh-dark.png")
-	app.setSidebarRemoteExpanded("demo-nas", true)
 	tt.Frame()
 	savePNG("remote-locations-zh-dark.png")
-	app.setSidebarRemoteExpanded("demo-nas", false)
 	app.SetChromePlatform("linux")
 	tt.Frame()
 	savePNG("main-zh-win-linux-dark.png")

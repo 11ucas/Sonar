@@ -627,8 +627,12 @@ func (a *App) buildTrashViewDirMenu(m *ui.Menu, t *Tab) {
 
 func (a *App) viewSidebarInAppTrashRow(c *ui.Context, t *Tab, icon *ui.SVG, iconColor ui.Color, label string) {
 	p := a.palette
+	locationID := sidebarInAppTrashLocationID
 	active := t != nil && t.trashView()
-	row := a.sidebarRow(c.Key("sidebar:loc:trash-inapp"), icon, iconColor, label, 0, false, active, ui.Color{})
+	row := a.sidebarRow(c.Key("sidebar:loc:trash-inapp"), icon, iconColor, label, 0, false, active, ui.Color{}).
+		Drag(SidebarDragPayload{Kind: SidebarDragLocation, LocationID: locationID})
+	a.attachSidebarLocationReorder(row, locationID)
+	a.appendSidebarPinnedMarker(c, row, locationID)
 	if payload, over := ui.DragOver[DragPayload](row); over && !payload.CopyOnly && payload.HostID == provider.LocalHostID && len(payload.Paths) > 0 {
 		row.Border(1, p.AccentDanger).Background(p.BgHover)
 	}
@@ -639,6 +643,8 @@ func (a *App) viewSidebarInAppTrashRow(c *ui.Context, t *Tab, icon *ui.SVG, icon
 		if m.Item(a.emptyTrashMenuLabel()).Danger().Disabled(!a.trashHasItems()).Chosen() {
 			a.requestEmptyTrash()
 		}
+		m.Separator()
+		a.appendSidebarLocationPinMenuItem(m, locationID)
 	}, a.contextMenuOptions())
 	if row.Clicked() {
 		a.navigateTrashView(t)

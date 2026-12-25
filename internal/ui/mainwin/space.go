@@ -399,9 +399,13 @@ func (a *App) refreshVisibleSpaceTabsOnFocus() {
 // bottom of the Locations section.
 func (a *App) viewSidebarSpaceRow(c *ui.Context, t *Tab) {
 	p := a.palette
+	locationID := sidebarSpaceLocationID
 	label := a.t("sidebar.space")
 	active := t != nil && t.spaceView()
-	row := a.sidebarRow(c.Key("sidebar:space"), theme.IconSpace, p.TechBlue, label, 0, false, active, ui.Color{})
+	row := a.sidebarRow(c.Key("sidebar:space"), theme.IconSpace, p.TechBlue, label, 0, false, active, ui.Color{}).
+		Drag(SidebarDragPayload{Kind: SidebarDragLocation, LocationID: locationID})
+	a.attachSidebarLocationReorder(row, locationID)
+	a.appendSidebarPinnedMarker(c, row, locationID)
 	if payload, over := ui.DragOver[DragPayload](row); over && !payload.CopyOnly {
 		row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 	}
@@ -412,6 +416,8 @@ func (a *App) viewSidebarSpaceRow(c *ui.Context, t *Tab) {
 		if m.Item(a.t("space.open")).Chosen() {
 			a.requestOpenSpaceWindow()
 		}
+		m.Separator()
+		a.appendSidebarLocationPinMenuItem(m, locationID)
 	}, a.contextMenuOptions())
 	if row.Clicked() {
 		a.requestOpenSpaceWindow()

@@ -64,6 +64,8 @@ func newS3FavoritesTestApp(t *testing.T) (*App, *engine.Engine) {
 	cfg := config.Default()
 	cfg.Language = i18n.LangEN
 	cfg.IndexRoots = []string{localDir}
+	cfg.FavoritesInitialized = true
+	cfg.Favorites = nil
 	eng, err := engine.New(cfg, engine.Options{
 		DBPath:         ":memory:",
 		IdentityDir:    t.TempDir(),
@@ -98,7 +100,6 @@ func TestS3EditableFavoritesMenusLabelsAndValidation(t *testing.T) {
 	app, eng := newS3FavoritesTestApp(t)
 	hostID := provider.HostID("s3-fav")
 	tt := ui.NewTester(app.View, 1280, 800)
-	app.setSidebarRemoteExpanded(hostID, true)
 	tt.Frame()
 
 	if !tt.HasText("Home") {
@@ -205,8 +206,31 @@ func TestS3EditableFavoritesMenusLabelsAndValidation(t *testing.T) {
 		t.Fatalf("removing default root should persist empty initialized list, got initialized=%v items=%+v", initialized, items)
 	}
 	tt.Frame()
-	if !tt.HasText("No favorites") || !tt.HasText("Reset Defaults") {
-		t.Fatal("expected empty state and reset action for S3")
+	if favs, _ := app.favoritesForSidebarHost(hostID); len(favs) != 0 {
+		t.Fatalf("expected no S3 favorites after removing root, got %+v", favs)
+	}
+	if !tt.HasText("No favorites") {
+		t.Fatal("expected global empty favorites state when no local or remote favorites exist")
+	}
+	// The remote host context menu restores default favorites even when the
+	// host currently has no favorite rows in the global list.
+	remoteHosts := app.remoteSidebarHosts()
+	if len(remoteHosts) != 1 {
+		t.Fatalf("expected one remote host, got %+v", remoteHosts)
+	}
+	if err := tt.RightClick(app.hostDisplayName(remoteHosts[0])); err != nil {
+		t.Fatalf("right click remote host row: %v", err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem(app.t("menu.reset_favorites")); err != nil {
+		t.Fatalf("choose reset favorites from host row: %v", err)
+	}
+	tt.Frame()
+	if favs, _ := app.favoritesForSidebarHost(hostID); len(favs) != 1 || favs[0].Path != "/" || favs[0].Kind != FavKindHome {
+		t.Fatalf("expected reset S3 favorites to restore root entry, got %+v", favs)
+	}
+	if !tt.HasText("Home") {
+		t.Fatal("expected restored S3 root favorite in global Favorites")
 	}
 }
 
@@ -256,7 +280,6 @@ func TestSSHProbedFavoritesPersistAndResetReprobes(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 	app.SelectDevice(host.id, host.homeDir)
-	app.setSidebarRemoteExpanded(host.id, true)
 	tt.Frame()
 
 	if host.probeCalls != 1 {
@@ -363,7 +386,6 @@ func TestSSHProbeFailureRetriesOnNextConnectionAndUserEditWins(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 	app.SelectDevice(host.id, host.homeDir)
-	app.setSidebarRemoteExpanded(host.id, true)
 	tt.Frame()
 	if host.probeCalls != 1 {
 		t.Fatalf("probe calls = %d, want 1", host.probeCalls)
@@ -409,7 +431,6 @@ func TestSSHProbeFailureRetriesOnNextConnectionAndUserEditWins(t *testing.T) {
 	var queued []func()
 	app.favoriteAsyncFn = func(fn func()) { queued = append(queued, fn) }
 	app.SelectDevice(resetHost.id, resetHost.homeDir)
-	app.setSidebarRemoteExpanded(resetHost.id, true)
 	tt.Frame()
 	if len(queued) != 1 {
 		t.Fatalf("expected one queued probe, got %d", len(queued))

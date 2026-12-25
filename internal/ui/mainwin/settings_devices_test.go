@@ -338,7 +338,7 @@ func TestRemoveHostConfirmationInSettingsAndDeviceMenu(t *testing.T) {
 			id: "ssh-menu", name: "menu-host", kind: "ssh", homeDir: "/home/menu", online: true,
 		}
 		eng.Registry.Register(host)
-		app.setSidebarRemoteExpanded(host.id, true)
+		app.setSidebarLocationPinned(sidebarRemoteLocationID(host.id), true)
 		tt := ui.NewTester(app.View, 1280, 800)
 		tt.Frame()
 
@@ -375,8 +375,11 @@ func TestRemoveHostConfirmationInSettingsAndDeviceMenu(t *testing.T) {
 		if confirmed != 2 {
 			t.Fatalf("expected a second removal confirmation, got %d", confirmed)
 		}
-		if _, ok := eng.Registry.Get(host.id); ok || app.isSidebarRemoteExpanded(host.id) {
-			t.Fatalf("expected confirmed sidebar-location removal and state cleanup")
+		if _, ok := eng.Registry.Get(host.id); ok {
+			t.Fatalf("expected confirmed sidebar-location removal")
+		}
+		if app.isSidebarLocationPinned(sidebarRemoteLocationID(host.id)) {
+			t.Fatal("expected removed host location ID to be pruned from pinned prefs")
 		}
 	})
 }
@@ -402,7 +405,7 @@ func TestHostRemovalReturnsAllTabsAndWindowsToLocal(t *testing.T) {
 	other.settingsOpen = true
 	other.settingsTab = SettingsTabDevices
 	other.settingsDevicesSet = true
-	other.setSidebarRemoteExpanded(host.id, true)
+	other.setSidebarLocationPinned(sidebarRemoteLocationID(host.id), true)
 	other.openEditHostModal(host.id)
 	otherTT := ui.NewTester(other.View, 1280, 800)
 	otherTT.Frame()
@@ -423,8 +426,8 @@ func TestHostRemovalReturnsAllTabsAndWindowsToLocal(t *testing.T) {
 	if !other.settingsOpen || other.settingsTab != SettingsTabDevices {
 		t.Fatalf("expected Devices settings to stay open after host removal")
 	}
-	if other.addHostOpen || other.isSidebarRemoteExpanded(host.id) {
-		t.Fatalf("expected stale host modal to close and remote location state to clear")
+	if other.addHostOpen || other.isSidebarLocationPinned(sidebarRemoteLocationID(host.id)) {
+		t.Fatalf("expected stale host modal to close and remote location pinned state to clear")
 	}
 	if app.curTab().HostID != provider.LocalHostID {
 		t.Fatalf("expected the other window to remain local, got %q", app.curTab().HostID)

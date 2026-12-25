@@ -369,11 +369,19 @@ func (a *App) favoriteHomeBadgeForHost(hostID provider.HostID, item favoriteItem
 	return base
 }
 
-// favoritesForHost returns the sidebar locations for the selected host. Local,
-// SSH, and S3 favorites are user-configurable; desktop Daemon/Sonar Connect hosts
-// mirror the remote device's materialized favorites read-only; other remote hosts
-// (Android share or older daemons) expose a single read-only home entry.
+// favoritesForHost returns the sidebar locations for a host and lazily probes
+// SSH defaults when needed. favoritesForSidebarHost is the non-probing variant
+// used to render the global Favorites list without triggering network probes
+// for every registered host.
 func (a *App) favoritesForHost(hostID provider.HostID) ([]favoriteItem, bool) {
+	return a.favoritesForHostWithProbe(hostID, true)
+}
+
+func (a *App) favoritesForSidebarHost(hostID provider.HostID) ([]favoriteItem, bool) {
+	return a.favoritesForHostWithProbe(hostID, false)
+}
+
+func (a *App) favoritesForHostWithProbe(hostID provider.HostID, probe bool) ([]favoriteItem, bool) {
 	if hostID == provider.LocalHostID {
 		return a.favorites, a.favoritesLoading
 	}
@@ -383,8 +391,16 @@ func (a *App) favoritesForHost(hostID provider.HostID) ([]favoriteItem, bool) {
 		if a.eng != nil {
 			initialized, _ = a.eng.HostFavoritesSnapshot(hostID)
 		}
-		if a.favoriteHostKind(hostID) == "ssh" && !initialized {
-			a.maybeProbeSSHDefaults(hostID)
+		if !initialized {
+			if a.favoriteHostKind(hostID) == "ssh" {
+				if probe {
+					a.maybeProbeSSHDefaults(hostID)
+				} else {
+					return nil, false
+				}
+			} else if !probe {
+				return a.favoriteItemsFromConfig(hostID, a.defaultHostFavoriteConfigs(hostID)), false
+			}
 		}
 		return a.favoriteItemsFromConfig(hostID, a.hostFavoriteConfigs(hostID)), false
 	}
@@ -399,6 +415,9 @@ func (a *App) favoritesForHost(hostID provider.HostID) ([]favoriteItem, bool) {
 		}
 	}
 
+	if !probe {
+		return nil, false
+	}
 	home := cleanPathForHost(hostID, a.hostHomeDir(hostID))
 	if home == "" {
 		return nil, false
@@ -873,7 +892,6 @@ func (a *App) addRemoteFavoriteValidated(hostID provider.HostID, clean string) b
 		Kind:  FavKindCustom,
 	})
 	a.eng.SetHostFavorites(hostID, true, next)
-	a.setSidebarRemoteExpanded(hostID, true)
 	lbl := a.tr.FavoriteLabelForKindOnPlatform(FavKindCustom, displayName, a.hostOS(hostID))
 	a.statusNote = a.tf("note.favorite_added", lbl)
 	a.saveConfigAsync()
