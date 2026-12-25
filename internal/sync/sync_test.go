@@ -559,6 +559,10 @@ func TestSyncAutoConnectsOfflineTargetAndSyncNowRetries(t *testing.T) {
 		_, err := os.Stat(filepath.Join(tgt, "a.txt"))
 		return err == nil
 	})
+	waitFor(t, 5*time.Second, "initial auto-connected sync history", func() bool {
+		h, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+		return len(h) == 1 && h[0].Status == store.SyncStatusSuccess
+	})
 	before, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
 
 	// Connection failure reports offline without file failures.
