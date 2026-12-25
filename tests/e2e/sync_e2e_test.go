@@ -110,12 +110,23 @@ func TestE2ESonarSyncDaemonTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create sync config: %v", err)
 	}
-	waitSyncE2E(t, "initial daemon sync", func() bool {
+	deadline := time.Now().Add(10 * time.Second)
+	initialSynced := false
+	for time.Now().Before(deadline) {
 		a, e1 := os.ReadFile(filepath.Join(targetDir, "a.txt"))
 		b, e2 := os.ReadFile(filepath.Join(targetDir, "sub", "b.txt"))
 		_, e3 := os.Stat(filepath.Join(targetDir, "ignored.log"))
-		return e1 == nil && e2 == nil && string(a) == "alpha-v1" && string(b) == "beta" && os.IsNotExist(e3)
-	})
+		if e1 == nil && e2 == nil && string(a) == "alpha-v1" && string(b) == "beta" && os.IsNotExist(e3) {
+			initialSynced = true
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !initialSynced {
+		hist, _ := clientEng.Sync.History(cfgView.ID, "", false)
+		entries, _ := os.ReadDir(targetDir)
+		t.Fatalf("timed out waiting for initial daemon sync; configs=%+v history=%+v targetEntries=%v", clientEng.Sync.Configs(), hist, entries)
+	}
 	waitSyncE2E(t, "sync history", func() bool {
 		return len(clientEng.Sync.History(cfgView.ID, "", false)) >= 2
 	})
