@@ -615,4 +615,14 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 		t.Fatalf("expected UNC form in unified modal, kind=%q openUNC=%v texts=%v", app.addHostKind, app.openUNCModalOpen(), tt.Texts())
 	}
 	app.closeHostModal()
+	tt.Frame()
+
+	// Linux still exposes the same header + add button and unified device modal.
+	app.SetChromePlatform("linux")
+	tt.Frame()
+	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
+	if !app.addHostOpen || app.addHostKind != "daemon" || !tt.HasText("Sonar Connect URL") {
+		t.Fatalf("expected Linux header + to open unified add modal, open=%v kind=%q texts=%v", app.addHostOpen, app.addHostKind, tt.Texts())
+	}
+	app.closeHostModal()
 }

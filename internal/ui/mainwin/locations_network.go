@@ -514,10 +514,6 @@ func (a *App) redirectTabsLeavingWindowsDrive(driveRoot, fallbackDir string) {
 
 func (a *App) viewSidebarLocationsHeader(c *ui.Context) {
 	plat := a.effectivePlatform()
-	if plat != "darwin" && plat != "windows" {
-		a.sidebarSectionLabel(c.Key("sidebar:locations-header"), a.t("sidebar.locations"))
-		return
-	}
 	p := a.palette
 	header := ui.Row(c.Key("sidebar:locations-header")).FillWidth().Padding(12, 8, 4, 8).Radius(6).AlignItems(ui.Center).Gap(6)
 	header.Children(func() {
