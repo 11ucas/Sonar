@@ -24,7 +24,6 @@ import (
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/locations"
-	"github.com/11ucas/sonar/internal/plans"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
@@ -613,24 +612,6 @@ type App struct {
 	pickSyncSourceDirFn         func(defaultDir string) (string, bool)
 	unsubSync                   func()
 
-	// Compare & Plan modal state
-	comparePlan comparePlanState
-
-	// Saved plans settings, draft editor and manual run state
-	savedPlans                []plans.Plan
-	savedPlansErr             string
-	savedPlanDraftOpen        bool
-	savedPlanDraftID          string
-	savedPlanDraft            savedPlanDraft
-	savedPlanDraftErr         string
-	savedPlanDraftConfirm     string
-	savedPlanDraftFromCompare bool
-	savedPlanSelectOpen       map[string]*bool
-	savedPlanBusy             map[string]bool
-	savedPlanRunErr           map[string]string
-	savedPlanAsyncFn          func(fn func())
-	unsubPlans                func()
-
 	// Unified Settings page state
 	settingsOpen           bool
 	settingsPageProgress   float32
@@ -815,7 +796,6 @@ type App struct {
 	devChangesTimer *time.Timer
 
 	// Optional hooks used in tests to control async Tree Mode / tag collection / Directory loading & OS launch
-	comparePlanAsyncFn  func(fn func())
 	treeLoadAsyncFn     func(fn func())
 	categoryLoadAsyncFn func(fn func())
 	recentLoadAsyncFn   func(fn func())
@@ -1120,9 +1100,6 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	}
 	if eng.Sync != nil {
 		a.unsubSync = eng.Sync.Subscribe(a.handleSyncChange)
-	}
-	if eng.SavedPlans != nil {
-		a.unsubPlans = eng.SavedPlans.Subscribe(a.handleSavedPlansChange)
 	}
 	a.unsubConnect = eng.AddOnConnectChange(func(status connectivity.HostStatus) {
 		if a.win == nil {
@@ -2077,10 +2054,6 @@ func (a *App) Close() {
 	if a.unsubSync != nil {
 		a.unsubSync()
 		a.unsubSync = nil
-	}
-	if a.unsubPlans != nil {
-		a.unsubPlans()
-		a.unsubPlans = nil
 	}
 	if a.unsubSpace != nil {
 		a.unsubSpace()
@@ -5336,24 +5309,6 @@ func (a *App) View(c *ui.Context) {
 		a.closeSyncFolderPicker()
 	}
 
-	// Compare & Plan modal (read-only compare, plan review, and apply results).
-	if a.viewModalWithOptions(c, "modal:compare-plan", &a.comparePlan.Open, false, modalOptions{
-		dismissOnBackdrop: false,
-		liquidGlassShell:  true,
-		radius:            14,
-	}, func() {
-		a.viewComparePlanModal(c)
-	}) {
-		a.closeComparePlan()
-	}
-
-	// Saved plan create/edit modal (opened from Settings -> Plans or Compare & Plan).
-	if a.viewModal(c, "modal:saved-plan-edit", &a.savedPlanDraftOpen, false, func() {
-		a.viewSavedPlanDraftModal(c)
-	}) {
-		a.closeSavedPlanDraft()
-	}
-
 	// Default App Picker Modal (opened from Settings -> Default Apps)
 	if a.viewModal(c, "modal:app-picker", &a.appPickerOpen, false, func() {
 		a.viewAppPickerModal(c)
@@ -5511,15 +5466,6 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		} else if c.Shortcut(0, ui.KeyEscape) && !a.archivePwd.Busy {
 			a.closeArchivePasswordModal()
 		}
-		return
-	}
-	if a.savedPlanDraftOpen {
-		if c.Shortcut(0, ui.KeyEscape) {
-			a.closeSavedPlanDraft()
-		}
-		return
-	}
-	if a.comparePlan.Open {
 		return
 	}
 	// If Rename / New Folder / New File dialog is open, handle Enter / Escape only.
@@ -6001,15 +5947,14 @@ func (a *App) clearAllPendingAutoPreviews() {
 }
 
 func (a *App) hasSettingsChildModalOpen() bool {
-	return a.syncEditOpen || a.syncFolderPickerOpen || a.savedPlanDraftOpen || a.appPickerOpen ||
+	return a.syncEditOpen || a.syncFolderPickerOpen || a.appPickerOpen ||
 		a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
 		a.dirPermissionModalOpen || a.icloudEnableOpen || a.icloudDeleteOpen ||
 		a.icloudStubGuardOpen || a.connectServerOpen || a.mapDriveOpen ||
 		a.openUNCOpen || a.networkAlertOpen || a.dialogOpen || a.archivePwd.Open ||
 		a.nativeTagPickerOpen || a.moveConflictOpen || a.transferConflictOpen ||
 		a.remotePickerOpen || a.spaceResultOpen || a.quickOpen || a.previewEditAlertOpen ||
-		a.rcloneImportOpen ||
-		a.comparePlan.Open
+		a.rcloneImportOpen
 }
 
 func (a *App) hasSettingsDropdownOpen() bool {
@@ -6041,8 +5986,7 @@ func (a *App) hasBlockingOverlayOpen() bool {
 		a.icloudEnableOpen || a.icloudDeleteOpen || a.icloudStubGuardOpen ||
 		a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen ||
 		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen ||
-		a.rcloneImportOpen ||
-		a.comparePlan.Open
+		a.rcloneImportOpen
 }
 
 func (a *App) scheduleAutoPreviewExpand(c *ui.Context, t *Tab, ent provider.Entry) {
