@@ -123,7 +123,7 @@ func TestE2ESonarSyncDaemonTarget(t *testing.T) {
 		time.Sleep(25 * time.Millisecond)
 	}
 	if !initialSynced {
-		hist, _ := clientEng.Sync.History(cfgView.ID, "", false)
+		hist := clientEng.Sync.History(cfgView.ID, "", false)
 		entries, _ := os.ReadDir(targetDir)
 		t.Fatalf("timed out waiting for initial daemon sync; configs=%+v history=%+v targetEntries=%v", clientEng.Sync.Configs(), hist, entries)
 	}
