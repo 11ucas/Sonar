@@ -220,27 +220,29 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				titleKey = "settings.cat_general"
 			}
 
-			ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-				ui.Row(c).Grow(1).MinWidth(0).MaxWidth(settingsContentMaxWidth).
-					Padding(4, 28, 12, 28).AlignItems(ui.Center).Gap(12).Children(func() {
-					if tab == SettingsTabSync && a.settingsSyncHistoryOpen {
-						back := ui.Box(c.Key("sync-history-back")).Size(28, 28).Radius(7).
-							AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
-							Role(ui.RoleButton).Label(a.t("sync.history_back"))
-						a.glassTooltip(c, back, a.t("sync.history_back"))
-						if back.Hovered() {
-							back.Background(p.BgHover)
+			if tab != SettingsTabMCP {
+				ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+					ui.Row(c).Grow(1).MinWidth(0).MaxWidth(settingsContentMaxWidth).
+						Padding(4, 28, 12, 28).AlignItems(ui.Center).Gap(12).Children(func() {
+						if tab == SettingsTabSync && a.settingsSyncHistoryOpen {
+							back := ui.Box(c.Key("sync-history-back")).Size(28, 28).Radius(7).
+								AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
+								Role(ui.RoleButton).Label(a.t("sync.history_back"))
+							a.glassTooltip(c, back, a.t("sync.history_back"))
+							if back.Hovered() {
+								back.Background(p.BgHover)
+							}
+							back.Children(func() {
+								ui.Icon(c, theme.IconChevronLeft).Size(15, 15).TextColor(p.TextSecondary)
+							})
+							if back.Clicked() {
+								a.resetSyncHistory()
+							}
 						}
-						back.Children(func() {
-							ui.Icon(c, theme.IconChevronLeft).Size(15, 15).TextColor(p.TextSecondary)
-						})
-						if back.Clicked() {
-							a.resetSyncHistory()
-						}
-					}
-					ui.Text(c, a.t(titleKey)).FontSize(18).FontWeight(600).TextColor(p.TextPrimary).Grow(1)
+						ui.Text(c, a.t(titleKey)).FontSize(18).FontWeight(600).TextColor(p.TextPrimary).Grow(1)
+					})
 				})
-			})
+			}
 
 			// Category page body: centered max-width column (full-bleed for Connect onboarding hero)
 			fullBleed := tab == SettingsTabConnect && !a.connectStatus.Enabled

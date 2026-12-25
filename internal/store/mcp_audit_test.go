@@ -42,6 +42,9 @@ func TestMCPAuditInsertListPruneOrdering(t *testing.T) {
 	if len(all) != 6 {
 		t.Fatalf("default limit returned %d rows, want 6", len(all))
 	}
+	if count, err := st.CountMCPAuditLogs(ctx); err != nil || count != 6 {
+		t.Fatalf("CountMCPAuditLogs = %d, err %v; want 6", count, err)
+	}
 	for i := 1; i < len(all); i++ {
 		if !all[i-1].Timestamp.After(all[i].Timestamp) {
 			t.Fatalf("records are not newest-first at %d: %v then %v", i, all[i-1].Timestamp, all[i].Timestamp)

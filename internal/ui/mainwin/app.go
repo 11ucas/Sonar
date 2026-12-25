@@ -623,6 +623,12 @@ type App struct {
 	settingsMCPAuditTime        string
 	settingsMCPSubTab           string
 	settingsMCPAuditLoaded      bool
+	settingsMCPAuditCount       int
+	settingsMCPAuditExpandedID  int64
+	settingsMCPAuditClientOpen  bool
+	settingsMCPAuditTimeOpen    bool
+	settingsMCPManualPathOpen   bool
+	settingsMCPGuardrailOpen    bool
 	settingsMCPFeedback         string
 	settingsMCPFeedbackErr      bool
 	settingsMCPRootInput        string
