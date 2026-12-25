@@ -198,6 +198,14 @@ scan:
 		result.Status = Partial
 	}
 	if pq.Mode == ModeContent {
+		if req.HostID == provider.LocalHostID {
+			if sem, ok := e.semanticMatches(scanCtx, pq.Terms, req.Limit); ok && len(sem) > 0 {
+				filtered := e.filterSemanticMatches(sem, nil, false, req.Directory)
+				if len(filtered) > 0 {
+					hits = e.hybridContentHits(hits, filtered, req.Limit)
+				}
+			}
+		}
 		result.Hits = topHits(hits, req.Limit)
 	} else {
 		result.Hits = e.rankRecords(scanCtx, pq, records, req.Limit)

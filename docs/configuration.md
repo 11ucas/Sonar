@@ -94,3 +94,31 @@ allowed_roots = ["/srv/project"]
 - 常见拒绝原因：未授权设备/目录、路径超出白名单、命中敏感路径、符号链接逃逸、网关未启用、微信资源未开启。
 - 排查客户端连接：先确认 Sonar 正在运行且网关状态为「运行中」；headless 模式检查配置文件权限与 `--allow-headless-roots`/`SONAR_MCP_HEADLESS_ROOTS` 是否按需设置。
 
+
+## 语义搜索
+
+Sonar 可选地在全局搜索的 `?` 内容模式下启用语义召回，与现有 FTS / 关键词 / 路径结果进行混合排序并按 host/path 去重，命中片段来自语义分块。**默认关闭**，且不内置任何模型权重：必须由你配置外部 Embedding 服务（Ollama 或 OpenAI 兼容接口）。启用后，Sonar 会在后台增量扫描本地索引根目录下的文本/代码/文档（复用纯 Go 文本提取，跳过二进制、过大文件、忽略目录与敏感目录），分块、生成向量并保存到本地 SQLite。
+
+> 隐私说明：启用语义搜索后，待索引的文件分块与你的搜索查询会发送到所配置的 Embedding 服务地址。Embedding 服务不可用、超时或报错时，语义检索会静默回退到原有检索行为，不影响搜索与应用启动；API Key 仅保存在本地 `config.toml`。
+
+可在 **设置 → 语义搜索** 中启用、选择服务类型、填写 Endpoint / Model / 可选 API Key，并查看已索引片段数与最近错误。
+
+```toml
+[semantic]
+enabled = false                    # 默认关闭
+provider = "ollama"                # "ollama" 或 "openai_compatible"
+endpoint = "http://127.0.0.1:11434"
+model = "nomic-embed-text"
+# api_key = ""                     # OpenAI 兼容服务可选
+timeout_ms = 30000                 # 单次 Embedding 请求超时
+chunk_size = 1200                  # 分块字符数
+chunk_overlap = 200                # 分块重叠字符数
+max_files_per_run = 200            # 每轮后台索引最多处理文件数
+max_chunks_per_run = 512           # 每轮后台索引最多生成片段数
+max_bytes_per_run = 33554432       # 每轮后台索引最多读取文本字节数
+throttle_ms = 100                  # 两次 Embedding 请求之间的节流延迟
+```
+
+- `ollama` 使用 `/api/embed`，旧版服务自动回退到 `/api/embeddings`。
+- `openai_compatible` 调用 `/v1/embeddings`（Endpoint 已带 `/v1` 时不会重复拼接），配置 `api_key` 时以 Bearer Token 发送。
+- 索引按文件 mtime / 大小 / 文本哈希增量更新，文件变更或删除后会自动替换/清理过期片段；可通过引擎语义管理器清空并重建索引。

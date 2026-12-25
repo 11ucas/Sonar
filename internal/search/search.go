@@ -198,22 +198,22 @@ func computeBaseScore(frecNorm float64, isDir bool, depth int) float64 {
 
 // Engine executes fast in-memory fuzzy path searches, FTS5 content lookups, and federated remote queries.
 type Engine struct {
-	store            *store.Store
-	system           systemIndex
-	searchRoots      []string
-	reg              *provider.Registry
-	homeDir          string
-	icloudMobileDocs string
+	store              *store.Store
+	system             systemIndex
+	searchRoots        []string
+	reg                *provider.Registry
+	homeDir            string
+	icloudMobileDocs   string
 	excludePrefixes    []string
 	pathIndexEnabled   bool
 	pathIndexTruncated bool
 	mu                 sync.RWMutex
-	entries          []memEntry
-	pathIndex        map[string]int // "hostID\x00path" -> index in entries
-	frecency         map[string]float64
-	defaultTopAll    []Hit
-	defaultTopDirs   []Hit
-	defaultTopValid  bool
+	entries            []memEntry
+	pathIndex          map[string]int // "hostID\x00path" -> index in entries
+	frecency           map[string]float64
+	defaultTopAll      []Hit
+	defaultTopDirs     []Hit
+	defaultTopValid    bool
 
 	appMu              sync.RWMutex
 	appDiscoverFn      func(lang string) []InstalledApp
@@ -223,6 +223,9 @@ type Engine struct {
 	appCatalogAt       time.Time
 	appCatalogLang     string
 	appCatalogPlatform string
+
+	semanticMu      sync.RWMutex
+	semanticMatcher SemanticMatcher
 }
 
 func New(st *store.Store) *Engine {
@@ -982,24 +985,28 @@ func (e *Engine) SearchLocalOnly(ctx context.Context, rawQuery string, limit int
 }
 
 func (e *Engine) searchContent(ctx context.Context, terms string, limit int) []Hit {
-	contentHits, err := e.store.SearchContent(ctx, terms, limit)
-	if err != nil {
-		return nil
-	}
-	out := make([]Hit, 0, len(contentHits))
-	for _, ch := range contentHits {
-		disp := ch.Path
-		if e.homeDir != "" && strings.HasPrefix(disp, e.homeDir) {
-			disp = "~" + disp[len(e.homeDir):]
+	var out []Hit
+	if e.store != nil {
+		contentHits, err := e.store.SearchContent(ctx, terms, limit)
+		if err == nil {
+			out = make([]Hit, 0, len(contentHits))
+			for _, ch := range contentHits {
+				out = append(out, Hit{
+					HostID:      provider.HostID(ch.HostID),
+					Path:        ch.Path,
+					DisplayPath: e.displayContentPath(ch.Path),
+					Name:        ch.Title,
+					Snippet:     ch.Snippet,
+					Score:       1.0 / (1.0 + math.Abs(ch.Rank)),
+				})
+			}
 		}
-		out = append(out, Hit{
-			HostID:      provider.HostID(ch.HostID),
-			Path:        ch.Path,
-			DisplayPath: disp,
-			Name:        ch.Title,
-			Snippet:     ch.Snippet,
-			Score:       1.0 / (1.0 + math.Abs(ch.Rank)),
-		})
+	}
+	if matches, ok := e.semanticMatches(ctx, terms, limit); ok && len(matches) > 0 {
+		filtered := e.filterSemanticMatches(matches, nil, false, "")
+		if len(filtered) > 0 {
+			return e.hybridContentHits(out, filtered, limit)
+		}
 	}
 	return out
 }

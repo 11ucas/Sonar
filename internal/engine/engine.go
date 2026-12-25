@@ -28,6 +28,7 @@ import (
 	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
 	"github.com/11ucas/sonar/internal/recent"
 	"github.com/11ucas/sonar/internal/search"
+	"github.com/11ucas/sonar/internal/semantic"
 	spacepkg "github.com/11ucas/sonar/internal/space"
 	"github.com/11ucas/sonar/internal/store"
 	sonarsync "github.com/11ucas/sonar/internal/sync"
@@ -70,6 +71,7 @@ type Engine struct {
 	Exec            *execx.Service
 	Indexer         *index.Indexer
 	Search          *search.Engine
+	Semantic        *semantic.Manager
 	Recent          *recent.Service
 	FileOps         *fileops.Manager
 	Oplog           *oplog.Service
@@ -307,6 +309,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		e.baseIgnorePrefixes = ignorePrefs
 		e.Indexer.SetIgnorePrefixes(ignorePrefs...)
 	}
+	e.initSemantic(cfg)
 	if runtime.GOOS == "darwin" {
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
 			e.applyICloudConfig(cfg.ICloudEnabled, icloud.MobileDocsDir(home))
@@ -739,6 +742,9 @@ func (e *Engine) Close() error {
 	}
 	e.stopLocalSearchIndex()
 	e.stopICloudWorker()
+	if e.Semantic != nil {
+		e.Semantic.Close()
+	}
 	e.StopConnectHost()
 	if e.Sync != nil {
 		e.Sync.Close()

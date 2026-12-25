@@ -84,6 +84,7 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 					{SettingsTabDefaultApps, a.t("settings.cat_default_apps"), theme.IconApps, false},
 					{SettingsTabAppResources, a.t("settings.cat_app_resources"), theme.IconSparkles, false},
 					{SettingsTabMCP, a.t("settings.cat_mcp"), theme.IconSparkles, a.mcpSettingsRunning()},
+					{SettingsTabSemantic, a.t("settings.cat_semantic"), theme.IconSparkles, false},
 					{SettingsTabAbout, a.t("settings.cat_about"), theme.IconInfo, a.updateState().HasUpdate()},
 				}
 				for _, cat := range cats {
@@ -162,6 +163,9 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						if item.id == SettingsTabMCP {
 							a.refreshSettingsMCP()
 						}
+						if item.id == SettingsTabSemantic {
+							a.initSemanticSettingsInput()
+						}
 					}
 				}
 			})
@@ -206,6 +210,8 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				titleKey = "settings.cat_app_resources"
 			case SettingsTabMCP:
 				titleKey = "settings.cat_mcp"
+			case SettingsTabSemantic:
+				titleKey = "settings.cat_semantic"
 			case SettingsTabAbout:
 				titleKey = "settings.cat_about"
 			default:
@@ -271,6 +277,8 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 						a.viewSettingsAppResources(c)
 					case SettingsTabMCP:
 						a.viewSettingsMCP(c)
+					case SettingsTabSemantic:
+						a.viewSettingsSemantic(c)
 					case SettingsTabAbout:
 						a.viewSettingsAbout(c)
 					default:

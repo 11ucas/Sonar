@@ -21,12 +21,13 @@ const (
 	SettingsTabDefaultApps  = "default_apps"
 	SettingsTabAppResources = "app_resources"
 	SettingsTabMCP          = "mcp"
+	SettingsTabSemantic     = "semantic"
 	SettingsTabAbout        = "about"
 )
 
 func normalizeSettingsTab(tab string) string {
 	switch tab {
-	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabSync, SettingsTabTimeline, SettingsTabShortcuts, SettingsTabDefaultApps, SettingsTabAppResources, SettingsTabMCP, SettingsTabAbout, SettingsTabGeneral:
+	case SettingsTabAppearance, SettingsTabDevices, SettingsTabTransfers, SettingsTabConnect, SettingsTabSync, SettingsTabTimeline, SettingsTabShortcuts, SettingsTabDefaultApps, SettingsTabAppResources, SettingsTabMCP, SettingsTabSemantic, SettingsTabAbout, SettingsTabGeneral:
 		return tab
 	default:
 		return SettingsTabGeneral
@@ -89,6 +90,9 @@ func (a *App) OpenSettingsModal(tab string) {
 	}
 	if a.settingsTab == SettingsTabMCP {
 		a.refreshSettingsMCP()
+	}
+	if a.settingsTab == SettingsTabSemantic {
+		a.initSemanticSettingsInput()
 	}
 	if a.macPermission != nil && a.win != nil {
 		go a.evaluateMacOSPermissionForWindow(a.win)

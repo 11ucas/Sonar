@@ -611,25 +611,32 @@ type App struct {
 	syncTargetConnectingMu      sync.Mutex
 
 	// MCP gateway settings state
-	settingsMCPDevices         []engine.HostDevice
-	settingsMCPDevicesErr      string
-	settingsMCPDevicesSet      bool
-	settingsMCPClients         []clientcfg.ClientSpec
-	settingsMCPAudit           []store.MCPAuditRecord
-	settingsMCPAuditErr        string
-	settingsMCPAuditResult     string
-	settingsMCPAuditHost       string
-	settingsMCPAuditClient     string
-	settingsMCPAuditTime       string
-	settingsMCPFeedback        string
-	settingsMCPFeedbackErr     bool
-	settingsMCPRootInput       string
-	mcpClientOptsFn            func() clientcfg.Options
-	mcpStatusProvider          func() MCPGatewayStatus
-	onMCPConfigChanged         func(config.MCPConfig)
-	syncPickerTargetDeviceOnly bool
-	pickSyncSourceDirFn        func(defaultDir string) (string, bool)
-	unsubSync                  func()
+	settingsMCPDevices          []engine.HostDevice
+	settingsMCPDevicesErr       string
+	settingsMCPDevicesSet       bool
+	settingsMCPClients          []clientcfg.ClientSpec
+	settingsMCPAudit            []store.MCPAuditRecord
+	settingsMCPAuditErr         string
+	settingsMCPAuditResult      string
+	settingsMCPAuditHost        string
+	settingsMCPAuditClient      string
+	settingsMCPAuditTime        string
+	settingsMCPFeedback         string
+	settingsMCPFeedbackErr      bool
+	settingsMCPRootInput        string
+	mcpClientOptsFn             func() clientcfg.Options
+	mcpStatusProvider           func() MCPGatewayStatus
+	onMCPConfigChanged          func(config.MCPConfig)
+	settingsSemanticProvider    string
+	settingsSemanticEndpoint    string
+	settingsSemanticModel       string
+	settingsSemanticAPIKey      string
+	settingsSemanticFeedback    string
+	settingsSemanticFeedbackErr bool
+	onSemanticConfigChanged     func(config.SemanticConfig)
+	syncPickerTargetDeviceOnly  bool
+	pickSyncSourceDirFn         func(defaultDir string) (string, bool)
+	unsubSync                   func()
 
 	// Unified Settings page state
 	settingsOpen           bool
