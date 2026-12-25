@@ -1220,6 +1220,7 @@ func runGUI() {
 					Tray:            t,
 					SonarDragFormat: mainwin.SonarDragFormatString(),
 					DecodeSonarDrag: mainwin.DecodeSonarDragRefs,
+					IsStagedDrag:    mainwin.IsStagedDragPayload,
 				})
 				hud.SetEnabled(eng.Config.SpaceNotchEnabled)
 				spaceHUD = hud

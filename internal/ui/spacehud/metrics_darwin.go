@@ -143,15 +143,15 @@ func readScreenMetricsRaw() screenMetrics {
 	return out
 }
 
-func pollFileDragState(sonarDragFormat string) dragPollState {
+func pollFileDragState(sonarDragFormat string, isStagedDrag func([]byte) bool) dragPollState {
 	var out dragPollState
 	mygo.RunOnMain(func() {
-		out = pollFileDragStateRaw(sonarDragFormat)
+		out = pollFileDragStateRaw(sonarDragFormat, isStagedDrag)
 	})
 	return out
 }
 
-func pollFileDragStateRaw(sonarDragFormat string) dragPollState {
+func pollFileDragStateRaw(sonarDragFormat string, isStagedDrag func([]byte) bool) dragPollState {
 	ensureDarwinHUD()
 	var out dragPollState
 	evCls := objc.GetClass("NSEvent")
@@ -180,19 +180,32 @@ func pollFileDragStateRaw(sonarDragFormat string) dragPollState {
 		sonarMime = "dev.mygo.mime." + hex.EncodeToString([]byte(sonarDragFormat))
 	}
 	count := int(types.Send(objc.RegisterName("count")))
+	var sonarData []byte
 	for i := 0; i < count; i++ {
 		tObj := types.Send(objc.RegisterName("objectAtIndex:"), uintptr(i))
 		if tObj == 0 {
 			continue
 		}
 		s := goString(tObj)
+		if sonarMime != "" && s == sonarMime {
+			out.HasFiles = true
+			if data := pb.Send(objc.RegisterName("dataForType:"), tObj); data != 0 {
+				ptr := data.Send(objc.RegisterName("bytes"))
+				length := int(data.Send(objc.RegisterName("length")))
+				if ptr != 0 && length > 0 {
+					sonarData = append([]byte(nil), unsafe.Slice((*byte)(unsafe.Pointer(ptr)), length)...)
+				}
+			}
+			continue
+		}
 		if s == "public.file-url" ||
 			s == "NSFilenamesPboardType" ||
-			s == "com.apple.NSFilePromiseItemMetaData" ||
-			(sonarMime != "" && s == sonarMime) {
+			s == "com.apple.NSFilePromiseItemMetaData" {
 			out.HasFiles = true
-			return out
 		}
+	}
+	if out.HasFiles && len(sonarData) > 0 && isStagedDrag != nil && isStagedDrag(sonarData) {
+		out.FromStaging = true
 	}
 	return out
 }

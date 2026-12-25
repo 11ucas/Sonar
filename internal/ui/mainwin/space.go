@@ -122,6 +122,19 @@ func DecodeSonarDragRefs(raw []byte) ([]spacepkg.Ref, bool) {
 	return refs, true
 }
 
+// IsStagedDragPayload reports whether raw sonar drag bytes carry items dragged
+// out of the staging area (used by the macOS notch HUD to skip its drop prompt).
+func IsStagedDragPayload(raw []byte) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var payload DragPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return false
+	}
+	return payload.HasStaged()
+}
+
 func spaceBaseName(p string) string {
 	p = strings.TrimRight(p, "/\\")
 	if i := strings.LastIndexAny(p, "/\\"); i >= 0 {

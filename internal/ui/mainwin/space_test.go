@@ -480,3 +480,17 @@ func TestExternalFilesDroppedOnSpacePanelStage(t *testing.T) {
 		t.Fatalf("OS-dropped file not staged: %+v", items)
 	}
 }
+
+func TestIsStagedDragPayload(t *testing.T) {
+	if IsStagedDragPayload(nil) || IsStagedDragPayload([]byte("not-json")) {
+		t.Fatal("empty or invalid payload must not count as staged drag")
+	}
+	normal := encodeSonarDragPayload(DragPayload{HostID: "ssh-dev", Paths: []string{"/a/b.txt"}})
+	if IsStagedDragPayload(normal) {
+		t.Fatal("normal file drag must not be treated as staged drag")
+	}
+	staged := encodeSonarDragPayload(DragPayload{Staged: []StagedDragItem{{ID: "1", HostID: "local", Path: "/a/b.txt", Name: "b.txt"}}})
+	if !IsStagedDragPayload(staged) {
+		t.Fatal("staged drag payload should be detected")
+	}
+}

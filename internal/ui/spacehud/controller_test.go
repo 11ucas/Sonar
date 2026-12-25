@@ -353,3 +353,18 @@ func TestViewClearsRootThemeBackground(t *testing.T) {
 		t.Fatalf("expected root theme background to be transparent, got %+v", seenBg)
 	}
 }
+
+func TestStagingOriginDragSuppressesHUD(t *testing.T) {
+	c, _, now, _ := newTestController(t, "zh-CN")
+	m := testNotchMetrics()
+	c.advanceLocked(*now, dragPollState{MouseDown: false, ChangeCount: 1}, m)
+	_, show, _, _, _, active, _ := c.advanceLocked(now.Add(50*time.Millisecond), dragPollState{MouseDown: true, ChangeCount: 2, HasFiles: true, FromStaging: true}, m)
+	if show || active || c.state != stateHidden || c.shown {
+		t.Fatalf("drag from staging area must not show HUD: show=%v active=%v state=%v shown=%v", show, active, c.state, c.shown)
+	}
+	// The same drag session stays suppressed on subsequent frames.
+	_, show, _, _, _, active, _ = c.advanceLocked(now.Add(100*time.Millisecond), dragPollState{MouseDown: true, ChangeCount: 2, HasFiles: true, FromStaging: true}, m)
+	if show || active || c.state != stateHidden || c.shown {
+		t.Fatalf("subsequent staging drag frame showed HUD: show=%v active=%v state=%v", show, active, c.state)
+	}
+}

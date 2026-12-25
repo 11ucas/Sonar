@@ -94,6 +94,7 @@ type dragPollState struct {
 	MouseDown   bool
 	ChangeCount int64
 	HasFiles    bool
+	FromStaging bool
 }
 
 type springVal struct {
@@ -132,6 +133,7 @@ type Options struct {
 	Tray            *mygo.Tray
 	SonarDragFormat string
 	DecodeSonarDrag func([]byte) ([]spacepkg.Ref, bool)
+	IsStagedDrag    func([]byte) bool
 }
 
 // Controller manages the notch-only macOS drag-to-stage HUD.
@@ -141,11 +143,12 @@ type Controller struct {
 	tray            *mygo.Tray
 	sonarDragFormat string
 	decodeSonarDrag func([]byte) ([]spacepkg.Ref, bool)
+	isStagedDrag    func([]byte) bool
 
 	mu            sync.Mutex
 	nowFn         func() time.Time
 	metricsFn     func() screenMetrics
-	pollDragFn    func(string) dragPollState
+	pollDragFn    func(string, func([]byte) bool) dragPollState
 	hapticFn      func(hapticKind)
 	reduceMotionF func() bool
 
@@ -196,6 +199,7 @@ func New(opts Options) *Controller {
 		tray:            opts.Tray,
 		sonarDragFormat: opts.SonarDragFormat,
 		decodeSonarDrag: opts.DecodeSonarDrag,
+		isStagedDrag:    opts.IsStagedDrag,
 		enabled:         true,
 		nowFn:           time.Now,
 		metricsFn:       readScreenMetrics,
@@ -241,7 +245,7 @@ func (c *Controller) readMetrics() screenMetrics {
 
 func (c *Controller) pollDrag() dragPollState {
 	if c != nil && c.pollDragFn != nil {
-		return c.pollDragFn(c.sonarDragFormat)
+		return c.pollDragFn(c.sonarDragFormat, c.isStagedDrag)
 	}
 	return dragPollState{}
 }
@@ -581,18 +585,30 @@ func (c *Controller) advanceLocked(now time.Time, drag dragPollState, freshMetri
 			c.dragSessionShown = false
 		}
 		if c.dragSessionActive && !c.dragSessionShown && drag.HasFiles {
-			hasNotch := c.metrics.HasNotch
-			if !c.shown {
-				hasNotch = freshMetrics.HasNotch
-				if hasNotch {
-					c.metrics = freshMetrics
-				}
-			}
-			if hasNotch {
+			if drag.FromStaging {
+				// Dragging a tile out of the staging area is not a drop target:
+				// suppress the HUD for the whole drag session and collapse any
+				// lingering confirmation.
 				c.dragSessionShown = true
 				c.pendingDrop = false
-				c.state = stateDragging
 				c.hovering = false
+				if c.state != stateHidden && c.state != stateCollapsing {
+					c.state = stateCollapsing
+				}
+			} else {
+				hasNotch := c.metrics.HasNotch
+				if !c.shown {
+					hasNotch = freshMetrics.HasNotch
+					if hasNotch {
+						c.metrics = freshMetrics
+					}
+				}
+				if hasNotch {
+					c.dragSessionShown = true
+					c.pendingDrop = false
+					c.state = stateDragging
+					c.hovering = false
+				}
 			}
 		}
 	}
