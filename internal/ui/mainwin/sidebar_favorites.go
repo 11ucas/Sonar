@@ -88,17 +88,16 @@ func (a *App) viewSidebarRemoteFavoriteRow(c *ui.Context, t *Tab, entry sidebarG
 				ui.Icon(c, theme.IconDevice).Size(8, 8).TextColor(p.IconCyan)
 			})
 		})
-		badge := a.favoriteHomeBadgeForHost(hostID, favItem)
-		if badge != "" {
-			ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, label).FontSize(13).TextColor(textCol).SingleLine().Shrink(0)
-				ui.Box(c).Padding(1, 7).Radius(99).Background(p.TechBlueBg).MinWidth(0).Shrink(1).Children(func() {
-					ui.Text(c, badge).FontSize(11).FontWeight(500).TextColor(p.TechBlueText).SingleLine().TruncateMiddle()
-				})
+		ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, label).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle().Shrink(1)
+			tag := ui.Box(c).Padding(1, 7).Radius(99).Background(p.TechBlueBg).MinWidth(0).Shrink(1)
+			if tip := a.tf("sidebar.favorite_remote_tip", hostName); tip != "" {
+				a.glassTooltip(c, tag, tip)
+			}
+			tag.Children(func() {
+				ui.Text(c, hostName).FontSize(11).FontWeight(500).TextColor(p.TechBlueText).SingleLine().TruncateMiddle()
 			})
-		} else {
-			ui.Text(c, label).FontSize(13).TextColor(textCol).SingleLine().TruncateMiddle().Grow(1)
-		}
+		})
 	})
 	row.Drag(SidebarDragPayload{
 		Kind:   SidebarDragFavorite,

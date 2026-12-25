@@ -514,24 +514,25 @@ func (a *App) redirectTabsLeavingWindowsDrive(driveRoot, fallbackDir string) {
 
 func (a *App) viewSidebarLocationsHeader(c *ui.Context) {
 	plat := a.effectivePlatform()
-	if plat != "darwin" && plat != "windows" {
-		a.sidebarSectionLabel(c.Key("sidebar:locations-header"), a.t("sidebar.locations"))
-		return
-	}
 	p := a.palette
-	header := ui.Row(c.Key("sidebar:locations-header")).FillWidth().Padding(12, 8, 4, 8).AlignItems(ui.Center).Gap(4)
+	header := ui.Row(c.Key("sidebar:locations-header")).FillWidth().Padding(12, 8, 4, 8).Radius(6).AlignItems(ui.Center).Gap(6)
 	header.Children(func() {
 		ui.Text(c, a.t("sidebar.locations")).FontSize(11).FontWeight(500).TextColor(p.TextMuted).Grow(1)
 		tip := a.t("sidebar.add_location_or_device_tip")
 		addBtn := ui.Box(c.Key("sidebar:loc:add")).Size(20, 20).Radius(5).
 			AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
 			Role(ui.RoleButton).Label(tip)
-		a.glassTooltip(c, addBtn, tip)
-		if addBtn.Hovered() {
+		hovered := addBtn.Hovered()
+		if hovered {
 			addBtn.Background(p.BgHover)
 		}
+		a.glassTooltip(c, addBtn, tip)
 		addBtn.Children(func() {
-			ui.Icon(c, theme.IconPlus).Size(12, 12).TextColor(p.TextMuted)
+			col := p.TextSecondary
+			if hovered {
+				col = p.TextPrimary
+			}
+			ui.Icon(c, theme.IconPlus).Size(13, 13).TextColor(col)
 		})
 		if addBtn.Clicked() {
 			a.openNetworkLocationModal()

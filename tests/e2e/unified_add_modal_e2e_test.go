@@ -36,10 +36,13 @@ func TestE2EUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	for _, want := range []string{"Locations & Devices", "Add Location or Device…"} {
+	for _, want := range []string{"Locations & Devices"} {
 		if !tt.HasText(want) {
 			t.Fatalf("sidebar missing %q; texts=%v", want, tt.Texts())
 		}
+	}
+	if tt.HasText("Add Location or Device…") {
+		t.Fatalf("bottom add row should be removed; texts=%v", tt.Texts())
 	}
 
 	// Header + opens the unified modal with all location/device types in one list.
@@ -50,7 +53,7 @@ func TestE2EUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
 	tt.Frame()
 	for _, want := range []string{
-		"Add Location or Device", "Network Location", "Sonar Connect", "Object Storage",
+		"Add Location or Device", "Connect Server", "Sonar Connect", "Object Storage",
 		"SSH / SFTP", "SMB", "WebDAV", "Connect to Server", "Server Address",
 		"Remember password in Keychain",
 	} {
@@ -64,15 +67,15 @@ func TestE2EUnifiedAddLocationOrDeviceModal(t *testing.T) {
 		t.Fatalf("switch to Sonar Connect card: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("Sonar Connect URL") || !tt.HasText("Network Location") {
-		t.Fatalf("expected Sonar Connect form with Network Location still selectable; texts=%v", tt.Texts())
+	if !tt.HasText("Sonar Connect URL") || !tt.HasText("Connect Server") {
+		t.Fatalf("expected Sonar Connect form with Connect Server still selectable; texts=%v", tt.Texts())
 	}
 	if err := tt.Click("SSH / SFTP"); err != nil {
 		t.Fatalf("switch to SSH card: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("Network Location"); err != nil {
-		t.Fatalf("switch back to Network Location card: %v", err)
+	if err := tt.Click("Connect Server"); err != nil {
+		t.Fatalf("switch back to Connect Server card: %v", err)
 	}
 	tt.Frame()
 	if !tt.HasText("Connect to Server") || !tt.HasText("Server Address") {
@@ -81,21 +84,4 @@ func TestE2EUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
-	// Sidebar add row opens the same unified modal.
-	if err := tt.Click("Add Location or Device…"); err != nil {
-		t.Fatalf("click sidebar add row: %v", err)
-	}
-	tt.Frame()
-	for _, want := range []string{"Add Location or Device", "Network Location", "Sonar Connect", "Sonar Connect URL"} {
-		if !tt.HasText(want) {
-			t.Fatalf("modal from sidebar add row missing %q; texts=%v", want, tt.Texts())
-		}
-	}
-	if err := tt.Click("Network Location"); err != nil {
-		t.Fatalf("select Network Location from add row modal: %v", err)
-	}
-	tt.Frame()
-	if !tt.HasText("Connect to Server") {
-		t.Fatalf("expected network location form; texts=%v", tt.Texts())
-	}
 }
