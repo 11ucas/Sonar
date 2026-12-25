@@ -60,9 +60,15 @@ func (a *App) OpenSettingsModal(tab string) {
 	a.settingsMCPAuditResult = ""
 	a.settingsMCPAuditHost = ""
 	a.settingsMCPAuditClient = ""
-	a.settingsMCPAuditTime = ""
+	a.settingsMCPAuditTime = "24h"
 	a.settingsMCPSubTab = mcpSettingsTabGateway
 	a.settingsMCPAuditLoaded = false
+	a.settingsMCPAuditCount = 0
+	a.settingsMCPAuditExpandedID = 0
+	a.settingsMCPAuditClientOpen = false
+	a.settingsMCPAuditTimeOpen = false
+	a.settingsMCPManualPathOpen = false
+	a.settingsMCPGuardrailOpen = false
 	if a.settingsTab == SettingsTabDevices {
 		a.refreshSettingsDevices()
 	}

@@ -40,6 +40,16 @@ func (s *Store) InsertMCPAuditLog(ctx context.Context, rec MCPAuditRecord) (int6
 	})
 }
 
+// CountMCPAuditLogs returns the number of MCP audit records without loading rows.
+func (s *Store) CountMCPAuditLogs(ctx context.Context) (int, error) {
+	if s == nil {
+		return 0, nil
+	}
+	var count int
+	err := s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM operation_logs WHERE source = ?", OperationSourceMCP).Scan(&count)
+	return count, err
+}
+
 // ListMCPAuditLogs returns the most recent MCP audit records, newest first.
 func (s *Store) ListMCPAuditLogs(ctx context.Context, limit int) ([]MCPAuditRecord, error) {
 	ops, err := s.ListOperations(ctx, OperationFilter{
