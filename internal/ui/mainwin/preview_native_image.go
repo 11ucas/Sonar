@@ -11,8 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const nativeImageCornerRadius float32 = 8
-
 // nativeImageMotion is the restrained spring used for button/menu/keyboard
 // driven zoom, rotate and fit transitions. MyGo snaps it under ReduceMotion.
 var nativeImageMotion = ui.Animation{
@@ -787,10 +785,10 @@ func (a *App) viewNativeImageCanvas(c *ui.Context, pt *PreviewTab, d *nativeImag
 			}
 			p.Clip(r, 0, func() {
 				p.Transform(ui.Rotation(localRot), cx, cy, func() {
+					// The image itself stays square-cornered; only the preview
+					// card's own rounded clip rounds anything at its edges.
 					dest := ui.Rect{X: cx - dw/2, Y: cy - dh/2, W: dw, H: dh}
-					p.Clip(dest, nativeImageCornerRadius, func() {
-						p.Image(bm, dest, ui.FillBox)
-					})
+					p.Image(bm, dest, ui.FillBox)
 				})
 			})
 		})
