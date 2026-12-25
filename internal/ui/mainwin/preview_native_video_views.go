@@ -94,6 +94,26 @@ func (a *App) viewNativeVideoPlayer(c *ui.Context, pt *PreviewTab, vs *nativeVid
 		if raw := p.Raw(); raw != nil {
 			ui.Video(c, raw).Fill().Fit(ui.Contain)
 		}
+		// ui.Video advances the engine for this frame, which is where a new
+		// error or the first ready frame becomes visible.
+		a.pollNativeVideo(pt, vs)
+		if vs.phase == nvPhaseError {
+			a.viewNativeVideoErrorOverlay(c, pt, vs, keyPrefix)
+			return
+		}
+		if vs.phase == nvPhaseDownloading {
+			a.viewNativeVideoDownloadOverlay(c, pt, vs, keyPrefix)
+			return
+		}
+		if vs.phase == nvPhaseConfirming {
+			a.viewNativeVideoLoadingMessage(c, a.t("preview.video_confirm_wait"))
+			return
+		}
+		p = vs.player
+		if p == nil {
+			a.viewNativeVideoLoading(c, pt, fullscreen)
+			return
+		}
 		if !p.Ready() {
 			a.viewNativeVideoLoading(c, pt, fullscreen)
 			return
