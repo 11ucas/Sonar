@@ -89,14 +89,14 @@ func (a *App) viewNativeVideoPlayer(c *ui.Context, pt *PreviewTab, vs *nativeVid
 			return
 		}
 		p := vs.player
+		// Mount the player even before its first picture is ready: the system
+		// engine pulls and publishes that first frame while Video builds it.
+		if raw := p.Raw(); raw != nil {
+			ui.Video(c, raw).Fill().Fit(ui.Contain)
+		}
 		if !p.Ready() {
 			a.viewNativeVideoLoading(c, pt, fullscreen)
 			return
-		}
-
-		// Video frame (fits inside the black stage).
-		if raw := p.Raw(); raw != nil {
-			ui.Video(c, raw).Fill().Fit(ui.Contain)
 		}
 
 		// Click / double-click backdrop above the video, below the controls.
