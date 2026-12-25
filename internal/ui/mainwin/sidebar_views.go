@@ -601,7 +601,7 @@ func (a *App) sidebarRowWithBadgeGlyph(c *ui.Context, glyph string, icon *ui.SVG
 			// Fixed-width slot keeps labels aligned even when the
 			// platform emoji font renders a glyph wider/narrower.
 			ui.Box(c).Size(18, 18).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, glyph).FontSize(13).SingleLine()
+				ui.Text(c, glyph).FontSize(13)
 			})
 		} else if icon != nil {
 			ui.Icon(c, icon).Size(15, 15).TextColor(iconColor)

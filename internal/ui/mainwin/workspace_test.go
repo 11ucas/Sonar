@@ -1,10 +1,13 @@
 package mainwin
 
 import (
+	"context"
+	"errors"
 	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -91,6 +94,15 @@ func TestWorkspaceSidebarEmptyStateAndCreate(t *testing.T) {
 	if !tt.HasText(app.t("sidebar.workspaces_empty")) {
 		t.Fatalf("expected empty-workspace hint")
 	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, app.t("sidebar.workspaces_add")); !ok {
+		t.Fatalf("sidebar icon add-workspace button missing")
+	}
+	clickRoleButton(t, tt, app.t("sidebar.workspaces_add"))
+	if !app.workspaceEditOpen {
+		t.Fatalf("sidebar icon button must open workspace editor")
+	}
+	app.closeWorkspaceEditor()
+	tt.Frame()
 
 	// Create via the editor directly (deterministic, no pixel clicking).
 	app.openWorkspaceEditor("")
@@ -983,6 +995,9 @@ func TestWorkspaceRenderSnapshots(t *testing.T) {
 	app.openWorkspaceEditor("ws-demo")
 	tt.Frame()
 	savePNG("workspace-editor-zh-dark.png")
+	app.nextWorkspaceEditorStep()
+	tt.Frame()
+	savePNG("workspace-editor-members-zh-dark.png")
 	app.closeWorkspaceEditor()
 	tt.Frame()
 
@@ -1016,4 +1031,176 @@ func TestWorkspaceRenderSnapshots(t *testing.T) {
 	tt.Frame()
 	savePNG("workspace-quickjump-zh-dark.png")
 	app.closeQuickJump()
+}
+
+type connectableStubRemoteProvider struct {
+	*stubRemoteProvider
+	onlineFlag atomic.Bool
+	connects   atomic.Int32
+	connectErr error
+}
+
+func (p *connectableStubRemoteProvider) Online() bool { return p.onlineFlag.Load() }
+
+func (p *connectableStubRemoteProvider) Connect(context.Context) error {
+	p.connects.Add(1)
+	if p.connectErr != nil {
+		return p.connectErr
+	}
+	p.onlineFlag.Store(true)
+	return nil
+}
+
+func waitWorkspaceCondition(t *testing.T, timeout time.Duration, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestWorkspaceEditorTwoStepFlowAndOfflineHostReconnect(t *testing.T) {
+	app, eng, _ := newWorkspaceTestApp(t)
+	nas := &connectableStubRemoteProvider{stubRemoteProvider: &stubRemoteProvider{
+		id: "nas-offline", name: "nas-offline", kind: "ssh", homeDir: "/srv/nas",
+		entries: []provider.Entry{{HostID: "nas-offline", Path: "/srv/nas/media", Name: "media", IsDir: true}},
+	}}
+	eng.Registry.Register(nas)
+	bad := &connectableStubRemoteProvider{
+		stubRemoteProvider: &stubRemoteProvider{
+			id: "bad-offline", name: "bad-offline", kind: "smb", homeDir: "/srv/bad",
+		},
+		connectErr: errors.New("permission denied"),
+	}
+	eng.Registry.Register(bad)
+	plain := &stubRemoteProvider{id: "plain-offline", name: "plain-offline", kind: "daemon", homeDir: "/srv/plain"}
+	eng.Registry.Register(plain)
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+	app.openWorkspaceEditor("")
+	tt.Frame()
+
+	// Step 1 is focused on name/icon/color only; members are not shown yet.
+	if app.workspaceEditStep != workspaceEditorStepDetails || !tt.HasText(app.t("workspace.icon")) || !tt.HasText(app.t("workspace.color")) {
+		t.Fatalf("expected step 1 details, step=%d texts=%v", app.workspaceEditStep, tt.Texts())
+	}
+	if tt.HasText(app.t("workspace.pick_hint")) || tt.HasText(app.t("workspace.selected")) {
+		t.Fatalf("members picker must not render on step 1: %v", tt.Texts())
+	}
+	clickRoleButton(t, tt, app.t("workspace.next_members"))
+	if app.workspaceEditStep != workspaceEditorStepDetails || app.workspaceEditErr != app.t("workspace.name_required") {
+		t.Fatalf("empty name must stay on step 1 with error, step=%d err=%q", app.workspaceEditStep, app.workspaceEditErr)
+	}
+
+	app.workspaceEditName = " Two Step WS "
+	app.workspaceEditIcon = "rocket"
+	app.workspaceEditColor = "teal"
+	tt.Frame()
+	clickRoleButton(t, tt, app.t("workspace.next_members"))
+	if app.workspaceEditStep != workspaceEditorStepMembers || app.workspaceEditErr != "" {
+		t.Fatalf("next must enter step 2 cleanly, step=%d err=%q", app.workspaceEditStep, app.workspaceEditErr)
+	}
+	if !tt.HasText(app.t("workspace.selected")) || !tt.HasText(app.t("workspace.pick_hint")) {
+		t.Fatalf("step 2 must show the member picker: %v", tt.Texts())
+	}
+	clickRoleButton(t, tt, app.t("workspace.back"))
+	if app.workspaceEditStep != workspaceEditorStepDetails || !tt.HasText(app.t("workspace.icon")) {
+		t.Fatalf("back must return to step 1")
+	}
+	clickRoleButton(t, tt, app.t("workspace.next_members"))
+
+	// Selecting an offline host should attempt a real connection first,
+	// then show its member picker instead of an immediate offline error.
+	if err := tt.Click("nas-offline"); err != nil {
+		t.Fatalf("click offline host: %v", err)
+	}
+	tt.Frame()
+	waitWorkspaceCondition(t, 2*time.Second, "offline host connect and load", func() bool {
+		return nas.connects.Load() == 1 && app.workspacePickerConnectingHost == "" && len(app.workspacePickerEntries) == 1
+	})
+	tt.Frame()
+	if app.workspacePickerHost != "nas-offline" || app.workspacePickerErr != "" {
+		t.Fatalf("expected connected host picker, host=%q err=%q", app.workspacePickerHost, app.workspacePickerErr)
+	}
+	if !tt.HasText("media") {
+		t.Fatalf("connected host entries must render: %v", tt.Texts())
+	}
+	if err := tt.Click("media"); err != nil {
+		t.Fatalf("select connected entry: %v", err)
+	}
+	tt.Frame()
+	if app.workspacePickerSelectedKey != "nas-offline:/srv/nas/media" || len(app.workspaceEditMembers) != 0 {
+		t.Fatalf("left row click must select only, key=%q members=%+v", app.workspacePickerSelectedKey, app.workspaceEditMembers)
+	}
+	clickRoleButton(t, tt, app.t("workspace.add_selected"))
+	if len(app.workspaceEditMembers) != 1 || app.workspaceEditMembers[0].HostID != "nas-offline" {
+		t.Fatalf("expected media member from reconnected host, got %+v", app.workspaceEditMembers)
+	}
+	if app.workspacePickerSelectedKey != "" {
+		t.Fatalf("selection should clear after moving to right, got %q", app.workspacePickerSelectedKey)
+	}
+	// Shuttle back from right to left, then re-add before saving.
+	app.workspaceMemberSelectedKey = "nas-offline\x00/srv/nas/media"
+	tt.Frame()
+	clickRoleButton(t, tt, app.t("workspace.remove_selected"))
+	if len(app.workspaceEditMembers) != 0 || app.workspaceMemberSelectedKey != "" {
+		t.Fatalf("remove selected must move member back, members=%+v selected=%q", app.workspaceEditMembers, app.workspaceMemberSelectedKey)
+	}
+	if err := tt.Click("media"); err != nil {
+		t.Fatalf("re-select connected entry: %v", err)
+	}
+	tt.Frame()
+	clickRoleButton(t, tt, app.t("workspace.add_selected"))
+	if len(app.workspaceEditMembers) != 1 {
+		t.Fatalf("expected media member re-added, got %+v", app.workspaceEditMembers)
+	}
+
+	// If reconnect actually fails, show the connection failure (not just "offline").
+	if err := tt.Click("bad-offline"); err != nil {
+		t.Fatalf("click failing offline host: %v", err)
+	}
+	tt.Frame()
+	waitWorkspaceCondition(t, 2*time.Second, "failing host connect", func() bool {
+		return bad.connects.Load() == 1 && app.workspacePickerConnectingHost == ""
+	})
+	tt.Frame()
+	wantErr := app.tf("workspace.connect_failed", "bad-offline", "permission denied")
+	if app.workspacePickerErr != wantErr || app.workspacePickerHost != "bad-offline" {
+		t.Fatalf("expected connect_failed %q, got %q host=%q", wantErr, app.workspacePickerErr, app.workspacePickerHost)
+	}
+	if app.workspacePickerErr == app.tf("workspace.member_offline", "bad-offline") {
+		t.Fatalf("failed connect must not collapse into a generic offline message")
+	}
+
+	// Hosts without on-demand connection support explain why they cannot connect.
+	if err := tt.Click("plain-offline"); err != nil {
+		t.Fatalf("click non-connectable offline host: %v", err)
+	}
+	tt.Frame()
+	if app.workspacePickerErr != app.tf("workspace.connect_unavailable", "plain-offline") {
+		t.Fatalf("expected connect_unavailable, got %q", app.workspacePickerErr)
+	}
+
+	// Switch back to the connected host and save the workspace from step 2.
+	if err := tt.Click("nas-offline"); err != nil {
+		t.Fatalf("re-select connected host: %v", err)
+	}
+	tt.Frame()
+	waitWorkspaceCondition(t, 2*time.Second, "reconnected host entries", func() bool {
+		return app.workspacePickerConnectingHost == "" && app.workspacePickerHost == "nas-offline" && len(app.workspacePickerEntries) == 1
+	})
+	tt.Frame()
+	clickRoleButton(t, tt, app.t("dialog.confirm"))
+	if app.workspaceEditOpen || app.workspaceEditErr != "" {
+		t.Fatalf("save from step 2 failed: open=%v err=%q", app.workspaceEditOpen, app.workspaceEditErr)
+	}
+	created, ok := wsByName(app.workspaces, "Two Step WS")
+	if !ok || created.Icon != "rocket" || created.Color != "teal" || len(created.Members) != 1 || created.Members[0].HostID != "nas-offline" {
+		t.Fatalf("unexpected created workspace: %+v ok=%v", created, ok)
+	}
 }
