@@ -51,6 +51,10 @@ func (a *App) viewGalleryPreviewContent(c *ui.Context, t *Tab) {
 		}
 		return
 	}
+	if pt.Plan.Kind == preview.KindNativeExcel {
+		a.viewPreviewNativeExcel(c, pt)
+		return
+	}
 	if pt.Plan.Kind == preview.KindNativeImage {
 		a.viewPreviewNativeImage(c, pt, true)
 		return
