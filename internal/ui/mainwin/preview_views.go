@@ -570,6 +570,8 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 				a.viewNativeFileInspector(c, dirTab, pt)
 			} else if pt.Plan.Kind == preview.KindNativeCode {
 				a.viewPreviewNativeCode(c, dirTab, pt)
+			} else if pt.Plan.Kind == preview.KindNativeMarkdown {
+				a.viewPreviewNativeMarkdown(c, pt)
 			} else if pt.Plan.Kind == preview.KindNativeImage {
 				a.viewPreviewNativeImage(c, pt, false)
 			} else if pt.Plan.Kind == preview.KindNativeVideo {

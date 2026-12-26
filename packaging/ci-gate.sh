@@ -11,9 +11,9 @@
 # Environment (all set from needs.* in ci.yml):
 #   RES_CHANGES, RES_CHANGESET
 #   RES_LINUX, RES_MACOS, RES_WINDOWS, RES_CONNECTIVITY, RES_WEBSITE,
-#   RES_WYSIWYG, RES_ANDROID, RES_IOS
+#   RES_ANDROID, RES_IOS
 #   AREA_LINUX, AREA_MACOS, AREA_WINDOWS, AREA_CONNECTIVITY, AREA_WEBSITE,
-#   AREA_WYSIWYG, AREA_ANDROID, AREA_IOS
+#   AREA_ANDROID, AREA_IOS
 #   REF
 #
 # Exits 0 when every expectation holds, 1 otherwise.
@@ -55,7 +55,6 @@ verify_area macos-native-tags "${AREA_MACOS:-}" "${RES_MACOS:-}"
 verify_area windows-unit-tests "${AREA_WINDOWS:-}" "${RES_WINDOWS:-}"
 verify_area connectivity "${AREA_CONNECTIVITY:-}" "${RES_CONNECTIVITY:-}"
 verify_area website "${AREA_WEBSITE:-}" "${RES_WEBSITE:-}"
-verify_area wysiwyg-tests "${AREA_WYSIWYG:-}" "${RES_WYSIWYG:-}"
 verify_area android-unit-tests "${AREA_ANDROID:-}" "${RES_ANDROID:-}"
 verify_area ios-unit-tests "${AREA_IOS:-}" "${RES_IOS:-}"
 

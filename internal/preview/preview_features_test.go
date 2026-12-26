@@ -29,8 +29,8 @@ import (
 
 func TestStaticSharedAssetsAndCookieAuth(t *testing.T) {
 	tmp := t.TempDir()
-	mdPath := filepath.Join(tmp, "doc.md")
-	_ = os.WriteFile(mdPath, []byte("# Hello\n"), 0o644)
+	mdPath := filepath.Join(tmp, "data.csv")
+	_ = os.WriteFile(mdPath, []byte("name,value\nalpha,1\n"), 0o644)
 
 	reg := provider.NewRegistry()
 	reg.Register(local.New(nil))
@@ -45,14 +45,9 @@ func TestStaticSharedAssetsAndCookieAuth(t *testing.T) {
 		"/shared/sdk.js",
 		"/shared/vendor/marked.min.js",
 		"/shared/vendor/hljs/highlight.min.js",
-		"/shared/vendor/katex/katex.min.js",
 		"/shared/vendor/pdfjs/pdf.min.js",
 		"/shared/vendor/codemirror/sonar-codemirror.js",
 		"/shared/vendor/codemirror/sonar-edit.js",
-		"/shared/vendor/wysiwyg/sonar-md.js",
-		"/shared/vendor/wysiwyg/sonar-wysiwyg.js",
-		"/shared/vendor/wysiwyg/sonar-wysiwyg.css",
-		"/shared/vendor/wysiwyg/mermaid/sonar-mermaid.js",
 	} {
 		resp, err := http.Get(mgr.BaseURL() + p)
 		if err != nil {
@@ -76,8 +71,33 @@ func TestStaticSharedAssetsAndCookieAuth(t *testing.T) {
 		t.Fatalf("shared theme CSS does not style input carets")
 	}
 
-	// Plugin entry without nonce must be rejected; with nonce must return 200 + sonar_nonce cookie.
+	// Removed Markdown WYSIWYG assets must no longer be bundled or served.
+	for _, p := range []string{
+		"/shared/vendor/wysiwyg/sonar-wysiwyg.js",
+		"/shared/vendor/katex/katex.min.js",
+	} {
+		resp, err := http.Get(mgr.BaseURL() + p)
+		if err != nil {
+			t.Fatalf("GET %s failed: %v", p, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("GET %s = %d, want 404 for removed WebView asset", p, resp.StatusCode)
+		}
+	}
+	// The Markdown manifest remains for plugin resolution, but its old HTML
+	// entry no longer exists: unauthenticated requests still hit the nonce gate.
 	resp, err = http.Get(mgr.BaseURL() + "/plugins/sonar.markdown/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("removed markdown entry = %d, want 403 or 404", resp.StatusCode)
+	}
+
+	// Plugin entry without nonce must be rejected; with nonce must return 200 + sonar_nonce cookie.
+	resp, err = http.Get(mgr.BaseURL() + "/plugins/sonar.table/index.html")
 	if err != nil {
 		t.Fatal(err)
 	}

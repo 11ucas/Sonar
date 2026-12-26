@@ -39,7 +39,6 @@ jobs:
       android: ${{ steps.filter.outputs.android }}
       website: ${{ steps.filter.outputs.website }}
       connectivity: ${{ steps.filter.outputs.connectivity }}
-      wysiwyg: ${{ steps.filter.outputs.wysiwyg }}
     steps:
       # Blobless + sparse checkout keeps this job to a few seconds even though
       # the repository is large; the classifier only needs file names and the
@@ -268,37 +267,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: npm run build
 
-  wysiwyg-tests:
-    needs: changes
-    if: needs.changes.outputs.wysiwyg == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: plugins/wysiwyg
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: plugins/wysiwyg/package-lock.json
-
-      - name: Install WYSIWYG editor dependencies
-        run: npm ci
-
-      - name: Typecheck WYSIWYG editor
-        run: npm run typecheck
-
-      - name: Run WYSIWYG round-trip and editor tests
-        run: npm test
-
-      - name: Verify committed vendor bundle is up to date
-        run: |
-          npm run build
-          git diff --exit-code -- ../vendor/wysiwyg
-
   android-unit-tests:
     needs: changes
     if: needs.changes.outputs.android == 'true'
@@ -432,7 +400,6 @@ jobs:
       - windows-unit-tests
       - connectivity
       - website
-      - wysiwyg-tests
       - android-unit-tests
       - ios-unit-tests
       - changeset-check
@@ -455,7 +422,6 @@ jobs:
           RES_WINDOWS: ${{ needs.windows-unit-tests.result }}
           RES_CONNECTIVITY: ${{ needs.connectivity.result }}
           RES_WEBSITE: ${{ needs.website.result }}
-          RES_WYSIWYG: ${{ needs.wysiwyg-tests.result }}
           RES_ANDROID: ${{ needs.android-unit-tests.result }}
           RES_IOS: ${{ needs.ios-unit-tests.result }}
           RES_CHANGESET: ${{ needs.changeset-check.result }}
@@ -464,7 +430,6 @@ jobs:
           AREA_WINDOWS: ${{ needs.changes.outputs.windows }}
           AREA_CONNECTIVITY: ${{ needs.changes.outputs.connectivity }}
           AREA_WEBSITE: ${{ needs.changes.outputs.website }}
-          AREA_WYSIWYG: ${{ needs.changes.outputs.wysiwyg }}
           AREA_ANDROID: ${{ needs.changes.outputs.android }}
           AREA_IOS: ${{ needs.changes.outputs.ios }}
           REF: ${{ github.ref }}

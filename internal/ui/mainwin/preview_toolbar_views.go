@@ -173,13 +173,14 @@ func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *Pr
 	}
 
 	showPluginActions := !pt.ShowInspector &&
-		(pt.Plan.Kind == preview.KindWebView || pt.Plan.Kind == preview.KindCLI || pt.Plan.Kind == preview.KindNativeCode)
+		(pt.Plan.Kind == preview.KindWebView || pt.Plan.Kind == preview.KindCLI || pt.Plan.Kind == preview.KindNativeCode || pt.Plan.Kind == preview.KindNativeMarkdown)
 	if !showPluginActions {
 		return layout
 	}
 
 	hasMode := a.previewHasModeControl(pt)
-	fit := previewPrimaryActionFit(width, spec.Primary, hasMode, layout.showInfo, layout.showExternal)
+	modeW := previewToolbarModeWidth(pt)
+	fit := previewPrimaryActionFit(width, spec.Primary, hasMode, modeW, layout.showInfo, layout.showExternal)
 
 	var demoted []preview.ToolbarItem
 	if fit == 0 && len(spec.Primary) > 0 && layout.showExternal {
@@ -190,7 +191,7 @@ func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *Pr
 			Icon:    "external",
 			Tooltip: a.previewOpenExternalLabel(pt.Plan.Entry),
 		})
-		fit = previewPrimaryActionFit(width, spec.Primary, hasMode, layout.showInfo, layout.showExternal)
+		fit = previewPrimaryActionFit(width, spec.Primary, hasMode, modeW, layout.showInfo, layout.showExternal)
 	}
 	if fit == 0 && len(spec.Primary) > 0 && layout.showInfo {
 		layout.showInfo = false
@@ -200,7 +201,7 @@ func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *Pr
 			Icon:    "info",
 			Tooltip: a.t("preview.toggle_inspector"),
 		})
-		fit = previewPrimaryActionFit(width, spec.Primary, hasMode, layout.showInfo, layout.showExternal)
+		fit = previewPrimaryActionFit(width, spec.Primary, hasMode, modeW, layout.showInfo, layout.showExternal)
 	}
 	layout.primary = append([]preview.ToolbarItem(nil), spec.Primary[:fit]...)
 	overflowPrimary := append([]preview.ToolbarItem(nil), spec.Primary[fit:]...)
@@ -236,13 +237,13 @@ func previewPaneAllocatedWidth(node *PreviewSplitNode, paneID uint64, width floa
 	return previewPaneAllocatedWidth(node.Second, paneID, width)
 }
 
-func previewPrimaryActionFit(width float32, items []preview.ToolbarItem, hasMode, showInfo, showExternal bool) int {
+func previewPrimaryActionFit(width float32, items []preview.ToolbarItem, hasMode bool, modeW float32, showInfo, showExternal bool) int {
 	if len(items) == 0 {
 		return 0
 	}
 	fit := 0
 	for n := 1; n <= len(items); n++ {
-		if previewToolbarMainWidth(items[:n], hasMode, showInfo, showExternal) > width-2 {
+		if previewToolbarMainWidthFor(items[:n], hasMode, modeW, showInfo, showExternal) > width-2 {
 			break
 		}
 		fit = n
@@ -250,7 +251,19 @@ func previewPrimaryActionFit(width float32, items []preview.ToolbarItem, hasMode
 	return fit
 }
 
+func previewToolbarModeWidth(pt *PreviewTab) float32 {
+	if pt != nil && pt.Plan.Kind == preview.KindNativeMarkdown {
+		// Three 24px segments, two 1px gaps, 1px padding on each side.
+		return 76
+	}
+	return previewToolbarModeW
+}
+
 func previewToolbarMainWidth(items []preview.ToolbarItem, hasMode, showInfo, showExternal bool) float32 {
+	return previewToolbarMainWidthFor(items, hasMode, previewToolbarModeW, showInfo, showExternal)
+}
+
+func previewToolbarMainWidthFor(items []preview.ToolbarItem, hasMode bool, modeW float32, showInfo, showExternal bool) float32 {
 	total := float32(16)
 	children := 0
 	add := func(width float32) {
@@ -261,7 +274,7 @@ func previewToolbarMainWidth(items []preview.ToolbarItem, hasMode, showInfo, sho
 		children++
 	}
 	if hasMode {
-		add(previewToolbarModeW)
+		add(modeW)
 	}
 	if len(items) > 0 {
 		if hasMode {
@@ -319,6 +332,10 @@ func (a *App) previewHasModeControl(pt *PreviewTab) bool {
 
 func (a *App) viewPreviewModeControl(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
 	if !a.previewHasModeControl(pt) {
+		return
+	}
+	if pt.Plan.Kind == preview.KindNativeMarkdown {
+		a.viewNativeMarkdownModeControl(c, dirTab, pane, pt)
 		return
 	}
 	p := a.palette
@@ -1090,6 +1107,10 @@ func (a *App) dispatchPreviewToolbarAction(pt *PreviewTab, id string, event map[
 	}
 	if pt.Plan.Kind == preview.KindNativeCode {
 		a.dispatchNativeCodeToolbarAction(pt, id)
+		return
+	}
+	if pt.Plan.Kind == preview.KindNativeMarkdown {
+		a.dispatchNativeMarkdownToolbarAction(pt, id)
 		return
 	}
 	if pt.Plan.Kind == preview.KindNativeImage {

@@ -109,7 +109,7 @@ sonar/
 ├── plugins/                   # 内置 WebView 预览插件源码（构建后 embed 进二进制）
 │   ├── sdk/                   # TypeScript 插件 SDK (@sonar/preview-sdk)
 │   ├── code/                  # 代码高亮 / 搜索 / 可选轻量编辑（CodeMirror 6）
-│   ├── markdown/              # Markdown 预览（markdown-it + KaTeX）+ 所见即所得 / 源码编辑
+│   ├── markdown/              # Markdown 路由 manifest（原生预览 / 所见即所得 / 源码编辑）
 │   ├── pdf/                   # PDF.js 分页浏览与文本搜索
 │   ├── media/                 # 图片缩放/EXIF、音视频播放
 │   ├── table/                 # CSV / TSV / JSON / Parquet 表格排序与筛选
@@ -196,7 +196,7 @@ type SearchProvider interface {
    * 侧边栏、顶部工具栏/面包屑、多标签栏、虚拟滚动文件列表/网格、双栏分屏分割器全部由 `package ui` GPU 直接绘制，万级文件目录滚动无 DOM 性能瓶颈。
    * 右侧预览容器采用**混合策略**：
      * 文件夹摘要、基础元数据、轻量缩略图等由原生 `ui` 绘制；
-     * 命中富媒体或插件格式（代码、Markdown、PDF、CSV、音视频、压缩包等）时，在右侧容器内挂载通过 `win.NewWebView(...)` 创建的 **`ui.WebView`** 实例，并通过持久化复用的单 WebView 实例切换内容（避免每次点选文件重建 WebView 带来的闪烁和内存抖动）。
+     * 命中仍由插件呈现的格式（PDF、CSV、音视频等）时，在右侧容器内挂载通过 `win.NewWebView(...)` 创建的 **`ui.WebView`** 实例，并通过持久化复用的单 WebView 实例切换内容（避免每次点选文件重建 WebView 带来的闪烁和内存抖动）；代码、JSON、图片与 Markdown 已由原生 MyGo 视图接管。
 2. **全局快搜浮窗（MyGo GPU Native UI）**：
    * 通过 `mygo.GlobalShortcut.Register(...)` 注册系统级快捷键（如 macOS `Cmd+Shift+F` / Linux `Alt+Space`，支持自定义）。
    * 浮窗常驻内存并保持隐藏，触发快捷键时瞬间置顶居中显示，零 WebView 启动开销。
