@@ -26,6 +26,7 @@ import (
 	"github.com/11ucas/sonar/internal/i18n"
 	mcpgw "github.com/11ucas/sonar/internal/mcp"
 	"github.com/11ucas/sonar/internal/mcp/clientcfg"
+	"github.com/11ucas/sonar/internal/mountcli"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
@@ -68,6 +69,11 @@ func main() {
 			return
 		case "mcp":
 			runCLIMCP(os.Args[2:])
+			return
+		case "mount", "unmount":
+			if code := mountcli.Main(os.Args[1:]); code != 0 {
+				os.Exit(code)
+			}
 			return
 		case "send":
 			runGUI()
@@ -1662,5 +1668,6 @@ Usage:
   sonar daemon [flags]       Run headless mTLS remote host daemon (--listen, --name, --pair, --index, --index-root)
   sonar daemon --connect     Run a Sonar Connect relay host (--relay, --host-secret-file, --index, --index-root)
   sonar connect clients ...  List or revoke paired Sonar Connect clients while the host is stopped
-  sonar mcp [flags]          Serve the MCP Safe File Gateway over stdio (--when-closed=launch|headless|error)`
+  sonar mcp [flags]          Serve the MCP Safe File Gateway over stdio (--when-closed=launch|headless|error)
+  sonar mount ...            Native disk mount helper (mount / unmount / list / doctor)`
 }
