@@ -44,7 +44,7 @@ type objectUploader interface {
 
 // Writable reports whether the underlying provider advertises write support.
 func (fs *FS) Writable() bool {
-	return fs != nil && fs.p != nil && fs.p.Capabilities().Writable
+	return fs != nil && fs.p != nil && !fs.forceReadOnly && fs.p.Capabilities().Writable
 }
 
 func (fs *FS) requireWritable() error {

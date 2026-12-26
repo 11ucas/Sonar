@@ -4,6 +4,7 @@ package mountcli
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -172,7 +173,7 @@ func RunContext(ctx context.Context, args []string, deps Deps) int {
 
 func usageText() string {
 	return `Usage:
-  sonar mount <device[:subpath]> <mountpoint>   Mount an S3 or Sonar Connect device (read-only)
+  sonar mount [--read-only] <device[:subpath]> <mountpoint>   Mount an S3 or Sonar Connect device (read-write when supported)
   sonar unmount [--force] <mountpoint>          Unmount a Sonar mount
   sonar mount list [--json]                     List active Sonar mounts
   sonar mount doctor                            Check native mount prerequisites
@@ -191,11 +192,22 @@ func newSessionToken(r io.Reader) (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
+func mountStagingDir(hostID provider.HostID, subpath string) string {
+	sum := sha256.Sum256([]byte(string(hostID) + "\x00" + subpath))
+	return filepath.Join(config.DataDir(), "mount-staging", hex.EncodeToString(sum[:8]))
+}
+
 func runMount(ctx context.Context, args []string, deps Deps) error {
-	if len(args) != 2 {
-		return errors.New("usage: mount <device[:subpath]> <mountpoint>")
+	flags := flag.NewFlagSet("mount", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	readOnly := flags.Bool("read-only", false, "force a read-only mount")
+	if err := flags.Parse(args); err != nil {
+		return err
 	}
-	spec, mountpointArg := args[0], args[1]
+	if flags.NArg() != 2 {
+		return errors.New("usage: mount [--read-only] <device[:subpath]> <mountpoint>")
+	}
+	spec, mountpointArg := flags.Arg(0), flags.Arg(1)
 	mountpoint, err := canonicalMountpoint(mountpointArg)
 	if err != nil {
 		return err
@@ -248,7 +260,11 @@ func runMount(ctx context.Context, args []string, deps Deps) error {
 	if err != nil {
 		return fmt.Errorf("device %q is unavailable: %w", host.Name, err)
 	}
-	fs, err := mountfs.New(mountfs.Options{Provider: host.Provider, Root: subpath, Config: mountfs.DefaultConfig()})
+	mountOpts := mountfs.Options{Provider: host.Provider, Root: subpath, Config: mountfs.DefaultConfig(), ReadOnly: *readOnly}
+	if !*readOnly && host.Provider.Capabilities().Writable {
+		mountOpts.StagingDir = mountStagingDir(host.ID, subpath)
+	}
+	fs, err := mountfs.New(mountOpts)
 	if err != nil {
 		return err
 	}

@@ -89,6 +89,8 @@ func TestWindowsStatErrnoAndPathHelpers(t *testing.T) {
 		{provider.ErrUnsupported, fuse.ENOTSUP},
 		{provider.ErrHostOffline, fuse.EIO},
 		{provider.ErrConflict, fuse.EEXIST},
+		{mountfs.ErrNoSpace, fuse.ENOSPC},
+		{mountfs.ErrNoStaging, fuse.EROFS},
 		{context.Canceled, fuse.EINTR},
 		{context.DeadlineExceeded, fuse.ETIMEDOUT},
 		{errors.New("other"), fuse.EIO},

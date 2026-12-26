@@ -567,3 +567,26 @@ func TestS3WriteUploadPreconditionsAndUnsupportedRename(t *testing.T) {
 		t.Fatalf("s3 write root err = %v", err)
 	}
 }
+
+func TestReadOnlyOptionOverridesWritableProvider(t *testing.T) {
+	fp := newWritableConnectProvider(map[string]string{
+		"/a.txt": "a",
+	})
+	cfg := DefaultConfig()
+	cfg.MetaTTL = 0
+	fs, err := New(Options{Provider: fp, Config: cfg, ReadOnly: true, StagingDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.Close()
+	ctx := context.Background()
+	if fs.Writable() {
+		t.Fatal("forced read-only mount reported writable")
+	}
+	if err := fs.WriteFile(ctx, "/b.txt", bytes.NewReader([]byte("b")), 1, WritePrecondition{CreateOnly: true}); !errors.Is(err, ErrReadOnly) {
+		t.Fatalf("forced read-only write err = %v", err)
+	}
+	if _, err := fs.OpenWrite(ctx, "/a.txt", OpenWriteOptions{}); !errors.Is(err, ErrReadOnly) {
+		t.Fatalf("forced read-only OpenWrite err = %v", err)
+	}
+}
