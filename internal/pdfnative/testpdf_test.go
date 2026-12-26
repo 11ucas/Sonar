@@ -300,3 +300,19 @@ func testEncryptedPDF() []byte {
 	trailer := fmt.Sprintf("/Encrypt 5 0 R /ID [<%s> <%s>]", idHex, idHex)
 	return buildPDF(objs, 1, trailer)
 }
+
+// testChineseNamedFontPDF builds a non-embedded CJK PDF using baseFont as the
+// Type0/CIDFontType2 font name, for font-mapping diagnostics.
+func testChineseNamedFontPDF(baseFont string) []byte {
+	content := "BT /F1 32 Tf 50 700 Td <4E2D65876D4B8BD5> Tj ET"
+	objs := [][]byte{
+		pdfObj("<< /Type /Catalog /Pages 2 0 R >>"),
+		pdfObj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+		pdfObj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>"),
+		pdfObj("<< /Type /Font /Subtype /Type0 /BaseFont /" + baseFont + " /Encoding /UniGB-UCS2-H /DescendantFonts [5 0 R] >>"),
+		pdfObj("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /" + baseFont + " /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> /FontDescriptor 7 0 R /DW 1000 >>"),
+		pdfStringStream(content),
+		pdfObj("<< /Type /FontDescriptor /FontName /" + baseFont + " /Flags 4 /FontBBox [-250 -250 1000 1000] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 >>"),
+	}
+	return buildPDF(objs, 1, "")
+}

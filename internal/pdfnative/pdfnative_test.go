@@ -969,4 +969,29 @@ func logNativePDFFontDiagnostics(t *testing.T, e *Engine) {
 			}
 		}
 	}
+	for _, base := range []string{"SimSun", "MicrosoftYaHei", "NSimSun", "MingLiU"} {
+		pth := writeTempPDF(t, "diag-"+base+".pdf", testChineseNamedFontPDF(base))
+		d, err := e.Open(context.Background(), DocumentSource{LocalPath: pth}, "")
+		if err != nil {
+			t.Logf("named font diagnostic %s: open failed: %v", base, err)
+			continue
+		}
+		img, err := d.RenderPage(context.Background(), 0, RenderOptions{DPI: 96})
+		if err != nil {
+			t.Logf("named font diagnostic %s: render failed: %v", base, err)
+			_ = d.Close()
+			continue
+		}
+		nw, dk := countInk(img)
+		t.Logf("named font diagnostic %s: nonWhite=%d dark=%d", base, nw, dk)
+		_ = d.Close()
+	}
+	for _, name := range []string{"000-simsun.ttc", "000-msyh.ttc", "000-simhei.ttf", "000-mingliu.ttc", "000-msyhbd.ttc"} {
+		st, err := os.Stat(filepath.Join(root, name))
+		if err != nil {
+			t.Logf("staged font %s: %v", name, err)
+		} else {
+			t.Logf("staged font %s: %d bytes", name, st.Size())
+		}
+	}
 }
