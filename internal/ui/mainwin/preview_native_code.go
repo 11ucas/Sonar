@@ -47,8 +47,9 @@ type nativeCodeRead struct {
 }
 
 // previewPlanForEntry upgrades built-in image previews to the native MyGo
-// image viewer and the built-in Code and JSON plugins to the native MyGo
-// editor for every host, including read-only locations.
+// image viewer, the built-in Code and JSON plugins to the native MyGo editor,
+// Markdown to the native Markdown preview/editor, and CSV/TSV to the native
+// table preview for every host, including read-only locations.
 func (a *App) previewPlanForEntry(ent provider.Entry, plan preview.Plan) preview.Plan {
 	if next, ok := nativeImagePlanForEntry(ent, plan); ok {
 		return next
@@ -70,6 +71,14 @@ func (a *App) previewPlanForEntry(ent provider.Entry, plan preview.Plan) preview
 		}
 		plan.Kind = preview.KindNativeMarkdown
 		plan.URL = ""
+		return plan
+	case "sonar.table":
+		if ent.IsDir || ent.Path == "" {
+			return plan
+		}
+		plan.Kind = preview.KindNativeTable
+		plan.URL = ""
+		plan.Editable = false
 		return plan
 	default:
 		return plan

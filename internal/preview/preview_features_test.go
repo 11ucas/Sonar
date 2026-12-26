@@ -29,8 +29,8 @@ import (
 
 func TestStaticSharedAssetsAndCookieAuth(t *testing.T) {
 	tmp := t.TempDir()
-	mdPath := filepath.Join(tmp, "data.csv")
-	_ = os.WriteFile(mdPath, []byte("name,value\nalpha,1\n"), 0o644)
+	mdPath := filepath.Join(tmp, "data.xlsx")
+	_ = os.WriteFile(mdPath, []byte("PK\x03\x04dummy"), 0o644)
 
 	reg := provider.NewRegistry()
 	reg.Register(local.New(nil))
@@ -96,8 +96,19 @@ func TestStaticSharedAssetsAndCookieAuth(t *testing.T) {
 		t.Fatalf("removed markdown entry = %d, want 403 or 404", resp.StatusCode)
 	}
 
-	// Plugin entry without nonce must be rejected; with nonce must return 200 + sonar_nonce cookie.
+	// The CSV table manifest remains for format matching, but its old HTML entry
+	// no longer exists; unauthenticated requests still hit the nonce gate.
 	resp, err = http.Get(mgr.BaseURL() + "/plugins/sonar.table/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("removed table entry = %d, want 403 or 404", resp.StatusCode)
+	}
+
+	// Plugin entry without nonce must be rejected; with nonce must return 200 + sonar_nonce cookie.
+	resp, err = http.Get(mgr.BaseURL() + "/plugins/sonar.excel/index.html")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -829,11 +840,9 @@ func TestRemoteArchiveAutoCacheAndLargeConfirmGate(t *testing.T) {
 func TestPreviewLineNumbersAreNotSelectable(t *testing.T) {
 	tmp := t.TempDir()
 	codePath := filepath.Join(tmp, "sample.go")
-	csvPath := filepath.Join(tmp, "data.csv")
 	xlsxPath := filepath.Join(tmp, "sheet.xlsx")
 	jsonPath := filepath.Join(tmp, "config.json")
 	_ = os.WriteFile(codePath, []byte("package main\n"), 0o644)
-	_ = os.WriteFile(csvPath, []byte("a,b\n1,2\n"), 0o644)
 	_ = os.WriteFile(xlsxPath, []byte("PK\x03\x04dummy"), 0o644)
 	_ = os.WriteFile(jsonPath, []byte(`{"a":1}`), 0o644)
 
@@ -881,17 +890,6 @@ func TestPreviewLineNumbersAreNotSelectable(t *testing.T) {
 	}
 	if strings.Contains(codeHTML, "ln.textContent") {
 		t.Fatalf("sonar.code HTML should not render line numbers as selectable DOM text nodes")
-	}
-
-	tableHTML := fetchHTML(csvPath)
-	for _, want := range []string{
-		"-webkit-user-select: none; user-select: none;",
-		"th.rn::before, td.rn::before { content: attr(data-rn); }",
-		"td0.dataset.rn = String(item.origIdx);",
-	} {
-		if !strings.Contains(tableHTML, want) {
-			t.Fatalf("sonar.table HTML missing %q", want)
-		}
 	}
 
 	excelHTML := fetchHTML(xlsxPath)

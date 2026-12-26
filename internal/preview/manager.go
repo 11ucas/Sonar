@@ -43,6 +43,7 @@ const (
 	KindNativeVideo                // Built-in native MyGo video player replacing the legacy media video branch
 	KindNativeAudio                // Built-in native MyGo audio player replacing the legacy media audio WebView
 	KindNativeMarkdown             // Built-in native MyGo Markdown preview, rich-text editor and source editor
+	KindNativeTable                // Built-in native MyGo CSV/TSV table preview replacing the sonar.table WebView plugin
 )
 
 // ReadonlyDataPluginIDs are the built-in data-display plugins that are
@@ -833,7 +834,6 @@ func (m *Manager) startServer() error {
 	mux.HandleFunc("/api/file/state", m.handleFileState)
 	mux.HandleFunc("/api/file/relative", m.handleFileRelative)
 	mux.HandleFunc("/api/cache/progress", m.handleCacheProgress)
-	mux.HandleFunc("/api/csv/parse", m.handleCSVParse)
 	mux.HandleFunc("/api/excel/meta", m.handleExcelMeta)
 	mux.HandleFunc("/api/excel/sheet", m.handleExcelSheet)
 	mux.HandleFunc("/api/word/meta", m.handleWordMeta)
@@ -910,17 +910,21 @@ func (m *Manager) checkFileToken(r *http.Request) (ActiveTarget, bool) {
 	if tok == "" {
 		tok = r.Header.Get("X-Sonar-File")
 	}
-	if tok == "" {
+	return m.targetByToken(tok)
+}
+
+func (m *Manager) targetByToken(token string) (ActiveTarget, bool) {
+	if token == "" {
 		return ActiveTarget{}, false
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if m.targets != nil {
-		if at, ok := m.targets[tok]; ok {
+		if at, ok := m.targets[token]; ok {
 			return at, true
 		}
 	}
-	if tok == m.active.Token {
+	if token == m.active.Token {
 		return m.active, true
 	}
 	return ActiveTarget{}, false
@@ -1464,65 +1468,6 @@ func (m *Manager) ensureLocalOrConfirm(w http.ResponseWriter, r *http.Request, a
 		return "", false
 	}
 	return localPath, true
-}
-
-func (m *Manager) handleCSVParse(w http.ResponseWriter, r *http.Request) {
-	active, ok := m.checkFileToken(r)
-	if !ok {
-		http.Error(w, "invalid file token", http.StatusForbidden)
-		return
-	}
-	p, ok := m.reg.Get(active.HostID)
-	if !ok {
-		http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
-		return
-	}
-
-	maxBytes := int64(defaultCSVMaxBytes)
-	if v, err := strconv.ParseInt(r.URL.Query().Get("maxBytes"), 10, 64); err == nil && v > 0 {
-		maxBytes = v
-	}
-	if maxBytes > hardCSVMaxBytes {
-		maxBytes = hardCSVMaxBytes
-	}
-
-	var forcedSep rune
-	switch r.URL.Query().Get("delimiter") {
-	case ",":
-		forcedSep = ','
-	case ";":
-		forcedSep = ';'
-	case "\t", "tab":
-		forcedSep = '\t'
-	default:
-		if strings.EqualFold(active.Entry.Ext, ".tsv") {
-			forcedSep = '\t'
-		}
-	}
-
-	rc, totalSize, err := p.OpenRead(r.Context(), active.Path, provider.ReadRange{Offset: 0, Length: maxBytes + 1})
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	defer rc.Close()
-
-	raw, err := io.ReadAll(io.LimitReader(rc, maxBytes+1))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	truncated := int64(len(raw)) > maxBytes || (totalSize > 0 && int64(len(raw)) < totalSize)
-	if int64(len(raw)) > maxBytes {
-		raw = raw[:maxBytes]
-	}
-	if totalSize <= 0 {
-		totalSize = int64(len(raw))
-	}
-
-	resp := ParseCSVBytes(raw, totalSize, forcedSep, truncated)
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(resp)
 }
 
 func (m *Manager) handleExcelMeta(w http.ResponseWriter, r *http.Request) {
@@ -2442,14 +2387,6 @@ const previewSDKJS = `(function() {
         err.status = res.status;
         throw err;
       }
-      return res.json();
-    },
-    async parseCSV(opts = {}) {
-      const q = {};
-      if (opts.maxBytes) q.maxBytes = String(opts.maxBytes);
-      if (opts.delimiter) q.delimiter = opts.delimiter;
-      const res = await fetch(authURL("/api/csv/parse", q));
-      if (!res.ok) throw new Error(await res.text());
       return res.json();
     },
     async getExcelMeta(confirm = false) {

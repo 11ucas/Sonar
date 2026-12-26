@@ -44,6 +44,7 @@ func (pt *PreviewTab) destroyWebView() {
 	pt.destroyNativeVideo()
 	pt.destroyNativeAudio()
 	pt.resetNativeMarkdown()
+	pt.resetNativeTable()
 	if pt.command != nil {
 		_ = pt.command.cancelRun()
 	}
@@ -98,6 +99,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	pt.destroyNativeVideo()
 	pt.destroyNativeAudio()
 	pt.resetNativeMarkdown()
+	pt.resetNativeTable()
 	hadPrev := pt.Path != ""
 	pt.stopMetaTimer()
 	pt.MetaLoading = false
@@ -286,6 +288,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 			a.startNativeAudioLoad(pt, ent, gen)
 		} else if plan.Kind == preview.KindNativeMarkdown {
 			a.startNativeMarkdownLoad(pt, ent, gen)
+		} else if plan.Kind == preview.KindNativeTable {
+			a.startNativeTableLoad(pt, ent, gen)
 		} else if strings.HasPrefix(ent.MimeType, "text/") || ent.MimeType == "application/json" {
 			if p, ok := a.eng.Registry.Get(ent.HostID); ok {
 				if rc, _, err := p.OpenRead(context.Background(), ent.Path, provider.ReadRange{Length: 8192}); err == nil {
@@ -335,6 +339,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 		a.startNativeAudioLoad(pt, ent, gen)
 	} else if plan.Kind == preview.KindNativeMarkdown {
 		a.startNativeMarkdownLoad(pt, ent, gen)
+	} else if plan.Kind == preview.KindNativeTable {
+		a.startNativeTableLoad(pt, ent, gen)
 	} else if pt.needsWebView() {
 		a.ensureTabWebView(pt)
 	}
@@ -375,6 +381,9 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 				if pt.Plan.Kind == preview.KindNativeVideo && upgradedPlan.Kind != preview.KindNativeVideo {
 					pt.destroyNativeVideo()
 				}
+				if pt.Plan.Kind == preview.KindNativeTable && upgradedPlan.Kind != preview.KindNativeTable {
+					pt.resetNativeTable()
+				}
 				pt.Plan = *upgradedPlan
 				a.maybeEnterDevModeDefaultEdit(dirTab, pt)
 				if pt.Plan.Kind == preview.KindNativeImage {
@@ -387,6 +396,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 					a.startNativeAudioLoad(pt, resolvedEnt, gen)
 				} else if pt.Plan.Kind == preview.KindNativeMarkdown {
 					a.startNativeMarkdownLoad(pt, resolvedEnt, gen)
+				} else if pt.Plan.Kind == preview.KindNativeTable {
+					a.startNativeTableLoad(pt, resolvedEnt, gen)
 				} else if pt.needsWebView() {
 					a.ensureTabWebView(pt)
 				}

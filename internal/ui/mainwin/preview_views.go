@@ -242,7 +242,7 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 		// Readonly data-display, archive, image, native, and metadata-only folder/archive
 		// previews have no top toolbar.
 		if act != nil && act.Plan.Entry.Path != "" {
-			if !a.previewUsesFloatingActions(act) && !a.previewTabIsMetadataOnly(act) {
+			if (!a.previewUsesFloatingActions(act) || act.Plan.Kind == preview.KindNativeTable) && !a.previewTabIsMetadataOnly(act) {
 				a.viewPreviewUnifiedToolbar(c, dirTab, pane, act)
 			}
 		}
@@ -578,6 +578,8 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 				a.viewPreviewNativeVideo(c, dirTab, pt)
 			} else if pt.Plan.Kind == preview.KindNativeAudio {
 				a.viewPreviewNativeAudio(c, pt)
+			} else if pt.Plan.Kind == preview.KindNativeTable {
+				a.viewPreviewNativeTable(c, dirTab, pt)
 			} else if pt.needsWebView() && (a.win != nil || a.testPreviewWebView != nil) {
 				var wv ui.NativeWebView
 				if a.win != nil {
@@ -622,7 +624,7 @@ func (a *App) previewUsesFloatingActions(pt *PreviewTab) bool {
 	if pt == nil || pt.Plan.Entry.Path == "" || a.previewTabIsMetadataOnly(pt) {
 		return false
 	}
-	if pt.Plan.Kind == preview.KindNative || pt.Plan.Kind == preview.KindNativeImage {
+	if pt.Plan.Kind == preview.KindNative || pt.Plan.Kind == preview.KindNativeImage || pt.Plan.Kind == preview.KindNativeTable {
 		return true
 	}
 	if pt.Plan.Entry.IsDir {
@@ -663,7 +665,7 @@ func (a *App) previewFloatingActionsVisible(dirTab *Tab, pt *PreviewTab) bool {
 	if pt.Plan.Kind == preview.KindIncompatible {
 		return false
 	}
-	return pt.needsWebView() || pt.ShowInspector || pt.Plan.Kind == preview.KindNative || pt.Plan.Kind == preview.KindNativeImage
+	return pt.needsWebView() || pt.ShowInspector || pt.Plan.Kind == preview.KindNative || pt.Plan.Kind == preview.KindNativeImage || pt.Plan.Kind == preview.KindNativeTable
 }
 
 func (a *App) isNativeOnlyFloatingPreview(pt *PreviewTab) bool {

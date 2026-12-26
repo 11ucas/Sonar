@@ -5701,6 +5701,9 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if c.FocusTakesText() || a.nativeVideoHasFocus(c) || a.nativeAudioHasFocus(c) {
 		return
 	}
+	if a.handleNativeTableCopyShortcut(c) {
+		return
+	}
 
 	t := a.curTab()
 
