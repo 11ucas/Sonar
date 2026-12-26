@@ -186,18 +186,27 @@ func prepareFontStage(extraDirs []string) (shareDir string, cleanup func(), err 
 	return shareDir, cleanup, nil
 }
 
-// fontPriority puts likely CJK-capable fonts first in the staged directory.
+// fontPriority puts Simplified-Chinese-capable fonts first in the staged
+// directory, then other CJK fonts, then everything else.
 func fontPriority(name string) int {
 	lower := strings.ToLower(name)
 	for _, key := range []string{
-		"simsun", "simhei", "simkai", "simfang", "msyh", "yahei", "deng",
-		"mingliu", "msjh", "songti", "pingfang", "stheit", "hiragino",
-		"arial unicode", "unicode", "noto", "sourcehan", "wenquanyi", "wqy",
-		"uming", "ukai", "cjk", "gothic", "mincho", "malgun", "batang", "gulim",
+		"msyh", "yahei", "simsun", "simhei", "simkai", "simfang", "deng",
+		"songti", "pingfang", "stheit", "hiragino", "arial unicode",
+		"source han", "sourcehan", "noto sans sc", "noto sans cjk",
+		"noto serif cjk", "wenquanyi", "wqy", "uming", "ukai", "heiti",
 	} {
 		if strings.Contains(lower, key) {
 			return 0
 		}
 	}
-	return 1
+	for _, key := range []string{
+		"unicode", "noto", "cjk", "mingliu", "msjh", "msgothic", "gothic",
+		"mincho", "malgun", "gulim", "batang",
+	} {
+		if strings.Contains(lower, key) {
+			return 1
+		}
+	}
+	return 2
 }
