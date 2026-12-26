@@ -724,7 +724,8 @@ type App struct {
 	// v0.3 Add Remote Host modal state
 	addHostOpen              bool
 	addHostMode              string // "add" | "edit"
-	addHostKind              string // "daemon" | "ssh" | "smb" | "webdav" | "s3"
+	addHostKind              string // "daemon" | "ssh" | "smb" | "webdav" | "s3" | "netloc" | "unc"
+	addHostNetworkKind       string // last selected network type: ssh | smb | webdav | netloc
 	addHostIsRelay           bool
 	addHostFromSettings      bool
 	addHostEditID            provider.HostID

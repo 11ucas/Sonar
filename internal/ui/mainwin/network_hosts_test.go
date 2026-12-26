@@ -19,6 +19,7 @@ func TestAddDeviceModalSMBAndWebDAVFieldsValidationAndLocalization(t *testing.T)
 	tt := ui.NewTester(app.View, 1280, 920)
 	tt.Frame()
 
+	clickAccessRole(t, tt, ui.RoleRadio, app.t("remote.network_location"))
 	clickAccessRole(t, tt, ui.RoleRadio, app.t("remote.smb"))
 	if app.addHostKind != "smb" {
 		t.Fatalf("expected addHostKind=smb, got %q", app.addHostKind)
