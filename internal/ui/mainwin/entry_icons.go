@@ -12,7 +12,7 @@ import (
 )
 
 func (a *App) viewFileIcon(c *ui.Context, ent provider.Entry, displaySize float32, pixelSize int) {
-	if a.usesNativeFileIcon(ent) {
+	if a.usesNativeAppIcon(ent) {
 		if asset := a.thumbs.GetFileIcon(ent.Path, ent.ModTime.UnixNano(), pixelSize, a.win == nil); asset != nil && asset.Bitmap != nil {
 			ui.Image(c, asset.Bitmap).Size(displaySize, displaySize).Fit(ui.Contain).Shrink(0)
 			return
@@ -24,9 +24,8 @@ func (a *App) viewFileIcon(c *ui.Context, ent provider.Entry, displaySize float3
 			return
 		}
 	}
-	fallbackSize := min(displaySize, 30)
 	ui.Box(c).Size(displaySize, displaySize).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Image(c, entryIcon(ent)).Size(fallbackSize, fallbackSize)
+		ui.Image(c, entryIcon(ent)).Size(displaySize, displaySize)
 	})
 }
 

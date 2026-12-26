@@ -232,7 +232,7 @@ func (a *App) viewGridTile(c *ui.Context, spec gridTileSpec) {
 }
 
 func (a *App) viewGridFileIcon(c *ui.Context, ent provider.Entry) {
-	if a.usesNativeFileIcon(ent) {
+	if a.usesNativeAppIcon(ent) {
 		if asset := a.thumbs.GetFileIcon(ent.Path, ent.ModTime.UnixNano(), 128, a.win == nil); asset != nil && asset.Bitmap != nil {
 			ui.Image(c, asset.Bitmap).Size(gridIconSize, gridIconSize).Fit(ui.Contain).Shrink(0)
 			return
