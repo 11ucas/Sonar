@@ -186,12 +186,12 @@ func (a *App) viewNativePDFCanvasDraw(p *ui.Painter, r ui.Rect, pt *PreviewTab, 
 		dest := ui.Rect{X: r.X + px, Y: r.Y + py, W: pw, H: ph}
 		pg := &st.pages[i]
 		// Soft page shadow + paper sheet.
-		p.Fill(ui.Rect{X: dest.X + 1, Y: dest.Y + 3, W: dest.W, H: dest.H}, ui.RGBA(0, 0, 0, 34), 3)
-		p.Fill(dest, ui.RGBA(255, 255, 255, 255), 2)
+		p.Fill(ui.Rect{X: dest.X + 1, Y: dest.Y + 3, W: dest.W, H: dest.H}, ui.RGBA(0, 0, 0, 34.0/255.0), 3)
+		p.Fill(dest, ui.RGBA(255, 255, 255, 1), 2)
 		if pg.bmp != nil {
 			p.Image(pg.bmp, dest, ui.FillBox)
 		} else {
-			p.Fill(dest, ui.RGBA(128, 128, 128, 24), 2)
+			p.Fill(dest, ui.RGBA(128, 128, 128, 24.0/255.0), 2)
 			if pg.failed {
 				p.Text(dest.X+14, dest.Y+28, a.tf("preview.pdf_page_failed", i+1), 12, a.palette.TextMuted)
 			}
@@ -204,7 +204,7 @@ func (a *App) viewNativePDFCanvasDraw(p *ui.Painter, r ui.Rect, pt *PreviewTab, 
 					Y: dest.Y + float32(rr.Y)*st.scale,
 					W: float32(rr.W) * st.scale,
 					H: float32(rr.H) * st.scale,
-				}, ui.RGBA(76, 123, 240, 88), 1)
+				}, ui.RGBA(76, 123, 240, 88.0/255.0), 1)
 			}
 		}
 		// Search match highlights.
@@ -214,9 +214,9 @@ func (a *App) viewNativePDFCanvasDraw(p *ui.Painter, r ui.Rect, pt *PreviewTab, 
 					continue
 				}
 				m := st.searchMatches[mi]
-				col := ui.RGBA(255, 196, 0, 105)
+				col := ui.RGBA(255, 196, 0, 105.0/255.0)
 				if mi == st.searchIdx {
-					col = ui.RGBA(76, 123, 240, 130)
+					col = ui.RGBA(76, 123, 240, 130.0/255.0)
 				}
 				for _, rr := range m.rects {
 					p.Fill(ui.Rect{
@@ -325,7 +325,7 @@ func (a *App) viewNativePDFThumbs(c *ui.Context, pt *PreviewTab, st *nativePDFSt
 							ui.Image(c, pg.thumb).Fit(ui.Contain).Fill()
 						})
 					} else {
-						thumbBox = thumbBox.Background(ui.RGBA(128, 128, 128, 22)).Radius(3)
+						thumbBox = thumbBox.Background(ui.RGBA(128, 128, 128, 22.0/255.0)).Radius(3)
 					}
 					ui.Text(c, label).Font("DejaVu Sans Mono").FontSize(10.5).TextColor(a.palette.TextMuted)
 				})
