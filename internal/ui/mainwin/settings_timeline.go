@@ -10,12 +10,10 @@ import (
 	"strings"
 	"time"
 
-	lg "github.com/11ucas/mygo-liquid-glass"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/oplog"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/store"
-	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,6 +33,7 @@ type timelineFilterState struct {
 	Source string
 	Action string
 	Result string
+	Query  string
 }
 
 type timelineSelectOption struct {
@@ -81,11 +80,15 @@ func timelineIsLocalHost(hostID string) bool {
 func timelineStoreFilter(f timelineFilterState, limit, offset int) store.OperationFilter {
 	source := ""
 	host := strings.TrimSpace(f.HostID)
+	excludeHost := ""
 	switch f.Source {
 	case timelineSourceLocal, timelineSourceSSH:
 		source = store.OperationSourceFileops
 		if f.Source == timelineSourceLocal && host == "" {
 			host = string(provider.LocalHostID)
+		}
+		if f.Source == timelineSourceSSH && host == "" {
+			excludeHost = string(provider.LocalHostID)
 		}
 	case timelineSourceTransfer:
 		source = store.OperationSourceTransfer
@@ -97,12 +100,14 @@ func timelineStoreFilter(f timelineFilterState, limit, offset int) store.Operati
 		source = store.OperationSourceMCP
 	}
 	return store.OperationFilter{
-		Source: source,
-		HostID: host,
-		Action: strings.TrimSpace(f.Action),
-		Result: strings.ToLower(strings.TrimSpace(f.Result)),
-		Limit:  limit,
-		Offset: offset,
+		Source:        source,
+		HostID:        host,
+		ExcludeHostID: excludeHost,
+		Action:        strings.TrimSpace(f.Action),
+		Result:        strings.ToLower(strings.TrimSpace(f.Result)),
+		Query:         strings.TrimSpace(f.Query),
+		Limit:         limit,
+		Offset:        offset,
 	}
 }
 
@@ -132,6 +137,12 @@ func timelineMatchesFilter(rec store.OperationRecord, f timelineFilterState) boo
 	}
 	if f.Result != "" && strings.ToLower(rec.Result) != strings.ToLower(f.Result) {
 		return false
+	}
+	if q := strings.ToLower(strings.TrimSpace(f.Query)); q != "" {
+		if !strings.Contains(strings.ToLower(rec.Path), q) &&
+			!strings.Contains(strings.ToLower(rec.ParamsSummary), q) {
+			return false
+		}
 	}
 	return true
 }
@@ -429,7 +440,8 @@ func (a *App) timelineResultOptions() []timelineSelectOption {
 
 func (a *App) timelineHasAnyFilter() bool {
 	return a.timelineFilter.HostID != "" || a.timelineFilter.Source != "" ||
-		a.timelineFilter.Action != "" || a.timelineFilter.Result != ""
+		a.timelineFilter.Action != "" || a.timelineFilter.Result != "" ||
+		strings.TrimSpace(a.timelineFilter.Query) != ""
 }
 
 func (a *App) timelineFilterCount() int {
@@ -446,6 +458,9 @@ func (a *App) timelineFilterCount() int {
 	if a.timelineFilter.Result != "" {
 		n++
 	}
+	if strings.TrimSpace(a.timelineFilter.Query) != "" {
+		n++
+	}
 	return n
 }
 
@@ -456,9 +471,12 @@ func (a *App) enterOperationTimeline() {
 		return
 	}
 	a.clearTimelineSelection()
+	a.timelineDrawer = nil
 	a.timelineFeedback = ""
 	a.timelineFeedbackErr = false
 	a.timelineSelectOpen = map[string]*bool{}
+	a.timelinePage = 1
+	a.timelineScroll.Y = 0
 	a.RefreshOperationTimeline()
 }
 
@@ -470,7 +488,7 @@ func (a *App) OpenOperationTimeline() {
 	a.OpenSettingsModal(SettingsTabTimeline)
 }
 
-// RefreshOperationTimeline reloads the first page and refreshes the selected detail.
+// RefreshOperationTimeline reloads the current page and refreshes the selected drawer record.
 func (a *App) RefreshOperationTimeline() {
 	if a == nil {
 		return
@@ -478,7 +496,11 @@ func (a *App) RefreshOperationTimeline() {
 	if !a.timelineHostsLoaded {
 		a.refreshTimelineHosts()
 	}
-	a.loadTimeline(true)
+	page := a.timelinePage
+	if page < 1 {
+		page = 1
+	}
+	a.loadTimelinePage(page)
 	if a.timelineSelectedID != 0 {
 		if !a.selectTimelineRecord(a.timelineSelectedID) {
 			a.clearTimelineSelection()
@@ -486,24 +508,46 @@ func (a *App) RefreshOperationTimeline() {
 	}
 }
 
-func (a *App) loadTimeline(reset bool) {
+func (a *App) timelinePageCount() int {
+	pages := (a.timelineTotal + timelinePageSize - 1) / timelinePageSize
+	if pages < 1 {
+		return 1
+	}
+	return pages
+}
+
+func (a *App) loadTimelinePage(page int) {
 	if a == nil {
 		return
 	}
-	if reset {
-		a.timelineRows = nil
-		a.timelineOffset = 0
-		a.timelineHasMore = false
-		a.timelineErr = ""
-	}
 	a.timelineLoaded = true
+	if page < 1 {
+		page = 1
+	}
 	if a.eng == nil {
+		a.timelineRows = nil
+		a.timelineTotal = 0
+		a.timelinePage = 1
 		a.timelineErr = a.t("timeline.unavailable")
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	records, err := a.eng.ListOperationLogs(ctx, timelineStoreFilter(a.timelineFilter, timelinePageSize, a.timelineOffset))
+	baseFilter := timelineStoreFilter(a.timelineFilter, 0, 0)
+	total, err := a.eng.CountOperationLogs(ctx, baseFilter)
+	if err != nil {
+		a.timelineErr = err.Error()
+		return
+	}
+	totalPages := (total + timelinePageSize - 1) / timelinePageSize
+	if totalPages < 1 {
+		totalPages = 1
+	}
+	if page > totalPages {
+		page = totalPages
+	}
+	filter := timelineStoreFilter(a.timelineFilter, timelinePageSize, (page-1)*timelinePageSize)
+	records, err := a.eng.ListOperationLogs(ctx, filter)
 	if err != nil {
 		a.timelineErr = err.Error()
 		return
@@ -514,17 +558,32 @@ func (a *App) loadTimeline(reset bool) {
 			matched = append(matched, rec)
 		}
 	}
-	a.timelineRows = append(a.timelineRows, matched...)
-	a.timelineOffset += len(records)
-	a.timelineHasMore = len(records) >= timelinePageSize
+	a.timelineRows = matched
+	a.timelineTotal = total
+	a.timelinePage = page
+	a.timelineErr = ""
 }
 
-// LoadMoreOperationTimeline appends the next page of records.
-func (a *App) LoadMoreOperationTimeline() {
-	if a == nil || !a.timelineHasMore {
-		return
+// SetOperationTimelinePage jumps to a 1-based page of matching records.
+// It returns false when the requested page is already showing.
+func (a *App) SetOperationTimelinePage(page int) bool {
+	if a == nil {
+		return false
 	}
-	a.loadTimeline(false)
+	pages := a.timelinePageCount()
+	if page < 1 {
+		page = 1
+	}
+	if page > pages {
+		page = pages
+	}
+	if page == a.timelinePage && a.timelineLoaded {
+		return false
+	}
+	a.clearTimelineSelection()
+	a.timelineScroll.Y = 0
+	a.loadTimelinePage(page)
+	return true
 }
 
 // OperationTimelineRecords returns the currently loaded timeline rows.
@@ -550,19 +609,40 @@ func (a *App) SetOperationTimelineFilter(hostID, source, action, result string) 
 		Source: normalizeTimelineSource(source),
 		Action: strings.TrimSpace(action),
 		Result: strings.ToLower(strings.TrimSpace(result)),
+		Query:  a.timelineFilter.Query,
 	}
 	a.clearTimelineSelection()
+	a.timelineScroll.Y = 0
 	if a.timelineLoaded {
-		a.loadTimeline(true)
+		a.loadTimelinePage(1)
 	}
 }
 
-// ClearOperationTimelineFilters resets all filters and reloads when loaded.
+// SetOperationTimelineSearch updates the filename/path search query while
+// preserving the structured filters and reloads when the page is loaded.
+func (a *App) SetOperationTimelineSearch(query string) {
+	if a == nil {
+		return
+	}
+	a.timelineFilter.Query = query
+	a.clearTimelineSelection()
+	a.timelineScroll.Y = 0
+	if a.timelineLoaded {
+		a.loadTimelinePage(1)
+	}
+}
+
+// ClearOperationTimelineFilters resets all filters and search, then reloads.
 func (a *App) ClearOperationTimelineFilters() {
 	if a == nil {
 		return
 	}
-	a.SetOperationTimelineFilter("", "", "", "")
+	a.timelineFilter = timelineFilterState{}
+	a.clearTimelineSelection()
+	a.timelineScroll.Y = 0
+	if a.timelineLoaded {
+		a.loadTimelinePage(1)
+	}
 }
 
 // SelectOperationTimeline selects one operation for the detail pane and loads its batch.
@@ -593,6 +673,7 @@ func (a *App) selectTimelineRecord(id int64) bool {
 	a.timelineSelectedID = rec.ID
 	copyRec := rec
 	a.timelineSelected = &copyRec
+	a.timelineTechOpen = false
 	a.timelineBatchRows = nil
 	a.timelineBatchErr = ""
 	if strings.TrimSpace(rec.BatchID) != "" {
@@ -617,6 +698,7 @@ func (a *App) ClearOperationTimelineSelection() {
 func (a *App) clearTimelineSelection() {
 	a.timelineSelectedID = 0
 	a.timelineSelected = nil
+	a.timelineTechOpen = false
 	a.timelineBatchRows = nil
 	a.timelineBatchErr = ""
 }
@@ -963,420 +1045,4 @@ func (a *App) RollbackTimelineBatch(batchID string) (oplog.RollbackResult, error
 	a.setTimelineFeedback(msg, danger)
 	a.RefreshOperationTimeline()
 	return res, err
-}
-
-// ---- Timeline UI ----
-
-func (a *App) viewSettingsTimeline(c *ui.Context) {
-	p := a.palette
-	if !a.timelineLoaded && a.timelineErr == "" {
-		a.RefreshOperationTimeline()
-	}
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).FillWidth().Padding(4, 28, 10, 28).AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Text(c, a.t("timeline.desc")).FontSize(12).TextColor(p.TextMuted).Grow(1)
-			if a.timelineHasAnyFilter() {
-				clearBtn := a.glassButton(c, "timeline-clear-filters", a.t("timeline.clear_filters"), glassControlNeutral, nil, true)
-				if clearBtn.Clicked() {
-					a.ClearOperationTimelineFilters()
-				}
-			}
-			refreshBtn := a.glassButton(c, "timeline-refresh", a.t("timeline.refresh"), glassControlNeutral, theme.IconRefresh, true)
-			if refreshBtn.Clicked() {
-				a.RefreshOperationTimeline()
-			}
-		})
-		ui.Scroll(c.Key("timeline-scroll")).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(0, 28, 22, 28).Gap(12).Children(func() {
-				a.viewTimelineFilters(c)
-				if a.timelineFeedback != "" {
-					a.viewTimelineFeedback(c)
-				}
-				if a.timelineErr != "" {
-					a.viewTimelineLazyError(c)
-				}
-				if a.timelineSelected != nil {
-					a.viewTimelineDetail(c)
-				}
-				a.viewTimelineList(c)
-			})
-		})
-	})
-}
-
-func (a *App) viewTimelineFilters(c *ui.Context) {
-	p := a.palette
-	ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Padding(11, 14).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.End).Children(func() {
-			a.viewTimelineFilterSelect(c, "host", a.t("timeline.filter_host"), a.timelineFilter.HostID, a.timelineHostOptions(), 150)
-			a.viewTimelineFilterSelect(c, "source", a.t("timeline.filter_source"), a.timelineFilter.Source, a.timelineSourceOptions(), 138)
-			a.viewTimelineFilterSelect(c, "action", a.t("timeline.filter_action"), a.timelineFilter.Action, a.timelineActionOptions(), 140)
-			a.viewTimelineFilterSelect(c, "result", a.t("timeline.filter_result"), a.timelineFilter.Result, a.timelineResultOptions(), 124)
-		})
-	})
-}
-
-func (a *App) viewTimelineFilterSelect(c *ui.Context, key, label, current string, options []timelineSelectOption, width float32) {
-	p := a.palette
-	if a.timelineSelectOpen == nil {
-		a.timelineSelectOpen = map[string]*bool{}
-	}
-	openPtr := a.timelineSelectOpen[key]
-	if openPtr == nil {
-		openPtr = new(bool)
-		a.timelineSelectOpen[key] = openPtr
-	}
-	opts := make([]lg.SelectOption, 0, len(options)+1)
-	found := false
-	for _, opt := range options {
-		opts = append(opts, lg.SelectOption{Value: opt.Value, Label: opt.Label})
-		if opt.Value == current {
-			found = true
-		}
-	}
-	if !found && current != "" {
-		opts = append(opts, lg.SelectOption{Value: current, Label: current})
-	}
-	val := current
-	ui.Column(c).Gap(4).Children(func() {
-		ui.Text(c, label).FontSize(10.5).FontWeight(500).TextColor(p.TextMuted)
-		a.glassSelect(c, "timeline-filter:"+key, &val, opts, width, label, nil, func(open bool) {
-			*openPtr = open
-		})
-	})
-	if val == current {
-		return
-	}
-	switch key {
-	case "host":
-		a.SetOperationTimelineFilter(val, a.timelineFilter.Source, a.timelineFilter.Action, a.timelineFilter.Result)
-	case "source":
-		a.SetOperationTimelineFilter(a.timelineFilter.HostID, val, a.timelineFilter.Action, a.timelineFilter.Result)
-	case "action":
-		a.SetOperationTimelineFilter(a.timelineFilter.HostID, a.timelineFilter.Source, val, a.timelineFilter.Result)
-	case "result":
-		a.SetOperationTimelineFilter(a.timelineFilter.HostID, a.timelineFilter.Source, a.timelineFilter.Action, val)
-	}
-}
-
-func (a *App) viewTimelineFeedback(c *ui.Context) {
-	p := a.palette
-	border := p.AccentSuccess.Alpha(0.45)
-	textColor := p.TextPrimary
-	icon := theme.IconCheck
-	iconColor := p.AccentSuccess
-	if a.timelineFeedbackErr {
-		border = p.AccentDanger.Alpha(0.45)
-		textColor = p.AccentDanger
-		icon = theme.IconWarning
-		iconColor = p.AccentDanger
-	}
-	ui.Row(c.Key("timeline-feedback")).FillWidth().Padding(10, 12).Radius(8).Background(p.BgCanvas).
-		Border(1, border).AlignItems(ui.Start).Gap(8).Children(func() {
-		ui.Icon(c, icon).Size(14, 14).TextColor(iconColor)
-		ui.Text(c, a.timelineFeedback).FontSize(12).TextColor(textColor).Grow(1)
-	})
-}
-
-func (a *App) viewTimelineLazyError(c *ui.Context) {
-	p := a.palette
-	ui.Row(c.Key("timeline-error")).FillWidth().Padding(10, 12).Radius(8).Background(p.BgCanvas).
-		Border(1, p.AccentDanger.Alpha(0.45)).AlignItems(ui.Center).Gap(8).Children(func() {
-		ui.Icon(c, theme.IconWarning).Size(14, 14).TextColor(p.AccentDanger)
-		ui.Text(c, a.tf("timeline.load_error", a.timelineErr)).FontSize(12).TextColor(p.AccentDanger).Grow(1)
-		retryBtn := a.glassButton(c, "timeline-error-retry", a.t("timeline.retry_load"), glassControlNeutral, nil, true)
-		if retryBtn.Clicked() {
-			a.RefreshOperationTimeline()
-		}
-	})
-}
-
-func (a *App) viewTimelineDetailField(c *ui.Context, label, value string) {
-	p := a.palette
-	if strings.TrimSpace(value) == "" {
-		value = a.t("timeline.detail_none")
-	}
-	ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(10).Children(func() {
-		ui.Text(c, label).Width(92).FontSize(11.5).TextColor(p.TextMuted).Shrink(0)
-		ui.Text(c, value).FontSize(11.5).TextColor(p.TextPrimary).Grow(1).MinWidth(0).Selectable()
-	})
-}
-
-func (a *App) viewTimelineDetail(c *ui.Context) {
-	rec := *a.timelineSelected
-	p := a.palette
-	ui.Column(c.Key("timeline-detail")).FillWidth().Radius(10).Background(p.BgCanvas).
-		Border(1, p.BorderStrong).Padding(14).Gap(9).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Icon(c, theme.IconClock).Size(15, 15).TextColor(p.TechBlue)
-			ui.Text(c, a.t("timeline.detail_title")).FontSize(13.5).FontWeight(600).TextColor(p.TextPrimary).Grow(1)
-			closeBtn := a.glassIconButton(c, "timeline-detail-close", a.t("timeline.detail_close"), theme.IconClose, 26)
-			if closeBtn.Clicked() {
-				a.clearTimelineSelection()
-			}
-		})
-		a.viewTimelineDetailField(c, a.t("timeline.detail_action"), a.timelineActionLabel(rec.Action))
-		a.viewTimelineDetailField(c, a.t("timeline.detail_source"), a.timelineRecordSourceLabel(rec))
-		a.viewTimelineDetailField(c, a.t("timeline.detail_host"), a.timelineHostLabel(rec.HostID))
-		timeText := a.t("timeline.detail_none")
-		if !rec.Timestamp.IsZero() {
-			timeText = rec.Timestamp.Local().Format("2006-01-02 15:04:05")
-		}
-		a.viewTimelineDetailField(c, a.t("timeline.detail_time"), timeText)
-		a.viewTimelineDetailField(c, a.t("timeline.detail_result"), a.timelineResultLabel(rec.Result))
-		a.viewTimelineDetailField(c, a.t("timeline.detail_path"), rec.Path)
-		a.viewTimelineDetailField(c, a.t("timeline.detail_summary"), rec.ParamsSummary)
-		batchText := rec.BatchID
-		if batchText == "" {
-			batchText = a.t("timeline.detail_none")
-		}
-		a.viewTimelineDetailField(c, a.t("timeline.detail_batch"), batchText)
-		stateLabel, stateColor := a.timelineUndoStateLabel(rec)
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Text(c, a.t("timeline.detail_undo_state")).Width(92).FontSize(11.5).TextColor(p.TextMuted).Shrink(0)
-			ui.Text(c, stateLabel).FontSize(11.5).FontWeight(600).TextColor(stateColor)
-		})
-		if strings.TrimSpace(rec.Reason) != "" {
-			a.viewTimelineDetailField(c, a.t("timeline.detail_reason"), rec.Reason)
-		}
-		meta := timelineMetaSummary(rec.MetaJSON)
-		if meta != "" {
-			a.viewTimelineDetailField(c, a.t("timeline.detail_meta"), meta)
-		}
-		if rec.UndoOf > 0 {
-			a.viewTimelineDetailField(c, a.t("timeline.detail_rollback"), a.tf("timeline.detail_rollback_of", rec.UndoOf))
-		}
-
-		allowed, reason, retry := a.timelineCanUndo(rec)
-		batchState := timelineBatchState{Reason: a.t("timeline.reason_batch_none")}
-		if rec.BatchID != "" {
-			batchState = a.timelineBatchUndoState(a.timelineBatchRows)
-		}
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			undoLabel := a.t("timeline.undo")
-			if retry {
-				undoLabel = a.t("timeline.retry_undo")
-			}
-			undoBtn := a.glassButton(c, fmt.Sprintf("timeline-undo:%d", rec.ID), undoLabel, glassControlAccent, theme.IconUndo, true).Disabled(!allowed)
-			if undoBtn.Clicked() {
-				a.RequestTimelineUndo(rec.ID)
-			}
-			if rec.BatchID != "" {
-				batchLabel := a.t("timeline.undo_batch")
-				if batchState.Retry {
-					batchLabel = a.t("timeline.retry_batch")
-				}
-				batchBtn := a.glassButton(c, "timeline-undo-batch:"+rec.BatchID, batchLabel, glassControlNeutral, theme.IconUndo, true).Disabled(batchState.Eligible == 0)
-				if batchBtn.Clicked() {
-					a.RequestTimelineBatchUndo(rec.BatchID)
-				}
-			}
-		})
-		if !allowed && reason != "" {
-			ui.Text(c, a.tf("timeline.reason_prefix", reason)).FontSize(11.5).TextColor(p.TextMuted)
-		}
-		if rec.BatchID != "" && batchState.Eligible == 0 && batchState.Reason != "" && batchState.Reason != reason {
-			ui.Text(c, a.tf("timeline.batch_disabled", batchState.Reason)).FontSize(11.5).TextColor(p.TextMuted)
-		}
-
-		if rec.BatchID != "" {
-			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, a.t("timeline.batch_title")).FontSize(12).FontWeight(600).TextColor(p.TextPrimary).Grow(1)
-				if len(a.timelineBatchRows) > 0 {
-					ui.Text(c, a.tf("timeline.detail_batch_count", len(a.timelineBatchRows))).FontSize(11).TextColor(p.TextMuted)
-				}
-			})
-			if a.timelineBatchErr != "" {
-				ui.Text(c, a.timelineBatchErr).FontSize(11.5).TextColor(p.AccentDanger)
-			}
-			for _, item := range a.timelineBatchRows {
-				a.viewTimelineBatchRow(c, item)
-			}
-		}
-	})
-}
-
-func (a *App) viewTimelineBatchRow(c *ui.Context, rec store.OperationRecord) {
-	p := a.palette
-	ui.Column(c).FillWidth().Padding(7, 9).Radius(7).Background(p.BgSidebar).Gap(2).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, a.timelineActionLabel(rec.Action)).FontSize(11.5).FontWeight(600).TextColor(p.TextPrimary).Shrink(0)
-			ui.Text(c, timelineRecordTitle(rec)).FontSize(11).TextColor(p.TextSecondary).SingleLine().TruncateMiddle().Grow(1).MinWidth(0)
-			stateLabel, stateColor := a.timelineUndoStateLabel(rec)
-			ui.Text(c, stateLabel).FontSize(10.5).TextColor(stateColor).Shrink(0)
-		})
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, a.timelineRecordSourceLabel(rec)).FontSize(10).TextColor(p.TextMuted).Shrink(0)
-			ui.Text(c, "·").FontSize(10).TextColor(p.TextMuted).Shrink(0)
-			ui.Text(c, a.timelineHostLabel(rec.HostID)).FontSize(10).TextColor(p.TextMuted).SingleLine().Shrink(0)
-			if !rec.Timestamp.IsZero() {
-				ui.Text(c, "·").FontSize(10).TextColor(p.TextMuted).Shrink(0)
-				ui.Text(c, rec.Timestamp.Local().Format("15:04:05")).Font("DejaVu Sans Mono").FontSize(10).TextColor(p.TextMuted).Shrink(0)
-			}
-		})
-		if allowed, reason, _ := a.timelineCanUndo(rec); !allowed && reason != "" {
-			ui.Text(c, a.tf("timeline.reason_prefix", reason)).FontSize(10.5).TextColor(p.TextMuted)
-		}
-	})
-}
-
-func (a *App) viewTimelineList(c *ui.Context) {
-	p := a.palette
-	if a.timelineErr != "" {
-		return
-	}
-	if len(a.timelineRows) == 0 {
-		filtered := a.timelineHasAnyFilter()
-		titleKey := "timeline.empty_title"
-		descKey := "timeline.empty_desc"
-		if filtered {
-			titleKey = "timeline.empty_filtered_title"
-			descKey = "timeline.empty_filtered_desc"
-		}
-		ui.Column(c.Key("timeline-empty")).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(8).Padding(24, 20).Children(func() {
-			ui.Box(c).Size(44, 44).Radius(13).Background(p.BgCanvas).Border(1, p.BorderSubtle).
-				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Icon(c, theme.IconClock).Size(21, 21).TextColor(p.TextMuted)
-			})
-			ui.Text(c, a.t(titleKey)).FontSize(14).FontWeight(600).TextColor(p.TextPrimary)
-			ui.Text(c, a.t(descKey)).FontSize(12).TextColor(p.TextMuted).TextAlign(ui.Center)
-			if filtered {
-				clearBtn := a.glassButton(c, "timeline-empty-clear", a.t("timeline.clear_filters"), glassControlNeutral, nil, true)
-				if clearBtn.Clicked() {
-					a.ClearOperationTimelineFilters()
-				}
-			}
-		})
-		return
-	}
-
-	now := time.Now()
-	groups := groupTimelineByDay(a.timelineRows, now, a.t("timeline.day_today"), a.t("timeline.day_yesterday"))
-	for _, group := range groups {
-		group := group
-		ui.Column(c.Key("timeline-day:" + group.Key)).FillWidth().Gap(6).Children(func() {
-			ui.Row(c).FillWidth().Padding(2, 2).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, group.Label).FontSize(11.5).FontWeight(600).TextColor(p.TextMuted)
-				ui.Box(c).Padding(1, 5).Radius(4).Background(p.BgKbd).Children(func() {
-					ui.Text(c, strconv.Itoa(len(group.Records))).FontSize(9.5).FontWeight(500).TextColor(p.TextMuted).SingleLine()
-				})
-			})
-			for _, rec := range group.Records {
-				a.viewTimelineRow(c, rec)
-			}
-		})
-	}
-	if a.timelineHasMore {
-		ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-			moreBtn := a.glassButton(c, "timeline-load-more", a.t("timeline.load_more"), glassControlNeutral, nil, true)
-			if moreBtn.Clicked() {
-				a.LoadMoreOperationTimeline()
-			}
-		})
-	}
-}
-
-func timelineActionIcon(action string) *ui.SVG {
-	switch action {
-	case fileops.OperationActionMove, fileops.OperationActionRename:
-		return theme.IconEdit
-	case fileops.OperationActionCopy:
-		return theme.IconCopy
-	case fileops.OperationActionTrash, fileops.OperationActionDeletePermanent:
-		return theme.IconTrash
-	case fileops.OperationActionMkdir:
-		return theme.IconFolderPlus
-	case fileops.OperationActionCreateFile:
-		return theme.IconFilePlus
-	case fileops.OperationActionOverwrite:
-		return theme.IconSave
-	case oplog.ActionTransfer:
-		return theme.IconArrowUpDown
-	case oplog.ActionRollback:
-		return theme.IconUndo
-	default:
-		return theme.IconClock
-	}
-}
-
-func (a *App) viewTimelineRow(c *ui.Context, rec store.OperationRecord) {
-	p := a.palette
-	selected := a.timelineSelected != nil && a.timelineSelected.ID == rec.ID
-	actionLabel := a.timelineActionLabel(rec.Action)
-	title := timelineRecordTitle(rec)
-	bg := p.BgCanvas
-	border := p.BorderSubtle
-	if selected {
-		bg = p.BgHover
-		border = p.BorderStrong
-	}
-	row := ui.Row(c.Key(fmt.Sprintf("timeline-row:%d", rec.ID))).FillWidth().Padding(10, 12).Gap(10).
-		AlignItems(ui.Start).Radius(9).Background(bg).Border(1, border).Cursor(ui.CursorPointer).
-		Role(ui.RoleButton).Label(a.tf("timeline.row_label", actionLabel, title))
-	if row.Hovered() {
-		row.Border(1, p.BorderStrong)
-	}
-	row.Children(func() {
-		iconColor := p.TextSecondary
-		if rec.Result == oplog.ResultFailed {
-			iconColor = p.AccentDanger
-		} else if rec.Result == oplog.ResultSuccess && rec.Undoable {
-			iconColor = p.TechBlue
-		}
-		ui.Box(c).Size(28, 28).Radius(8).Background(p.BgSidebar).Border(1, p.BorderSubtle).
-			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Icon(c, timelineActionIcon(rec.Action)).Size(15, 15).TextColor(iconColor)
-		})
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, actionLabel).FontSize(12.5).FontWeight(600).TextColor(p.TextPrimary).SingleLine().Shrink(0)
-				if summary := strings.TrimSpace(rec.ParamsSummary); summary != "" {
-					ui.Text(c, summary).FontSize(11.5).TextColor(p.TextSecondary).SingleLine().TruncateMiddle().Grow(1).MinWidth(0)
-				} else if path := strings.TrimSpace(rec.Path); path != "" {
-					ui.Text(c, path).FontSize(11.5).TextColor(p.TextSecondary).SingleLine().TruncateMiddle().Grow(1).MinWidth(0)
-				} else {
-					ui.Spacer(c)
-				}
-				if resultLabel := a.timelineResultLabel(rec.Result); resultLabel != "" {
-					resultColor := p.TextMuted
-					switch rec.Result {
-					case oplog.ResultSuccess:
-						resultColor = p.AccentSuccess
-					case oplog.ResultFailed:
-						resultColor = p.AccentDanger
-					}
-					ui.Text(c, resultLabel).FontSize(10.5).FontWeight(600).TextColor(resultColor).Shrink(0)
-				}
-			})
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
-				if !rec.Timestamp.IsZero() {
-					ui.Text(c, rec.Timestamp.Local().Format("15:04")).Font("DejaVu Sans Mono").FontSize(10.5).TextColor(p.TextMuted).Shrink(0)
-					ui.Text(c, "·").FontSize(10.5).TextColor(p.TextMuted).Shrink(0)
-				}
-				ui.Text(c, a.timelineRecordSourceLabel(rec)).FontSize(10.5).TextColor(p.TextMuted).Shrink(0)
-				ui.Text(c, "·").FontSize(10.5).TextColor(p.TextMuted).Shrink(0)
-				ui.Text(c, a.timelineHostLabel(rec.HostID)).FontSize(10.5).TextColor(p.TextMuted).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
-				if rec.BatchID != "" {
-					ui.Text(c, "·").FontSize(10.5).TextColor(p.TextMuted).Shrink(0)
-					ui.Text(c, a.t("timeline.has_batch")).FontSize(10.5).TextColor(p.TextMuted).Shrink(0)
-				}
-				ui.Spacer(c)
-				stateLabel, stateColor := a.timelineUndoStateLabel(rec)
-				ui.Box(c).Padding(1, 5).Radius(4).Background(stateColor.Alpha(0.12)).Children(func() {
-					ui.Text(c, stateLabel).FontSize(9.5).FontWeight(500).TextColor(stateColor).SingleLine()
-				})
-			})
-			if allowed, reason, _ := a.timelineCanUndo(rec); !allowed && reason != "" {
-				ui.Text(c, a.tf("timeline.reason_prefix", reason)).FontSize(10.5).TextColor(p.TextMuted).SingleLine()
-			}
-		})
-	})
-	if row.Clicked() {
-		if selected {
-			a.clearTimelineSelection()
-		} else if !a.SelectOperationTimeline(rec.ID) {
-			a.setTimelineFeedback(a.t("timeline.unavailable"), true)
-		}
-	}
 }

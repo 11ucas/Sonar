@@ -77,7 +77,7 @@ func (a *App) viewSettingsDefaultApps(c *ui.Context) {
 
 			// Card 1: Git project quick-open editor button
 			gitMode := a.GitQuickOpenApp()
-			ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+			ui.Column(c).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).Children(func() {
 				ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
 					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 						ui.Text(c, a.t("settings.git_open_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
@@ -102,7 +102,7 @@ func (a *App) viewSettingsDefaultApps(c *ui.Context) {
 			})
 
 			// Card 2: Default applications by file category
-			ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+			ui.Column(c).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).Children(func() {
 				ui.Column(c).FillWidth().Padding(12, 16).Gap(2).Children(func() {
 					ui.Text(c, a.t("settings.default_apps_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
 					ui.Text(c, a.t("settings.default_apps_desc")).FontSize(11.5).TextColor(p.TextMuted)
@@ -111,7 +111,7 @@ func (a *App) viewSettingsDefaultApps(c *ui.Context) {
 				cats := config.DefaultAppCategories()
 				for idx, cat := range cats {
 					cat := cat
-					ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+					ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 					ui.Row(c.Key("default-app-row:"+cat)).FillWidth().Padding(11, 16).AlignItems(ui.Center).Gap(14).Children(func() {
 						ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 							ui.Text(c, a.t(defaultAppCategoryLabelKey(cat))).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)

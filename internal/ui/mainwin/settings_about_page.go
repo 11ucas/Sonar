@@ -20,7 +20,7 @@ func (a *App) viewSettingsAbout(c *ui.Context) {
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(6, 28, 22, 28).Gap(14).Children(func() {
 			// Card 1: App identity + moved Version row (with click-to-copy)
-			ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+			ui.Column(c).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).Children(func() {
 				// App Identity Header
 				ui.Row(c).FillWidth().Padding(16, 16).AlignItems(ui.Center).Gap(14).Children(func() {
 					ui.Image(c, theme.AppLogo).Size(60, 60).Fit(ui.Contain)
@@ -30,7 +30,7 @@ func (a *App) viewSettingsAbout(c *ui.Context) {
 					})
 				})
 
-				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+				ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 
 				// Version row (moved from General, click to copy full version info)
 				verRow := ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(10).
@@ -57,7 +57,7 @@ func (a *App) viewSettingsAbout(c *ui.Context) {
 			})
 
 			// Card 2: Software Update status, Update button, and Circular Progress Ring
-			ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+			ui.Column(c).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).Children(func() {
 				ui.Row(c).FillWidth().Padding(15, 16).AlignItems(ui.Center).Gap(14).Children(func() {
 					if version.IsLocalSigned() {
 						ui.Box(c).Size(32, 32).Radius(8).Background(p.BgSidebar).Border(1, p.BorderSubtle).
@@ -192,7 +192,7 @@ func (a *App) refreshAboutAlphas() {
 
 func (a *App) viewSettingsAlphaCard(c *ui.Context, upd updater.State) {
 	p := a.palette
-	ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+	ui.Column(c).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).Children(func() {
 		ui.Row(c).FillWidth().Padding(15, 16).AlignItems(ui.Center).Gap(14).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Text(c, a.t("about.alpha_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
@@ -205,7 +205,7 @@ func (a *App) viewSettingsAlphaCard(c *ui.Context, upd updater.State) {
 		})
 
 		if upd.AlphasErr != "" {
-			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+			ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 			ui.Column(c).FillWidth().Padding(12, 16).Gap(2).Children(func() {
 				ui.Text(c, a.t("about.alpha_error")).FontSize(12).FontWeight(500).TextColor(p.AccentDanger)
 				ui.Text(c, upd.AlphasErr).FontSize(11.5).TextColor(p.TextMuted)
@@ -214,12 +214,12 @@ func (a *App) viewSettingsAlphaCard(c *ui.Context, upd updater.State) {
 
 		switch {
 		case len(upd.Alphas) == 0 && upd.AlphasErr == "" && (!upd.AlphasLoaded || upd.AlphasLoading):
-			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+			ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 			ui.Row(c).FillWidth().Padding(12, 16).Children(func() {
 				ui.Text(c, a.t("about.alpha_loading")).FontSize(11.5).TextColor(p.TextMuted)
 			})
 		case len(upd.Alphas) == 0 && upd.AlphasLoaded && upd.AlphasErr == "":
-			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+			ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 			ui.Row(c).FillWidth().Padding(12, 16).Children(func() {
 				ui.Text(c, a.t("about.alpha_empty")).FontSize(11.5).TextColor(p.TextMuted)
 			})
@@ -228,7 +228,7 @@ func (a *App) viewSettingsAlphaCard(c *ui.Context, upd updater.State) {
 		busy := upd.IsBusy()
 		for _, rel := range upd.Alphas {
 			item := rel
-			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+			ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 			ui.Row(c).FillWidth().Padding(12, 16).AlignItems(ui.Center).Gap(10).Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 					ui.Text(c, formatReleaseTag(&item)).Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextPrimary).SingleLine()

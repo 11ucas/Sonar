@@ -678,10 +678,14 @@ func TestE2ESonarConnectOnboardingConfirm(t *testing.T) {
 		t.Fatal("cancel should return to the onboarding page")
 	}
 
-	// Clicking the top-left Back button exits the full-window Settings page back to workspace.
-	clickButton("Back")
+	// The fixed app sidebar stays visible throughout Settings; clicking the
+	// settings menu's "Back to app" row returns to the workspace content.
+	if !tt.HasText("Home") {
+		t.Fatal("expected the fixed app sidebar to remain visible while Settings is open")
+	}
+	clickButton("Back to app")
 	tt.Advance(320 * time.Millisecond)
-	if !tt.HasText("Settings") {
-		t.Fatal("expected workspace sidebar Settings button to return after closing Settings page")
+	if !tt.HasText("Settings") || tt.HasText(slogan) {
+		t.Fatal("expected workspace content and the sidebar Settings button after closing Settings page")
 	}
 }

@@ -228,42 +228,47 @@ func (a *App) viewMCPStatusHeader(c *ui.Context) {
 	}
 	cfg := a.eng.Config.MCP
 	status := a.mcpStatus()
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, a.t("settings.mcp_heading")).FontSize(20).FontWeight(600).TextColor(p.TextPrimary)
-			ui.Box(c).Padding(2, 7).Radius(6).Background(p.BgKbd).Children(func() {
-				ui.Text(c, "MCP").FontSize(10).FontWeight(600).TextColor(p.TextSecondary).SingleLine()
+	statusLabel := a.t("settings.mcp_status_stopped")
+	dotCol := p.TextMuted
+	textCol := p.TextSecondary
+	if status.Error != "" {
+		statusLabel = a.t("settings.mcp_status_error")
+		dotCol = p.AccentDanger
+		textCol = p.AccentDanger
+	} else if status.Running {
+		statusLabel = a.t("settings.mcp_status_running")
+		dotCol = p.AccentSuccess
+		textCol = p.AccentSuccess
+	}
+	a.settingsCard(c).Children(func() {
+		ui.Row(c).FillWidth().Padding(15, 18).AlignItems(ui.Center).Gap(14).Children(func() {
+			ui.Box(c).Size(8, 8).Radius(99).Background(dotCol)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(7).Children(func() {
+					ui.Text(c, a.t("settings.mcp_heading")).FontSize(13.5).FontWeight(600).TextColor(p.TextPrimary)
+					ui.Box(c).Padding(2, 7).Radius(6).Background(p.BgKbd).Children(func() {
+						ui.Text(c, "MCP").FontSize(10).FontWeight(600).TextColor(p.TextSecondary).SingleLine()
+					})
+				})
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
+					ui.Text(c, statusLabel).FontSize(12).FontWeight(500).TextColor(textCol)
+					ui.Text(c, "·").FontSize(12).TextColor(p.TextMuted)
+					ui.Text(c, a.t("settings.mcp_status_read_only")).FontSize(12).TextColor(p.TextSecondary)
+					if status.Running {
+						ui.Text(c, "·").FontSize(12).TextColor(p.TextMuted)
+						ui.Text(c, a.tf("settings.mcp_clients_connected", status.ConnectedClients)).FontSize(12).TextColor(p.TextSecondary)
+					}
+				})
 			})
-			ui.Spacer(c).Grow(1)
 			if next, changed := a.viewSwitch(c, "switch:mcp-enabled", a.t("settings.mcp_enable"), cfg.Enabled); changed {
 				a.eng.Config.MCP.Enabled = next
 				a.saveMCPConfig()
 			}
 		})
-		statusLabel := a.t("settings.mcp_status_stopped")
-		dotCol := p.TextMuted
-		textCol := p.TextSecondary
-		if status.Error != "" {
-			statusLabel = a.t("settings.mcp_status_error")
-			dotCol = p.AccentDanger
-			textCol = p.AccentDanger
-		} else if status.Running {
-			statusLabel = a.t("settings.mcp_status_running")
-			dotCol = p.AccentSuccess
-			textCol = p.AccentSuccess
-		}
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Box(c).Size(6, 6).Radius(99).Background(dotCol)
-			ui.Text(c, statusLabel).FontSize(11).FontWeight(500).TextColor(textCol)
-			ui.Text(c, "·").FontSize(11).TextColor(p.TextMuted)
-			ui.Text(c, a.t("settings.mcp_status_read_only")).FontSize(11).TextColor(p.TextSecondary)
-			if status.Running {
-				ui.Text(c, "·").FontSize(11).TextColor(p.TextMuted)
-				ui.Text(c, a.tf("settings.mcp_clients_connected", status.ConnectedClients)).FontSize(11).TextColor(p.TextSecondary)
-			}
-		})
 		if strings.TrimSpace(status.Error) != "" {
-			ui.Text(c, status.Error).FontSize(11).TextColor(p.AccentDanger).SingleLine().TruncateMiddle()
+			ui.Column(c).FillWidth().Padding(0, 18, 14, 18).Children(func() {
+				ui.Text(c, status.Error).FontSize(11.5).TextColor(p.AccentDanger).SingleLine().TruncateMiddle()
+			})
 		}
 	})
 }
@@ -334,8 +339,8 @@ func (a *App) viewMCPSubTabs(c *ui.Context) {
 	if a.settingsMCPAuditCount > 0 {
 		tabs[3].badge = strconv.Itoa(a.settingsMCPAuditCount)
 	}
-	ui.Row(c.Key("settings-mcp-tabs")).FillWidth().Padding(4).Radius(10).Background(p.BgCanvas).
-		Border(1, p.BorderSubtle).Gap(4).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("settings-mcp-tabs")).FillWidth().Padding(4).Radius(12).Background(p.SettingsCard).
+		Border(1, p.SettingsCardBorder).Gap(4).AlignItems(ui.Center).Children(func() {
 		for _, info := range tabs {
 			info := info
 			active := a.settingsMCPSubTab == info.id
@@ -373,8 +378,8 @@ func (a *App) viewMCPSubTabs(c *ui.Context) {
 
 func (a *App) viewMCPInfoCard(c *ui.Context, key, title, desc string, icon *ui.SVG, tint ui.Color, onClick func()) {
 	p := a.palette
-	card := ui.Column(c.Key(key)).Grow(1).MinWidth(0).Padding(13, 15).Radius(10).
-		Background(p.BgCanvas).Border(1, p.BorderSubtle).Gap(7)
+	card := ui.Column(c.Key(key)).Grow(1).MinWidth(0).Padding(13, 15).Radius(12).
+		Background(p.SettingsCard).Border(1, p.SettingsCardBorder).Gap(7)
 	if onClick != nil {
 		card.Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(title)
 		if card.Hovered() {
@@ -471,7 +476,7 @@ func (a *App) viewMCPGatewayTab(c *ui.Context) {
 	})
 
 	ui.Text(c, a.t("settings.mcp_endpoints_title")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary)
-	ui.Column(c.Key("mcp-endpoints-card")).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).
+	ui.Column(c.Key("mcp-endpoints-card")).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).
 		Children(func() {
 			ipcDisplay := strings.TrimSpace(strings.TrimPrefix(status.IPCAddr, "ipc://"))
 			if ipcDisplay == "" {
@@ -508,7 +513,7 @@ func (a *App) viewMCPGatewayTab(c *ui.Context) {
 					ui.Text(c, readyLabel).FontSize(10).FontWeight(500).TextColor(readyFg).SingleLine()
 				})
 			})
-			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+			ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 			httpDisplay := strings.TrimSpace(status.HTTPAddr)
 			if httpDisplay == "" {
 				port := config.DefaultMCPHTTPPort
@@ -547,8 +552,8 @@ func (a *App) viewMCPGatewayTab(c *ui.Context) {
 		ui.Text(c, a.t("settings.mcp_stdio_title")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary).Grow(1)
 		ui.Text(c, a.t("settings.mcp_stdio_hint")).FontSize(10.5).TextColor(p.TextMuted)
 	})
-	ui.Row(c.Key("mcp-stdio-command")).FillWidth().Padding(9, 12).Radius(10).Background(p.BgCanvas).
-		Border(1, p.BorderSubtle).AlignItems(ui.Center).Gap(10).Children(func() {
+	ui.Row(c.Key("mcp-stdio-command")).FillWidth().Padding(9, 12).Radius(12).Background(p.SettingsCard).
+		Border(1, p.SettingsCardBorder).AlignItems(ui.Center).Gap(10).Children(func() {
 		ui.Text(c, "$").Font("DejaVu Sans Mono").FontSize(12).TextColor(p.TextMuted)
 		ui.Text(c, "sonar mcp --when-closed=launch").Font("DejaVu Sans Mono").FontSize(12).
 			TextColor(p.TextPrimary).Grow(1).SingleLine().TruncateMiddle()
@@ -602,7 +607,7 @@ func (a *App) viewMCPPermissionsTab(c *ui.Context) {
 		ui.Text(c, a.t("settings.mcp_permissions_title")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary).Grow(1)
 		ui.Text(c, a.t("settings.mcp_permissions_hint")).FontSize(10.5).TextColor(p.TextMuted)
 	})
-	ui.Column(c.Key("mcp-permissions-card")).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).
+	ui.Column(c.Key("mcp-permissions-card")).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).
 		Children(func() {
 			if a.settingsMCPDevicesErr != "" {
 				ui.Box(c).Padding(10, 14).Children(func() {
@@ -613,14 +618,14 @@ func (a *App) viewMCPPermissionsTab(c *ui.Context) {
 			for i, device := range a.settingsMCPDevices {
 				device := device
 				if i > 0 {
-					ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+					ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 				}
 				a.viewMCPDeviceBlock(c, cfg, device)
 			}
 		})
 
 	ui.Text(c, a.t("settings.mcp_app_sources_title")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary)
-	ui.Column(c.Key("mcp-app-sources-card")).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).
+	ui.Column(c.Key("mcp-app-sources-card")).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).
 		Children(func() {
 			ui.Row(c).FillWidth().Padding(11, 14).AlignItems(ui.Center).Gap(10).Children(func() {
 				ui.Box(c).Size(34, 34).Radius(8).Background(p.AccentSuccess.Alpha(0.12)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
@@ -675,14 +680,14 @@ func (a *App) viewMCPDeviceBlock(c *ui.Context, cfg *config.MCPConfig, device en
 			return
 		}
 		if len(rule.AllowedRoots) == 0 {
-			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+			ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 			ui.Box(c).Padding(9, 14).Children(func() {
 				ui.Text(c, a.t("settings.mcp_no_roots")).FontSize(10.5).TextColor(p.AccentWarning)
 			})
 		}
 		for idx, root := range rule.AllowedRoots {
 			idx, root := idx, root
-			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+			ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 			ui.Row(c.Key(fmt.Sprintf("mcp-root:%s:%d", device.ID, idx))).FillWidth().Padding(8, 14).
 				AlignItems(ui.Center).Gap(9).Children(func() {
 				ui.Icon(c, theme.IconFolder).Size(15, 15).TextColor(p.AccentInfo)
@@ -701,7 +706,7 @@ func (a *App) viewMCPDeviceBlock(c *ui.Context, cfg *config.MCPConfig, device en
 				}
 			})
 		}
-		ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+		ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 		a.viewMCPQuickAddRow(c, cfg, device, rule.AllowedRoots)
 	})
 }
@@ -1083,7 +1088,7 @@ func removeString(target string, values []string) []string {
 func (a *App) viewMCPGuardrail(c *ui.Context) {
 	p := a.palette
 	cats := policy.SensitiveCategoriesSummary()
-	ui.Column(c.Key("mcp-guardrail-card")).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).
+	ui.Column(c.Key("mcp-guardrail-card")).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).
 		Children(func() {
 			head := ui.Row(c.Key("mcp-guardrail-toggle")).FillWidth().Padding(11, 14).Radius(10).
 				AlignItems(ui.Center).Gap(8).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(a.t("settings.mcp_guard_title"))
@@ -1106,7 +1111,7 @@ func (a *App) viewMCPGuardrail(c *ui.Context) {
 				a.settingsMCPGuardrailOpen = !a.settingsMCPGuardrailOpen
 			}
 			if a.settingsMCPGuardrailOpen {
-				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+				ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 				ui.Column(c).FillWidth().Padding(10, 14).Gap(7).Children(func() {
 					ui.Text(c, a.t("settings.mcp_guard_desc")).FontSize(10.5).TextColor(p.TextMuted)
 					ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
@@ -1126,12 +1131,12 @@ func (a *App) viewMCPClientsTab(c *ui.Context) {
 		ui.Text(c, a.t("settings.mcp_clients_section")).FontSize(11.5).FontWeight(500).TextColor(p.TextSecondary).Grow(1)
 		ui.Text(c, a.tf("settings.mcp_clients_summary_fmt", configured, len(a.settingsMCPClients))).FontSize(10.5).TextColor(p.TextMuted)
 	})
-	ui.Column(c.Key("mcp-clients-card")).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).
+	ui.Column(c.Key("mcp-clients-card")).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).
 		Children(func() {
 			for i, client := range a.orderedMCPClients() {
 				client := client
 				if i > 0 {
-					ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+					ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 				}
 				a.viewMCPClientRow(c, client)
 			}
@@ -1452,23 +1457,23 @@ func (a *App) viewMCPAuditTab(c *ui.Context) {
 	})
 
 	if a.settingsMCPAuditErr != "" {
-		ui.Column(c.Key("mcp-audit-list")).FillWidth().Radius(10).Background(p.BgCanvas).
-			Border(1, p.BorderSubtle).Padding(12, 14).Children(func() {
+		ui.Column(c.Key("mcp-audit-list")).FillWidth().Radius(12).Background(p.SettingsCard).
+			Border(1, p.SettingsCardBorder).Padding(12, 14).Children(func() {
 			ui.Text(c, a.tf("settings.mcp_audit_load_error", a.settingsMCPAuditErr)).FontSize(11.5).TextColor(p.AccentDanger)
 		})
 		return
 	}
 	if len(a.settingsMCPAudit) == 0 {
-		ui.Column(c.Key("mcp-audit-list")).FillWidth().Radius(10).Background(p.BgCanvas).
-			Border(1, p.BorderSubtle).Padding(14, 16).Children(func() {
+		ui.Column(c.Key("mcp-audit-list")).FillWidth().Radius(12).Background(p.SettingsCard).
+			Border(1, p.SettingsCardBorder).Padding(14, 16).Children(func() {
 			ui.Text(c, a.t("settings.mcp_audit_empty")).FontSize(11.5).TextColor(p.TextMuted)
 		})
 		return
 	}
 	records := a.filteredMCPAuditRecords()
 	if len(records) == 0 {
-		ui.Column(c.Key("mcp-audit-list")).FillWidth().Radius(10).Background(p.BgCanvas).
-			Border(1, p.BorderSubtle).Padding(14, 16).Children(func() {
+		ui.Column(c.Key("mcp-audit-list")).FillWidth().Radius(12).Background(p.SettingsCard).
+			Border(1, p.SettingsCardBorder).Padding(14, 16).Children(func() {
 			ui.Text(c, a.t("settings.mcp_audit_no_match")).FontSize(11.5).TextColor(p.TextMuted)
 		})
 		return
@@ -1476,12 +1481,12 @@ func (a *App) viewMCPAuditTab(c *ui.Context) {
 	if len(records) > 20 {
 		records = records[:20]
 	}
-	ui.Column(c.Key("mcp-audit-list")).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).
+	ui.Column(c.Key("mcp-audit-list")).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).
 		Children(func() {
 			for i, record := range records {
 				record := record
 				if i > 0 {
-					ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+					ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 				}
 				a.viewMCPAuditRow(c, record)
 			}
@@ -1566,7 +1571,7 @@ func (a *App) viewMCPAuditRow(c *ui.Context, record store.MCPAuditRecord) {
 			})
 		})
 		if expanded {
-			ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+			ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 			ui.Column(c).FillWidth().Padding(5, 14, 11, 14).Gap(5).Children(func() {
 				a.mcpAuditDetailRow(c, a.t("settings.mcp_audit_detail_path"), a.mcpAbbrevHomePath(record.Path), p.TextSecondary)
 				toolLine := toolName

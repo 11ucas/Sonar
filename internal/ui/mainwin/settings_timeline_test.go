@@ -168,8 +168,16 @@ func TestOperationTimelineLazyLoadingFiltersDisabledReasonsAndRetry(t *testing.T
 	if !tt.HasText(app.t("settings.cat_timeline")) || !tt.HasText(app.t("timeline.day_today")) || !tt.HasText(app.t("timeline.day_yesterday")) {
 		t.Fatalf("timeline page missing title/day groups: %v", tt.Texts())
 	}
-	if !tt.HasText("move /tmp/local-a.txt -> /tmp/local-b.txt") || !tt.HasText("MCP gateway rejected operation") {
-		t.Fatalf("timeline rows missing expected summaries/reasons: %v", tt.Texts())
+	for _, col := range []string{"timeline.col_object", "timeline.col_type", "timeline.col_source", "timeline.col_time", "timeline.col_status"} {
+		if !tt.HasText(app.t(col)) {
+			t.Fatalf("timeline table missing column %q: %v", app.t(col), tt.Texts())
+		}
+	}
+	if !tt.HasText("local-b.txt") || !tt.HasText("/tmp/local-a.txt → /tmp/local-b.txt") {
+		t.Fatalf("timeline table missing move row title/path: %v", tt.Texts())
+	}
+	if !tt.HasText(app.tf("timeline.count", 6)) {
+		t.Fatalf("timeline table missing record count: %v", tt.Texts())
 	}
 
 	assertTimelineIDs(t, app, localMoveID, undoneID, sshID, transferID, syncID, mcpID)
@@ -196,13 +204,23 @@ func TestOperationTimelineLazyLoadingFiltersDisabledReasonsAndRetry(t *testing.T
 	app.ClearOperationTimelineFilters()
 	assertTimelineIDs(t, app, localMoveID, undoneID, sshID, transferID, syncID, mcpID)
 
-	// Non-undoable (MCP failed) item disables Undo and explains why.
+	// Search matches path/parameter summaries and combines with structured filters.
+	app.SetOperationTimelineSearch("local-a")
+	assertTimelineIDs(t, app, localMoveID)
+	app.SetOperationTimelineFilter("", timelineSourceLocal, "", "")
+	assertTimelineIDs(t, app, localMoveID)
+	app.SetOperationTimelineFilter("", timelineSourceSSH, "", "")
+	assertTimelineIDs(t, app)
+	app.ClearOperationTimelineFilters()
+	assertTimelineIDs(t, app, localMoveID, undoneID, sshID, transferID, syncID, mcpID)
+
+	// Non-undoable (MCP failed) item opens the drawer and disables Undo with a reason.
 	if !app.SelectOperationTimeline(mcpID) {
 		t.Fatal("select mcp operation failed")
 	}
 	tt.Frame()
-	if !tt.HasText("MCP gateway rejected operation") || !tt.HasText(app.tf("timeline.reason_prefix", "MCP gateway rejected operation")) {
-		t.Fatalf("non-undoable detail missing reason: %v", tt.Texts())
+	if !tt.HasText("MCP gateway rejected operation") || !tt.HasText(app.t("timeline.detail_reason")) {
+		t.Fatalf("non-undoable drawer missing reason: %v", tt.Texts())
 	}
 	undoInfo, ok := tt.AccessByRole(ui.RoleButton, app.t("timeline.undo"))
 	if !ok {
@@ -225,13 +243,25 @@ func TestOperationTimelineLazyLoadingFiltersDisabledReasonsAndRetry(t *testing.T
 		t.Fatalf("Undo button for undone operation should be disabled: %+v ok=%v", undoInfo, ok)
 	}
 
-	// Undoable item shows batch/meta details and enabled undo actions.
+	// Undoable item opens the drawer with enabled undo actions; batch/meta
+	// details live in the technical-details accordion.
 	if !app.SelectOperationTimeline(localMoveID) {
 		t.Fatal("select local move failed")
 	}
 	tt.Frame()
+	tt.Advance(320 * time.Millisecond)
+	tt.Frame()
+	if tt.HasText("dst_path: /tmp/local-b.txt") {
+		t.Fatal("technical details should start collapsed in the drawer")
+	}
+	techInfo, ok := tt.AccessByRole(ui.RoleButton, app.t("timeline.detail_technical"))
+	if !ok {
+		t.Fatalf("missing technical details toggle: %v", tt.AccessAll())
+	}
+	tt.ClickAt(techInfo.Bounds.X+techInfo.Bounds.W/2, techInfo.Bounds.Y+techInfo.Bounds.H/2)
+	tt.Frame()
 	if !tt.HasText("batch-move") || !tt.HasText("dst_path: /tmp/local-b.txt") {
-		t.Fatalf("detail missing batch/meta summary: %v", tt.Texts())
+		t.Fatalf("drawer technical details missing batch/meta summary: %v", tt.Texts())
 	}
 	undoInfo, ok = tt.AccessByRole(ui.RoleButton, app.t("timeline.undo"))
 	if !ok || undoInfo.Disabled {
@@ -358,7 +388,8 @@ func TestOperationTimelineBatchUndoAndPagination(t *testing.T) {
 		}
 	}
 
-	// Pagination: a fresh app loads the first page only and Load More appends the rest.
+	// Pagination: a fresh app loads page 1 only; jumping replaces rows instead
+	// of appending, and out-of-range pages clamp to the last page.
 	pagApp, pagEng, _ := newSettingsDevicesTestApp(t)
 	base := time.Now()
 	for i := 0; i < timelinePageSize+5; i++ {
@@ -375,15 +406,30 @@ func TestOperationTimelineBatchUndoAndPagination(t *testing.T) {
 	if got := len(pagApp.OperationTimelineRecords()); got != timelinePageSize {
 		t.Fatalf("first page rows = %d, want %d", got, timelinePageSize)
 	}
-	if !pagApp.timelineHasMore {
-		t.Fatal("expected hasMore after full first page")
+	if pagApp.timelinePage != 1 || pagApp.timelineTotal != timelinePageSize+5 || pagApp.timelinePageCount() != 2 {
+		t.Fatalf("pagination state = page %d total %d pages %d, want 1/%d/2",
+			pagApp.timelinePage, pagApp.timelineTotal, pagApp.timelinePageCount(), timelinePageSize+5)
 	}
-	pagApp.LoadMoreOperationTimeline()
-	if got := len(pagApp.OperationTimelineRecords()); got != timelinePageSize+5 {
-		t.Fatalf("rows after Load More = %d, want %d", got, timelinePageSize+5)
+	if !pagApp.SetOperationTimelinePage(2) {
+		t.Fatal("SetOperationTimelinePage(2) should switch page")
 	}
-	if pagApp.timelineHasMore {
-		t.Fatal("expected no more rows after loading all")
+	if got := len(pagApp.OperationTimelineRecords()); got != 5 {
+		t.Fatalf("page 2 rows = %d, want 5", got)
+	}
+	if pagApp.timelinePage != 2 || pagApp.timelineTotal != timelinePageSize+5 {
+		t.Fatalf("page 2 state = page %d total %d", pagApp.timelinePage, pagApp.timelineTotal)
+	}
+	if pagApp.SetOperationTimelinePage(99) {
+		t.Fatal("out-of-range page should clamp to the current last page without reload")
+	}
+	if pagApp.timelinePage != 2 {
+		t.Fatalf("clamped page = %d, want 2", pagApp.timelinePage)
+	}
+	if !pagApp.SetOperationTimelinePage(1) {
+		t.Fatal("SetOperationTimelinePage(1) should switch back")
+	}
+	if got := len(pagApp.OperationTimelineRecords()); got != timelinePageSize {
+		t.Fatalf("page 1 rows after switching back = %d, want %d", got, timelinePageSize)
 	}
 }
 
@@ -465,6 +511,8 @@ func TestOperationTimelineE2EMoveAndDeleteRollback(t *testing.T) {
 		t.Fatal("select move record failed")
 	}
 	tt.Frame()
+	tt.Advance(320 * time.Millisecond)
+	tt.Frame()
 	clickUndo()
 	got, err := os.ReadFile(moveSrc)
 	if err != nil || string(got) != "move-content" {
@@ -481,6 +529,8 @@ func TestOperationTimelineE2EMoveAndDeleteRollback(t *testing.T) {
 	if !app.SelectOperationTimeline(deleteRec.ID) {
 		t.Fatal("select delete record failed")
 	}
+	tt.Frame()
+	tt.Advance(320 * time.Millisecond)
 	tt.Frame()
 	clickUndo()
 	got, err = os.ReadFile(delPath)
