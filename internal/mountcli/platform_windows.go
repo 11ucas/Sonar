@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -45,7 +46,10 @@ func (windowsPlatform) Mount(ctx context.Context, req MountRequest) error {
 	defer restoreMountpoint()
 	wfs := newWindowsFS(req.FS)
 	host := fuse.NewFileSystemHost(wfs)
-	opts := []string{}
+	// Map file ownership to the current Windows user and allow
+	// FILE_WRITE_EA so standard Windows create/open/delete operations pass
+	// WinFsp's FUSE permission checks.
+	opts := []string{"-o", "uid=-1,gid=-1,AddWriteEAAccess"}
 	if !req.FS.Writable() {
 		opts = append(opts, "-o", "ro")
 	}
@@ -174,12 +178,22 @@ func winVirtualPath(p string) string {
 	return p
 }
 
-func fillWinStat(stat *fuse.Stat_t, entry provider.Entry) {
+func fillWinStat(stat *fuse.Stat_t, entry provider.Entry, writable bool) {
 	if entry.IsDir {
-		stat.Mode = fuse.S_IFDIR | 0o555
+		mode := uint32(0o555)
+		if writable {
+			// WinFsp's FUSE layer derives the Windows DACL from POSIX mode
+			// bits; grant write to all classes for writable mounts.
+			mode = 0o777
+		}
+		stat.Mode = fuse.S_IFDIR | mode
 		stat.Nlink = 2
 	} else {
-		stat.Mode = fuse.S_IFREG | 0o444
+		mode := uint32(0o444)
+		if writable {
+			mode = 0o666
+		}
+		stat.Mode = fuse.S_IFREG | mode
 		stat.Nlink = 1
 	}
 	stat.Size = entry.Size
@@ -233,24 +247,84 @@ func winFuseErrno(err error) int {
 	}
 }
 
-func (w *windowsFS) Getattr(path string, stat *fuse.Stat_t, _ uint64) int {
-	entry, err := w.mfs.Stat(context.Background(), winVirtualPath(path))
+// stagedWriteInfo reports whether a staged write handle exists for the
+// virtual path, returning its current staged size.
+func (w *windowsFS) stagedWriteInfo(v string) (int64, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, wh := range w.writeFiles {
+		if wh != nil && winVirtualPath(wh.Path()) == v {
+			return wh.Size(), true
+		}
+	}
+	return 0, false
+}
+
+func (w *windowsFS) Getattr(filePath string, stat *fuse.Stat_t, _ uint64) int {
+	v := winVirtualPath(filePath)
+	entry, err := w.mfs.Stat(context.Background(), v)
+	size, staged := w.stagedWriteInfo(v)
+	if staged {
+		if err != nil && errors.Is(err, os.ErrNotExist) {
+			entry = provider.Entry{Path: v, Name: path.Base(v), Size: size, ModTime: time.Now()}
+			err = nil
+		} else if err == nil && !entry.IsDir {
+			entry.Size = size
+			entry.ModTime = time.Now()
+		}
+	}
 	if err != nil {
 		return -winFuseErrno(err)
 	}
-	fillWinStat(stat, entry)
+	fillWinStat(stat, entry, w.mfs.Writable())
 	return 0
 }
 
-func (w *windowsFS) Readdir(path string, fill func(name string, stat *fuse.Stat_t, ofst int64) bool, _ int64, _ uint64) int {
-	entries, err := w.mfs.ListDir(context.Background(), winVirtualPath(path))
+func (w *windowsFS) Readdir(dirPath string, fill func(name string, stat *fuse.Stat_t, ofst int64) bool, _ int64, _ uint64) int {
+	v := winVirtualPath(dirPath)
+	entries, err := w.mfs.ListDir(context.Background(), v)
 	if err != nil {
 		return -winFuseErrno(err)
 	}
+	writable := w.mfs.Writable()
+	seen := make(map[string]bool, len(entries))
 	for _, entry := range entries {
+		seen[entry.Name] = true
 		stat := &fuse.Stat_t{}
-		fillWinStat(stat, entry)
+		fillWinStat(stat, entry, writable)
 		if !fill(entry.Name, stat, 0) {
+			return 0
+		}
+	}
+	// Windows expects newly created staged files to appear in directory
+	// listings and Getattr responses immediately, before the write handle is
+	// closed and committed to the provider.
+	type stagedEntry struct {
+		name string
+		size int64
+	}
+	var staged []stagedEntry
+	w.mu.Lock()
+	for _, wh := range w.writeFiles {
+		if wh == nil {
+			continue
+		}
+		vp := winVirtualPath(wh.Path())
+		if path.Dir(vp) != v {
+			continue
+		}
+		name := path.Base(vp)
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		staged = append(staged, stagedEntry{name: name, size: wh.Size()})
+	}
+	w.mu.Unlock()
+	for _, entry := range staged {
+		stat := &fuse.Stat_t{}
+		fillWinStat(stat, provider.Entry{Name: entry.name, Size: entry.size, ModTime: time.Now()}, writable)
+		if !fill(entry.name, stat, 0) {
 			break
 		}
 	}
