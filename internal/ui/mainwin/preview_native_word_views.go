@@ -144,12 +144,6 @@ func (a *App) viewNativeWordTruncated(c *ui.Context, pt *PreviewTab) {
 
 func (a *App) viewNativeWordDocument(c *ui.Context, pt *PreviewTab, doc *nativeWordDoc) {
 	page := nativeWordNormalizePage(doc.page)
-	if !doc.outlineAutoDone {
-		if len(doc.meta.Outline) > 0 && a.lastWindowWidth >= 860 {
-			doc.outlineOpen = true
-		}
-		doc.outlineAutoDone = true
-	}
 	row := ui.Row(c.Key(fmt.Sprintf("native-word-doc:%d", pt.ID))).Fill()
 	row.Children(func() {
 		if doc.outlineOpen {

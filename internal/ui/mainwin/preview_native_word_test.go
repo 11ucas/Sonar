@@ -314,17 +314,24 @@ func TestNativeWordToolbarSearchZoomOutlineLinksAndSelection(t *testing.T) {
 		t.Fatalf("fit did not restore fit mode: zoom=%v fit=%v want=%v", doc.zoom, doc.fitMode, fitZoom)
 	}
 
-	// Outline is expanded by default on wide windows and can toggle closed.
-	if !doc.outlineOpen {
-		t.Fatal("outline should default open on a wide window")
+	// Outline starts collapsed so the document uses the full preview width.
+	if doc.outlineOpen {
+		t.Fatal("outline should default collapsed")
 	}
-	if spec := app.nativeWordToolbarSpec(pt); !spec.Primary[1].Active {
-		t.Fatal("outline toolbar item not active")
+	if spec := app.nativeWordToolbarSpec(pt); spec.Primary[1].Active {
+		t.Fatal("outline toolbar item active while collapsed")
 	}
 	tt.Frame()
-	if !tt.HasText(app.t("preview.word_outline")) {
-		t.Fatalf("outline panel missing: %v", tt.Texts())
+
+	// The toolbar toggle expands the outline and keeps jump-to-block working.
+	app.dispatchNativeWordToolbarAction(pt, "outline", map[string]any{"type": "click"})
+	if !doc.outlineOpen {
+		t.Fatal("outline did not open")
 	}
+	if spec := app.nativeWordToolbarSpec(pt); !spec.Primary[1].Active {
+		t.Fatal("outline toolbar item not active after open")
+	}
+	tt.Frame()
 	app.jumpNativeWordToBlock(pt, doc, len(doc.blocks)-1)
 	tt.Frame()
 	if doc.pendingScrollBlock != -1 {
