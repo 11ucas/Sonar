@@ -106,6 +106,7 @@ internal/mountfs（OS 无关 VFS）
 - `internal/mountcli` / `cmd/sonar-mount`：CLI 参数、主开关门控、resolver、状态文件、doctor、挂载/卸载/列表流程测试通过；Linux/Windows/macOS 交叉编译通过。
 - 设置页「挂载」：默认关闭开关、平台状态、Windows 引导安装与重新检测、关闭卸载全部挂载、i18n 与 UI 测试通过。
 - macOS 26+ FSKit 扩展与可写回调：Swift 扩展通过 `swiftc -typecheck` 与 appex 构建/签名校验；Go 侧实现 `/sbin/mount -F -t sonarmount` 挂载、会话目录 IPC、Unix Socket 读写/建删/重命名/截断/提交与只读/错误映射，darwin 单元测试通过。
+- macOS 26+ 实机验证记录（本机 macOS 27.3.1 + VMPal macOS 26.6.2）：已确认系统设置可通过 `sonar-fskit-probe` 检测启用状态；Developer ID 签名的 appex 在启用/启动时被 AMFI 以 `No matching profile found` 拒绝，需 Apple Developer 账号生成包含 `com.apple.developer.fskit.fsmodule` 的 Developer ID provisioning profile 并嵌入后再做真实挂载/性能验收。
 - 尚未能在当前开发机自动化验证的部分：macOS 签名包 FSKit 系统扩展启用与真实挂载（需 Apple Developer ID 签名/公证、人工启用扩展与 VMPal macOS 26 虚拟机）、Windows WinFsp 驱动安装与真实挂载、Linux FUSE 需 root 的实机挂载性能；这些必须在 G2/G3/G5 的 VMPal Alpha 验收中按上述指标复核。
 
 ## 6. 预估与风险

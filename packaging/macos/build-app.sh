@@ -135,6 +135,9 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
       echo "==> Signing SonarFSKit.appex with FSKit entitlements"
       codesign "${SIGN_ARGS[@]}" --entitlements "${APPEX_ENTITLEMENTS}" "${APPEX_DIR}"
     fi
+    if [[ -f "${APP_DIR}/Contents/MacOS/sonar-fskit-probe" ]]; then
+      codesign "${SIGN_ARGS[@]}" "${APP_DIR}/Contents/MacOS/sonar-fskit-probe"
+    fi
     codesign "${SIGN_ARGS[@]}" "${APP_DIR}/Contents/MacOS/sonar"
     codesign "${SIGN_ARGS[@]}" "${APP_DIR}"
   else
@@ -143,6 +146,9 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     APPEX_ENTITLEMENTS="${ROOT_DIR}/packaging/macos/fskit/SonarFSKit.entitlements"
     if [[ -d "${APPEX_DIR}" ]]; then
       codesign --force --sign - --entitlements "${APPEX_ENTITLEMENTS}" "${APPEX_DIR}"
+    fi
+    if [[ -f "${APP_DIR}/Contents/MacOS/sonar-fskit-probe" ]]; then
+      codesign --force --sign - "${APP_DIR}/Contents/MacOS/sonar-fskit-probe"
     fi
     codesign --force --sign - "${APP_DIR}/Contents/MacOS/sonar"
     codesign --force --sign - "${APP_DIR}"
