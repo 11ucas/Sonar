@@ -368,21 +368,21 @@ func TestPreviewReadonlyDataFloatingActions(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
 
-	csvPath := filepath.Join(tmp, "table.csv")
-	if err := os.WriteFile(csvPath, []byte("a,b\n1,2\n"), 0o644); err != nil {
+	xlsxPath := filepath.Join(tmp, "table.xlsx")
+	if err := os.WriteFile(xlsxPath, []byte("PK\x03\x04dummy"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ent, ok := app.statEntryForPreview(provider.LocalHostID, csvPath)
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, xlsxPath)
 	if !ok {
-		t.Fatal("failed to stat table.csv")
+		t.Fatal("failed to stat table.xlsx")
 	}
 	app.openFileInNewPreviewTab(ent)
 	pt := app.activePreviewTab()
-	if pt == nil || pt.Plan.PluginID != "sonar.table" {
-		t.Fatalf("expected a table preview tab, got %+v", pt)
+	if pt == nil || pt.Plan.PluginID != "sonar.excel" {
+		t.Fatalf("expected an excel preview tab, got %+v", pt)
 	}
 	if !app.previewUsesFloatingActions(pt) {
-		t.Fatal("expected table preview to use the floating action group")
+		t.Fatal("expected excel preview to use the floating action group")
 	}
 	// Even with a registered plugin toolbar, the top toolbar must not
 	// render for readonly data plugins; the FAB replaces it.
@@ -666,13 +666,13 @@ func TestPreviewBottomClearanceForFAB(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
 
-	csvPath := filepath.Join(tmp, "clearance.csv")
-	if err := os.WriteFile(csvPath, []byte("a,b\n1,2\n"), 0o644); err != nil {
+	xlsxPath := filepath.Join(tmp, "clearance.xlsx")
+	if err := os.WriteFile(xlsxPath, []byte("PK\x03\x04dummy"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ent, ok := app.statEntryForPreview(provider.LocalHostID, csvPath)
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, xlsxPath)
 	if !ok {
-		t.Fatal("failed to stat clearance.csv")
+		t.Fatal("failed to stat clearance.xlsx")
 	}
 	app.openFileInNewPreviewTab(ent)
 	pt := app.activePreviewTab()

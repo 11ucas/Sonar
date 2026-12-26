@@ -1,12 +1,17 @@
 package preview
 
 import (
+	"context"
 	"encoding/csv"
+	"errors"
 	"io"
 	"strings"
+	"time"
+
+	"github.com/11ucas/sonar/internal/provider"
 )
 
-// CSVResponse is the structured response returned by /api/csv/parse.
+// CSVResponse is the structured response returned by Manager.LoadCSV.
 type CSVResponse struct {
 	Headers     []string   `json:"headers"`
 	Rows        [][]string `json:"rows"`
@@ -24,7 +29,69 @@ const (
 	hardCSVMaxBytes    = 20 * 1024 * 1024
 	maxCSVRows         = 50000
 	maxCSVCols         = 256
+
+	// DefaultCSVMaxBytes is the initial chunk loaded for a CSV/TSV preview.
+	DefaultCSVMaxBytes = defaultCSVMaxBytes
+	// HardCSVMaxBytes caps CSV/TSV preview loading and "load more" growth.
+	HardCSVMaxBytes = hardCSVMaxBytes
 )
+
+// LoadCSV reads up to maxBytes of the file authorized by token, detects the
+// text encoding and delimiter, and parses it as RFC 4180 CSV/TSV. A maxBytes
+// of 0 uses DefaultCSVMaxBytes; values above HardCSVMaxBytes are clamped.
+// delimiter may be "", "auto", ",", ";", "\t" or "tab"; an empty/auto
+// delimiter defaults to tab for .tsv files and auto-detection otherwise.
+func (m *Manager) LoadCSV(token string, maxBytes int64, delimiter string) (CSVResponse, error) {
+	active, ok := m.targetByToken(token)
+	if !ok {
+		return CSVResponse{}, errors.New("invalid file token")
+	}
+	p, ok := m.reg.Get(active.HostID)
+	if !ok || p == nil {
+		return CSVResponse{}, errors.New("provider unavailable")
+	}
+	if maxBytes <= 0 {
+		maxBytes = defaultCSVMaxBytes
+	}
+	if maxBytes > hardCSVMaxBytes {
+		maxBytes = hardCSVMaxBytes
+	}
+
+	var forcedSep rune
+	switch delimiter {
+	case ",":
+		forcedSep = ','
+	case ";":
+		forcedSep = ';'
+	case "\t", "tab":
+		forcedSep = '\t'
+	default:
+		if strings.EqualFold(active.Entry.Ext, ".tsv") {
+			forcedSep = '\t'
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	rc, totalSize, err := p.OpenRead(ctx, active.Path, provider.ReadRange{Offset: 0, Length: maxBytes + 1})
+	if err != nil {
+		return CSVResponse{}, err
+	}
+	defer rc.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(rc, maxBytes+1))
+	if err != nil {
+		return CSVResponse{}, err
+	}
+	truncated := int64(len(raw)) > maxBytes || (totalSize > 0 && int64(len(raw)) < totalSize)
+	if int64(len(raw)) > maxBytes {
+		raw = raw[:maxBytes]
+	}
+	if totalSize <= 0 {
+		totalSize = int64(len(raw))
+	}
+	return ParseCSVBytes(raw, totalSize, forcedSep, truncated), nil
+}
 
 // ParseCSVBytes decodes text bytes with encoding detection and parses RFC 4180 CSV/TSV.
 // If forcedSep is non-zero, it is used directly; otherwise ',' ';' '\t' are auto-detected.

@@ -36,6 +36,7 @@ func TestPreviewRoutingPredicatesAndWidthMatrix(t *testing.T) {
 		{"webview", &PreviewTab{Plan: preview.Plan{Kind: preview.KindWebView, Entry: provider.Entry{Path: "/x"}}}, true},
 		{"cli", &PreviewTab{Plan: preview.Plan{Kind: preview.KindCLI, Entry: provider.Entry{Path: "/x"}}}, true},
 		{"native", &PreviewTab{Plan: preview.Plan{Kind: preview.KindNative, Entry: provider.Entry{Path: "/x"}}}, false},
+		{"native-table", &PreviewTab{Plan: preview.Plan{Kind: preview.KindNativeTable, PluginID: "sonar.table", Entry: provider.Entry{Path: "/x.csv"}}}, false},
 		{"incompatible", &PreviewTab{Plan: preview.Plan{Kind: preview.KindIncompatible, Entry: provider.Entry{Path: "/x"}}}, false},
 	}
 	for _, tc := range webCases {
@@ -120,6 +121,7 @@ func TestPreviewRoutingPredicatesAndWidthMatrix(t *testing.T) {
 		{"webview-markdown", nil, &PreviewTab{Path: baseEntry("a.md").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.markdown", Entry: baseEntry("a.md")}}, PreviewTierWide},
 		{"webview-pdf", nil, &PreviewTab{Path: baseEntry("a.pdf").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.pdf", Entry: baseEntry("a.pdf")}}, PreviewTierWide},
 		{"webview-table", nil, &PreviewTab{Path: baseEntry("a.csv").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.table", Entry: baseEntry("a.csv")}}, PreviewTierWide},
+		{"native-table", nil, &PreviewTab{Path: baseEntry("a.csv").Path, Plan: preview.Plan{Kind: preview.KindNativeTable, PluginID: "sonar.table", Entry: baseEntry("a.csv")}}, PreviewTierWide},
 		{"webview-excel", nil, &PreviewTab{Path: baseEntry("a.xlsx").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.excel", Entry: baseEntry("a.xlsx")}}, PreviewTierWide},
 		{"webview-word", nil, &PreviewTab{Path: baseEntry("a.docx").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.word", Entry: baseEntry("a.docx")}}, PreviewTierWide},
 		{"native-image", nil, &PreviewTab{Path: baseEntry("a.png").Path, Plan: preview.Plan{Kind: preview.KindNativeImage, Entry: baseEntry("a.png")}}, PreviewTierStandard},

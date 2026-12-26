@@ -63,6 +63,10 @@ func (a *App) viewGalleryPreviewContent(c *ui.Context, t *Tab) {
 		a.viewPreviewNativeAudio(c, pt)
 		return
 	}
+	if pt.Plan.Kind == preview.KindNativeTable {
+		a.viewPreviewNativeTable(c, nil, pt)
+		return
+	}
 	if pt.needsWebView() {
 		if a.win != nil || a.testPreviewWebView != nil {
 			var wv ui.NativeWebView
