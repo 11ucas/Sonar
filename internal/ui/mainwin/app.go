@@ -25,6 +25,7 @@ import (
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/locations"
 	"github.com/11ucas/sonar/internal/mcp/clientcfg"
+	"github.com/11ucas/sonar/internal/mountdep"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
@@ -663,19 +664,27 @@ type App struct {
 	unsubSync                   func()
 
 	// Unified Settings page state
-	settingsOpen            bool
-	settingsPageProgress    float32
-	settingsCompactLayout   bool
-	settingsCompactMenuOpen bool
-	settingsTab             string
-	settingsAppResourceTab  string
-	settingsLangOpen        bool
-	settingsDefaultAppOpen  [9]bool
-	versionCopiedAt         time.Time
-	settingsDevices         []engine.HostDevice
-	settingsDevicesErr      string
-	settingsDevicesSet      bool
-	remoteRetryDelay        time.Duration
+	mountSettingsStatus      mountdep.Status
+	mountSettingsChecked     bool
+	mountSettingsFeedback    string
+	mountSettingsFeedbackErr bool
+	mountGuideOpen           bool
+	mountDetectFn            func(context.Context) mountdep.Status
+	mountInstallFn           func(context.Context) error
+	mountUnmountAllFn        func(context.Context) error
+	settingsOpen             bool
+	settingsPageProgress     float32
+	settingsCompactLayout    bool
+	settingsCompactMenuOpen  bool
+	settingsTab              string
+	settingsAppResourceTab   string
+	settingsLangOpen         bool
+	settingsDefaultAppOpen   [9]bool
+	versionCopiedAt          time.Time
+	settingsDevices          []engine.HostDevice
+	settingsDevicesErr       string
+	settingsDevicesSet       bool
+	remoteRetryDelay         time.Duration
 
 	// Operation history / timeline (lazy-loaded only when the page opens)
 	timelineLoaded         bool
@@ -5411,6 +5420,11 @@ func (a *App) View(c *ui.Context) {
 		a.previewEditAlertOpen = false
 	}
 
+	// Windows WinFsp dependency guide opened from Settings → Mount.
+	a.viewModal(c, "modal:mount-winfsp-guide", &a.mountGuideOpen, false, func() {
+		a.viewMountWinFspGuideModal(c)
+	})
+
 	// Keyboard Shortcuts Cheat Sheet Modal
 	a.viewModal(c, "modal:shortcuts", &a.shortcutsOpen, false, func() {
 		a.viewShortcutsModal(c)
@@ -5992,7 +6006,7 @@ func (a *App) hasSettingsChildModalOpen() bool {
 		a.icloudStubGuardOpen || a.networkAlertOpen || a.dialogOpen || a.archivePwd.Open ||
 		a.nativeTagPickerOpen || a.moveConflictOpen || a.transferConflictOpen ||
 		a.remotePickerOpen || a.spaceResultOpen || a.quickOpen || a.previewEditAlertOpen ||
-		a.rcloneImportOpen
+		a.rcloneImportOpen || a.mountGuideOpen
 }
 
 func (a *App) hasSettingsDropdownOpen() bool {
