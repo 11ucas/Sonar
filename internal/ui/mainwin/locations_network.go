@@ -171,6 +171,7 @@ func (a *App) openConnectServerModal() {
 	}
 	a.markWindowInteracted()
 	a.resetHostModal("netloc", false, "")
+	a.addHostNetworkKind = "netloc"
 	a.connectServerRemember = true
 }
 
@@ -292,6 +293,7 @@ func (a *App) openMapDriveModal() {
 	}
 	a.markWindowInteracted()
 	a.resetHostModal("netloc", false, "")
+	a.addHostNetworkKind = "netloc"
 	a.mapDriveLetter = a.suggestWindowsDriveLetter()
 	a.mapDrivePersistent = true
 	a.mapDriveRemember = true
@@ -395,6 +397,7 @@ func (a *App) openUNCPathModal() {
 	}
 	a.markWindowInteracted()
 	a.resetHostModal("unc", false, "")
+	a.addHostNetworkKind = "netloc"
 }
 
 func (a *App) closeUNCPathModal() {

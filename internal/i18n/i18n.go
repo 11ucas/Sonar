@@ -2488,6 +2488,8 @@ var enMessages = map[string]string{
 
 	"remote.connect_server_card": "Connect Server",
 	"remote.map_drive_card":      "Map Drive",
+
+	"remote.network_kind_group": "Connection Type",
 }
 
 var zhMessages = map[string]string{
@@ -4780,6 +4782,8 @@ var zhMessages = map[string]string{
 
 	"remote.connect_server_card": "连接服务器",
 	"remote.map_drive_card":      "映射驱动器",
+
+	"remote.network_kind_group": "连接方式",
 }
 
 func init() {

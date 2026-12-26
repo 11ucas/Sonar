@@ -545,12 +545,13 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 		t.Fatalf("expected renamed Locations & Devices section without bottom add row; texts=%v", tt.Texts())
 	}
 
-	// The section header + opens the unified modal with Connect Server selected.
+	// The section header + opens the unified modal with Network Location selected
+	// and Connect Server chosen inside the network connection type selector.
 	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
 	for _, want := range []string{
-		"Add Location or Device", "Connect Server", "Sonar Connect", "Object Storage",
-		"SSH / SFTP", "SMB", "WebDAV", "Connect to Server", "Server Address",
-		"Remember password in Keychain",
+		"Add Location or Device", "Sonar Connect", "Object Storage", "Network Location",
+		"SSH / SFTP", "SMB", "WebDAV", "Connect Server", "Connect to Server",
+		"Server Address", "Remember password in Keychain",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("unified modal missing %q; texts=%v", want, tt.Texts())
@@ -562,14 +563,23 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 			kindLabels = append(kindLabels, info.Name)
 		}
 	}
-	if len(kindLabels) != 6 || kindLabels[0] != "Sonar Connect" || kindLabels[len(kindLabels)-1] != "Connect Server" {
-		t.Fatalf("expected Sonar Connect first and Connect Server last in type cards, got %v", kindLabels)
+	wantRadios := []string{
+		"Sonar Connect", "Object Storage", "Network Location",
+		"SSH / SFTP", "SMB", "WebDAV", "Connect Server",
+	}
+	if len(kindLabels) != len(wantRadios) {
+		t.Fatalf("unexpected radio cards: got %v want %v", kindLabels, wantRadios)
+	}
+	for i := range wantRadios {
+		if kindLabels[i] != wantRadios[i] {
+			t.Fatalf("radio card %d = %q, want %q (all=%v)", i, kindLabels[i], wantRadios[i], kindLabels)
+		}
 	}
 	if !app.addHostOpen || app.addHostKind != "netloc" || !app.connectServerModalOpen() {
 		t.Fatalf("expected unified modal on netloc (darwin), open=%v kind=%q macOpen=%v", app.addHostOpen, app.addHostKind, app.connectServerModalOpen())
 	}
 
-	// Selecting a device type card swaps the form inside the same unified list.
+	// Selecting a top-level type card swaps the form inside the same unified list.
 	if err := tt.Click("Sonar Connect"); err != nil {
 		t.Fatalf("choose Sonar Connect card: %v", err)
 	}
@@ -577,22 +587,39 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	if !app.addHostOpen || app.addHostKind != "daemon" || app.connectServerModalOpen() {
 		t.Fatalf("expected unified modal to switch to daemon, open=%v kind=%q macOpen=%v", app.addHostOpen, app.addHostKind, app.connectServerModalOpen())
 	}
-	if !tt.HasText("Sonar Connect URL") || !tt.HasText("Connect Server") {
-		t.Fatalf("expected daemon form while keeping Connect Server choice; texts=%v", tt.Texts())
+	if !tt.HasText("Sonar Connect URL") || !tt.HasText("Network Location") {
+		t.Fatalf("expected daemon form while keeping Network Location choice; texts=%v", tt.Texts())
+	}
+
+	// Network Location groups SSH/SFTP, SMB, WebDAV, and Connect Server behind an
+	// in-form connection type selector.
+	if err := tt.Click("Network Location"); err != nil {
+		t.Fatalf("choose Network Location card: %v", err)
+	}
+	tt.Frame()
+	if !isNetworkAddKind(app.addHostKind) {
+		t.Fatalf("expected network kind after choosing Network Location, got %q", app.addHostKind)
+	}
+	if err := tt.Click("SMB"); err != nil {
+		t.Fatalf("choose SMB connection type: %v", err)
+	}
+	tt.Frame()
+	if app.addHostKind != "smb" || !tt.HasText(app.t("remote.smb_address")) {
+		t.Fatalf("expected SMB form after connection type switch, kind=%q texts=%v", app.addHostKind, tt.Texts())
 	}
 	if err := tt.Click("SSH / SFTP"); err != nil {
-		t.Fatalf("choose SSH card: %v", err)
+		t.Fatalf("choose SSH connection type: %v", err)
 	}
 	tt.Frame()
 	if app.addHostKind != "ssh" {
-		t.Fatalf("expected SSH kind after card click, got %q", app.addHostKind)
+		t.Fatalf("expected SSH kind after connection type switch, got %q", app.addHostKind)
 	}
 	if err := tt.Click("Connect Server"); err != nil {
-		t.Fatalf("choose Connect Server card: %v", err)
+		t.Fatalf("choose Connect Server connection type: %v", err)
 	}
 	tt.Frame()
 	if app.addHostKind != "netloc" || !tt.HasText("Connect to Server") || !tt.HasText("Server Address") {
-		t.Fatalf("expected network location form after card switch, kind=%q texts=%v", app.addHostKind, tt.Texts())
+		t.Fatalf("expected Connect Server form after connection type switch, kind=%q texts=%v", app.addHostKind, tt.Texts())
 	}
 	app.closeHostModal()
 	tt.Frame()
@@ -602,7 +629,7 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	app.SetChromePlatform("windows")
 	tt.Frame()
 	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
-	for _, want := range []string{"Map Drive", "Map Network Drive", "Drive"} {
+	for _, want := range []string{"Map Drive", "Map Network Drive", "Drive", "Network Location", "SSH / SFTP"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Windows unified modal missing %q; texts=%v", want, tt.Texts())
 		}
@@ -617,12 +644,20 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	app.closeHostModal()
 	tt.Frame()
 
-	// Linux still exposes the same header + add button and unified device modal.
+	// Linux still exposes the same header + add button and unified device modal
+	// with SSH/SMB/WebDAV available under Network Location.
 	app.SetChromePlatform("linux")
 	tt.Frame()
 	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
 	if !app.addHostOpen || app.addHostKind != "daemon" || !tt.HasText("Sonar Connect URL") {
 		t.Fatalf("expected Linux header + to open unified add modal, open=%v kind=%q texts=%v", app.addHostOpen, app.addHostKind, tt.Texts())
+	}
+	if err := tt.Click("Network Location"); err != nil {
+		t.Fatalf("choose Network Location on Linux: %v", err)
+	}
+	tt.Frame()
+	if app.addHostKind == "netloc" || app.addHostKind == "unc" || !tt.HasText("SSH / SFTP") || tt.HasText("Connect Server") {
+		t.Fatalf("unexpected Linux network choices, kind=%q texts=%v", app.addHostKind, tt.Texts())
 	}
 	app.closeHostModal()
 }

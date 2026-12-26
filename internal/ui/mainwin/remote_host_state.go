@@ -123,6 +123,7 @@ func (a *App) resetHostModal(kind string, fromSettings bool, editID provider.Hos
 	a.addHostFromSettings = fromSettings
 	a.addHostEditID = editID
 	a.addHostKind = kind
+	a.addHostNetworkKind = ""
 	a.addHostIsRelay = false
 	a.addHostName = ""
 	a.addHostEndpoint = ""

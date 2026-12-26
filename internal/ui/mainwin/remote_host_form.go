@@ -16,7 +16,7 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 		titleKey = "remote.edit_title"
 	}
 
-	ui.Column(c).Width(660).Children(func() {
+	ui.Column(c).Width(600).Children(func() {
 		// Header
 		ui.Row(c).FillWidth().Padding(14, 20).AlignItems(ui.Center).Gap(10).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.BorderSubtle).Children(func() {
@@ -49,6 +49,9 @@ func (a *App) viewAddHostModal(c *ui.Context) {
 				}
 
 				ui.Column(c).FillWidth().Gap(9).Children(func() {
+					if a.addHostMode != "edit" && isNetworkAddKind(a.addHostKind) {
+						a.viewAddNetworkKindSelector(c)
+					}
 					switch a.addHostKind {
 					case "netloc":
 						if a.effectivePlatform() == "darwin" {
@@ -191,14 +194,37 @@ type addHostKindChoice struct {
 	tint  ui.Color
 }
 
+func isNetworkAddKind(kind string) bool {
+	return kind == "ssh" || kind == "smb" || kind == "webdav" || kind == "netloc" || kind == "unc"
+}
+
 func (a *App) selectAddHostKind(kind string) {
-	if a.addHostFormBusy() || kind == a.addHostKind {
+	if a.addHostFormBusy() {
+		return
+	}
+	if kind == "network" {
+		if isNetworkAddKind(a.addHostKind) {
+			return
+		}
+		kind = a.addHostNetworkKind
+		if kind == "" {
+			kind = "ssh"
+		}
+	}
+	if kind == a.addHostKind {
 		return
 	}
 	if a.addHostKind == "netloc" || a.addHostKind == "unc" {
 		a.resetNetworkLocationState()
 	}
 	a.addHostKind = kind
+	if isNetworkAddKind(kind) {
+		if kind == "unc" {
+			a.addHostNetworkKind = "netloc"
+		} else {
+			a.addHostNetworkKind = kind
+		}
+	}
 	a.s3ProviderOpen = false
 	a.addHostErr = ""
 	switch kind {
@@ -222,22 +248,11 @@ func (a *App) viewAddKindCards(c *ui.Context) {
 	choices := []addHostKindChoice{
 		{"daemon", a.t("remote.daemon"), theme.IconConnect, p.IconCyan},
 		{"s3", a.t("remote.object_storage"), theme.IconCloud, p.IconBlue},
-		{"ssh", a.t("remote.ssh"), theme.IconTerminal, p.IconTeal},
-		{"smb", a.t("remote.smb"), theme.IconServer, p.IconAmber},
-		{"webdav", a.t("remote.webdav"), theme.IconGlobe, p.IconIndigo},
-	}
-	if a.osNetworkLocationSupported() {
-		labelKey := "remote.connect_server_card"
-		if a.effectivePlatform() == "windows" {
-			labelKey = "remote.map_drive_card"
-		}
-		choices = append(choices, addHostKindChoice{
-			"netloc", a.t(labelKey), theme.IconNetworkDrive, p.AccentInfo,
-		})
+		{"network", a.t("remote.network_location"), theme.IconNetworkDrive, p.AccentInfo},
 	}
 	current := a.addHostKind
-	if current == "unc" {
-		current = "netloc"
+	if isNetworkAddKind(current) {
+		current = "network"
 	}
 	ui.RadioGroup(c, func() {
 		for _, ch := range choices {
@@ -247,6 +262,38 @@ func (a *App) viewAddKindCards(c *ui.Context) {
 			}
 		}
 	}).Row().FillWidth().Gap(8).Label(a.t("remote.kind_group"))
+}
+
+func (a *App) viewAddNetworkKindSelector(c *ui.Context) {
+	p := a.palette
+	locationLabelKey := "remote.connect_server_card"
+	if a.effectivePlatform() == "windows" {
+		locationLabelKey = "remote.map_drive_card"
+	}
+	choices := []addHostKindChoice{
+		{"ssh", a.t("remote.ssh"), theme.IconTerminal, p.IconTeal},
+		{"smb", a.t("remote.smb"), theme.IconServer, p.IconAmber},
+		{"webdav", a.t("remote.webdav"), theme.IconGlobe, p.IconIndigo},
+	}
+	if a.osNetworkLocationSupported() {
+		choices = append(choices, addHostKindChoice{
+			"netloc", a.t(locationLabelKey), theme.IconNetworkDrive, p.AccentInfo,
+		})
+	}
+	selected := a.addHostKind
+	if selected == "unc" {
+		selected = "netloc"
+	}
+	ui.Text(c, a.t("remote.network_kind_group")).FontSize(11).FontWeight(500).TextColor(p.TextMuted)
+	ui.RadioGroup(c, func() {
+		cur := selected
+		for _, ch := range choices {
+			curChoice := cur
+			if a.viewCompactRadioCard(c, "add-network-kind:"+ch.id, &curChoice, ch.id, ch.icon, ch.label, ch.tint) {
+				a.selectAddHostKind(ch.id)
+			}
+		}
+	}).Row().FillWidth().Gap(8).Label(a.t("remote.network_kind_group"))
 }
 
 func (a *App) viewNetworkLocationModeSwitch(c *ui.Context, busy bool) {
