@@ -965,6 +965,13 @@ func logNativePDFFontDiagnostics(t *testing.T, e *Engine) {
 				t.Logf("mounted FS diagnostic: PDFium FPDF_LoadDocument failed: %v", err)
 			} else {
 				t.Logf("mounted FS diagnostic: PDFium FPDF_LoadDocument OK (%s)", resp.Document)
+				p := requests.Page{ByIndex: &requests.PageByIndex{Document: resp.Document, Index: 0}}
+				if rp, rerr := e.workers[0].inst.RenderPageInPixels(&requests.RenderPageInPixels{Page: p, Width: 300}); rerr != nil {
+					t.Logf("mounted FS diagnostic: render via path failed: %v", rerr)
+				} else {
+					nw, dk := countInk(rp.Result.Image)
+					t.Logf("mounted FS diagnostic: render via path nonWhite=%d dark=%d", nw, dk)
+				}
 				_, _ = e.workers[0].inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: resp.Document})
 			}
 		}
