@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -149,5 +151,65 @@ func TestWindowsFSReadOnlyOperations(t *testing.T) {
 	var sf fuse.Statfs_t
 	if code := wfs.Statfs("/", &sf); code != 0 || sf.Bsize != 4096 || sf.Namemax != 255 {
 		t.Fatalf("statfs code=%d sf=%+v", code, sf)
+	}
+}
+
+func TestPrepareWindowsMountpoint(t *testing.T) {
+	base := t.TempDir()
+	emptyDir := filepath.Join(base, "empty")
+	if err := os.Mkdir(emptyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	restore, err := prepareWindowsMountpoint(emptyDir)
+	if err != nil {
+		t.Fatalf("prepare empty dir: %v", err)
+	}
+	if _, err := os.Stat(emptyDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("empty dir should be removed, err=%v", err)
+	}
+	restore()
+	if info, err := os.Stat(emptyDir); err != nil || !info.IsDir() {
+		t.Fatalf("restore did not recreate mountpoint: %v, %v", info, err)
+	}
+	if _, err := prepareWindowsMountpoint(emptyDir); err != nil {
+		t.Fatalf("prepare recreated empty dir: %v", err)
+	}
+	// The previous call removed emptyDir; prepare again removes it and returns restore.
+	nonEmpty := filepath.Join(base, "nonempty")
+	if err := os.Mkdir(nonEmpty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nonEmpty, "file.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prepareWindowsMountpoint(nonEmpty); err == nil || !strings.Contains(err.Error(), "must be empty") {
+		t.Fatalf("non-empty mountpoint err = %v", err)
+	}
+	filePath := filepath.Join(base, "file")
+	if err := os.WriteFile(filePath, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prepareWindowsMountpoint(filePath); err == nil || !strings.Contains(err.Error(), "not a directory") {
+		t.Fatalf("file mountpoint err = %v", err)
+	}
+	missing := filepath.Join(base, "missing")
+	restore, err = prepareWindowsMountpoint(missing)
+	if err != nil {
+		t.Fatalf("missing mountpoint should be allowed for WinFsp: %v", err)
+	}
+	restore()
+	if _, err := prepareWindowsMountpoint(" "); err == nil {
+		t.Fatal("empty mountpoint should fail")
+	}
+}
+
+func TestWindowsCreateOpenOptions(t *testing.T) {
+	opts := windowsCreateOpenOptions(fuse.O_WRONLY | fuse.O_CREAT | fuse.O_TRUNC)
+	if !opts.Create || opts.Exclusive || !opts.Truncate {
+		t.Fatalf("create options = %+v", opts)
+	}
+	excl := windowsCreateOpenOptions(fuse.O_WRONLY | fuse.O_CREAT | fuse.O_EXCL)
+	if !excl.Create || !excl.Exclusive {
+		t.Fatalf("exclusive create options = %+v", excl)
 	}
 }

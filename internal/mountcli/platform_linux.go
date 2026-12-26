@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -35,7 +36,7 @@ func (linuxPlatform) Mount(ctx context.Context, req MountRequest) error {
 	if _, err := os.Stat("/dev/fuse"); err != nil {
 		return fmt.Errorf("mount: /dev/fuse is unavailable: %w", err)
 	}
-	root := &fuseNode{mfs: req.FS, path: "/"}
+	root := &fuseNode{mfs: req.FS, path: "/", writes: newFuseOpenWrites()}
 	timeout := time.Second
 	mountOpts := []string{}
 	if !req.FS.Writable() {
@@ -119,8 +120,61 @@ func buildFUSEUnmountArgs(mountpoint string, force bool) []string {
 
 type fuseNode struct {
 	fs.Inode
-	mfs  *mountfs.FS
-	path string
+	mfs    *mountfs.FS
+	path   string
+	writes *fuseOpenWrites
+}
+
+type fuseOpenWrites struct {
+	mu     sync.Mutex
+	byPath map[string][]*fuseWriteHandle
+}
+
+func newFuseOpenWrites() *fuseOpenWrites {
+	return &fuseOpenWrites{byPath: make(map[string][]*fuseWriteHandle)}
+}
+
+func (s *fuseOpenWrites) add(h *fuseWriteHandle) {
+	if s == nil || h == nil || h.wh == nil {
+		return
+	}
+	s.mu.Lock()
+	s.byPath[h.wh.Path()] = append(s.byPath[h.wh.Path()], h)
+	s.mu.Unlock()
+}
+
+func (s *fuseOpenWrites) remove(h *fuseWriteHandle) {
+	if s == nil || h == nil || h.wh == nil {
+		return
+	}
+	path := h.wh.Path()
+	s.mu.Lock()
+	list := s.byPath[path]
+	for i := len(list) - 1; i >= 0; i-- {
+		if list[i] == h {
+			list = append(list[:i], list[i+1:]...)
+			break
+		}
+	}
+	if len(list) == 0 {
+		delete(s.byPath, path)
+	} else {
+		s.byPath[path] = list
+	}
+	s.mu.Unlock()
+}
+
+func (s *fuseOpenWrites) latest(path string) *fuseWriteHandle {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.byPath[path]
+	if len(list) == 0 {
+		return nil
+	}
+	return list[len(list)-1]
 }
 
 var (
@@ -153,7 +207,7 @@ func (n *fuseNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) 
 	}
 	fillFUSEAttr(&out.Attr, entry)
 	stable := fs.StableAttr{Mode: fuseTypeMode(entry.IsDir), Ino: fuseInodeNumber(childPath)}
-	child := n.NewInode(ctx, &fuseNode{mfs: n.mfs, path: childPath}, stable)
+	child := n.NewInode(ctx, &fuseNode{mfs: n.mfs, path: childPath, writes: n.writes}, stable)
 	return child, 0
 }
 
@@ -211,7 +265,17 @@ func (n *fuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint3
 	if err != nil {
 		return nil, 0, errnoFromError(err)
 	}
-	return &fuseWriteHandle{wh: wh}, 0, 0
+	h := &fuseWriteHandle{wh: wh, writes: n.writes}
+	n.writes.add(h)
+	return h, 0, 0
+}
+
+func linuxCreateOpenOptions(flags uint32) mountfs.OpenWriteOptions {
+	return mountfs.OpenWriteOptions{
+		Create:    true,
+		Exclusive: flags&syscall.O_EXCL != 0,
+		Truncate:  flags&syscall.O_TRUNC != 0,
+	}
 }
 
 func (n *fuseNode) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
@@ -222,14 +286,16 @@ func (n *fuseNode) Create(ctx context.Context, name string, flags uint32, mode u
 		return nil, nil, 0, syscall.EROFS
 	}
 	childPath := path.Join(n.path, name)
-	wh, err := n.mfs.OpenWrite(ctx, childPath, mountfs.OpenWriteOptions{Create: true, Exclusive: true, Truncate: true})
+	wh, err := n.mfs.OpenWrite(ctx, childPath, linuxCreateOpenOptions(flags))
 	if err != nil {
 		return nil, nil, 0, errnoFromError(err)
 	}
 	entry := provider.Entry{IsDir: false, Size: 0, ModTime: time.Now()}
 	fillFUSEAttr(&out.Attr, entry)
-	child := n.NewInode(ctx, &fuseNode{mfs: n.mfs, path: childPath}, fs.StableAttr{Mode: syscall.S_IFREG, Ino: fuseInodeNumber(childPath)})
-	return child, &fuseWriteHandle{wh: wh}, 0, 0
+	child := n.NewInode(ctx, &fuseNode{mfs: n.mfs, path: childPath, writes: n.writes}, fs.StableAttr{Mode: syscall.S_IFREG, Ino: fuseInodeNumber(childPath)})
+	h := &fuseWriteHandle{wh: wh, writes: n.writes}
+	n.writes.add(h)
+	return child, h, 0, 0
 }
 
 func (n *fuseNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
@@ -244,7 +310,7 @@ func (n *fuseNode) Mkdir(ctx context.Context, name string, mode uint32, out *fus
 		return nil, errnoFromError(err)
 	}
 	fillFUSEAttr(&out.Attr, provider.Entry{IsDir: true, ModTime: time.Now()})
-	child := n.NewInode(ctx, &fuseNode{mfs: n.mfs, path: childPath}, fs.StableAttr{Mode: syscall.S_IFDIR, Ino: fuseInodeNumber(childPath)})
+	child := n.NewInode(ctx, &fuseNode{mfs: n.mfs, path: childPath, writes: n.writes}, fs.StableAttr{Mode: syscall.S_IFDIR, Ino: fuseInodeNumber(childPath)})
 	return child, 0
 }
 
@@ -321,6 +387,8 @@ func (n *fuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAtt
 	owned := false
 	if h, ok := f.(*fuseWriteHandle); ok && h != nil && h.wh != nil {
 		wh = h.wh
+	} else if active := n.writes.latest(n.path); active != nil && active.wh != nil {
+		wh = active.wh
 	} else {
 		if !n.mfs.Writable() {
 			return syscall.EROFS
@@ -393,7 +461,8 @@ func (h *fuseFileHandle) Release(context.Context) syscall.Errno {
 }
 
 type fuseWriteHandle struct {
-	wh *mountfs.WriteHandle
+	wh     *mountfs.WriteHandle
+	writes *fuseOpenWrites
 }
 
 var (
@@ -447,6 +516,7 @@ func (h *fuseWriteHandle) Release(ctx context.Context) syscall.Errno {
 	if h == nil || h.wh == nil {
 		return 0
 	}
+	h.writes.remove(h)
 	if err := h.wh.Close(ctx); err != nil {
 		return errnoFromError(err)
 	}
