@@ -40,7 +40,22 @@ func ipcRoundTrip(t *testing.T, conn net.Conn, reader *bufio.Reader, req ipcRequ
 	return resp
 }
 
+func useTempMountIPCBaseDir(t *testing.T) string {
+	t.Helper()
+	parent, err := os.MkdirTemp("/private/tmp", "smtest-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(parent) })
+	base := filepath.Join(parent, "Data", "tmp")
+	prev := mountIPCBaseDir
+	mountIPCBaseDir = func() (string, error) { return base, nil }
+	t.Cleanup(func() { mountIPCBaseDir = prev })
+	return base
+}
+
 func TestMountIPCUnixSocketRoundTrip(t *testing.T) {
+	baseDir := useTempMountIPCBaseDir(t)
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("hello"), 0o644); err != nil {
 		t.Fatal(err)
@@ -71,6 +86,12 @@ func TestMountIPCUnixSocketRoundTrip(t *testing.T) {
 	}
 	if filepath.Dir(srv.SocketPath()) != srv.Dir() {
 		t.Fatalf("socket %s not inside dir %s", srv.SocketPath(), srv.Dir())
+	}
+	if filepath.Dir(srv.Dir()) != baseDir {
+		t.Fatalf("ipc session dir %s not under base %s", srv.Dir(), baseDir)
+	}
+	if info, err := os.Stat(baseDir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("ipc base dir stat = %v, %v", info, err)
 	}
 	conn, err := net.Dial("unix", srv.SocketPath())
 	if err != nil {
@@ -170,6 +191,7 @@ func TestMountIPCUnixSocketRoundTrip(t *testing.T) {
 }
 
 func TestMountIPCCloseAndErrors(t *testing.T) {
+	useTempMountIPCBaseDir(t)
 	root := t.TempDir()
 	fs, err := mountfs.New(mountfs.Options{Provider: local.New(nil), Root: root, Config: mountfs.DefaultConfig(), StagingDir: filepath.Join(t.TempDir(), "staging")})
 	if err != nil {
