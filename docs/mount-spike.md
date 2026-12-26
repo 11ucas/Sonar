@@ -24,9 +24,9 @@
 
 ### macOS 26+ · FSKit
 - 事实基线：FSKit 于 macOS 15.4 提供，但远程/URL 资源类型（`FSGenericURLResource` / `FSPathURLResource`）自 macOS 26 才可用；因此 Mount 功能限定 macOS 26+。
-- 采用 FSKit App Extension 嵌入 `Sonar.app/Contents/PlugIns`（bundle id `com.11ucas.sonar.mountfs`），通过 App Group / XPC 或本地 Unix Socket 与 Go `sonar-mount` helper 通信，不暴露 TCP。
+- 采用 FSKit App Extension 嵌入 `Sonar.app/Contents/PlugIns`（bundle id `com.11ucas.sonar.mountfs`），通过 `FSPathURLResource` + `/sbin/mount -F -t sonarmount` 挂载；扩展从安全作用域目录读取 `mount.json`，通过目录内本地 Unix Socket（`0700` 会话目录、每次挂载随机 token 鉴权）与 Go `mountfs` 核心通信，不暴露 TCP、不使用 macOS 27 才提供的 `FSClient.mountSingleVolume`。
 - 启用路径：授予扩展权限后在「系统设置 → 通用 → 登录项与扩展 → 文件系统扩展」中打开 Sonar Mount，无重启、无 kext、无 Recovery。
-- 分发要求：Developer ID Application 签名、Hardened Runtime、entitlements、Apple 公证与装订；`packaging/macos/build-app.sh` 与发布流水线增加 appex 构建/签名步骤。
+- 分发要求：Developer ID Application 签名、Hardened Runtime、entitlements（扩展 `com.apple.developer.fskit.fsmodule` + App Sandbox + network client）、Apple 公证与装订；`packaging/macos/build-app.sh` 调用 `build-fskit.sh` 构建并签名 `SonarFSKit.appex`（需要 macOS 26+ SDK，`SONAR_REQUIRE_FSKIT=1` 可强制校验）。
 - **Spike 未在真实签名包上完成系统扩展审批**（本机无发布签名身份/审批权限，属于人工启用步骤）；MVP 阶段用 Alpha 包在 VMPal/macOS 26 实机复核，不通过则 macOS 平台 no-go。
 
 ### Windows 10/11 · WinFsp
@@ -105,7 +105,8 @@ internal/mountfs（OS 无关 VFS）
 - `internal/mountdep` 平台依赖检测（Linux fuse3、Windows WinFsp、macOS 26+ FSKit）纯函数与平台探测实现，单元测试通过。
 - `internal/mountcli` / `cmd/sonar-mount`：CLI 参数、主开关门控、resolver、状态文件、doctor、挂载/卸载/列表流程测试通过；Linux/Windows/macOS 交叉编译通过。
 - 设置页「挂载」：默认关闭开关、平台状态、Windows 引导安装与重新检测、关闭卸载全部挂载、i18n 与 UI 测试通过。
-- 尚未能在当前开发机自动化验证的部分：macOS 签名包 FSKit 系统扩展启用与真实挂载、Windows WinFsp 驱动安装与真实挂载、Linux FUSE 需 root 的实机挂载性能；这些必须在 G2/G3/G5 的 VMPal Alpha 验收中按上述指标复核。
+- macOS 26+ FSKit 扩展与可写回调：Swift 扩展通过 `swiftc -typecheck` 与 appex 构建/签名校验；Go 侧实现 `/sbin/mount -F -t sonarmount` 挂载、会话目录 IPC、Unix Socket 读写/建删/重命名/截断/提交与只读/错误映射，darwin 单元测试通过。
+- 尚未能在当前开发机自动化验证的部分：macOS 签名包 FSKit 系统扩展启用与真实挂载（需 Apple Developer ID 签名/公证、人工启用扩展与 VMPal macOS 26 虚拟机）、Windows WinFsp 驱动安装与真实挂载、Linux FUSE 需 root 的实机挂载性能；这些必须在 G2/G3/G5 的 VMPal Alpha 验收中按上述指标复核。
 
 ## 6. 预估与风险
 
