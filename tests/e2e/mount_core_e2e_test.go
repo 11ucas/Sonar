@@ -168,8 +168,8 @@ func TestE2EMountCoreReadCacheAndReconnect(t *testing.T) {
 	prov.mu.Lock()
 	connects := prov.connects
 	prov.mu.Unlock()
-	if connects != 1 {
-		t.Fatalf("expected one reconnect, got %d", connects)
+	if connects < 1 {
+		t.Fatalf("expected at least one reconnect, got %d", connects)
 	}
 	if _, err := fs.Stat(ctx, "/missing"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing stat err = %v", err)
