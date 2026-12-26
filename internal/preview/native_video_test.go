@@ -2,7 +2,6 @@ package preview
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -76,7 +75,7 @@ func TestNativeVideoResolutionAndStreamURL(t *testing.T) {
 	}
 
 	// Images are handled by the native image preview (upgraded in mainwin);
-	// audio still goes through the media WebView plugin.
+	// audio is handled natively by the built-in Go player for every host.
 	imgEnt, err := reg.Local().Stat(context.Background(), imagePath)
 	if err != nil {
 		t.Fatal(err)
@@ -88,8 +87,14 @@ func TestNativeVideoResolutionAndStreamURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := mgr.Resolve(audioEnt); got.Kind != KindWebView || got.PluginID != "sonar.media" {
-		t.Fatalf("audio plan = %+v, want sonar.media WebView", got)
+	if got := mgr.Resolve(audioEnt); got.Kind != KindNativeAudio || got.PluginID != "native.audio" || got.Editable {
+		t.Fatalf("audio plan = %+v, want native.audio", got)
+	}
+	if !IsAudioEntry(audioEnt) || !IsAudioEntry(provider.Entry{Path: audioPath, Name: "track.m4a", Ext: ".m4a"}) {
+		t.Fatal("IsAudioEntry should claim audio extensions")
+	}
+	if IsAudioEntry(provider.Entry{Path: videoPath, Name: "clip.mp4", Ext: ".mp4", MimeType: "video/mp4"}) {
+		t.Fatal("IsAudioEntry must not claim video entries")
 	}
 
 	// A video MIME from sniffing routes natively even without a known extension.
@@ -97,22 +102,11 @@ func TestNativeVideoResolutionAndStreamURL(t *testing.T) {
 	if got := mgr.Resolve(mimeEnt); got.Kind != KindNativeVideo {
 		t.Fatalf("sniffed video plan = %+v, want KindNativeVideo", got)
 	}
-	data, err := plugins.BuiltinFS.ReadFile("media/manifest.json")
-	if err != nil {
-		t.Fatal(err)
+	audioMimeEnt := provider.Entry{HostID: provider.LocalHostID, Path: filepath.Join(tmp, "mystery.bin"), Name: "mystery.bin", Ext: ".bin", MimeType: "audio/mpeg"}
+	if got := mgr.Resolve(audioMimeEnt); got.Kind != KindNativeAudio || got.PluginID != "native.audio" {
+		t.Fatalf("sniffed audio plan = %+v, want KindNativeAudio", got)
 	}
-	var mediaManifest Manifest
-	if err := json.Unmarshal(data, &mediaManifest); err != nil {
-		t.Fatal(err)
-	}
-	for _, ext := range mediaManifest.Match.Extensions {
-		if ext == ".mp4" || ext == ".webm" || ext == ".mov" || ext == ".m4v" {
-			t.Fatalf("media WebView plugin still matches video extension %q", ext)
-		}
-	}
-	for _, prefix := range mediaManifest.Match.MimePrefixes {
-		if strings.HasPrefix(strings.ToLower(prefix), "video/") {
-			t.Fatalf("media WebView plugin still matches video MIME %q", prefix)
-		}
+	if _, err := plugins.BuiltinFS.ReadFile("media/manifest.json"); err == nil {
+		t.Fatal("retired media WebView plugin must not be embedded")
 	}
 }

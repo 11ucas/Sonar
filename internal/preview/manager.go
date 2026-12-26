@@ -39,8 +39,9 @@ const (
 	KindCLI                        // Local CLI adapter output rendered in universal shell
 	KindIncompatible               // Matched plugin cannot run with the current toolbar protocol
 	KindNativeCode                 // Built-in native MyGo code editor replacing the code/JSON WebView plugins
-	KindNativeImage                // Built-in native MyGo image preview replacing the sonar.media image WebView
-	KindNativeVideo                // Built-in native MyGo video player replacing the media WebView video branch
+	KindNativeImage                // Built-in native MyGo image preview replacing the legacy media image WebView
+	KindNativeVideo                // Built-in native MyGo video player replacing the legacy media video branch
+	KindNativeAudio                // Built-in native MyGo audio player replacing the legacy media audio WebView
 	KindNativeMarkdown             // Built-in native MyGo Markdown preview, rich-text editor and source editor
 )
 
@@ -651,6 +652,18 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 		}
 	}
 
+	// 0b. Built-in native audio preview replaces the retired media WebView
+	// audio plugin for every host. The playback stack decodes in Go from the
+	// provider directly (local files open as-is; remote hosts read ranged
+	// blocks on demand).
+	if IsAudioEntry(entry) {
+		return Plan{
+			Kind:     KindNativeAudio,
+			PluginID: "native.audio",
+			Entry:    entry,
+		}
+	}
+
 	// 1. Check WebView plugins by priority.
 	for _, lp := range m.plugins {
 		if matchesPlugin(&lp.manifest, nameLower, ext, mimeLower) {
@@ -755,6 +768,23 @@ func IsVideoEntry(entry provider.Entry) bool {
 	}
 	switch strings.ToLower(entry.Ext) {
 	case ".mp4", ".webm", ".mov", ".m4v":
+		return true
+	}
+	return false
+}
+
+// IsAudioEntry reports whether entry is an audio preview handled by the
+// built-in native player. Extensions mirror the retired media WebView audio
+// list; MIME sniffing still routes any audio/* file natively.
+func IsAudioEntry(entry provider.Entry) bool {
+	if entry.IsDir || entry.Path == "" {
+		return false
+	}
+	if strings.HasPrefix(strings.ToLower(entry.MimeType), "audio/") {
+		return true
+	}
+	switch strings.ToLower(entry.Ext) {
+	case ".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac":
 		return true
 	}
 	return false

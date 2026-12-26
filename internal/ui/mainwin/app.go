@@ -478,6 +478,14 @@ type App struct {
 	videoMuted      bool
 	videoOpenPathFn func(string) (nativeVideoPlayer, error)
 	videoOpenURLFn  func(string) (nativeVideoPlayer, error)
+	// Native audio preferences live for this process only (shared across files,
+	// separate from the video player's volume/rate).
+	audioRate        float64
+	audioVolume      float64
+	audioVolumeSet   bool
+	audioSavedVolume float64
+	audioMuted       bool
+	audioOpenFn      func(provider.Entry) (nativeAudioPlayer, error)
 
 	// Quick-Jump fuzzy search modal state
 	quickOpen          bool
@@ -5258,6 +5266,7 @@ func (a *App) View(c *ui.Context) {
 		return
 	}
 	a.syncNativeVideoLifecycle()
+	a.syncNativeAudioLifecycle()
 	a.tickPendingAutoPreviews(c)
 
 	// Sidebar and content are split at the top level. Settings only replace
@@ -5680,9 +5689,9 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 
-	// Skip file shortcuts while typing in a TextInput or while the native
-	// video player has keyboard focus (it consumes its own player keys).
-	if c.FocusTakesText() || a.nativeVideoHasFocus(c) {
+	// Skip file shortcuts while typing in a TextInput or while a native
+	// media player has keyboard focus (it consumes its own player keys).
+	if c.FocusTakesText() || a.nativeVideoHasFocus(c) || a.nativeAudioHasFocus(c) {
 		return
 	}
 
