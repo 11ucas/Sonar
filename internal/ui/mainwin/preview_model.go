@@ -77,6 +77,7 @@ type PreviewTab struct {
 	nativeImageViewH      float32
 	nativeImageViewDPR    float32
 	nativeVideo           *nativeVideoState
+	nativePDF             *nativePDFState
 	command               *commandTabState // non-nil for read-only command output tabs
 	ToolbarSearchOpen     bool
 	ToolbarSearchID       string

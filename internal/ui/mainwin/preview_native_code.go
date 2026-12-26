@@ -71,6 +71,13 @@ func (a *App) previewPlanForEntry(ent provider.Entry, plan preview.Plan) preview
 		plan.Kind = preview.KindNativeMarkdown
 		plan.URL = ""
 		return plan
+	case "sonar.pdf":
+		if ent.IsDir || ent.Path == "" {
+			return plan
+		}
+		plan.Kind = preview.KindNativePDF
+		plan.URL = ""
+		return plan
 	default:
 		return plan
 	}

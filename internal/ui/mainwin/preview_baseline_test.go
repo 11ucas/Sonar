@@ -69,6 +69,12 @@ func TestPreviewRoutingPredicatesAndWidthMatrix(t *testing.T) {
 	if video.isRasterImage() || video.isNativeImage() || video.needsWebView() {
 		t.Fatal("video should be a native video preview, not an image or WebView")
 	}
+	pdfTab := &PreviewTab{Plan: preview.Plan{Kind: preview.KindNativePDF, PluginID: "sonar.pdf", Entry: provider.Entry{
+		HostID: provider.LocalHostID, Path: filepath.Join(tmp, "doc.pdf"), Ext: ".pdf",
+	}}}
+	if pdfTab.isRasterImage() || pdfTab.isNativeImage() || pdfTab.needsWebView() {
+		t.Fatal("pdf should be a native PDF preview without a WebView")
+	}
 	if !(&PreviewTab{Plan: preview.Plan{PluginID: "sonar.archive"}}).isArchive() {
 		t.Fatal("sonar.archive tab should report isArchive")
 	}
@@ -123,6 +129,7 @@ func TestPreviewRoutingPredicatesAndWidthMatrix(t *testing.T) {
 		{"webview-table", nil, &PreviewTab{Path: baseEntry("a.csv").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.table", Entry: baseEntry("a.csv")}}, PreviewTierWide},
 		{"webview-excel", nil, &PreviewTab{Path: baseEntry("a.xlsx").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.excel", Entry: baseEntry("a.xlsx")}}, PreviewTierWide},
 		{"webview-word", nil, &PreviewTab{Path: baseEntry("a.docx").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.word", Entry: baseEntry("a.docx")}}, PreviewTierWide},
+		{"native-pdf", nil, &PreviewTab{Path: baseEntry("a.pdf").Path, Plan: preview.Plan{Kind: preview.KindNativePDF, PluginID: "sonar.pdf", Entry: baseEntry("a.pdf")}}, PreviewTierWide},
 		{"native-image", nil, &PreviewTab{Path: baseEntry("a.png").Path, Plan: preview.Plan{Kind: preview.KindNativeImage, Entry: baseEntry("a.png")}}, PreviewTierStandard},
 		{"webview-media", nil, &PreviewTab{Path: baseEntry("clip.mp4").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.media", Entry: baseEntry("clip.mp4")}}, PreviewTierStandard},
 		{"webview-archive-metadata", nil, &PreviewTab{Path: baseEntry("a.zip").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.archive", Entry: baseEntry("a.zip")}}, PreviewTierNarrow},

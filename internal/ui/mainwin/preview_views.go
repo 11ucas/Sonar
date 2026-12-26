@@ -576,6 +576,8 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 				a.viewPreviewNativeImage(c, pt, false)
 			} else if pt.Plan.Kind == preview.KindNativeVideo {
 				a.viewPreviewNativeVideo(c, dirTab, pt)
+			} else if pt.Plan.Kind == preview.KindNativePDF {
+				a.viewPreviewNativePDF(c, dirTab, pt)
 			} else if pt.needsWebView() && (a.win != nil || a.testPreviewWebView != nil) {
 				var wv ui.NativeWebView
 				if a.win != nil {

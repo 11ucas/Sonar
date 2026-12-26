@@ -59,6 +59,10 @@ func (a *App) viewGalleryPreviewContent(c *ui.Context, t *Tab) {
 		a.viewPreviewNativeVideo(c, t, pt)
 		return
 	}
+	if pt.Plan.Kind == preview.KindNativePDF {
+		a.viewPreviewNativePDF(c, t, pt)
+		return
+	}
 	if pt.needsWebView() {
 		if a.win != nil || a.testPreviewWebView != nil {
 			var wv ui.NativeWebView

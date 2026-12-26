@@ -42,6 +42,7 @@ const (
 	KindNativeImage                // Built-in native MyGo image preview replacing the sonar.media image WebView
 	KindNativeVideo                // Built-in native MyGo video player replacing the media WebView video branch
 	KindNativeMarkdown             // Built-in native MyGo Markdown preview, rich-text editor and source editor
+	KindNativePDF                  // Built-in native MyGo PDF preview replacing the sonar.pdf WebView plugin
 )
 
 // ReadonlyDataPluginIDs are the built-in data-display plugins that are
@@ -104,7 +105,7 @@ type Plan struct {
 	Editable   bool
 	Token      string
 	URL        string
-	StreamURL  string // authenticated loopback stream URL for KindNativeVideo
+	StreamURL  string // authenticated loopback stream URL for KindNativeVideo / KindNativePDF
 	Entry      provider.Entry
 	CLIAdapter *config.CLIAdapterConfig
 	PluginPath string
