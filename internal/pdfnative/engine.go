@@ -140,8 +140,8 @@ func New(cfg Config) (e *Engine, err error) {
 		MaxIdle:  workers,
 		MaxTotal: workers,
 		FSConfig: fsConfig,
-		Stdout:   io.Discard,
-		Stderr:   io.Discard,
+		Stdout:   os.Stderr,
+		Stderr:   os.Stderr,
 	})
 	if err != nil {
 		cleanupOnError()
