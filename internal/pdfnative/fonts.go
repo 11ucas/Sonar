@@ -105,7 +105,19 @@ func prepareFontStage(extraDirs []string) (shareDir string, cleanup func(), err 
 		dirs = append(dirs, dir)
 	}
 
-	stageRoot, err := os.MkdirTemp("", "sonar-pdf-fonts-*")
+	// On Windows prefer the user cache directory for the staging tree: it is
+	// normally on the same volume as C:\Windows\Fonts, which lets font
+	// files be hard-linked instead of copied.
+	stageBase := ""
+	if runtime.GOOS == "windows" {
+		if cache, cacheErr := os.UserCacheDir(); cacheErr == nil && cache != "" {
+			base := filepath.Join(cache, "sonar")
+			if mkErr := os.MkdirAll(base, 0o755); mkErr == nil {
+				stageBase = base
+			}
+		}
+	}
+	stageRoot, err := os.MkdirTemp(stageBase, "sonar-pdf-fonts-*")
 	if err != nil {
 		return "", nil, fmt.Errorf("pdfnative: create font staging dir: %w", err)
 	}
@@ -150,13 +162,16 @@ func sanitizeFontDirName(name string) string {
 }
 
 func linkFontDir(dst, src string) error {
-	if err := os.Symlink(src, dst); err == nil {
-		return nil
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(src, dst); err == nil {
+			return nil
+		}
 	}
-	// Fallback for platforms or environments where directory symlinks are not
-	// permitted (notably Windows without developer mode). Hard-linking font
-	// files avoids copying large fonts on the same volume; copying is the last
-	// resort, for example for bundled fonts on another drive.
+	// Windows symlinks (and directory symlinks in general) are not reliably
+	// readable through the wazero WASI filesystem layer, so stage real
+	// directories and regular files there. Hard links avoid copying large
+	// fonts on the same volume; copying is the last resort, for example for
+	// bundled fonts on another drive.
 	return filepath.WalkDir(src, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
@@ -177,8 +192,10 @@ func linkFontDir(dst, src string) error {
 		default:
 			return nil
 		}
-		if err := os.Symlink(path, target); err == nil {
-			return nil
+		if runtime.GOOS != "windows" {
+			if err := os.Symlink(path, target); err == nil {
+				return nil
+			}
 		}
 		if err := os.Link(path, target); err == nil {
 			return nil
