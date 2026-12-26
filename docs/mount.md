@@ -6,7 +6,7 @@ Sonar 可以把 **S3** 与 **Sonar Connect / Daemon** 设备挂载为系统原�
 
 | 平台 | 系统要求 | 原生依赖 | 说明 |
 |---|---|---|---|
-| macOS | **macOS 26 或更高版本** | FSKit 文件系统扩展 | 随 Sonar.app 签名/Gong证分发，在系统设置中启用；macOS 13–15 不提供 Mount |
+| macOS | **macOS 26 或更高版本** | FSKit 文件系统扩展 | 随 Sonar.app 签名/公证分发，在系统设置中启用；macOS 13–15 不提供 Mount |
 | Windows | Windows 10 / 11 | **WinFsp** | 不随 Sonar 静默安装；在设置中开启开关时引导安装官方 WinFsp |
 | Linux | 内核 FUSE + FUSE3 | `fuse3`（`fusermount3`） | 普通用户可挂载/卸载，无需 root |
 | Android / iOS | — | — | 不提供 Mount |
