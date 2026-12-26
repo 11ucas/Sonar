@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -139,8 +140,8 @@ func New(cfg Config) (e *Engine, err error) {
 		MaxIdle:  workers,
 		MaxTotal: workers,
 		FSConfig: fsConfig,
-		Stdout:   os.Stderr,
-		Stderr:   os.Stderr,
+		Stdout:   io.Discard,
+		Stderr:   io.Discard,
 	})
 	if err != nil {
 		cleanupOnError()

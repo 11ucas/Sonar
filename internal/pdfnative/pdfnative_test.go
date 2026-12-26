@@ -14,8 +14,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/klippa-app/go-pdfium/requests"
 )
 
 func newTestEngine(t *testing.T, cfg Config) *Engine {
@@ -497,7 +495,6 @@ func TestChineseNonEmbeddedFont(t *testing.T) {
 		return
 	}
 	if dark < 100 {
-		logNativePDFFontDiagnostics(t, e)
 		t.Errorf("chinese render has essentially no ink (%d dark, %d nonWhite): CJK font was not loaded", dark, nw)
 	}
 	// Text is at PDF x=50,y=700 (top-ish left); ink should exist in that area.
@@ -911,94 +908,5 @@ func TestErrorsLifecycleAndConcurrency(t *testing.T) {
 	}
 	if _, err := docB.PageText(ctx, 0); !errors.Is(err, errDocumentClosed) {
 		t.Errorf("docB PageText after Engine.Close err = %v, want errDocumentClosed", err)
-	}
-}
-
-func logNativePDFFontDiagnostics(t *testing.T, e *Engine) {
-	t.Helper()
-	for _, dir := range defaultFontDirs() {
-		dir = expandFontDir(dir)
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Logf("font dir %q: %v", dir, err)
-			continue
-		}
-		var sample []string
-		for _, ent := range entries {
-			if ent.IsDir() {
-				continue
-			}
-			name := strings.ToLower(ent.Name())
-			for _, key := range []string{"song", "hei", "kai", "ming", "cjk", "unicode", "han", "uming", "ukai", "wqy", "wenquanyi", "simsun", "msyh", "yahei"} {
-				if strings.Contains(name, key) {
-					sample = append(sample, ent.Name())
-					break
-				}
-			}
-		}
-		t.Logf("font dir %q: %d entries, cjk-like=%v", dir, len(entries), sample)
-	}
-	if e == nil || e.stageRoot == "" {
-		t.Log("font stage: empty")
-		return
-	}
-	root := filepath.Join(e.stageRoot, "share", "fonts")
-	count := 0
-	var files []string
-	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return nil
-		}
-		count++
-		if len(files) < 12 {
-			files = append(files, strings.TrimPrefix(path, root+string(os.PathSeparator)))
-		}
-		return nil
-	})
-	t.Logf("font stage root=%q files=%d sample=%v", root, count, files)
-	if len(e.workers) > 0 && e.workers[0].inst != nil {
-		diagHost := filepath.Join(root, "diag.pdf")
-		if err := os.WriteFile(diagHost, testSingleTextPDF("mounted-fs"), 0o644); err == nil {
-			diagGuest := "/usr/share/fonts/diag.pdf"
-			resp, err := e.workers[0].inst.FPDF_LoadDocument(&requests.FPDF_LoadDocument{Path: &diagGuest})
-			if err != nil {
-				t.Logf("mounted FS diagnostic: PDFium FPDF_LoadDocument failed: %v", err)
-			} else {
-				t.Logf("mounted FS diagnostic: PDFium FPDF_LoadDocument OK (%s)", resp.Document)
-				p := requests.Page{ByIndex: &requests.PageByIndex{Document: resp.Document, Index: 0}}
-				if rp, rerr := e.workers[0].inst.RenderPageInPixels(&requests.RenderPageInPixels{Page: p, Width: 300}); rerr != nil {
-					t.Logf("mounted FS diagnostic: render via path failed: %v", rerr)
-				} else {
-					nw, dk := countInk(rp.Result.Image)
-					t.Logf("mounted FS diagnostic: render via path nonWhite=%d dark=%d", nw, dk)
-				}
-				_, _ = e.workers[0].inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: resp.Document})
-			}
-		}
-	}
-	for _, base := range []string{"SimSun", "MicrosoftYaHei", "NSimSun", "MingLiU"} {
-		pth := writeTempPDF(t, "diag-"+base+".pdf", testChineseNamedFontPDF(base))
-		d, err := e.Open(context.Background(), DocumentSource{LocalPath: pth}, "")
-		if err != nil {
-			t.Logf("named font diagnostic %s: open failed: %v", base, err)
-			continue
-		}
-		img, err := d.RenderPage(context.Background(), 0, RenderOptions{DPI: 96})
-		if err != nil {
-			t.Logf("named font diagnostic %s: render failed: %v", base, err)
-			_ = d.Close()
-			continue
-		}
-		nw, dk := countInk(img)
-		t.Logf("named font diagnostic %s: nonWhite=%d dark=%d", base, nw, dk)
-		_ = d.Close()
-	}
-	for _, name := range []string{"000-simsun.ttc", "000-msyh.ttc", "000-simhei.ttf", "000-mingliu.ttc", "000-msyhbd.ttc"} {
-		st, err := os.Stat(filepath.Join(root, name))
-		if err != nil {
-			t.Logf("staged font %s: %v", name, err)
-		} else {
-			t.Logf("staged font %s: %d bytes", name, st.Size())
-		}
 	}
 }

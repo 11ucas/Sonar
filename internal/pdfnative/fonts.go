@@ -87,23 +87,35 @@ func expandFontDir(path string) string {
 // The returned shareDir must be mounted at /usr/share and the returned
 // cleanup function removes the staging tree.
 func prepareFontStage(extraDirs []string) (shareDir string, cleanup func(), err error) {
-	all := append(defaultFontDirs(), extraDirs...)
-	seen := make(map[string]struct{})
-	var dirs []string
-	for _, raw := range all {
+	type fontRoot struct {
+		dir   string
+		extra bool
+	}
+	seen := make(map[string]int)
+	var roots []fontRoot
+	addRoot := func(raw string, extra bool) {
 		dir := expandFontDir(raw)
 		if dir == "" {
-			continue
+			return
 		}
-		if _, ok := seen[dir]; ok {
-			continue
+		if idx, ok := seen[dir]; ok {
+			if extra {
+				roots[idx].extra = true
+			}
+			return
 		}
-		seen[dir] = struct{}{}
 		info, statErr := os.Stat(dir)
 		if statErr != nil || !info.IsDir() {
-			continue
+			return
 		}
-		dirs = append(dirs, dir)
+		seen[dir] = len(roots)
+		roots = append(roots, fontRoot{dir: dir, extra: extra})
+	}
+	for _, raw := range defaultFontDirs() {
+		addRoot(raw, false)
+	}
+	for _, raw := range extraDirs {
+		addRoot(raw, true)
 	}
 
 	// On Windows prefer the user cache directory for the staging tree: it is
@@ -142,8 +154,8 @@ func prepareFontStage(extraDirs []string) (shareDir string, cleanup func(), err 
 		priority int
 	}
 	var candidates []fontCandidate
-	for _, dir := range dirs {
-		_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
+	for _, root := range roots {
+		_ = filepath.WalkDir(root.dir, func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil || entry == nil || entry.IsDir() {
 				return nil
 			}
@@ -153,7 +165,11 @@ func prepareFontStage(extraDirs []string) (shareDir string, cleanup func(), err 
 				return nil
 			}
 			priority := fontPriority(entry.Name())
-			if runtime.GOOS == "windows" && priority != 0 {
+			// On Windows, PDFium's Emscripten folder scan fails when the
+			// staged directory holds the full system font set. Limit default
+			// system directories to the Simplified-Chinese fonts needed for
+			// CJK fallback; explicit Config.FontDirs entries are always staged.
+			if runtime.GOOS == "windows" && !root.extra && priority != 0 {
 				return nil
 			}
 			candidates = append(candidates, fontCandidate{
