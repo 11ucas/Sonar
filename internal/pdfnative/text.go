@@ -102,25 +102,32 @@ func (d *Document) PageText(ctx context.Context, index int) (text string, err er
 		return "", fmt.Errorf("pdfnative: count page %d chars: %w", index, err)
 	}
 	count := countResp.Count
-	if count < 0 {
-		count = 0
+	if count <= 0 {
+		return "", nil
 	}
+	// FPDFText_GetText fetches the whole page in one PDFium call instead of
+	// crossing the WebAssembly boundary once per character. It ignores
+	// characters without unicode info; normalize the same control characters
+	// the previous per-character loop skipped.
+	textResp, err := d.worker.inst.FPDFText_GetText(&requests.FPDFText_GetText{
+		TextPage:   textPage,
+		StartIndex: 0,
+		Count:      count,
+	})
+	if err != nil {
+		return "", fmt.Errorf("pdfnative: get page %d text: %w", index, err)
+	}
+	if serr := d.streamError(); serr != nil {
+		return "", serr
+	}
+	return normalizePageText(textResp.Text), nil
+}
+
+func normalizePageText(raw string) string {
 	var b strings.Builder
-	if count > 0 {
-		b.Grow(count)
-	}
-	for i := 0; i < count; i++ {
-		if i&0xff == 0 {
-			if err := ctx.Err(); err != nil {
-				return "", err
-			}
-		}
-		uni, err := d.worker.inst.FPDFText_GetUnicode(&requests.FPDFText_GetUnicode{TextPage: textPage, Index: i})
-		if err != nil {
-			return "", fmt.Errorf("pdfnative: get page %d char %d unicode: %w", index, i, err)
-		}
-		r := rune(uni.Unicode)
-		if r == 0 || r == '\r' {
+	b.Grow(len(raw))
+	for _, r := range raw {
+		if r == 0 || r == '\r' || r == 0x7f || !utf8.ValidRune(r) {
 			continue
 		}
 		if r < 0x20 && r != '\n' && r != '\t' {
@@ -129,15 +136,9 @@ func (d *Document) PageText(ctx context.Context, index int) (text string, err er
 		if r >= 0x80 && r <= 0x9f {
 			continue
 		}
-		if r == 0x7f || !utf8.ValidRune(r) {
-			continue
-		}
 		b.WriteRune(r)
 	}
-	if serr := d.streamError(); serr != nil {
-		return "", serr
-	}
-	return b.String(), nil
+	return b.String()
 }
 
 // PageChars returns the page's characters with positions in displayed page

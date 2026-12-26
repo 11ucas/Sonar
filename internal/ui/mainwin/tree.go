@@ -642,87 +642,101 @@ func (a *App) applyAutoViewMode(t *Tab) {
 }
 
 func (a *App) sortEntries(out []provider.Entry, sortField SortField, sortDesc bool) {
-	if len(out) <= 1 {
+	n := len(out)
+	if n <= 1 {
 		return
 	}
-	type sortItem struct {
-		entry     provider.Entry
-		dispLower string
-		rawLower  string
-		size      int64
-		sizeKnown bool
+	idx := make([]int, n)
+	rawLower := make([]string, n)
+	dispLower := make([]string, n)
+	var sizes []int64
+	var sizeKnown []bool
+	if sortField == SortSize {
+		sizes = make([]int64, n)
+		sizeKnown = make([]bool, n)
 	}
-	items := make([]sortItem, len(out))
-	for i, e := range out {
-		rawLower := strings.ToLower(e.Name)
-		disp := a.entryDisplayName(e)
-		dispLower := rawLower
-		if disp != e.Name {
-			dispLower = strings.ToLower(disp)
+	for i := range out {
+		idx[i] = i
+		e := &out[i]
+		raw := strings.ToLower(e.Name)
+		rawLower[i] = raw
+		dispLower[i] = raw
+		if disp := a.entryDisplayName(*e); disp != e.Name {
+			dispLower[i] = strings.ToLower(disp)
 		}
-		size := e.Size
-		sizeKnown := true
-		if sortField == SortSize && e.IsDir {
-			size, sizeKnown = a.entryDisplaySize(e)
-		}
-		items[i] = sortItem{
-			entry:     e,
-			dispLower: dispLower,
-			rawLower:  rawLower,
-			size:      size,
-			sizeKnown: sizeKnown,
+		if sortField == SortSize {
+			if e.IsDir {
+				sizes[i], sizeKnown[i] = a.entryDisplaySize(*e)
+			} else {
+				sizes[i], sizeKnown[i] = e.Size, true
+			}
 		}
 	}
-
-	compareName := func(x, y sortItem) bool {
-		if x.dispLower != y.dispLower {
-			return x.dispLower < y.dispLower
+	compareName := func(x, y int) bool {
+		if dispLower[x] != dispLower[y] {
+			return dispLower[x] < dispLower[y]
 		}
-		return x.rawLower < y.rawLower
+		return rawLower[x] < rawLower[y]
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].entry.IsDir != items[j].entry.IsDir {
-			return items[i].entry.IsDir
+	sort.SliceStable(idx, func(i, j int) bool {
+		x, y := idx[i], idx[j]
+		if out[x].IsDir != out[y].IsDir {
+			return out[x].IsDir
 		}
 		var less bool
 		switch sortField {
 		case SortSize:
-			if items[i].entry.IsDir && items[j].entry.IsDir && items[i].sizeKnown != items[j].sizeKnown {
-				return items[i].sizeKnown
+			if out[x].IsDir && out[y].IsDir && sizeKnown[x] != sizeKnown[y] {
+				return sizeKnown[x]
 			}
-			if items[i].size != items[j].size {
-				less = items[i].size < items[j].size
+			if sizes[x] != sizes[y] {
+				less = sizes[x] < sizes[y]
 			} else {
-				less = compareName(items[i], items[j])
+				less = compareName(x, y)
 			}
 		case SortAdded:
-			x, y := items[i].entry.AddedTime, items[j].entry.AddedTime
-			if x.IsZero() != y.IsZero() {
-				return !x.IsZero()
+			tx, ty := out[x].AddedTime, out[y].AddedTime
+			if tx.IsZero() != ty.IsZero() {
+				return !tx.IsZero()
 			}
-			if x.Equal(y) {
-				return compareName(items[i], items[j])
+			if tx.Equal(ty) {
+				return compareName(x, y)
 			}
 			if sortDesc {
-				return x.After(y)
+				return tx.After(ty)
 			}
-			return x.Before(y)
+			return tx.Before(ty)
 		case SortModified:
-			if !items[i].entry.ModTime.Equal(items[j].entry.ModTime) {
-				less = items[i].entry.ModTime.Before(items[j].entry.ModTime)
+			if !out[x].ModTime.Equal(out[y].ModTime) {
+				less = out[x].ModTime.Before(out[y].ModTime)
 			} else {
-				less = compareName(items[i], items[j])
+				less = compareName(x, y)
 			}
 		default:
-			less = compareName(items[i], items[j])
+			less = compareName(x, y)
 		}
 		if sortDesc {
 			return !less
 		}
 		return less
 	})
-	for i := range items {
-		out[i] = items[i].entry
+	// Apply the permutation in place: allocating a full Entry copy would be
+	// several megabytes for a 10k-file directory.
+	for i := 0; i < n; i++ {
+		if idx[i] == i {
+			continue
+		}
+		start := i
+		cur := i
+		carry := out[cur]
+		for idx[cur] != start {
+			next := idx[cur]
+			out[cur] = out[next]
+			idx[cur] = cur
+			cur = next
+		}
+		out[cur] = carry
+		idx[cur] = cur
 	}
 }
 

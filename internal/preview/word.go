@@ -2,7 +2,6 @@ package preview
 
 import (
 	"archive/zip"
-	"bytes"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -1242,11 +1241,11 @@ func parseWordFile(localPath string) (*parsedWordDocument, error) {
 	if docEntry == nil {
 		return nil, newWordError("corrupt", "This Word document is missing its main document part")
 	}
-	docXML, err := readWordZipEntry(docEntry, maxWordDocumentXMLBytes)
+	if docEntry.UncompressedSize64 > uint64(maxWordDocumentXMLBytes) {
+		return nil, newWordError("too_large", "Word document content is too large to preview")
+	}
+	docRC, err := docEntry.Open()
 	if err != nil {
-		if errors.Is(err, errWordZipEntryTooLarge) {
-			return nil, newWordError("too_large", "Word document content is too large to preview")
-		}
 		return nil, newWordError("corrupt", "This Word document is damaged")
 	}
 
@@ -1322,9 +1321,11 @@ func parseWordFile(localPath string) (*parsedWordDocument, error) {
 		page:      defaultWordPageSetup(),
 		bookmarks: make(map[string]int),
 	}
-	if err := p.parseDocumentXML(bytes.NewReader(docXML)); err != nil {
+	if err := p.parseDocumentXML(io.LimitReader(docRC, maxWordDocumentXMLBytes+1)); err != nil {
+		_ = docRC.Close()
 		return nil, err
 	}
+	_ = docRC.Close()
 	p.finalize()
 	format := strings.ToUpper(strings.TrimPrefix(filepath.Ext(localPath), "."))
 	if format == "" {
@@ -1664,7 +1665,7 @@ func roundWordFloat(v float64) float64 {
 func (p *wordParser) parseParagraph(dec *xml.Decoder, depth int, inTable bool) ([]WordBlock, error) {
 	pf := p.styles.resolveParagraph(nil)
 	var blocks []WordBlock
-	var runs []WordRun
+	runs := make([]WordRun, 0, 4)
 	var bookmarks []string
 	var link, linkKind string
 	type linkFrame struct {
@@ -1738,12 +1739,9 @@ func (p *wordParser) parseParagraph(dec *xml.Decoder, depth int, inTable bool) (
 				}
 				pf = p.styles.resolveParagraph(&raw)
 			case "r":
-				rr, breaks, err := p.parseRunElement(dec, pf, link, linkKind)
+				breaks, err := p.parseRunElement(dec, pf, link, linkKind, &runs)
 				if err != nil {
 					return blocks, err
-				}
-				for _, r := range rr {
-					p.appendRun(&runs, r)
 				}
 				if breaks > 0 {
 					if len(runs) > 0 || len(bookmarks) > 0 {
@@ -1877,43 +1875,42 @@ func makeWordTextRun(rf runFmt, text, link, linkKind string) WordRun {
 	}
 }
 
-func (p *wordParser) parseRunElement(dec *xml.Decoder, pf paraFmt, link, linkKind string) ([]WordRun, int, error) {
+func (p *wordParser) parseRunElement(dec *xml.Decoder, pf paraFmt, link, linkKind string, runs *[]WordRun) (int, error) {
 	rf := pf.RunBase
-	var runs []WordRun
 	breaks := 0
 	addText := func(text string) {
 		if text == "" {
 			return
 		}
-		p.appendRun(&runs, makeWordTextRun(rf, text, link, linkKind))
+		p.appendRun(runs, makeWordTextRun(rf, text, link, linkKind))
 	}
 	for {
 		tok, err := dec.Token()
 		if err != nil {
-			return runs, breaks, err
+			return breaks, err
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
 			if p.truncated {
-				return runs, breaks, nil
+				return breaks, nil
 			}
 			switch t.Name.Local {
 			case "rPr":
 				var rp wRPr
 				if err := dec.DecodeElement(&rp, &t); err != nil {
-					return runs, breaks, err
+					return breaks, err
 				}
 				rf = p.styles.resolveRun(pf.RunBase, &rp)
 			case "t":
 				txt, err := readWordTextElement(dec)
 				if err != nil {
-					return runs, breaks, err
+					return breaks, err
 				}
 				addText(txt)
 			case "tab":
 				addText("\t")
 				if err := skipWordElement(dec, "tab"); err != nil {
-					return runs, breaks, err
+					return breaks, err
 				}
 			case "br":
 				typ := strings.ToLower(strings.TrimSpace(attrWord(t.Attr, "type")))
@@ -1925,57 +1922,57 @@ func (p *wordParser) parseRunElement(dec *xml.Decoder, pf paraFmt, link, linkKin
 					addText("\n")
 				}
 				if err := skipWordElement(dec, "br"); err != nil {
-					return runs, breaks, err
+					return breaks, err
 				}
 			case "cr":
 				addText("\n")
 				if err := skipWordElement(dec, "cr"); err != nil {
-					return runs, breaks, err
+					return breaks, err
 				}
 			case "noBreakHyphen":
 				addText("\u2011")
 				if err := skipWordElement(dec, "noBreakHyphen"); err != nil {
-					return runs, breaks, err
+					return breaks, err
 				}
 			case "softHyphen":
 				addText("\u00AD")
 				if err := skipWordElement(dec, "softHyphen"); err != nil {
-					return runs, breaks, err
+					return breaks, err
 				}
 			case "drawing":
 				img, ok, err := p.parseDrawing(dec)
 				if err != nil {
-					return runs, breaks, err
+					return breaks, err
 				}
 				if ok {
-					p.appendImageRun(&runs, img, pf, link, linkKind)
+					p.appendImageRun(runs, img, pf, link, linkKind)
 				}
 			case "pict":
 				img, ok, err := p.parsePict(dec)
 				if err != nil {
-					return runs, breaks, err
+					return breaks, err
 				}
 				if ok {
-					p.appendImageRun(&runs, img, pf, link, linkKind)
+					p.appendImageRun(runs, img, pf, link, linkKind)
 				}
 			case "instrText", "delInstrText", "delText", "lastRenderedPageBreak", "fldChar", "commentReference", "footnoteReference", "endnoteReference", "sym", "ruby":
 				if err := skipWordElement(dec, t.Name.Local); err != nil {
-					return runs, breaks, err
+					return breaks, err
 				}
 			case "AlternateContent", "Choice":
 				// transparent
 			case "Fallback":
 				if err := skipWordElement(dec, "Fallback"); err != nil {
-					return runs, breaks, err
+					return breaks, err
 				}
 			default:
 				if err := skipWordElement(dec, t.Name.Local); err != nil {
-					return runs, breaks, err
+					return breaks, err
 				}
 			}
 		case xml.EndElement:
 			if t.Name.Local == "r" {
-				return runs, breaks, nil
+				return breaks, nil
 			}
 		}
 	}

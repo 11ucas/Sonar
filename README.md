@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  Go + MyGo Native GPU UI · macOS / Windows / Linux / Android · 154 ms cold start · ~137 MiB RSS · 35.7 MiB single binary
+  Go + MyGo Native GPU UI · macOS / Windows / Linux / Android · ~180 ms cold start · ~137 MiB RSS · 47.9 MiB single binary
 </p>
 
 <p align="center">
@@ -46,10 +46,10 @@ No Electron memory overhead and no sluggish scrolling. Sonar draws its entire de
 
 | Measured on Apple M1 Pro / 32 GB / macOS 26.5.1 (re-measured 2026-12-20) | Result |
 | --- | --- |
-| Cold start to first frame (fresh data dir, median of 3) | **154 ms** |
+| Cold start to first frame (fresh data dir, median) | **~180 ms** |
 | Idle memory after launch (5 s) | **~137 MiB RSS** |
 | Fuzzy search over 200,000 paths (core engine, p50 / p95) | **9.6 / 11.4 ms** |
-| Release binary size (`CGO_ENABLED=0`) | **35.7 MiB** |
+| Release binary size (`CGO_ENABLED=0`, compressed PDFium module and built-in plugins embedded) | **47.9 MiB** |
 
 > Search uses the core engine over 200k synthetic paths (5 query types × 40 runs); actual numbers depend on machine, library size and runtime state.
 

@@ -114,6 +114,9 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 		return nil, err
 	}
 	clean := filepath.Clean(dirPath)
+	if entries, ok := p.listDirFast(ctx, clean); ok {
+		return entries, nil
+	}
 	des, err := os.ReadDir(clean)
 	if err != nil {
 		return nil, err

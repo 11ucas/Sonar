@@ -75,6 +75,8 @@ func TestStaticSharedAssetsAndCookieAuth(t *testing.T) {
 	for _, p := range []string{
 		"/shared/vendor/wysiwyg/sonar-wysiwyg.js",
 		"/shared/vendor/katex/katex.min.js",
+		"/shared/vendor/pdfjs/pdf.worker.min.js",
+		"/shared/vendor/pdfjs/cmaps/Adobe-GB1-UCS2.bcmap",
 	} {
 		resp, err := http.Get(mgr.BaseURL() + p)
 		if err != nil {

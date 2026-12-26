@@ -20,6 +20,8 @@ case "${ARCH}" in
 esac
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck disable=SC1091
+source "${ROOT_DIR}/packaging/go-build-flags.env"
 COMMIT="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo none)"
 BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 LDFLAGS="-s -w -X github.com/11ucas/sonar/internal/version.Version=${VERSION} -X github.com/11ucas/sonar/internal/version.Commit=${COMMIT} -X github.com/11ucas/sonar/internal/version.BuildDate=${BUILD_DATE}"
@@ -68,6 +70,7 @@ build_windows_binary() {
   (
     cd "${ROOT_DIR}"
     GOOS=windows GOARCH="${ARCH}" CGO_ENABLED=0 go build \
+    ${SONAR_GO_GCFLAGS} \
       -trimpath \
       -ldflags="${LDFLAGS}${extra_ldflags}" \
       -o "${OUT_DIR}/${out_name}" \

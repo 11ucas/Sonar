@@ -2015,6 +2015,7 @@ func (a *App) startDeferredInit() {
 			a.setDirTraits(first, entries)
 			a.applyAutoViewMode(first)
 			a.applyFilterAndSort(first)
+			a.hydrateNativeTagsAsync(first, hostID, dir, gen, entries)
 			if a.isGalleryActive(first) {
 				a.restoreGallerySelectionAfterLoad(first, selectFile)
 			} else if selectFile != "" && a.selectPathInTab(first, selectFile) {
@@ -2785,6 +2786,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		a.applyAutoViewMode(t)
 	}
 	a.applyFilterAndSort(t)
+	a.hydrateNativeTagsAsync(t, t.HostID, t.Dir, t.DirGen, entries)
 	if t == a.curTab() {
 		a.syncPreview()
 	}
@@ -2861,6 +2863,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 		a.setDirTraits(t, entries)
 		a.applyAutoViewMode(t)
 		a.applyFilterAndSort(t)
+		a.hydrateNativeTagsAsync(t, hostID, dir, gen, entries)
 		if a.isGalleryActive(t) {
 			a.restoreGallerySelectionAfterLoad(t, selectFile)
 		} else if selectFile != "" && a.selectPathInTab(t, selectFile) {

@@ -1263,54 +1263,14 @@ func (s *Store) FilesByNativeTagPage(ctx context.Context, opts NativeTagPageOpti
 }
 
 // SyncNativeTags remembers known tagged items and refreshes their Finder tags.
+// It batch-loads currently tagged rows in one read pass and only opens a write
+// transaction when a tag actually changed; the common all-untagged directory
+// costs no writes and no per-file SQL queries.
 func (s *Store) SyncNativeTags(ctx context.Context, hostID string, records []FileRecord) ([]FileRecord, error) {
 	if len(records) == 0 {
 		return nil, nil
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	findStmt, err := tx.PrepareContext(ctx, `SELECT id FROM files WHERE host_id = ? AND path = ?`)
-	if err != nil {
-		return nil, err
-	}
-	defer findStmt.Close()
-	rememberStmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO files(host_id, path, parent_path, name, is_dir, size, indexed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(host_id, path) DO UPDATE SET path = excluded.path
-		RETURNING id
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer rememberStmt.Close()
-	clearStmt, err := tx.PrepareContext(ctx, `DELETE FROM file_native_tags WHERE file_id = ?`)
-	if err != nil {
-		return nil, err
-	}
-	defer clearStmt.Close()
-	insertStmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO file_native_tags(file_id, tag_name, tag_key, color, ordinal)
-		VALUES(?, ?, ?, ?, ?)
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer insertStmt.Close()
-	readStmt, err := tx.PrepareContext(ctx, `
-		SELECT tag_name, color
-		FROM file_native_tags
-		WHERE file_id = ?
-		ORDER BY ordinal
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer readStmt.Close()
-	var changedPaths []string
+	known := make([]FileRecord, 0, len(records))
 	for _, r := range records {
 		if !r.NativeTagsKnown {
 			continue
@@ -1318,52 +1278,179 @@ func (s *Store) SyncNativeTags(ctx context.Context, hostID string, records []Fil
 		if err := nativetag.Validate(r.NativeTags); err != nil {
 			return nil, fmt.Errorf("invalid native tags for %s: %w", r.Path, err)
 		}
-		var fileID int64
-		err := findStmt.QueryRowContext(ctx, hostID, r.Path).Scan(&fileID)
-		if err == sql.ErrNoRows && len(r.NativeTags) > 0 {
-			err = rememberStmt.QueryRowContext(ctx, hostID, r.Path, filepath.Dir(r.Path), r.Name, r.IsDir, r.Size, time.Now().Unix()).Scan(&fileID)
-		}
-		if err == sql.ErrNoRows {
+		known = append(known, r)
+	}
+	if len(known) == 0 {
+		return nil, nil
+	}
+
+	// Load current tags only for files that already have at least one tag row.
+	existingTags := make(map[string][]provider.NativeTag)
+	existingIDs := make(map[string]int64)
+	seenPath := make(map[string]struct{}, len(known))
+	paths := make([]string, 0, len(known))
+	for _, r := range known {
+		if _, ok := seenPath[r.Path]; ok {
 			continue
 		}
+		seenPath[r.Path] = struct{}{}
+		paths = append(paths, r.Path)
+	}
+	const tagQueryChunk = 500
+	for start := 0; start < len(paths); start += tagQueryChunk {
+		end := start + tagQueryChunk
+		if end > len(paths) {
+			end = len(paths)
+		}
+		chunk := paths[start:end]
+		placeholders := make([]string, len(chunk))
+		args := make([]any, 0, len(chunk)+1)
+		args = append(args, hostID)
+		for i, p := range chunk {
+			placeholders[i] = "?"
+			args = append(args, p)
+		}
+		query := "SELECT f.id, f.path, t.tag_name, t.color FROM files f JOIN file_native_tags t ON t.file_id = f.id WHERE f.host_id = ? AND f.path IN (" + strings.Join(placeholders, ",") + ") ORDER BY f.id, t.ordinal"
+		rows, err := s.readDB.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, err
 		}
-		current := make([]provider.NativeTag, 0, len(r.NativeTags))
-		tagRows, err := readStmt.QueryContext(ctx, fileID)
-		if err != nil {
-			return nil, err
-		}
-		for tagRows.Next() {
-			var tag provider.NativeTag
-			if err := tagRows.Scan(&tag.Name, &tag.Color); err != nil {
-				tagRows.Close()
+		for rows.Next() {
+			var fid int64
+			var path string
+			var tagName sql.NullString
+			var color sql.NullInt64
+			if err := rows.Scan(&fid, &path, &tagName, &color); err != nil {
+				rows.Close()
 				return nil, err
 			}
-			current = append(current, tag)
+			if !tagName.Valid {
+				continue
+			}
+			existingIDs[path] = fid
+			existingTags[path] = append(existingTags[path], provider.NativeTag{Name: tagName.String, Color: uint8(color.Int64)})
 		}
-		if err := tagRows.Err(); err != nil {
-			tagRows.Close()
+		if err := rows.Err(); err != nil {
+			rows.Close()
 			return nil, err
 		}
-		tagRows.Close()
+		rows.Close()
+	}
+
+	var (
+		tx           *sql.Tx
+		rememberStmt *sql.Stmt
+		clearStmt    *sql.Stmt
+		insertStmt   *sql.Stmt
+		changedPaths []string
+	)
+	cleanup := func() {
+		if rememberStmt != nil {
+			_ = rememberStmt.Close()
+		}
+		if clearStmt != nil {
+			_ = clearStmt.Close()
+		}
+		if insertStmt != nil {
+			_ = insertStmt.Close()
+		}
+		if tx != nil {
+			_ = tx.Rollback()
+		}
+	}
+	ensureTx := func() error {
+		if tx != nil {
+			return nil
+		}
+		var err error
+		tx, err = s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		rememberStmt, err = tx.PrepareContext(ctx, "INSERT INTO files(host_id, path, parent_path, name, is_dir, size, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(host_id, path) DO UPDATE SET path = excluded.path RETURNING id")
+		if err != nil {
+			return err
+		}
+		clearStmt, err = tx.PrepareContext(ctx, "DELETE FROM file_native_tags WHERE file_id = ?")
+		if err != nil {
+			return err
+		}
+		insertStmt, err = tx.PrepareContext(ctx, "INSERT INTO file_native_tags(file_id, tag_name, tag_key, color, ordinal) VALUES(?, ?, ?, ?, ?)")
+		return err
+	}
+	for _, r := range known {
+		current := existingTags[r.Path]
 		if nativeTagsEqual(current, r.NativeTags) {
 			continue
 		}
+		if len(r.NativeTags) == 0 {
+			fid, ok := existingIDs[r.Path]
+			if !ok {
+				continue
+			}
+			if err := ensureTx(); err != nil {
+				cleanup()
+				return nil, err
+			}
+			if _, err := clearStmt.ExecContext(ctx, fid); err != nil {
+				cleanup()
+				return nil, err
+			}
+			delete(existingTags, r.Path)
+			changedPaths = append(changedPaths, r.Path)
+			continue
+		}
+		if err := ensureTx(); err != nil {
+			cleanup()
+			return nil, err
+		}
+		var fileID int64
+		if fid, ok := existingIDs[r.Path]; ok {
+			fileID = fid
+		} else {
+			if err := rememberStmt.QueryRowContext(ctx, hostID, r.Path, filepath.Dir(r.Path), r.Name, r.IsDir, r.Size, time.Now().Unix()).Scan(&fileID); err != nil {
+				cleanup()
+				return nil, err
+			}
+			existingIDs[r.Path] = fileID
+		}
 		if _, err := clearStmt.ExecContext(ctx, fileID); err != nil {
+			cleanup()
 			return nil, err
 		}
 		for i, tag := range r.NativeTags {
 			name := strings.TrimSpace(tag.Name)
 			if _, err := insertStmt.ExecContext(ctx, fileID, name, nativetag.Key(name), int(tag.Color), i); err != nil {
+				cleanup()
 				return nil, err
 			}
 		}
+		existingTags[r.Path] = append([]provider.NativeTag(nil), r.NativeTags...)
 		changedPaths = append(changedPaths, r.Path)
 	}
-	if err := tx.Commit(); err != nil {
+	if tx == nil {
+		return nil, nil
+	}
+	if err := rememberStmt.Close(); err != nil {
+		cleanup()
 		return nil, err
 	}
+	rememberStmt = nil
+	if err := clearStmt.Close(); err != nil {
+		cleanup()
+		return nil, err
+	}
+	clearStmt = nil
+	if err := insertStmt.Close(); err != nil {
+		cleanup()
+		return nil, err
+	}
+	insertStmt = nil
+	if err := tx.Commit(); err != nil {
+		cleanup()
+		return nil, err
+	}
+	tx = nil
 	out := make([]FileRecord, 0, len(changedPaths))
 	for _, path := range changedPaths {
 		if rec, ok, err := s.GetFileByPath(ctx, hostID, path); err == nil && ok {

@@ -1,9 +1,14 @@
 package preview
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -148,6 +153,9 @@ func (w *ExcelWorkbook) SheetView(sheetName, query string, sortCol int, sortAsc,
 	if err != nil {
 		return nil, err
 	}
+	if err := sh.ensureLoaded(); err != nil {
+		return nil, err
+	}
 	return buildExcelSheetView(sh, query, sortCol, sortAsc, freezeHeader), nil
 }
 
@@ -177,6 +185,39 @@ type parsedExcelSheet struct {
 	meta   ExcelSheetMeta
 	rows   [][]string
 	merges []ExcelMergeSpan
+
+	loadMu  sync.Mutex
+	loaded  bool
+	loadErr error
+	lazy    *xlsxLazySheet
+}
+
+func (s *parsedExcelSheet) ensureLoaded() error {
+	if s == nil {
+		return errors.New("worksheet not found")
+	}
+	s.loadMu.Lock()
+	defer s.loadMu.Unlock()
+	if s.loaded {
+		return s.loadErr
+	}
+	if s.lazy == nil {
+		s.loaded = true
+		return nil
+	}
+	rows, merges, truncated, err := s.lazy.src.loadSheet(s.lazy.name, s.lazy.part)
+	if err != nil {
+		s.loadErr = err
+		s.loaded = true
+		return err
+	}
+	s.rows = rows
+	s.merges = merges
+	if truncated {
+		s.meta.Truncated = true
+	}
+	s.loaded = true
+	return nil
 }
 
 type parsedExcelBook struct {
@@ -185,6 +226,7 @@ type parsedExcelBook struct {
 	sheets     []*parsedExcelSheet
 	byName     map[string]*parsedExcelSheet
 	lastAccess uint64
+	src        *xlsxLazySource
 }
 
 type excelLoad struct {
@@ -422,6 +464,9 @@ func (b *parsedExcelBook) querySheet(sheetName string, offset, limit int, query 
 	if err != nil {
 		return ExcelSheetPageResponse{}, err
 	}
+	if err := sh.ensureLoaded(); err != nil {
+		return ExcelSheetPageResponse{}, err
+	}
 	if offset < 0 {
 		offset = 0
 	}
@@ -489,7 +534,134 @@ func parseExcelFile(localPath string) (*parsedExcelBook, error) {
 	return parseModernXLSX(localPath)
 }
 
+// xlsxSheetsWithMerges cheaply reports which worksheet XML parts contain a
+// <mergeCells> element. excelize.GetMergeCells scans the entire sheet XML even
+// when a sheet has no merges (~140 ms and 100 MB of allocations for a 10k-row
+// sheet); skipping it for merge-free sheets cuts large-sheet parsing roughly
+// in half. A nil map means detection failed and callers should fall back to
+// excelize for every sheet.
+func xlsxSheetsWithMerges(localPath string) map[string]bool {
+	zr, err := zip.OpenReader(localPath)
+	if err != nil {
+		return nil
+	}
+	defer zr.Close()
+	files := make(map[string]*zip.File, len(zr.File))
+	for _, f := range zr.File {
+		files[f.Name] = f
+	}
+	readEntry := func(name string) ([]byte, bool) {
+		f := files[name]
+		if f == nil {
+			return nil, false
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return nil, false
+		}
+		defer rc.Close()
+		data, err := io.ReadAll(rc)
+		if err != nil {
+			return nil, false
+		}
+		return data, true
+	}
+	wbData, ok := readEntry("xl/workbook.xml")
+	if !ok {
+		return nil
+	}
+	var wb struct {
+		Sheets []struct {
+			Name string `xml:"name,attr"`
+			RID  string `xml:"id,attr"`
+		} `xml:"sheets>sheet"`
+	}
+	if err := xml.Unmarshal(wbData, &wb); err != nil {
+		return nil
+	}
+	relsData, ok := readEntry("xl/_rels/workbook.xml.rels")
+	if !ok {
+		return nil
+	}
+	var rels struct {
+		Items []struct {
+			ID     string `xml:"Id,attr"`
+			Target string `xml:"Target,attr"`
+		} `xml:"Relationship"`
+	}
+	if err := xml.Unmarshal(relsData, &rels); err != nil {
+		return nil
+	}
+	targets := make(map[string]string, len(rels.Items))
+	for _, r := range rels.Items {
+		t := strings.TrimPrefix(r.Target, "/")
+		if !strings.HasPrefix(t, "xl/") {
+			t = path.Clean("xl/" + t)
+		}
+		targets[r.ID] = t
+	}
+	out := make(map[string]bool, len(wb.Sheets))
+	for _, sh := range wb.Sheets {
+		target := targets[sh.RID]
+		f := files[target]
+		if f == nil {
+			return nil
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return nil
+		}
+		has, scanErr := streamContains(rc, []byte("<mergeCells"))
+		rc.Close()
+		if scanErr != nil {
+			return nil
+		}
+		out[sh.Name] = has
+	}
+	return out
+}
+
+func streamContains(r io.Reader, needle []byte) (bool, error) {
+	if len(needle) == 0 {
+		return true, nil
+	}
+	keep := len(needle) - 1
+	buf := make([]byte, 64*1024+keep)
+	overlap := 0
+	for {
+		n, err := r.Read(buf[overlap:])
+		if n > 0 {
+			window := buf[:overlap+n]
+			if bytes.Contains(window, needle) {
+				return true, nil
+			}
+			if keep > 0 {
+				if len(window) >= keep {
+					copy(buf[:keep], window[len(window)-keep:])
+					overlap = keep
+				} else {
+					copy(buf[:len(window)], window)
+					overlap = len(window)
+				}
+			}
+		}
+		if err == io.EOF {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+}
+
 func parseModernXLSX(localPath string) (*parsedExcelBook, error) {
+	if book, ok := parseModernXLSXFast(localPath); ok {
+		return book, nil
+	}
+	return parseModernXLSXExcelize(localPath)
+}
+
+func parseModernXLSXExcelize(localPath string) (*parsedExcelBook, error) {
 	f, err := excelize.OpenFile(localPath)
 	if err != nil {
 		// Fallback to legacy BIFF8 reader in case an .xls file was misnamed.
@@ -507,6 +679,7 @@ func parseModernXLSX(localPath string) (*parsedExcelBook, error) {
 		byName: make(map[string]*parsedExcelSheet, len(sheetList)),
 	}
 
+	mergeMap := xlsxSheetsWithMerges(localPath)
 	for _, name := range sheetList {
 		rowsIter, err := f.Rows(name)
 		if err != nil {
@@ -536,22 +709,28 @@ func parseModernXLSX(localPath string) (*parsedExcelBook, error) {
 		_ = rowsIter.Close()
 
 		var merges []ExcelMergeSpan
-		if mergedCells, err := f.GetMergeCells(name); err == nil {
-			for _, mc := range mergedCells {
-				sCol, sRow, err1 := excelize.CellNameToCoordinates(mc.GetStartAxis())
-				eCol, eRow, err2 := excelize.CellNameToCoordinates(mc.GetEndAxis())
-				if err1 == nil && err2 == nil && sRow >= 1 && sCol >= 1 && eRow >= sRow && eCol >= sCol {
-					span := ExcelMergeSpan{
-						StartRow: sRow - 1,
-						StartCol: sCol - 1,
-						EndRow:   eRow - 1,
-						EndCol:   eCol - 1,
-					}
-					if span.StartRow < excelMaxRowsPerSheet && span.StartCol < excelMaxColsPerSheet {
-						if span.EndCol+1 > maxCols && span.EndCol < excelMaxColsPerSheet {
-							maxCols = span.EndCol + 1
+		hasMerges, mergeKnown := false, false
+		if mergeMap != nil {
+			hasMerges, mergeKnown = mergeMap[name]
+		}
+		if !mergeKnown || hasMerges {
+			if mergedCells, err := f.GetMergeCells(name); err == nil {
+				for _, mc := range mergedCells {
+					sCol, sRow, err1 := excelize.CellNameToCoordinates(mc.GetStartAxis())
+					eCol, eRow, err2 := excelize.CellNameToCoordinates(mc.GetEndAxis())
+					if err1 == nil && err2 == nil && sRow >= 1 && sCol >= 1 && eRow >= sRow && eCol >= sCol {
+						span := ExcelMergeSpan{
+							StartRow: sRow - 1,
+							StartCol: sCol - 1,
+							EndRow:   eRow - 1,
+							EndCol:   eCol - 1,
 						}
-						merges = append(merges, span)
+						if span.StartRow < excelMaxRowsPerSheet && span.StartCol < excelMaxColsPerSheet {
+							if span.EndCol+1 > maxCols && span.EndCol < excelMaxColsPerSheet {
+								maxCols = span.EndCol + 1
+							}
+							merges = append(merges, span)
+						}
 					}
 				}
 			}

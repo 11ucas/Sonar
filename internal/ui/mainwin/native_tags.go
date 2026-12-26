@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/11ucas/sonar/internal/engine"
@@ -111,6 +112,151 @@ func (a *App) syncNativeTagsForEntries(ctx context.Context, hostID provider.Host
 	}
 	if synced, err := a.eng.SyncNativeTagsForEntries(ctx, hostID, entries); err == nil && synced > 0 {
 		a.refreshNativeTagSummaries(hostID)
+	}
+}
+
+// hydrateNativeTagsAsync fills in Finder tags for directories where ListDir
+// deliberately deferred per-file xattr reads (large directories). The call
+// returns immediately; tags are read and cached in the background, then
+// applied to the tab if it is still showing the same directory.
+func (a *App) hydrateNativeTagsAsync(t *Tab, hostID provider.HostID, dir string, gen uint64, entries []provider.Entry) {
+	if t == nil || !a.eng.NativeTagIndexSupported(hostID) {
+		return
+	}
+	pending := make([]provider.Entry, 0)
+	for _, ent := range entries {
+		if !ent.NativeTagsKnown {
+			pending = append(pending, ent)
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+	if a.win == nil && a.dirLoadAsyncFn == nil {
+		tags, synced := a.readNativeTagsBatch(hostID, pending)
+		a.applyHydratedNativeTags(t, hostID, tags)
+		if synced > 0 {
+			a.refreshNativeTagSummaries(hostID)
+		}
+		return
+	}
+	go func() {
+		tags, synced := a.readNativeTagsBatch(hostID, pending)
+		if len(tags) == 0 {
+			return
+		}
+		win := a.win
+		if win == nil {
+			return
+		}
+		win.Update(func() {
+			if a.win != win || t.HostID != hostID || t.Dir != dir || t.DirGen != gen {
+				return
+			}
+			a.applyHydratedNativeTags(t, hostID, tags)
+			if synced > 0 {
+				a.invalidateNativeTags(hostID)
+				a.refreshNativeTagSummaries(hostID)
+			}
+		})
+	}()
+}
+
+func (a *App) readNativeTagsBatch(hostID provider.HostID, pending []provider.Entry) (map[string][]provider.NativeTag, int) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	tags := make(map[string][]provider.NativeTag, len(pending))
+	var mu sync.Mutex
+	jobs := make(chan provider.Entry)
+	var wg sync.WaitGroup
+	workers := 8
+	if len(pending) < workers {
+		workers = len(pending)
+	}
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for ent := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				read, err := a.eng.ReadNativeTags(ctx, hostID, ent.Path)
+				if err != nil {
+					continue
+				}
+				mu.Lock()
+				tags[ent.Path] = read
+				mu.Unlock()
+			}
+		}()
+	}
+sendJobs:
+	for _, ent := range pending {
+		select {
+		case jobs <- ent:
+		case <-ctx.Done():
+			break sendJobs
+		}
+	}
+	close(jobs)
+	wg.Wait()
+
+	hydrated := make([]provider.Entry, 0, len(tags))
+	for _, ent := range pending {
+		read, ok := tags[ent.Path]
+		if !ok {
+			continue
+		}
+		ent.NativeTags = read
+		ent.NativeTagsKnown = true
+		hydrated = append(hydrated, ent)
+	}
+	synced := 0
+	if len(hydrated) > 0 {
+		if n, err := a.eng.SyncNativeTagsForEntries(ctx, hostID, hydrated); err == nil {
+			synced = n
+		}
+	}
+	return tags, synced
+}
+
+func (a *App) applyHydratedNativeTags(t *Tab, hostID provider.HostID, tags map[string][]provider.NativeTag) {
+	if t == nil || len(tags) == 0 {
+		return
+	}
+	changed := false
+	for i := range t.Entries {
+		if read, ok := tags[t.Entries[i].Path]; ok {
+			t.Entries[i].NativeTags = read
+			t.Entries[i].NativeTagsKnown = true
+			changed = true
+		}
+	}
+	for i := range t.TreeChildren {
+		for j := range t.TreeChildren[i] {
+			if read, ok := tags[t.TreeChildren[i][j].Path]; ok {
+				t.TreeChildren[i][j].NativeTags = read
+				t.TreeChildren[i][j].NativeTagsKnown = true
+			}
+		}
+	}
+	for _, tab := range a.allTabs() {
+		if tab == nil || tab.PreviewRoot == nil {
+			continue
+		}
+		tab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+			if pt.HostID != hostID {
+				return
+			}
+			if read, ok := tags[pt.Path]; ok {
+				pt.Plan.Entry.NativeTags = read
+				pt.Plan.Entry.NativeTagsKnown = true
+			}
+		})
+	}
+	if changed {
+		a.applyFilterAndSort(t)
 	}
 }
 
