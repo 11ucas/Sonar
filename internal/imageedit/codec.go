@@ -159,20 +159,6 @@ func MakeProxy(doc *Document, maxSide int) (*image.NRGBA, error) {
 	return Resize(doc.Base, nw, nh)
 }
 
-// EncodeProxyPNG encodes a proxy image with its ICC profile for the WebView.
-func EncodeProxyPNG(img *image.NRGBA, icc []byte) ([]byte, error) {
-	var buf bytes.Buffer
-	var w io.Writer = &buf
-	if len(icc) > 0 {
-		w = &insertAfterIHDRWriter{w: &buf, chunks: [][]byte{makePNGiCCP(icc)}}
-	}
-	enc := png.Encoder{CompressionLevel: png.DefaultCompression}
-	if err := enc.Encode(w, img); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
 // Encode writes img in the configured export format.
 func Encode(w io.Writer, img *image.NRGBA, meta Metadata, opts ExportOptions) error {
 	opts, err := NormalizeExportOptions(opts)
@@ -293,7 +279,7 @@ func EstimateDocumentBytes(proxy *image.NRGBA, proxyScale float64, doc *Document
 	if proxyScale <= 0 {
 		proxyScale = 1
 	}
-	scaled, err := applyOpsScaled(proxy, ops, proxyScale)
+	scaled, _, err := ApplyOpsPreview(proxy, proxyScale, doc.Info.Width, doc.Info.Height, ops)
 	if err != nil {
 		return 0, err
 	}

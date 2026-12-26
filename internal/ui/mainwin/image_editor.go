@@ -1,10 +1,9 @@
 package mainwin
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"image/color"
 	"math"
 	"os"
@@ -64,12 +63,121 @@ func newImageEditorApp(eng *engine.Engine, target WindowTarget) *App {
 			a.editorFormat = info.Format
 			a.editorBaseFormat = info.Format
 		}
-		a.editorState.Width = info.Width
-		a.editorState.Height = info.Height
+		a.initImageEditorModel()
 	} else {
 		a.editorOpenErr = "image editor: session not found"
 	}
 	return a
+}
+
+func (a *App) initImageEditorModel() {
+	m := newImageEditorModel(a.editorInfo, imageEditorHooks{
+		invalidate: func() {
+			if a.win != nil {
+				a.win.Invalidate()
+			}
+		},
+		scheduleEstimate: func() { a.scheduleEditorEstimate() },
+		renderOps: func(gen uint64, ops []imageedit.Op, actualW, actualH int) {
+			a.startEditorPreviewRender(gen, ops, actualW, actualH)
+		},
+		toast: func(key string) { a.showEditorToast(key) },
+	})
+	a.editorModel = m
+}
+
+// startEditorPreviewLoad fetches the cached preview proxy and installs the
+// initial native bitmap. The proxy is decoded once by the preview manager.
+func (a *App) startEditorPreviewLoad(win *mygo.Window) {
+	if a.editorModel == nil || a.editorSessionID == "" {
+		return
+	}
+	sid := a.editorSessionID
+	go func() {
+		img, scale, err := a.eng.Preview.EditorPreviewImage(sid)
+		var bm *ui.Bitmap
+		if err == nil && img != nil {
+			bm = ui.NewBitmap(img)
+		}
+		apply := func() {
+			if win != nil && a.win == nil {
+				return
+			}
+			m := a.editorModel
+			if m == nil {
+				return
+			}
+			if err != nil || img == nil || bm == nil {
+				if err == nil {
+					err = errors.New("image editor: preview unavailable")
+				}
+				m.setLoadError(err)
+				return
+			}
+			m.installSource(img, scale, bm)
+		}
+		if win != nil {
+			win.Update(apply)
+		} else {
+			apply()
+		}
+	}()
+}
+
+// startEditorPreviewRender rasterizes the current ops on the proxy at a
+// bounded preview size and swaps in the new bitmap when it is still current.
+func (a *App) startEditorPreviewRender(gen uint64, ops []imageedit.Op, actualW, actualH int) {
+	m := a.editorModel
+	if m == nil || m.proxy == nil {
+		return
+	}
+	proxy := m.proxy
+	scale := m.proxyScale
+	info := m.info
+	baseBM := m.baseBitmap
+	finish := func(img *image.NRGBA, bm *ui.Bitmap, err error) {
+		if a.editorModel != m {
+			return
+		}
+		if err != nil || img == nil {
+			m.applyRenderFailure(gen)
+			return
+		}
+		if bm == nil {
+			if len(ops) == 0 {
+				bm = baseBM
+			}
+			if bm == nil {
+				bm = ui.NewBitmap(img)
+			}
+		}
+		m.applyPreviewResult(gen, bm, img.Rect.Dx(), img.Rect.Dy(), actualW, actualH)
+	}
+	render := func() (*image.NRGBA, *ui.Bitmap, error) {
+		img, _, err := imageedit.ApplyOpsPreview(proxy, scale, info.Width, info.Height, ops)
+		if err != nil || img == nil {
+			return img, nil, err
+		}
+		if len(ops) == 0 {
+			return img, baseBM, nil
+		}
+		return img, ui.NewBitmap(img), nil
+	}
+	win := a.win
+	if win == nil {
+		img, bm, err := render()
+		finish(img, bm, err)
+		return
+	}
+	go func() {
+		img, bm, err := render()
+		win.Update(func() {
+			if a.win == nil {
+				return
+			}
+			finish(img, bm, err)
+		})
+	}()
 }
 
 // IsImageEditor reports whether this window is a standalone image editor window.
@@ -85,40 +193,7 @@ func (a *App) attachImageEditorWindow(win *mygo.Window) {
 	if a.editorOpenErr != "" || a.editorSessionID == "" {
 		return
 	}
-	wv, err := win.NewWebView(mygo.WebViewOptions{
-		BackgroundColor: a.palette.CanvasHex,
-		URL:             a.editorInfo.URL,
-	})
-	if err != nil {
-		a.editorOpenErr = err.Error()
-		return
-	}
-	a.editorWV = wv
-	_ = wv.Page().OnDidFinishLoad(func() {
-		win.Update(func() {
-			if a.win != nil {
-				win.Invalidate()
-			}
-		})
-	})
-	a.eng.Preview.SetEditorOnState(a.editorSessionID, func(st preview.ImageEditorState) {
-		win.Update(func() {
-			if a.win == nil {
-				return
-			}
-			a.applyEditorState(st)
-		})
-	})
-}
-
-func (a *App) applyEditorState(st preview.ImageEditorState) {
-	a.editorState = st
-	a.editorState.Ops = append([]imageedit.Op(nil), st.Ops...)
-	a.editorReady = true
-	a.scheduleEditorEstimate()
-	if a.win != nil {
-		a.win.Invalidate()
-	}
+	a.startEditorPreviewLoad(win)
 }
 
 func (a *App) syncImageEditorPreferences() {
@@ -129,21 +204,8 @@ func (a *App) syncImageEditorPreferences() {
 	a.applyResolvedTheme()
 	a.tr = i18n.New(a.eng.Config.Language)
 	a.eng.Preview.SetLang(a.tr.Lang())
-	if a.editorWV != nil && !a.editorWV.IsDestroyed() {
-		themeName := a.palette.Name
-		if themeName == "" {
-			themeName = "dark"
-		}
-		_, _ = a.editorWV.Page().Eval("window.__sonarEditor && window.__sonarEditor.setTheme(" + jsString(themeName) + ")")
-		_, _ = a.editorWV.Page().Eval("window.__sonarEditor && window.__sonarEditor.setLang(" + jsString(a.tr.Lang()) + ")")
-	}
 	a.win.SetTitle(a.WindowTitle())
 	a.win.Invalidate()
-}
-
-func jsString(s string) string {
-	b, _ := json.Marshal(s)
-	return string(b)
 }
 
 // HandleWindowClose intercepts closing an editor window with unsaved edits.
@@ -157,7 +219,7 @@ func (a *App) HandleWindowClose(e *mygo.CloseEvent) bool {
 		}
 		return true
 	}
-	if a.editorState.Dirty {
+	if a.editorModel != nil && a.editorModel.dirty() {
 		if e != nil {
 			e.PreventDefault()
 		}
@@ -212,7 +274,10 @@ func (a *App) scheduleEditorEstimate() {
 	}
 	a.editorEstimateGen++
 	gen := a.editorEstimateGen
-	ops := append([]imageedit.Op(nil), a.editorState.Ops...)
+	var ops []imageedit.Op
+	if a.editorModel != nil {
+		ops = a.editorModel.snapshotOps()
+	}
 	opts := a.editorExportOptions()
 	sid := a.editorSessionID
 	win := a.win
@@ -243,84 +308,10 @@ func (a *App) scheduleEditorEstimate() {
 	})
 }
 
-func (a *App) dispatchEditorCommand(cmd string, payload any) {
-	wv := a.editorWV
-	if wv == nil || wv.IsDestroyed() {
-		return
-	}
-	expr := "window.__sonarEditor && window.__sonarEditor.command(" + jsString(cmd)
-	if payload != nil {
-		b, _ := json.Marshal(payload)
-		expr += "," + string(b)
-	}
-	expr += ")"
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_, _ = wv.Page().EvalContext(ctx, expr)
-	}()
-}
-
-func (a *App) fetchEditorOps(after func(ops []imageedit.Op, opsJSON string, err error)) {
-	wv := a.editorWV
-	if wv == nil || wv.IsDestroyed() {
-		ops := append([]imageedit.Op(nil), a.editorState.Ops...)
-		raw, _ := json.Marshal(ops)
-		after(ops, string(raw), nil)
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-		defer cancel()
-		raw, err := wv.Page().EvalContext(ctx, "window.__sonarEditor && window.__sonarEditor.opsJSON()")
-		var opsJSON string
-		if err == nil {
-			if s, ok := raw.(string); ok {
-				opsJSON = s
-			} else {
-				err = errors.New("image editor: unexpected state snapshot")
-			}
-		}
-		var ops []imageedit.Op
-		if err == nil {
-			if uerr := json.Unmarshal([]byte(opsJSON), &ops); uerr != nil {
-				err = uerr
-			}
-		}
-		after(ops, opsJSON, err)
-	}()
-}
-
-func (a *App) markEditorSavedInPage(opsJSON string) {
-	wv := a.editorWV
-	if wv == nil || wv.IsDestroyed() {
-		return
-	}
-	expr := "window.__sonarEditor && window.__sonarEditor.markSaved(" + jsString(opsJSON) + ")"
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_, _ = wv.Page().EvalContext(ctx, expr)
-	}()
-}
-
-func (a *App) setEditorBusyInPage(busy bool) {
-	wv := a.editorWV
-	if wv == nil || wv.IsDestroyed() {
-		return
-	}
-	expr := "window.__sonarEditor && window.__sonarEditor.command('set-busy', {busy: " + fmt.Sprintf("%v", busy) + "})"
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_, _ = wv.Page().EvalContext(ctx, expr)
-	}()
-}
-
 // startEditorSave snapshots the ops and writes the image. When format differs
 // from the current file, it opens the Save As dialog instead.
 func (a *App) startEditorSave(force bool) {
-	if a.editorSaving || a.editorReady == false && a.editorWV != nil {
+	if a.editorSaving || a.editorModel == nil || !a.editorModel.ready {
 		return
 	}
 	opts := a.editorExportOptions()
@@ -328,32 +319,30 @@ func (a *App) startEditorSave(force bool) {
 		a.openEditorSaveAs()
 		return
 	}
-	a.fetchEditorOps(func(ops []imageedit.Op, opsJSON string, err error) {
-		if err != nil {
-			a.showEditorError(err)
-			return
-		}
-		a.beginEditorSave(ops, opsJSON, opts, preview.ImageEditorSaveOptions{Overwrite: true, Force: force}, false)
-	})
+	ops := a.editorModel.snapshotOps()
+	a.beginEditorSave(ops, opts, preview.ImageEditorSaveOptions{Overwrite: true, Force: force}, false)
 }
 
-func (a *App) beginEditorSave(ops []imageedit.Op, opsJSON string, opts imageedit.ExportOptions, saveOpts preview.ImageEditorSaveOptions, fromSaveAs bool) {
+func (a *App) beginEditorSave(ops []imageedit.Op, opts imageedit.ExportOptions, saveOpts preview.ImageEditorSaveOptions, fromSaveAs bool) {
 	if a.editorSaving || a.editorSessionID == "" {
 		return
 	}
 	a.editorSaving = true
 	a.editorSavingAs = fromSaveAs
-	a.setEditorBusyInPage(true)
+	if a.editorModel != nil {
+		a.editorModel.setBusy(true)
+	}
 	win := a.win
 	if win != nil {
 		win.Invalidate()
 	}
 	sid := a.editorSessionID
 	sessionID := sid
+	savedOps := cloneEditorOps(ops)
 	go func() {
 		res, err := a.eng.Preview.SaveEditorImage(sessionID, ops, opts, saveOpts)
 		apply := func() {
-			a.finishEditorSave(res, err, opts, opsJSON, fromSaveAs)
+			a.finishEditorSave(res, err, opts, savedOps, fromSaveAs)
 		}
 		if win != nil {
 			win.Update(apply)
@@ -363,16 +352,17 @@ func (a *App) beginEditorSave(ops []imageedit.Op, opsJSON string, opts imageedit
 	}()
 }
 
-func (a *App) finishEditorSave(res preview.ImageEditorSaveResult, err error, opts imageedit.ExportOptions, opsJSON string, fromSaveAs bool) {
+func (a *App) finishEditorSave(res preview.ImageEditorSaveResult, err error, opts imageedit.ExportOptions, savedOps []imageedit.Op, fromSaveAs bool) {
 	a.editorSaving = false
 	a.editorSavingAs = false
-	a.setEditorBusyInPage(false)
+	if a.editorModel != nil {
+		a.editorModel.setBusy(false)
+	}
 	win := a.win
 	if err != nil {
 		a.editorCloseAfterSave = false
 		switch {
 		case errors.Is(err, preview.ErrEditorConflict):
-			a.editorState.Dirty = true
 			a.editorConflictOpen = true
 			if fromSaveAs {
 				a.editorSaveAsOpen = false
@@ -408,7 +398,14 @@ func (a *App) finishEditorSave(res preview.ImageEditorSaveResult, err error, opt
 	a.editorInfo.Size = res.Size
 	a.editorInfo.ModTimeUnixMs = res.ModTimeUnixMs
 	a.editorTargetPath = res.Path
-	a.editorState.Dirty = false
+	if a.editorModel != nil {
+		a.editorModel.info.Path = res.Path
+		a.editorModel.info.Dir = res.Dir
+		a.editorModel.info.Name = res.Name
+		a.editorModel.info.Format = res.Format
+		a.editorModel.info.Size = res.Size
+		a.editorModel.info.ModTimeUnixMs = res.ModTimeUnixMs
+	}
 	a.editorSaveAsOpen = false
 	a.editorSaveAsConfirm = false
 	a.editorSaveAsErr = ""
@@ -417,7 +414,9 @@ func (a *App) finishEditorSave(res preview.ImageEditorSaveResult, err error, opt
 	} else {
 		a.editorNotice = a.t("imageeditor.saved")
 	}
-	a.markEditorSavedInPage(opsJSON)
+	if a.editorModel != nil {
+		a.editorModel.markSaved(savedOps)
+	}
 	if win != nil {
 		win.SetTitle(a.WindowTitle())
 	}
@@ -553,14 +552,12 @@ func (a *App) submitEditorSaveAs() {
 		force = true
 	}
 	a.editorSaveAsErr = ""
+	if a.editorModel == nil {
+		return
+	}
 	opts := a.editorExportOptions()
-	a.fetchEditorOps(func(ops []imageedit.Op, opsJSON string, err error) {
-		if err != nil {
-			a.editorSaveAsErr = err.Error()
-			return
-		}
-		a.beginEditorSave(ops, opsJSON, opts, preview.ImageEditorSaveOptions{TargetPath: target, Force: force}, true)
-	})
+	ops := a.editorModel.snapshotOps()
+	a.beginEditorSave(ops, opts, preview.ImageEditorSaveOptions{TargetPath: target, Force: force}, true)
 }
 
 func (a *App) openEditorFolderPicker() {
@@ -787,11 +784,11 @@ func (a *App) handleEditorShortcuts(c *ui.Context) {
 		return
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ) {
-		a.dispatchEditorCommand("redo", nil)
+		a.editorCommand("redo")
 		return
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyZ) {
-		a.dispatchEditorCommand("undo", nil)
+		a.editorCommand("undo")
 		return
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyS) {
@@ -803,8 +800,8 @@ func (a *App) handleEditorShortcuts(c *ui.Context) {
 		return
 	}
 	if c.Shortcut(0, ui.KeyEscape) {
-		if a.editorState.CropActive || a.editorState.ActiveTool == "resize" {
-			a.dispatchEditorCommand("cancel-tool", nil)
+		if a.editorModel != nil && (a.editorModel.cropActive || a.editorModel.resizeOpen) {
+			a.editorCommand("cancel-tool")
 		}
 	}
 }
@@ -863,7 +860,7 @@ func (a *App) viewImageEditorTopBar(c *ui.Context) {
 				name = filepath.Base(a.editorInfo.Path)
 			}
 			ui.Text(c, name).FontSize(13).FontWeight(600).TextColor(p.TextPrimary).SingleLine().TruncateMiddle().MinWidth(0).Shrink(1)
-			if a.editorState.Dirty {
+			if a.editorModel != nil && a.editorModel.dirty() {
 				dot := ui.Box(c.Key("editor-dirty-dot")).Size(6, 6).Radius(99).Background(p.AccentInfo).Shrink(0)
 				a.glassTooltip(c, dot, a.t("imageeditor.unsaved"))
 			}
@@ -872,29 +869,25 @@ func (a *App) viewImageEditorTopBar(c *ui.Context) {
 			}
 		})
 		a.editorToolbarDivider(c)
-		disabledTools := !a.editorReady || a.editorSaving
-		if a.editorWV == nil && a.win == nil {
-			// Headless testers treat the editor as ready once a session exists.
-			disabledTools = a.editorOpenErr != "" || a.editorSaving
-		}
-		active := a.editorState.CropActive
+		disabledTools := a.editorModel == nil || !a.editorModel.ready || a.editorSaving
+		active := a.editorModel != nil && a.editorModel.cropActive
 		if b := a.editorToolButton(c, "rotate-left", theme.IconRotateLeft, a.t("imageeditor.rotate_left"), false, disabledTools, false); b.Clicked() {
-			a.dispatchEditorCommand("rotate-left", nil)
+			a.editorCommand("rotate-left")
 		}
 		if b := a.editorToolButton(c, "rotate-right", theme.IconRotateRight, a.t("imageeditor.rotate_right"), false, disabledTools, false); b.Clicked() {
-			a.dispatchEditorCommand("rotate-right", nil)
+			a.editorCommand("rotate-right")
 		}
 		if b := a.editorToolButton(c, "flip-h", theme.IconFlipH, a.t("imageeditor.flip_h"), false, disabledTools, false); b.Clicked() {
-			a.dispatchEditorCommand("flip-h", nil)
+			a.editorCommand("flip-h")
 		}
 		if b := a.editorToolButton(c, "flip-v", theme.IconFlipV, a.t("imageeditor.flip_v"), false, disabledTools, false); b.Clicked() {
-			a.dispatchEditorCommand("flip-v", nil)
+			a.editorCommand("flip-v")
 		}
 		if b := a.editorToolButton(c, "crop", theme.IconCrop, a.t("imageeditor.crop"), active, disabledTools, false); b.Clicked() {
-			a.dispatchEditorCommand("crop", nil)
+			a.editorCommand("crop")
 		}
-		if b := a.editorToolButton(c, "resize", theme.IconResize, a.t("imageeditor.resize"), a.editorState.ActiveTool == "resize", disabledTools, false); b.Clicked() {
-			a.dispatchEditorCommand("resize", nil)
+		if b := a.editorToolButton(c, "resize", theme.IconResize, a.t("imageeditor.resize"), a.editorModel != nil && a.editorModel.resizeOpen, disabledTools, false); b.Clicked() {
+			a.editorCommand("resize")
 		}
 		if b := a.editorToolIconTextButton(c, "export-settings", theme.IconExport, a.t("imageeditor.export_settings"), a.editorExportOpen, disabledTools); b.Clicked() {
 			a.editorExportOpen = !a.editorExportOpen
@@ -994,8 +987,8 @@ func (a *App) viewEditorHistoryGroup(c *ui.Context, disabled bool) {
 		true,
 	)
 	group.Children(func() {
-		if a.featureNavButton(c, "editor-history-undo", theme.IconUndo, a.t("imageeditor.undo"), !disabled && a.editorState.CanUndo).Clicked() {
-			a.dispatchEditorCommand("undo", nil)
+		if a.featureNavButton(c, "editor-history-undo", theme.IconUndo, a.t("imageeditor.undo"), !disabled && a.editorModel != nil && a.editorModel.canUndo()).Clicked() {
+			a.editorCommand("undo")
 		}
 		dividerColor := p.BorderDefault
 		if prefs.HighContrast {
@@ -1003,8 +996,8 @@ func (a *App) viewEditorHistoryGroup(c *ui.Context, disabled bool) {
 		}
 		ui.Box(c.Key("editor-history-divider")).
 			Width(1).Height(14).Shrink(0).MarginX(1).Background(dividerColor)
-		if a.featureNavButton(c, "editor-history-redo", theme.IconRedo, a.t("imageeditor.redo"), !disabled && a.editorState.CanRedo).Clicked() {
-			a.dispatchEditorCommand("redo", nil)
+		if a.featureNavButton(c, "editor-history-redo", theme.IconRedo, a.t("imageeditor.redo"), !disabled && a.editorModel != nil && a.editorModel.canRedo()).Clicked() {
+			a.editorCommand("redo")
 		}
 	})
 }
@@ -1120,10 +1113,8 @@ func (a *App) viewImageEditorBody(c *ui.Context) {
 		return
 	}
 	body.Children(func() {
-		if a.editorWV != nil && !a.editorWV.IsDestroyed() {
-			ui.WebView(c, a.editorWV).Fill()
-		}
-		// Bottom-left zoom controls (painted over the WebView).
+		a.viewImageEditorCanvas(c)
+		// Bottom-left zoom controls (painted over the native canvas).
 		a.viewEditorZoomControls(c)
 		// Bottom-right status pill.
 		a.viewEditorStatus(c)
@@ -1151,7 +1142,7 @@ func (a *App) viewEditorZoomControls(c *ui.Context) {
 				}
 			})
 			if b.Clicked() {
-				a.dispatchEditorCommand(key, nil)
+				a.editorCommand(key)
 			}
 		}
 		btn("zoom-fit", theme.IconFit, a.t("imageeditor.toolbar.zoom_fit"), "")
@@ -1163,7 +1154,10 @@ func (a *App) viewEditorZoomControls(c *ui.Context) {
 
 func (a *App) viewEditorStatus(c *ui.Context) {
 	p := a.palette
-	w, h := a.editorState.Width, a.editorState.Height
+	w, h := 0, 0
+	if a.editorModel != nil {
+		w, h = a.editorModel.actualW, a.editorModel.actualH
+	}
 	if w <= 0 || h <= 0 {
 		w, h = a.editorInfo.Width, a.editorInfo.Height
 	}
