@@ -72,6 +72,7 @@ func (a *App) settingsNavGroups() [][]settingsNavItem {
 			{SettingsTabTransfers, "settings.cat_transfers", theme.IconArrowUpDown, transferDot},
 			{SettingsTabConnect, "settings.cat_connect", theme.IconConnect, false},
 			{SettingsTabSync, "settings.cat_sync", syncFeatureIcon(), false},
+			{SettingsTabMount, "settings.cat_mount", theme.IconHardDrive, false},
 			{SettingsTabMCP, "settings.cat_mcp", theme.IconSparkles, a.mcpSettingsRunning()},
 			{SettingsTabSemantic, "settings.cat_semantic", theme.IconSparkles, false},
 		},
@@ -110,6 +111,8 @@ func (a *App) settingsSectionTitleKey(tab string) string {
 		return "settings.cat_mcp"
 	case SettingsTabSemantic:
 		return "settings.cat_semantic"
+	case SettingsTabMount:
+		return "settings.cat_mount"
 	case SettingsTabAbout:
 		return "settings.cat_about"
 	default:
@@ -385,6 +388,8 @@ func (a *App) viewSettingsDetail(c *ui.Context, tab string, compact bool) {
 					a.viewSettingsMCP(c)
 				case SettingsTabSemantic:
 					a.viewSettingsSemantic(c)
+				case SettingsTabMount:
+					a.viewSettingsMount(c)
 				case SettingsTabAbout:
 					a.viewSettingsAbout(c)
 				default:

@@ -479,3 +479,40 @@ func TestUnmountListAndDoctor(t *testing.T) {
 		t.Fatalf("help code=%d out=%q", code, helpOut.String())
 	}
 }
+
+func TestUnmountAllRemovesStatesAndReportsErrors(t *testing.T) {
+	dir := t.TempDir()
+	mp1 := filepath.Join(t.TempDir(), "mnt-1")
+	mp2 := filepath.Join(t.TempDir(), "mnt-2")
+	for _, mp := range []string{mp1, mp2} {
+		if err := os.MkdirAll(mp, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := SaveState(dir, &MountState{Mountpoint: mp, Device: "dev", PID: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	platform := &fakePlatform{}
+	deps := Deps{StateDir: dir, Platform: platform}
+	if err := UnmountAll(context.Background(), deps); err != nil {
+		t.Fatalf("UnmountAll: %v", err)
+	}
+	if platform.unmounted != 2 {
+		t.Fatalf("unmounted = %d, want 2", platform.unmounted)
+	}
+	if states, err := ListStates(dir); err != nil || len(states) != 0 {
+		t.Fatalf("states after UnmountAll = %+v, %v", states, err)
+	}
+	// A failing unmount leaves its state record so the user can retry.
+	if err := SaveState(dir, &MountState{Mountpoint: mp1, Device: "dev", PID: 1}); err != nil {
+		t.Fatal(err)
+	}
+	failing := &fakePlatform{unmountErr: errors.New("busy")}
+	err := UnmountAll(context.Background(), Deps{StateDir: dir, Platform: failing})
+	if err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Fatalf("UnmountAll error = %v", err)
+	}
+	if _, lerr := LoadState(dir, mp1); lerr != nil {
+		t.Fatalf("failed unmount removed state: %v", lerr)
+	}
+}

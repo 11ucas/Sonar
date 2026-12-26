@@ -328,6 +328,27 @@ func runUnmount(ctx context.Context, args []string, deps Deps) error {
 	return nil
 }
 
+// UnmountAll unmounts every active Sonar mount recorded in the user state
+// directory and removes their state records.
+func UnmountAll(ctx context.Context, deps Deps) error {
+	deps = fillDeps(deps)
+	states, err := ListStates(deps.StateDir)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, st := range states {
+		if err := deps.Platform.Unmount(ctx, UnmountRequest{Mountpoint: st.Mountpoint, PID: st.PID}); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", st.Mountpoint, err))
+			continue
+		}
+		if err := RemoveState(deps.StateDir, st.Mountpoint); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func runList(args []string, deps Deps) error {
 	fs := flag.NewFlagSet("list", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
