@@ -37,6 +37,12 @@ func (windowsPlatform) Mount(ctx context.Context, req MountRequest) error {
 		}
 		return fmt.Errorf("mount: WinFsp is required: %s", msg)
 	}
+	mountpoint := strings.TrimSpace(req.Mountpoint)
+	restoreMountpoint, err := prepareWindowsMountpoint(mountpoint)
+	if err != nil {
+		return err
+	}
+	defer restoreMountpoint()
 	wfs := newWindowsFS(req.FS)
 	host := fuse.NewFileSystemHost(wfs)
 	opts := []string{}
@@ -50,7 +56,7 @@ func (windowsPlatform) Mount(ctx context.Context, req MountRequest) error {
 				done <- fmt.Errorf("mount: WinFsp failed: %v", r)
 			}
 		}()
-		if host.Mount(req.Mountpoint, opts) {
+		if host.Mount(mountpoint, opts) {
 			done <- nil
 			return
 		}
@@ -81,6 +87,42 @@ func (windowsPlatform) Mount(ctx context.Context, req MountRequest) error {
 	case err := <-done:
 		return err
 	}
+}
+
+// prepareWindowsMountpoint validates the mountpoint and removes an existing
+// empty directory because WinFsp creates the directory mount point itself and
+// rejects an existing target. The returned restore function recreates the
+// original empty directory after unmount.
+func prepareWindowsMountpoint(mountpoint string) (func(), error) {
+	mountpoint = strings.TrimSpace(mountpoint)
+	if mountpoint == "" {
+		return nil, errors.New("mount: mountpoint is required")
+	}
+	info, err := os.Stat(mountpoint)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return func() {}, nil
+		}
+		return nil, fmt.Errorf("mount: inspect mountpoint: %w", err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("mount: Windows mountpoint %s is not a directory", mountpoint)
+	}
+	entries, err := os.ReadDir(mountpoint)
+	if err != nil {
+		return nil, fmt.Errorf("mount: inspect mountpoint: %w", err)
+	}
+	if len(entries) > 0 {
+		return nil, fmt.Errorf("mount: Windows mountpoint %s must be empty", mountpoint)
+	}
+	if err := os.Remove(mountpoint); err != nil {
+		return nil, fmt.Errorf("mount: prepare mountpoint: %w", err)
+	}
+	return func() {
+		if _, err := os.Stat(mountpoint); os.IsNotExist(err) {
+			_ = os.Mkdir(mountpoint, 0o755)
+		}
+	}, nil
 }
 
 func (windowsPlatform) Unmount(_ context.Context, req UnmountRequest) error {
@@ -257,11 +299,19 @@ func (w *windowsFS) Open(path string, flags int) (int, uint64) {
 	return 0, handle
 }
 
+func windowsCreateOpenOptions(flags int) mountfs.OpenWriteOptions {
+	return mountfs.OpenWriteOptions{
+		Create:    true,
+		Exclusive: flags&fuse.O_EXCL != 0,
+		Truncate:  flags&fuse.O_TRUNC != 0,
+	}
+}
+
 func (w *windowsFS) Create(path string, flags int, mode uint32) (int, uint64) {
 	if !w.mfs.Writable() {
 		return -fuse.EROFS, 0
 	}
-	wh, err := w.mfs.OpenWrite(context.Background(), winVirtualPath(path), mountfs.OpenWriteOptions{Create: true, Exclusive: true, Truncate: true})
+	wh, err := w.mfs.OpenWrite(context.Background(), winVirtualPath(path), windowsCreateOpenOptions(flags))
 	if err != nil {
 		return -winFuseErrno(err), 0
 	}
