@@ -44,12 +44,13 @@ const (
 	KindNativeAudio                // Built-in native MyGo audio player replacing the legacy media audio WebView
 	KindNativeMarkdown             // Built-in native MyGo Markdown preview, rich-text editor and source editor
 	KindNativeTable                // Built-in native MyGo CSV/TSV table preview replacing the sonar.table WebView plugin
+	KindNativeExcel                // Built-in native MyGo virtual grid for Excel workbooks
 )
 
 // ReadonlyDataPluginIDs are the built-in data-display plugins that are
-// preview-only: the host hides the top toolbar for them and shows a
-// floating bottom action group instead. Their content keeps its own
-// in-page controls, but they never offer editing.
+// preview-only: they keep the floating bottom action group and never offer
+// editing. WebView previews hide the top toolbar for them; the native Excel
+// grid additionally shows its plugin toolbar (filter/freeze/metrics).
 var ReadonlyDataPluginIDs = map[string]bool{
 	"sonar.table": true,
 	"sonar.excel": true,
@@ -834,8 +835,6 @@ func (m *Manager) startServer() error {
 	mux.HandleFunc("/api/file/state", m.handleFileState)
 	mux.HandleFunc("/api/file/relative", m.handleFileRelative)
 	mux.HandleFunc("/api/cache/progress", m.handleCacheProgress)
-	mux.HandleFunc("/api/excel/meta", m.handleExcelMeta)
-	mux.HandleFunc("/api/excel/sheet", m.handleExcelSheet)
 	mux.HandleFunc("/api/word/meta", m.handleWordMeta)
 	mux.HandleFunc("/api/word/blocks", m.handleWordBlocks)
 	mux.HandleFunc("/api/word/image", m.handleWordImage)
@@ -1468,66 +1467,6 @@ func (m *Manager) ensureLocalOrConfirm(w http.ResponseWriter, r *http.Request, a
 		return "", false
 	}
 	return localPath, true
-}
-
-func (m *Manager) handleExcelMeta(w http.ResponseWriter, r *http.Request) {
-	active, ok := m.checkFileToken(r)
-	if !ok {
-		http.Error(w, "invalid file token", http.StatusForbidden)
-		return
-	}
-	localPath, ready := m.ensureLocalOrConfirm(w, r, active)
-	if !ready {
-		return
-	}
-	cacheID := fmt.Sprintf("%s|%s|%d|%d", active.HostID, active.Path, active.Entry.ModTime.UnixNano(), active.Entry.Size)
-	book, err := m.excelCache.getOrParse(cacheID, localPath)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(book.metaResponse())
-}
-
-func (m *Manager) handleExcelSheet(w http.ResponseWriter, r *http.Request) {
-	active, ok := m.checkFileToken(r)
-	if !ok {
-		http.Error(w, "invalid file token", http.StatusForbidden)
-		return
-	}
-	localPath, ready := m.ensureLocalOrConfirm(w, r, active)
-	if !ready {
-		return
-	}
-	cacheID := fmt.Sprintf("%s|%s|%d|%d", active.HostID, active.Path, active.Entry.ModTime.UnixNano(), active.Entry.Size)
-	book, err := m.excelCache.getOrParse(cacheID, localPath)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	q := r.URL.Query()
-	sheet := q.Get("sheet")
-	offset, _ := strconv.Atoi(q.Get("offset"))
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	filter := q.Get("q")
-	sortCol := -1
-	if sc := q.Get("sortCol"); sc != "" {
-		if v, err := strconv.Atoi(sc); err == nil {
-			sortCol = v
-		}
-	}
-	sortAsc := q.Get("sortAsc") != "false" && q.Get("sortAsc") != "0"
-	freezeHeader := q.Get("freezeHeader") == "1" || q.Get("freezeHeader") == "true"
-
-	page, err := book.querySheet(sheet, offset, limit, filter, sortCol, sortAsc, freezeHeader)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(page)
 }
 
 func (m *Manager) handleArchiveList(w http.ResponseWriter, r *http.Request) {
@@ -2387,25 +2326,6 @@ const previewSDKJS = `(function() {
         err.status = res.status;
         throw err;
       }
-      return res.json();
-    },
-    async getExcelMeta(confirm = false) {
-      const res = await fetch(authURL("/api/excel/meta", confirm ? { confirm: "1" } : {}));
-      if (!res.ok) throw new Error(await res.text());
-      return res.json();
-    },
-    async getExcelSheet(opts = {}) {
-      const q = {};
-      if (opts.sheet) q.sheet = opts.sheet;
-      if (opts.offset != null) q.offset = String(opts.offset);
-      if (opts.limit != null) q.limit = String(opts.limit);
-      if (opts.q) q.q = opts.q;
-      if (opts.sortCol != null && opts.sortCol >= 0) q.sortCol = String(opts.sortCol);
-      if (opts.sortAsc != null) q.sortAsc = opts.sortAsc ? "1" : "0";
-      if (opts.freezeHeader) q.freezeHeader = "1";
-      if (opts.confirm) q.confirm = "1";
-      const res = await fetch(authURL("/api/excel/sheet", q));
-      if (!res.ok) throw new Error(await res.text());
       return res.json();
     },
     async getWordMeta(confirm = false) {

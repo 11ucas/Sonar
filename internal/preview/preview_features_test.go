@@ -29,8 +29,8 @@ import (
 
 func TestStaticSharedAssetsAndCookieAuth(t *testing.T) {
 	tmp := t.TempDir()
-	mdPath := filepath.Join(tmp, "data.xlsx")
-	_ = os.WriteFile(mdPath, []byte("PK\x03\x04dummy"), 0o644)
+	mdPath := filepath.Join(tmp, "config.json")
+	_ = os.WriteFile(mdPath, []byte(`{"a":1}`), 0o644)
 
 	reg := provider.NewRegistry()
 	reg.Register(local.New(nil))
@@ -309,55 +309,59 @@ func TestExcelMultiSheetMergedCellsPagingSortAndFilter(t *testing.T) {
 
 	ent, _ := reg.Local().Stat(context.Background(), xlsxPath)
 	plan := mgr.Resolve(ent)
+	if plan.Kind != KindWebView || plan.PluginID != "sonar.excel" || plan.Token == "" {
+		t.Fatalf("builtin excel route must keep authorizing a plan token, got %+v", plan)
+	}
 
-	// 1. Meta endpoint
-	resp, err := http.Get(mgr.BaseURL() + "/api/excel/meta?nonce=" + mgr.sessionNonce + "&file=" + plan.Token)
+	// 1. Typed workbook metadata
+	wb, err := mgr.OpenExcelWorkbook(context.Background(), ent, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var meta ExcelMetaResponse
-	_ = json.NewDecoder(resp.Body).Decode(&meta)
-	resp.Body.Close()
+	meta := wb.Meta()
 	if meta.Format != "xlsx" || len(meta.Sheets) != 2 || meta.Sheets[0].Name != "Summary" || meta.Sheets[1].Name != "Details" {
 		t.Fatalf("unexpected excel meta: %+v", meta)
 	}
 
-	// 2. Sheet page with merges
-	resp, err = http.Get(mgr.BaseURL() + "/api/excel/sheet?nonce=" + mgr.sessionNonce + "&file=" + plan.Token + "&sheet=Summary&offset=0&limit=10")
+	// 2. Sheet view with merges
+	view, err := wb.SheetView("Summary", "", -1, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var page ExcelSheetPageResponse
-	_ = json.NewDecoder(resp.Body).Decode(&page)
-	resp.Body.Close()
-	if page.TotalRows != 4 || page.ColCount != 3 || len(page.Merges) != 1 {
-		t.Fatalf("unexpected excel page: %+v", page)
+	if view.TotalRows != 4 || view.ColCount != 3 || len(view.Merges) != 1 {
+		t.Fatalf("unexpected excel view: %+v", view)
 	}
-	if page.Merges[0] != (ExcelMergeSpan{StartRow: 0, StartCol: 0, EndRow: 0, EndCol: 2}) {
-		t.Fatalf("unexpected merge span: %+v", page.Merges[0])
+	if view.Merges[0] != (ExcelMergeSpan{StartRow: 0, StartCol: 0, EndRow: 0, EndCol: 2}) {
+		t.Fatalf("unexpected merge span: %+v", view.Merges[0])
+	}
+	if view.OriginalRow(2) != 2 || view.RowAt(2)[0] != "Apple" {
+		t.Fatalf("unexpected view row mapping: %d %v", view.OriginalRow(2), view.RowAt(2))
 	}
 
 	// 3. Filter & sort on Summary
-	resp, err = http.Get(mgr.BaseURL() + "/api/excel/sheet?nonce=" + mgr.sessionNonce + "&file=" + plan.Token + "&sheet=Summary&q=banana&freezeHeader=1")
+	filtered, err := wb.SheetView("Summary", "banana", -1, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var filtered ExcelSheetPageResponse
-	_ = json.NewDecoder(resp.Body).Decode(&filtered)
-	resp.Body.Close()
-	if filtered.TotalRows != 2 || filtered.Rows[1][0] != "Banana" {
-		t.Fatalf("unexpected filtered excel page: %+v", filtered)
+	if filtered.TotalRows != 2 || filtered.RowAt(1)[0] != "Banana" || filtered.OriginalRow(1) != 3 || len(filtered.Merges) != 0 {
+		t.Fatalf("unexpected filtered excel view: %+v row=%v", filtered, filtered.RowAt(1))
+	}
+
+	sorted, err := wb.SheetView("Summary", "", 0, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sorted.TotalRows != 4 || sorted.OriginalRow(0) != 0 || sorted.RowAt(0)[0] != "Title" ||
+		sorted.RowAt(1)[0] != "Apple" || sorted.RowAt(2)[0] != "Banana" || len(sorted.Merges) != 0 {
+		t.Fatalf("unexpected sorted excel view: header=%v row1=%v row2=%v", sorted.RowAt(0), sorted.RowAt(1), sorted.RowAt(2))
 	}
 
 	// 4. Second sheet UTF-8 content
-	resp, err = http.Get(mgr.BaseURL() + "/api/excel/sheet?nonce=" + mgr.sessionNonce + "&file=" + plan.Token + "&sheet=Details")
+	det, err := wb.SheetView("Details", "", -1, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var det ExcelSheetPageResponse
-	_ = json.NewDecoder(resp.Body).Decode(&det)
-	resp.Body.Close()
-	if det.TotalRows != 2 || det.Rows[1][0] != "中文工作表内容" {
+	if det.TotalRows != 2 || det.RowAt(1)[0] != "中文工作表内容" {
 		t.Fatalf("unexpected Details sheet: %+v", det)
 	}
 }
@@ -840,10 +844,8 @@ func TestRemoteArchiveAutoCacheAndLargeConfirmGate(t *testing.T) {
 func TestPreviewLineNumbersAreNotSelectable(t *testing.T) {
 	tmp := t.TempDir()
 	codePath := filepath.Join(tmp, "sample.go")
-	xlsxPath := filepath.Join(tmp, "sheet.xlsx")
 	jsonPath := filepath.Join(tmp, "config.json")
 	_ = os.WriteFile(codePath, []byte("package main\n"), 0o644)
-	_ = os.WriteFile(xlsxPath, []byte("PK\x03\x04dummy"), 0o644)
 	_ = os.WriteFile(jsonPath, []byte(`{"a":1}`), 0o644)
 
 	reg := provider.NewRegistry()
@@ -890,17 +892,6 @@ func TestPreviewLineNumbersAreNotSelectable(t *testing.T) {
 	}
 	if strings.Contains(codeHTML, "ln.textContent") {
 		t.Fatalf("sonar.code HTML should not render line numbers as selectable DOM text nodes")
-	}
-
-	excelHTML := fetchHTML(xlsxPath)
-	for _, want := range []string{
-		"-webkit-user-select: none; user-select: none;",
-		"td.rn::before { content: attr(data-rn); }",
-		"td0.dataset.rn = String(origRow + 1);",
-	} {
-		if !strings.Contains(excelHTML, want) {
-			t.Fatalf("sonar.excel HTML missing %q", want)
-		}
 	}
 
 	jsonHTML := fetchHTML(jsonPath)
