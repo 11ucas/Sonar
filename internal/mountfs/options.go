@@ -34,22 +34,27 @@ type Config struct {
 	MaxRetries int
 	// RetryBackoff is the delay before each retry.
 	RetryBackoff time.Duration
+
+	// StagingQuotaBytes bounds the local write staging cache. Zero or negative
+	// means unlimited; DefaultConfig sets 1 GiB.
+	StagingQuotaBytes int64
 }
 
 // DefaultConfig returns conservative defaults sized to keep one mount under
 // roughly 64 MiB of cache memory.
 func DefaultConfig() Config {
 	return Config{
-		MetaTTL:         5 * time.Second,
-		MaxMetaEntries:  4096,
-		MaxMetaBytes:    16 << 20,
-		ChunkSize:       2 << 20,
-		MaxChunkBytes:   48 << 20,
-		ReadAheadChunks: 2,
-		MaxConcurrent:   4,
-		OpTimeout:       30 * time.Second,
-		MaxRetries:      2,
-		RetryBackoff:    150 * time.Millisecond,
+		MetaTTL:           5 * time.Second,
+		MaxMetaEntries:    4096,
+		MaxMetaBytes:      16 << 20,
+		ChunkSize:         2 << 20,
+		MaxChunkBytes:     48 << 20,
+		ReadAheadChunks:   2,
+		MaxConcurrent:     4,
+		OpTimeout:         30 * time.Second,
+		MaxRetries:        2,
+		RetryBackoff:      150 * time.Millisecond,
+		StagingQuotaBytes: 1 << 30,
 	}
 }
 
@@ -71,6 +76,9 @@ func normalizeConfig(cfg Config) Config {
 	}
 	if cfg.RetryBackoff < 0 {
 		cfg.RetryBackoff = 0
+	}
+	if cfg.StagingQuotaBytes < 0 {
+		cfg.StagingQuotaBytes = 0
 	}
 	return cfg
 }
