@@ -638,11 +638,16 @@ func (h *WriteHandle) Close(ctx context.Context) error {
 	h.file = nil
 	size := h.size
 	if flushErr == nil {
-		h.clearStagingLocked()
+		h.removeMetaLocked()
 	}
 	h.mu.Unlock()
 	if file != nil {
 		_ = file.Close()
+	}
+	if flushErr == nil {
+		h.mu.Lock()
+		_ = os.Remove(h.dataPath)
+		h.mu.Unlock()
 	}
 	h.fs.stagingMu.Lock()
 	delete(h.fs.activeWrites, h)
@@ -665,11 +670,13 @@ func (h *WriteHandle) Discard() error {
 	file := h.file
 	h.file = nil
 	size := h.size
-	h.clearStagingLocked()
 	h.mu.Unlock()
 	if file != nil {
 		_ = file.Close()
 	}
+	h.mu.Lock()
+	h.clearStagingLocked()
+	h.mu.Unlock()
 	h.fs.stagingMu.Lock()
 	delete(h.fs.activeWrites, h)
 	h.fs.releaseStagingLocked(size)
