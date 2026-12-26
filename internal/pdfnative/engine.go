@@ -131,7 +131,10 @@ func New(cfg Config) (e *Engine, err error) {
 		}
 	}
 
-	fsConfig := wazero.NewFSConfig().WithDirMount(shareDir, "/usr/share")
+	// Use WithFSMount with os.DirFS rather than WithDirMount: the latter's
+	// Windows directory enumeration path has proven unreliable for PDFium's
+	// Linux folder-font scanner inside the Emscripten/WASI runtime.
+	fsConfig := wazero.NewFSConfig().WithFSMount(os.DirFS(shareDir), "/usr/share")
 	pool, err := webassembly.Init(webassembly.Config{
 		MinIdle:  workers,
 		MaxIdle:  workers,
