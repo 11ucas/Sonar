@@ -29,7 +29,7 @@ final class SonarFSKitFileSystem: FSUnaryFileSystem, FSUnaryFileSystemOperations
         let url = pathResource.url
         guard url.isFileURL,
               url.path.hasPrefix("/"),
-              url.lastPathComponent.hasPrefix("sonar-mount-") else {
+              url.lastPathComponent.hasPrefix("sm-") || url.lastPathComponent.hasPrefix("sonar-mount-") else {
             replyHandler(.notRecognized, nil)
             return
         }

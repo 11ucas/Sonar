@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/11ucas/sonar/internal/mountdep"
 	"github.com/11ucas/sonar/internal/mountfs"
 	"github.com/11ucas/sonar/internal/provider/local"
 )
@@ -79,7 +80,23 @@ func TestDarwinPlatformValidationAndHelpers(t *testing.T) {
 	}
 }
 
+func TestDarwinFSKitIPCBaseDirUsesExtensionContainer(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	got, err := darwinFSKitIPCBaseDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(home, "Library", "Containers", "com.11ucas.sonar.mountfs", "Data", "tmp")
+	if got != want {
+		t.Fatalf("IPC base dir = %q, want %q", got, want)
+	}
+}
+
 func TestDarwinPlatformMountGatesOnFSKitReadiness(t *testing.T) {
+	if status := mountdep.Detect(context.Background()); status.Ready {
+		t.Skip("FSKit extension is enabled on this host; readiness gate requires an unavailable extension")
+	}
 	root := t.TempDir()
 	fs, err := mountfs.New(mountfs.Options{Provider: local.New(nil), Root: root, Config: mountfs.DefaultConfig(), StagingDir: t.TempDir()})
 	if err != nil {

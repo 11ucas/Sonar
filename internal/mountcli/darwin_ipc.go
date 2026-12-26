@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/11ucas/sonar/internal/mountdep"
 	"github.com/11ucas/sonar/internal/mountfs"
 	"github.com/11ucas/sonar/internal/provider"
 )
@@ -124,6 +125,22 @@ type mountIPC struct {
 	closeOnce sync.Once
 }
 
+// mountIPCBaseDir is overridden by tests to avoid touching the real FSKit
+// sandbox container.
+var mountIPCBaseDir = darwinFSKitIPCBaseDir
+
+// darwinFSKitIPCBaseDir returns the only shared directory where the sandboxed
+// FSKit app extension can connect to a Unix socket: its application container.
+// The host app is not sandboxed and creates the container directory before the
+// extension launches; containermanagerd adopts it on first extension launch.
+func darwinFSKitIPCBaseDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("mount IPC home directory: %w", err)
+	}
+	return filepath.Join(home, "Library", "Containers", mountdep.FSKitExtensionBundleID, "Data", "tmp"), nil
+}
+
 func startMountIPC(fs *mountfs.FS, token string) (*mountIPC, error) {
 	if fs == nil {
 		return nil, errors.New("mount IPC: filesystem core is nil")
@@ -131,11 +148,14 @@ func startMountIPC(fs *mountfs.FS, token string) (*mountIPC, error) {
 	if token == "" {
 		return nil, errors.New("mount IPC: session token is required")
 	}
-	baseDir := "/private/tmp"
-	if info, err := os.Stat(baseDir); err != nil || !info.IsDir() {
-		baseDir = os.TempDir()
+	baseDir, err := mountIPCBaseDir()
+	if err != nil {
+		return nil, err
 	}
-	dir, err := os.MkdirTemp(baseDir, "sonar-mount-")
+	if err := os.MkdirAll(baseDir, 0o700); err != nil {
+		return nil, fmt.Errorf("mount IPC create base directory: %w", err)
+	}
+	dir, err := os.MkdirTemp(baseDir, "sm-")
 	if err != nil {
 		return nil, fmt.Errorf("mount IPC create session directory: %w", err)
 	}
@@ -143,7 +163,9 @@ func startMountIPC(fs *mountfs.FS, token string) (*mountIPC, error) {
 		_ = os.RemoveAll(dir)
 		return nil, fmt.Errorf("mount IPC directory permissions: %w", err)
 	}
-	socketPath := filepath.Join(dir, "ipc.sock")
+	// Keep the socket name short: sockaddr_un.sun_path is only 104 bytes on
+	// macOS and the sandbox container path already consumes most of it.
+	socketPath := filepath.Join(dir, "s")
 	ln, err := net.Listen("unix", socketPath)
 	if err != nil {
 		_ = os.RemoveAll(dir)

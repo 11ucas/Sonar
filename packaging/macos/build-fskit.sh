@@ -50,6 +50,8 @@ rm -rf "${APPEX_DIR}"
 mkdir -p "${APPEX_DIR}/Contents/MacOS"
 
 echo "==> Building SonarFSKit.appex (${SWIFT_ARCH}, macOS 26.0+ SDK ${SDK_VERSION})..."
+# ExtensionKit app extensions enter through Foundation's NSExtensionMain even
+# when Swift provides a @main UnaryFileSystemExtension type.
 xcrun --sdk macosx swiftc \
   -parse-as-library \
   -swift-version 5 \
@@ -60,6 +62,7 @@ xcrun --sdk macosx swiftc \
   -module-name SonarFSKit \
   -framework FSKit \
   -framework ExtensionFoundation \
+  -Xlinker -e -Xlinker _NSExtensionMain \
   -o "${APPEX_DIR}/Contents/MacOS/SonarFSKit" \
   "${ROOT_DIR}/packaging/macos/fskit/SonarFSKit.swift"
 chmod 0755 "${APPEX_DIR}/Contents/MacOS/SonarFSKit"

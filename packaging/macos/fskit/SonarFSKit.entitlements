@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <!-- These values must match the embedded Developer ID provisioning profile. -->
+    <key>com.apple.application-identifier</key>
+    <string>3R35JXWR94.com.11ucas.sonar.mountfs</string>
+    <key>com.apple.developer.team-identifier</key>
+    <string>3R35JXWR94</string>
     <key>com.apple.security.app-sandbox</key>
     <true/>
     <key>com.apple.security.network.client</key>
