@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 )
 
@@ -130,44 +131,73 @@ func prepareFontStage(extraDirs []string) (shareDir string, cleanup func(), err 
 		return "", nil, fmt.Errorf("pdfnative: create font staging tree: %w", err)
 	}
 
-	for i, dir := range dirs {
-		stageFontDir(fontsDir, i, dir)
+	// Collect every font file and stage them flat directly under fonts/.
+	// CJK-capable fonts are sorted first so they are always found even if a
+	// host filesystem/directory enumeration limits how many entries PDFium
+	// scans; the staged layout stays flat to avoid recursive directory
+	// traversal or directory symlinks inside the wazero/Emscripten layer.
+	type fontCandidate struct {
+		path     string
+		name     string
+		priority int
+	}
+	var candidates []fontCandidate
+	for _, dir := range dirs {
+		_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil || entry == nil || entry.IsDir() {
+				return nil
+			}
+			switch strings.ToLower(filepath.Ext(entry.Name())) {
+			case ".ttf", ".ttc", ".otf":
+			default:
+				return nil
+			}
+			candidates = append(candidates, fontCandidate{
+				path:     path,
+				name:     strings.ToLower(entry.Name()),
+				priority: fontPriority(entry.Name()),
+			})
+			return nil
+		})
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].priority != candidates[j].priority {
+			return candidates[i].priority < candidates[j].priority
+		}
+		if candidates[i].name != candidates[j].name {
+			return candidates[i].name < candidates[j].name
+		}
+		return candidates[i].path < candidates[j].path
+	})
+	for i, c := range candidates {
+		target := filepath.Join(fontsDir, fmt.Sprintf("%03d-%s", i, c.name))
+		if runtime.GOOS != "windows" {
+			if err := os.Symlink(c.path, target); err == nil {
+				continue
+			}
+		}
+		if err := os.Link(c.path, target); err == nil {
+			continue
+		}
+		if data, err := os.ReadFile(c.path); err == nil {
+			_ = os.WriteFile(target, data, 0o644)
+		}
 	}
 	return shareDir, cleanup, nil
 }
 
-// stageFontDir flattens all readable font files of src directly into
-// fontsDir. Keeping the staged layout flat avoids relying on recursive
-// directory traversal or directory symlinks inside the wazero/Emscripten
-// filesystem layer, which differed across hosts (notably Windows). Each file
-// gets a numeric prefix so same-named fonts from different directories do not
-// collide, and a lowercase name because PDFium's Linux folder scanner matches
-// extensions case-sensitively.
-func stageFontDir(fontsDir string, dirIndex int, src string) {
-	_ = filepath.WalkDir(src, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil || entry == nil || entry.IsDir() {
-			return nil
+// fontPriority puts likely CJK-capable fonts first in the staged directory.
+func fontPriority(name string) int {
+	lower := strings.ToLower(name)
+	for _, key := range []string{
+		"simsun", "simhei", "simkai", "simfang", "msyh", "yahei", "deng",
+		"mingliu", "msjh", "songti", "pingfang", "stheit", "hiragino",
+		"arial unicode", "unicode", "noto", "sourcehan", "wenquanyi", "wqy",
+		"uming", "ukai", "cjk", "gothic", "mincho", "malgun", "batang", "gulim",
+	} {
+		if strings.Contains(lower, key) {
+			return 0
 		}
-		switch strings.ToLower(filepath.Ext(entry.Name())) {
-		case ".ttf", ".ttc", ".otf":
-		default:
-			return nil
-		}
-		target := filepath.Join(fontsDir, fmt.Sprintf("%03d-%s", dirIndex, strings.ToLower(entry.Name())))
-		if _, err := os.Lstat(target); err == nil {
-			return nil
-		}
-		if runtime.GOOS != "windows" {
-			if err := os.Symlink(path, target); err == nil {
-				return nil
-			}
-		}
-		if err := os.Link(path, target); err == nil {
-			return nil
-		}
-		if data, err := os.ReadFile(path); err == nil {
-			_ = os.WriteFile(target, data, 0o644)
-		}
-		return nil
-	})
+	}
+	return 1
 }
