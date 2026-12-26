@@ -3,12 +3,14 @@
 package mountcli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,14 +71,22 @@ func stringsReader(s string) io.Reader { return &stringReader{s: s} }
 
 func TestWindowsStatErrnoAndPathHelpers(t *testing.T) {
 	var dir fuse.Stat_t
-	fillWinStat(&dir, provider.Entry{IsDir: true})
+	fillWinStat(&dir, provider.Entry{IsDir: true}, false)
 	if dir.Mode&fuse.S_IFDIR != fuse.S_IFDIR || dir.Mode&0o777 != 0o555 || dir.Nlink != 2 {
-		t.Fatalf("dir stat = %+v", dir)
+		t.Fatalf("read-only dir stat = %+v", dir)
+	}
+	fillWinStat(&dir, provider.Entry{IsDir: true}, true)
+	if dir.Mode&fuse.S_IFDIR != fuse.S_IFDIR || dir.Mode&0o777 != 0o777 || dir.Nlink != 2 {
+		t.Fatalf("writable dir stat = %+v", dir)
 	}
 	var file fuse.Stat_t
-	fillWinStat(&file, provider.Entry{Size: 1025, ModTime: time.Unix(1700, 5)})
+	fillWinStat(&file, provider.Entry{Size: 1025, ModTime: time.Unix(1700, 5)}, false)
 	if file.Mode&fuse.S_IFREG != fuse.S_IFREG || file.Mode&0o777 != 0o444 || file.Size != 1025 || file.Blocks != 3 || file.Mtim.Sec != 1700 {
-		t.Fatalf("file stat = %+v", file)
+		t.Fatalf("read-only file stat = %+v", file)
+	}
+	fillWinStat(&file, provider.Entry{Size: 1025, ModTime: time.Unix(1700, 5)}, true)
+	if file.Mode&fuse.S_IFREG != fuse.S_IFREG || file.Mode&0o777 != 0o666 || file.Size != 1025 || file.Blocks != 3 || file.Mtim.Sec != 1700 {
+		t.Fatalf("writable file stat = %+v", file)
 	}
 	cases := []struct {
 		err  error
@@ -200,6 +210,133 @@ func TestPrepareWindowsMountpoint(t *testing.T) {
 	restore()
 	if _, err := prepareWindowsMountpoint(" "); err == nil {
 		t.Fatal("empty mountpoint should fail")
+	}
+}
+
+type winWritableMemoryProvider struct {
+	winTestProvider
+	mu    sync.Mutex
+	files map[string]string
+}
+
+func newWinWritableMemoryProvider() *winWritableMemoryProvider {
+	return &winWritableMemoryProvider{
+		winTestProvider: winTestProvider{online: true},
+		files:           map[string]string{"/existing.txt": "old"},
+	}
+}
+
+func (p *winWritableMemoryProvider) Capabilities() provider.Capabilities {
+	return provider.Capabilities{Readable: true, Writable: true}
+}
+
+func (p *winWritableMemoryProvider) Stat(_ context.Context, path string) (provider.Entry, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if path == "/" {
+		return provider.Entry{Path: "/", Name: "/", IsDir: true}, nil
+	}
+	data, ok := p.files[path]
+	if !ok {
+		return provider.Entry{}, os.ErrNotExist
+	}
+	return provider.Entry{Path: path, Name: strings.TrimPrefix(path, "/"), Size: int64(len(data)), ModTime: time.Unix(1700000000, 0)}, nil
+}
+
+func (p *winWritableMemoryProvider) ListDir(_ context.Context, dir string) ([]provider.Entry, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if dir != "/" {
+		return nil, os.ErrNotExist
+	}
+	out := make([]provider.Entry, 0, len(p.files))
+	for path, data := range p.files {
+		name := strings.TrimPrefix(path, "/")
+		if strings.Contains(name, "/") {
+			continue
+		}
+		out = append(out, provider.Entry{Path: path, Name: name, Size: int64(len(data)), ModTime: time.Unix(1700000000, 0)})
+	}
+	return out, nil
+}
+
+func (p *winWritableMemoryProvider) OpenRead(_ context.Context, path string, r provider.ReadRange) (io.ReadCloser, int64, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	data, ok := p.files[path]
+	if !ok {
+		return nil, 0, os.ErrNotExist
+	}
+	start := int(r.Offset)
+	if start < 0 {
+		start = 0
+	}
+	if start > len(data) {
+		start = len(data)
+	}
+	return io.NopCloser(bytes.NewReader([]byte(data[start:]))), int64(len(data)), nil
+}
+
+func (p *winWritableMemoryProvider) WriteFile(_ context.Context, path string, r io.Reader, _ time.Time) error {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.files[path] = string(data)
+	p.mu.Unlock()
+	return nil
+}
+
+func TestWindowsWritableStagedFileVisibility(t *testing.T) {
+	prov := newWinWritableMemoryProvider()
+	mfs, err := mountfs.New(mountfs.Options{Provider: prov, Config: mountfs.DefaultConfig(), StagingDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mfs.Close()
+	wfs := newWindowsFS(mfs)
+	var stat fuse.Stat_t
+	if code := wfs.Getattr("/existing.txt", &stat, 0); code != 0 || stat.Mode&fuse.S_IFREG != fuse.S_IFREG || stat.Mode&0o777 != 0o666 {
+		t.Fatalf("writable existing stat code=%d mode=%o", code, stat.Mode)
+	}
+	code, fh := wfs.Create("/created.txt", fuse.O_CREAT|fuse.O_EXCL|fuse.O_RDWR, 0o666)
+	if code != 0 || fh == 0 {
+		t.Fatalf("create staged file code=%d fh=%d", code, fh)
+	}
+	if code := wfs.Getattr("/created.txt", &stat, 0); code != 0 || stat.Mode&fuse.S_IFREG != fuse.S_IFREG || stat.Mode&0o777 != 0o666 {
+		t.Fatalf("staged getattr code=%d mode=%o", code, stat.Mode)
+	}
+	var names []string
+	if code := wfs.Readdir("/", func(name string, _ *fuse.Stat_t, _ int64) bool {
+		names = append(names, name)
+		return true
+	}, 0, 0); code != 0 {
+		t.Fatalf("readdir code=%d", code)
+	}
+	found := false
+	for _, name := range names {
+		if name == "created.txt" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("staged file not in readdir: %v", names)
+	}
+	if n := wfs.Write("/created.txt", []byte("new"), 0, fh); n != 3 {
+		t.Fatalf("write staged file n=%d", n)
+	}
+	if code := wfs.Getattr("/created.txt", &stat, 0); code != 0 || stat.Size != 3 {
+		t.Fatalf("staged size after write code=%d size=%d", code, stat.Size)
+	}
+	if code := wfs.Release("/created.txt", fh); code != 0 {
+		t.Fatalf("release staged file code=%d", code)
+	}
+	prov.mu.Lock()
+	data := prov.files["/created.txt"]
+	prov.mu.Unlock()
+	if data != "new" {
+		t.Fatalf("provider created.txt = %q", data)
 	}
 }
 
