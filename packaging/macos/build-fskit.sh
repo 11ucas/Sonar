@@ -66,3 +66,29 @@ chmod 0755 "${APPEX_DIR}/Contents/MacOS/SonarFSKit"
 
 sed "s/__VERSION__/${VERSION}/g" "${ROOT_DIR}/packaging/macos/fskit/Info.plist.tmpl" \
   > "${APPEX_DIR}/Contents/Info.plist"
+
+if [[ -n "${SONAR_FSKIT_PROVISIONING_PROFILE:-}" ]]; then
+  PROFILE_PATH="${SONAR_FSKIT_PROVISIONING_PROFILE}"
+  if [[ ! -f "${PROFILE_PATH}" ]]; then
+    echo "Error: SONAR_FSKIT_PROVISIONING_PROFILE not found: ${PROFILE_PATH}" >&2
+    exit 1
+  fi
+  cp "${PROFILE_PATH}" "${APPEX_DIR}/Contents/embedded.provisionprofile"
+  chmod 0644 "${APPEX_DIR}/Contents/embedded.provisionprofile"
+  echo "==> Embedded FSKit provisioning profile into SonarFSKit.appex"
+fi
+
+echo "==> Building sonar-fskit-probe (${SWIFT_ARCH})..."
+PROBE_BIN="${APP_DIR}/Contents/MacOS/sonar-fskit-probe"
+xcrun --sdk macosx swiftc \
+  -swift-version 5 \
+  -O \
+  -whole-module-optimization \
+  -target "${SWIFT_ARCH}-apple-macos26.0" \
+  -sdk "${SDK_PATH}" \
+  -module-name SonarFSKitProbe \
+  -framework FSKit \
+  -framework Foundation \
+  -o "${PROBE_BIN}" \
+  "${ROOT_DIR}/packaging/macos/fskit/SonarFSKitProbe.swift"
+chmod 0755 "${PROBE_BIN}"
