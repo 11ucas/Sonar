@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -231,7 +232,7 @@ func TestStateRoundTripPermissionsAndList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o700 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 		t.Fatalf("state dir perm = %o", info.Mode().Perm())
 	}
 	file, err := stateFile(dir, mp1)
@@ -242,7 +243,7 @@ func TestStateRoundTripPermissionsAndList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if finfo.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && finfo.Mode().Perm() != 0o600 {
 		t.Fatalf("state file perm = %o", finfo.Mode().Perm())
 	}
 	loaded, err := LoadState(dir, mp1)

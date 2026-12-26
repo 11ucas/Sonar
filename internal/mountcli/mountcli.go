@@ -200,7 +200,7 @@ func runMount(ctx context.Context, args []string, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	if mountpoint == string(os.PathSeparator) {
+	if filepath.Dir(mountpoint) == mountpoint {
 		return errors.New("refusing to mount over the filesystem root")
 	}
 	info, err := os.Stat(mountpoint)
