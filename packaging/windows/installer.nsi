@@ -5,7 +5,7 @@
 ;   VERSION         release version (may include -alpha/-rc suffixes)
 ;   ARCH            amd64 | arm64
 ;   NUMERIC_VERSION x.x.x.x for the PE version resource
-;   STAGE_DIR       directory containing sonar.exe, sonar-cli.exe, sonar.ico, README.md, LICENSE
+;   STAGE_DIR       directory containing sonar.exe, sonar-cli.exe, sonar-mount.exe, sonar.ico, README.md, LICENSE
 ;   ICON_FILE       path to packaging/icon.ico
 ;   OUTFILE         output installer .exe path
 
@@ -112,10 +112,13 @@ Section "$(SEC_MAIN)" SecMain
   Pop $0
   nsExec::Exec '"$SYSDIR\taskkill.exe" /IM sonar-cli.exe /F /T'
   Pop $0
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM sonar-mount.exe /F /T'
+  Pop $0
 
   SetOutPath "$INSTDIR"
   File "${STAGE_DIR}/sonar.exe"
   File "${STAGE_DIR}/sonar-cli.exe"
+  File "${STAGE_DIR}/sonar-mount.exe"
   File "${STAGE_DIR}/sonar.ico"
   File "${STAGE_DIR}/README.md"
   File "${STAGE_DIR}/LICENSE"
@@ -200,6 +203,8 @@ Section "Uninstall"
   Pop $0
   nsExec::Exec '"$SYSDIR\taskkill.exe" /IM sonar-cli.exe /F /T'
   Pop $0
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM sonar-mount.exe /F /T'
+  Pop $0
 
   Delete "$DESKTOP\Sonar.lnk"
   Delete "$SMPROGRAMS\Sonar\Sonar.lnk"
@@ -208,6 +213,7 @@ Section "Uninstall"
 
   Delete "$INSTDIR\sonar.exe"
   Delete "$INSTDIR\sonar-cli.exe"
+  Delete "$INSTDIR\sonar-mount.exe"
   Delete "$INSTDIR\sonar.ico"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\LICENSE"

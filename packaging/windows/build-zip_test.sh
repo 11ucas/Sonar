@@ -13,7 +13,7 @@ BINARIES="${TMP}/binaries-amd64"
 
 "${ROOT}/packaging/windows/build-binaries.sh" amd64 0.4.8-test "${BINARIES}"
 
-for name in sonar.exe sonar-cli.exe; do
+for name in sonar.exe sonar-cli.exe sonar-mount.exe; do
   mkdir -p "${TMP}/resources-${name}"
   (
     cd "${ROOT}"
@@ -40,10 +40,10 @@ archive = os.path.join(dist, "Sonar-0.4.8-test-windows-amd64.zip")
 with zipfile.ZipFile(archive) as zf:
     names = set(zf.namelist())
     prefix = "Sonar-0.4.8-test-windows-amd64/"
-    for required in ["sonar.exe", "sonar-cli.exe", "sonar.ico", "README.md", "LICENSE"]:
+    for required in ["sonar.exe", "sonar-cli.exe", "sonar-mount.exe", "sonar.ico", "README.md", "LICENSE"]:
         assert prefix + required in names, (required, sorted(names))
     paths = {}
-    for name in ["sonar.exe", "sonar-cli.exe"]:
+    for name in ["sonar.exe", "sonar-cli.exe", "sonar-mount.exe"]:
         out = os.path.join(dist, "extracted-" + name)
         with open(out, "wb") as fh:
             fh.write(zf.read(prefix + name))
@@ -66,6 +66,7 @@ gui = pe_subsystem(paths["sonar.exe"])
 cli = pe_subsystem(paths["sonar-cli.exe"])
 assert gui == 2, f"sonar.exe subsystem = {gui}, want GUI (2)"
 assert cli == 3, f"sonar-cli.exe subsystem = {cli}, want console (3)"
+assert pe_subsystem(paths["sonar-mount.exe"]) == 3, "sonar-mount.exe subsystem must be console (3)"
 
 for name in ["sonar.exe", "sonar-cli.exe"]:
     res_dir = os.path.join(tmp, "resources-" + name)
@@ -84,7 +85,12 @@ for name in ["sonar.exe", "sonar-cli.exe"]:
     assert info["FileVersion"] == "0.4.8-test", info
     assert info["LegalCopyright"] == "MIT License", info
     assert info["OriginalFilename"] == name, info
-    assert info["FileDescription"] == ("Sonar File Manager" if name == "sonar.exe" else "Sonar Command Line"), info
+    descriptions = {
+        "sonar.exe": "Sonar File Manager",
+        "sonar-cli.exe": "Sonar Command Line",
+        "sonar-mount.exe": "Sonar Mount Helper",
+    }
+    assert info["FileDescription"] == descriptions[name], info
 
 # SignPath artifact configurations must stay well-formed and match our metadata.
 for cfg in ["signpath-binaries.xml", "signpath-installer.xml"]:

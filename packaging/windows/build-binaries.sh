@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Builds the Windows GUI binary (sonar.exe, GUI subsystem, no console window)
-# and the console CLI binary (sonar-cli.exe) for a release package, embedding
-# the application icon, manifest, and Windows version metadata.
+# Builds the Windows GUI binary (sonar.exe, GUI subsystem, no console window),
+# the console CLI binary (sonar-cli.exe) and the mount helper (sonar-mount.exe)
+# for a release package, embedding the application icon, manifest, and Windows
+# version metadata.
 # Usage: ./packaging/windows/build-binaries.sh <amd64|arm64> <version> <out-dir>
 
 ARCH="${1:-amd64}"
@@ -22,10 +23,13 @@ ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 COMMIT="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo none)"
 BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 LDFLAGS="-s -w -X github.com/11ucas/sonar/internal/version.Version=${VERSION} -X github.com/11ucas/sonar/internal/version.Commit=${COMMIT} -X github.com/11ucas/sonar/internal/version.BuildDate=${BUILD_DATE}"
-SYSO="${ROOT_DIR}/cmd/sonar/rsrc_windows_${ARCH}.syso"
+GEN_PKGS=()
 
 cleanup() {
-  rm -f "${SYSO}"
+  local pkg
+  for pkg in "${GEN_PKGS[@]+"${GEN_PKGS[@]}"}"; do
+    rm -f "${ROOT_DIR}/${pkg}/rsrc_windows_${ARCH}.syso"
+  done
 }
 trap cleanup EXIT
 
@@ -36,13 +40,16 @@ build_windows_binary() {
   local manifest="$2"
   local description="$3"
   local extra_ldflags="${4:-}"
+  local package_dir="${5:-cmd/sonar}"
+  local syso="${ROOT_DIR}/${package_dir}/rsrc_windows_${ARCH}.syso"
 
   echo "==> Generating Windows resources for ${out_name} (${ARCH})..."
+  GEN_PKGS+=("${package_dir}")
   (
     cd "${ROOT_DIR}"
     CGO_ENABLED=0 go tool go-winres simply \
       --arch "${ARCH}" \
-      --out "${ROOT_DIR}/cmd/sonar/rsrc" \
+      --out "${ROOT_DIR}/${package_dir}/rsrc" \
       --manifest "${manifest}" \
       --icon "${ROOT_DIR}/packaging/icon.ico" \
       --product-name "Sonar" \
@@ -52,8 +59,8 @@ build_windows_binary() {
       --file-description "${description}" \
       --original-filename "${out_name}"
   )
-  if [[ ! -f "${SYSO}" ]]; then
-    echo "Windows resource object was not created: ${SYSO}" >&2
+  if [[ ! -f "${syso}" ]]; then
+    echo "Windows resource object was not created: ${syso}" >&2
     exit 1
   fi
 
@@ -64,10 +71,11 @@ build_windows_binary() {
       -trimpath \
       -ldflags="${LDFLAGS}${extra_ldflags}" \
       -o "${OUT_DIR}/${out_name}" \
-      ./cmd/sonar
+      "./${package_dir}"
   )
-  rm -f "${SYSO}"
+  rm -f "${syso}"
 }
 
 build_windows_binary "sonar.exe" "gui" "Sonar File Manager" " -H=windowsgui"
 build_windows_binary "sonar-cli.exe" "cli" "Sonar Command Line"
+build_windows_binary "sonar-mount.exe" "cli" "Sonar Mount Helper" "" "cmd/sonar-mount"
