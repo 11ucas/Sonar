@@ -101,6 +101,9 @@ if [[ -f "${ROOT_DIR}/packaging/icon.svg" ]]; then
 fi
 
 if [[ "$(uname -s)" == "Darwin" ]]; then
+  echo "==> Building macOS 26+ FSKit extension..."
+  "${ROOT_DIR}/packaging/macos/build-fskit.sh" "${APP_DIR}" "${ARCH}" "${VERSION}"
+
   # Generate native Apple .icns iconset from packaging/icon-1024.png.
   if [[ -f "${ROOT_DIR}/packaging/icon-1024.png" ]] && command -v iconutil >/dev/null 2>&1 && command -v sips >/dev/null 2>&1; then
     echo "==> Generating AppIcon.icns..."
@@ -126,10 +129,21 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
       SIGN_ARGS+=(--timestamp --options runtime)
       DMG_SIGN_ARGS+=(--timestamp)
     fi
+    APPEX_DIR="${APP_DIR}/Contents/PlugIns/SonarFSKit.appex"
+    APPEX_ENTITLEMENTS="${ROOT_DIR}/packaging/macos/fskit/SonarFSKit.entitlements"
+    if [[ -d "${APPEX_DIR}" ]]; then
+      echo "==> Signing SonarFSKit.appex with FSKit entitlements"
+      codesign "${SIGN_ARGS[@]}" --entitlements "${APPEX_ENTITLEMENTS}" "${APPEX_DIR}"
+    fi
     codesign "${SIGN_ARGS[@]}" "${APP_DIR}/Contents/MacOS/sonar"
     codesign "${SIGN_ARGS[@]}" "${APP_DIR}"
   else
     echo "==> WARNING: applying ad-hoc signature; macOS privacy permissions will not be stable."
+    APPEX_DIR="${APP_DIR}/Contents/PlugIns/SonarFSKit.appex"
+    APPEX_ENTITLEMENTS="${ROOT_DIR}/packaging/macos/fskit/SonarFSKit.entitlements"
+    if [[ -d "${APPEX_DIR}" ]]; then
+      codesign --force --sign - --entitlements "${APPEX_ENTITLEMENTS}" "${APPEX_DIR}"
+    fi
     codesign --force --sign - "${APP_DIR}/Contents/MacOS/sonar"
     codesign --force --sign - "${APP_DIR}"
   fi

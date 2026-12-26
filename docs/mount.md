@@ -18,6 +18,9 @@ Sonar 可以把 **S3** 与 **Sonar Connect / Daemon** 设备挂载为系统原�
 进入 **设置 → 挂载**，打开「启用磁盘挂载」。默认关闭。
 
 - **macOS 26+**：按提示在「系统设置 → 通用 → 登录项与扩展 → 文件系统扩展」启用 Sonar Mount，然后返回设置点击「重新检测」。
+  - 扩展随 `Sonar.app/Contents/PlugIns/SonarFSKit.appex` 分发（bundle id `com.11ucas.sonar.mountfs`），由 `packaging/macos/build-fskit.sh` 使用 macOS 26+ SDK 构建；正式包需 Developer ID Application 签名、Hardened Runtime、公证与装订。
+  - 挂载时 Sonar 在 `/private/tmp/sonar-mount-*` 创建权限为 `0700` 的会话目录，写入 `mount.json`（会话 token、卷名、本地 IPC socket 路径）并通过 `/sbin/mount -F -t sonarmount` 交给 FSKit 扩展；扩展仅通过该目录内的 Unix Socket 与 Go `mountfs` 核心通信，不监听 TCP。
+  - 扩展需要启用 `Sonar Mount` 文件系统扩展；若未启用，`sonar mount doctor` 会说明原因并给出系统设置路径。
 - **Windows**：
   1. 打开主开关时若未检测到 WinFsp，会弹出说明与许可提示；
   2. 点击「打开官方下载」，从 https://winfsp.dev/rel/ 安装官方 WinFsp（会触发 UAC，不需要重启）；
@@ -90,6 +93,8 @@ sonar unmount --force <mountpoint>   # 强制/惰性卸载
 | `fuse3/fusermount3 is required` / `/dev/fuse is unavailable` | 安装发行版 `fuse3` 包并确认 FUSE 内核模块可用 |
 | Windows 未检测到 WinFsp | 从 https://winfsp.dev/rel/ 安装官方 WinFsp 后点击「重新检测」 |
 | macOS 提示 macOS 26 以下不支持 | Mount 仅支持 macOS 26+；Sonar 其余功能仍可在 macOS 13+ 使用 |
+| macOS 提示 FSKit 扩展未启用 / 找不到 `SonarFSKit.appex` | 确认运行的是包含 FSKit 扩展的 Sonar.app（正式签名/公证包或本机用 macOS 26+ SDK 构建），并在「系统设置 → 通用 → 登录项与扩展 → 文件系统扩展」启用 Sonar Mount 后重试；`SONAR_REQUIRE_FSKIT=1` 可在构建时强制要求生成扩展 |
+| macOS 挂载失败并提示 `/sbin/mount -F` 错误 | 检查系统是否支持 FSKit 与扩展是否已启用；查看 `log stream --predicate 'process == "SonarFSKit"'` 获取扩展日志 |
 | 写入冲突 | 远端文件在打开后已被修改；重新打开文件并在确认后再次写入，暂存数据不会自动覆盖远端 |
 | 卸载失败 | 关闭占用挂载点的应用后重试；必要时使用 `sonar unmount --force <mountpoint>` |
 
