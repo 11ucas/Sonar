@@ -99,6 +99,14 @@ func (s *Service) List(ctx context.Context, filter store.OperationFilter) ([]sto
 	return s.store.ListOperations(ctx, filter)
 }
 
+// Count returns how many operation records match filter, ignoring pagination.
+func (s *Service) Count(ctx context.Context, filter store.OperationFilter) (int, error) {
+	if s == nil || s.store == nil {
+		return 0, nil
+	}
+	return s.store.CountOperations(ctx, filter)
+}
+
 // Get returns one operation record by ID.
 func (s *Service) Get(ctx context.Context, id int64) (store.OperationRecord, bool, error) {
 	if s == nil || s.store == nil {

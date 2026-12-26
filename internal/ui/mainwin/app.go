@@ -652,34 +652,40 @@ type App struct {
 	unsubSync                   func()
 
 	// Unified Settings page state
-	settingsOpen           bool
-	settingsPageProgress   float32
-	settingsTab            string
-	settingsAppResourceTab string
-	settingsLangOpen       bool
-	settingsDefaultAppOpen [9]bool
-	versionCopiedAt        time.Time
-	settingsDevices        []engine.HostDevice
-	settingsDevicesErr     string
-	settingsDevicesSet     bool
-	remoteRetryDelay       time.Duration
+	settingsOpen            bool
+	settingsPageProgress    float32
+	settingsCompactLayout   bool
+	settingsCompactMenuOpen bool
+	settingsTab             string
+	settingsAppResourceTab  string
+	settingsLangOpen        bool
+	settingsDefaultAppOpen  [9]bool
+	versionCopiedAt         time.Time
+	settingsDevices         []engine.HostDevice
+	settingsDevicesErr      string
+	settingsDevicesSet      bool
+	remoteRetryDelay        time.Duration
 
 	// Operation history / timeline (lazy-loaded only when the page opens)
-	timelineLoaded      bool
-	timelineErr         string
-	timelineRows        []store.OperationRecord
-	timelineHasMore     bool
-	timelineOffset      int
-	timelineFilter      timelineFilterState
-	timelineSelectedID  int64
-	timelineSelected    *store.OperationRecord
-	timelineBatchRows   []store.OperationRecord
-	timelineBatchErr    string
-	timelineFeedback    string
-	timelineFeedbackErr bool
-	timelineSelectOpen  map[string]*bool
-	timelineHosts       []engine.HostDevice
-	timelineHostsLoaded bool
+	timelineLoaded         bool
+	timelineErr            string
+	timelineRows           []store.OperationRecord
+	timelinePage           int
+	timelineTotal          int
+	timelineScroll         ui.ScrollState
+	timelineFilter         timelineFilterState
+	timelineSelectedID     int64
+	timelineSelected       *store.OperationRecord
+	timelineDrawer         *timelineDrawerState
+	timelineDrawerProgress float32
+	timelineTechOpen       bool
+	timelineBatchRows      []store.OperationRecord
+	timelineBatchErr       string
+	timelineFeedback       string
+	timelineFeedbackErr    bool
+	timelineSelectOpen     map[string]*bool
+	timelineHosts          []engine.HostDevice
+	timelineHostsLoaded    bool
 
 	// Default app picker modal & Open With menu state
 	appPickerOpen        bool
@@ -5120,30 +5126,13 @@ func uniqueTargetPath(dir, name string) string {
 	return filepath.Join(dir, fmt.Sprintf("%s_%d%s", stem, time.Now().UnixNano(), ext))
 }
 
-// View builds the full MyGo Native UI frame.
-func (a *App) View(c *ui.Context) {
-	if !a.firstFrameFired {
-		a.firstFrameFired = true
-		if fn := a.onFirstFrame; fn != nil {
-			a.onFirstFrame = nil
-			fn()
-		}
-	}
-	if w, _ := c.Size(); w > 0 {
-		a.lastWindowWidth = w
-	}
-	a.lastPrefs = c.Preferences()
-	c.SetTheme(a.uiTheme)
-	c.SetMenuPresentation(ui.PopoverMenus)
-	if a.editorActive {
-		a.viewImageEditor(c)
-		return
-	}
-	a.handleShortcuts(c)
-	a.tickPendingAutoPreviews(c)
-
+// viewContentStage renders the workspace and the settings page inside the
+// main content slot. Keeping this transition below the sidebar split means
+// the app sidebar never moves, dims, or gets covered when Settings opens.
+func (a *App) viewContentStage(c *ui.Context) {
 	p := a.palette
-	stage := ui.Box(c.Key("window-page-stage")).Fill().Background(p.BgCanvas).Clip()
+	stage := ui.Box(c.Key("content-page-stage")).Fill().Background(p.BgCanvas).Clip()
+
 	settingsTarget := float32(0)
 	settingsAnim := settingsPageExitAnim
 	if a.settingsOpen {
@@ -5166,47 +5155,25 @@ func (a *App) View(c *ui.Context) {
 	a.settingsPageProgress = settingsProg
 
 	stage.Children(func() {
-		// Layer 1: Main workspace (Sidebar + Unified Workspace), parallaxing left while Settings pushes in.
-		mainLayer := ui.Column(c.Key("window-main-layer")).
+		// Layer 1: workspace content, parallaxing left inside the content clip.
+		workspaceLayer := ui.Box(c.Key("content-workspace-layer")).
 			Absolute().Top(0).Left(0).Right(0).Bottom(0).
 			Background(p.BgCanvas)
 		if settingsSettledOpen {
-			mainLayer.Hidden(true)
+			workspaceLayer.Hidden(true)
 		} else if settingsVisible {
 			if a.settingsOpen {
-				mainLayer.IgnoreInput(true)
+				workspaceLayer.IgnoreInput(true)
 			}
 			if settingsProg > 0 {
-				mainLayer.TranslatePercent(-settingsPageParallaxPct*settingsProg, 0)
+				workspaceLayer.TranslatePercent(-settingsPageParallaxPct*settingsProg, 0)
 			}
 		}
-		mainLayer.Children(func() {
-			// Main body: Sidebar + Unified Workspace (Top Tab Bar spanning File Pane & Preview Area)
-			ui.Box(c).Grow(1).FillWidth().Children(func() {
-				a.viewCollapsibleSplit(c, collapsibleSplitConfig{
-					key:           "split:sidebar",
-					open:          a.showSidebar,
-					size:          &a.sidebarWidth,
-					overshoot:     &a.sidebarDragOvershoot,
-					sideMin:       180,
-					sideMax:       320,
-					resetSize:     224,
-					subtleDivider: true,
-					onProgress: func(st collapsibleSplitState) {
-						a.sidebarOpenProgress = st.Progress
-						a.sidebarRenderedSpan = st.Span
-						a.sidebarTargetDelta = st.TargetSpan - st.Span
-						a.sidebarAnimating = st.Animating
-						a.sidebarAnim = st.Anim
-					},
-				},
-					func() { a.viewWorkspace(c) },
-					func() { a.viewSidebar(c) },
-				)
-			})
+		workspaceLayer.Children(func() {
+			a.viewWorkspace(c)
 		})
 
-		// Layer 2: Subtle dimming scrim over the receding workspace during page flip.
+		// Layer 2: Content-local scrim over the receding workspace.
 		if settingsTransitioning && settingsProg > 0 {
 			scrimMax := float32(0.10)
 			if p.Dark {
@@ -5215,18 +5182,16 @@ func (a *App) View(c *ui.Context) {
 			scrim := ui.Box(c.Key("settings-page-scrim")).
 				Absolute().Top(0).Left(0).Right(0).Bottom(0).
 				Background(ui.RGBA(0, 0, 0, scrimMax*settingsProg))
-			if a.settingsOpen {
-				_ = scrim.Clicked()
-			} else {
+			if !a.settingsOpen {
 				scrim.PassThrough()
 			}
 		}
 
-		// Layer 3: Full-window Settings page sliding in from the right.
+		// Layer 3: Settings page sliding in from the right, clipped to content.
 		if settingsVisible {
-			settingsLayer := ui.Box(c.Key("window-settings-layer")).
+			settingsLayer := ui.Box(c.Key("content-settings-layer")).
 				Absolute().Top(0).Left(0).Right(0).Bottom(0).
-				Background(p.BgElevated)
+				Background(p.SettingsPage)
 			if !a.settingsOpen {
 				settingsLayer.IgnoreInput(true)
 			}
@@ -5234,22 +5199,70 @@ func (a *App) View(c *ui.Context) {
 				settingsLayer.TranslatePercent((1-settingsProg)*100, 0)
 			}
 			if settingsTransitioning && settingsProg > 0 {
-				shadowAlpha := float32(0.16)
+				shadowAlpha := float32(0.14)
 				if p.Dark {
-					shadowAlpha = 0.38
+					shadowAlpha = 0.34
 				}
-				settingsLayer.Shadow(-10, 0, 28, 0, ui.RGBA(0, 0, 0, shadowAlpha*settingsProg))
+				settingsLayer.Shadow(-10, 0, 26, 0, ui.RGBA(0, 0, 0, shadowAlpha*settingsProg))
 			}
 			settingsLayer.Children(func() {
 				a.viewSettingsModal(c)
 				if settingsTransitioning && settingsProg > 0 {
 					ui.Box(c.Key("settings-page-edge")).
 						Absolute().Top(0).Left(0).Bottom(0).Width(1).
-						Background(p.BorderSubtle.Alpha(settingsProg)).
+						Background(p.SettingsCardBorder.Alpha(settingsProg)).
 						PassThrough()
 				}
 			})
 		}
+	})
+}
+
+// View builds the full MyGo Native UI frame.
+func (a *App) View(c *ui.Context) {
+	if !a.firstFrameFired {
+		a.firstFrameFired = true
+		if fn := a.onFirstFrame; fn != nil {
+			a.onFirstFrame = nil
+			fn()
+		}
+	}
+	if w, _ := c.Size(); w > 0 {
+		a.lastWindowWidth = w
+	}
+	a.lastPrefs = c.Preferences()
+	c.SetTheme(a.uiTheme)
+	c.SetMenuPresentation(ui.PopoverMenus)
+	if a.editorActive {
+		a.viewImageEditor(c)
+		return
+	}
+	a.handleShortcuts(c)
+	a.tickPendingAutoPreviews(c)
+
+	// Sidebar and content are split at the top level. Settings only replace
+	// the content pane, so the app sidebar stays fixed and interactive.
+	ui.Box(c.Key("window-main-body")).Grow(1).FillWidth().Children(func() {
+		a.viewCollapsibleSplit(c, collapsibleSplitConfig{
+			key:           "split:sidebar",
+			open:          a.showSidebar,
+			size:          &a.sidebarWidth,
+			overshoot:     &a.sidebarDragOvershoot,
+			sideMin:       180,
+			sideMax:       320,
+			resetSize:     224,
+			subtleDivider: true,
+			onProgress: func(st collapsibleSplitState) {
+				a.sidebarOpenProgress = st.Progress
+				a.sidebarRenderedSpan = st.Span
+				a.sidebarTargetDelta = st.TargetSpan - st.Span
+				a.sidebarAnimating = st.Animating
+				a.sidebarAnim = st.Anim
+			},
+		},
+			func() { a.viewContentStage(c) },
+			func() { a.viewSidebar(c) },
+		)
 	})
 
 	// Quick-Jump fuzzy search modal overlay (Liquid Glass categorized palette)
@@ -5517,9 +5530,15 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if a.settingsOpen {
 		if !a.hasSettingsChildModalOpen() && !a.hasSettingsDropdownOpen() {
+			if a.shortcut(c, shortcut.ActionToggleSidebar) {
+				a.setSidebarOpen(!a.showSidebar)
+				return
+			}
 			if c.Shortcut(0, ui.KeyEscape) || a.shortcut(c, shortcut.ActionHistoryBack) {
 				if a.settingsTab == SettingsTabSync && a.settingsSyncHistoryOpen {
 					a.resetSyncHistory()
+				} else if a.settingsTab == SettingsTabTimeline && a.timelineSelected != nil {
+					a.clearTimelineSelection()
 				} else {
 					a.CloseSettingsModal()
 				}
@@ -5925,7 +5944,7 @@ func (a *App) hasSettingsChildModalOpen() bool {
 }
 
 func (a *App) hasSettingsDropdownOpen() bool {
-	if a.settingsLangOpen || a.syncDeviceSelectOpen || a.syncRulePicker != "" {
+	if a.settingsCompactMenuOpen || a.settingsLangOpen || a.syncDeviceSelectOpen || a.syncRulePicker != "" {
 		return true
 	}
 	for _, open := range a.timelineSelectOpen {

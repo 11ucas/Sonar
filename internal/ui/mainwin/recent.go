@@ -142,6 +142,9 @@ func (a *App) recordExplicitFileOpen(ent provider.Entry) {
 }
 
 func (a *App) navigateRecent(t *Tab, subTab recent.TabKind, pushHistory bool) {
+	if a.settingsOpen {
+		a.CloseSettingsModal()
+	}
 	if t == nil {
 		return
 	}

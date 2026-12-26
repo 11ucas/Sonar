@@ -263,7 +263,11 @@ func (a *App) viewSidebar(c *ui.Context) {
 			} else if pillClicked {
 				a.OpenSettingsModal(SettingsTabAbout)
 			} else if btn.Clicked() {
-				a.OpenSettingsModal(SettingsTabGeneral)
+				if a.settingsOpen {
+					a.CloseSettingsModal()
+				} else {
+					a.OpenSettingsModal(SettingsTabGeneral)
+				}
 			}
 		})
 	})

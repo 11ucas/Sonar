@@ -7,77 +7,60 @@ import (
 )
 
 func (a *App) viewSettingsGeneral(c *ui.Context) {
-	p := a.palette
-
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(6, 28, 22, 28).Gap(14).Children(func() {
-			// Grouped card: Language + preferences
-			ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
-				// Language Select row
-				ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
-						ui.Text(c, a.t("settings.language")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-						ui.Text(c, a.t("settings.language_desc")).FontSize(11.5).TextColor(p.TextMuted)
-					})
-
+		ui.Column(c).FillWidth().Padding(6, 28, 22, 28).Gap(12).Children(func() {
+			card := a.settingsCard(c)
+			card.Children(func() {
+				a.settingsCardRow(c).Children(func() {
+					a.settingsRowText(c, a.t("settings.language"), a.t("settings.language_desc"))
 					a.viewLanguageSelect(c)
 				})
 
-				// Divider
-				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+				a.settingsCardDivider(c)
 
-				// Git Repository Tree View toggle row
 				gitAuto := a.GitAutoTree()
-				ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
-						ui.Text(c, a.t("settings.git_auto_tree")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-						ui.Text(c, a.t("settings.git_auto_tree_desc")).FontSize(11.5).TextColor(p.TextMuted)
-					})
+				a.settingsCardRow(c).Children(func() {
+					a.settingsRowText(c, a.t("settings.git_auto_tree"), a.t("settings.git_auto_tree_desc"))
 					if next, changed := a.viewSwitch(c, "switch:git-auto-tree", a.t("settings.git_auto_tree"), gitAuto); changed {
 						a.SetGitAutoTree(next)
 					}
 				})
 
+				a.settingsCardDivider(c)
+
 				imageGrid := a.ImageAutoGrid()
-				ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
-						ui.Text(c, a.t("settings.image_auto_grid")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-						ui.Text(c, a.t("settings.image_auto_grid_desc")).FontSize(11.5).TextColor(p.TextMuted)
-					})
+				a.settingsCardRow(c).Children(func() {
+					a.settingsRowText(c, a.t("settings.image_auto_grid"), a.t("settings.image_auto_grid_desc"))
 					if next, changed := a.viewSwitch(c, "switch:image-auto-grid", a.t("settings.image_auto_grid"), imageGrid); changed {
 						a.SetImageAutoGrid(next)
 					}
 				})
 
+				a.settingsCardDivider(c)
+
 				autoFolderSize := a.AutoFolderSize()
-				ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
-						ui.Text(c, a.t("settings.auto_folder_size")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-						ui.Text(c, a.t("settings.auto_folder_size_desc")).FontSize(11.5).TextColor(p.TextMuted)
-					})
+				a.settingsCardRow(c).Children(func() {
+					a.settingsRowText(c, a.t("settings.auto_folder_size"), a.t("settings.auto_folder_size_desc"))
 					if next, changed := a.viewSwitch(c, "switch:auto-folder-size", a.t("settings.auto_folder_size"), autoFolderSize); changed {
 						a.setAutoFolderSizeFromSettings(next)
 					}
 				})
 
+				a.settingsCardDivider(c)
+
 				showHiddenDefault := a.ShowHiddenDefault()
-				ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
-						ui.Text(c, a.t("settings.show_hidden_default")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-						ui.Text(c, a.t("settings.show_hidden_default_desc")).FontSize(11.5).TextColor(p.TextMuted)
-					})
+				a.settingsCardRow(c).Children(func() {
+					a.settingsRowText(c, a.t("settings.show_hidden_default"), a.t("settings.show_hidden_default_desc"))
 					if next, changed := a.viewSwitch(c, "switch:show-hidden-default", a.t("settings.show_hidden_default"), showHiddenDefault); changed {
 						a.SetShowHiddenDefault(next)
 					}
 				})
 
 				if a.eng != nil && a.eng.LocalSearchIndexSupported() {
+					a.settingsCardDivider(c)
 					pathIndexEnabled := a.LocalPathIndexEnabled()
-					ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-						ui.Column(c).Grow(1).Gap(2).Children(func() {
-							ui.Text(c, a.t("settings.linux_path_index")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-							ui.Text(c, a.t("settings.linux_path_index_desc")).FontSize(11.5).TextColor(p.TextMuted)
-						})
+					a.settingsCardRow(c).Children(func() {
+						a.settingsRowText(c, a.t("settings.linux_path_index"), a.t("settings.linux_path_index_desc"))
 						if next, changed := a.viewSwitch(c, "switch:linux-path-index", a.t("settings.linux_path_index"), pathIndexEnabled); changed {
 							a.SetLocalPathIndexEnabled(next)
 						}
@@ -85,12 +68,10 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 				}
 
 				if a.effectivePlatform() == "darwin" {
+					a.settingsCardDivider(c)
 					spaceNotch := a.SpaceNotchEnabled()
-					ui.Row(c).FillWidth().Padding(13, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-						ui.Column(c).Grow(1).Gap(2).Children(func() {
-							ui.Text(c, a.t("settings.space_notch")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-							ui.Text(c, a.t("settings.space_notch_desc")).FontSize(11.5).TextColor(p.TextMuted)
-						})
+					a.settingsCardRow(c).Children(func() {
+						a.settingsRowText(c, a.t("settings.space_notch"), a.t("settings.space_notch_desc"))
 						if next, changed := a.viewSwitch(c, "switch:space-notch", a.t("settings.space_notch"), spaceNotch); changed {
 							a.SetSpaceNotchEnabled(next)
 						}

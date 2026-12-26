@@ -110,10 +110,10 @@ func (a *App) viewShortcutSettingsGroup(c *ui.Context, group shortcut.Group, nee
 	p := a.palette
 	ui.Column(c).FillWidth().Gap(5).Children(func() {
 		ui.Text(c, title).FontSize(10.5).FontWeight(600).TextColor(p.TextMuted)
-		ui.Column(c).FillWidth().Radius(9).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+		ui.Column(c).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).Children(func() {
 			for i, action := range shown {
 				if i > 0 {
-					ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+					ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 				}
 				a.viewShortcutSettingsRow(c, action)
 			}

@@ -94,7 +94,7 @@ func (a *App) viewSettingsSemantic(c *ui.Context) {
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(6, 28, 22, 28).Gap(14).Children(func() {
 			// Overview + enable + privacy note
-			ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+			ui.Column(c).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).Children(func() {
 				ui.Column(c).FillWidth().Padding(14, 16).Gap(8).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 						ui.Text(c, a.t("settings.semantic_title")).FontSize(13).FontWeight(600).
@@ -126,14 +126,14 @@ func (a *App) viewSettingsSemantic(c *ui.Context) {
 						}
 					})
 				})
-				ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+				ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 				ui.Row(c).FillWidth().Padding(11, 16).Gap(8).Children(func() {
 					ui.Text(c, a.t("settings.semantic_privacy_note")).FontSize(11).TextColor(p.TextMuted)
 				})
 			})
 
 			// Provider/endpoint/model configuration
-			ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).
+			ui.Column(c).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).
 				Padding(14, 16).Gap(12).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 					ui.Column(c).Grow(1).Gap(2).Children(func() {

@@ -68,16 +68,19 @@ type OperationRecord struct {
 // OperationFilter selects operation_logs rows for ListOperations. Zero values
 // mean no filter; Limit defaults to 50 and is clamped to 500.
 type OperationFilter struct {
-	Source     string
-	HostID     string
-	Action     string
-	Result     string
-	BatchID    string
-	PathPrefix string
-	Since      time.Time
-	Until      time.Time
-	Limit      int
-	Offset     int
+	Source        string
+	HostID        string
+	ExcludeHostID string
+	Action        string
+	Result        string
+	BatchID       string
+	PathPrefix    string
+	// Query matches a case-insensitive substring of the path or parameter summary.
+	Query  string
+	Since  time.Time
+	Until  time.Time
+	Limit  int
+	Offset int
 }
 
 // InsertOperation appends one operation/audit record and returns its row ID.
@@ -155,16 +158,7 @@ func (s *Store) GetOperation(ctx context.Context, id int64) (OperationRecord, bo
 	return rec, true, nil
 }
 
-// ListOperations returns matching operation records, newest first.
-func (s *Store) ListOperations(ctx context.Context, filter OperationFilter) ([]OperationRecord, error) {
-	if s == nil {
-		return nil, nil
-	}
-	limit := clampOperationLimit(filter.Limit)
-	offset := filter.Offset
-	if offset < 0 {
-		offset = 0
-	}
+func operationWhere(filter OperationFilter) (string, []any) {
 	var where []string
 	var args []any
 	if source := strings.ToLower(strings.TrimSpace(filter.Source)); source != "" {
@@ -174,6 +168,10 @@ func (s *Store) ListOperations(ctx context.Context, filter OperationFilter) ([]O
 	if hostID := strings.TrimSpace(filter.HostID); hostID != "" {
 		where = append(where, "host_id = ?")
 		args = append(args, hostID)
+	}
+	if exclude := strings.TrimSpace(filter.ExcludeHostID); exclude != "" {
+		where = append(where, "host_id <> ? AND host_id <> ''")
+		args = append(args, exclude)
 	}
 	if action := strings.TrimSpace(filter.Action); action != "" {
 		where = append(where, "action = ?")
@@ -191,6 +189,11 @@ func (s *Store) ListOperations(ctx context.Context, filter OperationFilter) ([]O
 		where = append(where, `path LIKE ? ESCAPE '\'`)
 		args = append(args, escapeLike(prefix)+"%")
 	}
+	if q := strings.TrimSpace(filter.Query); q != "" {
+		where = append(where, `(path LIKE ? ESCAPE '\' OR params_summary LIKE ? ESCAPE '\')`)
+		pattern := "%" + escapeLike(q) + "%"
+		args = append(args, pattern, pattern)
+	}
 	if !filter.Since.IsZero() {
 		where = append(where, "ts_ns >= ?")
 		args = append(args, filter.Since.UnixNano())
@@ -199,13 +202,44 @@ func (s *Store) ListOperations(ctx context.Context, filter OperationFilter) ([]O
 		where = append(where, "ts_ns <= ?")
 		args = append(args, filter.Until.UnixNano())
 	}
+	return strings.Join(where, " AND "), args
+}
+
+// CountOperations counts the records matching filter, ignoring Limit/Offset.
+func (s *Store) CountOperations(ctx context.Context, filter OperationFilter) (int, error) {
+	if s == nil {
+		return 0, nil
+	}
+	whereSQL, args := operationWhere(filter)
+	query := "SELECT COUNT(*) FROM operation_logs"
+	if whereSQL != "" {
+		query += " WHERE " + whereSQL
+	}
+	var total int
+	if err := s.readDB.QueryRowContext(ctx, query, args...).Scan(&total); err != nil {
+		return 0, err
+	}
+	return total, nil
+}
+
+// ListOperations returns matching operation records, newest first.
+func (s *Store) ListOperations(ctx context.Context, filter OperationFilter) ([]OperationRecord, error) {
+	if s == nil {
+		return nil, nil
+	}
+	limit := clampOperationLimit(filter.Limit)
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	whereSQL, args := operationWhere(filter)
 	query := `
 		SELECT id, ts_ns, source, host_id, path, action, params_summary, result,
 		       reason, risk_level, client_name, duration_ms, batch_id,
 		       undoable, undo_of, undo_state, meta_json
 		FROM operation_logs`
-	if len(where) > 0 {
-		query += " WHERE " + strings.Join(where, " AND ")
+	if whereSQL != "" {
+		query += " WHERE " + whereSQL
 	}
 	query += " ORDER BY ts_ns DESC, id DESC LIMIT ? OFFSET ?"
 	args = append(args, limit, offset)

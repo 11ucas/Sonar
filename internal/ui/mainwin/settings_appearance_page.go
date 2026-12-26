@@ -10,7 +10,7 @@ func (a *App) viewSettingsAppearance(c *ui.Context) {
 	mode := a.ThemeMode()
 
 	ui.Column(c).Fill().Padding(6, 28, 22, 28).Gap(14).Children(func() {
-		ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+		ui.Column(c).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).Children(func() {
 			ui.Row(c).FillWidth().Padding(14, 16).AlignItems(ui.Center).Gap(14).Children(func() {
 				ui.Column(c).Grow(1).Gap(3).Children(func() {
 					ui.Text(c, a.t("settings.theme")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
