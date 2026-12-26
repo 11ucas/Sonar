@@ -118,13 +118,13 @@ func TestPreviewWidthTierClassification(t *testing.T) {
 			want: PreviewTierStandard,
 		},
 		{
-			name: "media video",
+			name: "native audio",
 			pt: &PreviewTab{
-				Path: filepath.Join(tmp, "clip.mp4"),
+				Path: filepath.Join(tmp, "song.mp3"),
 				Plan: preview.Plan{
-					Kind:     preview.KindWebView,
-					PluginID: "sonar.media",
-					Entry:    provider.Entry{Path: filepath.Join(tmp, "clip.mp4"), Ext: ".mp4"},
+					Kind:     preview.KindNativeAudio,
+					PluginID: "native.audio",
+					Entry:    provider.Entry{Path: filepath.Join(tmp, "song.mp3"), Ext: ".mp3"},
 				},
 			},
 			want: PreviewTierStandard,

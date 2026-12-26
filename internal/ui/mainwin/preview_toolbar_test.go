@@ -368,24 +368,24 @@ func TestPreviewReadonlyDataFloatingActions(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
 
-	csvPath := filepath.Join(tmp, "table.csv")
-	if err := os.WriteFile(csvPath, []byte("a,b\n1,2\n"), 0o644); err != nil {
+	xlsxPath := filepath.Join(tmp, "table.xlsx")
+	if err := os.WriteFile(xlsxPath, []byte("PK\x03\x04dummy"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ent, ok := app.statEntryForPreview(provider.LocalHostID, csvPath)
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, xlsxPath)
 	if !ok {
-		t.Fatal("failed to stat table.csv")
+		t.Fatal("failed to stat table.xlsx")
 	}
 	app.openFileInNewPreviewTab(ent)
 	pt := app.activePreviewTab()
-	if pt == nil || pt.Plan.PluginID != "sonar.table" {
-		t.Fatalf("expected a table preview tab, got %+v", pt)
+	if pt == nil || pt.Plan.PluginID != "sonar.excel" {
+		t.Fatalf("expected an excel preview tab, got %+v", pt)
 	}
 	if !app.previewUsesFloatingActions(pt) {
-		t.Fatal("expected table preview to use the floating action group")
+		t.Fatal("expected excel preview to use the floating action group")
 	}
-	// Even with a registered plugin toolbar, the top toolbar must not
-	// render for readonly data plugins; the FAB replaces it.
+	// Native readonly previews keep the floating action group and also show
+	// their content toolbar when the document registers one.
 	if err := app.eng.Preview.SetToolbar(pt.Plan.Token, previewToolbarTestSpec()); err != nil {
 		t.Fatalf("set toolbar: %v", err)
 	}
@@ -401,8 +401,8 @@ func TestPreviewReadonlyDataFloatingActions(t *testing.T) {
 	if _, ok := tt.Find(app.t("preview.fab_more")); !ok {
 		t.Fatal("expected the More button in the floating group")
 	}
-	if _, ok := tt.Find("Wrap lines"); ok {
-		t.Fatal("expected no top plugin toolbar for readonly data previews")
+	if _, ok := tt.Find("Wrap lines"); !ok {
+		t.Fatal("expected top content toolbar for native readonly previews")
 	}
 	if _, ok := tt.Find(app.t("preview.tab_edit")); ok {
 		t.Fatal("expected no edit affordance for readonly data previews")
@@ -666,13 +666,13 @@ func TestPreviewBottomClearanceForFAB(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
 
-	csvPath := filepath.Join(tmp, "clearance.csv")
-	if err := os.WriteFile(csvPath, []byte("a,b\n1,2\n"), 0o644); err != nil {
+	binPath := filepath.Join(tmp, "clearance.bin")
+	if err := os.WriteFile(binPath, []byte{0x00, 0x01, 0x02, 0x03}, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ent, ok := app.statEntryForPreview(provider.LocalHostID, csvPath)
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, binPath)
 	if !ok {
-		t.Fatal("failed to stat clearance.csv")
+		t.Fatal("failed to stat clearance.bin")
 	}
 	app.openFileInNewPreviewTab(ent)
 	pt := app.activePreviewTab()
@@ -683,6 +683,11 @@ func TestPreviewBottomClearanceForFAB(t *testing.T) {
 	pt.InspectInfo.Mode = 0o644
 	pt.InspectInfo.Owner = "test-owner"
 	pt.InspectInfo.Group = "test-group"
+	var lines []string
+	for i := 1; i <= 40; i++ {
+		lines = append(lines, fmt.Sprintf("fallback-line-%02d", i))
+	}
+	pt.NativeTextBody = strings.Join(lines, "\n")
 
 	tt := ui.NewTester(app.View, 1320, 480)
 	tt.Frame()
@@ -706,11 +711,6 @@ func TestPreviewBottomClearanceForFAB(t *testing.T) {
 
 	// Also verify native text fallback leaves bottom clearance above the floating group.
 	pt.ShowInspector = false
-	var lines []string
-	for i := 1; i <= 40; i++ {
-		lines = append(lines, fmt.Sprintf("fallback-line-%02d", i))
-	}
-	pt.NativeTextBody = strings.Join(lines, "\n")
 	tt.Frame()
 	tt.Scroll(previewBtn.X, 240, 0, 2000)
 	tt.Frame()

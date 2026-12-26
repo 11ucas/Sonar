@@ -42,8 +42,12 @@ func (pt *PreviewTab) destroyWebView() {
 	pt.nativeFocus = false
 	pt.resetNativeImage()
 	pt.destroyNativeVideo()
+	pt.destroyNativeAudio()
 	pt.resetNativeMarkdown()
 	pt.resetNativePDF()
+	pt.resetNativeTable()
+	pt.resetNativeExcel()
+	pt.resetNativeWord()
 	if pt.command != nil {
 		_ = pt.command.cancelRun()
 	}
@@ -96,8 +100,12 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	pt.nativeFocus = false
 	pt.resetNativeImage()
 	pt.destroyNativeVideo()
+	pt.destroyNativeAudio()
 	pt.resetNativeMarkdown()
 	pt.resetNativePDF()
+	pt.resetNativeTable()
+	pt.resetNativeExcel()
+	pt.resetNativeWord()
 	hadPrev := pt.Path != ""
 	pt.stopMetaTimer()
 	pt.MetaLoading = false
@@ -282,10 +290,18 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 			a.startNativeCodeLoad(pt, ent, gen)
 		} else if plan.Kind == preview.KindNativeVideo {
 			a.startNativeVideoIfAvailable(pt, ent, gen)
+		} else if plan.Kind == preview.KindNativeAudio {
+			a.startNativeAudioLoad(pt, ent, gen)
 		} else if plan.Kind == preview.KindNativeMarkdown {
 			a.startNativeMarkdownLoad(pt, ent, gen)
 		} else if plan.Kind == preview.KindNativePDF {
 			a.startNativePDFLoad(pt, ent, gen)
+		} else if plan.Kind == preview.KindNativeTable {
+			a.startNativeTableLoad(pt, ent, gen)
+		} else if plan.Kind == preview.KindNativeExcel {
+			a.startNativeExcelLoad(pt, ent, gen)
+		} else if plan.Kind == preview.KindNativeWord {
+			a.startNativeWordLoad(pt, ent, gen)
 		} else if strings.HasPrefix(ent.MimeType, "text/") || ent.MimeType == "application/json" {
 			if p, ok := a.eng.Registry.Get(ent.HostID); ok {
 				if rc, _, err := p.OpenRead(context.Background(), ent.Path, provider.ReadRange{Length: 8192}); err == nil {
@@ -331,10 +347,18 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 		a.startNativeCodeLoad(pt, ent, gen)
 	} else if plan.Kind == preview.KindNativeVideo {
 		a.startNativeVideoIfAvailable(pt, ent, gen)
+	} else if plan.Kind == preview.KindNativeAudio {
+		a.startNativeAudioLoad(pt, ent, gen)
 	} else if plan.Kind == preview.KindNativeMarkdown {
 		a.startNativeMarkdownLoad(pt, ent, gen)
 	} else if plan.Kind == preview.KindNativePDF {
 		a.startNativePDFLoad(pt, ent, gen)
+	} else if plan.Kind == preview.KindNativeTable {
+		a.startNativeTableLoad(pt, ent, gen)
+	} else if plan.Kind == preview.KindNativeExcel {
+		a.startNativeExcelLoad(pt, ent, gen)
+	} else if plan.Kind == preview.KindNativeWord {
+		a.startNativeWordLoad(pt, ent, gen)
 	} else if pt.needsWebView() {
 		a.ensureTabWebView(pt)
 	}
@@ -378,6 +402,15 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 				if pt.Plan.Kind == preview.KindNativePDF && upgradedPlan.Kind != preview.KindNativePDF {
 					pt.resetNativePDF()
 				}
+				if pt.Plan.Kind == preview.KindNativeTable && upgradedPlan.Kind != preview.KindNativeTable {
+					pt.resetNativeTable()
+				}
+				if pt.Plan.Kind == preview.KindNativeExcel && upgradedPlan.Kind != preview.KindNativeExcel {
+					pt.resetNativeExcel()
+				}
+				if pt.Plan.Kind == preview.KindNativeWord && upgradedPlan.Kind != preview.KindNativeWord {
+					pt.resetNativeWord()
+				}
 				pt.Plan = *upgradedPlan
 				a.maybeEnterDevModeDefaultEdit(dirTab, pt)
 				if pt.Plan.Kind == preview.KindNativeImage {
@@ -386,10 +419,18 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 					a.startNativeCodeLoad(pt, resolvedEnt, gen)
 				} else if pt.Plan.Kind == preview.KindNativeVideo {
 					a.startNativeVideoIfAvailable(pt, resolvedEnt, gen)
+				} else if pt.Plan.Kind == preview.KindNativeAudio {
+					a.startNativeAudioLoad(pt, resolvedEnt, gen)
 				} else if pt.Plan.Kind == preview.KindNativeMarkdown {
 					a.startNativeMarkdownLoad(pt, resolvedEnt, gen)
 				} else if pt.Plan.Kind == preview.KindNativePDF {
 					a.startNativePDFLoad(pt, resolvedEnt, gen)
+				} else if pt.Plan.Kind == preview.KindNativeTable {
+					a.startNativeTableLoad(pt, resolvedEnt, gen)
+				} else if pt.Plan.Kind == preview.KindNativeExcel {
+					a.startNativeExcelLoad(pt, resolvedEnt, gen)
+				} else if pt.Plan.Kind == preview.KindNativeWord {
+					a.startNativeWordLoad(pt, resolvedEnt, gen)
 				} else if pt.needsWebView() {
 					a.ensureTabWebView(pt)
 				}
@@ -645,6 +686,9 @@ func (a *App) refreshAllPreviewLanguages() {
 			if pt.Plan.Entry.IsDir && pt.Path != "" {
 				a.loadPreviewTabEntry(dirTab, pt, pt.Plan.Entry)
 				return
+			}
+			if pt.Plan.Kind == preview.KindNativeWord {
+				a.syncNativeWordToolbar(pt)
 			}
 			if pt.Plan.URL != "" {
 				pt.Plan.URL = replaceURLQueryParam(pt.Plan.URL, "lang", lang)

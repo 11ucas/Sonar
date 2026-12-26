@@ -314,7 +314,7 @@ func (a *App) viewGalleryPermissionBadge(c *ui.Context, ent provider.Entry) {
 }
 
 func (a *App) viewGalleryFileIcon(c *ui.Context, ent provider.Entry, nativeSize, standardSize float32, pixelSize int, syncLoad bool) {
-	if a.usesNativeFileIcon(ent) {
+	if a.usesNativeAppIcon(ent) {
 		if asset := a.thumbs.GetFileIcon(ent.Path, ent.ModTime.UnixNano(), pixelSize, syncLoad); asset != nil && asset.Bitmap != nil {
 			ui.Image(c, asset.Bitmap).Size(nativeSize, nativeSize).Fit(ui.Contain).Shrink(0)
 			return

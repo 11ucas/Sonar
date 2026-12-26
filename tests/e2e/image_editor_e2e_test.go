@@ -4,18 +4,14 @@ package e2e_test
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
 	"image/gif"
 	"image/jpeg"
 	"image/png"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -72,54 +68,19 @@ func TestE2EImageEditorPipeline(t *testing.T) {
 	if info.Width != 120 || info.Height != 80 || info.Format != "png" {
 		t.Fatalf("unexpected editor info: %+v", info)
 	}
-	// Editor page and proxy endpoints require the session token and nonce.
-	resp, err := http.Get(info.URL)
-	if err != nil {
-		t.Fatal(err)
+	// Native editor reads the cached preview proxy from the session.
+	proxy, scale, err := eng.Preview.EditorPreviewImage(info.SessionID)
+	if err != nil || proxy == nil || proxy.Rect.Dx() != 120 || proxy.Rect.Dy() != 80 || scale != 1 {
+		t.Fatalf("preview proxy %+v scale=%v err=%v", proxy, scale, err)
 	}
-	page, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !bytes.Contains(page, []byte("__sonarEditor")) {
-		t.Fatalf("editor page status=%d", resp.StatusCode)
-	}
-	q := "?nonce=" + tokenFromURL(info.URL, "nonce") + "&session=" + info.SessionID + "&token=" + info.Token
-	resp, err = http.Get(eng.Preview.BaseURL() + "/api/editor/source" + q)
-	if err != nil {
-		t.Fatal(err)
-	}
-	proxy, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/png" {
-		t.Fatalf("source status=%d type=%s", resp.StatusCode, resp.Header.Get("Content-Type"))
-	}
-	pcfg, err := png.DecodeConfig(bytes.NewReader(proxy))
-	if err != nil || pcfg.Width != 120 || pcfg.Height != 80 {
-		t.Fatalf("proxy config %+v err=%v", pcfg, err)
-	}
-	// Push state and estimate.
-	state := preview.ImageEditorState{
-		Ops:     []imageedit.Op{{Type: "rotate", Degrees: 90}, {Type: "crop", X: 0, Y: 0, W: 40, H: 50}},
-		CanUndo: true,
-		Dirty:   true,
-		Width:   40,
-		Height:  50,
-	}
-	raw, _ := json.Marshal(state)
-	resp, err = http.Post(eng.Preview.BaseURL()+"/api/editor/state"+q, "application/json", bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("state status=%d", resp.StatusCode)
-	}
-	est, err := eng.Preview.EstimateEditor(info.SessionID, state.Ops, imageedit.ExportOptions{Format: "png", Quality: 92, KeepMetadata: true})
+	ops := []imageedit.Op{{Type: "rotate", Degrees: 90}, {Type: "crop", X: 0, Y: 0, W: 40, H: 50}}
+	est, err := eng.Preview.EstimateEditor(info.SessionID, ops, imageedit.ExportOptions{Format: "png", Quality: 92, KeepMetadata: true})
 	if err != nil || est <= 0 {
 		t.Fatalf("estimate=%d err=%v", est, err)
 	}
 
 	// Overwrite original with rotated + cropped pixels.
-	res, err := eng.Preview.SaveEditorImage(info.SessionID, state.Ops, imageedit.ExportOptions{Format: "png", Quality: 92, KeepMetadata: true}, preview.ImageEditorSaveOptions{Overwrite: true})
+	res, err := eng.Preview.SaveEditorImage(info.SessionID, ops, imageedit.ExportOptions{Format: "png", Quality: 92, KeepMetadata: true}, preview.ImageEditorSaveOptions{Overwrite: true})
 	if err != nil {
 		t.Fatalf("overwrite save: %v", err)
 	}
@@ -136,7 +97,7 @@ func TestE2EImageEditorPipeline(t *testing.T) {
 	}
 	// Save As new WebP file; original session switches to the new file.
 	target := filepath.Join(dir, "export.webp")
-	res, err = eng.Preview.SaveEditorImage(info.SessionID, state.Ops, imageedit.ExportOptions{Format: "webp", Quality: 80, KeepMetadata: true}, preview.ImageEditorSaveOptions{TargetPath: target})
+	res, err = eng.Preview.SaveEditorImage(info.SessionID, ops, imageedit.ExportOptions{Format: "webp", Quality: 80, KeepMetadata: true}, preview.ImageEditorSaveOptions{TargetPath: target})
 	if err != nil {
 		t.Fatalf("save as webp: %v", err)
 	}
@@ -163,7 +124,7 @@ func TestE2EImageEditorPipeline(t *testing.T) {
 	}
 	// Save As JPEG target check.
 	jpgTarget := filepath.Join(dir, "export.jpg")
-	if _, err := eng.Preview.SaveEditorImage(info.SessionID, state.Ops, imageedit.ExportOptions{Format: "jpeg", Quality: 85}, preview.ImageEditorSaveOptions{TargetPath: jpgTarget}); err != nil {
+	if _, err := eng.Preview.SaveEditorImage(info.SessionID, ops, imageedit.ExportOptions{Format: "jpeg", Quality: 85}, preview.ImageEditorSaveOptions{TargetPath: jpgTarget}); err != nil {
 		t.Fatalf("save jpeg: %v", err)
 	}
 	jpgBytes, _ := os.ReadFile(jpgTarget)
@@ -191,16 +152,4 @@ func TestE2EImageEditorPipeline(t *testing.T) {
 		}
 	}
 	eng.Preview.CloseImageEditor(info.SessionID)
-}
-
-func tokenFromURL(raw, key string) string {
-	idx := strings.Index(raw, key+"=")
-	if idx < 0 {
-		return ""
-	}
-	rest := raw[idx+len(key)+1:]
-	if end := strings.IndexAny(rest, "&"); end >= 0 {
-		rest = rest[:end]
-	}
-	return rest
 }

@@ -21,11 +21,20 @@ type Palette struct {
 	TextSecondary ui.Color
 	TextMuted     ui.Color
 	TextMatch     ui.Color
-	AccentInfo    ui.Color
-	AccentInfoBg  ui.Color
-	AccentSuccess ui.Color
-	AccentWarning ui.Color
-	AccentDanger  ui.Color
+
+	// Settings content surfaces. Settings live inside the content pane rather
+	// than in their own sidebar: the page and inner menu share one surface and
+	// cards sit slightly above it.
+	SettingsPage       ui.Color
+	SettingsCard       ui.Color
+	SettingsCardHover  ui.Color
+	SettingsCardBorder ui.Color
+	SettingsDivider    ui.Color
+	AccentInfo         ui.Color
+	AccentInfoBg       ui.Color
+	AccentSuccess      ui.Color
+	AccentWarning      ui.Color
+	AccentDanger       ui.Color
 
 	// Tech-blue tokens for new-version capsule, update actions, and circular progress ring
 	TechBlue      ui.Color
@@ -63,6 +72,13 @@ var Dark = Palette{
 	TextSecondary: ui.Hex("#9A9EA8"),
 	TextMuted:     ui.Hex("#666A73"),
 	TextMatch:     ui.Hex("#FFFFFF"),
+
+	SettingsPage:       ui.Hex("#18191C"),
+	SettingsCard:       ui.Hex("#202226"),
+	SettingsCardHover:  ui.Hex("#272A2F"),
+	SettingsCardBorder: ui.Hex("#2D3036"),
+	SettingsDivider:    ui.Hex("#2A2D33"),
+
 	AccentInfo:    ui.Hex("#7CA4FF"),
 	AccentInfoBg:  ui.Hex("#4C7BF02B"),
 	AccentSuccess: ui.Hex("#3FB978"),
@@ -101,6 +117,13 @@ var Light = Palette{
 	TextSecondary: ui.Hex("#5A5E68"),
 	TextMuted:     ui.Hex("#8C919C"),
 	TextMatch:     ui.Hex("#000000"),
+
+	SettingsPage:       ui.Hex("#F6F7F8"),
+	SettingsCard:       ui.Hex("#FFFFFF"),
+	SettingsCardHover:  ui.Hex("#F2F4F7"),
+	SettingsCardBorder: ui.Hex("#E3E6EC"),
+	SettingsDivider:    ui.Hex("#E8EBF0"),
+
 	AccentInfo:    ui.Hex("#3A66D6"),
 	AccentInfoBg:  ui.Hex("#3A66D61F"),
 	AccentSuccess: ui.Hex("#2C9760"),

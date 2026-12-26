@@ -39,16 +39,20 @@ const (
 	KindCLI                        // Local CLI adapter output rendered in universal shell
 	KindIncompatible               // Matched plugin cannot run with the current toolbar protocol
 	KindNativeCode                 // Built-in native MyGo code editor replacing the code/JSON WebView plugins
-	KindNativeImage                // Built-in native MyGo image preview replacing the sonar.media image WebView
-	KindNativeVideo                // Built-in native MyGo video player replacing the media WebView video branch
+	KindNativeImage                // Built-in native MyGo image preview replacing the legacy media image WebView
+	KindNativeVideo                // Built-in native MyGo video player replacing the legacy media video branch
+	KindNativeAudio                // Built-in native MyGo audio player replacing the legacy media audio WebView
 	KindNativeMarkdown             // Built-in native MyGo Markdown preview, rich-text editor and source editor
 	KindNativePDF                  // Built-in native MyGo PDF preview replacing the sonar.pdf WebView plugin
+	KindNativeTable                // Built-in native MyGo CSV/TSV table preview replacing the sonar.table WebView plugin
+	KindNativeExcel                // Built-in native MyGo virtual grid for Excel workbooks
+	KindNativeWord                 // Built-in native MyGo Word document preview replacing the sonar.word WebView plugin
 )
 
 // ReadonlyDataPluginIDs are the built-in data-display plugins that are
-// preview-only: the host hides the top toolbar for them and shows a
-// floating bottom action group instead. Their content keeps its own
-// in-page controls, but they never offer editing.
+// preview-only: they keep the floating bottom action group and never offer
+// editing. WebView previews hide the top toolbar for them; the native Excel
+// grid additionally shows its plugin toolbar (filter/freeze/metrics).
 var ReadonlyDataPluginIDs = map[string]bool{
 	"sonar.table": true,
 	"sonar.excel": true,
@@ -134,13 +138,15 @@ type Manager struct {
 	byID        map[string]*loadedPlugin
 	cliAdapters []config.CLIAdapterConfig
 
-	sessionNonce string
-	addr         string
-	server       *http.Server
-	remoteCache  *RemoteCache
-	excelCache   *excelCache
-	wordCache    *wordCache
-	safeHomeDir  string
+	sessionNonce  string
+	addr          string
+	server        *http.Server
+	remoteCache   *RemoteCache
+	excelCache    *excelCache
+	wordCache     *wordCache
+	wordCacheMu   sync.Mutex // guards wordConfirmed
+	wordConfirmed map[string]bool
+	safeHomeDir   string
 
 	innerCacheMu    sync.Mutex
 	innerCacheDir   string
@@ -193,6 +199,7 @@ func NewManager(reg *provider.Registry, userPluginsDir string, cliAdapters []con
 		remoteCache:    rc,
 		excelCache:     newExcelCache(),
 		wordCache:      newWordCache(),
+		wordConfirmed:  make(map[string]bool),
 		safeHomeDir:    filepath.Clean(homeDir),
 		theme:          initialTheme,
 		lang:           "en",
@@ -652,6 +659,18 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 		}
 	}
 
+	// 0b. Built-in native audio preview replaces the retired media WebView
+	// audio plugin for every host. The playback stack decodes in Go from the
+	// provider directly (local files open as-is; remote hosts read ranged
+	// blocks on demand).
+	if IsAudioEntry(entry) {
+		return Plan{
+			Kind:     KindNativeAudio,
+			PluginID: "native.audio",
+			Entry:    entry,
+		}
+	}
+
 	// 1. Check WebView plugins by priority.
 	for _, lp := range m.plugins {
 		if matchesPlugin(&lp.manifest, nameLower, ext, mimeLower) {
@@ -761,6 +780,23 @@ func IsVideoEntry(entry provider.Entry) bool {
 	return false
 }
 
+// IsAudioEntry reports whether entry is an audio preview handled by the
+// built-in native player. Extensions mirror the retired media WebView audio
+// list; MIME sniffing still routes any audio/* file natively.
+func IsAudioEntry(entry provider.Entry) bool {
+	if entry.IsDir || entry.Path == "" {
+		return false
+	}
+	if strings.HasPrefix(strings.ToLower(entry.MimeType), "audio/") {
+		return true
+	}
+	switch strings.ToLower(entry.Ext) {
+	case ".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac":
+		return true
+	}
+	return false
+}
+
 // StreamURL returns the authenticated loopback stream URL for a preview target token.
 func (m *Manager) StreamURL(token string) string {
 	return fmt.Sprintf("http://%s/api/file/stream?nonce=%s&file=%s", m.addr, url.QueryEscape(m.sessionNonce), url.QueryEscape(token))
@@ -804,12 +840,6 @@ func (m *Manager) startServer() error {
 	mux.HandleFunc("/api/file/state", m.handleFileState)
 	mux.HandleFunc("/api/file/relative", m.handleFileRelative)
 	mux.HandleFunc("/api/cache/progress", m.handleCacheProgress)
-	mux.HandleFunc("/api/csv/parse", m.handleCSVParse)
-	mux.HandleFunc("/api/excel/meta", m.handleExcelMeta)
-	mux.HandleFunc("/api/excel/sheet", m.handleExcelSheet)
-	mux.HandleFunc("/api/word/meta", m.handleWordMeta)
-	mux.HandleFunc("/api/word/blocks", m.handleWordBlocks)
-	mux.HandleFunc("/api/word/image", m.handleWordImage)
 	mux.HandleFunc("/api/archive/list", m.handleArchiveList)
 	mux.HandleFunc("/api/archive/read", m.handleArchiveRead)
 	mux.HandleFunc("/api/archive/raw", m.handleArchiveRaw)
@@ -819,10 +849,6 @@ func (m *Manager) startServer() error {
 	mux.HandleFunc("/api/toolbar/register", m.handleToolbarRegister)
 	mux.HandleFunc("/api/toolbar/state", m.handleToolbarState)
 	mux.HandleFunc("/cli/view", m.handleCLIView)
-	mux.HandleFunc("/editor/", m.handleEditorPage)
-	mux.HandleFunc("/api/editor/info", m.handleEditorInfo)
-	mux.HandleFunc("/api/editor/source", m.handleEditorSource)
-	mux.HandleFunc("/api/editor/state", m.handleEditorState)
 
 	m.server = &http.Server{
 		Handler:           m.withSecurityHeaders(mux),
@@ -885,17 +911,21 @@ func (m *Manager) checkFileToken(r *http.Request) (ActiveTarget, bool) {
 	if tok == "" {
 		tok = r.Header.Get("X-Sonar-File")
 	}
-	if tok == "" {
+	return m.targetByToken(tok)
+}
+
+func (m *Manager) targetByToken(token string) (ActiveTarget, bool) {
+	if token == "" {
 		return ActiveTarget{}, false
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if m.targets != nil {
-		if at, ok := m.targets[tok]; ok {
+		if at, ok := m.targets[token]; ok {
 			return at, true
 		}
 	}
-	if tok == m.active.Token {
+	if token == m.active.Token {
 		return m.active, true
 	}
 	return ActiveTarget{}, false
@@ -1439,125 +1469,6 @@ func (m *Manager) ensureLocalOrConfirm(w http.ResponseWriter, r *http.Request, a
 		return "", false
 	}
 	return localPath, true
-}
-
-func (m *Manager) handleCSVParse(w http.ResponseWriter, r *http.Request) {
-	active, ok := m.checkFileToken(r)
-	if !ok {
-		http.Error(w, "invalid file token", http.StatusForbidden)
-		return
-	}
-	p, ok := m.reg.Get(active.HostID)
-	if !ok {
-		http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
-		return
-	}
-
-	maxBytes := int64(defaultCSVMaxBytes)
-	if v, err := strconv.ParseInt(r.URL.Query().Get("maxBytes"), 10, 64); err == nil && v > 0 {
-		maxBytes = v
-	}
-	if maxBytes > hardCSVMaxBytes {
-		maxBytes = hardCSVMaxBytes
-	}
-
-	var forcedSep rune
-	switch r.URL.Query().Get("delimiter") {
-	case ",":
-		forcedSep = ','
-	case ";":
-		forcedSep = ';'
-	case "\t", "tab":
-		forcedSep = '\t'
-	default:
-		if strings.EqualFold(active.Entry.Ext, ".tsv") {
-			forcedSep = '\t'
-		}
-	}
-
-	rc, totalSize, err := p.OpenRead(r.Context(), active.Path, provider.ReadRange{Offset: 0, Length: maxBytes + 1})
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	defer rc.Close()
-
-	raw, err := io.ReadAll(io.LimitReader(rc, maxBytes+1))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	truncated := int64(len(raw)) > maxBytes || (totalSize > 0 && int64(len(raw)) < totalSize)
-	if int64(len(raw)) > maxBytes {
-		raw = raw[:maxBytes]
-	}
-	if totalSize <= 0 {
-		totalSize = int64(len(raw))
-	}
-
-	resp := ParseCSVBytes(raw, totalSize, forcedSep, truncated)
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
-func (m *Manager) handleExcelMeta(w http.ResponseWriter, r *http.Request) {
-	active, ok := m.checkFileToken(r)
-	if !ok {
-		http.Error(w, "invalid file token", http.StatusForbidden)
-		return
-	}
-	localPath, ready := m.ensureLocalOrConfirm(w, r, active)
-	if !ready {
-		return
-	}
-	cacheID := fmt.Sprintf("%s|%s|%d|%d", active.HostID, active.Path, active.Entry.ModTime.UnixNano(), active.Entry.Size)
-	book, err := m.excelCache.getOrParse(cacheID, localPath)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(book.metaResponse())
-}
-
-func (m *Manager) handleExcelSheet(w http.ResponseWriter, r *http.Request) {
-	active, ok := m.checkFileToken(r)
-	if !ok {
-		http.Error(w, "invalid file token", http.StatusForbidden)
-		return
-	}
-	localPath, ready := m.ensureLocalOrConfirm(w, r, active)
-	if !ready {
-		return
-	}
-	cacheID := fmt.Sprintf("%s|%s|%d|%d", active.HostID, active.Path, active.Entry.ModTime.UnixNano(), active.Entry.Size)
-	book, err := m.excelCache.getOrParse(cacheID, localPath)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	q := r.URL.Query()
-	sheet := q.Get("sheet")
-	offset, _ := strconv.Atoi(q.Get("offset"))
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	filter := q.Get("q")
-	sortCol := -1
-	if sc := q.Get("sortCol"); sc != "" {
-		if v, err := strconv.Atoi(sc); err == nil {
-			sortCol = v
-		}
-	}
-	sortAsc := q.Get("sortAsc") != "false" && q.Get("sortAsc") != "0"
-	freezeHeader := q.Get("freezeHeader") == "1" || q.Get("freezeHeader") == "true"
-
-	page, err := book.querySheet(sheet, offset, limit, filter, sortCol, sortAsc, freezeHeader)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(page)
 }
 
 func (m *Manager) handleArchiveList(w http.ResponseWriter, r *http.Request) {
@@ -2147,22 +2058,6 @@ const previewSDKJS = `(function() {
     return p + "?" + q.toString();
   }
 
-  async function wordAPIError(res) {
-    let text = "";
-    let code = "";
-    try {
-      text = await res.text();
-      const parsed = JSON.parse(text);
-      if (parsed && typeof parsed === "object") {
-        code = parsed.code || "";
-        text = parsed.message || text;
-      }
-    } catch (_) {}
-    const err = new Error(text || ("HTTP " + res.status));
-    err.code = code;
-    return err;
-  }
-
   function applyTheme(nextTheme) {
     currentTheme = nextTheme === "light" ? "light" : "dark";
     themeLink.href = "/shared/theme.css?theme=" + encodeURIComponent(currentTheme) + "&t=" + Date.now();
@@ -2244,16 +2139,7 @@ const previewSDKJS = `(function() {
       wysiwygFallbackInlineHtml: "Inline HTML - using source editor",
       wysiwygFallbackUnstable: "Unsupported syntax - using source editor",
       jsonInvalid: "Invalid JSON", jsonInvalidStatus: "Invalid JSON: {msg}", lineCount: "lines",
-      savedToDisk: "Saved",
-      findWord: "Find in document...", wordParagraphs: "paragraphs", wordChars: "characters",
-      wordEmpty: "This document is empty",
-      wordPreviewError: "Word Preview Unavailable",
-      wordEncrypted: "This Word document is encrypted or uses an unsupported legacy format.",
-      wordCorrupt: "This Word document is damaged and cannot be previewed.",
-      wordTooLarge: "This Word document is too large to preview.",
-      wordTruncated: "This document is long; only the first part is shown.",
-      wordImageUnavailable: "Image unavailable",
-      wordOpenHint: "Open this file in your default word processor to view the full content."
+      savedToDisk: "Saved"
     },
     "zh-CN": {
       save: "保存", saving: "正在保存...", saved: "已保存", copy: "复制", copied: "已复制",
@@ -2305,16 +2191,7 @@ const previewSDKJS = `(function() {
       wysiwygFallbackInlineHtml: "行内 HTML 使用源码编辑",
       wysiwygFallbackUnstable: "特殊语法使用源码编辑",
       jsonInvalid: "JSON 语法错误", jsonInvalidStatus: "JSON 语法错误：{msg}", lineCount: "行",
-      savedToDisk: "已保存",
-      findWord: "文档内查找...", wordParagraphs: "段", wordChars: "字",
-      wordEmpty: "该文档为空",
-      wordPreviewError: "无法预览 Word 文档",
-      wordEncrypted: "该 Word 文档已加密，或使用了暂不支持的旧版格式。",
-      wordCorrupt: "该 Word 文档已损坏，无法预览。",
-      wordTooLarge: "该 Word 文档体积过大，暂无法预览。",
-      wordTruncated: "文档较长，仅展示前面的内容。",
-      wordImageUnavailable: "图片无法显示",
-      wordOpenHint: "可使用系统默认的 Word 编辑器打开此文件查看完整内容。"
+      savedToDisk: "已保存"
     }
   };
 
@@ -2418,50 +2295,6 @@ const previewSDKJS = `(function() {
         throw err;
       }
       return res.json();
-    },
-    async parseCSV(opts = {}) {
-      const q = {};
-      if (opts.maxBytes) q.maxBytes = String(opts.maxBytes);
-      if (opts.delimiter) q.delimiter = opts.delimiter;
-      const res = await fetch(authURL("/api/csv/parse", q));
-      if (!res.ok) throw new Error(await res.text());
-      return res.json();
-    },
-    async getExcelMeta(confirm = false) {
-      const res = await fetch(authURL("/api/excel/meta", confirm ? { confirm: "1" } : {}));
-      if (!res.ok) throw new Error(await res.text());
-      return res.json();
-    },
-    async getExcelSheet(opts = {}) {
-      const q = {};
-      if (opts.sheet) q.sheet = opts.sheet;
-      if (opts.offset != null) q.offset = String(opts.offset);
-      if (opts.limit != null) q.limit = String(opts.limit);
-      if (opts.q) q.q = opts.q;
-      if (opts.sortCol != null && opts.sortCol >= 0) q.sortCol = String(opts.sortCol);
-      if (opts.sortAsc != null) q.sortAsc = opts.sortAsc ? "1" : "0";
-      if (opts.freezeHeader) q.freezeHeader = "1";
-      if (opts.confirm) q.confirm = "1";
-      const res = await fetch(authURL("/api/excel/sheet", q));
-      if (!res.ok) throw new Error(await res.text());
-      return res.json();
-    },
-    async getWordMeta(confirm = false) {
-      const res = await fetch(authURL("/api/word/meta", confirm ? { confirm: "1" } : {}));
-      if (!res.ok) throw await wordAPIError(res);
-      return res.json();
-    },
-    async getWordBlocks(opts = {}) {
-      const q = {};
-      if (opts.offset != null) q.offset = String(opts.offset);
-      if (opts.limit != null) q.limit = String(opts.limit);
-      if (opts.confirm) q.confirm = "1";
-      const res = await fetch(authURL("/api/word/blocks", q));
-      if (!res.ok) throw await wordAPIError(res);
-      return res.json();
-    },
-    wordImageURL(id) {
-      return authURL("/api/word/image", { id: String(id || "") });
     },
     async listArchive(confirm = false) {
       const res = await fetch(authURL("/api/archive/list", confirm ? { confirm: "1" } : {}));

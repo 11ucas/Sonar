@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -38,13 +39,14 @@ type ExcelSheetMeta struct {
 	Truncated bool   `json:"truncated"`
 }
 
-// ExcelMetaResponse is returned by /api/excel/meta.
+// ExcelMetaResponse describes a workbook's sheets and format.
 type ExcelMetaResponse struct {
 	Sheets []ExcelSheetMeta `json:"sheets"`
 	Format string           `json:"format"` // "xlsx" | "xls"
 }
 
-// ExcelSheetPageResponse is returned by /api/excel/sheet.
+// ExcelSheetPageResponse is a page of a worksheet view. It remains the
+// response type for agent/export slices and preserves the former paged API.
 type ExcelSheetPageResponse struct {
 	Sheet      string           `json:"sheet"`
 	Offset     int              `json:"offset"`
@@ -58,6 +60,117 @@ type ExcelSheetPageResponse struct {
 	Merges     []ExcelMergeSpan `json:"merges"`
 	Truncated  bool             `json:"truncated"`
 	HasMore    bool             `json:"hasMore"`
+}
+
+// ExcelSheetView is an immutable, full-sheet view snapshot for the native
+// grid preview. Row order and filtering are resolved once per view; callers
+// must treat RowAt's slice as read-only and never mutate it.
+type ExcelSheetView struct {
+	Sheet     string
+	ColCount  int
+	ColLabels []string
+	TotalRows int
+	RawRows   int
+	Merges    []ExcelMergeSpan
+	Truncated bool
+	// FreezeHeader reports that view row 0 is the pinned header row when the
+	// sheet has rows. With an active filter/sort, original row 0 is excluded
+	// from matching/sorting and prepended to the view; without one it is
+	// simply the first row and the grid pins it visually.
+	FreezeHeader bool
+	// HasTransform reports whether a query and/or sort produced this view.
+	HasTransform bool
+
+	rows       [][]string
+	rowIndices []int // view row -> 0-based original row index
+}
+
+// RowAt returns the read-only cell slice at view row index, or nil when out of range.
+func (v *ExcelSheetView) RowAt(row int) []string {
+	if v == nil || row < 0 || row >= len(v.rowIndices) {
+		return nil
+	}
+	orig := v.rowIndices[row]
+	if orig < 0 || orig >= len(v.rows) {
+		return nil
+	}
+	return v.rows[orig]
+}
+
+// OriginalRow returns the 0-based original sheet row index for view row, or -1.
+func (v *ExcelSheetView) OriginalRow(row int) int {
+	if v == nil || row < 0 || row >= len(v.rowIndices) {
+		return -1
+	}
+	return v.rowIndices[row]
+}
+
+// ExcelWorkbook is an immutable parsed workbook snapshot backed by the
+// preview manager's parse cache. It is safe for concurrent reads.
+type ExcelWorkbook struct {
+	meta ExcelMetaResponse
+	book *parsedExcelBook
+}
+
+// Format returns the workbook format ("xlsx" or "xls").
+func (w *ExcelWorkbook) Format() string {
+	if w == nil {
+		return ""
+	}
+	return w.meta.Format
+}
+
+// Sheets returns a copy of the workbook's sheet metadata.
+func (w *ExcelWorkbook) Sheets() []ExcelSheetMeta {
+	if w == nil {
+		return nil
+	}
+	out := make([]ExcelSheetMeta, len(w.meta.Sheets))
+	copy(out, w.meta.Sheets)
+	return out
+}
+
+// Meta returns a copy of the workbook metadata response.
+func (w *ExcelWorkbook) Meta() ExcelMetaResponse {
+	if w == nil {
+		return ExcelMetaResponse{}
+	}
+	return ExcelMetaResponse{Sheets: w.Sheets(), Format: w.meta.Format}
+}
+
+// SheetView builds a full-sheet view applying the query filter, optional
+// sort and freezeHeader row-0 semantics. It never mutates the cached workbook.
+func (w *ExcelWorkbook) SheetView(sheetName, query string, sortCol int, sortAsc, freezeHeader bool) (*ExcelSheetView, error) {
+	if w == nil || w.book == nil {
+		return nil, errors.New("workbook unavailable")
+	}
+	sh, err := w.book.sheetByName(sheetName)
+	if err != nil {
+		return nil, err
+	}
+	return buildExcelSheetView(sh, query, sortCol, sortAsc, freezeHeader), nil
+}
+
+// OpenExcelWorkbook resolves entry locally (using RemoteCache for remote
+// hosts, returning ErrRemoteConfirmRequired when confirmation is needed) and
+// parses or reuses the cached workbook snapshot.
+func (m *Manager) OpenExcelWorkbook(ctx context.Context, entry provider.Entry, confirm bool) (*ExcelWorkbook, error) {
+	if m == nil {
+		return nil, errors.New("preview manager unavailable")
+	}
+	if entry.Path == "" {
+		return nil, errors.New("excel path is empty")
+	}
+	localPath, err := m.ResolveLocalArchive(ctx, entry, confirm)
+	if err != nil {
+		return nil, err
+	}
+	cacheID := fmt.Sprintf("%s|%s|%d|%d", entry.HostID, entry.Path, entry.ModTime.UnixNano(), entry.Size)
+	book, err := m.excelCache.getOrParse(cacheID, localPath)
+	if err != nil {
+		return nil, err
+	}
+	return &ExcelWorkbook{meta: book.metaResponse(), book: book}, nil
 }
 
 type parsedExcelSheet struct {
@@ -74,14 +187,25 @@ type parsedExcelBook struct {
 	lastAccess uint64
 }
 
+type excelLoad struct {
+	done    chan struct{}
+	book    *parsedExcelBook
+	err     error
+	dropped bool
+}
+
 type excelCache struct {
-	mu    sync.Mutex
-	books map[string]*parsedExcelBook
-	clock uint64
+	mu      sync.Mutex
+	books   map[string]*parsedExcelBook
+	loading map[string]*excelLoad
+	clock   uint64
 }
 
 func newExcelCache() *excelCache {
-	return &excelCache{books: make(map[string]*parsedExcelBook)}
+	return &excelCache{
+		books:   make(map[string]*parsedExcelBook),
+		loading: make(map[string]*excelLoad),
+	}
 }
 
 func (c *excelCache) getOrParse(cacheID, localPath string) (*parsedExcelBook, error) {
@@ -92,34 +216,57 @@ func (c *excelCache) getOrParse(cacheID, localPath string) (*parsedExcelBook, er
 		c.mu.Unlock()
 		return b, nil
 	}
+	if ld, waiting := c.loading[cacheID]; waiting {
+		c.mu.Unlock()
+		<-ld.done
+		if ld.err != nil {
+			return nil, ld.err
+		}
+		return ld.book, nil
+	}
+	if c.loading == nil {
+		c.loading = make(map[string]*excelLoad)
+	}
+	ld := &excelLoad{done: make(chan struct{})}
+	c.loading[cacheID] = ld
 	c.mu.Unlock()
 
 	book, err := parseExcelFile(localPath)
 	if err != nil {
+		c.mu.Lock()
+		delete(c.loading, cacheID)
+		ld.err = err
+		c.mu.Unlock()
+		close(ld.done)
 		return nil, err
 	}
 	book.key = cacheID
 
 	c.mu.Lock()
+	delete(c.loading, cacheID)
 	c.clock++
 	book.lastAccess = c.clock
-	c.books[cacheID] = book
-	for len(c.books) > excelCacheCapacity {
-		var victim *parsedExcelBook
-		for _, b := range c.books {
-			if b.key == cacheID {
-				continue
+	if !ld.dropped {
+		c.books[cacheID] = book
+		for len(c.books) > excelCacheCapacity {
+			var victim *parsedExcelBook
+			for _, b := range c.books {
+				if b.key == cacheID {
+					continue
+				}
+				if victim == nil || b.lastAccess < victim.lastAccess {
+					victim = b
+				}
 			}
-			if victim == nil || b.lastAccess < victim.lastAccess {
-				victim = b
+			if victim == nil {
+				break
 			}
+			delete(c.books, victim.key)
 		}
-		if victim == nil {
-			break
-		}
-		delete(c.books, victim.key)
 	}
+	ld.book = book
 	c.mu.Unlock()
+	close(ld.done)
 	return book, nil
 }
 
@@ -136,6 +283,16 @@ func (c *excelCache) dropHosts(hosts map[provider.HostID]struct{}) {
 		}
 		if _, drop := hosts[provider.HostID(host)]; drop {
 			delete(c.books, id)
+		}
+	}
+	for id, ld := range c.loading {
+		host, _, ok := strings.Cut(id, "|")
+		if !ok {
+			continue
+		}
+		if _, drop := hosts[provider.HostID(host)]; drop {
+			ld.dropped = true
+			delete(c.loading, id)
 		}
 	}
 }
@@ -160,7 +317,7 @@ func (b *parsedExcelBook) metaResponse() ExcelMetaResponse {
 	}
 }
 
-func (b *parsedExcelBook) querySheet(sheetName string, offset, limit int, query string, sortCol int, sortAsc bool, freezeHeader bool) (ExcelSheetPageResponse, error) {
+func (b *parsedExcelBook) sheetByName(sheetName string) (*parsedExcelSheet, error) {
 	var sh *parsedExcelSheet
 	if sheetName == "" && len(b.sheets) > 0 {
 		sh = b.sheets[0]
@@ -168,80 +325,52 @@ func (b *parsedExcelBook) querySheet(sheetName string, offset, limit int, query 
 		sh = b.byName[sheetName]
 	}
 	if sh == nil {
-		return ExcelSheetPageResponse{}, errors.New("worksheet not found")
+		return nil, errors.New("worksheet not found")
 	}
-	if offset < 0 {
-		offset = 0
-	}
-	if limit <= 0 || limit > 2000 {
-		limit = excelDefaultPageSize
-	}
+	return sh, nil
+}
 
-	needle := strings.ToLower(strings.TrimSpace(query))
-	hasTransform := needle != "" || sortCol >= 0
-
+func buildExcelSheetView(sh *parsedExcelSheet, query string, sortCol int, sortAsc, freezeHeader bool) *ExcelSheetView {
 	colLabels := make([]string, sh.meta.ColCount)
 	for i := 0; i < sh.meta.ColCount; i++ {
 		colLabels[i] = excelColName(i)
 	}
-
+	needle := strings.ToLower(strings.TrimSpace(query))
+	hasTransform := needle != "" || sortCol >= 0
+	view := &ExcelSheetView{
+		Sheet:        sh.meta.Name,
+		ColCount:     sh.meta.ColCount,
+		ColLabels:    colLabels,
+		RawRows:      len(sh.rows),
+		Truncated:    sh.meta.Truncated,
+		FreezeHeader: freezeHeader,
+		HasTransform: hasTransform,
+		rows:         sh.rows,
+	}
 	if !hasTransform {
-		total := len(sh.rows)
-		end := offset + limit
-		if end > total {
-			end = total
+		indices := make([]int, len(sh.rows))
+		for i := range sh.rows {
+			indices[i] = i
 		}
-		var pageRows [][]string
-		var indices []int
-		if offset < total {
-			pageRows = sh.rows[offset:end]
-			indices = make([]int, end-offset)
-			for i := offset; i < end; i++ {
-				indices[i-offset] = i
-			}
+		view.rowIndices = indices
+		view.TotalRows = len(indices)
+		if sh.merges != nil {
+			view.Merges = append([]ExcelMergeSpan(nil), sh.merges...)
 		} else {
-			pageRows = [][]string{}
-			indices = []int{}
+			view.Merges = []ExcelMergeSpan{}
 		}
-		// Include merges that intersect the returned row window.
-		var merges []ExcelMergeSpan
-		for _, m := range sh.merges {
-			if m.EndRow >= offset && m.StartRow < end {
-				merges = append(merges, m)
-			}
-		}
-		if merges == nil {
-			merges = []ExcelMergeSpan{}
-		}
-		return ExcelSheetPageResponse{
-			Sheet:      sh.meta.Name,
-			Offset:     offset,
-			Limit:      limit,
-			TotalRows:  total,
-			RawRows:    total,
-			ColCount:   sh.meta.ColCount,
-			ColLabels:  colLabels,
-			Rows:       pageRows,
-			RowIndices: indices,
-			Merges:     merges,
-			Truncated:  sh.meta.Truncated,
-			HasMore:    end < total,
-		}, nil
+		return view
 	}
 
-	// Filtered and/or sorted view. Keep row 0 pinned if freezeHeader is active.
-	type indexedRow struct {
-		idx int
-		row []string
-	}
+	// Filtered and/or sorted view. Keep original row 0 pinned and excluded
+	// from matching/sorting when freezeHeader is active.
 	startIdx := 0
-	var headerItem *indexedRow
+	headerIdx := -1
 	if freezeHeader && len(sh.rows) > 0 {
-		headerItem = &indexedRow{idx: 0, row: sh.rows[0]}
+		headerIdx = 0
 		startIdx = 1
 	}
-
-	matched := make([]indexedRow, 0, len(sh.rows))
+	matched := make([]int, 0, len(sh.rows))
 	for i := startIdx; i < len(sh.rows); i++ {
 		r := sh.rows[i]
 		if needle != "" {
@@ -256,17 +385,17 @@ func (b *parsedExcelBook) querySheet(sheetName string, offset, limit int, query 
 				continue
 			}
 		}
-		matched = append(matched, indexedRow{idx: i, row: r})
+		matched = append(matched, i)
 	}
-
 	if sortCol >= 0 {
 		sort.SliceStable(matched, func(i, j int) bool {
+			ri, rj := sh.rows[matched[i]], sh.rows[matched[j]]
 			var av, bv string
-			if sortCol < len(matched[i].row) {
-				av = matched[i].row[sortCol]
+			if sortCol < len(ri) {
+				av = ri[sortCol]
 			}
-			if sortCol < len(matched[j].row) {
-				bv = matched[j].row[sortCol]
+			if sortCol < len(rj) {
+				bv = rj[sortCol]
 			}
 			cmp := compareSmartCell(av, bv)
 			if sortAsc {
@@ -275,37 +404,63 @@ func (b *parsedExcelBook) querySheet(sheetName string, offset, limit int, query 
 			return cmp > 0
 		})
 	}
-
-	combined := matched
-	if headerItem != nil {
-		combined = make([]indexedRow, 0, len(matched)+1)
-		combined = append(combined, *headerItem)
+	if headerIdx >= 0 {
+		combined := make([]int, 0, len(matched)+1)
+		combined = append(combined, headerIdx)
 		combined = append(combined, matched...)
+		view.rowIndices = combined
+	} else {
+		view.rowIndices = matched
 	}
+	view.TotalRows = len(view.rowIndices)
+	view.Merges = []ExcelMergeSpan{} // merges disabled during filtered/sorted view
+	return view
+}
 
-	total := len(combined)
+func (b *parsedExcelBook) querySheet(sheetName string, offset, limit int, query string, sortCol int, sortAsc bool, freezeHeader bool) (ExcelSheetPageResponse, error) {
+	sh, err := b.sheetByName(sheetName)
+	if err != nil {
+		return ExcelSheetPageResponse{}, err
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 || limit > 2000 {
+		limit = excelDefaultPageSize
+	}
+	view := buildExcelSheetView(sh, query, sortCol, sortAsc, freezeHeader)
+	total := view.TotalRows
 	end := offset + limit
 	if end > total {
 		end = total
 	}
 	pageRows := make([][]string, 0, max(0, end-offset))
 	indices := make([]int, 0, max(0, end-offset))
-	for i := offset; i < end; i++ {
-		pageRows = append(pageRows, combined[i].row)
-		indices = append(indices, combined[i].idx)
+	if offset < total {
+		for i := offset; i < end; i++ {
+			pageRows = append(pageRows, view.RowAt(i))
+			indices = append(indices, view.OriginalRow(i))
+		}
 	}
-
+	merges := []ExcelMergeSpan{}
+	if !view.HasTransform {
+		for _, m := range sh.merges {
+			if m.EndRow >= offset && m.StartRow < end {
+				merges = append(merges, m)
+			}
+		}
+	}
 	return ExcelSheetPageResponse{
 		Sheet:      sh.meta.Name,
 		Offset:     offset,
 		Limit:      limit,
 		TotalRows:  total,
-		RawRows:    len(sh.rows),
+		RawRows:    view.RawRows,
 		ColCount:   sh.meta.ColCount,
-		ColLabels:  colLabels,
+		ColLabels:  view.ColLabels,
 		Rows:       pageRows,
 		RowIndices: indices,
-		Merges:     []ExcelMergeSpan{}, // merges disabled during filtered/sorted view
+		Merges:     merges,
 		Truncated:  sh.meta.Truncated,
 		HasMore:    end < total,
 	}, nil

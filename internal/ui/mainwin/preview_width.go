@@ -118,10 +118,10 @@ func (a *App) previewTabWidthTier(dirTab *Tab, pt *PreviewTab) PreviewWidthTier 
 	if pt.ShowInspector {
 		return PreviewTierNarrow
 	}
-	if pt.NativeTextBody != "" || pt.Plan.Kind == preview.KindCLI || pt.Plan.Kind == preview.KindNativeCode || pt.Plan.Kind == preview.KindNativeMarkdown {
+	if pt.NativeTextBody != "" || pt.Plan.Kind == preview.KindCLI || pt.Plan.Kind == preview.KindNativeCode || pt.Plan.Kind == preview.KindNativeMarkdown || pt.Plan.Kind == preview.KindNativeTable || pt.Plan.Kind == preview.KindNativeExcel || pt.Plan.Kind == preview.KindNativeWord {
 		return PreviewTierWide
 	}
-	if pt.Plan.Kind == preview.KindNativeImage || pt.Plan.Kind == preview.KindNativeVideo {
+	if pt.Plan.Kind == preview.KindNativeImage || pt.Plan.Kind == preview.KindNativeVideo || pt.Plan.Kind == preview.KindNativeAudio {
 		return PreviewTierStandard
 	}
 	if pt.Plan.Kind == preview.KindNativePDF {
@@ -131,7 +131,7 @@ func (a *App) previewTabWidthTier(dirTab *Tab, pt *PreviewTab) PreviewWidthTier 
 		switch pt.Plan.PluginID {
 		case "sonar.code", "sonar.json", "sonar.markdown", "sonar.pdf", "sonar.table", "sonar.excel", "sonar.word":
 			return PreviewTierWide
-		case "sonar.media", "sonar.archive":
+		case "sonar.archive":
 			return PreviewTierStandard
 		default:
 			return PreviewTierStandard

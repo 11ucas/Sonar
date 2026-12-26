@@ -31,6 +31,9 @@ func (a *App) navigateSidebarLocation(t *Tab, hostID provider.HostID, dir string
 		return
 	}
 	a.markWindowInteracted()
+	if a.settingsOpen {
+		a.CloseSettingsModal()
+	}
 	a.clearWorkspaceMemberContext(t)
 	a.navigateTo(t, hostID, dir, "")
 }

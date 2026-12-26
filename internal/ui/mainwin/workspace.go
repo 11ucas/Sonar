@@ -426,6 +426,9 @@ func (a *App) resolveWorkspaceMembers(ws config.WorkspaceConfig) []workspaceReso
 }
 
 func (a *App) navigateWorkspace(t *Tab, wsID string, pushHistory bool) {
+	if a.settingsOpen {
+		a.CloseSettingsModal()
+	}
 	if t == nil {
 		return
 	}

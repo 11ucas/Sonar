@@ -50,8 +50,8 @@ func TestPopupGlassMaterialAndInteractiveColors(t *testing.T) {
 
 func TestHasVisiblePreviewWebViewDetection(t *testing.T) {
 	app, tt, tmp := newMotionTestApp(t)
-	mdPath := filepath.Join(tmp, "notes.csv")
-	_ = os.WriteFile(mdPath, []byte("name,value\nalpha,1\n"), 0o644)
+	mdPath := filepath.Join(tmp, "notes.pdf")
+	_ = os.WriteFile(mdPath, []byte("%PDF-1.4\n"), 0o644)
 	app.loadTab(app.curTab())
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -62,10 +62,13 @@ func TestHasVisiblePreviewWebViewDetection(t *testing.T) {
 	}
 	mdEnt, ok := app.statEntryForPreview(provider.LocalHostID, mdPath)
 	if !ok {
-		t.Fatal("failed to stat notes.md")
+		t.Fatal("failed to stat notes.bin")
 	}
 	app.openFileInNewPreviewTab(mdEnt)
 	tab.ShowPreview = true
+	if pt := app.activePreviewTab(); pt != nil {
+		pt.Plan = preview.Plan{Kind: preview.KindWebView, PluginID: "third.party", Entry: mdEnt}
+	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
@@ -134,18 +137,21 @@ func TestPopupMenuAndQuickJumpAvoidWebViewHoleSeam(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			app, tt, tmp := newMotionTestApp(t)
 			app.SetThemeMode(mode)
-			// A CSV plugin page keeps a WebView preview surface (Markdown, images,
-			// code and JSON are native now) so the WebView OpHole seam is still exercised.
-			photoPath := filepath.Join(tmp, "note.csv")
-			_ = os.WriteFile(photoPath, []byte("name,value\nalpha,1\n"), 0o644)
+			// A PDF plugin page keeps a WebView preview surface (Markdown, images,
+			// code, JSON and CSV are native now) so the WebView OpHole seam is still exercised.
+			photoPath := filepath.Join(tmp, "note.pdf")
+			_ = os.WriteFile(photoPath, []byte("%PDF-1.4\n"), 0o644)
 			app.reloadVisibleTabs()
 			app.testPreviewWebView = &mygo.WebView{}
 			tab := app.curTab()
 			photoEnt, ok := app.statEntryForPreview(provider.LocalHostID, photoPath)
 			if !ok {
-				t.Fatal("failed to stat note.csv")
+				t.Fatal("failed to stat note.bin")
 			}
 			app.openFileInNewPreviewTab(photoEnt)
+			if pt := app.activePreviewTab(); pt != nil {
+				pt.Plan = preview.Plan{Kind: preview.KindWebView, PluginID: "third.party", Entry: photoEnt}
+			}
 			tab.ShowPreview = true
 			tt.Frame()
 			tt.Advance(320 * time.Millisecond)

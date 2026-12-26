@@ -12,6 +12,7 @@
       original-filename="${file.name}">
       <include path="*/sonar.exe" min-matches="1" max-matches="2" />
       <include path="*/sonar-cli.exe" min-matches="1" max-matches="2" />
+      <include path="*/sonar-mount.exe" min-matches="1" max-matches="2" />
       <for-each>
         <authenticode-sign />
       </for-each>

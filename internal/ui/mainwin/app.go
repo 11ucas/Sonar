@@ -25,6 +25,7 @@ import (
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/locations"
 	"github.com/11ucas/sonar/internal/mcp/clientcfg"
+	"github.com/11ucas/sonar/internal/mountdep"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
@@ -478,6 +479,14 @@ type App struct {
 	videoMuted      bool
 	videoOpenPathFn func(string) (nativeVideoPlayer, error)
 	videoOpenURLFn  func(string) (nativeVideoPlayer, error)
+	// Native audio preferences live for this process only (shared across files,
+	// separate from the video player's volume/rate).
+	audioRate        float64
+	audioVolume      float64
+	audioVolumeSet   bool
+	audioSavedVolume float64
+	audioMuted       bool
+	audioOpenFn      func(provider.Entry) (nativeAudioPlayer, error)
 
 	// Quick-Jump fuzzy search modal state
 	quickOpen          bool
@@ -655,34 +664,48 @@ type App struct {
 	unsubSync                   func()
 
 	// Unified Settings page state
-	settingsOpen           bool
-	settingsPageProgress   float32
-	settingsTab            string
-	settingsAppResourceTab string
-	settingsLangOpen       bool
-	settingsDefaultAppOpen [9]bool
-	versionCopiedAt        time.Time
-	settingsDevices        []engine.HostDevice
-	settingsDevicesErr     string
-	settingsDevicesSet     bool
-	remoteRetryDelay       time.Duration
+	mountSettingsStatus      mountdep.Status
+	mountSettingsChecked     bool
+	mountSettingsFeedback    string
+	mountSettingsFeedbackErr bool
+	mountGuideOpen           bool
+	mountDetectFn            func(context.Context) mountdep.Status
+	mountInstallFn           func(context.Context) error
+	mountUnmountAllFn        func(context.Context) error
+	settingsOpen             bool
+	settingsPageProgress     float32
+	settingsCompactLayout    bool
+	settingsCompactMenuOpen  bool
+	settingsTab              string
+	settingsAppResourceTab   string
+	settingsLangOpen         bool
+	settingsDefaultAppOpen   [9]bool
+	versionCopiedAt          time.Time
+	settingsDevices          []engine.HostDevice
+	settingsDevicesErr       string
+	settingsDevicesSet       bool
+	remoteRetryDelay         time.Duration
 
 	// Operation history / timeline (lazy-loaded only when the page opens)
-	timelineLoaded      bool
-	timelineErr         string
-	timelineRows        []store.OperationRecord
-	timelineHasMore     bool
-	timelineOffset      int
-	timelineFilter      timelineFilterState
-	timelineSelectedID  int64
-	timelineSelected    *store.OperationRecord
-	timelineBatchRows   []store.OperationRecord
-	timelineBatchErr    string
-	timelineFeedback    string
-	timelineFeedbackErr bool
-	timelineSelectOpen  map[string]*bool
-	timelineHosts       []engine.HostDevice
-	timelineHostsLoaded bool
+	timelineLoaded         bool
+	timelineErr            string
+	timelineRows           []store.OperationRecord
+	timelinePage           int
+	timelineTotal          int
+	timelineScroll         ui.ScrollState
+	timelineFilter         timelineFilterState
+	timelineSelectedID     int64
+	timelineSelected       *store.OperationRecord
+	timelineDrawer         *timelineDrawerState
+	timelineDrawerProgress float32
+	timelineTechOpen       bool
+	timelineBatchRows      []store.OperationRecord
+	timelineBatchErr       string
+	timelineFeedback       string
+	timelineFeedbackErr    bool
+	timelineSelectOpen     map[string]*bool
+	timelineHosts          []engine.HostDevice
+	timelineHostsLoaded    bool
 
 	// Default app picker modal & Open With menu state
 	appPickerOpen        bool
@@ -998,10 +1021,12 @@ type App struct {
 	editorTargetPath     string
 	editorSessionID      string
 	editorOpenErr        string
-	editorWV             *mygo.WebView
-	editorReady          bool
+	editorModel          *imageEditorModel
 	editorInfo           preview.ImageEditorInfo
-	editorState          preview.ImageEditorState
+	editorToastKey       string
+	editorToastTimer     *time.Timer
+	editorChecker        *ui.Bitmap
+	editorCheckerKey     string
 	editorBaseFormat     string
 	editorFormat         string
 	editorQuality        float64
@@ -2134,9 +2159,14 @@ func (a *App) Close() {
 			a.editorNoticeTimer.Stop()
 			a.editorNoticeTimer = nil
 		}
-		if a.editorWV != nil {
-			a.editorWV = nil
+		if a.editorToastTimer != nil {
+			a.editorToastTimer.Stop()
+			a.editorToastTimer = nil
 		}
+		a.editorModel = nil
+		a.editorChecker = nil
+		a.editorCheckerKey = ""
+		a.editorToastKey = ""
 		if a.eng != nil && a.eng.Preview != nil && a.editorSessionID != "" {
 			a.eng.Preview.CloseImageEditor(a.editorSessionID)
 			a.editorSessionID = ""
@@ -3739,13 +3769,15 @@ func (a *App) isLocalLinuxDesktopApp(ent provider.Entry) bool {
 	return a.effectivePlatform() == "linux" && ent.HostID == provider.LocalHostID && !ent.IsDir && isLinuxDesktopName(ent.Name)
 }
 
-// usesNativeFileIcon is limited to paths the macOS workspace can resolve locally.
-// Cloud-only placeholders use vector file-type icons so icon resolution never triggers downloads.
-func (a *App) usesNativeFileIcon(ent provider.Entry) bool {
+// usesNativeAppIcon reports whether ent is a local macOS .app bundle whose real
+// application icon should come from the system. Regular files and folders use
+// built-in vector artwork on every platform, and cloud-only placeholders never
+// trigger downloads for icons.
+func (a *App) usesNativeAppIcon(ent provider.Entry) bool {
 	if ent.IsCloudOnly() {
 		return false
 	}
-	return a.effectivePlatform() == "darwin" && ent.HostID == provider.LocalHostID && ent.Path != ""
+	return a.isLocalMacApp(ent)
 }
 
 // usesRemoteAppIcon reports whether ent is an application bundle or executable on a
@@ -5132,6 +5164,98 @@ func uniqueTargetPath(dir, name string) string {
 	return filepath.Join(dir, fmt.Sprintf("%s_%d%s", stem, time.Now().UnixNano(), ext))
 }
 
+// viewContentStage renders the workspace and the settings page inside the
+// main content slot. Keeping this transition below the sidebar split means
+// the app sidebar never moves, dims, or gets covered when Settings opens.
+func (a *App) viewContentStage(c *ui.Context) {
+	p := a.palette
+	stage := ui.Box(c.Key("content-page-stage")).Fill().Background(p.BgCanvas).Clip()
+
+	settingsTarget := float32(0)
+	settingsAnim := settingsPageExitAnim
+	if a.settingsOpen {
+		settingsTarget = 1
+		settingsAnim = settingsPageEnterAnim
+	}
+	settingsProg := stage.AnimateTo("settings-page", settingsTarget, settingsAnim)
+	if !a.settingsOpen && settingsProg <= 0.001 {
+		settingsProg = stage.Jump("settings-page", 0)
+	}
+	if settingsProg < 0 {
+		settingsProg = 0
+	} else if settingsProg > 1 {
+		settingsProg = 1
+	}
+	settingsSettled := stage.Settled("settings-page")
+	settingsSettledOpen := a.settingsOpen && settingsSettled && settingsProg >= 0.999
+	settingsVisible := a.settingsOpen || (!settingsSettled && settingsProg > 0.001) || settingsProg > 0.001
+	settingsTransitioning := settingsVisible && !settingsSettledOpen
+	a.settingsPageProgress = settingsProg
+
+	stage.Children(func() {
+		// Layer 1: workspace content, parallaxing left inside the content clip.
+		workspaceLayer := ui.Box(c.Key("content-workspace-layer")).
+			Absolute().Top(0).Left(0).Right(0).Bottom(0).
+			Background(p.BgCanvas)
+		if settingsSettledOpen {
+			workspaceLayer.Hidden(true)
+		} else if settingsVisible {
+			if a.settingsOpen {
+				workspaceLayer.IgnoreInput(true)
+			}
+			if settingsProg > 0 {
+				workspaceLayer.TranslatePercent(-settingsPageParallaxPct*settingsProg, 0)
+			}
+		}
+		workspaceLayer.Children(func() {
+			a.viewWorkspace(c)
+		})
+
+		// Layer 2: Content-local scrim over the receding workspace.
+		if settingsTransitioning && settingsProg > 0 {
+			scrimMax := float32(0.10)
+			if p.Dark {
+				scrimMax = 0.30
+			}
+			scrim := ui.Box(c.Key("settings-page-scrim")).
+				Absolute().Top(0).Left(0).Right(0).Bottom(0).
+				Background(ui.RGBA(0, 0, 0, scrimMax*settingsProg))
+			if !a.settingsOpen {
+				scrim.PassThrough()
+			}
+		}
+
+		// Layer 3: Settings page sliding in from the right, clipped to content.
+		if settingsVisible {
+			settingsLayer := ui.Box(c.Key("content-settings-layer")).
+				Absolute().Top(0).Left(0).Right(0).Bottom(0).
+				Background(p.SettingsPage)
+			if !a.settingsOpen {
+				settingsLayer.IgnoreInput(true)
+			}
+			if settingsProg < 1 {
+				settingsLayer.TranslatePercent((1-settingsProg)*100, 0)
+			}
+			if settingsTransitioning && settingsProg > 0 {
+				shadowAlpha := float32(0.14)
+				if p.Dark {
+					shadowAlpha = 0.34
+				}
+				settingsLayer.Shadow(-10, 0, 26, 0, ui.RGBA(0, 0, 0, shadowAlpha*settingsProg))
+			}
+			settingsLayer.Children(func() {
+				a.viewSettingsModal(c)
+				if settingsTransitioning && settingsProg > 0 {
+					ui.Box(c.Key("settings-page-edge")).
+						Absolute().Top(0).Left(0).Bottom(0).Width(1).
+						Background(p.SettingsCardBorder.Alpha(settingsProg)).
+						PassThrough()
+				}
+			})
+		}
+	})
+}
+
 // View builds the full MyGo Native UI frame.
 func (a *App) View(c *ui.Context) {
 	a.fileDragActive = a.fileDragSticky
@@ -5160,116 +5284,32 @@ func (a *App) View(c *ui.Context) {
 		return
 	}
 	a.syncNativeVideoLifecycle()
+	a.syncNativeAudioLifecycle()
 	a.tickPendingAutoPreviews(c)
 
-	p := a.palette
-	stage := ui.Box(c.Key("window-page-stage")).Fill().Background(p.BgCanvas).Clip()
-	settingsTarget := float32(0)
-	settingsAnim := settingsPageExitAnim
-	if a.settingsOpen {
-		settingsTarget = 1
-		settingsAnim = settingsPageEnterAnim
-	}
-	settingsProg := stage.AnimateTo("settings-page", settingsTarget, settingsAnim)
-	if !a.settingsOpen && settingsProg <= 0.001 {
-		settingsProg = stage.Jump("settings-page", 0)
-	}
-	if settingsProg < 0 {
-		settingsProg = 0
-	} else if settingsProg > 1 {
-		settingsProg = 1
-	}
-	settingsSettled := stage.Settled("settings-page")
-	settingsSettledOpen := a.settingsOpen && settingsSettled && settingsProg >= 0.999
-	settingsVisible := a.settingsOpen || (!settingsSettled && settingsProg > 0.001) || settingsProg > 0.001
-	settingsTransitioning := settingsVisible && !settingsSettledOpen
-	a.settingsPageProgress = settingsProg
-
-	stage.Children(func() {
-		// Layer 1: Main workspace (Sidebar + Unified Workspace), parallaxing left while Settings pushes in.
-		mainLayer := ui.Column(c.Key("window-main-layer")).
-			Absolute().Top(0).Left(0).Right(0).Bottom(0).
-			Background(p.BgCanvas)
-		if settingsSettledOpen {
-			mainLayer.Hidden(true)
-		} else if settingsVisible {
-			if a.settingsOpen {
-				mainLayer.IgnoreInput(true)
-			}
-			if settingsProg > 0 {
-				mainLayer.TranslatePercent(-settingsPageParallaxPct*settingsProg, 0)
-			}
-		}
-		mainLayer.Children(func() {
-			// Main body: Sidebar + Unified Workspace (Top Tab Bar spanning File Pane & Preview Area)
-			ui.Box(c).Grow(1).FillWidth().Children(func() {
-				a.viewCollapsibleSplit(c, collapsibleSplitConfig{
-					key:           "split:sidebar",
-					open:          a.showSidebar,
-					size:          &a.sidebarWidth,
-					overshoot:     &a.sidebarDragOvershoot,
-					sideMin:       180,
-					sideMax:       320,
-					resetSize:     224,
-					subtleDivider: true,
-					onProgress: func(st collapsibleSplitState) {
-						a.sidebarOpenProgress = st.Progress
-						a.sidebarRenderedSpan = st.Span
-						a.sidebarTargetDelta = st.TargetSpan - st.Span
-						a.sidebarAnimating = st.Animating
-						a.sidebarAnim = st.Anim
-					},
-				},
-					func() { a.viewWorkspace(c) },
-					func() { a.viewSidebar(c) },
-				)
-			})
-		})
-
-		// Layer 2: Subtle dimming scrim over the receding workspace during page flip.
-		if settingsTransitioning && settingsProg > 0 {
-			scrimMax := float32(0.10)
-			if p.Dark {
-				scrimMax = 0.30
-			}
-			scrim := ui.Box(c.Key("settings-page-scrim")).
-				Absolute().Top(0).Left(0).Right(0).Bottom(0).
-				Background(ui.RGBA(0, 0, 0, scrimMax*settingsProg))
-			if a.settingsOpen {
-				_ = scrim.Clicked()
-			} else {
-				scrim.PassThrough()
-			}
-		}
-
-		// Layer 3: Full-window Settings page sliding in from the right.
-		if settingsVisible {
-			settingsLayer := ui.Box(c.Key("window-settings-layer")).
-				Absolute().Top(0).Left(0).Right(0).Bottom(0).
-				Background(p.BgElevated)
-			if !a.settingsOpen {
-				settingsLayer.IgnoreInput(true)
-			}
-			if settingsProg < 1 {
-				settingsLayer.TranslatePercent((1-settingsProg)*100, 0)
-			}
-			if settingsTransitioning && settingsProg > 0 {
-				shadowAlpha := float32(0.16)
-				if p.Dark {
-					shadowAlpha = 0.38
-				}
-				settingsLayer.Shadow(-10, 0, 28, 0, ui.RGBA(0, 0, 0, shadowAlpha*settingsProg))
-			}
-			settingsLayer.Children(func() {
-				a.viewSettingsModal(c)
-				if settingsTransitioning && settingsProg > 0 {
-					ui.Box(c.Key("settings-page-edge")).
-						Absolute().Top(0).Left(0).Bottom(0).Width(1).
-						Background(p.BorderSubtle.Alpha(settingsProg)).
-						PassThrough()
-				}
-			})
-		}
+	// Sidebar and content are split at the top level. Settings only replace
+	// the content pane, so the app sidebar stays fixed and interactive.
+	ui.Box(c.Key("window-main-body")).Grow(1).FillWidth().Children(func() {
+		a.viewCollapsibleSplit(c, collapsibleSplitConfig{
+			key:           "split:sidebar",
+			open:          a.showSidebar,
+			size:          &a.sidebarWidth,
+			overshoot:     &a.sidebarDragOvershoot,
+			sideMin:       180,
+			sideMax:       320,
+			resetSize:     224,
+			subtleDivider: true,
+			onProgress: func(st collapsibleSplitState) {
+				a.sidebarOpenProgress = st.Progress
+				a.sidebarRenderedSpan = st.Span
+				a.sidebarTargetDelta = st.TargetSpan - st.Span
+				a.sidebarAnimating = st.Animating
+				a.sidebarAnim = st.Anim
+			},
+		},
+			func() { a.viewContentStage(c) },
+			func() { a.viewSidebar(c) },
+		)
 	})
 
 	// Quick-Jump fuzzy search modal overlay (Liquid Glass categorized palette)
@@ -5381,6 +5421,11 @@ func (a *App) View(c *ui.Context) {
 	}) {
 		a.previewEditAlertOpen = false
 	}
+
+	// Windows WinFsp dependency guide opened from Settings → Mount.
+	a.viewModal(c, "modal:mount-winfsp-guide", &a.mountGuideOpen, false, func() {
+		a.viewMountWinFspGuideModal(c)
+	})
 
 	// Keyboard Shortcuts Cheat Sheet Modal
 	a.viewModal(c, "modal:shortcuts", &a.shortcutsOpen, false, func() {
@@ -5549,9 +5594,15 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if a.settingsOpen {
 		if !a.hasSettingsChildModalOpen() && !a.hasSettingsDropdownOpen() {
+			if a.shortcut(c, shortcut.ActionToggleSidebar) {
+				a.setSidebarOpen(!a.showSidebar)
+				return
+			}
 			if c.Shortcut(0, ui.KeyEscape) || a.shortcut(c, shortcut.ActionHistoryBack) {
 				if a.settingsTab == SettingsTabSync && a.settingsSyncHistoryOpen {
 					a.resetSyncHistory()
+				} else if a.settingsTab == SettingsTabTimeline && a.timelineSelected != nil {
+					a.clearTimelineSelection()
 				} else {
 					a.CloseSettingsModal()
 				}
@@ -5661,9 +5712,12 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 
-	// Skip file shortcuts while typing in a TextInput or while the native
-	// video player has keyboard focus (it consumes its own player keys).
-	if c.FocusTakesText() || a.nativeVideoHasFocus(c) {
+	// Skip file shortcuts while typing in a TextInput or while a native
+	// media player has keyboard focus (it consumes its own player keys).
+	if c.FocusTakesText() || a.nativeVideoHasFocus(c) || a.nativeAudioHasFocus(c) {
+		return
+	}
+	if a.handleNativeTableCopyShortcut(c) {
 		return
 	}
 
@@ -5954,11 +6008,11 @@ func (a *App) hasSettingsChildModalOpen() bool {
 		a.icloudStubGuardOpen || a.networkAlertOpen || a.dialogOpen || a.archivePwd.Open ||
 		a.nativeTagPickerOpen || a.moveConflictOpen || a.transferConflictOpen ||
 		a.remotePickerOpen || a.spaceResultOpen || a.quickOpen || a.previewEditAlertOpen ||
-		a.rcloneImportOpen
+		a.rcloneImportOpen || a.mountGuideOpen
 }
 
 func (a *App) hasSettingsDropdownOpen() bool {
-	if a.settingsLangOpen || a.syncDeviceSelectOpen || a.syncRulePicker != "" {
+	if a.settingsCompactMenuOpen || a.settingsLangOpen || a.syncDeviceSelectOpen || a.syncRulePicker != "" {
 		return true
 	}
 	for _, open := range a.timelineSelectOpen {

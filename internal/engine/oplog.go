@@ -19,6 +19,14 @@ func (e *Engine) ListOperationLogs(ctx context.Context, filter store.OperationFi
 	return e.Oplog.List(ctx, filter)
 }
 
+// CountOperationLogs returns how many operation records match filter.
+func (e *Engine) CountOperationLogs(ctx context.Context, filter store.OperationFilter) (int, error) {
+	if e == nil || e.Oplog == nil {
+		return 0, nil
+	}
+	return e.Oplog.Count(ctx, filter)
+}
+
 // GetOperationLog returns one operation log record by ID.
 func (e *Engine) GetOperationLog(ctx context.Context, id int64) (store.OperationRecord, bool, error) {
 	if e == nil || e.Oplog == nil {

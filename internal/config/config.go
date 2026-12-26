@@ -201,6 +201,7 @@ type Config struct {
 	ICloudEnabled         bool                        `toml:"icloud_enabled,omitempty"`
 	AppResourcesEnabled   map[string]bool             `toml:"app_resources_enabled,omitempty"`
 	Connect               ConnectConfig               `toml:"connect"`
+	Mount                 MountConfig                 `toml:"mount"`
 	Policy                PolicyConfig                `toml:"policy"`
 	MCP                   MCPConfig                   `toml:"mcp"`
 	Semantic              SemanticConfig              `toml:"semantic" json:"semantic"`
@@ -401,6 +402,7 @@ func Default() *Config {
 		IndexRoots:       roots,
 		IgnoreNames:      DefaultIgnoreNames(),
 		CLIAdapters:      []CLIAdapterConfig{},
+		Mount:            DefaultMountConfig(),
 		Policy:           DefaultPolicyConfig(),
 		MCP:              DefaultMCPConfig(),
 		Semantic:         DefaultSemanticConfig(),

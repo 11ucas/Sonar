@@ -783,6 +783,24 @@ var enMessages = map[string]string{
 	"imageeditor.bg_black":                "Black",
 	"imageeditor.bg_gray":                 "Gray",
 	"imageeditor.unsaved":                 "Unsaved changes",
+	"imageeditor.loading":                 "Loading image…",
+	"imageeditor.load_failed":             "Failed to load image",
+	"imageeditor.crop.free":               "Free",
+	"imageeditor.crop.original":           "Original ratio",
+	"imageeditor.crop.width":              "W",
+	"imageeditor.crop.height":             "H",
+	"imageeditor.crop.apply":              "Apply",
+	"imageeditor.crop.cancel":             "Cancel",
+	"imageeditor.crop.not_changed":        "Crop area is unchanged",
+	"imageeditor.resize.lock_ratio":       "Lock ratio",
+	"imageeditor.resize.scale":            "Scale",
+	"imageeditor.resize.apply":            "Apply",
+	"imageeditor.resize.cancel":           "Cancel",
+	"imageeditor.resize.invalid":          "Invalid size",
+	"imageeditor.resize.too_large":        "Exceeds size limit",
+	"imageeditor.field.width":             "Width",
+	"imageeditor.field.height":            "Height",
+	"imageeditor.field.scale":             "Scale percent",
 	"preview.fab_view_mode":               "View",
 	"preview.fab_fit_view":                "Fit window",
 	"preview.fab_actual_size":             "Actual size",
@@ -1044,10 +1062,11 @@ var enMessages = map[string]string{
 	"command.save_err_command":         "Enter the command to save.",
 	"command.save_saved":               "Saved tool action “%s”",
 
-	// Unified Settings modal
+	// Unified Settings page
 	"settings.title":                       "Settings",
 	"settings.nav_title":                   "Settings",
-	"settings.back":                        "Back",
+	"settings.compact_menu_label":          "Settings category",
+	"settings.back":                        "Back to app",
 	"settings.close":                       "Close",
 	"settings.cat_general":                 "General",
 	"settings.cat_appearance":              "Appearance",
@@ -1160,6 +1179,13 @@ var enMessages = map[string]string{
 	// Operation timeline
 	"settings.cat_timeline":                "Operation History",
 	"timeline.desc":                        "Review past operations and undo them across sessions.",
+	"timeline.search_placeholder":          "Search file name or path…",
+	"timeline.count":                       "%d records",
+	"timeline.col_object":                  "Object & Path",
+	"timeline.col_type":                    "Type",
+	"timeline.col_source":                  "Source",
+	"timeline.col_time":                    "Time",
+	"timeline.col_status":                  "Status",
 	"timeline.refresh":                     "Refresh",
 	"timeline.retry_load":                  "Retry",
 	"timeline.unavailable":                 "Operation history is unavailable.",
@@ -1169,7 +1195,10 @@ var enMessages = map[string]string{
 	"timeline.empty_filtered_title":        "No matching operations",
 	"timeline.empty_filtered_desc":         "Try changing or clearing the filters.",
 	"timeline.clear_filters":               "Clear Filters",
-	"timeline.load_more":                   "Load More",
+	"timeline.page_summary":                "Showing %d–%d of %d",
+	"timeline.page_prev":                   "Previous page",
+	"timeline.page_next":                   "Next page",
+	"timeline.page_label":                  "Page %d",
 	"timeline.filter_host":                 "Host",
 	"timeline.filter_source":               "Source",
 	"timeline.filter_action":               "Type",
@@ -1210,6 +1239,13 @@ var enMessages = map[string]string{
 	"timeline.reason_operation_failed":     "This operation failed.",
 	"timeline.detail_title":                "Operation Details",
 	"timeline.detail_close":                "Close details",
+	"timeline.detail_route_source":         "Source location",
+	"timeline.detail_route_target":         "Destination",
+	"timeline.detail_route_location":       "Location",
+	"timeline.detail_technical":            "Raw command & technical details",
+	"timeline.detail_result_card":          "Result",
+	"timeline.detail_source_card":          "Source / Host",
+	"timeline.retry_short":                 "Retry",
 	"timeline.detail_action":               "Type",
 	"timeline.detail_source":               "Source",
 	"timeline.detail_host":                 "Host",
@@ -1226,6 +1262,7 @@ var enMessages = map[string]string{
 	"timeline.detail_meta":                 "Metadata",
 	"timeline.detail_none":                 "—",
 	"timeline.batch_title":                 "Operations in this batch",
+	"timeline.batch_item_label":            "View %s",
 	"timeline.row_label":                   "Open details for %s %s",
 	"timeline.has_batch":                   "Batch",
 	"timeline.undo":                        "Undo",
@@ -1418,6 +1455,31 @@ var enMessages = map[string]string{
 	"settings.app_resources_confirm_action":   "Enable",
 	"settings.app_resources_empty_enabled":    "No app resources enabled yet",
 	"settings.app_resources_empty_disabled":   "All supported apps are enabled",
+	"settings.cat_mount":                      "Disk Mounting",
+	"settings.mount_title":                    "Native Disk Mounting",
+	"settings.mount_desc":                     "Mount S3 or Sonar Connect devices as a native disk so Finder, Explorer, terminals, and other apps can access them.",
+	"settings.mount_enable":                   "Enable Disk Mounting",
+	"settings.mount_enable_desc":              "Off by default. Enable this to allow mounting S3 and Sonar Connect devices.",
+	"settings.mount_status_enabled":           "Enabled",
+	"settings.mount_status_disabled":          "Disabled",
+	"settings.mount_dependency_title":         "Native Dependency",
+	"settings.mount_ready":                    "Ready",
+	"settings.mount_not_ready":                "Not ready",
+	"settings.mount_unsupported":              "Unsupported",
+	"settings.mount_recheck":                  "Re-check",
+	"settings.mount_install_winfsp":           "Install Official WinFsp…",
+	"settings.mount_guide_title":              "WinFsp Is Required for Disk Mounting",
+	"settings.mount_guide_desc":               "Windows disk mounting relies on WinFsp, a separate open-source file system driver. Sonar will not install it silently: open the official download, install WinFsp yourself, then re-check here.",
+	"settings.mount_guide_license":            "WinFsp — Windows File System Proxy, Copyright (C) Bill Zissimopoulos. GPLv3 with FLOSS exception.",
+	"settings.mount_guide_install":            "Open Official Download",
+	"settings.mount_guide_recheck":            "I've Installed It — Re-check",
+	"settings.mount_guide_cancel":             "Cancel",
+	"settings.mount_install_started":          "Install official WinFsp, then choose Re-check.",
+	"settings.mount_install_failed":           "Could not open the official download: %s",
+	"settings.mount_install_before_enable":    "Install the native dependency before enabling disk mounting.",
+	"settings.mount_unmount_failed":           "Could not unmount active mounts: %s",
+	"settings.mount_saved":                    "Mount settings saved.",
+	"settings.mount_scope_note":               "Supports S3 and Sonar Connect devices on macOS 26+, Windows (with WinFsp), and Linux (with FUSE3).",
 	"settings.cat_about":                      "About",
 	"settings.git_open_title":                 "Dev Mode Quick Open",
 	"settings.git_open_desc":                  "Show a quick-open button in the top-right of Git repository directories.",
@@ -3077,6 +3139,24 @@ var zhMessages = map[string]string{
 	"imageeditor.bg_black":                "黑色",
 	"imageeditor.bg_gray":                 "灰色",
 	"imageeditor.unsaved":                 "未保存的更改",
+	"imageeditor.loading":                 "正在加载图片…",
+	"imageeditor.load_failed":             "无法加载图片",
+	"imageeditor.crop.free":               "自由",
+	"imageeditor.crop.original":           "原比例",
+	"imageeditor.crop.width":              "宽",
+	"imageeditor.crop.height":             "高",
+	"imageeditor.crop.apply":              "应用",
+	"imageeditor.crop.cancel":             "取消",
+	"imageeditor.crop.not_changed":        "裁剪区域未变化",
+	"imageeditor.resize.lock_ratio":       "锁定比例",
+	"imageeditor.resize.scale":            "缩放",
+	"imageeditor.resize.apply":            "应用",
+	"imageeditor.resize.cancel":           "取消",
+	"imageeditor.resize.invalid":          "尺寸无效",
+	"imageeditor.resize.too_large":        "超出尺寸上限",
+	"imageeditor.field.width":             "宽度",
+	"imageeditor.field.height":            "高度",
+	"imageeditor.field.scale":             "缩放百分比",
 	"preview.fab_view_mode":               "视图",
 	"preview.fab_fit_view":                "适应窗口",
 	"preview.fab_actual_size":             "实际大小",
@@ -3338,10 +3418,11 @@ var zhMessages = map[string]string{
 	"command.save_err_command":         "请输入要保存的命令。",
 	"command.save_saved":               "已保存工具动作“%s”",
 
-	// Unified Settings modal
+	// Unified Settings page
 	"settings.title":                       "设置",
 	"settings.nav_title":                   "设置",
-	"settings.back":                        "返回",
+	"settings.compact_menu_label":          "设置分类",
+	"settings.back":                        "返回应用",
 	"settings.close":                       "关闭",
 	"settings.cat_general":                 "通用",
 	"settings.cat_appearance":              "外观",
@@ -3454,6 +3535,13 @@ var zhMessages = map[string]string{
 	// Operation timeline
 	"settings.cat_timeline":                "操作历史",
 	"timeline.desc":                        "查看过去执行的操作，并可跨会话撤销。",
+	"timeline.search_placeholder":          "搜索文件名或路径…",
+	"timeline.count":                       "%d 条记录",
+	"timeline.col_object":                  "对象与路径",
+	"timeline.col_type":                    "类型",
+	"timeline.col_source":                  "来源",
+	"timeline.col_time":                    "时间",
+	"timeline.col_status":                  "状态",
 	"timeline.refresh":                     "刷新",
 	"timeline.retry_load":                  "重试",
 	"timeline.unavailable":                 "操作历史不可用。",
@@ -3463,7 +3551,10 @@ var zhMessages = map[string]string{
 	"timeline.empty_filtered_title":        "没有匹配的操作",
 	"timeline.empty_filtered_desc":         "请尝试调整或清除筛选条件。",
 	"timeline.clear_filters":               "清除筛选",
-	"timeline.load_more":                   "加载更多",
+	"timeline.page_summary":                "显示第 %d–%d 条，共 %d 条",
+	"timeline.page_prev":                   "上一页",
+	"timeline.page_next":                   "下一页",
+	"timeline.page_label":                  "第 %d 页",
 	"timeline.filter_host":                 "主机",
 	"timeline.filter_source":               "来源",
 	"timeline.filter_action":               "类型",
@@ -3504,6 +3595,13 @@ var zhMessages = map[string]string{
 	"timeline.reason_operation_failed":     "该操作未成功。",
 	"timeline.detail_title":                "操作详情",
 	"timeline.detail_close":                "关闭详情",
+	"timeline.detail_route_source":         "源位置",
+	"timeline.detail_route_target":         "目标位置",
+	"timeline.detail_route_location":       "位置",
+	"timeline.detail_technical":            "原始命令与技术详情",
+	"timeline.detail_result_card":          "执行结果",
+	"timeline.detail_source_card":          "来源 / 主机",
+	"timeline.retry_short":                 "重试",
 	"timeline.detail_action":               "类型",
 	"timeline.detail_source":               "来源",
 	"timeline.detail_host":                 "主机",
@@ -3520,6 +3618,7 @@ var zhMessages = map[string]string{
 	"timeline.detail_meta":                 "元数据",
 	"timeline.detail_none":                 "—",
 	"timeline.batch_title":                 "同批次操作",
+	"timeline.batch_item_label":            "查看 %s",
 	"timeline.row_label":                   "查看 %s %s 的详情",
 	"timeline.has_batch":                   "批次",
 	"timeline.undo":                        "撤销",
@@ -3712,6 +3811,31 @@ var zhMessages = map[string]string{
 	"settings.app_resources_confirm_action":   "开启",
 	"settings.app_resources_empty_enabled":    "还没有已开启的应用资源",
 	"settings.app_resources_empty_disabled":   "已适配的应用资源均已开启",
+	"settings.cat_mount":                      "磁盘挂载",
+	"settings.mount_title":                    "系统磁盘挂载",
+	"settings.mount_desc":                     "将 S3 或 Sonar Connect 设备挂载为系统磁盘，供访达、资源管理器、终端及其他应用访问。",
+	"settings.mount_enable":                   "启用磁盘挂载",
+	"settings.mount_enable_desc":              "默认关闭。开启后允许挂载 S3 与 Sonar Connect 设备。",
+	"settings.mount_status_enabled":           "已启用",
+	"settings.mount_status_disabled":          "已关闭",
+	"settings.mount_dependency_title":         "系统依赖",
+	"settings.mount_ready":                    "已就绪",
+	"settings.mount_not_ready":                "未就绪",
+	"settings.mount_unsupported":              "当前系统不支持",
+	"settings.mount_recheck":                  "重新检测",
+	"settings.mount_install_winfsp":           "安装官方 WinFsp…",
+	"settings.mount_guide_title":              "磁盘挂载需要 WinFsp",
+	"settings.mount_guide_desc":               "Windows 磁盘挂载依赖独立的开源文件系统驱动 WinFsp。Sonar 不会静默安装：请打开官方下载页，自行安装 WinFsp 后在此重新检测。",
+	"settings.mount_guide_license":            "WinFsp — Windows File System Proxy，版权所有 (C) Bill Zissimopoulos，GPLv3（含 FLOSS 例外）。",
+	"settings.mount_guide_install":            "打开官方下载",
+	"settings.mount_guide_recheck":            "已安装，重新检测",
+	"settings.mount_guide_cancel":             "取消",
+	"settings.mount_install_started":          "请完成官方 WinFsp 安装，然后点击重新检测。",
+	"settings.mount_install_failed":           "无法打开官方下载：%s",
+	"settings.mount_install_before_enable":    "请先安装系统依赖后再启用磁盘挂载。",
+	"settings.mount_unmount_failed":           "无法卸载当前挂载：%s",
+	"settings.mount_saved":                    "挂载设置已保存。",
+	"settings.mount_scope_note":               "支持 macOS 26+、Windows（搭配 WinFsp）与 Linux（搭配 FUSE3）上的 S3 与 Sonar Connect 设备。",
 	"settings.cat_about":                      "关于",
 	"settings.git_open_title":                 "Dev Mode 快捷打开",
 	"settings.git_open_desc":                  "在 Git 仓库目录右上角展示快捷打开按钮。",
@@ -4800,6 +4924,43 @@ func init() {
 	enMessages["preview.native_format"] = "Format JSON"
 	enMessages["preview.native_minify"] = "Minify JSON"
 	enMessages["preview.native_json_invalid"] = "Invalid JSON: %s"
+	enMessages["preview.excel_filter"] = "Filter rows..."
+	enMessages["preview.excel_freeze"] = "Freeze 1st row"
+	enMessages["preview.excel_rows"] = "rows"
+	enMessages["preview.excel_cols"] = "cols"
+	enMessages["preview.excel_truncated"] = "Sheet capped at 50,000 rows"
+	enMessages["preview.excel_loading"] = "Loading workbook…"
+	enMessages["preview.excel_empty"] = "This workbook has no worksheets."
+	enMessages["preview.excel_empty_sheet"] = "This sheet is empty."
+	enMessages["preview.excel_error_title"] = "Excel Preview Unavailable"
+	enMessages["preview.excel_error_desc"] = "Could not parse this workbook. The file may be damaged or use an unsupported format."
+	enMessages["preview.excel_copy_cell"] = "Copy cell"
+	enMessages["preview.excel_copied"] = "Copied"
+	enMessages["preview.excel_close_detail"] = "Close cell details"
+	enMessages["preview.excel_resize_column"] = "Resize column"
+
+	enMessages["preview.native_table_filter"] = "Filter rows..."
+	enMessages["preview.native_table_delimiter"] = "Delimiter"
+	enMessages["preview.native_table_auto"] = "Auto"
+	enMessages["preview.native_table_comma"] = "Comma (,)"
+	enMessages["preview.native_table_semicolon"] = "Semicolon (;)"
+	enMessages["preview.native_table_tab"] = "Tab (\t)"
+	enMessages["preview.native_table_load_more"] = "Load more"
+	enMessages["preview.native_table_rows"] = "%d rows"
+	enMessages["preview.native_table_rows_filtered"] = "%d/%d rows"
+	enMessages["preview.native_table_cols"] = "%d cols"
+	enMessages["preview.native_table_truncated_meta"] = "Truncated (%s of %s)"
+	enMessages["preview.native_table_truncated_hint"] = "This preview is truncated; showing %s of %s."
+	enMessages["preview.native_table_cell_pos"] = "R%d · %s"
+	enMessages["preview.native_table_copy_cell"] = "Copy cell"
+	enMessages["preview.native_table_copy_selection"] = "Copy selection"
+	enMessages["preview.native_table_selection_summary"] = "%d rows × %d cols selected"
+	enMessages["preview.native_table_close"] = "Close"
+	enMessages["preview.native_table_error_title"] = "Could not open CSV preview"
+	enMessages["preview.native_table_empty_title"] = "No rows to display"
+	enMessages["preview.native_table_empty_desc"] = "This file is empty."
+	enMessages["preview.native_table_no_match_title"] = "No matching rows"
+	enMessages["preview.native_table_no_match_desc"] = "Try a different filter."
 
 	enMessages["preview.pdf_sidebar"] = "Sidebar"
 	enMessages["preview.pdf_page_nav"] = "Page"
@@ -4841,6 +5002,43 @@ func init() {
 	zhMessages["preview.native_format"] = "格式化 JSON"
 	zhMessages["preview.native_minify"] = "压缩 JSON"
 	zhMessages["preview.native_json_invalid"] = "JSON 格式错误：%s"
+	zhMessages["preview.excel_filter"] = "筛选行..."
+	zhMessages["preview.excel_freeze"] = "冻结首行"
+	zhMessages["preview.excel_rows"] = "行"
+	zhMessages["preview.excel_cols"] = "列"
+	zhMessages["preview.excel_truncated"] = "工作表已限制最多显示 50,000 行"
+	zhMessages["preview.excel_loading"] = "正在加载工作簿…"
+	zhMessages["preview.excel_empty"] = "此工作簿没有工作表。"
+	zhMessages["preview.excel_empty_sheet"] = "此工作表为空。"
+	zhMessages["preview.excel_error_title"] = "无法预览 Excel 文件"
+	zhMessages["preview.excel_error_desc"] = "无法解析此工作簿，文件可能已损坏或格式不受支持。"
+	zhMessages["preview.excel_copy_cell"] = "复制单元格"
+	zhMessages["preview.excel_copied"] = "已复制"
+	zhMessages["preview.excel_close_detail"] = "关闭单元格详情"
+	zhMessages["preview.excel_resize_column"] = "调整列宽"
+
+	zhMessages["preview.native_table_filter"] = "筛选行..."
+	zhMessages["preview.native_table_delimiter"] = "分隔符"
+	zhMessages["preview.native_table_auto"] = "自动"
+	zhMessages["preview.native_table_comma"] = "逗号 (,)"
+	zhMessages["preview.native_table_semicolon"] = "分号 (;)"
+	zhMessages["preview.native_table_tab"] = "制表符 (\t)"
+	zhMessages["preview.native_table_load_more"] = "加载更多"
+	zhMessages["preview.native_table_rows"] = "%d 行"
+	zhMessages["preview.native_table_rows_filtered"] = "%d/%d 行"
+	zhMessages["preview.native_table_cols"] = "%d 列"
+	zhMessages["preview.native_table_truncated_meta"] = "已截断（%s / %s）"
+	zhMessages["preview.native_table_truncated_hint"] = "预览已截断，仅显示 %s / %s。"
+	zhMessages["preview.native_table_cell_pos"] = "R%d · %s"
+	zhMessages["preview.native_table_copy_cell"] = "复制单元格"
+	zhMessages["preview.native_table_copy_selection"] = "复制所选"
+	zhMessages["preview.native_table_selection_summary"] = "已选 %d 行 × %d 列"
+	zhMessages["preview.native_table_close"] = "关闭"
+	zhMessages["preview.native_table_error_title"] = "无法打开 CSV 预览"
+	zhMessages["preview.native_table_empty_title"] = "没有可显示的行"
+	zhMessages["preview.native_table_empty_desc"] = "该文件为空。"
+	zhMessages["preview.native_table_no_match_title"] = "没有匹配的行"
+	zhMessages["preview.native_table_no_match_desc"] = "请尝试其他筛选条件。"
 
 	zhMessages["preview.pdf_sidebar"] = "侧边栏"
 	zhMessages["preview.pdf_page_nav"] = "页码"
@@ -4932,6 +5130,39 @@ func init() {
 	zhMessages["preview.video_download_cancel"] = "取消下载"
 	zhMessages["preview.video_download_canceled"] = "已取消下载"
 	zhMessages["preview.video_confirm_wait"] = "等待确认…"
+
+	// Native audio preview.
+	enMessages["preview.audio_loading"] = "Loading audio…"
+	enMessages["preview.audio_play"] = "Play"
+	enMessages["preview.audio_pause"] = "Pause"
+	enMessages["preview.audio_replay"] = "Replay"
+	enMessages["preview.audio_back10"] = "Back 10 seconds"
+	enMessages["preview.audio_forward10"] = "Forward 10 seconds"
+	enMessages["preview.audio_speed"] = "Playback speed"
+	enMessages["preview.audio_mute"] = "Mute"
+	enMessages["preview.audio_unmute"] = "Unmute"
+	enMessages["preview.audio_volume"] = "Volume"
+	enMessages["preview.audio_seek"] = "Playback position"
+	enMessages["preview.audio_failed_title"] = "Can't play this audio"
+	enMessages["preview.audio_failed_desc"] = "The format may be unsupported, the file may be damaged, or the remote data couldn't be read. Check it and try again."
+	enMessages["preview.audio_retry"] = "Retry"
+	enMessages["preview.audio_no_output"] = "No audio output device was found; playback continues silently."
+
+	zhMessages["preview.audio_loading"] = "正在加载音频…"
+	zhMessages["preview.audio_play"] = "播放"
+	zhMessages["preview.audio_pause"] = "暂停"
+	zhMessages["preview.audio_replay"] = "重新播放"
+	zhMessages["preview.audio_back10"] = "后退 10 秒"
+	zhMessages["preview.audio_forward10"] = "前进 10 秒"
+	zhMessages["preview.audio_speed"] = "播放速度"
+	zhMessages["preview.audio_mute"] = "静音"
+	zhMessages["preview.audio_unmute"] = "取消静音"
+	zhMessages["preview.audio_volume"] = "音量"
+	zhMessages["preview.audio_seek"] = "播放进度"
+	zhMessages["preview.audio_failed_title"] = "无法播放此音频"
+	zhMessages["preview.audio_failed_desc"] = "该格式可能不受支持、文件已损坏，或无法读取远程数据，请检查后重试。"
+	zhMessages["preview.audio_retry"] = "重试"
+	zhMessages["preview.audio_no_output"] = "未检测到音频输出设备，将静音播放。"
 
 	// Native Markdown preview, WYSIWYG and source editing.
 	enMessages["preview.tab_source"] = "Source"
@@ -5043,4 +5274,47 @@ func init() {
 	zhMessages["preview.md_link_apply"] = "应用"
 	zhMessages["preview.md_link_open"] = "打开"
 	zhMessages["preview.md_link_remove"] = "移除"
+
+	// Native Word preview.
+	enMessages["preview.word_empty"] = "This document is empty"
+	enMessages["preview.word_preview_error"] = "Word Preview Unavailable"
+	enMessages["preview.word_encrypted"] = "This Word document is encrypted or uses an unsupported legacy format."
+	enMessages["preview.word_corrupt"] = "This Word document is damaged and cannot be previewed."
+	enMessages["preview.word_too_large"] = "This Word document is too large to preview."
+	enMessages["preview.word_truncated"] = "This document is long; only the first part is shown."
+	enMessages["preview.word_truncated_meta"] = "Truncated"
+	enMessages["preview.word_image_unavailable"] = "Image unavailable"
+	enMessages["preview.word_open_hint"] = "Open this file in your default word processor to view the full content."
+	enMessages["preview.word_find"] = "Find in document..."
+	enMessages["preview.word_outline"] = "Outline"
+	enMessages["preview.word_outline_empty"] = "No headings"
+	enMessages["preview.word_zoom_out"] = "Zoom out"
+	enMessages["preview.word_zoom_in"] = "Zoom in"
+	enMessages["preview.word_fit"] = "Fit width"
+	enMessages["preview.word_para_count"] = "%d paragraphs"
+	enMessages["preview.word_char_count"] = "%d characters"
+	enMessages["preview.word_remote_title"] = "Large Remote Document"
+	enMessages["preview.word_remote_desc"] = "Download %s to preview this Word document?"
+	enMessages["preview.word_remote_download"] = "Download"
+
+	zhMessages["preview.word_empty"] = "该文档为空"
+	zhMessages["preview.word_preview_error"] = "无法预览 Word 文档"
+	zhMessages["preview.word_encrypted"] = "该 Word 文档已加密，或使用了暂不支持的旧版格式。"
+	zhMessages["preview.word_corrupt"] = "该 Word 文档已损坏，无法预览。"
+	zhMessages["preview.word_too_large"] = "该 Word 文档体积过大，暂无法预览。"
+	zhMessages["preview.word_truncated"] = "文档较长，仅展示前面的内容。"
+	zhMessages["preview.word_truncated_meta"] = "已截断"
+	zhMessages["preview.word_image_unavailable"] = "图片无法显示"
+	zhMessages["preview.word_open_hint"] = "可使用系统默认的 Word 编辑器打开此文件查看完整内容。"
+	zhMessages["preview.word_find"] = "文档内查找..."
+	zhMessages["preview.word_outline"] = "大纲"
+	zhMessages["preview.word_outline_empty"] = "暂无标题"
+	zhMessages["preview.word_zoom_out"] = "缩小"
+	zhMessages["preview.word_zoom_in"] = "放大"
+	zhMessages["preview.word_fit"] = "适应宽度"
+	zhMessages["preview.word_para_count"] = "%d 段"
+	zhMessages["preview.word_char_count"] = "%d 字"
+	zhMessages["preview.word_remote_title"] = "远程大文档"
+	zhMessages["preview.word_remote_desc"] = "是否下载 %s 以预览此 Word 文档？"
+	zhMessages["preview.word_remote_download"] = "下载"
 }

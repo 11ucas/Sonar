@@ -295,6 +295,125 @@ func applyOpsScaled(cur *image.NRGBA, ops []Op, scale float64) (*image.NRGBA, er
 	return cur, nil
 }
 
+// ApplyOpsPreview applies ops to a proxy image at proxyScale (preview pixels
+// per full-resolution pixel) without letting any intermediate or final preview
+// exceed ProxyMaxSide on its longest side. It returns the rendered preview and
+// its effective scale relative to the full-resolution dimensions.
+func ApplyOpsPreview(proxy *image.NRGBA, proxyScale float64, baseW, baseH int, ops []Op) (*image.NRGBA, float64, error) {
+	if proxy == nil || proxy.Rect.Dx() <= 0 || proxy.Rect.Dy() <= 0 {
+		return nil, 0, ErrInvalidImage
+	}
+	if baseW <= 0 || baseH <= 0 {
+		return nil, 0, fmt.Errorf("%w: invalid base dimensions %dx%d", ErrInvalidOperation, baseW, baseH)
+	}
+	if proxyScale <= 0 {
+		proxyScale = float64(proxy.Rect.Dx()) / float64(baseW)
+	}
+	if _, _, err := ApplyDimensions(baseW, baseH, ops); err != nil {
+		return nil, 0, err
+	}
+	cur := proxy
+	logicalW, logicalH := baseW, baseH
+	scale := proxyScale
+	for i, op := range ops {
+		switch op.Type {
+		case "rotate":
+			deg := normDegrees(op.Degrees)
+			if deg < 0 {
+				return nil, 0, fmt.Errorf("%w: unsupported rotation %d", ErrInvalidOperation, op.Degrees)
+			}
+			cur = RotateDegrees(cur, deg)
+			if deg == 90 || deg == 270 {
+				logicalW, logicalH = logicalH, logicalW
+			}
+		case "flip":
+			switch op.Axis {
+			case "h":
+				cur = FlipH(cur)
+			case "v":
+				cur = FlipV(cur)
+			default:
+				return nil, 0, fmt.Errorf("%w: unsupported flip axis %q", ErrInvalidOperation, op.Axis)
+			}
+		case "crop":
+			sx := float64(cur.Rect.Dx()) / float64(logicalW)
+			sy := float64(cur.Rect.Dy()) / float64(logicalH)
+			x := int(math.Round(float64(op.X) * sx))
+			y := int(math.Round(float64(op.Y) * sy))
+			w := int(math.Round(float64(op.W) * sx))
+			h := int(math.Round(float64(op.H) * sy))
+			bw, bh := cur.Rect.Dx(), cur.Rect.Dy()
+			if x < 0 {
+				x = 0
+			}
+			if y < 0 {
+				y = 0
+			}
+			if x > bw-1 {
+				x = bw - 1
+			}
+			if y > bh-1 {
+				y = bh - 1
+			}
+			if w < 1 {
+				w = 1
+			}
+			if h < 1 {
+				h = 1
+			}
+			if x+w > bw {
+				w = bw - x
+			}
+			if y+h > bh {
+				h = bh - y
+			}
+			var err error
+			cur, err = Crop(cur, x, y, w, h)
+			if err != nil {
+				return nil, 0, err
+			}
+			logicalW, logicalH = op.W, op.H
+			scale = float64(cur.Rect.Dx()) / float64(logicalW)
+		case "resize":
+			if op.Width <= 0 || op.Height <= 0 {
+				return nil, 0, fmt.Errorf("%w: resize dimensions must be positive", ErrInvalidOperation)
+			}
+			maxSide := max(op.Width, op.Height)
+			targetScale := scale
+			if capScale := float64(ProxyMaxSide) / float64(maxSide); targetScale > capScale {
+				targetScale = capScale
+			}
+			w := int(math.Round(float64(op.Width) * targetScale))
+			h := int(math.Round(float64(op.Height) * targetScale))
+			if w < 1 {
+				w = 1
+			}
+			if h < 1 {
+				h = 1
+			}
+			if w > ProxyMaxSide {
+				w = ProxyMaxSide
+			}
+			if h > ProxyMaxSide {
+				h = ProxyMaxSide
+			}
+			var err error
+			cur, err = Resize(cur, w, h)
+			if err != nil {
+				return nil, 0, err
+			}
+			logicalW, logicalH = op.Width, op.Height
+			scale = float64(w) / float64(logicalW)
+		default:
+			return nil, 0, fmt.Errorf("%w: unknown operation %q (step %d)", ErrInvalidOperation, op.Type, i+1)
+		}
+		if cur == nil {
+			return nil, 0, fmt.Errorf("%w: operation %d produced no image", ErrInvalidOperation, i+1)
+		}
+	}
+	return cur, scale, nil
+}
+
 // Flatten composites img over bg into an opaque *image.NRGBA.
 func Flatten(img *image.NRGBA, bg color.NRGBA) *image.NRGBA {
 	b := img.Bounds()

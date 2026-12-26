@@ -3,13 +3,12 @@ package preview
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/json"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"math"
-	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -45,7 +44,8 @@ var (
 	defaultWordMargin     = 96
 )
 
-// WordMetaResponse is returned by /api/word/meta.
+// WordMetaResponse describes a parsed Word document's metadata, outline,
+// bookmarks, page geometry and document statistics.
 type WordMetaResponse struct {
 	Title          string            `json:"title,omitempty"`
 	Author         string            `json:"author,omitempty"`
@@ -74,15 +74,6 @@ type WordPageSetup struct {
 	MarginRight  int `json:"marginRight"`
 	MarginBottom int `json:"marginBottom"`
 	MarginLeft   int `json:"marginLeft"`
-}
-
-// WordBlocksResponse is returned by /api/word/blocks.
-type WordBlocksResponse struct {
-	Offset  int         `json:"offset"`
-	Limit   int         `json:"limit"`
-	Total   int         `json:"total"`
-	Blocks  []WordBlock `json:"blocks"`
-	HasMore bool        `json:"hasMore"`
 }
 
 // WordBlock is one top-level or nested document block.
@@ -138,7 +129,7 @@ type WordRun struct {
 	Image        *WordImage `json:"image,omitempty"`
 }
 
-// WordImage references an embedded image served through /api/word/image.
+// WordImage references an embedded image part inside the Word document.
 type WordImage struct {
 	RelationID string `json:"relationId"`
 	Alt        string `json:"alt,omitempty"`
@@ -169,16 +160,39 @@ type WordTableCell struct {
 	Blocks     []WordBlock `json:"blocks"`
 }
 
-// wordParseError carries a stable error code for the preview plugin.
-type wordParseError struct {
+// WordError carries a stable error code for a Word preview failure. Codes
+// include "encrypted", "corrupt", "too_large" and "invalid".
+type WordError struct {
 	Code    string
 	Message string
 }
 
-func (e *wordParseError) Error() string { return e.Message }
+func (e *WordError) Error() string { return e.Message }
 
-func newWordParseError(code, message string) error {
-	return &wordParseError{Code: code, Message: message}
+// Unwrap lets errors.Is distinguish the common Word failure classes.
+func (e *WordError) Unwrap() error {
+	switch e.Code {
+	case "encrypted":
+		return ErrWordEncrypted
+	case "corrupt":
+		return ErrWordCorrupt
+	case "too_large":
+		return ErrWordTooLarge
+	}
+	return nil
+}
+
+var (
+	// ErrWordEncrypted reports an encrypted Word document or unsupported OLE legacy .doc.
+	ErrWordEncrypted = errors.New("word document is encrypted or uses an unsupported legacy format")
+	// ErrWordCorrupt reports a damaged or unrecognizable Word document.
+	ErrWordCorrupt = errors.New("word document is damaged")
+	// ErrWordTooLarge reports a Word document above the parser size limits.
+	ErrWordTooLarge = errors.New("word document is too large")
+)
+
+func newWordError(code, message string) error {
+	return &WordError{Code: code, Message: message}
 }
 
 type wordImageAsset struct {
@@ -1201,17 +1215,17 @@ func defaultWordPageSetup() WordPageSetup {
 func parseWordFile(localPath string) (*parsedWordDocument, error) {
 	st, err := os.Stat(localPath)
 	if err != nil {
-		return nil, newWordParseError("invalid", "Word document is not accessible")
+		return nil, newWordError("invalid", "Word document is not accessible")
 	}
 	if st.Size() > maxWordFileBytes {
-		return nil, newWordParseError("too_large", "Word document is too large to preview")
+		return nil, newWordError("too_large", "Word document is too large to preview")
 	}
 	if magic, err := readFileHead(localPath, 8); err == nil && isOLECompoundMagic(magic) {
-		return nil, newWordParseError("encrypted", "This Word document is encrypted or uses an unsupported legacy format")
+		return nil, newWordError("encrypted", "This Word document is encrypted or uses an unsupported legacy format")
 	}
 	zr, err := zip.OpenReader(localPath)
 	if err != nil {
-		return nil, newWordParseError("corrupt", "This Word document is damaged or not a valid DOCX file")
+		return nil, newWordError("corrupt", "This Word document is damaged or not a valid DOCX file")
 	}
 	defer zr.Close()
 
@@ -1222,18 +1236,18 @@ func parseWordFile(localPath string) (*parsedWordDocument, error) {
 		}
 	}
 	if _, ok := entries["EncryptionInfo"]; ok {
-		return nil, newWordParseError("encrypted", "This Word document is encrypted")
+		return nil, newWordError("encrypted", "This Word document is encrypted")
 	}
 	docEntry := entries["word/document.xml"]
 	if docEntry == nil {
-		return nil, newWordParseError("corrupt", "This Word document is missing its main document part")
+		return nil, newWordError("corrupt", "This Word document is missing its main document part")
 	}
 	docXML, err := readWordZipEntry(docEntry, maxWordDocumentXMLBytes)
 	if err != nil {
 		if errors.Is(err, errWordZipEntryTooLarge) {
-			return nil, newWordParseError("too_large", "Word document content is too large to preview")
+			return nil, newWordError("too_large", "Word document content is too large to preview")
 		}
-		return nil, newWordParseError("corrupt", "This Word document is damaged")
+		return nil, newWordError("corrupt", "This Word document is damaged")
 	}
 
 	var stylesXML *wStylesXML
@@ -1426,18 +1440,18 @@ func (p *wordParser) parseDocumentXML(r io.Reader) error {
 			break
 		}
 		if err != nil {
-			return newWordParseError("corrupt", "This Word document has invalid XML")
+			return newWordError("corrupt", "This Word document has invalid XML")
 		}
 		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "body" {
 			blocks, err := p.parseBlocksUntil(dec, "body", 0, false, nil)
 			if err != nil {
-				return newWordParseError("corrupt", "This Word document has invalid XML")
+				return newWordError("corrupt", "This Word document has invalid XML")
 			}
 			p.topBlocks = blocks
 			return nil
 		}
 	}
-	return newWordParseError("corrupt", "This Word document is missing its document body")
+	return newWordError("corrupt", "This Word document is missing its document body")
 }
 
 func attrWord(attrs []xml.Attr, local string) string {
@@ -2601,110 +2615,208 @@ func truncateWordRunes(s string, max int) string {
 	return string(r[:max]) + "…"
 }
 
-// HTTP handlers --------------------------------------------------------------
+// Typed API for native previews ---------------------------------------------
 
-func writeWordAPIError(w http.ResponseWriter, err error) {
-	code := "parse_failed"
-	msg := "Unable to preview this Word document"
-	var we *wordParseError
+// WordOpenResult is the snapshot returned by OpenWord: document metadata plus
+// every parsed top-level block (bounded by the parser's block/run limits).
+type WordOpenResult struct {
+	Meta   WordMetaResponse
+	Blocks []WordBlock
+}
+
+// WordImageData holds the raw bytes and MIME type of an embedded Word image.
+type WordImageData struct {
+	Data []byte
+	Mime string
+}
+
+var (
+	// ErrWordInvalidToken reports an unknown or expired preview token.
+	ErrWordInvalidToken = errors.New("word preview token is invalid")
+	// ErrWordImageNotFound reports an image id missing from the document.
+	ErrWordImageNotFound = errors.New("word image not found")
+	// ErrWordImageUnsupported reports an embedded image format with no MIME
+	// type (for example EMF/WMF) that the native preview cannot decode.
+	ErrWordImageUnsupported = errors.New("word image format is not supported")
+	// ErrWordImageTooLarge reports an embedded image above the 20 MB cap.
+	ErrWordImageTooLarge = errors.New("word image is too large")
+)
+
+// WordErrorCode returns the stable code of a Word preview error, such as
+// "encrypted", "corrupt", "too_large" or "invalid", or one of
+// "confirm_required", "invalid_token", "image_not_found",
+// "image_unsupported", "image_too_large". It returns "" for other errors.
+func WordErrorCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	var we *WordError
 	if errors.As(err, &we) {
-		code = we.Code
-		msg = we.Message
+		return we.Code
 	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusUnprocessableEntity)
-	_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "message": msg})
+	switch {
+	case errors.Is(err, ErrRemoteConfirmRequired):
+		return "confirm_required"
+	case errors.Is(err, ErrWordInvalidToken):
+		return "invalid_token"
+	case errors.Is(err, ErrWordImageNotFound):
+		return "image_not_found"
+	case errors.Is(err, ErrWordImageUnsupported):
+		return "image_unsupported"
+	case errors.Is(err, ErrWordImageTooLarge):
+		return "image_too_large"
+	}
+	return ""
 }
 
-func (m *Manager) wordDocumentForRequest(w http.ResponseWriter, r *http.Request) (*parsedWordDocument, ActiveTarget, string, bool) {
-	active, ok := m.checkFileToken(r)
+func (m *Manager) wordTargetByToken(token string) (ActiveTarget, bool) {
+	if m == nil || strings.TrimSpace(token) == "" {
+		return ActiveTarget{}, false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.targets != nil {
+		if at, ok := m.targets[token]; ok {
+			return at, true
+		}
+	}
+	if token == m.active.Token {
+		return m.active, true
+	}
+	return ActiveTarget{}, false
+}
+
+func (m *Manager) wordConfirmedFor(token string) bool {
+	if m == nil {
+		return false
+	}
+	m.wordCacheMu.Lock()
+	defer m.wordCacheMu.Unlock()
+	return m.wordConfirmed[token]
+}
+
+func (m *Manager) markWordConfirmed(token string) {
+	if m == nil || token == "" {
+		return
+	}
+	m.wordCacheMu.Lock()
+	if m.wordConfirmed == nil {
+		m.wordConfirmed = make(map[string]bool)
+	}
+	m.wordConfirmed[token] = true
+	m.wordCacheMu.Unlock()
+}
+
+func (m *Manager) ensureWordLocal(ctx context.Context, active ActiveTarget, confirm bool) (string, error) {
+	if active.HostID == "" || active.HostID == provider.LocalHostID {
+		if active.Path == "" {
+			return "", newWordError("invalid", "Word document path is empty")
+		}
+		return active.Path, nil
+	}
+	if m.remoteCache == nil {
+		return "", errors.New("remote cache unavailable")
+	}
+	return m.remoteCache.EnsureLocal(ctx, m.reg, active, confirm)
+}
+
+func wordCacheIDForTarget(active ActiveTarget) string {
+	return fmt.Sprintf("%s|%s|%d|%d", active.HostID, active.Path, active.Entry.ModTime.UnixNano(), active.Entry.Size)
+}
+
+func cloneWordMeta(meta WordMetaResponse) WordMetaResponse {
+	meta.Outline = append([]WordOutlineItem(nil), meta.Outline...)
+	if meta.Bookmarks != nil {
+		bookmarks := make(map[string]int, len(meta.Bookmarks))
+		for k, v := range meta.Bookmarks {
+			bookmarks[k] = v
+		}
+		meta.Bookmarks = bookmarks
+	}
+	return meta
+}
+
+// OpenWord resolves token, materializes remote files through the session cache
+// (returning ErrRemoteConfirmRequired for files over RemoteAutoCacheLimit when
+// confirm is false), parses the document and returns a block snapshot without
+// going through HTTP.
+func (m *Manager) OpenWord(token string, confirm bool) (WordOpenResult, error) {
+	return m.OpenWordContext(context.Background(), token, confirm)
+}
+
+// OpenWordContext is OpenWord with a caller context for remote downloads.
+func (m *Manager) OpenWordContext(ctx context.Context, token string, confirm bool) (WordOpenResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	active, ok := m.wordTargetByToken(token)
 	if !ok {
-		http.Error(w, "invalid file token", http.StatusForbidden)
-		return nil, ActiveTarget{}, "", false
+		return WordOpenResult{}, ErrWordInvalidToken
 	}
-	localPath, ready := m.ensureLocalOrConfirm(w, r, active)
-	if !ready {
-		return nil, ActiveTarget{}, "", false
-	}
-	cacheID := fmt.Sprintf("%s|%s|%d|%d", active.HostID, active.Path, active.Entry.ModTime.UnixNano(), active.Entry.Size)
-	doc, err := m.wordCache.getOrParse(cacheID, localPath)
+	effectiveConfirm := confirm || m.wordConfirmedFor(token)
+	localPath, err := m.ensureWordLocal(ctx, active, effectiveConfirm)
 	if err != nil {
-		writeWordAPIError(w, err)
-		return nil, ActiveTarget{}, "", false
+		return WordOpenResult{}, err
 	}
-	return doc, active, localPath, true
+	doc, err := m.wordCache.getOrParse(wordCacheIDForTarget(active), localPath)
+	if err != nil {
+		return WordOpenResult{}, err
+	}
+	if effectiveConfirm && active.HostID != provider.LocalHostID {
+		m.markWordConfirmed(token)
+	}
+	blocks := make([]WordBlock, len(doc.blocks))
+	copy(blocks, doc.blocks)
+	return WordOpenResult{Meta: cloneWordMeta(doc.metaResponse()), Blocks: blocks}, nil
 }
 
-func (m *Manager) handleWordMeta(w http.ResponseWriter, r *http.Request) {
-	doc, _, _, ok := m.wordDocumentForRequest(w, r)
-	if !ok {
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(doc.metaResponse())
+// ReadWordImage reads one embedded image for an authorized preview token,
+// returning its raw bytes and MIME type. Remote documents confirmed through
+// OpenWord stay confirmed; confirm may also be passed explicitly.
+func (m *Manager) ReadWordImage(token, id string, confirm ...bool) (WordImageData, error) {
+	explicit := len(confirm) > 0 && confirm[0]
+	return m.ReadWordImageContext(context.Background(), token, id, explicit)
 }
 
-func (m *Manager) handleWordBlocks(w http.ResponseWriter, r *http.Request) {
-	doc, _, _, ok := m.wordDocumentForRequest(w, r)
+// ReadWordImageContext is ReadWordImage with a caller context for remote
+// downloads.
+func (m *Manager) ReadWordImageContext(ctx context.Context, token, id string, confirm ...bool) (WordImageData, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	active, ok := m.wordTargetByToken(token)
 	if !ok {
-		return
+		return WordImageData{}, ErrWordInvalidToken
 	}
-	q := r.URL.Query()
-	offset, _ := strconv.Atoi(q.Get("offset"))
-	if offset < 0 {
-		offset = 0
+	effectiveConfirm := (len(confirm) > 0 && confirm[0]) || m.wordConfirmedFor(token)
+	localPath, err := m.ensureWordLocal(ctx, active, effectiveConfirm)
+	if err != nil {
+		return WordImageData{}, err
 	}
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	if limit <= 0 {
-		limit = 100
+	doc, err := m.wordCache.getOrParse(wordCacheIDForTarget(active), localPath)
+	if err != nil {
+		return WordImageData{}, err
 	}
-	if limit > maxWordBlocksPage {
-		limit = maxWordBlocksPage
+	if effectiveConfirm && active.HostID != provider.LocalHostID {
+		m.markWordConfirmed(token)
 	}
-	total := len(doc.blocks)
-	if offset > total {
-		offset = total
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return WordImageData{}, fmt.Errorf("%w: empty id", ErrWordImageNotFound)
 	}
-	end := offset + limit
-	if end > total {
-		end = total
-	}
-	blocks := make([]WordBlock, end-offset)
-	copy(blocks, doc.blocks[offset:end])
-	resp := WordBlocksResponse{
-		Offset:  offset,
-		Limit:   limit,
-		Total:   total,
-		Blocks:  blocks,
-		HasMore: end < total,
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
-func (m *Manager) handleWordImage(w http.ResponseWriter, r *http.Request) {
-	doc, _, localPath, ok := m.wordDocumentForRequest(w, r)
-	if !ok {
-		return
-	}
-	id := strings.TrimSpace(r.URL.Query().Get("id"))
 	asset, ok := doc.images[id]
 	if !ok {
-		http.NotFound(w, r)
-		return
+		return WordImageData{}, fmt.Errorf("%w: %s", ErrWordImageNotFound, id)
 	}
 	if asset.Mime == "" {
-		http.Error(w, "unsupported image format", http.StatusUnsupportedMediaType)
-		return
+		return WordImageData{}, fmt.Errorf("%w: %s", ErrWordImageUnsupported, id)
 	}
 	if asset.Size > maxWordImageBytes {
-		http.Error(w, "image too large", http.StatusRequestEntityTooLarge)
-		return
+		return WordImageData{}, fmt.Errorf("%w: %s", ErrWordImageTooLarge, id)
 	}
 	zr, err := zip.OpenReader(localPath)
 	if err != nil {
-		http.Error(w, "unable to open document", http.StatusInternalServerError)
-		return
+		return WordImageData{}, newWordError("corrupt", "unable to open document")
 	}
 	defer zr.Close()
 	var zf *zip.File
@@ -2715,30 +2827,22 @@ func (m *Manager) handleWordImage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if zf == nil {
-		http.NotFound(w, r)
-		return
+		return WordImageData{}, fmt.Errorf("%w: %s", ErrWordImageNotFound, id)
 	}
 	if zf.UncompressedSize64 > maxWordImageBytes {
-		http.Error(w, "image too large", http.StatusRequestEntityTooLarge)
-		return
+		return WordImageData{}, fmt.Errorf("%w: %s", ErrWordImageTooLarge, id)
 	}
 	rc, err := zf.Open()
 	if err != nil {
-		http.Error(w, "unable to read image", http.StatusInternalServerError)
-		return
+		return WordImageData{}, fmt.Errorf("unable to read image: %w", err)
 	}
-	defer rc.Close()
-	data, err := io.ReadAll(io.LimitReader(rc, maxWordImageBytes+1))
-	if err != nil {
-		http.Error(w, "unable to read image", http.StatusInternalServerError)
-		return
+	data, readErr := io.ReadAll(io.LimitReader(rc, maxWordImageBytes+1))
+	_ = rc.Close()
+	if readErr != nil {
+		return WordImageData{}, fmt.Errorf("unable to read image: %w", readErr)
 	}
 	if len(data) > maxWordImageBytes {
-		http.Error(w, "image too large", http.StatusRequestEntityTooLarge)
-		return
+		return WordImageData{}, fmt.Errorf("%w: %s", ErrWordImageTooLarge, id)
 	}
-	w.Header().Set("Content-Type", asset.Mime)
-	w.Header().Set("Cache-Control", "private, max-age=300")
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	_, _ = w.Write(data)
+	return WordImageData{Data: data, Mime: asset.Mime}, nil
 }

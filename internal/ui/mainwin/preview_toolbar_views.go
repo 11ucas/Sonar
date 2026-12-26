@@ -173,7 +173,7 @@ func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *Pr
 	}
 
 	showPluginActions := !pt.ShowInspector &&
-		(pt.Plan.Kind == preview.KindWebView || pt.Plan.Kind == preview.KindCLI || pt.Plan.Kind == preview.KindNativeCode || pt.Plan.Kind == preview.KindNativeMarkdown || pt.Plan.Kind == preview.KindNativePDF)
+		(pt.Plan.Kind == preview.KindWebView || pt.Plan.Kind == preview.KindCLI || pt.Plan.Kind == preview.KindNativeCode || pt.Plan.Kind == preview.KindNativeMarkdown || pt.Plan.Kind == preview.KindNativePDF || pt.Plan.Kind == preview.KindNativeTable || pt.Plan.Kind == preview.KindNativeExcel || pt.Plan.Kind == preview.KindNativeWord)
 	if !showPluginActions {
 		return layout
 	}
@@ -1113,12 +1113,24 @@ func (a *App) dispatchPreviewToolbarAction(pt *PreviewTab, id string, event map[
 		a.dispatchNativeMarkdownToolbarAction(pt, id)
 		return
 	}
+	if pt.Plan.Kind == preview.KindNativeWord {
+		a.dispatchNativeWordToolbarAction(pt, id, event)
+		return
+	}
 	if pt.Plan.Kind == preview.KindNativeImage {
 		a.dispatchNativeImageToolbarAction(pt, id, event)
 		return
 	}
 	if pt.Plan.Kind == preview.KindNativePDF {
 		a.dispatchNativePDFToolbarAction(pt, id, event)
+		return
+	}
+	if pt.Plan.Kind == preview.KindNativeTable {
+		a.dispatchNativeTableToolbarAction(pt, id, event)
+		return
+	}
+	if pt.Plan.Kind == preview.KindNativeExcel {
+		a.dispatchNativeExcelToolbarAction(pt, id, event)
 		return
 	}
 	payload := map[string]any{"id": id}

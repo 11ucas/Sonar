@@ -118,11 +118,11 @@ func (a *App) viewSettingsTransfers(c *ui.Context) {
 					}
 				}
 				if len(filtered) == 0 {
-					ui.Column(c).FillWidth().Padding(28, 16).Gap(6).AlignItems(ui.Center).
-						Radius(9).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
+					ui.Column(c).FillWidth().Padding(32, 18).Gap(6).AlignItems(ui.Center).
+						Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).Children(func() {
 						ui.Icon(c, theme.IconArrowUpDown).Size(22, 22).TextColor(p.TextMuted)
-						ui.Text(c, a.t("transfer.empty")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-						ui.Text(c, a.t("transfer.empty_desc")).FontSize(11.5).TextColor(p.TextMuted)
+						ui.Text(c, a.t("transfer.empty")).FontSize(13.5).FontWeight(500).TextColor(p.TextPrimary)
+						ui.Text(c, a.t("transfer.empty_desc")).FontSize(12).TextColor(p.TextMuted)
 					})
 				} else {
 					for _, tv := range filtered {
@@ -140,12 +140,12 @@ func (a *App) viewSettingsTransfers(c *ui.Context) {
 // viewTransferSettingsCard renders global transfer throttling and checksum behavior controls.
 func (a *App) viewTransferSettingsCard(c *ui.Context) {
 	p := a.palette
-	ui.Column(c.Key("transfer-settings-card")).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+	ui.Column(c.Key("transfer-settings-card")).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).Children(func() {
 		// Global bandwidth limit row.
-		ui.Row(c).FillWidth().Padding(12, 14).AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, a.t("transfer.settings_bandwidth")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-				ui.Text(c, a.t("transfer.settings_bandwidth_desc")).FontSize(11.5).TextColor(p.TextMuted)
+		ui.Row(c).FillWidth().Padding(15, 18).AlignItems(ui.Center).Gap(12).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Text(c, a.t("transfer.settings_bandwidth")).FontSize(13.5).FontWeight(500).TextColor(p.TextPrimary)
+				ui.Text(c, a.t("transfer.settings_bandwidth_desc")).FontSize(12).TextColor(p.TextMuted)
 			})
 			inputBox := ui.Row(c).Width(110).Height(30).Padding(0, 9).AlignItems(ui.Center).
 				Radius(6).Background(p.BgActive).Border(1, p.BorderDefault)
@@ -171,14 +171,14 @@ func (a *App) viewTransferSettingsCard(c *ui.Context) {
 			})
 		}
 
-		ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+		ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 
 		// Post-transfer checksum verification row.
 		verify := a.TransferVerifyChecksum()
-		ui.Row(c).FillWidth().Padding(12, 14).AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, a.t("transfer.settings_verify")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-				ui.Text(c, a.t("transfer.settings_verify_desc")).FontSize(11.5).TextColor(p.TextMuted)
+		ui.Row(c).FillWidth().Padding(15, 18).AlignItems(ui.Center).Gap(12).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Text(c, a.t("transfer.settings_verify")).FontSize(13.5).FontWeight(500).TextColor(p.TextPrimary)
+				ui.Text(c, a.t("transfer.settings_verify_desc")).FontSize(12).TextColor(p.TextMuted)
 			})
 			if next, changed := a.viewSwitch(c, "switch:transfer-verify-checksum", a.t("transfer.settings_verify"), verify); changed {
 				a.SetTransferVerifyChecksum(next)

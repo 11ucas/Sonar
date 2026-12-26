@@ -61,6 +61,13 @@ func newTestEditorApp(t *testing.T) (*App, *App, string, string, func()) {
 	}
 	ed := NewAppForWindowTarget(app.eng, NewImageEditorWindowTarget(provider.LocalHostID, path, info.SessionID))
 	ed.SetCloseWindowHandler(func() {})
+	ed.startEditorPreviewLoad(nil)
+	waitFor(t, func() bool {
+		return ed.editorModel != nil && (ed.editorModel.ready || ed.editorModel.loadErr != "")
+	})
+	if ed.editorModel == nil || !ed.editorModel.ready {
+		t.Fatalf("editor preview failed to load: %v", ed.editorModel)
+	}
 	teardown := func() {
 		ed.Close()
 		cleanup()
@@ -150,13 +157,10 @@ func TestImageEditorWindowToolbarAndSaveFlows(t *testing.T) {
 	if ed.editorFormat != "png" || ed.editorBaseFormat != "png" || ed.editorQuality != 92 || !ed.editorKeepMeta {
 		t.Fatalf("unexpected default export settings: format=%s base=%s q=%v meta=%v", ed.editorFormat, ed.editorBaseFormat, ed.editorQuality, ed.editorKeepMeta)
 	}
-	ed.applyEditorState(preview.ImageEditorState{
-		Ops:     []imageedit.Op{{Type: "rotate", Degrees: 90}},
-		CanUndo: true,
-		Dirty:   true,
-		Width:   8,
-		Height:  12,
-	})
+	ed.editorCommand("rotate-right")
+	if ed.editorModel.actualW != 8 || ed.editorModel.actualH != 12 || !ed.editorModel.dirty() {
+		t.Fatalf("unexpected native editor state after rotate: %+v", ed.editorModel)
+	}
 	tt := ui.NewTester(ed.View, 1100, 720)
 	tt.Frame()
 	for _, label := range []string{
@@ -193,7 +197,7 @@ func TestImageEditorWindowToolbarAndSaveFlows(t *testing.T) {
 	if err != nil || cfg.Width != 8 || cfg.Height != 12 {
 		t.Fatalf("expected rotated 8x12 png, got %+v err=%v", cfg, err)
 	}
-	if ed.editorState.Dirty {
+	if ed.editorModel.dirty() {
 		t.Fatal("expected dirty state cleared after save")
 	}
 
@@ -272,7 +276,10 @@ func TestImageEditorWindowToolbarAndSaveFlows(t *testing.T) {
 	})
 
 	// Close interception with unsaved changes.
-	ed.applyEditorState(preview.ImageEditorState{Ops: []imageedit.Op{{Type: "flip", Axis: "h"}}, Dirty: true, Width: 8, Height: 12})
+	ed.editorCommand("flip-h")
+	if !ed.editorModel.dirty() {
+		t.Fatal("expected dirty state after flip")
+	}
 	e := &mygo.CloseEvent{}
 	if !ed.HandleWindowClose(e) || !e.DefaultPrevented() || !ed.editorCloseConfirm {
 		t.Fatalf("expected close to be intercepted, prevented=%v confirm=%v", e.DefaultPrevented(), ed.editorCloseConfirm)
@@ -287,7 +294,7 @@ func TestImageEditorWindowToolbarAndSaveFlows(t *testing.T) {
 
 	// Export settings modal switches format and shows mismatch hint/disabled overwrite.
 	ed.editorForceClose = false
-	ed.applyEditorState(preview.ImageEditorState{Dirty: false, Width: 8, Height: 12})
+	ed.editorModel.markSaved(ed.editorModel.snapshotOps())
 	ed.editorFormat = "png"
 	ed.editorBaseFormat = "png"
 	ed.editorExportOpen = true
@@ -374,14 +381,12 @@ func TestImageEditorWindowRendersNarrowChromeControls(t *testing.T) {
 func TestImageEditorTopBarCentersGlassControls(t *testing.T) {
 	_, ed, _, _, teardown := newTestEditorApp(t)
 	defer teardown()
-	ed.applyEditorState(preview.ImageEditorState{
-		Ops:     []imageedit.Op{{Type: "flip", Axis: "h"}},
-		CanUndo: true,
-		CanRedo: true,
-		Dirty:   true,
-		Width:   12,
-		Height:  8,
-	})
+	ed.editorCommand("flip-h")
+	ed.editorCommand("flip-v")
+	ed.editorCommand("undo")
+	if !ed.editorModel.canUndo() || !ed.editorModel.canRedo() || !ed.editorModel.dirty() {
+		t.Fatalf("expected undo/redo+dirty state, got %+v", ed.editorModel)
+	}
 	tt := ui.NewTester(ed.View, 1100, 720)
 	tt.Frame()
 	// The editor top bar uses the same 29pt optical center as the main window

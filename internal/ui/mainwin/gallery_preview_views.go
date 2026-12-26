@@ -51,6 +51,21 @@ func (a *App) viewGalleryPreviewContent(c *ui.Context, t *Tab) {
 		}
 		return
 	}
+	if pt.Plan.Kind == preview.KindNativeExcel {
+		a.viewPreviewNativeExcel(c, pt)
+		return
+	}
+	if pt.Plan.Kind == preview.KindNativeWord {
+		if pt.nativeWord == nil || pt.nativeWord.loading || (pt.nativeWord.loaded && len(pt.nativeWord.blocks) == 0 && pt.nativeWord.meta.BlockCount == 0) {
+			a.viewGalleryPreviewLoading(c)
+		} else {
+			if doc := pt.nativeWord; doc != nil {
+				doc.outlineOpen = false
+			}
+			a.viewPreviewNativeWord(c, pt)
+		}
+		return
+	}
 	if pt.Plan.Kind == preview.KindNativeImage {
 		a.viewPreviewNativeImage(c, pt, true)
 		return
@@ -61,6 +76,14 @@ func (a *App) viewGalleryPreviewContent(c *ui.Context, t *Tab) {
 	}
 	if pt.Plan.Kind == preview.KindNativePDF {
 		a.viewPreviewNativePDF(c, t, pt)
+		return
+	}
+	if pt.Plan.Kind == preview.KindNativeAudio {
+		a.viewPreviewNativeAudio(c, pt)
+		return
+	}
+	if pt.Plan.Kind == preview.KindNativeTable {
+		a.viewPreviewNativeTable(c, nil, pt)
 		return
 	}
 	if pt.needsWebView() {

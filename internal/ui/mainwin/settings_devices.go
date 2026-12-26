@@ -109,8 +109,8 @@ func (a *App) viewSettingsDevices(c *ui.Context) {
 					a.viewSettingsDeviceRow(c, item)
 				}
 				if remoteCount == 0 {
-					ui.Box(c).FillWidth().Padding(12, 10).Radius(8).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-						ui.Text(c, a.t("settings.devices_no_remote")).FontSize(11.5).TextColor(p.TextMuted)
+					ui.Box(c).FillWidth().Padding(8, 18, 4, 18).Children(func() {
+						ui.Text(c, a.t("settings.devices_no_remote")).FontSize(12).TextColor(p.TextMuted)
 					})
 				}
 			})
@@ -121,7 +121,7 @@ func (a *App) viewSettingsDevices(c *ui.Context) {
 func (a *App) viewSettingsDeviceRow(c *ui.Context, device engine.HostDevice) {
 	p := a.palette
 	row := ui.Row(c.Key("settings-device:"+string(device.ID))).FillWidth().Height(58).Padding(8, 11).Gap(10).
-		AlignItems(ui.Center).Radius(9).Background(p.BgCanvas).Border(1, p.BorderSubtle)
+		AlignItems(ui.Center).Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder)
 	if row.Hovered() {
 		row.Border(1, p.BorderStrong)
 	}
