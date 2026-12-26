@@ -31,6 +31,8 @@ type Options struct {
 	// StagingDir holds local copy-on-write files for writable handles. When
 	// empty, staged write handles are unavailable (whole-file WriteFile still works).
 	StagingDir string
+	// ReadOnly forces the mount to reject all mutations even if the provider is writable.
+	ReadOnly bool
 }
 
 // Stats is a point-in-time snapshot of mount cache and retry counters.
@@ -63,12 +65,13 @@ type FS struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	stagingDir   string
-	stagingQuota int64
-	stagingMu    sync.Mutex
-	stagingUsage int64
-	activeWrites map[*WriteHandle]struct{}
-	recovered    []StagingRecord
+	forceReadOnly bool
+	stagingDir    string
+	stagingQuota  int64
+	stagingMu     sync.Mutex
+	stagingUsage  int64
+	activeWrites  map[*WriteHandle]struct{}
+	recovered     []StagingRecord
 
 	now       func() time.Time
 	retries   atomic.Uint64
@@ -87,18 +90,19 @@ func New(opts Options) (*FS, error) {
 	cfg := normalizeConfig(opts.Config)
 	ctx, cancel := context.WithCancel(context.Background())
 	fs := &FS{
-		p:            opts.Provider,
-		cfg:          cfg,
-		mapper:       mapper,
-		meta:         newMetaCache(cfg.MaxMetaEntries, cfg.MaxMetaBytes),
-		chunks:       newChunkCache(cfg.MaxChunkBytes),
-		sem:          make(chan struct{}, cfg.MaxConcurrent),
-		ctx:          ctx,
-		cancel:       cancel,
-		now:          time.Now,
-		stagingDir:   strings.TrimSpace(opts.StagingDir),
-		stagingQuota: cfg.StagingQuotaBytes,
-		activeWrites: make(map[*WriteHandle]struct{}),
+		p:             opts.Provider,
+		cfg:           cfg,
+		mapper:        mapper,
+		meta:          newMetaCache(cfg.MaxMetaEntries, cfg.MaxMetaBytes),
+		chunks:        newChunkCache(cfg.MaxChunkBytes),
+		sem:           make(chan struct{}, cfg.MaxConcurrent),
+		ctx:           ctx,
+		cancel:        cancel,
+		now:           time.Now,
+		forceReadOnly: opts.ReadOnly,
+		stagingDir:    strings.TrimSpace(opts.StagingDir),
+		stagingQuota:  cfg.StagingQuotaBytes,
+		activeWrites:  make(map[*WriteHandle]struct{}),
 	}
 	if err := fs.initStaging(); err != nil {
 		cancel()

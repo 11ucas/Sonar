@@ -42,11 +42,15 @@ sonar mount <device> <mountpoint>
 # 只挂载设备下的某个子路径
 sonar mount "<device>:/photos/2026" <mountpoint>
 
+# 强制只读挂载（默认在 provider 可写时开启可写挂载）
+sonar mount --read-only <device> <mountpoint>
+
 # 也可直接使用独立 helper 二进制
 sonar-mount mount <device> <mountpoint>
 ```
 
 - `mountpoint` 必须是已存在的目录，且不能是文件系统根目录。
+- 挂载默认跟随 provider 能力：可写设备默认允许写入（本地暂存 + 提交），只读连接自动只读；`--read-only` 可强制只读。
 - 主开关关闭时命令会明确拒绝并提示先到「设置 → 挂载」开启。
 - 设备名为模糊匹配：优先精确匹配设备 ID，其次忽略大小写匹配显示名称；重名时需使用设备 ID。
 

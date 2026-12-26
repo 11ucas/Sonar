@@ -23,6 +23,7 @@ type stubProvider struct {
 	kind       string
 	online     bool
 	readable   bool
+	writable   bool
 	connectErr error
 	connects   int
 }
@@ -33,7 +34,7 @@ func (p *stubProvider) Kind() string            { return p.kind }
 func (p *stubProvider) HomeDir() string         { return "/" }
 func (p *stubProvider) Online() bool            { return p.online }
 func (p *stubProvider) Capabilities() provider.Capabilities {
-	return provider.Capabilities{Readable: p.readable, Writable: false}
+	return provider.Capabilities{Readable: p.readable, Writable: p.writable}
 }
 func (p *stubProvider) Connect(context.Context) error {
 	p.connects++
@@ -514,5 +515,36 @@ func TestUnmountAllRemovesStatesAndReportsErrors(t *testing.T) {
 	}
 	if _, lerr := LoadState(dir, mp1); lerr != nil {
 		t.Fatalf("failed unmount removed state: %v", lerr)
+	}
+}
+
+func TestMountWritableDefaultsAndReadOnlyFlag(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataDir)
+	mp := t.TempDir()
+	providerWritable := &stubProvider{kind: "daemon", online: true, readable: true, writable: true}
+	resolver := &fakeResolver{host: ResolvedHost{ID: "daemon-w", Name: "Writable", Kind: "daemon", Provider: providerWritable}}
+	platform := &fakePlatform{}
+	deps, _, stderr := baseDeps(t, true, resolver, platform)
+	if code := RunContext(context.Background(), []string{"mount", "daemon-w:/docs", mp}, deps); code != 0 {
+		t.Fatalf("writable mount code=%d stderr=%q", code, stderr.String())
+	}
+	if platform.mountReq == nil || platform.mountReq.FS == nil || !platform.mountReq.FS.Writable() {
+		t.Fatalf("expected writable mount request, got %+v", platform.mountReq)
+	}
+	if _, err := os.Stat(filepath.Dir(mountStagingDir(provider.HostID("daemon-w"), "/docs"))); err != nil {
+		// mountStagingDir nests under mount-staging/<hash>; New creates the leaf directory.
+		if _, lerr := os.Stat(mountStagingDir(provider.HostID("daemon-w"), "/docs")); lerr != nil {
+			t.Fatalf("staging dir not created: %v", lerr)
+		}
+	}
+	// Forced read-only mount uses a fresh FS and no write capability.
+	platform2 := &fakePlatform{}
+	deps2, _, stderr2 := baseDeps(t, true, &fakeResolver{host: ResolvedHost{ID: "daemon-w", Name: "Writable", Kind: "daemon", Provider: &stubProvider{kind: "daemon", online: true, readable: true, writable: true}}}, platform2)
+	if code := RunContext(context.Background(), []string{"mount", "--read-only", "daemon-w", mp}, deps2); code != 0 {
+		t.Fatalf("read-only mount code=%d stderr=%q", code, stderr2.String())
+	}
+	if platform2.mountReq == nil || platform2.mountReq.FS.Writable() {
+		t.Fatal("--read-only mount should force a read-only filesystem")
 	}
 }

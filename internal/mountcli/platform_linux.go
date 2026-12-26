@@ -37,11 +37,15 @@ func (linuxPlatform) Mount(ctx context.Context, req MountRequest) error {
 	}
 	root := &fuseNode{mfs: req.FS, path: "/"}
 	timeout := time.Second
+	mountOpts := []string{}
+	if !req.FS.Writable() {
+		mountOpts = append(mountOpts, "ro")
+	}
 	opts := &fs.Options{
 		MountOptions: fuse.MountOptions{
 			FsName:        "sonar@" + req.Device,
 			Name:          "sonar",
-			Options:       []string{"ro"},
+			Options:       mountOpts,
 			DisableXAttrs: true,
 			MaxWrite:      1 << 20,
 		},
@@ -70,10 +74,14 @@ func (linuxPlatform) Mount(ctx context.Context, req MountRequest) error {
 	}()
 	select {
 	case <-ctx.Done():
+		flushErr := req.FS.FlushWrites(context.Background())
 		unmountErr := server.Unmount()
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
+		}
+		if flushErr != nil {
+			return fmt.Errorf("mount: flush staged writes before unmount: %w", flushErr)
 		}
 		if unmountErr != nil && !errors.Is(unmountErr, syscall.ENOENT) {
 			return unmountErr
@@ -122,6 +130,12 @@ var (
 	_ fs.NodeOpener    = (*fuseNode)(nil)
 	_ fs.NodeStatfser  = (*fuseNode)(nil)
 	_ fs.NodeOpendirer = (*fuseNode)(nil)
+	_ fs.NodeCreater   = (*fuseNode)(nil)
+	_ fs.NodeMkdirer   = (*fuseNode)(nil)
+	_ fs.NodeUnlinker  = (*fuseNode)(nil)
+	_ fs.NodeRmdirer   = (*fuseNode)(nil)
+	_ fs.NodeRenamer   = (*fuseNode)(nil)
+	_ fs.NodeSetattrer = (*fuseNode)(nil)
 )
 
 func validChildName(name string) bool {
@@ -143,7 +157,17 @@ func (n *fuseNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) 
 	return child, 0
 }
 
-func (n *fuseNode) Getattr(ctx context.Context, _ fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+func (n *fuseNode) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	if h, ok := f.(*fuseWriteHandle); ok && h != nil && h.wh != nil {
+		attr := fuse.Attr{Mode: syscall.S_IFREG | 0o444, Nlink: 1, Size: uint64(h.wh.Size()), Blksize: 4096}
+		if entry, err := n.mfs.Stat(ctx, n.path); err == nil {
+			fillFUSEAttr(&attr, entry)
+			attr.Size = uint64(h.wh.Size())
+			attr.Blocks = (attr.Size + 511) / 512
+		}
+		out.Attr = attr
+		return 0
+	}
 	entry, err := n.mfs.Stat(ctx, n.path)
 	if err != nil {
 		return errnoFromError(err)
@@ -172,14 +196,158 @@ func (n *fuseNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 }
 
 func (n *fuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
-	if flags&syscall.O_ACCMODE != syscall.O_RDONLY || flags&(syscall.O_WRONLY|syscall.O_RDWR) != 0 {
+	needWrite := flags&syscall.O_ACCMODE != syscall.O_RDONLY || flags&syscall.O_TRUNC != 0
+	if !needWrite {
+		file, err := n.mfs.Open(ctx, n.path)
+		if err != nil {
+			return nil, 0, errnoFromError(err)
+		}
+		return &fuseFileHandle{file: file}, 0, 0
+	}
+	if !n.mfs.Writable() {
 		return nil, 0, syscall.EROFS
 	}
-	file, err := n.mfs.Open(ctx, n.path)
+	wh, err := n.mfs.OpenWrite(ctx, n.path, mountfs.OpenWriteOptions{Truncate: flags&syscall.O_TRUNC != 0})
 	if err != nil {
 		return nil, 0, errnoFromError(err)
 	}
-	return &fuseFileHandle{file: file}, 0, 0
+	return &fuseWriteHandle{wh: wh}, 0, 0
+}
+
+func (n *fuseNode) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+	if !validChildName(name) {
+		return nil, nil, 0, syscall.EINVAL
+	}
+	if !n.mfs.Writable() {
+		return nil, nil, 0, syscall.EROFS
+	}
+	childPath := path.Join(n.path, name)
+	wh, err := n.mfs.OpenWrite(ctx, childPath, mountfs.OpenWriteOptions{Create: true, Exclusive: true, Truncate: true})
+	if err != nil {
+		return nil, nil, 0, errnoFromError(err)
+	}
+	entry := provider.Entry{IsDir: false, Size: 0, ModTime: time.Now()}
+	fillFUSEAttr(&out.Attr, entry)
+	child := n.NewInode(ctx, &fuseNode{mfs: n.mfs, path: childPath}, fs.StableAttr{Mode: syscall.S_IFREG, Ino: fuseInodeNumber(childPath)})
+	return child, &fuseWriteHandle{wh: wh}, 0, 0
+}
+
+func (n *fuseNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	if !validChildName(name) {
+		return nil, syscall.EINVAL
+	}
+	if !n.mfs.Writable() {
+		return nil, syscall.EROFS
+	}
+	childPath := path.Join(n.path, name)
+	if err := n.mfs.Mkdir(ctx, childPath); err != nil {
+		return nil, errnoFromError(err)
+	}
+	fillFUSEAttr(&out.Attr, provider.Entry{IsDir: true, ModTime: time.Now()})
+	child := n.NewInode(ctx, &fuseNode{mfs: n.mfs, path: childPath}, fs.StableAttr{Mode: syscall.S_IFDIR, Ino: fuseInodeNumber(childPath)})
+	return child, 0
+}
+
+func (n *fuseNode) Unlink(ctx context.Context, name string) syscall.Errno {
+	if !validChildName(name) {
+		return syscall.EINVAL
+	}
+	if !n.mfs.Writable() {
+		return syscall.EROFS
+	}
+	childPath := path.Join(n.path, name)
+	entry, err := n.mfs.Stat(ctx, childPath)
+	if err != nil {
+		return errnoFromError(err)
+	}
+	if entry.IsDir {
+		return syscall.EISDIR
+	}
+	if err := n.mfs.Remove(ctx, childPath); err != nil {
+		return errnoFromError(err)
+	}
+	return 0
+}
+
+func (n *fuseNode) Rmdir(ctx context.Context, name string) syscall.Errno {
+	if !validChildName(name) {
+		return syscall.EINVAL
+	}
+	if !n.mfs.Writable() {
+		return syscall.EROFS
+	}
+	childPath := path.Join(n.path, name)
+	entry, err := n.mfs.Stat(ctx, childPath)
+	if err != nil {
+		return errnoFromError(err)
+	}
+	if !entry.IsDir {
+		return syscall.ENOTDIR
+	}
+	if err := n.mfs.Remove(ctx, childPath); err != nil {
+		return errnoFromError(err)
+	}
+	return 0
+}
+
+func (n *fuseNode) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
+	if flags != 0 {
+		return syscall.EOPNOTSUPP
+	}
+	if !validChildName(name) || !validChildName(newName) {
+		return syscall.EINVAL
+	}
+	if !n.mfs.Writable() {
+		return syscall.EROFS
+	}
+	parent, ok := newParent.(*fuseNode)
+	if !ok || parent == nil || parent.mfs != n.mfs {
+		return syscall.EXDEV
+	}
+	oldPath := path.Join(n.path, name)
+	newPath := path.Join(parent.path, newName)
+	if err := n.mfs.Rename(ctx, oldPath, newPath); err != nil {
+		return errnoFromError(err)
+	}
+	return 0
+}
+
+func (n *fuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	size, hasSize := in.GetSize()
+	if !hasSize {
+		return 0
+	}
+	var wh *mountfs.WriteHandle
+	owned := false
+	if h, ok := f.(*fuseWriteHandle); ok && h != nil && h.wh != nil {
+		wh = h.wh
+	} else {
+		if !n.mfs.Writable() {
+			return syscall.EROFS
+		}
+		opened, err := n.mfs.OpenWrite(ctx, n.path, mountfs.OpenWriteOptions{})
+		if err != nil {
+			return errnoFromError(err)
+		}
+		wh = opened
+		owned = true
+	}
+	if err := wh.Truncate(ctx, int64(size)); err != nil {
+		if owned {
+			_ = wh.Discard()
+		}
+		return errnoFromError(err)
+	}
+	if owned {
+		if err := wh.Close(ctx); err != nil {
+			return errnoFromError(err)
+		}
+	}
+	if entry, err := n.mfs.Stat(ctx, n.path); err == nil {
+		fillFUSEAttr(&out.Attr, entry)
+	}
+	out.Attr.Size = uint64(wh.Size())
+	return 0
 }
 
 func (n *fuseNode) Statfs(_ context.Context, out *fuse.StatfsOut) syscall.Errno {
@@ -220,6 +388,67 @@ func (h *fuseFileHandle) Read(ctx context.Context, dest []byte, off int64) (fuse
 func (h *fuseFileHandle) Release(context.Context) syscall.Errno {
 	if h != nil && h.file != nil {
 		_ = h.file.Close()
+	}
+	return 0
+}
+
+type fuseWriteHandle struct {
+	wh *mountfs.WriteHandle
+}
+
+var (
+	_ fs.FileReader   = (*fuseWriteHandle)(nil)
+	_ fs.FileWriter   = (*fuseWriteHandle)(nil)
+	_ fs.FileFlusher  = (*fuseWriteHandle)(nil)
+	_ fs.FileFsyncer  = (*fuseWriteHandle)(nil)
+	_ fs.FileReleaser = (*fuseWriteHandle)(nil)
+)
+
+func (h *fuseWriteHandle) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
+	if h == nil || h.wh == nil {
+		return nil, syscall.EBADF
+	}
+	data, err := h.wh.Read(ctx, off, len(dest))
+	if err != nil {
+		return nil, errnoFromError(err)
+	}
+	if len(data) == 0 {
+		return fuse.ReadResultData(nil), 0
+	}
+	return fuse.ReadResultData(data), 0
+}
+
+func (h *fuseWriteHandle) Write(ctx context.Context, data []byte, off int64) (uint32, syscall.Errno) {
+	if h == nil || h.wh == nil {
+		return 0, syscall.EBADF
+	}
+	n, err := h.wh.WriteAt(ctx, data, off)
+	if err != nil {
+		return uint32(n), errnoFromError(err)
+	}
+	return uint32(n), 0
+}
+
+func (h *fuseWriteHandle) Flush(ctx context.Context) syscall.Errno {
+	if h == nil || h.wh == nil {
+		return syscall.EBADF
+	}
+	if err := h.wh.Flush(ctx); err != nil {
+		return errnoFromError(err)
+	}
+	return 0
+}
+
+func (h *fuseWriteHandle) Fsync(ctx context.Context, _ uint32) syscall.Errno {
+	return h.Flush(ctx)
+}
+
+func (h *fuseWriteHandle) Release(ctx context.Context) syscall.Errno {
+	if h == nil || h.wh == nil {
+		return 0
+	}
+	if err := h.wh.Close(ctx); err != nil {
+		return errnoFromError(err)
 	}
 	return 0
 }
@@ -287,6 +516,12 @@ func errnoFromError(err error) syscall.Errno {
 		return syscall.EINVAL
 	case errors.Is(err, provider.ErrReadOnly):
 		return syscall.EROFS
+	case errors.Is(err, mountfs.ErrNoSpace):
+		return syscall.ENOSPC
+	case errors.Is(err, mountfs.ErrNoStaging):
+		return syscall.EROFS
+	case errors.Is(err, mountfs.ErrConflict):
+		return syscall.EEXIST
 	case errors.Is(err, provider.ErrUnsupported):
 		return syscall.EOPNOTSUPP
 	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, provider.ErrHostOffline):

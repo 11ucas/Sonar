@@ -39,7 +39,10 @@ func (windowsPlatform) Mount(ctx context.Context, req MountRequest) error {
 	}
 	wfs := newWindowsFS(req.FS)
 	host := fuse.NewFileSystemHost(wfs)
-	opts := []string{"-o", "ro"}
+	opts := []string{}
+	if !req.FS.Writable() {
+		opts = append(opts, "-o", "ro")
+	}
 	done := make(chan error, 1)
 	go func() {
 		defer func() {
@@ -104,13 +107,14 @@ type windowsFS struct {
 	mu         sync.Mutex
 	nextHandle uint64
 	files      map[uint64]*mountfs.File
+	writeFiles map[uint64]*mountfs.WriteHandle
 
 	mounted   chan struct{}
 	mountOnce sync.Once
 }
 
 func newWindowsFS(mfs *mountfs.FS) *windowsFS {
-	return &windowsFS{mfs: mfs, files: make(map[uint64]*mountfs.File), mounted: make(chan struct{})}
+	return &windowsFS{mfs: mfs, files: make(map[uint64]*mountfs.File), writeFiles: make(map[uint64]*mountfs.WriteHandle), mounted: make(chan struct{})}
 }
 
 func (w *windowsFS) Init() {
@@ -174,7 +178,11 @@ func winFuseErrno(err error) int {
 		return fuse.EROFS
 	case errors.Is(err, provider.ErrUnsupported):
 		return fuse.ENOTSUP
-	case errors.Is(err, provider.ErrConflict):
+	case errors.Is(err, mountfs.ErrNoSpace):
+		return fuse.ENOSPC
+	case errors.Is(err, mountfs.ErrNoStaging):
+		return fuse.EROFS
+	case errors.Is(err, mountfs.ErrConflict):
 		return fuse.EEXIST
 	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, provider.ErrHostOffline):
 		return fuse.EIO
@@ -219,17 +227,48 @@ func (w *windowsFS) Opendir(path string) (int, uint64) {
 }
 
 func (w *windowsFS) Open(path string, flags int) (int, uint64) {
-	if flags&fuse.O_ACCMODE != fuse.O_RDONLY {
+	needWrite := flags&fuse.O_ACCMODE != fuse.O_RDONLY || flags&fuse.O_TRUNC != 0
+	if !needWrite {
+		file, err := w.mfs.Open(context.Background(), winVirtualPath(path))
+		if err != nil {
+			return -winFuseErrno(err), 0
+		}
+		w.mu.Lock()
+		w.nextHandle++
+		handle := w.nextHandle
+		w.files[handle] = file
+		w.mu.Unlock()
+		return 0, handle
+	}
+	if !w.mfs.Writable() {
 		return -fuse.EROFS, 0
 	}
-	file, err := w.mfs.Open(context.Background(), winVirtualPath(path))
+	wh, err := w.mfs.OpenWrite(context.Background(), winVirtualPath(path), mountfs.OpenWriteOptions{
+		Create: flags&fuse.O_CREAT != 0, Truncate: flags&fuse.O_TRUNC != 0,
+	})
 	if err != nil {
 		return -winFuseErrno(err), 0
 	}
 	w.mu.Lock()
 	w.nextHandle++
 	handle := w.nextHandle
-	w.files[handle] = file
+	w.writeFiles[handle] = wh
+	w.mu.Unlock()
+	return 0, handle
+}
+
+func (w *windowsFS) Create(path string, flags int, mode uint32) (int, uint64) {
+	if !w.mfs.Writable() {
+		return -fuse.EROFS, 0
+	}
+	wh, err := w.mfs.OpenWrite(context.Background(), winVirtualPath(path), mountfs.OpenWriteOptions{Create: true, Exclusive: true, Truncate: true})
+	if err != nil {
+		return -winFuseErrno(err), 0
+	}
+	w.mu.Lock()
+	w.nextHandle++
+	handle := w.nextHandle
+	w.writeFiles[handle] = wh
 	w.mu.Unlock()
 	return 0, handle
 }
@@ -237,11 +276,18 @@ func (w *windowsFS) Open(path string, flags int) (int, uint64) {
 func (w *windowsFS) Read(path string, buff []byte, ofst int64, fh uint64) int {
 	w.mu.Lock()
 	file := w.files[fh]
+	wh := w.writeFiles[fh]
 	w.mu.Unlock()
-	if file == nil {
+	var data []byte
+	var err error
+	switch {
+	case file != nil:
+		data, err = file.Read(context.Background(), ofst, len(buff))
+	case wh != nil:
+		data, err = wh.Read(context.Background(), ofst, len(buff))
+	default:
 		return -fuse.EBADF
 	}
-	data, err := file.Read(context.Background(), ofst, len(buff))
 	if err != nil {
 		return -winFuseErrno(err)
 	}
@@ -249,21 +295,153 @@ func (w *windowsFS) Read(path string, buff []byte, ofst int64, fh uint64) int {
 	return len(data)
 }
 
-func (w *windowsFS) Release(_ string, fh uint64) int {
+func (w *windowsFS) Write(path string, buff []byte, ofst int64, fh uint64) int {
 	w.mu.Lock()
-	file := w.files[fh]
-	delete(w.files, fh)
+	wh := w.writeFiles[fh]
 	w.mu.Unlock()
-	if file != nil {
-		_ = file.Close()
+	if wh == nil {
+		return -fuse.EBADF
+	}
+	n, err := wh.WriteAt(context.Background(), buff, ofst)
+	if err != nil {
+		return -winFuseErrno(err)
+	}
+	return n
+}
+
+func (w *windowsFS) Truncate(path string, size int64, fh uint64) int {
+	w.mu.Lock()
+	wh := w.writeFiles[fh]
+	w.mu.Unlock()
+	if wh != nil {
+		if err := wh.Truncate(context.Background(), size); err != nil {
+			return -winFuseErrno(err)
+		}
+		return 0
+	}
+	if !w.mfs.Writable() {
+		return -fuse.EROFS
+	}
+	opened, err := w.mfs.OpenWrite(context.Background(), winVirtualPath(path), mountfs.OpenWriteOptions{})
+	if err != nil {
+		return -winFuseErrno(err)
+	}
+	if err := opened.Truncate(context.Background(), size); err != nil {
+		_ = opened.Discard()
+		return -winFuseErrno(err)
+	}
+	if err := opened.Close(context.Background()); err != nil {
+		return -winFuseErrno(err)
 	}
 	return 0
 }
 
-func (w *windowsFS) Flush(string, uint64) int          { return 0 }
-func (w *windowsFS) Fsync(string, bool, uint64) int    { return 0 }
-func (w *windowsFS) Releasedir(string, uint64) int     { return 0 }
-func (w *windowsFS) Fsyncdir(string, bool, uint64) int { return 0 }
+func (w *windowsFS) Mkdir(path string, mode uint32) int {
+	if !w.mfs.Writable() {
+		return -fuse.EROFS
+	}
+	if err := w.mfs.Mkdir(context.Background(), winVirtualPath(path)); err != nil {
+		return -winFuseErrno(err)
+	}
+	return 0
+}
+
+func (w *windowsFS) Unlink(path string) int {
+	if !w.mfs.Writable() {
+		return -fuse.EROFS
+	}
+	v := winVirtualPath(path)
+	entry, err := w.mfs.Stat(context.Background(), v)
+	if err != nil {
+		return -winFuseErrno(err)
+	}
+	if entry.IsDir {
+		return -fuse.EISDIR
+	}
+	if err := w.mfs.Remove(context.Background(), v); err != nil {
+		return -winFuseErrno(err)
+	}
+	return 0
+}
+
+func (w *windowsFS) Rmdir(path string) int {
+	if !w.mfs.Writable() {
+		return -fuse.EROFS
+	}
+	v := winVirtualPath(path)
+	entry, err := w.mfs.Stat(context.Background(), v)
+	if err != nil {
+		return -winFuseErrno(err)
+	}
+	if !entry.IsDir {
+		return -fuse.ENOTDIR
+	}
+	if err := w.mfs.Remove(context.Background(), v); err != nil {
+		return -winFuseErrno(err)
+	}
+	return 0
+}
+
+func (w *windowsFS) Rename(oldpath string, newpath string) int {
+	if !w.mfs.Writable() {
+		return -fuse.EROFS
+	}
+	if err := w.mfs.Rename(context.Background(), winVirtualPath(oldpath), winVirtualPath(newpath)); err != nil {
+		return -winFuseErrno(err)
+	}
+	return 0
+}
+
+func (w *windowsFS) Flush(_ string, fh uint64) int {
+	w.mu.Lock()
+	wh := w.writeFiles[fh]
+	w.mu.Unlock()
+	if wh == nil {
+		return 0
+	}
+	if err := wh.Flush(context.Background()); err != nil {
+		return -winFuseErrno(err)
+	}
+	return 0
+}
+
+func (w *windowsFS) Fsync(_ string, _ bool, fh uint64) int {
+	w.mu.Lock()
+	wh := w.writeFiles[fh]
+	w.mu.Unlock()
+	if wh == nil {
+		return 0
+	}
+	if err := wh.Flush(context.Background()); err != nil {
+		return -winFuseErrno(err)
+	}
+	return 0
+}
+
+func (w *windowsFS) Release(_ string, fh uint64) int {
+	w.mu.Lock()
+	file := w.files[fh]
+	delete(w.files, fh)
+	wh := w.writeFiles[fh]
+	delete(w.writeFiles, fh)
+	w.mu.Unlock()
+	if file != nil {
+		_ = file.Close()
+	}
+	if wh != nil {
+		if err := wh.Close(context.Background()); err != nil {
+			return -winFuseErrno(err)
+		}
+	}
+	return 0
+}
+
+func (w *windowsFS) Access(string, uint32) int           { return 0 }
+func (w *windowsFS) Chmod(string, uint32) int            { return 0 }
+func (w *windowsFS) Chown(string, uint32, uint32) int    { return 0 }
+func (w *windowsFS) Utimens(string, []fuse.Timespec) int { return 0 }
+func (w *windowsFS) Releasedir(string, uint64) int       { return 0 }
+func (w *windowsFS) Fsyncdir(string, bool, uint64) int   { return 0 }
 
 func (w *windowsFS) Statfs(_ string, stat *fuse.Statfs_t) int {
 	stat.Bsize = 4096
