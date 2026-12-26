@@ -87,8 +87,13 @@ func (a *App) previewPlanForEntry(ent provider.Entry, plan preview.Plan) preview
 		plan.Kind = preview.KindNativeExcel
 		plan.URL = ""
 		plan.Editable = false
+		return plan
+	case "sonar.word":
+		if ent.IsDir || ent.Path == "" {
+			return plan
+		}
+		plan.Kind = preview.KindNativeWord
 		plan.URL = ""
-		plan.Editable = false
 		return plan
 	default:
 		return plan

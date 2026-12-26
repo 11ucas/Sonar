@@ -55,6 +55,18 @@ func (a *App) viewGalleryPreviewContent(c *ui.Context, t *Tab) {
 		a.viewPreviewNativeExcel(c, pt)
 		return
 	}
+	if pt.Plan.Kind == preview.KindNativeWord {
+		if pt.nativeWord == nil || pt.nativeWord.loading || (pt.nativeWord.loaded && len(pt.nativeWord.blocks) == 0 && pt.nativeWord.meta.BlockCount == 0) {
+			a.viewGalleryPreviewLoading(c)
+		} else {
+			if doc := pt.nativeWord; doc != nil {
+				doc.outlineAutoDone = true
+				doc.outlineOpen = false
+			}
+			a.viewPreviewNativeWord(c, pt)
+		}
+		return
+	}
 	if pt.Plan.Kind == preview.KindNativeImage {
 		a.viewPreviewNativeImage(c, pt, true)
 		return

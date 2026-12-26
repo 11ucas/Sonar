@@ -5,7 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
+	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -145,67 +146,45 @@ func wordTestResolve(t *testing.T, mgr *Manager, reg *provider.Registry, p strin
 	return mgr.Resolve(ent)
 }
 
-func wordTestGet(t *testing.T, mgr *Manager, plan Plan, apiPath string) *http.Response {
-	t.Helper()
-	sep := "?"
-	if strings.Contains(apiPath, "?") {
-		sep = "&"
-	}
-	u := mgr.BaseURL() + apiPath + sep + "nonce=" + mgr.sessionNonce + "&file=" + plan.Token
-	resp, err := http.Get(u)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return resp
-}
-
-func TestWordPreviewRoutingParsingAndAPI(t *testing.T) {
+func TestWordPreviewTypedOpenParseAndImage(t *testing.T) {
 	tmp := t.TempDir()
-	docx := writeTestDocx(t, tmp, "report.docx", wordTestFixtureFiles())
+	files := wordTestFixtureFiles()
+	files["word/media/image2.tif"] = []byte("TIFFDATA")
+	files["word/_rels/document.xml.rels"] = []byte(strings.Replace(string(files["word/_rels/document.xml.rels"]),
+		"</Relationships>",
+		`  <Relationship Id="rIdTiff" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image2.tif"/>
+</Relationships>`, 1))
+	docx := writeTestDocx(t, tmp, "report.docx", files)
 	mgr, reg := newWordTestManager(t)
 	plan := wordTestResolve(t, mgr, reg, docx)
-	if plan.Kind != KindWebView || plan.PluginID != "sonar.word" || plan.Editable {
+	if plan.Kind != KindWebView || plan.PluginID != "sonar.word" || plan.Editable || plan.Token == "" {
 		t.Fatalf("unexpected plan: %+v", plan)
 	}
 	if !IsReadonlyDataPlugin("sonar.word") {
-		t.Fatal("sonar.word should be a readonly data plugin")
+		t.Fatal("sonar.word should remain a readonly data plugin")
 	}
 
-	// Plugin entry page and CSP.
-	resp, err := http.Get(plan.URL)
+	// The retired HTTP endpoints and plugin page are gone.
+	if resp, err := http.Get(mgr.BaseURL() + "/api/word/meta?nonce=" + mgr.sessionNonce + "&file=" + plan.Token); err != nil {
+		t.Fatal(err)
+	} else {
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("removed /api/word/meta status = %d, want 404", resp.StatusCode)
+		}
+	}
+
+	res, err := mgr.OpenWord(plan.Token, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	htmlBytes, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("plugin HTML status = %d", resp.StatusCode)
-	}
-	html := string(htmlBytes)
-	for _, want := range []string{"getWordBlocks", "wordImageURL", "setToolbar", "word-find", "w-table", "textContent"} {
-		if !strings.Contains(html, want) {
-			t.Fatalf("word plugin HTML missing %q", want)
-		}
-	}
-	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "default-src 'self'") {
-		t.Fatalf("unexpected CSP: %q", resp.Header.Get("Content-Security-Policy"))
-	}
-
-	// Meta endpoint.
-	resp = wordTestGet(t, mgr, plan, "/api/word/meta")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("meta status = %d", resp.StatusCode)
-	}
-	var meta WordMetaResponse
-	if err := json.NewDecoder(resp.Body).Decode(&meta); err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
+	meta := res.Meta
+	blocks := res.Blocks
 	if meta.Title != "Test Doc" || meta.Author != "Tester" || meta.Format != "DOCX" {
 		t.Fatalf("unexpected meta metadata: %+v", meta)
 	}
-	if meta.BlockCount != 10 || meta.Truncated {
-		t.Fatalf("unexpected block count/truncated: %+v", meta)
+	if meta.BlockCount != 10 || meta.Truncated || len(blocks) != meta.BlockCount {
+		t.Fatalf("unexpected block count/truncated: %+v len=%d", meta, len(blocks))
 	}
 	if meta.Page.Width != 794 || meta.Page.Height != 1123 || meta.Page.MarginLeft != 120 || meta.Page.MarginTop != 96 {
 		t.Fatalf("unexpected page setup: %+v", meta.Page)
@@ -220,24 +199,6 @@ func TestWordPreviewRoutingParsingAndAPI(t *testing.T) {
 		t.Fatalf("unexpected stats: %+v", meta)
 	}
 
-	// Pagination.
-	resp = wordTestGet(t, mgr, plan, "/api/word/blocks?offset=0&limit=3")
-	var page1 WordBlocksResponse
-	_ = json.NewDecoder(resp.Body).Decode(&page1)
-	resp.Body.Close()
-	if page1.Total != meta.BlockCount || len(page1.Blocks) != 3 || !page1.HasMore {
-		t.Fatalf("unexpected first page: total=%d len=%d hasMore=%v", page1.Total, len(page1.Blocks), page1.HasMore)
-	}
-
-	resp = wordTestGet(t, mgr, plan, "/api/word/blocks?offset=0&limit=500")
-	var all WordBlocksResponse
-	_ = json.NewDecoder(resp.Body).Decode(&all)
-	resp.Body.Close()
-	if len(all.Blocks) != meta.BlockCount || all.HasMore {
-		t.Fatalf("unexpected all blocks: len=%d hasMore=%v", len(all.Blocks), all.HasMore)
-	}
-	blocks := all.Blocks
-
 	// Heading paragraph.
 	p0 := blocks[0].Paragraph
 	if p0 == nil || p0.Heading != 1 || len(p0.Runs) == 0 || p0.Runs[0].Text != "Introduction" || !p0.Runs[0].Bold || p0.Runs[0].FontSize != 16 || p0.Runs[0].Color != "#1F4E79" {
@@ -247,7 +208,7 @@ func TestWordPreviewRoutingParsingAndAPI(t *testing.T) {
 		t.Fatalf("heading should inherit Normal/docDefaults spacing: margin=%d line=%v", p0.MarginBottom, p0.LineHeight)
 	}
 	if len(p0.Bookmarks) != 1 || p0.Bookmarks[0] != "intro" {
-		t.Fatalf("unexpected bookmarks on paragraph: %+v", p0.Bookmarks)
+		t.Fatalf("unexpected bookmarks on paragraph: %+v", p0)
 	}
 
 	// Styled, linked, tracked-change and line-break paragraph.
@@ -345,47 +306,31 @@ func TestWordPreviewRoutingParsingAndAPI(t *testing.T) {
 		t.Fatalf("unexpected last heading: %+v", lastHeading)
 	}
 
-	// Image endpoint + auth + traversal rejection.
-	resp = wordTestGet(t, mgr, plan, "/api/word/image?id=rIdImg")
-	imgBytes, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || string(imgBytes) != "PNGDATA" || resp.Header.Get("Content-Type") != "image/png" {
-		t.Fatalf("image response status=%d type=%q body=%q", resp.StatusCode, resp.Header.Get("Content-Type"), string(imgBytes))
+	// Typed image reads and error classification.
+	imgData, err := mgr.ReadWordImage(plan.Token, "rIdImg")
+	if err != nil || string(imgData.Data) != "PNGDATA" || imgData.Mime != "image/png" {
+		t.Fatalf("image read: data=%q mime=%q err=%v", imgData.Data, imgData.Mime, err)
 	}
-	for _, badID := range []string{"rIdEvil", "missing", "../secret.png"} {
-		resp = wordTestGet(t, mgr, plan, "/api/word/image?id="+badID)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusNotFound {
-			t.Fatalf("image id %q status = %d, want 404", badID, resp.StatusCode)
+	for _, badID := range []string{"rIdEvil", "missing", "../secret.png", ""} {
+		if _, err := mgr.ReadWordImage(plan.Token, badID); !errors.Is(err, ErrWordImageNotFound) {
+			t.Fatalf("image id %q err = %v, want ErrWordImageNotFound", badID, err)
 		}
 	}
-	resp, err = http.Get(mgr.BaseURL() + "/api/word/meta?file=" + plan.Token)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := mgr.ReadWordImage(plan.Token, "rIdTiff"); !errors.Is(err, ErrWordImageUnsupported) {
+		t.Fatalf("unsupported image err = %v, want ErrWordImageUnsupported", err)
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("meta without nonce status = %d", resp.StatusCode)
+	if _, err := mgr.OpenWord("missing-token", false); !errors.Is(err, ErrWordInvalidToken) {
+		t.Fatalf("invalid token open err = %v, want ErrWordInvalidToken", err)
 	}
-	resp, err = http.Get(mgr.BaseURL() + "/api/word/image?nonce=" + mgr.sessionNonce + "&file=wrong&id=rIdImg")
-	if err != nil {
-		t.Fatal(err)
+	if _, err := mgr.ReadWordImage("missing-token", "rIdImg"); !errors.Is(err, ErrWordInvalidToken) {
+		t.Fatalf("invalid token image err = %v, want ErrWordInvalidToken", err)
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("image with bad token status = %d", resp.StatusCode)
+	if got := WordErrorCode(fmt.Errorf("wrapped: %w", &WordError{Code: "corrupt"})); got != "corrupt" {
+		t.Fatalf("WordErrorCode(wrapped) = %q", got)
 	}
 }
 
-func decodeWordError(t *testing.T, resp *http.Response) (int, map[string]string) {
-	t.Helper()
-	defer resp.Body.Close()
-	var body map[string]string
-	_ = json.NewDecoder(resp.Body).Decode(&body)
-	return resp.StatusCode, body
-}
-
-func TestWordPreviewErrorsAndTruncation(t *testing.T) {
+func TestWordPreviewErrorCodesAndTruncation(t *testing.T) {
 	tmp := t.TempDir()
 	mgr, reg := newWordTestManager(t)
 
@@ -393,38 +338,50 @@ func TestWordPreviewErrorsAndTruncation(t *testing.T) {
 	corrupt := filepath.Join(tmp, "broken.docx")
 	_ = os.WriteFile(corrupt, []byte("not a zip"), 0o644)
 	plan := wordTestResolve(t, mgr, reg, corrupt)
-	resp := wordTestGet(t, mgr, plan, "/api/word/meta")
-	status, body := decodeWordError(t, resp)
-	if status != http.StatusUnprocessableEntity || body["code"] != "corrupt" {
-		t.Fatalf("corrupt docx response status=%d body=%+v", status, body)
+	_, err := mgr.OpenWord(plan.Token, false)
+	if WordErrorCode(err) != "corrupt" || !errors.Is(err, ErrWordCorrupt) {
+		t.Fatalf("corrupt docx code = %q err=%v, want corrupt", WordErrorCode(err), err)
 	}
 
 	// OLE compound signature (encrypted OOXML or legacy .doc renamed).
 	ole := filepath.Join(tmp, "encrypted.docx")
 	_ = os.WriteFile(ole, []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0, 0, 0}, 0o644)
 	plan = wordTestResolve(t, mgr, reg, ole)
-	resp = wordTestGet(t, mgr, plan, "/api/word/meta")
-	status, body = decodeWordError(t, resp)
-	if status != http.StatusUnprocessableEntity || body["code"] != "encrypted" {
-		t.Fatalf("encrypted docx response status=%d body=%+v", status, body)
+	_, err = mgr.OpenWord(plan.Token, false)
+	if WordErrorCode(err) != "encrypted" || !errors.Is(err, ErrWordEncrypted) {
+		t.Fatalf("encrypted docx code = %q err=%v, want encrypted", WordErrorCode(err), err)
 	}
 
 	// Zip without word/document.xml.
 	missing := writeTestDocx(t, tmp, "empty.docx", map[string][]byte{"word/styles.xml": []byte("<w:styles/>")})
 	plan = wordTestResolve(t, mgr, reg, missing)
-	resp = wordTestGet(t, mgr, plan, "/api/word/meta")
-	status, body = decodeWordError(t, resp)
-	if status != http.StatusUnprocessableEntity || body["code"] != "corrupt" {
-		t.Fatalf("missing document.xml response status=%d body=%+v", status, body)
+	_, err = mgr.OpenWord(plan.Token, false)
+	if WordErrorCode(err) != "corrupt" {
+		t.Fatalf("missing document.xml code = %q err=%v, want corrupt", WordErrorCode(err), err)
 	}
 
 	// Invalid XML.
 	badXML := writeTestDocx(t, tmp, "badxml.docx", map[string][]byte{"word/document.xml": []byte("<w:document><w:body><w:p></w:body></w:document>")})
 	plan = wordTestResolve(t, mgr, reg, badXML)
-	resp = wordTestGet(t, mgr, plan, "/api/word/meta")
-	status, body = decodeWordError(t, resp)
-	if status != http.StatusUnprocessableEntity || body["code"] != "corrupt" {
-		t.Fatalf("bad XML response status=%d body=%+v", status, body)
+	_, err = mgr.OpenWord(plan.Token, false)
+	if WordErrorCode(err) != "corrupt" {
+		t.Fatalf("bad XML code = %q err=%v, want corrupt", WordErrorCode(err), err)
+	}
+
+	// Oversized document file is rejected before parsing.
+	huge := filepath.Join(tmp, "huge.docx")
+	f, err := os.Create(huge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(maxWordFileBytes + 1); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	plan = wordTestResolve(t, mgr, reg, huge)
+	_, err = mgr.OpenWord(plan.Token, false)
+	if WordErrorCode(err) != "too_large" || !errors.Is(err, ErrWordTooLarge) {
+		t.Fatalf("oversized docx code = %q err=%v, want too_large", WordErrorCode(err), err)
 	}
 
 	// Truncation cap for very long documents.
@@ -436,22 +393,60 @@ func TestWordPreviewErrorsAndTruncation(t *testing.T) {
 	sb.WriteString(`</w:body></w:document>`)
 	longDoc := writeTestDocx(t, tmp, "long.docx", map[string][]byte{"word/document.xml": []byte(sb.String())})
 	plan = wordTestResolve(t, mgr, reg, longDoc)
-	resp = wordTestGet(t, mgr, plan, "/api/word/meta")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("long doc meta status = %d", resp.StatusCode)
+	res, err := mgr.OpenWord(plan.Token, false)
+	if err != nil {
+		t.Fatal(err)
 	}
-	var meta WordMetaResponse
-	_ = json.NewDecoder(resp.Body).Decode(&meta)
-	resp.Body.Close()
-	if !meta.Truncated || meta.BlockCount != maxWordBlocks {
-		t.Fatalf("expected truncated document at %d blocks, got count=%d truncated=%v", maxWordBlocks, meta.BlockCount, meta.Truncated)
+	if !res.Meta.Truncated || res.Meta.BlockCount != maxWordBlocks || len(res.Blocks) != maxWordBlocks {
+		t.Fatalf("expected truncated document at %d blocks, got count=%d len=%d truncated=%v", maxWordBlocks, res.Meta.BlockCount, len(res.Blocks), res.Meta.Truncated)
 	}
-	resp = wordTestGet(t, mgr, plan, "/api/word/blocks?offset=0&limit=1000")
-	var page WordBlocksResponse
-	_ = json.NewDecoder(resp.Body).Decode(&page)
-	resp.Body.Close()
-	if page.Limit != maxWordBlocksPage || len(page.Blocks) != maxWordBlocksPage || !page.HasMore {
-		t.Fatalf("expected clamped block page, got limit=%d len=%d hasMore=%v", page.Limit, len(page.Blocks), page.HasMore)
+}
+
+func TestWordRemoteConfirmGate(t *testing.T) {
+	tmp := t.TempDir()
+	docx := writeTestDocx(t, tmp, "remote.docx", wordTestFixtureFiles())
+	data, err := os.ReadFile(docx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rem := &mockRemoteProvider{
+		hostID: "ssh-word",
+		files:  map[string][]byte{"/docs/report.docx": data},
+		sizes:  map[string]int64{"/docs/report.docx": RemoteAutoCacheLimit + 1024},
+	}
+	reg := provider.NewRegistry()
+	reg.Register(local.New(nil))
+	reg.Register(rem)
+	mgr, err := NewManager(reg, "", nil, "dark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+	ent, err := rem.Stat(context.Background(), "/docs/report.docx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := mgr.Resolve(ent)
+	if plan.Kind != KindWebView || plan.PluginID != "sonar.word" {
+		t.Fatalf("unexpected remote word plan: %+v", plan)
+	}
+	if _, err := mgr.OpenWord(plan.Token, false); !errors.Is(err, ErrRemoteConfirmRequired) {
+		t.Fatalf("unconfirmed remote word err = %v, want ErrRemoteConfirmRequired", err)
+	}
+	if _, err := mgr.ReadWordImage(plan.Token, "rIdImg"); !errors.Is(err, ErrRemoteConfirmRequired) {
+		t.Fatalf("unconfirmed remote word image err = %v, want ErrRemoteConfirmRequired", err)
+	}
+	res, err := mgr.OpenWord(plan.Token, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Meta.Title != "Test Doc" || len(res.Blocks) != 10 {
+		t.Fatalf("confirmed remote word result: meta=%+v blocks=%d", res.Meta, len(res.Blocks))
+	}
+	// Once confirmed, a 2-argument image read reuses the confirmation.
+	img, err := mgr.ReadWordImage(plan.Token, "rIdImg")
+	if err != nil || string(img.Data) != "PNGDATA" || img.Mime != "image/png" {
+		t.Fatalf("confirmed remote image read: data=%q mime=%q err=%v", img.Data, img.Mime, err)
 	}
 }
 

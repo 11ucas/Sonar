@@ -46,6 +46,7 @@ func (pt *PreviewTab) destroyWebView() {
 	pt.resetNativeMarkdown()
 	pt.resetNativeTable()
 	pt.resetNativeExcel()
+	pt.resetNativeWord()
 	if pt.command != nil {
 		_ = pt.command.cancelRun()
 	}
@@ -102,6 +103,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	pt.resetNativeMarkdown()
 	pt.resetNativeTable()
 	pt.resetNativeExcel()
+	pt.resetNativeWord()
 	hadPrev := pt.Path != ""
 	pt.stopMetaTimer()
 	pt.MetaLoading = false
@@ -294,6 +296,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 			a.startNativeTableLoad(pt, ent, gen)
 		} else if plan.Kind == preview.KindNativeExcel {
 			a.startNativeExcelLoad(pt, ent, gen)
+		} else if plan.Kind == preview.KindNativeWord {
+			a.startNativeWordLoad(pt, ent, gen)
 		} else if strings.HasPrefix(ent.MimeType, "text/") || ent.MimeType == "application/json" {
 			if p, ok := a.eng.Registry.Get(ent.HostID); ok {
 				if rc, _, err := p.OpenRead(context.Background(), ent.Path, provider.ReadRange{Length: 8192}); err == nil {
@@ -347,6 +351,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 		a.startNativeTableLoad(pt, ent, gen)
 	} else if plan.Kind == preview.KindNativeExcel {
 		a.startNativeExcelLoad(pt, ent, gen)
+	} else if plan.Kind == preview.KindNativeWord {
+		a.startNativeWordLoad(pt, ent, gen)
 	} else if pt.needsWebView() {
 		a.ensureTabWebView(pt)
 	}
@@ -393,6 +399,9 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 				if pt.Plan.Kind == preview.KindNativeExcel && upgradedPlan.Kind != preview.KindNativeExcel {
 					pt.resetNativeExcel()
 				}
+				if pt.Plan.Kind == preview.KindNativeWord && upgradedPlan.Kind != preview.KindNativeWord {
+					pt.resetNativeWord()
+				}
 				pt.Plan = *upgradedPlan
 				a.maybeEnterDevModeDefaultEdit(dirTab, pt)
 				if pt.Plan.Kind == preview.KindNativeImage {
@@ -409,6 +418,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 					a.startNativeTableLoad(pt, resolvedEnt, gen)
 				} else if pt.Plan.Kind == preview.KindNativeExcel {
 					a.startNativeExcelLoad(pt, resolvedEnt, gen)
+				} else if pt.Plan.Kind == preview.KindNativeWord {
+					a.startNativeWordLoad(pt, resolvedEnt, gen)
 				} else if pt.needsWebView() {
 					a.ensureTabWebView(pt)
 				}
@@ -664,6 +675,9 @@ func (a *App) refreshAllPreviewLanguages() {
 			if pt.Plan.Entry.IsDir && pt.Path != "" {
 				a.loadPreviewTabEntry(dirTab, pt, pt.Plan.Entry)
 				return
+			}
+			if pt.Plan.Kind == preview.KindNativeWord {
+				a.syncNativeWordToolbar(pt)
 			}
 			if pt.Plan.URL != "" {
 				pt.Plan.URL = replaceURLQueryParam(pt.Plan.URL, "lang", lang)

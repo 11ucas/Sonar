@@ -75,6 +75,7 @@ type PreviewTab struct {
 	nativeMarkdown        *nativeMarkdownDoc
 	nativeTable           *nativeTableDoc
 	nativeExcel           *nativeExcelDoc
+	nativeWord            *nativeWordDoc
 	nativeImageViewW      float32
 	nativeImageViewH      float32
 	nativeImageViewDPR    float32
