@@ -152,10 +152,14 @@ func prepareFontStage(extraDirs []string) (shareDir string, cleanup func(), err 
 			default:
 				return nil
 			}
+			priority := fontPriority(entry.Name())
+			if runtime.GOOS == "windows" && priority != 0 {
+				return nil
+			}
 			candidates = append(candidates, fontCandidate{
 				path:     path,
 				name:     strings.ToLower(entry.Name()),
-				priority: fontPriority(entry.Name()),
+				priority: priority,
 			})
 			return nil
 		})
