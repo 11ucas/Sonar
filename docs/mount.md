@@ -19,7 +19,7 @@ Sonar 可以把 **S3** 与 **Sonar Connect / Daemon** 设备挂载为系统原�
 
 - **macOS 26+**：按提示在「系统设置 → 通用 → 登录项与扩展 → 文件系统扩展」启用 Sonar Mount，然后返回设置点击「重新检测」。
   - 扩展随 `Sonar.app/Contents/PlugIns/SonarFSKit.appex` 分发（bundle id `com.11ucas.sonar.mountfs`），由 `packaging/macos/build-fskit.sh` 使用 macOS 26+ SDK 构建；正式包需 Developer ID Application 签名、Hardened Runtime、公证与装订。
-  - `com.apple.developer.fskit.fsmodule` 是受限 entitlement：Developer ID 分发必须把包含该 entitlement 的 provisioning profile 放入 appex 的 `Contents/embedded.provisionprofile`，构建时可通过 `SONAR_FSKIT_PROVISIONING_PROFILE=/path/to/profile.mobileprovision` 自动嵌入。缺少匹配 profile 时扩展会被 AMFI 拒绝（`No matching profile found`）。
+  - `com.apple.developer.fskit.fsmodule` 是受限 entitlement：Developer ID 分发必须把包含该 entitlement 的 provisioning profile 放入 appex 的 `Contents/embedded.provisionprofile`，构建时可通过 `SONAR_FSKIT_PROVISIONING_PROFILE=/path/to/profile.mobileprovision` 自动嵌入。缺少匹配 profile 时扩展会被 AMFI 拒绝（`No matching profile found`）。CI 正式/Pre-version/Alpha 构建可在仓库 Secrets 中配置 `SONAR_MACOS_FSKIT_PROFILE_B64`（对应 App ID `com.11ucas.sonar.mountfs` 的 Developer ID profile base64），`ci-signing.sh` 会解码并自动传入构建。
   - 设置页与 `sonar mount doctor` 通过随包的 `sonar-fskit-probe`（`FSClient.fetchInstalledExtensions`）判断扩展是否已在系统设置启用，旧包回退到 `pluginkit` 检测。
   - 挂载时 Sonar 在 `/private/tmp/sonar-mount-*` 创建权限为 `0700` 的会话目录，写入 `mount.json`（会话 token、卷名、本地 IPC socket 路径）并通过 `/sbin/mount -F -t sonarmount` 交给 FSKit 扩展；扩展仅通过该目录内的 Unix Socket 与 Go `mountfs` 核心通信，不监听 TCP。
   - 扩展需要启用 `Sonar Mount` 文件系统扩展；若未启用，`sonar mount doctor` 会说明原因并给出系统设置路径。

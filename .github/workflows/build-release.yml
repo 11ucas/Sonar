@@ -73,6 +73,7 @@ jobs:
           SONAR_MACOS_NOTARY_KEY_P8_B64: ${{ secrets.SONAR_MACOS_NOTARY_KEY_P8_B64 }}
           SONAR_MACOS_NOTARY_KEY_ID: ${{ secrets.SONAR_MACOS_NOTARY_KEY_ID }}
           SONAR_MACOS_NOTARY_ISSUER_ID: ${{ secrets.SONAR_MACOS_NOTARY_ISSUER_ID }}
+          SONAR_MACOS_FSKIT_PROFILE_B64: ${{ secrets.SONAR_MACOS_FSKIT_PROFILE_B64 }}
         run: ./packaging/macos/ci-signing.sh setup
 
       - name: Package macOS release artifacts

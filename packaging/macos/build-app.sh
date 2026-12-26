@@ -133,6 +133,9 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     APPEX_ENTITLEMENTS="${ROOT_DIR}/packaging/macos/fskit/SonarFSKit.entitlements"
     if [[ -d "${APPEX_DIR}" ]]; then
       echo "==> Signing SonarFSKit.appex with FSKit entitlements"
+      if [[ ! -f "${APPEX_DIR}/Contents/embedded.provisionprofile" ]]; then
+        echo "==> WARNING: SonarFSKit.appex has no embedded.provisionprofile; AMFI will reject com.apple.developer.fskit.fsmodule on launch. Set SONAR_FSKIT_PROVISIONING_PROFILE to a Developer ID profile for com.11ucas.sonar.mountfs." >&2
+      fi
       codesign "${SIGN_ARGS[@]}" --entitlements "${APPEX_ENTITLEMENTS}" "${APPEX_DIR}"
     fi
     if [[ -f "${APP_DIR}/Contents/MacOS/sonar-fskit-probe" ]]; then
