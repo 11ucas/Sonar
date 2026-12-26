@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +22,8 @@ import (
 	"github.com/klippa-app/go-pdfium/responses"
 	"github.com/klippa-app/go-pdfium/webassembly"
 	"github.com/tetratelabs/wazero"
+	wazeroapi "github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/experimental"
 )
 
 // Config controls an Engine.
@@ -38,6 +42,12 @@ type Config struct {
 	// RangeBlockSize is the block size in bytes used by the HTTP Range cache.
 	// Defaults to 256 KiB.
 	RangeBlockSize int
+
+	// CacheDir enables wazero's persistent compilation cache for the PDFium
+	// module. The first run compiles the module and writes ~21 MB; later runs
+	// load it in ~150 ms with ~12x fewer allocations instead of recompiling
+	// for ~2 s. Empty disables caching.
+	CacheDir string
 }
 
 // DocumentSource describes where to open a PDF from. When LocalPath is
@@ -58,8 +68,9 @@ type Engine struct {
 	stageRoot      string
 	rangeBlockSize int
 
-	httpClient *http.Client
-	transport  *http.Transport
+	httpClient       *http.Client
+	transport        *http.Transport
+	compilationCache wazero.CompilationCache
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -95,9 +106,9 @@ func (w *worker) release() {
 }
 
 // New creates a new PDF engine with its own PDFium runtime and font staging
-// tree. The first call in a process takes roughly 1-2 seconds to compile and
-// initialize the embedded WebAssembly module, so applications should create
-// the Engine ahead of the first preview.
+// tree. Without CacheDir, the first call in a process takes roughly 1-2 seconds
+// to compile the embedded WebAssembly module; with a populated CacheDir later
+// runs load the persisted compilation in about 150 ms.
 func New(cfg Config) (e *Engine, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -125,7 +136,12 @@ func New(cfg Config) (e *Engine, err error) {
 		return nil, err
 	}
 	stageRoot := strings.TrimSuffix(shareDir, string(os.PathSeparator)+"share")
+	var compilationCache wazero.CompilationCache
 	cleanupOnError := func() {
+		if compilationCache != nil {
+			_ = compilationCache.Close(context.Background())
+			compilationCache = nil
+		}
 		if cleanupFonts != nil {
 			cleanupFonts()
 		}
@@ -135,18 +151,41 @@ func New(cfg Config) (e *Engine, err error) {
 	// Windows directory enumeration path has proven unreliable for PDFium's
 	// Linux folder-font scanner inside the Emscripten/WASI runtime.
 	fsConfig := wazero.NewFSConfig().WithFSMount(os.DirFS(shareDir), "/usr/share")
-	pool, err := webassembly.Init(webassembly.Config{
-		MinIdle:  workers,
-		MaxIdle:  workers,
-		MaxTotal: workers,
-		FSConfig: fsConfig,
-		Stdout:   io.Discard,
-		Stderr:   io.Discard,
+	wasmModule, err := bundledPDFiumWASM()
+	if err != nil {
+		cleanupOnError()
+		return nil, fmt.Errorf("pdfnative: load PDFium module: %w", err)
+	}
+	runtimeConfig := wazero.NewRuntimeConfig().WithCoreFeatures(
+		wazeroapi.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling)
+	if cacheDir := strings.TrimSpace(cfg.CacheDir); cacheDir != "" {
+		if mkErr := os.MkdirAll(cacheDir, 0o700); mkErr == nil {
+			if cache, cacheErr := wazero.NewCompilationCacheWithDir(cacheDir); cacheErr == nil {
+				compilationCache = cache
+				runtimeConfig = runtimeConfig.WithCompilationCache(cache)
+			}
+		}
+	}
+	pool, err := webassembly.InitWithWASM(webassembly.Config{
+		WASM:          wasmModule,
+		MinIdle:       workers,
+		MaxIdle:       workers,
+		MaxTotal:      workers,
+		FSConfig:      fsConfig,
+		RuntimeConfig: runtimeConfig,
+		Stdout:        io.Discard,
+		Stderr:        io.Discard,
 	})
 	if err != nil {
 		cleanupOnError()
 		return nil, fmt.Errorf("pdfnative: initialize PDFium runtime: %w", err)
 	}
+
+	// Wazero compaction/compilation allocates large temporary buffers. Return
+	// free heap pages to the OS immediately so the cached-module path does not
+	// keep hundreds of megabytes resident for the rest of the session.
+	runtime.GC()
+	debug.FreeOSMemory()
 
 	instances := make([]*worker, 0, workers)
 	cleanupInstances := func() {
@@ -178,16 +217,18 @@ func New(cfg Config) (e *Engine, err error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	e = &Engine{
-		pool:           pool,
-		workers:        instances,
-		stageRoot:      stageRoot,
-		rangeBlockSize: blockSize,
-		httpClient:     client,
-		transport:      transport,
-		ctx:            ctx,
-		cancel:         cancel,
-		docs:           make(map[*Document]struct{}),
+		pool:             pool,
+		workers:          instances,
+		stageRoot:        stageRoot,
+		rangeBlockSize:   blockSize,
+		httpClient:       client,
+		transport:        transport,
+		ctx:              ctx,
+		cancel:           cancel,
+		docs:             make(map[*Document]struct{}),
+		compilationCache: compilationCache,
 	}
+	compilationCache = nil
 	e.cond = sync.NewCond(&e.mu)
 	return e, nil
 }
@@ -232,6 +273,12 @@ func (e *Engine) Close() (err error) {
 			if perr := e.pool.Close(); perr != nil && firstErr == nil && !isAlreadyClosed(perr) {
 				firstErr = fmt.Errorf("pdfnative: close runtime: %w", perr)
 			}
+		}
+		if e.compilationCache != nil {
+			if cerr := e.compilationCache.Close(context.Background()); cerr != nil && firstErr == nil && !isAlreadyClosed(cerr) {
+				firstErr = fmt.Errorf("pdfnative: close compilation cache: %w", cerr)
+			}
+			e.compilationCache = nil
 		}
 		if e.transport != nil {
 			e.transport.CloseIdleConnections()

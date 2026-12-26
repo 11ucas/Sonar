@@ -45,6 +45,9 @@ jobs:
         run: |
           ./packaging/perf-gate.sh run --samples "${PERF_SAMPLES_INPUT:-3}" --out-dir perf-report
 
+      - name: Run hot-path performance guardrails
+        run: ./packaging/perf-hotpaths.sh run --binary bin/sonar --out-dir perf-hotpaths-report
+
       - name: Add fallback failure summary
         if: failure()
         run: |
@@ -60,6 +63,8 @@ jobs:
         if: always()
         with:
           name: perf-gate-report
-          path: perf-report/
+          path: |
+            perf-report/
+            perf-hotpaths-report/
           if-no-files-found: ignore
           retention-days: 30

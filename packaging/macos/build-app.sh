@@ -18,6 +18,8 @@ COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo none)"
 BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck disable=SC1091
+source "${ROOT_DIR}/packaging/go-build-flags.env"
 OUT_DIR="${ROOT_DIR}/dist/macos-${ARCH}"
 APP_DIR="${OUT_DIR}/Sonar.app"
 LOCAL_SIGN_IDENTITY="Sonar Local Signing"
@@ -79,6 +81,7 @@ echo "==> Building Sonar binary for darwin/${ARCH} (CGO_ENABLED=0, signing_mode=
 (
   cd "${ROOT_DIR}"
   GOOS=darwin GOARCH="${ARCH}" CGO_ENABLED=0 go build \
+    ${SONAR_GO_GCFLAGS} \
     -trimpath \
     -ldflags="-s -w -X github.com/11ucas/sonar/internal/version.Version=${VERSION} -X github.com/11ucas/sonar/internal/version.Commit=${COMMIT} -X github.com/11ucas/sonar/internal/version.BuildDate=${BUILD_DATE} -X github.com/11ucas/sonar/internal/version.SigningMode=${SIGNING_MODE}" \
     -o "${APP_DIR}/Contents/MacOS/sonar" \

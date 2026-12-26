@@ -46,6 +46,10 @@ const (
 )
 
 func main() {
+	if os.Getenv("SONAR_PDF_CACHE_WARM") == "1" {
+		runPDFCacheWarm()
+		return
+	}
 	prepareCLIStandardStreams(os.Args[1:])
 	if len(os.Args) > 1 {
 		if handled, code := handleEarlyCLI(os.Args[1:], os.Stdout, os.Stderr); handled {
@@ -777,6 +781,7 @@ func runGUI() {
 
 			startupLogPath := filepath.Join(config.DataDir(), "startup.log")
 			prof.flushToFile(startupLogPath)
+			mainwin.WarmNativePDFCacheInBackground()
 			time.AfterFunc(1200*time.Millisecond, func() {
 				prof.flushToFile(startupLogPath)
 			})

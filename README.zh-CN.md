@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  Go + MyGo 原生 GPU 渲染 · macOS / Windows / Linux / Android · 154 ms 冷启动 · ~137 MiB 内存 · 35.7 MiB 单文件
+  Go + MyGo 原生 GPU 渲染 · macOS / Windows / Linux / Android · ~180 ms 冷启动 · ~137 MiB 内存 · 47.9 MiB 单文件
 </p>
 
 <p align="center">
@@ -46,10 +46,10 @@
 
 | 实测环境：Apple M1 Pro / 32 GB / macOS 26.5.1（2026-12-20 重测） | 结果 |
 | --- | --- |
-| 冷启动到首帧（全新数据目录，3 次中位数） | **154 ms** |
+| 冷启动到首帧（全新数据目录，中位数） | **约 180 ms** |
 | 启动后空闲内存（5 秒） | **约 137 MiB RSS** |
 | 20 万路径模糊搜索（核心引擎，p50 / p95） | **9.6 / 11.4 ms** |
-| 发布构建单文件体积（`CGO_ENABLED=0`） | **35.7 MiB** |
+| 发布构建单文件体积（`CGO_ENABLED=0`，PDFium 模块与内置插件压缩内嵌） | **47.9 MiB** |
 
 > 搜索为 20 万条合成路径核心引擎，5 类查询各 40 次；实际表现会随机器、文件库规模与运行状态变化。
 

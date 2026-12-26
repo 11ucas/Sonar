@@ -20,7 +20,7 @@ import (
 	"golang.org/x/net/webdav"
 )
 
-func newTestDAVServer(t *testing.T, prefix string, wrap func(http.Handler) http.Handler) (*httptest.Server, string) {
+func newTestDAVServer(t testing.TB, prefix string, wrap func(http.Handler) http.Handler) (*httptest.Server, string) {
 	t.Helper()
 	dir := t.TempDir()
 	davHandler := &webdav.Handler{
@@ -37,7 +37,7 @@ func newTestDAVServer(t *testing.T, prefix string, wrap func(http.Handler) http.
 	return ts, dir
 }
 
-func newTestProvider(t *testing.T, ts *httptest.Server, root string) *Provider {
+func newTestProvider(t testing.TB, ts *httptest.Server, root string) *Provider {
 	t.Helper()
 	p := New(Config{
 		HostID: "webdav-test",

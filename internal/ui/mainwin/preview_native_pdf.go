@@ -26,7 +26,11 @@ var (
 
 func sharedNativePDFEngine() (*pdfnative.Engine, error) {
 	nativePDFEngineOnce.Do(func() {
-		nativePDFEngine, nativePDFEngineErr = pdfnative.New(pdfnative.Config{})
+		cacheDir := nativePDFCacheDir()
+		if cacheDir != "" && !nativePDFCacheReady(cacheDir) {
+			_ = warmNativePDFCache(cacheDir)
+		}
+		nativePDFEngine, nativePDFEngineErr = pdfnative.New(pdfnative.Config{CacheDir: cacheDir})
 	})
 	return nativePDFEngine, nativePDFEngineErr
 }
@@ -1014,7 +1018,9 @@ func (a *App) nativePDFEnsureVisible(pt *PreviewTab, st *nativePDFState) {
 		}
 		st.pages[i].lastUsed = st.nextLRU()
 		a.nativePDFRequestPageRender(pt, st, i)
-		a.nativePDFEnsurePageText(pt, st, i)
+		// PageChars does one WebAssembly call per character; only load it on
+		// demand when a pointer selection actually lands on the page instead
+		// of holding the PDF worker on every scroll for pages never selected.
 	}
 	a.nativePDFEvictBitmaps(st)
 }

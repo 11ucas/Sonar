@@ -32,7 +32,7 @@ type hashTestSSHServer struct {
 	conns   []net.Conn
 }
 
-func startHashTestSSHServer(t *testing.T, rootDir string) (string, *hashTestSSHServer) {
+func startHashTestSSHServer(t testing.TB, rootDir string) (string, *hashTestSSHServer) {
 	t.Helper()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -205,7 +205,7 @@ func parseHashTestScriptPaths(raw string) []string {
 	return out
 }
 
-func remoteHashTestPath(t *testing.T, path string) string {
+func remoteHashTestPath(t testing.TB, path string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		return filepath.ToSlash(path)
