@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/tetratelabs/wazero"
@@ -34,5 +35,9 @@ func TestZZWASIDirList(t *testing.T) {
 	if _, err := r.InstantiateWithConfig(ctx, wasm, cfg); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("WASI readdir output:\n%s", out.String())
+	if runtime.GOOS == "windows" {
+		t.Fatalf("WASI readdir output:\n%s", out.String())
+	} else {
+		t.Logf("WASI readdir output:\n%s", out.String())
+	}
 }
