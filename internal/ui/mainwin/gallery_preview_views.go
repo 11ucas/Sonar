@@ -60,7 +60,6 @@ func (a *App) viewGalleryPreviewContent(c *ui.Context, t *Tab) {
 			a.viewGalleryPreviewLoading(c)
 		} else {
 			if doc := pt.nativeWord; doc != nil {
-				doc.outlineAutoDone = true
 				doc.outlineOpen = false
 			}
 			a.viewPreviewNativeWord(c, pt)

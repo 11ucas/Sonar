@@ -47,7 +47,6 @@ type nativeWordDoc struct {
 	viewportW          float32
 	viewportDirty      bool
 	outlineOpen        bool
-	outlineAutoDone    bool
 	pendingScrollBlock int
 	useList            bool
 	list               ui.ListState
@@ -297,7 +296,6 @@ func (a *App) dispatchNativeWordToolbarAction(pt *PreviewTab, id string, event m
 	case "outline":
 		if doc.loaded && len(doc.meta.Outline) > 0 {
 			doc.outlineOpen = !doc.outlineOpen
-			doc.outlineAutoDone = true
 			doc.viewportDirty = true
 			a.syncNativeWordToolbar(pt)
 			if a.win != nil {
