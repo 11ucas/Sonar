@@ -3,14 +3,11 @@ package preview
 import (
 	"context"
 	"crypto/rand"
-	_ "embed"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -21,9 +18,6 @@ import (
 	"github.com/11ucas/sonar/internal/imageedit"
 	"github.com/11ucas/sonar/internal/provider"
 )
-
-//go:embed image_editor.html
-var imageEditorHTML []byte
 
 var (
 	ErrEditorConflict       = errors.New("image editor: file was modified externally")
@@ -52,11 +46,9 @@ func (e *EditorOpenError) Error() string {
 
 func (e *EditorOpenError) Unwrap() error { return e.Err }
 
-// ImageEditorInfo is sent to the editor WebView and native window.
+// ImageEditorInfo describes one image editor session to the native window.
 type ImageEditorInfo struct {
 	SessionID     string `json:"sessionId"`
-	Token         string `json:"token"`
-	URL           string `json:"-"`
 	Name          string `json:"name"`
 	Path          string `json:"path"`
 	Dir           string `json:"dir"`
@@ -67,23 +59,8 @@ type ImageEditorInfo struct {
 	HasAlpha      bool   `json:"hasAlpha"`
 	Size          int64  `json:"size"`
 	ModTimeUnixMs int64  `json:"modTimeUnixMs"`
-	Theme         string `json:"theme"`
-	Lang          string `json:"lang"`
 	MaxPixels     int    `json:"maxPixels"`
 	MaxSide       int    `json:"maxSide"`
-}
-
-// ImageEditorState is the state pushed by the editor page on every change.
-type ImageEditorState struct {
-	Ops        []imageedit.Op `json:"ops"`
-	CanUndo    bool           `json:"canUndo"`
-	CanRedo    bool           `json:"canRedo"`
-	Dirty      bool           `json:"dirty"`
-	Width      int            `json:"width"`
-	Height     int            `json:"height"`
-	CropActive bool           `json:"cropActive"`
-	ActiveTool string         `json:"activeTool,omitempty"`
-	ZoomPct    int            `json:"zoomPct,omitempty"`
 }
 
 // ImageEditorSaveOptions selects overwrite vs save-as behavior.
@@ -107,7 +84,6 @@ type ImageEditorSaveResult struct {
 // ImageEditorSession holds one open editor document.
 type ImageEditorSession struct {
 	ID         string
-	Token      string
 	HostID     provider.HostID
 	Path       string
 	Dir        string
@@ -119,14 +95,11 @@ type ImageEditorSession struct {
 	Meta       imageedit.Metadata
 	BaseFormat string
 
-	mu      sync.Mutex
-	closed  bool
-	state   ImageEditorState
-	onState func(ImageEditorState)
+	mu     sync.Mutex
+	closed bool
 
 	proxyMu    sync.Mutex
 	proxyImg   *image.NRGBA
-	proxyPNG   []byte
 	proxyScale float64
 	proxyErr   error
 	proxyDone  bool
@@ -259,10 +232,8 @@ func (m *Manager) OpenImageEditor(hostID provider.HostID, path string) (*ImageEd
 		baseFormat = info.Format
 	}
 	id := randHexID(16)
-	tok := randHexID(16)
 	sess := &ImageEditorSession{
 		ID:         id,
-		Token:      tok,
 		HostID:     provider.LocalHostID,
 		Path:       clean,
 		Dir:        filepath.Dir(clean),
@@ -274,7 +245,6 @@ func (m *Manager) OpenImageEditor(hostID provider.HostID, path string) (*ImageEd
 		Meta:       meta,
 		BaseFormat: baseFormat,
 	}
-	sess.state = ImageEditorState{Width: info.Width, Height: info.Height}
 	reg := m.imageEditors
 	if reg == nil {
 		return nil, ErrEditorNotFound
@@ -298,25 +268,13 @@ func (m *Manager) OpenImageEditor(hostID provider.HostID, path string) (*ImageEd
 }
 
 func (m *Manager) editorInfoLocked(s *ImageEditorSession) *ImageEditorInfo {
-	theme := m.Theme()
-	if theme == "" {
-		theme = "dark"
-	}
-	lang := m.Lang()
-	if lang == "" {
-		lang = "en"
-	}
 	s.mu.Lock()
 	path, name, dir, mod := s.Path, s.Name, s.Dir, s.ModTime
 	info := s.Info
 	size := s.Size
 	s.mu.Unlock()
-	url := fmt.Sprintf("%s/editor/?nonce=%s&session=%s&token=%s&theme=%s&lang=%s",
-		m.BaseURL(), m.sessionNonce, s.ID, s.Token, theme, lang)
 	return &ImageEditorInfo{
 		SessionID:     s.ID,
-		Token:         s.Token,
-		URL:           url,
 		Name:          name,
 		Path:          path,
 		Dir:           dir,
@@ -327,8 +285,6 @@ func (m *Manager) editorInfoLocked(s *ImageEditorSession) *ImageEditorInfo {
 		HasAlpha:      info.HasAlpha,
 		Size:          size,
 		ModTimeUnixMs: mod.UnixMilli(),
-		Theme:         theme,
-		Lang:          lang,
 		MaxPixels:     imageedit.MaxPixels,
 		MaxSide:       imageedit.MaxSide,
 	}
@@ -352,31 +308,6 @@ func (m *Manager) EditorInfo(id string) (*ImageEditorInfo, bool) {
 	return m.editorInfoLocked(s), true
 }
 
-// SetEditorOnState registers a callback invoked whenever the editor page pushes state.
-func (m *Manager) SetEditorOnState(id string, fn func(ImageEditorState)) bool {
-	s := m.editorSession(id)
-	if s == nil {
-		return false
-	}
-	s.mu.Lock()
-	s.onState = fn
-	s.mu.Unlock()
-	return true
-}
-
-// EditorState returns the last state pushed by the page.
-func (m *Manager) EditorState(id string) (ImageEditorState, bool) {
-	s := m.editorSession(id)
-	if s == nil {
-		return ImageEditorState{}, false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := s.state
-	out.Ops = append([]imageedit.Op(nil), s.state.Ops...)
-	return out, true
-}
-
 // CloseImageEditor releases the session and its cached proxy image.
 func (m *Manager) CloseImageEditor(id string) {
 	reg := m.imageEditors
@@ -390,11 +321,11 @@ func (m *Manager) CloseImageEditor(id string) {
 	if s != nil {
 		s.mu.Lock()
 		s.closed = true
-		s.onState = nil
 		s.mu.Unlock()
 		s.proxyMu.Lock()
 		s.proxyImg = nil
-		s.proxyPNG = nil
+		s.proxyScale = 0
+		s.proxyErr = nil
 		s.proxyDone = false
 		s.proxyMu.Unlock()
 	}
@@ -416,131 +347,43 @@ func (m *Manager) CloseAllImageEditors() {
 	}
 }
 
-func (s *ImageEditorSession) proxy() (*image.NRGBA, []byte, float64, error) {
+func (s *ImageEditorSession) proxy() (*image.NRGBA, float64, error) {
 	s.proxyMu.Lock()
 	defer s.proxyMu.Unlock()
 	if s.proxyDone {
-		return s.proxyImg, s.proxyPNG, s.proxyScale, s.proxyErr
+		return s.proxyImg, s.proxyScale, s.proxyErr
 	}
 	doc, err := imageedit.Decode(s.Source)
 	if err != nil {
 		s.proxyErr = err
 		s.proxyDone = true
-		return nil, nil, 0, err
+		return nil, 0, err
 	}
 	proxyImg, err := imageedit.MakeProxy(doc, imageedit.ProxyMaxSide)
 	if err != nil {
 		s.proxyErr = err
 		s.proxyDone = true
-		return nil, nil, 0, err
+		return nil, 0, err
 	}
 	scale := 1.0
 	if doc.Info.Width > 0 {
 		scale = float64(proxyImg.Rect.Dx()) / float64(doc.Info.Width)
 	}
-	pngBytes, err := imageedit.EncodeProxyPNG(proxyImg, doc.Meta.ICC)
-	if err != nil {
-		s.proxyErr = err
-		s.proxyDone = true
-		return nil, nil, 0, err
-	}
 	s.proxyImg = proxyImg
-	s.proxyPNG = pngBytes
 	s.proxyScale = scale
 	s.proxyDone = true
-	return s.proxyImg, s.proxyPNG, s.proxyScale, nil
+	return s.proxyImg, s.proxyScale, nil
 }
 
-func (m *Manager) handleEditorSession(r *http.Request) (*ImageEditorSession, bool) {
-	sid := r.URL.Query().Get("session")
-	tok := r.URL.Query().Get("token")
-	if sid == "" || tok == "" {
-		return nil, false
+// EditorPreviewImage returns the cached interactive preview pixels and their
+// scale relative to the full-resolution image for the native editor window.
+// Callers must treat the returned image as read-only.
+func (m *Manager) EditorPreviewImage(id string) (*image.NRGBA, float64, error) {
+	s := m.editorSession(id)
+	if s == nil {
+		return nil, 0, ErrEditorNotFound
 	}
-	s := m.editorSession(sid)
-	if s == nil || s.Token != tok {
-		return nil, false
-	}
-	return s, true
-}
-
-func (m *Manager) handleEditorPage(w http.ResponseWriter, r *http.Request) {
-	if _, ok := m.handleEditorSession(r); !ok {
-		http.Error(w, "invalid editor session", http.StatusForbidden)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(imageEditorHTML)
-}
-
-func (m *Manager) handleEditorInfo(w http.ResponseWriter, r *http.Request) {
-	s, ok := m.handleEditorSession(r)
-	if !ok {
-		http.Error(w, "invalid editor session", http.StatusForbidden)
-		return
-	}
-	info := m.editorInfoLocked(s)
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(info)
-}
-
-func (m *Manager) handleEditorSource(w http.ResponseWriter, r *http.Request) {
-	s, ok := m.handleEditorSession(r)
-	if !ok {
-		http.Error(w, "invalid editor session", http.StatusForbidden)
-		return
-	}
-	_, pngBytes, _, err := s.proxy()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(pngBytes)
-}
-
-func (m *Manager) handleEditorState(w http.ResponseWriter, r *http.Request) {
-	if r.Method != "POST" {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	s, ok := m.handleEditorSession(r)
-	if !ok {
-		http.Error(w, "invalid editor session", http.StatusForbidden)
-		return
-	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 2*1024*1024))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	var st ImageEditorState
-	if err := json.Unmarshal(body, &st); err != nil {
-		http.Error(w, "invalid state", http.StatusBadRequest)
-		return
-	}
-	if len(st.Ops) > 500 {
-		http.Error(w, "too many operations", http.StatusBadRequest)
-		return
-	}
-	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		http.Error(w, "session closed", http.StatusGone)
-		return
-	}
-	st.Ops = append([]imageedit.Op(nil), st.Ops...)
-	s.state = st
-	cb := s.onState
-	s.mu.Unlock()
-	if cb != nil {
-		cb(st)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = io.WriteString(w, "{\"ok\":true}")
+	return s.proxy()
 }
 
 // EstimateEditor estimates the output byte size for the given operations and settings.
@@ -549,7 +392,7 @@ func (m *Manager) EstimateEditor(id string, ops []imageedit.Op, opts imageedit.E
 	if s == nil {
 		return 0, ErrEditorNotFound
 	}
-	proxy, _, scale, err := s.proxy()
+	proxy, scale, err := s.proxy()
 	if err != nil {
 		return 0, err
 	}

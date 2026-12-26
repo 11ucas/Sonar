@@ -818,10 +818,6 @@ func (m *Manager) startServer() error {
 	mux.HandleFunc("/api/toolbar/register", m.handleToolbarRegister)
 	mux.HandleFunc("/api/toolbar/state", m.handleToolbarState)
 	mux.HandleFunc("/cli/view", m.handleCLIView)
-	mux.HandleFunc("/editor/", m.handleEditorPage)
-	mux.HandleFunc("/api/editor/info", m.handleEditorInfo)
-	mux.HandleFunc("/api/editor/source", m.handleEditorSource)
-	mux.HandleFunc("/api/editor/state", m.handleEditorState)
 
 	m.server = &http.Server{
 		Handler:           m.withSecurityHeaders(mux),

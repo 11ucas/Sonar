@@ -16,7 +16,7 @@ const (
 	MaxPixels = 100_000_000
 	// MaxSide caps either image dimension.
 	MaxSide = 32768
-	// ProxyMaxSide is the longest side of the interactive WebView proxy.
+	// ProxyMaxSide is the longest side of the interactive editor proxy.
 	ProxyMaxSide = 4096
 	// DefaultQuality is the default JPEG / WebP export quality.
 	DefaultQuality = 92

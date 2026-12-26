@@ -196,7 +196,7 @@ type SearchProvider interface {
    * 侧边栏、顶部工具栏/面包屑、多标签栏、虚拟滚动文件列表/网格、双栏分屏分割器全部由 `package ui` GPU 直接绘制，万级文件目录滚动无 DOM 性能瓶颈。
    * 右侧预览容器采用**混合策略**：
      * 文件夹摘要、基础元数据、轻量缩略图等由原生 `ui` 绘制；
-     * 命中仍由插件呈现的格式（PDF、CSV、音视频等）时，在右侧容器内挂载通过 `win.NewWebView(...)` 创建的 **`ui.WebView`** 实例，并通过持久化复用的单 WebView 实例切换内容（避免每次点选文件重建 WebView 带来的闪烁和内存抖动）；代码、JSON、图片与 Markdown 已由原生 MyGo 视图接管。
+     * 命中仍由插件呈现的格式（PDF、Word、Excel、CSV、音频等）时，在右侧容器内挂载通过 `win.NewWebView(...)` 创建的 **`ui.WebView`** 实例，并通过持久化复用的单 WebView 实例切换内容（避免每次点选文件重建 WebView 带来的闪烁和内存抖动）；代码、JSON、图片与 Markdown 预览已由原生 MyGo 视图接管。
 2. **全局快搜浮窗（MyGo GPU Native UI）**：
    * 通过 `mygo.GlobalShortcut.Register(...)` 注册系统级快捷键（如 macOS `Cmd+Shift+F` / Linux `Alt+Space`，支持自定义）。
    * 浮窗常驻内存并保持隐藏，触发快捷键时瞬间置顶居中显示，零 WebView 启动开销。
@@ -212,6 +212,7 @@ type SearchProvider interface {
 * **中栏（工作区）**：
   * 多标签页（`Cmd/Ctrl+T` 新建、`Cmd/Ctrl+W` 关闭）
   * 列表视图 / 网格视图切换 + 可选双栏分屏（`Cmd/Ctrl+\` 开启双面板，方便跨目录或本机↔远程主机拖拽/拷贝）
+* **独立图片编辑窗口（MyGo GPU Native UI）**：图片画布、裁剪/调整大小浮层、加载态与缩放平移均由原生 `ui.Painter` + `ui.Bitmap` 绘制，ops 预览与最终保存共用 `internal/imageedit` 引擎，不再挂载 WebView。
 * **右栏（混合预览区）**：
   * 可拖拽调整宽度、`Space` 或 `Cmd/Ctrl+P` 快捷折叠/展开
   * 顶部精简操作条：文件元信息、切换「只读预览 / 轻量编辑」、切换可用预览插件、「外部应用打开」「在终端打开」

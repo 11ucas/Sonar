@@ -998,10 +998,12 @@ type App struct {
 	editorTargetPath     string
 	editorSessionID      string
 	editorOpenErr        string
-	editorWV             *mygo.WebView
-	editorReady          bool
+	editorModel          *imageEditorModel
 	editorInfo           preview.ImageEditorInfo
-	editorState          preview.ImageEditorState
+	editorToastKey       string
+	editorToastTimer     *time.Timer
+	editorChecker        *ui.Bitmap
+	editorCheckerKey     string
 	editorBaseFormat     string
 	editorFormat         string
 	editorQuality        float64
@@ -2134,9 +2136,14 @@ func (a *App) Close() {
 			a.editorNoticeTimer.Stop()
 			a.editorNoticeTimer = nil
 		}
-		if a.editorWV != nil {
-			a.editorWV = nil
+		if a.editorToastTimer != nil {
+			a.editorToastTimer.Stop()
+			a.editorToastTimer = nil
 		}
+		a.editorModel = nil
+		a.editorChecker = nil
+		a.editorCheckerKey = ""
+		a.editorToastKey = ""
 		if a.eng != nil && a.eng.Preview != nil && a.editorSessionID != "" {
 			a.eng.Preview.CloseImageEditor(a.editorSessionID)
 			a.editorSessionID = ""
