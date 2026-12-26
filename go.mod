@@ -19,7 +19,6 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gen2brain/webp v0.6.4
 	github.com/go-ole/go-ole v1.3.0
-	github.com/hanwen/go-fuse/v2 v2.12.1
 	github.com/hirochachacha/go-smb2 v1.1.0
 	github.com/klauspost/compress v1.19.0
 	github.com/mattn/go-sqlite3 v1.14.53
