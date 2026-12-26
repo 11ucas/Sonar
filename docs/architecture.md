@@ -15,7 +15,7 @@
 ### 1.2 核心架构原则
 * **纯 Go 零 CGO 优先**：基于 [MyGo](https://mygo.run/zh)（`purego` + GPU 原生 UI）与纯 Go SQLite（`modernc.org/sqlite`），默认保持 `CGO_ENABLED=0`，最大化简化 macOS/Linux 交叉编译与单文件分发。
 * **单一代码库，双运行模式**：核心引擎（索引、监听、搜索、文件操作）与桌面 UI 解耦；桌面端常驻托盘内嵌引擎，远程服务器通过 `sonar daemon` 无头模式运行。
-* **原生壳 + 按需 WebView**：主界面（目录树、文件列表、多标签、全局快搜浮窗）纯原生 GPU 渲染；仅在预览富媒体或插件格式时在右侧预览区挂载内嵌 `ui.WebView`，兼顾极致性能与生态扩展。
+* **原生壳 + 按需 WebView**：主界面（目录树、文件列表、多标签、全局快搜浮窗）纯原生 GPU 渲染；代码、JSON、图片、视频、Markdown 与 PDF（内嵌 PDFium WebAssembly）均已由原生预览接管，仅在音频、Office、表格等内置插件格式或第三方 / CLI 插件时在右侧预览区挂载内嵌 `ui.WebView`，兼顾极致性能与生态扩展。
 * **安全与无损默认**：文件操作不会绕过用户确认批量移动文件；预览插件默认禁网、仅授权访问当前文件且默认只读；文件删除默认走系统回收站并保留操作撤销栈。
 
 ---
@@ -99,6 +99,7 @@ sonar/
 │   ├── store/                 # SQLite(FTS5) 持久化层、Migration、查询仓储
 │   ├── search/                # 路径段模糊匹配、Frecency 打分、前缀解析器、联邦查询聚合
 │   ├── preview/               # 预览路由器、WebView 插件加载器、Loopback Bridge、CLI 适配器
+│   ├── pdfnative/             # PDFium WebAssembly 原生 PDF 引擎（流式读取、字体挂载、渲染/文本/大纲）
 │   ├── fileops/               # 复制/移动/删除(回收站)/重命名/压缩包浏览、事务与撤销栈
 │   ├── daemon/                # 无头服务端、mTLS 配对、受信客户端证书
 │   └── ui/                    # MyGo 原生 UI 层
@@ -110,7 +111,7 @@ sonar/
 │   ├── sdk/                   # TypeScript 插件 SDK (@sonar/preview-sdk)
 │   ├── code/                  # 代码高亮 / 搜索 / 可选轻量编辑（CodeMirror 6）
 │   ├── markdown/              # Markdown 路由 manifest（原生预览 / 所见即所得 / 源码编辑）
-│   ├── pdf/                   # PDF.js 分页浏览与文本搜索
+│   ├── pdf/                   # 旧 PDF.js 插件（宿主已升级为原生 PDF，仅保留兼容清单）
 │   ├── media/                 # 图片缩放/EXIF、音视频播放
 │   ├── table/                 # CSV / TSV / JSON / Parquet 表格排序与筛选
 │   └── archive/               # Zip / Tar / Gz / 7z 压缩包虚拟目录树浏览与单文件解压
@@ -196,7 +197,7 @@ type SearchProvider interface {
    * 侧边栏、顶部工具栏/面包屑、多标签栏、虚拟滚动文件列表/网格、双栏分屏分割器全部由 `package ui` GPU 直接绘制，万级文件目录滚动无 DOM 性能瓶颈。
    * 右侧预览容器采用**混合策略**：
      * 文件夹摘要、基础元数据、轻量缩略图等由原生 `ui` 绘制；
-     * 命中仍由插件呈现的格式（PDF、Word、Excel、CSV、音频等）时，在右侧容器内挂载通过 `win.NewWebView(...)` 创建的 **`ui.WebView`** 实例，并通过持久化复用的单 WebView 实例切换内容（避免每次点选文件重建 WebView 带来的闪烁和内存抖动）；代码、JSON、图片与 Markdown 预览已由原生 MyGo 视图接管。
+     * 命中仍需插件呈现的格式时，在右侧容器内挂载通过 `win.NewWebView(...)` 创建的 **`ui.WebView`** 实例，并通过持久化复用的单 WebView 实例切换内容（避免每次点选文件重建 WebView 带来的闪烁和内存抖动）；代码、JSON、图片、视频、音频、Markdown、CSV/Excel/Word 与 PDF 已由原生 MyGo 视图接管（PDF 通过内嵌 PDFium WebAssembly 渲染并支持 Range 流式加载）。
 2. **全局快搜浮窗（MyGo GPU Native UI）**：
    * 通过 `mygo.GlobalShortcut.Register(...)` 注册系统级快捷键（如 macOS `Cmd+Shift+F` / Linux `Alt+Space`，支持自定义）。
    * 浮窗常驻内存并保持隐藏，触发快捷键时瞬间置顶居中显示，零 WebView 启动开销。
@@ -414,7 +415,7 @@ max_output_bytes = 2097152
 1. **代码与纯文本（`code`）**：基于 CodeMirror 6，支持语法高亮、行内搜索、大文件分片只读浏览、显式开关进入轻量编辑并保存。
 2. **Markdown（`markdown`）**：支持 GFM 表格、代码高亮、Mermaid 图表、数学公式与源码编辑切换。
 3. **图像与音视频（`media`）**：图片缩放/旋转/元数据查看，音频/视频基于 Range Streaming 无卡顿拖动播放。
-4. **PDF（`pdf`）**：基于 PDF.js 实现分页预览、缩放、目录大纲与全文搜索复制。
+4. **PDF（`pdf`）**：原生预览，内嵌 PDFium WebAssembly（`internal/pdfnative`）逐页渲染并支持远程 Range 流式加载；自动挂载系统字体目录（并支持追加自定义字体目录）以正确显示未嵌入字体的中文 PDF，提供连续滚动、缩放/适应、缩略图与大纲、全文搜索、文本选择复制、暗色反色与加密 PDF 密码输入。
 5. **结构化数据（`table`）**：CSV/TSV/JSON 树与虚拟滚动表格查看、列排序与关键词过滤。
 6. **压缩包（`archive`）**：Go 侧直接解析 `.zip` / `.tar.gz` / `.tar.zst` 索引结构，右侧预览区直接以目录树展示包内文件，支持选中包内单个文件即时二次预览或单独解压。
 7. **Word（`word`）**：Go 侧直接解析 OOXML（`.docx` / `.docm` / `.dotx` / `.dotm`）的段落、标题样式、列表编号、表格合并单元格、内嵌图片与超链接，右侧以连续纸张视图分块展示，支持缩放、适应宽度、标题大纲导航与文档内查找；旧版二进制 `.doc` 保持原生信息页回退。

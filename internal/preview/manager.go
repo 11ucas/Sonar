@@ -43,6 +43,7 @@ const (
 	KindNativeVideo                // Built-in native MyGo video player replacing the legacy media video branch
 	KindNativeAudio                // Built-in native MyGo audio player replacing the legacy media audio WebView
 	KindNativeMarkdown             // Built-in native MyGo Markdown preview, rich-text editor and source editor
+	KindNativePDF                  // Built-in native MyGo PDF preview replacing the sonar.pdf WebView plugin
 	KindNativeTable                // Built-in native MyGo CSV/TSV table preview replacing the sonar.table WebView plugin
 	KindNativeExcel                // Built-in native MyGo virtual grid for Excel workbooks
 	KindNativeWord                 // Built-in native MyGo Word document preview replacing the sonar.word WebView plugin
@@ -108,7 +109,7 @@ type Plan struct {
 	Editable   bool
 	Token      string
 	URL        string
-	StreamURL  string // authenticated loopback stream URL for KindNativeVideo
+	StreamURL  string // authenticated loopback stream URL for KindNativeVideo / KindNativePDF
 	Entry      provider.Entry
 	CLIAdapter *config.CLIAdapterConfig
 	PluginPath string

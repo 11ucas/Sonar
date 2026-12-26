@@ -173,7 +173,7 @@ func (a *App) previewToolbarLayoutForPane(dirTab *Tab, pane *PreviewPane, pt *Pr
 	}
 
 	showPluginActions := !pt.ShowInspector &&
-		(pt.Plan.Kind == preview.KindWebView || pt.Plan.Kind == preview.KindCLI || pt.Plan.Kind == preview.KindNativeCode || pt.Plan.Kind == preview.KindNativeMarkdown || pt.Plan.Kind == preview.KindNativeTable || pt.Plan.Kind == preview.KindNativeExcel || pt.Plan.Kind == preview.KindNativeWord)
+		(pt.Plan.Kind == preview.KindWebView || pt.Plan.Kind == preview.KindCLI || pt.Plan.Kind == preview.KindNativeCode || pt.Plan.Kind == preview.KindNativeMarkdown || pt.Plan.Kind == preview.KindNativePDF || pt.Plan.Kind == preview.KindNativeTable || pt.Plan.Kind == preview.KindNativeExcel || pt.Plan.Kind == preview.KindNativeWord)
 	if !showPluginActions {
 		return layout
 	}
@@ -569,7 +569,7 @@ func (a *App) openFocusedPreviewFind(pt *PreviewTab) bool {
 	} else {
 		a.openPreviewToolbarSearch(pt, *item)
 	}
-	if pt.WV == nil || pt.WV.IsDestroyed() {
+	if pt.needsWebView() && (pt.WV == nil || pt.WV.IsDestroyed()) {
 		a.ensureTabWebView(pt)
 	}
 	return true
@@ -1119,6 +1119,10 @@ func (a *App) dispatchPreviewToolbarAction(pt *PreviewTab, id string, event map[
 	}
 	if pt.Plan.Kind == preview.KindNativeImage {
 		a.dispatchNativeImageToolbarAction(pt, id, event)
+		return
+	}
+	if pt.Plan.Kind == preview.KindNativePDF {
+		a.dispatchNativePDFToolbarAction(pt, id, event)
 		return
 	}
 	if pt.Plan.Kind == preview.KindNativeTable {

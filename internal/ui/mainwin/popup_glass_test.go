@@ -62,10 +62,13 @@ func TestHasVisiblePreviewWebViewDetection(t *testing.T) {
 	}
 	mdEnt, ok := app.statEntryForPreview(provider.LocalHostID, mdPath)
 	if !ok {
-		t.Fatal("failed to stat notes.md")
+		t.Fatal("failed to stat notes.bin")
 	}
 	app.openFileInNewPreviewTab(mdEnt)
 	tab.ShowPreview = true
+	if pt := app.activePreviewTab(); pt != nil {
+		pt.Plan = preview.Plan{Kind: preview.KindWebView, PluginID: "third.party", Entry: mdEnt}
+	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
@@ -143,9 +146,12 @@ func TestPopupMenuAndQuickJumpAvoidWebViewHoleSeam(t *testing.T) {
 			tab := app.curTab()
 			photoEnt, ok := app.statEntryForPreview(provider.LocalHostID, photoPath)
 			if !ok {
-				t.Fatal("failed to stat note.pdf")
+				t.Fatal("failed to stat note.bin")
 			}
 			app.openFileInNewPreviewTab(photoEnt)
+			if pt := app.activePreviewTab(); pt != nil {
+				pt.Plan = preview.Plan{Kind: preview.KindWebView, PluginID: "third.party", Entry: photoEnt}
+			}
 			tab.ShowPreview = true
 			tt.Frame()
 			tt.Advance(320 * time.Millisecond)

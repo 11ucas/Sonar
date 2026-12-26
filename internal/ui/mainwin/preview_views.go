@@ -581,6 +581,8 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 				a.viewPreviewNativeImage(c, pt, false)
 			} else if pt.Plan.Kind == preview.KindNativeVideo {
 				a.viewPreviewNativeVideo(c, dirTab, pt)
+			} else if pt.Plan.Kind == preview.KindNativePDF {
+				a.viewPreviewNativePDF(c, dirTab, pt)
 			} else if pt.Plan.Kind == preview.KindNativeAudio {
 				a.viewPreviewNativeAudio(c, pt)
 			} else if pt.Plan.Kind == preview.KindNativeTable {

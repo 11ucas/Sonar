@@ -124,6 +124,9 @@ func (a *App) previewTabWidthTier(dirTab *Tab, pt *PreviewTab) PreviewWidthTier 
 	if pt.Plan.Kind == preview.KindNativeImage || pt.Plan.Kind == preview.KindNativeVideo || pt.Plan.Kind == preview.KindNativeAudio {
 		return PreviewTierStandard
 	}
+	if pt.Plan.Kind == preview.KindNativePDF {
+		return PreviewTierWide
+	}
 	if pt.Plan.Kind == preview.KindWebView {
 		switch pt.Plan.PluginID {
 		case "sonar.code", "sonar.json", "sonar.markdown", "sonar.pdf", "sonar.table", "sonar.excel", "sonar.word":

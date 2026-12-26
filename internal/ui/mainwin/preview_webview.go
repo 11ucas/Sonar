@@ -44,6 +44,7 @@ func (pt *PreviewTab) destroyWebView() {
 	pt.destroyNativeVideo()
 	pt.destroyNativeAudio()
 	pt.resetNativeMarkdown()
+	pt.resetNativePDF()
 	pt.resetNativeTable()
 	pt.resetNativeExcel()
 	pt.resetNativeWord()
@@ -101,6 +102,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	pt.destroyNativeVideo()
 	pt.destroyNativeAudio()
 	pt.resetNativeMarkdown()
+	pt.resetNativePDF()
 	pt.resetNativeTable()
 	pt.resetNativeExcel()
 	pt.resetNativeWord()
@@ -292,6 +294,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 			a.startNativeAudioLoad(pt, ent, gen)
 		} else if plan.Kind == preview.KindNativeMarkdown {
 			a.startNativeMarkdownLoad(pt, ent, gen)
+		} else if plan.Kind == preview.KindNativePDF {
+			a.startNativePDFLoad(pt, ent, gen)
 		} else if plan.Kind == preview.KindNativeTable {
 			a.startNativeTableLoad(pt, ent, gen)
 		} else if plan.Kind == preview.KindNativeExcel {
@@ -347,6 +351,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 		a.startNativeAudioLoad(pt, ent, gen)
 	} else if plan.Kind == preview.KindNativeMarkdown {
 		a.startNativeMarkdownLoad(pt, ent, gen)
+	} else if plan.Kind == preview.KindNativePDF {
+		a.startNativePDFLoad(pt, ent, gen)
 	} else if plan.Kind == preview.KindNativeTable {
 		a.startNativeTableLoad(pt, ent, gen)
 	} else if plan.Kind == preview.KindNativeExcel {
@@ -393,6 +399,9 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 				if pt.Plan.Kind == preview.KindNativeVideo && upgradedPlan.Kind != preview.KindNativeVideo {
 					pt.destroyNativeVideo()
 				}
+				if pt.Plan.Kind == preview.KindNativePDF && upgradedPlan.Kind != preview.KindNativePDF {
+					pt.resetNativePDF()
+				}
 				if pt.Plan.Kind == preview.KindNativeTable && upgradedPlan.Kind != preview.KindNativeTable {
 					pt.resetNativeTable()
 				}
@@ -414,6 +423,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 					a.startNativeAudioLoad(pt, resolvedEnt, gen)
 				} else if pt.Plan.Kind == preview.KindNativeMarkdown {
 					a.startNativeMarkdownLoad(pt, resolvedEnt, gen)
+				} else if pt.Plan.Kind == preview.KindNativePDF {
+					a.startNativePDFLoad(pt, resolvedEnt, gen)
 				} else if pt.Plan.Kind == preview.KindNativeTable {
 					a.startNativeTableLoad(pt, resolvedEnt, gen)
 				} else if pt.Plan.Kind == preview.KindNativeExcel {
