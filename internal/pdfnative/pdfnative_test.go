@@ -495,6 +495,7 @@ func TestChineseNonEmbeddedFont(t *testing.T) {
 		return
 	}
 	if dark < 100 {
+		logNativePDFFontDiagnostics(t, e)
 		t.Errorf("chinese render has essentially no ink (%d dark, %d nonWhite): CJK font was not loaded", dark, nw)
 	}
 	// Text is at PDF x=50,y=700 (top-ish left); ink should exist in that area.
@@ -909,4 +910,48 @@ func TestErrorsLifecycleAndConcurrency(t *testing.T) {
 	if _, err := docB.PageText(ctx, 0); !errors.Is(err, errDocumentClosed) {
 		t.Errorf("docB PageText after Engine.Close err = %v, want errDocumentClosed", err)
 	}
+}
+
+func logNativePDFFontDiagnostics(t *testing.T, e *Engine) {
+	t.Helper()
+	for _, dir := range defaultFontDirs() {
+		dir = expandFontDir(dir)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Logf("font dir %q: %v", dir, err)
+			continue
+		}
+		var sample []string
+		for _, ent := range entries {
+			if ent.IsDir() {
+				continue
+			}
+			name := strings.ToLower(ent.Name())
+			for _, key := range []string{"song", "hei", "kai", "ming", "cjk", "unicode", "han", "uming", "ukai", "wqy", "wenquanyi", "simsun", "msyh", "yahei"} {
+				if strings.Contains(name, key) {
+					sample = append(sample, ent.Name())
+					break
+				}
+			}
+		}
+		t.Logf("font dir %q: %d entries, cjk-like=%v", dir, len(entries), sample)
+	}
+	if e == nil || e.stageRoot == "" {
+		t.Log("font stage: empty")
+		return
+	}
+	root := filepath.Join(e.stageRoot, "share", "fonts")
+	count := 0
+	var files []string
+	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return nil
+		}
+		count++
+		if len(files) < 12 {
+			files = append(files, strings.TrimPrefix(path, root+string(os.PathSeparator)))
+		}
+		return nil
+	})
+	t.Logf("font stage root=%q files=%d sample=%v", root, count, files)
 }

@@ -180,8 +180,8 @@ func linkFontDir(dst, src string) error {
 		if err != nil {
 			return nil
 		}
-		target := filepath.Join(dst, rel)
 		if entry.IsDir() {
+			target := filepath.Join(dst, rel)
 			if rel == "." {
 				return os.MkdirAll(dst, 0o755)
 			}
@@ -192,6 +192,10 @@ func linkFontDir(dst, src string) error {
 		default:
 			return nil
 		}
+		// Stage with lowercase names: PDFium's Linux folder scanner checks
+		// extensions case-sensitively, while Windows font directories are
+		// case-insensitive and may carry mixed-case file names.
+		target := filepath.Join(filepath.Dir(filepath.Join(dst, rel)), strings.ToLower(entry.Name()))
 		if runtime.GOOS != "windows" {
 			if err := os.Symlink(path, target); err == nil {
 				return nil
