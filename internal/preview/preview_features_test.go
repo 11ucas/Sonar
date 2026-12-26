@@ -162,7 +162,7 @@ func TestPluginRoutingAndUnsupportedFallback(t *testing.T) {
 		{"pack.rar", []byte("Rar!\x1A\x07\x00"), KindWebView, "sonar.archive", false},
 		{"photo.png", []byte{0x89, 'P', 'N', 'G'}, KindNative, "", false},
 		{"clip.mp4", []byte("\x00\x00\x00\x18ftypmp42"), KindNativeVideo, "native.video", false},
-		{"song.mp3", []byte("ID3"), KindWebView, "sonar.media", false},
+		{"song.mp3", []byte("ID3"), KindNativeAudio, "native.audio", false},
 		{"anim.gif", []byte("GIF89a"), KindNative, "", false},
 		{"logo.svg", []byte("<svg></svg>"), KindNative, "", false},
 		// Unsupported files must fall back to KindNative (default file metadata view)

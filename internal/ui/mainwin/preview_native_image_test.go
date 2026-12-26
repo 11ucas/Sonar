@@ -203,19 +203,14 @@ func TestNativeImagePlanClassificationAndStrictNative(t *testing.T) {
 	if plan.Kind != preview.KindNativeImage || plan.PluginID != "" || plan.Entry.Path != pngPath {
 		t.Fatalf("png plan = %+v, want KindNativeImage", plan)
 	}
-	if resolved := app.eng.Preview.Resolve(entPNG); resolved.Kind == preview.KindWebView || resolved.PluginID == "sonar.media" {
+	if resolved := app.eng.Preview.Resolve(entPNG); resolved.Kind != preview.KindNative {
 		t.Fatalf("media plugin must no longer claim images, got %+v", resolved)
 	}
 
-	// Third-party plugins and explicit CLI adapters keep priority; sonar.media
-	// WebView is never chosen for images.
+	// Third-party plugins and explicit CLI adapters keep priority.
 	third := preview.Plan{Kind: preview.KindWebView, PluginID: "third.party", Entry: entPNG}
 	if next, ok := nativeImagePlanForEntry(entPNG, third); ok || next.Kind != preview.KindWebView {
 		t.Fatalf("third-party plugin plan must stay untouched: %+v ok=%v", next, ok)
-	}
-	mediaPlan := preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.media", Entry: entPNG}
-	if next, ok := nativeImagePlanForEntry(entPNG, mediaPlan); !ok || next.Kind != preview.KindNativeImage {
-		t.Fatalf("legacy sonar.media image plan must upgrade: %+v ok=%v", next, ok)
 	}
 	videoEnt := provider.Entry{HostID: provider.LocalHostID, Path: filepath.Join(tmp, "clip.mp4"), Name: "clip.mp4", Ext: ".mp4", MimeType: "video/mp4"}
 	if isImagePreviewEntry(videoEnt) {

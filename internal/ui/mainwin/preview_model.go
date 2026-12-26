@@ -77,6 +77,7 @@ type PreviewTab struct {
 	nativeImageViewH      float32
 	nativeImageViewDPR    float32
 	nativeVideo           *nativeVideoState
+	nativeAudio           *nativeAudioState
 	command               *commandTabState // non-nil for read-only command output tabs
 	ToolbarSearchOpen     bool
 	ToolbarSearchID       string
@@ -184,8 +185,7 @@ func (a *App) previewTabIsMetadataOnly(pt *PreviewTab) bool {
 }
 
 // isNativeImage reports whether pt is an image rendered by the built-in
-// native MyGo image preview (replacing the former sonar.media image
-// WebView; video and audio keep their own page controls and top toolbar).
+// native MyGo image preview.
 func (pt *PreviewTab) isNativeImage() bool {
 	return pt != nil && pt.Plan.Kind == preview.KindNativeImage
 }

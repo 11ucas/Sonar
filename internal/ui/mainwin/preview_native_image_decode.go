@@ -40,7 +40,7 @@ const (
 var errNativeImageTooLarge = errors.New("native image: exceeds read limit")
 
 // isImagePreviewEntry reports whether ent is an image owned by the built-in
-// native image preview (previously rendered by the sonar.media WebView).
+// native image preview.
 func isImagePreviewEntry(ent provider.Entry) bool {
 	if ent.Path == "" || ent.IsDir || ent.IsCloudOnly() {
 		return false
@@ -60,17 +60,13 @@ func isImagePreviewEntry(ent provider.Entry) bool {
 }
 
 // nativeImagePlanForEntry upgrades built-in image previews to the native MyGo
-// image viewer. Images that previously matched the built-in sonar.media
-// plugin, or that match no plugin at all, are claimed; explicit third-party
-// plugins and CLI adapters keep priority.
+// image viewer. Images that match no plugin at all are claimed; explicit
+// third-party plugins and CLI adapters keep priority.
 func nativeImagePlanForEntry(ent provider.Entry, plan preview.Plan) (preview.Plan, bool) {
 	if !isImagePreviewEntry(ent) {
 		return plan, false
 	}
-	switch {
-	case plan.Kind == preview.KindNative:
-	case plan.Kind == preview.KindWebView && plan.PluginID == "sonar.media":
-	default:
+	if plan.Kind != preview.KindNative {
 		return plan, false
 	}
 	return preview.Plan{

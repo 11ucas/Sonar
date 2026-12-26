@@ -42,6 +42,7 @@ func (pt *PreviewTab) destroyWebView() {
 	pt.nativeFocus = false
 	pt.resetNativeImage()
 	pt.destroyNativeVideo()
+	pt.destroyNativeAudio()
 	pt.resetNativeMarkdown()
 	if pt.command != nil {
 		_ = pt.command.cancelRun()
@@ -95,6 +96,7 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 	pt.nativeFocus = false
 	pt.resetNativeImage()
 	pt.destroyNativeVideo()
+	pt.destroyNativeAudio()
 	pt.resetNativeMarkdown()
 	hadPrev := pt.Path != ""
 	pt.stopMetaTimer()
@@ -280,6 +282,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 			a.startNativeCodeLoad(pt, ent, gen)
 		} else if plan.Kind == preview.KindNativeVideo {
 			a.startNativeVideoIfAvailable(pt, ent, gen)
+		} else if plan.Kind == preview.KindNativeAudio {
+			a.startNativeAudioLoad(pt, ent, gen)
 		} else if plan.Kind == preview.KindNativeMarkdown {
 			a.startNativeMarkdownLoad(pt, ent, gen)
 		} else if strings.HasPrefix(ent.MimeType, "text/") || ent.MimeType == "application/json" {
@@ -327,6 +331,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 		a.startNativeCodeLoad(pt, ent, gen)
 	} else if plan.Kind == preview.KindNativeVideo {
 		a.startNativeVideoIfAvailable(pt, ent, gen)
+	} else if plan.Kind == preview.KindNativeAudio {
+		a.startNativeAudioLoad(pt, ent, gen)
 	} else if plan.Kind == preview.KindNativeMarkdown {
 		a.startNativeMarkdownLoad(pt, ent, gen)
 	} else if pt.needsWebView() {
@@ -377,6 +383,8 @@ func (a *App) loadPreviewTabEntry(dirTab *Tab, pt *PreviewTab, ent provider.Entr
 					a.startNativeCodeLoad(pt, resolvedEnt, gen)
 				} else if pt.Plan.Kind == preview.KindNativeVideo {
 					a.startNativeVideoIfAvailable(pt, resolvedEnt, gen)
+				} else if pt.Plan.Kind == preview.KindNativeAudio {
+					a.startNativeAudioLoad(pt, resolvedEnt, gen)
 				} else if pt.Plan.Kind == preview.KindNativeMarkdown {
 					a.startNativeMarkdownLoad(pt, resolvedEnt, gen)
 				} else if pt.needsWebView() {
