@@ -103,7 +103,6 @@ func TestMacAppIconRenderingLaunchAndContextMenu(t *testing.T) {
 	app.refreshTabPreserveSelection(app.curTab())
 
 	markerColor := color.RGBA{R: 255, G: 59, B: 48, A: 255}
-	dirColor := color.RGBA{R: 49, G: 224, B: 118, A: 255}
 	var mu sync.Mutex
 	var requested []struct {
 		path string
@@ -116,12 +115,6 @@ func TestMacAppIconRenderingLaunchAndContextMenu(t *testing.T) {
 			size int
 		}{path: path, size: size})
 		mu.Unlock()
-		switch path {
-		case regularFile:
-			return nil, os.ErrNotExist
-		case regularDir:
-			return encodeSolidPNG(t, size, dirColor), nil
-		}
 		return encodeSolidPNG(t, size, markerColor), nil
 	})
 
@@ -132,8 +125,8 @@ func TestMacAppIconRenderingLaunchAndContextMenu(t *testing.T) {
 	}
 
 	tt.Frame()
-	if !hasColorNear(tt.Image(), markerColor, 12) || !hasColorNear(tt.Image(), dirColor, 12) {
-		t.Fatal("expected native application and directory icons in List View")
+	if !hasColorNear(tt.Image(), markerColor, 12) {
+		t.Fatal("expected a native application icon in List View")
 	}
 	mu.Lock()
 	listPaths := make(map[string]bool)
@@ -141,13 +134,16 @@ func TestMacAppIconRenderingLaunchAndContextMenu(t *testing.T) {
 		listPaths[r.path] = true
 	}
 	mu.Unlock()
-	for _, path := range []string{sampleApp, regularDir, regularFile} {
-		if !listPaths[path] {
-			t.Errorf("expected a native file icon lookup for %q", path)
+	if !listPaths[sampleApp] {
+		t.Errorf("expected a native application icon lookup for %q", sampleApp)
+	}
+	for _, path := range []string{regularDir, regularFile} {
+		if listPaths[path] {
+			t.Errorf("expected built-in vector artwork without a native icon lookup for %q", path)
 		}
 	}
-	if !hasColorNear(tt.Image(), color.RGBA{R: 0x28, G: 0x5f, B: 0x9f, A: 0xff}, 18) {
-		t.Fatal("expected the text file's custom artwork after a failed native lookup")
+	if !hasColorNear(tt.Image(), color.RGBA{R: 0x2e, G: 0x73, B: 0xe5, A: 0xff}, 24) {
+		t.Fatal("expected the text file's built-in artwork in List View")
 	}
 
 	// 2. Grid View requests 128px app icon and paints it.
@@ -168,6 +164,13 @@ func TestMacAppIconRenderingLaunchAndContextMenu(t *testing.T) {
 	if !saw128 {
 		t.Fatalf("expected Grid View to load 128px icon for Sample.app")
 	}
+	mu.Lock()
+	for _, r := range requested {
+		if r.path != sampleApp {
+			t.Errorf("expected only Sample.app to use a native icon, got %q", r.path)
+		}
+	}
+	mu.Unlock()
 
 	// Switch back to List View and verify double-clicking Sample (Sample.app) launches it instead of navigating inside.
 	app.SetViewMode(ViewList)

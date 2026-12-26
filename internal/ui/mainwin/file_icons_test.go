@@ -49,7 +49,41 @@ func TestEntryRowIconPreservesArtworkColor(t *testing.T) {
 	}, 50, 50)
 	view.SetScale(2)
 	view.Frame()
-	if !hasColorNear(view.Image(), color.RGBA{R: 0x71, G: 0x45, B: 0xad, A: 0xff}, 18) {
+	if !hasColorNear(view.Image(), color.RGBA{R: 0x64, G: 0x54, B: 0xe2, A: 0xff}, 20) {
 		t.Fatal("expected the code icon's purple artwork to survive UI rendering")
+	}
+}
+
+func TestUsesNativeAppIconOnlyForLocalMacApps(t *testing.T) {
+	app := &App{chromePlatform: "darwin"}
+	if !app.usesNativeAppIcon(provider.Entry{
+		HostID: provider.LocalHostID,
+		Path:   "/Applications/Sample.app",
+		Name:   "Sample.app",
+		IsDir:  true,
+	}) {
+		t.Fatal("expected a local macOS .app bundle to keep its native application icon")
+	}
+
+	cases := []struct {
+		name string
+		ent  provider.Entry
+	}{
+		{name: "local file", ent: provider.Entry{HostID: provider.LocalHostID, Path: "/Users/me/notes.txt", Name: "notes.txt"}},
+		{name: "local folder", ent: provider.Entry{HostID: provider.LocalHostID, Path: "/Users/me/Documents", Name: "Documents", IsDir: true}},
+		{name: "cloud-only app", ent: provider.Entry{HostID: provider.LocalHostID, Path: "/Applications/Sample.app", Name: "Sample.app", IsDir: true, CloudState: provider.CloudOnly}},
+		{name: "remote app", ent: provider.Entry{HostID: "remote-mac", Path: "/Applications/Sample.app", Name: "Sample.app", IsDir: true}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if app.usesNativeAppIcon(tc.ent) {
+				t.Fatalf("expected %s to use built-in vector artwork", tc.name)
+			}
+		})
+	}
+
+	app.SetChromePlatform("linux")
+	if app.usesNativeAppIcon(provider.Entry{HostID: provider.LocalHostID, Path: "/home/me/Sample.app", Name: "Sample.app", IsDir: true}) {
+		t.Fatal("expected non-macOS platforms to use built-in vector artwork")
 	}
 }

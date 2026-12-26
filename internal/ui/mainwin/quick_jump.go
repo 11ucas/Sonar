@@ -1007,7 +1007,7 @@ func (a *App) viewQuickAppCard(c *ui.Context, hit search.Hit, idx int, selected,
 				if hit.ModTime != 0 {
 					ent.ModTime = time.Unix(0, hit.ModTime)
 				}
-				if a.usesNativeFileIcon(ent) {
+				if a.usesNativeAppIcon(ent) {
 					if asset := a.thumbs.GetFileIcon(ent.Path, hit.ModTime, 128, syncLoad); asset != nil && asset.Bitmap != nil {
 						ui.Image(c, asset.Bitmap).Size(quickAppIconSize, quickAppIconSize).Fit(ui.Contain)
 						return

@@ -3769,13 +3769,15 @@ func (a *App) isLocalLinuxDesktopApp(ent provider.Entry) bool {
 	return a.effectivePlatform() == "linux" && ent.HostID == provider.LocalHostID && !ent.IsDir && isLinuxDesktopName(ent.Name)
 }
 
-// usesNativeFileIcon is limited to paths the macOS workspace can resolve locally.
-// Cloud-only placeholders use vector file-type icons so icon resolution never triggers downloads.
-func (a *App) usesNativeFileIcon(ent provider.Entry) bool {
+// usesNativeAppIcon reports whether ent is a local macOS .app bundle whose real
+// application icon should come from the system. Regular files and folders use
+// built-in vector artwork on every platform, and cloud-only placeholders never
+// trigger downloads for icons.
+func (a *App) usesNativeAppIcon(ent provider.Entry) bool {
 	if ent.IsCloudOnly() {
 		return false
 	}
-	return a.effectivePlatform() == "darwin" && ent.HostID == provider.LocalHostID && ent.Path != ""
+	return a.isLocalMacApp(ent)
 }
 
 // usesRemoteAppIcon reports whether ent is an application bundle or executable on a
