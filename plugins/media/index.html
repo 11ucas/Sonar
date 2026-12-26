@@ -9,17 +9,9 @@
     flex: 1; display: flex; align-items: center; justify-content: center;
     overflow: hidden; position: relative; padding: 82px 18px 70px;
   }
-  .player { position: relative; display: inline-flex; flex-direction: column; max-width: 100%; max-height: 100%; min-width: 0; }
-  .player video { display: block; max-width: 100%; max-height: 100%; border-radius: 8px; outline: none; background: #000; cursor: pointer; }
+  .player { position: relative; display: inline-flex; flex-direction: column; width: min(560px, 94%); padding: 14px 14px 8px; border-radius: 12px; background: rgba(24,24,27,0.94); color: #fff; box-shadow: 0 10px 34px rgba(0,0,0,0.35); }
   .player audio { display: none; }
-  .player.is-audio { width: min(560px, 94%); padding: 14px 14px 8px; border-radius: 12px; background: rgba(24,24,27,0.94); color: #fff; box-shadow: 0 10px 34px rgba(0,0,0,0.35); }
-  .player:fullscreen, .player:-webkit-full-screen { width: 100%; height: 100%; max-width: none; max-height: none; background: #000; align-items: center; justify-content: center; }
-  .player:fullscreen video, .player:-webkit-full-screen video { width: 100%; height: 100%; object-fit: contain; border-radius: 0; }
-  .player:fullscreen .controls, .player:-webkit-full-screen .controls { border-radius: 0; }
-  .controls { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; padding: 24px 12px 8px; border-radius: 0 0 8px 8px; color: #fff; background: linear-gradient(to top, rgba(12,12,14,0.85), rgba(12,12,14,0)); transition: opacity 0.18s ease; }
-  .player.is-audio .controls { position: static; padding: 0; background: none; border-radius: 0; }
-  .player.controls-hidden .controls { opacity: 0; pointer-events: none; }
-  .player.controls-hidden { cursor: none; }
+  .controls { position: static; padding: 0; background: none; border-radius: 0; color: #fff; }
   .seek-row { position: relative; }
   .seek { position: relative; height: 18px; display: flex; align-items: center; cursor: pointer; touch-action: none; outline: none; }
   .seek.disabled { cursor: default; opacity: 0.45; }
@@ -33,7 +25,7 @@
   .spacer { flex: 1; }
   .ctl-btn { appearance: none; border: 0; background: transparent; color: #fff; width: 36px; height: 36px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; font-size: 13px; font-family: inherit; flex: none; }
   .ctl-btn:hover { background: rgba(255,255,255,0.14); }
-  .ctl-btn:focus-visible, .seek:focus-visible, .player-retry:focus-visible, .player-center:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
+  .ctl-btn:focus-visible, .seek:focus-visible, .player-retry:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
   .time-label { font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; padding: 0 4px; opacity: 0.95; }
   .speed-wrap { position: relative; flex: none; }
   .speed-btn { width: auto; min-width: 44px; padding: 0 8px; font-variant-numeric: tabular-nums; }
@@ -45,10 +37,7 @@
   .vol-wrap { display: flex; align-items: center; flex: none; }
   .vol-slider { width: 72px; accent-color: #fff; cursor: pointer; }
   @media (max-width: 520px) { .vol-slider { width: 48px; } .time-label { font-size: 11.5px; } }
-  .player-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 3; width: 64px; height: 64px; border-radius: 50%; border: 0; background: rgba(12,12,14,0.62); color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
-  .player-center:hover { background: rgba(12,12,14,0.8); }
-  .player.is-audio .player-center { display: none; }
-  .player-center[hidden], .player-spinner[hidden], .player-error[hidden], .player-toast[hidden] { display: none; }
+  .player-spinner[hidden], .player-error[hidden], .player-toast[hidden] { display: none; }
   .player-spinner { position: absolute; left: 50%; top: 50%; z-index: 3; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.25); border-top-color: #fff; animation: player-spin 0.9s linear infinite; }
   @keyframes player-spin { to { transform: rotate(360deg); } }
   .player-error { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 5; text-align: center; color: #fff; background: rgba(24,24,27,0.95); padding: 18px 22px; border-radius: 12px; max-width: 84%; box-shadow: 0 10px 34px rgba(0,0,0,0.4); }
@@ -70,7 +59,7 @@ function syncToolbar() {
   window.sonar.setToolbar({ primary: [], secondary: [], meta: [] }).catch(() => {});
 }
 
-function setupMediaPlayer(stage, url, isVideo) {
+function setupMediaPlayer(stage, url) {
   const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const ICONS = {
     play: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
@@ -79,22 +68,16 @@ function setupMediaPlayer(stage, url, isVideo) {
     fwd: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M4.5 6l6 6-6 6zM12.5 6l6 6-6 6z"/></svg>',
     vol: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8.6a4.6 4.6 0 0 1 0 6.8l-1.1-1.3a3 3 0 0 0 0-4.2z"/><path d="M16 5.2a8.2 8.2 0 0 1 0 13.6l-1.2-1.4a6.4 6.4 0 0 0 0-10.8z"/></svg>',
     mute: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="m16.5 9.5 5 5m0-5-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
-    fsIn: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M4 9V4h5v2H6v3zM15 4h5v5h-2V6h-3zM20 15v5h-5v-2h3v-3zM9 20H4v-5h2v3h3z"/></svg>',
-    fsOut: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M9 4v5H4V7h3V4zM15 4h5v5h-2V6h-3zM20 15h-5v5h-2v-3h-3v-2h5v-2h2v2h3zM4 15h5v5H4z"/></svg>',
-    replay: '<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M12 5V1.8L6.8 6 12 10.2V7a5 5 0 1 1-5 5H4.8A7.2 7.2 0 1 0 12 5z"/></svg>',
-    playBig: '<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>'
   };
   let currentRate = 1;
   try { const r = parseFloat(sessionStorage.getItem("sonar-media-rate")); if (RATES.includes(r)) currentRate = r; } catch (_) {}
   const player = document.createElement("div");
-  player.className = "player" + (isVideo ? "" : " is-audio");
-  const media = document.createElement(isVideo ? "video" : "audio");
+  player.className = "player";
+  const media = document.createElement("audio");
   media.src = url;
   media.preload = "metadata";
-  media.playsInline = true;
   player.innerHTML = `
     <div class="player-spinner" hidden aria-hidden="true"></div>
-    <button type="button" class="player-center" hidden></button>
     <div class="player-error" hidden>
       <p>无法播放该文件，可能格式不受当前系统支持。</p>
       <button type="button" class="player-retry">重试</button>
@@ -121,7 +104,6 @@ function setupMediaPlayer(stage, url, isVideo) {
           <button type="button" class="ctl-btn vol-btn" aria-label="静音" title="静音">${ICONS.vol}</button>
           <input class="vol-slider" type="range" min="0" max="100" step="1" value="100" aria-label="音量">
         </div>
-        ${isVideo ? `<button type="button" class="ctl-btn fs-btn" aria-label="全屏" title="全屏">${ICONS.fsIn}</button>` : ""}
       </div>
     </div>`;
   player.insertBefore(media, player.firstChild);
@@ -130,8 +112,8 @@ function setupMediaPlayer(stage, url, isVideo) {
   const playBtn = $(".play-btn"), backBtn = $(".back-btn"), fwdBtn = $(".fwd-btn");
   const seek = $(".seek"), played = $(".seek-played"), bufferedEl = $(".seek-buffered"), thumb = $(".seek-thumb"), bubble = $(".seek-bubble");
   const timeLabel = $(".time-label"), speedBtn = $(".speed-btn"), speedMenu = $(".speed-menu");
-  const volBtn = $(".vol-btn"), volSlider = $(".vol-slider"), fsBtn = $(".fs-btn");
-  const centerBtn = $(".player-center"), spinner = $(".player-spinner"), errorBox = $(".player-error"), toast = $(".player-toast");
+  const volBtn = $(".vol-btn"), volSlider = $(".vol-slider");
+  const spinner = $(".player-spinner"), errorBox = $(".player-error"), toast = $(".player-toast");
   const hasDuration = () => Number.isFinite(media.duration) && media.duration > 0;
   const fmt = (sec) => {
     if (!Number.isFinite(sec)) return "--:--";
@@ -142,21 +124,13 @@ function setupMediaPlayer(stage, url, isVideo) {
   };
   let scrubbing = false, hideTimer = null, toastTimer = null;
   const poke = () => {
-    player.classList.remove("controls-hidden");
     clearTimeout(hideTimer);
-    if (isVideo && !media.paused && !media.ended) {
-      hideTimer = setTimeout(() => { if (!scrubbing && speedMenu.hidden) player.classList.add("controls-hidden"); }, 2500);
-    }
   };
   const showToast = (msg) => { toast.textContent = msg; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, 2000); };
   const updatePlayUI = () => {
     playBtn.innerHTML = !media.paused && !media.ended ? ICONS.pause : ICONS.play;
     const label = media.paused ? "播放" : "暂停";
     playBtn.setAttribute("aria-label", label); playBtn.title = label;
-    if (!errorBox.hidden) centerBtn.hidden = true;
-    else if (media.ended) { centerBtn.innerHTML = ICONS.replay; centerBtn.setAttribute("aria-label", "重新播放"); centerBtn.title = "重新播放"; centerBtn.hidden = false; }
-    else if (media.paused) { centerBtn.innerHTML = ICONS.playBig; centerBtn.setAttribute("aria-label", "播放"); centerBtn.title = "播放"; centerBtn.hidden = false; }
-    else centerBtn.hidden = true;
   };
   const updateDurationUI = () => {
     const known = hasDuration();
@@ -224,42 +198,20 @@ function setupMediaPlayer(stage, url, isVideo) {
     media.currentTime = Math.min(media.duration, Math.max(0, (media.currentTime || 0) + delta));
     poke();
   };
-  const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
-  const toggleFullscreen = () => {
-    if (!isVideo) return;
-    poke();
-    if (fsElement()) { const exit = document.exitFullscreen || document.webkitExitFullscreen; if (exit) exit.call(document); return; }
-    const req = player.requestFullscreen || player.webkitRequestFullscreen;
-    if (!req) { showToast("当前环境不支持全屏"); return; }
-    try { const p = req.call(player); if (p && typeof p.catch === "function") p.catch(() => showToast("当前环境不支持全屏")); }
-    catch (_) { showToast("当前环境不支持全屏"); }
-  };
-  const paintFsIcon = () => {
-    if (!fsBtn) return;
-    const active = !!fsElement();
-    fsBtn.innerHTML = active ? ICONS.fsOut : ICONS.fsIn;
-    const label = active ? "退出全屏" : "全屏";
-    fsBtn.setAttribute("aria-label", label); fsBtn.title = label;
-  };
-  media.addEventListener("play", () => { updatePlayUI(); poke(); });
-  media.addEventListener("pause", () => { updatePlayUI(); clearTimeout(hideTimer); player.classList.remove("controls-hidden"); });
-  media.addEventListener("ended", () => { spinner.hidden = true; updatePlayUI(); clearTimeout(hideTimer); player.classList.remove("controls-hidden"); });
+  media.addEventListener("play", () => { updatePlayUI(); });
+  media.addEventListener("pause", () => { updatePlayUI(); });
+  media.addEventListener("ended", () => { spinner.hidden = true; updatePlayUI(); });
   media.addEventListener("waiting", () => { if (!media.ended) spinner.hidden = false; });
   ["playing", "canplay", "seeked"].forEach((ev) => media.addEventListener(ev, () => { spinner.hidden = true; }));
   media.addEventListener("loadedmetadata", () => { media.playbackRate = currentRate; updateDurationUI(); updateProgress(); updateBuffered(); });
   media.addEventListener("durationchange", () => { updateDurationUI(); updateProgress(); updateBuffered(); });
   media.addEventListener("timeupdate", () => { updateProgress(); updateBuffered(); });
   media.addEventListener("progress", updateBuffered);
-  media.addEventListener("error", () => { spinner.hidden = true; errorBox.hidden = false; centerBtn.hidden = true; });
-  document.addEventListener("fullscreenchange", paintFsIcon);
-  document.addEventListener("webkitfullscreenchange", paintFsIcon);
+  media.addEventListener("error", () => { spinner.hidden = true; errorBox.hidden = false; });
   playBtn.addEventListener("click", togglePlay);
   backBtn.addEventListener("click", () => skip(-10));
   fwdBtn.addEventListener("click", () => skip(10));
-  centerBtn.addEventListener("click", togglePlay);
-  media.addEventListener("click", togglePlay);
-  if (!isVideo) player.addEventListener("click", (e) => { if (!e.target.closest?.(".controls")) togglePlay(); });
-  if (fsBtn) fsBtn.addEventListener("click", toggleFullscreen);
+  player.addEventListener("click", (e) => { if (!e.target.closest?.(".controls")) togglePlay(); });
   $(".player-retry").addEventListener("click", () => { errorBox.hidden = true; media.load(); updatePlayUI(); poke(); });
   speedBtn.addEventListener("click", (e) => { e.stopPropagation(); speedMenu.hidden = !speedMenu.hidden; poke(); });
   speedMenu.addEventListener("click", (e) => { const opt = e.target.closest?.(".speed-opt"); if (!opt) return; applyRate(parseFloat(opt.dataset.rate)); speedMenu.hidden = true; poke(); });
@@ -303,12 +255,11 @@ function setupMediaPlayer(stage, url, isVideo) {
     else if (e.code === "ArrowUp") { e.preventDefault(); setVolume(media.volume + 0.1); poke(); }
     else if (e.code === "ArrowDown") { e.preventDefault(); setVolume(media.volume - 0.1); poke(); }
     else if (e.code === "KeyM") { e.preventDefault(); toggleMute(); poke(); }
-    else if (e.code === "KeyF" && isVideo) { e.preventDefault(); toggleFullscreen(); }
     else if (/^Digit[1-6]$/.test(e.code)) { applyRate(RATES[Number(e.code.slice(5)) - 1]); poke(); }
   });
   media.volume = Math.min(1, Math.max(0, savedVolume || 1));
   applyRate(currentRate);
-  paintVolume(); paintFsIcon(); updatePlayUI(); updateDurationUI(); updateProgress();
+  paintVolume(); updatePlayUI(); updateDurationUI(); updateProgress();
 }
 
 (async () => {
@@ -317,13 +268,13 @@ function setupMediaPlayer(stage, url, isVideo) {
   const url = window.sonar.streamURL();
   mimeType = (meta.mimeType || "").toLowerCase();
   const clearSkel = () => { const sk = document.getElementById("mediaSkel"); if (sk) sk.remove(); };
-  if (!mimeType.startsWith("video/") && !mimeType.startsWith("audio/")) {
+  if (!mimeType.startsWith("audio/")) {
     clearSkel();
     return;
   }
   syncToolbar();
   clearSkel();
-  setupMediaPlayer(stage, url, mimeType.startsWith("video/"));
+  setupMediaPlayer(stage, url);
 })();
 </script>
 </body>

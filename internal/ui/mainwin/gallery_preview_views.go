@@ -43,7 +43,7 @@ func (a *App) viewGalleryPreviewContent(c *ui.Context, t *Tab) {
 		a.viewGalleryArtworkPlaceholder(c, ent)
 		return
 	}
-	if pt.Plan.Kind == preview.KindNativeCode {
+	if pt.Plan.Kind == preview.KindNativeCode || pt.Plan.Kind == preview.KindNativeMarkdown {
 		if pt.NativeTextBody != "" {
 			a.viewGalleryNativeText(c, pt)
 		} else {
@@ -53,6 +53,10 @@ func (a *App) viewGalleryPreviewContent(c *ui.Context, t *Tab) {
 	}
 	if pt.Plan.Kind == preview.KindNativeImage {
 		a.viewPreviewNativeImage(c, pt, true)
+		return
+	}
+	if pt.Plan.Kind == preview.KindNativeVideo {
+		a.viewPreviewNativeVideo(c, t, pt)
 		return
 	}
 	if pt.needsWebView() {

@@ -12,7 +12,6 @@ import (
 type MenuState struct {
 	HasWindow        bool
 	IsImageEditor    bool
-	IsSpaceWindow    bool
 	ViewMode         ViewMode
 	SortField        SortField
 	SortDesc         bool
@@ -46,19 +45,7 @@ type MenuState struct {
 
 // Key returns a compact canonical signature for deduplicating native menu rebuilds.
 func (s MenuState) Key() string {
-	return fmt.Sprintf(
-		"%t|%t|%t|%d|%d|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t",
-		s.HasWindow, s.IsImageEditor, s.IsSpaceWindow,
-		s.ViewMode, s.SortField, s.SortDesc,
-		s.ShowSidebar, s.ShowPreview, s.ShowHidden,
-		s.CanGoBack, s.CanGoForward, s.CanGoParent,
-		s.CanCreateInDir, s.CanFind, s.CanRename, s.CanTrash,
-		s.CanOpenNewTab, s.CanOpenNewWindow, s.CanSplitDir,
-		s.IsCategoryView, s.IsGallery, s.IsGitProject,
-		s.HasSelection, s.SelectedIsDir, s.SelectedInSpace,
-		s.InTrashView, s.TrashHasItems, s.HasPreviewTab,
-		s.HasDesktop, s.HasDocuments, s.HasDownloads, s.HasApplications,
-	)
+	return fmt.Sprintf("%t|%t|%d|%d|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t|%t", s.HasWindow, s.IsImageEditor, s.ViewMode, s.SortField, s.SortDesc, s.ShowSidebar, s.ShowPreview, s.ShowHidden, s.CanGoBack, s.CanGoForward, s.CanGoParent, s.CanCreateInDir, s.CanFind, s.CanRename, s.CanTrash, s.CanOpenNewTab, s.CanOpenNewWindow, s.CanSplitDir, s.IsCategoryView, s.IsGallery, s.IsGitProject, s.HasSelection, s.SelectedIsDir, s.SelectedInSpace, s.InTrashView, s.TrashHasItems, s.HasPreviewTab, s.HasDesktop, s.HasDocuments, s.HasDownloads, s.HasApplications)
 }
 
 // SetOnMenuStateChanged installs a listener invoked when the window's
@@ -88,7 +75,6 @@ func (a *App) MenuState() MenuState {
 	s := MenuState{
 		HasWindow:     true,
 		IsImageEditor: a.IsImageEditor(),
-		IsSpaceWindow: a.IsSpaceWindow(),
 		ShowSidebar:   a.showSidebar,
 	}
 	if a.homeDir != "" {
@@ -133,12 +119,11 @@ func (a *App) MenuState() MenuState {
 		s.HasSelection = true
 		ent := ents[0]
 		s.SelectedIsDir = ent.IsDir
-		s.SelectedInSpace = t.spaceView()
-		if !s.SelectedInSpace && len(ents) == 1 && t.spaceItemByEntry != nil {
-			_, s.SelectedInSpace = t.spaceItemByEntry[spaceEntryKey(ent.HostID, ent.Path)]
+		if len(ents) == 1 && a.spaceStagedKeys != nil {
+			s.SelectedInSpace = a.spaceStagedKeys[spaceEntryKey(ent.HostID, ent.Path)]
 		}
-		s.CanRename = len(ents) == 1 && !s.InTrashView && !t.spaceView()
-		s.CanTrash = !s.InTrashView && !t.spaceView()
+		s.CanRename = len(ents) == 1 && !s.InTrashView
+		s.CanTrash = !s.InTrashView
 		s.CanOpenNewTab = len(ents) == 1 && (ent.IsDir || !a.isLocalMacApp(ent))
 		s.CanOpenNewWindow = len(ents) == 1 && ent.IsDir
 		if t.workspaceView() {

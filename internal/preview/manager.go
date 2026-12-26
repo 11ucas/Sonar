@@ -34,12 +34,14 @@ import (
 type Kind int
 
 const (
-	KindNative       Kind = iota // Directory summary, metadata, or unsupported binary
-	KindWebView                  // Embedded ui.WebView running a built-in or user plugin
-	KindCLI                      // Local CLI adapter output rendered in universal shell
-	KindIncompatible             // Matched plugin cannot run with the current toolbar protocol
-	KindNativeCode               // Built-in native MyGo code editor replacing the code/JSON WebView plugins
-	KindNativeImage              // Built-in native MyGo image preview replacing the sonar.media image WebView
+	KindNative         Kind = iota // Directory summary, metadata, or unsupported binary
+	KindWebView                    // Embedded ui.WebView running a built-in or user plugin
+	KindCLI                        // Local CLI adapter output rendered in universal shell
+	KindIncompatible               // Matched plugin cannot run with the current toolbar protocol
+	KindNativeCode                 // Built-in native MyGo code editor replacing the code/JSON WebView plugins
+	KindNativeImage                // Built-in native MyGo image preview replacing the sonar.media image WebView
+	KindNativeVideo                // Built-in native MyGo video player replacing the media WebView video branch
+	KindNativeMarkdown             // Built-in native MyGo Markdown preview, rich-text editor and source editor
 )
 
 // ReadonlyDataPluginIDs are the built-in data-display plugins that are
@@ -102,6 +104,7 @@ type Plan struct {
 	Editable   bool
 	Token      string
 	URL        string
+	StreamURL  string // authenticated loopback stream URL for KindNativeVideo
 	Entry      provider.Entry
 	CLIAdapter *config.CLIAdapterConfig
 	PluginPath string
@@ -625,6 +628,29 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 	nameLower := strings.ToLower(entry.Name)
 	mimeLower := strings.ToLower(entry.MimeType)
 
+	// 0. Built-in native video preview replaces the media WebView player for
+	// every host (local files open directly; remote hosts stream over loopback).
+	if IsVideoEntry(entry) {
+		fileToken := randomHex(12)
+		m.mu.Lock()
+		m.registerTargetLocked(ActiveTarget{
+			Token:         fileToken,
+			HostID:        entry.HostID,
+			Path:          entry.Path,
+			Entry:         entry,
+			PluginID:      "native.video",
+			EditAvailable: false,
+		})
+		m.mu.Unlock()
+		return Plan{
+			Kind:      KindNativeVideo,
+			PluginID:  "native.video",
+			Token:     fileToken,
+			StreamURL: m.StreamURL(fileToken),
+			Entry:     entry,
+		}
+	}
+
 	// 1. Check WebView plugins by priority.
 	for _, lp := range m.plugins {
 		if matchesPlugin(&lp.manifest, nameLower, ext, mimeLower) {
@@ -715,6 +741,28 @@ func (m *Manager) Resolve(entry provider.Entry) Plan {
 	}
 
 	return Plan{Kind: KindNative, Entry: entry}
+}
+
+// IsVideoEntry reports whether entry is a video preview handled by the
+// built-in native player. Extensions mirror the retired media WebView video
+// list; MIME sniffing still routes any video/* file natively.
+func IsVideoEntry(entry provider.Entry) bool {
+	if entry.IsDir || entry.Path == "" {
+		return false
+	}
+	if strings.HasPrefix(strings.ToLower(entry.MimeType), "video/") {
+		return true
+	}
+	switch strings.ToLower(entry.Ext) {
+	case ".mp4", ".webm", ".mov", ".m4v":
+		return true
+	}
+	return false
+}
+
+// StreamURL returns the authenticated loopback stream URL for a preview target token.
+func (m *Manager) StreamURL(token string) string {
+	return fmt.Sprintf("http://%s/api/file/stream?nonce=%s&file=%s", m.addr, url.QueryEscape(m.sessionNonce), url.QueryEscape(token))
 }
 
 func matchesPlugin(man *Manifest, nameLower, ext, mimeLower string) bool {
@@ -1294,6 +1342,27 @@ func isSensitiveSystemPath(p string) bool {
 		}
 	}
 	return false
+}
+
+// ResolveRelativeTarget resolves a relative Markdown link against the active
+// file using the same path and sensitive-directory guards as the preview
+// bridge. Native previews use it before opening relative files.
+func (m *Manager) ResolveRelativeTarget(hostID provider.HostID, activeFilePath, rel string) (string, error) {
+	return m.resolveSafeRelativePath(hostID, activeFilePath, rel)
+}
+
+// ResolveRelativeImage resolves a relative Markdown image reference and
+// checks its extension against the image allow-list shared by the WebView
+// image bridge and native Markdown previews.
+func (m *Manager) ResolveRelativeImage(hostID provider.HostID, activeFilePath, rel string) (string, error) {
+	target, err := m.resolveSafeRelativePath(hostID, activeFilePath, rel)
+	if err != nil {
+		return "", err
+	}
+	if !isAllowedRelativeImageExt(filepath.Ext(target)) {
+		return "", errors.New("only image assets may be loaded")
+	}
+	return target, nil
 }
 
 func isAllowedRelativeImageExt(ext string) bool {

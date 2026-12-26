@@ -125,6 +125,16 @@ func (a *App) setPreviewTabEditModeOpts(pt *PreviewTab, enabled, pin bool) {
 		pt.Pinned = true
 	}
 	a.eng.Preview.SetEditEnabledForToken(pt.Plan.Token, enabled)
+	if pt.Plan.Kind == preview.KindNativeMarkdown {
+		if enabled {
+			if doc := pt.nativeMarkdown; doc != nil && doc.loaded {
+				a.setNativeMarkdownMode(pt, nativeMarkdownWYSIWYG, pin)
+			}
+		} else if doc := pt.nativeMarkdown; doc != nil && doc.loaded {
+			a.setNativeMarkdownMode(pt, nativeMarkdownPreview, false)
+		}
+		return
+	}
 	if pt.Plan.Kind == preview.KindNativeCode {
 		if doc := pt.nativeCode; doc != nil && doc.st != nil {
 			doc.st.ReadOnly = !enabled || !doc.editable

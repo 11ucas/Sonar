@@ -259,12 +259,6 @@ func (a *App) prepareAppResourceTab(t *Tab) {
 	t.RecentSections = nil
 	t.RecentListRows = nil
 	t.recentEntryToRow = nil
-	t.SpaceItems = nil
-	t.SpaceGroups = nil
-	t.SpaceRows = nil
-	t.spaceEntryToRow = nil
-	t.SpaceStatuses = nil
-	t.spaceItemByEntry = nil
 	t.clearAppResourceState()
 	t.AppResourceFilter = appresources.FilterAll
 	t.resetDirectorySearch()

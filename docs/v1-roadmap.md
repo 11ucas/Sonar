@@ -120,7 +120,7 @@ Sonar 已有能力（本地 + SSH/SFTP + Sonar Connect + 7 家对象存储 + Spa
 | V1-26 | [#419](https://github.com/11ucas/Sonar/issues/419) 官网 /mcp 落地页与 README/文档更新 | P2 | S | V1-24 | Sprint 7 |
 | V1-27 | [#420](https://github.com/11ucas/Sonar/issues/420) 本地语义搜索索引（embedding 可关闭、增量、无内置模型） | P2 | L | V1-01 | Sprint 8 |
 | V1-28 | [#421](https://github.com/11ucas/Sonar/issues/421) 语义搜索接入全局搜索：? 混合排序与片段展示 | P2 | M | V1-27 | Sprint 8 |
-| V1-29 | [#422](https://github.com/11ucas/Sonar/issues/422) 应用内 Agent 侧栏与 Sonar Space 打通（P3，可后置） | P3 | L | V1-24, V1-27 | 1.0 后 |
+| V1-29 | [#422](https://github.com/11ucas/Sonar/issues/422) 应用内 Agent 侧栏与暂存区打通（P3，可后置） | P3 | L | V1-24, V1-27 | 1.0 后 |
 
 ### M4 · Mount（Sprint 9+，全部可顺延）
 

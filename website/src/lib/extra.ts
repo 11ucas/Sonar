@@ -133,8 +133,8 @@ export const extraByLang: Record<Lang, ExtraContent> = {
           summary: '打开含 .git 的目录自动进入 Dev Mode：右侧侧栏管理分支、worktree、Changes diff 与 Pull Request，默认编辑代码文件。',
         },
         space: {
-          summary: '跨主机暂存区按 5 分钟时间窗分组，支持批量复制、移动与原地压缩。',
-          chips: ['ZIP', 'TAR.GZ', 'TAR.XZ', 'TAR.ZST'],
+          summary: '文件目录底部的暂存区小网格，跨文件夹收集后拖出即移动，支持多选、框选与归位。',
+          chips: ['网格', '多选', '框选', '归位'],
         },
         tags: {
           summary: '在 macOS 上直接读写 Finder 原生标签，按标签浏览、筛选与批量编辑。',
@@ -160,7 +160,7 @@ export const extraByLang: Record<Lang, ExtraContent> = {
         },
         {
           title: '搜索、预览与传输',
-          description: '⌘K 全局快搜直达文件，右侧直接预览多种格式，并用 Sonar Space 跨主机暂存、复制与压缩。',
+          description: '⌘K 全局快搜直达文件，右侧直接预览多种格式，并用底部暂存区跨文件夹收集、移动和归位文件。',
         },
       ],
     },
@@ -292,8 +292,8 @@ export const extraByLang: Record<Lang, ExtraContent> = {
           summary: 'Opening a folder with .git enters Dev Mode — manage branches, worktrees, Changes diffs and pull requests in the right sidebar, with code files editable by default.',
         },
         space: {
-          summary: 'A cross-host staging area grouped by 5-minute windows with batch copy, move and in-place compression.',
-          chips: ['ZIP', 'TAR.GZ', 'TAR.XZ', 'TAR.ZST'],
+          summary: 'A compact bottom staging grid for collecting files across folders, moving them out by drag, and putting them back.',
+          chips: ['Grid', 'Multi-select', 'Marquee', 'Put Back'],
         },
         tags: {
           summary: 'Read and edit native macOS Finder tags in place, browse and filter by tag, and manage tags in bulk.',
@@ -319,7 +319,7 @@ export const extraByLang: Record<Lang, ExtraContent> = {
         },
         {
           title: 'Search, preview & transfer',
-          description: 'Jump straight to files with ⌘K, preview many formats on the right, and stage, copy or compress across hosts with Sonar Space.',
+          description: 'Jump straight to files with ⌘K, preview many formats on the right, and collect or move files across folders with the bottom Staging Area.',
         },
       ],
     },

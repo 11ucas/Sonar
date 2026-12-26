@@ -913,7 +913,7 @@ export const showcaseByLang: Record<Lang, ShowcaseContent> = {
         },
         {
           id: "sonar-space",
-          title: "Sonar Space 暂存空间",
+          title: "暂存区",
           tag: "跨主机文件收集",
           description:
             "把本机、远端主机与云桶文件先收集到一处，批量复制、移动或原地打包压缩（ZIP / TAR.GZ / TAR.ZST），macOS 带顶部胶囊提醒。",
@@ -1619,7 +1619,7 @@ export const showcaseByLang: Record<Lang, ShowcaseContent> = {
         },
         {
           id: "sonar-space",
-          title: "Sonar Space",
+          title: "Staging Area",
           tag: "Cross-host staging",
           description:
             "Collect files from local, remote and cloud hosts into a staging shelf to batch copy, move or compress (ZIP / TAR.GZ / TAR.ZST), with a macOS top capsule.",

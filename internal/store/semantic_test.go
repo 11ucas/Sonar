@@ -20,8 +20,8 @@ func TestSemanticStorageMigrationReplaceAndDelete(t *testing.T) {
 	if err := st.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 13 || currentSchemaVersion != 13 {
-		t.Fatalf("user_version = %d, want 13", version)
+	if version != 14 || currentSchemaVersion != 14 {
+		t.Fatalf("user_version = %d, want 14", version)
 	}
 	files, chunks, err := st.SemanticIndexCounts(ctx)
 	if err != nil || files != 0 || chunks != 0 {
@@ -172,8 +172,8 @@ func TestSemanticMigrationFromV12(t *testing.T) {
 	if err := reopened.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 13 {
-		t.Fatalf("user_version = %d, want 13", version)
+	if version != 14 {
+		t.Fatalf("user_version = %d, want 14", version)
 	}
 	if _, ok, err := reopened.GetSemanticFileState(ctx, "local", "/old.md"); err != nil || ok {
 		t.Fatalf("dropped semantic data unexpectedly present: ok=%v err=%v", ok, err)

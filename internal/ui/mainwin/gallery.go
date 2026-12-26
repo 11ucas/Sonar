@@ -80,7 +80,7 @@ func (a *App) galleryAllowedForTab(t *Tab) bool {
 	if t == nil {
 		return false
 	}
-	if t.CategoryID != "" || t.recentView() || t.spaceView() || t.nativeTagView() {
+	if t.CategoryID != "" || t.recentView() || t.nativeTagView() {
 		return false
 	}
 	if a.isGitProjectMode(t) {
@@ -119,7 +119,7 @@ func (a *App) resolveViewModeForContext(t *Tab, mode ViewMode) ViewMode {
 }
 
 func (a *App) setSortForTab(t *Tab, field SortField, desc bool) {
-	if t == nil || t.CategoryID != "" || t.recentView() || t.spaceView() {
+	if t == nil || t.CategoryID != "" || t.recentView() {
 		return
 	}
 	a.markWindowInteracted()

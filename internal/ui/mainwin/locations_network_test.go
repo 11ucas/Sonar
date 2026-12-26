@@ -541,26 +541,45 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	if !tt.HasText("Locations & Devices") || !tt.HasText("Add Location or Device…") {
-		t.Fatalf("expected renamed Locations & Devices section and unified add row; texts=%v", tt.Texts())
+	if !tt.HasText("Locations & Devices") || tt.HasText("Add Location or Device…") {
+		t.Fatalf("expected renamed Locations & Devices section without bottom add row; texts=%v", tt.Texts())
 	}
 
-	// The section header + opens the unified modal with Network Location selected.
+	// The section header + opens the unified modal with Network Location selected
+	// and Connect Server chosen inside the network connection type selector.
 	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
 	for _, want := range []string{
-		"Add Location or Device", "Network Location", "Sonar Connect", "Object Storage",
-		"SSH / SFTP", "SMB", "WebDAV", "Connect to Server", "Server Address",
-		"Remember password in Keychain",
+		"Add Location or Device", "Sonar Connect", "Object Storage", "Network Location",
+		"SSH / SFTP", "SMB", "WebDAV", "Connect Server", "Connect to Server",
+		"Server Address", "Remember password in Keychain",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("unified modal missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	var kindLabels []string
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleRadio {
+			kindLabels = append(kindLabels, info.Name)
+		}
+	}
+	wantRadios := []string{
+		"Sonar Connect", "Object Storage", "Network Location",
+		"SSH / SFTP", "SMB", "WebDAV", "Connect Server",
+	}
+	if len(kindLabels) != len(wantRadios) {
+		t.Fatalf("unexpected radio cards: got %v want %v", kindLabels, wantRadios)
+	}
+	for i := range wantRadios {
+		if kindLabels[i] != wantRadios[i] {
+			t.Fatalf("radio card %d = %q, want %q (all=%v)", i, kindLabels[i], wantRadios[i], kindLabels)
 		}
 	}
 	if !app.addHostOpen || app.addHostKind != "netloc" || !app.connectServerModalOpen() {
 		t.Fatalf("expected unified modal on netloc (darwin), open=%v kind=%q macOpen=%v", app.addHostOpen, app.addHostKind, app.connectServerModalOpen())
 	}
 
-	// Selecting a device type card swaps the form inside the same unified list.
+	// Selecting a top-level type card swaps the form inside the same unified list.
 	if err := tt.Click("Sonar Connect"); err != nil {
 		t.Fatalf("choose Sonar Connect card: %v", err)
 	}
@@ -571,41 +590,36 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	if !tt.HasText("Sonar Connect URL") || !tt.HasText("Network Location") {
 		t.Fatalf("expected daemon form while keeping Network Location choice; texts=%v", tt.Texts())
 	}
-	if err := tt.Click("SSH / SFTP"); err != nil {
-		t.Fatalf("choose SSH card: %v", err)
-	}
-	tt.Frame()
-	if app.addHostKind != "ssh" {
-		t.Fatalf("expected SSH kind after card click, got %q", app.addHostKind)
-	}
+
+	// Network Location groups SSH/SFTP, SMB, WebDAV, and Connect Server behind an
+	// in-form connection type selector.
 	if err := tt.Click("Network Location"); err != nil {
 		t.Fatalf("choose Network Location card: %v", err)
 	}
 	tt.Frame()
+	if !isNetworkAddKind(app.addHostKind) {
+		t.Fatalf("expected network kind after choosing Network Location, got %q", app.addHostKind)
+	}
+	if err := tt.Click("SMB"); err != nil {
+		t.Fatalf("choose SMB connection type: %v", err)
+	}
+	tt.Frame()
+	if app.addHostKind != "smb" || !tt.HasText(app.t("remote.smb_address")) {
+		t.Fatalf("expected SMB form after connection type switch, kind=%q texts=%v", app.addHostKind, tt.Texts())
+	}
+	if err := tt.Click("SSH / SFTP"); err != nil {
+		t.Fatalf("choose SSH connection type: %v", err)
+	}
+	tt.Frame()
+	if app.addHostKind != "ssh" {
+		t.Fatalf("expected SSH kind after connection type switch, got %q", app.addHostKind)
+	}
+	if err := tt.Click("Connect Server"); err != nil {
+		t.Fatalf("choose Connect Server connection type: %v", err)
+	}
+	tt.Frame()
 	if app.addHostKind != "netloc" || !tt.HasText("Connect to Server") || !tt.HasText("Server Address") {
-		t.Fatalf("expected network location form after card switch, kind=%q texts=%v", app.addHostKind, tt.Texts())
-	}
-	app.closeHostModal()
-	tt.Frame()
-
-	// The bottom add row opens the same unified modal, defaulting to devices while
-	// still exposing the Network Location choice.
-	if err := tt.Click("Add Location or Device…"); err != nil {
-		t.Fatalf("click unified add row: %v", err)
-	}
-	tt.Frame()
-	if !app.addHostOpen || app.addHostKind != "daemon" || app.connectServerModalOpen() {
-		t.Fatalf("expected unified modal from add row on daemon, open=%v kind=%q", app.addHostOpen, app.addHostKind)
-	}
-	if !tt.HasText("Network Location") || !tt.HasText("Sonar Connect URL") {
-		t.Fatalf("expected unified modal with both location and device choices; texts=%v", tt.Texts())
-	}
-	if err := tt.Click("Network Location"); err != nil {
-		t.Fatalf("select Network Location from add row modal: %v", err)
-	}
-	tt.Frame()
-	if app.addHostKind != "netloc" || !tt.HasText("Connect to Server") {
-		t.Fatalf("expected network location form after card switch, kind=%q texts=%v", app.addHostKind, tt.Texts())
+		t.Fatalf("expected Connect Server form after connection type switch, kind=%q texts=%v", app.addHostKind, tt.Texts())
 	}
 	app.closeHostModal()
 	tt.Frame()
@@ -615,7 +629,7 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	app.SetChromePlatform("windows")
 	tt.Frame()
 	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
-	for _, want := range []string{"Network Location", "Map Network Drive", "Drive"} {
+	for _, want := range []string{"Map Drive", "Map Network Drive", "Drive", "Network Location", "SSH / SFTP"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Windows unified modal missing %q; texts=%v", want, tt.Texts())
 		}
@@ -626,6 +640,24 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	tt.Frame()
 	if app.addHostKind != "unc" || !app.openUNCModalOpen() || !tt.HasText("Open UNC Path") {
 		t.Fatalf("expected UNC form in unified modal, kind=%q openUNC=%v texts=%v", app.addHostKind, app.openUNCModalOpen(), tt.Texts())
+	}
+	app.closeHostModal()
+	tt.Frame()
+
+	// Linux still exposes the same header + add button and unified device modal
+	// with SSH/SMB/WebDAV available under Network Location.
+	app.SetChromePlatform("linux")
+	tt.Frame()
+	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
+	if !app.addHostOpen || app.addHostKind != "daemon" || !tt.HasText("Sonar Connect URL") {
+		t.Fatalf("expected Linux header + to open unified add modal, open=%v kind=%q texts=%v", app.addHostOpen, app.addHostKind, tt.Texts())
+	}
+	if err := tt.Click("Network Location"); err != nil {
+		t.Fatalf("choose Network Location on Linux: %v", err)
+	}
+	tt.Frame()
+	if app.addHostKind == "netloc" || app.addHostKind == "unc" || !tt.HasText("SSH / SFTP") || tt.HasText("Connect Server") {
+		t.Fatalf("unexpected Linux network choices, kind=%q texts=%v", app.addHostKind, tt.Texts())
 	}
 	app.closeHostModal()
 }

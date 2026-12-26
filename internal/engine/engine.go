@@ -79,7 +79,6 @@ type Engine struct {
 	Clipboard       *fileops.Clipboard
 	SystemClipboard *systemclipboard.Bridge
 	Space           *spacepkg.Service
-	SpaceArchive    *spacepkg.ArchiveService
 	SpaceOps        *spacepkg.Ops
 	Preview         *preview.Manager
 	Transfers       *transfer.Manager
@@ -339,18 +338,13 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		e.Sync = sonarsync.NewManager(reg, st, sonarsync.Options{DisableWatchers: opts.DisableWatcher})
 		_ = e.Sync.Start()
 	}
-	spaceArtifacts := filepath.Join(config.DataDir(), "space")
-	if dbPath == ":memory:" {
-		if tmp, terr := os.MkdirTemp("", "sonar-space-"); terr == nil {
-			spaceArtifacts = tmp
-		}
+	e.Space = spacepkg.New(st)
+	e.SpaceOps = spacepkg.NewOps(e.Space, reg, e.Transfers)
+	if dbPath != ":memory:" {
+		// Legacy staging archives were owned by the old staging space; the
+		// simplified staging area only keeps references.
+		_ = os.RemoveAll(filepath.Join(config.DataDir(), "space"))
 	}
-	e.Space = spacepkg.New(st, spaceArtifacts)
-	e.SpaceArchive = spacepkg.NewArchiveService(e.Space, reg)
-	e.SpaceOps = spacepkg.NewOps(e.Space, reg, fops, e.Transfers)
-	_, _ = e.Space.CleanupExpired(context.Background())
-	_ = e.Space.CleanupOrphans(context.Background())
-	e.Space.Start()
 
 	if cfg.Connect.Enabled && !opts.DisableConnect {
 		if err := e.startAutoConnectHost(context.Background()); err != nil {
@@ -736,9 +730,6 @@ func (e *Engine) SetICloudEnabled(ctx context.Context, enabled bool, mobileDocsD
 func (e *Engine) Close() error {
 	if e.SystemClipboard != nil {
 		e.SystemClipboard.Close()
-	}
-	if e.Space != nil {
-		e.Space.Close()
 	}
 	e.stopLocalSearchIndex()
 	e.stopICloudWorker()

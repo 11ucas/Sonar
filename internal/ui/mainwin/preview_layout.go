@@ -103,6 +103,9 @@ func (a *App) splitEntryRight(ent provider.Entry) {
 }
 
 func (a *App) handleDropFilesToPreview(payload DragPayload, paneID uint64, zone PreviewDropZone, insertIdx int) {
+	if payload.HasStaged() {
+		return
+	}
 	files := a.filterDraggedPreviewFiles(payload)
 	if len(files) == 0 {
 		a.statusNote = a.t("note.preview_files_only")

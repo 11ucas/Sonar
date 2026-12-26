@@ -58,15 +58,22 @@ func (a *App) previewPlanForEntry(ent provider.Entry, plan preview.Plan) preview
 	}
 	switch plan.PluginID {
 	case "sonar.code", "sonar.json":
+		if ent.IsDir || ent.Path == "" {
+			return plan
+		}
+		plan.Kind = preview.KindNativeCode
+		plan.URL = ""
+		return plan
+	case "sonar.markdown":
+		if ent.IsDir || ent.Path == "" {
+			return plan
+		}
+		plan.Kind = preview.KindNativeMarkdown
+		plan.URL = ""
+		return plan
 	default:
 		return plan
 	}
-	if ent.IsDir || ent.Path == "" {
-		return plan
-	}
-	plan.Kind = preview.KindNativeCode
-	plan.URL = ""
-	return plan
 }
 
 func (a *App) readNativeCode(hostID provider.HostID, path string, entry provider.Entry) nativeCodeRead {

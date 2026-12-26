@@ -228,27 +228,3 @@ func (a *App) viewSidebarConnectionDetail(c *ui.Context, label, value, sub strin
 		})
 	})
 }
-
-func (a *App) viewSidebarAddRemoteDeviceRow(c *ui.Context) {
-	p := a.palette
-	row := ui.Row(c.Key("sidebar:remote-add")).FillWidth().Height(30).PaddingX(8).Gap(8).
-		AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
-	targetBg := transparentOf(p.BgHover)
-	targetText := p.TextSecondary
-	if row.Hovered() {
-		targetBg = p.BgHover
-		targetText = p.TextPrimary
-	}
-	bg := row.AnimateColor("bg", targetBg, hoverColorAnim)
-	textCol := row.AnimateColor("fg", targetText, hoverColorAnim)
-	if bg.A > 0 {
-		row.Background(bg)
-	}
-	row.Children(func() {
-		ui.Icon(c, theme.IconPlus).Size(14, 14).TextColor(p.TextSecondary)
-		ui.Text(c, a.t("sidebar.add_location_or_device")).FontSize(12.5).TextColor(textCol).SingleLine().Grow(1)
-	})
-	if row.Clicked() {
-		a.openAddHostModal()
-	}
-}

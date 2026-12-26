@@ -106,7 +106,7 @@ Inspect and edit everyday files right inside Sonar without waiting for heavy app
 
 | Capability | Highlights |
 | --- | --- |
-| **WYSIWYG Markdown Editing** | Write directly in rendered Markdown (headings, checklists, callouts, tables, code blocks, math, Mermaid diagrams, images, slash menu & selection toolbar), toggle back to CodeMirror source in one click, with encoding/EOL preservation and mtime conflict checks |
+| **Native Markdown Preview & Editing** | Render Markdown with native MyGo views (headings, checklists, GFM tables, alerts, footnotes, code highlighting, images, outline, collapsible frontmatter) and edit in a native WYSIWYG editor or native source editor in one click, with encoding/EOL preservation and conflict checks. Formulas and Mermaid show as TeX/highlighted code without running page JavaScript; blocks WYSIWYG cannot lay out yet stay inline as editable source boxes, and whole-document fallbacks edit source inside WYSIWYG mode instead of disabling it |
 | **In-Place Code & Config Editing** | Syntax-highlighted editing and saving for dozens of languages and configs (Go, TS, Python, YAML, TOML, JSON, Dockerfile) — works locally and over SSH/SFTP |
 | **Multi-Column Archive Preview** | Click `.zip`, `.tar.gz`, `.7z` or `.rar` in List view to expand contents across columns and preview files inside without extracting first |
 | **Dedicated Image Editor** | Open a standalone Liquid Glass editor from any image preview to **rotate, flip, crop, resize, convert formats and compress**, with undo/redo, Save As and full EXIF/ICC preservation |
@@ -147,7 +147,7 @@ See the [MCP setup and security documentation](docs/configuration.md#ai-网关mc
 ## More Thoughtful Details
 
 - **Dev Mode**: Opening a `.git` folder automatically activates tree view, hidden files and a right-hand Dev sidebar for branches, worktrees, stacked Changes diffs, GitHub PRs via `gh` and default-editable code files.
-- **Sonar Space**: Cross-host staging shelf to collect files from local, remote and cloud devices, then batch copy, move, send or compress (ZIP / TAR / TAR.GZ / TAR.XZ / TAR.ZST), with a macOS top capsule reminder.
+- **Staging Area**: A bottom staging tray to collect files from local, remote and cloud folders, select them in a compact grid (click, multi-select, select all or marquee), then drag them out to move them into place; put items back without touching files; while dragging, the top-right toolbar buttons turn into a dashed drop target on every platform.
 - **Sonar Sync**: One-way folder sync from your machine to another paired device with automatic reconnect and resume when offline targets return.
 - **Native Finder Tags & WeChat Assets**: Read and batch-edit macOS Finder color tags in place, plus optional read-only browsing and export of WeChat app image assets.
 - **Deep OS Integration**: Shared file clipboard with Finder & Windows Explorer, system Open With routing, in-app Trash/Recycle Bin restore, and checksum-verified cross-volume moves.

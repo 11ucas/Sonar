@@ -102,7 +102,7 @@ const (
 	NativeTagSortModified
 )
 
-const currentSchemaVersion = 13
+const currentSchemaVersion = 14
 
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
 func Open(dbPath string) (*Store, error) {
@@ -316,13 +316,10 @@ func (s *Store) migrate(fileBacked bool) error {
 			path       TEXT NOT NULL,
 			name       TEXT NOT NULL,
 			is_dir     INTEGER NOT NULL DEFAULT 0,
-			kind       TEXT NOT NULL DEFAULT 'ref',
 			added_at   INTEGER NOT NULL,
-			expires_at INTEGER NOT NULL,
-			UNIQUE(host_id, path, kind)
+			UNIQUE(host_id, path)
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_space_items_added ON space_items(added_at DESC);`,
-		`CREATE INDEX IF NOT EXISTS idx_space_items_expires ON space_items(expires_at);`,
 		`CREATE TABLE IF NOT EXISTS trash_records (
 			trash_path    TEXT PRIMARY KEY,
 			original_path TEXT NOT NULL,
@@ -456,10 +453,71 @@ func (s *Store) migrate(fileBacked bool) error {
 	if err := s.migrateSemanticIndex(userVer); err != nil {
 		return err
 	}
+	if err := s.migrateSpaceRefOnly(); err != nil {
+		return err
+	}
 	if _, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d;`, currentSchemaVersion)); err != nil {
 		return fmt.Errorf("set user_version: %w", err)
 	}
 	return nil
+}
+
+// migrateSpaceRefOnly removes legacy managed archive rows and the old
+// expiry/kind columns when upgrading a pre-1.0 staging space table.
+func (s *Store) migrateSpaceRefOnly() error {
+	rows, err := s.db.Query(`PRAGMA table_info(space_items)`)
+	if err != nil {
+		return err
+	}
+	hasKind := false
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "kind" {
+			hasKind = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if !hasKind {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmts := []string{
+		`CREATE TABLE space_items_new (
+			id         TEXT PRIMARY KEY,
+			host_id    TEXT NOT NULL,
+			path       TEXT NOT NULL,
+			name       TEXT NOT NULL,
+			is_dir     INTEGER NOT NULL DEFAULT 0,
+			added_at   INTEGER NOT NULL,
+			UNIQUE(host_id, path)
+		);`,
+		`INSERT OR IGNORE INTO space_items_new(id, host_id, path, name, is_dir, added_at)
+			SELECT id, host_id, path, name, is_dir, added_at FROM space_items WHERE kind = 'ref' ORDER BY added_at DESC;`,
+		`DROP TABLE space_items;`,
+		`ALTER TABLE space_items_new RENAME TO space_items;`,
+		`CREATE INDEX IF NOT EXISTS idx_space_items_added ON space_items(added_at DESC);`,
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) migrateNativeTags(fromVer int) error {

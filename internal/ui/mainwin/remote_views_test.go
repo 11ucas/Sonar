@@ -176,7 +176,8 @@ func TestAddDeviceModalRadioCardsOptionalityCheckboxesAndTooltips(t *testing.T) 
 		t.Fatalf("expected Conditional writes checkbox with tooltip: ok=%v desc=%q", ok, condCB.Description)
 	}
 
-	// Switch to SSH / SFTP: optional indicators, tooltips, and masked password input.
+	// Switch to Network Location -> SSH / SFTP: optional indicators, tooltips, and masked password input.
+	clickAccessRole(t, tt, ui.RoleRadio, app.t("remote.network_location"))
 	clickAccessRole(t, tt, ui.RoleRadio, app.t("remote.ssh"))
 	if app.addHostKind != "ssh" {
 		t.Fatalf("expected addHostKind=ssh, got %q", app.addHostKind)

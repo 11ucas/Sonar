@@ -10,7 +10,6 @@ import (
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/provider"
-	spacepkg "github.com/11ucas/sonar/internal/space"
 	"github.com/11ucas/sonar/internal/systemclipboard"
 	"github.com/egoist/mygo/ui"
 )
@@ -314,27 +313,6 @@ func TestSystemClipboardLocalFilesDegradeOnRemoteAndS3Views(t *testing.T) {
 	}
 	if fake.ClearCount() != 0 {
 		t.Fatalf("degraded paste cleared clipboard, clears=%d", fake.ClearCount())
-	}
-}
-
-func TestSystemClipboardSpaceLocalCopyMirrorsToOS(t *testing.T) {
-	root := t.TempDir()
-	app, _, fake, _ := newSystemClipboardTestApp(t, i18n.LangEN, root)
-	srcDir := t.TempDir()
-	src := filepath.Join(srcDir, "staged.txt")
-	if err := os.WriteFile(src, []byte("staged"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	item := spacepkg.Item{ID: "local-staged", HostID: provider.LocalHostID, Path: src, Name: "staged.txt", Kind: spacepkg.KindRef}
-	app.copySpaceItemsToClipboard([]spacepkg.Item{item}, false)
-	snap := fake.Snapshot()
-	if len(snap.Paths) != 1 || snap.Paths[0] != src || snap.Cut {
-		t.Fatalf("space local copy system snapshot = %+v", snap)
-	}
-	remote := spacepkg.Item{ID: "remote-item", HostID: provider.HostID("ssh-demo"), Path: "/srv/r", Name: "r", Kind: spacepkg.KindRef}
-	app.copySpaceItemsToClipboard([]spacepkg.Item{remote}, false)
-	if fake.WriteCount() != 1 {
-		t.Fatalf("remote space copy wrote OS clipboard, writes=%d", fake.WriteCount())
 	}
 }
 

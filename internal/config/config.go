@@ -199,7 +199,6 @@ type Config struct {
 	Workspaces            []WorkspaceConfig           `toml:"workspaces,omitempty"`
 	MacOSFDAPrompted      bool                        `toml:"macos_fda_prompted,omitempty"`
 	ICloudEnabled         bool                        `toml:"icloud_enabled,omitempty"`
-	SpaceNotchEnabled     bool                        `toml:"space_notch_enabled"`
 	AppResourcesEnabled   map[string]bool             `toml:"app_resources_enabled,omitempty"`
 	Connect               ConnectConfig               `toml:"connect"`
 	Policy                PolicyConfig                `toml:"policy"`
@@ -389,23 +388,22 @@ func Default() *Config {
 		shortcut = "CmdOrCtrl+Shift+F"
 	}
 	return &Config{
-		Theme:             ThemeSystem,
-		Language:          "auto",
-		DeviceSwitchMode:  DeviceSwitchAuto,
-		ShowHidden:        false,
-		GitAutoTree:       true,
-		ImageAutoGrid:     true,
-		SpaceNotchEnabled: true,
-		AutoFolderSize:    false,
-		GitQuickOpenApp:   GitQuickOpenVSCode,
-		GlobalShortcut:    shortcut,
-		SearchIndexMode:   SearchIndexAuto,
-		IndexRoots:        roots,
-		IgnoreNames:       DefaultIgnoreNames(),
-		CLIAdapters:       []CLIAdapterConfig{},
-		Policy:            DefaultPolicyConfig(),
-		MCP:               DefaultMCPConfig(),
-		Semantic:          DefaultSemanticConfig(),
+		Theme:            ThemeSystem,
+		Language:         "auto",
+		DeviceSwitchMode: DeviceSwitchAuto,
+		ShowHidden:       false,
+		GitAutoTree:      true,
+		ImageAutoGrid:    true,
+		AutoFolderSize:   false,
+		GitQuickOpenApp:  GitQuickOpenVSCode,
+		GlobalShortcut:   shortcut,
+		SearchIndexMode:  SearchIndexAuto,
+		IndexRoots:       roots,
+		IgnoreNames:      DefaultIgnoreNames(),
+		CLIAdapters:      []CLIAdapterConfig{},
+		Policy:           DefaultPolicyConfig(),
+		MCP:              DefaultMCPConfig(),
+		Semantic:         DefaultSemanticConfig(),
 	}
 }
 

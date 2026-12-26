@@ -130,7 +130,7 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 	app.eng.Registry.Register(sshHost)
 	app.SelectDevice(sshHost.id, sshHost.homeDir)
 	tt.Frame()
-	for _, want := range []string{"废纸篓", "Audio CD", "iCloud 云盘", "linux-box", "添加位置或设备…"} {
+	for _, want := range []string{"废纸篓", "Audio CD", "iCloud 云盘", "linux-box"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected global Locations to keep showing %q while viewing remote host", want)
 		}

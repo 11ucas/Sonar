@@ -228,7 +228,7 @@ export function SonarSidebar({
             )}
             <div className={cn("flex items-center gap-2 rounded-md px-2 py-1.5", SONAR.textSecondary)}>
               <Layers className="h-3.5 w-3.5 text-[#5B9BFF]" />
-              <span>{zh ? "暂存空间" : "Sonar Space"}</span>
+              <span>{zh ? "暂存区" : "Staging Area"}</span>
             </div>
           </div>
         </div>

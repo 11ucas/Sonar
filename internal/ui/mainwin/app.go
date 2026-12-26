@@ -79,6 +79,7 @@ type DragPayload struct {
 	Paths    []string
 	IsDir    bool
 	CopyOnly bool
+	Staged   []StagedDragItem `json:",omitempty"`
 }
 
 const (
@@ -163,13 +164,6 @@ type Tab struct {
 	AppResourceError             string
 	AppResourceLastLoad          time.Time
 	appResourceGridViewportH     float32
-	SpaceItems                   []spacepkg.Item
-	SpaceGroups                  []spacepkg.Group
-	SpaceRows                    []spaceListRow
-	spaceEntryToRow              map[int]int
-	SpaceStatuses                map[string]string
-	spaceItemByEntry             map[string]spacepkg.Item
-	spaceLastLoad                time.Time
 	CategoryGen                  uint64
 	CategoryTotal                int
 	CategoryHasMore              bool
@@ -475,6 +469,15 @@ type App struct {
 	previewToolbarExpanded bool
 	unsubPreviewToolbar    func()
 	unsubPreviewState      func()
+	unsubLeaveFullScreen   func()
+	videoFullscreen        *PreviewTab
+	// Native video preferences live for this process only (shared across files).
+	videoRate       float64
+	videoVolume     float64
+	videoVolumeSet  bool
+	videoMuted      bool
+	videoOpenPathFn func(string) (nativeVideoPlayer, error)
+	videoOpenURLFn  func(string) (nativeVideoPlayer, error)
 
 	// Quick-Jump fuzzy search modal state
 	quickOpen          bool
@@ -727,7 +730,8 @@ type App struct {
 	// v0.3 Add Remote Host modal state
 	addHostOpen              bool
 	addHostMode              string // "add" | "edit"
-	addHostKind              string // "daemon" | "ssh" | "smb" | "webdav" | "s3"
+	addHostKind              string // "daemon" | "ssh" | "smb" | "webdav" | "s3" | "netloc" | "unc"
+	addHostNetworkKind       string // last selected network type: ssh | smb | webdav | netloc
 	addHostIsRelay           bool
 	addHostFromSettings      bool
 	addHostEditID            provider.HostID
@@ -812,14 +816,21 @@ type App struct {
 	initialDir           string
 	windowInteracted     bool
 	openWindowFn         func(target WindowTarget)
-	openSpaceWindowFn    func()
-	spaceAlreadyStagedFn func()
 	closeWindowFn        func()
-	spaceWindow          bool
 	unsubSpace           func()
 	spaceResultOpen      bool
 	spaceResult          *spacepkg.BatchResult
 	spaceResultTitle     string
+	spaceItems           []spacepkg.Item
+	spaceStatuses        map[string]string
+	spaceStagedKeys      map[string]bool
+	spaceSelected        map[string]bool
+	spaceAnchorID        string
+	spaceScroll          ui.ScrollState
+	spaceMarquee         spacePanelMarquee
+	fileDragActive       bool
+	fileDragSticky       bool
+	fileDragTab          *Tab
 	onPrefsChanged       func()
 	onMenuStateChanged   func()
 	lastMenuStateKey     string
@@ -1108,15 +1119,17 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 		a.unsubSpace = eng.Space.Subscribe(func(ev spacepkg.Event) {
 			win := a.win
 			if win == nil {
+				a.reloadSpaceItems()
 				return
 			}
 			go win.Update(func() {
 				if a.win == nil {
 					return
 				}
-				a.refreshSpaceTabsAfterChange(ev)
+				a.reloadSpaceItems()
 			})
 		})
+		a.reloadSpaceItems()
 	}
 	if eng.Search != nil {
 		eng.Search.SetAppNameResolver(resolveSearchAppDisplayName)
@@ -1521,9 +1534,6 @@ func (a *App) WindowTitle() string {
 		return a.tf("imageeditor.window_title", name)
 	}
 	if t := a.curTab(); t != nil {
-		if t.spaceView() {
-			return "Sonar — " + a.t("sidebar.space")
-		}
 		if t.workspaceView() && strings.TrimSpace(t.WorkspaceName) != "" {
 			return "Sonar — " + t.WorkspaceName
 		}
@@ -1757,6 +1767,17 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	if a.unsubPreviewState != nil {
 		a.unsubPreviewState()
 	}
+	if a.unsubLeaveFullScreen != nil {
+		a.unsubLeaveFullScreen()
+		a.unsubLeaveFullScreen = nil
+	}
+	a.unsubLeaveFullScreen = win.OnLeaveFullScreen(func() {
+		if a.win != nil {
+			a.win.Update(func() { a.onWindowLeftFullScreen() })
+			return
+		}
+		a.onWindowLeftFullScreen()
+	})
 	a.unsubPreviewToolbar = a.eng.Preview.AddOnToolbarChanged(func(string) {
 		if a.win != nil {
 			a.win.Invalidate()
@@ -1871,7 +1892,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 				a.syncSystemClipboard()
 				a.refreshVisibleRecentTabsOnFocus()
 				a.refreshVisibleAppResourceTabsOnFocus()
-				a.refreshVisibleSpaceTabsOnFocus()
+				a.reloadSpaceItems()
 				a.retryVisibleDirPermissionTabs()
 				a.refreshLocationsAsync()
 				a.refreshDevTabsOnFocus()
@@ -2075,6 +2096,10 @@ func (a *App) Close() {
 	if a.unsubPreviewState != nil {
 		a.unsubPreviewState()
 		a.unsubPreviewState = nil
+	}
+	if a.unsubLeaveFullScreen != nil {
+		a.unsubLeaveFullScreen()
+		a.unsubLeaveFullScreen = nil
 	}
 	if a.unsubTheme != nil {
 		a.unsubTheme()
@@ -2613,13 +2638,6 @@ func (a *App) scheduleCategoryFilter(t *Tab) {
 		}
 		return
 	}
-	if t.spaceView() {
-		a.applySpaceFilterAndGroups(t, true)
-		if t == a.curTab() {
-			a.syncPreviewForTab(t)
-		}
-		return
-	}
 	if t.recentView() {
 		a.applyRecentFilterAndSections(t, true)
 		if t == a.curTab() {
@@ -2697,10 +2715,6 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		}
 		if t.appResourceView() {
 			a.loadAppResourceItems(t, resetView)
-			return
-		}
-		if t.spaceView() {
-			a.loadSpaceItems(t, resetView)
 			return
 		}
 		a.loadCategoryPage(t, false, resetView)
@@ -3012,7 +3026,7 @@ func (a *App) applyFilterAndSort(t *Tab) {
 }
 
 func (a *App) toggleSortForTab(t *Tab, field SortField) {
-	if t == nil || t.recentView() || t.spaceView() || t.appResourceView() {
+	if t == nil || t.recentView() || t.appResourceView() {
 		return
 	}
 	a.markWindowInteracted()
@@ -4199,10 +4213,6 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 			a.openFolderPreviewTab(t, ent)
 			return
 		}
-		if t != nil && t.spaceView() && a.openWindowFn != nil {
-			a.openWindowFn(NewDirectoryWindowTarget(ent.HostID, ent.Path))
-			return
-		}
 		a.navigateTo(t, ent.HostID, ent.Path, "")
 		return
 	}
@@ -4621,6 +4631,12 @@ func (a *App) dragPayloadFor(t *Tab, ent provider.Entry, idx int) DragPayload {
 
 // handleDropToDir moves (same-host, single undoable batch with conflict resolution) or transfers (cross-host) dragged items into dstDir.
 func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstDir string) {
+	if len(payload.Staged) > 0 {
+		if dstDir != "" {
+			a.moveStagedDragToDir(payload.Staged, dstHost, dstDir)
+		}
+		return
+	}
 	if len(payload.Paths) == 0 || dstDir == "" {
 		return
 	}
@@ -4717,10 +4733,6 @@ func (a *App) copyEntriesToClipboard(t *Tab, ents []provider.Entry, cut bool) {
 		}
 	}
 	a.markWindowInteracted()
-	if t != nil && t.spaceView() {
-		a.copySpaceItemsToClipboard(a.spaceItemsForEntries(t, ents), cut)
-		return
-	}
 	items := make([]fileops.ClipboardItem, 0, len(ents))
 	paths := make([]string, 0, len(ents))
 	for _, e := range ents {
@@ -4830,7 +4842,7 @@ func (a *App) pasteCrossHostPlan(t *Tab, targetDir string, isCut, fromSystem boo
 	opsItems := make([]spacepkg.Item, 0, len(filtered))
 	for _, it := range filtered {
 		opsItems = append(opsItems, spacepkg.Item{
-			ID: it.SpaceID, HostID: it.HostID, Path: it.Path, Name: it.Name, IsDir: it.IsDir, Kind: spacepkg.KindRef,
+			ID: it.SpaceID, HostID: it.HostID, Path: it.Path, Name: it.Name, IsDir: it.IsDir,
 		})
 	}
 	policies := policiesFromResolved(opsItems, pairs, t.HostID, targetDir)
@@ -4905,7 +4917,7 @@ func (a *App) pasteCrossHostPlan(t *Tab, targetDir string, isCut, fromSystem boo
 				t.TreeExpanded[cleanPathForHost(t.HostID, targetDir)] = true
 			}
 			a.reloadVisibleTabs()
-			a.refreshSpaceTabsNow()
+			a.reloadSpaceItems()
 		})
 	}()
 }
@@ -5220,6 +5232,8 @@ func (a *App) viewContentStage(c *ui.Context) {
 
 // View builds the full MyGo Native UI frame.
 func (a *App) View(c *ui.Context) {
+	a.fileDragActive = a.fileDragSticky
+	a.fileDragSticky = false
 	if !a.firstFrameFired {
 		a.firstFrameFired = true
 		if fn := a.onFirstFrame; fn != nil {
@@ -5238,6 +5252,12 @@ func (a *App) View(c *ui.Context) {
 		return
 	}
 	a.handleShortcuts(c)
+	if pt := a.videoFullscreen; pt != nil && pt.nativeVideo != nil && pt.nativeVideo.fullscreen {
+		a.viewNativeVideoFullscreen(c, pt)
+		a.viewConfirmModal(c)
+		return
+	}
+	a.syncNativeVideoLifecycle()
 	a.tickPendingAutoPreviews(c)
 
 	// Sidebar and content are split at the top level. Settings only replace
@@ -5281,7 +5301,7 @@ func (a *App) View(c *ui.Context) {
 		a.viewActionDialog(c)
 	})
 
-	// Sonar Space batch result modal
+	// Staging area move result modal
 	if a.viewModal(c, "modal:space-result", &a.spaceResultOpen, false, func() {
 		a.viewSpaceResultModal(c)
 	}) {
@@ -5463,6 +5483,18 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	// A pending confirmation owns the keyboard and blocks the rest of the app.
 	if a.hasConfirmRequests() {
 		return
+	}
+	// Video fullscreen captures keyboard navigation inside its overlay.
+	if a.videoFullscreen != nil {
+		pt := a.videoFullscreen
+		if pt.nativeVideo == nil {
+			a.videoFullscreen = nil
+		} else {
+			if c.Shortcut(0, ui.KeyEscape) || c.Shortcut(0, ui.KeyF) {
+				a.toggleNativeVideoFullscreen(pt)
+			}
+			return
+		}
 	}
 	// If encrypted archive password modal is open, handle Enter / Escape only.
 	if a.archivePwd.Open {
@@ -5648,8 +5680,9 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 
-	// Skip file shortcuts while typing in a TextInput
-	if c.FocusTakesText() {
+	// Skip file shortcuts while typing in a TextInput or while the native
+	// video player has keyboard focus (it consumes its own player keys).
+	if c.FocusTakesText() || a.nativeVideoHasFocus(c) {
 		return
 	}
 

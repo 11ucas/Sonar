@@ -91,7 +91,7 @@ func (a *App) isMacVolumeRoot(hostID provider.HostID, dir string) bool {
 }
 
 func (a *App) tabSupportsPathEdit(t *Tab) bool {
-	if t == nil || t.recentView() || t.spaceView() || t.trashView() || t.appResourceView() || t.workspaceView() {
+	if t == nil || t.recentView() || t.trashView() || t.appResourceView() || t.workspaceView() {
 		return false
 	}
 	dir := a.tabDisplayDir(t)
@@ -555,7 +555,6 @@ func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
 	for _, entry := range a.orderedSidebarLocationEntries(a.sidebarLocationEntries()) {
 		a.viewSidebarLocationEntry(c, t, entry)
 	}
-	a.viewSidebarAddRemoteDeviceRow(c)
 }
 
 func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, item locations.Item, icon *ui.SVG, iconColor ui.Color, label string) {

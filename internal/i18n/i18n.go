@@ -584,71 +584,41 @@ var enMessages = map[string]string{
 	"recent.section_today":         "Last 24 Hours",
 	"recent.section_this_week":     "Last 7 Days",
 	"recent.col_opened":            "Last Opened",
-	"sidebar.space":                "Space",
-	"space.open":                   "Open Sonar Space",
-	"space.add_failed":             "Couldn't add to Sonar Space: %s",
-	"space.already_staged":         "Already in Sonar Space",
-	"space.added_one":              "%s added to Sonar Space",
-	"space.added_many":             "%d items added to Sonar Space",
-	"space.added_many_one":         "Added to Sonar Space",
-	"space.remove_failed":          "Couldn't remove from Sonar Space: %s",
-	"space.removed_one":            "Removed from Sonar Space",
-	"space.removed_many":           "Removed %d items from Sonar Space",
-	"space.removed_item":           "Removed %s from Sonar Space",
-	"space.not_staged":             "Not in Sonar Space",
-	"space.col_added":              "Added",
-	"space.group_title":            "%s · %d items",
-	"space.group_title_one":        "%s · 1 item",
-	"space.empty":                  "Sonar Space is empty",
-	"space.empty_hint":             "Drag files here, or right-click “Add to Sonar Space” in another folder",
-	"space.no_matches":             "No matching staged items",
-	"space.find":                   "Search Sonar Space",
-	"space.find_tip":               "Search Sonar Space (%s)",
-	"space.close_search":           "Close search",
-	"space.refresh":                "Refresh Sonar Space",
-	"space.managed_subtitle":       "Stored in Sonar Space",
+	"space.add_failed":             "Couldn't add to Staging Area: %s",
+	"space.already_staged":         "Already in Staging Area",
+	"space.added_one":              "%s added to Staging Area",
+	"space.added_many":             "%d items added to Staging Area",
+	"space.added_many_one":         "Added to Staging Area",
+	"space.remove_failed":          "Couldn't put back: %s",
+	"space.removed_one":            "Put back in place",
+	"space.removed_many":           "Put %d items back in place",
+	"space.removed_item":           "%s put back in place",
+	"space.not_staged":             "Not in Staging Area",
+	"space.already_in_destination": "Already in this folder",
 	"space.status_missing":         "Missing",
 	"space.status_offline":         "Host offline",
-	"space.move":                   "Move to…",
-	"space.move_n":                 "Move %d Items to…",
-	"space.send":                   "Send to…",
-	"space.send_n":                 "Send %d Items to…",
-	"space.delete":                 "Delete",
-	"space.delete_n":               "Delete %d Items",
-	"space.compress":               "Compress to Sonar Space",
-	"space.archiving_one":          "Compressing %s…",
-	"space.archiving_many":         "Compressing %d items…",
-	"space.archived":               "Created %s in Sonar Space",
-	"space.archive_failed":         "Compression failed: %s",
+	"space.panel.title":            "Staging Area",
+	"space.panel.count":            "%d items",
+	"space.panel.select_all":       "Select All",
+	"space.panel.deselect_all":     "Deselect All",
+	"space.panel.restore":          "Put Back",
+	"space.panel.restore_all":      "Put All Back",
+	"space.panel.drop_here":        "Drop here to stage",
+	"space.panel.drop_release":     "Release to stage",
 	"space.operation_failed":       "Operation failed: %s",
+	"space.moved_one":              "Moved 1 item",
 	"space.moved_many":             "Moved %d items",
-	"space.deleted_many":           "Deleted %d items",
-	"space.sent_many":              "Sent %d items",
 	"space.partial_result":         "%d completed, %d need attention",
 	"space.move_result_title":      "Move Results",
-	"space.delete_result_title":    "Delete Results",
-	"space.send_result_title":      "Send Results",
 	"space.result_summary":         "%d completed · %d not completed",
 	"space.result_completed":       "Completed",
 	"space.result_failed":          "Failed",
 	"space.result_skipped":         "Skipped",
-	"space.picker_send_title":      "Send to Folder",
-	"space.picker_move_title":      "Move to Folder",
-	"space.picker_sources_one":     "Sending: %s",
-	"space.picker_sources_many":    "Sending %d items (%s, …)",
-	"space.picker_send_here":       "Send Here",
-	"space.picker_move_here":       "Move Here",
-	"space.remove_archive_title":   "Remove Archive?",
-	"space.remove_archive_message": "“%s” is stored inside Sonar Space. Removing it deletes the archive file. Copy or send it elsewhere first if you want to keep it.",
-	"space.remove_archive_action":  "Remove and Delete",
-	"space.hud.drop_prompt":        "Drop to Stage",
-	"space.hud.drop_release":       "Release to Stage",
-	"space.hud.added_compact":      "Added to Space",
-	"space.hud.added_count":        "Added %d files",
-	"space.hud.already_staged":     "Already in Space",
-	"menu.add_to_space":            "Add to Sonar Space",
-	"menu.remove_from_space":       "Remove from Sonar Space",
-	"menu.remove_from_space_n":     "Remove %d Items from Sonar Space",
+	"space.drop.prompt":            "Drop into Staging Area",
+	"space.drop.release":           "Release to Staging Area",
+	"menu.add_to_space":            "Add to Staging Area",
+	"menu.remove_from_space":       "Put Back",
+	"menu.remove_from_space_n":     "Put %d Items Back",
 	"recent.empty":                 "No recent files in the past 7 days",
 	"recent.empty_hint":            "Files you open or modify in the last 7 days will show up here",
 	"recent.no_matches":            "No matching recent files",
@@ -1607,8 +1577,6 @@ var enMessages = map[string]string{
 	"settings.show_hidden_default_desc":       "Show dotfiles and hidden folders by default when opening directories.",
 	"settings.linux_path_index":               "Local Path Search Index",
 	"settings.linux_path_index_desc":          "Maintain a lightweight filename and folder index for Quick Jump and remote search without scanning file contents.",
-	"settings.space_notch":                    "Notch Staging Animation",
-	"settings.space_notch_desc":               "Expand the MacBook notch when dragging files to quickly add them to Sonar Space (notched Macs only).",
 	"macos.fda.title":                         "Full Disk Access",
 	"macos.fda.subtitle":                      "One-time macOS permission",
 	"macos.fda.body":                          "macOS protects certain folders. Grant Sonar access if you want to browse or scan a protected location.",
@@ -2198,8 +2166,8 @@ var enMessages = map[string]string{
 	"appmenu.open_new_tab":         "Open in New Tab",
 	"appmenu.open_new_window":      "Open in New Window",
 	"appmenu.rename":               "Rename…",
-	"appmenu.add_to_space":         "Add to Sonar Space",
-	"appmenu.remove_from_space":    "Remove from Sonar Space",
+	"appmenu.add_to_space":         "Add to Staging Area",
+	"appmenu.remove_from_space":    "Put Back",
 	"appmenu.move_to_trash":        "Move to Trash",
 	"appmenu.empty_trash":          "Empty Trash…",
 	"appmenu.close_tab":            "Close Tab",
@@ -2241,10 +2209,8 @@ var enMessages = map[string]string{
 	"appmenu.applications":         "Applications",
 	"appmenu.icloud_drive":         "iCloud Drive",
 	"appmenu.trash":                "Trash",
-	"appmenu.space":                "Sonar Space",
 	"appmenu.go_to_folder":         "Go to Folder…",
 	"appmenu.connect_server":       "Connect to Server…",
-	"appmenu.sonar_space":          "Sonar Space",
 	"appmenu.shortcuts":            "Keyboard Shortcuts",
 	"appmenu.macos_permissions":    "macOS Permissions Guide…",
 	"appmenu.release_notes":        "Release Notes",
@@ -2538,6 +2504,11 @@ var enMessages = map[string]string{
 	"remote.unc_path":                    "UNC Path",
 
 	"remote.device_group": "Devices",
+
+	"remote.connect_server_card": "Connect Server",
+	"remote.map_drive_card":      "Map Drive",
+
+	"remote.network_kind_group": "Connection Type",
 }
 
 var zhMessages = map[string]string{
@@ -2926,71 +2897,41 @@ var zhMessages = map[string]string{
 	"recent.section_today":         "24 小时内",
 	"recent.section_this_week":     "7 天内",
 	"recent.col_opened":            "打开时间",
-	"sidebar.space":                "暂存空间",
-	"space.open":                   "打开暂存空间",
-	"space.add_failed":             "添加到暂存空间失败：%s",
-	"space.already_staged":         "已在暂存空间中",
-	"space.added_one":              "已将 %s 添加到暂存空间",
-	"space.added_many":             "已将 %d 项添加到暂存空间",
-	"space.added_many_one":         "已添加到暂存空间",
-	"space.remove_failed":          "移出暂存空间失败：%s",
-	"space.removed_one":            "已移出暂存空间",
-	"space.removed_many":           "已将 %d 项移出暂存空间",
-	"space.removed_item":           "已将 %s 移出暂存空间",
-	"space.not_staged":             "不在暂存空间中",
-	"space.col_added":              "添加时间",
-	"space.group_title":            "%s · %d 项",
-	"space.group_title_one":        "%s · 1 项",
-	"space.empty":                  "暂存空间是空的",
-	"space.empty_hint":             "把文件拖到这里，或在其他位置右键「添加到暂存空间」",
-	"space.no_matches":             "没有匹配的暂存项",
-	"space.find":                   "搜索暂存空间",
-	"space.find_tip":               "搜索暂存空间（%s）",
-	"space.close_search":           "关闭搜索",
-	"space.refresh":                "刷新暂存空间",
-	"space.managed_subtitle":       "保存在暂存空间内",
+	"space.add_failed":             "添加到暂存区失败：%s",
+	"space.already_staged":         "已在暂存区",
+	"space.added_one":              "已将 %s 添加到暂存区",
+	"space.added_many":             "已将 %d 项添加到暂存区",
+	"space.added_many_one":         "已添加到暂存区",
+	"space.remove_failed":          "归位失败：%s",
+	"space.removed_one":            "已归位",
+	"space.removed_many":           "已归位 %d 项",
+	"space.removed_item":           "已将 %s 归位",
+	"space.not_staged":             "不在暂存区",
+	"space.already_in_destination": "已在当前文件夹",
 	"space.status_missing":         "源文件缺失",
 	"space.status_offline":         "主机离线",
-	"space.move":                   "移动到…",
-	"space.move_n":                 "移动 %d 项到…",
-	"space.send":                   "发送到…",
-	"space.send_n":                 "发送 %d 项到…",
-	"space.delete":                 "删除",
-	"space.delete_n":               "删除 %d 项",
-	"space.compress":               "压缩到暂存空间",
-	"space.archiving_one":          "正在压缩 %s…",
-	"space.archiving_many":         "正在压缩 %d 项…",
-	"space.archived":               "已在暂存空间创建 %s",
-	"space.archive_failed":         "压缩失败：%s",
+	"space.panel.title":            "暂存区",
+	"space.panel.count":            "%d 项",
+	"space.panel.select_all":       "全选",
+	"space.panel.deselect_all":     "取消全选",
+	"space.panel.restore":          "归位",
+	"space.panel.restore_all":      "全部归位",
+	"space.panel.drop_here":        "拖到此处暂存",
+	"space.panel.drop_release":     "松开以暂存",
 	"space.operation_failed":       "操作失败：%s",
+	"space.moved_one":              "已移动 1 项",
 	"space.moved_many":             "已移动 %d 项",
-	"space.deleted_many":           "已删除 %d 项",
-	"space.sent_many":              "已发送 %d 项",
 	"space.partial_result":         "完成 %d 项，%d 项未完成",
 	"space.move_result_title":      "移动结果",
-	"space.delete_result_title":    "删除结果",
-	"space.send_result_title":      "发送结果",
 	"space.result_summary":         "完成 %d 项 · %d 项未完成",
 	"space.result_completed":       "已完成",
 	"space.result_failed":          "失败",
 	"space.result_skipped":         "已跳过",
-	"space.picker_send_title":      "发送到文件夹",
-	"space.picker_move_title":      "移动到文件夹",
-	"space.picker_sources_one":     "待发送：%s",
-	"space.picker_sources_many":    "待发送 %d 项（%s 等）",
-	"space.picker_send_here":       "发送到此目录",
-	"space.picker_move_here":       "移动到此目录",
-	"space.remove_archive_title":   "移出压缩包？",
-	"space.remove_archive_message": "“%s” 保存在暂存空间内，移出后压缩包文件会被删除。如需保留，请先复制或发送到其他位置。",
-	"space.remove_archive_action":  "移出并删除",
-	"space.hud.drop_prompt":        "放入暂存区",
-	"space.hud.drop_release":       "松开以放入暂存区",
-	"space.hud.added_compact":      "已放入暂存区",
-	"space.hud.added_count":        "已放入 %d 个文件",
-	"space.hud.already_staged":     "已在暂存区",
+	"space.drop.prompt":            "放入暂存区",
+	"space.drop.release":           "松开以放入暂存区",
 	"menu.add_to_space":            "添加到暂存区",
-	"menu.remove_from_space":       "从暂存区移出",
-	"menu.remove_from_space_n":     "将 %d 项移出暂存区",
+	"menu.remove_from_space":       "归位",
+	"menu.remove_from_space_n":     "将 %d 项归位",
 	"recent.empty":                 "最近一周内没有相关文件",
 	"recent.empty_hint":            "最近 7 天内打开或修改过的文件会显示在这里",
 	"recent.no_matches":            "没有匹配的最近使用文件",
@@ -3949,8 +3890,6 @@ var zhMessages = map[string]string{
 	"settings.show_hidden_default_desc":       "打开目录时默认展示隐藏文件与文件夹。",
 	"settings.linux_path_index":               "本机路径搜索索引",
 	"settings.linux_path_index_desc":          "维护轻量的文件名与目录索引，用于全局快搜与远程联邦搜索（不提取文件正文）。",
-	"settings.space_notch":                    "刘海暂存动效",
-	"settings.space_notch_desc":               "拖起文件时展开顶部刘海提示放入暂存区（仅在带物理刘海的 Mac 上生效）。",
 	"macos.fda.title":                         "完全磁盘访问权限",
 	"macos.fda.subtitle":                      "仅需授权一次的 macOS 权限",
 	"macos.fda.body":                          "macOS 会保护部分文件夹。如需浏览或扫描这些位置，可以授予 Sonar 相应权限。",
@@ -4540,8 +4479,8 @@ var zhMessages = map[string]string{
 	"appmenu.open_new_tab":         "在新标签页中打开",
 	"appmenu.open_new_window":      "在新窗口中打开",
 	"appmenu.rename":               "重命名…",
-	"appmenu.add_to_space":         "加入 Sonar Space",
-	"appmenu.remove_from_space":    "从 Sonar Space 移除",
+	"appmenu.add_to_space":         "添加到暂存区",
+	"appmenu.remove_from_space":    "归位",
 	"appmenu.move_to_trash":        "移至废纸篓",
 	"appmenu.empty_trash":          "清倒废纸篓…",
 	"appmenu.close_tab":            "关闭标签页",
@@ -4583,10 +4522,8 @@ var zhMessages = map[string]string{
 	"appmenu.applications":         "应用程序",
 	"appmenu.icloud_drive":         "iCloud 云盘",
 	"appmenu.trash":                "废纸篓",
-	"appmenu.space":                "Sonar Space",
 	"appmenu.go_to_folder":         "前往文件夹…",
 	"appmenu.connect_server":       "连接服务器…",
-	"appmenu.sonar_space":          "Sonar Space",
 	"appmenu.shortcuts":            "快捷键速查表",
 	"appmenu.macos_permissions":    "macOS 权限引导…",
 	"appmenu.release_notes":        "发布说明",
@@ -4880,6 +4817,11 @@ var zhMessages = map[string]string{
 	"remote.unc_path":                    "UNC 路径",
 
 	"remote.device_group": "设备",
+
+	"remote.connect_server_card": "连接服务器",
+	"remote.map_drive_card":      "映射驱动器",
+
+	"remote.network_kind_group": "连接方式",
 }
 
 func init() {
@@ -4910,4 +4852,179 @@ func init() {
 	zhMessages["preview.native_format"] = "格式化 JSON"
 	zhMessages["preview.native_minify"] = "压缩 JSON"
 	zhMessages["preview.native_json_invalid"] = "JSON 格式错误：%s"
+
+	enMessages["preview.video_loading"] = "Loading video…"
+	enMessages["preview.video_buffering"] = "Buffering…"
+	enMessages["preview.video_play"] = "Play"
+	enMessages["preview.video_pause"] = "Pause"
+	enMessages["preview.video_replay"] = "Replay"
+	enMessages["preview.video_back10"] = "Back 10 seconds"
+	enMessages["preview.video_forward10"] = "Forward 10 seconds"
+	enMessages["preview.video_speed"] = "Playback speed"
+	enMessages["preview.video_mute"] = "Mute"
+	enMessages["preview.video_unmute"] = "Unmute"
+	enMessages["preview.video_volume"] = "Volume"
+	enMessages["preview.video_seek"] = "Playback position"
+	enMessages["preview.video_progress"] = "Progress"
+	enMessages["preview.video_fullscreen"] = "Fullscreen"
+	enMessages["preview.video_exit_fullscreen"] = "Exit full screen"
+	enMessages["preview.video_unsupported_title"] = "Can't play this video"
+	enMessages["preview.video_unsupported_desc"] = "The current system doesn't have a decoder for this video format."
+	enMessages["preview.video_framework_title"] = "Video playback unavailable"
+	enMessages["preview.video_framework_missing"] = "The system media framework is unavailable."
+	enMessages["preview.video_framework_missing_linux"] = "The system media framework is unavailable. On Linux, install GStreamer 1.x with its base plugins (gstreamer1.0-plugins-base, gstreamer1.0-plugins-good) and try again."
+	enMessages["preview.video_failed_title"] = "Couldn't play this video"
+	enMessages["preview.video_failed_desc"] = "The stream or file couldn't be played. Check the connection or file and try again."
+	enMessages["preview.video_retry"] = "Retry"
+	enMessages["preview.video_download_play"] = "Download & Play"
+	enMessages["preview.video_download_title"] = "Download Remote Video?"
+	enMessages["preview.video_download_confirm"] = "Streaming failed. Download %s to a temporary file and play it locally? The file is deleted when playback ends."
+	enMessages["preview.video_download_action"] = "Download & Play"
+	enMessages["preview.video_downloading_title"] = "Downloading video…"
+	enMessages["preview.video_download_cancel"] = "Cancel download"
+	enMessages["preview.video_download_canceled"] = "Download canceled"
+	enMessages["preview.video_confirm_wait"] = "Waiting for confirmation…"
+
+	zhMessages["preview.video_loading"] = "正在加载视频…"
+	zhMessages["preview.video_buffering"] = "正在缓冲…"
+	zhMessages["preview.video_play"] = "播放"
+	zhMessages["preview.video_pause"] = "暂停"
+	zhMessages["preview.video_replay"] = "重新播放"
+	zhMessages["preview.video_back10"] = "后退 10 秒"
+	zhMessages["preview.video_forward10"] = "前进 10 秒"
+	zhMessages["preview.video_speed"] = "播放速度"
+	zhMessages["preview.video_mute"] = "静音"
+	zhMessages["preview.video_unmute"] = "取消静音"
+	zhMessages["preview.video_volume"] = "音量"
+	zhMessages["preview.video_seek"] = "播放进度"
+	zhMessages["preview.video_progress"] = "进度"
+	zhMessages["preview.video_fullscreen"] = "全屏"
+	zhMessages["preview.video_exit_fullscreen"] = "退出全屏"
+	zhMessages["preview.video_unsupported_title"] = "无法播放此视频"
+	zhMessages["preview.video_unsupported_desc"] = "当前系统无法解码此视频格式。"
+	zhMessages["preview.video_framework_title"] = "视频播放不可用"
+	zhMessages["preview.video_framework_missing"] = "当前系统的媒体框架不可用。"
+	zhMessages["preview.video_framework_missing_linux"] = "当前系统的媒体框架不可用。在 Linux 上请安装 GStreamer 1.x 及基础插件（gstreamer1.0-plugins-base、gstreamer1.0-plugins-good）后重试。"
+	zhMessages["preview.video_failed_title"] = "视频播放失败"
+	zhMessages["preview.video_failed_desc"] = "无法播放该视频流或文件，请检查连接或文件后重试。"
+	zhMessages["preview.video_retry"] = "重试"
+	zhMessages["preview.video_download_play"] = "下载后播放"
+	zhMessages["preview.video_download_title"] = "下载远程视频？"
+	zhMessages["preview.video_download_confirm"] = "流播放失败。是否将 %s 下载到本地临时文件后播放？播放结束后会自动删除该文件。"
+	zhMessages["preview.video_download_action"] = "下载并播放"
+	zhMessages["preview.video_downloading_title"] = "正在下载视频…"
+	zhMessages["preview.video_download_cancel"] = "取消下载"
+	zhMessages["preview.video_download_canceled"] = "已取消下载"
+	zhMessages["preview.video_confirm_wait"] = "等待确认…"
+
+	// Native Markdown preview, WYSIWYG and source editing.
+	enMessages["preview.tab_source"] = "Source"
+	enMessages["preview.md_wysiwyg"] = "WYSIWYG"
+	enMessages["preview.md_toc"] = "Outline"
+	enMessages["preview.md_toc_empty"] = "No headings"
+	enMessages["preview.md_placeholder"] = "Start writing Markdown…"
+	enMessages["preview.md_conflict_message"] = "The file was modified by another app since it was loaded. Reloading discards your unsaved edits; overwriting writes your current content."
+	enMessages["preview.md_conflict_overwrite"] = "Overwrite"
+	enMessages["preview.md_conflict_reload"] = "Reload"
+	enMessages["preview.md_wy_mdx"] = "MDX syntax"
+	enMessages["preview.md_wy_too_large"] = "over 256 KB of content"
+	enMessages["preview.md_wy_frontmatter"] = "front matter"
+	enMessages["preview.md_wy_footnotes"] = "footnotes"
+	enMessages["preview.md_wy_reference_links"] = "reference links"
+	enMessages["preview.md_wy_html"] = "raw HTML"
+	enMessages["preview.md_wy_callout"] = "callouts"
+	enMessages["preview.md_wy_math"] = "math"
+	enMessages["preview.md_wy_mermaid"] = "Mermaid diagrams"
+	enMessages["preview.md_wy_code_info"] = "extended code-block metadata"
+	enMessages["preview.md_wy_ordered_start"] = "a numbered list that does not start at 1"
+	enMessages["preview.md_wy_unstable"] = "content that cannot round-trip losslessly"
+	enMessages["preview.md_wy_unavailable_toast"] = "WYSIWYG unavailable: %s"
+	enMessages["preview.md_wy_fallback_banner"] = "Editing source instead: this document has %s, which WYSIWYG cannot lay out yet."
+	enMessages["preview.md_raw_blocks_hint"] = "Blocks WYSIWYG cannot lay out yet are shown as editable source boxes."
+	enMessages["preview.md_format_style"] = "Paragraph style"
+	enMessages["preview.md_format_body"] = "Body"
+	enMessages["preview.md_format_heading_n"] = "Heading %d"
+	enMessages["preview.md_format_bold"] = "Bold"
+	enMessages["preview.md_format_italic"] = "Italic"
+	enMessages["preview.md_format_strike"] = "Strikethrough"
+	enMessages["preview.md_format_code"] = "Inline code"
+	enMessages["preview.md_format_link"] = "Link"
+	enMessages["preview.md_format_bullets"] = "Bulleted list"
+	enMessages["preview.md_format_numbers"] = "Numbered list"
+	enMessages["preview.md_format_tasks"] = "Task list"
+	enMessages["preview.md_format_quote"] = "Quote"
+	enMessages["preview.md_format_codeblock"] = "Code block"
+	enMessages["preview.md_format_language"] = "Language"
+	enMessages["preview.md_format_language_tip"] = "Code block language"
+	enMessages["preview.md_format_plain"] = "Plain text"
+	enMessages["preview.md_format_table"] = "Table"
+	enMessages["preview.md_format_table_actions"] = "Table"
+	enMessages["preview.md_format_table_insert"] = "Insert table"
+	enMessages["preview.md_format_table_col_n"] = "Column %d"
+	enMessages["preview.md_format_table_row_above"] = "Insert row above"
+	enMessages["preview.md_format_table_row_below"] = "Insert row below"
+	enMessages["preview.md_format_table_col_left"] = "Insert column left"
+	enMessages["preview.md_format_table_col_right"] = "Insert column right"
+	enMessages["preview.md_format_table_del_row"] = "Delete row"
+	enMessages["preview.md_format_table_del_col"] = "Delete column"
+	enMessages["preview.md_format_table_del"] = "Delete table"
+	enMessages["preview.md_link_placeholder"] = "https://example.com"
+	enMessages["preview.md_link_apply"] = "Apply"
+	enMessages["preview.md_link_open"] = "Open"
+	enMessages["preview.md_link_remove"] = "Remove"
+
+	zhMessages["preview.tab_source"] = "源码"
+	zhMessages["preview.md_wysiwyg"] = "所见即所得"
+	zhMessages["preview.md_toc"] = "大纲"
+	zhMessages["preview.md_toc_empty"] = "暂无标题"
+	zhMessages["preview.md_placeholder"] = "开始书写 Markdown…"
+	zhMessages["preview.md_conflict_message"] = "该文件在加载后已被其他应用修改。重新加载会丢弃当前未保存修改，覆盖保存会写入当前内容。"
+	zhMessages["preview.md_conflict_overwrite"] = "覆盖保存"
+	zhMessages["preview.md_conflict_reload"] = "重新加载"
+	zhMessages["preview.md_wy_mdx"] = "当前文档包含 MDX 语法"
+	zhMessages["preview.md_wy_too_large"] = "当前文档超过 256 KB"
+	zhMessages["preview.md_wy_frontmatter"] = "当前文档包含 frontmatter"
+	zhMessages["preview.md_wy_footnotes"] = "当前文档包含脚注"
+	zhMessages["preview.md_wy_reference_links"] = "当前文档包含引用式链接"
+	zhMessages["preview.md_wy_html"] = "当前文档包含原始 HTML"
+	zhMessages["preview.md_wy_callout"] = "当前文档包含 Callout"
+	zhMessages["preview.md_wy_math"] = "当前文档包含公式"
+	zhMessages["preview.md_wy_mermaid"] = "当前文档包含 Mermaid 图表"
+	zhMessages["preview.md_wy_code_info"] = "当前文档包含扩展代码块信息"
+	zhMessages["preview.md_wy_ordered_start"] = "当前文档包含非从 1 开始的有序列表"
+	zhMessages["preview.md_wy_unstable"] = "当前文档包含无法无损往返的内容"
+	zhMessages["preview.md_wy_unavailable_toast"] = "无法进入所见即所得：%s"
+	zhMessages["preview.md_wy_fallback_banner"] = "已改用源码编辑：%s，所见即所得暂不支持排版。"
+	zhMessages["preview.md_raw_blocks_hint"] = "含公式、Mermaid 等暂不支持排版的片段，已用源码框显示，可直接编辑。"
+	zhMessages["preview.md_format_style"] = "段落样式"
+	zhMessages["preview.md_format_body"] = "正文"
+	zhMessages["preview.md_format_heading_n"] = "标题 %d"
+	zhMessages["preview.md_format_bold"] = "粗体"
+	zhMessages["preview.md_format_italic"] = "斜体"
+	zhMessages["preview.md_format_strike"] = "删除线"
+	zhMessages["preview.md_format_code"] = "行内代码"
+	zhMessages["preview.md_format_link"] = "链接"
+	zhMessages["preview.md_format_bullets"] = "无序列表"
+	zhMessages["preview.md_format_numbers"] = "有序列表"
+	zhMessages["preview.md_format_tasks"] = "任务列表"
+	zhMessages["preview.md_format_quote"] = "引用"
+	zhMessages["preview.md_format_codeblock"] = "代码块"
+	zhMessages["preview.md_format_language"] = "语言"
+	zhMessages["preview.md_format_language_tip"] = "代码块语言"
+	zhMessages["preview.md_format_plain"] = "纯文本"
+	zhMessages["preview.md_format_table"] = "表格"
+	zhMessages["preview.md_format_table_actions"] = "表格"
+	zhMessages["preview.md_format_table_insert"] = "插入表格"
+	zhMessages["preview.md_format_table_col_n"] = "列 %d"
+	zhMessages["preview.md_format_table_row_above"] = "在上方插入行"
+	zhMessages["preview.md_format_table_row_below"] = "在下方插入行"
+	zhMessages["preview.md_format_table_col_left"] = "在左侧插入列"
+	zhMessages["preview.md_format_table_col_right"] = "在右侧插入列"
+	zhMessages["preview.md_format_table_del_row"] = "删除当前行"
+	zhMessages["preview.md_format_table_del_col"] = "删除当前列"
+	zhMessages["preview.md_format_table_del"] = "删除表格"
+	zhMessages["preview.md_link_placeholder"] = "https://example.com"
+	zhMessages["preview.md_link_apply"] = "应用"
+	zhMessages["preview.md_link_open"] = "打开"
+	zhMessages["preview.md_link_remove"] = "移除"
 }

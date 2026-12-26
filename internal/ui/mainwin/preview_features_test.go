@@ -3,7 +3,6 @@ package mainwin
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/11ucas/sonar/internal/config"
@@ -24,42 +23,45 @@ func TestPreviewLiveThemeLangInspectorAndUnsupportedFallback(t *testing.T) {
 	}
 	app.reloadVisibleTabs()
 
-	// 1. Open b.md -> should route to sonar.markdown as an editable content plugin.
+	// 1. Open b.md -> native Markdown preview and editor, with no WebView.
 	mdEnt, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "b.md"))
 	if !ok {
 		t.Fatal("failed to stat b.md")
 	}
 	app.openFileInNewPreviewTab(mdEnt)
 	pt := app.activePreviewTab()
-	if pt == nil || pt.Plan.Kind != preview.KindWebView || pt.Plan.PluginID != "sonar.markdown" || !pt.Plan.Editable {
+	if pt == nil || pt.Plan.Kind != preview.KindNativeMarkdown || pt.Plan.PluginID != "sonar.markdown" || !pt.Plan.Editable {
 		t.Fatalf("unexpected markdown preview tab plan: %+v", pt)
 	}
 	if preview.IsReadonlyDataPlugin(pt.Plan.PluginID) {
 		t.Fatalf("expected sonar.markdown to use the top content toolbar, got %+v", pt.Plan)
 	}
+	if pt.needsWebView() || pt.nativeMarkdown == nil || !pt.nativeMarkdown.loaded {
+		t.Fatalf("expected loaded native Markdown document, got %+v", pt)
+	}
 	origToken := pt.Plan.Token
 
-	// 2. Theme switch must update URL theme param in-place without invalidating file token.
+	// 2. Theme switch must preserve the tab token and native document.
 	app.SetThemeMode(config.ThemeLight)
 	if pt.Plan.Token != origToken {
-		t.Fatalf("expected live theme switch to preserve file token %q, got %q", origToken, pt.Plan.Token)
+		t.Fatalf("expected theme switch to preserve file token %q, got %q", origToken, pt.Plan.Token)
 	}
-	if !strings.Contains(pt.Plan.URL, "theme=light") {
-		t.Fatalf("expected theme=light in URL, got %q", pt.Plan.URL)
+	if pt.nativeMarkdown == nil || !pt.nativeMarkdown.loaded {
+		t.Fatal("theme switch should keep the native Markdown document loaded")
 	}
 
-	// 3. Language switch must sync Preview Manager and URL lang param in-place.
+	// 3. Language switch must sync Preview Manager and preserve native state.
 	app.SetLanguage(i18n.LangZH)
 	if app.eng.Preview.Lang() != i18n.LangZH {
 		t.Fatalf("expected preview manager lang %q, got %q", i18n.LangZH, app.eng.Preview.Lang())
 	}
-	if !strings.Contains(pt.Plan.URL, "lang=zh-CN") {
-		t.Fatalf("expected lang=zh-CN in URL, got %q", pt.Plan.URL)
+	if pt.nativeMarkdown == nil || !pt.nativeMarkdown.loaded {
+		t.Fatal("language switch should keep the native Markdown document loaded")
 	}
 
-	// 4. Toggling ShowInspector yields WebView and renders native Inspector metadata.
-	if !pt.needsWebView() {
-		t.Fatalf("expected b.md to need WebView before Inspector toggle")
+	// 4. Markdown never needs a WebView, and Inspector still renders natively.
+	if pt.needsWebView() {
+		t.Fatalf("native Markdown must not need a WebView")
 	}
 	pt.ShowInspector = true
 	if pt.needsWebView() {

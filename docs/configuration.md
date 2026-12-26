@@ -82,7 +82,7 @@ allowed_roots = ["/srv/project"]
 
 ### MCP 工具与资源
 
-工具：`sonar_list_hosts`、`sonar_search`、`sonar_list_dir`、`sonar_stat`、`sonar_read_file`、`sonar_space_stage`（只向 Sonar Space 添加/列出/移除引用，不改动源文件）。
+工具：`sonar_list_hosts`、`sonar_search`、`sonar_list_dir`、`sonar_stat`、`sonar_read_file`、`sonar_space_stage`（只向暂存区添加/列出/归位引用，不改动源文件）。
 
 资源：`sonar://hosts`、`sonar://space`、`sonar://host/{host_id}/{path}`、`sonar://wechat/{filter}`。
 

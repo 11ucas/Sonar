@@ -16,6 +16,8 @@ type confirmRequest struct {
 	detail        string
 	fields        []confirmField
 	action        string
+	middle        string
+	onMiddle      func()
 	cancel        string
 	destructive   bool
 	hostKey       bool
@@ -327,6 +329,10 @@ func (a *App) viewConfirmPanel(c *ui.Context, req *confirmRequest) {
 				}
 				cancelClicked = cancelBtn.Clicked()
 			}
+			middleClicked := false
+			if req.middle != "" {
+				middleClicked = a.glassActionButton(c, "confirm:middle", req.middle, glassControlNeutral).Clicked()
+			}
 
 			actionBtn := a.glassActionButton(c, "confirm:action", req.action, actionKind)
 
@@ -336,6 +342,11 @@ func (a *App) viewConfirmPanel(c *ui.Context, req *confirmRequest) {
 					_ = req.onSubmitField()
 				} else if req.onSubmitField == nil || req.onSubmitField() {
 					a.resolveConfirm(req, true)
+				}
+			case middleClicked:
+				a.resolveConfirm(req, false)
+				if req.onMiddle != nil {
+					req.onMiddle()
 				}
 			case cancelClicked:
 				a.resolveConfirm(req, false)

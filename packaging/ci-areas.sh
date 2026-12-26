@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Classifies changed paths into CI areas so platform-heavy jobs (macOS, iOS,
-# Android, website, connectivity, WYSIWYG) only run when a change can actually
+# Android, website, connectivity) only run when a change can actually
 # affect them. Every area maps 1:1 onto a ci.yml job:
 #
 #   linux        -> test-and-build      pure-Go suite, cross builds, Linux E2E
@@ -10,7 +10,6 @@
 #   android      -> android-unit-tests  gomobile AAR + Gradle unit tests
 #   website      -> website             Next.js site build
 #   connectivity -> connectivity        relay TypeScript tests
-#   wysiwyg      -> wysiwyg-tests       editor bundle build/tests
 #
 # Alpha packaging is no longer part of PR CI; it is requested on demand with
 # the /alpha PR comment workflow.
@@ -29,9 +28,9 @@
 # Prints one `<area>=true|false` line per area, ready for $GITHUB_OUTPUT.
 set -euo pipefail
 
-ALL_AREAS="linux macos windows ios android website connectivity wysiwyg"
+ALL_AREAS="linux macos windows ios android website connectivity"
 # Areas that verify CI scheduling without waiting on the macOS runner pool.
-CI_ONLY_AREAS="linux windows android website connectivity wysiwyg"
+CI_ONLY_AREAS="linux windows android website connectivity"
 ON=" "
 
 TOTAL_PATHS=0
@@ -231,15 +230,6 @@ classify_path() {
       ;;
     cmd/sonar/*)
       enable linux macos windows
-      return 0
-      ;;
-    plugins/wysiwyg/*)
-      enable wysiwyg
-      return 0
-      ;;
-    plugins/vendor/wysiwyg/*)
-      enable linux windows
-      enable_mobile
       return 0
       ;;
     plugins/*)

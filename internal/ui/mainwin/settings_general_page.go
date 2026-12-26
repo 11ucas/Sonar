@@ -67,16 +67,6 @@ func (a *App) viewSettingsGeneral(c *ui.Context) {
 					})
 				}
 
-				if a.effectivePlatform() == "darwin" {
-					a.settingsCardDivider(c)
-					spaceNotch := a.SpaceNotchEnabled()
-					a.settingsCardRow(c).Children(func() {
-						a.settingsRowText(c, a.t("settings.space_notch"), a.t("settings.space_notch_desc"))
-						if next, changed := a.viewSwitch(c, "switch:space-notch", a.t("settings.space_notch"), spaceNotch); changed {
-							a.SetSpaceNotchEnabled(next)
-						}
-					})
-				}
 			})
 
 			a.viewICloudSettings(c)
