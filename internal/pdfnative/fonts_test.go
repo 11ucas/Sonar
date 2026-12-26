@@ -3,6 +3,7 @@ package pdfnative
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -27,24 +28,22 @@ func TestPrepareFontStageAndConfigFontDirs(t *testing.T) {
 	}
 	found := false
 	for _, ent := range entries {
-		target := filepath.Join(fontsDir, ent.Name())
-		resolved, err := filepath.EvalSymlinks(target)
-		if err != nil {
-			// Hard-link/copy fallback is also acceptable.
+		if ent.IsDir() {
+			t.Errorf("font staging tree should be flat, found directory %q", ent.Name())
 			continue
 		}
-		if resolved == custom {
-			found = true
-			break
+		if !strings.HasSuffix(ent.Name(), "-custom-font.ttf") {
+			continue
 		}
-		// Fallback layout links individual font files.
-		if _, err := os.Stat(filepath.Join(target, "custom-font.ttf")); err == nil {
-			found = true
-			break
+		data, err := os.ReadFile(filepath.Join(fontsDir, ent.Name()))
+		if err != nil || string(data) != "not-a-real-font" {
+			t.Fatalf("staged font %q unreadable or wrong content: %v", ent.Name(), err)
 		}
+		found = true
+		break
 	}
 	if !found {
-		t.Errorf("custom font dir %q not linked into staging tree %q", custom, fontsDir)
+		t.Errorf("custom font dir %q not staged into flat fonts tree %q", custom, fontsDir)
 	}
 
 	cleanup()

@@ -131,71 +131,32 @@ func prepareFontStage(extraDirs []string) (shareDir string, cleanup func(), err 
 	}
 
 	for i, dir := range dirs {
-		name := fmt.Sprintf("%03d-%s", i, sanitizeFontDirName(filepath.Base(dir)))
-		dst := filepath.Join(fontsDir, name)
-		if err := linkFontDir(dst, dir); err != nil {
-			// A single unreadable font directory should not prevent the engine
-			// from starting with the remaining directories.
-			continue
-		}
+		stageFontDir(fontsDir, i, dir)
 	}
 	return shareDir, cleanup, nil
 }
 
-func sanitizeFontDirName(name string) string {
-	if name == "" || name == "." || name == string(filepath.Separator) {
-		return "fonts"
-	}
-	var b strings.Builder
-	for _, r := range name {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('_')
-		}
-	}
-	if b.Len() == 0 {
-		return "fonts"
-	}
-	return b.String()
-}
-
-func linkFontDir(dst, src string) error {
-	if runtime.GOOS != "windows" {
-		if err := os.Symlink(src, dst); err == nil {
+// stageFontDir flattens all readable font files of src directly into
+// fontsDir. Keeping the staged layout flat avoids relying on recursive
+// directory traversal or directory symlinks inside the wazero/Emscripten
+// filesystem layer, which differed across hosts (notably Windows). Each file
+// gets a numeric prefix so same-named fonts from different directories do not
+// collide, and a lowercase name because PDFium's Linux folder scanner matches
+// extensions case-sensitively.
+func stageFontDir(fontsDir string, dirIndex int, src string) {
+	_ = filepath.WalkDir(src, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil || entry == nil || entry.IsDir() {
 			return nil
-		}
-	}
-	// Windows symlinks (and directory symlinks in general) are not reliably
-	// readable through the wazero WASI filesystem layer, so stage real
-	// directories and regular files there. Hard links avoid copying large
-	// fonts on the same volume; copying is the last resort, for example for
-	// bundled fonts on another drive.
-	return filepath.WalkDir(src, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil
-		}
-		rel, err := filepath.Rel(src, path)
-		if err != nil {
-			return nil
-		}
-		if entry.IsDir() {
-			target := filepath.Join(dst, rel)
-			if rel == "." {
-				return os.MkdirAll(dst, 0o755)
-			}
-			return os.MkdirAll(target, 0o755)
 		}
 		switch strings.ToLower(filepath.Ext(entry.Name())) {
 		case ".ttf", ".ttc", ".otf":
 		default:
 			return nil
 		}
-		// Stage with lowercase names: PDFium's Linux folder scanner checks
-		// extensions case-sensitively, while Windows font directories are
-		// case-insensitive and may carry mixed-case file names.
-		target := filepath.Join(filepath.Dir(filepath.Join(dst, rel)), strings.ToLower(entry.Name()))
+		target := filepath.Join(fontsDir, fmt.Sprintf("%03d-%s", dirIndex, strings.ToLower(entry.Name())))
+		if _, err := os.Lstat(target); err == nil {
+			return nil
+		}
 		if runtime.GOOS != "windows" {
 			if err := os.Symlink(path, target); err == nil {
 				return nil
@@ -205,9 +166,7 @@ func linkFontDir(dst, src string) error {
 			return nil
 		}
 		if data, err := os.ReadFile(path); err == nil {
-			if err := os.WriteFile(target, data, 0o644); err != nil {
-				return nil
-			}
+			_ = os.WriteFile(target, data, 0o644)
 		}
 		return nil
 	})

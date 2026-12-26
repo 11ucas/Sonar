@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/klippa-app/go-pdfium/requests"
 )
 
 func newTestEngine(t *testing.T, cfg Config) *Engine {
@@ -954,4 +956,17 @@ func logNativePDFFontDiagnostics(t *testing.T, e *Engine) {
 		return nil
 	})
 	t.Logf("font stage root=%q files=%d sample=%v", root, count, files)
+	if len(e.workers) > 0 && e.workers[0].inst != nil {
+		diagHost := filepath.Join(root, "diag.pdf")
+		if err := os.WriteFile(diagHost, testSingleTextPDF("mounted-fs"), 0o644); err == nil {
+			diagGuest := "/usr/share/fonts/diag.pdf"
+			resp, err := e.workers[0].inst.FPDF_LoadDocument(&requests.FPDF_LoadDocument{Path: &diagGuest})
+			if err != nil {
+				t.Logf("mounted FS diagnostic: PDFium FPDF_LoadDocument failed: %v", err)
+			} else {
+				t.Logf("mounted FS diagnostic: PDFium FPDF_LoadDocument OK (%s)", resp.Document)
+				_, _ = e.workers[0].inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: resp.Document})
+			}
+		}
+	}
 }
