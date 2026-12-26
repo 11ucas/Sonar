@@ -5,9 +5,6 @@ package e2e_test
 import (
 	"archive/zip"
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,66 +76,28 @@ func TestE2EWordPreviewBridge(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := mgr.Resolve(ent)
-	if plan.Kind != preview.KindWebView || plan.PluginID != "sonar.word" {
+	if plan.PluginID != "sonar.word" || plan.Token == "" || plan.Editable {
 		t.Fatalf("unexpected preview plan: %+v", plan)
 	}
-	u, err := url.Parse(plan.URL)
+	res, err := mgr.OpenWord(plan.Token, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	q := u.Query()
-	base := "http://" + u.Host
-	api := func(p string) string {
-		return base + p + "?nonce=" + url.QueryEscape(q.Get("nonce")) + "&file=" + url.QueryEscape(q.Get("file"))
-	}
-
-	resp, err := http.Get(plan.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("plugin entry status = %d", resp.StatusCode)
-	}
-
-	resp, err = http.Get(api("/api/word/meta"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var meta preview.WordMetaResponse
-	if err := json.NewDecoder(resp.Body).Decode(&meta); err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
+	meta, blocks := res.Meta, res.Blocks
 	if len(meta.Outline) != 1 || meta.Outline[0].Text != "Word Preview E2E" || meta.BlockCount != 4 {
 		t.Fatalf("unexpected word meta: %+v", meta)
 	}
-
-	resp, err = http.Get(base + "/api/word/blocks?nonce=" + url.QueryEscape(q.Get("nonce")) + "&file=" + url.QueryEscape(q.Get("file")) + "&offset=0&limit=50")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var blocks preview.WordBlocksResponse
-	if err := json.NewDecoder(resp.Body).Decode(&blocks); err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if len(blocks.Blocks) != 4 || blocks.Blocks[1].Paragraph == nil {
+	if len(blocks) != 4 || blocks[1].Paragraph == nil {
 		t.Fatalf("unexpected word blocks: %+v", blocks)
 	}
-	if !strings.Contains(blocks.Blocks[1].Paragraph.Runs[0].Text, "Hello cross-platform") {
-		t.Fatalf("unexpected paragraph text: %+v", blocks.Blocks[1].Paragraph.Runs)
+	if !strings.Contains(blocks[1].Paragraph.Runs[0].Text, "Hello cross-platform") {
+		t.Fatalf("unexpected paragraph text: %+v", blocks[1].Paragraph.Runs)
 	}
-	if blocks.Blocks[2].Table == nil || len(blocks.Blocks[2].Table.Rows) != 1 {
-		t.Fatalf("unexpected table block: %+v", blocks.Blocks[2])
+	if blocks[2].Table == nil || len(blocks[2].Table.Rows) != 1 {
+		t.Fatalf("unexpected table block: %+v", blocks[2])
 	}
-
-	resp, err = http.Get(base + "/api/word/image?nonce=" + url.QueryEscape(q.Get("nonce")) + "&file=" + url.QueryEscape(q.Get("file")) + "&id=rIdImg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/png" {
-		t.Fatalf("word image status=%d type=%q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	img, err := mgr.ReadWordImage(plan.Token, "rIdImg", false)
+	if err != nil || img.Mime != "image/png" || string(img.Data) != "PNGDATA" {
+		t.Fatalf("word image mime=%q data=%q err=%v", img.Mime, img.Data, err)
 	}
 }

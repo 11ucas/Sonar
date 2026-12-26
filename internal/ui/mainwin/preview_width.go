@@ -118,7 +118,7 @@ func (a *App) previewTabWidthTier(dirTab *Tab, pt *PreviewTab) PreviewWidthTier 
 	if pt.ShowInspector {
 		return PreviewTierNarrow
 	}
-	if pt.NativeTextBody != "" || pt.Plan.Kind == preview.KindCLI || pt.Plan.Kind == preview.KindNativeCode || pt.Plan.Kind == preview.KindNativeMarkdown || pt.Plan.Kind == preview.KindNativeTable || pt.Plan.Kind == preview.KindNativeExcel {
+	if pt.NativeTextBody != "" || pt.Plan.Kind == preview.KindCLI || pt.Plan.Kind == preview.KindNativeCode || pt.Plan.Kind == preview.KindNativeMarkdown || pt.Plan.Kind == preview.KindNativeTable || pt.Plan.Kind == preview.KindNativeExcel || pt.Plan.Kind == preview.KindNativeWord {
 		return PreviewTierWide
 	}
 	if pt.Plan.Kind == preview.KindNativeImage || pt.Plan.Kind == preview.KindNativeVideo || pt.Plan.Kind == preview.KindNativeAudio {

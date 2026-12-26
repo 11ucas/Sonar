@@ -45,6 +45,7 @@ const (
 	KindNativeMarkdown             // Built-in native MyGo Markdown preview, rich-text editor and source editor
 	KindNativeTable                // Built-in native MyGo CSV/TSV table preview replacing the sonar.table WebView plugin
 	KindNativeExcel                // Built-in native MyGo virtual grid for Excel workbooks
+	KindNativeWord                 // Built-in native MyGo Word document preview replacing the sonar.word WebView plugin
 )
 
 // ReadonlyDataPluginIDs are the built-in data-display plugins that are
@@ -136,13 +137,15 @@ type Manager struct {
 	byID        map[string]*loadedPlugin
 	cliAdapters []config.CLIAdapterConfig
 
-	sessionNonce string
-	addr         string
-	server       *http.Server
-	remoteCache  *RemoteCache
-	excelCache   *excelCache
-	wordCache    *wordCache
-	safeHomeDir  string
+	sessionNonce  string
+	addr          string
+	server        *http.Server
+	remoteCache   *RemoteCache
+	excelCache    *excelCache
+	wordCache     *wordCache
+	wordCacheMu   sync.Mutex // guards wordConfirmed
+	wordConfirmed map[string]bool
+	safeHomeDir   string
 
 	innerCacheMu    sync.Mutex
 	innerCacheDir   string
@@ -195,6 +198,7 @@ func NewManager(reg *provider.Registry, userPluginsDir string, cliAdapters []con
 		remoteCache:    rc,
 		excelCache:     newExcelCache(),
 		wordCache:      newWordCache(),
+		wordConfirmed:  make(map[string]bool),
 		safeHomeDir:    filepath.Clean(homeDir),
 		theme:          initialTheme,
 		lang:           "en",
@@ -835,9 +839,6 @@ func (m *Manager) startServer() error {
 	mux.HandleFunc("/api/file/state", m.handleFileState)
 	mux.HandleFunc("/api/file/relative", m.handleFileRelative)
 	mux.HandleFunc("/api/cache/progress", m.handleCacheProgress)
-	mux.HandleFunc("/api/word/meta", m.handleWordMeta)
-	mux.HandleFunc("/api/word/blocks", m.handleWordBlocks)
-	mux.HandleFunc("/api/word/image", m.handleWordImage)
 	mux.HandleFunc("/api/archive/list", m.handleArchiveList)
 	mux.HandleFunc("/api/archive/read", m.handleArchiveRead)
 	mux.HandleFunc("/api/archive/raw", m.handleArchiveRaw)
@@ -2056,22 +2057,6 @@ const previewSDKJS = `(function() {
     return p + "?" + q.toString();
   }
 
-  async function wordAPIError(res) {
-    let text = "";
-    let code = "";
-    try {
-      text = await res.text();
-      const parsed = JSON.parse(text);
-      if (parsed && typeof parsed === "object") {
-        code = parsed.code || "";
-        text = parsed.message || text;
-      }
-    } catch (_) {}
-    const err = new Error(text || ("HTTP " + res.status));
-    err.code = code;
-    return err;
-  }
-
   function applyTheme(nextTheme) {
     currentTheme = nextTheme === "light" ? "light" : "dark";
     themeLink.href = "/shared/theme.css?theme=" + encodeURIComponent(currentTheme) + "&t=" + Date.now();
@@ -2153,16 +2138,7 @@ const previewSDKJS = `(function() {
       wysiwygFallbackInlineHtml: "Inline HTML - using source editor",
       wysiwygFallbackUnstable: "Unsupported syntax - using source editor",
       jsonInvalid: "Invalid JSON", jsonInvalidStatus: "Invalid JSON: {msg}", lineCount: "lines",
-      savedToDisk: "Saved",
-      findWord: "Find in document...", wordParagraphs: "paragraphs", wordChars: "characters",
-      wordEmpty: "This document is empty",
-      wordPreviewError: "Word Preview Unavailable",
-      wordEncrypted: "This Word document is encrypted or uses an unsupported legacy format.",
-      wordCorrupt: "This Word document is damaged and cannot be previewed.",
-      wordTooLarge: "This Word document is too large to preview.",
-      wordTruncated: "This document is long; only the first part is shown.",
-      wordImageUnavailable: "Image unavailable",
-      wordOpenHint: "Open this file in your default word processor to view the full content."
+      savedToDisk: "Saved"
     },
     "zh-CN": {
       save: "保存", saving: "正在保存...", saved: "已保存", copy: "复制", copied: "已复制",
@@ -2214,16 +2190,7 @@ const previewSDKJS = `(function() {
       wysiwygFallbackInlineHtml: "行内 HTML 使用源码编辑",
       wysiwygFallbackUnstable: "特殊语法使用源码编辑",
       jsonInvalid: "JSON 语法错误", jsonInvalidStatus: "JSON 语法错误：{msg}", lineCount: "行",
-      savedToDisk: "已保存",
-      findWord: "文档内查找...", wordParagraphs: "段", wordChars: "字",
-      wordEmpty: "该文档为空",
-      wordPreviewError: "无法预览 Word 文档",
-      wordEncrypted: "该 Word 文档已加密，或使用了暂不支持的旧版格式。",
-      wordCorrupt: "该 Word 文档已损坏，无法预览。",
-      wordTooLarge: "该 Word 文档体积过大，暂无法预览。",
-      wordTruncated: "文档较长，仅展示前面的内容。",
-      wordImageUnavailable: "图片无法显示",
-      wordOpenHint: "可使用系统默认的 Word 编辑器打开此文件查看完整内容。"
+      savedToDisk: "已保存"
     }
   };
 
@@ -2327,23 +2294,6 @@ const previewSDKJS = `(function() {
         throw err;
       }
       return res.json();
-    },
-    async getWordMeta(confirm = false) {
-      const res = await fetch(authURL("/api/word/meta", confirm ? { confirm: "1" } : {}));
-      if (!res.ok) throw await wordAPIError(res);
-      return res.json();
-    },
-    async getWordBlocks(opts = {}) {
-      const q = {};
-      if (opts.offset != null) q.offset = String(opts.offset);
-      if (opts.limit != null) q.limit = String(opts.limit);
-      if (opts.confirm) q.confirm = "1";
-      const res = await fetch(authURL("/api/word/blocks", q));
-      if (!res.ok) throw await wordAPIError(res);
-      return res.json();
-    },
-    wordImageURL(id) {
-      return authURL("/api/word/image", { id: String(id || "") });
     },
     async listArchive(confirm = false) {
       const res = await fetch(authURL("/api/archive/list", confirm ? { confirm: "1" } : {}));
