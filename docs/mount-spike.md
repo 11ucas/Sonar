@@ -29,18 +29,21 @@
 - 分发要求：Developer ID Application 签名、Hardened Runtime、entitlements（扩展 `com.apple.developer.fskit.fsmodule` + App Sandbox + network client）、Apple 公证与装订；`packaging/macos/build-app.sh` 调用 `build-fskit.sh` 构建并签名 `SonarFSKit.appex`（需要 macOS 26+ SDK，`SONAR_REQUIRE_FSKIT=1` 可强制校验）。
 - **真实签名包验收（2026-12-27）**：本机 macOS 27.3.1 使用 Developer ID Application + Hardened Runtime 签名并嵌入匹配的 Developer ID provisioning profile（App ID `com.11ucas.sonar.mountfs`），`notarytool` 公证 Accepted、`stapler validate` 通过；在系统设置「按类别 → 文件系统扩展」完成启用/停用，`sonar mount doctor` 返回 `ready: yes`，`TestLiveFSKitMountReadWrite` PASS（含创建、覆盖、截断与目录重命名），100 次 mount/unmount 循环 PASS（13.42s），无残留挂载或会话目录。
 - 说明：macOS 26 的「按 App」扩展开关存在 Apple 缺陷（`fskitd` 以 EPERM 拒绝请求），文档与验收统一使用「按类别 → 文件系统扩展」；CI `Alpha On Demand` 因仓库约 14GB 的全量 checkout 在 prepare 阶段超时，无法产出 Alpha 包，本次以本地等价的官方签名/公证包完成验收。
+- **Alpha On Demand 修复与复验（2026-12-27）**：`alpha.yml` prepare 与 `build-release.yml` publish 改为 `filter: blob:none` + 稀疏检出（仅 `packaging` / `.changesets`），消除全量历史 checkout 超时；PR #547 触发的 Alpha 构建产出了 macOS arm64/amd64 包，Developer ID Application 签名、嵌入 FSKit provisioning profile、`notarytool` Accepted、`stapler validate` 与 Gatekeeper 验收均通过。
 
 ### Windows 10/11 · WinFsp
 - WinFsp 支持 Windows 7–11、x86/x64/ARM64；本次使用独立 `sonar-mount.exe`，主程序保持 `CGO_ENABLED=0`。
 - WinFsp 许可是 GPLv3 + FLOSS exception：需要保留版权声明与项目链接；不把驱动嵌进主程序、不静默安装；设置页打开官方下载页（https://winfsp.dev/rel/）。
 - 设置页流程：主开关默认关 → 用户开启时检测 → 未安装弹出引导（说明依赖与许可）→ 用户点击「打开官方下载」→ 安装后点「重新检测」→ 就绪后启用；关闭开关卸载 Sonar 全部挂载但**不卸载系统 WinFsp**。
-- **真实挂载验收（2026-12-27）**：VMPal Windows 11 26H2 ARM64 + WinFsp 2.2.26323 SxS（普通用户）中 `TestLiveWinFspMountReadWrite` PASS（0.20s），连续 10 次循环通过；修复了可写挂载所需的 `-o uid=-1,gid=-1,AddWriteEAAccess`、可写 stat mode（目录 0777 / 文件 0666，只读保持 0555/0444）以及 Getattr/Readdir 叠加尚未关闭的暂存文件，使新建、覆盖、截断、重命名、删除与目录操作内容一致。
+- **真实挂载验收（2026-12-27）**：VMPal Windows 11 26H2 ARM64 + WinFsp 2.2.26323 SxS（普通用户）中 `TestLiveWinFspMountReadWrite` PASS（0.20s），`TestLiveWinFspMountUnmountCycles` **100 次 mount/unmount PASS（11.68s）**；修复了可写挂载所需的 `-o uid=-1,gid=-1,AddWriteEAAccess`、可写 stat mode（目录 0777 / 文件 0666，只读保持 0555/0444）以及 Getattr/Readdir 叠加尚未关闭的暂存文件，使新建、覆盖、截断、重命名、删除与目录操作内容一致。
+- **真实 S3 凭据与 Connect 局域网复验（2026-12-27）**：Aliyun OSS 测试桶通过 1Password 读取凭据执行 `TestLiveOSMountS3`（FUSE3 2.25s / WinFsp 2.69s）PASS，覆盖真实远端读、创建、覆盖与删除；经官方 Connect 中继配对、同局域网直连后，256 MiB 文件顺序读 **235.69 MiB/s**（≥ 50 MiB/s）PASS。
 - 风险：CGO/WinFsp 辅助构建、NSIS/便携包打包和 SignPath 签名仍需在 Windows CI 持续覆盖；WinFsp 安装依赖用户主动完成，不静默安装驱动。
 
 ### Linux · go-fuse v2
 - `github.com/hanwen/go-fuse/v2`（v2.12.1）为纯 Go FUSE 协议实现，保持 `CGO_ENABLED=0`；普通用户通过 `fusermount3` 挂载/卸载，无需 root。
 - 缺失 `fuse3` / `/dev/fuse` 时 `sonar mount doctor` 与设置页给出安装提示。
 - **真实挂载验收（2026-12-27）**：Ubuntu 26.04.1 LTS（VMPal，fuse3，`/dev/fuse` 可用）中 `TestLiveFUSEMountReadWrite` PASS（读取、写入、覆盖、截断、mkdir、文件/目录重命名、删除、rmdir、卸载及 provider 内容校验），100 次 mount/unmount 循环 PASS（0.35s），无残留挂载内容；同时修复了 go-fuse 重命名后 inode 仍使用旧路径的问题（改为从 inode 层级动态解析当前路径）。
+- **真实 S3 凭据与 Connect 局域网复验（2026-12-27）**：Aliyun OSS 测试桶 `TestLiveOSMountS3` PASS（2.25s，覆盖真实远端读、创建、覆盖与删除）；经官方 Connect 中继配对、局域网直连后，256 MiB 文件顺序读 **357.05 MiB/s**（≥ 50 MiB/s）PASS；挂载进程空闲 30s 采样 **RSS 57,812 KiB（56.5 MiB）**、**CPU 0.00%**（分别满足 ≤128 MiB / <1%）。
 - 风险最低，作为首条打通与性能基线平台。
 
 ## 3. 核心架构
@@ -101,15 +104,15 @@ VFS 指标由 `go test -count=1 -v -run TestMountKillCriteriaBaseline ./internal
 | 指标 | Kill Criteria | 实测结果 | 结论 |
 |---|---|---|---|
 | 顺序读吞吐 / 直连 `provider.OpenRead` | ≥ 80% | **110%**（直连 82.4 MiB/s，挂载 90.9 MiB/s，16 MiB 文件，`ReadAheadChunks=0` 保守测量） | PASS |
-| Connect 局域网 256 MiB 顺序读 | ≥ 50 MiB/s | 尚未在真实局域网 Connect 设备测量 | 待真机/局域网复验 |
+| Connect 局域网 256 MiB 顺序读 | ≥ 50 MiB/s | **Linux FUSE3 357.05 MiB/s；Windows WinFsp 235.69 MiB/s**（Mac 主机官方 Connect 中继配对、局域网直连，256 MiB 文件） | PASS |
 | Stat 缓存命中 p95 | < 2 ms | **0.459 µs** | PASS |
 | 冷 Stat p95 | < 1 s | **5.96 µs** | PASS |
 | 1,000 条目目录冷列举 p95 | < 2 s | **3.52 ms** | PASS |
 | 发起挂载到可读 | < 5 s | VFS 核心读取就绪 **384 µs**；三端 live 测试（挂载 + 读写 + 卸载）macOS 0.70s、Windows 0.20s、Linux 0.01–0.02s | PASS（OS live 总时延远低于门禁） |
-| 100 次 mount/unmount 无残留 | 100 次通过 | macOS 100 次 13.42s PASS；Linux 100 次 0.35s PASS；Windows 连续 10 次循环 PASS | PASS / Windows 100 次待补 |
-| 空闲内存 / 缓存预算 | ≤ 128 MiB/挂载 | 默认缓存预算约 64 MiB；3s soak 后 metadata+chunk 缓存 147,651 bytes，堆约 0.6 MiB | 缓存 PASS；OS 空闲 RSS 待采样 |
-| 空闲 CPU | < 1% | 尚未在 OS 挂载空闲状态采样 | 待补充采样 |
-| 24h soak | 无崩溃、卡死、明显内存增长 | 提供 `SONAR_MOUNT_SOAK_DURATION=24h go test -tags mountsoak -run TestMountSoak -timeout 0 -v ./internal/mountfs`；3s × 4 workers 冒烟 706 ops、暂存清空、缓存 147,651 bytes | 自动化入口就绪，完整 24h 运行待排期 |
+| 100 次 mount/unmount 无残留 | 100 次通过 | macOS 100 次 13.42s PASS；Linux 100 次 0.35s PASS；Windows 100 次 11.68s PASS | PASS |
+| 空闲内存 / 缓存预算 | ≤ 128 MiB/挂载 | 默认缓存预算约 64 MiB；Linux 挂载进程空闲 30s 采样 **RSS 57,812 KiB（56.5 MiB）**；60m soak 缓存 147,651 bytes，暂存清空 | PASS |
+| 空闲 CPU | < 1% | Linux 挂载进程空闲 30s 采样 **0.00%** | PASS |
+| 24h soak | 无崩溃、卡死、明显内存增长 | 按用户决定以 **60m soak** 代替完整 24h：`SONAR_MOUNT_SOAK_DURATION=60m` × 4 workers，**637,302 ops**，`heap_start=372,584` / `heap_end=12,023,536`，缓存 147,651 bytes，暂存清空；期间无崩溃/内存异常 | 短时验证 PASS（完整 24h 未执行） |
 
 ### 稳定性与可写
 - 断线/离线在超时内返回明确错误，不永久 hang；
@@ -127,11 +130,14 @@ VFS 指标由 `go test -count=1 -v -run TestMountKillCriteriaBaseline ./internal
 - 设置页「挂载」：默认关闭开关、平台状态、Windows 引导安装与重新检测、关闭卸载全部挂载、i18n 与 UI 测试通过。
 - macOS 26+ FSKit 扩展与可写回调：Swift 扩展通过 `swiftc -typecheck` 与 appex 构建/签名校验；Go 侧实现 `/sbin/mount -F -t sonarmount` 挂载、会话目录 IPC、Unix Socket 读写/建删/重命名/截断/提交与只读/错误映射，darwin 单元测试通过。
 - 三端 live 挂载测试：`TestLiveFSKitMountReadWrite` / `TestLiveFSKitMountUnmountCycles`（macOS 26+）、`TestLiveWinFspMountReadWrite`（Windows + WinFsp）、`TestLiveFUSEMountReadWrite` / `TestLiveFUSEMountUnmountCycles`（Linux + fuse3）；`TestMountKillCriteriaBaseline` 记录性能基线，`TestMountSoak`（`-tags mountsoak`）支持可配置时长/并发 soak。
-- 核心稳定性回归：断线/离线、外部修改冲突不静默覆盖、暂存保留与恢复、配额 `ENOSPC`、S3 multipart abort/崩溃恢复、缓存失效与并发刷新由 `internal/mountfs` 与 `tests/e2e/mount_*` 覆盖；修复了写提交后自身元数据缓存未失效以及失效与在途刷新竞争回填旧缓存的问题（`cacheEpoch`）。
-- 剩余未完成项：
-  1. 完整 24h soak 尚未执行（自动化入口与 3s 冒烟已通过，需在发布前排期运行并记录内存/缓存/暂存结果）；
-  2. Connect 局域网 256 MiB ≥ 50 MiB/s、OS 级空闲 RSS/CPU 采样尚未在真实设备环境记录；
-  3. CI `Alpha On Demand` 因仓库全量 checkout 超时未产出 Alpha 包，当前 macOS 以本地等价官方签名/公证包验收；Windows 100 次挂载循环以及真实 S3 远端凭据挂载仍待按 1Password/S3 测试流程补充。
+- 核心稳定性回归：断线/离线、外部修改冲突不静默覆盖、暂存保留与恢复、配额 `ENOSPC`、S3 multipart abort/崩溃恢复、缓存失效与并发刷新由 `internal/mountfs` 与 `tests/e2e/mount_*` 覆盖；修复了写提交后自身元数据缓存未失效以及失效与在途刷新竞争回填旧缓存的问题（`cacheEpoch`），并在 2026-12-27 的 soak 中进一步发现并修复 ListDir/Stat/分块读取在失效后回填旧缓存的问题（`cacheMu` + epoch 双重校验，新增 `cache_race_test.go` 确定性回归测试）。
+- 最终复验完成情况（2026-12-27）：
+  - 短时 soak（60m × 4 workers，637,302 ops，暂存清空、缓存稳定）PASS；
+  - Windows `TestLiveWinFspMountUnmountCycles` 100 次 PASS（11.68s）；
+  - 真实 S3 测试桶凭据挂载：Linux FUSE3 PASS（2.25s）、Windows WinFsp PASS（2.69s），覆盖读/创建/覆盖/删除；
+  - 真实 Connect 局域网 256 MiB 顺序读：Linux 357.05 MiB/s、Windows 235.69 MiB/s；Linux 空闲 30s RSS 57,812 KiB、CPU 0.00%；
+  - CI `Alpha On Demand` 超时修复（blobless + sparse checkout），PR #547 的 Alpha 构建/签名/公证成功。
+- 仍需后续按需安排：完整 24h soak（本次按用户决定以 60m soak 替代；如发布前必须 24h，可单独执行 `SONAR_MOUNT_SOAK_DURATION=24h go test -tags mountsoak -run TestMountSoak -timeout 0 -v ./internal/mountfs`）。
 
 ## 6. 预估与风险
 

@@ -350,10 +350,12 @@ jobs:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
           fetch-tags: true
-          # Blobless history + packaging-only checkout keeps publish fast while
-          # still exposing tags and the .changesets history via git objects.
+          # Blobless history + sparse checkout keeps publish fast while still
+          # exposing tags, packaging scripts and changeset fragments.
           filter: blob:none
-          sparse-checkout: packaging
+          sparse-checkout: |
+            packaging
+            .changesets
 
       - name: Download release artifacts
         uses: actions/download-artifact@v4
