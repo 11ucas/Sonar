@@ -1,0 +1,13 @@
+# GitHub App (sonar-agent) credentials and webhook secret.
+GITHUB_APP_ID=123456
+GITHUB_APP_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nreplace-with-the-app-private-key\n-----END PRIVATE KEY-----"
+GITHUB_APP_SLUG=sonar-agent
+GITHUB_WEBHOOK_SECRET=replace-with-a-long-random-value
+# Your GitHub login; comments and issues authored by this account are not pushed.
+SELF_LOGIN=11ucas
+
+# Telegram bot credentials and webhook secret.
+TELEGRAM_BOT_TOKEN=123456:replace-with-bot-token
+TELEGRAM_WEBHOOK_SECRET=replace-with-a-long-random-value
+TELEGRAM_CHAT_ID=123456789
+TELEGRAM_ALLOWED_USER_IDS=123456789
