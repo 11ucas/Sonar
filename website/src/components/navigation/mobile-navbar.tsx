@@ -242,7 +242,7 @@ export default function MobileNavbar() {
                 <Github className="h-4 w-4" />
                 GitHub
               </a>
-              <span className="font-mono text-[11px]">MIT · Go + MyGo</span>
+              <span className="font-mono text-[11px]">Apache-2.0 · Go + MyGo</span>
             </div>
           </div>
         </SheetContent>

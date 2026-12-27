@@ -168,14 +168,14 @@ export const extraByLang: Record<Lang, ExtraContent> = {
       badge: '下载安装',
       heading: '选择你的平台',
       currentBadge: '当前系统',
-      highlights: ['免费 · 开源 MIT', '无 Electron · 单个可执行文件', 'macOS · Windows · Linux · Android 共享端'],
+      highlights: ['免费 · 开源 Apache-2.0', '无 Electron · 单个可执行文件', 'macOS · Windows · Linux · Android 共享端'],
     },
     openSourceSection: {
       badge: '开放源码',
       cards: [
         {
           title: '公开开发',
-          meta: 'GitHub · MIT License',
+          meta: 'GitHub · Apache-2.0',
           description: '所有代码、Issue 与路线讨论都在 GitHub 公开进行，欢迎提交反馈或参与贡献。',
         },
         {
@@ -327,14 +327,14 @@ export const extraByLang: Record<Lang, ExtraContent> = {
       badge: 'Download',
       heading: 'Choose your platform',
       currentBadge: 'This device',
-      highlights: ['Free · MIT open source', 'No Electron · single executable', 'macOS · Windows · Linux · Android share endpoint'],
+      highlights: ['Free · Apache-2.0 open source', 'No Electron · single executable', 'macOS · Windows · Linux · Android share endpoint'],
     },
     openSourceSection: {
       badge: 'Open Source',
       cards: [
         {
           title: 'Built in the open',
-          meta: 'GitHub · MIT License',
+          meta: 'GitHub · Apache-2.0',
           description: 'All code, issues and roadmap discussions live publicly on GitHub — feedback and contributions are welcome.',
         },
         {

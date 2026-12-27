@@ -230,4 +230,6 @@ make e2e     # end-to-end tests
 
 ## License
 
-[MIT](LICENSE)
+[Apache-2.0](LICENSE)
+
+Third-party components bundled in this repository remain under their own licenses; see [NOTICE](NOTICE) and the license files in their directories. Versions released before the license switch remain available under the MIT License.
