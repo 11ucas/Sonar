@@ -22,7 +22,7 @@ export function Landing() {
         <Hero />
         <SocialProof />
         <FeatureShowcase />
-        <div className="-mt-6 pb-14 text-center md:pb-20">
+        <div className="pb-12 pt-8 text-center md:pb-14">
           <Button asChild variant="secondary" size="lg">
             <a href={assetPath("/features/")}>
               {t.allFeaturesCta}

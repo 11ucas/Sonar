@@ -1,11 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { demoShots } from "@/lib/demo-shots";
 import { cn } from "@/lib/utils";
 import { useSite } from "./site-provider";
 
-export type DemoName = "hero" | "connect" | "preview" | "quickjump" | "history" | "mcp" | "mount";
+export type DemoName =
+  | "hero"
+  | "connect"
+  | "preview"
+  | "quickjump"
+  | "history"
+  | "mcp"
+  | "mount"
+  | "split"
+  | "staging"
+  | "devmode";
 
 interface RealAppDemoProps {
   demo: DemoName;
@@ -13,6 +23,7 @@ interface RealAppDemoProps {
   alt: string;
   className?: string;
   showHint?: boolean;
+  emphasis?: boolean;
 }
 
 function CursorIcon() {
@@ -29,12 +40,21 @@ function CursorIcon() {
   );
 }
 
-export function RealAppDemo({ demo, order, alt, className, showHint = true }: RealAppDemoProps) {
+export function RealAppDemo({
+  demo,
+  order,
+  alt,
+  className,
+  showHint = true,
+  emphasis = false,
+}: RealAppDemoProps) {
   const { lang, reducedMotion, t } = useSite();
   const shots = demoShots[lang][demo];
   const [current, setCurrent] = useState(0);
   const [hovered, setHovered] = useState(false);
+  const [visible, setVisible] = useState(false);
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
+  const frameRef = useRef<HTMLDivElement | null>(null);
 
   const validOrder = useMemo(() => order.filter((key) => Boolean(shots[key])), [order, shots]);
   const activeKey = validOrder[current] ?? validOrder[0];
@@ -49,7 +69,23 @@ export function RealAppDemo({ demo, order, alt, className, showHint = true }: Re
   };
 
   useEffect(() => {
-    if (reducedMotion || validOrder.length < 2 || hovered) {
+    const el = frameRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setVisible(Boolean(entries[0]?.isIntersecting));
+      },
+      { rootMargin: "120px 0px", threshold: 0.15 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (reducedMotion || validOrder.length < 2 || hovered || !visible) {
       setPointer(null);
       return;
     }
@@ -60,33 +96,39 @@ export function RealAppDemo({ demo, order, alt, className, showHint = true }: Re
       currentShot?.hotspots?.find((h) => h.target !== validOrder[current]);
     const t1 = window.setTimeout(() => {
       if (hot) setPointer({ x: hot.x + hot.w / 2, y: hot.y + hot.h / 2 });
-    }, 1000);
+    }, 1500);
     const t2 = window.setTimeout(() => {
       setPointer(null);
       setCurrent((current + 1) % validOrder.length);
-    }, 1850);
+    }, 2500);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       setPointer(null);
     };
-  }, [current, hovered, reducedMotion, shots, validOrder]);
+  }, [current, hovered, visible, reducedMotion, shots, validOrder]);
 
   return (
     <div className={cn("w-full", className)}>
       <div
-        className="relative overflow-hidden rounded-xl border border-slate-800/70 bg-[#090a0d] shadow-2xl shadow-slate-900/20 dark:border-slate-700/70 dark:shadow-black/50"
+        ref={frameRef}
+        className={cn(
+          "relative overflow-hidden rounded-xl border bg-[#090a0d]",
+          emphasis
+            ? "border-slate-800/70 shadow-2xl shadow-slate-900/20 dark:border-slate-700/70 dark:shadow-black/50"
+            : "border-border/80 shadow-sm shadow-slate-900/5 dark:border-slate-700/60",
+        )}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
       >
-        <div className="relative aspect-[1320/840] w-full">
+        <div className="relative aspect-[16/10] w-full">
           {validOrder.map((key, index) => (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               key={key}
               src={shots[key].file}
               alt={alt}
-              loading={index === 0 ? "eager" : "lazy"}
+              loading={index === 0 && emphasis ? "eager" : "lazy"}
               decoding="async"
               draggable={false}
               className={cn(

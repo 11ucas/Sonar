@@ -44,7 +44,7 @@ export function InstallSection() {
   const androidUrl = getDownloadUrl(release, "android", "arm64");
 
   return (
-    <section id="install" className="scroll-mt-16 border-t border-border py-16 md:py-24">
+    <section id="install" className="scroll-mt-16 border-t border-border py-14 md:py-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
         <div className="mx-auto max-w-2xl text-center">
           <h2 className="text-3xl font-bold tracking-tighter text-heading md:text-4xl">
@@ -71,7 +71,7 @@ export function InstallSection() {
           </div>
         </div>
 
-        <div className="mt-10 grid gap-4 md:grid-cols-3">
+        <div className="mt-8 grid gap-4 md:grid-cols-3">
           {PLATFORMS.map((card) => {
             const current = platform.os === card.os;
             return (
