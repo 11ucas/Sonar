@@ -19,7 +19,12 @@ const (
 
 // DialTunnel opens a relay WebSocket authenticated by a short-lived session ticket.
 func DialTunnel(ctx context.Context, tunnelURL, ticket string) (*WSConn, error) {
+	return dialTunnel(ctx, tunnelURL, ticket, newRelayHTTPClient(relayHTTPTimeout))
+}
+
+func dialTunnel(ctx context.Context, tunnelURL, ticket string, client *http.Client) (*WSConn, error) {
 	ws, _, err := websocket.Dial(ctx, tunnelURL, &websocket.DialOptions{
+		HTTPClient: client,
 		HTTPHeader: http.Header{
 			"Authorization": []string{"Bearer " + ticket},
 		},

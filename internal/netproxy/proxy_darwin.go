@@ -1,6 +1,6 @@
-//go:build darwin
+//go:build darwin && !ios
 
-package updater
+package netproxy
 
 import (
 	"bytes"
@@ -286,12 +286,11 @@ func cfArrayStrings(arr uintptr) []string {
 	return out
 }
 
-// platformSystemProxy reads the macOS system proxy settings via CFNetwork,
-// the same source browsers use. It returns (nil, nil) for a direct
-// connection (no proxy configured, host in the exceptions list, or a PAC
-// result of DIRECT) and never fails an update just because proxy discovery
-// did not work.
-func platformSystemProxy(req *http.Request) (*url.URL, error) {
+// SystemProxy reads the macOS system proxy settings via CFNetwork, the same
+// source browsers use. It returns (nil, nil) for a direct connection (no
+// proxy configured, host in the exceptions list, or a PAC result of DIRECT)
+// and never fails just because proxy discovery did not work.
+func SystemProxy(req *http.Request) (*url.URL, error) {
 	if req == nil || req.URL == nil || !initCFNetwork() {
 		return nil, nil
 	}

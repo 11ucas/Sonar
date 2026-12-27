@@ -4,9 +4,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/11ucas/sonar/internal/netproxy"
 )
 
 const (
@@ -40,7 +41,7 @@ func systemProxyForRequest(req *http.Request) (*url.URL, error) {
 	if holder := systemProxyOverride.Load(); holder != nil && holder.fn != nil {
 		return holder.fn(req)
 	}
-	return platformSystemProxy(req)
+	return netproxy.SystemProxy(req)
 }
 
 // transportWithProxy returns a transport for client that resolves proxies
@@ -71,23 +72,11 @@ func transportWithProxy(client *http.Client, proxyFn func(*http.Request) (*url.U
 // updater tries a direct connection even on networks where GitHub is only
 // reachable through the system proxy.
 func (m *Manager) proxyForURL(req *http.Request) (*url.URL, error) {
-	if req == nil || req.URL == nil {
-		return nil, nil
+	var envProxy func(*http.Request) (*url.URL, error)
+	if m != nil {
+		envProxy = m.envProxy
 	}
-	host := req.URL.Hostname()
-	if host == "" || strings.EqualFold(host, "localhost") {
-		return nil, nil
-	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-		return nil, nil
-	}
-	if m != nil && m.envProxy != nil {
-		proxyURL, err := m.envProxy(req)
-		if err != nil || proxyURL != nil {
-			return proxyURL, err
-		}
-	}
-	return systemProxyForRequest(req)
+	return netproxy.Resolve(req, envProxy, systemProxyForRequest)
 }
 
 // defaultHTTPTransport clones the process-wide default transport so the
@@ -107,49 +96,4 @@ func defaultHTTPTransport() *http.Transport {
 	tr.DialContext = dialer.DialContext
 	tr.TLSHandshakeTimeout = defaultTLSHandshakeTimeout
 	return tr
-}
-
-// hostBypassed reports whether hostname matches a macOS system-proxy
-// exceptions list entry: an exact hostname, a "*.domain" wildcard, a bare
-// domain (matching subdomains too), a CIDR range, or "<local>" for bare
-// hostnames without a dot.
-func hostBypassed(hostname string, exceptions []string) bool {
-	host := strings.ToLower(strings.TrimSpace(hostname))
-	if host == "" {
-		return false
-	}
-	ip := net.ParseIP(host)
-	for _, raw := range exceptions {
-		pattern := strings.ToLower(strings.TrimSpace(raw))
-		switch {
-		case pattern == "":
-			continue
-		case pattern == "<local>":
-			if !strings.Contains(host, ".") && !strings.Contains(host, ":") {
-				return true
-			}
-		case strings.HasPrefix(pattern, "*."):
-			if strings.HasSuffix(host, pattern[1:]) {
-				return true
-			}
-		default:
-			if ip != nil {
-				if _, cidr, err := net.ParseCIDR(pattern); err == nil && cidr.Contains(ip) {
-					return true
-				}
-				// macOS accepts short CIDR forms like "169.254/16".
-				if idx := strings.LastIndexByte(pattern, '/'); idx > 0 {
-					prefix := pattern[:idx]
-					padded := prefix + strings.Repeat(".0", 3-strings.Count(prefix, "."))
-					if _, cidr, err := net.ParseCIDR(padded + pattern[idx:]); err == nil && cidr.Contains(ip) {
-						return true
-					}
-				}
-			}
-			if host == pattern || strings.HasSuffix(host, "."+pattern) {
-				return true
-			}
-		}
-	}
-	return false
 }
