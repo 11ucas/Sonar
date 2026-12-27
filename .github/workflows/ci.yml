@@ -108,6 +108,7 @@ jobs:
           ./packaging/alpha-command_test.sh
           ./packaging/alpha-comment_test.sh
           ./packaging/release-assets_test.sh
+          ./packaging/release-schedule_test.sh
           ./packaging/changesets_test.sh
           ./packaging/alpha-index_test.sh
           ./packaging/alpha-site_test.sh
