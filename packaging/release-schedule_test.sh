@@ -22,6 +22,8 @@ if [[ "${1:-} ${2:-}" == "workflow run" ]]; then
     mv "$dir/next_dispatch.tmp" "$dir/next_dispatch"
     { printf '%s\n' "$id"; cat "$dir/active" 2>/dev/null || true; } > "$dir/active.tmp"
     mv "$dir/active.tmp" "$dir/active"
+    # Real gh prints the created run URL on stdout; make sure callers never capture it as an id.
+    printf 'https://github.com/example/sonar/actions/runs/%s\n' "$id"
   fi
   exit 0
 fi
