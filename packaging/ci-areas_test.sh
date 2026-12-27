@@ -35,7 +35,7 @@ expect_desktop() {
 
 # --- CI scheduling changes use the fast (non-macOS) runner set ------------
 
-ci_only="linux windows android website connectivity wysiwyg "
+ci_only="linux windows android website connectivity bridge wysiwyg "
 
 expect "workflow edit uses fast runners" "$ci_only" ".github/workflows/ci.yml"
 expect "classifier edit uses fast runners" "$ci_only" "packaging/ci-areas.sh"
@@ -127,6 +127,7 @@ expect "Android project" "android " "android/app/build.gradle.kts" \
   "android/app/src/main/java/io/github/sonarapp/MainActivity.kt"
 expect "website" "website " "website/package.json" "website/src/app/page.tsx"
 expect "connectivity relay" "connectivity " "connectivity/src/index.ts"
+expect "issue bridge" "bridge " "issue-bridge/src/index.ts"
 expect "WYSIWYG sources" "wysiwyg " "plugins/wysiwyg/src/md-entry.ts"
 expect "WYSIWYG vendor bundle" "linux windows ios android " "plugins/vendor/wysiwyg/sonar-md.js"
 expect "built-in plugins" "linux windows ios android " "plugins/embed.go" "plugins/markdown/manifest.json"
@@ -169,16 +170,16 @@ done < <(cd "$ROOT" && git ls-files '*_darwin*.go')
 
 # The full-suite verdict is what main, release/next and workflow_call use.
 all="$(cd "$ROOT" && "$AREAS" --all | sed -n 's/=true$//p' | tr '\n' ' ')"
-[[ "$all" == "linux macos windows ios android website connectivity wysiwyg " ]] \
+[[ "$all" == "linux macos windows ios android website connectivity bridge wysiwyg " ]] \
   || fail "--all should enable every area, got '${all}'"
 
 # Unknown inputs are treated as build-affecting instead of silently skipped.
 unknown="$(areas_for "tooling/new-thing.bin" 2>/dev/null)"
-[[ "$unknown" == "linux macos windows ios android website connectivity wysiwyg " ]] \
+[[ "$unknown" == "linux macos windows ios android website connectivity bridge wysiwyg " ]] \
   || fail "unknown path should run every area, got '${unknown}'"
 
 # Real git mode must emit a verdict for every area.
 verdict="$(cd "$ROOT" && "$AREAS" --base HEAD --head HEAD 2>/dev/null | wc -l | tr -d ' ')"
-[[ "$verdict" == "8" ]] || fail "git mode should emit 8 verdicts, got ${verdict}"
+[[ "$verdict" == "9" ]] || fail "git mode should emit 9 verdicts, got ${verdict}"
 
 echo "ok"

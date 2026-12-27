@@ -10,6 +10,7 @@
 #   android      -> android-unit-tests  gomobile AAR + Gradle unit tests
 #   website      -> website             Next.js site build
 #   connectivity -> connectivity        relay TypeScript tests
+#   bridge       -> bridge              issue-bridge Worker TypeScript tests
 #   wysiwyg      -> wysiwyg-tests       editor bundle build/tests
 #
 # Alpha packaging is no longer part of PR CI; it is requested on demand with
@@ -29,9 +30,9 @@
 # Prints one `<area>=true|false` line per area, ready for $GITHUB_OUTPUT.
 set -euo pipefail
 
-ALL_AREAS="linux macos windows ios android website connectivity wysiwyg"
+ALL_AREAS="linux macos windows ios android website connectivity bridge wysiwyg"
 # Areas that verify CI scheduling without waiting on the macOS runner pool.
-CI_ONLY_AREAS="linux windows android website connectivity wysiwyg"
+CI_ONLY_AREAS="linux windows android website connectivity bridge wysiwyg"
 ON=" "
 
 TOTAL_PATHS=0
@@ -196,6 +197,10 @@ classify_path() {
       ;;
     connectivity/*)
       enable connectivity
+      return 0
+      ;;
+    issue-bridge/*)
+      enable bridge
       return 0
       ;;
     website/*)

@@ -1,0 +1,194 @@
+name: Agent
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  gate:
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.event.issue.state == 'open' &&
+      (github.event.comment.user.login == format('{0}[bot]', vars.AGENT_APP_SLUG || 'sonar-agent') ||
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.match.outputs.run }}
+    steps:
+      - name: Match trigger phrase
+        id: match
+        env:
+          BODY: ${{ github.event.comment.body }}
+        run: |
+          if printf '%s\n' "$BODY" | grep -Eq '(^|[[:space:]])/agent([[:space:]]|$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  agent:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: agent-issue-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.AGENT_APP_ID }}
+          private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Configure git identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_SLUG: ${{ vars.AGENT_APP_SLUG || 'sonar-agent' }}
+        run: |
+          set -euo pipefail
+          bot_id="$(gh api "users/${APP_SLUG}%5Bbot%5D" --jq .id 2>/dev/null || true)"
+          git config --global user.name "${APP_SLUG}[bot]"
+          if [[ -n "$bot_id" ]]; then
+            git config --global user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          else
+            git config --global user.email "${APP_SLUG}[bot]@users.noreply.github.com"
+          fi
+
+      - name: Install OpenCode
+        run: npm install --global @opencode/cli
+
+      - name: Prepare issue context
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh issue view "$ISSUE_NUMBER" --repo "$REPO" \
+            --json number,title,body,author,labels,issueType,comments \
+            > "$RUNNER_TEMP/issue.json"
+          jq -r '
+            "# Issue #\(.number): \(.title)\n\n" +
+            "- Author: @\(.author.login)\n" +
+            "- Type: \(.issueType.name // "none")\n" +
+            "- Labels: \([.labels[].name] | join(", "))\n\n" +
+            "## Description\n\n\(.body // "")\n\n" +
+            "## Comments\n\n" +
+            ([.comments[] | "### @\(.author.login) (\(.createdAt))\n\n\(.body)"] | join("\n\n"))
+          ' "$RUNNER_TEMP/issue.json" > "$RUNNER_TEMP/issue.md"
+
+      - name: Run OpenCode
+        id: opencode
+        continue-on-error: true
+        timeout-minutes: 45
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode-go/deepseek-v4.1-flash' }}
+        run: |
+          set +e
+          opencode run --standalone --auto --archived \
+            --model "$OPENCODE_MODEL" \
+            --file "$RUNNER_TEMP/issue.md" \
+            "$(cat docs/agent-prompt.md)" 2>&1 | tee "$RUNNER_TEMP/opencode.log"
+          status="${PIPESTATUS[0]}"
+          echo "status=${status}" >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+      - name: Validate branch and changeset
+        id: validate
+        if: steps.opencode.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch="$(git rev-parse --abbrev-ref HEAD)"
+          echo "branch=${branch}" >> "$GITHUB_OUTPUT"
+          if [[ "$branch" == "main" || "$branch" == "HEAD" ]]; then
+            echo "Agent did not create a feature/fix branch (got: $branch)" >&2
+            exit 1
+          fi
+          if [[ -n "$(git status --porcelain)" ]]; then
+            echo "Agent left uncommitted changes:" >&2
+            git status --short >&2
+            exit 1
+          fi
+          git fetch origin main
+          if [[ "$(git rev-list --count origin/main..HEAD)" -eq 0 ]]; then
+            echo "Agent did not commit any changes" >&2
+            exit 1
+          fi
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/${branch}" >/dev/null 2>&1; then
+            echo "Branch $branch already exists on origin" >&2
+            exit 1
+          fi
+          ./packaging/changesets.sh check \
+            --base origin/main \
+            --head HEAD \
+            --branch "$branch" \
+            --repo "$GITHUB_REPOSITORY" \
+            --online
+
+      - name: Push branch
+        id: push
+        if: steps.opencode.outcome == 'success' && steps.validate.outcome == 'success'
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ steps.validate.outputs.branch }}
+        run: |
+          set -euo pipefail
+          git push "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${BRANCH}"
+
+      - name: Report result
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          OPENCODE_OUTCOME: ${{ steps.opencode.outcome }}
+          VALIDATE_OUTCOME: ${{ steps.validate.outcome }}
+          PUSH_OUTCOME: ${{ steps.push.outcome }}
+          BRANCH: ${{ steps.validate.outputs.branch }}
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/opencode.log"
+          summary=""
+          if [[ -f "$log" ]]; then
+            summary="$(sed -e $'s/\x1b\[[0-9;]*[A-Za-z]//g' "$log" | tail -n 60 | head -c 3000)"
+          fi
+          {
+            if [[ "$OPENCODE_OUTCOME" == "success" && "$VALIDATE_OUTCOME" == "success" && "$PUSH_OUTCOME" == "success" ]]; then
+              printf '🤖 OpenCode 已提交分支 `%s`，等待 Open PR 工作流打开 PR。\n' "$BRANCH"
+            else
+              printf '⚠️ Agent 运行未完成（OpenCode: %s，校验: %s，推送: %s）。\n' "${OPENCODE_OUTCOME:-skipped}" "${VALIDATE_OUTCOME:-skipped}" "${PUSH_OUTCOME:-skipped}"
+            fi
+            if [[ -n "$summary" ]]; then
+              printf '\n<details><summary>OpenCode 输出</summary>\n\n```text\n%s\n```\n\n</details>\n' "$summary"
+            fi
+          } > "$RUNNER_TEMP/comment.md"
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
