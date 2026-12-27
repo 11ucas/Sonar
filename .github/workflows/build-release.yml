@@ -323,6 +323,7 @@ jobs:
           android/gradlew -p android --no-daemon :app:assembleRelease
           APK=android/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK"
+          mkdir -p dist
           cp "$APK" "dist/Sonar-${SONAR_ANDROID_VERSION}-android.apk"
 
       - name: Upload Android artifact
