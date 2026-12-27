@@ -279,8 +279,6 @@ func (fs *FS) Rename(ctx context.Context, oldPath, newPath string) error {
 	}
 	fs.invalidateAfterMutation(oldV)
 	fs.invalidateAfterMutation(newV)
-	fs.meta.invalidate(oldV)
-	fs.chunks.invalidatePath(oldV)
 	return nil
 }
 
@@ -318,8 +316,10 @@ func (fs *FS) invalidateAfterMutation(v string) {
 	if parent == "." {
 		parent = "/"
 	}
+	fs.cacheMu.Lock()
 	fs.cacheEpoch.Add(1)
 	fs.meta.invalidate(v)
 	fs.meta.invalidate(parent)
 	fs.chunks.invalidatePath(v)
+	fs.cacheMu.Unlock()
 }

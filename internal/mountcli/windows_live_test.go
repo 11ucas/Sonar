@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -147,5 +148,56 @@ func TestLiveWinFspMountReadWrite(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "written.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("provider written.txt should be removed, err=%v", err)
+	}
+}
+
+func TestLiveWinFspMountUnmountCycles(t *testing.T) {
+	raw := os.Getenv("SONAR_WINFSP_LIVE_CYCLES")
+	if raw == "" {
+		t.Skip("set SONAR_WINFSP_LIVE_CYCLES=100 to run mount/unmount cycles")
+	}
+	cycles, err := strconv.Atoi(raw)
+	if err != nil || cycles < 1 {
+		t.Fatalf("invalid SONAR_WINFSP_LIVE_CYCLES=%q", raw)
+	}
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "probe.txt"), []byte("cycle-ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mountRoot := filepath.ToSlash(root)
+	if vol := filepath.VolumeName(root); vol != "" {
+		mountRoot = strings.TrimPrefix(mountRoot, vol)
+	}
+	if !strings.HasPrefix(mountRoot, "/") {
+		mountRoot = "/" + mountRoot
+	}
+	for i := 0; i < cycles; i++ {
+		mountpoint := filepath.Join(t.TempDir(), "mount")
+		if err := os.Mkdir(mountpoint, 0o755); err != nil {
+			t.Fatalf("cycle %d: create mountpoint: %v", i+1, err)
+		}
+		fs, err := mountfs.New(mountfs.Options{
+			Provider: local.New(nil), Root: mountRoot, Config: mountfs.DefaultConfig(), StagingDir: t.TempDir(),
+		})
+		if err != nil {
+			t.Fatalf("cycle %d: create fs: %v", i+1, err)
+		}
+		cancel, errCh := liveWinMount(t, fs, mountpoint)
+		liveWinWaitRead(t, filepath.Join(mountpoint, "probe.txt"), []byte("cycle-ok"))
+		cancel()
+		select {
+		case err := <-errCh:
+			if err != nil {
+				_ = fs.Close()
+				t.Fatalf("cycle %d: unmount: %v", i+1, err)
+			}
+		case <-time.After(20 * time.Second):
+			_ = fs.Close()
+			t.Fatalf("cycle %d: timed out waiting for unmount", i+1)
+		}
+		_ = fs.Close()
+		if entries, err := os.ReadDir(mountpoint); err != nil || len(entries) != 0 {
+			t.Fatalf("cycle %d: mountpoint after unmount = %v, %v", i+1, entries, err)
+		}
 	}
 }

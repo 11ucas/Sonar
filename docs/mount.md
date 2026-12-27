@@ -86,8 +86,8 @@ sonar unmount --force <mountpoint>   # 强制/惰性卸载
 
 - 元数据/目录短缓存（默认 TTL 5 秒，LRU 上限 4096 条目 / 16 MiB）；分块读取缓存默认块 2 MiB、总上限 48 MiB；默认顺序预读 2 块、每挂载最多 4 个并发 provider 请求、单次操作超时 30 秒、瞬态错误最多重试 2 次。
 - 目标门禁：顺序读 ≥ 直连 provider 的 80%，Connect 局域网 256 MiB 文件 ≥ 50 MiB/s，Stat 缓存命中 p95 < 2 ms，1,000 条目目录冷列举 p95 < 2 s，挂载可读 < 5 s，空闲内存 ≤ 128 MiB/挂载。完整指标见 [Mount Spike 决策文档](mount-spike.md)。
-- 2026-12-27 实测基线：VFS 顺序读达直连 provider 的 **110%**（无预读保守测量），Stat 缓存命中 p95 **0.459 µs**，冷 Stat p95 **5.96 µs**，1,000 条目目录冷列举 p95 **3.52 ms**，核心读取就绪 **384 µs**；macOS 26+（官方签名/公证包）、Windows WinFsp 与 Linux fuse3 三端真实挂载读写测试通过，macOS 与 Linux 100 次挂载/卸载无残留。完整 24h soak、真实 Connect 局域网 256 MiB 吞吐与空闲 CPU 采样见 Spike 文档的待复验项。
-- 验证命令：`go test ./internal/mountfs ./internal/mountcli`、`go test -run TestMountKillCriteriaBaseline -v ./internal/mountfs`；实机挂载分别在对应平台运行 `-tags livefskit` / `livewinfsp` / `livefuse` 的 `TestLive*` 测试，长时间稳定性可运行 `SONAR_MOUNT_SOAK_DURATION=24h go test -tags mountsoak -run TestMountSoak -timeout 0 -v ./internal/mountfs`。
+- 2026-12-27 实测基线：VFS 顺序读达直连 provider 的 **110%**（无预读保守测量），Stat 缓存命中 p95 **0.459 µs**，冷 Stat p95 **5.96 µs**，1,000 条目目录冷列举 p95 **3.52 ms**，核心读取就绪 **384 µs**；macOS 26+（官方签名/公证包）、Windows WinFsp 与 Linux fuse3 三端真实挂载读写测试通过，三端 100 次挂载/卸载无残留；真实 Connect 局域网 256 MiB 顺序读 Linux **357.05 MiB/s**、Windows **235.69 MiB/s**，Linux 空闲 30s RSS **57,812 KiB**、CPU **0.00%**；真实 S3 测试桶挂载与 60m soak（按用户决定替代完整 24h）通过。详细数据与剩余说明见 Spike 文档。
+- 验证命令：`go test ./internal/mountfs ./internal/mountcli`、`go test -run TestMountKillCriteriaBaseline -v ./internal/mountfs`；实机挂载分别在对应平台运行 `-tags livefskit` / `livewinfsp` / `livefuse` 的 `TestLive*` 测试，Windows 循环测试需 `SONAR_WINFSP_LIVE_CYCLES=100`；真实 S3 凭据挂载运行 `-tags lives3` 的 `TestLiveOSMountS3`（凭据按 AGENTS.md 从 1Password 注入），Connect 局域网吞吐/空闲采样运行 `-tags liveconnect` 的 `TestLiveOSMountConnectLAN`（设置 `SONAR_CONNECT_INVITE_URL`、`SONAR_CONNECT_REMOTE_DIR`、可选 `SONAR_CONNECT_IDLE_SECONDS=30`）；长时间稳定性可运行 `SONAR_MOUNT_SOAK_DURATION=24h go test -tags mountsoak -run TestMountSoak -timeout 0 -v ./internal/mountfs`（短时可用 60m）。
 
 ## 排查
 

@@ -154,9 +154,11 @@ func (fs *FS) readChunk(ctx context.Context, virtualPath string, index, start, l
 		if err != nil {
 			return nil, err
 		}
+		fs.cacheMu.Lock()
 		if fs.cacheEpoch.Load() == epoch {
 			fs.chunks.set(key, data)
 		}
+		fs.cacheMu.Unlock()
 		return data, nil
 	})
 	if err != nil {
