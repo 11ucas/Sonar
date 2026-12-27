@@ -77,6 +77,10 @@ type FS struct {
 	retries    atomic.Uint64
 	readAhead  atomic.Uint64
 	cacheEpoch atomic.Uint64
+	// cacheMu serializes cache population with invalidation so a fetch that
+	// started before a mutation cannot re-insert stale metadata/chunks after
+	// the mutation cleared the cache.
+	cacheMu sync.Mutex
 }
 
 // New creates a mounted VFS view over opts.Provider.
@@ -151,6 +155,18 @@ func (fs *FS) putMeta(v string, entry provider.Entry) {
 	fs.meta.setMeta(v, entry, fs.expiry())
 }
 
+func (fs *FS) putMetaIfEpoch(v string, entry provider.Entry, epoch uint64) {
+	if fs.cfg.MetaTTL <= 0 {
+		return
+	}
+	fs.cacheMu.Lock()
+	defer fs.cacheMu.Unlock()
+	if fs.cacheEpoch.Load() != epoch {
+		return
+	}
+	fs.meta.setMeta(v, entry, fs.expiry())
+}
+
 func (fs *FS) peekMeta(v string) (provider.Entry, bool) {
 	if fs.cfg.MetaTTL <= 0 || !fs.meta.enabled() {
 		return provider.Entry{}, false
@@ -181,9 +197,7 @@ func (fs *FS) Stat(ctx context.Context, virtualPath string) (provider.Entry, err
 		if err != nil {
 			return provider.Entry{}, err
 		}
-		if fs.cacheEpoch.Load() == epoch {
-			fs.putMeta(v, entry)
-		}
+		fs.putMetaIfEpoch(v, entry, epoch)
 		return entry, nil
 	})
 	if err != nil {
@@ -304,11 +318,15 @@ func (fs *FS) ListDir(ctx context.Context, virtualPath string) ([]provider.Entry
 		if err != nil {
 			return nil, err
 		}
-		if expiry := fs.expiry(); !expiry.IsZero() && fs.meta.enabled() && fs.cacheEpoch.Load() == epoch {
-			for _, entry := range entries {
-				fs.meta.setMeta(entry.Path, entry, expiry)
+		fs.cacheMu.Lock()
+		defer fs.cacheMu.Unlock()
+		if fs.cacheEpoch.Load() == epoch {
+			if expiry := fs.expiry(); !expiry.IsZero() && fs.meta.enabled() {
+				for _, entry := range entries {
+					fs.meta.setMeta(entry.Path, entry, expiry)
+				}
+				fs.meta.setDir(v, entries, expiry)
 			}
-			fs.meta.setDir(v, entries, expiry)
 		}
 		return entries, nil
 	})
@@ -379,9 +397,11 @@ func (fs *FS) Invalidate(virtualPath string) error {
 	if err != nil {
 		return err
 	}
+	fs.cacheMu.Lock()
 	fs.cacheEpoch.Add(1)
 	fs.meta.invalidate(v)
 	fs.chunks.invalidatePath(v)
+	fs.cacheMu.Unlock()
 	return nil
 }
 
