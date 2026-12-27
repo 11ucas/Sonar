@@ -14,22 +14,6 @@ export interface FooterLink {
   external?: boolean;
 }
 
-export type StoryId =
-  | "preview"
-  | "quickjump"
-  | "connect"
-  | "mcp"
-  | "split"
-  | "staging"
-  | "devmode"
-  | "history"
-  | "mount";
-
-export interface StoryCopy {
-  title: string;
-  description: string;
-}
-
 export interface SiteContent {
   metaTitle: string;
   nav: {
@@ -56,15 +40,6 @@ export interface SiteContent {
   };
   stats: {
     items: Array<{ value: string; label: string }>;
-  };
-  stories: Record<StoryId, StoryCopy>;
-  bento: {
-    title: string;
-    subtitle: string;
-  };
-  more: {
-    title: string;
-    subtitle: string;
   };
   allFeaturesCta: string;
   demoHint: string;
@@ -140,7 +115,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
       titleLead: "不止 Finder，",
       titleAccent: "所有文件，一个窗口。",
       subtitle:
-        "Sonar 把本机、远程主机、云存储、AI 助手和系统磁盘装进同一个轻量原生窗口。",
+        "Sonar 把本机、远程主机、云存储、\nAI 助手和系统磁盘装进同一个轻量原生窗口。",
       downloadCta: "下载 Sonar",
       learnMore: "了解更多",
       meta: "免费 · MIT 开源 · macOS · Windows · Linux",
@@ -177,53 +152,6 @@ export const contentByLang: Record<Lang, SiteContent> = {
         { value: "9.6 ms", label: "20 万路径搜索" },
         { value: "47.9 MiB", label: "单文件体积" },
       ],
-    },
-    stories: {
-      preview: {
-        title: "看、改，都不用切换应用。",
-        description: "Markdown、代码、PDF、Office、图片和音视频，原生预览与编辑。",
-      },
-      quickjump: {
-        title: "找文件，只要按一下。",
-        description: "⌘K 快速跳转目录、标签、正文与远程主机，也能直接执行命令。",
-      },
-      connect: {
-        title: "所有设备和云，一个入口。",
-        description: "本机、SSH、SMB、WebDAV、Sonar Connect 与对象存储都在侧边栏。",
-      },
-      mcp: {
-        title: "让 AI 像访问本地文件一样，访问所有存储与设备。",
-        description:
-          "Claude Code、Codex CLI、Cursor、Claude Desktop 通过 Sonar MCP 访问本机、SSH、SMB、WebDAV、对象存储、Sonar Connect 与手机共享端，权限由 Sonar 管控。",
-      },
-      split: {
-        title: "多标签与自由分屏",
-        description: "最多四窗格分屏，预览区也能并排对照代码与 PDF。",
-      },
-      staging: {
-        title: "暂存区，先收集再移动",
-        description: "底部托盘暂存跨设备文件，支持多选与框选，拖出即移动。",
-      },
-      devmode: {
-        title: "打开 Git 仓库，自动进入 Dev Mode",
-        description: "树形视图、提交差异与开发侧栏一步就位。",
-      },
-      history: {
-        title: "每一步操作，都能撤回。",
-        description: "移动、删除、覆盖和传输都有记录，跨会话可查可撤销。",
-      },
-      mount: {
-        title: "云存储，也是本机磁盘。",
-        description: "把 S3 和 Sonar Connect 挂载成 macOS、Windows 与 Linux 原生磁盘。",
-      },
-    },
-    bento: {
-      title: "一个窗口，装下全部工作流。",
-      subtitle: "九个真实界面，点击任意画面即可操作。",
-    },
-    more: {
-      title: "还有更多能力",
-      subtitle: "每一处细节，都为跨设备工作而打磨。",
     },
     allFeaturesCta: "查看全部功能",
     demoHint: "点击界面即可操作 · 自动演示中",
@@ -321,7 +249,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
       titleLead: "Beyond Finder.",
       titleAccent: "Every file, one window.",
       subtitle:
-        "Sonar brings local drives, remote hosts, cloud storage, AI assistants and native disks together in one fast, lightweight native window.",
+        "Sonar brings local drives, remote hosts, cloud storage,\nAI assistants and native disks together in one fast, lightweight native window.",
       downloadCta: "Download Sonar",
       learnMore: "Learn more",
       meta: "Free · MIT open source · macOS · Windows · Linux",
@@ -358,58 +286,6 @@ export const contentByLang: Record<Lang, SiteContent> = {
         { value: "9.6 ms", label: "200k-path search" },
         { value: "47.9 MiB", label: "Single binary" },
       ],
-    },
-    stories: {
-      preview: {
-        title: "Preview and edit without switching apps.",
-        description:
-          "Markdown, code, PDF, Office, images, audio and video — native preview and editing.",
-      },
-      quickjump: {
-        title: "Find anything with one shortcut.",
-        description:
-          "⌘K Quick Jump for folders, tags, contents and remote hosts — plus commands right in the box.",
-      },
-      connect: {
-        title: "Every device and cloud, one sidebar.",
-        description:
-          "Local drives, SSH, SMB, WebDAV, Sonar Connect and object storage all live in one sidebar.",
-      },
-      mcp: {
-        title: "AI access to every storage and device, just like local files.",
-        description:
-          "Claude Code, Codex CLI, Cursor and Claude Desktop reach local drives, SSH, SMB, WebDAV, object storage, Sonar Connect and phone share endpoints through Sonar MCP — with permissions controlled by Sonar.",
-      },
-      split: {
-        title: "Tabs and free splits",
-        description: "Up to four directory panes, plus split previews for code and PDF side by side.",
-      },
-      staging: {
-        title: "Collect first, move later",
-        description:
-          "A bottom staging tray for files across devices, with multi-select, marquee and drag-out move.",
-      },
-      devmode: {
-        title: "Open a Git repo, enter Dev Mode",
-        description: "Tree view, commit diffs and a dev sidebar come together automatically.",
-      },
-      history: {
-        title: "Every change can be undone.",
-        description:
-          "Moves, deletes, overwrites and transfers are logged and reversible across sessions.",
-      },
-      mount: {
-        title: "Cloud storage that feels local.",
-        description: "Mount S3 and Sonar Connect as native disks on macOS, Windows and Linux.",
-      },
-    },
-    bento: {
-      title: "One window for every workflow.",
-      subtitle: "Nine real app views. Click any screen to interact.",
-    },
-    more: {
-      title: "And a lot more under the hood",
-      subtitle: "Every detail tuned for work across devices.",
     },
     allFeaturesCta: "See all features",
     demoHint: "Click inside to interact · Auto-playing",

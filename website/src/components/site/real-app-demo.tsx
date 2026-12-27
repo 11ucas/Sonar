@@ -5,17 +5,7 @@ import { demoShots } from "@/lib/demo-shots";
 import { cn } from "@/lib/utils";
 import { useSite } from "./site-provider";
 
-export type DemoName =
-  | "hero"
-  | "connect"
-  | "preview"
-  | "quickjump"
-  | "history"
-  | "mcp"
-  | "mount"
-  | "split"
-  | "staging"
-  | "devmode";
+export type DemoName = "hero" | "mcp";
 
 interface RealAppDemoProps {
   demo: DemoName;
