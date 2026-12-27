@@ -156,6 +156,20 @@ previous_changelog() {
   ')"
 }
 
+# Existing curated section for a version, if CHANGELOG.md already carries one.
+existing_version_changelog() {
+  local head="$1" version="$2" raw
+  CURATED_CHANGELOG=""
+  git -C "$ROOT" cat-file -e "$head:CHANGELOG.md" 2>/dev/null || return 0
+  raw="$(git -C "$ROOT" show "$head:CHANGELOG.md")"
+  CURATED_CHANGELOG="$(printf '%s\n' "$raw" | awk -v ver="$version" '
+    BEGIN { capture = 0 }
+    $0 == "## v" ver { capture = 1; print; next }
+    capture && /^## / { exit }
+    capture { print }
+  ')"
+}
+
 first_line() {
   local line
   while IFS= read -r line || [[ -n "$line" ]]; do
@@ -389,6 +403,11 @@ case "$cmd" in
     if [[ "${#ORDERED[@]}" -eq 0 ]]; then
       exit 2
     fi
+    existing_version_changelog "$head" "$version"
+    if [[ -n "$CURATED_CHANGELOG" ]]; then
+      git -C "$ROOT" show "$head:CHANGELOG.md"
+      exit 0
+    fi
     previous_changelog "$head" "$version"
     printf '# 更新日志\n\n## v%s\n\n' "$version"
     emit_notes "$repo"
@@ -420,13 +439,23 @@ case "$cmd" in
           printf 'Pre-version (RC) build published from `release/next` @ `%s` after full unit tests and multi-system E2E passed.\n\n' "$sha"
         fi
         printf '## 更新\n\n'
-        emit_notes "$repo"
+        existing_version_changelog "$head" "${version%%-rc.*}"
+        if [[ -n "$CURATED_CHANGELOG" ]]; then
+          printf '%s\n' "$CURATED_CHANGELOG"
+        else
+          emit_notes "$repo"
+        fi
         echo
         install_preversion "$repo" "$commit" "$tag" "$version"
         ;;
       main)
         printf '## 更新\n\n'
-        emit_notes "$repo"
+        existing_version_changelog "$head" "$version"
+        if [[ -n "$CURATED_CHANGELOG" ]]; then
+          printf '%s\n' "$CURATED_CHANGELOG"
+        else
+          emit_notes "$repo"
+        fi
         echo
         install_main "$repo" "$tag" "$version"
         ;;

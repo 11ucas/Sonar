@@ -164,13 +164,16 @@ clog="$(SONAR_ROOT="$tmp" "$SCRIPT" changelog --base "$base" --head "$clog_head"
 [[ "$clog" == *"## v0.3.0"* ]] || fail "changelog dropped history"
 [[ "$clog" == *"旧说明"* ]] || fail "changelog missing old notes"
 [[ "$clog" == *"推送后自动开 PR。"* ]] || fail "changelog missing changeset"
-printf '%s\n' "$clog" > "$tmp/CHANGELOG.md"
+printf '%s\n' "$clog" | awk '{ print; if ($0 == "## v0.3.1") print "\n<!-- curated v0.3.1 -->" }' > "$tmp/CHANGELOG.md"
 git -C "$tmp" add CHANGELOG.md
 git -C "$tmp" commit -qm "rewrite changelog"
 rewrite_head="$(git -C "$tmp" rev-parse HEAD)"
 rewritten="$(SONAR_ROOT="$tmp" "$SCRIPT" changelog --base "$base" --head "$rewrite_head" --version 0.3.1 --repo 11ucas/Sonar)"
 count="$(printf '%s\n' "$rewritten" | grep -c '## v0.3.1' || true)"
 [[ "$count" -eq 1 ]] || fail "changelog duplicated the new version ($count)"
+[[ "$rewritten" == *"curated v0.3.1"* ]] || fail "changelog overwrote a curated version section"
+curated_notes="$(SONAR_ROOT="$tmp" "$SCRIPT" notes --channel main --head "$rewrite_head" --repo 11ucas/Sonar --version 0.3.1 --tag v0.3.1 --sha abc1234 --commit deadbeef)"
+[[ "$curated_notes" == *"curated v0.3.1"* ]] || fail "main notes did not use the curated changelog section"
 
 # A file that already exists on the base is not a new changeset.
 expect_fail "modified existing changeset" \
