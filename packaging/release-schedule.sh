@@ -59,7 +59,7 @@ dispatch_release_gate() {
   local sha="$1" pr_num="$2" issue_num="$3" previous_run_id="${4:-}" run_id=""
   gh workflow run release-gate.yml --repo "$REPO" --ref release/next \
     -f release_issue="$issue_num" \
-    -f pr_number="$pr_num"
+    -f pr_number="$pr_num" >/dev/null
   for _ in $(seq 1 30); do
     run_id="$(latest_gate_run_id "$sha")"
     if [[ -n "$run_id" && "$run_id" != "$previous_run_id" ]]; then
