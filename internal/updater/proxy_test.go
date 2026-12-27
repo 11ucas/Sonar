@@ -195,30 +195,6 @@ func TestProxyForURLPrefersEnvThenSystem(t *testing.T) {
 	}
 }
 
-func TestHostBypassedMatchesExceptionsList(t *testing.T) {
-	exceptions := []string{"*.local", "169.254/16", "10.0.0.0/8", "example.com", "<local>"}
-	cases := []struct {
-		host string
-		want bool
-	}{
-		{"printer.local", true},
-		{"169.254.1.2", true},
-		{"10.3.4.5", true},
-		{"api.example.com", true},
-		{"example.com", true},
-		{"notexample.com", false},
-		{"example.com.evil.com", false},
-		{"printer", true}, // <local>: bare hostname without a dot
-		{"foo.bar", false},
-		{"192.168.1.5", false},
-	}
-	for _, tc := range cases {
-		if got := hostBypassed(tc.host, exceptions); got != tc.want {
-			t.Errorf("hostBypassed(%q) = %v, want %v", tc.host, got, tc.want)
-		}
-	}
-}
-
 func TestDefaultHTTPTransportConfiguresTimeouts(t *testing.T) {
 	tr := defaultHTTPTransport()
 	if tr.DialContext == nil {

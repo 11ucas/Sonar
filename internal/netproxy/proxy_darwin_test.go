@@ -1,6 +1,6 @@
-//go:build darwin
+//go:build darwin && !ios
 
-package updater
+package netproxy
 
 import (
 	"fmt"

@@ -90,6 +90,7 @@ internal/imageedit
 internal/index
 internal/nativeicon
 internal/nativetag
+internal/netproxy
 internal/preview
 internal/provider
 internal/recent
@@ -122,6 +123,7 @@ internal/index
 internal/locations
 internal/nativeicon
 internal/nativetag
+internal/netproxy
 internal/osmenu
 internal/provider/local
 internal/recent
