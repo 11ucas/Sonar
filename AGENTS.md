@@ -73,6 +73,7 @@
    - OpenAI Codex：`Co-authored-by: Codex <267193182+codex@users.noreply.github.com>`
    - Cursor：`Co-authored-by: Cursor <cursoragent@cursor.com>`
    - GitHub Copilot：`Co-authored-by: Copilot <198982749+Copilot@users.noreply.github.com>`
+   - OpenCode：`Co-authored-by: opencode-agent[bot] <219766164+opencode-agent[bot]@users.noreply.github.com>`
 
    ```bash
    git commit -m "提交说明" --trailer "Co-authored-by: gemini-code-assist[bot] <176961590+gemini-code-assist[bot]@users.noreply.github.com>"
@@ -81,7 +82,7 @@
 
    不要自己执行 `gh pr create`。推送后：
    - `Open PR` workflow 会开向 `main` 的 PR，正文包含单独一行的 `Closes #<编号>`，并在 Issue 下评论 PR 链接与验证摘要。
-   - `CI` workflow 会根据 `packaging/ci-areas.sh` 对本次改动分类，**只运行受影响的检查**（Linux / macOS / Windows / iOS / Android / Connectivity / Website / WYSIWYG），并汇总到 `pr-gate`；未命中的平台 job 会跳过，纯文档改动只做分支与 changeset 校验。`main`、`release/next` 和 Release Gate 仍会运行全量检查。
+   - `CI` workflow 会根据 `packaging/ci-areas.sh` 对本次改动分类，**只运行受影响的检查**（Linux / macOS / Windows / iOS / Android / Connectivity / Issue Bridge / Website / WYSIWYG），并汇总到 `pr-gate`；未命中的平台 job 会跳过，纯文档改动只做分支与 changeset 校验。`main`、`release/next` 和 Release Gate 仍会运行全量检查。
    - PR 默认**不再自动构建 Alpha**。需要成品包验收时，在 `pr-gate` 通过后评论 `/alpha macos`、`/alpha windows`、`/alpha linux`、`/alpha android` 或 `/alpha all`（仅仓库写权限成员可用）；`Alpha On Demand` workflow 会按请求的平台构建并评论实际产物的下载链接。只有请求 macOS 时才会占用 macOS 打包 runner；Pre-version 和正式版仍构建全部平台产物并上传 iOS TestFlight。
 
 6. 看结果：
@@ -106,6 +107,11 @@
      - **任一门禁失败**：阻断合并并在每日发版 Issue 中评论失败详情，修复合入 `main` 后会自动重跑；
      - **没有待发布变更**：不发布。
    - 不要手动合并 `release/next`，也不要自己推 `release/next`。升中版本或大版本时，先改根目录 `VERSION`。
+
+## Issue 自动 Agent
+
+- `.github/workflows/agent.yml` 会在 issue 评论包含 `/agent` 时触发（仅仓库协作者或 GitHub App `sonar-agent[bot]`），使用 OpenCode 按上面的研发流程建分支、实现、测试、写 changeset 并提交；工作流校验分支与 changeset 后用 App token 推送分支，由 `Open PR` 流程继续。它不直接开 PR，也不合并。
+- GitHub Issue 与评论推送到 Telegram、在 Telegram 回复通知消息以 App 身份评论回 issue，由 `issue-bridge/` Worker 负责；配置与部署见 `issue-bridge/README.md`。
 
 ## 对象存储测试凭据
 
