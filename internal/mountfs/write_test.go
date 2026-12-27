@@ -344,7 +344,40 @@ func (p *writableS3Provider) DeletePermanent(ctx context.Context, providerPath s
 
 func newWritableTestFS(t *testing.T, p provider.FileProvider, root string) *FS {
 	t.Helper()
-	return newTestFS(t, p, root, nil)
+	cfg := DefaultConfig()
+	cfg.MetaTTL = time.Minute
+	cfg.ReadAheadChunks = 0
+	cfg.RetryBackoff = time.Millisecond
+	fs, err := New(Options{Provider: p, Root: root, Config: cfg, StagingDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = fs.Close() })
+	return fs
+}
+
+func TestConnectMutationInvalidatesOwnMetadataCache(t *testing.T) {
+	fp := newWritableConnectProvider(map[string]string{"/doc.txt": "old"})
+	fs := newWritableTestFS(t, fp, "")
+	ctx := context.Background()
+	entry, err := fs.Stat(ctx, "/doc.txt")
+	if err != nil || entry.Size != 3 {
+		t.Fatalf("warm stat = %+v, %v", entry, err)
+	}
+	wh, err := fs.OpenWrite(ctx, "/doc.txt", OpenWriteOptions{Truncate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wh.WriteAt(ctx, []byte("longer content"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := wh.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	entry, err = fs.Stat(ctx, "/doc.txt")
+	if err != nil || entry.Size != int64(len("longer content")) {
+		t.Fatalf("stat after write = %+v, %v", entry, err)
+	}
 }
 
 func TestConnectWriteCreateReplaceConflictAndInvalidation(t *testing.T) {

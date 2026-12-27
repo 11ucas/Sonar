@@ -318,6 +318,8 @@ func (fs *FS) invalidateAfterMutation(v string) {
 	if parent == "." {
 		parent = "/"
 	}
+	fs.cacheEpoch.Add(1)
+	fs.meta.invalidate(v)
 	fs.meta.invalidate(parent)
 	fs.chunks.invalidatePath(v)
 }

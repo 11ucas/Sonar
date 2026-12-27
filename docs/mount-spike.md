@@ -27,17 +27,20 @@
 - 采用 FSKit App Extension 嵌入 `Sonar.app/Contents/PlugIns`（bundle id `com.11ucas.sonar.mountfs`），通过 `FSPathURLResource` + `/sbin/mount -F -t sonarmount` 挂载；扩展从安全作用域目录读取 `mount.json`，通过目录内本地 Unix Socket（`0700` 会话目录、每次挂载随机 token 鉴权）与 Go `mountfs` 核心通信，不暴露 TCP、不使用 macOS 27 才提供的 `FSClient.mountSingleVolume`。
 - 启用路径：授予扩展权限后在「系统设置 → 通用 → 登录项与扩展 → 文件系统扩展」中打开 Sonar Mount，无重启、无 kext、无 Recovery。
 - 分发要求：Developer ID Application 签名、Hardened Runtime、entitlements（扩展 `com.apple.developer.fskit.fsmodule` + App Sandbox + network client）、Apple 公证与装订；`packaging/macos/build-app.sh` 调用 `build-fskit.sh` 构建并签名 `SonarFSKit.appex`（需要 macOS 26+ SDK，`SONAR_REQUIRE_FSKIT=1` 可强制校验）。
-- **Spike 未在真实签名包上完成系统扩展审批**（本机无发布签名身份/审批权限，属于人工启用步骤）；MVP 阶段用 Alpha 包在 VMPal/macOS 26 实机复核，不通过则 macOS 平台 no-go。
+- **真实签名包验收（2026-12-27）**：本机 macOS 27.3.1 使用 Developer ID Application + Hardened Runtime 签名并嵌入匹配的 Developer ID provisioning profile（App ID `com.11ucas.sonar.mountfs`），`notarytool` 公证 Accepted、`stapler validate` 通过；在系统设置「按类别 → 文件系统扩展」完成启用/停用，`sonar mount doctor` 返回 `ready: yes`，`TestLiveFSKitMountReadWrite` PASS（含创建、覆盖、截断与目录重命名），100 次 mount/unmount 循环 PASS（13.42s），无残留挂载或会话目录。
+- 说明：macOS 26 的「按 App」扩展开关存在 Apple 缺陷（`fskitd` 以 EPERM 拒绝请求），文档与验收统一使用「按类别 → 文件系统扩展」；CI `Alpha On Demand` 因仓库约 14GB 的全量 checkout 在 prepare 阶段超时，无法产出 Alpha 包，本次以本地等价的官方签名/公证包完成验收。
 
 ### Windows 10/11 · WinFsp
 - WinFsp 支持 Windows 7–11、x86/x64/ARM64；本次使用独立 `sonar-mount.exe`，主程序保持 `CGO_ENABLED=0`。
 - WinFsp 许可是 GPLv3 + FLOSS exception：需要保留版权声明与项目链接；不把驱动嵌进主程序、不静默安装；设置页打开官方下载页（https://winfsp.dev/rel/）。
 - 设置页流程：主开关默认关 → 用户开启时检测 → 未安装弹出引导（说明依赖与许可）→ 用户点击「打开官方下载」→ 安装后点「重新检测」→ 就绪后启用；关闭开关卸载 Sonar 全部挂载但**不卸载系统 WinFsp**。
-- 风险：CGO/WinFsp 辅助构建、NSIS/便携包打包和 SignPath 签名需在 Windows CI/VMPal 实测；若 WinFsp 安装需要手工配置驱动/服务多数情况下失败，按 Kill Criteria 评估 Windows 平台 no-go。
+- **真实挂载验收（2026-12-27）**：VMPal Windows 11 26H2 ARM64 + WinFsp 2.2.26323 SxS（普通用户）中 `TestLiveWinFspMountReadWrite` PASS（0.20s），连续 10 次循环通过；修复了可写挂载所需的 `-o uid=-1,gid=-1,AddWriteEAAccess`、可写 stat mode（目录 0777 / 文件 0666，只读保持 0555/0444）以及 Getattr/Readdir 叠加尚未关闭的暂存文件，使新建、覆盖、截断、重命名、删除与目录操作内容一致。
+- 风险：CGO/WinFsp 辅助构建、NSIS/便携包打包和 SignPath 签名仍需在 Windows CI 持续覆盖；WinFsp 安装依赖用户主动完成，不静默安装驱动。
 
 ### Linux · go-fuse v2
 - `github.com/hanwen/go-fuse/v2`（v2.12.1）为纯 Go FUSE 协议实现，保持 `CGO_ENABLED=0`；普通用户通过 `fusermount3` 挂载/卸载，无需 root。
 - 缺失 `fuse3` / `/dev/fuse` 时 `sonar mount doctor` 与设置页给出安装提示。
+- **真实挂载验收（2026-12-27）**：Ubuntu 26.04.1 LTS（VMPal，fuse3，`/dev/fuse` 可用）中 `TestLiveFUSEMountReadWrite` PASS（读取、写入、覆盖、截断、mkdir、文件/目录重命名、删除、rmdir、卸载及 provider 内容校验），100 次 mount/unmount 循环 PASS（0.35s），无残留挂载内容；同时修复了 go-fuse 重命名后 inode 仍使用旧路径的问题（改为从 inode 层级动态解析当前路径）。
 - 风险最低，作为首条打通与性能基线平台。
 
 ## 3. 核心架构
@@ -91,6 +94,23 @@ internal/mountfs（OS 无关 VFS）
 - 发起挂载到可读 < **5 s**；
 - 空闲内存 ≤ **128 MiB/挂载**，空闲 CPU < **1%**。
 
+#### 实测基线（2026-12-27）
+
+VFS 指标由 `go test -count=1 -v -run TestMountKillCriteriaBaseline ./internal/mountfs` 在无 OS 挂载层的 in-memory provider 上测量（顺序读受限速 provider 对照、关闭预读，取中位数）；三端真实挂载由各自 `live*` 测试在 VMPal 实机验证。
+
+| 指标 | Kill Criteria | 实测结果 | 结论 |
+|---|---|---|---|
+| 顺序读吞吐 / 直连 `provider.OpenRead` | ≥ 80% | **110%**（直连 82.4 MiB/s，挂载 90.9 MiB/s，16 MiB 文件，`ReadAheadChunks=0` 保守测量） | PASS |
+| Connect 局域网 256 MiB 顺序读 | ≥ 50 MiB/s | 尚未在真实局域网 Connect 设备测量 | 待真机/局域网复验 |
+| Stat 缓存命中 p95 | < 2 ms | **0.459 µs** | PASS |
+| 冷 Stat p95 | < 1 s | **5.96 µs** | PASS |
+| 1,000 条目目录冷列举 p95 | < 2 s | **3.52 ms** | PASS |
+| 发起挂载到可读 | < 5 s | VFS 核心读取就绪 **384 µs**；三端 live 测试（挂载 + 读写 + 卸载）macOS 0.70s、Windows 0.20s、Linux 0.01–0.02s | PASS（OS live 总时延远低于门禁） |
+| 100 次 mount/unmount 无残留 | 100 次通过 | macOS 100 次 13.42s PASS；Linux 100 次 0.35s PASS；Windows 连续 10 次循环 PASS | PASS / Windows 100 次待补 |
+| 空闲内存 / 缓存预算 | ≤ 128 MiB/挂载 | 默认缓存预算约 64 MiB；3s soak 后 metadata+chunk 缓存 147,651 bytes，堆约 0.6 MiB | 缓存 PASS；OS 空闲 RSS 待采样 |
+| 空闲 CPU | < 1% | 尚未在 OS 挂载空闲状态采样 | 待补充采样 |
+| 24h soak | 无崩溃、卡死、明显内存增长 | 提供 `SONAR_MOUNT_SOAK_DURATION=24h go test -tags mountsoak -run TestMountSoak -timeout 0 -v ./internal/mountfs`；3s × 4 workers 冒烟 706 ops、暂存清空、缓存 147,651 bytes | 自动化入口就绪，完整 24h 运行待排期 |
+
 ### 稳定性与可写
 - 断线/离线在超时内返回明确错误，不永久 hang；
 - 100 次 mount/unmount 无残留挂载；
@@ -106,8 +126,12 @@ internal/mountfs（OS 无关 VFS）
 - `internal/mountcli` / `cmd/sonar-mount`：CLI 参数、主开关门控、resolver、状态文件、doctor、挂载/卸载/列表流程测试通过；Linux/Windows/macOS 交叉编译通过。
 - 设置页「挂载」：默认关闭开关、平台状态、Windows 引导安装与重新检测、关闭卸载全部挂载、i18n 与 UI 测试通过。
 - macOS 26+ FSKit 扩展与可写回调：Swift 扩展通过 `swiftc -typecheck` 与 appex 构建/签名校验；Go 侧实现 `/sbin/mount -F -t sonarmount` 挂载、会话目录 IPC、Unix Socket 读写/建删/重命名/截断/提交与只读/错误映射，darwin 单元测试通过。
-- macOS 26+ 实机验证记录（本机 macOS 27.3.1 + VMPal macOS 26.6.2）：已确认系统设置可通过 `sonar-fskit-probe` 检测启用状态；Developer ID 签名的 appex 在启用/启动时被 AMFI 以 `No matching profile found` 拒绝，需 Apple Developer 账号生成包含 `com.apple.developer.fskit.fsmodule` 的 Developer ID provisioning profile 并嵌入后再做真实挂载/性能验收。
-- 尚未能在当前开发机自动化验证的部分：macOS 签名包 FSKit 系统扩展启用与真实挂载（需 Apple Developer ID 签名/公证、人工启用扩展与 VMPal macOS 26 虚拟机）、Windows WinFsp 驱动安装与真实挂载、Linux FUSE 需 root 的实机挂载性能；这些必须在 G2/G3/G5 的 VMPal Alpha 验收中按上述指标复核。
+- 三端 live 挂载测试：`TestLiveFSKitMountReadWrite` / `TestLiveFSKitMountUnmountCycles`（macOS 26+）、`TestLiveWinFspMountReadWrite`（Windows + WinFsp）、`TestLiveFUSEMountReadWrite` / `TestLiveFUSEMountUnmountCycles`（Linux + fuse3）；`TestMountKillCriteriaBaseline` 记录性能基线，`TestMountSoak`（`-tags mountsoak`）支持可配置时长/并发 soak。
+- 核心稳定性回归：断线/离线、外部修改冲突不静默覆盖、暂存保留与恢复、配额 `ENOSPC`、S3 multipart abort/崩溃恢复、缓存失效与并发刷新由 `internal/mountfs` 与 `tests/e2e/mount_*` 覆盖；修复了写提交后自身元数据缓存未失效以及失效与在途刷新竞争回填旧缓存的问题（`cacheEpoch`）。
+- 剩余未完成项：
+  1. 完整 24h soak 尚未执行（自动化入口与 3s 冒烟已通过，需在发布前排期运行并记录内存/缓存/暂存结果）；
+  2. Connect 局域网 256 MiB ≥ 50 MiB/s、OS 级空闲 RSS/CPU 采样尚未在真实设备环境记录；
+  3. CI `Alpha On Demand` 因仓库全量 checkout 超时未产出 Alpha 包，当前 macOS 以本地等价官方签名/公证包验收；Windows 100 次挂载循环以及真实 S3 远端凭据挂载仍待按 1Password/S3 测试流程补充。
 
 ## 6. 预估与风险
 

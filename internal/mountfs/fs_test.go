@@ -143,6 +143,53 @@ func TestFSCacheTTLExpiryAndInvalidate(t *testing.T) {
 	}
 }
 
+type slowStatProvider struct {
+	*fakeProvider
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (p *slowStatProvider) Stat(ctx context.Context, providerPath string) (provider.Entry, error) {
+	entry, err := p.fakeProvider.Stat(ctx, providerPath)
+	p.once.Do(func() { close(p.started) })
+	<-p.release
+	return entry, err
+}
+
+func TestFSInvalidateDropsInFlightStat(t *testing.T) {
+	base := newFakeProvider("daemon", map[string]string{"/a.txt": "old"})
+	fp := &slowStatProvider{fakeProvider: base, started: make(chan struct{}), release: make(chan struct{})}
+	fs := newTestFS(t, fp, "", nil)
+	type result struct {
+		entry provider.Entry
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		entry, err := fs.Stat(context.Background(), "/a.txt")
+		done <- result{entry: entry, err: err}
+	}()
+	select {
+	case <-fp.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stat did not reach provider")
+	}
+	base.setFile("/a.txt", []byte("new-content"))
+	if err := fs.Invalidate("/a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	close(fp.release)
+	first := <-done
+	if first.err != nil || first.entry.Size != 3 {
+		t.Fatalf("in-flight stat = %+v, %v", first.entry, first.err)
+	}
+	got, err := fs.Stat(context.Background(), "/a.txt")
+	if err != nil || got.Size != int64(len("new-content")) {
+		t.Fatalf("stat after invalidate = %+v, %v", got, err)
+	}
+}
+
 func TestFSS3PathsAndSubpath(t *testing.T) {
 	fp := newFakeProvider("s3", map[string]string{
 		"/photos/2026/a.txt":     "hello",
