@@ -47,7 +47,7 @@ VIAddVersionKey "FileDescription" "Sonar Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "OriginalFilename" "Sonar-${VERSION}-windows-${ARCH}-setup.exe"
-VIAddVersionKey "LegalCopyright" "MIT License"
+VIAddVersionKey "LegalCopyright" "Apache License 2.0"
 
 !include "MUI2.nsh"
 
