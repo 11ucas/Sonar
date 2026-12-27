@@ -140,7 +140,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
       titleLead: "不止 Finder，",
       titleAccent: "所有文件，一个窗口。",
       subtitle:
-        "Sonar 用原生 GPU 把本机、远程主机、云存储、AI 助手和系统磁盘装进同一个工作台。",
+        "Sonar 把本机、远程主机、云存储、AI 助手和系统磁盘装进同一个轻量原生窗口。",
       downloadCta: "下载 Sonar",
       learnMore: "了解更多",
       meta: "免费 · MIT 开源 · macOS · Windows · Linux",
@@ -321,7 +321,7 @@ export const contentByLang: Record<Lang, SiteContent> = {
       titleLead: "Beyond Finder.",
       titleAccent: "Every file, one window.",
       subtitle:
-        "Sonar unifies local drives, remote hosts, cloud storage, AI assistants and native disks in one native GPU workspace.",
+        "Sonar brings local drives, remote hosts, cloud storage, AI assistants and native disks together in one fast, lightweight native window.",
       downloadCta: "Download Sonar",
       learnMore: "Learn more",
       meta: "Free · MIT open source · macOS · Windows · Linux",

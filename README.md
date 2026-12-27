@@ -33,7 +33,7 @@
 
 ## Why Sonar?
 
-Your files are scattered across laptops, servers, NAS boxes, cloud buckets, phones and AI tools. Sonar brings them into **one native GPU window**: fast and consistent on every desktop, with multi-device access, all-native preview and editing, undoable operations, a safe MCP file gateway for AI clients and native OS mounting for S3 / Connect storage.
+Your files are scattered across laptops, servers, NAS boxes, cloud buckets, phones and AI tools. Sonar brings them into **one fast, native window**: smooth and consistent on every desktop, with multi-device access, all-native preview and editing, undoable operations, a safe MCP file gateway for AI clients and native OS mounting for S3 / Connect storage.
 
 The desktop app is rendered natively with Go and [MyGo](https://mygo.run/zh) — no Electron, no Chromium. Android and iOS share endpoints reuse one Go core, so credentials, permissions and audit data stay in one place.
 
