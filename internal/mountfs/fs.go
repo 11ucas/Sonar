@@ -73,9 +73,10 @@ type FS struct {
 	activeWrites  map[*WriteHandle]struct{}
 	recovered     []StagingRecord
 
-	now       func() time.Time
-	retries   atomic.Uint64
-	readAhead atomic.Uint64
+	now        func() time.Time
+	retries    atomic.Uint64
+	readAhead  atomic.Uint64
+	cacheEpoch atomic.Uint64
 }
 
 // New creates a mounted VFS view over opts.Provider.
@@ -171,6 +172,7 @@ func (fs *FS) Stat(ctx context.Context, virtualPath string) (provider.Entry, err
 	if entry, ok := fs.getMeta(v); ok {
 		return entry, nil
 	}
+	epoch := fs.cacheEpoch.Load()
 	val, err := fs.flight.Do("m:"+v, func() (any, error) {
 		if entry, ok := fs.getMeta(v); ok {
 			return entry, nil
@@ -179,7 +181,9 @@ func (fs *FS) Stat(ctx context.Context, virtualPath string) (provider.Entry, err
 		if err != nil {
 			return provider.Entry{}, err
 		}
-		fs.putMeta(v, entry)
+		if fs.cacheEpoch.Load() == epoch {
+			fs.putMeta(v, entry)
+		}
 		return entry, nil
 	})
 	if err != nil {
@@ -288,6 +292,7 @@ func (fs *FS) ListDir(ctx context.Context, virtualPath string) ([]provider.Entry
 	if entries, ok := fs.meta.getDir(v, fs.nowTime()); ok {
 		return entries, nil
 	}
+	epoch := fs.cacheEpoch.Load()
 	val, err := fs.flight.Do("d:"+v, func() (any, error) {
 		if entries, ok := fs.meta.getDir(v, fs.nowTime()); ok {
 			return entries, nil
@@ -299,7 +304,7 @@ func (fs *FS) ListDir(ctx context.Context, virtualPath string) ([]provider.Entry
 		if err != nil {
 			return nil, err
 		}
-		if expiry := fs.expiry(); !expiry.IsZero() && fs.meta.enabled() {
+		if expiry := fs.expiry(); !expiry.IsZero() && fs.meta.enabled() && fs.cacheEpoch.Load() == epoch {
 			for _, entry := range entries {
 				fs.meta.setMeta(entry.Path, entry, expiry)
 			}
@@ -374,6 +379,7 @@ func (fs *FS) Invalidate(virtualPath string) error {
 	if err != nil {
 		return err
 	}
+	fs.cacheEpoch.Add(1)
 	fs.meta.invalidate(v)
 	fs.chunks.invalidatePath(v)
 	return nil

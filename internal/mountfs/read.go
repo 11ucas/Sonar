@@ -145,6 +145,7 @@ func (fs *FS) readChunk(ctx context.Context, virtualPath string, index, start, l
 	if data, ok := fs.chunks.get(key); ok {
 		return data, nil
 	}
+	epoch := fs.cacheEpoch.Load()
 	val, err := fs.flight.Do(chunkFlightKey(virtualPath, index), func() (any, error) {
 		if data, ok := fs.chunks.get(key); ok {
 			return data, nil
@@ -153,7 +154,9 @@ func (fs *FS) readChunk(ctx context.Context, virtualPath string, index, start, l
 		if err != nil {
 			return nil, err
 		}
-		fs.chunks.set(key, data)
+		if fs.cacheEpoch.Load() == epoch {
+			fs.chunks.set(key, data)
+		}
 		return data, nil
 	})
 	if err != nil {

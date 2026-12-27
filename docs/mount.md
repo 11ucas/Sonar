@@ -86,6 +86,8 @@ sonar unmount --force <mountpoint>   # 强制/惰性卸载
 
 - 元数据/目录短缓存（默认 TTL 5 秒，LRU 上限 4096 条目 / 16 MiB）；分块读取缓存默认块 2 MiB、总上限 48 MiB；默认顺序预读 2 块、每挂载最多 4 个并发 provider 请求、单次操作超时 30 秒、瞬态错误最多重试 2 次。
 - 目标门禁：顺序读 ≥ 直连 provider 的 80%，Connect 局域网 256 MiB 文件 ≥ 50 MiB/s，Stat 缓存命中 p95 < 2 ms，1,000 条目目录冷列举 p95 < 2 s，挂载可读 < 5 s，空闲内存 ≤ 128 MiB/挂载。完整指标见 [Mount Spike 决策文档](mount-spike.md)。
+- 2026-12-27 实测基线：VFS 顺序读达直连 provider 的 **110%**（无预读保守测量），Stat 缓存命中 p95 **0.459 µs**，冷 Stat p95 **5.96 µs**，1,000 条目目录冷列举 p95 **3.52 ms**，核心读取就绪 **384 µs**；macOS 26+（官方签名/公证包）、Windows WinFsp 与 Linux fuse3 三端真实挂载读写测试通过，macOS 与 Linux 100 次挂载/卸载无残留。完整 24h soak、真实 Connect 局域网 256 MiB 吞吐与空闲 CPU 采样见 Spike 文档的待复验项。
+- 验证命令：`go test ./internal/mountfs ./internal/mountcli`、`go test -run TestMountKillCriteriaBaseline -v ./internal/mountfs`；实机挂载分别在对应平台运行 `-tags livefskit` / `livewinfsp` / `livefuse` 的 `TestLive*` 测试，长时间稳定性可运行 `SONAR_MOUNT_SOAK_DURATION=24h go test -tags mountsoak -run TestMountSoak -timeout 0 -v ./internal/mountfs`。
 
 ## 排查
 
