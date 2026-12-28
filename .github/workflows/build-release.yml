@@ -443,6 +443,7 @@ jobs:
           tag_name: ${{ inputs.tag }}
           target_commitish: ${{ inputs.commit }}
           name: "${{ steps.notes.outputs.title }}"
+          draft: true
           prerelease: true
           make_latest: false
           body_path: ${{ steps.notes.outputs.path }}
@@ -453,6 +454,12 @@ jobs:
             dist/*.tar.gz
             dist/*.apk
             dist/SHA256SUMS.txt
+
+      - name: Publish Preversion release
+        if: inputs.channel == 'preversion'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./packaging/publish-release.sh "${{ inputs.tag }}"
 
       - name: Publish Alpha site to GitHub Pages
         if: inputs.channel == 'alpha'
