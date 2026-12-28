@@ -11,7 +11,8 @@ cd "$(dirname "$0")/.."
 #   SONAR_APPSTORE_CONNECT_ISSUER_ID  App Store Connect API issuer ID
 # Optional:
 #   SONAR_IOS_SIGNING_WORK_DIR    work directory containing asc/AuthKey.p8
-#   MARKETING_VERSION             defaults to the root VERSION file
+#   MARKETING_VERSION             defaults to the root VERSION file; App Store
+#                                 Connect versions are normalized to X.Y.Z
 #   BUILD_NUMBER                  defaults to a UTC yyyymmddHHMMSS stamp
 #   SONAR_IOS_SKIP_UPLOAD=1       export the .ipa without uploading
 
@@ -21,7 +22,15 @@ export_path="${work_dir}/export"
 api_key_path="${work_dir}/asc/AuthKey.p8"
 team_id="${SONAR_IOS_TEAM_ID:?SONAR_IOS_TEAM_ID is required}"
 profile_name="${SONAR_IOS_PROFILE_NAME:?SONAR_IOS_PROFILE_NAME is required}"
-marketing_version="${MARKETING_VERSION:-$(tr -d '[:space:]' < VERSION)}"
+requested_version="${MARKETING_VERSION:-$(tr -d '[:space:]' < VERSION)}"
+# App Store Connect requires CFBundleShortVersionString to be three
+# period-separated integers. Pre-version builds carry a -rc.<sha> suffix that
+# must not leak into the iOS marketing version; BUILD_NUMBER distinguishes them.
+marketing_version="${requested_version%%-*}"
+if [[ ! "${marketing_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Invalid MARKETING_VERSION for App Store Connect: ${requested_version}" >&2
+  exit 1
+fi
 build_number="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M%S)}"
 
 mkdir -p "${export_path}"
@@ -41,6 +50,10 @@ cat > "${work_dir}/ExportOptions.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+
+# Xcode validates the linked xcframework before running build phases, so build
+# the Go core here instead of relying on the Xcode "Build Go Core" phase.
+./ios/build-core.sh "$PWD/ios/build/SonarCore.xcframework"
 
 xcodebuild archive \
   -project ios/Sonar.xcodeproj \

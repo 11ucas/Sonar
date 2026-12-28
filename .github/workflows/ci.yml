@@ -365,6 +365,9 @@ jobs:
           xcodebuild -version
           xcrun simctl list devices available | head -20
 
+      - name: Test iOS packaging script
+        run: ./ios/package-ios_test.sh
+
       - name: Build Go core xcframework
         run: ./ios/build-core.sh "$PWD/ios/build/SonarCore.xcframework"
 
