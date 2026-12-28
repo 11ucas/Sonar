@@ -350,7 +350,9 @@ jobs:
 
   ios-unit-tests:
     needs: [changes, macos-suite-done]
-    if: needs.changes.outputs.ios == 'true'
+    # macos-native-tags is skipped when macos=false; without a status check
+    # function the implicit success() check would skip iOS-only PRs too.
+    if: ${{ !cancelled() && needs.changes.outputs.ios == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
