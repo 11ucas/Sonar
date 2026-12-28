@@ -350,7 +350,9 @@ jobs:
 
   ios-unit-tests:
     needs: [changes, macos-suite-done]
-    if: needs.changes.outputs.ios == 'true'
+    # macos-native-tags is skipped when macos=false; without a status check
+    # function the implicit success() check would skip iOS-only PRs too.
+    if: ${{ !cancelled() && needs.changes.outputs.ios == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -364,6 +366,9 @@ jobs:
         run: |
           xcodebuild -version
           xcrun simctl list devices available | head -20
+
+      - name: Test iOS packaging script
+        run: ./ios/package-ios_test.sh
 
       - name: Build Go core xcframework
         run: ./ios/build-core.sh "$PWD/ios/build/SonarCore.xcframework"
