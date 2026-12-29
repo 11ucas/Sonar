@@ -156,6 +156,26 @@ previous_changelog() {
   ')"
 }
 
+# Optional curated release notes for a version, stored separately from
+# CHANGELOG.md so integration branches never modify CHANGELOG.md before
+# release/next runs Release Gate.
+curated_release_notes() {
+  local head="$1" version="$2" path raw
+  CURATED_NOTES=""
+  path="docs/releases/v${version}.md"
+  git -C "$ROOT" cat-file -e "${head}:${path}" 2>/dev/null || return 0
+  raw="$(git -C "$ROOT" show "${head}:${path}")"
+  CURATED_NOTES="$(printf '%s\n' "$raw" | awk -v ver="$version" '
+    BEGIN { started = 0 }
+    !started && ($0 == "" || $0 == "# v" ver || $0 == "## v" ver) { next }
+    { started = 1; lines[++n] = $0 }
+    END {
+      while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--
+      for (i = 1; i <= n; i++) print lines[i]
+    }
+  ')"
+}
+
 first_line() {
   local line
   while IFS= read -r line || [[ -n "$line" ]]; do
@@ -389,9 +409,14 @@ case "$cmd" in
     if [[ "${#ORDERED[@]}" -eq 0 ]]; then
       exit 2
     fi
+    curated_release_notes "$head" "$version"
     previous_changelog "$head" "$version"
     printf '# 更新日志\n\n## v%s\n\n' "$version"
-    emit_notes "$repo"
+    if [[ -n "$CURATED_NOTES" ]]; then
+      printf '%s\n\n' "$CURATED_NOTES"
+    else
+      emit_notes "$repo"
+    fi
     if [[ "${PREV_CHANGELOG:-}" =~ [^[:space:]] ]]; then
       printf '%s\n' "$PREV_CHANGELOG"
     fi
@@ -420,13 +445,23 @@ case "$cmd" in
           printf 'Pre-version (RC) build published from `release/next` @ `%s` after full unit tests and multi-system E2E passed.\n\n' "$sha"
         fi
         printf '## 更新\n\n'
-        emit_notes "$repo"
+        curated_release_notes "$head" "${version%%-rc.*}"
+        if [[ -n "$CURATED_NOTES" ]]; then
+          printf '%s\n' "$CURATED_NOTES"
+        else
+          emit_notes "$repo"
+        fi
         echo
         install_preversion "$repo" "$commit" "$tag" "$version"
         ;;
       main)
         printf '## 更新\n\n'
-        emit_notes "$repo"
+        curated_release_notes "$head" "$version"
+        if [[ -n "$CURATED_NOTES" ]]; then
+          printf '%s\n' "$CURATED_NOTES"
+        else
+          emit_notes "$repo"
+        fi
         echo
         install_main "$repo" "$tag" "$version"
         ;;

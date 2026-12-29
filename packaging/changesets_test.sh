@@ -172,6 +172,33 @@ rewritten="$(SONAR_ROOT="$tmp" "$SCRIPT" changelog --base "$base" --head "$rewri
 count="$(printf '%s\n' "$rewritten" | grep -c '## v0.3.1' || true)"
 [[ "$count" -eq 1 ]] || fail "changelog duplicated the new version ($count)"
 
+# Curated release notes live in docs/releases/v<version>.md so CHANGELOG.md stays
+# untouched until release/next runs Release Gate, and notes do not duplicate headings.
+mkdir -p "$tmp/docs/releases"
+cat > "$tmp/docs/releases/v0.3.2.md" <<'EOF'
+## v0.3.2
+
+<!-- curated v0.3.2 -->
+### 升级须知
+
+- 审校版发布说明。
+EOF
+git -C "$tmp" add docs/releases/v0.3.2.md
+git -C "$tmp" commit -qm "add curated release notes"
+curated_head="$(git -C "$tmp" rev-parse HEAD)"
+curated_clog="$(SONAR_ROOT="$tmp" "$SCRIPT" changelog --base "$base" --head "$curated_head" --version 0.3.2 --repo 11ucas/Sonar)"
+count_curated="$(printf '%s\n' "$curated_clog" | grep -c '^## v0.3.2$' || true)"
+[[ "$count_curated" -eq 1 ]] || fail "curated changelog duplicated version heading ($count_curated)"
+[[ "$curated_clog" == *"curated v0.3.2"* ]] || fail "changelog did not inject docs/releases/v0.3.2.md"
+[[ "$curated_clog" == *"## v0.3.1"* ]] || fail "curated changelog dropped prior versions"
+[[ "$curated_clog" == *"## v0.3.0"* ]] || fail "curated changelog dropped older history"
+curated_pre="$(SONAR_ROOT="$tmp" "$SCRIPT" notes --channel preversion --base "$base" --head "$curated_head" --repo 11ucas/Sonar --version 0.3.2-rc.abc1234 --tag v0.3.2-rc.abc1234 --sha abc1234 --commit deadbeef --pr 15)"
+[[ "$curated_pre" == *"curated v0.3.2"* ]] || fail "preversion notes did not use docs/releases/v0.3.2.md"
+[[ "$curated_pre" != *"## v0.3.2"* ]] || fail "preversion notes duplicated version heading under ## 更新"
+curated_main="$(SONAR_ROOT="$tmp" "$SCRIPT" notes --channel main --base "$base" --head "$curated_head" --repo 11ucas/Sonar --version 0.3.2 --tag v0.3.2 --sha abc1234 --commit deadbeef)"
+[[ "$curated_main" == *"curated v0.3.2"* ]] || fail "main notes did not use docs/releases/v0.3.2.md"
+[[ "$curated_main" != *"## v0.3.2"* ]] || fail "main notes duplicated version heading under ## 更新"
+
 # A file that already exists on the base is not a new changeset.
 expect_fail "modified existing changeset" \
   env SONAR_ROOT="$tmp" "$SCRIPT" check --base "$head_sha" --head "$head_sha" --branch feat/dev-workflow-2026-12-05
