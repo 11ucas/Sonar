@@ -1,18 +1,18 @@
 # Sonar v1.0 路线图
 
-> 状态：执行中（2026-12-24 规划定稿；2026-12-26 决策 Mount 全量进入 v1.0 并拆分 M4 子 Issue）
+> 状态：发布收尾中（2026-12-24 规划定稿；2026-12-25 移除 Compare & Plan UI；2026-12-26 决策 Mount 全量进入 v1.0；2026-12-29 M0–M4 全部合入 `release/v1.0`，进入 M5 发布收尾）
 > 范围：v1.0.0 · 主线：**B + A + Mount**（开发者跨机器工作台 + Agent 文件网关 + 系统原生挂载）
 > 跟踪：Milestone [M0](https://github.com/11ucas/Sonar/milestone/1) / [M1](https://github.com/11ucas/Sonar/milestone/2) / [M2](https://github.com/11ucas/Sonar/milestone/3) / [M3](https://github.com/11ucas/Sonar/milestone/4) / [M4](https://github.com/11ucas/Sonar/milestone/5) / [M5](https://github.com/11ucas/Sonar/milestone/6)
-> 目标发布窗口：**2027 年 4 月中旬**（以 M4 门禁与 Release Gate 结果为准）
+> 目标发布窗口：原按 Mount 排期保守估计为 2027 年 4 月中旬；M4 已于 2026-12-27 完成三端实机验证并提前进入 M5（[#426](https://github.com/11ucas/Sonar/issues/426)）发布收尾（最终发布以 Release Gate 结果为准）
 
 ## 0. 一眼看懂
 
 - **北极星**：一个窗口里浏览、操作你所有机器与云桶上的文件；AI Agent 通过同一个入口安全访问这些文件。
-- **主线**：先把接入层（SSH 补强 / SMB / WebDAV / rclone）与操作深度（回滚 / 对比计划 / `$` 命令面板）做厚，再用 MCP 网关与 Agent 放大价值；Mount（S3 / Connect 只读与可写系统原生挂载）自 2026-12-26 起全量纳入 v1.0，不再作为 1.0 之后的期权。
+- **主线**：先把接入层（SSH 补强 / SMB / WebDAV / rclone）与操作深度（持久化回滚与时间线 / 底层 compare & apply 引擎 / `$` 命令面板 / 全格式原生预览与编辑）做厚，再用 MCP 网关与可选本地语义搜索放大价值；Mount（S3 / Connect 只读与可写系统原生挂载）全量纳入 v1.0。注：独立「Compare & Plan 界面」与「保存的计划/定时重跑」已于 [#455](https://github.com/11ucas/Sonar/issues/455)（PR `#464`）从 v1.0 移除，仅保留底层差异比较与安全执行引擎供 Sync 与文件操作复用。
 - **开发方式**：全部攒到 **v1.0.0**，从 `main` 切出长期集成分支 `release/v1.0`；功能 PR 只合 `release/v1.0`，完成后一次性合回 `main` 发布。
 - **约定**：1 Issue = 1 PR = 1 changeset = 1 个 `feat/fix` 分支。
-- **规模**：33 个路线图主 Issue（其中 #380、#134、#381 沿用；#392 拆为 #400 / #401 后关闭）+ Mount 拆分出的 11 个子 Issue（M4-01…M4-11 = #507–#517）+ 文档 Issue #506（原路线图文档 #427 已关闭）。
-- **关键路径**：`V1-01 → V1-06 → V1-12 → V1-20 → V1-21 → V1-33`，同时 `V1-18 → V1-19 → V1-20` 并行汇入；2026-12-26 起 `V1-30 → V1-31 → V1-32 → V1-33` 也成为发布关键路径。
+- **规模**：33 个路线图主 Issue（其中 #380、#134、#381 沿用；#392 拆为 #400 / #401 后关闭；#415/#416 经 #455 从 v1.0 移除）+ Mount 拆分出的 11 个子 Issue（M4-01…M4-11 = #507–#517）+ 文档 Issue #506（原路线图文档 #427 已关闭）+ 路线图外并入 v1.0 的全格式原生预览与 UI/性能优化项。
+- **关键路径**：`V1-01 → V1-06 → V1-12 → V1-20 → V1-33`（并行 `V1-18 → V1-19 → V1-20`）与 `V1-30 → V1-31 → V1-32 → V1-33`；截至 2026-12-29，M0–M4 均已合入 `release/v1.0`，当前仅剩 M5（`V1-33` / `#426`）发布收尾。
 
 ## 1. 定位、原则与不做清单
 
@@ -39,7 +39,7 @@ Sonar 已有能力（本地 + SSH/SFTP + Sonar Connect + 7 家对象存储 + Spa
 - 不再做预览格式的微观打磨、不再加 UI 动效条目（液态玻璃这一轮已足够）。
 - Android 保持共享端定位，不扩张功能；不做 iOS 原生重做。
 - 不自研模型、模型权重不进二进制（语义搜索接 Ollama/兼容 API，可关闭）。
-- 不做远端↔远端连续后台同步（「服务器→云桶」用「保存的计划 + 定时重跑」承接）。
+- 不做远端↔远端连续后台同步；同时经 [#455](https://github.com/11ucas/Sonar/issues/455)（PR `#464`）决策，v1.0 不提供独立「Compare & Plan 界面」与「保存的计划 + 定时重跑」，仅保留底层 `compare/apply` 引擎供 Sync 与文件操作复用。
 - 不做 Daemon / Connect 的远程命令执行（`$` 面板 v1 只覆盖本机 + SSH）。
 - Mount 仅支持桌面三端（macOS 26+ / Windows 10/11 / Linux FUSE3）；Android / iOS 不提供，macOS 13–15 不提供 Mount 功能。
 - Windows Mount 不内置或静默安装 WinFsp 驱动：默认关闭开关，由用户在设置中开启并引导安装官方 WinFsp；关闭开关只卸载 Sonar 挂载，不卸载系统 WinFsp。
@@ -62,10 +62,10 @@ Sonar 已有能力（本地 + SSH/SFTP + Sonar Connect + 7 家对象存储 + Spa
 
 | 分支 | 状态 | 归属 |
 |---|---|---|
-| `origin/feat/mcp-file-gateway-2026-12-24` | 13 commits、47 文件、约 +13.7k 行；含 changeset 与 `tests/e2e/mcp_gateway_e2e_test.go`；PR #390 已关闭未合并 | [#381](https://github.com/11ucas/Sonar/issues/381)（V1-24）；先抽 V1-06 的 policy / audit 基础 |
-| `origin/feat/ssh-config-proxyjump-2026-12-24` | 2 commits；#380 实现 | [#380](https://github.com/11ucas/Sonar/issues/380)（V1-16），优先 rebase 合入 |
-| `feat/workspace-2026-12-13` | PR #137 仍 open | [#134](https://github.com/11ucas/Sonar/issues/134)（V1-17，P2 可顺延） |
-| `#392`（已关闭） | 原 mainwin Step 3 拆分清单 | 拆为 [#400](https://github.com/11ucas/Sonar/issues/400)（V1-04）与 [#401](https://github.com/11ucas/Sonar/issues/401)（V1-05） |
+| `origin/feat/mcp-file-gateway-2026-12-24` | 已落地：V1-06（PR `#432`）与 M3 MCP/语义搜索（PR `#465` 及设置页迭代 `#467`/`#471`/`#475`）已合入 `release/v1.0` | [#381](https://github.com/11ucas/Sonar/issues/381)（V1-24，已关闭） |
+| `origin/feat/ssh-config-proxyjump-2026-12-24` | 已落地：PR `#433` 已合入 `release/v1.0` | [#380](https://github.com/11ucas/Sonar/issues/380)（V1-16） |
+| `feat/workspace-2026-12-13` | 已被 PR `#440` + `#454`（均合入 `release/v1.0`）完全替代，旧 PR `#137` 清理关闭 | [#134](https://github.com/11ucas/Sonar/issues/134)（V1-17） |
+| `#392`（已关闭） | 原 mainwin Step 3 拆分清单 | 拆为 [#400](https://github.com/11ucas/Sonar/issues/400)（V1-04，PR `#439`）与 [#401](https://github.com/11ucas/Sonar/issues/401)（V1-05，PR `#438`），均已合入 |
 | 其余旧 UI PR / Issue（#357、#200、#177、#166、#153、#130、#61 等） | 不纳入 v1.0 主线 | 维持现状，勿混入 v1 范围 |
 
 ## 4. 里程碑与 Issue
@@ -102,22 +102,23 @@ Sonar 已有能力（本地 + SSH/SFTP + Sonar Connect + 7 家对象存储 + Spa
 | V1-15 | [#411](https://github.com/11ucas/Sonar/issues/411) `$` 命令面板：Quick Jump 命令模式 + 只读输出 Tab + 工具箱 | P1 | M | V1-14 | Sprint 4 |
 | V1-17 | [#134](https://github.com/11ucas/Sonar/issues/134) 新增工作区：跨主机文件集合的虚拟目录统一管理 | P2 | L | V1-04, V1-05 | Sprint 5 |
 
-### M2 · Compare & Plan（Sprint 3–6）
+### M2 · Compare & Apply 引擎（已合入 `release/v1.0`；UI 与保存计划经 #455 移除）
 
-> 出口：任意两个 provider 可对比并执行「审阅过的计划」，弱比较有显式提示，执行可验证可回滚，计划可保存与定时重跑。**1.0 核心价值所在。**
+> 出口：任意两个 provider 具备统一哈希置信度、递归对比与两阶段安全执行引擎，Sync 复用同一引擎且可联动回滚。
+> **范围变更（2026-12-25）**：经 [#455](https://github.com/11ucas/Sonar/issues/455)（PR `#464`）决定，移除 `V1-21`（Compare & Plan UI）与 `V1-22`（保存的计划与定时重跑），v1.0 仅保留底层 `compare/apply` 引擎服务于 Sync 与文件操作。
 
-| ID | Issue | 级别 | 规模 | 依赖 | 排期 |
+| ID | Issue | 级别 | 规模 | 依赖 | 状态 |
 |---|---|---|---|---|---|
-| V1-18 | [#412](https://github.com/11ucas/Sonar/issues/412) Hash 能力补齐与置信度语义（本地 / S3 / SSH / Connect） | P1 | M | V1-01 | Sprint 1 |
-| V1-19 | [#413](https://github.com/11ucas/Sonar/issues/413) Compare 引擎深模块（任意两个 provider） | P1 | L | V1-18 | Sprint 3 |
-| V1-20 | [#414](https://github.com/11ucas/Sonar/issues/414) Apply 引擎：plan→apply 两阶段、校验、重试与回滚联动 | P1 | L | V1-19, V1-11, V1-12 | Sprint 4 |
-| V1-21 | [#415](https://github.com/11ucas/Sonar/issues/415) Compare & Plan UI：双端对比、置信度提示与计划执行 | P1 | L | V1-20, V1-04, V1-05 | Sprint 4–5 |
-| V1-22 | [#416](https://github.com/11ucas/Sonar/issues/416) 保存的计划与定时重跑 | P2 | M | V1-21 | Sprint 6 |
-| V1-23 | [#417](https://github.com/11ucas/Sonar/issues/417) Sync 改为复用 compare/apply 引擎（行为不变） | P2 | M | V1-20 | Sprint 5 |
+| V1-18 | [#412](https://github.com/11ucas/Sonar/issues/412) Hash 能力补齐与置信度语义（本地 / S3 / SSH / Connect） | P1 | M | V1-01 | 已合入 `release/v1.0`（PR `#430`） |
+| V1-19 | [#413](https://github.com/11ucas/Sonar/issues/413) Compare 引擎深模块（任意两个 provider） | P1 | L | V1-18 | 已合入 `release/v1.0`（PR `#447`） |
+| V1-20 | [#414](https://github.com/11ucas/Sonar/issues/414) Apply 引擎：plan→apply 两阶段、校验、重试与回滚联动 | P1 | L | V1-19, V1-11, V1-12 | 已合入 `release/v1.0`（PR `#448`） |
+| V1-21 | [#415](https://github.com/11ucas/Sonar/issues/415) Compare & Plan UI：双端对比、置信度提示与计划执行 | — | L | V1-20, V1-04, V1-05 | **已于 [#455](https://github.com/11ucas/Sonar/issues/455)（PR `#464`）从 v1.0 移除** |
+| V1-22 | [#416](https://github.com/11ucas/Sonar/issues/416) 保存的计划与定时重跑 | — | M | V1-21 | **已于 [#455](https://github.com/11ucas/Sonar/issues/455)（PR `#464`）从 v1.0 移除** |
+| V1-23 | [#417](https://github.com/11ucas/Sonar/issues/417) Sync 改为复用 compare/apply 引擎（行为不变） | P2 | M | V1-20 | 已合入 `release/v1.0`（PR `#450`） |
 
-### M3 · Agent（Sprint 7–8）
+### M3 · Agent（已合入 `release/v1.0`；V1-29 保持 post-1.0）
 
-> 出口：MCP 网关 GA（#381 落地）+ 审计看板/官网；语义搜索与 Agent 侧栏为 P2/P3，可顺延。
+> 出口：MCP 网关 GA（#381 落地）+ 审计看板/官网 + 可选本地语义搜索（#418–#421，均已通过 PR `#465` 等合入 `release/v1.0` 并关闭）；应用内 Agent 侧栏（#422）维持 P3 排在 1.0 之后。
 
 | ID | Issue | 级别 | 规模 | 依赖 | 排期 |
 |---|---|---|---|---|---|
@@ -176,13 +177,13 @@ V1-32 可写 + 缓存 + 冲突策略（父 Issue [#425](https://github.com/11uca
 | Phase 2 · 三端只读适配与打包 | 2027-01-18–02-12 | Windows WinFsp helper + 设置开关/引导安装；macOS 26 FSKit `.appex` + IPC + 签名公证 | G2 三端只读演示 |
 | Phase 3 · 只读加固与 Alpha | 2027-02-08–02-19 | 只读 E2E、断线重连、性能/soak、文档、VMPal 复验 | G3 只读 Kill Criteria 通过 |
 | Phase 4 · V1-32 可写/缓存/冲突 | 2027-02-15–03-19 | 暂存写入/提交、冲突检测、缓存失效、S3/Connect 写入适配、三端写操作、崩溃/配额/恢复 | G4 冲突不静默覆盖、写入 E2E 通过 |
-| Phase 5 · 可写加固与全量 Alpha | 2027-03-15–03-26 | 并发写、断线重试、24h soak、外部 App 编辑/重命名、文档、三端 Alpha 复验 | G5 可写 Kill Criteria 全通过 |
+| Phase 5 · 可写加固与全量 Alpha | 2027-03-15–03-26（实际 2026-12-27 完成） | 并发写、断线重试、60m soak（637,302 ops，按用户决定替代完整 24h）、外部 App 编辑/重命名、文档、三端实机与 Alpha 复验 | G5 可写 Kill Criteria 通过（完整 24h soak 未执行，详见 `docs/mount-spike.md`） |
 
 ### M5 · v1.0.0 发布
 
-| ID | Issue | 级别 | 规模 | 依赖 | 排期 |
+| ID | Issue | 级别 | 规模 | 依赖 | 状态 |
 |---|---|---|---|---|---|
-| V1-33 | [#426](https://github.com/11ucas/Sonar/issues/426) v1.0.0 发布准备与收尾：VERSION 1.0.0、文档官网、release/v1.0 → main | P0 | M | 全部 P0/P1（含 Mount V1-30–V1-32 与 M4-01…M4-11） | 2027-03-29–04-09，目标 2027-04 中旬发布 |
+| V1-33 | [#426](https://github.com/11ucas/Sonar/issues/426) v1.0.0 发布准备与收尾：VERSION 1.0.0、文档官网、release/v1.0 → main | P0 | M | 全部 P0/P1（含 Mount V1-30–V1-32 与 M4-01…M4-11；不含 #455 移除的 #415/#416） | 进行中（发布收尾） |
 
 ## 5. 依赖图
 
@@ -199,7 +200,7 @@ V1-01（#397 合 main，切 release/v1.0）
  │                                                                                     └─► V1-26（#419 官网）
  ├─ V1-11（#407 传输加固）───► V1-12；V1-11 ─► V1-20
  ├─ V1-18（#412 Hash）─► V1-19（#413 Compare）─► V1-20（#414 Apply，← V1-11、V1-12）
- │                                               └─► V1-21（#415 Plan UI，← 拆分）─► V1-22（#416 保存计划）
+ │                                               ├─► V1-21（#415 Plan UI，#455 已移除）─► V1-22（#416 保存计划，#455 已移除）
  │                                               └─► V1-23（#417 Sync 重构）
  ├─ V1-27（#420 语义索引）─► V1-28（#421 语义接入）
  ├─ V1-27 ─► V1-29（#422 Agent 侧栏，← V1-24）
@@ -216,39 +217,32 @@ V1-01（#397 合 main，切 release/v1.0）
 ### 6.1 关键路径
 
 ```text
-V1-01 → V1-06 → V1-12 → V1-20 → V1-21 → V1-33
+V1-01 → V1-06 → V1-12 → V1-20 → V1-33
           └─► V1-14 → V1-15
 同时并行汇入关键路径：V1-18 → V1-19 → V1-20
-2026-12-26 起发布关键路径新增：V1-30 → V1-31 → V1-32 → V1-33（目标 2027-04 中旬）
+2026-12-26 起发布关键路径新增：V1-30 → V1-31 → V1-32 → V1-33
 ```
 
-**瓶颈**：V1-12（回滚引擎）与 V1-19 / V1-20（Compare / Apply 引擎）——它们一延，1.0 就延。**V1-24（MCP GA）** 是 M3 的门面，依赖 V1-06 / V1-12 / 主窗口拆分完成后 rebase 现有分支。Mount 全量进入 v1.0 后，**V1-30 → V1-31 → V1-32** 也成为发布关键路径，其中 macOS 26 FSKit 签名/IPC 与可写暂存/冲突一致性是最大不确定性，v1.0 目标发布窗口顺延到 **2027 年 4 月中旬**。
+**当前状态（2026-12-29）**：上述关键路径中的 M0–M4（含 V1-12、V1-19/V1-20、V1-24 MCP GA 与 V1-30–V1-32 Mount 全量）均已合入 `release/v1.0`；V1-21/V1-22 已于 `#455` 移除；仅余 **V1-33（`#426`）发布收尾**。
 
 ### 6.2 并行轨道
 
-- 轨道 A（集成）：V1-01 → V1-02 / V1-03 / V1-06。
-- 轨道 B（接入层）：V1-16 → V1-07 → V1-08 / V1-09 → V1-10。
-- 轨道 C（Compare）：V1-18 → V1-19 → V1-20 → V1-21 → V1-22 / V1-23。
-- 轨道 D（信任/操作）：V1-11 → V1-12 → V1-13；V1-14 → V1-15。
-- 轨道 E（Agent）：V1-24 → V1-25 / V1-26；V1-27 → V1-28 / V1-29。
-- 轨道 F（Mount）：V1-30 → V1-31（M4-01 → M4-02 → M4-03 / M4-04 / M4-05 / M4-06 → M4-07）→ V1-32（M4-08 → M4-09 → M4-10 → M4-11）。Phase 2 Windows WinFsp 与 macOS 26 FSKit 两轨并行；Phase 4 可写缓存与冲突在只读 G3 后进入。
+- 轨道 A（集成）：V1-01 → V1-02 / V1-03 / V1-06（均已合入）。
+- 轨道 B（接入层）：V1-16 → V1-07 → V1-08 / V1-09 → V1-10（均已合入）。
+- 轨道 C（Compare/Apply）：V1-18 → V1-19 → V1-20 → V1-23（均已合入；V1-21 / V1-22 已于 `#455` 移除）。
+- 轨道 D（信任/操作）：V1-11 → V1-12 → V1-13；V1-14 → V1-15（均已合入）。
+- 轨道 E（Agent）：V1-24 → V1-25 / V1-26；V1-27 → V1-28（均已合入）；V1-29（P3，排在 1.0 之后）。
+- 轨道 F（Mount）：V1-30 → V1-31（M4-01…M4-07）→ V1-32（M4-08…M4-11）（均已合入并完成三端实机验证）。
 
-**同一时段优先合并顺序**：先 M0 的基础设施与 mainwin 拆分，再接入层与 Compare 引擎并行；所有 UI 改动在拆分完成后串行合并。Mount 已进入 v1.0 关键路径，Phase 0–5 期间优先保障 M4 子 Issue 的合并窗口。
+### 6.3 范围控制与最终交付边界（2026-12-29 审计对齐）
 
-### 6.3 范围控制（2026-12-26 更新：Mount 不再顺延）
-
-Mount 全量（V1-30 / V1-31 / V1-32 及 M4-01…M4-11）已从可顺延列表移出并进入 v1.0 必做范围；若 Kill Criteria 不达标，按 G0 / G3 / G5 门禁做明确平台排除或止损决策并上报，不再静默顺延到 1.1。其余仍可顺延项按此顺序：
-
-1. V1-27 / V1-28 语义搜索（P2）
-2. V1-17 工作区（P2）
-3. V1-22 保存计划 / V1-23 Sync 重构（P2）
-4. V1-25 / V1-26 MCP 看板与官网（P2）
+Mount 全量（V1-30 / V1-31 / V1-32 及 M4-01…M4-11）及原 P2 项中的 V1-17 工作区、V1-23 Sync 重构、V1-25/V1-26 MCP 看板与官网、V1-27/V1-28 本地语义搜索均已合入 `release/v1.0`；仅 V1-21/V1-22（Compare & Plan UI 与保存计划）经 `#455` 主动从 v1.0 移除，V1-29（应用内 Agent 侧栏，P3）维持 1.0 之后。
 
 **Mount Kill Criteria**（V1-30 写入 `docs/mount-spike.md`，后续阶段复核）：
 
 - **安装与权限**：macOS 26+ FSKit 扩展启用 ≤2 步且无重启 / Recovery / kext；Windows 默认关闭，用户主动开启后引导安装官方 WinFsp 最多一次 UAC、无需重启、安装后自动检测成功；Linux 仅需系统 fuse3 且无需 root。任一平台不满足则在 G0 / G2 / G3 评估排除该平台；三端多数不满足则 Mount 整体 no-go 并上报。
 - **性能**：顺序读吞吐 ≥ 直连 provider 的 80%；Connect 局域网 256 MiB 文件 ≥ 50 MiB/s；Stat 缓存命中 p95 < 2 ms、冷 Stat p95 < 1 s；1,000 条目目录冷列举 p95 < 2 s；发起挂载到可读 < 5 s；空闲内存 ≤ 128 MiB/挂载；空闲 CPU < 1%。
-- **稳定性与可写**：断线/离线返回明确错误且在超时内结束，不永久 hang；100 次 mount/unmount 无残留挂载；24h soak 无崩溃/系统级卡死；写入冲突绝不静默覆盖；截断/追加/随机写最终内容校验一致；S3 上传失败无半成品对象；崩溃残留可识别清理/恢复；暂存超配额返回明确 `ENOSPC`。
+- **稳定性与可写**：断线/离线返回明确错误且在超时内结束，不永久 hang；100 次 mount/unmount 无残留挂载；24h soak 无崩溃/系统级卡死（2026-12-27 按用户决定以 60m soak × 4 workers、637,302 ops 替代完整 24h 并通过，完整 24h 可按需单跑，详见 `docs/mount-spike.md`）；写入冲突绝不静默覆盖；截断/追加/随机写最终内容校验一致；S3 上传失败无半成品对象；崩溃残留可识别清理/恢复；暂存超配额返回明确 `ENOSPC`。
 
 ### 6.4 级别定义
 
@@ -262,3 +256,4 @@ Mount 全量（V1-30 / V1-31 / V1-32 及 M4-01…M4-11）已从可顺延列表�
 - **2026-12-24**：路线讨论定稿（Plan）：确定 B + A 主线、三阶段方向与「比较/执行引擎与本地路径无关」原则；删除“泛化 Sync 源”债务；把远端↔远端连续同步移出 v1。
 - **2026-12-25**：建立 Milestones M0–M5、标签 `v1.0` / `P0–P3` 与 Issue：#397–#426、#427；沿用 #380（V1-16）、#134（V1-17）、#381（V1-24）；#392 拆为 #400 / #401 后关闭；写入本文档。
 - **2026-12-26**：Mount 全量纳入 v1.0（#423 / #424 / #425 从 P2/P3 提升为 P1）；确定 macOS 仅支持 26+ FSKit、Windows 设置默认关闭用户开关 + 引导安装官方 WinFsp、Linux go-fuse/v2 + FUSE3；补充写入暂存/缓存一致性/冲突策略与 Kill Criteria；拆分 M4 子 Issue #507–#517（父 Issue #424 / #425），路线图更新 Issue #506；v1.0.0 目标发布窗口顺延到 2027 年 4 月中旬。
+- **2026-12-29**：v1.0.0 发布前审计对齐（Refs `#426`）：记录 [#455](https://github.com/11ucas/Sonar/issues/455)（PR `#464`）已移除 Compare & Plan UI（`#415`）与保存计划（`#416`）仅保留底层引擎；同步 M0–M4 全部实现及路线图外全格式原生预览（Code/JSON、Markdown、图片预览与编辑、视频、音频、PDF、CSV/TSV、Excel、Word）、侧边栏位置与设备整合、底部暂存区、设置内容区与操作历史重做、矢量图标与性能优化均已合入 `release/v1.0`；明确记录 Mount 验收中 60m soak（637,302 ops）按用户决定替代完整 24h soak 的现状，并清理 `.changesets/` 矛盾/重复/内部条目。
