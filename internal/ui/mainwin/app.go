@@ -6015,7 +6015,8 @@ func (a *App) hasSettingsChildModalOpen() bool {
 }
 
 func (a *App) hasSettingsDropdownOpen() bool {
-	if a.settingsCompactMenuOpen || a.settingsLangOpen || a.syncDeviceSelectOpen || a.syncRulePicker != "" {
+	if a.settingsCompactMenuOpen || a.settingsLangOpen || a.syncDeviceSelectOpen || a.syncRulePicker != "" ||
+		a.settingsMCPAuditClientOpen || a.settingsMCPAuditTimeOpen {
 		return true
 	}
 	for _, open := range a.timelineSelectOpen {
