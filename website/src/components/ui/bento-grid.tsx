@@ -49,7 +49,7 @@ export const BentoCard = ({
 
     <div className="pointer-events-none relative z-10 mt-auto flex w-full flex-col gap-2 p-6">
       <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
-        <Icon className="h-4 w-4 text-violet-500 dark:text-violet-300" />
+        <Icon className="h-4 w-4 text-brand" />
         <span>{eyebrow}</span>
       </div>
       <h3 className="text-balance font-heading text-xl font-semibold text-foreground md:text-2xl">
@@ -76,7 +76,7 @@ export const BentoCard = ({
           type="button"
           onClick={onClick}
           aria-label={clickLabel ?? name}
-          className="absolute inset-0 z-20 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-500"
+          className="absolute inset-0 z-20 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
         />
         <Maximize2 className="pointer-events-none absolute right-5 top-5 z-30 h-4 w-4 text-muted-foreground opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
       </>

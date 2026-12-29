@@ -22,6 +22,15 @@ const config = {
         ring: "hsl(var(--ring))",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
+        brand: {
+          DEFAULT: "hsl(var(--brand))",
+          foreground: "hsl(var(--brand-foreground))",
+          soft: "hsl(var(--brand-soft))",
+        },
+        warm: {
+          DEFAULT: "hsl(var(--warm))",
+          foreground: "hsl(var(--warm-foreground))",
+        },
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",
@@ -78,73 +87,20 @@ const config = {
           from: { height: "var(--radix-accordion-content-height)" },
           to: { height: "0" },
         },
-        grid: {
-          "0%": { transform: "translateY(-50%)" },
-          "100%": { transform: "translateY(0)" },
-        },
-        wiggle: {
-          "0%, 100%": { transform: "translateX(0%)", transformOrigin: "50% 50%" },
-          "15%": { transform: "translateX(-4px) rotate(-4deg)" },
-          "30%": { transform: "translateX(6px) rotate(4deg)" },
-          "45%": { transform: "translateX(-6px) rotate(-2.4deg)" },
-          "60%": { transform: "translateX(2px) rotate(1.6deg)" },
-          "75%": { transform: "translateX(-1px) rotate(-0.8deg)" },
-        },
-        spinner: {
-          "0%": { opacity: "1" },
-          "100%": { opacity: "0" },
-        },
-        blink: {
-          "0%": { opacity: "0.2" },
-          "20%": { opacity: "1" },
-          "100%": { opacity: "0.2" },
-        },
-        shimmer: {
-          "0%, 90%, 100%": { "background-position": "calc(-100% - var(--shimmer-width)) 0" },
-          "30%, 60%": { "background-position": "calc(100% + var(--shimmer-width)) 0" },
-        },
         "image-glow": {
           "0%": { opacity: "0", "animation-timing-function": "cubic-bezier(.74, .25, .76, 1)" },
-          "10%": { opacity: "0.5", "animation-timing-function": "cubic-bezier(.12, .01, .08, .99)" },
+          "10%": { opacity: "0.45", "animation-timing-function": "cubic-bezier(.12, .01, .08, .99)" },
           "100%": { opacity: "0.7" },
         },
         "border-beam": {
           "100%": { "offset-distance": "100%" },
         },
-        marquee: {
-          from: { transform: "translateX(0)" },
-          to: { transform: "translateX(calc(-100% - var(--gap)))" },
-        },
-        flip: {
-          to: { transform: "rotate(360deg)" },
-        },
-        rotate: {
-          to: { transform: "rotate(90deg)" },
-        },
-        "caret-blink": {
-          "0%,70%,100%": { opacity: "1" },
-          "20%,50%": { opacity: "0" },
-        },
-        loading: {
-          "0%": { transform: "rotate(0deg)" },
-          "100%": { transform: "rotate(360deg)" },
-        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
-        grid: "grid 15s linear infinite",
-        wiggle: "wiggle 0.75s infinite",
-        spinner: "spinner 1.2s linear infinite",
-        blink: "blink 1.4s infinite both",
-        shimmer: "shimmer 5s infinite",
-        "border-beam": "border-beam calc(var(--duration)*1s) infinite linear",
         "image-glow": "image-glow 4s ease-out 0.6s forwards",
-        marquee: "marquee var(--duration) linear infinite",
-        flip: "flip 6s infinite steps(2, end)",
-        rotate: "rotate 3s linear infinite both",
-        "caret-blink": "caret-blink 1.25s ease-out infinite",
-        loading: "loading 0.5s linear infinite",
+        "border-beam": "border-beam calc(var(--duration)*1s) infinite linear",
       },
     },
   },
