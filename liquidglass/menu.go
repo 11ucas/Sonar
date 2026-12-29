@@ -284,7 +284,11 @@ func Menu(c *ui.Context, label string, items []MenuItem, options ...MenuOptions)
 	reportedOpen := ui.Local(root, "reported-open", func() bool { return false })
 	closing := ui.Local(root, "closing", func() bool { return false })
 	shown := ui.Local(root, "shown", func() bool { return false })
-	if !*open && *shown {
+	if !motionEnabled(scope) {
+		if *closing {
+			*open, *closing = false, false
+		}
+	} else if !*open && *shown {
 		*open, *closing = true, true
 	}
 	// Freeze the trigger's resting rect while the menu is open, since the
@@ -343,15 +347,16 @@ func Menu(c *ui.Context, label string, items []MenuItem, options ...MenuOptions)
 				*open, *closing = false, false
 				h = 0
 			}
-		} else {
-			*closing = false
+		} else if *closing {
+			*open, *closing = false, false
+			h = 0
 		}
 
 		panel := m.Popup(func(panel ui.Element) {
 			pRect := ui.Local(panel, "rect", func() ui.Rect { return ui.Rect{} })
 			panel.AttachTo(root, ui.AnchorBottomStart, ui.AnchorTopStart).
 				Margin(gap, 0, 0, 0).Width(width).Height(fullH).
-				IgnoreInput(*closing || h < 0.9)
+				IgnoreInput(*closing)
 
 			buildChildren := func(clipTop, clipRight, clipBottom, clipLeft, clipRadius, contentScale, contentAlpha float32) {
 				clip := ui.Box(c).Width(width).Height(fullH).
@@ -470,7 +475,11 @@ func ContextMenu(c *ui.Context, target ui.Element, items []MenuItem, options ...
 			*pt = ui.Point{X: x, Y: y}
 		}
 	}
-	if !*open && *shown {
+	if !motionEnabled(scope) {
+		if *closing {
+			*open, *closing = false, false
+		}
+	} else if !*open && *shown {
 		*open, *closing = true, true
 	}
 	target.DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -490,8 +499,9 @@ func ContextMenu(c *ui.Context, target ui.Element, items []MenuItem, options ...
 			*open, *closing = false, false
 			h = 0
 		}
-	} else {
-		*closing = false
+	} else if *closing {
+		*open, *closing = false, false
+		h = 0
 	}
 
 	m := ui.ContextMenuBase(c, target, open)
