@@ -12,6 +12,7 @@ on:
       - main
       - "feat/**"
       - "fix/**"
+      - "sync/**"
 
 permissions:
   actions: write
