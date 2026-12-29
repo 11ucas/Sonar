@@ -160,64 +160,6 @@ done
 
 gh run watch "$run_id" --repo "$REPO" --exit-status || true
 
-run_url="$(gh run view "$run_id" --repo "$REPO" --json url --jq '.url')"
-run_conclusion="$(gh run view "$run_id" --repo "$REPO" --json conclusion --jq '.conclusion // "failure"')"
-
-failed=0
-seen=" "
-while IFS=$'\t' read -r raw_name conclusion url; do
-  short_name="${raw_name##* / }"
-  case "$short_name" in
-    test-and-build|connectivity|macos-native-tags) ;;
-    *) continue ;;
-  esac
-  seen+="$short_name "
-  state=failure
-  description="Release Gate check failed"
-  if [[ "$conclusion" == "success" ]]; then
-    state=success
-    description="Release Gate check passed"
-  else
-    failed=1
-  fi
-  gh api --method POST "repos/$REPO/statuses/$SHA" \
-    -f state="$state" \
-    -f context="$short_name" \
-    -f description="$description" \
-    -f target_url="$url" >/dev/null
-done < <(gh run view "$run_id" --repo "$REPO" --json jobs --jq '.jobs[] | [.name, (.conclusion // "failure"), .url] | @tsv')
-
-for context in test-and-build connectivity macos-native-tags; do
-  if [[ "$seen" != *" $context "* ]]; then
-    echo "Missing Release Gate job $context" >&2
-    gh api --method POST "repos/$REPO/statuses/$SHA" \
-      -f state=failure \
-      -f context="$context" \
-      -f description="Release Gate did not report this check" \
-      -f target_url="$run_url" >/dev/null
-    failed=1
-  fi
-done
-
-if [[ "$run_conclusion" == "success" && "$failed" -eq 0 ]]; then
-  for context in pr-gate release-gate; do
-    gh api --method POST "repos/$REPO/statuses/$SHA" \
-      -f state=success \
-      -f context="$context" \
-      -f description="Full unit tests + multi-system E2E + Pre-version passed" \
-      -f target_url="$run_url" >/dev/null
-  done
-else
-  for context in pr-gate release-gate; do
-    gh api --method POST "repos/$REPO/statuses/$SHA" \
-      -f state=failure \
-      -f context="$context" \
-      -f description="Release Gate failed (blocked from merging)" \
-      -f target_url="$run_url" >/dev/null
-  done
-  failed=1
-fi
-
-if [[ "$failed" -ne 0 ]]; then
+if ! "$ROOT/packaging/release-gate-status.sh" "$run_id" "$SHA"; then
   exit 1
 fi

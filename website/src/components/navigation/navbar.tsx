@@ -116,7 +116,7 @@ export function Navbar() {
           <a href="#top" aria-label="SONAR" className="flex items-center gap-2">
             <SonarLogo idPrefix="nav" className="h-7 w-auto text-foreground" />
             <span className="hidden rounded-full border border-border px-2 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">
-              MIT
+              Apache-2.0
             </span>
           </a>
 

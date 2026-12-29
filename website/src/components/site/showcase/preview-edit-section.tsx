@@ -132,8 +132,8 @@ const ARCHIVE_TREE = [
       },
       {
         name: "LICENSE",
-        size: "1.0 KB",
-        preview: "MIT License\n\nCopyright (c) Sonar Contributors",
+        size: "11 KB",
+        preview: "Apache License\nVersion 2.0, January 2004\nhttp://www.apache.org/licenses/",
       },
     ],
   },

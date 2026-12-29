@@ -242,4 +242,6 @@ make e2e     # 端到端测试
 
 ## 许可证
 
-[MIT](LICENSE)
+[Apache-2.0](LICENSE)
+
+仓库内捆绑的第三方组件仍遵循各自许可证，详见 [NOTICE](NOTICE) 及对应目录中的许可证文件。协议切换前发布的版本仍按 MIT 许可证提供。

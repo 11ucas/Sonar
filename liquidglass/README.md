@@ -221,4 +221,4 @@ go test -bench . ./...
 
 ## License
 
-MIT. See `LICENSE` and `NOTICE`.
+Apache-2.0. See `LICENSE` and `NOTICE`.

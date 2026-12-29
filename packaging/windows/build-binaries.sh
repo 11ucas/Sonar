@@ -57,7 +57,7 @@ build_windows_binary() {
       --product-name "Sonar" \
       --product-version "${VERSION}" \
       --file-version "${VERSION}" \
-      --copyright "MIT License" \
+      --copyright "Apache License 2.0" \
       --file-description "${description}" \
       --original-filename "${out_name}"
   )

@@ -70,9 +70,7 @@ func NewWorkerClient(relayURL, hostSecret string) (*WorkerClient, error) {
 	return &WorkerClient{
 		baseURL:    base,
 		hostSecret: strings.TrimSpace(hostSecret),
-		http: &http.Client{
-			Timeout: 15 * time.Second,
-		},
+		http:       newRelayHTTPClient(relayHTTPTimeout),
 	}, nil
 }
 
@@ -168,6 +166,7 @@ func (c *WorkerClient) OpenHostControl(ctx context.Context, roomID, hostToken st
 		return nil, err
 	}
 	ws, resp, err := websocket.Dial(ctx, wsBase+"/v1/rooms/"+url.PathEscape(roomID)+"/control", &websocket.DialOptions{
+		HTTPClient: c.http,
 		HTTPHeader: http.Header{"Authorization": []string{"Bearer " + hostToken}},
 	})
 	if err != nil {
@@ -186,7 +185,7 @@ func (c *WorkerClient) DialTunnel(ctx context.Context, roomID, ticket string) (*
 	if err != nil {
 		return nil, err
 	}
-	return DialTunnel(ctx, wsBase+"/v1/rooms/"+url.PathEscape(roomID)+"/tunnel", ticket)
+	return dialTunnel(ctx, wsBase+"/v1/rooms/"+url.PathEscape(roomID)+"/tunnel", ticket, c.http)
 }
 
 func (c *WorkerClient) newJSONRequest(ctx context.Context, method, path string, body any) (*http.Request, error) {

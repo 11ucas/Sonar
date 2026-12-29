@@ -30,6 +30,8 @@ SONAR_APPSTORE_CONNECT_ISSUER_ID=<issuer id> \
 SONAR_IOS_SKIP_UPLOAD=1 ./ios/package-ios.sh
 ```
 
+`package-ios.sh` 会在归档前调用 `ios/build-core.sh` 生成 `SonarCore.xcframework`，并把 `MARKETING_VERSION` 规范为 `X.Y.Z`（例如 `0.4.10-rc.36a2e99` 会以 `0.4.10` 上传，使用递增的 `BUILD_NUMBER` 区分构建），以满足 App Store Connect 对 `CFBundleShortVersionString` 的要求。
+
 App Store 上传要求 App Icon 不含 Alpha 通道；`AppIcon-1024.png` 必须是 RGB PNG。
 
 ## GitHub Actions Secrets
