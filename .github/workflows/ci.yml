@@ -108,6 +108,8 @@ jobs:
           ./packaging/alpha-command_test.sh
           ./packaging/alpha-comment_test.sh
           ./packaging/release-assets_test.sh
+          ./packaging/publish-release_test.sh
+          ./packaging/release-schedule_test.sh
           ./packaging/changesets_test.sh
           ./packaging/alpha-index_test.sh
           ./packaging/alpha-site_test.sh
@@ -348,7 +350,9 @@ jobs:
 
   ios-unit-tests:
     needs: [changes, macos-suite-done]
-    if: needs.changes.outputs.ios == 'true'
+    # macos-native-tags is skipped when macos=false; without a status check
+    # function the implicit success() check would skip iOS-only PRs too.
+    if: ${{ !cancelled() && needs.changes.outputs.ios == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -362,6 +366,9 @@ jobs:
         run: |
           xcodebuild -version
           xcrun simctl list devices available | head -20
+
+      - name: Test iOS packaging script
+        run: ./ios/package-ios_test.sh
 
       - name: Build Go core xcframework
         run: ./ios/build-core.sh "$PWD/ios/build/SonarCore.xcframework"

@@ -365,7 +365,7 @@ func ClaimPairingSession(ctx context.Context, qr PairingQR, inviteURL string) er
 }
 
 func pairingHTTPClient() *http.Client {
-	return &http.Client{Timeout: 15 * time.Second}
+	return newRelayHTTPClient(relayHTTPTimeout)
 }
 
 func pairingHTTPError(resp *http.Response) error {

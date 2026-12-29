@@ -1,0 +1,22 @@
+Sonar
+Copyright 2026 11ucas
+
+Sonar is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party components
+----------------------
+
+This distribution bundles third-party open-source components that remain under
+their own licenses. Their license texts and attribution notices are preserved
+in the corresponding directories, including:
+
+- plugins/vendor/wysiwyg: derived from Blue Editor (MIT License,
+  Copyright (c) 2026 betterblue), bundled with Mermaid (MIT License) and other
+  dependencies; see plugins/vendor/wysiwyg/LICENSE and its README.
+- plugins/vendor/codemirror: CodeMirror and related packages (MIT License).
+- plugins/vendor/katex: KaTeX (MIT License).
+- plugins/vendor/hljs: highlight.js (BSD 3-Clause License).
+- plugins/vendor/pdfjs: PDF.js (Apache License 2.0).
+- liquidglass: see liquidglass/NOTICE.
+- Go module dependencies listed in go.mod remain under their respective
+  licenses.

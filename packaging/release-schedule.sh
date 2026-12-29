@@ -5,10 +5,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT"
 REPO="${GITHUB_REPOSITORY:?}"
-
-git fetch origin main --tags --force --quiet
+MAX_RELEASE_GATE_ATTEMPTS="${MAX_RELEASE_GATE_ATTEMPTS:-3}"
 
 latest_stable_tag() {
   git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true
@@ -47,49 +45,118 @@ comment_release_issue() {
   gh issue comment "$issue_num" --repo "$REPO" --body "$body" >/dev/null || true
 }
 
+latest_gate_run_id() {
+  local sha="$1"
+  gh run list --repo "$REPO" --workflow release-gate.yml --branch release/next --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // empty'
+}
+
+gate_run_count() {
+  local sha="$1"
+  gh run list --repo "$REPO" --workflow release-gate.yml --branch release/next --commit "$sha" --limit 20 --json databaseId --jq 'length'
+}
+
+dispatch_release_gate() {
+  local sha="$1" pr_num="$2" issue_num="$3" previous_run_id="${4:-}" run_id=""
+  gh workflow run release-gate.yml --repo "$REPO" --ref release/next \
+    -f release_issue="$issue_num" \
+    -f pr_number="$pr_num" >/dev/null
+  for _ in $(seq 1 30); do
+    run_id="$(latest_gate_run_id "$sha")"
+    if [[ -n "$run_id" && "$run_id" != "$previous_run_id" ]]; then
+      printf '%s\n' "$run_id"
+      return 0
+    fi
+    sleep 5
+  done
+  return 1
+}
+
+# A transient failure is one where no real test/build job failed: jobs were
+# cancelled or never started (for example GitHub could not acquire a hosted
+# macOS runner). pr-gate is an aggregate check that mirrors cancelled jobs, so
+# ignore it here.
+release_gate_failure_is_transient() {
+  local run_id="$1" jobs name conclusion transient=0
+  jobs="$(gh run view "$run_id" --repo "$REPO" --json jobs --jq '.jobs[] | [.name, (.conclusion // "none")] | @tsv')" || return 1
+  while IFS=$'\t' read -r name conclusion; do
+    [[ -n "$name" ]] || continue
+    case "${name##* / }" in
+      pr-gate) continue ;;
+    esac
+    case "$conclusion" in
+      cancelled|abandoned|stale|startup_failure|timed_out)
+        transient=1
+        ;;
+      failure)
+        return 1
+        ;;
+    esac
+  done <<< "$jobs"
+  [[ "$transient" -eq 1 ]]
+}
+
 verify_release_gate_passed() {
   local sha="$1" pr_num="$2" issue_num="$3"
-  local run_id status conclusion url
+  local run_id status conclusion url attempts retried=0 previous_run_id retry_note
 
-  run_id="$(gh run list --repo "$REPO" --workflow release-gate.yml --branch release/next --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+  run_id="$(latest_gate_run_id "$sha")"
   if [[ -z "$run_id" ]]; then
     echo "No Release Gate run found for $sha; dispatching one now."
-    gh workflow run release-gate.yml --repo "$REPO" --ref release/next \
-      -f release_issue="$issue_num" \
-      -f pr_number="$pr_num"
-    for _ in $(seq 1 30); do
-      run_id="$(gh run list --repo "$REPO" --workflow release-gate.yml --branch release/next --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
-      [[ -n "$run_id" ]] && break
-      sleep 5
-    done
-    if [[ -z "$run_id" ]]; then
+    if ! run_id="$(dispatch_release_gate "$sha" "$pr_num" "$issue_num")"; then
       comment_release_issue "$issue_num" "❌ 18:00 自动发版已阻断：无法启动 Release Gate（\`${sha:0:7}\`）。"
       echo "Release Gate run for $sha did not start." >&2
       return 1
     fi
   fi
 
-  status="$(gh run view "$run_id" --repo "$REPO" --json status --jq '.status')"
-  if [[ "$status" != "completed" ]]; then
-    echo "Waiting for Release Gate run $run_id to complete..."
-    gh run watch "$run_id" --repo "$REPO" --exit-status || true
-  fi
+  while :; do
+    status="$(gh run view "$run_id" --repo "$REPO" --json status --jq '.status')"
+    if [[ "$status" != "completed" ]]; then
+      echo "Waiting for Release Gate run $run_id to complete..."
+      gh run watch "$run_id" --repo "$REPO" --exit-status || true
+    fi
 
-  conclusion="$(gh run view "$run_id" --repo "$REPO" --json conclusion --jq '.conclusion // "failure"')"
-  url="$(gh run view "$run_id" --repo "$REPO" --json url --jq '.url')"
-  if [[ "$conclusion" != "success" ]]; then
-    echo "Release Gate run $run_id concluded with: $conclusion ($url)" >&2
-    comment_release_issue "$issue_num" "❌ 18:00 自动发版已阻断：Release Gate（全量单测 + 多系统核心 E2E + Pre-version）未通过（结论：\`${conclusion}\`）。
+    conclusion="$(gh run view "$run_id" --repo "$REPO" --json conclusion --jq '.conclusion // "failure"')"
+    url="$(gh run view "$run_id" --repo "$REPO" --json url --jq '.url')"
+    if [[ "$conclusion" == "success" ]]; then
+      if ! "$ROOT/packaging/release-gate-status.sh" "$run_id" "$sha" >/dev/null; then
+        echo "Could not mirror Release Gate statuses for $sha." >&2
+        return 1
+      fi
+      echo "Release Gate run $run_id passed ($url)"
+      return 0
+    fi
+
+    attempts="$(gate_run_count "$sha" 2>/dev/null || echo 0)"
+    if [[ "$retried" -eq 0 && "$attempts" -lt "$MAX_RELEASE_GATE_ATTEMPTS" ]] && release_gate_failure_is_transient "$run_id"; then
+      echo "Release Gate run $run_id failed transiently (attempt $attempts/$MAX_RELEASE_GATE_ATTEMPTS); retrying..."
+      previous_run_id="$run_id"
+      if run_id="$(dispatch_release_gate "$sha" "$pr_num" "$issue_num" "$previous_run_id")"; then
+        retried=1
+        continue
+      fi
+      echo "Could not start a retry for Release Gate run $previous_run_id." >&2
+      run_id="$previous_run_id"
+      conclusion="$(gh run view "$run_id" --repo "$REPO" --json conclusion --jq '.conclusion // "failure"')"
+      url="$(gh run view "$run_id" --repo "$REPO" --json url --jq '.url')"
+    fi
+    break
+  done
+
+  "$ROOT/packaging/release-gate-status.sh" "$run_id" "$sha" >/dev/null || true
+  echo "Release Gate run $run_id concluded with: $conclusion ($url)" >&2
+  retry_note=""
+  if [[ "$retried" -eq 1 ]]; then
+    retry_note="
+- 已自动重试：1 次（共 ${attempts} 次尝试）"
+  fi
+  comment_release_issue "$issue_num" "❌ 18:00 自动发版已阻断：Release Gate（全量单测 + 多系统核心 E2E + Pre-version）未通过（结论：\`${conclusion}\`）。
 
 - 流水线：[查看失败日志](${url})
-- 提交：\`${sha:0:7}\`
+- 提交：\`${sha:0:7}\`${retry_note}
 
 请修复并合入 \`main\` 后等待自动重跑，或处理完成后手动重试。"
-    return 1
-  fi
-
-  echo "Release Gate run $run_id passed ($url)"
-  return 0
+  return 1
 }
 
 # Merge release/next once Release Gate and main's required checks ALL PASS. Nothing open is success.
@@ -230,27 +297,37 @@ dispatch_release() {
   fi
 }
 
-status=0
-for _ in $(seq 1 5); do
-  merge_release_pr && status=0 || status=$?
-  if [[ "$status" -eq 0 ]]; then
-    break
-  fi
-  if [[ "$status" -ne 2 ]]; then
-    exit "$status"
-  fi
-  echo "Release pull request moved. Retrying."
-done
-if [[ "$status" -ne 0 ]]; then
-  echo "Could not merge the release pull request." >&2
-  exit 1
-fi
+main() {
+  cd "$ROOT"
+  git fetch origin main --tags --force --quiet
 
-sha="$(git rev-parse origin/main)"
-issue_num="$(open_release_issue)"
-if publish_needed "$sha"; then
-  # This merge is done with GITHUB_TOKEN, so the push does not start release.yml.
-  dispatch_release "$issue_num"
-else
-  echo "Nothing to publish."
+  local status=0
+  for _ in $(seq 1 5); do
+    merge_release_pr && status=0 || status=$?
+    if [[ "$status" -eq 0 ]]; then
+      break
+    fi
+    if [[ "$status" -ne 2 ]]; then
+      exit "$status"
+    fi
+    echo "Release pull request moved. Retrying."
+  done
+  if [[ "$status" -ne 0 ]]; then
+    echo "Could not merge the release pull request." >&2
+    exit 1
+  fi
+
+  local sha issue_num
+  sha="$(git rev-parse origin/main)"
+  issue_num="$(open_release_issue)"
+  if publish_needed "$sha"; then
+    # This merge is done with GITHUB_TOKEN, so the push does not start release.yml.
+    dispatch_release "$issue_num"
+  else
+    echo "Nothing to publish."
+  fi
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
 fi

@@ -83,7 +83,7 @@ for name in ["sonar.exe", "sonar-cli.exe"]:
     assert info["ProductName"] == "Sonar", info
     assert info["ProductVersion"] == "0.4.8-test", info
     assert info["FileVersion"] == "0.4.8-test", info
-    assert info["LegalCopyright"] == "MIT License", info
+    assert info["LegalCopyright"] == "Apache License 2.0", info
     assert info["OriginalFilename"] == name, info
     descriptions = {
         "sonar.exe": "Sonar File Manager",
@@ -119,7 +119,7 @@ assert data[pe:pe + 4] == PE_MAGIC, "installer missing PE header"
 assert b"NullsoftInst" in data, "installer missing NSIS signature"
 def u16(s):
     return s.encode("utf-16le")
-for value in ["Sonar", "0.4.8-test", "MIT License", "Sonar-0.4.8-test-windows-amd64-setup.exe", "OriginalFilename"]:
+for value in ["Sonar", "0.4.8-test", "Apache License 2.0", "Sonar-0.4.8-test-windows-amd64-setup.exe", "OriginalFilename"]:
     assert u16(value) in data, f"installer missing version metadata: {value}"
 print("windows installer ok")
 PY

@@ -22,7 +22,7 @@ export default function Footer() {
             </a>
             <p className="mt-4 text-start text-sm text-muted-foreground">{t.footer.tagline}</p>
             <span className="mt-4 flex items-center text-sm text-muted-foreground">
-              MIT License ·
+              Apache-2.0 License ·
               <Link
                 href={GITHUB_URL}
                 target="_blank"

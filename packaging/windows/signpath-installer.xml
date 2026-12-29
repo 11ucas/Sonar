@@ -9,7 +9,7 @@
       product-version="${version}"
       file-version="${version}"
       company-name="Sonar"
-      copyright="MIT License"
+      copyright="Apache License 2.0"
       original-filename="${file.name}">
       <include path="Sonar-*-windows-*-setup.exe" min-matches="1" max-matches="2" />
       <for-each>
