@@ -137,8 +137,16 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 		}
 	}
 	// The select closed since the last pass: keep the list until the frame
-	// has folded back into the trigger.
-	if !*open && *shown {
+	// has folded back into the trigger when motion is enabled. Under reduced
+	// motion (or if the select became disabled), close immediately so the
+	// modal backdrop and focus are released.
+	if opts.Disabled && *open {
+		*open, *closing = false, false
+	} else if !motionEnabled(scope) {
+		if *closing {
+			*open, *closing = false, false
+		}
+	} else if !*open && *shown {
 		*open, *closing = true, true
 	}
 	// While folding closed after a choice, keep the old choice's label,
@@ -244,8 +252,9 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 				*open, *closing = false, false
 				h = 0
 			}
-		} else {
-			*closing = false
+		} else if *closing {
+			*open, *closing = false, false
+			h = 0
 		}
 
 		// The trigger's own pill frame stretches open into the panel: the
@@ -280,7 +289,7 @@ func Select(c *ui.Context, value *string, groups []SelectGroup, options ...Selec
 		panel := sel.Popup(func(panel ui.Element) {
 			panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorTopStart).
 				Width(width).Height(fullH).
-				IgnoreInput(*closing || h < 0.9)
+				IgnoreInput(*closing)
 			panel.Draw(func(p *ui.Painter, r ui.Rect) {
 				blob := ui.Rect{X: r.X + blobX, Y: r.Y + blobY, W: blobW, H: blobH}
 				glass.Paint(p, blob, corner, glass.Glass{Style: style.Material.glassStyle(), Tint: style.Tint})
