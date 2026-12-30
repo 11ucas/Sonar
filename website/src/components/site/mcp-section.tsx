@@ -24,7 +24,6 @@ export function McpSection() {
   return (
     <SectionFrame id="mcp">
       <SectionHeader
-        eyebrow={copy.eyebrow}
         title={copy.title}
         description={copy.description}
       />

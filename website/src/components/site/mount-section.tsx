@@ -23,7 +23,6 @@ export function MountSection() {
         <div className="min-w-0">
           <SectionHeader
             align="left"
-            eyebrow={copy.eyebrow}
             title={copy.title}
             description={copy.description}
           />

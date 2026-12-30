@@ -15,7 +15,6 @@ export function WorkbenchSection() {
   return (
     <SectionFrame id="workbench">
       <SectionHeader
-        eyebrow={copy.eyebrow}
         title={copy.title}
         description={copy.description}
       />
@@ -44,8 +43,7 @@ export function WorkbenchSection() {
       <div id="native" className="mt-20 scroll-mt-24 border-t border-border/50 pt-16">
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
-            <div className="mono-label text-muted-foreground">{copy.perfEyebrow}</div>
-            <h3 className="mt-3 text-2xl font-semibold tracking-[-0.035em] text-foreground sm:text-3xl">
+            <h3 className="text-2xl font-semibold leading-[1.24] tracking-[-0.025em] text-foreground sm:text-3xl sm:leading-[1.22]">
               {copy.perfTitle}
             </h3>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">

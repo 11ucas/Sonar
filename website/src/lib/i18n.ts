@@ -113,8 +113,8 @@ export const contentByLang: Record<Lang, SiteContent> = {
     },
     install: {
       index: "06",
-      title: "开始使用 Sonar 1.0。",
-      subtitle: "选择发布通道与系统平台，获取已签名与公证的原生安装包。",
+      title: "立即体验 Sonar 1.0。",
+      subtitle: "原生支持 macOS、Windows 与 Linux，另有 Android 与 iOS 只读共享端。",
       latestLabel: "最新构建",
       stableLabel: "稳定版",
       platformLabel: "桌面端",
@@ -224,8 +224,8 @@ export const contentByLang: Record<Lang, SiteContent> = {
     },
     install: {
       index: "06",
-      title: "Start with Sonar 1.0.",
-      subtitle: "Pick a release channel and download the signed native build for your platform.",
+      title: "Get Sonar 1.0.",
+      subtitle: "Native builds for macOS, Windows and Linux, plus read-only Android and iOS endpoints.",
       latestLabel: "Latest build",
       stableLabel: "Stable",
       platformLabel: "Desktop",

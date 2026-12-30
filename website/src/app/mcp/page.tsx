@@ -85,13 +85,12 @@ function CodeBlock({
 
 function ManualSection({
   id,
-  eyebrow,
   title,
   description,
   children,
 }: {
   id: string;
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   description: string;
   children: ReactNode;
@@ -99,7 +98,7 @@ function ManualSection({
   return (
     <section id={id} className="scroll-mt-24 border-t border-border/50 py-16 sm:py-20">
       <SiteContainer>
-        <SectionHeader align="left" eyebrow={eyebrow} title={title} description={description} />
+        <SectionHeader align="left" title={title} description={description} />
         <div className="mt-10">{children}</div>
       </SiteContainer>
     </section>
@@ -150,8 +149,7 @@ export default function MCPPage() {
             </div>
 
             <div className="mt-10 max-w-4xl">
-              <div className="mono-label text-muted-foreground">{copy.eyebrow}</div>
-              <h1 className="mt-4 text-balance text-4xl font-semibold leading-[1.04] tracking-[-0.045em] text-foreground sm:text-5xl lg:text-[3.5rem]">
+              <h1 className="text-balance text-3xl font-semibold leading-[1.2] tracking-[-0.03em] text-foreground sm:text-5xl sm:leading-[1.18]">
                 {copy.title}
               </h1>
               <p className="mt-5 max-w-2xl text-balance text-base leading-7 text-muted-foreground sm:text-lg">
@@ -207,7 +205,7 @@ export default function MCPPage() {
                   href={`#${item.id}`}
                   className="rounded-full border border-border/70 bg-card/40 px-3 py-1.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
                 >
-                  {item.label}
+                  {item.label.replace(/^\d+\s*\/\s*/, "")}
                 </a>
               ))}
             </nav>
@@ -475,7 +473,7 @@ export default function MCPPage() {
             <div className="rounded-2xl border border-border/70 bg-card/50 p-8 sm:p-10">
               <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
                 <div>
-                  <h2 className="max-w-2xl text-balance text-2xl font-semibold tracking-[-0.035em] text-foreground sm:text-3xl">
+                  <h2 className="max-w-2xl text-balance text-2xl font-semibold leading-[1.25] tracking-[-0.025em] text-foreground sm:text-3xl sm:leading-[1.22]">
                     {copy.footerCta.title}
                   </h2>
                   <p className="mt-3 max-w-2xl text-sm leading-7 text-muted-foreground">

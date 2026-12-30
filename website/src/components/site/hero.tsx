@@ -39,9 +39,9 @@ export function Hero() {
             <span>{copy.badge}</span>
           </div>
 
-          <h1 className="mt-7 text-balance text-4xl font-semibold leading-[1.03] tracking-[-0.045em] text-foreground sm:text-6xl lg:text-[4.25rem]">
+          <h1 className="mt-7 text-balance text-4xl font-semibold leading-[1.18] tracking-[-0.035em] text-foreground sm:text-5xl sm:leading-[1.16] lg:text-[3.75rem] lg:leading-[1.16]">
             <span className="block">{copy.titleLead}</span>
-            <span className="mt-1 block text-muted-foreground">{copy.titleAccent}</span>
+            <span className="mt-1.5 block text-muted-foreground">{copy.titleAccent}</span>
           </h1>
 
           <p className="mx-auto mt-6 max-w-2xl text-balance text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">

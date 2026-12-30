@@ -26,7 +26,6 @@ export function AccessSection() {
   return (
     <SectionFrame id="access">
       <SectionHeader
-        eyebrow={copy.eyebrow}
         title={copy.title}
         description={copy.description}
         meta={

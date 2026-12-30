@@ -69,7 +69,6 @@ export function InstallSection() {
   return (
     <SectionFrame id="install" className="border-b-0">
       <SectionHeader
-        eyebrow={`${t.install.index} / DOWNLOAD`}
         title={t.install.title}
         description={t.install.subtitle}
         meta={channelSwitch}

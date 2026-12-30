@@ -75,8 +75,7 @@ export function FeaturesPageContent() {
             </div>
 
             <div className="mt-10 max-w-3xl">
-              <div className="mono-label text-muted-foreground">{copy.eyebrow}</div>
-              <h1 className="mt-4 text-balance text-4xl font-semibold leading-[1.04] tracking-[-0.045em] text-foreground sm:text-5xl">
+              <h1 className="text-balance text-3xl font-semibold leading-[1.2] tracking-[-0.03em] text-foreground sm:text-5xl sm:leading-[1.18]">
                 {copy.title}
               </h1>
               <p className="mt-4 max-w-2xl text-balance text-base leading-7 text-muted-foreground sm:text-lg">
@@ -168,8 +167,7 @@ export function FeaturesPageContent() {
               {groups.map((group) => (
                 <section key={group.id} id={group.id} className="scroll-mt-24">
                   <div className="border-b border-border/50 pb-5">
-                    <div className="font-mono text-xs text-muted-foreground">{group.code}</div>
-                    <h2 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-foreground sm:text-3xl">
+                    <h2 className="text-2xl font-semibold leading-[1.24] tracking-[-0.025em] text-foreground sm:text-3xl sm:leading-[1.22]">
                       {group.title}
                     </h2>
                     <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">

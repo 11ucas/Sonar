@@ -316,7 +316,6 @@ export function PreviewEditSection() {
   return (
     <SectionFrame id="preview">
       <SectionHeader
-        eyebrow={copy.eyebrow}
         title={copy.title}
         description={copy.description}
         meta={
@@ -352,7 +351,7 @@ export function PreviewEditSection() {
       <div className="mt-12 grid gap-10 lg:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] lg:items-center">
         <div className="min-w-0">
           <div className="mono-label text-muted-foreground">{active.engine}</div>
-          <h3 className="mt-3 text-balance text-2xl font-semibold leading-[1.15] tracking-[-0.03em] text-foreground sm:text-3xl">
+          <h3 className="mt-3 text-balance text-2xl font-semibold leading-[1.24] tracking-[-0.025em] text-foreground sm:text-3xl sm:leading-[1.22]">
             {active.headline}
           </h3>
           <p className="mt-3 text-[15px] leading-7 text-muted-foreground">{active.summary}</p>

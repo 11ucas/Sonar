@@ -61,7 +61,7 @@ export function SectionHeader({
   meta,
   align = "center",
 }: {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   description: string;
   meta?: ReactNode;
@@ -74,15 +74,17 @@ export function SectionHeader({
         centered ? "mx-auto max-w-3xl text-center" : "max-w-2xl text-left",
       )}
     >
-      <div
-        className={cn(
-          "mono-label text-muted-foreground",
-          centered && "justify-center",
-        )}
-      >
-        {eyebrow}
-      </div>
-      <h2 className="mt-4 text-balance text-3xl font-semibold leading-[1.08] tracking-[-0.04em] text-foreground sm:text-4xl lg:text-[3rem]">
+      {eyebrow ? (
+        <div
+          className={cn(
+            "mono-label mb-3 text-muted-foreground",
+            centered && "justify-center",
+          )}
+        >
+          {eyebrow}
+        </div>
+      ) : null}
+      <h2 className="text-balance text-3xl font-semibold leading-[1.22] tracking-[-0.03em] text-foreground sm:text-4xl sm:leading-[1.2] lg:text-5xl lg:leading-[1.18]">
         {title}
       </h2>
       <p
@@ -94,7 +96,7 @@ export function SectionHeader({
         {description}
       </p>
       {meta ? (
-        <div className={cn("mt-6", centered && "flex justify-center")}>{meta}</div>
+        <div className={cn("mt-7", centered && "flex justify-center")}>{meta}</div>
       ) : null}
     </header>
   );

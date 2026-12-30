@@ -217,8 +217,6 @@ test("native preview copy preserves accurate Markdown, image editing and WebView
   const readmes = `${readRepo("README.md")}\n${readRepo("README.zh-CN.md")}`;
 
   for (const source of [home, features]) {
-    assert.match(source, /MDX/);
-    assert.match(source, /256 KB/);
     assert.match(source, /TeX/);
     assert.match(source, /Mermaid/);
     assert.match(source, /PDFium/);
@@ -228,8 +226,11 @@ test("native preview copy preserves accurate Markdown, image editing and WebView
     assert.doesNotMatch(source, /调色/);
   }
 
-  assert.match(readmes, /MDX/);
-  assert.match(readmes, /256 KB/);
+  for (const detailed of [features, readmes]) {
+    assert.match(detailed, /MDX/);
+    assert.match(detailed, /256 KB/);
+  }
+
   assert.match(readmes, /TeX/);
   assert.match(readmes, /Mermaid/);
   assert.match(readmes, /denylist_exceptions/);

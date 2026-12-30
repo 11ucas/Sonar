@@ -37,8 +37,6 @@ export interface HeroCopy {
 export interface AccessTabCopy {
   id: "remote" | "storage" | "connect";
   label: string;
-  headline: string;
-  summary: string;
   points: Array<{ title: string; description: string }>;
   canvasTitle: string;
   canvasMeta: string;
@@ -52,7 +50,6 @@ export interface AccessTabCopy {
 }
 
 export interface AccessCopy {
-  eyebrow: string;
   title: string;
   description: string;
   tabs: AccessTabCopy[];
@@ -67,20 +64,17 @@ export interface MountCliItem {
 }
 
 export interface MountCopy {
-  eyebrow: string;
   title: string;
   description: string;
   platforms: Array<{ name: string; req: string; note: string }>;
   highlights: Array<{ title: string; description: string }>;
   cliTitle: string;
-  cliMeta: string;
   cliItems: MountCliItem[];
   limits: string;
   cta: string;
 }
 
 export interface McpHomeCopy {
-  eyebrow: string;
   title: string;
   description: string;
   flow: {
@@ -96,7 +90,6 @@ export interface McpHomeCopy {
   commandLabel: string;
   command: string;
   auditTitle: string;
-  auditMeta: string;
   auditFilters: Array<{ id: "all" | "ALLOW" | "DENY"; label: string }>;
   auditEvents: Array<{
     result: "ALLOW" | "DENY";
@@ -119,7 +112,6 @@ export interface PreviewTabCopy {
 }
 
 export interface PreviewCopy {
-  eyebrow: string;
   title: string;
   description: string;
   markdownModes: Array<{ id: "preview" | "wysiwyg" | "source"; label: string }>;
@@ -129,7 +121,6 @@ export interface PreviewCopy {
 }
 
 export interface WorkbenchCopy {
-  eyebrow: string;
   title: string;
   description: string;
   cards: Array<{
@@ -138,7 +129,6 @@ export interface WorkbenchCopy {
     description: string;
     href: string;
   }>;
-  perfEyebrow: string;
   perfTitle: string;
   perfSubtitle: string;
   perfColumns: [string, string, string];
@@ -160,63 +150,63 @@ export interface HomeCopy {
 const zh: HomeCopy = {
   hero: {
     badge: "Sonar 1.0 · Apache-2.0",
-    titleLead: "所有设备、云端与 AI，",
-    titleAccent: "一个原生文件窗口。",
+    titleLead: "所有文件，",
+    titleAccent: "一个原生窗口。",
     subtitle:
-      "Go + MyGo 原生 GPU 构建，零 Electron。统一连接本机、远程主机与对象存储，原生挂载为系统磁盘，并向 AI 安全开放文件。",
+      "连接本机、远程主机与云存储，原生挂载为系统磁盘，并向 AI 安全开放。原生 GPU 驱动，极速轻量。",
     downloadCta: "下载 Sonar 1.0",
-    featuresCta: "探索全部功能",
-    mcpLink: "AI 网关（MCP）",
+    featuresCta: "查看全部功能",
+    mcpLink: "AI 网关",
     installTabs: [
       {
         id: "macos",
         label: "macOS",
         command:
           "curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash",
-        note: "Apple Silicon / Intel · Developer ID 签名并公证",
+        note: "Apple Silicon / Intel · 已公证",
         isShell: true,
       },
       {
         id: "linux",
         label: "Linux",
         command: "tar -xzf Sonar-<version>-linux-<arch>.tar.gz && ./install.sh --with-daemon",
-        note: "GTK 3 · Mount 需 fuse3 · 可选启用 systemd --user",
+        note: "GTK 3 · 可选 systemd 服务",
         isShell: true,
       },
       {
         id: "windows",
         label: "Windows",
         command: "Sonar-<version>-windows-<arch>-setup.exe",
-        note: "每用户安装向导或便携 .zip，均含 sonar-cli.exe · SignPath 签名",
+        note: "安装向导或便携版 · 含 sonar-cli.exe",
         isShell: false,
       },
     ],
-    windowsDownloadLink: "前往下载安装包",
+    windowsDownloadLink: "前往下载",
     telemetry: [
       { value: "~180 ms", label: "冷启动首帧" },
-      { value: "~137 MiB", label: "空闲内存 RSS" },
-      { value: "9.6 ms", label: "20 万路径搜索 p50" },
-      { value: "47.9 MiB", label: "单文件发布体积" },
+      { value: "~137 MiB", label: "空闲内存" },
+      { value: "9.6 ms", label: "20 万路径搜索" },
+      { value: "47.9 MiB", label: "单文件体积" },
       { value: "0", label: "内置 WebView" },
     ],
-    telemetryNote: "Apple M1 Pro / macOS 27.3.1 / Go 1.27.4 实测 · perf-gate 持续守门",
+    telemetryNote: "Apple M1 Pro 实测 · Go + MyGo 原生 GPU 构建",
     protocols: [
       "SSH / SFTP",
       "SMB 2 / 3",
       "WebDAV",
-      "AWS S3 / R2 / OSS / COS / Kodo / TOS",
+      "S3 / R2 / OSS / COS / Kodo / TOS",
       "rclone.conf",
       "Sonar Connect",
-      "MCP Gateway",
+      "MCP 网关",
       "macOS FSKit",
       "Windows WinFsp",
       "Linux FUSE3",
-      "Android 13+ · iOS 17+",
+      "Android · iOS",
     ],
     stageTabs: [
-      { id: "workspace", label: "统一工作台" },
+      { id: "workspace", label: "工作台" },
       { id: "mount", label: "原生挂载" },
-      { id: "mcp", label: "MCP 网关" },
+      { id: "mcp", label: "AI 网关" },
       { id: "quickjump", label: "Quick Jump" },
     ],
     stageUi: {
@@ -224,35 +214,31 @@ const zh: HomeCopy = {
       files: "prod-eu-1 / release",
       preview: "原生预览",
       mountTitle: "系统磁盘挂载",
-      mountHint: "S3 与 Sonar Connect 像本地卷一样被 Finder、终端与任意 App 读写",
+      mountHint: "S3 与 Sonar Connect 在任意应用与终端中直接读写",
       mcpTitle: "MCP 本地策略守卫 · operation_logs",
-      quickJumpPlaceholder: "输入 / 目录、# 标签、? 正文或语义、@all 跨设备、$ 命令...",
-      quickJumpHint: "点击前缀切换检索模式",
+      quickJumpPlaceholder: "输入 / 目录、# 标签、? 正文、@all 跨设备、$ 命令...",
+      quickJumpHint: "点击前缀切换",
     },
   },
   access: {
-    eyebrow: "01 / 统一接入",
-    title: "本机、主机、云桶与手机，一个入口。",
-    description:
-      "位置与设备共用同一套侧边栏、凭据钥匙串与搜索管线，远程目录像本地文件夹一样打开。",
+    title: "万物互联，一处直达。",
+    description: "本机、远程主机、对象存储与手机，统一收进侧边栏，像打开本地文件夹一样自然。",
     tabs: [
       {
         id: "remote",
         label: "远程主机",
-        headline: "SSH / SFTP、SMB2/3 与 WebDAV 统一接入。",
-        summary: "导入 ~/.ssh/config，纯 Go 零 CGO 实现，凭据进入系统钥匙串。",
         points: [
           {
-            title: "专业级 SSH",
-            description: "多跳 ProxyJump、known_hosts SHA256 指纹校验与变化告警，私钥口令入钥匙串。",
+            title: "即开即连 SSH",
+            description: "直接导入 ~/.ssh/config 与多跳配置，凭据托管于系统钥匙串。",
           },
           {
-            title: "纯 Go SMB & WebDAV",
-            description: "SMB2/3 读写、重命名与删除；WebDAV 支持 HTTP/HTTPS 与 Basic / Bearer。",
+            title: "原生 SMB 与 WebDAV",
+            description: "轻松访问局域网 NAS 与网盘，统一读写、重命名与预览。",
           },
           {
-            title: "统一主机模型",
-            description: "共用添加表单、能力降级声明、收藏徽标与离线自动重连。",
+            title: "统一体验",
+            description: "一个弹窗管理所有连接，离线设备点击即连。",
           },
         ],
         canvasTitle: "位置与设备 · 网络主机",
@@ -262,45 +248,43 @@ const zh: HomeCopy = {
             name: "~/Projects",
             kind: "LOCAL",
             state: "READY",
-            detail: "本机索引与 FSEvents 监听 · 10k 目录约 20 ms 加载",
+            detail: "本机目录 · 毫秒级响应",
           },
           {
             name: "prod-eu-1",
             kind: "SSH / SFTP",
             state: "DIRECT",
-            detail: "导入自 ~/.ssh/config · ProxyJump 2 跳 · known_hosts SHA256 已校验",
+            detail: "导入自 ~/.ssh/config · 指纹已校验",
           },
           {
             name: "studio-nas",
             kind: "SMB 3",
             state: "READY",
-            detail: "纯 Go SMB2/3 客户端 · 凭据托管于系统钥匙串",
+            detail: "局域网 NAS · 凭据托管于系统钥匙串",
           },
           {
             name: "docs.example",
             kind: "WEBDAV",
             state: "READY",
-            detail: "HTTPS Bearer 认证 · 支持原生原地预览与编辑",
+            detail: "HTTPS 认证 · 支持原生原地预览与编辑",
           },
         ],
       },
       {
         id: "storage",
         label: "对象存储",
-        headline: "6 家主流云桶原生预设，自定义 S3 一键接入。",
-        summary: "直接预览、上传、条件写保护与复制外链，不必反复切进云控制台。",
         points: [
           {
-            title: "全主流覆盖",
-            description: "AWS S3、Cloudflare R2、阿里云 OSS、腾讯云 COS、七牛 Kodo、火山 TOS 及 MinIO / Ceph。",
+            title: "主流云桶预设",
+            description: "内置 S3、R2、OSS、COS、Kodo、TOS 与任意自定义 S3。",
           },
           {
-            title: "条件写与外链",
-            description: "优先 If-Match / If-None-Match 防止覆盖他人改动；一键生成公开或临时链接。",
+            title: "安全写入与分享",
+            description: "条件写保护防止误覆盖，一键复制外链或临时链接。",
           },
           {
-            title: "rclone.conf 导入",
-            description: "预览映射并批量导入 S3 系、SFTP、SMB 与 WebDAV 设备，密钥直入钥匙串。",
+            title: "rclone 一键导入",
+            description: "直接导入已有 rclone.conf 配置，省去重复填写。",
           },
         ],
         canvasTitle: "位置与设备 · 对象存储",
@@ -310,25 +294,25 @@ const zh: HomeCopy = {
             name: "media-2026",
             kind: "AWS S3",
             state: "READY",
-            detail: "条件写入已开启（ETag If-Match）· 支持 Mount 挂载为原生磁盘",
+            detail: "条件写保护已开启 · 支持挂载为本地磁盘",
           },
           {
             name: "static-cdn",
             kind: "CLOUDFLARE R2",
             state: "READY",
-            detail: "一键复制公开外链与签名临时链接 · 零额外代理",
+            detail: "一键复制公开外链与临时链接",
           },
           {
             name: "assets-cn",
             kind: "ALIYUN OSS",
             state: "READY",
-            detail: "导入自 rclone.conf · 凭据已迁入系统钥匙串",
+            detail: "导入自 rclone.conf · 密钥安全存放于钥匙串",
           },
           {
             name: "archive-cold",
             kind: "VOLCENGINE TOS",
             state: "READ ONLY",
-            detail: "只读保护策略 · 支持 Range 流式预览远程大 PDF 与视频",
+            detail: "只读归档桶 · 远程大文件流式预览",
             readonly: true,
           },
         ],
@@ -336,20 +320,18 @@ const zh: HomeCopy = {
       {
         id: "connect",
         label: "Sonar Connect",
-        headline: "扫码或链接配对，局域网直连、跨网自动中转。",
-        summary: "无需数据线与端口映射，Android 13+ 与 iOS 17+ 随时作为只读共享端加入。",
         points: [
           {
-            title: "同网 mTLS 直连",
-            description: "局域网自动优先加密直连，跨网络平滑回落官方或自建中转服务。",
+            title: "扫码即配对",
+            description: "无需数据线与端口映射，复制链接或扫码即可跨设备互通。",
           },
           {
-            title: "移动端只读边界",
-            description: "Android APK 与 iOS TestFlight 共享端默认只读，共享目录可随时收回。",
+            title: "局域网高速直连",
+            description: "同网自动加密直连，跨网平滑回落官方或自建中转。",
           },
           {
-            title: "断线自愈恢复",
-            description: "移动端重启后自动恢复共享，桌面端点击离线设备立即重连。",
+            title: "手机只读共享",
+            description: "支持 Android 与 iOS 共享端，授权目录随时收回。",
           },
         ],
         canvasTitle: "位置与设备 · Sonar Connect",
@@ -359,71 +341,56 @@ const zh: HomeCopy = {
             name: "Studio Mac",
             kind: "MACOS",
             state: "LAN mTLS",
-            detail: "同局域网 mTLS 直连 · 支持远程浏览与 Mount 挂载",
+            detail: "同局域网加密直连 · 支持远程浏览与磁盘挂载",
           },
           {
             name: "Build Box",
             kind: "LINUX DAEMON",
             state: "RELAY",
-            detail: "跨网中转连接 · 轻量路径索引支持 @all 联邦搜索",
+            detail: "跨网自动中转 · 支持全局跨设备搜索",
           },
           {
             name: "Pixel 9",
             kind: "ANDROID 13+",
             state: "READ ONLY",
-            detail: "Android 共享端 · 进程回收重开后自动恢复连接",
+            detail: "Android 只读共享端 · 重开自动恢复",
             readonly: true,
           },
           {
             name: "iPad Pro",
             kind: "IOS 17+",
             state: "READ ONLY",
-            detail: "iOS TestFlight 只读共享端 · 凭据与授权仅留本机",
+            detail: "iOS TestFlight 只读共享端 · 授权仅留本机",
             readonly: true,
           },
         ],
       },
     ],
-    cta: "查看接入层完整手册",
+    cta: "了解全部接入能力",
   },
   mount: {
-    eyebrow: "02 / 系统原生挂载",
-    title: "把云存储与远端，挂成系统原生磁盘。",
-    description:
-      "在 Finder、资源管理器、终端与任意 App 中直接读写 S3 与 Sonar Connect。默认关闭，冲突绝不静默覆盖。",
+    title: "云端空间，原生磁盘。",
+    description: "把对象存储与远端设备挂进系统，在 Finder、资源管理器与任意应用中直接读写。",
     platforms: [
-      {
-        name: "macOS 26+",
-        req: "FSKit 扩展",
-        note: "随 Sonar.app 签名公证分发；macOS 13–15 不提供。",
-      },
-      {
-        name: "Windows 10 / 11",
-        req: "官方 WinFsp",
-        note: "开启时引导安装（最多一次 UAC，不静默）；关闭只卸载挂载。",
-      },
-      {
-        name: "Linux",
-        req: "fuse3",
-        note: "纯 Go go-fuse v2，普通用户挂载卸载，无需 root。",
-      },
+      { name: "macOS 26+", req: "FSKit", note: "随应用签名公证分发" },
+      { name: "Windows 10 / 11", req: "WinFsp", note: "设置内引导安装" },
+      { name: "Linux", req: "fuse3", note: "普通用户免 root 挂载" },
     ],
     highlights: [
       {
-        title: "Copy-on-write 本地暂存",
-        description: "在 fsync / flush / 关闭 / 卸载前提交，默认每挂载 1 GiB 配额，崩溃残留可恢复。",
+        title: "本地暂存，放心读写",
+        description: "写入先经本地暂存再提交，异常中断也可安全恢复。",
       },
       {
-        title: "显式冲突保护",
-        description: "Connect 校验修改时间，S3 使用 ETag 条件写或 HEAD 预检，冲突报错绝不覆盖。",
+        title: "冲突绝不静默覆盖",
+        description: "提交前自动校验版本，发现远端变更立即明确提示。",
       },
       {
-        title: "缓存加速与 CLI 完备",
-        description: "元数据与范围读缓存支持顺序预读；设置页与 `sonar mount` CLI 能力一致。",
+        title: "默认关闭，按需启用",
+        description: "设置页与命令行统一管理，不打扰日常使用。",
       },
     ],
     cliTitle: "Terminal · sonar mount",
-    cliMeta: "CLICK COMMAND",
     cliItems: [
       {
         id: "doctor",
@@ -465,46 +432,43 @@ const zh: HomeCopy = {
         ],
       },
     ],
-    limits:
-      "仅支持 S3 与 Sonar Connect / Daemon；S3 重命名/移动返回 ENOTSUP；只读连接保持只读；Android / iOS 不提供。",
-    cta: "阅读 Mount 使用文档",
+    limits: "支持 S3 与 Sonar Connect / Daemon；不提供移动端挂载。",
+    cta: "阅读 Mount 文档",
   },
   mcp: {
-    eyebrow: "03 / AI 安全文件网关（MCP）",
-    title: "让 AI 访问所有文件，边界仍在你手里。",
+    title: "让 AI 读懂文件，更守住边界。",
     description:
-      "Claude Code、Codex CLI、Cursor 与 Claude Desktop 通过标准 MCP 像读本地文件一样访问你授权的设备与云桶。",
+      "主流 AI 编程工具一键接入你的全部存储。默认只读、敏感路径自动隔离、每次调用清晰可查。",
     flow: {
-      clientsLabel: "AI 客户端",
+      clientsLabel: "AI 工具",
       clients: ["Claude Code", "Codex CLI", "Cursor", "Claude Desktop"],
-      guardLabel: "SONAR MCP GATEWAY",
-      guardTitle: "默认关闭 · 默认只读 · 本机 IPC",
-      guardSummary: "先验路径规范化与 8 类硬编码敏感路径，再校验授权根目录，全程写入本地审计。",
-      sourcesLabel: "已授权存储",
-      sources: ["本机", "SSH", "SMB", "WebDAV", "对象存储", "Connect", "手机共享端"],
+      guardLabel: "SONAR MCP",
+      guardTitle: "默认只读 · 本地守卫",
+      guardSummary: "按目录精细授权，自动拦截密钥与凭据，所有访问仅限本机并全程记录。",
+      sourcesLabel: "已授权文件",
+      sources: ["本机", "SSH", "SMB", "WebDAV", "对象存储", "Connect", "手机"],
     },
     guarantees: [
       {
-        title: "8 类硬编码敏感路径拦截",
-        description: "~/.ssh、云凭据、钥匙串、.env 与私钥先于白名单拦截；仅 Sonar 控制面永不可豁免，其余可配 denylist_exceptions。",
+        title: "默认关闭、默认只读",
+        description: "按设备与文件夹逐项开放，不给多余权限。",
+      },
+      {
+        title: "敏感路径硬编码隔离",
+        description: "自动拦截密钥、凭据、钥匙串与系统目录，安全可控。",
       },
       {
         title: "仅本机通信",
-        description: "0600 Unix Socket / Windows Named Pipe；可选回环 HTTP 仅绑 127.0.0.1 并校验 Host、Origin 与 Bearer。",
+        description: "不暴露公网端口，本地审计日志随时可查。",
       },
       {
-        title: "6 工具 / 4 资源 · 预算读取",
-        description: "多格式读取受字节、行数与页数约束，结果标记 untrusted_content，CloudOnly 不静默下载。",
-      },
-      {
-        title: "支持无桌面 Headless",
-        description: "--when-closed 支持 launch、headless 与 error 三种模式，按需开启隔离只读访问。",
+        title: "一键写入客户端",
+        description: "内置主流 AI 工具配置，亦支持无桌面 Headless 模式。",
       },
     ],
-    commandLabel: "MCP QUICK START",
+    commandLabel: "快速启动",
     command: "sonar mcp --when-closed=launch",
     auditTitle: "本地审计流 · operation_logs",
-    auditMeta: "source=mcp",
     auditFilters: [
       { id: "all", label: "全部" },
       { id: "ALLOW", label: "允许" },
@@ -539,17 +503,15 @@ const zh: HomeCopy = {
         result: "ALLOW",
         tool: "sonar_space_stage",
         target: "s3-media:/drafts/v1.pdf",
-        detail: "reference only · source untouched",
+        detail: "reference only",
       },
     ],
-    cta: "打开 /mcp 接入指南",
-    docsCta: "配置与安全文档",
+    cta: "查看 /mcp 接入指南",
+    docsCta: "安全模型文档",
   },
   preview: {
-    eyebrow: "04 / 100% 原生预览与编辑",
-    title: "全格式原生渲染。零内置 WebView。",
-    description:
-      "内置预览与编辑全部由 MyGo 原生绘制，PDF 由内嵌 PDFium（WebAssembly）直接渲染，不启动任何内置浏览器内核。",
+    title: "全格式原生预览，即点即看。",
+    description: "文档、表格、PDF、代码、图片与音视频，全部原生 GPU 渲染，零内置 WebView。",
     markdownModes: [
       { id: "preview", label: "预览" },
       { id: "wysiwyg", label: "所见即所得" },
@@ -559,14 +521,14 @@ const zh: HomeCopy = {
       {
         id: "markdown",
         label: "Markdown",
-        engine: "MYGO NATIVE · 3-STATE",
+        engine: "NATIVE 3-STATE",
         fileName: "README.md",
-        headline: "预览、所见即所得与源码三态。",
-        summary: "常规 GFM 原生所见即所得，复杂片段保留可编辑源码框，不执行页面脚本。",
+        headline: "预览、所见即所得、源码，自由切换。",
+        summary: "原生排版流畅顺滑，复杂片段自动保护，不执行页面脚本。",
         facts: [
-          "预览支持 GFM 表格、任务清单、Callout、脚注与可折叠 frontmatter",
-          "公式显示 TeX 源码，Mermaid 显示高亮代码块，无损往返校验",
-          "MDX、引用式链接或超 256 KB 文档整篇回退原生源码编辑器",
+          "完整支持表格、任务清单、Callout 与大纲",
+          "公式显示 TeX、Mermaid 显示高亮代码块",
+          "超长或特殊语法文档自动安全切回源码编辑",
         ],
       },
       {
@@ -574,211 +536,200 @@ const zh: HomeCopy = {
         label: "PDF",
         engine: "PDFIUM WASM",
         fileName: "release-plan.pdf",
-        headline: "内嵌 PDFium（WebAssembly）直接绘制。",
-        summary: "远程大文件走 Range 流式加载，无需等整份文件下载完成。",
+        headline: "大文件秒开，远程也能流式翻阅。",
+        summary: "内嵌 PDFium 直接绘制，不是浏览器内核。",
         facts: [
-          "支持未嵌入中文字体、缩略图、大纲、全文搜索与文本复制",
-          "支持缩放、暗色反色与加密 PDF 密码输入",
-          "后台预热缓存，热缓存打开约 0.4 秒",
+          "支持未嵌入中文字体、全文搜索与文本复制",
+          "支持缩略图、大纲、暗色反色与加密 PDF",
+          "远程大文件按需分块加载，无需完整下载",
         ],
       },
       {
         id: "office",
         label: "Word / Excel",
-        engine: "NATIVE LAYOUT & GRID",
+        engine: "NATIVE OFFICE",
         fileName: "metrics.xlsx",
-        headline: "Word 流式排版，Excel 虚拟网格。",
-        summary: "按 sheet 懒加载，万行表格瞬间可见，CSV / TSV 同步原生虚拟滚动。",
+        headline: "万行表格丝滑滚动，文档原样呈现。",
+        summary: "原生文档引擎与虚拟网格，打开即看。",
         facts: [
-          "Word 原生段落、嵌套表格、图片、大纲（默认收起）与查找缩放",
-          "Excel 多工作表、排序筛选、冻结首行、合并单元格与 TSV 复制",
-          "CSV / TSV 虚拟滚动、排序筛选与列宽调整",
+          "Word 原生排版、嵌套表格、大纲与查找",
+          "Excel 多表懒加载、排序筛选、冻结首行与复制",
+          "CSV / TSV 流畅虚拟滚动",
         ],
       },
       {
         id: "image",
         label: "图片编辑",
-        engine: "NATIVE IMAGE EDITOR",
+        engine: "NATIVE IMAGE",
         fileName: "hero.png",
-        headline: "原生预览与独立图片编辑器。",
-        summary: "常用改图直接在本地完成，全程保留 EXIF / ICC 元数据。",
+        headline: "看图够快，轻修图就在眼前。",
+        summary: "内置独立原生图片编辑器，保留 EXIF / ICC。",
         facts: [
-          "预览支持缩放、拖拽、旋转、1:1 与两级清晰度加载",
-          "独立编辑器支持旋转、翻转、裁剪、调整大小、格式转换与压缩",
-          "支持撤销重做与另存为，零 WebView 开销",
+          "支持缩放、旋转、1:1 与清晰度渐进加载",
+          "支持裁剪、翻转、缩放尺寸、格式转换与压缩",
+          "支持撤销重做与另存为",
         ],
       },
       {
         id: "media",
         label: "音视频",
-        engine: "NATIVE MEDIA PLAYER",
+        engine: "NATIVE MEDIA",
         fileName: "field-recording.wav",
-        headline: "本地与远程流原生播放。",
-        summary: "支持远程 Range 分块流读取，远程视频失败时自动提供临时下载回退。",
+        headline: "本地与云端音视频，点开即播。",
+        summary: "原生流式播放，支持倍速、全屏与快捷键。",
         facts: [
-          "支持进度拖动、倍速播放、音量静音、全屏与快捷键",
-          "音频原生解码与远程分块缓存流",
-          "视频 512 KiB Range 流路径交由系统原生呈现",
+          "支持进度拖动、倍速播放与静音控制",
+          "远程媒体分块流式加载",
+          "兼容系统原生视频呈现",
         ],
       },
       {
         id: "code",
         label: "代码 / JSON",
-        engine: "NATIVE CODE EDITOR",
+        engine: "NATIVE EDITOR",
         fileName: "config.toml",
-        headline: "本地与远程原地编辑，移除 4 MiB 限制。",
-        summary: "覆盖几十种语言与配置，覆盖本地、SSH、SMB、WebDAV 与对象存储。",
+        headline: "本地与远程代码，直接改、直接存。",
+        summary: "覆盖几十种语言与配置，无旧版 4 MiB 限制。",
         facts: [
-          "语法高亮、行号、括号匹配、搜索与 JSON 原生格式化 / 压缩",
-          "保留 BOM / CRLF，保存前检测外部修改并提示冲突",
-          "不再受旧版 4 MiB 编辑上限约束",
+          "语法高亮、搜索与 JSON 一键格式化 / 压缩",
+          "自动保留编码与换行，防止覆盖外部修改",
+          "直连 SSH、NAS 与云桶原地保存",
         ],
       },
       {
         id: "archive",
         label: "压缩包",
-        engine: "MULTI-COLUMN ARCHIVE",
+        engine: "MULTI-COLUMN",
         fileName: "release-1.0.tar.gz",
-        headline: "免解压多栏浏览，按需提取。",
-        summary: "像普通文件夹一样展开 .zip / .tar.gz / .7z / .rar，选中即可预览。",
+        headline: "免解压直接浏览，需要哪个取哪个。",
+        summary: "像普通文件夹一样展开压缩包，选中即预览。",
         facts: [
-          "本地与远程压缩包统一多栏浏览体验",
-          "支持只读浏览微信 .dat 图片 / 音频 / 视频资源",
-          "兼容第三方预览插件与 config.toml CLI 适配器",
+          "支持 .zip / .tar.gz / .7z / .rar 多栏浏览",
+          "支持只读浏览微信 .dat 资源",
+          "兼容第三方插件与 CLI 扩展",
         ],
       },
     ],
-    webviewNote:
-      "Windows WebView2 Runtime 与 Linux WebKitGTK 4.1 仅用于可选第三方 HTML 预览插件；内置预览与编辑不依赖它们。",
-    cta: "查看全部格式与能力边界",
+    webviewNote: "内置预览与编辑零 WebView；第三方 HTML 插件可选使用系统 WebView2 / WebKitGTK 4.1。",
+    cta: "查看全部格式与细节",
   },
   workbench: {
-    eyebrow: "05 / 工作台与原生性能",
-    title: "为高频跨机器工作流而造，每一步都可托付。",
-    description:
-      "不止看得见、改得了，更能快速定位、执行命令、撤销回滚，并由 Go + MyGo 原生性能兜底。",
+    title: "顺手，更值得托付。",
+    description: "搜索、命令、分屏、Git 与跨会话撤销融为一体，三端性能始终如一。",
     cards: [
       {
-        tag: "⌘K / SEARCH",
-        title: "Quick Jump 与可选语义搜索",
-        description:
-          "/ 目录、# 标签、? 正文、@all 跨设备联邦搜索与 $ 命令；可选接入 Ollama / OpenAI 兼容 Embedding，失败自动回退关键词。",
+        tag: "QUICK JUMP",
+        title: "一框直达一切",
+        description: "⌘K 搜索目录、标签、正文、跨设备文件，并支持可选本地语义检索。",
         href: "/features/#workflow",
       },
       {
-        tag: "$ EXEC",
-        title: "$ 命令面板",
-        description:
-          "在当前本机或 SSH 目录执行命令，流式输出到只读标签页并存为可复用工具动作，经过策略门确认与审计。",
+        tag: "$ COMMAND",
+        title: "随时就地执行命令",
+        description: "在当前本机或 SSH 目录直接运行命令，流式查看结果并存为快捷动作。",
         href: "/features/#workflow",
       },
       {
         tag: "LAYOUT",
-        title: "四窗格分屏 · 工作区 · 暂存区",
-        description:
-          "单窗口最多 4 个独立目录窗格与预览分屏；Workspaces 汇聚跨主机虚拟目录，底部暂存区跨设备收集文件。",
+        title: "多窗格、工作区与暂存区",
+        description: "最多四窗格自由对照，跨主机汇聚虚拟工作区，底部暂存区随手集结文件。",
         href: "/features/#workflow",
       },
       {
-        tag: "GIT",
-        title: "Dev Mode",
-        description:
-          "打开 Git 仓库自动切换树形视图与右侧 Dev 侧栏，一处管理分支、worktree、Changes diff 与 GitHub PR。",
+        tag: "DEV MODE",
+        title: "专为代码仓库优化",
+        description: "打开 Git 目录自动切换树形视图，一处查看分支、worktree、变更与 PR。",
         href: "/features/#workflow",
       },
       {
         tag: "ROLLBACK",
-        title: "跨会话回滚与 Compare / Apply",
-        description:
-          "持久化操作时间线支持跨会话撤销；传输限速校验与 Compare / Apply 引擎明确区分强内容哈希与弱 size+mtime。",
+        title: "每一步都能反悔",
+        description: "持久化操作时间线支持跨会话撤销，传输与同步自带校验保护。",
         href: "/features/#trust",
       },
       {
-        tag: "TRUST",
-        title: "共享策略审计与系统集成",
-        description:
-          "MCP、命令执行、Sync 与回滚共用 operation_logs；Finder 标签、剪贴板互通、系统钥匙串与 iCloud CloudOnly 保护。",
+        tag: "PRIVACY",
+        title: "统一审计与隐私边界",
+        description: "密钥托管系统钥匙串，全操作统一审计，不静默下载 iCloud 云端文件。",
         href: "/features/#trust",
       },
     ],
-    perfEyebrow: "NATIVE GPU · 跨平台实测",
-    perfTitle: "三端一致，性能有门禁。",
-    perfSubtitle:
-      "同一台 Apple M1 Pro 宿主机真机与虚拟机实测；每次改动由 perf-gate CI 守门。",
-    perfColumns: ["macOS arm64", "Ubuntu 26.04 arm64", "Windows 11 arm64"],
+    perfTitle: "快，是三端的默认表现。",
+    perfSubtitle: "Go + MyGo 原生构建，全平台热点指标持续受 CI 门禁守卫。",
+    perfColumns: ["macOS", "Linux", "Windows"],
     perfRows: [
-      { metric: "10k 目录启动首帧", macos: "157–178 ms", linux: "144 ms", windows: "140–238 ms" },
-      { metric: "10k 目录加载", macos: "~20–22 ms", linux: "17.9 ms", windows: "17.1–46.4 ms" },
+      { metric: "万级目录启动首帧", macos: "157–178 ms", linux: "144 ms", windows: "140–238 ms" },
+      { metric: "万级目录加载", macos: "~20–22 ms", linux: "17.9 ms", windows: "17.1–46.4 ms" },
       { metric: "PDF 热缓存打开", macos: "0.36–0.50 s", linux: "93 ms", windows: "353 ms" },
-      { metric: "Excel 10k 行首次视图", macos: "47–50 ms", linux: "48.9 ms", windows: "54.9 ms" },
-      { metric: "20 万路径模糊搜索", macos: "9.6–9.7 ms", linux: "9.63 ms", windows: "9.63 ms" },
+      { metric: "Excel 万行首屏", macos: "47–50 ms", linux: "48.9 ms", windows: "54.9 ms" },
+      { metric: "20 万路径搜索", macos: "9.6–9.7 ms", linux: "9.63 ms", windows: "9.63 ms" },
     ],
-    perfEnvironment: "Apple M1 Pro / 32 GB · Go 1.27.4 · 2026-12-26 · CGO_ENABLED=0 单文件 47.9 MiB",
-    perfCta: "查看性能门禁报告",
-    manualCta: "查阅完整功能手册（40+ 项）",
+    perfEnvironment: "Apple M1 Pro 跨平台实测 · 单文件 47.9 MiB",
+    perfCta: "查看完整性能报告",
+    manualCta: "查阅全部功能手册",
   },
 };
 
 const en: HomeCopy = {
   hero: {
     badge: "Sonar 1.0 · Apache-2.0",
-    titleLead: "Every device, cloud and AI.",
-    titleAccent: "One native file window.",
+    titleLead: "Every file.",
+    titleAccent: "One native window.",
     subtitle:
-      "Built natively on GPU with Go + MyGo — zero Electron. Connect local drives, remote hosts and cloud buckets, mount them as OS disks, and expose files safely to AI agents.",
+      "Unite local drives, remote hosts and cloud storage. Mount them as native disks and share safely with AI — powered by native GPU rendering.",
     downloadCta: "Download Sonar 1.0",
-    featuresCta: "Explore all features",
-    mcpLink: "AI Gateway (MCP)",
+    featuresCta: "All features",
+    mcpLink: "AI Gateway",
     installTabs: [
       {
         id: "macos",
         label: "macOS",
         command:
           "curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash",
-        note: "Apple Silicon / Intel · Developer ID signed & notarized",
+        note: "Apple Silicon / Intel · Notarized",
         isShell: true,
       },
       {
         id: "linux",
         label: "Linux",
         command: "tar -xzf Sonar-<version>-linux-<arch>.tar.gz && ./install.sh --with-daemon",
-        note: "GTK 3 · fuse3 for Mount · optional systemd --user daemon",
+        note: "GTK 3 · Optional systemd daemon",
         isShell: true,
       },
       {
         id: "windows",
         label: "Windows",
         command: "Sonar-<version>-windows-<arch>-setup.exe",
-        note: "Per-user installer or portable .zip, both with sonar-cli.exe · SignPath signed",
+        note: "Installer or portable .zip · Includes sonar-cli.exe",
         isShell: false,
       },
     ],
-    windowsDownloadLink: "Go to installer downloads",
+    windowsDownloadLink: "Download",
     telemetry: [
       { value: "~180 ms", label: "Cold start" },
-      { value: "~137 MiB", label: "Idle RSS" },
-      { value: "9.6 ms", label: "200k-path search p50" },
+      { value: "~137 MiB", label: "Idle memory" },
+      { value: "9.6 ms", label: "200k-path search" },
       { value: "47.9 MiB", label: "Single binary" },
       { value: "0", label: "Built-in WebViews" },
     ],
-    telemetryNote: "Measured on Apple M1 Pro / macOS 27.3.1 / Go 1.27.4 · guarded by perf-gate CI",
+    telemetryNote: "Measured on Apple M1 Pro · Built natively on GPU with Go + MyGo",
     protocols: [
       "SSH / SFTP",
       "SMB 2 / 3",
       "WebDAV",
-      "AWS S3 / R2 / OSS / COS / Kodo / TOS",
+      "S3 / R2 / OSS / COS / Kodo / TOS",
       "rclone.conf",
       "Sonar Connect",
       "MCP Gateway",
       "macOS FSKit",
       "Windows WinFsp",
       "Linux FUSE3",
-      "Android 13+ · iOS 17+",
+      "Android · iOS",
     ],
     stageTabs: [
       { id: "workspace", label: "Workspace" },
       { id: "mount", label: "Native Mount" },
-      { id: "mcp", label: "MCP Gateway" },
+      { id: "mcp", label: "AI Gateway" },
       { id: "quickjump", label: "Quick Jump" },
     ],
     stageUi: {
@@ -786,35 +737,32 @@ const en: HomeCopy = {
       files: "prod-eu-1 / release",
       preview: "Native preview",
       mountTitle: "Native OS Disk Mounts",
-      mountHint: "S3 and Sonar Connect behave like local volumes across Finder, terminals and apps",
+      mountHint: "Read and write S3 and Sonar Connect straight from any app or terminal",
       mcpTitle: "MCP Local Policy Guard · operation_logs",
-      quickJumpPlaceholder: "Type / folders, # tags, ? content or semantic, @all hosts, $ command...",
-      quickJumpHint: "Select a prefix to switch mode",
+      quickJumpPlaceholder: "Type / folders, # tags, ? content, @all hosts, $ command...",
+      quickJumpHint: "Switch prefix",
     },
   },
   access: {
-    eyebrow: "01 / Unified Access",
-    title: "Local, remote, cloud and mobile — one entry.",
+    title: "Every device. One place.",
     description:
-      "One sidebar, one system keychain and one search pipeline. Open remote folders just like local drives.",
+      "Local folders, servers, NAS, cloud buckets and phones — united in one sidebar that feels completely local.",
     tabs: [
       {
         id: "remote",
         label: "Remote hosts",
-        headline: "SSH / SFTP, SMB2/3 and WebDAV under one host model.",
-        summary: "Import ~/.ssh/config in seconds. Pure Go with zero CGO; secrets stay in your OS keychain.",
         points: [
           {
-            title: "Production-ready SSH",
-            description: "Multi-hop ProxyJump, known_hosts SHA256 verification, mismatch alerts and keychain passphrases.",
+            title: "Effortless SSH",
+            description: "Import ~/.ssh/config and multi-hop hosts with OS keychain security.",
           },
           {
-            title: "Pure-Go SMB & WebDAV",
-            description: "SMB2/3 read, write, rename and delete; WebDAV over HTTP/HTTPS with Basic or Bearer auth.",
+            title: "Native SMB & WebDAV",
+            description: "Browse and edit LAN NAS and WebDAV shares with zero extra setup.",
           },
           {
-            title: "Shared host workflow",
-            description: "Unified add modal, capability downgrade reporting, host badges and auto-reconnect.",
+            title: "One unified flow",
+            description: "Manage every host from a single dialog with instant reconnect.",
           },
         ],
         canvasTitle: "Locations & Devices · Network Hosts",
@@ -824,45 +772,43 @@ const en: HomeCopy = {
             name: "~/Projects",
             kind: "LOCAL",
             state: "READY",
-            detail: "Local index + FSEvents watcher · ~20 ms 10k-entry directory load",
+            detail: "Local folder · instant response",
           },
           {
             name: "prod-eu-1",
             kind: "SSH / SFTP",
             state: "DIRECT",
-            detail: "Imported from ~/.ssh/config · 2-hop ProxyJump · known_hosts SHA256 verified",
+            detail: "Imported from ~/.ssh/config · fingerprint verified",
           },
           {
             name: "studio-nas",
             kind: "SMB 3",
             state: "READY",
-            detail: "Pure-Go SMB2/3 client · credentials stored in OS keychain",
+            detail: "LAN NAS · credentials stored in OS keychain",
           },
           {
             name: "docs.example",
             kind: "WEBDAV",
             state: "READY",
-            detail: "HTTPS Bearer auth · native preview and in-place editing",
+            detail: "HTTPS auth · native preview and in-place editing",
           },
         ],
       },
       {
         id: "storage",
         label: "Object storage",
-        headline: "Six major cloud presets plus any custom S3.",
-        summary: "Preview, upload, guard writes and copy share links without switching to cloud consoles.",
         points: [
           {
-            title: "Built-in presets",
-            description: "AWS S3, Cloudflare R2, Alibaba OSS, Tencent COS, Qiniu Kodo, Volcengine TOS and MinIO / Ceph.",
+            title: "Major cloud presets",
+            description: "S3, R2, OSS, COS, Kodo, TOS plus any custom S3 endpoint.",
           },
           {
-            title: "Conditional writes & links",
-            description: "If-Match / If-None-Match guards prevent clobbering; copy public or temporary URLs in one click.",
+            title: "Safe writes & sharing",
+            description: "Conditional writes prevent clobbering; copy share links in one click.",
           },
           {
-            title: "rclone.conf import",
-            description: "Preview and import S3-family, SFTP, SMB and WebDAV remotes with secrets saved to the keychain.",
+            title: "Import from rclone",
+            description: "Bring in existing rclone.conf remotes cleanly in seconds.",
           },
         ],
         canvasTitle: "Locations & Devices · Object Storage",
@@ -872,25 +818,25 @@ const en: HomeCopy = {
             name: "media-2026",
             kind: "AWS S3",
             state: "READY",
-            detail: "Conditional writes (ETag If-Match) · ready for native OS Mount",
+            detail: "Conditional writes enabled · ready for native OS Mount",
           },
           {
             name: "static-cdn",
             kind: "CLOUDFLARE R2",
             state: "READY",
-            detail: "One-click public and presigned temporary URLs · zero extra proxy",
+            detail: "One-click public and temporary share links",
           },
           {
             name: "assets-cn",
             kind: "ALIYUN OSS",
             state: "READY",
-            detail: "Imported from rclone.conf · credentials migrated to OS keychain",
+            detail: "Imported from rclone.conf · secrets stored in keychain",
           },
           {
             name: "archive-cold",
             kind: "VOLCENGINE TOS",
             state: "READ ONLY",
-            detail: "Read-only policy · streamed Range preview for large remote PDFs & video",
+            detail: "Read-only archive · streamed remote preview",
             readonly: true,
           },
         ],
@@ -898,20 +844,18 @@ const en: HomeCopy = {
       {
         id: "connect",
         label: "Sonar Connect",
-        headline: "Pair via QR or link. LAN direct, relay fallback.",
-        summary: "No cables or port forwarding. Android 13+ and iOS 17+ join cleanly as read-only endpoints.",
         points: [
           {
-            title: "Same-LAN mTLS direct",
-            description: "Prefers encrypted direct LAN transfers and falls back automatically to official or self-hosted relays.",
+            title: "Pair in seconds",
+            description: "Scan a QR code or paste a link — no cables or port forwarding.",
           },
           {
-            title: "Mobile read-only boundary",
-            description: "Android APK and iOS TestFlight endpoints stay read-only with instantly revocable folder scope.",
+            title: "Fast LAN direct",
+            description: "Encrypted direct LAN transfers with seamless relay fallback.",
           },
           {
-            title: "Resilient reconnect",
-            description: "Mobile shares restore automatically after restarts; clicking an offline peer reconnects immediately.",
+            title: "Read-only mobile",
+            description: "Android and iOS share endpoints with instantly revocable access.",
           },
         ],
         canvasTitle: "Locations & Devices · Sonar Connect",
@@ -921,71 +865,57 @@ const en: HomeCopy = {
             name: "Studio Mac",
             kind: "MACOS",
             state: "LAN mTLS",
-            detail: "Encrypted LAN direct link · remote browse and OS Mount ready",
+            detail: "Encrypted LAN direct · browse or mount natively",
           },
           {
             name: "Build Box",
             kind: "LINUX DAEMON",
             state: "RELAY",
-            detail: "Relay-backed peer · lightweight path index powers @all search",
+            detail: "Automatic relay · federated cross-device search",
           },
           {
             name: "Pixel 9",
             kind: "ANDROID 13+",
             state: "READ ONLY",
-            detail: "Android share endpoint · auto-resumes after app restart",
+            detail: "Android read-only endpoint · auto-resumes",
             readonly: true,
           },
           {
             name: "iPad Pro",
             kind: "IOS 17+",
             state: "READ ONLY",
-            detail: "iOS TestFlight read-only endpoint · credentials stay local",
+            detail: "iOS TestFlight read-only endpoint · local credentials",
             readonly: true,
           },
         ],
       },
     ],
-    cta: "Read the full access manual",
+    cta: "Explore all access options",
   },
   mount: {
-    eyebrow: "02 / Native OS Mount",
-    title: "Cloud buckets and peers, mounted as native disks.",
+    title: "Cloud storage, as a local disk.",
     description:
-      "Read and write S3 and Sonar Connect straight from Finder, Explorer, terminals and any app. Off by default; never silently overwrites.",
+      "Mount S3 buckets and remote peers straight into Finder, Explorer and terminals.",
     platforms: [
-      {
-        name: "macOS 26+",
-        req: "FSKit extension",
-        note: "Signed & notarized inside Sonar.app; not available on macOS 13–15.",
-      },
-      {
-        name: "Windows 10 / 11",
-        req: "Official WinFsp",
-        note: "Guided setup (at most one UAC, never silent); disabling only unmounts.",
-      },
-      {
-        name: "Linux",
-        req: "fuse3",
-        note: "Pure-Go go-fuse v2; regular users mount and unmount without root.",
-      },
+      { name: "macOS 26+", req: "FSKit", note: "Signed & notarized in app" },
+      { name: "Windows 10 / 11", req: "WinFsp", note: "Guided setup in Settings" },
+      { name: "Linux", req: "fuse3", note: "Rootless user mounts" },
     ],
     highlights: [
       {
-        title: "Copy-on-write local staging",
-        description: "Commits on fsync / flush / close / unmount with 1 GiB default quota and crash-leftover recovery.",
+        title: "Staged writes, safe recovery",
+        description: "Writes stage locally before commit and recover cleanly from crashes.",
       },
       {
-        title: "Explicit conflict protection",
-        description: "Connect checks mtime; S3 uses ETag conditional writes or HEAD pre-check and fails explicitly on conflict.",
+        title: "Never silently overwrites",
+        description: "Checks remote versions before committing and reports conflicts clearly.",
       },
       {
-        title: "Cached reads & full CLI",
-        description: "Metadata and chunked range caches with read-ahead; Settings and `sonar mount` share one engine.",
+        title: "Off by default",
+        description: "Enable only when needed via Settings or the sonar mount CLI.",
       },
     ],
     cliTitle: "Terminal · sonar mount",
-    cliMeta: "SELECT COMMAND",
     cliItems: [
       {
         id: "doctor",
@@ -1027,46 +957,43 @@ const en: HomeCopy = {
         ],
       },
     ],
-    limits:
-      "Supports S3 and Sonar Connect / Daemon only; S3 rename/move returns ENOTSUP; read-only peers stay read-only; not provided on Android / iOS.",
-    cta: "Read the Mount guide",
+    limits: "Supports S3 and Sonar Connect / Daemon; desktop only.",
+    cta: "Read Mount docs",
   },
   mcp: {
-    eyebrow: "03 / Secure AI Gateway (MCP)",
-    title: "Give AI access to every file — on your terms.",
+    title: "AI access, on your terms.",
     description:
-      "Claude Code, Codex CLI, Cursor and Claude Desktop read authorized hosts, NAS and cloud buckets over standard MCP while Sonar enforces policy and audit.",
+      "Connect your favorite AI tools to every authorized file. Read-only by default, sensitive paths blocked, every call audited.",
     flow: {
-      clientsLabel: "AI clients",
+      clientsLabel: "AI tools",
       clients: ["Claude Code", "Codex CLI", "Cursor", "Claude Desktop"],
-      guardLabel: "SONAR MCP GATEWAY",
-      guardTitle: "Off by default · Read-only · Local IPC",
-      guardSummary: "Normalizes symlinks, enforces the 8-category sensitive-path denylist before allowlists, and logs every call locally.",
-      sourcesLabel: "Authorized storage",
-      sources: ["Local", "SSH", "SMB", "WebDAV", "Object storage", "Connect", "Mobile"],
+      guardLabel: "SONAR MCP",
+      guardTitle: "Read-only · Local guard",
+      guardSummary: "Per-folder grants, automatic credential blocking and local audit logs.",
+      sourcesLabel: "Authorized files",
+      sources: ["Local", "SSH", "SMB", "WebDAV", "S3", "Connect", "Mobile"],
     },
     guarantees: [
       {
-        title: "8-category hardcoded denylist",
-        description: "Blocks ~/.ssh, cloud creds, keychains, .env and private keys before allowlists; only Sonar control plane can never be exempted via denylist_exceptions.",
+        title: "Off & read-only by default",
+        description: "Grant exact devices and folders — nothing more.",
       },
       {
-        title: "Local-only transport",
-        description: "0600 Unix Socket or Windows Named Pipe; optional loopback HTTP binds 127.0.0.1 and checks Host, Origin and Bearer.",
+        title: "Sensitive paths blocked",
+        description: "Keys, credentials, keychains and system folders stay protected.",
       },
       {
-        title: "6 tools / 4 resources · Budgeted reads",
-        description: "Multi-format reads obey byte, line and page budgets, tag results as untrusted_content, and skip CloudOnly auto-downloads.",
+        title: "Local-only & audited",
+        description: "No public ports; every allow and deny is logged locally.",
       },
       {
-        title: "Desktop-free headless mode",
-        description: "--when-closed supports launch, headless and error for seamless desktop or Linux server workflows.",
+        title: "One-click client setup",
+        description: "Built-in setup for major AI clients plus headless mode.",
       },
     ],
-    commandLabel: "MCP QUICK START",
+    commandLabel: "Quick start",
     command: "sonar mcp --when-closed=launch",
     auditTitle: "Local Audit Stream · operation_logs",
-    auditMeta: "source=mcp",
     auditFilters: [
       { id: "all", label: "All" },
       { id: "ALLOW", label: "Allow" },
@@ -1101,17 +1028,16 @@ const en: HomeCopy = {
         result: "ALLOW",
         tool: "sonar_space_stage",
         target: "s3-media:/drafts/v1.pdf",
-        detail: "reference only · source untouched",
+        detail: "reference only",
       },
     ],
-    cta: "Open the /mcp setup guide",
-    docsCta: "Security & config docs",
+    cta: "Open /mcp setup guide",
+    docsCta: "Security model",
   },
   preview: {
-    eyebrow: "04 / 100% Native Preview & Edit",
-    title: "All-native rendering. Zero built-in WebViews.",
+    title: "All-native preview. Zero WebView.",
     description:
-      "Every built-in preview and editor is painted natively on GPU with MyGo. PDF uses embedded PDFium (WebAssembly) — never a browser engine.",
+      "Documents, sheets, PDFs, code, images and media — rendered directly on GPU without launching a browser engine.",
     markdownModes: [
       { id: "preview", label: "Preview" },
       { id: "wysiwyg", label: "WYSIWYG" },
@@ -1121,14 +1047,14 @@ const en: HomeCopy = {
       {
         id: "markdown",
         label: "Markdown",
-        engine: "MYGO NATIVE · 3-STATE",
+        engine: "NATIVE 3-STATE",
         fileName: "README.md",
-        headline: "Preview, WYSIWYG and source in three native states.",
-        summary: "Edit regular GFM richly while complex blocks stay editable source boxes — no page scripts execute.",
+        headline: "Preview, WYSIWYG and source in one view.",
+        summary: "Smooth native typography with safe handling of complex blocks and zero scripts.",
         facts: [
-          "Preview supports GFM tables, tasks, callouts, footnotes and collapsible frontmatter",
-          "Math renders TeX source and Mermaid shows a highlighted code block with lossless round-trip checks",
-          "MDX, reference links or >256 KB docs fall back cleanly to the native source editor",
+          "Full support for GFM tables, tasks, callouts and outline",
+          "Math renders TeX source; Mermaid renders highlighted code",
+          "Complex or large docs fall back cleanly to native source",
         ],
       },
       {
@@ -1136,148 +1062,139 @@ const en: HomeCopy = {
         label: "PDF",
         engine: "PDFIUM WASM",
         fileName: "release-plan.pdf",
-        headline: "Embedded PDFium (WebAssembly) direct draw.",
-        summary: "Streams large remote PDFs over HTTP Range without waiting for full download.",
+        headline: "Instant local opens. Streamed remote PDFs.",
+        summary: "Powered by embedded PDFium — never a WebView.",
         facts: [
-          "Unembedded CJK fonts, thumbnails, outline, full-text search and text copy",
-          "Zoom, dark invert and password prompts for encrypted PDFs",
-          "Background cache warm-up opens warm PDFs in ~0.4 s",
+          "CJK fonts, full-text search and text copy built in",
+          "Thumbnails, outline, dark invert and encrypted PDFs",
+          "Streams large remote files on demand",
         ],
       },
       {
         id: "office",
         label: "Word / Excel",
-        engine: "NATIVE LAYOUT & GRID",
+        engine: "NATIVE OFFICE",
         fileName: "metrics.xlsx",
-        headline: "Native Word layout and virtual-grid Excel.",
-        summary: "Lazy per-sheet parsing makes 10k-row workbooks instant alongside virtualized CSV / TSV.",
+        headline: "10k-row sheets stay effortless.",
+        summary: "Native document layout and virtualized grids built for speed.",
         facts: [
-          "Word paragraphs, nested tables, images, collapsed-by-default outline, search and zoom",
-          "Excel multi-sheet, sort/filter, frozen header, merged cells and TSV copy",
-          "Virtualized CSV / TSV scrolling, sorting, filtering and column resize",
+          "Native Word layout, nested tables, outline and search",
+          "Multi-sheet Excel with sort, filter, frozen headers and copy",
+          "Smooth virtualized CSV / TSV browsing",
         ],
       },
       {
         id: "image",
         label: "Image Editor",
-        engine: "NATIVE IMAGE EDITOR",
+        engine: "NATIVE IMAGE",
         fileName: "hero.png",
-        headline: "Fast preview plus a standalone native image editor.",
-        summary: "Edit directly without launching heavy apps while preserving EXIF / ICC metadata.",
+        headline: "Fast viewing. Built-in editing.",
+        summary: "Standalone native image editor that preserves EXIF / ICC.",
         facts: [
-          "Preview supports zoom, pan, rotate, 1:1 and two-stage clarity loading",
-          "Standalone editor supports rotate, flip, crop, resize, convert and compress",
-          "Undo / redo and Save As with zero WebView overhead",
+          "Zoom, pan, rotate, 1:1 and two-stage clarity preview",
+          "Crop, flip, resize, convert and compress natively",
+          "Undo, redo and Save As",
         ],
       },
       {
         id: "media",
         label: "Audio / Video",
-        engine: "NATIVE MEDIA PLAYER",
+        engine: "NATIVE MEDIA",
         fileName: "field-recording.wav",
-        headline: "Native local and remote stream playback.",
-        summary: "Chunked remote Range streams with automatic temporary-download fallback when needed.",
+        headline: "Play local and cloud media immediately.",
+        summary: "Native streaming playback with speed control and shortcuts.",
         facts: [
-          "Seek, playback speed, volume / mute, fullscreen and keyboard shortcuts",
-          "Native audio decoding over cached remote range streams",
-          "512 KiB Range video streaming delivered to native system playback",
+          "Seek, playback speed, volume and fullscreen shortcuts",
+          "Chunked streaming for remote files",
+          "Native OS video playback",
         ],
       },
       {
         id: "code",
         label: "Code / JSON",
-        engine: "NATIVE CODE EDITOR",
+        engine: "NATIVE EDITOR",
         fileName: "config.toml",
-        headline: "Edit locally or remotely with no 4 MiB ceiling.",
-        summary: "Dozens of languages and configs across local, SSH, SMB, WebDAV and object storage.",
+        headline: "Edit locally or remotely, right in place.",
+        summary: "Dozens of languages and configs with no 4 MiB ceiling.",
         facts: [
-          "Syntax highlighting, line numbers, bracket match, search and native JSON format / minify",
-          "Preserves BOM / CRLF and warns on external edits before saving",
-          "No legacy 4 MiB file-size cap",
+          "Syntax highlighting, search and JSON format / minify",
+          "Preserves encoding and warns on external edits",
+          "Save directly back to SSH, NAS or cloud storage",
         ],
       },
       {
         id: "archive",
         label: "Archives",
-        engine: "MULTI-COLUMN ARCHIVE",
+        engine: "MULTI-COLUMN",
         fileName: "release-1.0.tar.gz",
-        headline: "Browse archives in columns without extracting.",
-        summary: "Inspect .zip, .tar.gz, .7z and .rar like folders and extract only what you need.",
+        headline: "Browse archives without extracting.",
+        summary: "Inspect archive contents in columns and extract only what you need.",
         facts: [
-          "Consistent multi-column browsing for local and remote archives",
-          "Read-only WeChat .dat previews for images, audio and video",
-          "Extensible via third-party plugins and config.toml CLI adapters",
+          "Multi-column browsing for .zip, .tar.gz, .7z and .rar",
+          "Read-only WeChat .dat previews",
+          "Extensible via third-party plugins and CLI adapters",
         ],
       },
     ],
     webviewNote:
-      "Windows WebView2 Runtime and Linux WebKitGTK 4.1 are used only for optional third-party HTML preview plugins; built-in previews and editing do not depend on them.",
-    cta: "See every format & capability boundary",
+      "Built-in previews use zero WebView; optional third-party HTML plugins may use WebView2 / WebKitGTK 4.1.",
+    cta: "See all formats & details",
   },
   workbench: {
-    eyebrow: "05 / Workbench & Native Speed",
-    title: "Built for cross-machine speed. Designed to be trusted.",
+    title: "Fast to work. Safe to trust.",
     description:
-      "Locate, execute, arrange and undo across machines in one cohesive workspace backed by measured Go + MyGo performance.",
+      "Search, commands, splits, Git and cross-session undo — built for speed and consistent across every desktop.",
     cards: [
       {
-        tag: "⌘K / SEARCH",
-        title: "Quick Jump & optional semantic search",
-        description:
-          "/ folders, # tags, ? contents, @all federated search and $ commands; optional local Ollama / OpenAI-compatible embeddings with keyword fallback.",
+        tag: "QUICK JUMP",
+        title: "One bar to find anything",
+        description: "Press ⌘K to jump to folders, tags, contents, remote hosts or local semantic matches.",
         href: "/features/#workflow",
       },
       {
-        tag: "$ EXEC",
-        title: "$ Command Panel",
-        description:
-          "Run commands in the current local or SSH folder, stream output to a read-only tab and save reusable tool actions behind policy confirmation and audit.",
+        tag: "$ COMMAND",
+        title: "Run commands in place",
+        description: "Execute on local or SSH directories, stream output live and save reusable actions.",
         href: "/features/#workflow",
       },
       {
         tag: "LAYOUT",
-        title: "4-pane splits · Workspaces · Staging",
-        description:
-          "Up to four independent panes plus split preview; gather cross-host items in Workspaces and stage transfers in the bottom grid.",
+        title: "Splits, Workspaces & Staging",
+        description: "Compare up to four panes, group cross-host folders and stage files effortlessly.",
         href: "/features/#workflow",
       },
       {
-        tag: "GIT",
-        title: "Dev Mode",
-        description:
-          "Open any Git repo for tree view, hidden files and a Dev sidebar covering branches, worktrees, Changes diffs and GitHub PRs.",
+        tag: "DEV MODE",
+        title: "Made for Git repositories",
+        description: "Automatic tree view and Dev sidebar for branches, worktrees, diffs and PRs.",
         href: "/features/#workflow",
       },
       {
         tag: "ROLLBACK",
-        title: "Cross-session rollback & Compare / Apply",
-        description:
-          "Persistent operation timeline with cross-session undo; checksummed transfers and Compare / Apply distinguish strong hashes from weak size+mtime.",
+        title: "Undo across sessions",
+        description: "Persistent operation timeline lets you review and roll back moves, deletes and syncs.",
         href: "/features/#trust",
       },
       {
-        tag: "TRUST",
-        title: "Shared policy, audit & OS integration",
-        description:
-          "MCP, Exec, Sync and rollback share operation_logs; native Finder tags, clipboard bridge, OS keychain and iCloud CloudOnly protection.",
+        tag: "PRIVACY",
+        title: "Unified audit & privacy",
+        description: "OS keychain secrets, unified logs and strict protection for CloudOnly iCloud files.",
         href: "/features/#trust",
       },
     ],
-    perfEyebrow: "NATIVE GPU · MEASURED ACROSS OS",
-    perfTitle: "Consistent on all three desktops. Guarded by CI.",
-    perfSubtitle:
-      "Measured on the same Apple M1 Pro host (native + VMs) and continuously checked by perf-gate.",
-    perfColumns: ["macOS arm64", "Ubuntu 26.04 arm64", "Windows 11 arm64"],
+    perfTitle: "Fast on every desktop.",
+    perfSubtitle: "Native Go + MyGo performance guarded continuously by CI.",
+    perfColumns: ["macOS", "Linux", "Windows"],
     perfRows: [
-      { metric: "10k-dir startup first frame", macos: "157–178 ms", linux: "144 ms", windows: "140–238 ms" },
+      { metric: "10k-dir first frame", macos: "157–178 ms", linux: "144 ms", windows: "140–238 ms" },
       { metric: "10k-dir load", macos: "~20–22 ms", linux: "17.9 ms", windows: "17.1–46.4 ms" },
       { metric: "Warm PDF open", macos: "0.36–0.50 s", linux: "93 ms", windows: "353 ms" },
-      { metric: "Excel 10k-row first view", macos: "47–50 ms", linux: "48.9 ms", windows: "54.9 ms" },
-      { metric: "200k-path fuzzy search", macos: "9.6–9.7 ms", linux: "9.63 ms", windows: "9.63 ms" },
+      { metric: "Excel 10k-row view", macos: "47–50 ms", linux: "48.9 ms", windows: "54.9 ms" },
+      { metric: "200k-path search", macos: "9.6–9.7 ms", linux: "9.63 ms", windows: "9.63 ms" },
     ],
-    perfEnvironment: "Apple M1 Pro / 32 GB · Go 1.27.4 · 2026-12-26 · 47.9 MiB CGO_ENABLED=0 binary",
-    perfCta: "Read perf-gate benchmarks",
-    manualCta: "Open the full feature manual (40+ items)",
+    perfEnvironment: "Measured on Apple M1 Pro · 47.9 MiB single binary",
+    perfCta: "Read benchmark report",
+    manualCta: "Open full feature manual",
   },
 };
 
