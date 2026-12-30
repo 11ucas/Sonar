@@ -173,14 +173,6 @@ classify_path() {
       ;;
   esac
 
-  # README media is content-hashed into the website asset manifest.
-  case "$path" in
-    docs/readme/*)
-      enable website
-      return 0
-      ;;
-  esac
-
   # Documentation, changesets and repo metadata never build or test a platform.
   case "$path" in
     *.md|docs/*|.changesets/*|.agents/*|.cursor/*|.gitignore|.gitattributes|LICENSE|skills-lock.json)

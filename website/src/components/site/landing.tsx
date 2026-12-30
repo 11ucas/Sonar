@@ -2,16 +2,14 @@
 
 import Footer from "@/components/navigation/footer";
 import { Navbar } from "@/components/navigation/navbar";
-import { ConnectSection } from "./connect-section";
-import { DeviceHubSection } from "./device-hub-section";
+import { AccessSection } from "./access-section";
 import { Hero } from "./hero";
 import { InstallSection } from "./install-section";
 import { McpSection } from "./mcp-section";
-import { MoreCapabilities } from "./more-capabilities";
-import { NativeSection } from "./native-section";
+import { MountSection } from "./mount-section";
 import { PreviewEditSection } from "./preview-edit-section";
 import { QuickJump } from "./quick-jump";
-import { SplitSection } from "./split-section";
+import { WorkbenchSection } from "./workbench-section";
 
 export function Landing() {
   return (
@@ -19,13 +17,11 @@ export function Landing() {
       <Navbar />
       <main id="top" className="flex-1">
         <Hero />
-        <DeviceHubSection />
+        <AccessSection />
+        <MountSection />
         <McpSection />
         <PreviewEditSection />
-        <SplitSection />
-        <ConnectSection />
-        <NativeSection />
-        <MoreCapabilities />
+        <WorkbenchSection />
         <InstallSection />
       </main>
       <Footer />
