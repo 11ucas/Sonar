@@ -8,6 +8,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 REPO="${GITHUB_REPOSITORY:?}"
 TODAY="$(TZ=Asia/Shanghai date +%F)"
+MAX_RELEASE_GATE_ATTEMPTS="${MAX_RELEASE_GATE_ATTEMPTS:-4}"
+
+# shellcheck source=packaging/release-retry.sh
+source "$ROOT/packaging/release-retry.sh"
 
 git fetch origin --tags --force --quiet
 
@@ -135,18 +139,25 @@ gh pr edit "$PR_NUMBER" --repo "$REPO" --body-file "$BODY_FILE" >/dev/null
 rm -f "$BODY_FILE"
 
 # The push above uses GITHUB_TOKEN, which does not start push workflows.
-# Dispatch release-gate.yml on release/next and mirror the required statuses onto SHA.
-gh workflow run release-gate.yml --repo "$REPO" --ref release/next \
-  -f release_issue="$RELEASE_ISSUE" \
-  -f pr_number="$PR_NUMBER"
+# Dispatch release-gate.yml on release/next, retry transient runner failures
+# incrementally with `gh run rerun --failed`, and mirror the final statuses.
+dispatch_gate_for_pr() {
+  local previous_run_id="${1:-}" new_id=""
+  gh workflow run release-gate.yml --repo "$REPO" --ref release/next \
+    -f release_issue="$RELEASE_ISSUE" \
+    -f pr_number="$PR_NUMBER" >/dev/null
+  for _ in $(seq 1 30); do
+    new_id="$(gh run list --repo "$REPO" --workflow release-gate.yml --branch release/next --commit "$SHA" --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+    if [[ -n "$new_id" && "$new_id" != "$previous_run_id" ]]; then
+      printf '%s\n' "$new_id"
+      return 0
+    fi
+    sleep 5
+  done
+  return 1
+}
 
-run_id=""
-for _ in $(seq 1 30); do
-  run_id="$(gh run list --repo "$REPO" --workflow release-gate.yml --branch release/next --commit "$SHA" --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
-  [[ -n "$run_id" ]] && break
-  sleep 5
-done
-if [[ -z "$run_id" ]]; then
+if ! run_id="$(dispatch_gate_for_pr)"; then
   echo "Release Gate run for $SHA did not start." >&2
   exit 1
 fi
@@ -158,7 +169,36 @@ for context in test-and-build connectivity macos-native-tags pr-gate release-gat
     -f description="Release Gate running" >/dev/null
 done
 
-gh run watch "$run_id" --repo "$REPO" --exit-status || true
+dispatches=1
+while :; do
+  gh run watch "$run_id" --repo "$REPO" --exit-status || true
+  conclusion="$(gh run view "$run_id" --repo "$REPO" --json conclusion --jq '.conclusion // "failure"')"
+  if [[ "$conclusion" == "success" ]]; then
+    break
+  fi
+
+  remote_sha="$(git ls-remote origin refs/heads/release/next 2>/dev/null | awk '{print $1}' || true)"
+  if [[ -n "$remote_sha" && "$remote_sha" != "$SHA" ]]; then
+    echo "release/next moved to ${remote_sha:0:7}; stopping superseded Release Gate watcher for ${SHA:0:7}."
+    exit 0
+  fi
+
+  attempt="$(workflow_run_attempt_count "$run_id")"
+  total_attempts=$((dispatches - 1 + attempt))
+  if [[ "$total_attempts" -lt "$MAX_RELEASE_GATE_ATTEMPTS" ]] && workflow_run_failure_is_transient "$run_id"; then
+    echo "Release Gate run $run_id failed transiently (attempt $total_attempts/$MAX_RELEASE_GATE_ATTEMPTS); re-running failed jobs..."
+    if rerun_failed_workflow_run "$run_id"; then
+      continue
+    fi
+    echo "Could not rerun failed jobs for $run_id; dispatching a fresh Release Gate run..."
+    if next_run_id="$(dispatch_gate_for_pr "$run_id")"; then
+      run_id="$next_run_id"
+      dispatches=$((dispatches + 1))
+      continue
+    fi
+  fi
+  break
+done
 
 if ! "$ROOT/packaging/release-gate-status.sh" "$run_id" "$SHA"; then
   exit 1

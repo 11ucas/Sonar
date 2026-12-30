@@ -2,6 +2,12 @@ name: Multi-System E2E
 
 on:
   workflow_call:
+    inputs:
+      skip_macos:
+        description: "Skip e2e-macos when the caller already ran macOS E2E and Spotlight on a consolidated runner"
+        required: false
+        default: false
+        type: boolean
   workflow_dispatch:
 
 permissions:
@@ -27,7 +33,8 @@ jobs:
           SONAR_E2E_BINARY="$BIN" CGO_ENABLED=0 go test -tags=e2e -v -count=1 ./tests/e2e/...
 
   e2e-macos:
-    runs-on: macos-15
+    if: ${{ !inputs.skip_macos }}
+    runs-on: macos-latest
     timeout-minutes: 25
     env:
       CGO_ENABLED: "0"
@@ -38,29 +45,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Package macOS app and run core E2E suite
-        env:
-          SONAR_ALLOW_ADHOC: "1"
-        run: |
-          ./packaging/macos/build-app.sh arm64 0.0.0-e2e
-          BIN="$PWD/dist/macos-arm64/Sonar.app/Contents/MacOS/sonar"
-          SONAR_E2E_BINARY="$BIN" go test -tags=e2e -v -count=1 ./tests/e2e/...
-
-      - name: Verify Spotlight on indexed fixtures
-        run: |
-          IMG="$(mktemp -u /tmp/sonar-spotlight-XXXXXX.dmg)"
-          VOL="/Volumes/SonarSpotlight"
-          cleanup() {
-            hdiutil detach "$VOL" -force >/dev/null 2>&1 || true
-            rm -f "$IMG"
-          }
-          trap cleanup EXIT
-          hdiutil create -size 64m -fs APFS -volname SonarSpotlight "$IMG"
-          hdiutil attach "$IMG" -owners on
-          sudo mdutil -i on "$VOL"
-          sudo mdutil -E "$VOL"
-          sudo mdutil -s "$VOL"
-          SONAR_NATIVE_SEARCH_ROOT="$VOL" go test -v ./internal/search -run '^TestNativeSystemSearch$' -count=1
+      - name: Package macOS app, run core E2E suite, and verify Spotlight
+        run: ./packaging/macos/run-e2e.sh
 
   e2e-windows:
     runs-on: windows-latest

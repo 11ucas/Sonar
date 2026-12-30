@@ -155,7 +155,7 @@ classify_path() {
   # Editing the workflow or these scripts is verified by the fast set below
   # unless the same change also touches real code.
   case "$path" in
-    .github/workflows/*|packaging/ci-areas.sh|packaging/ci-areas_test.sh|packaging/ci-gate.sh|packaging/ci-gate_test.sh|packaging/alpha-command.sh|packaging/alpha-command_test.sh|packaging/alpha-comment.sh|packaging/alpha-comment_test.sh|packaging/release-assets.sh|packaging/release-assets_test.sh|packaging/publish-release.sh|packaging/publish-release_test.sh)
+    .github/workflows/*|packaging/ci-areas.sh|packaging/ci-areas_test.sh|packaging/ci-gate.sh|packaging/ci-gate_test.sh|packaging/alpha-command.sh|packaging/alpha-command_test.sh|packaging/alpha-comment.sh|packaging/alpha-comment_test.sh|packaging/release-assets.sh|packaging/release-assets_test.sh|packaging/publish-release.sh|packaging/publish-release_test.sh|packaging/release-retry.sh|packaging/release-retry_test.sh|packaging/release-schedule.sh|packaging/release-schedule_test.sh|packaging/release-pr.sh|packaging/release-gate-status.sh)
       CI_SCRIPT_SEEN=1
       return 0
       ;;

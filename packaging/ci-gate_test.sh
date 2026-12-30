@@ -47,6 +47,12 @@ expect_fail() {
 
 expect_pass "every area ran"
 
+expect_pass "every area ran (iOS consolidated into macOS)" \
+  IOS_IN_MACOS=true RES_IOS=skipped
+
+expect_pass "iOS-only PR runs standalone ios-unit-tests" \
+  AREA_MACOS=false RES_MACOS=skipped AREA_IOS=true RES_IOS=success IOS_IN_MACOS=false
+
 expect_pass "path-filtered desktop-only PR" \
   RES_MACOS=skipped RES_ANDROID=skipped RES_IOS=skipped \
   AREA_MACOS=false AREA_ANDROID=false AREA_IOS=false
@@ -77,5 +83,11 @@ expect_fail "changes job crashed" RES_CHANGES=failure
 expect_fail "changeset-check failed" RES_CHANGESET=failure
 expect_fail "changeset-check skipped on a feature branch" RES_CHANGESET=skipped
 expect_fail "missing area verdict" AREA_WINDOWS=
+expect_fail "consolidated iOS fails when macOS failed" \
+  IOS_IN_MACOS=true RES_MACOS=abandoned RES_IOS=skipped
+expect_fail "consolidated iOS fails when standalone ios-unit-tests also ran" \
+  IOS_IN_MACOS=true RES_MACOS=success RES_IOS=success
+expect_fail "consolidated iOS fails when AREA_MACOS is false" \
+  IOS_IN_MACOS=true AREA_MACOS=false RES_MACOS=skipped RES_IOS=skipped
 
 echo "ok"

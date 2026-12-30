@@ -6,7 +6,12 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="${GITHUB_REPOSITORY:?}"
-MAX_RELEASE_GATE_ATTEMPTS="${MAX_RELEASE_GATE_ATTEMPTS:-3}"
+MAX_RELEASE_GATE_ATTEMPTS="${MAX_RELEASE_GATE_ATTEMPTS:-4}"
+MAX_SCHEDULE_GATE_RETRIES="${MAX_SCHEDULE_GATE_RETRIES:-2}"
+MAX_RELEASE_ATTEMPTS="${MAX_RELEASE_ATTEMPTS:-3}"
+
+# shellcheck source=packaging/release-retry.sh
+source "$ROOT/packaging/release-retry.sh"
 
 latest_stable_tag() {
   git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true
@@ -71,33 +76,13 @@ dispatch_release_gate() {
   return 1
 }
 
-# A transient failure is one where no real test/build job failed: jobs were
-# cancelled or never started (for example GitHub could not acquire a hosted
-# macOS runner). pr-gate is an aggregate check that mirrors cancelled jobs, so
-# ignore it here.
 release_gate_failure_is_transient() {
-  local run_id="$1" jobs name conclusion transient=0
-  jobs="$(gh run view "$run_id" --repo "$REPO" --json jobs --jq '.jobs[] | [.name, (.conclusion // "none")] | @tsv')" || return 1
-  while IFS=$'\t' read -r name conclusion; do
-    [[ -n "$name" ]] || continue
-    case "${name##* / }" in
-      pr-gate) continue ;;
-    esac
-    case "$conclusion" in
-      cancelled|abandoned|stale|startup_failure|timed_out)
-        transient=1
-        ;;
-      failure)
-        return 1
-        ;;
-    esac
-  done <<< "$jobs"
-  [[ "$transient" -eq 1 ]]
+  workflow_run_failure_is_transient "$@"
 }
 
 verify_release_gate_passed() {
   local sha="$1" pr_num="$2" issue_num="$3"
-  local run_id status conclusion url attempts retried=0 previous_run_id retry_note
+  local run_id status conclusion url runs attempt attempts retried=0 previous_run_id retry_note
 
   run_id="$(latest_gate_run_id "$sha")"
   if [[ -z "$run_id" ]]; then
@@ -127,12 +112,20 @@ verify_release_gate_passed() {
       return 0
     fi
 
-    attempts="$(gate_run_count "$sha" 2>/dev/null || echo 0)"
-    if [[ "$retried" -eq 0 && "$attempts" -lt "$MAX_RELEASE_GATE_ATTEMPTS" ]] && release_gate_failure_is_transient "$run_id"; then
-      echo "Release Gate run $run_id failed transiently (attempt $attempts/$MAX_RELEASE_GATE_ATTEMPTS); retrying..."
+    runs="$(gate_run_count "$sha" 2>/dev/null || echo 1)"
+    [[ "$runs" -ge 1 ]] || runs=1
+    attempt="$(workflow_run_attempt_count "$run_id")"
+    attempts=$((runs - 1 + attempt))
+    if [[ "$retried" -lt "$MAX_SCHEDULE_GATE_RETRIES" && "$attempts" -lt "$MAX_RELEASE_GATE_ATTEMPTS" ]] && release_gate_failure_is_transient "$run_id"; then
+      echo "Release Gate run $run_id failed transiently (attempt $attempts/$MAX_RELEASE_GATE_ATTEMPTS); re-running failed jobs..."
+      if rerun_failed_workflow_run "$run_id"; then
+        retried=$((retried + 1))
+        continue
+      fi
+      echo "Could not rerun failed jobs for Release Gate run $run_id; dispatching a fresh run..."
       previous_run_id="$run_id"
       if run_id="$(dispatch_release_gate "$sha" "$pr_num" "$issue_num" "$previous_run_id")"; then
-        retried=1
+        retried=$((retried + 1))
         continue
       fi
       echo "Could not start a retry for Release Gate run $previous_run_id." >&2
@@ -146,9 +139,9 @@ verify_release_gate_passed() {
   "$ROOT/packaging/release-gate-status.sh" "$run_id" "$sha" >/dev/null || true
   echo "Release Gate run $run_id concluded with: $conclusion ($url)" >&2
   retry_note=""
-  if [[ "$retried" -eq 1 ]]; then
+  if [[ "$retried" -gt 0 ]]; then
     retry_note="
-- 已自动重试：1 次（共 ${attempts} 次尝试）"
+- 已自动重试：${retried} 次（共 ${attempts} 次尝试）"
   fi
   comment_release_issue "$issue_num" "❌ 18:00 自动发版已阻断：Release Gate（全量单测 + 多系统核心 E2E + Pre-version）未通过（结论：\`${conclusion}\`）。
 
@@ -258,29 +251,74 @@ publish_needed() {
   return 0
 }
 
-dispatch_release() {
-  local issue_num="$1" before run_id tag release_url
-  before="$(gh run list --repo "$REPO" --workflow release.yml --branch main --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // 0')" || exit 1
-  gh workflow run release.yml --repo "$REPO" --ref main || exit 1
-  run_id=""
-  for _ in $(seq 1 30); do
+start_release_workflow() {
+  local before run_id="" poll_attempts="${RETRY_POLL_ATTEMPTS:-30}" poll_interval="${RETRY_POLL_INTERVAL:-5}"
+  before="$(gh run list --repo "$REPO" --workflow release.yml --branch main --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // 0')" || return 1
+  gh workflow run release.yml --repo "$REPO" --ref main >/dev/null || return 1
+  for _ in $(seq 1 "$poll_attempts"); do
     run_id="$(gh run list --repo "$REPO" --workflow release.yml --branch main --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
     if [[ -n "$run_id" && "$run_id" != "$before" ]]; then
-      break
+      printf '%s\n' "$run_id"
+      return 0
     fi
-    run_id=""
-    sleep 5
+    if [[ "$poll_interval" -gt 0 ]]; then
+      sleep "$poll_interval"
+    fi
   done
-  if [[ -z "$run_id" ]]; then
+  return 1
+}
+
+watch_release_workflow() {
+  local issue_num="$1"
+  local run_id status conclusion url attempt dispatches=1 retried=0 total_attempts next_run_id retry_note=""
+
+  if ! run_id="$(start_release_workflow)"; then
     comment_release_issue "$issue_num" "❌ 正式版发布失败：未检测到 \`release.yml\` 启动。"
     echo "Release workflow did not start." >&2
-    exit 1
+    return 1
   fi
-  echo "Watching release run $run_id"
-  if ! gh run watch "$run_id" --repo "$REPO" --exit-status; then
-    local url
+
+  while :; do
+    echo "Watching release run $run_id"
+    status="$(gh run view "$run_id" --repo "$REPO" --json status --jq '.status // ""')"
+    if [[ "$status" != "completed" ]]; then
+      gh run watch "$run_id" --repo "$REPO" --exit-status || true
+    fi
+
+    conclusion="$(gh run view "$run_id" --repo "$REPO" --json conclusion --jq '.conclusion // "failure"')"
     url="$(gh run view "$run_id" --repo "$REPO" --json url --jq '.url')"
-    comment_release_issue "$issue_num" "❌ 正式版发布流水线失败：[查看日志](${url})"
+    if [[ "$conclusion" == "success" ]]; then
+      return 0
+    fi
+
+    attempt="$(workflow_run_attempt_count "$run_id")"
+    total_attempts=$((dispatches - 1 + attempt))
+    if [[ "$total_attempts" -lt "$MAX_RELEASE_ATTEMPTS" ]] && workflow_run_failure_is_transient "$run_id"; then
+      echo "Release run $run_id failed transiently (attempt $total_attempts/$MAX_RELEASE_ATTEMPTS); re-running failed jobs..."
+      if rerun_failed_workflow_run "$run_id"; then
+        retried=$((retried + 1))
+        continue
+      fi
+      echo "Could not rerun failed jobs for release run $run_id; dispatching a fresh release run..."
+      if next_run_id="$(start_release_workflow)"; then
+        run_id="$next_run_id"
+        dispatches=$((dispatches + 1))
+        retried=$((retried + 1))
+        continue
+      fi
+    fi
+
+    if [[ "$retried" -gt 0 ]]; then
+      retry_note="（已自动重试 ${retried} 次）"
+    fi
+    comment_release_issue "$issue_num" "❌ 正式版发布流水线失败${retry_note}：[查看日志](${url})"
+    return 1
+  done
+}
+
+dispatch_release() {
+  local issue_num="$1" tag release_url
+  if ! watch_release_workflow "$issue_num"; then
     exit 1
   fi
   git fetch origin main --tags --force --quiet || exit 1
