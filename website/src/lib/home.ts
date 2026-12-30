@@ -120,11 +120,32 @@ export interface PreviewCopy {
   cta: string;
 }
 
+export type WorkbenchStageId =
+  | "splits"
+  | "command"
+  | "workspaces"
+  | "staging"
+  | "devmode"
+  | "rollback";
+
+export interface WorkbenchTabCopy {
+  id: WorkbenchStageId;
+  label: string;
+  badge: "1.0 NEW" | "1.0 REBUILT" | "CORE";
+  canvasTitle: string;
+  canvasMeta: string;
+  headline: string;
+  summary: string;
+  facts: string[];
+}
+
 export interface WorkbenchCopy {
   title: string;
   description: string;
-  cards: Array<{
-    tag: string;
+  tabs: WorkbenchTabCopy[];
+  splitModes: Array<{ id: "dual" | "quad" | "preview"; label: string }>;
+  extras: Array<{
+    badge: "1.0 NEW" | "1.0 REBUILT" | "CORE";
     title: string;
     description: string;
     href: string;
@@ -614,43 +635,122 @@ const zh: HomeCopy = {
     cta: "查看全部格式与细节",
   },
   workbench: {
-    title: "顺手，更值得托付。",
-    description: "搜索、命令、分屏、Git 与跨会话撤销融为一体，三端性能始终如一。",
-    cards: [
+    title: "跨机器工作台，顺手更值得托付。",
+    description: "分屏、命令、工作区、暂存区、Git 与跨会话撤销融为一体，多机切换如在同一台电脑。",
+    splitModes: [
+      { id: "dual", label: "双窗格" },
+      { id: "quad", label: "四窗格" },
+      { id: "preview", label: "对照预览" },
+    ],
+    tabs: [
       {
-        tag: "QUICK JUMP",
-        title: "一框直达一切",
-        description: "⌘K 搜索目录、标签、正文、跨设备文件，并支持可选本地语义检索。",
+        id: "splits",
+        label: "自由分屏",
+        badge: "CORE",
+        canvasTitle: "Sonar · 多标签与自由分屏",
+        canvasMeta: "UP TO 4 PANES",
+        headline: "最多四个独立窗格，随手拖边分屏。",
+        summary: "本机、服务器与云桶同屏对照，预览区也可向右或向下展开。",
+        facts: [
+          "支持水平、垂直与拖拽贴边自由分屏",
+          "每个窗格独立标签页与位置历史",
+          "拖拽文件跨窗格直接复制或移动",
+        ],
+      },
+      {
+        id: "command",
+        label: "$ 命令面板",
+        badge: "1.0 NEW",
+        canvasTitle: "Terminal Tab · prod-eu-1:/srv/app",
+        canvasMeta: "POLICY GUARDED",
+        headline: "不用切终端，在当前目录直接执行。",
+        summary: "本机或 SSH 目录一键运行命令，流式查看只读输出并存为常用动作。",
+        facts: [
+          "⌘K 输入 $ 即可在当前目录发起命令",
+          "内置策略白名单、确认门与审计记录",
+          "常用命令一键存为可复用工具动作",
+        ],
+      },
+      {
+        id: "workspaces",
+        label: "工作区",
+        badge: "1.0 NEW",
+        canvasTitle: "Workspace · Release 1.0",
+        canvasMeta: "CROSS-HOST VIRTUAL DIR",
+        headline: "跨主机文件，聚进同一个虚拟目录。",
+        summary: "把分散在笔记本、服务器与云桶的项目素材归整一处，随取随用。",
+        facts: [
+          "自由组合任意主机上的文件与文件夹",
+          "离线主机打开工作区时自动尝试重连",
+          "虚拟聚合，不移动也不打乱源目录",
+        ],
+      },
+      {
+        id: "staging",
+        label: "暂存区",
+        badge: "1.0 REBUILT",
+        canvasTitle: "Staging Area · 底部跨设备暂存",
+        canvasMeta: "COLLECT & MOVE",
+        headline: "一路逛，一路收，最后一次到位。",
+        summary: "文件目录底部小网格跨本机、远端与云桶暂存，拖出即移动。",
+        facts: [
+          "支持多选、全选、框选与一键归位",
+          "跨主机穿梭整理不再反复来回切目录",
+          "归位仅清出暂存区，不改动源文件",
+        ],
+      },
+      {
+        id: "devmode",
+        label: "Dev Mode",
+        badge: "CORE",
+        canvasTitle: "Dev Mode · 11ucas/Sonar",
+        canvasMeta: "GIT WORKSPACE",
+        headline: "打开 Git 仓库，秒变开发者工作台。",
+        summary: "自动启用树形视图与右侧 Dev 侧栏，代码、分支与 PR 一眼掌握。",
+        facts: [
+          "一处切换分支、管理 worktree 与隐藏文件",
+          "直观查看 Changes diff 与 GitHub PR",
+          "选中代码文件默认原地原生编辑",
+        ],
+      },
+      {
+        id: "rollback",
+        label: "跨会话回滚",
+        badge: "1.0 NEW",
+        canvasTitle: "操作时间线 · 跨会话撤销",
+        canvasMeta: "OPERATION LOGS",
+        headline: "每一步操作，重开也能安心反悔。",
+        summary: "持久化记录移动、删除、覆盖与同步，随时按日期检索并一键撤销。",
+        facts: [
+          "表格 + 抽屉时间线，支持搜索与分页",
+          "传输限速校验，Compare / Apply 区分强弱哈希",
+          "所有文件与同步操作统一可追溯",
+        ],
+      },
+    ],
+    extras: [
+      {
+        badge: "1.0 REBUILT",
+        title: "Quick Jump 与可选语义搜索",
+        description: "⌘K 一框直达目录、标签、正文与跨设备文件，可选接入本地 Embedding。",
         href: "/features/#workflow",
       },
       {
-        tag: "$ COMMAND",
-        title: "随时就地执行命令",
-        description: "在当前本机或 SSH 目录直接运行命令，流式查看结果并存为快捷动作。",
+        badge: "1.0 REBUILT",
+        title: "Sonar Sync",
+        description: "单向同步到 S3、SSH 与 Sonar Connect，离线自动重连续传。",
         href: "/features/#workflow",
       },
       {
-        tag: "LAYOUT",
-        title: "多窗格、工作区与暂存区",
-        description: "最多四窗格自由对照，跨主机汇聚虚拟工作区，底部暂存区随手集结文件。",
+        badge: "CORE",
+        title: "Finder 标签与系统集成",
+        description: "原生彩色标签批量编辑、系统剪贴板互通、打开方式与应用内废纸篓。",
         href: "/features/#workflow",
       },
       {
-        tag: "DEV MODE",
-        title: "专为代码仓库优化",
-        description: "打开 Git 目录自动切换树形视图，一处查看分支、worktree、变更与 PR。",
-        href: "/features/#workflow",
-      },
-      {
-        tag: "ROLLBACK",
-        title: "每一步都能反悔",
-        description: "持久化操作时间线支持跨会话撤销，传输与同步自带校验保护。",
-        href: "/features/#trust",
-      },
-      {
-        tag: "PRIVACY",
-        title: "统一审计与隐私边界",
-        description: "密钥托管系统钥匙串，全操作统一审计，不静默下载 iCloud 云端文件。",
+        badge: "1.0 NEW",
+        title: "共享策略与隐私边界",
+        description: "钥匙串凭据托管、统一审计日志，绝不静默下载 iCloud 云端文件。",
         href: "/features/#trust",
       },
     ],
@@ -1141,44 +1241,123 @@ const en: HomeCopy = {
     cta: "See all formats & details",
   },
   workbench: {
-    title: "Fast to work. Safe to trust.",
+    title: "Cross-machine workbench. Built to trust.",
     description:
-      "Search, commands, splits, Git and cross-session undo — built for speed and consistent across every desktop.",
-    cards: [
+      "Splits, commands, Workspaces, Staging, Git and cross-session undo — working across machines feels effortless.",
+    splitModes: [
+      { id: "dual", label: "2-pane" },
+      { id: "quad", label: "4-pane" },
+      { id: "preview", label: "Split preview" },
+    ],
+    tabs: [
       {
-        tag: "QUICK JUMP",
-        title: "One bar to find anything",
-        description: "Press ⌘K to jump to folders, tags, contents, remote hosts or local semantic matches.",
+        id: "splits",
+        label: "Free Splits",
+        badge: "CORE",
+        canvasTitle: "Sonar · Multi-tab & Free Splits",
+        canvasMeta: "UP TO 4 PANES",
+        headline: "Up to four panes, split however you work.",
+        summary: "Compare local drives, remote hosts and cloud buckets side by side.",
+        facts: [
+          "Vertical, horizontal and drag-to-edge pane splits",
+          "Independent tabs and history per pane",
+          "Drag files across panes to copy or move directly",
+        ],
+      },
+      {
+        id: "command",
+        label: "$ Command",
+        badge: "1.0 NEW",
+        canvasTitle: "Terminal Tab · prod-eu-1:/srv/app",
+        canvasMeta: "POLICY GUARDED",
+        headline: "Run commands right where your files are.",
+        summary: "Execute in local or SSH directories, stream read-only output and save actions.",
+        facts: [
+          "Press ⌘K and type $ to run in the active folder",
+          "Protected by allowlist confirmation and local audit",
+          "Save frequent commands as reusable tool actions",
+        ],
+      },
+      {
+        id: "workspaces",
+        label: "Workspaces",
+        badge: "1.0 NEW",
+        canvasTitle: "Workspace · Release 1.0",
+        canvasMeta: "CROSS-HOST VIRTUAL DIR",
+        headline: "Files from any host, in one virtual folder.",
+        summary: "Gather project assets across laptops, servers and buckets without moving originals.",
+        facts: [
+          "Mix files and folders from any connected host",
+          "Automatically reconnects offline peers on open",
+          "Virtual grouping leaves every source path untouched",
+        ],
+      },
+      {
+        id: "staging",
+        label: "Staging Area",
+        badge: "1.0 REBUILT",
+        canvasTitle: "Staging Area · Cross-device tray",
+        canvasMeta: "COLLECT & MOVE",
+        headline: "Collect as you browse. Move in one step.",
+        summary: "A compact bottom tray gathers items across hosts; drag out to move, return safely.",
+        facts: [
+          "Multi-select, select-all, marquee and instant return",
+          "Stop bouncing back and forth between distant folders",
+          "Returning items never touches the source files",
+        ],
+      },
+      {
+        id: "devmode",
+        label: "Dev Mode",
+        badge: "CORE",
+        canvasTitle: "Dev Mode · 11ucas/Sonar",
+        canvasMeta: "GIT WORKSPACE",
+        headline: "Open a Git repo. Step into Dev Mode.",
+        summary: "Tree view and a right-hand Dev sidebar put branches, diffs and PRs in view.",
+        facts: [
+          "Switch branches, inspect worktrees and hidden files",
+          "Review Changes diffs and GitHub PRs side by side",
+          "Open code files straight in the native editor",
+        ],
+      },
+      {
+        id: "rollback",
+        label: "Rollback",
+        badge: "1.0 NEW",
+        canvasTitle: "Operation Timeline · Cross-session Undo",
+        canvasMeta: "OPERATION LOGS",
+        headline: "Every step is reversible, even next session.",
+        summary: "Persistent history logs moves, deletes, overwrites and syncs with one-click undo.",
+        facts: [
+          "Searchable timeline table with detail drawer",
+          "Checksummed transfers & hash-aware Compare / Apply",
+          "Unified audit trail across every file operation",
+        ],
+      },
+    ],
+    extras: [
+      {
+        badge: "1.0 REBUILT",
+        title: "Quick Jump & semantic search",
+        description: "Press ⌘K for folders, tags, contents, remote hosts and optional local embeddings.",
         href: "/features/#workflow",
       },
       {
-        tag: "$ COMMAND",
-        title: "Run commands in place",
-        description: "Execute on local or SSH directories, stream output live and save reusable actions.",
+        badge: "1.0 REBUILT",
+        title: "Sonar Sync",
+        description: "One-way folder sync to S3, SSH and Sonar Connect with automatic resume.",
         href: "/features/#workflow",
       },
       {
-        tag: "LAYOUT",
-        title: "Splits, Workspaces & Staging",
-        description: "Compare up to four panes, group cross-host folders and stage files effortlessly.",
+        badge: "CORE",
+        title: "Finder tags & OS integration",
+        description: "Native color tags, shared OS clipboard, Open With routing and in-app Trash.",
         href: "/features/#workflow",
       },
       {
-        tag: "DEV MODE",
-        title: "Made for Git repositories",
-        description: "Automatic tree view and Dev sidebar for branches, worktrees, diffs and PRs.",
-        href: "/features/#workflow",
-      },
-      {
-        tag: "ROLLBACK",
-        title: "Undo across sessions",
-        description: "Persistent operation timeline lets you review and roll back moves, deletes and syncs.",
-        href: "/features/#trust",
-      },
-      {
-        tag: "PRIVACY",
-        title: "Unified audit & privacy",
-        description: "OS keychain secrets, unified logs and strict protection for CloudOnly iCloud files.",
+        badge: "1.0 NEW",
+        title: "Shared policy & privacy",
+        description: "Keychain secrets, unified audit logs and strict CloudOnly iCloud protection.",
         href: "/features/#trust",
       },
     ],
