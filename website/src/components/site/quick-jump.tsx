@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
+import { homeCopyByLang } from "@/lib/home";
 import { GITHUB_URL, RELEASES_URL } from "@/lib/site";
 import { assetPath, cn, copyText } from "@/lib/utils";
 import { useSite } from "./site-provider";
@@ -18,39 +19,81 @@ interface PaletteItem {
 }
 
 export function QuickJump() {
-  const { t, paletteOpen, openPalette, closePalette, toggleLang, toggleTheme } = useSite();
+  const { lang, t, paletteOpen, openPalette, closePalette, toggleLang, toggleTheme } = useSite();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const items = useMemo<PaletteItem[]>(() => {
-    const findCommand = (id: string) =>
-      t.hero.installTabs.find((tab) => tab.id === id)?.command ?? "";
     const home = assetPath("/");
+    const installTabs = homeCopyByLang[lang].hero.installTabs;
+    const findCommand = (id: string) =>
+      installTabs.find((tab) => tab.id === id)?.command ?? "";
     const go = (href: string) => () => window.location.assign(href);
+    const zh = lang === "zh";
     return [
       {
-        id: "jump-features",
+        id: "jump-access",
         group: "jump",
         label: t.nav.features,
-        hint: "/#features",
-        keywords: "features highlight core 核心特色",
-        run: go(`${home}#features`),
+        hint: "/#access",
+        keywords: "access unified connect ssh smb webdav s3 统一接入 设备 云桶",
+        run: go(`${home}#access`),
+      },
+      {
+        id: "jump-mount",
+        group: "jump",
+        label: zh ? "系统原生挂载 Mount" : "Native OS Mount",
+        hint: "/#mount",
+        keywords: "mount fskit winfsp fuse3 s3 挂载 磁盘",
+        run: go(`${home}#mount`),
+      },
+      {
+        id: "jump-mcp",
+        group: "jump",
+        label: zh ? "AI 安全文件网关" : "Secure MCP gateway",
+        hint: "/#mcp",
+        keywords: "mcp ai gateway policy audit claude codex cursor 网关 审计",
+        run: go(`${home}#mcp`),
+      },
+      {
+        id: "jump-preview",
+        group: "jump",
+        label: zh ? "原生预览与编辑" : "Native preview & edit",
+        hint: "/#preview",
+        keywords: "preview markdown pdfium office image media schedule 预览 编辑",
+        run: go(`${home}#preview`),
+      },
+      {
+        id: "jump-workbench",
+        group: "jump",
+        label: zh ? "跨机器工作台" : "Cross-machine workbench",
+        hint: "/#workbench",
+        keywords: "workbench quick jump workspace staging rollback 工作台 回滚",
+        run: go(`${home}#workbench`),
+      },
+      {
+        id: "jump-native",
+        group: "jump",
+        label: zh ? "原生 GPU 实测" : "Native GPU benchmarks",
+        hint: "/#native",
+        keywords: "gpu mygo benchmark perf gate 性能 实测",
+        run: go(`${home}#native`),
       },
       {
         id: "jump-all-features",
         group: "jump",
         label: t.nav.allFeatures,
         hint: "/features/",
-        keywords: "all features list 全部功能",
+        keywords: "all features manual list 功能手册",
         run: go(assetPath("/features/")),
       },
       {
-        id: "jump-mcp",
+        id: "jump-mcp-guide",
         group: "jump",
-        label: t.nav.mcp,
+        label: t.palette.actions.openMcp,
         hint: "/mcp/",
-        keywords: "mcp ai gateway agent claude codex cursor",
+        keywords: "mcp guide clients config when-closed tools resources 专题页 配置",
         run: go(assetPath("/mcp/")),
       },
       {
@@ -58,7 +101,7 @@ export function QuickJump() {
         group: "jump",
         label: t.nav.downloadCta,
         hint: "/#install",
-        keywords: "download install macos windows linux android 下载 安装",
+        keywords: "download install macos windows linux android ios 下载 安装",
         run: go(`${home}#install`),
       },
       {
@@ -98,7 +141,7 @@ export function QuickJump() {
         group: "action",
         label: t.palette.actions.toggleTheme,
         hint: "Light / Dark",
-        keywords: "theme dark light appearance 主题",
+        keywords: "theme dark light appearance 主题 深色 浅色",
         run: toggleTheme,
       },
       {
@@ -118,8 +161,7 @@ export function QuickJump() {
         run: () => window.open(RELEASES_URL, "_blank", "noopener,noreferrer"),
       },
     ];
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, toggleLang, toggleTheme]);
+  }, [lang, t, toggleLang, toggleTheme]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -157,7 +199,9 @@ export function QuickJump() {
         setIndex((current) => (filtered.length ? (current + 1) % filtered.length : 0));
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
-        setIndex((current) => (filtered.length ? (current - 1 + filtered.length) % filtered.length : 0));
+        setIndex((current) =>
+          filtered.length ? (current - 1 + filtered.length) % filtered.length : 0,
+        );
       } else if (event.key === "Enter") {
         event.preventDefault();
         const target = filtered[index];
@@ -178,9 +222,7 @@ export function QuickJump() {
     if (itemsInGroup.length === 0) return null;
     return (
       <div className="mb-1">
-        <div className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-          {title}
-        </div>
+        <div className="mono-label px-3 py-2 text-muted-foreground">{title}</div>
         {itemsInGroup.map((item) => {
           const itemIndex = cursor++;
           const active = itemIndex === Math.min(index, Math.max(filtered.length - 1, 0));
@@ -194,12 +236,21 @@ export function QuickJump() {
                 item.run();
               }}
               className={cn(
-                "flex w-full items-center justify-between gap-4 rounded-md px-2.5 py-2 text-left text-sm transition-colors",
-                active ? "bg-accent text-accent-foreground" : "text-foreground hover:bg-muted",
+                "flex w-full items-center justify-between gap-4 rounded-[2px] px-3 py-2 text-left text-sm transition-colors",
+                active
+                  ? "bg-foreground text-background"
+                  : "text-foreground hover:bg-muted",
               )}
             >
               <span className="truncate">{item.label}</span>
-              <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{item.hint}</span>
+              <span
+                className={cn(
+                  "shrink-0 font-mono text-[10px]",
+                  active ? "text-background/65" : "text-muted-foreground",
+                )}
+              >
+                {item.hint}
+              </span>
             </button>
           );
         })}
@@ -209,7 +260,7 @@ export function QuickJump() {
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-start justify-center bg-black/50 px-4 pt-[12vh] backdrop-blur-sm"
+      className="fixed inset-0 z-[100] flex items-start justify-center bg-black/70 px-4 pt-[12vh] backdrop-blur-sm"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) closePalette();
       }}
@@ -217,7 +268,7 @@ export function QuickJump() {
       aria-modal="true"
       aria-label="Quick Jump"
     >
-      <div className="w-full max-w-lg overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl">
+      <div className="w-full max-w-xl overflow-hidden rounded-sm border border-border bg-popover text-popover-foreground shadow-2xl">
         <div className="flex items-center gap-3 border-b border-border px-4 py-3">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
           <input
@@ -232,21 +283,28 @@ export function QuickJump() {
             aria-label="Quick Jump"
             className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
           />
-          <span className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">Esc</span>
+          <span className="rounded-sm border border-border px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
+            Esc
+          </span>
         </div>
         <div className="max-h-[52vh] overflow-y-auto p-2">
           {filtered.length === 0 ? (
-            <div className="px-3 py-8 text-center text-sm text-muted-foreground">{t.palette.noResults}</div>
+            <div className="px-3 py-8 text-center text-sm text-muted-foreground">
+              {t.palette.noResults}
+            </div>
           ) : (
             <>
               {renderGroup(t.palette.sectionJump, filtered.filter((item) => item.group === "jump"))}
-              {renderGroup(t.palette.sectionAction, filtered.filter((item) => item.group === "action"))}
+              {renderGroup(
+                t.palette.sectionAction,
+                filtered.filter((item) => item.group === "action"),
+              )}
             </>
           )}
         </div>
-        <div className="flex items-center justify-between border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
+        <div className="flex items-center justify-between border-t border-border px-4 py-2 font-mono text-[10px] text-muted-foreground">
           <span>{t.palette.footerHint}</span>
-          <span className="font-mono">Sonar Quick Jump</span>
+          <span>SONAR QUICK JUMP</span>
         </div>
       </div>
     </div>

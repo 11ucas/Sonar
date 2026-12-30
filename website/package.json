@@ -3,12 +3,11 @@
   "private": true,
   "version": "0.4.0",
   "scripts": {
-    "assets": "node scripts/sync-assets.mjs",
     "releases": "node scripts/sync-releases.mjs",
     "test": "node --test scripts/*.test.mjs",
-    "pretypecheck": "npm run assets && npm run releases",
-    "dev": "npm run assets && npm run releases && next dev",
-    "build": "npm run assets && npm run releases && next build",
+    "pretypecheck": "npm run releases",
+    "dev": "npm run releases && next dev",
+    "build": "npm run releases && next build",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

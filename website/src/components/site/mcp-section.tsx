@@ -1,179 +1,208 @@
 "use client";
 
-import {
-  ArrowDown,
-  ArrowRight,
-  Bot,
-  CheckCircle2,
-  Cloud,
-  Code2,
-  Database,
-  HardDrive,
-  Lock,
-  MessageSquare,
-  Monitor,
-  MousePointer2,
-  Radio,
-  ScrollText,
-  Server,
-  ShieldCheck,
-  Smartphone,
-  Terminal,
-  Wifi,
-} from "lucide-react";
+import Link from "next/link";
+import { ArrowDown, ArrowRight } from "lucide-react";
 import { homeCopyByLang } from "@/lib/home";
-import { assetPath } from "@/lib/utils";
+import { MCP_DOCS_URL } from "@/lib/site";
+import { assetPath, cn } from "@/lib/utils";
+import { CrossTick, MonoTag, SectionFrame, SectionHeader } from "./architectural";
+import { CommandBar } from "./copy-command";
+import { EngineeringFrame, FrameWindowBar } from "./engineering-frame";
 import { useSite } from "./site-provider";
-import { MockChip, RealShot, SectionGrid, SectionHeading } from "./ui-mock";
-
-const CLIENT_ICONS = [Code2, Terminal, MousePointer2, MessageSquare];
-const SOURCE_ICONS = [Monitor, Server, Wifi, Cloud, Database, Radio, Smartphone];
-const SECURITY_ICONS = [ShieldCheck, Lock, Radio, ScrollText];
-
-function FlowArrow({ label }: { label: string }) {
-  return (
-    <div className="flex flex-col items-center justify-center gap-1.5 py-1 md:py-0">
-      <span className="whitespace-nowrap rounded-full border border-primary/20 bg-primary/5 px-2 py-0.5 text-[10px] font-medium text-primary">
-        {label}
-      </span>
-      <ArrowRight className="hidden h-5 w-5 text-primary/70 md:block" />
-      <ArrowDown className="h-5 w-5 text-primary/70 md:hidden" />
-    </div>
-  );
-}
 
 export function McpSection() {
-  const { lang } = useSite();
-  const zh = lang === "zh";
+  const { lang, t } = useSite();
   const copy = homeCopyByLang[lang].mcp;
 
   return (
-    <section id="mcp" className="relative isolate scroll-mt-16 overflow-hidden border-t border-border/60 py-16 md:py-24">
-      <SectionGrid />
-      <div className="mx-auto max-w-7xl px-4 sm:px-6">
-        <SectionHeading title={copy.title} subtitle={copy.subtitle} align="center" />
+    <SectionFrame id="mcp">
+      <SectionHeader
+        eyebrow={copy.eyebrow}
+        title={copy.title}
+        description={copy.description}
+      />
 
-        <div className="relative mt-12 overflow-hidden rounded-3xl border border-border bg-card/80 p-4 shadow-[0_30px_80px_-48px_rgba(15,23,42,0.4)] backdrop-blur sm:p-6 md:p-8 dark:shadow-black/60">
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-x-16 top-1/2 -z-10 h-40 -translate-y-1/2 rounded-full bg-primary/10 blur-3xl"
-          />
-          <div className="grid items-stretch gap-4 md:grid-cols-[1fr_auto_1.15fr_auto_1fr] md:gap-2">
-            <div className="rounded-2xl border border-border bg-background p-4">
-              <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-                <Bot className="h-3.5 w-3.5 text-primary" />
-                {copy.clientsLabel}
-              </div>
-              <div className="mt-3 space-y-2">
-                {copy.clients.map((client, index) => {
-                  const Icon = CLIENT_ICONS[index] ?? Bot;
-                  return (
-                    <div
-                      key={client}
-                      className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/25 px-3 py-2.5 text-sm font-medium"
-                    >
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                        <Icon className="h-3.5 w-3.5" />
-                      </span>
-                      {client}
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="mt-3 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                {zh ? "4 个客户端已接入" : "4 clients connected"}
-              </div>
-            </div>
-
-            <FlowArrow label={copy.flowIn} />
-
-            <div className="relative rounded-2xl border border-primary/40 bg-gradient-to-b from-primary/10 via-background to-background p-4 shadow-[0_18px_50px_-30px_rgba(1,97,239,0.55)]">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-primary">
-                  <ShieldCheck className="h-4 w-4" />
-                  {copy.gatewayLabel}
+      <div className="pt-8">
+        <div className="grid border border-border/70 bg-card/30 lg:grid-cols-[minmax(0,0.72fr)_34px_minmax(0,1.08fr)_34px_minmax(0,0.86fr)] lg:items-stretch">
+          <div className="min-w-0 p-4 sm:p-5">
+            <div className="mono-label text-muted-foreground">{copy.flow.clientsLabel}</div>
+            <div className="mt-4 space-y-2">
+              {copy.flow.clients.map((client, index) => (
+                <div
+                  key={client}
+                  className="flex items-center justify-between gap-3 border border-border/70 bg-background/70 px-3 py-2.5"
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <span className="font-mono text-[9px] text-muted-foreground/60">
+                      0{index + 1}
+                    </span>
+                    <span className="truncate text-xs text-foreground">{client}</span>
+                  </span>
+                  <span className="h-1.5 w-1.5 shrink-0 bg-foreground/70" />
                 </div>
-                <MockChip tone="primary">{zh ? "本机 IPC" : "Local IPC"}</MockChip>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-center border-y border-border/70 py-2 lg:border-x lg:border-y-0">
+            <ArrowDown className="h-4 w-4 text-muted-foreground lg:hidden" />
+            <ArrowRight className="hidden h-4 w-4 text-muted-foreground lg:block" />
+          </div>
+
+          <div className="min-w-0 p-4 sm:p-5">
+            <div className="flex h-full flex-col border border-foreground/30 bg-foreground p-4 text-background sm:p-5">
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-background/60">
+                  {copy.flow.gatewayLabel}
+                </span>
+                <span className="h-2 w-2 bg-background/80" />
               </div>
-              <div className="mt-3 text-lg font-bold tracking-tight text-heading">{copy.gatewayTitle}</div>
-              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{copy.gatewayNote}</p>
-              <div className="mt-4 grid grid-cols-2 gap-2">
-                {copy.gatewayPoints.map((point) => (
+              <h3 className="mt-3 text-2xl font-semibold tracking-[-0.035em] text-background">
+                {copy.flow.gatewayTitle}
+              </h3>
+              <p className="mt-2 text-xs leading-6 text-background/70">{copy.flow.gatewayNote}</p>
+              <div className="mt-5 grid gap-2 sm:grid-cols-2">
+                {copy.flow.gatewayPoints.map((point) => (
                   <div
                     key={point}
-                    className="flex items-start gap-1.5 rounded-lg border border-border/80 bg-background/80 px-2.5 py-2 text-[11px] font-medium leading-snug"
+                    className="flex items-start gap-2 border border-background/15 px-2.5 py-2 text-[11px] leading-4 text-background/85"
                   >
-                    <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-primary" />
-                    {point}
+                    <CrossTick className="mt-[3px] shrink-0 text-background/70" />
+                    <span>{point}</span>
                   </div>
                 ))}
               </div>
-            </div>
-
-            <FlowArrow label={copy.flowOut} />
-
-            <div className="rounded-2xl border border-border bg-background p-4">
-              <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-                <HardDrive className="h-3.5 w-3.5 text-primary" />
-                {copy.sourcesLabel}
+              <div className="mt-auto flex flex-wrap gap-2 pt-5 font-mono text-[9px] uppercase tracking-[0.14em]">
+                <span className="border border-background/25 bg-background px-2 py-1 text-foreground">
+                  {copy.flow.allowedLabel}
+                </span>
+                <span className="border border-background/30 px-2 py-1 text-background/80">
+                  {copy.flow.deniedLabel}
+                </span>
+                <span className="ml-auto self-center text-background/55">LOCAL IPC</span>
               </div>
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {copy.sources.map((source, index) => {
-                  const Icon = SOURCE_ICONS[index] ?? HardDrive;
-                  return (
-                    <span
-                      key={source}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/25 px-2.5 py-2 text-[11px] font-medium"
-                    >
-                      <Icon className="h-3 w-3 text-primary" />
-                      {source}
-                    </span>
-                  );
-                })}
-              </div>
-              <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-                {zh
-                  ? "像访问本地文件一样访问所有存储与设备，权限由 Sonar 管控。"
-                  : "Access every storage and device like local files — with permissions controlled by Sonar."}
-              </p>
             </div>
+          </div>
+
+          <div className="flex items-center justify-center border-y border-border/70 py-2 lg:border-x lg:border-y-0">
+            <ArrowDown className="h-4 w-4 text-muted-foreground lg:hidden" />
+            <ArrowRight className="hidden h-4 w-4 text-muted-foreground lg:block" />
+          </div>
+
+          <div className="min-w-0 p-4 sm:p-5">
+            <div className="mono-label text-muted-foreground">{copy.flow.sourcesLabel}</div>
+            <div className="mt-4 flex flex-wrap gap-1.5">
+              {copy.flow.sources.map((source) => (
+                <MonoTag key={source} tone="muted" className="h-7 tracking-[0.08em]">
+                  {source}
+                </MonoTag>
+              ))}
+            </div>
+            <p className="mt-5 border-t border-border/70 pt-3 text-xs leading-6 text-muted-foreground">
+              {copy.flow.gatewayNote}
+            </p>
           </div>
         </div>
 
-        <div className="mt-8 grid gap-6 lg:grid-cols-[1.08fr_0.92fr] lg:items-center lg:gap-10">
-          <RealShot
-            lang={lang}
-            name="mcp"
-            alt={zh ? "Sonar AI 网关（MCP）权限设置界面，展示授权设备与目录" : "Sonar AI Gateway (MCP) permissions page with authorized devices and folders"}
-          />
-          <div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {copy.security.map((item, index) => {
-                const Icon = SECURITY_ICONS[index] ?? ShieldCheck;
-                return (
-                  <div key={item.title} className="rounded-2xl border border-border bg-card p-4">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      <Icon className="h-4 w-4" />
+        <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)]">
+          <div className="min-w-0">
+            <div className="grid border-l border-t border-border/70 sm:grid-cols-2">
+              {copy.security.map((item, index) => (
+                <div
+                  key={item.title}
+                  className="border-b border-r border-border/70 bg-card/30 p-4 sm:p-5"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <CrossTick className="text-foreground/70" />
+                    <span className="font-mono text-[10px] text-muted-foreground/60">
+                      S0{index + 1}
                     </span>
-                    <h3 className="mt-3 text-[15px] font-semibold text-heading">{item.title}</h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{item.description}</p>
                   </div>
-                );
-              })}
+                  <h3 className="mt-4 text-[15px] font-semibold leading-snug text-foreground">
+                    {item.title}
+                  </h3>
+                  <p className="mt-2 text-xs leading-6 text-muted-foreground">{item.description}</p>
+                </div>
+              ))}
             </div>
+
             <div className="mt-5">
-              <a
+              <CommandBar
+                label={copy.commandLabel}
+                command={copy.command}
+                copyLabel={t.common.copy}
+                copiedLabel={t.common.copied}
+                failedLabel={t.common.copyFailed}
+              />
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
+              <Link
                 href={assetPath("/mcp/")}
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline-offset-4 hover:underline"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground"
               >
                 {copy.cta}
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+              <a
+                href={MCP_DOCS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
+              >
+                {copy.manualCta}
+                <ArrowRight className="h-3.5 w-3.5" />
               </a>
             </div>
           </div>
+
+          <div className="min-w-0">
+            <EngineeringFrame
+              slot="MCP / POLICY AUDIT STREAM"
+              title={copy.auditLabel}
+              status="LIVE PLACEHOLDER"
+              mediaNote="operation_logs / JSONL"
+            >
+              <FrameWindowBar title={copy.auditLabel} meta="operation_logs" />
+              <div className="min-w-0 overflow-x-auto">
+                <div className="min-w-[430px]">
+                  <div className="grid grid-cols-[54px_minmax(0,0.86fr)_minmax(0,1.12fr)_minmax(0,0.95fr)] border-b border-white/10 px-3 py-2 font-mono text-[8px] uppercase tracking-[0.12em] text-zinc-600">
+                    <span>{copy.auditColumns.result}</span>
+                    <span>{copy.auditColumns.tool}</span>
+                    <span>{copy.auditColumns.target}</span>
+                    <span>{copy.auditColumns.detail}</span>
+                  </div>
+                  <div className="divide-y divide-white/[0.07]">
+                    {copy.auditEvents.map((event) => (
+                      <div
+                        key={`${event.result}-${event.tool}-${event.target}`}
+                        className="grid grid-cols-[54px_minmax(0,0.86fr)_minmax(0,1.12fr)_minmax(0,0.95fr)] items-start gap-2 px-3 py-2.5 font-mono text-[9px]"
+                      >
+                        <span
+                          className={cn(
+                            "inline-flex h-5 items-center justify-center border px-1 text-[8px] tracking-[0.08em]",
+                            event.result === "DENY"
+                              ? "border-white/45 text-zinc-100"
+                              : "border-white/10 text-zinc-500",
+                          )}
+                        >
+                          {event.result}
+                        </span>
+                        <span className="min-w-0 truncate text-zinc-300">{event.tool}</span>
+                        <span className="min-w-0 truncate text-zinc-500">{event.target}</span>
+                        <span className="min-w-0 truncate text-zinc-600">{event.detail}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="border-t border-white/10 px-3 py-2.5 font-mono text-[9px] leading-4 text-zinc-600">
+                {copy.auditNote}
+              </div>
+            </EngineeringFrame>
+          </div>
         </div>
       </div>
-    </section>
+    </SectionFrame>
   );
 }
