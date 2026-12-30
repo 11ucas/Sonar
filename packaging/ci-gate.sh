@@ -57,7 +57,20 @@ verify_area connectivity "${AREA_CONNECTIVITY:-}" "${RES_CONNECTIVITY:-}"
 verify_area website "${AREA_WEBSITE:-}" "${RES_WEBSITE:-}"
 verify_area wysiwyg-tests "${AREA_WYSIWYG:-}" "${RES_WYSIWYG:-}"
 verify_area android-unit-tests "${AREA_ANDROID:-}" "${RES_ANDROID:-}"
-verify_area ios-unit-tests "${AREA_IOS:-}" "${RES_IOS:-}"
+if [[ "${IOS_IN_MACOS:-false}" == "true" ]]; then
+  echo "ios-unit-tests: consolidated into macos-native-tags (expected=skipped result=${RES_IOS:-<missing>})"
+  if [[ "${AREA_MACOS:-}" != "true" || "${AREA_IOS:-}" != "true" ]]; then
+    fail "IOS_IN_MACOS=true requires both AREA_MACOS=true and AREA_IOS=true"
+  fi
+  if [[ "${RES_MACOS:-}" != "success" ]]; then
+    fail "ios-unit-tests was consolidated into macos-native-tags, which did not pass (got ${RES_MACOS:-<missing>})"
+  fi
+  if [[ "${RES_IOS:-}" != "skipped" ]]; then
+    fail "ios-unit-tests should be skipped when consolidated into macos-native-tags (got ${RES_IOS:-<missing>})"
+  fi
+else
+  verify_area ios-unit-tests "${AREA_IOS:-}" "${RES_IOS:-}"
+fi
 
 case "${REF:-}" in
   refs/heads/feat/*|refs/heads/fix/*)

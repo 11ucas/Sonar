@@ -49,12 +49,19 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
 
+  # Consolidate macOS unit tests, packaged .app E2E + Spotlight, and iOS tests
+  # onto a single macOS runner in unit-tests so Release Gate never queues two
+  # macOS runners concurrently (and only acquires a second one later for signing).
   unit-tests:
     uses: ./.github/workflows/ci.yml
+    with:
+      include_macos_e2e: true
     secrets: inherit
 
   e2e:
     uses: ./.github/workflows/e2e.yml
+    with:
+      skip_macos: true
 
   publish-preversion:
     needs: [prepare, unit-tests, e2e]

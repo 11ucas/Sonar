@@ -335,9 +335,19 @@ jobs:
 
   publish:
     needs: [package-macos, package-linux, package-windows, package-android]
-    # Skipped platform jobs are expected for a subset Alpha build; publish only
-    # when every platform job that ran succeeded and nothing was cancelled.
-    if: ${{ always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    # Skipped platform jobs are expected for a subset Alpha build; use an
+    # explicit allowlist instead of excluding only failure/cancelled so an
+    # `abandoned` runner acquisition timeout (e.g. macOS pool exhaustion) cleanly
+    # skips publish rather than failing artifact verification.
+    if: >-
+      ${{
+        always() &&
+        contains(needs.*.result, 'success') &&
+        (needs.package-macos.result == 'success' || needs.package-macos.result == 'skipped') &&
+        (needs.package-linux.result == 'success' || needs.package-linux.result == 'skipped') &&
+        (needs.package-windows.result == 'success' || needs.package-windows.result == 'skipped') &&
+        (needs.package-android.result == 'success' || needs.package-android.result == 'skipped')
+      }}
     runs-on: ubuntu-latest
     # Serialize publications so two on-demand Alpha runs cannot race while
     # rewriting the alpha-builds branch.
