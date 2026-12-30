@@ -1,0 +1,40 @@
+name: Deploy Website Preview
+
+on:
+  push:
+    branches:
+      - preview/website-v1-2026-12-30
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-preview
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+      - name: Build static site
+        env:
+          NEXT_PUBLIC_BASE_PATH: ""
+          GH_TOKEN: ${{ github.token }}
+        run: npm run build
+      - name: Deploy preview Worker
+        run: npx --yes wrangler@4.171.0 deploy --config wrangler.preview.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

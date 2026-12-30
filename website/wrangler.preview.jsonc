@@ -1,0 +1,14 @@
+{
+  "name": "sonar-website-next",
+  "compatibility_date": "2026-12-05",
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "next.mysonar.app",
+      "custom_domain": true
+    }
+  ],
+  "assets": {
+    "directory": "./out"
+  }
+}
