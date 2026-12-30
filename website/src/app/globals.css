@@ -4,7 +4,72 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
+    --background: 0 0% 3%;
+    --foreground: 0 0% 96%;
+
+    --card: 0 0% 5.5%;
+    --card-foreground: 0 0% 96%;
+
+    --popover: 0 0% 6.5%;
+    --popover-foreground: 0 0% 96%;
+
+    --primary: 0 0% 96%;
+    --primary-foreground: 0 0% 4%;
+
+    --secondary: 0 0% 13%;
+    --secondary-foreground: 0 0% 96%;
+
+    --tertiary: 0 0% 10%;
+    --tertiary-foreground: 0 0% 96%;
+
+    --subtle: 0 0% 8%;
+    --subtle-foreground: 0 0% 96%;
+
+    --muted: 0 0% 9%;
+    --muted-foreground: 0 0% 62%;
+
+    --accent: 0 0% 12%;
+    --accent-foreground: 0 0% 96%;
+
+    --destructive: 0 72% 62%;
+    --destructive-foreground: 0 0% 98%;
+
+    --positive: 145 52% 55%;
+    --warning: 38 88% 62%;
+
+    --border: 0 0% 15%;
+    --input: 0 0% 20%;
+    --ring: 0 0% 86%;
+
+    --brand: 24 95% 57%;
+    --brand-foreground: 0 0% 4%;
+    --brand-soft: 24 95% 65%;
+    --warm: 24 95% 57%;
+    --warm-foreground: 0 0% 4%;
+
+    --radius: 0.875rem;
+
+    --font-sans: "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI",
+      "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-mono: "JetBrains Mono", "SFMono-Regular", "IBM Plex Mono", Menlo, Monaco,
+      Consolas, "Liberation Mono", monospace;
+    --font-inter: var(--font-sans);
+    --font-heading: var(--font-sans);
+
+    color-scheme: dark;
+
+    ::selection {
+      background-color: rgb(240 240 240);
+      color: rgb(8 8 8);
+    }
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  .light {
+    --background: 42 24% 97.5%;
     --foreground: 0 0% 6%;
 
     --card: 0 0% 100%;
@@ -13,97 +78,48 @@
     --popover: 0 0% 100%;
     --popover-foreground: 0 0% 6%;
 
-    --primary: 216 99% 47%;
-    --primary-foreground: 0 0% 100%;
+    --primary: 0 0% 7%;
+    --primary-foreground: 0 0% 98%;
 
-    --secondary: 216 99% 41%;
-    --secondary-foreground: 0 0% 100%;
+    --secondary: 0 0% 91%;
+    --secondary-foreground: 0 0% 8%;
 
-    --tertiary: 220 14% 92%;
-    --tertiary-foreground: 0 0% 9%;
+    --tertiary: 0 0% 88%;
+    --tertiary-foreground: 0 0% 8%;
 
-    --subtle: 220 14% 94%;
-    --subtle-foreground: 0 0% 9%;
+    --subtle: 42 14% 94%;
+    --subtle-foreground: 0 0% 8%;
 
-    --muted: 220 14% 97%;
-    --muted-foreground: 220 9% 42%;
+    --muted: 42 14% 93%;
+    --muted-foreground: 0 0% 38%;
 
-    --accent: 216 100% 97%;
-    --accent-foreground: 216 99% 35%;
+    --accent: 0 0% 90%;
+    --accent-foreground: 0 0% 8%;
 
-    --destructive: 0 72% 51%;
+    --destructive: 0 65% 48%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 220 13% 91%;
-    --input: 220 13% 88%;
-    --ring: 216 99% 47%;
+    --positive: 145 65% 32%;
+    --warning: 34 82% 40%;
 
-    --brand: 216 99% 47%;
+    --border: 0 0% 84%;
+    --input: 0 0% 72%;
+    --ring: 0 0% 22%;
+
+    --brand: 24 88% 48%;
     --brand-foreground: 0 0% 100%;
-    --brand-soft: 216 99% 56%;
-    --warm: 25 95% 55%;
-    --warm-foreground: 24 80% 12%;
+    --brand-soft: 24 88% 56%;
+    --warm: 24 88% 48%;
+    --warm-foreground: 0 0% 100%;
 
-    --radius: 0.75rem;
+    --font-inter: var(--font-sans);
+    --font-heading: var(--font-sans);
 
-    --bg-canvas: #ffffff;
-    --font-inter: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    --font-heading: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color-scheme: light;
 
     ::selection {
-      background-color: rgb(216 226 255);
-      color: rgb(16 16 16);
-    }
-  }
-
-  .dark {
-    --background: 210 11% 4%;
-    --foreground: 213 28% 93%;
-
-    --card: 220 10% 6%;
-    --card-foreground: 213 28% 93%;
-
-    --popover: 220 10% 7%;
-    --popover-foreground: 213 28% 93%;
-
-    --primary: 216 99% 47%;
-    --primary-foreground: 0 0% 100%;
-
-    --secondary: 216 99% 41%;
-    --secondary-foreground: 0 0% 100%;
-
-    --tertiary: 220 9% 15%;
-    --tertiary-foreground: 213 28% 93%;
-
-    --subtle: 220 9% 13%;
-    --subtle-foreground: 213 28% 93%;
-
-    --muted: 220 9% 9%;
-    --muted-foreground: 215 17% 68%;
-
-    --accent: 220 9% 12%;
-    --accent-foreground: 213 28% 93%;
-
-    --destructive: 0 62% 42%;
-    --destructive-foreground: 0 0% 98%;
-
-    --border: 220 9% 17%;
-    --input: 220 9% 20%;
-    --ring: 216 99% 52%;
-
-    --brand: 216 99% 47%;
-    --brand-foreground: 0 0% 100%;
-    --brand-soft: 216 99% 56%;
-    --warm: 25 95% 60%;
-    --warm-foreground: 24 80% 10%;
-
-    --bg-canvas: #08090a;
-
-    ::selection {
-      background-color: rgb(30 58 138);
-      color: rgb(248 250 252);
+      background-color: rgb(18 18 18);
+      color: rgb(250 250 250);
     }
   }
 
@@ -113,31 +129,80 @@
 
   html {
     scroll-behavior: smooth;
+    background-color: hsl(var(--background));
   }
 
   html,
   body {
-    font-family: var(--font-inter) !important;
+    font-family: var(--font-sans) !important;
   }
 
   body {
     @apply min-h-screen bg-background text-foreground antialiased;
     overflow-x: clip;
+    font-feature-settings: "ss01" 1, "cv02" 1, "cv03" 1;
+    text-rendering: optimizeLegibility;
+  }
+
+  a,
+  button {
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
 ::-webkit-scrollbar {
   width: 6px;
-  scrollbar-color: hsl(var(--muted));
+  height: 6px;
+  scrollbar-color: hsl(var(--border)) transparent;
 }
 
 ::-webkit-scrollbar-thumb {
   background-color: hsl(var(--border));
-  border-radius: 3px;
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0);
+  background: transparent;
+}
+
+@layer utilities {
+  .site-container {
+    @apply relative mx-auto w-full max-w-[1240px] px-5 sm:px-8 lg:px-12;
+  }
+
+  .font-mono-arch {
+    font-family: var(--font-mono);
+    letter-spacing: 0.01em;
+  }
+
+  .mono-label {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1.2;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .hairline {
+    @apply border-border/80;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .soft-focus {
+    box-shadow: 0 28px 100px -55px rgba(0, 0, 0, 0.9);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -152,14 +217,4 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-}
-
-
-.section-grid {
-  background-image:
-    linear-gradient(to right, hsl(var(--border) / 0.55) 1px, transparent 1px),
-    linear-gradient(to bottom, hsl(var(--border) / 0.55) 1px, transparent 1px);
-  background-size: 32px 32px;
-  mask-image: radial-gradient(ellipse 85% 80% at 50% 40%, black 30%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 85% 80% at 50% 40%, black 30%, transparent 100%);
 }

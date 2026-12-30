@@ -30,28 +30,52 @@ export function QuickJump() {
     const go = (href: string) => () => window.location.assign(href);
     return [
       {
-        id: "jump-features",
+        id: "jump-access",
         group: "jump",
-        label: t.nav.features,
-        hint: "/#features",
-        keywords: "features highlight core 核心特色",
-        run: go(`${home}#features`),
+        label: t.nav.access,
+        hint: "/#access",
+        keywords: "access devices storage connect 接入 设备 存储",
+        run: go(`${home}#access`),
       },
       {
-        id: "jump-all-features",
+        id: "jump-mount",
         group: "jump",
-        label: t.nav.allFeatures,
-        hint: "/features/",
-        keywords: "all features list 全部功能",
-        run: go(assetPath("/features/")),
+        label: t.nav.mount,
+        hint: "/#mount",
+        keywords: "mount native disk fskit winfsp fuse3 挂载",
+        run: go(`${home}#mount`),
       },
       {
         id: "jump-mcp",
         group: "jump",
         label: t.nav.mcp,
-        hint: "/mcp/",
+        hint: "/#mcp",
         keywords: "mcp ai gateway agent claude codex cursor",
-        run: go(assetPath("/mcp/")),
+        run: go(`${home}#mcp`),
+      },
+      {
+        id: "jump-preview",
+        group: "jump",
+        label: t.nav.preview,
+        hint: "/#preview",
+        keywords: "preview markdown pdf excel native 原生预览 编辑",
+        run: go(`${home}#preview`),
+      },
+      {
+        id: "jump-workbench",
+        group: "jump",
+        label: t.nav.workbench,
+        hint: "/#workbench",
+        keywords: "workbench workspace staging quick jump rollback sync 工作台",
+        run: go(`${home}#workbench`),
+      },
+      {
+        id: "jump-native",
+        group: "jump",
+        label: t.nav.native,
+        hint: "/#native",
+        keywords: "native performance gpu benchmark 性能 基准",
+        run: go(`${home}#native`),
       },
       {
         id: "jump-install",
@@ -60,6 +84,22 @@ export function QuickJump() {
         hint: "/#install",
         keywords: "download install macos windows linux android 下载 安装",
         run: go(`${home}#install`),
+      },
+      {
+        id: "jump-all-features",
+        group: "jump",
+        label: t.nav.allFeatures,
+        hint: "/features/",
+        keywords: "all features manual list 全部功能 手册",
+        run: go(assetPath("/features/")),
+      },
+      {
+        id: "jump-mcp-page",
+        group: "jump",
+        label: t.nav.mcpManual,
+        hint: "/mcp/",
+        keywords: "mcp setup security audit manual 网关 手册",
+        run: go(assetPath("/mcp/")),
       },
       {
         id: "act-copy-mac",
@@ -228,9 +268,8 @@ export function QuickJump() {
               setQuery(event.target.value);
               setIndex(0);
             }}
-            placeholder={t.palette.placeholder}
-            aria-label="Quick Jump"
-            className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+            aria-label={t.palette.searchLabel}
+            className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none"
           />
           <span className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">Esc</span>
         </div>
