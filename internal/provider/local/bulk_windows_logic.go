@@ -83,19 +83,20 @@ func scanUTF16Name(raw []uint16) (units, byteLen int, ascii bool) {
 		if r >= 0x80 {
 			ascii = false
 		}
-		if utf16.IsSurrogate(r) && units+1 < len(raw) && raw[units+1] != 0 {
-			r2 := rune(raw[units+1])
-			if dec := utf16.DecodeRune(r, r2); dec != unicode.ReplacementChar {
-				byteLen += utf8.RuneLen(dec)
-				units += 2
-				continue
-			}
-		}
 		if utf16.IsSurrogate(r) {
+			if units+1 < len(raw) && raw[units+1] != 0 {
+				r2 := rune(raw[units+1])
+				if dec := utf16.DecodeRune(r, r2); dec != unicode.ReplacementChar {
+					byteLen += utf8.RuneLen(dec)
+					units += 2
+					continue
+				}
+			}
 			byteLen += utf8.RuneLen(unicode.ReplacementChar)
-		} else {
-			byteLen += utf8.RuneLen(r)
+			units++
+			continue
 		}
+		byteLen += utf8.RuneLen(r)
 		units++
 	}
 	return units, byteLen, ascii
@@ -128,16 +129,17 @@ func writeUTF16Name(b *strings.Builder, units int, ascii bool, raw []uint16) {
 
 // joinChildPathUTF16 builds the full child path directly from a raw UTF-16
 // file name and slices the decoded name out of the same backing string, so the
-// Windows bulk path allocates one path string per entry instead of a name
-// string plus a path string.
+// Windows bulk path allocates one path string per entry instead of separate
+// name and path strings.
 func joinChildPathUTF16(dir string, rawName []uint16) (full, name string) {
 	units, byteLen, ascii := scanUTF16Name(rawName)
 	if units == 0 {
 		return joinChildPath(dir, ""), ""
 	}
 	if runtime.GOOS == "windows" && strings.HasSuffix(dir, ".") {
-		joined := joinChildPath(dir, winUTF16ToString(rawName))
-		return joined, pathNameSuffix(joined, winUTF16ToString(rawName))
+		n := winUTF16ToString(rawName)
+		joined := joinChildPath(dir, n)
+		return joined, pathNameSuffix(joined, n)
 	}
 	prefixLen := 0
 	if dir != "." {
@@ -190,27 +192,18 @@ func winBulkPendingEntry(full, name string, attrs uint32, size int64, modTimeNan
 		return pendingEntry{}, false
 	}
 	isDir := attrs&winAttrDirectory != 0
-	ext := ""
-	mimeType := "inode/directory"
 	cloudState := provider.CloudNone
-	if !isDir {
-		ext = lowerExt(name)
-		mimeType = detectMimeByExt(ext)
-		if icloud.IsDataless(full, nil) {
-			cloudState = provider.CloudOnly
-		}
+	if !isDir && icloud.IsDataless(full, nil) {
+		cloudState = provider.CloudOnly
 	}
 	return pendingEntry{
 		path:       full,
 		name:       name,
-		ext:        ext,
-		mimeType:   mimeType,
 		modTime:    time.Unix(0, modTimeNano),
 		size:       size,
 		mode:       winBulkMode(attrs, isDir),
 		cloudState: cloudState,
 		isDir:      isDir,
-		isHidden:   strings.HasPrefix(name, "."),
 	}, true
 }
 
@@ -219,15 +212,6 @@ func winBulkPendingEntry(full, name string, attrs uint32, size int64, modTimeNan
 // iCloud placeholder stubs so the caller falls back to the generic os.ReadDir
 // path, which resolves those entries with exact semantics.
 func winBulkEntry(clean string, item winBulkItem) (provider.Entry, bool) {
-	if item.Name == "" || item.Name == "." || item.Name == ".." {
-		return provider.Entry{}, false
-	}
-	if item.Attributes&winAttrReparsePoint != 0 {
-		return provider.Entry{}, false
-	}
-	if icloud.IsPlaceholderName(item.Name) {
-		return provider.Entry{}, false
-	}
 	full := joinChildPath(clean, item.Name)
 	name := pathNameSuffix(full, item.Name)
 	entry, ok := winBulkPendingEntry(full, name, item.Attributes, item.Size, item.ModTimeNano)
