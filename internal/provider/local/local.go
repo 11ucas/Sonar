@@ -241,14 +241,43 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 	}
 
 	// Default order: directories first, then case-insensitive alphabetical.
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].IsDir != entries[j].IsDir {
-			return entries[i].IsDir
-		}
-		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
-	})
+	sortEntriesByDirAndName(entries)
 
 	return entries, nil
+}
+
+// sortEntriesByDirAndName orders directories first, then case-insensitive
+// alphabetical by name. Lowercased names are precomputed once per entry and
+// swapped alongside entries so the comparator does not allocate on every
+// comparison.
+func sortEntriesByDirAndName(entries []provider.Entry) {
+	if len(entries) < 2 {
+		return
+	}
+	lower := make([]string, len(entries))
+	for i := range entries {
+		lower[i] = strings.ToLower(entries[i].Name)
+	}
+	sort.Sort(lowerNameSorter{entries: entries, lower: lower})
+}
+
+type lowerNameSorter struct {
+	entries []provider.Entry
+	lower   []string
+}
+
+func (s lowerNameSorter) Len() int { return len(s.entries) }
+
+func (s lowerNameSorter) Swap(i, j int) {
+	s.entries[i], s.entries[j] = s.entries[j], s.entries[i]
+	s.lower[i], s.lower[j] = s.lower[j], s.lower[i]
+}
+
+func (s lowerNameSorter) Less(i, j int) bool {
+	if s.entries[i].IsDir != s.entries[j].IsDir {
+		return s.entries[i].IsDir
+	}
+	return s.lower[i] < s.lower[j]
 }
 
 func (p *Provider) Stat(ctx context.Context, path string) (provider.Entry, error) {

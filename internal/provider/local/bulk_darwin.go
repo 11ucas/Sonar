@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 	"unsafe"
@@ -241,16 +240,7 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 	}
 
 	// Default order: directories first, then case-insensitive alphabetical.
-	lower := make([]string, len(entries))
-	for i := range entries {
-		lower[i] = strings.ToLower(entries[i].Name)
-	}
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].IsDir != entries[j].IsDir {
-			return entries[i].IsDir
-		}
-		return lower[i] < lower[j]
-	})
+	sortEntriesByDirAndName(entries)
 
 	if len(entries) <= bulkNativeTagsMaxEntries {
 		for i := range entries {
