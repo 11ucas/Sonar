@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/bodgit/sevenzip"
 	"github.com/creatorKoo/zipcrypt"
@@ -366,16 +367,39 @@ func ExtractArchiveWithPassword(filePath, origName, innerPath, destDir string, p
 	}
 	switch extractionFormat(filePath, origName) {
 	case fmtZip, fmt7z, fmtRar:
-		stage, err := os.MkdirTemp("", "sonar-extract-")
+		absDest, err := filepath.Abs(destDir)
 		if err != nil {
 			return ArchiveExtractResult{}, err
 		}
-		defer os.RemoveAll(stage)
+		// Stage next to the destination so publishing can be a single rename on
+		// the same filesystem instead of a full second copy across volumes.
+		parent := filepath.Dir(absDest)
+		parentExisted := true
+		if _, statErr := os.Stat(parent); errors.Is(statErr, fs.ErrNotExist) {
+			parentExisted = false
+		}
+		if err := os.MkdirAll(parent, 0o755); err != nil {
+			return ArchiveExtractResult{}, err
+		}
+		stage, err := os.MkdirTemp(parent, ".sonar-extract-*")
+		if err != nil {
+			if !parentExisted {
+				_ = os.Remove(parent)
+			}
+			return ArchiveExtractResult{}, err
+		}
+		cleanup := func() {
+			_ = os.RemoveAll(stage)
+			if !parentExisted {
+				_ = os.Remove(parent)
+			}
+		}
+		defer cleanup()
 		res, err := extractArchive(filePath, origName, innerPath, stage, password)
 		if err != nil {
 			return ArchiveExtractResult{}, err
 		}
-		res.DestDir, err = publishArchive(stage, destDir)
+		res.DestDir, err = publishArchive(stage, absDest)
 		if err != nil {
 			return ArchiveExtractResult{}, err
 		}
@@ -753,28 +777,61 @@ func verifyZipAES(file *zip.File, password string) error {
 	return zip.ErrFormat
 }
 
-// publishArchive copies verified files into the chosen destination, which may be
-// on a different filesystem. Root confines writes even if it contains symlinks.
+// Seams for tests to simulate cross-device renames and concurrent destination
+// creation.
+var (
+	renameArchivePath = os.Rename
+	isCrossDeviceErr  = func(err error) bool { return errors.Is(err, syscall.EXDEV) }
+)
+
+// publishArchive publishes verified staged files into destDir. When destDir
+// does not exist the staged tree is renamed into place in one operation;
+// otherwise entries are moved individually into the existing directory. Both
+// paths fall back to copying across filesystems, and Root confines writes even
+// if destDir contains symlinks.
 func publishArchive(stage, destDir string) (string, error) {
 	absDest, err := filepath.Abs(destDir)
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(absDest, 0o755); err != nil {
+	if _, statErr := os.Lstat(absDest); errors.Is(statErr, fs.ErrNotExist) {
+		if err := os.MkdirAll(filepath.Dir(absDest), 0o755); err != nil {
+			return "", err
+		}
+		if err := renameArchivePath(stage, absDest); err == nil {
+			return absDest, nil
+		} else if !errors.Is(err, fs.ErrExist) && !isCrossDeviceErr(err) {
+			if _, stErr := os.Lstat(absDest); errors.Is(stErr, fs.ErrNotExist) {
+				return "", err
+			}
+		}
+		// Fall through to merge when the destination appeared concurrently or
+		// lives on another filesystem.
+	}
+	if err := publishArchiveMerge(stage, absDest); err != nil {
 		return "", err
 	}
-	dest, err := os.OpenRoot(absDest)
+	return absDest, nil
+}
+
+func publishArchiveMerge(stage, destDir string) error {
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return err
+	}
+	dest, err := os.OpenRoot(destDir)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer dest.Close()
 	scratch := ".sonar-extract-" + rand.Text()
 	if err := dest.Mkdir(scratch, 0o700); err != nil {
-		return "", err
+		return err
 	}
 	defer dest.RemoveAll(scratch)
 	pending := filepath.Join(scratch, "file")
-	err = fs.WalkDir(os.DirFS(stage), ".", func(name string, entry fs.DirEntry, err error) error {
+	pendingAbs := filepath.Join(destDir, pending)
+	buf := make([]byte, 128*1024)
+	return fs.WalkDir(os.DirFS(stage), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || name == "." {
 			return err
 		}
@@ -782,26 +839,48 @@ func publishArchive(stage, destDir string) (string, error) {
 		if entry.IsDir() {
 			return dest.MkdirAll(rel, 0o755)
 		}
-		src, err := os.Open(filepath.Join(stage, rel))
+		var preserveMode os.FileMode
+		if existing, err := dest.Lstat(rel); err == nil && existing.Mode().IsRegular() {
+			preserveMode = existing.Mode().Perm()
+		}
+		srcPath := filepath.Join(stage, rel)
+		if rerr := renameArchivePath(srcPath, pendingAbs); rerr == nil {
+			if preserveMode != 0 {
+				if err := dest.Chmod(pending, preserveMode); err != nil {
+					return err
+				}
+			}
+			return dest.Rename(pending, rel)
+		} else if !isCrossDeviceErr(rerr) {
+			return rerr
+		}
+		// Cross-filesystem fallback: copy the staged file into the scratch slot.
+		src, err := os.Open(srcPath)
 		if err != nil {
 			return err
 		}
-		defer src.Close()
 		mode := os.FileMode(0o644)
-		if existing, err := dest.Lstat(rel); err == nil && existing.Mode().IsRegular() {
-			mode = existing.Mode().Perm()
+		if preserveMode != 0 {
+			mode = preserveMode
 		}
 		out, err := dest.OpenFile(pending, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 		if err != nil {
+			_ = src.Close()
 			return err
 		}
-		_, err = io.Copy(out, src)
-		if err := errors.Join(err, out.Close()); err != nil {
+		_, copyErr := io.CopyBuffer(out, src, buf)
+		if err := errors.Join(copyErr, src.Close(), out.Close()); err != nil {
+			_ = dest.Remove(pending)
 			return err
+		}
+		if preserveMode != 0 {
+			if err := dest.Chmod(pending, preserveMode); err != nil {
+				_ = dest.Remove(pending)
+				return err
+			}
 		}
 		return dest.Rename(pending, rel)
 	})
-	return absDest, err
 }
 
 // ResolveSiblingExtractDir returns a non-colliding sibling folder name for extracting an archive
