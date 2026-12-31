@@ -143,6 +143,7 @@ jobs:
           ref: ${{ steps.request.outputs.commit }}
           fetch-depth: 0
           fetch-tags: true
+          filter: blob:none
 
       - name: Compute Alpha metadata
         id: meta

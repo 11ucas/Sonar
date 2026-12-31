@@ -23,8 +23,30 @@ APP_DIR="${OUT_DIR}/Sonar.app"
 LOCAL_SIGN_IDENTITY="Sonar Local Signing"
 SIGN_IDENTITY="${SONAR_CODESIGN_IDENTITY:-}"
 ALLOW_ADHOC="${SONAR_ALLOW_ADHOC:-0}"
+APP_ONLY="${SONAR_APP_ONLY:-0}"
 SIGNING_MODE="${SONAR_SIGNING_MODE:-release}"
 NOTARIZE="${SONAR_NOTARIZE:-0}"
+HDIUTIL_RETRIES="${SONAR_HDIUTIL_RETRIES:-5}"
+HDIUTIL_RETRY_DELAY="${SONAR_HDIUTIL_RETRY_DELAY:-2}"
+
+run_hdiutil() {
+  local attempt=1 rc=0
+  while :; do
+    if hdiutil "$@"; then
+      return 0
+    else
+      rc=$?
+    fi
+    if [[ "$attempt" -ge "$HDIUTIL_RETRIES" ]]; then
+      return "$rc"
+    fi
+    echo "==> hdiutil $1 failed (attempt ${attempt}/${HDIUTIL_RETRIES}); retrying..." >&2
+    if [[ "$HDIUTIL_RETRY_DELAY" -gt 0 ]]; then
+      sleep $((attempt * HDIUTIL_RETRY_DELAY))
+    fi
+    attempt=$((attempt + 1))
+  done
+}
 
 if [[ "${NOTARIZE}" == "1" && "$(uname -s)" != "Darwin" ]]; then
   echo "Error: SONAR_NOTARIZE=1 is only supported on macOS." >&2
@@ -141,6 +163,11 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     spctl --assess --type execute --verbose=2 "${APP_DIR}"
   fi
 
+  if [[ "${APP_ONLY}" == "1" ]]; then
+    echo "==> Built ${APP_DIR} (SONAR_APP_ONLY=1; skipping .zip and .dmg packaging)"
+    exit 0
+  fi
+
   # Package a clean .zip containing ONLY Sonar.app at top level (preserving signatures & metadata).
   ZIP_PATH="${ROOT_DIR}/dist/Sonar-${VERSION}-darwin-${ARCH}.zip"
   rm -f "${ZIP_PATH}"
@@ -156,8 +183,8 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
 
   DMG_PATH="${ROOT_DIR}/dist/Sonar-${VERSION}-darwin-${ARCH}.dmg"
   rm -f "${DMG_PATH}"
-  hdiutil create -volname "Sonar" -srcfolder "${DMG_STAGE}" -ov -format UDZO "${DMG_PATH}" >/dev/null
-  hdiutil verify "${DMG_PATH}" >/dev/null
+  run_hdiutil create -volname "Sonar" -srcfolder "${DMG_STAGE}" -ov -format UDZO "${DMG_PATH}" >/dev/null
+  run_hdiutil verify "${DMG_PATH}" >/dev/null
   if [[ "${NOTARIZE}" == "1" ]]; then
     echo "==> Signing ${DMG_PATH} with ${SIGN_IDENTITY}"
     codesign "${DMG_SIGN_ARGS[@]}" "${DMG_PATH}"
@@ -168,6 +195,10 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   rm -rf "${DMG_STAGE}"
   echo "==> Packaged ${DMG_PATH}"
 else
+  if [[ "${APP_ONLY}" == "1" ]]; then
+    echo "==> Built ${APP_DIR} (SONAR_APP_ONLY=1; skipping .zip packaging)"
+    exit 0
+  fi
   # Cross-packaging fallback on Linux: produce a clean single-root Sonar.app .zip with executable bits preserved.
   ZIP_PATH="${ROOT_DIR}/dist/Sonar-${VERSION}-darwin-${ARCH}.zip"
   rm -f "${ZIP_PATH}"

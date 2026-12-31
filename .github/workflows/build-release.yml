@@ -56,6 +56,10 @@ jobs:
   package-macos:
     if: ${{ inputs.channel != 'alpha' || contains(inputs.platforms, 'macos') }}
     runs-on: macos-latest
+    timeout-minutes: 45
+    concurrency:
+      group: ${{ inputs.channel == 'alpha' && format('alpha-macos-{0}', inputs.branch) || 'release-macos-runner' }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -360,6 +364,7 @@ jobs:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
           fetch-tags: true
+          filter: blob:none
 
       - name: Download release artifacts
         uses: actions/download-artifact@v4

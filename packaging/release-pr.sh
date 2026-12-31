@@ -171,7 +171,7 @@ done
 
 dispatches=1
 while :; do
-  gh run watch "$run_id" --repo "$REPO" --exit-status || true
+  wait_for_workflow_run_completion "$run_id" || true
   conclusion="$(gh run view "$run_id" --repo "$REPO" --json conclusion --jq '.conclusion // "failure"')"
   if [[ "$conclusion" == "success" ]]; then
     break

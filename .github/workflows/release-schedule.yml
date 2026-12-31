@@ -26,6 +26,7 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+          filter: blob:none
 
       - name: Merge the release pull request and publish
         env:

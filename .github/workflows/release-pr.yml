@@ -24,6 +24,7 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+          filter: blob:none
 
       - name: Update the release pull request
         env:

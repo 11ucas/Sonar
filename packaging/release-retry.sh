@@ -38,6 +38,31 @@ workflow_run_attempt_count() {
   fi
 }
 
+# Watch a workflow run until GitHub reports status == "completed".
+# Guards against transient `gh run watch` exits (e.g. API hiccups) that would
+# otherwise read a null conclusion as "failure" while jobs are still running.
+wait_for_workflow_run_completion() {
+  local run_id="$1"
+  local poll_attempts="${WATCH_POLL_ATTEMPTS:-120}"
+  local poll_interval="${WATCH_POLL_INTERVAL:-10}"
+  local status=""
+  for _ in $(seq 1 "$poll_attempts"); do
+    status="$(gh run view "$run_id" --repo "$REPO" --json status --jq '.status // ""' 2>/dev/null || true)"
+    if [[ "$status" == "completed" ]]; then
+      return 0
+    fi
+    gh run watch "$run_id" --repo "$REPO" --exit-status || true
+    status="$(gh run view "$run_id" --repo "$REPO" --json status --jq '.status // ""' 2>/dev/null || true)"
+    if [[ "$status" == "completed" ]]; then
+      return 0
+    fi
+    if [[ "$poll_interval" -gt 0 ]]; then
+      sleep "$poll_interval"
+    fi
+  done
+  return 1
+}
+
 # Re-run only failed/cancelled jobs in an existing workflow run so already
 # passing platform jobs do not waste runners or re-queue on macOS. Waits for
 # the run attempt to advance (or leave completed state) so `gh run watch` does

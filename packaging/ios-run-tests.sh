@@ -11,6 +11,12 @@ xcodebuild -version
 xcrun simctl list devices available | head -20
 
 ./ios/package-ios_test.sh
+if [ -z "${SONAR_IOS_GOMOBILE_TARGET:-}" ]; then
+  case "$(uname -m)" in
+    arm64) export SONAR_IOS_GOMOBILE_TARGET="iossimulator/arm64" ;;
+    x86_64) export SONAR_IOS_GOMOBILE_TARGET="iossimulator/amd64" ;;
+  esac
+fi
 ./ios/build-core.sh "$PWD/ios/build/SonarCore.xcframework"
 
 DEVICE_ID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[d for r in sorted(data.get("devices", {}), reverse=True) for d in data["devices"][r] if d.get("isAvailable") and d.get("name", "").startswith("iPhone")]; print(devices[0]["udid"] if devices else "")')"

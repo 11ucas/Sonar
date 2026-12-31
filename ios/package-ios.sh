@@ -53,6 +53,9 @@ PLIST
 
 # Xcode validates the linked xcframework before running build phases, so build
 # the Go core here instead of relying on the Xcode "Build Go Core" phase.
+# App Store archives only target iOS devices (arm64); skip simulator slices to
+# cut macOS runner occupancy.
+export SONAR_IOS_GOMOBILE_TARGET="${SONAR_IOS_GOMOBILE_TARGET:-ios/arm64}"
 ./ios/build-core.sh "$PWD/ios/build/SonarCore.xcframework"
 
 xcodebuild archive \

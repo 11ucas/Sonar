@@ -17,7 +17,7 @@ printf '0.4.10\n' > "$REPO/VERSION"
 cat > "$REPO/ios/build-core.sh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
-printf 'build-core %s\n' "${1:-}" >> "${CALL_LOG:?}"
+printf 'build-core %s target=%s\n' "${1:-}" "${SONAR_IOS_GOMOBILE_TARGET:-}" >> "${CALL_LOG:?}"
 mkdir -p "${1:?}"
 printf 'built\n' > "${1}/.built"
 STUB
@@ -94,7 +94,7 @@ run_package() {
   printf 'stub-key\n' > "$TMP/work/asc/AuthKey.p8"
   : > "$LOG"
   (
-    unset SONAR_IOS_SKIP_UPLOAD MARKETING_VERSION BUILD_NUMBER
+    unset SONAR_IOS_SKIP_UPLOAD MARKETING_VERSION BUILD_NUMBER SONAR_IOS_GOMOBILE_TARGET
     export PATH="$BIN:$PATH"
     export CALL_LOG="$LOG"
     export SONAR_IOS_SIGNING_WORK_DIR="$TMP/work"
@@ -118,8 +118,8 @@ assert_log() {
 run_package MARKETING_VERSION="0.4.10-rc.36a2e99" BUILD_NUMBER=42
 
 first_call="$(head -n 1 "$LOG")"
-[[ "$first_call" == "build-core $REPO/ios/build/SonarCore.xcframework" ]] || \
-  fail "expected build-core first, got: $first_call"
+[[ "$first_call" == "build-core $REPO/ios/build/SonarCore.xcframework target=ios/arm64" ]] || \
+  fail "expected device-only build-core first, got: $first_call"
 archive_call="$(grep '^xcodebuild archive ' "$LOG" | head -n 1)"
 [[ -n "$archive_call" ]] || fail "xcodebuild archive was not called"
 [[ "$archive_call" == *"MARKETING_VERSION=0.4.10 "* ]] || \
