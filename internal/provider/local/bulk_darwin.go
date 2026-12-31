@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/binary"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 	"unsafe"
@@ -68,7 +67,7 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 		FileAttr:    attrFileDataLength,
 	}
 	buf := make([]byte, 64*1024)
-	entries := make([]provider.Entry, 0, 64)
+	var slab entrySlab
 	for {
 		var n int
 		for {
@@ -133,7 +132,7 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 				}
 				size = int64(binary.LittleEndian.Uint64(rec[76:84]))
 			}
-			full := filepath.Join(clean, name)
+			full := joinChildPath(clean, name)
 			if isLink {
 				var symlink string
 				if target, rerr := os.Readlink(full); rerr == nil {
@@ -149,13 +148,13 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 				mimeType := "inode/directory"
 				cloudState := provider.CloudNone
 				if !isDir {
-					ext = strings.ToLower(filepath.Ext(name))
+					ext = lowerExt(name)
 					mimeType = detectMimeByExt(ext)
 					if flags&sfDatalessFlag != 0 {
 						cloudState = provider.CloudOnly
 					}
 				}
-				entries = append(entries, provider.Entry{
+				slab.append(provider.Entry{
 					HostID:     provider.LocalHostID,
 					Path:       full,
 					Name:       name,
@@ -187,13 +186,13 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 			mimeType := "inode/directory"
 			cloudState := provider.CloudNone
 			if !isDir {
-				ext = strings.ToLower(filepath.Ext(name))
+				ext = lowerExt(name)
 				mimeType = detectMimeByExt(ext)
 				if flags&sfDatalessFlag != 0 {
 					cloudState = provider.CloudOnly
 				}
 			}
-			entries = append(entries, provider.Entry{
+			slab.append(provider.Entry{
 				HostID:     provider.LocalHostID,
 				Path:       full,
 				Name:       name,
@@ -210,6 +209,7 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 			off += groupLen
 		}
 	}
+	entries := slab.entries()
 	// Finder-like iCloud Drive root aggregation: merge sibling App container Documents directories.
 	if md := p.iCloudMobileDocsDir(); md != "" && icloud.IsDriveRoot(md, clean) {
 		seen := make(map[string]struct{}, len(entries)+8)

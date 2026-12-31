@@ -117,27 +117,51 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 	if entries, ok := p.listDirFast(ctx, clean); ok {
 		return entries, nil
 	}
-	des, err := os.ReadDir(clean)
+	// File.ReadDir returns entries in directory order without the extra
+	// lexicographic sort os.ReadDir performs; ListDir sorts them itself.
+	f, err := os.Open(clean)
+	if err != nil {
+		return nil, err
+	}
+	des, err := f.ReadDir(-1)
+	_ = f.Close()
 	if err != nil {
 		return nil, err
 	}
 
-	regularNames := make(map[string]struct{}, len(des))
+	md := p.iCloudMobileDocsDir()
+	aggregateApps := md != "" && icloud.IsDriveRoot(md, clean)
+	hasPlaceholder := false
 	for _, de := range des {
-		n := de.Name()
-		if !icloud.IsPlaceholderName(n) {
-			regularNames[n] = struct{}{}
+		if icloud.IsPlaceholderName(de.Name()) {
+			hasPlaceholder = true
+			break
 		}
+	}
+	// Legacy placeholder dedup and iCloud Drive root aggregation only need
+	// their maps in those uncommon cases; ordinary directories skip both.
+	var regularNames map[string]struct{}
+	if hasPlaceholder {
+		regularNames = make(map[string]struct{}, len(des))
+		for _, de := range des {
+			n := de.Name()
+			if !icloud.IsPlaceholderName(n) {
+				regularNames[n] = struct{}{}
+			}
+		}
+	}
+	var seenPaths map[string]struct{}
+	if aggregateApps {
+		seenPaths = make(map[string]struct{}, len(des))
 	}
 
 	entries := make([]provider.Entry, 0, len(des))
-	seenPaths := make(map[string]struct{}, len(des))
 	for _, de := range des {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		name := de.Name()
-		full := filepath.Join(clean, name)
+		full := joinChildPath(clean, name)
 		info, err := de.Info()
 		if err != nil {
 			continue
@@ -165,7 +189,7 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 			if _, exists := regularNames[logicalName]; exists {
 				continue
 			}
-			ext := strings.ToLower(filepath.Ext(logicalName))
+			ext := lowerExt(logicalName)
 			entries = append(entries, provider.Entry{
 				HostID:     provider.LocalHostID,
 				Path:       full,
@@ -180,7 +204,9 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 				CloudState: provider.CloudOnly,
 				CloudStub:  full,
 			})
-			seenPaths[full] = struct{}{}
+			if seenPaths != nil {
+				seenPaths[full] = struct{}{}
+			}
 			continue
 		}
 
@@ -188,7 +214,7 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 		mimeType := "inode/directory"
 		cloudState := provider.CloudNone
 		if !isDir {
-			ext = strings.ToLower(filepath.Ext(name))
+			ext = lowerExt(name)
 			mimeType = detectMimeByExt(ext)
 			if icloud.IsDataless(full, info) {
 				cloudState = provider.CloudOnly
@@ -212,11 +238,13 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 			NativeTags:      nativeTags,
 			NativeTagsKnown: nativeKnown,
 		})
-		seenPaths[full] = struct{}{}
+		if seenPaths != nil {
+			seenPaths[full] = struct{}{}
+		}
 	}
 
 	// Finder-like iCloud Drive root aggregation: merge sibling App container Documents directories.
-	if md := p.iCloudMobileDocsDir(); md != "" && icloud.IsDriveRoot(md, clean) {
+	if aggregateApps {
 		for _, app := range icloud.DiscoverAppContainers(md, i18n.LangEN) {
 			if _, dup := seenPaths[app.DocumentsDir]; dup {
 				continue
@@ -249,21 +277,20 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 // sortEntriesByDirAndName orders directories first, then case-insensitive
 // alphabetical by name, preserving the input order for equal keys.
 //
-// Lowercased names are precomputed once per entry and entries are reordered
-// through an index permutation, so large directories avoid both repeated
-// strings.ToLower allocations in the comparator and repeated swaps of the
-// large Entry values during sorting.
+// Lowercased names are packed once into a single byte arena (ASCII names are
+// folded without per-name allocations; non-ASCII names use strings.ToLower so
+// Unicode semantics stay identical), and entries are reordered through an
+// index permutation to avoid repeated swaps of the large Entry values.
 func sortEntriesByDirAndName(entries []provider.Entry) {
 	n := len(entries)
 	if n < 2 {
 		return
 	}
-	lower := make([]string, n)
 	order := make([]int, n)
-	for i := range entries {
-		lower[i] = strings.ToLower(entries[i].Name)
+	for i := range order {
 		order[i] = i
 	}
+	keys := buildFoldedNameKeys(entries)
 	slices.SortStableFunc(order, func(a, b int) int {
 		da, db := entries[a].IsDir, entries[b].IsDir
 		if da != db {
@@ -272,7 +299,7 @@ func sortEntriesByDirAndName(entries []provider.Entry) {
 			}
 			return 1
 		}
-		return strings.Compare(lower[a], lower[b])
+		return keys.compare(a, b)
 	})
 	applyEntryOrder(entries, order)
 }
@@ -518,6 +545,20 @@ func detectMimeByExt(ext string) string {
 		return "application/x-tar"
 	case ".gz", ".tgz":
 		return "application/gzip"
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".svg":
+		return "image/svg+xml"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".mp4":
+		return "video/mp4"
 	}
 	if ext != "" {
 		if m := mime.TypeByExtension(ext); m != "" {
