@@ -60,16 +60,17 @@ func TestJoinChildPathUTF16MatchesReference(t *testing.T) {
 }
 
 func TestPendingSlabMaterializesExactEntries(t *testing.T) {
-	var slab pendingSlab
+	var slab pendingEntries
 	const n = 5000
 	for i := 0; i < n; i++ {
 		name := fmt.Sprintf("File_%05d.TXT", i)
+		if i%3 == 0 {
+			name = "." + name
+		}
 		full := joinChildPath("/tmp/sonar-slab", name)
 		slab.append(pendingEntry{
 			path:       full,
 			name:       pathNameSuffix(full, name),
-			ext:        ".txt",
-			mimeType:   "text/plain",
 			symlink:    "target",
 			modTime:    time.Unix(int64(i), int64(i*1000)),
 			addedTime:  time.Unix(int64(i)+1, 0),
@@ -77,7 +78,6 @@ func TestPendingSlabMaterializesExactEntries(t *testing.T) {
 			mode:       0o644,
 			cloudState: provider.CloudOnly,
 			isDir:      i%2 == 0,
-			isHidden:   i%3 == 0,
 		})
 	}
 	if slab.len() != n {
@@ -89,16 +89,26 @@ func TestPendingSlabMaterializesExactEntries(t *testing.T) {
 	}
 	for i, got := range entries {
 		name := fmt.Sprintf("File_%05d.TXT", i)
+		if i%3 == 0 {
+			name = "." + name
+		}
+		isDir := i%2 == 0
+		ext := ".txt"
+		mimeType := "text/plain"
+		if isDir {
+			ext = ""
+			mimeType = "inode/directory"
+		}
 		want := provider.Entry{
 			HostID:   provider.LocalHostID,
 			Path:     joinChildPath("/tmp/sonar-slab", name),
 			Name:     name,
-			Ext:      ".txt",
-			IsDir:    i%2 == 0,
+			Ext:      ext,
+			IsDir:    isDir,
 			Size:     int64(i * 7),
 			Mode:     0o644,
 			ModTime:  time.Unix(int64(i), int64(i*1000)),
-			MimeType: "text/plain",
+			MimeType: mimeType,
 			IsHidden: i%3 == 0,
 			Symlink:  "target",
 			Extras: provider.NewEntryExtras(provider.EntryExtras{
@@ -113,7 +123,7 @@ func TestPendingSlabMaterializesExactEntries(t *testing.T) {
 			t.Fatalf("entries[%d] name does not share path suffix: path=%q name=%q", i, got.Path, got.Name)
 		}
 	}
-	var empty pendingSlab
+	var empty pendingEntries
 	if got := empty.entries(); len(got) != 0 || cap(got) != 0 {
 		t.Fatalf("empty slab entries len=%d cap=%d", len(got), cap(got))
 	}
