@@ -131,8 +131,9 @@ func TestCopyFallbackWhenPlatformFastPathsUnavailable(t *testing.T) {
 	if !fi.ModTime().Equal(oldTime) {
 		t.Fatalf("mtime=%v, want %v", fi.ModTime(), oldTime)
 	}
-	if target, err := os.Readlink(filepath.Join(dst, "link")); err != nil || target != "sub/note.txt" {
-		t.Fatalf("symlink target=%q err=%v", target, err)
+	wantTarget := filepath.FromSlash("sub/note.txt")
+	if target, err := os.Readlink(filepath.Join(dst, "link")); err != nil || target != wantTarget {
+		t.Fatalf("symlink target=%q want=%q err=%v", target, wantTarget, err)
 	}
 }
 
