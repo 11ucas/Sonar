@@ -1,0 +1,31 @@
+name: Windows Copy Tuning (temp)
+
+on:
+  push:
+    branches:
+      - "bench/windows-copy-tune-temp-2026-12-31"
+
+permissions:
+  contents: read
+
+jobs:
+  tune:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Benchmark CopyFile2/CopyFileExW worker counts
+        shell: bash
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go test -run '^$' \
+            -bench '^BenchmarkWindowsCopyTuning$' \
+            -benchmem -benchtime=1x -count=1 \
+            ./internal/provider/local
