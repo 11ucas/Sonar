@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/provider"
@@ -645,84 +647,196 @@ func (a *App) sortEntries(out []provider.Entry, sortField SortField, sortDesc bo
 	if len(out) <= 1 {
 		return
 	}
-	type sortItem struct {
-		entry     provider.Entry
-		dispLower string
-		rawLower  string
-		size      int64
-		sizeKnown bool
-	}
-	items := make([]sortItem, len(out))
-	for i, e := range out {
-		rawLower := strings.ToLower(e.Name)
-		disp := a.entryDisplayName(e)
-		dispLower := rawLower
-		if disp != e.Name {
-			dispLower = strings.ToLower(disp)
-		}
-		size := e.Size
-		sizeKnown := true
-		if sortField == SortSize && e.IsDir {
-			size, sizeKnown = a.entryDisplaySize(e)
-		}
-		items[i] = sortItem{
-			entry:     e,
-			dispLower: dispLower,
-			rawLower:  rawLower,
-			size:      size,
-			sizeKnown: sizeKnown,
-		}
+	if sortField == SortName && !sortDesc && a.isDefaultNameSorted(out) {
+		return
 	}
 
-	compareName := func(x, y sortItem) bool {
-		if x.dispLower != y.dispLower {
-			return x.dispLower < y.dispLower
-		}
-		return x.rawLower < y.rawLower
+	type entrySortKey struct {
+		name      string
+		stamp     time.Time
+		metric    int64
+		isDir     bool
+		sizeKnown bool
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].entry.IsDir != items[j].entry.IsDir {
-			return items[i].entry.IsDir
+	keys := make([]entrySortKey, len(out))
+	order := make([]int, len(out))
+	for i := range out {
+		e := out[i]
+		key := entrySortKey{
+			name:  a.entryDisplayName(e),
+			isDir: e.IsDir,
+		}
+		switch sortField {
+		case SortSize:
+			size := e.Size
+			key.sizeKnown = true
+			if e.IsDir {
+				size, key.sizeKnown = a.entryDisplaySize(e)
+			}
+			key.metric = size
+		case SortAdded:
+			key.stamp = e.AddedTime
+		case SortModified:
+			key.stamp = e.ModTime
+		}
+		keys[i] = key
+		order[i] = i
+	}
+
+	compareName := func(xi, yi int) bool {
+		if cmp := compareLowerText(keys[xi].name, keys[yi].name); cmp != 0 {
+			return cmp < 0
+		}
+		return compareLowerText(out[xi].Name, out[yi].Name) < 0
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		xi, yi := order[i], order[j]
+		x, y := &keys[xi], &keys[yi]
+		if x.isDir != y.isDir {
+			return x.isDir
 		}
 		var less bool
 		switch sortField {
 		case SortSize:
-			if items[i].entry.IsDir && items[j].entry.IsDir && items[i].sizeKnown != items[j].sizeKnown {
-				return items[i].sizeKnown
+			if x.isDir && y.isDir && x.sizeKnown != y.sizeKnown {
+				return x.sizeKnown
 			}
-			if items[i].size != items[j].size {
-				less = items[i].size < items[j].size
+			if x.metric != y.metric {
+				less = x.metric < y.metric
 			} else {
-				less = compareName(items[i], items[j])
+				less = compareName(xi, yi)
 			}
 		case SortAdded:
-			x, y := items[i].entry.AddedTime, items[j].entry.AddedTime
-			if x.IsZero() != y.IsZero() {
-				return !x.IsZero()
+			if x.stamp.IsZero() != y.stamp.IsZero() {
+				return !x.stamp.IsZero()
 			}
-			if x.Equal(y) {
-				return compareName(items[i], items[j])
+			if x.stamp.Equal(y.stamp) {
+				return compareName(xi, yi)
 			}
 			if sortDesc {
-				return x.After(y)
+				return x.stamp.After(y.stamp)
 			}
-			return x.Before(y)
+			return x.stamp.Before(y.stamp)
 		case SortModified:
-			if !items[i].entry.ModTime.Equal(items[j].entry.ModTime) {
-				less = items[i].entry.ModTime.Before(items[j].entry.ModTime)
+			if !x.stamp.Equal(y.stamp) {
+				less = x.stamp.Before(y.stamp)
 			} else {
-				less = compareName(items[i], items[j])
+				less = compareName(xi, yi)
 			}
 		default:
-			less = compareName(items[i], items[j])
+			less = compareName(xi, yi)
 		}
 		if sortDesc {
 			return !less
 		}
 		return less
 	})
-	for i := range items {
-		out[i] = items[i].entry
+
+	sorted := false
+	for i, idx := range order {
+		if idx != i {
+			sorted = true
+			break
+		}
+	}
+	if !sorted {
+		return
+	}
+	seen := make([]bool, len(out))
+	for i := range order {
+		if seen[i] {
+			continue
+		}
+		cur := i
+		moved := out[i]
+		for {
+			src := order[cur]
+			seen[cur] = true
+			if src == i {
+				out[cur] = moved
+				break
+			}
+			out[cur] = out[src]
+			cur = src
+		}
+	}
+}
+
+func (a *App) isDefaultNameSorted(entries []provider.Entry) bool {
+	if len(entries) <= 1 {
+		return true
+	}
+	prev := entries[0]
+	prevName := a.entryDisplayName(prev)
+	for i := 1; i < len(entries); i++ {
+		cur := entries[i]
+		if prev.IsDir != cur.IsDir {
+			if !prev.IsDir {
+				return false
+			}
+			prev = cur
+			prevName = a.entryDisplayName(cur)
+			continue
+		}
+		curName := a.entryDisplayName(cur)
+		if cmp := compareLowerText(prevName, curName); cmp != 0 {
+			if cmp > 0 {
+				return false
+			}
+		} else if compareLowerText(prev.Name, cur.Name) > 0 {
+			return false
+		}
+		prev = cur
+		prevName = curName
+	}
+	return true
+}
+
+// compareLowerText compares x and y by their lowercased Unicode code points
+// without allocating for valid UTF-8. It matches strings.Compare(strings.ToLower(x), strings.ToLower(y)).
+func compareLowerText(x, y string) int {
+	for len(x) > 0 && len(y) > 0 {
+		bx, by := x[0], y[0]
+		if bx < utf8.RuneSelf && by < utf8.RuneSelf {
+			if 'A' <= bx && bx <= 'Z' {
+				bx += 'a' - 'A'
+			}
+			if 'A' <= by && by <= 'Z' {
+				by += 'a' - 'A'
+			}
+			if bx != by {
+				if bx < by {
+					return -1
+				}
+				return 1
+			}
+			x = x[1:]
+			y = y[1:]
+			continue
+		}
+		rx, sx := utf8.DecodeRuneInString(x)
+		ry, sy := utf8.DecodeRuneInString(y)
+		if (rx == utf8.RuneError && sx == 1) || (ry == utf8.RuneError && sy == 1) {
+			return strings.Compare(strings.ToLower(x), strings.ToLower(y))
+		}
+		rx = unicode.ToLower(rx)
+		ry = unicode.ToLower(ry)
+		if rx != ry {
+			if rx < ry {
+				return -1
+			}
+			return 1
+		}
+		x = x[sx:]
+		y = y[sy:]
+	}
+	switch {
+	case len(x) == 0 && len(y) == 0:
+		return 0
+	case len(x) == 0:
+		return -1
+	default:
+		return 1
 	}
 }
 
