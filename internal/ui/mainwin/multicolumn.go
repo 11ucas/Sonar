@@ -461,7 +461,7 @@ func (a *App) loadDirColumn(t *Tab, col *PreviewColumn) {
 	}
 
 	if a.win == nil {
-		entries, next, err := listDirectoryPage(ctx, p, col.SourcePath, "")
+		entries, next, err := a.listDirectoryPage(ctx, p, col.SourcePath, "")
 		cancel()
 		apply(entries, next, err)
 		return
@@ -469,7 +469,7 @@ func (a *App) loadDirColumn(t *Tab, col *PreviewColumn) {
 
 	a.delaySkeleton(&col.Skeleton, nil)
 	go func() {
-		entries, next, err := listDirectoryPage(ctx, p, col.SourcePath, "")
+		entries, next, err := a.listDirectoryPage(ctx, p, col.SourcePath, "")
 		cancel()
 		if a.win == nil {
 			return
@@ -504,6 +504,7 @@ func (a *App) loadMoreDirColumnS3(t *Tab, col *PreviewColumn) {
 			return
 		}
 		col.RawEntries = append(col.RawEntries, more...)
+		a.noteLargeDirectoryLoad(len(col.RawEntries))
 		col.S3Next = next
 		col.Items = a.buildDirColumnItems(t, col.RawEntries)
 	}
