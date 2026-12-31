@@ -2,6 +2,7 @@ package local
 
 import (
 	"bytes"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -28,9 +29,7 @@ func joinChildPath(dir, name string) string {
 }
 
 // pathNameSuffix returns the trailing name bytes of full when full ends with
-// name, sharing full's backing storage instead of keeping a second string
-// alive. It falls back to name for unusual paths that do not preserve the
-// literal suffix.
+// name, sharing full's backing storage instead of retaining a second string.
 func pathNameSuffix(full, name string) string {
 	if name == "" {
 		return ""
@@ -43,12 +42,12 @@ func pathNameSuffix(full, name string) string {
 
 // joinChildPathBytes appends a raw directory entry name (UTF-8 bytes) to a
 // clean directory path, returning the full path and the name sliced out of the
-// same backing string. Building both in one builder avoids allocating a
-// separate name string for every entry.
+// same backing string.
 func joinChildPathBytes(dir string, rawName []byte) (full, name string) {
 	if runtime.GOOS == "windows" && strings.HasSuffix(dir, ".") {
-		joined := joinChildPath(dir, string(rawName))
-		return joined, pathNameSuffix(joined, string(rawName))
+		n := string(rawName)
+		joined := joinChildPath(dir, n)
+		return joined, pathNameSuffix(joined, n)
 	}
 	var b strings.Builder
 	if dir != "." {
@@ -61,7 +60,7 @@ func joinChildPathBytes(dir string, rawName []byte) (full, name string) {
 		b.Grow(len(rawName))
 	}
 	start := b.Len()
-	b.Write(rawName)
+	_, _ = b.Write(rawName)
 	full = b.String()
 	return full, full[start:]
 }
@@ -188,69 +187,79 @@ func (k foldedNameKeys) compare(a, b int) int {
 	return bytes.Compare(k.buf[ra.start:ra.end], k.buf[rb.start:rb.end])
 }
 
-const (
-	entrySlabInitialCap = 64
-	entrySlabMaxCap     = 2048
-)
-
-// entrySlab collects entries in bounded chunks and flattens them once into an
-// exact-capacity slice. Large directories avoid the repeated O(n) slice growth
-// copies of append on a single slice while small directories still allocate a
-// single 64-entry chunk.
-type entrySlab struct {
-	chunks [][]provider.Entry
-	cur    []provider.Entry
-	next   int
+// childPathBlob stores all child paths of a generic ListDir call in one backing
+// string. Each Entry.Path and Entry.Name slices that same allocation, so an
+// ordinary directory needs one path allocation instead of two strings per
+// entry and does not retain the separate names read from the directory.
+type childPathBlob struct {
+	clean   string
+	prefix  string
+	blob    string
+	starts  []uint32
+	direct  bool
+	special bool
 }
 
-func (s *entrySlab) append(e provider.Entry) {
-	if len(s.cur) == cap(s.cur) {
-		if len(s.cur) > 0 {
-			s.chunks = append(s.chunks, s.cur)
-		}
-		size := s.next
-		switch {
-		case size == 0:
-			size = entrySlabInitialCap
-		case size < entrySlabMaxCap:
-			size *= 2
-		}
-		if size > entrySlabMaxCap {
-			size = entrySlabMaxCap
-		}
-		s.next = size
-		s.cur = make([]provider.Entry, 0, size)
+func buildChildPathBlob(clean string, count int, nameAt func(int) string) childPathBlob {
+	if count == 0 {
+		return childPathBlob{}
 	}
-	s.cur = append(s.cur, e)
+	if clean == "." {
+		return childPathBlob{direct: true}
+	}
+	if runtime.GOOS == "windows" && strings.HasSuffix(clean, ".") {
+		return childPathBlob{clean: clean, special: true}
+	}
+	prefix := clean
+	if len(clean) == 0 || !os.IsPathSeparator(clean[len(clean)-1]) {
+		prefix += string(os.PathSeparator)
+	}
+	total := int64(len(prefix)) * int64(count)
+	for i := 0; i < count; i++ {
+		total += int64(len(nameAt(i)))
+		if total < 0 || total > math.MaxInt32 {
+			return childPathBlob{clean: clean, special: true}
+		}
+	}
+	starts := make([]uint32, count)
+	var b strings.Builder
+	b.Grow(int(total))
+	for i := 0; i < count; i++ {
+		starts[i] = uint32(b.Len())
+		b.WriteString(prefix)
+		b.WriteString(nameAt(i))
+	}
+	return childPathBlob{
+		clean:  clean,
+		prefix: prefix,
+		blob:   b.String(),
+		starts: starts,
+	}
 }
 
-func (s *entrySlab) entries() []provider.Entry {
-	if len(s.chunks) == 0 {
-		return s.cur
+func (b childPathBlob) path(i int, name string) (full, sharedName string) {
+	if b.direct {
+		return name, name
 	}
-	total := len(s.cur)
-	for _, chunk := range s.chunks {
-		total += len(chunk)
+	if b.special {
+		full = joinChildPath(b.clean, name)
+		return full, pathNameSuffix(full, name)
 	}
-	out := make([]provider.Entry, 0, total)
-	for _, chunk := range s.chunks {
-		out = append(out, chunk...)
-	}
-	out = append(out, s.cur...)
-	return out
+	start := int(b.starts[i])
+	end := start + len(b.prefix) + len(name)
+	full = b.blob[start:end]
+	return full, full[len(b.prefix):]
 }
 
 // pendingEntry is the compact staging record used by the streaming fast paths
-// (getattrlistbulk on macOS and FindFirstFileExW on Windows). Enumerating a
-// directory does not reveal its entry count up front, so entries are buffered
-// in these smaller records and materialized once into the final exact-size
-// []provider.Entry. This avoids holding two full-size Entry slices (chunks plus
-// flattened result) at once while keeping the enumeration single-pass.
+// (getattrlistbulk on macOS and FindFirstFileExW on Windows). Enumeration does
+// not reveal the final count up front, so compact records are staged in bounded
+// chunks and materialized once into an exact-size []provider.Entry. This avoids
+// holding two full-size Entry slices at the same time while preserving the
+// exact-capacity result of the old slab flattening.
 type pendingEntry struct {
 	path       string
 	name       string
-	ext        string
-	mimeType   string
 	symlink    string
 	modTime    time.Time
 	addedTime  time.Time
@@ -258,43 +267,48 @@ type pendingEntry struct {
 	mode       uint32
 	cloudState provider.CloudState
 	isDir      bool
-	isHidden   bool
 }
 
 func (p pendingEntry) providerEntry() provider.Entry {
+	ext := ""
+	mimeType := "inode/directory"
+	if !p.isDir {
+		ext = lowerExt(p.name)
+		mimeType = detectMimeByExt(ext)
+	}
 	return provider.Entry{
 		HostID:     provider.LocalHostID,
 		Path:       p.path,
 		Name:       p.name,
-		Ext:        p.ext,
+		Ext:        ext,
 		IsDir:      p.isDir,
 		Size:       p.size,
 		Mode:       p.mode,
 		ModTime:    p.modTime,
 		AddedTime:  p.addedTime,
-		MimeType:   p.mimeType,
-		IsHidden:   p.isHidden,
+		MimeType:   mimeType,
+		IsHidden:   strings.HasPrefix(p.name, "."),
 		Symlink:    p.symlink,
 		CloudState: p.cloudState,
 	}
 }
 
 const (
-	pendingSlabInitialCap = 64
-	pendingSlabMaxCap     = 2048
+	pendingInitialCap = 64
+	pendingMaxCap     = 2048
 )
 
-// pendingSlab collects compact pendingEntry records in bounded chunks and
+// pendingEntries collects compact pendingEntry records in bounded chunks and
 // materializes them exactly once into a contiguous slice with no spare
 // capacity.
-type pendingSlab struct {
+type pendingEntries struct {
 	chunks [][]pendingEntry
 	cur    []pendingEntry
 	next   int
 	count  int
 }
 
-func (s *pendingSlab) append(e pendingEntry) {
+func (s *pendingEntries) append(e pendingEntry) {
 	if len(s.cur) == cap(s.cur) {
 		if len(s.cur) > 0 {
 			s.chunks = append(s.chunks, s.cur)
@@ -302,12 +316,12 @@ func (s *pendingSlab) append(e pendingEntry) {
 		size := s.next
 		switch {
 		case size == 0:
-			size = pendingSlabInitialCap
-		case size < pendingSlabMaxCap:
+			size = pendingInitialCap
+		case size < pendingMaxCap:
 			size *= 2
 		}
-		if size > pendingSlabMaxCap {
-			size = pendingSlabMaxCap
+		if size > pendingMaxCap {
+			size = pendingMaxCap
 		}
 		s.next = size
 		s.cur = make([]pendingEntry, 0, size)
@@ -316,9 +330,12 @@ func (s *pendingSlab) append(e pendingEntry) {
 	s.count++
 }
 
-func (s *pendingSlab) len() int { return s.count }
+func (s *pendingEntries) len() int { return s.count }
 
-func (s *pendingSlab) entries() []provider.Entry {
+func (s *pendingEntries) entries() []provider.Entry {
+	if s.count == 0 {
+		return nil
+	}
 	out := make([]provider.Entry, s.count)
 	n := 0
 	for _, chunk := range s.chunks {

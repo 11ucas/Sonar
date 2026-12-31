@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/binary"
 	"os"
-	"strings"
 	"time"
 	"unsafe"
 
@@ -67,7 +66,7 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 		FileAttr:    attrFileDataLength,
 	}
 	buf := make([]byte, 64*1024)
-	var pending pendingSlab
+	var pending pendingEntries
 	for {
 		var n int
 		for {
@@ -143,21 +142,13 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 					mode = uint32(st.Mode().Perm())
 					mtSec, mtNsec = st.ModTime().Unix(), int64(st.ModTime().Nanosecond())
 				}
-				ext := ""
-				mimeType := "inode/directory"
 				cloudState := provider.CloudNone
-				if !isDir {
-					ext = lowerExt(name)
-					mimeType = detectMimeByExt(ext)
-					if flags&sfDatalessFlag != 0 {
-						cloudState = provider.CloudOnly
-					}
+				if !isDir && flags&sfDatalessFlag != 0 {
+					cloudState = provider.CloudOnly
 				}
 				pending.append(pendingEntry{
 					path:       full,
 					name:       name,
-					ext:        ext,
-					mimeType:   mimeType,
 					symlink:    symlink,
 					modTime:    time.Unix(mtSec, mtNsec),
 					addedTime:  unixTimeOrZero(atSec, atNsec),
@@ -165,7 +156,6 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 					mode:       mode,
 					cloudState: cloudState,
 					isDir:      isDir,
-					isHidden:   strings.HasPrefix(name, "."),
 				})
 				off += groupLen
 				continue
@@ -180,28 +170,19 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 					size = info.Size()
 				}
 			}
-			ext := ""
-			mimeType := "inode/directory"
 			cloudState := provider.CloudNone
-			if !isDir {
-				ext = lowerExt(name)
-				mimeType = detectMimeByExt(ext)
-				if flags&sfDatalessFlag != 0 {
-					cloudState = provider.CloudOnly
-				}
+			if !isDir && flags&sfDatalessFlag != 0 {
+				cloudState = provider.CloudOnly
 			}
 			pending.append(pendingEntry{
 				path:       full,
 				name:       name,
-				ext:        ext,
-				mimeType:   mimeType,
 				modTime:    time.Unix(mtSec, mtNsec),
 				addedTime:  unixTimeOrZero(atSec, atNsec),
 				size:       size,
 				mode:       mode,
 				cloudState: cloudState,
 				isDir:      isDir,
-				isHidden:   strings.HasPrefix(name, "."),
 			})
 			off += groupLen
 		}

@@ -68,7 +68,7 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 	handle := windows.Handle(r1)
 	defer windows.FindClose(handle)
 
-	var pending pendingSlab
+	var pending pendingEntries
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, false

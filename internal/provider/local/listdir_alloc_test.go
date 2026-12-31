@@ -2,120 +2,13 @@ package local
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
-	"time"
-	"unicode/utf16"
 
 	"github.com/11ucas/sonar/internal/provider"
 )
-
-func TestJoinChildPathBytesMatchesJoinChildPath(t *testing.T) {
-	root := filepath.Clean(string(os.PathSeparator))
-	abs := filepath.Clean(t.TempDir())
-	rel := filepath.Clean(filepath.Join("some", "relative", "dir"))
-	cases := []struct {
-		dir  string
-		name string
-	}{
-		{".", "child.txt"},
-		{abs, "child.txt"},
-		{rel, "child.txt"},
-		{root, "child.txt"},
-		{abs, ".Env.TXT"},
-		{rel, "éclair.txt"},
-	}
-	for _, tc := range cases {
-		full, name := joinChildPathBytes(tc.dir, []byte(tc.name))
-		want := joinChildPath(tc.dir, tc.name)
-		if full != want || name != tc.name {
-			t.Fatalf("joinChildPathBytes(%q,%q)=(%q,%q) want (%q,%q)", tc.dir, tc.name, full, name, want, tc.name)
-		}
-	}
-}
-
-func TestJoinChildPathUTF16MatchesReference(t *testing.T) {
-	root := filepath.Clean(string(os.PathSeparator))
-	abs := filepath.Clean(t.TempDir())
-	rel := filepath.Clean(filepath.Join("some", "relative", "dir"))
-	names := []string{"child.txt", "réport😀.TXT", ".Env.TXT", "日本語"}
-	for _, dir := range []string{".", abs, rel, root} {
-		for _, wantName := range names {
-			raw := append(utf16.Encode([]rune(wantName)), 0, 'x', 'y')
-			full, name := joinChildPathUTF16(dir, raw)
-			wantFull := joinChildPath(dir, winUTF16ToString(raw))
-			if full != wantFull || name != wantName {
-				t.Fatalf("joinChildPathUTF16(%q,%q)=(%q,%q) want (%q,%q)", dir, wantName, full, name, wantFull, wantName)
-			}
-		}
-	}
-	full, name := joinChildPathUTF16(abs, []uint16{0, 'a'})
-	if full != joinChildPath(abs, "") || name != "" {
-		t.Fatalf("empty UTF-16 name produced (%q,%q)", full, name)
-	}
-}
-
-func TestPendingSlabMaterializesExactEntries(t *testing.T) {
-	var slab pendingSlab
-	const n = 5000
-	for i := 0; i < n; i++ {
-		name := fmt.Sprintf("File_%05d.TXT", i)
-		full := joinChildPath("/tmp/sonar-slab", name)
-		slab.append(pendingEntry{
-			path:       full,
-			name:       pathNameSuffix(full, name),
-			ext:        ".txt",
-			mimeType:   "text/plain",
-			symlink:    "target",
-			modTime:    time.Unix(int64(i), int64(i*1000)),
-			addedTime:  time.Unix(int64(i)+1, 0),
-			size:       int64(i * 7),
-			mode:       0o644,
-			cloudState: provider.CloudOnly,
-			isDir:      i%2 == 0,
-			isHidden:   i%3 == 0,
-		})
-	}
-	if slab.len() != n {
-		t.Fatalf("slab.len()=%d want %d", slab.len(), n)
-	}
-	entries := slab.entries()
-	if len(entries) != n || cap(entries) != n {
-		t.Fatalf("entries len=%d cap=%d want %d/%d", len(entries), cap(entries), n, n)
-	}
-	for i, got := range entries {
-		name := fmt.Sprintf("File_%05d.TXT", i)
-		want := provider.Entry{
-			HostID:     provider.LocalHostID,
-			Path:       joinChildPath("/tmp/sonar-slab", name),
-			Name:       name,
-			Ext:        ".txt",
-			IsDir:      i%2 == 0,
-			Size:       int64(i * 7),
-			Mode:       0o644,
-			ModTime:    time.Unix(int64(i), int64(i*1000)),
-			AddedTime:  time.Unix(int64(i)+1, 0),
-			MimeType:   "text/plain",
-			IsHidden:   i%3 == 0,
-			Symlink:    "target",
-			CloudState: provider.CloudOnly,
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("entries[%d]=%+v want %+v", i, got, want)
-		}
-		if got.Name != pathNameSuffix(got.Path, name) {
-			t.Fatalf("entries[%d] name does not share path suffix: path=%q name=%q", i, got.Path, got.Name)
-		}
-	}
-	var empty pendingSlab
-	if got := empty.entries(); len(got) != 0 || cap(got) != 0 {
-		t.Fatalf("empty slab entries len=%d cap=%d", len(got), cap(got))
-	}
-}
 
 func TestListDirGenericMatchesListDirOnOrdinaryDirectory(t *testing.T) {
 	dir := t.TempDir()

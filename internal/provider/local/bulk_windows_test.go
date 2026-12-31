@@ -28,8 +28,14 @@ func TestWindowsListDirFastMatchesOSMetadata(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("entries=%d want 3", len(got))
 	}
+	if cap(got) != len(got) {
+		t.Fatalf("entries cap=%d want len=%d", cap(got), len(got))
+	}
 	if got[0].Name != "Folder" || !got[0].IsDir {
 		t.Fatalf("expected directories first, got %+v", got[0])
+	}
+	for _, ent := range got {
+		assertNameSharesPath(t, ent)
 	}
 	byName := make(map[string]int, len(got))
 	for i := range got {

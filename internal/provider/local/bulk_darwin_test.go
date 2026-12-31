@@ -51,8 +51,14 @@ func TestDarwinListDirFastMatchesOSMetadata(t *testing.T) {
 	if len(got) != 4 {
 		t.Fatalf("entries=%d want 4", len(got))
 	}
+	if cap(got) != len(got) {
+		t.Fatalf("entries cap=%d want len=%d", cap(got), len(got))
+	}
 	if got[0].Name != "Folder" || !got[0].IsDir {
 		t.Fatalf("expected directories first, got %q", got[0].Name)
+	}
+	for _, ent := range got {
+		assertNameSharesPath(t, ent)
 	}
 	b := byName["b.txt"]
 	st, _ := os.Stat(filepath.Join(dir, "b.txt"))
@@ -94,6 +100,9 @@ func TestDarwinListDirFastDefersTagsForLargeDirectories(t *testing.T) {
 	if len(entries) != bulkNativeTagsMaxEntries+5 {
 		t.Fatalf("entries=%d", len(entries))
 	}
+	if cap(entries) != len(entries) {
+		t.Fatalf("entries cap=%d want len=%d", cap(entries), len(entries))
+	}
 	for _, ent := range entries {
 		if ent.NativeTagsKnown || len(ent.NativeTags) != 0 {
 			t.Fatalf("large directory should defer tags, got %+v", ent.NativeTags)
@@ -101,6 +110,27 @@ func TestDarwinListDirFastDefersTagsForLargeDirectories(t *testing.T) {
 		if !strings.HasSuffix(ent.Name, ".txt") {
 			t.Fatalf("unexpected name %q", ent.Name)
 		}
+	}
+}
+
+func TestDarwinListDirFastFallsBackForLegacyICloudPlaceholder(t *testing.T) {
+	dir := t.TempDir()
+	stubPath := filepath.Join(dir, ".Doc.pdf.icloud")
+	if err := os.WriteFile(stubPath, []byte("stub"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := New(nil)
+	if _, ok := p.listDirFast(context.Background(), filepath.Clean(dir)); ok {
+		t.Fatal("directory with legacy icloud placeholder should fall back")
+	}
+	entries, err := p.ListDir(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name != "Doc.pdf" ||
+		entries[0].Path != joinChildPath(filepath.Clean(dir), ".Doc.pdf.icloud") ||
+		entries[0].CloudState != provider.CloudOnly || entries[0].CloudStub != stubPath {
+		t.Fatalf("unexpected fallback entries: %+v", entries)
 	}
 }
 
