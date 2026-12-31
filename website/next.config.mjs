@@ -8,7 +8,6 @@ const nextConfig = {
   images: { unoptimized: true },
   env: {
     NEXT_PUBLIC_BASE_PATH: basePath,
-    NEXT_PUBLIC_STATIC_BASE: process.env.NEXT_PUBLIC_STATIC_BASE ?? "",
   },
   trailingSlash: true,
 };

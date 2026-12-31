@@ -72,9 +72,9 @@ expect "changesets are inert" "" ".changesets/ci-path-filters.md"
 expect "agent metadata is inert" "" ".agents/skills/x/SKILL.md" ".cursor/rules"
 expect "license is inert" "" "LICENSE" ".gitignore"
 
-# --- README media feeds the website asset manifest ------------------------
+# --- README media is documentation-only -----------------------------------
 
-expect "readme media builds the website only" "website " "docs/readme/zh/01-platforms.png"
+expect "readme media is inert" "" "docs/readme/en/v1-hero.jpg"
 
 # --- desktop-only code ----------------------------------------------------
 

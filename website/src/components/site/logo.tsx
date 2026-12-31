@@ -2,10 +2,9 @@ import { cn } from "@/lib/utils";
 
 interface SonarLogoProps {
   className?: string;
-  idPrefix?: string;
 }
 
-export function SonarLogo({ className, idPrefix = "sonar" }: SonarLogoProps) {
+export function SonarLogo({ className }: SonarLogoProps) {
   return (
     <svg
       className={cn("brand-logo", className)}
@@ -15,39 +14,35 @@ export function SonarLogo({ className, idPrefix = "sonar" }: SonarLogoProps) {
       role="img"
       aria-label="SONAR"
     >
-      <defs>
-        <linearGradient id={`${idPrefix}-fur`} x1="0.18" y1="0" x2="0.82" y2="1">
-          <stop offset="0%" stopColor="#FFB64D" />
-          <stop offset="52%" stopColor="#FF6826" />
-          <stop offset="100%" stopColor="#DF3B16" />
-        </linearGradient>
-        <linearGradient id={`${idPrefix}-cheek`} x1="0.5" y1="0" x2="0.5" y2="1">
-          <stop offset="0%" stopColor="#FFEFE0" />
-          <stop offset="100%" stopColor="#FAD5B6" />
-        </linearGradient>
-      </defs>
       <g transform="translate(54 56) scale(0.305) translate(-256 -244.5)">
         <path
           d="M 140 120 C 138 100 156 90 172 103 L 222 146 C 244 140 268 140 290 146 L 340 103 C 356 90 374 100 372 120 C 370 158 371 186 382 212 C 394 238 408 256 408 272 C 408 288 396 300 380 312 L 284 384 C 268 396 244 396 228 384 L 132 312 C 116 300 104 288 104 272 C 104 256 118 238 130 212 C 141 186 142 158 140 120 Z"
-          fill={`url(#${idPrefix}-fur)`}
+          fill="currentColor"
         />
-        <path d="M 164 182 L 158 128 C 157 122 164 118 169 122 L 208 156 Z" fill="#FFEBD8" />
-        <path d="M 348 182 L 354 128 C 355 122 348 118 343 122 L 304 156 Z" fill="#FFEBD8" />
+        <path
+          d="M 164 182 L 158 128 C 157 122 164 118 169 122 L 208 156 Z"
+          style={{ fill: "hsl(var(--background))" }}
+        />
+        <path
+          d="M 348 182 L 354 128 C 355 122 348 118 343 122 L 304 156 Z"
+          style={{ fill: "hsl(var(--background))" }}
+        />
         <path
           d="M 104 272 C 136 256 188 264 232 296 C 243 304 250 309 256 309 C 262 309 269 304 280 296 C 324 264 376 256 408 272 C 408 288 396 300 380 312 L 284 384 C 268 396 244 396 228 384 L 132 312 C 116 300 104 288 104 272 Z"
-          fill={`url(#${idPrefix}-cheek)`}
+          fill="currentColor"
+          opacity="0.28"
         />
-        <circle cx="194" cy="236" r="19" fill="#1B1829" />
+        <circle cx="194" cy="236" r="19" style={{ fill: "hsl(var(--background))" }} />
         <path
           d="M 292 243 C 304 221 330 221 342 243"
           fill="none"
-          stroke="#1B1829"
+          style={{ stroke: "hsl(var(--background))" }}
           strokeWidth="14"
           strokeLinecap="round"
         />
         <path
           d="M 237 308 C 237 300 245 296 256 296 C 267 296 275 300 275 308 C 275 318 264 330 256 330 C 248 330 237 318 237 308 Z"
-          fill="#1B1829"
+          style={{ fill: "hsl(var(--background))" }}
         />
       </g>
       <g transform="translate(134 2)" fill="currentColor">

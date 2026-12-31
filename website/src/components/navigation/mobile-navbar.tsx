@@ -39,11 +39,15 @@ export default function MobileNavbar({ links }: { links: NavLink[] }) {
             <Menu className="h-5 w-5" />
           </Button>
         </SheetTrigger>
-        <SheetContent side="right" className="w-full max-w-sm overflow-y-auto p-6" aria-describedby={undefined}>
+        <SheetContent
+          side="right"
+          className="w-full max-w-sm overflow-y-auto border-l border-border bg-background p-6"
+          aria-describedby={undefined}
+        >
           <SheetTitle className="sr-only">SONAR</SheetTitle>
           <div className="mt-6 flex flex-col gap-4">
             <a href={home} onClick={() => setOpen(false)} aria-label="SONAR" className="self-start">
-              <SonarLogo idPrefix="mobile-nav" className="h-7 w-auto text-foreground" />
+              <SonarLogo className="h-6 w-auto text-foreground" />
             </a>
 
             <Button asChild className="w-full">
@@ -53,13 +57,13 @@ export default function MobileNavbar({ links }: { links: NavLink[] }) {
                 rel={downloadExternal ? "noopener noreferrer" : undefined}
                 onClick={() => setOpen(false)}
               >
-                <Download className="mr-2 h-4 w-4" />
+                <Download className="mr-2 h-3.5 w-3.5" />
                 {t.nav.downloadCta}
               </a>
             </Button>
 
-            <div className="flex flex-col">
-              {links.map((link) =>
+            <div className="flex flex-col border-t border-border/70">
+              {links.map((link, index) =>
                 link.external ? (
                   <a
                     key={link.label}
@@ -67,8 +71,11 @@ export default function MobileNavbar({ links }: { links: NavLink[] }) {
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => setOpen(false)}
-                    className="border-b border-border py-3.5 text-[15px] font-medium text-foreground"
+                    className="flex items-center gap-3 border-b border-border/70 py-3.5 text-sm font-medium text-foreground"
                   >
+                    <span className="font-mono text-[9px] text-muted-foreground/60">
+                      0{index + 1}
+                    </span>
                     {link.label}
                   </a>
                 ) : (
@@ -76,8 +83,11 @@ export default function MobileNavbar({ links }: { links: NavLink[] }) {
                     key={link.label}
                     href={link.href}
                     onClick={() => setOpen(false)}
-                    className="border-b border-border py-3.5 text-[15px] font-medium text-foreground"
+                    className="flex items-center gap-3 border-b border-border/70 py-3.5 text-sm font-medium text-foreground"
                   >
+                    <span className="font-mono text-[9px] text-muted-foreground/60">
+                      0{index + 1}
+                    </span>
                     {link.label}
                   </Link>
                 ),
@@ -109,10 +119,10 @@ export default function MobileNavbar({ links }: { links: NavLink[] }) {
               href={GITHUB_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-2 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+              className="mt-2 inline-flex items-center gap-2 font-mono text-[11px] text-muted-foreground hover:text-foreground"
             >
               <Github className="h-4 w-4" />
-              GitHub
+              11ucas/Sonar
             </a>
           </div>
         </SheetContent>

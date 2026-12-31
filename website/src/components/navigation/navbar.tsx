@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Download, Github, Moon, Search, Sun } from "lucide-react";
@@ -17,14 +16,6 @@ const REPO = "https://github.com/11ucas/Sonar/blob/main";
 export function Navbar() {
   const { t, lang, theme, toggleTheme, toggleLang, openPalette, platform, release } = useSite();
   const pathname = usePathname();
-  const [scroll, setScroll] = useState(false);
-
-  useEffect(() => {
-    const onScroll = () => setScroll(window.scrollY > 8);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
 
   const home = assetPath("/");
   const featuresHref = assetPath("/features/");
@@ -36,7 +27,7 @@ export function Navbar() {
   const docsHref = `${REPO}/${lang === "zh" ? "README.zh-CN.md" : "README.md"}`;
 
   const links = [
-    { label: t.nav.features, href: `${home}#features`, external: false },
+    { label: t.nav.features, href: `${home}#access`, external: false },
     { label: t.nav.allFeatures, href: featuresHref, external: false },
     { label: t.nav.mcp, href: mcpHref, external: false },
     { label: t.nav.docs, href: docsHref, external: true },
@@ -50,42 +41,35 @@ export function Navbar() {
   };
 
   return (
-    <header
-      className={cn(
-        "sticky top-0 z-40 w-full border-b border-transparent transition-colors",
-        scroll && "border-border bg-background/90 backdrop-blur-md",
-      )}
-    >
-      <div className="mx-auto flex h-auto w-full max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
-        <a href={home} aria-label="SONAR" className="flex items-center">
-          <SonarLogo idPrefix="nav" className="h-7 w-auto text-foreground" />
+    <header className="sticky top-0 z-40 w-full border-b border-border/50 bg-background/85 backdrop-blur-md">
+      <div className="mx-auto flex h-16 w-full max-w-[1160px] items-center justify-between gap-4 px-5 sm:px-8 lg:px-10">
+        <a href={home} aria-label="SONAR" className="flex shrink-0 items-center">
+          <SonarLogo className="h-6 w-auto text-foreground" />
         </a>
 
         <nav className="hidden items-center gap-1 lg:flex" aria-label="Main navigation">
-          {links.map((link) =>
-            link.external ? (
+          {links.map((link) => {
+            const active = isActive(link.href);
+            const className = cn(
+              "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] transition-colors hover:bg-muted/80 hover:text-foreground",
+              active ? "bg-muted/70 text-foreground font-medium" : "text-muted-foreground",
+            );
+            return link.external ? (
               <a
                 key={link.label}
                 href={link.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="rounded-md px-3.5 py-2 text-[15px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                className={className}
               >
                 {link.label}
               </a>
             ) : (
-              <Link
-                key={link.label}
-                href={link.href}
-                className={cn(
-                  "rounded-md px-3.5 py-2 text-[15px] font-medium transition-colors hover:text-foreground",
-                  isActive(link.href) ? "text-primary" : "text-muted-foreground",
-                )}
-              >
+              <Link key={link.label} href={link.href} className={className}>
                 {link.label}
               </Link>
-            ),
-          )}
+            );
+          })}
         </nav>
 
         <div className="hidden items-center gap-1 lg:flex">
@@ -95,24 +79,25 @@ export function Navbar() {
             rel="noopener noreferrer"
             aria-label="GitHub"
             title="GitHub"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <Github className="h-4 w-4" />
-            <span className="hidden xl:inline">GitHub</span>
           </a>
           <button
             type="button"
             onClick={openPalette}
             aria-label={t.nav.quickJumpLabel}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            title={t.nav.quickJumpLabel}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
-            <Search className="h-4 w-4" />
+            <Search className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">⌘K</span>
           </button>
           <button
             type="button"
             onClick={toggleLang}
             aria-label="Switch language"
-            className="inline-flex h-9 min-w-9 items-center justify-center rounded-full px-2.5 font-mono text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="inline-flex h-8 min-w-8 items-center justify-center rounded-full px-2.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             {t.nav.langToggle}
           </button>
@@ -120,11 +105,12 @@ export function Navbar() {
             type="button"
             onClick={toggleTheme}
             aria-label={theme === "dark" ? t.nav.themeToLight : t.nav.themeToDark}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            title={theme === "dark" ? t.nav.themeToLight : t.nav.themeToDark}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
-            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </button>
-          <Button asChild size="sm" className="ml-2 h-9 px-5">
+          <Button asChild size="sm" className="ml-2 rounded-full px-4">
             <a
               href={downloadHref}
               target={downloadExternal ? "_blank" : undefined}
