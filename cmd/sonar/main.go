@@ -24,6 +24,7 @@ import (
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/i18n"
+	"github.com/11ucas/sonar/internal/memtrim"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
@@ -200,6 +201,9 @@ func runGUI() {
 	}
 	prof := newStartupProfiler()
 	prof.mark("main.start", 0)
+	tGC := time.Now()
+	memtrim.ConfigureGC()
+	prof.mark("runtime.gc", time.Since(tGC))
 	ensureWindowsShellIntegration()
 
 	cwd, _ := os.Getwd()
@@ -254,6 +258,10 @@ func runGUI() {
 			_ = eng.Close()
 		}
 	}()
+
+	memCtl := memtrim.NewController(memtrim.ConfigFromEnv())
+	memCtl.Start()
+	defer memCtl.Close()
 
 	var (
 		tray             *mygo.Tray
@@ -670,6 +678,7 @@ func runGUI() {
 		}
 		tWin := time.Now()
 		winApp := mainwin.NewAppForWindowTargetDeferred(eng, target)
+		winApp.SetLargeDirectoryLoadHandler(memCtl.NotifyLargeDirectory)
 		winApp.EnableConfigPersistence()
 		winApp.SetOpenWindowHandler(func(next mainwin.WindowTarget) {
 			go openWindow(next, false)

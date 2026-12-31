@@ -676,13 +676,14 @@ type App struct {
 	defaultFolderErr            string
 
 	// Startup optimization, skeleton loading state & instrumentation
-	deferredInit      bool
-	favoritesLoading  bool
-	favoritesSkeleton delayedSkeleton
-	favDrag           favoriteDragState
-	firstFrameFired   bool
-	onFirstFrame      func()
-	onStartupTiming   func(stage string, dur time.Duration)
+	deferredInit         bool
+	favoritesLoading     bool
+	favoritesSkeleton    delayedSkeleton
+	favDrag              favoriteDragState
+	firstFrameFired      bool
+	onFirstFrame         func()
+	onStartupTiming      func(stage string, dur time.Duration)
+	onLargeDirectoryLoad func(int)
 
 	// macOS Full Disk Access onboarding
 	macPermission        *macOSPermissionProvider
@@ -1769,7 +1770,7 @@ func (a *App) startDeferredInit() {
 		var listErr error
 		var next string
 		if p, ok := a.eng.Registry.Get(hostID); ok {
-			entries, next, listErr = listDirectoryPage(ctx, p, dir, "")
+			entries, next, listErr = a.listDirectoryPage(ctx, p, dir, "")
 		} else {
 			listErr = fmt.Errorf("%s", a.t("note.host_unavailable"))
 		}
@@ -2540,7 +2541,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		}
 		return
 	}
-	entries, next, err := listDirectoryPage(ctx, p, t.Dir, "")
+	entries, next, err := a.listDirectoryPage(ctx, p, t.Dir, "")
 	if err != nil {
 		a.applyDirLoadError(t, t.HostID, t.Dir, err)
 		t.Entries = nil
@@ -2655,14 +2656,14 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 
 	if a.dirLoadAsyncFn != nil {
 		a.dirLoadAsyncFn(func() {
-			entries, next, err := listDirectoryPage(ctx, p, dir, "")
+			entries, next, err := a.listDirectoryPage(ctx, p, dir, "")
 			applyResult(entries, next, err)
 		})
 		return
 	}
 
 	go func() {
-		entries, next, err := listDirectoryPage(ctx, p, dir, "")
+		entries, next, err := a.listDirectoryPage(ctx, p, dir, "")
 		if a.win != nil {
 			a.win.Update(func() {
 				applyResult(entries, next, err)

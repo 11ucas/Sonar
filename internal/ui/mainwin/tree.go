@@ -1221,6 +1221,7 @@ func (a *App) fetchTreeDirPage(t *Tab, clean, token string, interactive bool, on
 			} else {
 				t.TreeChildren[clean] = appendNewEntries(t.TreeChildren[clean], entries)
 			}
+			a.noteLargeDirectoryLoad(len(t.TreeChildren[clean]))
 			if next != "" {
 				if t.s3TreeNext == nil {
 					t.s3TreeNext = make(map[string]string)
@@ -1309,6 +1310,7 @@ func (a *App) refreshExpandedTreeDirs(t *Tab, onlyDirs map[string]bool) {
 			t.ensureTreeMaps()
 			delete(t.TreeErrors, dir)
 			t.TreeChildren[dir] = entries
+			a.noteLargeDirectoryLoad(len(entries))
 		}
 		a.rebuildTreeRows(t)
 		a.syncActiveDirWatches()
