@@ -1,0 +1,61 @@
+name: Local Copy Benchmark (temp)
+
+on:
+  push:
+    branches:
+      - "bench/local-copy-perf-temp-2026-12-31"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-15
+          - windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Compare baseline, #588 and final copy performance
+        shell: bash
+        env:
+          FINAL_SHA: e7e929932d33756abb2f6c8f280bf6bf0a68113b
+        run: |
+          set -euo pipefail
+          go version
+          echo "runner=$RUNNER_OS/$RUNNER_ARCH"
+
+          bench_src="$(mktemp)"
+          git show "${FINAL_SHA}:internal/provider/local/copy_bench_test.go" > "${bench_src}"
+
+          for spec in \
+            "baseline:0c2da661be8f6e9de46cfdfcd7d243422d884215" \
+            "issue588:c266757bc86fc59efef8190e699e950e44a0f5e8" \
+            "final:${FINAL_SHA}"
+          do
+            label="${spec%%:*}"
+            sha="${spec#*:}"
+            echo "===== ${label} ${sha} ====="
+            git switch --detach "${sha}"
+            if [[ "${label}" != "final" ]]; then
+              cp "${bench_src}" internal/provider/local/zz_copy_bench_test.go
+            fi
+            CGO_ENABLED=0 go test -run '^$' \
+              -bench '^BenchmarkLocalCopy20kSmallFiles$' \
+              -benchmem -benchtime=1x -count=3 \
+              ./internal/provider/local
+            git reset --hard "${sha}"
+            git clean -fd
+          done
