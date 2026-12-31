@@ -75,7 +75,15 @@ func TestCopyStateProgressNeverRegresses(t *testing.T) {
 	}
 }
 
+func disableTreeClone(t *testing.T) {
+	t.Helper()
+	orig := cloneTreeFn
+	cloneTreeFn = nil
+	t.Cleanup(func() { cloneTreeFn = orig })
+}
+
 func TestCopyWithWorkerPoolBoundedConcurrency(t *testing.T) {
+	disableTreeClone(t)
 	origLimit := copyWorkerLimitFn
 	origWorker := copyFileWorkerFn
 	defer func() {
@@ -141,6 +149,7 @@ func TestCopyWithWorkerPoolBoundedConcurrency(t *testing.T) {
 }
 
 func TestCopyWithWorkerPoolAggregatesErrorsAndCleansStaging(t *testing.T) {
+	disableTreeClone(t)
 	origLimit := copyWorkerLimitFn
 	origWorker := copyFileWorkerFn
 	defer func() {
@@ -192,6 +201,7 @@ func TestCopyWithWorkerPoolAggregatesErrorsAndCleansStaging(t *testing.T) {
 }
 
 func TestCopyWithWorkerPoolCancellationCleansStaging(t *testing.T) {
+	disableTreeClone(t)
 	origLimit := copyWorkerLimitFn
 	origWorker := copyFileWorkerFn
 	defer func() {
