@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -134,7 +135,7 @@ func TestSortEntriesByDirAndNameMatchesStableReference(t *testing.T) {
 	}
 }
 
-func TestSortEntriesByDirAndNamePrecomputesLowercaseNames(t *testing.T) {
+func TestSortEntriesByDirAndNameAvoidsPerEntryAllocations(t *testing.T) {
 	const n = 500
 	mixedCase := make([]provider.Entry, n)
 	alreadyLower := make([]provider.Entry, n)
@@ -154,9 +155,9 @@ func TestSortEntriesByDirAndNamePrecomputesLowercaseNames(t *testing.T) {
 		copy(buf, mixedCase)
 		sortEntriesByDirAndName(buf)
 	})
-	// One lowercased string per entry plus the lower/order slices. Lowercasing
-	// inside the comparator would allocate O(n log n) times instead.
-	if max := float64(n + 8); mixedAllocs > max {
+	// Sorting compares lowercased names without allocating per-entry strings;
+	// only the index permutation slice (and its growth, if any) is allocated.
+	if max := float64(4); mixedAllocs > max {
 		t.Fatalf("mixed-case allocs=%.0f want <= %.0f", mixedAllocs, max)
 	}
 
@@ -166,5 +167,78 @@ func TestSortEntriesByDirAndNamePrecomputesLowercaseNames(t *testing.T) {
 	})
 	if lowerAllocs > 4 {
 		t.Fatalf("already-lowercase allocs=%.0f want <= 4", lowerAllocs)
+	}
+}
+
+func TestCompareLowerNameMatchesStringsToLower(t *testing.T) {
+	names := []string{
+		"",
+		"a",
+		"A",
+		"abc",
+		"ABC",
+		"AbC",
+		"abd",
+		"Éclair",
+		"éclair",
+		"eclair",
+		"İstanbul",
+		"istanbul",
+		"Straße",
+		"STRASSE",
+		"日本語",
+		"日本語A",
+		"日本語a",
+		"README.MD",
+		"readme.md",
+		"file-\xff",
+		"file-\xfe",
+		"\xff",
+		"Ωmega",
+		"ωmega",
+		"KELVIN",
+		"\u212Aelvin",
+	}
+	for _, a := range names {
+		for _, b := range names {
+			want := strings.Compare(strings.ToLower(a), strings.ToLower(b))
+			if got := compareLowerName(a, b); got != want {
+				t.Fatalf("compareLowerName(%q, %q) = %d, want %d", a, b, got, want)
+			}
+		}
+	}
+}
+
+func TestSortEntriesMatchingOSReadDirMatchesReference(t *testing.T) {
+	base := []provider.Entry{
+		{Name: "beta", Path: "beta"},
+		{Name: "Alpha", Path: "Alpha", IsDir: true},
+		{Name: "alpha", Path: "alpha"},
+		{Name: "ALPHA", Path: "ALPHA"},
+		{Name: "File_001.txt", Path: "File_001.txt"},
+		{Name: "FILE_001.TXT", Path: "FILE_001.TXT"},
+		{Name: "file_002.txt", Path: "file_002.txt"},
+		{Name: "Éclair", Path: "Éclair", IsDir: true},
+		{Name: "éclair", Path: "éclair"},
+	}
+	got := append([]provider.Entry(nil), base...)
+	sortEntriesMatchingOSReadDir(got)
+
+	want := append([]provider.Entry(nil), base...)
+	slices.SortFunc(want, func(a, b provider.Entry) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	sort.SliceStable(want, func(i, j int) bool {
+		if want[i].IsDir != want[j].IsDir {
+			return want[i].IsDir
+		}
+		return strings.ToLower(want[i].Name) < strings.ToLower(want[j].Name)
+	})
+
+	for i := range want {
+		if got[i].Path != want[i].Path {
+			t.Fatalf("entries[%d]=%q want %q (got=%v want=%v)",
+				i, got[i].Path, want[i].Path, entryPaths(got), entryPaths(want))
+		}
 	}
 }

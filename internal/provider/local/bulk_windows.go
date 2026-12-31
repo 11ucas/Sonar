@@ -4,6 +4,10 @@ package local
 
 import (
 	"context"
+	"errors"
+	"path/filepath"
+	"runtime"
+	"syscall"
 	"unsafe"
 
 	"github.com/11ucas/sonar/internal/icloud"
@@ -17,8 +21,9 @@ const (
 	findFirstExLargeFetch = 0x00000002
 )
 
-// win32FindDataW matches WIN32_FIND_DATAW returned by FindFirstFileExW.
-type win32FindDataW struct {
+// win32FindData matches WIN32_FIND_DATAW. The public x/sys/windows type has
+// one fewer WCHAR in each name field, so use the exact kernel32 layout.
+type win32FindData struct {
 	FileAttributes    uint32
 	CreationTime      windows.Filetime
 	LastAccessTime    windows.Filetime
@@ -32,43 +37,70 @@ type win32FindDataW struct {
 }
 
 var (
-	modKernel32          = windows.NewLazySystemDLL("kernel32.dll")
-	procFindFirstFileExW = modKernel32.NewProc("FindFirstFileExW")
-	procFindNextFileW    = modKernel32.NewProc("FindNextFileW")
+	kernel32             = windows.NewLazySystemDLL("kernel32.dll")
+	procFindFirstFileExW = kernel32.NewProc("FindFirstFileExW")
+	procFindNextFileW    = kernel32.NewProc("FindNextFileW")
 )
 
-// listDirFast enumerates a directory with FindFirstFileExW using
-// FindExInfoBasic + FIND_FIRST_EX_LARGE_FETCH, building provider.Entry values
-// directly without os.ReadDir's DirEntry wrapper and lexical sort. It returns
-// ok=false to fall back to the generic os.ReadDir path for reparse points,
-// legacy iCloud stubs, iCloud Drive roots, or any API error.
-func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.Entry, bool) {
-	if md := p.iCloudMobileDocsDir(); md != "" && icloud.IsDriveRoot(md, clean) {
-		return nil, false
+func findFirstFileExW(pattern string, data *win32FindData) (windows.Handle, error) {
+	patternPtr, err := windows.UTF16PtrFromString(pattern)
+	if err != nil {
+		return windows.InvalidHandle, err
 	}
-	pattern := joinChildPath(clean, "*")
-	pathp, err := windows.UTF16PtrFromString(pattern)
+	result, _, callErr := syscall.SyscallN(
+		procFindFirstFileExW.Addr(),
+		uintptr(unsafe.Pointer(patternPtr)),
+		findExInfoBasic,
+		uintptr(unsafe.Pointer(data)),
+		findExSearchNameMatch,
+		0,
+		findFirstExLargeFetch,
+	)
+	runtime.KeepAlive(patternPtr)
+	runtime.KeepAlive(data)
+	handle := windows.Handle(result)
+	if handle == windows.InvalidHandle {
+		if callErr == 0 {
+			return windows.InvalidHandle, errors.New("FindFirstFileExW failed")
+		}
+		return windows.InvalidHandle, callErr
+	}
+	return handle, nil
+}
+
+func findNextFileW(handle windows.Handle, data *win32FindData) error {
+	result, _, callErr := syscall.SyscallN(
+		procFindNextFileW.Addr(),
+		uintptr(handle),
+		uintptr(unsafe.Pointer(data)),
+	)
+	runtime.KeepAlive(data)
+	if result == 0 {
+		if callErr == 0 {
+			return errors.New("FindNextFileW failed")
+		}
+		return callErr
+	}
+	return nil
+}
+
+// listDirFast enumerates a Windows directory with FindFirstFileExW in basic
+// info + large-fetch mode, constructing Entries directly from WIN32_FIND_DATAW.
+// Reparse points and legacy iCloud stubs fall back to the generic path so
+// symlink and logical-name semantics stay identical.
+func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.Entry, bool) {
+	pattern := filepath.Join(clean, "*")
+	var data win32FindData
+	handle, err := findFirstFileExW(pattern, &data)
 	if err != nil {
 		return nil, false
 	}
-	var data win32FindDataW
-	r1, _, _ := procFindFirstFileExW.Call(
-		uintptr(unsafe.Pointer(pathp)),
-		uintptr(findExInfoBasic),
-		uintptr(unsafe.Pointer(&data)),
-		uintptr(findExSearchNameMatch),
-		0,
-		uintptr(findFirstExLargeFetch),
-	)
-	if r1 == uintptr(windows.InvalidHandle) {
-		// Empty directories, missing paths, and unsupported errors all fall back
-		// so os.ReadDir produces the exact error or empty result.
-		return nil, false
-	}
-	handle := windows.Handle(r1)
 	defer windows.FindClose(handle)
 
-	var slab entrySlab
+	// Keep only the compact metadata needed to sort and build the final entries.
+	// Sorting before building provider.Entry values avoids moving large entries
+	// and avoids wasted allocation when a later item triggers the fallback.
+	raw := make([]winBulkItem, 0, 128)
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, false
@@ -81,21 +113,36 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 			data.LastWriteTime.Nanoseconds(),
 		)
 		if item.Name != "" && item.Name != "." && item.Name != ".." {
-			entry, ok := winBulkEntry(clean, item)
-			if !ok {
+			if item.Attributes&winAttrReparsePoint != 0 || icloud.IsPlaceholderName(item.Name) {
 				return nil, false
 			}
-			slab.append(entry)
+			raw = append(raw, item)
 		}
-		more, _, callErr := procFindNextFileW.Call(uintptr(handle), uintptr(unsafe.Pointer(&data)))
-		if more == 0 {
-			if callErr == windows.ERROR_NO_MORE_FILES {
+
+		if err := findNextFileW(handle, &data); err != nil {
+			if errors.Is(err, windows.ERROR_NO_MORE_FILES) {
 				break
 			}
 			return nil, false
 		}
 	}
-	entries := slab.entries()
-	sortEntriesByDirAndName(entries)
+
+	sortWinBulkItems(raw)
+	entries := make([]provider.Entry, 0, len(raw))
+	for i := range raw {
+		entry, ok := winBulkEntry(clean, raw[i])
+		if !ok {
+			return nil, false
+		}
+		entries = append(entries, entry)
+	}
+
+	beforeICloud := len(entries)
+	entries = p.appendICloudAppContainers(clean, entries)
+	if len(entries) > beforeICloud {
+		// Match the fallback pipeline: sorted directory entries followed by
+		// appended app containers, then the shared stable sort.
+		sortEntriesByDirAndName(entries)
+	}
 	return entries, true
 }

@@ -1,6 +1,7 @@
 package local
 
 import (
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -97,13 +98,12 @@ func winBulkEntry(clean string, item winBulkItem) (provider.Entry, bool) {
 		return provider.Entry{}, false
 	}
 	isDir := item.Attributes&winAttrDirectory != 0
-	full := joinChildPath(clean, item.Name)
+	full := joinEntryPath(clean, item.Name)
 	ext := ""
 	mimeType := "inode/directory"
 	cloudState := provider.CloudNone
 	if !isDir {
-		ext = lowerExt(item.Name)
-		mimeType = detectMimeByExt(ext)
+		ext, mimeType = extensionMime(item.Name)
 		if icloud.IsDataless(full, nil) {
 			cloudState = provider.CloudOnly
 		}
@@ -121,4 +121,16 @@ func winBulkEntry(clean string, item winBulkItem) (provider.Entry, bool) {
 		IsHidden:   strings.HasPrefix(item.Name, "."),
 		CloudState: cloudState,
 	}, true
+}
+
+// sortWinBulkItems orders raw FindFirstFileExW results exactly like
+// os.ReadDir's bytewise name order followed by the shared stable
+// directories-first case-insensitive sort.
+func sortWinBulkItems(items []winBulkItem) {
+	slices.SortFunc(items, func(a, b winBulkItem) int {
+		return compareDirAndName(
+			a.Attributes&winAttrDirectory != 0, a.Name,
+			b.Attributes&winAttrDirectory != 0, b.Name,
+		)
+	})
 }
