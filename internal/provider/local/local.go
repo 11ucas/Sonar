@@ -442,7 +442,7 @@ func (p *Provider) DeletePermanent(ctx context.Context, path string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.RemoveAll(filepath.Clean(path))
+	return deletePermanent(ctx, filepath.Clean(path))
 }
 
 func detectMimeByExt(ext string) string {
