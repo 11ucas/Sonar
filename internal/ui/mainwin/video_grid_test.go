@@ -98,11 +98,11 @@ func TestGridVideoThumbnailSkippedForCloudAndRemote(t *testing.T) {
 	tab := app.curTab()
 	tab.Entries = []provider.Entry{
 		{
-			HostID:     provider.LocalHostID,
-			Path:       cloudVideo,
-			Name:       "cloud.mp4",
-			Ext:        ".mp4",
-			CloudState: provider.CloudOnly,
+			HostID: provider.LocalHostID,
+			Path:   cloudVideo,
+			Name:   "cloud.mp4",
+			Ext:    ".mp4",
+			Extras: &provider.EntryExtras{CloudState: provider.CloudOnly},
 		},
 		{
 			HostID: "ssh-remote",

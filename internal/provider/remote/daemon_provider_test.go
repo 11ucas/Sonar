@@ -14,7 +14,9 @@ import (
 
 func TestDaemonListDirAddedTimeCompatibility(t *testing.T) {
 	added := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	current, err := json.Marshal(provider.Entry{Name: "current", AddedTime: added})
+	currentEntry := provider.Entry{Name: "current"}
+	currentEntry.SetAddedTime(added)
+	current, err := json.Marshal(currentEntry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +34,7 @@ func TestDaemonListDirAddedTimeCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 || entries[0].Path != "/legacy" || !entries[0].AddedTime.IsZero() || !entries[1].AddedTime.Equal(added) {
+	if len(entries) != 2 || entries[0].Path != "/legacy" || !entries[0].AddedTime().IsZero() || !entries[1].AddedTime().Equal(added) {
 		t.Fatalf("unexpected directory entries: %+v", entries)
 	}
 }

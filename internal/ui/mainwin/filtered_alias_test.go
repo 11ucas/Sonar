@@ -394,7 +394,7 @@ func legacySortEntriesForTest(app *App, out []provider.Entry, sortField SortFiel
 				less = compareName(items[i], items[j])
 			}
 		case SortAdded:
-			x, y := items[i].entry.AddedTime, items[j].entry.AddedTime
+			x, y := items[i].entry.AddedTime(), items[j].entry.AddedTime()
 			if x.IsZero() != y.IsZero() {
 				return !x.IsZero()
 			}
@@ -434,10 +434,10 @@ func TestSortEntriesMatchesLegacyOrder(t *testing.T) {
 	base := []provider.Entry{
 		{HostID: provider.LocalHostID, Path: "/root/zeta", Name: "zeta", IsDir: true, ModTime: t1},
 		{HostID: provider.LocalHostID, Path: "/root/Alpha.txt", Name: "Alpha.txt", Size: 300, ModTime: t3},
-		{HostID: provider.LocalHostID, Path: "/root/beta.txt", Name: "beta.txt", Size: 100, ModTime: t2, AddedTime: t3},
-		{HostID: provider.LocalHostID, Path: "/root/gamma", Name: "gamma", IsDir: true, Size: 50, ModTime: t2, AddedTime: t2},
-		{HostID: provider.LocalHostID, Path: "/root/delta.txt", Name: "delta.txt", Size: 300, ModTime: t2, AddedTime: t1},
-		{HostID: provider.LocalHostID, Path: "/root/Epsilon.txt", Name: "Epsilon.txt", Size: 0, ModTime: t3, AddedTime: t2},
+		{HostID: provider.LocalHostID, Path: "/root/beta.txt", Name: "beta.txt", Size: 100, ModTime: t2, Extras: &provider.EntryExtras{AddedTime: t3}},
+		{HostID: provider.LocalHostID, Path: "/root/gamma", Name: "gamma", IsDir: true, Size: 50, ModTime: t2, Extras: &provider.EntryExtras{AddedTime: t2}},
+		{HostID: provider.LocalHostID, Path: "/root/delta.txt", Name: "delta.txt", Size: 300, ModTime: t2, Extras: &provider.EntryExtras{AddedTime: t1}},
+		{HostID: provider.LocalHostID, Path: "/root/Epsilon.txt", Name: "Epsilon.txt", Size: 0, ModTime: t3, Extras: &provider.EntryExtras{AddedTime: t2}},
 	}
 	fields := []SortField{SortName, SortSize, SortModified, SortAdded}
 	for _, field := range fields {

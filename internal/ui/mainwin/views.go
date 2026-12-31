@@ -1029,8 +1029,8 @@ func (a *App) viewStandardListResults(c *ui.Context, t *Tab, dragState *dirPaneD
 						})
 						subtitle := ""
 						if trashListing {
-							if strings.TrimSpace(ent.TrashOriginalPath) != "" {
-								subtitle = a.tf("trash.origin_prefix", ent.TrashOriginalPath)
+							if originalPath := ent.TrashOriginalPath(); strings.TrimSpace(originalPath) != "" {
+								subtitle = a.tf("trash.origin_prefix", originalPath)
 							} else {
 								subtitle = a.t("trash.origin_unknown")
 							}
@@ -1709,9 +1709,11 @@ func (a *App) viewFileListMetaCells(c *ui.Context, ent provider.Entry, cols file
 }
 
 func (a *App) viewAddedTime(c *ui.Context, ent provider.Entry) {
-	ts := ent.AddedTime
-	if ent.TrashManaged && !ent.TrashDeletedAt.IsZero() {
-		ts = ent.TrashDeletedAt
+	ts := ent.AddedTime()
+	if ent.TrashManaged() {
+		if deletedAt := ent.TrashDeletedAt(); !deletedAt.IsZero() {
+			ts = deletedAt
+		}
 	}
 	ui.Text(c, a.tr.CalendarTime(ts, time.Now())).FontSize(12).TextColor(a.entryMetaColor(ent)).Width(fileListAddedColumnWidth).Shrink(0).TextAlign(ui.End)
 }
