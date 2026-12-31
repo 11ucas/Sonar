@@ -2,6 +2,12 @@
 
 ## v0.4.11
 
+### [#578](https://github.com/11ucas/Sonar/issues/578)
+
+修复每日发版 CI 中 macOS Runner 资源抢占与瞬时失败卡点。
+
+合并 Release Gate 中的 macOS 单测、打包 E2E（含 Spotlight）与 iOS 模拟器测试到同一 macOS Runner，移除 `main` 推送时与 Release Gate 重复争抢的 CI 触发，修复 `build-release.yml` 在 macOS Runner `abandoned` 超时后误执行 `publish` 报错的问题，并为 `release-pr.sh` 与 `release-schedule.sh`（覆盖 Release Gate 与正式发布）补充增量 `gh run rerun --failed` 自动重试。
+
 ### [#451](https://github.com/11ucas/Sonar/issues/451)
 
 修复在减弱动态效果（如 Windows 关闭动画效果）下打开下拉选择框或菜单后无法关闭、持续拦截点击并锁定焦点的问题。
