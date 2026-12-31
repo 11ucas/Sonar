@@ -5,6 +5,7 @@ package local
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,6 +106,62 @@ func TestDarwinSaveAndCopyPreserveFinderTagsAndFinderInfo(t *testing.T) {
 	}
 	if got := readXattr(filepath.Join(copyDir, "note.txt"), "user.sonar.test"); !bytes.Equal(got, marker) {
 		t.Fatalf("generic nested file xattr after copy = %q", got)
+	}
+}
+
+func TestDarwinCopyFallsBackWhenClonefileFails(t *testing.T) {
+	origClone := cloneTreeFn
+	defer func() { cloneTreeFn = origClone }()
+
+	var called bool
+	cloneTreeFn = func(src, dst string) (bool, error) {
+		called = true
+		if err := os.MkdirAll(dst, 0o700); err != nil {
+			return false, err
+		}
+		if err := os.WriteFile(filepath.Join(dst, "partial-clone"), []byte("partial"), 0o600); err != nil {
+			return false, err
+		}
+		return false, unix.ENOTSUP
+	}
+
+	root := t.TempDir()
+	src := filepath.Join(root, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(src, "note.txt")
+	if err := os.WriteFile(path, []byte("payload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	marker := []byte("xattr-fallback")
+	if err := unix.Setxattr(path, "user.sonar.fallback", marker, 0); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(root, "copy")
+	if err := New(nil).Copy(context.Background(), src, dst); err != nil {
+		t.Fatalf("copy with clonefile fallback: %v", err)
+	}
+	if !called {
+		t.Fatal("clonefile fast path was not attempted")
+	}
+	if _, err := os.Lstat(filepath.Join(dst, "partial-clone")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("partial clone artifact leaked into destination: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dst, "note.txt"))
+	if err != nil || string(got) != "payload" {
+		t.Fatalf("fallback content = %q err=%v", got, err)
+	}
+	size, err := unix.Getxattr(filepath.Join(dst, "note.txt"), "user.sonar.fallback", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := make([]byte, size)
+	if _, err := unix.Getxattr(filepath.Join(dst, "note.txt"), "user.sonar.fallback", copied); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(copied, marker) {
+		t.Fatalf("fallback xattr = %q, want %q", copied, marker)
 	}
 }
 

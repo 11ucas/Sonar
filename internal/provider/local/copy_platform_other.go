@@ -1,4 +1,4 @@
-//go:build !darwin && !linux && !windows
+//go:build !linux && !darwin && !windows
 
 package local
 
@@ -7,10 +7,12 @@ import (
 	"os"
 )
 
-func cloneTree(src, dst string) bool {
-	return false
+var cloneTreeFn func(src, dst string) (bool, error)
+
+func platformCopyFileToNew(context.Context, string, string, os.FileInfo, *copyState, bool) (bool, error) {
+	return false, nil
 }
 
-func platformCopyFile(ctx context.Context, src, dst string, info os.FileInfo, st *copyState) (bool, bool, error) {
-	return false, false, nil
+func copyFileContentPlatform(context.Context, *os.File, *os.File, int64, *copyState) (bool, int64, error) {
+	return false, 0, nil
 }

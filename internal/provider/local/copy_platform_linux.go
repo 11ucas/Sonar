@@ -10,68 +10,66 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func cloneTree(src, dst string) bool {
-	return false
+const (
+	linuxCloneMinSize    = 1 << 20
+	copyFileRangeMaxSize = 4 << 20
+)
+
+var (
+	cloneTreeFn      func(src, dst string) (bool, error)
+	ioctlFileCloneFn = unix.IoctlFileClone
+	copyFileRangeFn  = unix.CopyFileRange
+)
+
+func platformCopyFileToNew(context.Context, string, string, os.FileInfo, *copyState, bool) (bool, error) {
+	return false, nil
 }
 
-// platformCopyFile copies a regular file with reflink (FICLONE) when supported,
-// otherwise copy_file_range. Any failure cleans up dst and reports handled=false
-// so the caller falls back to the portable read/write path.
-func platformCopyFile(ctx context.Context, src, dst string, info os.FileInfo, st *copyState) (bool, bool, error) {
-	in, err := os.Open(src)
-	if err != nil {
-		return false, false, nil
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return false, false, nil
-	}
-	cleanup := func() {
-		_ = out.Close()
-		_ = os.Remove(dst)
-	}
-	if info.Size() > 0 {
-		if err := unix.IoctlFileClone(int(out.Fd()), int(in.Fd())); err == nil {
-			if err := out.Close(); err != nil {
-				_ = os.Remove(dst)
-				return false, false, nil
-			}
-			st.add(info.Size())
-			if err := ctx.Err(); err != nil {
-				_ = os.Remove(dst)
-				return false, false, err
-			}
-			return true, false, nil
+// copyFileContentPlatform prefers kernel-side copy/reflink operations and
+// reports partial progress so the buffered path can safely resume on fallback.
+func copyFileContentPlatform(ctx context.Context, in, out *os.File, size int64, st *copyState) (bool, int64, error) {
+	inFD := int(in.Fd())
+	outFD := int(out.Fd())
+	if size >= linuxCloneMinSize {
+		if err := ioctlFileCloneFn(outFD, inFD); err == nil {
+			st.add(size)
+			return true, size, ctx.Err()
 		}
 	}
-	before := st.copied
+	var copied int64
 	for {
 		if err := ctx.Err(); err != nil {
-			st.copied = before
-			cleanup()
-			return false, false, err
+			return true, copied, err
 		}
-		n, err := unix.CopyFileRange(int(in.Fd()), nil, int(out.Fd()), nil, copyBufferSize, 0)
+		want := int64(copyFileRangeMaxSize)
+		if size > 0 && size < want {
+			want = size
+		}
+		n, err := copyFileRangeFn(inFD, nil, outFD, nil, int(want), 0)
 		if n > 0 {
+			copied += int64(n)
 			st.add(int64(n))
 		}
 		if err != nil {
 			if errors.Is(err, unix.EINTR) {
 				continue
 			}
-			st.copied = before
-			cleanup()
-			return false, false, nil
+			if isCopyFileRangeUnsupported(err) {
+				return false, copied, nil
+			}
+			return true, copied, err
 		}
 		if n == 0 {
-			break
+			return true, copied, nil
 		}
 	}
-	if err := out.Close(); err != nil {
-		st.copied = before
-		_ = os.Remove(dst)
-		return false, false, nil
-	}
-	return true, false, nil
+}
+
+func isCopyFileRangeUnsupported(err error) bool {
+	return errors.Is(err, unix.EXDEV) ||
+		errors.Is(err, unix.EINVAL) ||
+		errors.Is(err, unix.ENOSYS) ||
+		errors.Is(err, unix.EOPNOTSUPP) ||
+		errors.Is(err, unix.EBADF) ||
+		errors.Is(err, unix.EPERM)
 }
