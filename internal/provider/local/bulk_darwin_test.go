@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -99,6 +100,47 @@ func TestDarwinListDirFastDefersTagsForLargeDirectories(t *testing.T) {
 		}
 		if !strings.HasSuffix(ent.Name, ".txt") {
 			t.Fatalf("unexpected name %q", ent.Name)
+		}
+	}
+}
+
+func TestDarwinListDirFastSortsDirsFirstCaseInsensitive(t *testing.T) {
+	dir := t.TempDir()
+	names := make([]string, 0, 25)
+	for i := 0; i < 5; i++ {
+		name := fmt.Sprintf("Dir_%02d", i)
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	for i := 0; i < 20; i++ {
+		name := fmt.Sprintf("File_%02d.TXT", i)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+
+	entries, err := New(nil).ListDir(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append([]string(nil), names...)
+	sort.SliceStable(want, func(i, j int) bool {
+		return strings.ToLower(want[i]) < strings.ToLower(want[j])
+	})
+
+	if len(entries) != len(want) {
+		t.Fatalf("entries=%d want %d", len(entries), len(want))
+	}
+	for i, name := range want {
+		if entries[i].Name != name {
+			t.Fatalf("entries[%d]=%q want %q (all=%v)", i, entries[i].Name, name, entryNames(entries))
+		}
+		wantDir := i < 5
+		if entries[i].IsDir != wantDir {
+			t.Fatalf("entries[%d] %q IsDir=%v want %v", i, name, entries[i].IsDir, wantDir)
 		}
 	}
 }

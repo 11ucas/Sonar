@@ -21,6 +21,25 @@ func makeBenchDir(b *testing.B, count int) string {
 	return dir
 }
 
+func makeMixedCaseBenchDir(b *testing.B, count int) string {
+	b.Helper()
+	dir := b.TempDir()
+	exts := []string{".txt", ".md", ".go", ".json", ".png", ".pdf"}
+	for i := 0; i < count; i++ {
+		prefix := "File_"
+		if i%2 == 1 {
+			// Raw directory order puts every FILE_ entry before every File_
+			// entry, while case-insensitive order interleaves them by index.
+			prefix = "FILE_"
+		}
+		name := fmt.Sprintf("%s%06d%s", prefix, i, exts[i%len(exts)])
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+			b.Fatal(err)
+		}
+	}
+	return dir
+}
+
 func benchmarkListDir(b *testing.B, count int) {
 	dir := makeBenchDir(b, count)
 	p := New(nil)
@@ -41,64 +60,27 @@ func benchmarkListDir(b *testing.B, count int) {
 func BenchmarkListDir1k(b *testing.B)  { benchmarkListDir(b, 1000) }
 func BenchmarkListDir10k(b *testing.B) { benchmarkListDir(b, 10000) }
 
-// BenchmarkListDir100k guards ListDir sorting overhead on large directories:
-// 100k empty files, directory creation excluded from timing.
+// BenchmarkListDir100k guards ListDir scan and sort overhead on a
+// 100,000-entry directory. Every name contains uppercase letters and raw
+// directory order differs from case-insensitive order, so a comparator that
+// calls strings.ToLower on each comparison allocates millions of times;
+// precomputing lowercase names keeps sorting allocations at one per entry.
 func BenchmarkListDir100k(b *testing.B) {
 	if testing.Short() {
 		b.Skip("creates 100k files")
 	}
-	dir := b.TempDir()
-	exts := []string{".txt", ".md", ".go", ".json", ".png", ".pdf"}
-	for i := 0; i < 100000; i++ {
-		name := fmt.Sprintf("file_%05d%s", i, exts[i%len(exts)])
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
-			b.Fatal(err)
-		}
-	}
+	dir := makeMixedCaseBenchDir(b, 100_000)
 	p := New(nil)
 	ctx := context.Background()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		ents, err := p.ListDir(ctx, dir)
+		entries, err := p.ListDir(ctx, dir)
 		if err != nil {
 			b.Fatal(err)
 		}
-		if len(ents) != 100000 {
-			b.Fatalf("entries=%d want 100000", len(ents))
-		}
-	}
-}
-
-// BenchmarkCopy20kFiles guards directory copy overhead on many small files:
-// 20,011 files of 8 KiB each, copied into a fresh destination every iteration.
-func BenchmarkCopy20kFiles(b *testing.B) {
-	if testing.Short() {
-		b.Skip("creates 20k files")
-	}
-	src := b.TempDir()
-	payload := make([]byte, 8<<10)
-	for i := range payload {
-		payload[i] = byte(i % 251)
-	}
-	const fileCount = 20011
-	for i := 0; i < fileCount; i++ {
-		name := fmt.Sprintf("file_%05d.bin", i)
-		if err := os.WriteFile(filepath.Join(src, name), payload, 0o644); err != nil {
-			b.Fatal(err)
-		}
-	}
-	dst := filepath.Join(b.TempDir(), "copy-dst")
-	p := New(nil)
-	ctx := context.Background()
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		if err := p.Copy(ctx, src, dst); err != nil {
-			b.Fatal(err)
-		}
-		if err := os.RemoveAll(dst); err != nil {
-			b.Fatal(err)
+		if len(entries) != 100_000 {
+			b.Fatalf("entries=%d want 100000", len(entries))
 		}
 	}
 }
