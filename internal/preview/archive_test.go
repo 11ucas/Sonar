@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -126,12 +127,14 @@ func TestExtractArchiveWithPasswordMergePreservesExistingPermissions(t *testing.
 	if err != nil || string(got) != "replacement" {
 		t.Fatalf("keep.txt = %q err=%v", got, err)
 	}
-	st, err := os.Stat(existingPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st.Mode().Perm() != 0o600 {
-		t.Fatalf("keep.txt mode = %o, want 600", st.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		st, err := os.Stat(existingPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != 0o600 {
+			t.Fatalf("keep.txt mode = %o, want 600", st.Mode().Perm())
+		}
 	}
 	got, err = os.ReadFile(filepath.Join(dest, "nested", "new.txt"))
 	if err != nil || string(got) != "fresh" {
@@ -340,12 +343,14 @@ func TestPublishArchiveCrossDeviceFallback(t *testing.T) {
 		if err != nil || string(got) != "new" {
 			t.Fatalf("content = %q err=%v", got, err)
 		}
-		st, err := os.Stat(existing)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if st.Mode().Perm() != 0o600 {
-			t.Fatalf("mode = %o, want 600", st.Mode().Perm())
+		if runtime.GOOS != "windows" {
+			st, err := os.Stat(existing)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st.Mode().Perm() != 0o600 {
+				t.Fatalf("mode = %o, want 600", st.Mode().Perm())
+			}
 		}
 		archiveTestNoStagingLeftovers(t, dest)
 	})
