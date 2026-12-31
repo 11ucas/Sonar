@@ -110,7 +110,7 @@ func TestFastTrashWindowsDirectoryRecycleBinLifecycle(t *testing.T) {
 		t.Fatalf("source directory still exists after fast trash: %v", err)
 	}
 
-	items, err := NewWindowsBackend([]string{volumeRoot}, sid).List(context.Background())
+	items, err := NewService(NewWindowsBackend([]string{volumeRoot}, sid), nil).List(context.Background())
 	if err != nil {
 		t.Fatalf("list recycle bin: %v", err)
 	}
