@@ -67,7 +67,7 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 		FileAttr:    attrFileDataLength,
 	}
 	buf := make([]byte, 64*1024)
-	var slab entrySlab
+	var pending pendingSlab
 	for {
 		var n int
 		for {
@@ -115,7 +115,7 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 			if rawName[len(rawName)-1] == 0 {
 				rawName = rawName[:len(rawName)-1]
 			}
-			name := string(rawName)
+			full, name := joinChildPathBytes(clean, rawName)
 			objType := binary.LittleEndian.Uint32(rec[32:36])
 			mtSec := int64(binary.LittleEndian.Uint64(rec[36:44]))
 			mtNsec := int64(binary.LittleEndian.Uint64(rec[44:52]))
@@ -132,7 +132,6 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 				}
 				size = int64(binary.LittleEndian.Uint64(rec[76:84]))
 			}
-			full := joinChildPath(clean, name)
 			if isLink {
 				var symlink string
 				if target, rerr := os.Readlink(full); rerr == nil {
@@ -154,20 +153,19 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 						cloudState = provider.CloudOnly
 					}
 				}
-				slab.append(provider.Entry{
-					HostID:     provider.LocalHostID,
-					Path:       full,
-					Name:       name,
-					Ext:        ext,
-					IsDir:      isDir,
-					Size:       size,
-					Mode:       mode,
-					ModTime:    time.Unix(mtSec, mtNsec),
-					AddedTime:  unixTimeOrZero(atSec, atNsec),
-					MimeType:   mimeType,
-					IsHidden:   strings.HasPrefix(name, "."),
-					Symlink:    symlink,
-					CloudState: cloudState,
+				pending.append(pendingEntry{
+					path:       full,
+					name:       name,
+					ext:        ext,
+					mimeType:   mimeType,
+					symlink:    symlink,
+					modTime:    time.Unix(mtSec, mtNsec),
+					addedTime:  unixTimeOrZero(atSec, atNsec),
+					size:       size,
+					mode:       mode,
+					cloudState: cloudState,
+					isDir:      isDir,
+					isHidden:   strings.HasPrefix(name, "."),
 				})
 				off += groupLen
 				continue
@@ -192,24 +190,23 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 					cloudState = provider.CloudOnly
 				}
 			}
-			slab.append(provider.Entry{
-				HostID:     provider.LocalHostID,
-				Path:       full,
-				Name:       name,
-				Ext:        ext,
-				IsDir:      isDir,
-				Size:       size,
-				Mode:       mode,
-				ModTime:    time.Unix(mtSec, mtNsec),
-				AddedTime:  unixTimeOrZero(atSec, atNsec),
-				MimeType:   mimeType,
-				IsHidden:   strings.HasPrefix(name, "."),
-				CloudState: cloudState,
+			pending.append(pendingEntry{
+				path:       full,
+				name:       name,
+				ext:        ext,
+				mimeType:   mimeType,
+				modTime:    time.Unix(mtSec, mtNsec),
+				addedTime:  unixTimeOrZero(atSec, atNsec),
+				size:       size,
+				mode:       mode,
+				cloudState: cloudState,
+				isDir:      isDir,
+				isHidden:   strings.HasPrefix(name, "."),
 			})
 			off += groupLen
 		}
 	}
-	entries := slab.entries()
+	entries := pending.entries()
 	// Finder-like iCloud Drive root aggregation: merge sibling App container Documents directories.
 	if md := p.iCloudMobileDocsDir(); md != "" && icloud.IsDriveRoot(md, clean) {
 		seen := make(map[string]struct{}, len(entries)+8)

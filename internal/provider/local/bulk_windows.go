@@ -68,24 +68,24 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 	handle := windows.Handle(r1)
 	defer windows.FindClose(handle)
 
-	var slab entrySlab
+	var pending pendingSlab
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, false
 		}
-		item := parseWinBulkItem(
-			data.FileAttributes,
-			data.FileName[:],
-			data.FileSizeHigh,
-			data.FileSizeLow,
-			data.LastWriteTime.Nanoseconds(),
-		)
-		if item.Name != "" && item.Name != "." && item.Name != ".." {
-			entry, ok := winBulkEntry(clean, item)
+		full, name := joinChildPathUTF16(clean, data.FileName[:])
+		if name != "" && name != "." && name != ".." {
+			entry, ok := winBulkPendingEntry(
+				full,
+				name,
+				data.FileAttributes,
+				winBulkSize(data.FileSizeHigh, data.FileSizeLow),
+				data.LastWriteTime.Nanoseconds(),
+			)
 			if !ok {
 				return nil, false
 			}
-			slab.append(entry)
+			pending.append(entry)
 		}
 		more, _, callErr := procFindNextFileW.Call(uintptr(handle), uintptr(unsafe.Pointer(&data)))
 		if more == 0 {
@@ -95,7 +95,7 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 			return nil, false
 		}
 	}
-	entries := slab.entries()
+	entries := pending.entries()
 	sortEntriesByDirAndName(entries)
 	return entries, true
 }
