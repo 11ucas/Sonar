@@ -30,6 +30,18 @@ func archiveTestWriteFile(t *testing.T, path, data string) {
 	}
 }
 
+func archiveTestStat(t *testing.T, path string) os.FileInfo {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows resolves the file ID lazily from the original path. Force that
+	// lookup before a rename moves the path so os.SameFile can still compare it.
+	os.SameFile(info, info)
+	return info
+}
+
 func writeTestZip(t *testing.T, path string, method uint16, files []archiveTestFile) {
 	t.Helper()
 	f, err := os.Create(path)
@@ -110,10 +122,7 @@ func TestPublishArchiveNewDestinationRenamesStage(t *testing.T) {
 	}
 	archiveTestWriteFile(t, filepath.Join(stage.dir, "docs", "readme.md"), "# doc\n")
 	archiveTestWriteFile(t, filepath.Join(stage.dir, "top.txt"), "top")
-	stageInfo, err := os.Stat(stage.dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	stageInfo := archiveTestStat(t, stage.dir)
 
 	published, err := publishArchive(stage.dir, dest)
 	if err != nil {
@@ -165,10 +174,7 @@ func TestPublishArchiveMergesIntoExistingDestination(t *testing.T) {
 	archiveTestWriteFile(t, filepath.Join(dest, "keep.txt"), "keep")
 	archiveTestWriteFile(t, filepath.Join(dest, "overwrite.txt"), "old")
 	archiveTestWriteFile(t, filepath.Join(dest, "nested", "keep.txt"), "nested-keep")
-	destInfoBefore, err := os.Stat(dest)
-	if err != nil {
-		t.Fatal(err)
-	}
+	destInfoBefore := archiveTestStat(t, dest)
 
 	stage, err := newArchiveExtractionStage(dest)
 	if err != nil {
@@ -180,18 +186,9 @@ func TestPublishArchiveMergesIntoExistingDestination(t *testing.T) {
 	archiveTestWriteFile(t, filepath.Join(stage.dir, "fresh", "child.txt"), "fresh")
 	archiveTestWriteFile(t, filepath.Join(stage.dir, "top.txt"), "top")
 
-	stageTopInfo, err := os.Stat(filepath.Join(stage.dir, "top.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	stageFreshInfo, err := os.Stat(filepath.Join(stage.dir, "fresh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	stageFreshChildInfo, err := os.Stat(filepath.Join(stage.dir, "fresh", "child.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	stageTopInfo := archiveTestStat(t, filepath.Join(stage.dir, "top.txt"))
+	stageFreshInfo := archiveTestStat(t, filepath.Join(stage.dir, "fresh"))
+	stageFreshChildInfo := archiveTestStat(t, filepath.Join(stage.dir, "fresh", "child.txt"))
 
 	published, err := publishArchive(stage.dir, dest)
 	if err != nil {
@@ -200,10 +197,7 @@ func TestPublishArchiveMergesIntoExistingDestination(t *testing.T) {
 	if published != dest {
 		t.Fatalf("published = %q, want %q", published, dest)
 	}
-	destInfoAfter, err := os.Stat(dest)
-	if err != nil {
-		t.Fatal(err)
-	}
+	destInfoAfter := archiveTestStat(t, dest)
 	if !os.SameFile(destInfoBefore, destInfoAfter) {
 		t.Fatal("merge replaced the existing destination directory")
 	}
