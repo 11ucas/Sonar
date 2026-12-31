@@ -20,11 +20,42 @@ var (
 	renameReplaceFn   = renameReplace
 )
 
+// Seams for the platform copy fast paths. A fast path reports handled=false
+// (and leaves no destination behind) so the caller can fall back to the
+// portable read/write implementation.
+var (
+	cloneTreeFn        = cloneTree
+	platformCopyFileFn = platformCopyFile
+)
+
+const copyBufferSize = 256 * 1024
+
 type copyState struct {
 	ctx      context.Context
 	progress provider.OperationProgress
 	total    int64
 	copied   int64
+	// buf is reused across all files in one Copy call so small-file copies do
+	// not allocate a fresh 256 KiB buffer per file. Copy calls are sequential,
+	// so no synchronization is required.
+	buf []byte
+}
+
+// bufferFor returns a reusable copy buffer sized to min(size, 256 KiB).
+func (s *copyState) bufferFor(size int64) []byte {
+	need := int64(copyBufferSize)
+	if size >= 0 && size < need {
+		need = size
+	}
+	if need <= 0 {
+		need = 1
+	}
+	if int64(cap(s.buf)) < need {
+		s.buf = make([]byte, need)
+	} else {
+		s.buf = s.buf[:need]
+	}
+	return s.buf
 }
 
 func (s *copyState) reportCurrent() {
@@ -253,9 +284,22 @@ func copyDirTop(ctx context.Context, src, dst string, rootInfo os.FileInfo, st *
 			return fmt.Errorf("cannot replace non-directory %q with directory", dst)
 		}
 	}
-	staging, err := os.MkdirTemp(parent, ".sonar-copy-*")
-	if err != nil {
-		return err
+	var staging string
+	cloned := false
+	if fastPath, err := reserveTempPath(parent, ".sonar-copy-*"); err == nil {
+		if cloneTreeFn(src, fastPath) {
+			staging = fastPath
+			cloned = true
+		} else {
+			_ = os.Remove(fastPath)
+		}
+	}
+	if !cloned {
+		var err error
+		staging, err = os.MkdirTemp(parent, ".sonar-copy-*")
+		if err != nil {
+			return err
+		}
 	}
 	cleanup := true
 	defer func() {
@@ -263,7 +307,12 @@ func copyDirTop(ctx context.Context, src, dst string, rootInfo os.FileInfo, st *
 			_ = os.RemoveAll(staging)
 		}
 	}()
-	if err := copyDirInto(ctx, src, staging, rootInfo, st); err != nil {
+	if cloned {
+		st.add(st.total - st.copied)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	} else if err := copyDirInto(ctx, src, staging, rootInfo, st); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(dst); errors.Is(err, os.ErrNotExist) {
@@ -313,7 +362,16 @@ func copyDirInto(ctx context.Context, src, dst string, info os.FileInfo, st *cop
 		}
 		childSrc := filepath.Join(src, entry.Name())
 		childDst := filepath.Join(dst, entry.Name())
-		childInfo, err := os.Lstat(childSrc)
+		// Symlinks need no stat: Type comes from the directory entry and
+		// copySymlink only reads the link target. Other entries use the
+		// DirEntry's cached/Info metadata instead of a second path lookup.
+		if entry.Type()&os.ModeSymlink != 0 {
+			if err := copySymlink(childSrc, childDst); err != nil {
+				return err
+			}
+			continue
+		}
+		childInfo, err := entry.Info()
 		if err != nil {
 			return err
 		}
@@ -338,11 +396,25 @@ func copyEntryToNew(ctx context.Context, src, dst string, info os.FileInfo, st *
 		}
 		return copyDirInto(ctx, src, dst, info, st)
 	case info.Mode().IsRegular():
+		handled, metadataPreserved, err := platformCopyFileFn(ctx, src, dst, info, st)
+		if err != nil {
+			return err
+		}
+		if handled {
+			if metadataPreserved {
+				return nil
+			}
+			if err := applyEntryMetadata(src, dst, info); err != nil {
+				_ = os.Remove(dst)
+				return err
+			}
+			return nil
+		}
 		out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
 			return err
 		}
-		copyErr := copyFileContent(ctx, src, out, st)
+		copyErr := copyFileContent(ctx, src, out, st, info.Size())
 		closeErr := out.Close()
 		if err := errors.Join(copyErr, closeErr); err != nil {
 			_ = os.Remove(dst)
@@ -396,6 +468,29 @@ func copyRegularAtomic(ctx context.Context, src, dst string, info os.FileInfo, s
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
 	}
+	// Fast path: clone/CopyFileEx into a sibling temp path and publish
+	// atomically. Any failure falls through to the portable implementation.
+	if fastPath, err := reserveTempPath(parent, ".sonar-copy-*"); err == nil {
+		handled, metadataPreserved, fastErr := platformCopyFileFn(ctx, src, fastPath, info, st)
+		if fastErr != nil {
+			_ = os.Remove(fastPath)
+			return fastErr
+		}
+		if handled {
+			if !metadataPreserved {
+				if err := applyEntryMetadata(src, fastPath, info); err != nil {
+					_ = os.Remove(fastPath)
+					return err
+				}
+			}
+			if err := renameReplaceFn(fastPath, dst); err != nil {
+				_ = os.Remove(fastPath)
+				return err
+			}
+			return nil
+		}
+		_ = os.Remove(fastPath)
+	}
 	out, err := os.CreateTemp(parent, ".sonar-copy-*")
 	if err != nil {
 		return err
@@ -411,7 +506,7 @@ func copyRegularAtomic(ctx context.Context, src, dst string, info os.FileInfo, s
 		_ = out.Close()
 		return err
 	}
-	copyErr := copyFileContent(ctx, src, out, st)
+	copyErr := copyFileContent(ctx, src, out, st, info.Size())
 	syncErr := out.Sync()
 	closeErr := out.Close()
 	if err := errors.Join(copyErr, syncErr, closeErr); err != nil {
@@ -429,13 +524,13 @@ func copyRegularAtomic(ctx context.Context, src, dst string, info os.FileInfo, s
 	return nil
 }
 
-func copyFileContent(ctx context.Context, src string, out *os.File, st *copyState) error {
+func copyFileContent(ctx context.Context, src string, out *os.File, st *copyState, size int64) error {
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	buf := make([]byte, 256*1024)
+	buf := st.bufferFor(size)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -479,11 +574,38 @@ func applyEntryMetadata(src, dst string, info os.FileInfo) error {
 	if info.Mode()&os.ModeSticky != 0 {
 		perm |= os.ModeSticky
 	}
-	if err := os.Chmod(dst, perm); err != nil && !errors.Is(err, errors.ErrUnsupported) {
-		return err
+	// Avoid chmod/chtimes when the destination already has the target values
+	// (for example after a platform copy that preserves metadata, or when
+	// merging into an existing directory).
+	var cur os.FileInfo
+	if fi, err := os.Lstat(dst); err == nil {
+		cur = fi
 	}
-	if err := os.Chtimes(dst, info.ModTime(), info.ModTime()); err != nil && !errors.Is(err, errors.ErrUnsupported) {
-		return err
+	needChmod := true
+	needChtimes := true
+	if cur != nil {
+		curPerm := cur.Mode().Perm()
+		if cur.Mode()&os.ModeSetuid != 0 {
+			curPerm |= os.ModeSetuid
+		}
+		if cur.Mode()&os.ModeSetgid != 0 {
+			curPerm |= os.ModeSetgid
+		}
+		if cur.Mode()&os.ModeSticky != 0 {
+			curPerm |= os.ModeSticky
+		}
+		needChmod = curPerm != perm
+		needChtimes = !cur.ModTime().Equal(info.ModTime())
+	}
+	if needChmod {
+		if err := os.Chmod(dst, perm); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+			return err
+		}
+	}
+	if needChtimes {
+		if err := os.Chtimes(dst, info.ModTime(), info.ModTime()); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+			return err
+		}
 	}
 	if err := copyPlatformMetadata(src, dst); err != nil {
 		return err
@@ -517,7 +639,7 @@ func mergeDir(staging, dst string) error {
 	for _, entry := range entries {
 		from := filepath.Join(staging, entry.Name())
 		to := filepath.Join(dst, entry.Name())
-		fromInfo, err := os.Lstat(from)
+		fromInfo, err := entry.Info()
 		if err != nil {
 			return err
 		}
