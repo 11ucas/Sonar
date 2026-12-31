@@ -8,7 +8,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/11ucas/sonar/internal/provider"
 )
@@ -26,19 +29,61 @@ var (
 var (
 	cloneTreeFn        = cloneTree
 	platformCopyFileFn = platformCopyFile
+	// copyWorkerCountFn is a test seam to force or pin worker counts.
+	copyWorkerCountFn = defaultCopyWorkerCount
 )
 
 const copyBufferSize = 256 * 1024
+
+// copyMaxWorkers caps the worker pool used to copy regular files in parallel.
+const copyMaxWorkers = 4
 
 type copyState struct {
 	ctx      context.Context
 	progress provider.OperationProgress
 	total    int64
 	copied   int64
-	// buf is reused across all files in one Copy call so small-file copies do
-	// not allocate a fresh 256 KiB buffer per file. Copy calls are sequential,
-	// so no synchronization is required.
+	// buf is reused across files copied sequentially by one goroutine. Each
+	// parallel worker owns its own copyState so no synchronization is needed.
 	buf []byte
+	// shared coordinates progress between parallel workers. Standalone
+	// copyState values used directly by tests leave it nil and operate on
+	// copied/progress directly.
+	shared *copyShared
+}
+
+type copyShared struct {
+	progress   provider.OperationProgress
+	total      int64
+	copied     atomic.Int64
+	progressMu sync.Mutex
+}
+
+func newCopyState(ctx context.Context, progress provider.OperationProgress, total int64) *copyState {
+	return &copyState{
+		ctx:      ctx,
+		progress: progress,
+		total:    total,
+		shared:   &copyShared{progress: progress, total: total},
+	}
+}
+
+// worker returns an independent copyState with its own reusable buffer but
+// shared progress accounting. Callers construct worker states before starting
+// goroutines.
+func (s *copyState) worker(ctx context.Context) *copyState {
+	shared := s.shared
+	if shared == nil {
+		shared = &copyShared{progress: s.progress, total: s.total}
+		shared.copied.Store(s.copied)
+		s.shared = shared
+	}
+	return &copyState{
+		ctx:      ctx,
+		progress: s.progress,
+		total:    s.total,
+		shared:   shared,
+	}
 }
 
 // bufferFor returns a reusable copy buffer sized to min(size, 256 KiB).
@@ -58,9 +103,38 @@ func (s *copyState) bufferFor(size int64) []byte {
 	return s.buf
 }
 
+func (s *copyState) current() int64 {
+	if s.shared != nil {
+		return s.shared.copied.Load()
+	}
+	return s.copied
+}
+
 func (s *copyState) reportCurrent() {
+	if s.shared != nil {
+		s.reportValue(s.shared.copied.Load())
+		return
+	}
 	if s.progress != nil {
 		s.progress(s.copied, s.total)
+	}
+}
+
+func (s *copyState) reportValue(v int64) {
+	if s.shared != nil {
+		if s.shared.progress == nil {
+			return
+		}
+		if s.shared.total > 0 && v > s.shared.total {
+			v = s.shared.total
+		}
+		s.shared.progressMu.Lock()
+		s.shared.progress(v, s.shared.total)
+		s.shared.progressMu.Unlock()
+		return
+	}
+	if s.progress != nil {
+		s.progress(v, s.total)
 	}
 }
 
@@ -68,47 +142,143 @@ func (s *copyState) add(n int64) {
 	if n <= 0 {
 		return
 	}
+	if s.shared != nil {
+		s.reportValue(s.shared.copied.Add(n))
+		return
+	}
 	s.copied += n
 	if s.copied > s.total && s.total > 0 {
 		s.copied = s.total
 	}
-	s.reportCurrent()
+	s.reportValue(s.copied)
 }
 
-// measurePath sums regular file sizes beneath path without following symlinks.
-func measurePath(path string) int64 {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return 0
+// rollback subtracts bytes previously added by a platform fast path that
+// partially copied a file and then fell back to the portable implementation.
+func (s *copyState) rollback(n int64) {
+	if n <= 0 {
+		return
 	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return 0
-	}
-	if !info.IsDir() {
-		if info.Mode().IsRegular() {
-			return info.Size()
+	if s.shared != nil {
+		for {
+			cur := s.shared.copied.Load()
+			next := cur - n
+			if next < 0 {
+				next = 0
+			}
+			if s.shared.copied.CompareAndSwap(cur, next) {
+				return
+			}
 		}
-		return 0
 	}
-	var total int64
-	_ = filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
+	s.copied -= n
+	if s.copied < 0 {
+		s.copied = 0
+	}
+}
+
+// complete reports the final total after a successful copy.
+func (s *copyState) complete() {
+	if s.shared != nil {
+		s.shared.copied.Store(s.shared.total)
+		s.copied = s.shared.total
+		s.reportValue(s.shared.total)
+		return
+	}
+	s.copied = s.total
+	s.reportValue(s.total)
+}
+
+type copyPlanDir struct {
+	rel  string
+	info os.FileInfo
+}
+
+type copyPlanSymlink struct {
+	rel string
+}
+
+type copyPlanFile struct {
+	rel  string
+	info os.FileInfo
+}
+
+// copyPlan records the directory tree beneath a source root during the size
+// measurement walk so the copy phase does not need a second full-tree walk.
+type copyPlan struct {
+	dirs     []copyPlanDir
+	symlinks []copyPlanSymlink
+	files    []copyPlanFile
+	total    int64
+	err      error
+}
+
+// scanCopyPlan sums regular file sizes beneath path and collects the copy
+// tasks without following symlinks.
+func scanCopyPlan(path string, rootInfo os.FileInfo) *copyPlan {
+	plan := &copyPlan{}
+	if rootInfo == nil {
+		info, err := os.Lstat(path)
 		if err != nil {
+			plan.err = err
+			return plan
+		}
+		rootInfo = info
+	}
+	if rootInfo.Mode()&os.ModeSymlink != 0 {
+		return plan
+	}
+	if !rootInfo.IsDir() {
+		if rootInfo.Mode().IsRegular() {
+			plan.total = rootInfo.Size()
+		}
+		return plan
+	}
+	err := filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			if plan.err == nil {
+				plan.err = err
+			}
 			return nil
 		}
-		if d.Type()&os.ModeSymlink != 0 {
+		if p == path {
+			return nil
+		}
+		rel, rerr := filepath.Rel(path, p)
+		if rerr != nil {
+			if plan.err == nil {
+				plan.err = rerr
+			}
+			return nil
+		}
+		info, ierr := d.Info()
+		if ierr != nil {
+			if plan.err == nil {
+				plan.err = ierr
+			}
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if d.Type().IsRegular() {
-			if info, ierr := d.Info(); ierr == nil {
-				total += info.Size()
-			}
+		switch {
+		case info.Mode()&os.ModeSymlink != 0:
+			plan.symlinks = append(plan.symlinks, copyPlanSymlink{rel: rel})
+		case info.IsDir():
+			plan.dirs = append(plan.dirs, copyPlanDir{rel: rel, info: info})
+		case info.Mode().IsRegular():
+			plan.files = append(plan.files, copyPlanFile{rel: rel, info: info})
+			plan.total += info.Size()
+		default:
+			// Let the copy phase report the unsupported type.
+			plan.files = append(plan.files, copyPlanFile{rel: rel, info: info})
 		}
 		return nil
 	})
-	return total
+	if err != nil && plan.err == nil {
+		plan.err = err
+	}
+	return plan
 }
 
 // Copy copies srcPath to dstPath preserving timestamps, permissions, symlinks
@@ -134,10 +304,11 @@ func (p *Provider) CopyWithProgress(ctx context.Context, srcPath, dstPath string
 	if err != nil {
 		return err
 	}
-	st := &copyState{ctx: ctx, progress: progress, total: measurePath(srcClean)}
+	plan := scanCopyPlan(srcClean, info)
+	st := newCopyState(ctx, progress, plan.total)
 	st.reportCurrent()
 	if info.IsDir() {
-		if err := copyDirTop(ctx, srcClean, dstClean, info, st); err != nil {
+		if err := copyDirTop(ctx, srcClean, dstClean, info, plan, st); err != nil {
 			return err
 		}
 	} else if info.Mode()&os.ModeSymlink != 0 {
@@ -151,8 +322,7 @@ func (p *Provider) CopyWithProgress(ctx context.Context, srcPath, dstPath string
 	} else {
 		return fmt.Errorf("unsupported file type: %s", srcClean)
 	}
-	st.copied = st.total
-	st.reportCurrent()
+	st.complete()
 	return nil
 }
 
@@ -224,9 +394,10 @@ func moveCrossDevice(ctx context.Context, oldPath, newPath string, progress prov
 	if err != nil {
 		return err
 	}
-	st := &copyState{ctx: ctx, progress: progress, total: measurePath(oldPath)}
+	plan := scanCopyPlan(oldPath, info)
+	st := newCopyState(ctx, progress, plan.total)
 	st.reportCurrent()
-	if err := copyEntryToNew(ctx, oldPath, inner, info, st); err != nil {
+	if err := copyEntryToNew(ctx, oldPath, inner, info, plan, st); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -257,8 +428,7 @@ func moveCrossDevice(ctx context.Context, oldPath, newPath string, progress prov
 		_ = os.RemoveAll(newPath)
 		return fmt.Errorf("remove source after cross-volume move: %w", err)
 	}
-	st.copied = st.total
-	st.reportCurrent()
+	st.complete()
 	return nil
 }
 
@@ -274,7 +444,7 @@ func isPathInside(candidate, ancestor string) bool {
 	return strings.HasPrefix(cand, anc+string(os.PathSeparator))
 }
 
-func copyDirTop(ctx context.Context, src, dst string, rootInfo os.FileInfo, st *copyState) error {
+func copyDirTop(ctx context.Context, src, dst string, rootInfo os.FileInfo, plan *copyPlan, st *copyState) error {
 	parent := filepath.Dir(dst)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
@@ -308,11 +478,11 @@ func copyDirTop(ctx context.Context, src, dst string, rootInfo os.FileInfo, st *
 		}
 	}()
 	if cloned {
-		st.add(st.total - st.copied)
+		st.add(st.total - st.current())
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-	} else if err := copyDirInto(ctx, src, staging, rootInfo, st); err != nil {
+	} else if err := copyDirInto(ctx, src, staging, rootInfo, plan, st); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(dst); errors.Is(err, os.ErrNotExist) {
@@ -348,42 +518,155 @@ func copyDirTop(ctx context.Context, src, dst string, rootInfo os.FileInfo, st *
 
 // copyDirInto copies src's children into an existing directory dst and then
 // applies source directory metadata to dst. dst is created by the caller.
-func copyDirInto(ctx context.Context, src, dst string, info os.FileInfo, st *copyState) error {
+// Directories are created parent-before-child, regular files are copied by a
+// bounded worker pool, and directory metadata is applied child-before-parent
+// after all files complete.
+func copyDirInto(ctx context.Context, src, dst string, info os.FileInfo, plan *copyPlan, st *copyState) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(src)
-	if err != nil {
-		return err
+	if plan == nil {
+		plan = scanCopyPlan(src, info)
 	}
-	for _, entry := range entries {
+	if plan.err != nil {
+		return plan.err
+	}
+	for _, dir := range plan.dirs {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		childSrc := filepath.Join(src, entry.Name())
-		childDst := filepath.Join(dst, entry.Name())
-		// Symlinks need no stat: Type comes from the directory entry and
-		// copySymlink only reads the link target. Other entries use the
-		// DirEntry's cached/Info metadata instead of a second path lookup.
-		if entry.Type()&os.ModeSymlink != 0 {
-			if err := copySymlink(childSrc, childDst); err != nil {
-				return err
-			}
-			continue
-		}
-		childInfo, err := entry.Info()
-		if err != nil {
+		if err := os.Mkdir(filepath.Join(dst, dir.rel), 0o700); err != nil {
 			return err
 		}
-		if err := copyEntryToNew(ctx, childSrc, childDst, childInfo, st); err != nil {
+	}
+	for _, link := range plan.symlinks {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := copySymlink(filepath.Join(src, link.rel), filepath.Join(dst, link.rel)); err != nil {
+			return err
+		}
+	}
+	if err := copyPlanFiles(ctx, src, dst, plan.files, st); err != nil {
+		return err
+	}
+	for i := len(plan.dirs) - 1; i >= 0; i-- {
+		dir := plan.dirs[i]
+		if err := applyEntryMetadata(filepath.Join(src, dir.rel), filepath.Join(dst, dir.rel), dir.info); err != nil {
 			return err
 		}
 	}
 	return applyEntryMetadata(src, dst, info)
 }
 
+func defaultCopyWorkerCount(tasks int) int {
+	if tasks <= 1 {
+		return 1
+	}
+	workers := runtime.NumCPU()
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > copyMaxWorkers {
+		workers = copyMaxWorkers
+	}
+	if workers > tasks {
+		workers = tasks
+	}
+	return workers
+}
+
+func copyPlanFiles(ctx context.Context, srcRoot, dstRoot string, tasks []copyPlanFile, st *copyState) error {
+	if len(tasks) == 0 {
+		return nil
+	}
+	if workers := copyWorkerCountFn(len(tasks)); workers > 1 {
+		return copyPlanFilesParallel(ctx, srcRoot, dstRoot, tasks, st, workers)
+	}
+	for _, task := range tasks {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := copyEntryToNew(ctx, filepath.Join(srcRoot, task.rel), filepath.Join(dstRoot, task.rel), task.info, nil, st); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyPlanFilesParallel(ctx context.Context, srcRoot, dstRoot string, tasks []copyPlanFile, st *copyState, workers int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if workers > len(tasks) {
+		workers = len(tasks)
+	}
+	if workers <= 1 {
+		for _, task := range tasks {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := copyEntryToNew(ctx, filepath.Join(srcRoot, task.rel), filepath.Join(dstRoot, task.rel), task.info, nil, st); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	// Build per-worker states before starting goroutines so they only read the
+	// shared progress state concurrently.
+	workerStates := make([]*copyState, workers)
+	for i := range workerStates {
+		workerStates[i] = st.worker(runCtx)
+	}
+
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	var errOnce sync.Once
+	var firstErr error
+	runWorker := func(ws *copyState) {
+		for {
+			if runCtx.Err() != nil {
+				return
+			}
+			i := int(next.Add(1)) - 1
+			if i >= len(tasks) {
+				return
+			}
+			task := tasks[i]
+			err := copyEntryToNew(runCtx, filepath.Join(srcRoot, task.rel), filepath.Join(dstRoot, task.rel), task.info, nil, ws)
+			if err != nil {
+				errOnce.Do(func() {
+					firstErr = err
+					cancel()
+				})
+				return
+			}
+		}
+	}
+	wg.Add(workers - 1)
+	for i := 0; i < workers-1; i++ {
+		ws := workerStates[i]
+		go func() {
+			defer wg.Done()
+			runWorker(ws)
+		}()
+	}
+	runWorker(workerStates[workers-1])
+	wg.Wait()
+	if firstErr != nil {
+		return firstErr
+	}
+	if err := runCtx.Err(); err != nil {
+		return err
+	}
+	return nil
+}
+
 // copyEntryToNew copies one entry to a path that must not already exist.
-func copyEntryToNew(ctx context.Context, src, dst string, info os.FileInfo, st *copyState) error {
+func copyEntryToNew(ctx context.Context, src, dst string, info os.FileInfo, plan *copyPlan, st *copyState) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -394,7 +677,7 @@ func copyEntryToNew(ctx context.Context, src, dst string, info os.FileInfo, st *
 		if err := os.Mkdir(dst, 0o700); err != nil {
 			return err
 		}
-		return copyDirInto(ctx, src, dst, info, st)
+		return copyDirInto(ctx, src, dst, info, plan, st)
 	case info.Mode().IsRegular():
 		handled, metadataPreserved, err := platformCopyFileFn(ctx, src, dst, info, st)
 		if err != nil {

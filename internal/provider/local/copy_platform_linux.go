@@ -45,22 +45,23 @@ func platformCopyFile(ctx context.Context, src, dst string, info os.FileInfo, st
 			return true, false, nil
 		}
 	}
-	before := st.copied
+	var copied int64
 	for {
 		if err := ctx.Err(); err != nil {
-			st.copied = before
+			st.rollback(copied)
 			cleanup()
 			return false, false, err
 		}
 		n, err := unix.CopyFileRange(int(in.Fd()), nil, int(out.Fd()), nil, copyBufferSize, 0)
 		if n > 0 {
+			copied += int64(n)
 			st.add(int64(n))
 		}
 		if err != nil {
 			if errors.Is(err, unix.EINTR) {
 				continue
 			}
-			st.copied = before
+			st.rollback(copied)
 			cleanup()
 			return false, false, nil
 		}
@@ -69,7 +70,7 @@ func platformCopyFile(ctx context.Context, src, dst string, info os.FileInfo, st
 		}
 	}
 	if err := out.Close(); err != nil {
-		st.copied = before
+		st.rollback(copied)
 		_ = os.Remove(dst)
 		return false, false, nil
 	}
