@@ -57,15 +57,21 @@ if [[ "${1:-} ${2:-}" == "run list" ]]; then
   sha=""
   limit=20
   jqexpr=""
+  workflow=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --commit) sha="$2"; shift 2 ;;
       --limit) limit="$2"; shift 2 ;;
       --jq) jqexpr="$2"; shift 2 ;;
-      --repo|--workflow|--branch|--event|--json|--status) shift 2 ;;
+      --workflow) workflow="$2"; shift 2 ;;
+      --repo|--branch|--event|--json|--status) shift 2 ;;
       *) shift ;;
     esac
   done
+  if [[ "$workflow" == "release-pr.yml" ]]; then
+    cat "$dir/release_pr_running" 2>/dev/null || echo 0
+    exit 0
+  fi
   ids=""
   while IFS= read -r id; do
     [[ -n "$id" ]] || continue
@@ -105,6 +111,9 @@ if [[ "${1:-} ${2:-}" == "run view" ]]; then
   done
   meta="$dir/runs/$id/meta"
   read -r sha status conclusion url attempt < "$meta"
+  if [[ "$jsonfield" == "conclusion" && "$status" != "completed" ]]; then
+    echo "conclusion read while $status" > "$dir/conclusion_while_running"
+  fi
   case "$jsonfield" in
     status) echo "$status" ;;
     conclusion) echo "$conclusion" ;;
@@ -123,6 +132,15 @@ if [[ "${1:-} ${2:-}" == "run view" ]]; then
 fi
 
 if [[ "${1:-}" == "run" && "${2:-}" == "watch" ]]; then
+  id="$3"
+  if [[ -s "$dir/runs/$id/watch_effects" ]]; then
+    effect="$(head -n 1 "$dir/runs/$id/watch_effects")"
+    tail -n +2 "$dir/runs/$id/watch_effects" > "$dir/runs/$id/watch_effects.tmp" || true
+    mv "$dir/runs/$id/watch_effects.tmp" "$dir/runs/$id/watch_effects"
+    read -r new_status new_conclusion <<< "$effect"
+    read -r sha _old_status _old_conclusion url attempt < "$dir/runs/$id/meta"
+    printf '%s %s %s %s %s\n' "$sha" "${new_status:-in_progress}" "${new_conclusion:-}" "$url" "$attempt" > "$dir/runs/$id/meta"
+  fi
   exit 0
 fi
 
@@ -145,6 +163,13 @@ if [[ "${1:-}" == "api" ]]; then
     esac
   done
   printf '%s %s\n' "$state" "$context" >> "$dir/statuses.log"
+  exit 0
+fi
+
+if [[ "${1:-} ${2:-}" == "issue list" ]]; then
+  if [[ -s "$dir/release_issue" ]]; then
+    cat "$dir/release_issue"
+  fi
   exit 0
 fi
 
@@ -175,6 +200,8 @@ reset_state() {
   : > "$FAKE_GH_DIR/calls.log"
   : > "$FAKE_GH_DIR/statuses.log"
   : > "$FAKE_GH_DIR/comments.log"
+  echo 0 > "$FAKE_GH_DIR/release_pr_running"
+  echo 292 > "$FAKE_GH_DIR/release_issue"
 }
 
 create_run() {
@@ -411,5 +438,73 @@ if "$ROOT/packaging/release-gate-status.sh" r3 "$SHA" >/dev/null 2>&1; then
   fail "missing required job should fail the status mirror"
 fi
 grep -q "failure macos-native-tags" "$FAKE_GH_DIR/statuses.log" || fail "missing job should be marked failure"
+
+# --- wait_until_release_pr_idle waits 90 minutes and comments on timeout ---
+
+reset_state
+(
+  unset RELEASE_PR_IDLE_POLL_ATTEMPTS RELEASE_PR_IDLE_POLL_INTERVAL RELEASE_PR_IDLE_TIMEOUT_MINUTES
+  sleep() { :; }
+  release_pr_running() {
+    local count=0
+    if [[ -f "$FAKE_GH_DIR/pr_polls" ]]; then
+      count="$(cat "$FAKE_GH_DIR/pr_polls")"
+    fi
+    echo $((count + 1)) > "$FAKE_GH_DIR/pr_polls"
+    echo 1
+  }
+  if wait_until_release_pr_idle > "$tmp/out" 2>&1; then
+    echo "FAIL: expected release-pr idle wait to time out" >&2
+    exit 1
+  fi
+) || fail "wait_until_release_pr_idle should wait 90 minutes before timing out"
+[[ "$(cat "$FAKE_GH_DIR/pr_polls" 2>/dev/null || echo 0)" == "360" ]] || \
+  fail "expected 360 polls for 90 minutes at 15s, got $(cat "$FAKE_GH_DIR/pr_polls" 2>/dev/null || echo 0)"
+grep -q "等待超时" "$FAKE_GH_DIR/comments.log" || fail "expected timeout comment on release issue"
+grep -q "90 分钟" "$FAKE_GH_DIR/comments.log" || fail "expected 90 minute mention in timeout comment"
+
+# --- early gh run watch return does not misjudge Release Gate --------------
+
+reset_state
+new_run r1 "$SHA" in_progress none "https://example.test/runs/r1" 1
+add_passing_jobs r1
+printf 'in_progress none\ncompleted success\n' > "$FAKE_GH_DIR/runs/r1/watch_effects"
+export WORKFLOW_WATCH_MAX_ATTEMPTS=4
+export WORKFLOW_WATCH_RETRY_DELAY=0
+if ! verify_release_gate_passed "$SHA" 366 292 > "$tmp/out" 2>&1; then
+  cat "$tmp/out" >&2
+  fail "early watch return should keep waiting until completed"
+fi
+[[ ! -f "$FAKE_GH_DIR/conclusion_while_running" ]] || fail "must not read conclusion before completed"
+[[ "$(grep -c 'run watch r1' "$FAKE_GH_DIR/calls.log")" == "2" ]] || fail "expected two watch attempts"
+grep -q "success release-gate" "$FAKE_GH_DIR/statuses.log" || fail "expected success status after completion"
+
+# --- unconfirmed completion is not misclassified as a failed conclusion ----
+
+reset_state
+new_run r1 "$SHA" in_progress none "https://example.test/runs/r1" 1
+printf 'in_progress none\nin_progress none\n' > "$FAKE_GH_DIR/runs/r1/watch_effects"
+export WORKFLOW_WATCH_MAX_ATTEMPTS=2
+if verify_release_gate_passed "$SHA" 366 292 > "$tmp/out" 2>&1; then
+  fail "run stuck in progress should not be reported as passed"
+fi
+[[ ! -f "$FAKE_GH_DIR/conclusion_while_running" ]] || fail "must not judge conclusion while run is still in progress"
+grep -q "无法确认 Release Gate 完成" "$FAKE_GH_DIR/comments.log" || fail "expected unconfirmed-completion comment"
+if grep -q "结论：" "$FAKE_GH_DIR/comments.log"; then
+  fail "must not report a failure conclusion for an unconfirmed run"
+fi
+
+# --- early gh run watch return does not misjudge stable release ------------
+
+reset_state
+create_run rel_early "$SHA" in_progress none "https://example.test/runs/rel_early" 1
+printf 'in_progress none\ncompleted success\n' > "$FAKE_GH_DIR/runs/rel_early/watch_effects"
+printf 'rel_early\n' > "$FAKE_GH_DIR/next_dispatch"
+if ! watch_release_workflow 572 > "$tmp/out" 2>&1; then
+  cat "$tmp/out" >&2
+  fail "stable release early watch return should wait for completion"
+fi
+[[ ! -f "$FAKE_GH_DIR/conclusion_while_running" ]] || fail "must not read stable release conclusion before completed"
+grep -q 'run watch rel_early' "$FAKE_GH_DIR/calls.log" || fail "expected watch for stable release"
 
 echo "ok"

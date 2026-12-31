@@ -38,6 +38,36 @@ workflow_run_attempt_count() {
   fi
 }
 
+# Wait until GitHub reports the workflow run as completed. `gh run watch` can
+# return early on transient API errors, so callers must not read an empty
+# conclusion and misclassify a still-running workflow as failed.
+wait_for_workflow_run_completed() {
+  local run_id="$1"
+  local max_watch_attempts="${WORKFLOW_WATCH_MAX_ATTEMPTS:-5}"
+  local retry_delay="${WORKFLOW_WATCH_RETRY_DELAY:-10}"
+  local status="" attempt=1
+
+  while [[ "$attempt" -le "$max_watch_attempts" ]]; do
+    status="$(gh run view "$run_id" --repo "$REPO" --json status --jq '.status // ""' 2>/dev/null || true)"
+    if [[ "$status" == "completed" ]]; then
+      return 0
+    fi
+    echo "Waiting for workflow run $run_id to complete (status: ${status:-unknown})..."
+    gh run watch "$run_id" --repo "$REPO" --exit-status || true
+    status="$(gh run view "$run_id" --repo "$REPO" --json status --jq '.status // ""' 2>/dev/null || true)"
+    if [[ "$status" == "completed" ]]; then
+      return 0
+    fi
+    if [[ "$attempt" -lt "$max_watch_attempts" && "$retry_delay" -gt 0 ]]; then
+      sleep "$retry_delay"
+    fi
+    attempt=$((attempt + 1))
+  done
+
+  echo "Workflow run $run_id did not reach completed status after ${max_watch_attempts} watch attempts (last status: ${status:-unknown})." >&2
+  return 1
+}
+
 # Re-run only failed/cancelled jobs in an existing workflow run so already
 # passing platform jobs do not waste runners or re-queue on macOS. Waits for
 # the run attempt to advance (or leave completed state) so `gh run watch` does

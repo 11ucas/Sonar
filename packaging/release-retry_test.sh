@@ -57,6 +57,17 @@ if [[ "${1:-} ${2:-}" == "run view" ]]; then
   exit 0
 fi
 
+if [[ "${1:-} ${2:-}" == "run watch" ]]; then
+  id="$3"
+  if [[ -f "$dir/runs/$id/watch_transition" ]]; then
+    read -r status conclusion < "$dir/runs/$id/watch_transition"
+    meta="$dir/runs/$id/meta"
+    read -r _old_status _old_conclusion attempt < "$meta"
+    printf '%s %s %s\n' "$status" "$conclusion" "$attempt" > "$meta"
+  fi
+  exit 0
+fi
+
 echo "unexpected gh call: $*" >&2
 exit 1
 FAKE_GH
@@ -125,6 +136,19 @@ make_run r_stuck completed failure 1
 touch "$FAKE_GH_DIR/runs/r_stuck/rerun_stuck"
 if rerun_failed_workflow_run r_stuck; then
   fail "rerun_failed_workflow_run should fail when attempt never increments"
+fi
+
+# wait_for_workflow_run_completed retries an early watch return until completed.
+make_run r_watch in_progress none 1
+printf 'completed success\n' > "$FAKE_GH_DIR/runs/r_watch/watch_transition"
+if ! WORKFLOW_WATCH_MAX_ATTEMPTS=2 WORKFLOW_WATCH_RETRY_DELAY=0 wait_for_workflow_run_completed r_watch; then
+  fail "wait_for_workflow_run_completed should accept completed status after watch"
+fi
+
+# wait_for_workflow_run_completed fails when the run never reaches completed.
+make_run r_watch_stuck in_progress none 1
+if WORKFLOW_WATCH_MAX_ATTEMPTS=2 WORKFLOW_WATCH_RETRY_DELAY=0 wait_for_workflow_run_completed r_watch_stuck; then
+  fail "wait_for_workflow_run_completed should fail when run stays in_progress"
 fi
 
 echo "ok"

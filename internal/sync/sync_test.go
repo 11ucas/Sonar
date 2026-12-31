@@ -120,6 +120,14 @@ func readFile(t *testing.T, path string) string {
 	return string(b)
 }
 
+func tryReadFile(path string) (string, bool) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	return string(b), true
+}
+
 func defaultTestOptions() Options {
 	return Options{
 		DisableWatchers:  true,
@@ -309,8 +317,11 @@ func TestRealtimeSyncAdditiveRulesAndDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 5*time.Second, "initial sync", func() bool {
-		_, err := os.Stat(filepath.Join(tgt, "sub", "b.txt"))
-		return err == nil && readFile(t, filepath.Join(tgt, "a.txt")) == "alpha"
+		if _, err := os.Stat(filepath.Join(tgt, "sub", "b.txt")); err != nil {
+			return false
+		}
+		got, ok := tryReadFile(filepath.Join(tgt, "a.txt"))
+		return ok && got == "alpha"
 	})
 	if _, err := os.Lstat(filepath.Join(tgt, ".hidden")); err != nil {
 		t.Fatalf("hidden file should sync: %v", err)
@@ -355,7 +366,12 @@ func TestRealtimeSyncAdditiveRulesAndDrift(t *testing.T) {
 	writeFile(t, filepath.Join(tgt, "new.txt"), "external-change")
 	m.SyncNow(v.ID)
 	waitFor(t, 5*time.Second, "source update + drift repair", func() bool {
-		return readFile(t, filepath.Join(tgt, "sub", "renamed.txt")) == "renamed-v2" && readFile(t, filepath.Join(tgt, "new.txt")) == "new"
+		renamed, ok := tryReadFile(filepath.Join(tgt, "sub", "renamed.txt"))
+		if !ok || renamed != "renamed-v2" {
+			return false
+		}
+		updated, ok := tryReadFile(filepath.Join(tgt, "new.txt"))
+		return ok && updated == "new"
 	})
 	waitFor(t, 3*time.Second, "cycle complete 2", func() bool { return !m.Configs()[0].Checking })
 
@@ -496,11 +512,20 @@ func TestConfigUnavailableNoFileFailuresAndRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 5*time.Second, "initial sync", func() bool {
-		_, err := os.Stat(filepath.Join(tgt, "x.txt"))
-		return err == nil
+	waitFor(t, 5*time.Second, "initial sync and history", func() bool {
+		if _, err := os.Stat(filepath.Join(tgt, "x.txt")); err != nil {
+			return false
+		}
+		h, err := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+		return err == nil && len(h) >= 1
 	})
-	before, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	before, err := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before) == 0 {
+		t.Fatal("initial sync should record history before snapshot")
+	}
 	target.online.Store(false)
 	writeFile(t, filepath.Join(src, "y.txt"), "y")
 	m.SyncNow(v.ID)
@@ -508,7 +533,10 @@ func TestConfigUnavailableNoFileFailuresAndRecovery(t *testing.T) {
 		vs := m.Configs()
 		return len(vs) == 1 && vs[0].UnavailableCode == UnavailableTargetOffline
 	})
-	after, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	after, err := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(after) != len(before) {
 		t.Fatalf("offline pause must not add file failure rows: before=%d after=%d", len(before), len(after))
 	}
@@ -546,11 +574,20 @@ func TestSyncAutoConnectsOfflineTargetAndSyncNowRetries(t *testing.T) {
 	if !target.Online() || target.connectCount() == 0 {
 		t.Fatalf("expected validation to auto-connect target, online=%v connects=%d", target.Online(), target.connectCount())
 	}
-	waitFor(t, 5*time.Second, "initial auto-connected sync", func() bool {
-		_, err := os.Stat(filepath.Join(tgt, "a.txt"))
-		return err == nil
+	waitFor(t, 5*time.Second, "initial auto-connected sync and history", func() bool {
+		if _, err := os.Stat(filepath.Join(tgt, "a.txt")); err != nil {
+			return false
+		}
+		h, err := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+		return err == nil && len(h) >= 1
 	})
-	before, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	before, err := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before) == 0 {
+		t.Fatal("initial auto-connected sync should record history before snapshot")
+	}
 
 	// Connection failure reports offline without file failures.
 	target.online.Store(false)
@@ -561,7 +598,10 @@ func TestSyncAutoConnectsOfflineTargetAndSyncNowRetries(t *testing.T) {
 		vs := m.Configs()
 		return len(vs) == 1 && vs[0].UnavailableCode == UnavailableTargetOffline
 	})
-	after, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	after, err := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(after) != len(before) {
 		t.Fatalf("failed auto-connect must not add file failure rows: before=%d after=%d", len(before), len(after))
 	}
@@ -895,12 +935,14 @@ func TestMultipartTargetUploadOverwritesExisting(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 5*time.Second, "multipart target overwrite", func() bool {
-		return readFile(t, filepath.Join(tgt, "docs", "a.txt")) == "source-v1"
+		got, ok := tryReadFile(filepath.Join(tgt, "docs", "a.txt"))
+		return ok && got == "source-v1"
 	})
 	writeFile(t, filepath.Join(src, "docs", "a.txt"), "source-v2")
 	m.SyncNow(v.ID)
 	waitFor(t, 5*time.Second, "multipart target update", func() bool {
-		return readFile(t, filepath.Join(tgt, "docs", "a.txt")) == "source-v2"
+		got, ok := tryReadFile(filepath.Join(tgt, "docs", "a.txt"))
+		return ok && got == "source-v2"
 	})
 	waitFor(t, 3*time.Second, "history rows", func() bool {
 		h, _ := st.ListSyncHistory(ctx, v.ID, "", false, 100)
