@@ -503,6 +503,12 @@ func extractArchive(filePath, origName, innerPath, destDir string, password *str
 			return res, err
 		}
 		defer zr.Close()
+		if cleanInner == "" && password == nil {
+			parRes, used, perr := extractZipParallel(zr, absDest)
+			if used {
+				return parRes, perr
+			}
+		}
 		for _, f := range zr.File {
 			if cleanInner != "" && normalizeArchivePath(f.Name) != cleanInner {
 				continue
