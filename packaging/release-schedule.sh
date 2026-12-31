@@ -23,16 +23,22 @@ release_pr_running() {
 }
 
 wait_until_release_pr_idle() {
-  local running
-  for _ in $(seq 1 80); do
+  local running issue_num
+  local wait_attempts="${RELEASE_PR_WAIT_ATTEMPTS:-360}"
+  local wait_interval="${RELEASE_PR_WAIT_INTERVAL:-15}"
+  for _ in $(seq 1 "$wait_attempts"); do
     running="$(release_pr_running)"
     if [[ "$running" == "0" ]]; then
       return 0
     fi
     echo "release-pr workflow is still running."
-    sleep 15
+    if [[ "$wait_interval" -gt 0 ]]; then
+      sleep "$wait_interval"
+    fi
   done
   echo "release-pr workflow did not finish." >&2
+  issue_num="$(open_release_issue)"
+  comment_release_issue "$issue_num" "❌ 18:00 自动发版已阻断：等待 \`Release PR\` 流水线完成超时，请检查正在运行的 Release PR / Release Gate 流水线后手动重试。"
   return 1
 }
 
@@ -95,10 +101,10 @@ verify_release_gate_passed() {
   fi
 
   while :; do
-    status="$(gh run view "$run_id" --repo "$REPO" --json status --jq '.status')"
+    status="$(gh run view "$run_id" --repo "$REPO" --json status --jq '.status // ""')"
     if [[ "$status" != "completed" ]]; then
       echo "Waiting for Release Gate run $run_id to complete..."
-      gh run watch "$run_id" --repo "$REPO" --exit-status || true
+      wait_for_workflow_run_completion "$run_id" || true
     fi
 
     conclusion="$(gh run view "$run_id" --repo "$REPO" --json conclusion --jq '.conclusion // "failure"')"
@@ -280,10 +286,7 @@ watch_release_workflow() {
 
   while :; do
     echo "Watching release run $run_id"
-    status="$(gh run view "$run_id" --repo "$REPO" --json status --jq '.status // ""')"
-    if [[ "$status" != "completed" ]]; then
-      gh run watch "$run_id" --repo "$REPO" --exit-status || true
-    fi
+    wait_for_workflow_run_completion "$run_id" || true
 
     conclusion="$(gh run view "$run_id" --repo "$REPO" --json conclusion --jq '.conclusion // "failure"')"
     url="$(gh run view "$run_id" --repo "$REPO" --json url --jq '.url')"

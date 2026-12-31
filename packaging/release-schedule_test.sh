@@ -6,6 +6,10 @@ export GITHUB_REPOSITORY="example/sonar"
 export RETRY_BACKOFF_SECONDS=0
 export RETRY_POLL_INTERVAL=0
 export RETRY_POLL_ATTEMPTS=5
+export WATCH_POLL_INTERVAL=0
+export WATCH_POLL_ATTEMPTS=5
+export RELEASE_PR_WAIT_INTERVAL=0
+export RELEASE_PR_WAIT_ATTEMPTS=3
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -52,20 +56,31 @@ if [[ "${1:-} ${2:-}" == "run rerun" ]]; then
   exit 0
 fi
 
+if [[ "${1:-} ${2:-}" == "issue list" ]]; then
+  printf '%s\n' "${FAKE_OPEN_ISSUE:-}"
+  exit 0
+fi
+
 if [[ "${1:-} ${2:-}" == "run list" ]]; then
   shift 2
   sha=""
   limit=20
   jqexpr=""
+  workflow=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --commit) sha="$2"; shift 2 ;;
       --limit) limit="$2"; shift 2 ;;
       --jq) jqexpr="$2"; shift 2 ;;
-      --repo|--workflow|--branch|--event|--json|--status) shift 2 ;;
+      --workflow) workflow="$2"; shift 2 ;;
+      --repo|--branch|--event|--json|--status) shift 2 ;;
       *) shift ;;
     esac
   done
+  if [[ "$workflow" == "release-pr.yml" && -f "$dir/release_pr_running" ]]; then
+    cat "$dir/release_pr_running"
+    exit 0
+  fi
   ids=""
   while IFS= read -r id; do
     [[ -n "$id" ]] || continue
@@ -411,5 +426,15 @@ if "$ROOT/packaging/release-gate-status.sh" r3 "$SHA" >/dev/null 2>&1; then
   fail "missing required job should fail the status mirror"
 fi
 grep -q "failure macos-native-tags" "$FAKE_GH_DIR/statuses.log" || fail "missing job should be marked failure"
+
+# --- wait_until_release_pr_idle timeout comments on release issue ---------
+
+reset_state
+printf '1\n' > "$FAKE_GH_DIR/release_pr_running"
+export FAKE_OPEN_ISSUE="594"
+if wait_until_release_pr_idle > "$tmp/out" 2>&1; then
+  fail "stuck release-pr should time out"
+fi
+grep -q "等待 \`Release PR\` 流水线完成超时" "$FAKE_GH_DIR/comments.log" || fail "expected timeout comment on release issue"
 
 echo "ok"

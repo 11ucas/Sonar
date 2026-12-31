@@ -7,6 +7,8 @@ export REPO="$GITHUB_REPOSITORY"
 export RETRY_BACKOFF_SECONDS=0
 export RETRY_POLL_INTERVAL=0
 export RETRY_POLL_ATTEMPTS=5
+export WATCH_POLL_INTERVAL=0
+export WATCH_POLL_ATTEMPTS=5
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -31,6 +33,19 @@ if [[ "${1:-} ${2:-}" == "run rerun" ]]; then
   read -r status conclusion attempt < "$meta"
   attempt=$((attempt + 1))
   printf '%s %s %s\n' "completed" "success" "$attempt" > "$meta"
+  exit 0
+fi
+
+if [[ "${1:-} ${2:-}" == "run watch" ]]; then
+  id="$3"
+  if [[ -s "$dir/runs/$id/watch_statuses" ]]; then
+    next_status="$(head -n 1 "$dir/runs/$id/watch_statuses")"
+    tail -n +2 "$dir/runs/$id/watch_statuses" > "$dir/runs/$id/watch_statuses.tmp" || true
+    mv "$dir/runs/$id/watch_statuses.tmp" "$dir/runs/$id/watch_statuses"
+    meta="$dir/runs/$id/meta"
+    read -r _ conclusion attempt < "$meta"
+    printf '%s %s %s\n' "$next_status" "$conclusion" "$attempt" > "$meta"
+  fi
   exit 0
 fi
 
@@ -125,6 +140,20 @@ make_run r_stuck completed failure 1
 touch "$FAKE_GH_DIR/runs/r_stuck/rerun_stuck"
 if rerun_failed_workflow_run r_stuck; then
   fail "rerun_failed_workflow_run should fail when attempt never increments"
+fi
+
+# wait_for_workflow_run_completion keeps watching if `gh run watch` exits early
+# while the run is still in_progress.
+make_run r_watch in_progress success 1
+printf 'in_progress\ncompleted\n' > "$FAKE_GH_DIR/runs/r_watch/watch_statuses"
+wait_for_workflow_run_completion r_watch || fail "wait_for_workflow_run_completion should succeed once status reaches completed"
+watch_calls="$(grep -c "run watch r_watch" "$FAKE_GH_DIR/calls.log" || true)"
+[[ "$watch_calls" == "2" ]] || fail "expected 2 gh run watch calls before completion, got $watch_calls"
+
+# wait_for_workflow_run_completion fails if run never reaches completed.
+make_run r_never in_progress failure 1
+if wait_for_workflow_run_completion r_never; then
+  fail "wait_for_workflow_run_completion should fail if status never becomes completed"
 fi
 
 echo "ok"

@@ -37,6 +37,7 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+          filter: blob:none
 
       - name: Compute Pre-version metadata
         id: meta
@@ -86,6 +87,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          current_sha="$(gh api "repos/${{ github.repository }}/git/ref/heads/${{ github.ref_name }}" --jq '.object.sha // empty' 2>/dev/null || true)"
+          if [[ -n "$current_sha" && "$current_sha" != "${{ github.sha }}" ]]; then
+            echo "${{ github.ref_name }} moved to ${current_sha:0:7}; skipping stale failure comment for ${{ github.sha }}."
+            exit 0
+          fi
           run_url="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           gh issue comment "${{ inputs.release_issue }}" --repo "${{ github.repository }}" --body "❌ **Release Gate 未通过，已阻断本次发版合入**
 
