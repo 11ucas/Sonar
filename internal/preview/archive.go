@@ -496,7 +496,7 @@ func extractArchive(filePath, origName, innerPath, destDir string, password *str
 		createdDirs[dir] = struct{}{}
 		return nil
 	}
-	copyBuf := make([]byte, 256*1024)
+	var copyBuf []byte
 
 	writeOne := func(entryPath string, isDir bool, r io.Reader, verify func(int64, error) error) error {
 		norm := normalizeArchivePath(entryPath)
@@ -537,6 +537,9 @@ func extractArchive(filePath, origName, innerPath, destDir string, password *str
 			out.Close()
 			return errors.New("extraction aborted: exceeded safety size limit")
 		}
+		if copyBuf == nil {
+			copyBuf = make([]byte, 256*1024)
+		}
 		n, copyErr := io.CopyBuffer(archiveWriterOnly{out}, io.LimitReader(r, rem+1), copyBuf)
 		closeErr := out.Close()
 		if verify != nil && n <= rem {
@@ -560,11 +563,22 @@ func extractArchive(filePath, origName, innerPath, destDir string, password *str
 
 	switch afmt {
 	case fmtZip:
-		zr, err := zip.OpenReader(filePath)
+		archive, err := openZipParallelArchive(filePath)
 		if err != nil {
 			return res, err
 		}
-		defer zr.Close()
+		defer archive.close()
+		if cleanInner == "" && password == nil {
+			if fileCount, totalBytes, handled, perr := tryExtractZipParallel(archive, absDest, defaultArchiveExtractLimits); handled {
+				res.ExtractedFiles = fileCount
+				res.TotalBytes = totalBytes
+				if perr != nil {
+					return res, perr
+				}
+				return res, nil
+			}
+		}
+		zr := archive.reader
 		for _, f := range zr.File {
 			if cleanInner != "" && normalizeArchivePath(f.Name) != cleanInner {
 				continue
