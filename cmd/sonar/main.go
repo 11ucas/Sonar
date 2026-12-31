@@ -30,6 +30,7 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
+	"github.com/11ucas/sonar/internal/trash"
 	"github.com/11ucas/sonar/internal/ui/mainwin"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/11ucas/sonar/internal/version"
@@ -279,7 +280,9 @@ func runGUI() {
 		defer close(engReady)
 		tEng := time.Now()
 		engOpts := engine.Options{
-			TrashFn: mygo.Shell.TrashItemResult,
+			TrashFn: func(path string) (string, error) {
+				return trash.TrashItemWithFallback(path, mygo.Shell.TrashItemResult)
+			},
 
 			OnTiming: func(stage string, dur time.Duration) {
 				prof.mark("engine."+stage, dur)
