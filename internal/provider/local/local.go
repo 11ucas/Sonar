@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -247,37 +247,57 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 }
 
 // sortEntriesByDirAndName orders directories first, then case-insensitive
-// alphabetical by name. Lowercased names are precomputed once per entry and
-// swapped alongside entries so the comparator does not allocate on every
-// comparison.
+// alphabetical by name, preserving the input order for equal keys.
+//
+// Lowercased names are precomputed once per entry and entries are reordered
+// through an index permutation, so large directories avoid both repeated
+// strings.ToLower allocations in the comparator and repeated swaps of the
+// large Entry values during sorting.
 func sortEntriesByDirAndName(entries []provider.Entry) {
-	if len(entries) < 2 {
+	n := len(entries)
+	if n < 2 {
 		return
 	}
-	lower := make([]string, len(entries))
+	lower := make([]string, n)
+	order := make([]int, n)
 	for i := range entries {
 		lower[i] = strings.ToLower(entries[i].Name)
+		order[i] = i
 	}
-	sort.Sort(lowerNameSorter{entries: entries, lower: lower})
+	slices.SortStableFunc(order, func(a, b int) int {
+		da, db := entries[a].IsDir, entries[b].IsDir
+		if da != db {
+			if da {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(lower[a], lower[b])
+	})
+	applyEntryOrder(entries, order)
 }
 
-type lowerNameSorter struct {
-	entries []provider.Entry
-	lower   []string
-}
-
-func (s lowerNameSorter) Len() int { return len(s.entries) }
-
-func (s lowerNameSorter) Swap(i, j int) {
-	s.entries[i], s.entries[j] = s.entries[j], s.entries[i]
-	s.lower[i], s.lower[j] = s.lower[j], s.lower[i]
-}
-
-func (s lowerNameSorter) Less(i, j int) bool {
-	if s.entries[i].IsDir != s.entries[j].IsDir {
-		return s.entries[i].IsDir
+// applyEntryOrder permutes entries in place so entries[i] becomes the old
+// entries[order[i]]. Each position in order is marked visited by negation as
+// its cycle is walked, avoiding an extra visited slice allocation.
+func applyEntryOrder(entries []provider.Entry, order []int) {
+	for start := range order {
+		if order[start] < 0 {
+			continue
+		}
+		first := entries[start]
+		cur := start
+		for {
+			src := order[cur]
+			order[cur] = -cur - 1
+			if src == start {
+				entries[cur] = first
+				break
+			}
+			entries[cur] = entries[src]
+			cur = src
+		}
 	}
-	return s.lower[i] < s.lower[j]
 }
 
 func (p *Provider) Stat(ctx context.Context, path string) (provider.Entry, error) {

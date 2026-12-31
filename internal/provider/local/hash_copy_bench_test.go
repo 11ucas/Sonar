@@ -38,6 +38,25 @@ func perfLocalFile(b *testing.B, size int64) (string, string) {
 	return src, dir
 }
 
+func perfLocalBatchDir(b *testing.B, fileCount, fileSize int) (string, int64) {
+	b.Helper()
+	src := filepath.Join(b.TempDir(), "source")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		b.Fatal(err)
+	}
+	payload := make([]byte, fileSize)
+	for i := range payload {
+		payload[i] = byte(i % 251)
+	}
+	for i := 0; i < fileCount; i++ {
+		name := fmt.Sprintf("file_%05d.bin", i)
+		if err := os.WriteFile(filepath.Join(src, name), payload, 0o644); err != nil {
+			b.Fatal(err)
+		}
+	}
+	return src, int64(fileCount) * int64(fileSize)
+}
+
 func BenchmarkLocalHash32MB(b *testing.B) {
 	src, _ := perfLocalFile(b, 32<<20)
 	p := New(nil)
@@ -93,5 +112,34 @@ func BenchmarkLocalCopy8MB(b *testing.B) {
 			b.Fatal(err)
 		}
 		_ = os.Remove(dst)
+	}
+}
+
+// BenchmarkCopy20kFiles guards many-small-file directory copy performance
+// using the 20,011-file / 156 MiB fixture from the v1.0 hot-path measurement.
+func BenchmarkCopy20kFiles(b *testing.B) {
+	if testing.Short() {
+		b.Skip("creates 20k files")
+	}
+	const (
+		fileCount = 20_011
+		fileSize  = 8 << 10
+	)
+	src, totalBytes := perfLocalBatchDir(b, fileCount, fileSize)
+	p := New(nil)
+	ctx := context.Background()
+	b.SetBytes(totalBytes)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		dst := filepath.Join(filepath.Dir(src), fmt.Sprintf("copy-%d", i))
+		if err := p.Copy(ctx, src, dst); err != nil {
+			b.Fatal(err)
+		}
+		b.StopTimer()
+		if err := os.RemoveAll(dst); err != nil {
+			b.Fatal(err)
+		}
+		b.StartTimer()
 	}
 }
