@@ -26,6 +26,7 @@ import (
 	"github.com/11ucas/sonar/internal/i18n"
 	mcpgw "github.com/11ucas/sonar/internal/mcp"
 	"github.com/11ucas/sonar/internal/mcp/clientcfg"
+	"github.com/11ucas/sonar/internal/memtrim"
 	"github.com/11ucas/sonar/internal/mountcli"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
@@ -207,9 +208,14 @@ func parseSendArgs(args []string, workingDir string) (hostID provider.HostID, pa
 }
 
 func runGUI() {
+	// Only the desktop GUI process gets GC tuning and idle memory trimming;
+	// CLI subcommands and short-lived helper processes are left untouched.
+	memtrim.ConfigureGC()
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+	trimmer := memtrim.Start()
+	defer trimmer.Stop()
 	trayOnly := false
 	dataDirOverride := ""
 	guiArgs := make([]string, 0, len(os.Args[1:]))
