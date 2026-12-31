@@ -156,8 +156,8 @@ type Tab struct {
 	categoryCancel               context.CancelFunc
 	categoryFilterTimer          *time.Timer
 	categorySkeleton             delayedSkeleton
-	Entries                      []provider.Entry
-	Filtered                     []provider.Entry
+	Entries                      []provider.Entry // complete listing; Filtered may alias it when unfiltered and default-sorted
+	Filtered                     []provider.Entry // visible/sorted view; independent when filtered, searched, or non-default sorted
 	SelectedIdx                  int
 	AnchorIdx                    int
 	SelectedSet                  map[string]bool // multi-selected paths (empty or len<=1 means single-item selection)
@@ -2363,12 +2363,12 @@ func (a *App) loadCategoryPage(t *Tab, appendPage bool, resetScroll bool) {
 					}
 					existing[k] = struct{}{}
 					t.Entries = append(t.Entries, e)
-					t.Filtered = append(t.Filtered, e)
 				}
 			}
+			t.Filtered = t.Entries
 		} else {
 			t.Entries = pageEntries
-			t.Filtered = pageEntries
+			t.Filtered = t.Entries
 			if resetScroll {
 				t.TreeRows = nil
 				t.deselectAll()
@@ -2699,19 +2699,7 @@ func (a *App) applyFilterAndSort(t *Tab) {
 		t.galleryFilterActive = activeQuery
 	}
 
-	out := make([]provider.Entry, 0, len(t.Entries))
-	for _, e := range t.Entries {
-		if !a.tabShowHidden(t) && e.IsHidden && q == "" {
-			continue
-		}
-		if q != "" && !a.entryMatchesFilter(e, q) {
-			continue
-		}
-		out = append(out, e)
-	}
-
-	a.sortEntries(out, t.SortField, t.SortDesc)
-
+	out := a.filteredEntriesForTab(t, q)
 	t.Filtered = out
 	a.syncDirSizeScopes()
 	if t.MultiCol.Active {
@@ -2824,6 +2812,54 @@ func (a *App) applyFilterAndSort(t *Tab) {
 			t.SelectedIdx = len(t.Filtered) - 1
 		}
 	}
+}
+
+// filteredEntriesForTab computes the visible, ordered entries for t.
+// With no hidden-file or text filtering and the default name-ascending sort,
+// it returns t.Entries directly so Filtered aliases Entries instead of keeping
+// a second full []provider.Entry alive. Independent slices are only allocated
+// when hidden entries are filtered out, a text search is active, or a
+// non-default sort is requested.
+func (a *App) filteredEntriesForTab(t *Tab, q string) []provider.Entry {
+	showHidden := a.tabShowHidden(t)
+	defaultNameSort := t.SortField == SortName && !t.SortDesc
+	if q == "" && (showHidden || !entriesContainHidden(t.Entries)) {
+		if defaultNameSort {
+			a.sortEntries(t.Entries, SortName, false)
+			return t.Entries
+		}
+		out := make([]provider.Entry, len(t.Entries))
+		copy(out, t.Entries)
+		a.sortEntries(out, t.SortField, t.SortDesc)
+		return out
+	}
+
+	out := make([]provider.Entry, 0, len(t.Entries))
+	if q == "" {
+		for _, e := range t.Entries {
+			if e.IsHidden {
+				continue
+			}
+			out = append(out, e)
+		}
+	} else {
+		for _, e := range t.Entries {
+			if a.entryMatchesFilter(e, q) {
+				out = append(out, e)
+			}
+		}
+	}
+	a.sortEntries(out, t.SortField, t.SortDesc)
+	return out
+}
+
+func entriesContainHidden(entries []provider.Entry) bool {
+	for i := range entries {
+		if entries[i].IsHidden {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) toggleSortForTab(t *Tab, field SortField) {
