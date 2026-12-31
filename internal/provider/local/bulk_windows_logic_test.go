@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +15,7 @@ import (
 	"github.com/11ucas/sonar/internal/provider"
 )
 
-func TestJoinChildPathMatchesFilepathJoin(t *testing.T) {
+func TestJoinEntryPathMatchesFilepathJoin(t *testing.T) {
 	root := filepath.Clean(string(os.PathSeparator))
 	abs := filepath.Clean(t.TempDir())
 	rel := filepath.Clean(filepath.Join("some", "relative", "dir"))
@@ -27,15 +29,15 @@ func TestJoinChildPathMatchesFilepathJoin(t *testing.T) {
 		{root, "child.txt"},
 	}
 	for _, tc := range cases {
-		got := joinChildPath(tc.dir, tc.name)
+		got := joinEntryPath(tc.dir, tc.name)
 		want := filepath.Join(tc.dir, tc.name)
 		if got != want {
-			t.Fatalf("joinChildPath(%q,%q)=%q want %q", tc.dir, tc.name, got, want)
+			t.Fatalf("joinEntryPath(%q,%q)=%q want %q", tc.dir, tc.name, got, want)
 		}
 	}
 }
 
-func TestLowerExtMatchesStringsToLower(t *testing.T) {
+func TestExtensionMimeNormalizesExtension(t *testing.T) {
 	names := []string{
 		"", "README", "file.TXT", "file.Md", "archive.Tar.GZ", "photo.JPEG",
 		"weird.UNKNOWNNEXT", "unicode.ÉCLAIR", "long." + strings.Repeat("Ab", 15),
@@ -43,30 +45,50 @@ func TestLowerExtMatchesStringsToLower(t *testing.T) {
 	}
 	for _, name := range names {
 		want := strings.ToLower(filepath.Ext(name))
-		if got := lowerExt(name); got != want {
-			t.Fatalf("lowerExt(%q)=%q want %q", name, got, want)
+		got, mimeType := extensionMime(name)
+		if got != want {
+			t.Fatalf("extensionMime(%q) ext=%q want %q", name, got, want)
+		}
+		if wantMime := detectMimeByExt(want); mimeType != wantMime {
+			t.Fatalf("extensionMime(%q) mime=%q want %q", name, mimeType, wantMime)
 		}
 	}
 }
 
-func TestFoldedNameKeysMatchToLower(t *testing.T) {
-	names := []string{
-		"File_A.txt", "file_a.txt", "FILE_A.TXT", "file_b.txt", "Alpha",
-		"alpha", "ALPHA", "beta", "Éclair.txt", "éclair.txt", "日本語", "zebra",
-		"", "a", "A", "aa", "aA", "_", "[", "a[", "aA[", "KelvinK",
+func TestSortWinBulkItemsMatchesOSReadDirOrder(t *testing.T) {
+	raw := []winBulkItem{
+		{Name: "beta"},
+		{Name: "Alpha", Attributes: winAttrDirectory},
+		{Name: "alpha"},
+		{Name: "ALPHA"},
+		{Name: "Éclair", Attributes: winAttrDirectory},
+		{Name: "éclair"},
+		{Name: "zeta", Attributes: winAttrDirectory},
+		{Name: "FILE_001.TXT"},
+		{Name: "File_001.txt"},
+		{Name: "file_002.txt"},
 	}
-	entries := make([]provider.Entry, len(names))
-	for i, name := range names {
-		entries[i].Name = name
-	}
-	keys := buildFoldedNameKeys(entries)
-	for i, a := range names {
-		for j, b := range names {
-			want := strings.Compare(strings.ToLower(a), strings.ToLower(b))
-			got := keys.compare(i, j)
-			if (got < 0) != (want < 0) || (got > 0) != (want > 0) {
-				t.Fatalf("compare(%q,%q)=%d want %d", a, b, got, want)
-			}
+
+	// Fallback order is os.ReadDir's bytewise name sort followed by the shared
+	// stable directories-first case-insensitive sort.
+	want := append([]winBulkItem(nil), raw...)
+	slices.SortFunc(want, func(a, b winBulkItem) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	sort.SliceStable(want, func(i, j int) bool {
+		di := want[i].Attributes&winAttrDirectory != 0
+		dj := want[j].Attributes&winAttrDirectory != 0
+		if di != dj {
+			return di
+		}
+		return strings.ToLower(want[i].Name) < strings.ToLower(want[j].Name)
+	})
+
+	sortWinBulkItems(raw)
+	for i := range want {
+		if raw[i].Name != want[i].Name || raw[i].Attributes != want[i].Attributes {
+			t.Fatalf("raw[%d]=(%q,%#x) want (%q,%#x)",
+				i, raw[i].Name, raw[i].Attributes, want[i].Name, want[i].Attributes)
 		}
 	}
 }
@@ -112,7 +134,7 @@ func TestWinBulkEntryConstructsProviderEntryLikeGenericPath(t *testing.T) {
 	}
 	wantFile := provider.Entry{
 		HostID:     provider.LocalHostID,
-		Path:       joinChildPath(dir, ".Env.TXT"),
+		Path:       joinEntryPath(dir, ".Env.TXT"),
 		Name:       ".Env.TXT",
 		Ext:        ".txt",
 		IsDir:      false,
@@ -136,7 +158,7 @@ func TestWinBulkEntryConstructsProviderEntryLikeGenericPath(t *testing.T) {
 	if !ok {
 		t.Fatal("expected directory to be accepted")
 	}
-	if sub.Path != joinChildPath(dir, "Folder") || sub.Name != "Folder" || !sub.IsDir ||
+	if sub.Path != joinEntryPath(dir, "Folder") || sub.Name != "Folder" || !sub.IsDir ||
 		sub.Ext != "" || sub.MimeType != "inode/directory" || sub.Mode != 0o777 ||
 		sub.Size != 4096 || !sub.ModTime.Equal(time.Unix(0, modNano)) || sub.IsHidden ||
 		sub.Symlink != "" || sub.CloudStub != "" || sub.NativeTagsKnown || sub.AddedTime != (time.Time{}) {
@@ -187,7 +209,7 @@ func TestWinBulkEntryFallsBackForSpecialEntries(t *testing.T) {
 
 func TestWinBulkEntryRespectsDatalessTestHook(t *testing.T) {
 	dir := filepath.Clean(t.TempDir())
-	path := joinChildPath(dir, "Photo.png")
+	path := joinEntryPath(dir, "Photo.png")
 	restore := icloud.SetDatalessTestHook(func(p string) bool {
 		return filepath.Clean(p) == filepath.Clean(path)
 	})

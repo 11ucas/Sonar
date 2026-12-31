@@ -62,9 +62,8 @@ func BenchmarkListDir10k(b *testing.B) { benchmarkListDir(b, 10000) }
 
 // BenchmarkListDir100k guards ListDir scan and sort overhead on a
 // 100,000-entry directory. Every name contains uppercase letters and raw
-// directory order differs from case-insensitive order, so a comparator that
-// calls strings.ToLower on each comparison allocates millions of times;
-// precomputing lowercase names keeps sorting allocations at one per entry.
+// directory order differs from case-insensitive order, so both scan-time
+// metadata handling and allocation-free case-insensitive sorting are measured.
 func BenchmarkListDir100k(b *testing.B) {
 	if testing.Short() {
 		b.Skip("creates 100k files")

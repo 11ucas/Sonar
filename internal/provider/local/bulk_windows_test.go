@@ -4,85 +4,121 @@ package local
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"unsafe"
 )
 
-func TestWindowsListDirFastMatchesOSMetadata(t *testing.T) {
-	dir := filepath.Clean(t.TempDir())
-	if err := os.WriteFile(filepath.Join(dir, "note.TXT"), []byte("hello"), 0o640); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".hidden.md"), []byte("hidden"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(dir, "Folder"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	p := New(nil)
-	got, ok := p.listDirFast(context.Background(), dir)
-	if !ok {
-		t.Fatal("expected Windows bulk fast path")
-	}
-	if len(got) != 3 {
-		t.Fatalf("entries=%d want 3", len(got))
-	}
-	if got[0].Name != "Folder" || !got[0].IsDir {
-		t.Fatalf("expected directories first, got %+v", got[0])
-	}
-	byName := make(map[string]int, len(got))
-	for i := range got {
-		byName[got[i].Name] = i
-	}
-	des, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, de := range des {
-		idx, ok := byName[de.Name()]
-		if !ok {
-			t.Fatalf("missing entry %q", de.Name())
-		}
-		ent := got[idx]
-		info, err := de.Info()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if ent.Path != filepath.Join(dir, de.Name()) {
-			t.Fatalf("path=%q want %q", ent.Path, filepath.Join(dir, de.Name()))
-		}
-		if ent.IsDir != info.IsDir() || ent.Size != info.Size() ||
-			ent.Mode != uint32(info.Mode().Perm()) || !ent.ModTime.Equal(info.ModTime()) {
-			t.Fatalf("entry %q mismatch: %+v vs info dir=%v size=%d mode=%o mod=%v",
-				de.Name(), ent, info.IsDir(), info.Size(), info.Mode().Perm(), info.ModTime())
-		}
-	}
-	note := got[byName["note.TXT"]]
-	if note.IsDir || note.Ext != ".txt" || note.MimeType != "text/plain" || note.IsHidden {
-		t.Fatalf("unexpected note.TXT entry: %+v", note)
-	}
-	hidden := got[byName[".hidden.md"]]
-	if !hidden.IsHidden || hidden.Ext != ".md" || hidden.MimeType != "text/markdown" {
-		t.Fatalf("unexpected .hidden.md entry: %+v", hidden)
+func TestWindowsFindDataLayout(t *testing.T) {
+	if got, want := unsafe.Sizeof(win32FindData{}), uintptr(592); got != want {
+		t.Fatalf("win32FindData size=%d want %d", got, want)
 	}
 }
 
-func TestWindowsListDirFastFallsBackForSymlinksAndPlaceholders(t *testing.T) {
-	dir := filepath.Clean(t.TempDir())
-	if err := os.WriteFile(filepath.Join(dir, "target.txt"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(dir, "target.txt"), filepath.Join(dir, "link.txt")); err == nil {
-		if _, ok := New(nil).listDirFast(context.Background(), dir); ok {
-			t.Fatal("directory with symlink should fall back to generic path")
+func TestWindowsListDirFastMatchesFallback(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"beta.TXT", "Alpha.md", ".hidden.json", "photo.PNG"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("content"), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
-	stubDir := filepath.Clean(t.TempDir())
-	if err := os.WriteFile(filepath.Join(stubDir, ".Doc.pdf.icloud"), []byte("stub"), 0o644); err != nil {
+	readonlyPath := filepath.Join(dir, "readonly.dat")
+	if err := os.WriteFile(readonlyPath, []byte("r"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := New(nil).listDirFast(context.Background(), stubDir); ok {
-		t.Fatal("directory with legacy icloud placeholder should fall back")
+	if err := os.Chmod(readonlyPath, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(readonlyPath, 0o644)
+	for _, name := range []string{"zeta-dir", "Alpha-Dir"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	p := New(nil)
+	ctx := context.Background()
+	fast, ok := p.listDirFast(ctx, dir)
+	if !ok {
+		t.Fatal("expected Windows bulk fast path")
+	}
+	fallback, err := p.listDirFallback(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEntriesEqual(t, fast, fallback)
+	assertListDirSorted(t, fast)
+
+	byName := make(map[string]int, len(fast))
+	for i, ent := range fast {
+		byName[ent.Name] = i
+	}
+	if got := fast[byName["readonly.dat"]].Mode; got != 0o444 {
+		t.Fatalf("readonly mode=%o want 444", got)
+	}
+	if got := fast[byName["Alpha-Dir"]].Mode; got != 0o777 {
+		t.Fatalf("directory mode=%o want 777", got)
+	}
+}
+
+func TestWindowsListDirFastFallsBackForReparsePoint(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "target.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("target.txt", filepath.Join(dir, "link.txt")); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+
+	p := New(nil)
+	if _, ok := p.listDirFast(context.Background(), dir); ok {
+		t.Fatal("expected reparse point to fall back to os.ReadDir")
+	}
+	entries, err := p.ListDir(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEntriesEqual(t, entries, referenceListDir(t, dir))
+}
+
+func TestWindowsListDirFastFallsBackForICloudStub(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".note.txt.icloud"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := New(nil)
+	if _, ok := p.listDirFast(context.Background(), dir); ok {
+		t.Fatal("expected legacy placeholder to fall back to os.ReadDir")
+	}
+	entries, err := p.ListDir(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name != "note.txt" || !entries[0].IsCloudOnly() {
+		t.Fatalf("unexpected fallback entries: %+v", entries)
+	}
+}
+
+func TestWindowsListDirFastFallsBackOnMissingPath(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	p := New(nil)
+	if _, ok := p.listDirFast(context.Background(), missing); ok {
+		t.Fatal("missing path must not succeed on fast path")
+	}
+	if _, err := p.ListDir(context.Background(), missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ListDir error=%v want os.ErrNotExist", err)
+	}
+}
+
+func TestWindowsListDirFastEmptyDirectoryFallback(t *testing.T) {
+	dir := t.TempDir()
+	entries, err := New(nil).ListDir(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("entries=%d want 0", len(entries))
 	}
 }

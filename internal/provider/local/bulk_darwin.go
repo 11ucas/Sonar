@@ -132,7 +132,7 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 				}
 				size = int64(binary.LittleEndian.Uint64(rec[76:84]))
 			}
-			full := joinChildPath(clean, name)
+			full := joinEntryPath(clean, name)
 			if isLink {
 				var symlink string
 				if target, rerr := os.Readlink(full); rerr == nil {
@@ -148,8 +148,7 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 				mimeType := "inode/directory"
 				cloudState := provider.CloudNone
 				if !isDir {
-					ext = lowerExt(name)
-					mimeType = detectMimeByExt(ext)
+					ext, mimeType = extensionMime(name)
 					if flags&sfDatalessFlag != 0 {
 						cloudState = provider.CloudOnly
 					}
@@ -186,8 +185,7 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 			mimeType := "inode/directory"
 			cloudState := provider.CloudNone
 			if !isDir {
-				ext = lowerExt(name)
-				mimeType = detectMimeByExt(ext)
+				ext, mimeType = extensionMime(name)
 				if flags&sfDatalessFlag != 0 {
 					cloudState = provider.CloudOnly
 				}
@@ -210,37 +208,14 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 		}
 	}
 	entries := slab.entries()
-	// Finder-like iCloud Drive root aggregation: merge sibling App container Documents directories.
-	if md := p.iCloudMobileDocsDir(); md != "" && icloud.IsDriveRoot(md, clean) {
-		seen := make(map[string]struct{}, len(entries)+8)
-		for i := range entries {
-			seen[entries[i].Path] = struct{}{}
-		}
-		for _, app := range icloud.DiscoverAppContainers(md, "en") {
-			if _, dup := seen[app.DocumentsDir]; dup {
-				continue
-			}
-			st, serr := os.Stat(app.DocumentsDir)
-			if serr != nil || !st.IsDir() {
-				continue
-			}
-			entries = append(entries, provider.Entry{
-				HostID:      provider.LocalHostID,
-				Path:        app.DocumentsDir,
-				Name:        app.DisplayName,
-				IsDir:       true,
-				Size:        st.Size(),
-				ModTime:     st.ModTime(),
-				AddedTime:   directoryAddedTime(app.DocumentsDir),
-				MimeType:    "inode/directory",
-				CloudAppDir: true,
-			})
-			seen[app.DocumentsDir] = struct{}{}
-		}
+	sortEntriesMatchingOSReadDir(entries)
+	beforeICloud := len(entries)
+	entries = p.appendICloudAppContainers(clean, entries)
+	if len(entries) > beforeICloud {
+		// Match the fallback pipeline: sorted directory entries followed by
+		// appended app containers, then the shared stable sort.
+		sortEntriesByDirAndName(entries)
 	}
-
-	// Default order: directories first, then case-insensitive alphabetical.
-	sortEntriesByDirAndName(entries)
 
 	if len(entries) <= bulkNativeTagsMaxEntries {
 		for i := range entries {
