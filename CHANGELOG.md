@@ -1,5 +1,45 @@
 # 更新日志
 
+## v0.4.12
+
+### [#612](https://github.com/11ucas/Sonar/issues/612)
+
+降低目录条目内存占用：稀有元数据改为按需存放，同时保持 JSON 与远程、存储、CLI 兼容。
+
+`provider.Entry` 现在只保留常用字段，回收站信息、iCloud 云占位状态和 AddedTime 等稀有元数据按需存放在 `EntryExtras` 中，普通目录条目不再为这些字段付费。JSON 字段名与扁平结构保持不变，旧版本数据仍可正常读取。
+
+### [#611](https://github.com/11ucas/Sonar/issues/611)
+
+降低大目录加载后的内存占用：默认收紧 GC 目标，并在空闲时自动归还内存页。
+
+桌面端默认将 GOGC 调整为 75，大目录加载完成后由后台 memtrim 低频观测堆峰值与空闲状态，在空闲窗口、最小可归还内存和频率上限内异步归还空闲页。可通过 `GOGC`、`SONAR_GOGC`、`GOMEMLIMIT`、`SONAR_GOMEMLIMIT` 和 `SONAR_MEMTRIM*` 环境变量覆盖。
+
+### [#609](https://github.com/11ucas/Sonar/issues/609)
+
+降低大目录内存：无过滤时过滤视图复用目录列表，并消除默认排序时的重复排序。
+
+### [#606](https://github.com/11ucas/Sonar/issues/606)
+
+修复每日发版 CI 剩余卡点：缩短 macOS Runner 占用并规避 hdiutil / Windows 偶发失败。
+
+Release Gate 与正式版发布共享 macOS 并发互斥，iOS 按需构建单个切片，macOS E2E 跳过多余的 `.zip`/`.dmg` 打包并对瞬时 `hdiutil` 占用退避重试；修复 Windows 同步测试轮询与历史快照竞态，放宽每日发版等待窗口，并在超时或流水线已被新提交取代时正确提示。
+
+### [#596](https://github.com/11ucas/Sonar/issues/596)
+
+并行解压无路径冲突的 ZIP 压缩包，显著提升包含大量小文件的压缩包解压速度。
+
+加密压缩包、存在路径冲突的压缩包以及 7Z、RAR 等格式继续使用串行解压，安全校验与大小上限保持不变。
+
+### [#597](https://github.com/11ucas/Sonar/issues/597)
+
+并行优化大目录永久删除，提升大量文件清理速度并兼顾只读文件、符号链接与占用重试。
+
+### [#582](https://github.com/11ucas/Sonar/issues/582)
+
+优化 ZIP、7Z、RAR 解压性能：在目标目录同卷暂存后直接重命名发布，目标已存在时按项移动合并，避免逐文件二次复制。
+
+10,000 项 ZIP 解压明显更快；密码错误或解压失败时仍不会污染目标目录。
+
 ## v0.4.11
 
 ### [#578](https://github.com/11ucas/Sonar/issues/578)
