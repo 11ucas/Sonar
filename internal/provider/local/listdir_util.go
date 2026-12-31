@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/11ucas/sonar/internal/provider"
 )
@@ -24,6 +25,45 @@ func joinChildPath(dir, name string) string {
 		return dir + name
 	}
 	return dir + string(os.PathSeparator) + name
+}
+
+// pathNameSuffix returns the trailing name bytes of full when full ends with
+// name, sharing full's backing storage instead of keeping a second string
+// alive. It falls back to name for unusual paths that do not preserve the
+// literal suffix.
+func pathNameSuffix(full, name string) string {
+	if name == "" {
+		return ""
+	}
+	if len(full) >= len(name) && full[len(full)-len(name):] == name {
+		return full[len(full)-len(name):]
+	}
+	return name
+}
+
+// joinChildPathBytes appends a raw directory entry name (UTF-8 bytes) to a
+// clean directory path, returning the full path and the name sliced out of the
+// same backing string. Building both in one builder avoids allocating a
+// separate name string for every entry.
+func joinChildPathBytes(dir string, rawName []byte) (full, name string) {
+	if runtime.GOOS == "windows" && strings.HasSuffix(dir, ".") {
+		joined := joinChildPath(dir, string(rawName))
+		return joined, pathNameSuffix(joined, string(rawName))
+	}
+	var b strings.Builder
+	if dir != "." {
+		b.Grow(len(dir) + 1 + len(rawName))
+		b.WriteString(dir)
+		if n := len(dir); n == 0 || !os.IsPathSeparator(dir[n-1]) {
+			b.WriteByte(os.PathSeparator)
+		}
+	} else {
+		b.Grow(len(rawName))
+	}
+	start := b.Len()
+	b.Write(rawName)
+	full = b.String()
+	return full, full[start:]
 }
 
 // commonLowerExts interns lowercased versions of frequently seen extensions so
@@ -197,5 +237,99 @@ func (s *entrySlab) entries() []provider.Entry {
 		out = append(out, chunk...)
 	}
 	out = append(out, s.cur...)
+	return out
+}
+
+// pendingEntry is the compact staging record used by the streaming fast paths
+// (getattrlistbulk on macOS and FindFirstFileExW on Windows). Enumerating a
+// directory does not reveal its entry count up front, so entries are buffered
+// in these smaller records and materialized once into the final exact-size
+// []provider.Entry. This avoids holding two full-size Entry slices (chunks plus
+// flattened result) at once while keeping the enumeration single-pass.
+type pendingEntry struct {
+	path       string
+	name       string
+	ext        string
+	mimeType   string
+	symlink    string
+	modTime    time.Time
+	addedTime  time.Time
+	size       int64
+	mode       uint32
+	cloudState provider.CloudState
+	isDir      bool
+	isHidden   bool
+}
+
+func (p pendingEntry) providerEntry() provider.Entry {
+	return provider.Entry{
+		HostID:     provider.LocalHostID,
+		Path:       p.path,
+		Name:       p.name,
+		Ext:        p.ext,
+		IsDir:      p.isDir,
+		Size:       p.size,
+		Mode:       p.mode,
+		ModTime:    p.modTime,
+		AddedTime:  p.addedTime,
+		MimeType:   p.mimeType,
+		IsHidden:   p.isHidden,
+		Symlink:    p.symlink,
+		CloudState: p.cloudState,
+	}
+}
+
+const (
+	pendingSlabInitialCap = 64
+	pendingSlabMaxCap     = 2048
+)
+
+// pendingSlab collects compact pendingEntry records in bounded chunks and
+// materializes them exactly once into a contiguous slice with no spare
+// capacity.
+type pendingSlab struct {
+	chunks [][]pendingEntry
+	cur    []pendingEntry
+	next   int
+	count  int
+}
+
+func (s *pendingSlab) append(e pendingEntry) {
+	if len(s.cur) == cap(s.cur) {
+		if len(s.cur) > 0 {
+			s.chunks = append(s.chunks, s.cur)
+		}
+		size := s.next
+		switch {
+		case size == 0:
+			size = pendingSlabInitialCap
+		case size < pendingSlabMaxCap:
+			size *= 2
+		}
+		if size > pendingSlabMaxCap {
+			size = pendingSlabMaxCap
+		}
+		s.next = size
+		s.cur = make([]pendingEntry, 0, size)
+	}
+	s.cur = append(s.cur, e)
+	s.count++
+}
+
+func (s *pendingSlab) len() int { return s.count }
+
+func (s *pendingSlab) entries() []provider.Entry {
+	out := make([]provider.Entry, s.count)
+	n := 0
+	for _, chunk := range s.chunks {
+		for i := range chunk {
+			out[n] = chunk[i].providerEntry()
+			n++
+		}
+	}
+	for i := range s.cur {
+		out[n] = s.cur[i].providerEntry()
+		n++
+	}
 	return out
 }

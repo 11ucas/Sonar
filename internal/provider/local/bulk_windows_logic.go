@@ -1,9 +1,13 @@
 package local
 
 import (
+	"os"
+	"runtime"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/provider"
@@ -69,6 +73,93 @@ func winUTF16ToString(raw []uint16) string {
 	return string(utf16.Decode(raw[:n]))
 }
 
+// scanUTF16Name returns the number of UTF-16 code units before the NUL
+// terminator, the UTF-8 byte length of the decoded name, and whether the name
+// is pure ASCII.
+func scanUTF16Name(raw []uint16) (units, byteLen int, ascii bool) {
+	ascii = true
+	for units < len(raw) && raw[units] != 0 {
+		r := rune(raw[units])
+		if r >= 0x80 {
+			ascii = false
+		}
+		if utf16.IsSurrogate(r) && units+1 < len(raw) && raw[units+1] != 0 {
+			r2 := rune(raw[units+1])
+			if dec := utf16.DecodeRune(r, r2); dec != unicode.ReplacementChar {
+				byteLen += utf8.RuneLen(dec)
+				units += 2
+				continue
+			}
+		}
+		if utf16.IsSurrogate(r) {
+			byteLen += utf8.RuneLen(unicode.ReplacementChar)
+		} else {
+			byteLen += utf8.RuneLen(r)
+		}
+		units++
+	}
+	return units, byteLen, ascii
+}
+
+func writeUTF16Name(b *strings.Builder, units int, ascii bool, raw []uint16) {
+	if ascii {
+		for i := 0; i < units; i++ {
+			b.WriteByte(byte(raw[i]))
+		}
+		return
+	}
+	for i := 0; i < units; i++ {
+		r := rune(raw[i])
+		if utf16.IsSurrogate(r) && i+1 < units {
+			r2 := rune(raw[i+1])
+			if dec := utf16.DecodeRune(r, r2); dec != unicode.ReplacementChar {
+				b.WriteRune(dec)
+				i++
+				continue
+			}
+		}
+		if utf16.IsSurrogate(r) {
+			b.WriteRune(unicode.ReplacementChar)
+		} else {
+			b.WriteRune(r)
+		}
+	}
+}
+
+// joinChildPathUTF16 builds the full child path directly from a raw UTF-16
+// file name and slices the decoded name out of the same backing string, so the
+// Windows bulk path allocates one path string per entry instead of a name
+// string plus a path string.
+func joinChildPathUTF16(dir string, rawName []uint16) (full, name string) {
+	units, byteLen, ascii := scanUTF16Name(rawName)
+	if units == 0 {
+		return joinChildPath(dir, ""), ""
+	}
+	if runtime.GOOS == "windows" && strings.HasSuffix(dir, ".") {
+		joined := joinChildPath(dir, winUTF16ToString(rawName))
+		return joined, pathNameSuffix(joined, winUTF16ToString(rawName))
+	}
+	prefixLen := 0
+	if dir != "." {
+		prefixLen = len(dir)
+		if n := len(dir); n == 0 || !os.IsPathSeparator(dir[n-1]) {
+			prefixLen++
+		}
+	}
+	var b strings.Builder
+	b.Grow(prefixLen + byteLen)
+	if dir != "." {
+		b.WriteString(dir)
+		if n := len(dir); n == 0 || !os.IsPathSeparator(dir[n-1]) {
+			b.WriteByte(os.PathSeparator)
+		}
+	}
+	start := b.Len()
+	writeUTF16Name(&b, units, ascii, rawName)
+	full = b.String()
+	return full, full[start:]
+}
+
 // winBulkMode matches os.FileInfo.Mode().Perm() for non-reparse Windows
 // entries as returned by os.Stat/os.ReadDir.
 func winBulkMode(attrs uint32, isDir bool) uint32 {
@@ -80,6 +171,47 @@ func winBulkMode(attrs uint32, isDir bool) uint32 {
 		mode |= 0o111
 	}
 	return mode
+}
+
+// winBulkPendingEntry converts one enumerated Windows entry into a compact
+// pendingEntry. full and name must refer to the same entry, with name usually
+// sliced out of full to share its backing storage. It returns ok=false for
+// reparse points (symlinks/junctions) and legacy iCloud placeholder stubs so
+// the caller falls back to the generic os.ReadDir path, which resolves those
+// entries with exact semantics.
+func winBulkPendingEntry(full, name string, attrs uint32, size int64, modTimeNano int64) (pendingEntry, bool) {
+	if name == "" || name == "." || name == ".." {
+		return pendingEntry{}, false
+	}
+	if attrs&winAttrReparsePoint != 0 {
+		return pendingEntry{}, false
+	}
+	if icloud.IsPlaceholderName(name) {
+		return pendingEntry{}, false
+	}
+	isDir := attrs&winAttrDirectory != 0
+	ext := ""
+	mimeType := "inode/directory"
+	cloudState := provider.CloudNone
+	if !isDir {
+		ext = lowerExt(name)
+		mimeType = detectMimeByExt(ext)
+		if icloud.IsDataless(full, nil) {
+			cloudState = provider.CloudOnly
+		}
+	}
+	return pendingEntry{
+		path:       full,
+		name:       name,
+		ext:        ext,
+		mimeType:   mimeType,
+		modTime:    time.Unix(0, modTimeNano),
+		size:       size,
+		mode:       winBulkMode(attrs, isDir),
+		cloudState: cloudState,
+		isDir:      isDir,
+		isHidden:   strings.HasPrefix(name, "."),
+	}, true
 }
 
 // winBulkEntry converts one enumerated Windows entry into a provider.Entry.
@@ -96,29 +228,11 @@ func winBulkEntry(clean string, item winBulkItem) (provider.Entry, bool) {
 	if icloud.IsPlaceholderName(item.Name) {
 		return provider.Entry{}, false
 	}
-	isDir := item.Attributes&winAttrDirectory != 0
 	full := joinChildPath(clean, item.Name)
-	ext := ""
-	mimeType := "inode/directory"
-	cloudState := provider.CloudNone
-	if !isDir {
-		ext = lowerExt(item.Name)
-		mimeType = detectMimeByExt(ext)
-		if icloud.IsDataless(full, nil) {
-			cloudState = provider.CloudOnly
-		}
+	name := pathNameSuffix(full, item.Name)
+	entry, ok := winBulkPendingEntry(full, name, item.Attributes, item.Size, item.ModTimeNano)
+	if !ok {
+		return provider.Entry{}, false
 	}
-	return provider.Entry{
-		HostID:     provider.LocalHostID,
-		Path:       full,
-		Name:       item.Name,
-		Ext:        ext,
-		IsDir:      isDir,
-		Size:       item.Size,
-		Mode:       winBulkMode(item.Attributes, isDir),
-		ModTime:    time.Unix(0, item.ModTimeNano),
-		MimeType:   mimeType,
-		IsHidden:   strings.HasPrefix(item.Name, "."),
-		CloudState: cloudState,
-	}, true
+	return entry.providerEntry(), true
 }

@@ -117,6 +117,13 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 	if entries, ok := p.listDirFast(ctx, clean); ok {
 		return entries, nil
 	}
+	return p.listDirGeneric(ctx, clean)
+}
+
+// listDirGeneric is the portable ListDir path used when a platform fast path
+// is unavailable or declines the directory (symlinks, legacy iCloud stubs,
+// unsupported filesystems, errors).
+func (p *Provider) listDirGeneric(ctx context.Context, clean string) ([]provider.Entry, error) {
 	// File.ReadDir returns entries in directory order without the extra
 	// lexicographic sort os.ReadDir performs; ListDir sorts them itself.
 	f, err := os.Open(clean)
@@ -162,6 +169,9 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 		}
 		name := de.Name()
 		full := joinChildPath(clean, name)
+		// Share the entry name with the path string's trailing bytes so the
+		// result does not retain a second allocation per name.
+		name = pathNameSuffix(full, name)
 		info, err := de.Info()
 		if err != nil {
 			continue
