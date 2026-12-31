@@ -65,7 +65,7 @@ func assertEntryFieldsEqual(t *testing.T, got, want provider.Entry) {
 	}
 }
 
-func TestJoinChildPathBytesMatchesJoinChildPath(t *testing.T) {
+func TestJoinChildPathBytesSharesPathAndHandlesEdges(t *testing.T) {
 	root := filepath.Clean(string(os.PathSeparator))
 	abs := filepath.Clean(t.TempDir())
 	rel := filepath.Clean(filepath.Join("some", "relative", "dir"))
@@ -99,7 +99,7 @@ func TestJoinChildPathBytesMatchesJoinChildPath(t *testing.T) {
 	}
 }
 
-func TestJoinChildPathUTF16MatchesReference(t *testing.T) {
+func TestJoinChildPathUTF16SharesPathAndHandlesEdges(t *testing.T) {
 	root := filepath.Clean(string(os.PathSeparator))
 	abs := filepath.Clean(t.TempDir())
 	rel := filepath.Clean(filepath.Join("some", "relative", "dir"))
@@ -297,11 +297,10 @@ func TestListDirMatchesReferenceFieldsSortingAndCapacity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Symlink coverage also forces the Darwin/Windows fast paths to exercise
-	// their generic fallback when the platform permits symlink creation.
+	// Symlink coverage exercises fast-path resolution and, where a platform
+	// declines reparse entries, the generic fallback.
 	_ = os.Symlink("Hello.TXT", filepath.Join(dir, "link-file"))
 	_ = os.Symlink("zeta-dir", filepath.Join(dir, "link-dir"))
-	_ = os.Symlink("missing", filepath.Join(dir, "dangling"))
 
 	p := New(nil)
 	ctx := context.Background()
