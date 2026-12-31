@@ -142,6 +142,7 @@ jobs:
         with:
           ref: ${{ steps.request.outputs.commit }}
           fetch-depth: 0
+          filter: blob:none
           fetch-tags: true
 
       - name: Compute Alpha metadata
@@ -172,6 +173,7 @@ jobs:
       branch: ${{ needs.prepare.outputs.branch }}
       pr_number: ${{ needs.prepare.outputs.pr_number }}
       platforms: ${{ needs.prepare.outputs.platforms }}
+      macos_concurrency_group: alpha-macos-${{ github.run_id }}
     secrets: inherit
 
   notify-failure:

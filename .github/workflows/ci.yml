@@ -12,6 +12,11 @@ on:
         required: false
         default: false
         type: boolean
+      macos_concurrency_group:
+        description: "Optional shared concurrency group for macOS jobs (Release Gate uses release-macos-runner)"
+        required: false
+        default: ""
+        type: string
   workflow_dispatch:
   push:
     branches:
@@ -122,8 +127,15 @@ jobs:
           ./packaging/publish-release_test.sh
           ./packaging/release-retry_test.sh
           ./packaging/release-schedule_test.sh
+          ./packaging/release-gate-notify_test.sh
           ./packaging/changesets_test.sh
           ./packaging/resolve-base-ref_test.sh
+          ./ios/build-core_test.sh
+          ./ios/package-ios_test.sh
+          ./packaging/ios-run-tests_test.sh
+          ./packaging/macos/hdiutil_test.sh
+          ./packaging/macos/build-app_test.sh
+          ./packaging/macos/run-e2e_test.sh
           ./packaging/alpha-index_test.sh
           ./packaging/alpha-site_test.sh
           ./packaging/cleanup-alpha-releases_test.sh
@@ -151,6 +163,9 @@ jobs:
     # when iOS is also affected, reuses the same runner for iOS simulator tests
     # so a single CI/Release Gate run never competes for two macOS runners.
     timeout-minutes: 45
+    concurrency:
+      group: ${{ inputs.macos_concurrency_group != '' && inputs.macos_concurrency_group || format('ci-macos-{0}', github.run_id) }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
 
@@ -379,6 +394,9 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.macos != 'true' && needs.changes.outputs.ios == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 45
+    concurrency:
+      group: ${{ inputs.macos_concurrency_group != '' && inputs.macos_concurrency_group || format('ci-macos-{0}', github.run_id) }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
 
@@ -407,6 +425,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          filter: blob:none
 
       - name: Require branch name and changeset
         env:

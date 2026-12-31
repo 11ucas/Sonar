@@ -36,6 +36,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+          filter: blob:none
           fetch-tags: true
 
       - name: Determine stable release metadata
@@ -96,4 +97,5 @@ jobs:
       commit: ${{ needs.prepare.outputs.commit }}
       sha: ${{ needs.prepare.outputs.sha }}
       branch: main
+      macos_concurrency_group: release-macos-runner
     secrets: inherit

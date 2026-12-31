@@ -23,16 +23,33 @@ release_pr_running() {
 }
 
 wait_until_release_pr_idle() {
-  local running
-  for _ in $(seq 1 80); do
+  local running i issue_num
+  local timeout_minutes="${RELEASE_PR_IDLE_TIMEOUT_MINUTES:-90}"
+  local poll_interval="${RELEASE_PR_IDLE_POLL_INTERVAL:-15}"
+  local attempts="${RELEASE_PR_IDLE_POLL_ATTEMPTS:-}"
+  if [[ -z "$attempts" ]]; then
+    if [[ "$poll_interval" -gt 0 ]]; then
+      attempts=$((timeout_minutes * 60 / poll_interval))
+    else
+      attempts=360
+    fi
+  fi
+  if [[ "$attempts" -lt 1 ]]; then
+    attempts=1
+  fi
+  for ((i = 1; i <= attempts; i++)); do
     running="$(release_pr_running)"
     if [[ "$running" == "0" ]]; then
       return 0
     fi
-    echo "release-pr workflow is still running."
-    sleep 15
+    echo "release-pr workflow is still running (${i}/${attempts})."
+    if [[ "$i" -lt "$attempts" && "$poll_interval" -gt 0 ]]; then
+      sleep "$poll_interval"
+    fi
   done
-  echo "release-pr workflow did not finish." >&2
+  issue_num="$(open_release_issue)"
+  comment_release_issue "$issue_num" "⏳ 18:00 自动发版等待超时：\`release-pr\` 工作流持续运行超过 ${timeout_minutes} 分钟，本次定时任务已退出；后续合入或手动重跑会继续发版流程。"
+  echo "release-pr workflow did not finish within ${timeout_minutes} minutes." >&2
   return 1
 }
 
@@ -82,7 +99,7 @@ release_gate_failure_is_transient() {
 
 verify_release_gate_passed() {
   local sha="$1" pr_num="$2" issue_num="$3"
-  local run_id status conclusion url runs attempt attempts retried=0 previous_run_id retry_note
+  local run_id conclusion url runs attempt attempts retried=0 previous_run_id retry_note
 
   run_id="$(latest_gate_run_id "$sha")"
   if [[ -z "$run_id" ]]; then
@@ -95,10 +112,10 @@ verify_release_gate_passed() {
   fi
 
   while :; do
-    status="$(gh run view "$run_id" --repo "$REPO" --json status --jq '.status')"
-    if [[ "$status" != "completed" ]]; then
-      echo "Waiting for Release Gate run $run_id to complete..."
-      gh run watch "$run_id" --repo "$REPO" --exit-status || true
+    if ! wait_for_workflow_run_completed "$run_id"; then
+      comment_release_issue "$issue_num" "❌ 18:00 自动发版无法确认 Release Gate 完成：流水线 #${run_id}（\`${sha:0:7}\`）未达到 \`completed\` 状态，未按失败判定；请检查 GitHub Actions 状态或稍后重试。"
+      echo "Could not confirm completion of Release Gate run $run_id." >&2
+      return 1
     fi
 
     conclusion="$(gh run view "$run_id" --repo "$REPO" --json conclusion --jq '.conclusion // "failure"')"
@@ -270,7 +287,7 @@ start_release_workflow() {
 
 watch_release_workflow() {
   local issue_num="$1"
-  local run_id status conclusion url attempt dispatches=1 retried=0 total_attempts next_run_id retry_note=""
+  local run_id conclusion url attempt dispatches=1 retried=0 total_attempts next_run_id retry_note=""
 
   if ! run_id="$(start_release_workflow)"; then
     comment_release_issue "$issue_num" "❌ 正式版发布失败：未检测到 \`release.yml\` 启动。"
@@ -280,9 +297,10 @@ watch_release_workflow() {
 
   while :; do
     echo "Watching release run $run_id"
-    status="$(gh run view "$run_id" --repo "$REPO" --json status --jq '.status // ""')"
-    if [[ "$status" != "completed" ]]; then
-      gh run watch "$run_id" --repo "$REPO" --exit-status || true
+    if ! wait_for_workflow_run_completed "$run_id"; then
+      comment_release_issue "$issue_num" "❌ 正式版发布流水线无法确认完成：未能确认 \`release.yml\` 运行 #${run_id} 达到 \`completed\` 状态，未按失败判定；请检查 GitHub Actions 状态或稍后重试。"
+      echo "Could not confirm completion of release run $run_id." >&2
+      return 1
     fi
 
     conclusion="$(gh run view "$run_id" --repo "$REPO" --json conclusion --jq '.conclusion // "failure"')"

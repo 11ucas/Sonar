@@ -10,8 +10,17 @@ cd "$ROOT"
 xcodebuild -version
 xcrun simctl list devices available | head -20
 
+./ios/build-core_test.sh
 ./ios/package-ios_test.sh
-./ios/build-core.sh "$PWD/ios/build/SonarCore.xcframework"
+case "$(uname -m)" in
+  arm64) simulator_target="iossimulator/arm64" ;;
+  x86_64) simulator_target="iossimulator/amd64" ;;
+  *)
+    echo "Unsupported macOS architecture for iOS simulator build: $(uname -m)" >&2
+    exit 1
+    ;;
+esac
+SONAR_IOS_GOMOBILE_TARGET="$simulator_target" ./ios/build-core.sh "$PWD/ios/build/SonarCore.xcframework"
 
 DEVICE_ID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[d for r in sorted(data.get("devices", {}), reverse=True) for d in data["devices"][r] if d.get("isAvailable") and d.get("name", "").startswith("iPhone")]; print(devices[0]["udid"] if devices else "")')"
 if [ -z "$DEVICE_ID" ]; then

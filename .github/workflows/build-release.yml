@@ -42,6 +42,11 @@ on:
         required: false
         default: "macos,linux,windows,android"
         type: string
+      macos_concurrency_group:
+        description: "Concurrency group shared by macOS packaging jobs"
+        required: false
+        default: "release-macos-runner"
+        type: string
 
 permissions:
   actions: write
@@ -56,6 +61,10 @@ jobs:
   package-macos:
     if: ${{ inputs.channel != 'alpha' || contains(inputs.platforms, 'macos') }}
     runs-on: macos-latest
+    timeout-minutes: 90
+    concurrency:
+      group: ${{ inputs.macos_concurrency_group != '' && inputs.macos_concurrency_group || format('alpha-macos-{0}', github.run_id) }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -359,6 +368,7 @@ jobs:
         with:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
+          filter: blob:none
           fetch-tags: true
 
       - name: Download release artifacts

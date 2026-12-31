@@ -171,7 +171,10 @@ done
 
 dispatches=1
 while :; do
-  gh run watch "$run_id" --repo "$REPO" --exit-status || true
+  if ! wait_for_workflow_run_completed "$run_id"; then
+    echo "Could not confirm completion of Release Gate run $run_id." >&2
+    exit 1
+  fi
   conclusion="$(gh run view "$run_id" --repo "$REPO" --json conclusion --jq '.conclusion // "failure"')"
   if [[ "$conclusion" == "success" ]]; then
     break

@@ -53,7 +53,7 @@ PLIST
 
 # Xcode validates the linked xcframework before running build phases, so build
 # the Go core here instead of relying on the Xcode "Build Go Core" phase.
-./ios/build-core.sh "$PWD/ios/build/SonarCore.xcframework"
+SONAR_IOS_GOMOBILE_TARGET="ios/arm64" ./ios/build-core.sh "$PWD/ios/build/SonarCore.xcframework"
 
 xcodebuild archive \
   -project ios/Sonar.xcodeproj \
