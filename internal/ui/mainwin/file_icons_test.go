@@ -71,7 +71,7 @@ func TestUsesNativeAppIconOnlyForLocalMacApps(t *testing.T) {
 	}{
 		{name: "local file", ent: provider.Entry{HostID: provider.LocalHostID, Path: "/Users/me/notes.txt", Name: "notes.txt"}},
 		{name: "local folder", ent: provider.Entry{HostID: provider.LocalHostID, Path: "/Users/me/Documents", Name: "Documents", IsDir: true}},
-		{name: "cloud-only app", ent: provider.Entry{HostID: provider.LocalHostID, Path: "/Applications/Sample.app", Name: "Sample.app", IsDir: true, CloudState: provider.CloudOnly}},
+		{name: "cloud-only app", ent: provider.Entry{HostID: provider.LocalHostID, Path: "/Applications/Sample.app", Name: "Sample.app", IsDir: true, Extras: provider.NewEntryExtras(provider.EntryExtras{CloudState: provider.CloudOnly})}},
 		{name: "remote app", ent: provider.Entry{HostID: "remote-mac", Path: "/Applications/Sample.app", Name: "Sample.app", IsDir: true}},
 	}
 	for _, tc := range cases {

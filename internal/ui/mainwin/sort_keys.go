@@ -67,7 +67,7 @@ func (a *App) entryDisplayNameForSort(ent *provider.Entry) string {
 	if a.isAndroidShare(ent.HostID) {
 		return a.entryDisplayName(*ent)
 	}
-	if ent.CloudAppDir && ent.HostID == provider.LocalHostID && a.icloudStatus.Available {
+	if ent.CloudAppDir() && ent.HostID == provider.LocalHostID && a.icloudStatus.Available {
 		return a.entryDisplayName(*ent)
 	}
 	switch a.effectivePlatform() {

@@ -172,7 +172,7 @@ func TestMacTrashMissingOriginalDirAndUnknownOrigin(t *testing.T) {
 		t.Fatalf("expected partial failure feedback, got %q", app.statusNote)
 	}
 	// Single unknown-origin restore gives explicit message.
-	ent := provider.Entry{HostID: provider.LocalHostID, Path: external, Name: "external.txt", TrashManaged: true}
+	ent := provider.Entry{HostID: provider.LocalHostID, Path: external, Name: "external.txt", Extras: provider.NewEntryExtras(provider.EntryExtras{TrashManaged: true})}
 	app.restoreTrashEntries(app.curTab(), []provider.Entry{ent})
 	if !strings.Contains(app.statusNote, "original location is unknown") {
 		t.Fatalf("expected unknown-origin message, got %q", app.statusNote)

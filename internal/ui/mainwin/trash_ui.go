@@ -178,7 +178,7 @@ func (a *App) isTrashDirListing(t *Tab) bool {
 }
 
 func (a *App) isTrashEntry(ent provider.Entry) bool {
-	if ent.TrashManaged {
+	if ent.TrashManaged() {
 		return true
 	}
 	return ent.HostID == provider.LocalHostID && a.isInTrash(ent.HostID, ent.Path)
@@ -207,16 +207,19 @@ func (a *App) enrichTrashEntries(hostID provider.HostID, dir string, entries []p
 		if !ok {
 			continue
 		}
-		entries[i].TrashManaged = true
-		entries[i].TrashOriginalPath = it.OriginalPath
-		entries[i].TrashDeletedAt = it.DeletedAt
-		entries[i].TrashRestorable = it.Restorable
-		entries[i].TrashBlockReason = string(it.Reason)
-		entries[i].TrashInfoPath = it.InfoPath
-		if entries[i].TrashDeletedAt.IsZero() {
-			entries[i].TrashDeletedAt = entries[i].ModTime
-		}
-		entries[i].AddedTime = entries[i].TrashDeletedAt
+		modTime := entries[i].ModTime
+		entries[i].UpdateExtras(func(ex *provider.EntryExtras) {
+			ex.TrashManaged = true
+			ex.TrashOriginalPath = it.OriginalPath
+			ex.TrashDeletedAt = it.DeletedAt
+			ex.TrashRestorable = it.Restorable
+			ex.TrashBlockReason = string(it.Reason)
+			ex.TrashInfoPath = it.InfoPath
+			if ex.TrashDeletedAt.IsZero() {
+				ex.TrashDeletedAt = modTime
+			}
+			ex.AddedTime = ex.TrashDeletedAt
+		})
 	}
 }
 
@@ -232,20 +235,22 @@ func entriesFromTrashItems(items []trash.Item) []provider.Entry {
 			mimeType = "inode/directory"
 		}
 		entries = append(entries, provider.Entry{
-			HostID:            provider.LocalHostID,
-			Path:              it.TrashPath,
-			Name:              name,
-			IsDir:             it.IsDir,
-			Size:              it.Size,
-			ModTime:           it.DeletedAt,
-			AddedTime:         it.DeletedAt,
-			MimeType:          mimeType,
-			TrashManaged:      true,
-			TrashOriginalPath: it.OriginalPath,
-			TrashDeletedAt:    it.DeletedAt,
-			TrashRestorable:   it.Restorable,
-			TrashBlockReason:  string(it.Reason),
-			TrashInfoPath:     it.InfoPath,
+			HostID:   provider.LocalHostID,
+			Path:     it.TrashPath,
+			Name:     name,
+			IsDir:    it.IsDir,
+			Size:     it.Size,
+			ModTime:  it.DeletedAt,
+			MimeType: mimeType,
+			Extras: provider.NewEntryExtras(provider.EntryExtras{
+				AddedTime:         it.DeletedAt,
+				TrashManaged:      true,
+				TrashOriginalPath: it.OriginalPath,
+				TrashDeletedAt:    it.DeletedAt,
+				TrashRestorable:   it.Restorable,
+				TrashBlockReason:  string(it.Reason),
+				TrashInfoPath:     it.InfoPath,
+			}),
 		})
 	}
 	return entries
@@ -260,13 +265,13 @@ func trashItemFromEntry(ent provider.Entry) trash.Item {
 		ID:           ent.Path,
 		Name:         name,
 		TrashPath:    ent.Path,
-		InfoPath:     ent.TrashInfoPath,
-		OriginalPath: ent.TrashOriginalPath,
-		DeletedAt:    ent.TrashDeletedAt,
+		InfoPath:     ent.TrashInfoPath(),
+		OriginalPath: ent.TrashOriginalPath(),
+		DeletedAt:    ent.TrashDeletedAt(),
 		Size:         ent.Size,
 		IsDir:        ent.IsDir,
-		Restorable:   ent.TrashRestorable,
-		Reason:       trash.RestoreBlockReason(ent.TrashBlockReason),
+		Restorable:   ent.TrashRestorable(),
+		Reason:       trash.RestoreBlockReason(ent.TrashBlockReason()),
 	}
 }
 
@@ -401,7 +406,7 @@ func (a *App) applyTrashFilterAndSort(t *Tab) {
 	q := strings.ToLower(strings.TrimSpace(t.FilterText))
 	out := make([]provider.Entry, 0, len(all))
 	for _, ent := range all {
-		if q != "" && !strings.Contains(strings.ToLower(ent.Name), q) && !strings.Contains(strings.ToLower(ent.TrashOriginalPath), q) {
+		if q != "" && !strings.Contains(strings.ToLower(ent.Name), q) && !strings.Contains(strings.ToLower(ent.TrashOriginalPath()), q) {
 			continue
 		}
 		out = append(out, ent)
@@ -414,8 +419,8 @@ func (a *App) applyTrashFilterAndSort(t *Tab) {
 
 func sortTrashEntries(entries []provider.Entry) {
 	sort.SliceStable(entries, func(i, j int) bool {
-		if !entries[i].TrashDeletedAt.Equal(entries[j].TrashDeletedAt) {
-			return entries[i].TrashDeletedAt.After(entries[j].TrashDeletedAt)
+		if !entries[i].TrashDeletedAt().Equal(entries[j].TrashDeletedAt()) {
+			return entries[i].TrashDeletedAt().After(entries[j].TrashDeletedAt())
 		}
 		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
 	})
@@ -728,8 +733,8 @@ func (a *App) viewTrashListResults(c *ui.Context, t *Tab, _ *dirPaneDragState, t
 						a.viewEntryInlineTag(c, t, ent)
 					})
 					subtitle := a.t("trash.origin_unknown")
-					if strings.TrimSpace(ent.TrashOriginalPath) != "" {
-						subtitle = a.tf("trash.origin_prefix", ent.TrashOriginalPath)
+					if origin := ent.TrashOriginalPath(); strings.TrimSpace(origin) != "" {
+						subtitle = a.tf("trash.origin_prefix", origin)
 					}
 					ui.Text(c, subtitle).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
 				})
@@ -741,7 +746,7 @@ func (a *App) viewTrashListResults(c *ui.Context, t *Tab, _ *dirPaneDragState, t
 					ui.Text(c, sizeTxt).FontSize(12).TextColor(p.TextMuted).Width(fileListSizeColumnWidth).Shrink(0).TextAlign(ui.End)
 				}
 				if cols.Time {
-					ui.Text(c, a.tr.CalendarTime(ent.TrashDeletedAt, time.Now())).FontSize(12).TextColor(p.TextMuted).Width(fileListTimeColumnWidth).Shrink(0).TextAlign(ui.End)
+					ui.Text(c, a.tr.CalendarTime(ent.TrashDeletedAt(), time.Now())).FontSize(12).TextColor(p.TextMuted).Width(fileListTimeColumnWidth).Shrink(0).TextAlign(ui.End)
 				}
 			})
 			if a.handleEntryClick(c, row, t, i, ent, menuOpen, nil, &pendingAction) {

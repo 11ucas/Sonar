@@ -46,21 +46,21 @@ func assertEntryFieldsEqual(t *testing.T, got, want provider.Entry) {
 		got.Size != want.Size ||
 		got.Mode != want.Mode ||
 		!got.ModTime.Equal(want.ModTime) ||
-		!got.AddedTime.Equal(want.AddedTime) ||
+		!got.AddedTime().Equal(want.AddedTime()) ||
 		got.MimeType != want.MimeType ||
 		got.IsHidden != want.IsHidden ||
 		got.Symlink != want.Symlink ||
 		!slices.Equal(got.NativeTags, want.NativeTags) ||
 		got.NativeTagsKnown != want.NativeTagsKnown ||
-		got.CloudState != want.CloudState ||
-		got.CloudStub != want.CloudStub ||
-		got.CloudAppDir != want.CloudAppDir ||
-		got.TrashManaged != want.TrashManaged ||
-		got.TrashOriginalPath != want.TrashOriginalPath ||
-		!got.TrashDeletedAt.Equal(want.TrashDeletedAt) ||
-		got.TrashRestorable != want.TrashRestorable ||
-		got.TrashBlockReason != want.TrashBlockReason ||
-		got.TrashInfoPath != want.TrashInfoPath {
+		got.CloudState() != want.CloudState() ||
+		got.CloudStub() != want.CloudStub() ||
+		got.CloudAppDir() != want.CloudAppDir() ||
+		got.TrashManaged() != want.TrashManaged() ||
+		got.TrashOriginalPath() != want.TrashOriginalPath() ||
+		!got.TrashDeletedAt().Equal(want.TrashDeletedAt()) ||
+		got.TrashRestorable() != want.TrashRestorable() ||
+		got.TrashBlockReason() != want.TrashBlockReason() ||
+		got.TrashInfoPath() != want.TrashInfoPath() {
 		t.Fatalf("entry mismatch\n got: %+v\nwant: %+v", got, want)
 	}
 }
@@ -174,19 +174,21 @@ func TestPendingEntriesMaterializesExactEntries(t *testing.T) {
 			mimeType = "inode/directory"
 		}
 		want := provider.Entry{
-			HostID:     provider.LocalHostID,
-			Path:       full,
-			Name:       pathNameSuffix(full, name),
-			Ext:        ext,
-			IsDir:      isDir,
-			Size:       int64(i * 7),
-			Mode:       0o640,
-			ModTime:    time.Unix(int64(i), int64(i*1000)),
-			AddedTime:  time.Unix(int64(i)+1, int64(i*2000)),
-			MimeType:   mimeType,
-			IsHidden:   false,
-			Symlink:    fmt.Sprintf("target-%d", i),
-			CloudState: provider.CloudState(i % 2),
+			HostID:   provider.LocalHostID,
+			Path:     full,
+			Name:     pathNameSuffix(full, name),
+			Ext:      ext,
+			IsDir:    isDir,
+			Size:     int64(i * 7),
+			Mode:     0o640,
+			ModTime:  time.Unix(int64(i), int64(i*1000)),
+			MimeType: mimeType,
+			IsHidden: false,
+			Symlink:  fmt.Sprintf("target-%d", i),
+			Extras: provider.NewEntryExtras(provider.EntryExtras{
+				AddedTime:  time.Unix(int64(i)+1, int64(i*2000)),
+				CloudState: provider.CloudState(i % 2),
+			}),
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("entries[%d]\n got: %+v\nwant: %+v", i, got, want)
@@ -417,13 +419,15 @@ func referenceListDirEntries(t *testing.T, clean string) []provider.Entry {
 			Size:            info.Size(),
 			Mode:            uint32(info.Mode().Perm()),
 			ModTime:         info.ModTime(),
-			AddedTime:       directoryAddedTime(full),
 			MimeType:        mimeType,
 			IsHidden:        strings.HasPrefix(name, "."),
 			Symlink:         symlink,
-			CloudState:      cloudState,
 			NativeTags:      tags,
 			NativeTagsKnown: known,
+			Extras: provider.NewEntryExtras(provider.EntryExtras{
+				AddedTime:  directoryAddedTime(full),
+				CloudState: cloudState,
+			}),
 		})
 	}
 	sort.SliceStable(entries, func(i, j int) bool {

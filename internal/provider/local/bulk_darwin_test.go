@@ -129,7 +129,7 @@ func TestDarwinListDirFastFallsBackForLegacyICloudPlaceholder(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Name != "Doc.pdf" ||
 		entries[0].Path != joinChildPath(filepath.Clean(dir), ".Doc.pdf.icloud") ||
-		entries[0].CloudState != provider.CloudOnly || entries[0].CloudStub != stubPath {
+		entries[0].CloudState() != provider.CloudOnly || entries[0].CloudStub() != stubPath {
 		t.Fatalf("unexpected fallback entries: %+v", entries)
 	}
 }

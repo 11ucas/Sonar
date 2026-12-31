@@ -100,19 +100,21 @@ func TestPendingSlabMaterializesExactEntries(t *testing.T) {
 			mimeType = "inode/directory"
 		}
 		want := provider.Entry{
-			HostID:     provider.LocalHostID,
-			Path:       joinChildPath("/tmp/sonar-slab", name),
-			Name:       name,
-			Ext:        ext,
-			IsDir:      isDir,
-			Size:       int64(i * 7),
-			Mode:       0o644,
-			ModTime:    time.Unix(int64(i), int64(i*1000)),
-			AddedTime:  time.Unix(int64(i)+1, 0),
-			MimeType:   mimeType,
-			IsHidden:   i%3 == 0,
-			Symlink:    "target",
-			CloudState: provider.CloudOnly,
+			HostID:   provider.LocalHostID,
+			Path:     joinChildPath("/tmp/sonar-slab", name),
+			Name:     name,
+			Ext:      ext,
+			IsDir:    isDir,
+			Size:     int64(i * 7),
+			Mode:     0o644,
+			ModTime:  time.Unix(int64(i), int64(i*1000)),
+			MimeType: mimeType,
+			IsHidden: i%3 == 0,
+			Symlink:  "target",
+			Extras: provider.NewEntryExtras(provider.EntryExtras{
+				AddedTime:  time.Unix(int64(i)+1, 0),
+				CloudState: provider.CloudOnly,
+			}),
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("entries[%d]=%+v want %+v", i, got, want)
@@ -169,9 +171,9 @@ func TestListDirGenericMatchesListDirOnOrdinaryDirectory(t *testing.T) {
 		a, b := listed[i], generic[i]
 		if a.HostID != b.HostID || a.Path != b.Path || a.Name != b.Name || a.Ext != b.Ext ||
 			a.IsDir != b.IsDir || a.Size != b.Size || a.Mode != b.Mode ||
-			!a.ModTime.Equal(b.ModTime) || !a.AddedTime.Equal(b.AddedTime) ||
+			!a.ModTime.Equal(b.ModTime) || !a.AddedTime().Equal(b.AddedTime()) ||
 			a.MimeType != b.MimeType || a.IsHidden != b.IsHidden ||
-			a.Symlink != b.Symlink || a.CloudState != b.CloudState {
+			a.Symlink != b.Symlink || a.CloudState() != b.CloudState() {
 			t.Fatalf("entry %d mismatch: ListDir=%+v generic=%+v", i, a, b)
 		}
 		if !strings.HasSuffix(a.Path, a.Name) || a.Path[len(a.Path)-len(a.Name):] != a.Name {
@@ -209,9 +211,9 @@ func TestListDirFastAgreesWithGenericWhenAvailable(t *testing.T) {
 		a, b := fast[i], generic[i]
 		if a.Path != b.Path || a.Name != b.Name || a.Ext != b.Ext ||
 			a.IsDir != b.IsDir || a.Size != b.Size || a.Mode != b.Mode ||
-			!a.ModTime.Equal(b.ModTime) || !a.AddedTime.Equal(b.AddedTime) ||
+			!a.ModTime.Equal(b.ModTime) || !a.AddedTime().Equal(b.AddedTime()) ||
 			a.MimeType != b.MimeType || a.IsHidden != b.IsHidden ||
-			a.Symlink != b.Symlink || a.CloudState != b.CloudState {
+			a.Symlink != b.Symlink || a.CloudState() != b.CloudState() {
 			t.Fatalf("fast entry %d mismatch: fast=%+v generic=%+v", i, a, b)
 		}
 		if !strings.HasSuffix(a.Path, a.Name) || a.Path[len(a.Path)-len(a.Name):] != a.Name {

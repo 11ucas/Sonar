@@ -277,19 +277,21 @@ func (p pendingEntry) providerEntry() provider.Entry {
 		mimeType = detectMimeByExt(ext)
 	}
 	return provider.Entry{
-		HostID:     provider.LocalHostID,
-		Path:       p.path,
-		Name:       p.name,
-		Ext:        ext,
-		IsDir:      p.isDir,
-		Size:       p.size,
-		Mode:       p.mode,
-		ModTime:    p.modTime,
-		AddedTime:  p.addedTime,
-		MimeType:   mimeType,
-		IsHidden:   strings.HasPrefix(p.name, "."),
-		Symlink:    p.symlink,
-		CloudState: p.cloudState,
+		HostID:   provider.LocalHostID,
+		Path:     p.path,
+		Name:     p.name,
+		Ext:      ext,
+		IsDir:    p.isDir,
+		Size:     p.size,
+		Mode:     p.mode,
+		ModTime:  p.modTime,
+		MimeType: mimeType,
+		IsHidden: strings.HasPrefix(p.name, "."),
+		Symlink:  p.symlink,
+		Extras: provider.NewEntryExtras(provider.EntryExtras{
+			AddedTime:  p.addedTime,
+			CloudState: p.cloudState,
+		}),
 	}
 }
 

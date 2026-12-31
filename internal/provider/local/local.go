@@ -199,18 +199,20 @@ func (p *Provider) listDirFromInfos(ctx context.Context, clean string, infos []o
 			}
 			ext := lowerExt(logicalName)
 			entries = append(entries, provider.Entry{
-				HostID:     provider.LocalHostID,
-				Path:       full,
-				Name:       logicalName,
-				Ext:        ext,
-				IsDir:      false,
-				Size:       stubInfo.LogicalSize,
-				ModTime:    info.ModTime(),
-				AddedTime:  directoryAddedTime(full),
-				MimeType:   detectMimeByExt(ext),
-				IsHidden:   strings.HasPrefix(logicalName, "."),
-				CloudState: provider.CloudOnly,
-				CloudStub:  full,
+				HostID:   provider.LocalHostID,
+				Path:     full,
+				Name:     logicalName,
+				Ext:      ext,
+				IsDir:    false,
+				Size:     stubInfo.LogicalSize,
+				ModTime:  info.ModTime(),
+				MimeType: detectMimeByExt(ext),
+				IsHidden: strings.HasPrefix(logicalName, "."),
+				Extras: provider.NewEntryExtras(provider.EntryExtras{
+					AddedTime:  directoryAddedTime(full),
+					CloudState: provider.CloudOnly,
+					CloudStub:  full,
+				}),
 			})
 			continue
 		}
@@ -236,13 +238,15 @@ func (p *Provider) listDirFromInfos(ctx context.Context, clean string, infos []o
 			Size:            info.Size(),
 			Mode:            uint32(info.Mode().Perm()),
 			ModTime:         info.ModTime(),
-			AddedTime:       directoryAddedTime(full),
 			MimeType:        mimeType,
 			IsHidden:        strings.HasPrefix(entryName, "."),
 			Symlink:         symlink,
-			CloudState:      cloudState,
 			NativeTags:      nativeTags,
 			NativeTagsKnown: nativeKnown,
+			Extras: provider.NewEntryExtras(provider.EntryExtras{
+				AddedTime:  directoryAddedTime(full),
+				CloudState: cloudState,
+			}),
 		})
 	}
 	// Entries retain only the strings they need, so the per-entry FileInfo
@@ -330,18 +334,20 @@ func (p *Provider) listDirGenericReadDir(ctx context.Context, clean string) ([]p
 			}
 			ext := lowerExt(logicalName)
 			entries = append(entries, provider.Entry{
-				HostID:     provider.LocalHostID,
-				Path:       full,
-				Name:       logicalName,
-				Ext:        ext,
-				IsDir:      false,
-				Size:       stubInfo.LogicalSize,
-				ModTime:    info.ModTime(),
-				AddedTime:  directoryAddedTime(full),
-				MimeType:   detectMimeByExt(ext),
-				IsHidden:   strings.HasPrefix(logicalName, "."),
-				CloudState: provider.CloudOnly,
-				CloudStub:  full,
+				HostID:   provider.LocalHostID,
+				Path:     full,
+				Name:     logicalName,
+				Ext:      ext,
+				IsDir:    false,
+				Size:     stubInfo.LogicalSize,
+				ModTime:  info.ModTime(),
+				MimeType: detectMimeByExt(ext),
+				IsHidden: strings.HasPrefix(logicalName, "."),
+				Extras: provider.NewEntryExtras(provider.EntryExtras{
+					AddedTime:  directoryAddedTime(full),
+					CloudState: provider.CloudOnly,
+					CloudStub:  full,
+				}),
 			})
 			continue
 		}
@@ -367,13 +373,15 @@ func (p *Provider) listDirGenericReadDir(ctx context.Context, clean string) ([]p
 			Size:            info.Size(),
 			Mode:            uint32(info.Mode().Perm()),
 			ModTime:         info.ModTime(),
-			AddedTime:       directoryAddedTime(full),
 			MimeType:        mimeType,
 			IsHidden:        strings.HasPrefix(entryName, "."),
 			Symlink:         symlink,
-			CloudState:      cloudState,
 			NativeTags:      nativeTags,
 			NativeTagsKnown: nativeKnown,
+			Extras: provider.NewEntryExtras(provider.EntryExtras{
+				AddedTime:  directoryAddedTime(full),
+				CloudState: cloudState,
+			}),
 		})
 	}
 
@@ -409,15 +417,17 @@ func (p *Provider) appendICloudAppContainers(clean string, entries []provider.En
 			continue
 		}
 		entries = append(entries, provider.Entry{
-			HostID:      provider.LocalHostID,
-			Path:        app.DocumentsDir,
-			Name:        app.DisplayName,
-			IsDir:       true,
-			Size:        st.Size(),
-			ModTime:     st.ModTime(),
-			AddedTime:   directoryAddedTime(app.DocumentsDir),
-			MimeType:    "inode/directory",
-			CloudAppDir: true,
+			HostID:   provider.LocalHostID,
+			Path:     app.DocumentsDir,
+			Name:     app.DisplayName,
+			IsDir:    true,
+			Size:     st.Size(),
+			ModTime:  st.ModTime(),
+			MimeType: "inode/directory",
+			Extras: provider.NewEntryExtras(provider.EntryExtras{
+				AddedTime:   directoryAddedTime(app.DocumentsDir),
+				CloudAppDir: true,
+			}),
 		})
 		seen[app.DocumentsDir] = struct{}{}
 	}
@@ -497,17 +507,19 @@ func (p *Provider) Stat(ctx context.Context, path string) (provider.Entry, error
 		}
 		ext := strings.ToLower(filepath.Ext(logicalName))
 		return provider.Entry{
-			HostID:     provider.LocalHostID,
-			Path:       clean,
-			Name:       logicalName,
-			Ext:        ext,
-			IsDir:      false,
-			Size:       stubInfo.LogicalSize,
-			ModTime:    linfo.ModTime(),
-			MimeType:   detectMimeByExt(ext),
-			IsHidden:   strings.HasPrefix(logicalName, "."),
-			CloudState: provider.CloudOnly,
-			CloudStub:  clean,
+			HostID:   provider.LocalHostID,
+			Path:     clean,
+			Name:     logicalName,
+			Ext:      ext,
+			IsDir:    false,
+			Size:     stubInfo.LogicalSize,
+			ModTime:  linfo.ModTime(),
+			MimeType: detectMimeByExt(ext),
+			IsHidden: strings.HasPrefix(logicalName, "."),
+			Extras: provider.NewEntryExtras(provider.EntryExtras{
+				CloudState: provider.CloudOnly,
+				CloudStub:  clean,
+			}),
 		}, nil
 	}
 
@@ -549,14 +561,16 @@ func (p *Provider) Stat(ctx context.Context, path string) (provider.Entry, error
 		Size:            info.Size(),
 		Mode:            uint32(info.Mode().Perm()),
 		ModTime:         info.ModTime(),
-		AddedTime:       directoryAddedTime(clean),
 		MimeType:        mimeType,
 		Symlink:         symlink,
 		IsHidden:        strings.HasPrefix(name, "."),
-		CloudState:      cloudState,
-		CloudAppDir:     cloudAppDir,
 		NativeTags:      nativeTags,
 		NativeTagsKnown: nativeKnown,
+		Extras: provider.NewEntryExtras(provider.EntryExtras{
+			AddedTime:   directoryAddedTime(clean),
+			CloudState:  cloudState,
+			CloudAppDir: cloudAppDir,
+		}),
 	}, nil
 }
 

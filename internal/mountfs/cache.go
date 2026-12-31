@@ -65,6 +65,10 @@ func cloneEntry(e provider.Entry) provider.Entry {
 	if len(e.NativeTags) > 0 {
 		e.NativeTags = append([]provider.NativeTag(nil), e.NativeTags...)
 	}
+	if e.Extras != nil {
+		cp := *e.Extras
+		e.Extras = &cp
+	}
 	return e
 }
 
@@ -77,7 +81,7 @@ func cloneEntries(entries []provider.Entry) []provider.Entry {
 }
 
 func entryBytes(e provider.Entry) int64 {
-	return int64(144 + len(e.Path) + len(e.Name) + len(e.Ext) + len(e.MimeType) + len(e.Symlink) + len(e.CloudStub) + len(e.TrashOriginalPath))
+	return int64(144 + len(e.Path) + len(e.Name) + len(e.Ext) + len(e.MimeType) + len(e.Symlink) + len(e.CloudStub()) + len(e.TrashOriginalPath()))
 }
 
 func dirBytes(key string, entries []provider.Entry) int64 {
