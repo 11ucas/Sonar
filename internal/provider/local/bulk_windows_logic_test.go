@@ -111,17 +111,16 @@ func TestWinBulkEntryConstructsProviderEntryLikeGenericPath(t *testing.T) {
 		t.Fatal("expected regular file to be accepted")
 	}
 	wantFile := provider.Entry{
-		HostID:     provider.LocalHostID,
-		Path:       joinChildPath(dir, ".Env.TXT"),
-		Name:       ".Env.TXT",
-		Ext:        ".txt",
-		IsDir:      false,
-		Size:       123,
-		Mode:       0o444,
-		ModTime:    time.Unix(0, modNano),
-		MimeType:   "text/plain",
-		IsHidden:   true,
-		CloudState: provider.CloudNone,
+		HostID:   provider.LocalHostID,
+		Path:     joinChildPath(dir, ".Env.TXT"),
+		Name:     ".Env.TXT",
+		Ext:      ".txt",
+		IsDir:    false,
+		Size:     123,
+		Mode:     0o444,
+		ModTime:  time.Unix(0, modNano),
+		MimeType: "text/plain",
+		IsHidden: true,
 	}
 	if !reflect.DeepEqual(file, wantFile) {
 		t.Fatalf("file entry=%+v want %+v", file, wantFile)
@@ -139,7 +138,7 @@ func TestWinBulkEntryConstructsProviderEntryLikeGenericPath(t *testing.T) {
 	if sub.Path != joinChildPath(dir, "Folder") || sub.Name != "Folder" || !sub.IsDir ||
 		sub.Ext != "" || sub.MimeType != "inode/directory" || sub.Mode != 0o777 ||
 		sub.Size != 4096 || !sub.ModTime.Equal(time.Unix(0, modNano)) || sub.IsHidden ||
-		sub.Symlink != "" || sub.CloudStub != "" || sub.NativeTagsKnown || sub.AddedTime != (time.Time{}) {
+		sub.Symlink != "" || sub.CloudStub() != "" || sub.NativeTagsKnown || sub.AddedTime() != (time.Time{}) {
 		t.Fatalf("unexpected directory entry: %+v", sub)
 	}
 
@@ -193,7 +192,7 @@ func TestWinBulkEntryRespectsDatalessTestHook(t *testing.T) {
 	})
 	defer restore()
 	entry, ok := winBulkEntry(dir, winBulkItem{Name: "Photo.png"})
-	if !ok || entry.CloudState != provider.CloudOnly || entry.MimeType != "image/png" {
+	if !ok || entry.CloudState() != provider.CloudOnly || entry.MimeType != "image/png" {
 		t.Fatalf("unexpected dataless entry: %+v ok=%v", entry, ok)
 	}
 }

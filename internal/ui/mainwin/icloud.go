@@ -151,7 +151,7 @@ func (a *App) isProtectedICloudAppContainer(ent provider.Entry) bool {
 	if ent.HostID != provider.LocalHostID || !ent.IsDir {
 		return false
 	}
-	if ent.CloudAppDir {
+	if ent.CloudAppDir() {
 		return true
 	}
 	return a.isProtectedICloudAppContainerPath(ent.Path)
@@ -184,7 +184,7 @@ func (a *App) entryCloudState(ent provider.Entry) provider.CloudState {
 			return provider.CloudDownloading
 		}
 	}
-	return ent.CloudState
+	return ent.CloudState()
 }
 
 func (a *App) tabDisplayTitle(t *Tab) string {

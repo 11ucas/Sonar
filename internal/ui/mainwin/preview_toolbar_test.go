@@ -878,7 +878,7 @@ func TestPreviewNativeDirectoryAndHiddenStatesFloatingActions(t *testing.T) {
 		t.Fatal("expected floating group hidden when directory tab has DirAccess issue")
 	}
 	dirTab.DirAccess = nil
-	binTab.Plan.Entry.CloudState = provider.CloudOnly
+	binTab.Plan.Entry.SetCloudState(provider.CloudOnly)
 	if app.previewFloatingActionsVisible(dirTab, binTab) {
 		t.Fatal("expected floating group hidden for cloud-only placeholder")
 	}

@@ -356,8 +356,8 @@ func (a *App) viewStandardListResults(c *ui.Context, t *Tab, dragState *dirPaneD
 						})
 						subtitle := ""
 						if trashListing {
-							if strings.TrimSpace(ent.TrashOriginalPath) != "" {
-								subtitle = a.tf("trash.origin_prefix", ent.TrashOriginalPath)
+							if origin := ent.TrashOriginalPath(); strings.TrimSpace(origin) != "" {
+								subtitle = a.tf("trash.origin_prefix", origin)
 							} else {
 								subtitle = a.t("trash.origin_unknown")
 							}

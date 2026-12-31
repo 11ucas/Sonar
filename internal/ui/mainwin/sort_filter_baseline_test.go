@@ -22,11 +22,11 @@ func TestSortEntriesGoldenOrdering(t *testing.T) {
 
 	base := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
 	entries := []provider.Entry{
-		{Name: "Delta.txt", Path: "/d", Size: 50, ModTime: base.Add(3 * time.Hour), AddedTime: base.Add(2 * time.Hour)},
-		{Name: "alpha.txt", Path: "/a", Size: 10, ModTime: base.Add(1 * time.Hour), AddedTime: base.Add(3 * time.Hour)},
+		{Name: "Delta.txt", Path: "/d", Size: 50, ModTime: base.Add(3 * time.Hour), Extras: provider.NewEntryExtras(provider.EntryExtras{AddedTime: base.Add(2 * time.Hour)})},
+		{Name: "alpha.txt", Path: "/a", Size: 10, ModTime: base.Add(1 * time.Hour), Extras: provider.NewEntryExtras(provider.EntryExtras{AddedTime: base.Add(3 * time.Hour)})},
 		{Name: "Bravo.txt", Path: "/b", Size: 30, ModTime: base.Add(2 * time.Hour)},
-		{Name: "charlie.txt", Path: "/c", Size: 20, ModTime: base.Add(1 * time.Hour), AddedTime: base.Add(1 * time.Hour)},
-		{Name: "folder", Path: "/f", IsDir: true, Size: 999, ModTime: base.Add(9 * time.Hour), AddedTime: base.Add(9 * time.Hour)},
+		{Name: "charlie.txt", Path: "/c", Size: 20, ModTime: base.Add(1 * time.Hour), Extras: provider.NewEntryExtras(provider.EntryExtras{AddedTime: base.Add(1 * time.Hour)})},
+		{Name: "folder", Path: "/f", IsDir: true, Size: 999, ModTime: base.Add(9 * time.Hour), Extras: provider.NewEntryExtras(provider.EntryExtras{AddedTime: base.Add(9 * time.Hour)})},
 		{Name: "zeta.txt", Path: "/z", Size: 30, ModTime: base.Add(2 * time.Hour)},
 	}
 

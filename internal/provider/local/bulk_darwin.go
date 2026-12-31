@@ -222,15 +222,17 @@ func (p *Provider) listDirFast(ctx context.Context, clean string) ([]provider.En
 				continue
 			}
 			entries = append(entries, provider.Entry{
-				HostID:      provider.LocalHostID,
-				Path:        app.DocumentsDir,
-				Name:        app.DisplayName,
-				IsDir:       true,
-				Size:        st.Size(),
-				ModTime:     st.ModTime(),
-				AddedTime:   directoryAddedTime(app.DocumentsDir),
-				MimeType:    "inode/directory",
-				CloudAppDir: true,
+				HostID:   provider.LocalHostID,
+				Path:     app.DocumentsDir,
+				Name:     app.DisplayName,
+				IsDir:    true,
+				Size:     st.Size(),
+				ModTime:  st.ModTime(),
+				MimeType: "inode/directory",
+				Extras: provider.NewEntryExtras(provider.EntryExtras{
+					AddedTime:   directoryAddedTime(app.DocumentsDir),
+					CloudAppDir: true,
+				}),
 			})
 			seen[app.DocumentsDir] = struct{}{}
 		}

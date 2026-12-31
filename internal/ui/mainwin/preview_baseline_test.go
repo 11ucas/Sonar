@@ -31,7 +31,7 @@ func TestPreviewRoutingPredicatesAndWidthMatrix(t *testing.T) {
 		want bool
 	}{
 		{"nil", nil, false},
-		{"cloud-only", &PreviewTab{Plan: preview.Plan{Kind: preview.KindWebView, Entry: provider.Entry{CloudState: provider.CloudOnly}}}, false},
+		{"cloud-only", &PreviewTab{Plan: preview.Plan{Kind: preview.KindWebView, Entry: provider.Entry{Extras: provider.NewEntryExtras(provider.EntryExtras{CloudState: provider.CloudOnly})}}}, false},
 		{"inspector", &PreviewTab{ShowInspector: true, Plan: preview.Plan{Kind: preview.KindWebView, Entry: provider.Entry{Path: "/x"}}}, false},
 		{"webview", &PreviewTab{Plan: preview.Plan{Kind: preview.KindWebView, Entry: provider.Entry{Path: "/x"}}}, true},
 		{"cli", &PreviewTab{Plan: preview.Plan{Kind: preview.KindCLI, Entry: provider.Entry{Path: "/x"}}}, true},
@@ -86,7 +86,7 @@ func TestPreviewRoutingPredicatesAndWidthMatrix(t *testing.T) {
 	}{
 		{"nil", nil, false},
 		{"empty-path", &PreviewTab{Plan: preview.Plan{Entry: provider.Entry{IsDir: true}}}, false},
-		{"cloud", &PreviewTab{Plan: preview.Plan{Entry: provider.Entry{Path: "/x", CloudState: provider.CloudOnly, IsDir: true}}}, false},
+		{"cloud", &PreviewTab{Plan: preview.Plan{Entry: provider.Entry{Path: "/x", IsDir: true, Extras: provider.NewEntryExtras(provider.EntryExtras{CloudState: provider.CloudOnly})}}}, false},
 		{"directory", &PreviewTab{Plan: preview.Plan{Entry: provider.Entry{Path: filepath.Join(tmp, "folder1"), IsDir: true}}}, true},
 		{"archive", &PreviewTab{Plan: preview.Plan{Entry: provider.Entry{Path: filepath.Join(tmp, "bundle.zip"), Name: "bundle.zip"}}}, true},
 		{"regular", &PreviewTab{Plan: preview.Plan{Entry: provider.Entry{Path: filepath.Join(tmp, "a.go"), Name: "a.go"}}}, false},
@@ -115,7 +115,7 @@ func TestPreviewRoutingPredicatesAndWidthMatrix(t *testing.T) {
 		{"follows-dir-error", dirTabErr, &PreviewTab{Path: baseEntry("a.go").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.code", Entry: baseEntry("a.go")}}, PreviewTierNarrow},
 		{"follows-dir-access", dirTabAccess, &PreviewTab{Path: baseEntry("a.go").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.code", Entry: baseEntry("a.go")}}, PreviewTierNarrow},
 		{"pinned-ignores-dir-error", dirTabErr, &PreviewTab{Pinned: true, Path: baseEntry("a.go").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.code", Entry: baseEntry("a.go")}}, PreviewTierWide},
-		{"cloud", nil, &PreviewTab{Path: baseEntry("x").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.code", Entry: provider.Entry{Path: baseEntry("x").Path, CloudState: provider.CloudOnly}}}, PreviewTierNarrow},
+		{"cloud", nil, &PreviewTab{Path: baseEntry("x").Path, Plan: preview.Plan{Kind: preview.KindWebView, PluginID: "sonar.code", Entry: provider.Entry{Path: baseEntry("x").Path, Extras: provider.NewEntryExtras(provider.EntryExtras{CloudState: provider.CloudOnly})}}}, PreviewTierNarrow},
 		{"incompatible", nil, &PreviewTab{Path: baseEntry("x.custom").Path, Plan: preview.Plan{Kind: preview.KindIncompatible, Entry: baseEntry("x.custom")}}, PreviewTierNarrow},
 		{"directory", nil, &PreviewTab{Path: filepath.Join(tmp, "folder1"), Plan: preview.Plan{Kind: preview.KindNative, Entry: provider.Entry{Path: filepath.Join(tmp, "folder1"), IsDir: true}}}, PreviewTierNarrow},
 		{"archive-metadata", nil, &PreviewTab{Path: baseEntry("bundle.zip").Path, Plan: preview.Plan{Kind: preview.KindNative, Entry: baseEntry("bundle.zip")}}, PreviewTierNarrow},

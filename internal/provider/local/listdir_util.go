@@ -263,19 +263,21 @@ type pendingEntry struct {
 
 func (p pendingEntry) providerEntry() provider.Entry {
 	return provider.Entry{
-		HostID:     provider.LocalHostID,
-		Path:       p.path,
-		Name:       p.name,
-		Ext:        p.ext,
-		IsDir:      p.isDir,
-		Size:       p.size,
-		Mode:       p.mode,
-		ModTime:    p.modTime,
-		AddedTime:  p.addedTime,
-		MimeType:   p.mimeType,
-		IsHidden:   p.isHidden,
-		Symlink:    p.symlink,
-		CloudState: p.cloudState,
+		HostID:   provider.LocalHostID,
+		Path:     p.path,
+		Name:     p.name,
+		Ext:      p.ext,
+		IsDir:    p.isDir,
+		Size:     p.size,
+		Mode:     p.mode,
+		ModTime:  p.modTime,
+		MimeType: p.mimeType,
+		IsHidden: p.isHidden,
+		Symlink:  p.symlink,
+		Extras: provider.NewEntryExtras(provider.EntryExtras{
+			AddedTime:  p.addedTime,
+			CloudState: p.cloudState,
+		}),
 	}
 }
 

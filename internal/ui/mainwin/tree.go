@@ -685,7 +685,7 @@ func (a *App) sortEntries(out []provider.Entry, sortField SortField, sortDesc bo
 				less = compareName(x, y)
 			}
 		case SortAdded:
-			tx, ty := out[x].AddedTime, out[y].AddedTime
+			tx, ty := out[x].AddedTime(), out[y].AddedTime()
 			if tx.IsZero() != ty.IsZero() {
 				return !tx.IsZero()
 			}

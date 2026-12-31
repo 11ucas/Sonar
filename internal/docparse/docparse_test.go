@@ -418,14 +418,14 @@ func (c *countingProvider) Stat(ctx context.Context, path string) (provider.Entr
 		state = provider.CloudOnly
 	}
 	return provider.Entry{
-		HostID:     c.HostID(),
-		Path:       path,
-		Name:       filepath.Base(path),
-		Ext:        filepath.Ext(path),
-		Size:       1234,
-		ModTime:    time.Unix(1700000000, 0),
-		MimeType:   "application/octet-stream",
-		CloudState: state,
+		HostID:   c.HostID(),
+		Path:     path,
+		Name:     filepath.Base(path),
+		Ext:      filepath.Ext(path),
+		Size:     1234,
+		ModTime:  time.Unix(1700000000, 0),
+		MimeType: "application/octet-stream",
+		Extras:   provider.NewEntryExtras(provider.EntryExtras{CloudState: state}),
 	}, nil
 }
 func (c *countingProvider) OpenRead(ctx context.Context, path string, r provider.ReadRange) (io.ReadCloser, int64, error) {

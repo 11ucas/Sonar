@@ -37,9 +37,11 @@ func (a *App) viewFileListMetaCells(c *ui.Context, ent provider.Entry, cols file
 }
 
 func (a *App) viewAddedTime(c *ui.Context, ent provider.Entry) {
-	ts := ent.AddedTime
-	if ent.TrashManaged && !ent.TrashDeletedAt.IsZero() {
-		ts = ent.TrashDeletedAt
+	ts := ent.AddedTime()
+	if ent.TrashManaged() {
+		if deleted := ent.TrashDeletedAt(); !deleted.IsZero() {
+			ts = deleted
+		}
 	}
 	ui.Text(c, a.tr.CalendarTime(ts, time.Now())).FontSize(12).TextColor(a.entryMetaColor(ent)).Width(fileListAddedColumnWidth).Shrink(0).TextAlign(ui.End)
 }

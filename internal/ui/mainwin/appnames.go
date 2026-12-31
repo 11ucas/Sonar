@@ -259,7 +259,7 @@ func (a *App) entryDisplayName(ent provider.Entry) string {
 		lang = a.tr.Lang()
 	}
 
-	if ent.CloudAppDir && ent.HostID == provider.LocalHostID && a.icloudStatus.Available {
+	if ent.CloudAppDir() && ent.HostID == provider.LocalHostID && a.icloudStatus.Available {
 		if app, ok := icloud.MatchAppContainerRoot(a.icloudStatus.MobileDocsDir, ent.Path, lang); ok && app.DisplayName != "" {
 			return app.DisplayName
 		}

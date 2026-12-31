@@ -1077,7 +1077,7 @@ func (s *Server) handleStat(ctx context.Context, req *sdkmcp.CallToolRequest, in
 	return jsonToolResult(statOutput{
 		HostID: string(hostID), Path: displayPath, Name: entry.Name, IsDir: entry.IsDir,
 		Size: entry.Size, ModTime: formatTime(entry.ModTime), MimeType: mimeType,
-		NativeTags: entry.NativeTags, CloudState: cloudStateName(entry.CloudState),
+		NativeTags: entry.NativeTags, CloudState: cloudStateName(entry.CloudState()),
 		ReadOnly: readOnly,
 	})
 }
