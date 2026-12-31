@@ -77,50 +77,39 @@ const (
 
 // Entry represents a file or directory on any host.
 type Entry struct {
-	HostID     HostID      `json:"hostId"`
-	Path       string      `json:"path"`
-	SourcePath string      `json:"sourcePath,omitempty"` // original source path when Path points to a decoded app-resource cache file
-	Name       string      `json:"name"`
-	Ext        string      `json:"ext"`
-	IsDir      bool        `json:"isDir"`
-	Size       int64       `json:"size"`
-	Mode       uint32      `json:"mode,omitempty"`
-	ModTime    time.Time   `json:"modTime"`
-	AddedTime  time.Time   `json:"addedTime,omitzero"` // Time this entry was added to its parent directory.
-	MimeType   string      `json:"mimeType"`
-	IsHidden   bool        `json:"isHidden"`
-	Symlink    string      `json:"symlink,omitempty"`
-	NativeTags []NativeTag `json:"nativeTags,omitempty"`
+	HostID     HostID       `json:"hostId"`
+	Path       string       `json:"path"`
+	SourcePath string       `json:"sourcePath,omitempty"` // original source path when Path points to a decoded app-resource cache file
+	Name       string       `json:"name"`
+	Ext        string       `json:"ext"`
+	MimeType   string       `json:"mimeType"`
+	Symlink    string       `json:"symlink,omitempty"`
+	Size       int64        `json:"size"`
+	ModTime    time.Time    `json:"modTime"`
+	NativeTags []NativeTag  `json:"nativeTags,omitempty"`
+	Extras     *EntryExtras `json:"-"`
+	Mode       uint32       `json:"mode,omitempty"`
+	IsDir      bool         `json:"isDir"`
+	IsHidden   bool         `json:"isHidden"`
 	// NativeTagsKnown avoids treating a failed metadata read as an empty set.
-	NativeTagsKnown bool       `json:"nativeTagsKnown,omitempty"`
-	CloudState      CloudState `json:"cloudState,omitempty"`
-	CloudStub       string     `json:"cloudStub,omitempty"`   // On-disk path for legacy .name.icloud stub files.
-	CloudAppDir     bool       `json:"cloudAppDir,omitempty"` // True for top-level aggregated iCloud App container folders.
-
-	// Trash metadata populated when browsing local trash/recycle bin entries.
-	TrashManaged      bool      `json:"trashManaged,omitempty"`
-	TrashOriginalPath string    `json:"trashOriginalPath,omitempty"`
-	TrashDeletedAt    time.Time `json:"trashDeletedAt,omitempty"`
-	TrashRestorable   bool      `json:"trashRestorable,omitempty"`
-	TrashBlockReason  string    `json:"trashBlockReason,omitempty"`
-	TrashInfoPath     string    `json:"trashInfoPath,omitempty"`
+	NativeTagsKnown bool `json:"nativeTagsKnown,omitempty"`
 }
 
 // IsCloudOnly reports whether this entry is not yet downloaded locally.
 func (e Entry) IsCloudOnly() bool {
-	return e.CloudState != CloudNone
+	return e.CloudState() != CloudNone
 }
 
 // IsLegacyCloudStub reports whether this entry is backed by a legacy `.xxx.icloud` stub file.
 func (e Entry) IsLegacyCloudStub() bool {
-	return e.CloudStub != ""
+	return e.CloudStub() != ""
 }
 
 // LogicalPath returns the user-facing materialized path for a legacy `.icloud` stub,
 // or e.Path for all other entries.
 func (e Entry) LogicalPath() string {
-	if e.CloudStub != "" && e.Name != "" {
-		return filepath.Join(filepath.Dir(e.CloudStub), e.Name)
+	if stub := e.CloudStub(); stub != "" && e.Name != "" {
+		return filepath.Join(filepath.Dir(stub), e.Name)
 	}
 	return e.Path
 }

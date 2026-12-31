@@ -679,7 +679,7 @@ func TestICloudPreviewGuardrailDownloadAndEvict(t *testing.T) {
 	if len(ops.evictCalls) != 1 || ops.evictCalls[0] != materializedPath {
 		t.Fatalf("unexpected evict calls: %v", ops.evictCalls)
 	}
-	if sel, ok := app.selectedEntry(tab); !ok || sel.CloudState != provider.CloudOnly {
+	if sel, ok := app.selectedEntry(tab); !ok || sel.CloudState() != provider.CloudOnly {
 		t.Fatalf("expected evicted file to transition back to CloudOnly, got ok=%v ent=%+v", ok, sel)
 	}
 

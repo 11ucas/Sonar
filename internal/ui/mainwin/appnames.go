@@ -254,7 +254,7 @@ func (a *App) entryDisplayName(ent provider.Entry) string {
 			return a.favoriteDisplayLabelForHost(ent.HostID, item)
 		}
 	}
-	if ent.CloudAppDir && ent.HostID == provider.LocalHostID && a.icloudStatus.Available {
+	if ent.CloudAppDir() && ent.HostID == provider.LocalHostID && a.icloudStatus.Available {
 		lang := i18n.LangEN
 		if a.tr != nil {
 			lang = a.tr.Lang()

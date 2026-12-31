@@ -75,8 +75,8 @@ func TestPreviewWidthTierClassification(t *testing.T) {
 				Plan: preview.Plan{
 					Kind: preview.KindWebView,
 					Entry: provider.Entry{
-						Path:       filepath.Join(tmp, "remote.go"),
-						CloudState: provider.CloudOnly,
+						Path:   filepath.Join(tmp, "remote.go"),
+						Extras: &provider.EntryExtras{CloudState: provider.CloudOnly},
 					},
 				},
 			},

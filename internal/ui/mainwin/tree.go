@@ -675,7 +675,7 @@ func (a *App) sortEntries(out []provider.Entry, sortField SortField, sortDesc bo
 			}
 			key.metric = size
 		case SortAdded:
-			key.stamp = e.AddedTime
+			key.stamp = e.AddedTime()
 		case SortModified:
 			key.stamp = e.ModTime
 		}

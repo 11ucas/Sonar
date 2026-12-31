@@ -501,8 +501,8 @@ func (a *App) executeDeleteImmediately(t *Tab, ents []provider.Entry) {
 			}
 			continue
 		}
-		if ent.TrashInfoPath != "" {
-			_ = os.Remove(ent.TrashInfoPath)
+		if infoPath := ent.TrashInfoPath(); infoPath != "" {
+			_ = os.Remove(infoPath)
 		}
 		paths = append(paths, ent.Path)
 	}

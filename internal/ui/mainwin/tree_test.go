@@ -105,10 +105,10 @@ func TestFolderSortByAddedTime(t *testing.T) {
 	folder := filepath.Join(root, "folder")
 	tab.Entries = []provider.Entry{
 		{Path: filepath.Join(root, "unknown"), Name: "unknown"},
-		{Path: filepath.Join(root, "z-new"), Name: "z-new", AddedTime: newer},
+		{Path: filepath.Join(root, "z-new"), Name: "z-new", Extras: &provider.EntryExtras{AddedTime: newer}},
 		{Path: folder, Name: "folder", IsDir: true},
-		{Path: filepath.Join(root, "a-new"), Name: "a-new", AddedTime: newer},
-		{Path: filepath.Join(root, "old"), Name: "old", AddedTime: older},
+		{Path: filepath.Join(root, "a-new"), Name: "a-new", Extras: &provider.EntryExtras{AddedTime: newer}},
+		{Path: filepath.Join(root, "old"), Name: "old", Extras: &provider.EntryExtras{AddedTime: older}},
 	}
 	app.applyFilterAndSort(tab)
 	tt := ui.NewTester(app.View, 1280, 800)
@@ -144,9 +144,9 @@ func TestFolderSortByAddedTime(t *testing.T) {
 	tab.TreeExpanded = map[string]bool{folder: true}
 	tab.TreeChildren = map[string][]provider.Entry{
 		folder: {
-			{Path: filepath.Join(folder, "child-new"), Name: "child-new", AddedTime: newer},
+			{Path: filepath.Join(folder, "child-new"), Name: "child-new", Extras: &provider.EntryExtras{AddedTime: newer}},
 			{Path: filepath.Join(folder, "child-unknown"), Name: "child-unknown"},
-			{Path: filepath.Join(folder, "child-old"), Name: "child-old", AddedTime: older},
+			{Path: filepath.Join(folder, "child-old"), Name: "child-old", Extras: &provider.EntryExtras{AddedTime: older}},
 		},
 	}
 	app.applyFilterAndSort(tab)
@@ -180,22 +180,22 @@ func TestModifiedTimeColumnIsHidden(t *testing.T) {
 	tab.dirSkeleton.reset()
 	tab.Entries = []provider.Entry{
 		{
-			HostID:    provider.LocalHostID,
-			Path:      filepath.Join(root, "missing.md"),
-			Name:      "missing.md",
-			Ext:       ".md",
-			Size:      1,
-			ModTime:   time.Unix(0, 0),
-			AddedTime: time.Now().Add(-time.Hour),
+			HostID:  provider.LocalHostID,
+			Path:    filepath.Join(root, "missing.md"),
+			Name:    "missing.md",
+			Ext:     ".md",
+			Size:    1,
+			ModTime: time.Unix(0, 0),
+			Extras:  &provider.EntryExtras{AddedTime: time.Now().Add(-time.Hour)},
 		},
 		{
-			HostID:    provider.LocalHostID,
-			Path:      filepath.Join(root, "valid.md"),
-			Name:      "valid.md",
-			Ext:       ".md",
-			Size:      1,
-			ModTime:   time.Date(2024, 3, 4, 5, 6, 0, 0, time.UTC),
-			AddedTime: time.Now().Add(-time.Hour),
+			HostID:  provider.LocalHostID,
+			Path:    filepath.Join(root, "valid.md"),
+			Name:    "valid.md",
+			Ext:     ".md",
+			Size:    1,
+			ModTime: time.Date(2024, 3, 4, 5, 6, 0, 0, time.UTC),
+			Extras:  &provider.EntryExtras{AddedTime: time.Now().Add(-time.Hour)},
 		},
 	}
 	app.applyFilterAndSort(tab)

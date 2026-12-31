@@ -67,11 +67,11 @@ func TestLocalProviderICloudStubsDatalessAndAppContainers(t *testing.T) {
 
 	// Check aggregated App containers
 	pagesEnt, ok := byName["Pages"]
-	if !ok || !pagesEnt.IsDir || !pagesEnt.CloudAppDir || pagesEnt.Path != pagesDocs {
+	if !ok || !pagesEnt.IsDir || !pagesEnt.CloudAppDir() || pagesEnt.Path != pagesDocs {
 		t.Fatalf("expected Pages app container entry, got %+v (ok=%v)", pagesEnt, ok)
 	}
 	obsEnt, ok := byName["Obsidian"]
-	if !ok || !obsEnt.IsDir || !obsEnt.CloudAppDir || obsEnt.Path != obsidianDocs {
+	if !ok || !obsEnt.IsDir || !obsEnt.CloudAppDir() || obsEnt.Path != obsidianDocs {
 		t.Fatalf("expected Obsidian app container entry, got %+v (ok=%v)", obsEnt, ok)
 	}
 
@@ -83,7 +83,7 @@ func TestLocalProviderICloudStubsDatalessAndAppContainers(t *testing.T) {
 	if stubEnt.IsHidden {
 		t.Fatal("legacy .icloud placeholder should not be marked hidden")
 	}
-	if stubEnt.CloudState != provider.CloudOnly || stubEnt.CloudStub != stubPath {
+	if stubEnt.CloudState() != provider.CloudOnly || stubEnt.CloudStub() != stubPath {
 		t.Fatalf("expected CloudOnly + CloudStub=%q, got %+v", stubPath, stubEnt)
 	}
 	if stubEnt.Size != 543210 || stubEnt.Ext != ".pdf" || stubEnt.MimeType != "application/pdf" {
@@ -95,14 +95,14 @@ func TestLocalProviderICloudStubsDatalessAndAppContainers(t *testing.T) {
 
 	// Check SF_DATALESS entry in ListDir and Stat (Stat must not attempt content sniffing)
 	dlEnt, ok := byName["Photo.png"]
-	if !ok || dlEnt.CloudState != provider.CloudOnly || dlEnt.CloudStub != "" {
+	if !ok || dlEnt.CloudState() != provider.CloudOnly || dlEnt.CloudStub() != "" {
 		t.Fatalf("expected dataless Photo.png entry, got %+v (ok=%v)", dlEnt, ok)
 	}
 	statEnt, err := p.Stat(context.Background(), datalessPath)
 	if err != nil {
 		t.Fatalf("Stat on dataless file failed: %v", err)
 	}
-	if statEnt.CloudState != provider.CloudOnly || statEnt.MimeType != "image/png" {
+	if statEnt.CloudState() != provider.CloudOnly || statEnt.MimeType != "image/png" {
 		t.Fatalf("unexpected Stat on dataless file: %+v", statEnt)
 	}
 
@@ -111,13 +111,13 @@ func TestLocalProviderICloudStubsDatalessAndAppContainers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Stat on stub failed: %v", err)
 	}
-	if stubStat.Name != "DesignSpec.pdf" || stubStat.Size != 543210 || stubStat.CloudState != provider.CloudOnly {
+	if stubStat.Name != "DesignSpec.pdf" || stubStat.Size != 543210 || stubStat.CloudState() != provider.CloudOnly {
 		t.Fatalf("unexpected stub Stat: %+v", stubStat)
 	}
 
 	// Check regular local file
 	locEnt, ok := byName["notes.txt"]
-	if !ok || locEnt.CloudState != provider.CloudNone {
+	if !ok || locEnt.CloudState() != provider.CloudNone {
 		t.Fatalf("expected normal local file, got %+v (ok=%v)", locEnt, ok)
 	}
 }
