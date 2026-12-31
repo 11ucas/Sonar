@@ -51,6 +51,9 @@ func restorePlatformMetadata(path string, snap platformMetadataSnapshot) error {
 	// Keep the directory attribute as reported by the filesystem, never copy it
 	// from a source of a different kind.
 	next = (next &^ windows.FILE_ATTRIBUTE_DIRECTORY) | (cur & windows.FILE_ATTRIBUTE_DIRECTORY)
+	if next == cur {
+		return nil
+	}
 	return windows.SetFileAttributes(p, next)
 }
 
