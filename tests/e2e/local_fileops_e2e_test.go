@@ -135,7 +135,63 @@ func TestE2ELocalFileOpsEngine(t *testing.T) {
 		}
 	}
 
-	// 3. Async move with overwrite and undo restores source and replaced target.
+	// 3. Async copy merges into an existing directory and preserves read-only files.
+	mergeSrc := filepath.Join(work, "merge-src")
+	mergeDst := filepath.Join(work, "merge-dst")
+	if err := os.MkdirAll(filepath.Join(mergeSrc, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(mergeDst, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(mergeSrc, "new.txt"), []byte("new-content"), 0o644)
+	_ = os.WriteFile(filepath.Join(mergeSrc, "sub", "nested.txt"), []byte("nested"), 0o644)
+	readOnlySrc := filepath.Join(mergeSrc, "readonly.txt")
+	_ = os.WriteFile(readOnlySrc, []byte("read-only"), 0o644)
+	_ = os.Chtimes(readOnlySrc, oldTime, oldTime)
+	_ = os.Chmod(readOnlySrc, 0o444)
+	readOnlyDst := filepath.Join(mergeDst, "readonly.txt")
+	t.Cleanup(func() {
+		_ = os.Chmod(readOnlySrc, 0o644)
+		_ = os.Chmod(readOnlyDst, 0o644)
+	})
+	_ = os.WriteFile(filepath.Join(mergeDst, "keep.txt"), []byte("keep"), 0o644)
+	_ = os.WriteFile(filepath.Join(mergeDst, "new.txt"), []byte("old-content"), 0o644)
+	_ = os.WriteFile(filepath.Join(mergeDst, "sub", "keep.txt"), []byte("nested-keep"), 0o644)
+	jobID, err = eng.FileOps.StartBatchCopy(provider.LocalHostID, []fileops.MovePair{{Src: mergeSrc, Dst: mergeDst}}, "E2E merge copy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyCtx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	jv, err = eng.FileOps.WaitJob(copyCtx, jobID)
+	cancel()
+	if err != nil || jv.Status != fileops.JobCompleted {
+		t.Fatalf("merge copy job = %+v err=%v", jv, err)
+	}
+	for rel, want := range map[string]string{
+		"new.txt":        "new-content",
+		"keep.txt":       "keep",
+		"sub/nested.txt": "nested",
+		"sub/keep.txt":   "nested-keep",
+		"readonly.txt":   "read-only",
+	} {
+		got, err := os.ReadFile(filepath.Join(mergeDst, filepath.FromSlash(rel)))
+		if err != nil || string(got) != want {
+			t.Fatalf("merged %s = %q err=%v, want %q", rel, got, err, want)
+		}
+	}
+	roInfo, err := os.Stat(readOnlyDst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if roInfo.Mode().Perm()&0o222 != 0 {
+		t.Fatalf("merged read-only mode = %o", roInfo.Mode().Perm())
+	}
+	if !roInfo.ModTime().Equal(oldTime) {
+		t.Fatalf("merged read-only mtime = %v, want %v", roInfo.ModTime(), oldTime)
+	}
+
+	// 4. Async move with overwrite and undo restores source and replaced target.
 	moveSrc := filepath.Join(work, "move.txt")
 	moveDst := filepath.Join(work, "move-dst.txt")
 	_ = os.WriteFile(moveSrc, []byte("new-move"), 0o644)

@@ -4,6 +4,8 @@ package local
 
 import (
 	"errors"
+	"os"
+	"syscall"
 
 	"golang.org/x/sys/windows"
 )
@@ -57,10 +59,23 @@ func restorePlatformMetadata(path string, snap platformMetadataSnapshot) error {
 	return windows.SetFileAttributes(p, next)
 }
 
-func copyPlatformMetadata(src, dst string) error {
+func copyPlatformMetadata(src, dst string, info os.FileInfo) error {
+	if info != nil {
+		if data, ok := info.Sys().(*syscall.Win32FileAttributeData); ok && data != nil {
+			snap := platformMetadataSnapshot{
+				attrs:    data.FileAttributes & preservedWindowsAttrs,
+				hasAttrs: true,
+			}
+			return restorePlatformMetadata(dst, snap)
+		}
+	}
 	snap, err := capturePlatformMetadata(src)
 	if err != nil {
 		return err
 	}
 	return restorePlatformMetadata(dst, snap)
 }
+
+// Windows permissions are represented by the read-only file attribute, which
+// copyPlatformMetadata restores together with the other attributes.
+func applyEntryMode(string, os.FileInfo) error { return nil }

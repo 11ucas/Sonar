@@ -8,7 +8,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/11ucas/sonar/internal/provider"
 )
@@ -18,97 +21,310 @@ import (
 var (
 	renameExclusiveFn = renameExclusive
 	renameReplaceFn   = renameReplace
+	copyWorkerLimitFn = defaultCopyWorkerLimit
+	copyFileWorkerFn  = defaultCopyFileWorker
 )
 
-// Seams for the platform copy fast paths. A fast path reports handled=false
-// (and leaves no destination behind) so the caller can fall back to the
-// portable read/write implementation.
-var (
-	cloneTreeFn        = cloneTree
-	platformCopyFileFn = platformCopyFile
+const (
+	copyBufferSize = 256 << 10
+	minCopyWorkers = 4
+	maxCopyWorkers = 12
+	maxCopyErrors  = 8
 )
 
-const copyBufferSize = 256 * 1024
+type copyEntryKind uint8
 
-type copyState struct {
-	ctx      context.Context
-	progress provider.OperationProgress
-	total    int64
-	copied   int64
-	// buf is reused across all files in one Copy call so small-file copies do
-	// not allocate a fresh 256 KiB buffer per file. Copy calls are sequential,
-	// so no synchronization is required.
-	buf []byte
+const (
+	copyEntryRegular copyEntryKind = iota
+	copyEntryDir
+	copyEntrySymlink
+	copyEntryOther
+)
+
+type copyNode struct {
+	kind       copyEntryKind
+	name       string
+	info       os.FileInfo
+	children   []copyNode
+	hasSpecial bool
 }
 
-// bufferFor returns a reusable copy buffer sized to min(size, 256 KiB).
-func (s *copyState) bufferFor(size int64) []byte {
-	need := int64(copyBufferSize)
-	if size >= 0 && size < need {
-		need = size
+type copyJob struct {
+	src  string
+	dst  string
+	info os.FileInfo
+	wg   *sync.WaitGroup
+}
+
+type copyState struct {
+	ctx         context.Context
+	cancel      context.CancelFunc
+	progress    provider.OperationProgress
+	total       int64
+	copied      atomic.Int64
+	progressMu  sync.Mutex
+	workerLimit int
+	fileCount   int
+	startOnce   sync.Once
+	jobs        chan copyJob
+	workers     sync.WaitGroup
+	bufferPool  chan []byte
+	errMu       sync.Mutex
+	errs        []error
+}
+
+func newCopyState(ctx context.Context, cancel context.CancelFunc, progress provider.OperationProgress, total int64, fileCount int) *copyState {
+	return &copyState{
+		ctx:         ctx,
+		cancel:      cancel,
+		progress:    progress,
+		total:       total,
+		workerLimit: copyWorkerLimitFn(),
+		fileCount:   fileCount,
+		bufferPool:  make(chan []byte, maxCopyWorkers),
 	}
-	if need <= 0 {
-		need = 1
+}
+
+func defaultCopyWorkerLimit() int {
+	n := runtime.GOMAXPROCS(0)
+	if n < minCopyWorkers {
+		n = minCopyWorkers
 	}
-	if int64(cap(s.buf)) < need {
-		s.buf = make([]byte, need)
-	} else {
-		s.buf = s.buf[:need]
+	if n > maxCopyWorkers {
+		n = maxCopyWorkers
 	}
-	return s.buf
+	return n
+}
+
+func defaultCopyFileWorker(ctx context.Context, src, dst string, info os.FileInfo, st *copyState) error {
+	return copyRegularFile(ctx, src, dst, info, st, false)
 }
 
 func (s *copyState) reportCurrent() {
-	if s.progress != nil {
-		s.progress(s.copied, s.total)
+	if s.progress == nil {
+		return
 	}
+	s.progressMu.Lock()
+	defer s.progressMu.Unlock()
+	copied := s.copied.Load()
+	if s.total > 0 && copied > s.total {
+		copied = s.total
+	}
+	s.progress(copied, s.total)
 }
 
 func (s *copyState) add(n int64) {
 	if n <= 0 {
 		return
 	}
-	s.copied += n
-	if s.copied > s.total && s.total > 0 {
-		s.copied = s.total
+	s.copied.Add(n)
+	if s.progress == nil {
+		return
 	}
+	s.progressMu.Lock()
+	defer s.progressMu.Unlock()
+	copied := s.copied.Load()
+	if copied > s.total && s.total > 0 {
+		copied = s.total
+		s.copied.Store(copied)
+	}
+	s.progress(copied, s.total)
+}
+
+func (s *copyState) finish() {
+	s.copied.Store(s.total)
 	s.reportCurrent()
 }
 
-// measurePath sums regular file sizes beneath path without following symlinks.
-func measurePath(path string) int64 {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return 0
+func (s *copyState) acquireBuffer(size int64) []byte {
+	n := size
+	if n <= 0 {
+		n = 1
 	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return 0
+	if n > copyBufferSize {
+		n = copyBufferSize
 	}
-	if !info.IsDir() {
-		if info.Mode().IsRegular() {
-			return info.Size()
-		}
-		return 0
-	}
-	var total int64
-	_ = filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.Type()&os.ModeSymlink != 0 {
-			if d.IsDir() {
-				return filepath.SkipDir
+	for {
+		select {
+		case buf := <-s.bufferPool:
+			if int64(cap(buf)) >= n {
+				return buf[:int(n)]
 			}
-			return nil
+		default:
+			return make([]byte, int(n))
 		}
-		if d.Type().IsRegular() {
-			if info, ierr := d.Info(); ierr == nil {
-				total += info.Size()
+	}
+}
+
+func (s *copyState) releaseBuffer(buf []byte) {
+	if cap(buf) == 0 || cap(buf) > copyBufferSize {
+		return
+	}
+	select {
+	case s.bufferPool <- buf[:0]:
+	default:
+	}
+}
+
+func (s *copyState) startWorkers() {
+	n := s.workerLimit
+	if n <= 0 {
+		n = minCopyWorkers
+	}
+	if s.fileCount > 0 && s.fileCount < n {
+		n = s.fileCount
+	}
+	if n <= 0 {
+		n = 1
+	}
+	s.jobs = make(chan copyJob, n*2)
+	for i := 0; i < n; i++ {
+		s.workers.Add(1)
+		go func() {
+			defer s.workers.Done()
+			for job := range s.jobs {
+				if err := copyFileWorkerFn(s.ctx, job.src, job.dst, job.info, s); err != nil {
+					s.recordError(err)
+				}
+				job.wg.Done()
 			}
+		}()
+	}
+}
+
+func (s *copyState) enqueueFile(src, dst string, info os.FileInfo, wg *sync.WaitGroup) bool {
+	if err := s.ctx.Err(); err != nil {
+		s.recordError(err)
+		return false
+	}
+	s.startOnce.Do(s.startWorkers)
+	wg.Add(1)
+	select {
+	case s.jobs <- copyJob{src: src, dst: dst, info: info, wg: wg}:
+		return true
+	case <-s.ctx.Done():
+		wg.Done()
+		if err := s.ctx.Err(); err != nil {
+			s.recordError(err)
 		}
+		return false
+	}
+}
+
+func (s *copyState) close() {
+	if s.jobs != nil {
+		close(s.jobs)
+		s.workers.Wait()
+	}
+}
+
+func (s *copyState) recordError(err error) {
+	if err == nil {
+		return
+	}
+	canceled := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	s.errMu.Lock()
+	if !(canceled && len(s.errs) > 0) && len(s.errs) < maxCopyErrors {
+		s.errs = append(s.errs, err)
+	}
+	cancel := s.cancel
+	s.errMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (s *copyState) error() error {
+	s.errMu.Lock()
+	defer s.errMu.Unlock()
+	switch len(s.errs) {
+	case 0:
 		return nil
-	})
-	return total
+	case 1:
+		return s.errs[0]
+	default:
+		return errors.Join(s.errs...)
+	}
+}
+
+func (s *copyState) errorOr(fallback error) error {
+	if err := s.error(); err != nil {
+		return err
+	}
+	return fallback
+}
+
+// scanCopyTree captures entry metadata once so copying does not repeat the
+// directory walk and lstat calls used to calculate progress totals.
+func scanCopyTree(path string, info os.FileInfo) (*copyNode, int64, int, error) {
+	node := &copyNode{info: info}
+	switch {
+	case info.Mode()&os.ModeSymlink != 0:
+		node.kind = copyEntrySymlink
+		node.info = nil
+		return node, 0, 0, nil
+	case info.IsDir():
+		node.kind = copyEntryDir
+		total, files, err := scanCopyDir(path, node)
+		return node, total, files, err
+	case info.Mode().IsRegular():
+		node.kind = copyEntryRegular
+		return node, info.Size(), 1, nil
+	default:
+		node.kind = copyEntryOther
+		return node, 0, 0, nil
+	}
+}
+
+func scanCopyDir(src string, node *copyNode) (int64, int, error) {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return 0, 0, err
+	}
+	children := make([]copyNode, len(entries))
+	var total int64
+	var files int
+	for i, entry := range entries {
+		child := &children[i]
+		child.name = entry.Name()
+		childSrc := filepath.Join(src, child.name)
+		if entry.Type()&os.ModeSymlink != 0 {
+			child.kind = copyEntrySymlink
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return 0, 0, err
+		}
+		switch {
+		case info.Mode()&os.ModeSymlink != 0:
+			child.kind = copyEntrySymlink
+			child.info = nil
+		case info.IsDir():
+			child.kind = copyEntryDir
+			child.info = info
+			subTotal, subFiles, err := scanCopyDir(childSrc, child)
+			if err != nil {
+				return 0, 0, err
+			}
+			total += subTotal
+			files += subFiles
+			if child.hasSpecial {
+				node.hasSpecial = true
+			}
+		case info.Mode().IsRegular():
+			child.kind = copyEntryRegular
+			child.info = info
+			total += info.Size()
+			files++
+		default:
+			child.kind = copyEntryOther
+			child.info = info
+			node.hasSpecial = true
+		}
+	}
+	node.children = children
+	return total, files, nil
 }
 
 // Copy copies srcPath to dstPath preserving timestamps, permissions, symlinks
@@ -134,25 +350,44 @@ func (p *Provider) CopyWithProgress(ctx context.Context, srcPath, dstPath string
 	if err != nil {
 		return err
 	}
-	st := &copyState{ctx: ctx, progress: progress, total: measurePath(srcClean)}
-	st.reportCurrent()
-	if info.IsDir() {
-		if err := copyDirTop(ctx, srcClean, dstClean, info, st); err != nil {
-			return err
-		}
-	} else if info.Mode()&os.ModeSymlink != 0 {
-		if err := copySymlinkAtomic(srcClean, dstClean, st); err != nil {
-			return err
-		}
-	} else if info.Mode().IsRegular() {
-		if err := copyRegularAtomic(ctx, srcClean, dstClean, info, st); err != nil {
-			return err
-		}
-	} else {
-		return fmt.Errorf("unsupported file type: %s", srcClean)
+	tree, total, files, err := scanCopyTree(srcClean, info)
+	if err != nil {
+		return err
 	}
-	st.copied = st.total
+	copyCtx, cancel := context.WithCancel(ctx)
+	st := newCopyState(copyCtx, cancel, progress, total, files)
+	defer st.close()
+	defer cancel()
 	st.reportCurrent()
+	var copyErr error
+	switch tree.kind {
+	case copyEntryDir:
+		copyErr = copyDirTop(copyCtx, srcClean, dstClean, tree, st)
+	case copyEntrySymlink:
+		if err := copyCtx.Err(); err != nil {
+			copyErr = err
+		} else {
+			copyErr = copySymlinkAtomic(srcClean, dstClean, st)
+		}
+	case copyEntryRegular:
+		if err := copyCtx.Err(); err != nil {
+			copyErr = err
+		} else {
+			copyErr = copyRegularAtomic(copyCtx, srcClean, dstClean, info, st)
+		}
+	default:
+		copyErr = fmt.Errorf("unsupported file type: %s", srcClean)
+	}
+	if copyErr != nil {
+		if st.error() == nil {
+			st.recordError(copyErr)
+		}
+		return st.errorOr(copyErr)
+	}
+	if err := st.error(); err != nil {
+		return err
+	}
+	st.finish()
 	return nil
 }
 
@@ -217,19 +452,35 @@ func moveCrossDevice(ctx context.Context, oldPath, newPath string, progress prov
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(container)
+	defer removeAllWritable(container)
 	inner := filepath.Join(container, "item")
 
 	info, err := os.Lstat(oldPath)
 	if err != nil {
 		return err
 	}
-	st := &copyState{ctx: ctx, progress: progress, total: measurePath(oldPath)}
-	st.reportCurrent()
-	if err := copyEntryToNew(ctx, oldPath, inner, info, st); err != nil {
+	tree, total, files, err := scanCopyTree(oldPath, info)
+	if err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
+	copyCtx, cancel := context.WithCancel(ctx)
+	st := newCopyState(copyCtx, cancel, progress, total, files)
+	defer st.close()
+	defer cancel()
+	st.reportCurrent()
+	if err := copyCtx.Err(); err != nil {
+		return err
+	}
+	if err := copyEntryToNew(copyCtx, oldPath, inner, tree, st); err != nil {
+		if st.error() == nil {
+			st.recordError(err)
+		}
+		return st.errorOr(err)
+	}
+	if err := st.error(); err != nil {
+		return err
+	}
+	if err := copyCtx.Err(); err != nil {
 		return err
 	}
 	if err := verifyCopiedTree(oldPath, inner); err != nil {
@@ -257,8 +508,7 @@ func moveCrossDevice(ctx context.Context, oldPath, newPath string, progress prov
 		_ = os.RemoveAll(newPath)
 		return fmt.Errorf("remove source after cross-volume move: %w", err)
 	}
-	st.copied = st.total
-	st.reportCurrent()
+	st.finish()
 	return nil
 }
 
@@ -274,7 +524,11 @@ func isPathInside(candidate, ancestor string) bool {
 	return strings.HasPrefix(cand, anc+string(os.PathSeparator))
 }
 
-func copyDirTop(ctx context.Context, src, dst string, rootInfo os.FileInfo, st *copyState) error {
+func copyDirTop(ctx context.Context, src, dst string, tree *copyNode, st *copyState) error {
+	if err := ctx.Err(); err != nil {
+		st.recordError(err)
+		return st.errorOr(err)
+	}
 	parent := filepath.Dir(dst)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
@@ -284,36 +538,45 @@ func copyDirTop(ctx context.Context, src, dst string, rootInfo os.FileInfo, st *
 			return fmt.Errorf("cannot replace non-directory %q with directory", dst)
 		}
 	}
-	var staging string
-	cloned := false
-	if fastPath, err := reserveTempPath(parent, ".sonar-copy-*"); err == nil {
-		if cloneTreeFn(src, fastPath) {
-			staging = fastPath
-			cloned = true
-		} else {
-			_ = os.Remove(fastPath)
-		}
-	}
-	if !cloned {
-		var err error
-		staging, err = os.MkdirTemp(parent, ".sonar-copy-*")
-		if err != nil {
-			return err
-		}
+	staging, err := os.MkdirTemp(parent, ".sonar-copy-*")
+	if err != nil {
+		return err
 	}
 	cleanup := true
 	defer func() {
 		if cleanup {
-			_ = os.RemoveAll(staging)
+			_ = removeAllWritable(staging)
 		}
 	}()
-	if cloned {
-		st.add(st.total - st.copied)
-		if err := ctx.Err(); err != nil {
+	cloned := false
+	if cloneTreeFn != nil && !tree.hasSpecial {
+		if err := os.Remove(staging); err != nil {
 			return err
 		}
-	} else if err := copyDirInto(ctx, src, staging, rootInfo, st); err != nil {
+		ok, _ := cloneTreeFn(src, staging)
+		if ok {
+			cloned = true
+		} else {
+			if err := removeAllWritable(staging); err != nil {
+				return err
+			}
+			if err := os.Mkdir(staging, 0o700); err != nil {
+				return err
+			}
+		}
+	}
+	if cloned {
+		st.add(st.total)
+		if err := ctx.Err(); err != nil {
+			st.recordError(err)
+			return st.errorOr(err)
+		}
+	} else if err := st.copyDirInto(src, staging, tree); err != nil {
 		return err
+	}
+	if err := ctx.Err(); err != nil {
+		st.recordError(err)
+		return st.errorOr(err)
 	}
 	if _, err := os.Lstat(dst); errors.Is(err, os.ErrNotExist) {
 		if err := renameExclusive(staging, dst); err == nil {
@@ -343,84 +606,81 @@ func copyDirTop(ctx context.Context, src, dst string, rootInfo os.FileInfo, st *
 	if err := mergeDir(staging, dst); err != nil {
 		return err
 	}
-	return applyEntryMetadata(src, dst, rootInfo)
+	return applyEntryMetadata(src, dst, tree.info)
 }
 
-// copyDirInto copies src's children into an existing directory dst and then
-// applies source directory metadata to dst. dst is created by the caller.
-func copyDirInto(ctx context.Context, src, dst string, info os.FileInfo, st *copyState) error {
-	if err := ctx.Err(); err != nil {
-		return err
+// copyDirInto copies the scanned children of src into an existing directory
+// dst and then applies source directory metadata to dst.
+func (s *copyState) copyDirInto(src, dst string, node *copyNode) error {
+	if err := s.ctx.Err(); err != nil {
+		s.recordError(err)
+		return s.errorOr(err)
 	}
-	entries, err := os.ReadDir(src)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		childSrc := filepath.Join(src, entry.Name())
-		childDst := filepath.Join(dst, entry.Name())
-		// Symlinks need no stat: Type comes from the directory entry and
-		// copySymlink only reads the link target. Other entries use the
-		// DirEntry's cached/Info metadata instead of a second path lookup.
-		if entry.Type()&os.ModeSymlink != 0 {
-			if err := copySymlink(childSrc, childDst); err != nil {
-				return err
-			}
+	var files sync.WaitGroup
+	defer files.Wait()
+	for i := range node.children {
+		child := &node.children[i]
+		if child.kind != copyEntryRegular {
 			continue
 		}
-		childInfo, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if err := copyEntryToNew(ctx, childSrc, childDst, childInfo, st); err != nil {
-			return err
+		childSrc := filepath.Join(src, child.name)
+		childDst := filepath.Join(dst, child.name)
+		if !s.enqueueFile(childSrc, childDst, child.info, &files) {
+			if err := s.ctx.Err(); err != nil {
+				return s.errorOr(err)
+			}
+			if err := s.error(); err != nil {
+				return err
+			}
+			return fmt.Errorf("failed to schedule copy of %s", childSrc)
 		}
 	}
-	return applyEntryMetadata(src, dst, info)
+	if err := s.ctx.Err(); err != nil {
+		s.recordError(err)
+		return s.errorOr(err)
+	}
+	for i := range node.children {
+		child := &node.children[i]
+		if child.kind == copyEntryRegular {
+			continue
+		}
+		childSrc := filepath.Join(src, child.name)
+		childDst := filepath.Join(dst, child.name)
+		if err := copyEntryToNew(s.ctx, childSrc, childDst, child, s); err != nil {
+			if s.error() == nil {
+				s.recordError(err)
+			}
+			return s.errorOr(err)
+		}
+	}
+	files.Wait()
+	if err := s.error(); err != nil {
+		return err
+	}
+	if err := applyEntryMetadata(src, dst, node.info); err != nil {
+		if s.error() == nil {
+			s.recordError(err)
+		}
+		return s.errorOr(err)
+	}
+	return nil
 }
 
 // copyEntryToNew copies one entry to a path that must not already exist.
-func copyEntryToNew(ctx context.Context, src, dst string, info os.FileInfo, st *copyState) error {
+func copyEntryToNew(ctx context.Context, src, dst string, node *copyNode, st *copyState) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	switch {
-	case info.Mode()&os.ModeSymlink != 0:
+	switch node.kind {
+	case copyEntrySymlink:
 		return copySymlink(src, dst)
-	case info.IsDir():
+	case copyEntryDir:
 		if err := os.Mkdir(dst, 0o700); err != nil {
 			return err
 		}
-		return copyDirInto(ctx, src, dst, info, st)
-	case info.Mode().IsRegular():
-		handled, metadataPreserved, err := platformCopyFileFn(ctx, src, dst, info, st)
-		if err != nil {
-			return err
-		}
-		if handled {
-			if metadataPreserved {
-				return nil
-			}
-			if err := applyEntryMetadata(src, dst, info); err != nil {
-				_ = os.Remove(dst)
-				return err
-			}
-			return nil
-		}
-		out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err != nil {
-			return err
-		}
-		copyErr := copyFileContent(ctx, src, out, st, info.Size())
-		closeErr := out.Close()
-		if err := errors.Join(copyErr, closeErr); err != nil {
-			_ = os.Remove(dst)
-			return err
-		}
-		return applyEntryMetadata(src, dst, info)
+		return st.copyDirInto(src, dst, node)
+	case copyEntryRegular:
+		return copyRegularFile(ctx, src, dst, node.info, st, false)
 	default:
 		return fmt.Errorf("unsupported file type: %s", src)
 	}
@@ -468,51 +728,20 @@ func copyRegularAtomic(ctx context.Context, src, dst string, info os.FileInfo, s
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
 	}
-	// Fast path: clone/CopyFileEx into a sibling temp path and publish
-	// atomically. Any failure falls through to the portable implementation.
-	if fastPath, err := reserveTempPath(parent, ".sonar-copy-*"); err == nil {
-		handled, metadataPreserved, fastErr := platformCopyFileFn(ctx, src, fastPath, info, st)
-		if fastErr != nil {
-			_ = os.Remove(fastPath)
-			return fastErr
-		}
-		if handled {
-			if !metadataPreserved {
-				if err := applyEntryMetadata(src, fastPath, info); err != nil {
-					_ = os.Remove(fastPath)
-					return err
-				}
-			}
-			if err := renameReplaceFn(fastPath, dst); err != nil {
-				_ = os.Remove(fastPath)
-				return err
-			}
-			return nil
-		}
-		_ = os.Remove(fastPath)
-	}
-	out, err := os.CreateTemp(parent, ".sonar-copy-*")
+	tmpPath, err := reserveTempPath(parent, ".sonar-copy-*")
 	if err != nil {
 		return err
 	}
-	tmpPath := out.Name()
 	published := false
 	defer func() {
 		if !published {
 			_ = os.Remove(tmpPath)
 		}
 	}()
-	if err := out.Chmod(0o600); err != nil {
-		_ = out.Close()
+	if err := copyRegularFile(ctx, src, tmpPath, info, st, true); err != nil {
 		return err
 	}
-	copyErr := copyFileContent(ctx, src, out, st, info.Size())
-	syncErr := out.Sync()
-	closeErr := out.Close()
-	if err := errors.Join(copyErr, syncErr, closeErr); err != nil {
-		return err
-	}
-	if err := applyEntryMetadata(src, tmpPath, info); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := renameReplaceFn(tmpPath, dst); err != nil {
@@ -524,13 +753,67 @@ func copyRegularAtomic(ctx context.Context, src, dst string, info os.FileInfo, s
 	return nil
 }
 
-func copyFileContent(ctx context.Context, src string, out *os.File, st *copyState, size int64) error {
+func copyRegularFile(ctx context.Context, src, dst string, info os.FileInfo, st *copyState, syncData bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	handled, err := platformCopyFileToNew(ctx, src, dst, info, st, syncData)
+	if err != nil {
+		return err
+	}
+	if handled {
+		if syncData {
+			f, err := os.OpenFile(dst, os.O_RDWR, 0)
+			if err != nil {
+				return err
+			}
+			syncErr := f.Sync()
+			closeErr := f.Close()
+			if err := errors.Join(syncErr, closeErr); err != nil {
+				return err
+			}
+		}
+	} else {
+		out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		copyErr := copyFileContent(ctx, src, out, info.Size(), st)
+		var syncErr error
+		if copyErr == nil && syncData {
+			syncErr = out.Sync()
+		}
+		closeErr := out.Close()
+		if err := errors.Join(copyErr, syncErr, closeErr); err != nil {
+			_ = os.Remove(dst)
+			return err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return applyEntryMetadata(src, dst, info)
+}
+
+func copyFileContent(ctx context.Context, src string, out *os.File, size int64, st *copyState) error {
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	buf := st.bufferFor(size)
+	handled, copied, err := copyFileContentPlatform(ctx, in, out, size, st)
+	if err != nil || handled {
+		return err
+	}
+	return copyFileContentBuffered(ctx, in, out, size-copied, st)
+}
+
+func copyFileContentBuffered(ctx context.Context, in, out *os.File, size int64, st *copyState) error {
+	if size <= 0 {
+		size = 4 << 10
+	}
+	buf := st.acquireBuffer(size)
+	defer st.releaseBuffer(buf)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -554,6 +837,9 @@ func copyFileContent(ctx context.Context, src string, out *os.File, st *copyStat
 			}
 			return er
 		}
+		if nr == 0 {
+			return io.ErrNoProgress
+		}
 	}
 }
 
@@ -564,50 +850,13 @@ func applyEntryMetadata(src, dst string, info os.FileInfo) error {
 	if err := copyNativeMetadata(src, dst); err != nil {
 		return err
 	}
-	perm := info.Mode().Perm()
-	if info.Mode()&os.ModeSetuid != 0 {
-		perm |= os.ModeSetuid
+	if err := applyEntryMode(dst, info); err != nil {
+		return err
 	}
-	if info.Mode()&os.ModeSetgid != 0 {
-		perm |= os.ModeSetgid
+	if err := os.Chtimes(dst, info.ModTime(), info.ModTime()); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+		return err
 	}
-	if info.Mode()&os.ModeSticky != 0 {
-		perm |= os.ModeSticky
-	}
-	// Avoid chmod/chtimes when the destination already has the target values
-	// (for example after a platform copy that preserves metadata, or when
-	// merging into an existing directory).
-	var cur os.FileInfo
-	if fi, err := os.Lstat(dst); err == nil {
-		cur = fi
-	}
-	needChmod := true
-	needChtimes := true
-	if cur != nil {
-		curPerm := cur.Mode().Perm()
-		if cur.Mode()&os.ModeSetuid != 0 {
-			curPerm |= os.ModeSetuid
-		}
-		if cur.Mode()&os.ModeSetgid != 0 {
-			curPerm |= os.ModeSetgid
-		}
-		if cur.Mode()&os.ModeSticky != 0 {
-			curPerm |= os.ModeSticky
-		}
-		needChmod = curPerm != perm
-		needChtimes = !cur.ModTime().Equal(info.ModTime())
-	}
-	if needChmod {
-		if err := os.Chmod(dst, perm); err != nil && !errors.Is(err, errors.ErrUnsupported) {
-			return err
-		}
-	}
-	if needChtimes {
-		if err := os.Chtimes(dst, info.ModTime(), info.ModTime()); err != nil && !errors.Is(err, errors.ErrUnsupported) {
-			return err
-		}
-	}
-	if err := copyPlatformMetadata(src, dst); err != nil {
+	if err := copyPlatformMetadata(src, dst, info); err != nil {
 		return err
 	}
 	return nil
@@ -629,6 +878,24 @@ func reserveTempPath(dir, pattern string) (string, error) {
 	return name, nil
 }
 
+// removeAllWritable restores owner access to directories before removal so
+// partially cloned or staged read-only trees can always be cleaned up.
+func removeAllWritable(path string) error {
+	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+		return os.RemoveAll(path)
+	}
+	_ = os.Chmod(path, 0o700)
+	entries, err := os.ReadDir(path)
+	if err == nil {
+		for _, entry := range entries {
+			if entry.IsDir() {
+				_ = removeAllWritable(filepath.Join(path, entry.Name()))
+			}
+		}
+	}
+	return os.RemoveAll(path)
+}
+
 // mergeDir moves entries from staging into an existing destination directory,
 // replacing same-named files and recursively merging same-named directories.
 func mergeDir(staging, dst string) error {
@@ -639,7 +906,7 @@ func mergeDir(staging, dst string) error {
 	for _, entry := range entries {
 		from := filepath.Join(staging, entry.Name())
 		to := filepath.Join(dst, entry.Name())
-		fromInfo, err := entry.Info()
+		fromInfo, err := os.Lstat(from)
 		if err != nil {
 			return err
 		}
@@ -677,6 +944,11 @@ func mergeDir(staging, dst string) error {
 // verifyCopiedTree checks that copyPath contains the same tree shape, symlink
 // targets and file contents as originalPath.
 func verifyCopiedTree(originalPath, copyPath string) error {
+	var bufA, bufB []byte
+	return verifyCopiedTreeRecursive(originalPath, copyPath, &bufA, &bufB)
+}
+
+func verifyCopiedTreeRecursive(originalPath, copyPath string, bufA, bufB *[]byte) error {
 	a, err := os.Lstat(originalPath)
 	if err != nil {
 		return err
@@ -721,7 +993,7 @@ func verifyCopiedTree(originalPath, copyPath string) error {
 			if ea[i].Name() != eb[i].Name() {
 				return fmt.Errorf("directory entry mismatch at %s (%s vs %s)", originalPath, ea[i].Name(), eb[i].Name())
 			}
-			if err := verifyCopiedTree(filepath.Join(originalPath, ea[i].Name()), filepath.Join(copyPath, eb[i].Name())); err != nil {
+			if err := verifyCopiedTreeRecursive(filepath.Join(originalPath, ea[i].Name()), filepath.Join(copyPath, eb[i].Name()), bufA, bufB); err != nil {
 				return err
 			}
 		}
@@ -729,6 +1001,13 @@ func verifyCopiedTree(originalPath, copyPath string) error {
 	}
 	if a.Size() != b.Size() {
 		return fmt.Errorf("size mismatch at %s", originalPath)
+	}
+	if a.Size() == 0 {
+		return nil
+	}
+	if *bufA == nil {
+		*bufA = make([]byte, copyBufferSize)
+		*bufB = make([]byte, copyBufferSize)
 	}
 	fa, err := os.Open(originalPath)
 	if err != nil {
@@ -740,24 +1019,24 @@ func verifyCopiedTree(originalPath, copyPath string) error {
 		return err
 	}
 	defer fb.Close()
-	bufA := make([]byte, 256*1024)
-	bufB := make([]byte, 256*1024)
-	for {
-		na, ea := io.ReadFull(fa, bufA)
-		nb, eb := io.ReadFull(fb, bufB)
-		if na != nb || !bytes.Equal(bufA[:na], bufB[:nb]) {
+	remaining := a.Size()
+	for remaining > 0 {
+		n := int64(len(*bufA))
+		if remaining < n {
+			n = remaining
+		}
+		na, ea := io.ReadFull(fa, (*bufA)[:n])
+		nb, eb := io.ReadFull(fb, (*bufB)[:n])
+		if na != int(n) || nb != int(n) || !bytes.Equal((*bufA)[:na], (*bufB)[:nb]) {
 			return fmt.Errorf("content mismatch at %s", originalPath)
 		}
-		aDone := errors.Is(ea, io.EOF) || errors.Is(ea, io.ErrUnexpectedEOF)
-		bDone := errors.Is(eb, io.EOF) || errors.Is(eb, io.ErrUnexpectedEOF)
-		if aDone && bDone {
-			return nil
-		}
-		if ea != nil && !aDone {
+		if ea != nil {
 			return ea
 		}
-		if eb != nil && !bDone {
+		if eb != nil {
 			return eb
 		}
+		remaining -= n
 	}
+	return nil
 }

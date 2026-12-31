@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/11ucas/sonar/internal/nativetag"
@@ -80,12 +79,6 @@ func readFinderTags(path string) ([]provider.NativeTag, error) {
 
 func captureNativeMetadata(path string) (nativeMetadataSnapshot, error) {
 	var snap nativeMetadataSnapshot
-	if _, err := os.Lstat(path); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return snap, nil
-		}
-		return snap, err
-	}
 	names, err := listXAttrs(path)
 	if err != nil {
 		// Filesystems without xattr support (or permission-restricted entries)
@@ -94,6 +87,9 @@ func captureNativeMetadata(path string) (nativeMetadataSnapshot, error) {
 			return snap, nil
 		}
 		return snap, fmt.Errorf("list xattrs: %w", err)
+	}
+	if len(names) == 0 {
+		return snap, nil
 	}
 	snap.xattrs = make(map[string][]byte, len(names))
 	for _, name := range names {
