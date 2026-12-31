@@ -1,0 +1,11 @@
+ba1feca640ed4a815c2120f361e62d01b276196ad905d73f989ced3dd911b82d  Sonar-0.4.8-alpha.system-open-routing.65c8696-darwin-amd64.dmg
+30c7302e4a7e654ba2b30fa7ef9420871bf86fb74905621461ef0bcab83105a1  Sonar-0.4.8-alpha.system-open-routing.65c8696-darwin-arm64.dmg
+d4344697d8ac05f3b689d721735b8d657c899cad3a298e08f42800f451c39637  Sonar-0.4.8-alpha.system-open-routing.65c8696-darwin-amd64.zip
+b771a76c879e5a7e56a7db35ffb8126b603d5b53d9123956a62d099fab82ce4d  Sonar-0.4.8-alpha.system-open-routing.65c8696-darwin-arm64.zip
+7df7de8acc1de09469b0952fa25d6450b1eaabaa33ce34a08cdb4d9b52eeb89b  Sonar-0.4.8-alpha.system-open-routing.65c8696-windows-amd64.zip
+65743ddcf9b91b67469a1be590e4d587ff5753875e497094f95b94b40123c238  Sonar-0.4.8-alpha.system-open-routing.65c8696-windows-arm64.zip
+8a451b44ec34466dde5b2eab03df8864ee8a8406060a1f734538366f642a7ab8  Sonar-0.4.8-alpha.system-open-routing.65c8696-windows-amd64-setup.exe
+98434f75ebf147a3a7dcf1dcdf20e0b2a459427cc22a53748f94e928e8fd763b  Sonar-0.4.8-alpha.system-open-routing.65c8696-windows-arm64-setup.exe
+f75f52495fd943e9503b6f008734297fb288c65404971ca495f3993ce643795f  sonar-0.4.8-alpha.system-open-routing.65c8696-linux-amd64.tar.gz
+722100fa53e6bdf611d8fd1bb519a254bd3000e297d5684bef500ce7605e858e  sonar-0.4.8-alpha.system-open-routing.65c8696-linux-arm64.tar.gz
+fcf78e1a7dc17027e70c0b7cc964e7c4d1535ef89be28231c6d12b753bda1f5a  Sonar-0.4.8-alpha.system-open-routing.65c8696-android.apk

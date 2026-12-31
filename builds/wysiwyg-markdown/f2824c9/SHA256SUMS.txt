@@ -1,0 +1,11 @@
+58446ddcd4f4a486dfdb853ab264413f8a3fae996d32a456c918a9fee198a0c2  Sonar-0.4.9-alpha.wysiwyg-markdown.f2824c9-darwin-amd64.dmg
+2498aa0edcf43dd7f7ac0d39571433b8dc8918680fcfafd2a807664214ac3984  Sonar-0.4.9-alpha.wysiwyg-markdown.f2824c9-darwin-arm64.dmg
+7e50bb15e31921aef9fb8d38cabfd19076a1f85c2c7146a9143c71248fecb1ac  Sonar-0.4.9-alpha.wysiwyg-markdown.f2824c9-darwin-amd64.zip
+66e3c0f1986db061bc86cf9d7f4556ad688bcfe5b77da0f74524bf5af895a252  Sonar-0.4.9-alpha.wysiwyg-markdown.f2824c9-darwin-arm64.zip
+1c0f7d42dd29db7658b84b5ea16d55c521179402780e5e11f034533c939a2a7e  Sonar-0.4.9-alpha.wysiwyg-markdown.f2824c9-windows-amd64.zip
+29c11043ccfeae5276551724cf13545a5b7cf20d5b014639c16b11e0a0c49170  Sonar-0.4.9-alpha.wysiwyg-markdown.f2824c9-windows-arm64.zip
+acfc8885d295d75a98e81cfcfcdbe80c701792b54fbdba5213ffccc1729354f8  Sonar-0.4.9-alpha.wysiwyg-markdown.f2824c9-windows-amd64-setup.exe
+7515f43ca051d0d9e9b431a61436e833afeb31d9e93019091b3608cbf68fa0d4  Sonar-0.4.9-alpha.wysiwyg-markdown.f2824c9-windows-arm64-setup.exe
+47e6ddca9559e18e6d4ef257985793ec2244cc58db354f006b034090e6dea207  sonar-0.4.9-alpha.wysiwyg-markdown.f2824c9-linux-amd64.tar.gz
+0af32e0127b52a4fc56d3d17bbbf805d2cd0bcb02bcf6e79e275c006536c1fcc  sonar-0.4.9-alpha.wysiwyg-markdown.f2824c9-linux-arm64.tar.gz
+14a6885cb6b1a9d6607284915e3a8766ec3e27665f70422dd40c73b75b92d788  Sonar-0.4.9-alpha.wysiwyg-markdown.f2824c9-android.apk

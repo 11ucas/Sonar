@@ -1,0 +1,11 @@
+bf041f3bd4659599945739e40a815d137bea0fbab1aa1323088313ded67b3b8f  Sonar-0.4.9-alpha.liquid-glass-components.4d62d7d-darwin-amd64.dmg
+897d400e8403d9a740cfe9d0895762f413db26985880849c331d3f6cb2574055  Sonar-0.4.9-alpha.liquid-glass-components.4d62d7d-darwin-arm64.dmg
+918fde4754cbad429f0ad862d49e148c5b9d26327379245fc5e8cb51a47705ca  Sonar-0.4.9-alpha.liquid-glass-components.4d62d7d-darwin-amd64.zip
+b7660ad6f6a28fb5a761a964f845a3954808903d85ae22d22d76ca916432d9e7  Sonar-0.4.9-alpha.liquid-glass-components.4d62d7d-darwin-arm64.zip
+34d85db72d2a856a038504f113d449f6c17b92091b94cb5716dc5b8fb3694b82  Sonar-0.4.9-alpha.liquid-glass-components.4d62d7d-windows-amd64.zip
+875cf0248158315338dede149e947ac0a323ed93a37904e0760b5bd1cc89b6c2  Sonar-0.4.9-alpha.liquid-glass-components.4d62d7d-windows-arm64.zip
+afe8dcbbabce7f1e59cd2d9a067c7cf8d68d00c867cadf3f9f55f970ed70cfa9  Sonar-0.4.9-alpha.liquid-glass-components.4d62d7d-windows-amd64-setup.exe
+2ce2731de474467460f7d7e2b1eeea8963b8230ddc4ef15c2ae16abb32fd3081  Sonar-0.4.9-alpha.liquid-glass-components.4d62d7d-windows-arm64-setup.exe
+4e3c76d682f004f84b8c9062f4388ca4adccfcbf9a76c18035d5a8b0e52ee102  sonar-0.4.9-alpha.liquid-glass-components.4d62d7d-linux-amd64.tar.gz
+409105da4a84077ca5d2bbe98a47cb2a3ad1ac709a0d2d59a252f716c00d802e  sonar-0.4.9-alpha.liquid-glass-components.4d62d7d-linux-arm64.tar.gz
+45729471c66c96ef1dd8624c17e69bbb6edf2fd455700deb1f7723de612e2a19  Sonar-0.4.9-alpha.liquid-glass-components.4d62d7d-android.apk

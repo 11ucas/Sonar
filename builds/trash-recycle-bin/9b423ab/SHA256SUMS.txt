@@ -1,0 +1,11 @@
+79c808206708520fb77c381c25520e55b9be0f843da2e7f4f515d7b5dc8aba1b  Sonar-0.4.8-alpha.trash-recycle-bin.9b423ab-darwin-amd64.dmg
+157070b4b7473fb2c179e1082f85cfd9f96d3479857b59aa797f0899bf47c83f  Sonar-0.4.8-alpha.trash-recycle-bin.9b423ab-darwin-arm64.dmg
+88589756b626037fc534b9cdd2e5e776ec22580c9ea9bd1dda2d7dbd93c957ce  Sonar-0.4.8-alpha.trash-recycle-bin.9b423ab-darwin-amd64.zip
+4cfabf992410610e481ff8ed2212f39773bc549bf9f2ab1fe3dd6596cae71de6  Sonar-0.4.8-alpha.trash-recycle-bin.9b423ab-darwin-arm64.zip
+a70823f78596cef981432a07e3d4f0b1af14ec0ff7ae1fe74dbf911d2a1f58b2  Sonar-0.4.8-alpha.trash-recycle-bin.9b423ab-windows-amd64.zip
+24e8b5e8f422f5944e3735110d449d99cedba69bdfe5d1ae36c1b3987abc1111  Sonar-0.4.8-alpha.trash-recycle-bin.9b423ab-windows-arm64.zip
+72a8b37109940788ca89e07207fb225fad67e7cda3815d233500cdeeae11a3f5  Sonar-0.4.8-alpha.trash-recycle-bin.9b423ab-windows-amd64-setup.exe
+511cdf64653a767b8fe82e3e52a0e51c1c57916315ad9db3037c77b0f72a4174  Sonar-0.4.8-alpha.trash-recycle-bin.9b423ab-windows-arm64-setup.exe
+3a0a9a198525918e67fb21d64db25ea81394b8598843c7ecc73e811545a6a9ce  sonar-0.4.8-alpha.trash-recycle-bin.9b423ab-linux-amd64.tar.gz
+bf49c10cae5b38c7b33d4cb6f5864cded8ef122d3ff3860e7d44a9cde38cbd57  sonar-0.4.8-alpha.trash-recycle-bin.9b423ab-linux-arm64.tar.gz
+7100dc59f66fbdeed686eaa31d547235a5b35fb64118ca0f3112be29713b774d  Sonar-0.4.8-alpha.trash-recycle-bin.9b423ab-android.apk

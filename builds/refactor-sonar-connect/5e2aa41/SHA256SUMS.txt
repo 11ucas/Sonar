@@ -1,0 +1,9 @@
+0ce7ef2b7db0290d859b9395fdd9eda071176e88864e93c5958c7a616a97ecce  Sonar-0.4.8-alpha.refactor-sonar-connect.5e2aa41-darwin-amd64.dmg
+26bcafd4f6453e8984d264e933d72592f6ed3c9a7830b6f6811f6676a171fe10  Sonar-0.4.8-alpha.refactor-sonar-connect.5e2aa41-darwin-arm64.dmg
+b3f4d87982af1f3d02e043bb2142ec2b7f36d120b899e6e7191c05780387cafc  Sonar-0.4.8-alpha.refactor-sonar-connect.5e2aa41-darwin-amd64.zip
+26e6a847df6788f7e344fa194ffc340d1e4bafb6c572c8774f563298989766d4  Sonar-0.4.8-alpha.refactor-sonar-connect.5e2aa41-darwin-arm64.zip
+1fbd6b98b1df5f0043842848f4bbfb10b6672cfdbad2c9902a3ff6c156bb11bf  Sonar-0.4.8-alpha.refactor-sonar-connect.5e2aa41-windows-amd64.zip
+479b1ab06c8bed20f5cb86838cef755beb958ae8e750ca1d91f6b81a224e095b  Sonar-0.4.8-alpha.refactor-sonar-connect.5e2aa41-windows-arm64.zip
+7af1eddfa20c3daf17e66a3a39218de7aca4a9ff367a3844464434503d38a702  sonar-0.4.8-alpha.refactor-sonar-connect.5e2aa41-linux-amd64.tar.gz
+f673050d34c9732926f008b128f9dc691e13b9d51b6af172a6fc86e9985ce36f  sonar-0.4.8-alpha.refactor-sonar-connect.5e2aa41-linux-arm64.tar.gz
+78544a98cc09e9f0616dda7267b06fbe4513da6a2cbf7adae89cc4b7b6e8da5f  Sonar-0.4.8-alpha.refactor-sonar-connect.5e2aa41-android.apk

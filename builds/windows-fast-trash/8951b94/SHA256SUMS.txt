@@ -1,0 +1,4 @@
+a730685c8d219103252206950cd8c81eee4ccbd3584ae74e83740351f0ac1ecd  Sonar-0.4.12-alpha.windows-fast-trash.8951b94-windows-amd64-setup.exe
+bae06b3720da15afff4dede0749274851a7435c7b84c555631f0faa72f7c0cf1  Sonar-0.4.12-alpha.windows-fast-trash.8951b94-windows-arm64-setup.exe
+1c3e26dbdb5ede5cd7dead05ca87ff8c1f1cc79d323b97cffcecac40368becf8  Sonar-0.4.12-alpha.windows-fast-trash.8951b94-windows-amd64.zip
+b85e517ad745cf2791946960f04e89dc050bb0f333841d66ca02b73801d5c701  Sonar-0.4.12-alpha.windows-fast-trash.8951b94-windows-arm64.zip

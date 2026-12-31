@@ -1,0 +1,11 @@
+03fb8863b0fb3f3af5885d3cfdeb885f805d73c1df209e31946357e399e3062f  Sonar-0.4.9-alpha.sync-auto-connect.165da54-darwin-amd64.dmg
+47ab4b908583623f3c7af200cbebb9e1b0d6bd7483276db52b9d573a56cb5524  Sonar-0.4.9-alpha.sync-auto-connect.165da54-darwin-arm64.dmg
+72570c2a575258f859b72a2658cf78962c3f4102a9fb76b4e7d7290be0987312  Sonar-0.4.9-alpha.sync-auto-connect.165da54-darwin-amd64.zip
+f1d0a6ca5cffcd21cd3e4402cf1557660ccb50099c8750a3f92bba304224eff0  Sonar-0.4.9-alpha.sync-auto-connect.165da54-darwin-arm64.zip
+4ff96d193ece2e53eb8e92450ce27f09728b37610e65f0cf77b01bf58421d342  Sonar-0.4.9-alpha.sync-auto-connect.165da54-windows-amd64.zip
+16fd8ef48116090196d266dd14a208535e3a863aaed0da34b3bf7f7c25c73285  Sonar-0.4.9-alpha.sync-auto-connect.165da54-windows-arm64.zip
+482b3ae130e7937f9fd53936dd7481c9699d217b3a3d108d30cccab9268358a5  Sonar-0.4.9-alpha.sync-auto-connect.165da54-windows-amd64-setup.exe
+228ecafbeae7578f29e4c0ed56155e29e4aee26c0dc66d27165491653670ad36  Sonar-0.4.9-alpha.sync-auto-connect.165da54-windows-arm64-setup.exe
+6a234d337734017bc690497a942a6b17a25cf15bc0c267443bd50bd765a1b7d0  sonar-0.4.9-alpha.sync-auto-connect.165da54-linux-amd64.tar.gz
+df4fc48baca6c92e79e8c76de114634fa73776d18bdef44cf7c8b403e52b2dda  sonar-0.4.9-alpha.sync-auto-connect.165da54-linux-arm64.tar.gz
+db12771003a5a1ce7378dbaf9f21f1c7d507cbca3ff6736aff489e9806195857  Sonar-0.4.9-alpha.sync-auto-connect.165da54-android.apk

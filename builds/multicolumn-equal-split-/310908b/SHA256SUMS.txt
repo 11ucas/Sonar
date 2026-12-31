@@ -1,0 +1,9 @@
+883efd1b2ce778d8aaf50ddba4edae60235758b160ff62d95790cbef1b0be260  Sonar-0.4.7-alpha.multicolumn-equal-split-.310908b-darwin-amd64.dmg
+3835afb26e7b90f6d6b2fc223912a080c4b10bff09aaa8309c791bf57614736f  Sonar-0.4.7-alpha.multicolumn-equal-split-.310908b-darwin-arm64.dmg
+22392b08b59b3bb41bf03bed9205f3c5b04f6a7e4bdf64ab9ddd775749ce6304  Sonar-0.4.7-alpha.multicolumn-equal-split-.310908b-darwin-amd64.zip
+077029ae298ee0a7ae79c0ec2f1f790956482e128af639c8ad2fb4b2ebdd3e0a  Sonar-0.4.7-alpha.multicolumn-equal-split-.310908b-darwin-arm64.zip
+e50605cffc60d832dfc8de9ecd2f8222606826ebeb72f6edb476bc9e08c34485  Sonar-0.4.7-alpha.multicolumn-equal-split-.310908b-windows-amd64.zip
+f8c8d00d618f0e291efc0452126f53cc0b405fae9e17e4f7c6dfd4bedb4381bf  Sonar-0.4.7-alpha.multicolumn-equal-split-.310908b-windows-arm64.zip
+4b71de688782ad994da178116500f7b877f29d3895d4db93f5c66005cfb7662d  sonar-0.4.7-alpha.multicolumn-equal-split-.310908b-linux-amd64.tar.gz
+f20b9d32cac50e9535a71bffdd8a623048e43c7f0a9488baad71e3855edca081  sonar-0.4.7-alpha.multicolumn-equal-split-.310908b-linux-arm64.tar.gz
+6e98fc5429e62cde2dad81068cadc5280bbca52715c34b245c4afd6a6fb2ed06  Sonar-0.4.7-alpha.multicolumn-equal-split-.310908b-android.apk

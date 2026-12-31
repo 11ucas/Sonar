@@ -1,0 +1,11 @@
+2530207e97d6c3cef7f2a91428c14078cd0380c1461b1ed85741eea5df32863b  Sonar-0.4.9-alpha.ios-app.84ae3ee-darwin-amd64.dmg
+171f4d54cbcba11a8b53d33720f06c726f0d2ac4fa28e5e5e424e4d7b03576ec  Sonar-0.4.9-alpha.ios-app.84ae3ee-darwin-arm64.dmg
+d4acd11b3321bb33d42a6d5a8bbb5cfa39c2fc53932865a98d775b7de2a8b2af  Sonar-0.4.9-alpha.ios-app.84ae3ee-darwin-amd64.zip
+618f15782d74b0dc725618390276696febfdd0fd6bd61c10805fb2cc096719ef  Sonar-0.4.9-alpha.ios-app.84ae3ee-darwin-arm64.zip
+2b0e3abb319af828b48c7f3f80adc093796e936b60bc2843877c1e4fa68d6492  Sonar-0.4.9-alpha.ios-app.84ae3ee-windows-amd64.zip
+ba4ee628c6e9872f1df50d3db1afa2ae4096645f09030e40e3980329321290f6  Sonar-0.4.9-alpha.ios-app.84ae3ee-windows-arm64.zip
+226f11bba2510b5af0e668d1e5b5eb735829e2d49a062ecc5ba2bd64c8c12696  Sonar-0.4.9-alpha.ios-app.84ae3ee-windows-amd64-setup.exe
+6701744636de437f19ce8e794aee56176541a9eb16195fd6c1a95535c82caa00  Sonar-0.4.9-alpha.ios-app.84ae3ee-windows-arm64-setup.exe
+3e319c85274a3330ae5a055589743dfcfd8e96879dfa2fb7c5da6c0e54529ef7  sonar-0.4.9-alpha.ios-app.84ae3ee-linux-amd64.tar.gz
+621519ae33ffecd540eb8e9b023f601e21eb2502b3570d3f20fbb36e5908447b  sonar-0.4.9-alpha.ios-app.84ae3ee-linux-arm64.tar.gz
+743b7a64308d0ac08c61e5c2ff29939be657f103f43820d73867e757071d6afa  Sonar-0.4.9-alpha.ios-app.84ae3ee-android.apk

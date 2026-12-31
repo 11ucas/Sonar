@@ -1,0 +1,11 @@
+320969e82803cb355a4ea2df0d1e8bdaf867b09471e09caeebbecd4ba35b7917  Sonar-0.4.9-alpha.r2-direct-static-cdn.671b49e-darwin-amd64.dmg
+c14f354a54f49f50aa250ac67bb7998eb5a8ee19ede979c06ce1ecf31d964991  Sonar-0.4.9-alpha.r2-direct-static-cdn.671b49e-darwin-arm64.dmg
+0e0a52439913db9de6cca755a6f591c815ae9597696c3e34e81e7a8724945e41  Sonar-0.4.9-alpha.r2-direct-static-cdn.671b49e-darwin-amd64.zip
+68a6fc6c6b96718b0b2c34d9ac9b76f04330c76cd9480c578704e1bb77500758  Sonar-0.4.9-alpha.r2-direct-static-cdn.671b49e-darwin-arm64.zip
+dd266621919e0e6ad6a6ce346a874da355ffb9e61a36623b6093957b0411ff54  Sonar-0.4.9-alpha.r2-direct-static-cdn.671b49e-windows-amd64.zip
+bb970a2612a25b5be3fe609d70758766862e9bfb2bae119d0ca57cf56bc3e427  Sonar-0.4.9-alpha.r2-direct-static-cdn.671b49e-windows-arm64.zip
+2961c030fd870554acc05cf628f953092d0891af0fdcee35b094fc584242697d  Sonar-0.4.9-alpha.r2-direct-static-cdn.671b49e-windows-amd64-setup.exe
+be7cf47fa7289fc507ddb4a4a49de4ef001883e3373730488cfe2a978a1ec11f  Sonar-0.4.9-alpha.r2-direct-static-cdn.671b49e-windows-arm64-setup.exe
+98ba2e4e811d5faa4cac43bb500467affce403dfe24a2df95295cbf962856fb6  sonar-0.4.9-alpha.r2-direct-static-cdn.671b49e-linux-amd64.tar.gz
+925d12285e27329ba959fe9972179dc3bb32aa19e50e2ed7adfb0b11f2f3f222  sonar-0.4.9-alpha.r2-direct-static-cdn.671b49e-linux-arm64.tar.gz
+2347077712b9a29fbe0a27a878ab7157a9e1b5fcfc62b9e66249e71082a03750  Sonar-0.4.9-alpha.r2-direct-static-cdn.671b49e-android.apk

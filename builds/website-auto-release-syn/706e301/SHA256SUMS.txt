@@ -1,0 +1,11 @@
+4ad642cebfd1e710d5729123dfc1117dd68c7b26ee6ae2ec660cb974f3c01891  Sonar-0.4.9-alpha.website-auto-release-syn.706e301-darwin-amd64.dmg
+2adf032461da05e843c60895ebebde092e1cbff195224ef352c889db18172c72  Sonar-0.4.9-alpha.website-auto-release-syn.706e301-darwin-arm64.dmg
+39b36d67bc3b3a6227171b46827679bcadfc86c2dd463139247bd0e306cbc2f1  Sonar-0.4.9-alpha.website-auto-release-syn.706e301-darwin-amd64.zip
+62f82b70baa91413dd2e2e1b7cc7092dcb8ab5f38344f5dc0a4c53425b4dd9bf  Sonar-0.4.9-alpha.website-auto-release-syn.706e301-darwin-arm64.zip
+f603fe746f134b91dc9cb5f3be5cbeaafc0269f9c38ec880ced2b95beccd13bd  Sonar-0.4.9-alpha.website-auto-release-syn.706e301-windows-amd64.zip
+7f6184c894d8a64258b25683e1d4753a6fe31927608ae82f9cd098054328cb8e  Sonar-0.4.9-alpha.website-auto-release-syn.706e301-windows-arm64.zip
+b81efb48f1d81e3be55b56e611df42b9475762c519ef0b874eaf7323561bec8e  Sonar-0.4.9-alpha.website-auto-release-syn.706e301-windows-amd64-setup.exe
+c402518d90de7b52894710da804a44530afe5a783f61197a45e38971abff2bc4  Sonar-0.4.9-alpha.website-auto-release-syn.706e301-windows-arm64-setup.exe
+91be0218fefb60719ceb14836cf6354abc00fc765f27ebd052b239cfe6d0047e  sonar-0.4.9-alpha.website-auto-release-syn.706e301-linux-amd64.tar.gz
+a63a52d89a7c52a15bea0e9e218b904aa290f0c0267c22b825c4bfe58dfbaee5  sonar-0.4.9-alpha.website-auto-release-syn.706e301-linux-arm64.tar.gz
+0348a108a91f379005f37446d07fff01750cdebcfc4d604afaf8fccf2c49d26b  Sonar-0.4.9-alpha.website-auto-release-syn.706e301-android.apk

@@ -1,0 +1,11 @@
+3906f557094e7a01a04e714084eb11f366c3b0c1cd3fb77036c27cc1942b4166  Sonar-0.4.8-alpha.windows-shell-integratio.58ae885-darwin-amd64.dmg
+481e7d0fafc8d261fc7734ec64a182af8d11ddd8bc01b92686208653f092781e  Sonar-0.4.8-alpha.windows-shell-integratio.58ae885-darwin-arm64.dmg
+28a3a055d0a81e9e37036ca03ae3c9aaf54d93ea603e46f2248b3d0c72db0f8f  Sonar-0.4.8-alpha.windows-shell-integratio.58ae885-darwin-amd64.zip
+af566ad64659aa8d850ffe6a87f49c055e9bb186922a4a9309e2a45a35fbfd6d  Sonar-0.4.8-alpha.windows-shell-integratio.58ae885-darwin-arm64.zip
+5eeaef5e6618b75580367f59535b74b2c01b8743240adb20195e16393e1b463d  Sonar-0.4.8-alpha.windows-shell-integratio.58ae885-windows-amd64.zip
+7f100096ae632acf37994b60402850d809b714936f1e128224ea852b652bed22  Sonar-0.4.8-alpha.windows-shell-integratio.58ae885-windows-arm64.zip
+096e9a3c1201e93853054a89b538f9564a1619de77357b3a18a3ea1345a5a22f  Sonar-0.4.8-alpha.windows-shell-integratio.58ae885-windows-amd64-setup.exe
+c7ea8d4027b763ed8658b61fe7011b0835bb33007bce73012119ef526f4143fc  Sonar-0.4.8-alpha.windows-shell-integratio.58ae885-windows-arm64-setup.exe
+deecd51c7d0d0f478bc353aa1a54b0fa9eb3e1474a77ad5e94fa4f98c92847ac  sonar-0.4.8-alpha.windows-shell-integratio.58ae885-linux-amd64.tar.gz
+432d1c443b97aca80dc2487eef5eec7e8e3d00a994492d7c7c06765a770c7e59  sonar-0.4.8-alpha.windows-shell-integratio.58ae885-linux-arm64.tar.gz
+f9d5f56b34078fa5609e232fdbd80e4a3401d09efbe7edae136095dbaaa7f6f6  Sonar-0.4.8-alpha.windows-shell-integratio.58ae885-android.apk

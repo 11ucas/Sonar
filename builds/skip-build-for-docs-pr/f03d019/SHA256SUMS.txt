@@ -1,0 +1,9 @@
+24b73984fc0e4cc6b6c4c422a4f4c19c7dda655a0ce140578b4d3a1ee25eb1b7  Sonar-0.4.7-alpha.skip-build-for-docs-pr.f03d019-darwin-amd64.dmg
+d81ad29db054b3c429b2f8a0255284656c7a994f598e323f2c736fcf216aeb10  Sonar-0.4.7-alpha.skip-build-for-docs-pr.f03d019-darwin-arm64.dmg
+2f2cb4049c3e9fb68446e38da4afb4e5c5c4f01d3324ca94e9e0854e98c02569  Sonar-0.4.7-alpha.skip-build-for-docs-pr.f03d019-darwin-amd64.zip
+dedf5794766102917afbf08057b9c5df3f56405acb8677354681eee05da404bb  Sonar-0.4.7-alpha.skip-build-for-docs-pr.f03d019-darwin-arm64.zip
+f5858ef280c69a4b6343e9808a647d3986961cae8e0136f178b5ca432649abd3  Sonar-0.4.7-alpha.skip-build-for-docs-pr.f03d019-windows-amd64.zip
+371b7d5f647cad0f459d72daf0207f2e5b9c6c6c2a4bb9b73f5f07c518159d8d  Sonar-0.4.7-alpha.skip-build-for-docs-pr.f03d019-windows-arm64.zip
+17cd2894c32d556b233e1fedeac3d16408c9d9da48f2a48c0ea53c2c96c7f617  sonar-0.4.7-alpha.skip-build-for-docs-pr.f03d019-linux-amd64.tar.gz
+4332655effca87ae9358da97c509424ca156361e2a51b067dbf0b8150601992d  sonar-0.4.7-alpha.skip-build-for-docs-pr.f03d019-linux-arm64.tar.gz
+bfe4679bb3383e9853a70b961afe958b6f3e979a3af44c63d394a99bd986280b  Sonar-0.4.7-alpha.skip-build-for-docs-pr.f03d019-android.apk

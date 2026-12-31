@@ -1,0 +1,11 @@
+4f02db808e3198567cfcdc212d0f0f334ba5f557a2beaa61f1f49295011aa17c  Sonar-0.4.10-alpha.ios-testflight.9c499d5-darwin-amd64.dmg
+0d1f700741a9e6fbf84acfc376fcd4c9a06f69a00a473ec41a64ec189bcfbacb  Sonar-0.4.10-alpha.ios-testflight.9c499d5-darwin-arm64.dmg
+6e8ab4d1d230613babd291e59b941a2d99137da1b7cd25b9f907d15036891328  Sonar-0.4.10-alpha.ios-testflight.9c499d5-darwin-amd64.zip
+ae6531af9a4a77f028629ea97f80ff749cce16b704a2d76491e015dd5b3e583c  Sonar-0.4.10-alpha.ios-testflight.9c499d5-darwin-arm64.zip
+f748bf00dcf6e592e3bc79d040a7717b0b52d6626d4bbe78e93fdcfff075e0e6  Sonar-0.4.10-alpha.ios-testflight.9c499d5-windows-amd64.zip
+0f49d2d5c849fdaf3694041ec359fe4278ec9afe8c6c880941076ca86943345b  Sonar-0.4.10-alpha.ios-testflight.9c499d5-windows-arm64.zip
+9ee976faa465d51a1fc10ced211eafb8ba5bd70d08fa59d41d18b4b4bbb88e14  Sonar-0.4.10-alpha.ios-testflight.9c499d5-windows-amd64-setup.exe
+961724fee80604662cd07dde29455a80f0da153425ca07adcdf631bdc61a46f1  Sonar-0.4.10-alpha.ios-testflight.9c499d5-windows-arm64-setup.exe
+0f2a22e2592c06ab4f665f1815a77285b9c0db8fc851a085df73f3230a7595b2  sonar-0.4.10-alpha.ios-testflight.9c499d5-linux-amd64.tar.gz
+93c2fb2fbae9deb01cfe3e8a30e2081ee9d2c53c787915e1976bc7ad09435c56  sonar-0.4.10-alpha.ios-testflight.9c499d5-linux-arm64.tar.gz
+caa10df5f761eceadca49dfab49840eadfb8eb4552bb92c8b45b3177115ff28d  Sonar-0.4.10-alpha.ios-testflight.9c499d5-android.apk

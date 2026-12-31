@@ -1,0 +1,9 @@
+92063e8aab80027e4e893735e564790c07e5e35f5c0e85b09ded4141ca5a652d  Sonar-0.4.8-alpha.remote-favorites.80e3a92-darwin-amd64.dmg
+b9d846b62ef867fb05fe4deed7a0d73e94dd92ff89438244c1757dde16629d90  Sonar-0.4.8-alpha.remote-favorites.80e3a92-darwin-arm64.dmg
+ae78598d5f78fae416e5a9779257c8995c1bce35fd202c56e8fa024910ff4f6b  Sonar-0.4.8-alpha.remote-favorites.80e3a92-darwin-amd64.zip
+27ebee1b2ade31a05d97c26a9191d220f0e0de240e7e52653adcff5bb0da6626  Sonar-0.4.8-alpha.remote-favorites.80e3a92-darwin-arm64.zip
+9d84ef0d4a8decc75957b176096a8866aa5d21eb8f35588c30a0e0eb89b01f52  Sonar-0.4.8-alpha.remote-favorites.80e3a92-windows-amd64.zip
+bb649d67cee05c3002622655fa6ad819b6bbc4eaa83ba13ac34b039f4d6c02a4  Sonar-0.4.8-alpha.remote-favorites.80e3a92-windows-arm64.zip
+7d2347df2f05c8bb9ee78a88f618936629980bb8596d954e5e5ef024e0b79e5c  sonar-0.4.8-alpha.remote-favorites.80e3a92-linux-amd64.tar.gz
+26a6999de14c6e696779c6d8592781c0b9fde76302c13374fabbe02c2f7cdfc7  sonar-0.4.8-alpha.remote-favorites.80e3a92-linux-arm64.tar.gz
+6f789dea4acc9a07b3c63ca7f1ae8e158073dbcab7db3b38b766a5880c810831  Sonar-0.4.8-alpha.remote-favorites.80e3a92-android.apk

@@ -1,0 +1,11 @@
+edb3a6f1ff10b995676c2680d7aefd4e10e35c17ba82e20ac273f784aafc2078  Sonar-0.4.9-alpha.s3-external-link.27ae2c0-darwin-amd64.dmg
+3ac15ebd89ffd705dd8b84ec0205eb5e79bcfc764e9024d44293de8fbd020b10  Sonar-0.4.9-alpha.s3-external-link.27ae2c0-darwin-arm64.dmg
+033764a9d89081ffdff7074520faae7a74de6cccef5195cec80eb0bca56e6a13  Sonar-0.4.9-alpha.s3-external-link.27ae2c0-darwin-amd64.zip
+baddc6c2ef243258c5ee7d9238602886759d5647d8084251840bb172e7d6cf6e  Sonar-0.4.9-alpha.s3-external-link.27ae2c0-darwin-arm64.zip
+c8a3d3ee04671219910645214a4b29ffe2c5291e25a72c897624bc91075bbe9a  Sonar-0.4.9-alpha.s3-external-link.27ae2c0-windows-amd64.zip
+49019af2ed41117cc68cbf95f21c223256d3f48831744a71846c8e9cdecc14e1  Sonar-0.4.9-alpha.s3-external-link.27ae2c0-windows-arm64.zip
+304860b4d280b329179f48465370154c79e5c25eee4ab1c428214bfc5659154a  Sonar-0.4.9-alpha.s3-external-link.27ae2c0-windows-amd64-setup.exe
+efcd8806d23b31c0e12b38c67f07fd0ec7017ee4cb45d95573334f696d1dc6e5  Sonar-0.4.9-alpha.s3-external-link.27ae2c0-windows-arm64-setup.exe
+b263f036c7a87092271e8224b02272eb2607f266ea656d47b8299a1e10d50c6f  sonar-0.4.9-alpha.s3-external-link.27ae2c0-linux-amd64.tar.gz
+92d1b03edafcee8870b18f74b9039463943d54f5ded55806135ad2fae380fbe7  sonar-0.4.9-alpha.s3-external-link.27ae2c0-linux-arm64.tar.gz
+124bf03118fabf09cbd7876289fccd929a17d50f5bea8035078044683ef3e342  Sonar-0.4.9-alpha.s3-external-link.27ae2c0-android.apk

@@ -1,0 +1,11 @@
+12e8f7f76a18465f019dbffd9548b50f0db153b29c54679d3beb170e2c542bd9  Sonar-0.4.9-alpha.lan-direct.5bcb6ab-darwin-amd64.dmg
+90834190a2477f54af40641d7a92c02d720dd0ebe5712d5c974c2af1289711cc  Sonar-0.4.9-alpha.lan-direct.5bcb6ab-darwin-arm64.dmg
+e942deed002e71aceb46ff36585ae164f3733f19b08a6f76f8e4ddd5105af379  Sonar-0.4.9-alpha.lan-direct.5bcb6ab-darwin-amd64.zip
+ab27f91ea5ac05b058038963a765456f1ff448b2700c1c0e5a25d7dc3db85e80  Sonar-0.4.9-alpha.lan-direct.5bcb6ab-darwin-arm64.zip
+aa928b74f9d731d029b66708c1a4d64b736886a5cbb0ba419ec9ea71a0853f43  Sonar-0.4.9-alpha.lan-direct.5bcb6ab-windows-amd64.zip
+8c2381a774b64c6a259ae5c7b5d031ffe9af2d029bc1d119ba44d933efe641c2  Sonar-0.4.9-alpha.lan-direct.5bcb6ab-windows-arm64.zip
+b50fea35048f41f68b9809da8191688b4912e18c65be736390cb31b0edf6d629  Sonar-0.4.9-alpha.lan-direct.5bcb6ab-windows-amd64-setup.exe
+41ed924d037e16c819ec2826246a0f35430e85bcc4557b5cd8981e20a5585a47  Sonar-0.4.9-alpha.lan-direct.5bcb6ab-windows-arm64-setup.exe
+9108b25e69e62781038d9262ecf25d3555393c5ea188ab94604e29f205bf6e58  sonar-0.4.9-alpha.lan-direct.5bcb6ab-linux-amd64.tar.gz
+1bda264986f8343af01139de310abee16e754399f3394cc42d89c58e8f37de0a  sonar-0.4.9-alpha.lan-direct.5bcb6ab-linux-arm64.tar.gz
+4629a265b3a25ffb000b6bf6253befa0316bc2c9827cfeeabfc2503f01fe5087  Sonar-0.4.9-alpha.lan-direct.5bcb6ab-android.apk

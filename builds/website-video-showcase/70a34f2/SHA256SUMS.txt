@@ -1,0 +1,9 @@
+36f6cd13d8ca8af094761ce14d3b7d26982916099e7a6acd48bcf20eb41ad2b4  Sonar-0.4.8-alpha.website-video-showcase.70a34f2-darwin-amd64.dmg
+5927370919f93be3d9cfe0916d33ba74804f5a0df5628a5ea6e7a9ca616ac3f6  Sonar-0.4.8-alpha.website-video-showcase.70a34f2-darwin-arm64.dmg
+203b51b5f456e5890ed75b217c4baf89b321a88fcb4a12cbc2d4a218b03a4365  Sonar-0.4.8-alpha.website-video-showcase.70a34f2-darwin-amd64.zip
+b0426d3188da92d098345e54a9643b2e82d138281dc258e93e0bc15097e49b69  Sonar-0.4.8-alpha.website-video-showcase.70a34f2-darwin-arm64.zip
+c8409cfa77f6cdac9d9984d3ed50b9096481fa5917db3265ab96a213d2924a8d  Sonar-0.4.8-alpha.website-video-showcase.70a34f2-windows-amd64.zip
+06fd903840b9a9c5a6d79b7f778da8c76e346c6bda6949abc4435096b0320ce0  Sonar-0.4.8-alpha.website-video-showcase.70a34f2-windows-arm64.zip
+06dac21c18ad12f562be341a4142a290379554016f70f96a27185c7769f582ab  sonar-0.4.8-alpha.website-video-showcase.70a34f2-linux-amd64.tar.gz
+b445035fd3074a83c4a687b2c6689cab4236ba2f83c7be7c40b1ba7395f66a26  sonar-0.4.8-alpha.website-video-showcase.70a34f2-linux-arm64.tar.gz
+e510a7e7f67c8d82a1abc56a4bc968351a437301668b12707deec116705e13ec  Sonar-0.4.8-alpha.website-video-showcase.70a34f2-android.apk

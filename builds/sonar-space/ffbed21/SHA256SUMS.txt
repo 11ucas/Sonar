@@ -1,0 +1,9 @@
+7fe0cf633e3ed60adde589ef80487146429b0f39288efa96cf3b7634e2607d2c  Sonar-0.4.7-alpha.sonar-space.ffbed21-darwin-amd64.dmg
+071269bbbaba56c0730408e7f0e3c468b473e15fe58b3136e51057bf93f5a7e0  Sonar-0.4.7-alpha.sonar-space.ffbed21-darwin-arm64.dmg
+103080744fe8dde56d9b1b685154486b733ca80a2a73a40da76d6325688b7a6e  Sonar-0.4.7-alpha.sonar-space.ffbed21-darwin-amd64.zip
+95921206d823ec4d958d9df2a00a19989e2e15ae7e01c9ab61a4560126e9dd4c  Sonar-0.4.7-alpha.sonar-space.ffbed21-darwin-arm64.zip
+47a89d96ad59cd7594d88452332b424b755c06de6f3f3eb27fda91037aae19be  Sonar-0.4.7-alpha.sonar-space.ffbed21-windows-amd64.zip
+0d223128ed61a31b61d4914a465f00e789dacb0a4c3e98a107b5831e8a67ce3b  Sonar-0.4.7-alpha.sonar-space.ffbed21-windows-arm64.zip
+bfa0e0965cb58b333804f86cec752c847e710fd5835aa667c9acc065adaaf83c  sonar-0.4.7-alpha.sonar-space.ffbed21-linux-amd64.tar.gz
+96a3c82b78b8fc1165ec6b502a1e69f2550f8e0202da4ac0a933d1917ef65bcc  sonar-0.4.7-alpha.sonar-space.ffbed21-linux-arm64.tar.gz
+63a48356d5d874c5f17db86e1b79c1f3ed38b109835f0514afee47ace0e4b39e  Sonar-0.4.7-alpha.sonar-space.ffbed21-android.apk

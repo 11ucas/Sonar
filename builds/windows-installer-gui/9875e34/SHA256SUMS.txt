@@ -1,0 +1,11 @@
+25efb14ec14bb6b136d0f157bbca278ecc015c5450da93648f442343ea9bcb21  Sonar-0.4.8-alpha.windows-installer-gui.9875e34-darwin-amd64.dmg
+a61631c57bf390de5914ae5f438d1224ac8b7b40fb9d995e279aed798db08bd4  Sonar-0.4.8-alpha.windows-installer-gui.9875e34-darwin-arm64.dmg
+08b15eacbcbdbb8a74cd55cde71904d87e0f84fea39ae6e85750fe8a29ea330d  Sonar-0.4.8-alpha.windows-installer-gui.9875e34-darwin-amd64.zip
+53f20e8d56c7f5ef575ce6f96b958039af172b30d8c8a758457e17855500e5e2  Sonar-0.4.8-alpha.windows-installer-gui.9875e34-darwin-arm64.zip
+0002a7c1b0a7101179ca9fce25f9d102059a187ea1833b4b58649a7e7a88b19d  Sonar-0.4.8-alpha.windows-installer-gui.9875e34-windows-amd64.zip
+15d79819147b53c8e868393ff651b58cf3039bcb31925469d890e79a21a36e8b  Sonar-0.4.8-alpha.windows-installer-gui.9875e34-windows-arm64.zip
+ed1fe3b872e2fe23ffb2073d30f55e94063b8c38ab42502b460494c63b8c2bfa  Sonar-0.4.8-alpha.windows-installer-gui.9875e34-windows-amd64-setup.exe
+55df63b8b5017c3a57e781e37c498922a65a6dcff19ff8aaf8d44ea4f1964e00  Sonar-0.4.8-alpha.windows-installer-gui.9875e34-windows-arm64-setup.exe
+cc82296daa18bda7aa1fc345ccae957e91d6dbbbf44225904c654b3efb2ee5af  sonar-0.4.8-alpha.windows-installer-gui.9875e34-linux-amd64.tar.gz
+0345b8ed626fa3d62bf4755c6791fa95ae17c13fa296d6e42543c53fefcc7be4  sonar-0.4.8-alpha.windows-installer-gui.9875e34-linux-arm64.tar.gz
+aa7a83e32ed18e5cb5e51b323e5b39830f967b812c65697ad98fdead15196686  Sonar-0.4.8-alpha.windows-installer-gui.9875e34-android.apk

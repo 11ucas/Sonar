@@ -1,0 +1,10 @@
+8bb16fe8ec84058dc986aa5fef1069d4f985a2f85a92822572b67d7f734e35d5  Sonar-0.4.10-alpha.mount-final-verification.f9f3192-darwin-arm64.dmg
+ad3a600db1d29cbc263991937c084efd4c3ce4a20b1ee732432458faaa93a7aa  Sonar-0.4.10-alpha.mount-final-verification.f9f3192-darwin-arm64.zip
+a7665b0a794f940454ba97059210aa4231141275f618166c3876fb23e7a893a8  Sonar-0.4.10-alpha.mount-final-verification.f9f3192-darwin-amd64.dmg
+d40ecf4e27bb1d1165d4c391d838c8df2bd0b10f9d5a633453e84277858175f2  Sonar-0.4.10-alpha.mount-final-verification.f9f3192-darwin-amd64.zip
+6e117e2b70104e2a66f4fd751fee1db7c65b8324b1b80983e54105ffe28e0641  sonar-0.4.10-alpha.mount-final-verification.f9f3192-linux-amd64.tar.gz
+311b06ea2c6c5be97ec236848db6746a587b3deb9c6e20d4c94fc2ef3a22e36b  sonar-0.4.10-alpha.mount-final-verification.f9f3192-linux-arm64.tar.gz
+3766e1a1e48764bb4b09fa475785dd0f15e309eb69bf8b61d9198c8c6c9276ca  Sonar-0.4.10-alpha.mount-final-verification.f9f3192-windows-amd64-setup.exe
+d8ce4e1061e962e1d924d9d2d1330d2830c07d017a65f66042c11d395351685e  Sonar-0.4.10-alpha.mount-final-verification.f9f3192-windows-arm64-setup.exe
+5b457b59212b460cd9df05d341a5adf4fa12b558f403fab0c5db23c2c30a520d  Sonar-0.4.10-alpha.mount-final-verification.f9f3192-windows-amd64.zip
+9eb9c64a8e76bbb3390a52eafd900cb7e29d2ca71370030cbe34bd08eb39a65a  Sonar-0.4.10-alpha.mount-final-verification.f9f3192-windows-arm64.zip

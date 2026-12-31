@@ -1,0 +1,11 @@
+8c1cb20982548f67563503ffb22735459a67875a520aa8d63ebceddc1d2659bb  Sonar-0.4.9-alpha.macos-developer-id-signi.9173f29-darwin-amd64.dmg
+86796f260651eac6552c46a2101b07011c52ed5ccc4fdacdff0444f5943ad391  Sonar-0.4.9-alpha.macos-developer-id-signi.9173f29-darwin-arm64.dmg
+535146f8986fb96107dd621509f1c062bfaaf828d3d2924fe6019d23e779aba9  Sonar-0.4.9-alpha.macos-developer-id-signi.9173f29-darwin-amd64.zip
+d10ff3991de598f1ab288b44cae802833778df3abb70ba58d328cb21d7e9ddd2  Sonar-0.4.9-alpha.macos-developer-id-signi.9173f29-darwin-arm64.zip
+3b51266bbda8c267f14fa948524bc674df8239768a50f3b60f5b1fe26f53568d  Sonar-0.4.9-alpha.macos-developer-id-signi.9173f29-windows-amd64.zip
+2f3c253bc82551b166cd06a7e96c7869c378c2329f3dff6c8fd7ea431d5ab562  Sonar-0.4.9-alpha.macos-developer-id-signi.9173f29-windows-arm64.zip
+f97f62a5247f64148ce60bc01e2ec6e2ab1073dcb19ec3467dc9cc6263bc724e  Sonar-0.4.9-alpha.macos-developer-id-signi.9173f29-windows-amd64-setup.exe
+d843b9187126a66782591dda3d61d74f41607b4c532e86598b67b589e38bb1a1  Sonar-0.4.9-alpha.macos-developer-id-signi.9173f29-windows-arm64-setup.exe
+c41287023d551585b1f61cb771fe5975ee836d90e303f4465fae0e7429c40456  sonar-0.4.9-alpha.macos-developer-id-signi.9173f29-linux-amd64.tar.gz
+2a067022f9187be7a43d157607af06dbf37d31572d219403ce15f6a4cb325af6  sonar-0.4.9-alpha.macos-developer-id-signi.9173f29-linux-arm64.tar.gz
+ecc31924332ac6dc43ac8f247ac43e3b83bc3bdff41ef348e1d59b224eba273c  Sonar-0.4.9-alpha.macos-developer-id-signi.9173f29-android.apk

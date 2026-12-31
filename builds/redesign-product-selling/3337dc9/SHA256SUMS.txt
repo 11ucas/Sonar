@@ -1,0 +1,11 @@
+c1b8c62781b8ef9d2969c14db2685b054342b6d15778ce810ebb2abc87ecd2e0  Sonar-0.4.9-alpha.redesign-product-selling.3337dc9-darwin-amd64.dmg
+e04df2898c375f1ee25db5d9ce771894eddd808c052cb39ff357e2c52b7de8f6  Sonar-0.4.9-alpha.redesign-product-selling.3337dc9-darwin-arm64.dmg
+f78d819401887065fc25e29c25af46fd204bd5a6cdb9e41fbce97fd2232f276a  Sonar-0.4.9-alpha.redesign-product-selling.3337dc9-darwin-amd64.zip
+583aa94200f844f67521cbf45c83c1f7a5d9056968ca53349a60a19b95682038  Sonar-0.4.9-alpha.redesign-product-selling.3337dc9-darwin-arm64.zip
+f89a35dc4702ca4556d68f340694446ba1b6565ea4e9dcf39d6c6b797627801d  Sonar-0.4.9-alpha.redesign-product-selling.3337dc9-windows-amd64.zip
+e9797af3971d01eafe1671e510add6d4581a8d7370b400f292a66a29e241b1e6  Sonar-0.4.9-alpha.redesign-product-selling.3337dc9-windows-arm64.zip
+402ce5a1d417c181c7a9d3e0e47656d04b10d7a98528a76d0c0d716dd6b1f2a9  Sonar-0.4.9-alpha.redesign-product-selling.3337dc9-windows-amd64-setup.exe
+7aa1ba7ddef6a8f0ceb9e3f30f93564d97150cef54564d60df8e64943a1403e1  Sonar-0.4.9-alpha.redesign-product-selling.3337dc9-windows-arm64-setup.exe
+3ac049a8c7972ee6ea8d93093daab13c3033ac05d50b95f3a5b2af7d2647d481  sonar-0.4.9-alpha.redesign-product-selling.3337dc9-linux-amd64.tar.gz
+789c3581444cddfe6f1e8fb32d2ac45fcbf185d4ec46d3338c44008af859d57f  sonar-0.4.9-alpha.redesign-product-selling.3337dc9-linux-arm64.tar.gz
+0cd606e039664cd908bcdbf6cd2983b2ac67ab7c2b7d659d0a1708e454f4566a  Sonar-0.4.9-alpha.redesign-product-selling.3337dc9-android.apk

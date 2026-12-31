@@ -1,0 +1,9 @@
+a5eb94835a849f05f008dcca92532c64fa4f1c9448be024f7dfa71d3dc8425cc  Sonar-0.4.8-alpha.pane-empty-fallback.76d98ad-darwin-amd64.dmg
+d85b329fbf8fd1c7ac02ce350d13f7a5a1e195017c53a735faf423855a7f0b96  Sonar-0.4.8-alpha.pane-empty-fallback.76d98ad-darwin-arm64.dmg
+6a848048da93738677181962f00a25dc59427d3591209020853fc39fa45f1cb5  Sonar-0.4.8-alpha.pane-empty-fallback.76d98ad-darwin-amd64.zip
+7feeeed94098df23fdb65a3f8fd215eeb55f12937838262c32c89dc3236f567b  Sonar-0.4.8-alpha.pane-empty-fallback.76d98ad-darwin-arm64.zip
+a36bcda7e4226dfa31d8dbd28dd42ffb63c412a4171b991b706be8b04107248b  Sonar-0.4.8-alpha.pane-empty-fallback.76d98ad-windows-amd64.zip
+08a37283f84368aed9473d18054de0a2457e19f06c618a1d39b9a24d38412d39  Sonar-0.4.8-alpha.pane-empty-fallback.76d98ad-windows-arm64.zip
+6add9ca8cb80bc06e242fc82187a14098f4dd476b28c4143298f2a4caaeea3f3  sonar-0.4.8-alpha.pane-empty-fallback.76d98ad-linux-amd64.tar.gz
+736bca70a4c3a4e61b991aad240a54cdb546f7b3f9c0b09e16ba899a0109d0ae  sonar-0.4.8-alpha.pane-empty-fallback.76d98ad-linux-arm64.tar.gz
+090a8fde71fe23f7d95aebc0aa64c9ecc5daa3391a448895865dfbaa3b51ed8f  Sonar-0.4.8-alpha.pane-empty-fallback.76d98ad-android.apk

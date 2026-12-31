@@ -1,0 +1,11 @@
+6195789489c1afef27b01fca9c57d729ec98f57943bc947ce7f7fd4faa20e370  Sonar-0.4.9-alpha.android-app-update.82dab82-darwin-amd64.dmg
+35cc7661656d2c39372ccf1f01c2864038f093abac3cb2667498438bddab8fd8  Sonar-0.4.9-alpha.android-app-update.82dab82-darwin-arm64.dmg
+b115154d81d00324bd08deb7ebb745a1bff2bd41258b027e413d114b0c45a221  Sonar-0.4.9-alpha.android-app-update.82dab82-darwin-amd64.zip
+c2ed403bcfc3b7c590ead2bdd5526b99e096bb30b3b255406186652a3f529ab1  Sonar-0.4.9-alpha.android-app-update.82dab82-darwin-arm64.zip
+43904bb8aa12cfb9560d33a5b675cd92e3b2339e85cae71da5ee7782ce2ba503  Sonar-0.4.9-alpha.android-app-update.82dab82-windows-amd64.zip
+f65455acffcefae695b50d01898c1172ede11e969e9712b9be11f2724dbb4e82  Sonar-0.4.9-alpha.android-app-update.82dab82-windows-arm64.zip
+4b60363610a2faddc1400022cc94c53d0d0829d8e5fb7f7498fdb0afc241b4e9  Sonar-0.4.9-alpha.android-app-update.82dab82-windows-amd64-setup.exe
+43591b31bdf736d39c2ce3016d2c7c56700aecb1c3600a97224d8670ae7c7c26  Sonar-0.4.9-alpha.android-app-update.82dab82-windows-arm64-setup.exe
+e0a33636439d904d39ad8af0debf515e653b9df66627844715ccdc63aac6e9f8  sonar-0.4.9-alpha.android-app-update.82dab82-linux-amd64.tar.gz
+69d0f6589022781ed962e4dae4b7175bcaa700cbeab405ffca16f00ebbf4451c  sonar-0.4.9-alpha.android-app-update.82dab82-linux-arm64.tar.gz
+2e07ac744cc12765638b5a7b5bd2f089e9e1926664f6a5c20be60bc7e86d1430  Sonar-0.4.9-alpha.android-app-update.82dab82-android.apk

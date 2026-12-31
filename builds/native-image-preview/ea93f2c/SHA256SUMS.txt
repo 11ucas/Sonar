@@ -1,0 +1,4 @@
+00c14a9fcb5f25b200cf384be583b3e1ddf6acea05a1f7f62d0294eda72ad807  Sonar-0.4.10-alpha.native-image-preview.ea93f2c-darwin-arm64.dmg
+eba74286273b676c5a7a34dfedca0a0638070b50ceef09e3505f6595be15c3ef  Sonar-0.4.10-alpha.native-image-preview.ea93f2c-darwin-arm64.zip
+81f9391ccb36ed1365f1c5086f2a383cf3293f3d934c5d53d3219ce828ea7e90  Sonar-0.4.10-alpha.native-image-preview.ea93f2c-darwin-amd64.dmg
+67bd347ec0c8e7f0e99a9615f6dbf4412f57fd7352a155dd95a96d222acc20b8  Sonar-0.4.10-alpha.native-image-preview.ea93f2c-darwin-amd64.zip

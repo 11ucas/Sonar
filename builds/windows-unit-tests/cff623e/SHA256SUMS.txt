@@ -1,0 +1,11 @@
+cba956fe809a6d7929c32172917d41fd4d347885df5f204e7e5115efa25ffc80  Sonar-0.4.10-alpha.windows-unit-tests.cff623e-darwin-amd64.dmg
+a133a6cd43eb293866b86e53fcc010fdf282d3584a6a16efdc15683070085783  Sonar-0.4.10-alpha.windows-unit-tests.cff623e-darwin-arm64.dmg
+62dd2ee0c1233f7b9132c2f18b924a2ea91422d774239c9c3cad8db1f4853659  Sonar-0.4.10-alpha.windows-unit-tests.cff623e-darwin-amd64.zip
+915622fb244871624895fb871ab85df7047d57efe4371f176c95fce100b56a9b  Sonar-0.4.10-alpha.windows-unit-tests.cff623e-darwin-arm64.zip
+778c06f855230655285e5bd1c16a073406edd61cd6e2cd106080cbea6a2b24c1  Sonar-0.4.10-alpha.windows-unit-tests.cff623e-windows-amd64.zip
+2f97d47be12b2c51bffd8abfd96741c662058efa7fa23626778b39158cd10d25  Sonar-0.4.10-alpha.windows-unit-tests.cff623e-windows-arm64.zip
+b9b7b9ca5adde0d2de256dcf99bfda7083537d51c5dcd2d20e7766899528fff5  Sonar-0.4.10-alpha.windows-unit-tests.cff623e-windows-amd64-setup.exe
+35d83e4d23d0ca795881e87488f866fe34bd8bbabd8a6295213711d8d79e99b7  Sonar-0.4.10-alpha.windows-unit-tests.cff623e-windows-arm64-setup.exe
+a9bc05ab5199772a250f24745d99fa1dd55a3a87e44812e9b78d1b924be3f947  sonar-0.4.10-alpha.windows-unit-tests.cff623e-linux-amd64.tar.gz
+048d5a45005a08de293d9f65fce55f579a7b3e7a91d52c2ea62358d19bf11f8d  sonar-0.4.10-alpha.windows-unit-tests.cff623e-linux-arm64.tar.gz
+263d16ef0d55455febdcdf9df5d710c47b40ba6f7b5d8e86355a01c6bff34343  Sonar-0.4.10-alpha.windows-unit-tests.cff623e-android.apk

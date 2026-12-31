@@ -1,0 +1,11 @@
+a528d990ff15c49a4c78c0bc29dcefb11cc25a32e12c888936bb686bf0165a62  Sonar-0.4.9-alpha.pages-alpha-stage-path.22d8dec-darwin-amd64.dmg
+0e6e139c3912b26f9f3a8e0e1a9608cd7fa9823b494dcb3070d1f97309e50862  Sonar-0.4.9-alpha.pages-alpha-stage-path.22d8dec-darwin-arm64.dmg
+2947509d630cd172eca3b80afe6d4b0436c62d3b27252fd324bf73b19b302172  Sonar-0.4.9-alpha.pages-alpha-stage-path.22d8dec-darwin-amd64.zip
+d853d1d65b1833c44ce45abff9b44bbcb93e3ca79eb477e36b5ede0b52ec886e  Sonar-0.4.9-alpha.pages-alpha-stage-path.22d8dec-darwin-arm64.zip
+59ab04e41d1b6271dd3b719f7944272d81cc3f94992b8eecb74e5c97a1381f65  Sonar-0.4.9-alpha.pages-alpha-stage-path.22d8dec-windows-amd64.zip
+0709f249669ad35b6a5d01102fa9b0344122f66f7c1cc3c2bae5f59c04d8ba92  Sonar-0.4.9-alpha.pages-alpha-stage-path.22d8dec-windows-arm64.zip
+b9d3a7ede502a407520931e3730c4fa50a2d18d88b61aad8fb4cd900616400a9  Sonar-0.4.9-alpha.pages-alpha-stage-path.22d8dec-windows-amd64-setup.exe
+49363a976fd3c5e6c34e81e26fbe15c1ea034184379708454101090c027c9d49  Sonar-0.4.9-alpha.pages-alpha-stage-path.22d8dec-windows-arm64-setup.exe
+5caa763917dbe1420f4da56f098ea5aecd656d9f637eaf5992cbeaa1335d3966  sonar-0.4.9-alpha.pages-alpha-stage-path.22d8dec-linux-amd64.tar.gz
+86483495cce03e86eabb6fa1ea9346d68c970741018faf2d5dacd693f7eabc43  sonar-0.4.9-alpha.pages-alpha-stage-path.22d8dec-linux-arm64.tar.gz
+d3abb067325a86a1ee1e1d8f319a020b9112b58a158e3ced26d1edbb1c53f71f  Sonar-0.4.9-alpha.pages-alpha-stage-path.22d8dec-android.apk
