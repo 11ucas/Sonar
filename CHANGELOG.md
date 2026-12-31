@@ -1,5 +1,29 @@
 # 更新日志
 
+## v0.4.12
+
+### [#606](https://github.com/11ucas/Sonar/issues/606)
+
+修复每日发版 CI 剩余卡点：缩短 macOS Runner 占用并规避 hdiutil / Windows 偶发失败。
+
+Release Gate 与正式版发布共享 macOS 并发互斥，iOS 按需构建单个切片，macOS E2E 跳过多余的 `.zip`/`.dmg` 打包并对瞬时 `hdiutil` 占用退避重试；修复 Windows 同步测试轮询与历史快照竞态，放宽每日发版等待窗口，并在超时或流水线已被新提交取代时正确提示。
+
+### [#596](https://github.com/11ucas/Sonar/issues/596)
+
+并行解压无路径冲突的 ZIP 压缩包，显著提升包含大量小文件的压缩包解压速度。
+
+加密压缩包、存在路径冲突的压缩包以及 7Z、RAR 等格式继续使用串行解压，安全校验与大小上限保持不变。
+
+### [#597](https://github.com/11ucas/Sonar/issues/597)
+
+并行优化大目录永久删除，提升大量文件清理速度并兼顾只读文件、符号链接与占用重试。
+
+### [#582](https://github.com/11ucas/Sonar/issues/582)
+
+优化 ZIP、7Z、RAR 解压性能：在目标目录同卷暂存后直接重命名发布，目标已存在时按项移动合并，避免逐文件二次复制。
+
+10,000 项 ZIP 解压明显更快；密码错误或解压失败时仍不会污染目标目录。
+
 ## v0.4.11
 
 ### [#578](https://github.com/11ucas/Sonar/issues/578)
