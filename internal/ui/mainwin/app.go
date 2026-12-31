@@ -2925,18 +2925,46 @@ func (a *App) applyFilterAndSort(t *Tab) {
 		t.galleryFilterActive = activeQuery
 	}
 
-	out := make([]provider.Entry, 0, len(t.Entries))
-	for _, e := range t.Entries {
-		if !a.tabShowHidden(t) && e.IsHidden && q == "" {
-			continue
+	defaultSort := t.SortField == SortName && !t.SortDesc
+	showHidden := a.tabShowHidden(t)
+	needFilter := q != ""
+	if !needFilter && !showHidden {
+		for i := range t.Entries {
+			if t.Entries[i].IsHidden {
+				needFilter = true
+				break
+			}
 		}
-		if q != "" && !a.entryMatchesFilter(e, q) {
-			continue
-		}
-		out = append(out, e)
 	}
-
-	a.sortEntries(out, t.SortField, t.SortDesc)
+	var out []provider.Entry
+	if !needFilter && defaultSort {
+		// Default listing order already matches the default sort and nothing
+		// needs filtering: share the entries backing array instead of copying
+		// the whole slice. Sort in place only when provider order differs
+		// (for example localized display names or synthetic entries).
+		if !a.entriesSortedDefaultName(t.Entries) {
+			a.sortEntries(t.Entries, SortName, false)
+		}
+		out = t.Entries
+	} else {
+		out = make([]provider.Entry, 0, len(t.Entries))
+		for _, e := range t.Entries {
+			if !showHidden && e.IsHidden && q == "" {
+				continue
+			}
+			if q != "" && !a.entryMatchesFilter(e, q) {
+				continue
+			}
+			out = append(out, e)
+		}
+		if defaultSort {
+			if !a.entriesSortedDefaultName(out) {
+				a.sortEntries(out, t.SortField, t.SortDesc)
+			}
+		} else {
+			a.sortEntries(out, t.SortField, t.SortDesc)
+		}
+	}
 
 	t.Filtered = out
 	a.syncDirSizeScopes()

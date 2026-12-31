@@ -647,24 +647,16 @@ func (a *App) sortEntries(out []provider.Entry, sortField SortField, sortDesc bo
 		return
 	}
 	idx := make([]int, n)
-	rawLower := make([]string, n)
-	dispLower := make([]string, n)
+	for i := range idx {
+		idx[i] = i
+	}
 	var sizes []int64
 	var sizeKnown []bool
 	if sortField == SortSize {
 		sizes = make([]int64, n)
 		sizeKnown = make([]bool, n)
-	}
-	for i := range out {
-		idx[i] = i
-		e := &out[i]
-		raw := strings.ToLower(e.Name)
-		rawLower[i] = raw
-		dispLower[i] = raw
-		if disp := a.entryDisplayName(*e); disp != e.Name {
-			dispLower[i] = strings.ToLower(disp)
-		}
-		if sortField == SortSize {
+		for i := range out {
+			e := &out[i]
 			if e.IsDir {
 				sizes[i], sizeKnown[i] = a.entryDisplaySize(*e)
 			} else {
@@ -672,11 +664,9 @@ func (a *App) sortEntries(out []provider.Entry, sortField SortField, sortDesc bo
 			}
 		}
 	}
+	keys := buildEntrySortKeys(a, out)
 	compareName := func(x, y int) bool {
-		if dispLower[x] != dispLower[y] {
-			return dispLower[x] < dispLower[y]
-		}
-		return rawLower[x] < rawLower[y]
+		return keys.compareName(x, y)
 	}
 	sort.SliceStable(idx, func(i, j int) bool {
 		x, y := idx[i], idx[j]
