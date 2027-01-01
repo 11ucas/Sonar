@@ -55,4 +55,39 @@ if SONAR_HDIUTIL_MAX_ATTEMPTS=3 hdiutil_retry verify /tmp/test.dmg >"$TMP/out" 2
 fi
 [[ "$(wc -l < "$HDIUTIL_CALLS" | tr -d ' ')" == "3" ]] || fail "expected 3 attempts before giving up, got: $(cat "$HDIUTIL_CALLS")"
 
+# hdiutil_with_lock serializes concurrent critical sections.
+LOCK_DIR="$TMP/lock/hdiutil.lock"
+ACTIVE_MARKER="$TMP/active-lock"
+OVERLAP_MARKER="$TMP/overlap-detected"
+rm -f "$ACTIVE_MARKER" "$OVERLAP_MARKER"
+
+run_locked_worker() {
+  local name="$1"
+  SONAR_HDIUTIL_LOCK_DIR="$LOCK_DIR" SONAR_HDIUTIL_LOCK_POLL_DELAY=0.05 hdiutil_with_lock bash -c '
+    if [[ -f "$1" ]]; then
+      echo overlap > "$2"
+      exit 1
+    fi
+    echo "$3" > "$1"
+    sleep 0.15
+    rm -f "$1"
+  ' _ "$ACTIVE_MARKER" "$OVERLAP_MARKER" "$name"
+}
+
+run_locked_worker a &
+pid_a=$!
+run_locked_worker b &
+pid_b=$!
+wait "$pid_a" || fail "locked worker a failed"
+wait "$pid_b" || fail "locked worker b failed"
+[[ ! -f "$OVERLAP_MARKER" ]] || fail "hdiutil_with_lock allowed overlapping critical sections"
+[[ ! -d "$LOCK_DIR" ]] || fail "hdiutil_with_lock left lock dir behind"
+
+# hdiutil_with_lock reclaims a stale lock left by an exited process.
+mkdir -p "$LOCK_DIR"
+printf '999999\n' > "$LOCK_DIR/pid"
+SONAR_HDIUTIL_LOCK_DIR="$LOCK_DIR" SONAR_HDIUTIL_LOCK_POLL_DELAY=0.05 hdiutil_with_lock true || \
+  fail "hdiutil_with_lock should reclaim stale lock"
+[[ ! -d "$LOCK_DIR" ]] || fail "hdiutil_with_lock should clean up reclaimed lock"
+
 echo "packaging/macos/hdiutil_test.sh: all checks passed"

@@ -90,8 +90,12 @@ make_run() {
 }
 
 add_job() {
-  local id="$1" name="$2" conclusion="$3"
-  printf '%s\t%s\n' "$name" "$conclusion" >> "$FAKE_GH_DIR/runs/$id/jobs"
+  local id="$1" name="$2" conclusion="$3" steps="${4:-}"
+  if [[ -n "$steps" ]]; then
+    printf '%s\t%s\t%s\n' "$name" "$conclusion" "$steps" >> "$FAKE_GH_DIR/runs/$id/jobs"
+  else
+    printf '%s\t%s\n' "$name" "$conclusion" >> "$FAKE_GH_DIR/runs/$id/jobs"
+  fi
 }
 
 # Transient stable release failure: macOS runner abandoned/cancelled, publish skipped.
@@ -149,6 +153,23 @@ fi
 make_run r_watch_stuck in_progress none 1
 if WORKFLOW_WATCH_MAX_ATTEMPTS=2 WORKFLOW_WATCH_RETRY_DELAY=0 wait_for_workflow_run_completed r_watch_stuck; then
   fail "wait_for_workflow_run_completed should fail when run stays in_progress"
+fi
+
+# Zero-step runner startup failure is classified as transient.
+make_run r_zero_step completed failure 1
+add_job r_zero_step "unit-tests / test-and-build" success 8
+add_job r_zero_step "unit-tests / macos-native-tags" failure 0
+add_job r_zero_step "unit-tests / pr-gate" failure 5
+if ! workflow_run_failure_is_transient r_zero_step; then
+  fail "zero-step failure should be treated as transient runner startup failure"
+fi
+
+# Real failure with executed steps must not be treated as transient.
+make_run r_real_steps completed failure 1
+add_job r_real_steps "unit-tests / test-and-build" failure 4
+add_job r_real_steps "unit-tests / macos-native-tags" cancelled 0
+if workflow_run_failure_is_transient r_real_steps; then
+  fail "failure with executed steps must not be treated as transient"
 fi
 
 echo "ok"

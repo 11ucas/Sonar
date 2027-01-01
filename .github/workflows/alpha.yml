@@ -177,7 +177,11 @@ jobs:
       branch: ${{ needs.prepare.outputs.branch }}
       pr_number: ${{ needs.prepare.outputs.pr_number }}
       platforms: ${{ needs.prepare.outputs.platforms }}
-      macos_concurrency_group: alpha-macos-${{ github.run_id }}
+      # Serialize on-demand Alpha macOS builds under a dedicated group so
+      # concurrent /alpha requests cannot flood the hosted macOS pool, while
+      # staying isolated from release-macos-runner so Alpha never evicts a
+      # queued Release Gate or stable Release.
+      macos_concurrency_group: alpha-macos-runner
     secrets: inherit
 
   notify-failure:

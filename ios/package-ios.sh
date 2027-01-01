@@ -86,7 +86,52 @@ fi
 : "${SONAR_APPSTORE_CONNECT_KEY_ID:?SONAR_APPSTORE_CONNECT_KEY_ID is required}"
 : "${SONAR_APPSTORE_CONNECT_ISSUER_ID:?SONAR_APPSTORE_CONNECT_ISSUER_ID is required}"
 
-xcrun altool --upload-app -t ios -f "${ipa}" \
-  --api-key "${SONAR_APPSTORE_CONNECT_KEY_ID}" \
-  --api-issuer "${SONAR_APPSTORE_CONNECT_ISSUER_ID}" \
-  --p8-file-path "${api_key_path}"
+altool_output_is_transient() {
+  local lower
+  lower="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  case "${lower}" in
+    *"timed out"*|*"timeout"*|*"nsurlerrordomain"*|*"connection reset"*|*"connection refused"*|*"could not connect"*|*"network"*|*"temporarily unavailable"*|*"service unavailable"*|*"internal server error"*|*"bad gateway"*|*"gateway timeout"*|*" 500"*|*" 502"*|*" 503"*|*" 504"*|*"try again"*|*"broken pipe"*|*"error 109"*|*"communication with the server"*|*"cannot connect"*)
+      return 0
+      ;;
+  esac
+  return 1
+}
+
+altool_max_attempts="${SONAR_ALTOOL_MAX_ATTEMPTS:-4}"
+altool_delay="${SONAR_ALTOOL_RETRY_DELAY:-15}"
+if ! [[ "${altool_max_attempts}" =~ ^[0-9]+$ ]] || [[ "${altool_max_attempts}" -lt 1 ]]; then
+  altool_max_attempts=4
+fi
+if ! [[ "${altool_delay}" =~ ^[0-9]+$ ]]; then
+  altool_delay=15
+fi
+
+altool_attempt=1
+while true; do
+  altool_out=""
+  altool_status=0
+  set +e
+  altool_out="$(xcrun altool --upload-app -t ios -f "${ipa}" \
+    --api-key "${SONAR_APPSTORE_CONNECT_KEY_ID}" \
+    --api-issuer "${SONAR_APPSTORE_CONNECT_ISSUER_ID}" \
+    --p8-file-path "${api_key_path}" 2>&1)"
+  altool_status=$?
+  set -e
+  if [[ "${altool_status}" -eq 0 ]]; then
+    [[ -z "${altool_out}" ]] || printf '%s\n' "${altool_out}"
+    break
+  fi
+  if [[ "${altool_attempt}" -ge "${altool_max_attempts}" ]] || ! altool_output_is_transient "${altool_out}"; then
+    [[ -z "${altool_out}" ]] || printf '%s\n' "${altool_out}" >&2
+    exit "${altool_status}"
+  fi
+  printf 'altool upload failed transiently (attempt %d/%d): %s\n' "${altool_attempt}" "${altool_max_attempts}" "${altool_out}" >&2
+  if [[ "${altool_delay}" -gt 0 ]]; then
+    sleep "${altool_delay}"
+    altool_delay=$((altool_delay * 2))
+    if [[ "${altool_delay}" -gt 60 ]]; then
+      altool_delay=60
+    fi
+  fi
+  altool_attempt=$((altool_attempt + 1))
+done

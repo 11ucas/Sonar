@@ -53,3 +53,51 @@ hdiutil_retry() {
     attempt=$((attempt + 1))
   done
 }
+
+# Serialize hdiutil critical sections across concurrent processes (such as
+# parallel arm64/amd64 macOS DMG creation) using an atomic mkdir lock when
+# SONAR_HDIUTIL_LOCK_DIR is set.
+hdiutil_with_lock() {
+  local lock_dir="${SONAR_HDIUTIL_LOCK_DIR:-}"
+  if [[ -z "$lock_dir" ]]; then
+    "$@"
+    return $?
+  fi
+
+  local timeout="${SONAR_HDIUTIL_LOCK_TIMEOUT:-300}"
+  local poll_delay="${SONAR_HDIUTIL_LOCK_POLL_DELAY:-1}"
+  local waited=0
+  local lock_parent
+  lock_parent="$(dirname "$lock_dir")"
+  mkdir -p "$lock_parent"
+
+  if ! [[ "$timeout" =~ ^[0-9]+$ ]] || [[ "$timeout" -lt 1 ]]; then
+    timeout=300
+  fi
+
+  while ! mkdir "$lock_dir" 2>/dev/null; do
+    if [[ -f "$lock_dir/pid" ]]; then
+      local owner_pid=""
+      owner_pid="$(cat "$lock_dir/pid" 2>/dev/null || true)"
+      if [[ "$owner_pid" =~ ^[0-9]+$ ]] && ! kill -0 "$owner_pid" 2>/dev/null; then
+        rm -rf "$lock_dir" 2>/dev/null || true
+        continue
+      fi
+    fi
+    if [[ "$waited" -ge "$timeout" ]]; then
+      echo "hdiutil_with_lock: timed out after ${timeout}s waiting for lock $lock_dir" >&2
+      return 1
+    fi
+    sleep "$poll_delay"
+    waited=$((waited + 1))
+  done
+
+  printf '%s\n' "$$" > "$lock_dir/pid" 2>/dev/null || true
+  local status=0
+  (
+    trap 'rm -rf "$lock_dir" 2>/dev/null || true' EXIT
+    "$@"
+  ) || status=$?
+  rm -rf "$lock_dir" 2>/dev/null || true
+  return "$status"
+}

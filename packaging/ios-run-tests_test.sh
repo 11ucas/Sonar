@@ -27,6 +27,7 @@ STUB
 cat > "$REPO/ios/build-core.sh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
+printf 'build-core\n' >> "${XCODE_LOG:?}"
 printf 'target=%s output=%s\n' "${SONAR_IOS_GOMOBILE_TARGET:-}" "${1:-}" > "${BUILD_CORE_LOG:?}"
 mkdir -p "${1:?}"
 STUB
@@ -100,5 +101,44 @@ run_case() {
 
 run_case arm64 iossimulator/arm64
 run_case x86_64 iossimulator/amd64
+
+# Normal run boots the simulator before running build-core.sh.
+boot_line="$(grep -n '^xcrun simctl boot SIM-123$' "$TMP/xcode.log" | head -n 1 | cut -d: -f1)"
+build_line="$(grep -n '^build-core$' "$TMP/xcode.log" | head -n 1 | cut -d: -f1)"
+[[ -n "$boot_line" && -n "$build_line" && "$boot_line" -lt "$build_line" ]] || \
+  fail "expected simulator boot before build-core.sh, got: $(cat "$TMP/xcode.log")"
+
+# --preboot selects the simulator, boots it, and exports SONAR_IOS_SIMULATOR_ID.
+: > "$TMP/xcode.log"
+: > "$TMP/github.env"
+(
+  export PATH="$BIN:$PATH"
+  export XCODE_LOG="$TMP/xcode.log"
+  export GITHUB_ENV="$TMP/github.env"
+  cd "$REPO"
+  ./packaging/ios-run-tests.sh --preboot > "$TMP/preboot.out" 2>&1
+) || { cat "$TMP/preboot.out" >&2; fail "--preboot should succeed"; }
+grep -q '^xcrun simctl boot SIM-123$' "$TMP/xcode.log" || fail "--preboot should boot simulator"
+grep -q '^SONAR_IOS_SIMULATOR_ID=SIM-123$' "$TMP/github.env" || fail "--preboot should export SONAR_IOS_SIMULATOR_ID"
+
+# Reusing SONAR_IOS_SIMULATOR_ID skips simctl list devices -j lookup.
+: > "$TMP/calls.log"
+: > "$TMP/build-core.log"
+: > "$TMP/xcode.log"
+(
+  export PATH="$BIN:$PATH"
+  export FAKE_UNAME_M="arm64"
+  export CALL_LOG="$TMP/calls.log"
+  export BUILD_CORE_LOG="$TMP/build-core.log"
+  export XCODE_LOG="$TMP/xcode.log"
+  export SONAR_IOS_SIMULATOR_ID="PREBOOT-999"
+  cd "$REPO"
+  ./packaging/ios-run-tests.sh > "$TMP/reuse.out" 2>&1
+) || { cat "$TMP/reuse.out" >&2; fail "reusing SONAR_IOS_SIMULATOR_ID should succeed"; }
+if grep -q 'simctl list devices available -j' "$TMP/xcode.log"; then
+  fail "reusing SONAR_IOS_SIMULATOR_ID should skip simulator JSON query"
+fi
+grep -q 'destination platform=iOS Simulator,id=PREBOOT-999' "$TMP/xcode.log" || \
+  fail "expected xcodebuild test to use PREBOOT-999"
 
 echo "packaging/ios-run-tests_test.sh: all checks passed"
