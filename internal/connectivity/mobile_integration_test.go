@@ -241,7 +241,8 @@ func mobileShareStatus(t *testing.T, app *mobile.Client) testMobileStatus {
 
 func waitMobileShare(t *testing.T, app *mobile.Client) {
 	t.Helper()
-	for range 100 {
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
 		if mobileShareStatus(t, app).State == "online" {
 			return
 		}

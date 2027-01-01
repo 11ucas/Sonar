@@ -230,6 +230,7 @@ func TestNextDailyOccurrence(t *testing.T) {
 func TestCreateValidationAndOverlap(t *testing.T) {
 	ctx := context.Background()
 	m, reg, _ := newTestManager(t, defaultTestOptions())
+	defer m.Close()
 	target := newTestTarget("t1", "Target One")
 	reg.Register(target)
 	srcA := t.TempDir()
