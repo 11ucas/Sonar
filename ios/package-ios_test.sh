@@ -18,6 +18,7 @@ cat > "$REPO/ios/build-core.sh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'build-core %s\n' "${1:-}" >> "${CALL_LOG:?}"
+printf '%s\n' "${SONAR_IOS_GOMOBILE_TARGET:-}" > "${CALL_LOG:?}.target"
 mkdir -p "${1:?}"
 printf 'built\n' > "${1}/.built"
 STUB
@@ -93,6 +94,7 @@ run_package() {
   mkdir -p "$TMP/work/asc"
   printf 'stub-key\n' > "$TMP/work/asc/AuthKey.p8"
   : > "$LOG"
+  rm -f "$LOG.target"
   (
     unset SONAR_IOS_SKIP_UPLOAD MARKETING_VERSION BUILD_NUMBER
     export PATH="$BIN:$PATH"
@@ -120,6 +122,8 @@ run_package MARKETING_VERSION="0.4.10-rc.36a2e99" BUILD_NUMBER=42
 first_call="$(head -n 1 "$LOG")"
 [[ "$first_call" == "build-core $REPO/ios/build/SonarCore.xcframework" ]] || \
   fail "expected build-core first, got: $first_call"
+[[ "$(cat "$LOG.target")" == "ios/arm64" ]] || \
+  fail "expected device-only gomobile target ios/arm64, got: $(cat "$LOG.target" 2>/dev/null || true)"
 archive_call="$(grep '^xcodebuild archive ' "$LOG" | head -n 1)"
 [[ -n "$archive_call" ]] || fail "xcodebuild archive was not called"
 [[ "$archive_call" == *"MARKETING_VERSION=0.4.10 "* ]] || \
@@ -136,6 +140,8 @@ assert_log "--p8-file-path $TMP/work/asc/AuthKey.p8" "unexpected API key path"
 
 # VERSION fallback and skip-upload mode.
 run_package SONAR_IOS_SKIP_UPLOAD=1 BUILD_NUMBER=7
+[[ "$(cat "$LOG.target")" == "ios/arm64" ]] || \
+  fail "expected device-only gomobile target ios/arm64 on skip-upload run"
 archive_call="$(grep '^xcodebuild archive ' "$LOG" | head -n 1)"
 [[ "$archive_call" == *"MARKETING_VERSION=0.4.10"* ]] || fail "VERSION fallback failed"
 if grep -q '^xcrun ' "$LOG"; then

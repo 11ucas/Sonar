@@ -105,6 +105,7 @@ func (a *App) loadMoreS3(t *Tab) {
 			}
 			selected, _ := a.selectedEntry(t)
 			t.Entries = appendNewEntries(t.Entries, page)
+			a.noteLargeDirectoryLoad(len(t.Entries))
 			t.s3Next = next
 			a.applyFilterAndSort(t)
 			if selected.Path != "" {

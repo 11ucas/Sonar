@@ -1566,18 +1566,33 @@ func (m *Manager) handleArchiveExtract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	isRemote := active.HostID != provider.LocalHostID
+	destDir := req.Dest
+	needsPicker := destDir == "" && (req.Mode == "pick" || isRemote)
+	if destDir == "" && !needsPicker {
+		if req.Inner == "" {
+			destDir = ResolveSiblingExtractDir(active.Path)
+		} else {
+			destDir = filepath.Dir(active.Path)
+		}
+	}
+
 	var res ArchiveExtractResult
 	var err error
-	var stage string
+	var stage *archiveExtractionStage
 	switch extractionFormat(localPath, active.Entry.Name) {
 	case fmtZip, fmt7z, fmtRar:
-		stage, err = os.MkdirTemp("", "sonar-extract-")
+		stageDest := destDir
+		if needsPicker {
+			stageDest = ""
+		}
+		stage, err = newArchiveExtractionStage(stageDest)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		defer os.RemoveAll(stage)
-		res, err = extractArchive(localPath, active.Entry.Name, req.Inner, stage, req.Password)
+		defer stage.cleanup()
+		res, err = extractArchive(localPath, active.Entry.Name, req.Inner, stage.dir, req.Password)
 		if err != nil {
 			var code string
 			switch {
@@ -1600,68 +1615,45 @@ func (m *Manager) handleArchiveExtract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	isRemote := active.HostID != provider.LocalHostID
-	destDir := req.Dest
-	if destDir == "" {
-		if req.Mode == "pick" || isRemote {
-			m.mu.RLock()
-			picker := m.onPickExtractDir
-			m.mu.RUnlock()
-			if picker == nil {
-				http.Error(w, "directory picker unavailable", http.StatusNotImplemented)
-				return
-			}
-			defaultDir := filepath.Dir(active.Path)
-			if isRemote {
-				if m.safeHomeDir != "" {
-					dl := filepath.Join(m.safeHomeDir, "Downloads")
-					if st, err := os.Stat(dl); err == nil && st.IsDir() {
-						defaultDir = dl
-					} else {
-						defaultDir = m.safeHomeDir
-					}
+	if needsPicker {
+		m.mu.RLock()
+		picker := m.onPickExtractDir
+		m.mu.RUnlock()
+		if picker == nil {
+			http.Error(w, "directory picker unavailable", http.StatusNotImplemented)
+			return
+		}
+		defaultDir := filepath.Dir(active.Path)
+		if isRemote {
+			if m.safeHomeDir != "" {
+				dl := filepath.Join(m.safeHomeDir, "Downloads")
+				if st, err := os.Stat(dl); err == nil && st.IsDir() {
+					defaultDir = dl
+				} else {
+					defaultDir = m.safeHomeDir
 				}
 			}
-			picked, chosen := picker(defaultDir, active.Entry.Name)
-			if !chosen || picked == "" {
-				w.Header().Set("Content-Type", "application/json; charset=utf-8")
-				_ = json.NewEncoder(w).Encode(map[string]any{"cancelled": true})
-				return
-			}
-			if req.Inner == "" {
-				destDir = ResolveSiblingExtractDir(filepath.Join(picked, active.Entry.Name))
-			} else {
-				destDir = picked
-			}
+		}
+		picked, chosen := picker(defaultDir, active.Entry.Name)
+		if !chosen || picked == "" {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_ = json.NewEncoder(w).Encode(map[string]any{"cancelled": true})
+			return
+		}
+		if req.Inner == "" {
+			destDir = ResolveSiblingExtractDir(filepath.Join(picked, active.Entry.Name))
 		} else {
-			if req.Inner == "" {
-				destDir = ResolveSiblingExtractDir(active.Path)
-			} else {
-				destDir = filepath.Dir(active.Path)
-			}
+			destDir = picked
 		}
 	}
 
 	if r.Context().Err() != nil {
 		return
 	}
-	if stage == "" {
+	if stage == nil {
 		res, err = ExtractArchive(localPath, active.Entry.Name, req.Inner, destDir)
 	} else {
-		createdDest := false
-		if req.Dest == "" && req.Inner == "" {
-			// Reserve the chosen name before publishing so another extraction
-			// cannot populate the same new sibling directory.
-			if err := os.Mkdir(destDir, 0o755); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			createdDest = true
-		}
-		res.DestDir, err = publishArchive(stage, destDir)
-		if err != nil && createdDest {
-			_ = os.Remove(destDir)
-		}
+		res.DestDir, err = publishArchive(stage.dir, destDir)
 	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

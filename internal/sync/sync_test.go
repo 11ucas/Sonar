@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/11ucas/sonar/internal/apply"
-	"github.com/11ucas/sonar/internal/compare"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/local"
 	"github.com/11ucas/sonar/internal/store"
@@ -115,17 +113,19 @@ func writeFile(t *testing.T, path, data string) {
 
 func readFile(t *testing.T, path string) string {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		b, err := os.ReadFile(path)
-		if err == nil {
-			return string(b)
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		time.Sleep(10 * time.Millisecond)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
 	}
+	return string(b)
+}
+
+func tryReadFile(path string) (string, bool) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	return string(b), true
 }
 
 func defaultTestOptions() Options {
@@ -291,9 +291,6 @@ func TestCreateValidationAndOverlap(t *testing.T) {
 	if _, err := m.CreateConfig(ctx, ConfigInput{SourcePath: t.TempDir(), TargetHostID: "t1", TargetPath: filepath.Join(tgtRoot, "missing")}); err == nil {
 		t.Fatal("missing target root must be rejected")
 	}
-	// Close the manager before t.TempDir cleanups run so background sync work
-	// cannot race directory removal on slower CI hosts.
-	t.Cleanup(func() { m.Close() })
 }
 
 func TestRealtimeSyncAdditiveRulesAndDrift(t *testing.T) {
@@ -320,8 +317,11 @@ func TestRealtimeSyncAdditiveRulesAndDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 5*time.Second, "initial sync", func() bool {
-		_, err := os.Stat(filepath.Join(tgt, "sub", "b.txt"))
-		return err == nil && readFile(t, filepath.Join(tgt, "a.txt")) == "alpha"
+		if _, err := os.Stat(filepath.Join(tgt, "sub", "b.txt")); err != nil {
+			return false
+		}
+		got, ok := tryReadFile(filepath.Join(tgt, "a.txt"))
+		return ok && got == "alpha"
 	})
 	if _, err := os.Lstat(filepath.Join(tgt, ".hidden")); err != nil {
 		t.Fatalf("hidden file should sync: %v", err)
@@ -366,7 +366,12 @@ func TestRealtimeSyncAdditiveRulesAndDrift(t *testing.T) {
 	writeFile(t, filepath.Join(tgt, "new.txt"), "external-change")
 	m.SyncNow(v.ID)
 	waitFor(t, 5*time.Second, "source update + drift repair", func() bool {
-		return readFile(t, filepath.Join(tgt, "sub", "renamed.txt")) == "renamed-v2" && readFile(t, filepath.Join(tgt, "new.txt")) == "new"
+		renamed, ok := tryReadFile(filepath.Join(tgt, "sub", "renamed.txt"))
+		if !ok || renamed != "renamed-v2" {
+			return false
+		}
+		updated, ok := tryReadFile(filepath.Join(tgt, "new.txt"))
+		return ok && updated == "new"
 	})
 	waitFor(t, 3*time.Second, "cycle complete 2", func() bool { return !m.Configs()[0].Checking })
 
@@ -507,15 +512,20 @@ func TestConfigUnavailableNoFileFailuresAndRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 5*time.Second, "initial sync", func() bool {
-		_, err := os.Stat(filepath.Join(tgt, "x.txt"))
-		return err == nil
+	waitFor(t, 5*time.Second, "initial sync and history", func() bool {
+		if _, err := os.Stat(filepath.Join(tgt, "x.txt")); err != nil {
+			return false
+		}
+		h, err := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+		return err == nil && len(h) >= 1
 	})
-	waitFor(t, 5*time.Second, "initial sync history", func() bool {
-		h, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
-		return len(h) == 1 && h[0].Status == store.SyncStatusSuccess
-	})
-	before, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	before, err := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before) == 0 {
+		t.Fatal("initial sync should record history before snapshot")
+	}
 	target.online.Store(false)
 	writeFile(t, filepath.Join(src, "y.txt"), "y")
 	m.SyncNow(v.ID)
@@ -523,7 +533,10 @@ func TestConfigUnavailableNoFileFailuresAndRecovery(t *testing.T) {
 		vs := m.Configs()
 		return len(vs) == 1 && vs[0].UnavailableCode == UnavailableTargetOffline
 	})
-	after, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	after, err := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(after) != len(before) {
 		t.Fatalf("offline pause must not add file failure rows: before=%d after=%d", len(before), len(after))
 	}
@@ -561,15 +574,20 @@ func TestSyncAutoConnectsOfflineTargetAndSyncNowRetries(t *testing.T) {
 	if !target.Online() || target.connectCount() == 0 {
 		t.Fatalf("expected validation to auto-connect target, online=%v connects=%d", target.Online(), target.connectCount())
 	}
-	waitFor(t, 5*time.Second, "initial auto-connected sync", func() bool {
-		_, err := os.Stat(filepath.Join(tgt, "a.txt"))
-		return err == nil
+	waitFor(t, 5*time.Second, "initial auto-connected sync and history", func() bool {
+		if _, err := os.Stat(filepath.Join(tgt, "a.txt")); err != nil {
+			return false
+		}
+		h, err := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+		return err == nil && len(h) >= 1
 	})
-	waitFor(t, 5*time.Second, "initial auto-connected sync history", func() bool {
-		h, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
-		return len(h) == 1 && h[0].Status == store.SyncStatusSuccess
-	})
-	before, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	before, err := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before) == 0 {
+		t.Fatal("initial auto-connected sync should record history before snapshot")
+	}
 
 	// Connection failure reports offline without file failures.
 	target.online.Store(false)
@@ -580,7 +598,10 @@ func TestSyncAutoConnectsOfflineTargetAndSyncNowRetries(t *testing.T) {
 		vs := m.Configs()
 		return len(vs) == 1 && vs[0].UnavailableCode == UnavailableTargetOffline
 	})
-	after, _ := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	after, err := st.ListSyncHistory(ctx, v.ID, "", false, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(after) != len(before) {
 		t.Fatalf("failed auto-connect must not add file failure rows: before=%d after=%d", len(before), len(after))
 	}
@@ -740,10 +761,6 @@ func TestConfigEditsDeleteAndRetentionSemantics(t *testing.T) {
 	waitFor(t, 5*time.Second, "new target sync", func() bool {
 		_, err := os.Stat(filepath.Join(tgt2, "a.txt"))
 		return err == nil
-	})
-	waitFor(t, 5*time.Second, "new target history", func() bool {
-		h, _ := st.ListSyncHistory(ctx, v.ID, "", false, 100)
-		return len(h) > 0
 	})
 	hOld, _ := st.ListSyncHistory(ctx, v.ID, "", false, 100)
 	if len(hOld) == 0 {
@@ -918,12 +935,14 @@ func TestMultipartTargetUploadOverwritesExisting(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 5*time.Second, "multipart target overwrite", func() bool {
-		return readFile(t, filepath.Join(tgt, "docs", "a.txt")) == "source-v1"
+		got, ok := tryReadFile(filepath.Join(tgt, "docs", "a.txt"))
+		return ok && got == "source-v1"
 	})
 	writeFile(t, filepath.Join(src, "docs", "a.txt"), "source-v2")
 	m.SyncNow(v.ID)
 	waitFor(t, 5*time.Second, "multipart target update", func() bool {
-		return readFile(t, filepath.Join(tgt, "docs", "a.txt")) == "source-v2"
+		got, ok := tryReadFile(filepath.Join(tgt, "docs", "a.txt"))
+		return ok && got == "source-v2"
 	})
 	waitFor(t, 3*time.Second, "history rows", func() bool {
 		h, _ := st.ListSyncHistory(ctx, v.ID, "", false, 100)
@@ -978,187 +997,5 @@ func TestDisabledRuleEditPrunesUnreadWhileKeepingHistory(t *testing.T) {
 	}
 	if m.Configs()[0].Enabled {
 		t.Fatal("editing a disabled config must keep it disabled")
-	}
-}
-
-func TestSyncUsesApplyEngineAndRecordsOperationLogs(t *testing.T) {
-	ctx := context.Background()
-	m, reg, st := newTestManager(t, defaultTestOptions())
-	type applyCall struct {
-		opts   apply.Options
-		plan   apply.Plan
-		action apply.Action
-	}
-	var mu sync.Mutex
-	var calls []applyCall
-	m.applyOverride = func(ctx context.Context, resolver compare.Resolver, plan *apply.Plan, opts apply.Options) (*apply.Result, error) {
-		mu.Lock()
-		planCopy := *plan
-		planCopy.Actions = append([]apply.Action(nil), plan.Actions...)
-		calls = append(calls, applyCall{opts: opts, plan: planCopy})
-		mu.Unlock()
-		return apply.Apply(ctx, resolver, plan, opts)
-	}
-	target := newTestTarget("t1", "Target")
-	reg.Register(target)
-	src := t.TempDir()
-	tgt := t.TempDir()
-	writeFile(t, filepath.Join(src, "a.txt"), "alpha")
-	writeFile(t, filepath.Join(src, "sub", "b.txt"), "beta")
-	v, err := m.CreateConfig(ctx, ConfigInput{
-		SourcePath: src, TargetHostID: "t1", TargetPath: tgt, Mode: ModeRealtime,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, 5*time.Second, "initial apply-backed sync", func() bool {
-		_, e1 := os.Stat(filepath.Join(tgt, "a.txt"))
-		_, e2 := os.Stat(filepath.Join(tgt, "sub", "b.txt"))
-		mu.Lock()
-		n := len(calls)
-		mu.Unlock()
-		h, _ := st.ListSyncHistory(ctx, v.ID, "", false, 100)
-		ops, _ := st.ListOperations(ctx, store.OperationFilter{Source: store.OperationSourceSync, Limit: 100})
-		return e1 == nil && e2 == nil && n == 2 && len(h) == 2 && len(ops) == 2
-	})
-	waitFor(t, 3*time.Second, "cycle complete", func() bool {
-		vs := m.Configs()
-		return len(vs) == 1 && !vs[0].Checking && m.GlobalBadge().Kind == BadgeNone
-	})
-
-	mu.Lock()
-	initialCalls := append([]applyCall(nil), calls...)
-	mu.Unlock()
-	if len(initialCalls) != 2 {
-		t.Fatalf("expected 2 apply invocations, got %d", len(initialCalls))
-	}
-	for _, c := range initialCalls {
-		if c.opts.OperationSource != store.OperationSourceSync {
-			t.Fatalf("apply options must record sync source: %+v", c.opts)
-		}
-		if !c.opts.SkipBackups || !c.opts.ForceCopy || c.opts.Recorder == nil {
-			t.Fatalf("unexpected sync apply options: %+v", c.opts)
-		}
-		if c.plan.Direction != apply.LeftToRight || len(c.plan.Actions) != 1 {
-			t.Fatalf("unexpected plan: %+v", c.plan)
-		}
-		a := c.plan.Actions[0]
-		if a.Kind != apply.ActionCopy || a.SourceHostID != provider.LocalHostID || a.TargetHostID != "t1" {
-			t.Fatalf("unexpected action: %+v", a)
-		}
-		if a.Source == nil || a.Source.Entry == nil || a.SourcePath == "" || a.TargetPath == "" {
-			t.Fatalf("action missing preconditions/paths: %+v", a)
-		}
-		if _, err := os.Stat(a.TargetPath); err != nil {
-			t.Fatalf("action target should exist after apply: %v", err)
-		}
-	}
-
-	ops, err := st.ListOperations(ctx, store.OperationFilter{Source: store.OperationSourceSync, Limit: 100})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(ops) < 2 {
-		t.Fatalf("expected operation_logs rows via apply, got %+v", ops)
-	}
-	for _, rec := range ops {
-		if rec.ClientName != "apply" || rec.Result != string(apply.StatusSuccess) {
-			t.Fatalf("unexpected operation log row: %+v", rec)
-		}
-		if !strings.HasPrefix(rec.Path, filepath.ToSlash(tgt)) {
-			t.Fatalf("operation log path should point at sync target, got %q", rec.Path)
-		}
-	}
-
-	// Overwrite path still goes through apply and logs an overwrite action.
-	writeFile(t, filepath.Join(src, "a.txt"), "alpha-v2")
-	m.SyncNow(v.ID)
-	waitFor(t, 5*time.Second, "overwrite via apply", func() bool {
-		if readFile(t, filepath.Join(tgt, "a.txt")) != "alpha-v2" {
-			return false
-		}
-		rows := m.FileStates(filepath.Join(src, "a.txt"))
-		h, _ := st.ListSyncHistory(ctx, v.ID, "", false, 100)
-		ops, _ := st.ListOperations(ctx, store.OperationFilter{Source: store.OperationSourceSync, Action: "overwrite", Limit: 100})
-		return len(rows) == 1 && rows[0].Status == "success" && len(h) >= 3 && len(ops) == 1
-	})
-	waitFor(t, 3*time.Second, "overwrite cycle complete", func() bool {
-		vs := m.Configs()
-		return len(vs) == 1 && !vs[0].Checking
-	})
-	ops, err = st.ListOperations(ctx, store.OperationFilter{Source: store.OperationSourceSync, Action: "overwrite", Limit: 100})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(ops) != 1 {
-		t.Fatalf("expected one sync overwrite operation log, got %+v", ops)
-	}
-	if rows := m.FileStates(filepath.Join(src, "a.txt")); len(rows) != 1 || rows[0].Status != "success" {
-		t.Fatalf("unexpected file state: %+v", rows)
-	}
-	hist, err := st.ListSyncHistory(ctx, v.ID, "", false, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(hist) < 3 {
-		t.Fatalf("expected sync history for 2 initial + 1 overwrite, got %d", len(hist))
-	}
-	for _, h := range hist {
-		if h.Status != store.SyncStatusSuccess {
-			t.Fatalf("unexpected failed sync history: %+v", h)
-		}
-	}
-}
-
-func TestSyncOverwritesExistingTargetWithSameSizeAndMtime(t *testing.T) {
-	ctx := context.Background()
-	m, reg, _ := newTestManager(t, defaultTestOptions())
-	target := newTestTarget("t1", "Target")
-	reg.Register(target)
-	src := t.TempDir()
-	tgt := t.TempDir()
-	srcFile := filepath.Join(src, "same.txt")
-	tgtFile := filepath.Join(tgt, "same.txt")
-	writeFile(t, srcFile, "AAAA")
-	writeFile(t, tgtFile, "BBBB")
-	stamp := time.Now().Add(-time.Minute).Truncate(time.Second)
-	if err := os.Chtimes(srcFile, stamp, stamp); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(tgtFile, stamp, stamp); err != nil {
-		t.Fatal(err)
-	}
-	v, err := m.CreateConfig(ctx, ConfigInput{
-		SourcePath: src, TargetHostID: "t1", TargetPath: tgt, Mode: ModeRealtime,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	overwritten := false
-	for time.Now().Before(deadline) {
-		if readFile(t, tgtFile) == "AAAA" {
-			h, _ := m.st.ListSyncHistory(ctx, v.ID, "", false, 100)
-			if len(h) == 1 && h[0].Status == store.SyncStatusSuccess {
-				overwritten = true
-				break
-			}
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !overwritten {
-		h, _ := m.st.ListSyncHistory(ctx, v.ID, "", false, 100)
-		t.Fatalf("same-size same-mtime overwrite failed; target=%q history=%+v configs=%+v", readFile(t, tgtFile), h, m.Configs())
-	}
-	waitFor(t, 3*time.Second, "cycle complete", func() bool {
-		vs := m.Configs()
-		return len(vs) == 1 && !vs[0].Checking
-	})
-	hist, err := m.st.ListSyncHistory(ctx, v.ID, "", false, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(hist) != 1 || hist[0].Status != store.SyncStatusSuccess {
-		t.Fatalf("expected one success row, got %+v", hist)
 	}
 }

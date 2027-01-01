@@ -42,6 +42,11 @@ on:
         required: false
         default: "macos,linux,windows,android"
         type: string
+      macos_concurrency_group:
+        description: "Concurrency group shared by macOS packaging jobs"
+        required: false
+        default: "release-macos-runner"
+        type: string
 
 permissions:
   actions: write
@@ -56,6 +61,10 @@ jobs:
   package-macos:
     if: ${{ inputs.channel != 'alpha' || contains(inputs.platforms, 'macos') }}
     runs-on: macos-latest
+    timeout-minutes: 90
+    concurrency:
+      group: ${{ inputs.macos_concurrency_group != '' && inputs.macos_concurrency_group || format('alpha-macos-{0}', github.run_id) }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -336,9 +345,19 @@ jobs:
 
   publish:
     needs: [package-macos, package-linux, package-windows, package-android]
-    # Skipped platform jobs are expected for a subset Alpha build; publish only
-    # when every platform job that ran succeeded and nothing was cancelled.
-    if: ${{ always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    # Skipped platform jobs are expected for a subset Alpha build; use an
+    # explicit allowlist instead of excluding only failure/cancelled so an
+    # `abandoned` runner acquisition timeout (e.g. macOS pool exhaustion) cleanly
+    # skips publish rather than failing artifact verification.
+    if: >-
+      ${{
+        always() &&
+        contains(needs.*.result, 'success') &&
+        (needs.package-macos.result == 'success' || needs.package-macos.result == 'skipped') &&
+        (needs.package-linux.result == 'success' || needs.package-linux.result == 'skipped') &&
+        (needs.package-windows.result == 'success' || needs.package-windows.result == 'skipped') &&
+        (needs.package-android.result == 'success' || needs.package-android.result == 'skipped')
+      }}
     runs-on: ubuntu-latest
     # Serialize publications so two on-demand Alpha runs cannot race while
     # rewriting the alpha-builds branch.
@@ -350,10 +369,10 @@ jobs:
         with:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
+          filter: blob:none
           fetch-tags: true
           # Blobless history + sparse checkout keeps publish fast while still
           # exposing tags, packaging scripts and changeset fragments.
-          filter: blob:none
           sparse-checkout: |
             packaging
             .changesets

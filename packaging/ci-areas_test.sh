@@ -43,6 +43,7 @@ expect "gate edit uses fast runners" "$ci_only" "packaging/ci-gate.sh" "packagin
 expect "alpha command edit uses fast runners" "$ci_only" "packaging/alpha-command.sh"
 expect "alpha comment edit uses fast runners" "$ci_only" "packaging/alpha-comment.sh"
 expect "release assets edit uses fast runners" "$ci_only" "packaging/release-assets.sh"
+expect "release retry edit uses fast runners" "$ci_only" "packaging/release-retry.sh" "packaging/release-schedule.sh" "packaging/release-pr.sh"
 expect "publish release edit uses fast runners" "$ci_only" "packaging/publish-release.sh"
 expect "CI edit plus docs stays fast" "$ci_only" \
   ".github/workflows/ci.yml" "README.md" ".changesets/x.md"

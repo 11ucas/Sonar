@@ -1,15 +1,25 @@
 name: CI
 
 on:
-  # Push starts CI. The pull request is opened by this repo's own token, and
-  # that event does not run workflows, so a pull_request trigger would sit at
-  # "action required" without testing anything. Release Gate also reuses this
-  # workflow via workflow_call to run the full multi-platform unit test suite.
+  # Push starts CI for feature/fix PR branches. Pull requests are opened by this
+  # repo's own token, so pull_request events would sit at "action required".
+  # Merges to main are verified by Release Gate (workflow_call) instead of
+  # running a duplicate main push CI that competes for the macOS runner pool.
   workflow_call:
+    inputs:
+      include_macos_e2e:
+        description: "Run packaged macOS .app E2E and Spotlight verification on the macOS runner"
+        required: false
+        default: false
+        type: boolean
+      macos_concurrency_group:
+        description: "Optional shared concurrency group for macOS jobs (Release Gate uses release-macos-runner)"
+        required: false
+        default: ""
+        type: string
   workflow_dispatch:
   push:
     branches:
-      - main
       - "feat/**"
       - "fix/**"
       - "sync/**"
@@ -65,11 +75,17 @@ jobs:
             ./packaging/ci-areas.sh --all > "${verdicts}"
           else
             # Feature/fix branches always compare the whole branch against the
-            # merge base with the target base branch (RELEASE_BASE, default main),
-            # so a follow-up push cannot hide platform work that is still part of
-            # the pull request.
-            git fetch --quiet --filter=blob:none origin "${BASE_REF}"
-            ./packaging/ci-areas.sh --base "origin/${BASE_REF}" --head HEAD > "${verdicts}"
+            # merge base with their effective target base branch (main for
+            # hotfixes forked directly from main, otherwise RELEASE_BASE), so a
+            # follow-up push cannot hide platform work that is still part of the
+            # pull request.
+            if [[ "${BASE_REF}" != "main" ]]; then
+              git fetch --quiet --filter=blob:none origin main "${BASE_REF}"
+            else
+              git fetch --quiet --filter=blob:none origin main
+            fi
+            base_ref="$(./packaging/resolve-base-ref.sh --configured "${BASE_REF}" --head HEAD)"
+            ./packaging/ci-areas.sh --base "origin/${base_ref}" --head HEAD > "${verdicts}"
           fi
           cat "${verdicts}"
           cat "${verdicts}" >> "$GITHUB_OUTPUT"
@@ -110,8 +126,17 @@ jobs:
           ./packaging/alpha-comment_test.sh
           ./packaging/release-assets_test.sh
           ./packaging/publish-release_test.sh
+          ./packaging/release-retry_test.sh
           ./packaging/release-schedule_test.sh
+          ./packaging/release-gate-notify_test.sh
           ./packaging/changesets_test.sh
+          ./packaging/resolve-base-ref_test.sh
+          ./ios/build-core_test.sh
+          ./ios/package-ios_test.sh
+          ./packaging/ios-run-tests_test.sh
+          ./packaging/macos/hdiutil_test.sh
+          ./packaging/macos/build-app_test.sh
+          ./packaging/macos/run-e2e_test.sh
           ./packaging/alpha-index_test.sh
           ./packaging/alpha-site_test.sh
           ./packaging/perf-gate_test.sh
@@ -136,7 +161,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.macos == 'true'
     runs-on: macos-latest
-    timeout-minutes: 20
+    # Runs macOS Go tests (+ packaged .app E2E/Spotlight in Release Gate) and,
+    # when iOS is also affected, reuses the same runner for iOS simulator tests
+    # so a single CI/Release Gate run never competes for two macOS runners.
+    timeout-minutes: 45
+    concurrency:
+      group: ${{ inputs.macos_concurrency_group != '' && inputs.macos_concurrency_group || format('ci-macos-{0}', github.run_id) }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
 
@@ -154,20 +185,26 @@ jobs:
           CGO_ENABLED=0 go test ./...
 
       - name: Run lightweight core E2E suite (macOS)
+        if: ${{ !inputs.include_macos_e2e }}
         run: CGO_ENABLED=0 go test -tags=e2e -v -count=1 ./tests/e2e/...
 
-  # The macOS runner pool is the scarce resource. ios-unit-tests deliberately
-  # avoids it while the macOS unit suite is still running, so a wide-reaching
-  # PR does not queue the Xcode job behind (and starve it for) the Go suite.
-  macos-suite-done:
-    needs: macos-native-tags
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Release the macOS slot for ios-unit-tests
-        run: |
-          echo "macos-native-tags result=${{ needs.macos-native-tags.result }}"
+      - name: Package macOS app, run core E2E suite, and verify Spotlight
+        if: ${{ inputs.include_macos_e2e }}
+        run: ./packaging/macos/run-e2e.sh
+
+      - name: Run iOS simulator build and tests (consolidated macOS runner)
+        if: ${{ needs.changes.outputs.ios == 'true' }}
+        run: ./packaging/ios-run-tests.sh
+
+      - name: Upload iOS test results
+        if: ${{ always() && needs.changes.outputs.ios == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-results
+          path: |
+            ios/build/Tests.xcresult
+            ios/build/ios-tests.log
+          if-no-files-found: ignore
 
   windows-unit-tests:
     needs: changes
@@ -349,13 +386,17 @@ jobs:
             exit 1
           fi
 
+  # Runs only for iOS-only changes where macos-native-tags is skipped. When both
+  # macOS and iOS are affected (wide PRs and Release Gate), macos-native-tags
+  # runs the iOS suite on the same runner to avoid a second macOS queue wait.
   ios-unit-tests:
-    needs: [changes, macos-suite-done]
-    # macos-native-tags is skipped when macos=false; without a status check
-    # function the implicit success() check would skip iOS-only PRs too.
-    if: ${{ !cancelled() && needs.changes.outputs.ios == 'true' }}
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.macos != 'true' && needs.changes.outputs.ios == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 45
+    concurrency:
+      group: ${{ inputs.macos_concurrency_group != '' && inputs.macos_concurrency_group || format('ci-macos-{0}', github.run_id) }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
 
@@ -363,40 +404,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Report Xcode toolchain
-        run: |
-          xcodebuild -version
-          xcrun simctl list devices available | head -20
-
-      - name: Test iOS packaging script
-        run: ./ios/package-ios_test.sh
-
-      - name: Build Go core xcframework
-        run: ./ios/build-core.sh "$PWD/ios/build/SonarCore.xcframework"
-
       - name: Run iOS simulator build and tests
-        run: |
-          set -euo pipefail
-          DEVICE_ID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[d for r in sorted(data.get("devices", {}), reverse=True) for d in data["devices"][r] if d.get("isAvailable") and d.get("name", "").startswith("iPhone")]; print(devices[0]["udid"] if devices else "")')"
-          if [ -z "$DEVICE_ID" ]; then
-            RUNTIME_ID="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; data=json.load(sys.stdin); runtimes=[r for r in data.get("runtimes", []) if r.get("isAvailable") and r.get("platform") == "iOS"]; print(runtimes[0]["identifier"] if runtimes else "")')"
-            if [ -z "$RUNTIME_ID" ]; then
-              echo "No available iOS simulator runtime found"
-              echo "Available runtimes:"
-              xcrun simctl list runtimes
-              exit 1
-            fi
-            DEVICE_ID="$(xcrun simctl create "Sonar CI iPhone" "$RUNTIME_ID")"
-          fi
-          echo "Using simulator $DEVICE_ID"
-          xcodebuild test \
-            -project ios/Sonar.xcodeproj \
-            -scheme Sonar \
-            -destination "platform=iOS Simulator,id=$DEVICE_ID" \
-            -derivedDataPath ios/build/DerivedData \
-            -resultBundlePath ios/build/Tests.xcresult \
-            MARKETING_VERSION="$(cat VERSION)" \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ios/build/ios-tests.log
+        run: ./packaging/ios-run-tests.sh
 
       - name: Upload iOS test results
         if: always()
@@ -416,15 +425,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          filter: blob:none
 
       - name: Require branch name and changeset
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ vars.RELEASE_BASE || 'main' }}
         run: |
-          git fetch origin "${BASE_REF}"
+          set -euo pipefail
+          if [[ "${BASE_REF}" != "main" ]]; then
+            git fetch origin main "${BASE_REF}"
+          else
+            git fetch origin main
+          fi
+          base_ref="$(./packaging/resolve-base-ref.sh --configured "${BASE_REF}" --head HEAD)"
           ./packaging/changesets.sh check \
-            --base "origin/${BASE_REF}" \
+            --base "origin/${base_ref}" \
             --head HEAD \
             --branch "${{ github.ref_name }}" \
             --repo "${{ github.repository }}" \
@@ -473,6 +489,7 @@ jobs:
           AREA_WEBSITE: ${{ needs.changes.outputs.website }}
           AREA_ANDROID: ${{ needs.changes.outputs.android }}
           AREA_IOS: ${{ needs.changes.outputs.ios }}
+          IOS_IN_MACOS: ${{ needs.changes.outputs.macos == 'true' && needs.changes.outputs.ios == 'true' }}
           REF: ${{ github.ref }}
         # A path-filtered job is expected to be skipped when its area is false
         # and successful when it is true; anything else blocks the PR.

@@ -497,10 +497,10 @@ func (s *Service) collectNow(ctx context.Context, kind TabKind, limit int, now t
 				eventTime = ent.ModTime
 			}
 		case TabAdded:
-			added := ent.AddedTime()
-			if !added.IsZero() && added.After(eventTime) {
-				eventTime = added
-			} else if added.IsZero() {
+			addedTime := ent.AddedTime()
+			if !addedTime.IsZero() && addedTime.After(eventTime) {
+				eventTime = addedTime
+			} else if addedTime.IsZero() {
 				ent.SetAddedTime(eventTime)
 			}
 		}

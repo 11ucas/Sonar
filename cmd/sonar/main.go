@@ -210,12 +210,9 @@ func parseSendArgs(args []string, workingDir string) (hostID provider.HostID, pa
 func runGUI() {
 	// Only the desktop GUI process gets GC tuning and idle memory trimming;
 	// CLI subcommands and short-lived helper processes are left untouched.
-	memtrim.ConfigureGC()
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
-	trimmer := memtrim.Start()
-	defer trimmer.Stop()
 	trayOnly := false
 	dataDirOverride := ""
 	guiArgs := make([]string, 0, len(os.Args[1:]))
@@ -246,6 +243,9 @@ func runGUI() {
 	}
 	prof := newStartupProfiler()
 	prof.mark("main.start", 0)
+	tGC := time.Now()
+	memtrim.ConfigureGC()
+	prof.mark("runtime.gc", time.Since(tGC))
 	ensureWindowsShellIntegration()
 
 	cwd, _ := os.Getwd()
@@ -311,6 +311,10 @@ func runGUI() {
 			_ = eng.Close()
 		}
 	}()
+
+	memCtl := memtrim.NewController(memtrim.ConfigFromEnv())
+	memCtl.Start()
+	defer memCtl.Close()
 
 	var (
 		tray             *mygo.Tray
@@ -818,6 +822,7 @@ func runGUI() {
 		}
 		tWin := time.Now()
 		winApp := mainwin.NewAppForWindowTargetDeferred(eng, target)
+		winApp.SetLargeDirectoryLoadHandler(memCtl.NotifyLargeDirectory)
 		winApp.EnableConfigPersistence()
 		winApp.SetMCPStatusProvider(func() mainwin.MCPGatewayStatus {
 			if mcpGateway == nil {

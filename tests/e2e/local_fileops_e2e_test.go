@@ -162,4 +162,19 @@ func TestE2ELocalFileOpsEngine(t *testing.T) {
 	if got, _ := os.ReadFile(moveDst); string(got) != "old-target" {
 		t.Fatalf("undo restored target = %q", got)
 	}
+
+	// 4. Permanent delete removes a nested local tree.
+	permDir := filepath.Join(work, "permanent")
+	if err := os.MkdirAll(filepath.Join(permDir, "nested"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(permDir, "nested", "file.txt"), []byte("delete"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := localFS.DeletePermanent(ctx, permDir); err != nil {
+		t.Fatalf("permanent delete: %v", err)
+	}
+	if _, err := os.Lstat(permDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("permanently deleted directory still exists: %v", err)
+	}
 }
