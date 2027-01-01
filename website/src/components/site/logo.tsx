@@ -1,4 +1,4 @@
-import { cn } from "@/lib/utils";
+import { cx } from "@/lib/utils";
 
 interface SonarLogoProps {
   className?: string;
@@ -8,7 +8,7 @@ interface SonarLogoProps {
 export function SonarLogo({ className, idPrefix = "sonar" }: SonarLogoProps) {
   return (
     <svg
-      className={cn("brand-logo", className)}
+      className={cx("brand-logo", className)}
       viewBox="0 0 460 112"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
@@ -17,13 +17,13 @@ export function SonarLogo({ className, idPrefix = "sonar" }: SonarLogoProps) {
     >
       <defs>
         <linearGradient id={`${idPrefix}-fur`} x1="0.18" y1="0" x2="0.82" y2="1">
-          <stop offset="0%" stopColor="#FFB64D" />
-          <stop offset="52%" stopColor="#FF6826" />
-          <stop offset="100%" stopColor="#DF3B16" />
+          <stop offset="0" stopColor="#FFB64D" />
+          <stop offset="0.52" stopColor="#FF6826" />
+          <stop offset="1" stopColor="#DF3B16" />
         </linearGradient>
         <linearGradient id={`${idPrefix}-cheek`} x1="0.5" y1="0" x2="0.5" y2="1">
-          <stop offset="0%" stopColor="#FFEFE0" />
-          <stop offset="100%" stopColor="#FAD5B6" />
+          <stop offset="0" stopColor="#FFEFE0" />
+          <stop offset="1" stopColor="#FAD5B6" />
         </linearGradient>
       </defs>
       <g transform="translate(54 56) scale(0.305) translate(-256 -244.5)">
