@@ -1,9 +1,16 @@
 import type { PlatformOS } from "@/lib/releases";
 
-export function PlatformIcon({ os, className }: { os: PlatformOS; className?: string }) {
+interface PlatformIconProps {
+  os: PlatformOS;
+  className?: string;
+  width?: number;
+  height?: number;
+}
+
+export function PlatformIcon({ os, className, width = 18, height = 18 }: PlatformIconProps) {
   const common = {
-    width: 16,
-    height: 16,
+    width,
+    height,
     viewBox: "0 0 24 24",
     className,
     "aria-hidden": true as const,
@@ -34,6 +41,13 @@ export function PlatformIcon({ os, className }: { os: PlatformOS; className?: st
         <svg {...common} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <rect x="7" y="3" width="10" height="18" rx="2" />
           <path d="M11 18h2" />
+        </svg>
+      );
+    case "ios":
+      return (
+        <svg {...common} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="6.5" y="2.5" width="11" height="19" rx="3" />
+          <path d="M10.5 18.5h3" />
         </svg>
       );
     default:
