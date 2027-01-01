@@ -1,0 +1,9 @@
+platform,metric,unit,commit_before,value_before,commit_after,value_after,delta,pct_change,aggregation,samples,source
+windows-arm64,binary_size,bytes,383395de,49320960,8b03acd6,49381888,60928,+0.12%,single_build,1,PR #622
+windows-arm64,cold_start_first_frame,ms,383395de,166,8b03acd6,148,-18,-10.84%,median,3,PR #622
+windows-arm64,idle_memory_5s,MiB_WS,383395de,118.52,8b03acd6,111.92,-6.60,-5.57%,median,3,PR #622
+windows-arm64,open_100k_memory_plus_1s,MiB_WS,383395de,215.74,8b03acd6,153.77,-61.97,-28.72%,median,3,PR #622
+windows-arm64,open_100k_memory_plus_5s,MiB_WS,383395de,215.74,8b03acd6,153.77,-61.97,-28.72%,median,3,PR #622
+windows-arm64,open_100k_first_frame,ms,383395de,177,8b03acd6,170,-7,-3.95%,median,3,PR #622
+windows-arm64,open_100k_load_duration,ms,383395de,87.2,8b03acd6,70.7,-16.5,-18.92%,median,3,PR #622
+windows-arm64,open_100k_net_memory_plus_1s,MiB_WS,383395de,97.22,8b03acd6,41.85,-55.37,-56.95%,derived_from_medians,3,PR #622
