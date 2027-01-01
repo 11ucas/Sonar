@@ -6,17 +6,7 @@ export function PerformanceSection({ lang }: { lang: Lang }) {
 
   return (
     <section id="performance" className="performance" aria-labelledby="performance-title">
-      <Reveal className="container performance-stage">
-        <div className="performance-ripple" aria-hidden="true">
-          <svg viewBox="0 0 600 600" fill="none">
-            <circle className="ripple-ring ripple-ring-1" cx="300" cy="300" r="54" />
-            <circle className="ripple-ring ripple-ring-2" cx="300" cy="300" r="112" />
-            <circle className="ripple-ring ripple-ring-3" cx="300" cy="300" r="176" />
-            <circle className="ripple-ring ripple-ring-4" cx="300" cy="300" r="246" />
-            <circle className="ripple-ring ripple-ring-5" cx="300" cy="300" r="300" />
-          </svg>
-        </div>
-
+      <Reveal className="container">
         <div className="performance-copy">
           <h2 id="performance-title">{performance.title}</h2>
           <p>{performance.body}</p>

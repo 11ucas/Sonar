@@ -82,6 +82,22 @@ export function ChevronDownIcon(props: IconProps) {
   );
 }
 
+export function PlayIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M8 5.5v13l10.5-6.5L8 5.5Z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function PauseIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M8 5v14M16 5v14" strokeWidth={2.4} />
+    </svg>
+  );
+}
+
 export function GitHubIcon(props: IconProps) {
   return (
     <svg

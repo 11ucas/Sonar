@@ -1,7 +1,7 @@
 import { HeroDownload } from "@/components/site/hero-download";
 import { ArrowDownIcon } from "@/components/site/icons";
-import { ProductWindow } from "@/components/site/product-window";
-import { assetUrl } from "@/lib/assets";
+import { ProductVideo } from "@/components/site/product-video";
+import { videoAsset } from "@/lib/assets";
 import { getContent, type Lang } from "@/lib/content";
 import type { ReleaseSet } from "@/lib/releases";
 import { assetPath } from "@/lib/utils";
@@ -12,7 +12,8 @@ interface HeroSectionProps {
 }
 
 export function HeroSection({ lang, releaseSet }: HeroSectionProps) {
-  const { hero } = getContent(lang);
+  const { hero, video } = getContent(lang);
+  const media = videoAsset(lang, "hero");
 
   return (
     <section className="hero" id="top" aria-labelledby="hero-title">
@@ -54,7 +55,7 @@ export function HeroSection({ lang, releaseSet }: HeroSectionProps) {
         </div>
 
         <div className="hero-window">
-          <ProductWindow src={assetUrl(lang, "hero")} alt={hero.imageAlt} priority />
+          <ProductVideo {...media} alt={hero.imageAlt} labels={video} priority />
         </div>
       </div>
     </section>
