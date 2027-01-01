@@ -1,10 +1,9 @@
-import type { AssetKey } from "./assets";
+import type { VideoKey } from "./assets";
 import {
   ALPHA_URL,
   CODE_SIGNING_URL,
   GITHUB_URL,
   ISSUES_URL,
-  MCP_DOCS_URL,
   MOUNT_DOCS_URL,
   PRIVACY_URL,
   RELEASES_URL,
@@ -35,18 +34,9 @@ export interface FeatureStory {
   title: string;
   body: string;
   tags: string[];
-  image: AssetKey;
+  video: VideoKey;
   alt: string;
   caption: string;
-}
-
-export interface ExtraItem {
-  title: string;
-  body: string;
-  linkLabel: string;
-  href: string;
-  image: AssetKey;
-  alt: string;
 }
 
 export interface DownloadCopy {
@@ -69,6 +59,7 @@ export interface DownloadCopy {
     all: string;
     alpha: string;
   };
+  allDownloads: string;
   install: {
     title: string;
     copy: string;
@@ -112,6 +103,10 @@ export interface SiteContent {
     ogImage: string;
   };
   skipToContent: string;
+  video: {
+    play: string;
+    pause: string;
+  };
   nav: {
     features: string;
     performance: string;
@@ -139,11 +134,6 @@ export interface SiteContent {
     title: string;
     intro: string;
     items: FeatureStory[];
-  };
-  whatsNew: {
-    eyebrow: string;
-    title: string;
-    items: ExtraItem[];
   };
   performance: {
     title: string;
@@ -177,6 +167,10 @@ const zh: SiteContent = {
     ogImage: "/og/zh.png",
   },
   skipToContent: "跳到正文",
+  video: {
+    play: "播放录屏",
+    pause: "暂停录屏",
+  },
   nav: {
     features: "功能",
     performance: "性能",
@@ -216,7 +210,7 @@ const zh: SiteContent = {
         title: "所有设备与云，一个入口。",
         body: "本机、SSH/SFTP、SMB/WebDAV、Sonar Connect 和对象存储，都收在侧边栏的「位置与设备」里。打开远程文件，和打开本地文件没有区别。",
         tags: ["SSH / SFTP", "SMB / WebDAV", "S3 兼容对象存储", "Sonar Connect"],
-        image: "connect",
+        video: "devices",
         alt: "Sonar 的位置与设备侧边栏：远程主机、对象存储与手机共享端",
         caption: "位置与设备：本机、远程主机、云桶和手机共享端，都在同一个侧边栏。",
       },
@@ -226,7 +220,7 @@ const zh: SiteContent = {
         title: "看一眼，顺手就改了。",
         body: "Markdown、代码、PDF、Word、Excel、图片和音视频，全部原生渲染。要改两行，不用换软件；四个窗格，也够并排对照。",
         tags: ["原生预览编辑", "四窗格分屏", "压缩包免解压"],
-        image: "preview",
+        video: "preview",
         alt: "Sonar 原生 Excel 预览：文件列表与表格网格",
         caption: "原生 Excel 预览：不挂 WebView，也不用来回切换应用。",
       },
@@ -236,39 +230,9 @@ const zh: SiteContent = {
         title: "找东西，不用先想在哪。",
         body: "按下 ⌘K / Ctrl+K，名字、路径、内容，甚至另一台设备上的文件，都能直接找到。20 万条路径，9.6 毫秒。",
         tags: ["/ 目录", "? 内容", "@ 主机", "$ 命令"],
-        image: "quickjump",
+        video: "search",
         alt: "Sonar Quick Jump 搜索面板，带 /、#、?、@、$ 前缀",
         caption: "Quick Jump：一个输入框，搜目录、标签、正文、设备和命令。",
-      },
-    ],
-  },
-  whatsNew: {
-    eyebrow: "Sonar 1.0",
-    title: "还多了三件事。",
-    items: [
-      {
-        title: "把云挂成系统磁盘。",
-        body: "S3 与 Sonar Connect 设备，在 Finder、资源管理器或终端里像本地磁盘一样读写。",
-        linkLabel: "Mount 说明",
-        href: MOUNT_DOCS_URL,
-        image: "mount",
-        alt: "Sonar 磁盘挂载设置",
-      },
-      {
-        title: "让 AI 只读你允许的文件。",
-        body: "Claude Code、Codex、Cursor 通过 MCP 访问授权目录；敏感路径永远拦截，每次调用都有审计。",
-        linkLabel: "了解 MCP 网关",
-        href: routes("zh").mcp,
-        image: "mcp",
-        alt: "Sonar AI 网关（MCP）权限设置",
-      },
-      {
-        title: "每一步，都能回头。",
-        body: "移动、删除、覆盖和传输都写入操作历史，跨会话可查，也能撤销。",
-        linkLabel: "查看完整功能",
-        href: readmeUrl("zh"),
-        image: "history",
-        alt: "Sonar 操作历史与撤销抽屉",
       },
     ],
   },
@@ -340,6 +304,7 @@ const zh: SiteContent = {
       all: "全部版本",
       alpha: "Alpha 构建",
     },
+    allDownloads: "所有下载",
     install: {
       title: "安装说明",
       copy: "复制",
@@ -474,6 +439,10 @@ const en: SiteContent = {
     ogImage: "/og/en.png",
   },
   skipToContent: "Skip to content",
+  video: {
+    play: "Play video",
+    pause: "Pause video",
+  },
   nav: {
     features: "Features",
     performance: "Performance",
@@ -514,7 +483,7 @@ const en: SiteContent = {
         title: "Every device and cloud. One place.",
         body: "Local folders, SSH/SFTP, SMB/WebDAV, Sonar Connect, and object storage all live under Locations & Devices. Opening a remote file feels no different from opening a local one.",
         tags: ["SSH / SFTP", "SMB / WebDAV", "S3-compatible storage", "Sonar Connect"],
-        image: "connect",
+        video: "devices",
         alt: "Sonar's Locations & Devices sidebar with remote hosts, object storage, and phone companions",
         caption:
           "Locations & Devices: local folders, remote hosts, cloud buckets, and phones in one sidebar.",
@@ -525,7 +494,7 @@ const en: SiteContent = {
         title: "Take a look. Make the edit.",
         body: "Markdown, code, PDF, Word, Excel, images, audio, and video are all rendered natively. Change two lines without opening another app, and compare up to four panes side by side.",
         tags: ["Native preview & edit", "Four-pane split", "Open archives in place"],
-        image: "preview",
+        video: "preview",
         alt: "Sonar native Excel preview with file list and spreadsheet grid",
         caption: "Native Excel preview: no embedded WebView, no app switching.",
       },
@@ -535,39 +504,9 @@ const en: SiteContent = {
         title: "Find it without remembering where it lives.",
         body: "Press ⌘K / Ctrl+K to search names, paths, contents—even files on another device. 200,000 paths, found in 9.6 milliseconds.",
         tags: ["/ Folders", "? Contents", "@ Hosts", "$ Commands"],
-        image: "quickjump",
+        video: "search",
         alt: "Sonar Quick Jump search panel with /, #, ?, @, and $ prefixes",
         caption: "Quick Jump: one field for folders, tags, contents, devices, and commands.",
-      },
-    ],
-  },
-  whatsNew: {
-    eyebrow: "Sonar 1.0",
-    title: "And three more things.",
-    items: [
-      {
-        title: "Mount the cloud as a real disk.",
-        body: "S3 and Sonar Connect devices read and write like local disks in Finder, Explorer, or your terminal.",
-        linkLabel: "Mount guide",
-        href: MOUNT_DOCS_URL,
-        image: "mount",
-        alt: "Sonar disk mount settings",
-      },
-      {
-        title: "Let AI read only what you allow.",
-        body: "Claude Code, Codex, and Cursor reach approved folders over MCP. Sensitive paths are always blocked, and every call is audited.",
-        linkLabel: "Explore the MCP gateway",
-        href: routes("en").mcp,
-        image: "mcp",
-        alt: "Sonar AI Gateway (MCP) permission settings",
-      },
-      {
-        title: "Every step can be undone.",
-        body: "Moves, deletes, overwrites, and transfers land in operation history—searchable across sessions and reversible.",
-        linkLabel: "See everything Sonar does",
-        href: readmeUrl("en"),
-        image: "history",
-        alt: "Sonar operation history with an undo drawer",
       },
     ],
   },
@@ -641,6 +580,7 @@ const en: SiteContent = {
       all: "All releases",
       alpha: "Alpha builds",
     },
+    allDownloads: "All downloads",
     install: {
       title: "Install notes",
       copy: "Copy",
