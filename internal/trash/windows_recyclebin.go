@@ -29,14 +29,19 @@ func ParseRecycleBinI(data []byte) (RecycleBinEntry, error) {
 	version := binary.LittleEndian.Uint64(data[0:8])
 	size := int64(binary.LittleEndian.Uint64(data[8:16]))
 	ft := binary.LittleEndian.Uint64(data[16:24])
-	offset := 24
+	pathData := data[24:]
 	if version >= 2 {
 		if len(data) < 28 {
 			return RecycleBinEntry{}, errors.New("trash: recycle bin $I v2 file is too short")
 		}
-		offset = 28
+		length := uint64(binary.LittleEndian.Uint32(data[24:28]))
+		available := uint64((len(data) - 28) / 2)
+		if length > available {
+			return RecycleBinEntry{}, errors.New("trash: recycle bin $I v2 path is truncated")
+		}
+		pathData = data[28 : 28+int(length)*2]
 	}
-	original := decodeUTF16LE(data[offset:])
+	original := decodeUTF16LE(pathData)
 	original = normalizeWindowsOriginalPath(original)
 	if strings.TrimSpace(original) == "" {
 		return RecycleBinEntry{}, errors.New("trash: recycle bin $I has empty original path")
@@ -82,6 +87,15 @@ func filetimeToTime(ft uint64) time.Time {
 		return time.Time{}
 	}
 	return time.Unix(seconds, nanos).UTC()
+}
+
+func timeToFiletime(t time.Time) uint64 {
+	const filetimeEpochDiffSeconds = 11644473600
+	seconds := t.Unix() + filetimeEpochDiffSeconds
+	if seconds < 0 {
+		return 0
+	}
+	return uint64(seconds)*10_000_000 + uint64(t.Nanosecond()/100)
 }
 
 // RecycleBinDataPath maps a $I metadata file path to its companion $R data path.
@@ -233,20 +247,20 @@ func (b *WindowsBackend) List(ctx context.Context) ([]Item, error) {
 	return out, nil
 }
 
-// FormatRecycleBinI encodes a version-2 $I metadata payload (used by fallbacks/tests).
+// FormatRecycleBinI encodes a version-2 $I metadata payload. The path length
+// includes the terminating UTF-16 NUL, matching the Windows recycle bin format.
 func FormatRecycleBinI(originalPath string, size int64, deletedAt time.Time) []byte {
-	const filetimeEpochDiffSeconds = 11644473600
 	if deletedAt.IsZero() {
 		deletedAt = time.Now()
 	}
-	ft := uint64(deletedAt.Unix()+filetimeEpochDiffSeconds)*10_000_000 + uint64(deletedAt.Nanosecond()/100)
-	path := strings.TrimPrefix(originalPath, "\\\\?\\")
+	path := normalizeWindowsOriginalPath(originalPath)
 	pathUTF16 := utf16.Encode([]rune(path))
-	buf := make([]byte, 28+len(pathUTF16)*2+2)
+	pathLen := len(pathUTF16) + 1
+	buf := make([]byte, 28+pathLen*2)
 	binary.LittleEndian.PutUint64(buf[0:8], 2)
 	binary.LittleEndian.PutUint64(buf[8:16], uint64(size))
-	binary.LittleEndian.PutUint64(buf[16:24], ft)
-	binary.LittleEndian.PutUint32(buf[24:28], uint32(len(pathUTF16)))
+	binary.LittleEndian.PutUint64(buf[16:24], timeToFiletime(deletedAt))
+	binary.LittleEndian.PutUint32(buf[24:28], uint32(pathLen))
 	for i, u := range pathUTF16 {
 		binary.LittleEndian.PutUint16(buf[28+i*2:], u)
 	}
