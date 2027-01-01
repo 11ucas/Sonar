@@ -373,7 +373,6 @@ jobs:
           fetch-tags: true
           # Blobless history + sparse checkout keeps publish fast while still
           # exposing tags, packaging scripts and changeset fragments.
-          filter: blob:none
           sparse-checkout: |
             packaging
             .changesets

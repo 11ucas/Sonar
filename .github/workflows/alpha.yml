@@ -147,7 +147,6 @@ jobs:
           # Blobless history avoids downloading the repository's large binary
           # history (which used to exceed this job's 10-minute timeout), and
           # sparse checkout only materializes the version script and VERSION.
-          filter: blob:none
           sparse-checkout: packaging
 
       - name: Compute Alpha metadata
