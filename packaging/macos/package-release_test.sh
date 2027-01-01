@@ -82,8 +82,17 @@ if (
 ) > "$TMP/fail-out" 2>&1; then
   fail "package-release.sh must fail when any arch fails"
 fi
-grep -q '=== \[darwin/arm64\] build output (exit=0) ===' "$TMP/fail-out" || fail "expected arm64 log even when amd64 fails"
-grep -q '=== \[darwin/amd64\] build output (exit=1) ===' "$TMP/fail-out" || fail "expected amd64 failure status"
-grep -q 'simulated failure for amd64' "$TMP/fail-out" || fail "expected amd64 failure details"
+grep -q '=== \[darwin/arm64\] build output (exit=0) ===' "$TMP/fail-out" || {
+  cat "$TMP/fail-out" >&2
+  fail "expected arm64 log even when amd64 fails"
+}
+grep -q '=== \[darwin/amd64\] build output (exit=1) ===' "$TMP/fail-out" || {
+  cat "$TMP/fail-out" >&2
+  fail "expected amd64 failure status"
+}
+grep -q 'simulated failure for amd64' "$TMP/fail-out" || {
+  cat "$TMP/fail-out" >&2
+  fail "expected amd64 failure details"
+}
 
 echo "packaging/macos/package-release_test.sh: all checks passed"

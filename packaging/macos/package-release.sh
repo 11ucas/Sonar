@@ -34,10 +34,7 @@ LOGS=()
 for arch in "${ARCHES[@]}"; do
   log_file="${TMP_DIR}/${arch}.log"
   LOGS+=("${log_file}")
-  (
-    export SONAR_HDIUTIL_LOCK_DIR="${LOCK_DIR}"
-    "${BUILD_SCRIPT}" "${arch}" "${VERSION}"
-  ) > "${log_file}" 2>&1 &
+  SONAR_HDIUTIL_LOCK_DIR="${LOCK_DIR}" "${BUILD_SCRIPT}" "${arch}" "${VERSION}" > "${log_file}" 2>&1 &
   PIDS+=("$!")
 done
 

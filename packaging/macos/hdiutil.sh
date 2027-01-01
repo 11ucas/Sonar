@@ -92,12 +92,21 @@ hdiutil_with_lock() {
     waited=$((waited + 1))
   done
 
-  printf '%s\n' "$$" > "$lock_dir/pid" 2>/dev/null || true
+  local owner_token="$$.${RANDOM:-0}"
+  printf '%s\n' "$$" > "$lock_dir/pid.tmp" 2>/dev/null && mv -f "$lock_dir/pid.tmp" "$lock_dir/pid" 2>/dev/null || true
+  printf '%s\n' "$owner_token" > "$lock_dir/owner" 2>/dev/null || true
+
   local status=0
   (
-    trap 'rm -rf "$lock_dir" 2>/dev/null || true' EXIT
+    _hdiutil_release_lock() {
+      local current_owner=""
+      current_owner="$(cat "$lock_dir/owner" 2>/dev/null || true)"
+      if [[ "$current_owner" == "$owner_token" ]]; then
+        rm -rf "$lock_dir" 2>/dev/null || true
+      fi
+    }
+    trap _hdiutil_release_lock EXIT
     "$@"
   ) || status=$?
-  rm -rf "$lock_dir" 2>/dev/null || true
   return "$status"
 }
