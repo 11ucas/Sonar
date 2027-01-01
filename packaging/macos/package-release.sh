@@ -4,7 +4,7 @@ set -euo pipefail
 # Packages macOS release artifacts for multiple architectures (default: arm64 and
 # amd64) concurrently on a single macOS runner so Go/FSKit builds and Apple
 # Notary Service waits overlap, while serializing hdiutil disk-image creation
-# through SONAR_HDIUTIL_LOCK_DIR.
+# through SONAR_HDIUTIL_LOCK_FILE.
 #
 # Usage: ./packaging/macos/package-release.sh <version> [arch...]
 
@@ -26,7 +26,7 @@ fi
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sonar-macos-release.XXXXXX")"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
-LOCK_DIR="${SONAR_HDIUTIL_LOCK_DIR:-${TMP_DIR}/hdiutil.lock}"
+LOCK_FILE="${SONAR_HDIUTIL_LOCK_FILE:-${TMP_DIR}/hdiutil.lock}"
 
 PIDS=()
 LOGS=()
@@ -34,7 +34,7 @@ LOGS=()
 for arch in "${ARCHES[@]}"; do
   log_file="${TMP_DIR}/${arch}.log"
   LOGS+=("${log_file}")
-  SONAR_HDIUTIL_LOCK_DIR="${LOCK_DIR}" "${BUILD_SCRIPT}" "${arch}" "${VERSION}" > "${log_file}" 2>&1 &
+  SONAR_HDIUTIL_LOCK_FILE="${LOCK_FILE}" "${BUILD_SCRIPT}" "${arch}" "${VERSION}" > "${log_file}" 2>&1 &
   PIDS+=("$!")
 done
 

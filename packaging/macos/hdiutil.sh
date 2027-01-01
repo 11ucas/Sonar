@@ -55,11 +55,15 @@ hdiutil_retry() {
 }
 
 # Serialize hdiutil critical sections across concurrent processes (such as
-# parallel arm64/amd64 macOS DMG creation) using an atomic mkdir lock when
-# SONAR_HDIUTIL_LOCK_DIR is set.
+# parallel arm64/amd64 macOS DMG creation) using an atomically-created lock
+# file when SONAR_HDIUTIL_LOCK_FILE is set.
+#
+# Bash noclobber (O_EXCL) is used instead of external `mkdir` because some
+# hosted runner images ship coreutils replacements whose `mkdir` can report
+# success for both of two concurrent callers on the same path.
 hdiutil_with_lock() {
-  local lock_dir="${SONAR_HDIUTIL_LOCK_DIR:-}"
-  if [[ -z "$lock_dir" ]]; then
+  local lock_file="${SONAR_HDIUTIL_LOCK_FILE:-}"
+  if [[ -z "$lock_file" ]]; then
     "$@"
     return $?
   fi
@@ -68,41 +72,46 @@ hdiutil_with_lock() {
   local poll_delay="${SONAR_HDIUTIL_LOCK_POLL_DELAY:-1}"
   local waited=0
   local lock_parent
-  lock_parent="$(dirname "$lock_dir")"
+  lock_parent="$(dirname "$lock_file")"
   mkdir -p "$lock_parent"
 
   if ! [[ "$timeout" =~ ^[0-9]+$ ]] || [[ "$timeout" -lt 1 ]]; then
     timeout=300
   fi
 
-  while ! mkdir "$lock_dir" 2>/dev/null; do
-    if [[ -f "$lock_dir/pid" ]]; then
-      local owner_pid=""
-      owner_pid="$(cat "$lock_dir/pid" 2>/dev/null || true)"
-      if [[ "$owner_pid" =~ ^[0-9]+$ ]] && ! kill -0 "$owner_pid" 2>/dev/null; then
-        rm -rf "$lock_dir" 2>/dev/null || true
-        continue
-      fi
+  local owner_token="$$.${RANDOM:-0}"
+  while true; do
+    if ( set -o noclobber; printf '%s\n' "$owner_token" > "$lock_file" ) 2>/dev/null; then
+      break
     fi
+
+    local current_owner=""
+    current_owner="$(cat "$lock_file" 2>/dev/null || true)"
+    local owner_pid="${current_owner%%.*}"
+    if [[ "$owner_pid" =~ ^[0-9]+$ ]] && ! kill -0 "$owner_pid" 2>/dev/null; then
+      local confirm_owner=""
+      confirm_owner="$(cat "$lock_file" 2>/dev/null || true)"
+      if [[ -n "$current_owner" && "$confirm_owner" == "$current_owner" ]]; then
+        rm -f "$lock_file" 2>/dev/null || true
+      fi
+      continue
+    fi
+
     if [[ "$waited" -ge "$timeout" ]]; then
-      echo "hdiutil_with_lock: timed out after ${timeout}s waiting for lock $lock_dir" >&2
+      echo "hdiutil_with_lock: timed out after ${timeout}s waiting for lock $lock_file" >&2
       return 1
     fi
     sleep "$poll_delay"
     waited=$((waited + 1))
   done
 
-  local owner_token="$$.${RANDOM:-0}"
-  printf '%s\n' "$$" > "$lock_dir/pid.tmp" 2>/dev/null && mv -f "$lock_dir/pid.tmp" "$lock_dir/pid" 2>/dev/null || true
-  printf '%s\n' "$owner_token" > "$lock_dir/owner" 2>/dev/null || true
-
   local status=0
   (
     _hdiutil_release_lock() {
       local current_owner=""
-      current_owner="$(cat "$lock_dir/owner" 2>/dev/null || true)"
+      current_owner="$(cat "$lock_file" 2>/dev/null || true)"
       if [[ "$current_owner" == "$owner_token" ]]; then
-        rm -rf "$lock_dir" 2>/dev/null || true
+        rm -f "$lock_file" 2>/dev/null || true
       fi
     }
     trap _hdiutil_release_lock EXIT

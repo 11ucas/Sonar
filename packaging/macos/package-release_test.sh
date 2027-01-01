@@ -21,8 +21,8 @@ ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=packaging/macos/hdiutil.sh
 source "${ROOT_DIR}/packaging/macos/hdiutil.sh"
 
-printf 'start %s %s lock=%s\n' "$arch" "$version" "${SONAR_HDIUTIL_LOCK_DIR:-}" >> "${EVENT_LOG:?}"
-[[ -n "${SONAR_HDIUTIL_LOCK_DIR:-}" ]] || { echo "missing SONAR_HDIUTIL_LOCK_DIR" >&2; exit 1; }
+printf 'start %s %s lock=%s\n' "$arch" "$version" "${SONAR_HDIUTIL_LOCK_FILE:-}" >> "${EVENT_LOG:?}"
+[[ -n "${SONAR_HDIUTIL_LOCK_FILE:-}" ]] || { echo "missing SONAR_HDIUTIL_LOCK_FILE" >&2; exit 1; }
 
 critical_section() {
   local active="${ACTIVE_FILE:?}"

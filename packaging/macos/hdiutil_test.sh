@@ -56,24 +56,39 @@ fi
 [[ "$(wc -l < "$HDIUTIL_CALLS" | tr -d ' ')" == "3" ]] || fail "expected 3 attempts before giving up, got: $(cat "$HDIUTIL_CALLS")"
 
 # hdiutil_with_lock serializes concurrent critical sections.
-LOCK_DIR="$TMP/lock/hdiutil.lock"
+LOCK_FILE="$TMP/lock/hdiutil.lock"
 ACTIVE_MARKER="$TMP/active-lock"
 OVERLAP_MARKER="$TMP/overlap-detected"
-rm -f "$ACTIVE_MARKER" "$OVERLAP_MARKER"
+rm -f "$ACTIVE_MARKER" "$OVERLAP_MARKER" "$LOCK_FILE"
 
 run_locked_worker() {
-  local name="$1"
-  SONAR_HDIUTIL_LOCK_DIR="$LOCK_DIR" SONAR_HDIUTIL_LOCK_POLL_DELAY=0.05 hdiutil_with_lock bash -c '
+  local name="$1" critical_seconds="${2:-0.15}"
+  SONAR_HDIUTIL_LOCK_FILE="$LOCK_FILE" SONAR_HDIUTIL_LOCK_POLL_DELAY=0.02 hdiutil_with_lock bash -c '
     if [[ -f "$1" ]]; then
       echo overlap > "$2"
       exit 1
     fi
     echo "$3" > "$1"
-    sleep 0.15
+    sleep "$4"
     rm -f "$1"
-  ' _ "$ACTIVE_MARKER" "$OVERLAP_MARKER" "$name"
+  ' _ "$ACTIVE_MARKER" "$OVERLAP_MARKER" "$name" "$critical_seconds"
 }
 
+# Repeat quick rounds so a non-atomic lock acquisition shows up reliably.
+for round in $(seq 1 20); do
+  rm -f "$ACTIVE_MARKER" "$OVERLAP_MARKER" "$LOCK_FILE"
+  run_locked_worker "a-${round}" 0.01 &
+  pid_a=$!
+  run_locked_worker "b-${round}" 0.01 &
+  pid_b=$!
+  wait "$pid_a" || fail "locked worker a failed in round ${round}"
+  wait "$pid_b" || fail "locked worker b failed in round ${round}"
+  [[ ! -f "$OVERLAP_MARKER" ]] || fail "hdiutil_with_lock allowed overlapping critical sections in round ${round}"
+  [[ ! -e "$LOCK_FILE" ]] || fail "hdiutil_with_lock left lock file behind in round ${round}"
+done
+
+# A longer critical section also rejects overlap.
+rm -f "$ACTIVE_MARKER" "$OVERLAP_MARKER" "$LOCK_FILE"
 run_locked_worker a &
 pid_a=$!
 run_locked_worker b &
@@ -81,13 +96,13 @@ pid_b=$!
 wait "$pid_a" || fail "locked worker a failed"
 wait "$pid_b" || fail "locked worker b failed"
 [[ ! -f "$OVERLAP_MARKER" ]] || fail "hdiutil_with_lock allowed overlapping critical sections"
-[[ ! -d "$LOCK_DIR" ]] || fail "hdiutil_with_lock left lock dir behind"
+[[ ! -e "$LOCK_FILE" ]] || fail "hdiutil_with_lock left lock file behind"
 
 # hdiutil_with_lock reclaims a stale lock left by an exited process.
-mkdir -p "$LOCK_DIR"
-printf '999999\n' > "$LOCK_DIR/pid"
-SONAR_HDIUTIL_LOCK_DIR="$LOCK_DIR" SONAR_HDIUTIL_LOCK_POLL_DELAY=0.05 hdiutil_with_lock true || \
+mkdir -p "$(dirname "$LOCK_FILE")"
+printf '999999.0\n' > "$LOCK_FILE"
+SONAR_HDIUTIL_LOCK_FILE="$LOCK_FILE" SONAR_HDIUTIL_LOCK_POLL_DELAY=0.02 hdiutil_with_lock true || \
   fail "hdiutil_with_lock should reclaim stale lock"
-[[ ! -d "$LOCK_DIR" ]] || fail "hdiutil_with_lock should clean up reclaimed lock"
+[[ ! -e "$LOCK_FILE" ]] || fail "hdiutil_with_lock should clean up reclaimed lock"
 
 echo "packaging/macos/hdiutil_test.sh: all checks passed"
