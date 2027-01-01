@@ -1,0 +1,25 @@
+platform,op,run,ms,ok,extra
+linux-arm64,native_copy_20k,0,1618817992709750883,true,files=20011
+linux-arm64,native_copy_20k,1,377520995,true,files=20011
+linux-arm64,native_copy_20k,2,341663800,true,files=20011
+linux-arm64,native_copy_20k,3,330634086,true,files=20011
+linux-arm64,native_trash_20k,0,49278378,true,gio-trash
+linux-arm64,native_trash_20k,1,49440670,true,gio-trash
+linux-arm64,native_trash_20k,2,49308212,true,gio-trash
+linux-arm64,native_trash_20k,3,-1618817995750713038,true,gio-trash
+linux-arm64,native_delete_20k,0,119629596,true,rm-rf
+linux-arm64,native_delete_20k,1,-1618817996582025535,true,rm-rf
+linux-arm64,native_delete_20k,2,118377008,true,rm-rf
+linux-arm64,native_delete_20k,3,-1618817997482097494,true,rm-rf
+linux-arm64,native_move_20k,0,2812096,true,files=20011
+linux-arm64,native_move_20k,1,2625928,true,files=20011
+linux-arm64,native_move_20k,2,2653344,true,files=20011
+linux-arm64,native_move_20k,3,2928554,true,files=20011
+linux-arm64,native_extract_zip_10k,0,-1618817999270918530,true,unzip files=9900
+linux-arm64,native_extract_zip_10k,1,127513880,true,unzip files=9900
+linux-arm64,native_extract_zip_10k,2,127642090,true,unzip files=9900
+linux-arm64,native_extract_zip_10k,3,129127179,true,unzip files=9900
+linux-arm64,native_ls_100k,0,62157517,true,ls-f
+linux-arm64,native_ls_100k,1,64705028,true,ls-f
+linux-arm64,native_ls_100k,2,60135299,true,ls-f
+linux-arm64,native_ls_100k,3,61174763,true,ls-f

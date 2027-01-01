@@ -1,0 +1,17 @@
+==> Sample 1/3: first_frame=130ms idle_rss=230.73MiB
+==> Sample 2/3: first_frame=137ms idle_rss=248.78MiB
+==> Sample 3/3: first_frame=129ms idle_rss=232.86MiB
+perf-gate: FAIL
+  cold_start: 130.00ms / limit 460.00ms (PASS)
+  idle_rss:   232.86MiB / limit 171.25MiB (FAIL)
+  binary:     46.38MiB / limit 48.20MiB (WARN)
+  report:     /home/lucas/pg/perf-report/report.md
+open100k sample 1: rss_kb=431928
++   163ms  ui.first_frame
++   435ms  ui.initial_dir_load        (dur=314.113ms)
+open100k sample 2: rss_kb=435552
++   162ms  ui.first_frame
++   483ms  ui.initial_dir_load        (dur=370.604ms)
+open100k sample 3: rss_kb=427924
++   155ms  ui.first_frame
++   448ms  ui.initial_dir_load        (dur=344.379ms)
