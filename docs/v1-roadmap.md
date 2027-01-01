@@ -1,9 +1,9 @@
 # Sonar v1.0 路线图
 
-> 状态：发布收尾中（2026-12-24 规划定稿；2026-12-25 移除 Compare & Plan UI；2026-12-26 决策 Mount 全量进入 v1.0；2026-12-29 M0–M4 全部合入 `release/v1.0`，进入 M5 发布收尾）
+> 状态：已发布 v1.0.0（2027-01-01 合并 `release/v1.0` → `main` 并通过 Release Gate 发布；2026-12-24 规划定稿；2026-12-25 移除 Compare & Plan UI；2026-12-26 决策 Mount 全量进入 v1.0；2026-12-29 M0–M4 全部合入 `release/v1.0`）
 > 范围：v1.0.0 · 主线：**B + A + Mount**（开发者跨机器工作台 + Agent 文件网关 + 系统原生挂载）
 > 跟踪：Milestone [M0](https://github.com/11ucas/Sonar/milestone/1) / [M1](https://github.com/11ucas/Sonar/milestone/2) / [M2](https://github.com/11ucas/Sonar/milestone/3) / [M3](https://github.com/11ucas/Sonar/milestone/4) / [M4](https://github.com/11ucas/Sonar/milestone/5) / [M5](https://github.com/11ucas/Sonar/milestone/6)
-> 目标发布窗口：原按 Mount 排期保守估计为 2027 年 4 月中旬；M4 已于 2026-12-27 完成三端实机验证并提前进入 M5（[#426](https://github.com/11ucas/Sonar/issues/426)）发布收尾（最终发布以 Release Gate 结果为准）
+> 目标发布窗口：原按 Mount 排期保守估计为 2027 年 4 月中旬；M4 已于 2026-12-27 完成三端实机验证并提前进入 M5（[#426](https://github.com/11ucas/Sonar/issues/426)），v1.0.0 已于 2027-01-01 正式发布（[Release v1.0.0](https://github.com/11ucas/Sonar/releases/tag/v1.0.0)）
 
 ## 0. 一眼看懂
 
@@ -12,7 +12,7 @@
 - **开发方式**：全部攒到 **v1.0.0**，从 `main` 切出长期集成分支 `release/v1.0`；功能 PR 只合 `release/v1.0`，完成后一次性合回 `main` 发布。
 - **约定**：1 Issue = 1 PR = 1 changeset = 1 个 `feat/fix` 分支。
 - **规模**：33 个路线图主 Issue（其中 #380、#134、#381 沿用；#392 拆为 #400 / #401 后关闭；#415/#416 经 #455 从 v1.0 移除）+ Mount 拆分出的 11 个子 Issue（M4-01…M4-11 = #507–#517）+ 文档 Issue #506（原路线图文档 #427 已关闭）+ 路线图外并入 v1.0 的全格式原生预览与 UI/性能优化项。
-- **关键路径**：`V1-01 → V1-06 → V1-12 → V1-20 → V1-33`（并行 `V1-18 → V1-19 → V1-20`）与 `V1-30 → V1-31 → V1-32 → V1-33`；截至 2026-12-29，M0–M4 均已合入 `release/v1.0`，当前仅剩 M5（`V1-33` / `#426`）发布收尾。
+- **关键路径**：`V1-01 → V1-06 → V1-12 → V1-20 → V1-33`（并行 `V1-18 → V1-19 → V1-20`）与 `V1-30 → V1-31 → V1-32 → V1-33`；截至 2027-01-01，M0–M5 全部完成，v1.0.0 已正式发布。
 
 ## 1. 定位、原则与不做清单
 
@@ -183,7 +183,7 @@ V1-32 可写 + 缓存 + 冲突策略（父 Issue [#425](https://github.com/11uca
 
 | ID | Issue | 级别 | 规模 | 依赖 | 状态 |
 |---|---|---|---|---|---|
-| V1-33 | [#426](https://github.com/11ucas/Sonar/issues/426) v1.0.0 发布准备与收尾：VERSION 1.0.0、文档官网、release/v1.0 → main | P0 | M | 全部 P0/P1（含 Mount V1-30–V1-32 与 M4-01…M4-11；不含 #455 移除的 #415/#416） | 进行中（发布收尾） |
+| V1-33 | [#426](https://github.com/11ucas/Sonar/issues/426) v1.0.0 发布准备与收尾：VERSION 1.0.0、文档官网、release/v1.0 → main | P0 | M | 全部 P0/P1（含 Mount V1-30–V1-32 与 M4-01…M4-11；不含 #455 移除的 #415/#416） | 已完成（v1.0.0 已于 2027-01-01 发布） |
 
 ## 5. 依赖图
 
@@ -223,7 +223,7 @@ V1-01 → V1-06 → V1-12 → V1-20 → V1-33
 2026-12-26 起发布关键路径新增：V1-30 → V1-31 → V1-32 → V1-33
 ```
 
-**当前状态（2026-12-29）**：上述关键路径中的 M0–M4（含 V1-12、V1-19/V1-20、V1-24 MCP GA 与 V1-30–V1-32 Mount 全量）均已合入 `release/v1.0`；V1-21/V1-22 已于 `#455` 移除；仅余 **V1-33（`#426`）发布收尾**。
+**当前状态（2027-01-01）**：上述关键路径中的 M0–M4（含 V1-12、V1-19/V1-20、V1-24 MCP GA 与 V1-30–V1-32 Mount 全量）均已合入 `release/v1.0` 并随 v1.0.0 发布；V1-21/V1-22 已于 `#455` 移除；**V1-33（`#426`）发布收尾已完成**。
 
 ### 6.2 并行轨道
 
@@ -257,3 +257,4 @@ Mount 全量（V1-30 / V1-31 / V1-32 及 M4-01…M4-11）及原 P2 项中的 V1-
 - **2026-12-25**：建立 Milestones M0–M5、标签 `v1.0` / `P0–P3` 与 Issue：#397–#426、#427；沿用 #380（V1-16）、#134（V1-17）、#381（V1-24）；#392 拆为 #400 / #401 后关闭；写入本文档。
 - **2026-12-26**：Mount 全量纳入 v1.0（#423 / #424 / #425 从 P2/P3 提升为 P1）；确定 macOS 仅支持 26+ FSKit、Windows 设置默认关闭用户开关 + 引导安装官方 WinFsp、Linux go-fuse/v2 + FUSE3；补充写入暂存/缓存一致性/冲突策略与 Kill Criteria；拆分 M4 子 Issue #507–#517（父 Issue #424 / #425），路线图更新 Issue #506；v1.0.0 目标发布窗口顺延到 2027 年 4 月中旬。
 - **2026-12-29**：v1.0.0 发布前审计对齐（Refs `#426`）：记录 [#455](https://github.com/11ucas/Sonar/issues/455)（PR `#464`）已移除 Compare & Plan UI（`#415`）与保存计划（`#416`）仅保留底层引擎；同步 M0–M4 全部实现及路线图外全格式原生预览（Code/JSON、Markdown、图片预览与编辑、视频、音频、PDF、CSV/TSV、Excel、Word）、侧边栏位置与设备整合、底部暂存区、设置内容区与操作历史重做、矢量图标与性能优化均已合入 `release/v1.0`；明确记录 Mount 验收中 60m soak（637,302 ops）按用户决定替代完整 24h soak 的现状，并清理 `.changesets/` 矛盾/重复/内部条目。
+- **2027-01-01**：v1.0.0 正式发布：`VERSION` 设为 `1.0.0`，清理 `RELEASE_BASE` 变量与 `release/v1.0` 临时保护规则，合并 `release/v1.0` → `main`（PR `#625`），Release Gate（全量单测 + 多系统核心 E2E + Pre-version `v1.0.0-rc.74780d8`）ALL PASS 后发布正式版 [v1.0.0](https://github.com/11ucas/Sonar/releases/tag/v1.0.0)。
