@@ -1,0 +1,9 @@
+sample 1: rss_kb=460048
++   170ms  ui.first_frame
++   533ms  ui.initial_dir_load        (dur=380.14ms)
+sample 2: rss_kb=369872
++   176ms  ui.first_frame
++   581ms  ui.initial_dir_load        (dur=420.675ms)
+sample 3: rss_kb=413008
++   197ms  ui.first_frame
++   564ms  ui.initial_dir_load        (dur=398.431ms)

@@ -1,0 +1,8 @@
+==> Sample 1/3: first_frame=357ms idle_rss=133.11MiB
+==> Sample 2/3: first_frame=220ms idle_rss=133.02MiB
+==> Sample 3/3: first_frame=184ms idle_rss=135.67MiB
+perf-gate: WARN
+  cold_start: 220.00ms / limit 460.00ms (PASS)
+  idle_rss:   133.11MiB / limit 171.25MiB (PASS)
+  binary:     47.94MiB / limit 48.20MiB (WARN)
+  report:     /Users/lucas/pg/perf-report/report.md
