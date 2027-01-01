@@ -18,7 +18,6 @@ import {
 } from "@/lib/assets";
 import { contentByLang, type SiteContent } from "@/lib/i18n";
 import { extraByLang, type ExtraContent } from "@/lib/extra";
-import { featuresPageCopyByLang } from "@/lib/features";
 import {
   FALLBACK_RELEASES,
   detectPlatformSync,
@@ -55,6 +54,8 @@ interface SiteContextValue {
   setInstallTabId: (id: string) => void;
   terminalOpen: boolean;
   toggleTerminal: () => void;
+  heroPreviewId: "workspace" | "platforms" | "search";
+  setHeroPreviewId: (id: "workspace" | "platforms" | "search") => void;
   paletteOpen: boolean;
   openPalette: () => void;
   closePalette: () => void;
@@ -76,13 +77,14 @@ function applyThemeToDocument(theme: Theme) {
 
 export function SiteProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>("zh");
-  const [theme, setThemeState] = useState<Theme>("light");
+  const [theme, setThemeState] = useState<Theme>("dark");
   const [releases, setReleases] = useState<ReleaseSet>(FALLBACK_RELEASES);
   const [selectedRelease, setSelectedRelease] = useState<"latest" | "stable">("stable");
   const [platform, setPlatform] = useState<DetectedPlatform>({ os: "unknown", arch: "x64" });
   const [reducedMotion, setReducedMotion] = useState(false);
   const [installTabId, setInstallTabId] = useState("macos");
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [heroPreviewId, setHeroPreviewId] = useState<"workspace" | "platforms" | "search">("workspace");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
 
@@ -140,19 +142,9 @@ export function SiteProvider({ children }: { children: ReactNode }) {
     const content = contentByLang[lang];
     const extra = extraByLang[lang];
     document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
-    const pathname = window.location.pathname.replace(/\/+$/, "");
-    const featuresCopy = featuresPageCopyByLang[lang];
-    if (pathname.endsWith("/features")) {
-      document.title = lang === "zh" ? "全部功能 | Sonar" : "All features | Sonar";
-      const meta = document.querySelector('meta[name="description"]');
-      if (meta) meta.setAttribute("content", featuresCopy.subtitle);
-    } else if (pathname.endsWith("/mcp")) {
-      document.title = lang === "zh" ? "AI 网关（MCP）| Sonar" : "AI Gateway (MCP) | Sonar";
-    } else {
-      document.title = content.metaTitle;
-      const meta = document.querySelector('meta[name="description"]');
-      if (meta) meta.setAttribute("content", extra.metaDescription);
-    }
+    document.title = content.metaTitle;
+    const meta = document.querySelector('meta[name="description"]');
+    if (meta) meta.setAttribute("content", extra.metaDescription);
   }, [lang]);
 
   useEffect(() => {
@@ -211,6 +203,8 @@ export function SiteProvider({ children }: { children: ReactNode }) {
       setInstallTabId,
       terminalOpen,
       toggleTerminal: () => setTerminalOpen((open) => !open),
+      heroPreviewId,
+      setHeroPreviewId,
       paletteOpen,
       openPalette,
       closePalette,
@@ -231,6 +225,7 @@ export function SiteProvider({ children }: { children: ReactNode }) {
       reducedMotion,
       installTabId,
       terminalOpen,
+      heroPreviewId,
       paletteOpen,
       openPalette,
       closePalette,
