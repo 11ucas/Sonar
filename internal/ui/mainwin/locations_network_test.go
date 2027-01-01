@@ -84,6 +84,7 @@ func TestSidebarMacNetworkVolumeCapacityAndEject(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	for _, want := range []string{"nas", "25.0 GB free of 100 GB", "200 GB free of 500 GB"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected sidebar Locations to contain %q, got %v", want, tt.Texts())
@@ -144,6 +145,7 @@ func TestSidebarWindowsNetworkDrivesCapacityOfflineAndActions(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	for _, want := range []string{
 		"System (C:)", "40.0 GB free of 100 GB",
 		"share (Z:)", "512 GB free of 2.00 TB",
@@ -540,14 +542,18 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	app, _, _ := newLocationsTestApp(t, i18n.LangEN)
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	if !tt.HasText("Locations & Devices") || tt.HasText("Add Location or Device…") {
 		t.Fatalf("expected renamed Locations & Devices section without bottom add row; texts=%v", tt.Texts())
 	}
 
-	// The section header + opens the unified modal with Network Location selected
-	// and Connect Server chosen inside the network connection type selector.
-	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
+	// The section header Add Device action opens the unified modal with Network Location
+	// selected and Connect Server chosen inside the network connection type selector.
+	if err := tt.Click(app.t("onboarding.add_device")); err != nil {
+		t.Fatalf("click Add Device: %v", err)
+	}
+	tt.Frame()
 	for _, want := range []string{
 		"Add Location or Device", "Sonar Connect", "Object Storage", "Network Location",
 		"SSH / SFTP", "SMB", "WebDAV", "Connect Server", "Connect to Server",
@@ -628,7 +634,10 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	// Location type via an in-form mode switch.
 	app.SetChromePlatform("windows")
 	tt.Frame()
-	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
+	if err := tt.Click(app.t("onboarding.add_device")); err != nil {
+		t.Fatalf("click Add Device on Windows: %v", err)
+	}
+	tt.Frame()
 	for _, want := range []string{"Map Drive", "Map Network Drive", "Drive", "Network Location", "SSH / SFTP"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Windows unified modal missing %q; texts=%v", want, tt.Texts())
@@ -648,7 +657,10 @@ func TestUnifiedAddLocationOrDeviceModal(t *testing.T) {
 	// with SSH/SMB/WebDAV available under Network Location.
 	app.SetChromePlatform("linux")
 	tt.Frame()
-	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
+	if err := tt.Click(app.t("onboarding.add_device")); err != nil {
+		t.Fatalf("click Add Device on Linux: %v", err)
+	}
+	tt.Frame()
 	if !app.addHostOpen || app.addHostKind != "daemon" || !tt.HasText("Sonar Connect URL") {
 		t.Fatalf("expected Linux header + to open unified add modal, open=%v kind=%q texts=%v", app.addHostOpen, app.addHostKind, tt.Texts())
 	}

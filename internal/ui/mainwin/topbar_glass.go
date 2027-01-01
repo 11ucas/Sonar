@@ -45,94 +45,26 @@ const (
 )
 
 func topbarControlStyleFor(p theme.Palette, prefs ui.Preferences, state topbarControlState) topbarControlStyle {
-	style := topbarControlStyle{
-		surface: topbarSurface{
-			fill:   ui.RGBA(246, 247, 250, 0.86),
-			border: ui.RGBA(15, 23, 42, 0.08),
-			shadow: ui.RGBA(15, 23, 42, 0.07),
-		},
-		foreground: p.TextSecondary,
-	}
-	if p.Dark {
-		style.surface = topbarSurface{
-			fill:   ui.RGBA(36, 38, 43, 0.78),
-			border: ui.RGBA(255, 255, 255, 0.12),
-			shadow: ui.RGBA(0, 0, 0, 0.32),
-		}
-	}
-
+	style := topbarControlStyle{surface: topbarSurface{}, foreground: p.TextSecondary}
 	switch state {
 	case topbarControlHover:
 		style.foreground = p.TextPrimary
-		if p.Dark {
-			style.surface.fill = ui.RGBA(52, 55, 63, 0.85)
-			style.surface.border = ui.RGBA(255, 255, 255, 0.18)
-		} else {
-			style.surface.fill = ui.RGBA(255, 255, 255, 0.95)
-			style.surface.border = ui.RGBA(15, 23, 42, 0.12)
-			style.surface.shadow = ui.RGBA(15, 23, 42, 0.09)
-		}
+		style.surface.fill = p.BgHover
 	case topbarControlAccent:
 		style.foreground = p.AccentInfo
-		if p.Dark {
-			style.surface.fill = ui.RGBA(56, 74, 110, 0.55)
-			style.surface.border = p.AccentInfo.Alpha(0.50)
-		} else {
-			style.surface.fill = ui.RGBA(255, 255, 255, 0.98)
-			style.surface.border = p.AccentInfo.Alpha(0.42)
-			style.surface.shadow = ui.RGBA(15, 23, 42, 0.11)
-		}
+		style.surface.fill = p.AccentInfoBg
 	case topbarControlNeutralActive:
 		style.foreground = p.TextPrimary
-		if p.Dark {
-			style.surface.fill = ui.RGBA(255, 255, 255, 0.16)
-			style.surface.border = ui.RGBA(255, 255, 255, 0.20)
-		} else {
-			style.surface.fill = ui.RGBA(255, 255, 255, 0.98)
-			style.surface.border = ui.RGBA(15, 23, 42, 0.13)
-			style.surface.shadow = ui.RGBA(15, 23, 42, 0.11)
-		}
+		style.surface.fill = p.BgActive
 	}
-
-	if prefs.ReduceTransparency {
-		switch state {
-		case topbarControlHover:
-			style.surface.fill = p.BgHover
-		case topbarControlAccent, topbarControlNeutralActive:
-			style.surface.fill = p.BgActive
-		default:
-			style.surface.fill = p.BgElevated
-		}
-		if state != topbarControlAccent {
-			style.surface.border = p.BorderDefault
-		}
-	}
-	if prefs.HighContrast {
-		if state == topbarControlAccent {
-			style.surface.border = p.AccentInfo
-		} else {
-			style.surface.border = p.BorderStrong
-		}
+	if prefs.HighContrast && state != topbarControlDefault {
+		style.surface.border = p.BorderDefault
 	}
 	return style
 }
 
 func topbarViewIndicatorSurfaceFor(p theme.Palette, prefs ui.Preferences) topbarSurface {
-	surface := topbarSurface{
-		fill:   ui.RGBA(255, 255, 255, 1.0),
-		border: ui.RGBA(15, 23, 42, 0.05),
-		shadow: ui.RGBA(15, 23, 42, 0.10),
-	}
-	if p.Dark {
-		surface = topbarSurface{fill: ui.RGBA(255, 255, 255, 0.16)}
-	}
-	if prefs.ReduceTransparency {
-		surface.fill = p.BgActive
-	}
-	if prefs.HighContrast {
-		surface.border = p.BorderStrong
-	}
-	return surface
+	return topbarSurface{fill: p.BgActive}
 }
 
 func topbarTabSurfaceFor(p theme.Palette, prefs ui.Preferences, active, hovered bool) topbarSurface {
@@ -223,15 +155,7 @@ func (a *App) styleTopbarSurface(el ui.Element, surface topbarSurface) ui.Elemen
 }
 
 func (a *App) styleTopbarGlassSurface(c *ui.Context, el ui.Element, surface topbarSurface, mat glass.Glass, useGlass bool) ui.Element {
-	if !useGlass || c.Preferences().ReduceTransparency {
-		return a.styleTopbarSurface(el, surface)
-	}
-	border := el.AnimateColor("topbar-border", surface.border, hoverColorAnim)
-	shadow := el.AnimateColor("topbar-shadow", surface.shadow, hoverColorAnim)
-	return el.
-		Material(mat).
-		Border(1, border).
-		Shadow(0, topbarShadowOffsetY, topbarShadowBlur, 0, shadow)
+	return a.styleTopbarSurface(el, surface)
 }
 
 func (a *App) topbarCircleButton(c *ui.Context, key string, icon *ui.SVG, tip string, iconSize float32, active topbarButtonState) ui.Element {
@@ -255,7 +179,7 @@ func (a *App) topbarSegIconBtnState(c *ui.Context, group, itemKey string, icon *
 		Height(topbarSegmentItemHeight).
 		PaddingX(10).
 		Shrink(0).
-		Radius(99).
+		Radius(6).
 		AlignItems(ui.Center).
 		Justify(ui.Center)
 	interactive := !hidden && !disabled
@@ -271,6 +195,7 @@ func (a *App) topbarSegIconBtnState(c *ui.Context, group, itemKey string, icon *
 	targetFg := p.TextSecondary
 	if active {
 		targetFg = p.TextPrimary
+		targetBg = p.BgActive
 	} else if interactive && b.Hovered() {
 		targetBg = topbarHoverFill(p, prefs)
 		targetFg = p.TextPrimary
@@ -281,9 +206,6 @@ func (a *App) topbarSegIconBtnState(c *ui.Context, group, itemKey string, icon *
 	fg := b.AnimateColor("seg-fg", targetFg, hoverColorAnim)
 	b.Background(bg)
 	return b.Children(func() {
-		if active {
-			a.glassLensIndicator(c, group, 99)
-		}
 		ui.Icon(c, icon).Size(14, 14).TextColor(fg)
 	})
 }

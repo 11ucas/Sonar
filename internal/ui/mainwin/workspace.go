@@ -447,6 +447,7 @@ func (a *App) navigateWorkspace(t *Tab, wsID string, pushHistory bool) {
 			t.ForwardStack = nil
 		}
 	}
+	a.clearOnboardingState(t)
 	t.WorkspaceID = ws.ID
 	t.WorkspaceName = ws.Name
 	t.WorkspaceIcon = ws.Icon

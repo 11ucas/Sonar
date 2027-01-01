@@ -46,21 +46,17 @@ func TestDirectorySearchToolbarAndScope(t *testing.T) {
 		t.Fatal("new folder action should be inside the more menu")
 	}
 
-	tabTitle := app.tabDisplayTitle(tab)
-	tabInfo, ok := tt.AccessByRole(ui.RoleGroup, tabTitle)
-	if !ok {
-		t.Fatalf("expected %q tab in feature bar", tabTitle)
-	}
-	tt.ClickAt(tabInfo.Bounds.X+tabInfo.Bounds.W/2, tabInfo.Bounds.Y+tabInfo.Bounds.H/2)
-	tt.Frame()
-	tt.Advance(400 * time.Millisecond)
-	tt.Frame()
+	// Breadcrumbs are always visible in the shared browser top bar.
 	crumb, crumbOK := tt.Find("current-directory")
-	if !crumbOK || search.X <= crumb.X {
-		t.Fatalf("search should sit to the right of the expanded breadcrumb: search=%+v crumb=%+v", search, crumb)
+	if !crumbOK {
+		t.Fatal("expected current-directory breadcrumb in top bar")
 	}
-	if search.Y >= dirPaneTabsHeaderHeight {
-		t.Fatalf("search should sit in the feature bar: %+v", search)
+	if search.X <= crumb.X {
+		t.Fatalf("search should sit to the right of the breadcrumb: search=%+v crumb=%+v", search, crumb)
+	}
+	const contentInset = 6 // 5px content panel padding + 1px border.
+	if search.Y >= contentInset+dirPaneTabsHeaderHeight {
+		t.Fatalf("search should sit in the top bar: %+v", search)
 	}
 	if tab.SearchOpen || tt.HasText(app.t("pane.find_directory")) && tt.Focused(app.t("pane.find_directory")) {
 		t.Fatal("search should start collapsed")
@@ -133,9 +129,10 @@ func TestDirectorySearchKeepsEdgeInset(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	tabBefore, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(tab))
+	rootLabel := filepath.Base(root)
+	crumbBefore, ok := tt.Find(rootLabel)
 	if !ok {
-		t.Fatal("directory tab missing")
+		t.Fatalf("breadcrumb %q missing", rootLabel)
 	}
 	listBtnBefore, ok := tt.AccessByRole(ui.RoleButton, app.t("toolbar.list_view"))
 	if !ok {
@@ -166,13 +163,15 @@ func TestDirectorySearchKeepsEdgeInset(t *testing.T) {
 	// The inline search capsule sits inside the topbar right controls area, aligned
 	// with the feature bar's right edge inset and occupying the view-mode + more span
 	// without intruding into or shifting the tabs.
-	if field.Bounds.Y >= dirPaneTabsHeaderHeight {
+	const contentInsetTop = 6 // 5px content panel padding + 1px border.
+	if field.Bounds.Y >= contentInsetTop+dirPaneTabsHeaderHeight {
 		t.Fatalf("search field should sit inside the %v DIP feature bar, got %+v", dirPaneTabsHeaderHeight, field.Bounds)
 	}
 	const closePadRight = float32(4)
 	gotRight := closeBtn.Bounds.X + closeBtn.Bounds.W + closePadRight + capsuleBorder
 	if app.isMacChrome() {
-		wantRight := float32(winW) - filePaneEdgeInset
+		const contentInset = 6 // 5px content panel padding + 1px border.
+		wantRight := float32(winW-contentInset) - filePaneEdgeInset
 		if gotRight < wantRight-1.5 || gotRight > wantRight+1.5 {
 			t.Fatalf("search capsule right edge %.1f, want %.1f (pane edge minus %v DIP)", gotRight, wantRight, filePaneEdgeInset)
 		}
@@ -183,15 +182,15 @@ func TestDirectorySearchKeepsEdgeInset(t *testing.T) {
 	if field.Bounds.X < viewGroupLeft {
 		t.Fatalf("search field left %.1f intruded past view-mode group left %.1f", field.Bounds.X, viewGroupLeft)
 	}
-	tabAfter, ok := tt.AccessByRole(ui.RoleGroup, app.tabDisplayTitle(tab))
+	crumbAfter, ok := tt.Find(rootLabel)
 	if !ok {
-		t.Fatal("directory tab missing while search open")
+		t.Fatal("breadcrumb missing while search open")
 	}
-	if tabAfter.Bounds != tabBefore.Bounds {
-		t.Fatalf("expanding right search moved directory tab: %+v -> %+v", tabBefore.Bounds, tabAfter.Bounds)
+	if crumbAfter != crumbBefore {
+		t.Fatalf("expanding right search moved breadcrumb: %+v -> %+v", crumbBefore, crumbAfter)
 	}
-	if field.Bounds.X <= tabAfter.Bounds.X+tabAfter.Bounds.W {
-		t.Fatalf("search field %+v overlapped tab %+v", field.Bounds, tabAfter.Bounds)
+	if field.Bounds.X <= crumbAfter.X+crumbAfter.W {
+		t.Fatalf("search field %+v overlapped breadcrumb %+v", field.Bounds, crumbAfter)
 	}
 
 	// All buttons to the left of the search icon must be hidden while search is open.

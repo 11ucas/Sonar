@@ -389,7 +389,9 @@ func TestPreviewWidthManualOverrideSurvivesCollapseAndResetsOnDoubleClick(t *tes
 	adaptiveWide := app.curTab().PreviewWidth
 
 	// Manually drag preview divider right (making it narrower by 80px).
-	divX := 1280 - adaptiveWide - 0.5
+	// Content panel frame (5px padding + 1px border) insets the workspace from the window edge.
+	const contentInset = 6
+	divX := 1280 - contentInset - adaptiveWide - 0.5
 	tt.Press(divX, 300)
 	tt.Move(divX+80, 300)
 	tt.Release(divX+80, 300)
@@ -423,7 +425,7 @@ func TestPreviewWidthManualOverrideSurvivesCollapseAndResetsOnDoubleClick(t *tes
 	}
 
 	// Double-clicking divider clears manual override and adapts to current Narrow file.
-	resetX := 1280 - app.curTab().PreviewWidth - 0.5
+	resetX := 1280 - contentInset - app.curTab().PreviewWidth - 0.5
 	tt.ClickAt(resetX, 300)
 	tt.ClickAt(resetX, 300)
 	tt.Frame()

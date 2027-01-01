@@ -92,17 +92,18 @@ func TestRecentViewStartupSidebarSectionsSubTabsAndHistory(t *testing.T) {
 	_ = app.eng.Recent.RecordOpen(ctx, provider.LocalHostID, fWeek, now.Add(-4*24*time.Hour))
 	_ = app.eng.Recent.RecordOpen(ctx, provider.LocalHostID, fExpired, now.Add(-9*24*time.Hour))
 
-	// Render sidebar: "最近使用" appears above "主目录" on Local host.
+	// Onboarding shows Favorites and Recently Added sections on Local host.
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	recentRect, okRecent := tt.Find("最近使用")
-	homeRect, okHome := tt.Find("主目录")
-	if !okRecent || !okHome {
-		t.Fatalf("expected 最近使用 (%v) and 主目录 (%v) in sidebar", okRecent, okHome)
+	onb := openOnboardingForTest(t, app, tt)
+	if !tt.HasText("常用位置") || !tt.HasText("最近添加") {
+		t.Fatalf("expected 常用位置 and 最近添加 sections on Onboarding; texts=%q", tt.Texts())
 	}
-	if recentRect.Y >= homeRect.Y {
-		t.Fatalf("expected 最近使用 (Y=%v) above 主目录 (Y=%v)", recentRect.Y, homeRect.Y)
+	if !tt.HasText("主目录") {
+		t.Fatalf("expected 主目录 favorite card on Onboarding; texts=%q", tt.Texts())
 	}
+	app.closeDirTab(app.activeDirPane().ID, onb.ID)
+	tt.Frame()
 
 	// Click into 最近使用 -> defaults to 最近打开 and pushes Home onto BackStack.
 	app.navigateRecent(tab, recent.TabOpened, true)
@@ -330,8 +331,9 @@ func TestRecentSidebarStaysGlobalOnRemoteHost(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if !tt.HasText("最近使用") {
-		t.Fatal("最近使用 should stay visible in the global sidebar while viewing a remote host")
+	openOnboardingForTest(t, app, tt)
+	if !tt.HasText("最近添加") {
+		t.Fatal("最近添加 should stay visible in global Onboarding while viewing a remote host")
 	}
 }
 

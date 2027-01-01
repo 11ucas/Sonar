@@ -346,6 +346,7 @@ func TestSidebarRemoteDeviceOfflineClickOpensFallbackAndRetries(t *testing.T) {
 	app.remoteRetryDelay = time.Hour
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	if err := tt.Click("Studio NAS"); err != nil {
 		t.Fatalf("click offline remote location: %v", err)
@@ -361,6 +362,7 @@ func TestSidebarRemoteDeviceOfflineClickOpensFallbackAndRetries(t *testing.T) {
 	before := p.calls()
 	entry := provider.Entry{HostID: hostID, Path: "/srv/recovered.txt", Name: "recovered.txt"}
 	p.setError(nil, entry)
+	openOnboardingForTest(t, app, tt)
 	if err := tt.Click("Studio NAS"); err != nil {
 		t.Fatalf("click offline remote location again: %v", err)
 	}

@@ -35,7 +35,7 @@ func (a *App) viewWorkspace(c *ui.Context) {
 			// right-hand Dev sidebar so sidebar content starts beneath it.
 			if singlePane {
 				if pane := a.activeDirPane(); pane != nil {
-					a.viewDirPaneTopBar(c, pane, pane.activeTab(), dirPanePos{topEdge: true, topLeft: true, topRight: true}, 1)
+					a.viewBrowserTopBar(c, pane, pane.activeTab(), dirPanePos{topEdge: true, topLeft: true, topRight: true}, 1)
 				}
 			}
 		})
@@ -66,9 +66,9 @@ func (a *App) stickyFileListHeader(c *ui.Context, key string, top float32) ui.El
 	header := ui.Row(c.Key(key)).
 		Absolute().Top(top).Left(0).Right(filePaneEdgeInset).Height(fileListHeaderHeight).
 		PaddingX(fileListRowPadX).AlignItems(ui.Center).Gap(fileListColumnGap).
+		Background(a.palette.BgCanvas).
 		BorderWidth(0, 0, 1, 0).BorderColor(a.palette.BorderSubtle).
 		PassThrough().ZIndex(2)
-	a.fileListHeaderGlassBackground(c, key, fileListHeaderHeight)
 	return header
 }
 

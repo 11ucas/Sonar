@@ -191,8 +191,9 @@ func TestSidebarICloudVisibilityPlatformAndOptInModal(t *testing.T) {
 
 	tt := ui.NewTester(fx.app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, fx.app, tt)
 	if !tt.HasText("iCloud") || !tt.HasText("iCloud Drive") {
-		t.Fatal("expected iCloud section and iCloud Drive row on macOS even while disabled")
+		t.Fatal("expected iCloud section and iCloud Drive row on macOS Onboarding even while disabled")
 	}
 
 	// Verify Chinese localization
@@ -202,9 +203,9 @@ func TestSidebarICloudVisibilityPlatformAndOptInModal(t *testing.T) {
 		t.Fatal("expected localized 'iCloud 云盘' entry in zh-CN")
 	}
 
-	// Clicking sidebar entry opens the centered enable modal WITHOUT probing disk yet.
+	// Clicking Onboarding entry opens the centered enable modal WITHOUT probing disk yet.
 	if err := tt.Click("iCloud 云盘"); err != nil {
-		t.Fatalf("failed clicking iCloud Drive sidebar item: %v", err)
+		t.Fatalf("failed clicking iCloud Drive onboarding card: %v", err)
 	}
 	tt.Frame()
 	if !fx.app.icloudEnableOpen {
@@ -213,8 +214,8 @@ func TestSidebarICloudVisibilityPlatformAndOptInModal(t *testing.T) {
 	if detectCalls != 0 {
 		t.Fatalf("opening enable modal must not probe disk before user clicks enable, got %d", detectCalls)
 	}
-	if fx.app.curTab().Dir != fx.home {
-		t.Fatalf("expected active tab to remain at home %q, got %q", fx.home, fx.app.curTab().Dir)
+	if !fx.app.curTab().Onboarding || fx.app.curTab().Dir != "" {
+		t.Fatalf("expected active tab to remain on Onboarding, onboarding=%v dir=%q", fx.app.curTab().Onboarding, fx.app.curTab().Dir)
 	}
 	if !tt.HasText("是否开启 iCloud 云盘？") || !tt.HasText("开启 iCloud 云盘") {
 		t.Fatal("expected enable modal prompt and enable button")
@@ -283,6 +284,7 @@ func TestSidebarICloudVisibilityPlatformAndOptInModal(t *testing.T) {
 
 	// Non-macOS platforms hide iCloud section
 	fx.app.statusNote = ""
+	openOnboardingForTest(t, fx.app, tt)
 	fx.app.SetChromePlatform("linux")
 	tt.Frame()
 	if tt.HasText("iCloud 云盘") {
@@ -294,21 +296,23 @@ func TestSidebarICloudVisibilityPlatformAndOptInModal(t *testing.T) {
 		t.Fatal("expected iCloud section hidden on Windows")
 	}
 
-	// Sidebar is window-global: viewing a remote host keeps local Locations on screen.
+	// Onboarding locations are window-global: viewing a remote host keeps local Locations on screen.
 	fx.app.SetChromePlatform("darwin")
 	sshHost := &stubRemoteProvider{id: "ssh-dev", name: "dev", kind: "ssh", homeDir: "/home/dev", online: true}
 	fx.eng.Registry.Register(sshHost)
 	fx.app.SelectDevice(sshHost.id, sshHost.homeDir)
 	tt.Frame()
+	openOnboardingForTest(t, fx.app, tt)
 	if !tt.HasText("iCloud 云盘") || !tt.HasText("dev") {
-		t.Fatal("expected global sidebar to keep local Locations and list remote device while viewing remote host")
+		t.Fatal("expected global Onboarding to keep local Locations and list remote device while viewing remote host")
 	}
 
-	// 5. macOS when iCloud Drive does NOT exist on disk -> sidebar entry still visible (zero probe),
+	// 5. macOS when iCloud Drive does NOT exist on disk -> Onboarding entry still visible (zero probe),
 	//    clicking Enable shows unavailable state.
 	fxMissing := newICloudTestFixtureWithEnabled(t, false, i18n.LangEN, false)
 	ttMissing := ui.NewTester(fxMissing.app.View, 1280, 800)
 	ttMissing.Frame()
+	openOnboardingForTest(t, fxMissing.app, ttMissing)
 	if !ttMissing.HasText("iCloud Drive") {
 		t.Fatal("expected iCloud Drive entry visible on macOS without probing disk")
 	}

@@ -67,9 +67,10 @@ func TestFilePaneContentInsetsAndScrollbar(t *testing.T) {
 					t.Fatalf("%v: file list is not in the accessibility tree", mode)
 				}
 				right := list.X + list.W
-				wantRight := float32(winW)
+				const contentInset = 6 // 5px content frame padding + 1px panel border.
+				wantRight := float32(winW - contentInset)
 				if scenario.preview {
-					wantRight -= app.curTab().PreviewWidth + 1 // Split divider.
+					wantRight -= app.curTab().PreviewWidth
 				}
 				if right < wantRight-1 || right > wantRight+1 {
 					t.Fatalf("%v: file list ends at %.1f, want pane edge %.1f", mode, right, wantRight)

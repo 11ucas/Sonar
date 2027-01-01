@@ -398,17 +398,25 @@ func TestPreviewIsolatedPerDirectoryTab(t *testing.T) {
 		t.Fatalf("expected Tab 0 to have 2 preview panes, got %d", app.curPreviewRoot().leafCount())
 	}
 
-	// Open Tab 1 via Cmd+T -> starts with its own fresh single preview pane
+	// Open Tab 1 via Cmd+T (Onboarding) -> starts with its own fresh single preview pane
 	tt.Key(ui.Cmd, ui.KeyT)
 	tt.Frame()
 	pane := app.activeDirPane()
 	if len(pane.Tabs) != 2 || pane.ActiveIdx != 1 {
 		t.Fatalf("expected 2 directory tabs with Tab 1 active")
 	}
+	if !app.curTab().Onboarding {
+		t.Fatalf("expected Cmd+T to open an Onboarding tab")
+	}
 	if app.curPreviewRoot().leafCount() != 1 {
 		t.Fatalf("expected new Tab 1 to start with 1 preview pane, got %d", app.curPreviewRoot().leafCount())
 	}
-	// Open c.txt in Tab 1 preview
+	// Navigate Tab 1 to the test directory, then open c.txt in its preview
+	app.navigateSidebarLocation(app.curTab(), provider.LocalHostID, tmp)
+	tt.Frame()
+	if app.curTab().Onboarding || app.curTab().Dir != tmp {
+		t.Fatalf("expected Tab 1 to navigate to %q, got onboarding=%v dir=%q", tmp, app.curTab().Onboarding, app.curTab().Dir)
+	}
 	app.handleRowClick(app.curTab(), 3, 0) // c.txt
 	tt.Frame()
 	if act := app.activePreviewTab(); act == nil || act.Title() != "c.txt" {

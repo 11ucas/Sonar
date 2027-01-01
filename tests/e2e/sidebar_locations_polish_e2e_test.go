@@ -84,24 +84,23 @@ func TestE2ESidebarLocationsPolish(t *testing.T) {
 	defer app.Close()
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	app.OpenNewTab()
+	tt.Frame()
 
-	// Remote favorites live in the global Favorites section above, with a
-	// remote host tooltip marker rather than nested under device rows.
-	for _, want := range []string{"LOCAL-ONLY", "Work", "Remote host · e2e-ssh"} {
+	// Remote favorites live in the global Favorites section on Onboarding.
+	for _, want := range []string{"LOCAL-ONLY", "Work", "e2e-ssh"} {
 		if !tt.HasText(want) {
-			t.Fatalf("global Favorites missing %q; texts=%v", want, tt.Texts())
+			t.Fatalf("Favorites missing %q; texts=%v", want, tt.Texts())
 		}
 	}
-	for _, hidden := range []string{"Sonar Connect", "Via relay"} {
-		if tt.HasText(hidden) {
-			t.Fatalf("connection badge %q should not render inline before hover", hidden)
-		}
+	if tt.HasText("Via relay") {
+		t.Fatal("connection path badge \"Via relay\" should not render inline before hover")
 	}
 
-	// Hovering a remote device shows connection details in a popover on the right.
+	// Hovering a remote device card shows connection details in a popover.
 	rect, ok := tt.Find("relay-e2e")
 	if !ok {
-		t.Fatalf("could not find relay device row; texts=%v", tt.Texts())
+		t.Fatalf("could not find relay device card; texts=%v", tt.Texts())
 	}
 	tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
 	tt.Frame()
@@ -134,8 +133,8 @@ func TestE2ESidebarLocationsPolish(t *testing.T) {
 		t.Fatalf("unexpected persisted Locations prefs: order=%v pinned=%v", order, pinned)
 	}
 
-	// Add a remote folder from the folder context menu: it appears in Favorites
-	// above immediately while the sidebar stays global.
+	// Add a remote folder from the folder context menu; it appears in the next
+	// Onboarding tab while the remote directory tab remains open.
 	if err := tt.Click("e2e-ssh"); err != nil {
 		t.Fatalf("open remote host: %v", err)
 	}
@@ -149,26 +148,26 @@ func TestE2ESidebarLocationsPolish(t *testing.T) {
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		tt.Frame()
-		if tt.HasText("Extra") {
+		_, items := eng.HostFavoritesSnapshot(hostID)
+		foundExtra := false
+		for _, item := range items {
+			if item.Path == "/home/ops/Extra" && item.Label == "Extra" {
+				foundExtra = true
+			}
+		}
+		if foundExtra {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("remote favorite Extra did not appear in global Favorites; texts=%v", tt.Texts())
+			t.Fatalf("expected Extra in persisted host favorites, got %+v", items)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if !tt.HasText("LOCAL-ONLY") {
-		t.Fatal("local favorite disappeared while viewing remote host")
-	}
-	_, items := eng.HostFavoritesSnapshot(hostID)
-	foundExtra := false
-	for _, item := range items {
-		if item.Path == "/home/ops/Extra" && item.Label == "Extra" {
-			foundExtra = true
+	app.OpenNewTab()
+	tt.Frame()
+	for _, want := range []string{"LOCAL-ONLY", "Extra"} {
+		if !tt.HasText(want) {
+			t.Fatalf("Favorites missing %q after adding remote favorite; texts=%v", want, tt.Texts())
 		}
-	}
-	if !foundExtra {
-		t.Fatalf("expected Extra in persisted host favorites, got %+v", items)
 	}
 }

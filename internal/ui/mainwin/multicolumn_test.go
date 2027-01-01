@@ -344,9 +344,17 @@ func TestMultiColumnExpandCollapseAnimationsAndReduceMotion(t *testing.T) {
 	tab := app.curTab()
 
 	// 1. Expanding multi-column schedules smooth animation frames and preserves row vertical alignment (no jump).
-	beforeRect, ok := tt.Find("folder1")
+	findFolderRow := func() (ui.Rect, bool) {
+		for _, a := range tt.AccessAll() {
+			if a.Role == ui.RoleListItem && strings.HasPrefix(a.Name, "folder1") {
+				return a.Bounds, true
+			}
+		}
+		return ui.Rect{}, false
+	}
+	beforeBounds, ok := findFolderRow()
 	if !ok {
-		t.Fatal("could not find folder1 before expand")
+		t.Fatal("could not find folder1 row before expand")
 	}
 	if err := tt.Click("folder1"); err != nil {
 		t.Fatalf("click folder1: %v", err)
@@ -362,12 +370,12 @@ func TestMultiColumnExpandCollapseAnimationsAndReduceMotion(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	afterRect, ok := tt.Find("folder1")
+	afterBounds, ok := findFolderRow()
 	if !ok {
-		t.Fatal("could not find folder1 after expand")
+		t.Fatal("could not find folder1 row after expand")
 	}
-	if dy := afterRect.Y - beforeRect.Y; dy < -0.5 || dy > 0.5 {
-		t.Fatalf("expected zero vertical jump when hiding column header, beforeY=%.1f afterY=%.1f (dy=%.1f)", beforeRect.Y, afterRect.Y, dy)
+	if dy := afterBounds.Y - beforeBounds.Y; dy < -0.5 || dy > 0.5 {
+		t.Fatalf("expected zero vertical jump when hiding column header, beforeY=%.1f afterY=%.1f (dy=%.1f)", beforeBounds.Y, afterBounds.Y, dy)
 	}
 
 	// 2. Collapsing via Escape animates smoothly (Closing=true during collapse, cleared once settled).
@@ -685,8 +693,8 @@ func TestMultiColumnTabAddressSyncsWithSelectedDirectory(t *testing.T) {
 			t.Fatalf("breadcrumbs = %+v, want last path %q", crumbs, wantDir)
 		}
 		tt.Frame()
-		if _, ok := tt.AccessByRole(ui.RoleGroup, wantTitle); !ok {
-			t.Fatalf("expected rendered tab titled %q", wantTitle)
+		if _, ok := tt.AccessByRole(ui.RoleButton, wantTitle); !ok {
+			t.Fatalf("expected rendered sidebar tab titled %q", wantTitle)
 		}
 	}
 

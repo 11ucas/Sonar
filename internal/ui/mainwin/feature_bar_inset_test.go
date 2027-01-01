@@ -56,11 +56,13 @@ func TestFeatureBarInsetsAlignWithFilePane(t *testing.T) {
 	)
 	winControlsW := float32(dividerMarginL + dividerW + dividerMarginR + 3*winBtn + 3*winRowGap)
 
-	navLeft := back.Bounds.X - dirPaneFeatureGroupPad
+	navLeft := back.Bounds.X
 	searchRight := search.Bounds.X + search.Bounds.W + dirPaneFeatureGroupPad
-	pillTop := back.Bounds.Y - dirPaneFeatureGroupPad
-	pillBottomPad := dirPaneTabsHeaderHeight - (back.Bounds.Y + back.Bounds.H + dirPaneFeatureGroupPad)
-	closeRight := searchRight + dirPaneFeatureGap + winControlsW
+	paneTop := list.Y
+	pillTop := back.Bounds.Y - paneTop
+	pillBottomPad := paneTop + dirPaneTabsHeaderHeight - (back.Bounds.Y + back.Bounds.H)
+	const topbarGap = float32(2)
+	closeRight := searchRight + topbarGap + winControlsW
 	t.Logf("list=%+v navLeft=%.1f searchRight=%.1f closeRight=%.1f pillTop=%.1f pillBottomPad=%.1f",
 		list, navLeft, searchRight, closeRight, pillTop, pillBottomPad)
 
@@ -80,11 +82,13 @@ func TestFeatureBarInsetsAlignWithFilePane(t *testing.T) {
 	if d := closeRight - wantRight; d < -tol || d > tol {
 		t.Fatalf("right edge: close right %.1f, want %.1f (list right minus inset)", closeRight, wantRight)
 	}
-	if d := pillTop - dirPaneFeatureInset; d < -tol || d > tol {
-		t.Fatalf("top pad: pill top %.1f, want %.1f", pillTop, dirPaneFeatureInset)
+	// Flat nav buttons sit centered in the top bar's 30 DIP control row.
+	centering := (topbarControlSize - back.Bounds.H) / 2
+	if d := pillTop - (dirPaneFeatureInset + centering); d < -tol || d > tol {
+		t.Fatalf("top pad: nav top %.1f, want %.1f", pillTop, dirPaneFeatureInset+centering)
 	}
-	if d := pillBottomPad - dirPaneFeatureBottomPad; d < -tol || d > tol {
-		t.Fatalf("bottom pad: %.1f, want %.1f (header %.1f)", pillBottomPad, dirPaneFeatureBottomPad, dirPaneTabsHeaderHeight)
+	if d := pillBottomPad - (dirPaneFeatureBottomPad + centering); d < -tol || d > tol {
+		t.Fatalf("bottom pad: %.1f, want %.1f (header %.1f)", pillBottomPad, dirPaneFeatureBottomPad+centering, dirPaneTabsHeaderHeight)
 	}
 	// Bottom is a third smaller than the other sides: 14 * 2/3.
 	if want := filePaneEdgeInset * 2 / 3; dirPaneFeatureBottomPad != want {
@@ -123,14 +127,19 @@ func TestTopbarLeadingControlsCenterAlignWithFeatureBar(t *testing.T) {
 		if !ok {
 			t.Fatal("back button not found")
 		}
-		if app.trafficLightsBounds.W <= 0 || app.sidebarToggleBounds.W <= 0 || app.sidebarSearchBounds.W <= 0 {
-			t.Fatalf("expected non-empty leading bounds, got traffic=%+v toggle=%+v search=%+v",
-				app.trafficLightsBounds, app.sidebarToggleBounds, app.sidebarSearchBounds)
+		if app.trafficLightsBounds.W <= 0 || app.sidebarToggleBounds.W <= 0 {
+			t.Fatalf("expected non-empty leading bounds, got traffic=%+v toggle=%+v",
+				app.trafficLightsBounds, app.sidebarToggleBounds)
 		}
 
-		checkAligned(t, "traffic lights", app.trafficLightsBounds, back.Bounds)
-		checkAligned(t, "sidebar hide", app.sidebarToggleBounds, back.Bounds)
-		checkAligned(t, "sidebar search", app.sidebarSearchBounds, back.Bounds)
+		// Sidebar chrome sits in the outer shell while the feature bar lives
+		// inside the inset content panel; leading sidebar controls share one
+		// center line with each other.
+		checkAligned(t, "sidebar toggle", app.sidebarToggleBounds, app.trafficLightsBounds)
+		if back.Bounds.Y <= app.sidebarToggleBounds.Y {
+			t.Fatalf("content topbar (%+v) should sit below the inset content panel edge, sidebar toggle %+v",
+				back.Bounds, app.sidebarToggleBounds)
+		}
 	})
 
 	t.Run("sidebar_collapsed", func(t *testing.T) {

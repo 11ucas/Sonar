@@ -824,6 +824,9 @@ func runGUI() {
 		winApp := mainwin.NewAppForWindowTargetDeferred(eng, target)
 		winApp.SetLargeDirectoryLoadHandler(memCtl.NotifyLargeDirectory)
 		winApp.EnableConfigPersistence()
+		if isInitial && !hasInitialSend && len(initialOpenTargets) == 0 {
+			winApp.RestoreBrowserSession()
+		}
 		winApp.SetMCPStatusProvider(func() mainwin.MCPGatewayStatus {
 			if mcpGateway == nil {
 				return mainwin.MCPGatewayStatus{}

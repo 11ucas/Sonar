@@ -186,6 +186,14 @@ type Tab struct {
 	PathInput                    string
 	PathFocusReq                 bool
 	PathErr                      string
+	Onboarding                   bool
+	OnboardingQuery              string
+	OnboardingPendingQ           string
+	OnboardingSearching          bool
+	OnboardingHits               []search.Hit
+	OnboardingSearchGen          uint64
+	OnboardingFocusReq           bool
+	restorePending               bool
 	featureTabBounds             ui.Rect
 	ListState                    ui.ListState
 	GridState                    gridViewState
@@ -369,6 +377,9 @@ func (t *Tab) deselectAll() {
 }
 
 func (t *Tab) Title() string {
+	if t.Onboarding {
+		return "New Tab"
+	}
 	if t.WorkspaceID != "" {
 		return t.WorkspaceName
 	}
@@ -423,18 +434,24 @@ type App struct {
 	persistCfg             bool
 
 	// Navigation, Directory Split Tree & Tabs
-	dirRoot            *DirSplitNode
-	activeDirPaneID    uint64
-	nextDirID          uint64
-	lastDirDropPane    uint64
-	lastDirDropZone    PreviewDropZone
-	dirFolderHover     dirFolderHoverState
-	homeDir            string
-	favorites          []favoriteItem
-	hostMetaMu         sync.Mutex
-	hostMetaRefreshing map[provider.HostID]bool
-	sshProbeInFlight   map[provider.HostID]bool
-	sshProbeAttempted  map[provider.HostID]sshProbeAttempt
+	dirRoot               *DirSplitNode
+	activeDirPaneID       uint64
+	nextDirID             uint64
+	onboardingRecent      []recent.Item
+	onboardingRecentAt    time.Time
+	onboardingRecentGen   uint64
+	onboardingSearchTimer *time.Timer
+	onboardingSearchSched uint64
+	closedTabs            []closedTabSnapshot
+	lastDirDropPane       uint64
+	lastDirDropZone       PreviewDropZone
+	dirFolderHover        dirFolderHoverState
+	homeDir               string
+	favorites             []favoriteItem
+	hostMetaMu            sync.Mutex
+	hostMetaRefreshing    map[provider.HostID]bool
+	sshProbeInFlight      map[provider.HostID]bool
+	sshProbeAttempted     map[provider.HostID]sshProbeAttempt
 
 	// Finder-native tag sidebar cache (host-isolated, index-backed only).
 	nativeTags        []store.NativeTagSummary
@@ -1493,6 +1510,7 @@ func (a *App) closeWindow() {
 }
 
 func (a *App) closeWindowNow() {
+	a.saveBrowserSession()
 	if a.closeWindowFn != nil {
 		a.closeWindowFn()
 		return
@@ -1504,7 +1522,7 @@ func (a *App) closeWindowNow() {
 }
 
 func (a *App) openNewTab() {
-	a.openNewTabInPane(a.activeDirPaneID)
+	a.openOnboardingTabInPane(a.activeDirPaneID)
 }
 
 // OpenNewTab opens a new workspace tab in this window (safe to call from OS menu handlers).
@@ -1517,12 +1535,10 @@ func (a *App) OpenNewTab() {
 }
 
 func (a *App) closeActiveTabOrWindow() {
-	if a.totalTabCount() > 1 {
-		if pane := a.activeDirPane(); pane != nil {
-			if act := pane.activeTab(); act != nil {
-				a.closeDirTab(pane.ID, act.ID)
-				return
-			}
+	if pane := a.activeDirPane(); pane != nil {
+		if act := pane.activeTab(); act != nil {
+			a.closeDirTab(pane.ID, act.ID)
+			return
 		}
 	}
 	a.closeWindow()
@@ -1704,6 +1720,7 @@ func (a *App) saveConfigAsync() {
 	if !a.persistCfg {
 		return
 	}
+	a.saveBrowserSession()
 	a.eng.Config.Theme = a.ThemeMode()
 	cfgCopy := a.eng.SnapshotConfig()
 	go func() {
@@ -2703,7 +2720,7 @@ func (a *App) loadTab(t *Tab) {
 }
 
 func (a *App) loadTabInternal(t *Tab, resetView bool) {
-	if t == nil {
+	if t == nil || t.Onboarding {
 		return
 	}
 	t.clearPendingAutoPreview()
@@ -3124,6 +3141,19 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 		a.openICloudEnableModal(t, cleanDir, selectFile, false)
 		return
 	}
+	if t.Onboarding {
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.BackStack = append(t.BackStack, cur)
+			if len(t.BackStack) > 40 {
+				t.BackStack = t.BackStack[1:]
+			}
+		}
+		t.ForwardStack = nil
+		a.clearOnboardingState(t)
+		a.loadDirInternal(t, hostID, cleanDir, selectFile)
+		a.updateWindowTitle()
+		return
+	}
 	if t.HostID != hostID && (isS3Host(t.HostID) || isS3Host(hostID)) {
 		t.BackStack, t.ForwardStack = nil, nil
 	} else if cur := tabCurrentHistoryEntry(t); cur != "" && cur != encodeDirHistory(hostID, cleanDir) {
@@ -3135,9 +3165,11 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 	}
 	a.loadDirInternal(t, hostID, cleanDir, selectFile)
 	a.updateWindowTitle()
+	a.saveBrowserSession()
 }
 
 func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, selectFile string) {
+	a.clearOnboardingState(t)
 	t.clearPendingAutoPreview()
 	a.closeMultiColumnImmediate(t)
 	t.clearDoubleClickSuppress()
@@ -3214,6 +3246,14 @@ func (a *App) goBack(t *Tab) {
 	}
 	a.markWindowInteracted()
 	prev := t.BackStack[len(t.BackStack)-1]
+	if prev == onboardingHistoryEntry {
+		t.BackStack = t.BackStack[:len(t.BackStack)-1]
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.ForwardStack = append(t.ForwardStack, cur)
+		}
+		a.enterOnboardingFromHistory(t)
+		return
+	}
 	if prev == trashHistoryEntry {
 		t.BackStack = t.BackStack[:len(t.BackStack)-1]
 		if cur := tabCurrentHistoryEntry(t); cur != "" {
@@ -3270,6 +3310,14 @@ func (a *App) goForward(t *Tab) {
 	}
 	a.markWindowInteracted()
 	next := t.ForwardStack[len(t.ForwardStack)-1]
+	if next == onboardingHistoryEntry {
+		t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.BackStack = append(t.BackStack, cur)
+		}
+		a.enterOnboardingFromHistory(t)
+		return
+	}
 	if next == trashHistoryEntry {
 		t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
 		if cur := tabCurrentHistoryEntry(t); cur != "" {
@@ -5329,7 +5377,7 @@ func (a *App) View(c *ui.Context) {
 
 	// Sidebar and content are split at the top level. Settings only replace
 	// the content pane, so the app sidebar stays fixed and interactive.
-	ui.Box(c.Key("window-main-body")).Grow(1).FillWidth().Children(func() {
+	ui.Box(c.Key("window-main-body")).Grow(1).FillWidth().Background(a.palette.BgSidebar).Children(func() {
 		a.viewCollapsibleSplit(c, collapsibleSplitConfig{
 			key:           "split:sidebar",
 			open:          a.showSidebar,
@@ -5338,6 +5386,7 @@ func (a *App) View(c *ui.Context) {
 			sideMin:       180,
 			sideMax:       320,
 			resetSize:     224,
+			hideDivider:   true,
 			subtleDivider: true,
 			onProgress: func(st collapsibleSplitState) {
 				a.sidebarOpenProgress = st.Progress
@@ -5347,7 +5396,7 @@ func (a *App) View(c *ui.Context) {
 				a.sidebarAnim = st.Anim
 			},
 		},
-			func() { a.viewContentStage(c) },
+			func() { a.viewContentPanel(c) },
 			func() { a.viewSidebar(c) },
 		)
 	})
@@ -5726,6 +5775,12 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	}
 	if a.shortcut(c, shortcut.ActionNewTab) {
 		a.openNewTab()
+	}
+	if a.shortcut(c, shortcut.ActionReopenTab) {
+		a.reopenLastClosedTab()
+	}
+	if c.Shortcut(ui.Ctrl, ui.KeyTab) {
+		a.cycleBrowserTab(1)
 	}
 	if a.shortcut(c, shortcut.ActionClosePreviewTab) {
 		a.closeActivePreviewTab()

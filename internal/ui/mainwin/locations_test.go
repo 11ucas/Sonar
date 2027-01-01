@@ -79,6 +79,7 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	for _, want := range []string{"位置与设备", "iCloud 云盘", "Macintosh HD", "Sonar", "Audio CD", "废纸篓"} {
 		if !tt.HasText(want) {
@@ -99,6 +100,7 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 	}
 
 	// Click Trash -> navigates to ~/.Trash
+	openOnboardingForTest(t, app, tt)
 	if err := tt.Click("废纸篓"); err != nil {
 		t.Fatalf("click Trash: %v", err)
 	}
@@ -113,12 +115,12 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 	// Non-macOS platform hides macOS-specific Locations items
 	app.navigateTo(app.curTab(), provider.LocalHostID, homeDir, "")
 	app.SetChromePlatform("linux")
-	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	if tt.HasText("废纸篓") || tt.HasText("Audio CD") || tt.HasText("iCloud 云盘") {
 		t.Fatalf("expected macOS-specific Locations items hidden on non-darwin platform")
 	}
 
-	// Global sidebar keeps local Mac Locations visible while listing remote devices.
+	// Global Onboarding keeps local Mac Locations visible while listing remote devices.
 	app.SetChromePlatform("darwin")
 	sshHost := &stubRemoteProvider{
 		id:      "ssh-linux",
@@ -130,6 +132,7 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 	app.eng.Registry.Register(sshHost)
 	app.SelectDevice(sshHost.id, sshHost.homeDir)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	for _, want := range []string{"废纸篓", "Audio CD", "iCloud 云盘", "linux-box"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected global Locations to keep showing %q while viewing remote host", want)
@@ -311,6 +314,7 @@ func TestSidebarPlatformLocationsWindowsAndLinux(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	for _, want := range []string{"位置与设备", "System (C:)", "本地磁盘 (D:)", "光驱 (E:)", "回收站"} {
 		if !tt.HasText(want) {
@@ -330,6 +334,7 @@ func TestSidebarPlatformLocationsWindowsAndLinux(t *testing.T) {
 	app.trashSvcFn = func() *trash.Service {
 		return trash.NewService(&trash.WindowsBackend{}, app.eng.Store)
 	}
+	openOnboardingForTest(t, app, tt)
 	if err := tt.Click("回收站"); err != nil {
 		t.Fatalf("click Recycle Bin: %v", err)
 	}
@@ -353,6 +358,7 @@ func TestSidebarPlatformLocationsWindowsAndLinux(t *testing.T) {
 	}
 	app.refreshPlatformLocationsSync()
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	for _, want := range []string{"文件系统", "My USB", "废纸篓"} {
 		if !tt.HasText(want) {
@@ -381,12 +387,13 @@ func TestSidebarFavoritesHomeTechBlueCapsule(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	if !tt.HasText("Home") {
 		t.Fatalf("expected Favorites to render Home label, got %v", tt.Texts())
 	}
-	if !tt.HasText("lucas") {
-		t.Fatalf("expected Favorites Home row to render home directory capsule %q, got %v", "lucas", tt.Texts())
+	if !tt.HasText("~") {
+		t.Fatalf("expected Home favorite card to render compact home path %q, got %v", "~", tt.Texts())
 	}
 
 	if got := app.favoriteHomeBadgeForHost("ssh-linux", favoriteItem{Kind: FavKindHome, Path: "/home/ops"}); got != "ops" {

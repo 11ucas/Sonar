@@ -271,32 +271,43 @@ func TestSidebarAndEntryHoverStyles(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
+	// Create a second browser tab so the sidebar has an inactive tab row to hover.
+	app.openNewTab()
+	tt.Frame()
+	secondTab := app.curTab()
+	app.navigateTo(secondTab, secondTab.HostID, subDir, "")
+	tt.Frame()
+	pane := app.activeDirPane()
+	app.switchDirTab(pane.ID, 0)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
 	// Park pointer in neutral corner first.
 	tt.Move(0, 0)
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	restImg := cloneImage(tt.Image())
 
-	// 1. Sidebar item hover (100ms smooth color transition).
-	favRect, ok := tt.Find("Home")
+	// 1. Sidebar tab row hover (100ms smooth color transition).
+	tabInfo, ok := tt.AccessByRole(ui.RoleButton, "docs")
 	if !ok {
-		t.Fatalf("expected sidebar 'Home' item to be rendered")
+		t.Fatalf("expected sidebar 'docs' tab row to be rendered")
 	}
-	tt.Move(favRect.X+favRect.W/2, favRect.Y+favRect.H/2)
+	tt.Move(tabInfo.Bounds.X+tabInfo.Bounds.W/2, tabInfo.Bounds.Y+tabInfo.Bounds.H/2)
 	tt.Frame()
 	if !tt.FramePending() {
-		t.Fatalf("expected sidebar item hover to run 100ms color transition")
+		t.Fatalf("expected sidebar tab hover to run 100ms color transition")
 	}
 	tt.Advance(180 * time.Millisecond)
 	favHoverImg := cloneImage(tt.Image())
 	if imagesEqual(restImg, favHoverImg) {
-		t.Fatalf("expected sidebar item hover to visually highlight row")
+		t.Fatalf("expected sidebar tab hover to visually highlight row")
 	}
 	tt.Move(0, 0)
 	tt.Frame()
 	tt.Advance(180 * time.Millisecond)
 	if !imagesEqual(restImg, tt.Image()) {
-		t.Fatalf("expected sidebar item hover to restore resting appearance on leave")
+		t.Fatalf("expected sidebar tab hover to restore resting appearance on leave")
 	}
 
 	// 2. List view unselected file row hover (0ms instant, no trailing animation).
@@ -603,8 +614,10 @@ func TestCollapsibleSplitDividerDragAndReset(t *testing.T) {
 	}
 
 	// 2. Drag preview divider left by -60px -> PreviewWidth increases by ~60px and locks manual mode.
+	// The content panel is inset 5px with a 1px border, so its inner right edge is 6px left of the window edge.
+	const contentRight = float32(1200 - 6)
 	initialPreviewW := app.curTab().PreviewWidth
-	prevDivX := 1200 - initialPreviewW - 0.5
+	prevDivX := contentRight - initialPreviewW - 0.5
 	drag(prevDivX, 300, prevDivX-60, 300)
 	wantWidened := initialPreviewW + 60
 	if !app.curTab().PreviewWidthManual {
@@ -614,7 +627,7 @@ func TestCollapsibleSplitDividerDragAndReset(t *testing.T) {
 		t.Fatalf("expected dragging preview divider -60px to widen PreviewWidth near %v, got %v", wantWidened, app.curTab().PreviewWidth)
 	}
 	// Double-click preview divider clears manual lock and resets to the adaptive width.
-	resetX := 1200 - app.curTab().PreviewWidth - 0.5
+	resetX := contentRight - app.curTab().PreviewWidth - 0.5
 	tt.ClickAt(resetX, 300)
 	tt.ClickAt(resetX, 300)
 	tt.Frame()
@@ -672,10 +685,11 @@ func TestPreviewSplitHoverShowsGradientHandleLine(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 
 	idleImg := cloneImage(tt.Image())
-	divX := int(1200 - app.curTab().PreviewWidth)
-	topYF := float32(dirPaneTabsHeaderHeight + previewCardInset)
+	const contentInset = 6 // 5px panel padding + 1px panel border
+	divX := int(1200 - contentInset - app.curTab().PreviewWidth)
+	topYF := float32(contentInset + dirPaneTabsHeaderHeight + previewCardInset)
 	topY := int(topYF)
-	bottomY := idleImg.Bounds().Dy() - int(previewCardInset) - 1
+	bottomY := idleImg.Bounds().Dy() - contentInset - int(previewCardInset) - 1
 	midY := (topY + bottomY) / 2
 
 	// Hover over the preview split handle.

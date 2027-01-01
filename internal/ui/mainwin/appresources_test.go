@@ -122,11 +122,12 @@ func TestAppResourcesWeChatSidebarViewAndFilters(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	if !tt.HasText("位置与设备") || !tt.HasText("微信") || !tt.HasText("废纸篓") {
 		t.Fatalf("expected Locations to show WeChat; texts=%q", tt.Texts())
 	}
-	if tt.HasText("应用资源") {
-		t.Fatalf("sidebar should not have a separate App Resources level; texts=%q", tt.Texts())
+	if !tt.HasText(app.t("onboarding.app_resources")) {
+		t.Fatalf("expected App Resources card on Onboarding; texts=%q", tt.Texts())
 	}
 	wechatRect, okWeChat := tt.Find("微信")
 	trashRect, okTrash := tt.Find("废纸篓")
@@ -322,7 +323,7 @@ func TestAppResourcesWeChatReadOnlyOperationsAndCopyDrag(t *testing.T) {
 	tt.Frame()
 
 	// Background context menu only offers refresh.
-	tt.RightClickAt(700, 500)
+	tt.RightClickAt(700, 700)
 	tt.Frame()
 	bgMenu := tt.Menu()
 	if !menuHasLabel(bgMenu, app.t("app_resources.refresh")) {
@@ -491,7 +492,8 @@ func TestAppResourcesVisibilityEmptyPermissionAndPartialStates(t *testing.T) {
 	app.refreshAppResourceDiscovery()
 	app.navigateTo(app.curTab(), provider.LocalHostID, home, "")
 	tt.Frame()
-	if !tt.HasText("微信") || tt.HasText("应用资源") {
+	openOnboardingForTest(t, app, tt)
+	if !tt.HasText("微信") || !tt.HasText("需要授予访问权限") {
 		t.Fatalf("expected WeChat entry with permission issue visible, texts=%q", tt.Texts())
 	}
 	// Stub the native guide so tests never open System Settings.
@@ -800,14 +802,15 @@ func TestAppResourcesWindowsSidebarPlacement(t *testing.T) {
 	}
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	diskRect, okDisk := tt.Find("MyDisk")
 	wechatRect, okWeChat := tt.Find("微信")
 	trashRect, okTrash := tt.Find("回收站")
 	if !okDisk || !okWeChat || !okTrash {
 		t.Fatalf("expected MyDisk/微信/Recycle in Windows Locations, texts=%q", tt.Texts())
 	}
-	if tt.HasText("应用资源") {
-		t.Fatalf("sidebar should not have a separate App Resources level; texts=%q", tt.Texts())
+	if !tt.HasText(app.t("onboarding.app_resources")) {
+		t.Fatalf("expected App Resources card on Onboarding; texts=%q", tt.Texts())
 	}
 	if !(diskRect.Y < wechatRect.Y && wechatRect.Y < trashRect.Y) {
 		t.Fatalf("expected WeChat between disks and recycle bin: disk=%+v wechat=%+v trash=%+v", diskRect, wechatRect, trashRect)
@@ -929,6 +932,7 @@ func TestAppResourceNavigationClearsTrashSidebarActive(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	if !tt.HasText("微信") || !tt.HasText("废纸篓") {
 		t.Fatalf("expected WeChat and Trash in sidebar, texts=%q", tt.Texts())
 	}

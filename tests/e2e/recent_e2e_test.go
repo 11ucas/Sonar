@@ -54,9 +54,7 @@ func TestE2ERecentViewSubTabsAndRefresh(t *testing.T) {
 	app := mainwin.NewApp(eng, root)
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if err := tt.Click("最近使用"); err != nil {
-		t.Fatalf("click 最近使用: %v", err)
-	}
+	app.GoRecent()
 	tt.Frame()
 	if !tt.HasText("最近打开") || !tt.HasText("nested-e2e.txt") {
 		t.Fatalf("expected 最近打开 recent entry, texts=%v", tt.Texts())

@@ -101,13 +101,17 @@ func TestS3EditableFavoritesMenusLabelsAndValidation(t *testing.T) {
 	hostID := provider.HostID("s3-fav")
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	onb := openOnboardingForTest(t, app, tt)
 
 	if !tt.HasText("Home") {
-		t.Fatal("expected S3 default root favorite to render as Home")
+		t.Fatal("expected S3 default root favorite to render as Home on Onboarding")
 	}
 	if initialized, items := eng.HostFavoritesSnapshot(hostID); initialized || len(items) != 0 {
 		t.Fatalf("S3 must not probe or persist defaults eagerly: initialized=%v items=%+v", initialized, items)
 	}
+	app.closeDirTab(app.activeDirPane().ID, onb.ID)
+	tt.Frame()
+	s3Tab := app.curTab()
 
 	// Folder entry menu adds the S3 virtual directory and stores a decoded label.
 	if err := tt.RightClick("logs"); err != nil {
@@ -147,13 +151,13 @@ func TestS3EditableFavoritesMenusLabelsAndValidation(t *testing.T) {
 
 	// Encoded S3 paths display the decoded basename, never the internal d- segment.
 	app.addRemoteFavoriteValidated(hostID, "/d-hello%20world")
-	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	if !tt.HasText("hello world") || tt.HasText("d-hello%20world") {
 		t.Fatal("expected decoded S3 favorite label")
 	}
 
 	// Header drop helper accepts only same-host directories.
-	tab := app.curTab()
+	tab := s3Tab
 	if dirs := app.payloadFavoriteDirsForHost(tab, DragPayload{HostID: hostID, Paths: []string{"/d-docs"}, IsDir: true}); len(dirs) != 1 || dirs[0] != "/d-docs" {
 		t.Fatalf("same-host directory payload = %v, want [/d-docs]", dirs)
 	}
@@ -281,6 +285,7 @@ func TestSSHProbedFavoritesPersistAndResetReprobes(t *testing.T) {
 	tt.Frame()
 	app.SelectDevice(host.id, host.homeDir)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	if host.probeCalls != 1 {
 		t.Fatalf("probe calls = %d, want 1", host.probeCalls)
@@ -387,6 +392,7 @@ func TestSSHProbeFailureRetriesOnNextConnectionAndUserEditWins(t *testing.T) {
 	tt.Frame()
 	app.SelectDevice(host.id, host.homeDir)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	if host.probeCalls != 1 {
 		t.Fatalf("probe calls = %d, want 1", host.probeCalls)
 	}
@@ -432,6 +438,7 @@ func TestSSHProbeFailureRetriesOnNextConnectionAndUserEditWins(t *testing.T) {
 	app.favoriteAsyncFn = func(fn func()) { queued = append(queued, fn) }
 	app.SelectDevice(resetHost.id, resetHost.homeDir)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 	if len(queued) != 1 {
 		t.Fatalf("expected one queued probe, got %d", len(queued))
 	}

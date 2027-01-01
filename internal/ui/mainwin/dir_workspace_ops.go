@@ -188,6 +188,7 @@ func (a *App) switchDirTab(paneID uint64, idx int) {
 	a.activeDirPaneID = pane.ID
 	t := pane.activeTab()
 	if t != nil {
+		a.loadRestoredTab(t)
 		pane.scrollReqTabID = t.ID
 		a.showPreview = t.ShowPreview
 		a.ensureTabPreviewTree(t)
@@ -215,9 +216,7 @@ func (a *App) switchWorkspaceTab(idx int) {
 }
 
 func (a *App) closeDirTab(paneID, tabID uint64) {
-	if a.totalTabCount() <= 1 {
-		return
-	}
+	a.ensureDirTree()
 	pane := a.dirRoot.findPane(paneID)
 	if pane == nil {
 		pane, _, _ = a.dirRoot.findTabByID(tabID)
@@ -227,6 +226,9 @@ func (a *App) closeDirTab(paneID, tabID uint64) {
 	}
 	_, closing := pane.findTabByID(tabID)
 	if closing == nil {
+		return
+	}
+	if a.totalTabCount() <= 1 && closing.Onboarding {
 		return
 	}
 	if dirty := a.dirtyPreviewTabsInDirTab(closing); len(dirty) > 0 {
@@ -240,9 +242,6 @@ func (a *App) closeDirTab(paneID, tabID uint64) {
 
 func (a *App) closeDirTabNow(paneID, tabID uint64) {
 	a.ensureDirTree()
-	if a.totalTabCount() <= 1 {
-		return
-	}
 	pane := a.dirRoot.findPane(paneID)
 	if pane == nil {
 		pane, _, _ = a.dirRoot.findTabByID(tabID)
@@ -254,6 +253,11 @@ func (a *App) closeDirTabNow(paneID, tabID uint64) {
 	if closing == nil {
 		return
 	}
+	if a.totalTabCount() <= 1 {
+		a.resetTabToOnboarding(closing)
+		return
+	}
+	a.storeClosedTab(closing)
 
 	var previousHostID provider.HostID
 	if cur := a.curTab(); cur != nil {

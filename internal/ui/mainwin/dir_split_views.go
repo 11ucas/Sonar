@@ -123,7 +123,7 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 				galleryActive := a.isGalleryActive(t)
 				a.viewCollapsibleSplit(c, collapsibleSplitConfig{
 					key:            fmt.Sprintf("split:preview:%d", pane.ID),
-					open:           t.ShowPreview || galleryActive,
+					open:           t.ShowPreview || galleryActive || t.Onboarding,
 					splitSecond:    true,
 					size:           &t.PreviewWidth,
 					overshoot:      &t.previewDragOvershoot,
@@ -154,7 +154,13 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 						return a.resetTabPreviewWidthAdaptive(t, total)
 					},
 				},
-					func() { a.viewDirPaneContentWithDropZones(c, pane, t) },
+					func() {
+						if t.Onboarding {
+							a.viewOnboarding(c, pane, t)
+							return
+						}
+						a.viewDirPaneContentWithDropZones(c, pane, t)
+					},
 					func() {
 						if a.isGalleryActive(t) {
 							a.viewGalleryMetaArea(c, t)
@@ -165,7 +171,7 @@ func (a *App) viewDirPaneLeaf(c *ui.Context, pane *DirPane, pos dirPanePos) {
 				)
 			}
 			if !a.usesWorkspaceDevTopBar() {
-				a.viewDirPaneTopBar(c, pane, t, pos, leafCount)
+				a.viewBrowserTopBar(c, pane, t, pos, leafCount)
 			}
 		})
 	})

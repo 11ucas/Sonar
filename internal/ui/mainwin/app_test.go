@@ -73,11 +73,17 @@ func TestMainWindowHeadlessInteractions(t *testing.T) {
 	if tt.HasText("This Machine") || tt.HasText("Switch device") {
 		t.Fatalf("expected top-left device selector to be removed")
 	}
+	onboarding := openOnboardingForTest(t, app, tt)
 	if !tt.HasText("Locations & Devices") {
-		t.Fatalf("expected unified Locations & Devices sidebar section")
+		t.Fatalf("expected unified Locations & Devices section on Onboarding")
 	}
 	if tt.HasText("Folders") || tt.HasText(".. (") {
 		t.Fatalf("expected sidebar 'Folders' section to be removed")
+	}
+	app.closeDirTab(app.activeDirPane().ID, onboarding.ID)
+	tt.Frame()
+	if app.curTab().Onboarding || len(app.curTab().Filtered) != 3 {
+		t.Fatalf("expected to return to the initial directory tab")
 	}
 
 	// Sort descending by name -> dirs still stay first, zeta.md before alpha.go
@@ -412,6 +418,7 @@ func TestLanguageHotSwitchENAndZH(t *testing.T) {
 	defer app.Close()
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	if !tt.HasText("Favorites") {
 		t.Fatalf("expected English sidebar labels initially")
@@ -537,6 +544,7 @@ func TestSidebarRemoteLocationsReplaceDeviceSelector(t *testing.T) {
 	app.SetOpenWindowHandler(func(target WindowTarget) { opened = append(opened, target) })
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
 	if tt.HasText("This Machine") || tt.HasText("Switch device") {
 		t.Fatal("top-left device selector should be gone")
@@ -547,9 +555,12 @@ func TestSidebarRemoteLocationsReplaceDeviceSelector(t *testing.T) {
 		}
 	}
 
-	clickRoleButton(t, tt, app.t("sidebar.add_location_or_device_tip"))
+	if err := tt.Click(app.t("onboarding.add_device")); err != nil {
+		t.Fatalf("click Add Device: %v", err)
+	}
+	tt.Frame()
 	if !app.addHostOpen {
-		t.Fatal("Locations & Devices add button should open the unified add modal")
+		t.Fatal("Locations & Devices add action should open the unified add modal")
 	}
 	app.closeHostModal()
 	tt.Frame()
@@ -569,6 +580,7 @@ func TestSidebarRemoteLocationsReplaceDeviceSelector(t *testing.T) {
 	// clicking another device behaves like opening a folder in the current tab.
 	eng.Config.DeviceSwitchMode = config.DeviceSwitchNewWindow
 	app.markWindowInteracted()
+	openOnboardingForTest(t, app, tt)
 	if err := tt.Click("prod-box"); err != nil {
 		t.Fatalf("click second remote location: %v", err)
 	}
@@ -1167,11 +1179,11 @@ func TestCloseTabThenWindowShortcutAndMenu(t *testing.T) {
 		t.Fatalf("expected 1 tab and window still open, got tabs=%d closed=%d", app.totalTabCount(), closedCount)
 	}
 
-	// Cmd+W on the last remaining tab closes the window
+	// Cmd+W on the last remaining tab resets it to Onboarding instead of closing the window
 	tt.Key(ui.Cmd, ui.KeyW)
 	tt.Frame()
-	if app.totalTabCount() != 1 || closedCount != 1 {
-		t.Fatalf("expected Cmd+W on last tab to close window once, got tabs=%d closed=%d", app.totalTabCount(), closedCount)
+	if app.totalTabCount() != 1 || closedCount != 0 || !app.curTab().Onboarding {
+		t.Fatalf("expected Cmd+W on last tab to reset to Onboarding, got tabs=%d closed=%d onboarding=%v", app.totalTabCount(), closedCount, app.curTab().Onboarding)
 	}
 
 	// Same progression via macOS File menu handlers: OpenNewTab + CloseActiveTabOrWindow
@@ -1180,12 +1192,19 @@ func TestCloseTabThenWindowShortcutAndMenu(t *testing.T) {
 		t.Fatalf("expected 2 tabs after OpenNewTab, got %d", app.totalTabCount())
 	}
 	app.CloseActiveTabOrWindow()
-	if app.totalTabCount() != 1 || closedCount != 1 {
+	if app.totalTabCount() != 1 || closedCount != 0 {
 		t.Fatalf("expected CloseActiveTabOrWindow with 2 tabs to close only tab, got tabs=%d closed=%d", app.totalTabCount(), closedCount)
 	}
 	app.CloseActiveTabOrWindow()
-	if closedCount != 2 {
-		t.Fatalf("expected CloseActiveTabOrWindow on last tab to close window, got closed=%d", closedCount)
+	if app.totalTabCount() != 1 || closedCount != 0 {
+		t.Fatalf("expected CloseActiveTabOrWindow on last tab to reset to Onboarding instead of closing window, got tabs=%d closed=%d", app.totalTabCount(), closedCount)
+	}
+
+	// Closing the window is a separate action (Alt+Cmd+W on macOS / Close Window menu)
+	tt.Key(ui.Alt|ui.Cmd, ui.KeyW)
+	tt.Frame()
+	if closedCount != 1 {
+		t.Fatalf("expected Alt+Cmd+W to close window once, got closed=%d", closedCount)
 	}
 }
 
@@ -1310,23 +1329,24 @@ func TestFormatCompactCountAndSidebarPill(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
+	openOnboardingForTest(t, app, tt)
 
-	for _, want := range []string{"205K", "259", "1.3M", "2.3B"} {
+	for _, want := range []string{"#Work Docs", "#Finance", "#Code Projects", "#Media"} {
 		if !tt.HasText(want) {
-			t.Fatalf("expected sidebar tag count pill %q to be rendered", want)
+			t.Fatalf("expected onboarding tag chip %q to be rendered", want)
 		}
 	}
 	if tt.HasText("204883") || tt.HasText("1250000") {
-		t.Fatalf("expected raw large tag counts not to be rendered directly in sidebar")
+		t.Fatalf("expected raw large tag counts not to be rendered directly in onboarding")
 	}
 
-	// Clicking directly on the formatted count pill must still navigate to that tag.
-	if err := tt.Click("205K"); err != nil {
-		t.Fatalf("expected count pill to be clickable: %v", err)
+	// Clicking a tag chip must navigate to that tag.
+	if err := tt.Click("#Work Docs"); err != nil {
+		t.Fatalf("expected tag chip to be clickable: %v", err)
 	}
 	tt.Frame()
 	if app.curTab().CategoryID != nativeTagCategoryID("docs") {
-		t.Fatalf("expected clicking count pill to select the docs tag, got %q", app.curTab().CategoryID)
+		t.Fatalf("expected clicking tag chip to select the docs tag, got %q", app.curTab().CategoryID)
 	}
 }
 
