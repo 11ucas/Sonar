@@ -252,7 +252,7 @@ func TestMultiColumnICloudArchiveNeverAutoDownloads(t *testing.T) {
 		Path:   filepath.Join(root, "cloud_only.zip"),
 		Name:   "cloud_only.zip",
 		Ext:    ".zip",
-		Extras: &provider.EntryExtras{CloudState: provider.CloudOnly},
+		Extras: provider.NewEntryExtras(provider.EntryExtras{CloudState: provider.CloudOnly}),
 	}
 	app.openMultiColumnForEntry(tab, cloudZip)
 	if !tab.MultiCol.Active || len(tab.MultiCol.Columns) != 1 {

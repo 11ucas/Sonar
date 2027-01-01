@@ -80,7 +80,7 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	for _, want := range []string{"位置", "iCloud 云盘", "Macintosh HD", "Sonar", "Audio CD", "废纸篓"} {
+	for _, want := range []string{"位置与设备", "iCloud 云盘", "Macintosh HD", "Sonar", "Audio CD", "废纸篓"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected sidebar Locations to contain %q", want)
 		}
@@ -118,7 +118,7 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 		t.Fatalf("expected macOS-specific Locations items hidden on non-darwin platform")
 	}
 
-	// Remote host hides local Mac Locations section
+	// Global sidebar keeps local Mac Locations visible while listing remote devices.
 	app.SetChromePlatform("darwin")
 	sshHost := &stubRemoteProvider{
 		id:      "ssh-linux",
@@ -130,8 +130,10 @@ func TestSidebarLocationsSectionAndNavigation(t *testing.T) {
 	app.eng.Registry.Register(sshHost)
 	app.SelectDevice(sshHost.id, sshHost.homeDir)
 	tt.Frame()
-	if tt.HasText("废纸篓") || tt.HasText("Audio CD") || tt.HasText("iCloud 云盘") {
-		t.Fatalf("expected Locations section hidden on remote host")
+	for _, want := range []string{"废纸篓", "Audio CD", "iCloud 云盘", "linux-box"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected global Locations to keep showing %q while viewing remote host", want)
+		}
 	}
 }
 
@@ -310,7 +312,7 @@ func TestSidebarPlatformLocationsWindowsAndLinux(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	for _, want := range []string{"位置", "System (C:)", "本地磁盘 (D:)", "光驱 (E:)", "回收站"} {
+	for _, want := range []string{"位置与设备", "System (C:)", "本地磁盘 (D:)", "光驱 (E:)", "回收站"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected Windows Locations to contain %q", want)
 		}

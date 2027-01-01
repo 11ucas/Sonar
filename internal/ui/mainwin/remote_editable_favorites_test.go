@@ -64,6 +64,8 @@ func newS3FavoritesTestApp(t *testing.T) (*App, *engine.Engine) {
 	cfg := config.Default()
 	cfg.Language = i18n.LangEN
 	cfg.IndexRoots = []string{localDir}
+	cfg.FavoritesInitialized = true
+	cfg.Favorites = nil
 	eng, err := engine.New(cfg, engine.Options{
 		DBPath:         ":memory:",
 		IdentityDir:    t.TempDir(),
@@ -204,8 +206,31 @@ func TestS3EditableFavoritesMenusLabelsAndValidation(t *testing.T) {
 		t.Fatalf("removing default root should persist empty initialized list, got initialized=%v items=%+v", initialized, items)
 	}
 	tt.Frame()
-	if !tt.HasText("No favorites") || !tt.HasText("Reset Defaults") {
-		t.Fatal("expected empty state and reset action for S3")
+	if favs, _ := app.favoritesForSidebarHost(hostID); len(favs) != 0 {
+		t.Fatalf("expected no S3 favorites after removing root, got %+v", favs)
+	}
+	if !tt.HasText("No favorites") {
+		t.Fatal("expected global empty favorites state when no local or remote favorites exist")
+	}
+	// The remote host context menu restores default favorites even when the
+	// host currently has no favorite rows in the global list.
+	remoteHosts := app.remoteSidebarHosts()
+	if len(remoteHosts) != 1 {
+		t.Fatalf("expected one remote host, got %+v", remoteHosts)
+	}
+	if err := tt.RightClick(app.hostDisplayName(remoteHosts[0])); err != nil {
+		t.Fatalf("right click remote host row: %v", err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem(app.t("menu.reset_favorites")); err != nil {
+		t.Fatalf("choose reset favorites from host row: %v", err)
+	}
+	tt.Frame()
+	if favs, _ := app.favoritesForSidebarHost(hostID); len(favs) != 1 || favs[0].Path != "/" || favs[0].Kind != FavKindHome {
+		t.Fatalf("expected reset S3 favorites to restore root entry, got %+v", favs)
+	}
+	if !tt.HasText("Home") {
+		t.Fatal("expected restored S3 root favorite in global Favorites")
 	}
 }
 
@@ -214,6 +239,8 @@ func TestSSHProbedFavoritesPersistAndResetReprobes(t *testing.T) {
 	cfg := config.Default()
 	cfg.Language = i18n.LangZH
 	cfg.IndexRoots = []string{localDir}
+	cfg.FavoritesInitialized = true
+	cfg.Favorites = nil
 	eng, err := engine.New(cfg, engine.Options{
 		DBPath:         ":memory:",
 		IdentityDir:    t.TempDir(),

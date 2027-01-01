@@ -10,6 +10,8 @@ COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo none)"
 BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck disable=SC1091
+source "${ROOT_DIR}/packaging/go-build-flags.env"
 STAGE="${ROOT_DIR}/dist/sonar-${VERSION}-linux-${ARCH}"
 
 rm -rf "${STAGE}"
@@ -19,6 +21,7 @@ echo "==> Building Sonar binary for linux/${ARCH} (CGO_ENABLED=0)..."
 (
   cd "${ROOT_DIR}"
   GOOS=linux GOARCH="${ARCH}" CGO_ENABLED=0 go build \
+    ${SONAR_GO_GCFLAGS} \
     -trimpath \
     -ldflags="-s -w -X github.com/11ucas/sonar/internal/version.Version=${VERSION} -X github.com/11ucas/sonar/internal/version.Commit=${COMMIT} -X github.com/11ucas/sonar/internal/version.BuildDate=${BUILD_DATE}" \
     -o "${STAGE}/bin/sonar" \

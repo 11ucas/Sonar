@@ -88,7 +88,7 @@ func (a *App) viewDefaultFolderHandlerSettings(c *ui.Context) {
 		statusText = a.t("settings.default_folder_unsupported")
 	}
 
-	ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+	ui.Column(c).FillWidth().Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).Children(func() {
 		ui.Row(c).FillWidth().Padding(14, 16).AlignItems(ui.Center).Gap(14).Children(func() {
 			ui.Box(c).Size(30, 30).Radius(8).Background(p.BgSidebar).Border(1, p.BorderSubtle).
 				AlignItems(ui.Center).Justify(ui.Center).Children(func() {

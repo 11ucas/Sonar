@@ -236,6 +236,7 @@ func (a *App) prepareAppResourceTab(t *Tab) {
 	if t == nil {
 		return
 	}
+	a.clearWorkspaceContext(t)
 	t.clearPendingAutoPreview()
 	t.clearDoubleClickSuppress()
 	t.resetDirLoading()
@@ -258,12 +259,6 @@ func (a *App) prepareAppResourceTab(t *Tab) {
 	t.RecentSections = nil
 	t.RecentListRows = nil
 	t.recentEntryToRow = nil
-	t.SpaceItems = nil
-	t.SpaceGroups = nil
-	t.SpaceRows = nil
-	t.spaceEntryToRow = nil
-	t.SpaceStatuses = nil
-	t.spaceItemByEntry = nil
 	t.clearAppResourceState()
 	t.AppResourceFilter = appresources.FilterAll
 	t.resetDirectorySearch()
@@ -657,6 +652,7 @@ func (a *App) viewSidebarAppResourceRow(c *ui.Context, t *Tab) {
 		return
 	}
 	p := a.palette
+	locationID := sidebarAppResourceLocationID
 	label := a.appResourceLabel()
 	active := t != nil && t.appResourceView()
 	denied := a.appResourceDisc.PermissionDenied
@@ -686,6 +682,9 @@ func (a *App) viewSidebarAppResourceRow(c *ui.Context, t *Tab) {
 			ui.Icon(c, theme.IconWarning).Size(12, 12).TextColor(p.TextMuted)
 		}
 	})
+	row.Drag(SidebarDragPayload{Kind: SidebarDragLocation, LocationID: locationID})
+	a.attachSidebarLocationReorder(row, locationID)
+	a.appendSidebarPinnedMarker(c, row, locationID)
 	row.PopoverMenu(func(m *ui.Menu) {
 		if m.Item(a.t("menu.open_new_tab")).Chosen() {
 			a.openAppResourceInNewTab(a.activeDirPaneID)
@@ -703,6 +702,8 @@ func (a *App) viewSidebarAppResourceRow(c *ui.Context, t *Tab) {
 			a.refreshAppResourceDiscovery()
 			a.rescanVisibleAppResourceTabs()
 		}
+		m.Separator()
+		a.appendSidebarLocationPinMenuItem(m, locationID)
 	}, a.contextMenuOptions())
 	if row.Clicked() {
 		if t != nil {

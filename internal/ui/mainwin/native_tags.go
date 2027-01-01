@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/11ucas/sonar/internal/engine"
@@ -114,6 +115,151 @@ func (a *App) syncNativeTagsForEntries(ctx context.Context, hostID provider.Host
 	}
 }
 
+// hydrateNativeTagsAsync fills in Finder tags for directories where ListDir
+// deliberately deferred per-file xattr reads (large directories). The call
+// returns immediately; tags are read and cached in the background, then
+// applied to the tab if it is still showing the same directory.
+func (a *App) hydrateNativeTagsAsync(t *Tab, hostID provider.HostID, dir string, gen uint64, entries []provider.Entry) {
+	if t == nil || !a.eng.NativeTagIndexSupported(hostID) {
+		return
+	}
+	pending := make([]provider.Entry, 0)
+	for _, ent := range entries {
+		if !ent.NativeTagsKnown {
+			pending = append(pending, ent)
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+	if a.win == nil && a.dirLoadAsyncFn == nil {
+		tags, synced := a.readNativeTagsBatch(hostID, pending)
+		a.applyHydratedNativeTags(t, hostID, tags)
+		if synced > 0 {
+			a.refreshNativeTagSummaries(hostID)
+		}
+		return
+	}
+	go func() {
+		tags, synced := a.readNativeTagsBatch(hostID, pending)
+		if len(tags) == 0 {
+			return
+		}
+		win := a.win
+		if win == nil {
+			return
+		}
+		win.Update(func() {
+			if a.win != win || t.HostID != hostID || t.Dir != dir || t.DirGen != gen {
+				return
+			}
+			a.applyHydratedNativeTags(t, hostID, tags)
+			if synced > 0 {
+				a.invalidateNativeTags(hostID)
+				a.refreshNativeTagSummaries(hostID)
+			}
+		})
+	}()
+}
+
+func (a *App) readNativeTagsBatch(hostID provider.HostID, pending []provider.Entry) (map[string][]provider.NativeTag, int) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	tags := make(map[string][]provider.NativeTag, len(pending))
+	var mu sync.Mutex
+	jobs := make(chan provider.Entry)
+	var wg sync.WaitGroup
+	workers := 8
+	if len(pending) < workers {
+		workers = len(pending)
+	}
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for ent := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				read, err := a.eng.ReadNativeTags(ctx, hostID, ent.Path)
+				if err != nil {
+					continue
+				}
+				mu.Lock()
+				tags[ent.Path] = read
+				mu.Unlock()
+			}
+		}()
+	}
+sendJobs:
+	for _, ent := range pending {
+		select {
+		case jobs <- ent:
+		case <-ctx.Done():
+			break sendJobs
+		}
+	}
+	close(jobs)
+	wg.Wait()
+
+	hydrated := make([]provider.Entry, 0, len(tags))
+	for _, ent := range pending {
+		read, ok := tags[ent.Path]
+		if !ok {
+			continue
+		}
+		ent.NativeTags = read
+		ent.NativeTagsKnown = true
+		hydrated = append(hydrated, ent)
+	}
+	synced := 0
+	if len(hydrated) > 0 {
+		if n, err := a.eng.SyncNativeTagsForEntries(ctx, hostID, hydrated); err == nil {
+			synced = n
+		}
+	}
+	return tags, synced
+}
+
+func (a *App) applyHydratedNativeTags(t *Tab, hostID provider.HostID, tags map[string][]provider.NativeTag) {
+	if t == nil || len(tags) == 0 {
+		return
+	}
+	changed := false
+	for i := range t.Entries {
+		if read, ok := tags[t.Entries[i].Path]; ok {
+			t.Entries[i].NativeTags = read
+			t.Entries[i].NativeTagsKnown = true
+			changed = true
+		}
+	}
+	for i := range t.TreeChildren {
+		for j := range t.TreeChildren[i] {
+			if read, ok := tags[t.TreeChildren[i][j].Path]; ok {
+				t.TreeChildren[i][j].NativeTags = read
+				t.TreeChildren[i][j].NativeTagsKnown = true
+			}
+		}
+	}
+	for _, tab := range a.allTabs() {
+		if tab == nil || tab.PreviewRoot == nil {
+			continue
+		}
+		tab.PreviewRoot.walkTabs(func(_ *PreviewPane, pt *PreviewTab) {
+			if pt.HostID != hostID {
+				return
+			}
+			if read, ok := tags[pt.Path]; ok {
+				pt.Plan.Entry.NativeTags = read
+				pt.Plan.Entry.NativeTagsKnown = true
+			}
+		})
+	}
+	if changed {
+		a.applyFilterAndSort(t)
+	}
+}
+
 func (a *App) refreshNativeTagsFromIndex() {
 	t := a.curTab()
 	if t == nil || !a.eng.NativeTagIndexSupported(t.HostID) {
@@ -150,10 +296,11 @@ func finderTagColor(color uint8, mixed bool, p theme.Palette) ui.Color {
 }
 
 func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
-	if !a.eng.NativeTagIndexSupported(t.HostID) {
+	hostID := provider.LocalHostID
+	if !a.eng.NativeTagIndexSupported(hostID) {
 		return
 	}
-	a.ensureNativeTagsLoaded(t.HostID)
+	a.ensureNativeTagsLoaded(hostID)
 	if len(a.nativeTags) == 0 {
 		return
 	}
@@ -163,12 +310,12 @@ func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
 	})
 	for _, summary := range a.nativeTags {
 		tag := summary
-		active := t.nativeTagView() && t.NativeTagKey == tag.Key
-		row := ui.Row(c.Key("sidebar:native-tag:" + string(t.HostID) + ":" + tag.Key)).
+		active := t != nil && t.nativeTagView() && t.HostID == hostID && t.NativeTagKey == tag.Key
+		row := ui.Row(c.Key("sidebar:native-tag:" + string(hostID) + ":" + tag.Key)).
 			FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer).
 			Drag(SidebarDragPayload{
 				Kind:     SidebarDragNativeTag,
-				HostID:   t.HostID,
+				HostID:   hostID,
 				TagKey:   tag.Key,
 				TagName:  tag.Name,
 				TagColor: tag.Color,
@@ -192,7 +339,7 @@ func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
 			row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 		}
 		if payload, ok := ui.Drop[DragPayload](row); ok && !payload.CopyOnly {
-			if payload.HostID == t.HostID {
+			if payload.HostID == hostID {
 				a.applyNativeTagToPaths(payload.HostID, payload.Paths, tag)
 			} else {
 				a.statusNote = a.t("native_tags.same_host_only")
@@ -200,15 +347,15 @@ func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
 		}
 		row.PopoverMenu(func(m *ui.Menu) {
 			if m.Item(a.t("menu.open_new_tab")).Chosen() {
-				a.openNativeTagInNewTab(a.activeDirPaneID, t.HostID, tag)
+				a.openNativeTagInNewTab(a.activeDirPaneID, hostID, tag)
 			}
-			a.appendOpenInNewWindowItem(m, NewNativeTagWindowTarget(t.HostID, tag))
+			a.appendOpenInNewWindowItem(m, NewNativeTagWindowTarget(hostID, tag))
 			canSplit := a.dirPaneCount() < maxDirPanes
 			if m.Item(a.t("menu.split_view_vertical")).Icon(menuIconSplitVertical()).Disabled(!canSplit).Chosen() {
-				a.splitDirWithNativeTag(a.activeDirPaneID, t.HostID, tag, SplitHorizontal)
+				a.splitDirWithNativeTag(a.activeDirPaneID, hostID, tag, SplitHorizontal)
 			}
 			if m.Item(a.t("menu.split_view_horizontal")).Icon(menuIconSplitHorizontal()).Disabled(!canSplit).Chosen() {
-				a.splitDirWithNativeTag(a.activeDirPaneID, t.HostID, tag, SplitVertical)
+				a.splitDirWithNativeTag(a.activeDirPaneID, hostID, tag, SplitVertical)
 			}
 		}, a.contextMenuOptions())
 		row.Children(func() {
@@ -220,10 +367,21 @@ func (a *App) viewNativeTagSidebar(c *ui.Context, t *Tab) {
 			})
 		})
 		if row.Clicked() {
-			a.navigateNativeTag(t, tag)
+			a.navigateSidebarNativeTag(t, tag)
 		}
 	}
 	ui.Box(c).FillWidth().Height(2)
+}
+
+func (a *App) navigateSidebarNativeTag(t *Tab, summary store.NativeTagSummary) {
+	if t == nil {
+		return
+	}
+	hostID := provider.LocalHostID
+	if t.HostID != hostID {
+		a.navigateSidebarLocation(t, hostID, a.hostHomeDir(hostID))
+	}
+	a.navigateNativeTag(t, summary)
 }
 
 // prepareNativeTagTab switches tab state to a Finder tag collection without
@@ -232,6 +390,7 @@ func (a *App) prepareNativeTagTab(t *Tab, summary store.NativeTagSummary) {
 	if t == nil {
 		return
 	}
+	a.clearWorkspaceContext(t)
 	if t.NativeTagKey != summary.Key || t.FilterText != "" {
 		t.clearBrowsingResults()
 	}

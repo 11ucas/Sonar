@@ -400,7 +400,7 @@ func (a *App) viewSyncConfigRow(c *ui.Context, cv sonarsync.ConfigView) {
 	p := a.palette
 	cfg := cv.Config
 	row := ui.Row(c.Key("sync-row:"+cfg.ID)).FillWidth().Padding(12, 14).Gap(10).AlignItems(ui.Center).
-		Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle)
+		Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder)
 	if row.Hovered() {
 		row.Border(1, p.BorderStrong)
 	}
@@ -536,7 +536,7 @@ func (a *App) viewSyncHistory(c *ui.Context) {
 			for i, h := range shown {
 				a.viewSyncHistoryRow(c, h, i)
 				if i < len(shown)-1 {
-					ui.Box(c).FillWidth().Height(1).Background(p.BorderSubtle)
+					ui.Box(c).FillWidth().Height(1).Background(p.SettingsDivider)
 				}
 			}
 			if len(rows) > len(shown) {

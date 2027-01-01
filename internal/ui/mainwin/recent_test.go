@@ -323,15 +323,15 @@ func TestRecentOpenRecordingExplicitOnlyAndNoJumpInPlace(t *testing.T) {
 	}
 }
 
-func TestRecentSidebarHiddenOnRemoteHost(t *testing.T) {
+func TestRecentSidebarStaysGlobalOnRemoteHost(t *testing.T) {
 	app, _, _ := newRecentTestApp(t)
 	tab := app.curTab()
 	tab.HostID = provider.HostID("ssh:remote-box")
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if tt.HasText("最近使用") {
-		t.Fatal("最近使用 should be hidden when viewing a remote host")
+	if !tt.HasText("最近使用") {
+		t.Fatal("最近使用 should stay visible in the global sidebar while viewing a remote host")
 	}
 }
 

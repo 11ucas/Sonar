@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"path/filepath"
@@ -49,6 +50,8 @@ type Capabilities struct {
 	AndroidShare    bool `json:"androidShare,omitempty"`
 	ResumableUpload bool `json:"resumableUpload,omitempty"`
 	ArchiveTransfer bool `json:"archiveTransfer,omitempty"`
+	Exec            bool `json:"exec,omitempty"`
+	Hash            bool `json:"hash,omitempty"`
 }
 
 // NativeTag is a Finder tag attached directly to a filesystem item.
@@ -75,24 +78,191 @@ const (
 	CloudDownloading                   // Currently downloading via brctl download
 )
 
+// EntryExtras holds rarely populated Entry metadata. Entry stores it behind a
+// pointer so ordinary directory entries avoid paying for these fields; leave
+// it nil (NewEntryExtras returns nil for an all-zero value) when nothing is set.
+//
+// Treat Extras as read-only after assigning it to an Entry: copying an Entry
+// shares the Extras pointer, so use Entry's setters to modify rare fields on a
+// copy without affecting the original.
+type EntryExtras struct {
+	AddedTime         time.Time  `json:"addedTime,omitzero"` // Time this entry was added to its parent directory.
+	TrashDeletedAt    time.Time  `json:"trashDeletedAt,omitzero"`
+	CloudStub         string     `json:"cloudStub,omitempty"` // On-disk path for legacy .name.icloud stub files.
+	TrashOriginalPath string     `json:"trashOriginalPath,omitempty"`
+	TrashBlockReason  string     `json:"trashBlockReason,omitempty"`
+	TrashInfoPath     string     `json:"trashInfoPath,omitempty"`
+	CloudState        CloudState `json:"cloudState,omitempty"`
+	CloudAppDir       bool       `json:"cloudAppDir,omitempty"` // True for top-level aggregated iCloud App container folders.
+	TrashManaged      bool       `json:"trashManaged,omitempty"`
+	TrashRestorable   bool       `json:"trashRestorable,omitempty"`
+}
+
+// IsZero reports whether no rare metadata is set.
+func (x EntryExtras) IsZero() bool {
+	return x.AddedTime.IsZero() &&
+		x.CloudState == CloudNone &&
+		x.CloudStub == "" &&
+		!x.CloudAppDir &&
+		!x.TrashManaged &&
+		x.TrashOriginalPath == "" &&
+		x.TrashDeletedAt.IsZero() &&
+		!x.TrashRestorable &&
+		x.TrashBlockReason == "" &&
+		x.TrashInfoPath == ""
+}
+
+// NewEntryExtras returns a pointer to ex, or nil when ex is all zero. It is
+// intended for constructing Entry literals without allocating extras for
+// ordinary entries.
+func NewEntryExtras(ex EntryExtras) *EntryExtras {
+	if ex.IsZero() {
+		return nil
+	}
+	return &ex
+}
+
 // Entry represents a file or directory on any host.
 type Entry struct {
-	HostID     HostID       `json:"hostId"`
-	Path       string       `json:"path"`
-	SourcePath string       `json:"sourcePath,omitempty"` // original source path when Path points to a decoded app-resource cache file
-	Name       string       `json:"name"`
-	Ext        string       `json:"ext"`
-	MimeType   string       `json:"mimeType"`
-	Symlink    string       `json:"symlink,omitempty"`
-	Size       int64        `json:"size"`
-	ModTime    time.Time    `json:"modTime"`
-	NativeTags []NativeTag  `json:"nativeTags,omitempty"`
-	Extras     *EntryExtras `json:"-"`
-	Mode       uint32       `json:"mode,omitempty"`
-	IsDir      bool         `json:"isDir"`
-	IsHidden   bool         `json:"isHidden"`
+	HostID     HostID      `json:"hostId"`
+	Path       string      `json:"path"`
+	SourcePath string      `json:"sourcePath,omitempty"` // original source path when Path points to a decoded app-resource cache file
+	Name       string      `json:"name"`
+	Ext        string      `json:"ext"`
+	MimeType   string      `json:"mimeType"`
+	Symlink    string      `json:"symlink,omitempty"`
+	NativeTags []NativeTag `json:"nativeTags,omitempty"`
+	Size       int64       `json:"size"`
+	ModTime    time.Time   `json:"modTime"`
+
+	// Extras carries rarely populated cloud/trash/added-time metadata. It is
+	// nil for ordinary entries and is flattened into Entry's JSON object.
+	Extras *EntryExtras `json:"-"`
+
+	// Fields below are grouped for compact layout.
+	Mode     uint32 `json:"mode,omitempty"`
+	IsDir    bool   `json:"isDir"`
+	IsHidden bool   `json:"isHidden"`
 	// NativeTagsKnown avoids treating a failed metadata read as an empty set.
 	NativeTagsKnown bool `json:"nativeTagsKnown,omitempty"`
+}
+
+func (e Entry) extras() EntryExtras {
+	if e.Extras == nil {
+		return EntryExtras{}
+	}
+	return *e.Extras
+}
+
+// AddedTime returns when the entry was added to its parent directory.
+func (e Entry) AddedTime() time.Time { return e.extras().AddedTime }
+
+// CloudState returns the local materialization state of the entry.
+func (e Entry) CloudState() CloudState { return e.extras().CloudState }
+
+// CloudStub returns the on-disk legacy .name.icloud stub path.
+func (e Entry) CloudStub() string { return e.extras().CloudStub }
+
+// CloudAppDir reports whether the entry is a top-level aggregated iCloud App container folder.
+func (e Entry) CloudAppDir() bool { return e.extras().CloudAppDir }
+
+// TrashManaged reports whether the entry is managed by the local trash.
+func (e Entry) TrashManaged() bool { return e.extras().TrashManaged }
+
+// TrashOriginalPath returns the original path of a trashed entry.
+func (e Entry) TrashOriginalPath() string { return e.extras().TrashOriginalPath }
+
+// TrashDeletedAt returns when a trashed entry was deleted.
+func (e Entry) TrashDeletedAt() time.Time { return e.extras().TrashDeletedAt }
+
+// TrashRestorable reports whether a trashed entry can be restored.
+func (e Entry) TrashRestorable() bool { return e.extras().TrashRestorable }
+
+// TrashBlockReason returns why a trashed entry cannot be restored.
+func (e Entry) TrashBlockReason() string { return e.extras().TrashBlockReason }
+
+// TrashInfoPath returns the sidecar trash info path for a trashed entry.
+func (e Entry) TrashInfoPath() string { return e.extras().TrashInfoPath }
+
+// UpdateExtras applies fn to a private copy of e's extras and installs the
+// result, keeping Extras nil when the result is all zero. It detaches from any
+// pointer shared with other Entry copies, so copy-on-write is preserved.
+func (e *Entry) UpdateExtras(fn func(*EntryExtras)) {
+	var ex EntryExtras
+	if e.Extras != nil {
+		ex = *e.Extras
+	}
+	fn(&ex)
+	if ex.IsZero() {
+		e.Extras = nil
+		return
+	}
+	e.Extras = &ex
+}
+
+// SetExtras replaces e's extras with a private copy of ex. A nil or all-zero
+// value clears Extras. Because the copy is detached from any shared pointer,
+// modifying the returned Entry never mutates another Entry that shared it.
+func (e *Entry) SetExtras(ex *EntryExtras) {
+	if ex == nil || ex.IsZero() {
+		e.Extras = nil
+		return
+	}
+	cp := *ex
+	e.Extras = &cp
+}
+
+// ClearExtras removes all rare metadata from e.
+func (e *Entry) ClearExtras() { e.Extras = nil }
+
+// SetAddedTime sets AddedTime on a private copy of e's extras.
+func (e *Entry) SetAddedTime(t time.Time) {
+	e.UpdateExtras(func(x *EntryExtras) { x.AddedTime = t })
+}
+
+// SetCloudState sets CloudState on a private copy of e's extras.
+func (e *Entry) SetCloudState(s CloudState) {
+	e.UpdateExtras(func(x *EntryExtras) { x.CloudState = s })
+}
+
+// SetCloudStub sets CloudStub on a private copy of e's extras.
+func (e *Entry) SetCloudStub(s string) {
+	e.UpdateExtras(func(x *EntryExtras) { x.CloudStub = s })
+}
+
+// SetCloudAppDir sets CloudAppDir on a private copy of e's extras.
+func (e *Entry) SetCloudAppDir(v bool) {
+	e.UpdateExtras(func(x *EntryExtras) { x.CloudAppDir = v })
+}
+
+// SetTrashManaged sets TrashManaged on a private copy of e's extras.
+func (e *Entry) SetTrashManaged(v bool) {
+	e.UpdateExtras(func(x *EntryExtras) { x.TrashManaged = v })
+}
+
+// SetTrashOriginalPath sets TrashOriginalPath on a private copy of e's extras.
+func (e *Entry) SetTrashOriginalPath(s string) {
+	e.UpdateExtras(func(x *EntryExtras) { x.TrashOriginalPath = s })
+}
+
+// SetTrashDeletedAt sets TrashDeletedAt on a private copy of e's extras.
+func (e *Entry) SetTrashDeletedAt(t time.Time) {
+	e.UpdateExtras(func(x *EntryExtras) { x.TrashDeletedAt = t })
+}
+
+// SetTrashRestorable sets TrashRestorable on a private copy of e's extras.
+func (e *Entry) SetTrashRestorable(v bool) {
+	e.UpdateExtras(func(x *EntryExtras) { x.TrashRestorable = v })
+}
+
+// SetTrashBlockReason sets TrashBlockReason on a private copy of e's extras.
+func (e *Entry) SetTrashBlockReason(s string) {
+	e.UpdateExtras(func(x *EntryExtras) { x.TrashBlockReason = s })
+}
+
+// SetTrashInfoPath sets TrashInfoPath on a private copy of e's extras.
+func (e *Entry) SetTrashInfoPath(s string) {
+	e.UpdateExtras(func(x *EntryExtras) { x.TrashInfoPath = s })
 }
 
 // IsCloudOnly reports whether this entry is not yet downloaded locally.
@@ -112,6 +282,104 @@ func (e Entry) LogicalPath() string {
 		return filepath.Join(filepath.Dir(stub), e.Name)
 	}
 	return e.Path
+}
+
+// entryJSON mirrors Entry's flat JSON representation, including rare fields.
+type entryJSON struct {
+	HostID            HostID      `json:"hostId"`
+	Path              string      `json:"path"`
+	SourcePath        string      `json:"sourcePath,omitempty"`
+	Name              string      `json:"name"`
+	Ext               string      `json:"ext"`
+	IsDir             bool        `json:"isDir"`
+	Size              int64       `json:"size"`
+	Mode              uint32      `json:"mode,omitempty"`
+	ModTime           time.Time   `json:"modTime"`
+	AddedTime         time.Time   `json:"addedTime,omitzero"`
+	MimeType          string      `json:"mimeType"`
+	IsHidden          bool        `json:"isHidden"`
+	Symlink           string      `json:"symlink,omitempty"`
+	NativeTags        []NativeTag `json:"nativeTags,omitempty"`
+	NativeTagsKnown   bool        `json:"nativeTagsKnown,omitempty"`
+	CloudState        CloudState  `json:"cloudState,omitempty"`
+	CloudStub         string      `json:"cloudStub,omitempty"`
+	CloudAppDir       bool        `json:"cloudAppDir,omitempty"`
+	TrashManaged      bool        `json:"trashManaged,omitempty"`
+	TrashOriginalPath string      `json:"trashOriginalPath,omitempty"`
+	TrashDeletedAt    time.Time   `json:"trashDeletedAt,omitzero"`
+	TrashRestorable   bool        `json:"trashRestorable,omitempty"`
+	TrashBlockReason  string      `json:"trashBlockReason,omitempty"`
+	TrashInfoPath     string      `json:"trashInfoPath,omitempty"`
+}
+
+// MarshalJSON keeps Entry's JSON representation flat with the same field names
+// as before Extras was split out; zero-valued rare fields are omitted.
+func (e Entry) MarshalJSON() ([]byte, error) {
+	ex := e.extras()
+	return json.Marshal(entryJSON{
+		HostID:            e.HostID,
+		Path:              e.Path,
+		SourcePath:        e.SourcePath,
+		Name:              e.Name,
+		Ext:               e.Ext,
+		IsDir:             e.IsDir,
+		Size:              e.Size,
+		Mode:              e.Mode,
+		ModTime:           e.ModTime,
+		AddedTime:         ex.AddedTime,
+		MimeType:          e.MimeType,
+		IsHidden:          e.IsHidden,
+		Symlink:           e.Symlink,
+		NativeTags:        e.NativeTags,
+		NativeTagsKnown:   e.NativeTagsKnown,
+		CloudState:        ex.CloudState,
+		CloudStub:         ex.CloudStub,
+		CloudAppDir:       ex.CloudAppDir,
+		TrashManaged:      ex.TrashManaged,
+		TrashOriginalPath: ex.TrashOriginalPath,
+		TrashDeletedAt:    ex.TrashDeletedAt,
+		TrashRestorable:   ex.TrashRestorable,
+		TrashBlockReason:  ex.TrashBlockReason,
+		TrashInfoPath:     ex.TrashInfoPath,
+	})
+}
+
+// UnmarshalJSON accepts both the flat legacy JSON shape and entries produced by
+// MarshalJSON, populating Extras only when at least one rare field is non-zero.
+func (e *Entry) UnmarshalJSON(data []byte) error {
+	var j entryJSON
+	if err := json.Unmarshal(data, &j); err != nil {
+		return err
+	}
+	*e = Entry{
+		HostID:          j.HostID,
+		Path:            j.Path,
+		SourcePath:      j.SourcePath,
+		Name:            j.Name,
+		Ext:             j.Ext,
+		IsDir:           j.IsDir,
+		Size:            j.Size,
+		Mode:            j.Mode,
+		ModTime:         j.ModTime,
+		MimeType:        j.MimeType,
+		IsHidden:        j.IsHidden,
+		Symlink:         j.Symlink,
+		NativeTags:      j.NativeTags,
+		NativeTagsKnown: j.NativeTagsKnown,
+	}
+	e.Extras = NewEntryExtras(EntryExtras{
+		AddedTime:         j.AddedTime,
+		CloudState:        j.CloudState,
+		CloudStub:         j.CloudStub,
+		CloudAppDir:       j.CloudAppDir,
+		TrashManaged:      j.TrashManaged,
+		TrashOriginalPath: j.TrashOriginalPath,
+		TrashDeletedAt:    j.TrashDeletedAt,
+		TrashRestorable:   j.TrashRestorable,
+		TrashBlockReason:  j.TrashBlockReason,
+		TrashInfoPath:     j.TrashInfoPath,
+	})
+	return nil
 }
 
 // ReadRange specifies a byte range for streaming file reads.

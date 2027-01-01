@@ -11,6 +11,7 @@ import (
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
 	"github.com/11ucas/sonar/internal/ui/theme"
+	wsdef "github.com/11ucas/sonar/internal/workspace"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
@@ -234,7 +235,14 @@ func (a *App) isQuickHorizontalSectionActive() bool {
 
 // moveQuickSelection moves vertically across the three sections and list rows.
 func (a *App) moveQuickSelection(delta int) {
-	if !a.quickHasAnyHits() || delta == 0 {
+	if delta == 0 {
+		return
+	}
+	if search.ParseQuery(a.quickQuery).Mode == search.ModeCommand {
+		a.moveQuickCommandSelection(delta)
+		return
+	}
+	if !a.quickHasAnyHits() {
 		return
 	}
 	a.quickInputEditing = false
@@ -414,6 +422,16 @@ func (a *App) revealQuickHitInSonar(hit search.Hit, openPreview bool) {
 			a.recordExplicitFileOpen(ent)
 		}
 		tab := a.curTab()
+		if tab != nil && tab.workspaceView() {
+			if rm, ok := a.workspaceMemberForHit(tab, hit.HostID, hit.Path); ok {
+				root := rm.Entry.Path
+				if !rm.Entry.IsDir {
+					root = dirPathForHost(hit.HostID, root)
+				}
+				a.setWorkspaceMemberContext(tab, tab.WorkspaceID, tab.WorkspaceName, root, hit.HostID)
+				tab.WorkspaceCtxLabel = wsdef.DisplayNameOf(rm.Member)
+			}
+		}
 		a.navigateTo(tab, hit.HostID, targetDir, selectPath)
 		if openPreview && tab != nil {
 			a.setTabPreviewOpen(tab, true)
@@ -447,6 +465,7 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 	p := a.palette
 	prefs := c.Preferences()
 	pq := search.ParseQuery(a.quickQuery)
+	isCommandMode := pq.Mode == search.ModeCommand
 	divider := a.quickGlassDividerColor(prefs)
 
 	ui.Column(c).Width(quickModalWidth).MaxHeight(quickModalMaxHeight).Children(func() {
@@ -479,6 +498,10 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 							return a.moveQuickHorizontal(1)
 						}
 					case k.Mods == 0 && k.Key == ui.KeyTab:
+						if _, ok := a.quickWorkspaceTarget(); ok {
+							a.toggleQuickWorkspaceScope()
+							return true
+						}
 						if _, ok := a.quickDirectoryTarget(); ok {
 							a.toggleQuickScope()
 							return true
@@ -491,6 +514,7 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			}
 			if a.quickQuery != a.quickPendingQ {
 				a.quickInputEditing = false
+				a.quickCommandSel = 0
 				a.scheduleQuickSearch()
 			}
 			a.quickScopeTab(c)
@@ -500,6 +524,7 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 				a.modePill(c, a.t("quick.pill_tag"), pq.Mode == search.ModeTag, "#")
 				a.modePill(c, a.t("quick.pill_text"), pq.Mode == search.ModeContent, "?")
 				a.modePill(c, a.t("quick.pill_host"), pq.Mode == search.ModeHost, "@")
+				a.modePill(c, a.t("quick.pill_command"), isCommandMode, "$")
 			})
 		})
 
@@ -520,6 +545,8 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 		switch {
 		case toggleClose:
 			keyAction = func() { a.closeQuickJump() }
+		case (submitted || enterKey) && isCommandMode:
+			keyAction = a.quickCommandSubmit
 		case (submitted || enterKey) && a.quickSearchTimer != nil:
 			keyAction = a.runQuickSearch
 		case moveDown || moveDownCtrl:
@@ -532,7 +559,7 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 			a.moveQuickHorizontal(1)
 		}
 
-		if keyAction == nil && a.quickQuery == a.quickResultsQ && a.quickHasAnyHits() {
+		if keyAction == nil && !isCommandMode && a.quickQuery == a.quickResultsQ && a.quickHasAnyHits() {
 			if hit, sec, ok := a.currentQuickHit(); ok {
 				switch {
 				case submitted || enterKey:
@@ -552,22 +579,34 @@ func (a *App) viewQuickJumpModal(c *ui.Context) {
 		}
 
 		// 2. Scope & Hit Count Subheader
-		ui.Row(c.Key("quick:status-bar")).FillWidth().Padding(8, 16, 4, 16).AlignItems(ui.Center).Gap(8).Children(func() {
-			if a.quickScanDir != "" {
-				ui.Text(c, a.tf("quick.scan_scope", a.quickScanDir)).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle().Grow(1)
-			} else if pq.Mode == search.ModeTag {
-				ui.Text(c, a.t("quick.known_scope")).FontSize(11).TextColor(p.TextMuted).SingleLine().Grow(1)
-			} else {
-				ui.Spacer(c)
-			}
-			ui.Text(c, a.tf("quick.hits", a.quickTotalHits())).FontSize(10.5).FontWeight(500).TextColor(p.TextMuted).Shrink(0)
-		})
+		if isCommandMode {
+			a.viewQuickCommandStatus(c)
+		} else {
+			ui.Row(c.Key("quick:status-bar")).FillWidth().Padding(8, 16, 4, 16).AlignItems(ui.Center).Gap(8).Children(func() {
+				if a.quickWorkspaceID != "" {
+					name := a.quickWorkspaceID
+					if ws, ok := a.workspaceByID(a.quickWorkspaceID); ok {
+						name = ws.Name
+					}
+					ui.Text(c, a.tf("quick.workspace_scope", name)).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle().Grow(1)
+				} else if a.quickScanDir != "" {
+					ui.Text(c, a.tf("quick.scan_scope", a.quickScanDir)).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle().Grow(1)
+				} else if pq.Mode == search.ModeTag {
+					ui.Text(c, a.t("quick.known_scope")).FontSize(11).TextColor(p.TextMuted).SingleLine().Grow(1)
+				} else {
+					ui.Spacer(c)
+				}
+				ui.Text(c, a.tf("quick.hits", a.quickTotalHits())).FontSize(10.5).FontWeight(500).TextColor(p.TextMuted).Shrink(0)
+			})
+		}
 
 		// 3. Structured 3-Section Body:
 		//    Row 1: Photos & Videos (horizontal single-row Grid)
 		//    Row 2: Applications (horizontal single-row Grid)
 		//    Section 3: Files & Folders (vertical list excluding media & apps)
-		if !a.quickHasAnyHits() {
+		if isCommandMode {
+			a.viewQuickCommandBody(c, &pendingAction)
+		} else if !a.quickHasAnyHits() {
 			label := a.t("quick.empty")
 			switch {
 			case a.quickSearching:
@@ -968,7 +1007,7 @@ func (a *App) viewQuickAppCard(c *ui.Context, hit search.Hit, idx int, selected,
 				if hit.ModTime != 0 {
 					ent.ModTime = time.Unix(0, hit.ModTime)
 				}
-				if a.usesNativeFileIcon(ent) {
+				if a.usesNativeAppIcon(ent) {
 					if asset := a.thumbs.GetFileIcon(ent.Path, hit.ModTime, 128, syncLoad); asset != nil && asset.Bitmap != nil {
 						ui.Image(c, asset.Bitmap).Size(quickAppIconSize, quickAppIconSize).Fit(ui.Contain)
 						return
@@ -1153,6 +1192,25 @@ func (a *App) attachQuickHitContextMenu(c *ui.Context, el ui.Element, hit search
 func (a *App) viewQuickFooter(c *ui.Context, divider ui.Color) {
 	p := a.palette
 	prefs := c.Preferences()
+	if search.ParseQuery(a.quickQuery).Mode == search.ModeCommand {
+		footerBg := ui.RGBA(255, 255, 255, 0.22)
+		if p.Dark {
+			footerBg = ui.RGBA(0, 0, 0, 0.16)
+		}
+		if prefs.ReduceTransparency {
+			footerBg = p.BgSidebar
+		}
+		ui.Row(c.Key("quick:footer")).FillWidth().Height(36).PaddingX(16).AlignItems(ui.Center).Gap(14).
+			Background(footerBg).BorderWidth(1, 0, 0, 0).BorderColor(divider).Children(func() {
+			if _, _, ok, _ := a.quickCommandScope(); ok {
+				a.quickGlassKbdHint(c, "↑↓", a.t("quick.hint_nav"))
+				a.quickGlassKbdHint(c, "↵", a.t("quick.hint_run"))
+			}
+			ui.Spacer(c)
+			a.quickGlassKbdHint(c, "Esc", a.t("quick.hint_close"))
+		})
+		return
+	}
 	footerBg := ui.RGBA(255, 255, 255, 0.22)
 	if p.Dark {
 		footerBg = ui.RGBA(0, 0, 0, 0.16)
@@ -1209,6 +1267,36 @@ func (a *App) quickGlassKbdHint(c *ui.Context, key, label string) {
 func (a *App) quickScopeTab(c *ui.Context) {
 	p := a.palette
 	prefs := c.Preferences()
+	if _, ok := a.quickWorkspaceTarget(); ok {
+		label := a.t("quick.tab_scope_subdir")
+		fg := p.TextMuted
+		scoped := a.quickWorkspaceID != ""
+		if scoped {
+			label = a.t("quick.tab_scope_global")
+			fg = p.AccentInfo
+		}
+		b := ui.Box(c.Key("quick:scope-tab")).Padding(3, 8).Radius(99).Cursor(ui.CursorPointer).KeepFocus().Shrink(0)
+		if prefs.ReduceTransparency {
+			if scoped {
+				b.Background(p.AccentInfoBg).Border(1, p.AccentInfo.Alpha(0.35))
+			} else if b.Hovered() {
+				b.Background(p.BgHover)
+			}
+		} else if scoped {
+			b.Material(topbarControlGlassMaterialFor(p, topbarControlAccent, true)).
+				Border(1, p.AccentInfo.Alpha(0.45))
+		} else if b.Hovered() {
+			b.Material(liquidGlassMaterialFor(p, glassControlHover, true)).
+				Border(1, popupGlassBorder(p))
+		}
+		b.Children(func() {
+			ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
+		})
+		if b.Clicked() {
+			a.toggleQuickWorkspaceScope()
+		}
+		return
+	}
 	if _, ok := a.quickDirectoryTarget(); !ok {
 		return
 	}

@@ -3,6 +3,7 @@ PKG        := ./cmd/sonar
 VERSION    ?= $(shell tr -d '[:space:]' < VERSION 2>/dev/null || echo 0.3.0)
 COMMIT     ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+SONAR_GO_GCFLAGS := $(shell sed -n 's/^SONAR_GO_GCFLAGS="\(.*\)"/\1/p' packaging/go-build-flags.env)
 LDFLAGS    := -s -w -X github.com/11ucas/sonar/internal/version.Version=$(VERSION) -X github.com/11ucas/sonar/internal/version.Commit=$(COMMIT) -X github.com/11ucas/sonar/internal/version.BuildDate=$(BUILD_DATE)
 
 IOS_DESTINATION ?= platform=iOS Simulator,name=iPhone 17
@@ -19,27 +20,27 @@ e2e:
 
 build:
 	mkdir -p bin
-	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o bin/$(BINARY) $(PKG)
+	CGO_ENABLED=0 go build -trimpath $(SONAR_GO_GCFLAGS) -ldflags="$(LDFLAGS)" -o bin/$(BINARY) $(PKG)
 
 build-linux:
 	mkdir -p dist
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-linux-amd64 $(PKG)
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath $(SONAR_GO_GCFLAGS) -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-linux-amd64 $(PKG)
 
 build-macos-arm64:
 	mkdir -p dist
-	GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-darwin-arm64 $(PKG)
+	GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath $(SONAR_GO_GCFLAGS) -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-darwin-arm64 $(PKG)
 
 build-macos-amd64:
 	mkdir -p dist
-	GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-darwin-amd64 $(PKG)
+	GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath $(SONAR_GO_GCFLAGS) -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-darwin-amd64 $(PKG)
 
 build-windows-amd64:
 	mkdir -p dist
-	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-windows-amd64.exe $(PKG)
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath $(SONAR_GO_GCFLAGS) -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-windows-amd64.exe $(PKG)
 
 build-windows-arm64:
 	mkdir -p dist
-	GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-windows-arm64.exe $(PKG)
+	GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build -trimpath $(SONAR_GO_GCFLAGS) -ldflags="$(LDFLAGS)" -o dist/$(BINARY)-windows-arm64.exe $(PKG)
 
 package-macos:
 	./packaging/macos/build-app.sh arm64 $(VERSION)

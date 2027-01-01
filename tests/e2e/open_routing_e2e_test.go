@@ -57,7 +57,7 @@ func TestE2EOpenLocalPathRoutesFolderAndFile(t *testing.T) {
 	if !tt.HasText("说明 文档.txt") {
 		t.Fatalf("opening file did not show parent directory entry: %v", tt.Texts())
 	}
-	if !tt.HasText("hello sonar open routing") {
-		t.Fatalf("opening file did not preview its content: %v", tt.Texts())
+	if !tt.HasText("Edit") || !tt.HasText("Wrap lines") {
+		t.Fatalf("opening file did not mount the native code preview toolbar: %v", tt.Texts())
 	}
 }

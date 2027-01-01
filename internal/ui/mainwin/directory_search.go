@@ -8,7 +8,7 @@ import (
 )
 
 func (t *Tab) supportsInlineSearch() bool {
-	return t != nil && (t.CategoryID == "" || t.recentView() || t.spaceView() || t.nativeTagView() || t.appResourceView())
+	return t != nil && (t.CategoryID == "" || t.recentView() || t.nativeTagView() || t.appResourceView())
 }
 
 func (t *Tab) inlineSearchActive() bool {
@@ -23,8 +23,6 @@ func (a *App) inlineSearchLabels(t *Tab) (placeholder, findTip, closeTip string)
 	switch {
 	case t.recentView():
 		return a.t("recent.find"), a.tf("recent.find_tip", a.ShortcutDisplay(shortcut.ActionFind)), a.t("recent.close_search")
-	case t.spaceView():
-		return a.t("space.find"), a.tf("space.find_tip", a.ShortcutDisplay(shortcut.ActionFind)), a.t("space.close_search")
 	case t.nativeTagView():
 		return a.t("native_tags.find"), a.tf("native_tags.find_tip", a.ShortcutDisplay(shortcut.ActionFind)), a.t("native_tags.close_search")
 	case t.appResourceView():
@@ -52,13 +50,6 @@ func (a *App) closeDirectorySearch(t *Tab) {
 	if t.recentView() {
 		if hadQuery {
 			a.applyRecentFilterAndSections(t, true)
-			a.syncPreviewForTab(t)
-		}
-		return
-	}
-	if t.spaceView() {
-		if hadQuery {
-			a.applySpaceFilterAndGroups(t, true)
 			a.syncPreviewForTab(t)
 		}
 		return
@@ -160,11 +151,6 @@ func (a *App) viewDirectorySearchInput(c *ui.Context, t *Tab) {
 			a.syncPreviewForTab(t)
 			return
 		}
-		if t.spaceView() {
-			a.applySpaceFilterAndGroups(t, true)
-			a.syncPreviewForTab(t)
-			return
-		}
 		if t.appResourceView() {
 			a.applyAppResourceFilterAndSections(t, true)
 			a.syncPreviewForTab(t)
@@ -230,7 +216,17 @@ func (a *App) viewDirectoryCrumb(c *ui.Context, t *Tab, seg crumb, isLast bool) 
 		btn.Shrink(0)
 	}
 	targetBg := transparentOf(p.BgHover)
-	if btn.Hovered() {
+	if wsID := decodeWorkspaceCrumbPath(seg.path); wsID != "" {
+		if ws, ok := a.workspaceByID(wsID); ok {
+			if accentCol, hasColor := a.workspaceAccentColor(ws.Color); hasColor {
+				targetBg = accentCol.Alpha(0.16)
+				if btn.Hovered() {
+					targetBg = accentCol.Alpha(0.24)
+					targetCol = p.TextPrimary
+				}
+			}
+		}
+	} else if btn.Hovered() {
 		targetBg = p.BgHover
 		targetCol = p.TextPrimary
 	}
@@ -244,7 +240,8 @@ func (a *App) viewDirectoryCrumb(c *ui.Context, t *Tab, seg crumb, isLast bool) 
 	})
 	if !isLast {
 		var pendingCrumbDrop func()
-		if a.attachDirDrop(btn, t.HostID, seg.path, func(fn func()) { pendingCrumbDrop = fn }) {
+		isWorkspaceCrumb := decodeWorkspaceCrumbPath(seg.path) != ""
+		if !isWorkspaceCrumb && a.attachDirDrop(btn, t.HostID, seg.path, func(fn func()) { pendingCrumbDrop = fn }) {
 			btn.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 		}
 		if pendingCrumbDrop != nil {
@@ -257,7 +254,11 @@ func (a *App) viewDirectoryCrumb(c *ui.Context, t *Tab, seg crumb, isLast bool) 
 				a.startPathEdit(t)
 			}
 		} else {
-			a.navigateTo(t, t.HostID, seg.path, "")
+			if wsID := decodeWorkspaceCrumbPath(seg.path); wsID != "" {
+				a.navigateWorkspace(t, wsID, true)
+			} else {
+				a.navigateTo(t, t.HostID, seg.path, "")
+			}
 		}
 	}
 }

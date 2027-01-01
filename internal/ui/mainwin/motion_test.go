@@ -223,30 +223,7 @@ func TestSelectDropdownDevicePopoverAndContextMenuAnimations(t *testing.T) {
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
 
-	// 2. Top-left Device Selector Popover dropdown enter & exit.
-	closedDeviceImg := cloneImage(tt.Image())
-	app.deviceMenuOpen = true
-	tt.Frame()
-	if !tt.FramePending() {
-		t.Fatalf("expected device dropdown enter + chevron rotation to animate")
-	}
-	tt.Advance(60 * time.Millisecond)
-	devMid := cloneImage(tt.Image())
-	tt.Advance(220 * time.Millisecond)
-	if imagesEqual(devMid, tt.Image()) || imagesEqual(closedDeviceImg, tt.Image()) {
-		t.Fatalf("expected device dropdown to animate from mid-frame to settled open state")
-	}
-	app.deviceMenuOpen = false
-	tt.Frame()
-	if !tt.FramePending() {
-		t.Fatalf("expected device dropdown exit animation to run")
-	}
-	tt.Advance(250 * time.Millisecond)
-	if !imagesEqual(closedDeviceImg, tt.Image()) {
-		t.Fatalf("expected device dropdown exit to restore closed frame cleanly")
-	}
-
-	// 3. Right-click PopoverMenu context menu enter & exit.
+	// 2. Right-click PopoverMenu context menu enter & exit.
 	if err := tt.RightClick("alpha.txt"); err != nil {
 		t.Fatalf("right-click alpha.txt: %v", err)
 	}
@@ -419,10 +396,9 @@ func TestSidebarAndPreviewExpandCollapseAnimations(t *testing.T) {
 			openImg := cloneImage(tt.Image())
 
 			// 1. Sidebar collapse via Cmd+B.
-			app.deviceMenuOpen = true
 			app.setSidebarOpen(false)
-			if app.deviceMenuOpen {
-				t.Fatalf("expected setSidebarOpen(false) to close open device popover")
+			if app.showSidebar {
+				t.Fatalf("expected setSidebarOpen(false) to hide sidebar")
 			}
 			app.showSidebar = true
 			tt.Frame()
@@ -902,7 +878,8 @@ func TestSettingsPageFlipTransition(t *testing.T) {
 
 	closedImg := cloneImage(tt.Image())
 
-	// 1. Enter push transition: progress advances monotonically (0 -> 1) and settles cleanly.
+	// 1. Enter push transition inside the content pane: progress advances
+	// monotonically (0 -> 1) and settles cleanly while the app sidebar stays put.
 	app.OpenSettingsModal(SettingsTabGeneral)
 	tt.Frame()
 	if !tt.FramePending() {
@@ -936,7 +913,8 @@ func TestSettingsPageFlipTransition(t *testing.T) {
 	}
 
 	// 2. Centered MaxWidth layout check on wide 1440px window:
-	// Right detail pane spans [224, 1440] (width 1216), so centered 760px column sits around x=452..1212.
+	// The detail pane sits right of the fixed sidebar and in-content menu, so
+	// the Language label starts well inside the content area.
 	langRect, ok := tt.Find("Language")
 	if !ok {
 		t.Fatal("expected Language label inside Settings General page")
@@ -980,7 +958,7 @@ func TestSettingsPageFlipTransition(t *testing.T) {
 		t.Fatal("expected Settings page to stay open when Escape dismissed Add Device modal")
 	}
 
-	// 4. Clicking top-left circular '<' Back button triggers pop exit transition back to workspace.
+	// 4. Clicking the "Back to app" row in the settings menu triggers the exit transition back to workspace.
 	backInfo, ok := tt.AccessByRole(ui.RoleButton, app.t("settings.back"))
 	if !ok {
 		t.Fatal("expected top-left Back button in Settings page")
@@ -1035,7 +1013,7 @@ func TestSettingsPageFlipTransition(t *testing.T) {
 	tt.Frame()
 	tt.Advance(320 * time.Millisecond)
 	if _, ok := tt.AccessByRole(ui.RoleButton, app.t("settings.back")); !ok {
-		t.Fatal("expected Back button on Linux chrome")
+		t.Fatal("expected Back to app button on Linux chrome")
 	}
 	// Verify ReduceMotion snaps instantaneously without pending animation frames.
 	app.CloseSettingsModal()

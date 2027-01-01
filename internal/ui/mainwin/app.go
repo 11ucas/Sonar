@@ -24,9 +24,12 @@ import (
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
 	"github.com/11ucas/sonar/internal/locations"
+	"github.com/11ucas/sonar/internal/mcp/clientcfg"
+	"github.com/11ucas/sonar/internal/mountdep"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	s3prov "github.com/11ucas/sonar/internal/provider/s3"
+	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
 	"github.com/11ucas/sonar/internal/recent"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
@@ -36,6 +39,7 @@ import (
 	"github.com/11ucas/sonar/internal/trash"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/11ucas/sonar/internal/updater"
+	wsdef "github.com/11ucas/sonar/internal/workspace"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -76,6 +80,7 @@ type DragPayload struct {
 	Paths    []string
 	IsDir    bool
 	CopyOnly bool
+	Staged   []StagedDragItem `json:",omitempty"`
 }
 
 const (
@@ -99,29 +104,48 @@ func (s *gridViewState) ScrollIntoView(item int) {
 }
 
 type Tab struct {
-	ID                           uint64
-	HostID                       provider.HostID
-	Dir                          string
-	DirGen                       uint64
-	s3Next                       string
-	s3LoadingMore                bool
-	s3PageSkeleton               delayedSkeleton
-	s3PageRequest                uint64
-	s3AutoPage                   bool
-	s3PageErr                    string
-	s3TreeNext                   map[string]string
-	DirLoading                   bool
-	dirCancel                    context.CancelFunc
-	dirSkeleton                  delayedSkeleton
-	initialSelectFile            string
-	CategoryID                   string // non-empty when viewing a Finder tag collection or Recent view
-	CategoryLbl                  string
-	TrashView                    bool // true when viewing the in-app Windows Recycle Bin
-	TrashItems                   []trash.Item
-	NativeTagKey                 string
-	NativeTagName                string
-	NativeTagColor               uint8
-	NativeTagMixed               bool
+	ID                uint64
+	HostID            provider.HostID
+	Dir               string
+	DirGen            uint64
+	s3Next            string
+	s3LoadingMore     bool
+	s3PageSkeleton    delayedSkeleton
+	s3PageRequest     uint64
+	s3AutoPage        bool
+	s3PageErr         string
+	s3TreeNext        map[string]string
+	DirLoading        bool
+	dirCancel         context.CancelFunc
+	dirSkeleton       delayedSkeleton
+	initialSelectFile string
+	CategoryID        string // non-empty when viewing a Finder tag collection or Recent view
+	CategoryLbl       string
+	TrashView         bool // true when viewing the in-app Windows Recycle Bin
+	TrashItems        []trash.Item
+	NativeTagKey      string
+	NativeTagName     string
+	NativeTagColor    uint8
+	NativeTagMixed    bool
+	WorkspaceID       string // non-empty when viewing a workspace virtual root
+	WorkspaceName     string
+	WorkspaceIcon     string
+	WorkspaceColor    string
+	WorkspaceMembers  []workspaceResolvedMember
+	WorkspaceGen      uint64
+	WorkspaceLoading  bool
+	// WorkspaceCtxID/RootPath remember the workspace a real directory was
+	// entered from (double-clicking a folder member), so breadcrumbs can show
+	// Workspace › Member › subdirs (Q11). Cleared whenever navigation leaves
+	// the member subtree via favorites/locations/path bar.
+	WorkspaceCtxID     string
+	WorkspaceCtxName   string
+	WorkspaceCtxRoot   string // real path of the entered member folder
+	WorkspaceCtxHostID provider.HostID
+	// WorkspaceCtxLabel preserves the member display name typed at entry
+	// time for breadcrumb rendering (the workspace definition may have
+	// been renamed concurrently).
+	WorkspaceCtxLabel            string
 	RecentTab                    recent.TabKind
 	RecentMenuOpen               bool
 	RecentItems                  []recent.Item
@@ -141,13 +165,6 @@ type Tab struct {
 	AppResourceError             string
 	AppResourceLastLoad          time.Time
 	appResourceGridViewportH     float32
-	SpaceItems                   []spacepkg.Item
-	SpaceGroups                  []spacepkg.Group
-	SpaceRows                    []spaceListRow
-	spaceEntryToRow              map[int]int
-	SpaceStatuses                map[string]string
-	spaceItemByEntry             map[string]spacepkg.Item
-	spaceLastLoad                time.Time
 	CategoryGen                  uint64
 	CategoryTotal                int
 	CategoryHasMore              bool
@@ -300,8 +317,26 @@ func (t *Tab) clearDoubleClickSuppress() {
 	}
 }
 
+// selectionKeyForTab returns the SelectedSet key for an entry. The workspace
+// virtual root keys by host+path so identical path strings on different
+// hosts stay independent; ordinary directories keep the plain path.
+func (t *Tab) selectionKeyForTab(ent provider.Entry) string {
+	if t != nil && t.WorkspaceID != "" {
+		return workspaceSelectionKey(ent.HostID, ent.Path)
+	}
+	return ent.Path
+}
+
 func (t *Tab) isPathSelected(path string, idx int) bool {
 	if len(t.SelectedSet) > 0 {
+		if t.WorkspaceID != "" {
+			// Cross-host members may share a path string; the virtual root
+			// keys selection by host+path (see workspaceSelectionKey).
+			if idx >= 0 && idx < len(t.Filtered) {
+				return t.SelectedSet[workspaceSelectionKey(t.Filtered[idx].HostID, t.Filtered[idx].Path)]
+			}
+			return t.SelectedSet[path]
+		}
 		return t.SelectedSet[path]
 	}
 	return t.SelectedIdx >= 0 && idx == t.SelectedIdx
@@ -334,6 +369,9 @@ func (t *Tab) deselectAll() {
 }
 
 func (t *Tab) Title() string {
+	if t.WorkspaceID != "" {
+		return t.WorkspaceName
+	}
 	return t.TitleForDir(t.Dir)
 }
 
@@ -421,6 +459,7 @@ type App struct {
 
 	// Shared Preview counters & transient drag-drop state (split trees live per directory Tab)
 	thumbs                 *ThumbCache
+	nativeImageCache       *nativeImageCache
 	appNames               *appNameCache
 	nextPreviewID          uint64
 	wvClock                uint64
@@ -431,6 +470,23 @@ type App struct {
 	previewToolbarExpanded bool
 	unsubPreviewToolbar    func()
 	unsubPreviewState      func()
+	unsubLeaveFullScreen   func()
+	videoFullscreen        *PreviewTab
+	// Native video preferences live for this process only (shared across files).
+	videoRate       float64
+	videoVolume     float64
+	videoVolumeSet  bool
+	videoMuted      bool
+	videoOpenPathFn func(string) (nativeVideoPlayer, error)
+	videoOpenURLFn  func(string) (nativeVideoPlayer, error)
+	// Native audio preferences live for this process only (shared across files,
+	// separate from the video player's volume/rate).
+	audioRate        float64
+	audioVolume      float64
+	audioVolumeSet   bool
+	audioSavedVolume float64
+	audioMuted       bool
+	audioOpenFn      func(provider.Entry) (nativeAudioPlayer, error)
 
 	// Quick-Jump fuzzy search modal state
 	quickOpen          bool
@@ -456,6 +512,7 @@ type App struct {
 	quickSearching     bool
 	quickStatus        search.Status
 	quickScanDir       string
+	quickWorkspaceID   string // non-empty when the palette is scoped to the current workspace (Q18)
 	quickSearchCancel  context.CancelFunc
 	quickSearchAsyncFn func(fn func())
 	quickSearchTimer   *time.Timer
@@ -463,6 +520,18 @@ type App struct {
 	quickPendingQ      string
 	quickSearchDelay   time.Duration // tests set this to force a debounce delay; 0 uses the default
 	quickSearchWake    func(fn func())
+	quickCommandSel    int
+
+	// Command panel ($ mode) risk ack, output scroll, and Save Tool Action modal state.
+	commandRiskAcked    bool
+	commandOutputScroll ui.ScrollState
+	commandSaveOpen     bool
+	commandSaveName     string
+	commandSaveAliases  string
+	commandSaveCommand  string
+	commandSaveHost     provider.HostID
+	commandSaveDir      string
+	commandSaveErr      string
 
 	// File action modal state (Rename / New Folder / New File)
 	dialogOpen       bool
@@ -475,6 +544,44 @@ type App struct {
 	dialogInput      string
 	dialogErr        string
 
+	// Workspace sidebar + editor modal state
+	workspaces           []config.WorkspaceConfig
+	workspaceEditOpen    bool
+	workspaceEditID      string // empty = creating
+	workspaceEditStep    int
+	workspaceEditName    string
+	workspaceEditIcon    string
+	workspaceEditColor   string
+	workspaceEditMembers []config.WorkspaceMemberConfig
+	workspaceEditErr     string
+	// workspaceEditBaseSnapshot deep-copies the definition being edited at
+	// open time; saving compares against the current definition so a peer
+	// window's rewrite is detected (warn-then-overwrite, Q24). The
+	// workspaceEditBaseRev counter is kept only as a cheap same-window hint.
+	workspaceEditBaseSnapshot     *config.WorkspaceConfig
+	workspaceEditBaseRev          int
+	workspaceEditConfirmOverwrite bool
+	workspacePickerHost           provider.HostID
+	workspacePickerDir            string
+	workspacePickerEntries        []provider.Entry
+	workspacePickerErr            string
+	workspacePickerSelectedKey    string
+	workspaceMemberSelectedKey    string
+	workspacePickerConnectingHost provider.HostID
+	workspacePickerConnectGen     int
+	workspaceDeleteOpen           bool
+	workspaceDeleteID             string
+	workspaceDeleteName           string
+	workspaceDeleteTab            *Tab
+	workspaceDeleteEntries        []provider.Entry
+	workspaceDeleteDirWarn        bool
+	// workspacePendingRealDelete holds the member entries whose real files
+	// were (or will be) deleted by an async provider flow; the references
+	// are removed from the workspace only after the underlying deletion
+	// succeeds. Consumed by the flow's finish callback / failure note.
+	workspacePendingRealDelete []provider.Entry
+	workspaceMemberVersion     int
+
 	// Multi-selection marquee, top-tab drag hover auto-switch, and move conflict modal
 	marquee        marqueeState
 	dragHoverTab   *Tab
@@ -484,16 +591,18 @@ type App struct {
 	moveConflict     *moveConflictState
 
 	// Unified Transfer UI state (Settings -> Transfers, Conflict dialog, Remote Directory Picker)
-	transferScopeAll      bool
-	transferFilter        string
-	transferExpanded      map[string]bool
-	transferSeenCompleted map[string]bool
-	transferConflictOpen  bool
-	transferConflict      *transferConflictState
-	remotePickerOpen      bool
-	remotePicker          *remotePickerState
-	unsubTransfers        func()
-	unsubFileOps          func()
+	transferScopeAll       bool
+	transferFilter         string
+	transferBandwidthInput string
+	transferBandwidthErr   string
+	transferExpanded       map[string]bool
+	transferSeenCompleted  map[string]bool
+	transferConflictOpen   bool
+	transferConflict       *transferConflictState
+	remotePickerOpen       bool
+	remotePicker           *remotePickerState
+	unsubTransfers         func()
+	unsubFileOps           func()
 
 	// Sonar Sync settings, modal, history and folder-picker state
 	settingsSyncHistoryOpen     bool
@@ -513,22 +622,90 @@ type App struct {
 	syncFolderPicker            *syncFolderPickerState
 	syncTargetConnecting        map[provider.HostID]bool
 	syncTargetConnectingMu      sync.Mutex
+
+	// MCP gateway settings state
+	settingsMCPDevices          []engine.HostDevice
+	settingsMCPDevicesErr       string
+	settingsMCPDevicesSet       bool
+	settingsMCPClients          []clientcfg.ClientSpec
+	settingsMCPAudit            []store.MCPAuditRecord
+	settingsMCPAuditErr         string
+	settingsMCPAuditResult      string
+	settingsMCPAuditHost        string
+	settingsMCPAuditClient      string
+	settingsMCPAuditTime        string
+	settingsMCPSubTab           string
+	settingsMCPAuditLoaded      bool
+	settingsMCPAuditCount       int
+	settingsMCPAuditExpandedID  int64
+	settingsMCPAuditClientOpen  bool
+	settingsMCPAuditTimeOpen    bool
+	settingsMCPManualPathOpen   bool
+	settingsMCPManualPathHost   string
+	mcpRootPickerOpen           bool
+	mcpRootPicker               *mcpRootPickerState
+	settingsMCPGuardrailOpen    bool
+	settingsMCPFeedback         string
+	settingsMCPFeedbackErr      bool
+	settingsMCPRootInput        string
+	mcpClientOptsFn             func() clientcfg.Options
+	mcpStatusProvider           func() MCPGatewayStatus
+	onMCPConfigChanged          func(config.MCPConfig)
+	settingsSemanticProvider    string
+	settingsSemanticEndpoint    string
+	settingsSemanticModel       string
+	settingsSemanticAPIKey      string
+	settingsSemanticFeedback    string
+	settingsSemanticFeedbackErr bool
+	onSemanticConfigChanged     func(config.SemanticConfig)
 	syncPickerTargetDeviceOnly  bool
 	pickSyncSourceDirFn         func(defaultDir string) (string, bool)
+	pickMCPRootsFn              func(defaultDir string) []string
 	unsubSync                   func()
 
 	// Unified Settings page state
-	settingsOpen           bool
-	settingsPageProgress   float32
-	settingsTab            string
-	settingsAppResourceTab string
-	settingsLangOpen       bool
-	settingsDefaultAppOpen [9]bool
-	versionCopiedAt        time.Time
-	settingsDevices        []engine.HostDevice
-	settingsDevicesErr     string
-	settingsDevicesSet     bool
-	remoteRetryDelay       time.Duration
+	mountSettingsStatus      mountdep.Status
+	mountSettingsChecked     bool
+	mountSettingsFeedback    string
+	mountSettingsFeedbackErr bool
+	mountGuideOpen           bool
+	mountDetectFn            func(context.Context) mountdep.Status
+	mountInstallFn           func(context.Context) error
+	mountUnmountAllFn        func(context.Context) error
+	settingsOpen             bool
+	settingsPageProgress     float32
+	settingsCompactLayout    bool
+	settingsCompactMenuOpen  bool
+	settingsTab              string
+	settingsAppResourceTab   string
+	settingsLangOpen         bool
+	settingsDefaultAppOpen   [9]bool
+	versionCopiedAt          time.Time
+	settingsDevices          []engine.HostDevice
+	settingsDevicesErr       string
+	settingsDevicesSet       bool
+	remoteRetryDelay         time.Duration
+
+	// Operation history / timeline (lazy-loaded only when the page opens)
+	timelineLoaded         bool
+	timelineErr            string
+	timelineRows           []store.OperationRecord
+	timelinePage           int
+	timelineTotal          int
+	timelineScroll         ui.ScrollState
+	timelineFilter         timelineFilterState
+	timelineSelectedID     int64
+	timelineSelected       *store.OperationRecord
+	timelineDrawer         *timelineDrawerState
+	timelineDrawerProgress float32
+	timelineTechOpen       bool
+	timelineBatchRows      []store.OperationRecord
+	timelineBatchErr       string
+	timelineFeedback       string
+	timelineFeedbackErr    bool
+	timelineSelectOpen     map[string]*bool
+	timelineHosts          []engine.HostDevice
+	timelineHostsLoaded    bool
 
 	// Default app picker modal & Open With menu state
 	appPickerOpen        bool
@@ -568,33 +745,71 @@ type App struct {
 	s3PresignFn            func(context.Context, *s3prov.Provider, string, time.Duration) (string, error)
 
 	// v0.3 Add Remote Host modal state
-	addHostOpen             bool
-	addHostMode             string // "add" | "edit"
-	addHostKind             string // "daemon" | "ssh" | "s3"
-	addHostIsRelay          bool
-	addHostFromSettings     bool
-	addHostEditID           provider.HostID
-	addHostName             string
-	addHostEndpoint         string
-	addHostCode             string
-	addHostSSHUser          string
-	addHostSSHKey           string
-	addHostSSHPass          string
-	addHostSSHRoot          string
-	addHostSSHHasPassword   bool
-	addHostSSHClearPass     bool
-	addHostS3HasCredentials bool
-	addHostErr              string
-	addHostBusy             bool
-	addHostPickingKey       bool
-	pairingSession          *connectivity.PairingSession
-	pairingQR               *ui.Bitmap
-	pairingQRURL            string
-	pairingCancel           context.CancelFunc
-	pairingState            string
-	pairingErr              string
-	confirmHostRemovalFn    func(name string) bool
-	pickSSHKeyFn            func(defaultPath string) (string, error)
+	addHostOpen              bool
+	addHostMode              string // "add" | "edit"
+	addHostKind              string // "daemon" | "ssh" | "smb" | "webdav" | "s3" | "netloc" | "unc"
+	addHostNetworkKind       string // last selected network type: ssh | smb | webdav | netloc
+	addHostIsRelay           bool
+	addHostFromSettings      bool
+	addHostEditID            provider.HostID
+	addHostName              string
+	addHostEndpoint          string
+	addHostCode              string
+	addHostSSHUser           string
+	addHostSSHKey            string
+	addHostSSHPass           string
+	addHostSSHRoot           string
+	addHostSSHProxyJump      string
+	addHostSSHImportAlias    string
+	addHostSSHKeyPassphrase  string
+	addHostSSHKeyPersist     bool
+	addHostSSHHasPassword    bool
+	addHostSSHClearPass      bool
+	addHostSMBAddr           string
+	addHostSMBPort           string
+	addHostSMBShare          string
+	addHostSMBRoot           string
+	addHostSMBUser           string
+	addHostSMBPass           string
+	addHostSMBDomain         string
+	addHostSMBHasPassword    bool
+	addHostSMBClearPass      bool
+	addHostWebDAVURL         string
+	addHostWebDAVRoot        string
+	addHostWebDAVUser        string
+	addHostWebDAVPass        string
+	addHostWebDAVToken       string
+	addHostWebDAVAuth        string
+	addHostWebDAVHasPassword bool
+	addHostWebDAVHasToken    bool
+	addHostWebDAVClearCred   bool
+	addHostS3HasCredentials  bool
+	addHostErr               string
+	addHostBusy              bool
+	addHostPickingKey        bool
+
+	// rclone.conf import modal state
+	rcloneImportOpen    bool
+	rcloneImportPath    string
+	rcloneImportPreview *engine.RcloneImportPreview
+	rcloneImportErr     string
+	rcloneImportBusy    bool
+	rcloneImportResult  *engine.RcloneImportResult
+	rcloneImportApplied bool
+	rcloneApplyFn       func(context.Context, string, []string) (engine.RcloneImportResult, error)
+	rclonePickFileFn    func(defaultPath string) (string, error)
+
+	pairingSession       *connectivity.PairingSession
+	pairingQR            *ui.Bitmap
+	pairingQRURL         string
+	pairingCancel        context.CancelFunc
+	pairingState         string
+	pairingErr           string
+	confirmHostRemovalFn func(name string) bool
+	pickSSHKeyFn         func(defaultPath string) (string, error)
+	sshConfigHosts       []sshprov.SSHConfigHost
+	sshConfigLoadErr     string
+	sshConfigLoaded      bool
 
 	// Keyboard shortcuts cheat sheet modal
 	shortcutsOpen  bool
@@ -612,21 +827,27 @@ type App struct {
 	onShortcutCapture       func(bool)
 	onGlobalShortcutChange  func(string) error
 
-	// Top-left device selector, interaction tracking, and multi-window support
+	// Window chrome, interaction tracking, and multi-window support
 	chromePlatform       string // defaults to runtime.GOOS ("darwin" | "linux" | "windows")
 	initialHostID        provider.HostID
 	initialDir           string
 	windowInteracted     bool
-	deviceMenuOpen       bool
 	openWindowFn         func(target WindowTarget)
-	openSpaceWindowFn    func()
-	spaceAlreadyStagedFn func()
 	closeWindowFn        func()
-	spaceWindow          bool
 	unsubSpace           func()
 	spaceResultOpen      bool
 	spaceResult          *spacepkg.BatchResult
 	spaceResultTitle     string
+	spaceItems           []spacepkg.Item
+	spaceStatuses        map[string]string
+	spaceStagedKeys      map[string]bool
+	spaceSelected        map[string]bool
+	spaceAnchorID        string
+	spaceScroll          ui.ScrollState
+	spaceMarquee         spacePanelMarquee
+	fileDragActive       bool
+	fileDragSticky       bool
+	fileDragTab          *Tab
 	onPrefsChanged       func()
 	onMenuStateChanged   func()
 	lastMenuStateKey     string
@@ -737,7 +958,6 @@ type App struct {
 	macVolumesWatchCancel context.CancelFunc
 
 	// Network locations UI (macOS Connect to Server, Windows map/open UNC)
-	connectServerOpen     bool
 	connectServerAddr     string
 	connectServerUser     string
 	connectServerPass     string
@@ -750,7 +970,6 @@ type App struct {
 	networkCredLoadFn     func(account string) (string, bool, error)
 	networkCredSaveFn     func(account, secret string) error
 
-	mapDriveOpen         bool
 	mapDriveLetter       string
 	mapDriveUNC          string
 	mapDriveUser         string
@@ -764,7 +983,6 @@ type App struct {
 	platformDisconnectFn func(drive string) error
 	platformEjectFn      func(path string) error
 
-	openUNCOpen  bool
 	openUNCInput string
 	openUNCErr   string
 
@@ -804,10 +1022,12 @@ type App struct {
 	editorTargetPath     string
 	editorSessionID      string
 	editorOpenErr        string
-	editorWV             *mygo.WebView
-	editorReady          bool
+	editorModel          *imageEditorModel
 	editorInfo           preview.ImageEditorInfo
-	editorState          preview.ImageEditorState
+	editorToastKey       string
+	editorToastTimer     *time.Timer
+	editorChecker        *ui.Bitmap
+	editorCheckerKey     string
 	editorBaseFormat     string
 	editorFormat         string
 	editorQuality        float64
@@ -919,15 +1139,17 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 		a.unsubSpace = eng.Space.Subscribe(func(ev spacepkg.Event) {
 			win := a.win
 			if win == nil {
+				a.reloadSpaceItems()
 				return
 			}
 			go win.Update(func() {
 				if a.win == nil {
 					return
 				}
-				a.refreshSpaceTabsAfterChange(ev)
+				a.reloadSpaceItems()
 			})
 		})
+		a.reloadSpaceItems()
 	}
 	if eng.Search != nil {
 		eng.Search.SetAppNameResolver(resolveSearchAppDisplayName)
@@ -1001,6 +1223,7 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 	if deferLoad {
 		a.favorites = initialFavorites(home)
 		a.favoritesLoading = true
+		a.rebuildWorkspacesFromConfig()
 		if first.CategoryID == "" {
 			first.DirLoading = true
 		} else {
@@ -1011,6 +1234,7 @@ func newAppForTarget(eng *engine.Engine, target WindowTarget, deferLoad bool, ex
 
 	a.refreshICloudStatus()
 	a.favorites = resolveFavorites(home, a.snapshotFavoritesConfig())
+	a.rebuildWorkspacesFromConfig()
 	a.loadTab(first)
 	if target.selectFile != "" {
 		if a.isGalleryActive(first) {
@@ -1055,6 +1279,23 @@ func (a *App) SetCloseWindowHandler(fn func()) {
 // SetOnPrefsChanged configures a callback notified when shared settings (theme/language/device-switch/shortcuts) change.
 func (a *App) SetOnPrefsChanged(fn func()) {
 	a.onPrefsChanged = fn
+}
+
+// SetMCPStatusProvider configures the live MCP gateway status source.
+func (a *App) SetMCPStatusProvider(fn func() MCPGatewayStatus) {
+	a.mcpStatusProvider = fn
+}
+
+// SetMCPClientOptionsProvider configures how Settings resolves the Sonar binary
+// path and platform config paths when writing AI client configurations.
+func (a *App) SetMCPClientOptionsProvider(fn func() clientcfg.Options) {
+	a.mcpClientOptsFn = fn
+}
+
+// SetOnMCPConfigChanged configures a callback notified after an MCP setting is
+// changed and normalized so the live gateway can restart or reload.
+func (a *App) SetOnMCPConfigChanged(fn func(config.MCPConfig)) {
+	a.onMCPConfigChanged = fn
 }
 
 func (a *App) notifyPrefsChanged() {
@@ -1169,7 +1410,26 @@ func (a *App) SyncFromConfig() {
 		a.applyGitAutoTreeToOpenTabs(a.eng.Config.GitAutoTree)
 		a.applyImageAutoGridToOpenTabs(a.eng.Config.ImageAutoGrid)
 		a.applyShowHiddenDefaultToOpenTabs(a.eng.Config.ShowHidden)
+		a.syncTransferRuntimeFromConfig()
+		a.syncTransferBandwidthInput()
 		a.rebuildFavoritesFromConfig()
+		a.rebuildWorkspacesFromConfig()
+		// Refresh open workspace roots so peer-window edits (add/remove/
+		// rename members, reorder) show up in this window too (Q24).
+		for _, ws := range a.workspaces {
+			a.refreshWorkspaceTabs(ws.ID)
+		}
+		for _, tab := range a.allTabs() {
+			if tab.workspaceView() {
+				if _, ok := a.workspaceByID(tab.WorkspaceID); !ok {
+					a.handleWorkspaceDeleted(tab.WorkspaceID)
+				}
+			} else if tab.WorkspaceCtxID != "" {
+				if _, ok := a.workspaceByID(tab.WorkspaceCtxID); !ok {
+					a.clearWorkspaceMemberContext(tab)
+				}
+			}
+		}
 		if a.effectivePlatform() == "darwin" {
 			if !a.icloudEnabled() {
 				a.icloudStatus = icloud.Status{}
@@ -1293,12 +1553,21 @@ func (a *App) WindowTitle() string {
 		}
 		return a.tf("imageeditor.window_title", name)
 	}
-	if t := a.curTab(); t != nil && t.spaceView() {
-		return "Sonar — " + a.t("sidebar.space")
-	}
-	h := a.currentHostInfo()
-	if h.ID != provider.LocalHostID && h.Name != "" {
-		return "Sonar — " + h.Name
+	if t := a.curTab(); t != nil {
+		if t.workspaceView() && strings.TrimSpace(t.WorkspaceName) != "" {
+			return "Sonar — " + t.WorkspaceName
+		}
+		if t.WorkspaceCtxID != "" && t.workspaceCtxValid() {
+			name := strings.TrimSpace(t.WorkspaceCtxName)
+			if name == "" {
+				if ws, ok := a.workspaceByID(t.WorkspaceCtxID); ok {
+					name = ws.Name
+				}
+			}
+			if name != "" {
+				return "Sonar — " + name
+			}
+		}
 	}
 	return "Sonar"
 }
@@ -1306,31 +1575,6 @@ func (a *App) WindowTitle() string {
 func (a *App) updateWindowTitle() {
 	if a.win != nil {
 		a.win.SetTitle(a.WindowTitle())
-	}
-}
-
-func (a *App) currentHostInfo() provider.HostInfo {
-	hostID := provider.LocalHostID
-	if t := a.curTab(); t != nil && t.HostID != "" {
-		hostID = t.HostID
-	}
-	hosts := a.eng.Registry.Hosts()
-	for _, h := range hosts {
-		if h.ID == hostID {
-			return h
-		}
-	}
-	for _, h := range hosts {
-		if h.ID == provider.LocalHostID {
-			return h
-		}
-	}
-	return provider.HostInfo{
-		ID:      provider.LocalHostID,
-		Name:    a.t("device.this_machine"),
-		Kind:    "local",
-		HomeDir: a.homeDir,
-		Online:  true,
 	}
 }
 
@@ -1385,33 +1629,10 @@ func (a *App) IsCleanInitialState() bool {
 	return cleanPathForHost(t.HostID, t.Dir) == a.initialDir
 }
 
-// DeviceSwitchMode returns the active normalized device switching policy.
-func (a *App) DeviceSwitchMode() string {
-	return config.NormalizeDeviceSwitchMode(a.eng.Config.DeviceSwitchMode)
-}
-
-// SetDeviceSwitchMode updates and persists the device switching policy.
-func (a *App) SetDeviceSwitchMode(mode string) {
-	a.eng.Config.DeviceSwitchMode = config.NormalizeDeviceSwitchMode(mode)
-	a.saveConfigAsync()
-	a.notifyPrefsChanged()
-}
-
-func (a *App) shouldOpenDeviceInNewWindow() bool {
-	switch a.DeviceSwitchMode() {
-	case config.DeviceSwitchCurrentWindow:
-		return false
-	case config.DeviceSwitchNewWindow:
-		return true
-	default:
-		return !a.IsCleanInitialState()
-	}
-}
-
-// SelectDevice switches to hostID either in the current window or in a new window
-// according to the configured DeviceSwitchMode and window interaction state.
+// SelectDevice opens hostID like a sidebar location in the current tab.
+// Remote devices are ordinary folders now; use context menus for new tabs,
+// windows, or split panes.
 func (a *App) SelectDevice(hostID provider.HostID, targetDir string) {
-	a.deviceMenuOpen = false
 	if hostID == "" {
 		hostID = provider.LocalHostID
 	}
@@ -1419,35 +1640,15 @@ func (a *App) SelectDevice(hostID provider.HostID, targetDir string) {
 		targetDir = a.hostHomeDir(hostID)
 	}
 	targetDir = cleanPathForHost(hostID, targetDir)
-
 	t := a.curTab()
-	if t != nil && t.HostID == hostID && t.CategoryID == "" {
-		// Picking the device that is already open used to be a silent no-op, so a
-		// remote host that went offline could never be retried from the selector.
-		a.reopenSelectedRemoteHost(t, hostID)
+	if t == nil {
 		return
 	}
-
-	if a.shouldOpenDeviceInNewWindow() && a.openWindowFn != nil {
-		a.openWindowFn(NewDirectoryWindowTarget(hostID, targetDir))
-		name := string(hostID)
-		if p, ok := a.eng.Registry.Get(hostID); ok && p.DisplayName() != "" {
-			name = p.DisplayName()
-		}
-		a.statusNote = a.tf("device.opened_new_window", name)
+	if hostID == provider.LocalHostID && t.HostID == provider.LocalHostID && t.CategoryID == "" &&
+		!t.workspaceView() && samePathForHost(provider.LocalHostID, t.Dir, targetDir) {
 		return
 	}
-
-	if a.IsCleanInitialState() {
-		a.initialHostID = hostID
-		a.initialDir = targetDir
-		t.BackStack = nil
-		t.ForwardStack = nil
-		a.loadDirInternal(t, hostID, targetDir, "")
-		a.windowInteracted = false
-	} else {
-		a.navigateTo(t, hostID, targetDir, "")
-	}
+	a.navigateSidebarLocation(t, hostID, targetDir)
 	a.updateWindowTitle()
 }
 
@@ -1504,7 +1705,6 @@ func (a *App) saveConfigAsync() {
 		return
 	}
 	a.eng.Config.Theme = a.ThemeMode()
-	a.eng.Config.DeviceSwitchMode = a.DeviceSwitchMode()
 	cfgCopy := a.eng.SnapshotConfig()
 	go func() {
 		_ = config.Save(&cfgCopy)
@@ -1587,6 +1787,17 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	if a.unsubPreviewState != nil {
 		a.unsubPreviewState()
 	}
+	if a.unsubLeaveFullScreen != nil {
+		a.unsubLeaveFullScreen()
+		a.unsubLeaveFullScreen = nil
+	}
+	a.unsubLeaveFullScreen = win.OnLeaveFullScreen(func() {
+		if a.win != nil {
+			a.win.Update(func() { a.onWindowLeftFullScreen() })
+			return
+		}
+		a.onWindowLeftFullScreen()
+	})
 	a.unsubPreviewToolbar = a.eng.Preview.AddOnToolbarChanged(func(string) {
 		if a.win != nil {
 			a.win.Invalidate()
@@ -1701,7 +1912,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 				a.syncSystemClipboard()
 				a.refreshVisibleRecentTabsOnFocus()
 				a.refreshVisibleAppResourceTabsOnFocus()
-				a.refreshVisibleSpaceTabsOnFocus()
+				a.reloadSpaceItems()
 				a.retryVisibleDirPermissionTabs()
 				a.refreshLocationsAsync()
 				a.refreshDevTabsOnFocus()
@@ -1805,6 +2016,7 @@ func (a *App) startDeferredInit() {
 			a.setDirTraits(first, entries)
 			a.applyAutoViewMode(first)
 			a.applyFilterAndSort(first)
+			a.hydrateNativeTagsAsync(first, hostID, dir, gen, entries)
 			if a.isGalleryActive(first) {
 				a.restoreGallerySelectionAfterLoad(first, selectFile)
 			} else if selectFile != "" && a.selectPathInTab(first, selectFile) {
@@ -1906,6 +2118,10 @@ func (a *App) Close() {
 		a.unsubPreviewState()
 		a.unsubPreviewState = nil
 	}
+	if a.unsubLeaveFullScreen != nil {
+		a.unsubLeaveFullScreen()
+		a.unsubLeaveFullScreen = nil
+	}
 	if a.unsubTheme != nil {
 		a.unsubTheme()
 		a.unsubTheme = nil
@@ -1945,9 +2161,14 @@ func (a *App) Close() {
 			a.editorNoticeTimer.Stop()
 			a.editorNoticeTimer = nil
 		}
-		if a.editorWV != nil {
-			a.editorWV = nil
+		if a.editorToastTimer != nil {
+			a.editorToastTimer.Stop()
+			a.editorToastTimer = nil
 		}
+		a.editorModel = nil
+		a.editorChecker = nil
+		a.editorCheckerKey = ""
+		a.editorToastKey = ""
 		if a.eng != nil && a.eng.Preview != nil && a.editorSessionID != "" {
 			a.eng.Preview.CloseImageEditor(a.editorSessionID)
 			a.editorSessionID = ""
@@ -2436,8 +2657,8 @@ func (a *App) scheduleCategoryFilter(t *Tab) {
 	if t == nil || t.CategoryID == "" {
 		return
 	}
-	if t.spaceView() {
-		a.applySpaceFilterAndGroups(t, true)
+	if t.workspaceView() {
+		a.applyFilterAndSort(t)
 		if t == a.curTab() {
 			a.syncPreviewForTab(t)
 		}
@@ -2507,16 +2728,19 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 			t.resetTreeState()
 			a.applyAutoViewMode(t)
 		}
+		if t.workspaceView() {
+			if t.WorkspaceLoading {
+				return
+			}
+			a.navigateWorkspace(t, t.WorkspaceID, false)
+			return
+		}
 		if t.recentView() {
 			a.loadRecentItems(t, resetView)
 			return
 		}
 		if t.appResourceView() {
 			a.loadAppResourceItems(t, resetView)
-			return
-		}
-		if t.spaceView() {
-			a.loadSpaceItems(t, resetView)
 			return
 		}
 		a.loadCategoryPage(t, false, resetView)
@@ -2563,6 +2787,7 @@ func (a *App) loadTabInternal(t *Tab, resetView bool) {
 		a.applyAutoViewMode(t)
 	}
 	a.applyFilterAndSort(t)
+	a.hydrateNativeTagsAsync(t, t.HostID, t.Dir, t.DirGen, entries)
 	if t == a.curTab() {
 		a.syncPreview()
 	}
@@ -2639,6 +2864,7 @@ func (a *App) loadDirAsync(t *Tab, hostID provider.HostID, dir string, selectFil
 		a.setDirTraits(t, entries)
 		a.applyAutoViewMode(t)
 		a.applyFilterAndSort(t)
+		a.hydrateNativeTagsAsync(t, hostID, dir, gen, entries)
 		if a.isGalleryActive(t) {
 			a.restoreGallerySelectionAfterLoad(t, selectFile)
 		} else if selectFile != "" && a.selectPathInTab(t, selectFile) {
@@ -2864,7 +3090,7 @@ func entriesContainHidden(entries []provider.Entry) bool {
 }
 
 func (a *App) toggleSortForTab(t *Tab, field SortField) {
-	if t == nil || t.recentView() || t.spaceView() || t.appResourceView() {
+	if t == nil || t.recentView() || t.appResourceView() {
 		return
 	}
 	a.markWindowInteracted()
@@ -2875,6 +3101,10 @@ func (a *App) toggleSortForTab(t *Tab, field SortField) {
 		t.SortDesc = !currentDesc
 	} else {
 		t.SortDesc = field == SortModified || field == SortSize || field == SortAdded
+	}
+	if t.workspaceView() {
+		a.applyFilterAndSort(t)
+		return
 	}
 	if t.CategoryID != "" {
 		a.loadCategoryPage(t, false, true)
@@ -2896,7 +3126,7 @@ func (a *App) navigateTo(t *Tab, hostID provider.HostID, dir string, selectFile 
 	}
 	if t.HostID != hostID && (isS3Host(t.HostID) || isS3Host(hostID)) {
 		t.BackStack, t.ForwardStack = nil, nil
-	} else if cur := tabCurrentHistoryEntry(t); cur != "" && (cur != cleanDir || t.HostID != hostID) {
+	} else if cur := tabCurrentHistoryEntry(t); cur != "" && cur != encodeDirHistory(hostID, cleanDir) {
 		t.BackStack = append(t.BackStack, cur)
 		if len(t.BackStack) > 40 {
 			t.BackStack = t.BackStack[1:]
@@ -2930,6 +3160,17 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 	t.NativeTagName = ""
 	t.NativeTagColor = 0
 	t.NativeTagMixed = false
+	t.WorkspaceID = ""
+	t.WorkspaceName = ""
+	t.WorkspaceIcon = ""
+	t.WorkspaceColor = ""
+	t.WorkspaceMembers = nil
+	t.WorkspaceGen++
+	// Preserve (revalidate) the "entered from a workspace member"
+	// breadcrumb context when staying below the member root (Q11).
+	if !t.workspaceCtxValid() {
+		a.clearWorkspaceMemberContext(t)
+	}
 	t.RecentItems = nil
 	t.RecentSections = nil
 	t.RecentListRows = nil
@@ -2945,6 +3186,9 @@ func (a *App) loadDirInternal(t *Tab, hostID provider.HostID, dir string, select
 		if hostID != provider.LocalHostID {
 			a.refreshRemoteHostMetadataAsync(hostID)
 		}
+	}
+	if hostID != provider.LocalHostID {
+		a.maybeProbeSSHDefaults(hostID)
 	}
 	if a.win != nil || a.dirLoadAsyncFn != nil {
 		a.loadDirAsync(t, hostID, t.Dir, selectFile)
@@ -2987,6 +3231,15 @@ func (a *App) goBack(t *Tab) {
 		a.updateWindowTitle()
 		return
 	}
+	if wsID, ok := decodeWorkspaceHistory(prev); ok {
+		t.BackStack = t.BackStack[:len(t.BackStack)-1]
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.ForwardStack = append(t.ForwardStack, cur)
+		}
+		a.navigateWorkspace(t, wsID, false)
+		a.updateWindowTitle()
+		return
+	}
 	if subTab, ok := decodeRecentHistory(prev); ok {
 		t.BackStack = t.BackStack[:len(t.BackStack)-1]
 		if cur := tabCurrentHistoryEntry(t); cur != "" {
@@ -2996,15 +3249,19 @@ func (a *App) goBack(t *Tab) {
 		a.updateWindowTitle()
 		return
 	}
-	if a.shouldInterceptICloudPath(t.HostID, prev) {
-		a.openICloudEnableModal(t, prev, "", false)
+	hostID, dir := t.HostID, prev
+	if h, d, ok := decodeDirHistory(prev); ok {
+		hostID, dir = h, d
+	}
+	if a.shouldInterceptICloudPath(hostID, dir) {
+		a.openICloudEnableModal(t, dir, "", false)
 		return
 	}
 	t.BackStack = t.BackStack[:len(t.BackStack)-1]
 	if cur := tabCurrentHistoryEntry(t); cur != "" {
 		t.ForwardStack = append(t.ForwardStack, cur)
 	}
-	a.loadDirInternal(t, t.HostID, prev, "")
+	a.loadDirInternal(t, hostID, dir, "")
 }
 
 func (a *App) goForward(t *Tab) {
@@ -3030,6 +3287,15 @@ func (a *App) goForward(t *Tab) {
 		a.updateWindowTitle()
 		return
 	}
+	if wsID, ok := decodeWorkspaceHistory(next); ok {
+		t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
+		if cur := tabCurrentHistoryEntry(t); cur != "" {
+			t.BackStack = append(t.BackStack, cur)
+		}
+		a.navigateWorkspace(t, wsID, false)
+		a.updateWindowTitle()
+		return
+	}
 	if subTab, ok := decodeRecentHistory(next); ok {
 		t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
 		if cur := tabCurrentHistoryEntry(t); cur != "" {
@@ -3039,19 +3305,23 @@ func (a *App) goForward(t *Tab) {
 		a.updateWindowTitle()
 		return
 	}
-	if a.shouldInterceptICloudPath(t.HostID, next) {
-		a.openICloudEnableModal(t, next, "", false)
+	hostID, dir := t.HostID, next
+	if h, d, ok := decodeDirHistory(next); ok {
+		hostID, dir = h, d
+	}
+	if a.shouldInterceptICloudPath(hostID, dir) {
+		a.openICloudEnableModal(t, dir, "", false)
 		return
 	}
 	t.ForwardStack = t.ForwardStack[:len(t.ForwardStack)-1]
 	if cur := tabCurrentHistoryEntry(t); cur != "" {
 		t.BackStack = append(t.BackStack, cur)
 	}
-	a.loadDirInternal(t, t.HostID, next, "")
+	a.loadDirInternal(t, hostID, dir, "")
 }
 
 func (a *App) startPathEdit(t *Tab) {
-	if !a.tabSupportsPathEdit(t) {
+	if t == nil || !a.tabSupportsPathEdit(t) || t.workspaceView() {
 		return
 	}
 	a.markWindowInteracted()
@@ -3256,6 +3526,10 @@ func (a *App) scheduleQuickSearch() {
 	if a.quickResultsValid && q == a.quickResultsQ && directory == a.quickScanDir {
 		return
 	}
+	if search.ParseQuery(q).Mode == search.ModeCommand {
+		a.searchQuickJump("")
+		return
+	}
 	delay := a.quickSearchDebounceDelay()
 	if delay <= 0 {
 		a.searchQuickJump(directory)
@@ -3274,6 +3548,13 @@ func (a *App) scheduleQuickSearch() {
 
 func (a *App) openQuickJump() {
 	a.quickOpen = true
+	if t := a.curTab(); t != nil && t.workspaceView() {
+		// Starting from a workspace virtual root scopes the palette to the
+		// workspace by default; Tab switches back to global search.
+		a.quickWorkspaceID = t.WorkspaceID
+	} else {
+		a.quickWorkspaceID = ""
+	}
 	a.resetQuickSelection()
 	a.runQuickSearch()
 }
@@ -3289,6 +3570,8 @@ func (a *App) closeQuickJump() {
 	a.quickOtherHits = nil
 	a.quickStatus = ""
 	a.quickScanDir = ""
+	a.quickWorkspaceID = ""
+	a.quickCommandSel = 0
 	a.cancelQuickSearch()
 	a.resetQuickSelection()
 }
@@ -3303,7 +3586,7 @@ func (a *App) quickDirectoryTarget() (string, bool) {
 		return "", false
 	}
 	pq := search.ParseQuery(a.quickQuery)
-	if pq.Terms == "" || pq.Mode == search.ModeHost || pq.Mode == search.ModeTag {
+	if pq.Terms == "" || pq.Mode == search.ModeHost || pq.Mode == search.ModeTag || pq.Mode == search.ModeCommand {
 		return "", false
 	}
 	return t.Dir, true
@@ -3339,12 +3622,32 @@ func (a *App) searchQuickJump(directory string) {
 	a.cancelInFlightQuickSearch()
 	gen := a.quickSearchGen
 	a.quickScanDir, a.quickStatus = directory, ""
+	if a.quickWorkspaceID == "" {
+		a.quickScanDir = directory
+	} else {
+		// Workspace scope wins over the directory scope; directory is
+		// carried only when the caller explicitly scoped a directory.
+		if directory == "" {
+			a.quickScanDir = ""
+		} else {
+			a.quickScanDir = directory
+			a.quickWorkspaceID = ""
+		}
+	}
 	a.quickHits = nil
 	a.quickMediaHits = nil
 	a.quickAppHits = nil
 	a.quickOtherHits = nil
 	a.resetQuickSelection()
 	a.quickResultsValid = false
+
+	if search.ParseQuery(q).Mode == search.ModeCommand {
+		a.quickScanDir = ""
+		a.quickResultsQ = q
+		a.quickResultsValid = true
+		a.quickCommandSel = 0
+		return
+	}
 
 	host := provider.LocalHostID
 	t := a.curTab()
@@ -3367,6 +3670,13 @@ func (a *App) searchQuickJump(directory string) {
 	pq := search.ParseQuery(q)
 	if pq.Mode == search.ModeHost {
 		request.HostID = provider.LocalHostID
+	}
+	if a.quickWorkspaceID != "" && pq.Terms != "" && pq.Mode != search.ModeHost && pq.Mode != search.ModeTag {
+		a.searchQuickJumpWorkspace(gen, q, pq)
+		return
+	}
+	if pq.Mode == search.ModeHost || pq.Mode == search.ModeTag {
+		a.quickWorkspaceID = ""
 	}
 	// On sources without an index, the quick palette can immediately filter
 	// the entries already loaded in the directory. It never lists more here.
@@ -3499,13 +3809,15 @@ func (a *App) isLocalLinuxDesktopApp(ent provider.Entry) bool {
 	return a.effectivePlatform() == "linux" && ent.HostID == provider.LocalHostID && !ent.IsDir && isLinuxDesktopName(ent.Name)
 }
 
-// usesNativeFileIcon is limited to paths the macOS workspace can resolve locally.
-// Cloud-only placeholders use vector file-type icons so icon resolution never triggers downloads.
-func (a *App) usesNativeFileIcon(ent provider.Entry) bool {
+// usesNativeAppIcon reports whether ent is a local macOS .app bundle whose real
+// application icon should come from the system. Regular files and folders use
+// built-in vector artwork on every platform, and cloud-only placeholders never
+// trigger downloads for icons.
+func (a *App) usesNativeAppIcon(ent provider.Entry) bool {
 	if ent.IsCloudOnly() {
 		return false
 	}
-	return a.effectivePlatform() == "darwin" && ent.HostID == provider.LocalHostID && ent.Path != ""
+	return a.isLocalMacApp(ent)
 }
 
 // usesRemoteAppIcon reports whether ent is an application bundle or executable on a
@@ -3931,6 +4243,12 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 	if t != nil && t.trashView() {
 		return
 	}
+	if t != nil && t.workspaceView() {
+		if rm, ok := a.workspaceMemberForEntry(t, ent); ok && rm.unavailable() {
+			a.statusNote = a.workspaceUnavailableBadge(rm)
+			return
+		}
+	}
 	if t != nil && t.appResourceView() && t.appResourceUnsupported(ent.Path) {
 		a.statusNote = a.t("app_resources.unsupported_preview")
 		return
@@ -3945,13 +4263,20 @@ func (a *App) openEntry(t *Tab, ent provider.Entry) {
 		return
 	}
 	if ent.IsDir {
+		if t != nil && t.workspaceView() {
+			// Remember the workspace/member this directory was entered
+			// from so breadcrumbs inside the subtree show the virtual
+			// path (Q11) and the sidebar row stays active.
+			label := ent.Name
+			if rm, ok := a.workspaceMemberForEntry(t, ent); ok {
+				label = wsdef.DisplayNameOf(rm.Member)
+			}
+			a.setWorkspaceMemberContext(t, t.WorkspaceID, t.WorkspaceName, ent.Path, ent.HostID)
+			t.WorkspaceCtxLabel = label
+		}
 		if t != nil && a.isGitProjectMode(t) {
 			a.restoreDevModeFolderExpansion(t, ent.Path)
 			a.openFolderPreviewTab(t, ent)
-			return
-		}
-		if t != nil && t.spaceView() && a.openWindowFn != nil {
-			a.openWindowFn(NewDirectoryWindowTarget(ent.HostID, ent.Path))
 			return
 		}
 		a.navigateTo(t, ent.HostID, ent.Path, "")
@@ -4039,6 +4364,16 @@ func (a *App) selectedEntries(t *Tab) []provider.Entry {
 	}
 	if len(t.SelectedSet) > 0 {
 		out := make([]provider.Entry, 0, len(t.SelectedSet))
+		if t.workspaceView() {
+			for _, e := range t.Filtered {
+				if t.SelectedSet[workspaceSelectionKey(e.HostID, e.Path)] {
+					out = append(out, e)
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
 		for _, e := range t.Filtered {
 			if t.SelectedSet[e.Path] {
 				out = append(out, e)
@@ -4092,7 +4427,7 @@ func (a *App) handleRowClickWithContext(c *ui.Context, t *Tab, idx int, mods ui.
 			t.SelectedSet = make(map[string]bool, hi-lo+1)
 			for k := lo; k <= hi; k++ {
 				if t.TreeRows[k].Kind == TreeRowEntry {
-					t.SelectedSet[t.TreeRows[k].Entry.Path] = true
+					t.SelectedSet[t.selectionKeyForTab(t.TreeRows[k].Entry)] = true
 				}
 			}
 			t.SelectedIdx = idx
@@ -4101,13 +4436,13 @@ func (a *App) handleRowClickWithContext(c *ui.Context, t *Tab, idx int, mods ui.
 			if t.SelectedSet == nil {
 				t.SelectedSet = make(map[string]bool)
 				if prev, ok := a.selectedEntry(t); ok {
-					t.SelectedSet[prev.Path] = true
+					t.SelectedSet[t.selectionKeyForTab(prev)] = true
 				}
 			}
-			if t.SelectedSet[ent.Path] {
-				delete(t.SelectedSet, ent.Path)
+			if t.SelectedSet[t.selectionKeyForTab(ent)] {
+				delete(t.SelectedSet, t.selectionKeyForTab(ent))
 			} else {
-				t.SelectedSet[ent.Path] = true
+				t.SelectedSet[t.selectionKeyForTab(ent)] = true
 			}
 			if len(t.SelectedSet) == 0 {
 				t.deselectAll()
@@ -4160,7 +4495,7 @@ func (a *App) handleRowClickWithContext(c *ui.Context, t *Tab, idx int, mods ui.
 		}
 		t.SelectedSet = make(map[string]bool, hi-lo+1)
 		for k := lo; k <= hi; k++ {
-			t.SelectedSet[t.Filtered[k].Path] = true
+			t.SelectedSet[t.selectionKeyForTab(t.Filtered[k])] = true
 		}
 		t.SelectedIdx = idx
 	case mods&(ui.Cmd|ui.Ctrl) != 0:
@@ -4168,13 +4503,13 @@ func (a *App) handleRowClickWithContext(c *ui.Context, t *Tab, idx int, mods ui.
 		if t.SelectedSet == nil {
 			t.SelectedSet = make(map[string]bool)
 			if prev, ok := a.selectedEntry(t); ok {
-				t.SelectedSet[prev.Path] = true
+				t.SelectedSet[t.selectionKeyForTab(prev)] = true
 			}
 		}
-		if t.SelectedSet[ent.Path] {
-			delete(t.SelectedSet, ent.Path)
+		if t.SelectedSet[t.selectionKeyForTab(ent)] {
+			delete(t.SelectedSet, t.selectionKeyForTab(ent))
 		} else {
-			t.SelectedSet[ent.Path] = true
+			t.SelectedSet[t.selectionKeyForTab(ent)] = true
 		}
 		if len(t.SelectedSet) == 0 {
 			t.deselectAll()
@@ -4236,7 +4571,7 @@ func (a *App) selectAllInTab(t *Tab) {
 		t.SelectedSet = make(map[string]bool, n)
 		for _, r := range t.TreeRows {
 			if r.Kind == TreeRowEntry {
-				t.SelectedSet[r.Entry.Path] = true
+				t.SelectedSet[t.selectionKeyForTab(r.Entry)] = true
 			}
 		}
 		a.statusNote = a.tf("note.selected_all", n)
@@ -4248,7 +4583,7 @@ func (a *App) selectAllInTab(t *Tab) {
 	a.markWindowInteracted()
 	t.SelectedSet = make(map[string]bool, len(t.Filtered))
 	for _, e := range t.Filtered {
-		t.SelectedSet[e.Path] = true
+		t.SelectedSet[t.selectionKeyForTab(e)] = true
 	}
 	a.statusNote = a.tf("note.selected_all", len(t.Filtered))
 }
@@ -4287,7 +4622,7 @@ func (a *App) extendSelectionByDelta(t *Tab, delta int) {
 		t.SelectedSet = make(map[string]bool, hi-lo+1)
 		for k := lo; k <= hi; k++ {
 			if t.TreeRows[k].Kind == TreeRowEntry {
-				t.SelectedSet[t.TreeRows[k].Entry.Path] = true
+				t.SelectedSet[t.selectionKeyForTab(t.TreeRows[k].Entry)] = true
 			}
 		}
 		t.SelectedIdx = next
@@ -4328,7 +4663,7 @@ func (a *App) extendSelectionByDelta(t *Tab, delta int) {
 	}
 	t.SelectedSet = make(map[string]bool, hi-lo+1)
 	for k := lo; k <= hi; k++ {
-		t.SelectedSet[t.Filtered[k].Path] = true
+		t.SelectedSet[t.selectionKeyForTab(t.Filtered[k])] = true
 	}
 	t.SelectedIdx = next
 	t.ListState.ScrollIntoView(next)
@@ -4345,6 +4680,12 @@ func (a *App) dragPayloadFor(t *Tab, ent provider.Entry, idx int) DragPayload {
 		ents := a.selectedEntries(t)
 		paths := make([]string, 0, len(ents))
 		for _, e := range ents {
+			// The payload carries a single HostID; in the workspace root a
+			// multi-selection may span hosts, so only same-host paths ride
+			// along with the dragged entry.
+			if t.workspaceView() && e.HostID != ent.HostID {
+				continue
+			}
 			path, _ := a.appResourceEffectiveExportPath(t, e)
 			paths = append(paths, path)
 		}
@@ -4356,6 +4697,12 @@ func (a *App) dragPayloadFor(t *Tab, ent provider.Entry, idx int) DragPayload {
 
 // handleDropToDir moves (same-host, single undoable batch with conflict resolution) or transfers (cross-host) dragged items into dstDir.
 func (a *App) handleDropToDir(payload DragPayload, dstHost provider.HostID, dstDir string) {
+	if len(payload.Staged) > 0 {
+		if dstDir != "" {
+			a.moveStagedDragToDir(payload.Staged, dstHost, dstDir)
+		}
+		return
+	}
 	if len(payload.Paths) == 0 || dstDir == "" {
 		return
 	}
@@ -4452,10 +4799,6 @@ func (a *App) copyEntriesToClipboard(t *Tab, ents []provider.Entry, cut bool) {
 		}
 	}
 	a.markWindowInteracted()
-	if t != nil && t.spaceView() {
-		a.copySpaceItemsToClipboard(a.spaceItemsForEntries(t, ents), cut)
-		return
-	}
 	items := make([]fileops.ClipboardItem, 0, len(ents))
 	paths := make([]string, 0, len(ents))
 	for _, e := range ents {
@@ -4489,6 +4832,10 @@ func (a *App) pasteClipboard(t *Tab) {
 }
 
 func (a *App) pasteClipboardInDir(t *Tab, targetDir string) {
+	if t != nil && t.workspaceView() {
+		a.statusNote = a.t("workspace.root_new_hint")
+		return
+	}
 	if t == nil || t.CategoryID != "" {
 		return
 	}
@@ -4561,7 +4908,7 @@ func (a *App) pasteCrossHostPlan(t *Tab, targetDir string, isCut, fromSystem boo
 	opsItems := make([]spacepkg.Item, 0, len(filtered))
 	for _, it := range filtered {
 		opsItems = append(opsItems, spacepkg.Item{
-			ID: it.SpaceID, HostID: it.HostID, Path: it.Path, Name: it.Name, IsDir: it.IsDir, Kind: spacepkg.KindRef,
+			ID: it.SpaceID, HostID: it.HostID, Path: it.Path, Name: it.Name, IsDir: it.IsDir,
 		})
 	}
 	policies := policiesFromResolved(opsItems, pairs, t.HostID, targetDir)
@@ -4614,6 +4961,17 @@ func (a *App) pasteCrossHostPlan(t *Tab, targetDir string, isCut, fromSystem boo
 					a.statusNote = a.tf("note.pasted_items", pasted)
 				}
 			}
+			if isCut {
+				wsChanged := 0
+				for _, item := range res.Items {
+					if item.Status == "completed" && item.Item.HostID == t.HostID && item.DestPath != "" {
+						wsChanged += a.rewriteWorkspaceMemberPaths(t.HostID, item.Item.Path, item.DestPath)
+					}
+				}
+				if wsChanged > 0 {
+					a.statusNote = a.t("note.workspace_path_updated")
+				}
+			}
 			if isCut && res.FailedCount() == 0 {
 				if cb != nil {
 					cb.Clear()
@@ -4625,7 +4983,7 @@ func (a *App) pasteCrossHostPlan(t *Tab, targetDir string, isCut, fromSystem boo
 				t.TreeExpanded[cleanPathForHost(t.HostID, targetDir)] = true
 			}
 			a.reloadVisibleTabs()
-			a.refreshSpaceTabsNow()
+			a.reloadSpaceItems()
 		})
 	}()
 }
@@ -4639,6 +4997,10 @@ func (a *App) trashEntries(t *Tab, ents []provider.Entry) {
 		return
 	}
 	if len(ents) == 0 {
+		return
+	}
+	if t != nil && t.workspaceView() {
+		a.requestWorkspaceMemberDelete(t, ents)
 		return
 	}
 	if p, ok := a.s3Provider(ents[0].HostID); ok {
@@ -4686,9 +5048,9 @@ func (a *App) trashEntries(t *Tab, ents []provider.Entry) {
 	a.executeTrashEntries(t, deletable)
 }
 
-func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) {
+func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) bool {
 	if len(ents) == 0 {
-		return
+		return false
 	}
 	a.markWindowInteracted()
 	paths := make([]string, 0, len(ents))
@@ -4698,9 +5060,11 @@ func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) {
 	n, err := a.eng.FileOps.BatchTrash(context.Background(), ents[0].HostID, paths)
 	if err != nil {
 		a.statusNote = a.trashFailureNote(err)
-		return
+		return false
 	}
-	t.clearSelection()
+	if t != nil {
+		t.clearSelection()
+	}
 	if ents[0].HostID == provider.LocalHostID && a.eng.Store != nil {
 		for _, p := range paths {
 			_ = a.eng.Store.DeleteRecentOpen(context.Background(), string(ents[0].HostID), p)
@@ -4720,6 +5084,7 @@ func (a *App) executeTrashEntries(t *Tab, ents []provider.Entry) {
 	}
 	a.reloadVisibleTabs()
 	a.refreshMultiColumnDirs(t)
+	return true
 }
 
 func (a *App) canCompressEntries(ents []provider.Entry) bool {
@@ -4839,30 +5204,13 @@ func uniqueTargetPath(dir, name string) string {
 	return filepath.Join(dir, fmt.Sprintf("%s_%d%s", stem, time.Now().UnixNano(), ext))
 }
 
-// View builds the full MyGo Native UI frame.
-func (a *App) View(c *ui.Context) {
-	if !a.firstFrameFired {
-		a.firstFrameFired = true
-		if fn := a.onFirstFrame; fn != nil {
-			a.onFirstFrame = nil
-			fn()
-		}
-	}
-	if w, _ := c.Size(); w > 0 {
-		a.lastWindowWidth = w
-	}
-	a.lastPrefs = c.Preferences()
-	c.SetTheme(a.uiTheme)
-	c.SetMenuPresentation(ui.PopoverMenus)
-	if a.editorActive {
-		a.viewImageEditor(c)
-		return
-	}
-	a.handleShortcuts(c)
-	a.tickPendingAutoPreviews(c)
-
+// viewContentStage renders the workspace and the settings page inside the
+// main content slot. Keeping this transition below the sidebar split means
+// the app sidebar never moves, dims, or gets covered when Settings opens.
+func (a *App) viewContentStage(c *ui.Context) {
 	p := a.palette
-	stage := ui.Box(c.Key("window-page-stage")).Fill().Background(p.BgCanvas).Clip()
+	stage := ui.Box(c.Key("content-page-stage")).Fill().Background(p.BgCanvas).Clip()
+
 	settingsTarget := float32(0)
 	settingsAnim := settingsPageExitAnim
 	if a.settingsOpen {
@@ -4885,47 +5233,25 @@ func (a *App) View(c *ui.Context) {
 	a.settingsPageProgress = settingsProg
 
 	stage.Children(func() {
-		// Layer 1: Main workspace (Sidebar + Unified Workspace), parallaxing left while Settings pushes in.
-		mainLayer := ui.Column(c.Key("window-main-layer")).
+		// Layer 1: workspace content, parallaxing left inside the content clip.
+		workspaceLayer := ui.Box(c.Key("content-workspace-layer")).
 			Absolute().Top(0).Left(0).Right(0).Bottom(0).
 			Background(p.BgCanvas)
 		if settingsSettledOpen {
-			mainLayer.Hidden(true)
+			workspaceLayer.Hidden(true)
 		} else if settingsVisible {
 			if a.settingsOpen {
-				mainLayer.IgnoreInput(true)
+				workspaceLayer.IgnoreInput(true)
 			}
 			if settingsProg > 0 {
-				mainLayer.TranslatePercent(-settingsPageParallaxPct*settingsProg, 0)
+				workspaceLayer.TranslatePercent(-settingsPageParallaxPct*settingsProg, 0)
 			}
 		}
-		mainLayer.Children(func() {
-			// Main body: Sidebar + Unified Workspace (Top Tab Bar spanning File Pane & Preview Area)
-			ui.Box(c).Grow(1).FillWidth().Children(func() {
-				a.viewCollapsibleSplit(c, collapsibleSplitConfig{
-					key:           "split:sidebar",
-					open:          a.showSidebar,
-					size:          &a.sidebarWidth,
-					overshoot:     &a.sidebarDragOvershoot,
-					sideMin:       180,
-					sideMax:       320,
-					resetSize:     224,
-					subtleDivider: true,
-					onProgress: func(st collapsibleSplitState) {
-						a.sidebarOpenProgress = st.Progress
-						a.sidebarRenderedSpan = st.Span
-						a.sidebarTargetDelta = st.TargetSpan - st.Span
-						a.sidebarAnimating = st.Animating
-						a.sidebarAnim = st.Anim
-					},
-				},
-					func() { a.viewWorkspace(c) },
-					func() { a.viewSidebar(c) },
-				)
-			})
+		workspaceLayer.Children(func() {
+			a.viewWorkspace(c)
 		})
 
-		// Layer 2: Subtle dimming scrim over the receding workspace during page flip.
+		// Layer 2: Content-local scrim over the receding workspace.
 		if settingsTransitioning && settingsProg > 0 {
 			scrimMax := float32(0.10)
 			if p.Dark {
@@ -4934,18 +5260,16 @@ func (a *App) View(c *ui.Context) {
 			scrim := ui.Box(c.Key("settings-page-scrim")).
 				Absolute().Top(0).Left(0).Right(0).Bottom(0).
 				Background(ui.RGBA(0, 0, 0, scrimMax*settingsProg))
-			if a.settingsOpen {
-				_ = scrim.Clicked()
-			} else {
+			if !a.settingsOpen {
 				scrim.PassThrough()
 			}
 		}
 
-		// Layer 3: Full-window Settings page sliding in from the right.
+		// Layer 3: Settings page sliding in from the right, clipped to content.
 		if settingsVisible {
-			settingsLayer := ui.Box(c.Key("window-settings-layer")).
+			settingsLayer := ui.Box(c.Key("content-settings-layer")).
 				Absolute().Top(0).Left(0).Right(0).Bottom(0).
-				Background(p.BgElevated)
+				Background(p.SettingsPage)
 			if !a.settingsOpen {
 				settingsLayer.IgnoreInput(true)
 			}
@@ -4953,22 +5277,79 @@ func (a *App) View(c *ui.Context) {
 				settingsLayer.TranslatePercent((1-settingsProg)*100, 0)
 			}
 			if settingsTransitioning && settingsProg > 0 {
-				shadowAlpha := float32(0.16)
+				shadowAlpha := float32(0.14)
 				if p.Dark {
-					shadowAlpha = 0.38
+					shadowAlpha = 0.34
 				}
-				settingsLayer.Shadow(-10, 0, 28, 0, ui.RGBA(0, 0, 0, shadowAlpha*settingsProg))
+				settingsLayer.Shadow(-10, 0, 26, 0, ui.RGBA(0, 0, 0, shadowAlpha*settingsProg))
 			}
 			settingsLayer.Children(func() {
 				a.viewSettingsModal(c)
 				if settingsTransitioning && settingsProg > 0 {
 					ui.Box(c.Key("settings-page-edge")).
 						Absolute().Top(0).Left(0).Bottom(0).Width(1).
-						Background(p.BorderSubtle.Alpha(settingsProg)).
+						Background(p.SettingsCardBorder.Alpha(settingsProg)).
 						PassThrough()
 				}
 			})
 		}
+	})
+}
+
+// View builds the full MyGo Native UI frame.
+func (a *App) View(c *ui.Context) {
+	a.fileDragActive = a.fileDragSticky
+	a.fileDragSticky = false
+	if !a.firstFrameFired {
+		a.firstFrameFired = true
+		if fn := a.onFirstFrame; fn != nil {
+			a.onFirstFrame = nil
+			fn()
+		}
+	}
+	if w, _ := c.Size(); w > 0 {
+		a.lastWindowWidth = w
+	}
+	a.lastPrefs = c.Preferences()
+	c.SetTheme(a.uiTheme)
+	c.SetMenuPresentation(ui.PopoverMenus)
+	if a.editorActive {
+		a.viewImageEditor(c)
+		return
+	}
+	a.handleShortcuts(c)
+	if pt := a.videoFullscreen; pt != nil && pt.nativeVideo != nil && pt.nativeVideo.fullscreen {
+		a.viewNativeVideoFullscreen(c, pt)
+		a.viewConfirmModal(c)
+		return
+	}
+	a.syncNativeVideoLifecycle()
+	a.syncNativeAudioLifecycle()
+	a.tickPendingAutoPreviews(c)
+
+	// Sidebar and content are split at the top level. Settings only replace
+	// the content pane, so the app sidebar stays fixed and interactive.
+	ui.Box(c.Key("window-main-body")).Grow(1).FillWidth().Children(func() {
+		a.viewCollapsibleSplit(c, collapsibleSplitConfig{
+			key:           "split:sidebar",
+			open:          a.showSidebar,
+			size:          &a.sidebarWidth,
+			overshoot:     &a.sidebarDragOvershoot,
+			sideMin:       180,
+			sideMax:       320,
+			resetSize:     224,
+			subtleDivider: true,
+			onProgress: func(st collapsibleSplitState) {
+				a.sidebarOpenProgress = st.Progress
+				a.sidebarRenderedSpan = st.Span
+				a.sidebarTargetDelta = st.TargetSpan - st.Span
+				a.sidebarAnimating = st.Animating
+				a.sidebarAnim = st.Anim
+			},
+		},
+			func() { a.viewContentStage(c) },
+			func() { a.viewSidebar(c) },
+		)
 	})
 
 	// Quick-Jump fuzzy search modal overlay (Liquid Glass categorized palette)
@@ -4987,7 +5368,7 @@ func (a *App) View(c *ui.Context) {
 		a.viewActionDialog(c)
 	})
 
-	// Sonar Space batch result modal
+	// Staging area move result modal
 	if a.viewModal(c, "modal:space-result", &a.spaceResultOpen, false, func() {
 		a.viewSpaceResultModal(c)
 	}) {
@@ -5034,6 +5415,13 @@ func (a *App) View(c *ui.Context) {
 		a.closeSyncFolderPicker()
 	}
 
+	// MCP remote folder picker sits above Settings.
+	if a.viewModal(c, "modal:mcp-root-picker", &a.mcpRootPickerOpen, false, func() {
+		a.viewMCPRootPickerModal(c)
+	}) {
+		a.closeMCPRootPicker()
+	}
+
 	// Default App Picker Modal (opened from Settings -> Default Apps)
 	if a.viewModal(c, "modal:app-picker", &a.appPickerOpen, false, func() {
 		a.viewAppPickerModal(c)
@@ -5053,25 +5441,11 @@ func (a *App) View(c *ui.Context) {
 		a.closeHostModal()
 	}
 
-	// macOS Connect to Server modal
-	if a.viewModal(c, "modal:connect-server", &a.connectServerOpen, false, func() {
-		a.viewConnectServerModal(c)
+	// rclone.conf import modal (opened from Devices settings or Add Device).
+	if a.viewModal(c, "modal:rclone-import", &a.rcloneImportOpen, false, func() {
+		a.viewRcloneImportModal(c)
 	}) {
-		a.closeConnectServerModal()
-	}
-
-	// Windows Map Network Drive modal
-	if a.viewModal(c, "modal:map-drive", &a.mapDriveOpen, false, func() {
-		a.viewMapDriveModal(c)
-	}) {
-		a.closeMapDriveModal()
-	}
-
-	// Windows Open UNC Path modal
-	if a.viewModal(c, "modal:open-unc", &a.openUNCOpen, false, func() {
-		a.viewOpenUNCModal(c)
-	}) {
-		a.closeUNCPathModal()
+		a.closeRcloneImportModal()
 	}
 
 	// Network location operation alert (connect/disconnect/eject/keychain errors)
@@ -5087,6 +5461,11 @@ func (a *App) View(c *ui.Context) {
 	}) {
 		a.previewEditAlertOpen = false
 	}
+
+	// Windows WinFsp dependency guide opened from Settings → Mount.
+	a.viewModal(c, "modal:mount-winfsp-guide", &a.mountGuideOpen, false, func() {
+		a.viewMountWinFspGuideModal(c)
+	})
 
 	// Keyboard Shortcuts Cheat Sheet Modal
 	a.viewModal(c, "modal:shortcuts", &a.shortcutsOpen, false, func() {
@@ -5138,6 +5517,30 @@ func (a *App) View(c *ui.Context) {
 		a.closeArchivePasswordModal()
 	}
 
+	if a.viewModalWithOptions(c, "modal:workspace-editor", &a.workspaceEditOpen, false, modalOptions{}, func() {
+		a.viewWorkspaceEditorModal(c)
+	}) {
+		a.closeWorkspaceEditor()
+	}
+
+	if a.viewModalWithOptions(c, "modal:workspace-delete", &a.workspaceDeleteOpen, false, modalOptions{
+		dismissOnBackdrop: false,
+	}, func() {
+		if a.workspaceDeleteID != "" && len(a.workspaceDeleteEntries) == 0 {
+			a.viewWorkspaceConfirmDeleteModal(c)
+		} else {
+			a.viewWorkspaceDeleteModal(c)
+		}
+	}) {
+		a.cancelWorkspaceMemberDelete()
+		a.workspaceDeleteID = ""
+		a.workspaceDeleteName = ""
+	}
+	// Save Tool Action modal (from a read-only command output tab)
+	a.viewModal(c, "modal:command-save", &a.commandSaveOpen, false, func() {
+		a.viewCommandSaveModal(c)
+	})
+
 	// Unified confirmation queue renders last so it stays above Settings and
 	// other modals even when a background task asks for confirmation.
 	a.viewConfirmModal(c)
@@ -5152,6 +5555,18 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	// A pending confirmation owns the keyboard and blocks the rest of the app.
 	if a.hasConfirmRequests() {
 		return
+	}
+	// Video fullscreen captures keyboard navigation inside its overlay.
+	if a.videoFullscreen != nil {
+		pt := a.videoFullscreen
+		if pt.nativeVideo == nil {
+			a.videoFullscreen = nil
+		} else {
+			if c.Shortcut(0, ui.KeyEscape) || c.Shortcut(0, ui.KeyF) {
+				a.toggleNativeVideoFullscreen(pt)
+			}
+			return
+		}
 	}
 	// If encrypted archive password modal is open, handle Enter / Escape only.
 	if a.archivePwd.Open {
@@ -5172,24 +5587,6 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.networkAlertOpen {
 		if c.Shortcut(0, ui.KeyEnter) || c.Shortcut(0, ui.KeyEscape) {
 			a.networkAlertOpen = false
-		}
-		return
-	}
-	if a.connectServerOpen {
-		if c.Shortcut(0, ui.KeyEnter) && !a.connectServerBusy {
-			a.submitConnectServer()
-		}
-		return
-	}
-	if a.mapDriveOpen {
-		if c.Shortcut(0, ui.KeyEnter) && !a.mapDriveBusy {
-			a.submitMapDrive()
-		}
-		return
-	}
-	if a.openUNCOpen {
-		if c.Shortcut(0, ui.KeyEnter) {
-			a.submitOpenUNC()
 		}
 		return
 	}
@@ -5220,14 +5617,32 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if a.icloudStubGuardOpen {
 		return
 	}
+	if a.workspaceDeleteOpen {
+		if c.Shortcut(0, ui.KeyEnter) && len(a.workspaceDeleteEntries) > 0 {
+			// Default focus is the safe "remove from workspace" action.
+			// The delete-workspace-definition modal (no entries) never
+			// confirms on Enter; require an explicit button click there.
+			a.confirmRemoveMembersOnly()
+		}
+		return
+	}
+	if a.workspaceEditOpen {
+		return
+	}
 	if a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen {
 		return
 	}
 	if a.settingsOpen {
 		if !a.hasSettingsChildModalOpen() && !a.hasSettingsDropdownOpen() {
+			if a.shortcut(c, shortcut.ActionToggleSidebar) {
+				a.setSidebarOpen(!a.showSidebar)
+				return
+			}
 			if c.Shortcut(0, ui.KeyEscape) || a.shortcut(c, shortcut.ActionHistoryBack) {
 				if a.settingsTab == SettingsTabSync && a.settingsSyncHistoryOpen {
 					a.resetSyncHistory()
+				} else if a.settingsTab == SettingsTabTimeline && a.timelineSelected != nil {
+					a.clearTimelineSelection()
 				} else {
 					a.CloseSettingsModal()
 				}
@@ -5235,13 +5650,10 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
+	if a.addHostOpen || a.rcloneImportOpen || a.shortcutsOpen || a.macPermissionOpen ||
 		a.dirPermissionModalOpen || a.nativeTagPickerOpen || a.appPickerOpen ||
-		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen ||
-		a.syncEditOpen || a.syncFolderPickerOpen {
-		return
-	}
-	if a.deviceMenuOpen {
+		a.networkAlertOpen ||
+		a.syncEditOpen || a.syncFolderPickerOpen || a.mcpRootPickerOpen || a.commandSaveOpen {
 		return
 	}
 	if a.shortcut(c, shortcut.ActionEditPath) {
@@ -5340,8 +5752,12 @@ func (a *App) handleShortcuts(c *ui.Context) {
 		return
 	}
 
-	// Skip file shortcuts while typing in a TextInput
-	if c.FocusTakesText() {
+	// Skip file shortcuts while typing in a TextInput or while a native
+	// media player has keyboard focus (it consumes its own player keys).
+	if c.FocusTakesText() || a.nativeVideoHasFocus(c) || a.nativeAudioHasFocus(c) {
+		return
+	}
+	if a.handleNativeTableCopyShortcut(c) {
 		return
 	}
 
@@ -5607,9 +6023,6 @@ func (a *App) togglePreviewOrMultiColumn(t *Tab) {
 
 func (a *App) setSidebarOpen(open bool) {
 	a.showSidebar = open
-	if !open {
-		a.deviceMenuOpen = false
-	}
 }
 
 // UsesS3 reports whether any workspace tab in this window is browsing an S3 host.
@@ -5629,18 +6042,24 @@ func (a *App) clearAllPendingAutoPreviews() {
 }
 
 func (a *App) hasSettingsChildModalOpen() bool {
-	return a.syncEditOpen || a.syncFolderPickerOpen || a.appPickerOpen ||
+	return a.syncEditOpen || a.syncFolderPickerOpen || a.mcpRootPickerOpen || a.appPickerOpen ||
 		a.addHostOpen || a.shortcutsOpen || a.macPermissionOpen ||
 		a.dirPermissionModalOpen || a.icloudEnableOpen || a.icloudDeleteOpen ||
-		a.icloudStubGuardOpen || a.connectServerOpen || a.mapDriveOpen ||
-		a.openUNCOpen || a.networkAlertOpen || a.dialogOpen || a.archivePwd.Open ||
+		a.icloudStubGuardOpen || a.networkAlertOpen || a.dialogOpen || a.archivePwd.Open ||
 		a.nativeTagPickerOpen || a.moveConflictOpen || a.transferConflictOpen ||
-		a.remotePickerOpen || a.spaceResultOpen || a.quickOpen || a.previewEditAlertOpen
+		a.remotePickerOpen || a.spaceResultOpen || a.quickOpen || a.previewEditAlertOpen ||
+		a.rcloneImportOpen || a.mountGuideOpen
 }
 
 func (a *App) hasSettingsDropdownOpen() bool {
-	if a.settingsLangOpen || a.syncDeviceSelectOpen || a.syncRulePicker != "" {
+	if a.settingsCompactMenuOpen || a.settingsLangOpen || a.syncDeviceSelectOpen || a.syncRulePicker != "" ||
+		a.settingsMCPAuditClientOpen || a.settingsMCPAuditTimeOpen {
 		return true
+	}
+	for _, open := range a.timelineSelectOpen {
+		if open != nil && *open {
+			return true
+		}
 	}
 	for _, open := range a.settingsDefaultAppOpen {
 		if open {
@@ -5658,10 +6077,11 @@ func (a *App) hasSettingsDropdownOpen() bool {
 func (a *App) hasBlockingOverlayOpen() bool {
 	return a.quickOpen || a.dialogOpen || a.archivePwd.Open || a.nativeTagPickerOpen ||
 		a.settingsOpen || a.addHostOpen || a.shortcutsOpen ||
-		a.macPermissionOpen || a.deviceMenuOpen ||
+		a.macPermissionOpen ||
 		a.icloudEnableOpen || a.icloudDeleteOpen || a.icloudStubGuardOpen ||
 		a.moveConflictOpen || a.transferConflictOpen || a.remotePickerOpen || a.spaceResultOpen ||
-		a.connectServerOpen || a.mapDriveOpen || a.openUNCOpen || a.networkAlertOpen
+		a.networkAlertOpen ||
+		a.rcloneImportOpen
 }
 
 func (a *App) scheduleAutoPreviewExpand(c *ui.Context, t *Tab, ent provider.Entry) {

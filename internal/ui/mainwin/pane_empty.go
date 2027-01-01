@@ -40,11 +40,6 @@ func (a *App) paneEmptySpecFor(t *Tab) paneEmptySpec {
 			}
 		}
 		return paneEmptySpec{icon: theme.IconChat, title: a.t("app_resources.empty"), hint: a.t("app_resources.empty_hint")}
-	case t != nil && t.spaceView():
-		if filtered {
-			return paneEmptySpec{icon: theme.IconSearch, title: a.t("space.no_matches"), hint: a.t("pane.filter_empty_hint")}
-		}
-		return paneEmptySpec{icon: theme.IconSpace, title: a.t("space.empty"), hint: a.t("space.empty_hint")}
 	case t != nil && t.nativeTagView():
 		if filtered {
 			return paneEmptySpec{icon: theme.IconSearch, title: a.t("native_tags.no_matches"), hint: a.t("pane.filter_empty_hint")}

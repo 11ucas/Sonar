@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Builds a portable Windows ZIP archive containing sonar.exe (GUI, no console),
-# sonar-cli.exe (console CLI), README.md, LICENSE, and sonar.ico.
+# sonar-cli.exe (console CLI), sonar-mount.exe (mount helper), README.md, LICENSE, and sonar.ico.
 # Usage: ./packaging/windows/build-zip.sh [amd64|arm64] [version]
 
 ARCH="${1:-amd64}"
@@ -25,7 +25,7 @@ rm -rf "${STAGE}"
 mkdir -p "${STAGE}"
 
 if [[ -n "${SONAR_WINDOWS_BINARIES_DIR:-}" ]]; then
-  for name in sonar.exe sonar-cli.exe; do
+  for name in sonar.exe sonar-cli.exe sonar-mount.exe; do
     if [[ ! -f "${SONAR_WINDOWS_BINARIES_DIR}/${name}" ]]; then
       echo "Missing prebuilt binary: ${SONAR_WINDOWS_BINARIES_DIR}/${name}" >&2
       exit 1

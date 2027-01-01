@@ -131,15 +131,19 @@ func (m *Manager) finishTask(mt *managedTask, runErr error) {
 		mt.rec.Status = string(StatusCanceled)
 		mt.rec.ErrorMsg = ""
 		mt.rec.CompletedAt = now
+		mt.cp.ChecksumVerified = false
 		cleanupNeeded = true
 		onDone = mt.onDone
 		mt.onDone = nil
 	case action == actionPause || errors.Is(runErr, context.Canceled):
 		mt.rec.Status = string(StatusPaused)
 		mt.rec.ErrorMsg = ""
+		mt.cp.ChecksumVerified = false
 	case runErr != nil:
 		mt.rec.Status = string(StatusFailed)
 		mt.rec.ErrorMsg = runErr.Error()
+		mt.rec.CompletedAt = now
+		mt.cp.ChecksumVerified = false
 		onDone = mt.onDone
 		mt.onDone = nil
 	default:
@@ -153,6 +157,7 @@ func (m *Manager) finishTask(mt *managedTask, runErr error) {
 		if mt.rec.TotalFiles > 0 {
 			mt.rec.CompletedFiles = mt.rec.TotalFiles
 		}
+		mt.cp.ChecksumVerified = m.verifyChecksumEnabledLocked(mt)
 		onDone = mt.onDone
 		mt.onDone = nil
 	}
@@ -170,6 +175,7 @@ func (m *Manager) finishTask(mt *managedTask, runErr error) {
 	}
 	m.persistTask(recCopy)
 	if Status(recCopy.Status).IsTerminal() {
+		m.recordTransferOperation(recCopy, itemsCopy)
 		m.pruneHistory()
 	}
 	m.wakeScheduler()
@@ -545,6 +551,15 @@ func (m *Manager) runArchiveUpload(ctx context.Context, mt *managedTask, dp prov
 	if extractErr != nil {
 		return fmt.Errorf("remote extract archive: %w", extractErr)
 	}
+	if m.shouldVerifyChecksum(mt) {
+		srcProv, ok := m.reg.Get(provider.HostID(mt.rec.SourceHostID))
+		if !ok {
+			return fmt.Errorf("source host not found: %s", mt.rec.SourceHostID)
+		}
+		if err := m.verifyAllTaskItems(ctx, mt, srcProv, dp); err != nil {
+			return err
+		}
+	}
 
 	// Mark all items completed.
 	m.mu.Lock()
@@ -652,6 +667,15 @@ func (m *Manager) runArchiveDownload(ctx context.Context, mt *managedTask, sp pr
 	if extractErr != nil {
 		return fmt.Errorf("local extract archive: %w", extractErr)
 	}
+	if m.shouldVerifyChecksum(mt) {
+		dstProv, ok := m.reg.Get(provider.HostID(mt.rec.DestHostID))
+		if !ok {
+			return fmt.Errorf("destination host not found: %s", mt.rec.DestHostID)
+		}
+		if err := m.verifyAllTaskItems(ctx, mt, sp, dstProv); err != nil {
+			return err
+		}
+	}
 
 	m.mu.Lock()
 	mt.rec.SkippedSymlinks += res.SkippedSymlinks
@@ -695,19 +719,40 @@ func (m *Manager) runPerFileTransfer(ctx context.Context, mt *managedTask, sp, d
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			createdDir := false
 			if dp.HostID() == provider.LocalHostID {
+				if _, statErr := os.Stat(it.DestPath); statErr != nil {
+					createdDir = true
+				}
 				if err := os.MkdirAll(it.DestPath, 0o755); err != nil {
 					return err
 				}
-			} else if safeProv, ok := dp.(provider.SafeFileProvider); ok && dp.Capabilities().SafeMutations {
-				_ = safeProv.MkdirSingle(ctx, it.DestPath)
 			} else {
-				err := dp.Mkdir(ctx, it.DestPath)
-				if err != nil && !errors.Is(err, provider.ErrConflict) && !errors.Is(err, provider.ErrUnsupported) {
-					// If directory already exists on remote, ignore.
-					if _, statErr := dp.Stat(ctx, it.DestPath); statErr != nil {
-						return err
+				if _, statErr := dp.Stat(ctx, it.DestPath); statErr != nil {
+					createdDir = true
+				}
+				if safeProv, ok := dp.(provider.SafeFileProvider); ok && dp.Capabilities().SafeMutations {
+					_ = safeProv.MkdirSingle(ctx, it.DestPath)
+				} else {
+					err := dp.Mkdir(ctx, it.DestPath)
+					if err != nil && !errors.Is(err, provider.ErrConflict) && !errors.Is(err, provider.ErrUnsupported) {
+						// If directory already exists on remote, ignore.
+						if _, statErr := dp.Stat(ctx, it.DestPath); statErr != nil {
+							return err
+						}
 					}
+				}
+			}
+			if createdDir {
+				cpBytes, _ := json.Marshal(ItemCheckpoint{CreatedDir: true})
+				m.mu.Lock()
+				if i < len(mt.items) {
+					mt.items[i].CheckpointJSON = string(cpBytes)
+				}
+				itemCopy := mt.items[i]
+				m.mu.Unlock()
+				if m.store != nil {
+					_ = m.store.UpdateTransferItem(ctx, itemCopy)
 				}
 			}
 			m.markItemStatus(mt, i, ItemCompleted, 0, "")
@@ -811,21 +856,54 @@ func (m *Manager) transferSingleItem(
 			it.DestPath = finalDest
 			m.updateItemRecord(mt, idx, it)
 		}
+		if cp.RollbackMeta == nil {
+			if _, statErr := dp.Stat(ctx, it.DestPath); statErr == nil {
+				if rec := m.operationRecorder(); rec != nil {
+					meta, perr := rec.PrepareTransferItem(ctx, TransferItemOperation{
+						TaskID:       mt.rec.ID,
+						Direction:    Direction(mt.rec.Direction),
+						SourceHostID: provider.HostID(mt.rec.SourceHostID),
+						DestHostID:   provider.HostID(mt.rec.DestHostID),
+						SourcePath:   it.SourcePath,
+						DestPath:     it.DestPath,
+						RelPath:      it.RelPath,
+						IsDir:        false,
+						Overwrite:    true,
+					})
+					if perr != nil {
+						return perr
+					}
+					if meta != nil {
+						cp.RollbackMeta = meta
+						m.saveItemCheckpoint(mt, idx, &it, &cp)
+					}
+				}
+			}
+		}
 	}
 
 	m.markItemStatus(mt, idx, ItemRunning, -1, "")
 
+	verify := m.shouldVerifyChecksum(mt)
 	err := m.withRetry(ctx, func() error {
+		var terr error
 		switch {
 		case dp.HostID() == provider.LocalHostID:
-			return m.downloadItemToLocal(ctx, mt, idx, sp, &it, &cp)
+			terr = m.downloadItemToLocal(ctx, mt, idx, sp, &it, &cp)
 		case isS3MultipartProvider(dp):
-			return m.uploadItemToS3(ctx, mt, idx, sp, dp.(provider.MultipartUploadProvider), &it, &cp)
+			terr = m.uploadItemToS3(ctx, mt, idx, sp, dp.(provider.MultipartUploadProvider), &it, &cp)
 		case isResumableUploadProvider(dp):
-			return m.uploadItemResumable(ctx, mt, idx, sp, dp.(provider.ResumableUploadProvider), &it, &cp)
+			terr = m.uploadItemResumable(ctx, mt, idx, sp, dp.(provider.ResumableUploadProvider), &it, &cp)
 		default:
-			return m.transferItemStreamFallback(ctx, mt, idx, sp, dp, &it)
+			terr = m.transferItemStreamFallback(ctx, mt, idx, sp, dp, &it)
 		}
+		if terr != nil {
+			return terr
+		}
+		if verify {
+			return m.verifyItemChecksum(ctx, sp, dp, it)
+		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -890,7 +968,9 @@ func (m *Manager) validateSourceCheckpoint(ctx context.Context, sp provider.File
 				_ = mp.AbortMultipartUpload(ctx, it.DestPath, cp.S3UploadID)
 			}
 		}
-		*cp = ItemCheckpoint{}
+		createdDir := cp.CreatedDir
+		rollbackMeta := cp.RollbackMeta
+		*cp = ItemCheckpoint{CreatedDir: createdDir, RollbackMeta: rollbackMeta}
 		it.TransferredBytes = 0
 	}
 
@@ -974,6 +1054,7 @@ func (m *Manager) downloadRemoteFileToLocal(
 		if totalSize <= 0 && reportedTotal > 0 {
 			totalSize = reportedTotal
 		}
+		reader := m.wrapThrottledReader(ctx, mt, rc)
 		buf := make([]byte, 256*1024)
 		for {
 			if err := ctx.Err(); err != nil {
@@ -981,7 +1062,7 @@ func (m *Manager) downloadRemoteFileToLocal(
 				_ = f.Close()
 				return err
 			}
-			nr, er := rc.Read(buf)
+			nr, er := reader.Read(buf)
 			if nr > 0 {
 				nw, ew := f.Write(buf[:nr])
 				if nw > 0 {
@@ -1062,6 +1143,7 @@ func (m *Manager) uploadItemResumable(
 			return err
 		}
 		defer rc.Close()
+		reader := m.wrapThrottledReader(ctx, mt, rc)
 
 		chunkBuf := make([]byte, DefaultChunkSize)
 		for offset < it.Size {
@@ -1069,7 +1151,7 @@ func (m *Manager) uploadItemResumable(
 				return err
 			}
 			want := min(int64(len(chunkBuf)), it.Size-offset)
-			n, rerr := io.ReadFull(rc, chunkBuf[:want])
+			n, rerr := io.ReadFull(reader, chunkBuf[:want])
 			if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
 				return rerr
 			}
@@ -1143,13 +1225,14 @@ func (m *Manager) uploadLocalFileResumable(
 			return err
 		}
 	}
+	reader := m.wrapThrottledReader(ctx, mt, f)
 	chunkBuf := make([]byte, DefaultChunkSize)
 	for offset < totalSize {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		want := min(int64(len(chunkBuf)), totalSize-offset)
-		n, rerr := io.ReadFull(f, chunkBuf[:want])
+		n, rerr := io.ReadFull(reader, chunkBuf[:want])
 		if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
 			return rerr
 		}
@@ -1234,7 +1317,8 @@ func (m *Manager) uploadItemToS3(
 		if _, err := srcFile.Seek(0, io.SeekStart); err != nil {
 			return err
 		}
-		if err := mp.PutObjectDirect(ctx, it.DestPath, srcFile, it.Size, contentType); err != nil {
+		body := m.wrapThrottledReadSeeker(ctx, mt, srcFile)
+		if err := mp.PutObjectDirect(ctx, it.DestPath, body, it.Size, contentType); err != nil {
 			return err
 		}
 		m.setItemProgress(mt, idx, it.Size)
@@ -1304,7 +1388,8 @@ func (m *Manager) uploadItemToS3(
 					if partCtx.Err() != nil {
 						return
 					}
-					sr := io.NewSectionReader(srcFile, pj.offset, pj.size)
+					var sr io.ReadSeeker = io.NewSectionReader(srcFile, pj.offset, pj.size)
+					sr = m.wrapThrottledReadSeeker(partCtx, mt, sr)
 					etag, err := mp.UploadMultipartPart(partCtx, it.DestPath, cp.S3UploadID, pj.partNumber, sr, pj.size)
 					if err != nil {
 						cpMu.Lock()
@@ -1365,7 +1450,7 @@ func (m *Manager) transferItemStreamFallback(
 	defer rc.Close()
 
 	pr := &progressReader{
-		r: rc,
+		r: m.wrapThrottledReader(ctx, mt, rc),
 		onBytes: func(total int64) {
 			m.setItemProgress(mt, idx, total)
 		},
@@ -1524,7 +1609,7 @@ func (m *Manager) withRetry(ctx context.Context, fn func() error) error {
 		if isDeterministicError(err) || attempt == MaxRetries {
 			return err
 		}
-		backoff := time.Second << attempt // 1s, 2s, 4s
+		backoff := m.opts.RetryBaseDelay << attempt // default 1s, 2s, 4s
 		timer := time.NewTimer(backoff)
 		select {
 		case <-ctx.Done():

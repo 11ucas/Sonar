@@ -232,6 +232,19 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 	right := ui.Row(c.Key(fmt.Sprintf("feature-right:%d", pane.ID))).
 		Shrink(0).Height(topbarControlSize).AlignItems(ui.Center)
 
+	showDropTarget, hoverDropTarget, pendingSpaceDrop := a.stagingToolbarDropState(right, t)
+	dropTarget := float32(0)
+	dropAnim := dirPaneFeatureCollapseAnim
+	if showDropTarget {
+		dropTarget = 1
+		dropAnim = dirPaneFeatureExpandAnim
+	}
+	dropOpen := right.AnimateTo("space-drop-open", dropTarget, dropAnim)
+	dropSettled := right.Settled("space-drop-open")
+	dropContentAlpha := right.AnimateTo("space-drop-content", boolToFloat32(showDropTarget), dirPaneFeatureContentAnim)
+	dropHover := right.AnimateTo("space-drop-hover", boolToFloat32(hoverDropTarget), dirPaneFeatureContentAnim)
+	dropReplacing := showDropTarget || !dropSettled
+
 	searchTarget := float32(0)
 	searchAnim := dirPaneFeatureCollapseAnim
 	if searchOpen {
@@ -244,6 +257,10 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 	searchMorphActive := searchAllowed && (searchOpen || !searchSettled)
 
 	right.Children(func() {
+		if dropReplacing {
+			a.viewStagingDropTarget(c, pane, dropOpen, dropHover, hoverDropTarget, dropContentAlpha)
+			return
+		}
 		baseOpacity := float32(1)
 		if searchMorphActive {
 			baseOpacity = clamp01(1 - searchProgress*1.45)
@@ -334,6 +351,9 @@ func (a *App) viewFeatureRightControls(c *ui.Context, pane *DirPane, t *Tab) ui.
 			a.viewFeatureSearchCapsule(c, pane, t, right.Bounds().W, searchProgress, searchContentAlpha, searchOpen)
 		}
 	})
+	if pendingSpaceDrop != nil {
+		pendingSpaceDrop()
+	}
 	return right
 }
 
@@ -501,6 +521,13 @@ func (a *App) buildFeatureMoreMenu(c *ui.Context, m *ui.Menu, pane *DirPane, t *
 		}
 	}
 
+	if !gitMode && t.CategoryID == "" {
+		if added {
+			m.Separator()
+		}
+		added = true
+	}
+
 	actions := a.urlBarActionDefs(c, t)
 	if len(actions) == 0 {
 		return
@@ -546,15 +573,6 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 	}
 	var actions []urlBarActionDef
 	switch {
-	case t.spaceView():
-		actions = append(actions, urlBarActionDef{
-			key:  "space:refresh",
-			icon: theme.IconRefresh,
-			tip:  a.t("space.refresh"),
-			onClick: func() {
-				a.loadSpaceItems(t, false)
-			},
-		})
 	case t.recentView():
 		actions = append(actions, urlBarActionDef{
 			key:  "recent:refresh",
@@ -575,7 +593,9 @@ func (a *App) urlBarActionDefs(c *ui.Context, t *Tab) []urlBarActionDef {
 			},
 		})
 	default:
-		if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
+		if t.workspaceView() {
+			// Virtual root: no new-folder/terminal actions (Q21).
+		} else if s3, ok := a.s3Provider(t.HostID); ok && t.CategoryID == "" {
 			actions = append(actions, a.s3DirectoryActionDefs(t, s3)...)
 		} else if t.CategoryID == "" && a.isAndroidShare(t.HostID) {
 			actions = append(actions, urlBarActionDef{
@@ -825,13 +845,49 @@ func (a *App) viewFeaturePathInput(c *ui.Context, t *Tab) {
 	}
 }
 
+func (a *App) tabShowsPathHostBadge(t *Tab) bool {
+	if t == nil || t.HostID == "" || t.HostID == provider.LocalHostID {
+		return false
+	}
+	if t.recentView() || t.appResourceView() || t.workspaceView() || t.trashView() {
+		return false
+	}
+	return true
+}
+
+func (a *App) viewPathHostBadge(c *ui.Context, t *Tab) {
+	p := a.palette
+	name := a.hostDisplayLabel(t.HostID)
+	badge := ui.Row(c.Key(fmt.Sprintf("path-host-badge:%d", t.ID))).Shrink(0).Height(22).Padding(1, 6).Radius(4).
+		Gap(4).AlignItems(ui.Center).Background(p.BgKbd)
+	badge.Children(func() {
+		ui.Icon(c, theme.IconDevice).Size(11, 11).TextColor(p.IconCyan)
+		ui.Text(c, name).FontSize(11).FontWeight(500).TextColor(p.TextSecondary).SingleLine()
+	})
+	a.glassTooltip(c, badge, a.tf("pane.host_badge_tip", name))
+}
+
 func (a *App) viewFeatureBreadcrumbs(c *ui.Context, t *Tab) {
 	p := a.palette
 	ui.Row(c.Key(fmt.Sprintf("feature-breadcrumbs:%d", t.ID))).
 		Grow(1).MinWidth(0).Height(topbarControlSize).
 		AlignItems(ui.Center).ClipX().Children(func() {
+		if a.tabShowsPathHostBadge(t) {
+			a.viewPathHostBadge(c, t)
+			ui.Text(c, "/").FontSize(12).TextColor(p.TextMuted).Shrink(0)
+		}
 		if t.recentView() {
 			ui.Text(c, a.t("sidebar.recent")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+			return
+		}
+		if t.workspaceView() {
+			if accentCol, hasColor := a.workspaceAccentColor(t.WorkspaceColor); hasColor {
+				ui.Row(c).Gap(5).Padding(2, 6).Radius(4).Background(accentCol.Alpha(0.16)).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, t.WorkspaceName).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+				})
+			} else {
+				ui.Text(c, t.WorkspaceName).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
+			}
 			return
 		}
 		if t.appResourceView() {
@@ -840,10 +896,6 @@ func (a *App) viewFeatureBreadcrumbs(c *ui.Context, t *Tab) {
 				ic := ui.Icon(c, theme.IconWarning).Size(12, 12).TextColor(p.TextMuted)
 				a.glassTooltip(c, ic, a.t("app_resources.partial_notice"))
 			}
-			return
-		}
-		if t.spaceView() {
-			ui.Text(c, a.t("sidebar.space")).FontSize(12.5).FontWeight(500).TextColor(p.TextPrimary).SingleLine()
 			return
 		}
 		if t.trashView() {

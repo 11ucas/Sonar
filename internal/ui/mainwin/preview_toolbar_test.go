@@ -10,7 +10,6 @@ import (
 
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -369,24 +368,24 @@ func TestPreviewReadonlyDataFloatingActions(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
 
-	csvPath := filepath.Join(tmp, "table.csv")
-	if err := os.WriteFile(csvPath, []byte("a,b\n1,2\n"), 0o644); err != nil {
+	xlsxPath := filepath.Join(tmp, "table.xlsx")
+	if err := os.WriteFile(xlsxPath, []byte("PK\x03\x04dummy"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ent, ok := app.statEntryForPreview(provider.LocalHostID, csvPath)
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, xlsxPath)
 	if !ok {
-		t.Fatal("failed to stat table.csv")
+		t.Fatal("failed to stat table.xlsx")
 	}
 	app.openFileInNewPreviewTab(ent)
 	pt := app.activePreviewTab()
-	if pt == nil || pt.Plan.PluginID != "sonar.table" {
-		t.Fatalf("expected a table preview tab, got %+v", pt)
+	if pt == nil || pt.Plan.PluginID != "sonar.excel" {
+		t.Fatalf("expected an excel preview tab, got %+v", pt)
 	}
 	if !app.previewUsesFloatingActions(pt) {
-		t.Fatal("expected table preview to use the floating action group")
+		t.Fatal("expected excel preview to use the floating action group")
 	}
-	// Even with a registered plugin toolbar, the top toolbar must not
-	// render for readonly data plugins; the FAB replaces it.
+	// Native readonly previews keep the floating action group and also show
+	// their content toolbar when the document registers one.
 	if err := app.eng.Preview.SetToolbar(pt.Plan.Token, previewToolbarTestSpec()); err != nil {
 		t.Fatalf("set toolbar: %v", err)
 	}
@@ -402,8 +401,8 @@ func TestPreviewReadonlyDataFloatingActions(t *testing.T) {
 	if _, ok := tt.Find(app.t("preview.fab_more")); !ok {
 		t.Fatal("expected the More button in the floating group")
 	}
-	if _, ok := tt.Find("Wrap lines"); ok {
-		t.Fatal("expected no top plugin toolbar for readonly data previews")
+	if _, ok := tt.Find("Wrap lines"); !ok {
+		t.Fatal("expected top content toolbar for native readonly previews")
 	}
 	if _, ok := tt.Find(app.t("preview.tab_edit")); ok {
 		t.Fatal("expected no edit affordance for readonly data previews")
@@ -509,52 +508,41 @@ func TestPreviewArchiveFloatingActions(t *testing.T) {
 	}
 }
 
-func TestPreviewMediaImageFloatingActions(t *testing.T) {
+func TestPreviewNativeImageFloatingActions(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
-	if err := os.WriteFile(filepath.Join(tmp, "photo.png"), []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ent, ok := app.statEntryForPreview(provider.LocalHostID, filepath.Join(tmp, "photo.png"))
+	pngPath := filepath.Join(tmp, "photo.png")
+	writeNativeTestPNG(t, pngPath, 1200, 800)
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, pngPath)
 	if !ok {
 		t.Fatal("failed to stat photo.png")
 	}
 	app.openFileInNewPreviewTab(ent)
 	pt := app.activePreviewTab()
-	if pt == nil || pt.Plan.PluginID != "sonar.media" {
-		t.Fatalf("expected media preview tab, got %+v", pt)
+	if pt == nil || pt.Plan.Kind != preview.KindNativeImage || pt.Plan.PluginID != "" {
+		t.Fatalf("expected native image preview tab, got %+v", pt)
 	}
-	if !pt.isMediaImage() {
-		t.Fatal("expected photo.png to be a media image")
+	if !pt.isNativeImage() || !pt.nativeImageReady() {
+		t.Fatal("expected photo.png to be a ready native image")
+	}
+	if pt.needsWebView() || pt.WV != nil {
+		t.Fatal("native image preview must not use a WebView")
 	}
 	if !app.previewUsesFloatingActions(pt) {
-		t.Fatal("expected media image to use the floating action group")
+		t.Fatal("expected native image to use the floating action group")
 	}
 	if !app.previewUsesTopImageControls(pt) {
-		t.Fatal("expected media image to use the top icon group")
-	}
-	if err := app.eng.Preview.SetToolbar(pt.Plan.Token, previewToolbarTestSpec()); err != nil {
-		t.Fatalf("set toolbar: %v", err)
+		t.Fatal("expected native image to use the top icon group")
 	}
 	tt := ui.NewTester(app.View, 1320, 820)
 	tt.Frame()
-	if !pt.needsWebView() {
-		t.Fatal("media image must start directly on the WebView")
-	}
-	if _, ok := tt.Find(app.t("preview.fab_zoom_out")); !ok {
-		t.Fatal("expected Zoom out button in the top group")
-	}
-	if _, ok := tt.Find(app.t("preview.fab_zoom_in")); !ok {
-		t.Fatal("expected Zoom in button in the top group")
-	}
-	if _, ok := tt.Find(app.t("preview.fab_rotate")); !ok {
-		t.Fatal("expected Rotate button in the top group")
-	}
-	if _, ok := tt.Find(app.t("preview.fab_view_mode")); !ok {
-		t.Fatal("expected View button in the top group")
+	for _, key := range []string{"preview.fab_zoom_out", "preview.fab_zoom_in", "preview.fab_rotate", "preview.fab_view_mode"} {
+		if _, ok := tt.Find(app.t(key)); !ok {
+			t.Fatalf("expected %s button in the top group", key)
+		}
 	}
 	if _, ok := tt.Find("Wrap lines"); ok {
-		t.Fatal("expected no top plugin toolbar for media images")
+		t.Fatal("expected no top plugin toolbar for native images")
 	}
 	if _, ok := tt.Find(app.t("preview.tab_preview")); !ok {
 		t.Fatal("expected Preview button in the floating group")
@@ -577,6 +565,25 @@ func TestPreviewMediaImageFloatingActions(t *testing.T) {
 		t.Fatalf("expected fit/actual-size items in View menu, got %v", menu)
 	}
 	tt.CloseMenu()
+	tt.Frame()
+
+	// Clicking top zoom-in changes the native viewer scale directly.
+	doc := pt.nativeImage
+	beforeScale := doc.scale
+	if err := tt.Click(app.t("preview.fab_zoom_in")); err != nil {
+		t.Fatalf("click zoom in: %v", err)
+	}
+	tt.Frame()
+	if !(doc.scale > beforeScale*1.2) {
+		t.Fatalf("zoom in scale = %v, want > %v", doc.scale, beforeScale*1.2)
+	}
+	if doc.fit {
+		t.Fatal("zoom in should leave fit mode")
+	}
+	if pt.needsWebView() || app.hasVisiblePreviewWebView() || pt.WV != nil {
+		t.Fatal("image preview must stay native with no WebView")
+	}
+
 	// Meta info switches to the native image inspector; top group hides.
 	if err := tt.Click(app.t("preview.fab_meta_info")); err != nil {
 		t.Fatalf("open meta info: %v", err)
@@ -584,9 +591,6 @@ func TestPreviewMediaImageFloatingActions(t *testing.T) {
 	tt.Frame()
 	if !pt.ShowInspector {
 		t.Fatal("expected Meta info to enable ShowInspector")
-	}
-	if pt.needsWebView() {
-		t.Fatal("expected ShowInspector=true to disable WebView")
 	}
 	if _, ok := tt.Find(app.t("inspector.general")); !ok {
 		t.Fatal("expected inspector content after switching to Meta info")
@@ -601,45 +605,32 @@ func TestPreviewMediaImageFloatingActions(t *testing.T) {
 	if pt.ShowInspector {
 		t.Fatal("expected Preview to clear ShowInspector")
 	}
-	if !pt.needsWebView() {
-		t.Fatal("switching back to Preview must restore WebView")
+	if _, ok := tt.Find(app.t("preview.fab_zoom_in")); !ok {
+		t.Fatal("expected top icon group back in preview mode")
 	}
 	if got := previewFABSurfaceFill(app.palette); got.R != 36 || got.G != 38 || got.B != 43 {
 		t.Fatalf("dark floating pill fill = %+v, want fixed RGBA(36,38,43)", got)
 	}
-	// More contains default-app only (no terminal) for media images.
+	// More contains default-app only (no terminal) for images.
 	if err := tt.Click(app.t("preview.fab_more")); err != nil {
 		t.Fatalf("open floating More menu: %v", err)
 	}
 	tt.Frame()
 	menu = tt.Menu()
 	wantDefault := app.previewOpenExternalLabel(pt.Plan.Entry)
-	var foundDefault, foundTerminal bool
+	var foundDefault, foundTerminal, foundRetry bool
 	for _, label := range menu {
 		foundDefault = foundDefault || label == wantDefault
 		foundTerminal = foundTerminal || label == app.t("preview.open_terminal")
+		foundRetry = foundRetry || label == app.t("preview.image_retry")
 	}
 	if !foundDefault {
 		t.Fatalf("expected default-app item in More menu, got %v", menu)
 	}
-	if foundTerminal {
-		t.Fatalf("media More menu must not contain terminal item, got %v", menu)
+	if foundTerminal || foundRetry {
+		t.Fatalf("image More menu must stay terminal-free and retry-free, got %v", menu)
 	}
 	tt.CloseMenu()
-
-	// Clicking top zoom-in works directly over the live WebView without mode switching.
-	app.testPreviewWebView = &mygo.WebView{}
-	tt.Frame()
-	if !app.hasVisiblePreviewWebView() {
-		t.Fatal("expected image preview to mount live WebView")
-	}
-	if err := tt.Click(app.t("preview.fab_zoom_in")); err != nil {
-		t.Fatalf("click zoom in: %v", err)
-	}
-	tt.Frame()
-	if !pt.needsWebView() || !app.hasVisiblePreviewWebView() {
-		t.Fatal("expected image preview to remain on live WebView")
-	}
 }
 
 func TestPreviewIncompatiblePluginUpgradeCard(t *testing.T) {
@@ -675,13 +666,13 @@ func TestPreviewBottomClearanceForFAB(t *testing.T) {
 	app, tmp, cleanup := newTestAppForPreview(t)
 	defer cleanup()
 
-	csvPath := filepath.Join(tmp, "clearance.csv")
-	if err := os.WriteFile(csvPath, []byte("a,b\n1,2\n"), 0o644); err != nil {
+	binPath := filepath.Join(tmp, "clearance.bin")
+	if err := os.WriteFile(binPath, []byte{0x00, 0x01, 0x02, 0x03}, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ent, ok := app.statEntryForPreview(provider.LocalHostID, csvPath)
+	ent, ok := app.statEntryForPreview(provider.LocalHostID, binPath)
 	if !ok {
-		t.Fatal("failed to stat clearance.csv")
+		t.Fatal("failed to stat clearance.bin")
 	}
 	app.openFileInNewPreviewTab(ent)
 	pt := app.activePreviewTab()
@@ -692,6 +683,11 @@ func TestPreviewBottomClearanceForFAB(t *testing.T) {
 	pt.InspectInfo.Mode = 0o644
 	pt.InspectInfo.Owner = "test-owner"
 	pt.InspectInfo.Group = "test-group"
+	var lines []string
+	for i := 1; i <= 40; i++ {
+		lines = append(lines, fmt.Sprintf("fallback-line-%02d", i))
+	}
+	pt.NativeTextBody = strings.Join(lines, "\n")
 
 	tt := ui.NewTester(app.View, 1320, 480)
 	tt.Frame()
@@ -715,11 +711,6 @@ func TestPreviewBottomClearanceForFAB(t *testing.T) {
 
 	// Also verify native text fallback leaves bottom clearance above the floating group.
 	pt.ShowInspector = false
-	var lines []string
-	for i := 1; i <= 40; i++ {
-		lines = append(lines, fmt.Sprintf("fallback-line-%02d", i))
-	}
-	pt.NativeTextBody = strings.Join(lines, "\n")
 	tt.Frame()
 	tt.Scroll(previewBtn.X, 240, 0, 2000)
 	tt.Frame()

@@ -240,9 +240,10 @@ func (a *App) viewPreviewPaneLeaf(c *ui.Context, dirTab *Tab, pane *PreviewPane)
 
 		// 2. Unified native toolbar: one compact row, with low-frequency actions on demand.
 		// Readonly data-display, archive, image, native, and metadata-only folder/archive
-		// previews have no top toolbar.
+		// previews have no top toolbar. Native Excel keeps the readonly floating action
+		// group and also shows its plugin toolbar (filter/freeze/metrics).
 		if act != nil && act.Plan.Entry.Path != "" {
-			if !a.previewUsesFloatingActions(act) && !a.previewTabIsMetadataOnly(act) {
+			if !a.previewTabIsMetadataOnly(act) && (!a.previewUsesFloatingActions(act) || ((act.Plan.Kind == preview.KindNativeTable || act.Plan.Kind == preview.KindNativeExcel || act.Plan.Kind == preview.KindNativeWord) && !act.ShowInspector)) {
 				a.viewPreviewUnifiedToolbar(c, dirTab, pane, act)
 			}
 		}
@@ -362,6 +363,8 @@ func (a *App) viewPreviewTabPill(c *ui.Context, dirTab *Tab, pane *PreviewPane, 
 	pill.Children(func() {
 		if pt.IsChanges {
 			ui.Icon(c, theme.IconCode).Size(12, 12).TextColor(fg)
+		} else if pt.command != nil {
+			ui.Icon(c, theme.IconTerminal).Size(12, 12).TextColor(fg)
 		} else {
 			a.viewFileIcon(c, pt.Plan.Entry, 12, 64)
 		}
@@ -453,7 +456,7 @@ func (a *App) buildPreviewTabContextMenu(m *ui.Menu, dirTab *Tab, pane *PreviewP
 		}
 	}
 	m.Separator()
-	canSplit := dirTab.PreviewRoot.leafCount() < maxPreviewPanes
+	canSplit := dirTab.PreviewRoot.leafCount() < maxPreviewPanes && pt.command == nil
 	if a.menuShortcut(m.Item(a.t("preview.menu_split_right")), shortcut.ActionSplitPreviewRight).Disabled(!canSplit).Chosen() {
 		a.splitPreviewTab(pane.ID, pt.ID, SplitHorizontal)
 	}
@@ -547,6 +550,8 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 		followsDirectory := dirTab != nil && (pt == nil || pt.Path == "" || !pt.Pinned)
 		if pt != nil && pt.IsChanges {
 			a.viewChangesTab(c, dirTab)
+		} else if pt != nil && pt.command != nil {
+			a.viewCommandOutputTab(c, dirTab, pt)
 		} else if followsDirectory && dirTab.browsingSkeletonVisible() {
 			a.viewPreviewStartupSkeleton(c)
 		} else if followsDirectory && dirTab.browsingResultsPending() && len(dirTab.Filtered) == 0 {
@@ -564,6 +569,24 @@ func (a *App) viewPreviewContentWithDropZones(c *ui.Context, dirTab *Tab, pane *
 				a.viewNativeImageInspector(c, dirTab, pt)
 			} else if pt.ShowInspector && !pt.Plan.Entry.IsDir {
 				a.viewNativeFileInspector(c, dirTab, pt)
+			} else if pt.Plan.Kind == preview.KindNativeCode {
+				a.viewPreviewNativeCode(c, dirTab, pt)
+			} else if pt.Plan.Kind == preview.KindNativeMarkdown {
+				a.viewPreviewNativeMarkdown(c, pt)
+			} else if pt.Plan.Kind == preview.KindNativeExcel {
+				a.viewPreviewNativeExcel(c, pt)
+			} else if pt.Plan.Kind == preview.KindNativeWord {
+				a.viewPreviewNativeWord(c, pt)
+			} else if pt.Plan.Kind == preview.KindNativeImage {
+				a.viewPreviewNativeImage(c, pt, false)
+			} else if pt.Plan.Kind == preview.KindNativeVideo {
+				a.viewPreviewNativeVideo(c, dirTab, pt)
+			} else if pt.Plan.Kind == preview.KindNativePDF {
+				a.viewPreviewNativePDF(c, dirTab, pt)
+			} else if pt.Plan.Kind == preview.KindNativeAudio {
+				a.viewPreviewNativeAudio(c, pt)
+			} else if pt.Plan.Kind == preview.KindNativeTable {
+				a.viewPreviewNativeTable(c, dirTab, pt)
 			} else if pt.needsWebView() && (a.win != nil || a.testPreviewWebView != nil) {
 				var wv ui.NativeWebView
 				if a.win != nil {
@@ -608,7 +631,7 @@ func (a *App) previewUsesFloatingActions(pt *PreviewTab) bool {
 	if pt == nil || pt.Plan.Entry.Path == "" || a.previewTabIsMetadataOnly(pt) {
 		return false
 	}
-	if pt.Plan.Kind == preview.KindNative {
+	if pt.Plan.Kind == preview.KindNative || pt.Plan.Kind == preview.KindNativeImage || pt.Plan.Kind == preview.KindNativeTable || pt.Plan.Kind == preview.KindNativeExcel || pt.Plan.Kind == preview.KindNativeWord {
 		return true
 	}
 	if pt.Plan.Entry.IsDir {
@@ -620,14 +643,15 @@ func (a *App) previewUsesFloatingActions(pt *PreviewTab) bool {
 	if preview.IsReadonlyDataPlugin(pt.Plan.PluginID) {
 		return true
 	}
-	return pt.isArchive() || pt.isMediaImage()
+	return pt.isArchive()
 }
 
 // previewUsesTopImageControls reports whether pt shows the floating
 // top-center icon group (zoom out / zoom in / rotate / view). It only
-// applies in preview mode, never over the meta-info inspector.
+// applies once a native image bitmap is ready, never over the meta-info
+// inspector or an unsupported/error card.
 func (a *App) previewUsesTopImageControls(pt *PreviewTab) bool {
-	return pt != nil && pt.isMediaImage() && !pt.ShowInspector
+	return pt != nil && pt.isNativeImage() && !pt.ShowInspector && pt.nativeImageReady()
 }
 
 // previewFloatingActionsVisible mirrors the content switch in
@@ -648,7 +672,7 @@ func (a *App) previewFloatingActionsVisible(dirTab *Tab, pt *PreviewTab) bool {
 	if pt.Plan.Kind == preview.KindIncompatible {
 		return false
 	}
-	return pt.needsWebView() || pt.ShowInspector || pt.Plan.Kind == preview.KindNative
+	return pt.needsWebView() || pt.ShowInspector || pt.Plan.Kind == preview.KindNative || pt.Plan.Kind == preview.KindNativeImage || pt.Plan.Kind == preview.KindNativeTable || pt.Plan.Kind == preview.KindNativeExcel || pt.Plan.Kind == preview.KindNativeWord
 }
 
 func (a *App) isNativeOnlyFloatingPreview(pt *PreviewTab) bool {
@@ -679,13 +703,13 @@ func (a *App) viewPreviewFloatingActions(c *ui.Context, dirTab *Tab, pane *Previ
 				} else {
 					a.viewPreviewFABButton(c, dirTab, pane, pt, "preview", a.t("preview.tab_preview"), theme.IconPreview, isPreview)
 				}
-				if pt.isMediaImage() {
+				if pt.isNativeImage() {
 					a.viewPreviewFABEditButton(c, dirTab, pane, pt)
 				}
 				a.viewPreviewFABDivider(c)
 				metaLabel := a.t("preview.fab_metadata")
 				isMetaView := isMetadata
-				if pt.isArchive() || pt.isMediaImage() {
+				if pt.isArchive() || pt.isNativeImage() {
 					metaLabel = a.t("preview.fab_meta_info")
 				}
 				a.viewPreviewFABButton(c, dirTab, pane, pt, "metadata", metaLabel, theme.IconInfo, isMetaView)
@@ -758,12 +782,15 @@ func (a *App) viewPreviewFABButton(c *ui.Context, dirTab *Tab, pane *PreviewPane
 			if pt.ShowInspector {
 				pt.ShowInspector = false
 			}
+			if d := pt.nativeImage; pt.isNativeImage() && d != nil && d.status == nativeImageReady {
+				d.focusRequested = true
+			}
 			if pt.needsWebView() {
 				a.ensureTabWebView(pt)
 			}
 			a.syncTabAdaptivePreviewWidth(dirTab, 0)
 		case "metadata":
-			if pt.isArchive() || pt.isMediaImage() {
+			if pt.isArchive() || pt.isNativeImage() {
 				a.toggleFABMetaInfo(pt)
 			} else if !pt.ShowInspector && !pt.Plan.Entry.IsDir {
 				pt.ShowInspector = true
@@ -835,7 +862,7 @@ func (a *App) viewPreviewFABMoreButton(c *ui.Context, dirTab *Tab, pane *Preview
 		if m.Item(a.previewOpenExternalLabel(pt.Plan.Entry)).Disabled(!isLocal).Chosen() {
 			a.openPreviewExternal(dirTab, pane, pt)
 		}
-		if !pt.isArchive() && !pt.isMediaImage() && m.Item(termLabel).Icon(termIcon).Chosen() {
+		if !pt.isArchive() && !pt.isNativeImage() && m.Item(termLabel).Icon(termIcon).Chosen() {
 			a.focusPreviewPaneForFAB(dirTab, pane)
 			a.openInTerminal(pt.Plan.Entry.Path, pt.Plan.Entry.IsDir)
 		}
@@ -891,7 +918,8 @@ func (a *App) focusPreviewPaneForFAB(dirTab *Tab, pane *PreviewPane) {
 
 // viewPreviewImageTopControls floats four icon buttons 20px below the
 // content top, horizontally centered with 5px gaps: zoom out, zoom in,
-// rotate 90°, and view mode. Clicks dispatch directly to the media WebView.
+// rotate 90°, and view mode. Clicks dispatch directly to the native image
+// viewer state.
 func (a *App) viewPreviewImageTopControls(c *ui.Context, dirTab *Tab, pane *PreviewPane, pt *PreviewTab) {
 	host := ui.Box(c.Key(fmt.Sprintf("preview-fab-top-host:%d", pt.ID))).
 		Absolute().Left(0).Right(0).Top(previewFABBottom).Height(previewFABHeight).PassThrough()
@@ -961,13 +989,18 @@ func (a *App) viewPreviewTopViewButton(c *ui.Context, dirTab *Tab, pane *Preview
 	b.Children(func() {
 		ui.Icon(c, theme.IconFit).Size(15, 15).TextColor(fg)
 	})
+	fitActive, actualActive := false, false
+	if d := pt.nativeImage; pt.isNativeImage() && d != nil && d.status == nativeImageReady {
+		fitActive = d.fit
+		actualActive = !d.fit && d.isActualSize()
+	}
 	b.PopoverMenuButton(func(m *ui.Menu) {
 		m.MaxWidth(300)
-		if m.Item(a.t("preview.fab_fit_view")).Chosen() {
+		if m.Item(a.t("preview.fab_fit_view")).Radio(fitActive).Chosen() {
 			a.focusPreviewPaneForFAB(dirTab, pane)
 			a.dispatchPreviewToolbarAction(pt, "fit", map[string]any{"type": "menu", "option": "fit"})
 		}
-		if m.Item(a.t("preview.fab_actual_size")).Chosen() {
+		if m.Item(a.t("preview.fab_actual_size")).Radio(actualActive).Chosen() {
 			a.focusPreviewPaneForFAB(dirTab, pane)
 			a.dispatchPreviewToolbarAction(pt, "fit", map[string]any{"type": "menu", "option": "actual-size"})
 		}

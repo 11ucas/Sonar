@@ -138,6 +138,11 @@ type localJob struct {
 	undoRecorded map[int]bool
 	createdDirs  []string
 	createdSet   map[string]bool
+
+	// durable operation log state
+	opBatchID  string
+	opAction   map[int]string
+	opPrepared map[int]map[string]any
 }
 
 func (m *Manager) ensureJobMapsLocked() {
@@ -263,6 +268,9 @@ func (m *Manager) startJob(kind JobKind, hostID provider.HostID, pairs []MovePai
 		replaced:     make(map[int]string),
 		undoRecorded: make(map[int]bool),
 		createdSet:   make(map[string]bool),
+		opBatchID:    newOperationBatchID(),
+		opAction:     make(map[int]string),
+		opPrepared:   make(map[int]map[string]any),
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	j.ctx, j.cancel = ctx, cancel
@@ -412,7 +420,7 @@ func (m *Manager) CancelJob(id string) error {
 			j.view.Items[i].Copied = 0
 		}
 	}
-	m.recordJobUndoLocked(j)
+	opEvents := m.recordJobUndoLocked(j)
 	j.view.Status = JobCanceled
 	j.view.ErrorMsg = ""
 	now := time.Now()
@@ -423,6 +431,7 @@ func (m *Manager) CancelJob(id string) error {
 	onDone := j.onDone
 	j.onDone = nil
 	m.jobMu.Unlock()
+	m.emitOperationEvents(context.Background(), opEvents)
 	if cancel != nil {
 		cancel()
 	}
@@ -595,6 +604,7 @@ func (m *Manager) runJob(id string, j *localJob) {
 			if action != jobActionNone || errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				if action == jobActionPause {
 					m.restoreReplacedTarget(p, j, i)
+					m.abortPreparedOperation(j, i, "paused")
 					m.jobMu.Lock()
 					if i < len(j.view.Items) {
 						j.view.Items[i].Status = JobItemPending
@@ -604,6 +614,7 @@ func (m *Manager) runJob(id string, j *localJob) {
 					m.jobMu.Unlock()
 				} else {
 					m.restoreReplacedTarget(p, j, i)
+					m.abortPreparedOperation(j, i, "canceled")
 					m.jobMu.Lock()
 					if i < len(j.view.Items) {
 						j.view.Items[i].Status = JobItemCanceled
@@ -615,6 +626,7 @@ func (m *Manager) runJob(id string, j *localJob) {
 				break
 			}
 			m.restoreReplacedTarget(p, j, i)
+			m.abortPreparedOperation(j, i, err.Error())
 			m.jobMu.Lock()
 			if i < len(j.view.Items) {
 				j.view.Items[i].Status = JobItemFailed
@@ -657,7 +669,7 @@ func (m *Manager) runJob(id string, j *localJob) {
 		}
 	}
 	// Record undo for completed items that were not yet recorded.
-	m.recordJobUndoLocked(j)
+	opEvents := m.recordJobUndoLocked(j)
 	m.recalculateJobLocked(j)
 	j.view.UpdatedAt = time.Now()
 	switch {
@@ -692,6 +704,7 @@ func (m *Manager) runJob(id string, j *localJob) {
 		j.onDone = nil
 	}
 	m.jobMu.Unlock()
+	m.emitOperationEvents(context.Background(), opEvents)
 	if terminal {
 		if onDone != nil {
 			onDone(viewSnapshot)
@@ -816,8 +829,41 @@ func (m *Manager) executeJobItem(ctx context.Context, p provider.FileProvider, i
 		}
 		m.jobMu.Unlock()
 	}
+	existedDest := false
+	if _, statErr := p.Stat(ctx, pair.Dst); statErr == nil {
+		existedDest = true
+	}
+	if existedDest && (j.view.Kind == JobCopy || pair.Overwrite) {
+		action := OperationActionOverwrite
+		overwriteOp := "copy"
+		if j.view.Kind == JobMove {
+			overwriteOp = "move"
+		}
+		ev := OperationEvent{
+			Action:  action,
+			HostID:  j.view.HostID,
+			Path:    pair.Dst,
+			SrcPath: pair.Src,
+			DstPath: pair.Dst,
+			BatchID: j.opBatchID,
+			Label:   j.view.Label,
+			Meta: map[string]any{
+				"src_path":     pair.Src,
+				"dst_path":     pair.Dst,
+				"overwritten":  true,
+				"overwrite_op": overwriteOp,
+			},
+		}
+		if err := m.prepareOperation(ctx, &ev); err != nil {
+			return err
+		}
+		m.jobMu.Lock()
+		j.opAction[idx] = action
+		j.opPrepared[idx] = ev.Meta
+		m.jobMu.Unlock()
+	}
 	if pair.Overwrite {
-		if _, err := p.Stat(ctx, pair.Dst); err == nil {
+		if existedDest {
 			trashed, err := p.MoveToTrash(ctx, pair.Dst)
 			if err != nil {
 				return err
@@ -886,12 +932,14 @@ func (m *Manager) restoreReplacedTarget(p provider.FileProvider, j *localJob, id
 	_ = p.Rename(context.Background(), trashed, j.pairs[idx].Dst)
 }
 
-// recordJobUndoLocked pushes one undo item for newly completed items.
+// recordJobUndoLocked pushes one undo item for newly completed items and
+// returns durable operation events to emit after releasing m.jobMu.
 // Caller holds m.jobMu.
-func (m *Manager) recordJobUndoLocked(j *localJob) {
+func (m *Manager) recordJobUndoLocked(j *localJob) []OperationEvent {
 	var moves []MovePair
 	replaced := make([]MovePair, 0, len(j.replaced))
 	itemToUndoIndex := map[int]int{}
+	var newIdxs []int
 	for idx, it := range j.view.Items {
 		if it.Status != JobItemCompleted || j.undoRecorded[idx] {
 			continue
@@ -900,21 +948,26 @@ func (m *Manager) recordJobUndoLocked(j *localJob) {
 		itemToUndoIndex[idx] = len(moves)
 		moves = append(moves, MovePair{Src: pair.Src, Dst: pair.Dst})
 		j.undoRecorded[idx] = true
+		newIdxs = append(newIdxs, idx)
 	}
 	if len(moves) == 0 {
-		return
+		return nil
 	}
 	// Include replaced targets that correspond to recorded items (including ones
 	// from fallback restore? any still-trash entries).
+	trashedByIdx := make(map[int]string, len(j.replaced))
 	for idx, trashed := range j.replaced {
 		if j.view.Items[idx].Status == JobItemCompleted && trashed != "" {
 			replaced = append(replaced, MovePair{Src: j.pairs[idx].Dst, Dst: trashed})
+			trashedByIdx[idx] = trashed
 			delete(j.replaced, idx)
 		}
 	}
 	kind := opBatchMove
+	defaultAction := OperationActionMove
 	if j.view.Kind == JobCopy {
 		kind = opBatchCopy
+		defaultAction = OperationActionCopy
 	}
 	label := j.view.Label
 	if label == "" {
@@ -924,13 +977,95 @@ func (m *Manager) recordJobUndoLocked(j *localJob) {
 			label = fmt.Sprintf("Copy %d items", len(moves))
 		}
 	}
+	createdDirs := append([]string(nil), j.createdDirs...)
 	m.pushUndo(undoItem{
 		kind:        kind,
 		hostID:      j.view.HostID,
 		moves:       moves,
 		replaced:    replaced,
-		createdDirs: append([]string(nil), j.createdDirs...),
+		createdDirs: createdDirs,
 		label:       label,
+	})
+	var events []OperationEvent
+	for _, idx := range newIdxs {
+		pair := j.pairs[idx]
+		action := j.opAction[idx]
+		if action == "" {
+			action = defaultAction
+		}
+		meta := j.opPrepared[idx]
+		delete(j.opAction, idx)
+		delete(j.opPrepared, idx)
+		if meta == nil {
+			meta = make(map[string]any)
+		}
+		if _, ok := meta["src_path"]; !ok {
+			meta["src_path"] = pair.Src
+		}
+		if _, ok := meta["dst_path"]; !ok {
+			meta["dst_path"] = pair.Dst
+		}
+		if trashed := trashedByIdx[idx]; trashed != "" {
+			meta["trashed_path"] = trashed
+		}
+		if len(createdDirs) > 0 {
+			meta["created_dirs"] = append([]string(nil), createdDirs...)
+		}
+		events = append(events, OperationEvent{
+			Action:  action,
+			HostID:  j.view.HostID,
+			Path:    pair.Dst,
+			SrcPath: pair.Src,
+			DstPath: pair.Dst,
+			BatchID: j.opBatchID,
+			Label:   label,
+			Result:  "success",
+			Meta:    meta,
+		})
+	}
+	return events
+}
+
+func (m *Manager) emitOperationEvents(ctx context.Context, events []OperationEvent) {
+	for _, ev := range events {
+		m.recordOperation(ctx, ev)
+	}
+}
+
+func (m *Manager) abortPreparedOperation(j *localJob, idx int, reason string) {
+	m.jobMu.Lock()
+	action := j.opAction[idx]
+	meta := j.opPrepared[idx]
+	delete(j.opAction, idx)
+	delete(j.opPrepared, idx)
+	var pair MovePair
+	if idx >= 0 && idx < len(j.pairs) {
+		pair = j.pairs[idx]
+	}
+	hostID := j.view.HostID
+	label := j.view.Label
+	batchID := j.opBatchID
+	m.jobMu.Unlock()
+	if action == "" {
+		return
+	}
+	if meta == nil {
+		meta = map[string]any{
+			"src_path": pair.Src,
+			"dst_path": pair.Dst,
+		}
+	}
+	m.recordOperation(context.Background(), OperationEvent{
+		Action:  action,
+		HostID:  hostID,
+		Path:    pair.Dst,
+		SrcPath: pair.Src,
+		DstPath: pair.Dst,
+		BatchID: batchID,
+		Label:   label,
+		Result:  "failed",
+		Reason:  reason,
+		Meta:    meta,
 	})
 }
 
@@ -1013,26 +1148,60 @@ func (m *Manager) BatchCopy(ctx context.Context, hostID provider.HostID, pairs [
 	if !ok {
 		return 0, fmt.Errorf("unknown host: %s", hostID)
 	}
+	batchID := newOperationBatchID()
 	var copied []MovePair
 	var replaced []MovePair
 	for _, pair := range pairs {
 		if err := ctx.Err(); err != nil {
 			return len(copied), err
 		}
-		if pair.Overwrite {
-			if _, err := p.Stat(ctx, pair.Dst); err == nil {
-				trashed, err := p.MoveToTrash(ctx, pair.Dst)
-				if err != nil {
-					return len(copied), err
-				}
-				if trashed != "" {
-					replaced = append(replaced, MovePair{Src: pair.Dst, Dst: trashed})
-				}
+		ev := OperationEvent{
+			Action:  OperationActionCopy,
+			HostID:  hostID,
+			Path:    pair.Dst,
+			SrcPath: pair.Src,
+			DstPath: pair.Dst,
+			BatchID: batchID,
+			Label:   label,
+			Meta: map[string]any{
+				"src_path": pair.Src,
+				"dst_path": pair.Dst,
+			},
+		}
+		existed := false
+		if _, statErr := p.Stat(ctx, pair.Dst); statErr == nil {
+			existed = true
+			ev.Action = OperationActionOverwrite
+			ev.Meta["overwritten"] = true
+			ev.Meta["overwrite_op"] = "copy"
+			if err := m.prepareOperation(ctx, &ev); err != nil {
+				ev.Result = "failed"
+				ev.Reason = err.Error()
+				m.recordOperation(ctx, ev)
+				return len(copied), err
+			}
+		}
+		if pair.Overwrite && existed {
+			trashed, err := p.MoveToTrash(ctx, pair.Dst)
+			if err != nil {
+				ev.Result = "failed"
+				ev.Reason = err.Error()
+				m.recordOperation(ctx, ev)
+				return len(copied), err
+			}
+			if trashed != "" {
+				replaced = append(replaced, MovePair{Src: pair.Dst, Dst: trashed})
+				ev.Meta["trashed_path"] = trashed
 			}
 		}
 		if err := p.Copy(ctx, pair.Src, pair.Dst); err != nil {
+			ev.Result = "failed"
+			ev.Reason = err.Error()
+			m.recordOperation(ctx, ev)
 			return len(copied), err
 		}
+		ev.Result = "success"
+		m.recordOperation(ctx, ev)
 		copied = append(copied, MovePair{Src: pair.Src, Dst: pair.Dst})
 	}
 	if len(copied) > 0 {

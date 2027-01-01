@@ -34,6 +34,9 @@ const (
 	settingsPageEnterDuration = 280 * time.Millisecond
 	settingsPageExitDuration  = 240 * time.Millisecond
 	settingsPageParallaxPct   = float32(25)
+
+	timelineDrawerEnterDuration = 260 * time.Millisecond
+	timelineDrawerExitDuration  = 200 * time.Millisecond
 )
 
 var (
@@ -155,6 +158,16 @@ var (
 	settingsPageExitAnim = ui.Animation{
 		Duration: settingsPageExitDuration,
 		Ease:     settingsPageEase,
+	}
+
+	timelineDrawerEnterAnim = ui.Animation{
+		Duration: timelineDrawerEnterDuration,
+		Ease:     ui.CubicBezier(0.22, 1, 0.36, 1),
+	}
+
+	timelineDrawerExitAnim = ui.Animation{
+		Duration: timelineDrawerExitDuration,
+		Ease:     ui.CubicBezier(0.4, 0, 1, 1),
 	}
 
 	favDragLiftAnim = ui.Animation{

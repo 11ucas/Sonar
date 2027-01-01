@@ -7,11 +7,11 @@
 </h1>
 
 <p align="center">
-  <strong>不止 Finder，你的全设备原生文件工作台。</strong>
+  <strong>不止 Finder，你的全设备、云与 AI 原生文件工作台。</strong>
 </p>
 
 <p align="center">
-  Go + MyGo 原生 GPU 渲染 · macOS / Windows / Linux / Android · 154 ms 冷启动 · ~137 MiB 内存 · 35.7 MiB 单文件
+  Go + MyGo 原生 GPU 渲染 · macOS / Windows / Linux · Android / iOS 共享端 · ~180 ms 冷启动 · ~137 MiB 内存 · 47.9 MiB 单文件
 </p>
 
 <p align="center">
@@ -20,135 +20,163 @@
 
 <p align="center">
   <a href="https://mysonar.app/">官网</a> ·
+  <a href="https://mysonar.app/features/">全部功能</a> ·
   <a href="https://github.com/11ucas/Sonar/releases">下载</a> ·
   <a href="https://mysonar.app/alpha/">Alpha 构建</a> ·
-  <a href="CHANGELOG.md">更新日志</a>
+  <a href="https://mysonar.app/mcp">MCP 网关</a> ·
+  <a href="CHANGELOG.md">更新日志</a> · <a href="CHANGELOG.en.md">English</a>
 </p>
 
 <p align="center">
-  <img src="docs/readme/zh/hero.gif" alt="Sonar 桌面端动态演示" width="960" />
+  <img src="docs/readme/zh/v1-hero.jpg" alt="位置与设备侧边栏与原生 Markdown 预览" width="960" />
 </p>
 
 ## 为什么做 Sonar？
 
-日常文件散落在笔记本、公司台式机、NAS、云服务器、云对象存储和手机里——为了找一个文件、传一张原图或改两行配置，不得不在 Finder、资源管理器、SSH 终端、SFTP 工具、云控制台和重型编辑器之间来回切换。
+文件散落在笔记本、服务器、NAS、云桶、手机和 AI 工具里。Sonar 把它们收进**同一个轻量原生窗口**：桌面三端流畅一致，支持跨设备访问、全格式原生预览编辑、可撤销的操作、给 AI 客户端使用的安全 MCP 文件网关，以及把 S3 / Connect 存储挂载成系统原生磁盘。
 
-**Sonar 把它们全部收进同一个原生 GPU 窗口里**：轻量流畅、三端统一、自由分屏、原地预览编辑，按下 `Cmd/Ctrl+K` 毫秒级跨设备直达。
+桌面端由 Go 与 [MyGo](https://mygo.run/zh) 直接进行原生 GPU 绘制，不携带 Electron 或 Chromium；Android / iOS 共享端复用同一套 Go 核心，凭据、权限与审计都收在同一处。
 
-桌面端由 Go 与 [MyGo](https://mygo.run/zh) 直接进行原生 GPU 绘制，不携带 Electron 或 Chromium；Android 共享端使用 Kotlin 与 Jetpack Compose，两端共用一套 Go 核心。
+## 1.0 新特性
 
-## 核心卖点
+- **系统原生挂载 Mount**：在 macOS 26+、Windows（WinFsp）与 Linux（FUSE3）上把 S3 与 Sonar Connect / Daemon 设备挂载为原生磁盘，本地暂存写入、冲突不静默覆盖。
+- **AI Agent 安全文件网关（MCP）**：Claude Code、Codex CLI、Cursor 与 Claude Desktop 像访问本地文件一样访问本机、SSH、SMB、WebDAV、对象存储、Sonar Connect 与手机共享端，权限由 Sonar 管控；默认关闭、默认只读，敏感路径硬编码拦截并写入本地审计；另含可选的本地语义搜索。
+- **更完整的设备与存储**：SSH config 导入、ProxyJump、known_hosts 校验与钥匙串凭据；纯 Go SMB 与 WebDAV；统一网络主机模型；rclone.conf 导入。
+- **工作台深度**：工作区、带策略门的 `$` 命令面板、持久化操作日志与跨会话回滚、操作时间线、限速/校验传输，以及服务同步的 Compare/Apply 引擎。
+- **全格式原生预览与编辑**：Markdown、代码/JSON、PDF、Word、Excel、CSV/TSV、图片、音视频与压缩包的内置预览编辑全部原生渲染，不再挂载旧的内置 WebView 插件。
 
-### 1. 原生 GPU 渲染：轻量、流畅、多平台统一
+完整清单见[全部功能](https://mysonar.app/features/)与[更新日志](CHANGELOG.md)。
 
-告别 Electron 动辄数百 MB 内存开销与启动卡顿。Sonar 主界面完全由 Go 与 MyGo 原生 GPU 绘制，仅在富媒体预览与文档编辑时按需复用单个系统 WebView，默认以 `CGO_ENABLED=0` 编译为单个可执行文件；在 macOS、Windows 与 Linux 上保持一致的界面与快捷键。
+## 核心特色
 
-| 实测环境：Apple M1 Pro / 32 GB / macOS 26.5.1（2026-12-20 重测） | 结果 |
+### 1. 原生 GPU 性能：轻量、流畅、三端统一
+
+Go 与 MyGo 直接在 GPU 上绘制桌面界面，没有 Electron 内存开销，也不打包 Chromium；macOS、Windows 与 Linux 共用同一套交互和快捷键，默认以 `CGO_ENABLED=0` 编译为单个可执行文件。
+
+| 实测环境：Apple M1 Pro / 32 GB / macOS 27.3.1 / Go 1.27.4（2026-12-26） | 结果 |
 | --- | --- |
-| 冷启动到首帧（全新数据目录，3 次中位数） | **154 ms** |
-| 启动后空闲内存（5 秒） | **约 137 MiB RSS** |
+| 冷启动到首帧（全新数据目录，中位数） | **约 180 ms** |
+| 启动 5 秒后空闲内存 | **约 137 MiB RSS** |
 | 20 万路径模糊搜索（核心引擎，p50 / p95） | **9.6 / 11.4 ms** |
-| 发布构建单文件体积（`CGO_ENABLED=0`） | **35.7 MiB** |
+| 发布单文件体积（`CGO_ENABLED=0`，PDFium 与内置插件压缩内嵌） | **47.9 MiB** |
 
-> 搜索为 20 万条合成路径核心引擎，5 类查询各 40 次；实际表现会随机器、文件库规模与运行状态变化。
+> 性能由 CI 基线与热点守卫保护（`docs/perf-gate.md`）；实际表现会随机型、文件库规模与运行状态变化。
 
-<p align="center">
-  <img src="docs/readme/zh/01-platforms.png" alt="Sonar 在 macOS、Windows 和 Linux 上的原生界面" width="960" />
-</p>
 
-### 2. 多设备互联：一个入口管理你的所有终端
+### 2. 所有设备与云，一个入口
 
-把 **macOS、Windows、Linux 和 Android** 全部添加到左上角的设备选择器里，远程管理就像操作本地文件夹一样直接：
+侧边栏 **位置与设备（Locations & Devices）** 统一收纳本机目录、远程主机、手机与云桶；位置与设备共用一个添加弹窗，远程收藏并入顶部常用位置并标注所属主机。
 
-- **SSH / SFTP 零部署**：复用现有密钥或密码，无需在远端服务器或 NAS 安装任何客户端，即可浏览、收藏常用目录、搜文件与原地改配置。
-- **Sonar Connect 智能互联**：同一局域网内自动优先 **mTLS 直连**（流量不绕公网、跑满内网带宽），跨网环境自动无缝回落至内置官方中转（`connect.mysonar.app`）或自建中转。
-
-### 3. 跨端互联场景：扫码或粘贴链接即连
-
-- **Mac ⇄ Windows（桌面互访）**：在 **设置 → Sonar Connect** 开启服务生成持久链接/二维码，在另一台电脑粘贴一次即可配对；同网自动直连，支持跨系统拖拽拷贝与 **Sonar Sync** 文件夹单向自动同步。
-- **Mac / Win ⇄ Android（电脑直管手机）**：在桌面端 **添加设备 → Sonar Connect → 用手机扫码**，用 Android 端扫码并勾选授权目录，电脑即可无线高速预览并导出原图与文件（免数据线、免云盘压缩）。Android 仅作为共享端。
-- **本机 ⇄ Linux 服务器 / NAS**：零部署 SSH/SFTP 直连，日志预览、配置文件高亮编辑与备份拉取在一个窗口完成。
-
-<p align="center">
-  <img src="docs/readme/zh/04-devices.gif" alt="切换到远程设备并像本地目录一样浏览和预览文件" width="960" />
-</p>
-
-### 4. 多云对象存储：国内外主流大厂云桶一窗搞定
-
-无需在各家厚重的云控制台网页间来回登录切换，内置原生服务商预设，填地域 ID 自动推导 S3 兼容端点：
-
-| 服务商 | 接入方式与特性 |
+| 接入方式 | 核心能力 |
 | --- | --- |
-| **AWS S3 / Cloudflare R2** | 支持本地 AWS Profile 与密钥认证，默认开启原子条件写入保护（`If-Match`） |
-| **阿里云 OSS / 腾讯云 COS / 七牛云 Kodo / 火山引擎 TOS** | 填地域 ID 自动推导端点，支持内网/加速/CNAME 自定义覆盖与冲突预检防覆盖 |
-| **MinIO / Ceph 等自定义 S3** | 支持路径式寻址、自定义前缀与只读模式 |
-
-支持直接预览、上传替换、凭据安全存入系统钥匙串，以及**外链配置与一键复制访问链接 / 临时链接**。
+| **SSH / SFTP** | 零部署直连；导入 `~/.ssh/config`、多跳 ProxyJump、known_hosts 校验与首次信任指纹确认、加密私钥口令与登录密码进入系统钥匙串 |
+| **SMB / WebDAV** | 纯 Go SMB2/3，支持读写、重命名与删除；WebDAV 支持 HTTP/HTTPS、Basic 或 Bearer 凭据；共用统一主机模型与凭据 |
+| **Sonar Connect** | 持久链接或二维码配对；同局域网优先 mTLS 直连，跨网自动回落官方或自建中转；Android / iOS 作为只读共享端 |
+| **对象存储** | 内置 AWS S3、Cloudflare R2、阿里云 OSS、腾讯云 COS、七牛云 Kodo、火山引擎 TOS，以及 MinIO / Ceph / 自定义 S3；条件写保护与外链 / 临时链接 |
+| **rclone 导入** | 从 `rclone.conf` 导入已支持的 S3 系 / SFTP / SMB / WebDAV 设备，导入前预览，凭据进钥匙串 |
 
 <p align="center">
-  <img src="docs/readme/zh/04-storage-presets.png" alt="对象存储服务商预设" width="440" />
-  &nbsp;
-  <img src="docs/readme/zh/04-storage-browse.png" alt="浏览并预览对象存储桶中的文件" width="440" />
+  <img src="docs/readme/zh/v1-connect.jpg" alt="位置与设备：SSH、SMB、WebDAV、Sonar Connect 与对象存储" width="960" />
 </p>
 
-### 5. 多 Tab 与自由分屏：告别满屏窗口打架
+### 3. 全格式原生预览与原地编辑
 
-整理素材、对照文档或跨主机搬运文件时，不必再开三四个窗口叠来叠去：
+内置格式全部使用原生渲染，不再挂载旧的内置 WebView 插件；仍可通过 `~/.config/sonar/plugins/` 第三方插件或 `config.toml` CLI 适配器扩展格式。
 
-- **多 Tab 标签页**：支持弹簧占位拖拽重排、跨窗格移动，以及拖拽文件夹到顶栏直接新建 Tab。
-- **目录自由分屏（最多 4 窗格）**：支持**垂直分屏**、**水平分屏**，以及**拖拽 Tab 或文件夹贴近窗格边缘直接触发分屏**，跨分屏拖拽文件一步到位。
-- **预览区同样支持分屏**：右侧预览区支持多预览 Tab 与**向右 / 向下分屏预览**，一边翻目录、一边并排对照两份代码或文档。
-
-### 6. 全格式预览与原地编辑：不必动辄启动重型软件
-
-看一眼、改两行，在 Sonar 里即开即完成：
-
-| 核心能力 | 说明 |
+| 格式 | 能力 |
 | --- | --- |
-| **Markdown 所见即所得** | 默认进入所见即所得排版写作（标题、任务清单、Callout、表格、代码块、公式、Mermaid 图表、图片、斜杠菜单与气泡格式条），一键切回 CodeMirror 源码，自动保留编码换行并做 mtime 冲突检测 |
-| **代码与配置原地编辑** | 覆盖 Go、TS、Python、YAML、TOML、JSON、Dockerfile 等几十种格式，语法高亮与行号清晰，连上 SSH 远端主机也能直接修改保存 |
-| **压缩包免解压多栏预览** | 列表视图单击 `.zip` / `.tar.gz` / `.7z` / `.rar` 等压缩包，直接在主目录区横向多栏逐级展开浏览内部文件并即时预览，无需先解压弄乱目录 |
-| **独立图片编辑能力** | 从图片预览一键打开独立液态玻璃编辑窗口，支持**旋转、翻转、裁剪、缩放、格式转换与压缩**，支持撤销重做、覆盖或另存为并完整保留 EXIF/ICC 元数据 |
-
-此外同样原生内置 **PDF、Word（.docx）、Excel / CSV / TSV、JSON、音视频** 预览，并可通过 `~/.config/sonar/plugins/` 第三方插件或 `config.toml` CLI 适配器持续扩展。
+| **Markdown** | 原生渲染、原生所见即所得与源码编辑；GFM 表格、任务清单、提示块、脚注、代码高亮、大纲与可折叠 frontmatter；公式与 Mermaid 原生降级，不运行页面脚本 |
+| **代码与 JSON** | 原生 MyGo 编辑器覆盖几十种语言与配置文件，本地和 SSH 均可原地保存，不再受 4 MiB 限制 |
+| **PDF** | 内嵌 PDFium（WebAssembly）：远程大文件流式 Range 加载、未嵌入中文字体、缩略图、大纲、全文搜索、文本复制、缩放、暗色反色与加密 PDF |
+| **Word / Excel / CSV / TSV** | Word 原生渲染与大纲、查找、缩放（大纲默认收起）；Excel 原生虚拟网格、多表切换、排序筛选、冻结首行、合并单元格与 TSV 复制；CSV/TSV 虚拟滚动 |
+| **图片** | 原生预览支持缩放、拖拽、旋转、1:1 与两级清晰度；独立原生编辑器支持旋转、翻转、裁剪、缩放、格式转换与压缩，保留 EXIF/ICC |
+| **音视频** | 原生播放器支持本地与远程流、进度拖动、倍速、音量、全屏与快捷键；远程视频失败时可临时下载后播放 |
+| **压缩包与扩展** | 列表视图多栏浏览 .zip / .tar.gz / .7z / .rar 无需解压；微信 `.dat` 只读资源；第三方预览插件与 CLI 适配器可扩展 |
 
 <p align="center">
-  <img src="docs/readme/zh/03-preview.gif" alt="在 Markdown、代码、表格、PDF、压缩包与媒体预览间切换" width="960" />
+  <img src="docs/readme/zh/v1-preview.jpg" alt="Sonar 原生 Excel 预览" width="960" />
 </p>
 
-### 7. 毫秒级全局搜索：`Cmd/Ctrl+K` 语义前缀直达
+### 4. 跨机器效率工作流
 
-macOS 复用 Spotlight，Windows 复用 Windows Search，Linux / SSH / S3 支持当前目录及子目录递归检索；核心模糊引擎 20 万路径匹配仅 **9.6 ms（p50）**。
+- **多标签与自由分屏**：单窗口最多 4 个独立目录窗格，支持垂直、水平与边缘拖拽分屏；预览区可向右 / 向下分屏对照。
+- **Quick Jump（`Cmd/Ctrl+K`）**：`/` 目录 · `#` macOS Finder 标签 · `?` 文件正文 · `@主机` / `@all` 联邦搜索。可选本地语义搜索（Ollama 或 OpenAI 兼容 Embedding，默认关闭、增量索引、不内置模型）混入 `?` 并自动回退关键词。
+- **`$` 命令面板**：在当前本机或 SSH 设备与目录执行命令，流式输出到只读 Tab，可保存为工具动作；执行经过策略白名单/确认门与审计落盘。
+- **工作区 Workspaces**：把任意主机的文件与文件夹汇聚到虚拟目录；两步式编辑器与左右穿梭框选成员，离线主机自动尝试连接。
+- **暂存区 Staging Area**：底部小网格跨本机、远端与云桶收集文件，拖出即移动，归位不移动源文件。
+- **Dev Mode**：打开 `.git` 目录自动启用树形视图、隐藏文件与右侧 Dev 侧栏，管理分支 / worktree、Changes diff、GitHub PR 并默认编辑代码。
+- **Sonar Sync**：单向文件夹同步到已配对的 S3 / SSH / Sonar Connect 目标，离线自动重连续传。
+- **Finder 标签与系统集成**：原生彩色标签读写与批量编辑；与 Finder / Windows 资源管理器剪贴板互通、系统「打开方式」路由、应用内废纸篓放回与清空、跨卷校验移动。
 
-| 前缀 | 用途 | 示例 |
+<p align="center">
+  <img src="docs/readme/zh/v1-quickjump.jpg" alt="带 / # ? @ $ 前缀的 Quick Jump" width="960" />
+</p>
+
+### 5. 可托付、可撤销的操作
+
+- **持久化操作日志与回滚**：记录移动、删除、覆盖与传输，跨会话查询并撤销；操作历史采用表格 + 抽屉详情，支持搜索、分页与悬停撤销。
+- **传输加固**：带宽限制、完成后校验和与持久化队列历史。
+- **底层 Compare / Apply 引擎与哈希置信度**：服务于 Sonar Sync 与安全文件操作的跨 Provider 递归对比与两阶段执行引擎，支持过滤、置信度分级、校验和、重试、幂等并与回滚联动，明确区分强内容哈希与弱 size+mtime 比较。
+- **共享策略与审计**：Provider Exec、MCP 网关与回滚复用本地策略守卫与 `operation_logs` 审计存储。
+
+<p align="center">
+  <img src="docs/readme/zh/v1-history.jpg" alt="操作历史与跨会话撤销抽屉" width="960" />
+</p>
+
+### 6. AI Agent 安全文件网关（MCP）
+
+`sonar mcp` 让 **Claude Code、Codex CLI、Cursor 与 Claude Desktop** 通过标准 MCP 像访问本地文件一样访问本机、SSH、SMB、WebDAV、对象存储、Sonar Connect 与手机共享端，所有权限由 Sonar 管控。
+
+- **默认关闭、默认只读**：按设备与文件夹逐项授权；`~/.ssh`、云凭据、钥匙串、浏览器密码库、`.env` 与私钥硬编码拦截，永远不可豁免。
+- **仅本机通信**：macOS / Linux 使用 Unix Socket，Windows 使用 Named Pipe；可选回环 Streamable HTTP 校验 Host、Origin 与 Bearer Token。允许与拒绝调用均写入本地审计日志，可在「设置 → AI 网关（MCP）」查看。
+- **一键配置客户端**：在设置页写入客户端配置或复制命令，或运行 `sonar mcp --when-closed=launch|headless|error`。工具包含 `sonar_list_hosts`、`sonar_search`、`sonar_list_dir`、`sonar_stat`、`sonar_read_file` 与 `sonar_space_stage`。
+- **预算化多格式读取**：文本/代码、Word、Excel/CSV、PDF、图片、压缩包成员与微信 `.dat`，统一字节/行数/页数/分辨率限制，并保护 iCloud 仅云端文件不被静默下载。
+
+<p align="center">
+  <img src="docs/readme/zh/v1-mcp.jpg" alt="AI 网关（MCP）设置：已授权文件夹与已配置 AI 客户端" width="960" />
+</p>
+
+详见 [MCP 配置与安全说明](docs/configuration.md#ai-网关mcp) 和 [mysonar.app/mcp](https://mysonar.app/mcp)。
+
+### 7. 系统原生挂载 Mount
+
+把 **S3** 与 **Sonar Connect / Daemon** 设备挂载为系统原生文件系统，让 Finder、资源管理器、终端与任意 App 像本地磁盘一样读写。**设置 → 挂载** 主开关默认关闭。
+
+| 平台 | 要求 | 说明 |
 | --- | --- | --- |
-| `/` | 只搜文件夹 | `/design` |
-| `#` | 按 macOS Finder 标签筛选 | `#重要` |
-| `?` | 搜索文件正文内容 | `?relay` |
-| `@主机` / `@all` | 搜索指定已配对设备或全设备联邦搜索 | `@studio` / `@all release` |
+| **macOS 26+** | FSKit 文件系统扩展 | 随 Sonar.app 签名/公证分发，在系统设置 → 通用 → 登录项与扩展 → 文件系统扩展中启用；macOS 13–15 不提供 |
+| **Windows 10/11** | 官方 **WinFsp** | 开启开关时检测并引导安装（最多一次 UAC，不静默安装）；关闭只卸载 Sonar 挂载，不卸载 WinFsp |
+| **Linux** | `fuse3`（`fusermount3`） | 普通用户挂载 / 卸载，无需 root |
+| **Android / iOS** | — | 不提供 Mount |
+
+- **可写与本地暂存**：copy-on-write 暂存，在 fsync / flush / 关闭 / 重命名 / 卸载前提交；冲突显式报错、**绝不静默覆盖**。Connect 校验修改时间，S3 优先 ETag `If-Match` / `If-None-Match`，兼容端点回退 HEAD 预检；提交失败保留暂存，默认每挂载 1 GiB 配额，崩溃残留可识别清理/恢复。
+- **限制**：S3 不支持原子重命名/移动，返回 `ENOTSUP`；只读连接保持只读。
+- **CLI**：`sonar mount <device> <mountpoint> [--read-only]`、`sonar mount list [--json]`、`sonar unmount [--force] <mountpoint>`、`sonar mount doctor`。
 
 <p align="center">
-  <img src="docs/readme/zh/02-search.gif" alt="带 / # ? @ 前缀的全局快搜" width="960" />
+  <img src="docs/readme/zh/v1-mount.jpg" alt="挂载为系统原生磁盘的 S3 存储桶" width="960" />
 </p>
+
+完整说明见 [Mount 使用文档](docs/mount.md)。
 
 ## 更多顺手细节
 
-- **Dev Mode（开发模式）**：打开含 `.git` 的目录自动启用树形视图、隐藏文件与右侧固定 Dev 侧栏，管理分支 / worktree、审阅 Changes diff、查看 GitHub PR 并默认可编辑代码文件。
-- **Sonar Space（跨机暂存空间）**：跨本机、远端与云桶先收集文件，批量复制、移动、发送或原地打包压缩（ZIP / TAR / TAR.GZ / TAR.XZ / TAR.ZST），macOS 带顶部胶囊提醒。
-- **Sonar Sync（目录自动同步）**：将本机文件夹单向自动同步到另一台已配对设备，目标离线恢复后自动重连续传。
-- **Finder 原生标签 & 微信资源**：macOS 完整读写原生彩色标签并支持批量编辑；支持只读浏览与导出微信应用图片资源。
-- **深度融入系统**：与 Finder / Windows 资源管理器剪贴板直接互通，支持系统「打开方式」路由、应用内废纸篓放回与清空、跨卷安全校验移动。
+- **液态玻璃组件**：设置页、工具栏、弹窗与编辑器使用独立开源的 MyGo 液态玻璃组件模块，带真实背景折射与弹簧动效。
+- **微信资源**：可选只读浏览与导出微信应用图片资源。
+- **iCloud 保护**：仅云端文件不会被预览、同步或 MCP 读取静默下载。
+- **Alpha 与预发通道**：功能分支按需构建 Alpha；正式版前经过全平台 Release Gate 的 Pre-version 预发校验。
 
 ## 安装
 
-正式版在 [Releases](https://github.com/11ucas/Sonar/releases)，功能分支的测试版在 [Alpha 下载页](https://mysonar.app/alpha/)。
+正式版在 [Releases](https://github.com/11ucas/Sonar/releases)，测试版在 [Alpha 下载页](https://mysonar.app/alpha/)。
 
 | 平台 | 要求 | 安装包 |
 | --- | --- | --- |
-| macOS | arm64 / amd64 | `.dmg`、`.zip` |
-| Windows | Windows 10/11，需要 WebView2 Runtime | 安装包 `.exe`（推荐）、便携版 `.zip` |
-| Linux | GTK 3、WebKitGTK 4.1 | `.tar.gz` |
-| Android | Android 13+ | `.apk`，作为 Sonar Connect 共享端供电脑连接 |
+| macOS | 13+（Mount 需 26+）；arm64 / amd64 | `.dmg`、`.zip` |
+| Windows | Windows 10/11，WebView2 Runtime；Mount 需官方 WinFsp | 安装包 `.exe`（推荐）、便携版 `.zip` |
+| Linux | GTK 3、WebKitGTK 4.1；Mount 需 `fuse3` | `.tar.gz` |
+| Android | Android 13+ | `.apk`，Sonar Connect 共享端 |
+| iOS | iOS 17+，iPhone & iPad | Sonar Connect 共享端（TestFlight） |
 
 **代码签名**：Windows 版本通过 SignPath Foundation 项目进行代码签名。**Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)。** macOS 版本使用 Apple Developer ID 签名并通过 Apple 公证。详见[代码签名政策](CODE_SIGNING_POLICY.md)和[隐私政策](docs/privacy.md)。
 
@@ -158,16 +186,18 @@ macOS 复用 Spotlight，Windows 复用 Windows Search，Linux / SSH / S3 支持
 curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash
 ```
 
-macOS 版本使用 Developer ID 签名并经 Apple 公证，`.dmg` 和 `.zip` 首次打开不会再被 Gatekeeper 拦截。从旧 ad-hoc 版本升级到本版本时，需要最后重新授权一次完全磁盘访问等系统权限，之后的更新会沿用这些授权。想从源码自行构建和签名，参见[macOS 代码签名与公证](docs/macos-signing.md)。
+macOS 版本使用 Developer ID 签名并经 Apple 公证，`.dmg` / `.zip` 首次打开无需额外处理。从旧 ad-hoc 版本升级时，需要最后重新授权一次完全磁盘访问等系统权限。想自行构建签名见 [macOS 签名与公证](docs/macos-signing.md)。
 
-**Windows** 运行 `Sonar-<版本>-windows-<架构>-setup.exe` 按向导安装即可：默认按用户安装到 `%LOCALAPPDATA%\Programs\Sonar`（无需管理员权限），创建开始菜单和可选桌面快捷方式，在「设置 → 应用」注册卸载入口，并检测 WebView2 Runtime。仍可下载便携版 `.zip`，解压后直接运行 `sonar.exe`。两种包都附带命令行版 `sonar-cli.exe`。
+**Windows** 运行 `Sonar-<版本>-windows-<架构>-setup.exe` 按向导安装即可：默认按用户安装到 `%LOCALAPPDATA%\Programs\Sonar`（无需管理员权限），创建开始菜单与可选桌面快捷方式，在「设置 → 应用」注册卸载入口，并检测 WebView2 Runtime。便携版 `.zip` 解压后直接运行 `sonar.exe`。两种包都附带 `sonar-cli.exe`。
 
-**Linux** 解压后运行安装脚本，加 `--with-daemon` 会同时启用 `systemd --user` 守护进程：
+**Linux** 解压后运行安装脚本，`--with-daemon` 会同时启用 `systemd --user` 守护进程：
 
 ```bash
 sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0   # Ubuntu 24.04+ 用 libgtk-3-0t64
 ./install.sh
 ```
+
+Linux 使用 Mount 还需安装 `fuse3` 并确认 `/dev/fuse` 可用。
 
 ### 从源码构建
 
@@ -180,24 +210,29 @@ make build        # 输出 bin/sonar
 
 ## 使用
 
-- 点击地址栏或按 `Cmd/Ctrl+L` 输入路径，`Cmd/Ctrl+/` 查看所有快捷键。
-- 左上角的设备选择器用来切换设备。添加设备在 **设置 → 设备**，细节见[远程设备与对象存储](docs/remote-hosts.md)。
-- 在 **设置 → Sonar Connect** 开启后，「连接」页签会自动显示二维码和链接（重新生成前持续有效），在另一台电脑上粘贴即可连接；同局域网自动优先直连。
-- 打开带 `.git` 的目录时，会自动进入 Dev Mode。
+- `Cmd/Ctrl+L` 输入路径，`Cmd/Ctrl+K` 打开 Quick Jump，`Cmd/Ctrl+/` 查看所有快捷键。
+- 侧边栏 **位置与设备（Locations & Devices）** 统一收纳本机位置与远程设备；点击远程设备即可在当前标签页像本地文件夹一样打开。可通过顶栏 **+** 或 **设置 → 设备** 添加位置与设备，详见[远程设备与对象存储](docs/remote-hosts.md)。
+- 在 **设置 → Sonar Connect** 开启后生成持久链接与二维码；同局域网自动优先直连。
+- 打开包含 `.git` 的目录自动进入 Dev Mode。
+- 在 **设置 → AI 网关（MCP）** 授权设备与文件夹给 AI 客户端，详见[配置说明](docs/configuration.md#ai-网关mcp)。
+- 在 **设置 → 挂载** 配置 S3 / Sonar Connect 挂载，详见 [Mount 文档](docs/mount.md)。
 
 命令行：
 
 ```bash
 sonar search --in ~/Documents "报告"                          # 搜索
-sonar daemon --listen 0.0.0.0:9842 --name nas --pair          # 在远端机器上启动守护进程
+sonar mcp --when-closed=launch                                # 为 AI 客户端启动 MCP 网关
+sonar mount doctor                                            # 检查 Mount 依赖
+sonar mount <device> <mountpoint>                             # 挂载 S3 / Connect（支持时可写）
+sonar daemon --listen 0.0.0.0:9842 --name nas --pair          # 在远端机器启动守护进程
 sonar daemon --connect                                        # 通过 Sonar Connect 暴露本机
 ```
 
-在 Windows 上请使用 `sonar-cli.exe`（或在已有终端中用 `sonar.exe`）执行这些命令。
+在 Windows 上请使用 `sonar-cli.exe`（或在已有终端中用 `sonar.exe`）。
 
 ## 配置
 
-配置文件是 `config.toml`，快捷键、自建 Sonar Connect 中转地址、预览插件等都在里面。例如修改快捷键：
+配置文件是 `config.toml`：快捷键、自建 Sonar Connect 中转、预览插件、工具动作、Mount 与 AI 网关选项都在其中，大部分也可在设置页修改。例如：
 
 ```toml
 [shortcuts]
@@ -205,21 +240,24 @@ quick_jump = ["CmdOrCtrl+K"]
 rename = ["F2", ""]
 ```
 
-完整说明见[配置文档](docs/configuration.md)。第三方预览插件放在 `~/.config/sonar/plugins/`。
+MCP、语义搜索、策略/审计与工具动作详见[配置说明](docs/configuration.md)。
 
 ## 文档
 
+- [全部功能](https://mysonar.app/features/)
 - [架构设计](docs/architecture.md)
-- [UI 设计规范](docs/ui-design.md)
 - [远程设备与对象存储](docs/remote-hosts.md)
-- [配置](docs/configuration.md)
-- [macOS 代码签名与公证](docs/macos-signing.md)
-- [Windows 代码签名](docs/windows-signing.md)
-- [Android 构建](android/README.md) · [Sonar Connect 中转服务](connectivity/README.md)
+- [配置（MCP、语义搜索、工具动作）](docs/configuration.md)
+- [系统原生挂载 Mount](docs/mount.md)
+- [共享策略与操作/审计记录](docs/policy-and-audit.md)
+- [性能回归门禁](docs/perf-gate.md)
+- [macOS 代码签名与公证](docs/macos-signing.md) · [Windows 代码签名](docs/windows-signing.md)
+- [Android 构建](android/README.md) · [iOS App](ios/README.md) · [Sonar Connect 中转服务](connectivity/README.md)
+- [更新日志（简体中文）](CHANGELOG.md) · [English Changelog](CHANGELOG.en.md)
 
 ## 参与贡献
 
-欢迎提 Issue 和 PR。提交前请读 [AGENTS.md](AGENTS.md)，里面是完整的研发流程：先建 Issue，从 `main` 开 `feat/<名称>-<日期>` 分支，加一个 `.changesets/` 说明，然后推送，PR 由 Actions 自动创建。发布节奏和 CI 见[研发与发布流程](docs/development.md)。
+欢迎提 Issue 和 PR。提交前请读 [AGENTS.md](AGENTS.md)：先建 Issue，从目标基线开 `feat/<名称>-<日期>` 或 `fix/<名称>-<日期>` 分支，加一个 `.changesets/` 说明，然后推送由 Actions 自动创建 PR。发布节奏和 CI 见[研发与发布流程](docs/development.md)。
 
 ```bash
 make test    # 单元测试

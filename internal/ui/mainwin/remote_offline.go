@@ -125,24 +125,6 @@ func (a *App) retryRemoteHostTab(t *Tab) {
 	a.loadDirInternal(t, t.HostID, t.Dir, "")
 }
 
-// reopenSelectedRemoteHost turns picking the device that is already open into an
-// explicit reconnect. Remote hosts stay mounted in the tab while they are
-// offline, so this used to be a silent no-op and paired devices could only be
-// reached again after a fresh QR scan or a manual folder change.
-func (a *App) reopenSelectedRemoteHost(t *Tab, hostID provider.HostID) {
-	if t == nil || hostID == "" || hostID == provider.LocalHostID || a.eng == nil {
-		return
-	}
-	if t.remoteRetryTimer != nil {
-		t.remoteRetryTimer.Stop()
-		t.remoteRetryTimer = nil
-	}
-	a.markWindowInteracted()
-	// Use the regular directory load so headless and windowed callers both apply
-	// the result; loadDirAsync drops its outcome outside a live window.
-	a.loadDirInternal(t, hostID, t.Dir, "")
-}
-
 // remoteHostIsMobileShare reports whether hostID is an Android/iOS share host.
 // Those hosts only serve files while the phone keeps sharing running, so an
 // offline fallback needs to explain that instead of asking about Sonar being open.

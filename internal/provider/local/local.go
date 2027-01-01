@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -91,6 +91,7 @@ func (p *Provider) Capabilities() provider.Capabilities {
 		Watchable:     true,
 		NativeTags:    nativeTagsSupported(),
 		SafeMutations: runtime.GOOS == "darwin" || runtime.GOOS == "linux",
+		Exec:          true,
 	}
 }
 
@@ -113,27 +114,197 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 		return nil, err
 	}
 	clean := filepath.Clean(dirPath)
-	des, err := os.ReadDir(clean)
+	if entries, ok := p.listDirFast(ctx, clean); ok {
+		return entries, nil
+	}
+	return p.listDirGeneric(ctx, clean)
+}
+
+// listDirGeneric is the portable ListDir path used when a platform fast path
+// is unavailable or declines the directory (symlinks, legacy iCloud stubs,
+// unsupported filesystems, errors).
+func (p *Provider) listDirGeneric(ctx context.Context, clean string) ([]provider.Entry, error) {
+	// File.Readdir collects FileInfo relative to the directory handle, so on
+	// Unix it avoids per-entry full-path lstat allocations and DirEntry
+	// wrappers while preserving the exact metadata returned by de.Info().
+	f, err := os.Open(clean)
+	if err != nil {
+		return nil, err
+	}
+	infos, err := f.Readdir(-1)
+	_ = f.Close()
+	if err != nil {
+		// A single entry's lstat failure aborts File.Readdir, whereas the
+		// portable ReadDir loop below skips that entry and keeps the rest.
+		return p.listDirGenericReadDir(ctx, clean)
+	}
+	return p.listDirFromInfos(ctx, clean, infos)
+}
+
+func (p *Provider) listDirFromInfos(ctx context.Context, clean string, infos []os.FileInfo) ([]provider.Entry, error) {
+	md := p.iCloudMobileDocsDir()
+	aggregateApps := md != "" && icloud.IsDriveRoot(md, clean)
+	hasPlaceholder := false
+	for _, info := range infos {
+		if icloud.IsPlaceholderName(info.Name()) {
+			hasPlaceholder = true
+			break
+		}
+	}
+	// Legacy placeholder dedup only needs its map in that uncommon case.
+	var regularNames map[string]struct{}
+	if hasPlaceholder {
+		regularNames = make(map[string]struct{}, len(infos))
+		for _, info := range infos {
+			n := info.Name()
+			if !icloud.IsPlaceholderName(n) {
+				regularNames[n] = struct{}{}
+			}
+		}
+	}
+
+	// Path and Name share one backing string for every ordinary entry.
+	paths := buildChildPathBlob(clean, len(infos), func(i int) string {
+		return infos[i].Name()
+	})
+	entries := make([]provider.Entry, 0, len(infos))
+	for i, info := range infos {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		name := info.Name()
+		full, sharedName := paths.path(i, name)
+		isDir := info.IsDir()
+		var symlink string
+		if info.Mode()&os.ModeSymlink != 0 {
+			if target, err := os.Readlink(full); err == nil {
+				symlink = target
+			}
+			if st, err := os.Stat(full); err == nil {
+				isDir = st.IsDir()
+				info = st
+			}
+		}
+
+		// Legacy macOS CloudDocs `.name.icloud` stub file.
+		if !isDir && icloud.IsPlaceholderName(name) {
+			stubInfo, _ := icloud.ParsePlaceholderPath(full)
+			logicalName := stubInfo.LogicalName
+			if logicalName == "" {
+				logicalName = icloud.FallbackLogicalName(name)
+			}
+			// If the materialized sibling already exists in the same directory, skip the stale stub.
+			if _, exists := regularNames[logicalName]; exists {
+				continue
+			}
+			ext := lowerExt(logicalName)
+			entries = append(entries, provider.Entry{
+				HostID:   provider.LocalHostID,
+				Path:     full,
+				Name:     logicalName,
+				Ext:      ext,
+				IsDir:    false,
+				Size:     stubInfo.LogicalSize,
+				ModTime:  info.ModTime(),
+				MimeType: detectMimeByExt(ext),
+				IsHidden: strings.HasPrefix(logicalName, "."),
+				Extras: provider.NewEntryExtras(provider.EntryExtras{
+					AddedTime:  directoryAddedTime(full),
+					CloudState: provider.CloudOnly,
+					CloudStub:  full,
+				}),
+			})
+			continue
+		}
+
+		entryName := sharedName
+		ext := ""
+		mimeType := "inode/directory"
+		cloudState := provider.CloudNone
+		if !isDir {
+			ext = lowerExt(entryName)
+			mimeType = detectMimeByExt(ext)
+			if icloud.IsDataless(full, info) {
+				cloudState = provider.CloudOnly
+			}
+		}
+		nativeTags, nativeKnown := readNativeTagsBestEffort(full)
+		entries = append(entries, provider.Entry{
+			HostID:          provider.LocalHostID,
+			Path:            full,
+			Name:            entryName,
+			Ext:             ext,
+			IsDir:           isDir,
+			Size:            info.Size(),
+			Mode:            uint32(info.Mode().Perm()),
+			ModTime:         info.ModTime(),
+			MimeType:        mimeType,
+			IsHidden:        strings.HasPrefix(entryName, "."),
+			Symlink:         symlink,
+			NativeTags:      nativeTags,
+			NativeTagsKnown: nativeKnown,
+			Extras: provider.NewEntryExtras(provider.EntryExtras{
+				AddedTime:  directoryAddedTime(full),
+				CloudState: cloudState,
+			}),
+		})
+	}
+	// Entries retain only the strings they need, so the per-entry FileInfo
+	// wrappers can be released before aggregation and sorting allocate.
+	infos = nil
+
+	if aggregateApps {
+		entries = p.appendICloudAppContainers(clean, entries)
+	}
+	// Default order: directories first, then case-insensitive alphabetical.
+	sortEntriesByDirAndName(entries)
+	return entries, nil
+}
+
+// listDirGenericReadDir preserves the portable fallback semantics when
+// File.Readdir cannot collect metadata for every entry: entries whose lstat
+// fails are skipped while the remaining entries are still returned.
+func (p *Provider) listDirGenericReadDir(ctx context.Context, clean string) ([]provider.Entry, error) {
+	// File.ReadDir returns entries in directory order without the extra
+	// lexicographic sort os.ReadDir performs; ListDir sorts them itself.
+	f, err := os.Open(clean)
+	if err != nil {
+		return nil, err
+	}
+	des, err := f.ReadDir(-1)
+	_ = f.Close()
 	if err != nil {
 		return nil, err
 	}
 
-	regularNames := make(map[string]struct{}, len(des))
+	md := p.iCloudMobileDocsDir()
+	aggregateApps := md != "" && icloud.IsDriveRoot(md, clean)
+	hasPlaceholder := false
 	for _, de := range des {
-		n := de.Name()
-		if !icloud.IsPlaceholderName(n) {
-			regularNames[n] = struct{}{}
+		if icloud.IsPlaceholderName(de.Name()) {
+			hasPlaceholder = true
+			break
+		}
+	}
+	// Legacy placeholder dedup only needs its map in that uncommon case.
+	var regularNames map[string]struct{}
+	if hasPlaceholder {
+		regularNames = make(map[string]struct{}, len(des))
+		for _, de := range des {
+			n := de.Name()
+			if !icloud.IsPlaceholderName(n) {
+				regularNames[n] = struct{}{}
+			}
 		}
 	}
 
 	entries := make([]provider.Entry, 0, len(des))
-	seenPaths := make(map[string]struct{}, len(des))
 	for _, de := range des {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		name := de.Name()
-		full := filepath.Join(clean, name)
+		full := joinChildPath(clean, name)
 		info, err := de.Info()
 		if err != nil {
 			continue
@@ -161,8 +332,8 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 			if _, exists := regularNames[logicalName]; exists {
 				continue
 			}
-			ext := strings.ToLower(filepath.Ext(logicalName))
-			entry := provider.Entry{
+			ext := lowerExt(logicalName)
+			entries = append(entries, provider.Entry{
 				HostID:   provider.LocalHostID,
 				Path:     full,
 				Name:     logicalName,
@@ -172,82 +343,148 @@ func (p *Provider) ListDir(ctx context.Context, dirPath string) ([]provider.Entr
 				ModTime:  info.ModTime(),
 				MimeType: detectMimeByExt(ext),
 				IsHidden: strings.HasPrefix(logicalName, "."),
-			}
-			entry.SetAddedTime(directoryAddedTime(full))
-			entry.SetCloudState(provider.CloudOnly)
-			entry.SetCloudStub(full)
-			entries = append(entries, entry)
-			seenPaths[full] = struct{}{}
+				Extras: provider.NewEntryExtras(provider.EntryExtras{
+					AddedTime:  directoryAddedTime(full),
+					CloudState: provider.CloudOnly,
+					CloudStub:  full,
+				}),
+			})
 			continue
 		}
 
+		entryName := pathNameSuffix(full, name)
 		ext := ""
 		mimeType := "inode/directory"
 		cloudState := provider.CloudNone
 		if !isDir {
-			ext = strings.ToLower(filepath.Ext(name))
+			ext = lowerExt(entryName)
 			mimeType = detectMimeByExt(ext)
 			if icloud.IsDataless(full, info) {
 				cloudState = provider.CloudOnly
 			}
 		}
 		nativeTags, nativeKnown := readNativeTagsBestEffort(full)
-		entry := provider.Entry{
+		entries = append(entries, provider.Entry{
 			HostID:          provider.LocalHostID,
 			Path:            full,
-			Name:            name,
+			Name:            entryName,
 			Ext:             ext,
 			IsDir:           isDir,
 			Size:            info.Size(),
 			Mode:            uint32(info.Mode().Perm()),
 			ModTime:         info.ModTime(),
 			MimeType:        mimeType,
-			IsHidden:        strings.HasPrefix(name, "."),
+			IsHidden:        strings.HasPrefix(entryName, "."),
 			Symlink:         symlink,
 			NativeTags:      nativeTags,
 			NativeTagsKnown: nativeKnown,
-		}
-		entry.SetAddedTime(directoryAddedTime(full))
-		entry.SetCloudState(cloudState)
-		entries = append(entries, entry)
-		seenPaths[full] = struct{}{}
+			Extras: provider.NewEntryExtras(provider.EntryExtras{
+				AddedTime:  directoryAddedTime(full),
+				CloudState: cloudState,
+			}),
+		})
 	}
 
-	// Finder-like iCloud Drive root aggregation: merge sibling App container Documents directories.
-	if md := p.iCloudMobileDocsDir(); md != "" && icloud.IsDriveRoot(md, clean) {
-		for _, app := range icloud.DiscoverAppContainers(md, i18n.LangEN) {
-			if _, dup := seenPaths[app.DocumentsDir]; dup {
-				continue
-			}
-			st, err := os.Stat(app.DocumentsDir)
-			if err != nil || !st.IsDir() {
-				continue
-			}
-			entry := provider.Entry{
-				HostID:   provider.LocalHostID,
-				Path:     app.DocumentsDir,
-				Name:     app.DisplayName,
-				IsDir:    true,
-				Size:     st.Size(),
-				ModTime:  st.ModTime(),
-				MimeType: "inode/directory",
-			}
-			entry.SetAddedTime(directoryAddedTime(app.DocumentsDir))
-			entry.SetCloudAppDir(true)
-			entries = append(entries, entry)
-			seenPaths[app.DocumentsDir] = struct{}{}
-		}
+	if aggregateApps {
+		entries = p.appendICloudAppContainers(clean, entries)
 	}
 
 	// Default order: directories first, then case-insensitive alphabetical.
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].IsDir != entries[j].IsDir {
-			return entries[i].IsDir
-		}
-		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
-	})
+	sortEntriesByDirAndName(entries)
 
 	return entries, nil
+}
+
+// appendICloudAppContainers merges sibling App container Documents directories
+// into the Finder-like iCloud Drive root. The deduplication set is only
+// allocated for that specific directory, keeping ordinary ListDir calls free
+// of O(n) maps.
+func (p *Provider) appendICloudAppContainers(clean string, entries []provider.Entry) []provider.Entry {
+	md := p.iCloudMobileDocsDir()
+	if md == "" || !icloud.IsDriveRoot(md, clean) {
+		return entries
+	}
+	seen := make(map[string]struct{}, len(entries)+8)
+	for i := range entries {
+		seen[entries[i].Path] = struct{}{}
+	}
+	for _, app := range icloud.DiscoverAppContainers(md, i18n.LangEN) {
+		if _, dup := seen[app.DocumentsDir]; dup {
+			continue
+		}
+		st, err := os.Stat(app.DocumentsDir)
+		if err != nil || !st.IsDir() {
+			continue
+		}
+		entries = append(entries, provider.Entry{
+			HostID:   provider.LocalHostID,
+			Path:     app.DocumentsDir,
+			Name:     app.DisplayName,
+			IsDir:    true,
+			Size:     st.Size(),
+			ModTime:  st.ModTime(),
+			MimeType: "inode/directory",
+			Extras: provider.NewEntryExtras(provider.EntryExtras{
+				AddedTime:   directoryAddedTime(app.DocumentsDir),
+				CloudAppDir: true,
+			}),
+		})
+		seen[app.DocumentsDir] = struct{}{}
+	}
+	return entries
+}
+
+// sortEntriesByDirAndName orders directories first, then case-insensitive
+// alphabetical by name, preserving the input order for equal keys.
+//
+// Lowercased names are packed once into a single byte arena (ASCII names are
+// folded without per-name allocations; non-ASCII names use strings.ToLower so
+// Unicode semantics stay identical), and entries are reordered through an
+// index permutation to avoid repeated swaps of the large Entry values.
+func sortEntriesByDirAndName(entries []provider.Entry) {
+	n := len(entries)
+	if n < 2 {
+		return
+	}
+	order := make([]int, n)
+	for i := range order {
+		order[i] = i
+	}
+	keys := buildFoldedNameKeys(entries)
+	slices.SortStableFunc(order, func(a, b int) int {
+		da, db := entries[a].IsDir, entries[b].IsDir
+		if da != db {
+			if da {
+				return -1
+			}
+			return 1
+		}
+		return keys.compare(a, b)
+	})
+	applyEntryOrder(entries, order)
+}
+
+// applyEntryOrder permutes entries in place so entries[i] becomes the old
+// entries[order[i]]. Each position in order is marked visited by negation as
+// its cycle is walked, avoiding an extra visited slice allocation.
+func applyEntryOrder(entries []provider.Entry, order []int) {
+	for start := range order {
+		if order[start] < 0 {
+			continue
+		}
+		first := entries[start]
+		cur := start
+		for {
+			src := order[cur]
+			order[cur] = -cur - 1
+			if src == start {
+				entries[cur] = first
+				break
+			}
+			entries[cur] = entries[src]
+			cur = src
+		}
+	}
 }
 
 func (p *Provider) Stat(ctx context.Context, path string) (provider.Entry, error) {
@@ -269,7 +506,7 @@ func (p *Provider) Stat(ctx context.Context, path string) (provider.Entry, error
 			logicalName = icloud.FallbackLogicalName(name)
 		}
 		ext := strings.ToLower(filepath.Ext(logicalName))
-		entry := provider.Entry{
+		return provider.Entry{
 			HostID:   provider.LocalHostID,
 			Path:     clean,
 			Name:     logicalName,
@@ -279,10 +516,11 @@ func (p *Provider) Stat(ctx context.Context, path string) (provider.Entry, error
 			ModTime:  linfo.ModTime(),
 			MimeType: detectMimeByExt(ext),
 			IsHidden: strings.HasPrefix(logicalName, "."),
-		}
-		entry.SetCloudState(provider.CloudOnly)
-		entry.SetCloudStub(clean)
-		return entry, nil
+			Extras: provider.NewEntryExtras(provider.EntryExtras{
+				CloudState: provider.CloudOnly,
+				CloudStub:  clean,
+			}),
+		}, nil
 	}
 
 	info := linfo
@@ -314,7 +552,7 @@ func (p *Provider) Stat(ctx context.Context, path string) (provider.Entry, error
 		}
 	}
 	nativeTags, nativeKnown := readNativeTagsBestEffort(clean)
-	entry := provider.Entry{
+	return provider.Entry{
 		HostID:          provider.LocalHostID,
 		Path:            clean,
 		Name:            name,
@@ -328,11 +566,12 @@ func (p *Provider) Stat(ctx context.Context, path string) (provider.Entry, error
 		IsHidden:        strings.HasPrefix(name, "."),
 		NativeTags:      nativeTags,
 		NativeTagsKnown: nativeKnown,
-	}
-	entry.SetAddedTime(directoryAddedTime(clean))
-	entry.SetCloudState(cloudState)
-	entry.SetCloudAppDir(cloudAppDir)
-	return entry, nil
+		Extras: provider.NewEntryExtras(provider.EntryExtras{
+			AddedTime:   directoryAddedTime(clean),
+			CloudState:  cloudState,
+			CloudAppDir: cloudAppDir,
+		}),
+	}, nil
 }
 
 type limitedReadCloser struct {
@@ -470,6 +709,20 @@ func detectMimeByExt(ext string) string {
 		return "application/x-tar"
 	case ".gz", ".tgz":
 		return "application/gzip"
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".svg":
+		return "image/svg+xml"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".mp4":
+		return "video/mp4"
 	}
 	if ext != "" {
 		if m := mime.TypeByExtension(ext); m != "" {

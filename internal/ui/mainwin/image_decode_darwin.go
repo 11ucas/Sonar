@@ -4,6 +4,7 @@ package mainwin
 
 import (
 	"fmt"
+	"runtime"
 	"sync"
 	"unsafe"
 
@@ -23,10 +24,12 @@ type imageIOAPI struct {
 	cfURLCreateWithFileSystemPath  func(uintptr, uintptr, int32, bool) uintptr
 	cfNumberCreate                 func(uintptr, int, *int32) uintptr
 	cfDictionaryCreate             func(uintptr, *uintptr, *uintptr, int, uintptr, uintptr) uintptr
+	cfDataCreate                   func(uintptr, *byte, int) uintptr
 	cfDataCreateMutable            func(uintptr, int) uintptr
 	cfDataGetBytePtr               func(uintptr) *byte
 	cfDataGetLength                func(uintptr) int
 	cgSourceCreateWithURL          func(uintptr, uintptr) uintptr
+	cgSourceCreateWithData         func(uintptr, uintptr, uintptr) uintptr
 	cgSourceCreateThumbnailAtIndex func(uintptr, uintptr, uintptr) uintptr
 	cgDestCreateWithData           func(uintptr, uintptr, uintptr, uintptr) uintptr
 	cgDestAddImage                 func(uintptr, uintptr, uintptr)
@@ -59,10 +62,12 @@ var loadImageIO = sync.OnceValues(func() (imageIOAPI, error) {
 		{cf, "CFURLCreateWithFileSystemPath", &api.cfURLCreateWithFileSystemPath},
 		{cf, "CFNumberCreate", &api.cfNumberCreate},
 		{cf, "CFDictionaryCreate", &api.cfDictionaryCreate},
+		{cf, "CFDataCreate", &api.cfDataCreate},
 		{cf, "CFDataCreateMutable", &api.cfDataCreateMutable},
 		{cf, "CFDataGetBytePtr", &api.cfDataGetBytePtr},
 		{cf, "CFDataGetLength", &api.cfDataGetLength},
 		{imageIO, "CGImageSourceCreateWithURL", &api.cgSourceCreateWithURL},
+		{imageIO, "CGImageSourceCreateWithData", &api.cgSourceCreateWithData},
 		{imageIO, "CGImageSourceCreateThumbnailAtIndex", &api.cgSourceCreateThumbnailAtIndex},
 		{imageIO, "CGImageDestinationCreateWithData", &api.cgDestCreateWithData},
 		{imageIO, "CGImageDestinationAddImage", &api.cgDestAddImage},
@@ -103,17 +108,10 @@ var loadImageIO = sync.OnceValues(func() (imageIOAPI, error) {
 	return api, nil
 })
 
-// imageIOThumbnailPNG asks macOS ImageIO to decode and downsample the image
-// directly to at most maxSide pixels, then encodes the small thumbnail to PNG
-// so the regular bitmap decoder only ever sees the downsampled size.
-func imageIOThumbnailPNG(path string, maxSide int) ([]byte, error) {
-	if maxSide <= 0 {
-		return nil, fmt.Errorf("invalid thumbnail size")
-	}
-	api, err := loadImageIO()
-	if err != nil {
-		return nil, err
-	}
+// imageIOEncodeThumbnail asks macOS ImageIO for a thumbnail of source and
+// encodes it to PNG so the regular bitmap decoder only ever sees the
+// downsampled size.
+func imageIOEncodeThumbnail(api imageIOAPI, source uintptr, maxSide int) ([]byte, error) {
 	var refs []uintptr
 	releaseAll := func() {
 		for i := len(refs) - 1; i >= 0; i-- {
@@ -128,19 +126,6 @@ func imageIOThumbnailPNG(path string, maxSide int) ([]byte, error) {
 			refs = append(refs, ref)
 		}
 		return ref
-	}
-
-	cfPath := retain(api.cfStringCreateWithCString(0, path, cfStringEncodingUTF8))
-	if cfPath == 0 {
-		return nil, fmt.Errorf("create image path string")
-	}
-	url := retain(api.cfURLCreateWithFileSystemPath(0, cfPath, kCFURLPOSIXPathStyle, false))
-	if url == 0 {
-		return nil, fmt.Errorf("create image file URL")
-	}
-	source := retain(api.cgSourceCreateWithURL(url, 0))
-	if source == 0 {
-		return nil, fmt.Errorf("open image source")
 	}
 
 	maxPixel := int32(maxSide)
@@ -183,6 +168,72 @@ func imageIOThumbnailPNG(path string, maxSide int) ([]byte, error) {
 	out := make([]byte, length)
 	copy(out, unsafe.Slice(ptr, length))
 	return out, nil
+}
+
+// imageIOThumbnailPNG asks macOS ImageIO to decode and downsample the image
+// file directly to at most maxSide pixels.
+func imageIOThumbnailPNG(path string, maxSide int) ([]byte, error) {
+	if maxSide <= 0 {
+		return nil, fmt.Errorf("invalid thumbnail size")
+	}
+	api, err := loadImageIO()
+	if err != nil {
+		return nil, err
+	}
+	var refs []uintptr
+	releaseAll := func() {
+		for i := len(refs) - 1; i >= 0; i-- {
+			if refs[i] != 0 {
+				api.cfRelease(refs[i])
+			}
+		}
+	}
+	defer releaseAll()
+	retain := func(ref uintptr) uintptr {
+		if ref != 0 {
+			refs = append(refs, ref)
+		}
+		return ref
+	}
+
+	cfPath := retain(api.cfStringCreateWithCString(0, path, cfStringEncodingUTF8))
+	if cfPath == 0 {
+		return nil, fmt.Errorf("create image path string")
+	}
+	url := retain(api.cfURLCreateWithFileSystemPath(0, cfPath, kCFURLPOSIXPathStyle, false))
+	if url == 0 {
+		return nil, fmt.Errorf("create image file URL")
+	}
+	source := retain(api.cgSourceCreateWithURL(url, 0))
+	if source == 0 {
+		return nil, fmt.Errorf("open image source")
+	}
+	return imageIOEncodeThumbnail(api, source, maxSide)
+}
+
+// imageIOThumbnailPNGData is imageIOThumbnailPNG for image bytes already read
+// from any provider (local or remote), used by the native image preview.
+func imageIOThumbnailPNGData(data []byte, maxSide int) ([]byte, error) {
+	if maxSide <= 0 || len(data) == 0 {
+		return nil, fmt.Errorf("invalid thumbnail input")
+	}
+	api, err := loadImageIO()
+	if err != nil {
+		return nil, err
+	}
+	cfData := api.cfDataCreate(0, unsafe.SliceData(data), len(data))
+	if cfData == 0 {
+		return nil, fmt.Errorf("create image data")
+	}
+	source := api.cgSourceCreateWithData(0, cfData, 0)
+	api.cfRelease(cfData)
+	if source == 0 {
+		return nil, fmt.Errorf("open image source")
+	}
+	defer api.cfRelease(source)
+	out, err := imageIOEncodeThumbnail(api, source, maxSide)
+	runtime.KeepAlive(data)
+	return out, err
 }
 
 func decodeThumbnailFile(path string, maxSide, origW, origH int) (*ui.Bitmap, error) {

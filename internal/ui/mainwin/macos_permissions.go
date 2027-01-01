@@ -144,20 +144,20 @@ func (a *App) viewMacOSPermissionSettings(c *ui.Context) {
 		statusColor = p.TextMuted
 	}
 
-	ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
-		ui.Row(c).FillWidth().Padding(14, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-			ui.Box(c).Size(30, 30).Radius(8).Background(p.BgSidebar).Border(1, p.BorderSubtle).
+	a.settingsCard(c).Children(func() {
+		ui.Row(c).FillWidth().Padding(15, 18).AlignItems(ui.Center).Gap(16).Children(func() {
+			ui.Box(c).Size(32, 32).Radius(9).Background(p.SettingsCardHover).Border(1, p.SettingsCardBorder).
 				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				ui.Icon(c, theme.IconLock).Size(15, 15).TextColor(statusColor)
 			})
-			ui.Column(c).Grow(1).Gap(3).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, a.t("macos.fda.settings_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+					ui.Text(c, a.t("macos.fda.settings_title")).FontSize(13.5).FontWeight(500).TextColor(p.TextPrimary)
 					ui.Box(c).Padding(1, 6).Radius(99).Background(p.BgActive).Children(func() {
 						ui.Text(c, statusText).FontSize(10.5).FontWeight(600).TextColor(statusColor)
 					})
 				})
-				ui.Text(c, desc).FontSize(11.5).TextColor(p.TextMuted)
+				ui.Text(c, desc).FontSize(12).TextColor(p.TextMuted)
 				if a.macPermissionErr != "" {
 					ui.Text(c, a.macPermissionErr).FontSize(11).TextColor(p.AccentDanger)
 				}

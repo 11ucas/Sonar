@@ -26,14 +26,15 @@ func TestSettingsLanguageDropdownDismissAndSelectReducedMotion(t *testing.T) {
 
 	// 1. Open Language dropdown -> click outside -> closes and releases focus/backdrop.
 	clickAccessRole(t, tt, ui.RolePopUpButton, app.t("settings.language"))
-	if !app.settingsLangOpen || !tt.HasText("中文") {
+	if !app.settingsLangOpen || !tt.HasText(app.t("settings.lang_zh")) {
 		t.Fatalf("expected language dropdown to open: settingsLangOpen=%v", app.settingsLangOpen)
 	}
-	// Click outside the dropdown (within the settings dialog area); must dismiss without locking focus.
-	tt.ClickAt(420, 260)
+	// Click outside on empty area; must dismiss without locking focus.
+	tt.ClickAt(1200, 740)
 	if app.settingsLangOpen {
 		t.Fatalf("language dropdown remained open after outside click under reduced motion")
 	}
+	// Moving pointer and clicking another settings category must work (not reopen dropdown).
 	tt.Move(40, 40)
 	if app.settingsLangOpen {
 		t.Fatalf("language dropdown reopened on pointer move after outside click")
@@ -50,7 +51,7 @@ func TestSettingsLanguageDropdownDismissAndSelectReducedMotion(t *testing.T) {
 		t.Fatalf("return to General tab: %v", err)
 	}
 	clickAccessRole(t, tt, ui.RolePopUpButton, app.t("settings.language"))
-	if err := tt.Click("中文"); err != nil {
+	if err := tt.Click(app.t("settings.lang_zh")); err != nil {
 		t.Fatalf("select Chinese option: %v", err)
 	}
 	if app.Language() != i18n.LangZH {
@@ -89,7 +90,7 @@ func TestAddHostS3ProviderDropdownDismissAndSelectReducedMotion(t *testing.T) {
 		t.Fatalf("expected S3 provider dropdown to open")
 	}
 
-	// Click outside dropdown -> dismisses dropdown without closing modal or locking focus.
+	// Click outside dropdown (on modal area) -> dismisses dropdown without closing modal or locking focus.
 	tt.ClickAt(20, 20)
 	if app.s3ProviderOpen {
 		t.Fatalf("S3 provider dropdown remained open after outside click under reduced motion")
@@ -146,7 +147,7 @@ func TestSettingsLanguageDropdownDismissAndSelectWithMotion(t *testing.T) {
 	if !app.settingsLangOpen {
 		t.Fatalf("expected language dropdown to open")
 	}
-	tt.ClickAt(420, 260)
+	tt.ClickAt(1200, 740)
 	tt.Advance(500 * time.Millisecond)
 	if app.settingsLangOpen {
 		t.Fatalf("expected language dropdown to close after outside click")
@@ -156,5 +157,36 @@ func TestSettingsLanguageDropdownDismissAndSelectWithMotion(t *testing.T) {
 	}
 	if app.settingsTab != SettingsTabAppearance {
 		t.Fatalf("expected Appearance tab, got %q", app.settingsTab)
+	}
+}
+
+func TestSettingsMCPDropdownEscapeKeepsSettingsOpen(t *testing.T) {
+	app, _, cleanup := newTestAppForPreview(t)
+	defer cleanup()
+	app.defaultFolderStatusFn = func() fileops.DefaultFolderStatus {
+		return fileops.DefaultFolderStatus{}
+	}
+	app.OpenSettingsModal(SettingsTabMCP)
+	app.settingsMCPSubTab = mcpSettingsTabAudit
+	app.settingsMCPAuditLoaded = true
+
+	tt := ui.NewTesterWith(app.View, 1280, 800, ui.TesterOptions{
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
+	tt.Frame()
+
+	clickAccessRole(t, tt, ui.RolePopUpButton, app.t("settings.mcp_audit_filter_time"))
+	if !app.settingsMCPAuditTimeOpen {
+		t.Fatalf("expected MCP time filter dropdown to open")
+	}
+	if !app.hasSettingsDropdownOpen() {
+		t.Fatalf("expected hasSettingsDropdownOpen() to report true while MCP filter dropdown is open")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if app.settingsMCPAuditTimeOpen {
+		t.Fatalf("expected Escape to close MCP time filter dropdown")
+	}
+	if !app.settingsOpen {
+		t.Fatalf("expected Escape on MCP filter dropdown not to close Settings page")
 	}
 }

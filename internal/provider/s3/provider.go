@@ -244,11 +244,19 @@ func (p *Provider) Stat(ctx context.Context, target string) (provider.Entry, err
 }
 
 func (p *Provider) head(ctx context.Context, target string) (*awss3.HeadObjectOutput, error) {
+	return p.headObject(ctx, target, false)
+}
+
+func (p *Provider) headObject(ctx context.Context, target string, withChecksums bool) (*awss3.HeadObjectOutput, error) {
 	key, dir, err := parsePath(target)
 	if err != nil || dir || key == "" {
 		return nil, fmt.Errorf("invalid S3 object")
 	}
-	out, err := p.client.HeadObject(ctx, &awss3.HeadObjectInput{Bucket: aws.String(p.cfg.Bucket), Key: aws.String(p.cfg.Prefix + key)})
+	req := &awss3.HeadObjectInput{Bucket: aws.String(p.cfg.Bucket), Key: aws.String(p.cfg.Prefix + key)}
+	if withChecksums {
+		req.ChecksumMode = types.ChecksumModeEnabled
+	}
+	out, err := p.client.HeadObject(ctx, req)
 	if isCode(err, "NotFound", "NoSuchKey", "404") {
 		return nil, os.ErrNotExist
 	}

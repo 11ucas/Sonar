@@ -13,6 +13,11 @@ set -euo pipefail
 #   SONAR_MACOS_NOTARY_KEY_P8_B64
 #   SONAR_MACOS_NOTARY_KEY_ID
 #   SONAR_MACOS_NOTARY_ISSUER_ID
+#
+# Optional secret for macOS 26+ FSKit extension signing:
+#   SONAR_MACOS_FSKIT_PROFILE_B64   Developer ID provisioning profile (base64) for
+#                                   com.11ucas.sonar.mountfs with
+#                                   com.apple.developer.fskit.fsmodule
 
 MODE="${1:-}"
 
@@ -55,6 +60,7 @@ setup() {
   local keychain_path="${work_dir}/sonar-signing.keychain-db"
   local cert_p12="${work_dir}/identity.p12"
   local notary_key="${work_dir}/AuthKey_${SONAR_MACOS_NOTARY_KEY_ID}.p8"
+  local fskit_profile="${work_dir}/SonarFSKit.provisionprofile"
 
   echo "==> Creating ephemeral code-signing keychain"
   security create-keychain -p "${SONAR_MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
@@ -113,6 +119,17 @@ setup() {
   write_env SONAR_NOTARY_KEY_PATH "${notary_key}"
   write_env SONAR_NOTARY_KEY_ID "${SONAR_MACOS_NOTARY_KEY_ID}"
   write_env SONAR_NOTARY_ISSUER_ID "${SONAR_MACOS_NOTARY_ISSUER_ID}"
+
+  if [[ -n "${SONAR_MACOS_FSKIT_PROFILE_B64:-}" ]]; then
+    echo "==> Decoding macOS FSKit provisioning profile"
+    printf '%s' "${SONAR_MACOS_FSKIT_PROFILE_B64}" | openssl base64 -d -A > "${fskit_profile}"
+    chmod 600 "${fskit_profile}"
+    if [[ ! -s "${fskit_profile}" ]]; then
+      die "SONAR_MACOS_FSKIT_PROFILE_B64 decoded to an empty profile"
+    fi
+    write_env SONAR_FSKIT_PROVISIONING_PROFILE "${fskit_profile}"
+  fi
+
   write_env SONAR_SIGNING_WORK_DIR "${work_dir}"
   write_env SONAR_SIGNING_KEYCHAIN_PATH "${keychain_path}"
 }

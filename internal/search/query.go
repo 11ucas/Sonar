@@ -187,15 +187,19 @@ func (e *Engine) QuerySystem(ctx context.Context, raw string, limit int) Result 
 	if pq.Terms == "" {
 		return Result{Status: Complete}
 	}
+	if pq.Mode == ModeContent && (!e.HasSystemSearch() || !e.HasNativeSystemSearch()) {
+		// Path-only fallback never queries legacy content_fts. Semantic recall is
+		// optional and returns ok=false when disabled/unavailable so behavior is
+		// unchanged in that case.
+		if res, ok := e.querySemanticSystem(ctx, pq, limit); ok {
+			return res
+		}
+		return Result{Status: Unavailable}
+	}
 	if !e.HasSystemSearch() {
 		return Result{Status: Unavailable}
 	}
 	if !e.HasNativeSystemSearch() {
-		if pq.Mode == ModeContent {
-			// Path-only fallback never queries legacy content_fts; content search
-			// uses explicit live directory scans instead.
-			return Result{Status: Unavailable}
-		}
 		return e.queryPathIndex(ctx, pq, limit, false)
 	}
 
@@ -249,6 +253,11 @@ func (e *Engine) QuerySystem(ctx context.Context, raw string, limit int) Result 
 		})
 	}
 	result.Hits = e.rankRecords(ctx, pq, records, limit)
+	if pq.Mode == ModeContent {
+		if merged, ok := e.mergeSemanticIntoSystemResult(ctx, pq, limit, result, searchRoots); ok {
+			result = merged
+		}
+	}
 	return result
 }
 

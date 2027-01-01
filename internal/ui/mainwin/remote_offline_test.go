@@ -340,3 +340,35 @@ func TestMultiColumnRemoteOfflineFallbackAndRetry(t *testing.T) {
 		t.Fatalf("column retry failed: unavailable=%q err=%q entries=%d", col.Unavailable, col.ErrMsg, len(col.RawEntries))
 	}
 }
+
+func TestSidebarRemoteDeviceOfflineClickOpensFallbackAndRetries(t *testing.T) {
+	app, p, hostID := newOfflineFallbackTestApp(t, provider.ErrHostOffline)
+	app.remoteRetryDelay = time.Hour
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	if err := tt.Click("Studio NAS"); err != nil {
+		t.Fatalf("click offline remote location: %v", err)
+	}
+	tt.Frame()
+	if app.curTab().HostID != hostID {
+		t.Fatalf("expected remote host tab, got %s", app.curTab().HostID)
+	}
+	if !tt.HasText(app.tf("remote_offline.title", "Studio NAS")) {
+		t.Fatalf("offline location should open fallback page; texts=%v", tt.Texts())
+	}
+
+	before := p.calls()
+	entry := provider.Entry{HostID: hostID, Path: "/srv/recovered.txt", Name: "recovered.txt"}
+	p.setError(nil, entry)
+	if err := tt.Click("Studio NAS"); err != nil {
+		t.Fatalf("click offline remote location again: %v", err)
+	}
+	tt.Frame()
+	if p.calls() <= before {
+		t.Fatalf("clicking offline location did not retry: calls=%d", p.calls())
+	}
+	if app.curTab().RemoteUnavailable != "" || !tt.HasText("recovered.txt") {
+		t.Fatalf("reconnected location did not render: unavailable=%q texts=%v", app.curTab().RemoteUnavailable, tt.Texts())
+	}
+}

@@ -1,0 +1,25 @@
+platform,op,run,ms,ok,extra
+windows-arm64,native_copy_20k,0,11884.8,true,files=20011
+windows-arm64,native_copy_20k,1,11701.1,true,files=20011
+windows-arm64,native_copy_20k,2,10966.9,true,files=20011
+windows-arm64,native_copy_20k,3,10449.4,true,files=20011
+windows-arm64,native_trash_20k,0,3147,true,vb-recyclebin
+windows-arm64,native_trash_20k,1,2489.8,true,vb-recyclebin
+windows-arm64,native_trash_20k,2,2389,true,vb-recyclebin
+windows-arm64,native_trash_20k,3,2424.5,true,vb-recyclebin
+windows-arm64,native_delete_20k,0,2692.1,true,remove-item
+windows-arm64,native_delete_20k,1,2745.7,true,remove-item
+windows-arm64,native_delete_20k,2,2632,true,remove-item
+windows-arm64,native_delete_20k,3,2960.7,true,remove-item
+windows-arm64,native_move_20k,0,25.7,true,files=20011
+windows-arm64,native_move_20k,1,15.2,true,files=20011
+windows-arm64,native_move_20k,2,14,true,files=20011
+windows-arm64,native_move_20k,3,15.6,true,files=20011
+windows-arm64,native_extract_zip_10k,0,60477.1,true,expand-archive files=9900
+windows-arm64,native_extract_zip_10k,1,61073.8,true,expand-archive files=9900
+windows-arm64,native_extract_zip_10k,2,58518.7,true,expand-archive files=9900
+windows-arm64,native_extract_zip_10k,3,61069.6,true,expand-archive files=9900
+windows-arm64,native_list_100k,0,3354.8,true,get-childitem
+windows-arm64,native_list_100k,1,3189,true,get-childitem
+windows-arm64,native_list_100k,2,3149.3,true,get-childitem
+windows-arm64,native_list_100k,3,3064.3,true,get-childitem

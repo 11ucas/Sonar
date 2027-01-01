@@ -50,8 +50,8 @@ func TestPopupGlassMaterialAndInteractiveColors(t *testing.T) {
 
 func TestHasVisiblePreviewWebViewDetection(t *testing.T) {
 	app, tt, tmp := newMotionTestApp(t)
-	mdPath := filepath.Join(tmp, "notes.md")
-	_ = os.WriteFile(mdPath, []byte("# Notes\n\n- item\n"), 0o644)
+	mdPath := filepath.Join(tmp, "notes.pdf")
+	_ = os.WriteFile(mdPath, []byte("%PDF-1.4\n"), 0o644)
 	app.loadTab(app.curTab())
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -62,10 +62,13 @@ func TestHasVisiblePreviewWebViewDetection(t *testing.T) {
 	}
 	mdEnt, ok := app.statEntryForPreview(provider.LocalHostID, mdPath)
 	if !ok {
-		t.Fatal("failed to stat notes.md")
+		t.Fatal("failed to stat notes.bin")
 	}
 	app.openFileInNewPreviewTab(mdEnt)
 	tab.ShowPreview = true
+	if pt := app.activePreviewTab(); pt != nil {
+		pt.Plan = preview.Plan{Kind: preview.KindWebView, PluginID: "third.party", Entry: mdEnt}
+	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 
@@ -96,7 +99,8 @@ func TestHasVisiblePreviewWebViewDetection(t *testing.T) {
 		t.Fatal("expected hasVisiblePreviewWebView() == false when preview is hidden")
 	}
 
-	// Image preview uses live WebView directly; toggling ShowInspector hides it.
+	// Image previews are native now: even with a test WebView available they
+	// never mount a live WebView surface.
 	imgPath := filepath.Join(tmp, "photo.png")
 	_ = os.WriteFile(imgPath, []byte("not-a-real-png"), 0o644)
 	tab.ShowPreview = true
@@ -106,11 +110,11 @@ func TestHasVisiblePreviewWebViewDetection(t *testing.T) {
 	}
 	app.openFileInNewPreviewTab(imgEnt)
 	pt = app.activePreviewTab()
-	if pt == nil || pt.Plan.Kind != preview.KindWebView {
-		t.Fatalf("expected image preview tab, got %+v", pt)
+	if pt == nil || pt.Plan.Kind != preview.KindNativeImage {
+		t.Fatalf("expected native image preview tab, got %+v", pt)
 	}
-	if !app.hasVisiblePreviewWebView() {
-		t.Fatal("expected image preview to use WebView directly")
+	if pt.needsWebView() || app.hasVisiblePreviewWebView() {
+		t.Fatal("native image preview must not mount a WebView surface")
 	}
 	pt.ShowInspector = true
 	if app.hasVisiblePreviewWebView() {
@@ -133,45 +137,53 @@ func TestPopupMenuAndQuickJumpAvoidWebViewHoleSeam(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			app, tt, tmp := newMotionTestApp(t)
 			app.SetThemeMode(mode)
-			photoPath := filepath.Join(tmp, "photo.png")
-			_ = os.WriteFile(photoPath, []byte{0x89, 'P', 'N', 'G'}, 0o644)
+			// A PDF plugin page keeps a WebView preview surface (Markdown, images,
+			// code, JSON and CSV are native now) so the WebView OpHole seam is still exercised.
+			photoPath := filepath.Join(tmp, "note.pdf")
+			_ = os.WriteFile(photoPath, []byte("%PDF-1.4\n"), 0o644)
 			app.reloadVisibleTabs()
 			app.testPreviewWebView = &mygo.WebView{}
 			tab := app.curTab()
 			photoEnt, ok := app.statEntryForPreview(provider.LocalHostID, photoPath)
 			if !ok {
-				t.Fatal("failed to stat photo.png")
+				t.Fatal("failed to stat note.bin")
 			}
 			app.openFileInNewPreviewTab(photoEnt)
+			if pt := app.activePreviewTab(); pt != nil {
+				pt.Plan = preview.Plan{Kind: preview.KindWebView, PluginID: "third.party", Entry: photoEnt}
+			}
 			tab.ShowPreview = true
 			tt.Frame()
 			tt.Advance(320 * time.Millisecond)
 
 			img := tt.Image()
-			// Locate the WebView OpHole horizontally on a row well inside the preview content.
-			holeY := 260
-			holeStartX := -1
-			for x := 300; x < img.Bounds().Dx()-40; x++ {
-				if img.RGBAAt(x, holeY).A == 0 {
-					holeStartX = x
-					break
+			// Locate the WebView OpHole by finding a row with a wide transparent run.
+			holeRow, holeStartX := -1, -1
+			for y := 0; y < img.Bounds().Dy() && holeRow < 0; y++ {
+				run := 0
+				for x := 300; x < img.Bounds().Dx()-40; x++ {
+					if img.RGBAAt(x, y).A == 0 {
+						run++
+						if run >= 80 {
+							holeRow, holeStartX = y, x-run+1
+							break
+						}
+					} else {
+						run = 0
+					}
 				}
 			}
-			if holeStartX < 0 {
-				t.Fatalf("expected WebView OpHole in preview pane on row %d", holeY)
+			if holeRow < 0 {
+				t.Fatal("expected a wide WebView OpHole in the preview pane")
 			}
 
-			// Right-click the alpha.txt row near the split boundary so the context menu
-			// straddles both the native file list (left) and the WebView OpHole (right).
-			rowRect, ok := tt.Find("alpha.txt")
-			if !ok {
-				t.Fatal("expected alpha.txt row")
-			}
+			// Right-click just left of the WebView boundary inside the hole's vertical
+			// span so the context menu straddles the native file list and the OpHole.
 			clickX := float32(holeStartX) - 60
-			if clickX < rowRect.X+10 {
-				clickX = rowRect.X + rowRect.W/2
+			if clickX < 60 {
+				clickX = 60
 			}
-			tt.RightClickAt(clickX, rowRect.Y+rowRect.H/2)
+			tt.RightClickAt(clickX, float32(holeRow)+20)
 			tt.Frame()
 			tt.Advance(250 * time.Millisecond)
 

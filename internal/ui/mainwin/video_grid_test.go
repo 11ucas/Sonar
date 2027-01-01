@@ -102,7 +102,7 @@ func TestGridVideoThumbnailSkippedForCloudAndRemote(t *testing.T) {
 			Path:   cloudVideo,
 			Name:   "cloud.mp4",
 			Ext:    ".mp4",
-			Extras: &provider.EntryExtras{CloudState: provider.CloudOnly},
+			Extras: provider.NewEntryExtras(provider.EntryExtras{CloudState: provider.CloudOnly}),
 		},
 		{
 			HostID: "ssh-remote",

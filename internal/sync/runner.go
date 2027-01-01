@@ -540,7 +540,7 @@ func (r *runner) runCycle(paths map[string]struct{}, full bool) bool {
 		if r.ctx.Err() != nil {
 			break
 		}
-		out, err := r.m.uploadFile(r.ctx, r.cfg, dp, t)
+		out, err := r.applyFile(r.ctx, dp, t)
 		if err != nil {
 			if r.ctx.Err() != nil {
 				r.unmarkActive(t.Rel)
@@ -673,7 +673,8 @@ func isNotExistError(err error) bool {
 		return true
 	}
 	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "not exist") || strings.Contains(s, "no such file") || strings.Contains(s, "not found")
+	return strings.Contains(s, "not exist") || strings.Contains(s, "no such file") || strings.Contains(s, "not found") ||
+		strings.Contains(s, "cannot find the file") || strings.Contains(s, "cannot find the path") || strings.Contains(s, "system cannot find")
 }
 
 // scanTree walks startAbs and returns matched regular files. covered receives

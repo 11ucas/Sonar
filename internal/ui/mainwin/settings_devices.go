@@ -45,6 +45,7 @@ func (a *App) handleHostChange(change engine.HostChange) {
 			delete(a.sshProbeInFlight, change.HostID)
 			delete(a.sshProbeAttempted, change.HostID)
 			a.hostMetaMu.Unlock()
+			a.removeSidebarLocationID(sidebarRemoteLocationID(change.HostID))
 			for _, tab := range a.allTabs() {
 				if tab != nil && tab.HostID == change.HostID {
 					a.navigateTo(tab, provider.LocalHostID, a.homeDir, "")
@@ -52,7 +53,6 @@ func (a *App) handleHostChange(change engine.HostChange) {
 					tab.ForwardStack = nil
 				}
 			}
-			a.deviceMenuOpen = false
 			if a.addHostMode == "edit" && a.addHostEditID == change.HostID {
 				a.closeHostModal()
 			}
@@ -82,6 +82,10 @@ func (a *App) viewSettingsDevices(c *ui.Context) {
 	ui.Column(c).Fill().Padding(6, 28, 22, 28).Gap(12).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Text(c, a.t("settings.devices_manage_title")).FontSize(12.5).FontWeight(500).TextColor(p.TextSecondary).Grow(1)
+			importBtn := a.glassButton(c, "settings-devices-import-rclone", a.t("settings.devices_import_rclone"), glassControlNeutral, theme.IconUpload, true)
+			if importBtn.Clicked() {
+				a.openRcloneImportModal()
+			}
 			addBtn := a.glassPrimaryButton(c, "settings-devices-add", a.t("device.add_device"), theme.IconPlus, true)
 			if addBtn.Clicked() {
 				a.openAddHostModalFromSettings()
@@ -105,8 +109,8 @@ func (a *App) viewSettingsDevices(c *ui.Context) {
 					a.viewSettingsDeviceRow(c, item)
 				}
 				if remoteCount == 0 {
-					ui.Box(c).FillWidth().Padding(12, 10).Radius(8).Background(p.BgSidebar).Border(1, p.BorderSubtle).Children(func() {
-						ui.Text(c, a.t("settings.devices_no_remote")).FontSize(11.5).TextColor(p.TextMuted)
+					ui.Box(c).FillWidth().Padding(8, 18, 4, 18).Children(func() {
+						ui.Text(c, a.t("settings.devices_no_remote")).FontSize(12).TextColor(p.TextMuted)
 					})
 				}
 			})
@@ -117,7 +121,7 @@ func (a *App) viewSettingsDevices(c *ui.Context) {
 func (a *App) viewSettingsDeviceRow(c *ui.Context, device engine.HostDevice) {
 	p := a.palette
 	row := ui.Row(c.Key("settings-device:"+string(device.ID))).FillWidth().Height(58).Padding(8, 11).Gap(10).
-		AlignItems(ui.Center).Radius(9).Background(p.BgCanvas).Border(1, p.BorderSubtle)
+		AlignItems(ui.Center).Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder)
 	if row.Hovered() {
 		row.Border(1, p.BorderStrong)
 	}
@@ -189,19 +193,7 @@ func (a *App) deviceActionButton(c *ui.Context, key string, icon *ui.SVG, tip st
 
 func (a *App) viewDeviceKindBadge(c *ui.Context, kind, badge string) {
 	p := a.palette
-	label := "S3"
-	switch kind {
-	case "local":
-		label = a.t("device.local_badge")
-	case "daemon":
-		label = a.t("device.connect_badge")
-	case "ssh":
-		label = a.t("device.ssh_badge")
-	case "s3":
-		if b := strings.TrimSpace(badge); b != "" {
-			label = b
-		}
-	}
+	label := a.deviceKindLabel(kind, badge)
 	ui.Box(c).Padding(1, 5).Radius(4).Background(p.BgKbd).Children(func() {
 		ui.Text(c, label).FontSize(9.5).TextColor(p.TextMuted).SingleLine()
 	})

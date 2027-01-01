@@ -105,10 +105,10 @@ func TestFolderSortByAddedTime(t *testing.T) {
 	folder := filepath.Join(root, "folder")
 	tab.Entries = []provider.Entry{
 		{Path: filepath.Join(root, "unknown"), Name: "unknown"},
-		{Path: filepath.Join(root, "z-new"), Name: "z-new", Extras: &provider.EntryExtras{AddedTime: newer}},
+		{Path: filepath.Join(root, "z-new"), Name: "z-new", Extras: provider.NewEntryExtras(provider.EntryExtras{AddedTime: newer})},
 		{Path: folder, Name: "folder", IsDir: true},
-		{Path: filepath.Join(root, "a-new"), Name: "a-new", Extras: &provider.EntryExtras{AddedTime: newer}},
-		{Path: filepath.Join(root, "old"), Name: "old", Extras: &provider.EntryExtras{AddedTime: older}},
+		{Path: filepath.Join(root, "a-new"), Name: "a-new", Extras: provider.NewEntryExtras(provider.EntryExtras{AddedTime: newer})},
+		{Path: filepath.Join(root, "old"), Name: "old", Extras: provider.NewEntryExtras(provider.EntryExtras{AddedTime: older})},
 	}
 	app.applyFilterAndSort(tab)
 	tt := ui.NewTester(app.View, 1280, 800)
@@ -144,9 +144,9 @@ func TestFolderSortByAddedTime(t *testing.T) {
 	tab.TreeExpanded = map[string]bool{folder: true}
 	tab.TreeChildren = map[string][]provider.Entry{
 		folder: {
-			{Path: filepath.Join(folder, "child-new"), Name: "child-new", Extras: &provider.EntryExtras{AddedTime: newer}},
+			{Path: filepath.Join(folder, "child-new"), Name: "child-new", Extras: provider.NewEntryExtras(provider.EntryExtras{AddedTime: newer})},
 			{Path: filepath.Join(folder, "child-unknown"), Name: "child-unknown"},
-			{Path: filepath.Join(folder, "child-old"), Name: "child-old", Extras: &provider.EntryExtras{AddedTime: older}},
+			{Path: filepath.Join(folder, "child-old"), Name: "child-old", Extras: provider.NewEntryExtras(provider.EntryExtras{AddedTime: older})},
 		},
 	}
 	app.applyFilterAndSort(tab)
@@ -186,7 +186,7 @@ func TestModifiedTimeColumnIsHidden(t *testing.T) {
 			Ext:     ".md",
 			Size:    1,
 			ModTime: time.Unix(0, 0),
-			Extras:  &provider.EntryExtras{AddedTime: time.Now().Add(-time.Hour)},
+			Extras:  provider.NewEntryExtras(provider.EntryExtras{AddedTime: time.Now().Add(-time.Hour)}),
 		},
 		{
 			HostID:  provider.LocalHostID,
@@ -195,7 +195,7 @@ func TestModifiedTimeColumnIsHidden(t *testing.T) {
 			Ext:     ".md",
 			Size:    1,
 			ModTime: time.Date(2024, 3, 4, 5, 6, 0, 0, time.UTC),
-			Extras:  &provider.EntryExtras{AddedTime: time.Now().Add(-time.Hour)},
+			Extras:  provider.NewEntryExtras(provider.EntryExtras{AddedTime: time.Now().Add(-time.Hour)}),
 		},
 	}
 	app.applyFilterAndSort(tab)

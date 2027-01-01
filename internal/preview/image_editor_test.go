@@ -2,20 +2,14 @@ package preview
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
-	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 
@@ -55,17 +49,6 @@ func writeTestPNG(t *testing.T, path string, w, h int) []byte {
 	return buf.Bytes()
 }
 
-func editorGET(t *testing.T, u string) (*http.Response, []byte) {
-	t.Helper()
-	resp, err := http.Get(u)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	return resp, body
-}
-
 func TestImageEditorSessionOpenStateEstimateAndSource(t *testing.T) {
 	mgr, dir := newEditorTestManager(t)
 	path := filepath.Join(dir, "sample.png")
@@ -74,65 +57,27 @@ func TestImageEditorSessionOpenStateEstimateAndSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Width != 20 || info.Height != 10 || info.Format != "png" || info.URL == "" {
+	if info.Width != 20 || info.Height != 10 || info.Format != "png" || info.SessionID == "" {
 		t.Fatalf("unexpected editor info: %+v", info)
 	}
-	// Page loads with nonce+session+token.
-	resp, body := editorGET(t, info.URL)
-	if resp.StatusCode != http.StatusOK || !bytes.Contains(body, []byte("100000000")) && !bytes.Contains(body, []byte("__sonarEditor")) {
-		t.Fatalf("editor page status=%d body=%s", resp.StatusCode, body)
-	}
-	// Without token rejected.
-	badURL := strings.Replace(info.URL, "token="+info.Token, "token=wrong", 1)
-	if resp, _ := editorGET(t, badURL); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("expected 403 for wrong token, got %d", resp.StatusCode)
-	}
-	q := "?nonce=" + mgr.sessionNonce + "&session=" + info.SessionID + "&token=" + info.Token
-	// Info endpoint
-	resp, body = editorGET(t, mgr.BaseURL()+"/api/editor/info"+q)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("info status %d", resp.StatusCode)
-	}
-	var gotInfo ImageEditorInfo
-	if err := json.Unmarshal(body, &gotInfo); err != nil || gotInfo.Width != 20 || gotInfo.Height != 10 {
-		t.Fatalf("info decode %v %+v", err, gotInfo)
-	}
-	// Proxy source is a valid PNG.
-	resp, body = editorGET(t, mgr.BaseURL()+"/api/editor/source"+q)
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/png" {
-		t.Fatalf("source status %d type %s", resp.StatusCode, resp.Header.Get("Content-Type"))
-	}
-	if cfg, err := png.DecodeConfig(bytes.NewReader(body)); err != nil || cfg.Width != 20 || cfg.Height != 10 {
-		t.Fatalf("proxy decode %v %+v", err, cfg)
-	}
-	// State push updates cached state and callback.
-	var gotState ImageEditorState
-	mgr.SetEditorOnState(info.SessionID, func(st ImageEditorState) { gotState = st })
-	st := ImageEditorState{
-		Ops:     []imageedit.Op{{Type: "rotate", Degrees: 90}},
-		CanUndo: true,
-		Dirty:   true,
-		Width:   10,
-		Height:  20,
-	}
-	raw, _ := json.Marshal(st)
-	postURL := mgr.BaseURL() + "/api/editor/state" + q
-	resp, err = http.Post(postURL, "application/json", bytes.NewReader(raw))
+	img, scale, err := mgr.EditorPreviewImage(info.SessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("state post status %d", resp.StatusCode)
+	if img == nil || img.Rect.Dx() != 20 || img.Rect.Dy() != 10 || scale != 1 {
+		t.Fatalf("unexpected preview: %+v scale=%v", img, scale)
 	}
-	cached, ok := mgr.EditorState(info.SessionID)
-	if !ok || len(cached.Ops) != 1 || !cached.Dirty || gotState.Width != 10 {
-		t.Fatalf("state not stored: %+v cb=%+v", cached, gotState)
+	if _, _, err := mgr.EditorPreviewImage("missing"); !errors.Is(err, ErrEditorNotFound) {
+		t.Fatalf("expected ErrEditorNotFound, got %v", err)
 	}
-	// Estimate.
-	est, err := mgr.EstimateEditor(info.SessionID, st.Ops, imageedit.ExportOptions{Format: "png"})
+	ops := []imageedit.Op{{Type: "rotate", Degrees: 90}, {Type: "crop", X: 0, Y: 0, W: 10, H: 10}}
+	est, err := mgr.EstimateEditor(info.SessionID, ops, imageedit.ExportOptions{Format: "png"})
 	if err != nil || est <= 0 {
 		t.Fatalf("estimate=%d err=%v", est, err)
+	}
+	mgr.CloseImageEditor(info.SessionID)
+	if _, _, err := mgr.EditorPreviewImage(info.SessionID); !errors.Is(err, ErrEditorNotFound) {
+		t.Fatalf("expected closed session error, got %v", err)
 	}
 }
 
@@ -271,32 +216,6 @@ func TestImageEditorOpenRejections(t *testing.T) {
 	if info.Reason != imageedit.ReasonLocalOnly {
 		t.Fatalf("inspect remote: %+v", info)
 	}
-}
-
-func TestImageEditorHTTPInfoRequiresNonce(t *testing.T) {
-	mgr, dir := newEditorTestManager(t)
-	p := filepath.Join(dir, "a.png")
-	writeTestPNG(t, p, 5, 5)
-	info, err := mgr.OpenImageEditor(provider.LocalHostID, p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u := mgr.BaseURL() + "/api/editor/info?session=" + url.QueryEscape(info.SessionID) + "&token=" + url.QueryEscape(info.Token)
-	resp, err := http.Get(u)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("expected 403 without nonce, got %d", resp.StatusCode)
-	}
-	// Close releases session.
-	mgr.CloseImageEditor(info.SessionID)
-	if _, ok := mgr.EditorState(info.SessionID); ok {
-		t.Fatal("session should be closed")
-	}
-	ctx := context.Background()
-	_ = ctx
 }
 
 var _ = local.New

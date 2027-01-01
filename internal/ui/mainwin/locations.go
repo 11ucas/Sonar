@@ -31,10 +31,7 @@ type macVolumeInfo struct {
 	FreeBytes  uint64
 }
 
-func (a *App) showLocationsSection(t *Tab) bool {
-	if t == nil || t.HostID != provider.LocalHostID {
-		return false
-	}
+func (a *App) showLocationsSection(_ *Tab) bool {
 	switch a.effectivePlatform() {
 	case "darwin", "windows", "linux":
 		return true
@@ -94,7 +91,7 @@ func (a *App) isMacVolumeRoot(hostID provider.HostID, dir string) bool {
 }
 
 func (a *App) tabSupportsPathEdit(t *Tab) bool {
-	if t == nil || t.recentView() || t.spaceView() || t.trashView() || t.appResourceView() {
+	if t == nil || t.recentView() || t.trashView() || t.appResourceView() || t.workspaceView() {
 		return false
 	}
 	dir := a.tabDisplayDir(t)
@@ -550,52 +547,22 @@ func (a *App) trashDroppedPaths(t *Tab, paths []string) {
 }
 
 func (a *App) viewSidebarLocationsSection(c *ui.Context, t *Tab) {
-	if !a.showLocationsSection(t) {
+	if a.showLocationsSection(t) {
+		a.viewSidebarLocationsHeader(c)
+	} else {
 		a.sidebarSectionLabel(c.Key("sidebar:locations-header"), a.t("sidebar.locations"))
-		a.viewSidebarSpaceRow(c, t)
-		return
 	}
-
-	if a.effectivePlatform() != "darwin" {
-		a.viewSidebarPlatformLocationsSection(c, t)
-		a.viewSidebarSpaceRow(c, t)
-		return
+	for _, entry := range a.orderedSidebarLocationEntries(a.sidebarLocationEntries()) {
+		a.viewSidebarLocationEntry(c, t, entry)
 	}
-
-	a.viewSidebarLocationsHeader(c)
-
-	// 1. iCloud Drive
-	a.viewSidebarICloudRow(c, t)
-
-	// 2. Mounted Disks, Optical Drives & Network Volumes
-	for _, vol := range a.macVolumes {
-		icon := theme.IconHardDrive
-		switch vol.Kind {
-		case macVolumeOptical:
-			icon = theme.IconDisc
-		case macVolumeNetwork:
-			icon = theme.IconNetworkDrive
-		}
-		a.viewSidebarVolumeRow(c, t, vol, icon)
-	}
-
-	// 3. WeChat download resources
-	a.viewSidebarAppResourceRow(c, t)
-
-	// 4. Trash (~/.Trash)
-	if td := a.trashDir(); td != "" {
-		a.viewSidebarTrashRow(c, t, td)
-	}
-
-	// 5. Sonar Space is global across hosts and always sits at the bottom.
-	a.viewSidebarSpaceRow(c, t)
 }
 
 func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, item locations.Item, icon *ui.SVG, iconColor ui.Color, label string) {
 	p := a.palette
+	locationID := sidebarPlatformLocationID(item)
 	dirPath := item.Path
 	cleanTarget := cleanPathForHost(provider.LocalHostID, dirPath)
-	active := t.CategoryID == "" && cleanPathForHost(t.HostID, t.Dir) == cleanTarget
+	active := t.CategoryID == "" && t.HostID == provider.LocalHostID && !t.workspaceCtxValid() && cleanPathForHost(provider.LocalHostID, t.Dir) == cleanTarget
 	isWindows := a.effectivePlatform() == "windows"
 	canDisconnect := isWindows && item.Kind == locations.KindNetwork && item.VolumeTag != ""
 	canEject := isWindows && (item.Kind == locations.KindRemovable || item.Kind == locations.KindOptical) && item.VolumeTag != ""
@@ -666,11 +633,14 @@ func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, item locations.It
 	})
 
 	row.Drag(SidebarDragPayload{
-		Kind:   SidebarDragFavorite,
-		HostID: provider.LocalHostID,
-		Path:   dirPath,
-		Name:   label,
+		Kind:       SidebarDragFavorite,
+		HostID:     provider.LocalHostID,
+		Path:       dirPath,
+		Name:       label,
+		LocationID: locationID,
 	})
+	a.attachSidebarLocationReorder(row, locationID)
+	a.appendSidebarPinnedMarker(c, row, locationID)
 	if payload, over := ui.DragOver[DragPayload](row); over && !(payload.CopyOnly && a.isTrashDir(provider.LocalHostID, dirPath)) {
 		row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 	}
@@ -696,6 +666,8 @@ func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, item locations.It
 				a.ejectPlatformVolume(item)
 			}
 		}
+		m.Separator()
+		a.appendSidebarLocationPinMenuItem(m, locationID)
 	}, a.contextMenuOptions())
 	if actionClicked {
 		if canDisconnect {
@@ -704,14 +676,15 @@ func (a *App) viewSidebarLocationDirRow(c *ui.Context, t *Tab, item locations.It
 			a.ejectPlatformVolume(item)
 		}
 	} else if row.Clicked() {
-		a.navigateTo(t, provider.LocalHostID, dirPath, "")
+		a.navigateSidebarLocation(t, provider.LocalHostID, dirPath)
 	}
 }
 
 func (a *App) viewSidebarVolumeRow(c *ui.Context, t *Tab, vol macVolumeInfo, icon *ui.SVG) {
 	p := a.palette
+	locationID := sidebarVolumeLocationID(vol.Path)
 	cleanTarget := cleanPathForHost(provider.LocalHostID, vol.Path)
-	active := t.CategoryID == "" && cleanPathForHost(t.HostID, t.Dir) == cleanTarget
+	active := t.CategoryID == "" && t.HostID == provider.LocalHostID && !t.workspaceCtxValid() && cleanPathForHost(provider.LocalHostID, t.Dir) == cleanTarget
 
 	rowH := float32(30)
 	if vol.TotalBytes > 0 {
@@ -763,11 +736,14 @@ func (a *App) viewSidebarVolumeRow(c *ui.Context, t *Tab, vol macVolumeInfo, ico
 	})
 
 	row.Drag(SidebarDragPayload{
-		Kind:   SidebarDragFavorite,
-		HostID: provider.LocalHostID,
-		Path:   vol.Path,
-		Name:   vol.Name,
+		Kind:       SidebarDragFavorite,
+		HostID:     provider.LocalHostID,
+		Path:       vol.Path,
+		Name:       vol.Name,
+		LocationID: locationID,
 	})
+	a.attachSidebarLocationReorder(row, locationID)
+	a.appendSidebarPinnedMarker(c, row, locationID)
 	if _, over := ui.DragOver[DragPayload](row); over {
 		row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 	}
@@ -783,12 +759,14 @@ func (a *App) viewSidebarVolumeRow(c *ui.Context, t *Tab, vol macVolumeInfo, ico
 	}
 	row.PopoverMenu(func(m *ui.Menu) {
 		a.buildLocationDirContextMenu(m, ent, vol.Path, &vol)
+		m.Separator()
+		a.appendSidebarLocationPinMenuItem(m, locationID)
 	}, a.contextMenuOptions())
 
 	if ejectClicked {
 		a.ejectMacVolume(vol)
 	} else if row.Clicked() {
-		a.navigateTo(t, provider.LocalHostID, vol.Path, "")
+		a.navigateSidebarLocation(t, provider.LocalHostID, vol.Path)
 	}
 }
 
@@ -798,16 +776,20 @@ func sidebarTrashRowActive(t *Tab, isTrashDir bool) bool {
 
 func (a *App) viewSidebarTrashRow(c *ui.Context, t *Tab, td string) {
 	p := a.palette
+	locationID := sidebarTrashLocationID
 	active := sidebarTrashRowActive(t, a.isTrashDir(t.HostID, t.Dir))
 	label := a.t("sidebar.trash")
 
 	row := a.sidebarRow(c.Key("sidebar:loc:trash"), theme.IconTrash, ui.Color{}, label, 0, false, active, ui.Color{}).
 		Drag(SidebarDragPayload{
-			Kind:   SidebarDragFavorite,
-			HostID: provider.LocalHostID,
-			Path:   td,
-			Name:   label,
+			Kind:       SidebarDragFavorite,
+			HostID:     provider.LocalHostID,
+			Path:       td,
+			Name:       label,
+			LocationID: locationID,
 		})
+	a.attachSidebarLocationReorder(row, locationID)
+	a.appendSidebarPinnedMarker(c, row, locationID)
 	if payload, over := ui.DragOver[DragPayload](row); over && !payload.CopyOnly && payload.HostID == provider.LocalHostID && len(payload.Paths) > 0 {
 		row.Border(1, p.AccentDanger).Background(p.BgHover)
 	}
@@ -837,10 +819,12 @@ func (a *App) viewSidebarTrashRow(c *ui.Context, t *Tab, td string) {
 		if m.Item(a.emptyTrashMenuLabel()).Danger().Disabled(!a.trashHasItems()).Chosen() {
 			a.requestEmptyTrash()
 		}
+		m.Separator()
+		a.appendSidebarLocationPinMenuItem(m, locationID)
 	}, a.contextMenuOptions())
 
 	if row.Clicked() {
-		a.navigateTo(t, provider.LocalHostID, td, "")
+		a.navigateSidebarLocation(t, provider.LocalHostID, td)
 	}
 }
 
@@ -887,37 +871,15 @@ func (a *App) viewTrashDirectoryFooter(c *ui.Context, t *Tab) {
 	a.viewTrashFooterBar(c, t, hasItems, hint, "trash-footer")
 }
 
-func (a *App) viewSidebarPlatformLocationsSection(c *ui.Context, t *Tab) {
-	a.viewSidebarLocationsHeader(c)
-	insertedAppResources := false
-	for _, item := range a.platformLocations {
-		loc := item
-		if loc.Kind == locations.KindTrash && !insertedAppResources {
-			a.viewSidebarAppResourceRow(c, t)
-			insertedAppResources = true
-		}
-		icon, iconColor := a.locationIconAndColor(loc.Kind)
-		label := a.locationDisplayLabel(loc)
-		if loc.Kind == locations.KindTrash && a.effectivePlatform() == "windows" {
-			a.viewSidebarInAppTrashRow(c, t, icon, iconColor, label)
-			continue
-		}
-		if loc.ExternalApp {
-			a.viewSidebarExternalTrashRow(c, icon, iconColor, label)
-			continue
-		}
-		if loc.Path == "" {
-			continue
-		}
-		a.viewSidebarLocationDirRow(c, t, loc, icon, iconColor, label)
-	}
-	if !insertedAppResources {
-		a.viewSidebarAppResourceRow(c, t)
-	}
-}
-
-func (a *App) viewSidebarExternalTrashRow(c *ui.Context, icon *ui.SVG, iconColor ui.Color, label string) {
-	row := a.sidebarRow(c.Key("sidebar:loc:external-trash"), icon, iconColor, label, 0, false, false, ui.Color{})
+func (a *App) viewSidebarExternalTrashRow(c *ui.Context, item locations.Item, icon *ui.SVG, iconColor ui.Color, label string) {
+	locationID := sidebarPlatformLocationID(item)
+	row := a.sidebarRow(c.Key("sidebar:loc:external-trash"), icon, iconColor, label, 0, false, false, ui.Color{}).
+		Drag(SidebarDragPayload{Kind: SidebarDragLocation, LocationID: locationID})
+	a.attachSidebarLocationReorder(row, locationID)
+	a.appendSidebarPinnedMarker(c, row, locationID)
+	row.PopoverMenu(func(m *ui.Menu) {
+		a.appendSidebarLocationPinMenuItem(m, locationID)
+	}, a.contextMenuOptions())
 	if row.Clicked() {
 		a.openSystemTrash()
 	}

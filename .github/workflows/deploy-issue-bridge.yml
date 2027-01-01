@@ -1,0 +1,54 @@
+name: Deploy Issue Bridge
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "issue-bridge/src/**"
+      - "issue-bridge/wrangler.jsonc"
+      - "issue-bridge/package.json"
+      - "issue-bridge/package-lock.json"
+      - ".github/workflows/deploy-issue-bridge.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: issue-bridge-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: issue-bridge
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: issue-bridge/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck bridge
+        run: npm run typecheck
+
+      - name: Test bridge
+        run: npm test
+
+      - name: Verify Wrangler bundle
+        run: npm run deploy:dry-run
+
+      - name: Deploy Worker
+        run: npm run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

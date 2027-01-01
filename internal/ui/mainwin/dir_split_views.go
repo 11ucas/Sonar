@@ -371,10 +371,20 @@ func (a *App) viewFeatureMorphCapsule(c *ui.Context, pane *DirPane, morphTab *Ta
 	hovered := el.Hovered()
 	tabMat, useTabGlass := topbarTabGlassMaterialFor(p, true, hovered)
 	el = a.styleTopbarGlassSurface(c, el, topbarTabSurfaceFor(p, c.Preferences(), true, hovered), tabMat, useTabGlass)
+	wsIcon, wsColorKey, isWS := a.tabWorkspaceInfo(morphTab)
+	if isWS {
+		if accentCol, hasColor := a.workspaceAccentColor(wsColorKey); hasColor {
+			el.Border(1, accentCol.Alpha(0.45))
+		}
+	}
 	fg := p.TextPrimary
 
 	el.Children(func() {
-		ui.Icon(c, a.dirTabIcon(morphTab)).Size(13, 13).Shrink(0).TextColor(fg)
+		if isWS {
+			a.viewWorkspaceIcon(c, wsIcon, 14)
+		} else {
+			ui.Icon(c, a.dirTabIcon(morphTab)).Size(13, 13).Shrink(0).TextColor(fg)
+		}
 		if expanded {
 			content := ui.Row(c.Key(fmt.Sprintf("feature-content-expanded:%d", morphTab.ID))).
 				Grow(1).MinWidth(0).Height(topbarTabHeight).
@@ -554,6 +564,7 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, topBar ui.Element, l
 					freshNow := motion.fresh[curTabItem.ID]
 					title := a.tabDisplayTitle(curTabItem)
 					icon := a.dirTabIcon(curTabItem)
+					wsIcon, wsColorKey, isWS := a.tabWorkspaceInfo(curTabItem)
 					targetW := dirTabTargetWidth(c, title, canClose)
 
 					el := ui.Row(c.Key(fmt.Sprintf("dir-tab:%d", curTabItem.ID))).
@@ -628,6 +639,11 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, topBar ui.Element, l
 
 					style := a.dirTabCapsuleStyle(c, activeP, hoverP, 1, clamp01(width/14))
 					applyDirTabCapsule(el, style)
+					if isWS {
+						if accentCol, hasColor := a.workspaceAccentColor(wsColorKey); hasColor {
+							el.Border(1, accentCol.Alpha(0.45))
+						}
+					}
 
 					if canReorderTabs {
 						lb := el.LayoutBounds()
@@ -831,7 +847,11 @@ func (a *App) viewDirTabStrip(c *ui.Context, pane *DirPane, topBar ui.Element, l
 							}
 						}
 						content.Children(func() {
-							dirTabIconElement(c, icon, fg, 14)
+							if isWS {
+								a.viewWorkspaceIcon(c, wsIcon, 14)
+							} else {
+								dirTabIconElement(c, icon, fg, 14)
+							}
 							ui.Text(c, title).FontSize(13).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
 							if canClose {
 								closeBtn := a.topbarTabCloseButton(c)

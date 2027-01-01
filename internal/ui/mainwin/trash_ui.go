@@ -207,17 +207,19 @@ func (a *App) enrichTrashEntries(hostID provider.HostID, dir string, entries []p
 		if !ok {
 			continue
 		}
-		extras := entries[i].EnsureExtras()
-		extras.TrashManaged = true
-		extras.TrashOriginalPath = it.OriginalPath
-		extras.TrashDeletedAt = it.DeletedAt
-		extras.TrashRestorable = it.Restorable
-		extras.TrashBlockReason = string(it.Reason)
-		extras.TrashInfoPath = it.InfoPath
-		if extras.TrashDeletedAt.IsZero() {
-			extras.TrashDeletedAt = entries[i].ModTime
-		}
-		extras.AddedTime = extras.TrashDeletedAt
+		modTime := entries[i].ModTime
+		entries[i].UpdateExtras(func(ex *provider.EntryExtras) {
+			ex.TrashManaged = true
+			ex.TrashOriginalPath = it.OriginalPath
+			ex.TrashDeletedAt = it.DeletedAt
+			ex.TrashRestorable = it.Restorable
+			ex.TrashBlockReason = string(it.Reason)
+			ex.TrashInfoPath = it.InfoPath
+			if ex.TrashDeletedAt.IsZero() {
+				ex.TrashDeletedAt = modTime
+			}
+			ex.AddedTime = ex.TrashDeletedAt
+		})
 	}
 }
 
@@ -240,15 +242,15 @@ func entriesFromTrashItems(items []trash.Item) []provider.Entry {
 			Size:     it.Size,
 			ModTime:  it.DeletedAt,
 			MimeType: mimeType,
-			Extras: &provider.EntryExtras{
+			Extras: provider.NewEntryExtras(provider.EntryExtras{
 				AddedTime:         it.DeletedAt,
-				TrashDeletedAt:    it.DeletedAt,
+				TrashManaged:      true,
 				TrashOriginalPath: it.OriginalPath,
+				TrashDeletedAt:    it.DeletedAt,
+				TrashRestorable:   it.Restorable,
 				TrashBlockReason:  string(it.Reason),
 				TrashInfoPath:     it.InfoPath,
-				TrashManaged:      true,
-				TrashRestorable:   it.Restorable,
-			},
+			}),
 		})
 	}
 	return entries
@@ -277,6 +279,7 @@ func (a *App) prepareTrashTab(t *Tab, pushHistory bool) {
 	if t == nil {
 		return
 	}
+	a.clearWorkspaceContext(t)
 	if pushHistory {
 		if cur := tabCurrentHistoryEntry(t); cur != "" && !t.trashView() {
 			t.BackStack = append(t.BackStack, cur)
@@ -416,9 +419,8 @@ func (a *App) applyTrashFilterAndSort(t *Tab) {
 
 func sortTrashEntries(entries []provider.Entry) {
 	sort.SliceStable(entries, func(i, j int) bool {
-		left, right := entries[i].TrashDeletedAt(), entries[j].TrashDeletedAt()
-		if !left.Equal(right) {
-			return left.After(right)
+		if !entries[i].TrashDeletedAt().Equal(entries[j].TrashDeletedAt()) {
+			return entries[i].TrashDeletedAt().After(entries[j].TrashDeletedAt())
 		}
 		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
 	})
@@ -630,8 +632,12 @@ func (a *App) buildTrashViewDirMenu(m *ui.Menu, t *Tab) {
 
 func (a *App) viewSidebarInAppTrashRow(c *ui.Context, t *Tab, icon *ui.SVG, iconColor ui.Color, label string) {
 	p := a.palette
+	locationID := sidebarInAppTrashLocationID
 	active := t != nil && t.trashView()
-	row := a.sidebarRow(c.Key("sidebar:loc:trash-inapp"), icon, iconColor, label, 0, false, active, ui.Color{})
+	row := a.sidebarRow(c.Key("sidebar:loc:trash-inapp"), icon, iconColor, label, 0, false, active, ui.Color{}).
+		Drag(SidebarDragPayload{Kind: SidebarDragLocation, LocationID: locationID})
+	a.attachSidebarLocationReorder(row, locationID)
+	a.appendSidebarPinnedMarker(c, row, locationID)
 	if payload, over := ui.DragOver[DragPayload](row); over && !payload.CopyOnly && payload.HostID == provider.LocalHostID && len(payload.Paths) > 0 {
 		row.Border(1, p.AccentDanger).Background(p.BgHover)
 	}
@@ -642,6 +648,8 @@ func (a *App) viewSidebarInAppTrashRow(c *ui.Context, t *Tab, icon *ui.SVG, icon
 		if m.Item(a.emptyTrashMenuLabel()).Danger().Disabled(!a.trashHasItems()).Chosen() {
 			a.requestEmptyTrash()
 		}
+		m.Separator()
+		a.appendSidebarLocationPinMenuItem(m, locationID)
 	}, a.contextMenuOptions())
 	if row.Clicked() {
 		a.navigateTrashView(t)
@@ -725,8 +733,8 @@ func (a *App) viewTrashListResults(c *ui.Context, t *Tab, _ *dirPaneDragState, t
 						a.viewEntryInlineTag(c, t, ent)
 					})
 					subtitle := a.t("trash.origin_unknown")
-					if originalPath := ent.TrashOriginalPath(); strings.TrimSpace(originalPath) != "" {
-						subtitle = a.tf("trash.origin_prefix", originalPath)
+					if origin := ent.TrashOriginalPath(); strings.TrimSpace(origin) != "" {
+						subtitle = a.tf("trash.origin_prefix", origin)
 					}
 					ui.Text(c, subtitle).FontSize(11).TextColor(p.TextMuted).SingleLine().TruncateMiddle()
 				})

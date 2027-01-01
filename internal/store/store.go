@@ -102,7 +102,7 @@ const (
 	NativeTagSortModified
 )
 
-const currentSchemaVersion = 10
+const currentSchemaVersion = 14
 
 // Open creates or opens the SQLite index database at dbPath and runs schema migrations.
 func Open(dbPath string) (*Store, error) {
@@ -316,13 +316,10 @@ func (s *Store) migrate(fileBacked bool) error {
 			path       TEXT NOT NULL,
 			name       TEXT NOT NULL,
 			is_dir     INTEGER NOT NULL DEFAULT 0,
-			kind       TEXT NOT NULL DEFAULT 'ref',
 			added_at   INTEGER NOT NULL,
-			expires_at INTEGER NOT NULL,
-			UNIQUE(host_id, path, kind)
+			UNIQUE(host_id, path)
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_space_items_added ON space_items(added_at DESC);`,
-		`CREATE INDEX IF NOT EXISTS idx_space_items_expires ON space_items(expires_at);`,
 		`CREATE TABLE IF NOT EXISTS trash_records (
 			trash_path    TEXT PRIMARY KEY,
 			original_path TEXT NOT NULL,
@@ -380,6 +377,62 @@ func (s *Store) migrate(fileBacked bool) error {
 		`CREATE INDEX IF NOT EXISTS idx_sync_history_config ON sync_history(config_id, completed_at DESC, id DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_sync_history_source ON sync_history(source_path, completed_at DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_sync_history_completed ON sync_history(completed_at DESC);`,
+		`CREATE TABLE IF NOT EXISTS saved_plans (
+			id                     TEXT PRIMARY KEY,
+			name                   TEXT NOT NULL,
+			left_host_id           TEXT NOT NULL,
+			left_path              TEXT NOT NULL,
+			right_host_id          TEXT NOT NULL,
+			right_path             TEXT NOT NULL,
+			direction              TEXT NOT NULL DEFAULT 'left-to-right',
+			delete_extras          INTEGER NOT NULL DEFAULT 0,
+			include_rules_json     TEXT NOT NULL DEFAULT '[]',
+			exclude_rules_json     TEXT NOT NULL DEFAULT '[]',
+			allow_weak             INTEGER NOT NULL DEFAULT 0,
+			allow_conflicts        INTEGER NOT NULL DEFAULT 0,
+			compare_hash           INTEGER NOT NULL DEFAULT 1,
+			verify_retries         INTEGER NOT NULL DEFAULT 1,
+			schedule_mode          TEXT NOT NULL DEFAULT 'manual',
+			daily_time             TEXT NOT NULL DEFAULT '02:00',
+			enabled                INTEGER NOT NULL DEFAULT 0,
+			last_run_at            INTEGER NOT NULL DEFAULT 0,
+			last_status            TEXT NOT NULL DEFAULT '',
+			last_batch_id          TEXT NOT NULL DEFAULT '',
+			last_error             TEXT NOT NULL DEFAULT '',
+			last_summary_json      TEXT NOT NULL DEFAULT '{}',
+			created_at             INTEGER NOT NULL,
+			updated_at             INTEGER NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_saved_plans_created ON saved_plans(created_at ASC, id ASC);`,
+		`CREATE TABLE IF NOT EXISTS operation_logs (
+			id             INTEGER PRIMARY KEY AUTOINCREMENT,
+			ts_ns          INTEGER NOT NULL,
+			source         TEXT NOT NULL,
+			host_id        TEXT NOT NULL DEFAULT '',
+			path           TEXT NOT NULL DEFAULT '',
+			action         TEXT NOT NULL,
+			params_summary TEXT NOT NULL DEFAULT '',
+			result         TEXT NOT NULL DEFAULT '',
+			reason         TEXT NOT NULL DEFAULT '',
+			risk_level     TEXT NOT NULL DEFAULT 'L0',
+			client_name    TEXT NOT NULL DEFAULT '',
+			duration_ms    INTEGER NOT NULL DEFAULT 0,
+			batch_id       TEXT NOT NULL DEFAULT '',
+			undoable       INTEGER NOT NULL DEFAULT 0,
+			undo_of        INTEGER NOT NULL DEFAULT 0,
+			undo_state     TEXT NOT NULL DEFAULT '',
+			meta_json      TEXT NOT NULL DEFAULT '{}'
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_operation_logs_ts ON operation_logs(ts_ns DESC, id DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_operation_logs_source_ts ON operation_logs(source, ts_ns DESC, id DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_operation_logs_host_ts ON operation_logs(host_id, ts_ns DESC, id DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_operation_logs_batch ON operation_logs(batch_id, ts_ns ASC, id ASC);`,
+		`CREATE INDEX IF NOT EXISTS idx_operation_logs_undo_of ON operation_logs(undo_of);`,
+		`CREATE VIEW IF NOT EXISTS mcp_audit_logs AS
+			SELECT id, ts_ns, client_name, action AS tool_name, risk_level, host_id, path,
+			       result AS decision, reason, duration_ms, meta_json
+			FROM operation_logs
+			WHERE source = 'mcp';`,
 	}
 
 	for _, stmt := range stmts {
@@ -397,10 +450,74 @@ func (s *Store) migrate(fileBacked bool) error {
 	if err := s.migrateRetireAI(userVer); err != nil {
 		return err
 	}
+	if err := s.migrateSemanticIndex(userVer); err != nil {
+		return err
+	}
+	if err := s.migrateSpaceRefOnly(); err != nil {
+		return err
+	}
 	if _, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d;`, currentSchemaVersion)); err != nil {
 		return fmt.Errorf("set user_version: %w", err)
 	}
 	return nil
+}
+
+// migrateSpaceRefOnly removes legacy managed archive rows and the old
+// expiry/kind columns when upgrading a pre-1.0 staging space table.
+func (s *Store) migrateSpaceRefOnly() error {
+	rows, err := s.db.Query(`PRAGMA table_info(space_items)`)
+	if err != nil {
+		return err
+	}
+	hasKind := false
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "kind" {
+			hasKind = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if !hasKind {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmts := []string{
+		`CREATE TABLE space_items_new (
+			id         TEXT PRIMARY KEY,
+			host_id    TEXT NOT NULL,
+			path       TEXT NOT NULL,
+			name       TEXT NOT NULL,
+			is_dir     INTEGER NOT NULL DEFAULT 0,
+			added_at   INTEGER NOT NULL,
+			UNIQUE(host_id, path)
+		);`,
+		`INSERT OR IGNORE INTO space_items_new(id, host_id, path, name, is_dir, added_at)
+			SELECT id, host_id, path, name, is_dir, added_at FROM space_items WHERE kind = 'ref' ORDER BY added_at DESC;`,
+		`DROP TABLE space_items;`,
+		`ALTER TABLE space_items_new RENAME TO space_items;`,
+		`CREATE INDEX IF NOT EXISTS idx_space_items_added ON space_items(added_at DESC);`,
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) migrateNativeTags(fromVer int) error {
@@ -783,6 +900,8 @@ func (s *Store) DeletePath(ctx context.Context, hostID, path string) error {
 	args := subtreeArgs(hostID, clean)
 	_, err := s.db.ExecContext(ctx, `DELETE FROM files WHERE `+where, args...)
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM content_fts WHERE `+where, args...)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM semantic_chunks WHERE `+where, args...)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM semantic_files WHERE `+where, args...)
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM frecency WHERE `+where, args...)
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM recent_opens WHERE `+where, args...)
 	return err
@@ -847,17 +966,38 @@ func (s *Store) DeletePathsBatch(ctx context.Context, hostID string, paths []str
 			tx.Rollback()
 			return err
 		}
+		delSemanticChunks, err := tx.PrepareContext(ctx, `DELETE FROM semantic_chunks WHERE host_id = ? AND path = ?`)
+		if err != nil {
+			delFile.Close()
+			delFTS.Close()
+			tx.Rollback()
+			return err
+		}
+		delSemanticFiles, err := tx.PrepareContext(ctx, `DELETE FROM semantic_files WHERE host_id = ? AND path = ?`)
+		if err != nil {
+			delFile.Close()
+			delFTS.Close()
+			delSemanticChunks.Close()
+			tx.Rollback()
+			return err
+		}
 		for _, p := range paths[start:end] {
 			if _, err := delFile.ExecContext(ctx, hostID, p); err != nil {
 				delFile.Close()
 				delFTS.Close()
+				delSemanticChunks.Close()
+				delSemanticFiles.Close()
 				tx.Rollback()
 				return err
 			}
 			_, _ = delFTS.ExecContext(ctx, hostID, p)
+			_, _ = delSemanticChunks.ExecContext(ctx, hostID, p)
+			_, _ = delSemanticFiles.ExecContext(ctx, hostID, p)
 		}
 		delFile.Close()
 		delFTS.Close()
+		delSemanticChunks.Close()
+		delSemanticFiles.Close()
 		if err := tx.Commit(); err != nil {
 			return err
 		}
@@ -1123,54 +1263,14 @@ func (s *Store) FilesByNativeTagPage(ctx context.Context, opts NativeTagPageOpti
 }
 
 // SyncNativeTags remembers known tagged items and refreshes their Finder tags.
+// It batch-loads currently tagged rows in one read pass and only opens a write
+// transaction when a tag actually changed; the common all-untagged directory
+// costs no writes and no per-file SQL queries.
 func (s *Store) SyncNativeTags(ctx context.Context, hostID string, records []FileRecord) ([]FileRecord, error) {
 	if len(records) == 0 {
 		return nil, nil
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	findStmt, err := tx.PrepareContext(ctx, `SELECT id FROM files WHERE host_id = ? AND path = ?`)
-	if err != nil {
-		return nil, err
-	}
-	defer findStmt.Close()
-	rememberStmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO files(host_id, path, parent_path, name, is_dir, size, indexed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(host_id, path) DO UPDATE SET path = excluded.path
-		RETURNING id
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer rememberStmt.Close()
-	clearStmt, err := tx.PrepareContext(ctx, `DELETE FROM file_native_tags WHERE file_id = ?`)
-	if err != nil {
-		return nil, err
-	}
-	defer clearStmt.Close()
-	insertStmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO file_native_tags(file_id, tag_name, tag_key, color, ordinal)
-		VALUES(?, ?, ?, ?, ?)
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer insertStmt.Close()
-	readStmt, err := tx.PrepareContext(ctx, `
-		SELECT tag_name, color
-		FROM file_native_tags
-		WHERE file_id = ?
-		ORDER BY ordinal
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer readStmt.Close()
-	var changedPaths []string
+	known := make([]FileRecord, 0, len(records))
 	for _, r := range records {
 		if !r.NativeTagsKnown {
 			continue
@@ -1178,52 +1278,179 @@ func (s *Store) SyncNativeTags(ctx context.Context, hostID string, records []Fil
 		if err := nativetag.Validate(r.NativeTags); err != nil {
 			return nil, fmt.Errorf("invalid native tags for %s: %w", r.Path, err)
 		}
-		var fileID int64
-		err := findStmt.QueryRowContext(ctx, hostID, r.Path).Scan(&fileID)
-		if err == sql.ErrNoRows && len(r.NativeTags) > 0 {
-			err = rememberStmt.QueryRowContext(ctx, hostID, r.Path, filepath.Dir(r.Path), r.Name, r.IsDir, r.Size, time.Now().Unix()).Scan(&fileID)
-		}
-		if err == sql.ErrNoRows {
+		known = append(known, r)
+	}
+	if len(known) == 0 {
+		return nil, nil
+	}
+
+	// Load current tags only for files that already have at least one tag row.
+	existingTags := make(map[string][]provider.NativeTag)
+	existingIDs := make(map[string]int64)
+	seenPath := make(map[string]struct{}, len(known))
+	paths := make([]string, 0, len(known))
+	for _, r := range known {
+		if _, ok := seenPath[r.Path]; ok {
 			continue
 		}
+		seenPath[r.Path] = struct{}{}
+		paths = append(paths, r.Path)
+	}
+	const tagQueryChunk = 500
+	for start := 0; start < len(paths); start += tagQueryChunk {
+		end := start + tagQueryChunk
+		if end > len(paths) {
+			end = len(paths)
+		}
+		chunk := paths[start:end]
+		placeholders := make([]string, len(chunk))
+		args := make([]any, 0, len(chunk)+1)
+		args = append(args, hostID)
+		for i, p := range chunk {
+			placeholders[i] = "?"
+			args = append(args, p)
+		}
+		query := "SELECT f.id, f.path, t.tag_name, t.color FROM files f JOIN file_native_tags t ON t.file_id = f.id WHERE f.host_id = ? AND f.path IN (" + strings.Join(placeholders, ",") + ") ORDER BY f.id, t.ordinal"
+		rows, err := s.readDB.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, err
 		}
-		current := make([]provider.NativeTag, 0, len(r.NativeTags))
-		tagRows, err := readStmt.QueryContext(ctx, fileID)
-		if err != nil {
-			return nil, err
-		}
-		for tagRows.Next() {
-			var tag provider.NativeTag
-			if err := tagRows.Scan(&tag.Name, &tag.Color); err != nil {
-				tagRows.Close()
+		for rows.Next() {
+			var fid int64
+			var path string
+			var tagName sql.NullString
+			var color sql.NullInt64
+			if err := rows.Scan(&fid, &path, &tagName, &color); err != nil {
+				rows.Close()
 				return nil, err
 			}
-			current = append(current, tag)
+			if !tagName.Valid {
+				continue
+			}
+			existingIDs[path] = fid
+			existingTags[path] = append(existingTags[path], provider.NativeTag{Name: tagName.String, Color: uint8(color.Int64)})
 		}
-		if err := tagRows.Err(); err != nil {
-			tagRows.Close()
+		if err := rows.Err(); err != nil {
+			rows.Close()
 			return nil, err
 		}
-		tagRows.Close()
+		rows.Close()
+	}
+
+	var (
+		tx           *sql.Tx
+		rememberStmt *sql.Stmt
+		clearStmt    *sql.Stmt
+		insertStmt   *sql.Stmt
+		changedPaths []string
+	)
+	cleanup := func() {
+		if rememberStmt != nil {
+			_ = rememberStmt.Close()
+		}
+		if clearStmt != nil {
+			_ = clearStmt.Close()
+		}
+		if insertStmt != nil {
+			_ = insertStmt.Close()
+		}
+		if tx != nil {
+			_ = tx.Rollback()
+		}
+	}
+	ensureTx := func() error {
+		if tx != nil {
+			return nil
+		}
+		var err error
+		tx, err = s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		rememberStmt, err = tx.PrepareContext(ctx, "INSERT INTO files(host_id, path, parent_path, name, is_dir, size, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(host_id, path) DO UPDATE SET path = excluded.path RETURNING id")
+		if err != nil {
+			return err
+		}
+		clearStmt, err = tx.PrepareContext(ctx, "DELETE FROM file_native_tags WHERE file_id = ?")
+		if err != nil {
+			return err
+		}
+		insertStmt, err = tx.PrepareContext(ctx, "INSERT INTO file_native_tags(file_id, tag_name, tag_key, color, ordinal) VALUES(?, ?, ?, ?, ?)")
+		return err
+	}
+	for _, r := range known {
+		current := existingTags[r.Path]
 		if nativeTagsEqual(current, r.NativeTags) {
 			continue
 		}
+		if len(r.NativeTags) == 0 {
+			fid, ok := existingIDs[r.Path]
+			if !ok {
+				continue
+			}
+			if err := ensureTx(); err != nil {
+				cleanup()
+				return nil, err
+			}
+			if _, err := clearStmt.ExecContext(ctx, fid); err != nil {
+				cleanup()
+				return nil, err
+			}
+			delete(existingTags, r.Path)
+			changedPaths = append(changedPaths, r.Path)
+			continue
+		}
+		if err := ensureTx(); err != nil {
+			cleanup()
+			return nil, err
+		}
+		var fileID int64
+		if fid, ok := existingIDs[r.Path]; ok {
+			fileID = fid
+		} else {
+			if err := rememberStmt.QueryRowContext(ctx, hostID, r.Path, filepath.Dir(r.Path), r.Name, r.IsDir, r.Size, time.Now().Unix()).Scan(&fileID); err != nil {
+				cleanup()
+				return nil, err
+			}
+			existingIDs[r.Path] = fileID
+		}
 		if _, err := clearStmt.ExecContext(ctx, fileID); err != nil {
+			cleanup()
 			return nil, err
 		}
 		for i, tag := range r.NativeTags {
 			name := strings.TrimSpace(tag.Name)
 			if _, err := insertStmt.ExecContext(ctx, fileID, name, nativetag.Key(name), int(tag.Color), i); err != nil {
+				cleanup()
 				return nil, err
 			}
 		}
+		existingTags[r.Path] = append([]provider.NativeTag(nil), r.NativeTags...)
 		changedPaths = append(changedPaths, r.Path)
 	}
-	if err := tx.Commit(); err != nil {
+	if tx == nil {
+		return nil, nil
+	}
+	if err := rememberStmt.Close(); err != nil {
+		cleanup()
 		return nil, err
 	}
+	rememberStmt = nil
+	if err := clearStmt.Close(); err != nil {
+		cleanup()
+		return nil, err
+	}
+	clearStmt = nil
+	if err := insertStmt.Close(); err != nil {
+		cleanup()
+		return nil, err
+	}
+	insertStmt = nil
+	if err := tx.Commit(); err != nil {
+		cleanup()
+		return nil, err
+	}
+	tx = nil
 	out := make([]FileRecord, 0, len(changedPaths))
 	for _, path := range changedPaths {
 		if rec, ok, err := s.GetFileByPath(ctx, hostID, path); err == nil && ok {
@@ -1390,6 +1617,12 @@ func (s *Store) DeleteHost(ctx context.Context, hostID string) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM content_fts WHERE host_id = ?`, hostID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM semantic_chunks WHERE host_id = ?`, hostID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM semantic_files WHERE host_id = ?`, hostID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM hosts WHERE id = ?`, hostID); err != nil {

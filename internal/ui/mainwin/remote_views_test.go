@@ -176,7 +176,8 @@ func TestAddDeviceModalRadioCardsOptionalityCheckboxesAndTooltips(t *testing.T) 
 		t.Fatalf("expected Conditional writes checkbox with tooltip: ok=%v desc=%q", ok, condCB.Description)
 	}
 
-	// Switch to SSH / SFTP: optional indicators, tooltips, and masked password input.
+	// Switch to Network Location -> SSH / SFTP: optional indicators, tooltips, and masked password input.
+	clickAccessRole(t, tt, ui.RoleRadio, app.t("remote.network_location"))
 	clickAccessRole(t, tt, ui.RoleRadio, app.t("remote.ssh"))
 	if app.addHostKind != "ssh" {
 		t.Fatalf("expected addHostKind=ssh, got %q", app.addHostKind)
@@ -198,7 +199,7 @@ func TestAddDeviceModalRadioCardsOptionalityCheckboxesAndTooltips(t *testing.T) 
 	// Chinese localization check.
 	app.SetLanguage(i18n.LangZH)
 	tt.Frame()
-	if !tt.HasText("添加设备") || !tt.HasText("可选") {
+	if !tt.HasText("添加位置或设备") || !tt.HasText("可选") {
 		t.Fatalf("expected Chinese Add Device title and Optional label")
 	}
 

@@ -644,152 +644,101 @@ func (a *App) applyAutoViewMode(t *Tab) {
 }
 
 func (a *App) sortEntries(out []provider.Entry, sortField SortField, sortDesc bool) {
-	if len(out) <= 1 {
+	n := len(out)
+	if n <= 1 {
 		return
 	}
-	if sortField == SortName && !sortDesc && a.isDefaultNameSorted(out) {
+	if sortField == SortName && !sortDesc && a.entriesSortedDefaultName(out) {
 		return
 	}
-
-	type entrySortKey struct {
-		name      string
-		stamp     time.Time
-		metric    int64
-		isDir     bool
-		sizeKnown bool
+	idx := make([]int, n)
+	for i := range idx {
+		idx[i] = i
 	}
-	keys := make([]entrySortKey, len(out))
-	order := make([]int, len(out))
-	for i := range out {
-		e := out[i]
-		key := entrySortKey{
-			name:  a.entryDisplayName(e),
-			isDir: e.IsDir,
-		}
-		switch sortField {
-		case SortSize:
-			size := e.Size
-			key.sizeKnown = true
+	var sizes []int64
+	var sizeKnown []bool
+	if sortField == SortSize {
+		sizes = make([]int64, n)
+		sizeKnown = make([]bool, n)
+		for i := range out {
+			e := &out[i]
 			if e.IsDir {
-				size, key.sizeKnown = a.entryDisplaySize(e)
+				sizes[i], sizeKnown[i] = a.entryDisplaySize(*e)
+			} else {
+				sizes[i], sizeKnown[i] = e.Size, true
 			}
-			key.metric = size
-		case SortAdded:
-			key.stamp = e.AddedTime()
-		case SortModified:
-			key.stamp = e.ModTime
 		}
-		keys[i] = key
-		order[i] = i
 	}
-
-	compareName := func(xi, yi int) bool {
-		if cmp := compareLowerText(keys[xi].name, keys[yi].name); cmp != 0 {
-			return cmp < 0
-		}
-		return compareLowerText(out[xi].Name, out[yi].Name) < 0
+	keys := buildEntrySortKeys(a, out)
+	compareName := func(x, y int) bool {
+		return keys.compareName(x, y)
 	}
-	sort.SliceStable(order, func(i, j int) bool {
-		xi, yi := order[i], order[j]
-		x, y := &keys[xi], &keys[yi]
-		if x.isDir != y.isDir {
-			return x.isDir
+	sort.SliceStable(idx, func(i, j int) bool {
+		x, y := idx[i], idx[j]
+		if out[x].IsDir != out[y].IsDir {
+			return out[x].IsDir
 		}
 		var less bool
 		switch sortField {
 		case SortSize:
-			if x.isDir && y.isDir && x.sizeKnown != y.sizeKnown {
-				return x.sizeKnown
+			if out[x].IsDir && out[y].IsDir && sizeKnown[x] != sizeKnown[y] {
+				return sizeKnown[x]
 			}
-			if x.metric != y.metric {
-				less = x.metric < y.metric
+			if sizes[x] != sizes[y] {
+				less = sizes[x] < sizes[y]
 			} else {
-				less = compareName(xi, yi)
+				less = compareName(x, y)
 			}
 		case SortAdded:
-			if x.stamp.IsZero() != y.stamp.IsZero() {
-				return !x.stamp.IsZero()
+			tx, ty := out[x].AddedTime(), out[y].AddedTime()
+			if tx.IsZero() != ty.IsZero() {
+				return !tx.IsZero()
 			}
-			if x.stamp.Equal(y.stamp) {
-				return compareName(xi, yi)
+			if tx.Equal(ty) {
+				return compareName(x, y)
 			}
 			if sortDesc {
-				return x.stamp.After(y.stamp)
+				return tx.After(ty)
 			}
-			return x.stamp.Before(y.stamp)
+			return tx.Before(ty)
 		case SortModified:
-			if !x.stamp.Equal(y.stamp) {
-				less = x.stamp.Before(y.stamp)
+			if !out[x].ModTime.Equal(out[y].ModTime) {
+				less = out[x].ModTime.Before(out[y].ModTime)
 			} else {
-				less = compareName(xi, yi)
+				less = compareName(x, y)
 			}
 		default:
-			less = compareName(xi, yi)
+			less = compareName(x, y)
 		}
 		if sortDesc {
 			return !less
 		}
 		return less
 	})
-
-	sorted := false
-	for i, idx := range order {
-		if idx != i {
-			sorted = true
-			break
-		}
-	}
-	if !sorted {
-		return
-	}
-	seen := make([]bool, len(out))
-	for i := range order {
-		if seen[i] {
+	// Apply the permutation in place: allocating a full Entry copy would be
+	// several megabytes for a 10k-file directory.
+	for i := 0; i < n; i++ {
+		if idx[i] == i {
 			continue
 		}
+		start := i
 		cur := i
-		moved := out[i]
-		for {
-			src := order[cur]
-			seen[cur] = true
-			if src == i {
-				out[cur] = moved
-				break
-			}
-			out[cur] = out[src]
-			cur = src
+		carry := out[cur]
+		for idx[cur] != start {
+			next := idx[cur]
+			out[cur] = out[next]
+			idx[cur] = cur
+			cur = next
 		}
+		out[cur] = carry
+		idx[cur] = cur
 	}
 }
 
+// isDefaultNameSorted reports whether entries already satisfy the default
+// name-ascending order (directories first, then display and raw names).
 func (a *App) isDefaultNameSorted(entries []provider.Entry) bool {
-	if len(entries) <= 1 {
-		return true
-	}
-	prev := entries[0]
-	prevName := a.entryDisplayName(prev)
-	for i := 1; i < len(entries); i++ {
-		cur := entries[i]
-		if prev.IsDir != cur.IsDir {
-			if !prev.IsDir {
-				return false
-			}
-			prev = cur
-			prevName = a.entryDisplayName(cur)
-			continue
-		}
-		curName := a.entryDisplayName(cur)
-		if cmp := compareLowerText(prevName, curName); cmp != 0 {
-			if cmp > 0 {
-				return false
-			}
-		} else if compareLowerText(prev.Name, cur.Name) > 0 {
-			return false
-		}
-		prev = cur
-		prevName = curName
-	}
-	return true
+	return a.entriesSortedDefaultName(entries)
 }
 
 // compareLowerText compares x and y by their lowercased Unicode code points
@@ -1064,7 +1013,7 @@ func (a *App) pruneSelectionSet(t *Tab) {
 	}
 	present := make(map[string]bool, len(t.Filtered))
 	for _, e := range t.Filtered {
-		present[e.Path] = true
+		present[t.selectionKeyForTab(e)] = true
 	}
 	for p := range t.SelectedSet {
 		if !present[p] {
@@ -1221,7 +1170,6 @@ func (a *App) fetchTreeDirPage(t *Tab, clean, token string, interactive bool, on
 			} else {
 				t.TreeChildren[clean] = appendNewEntries(t.TreeChildren[clean], entries)
 			}
-			a.noteLargeDirectoryLoad(len(t.TreeChildren[clean]))
 			if next != "" {
 				if t.s3TreeNext == nil {
 					t.s3TreeNext = make(map[string]string)
@@ -1310,7 +1258,6 @@ func (a *App) refreshExpandedTreeDirs(t *Tab, onlyDirs map[string]bool) {
 			t.ensureTreeMaps()
 			delete(t.TreeErrors, dir)
 			t.TreeChildren[dir] = entries
-			a.noteLargeDirectoryLoad(len(entries))
 		}
 		a.rebuildTreeRows(t)
 		a.syncActiveDirWatches()

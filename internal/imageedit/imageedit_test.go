@@ -3,11 +3,13 @@ package imageedit
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -438,15 +440,15 @@ func TestProxyAndEstimate(t *testing.T) {
 	if proxy.Rect.Dx() != 200 || proxy.Rect.Dy() != 100 {
 		t.Fatalf("unexpected proxy dims %v", proxy.Rect)
 	}
-	proxyBytes, err := EncodeProxyPNG(proxy, doc.Meta.ICC)
+	scale := float64(proxy.Rect.Dx()) / float64(doc.Info.Width)
+	ops := []Op{{Type: "rotate", Degrees: 90}, {Type: "crop", X: 100, Y: 100, W: 300, H: 200}}
+	preview, pscale, err := ApplyOpsPreview(proxy, scale, doc.Info.Width, doc.Info.Height, ops)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Decode(proxyBytes); err != nil {
-		t.Fatalf("proxy png invalid: %v", err)
+	if preview.Rect.Dx() != 75 || preview.Rect.Dy() != 50 || pscale != 0.25 {
+		t.Fatalf("unexpected preview %v scale %v", preview.Rect, pscale)
 	}
-	scale := float64(proxy.Rect.Dx()) / float64(doc.Info.Width)
-	ops := []Op{{Type: "rotate", Degrees: 90}, {Type: "crop", X: 100, Y: 100, W: 300, H: 200}}
 	est, err := EstimateDocumentBytes(proxy, scale, doc, ops, ExportOptions{Format: FormatJPEG, Quality: 80, KeepMetadata: true})
 	if err != nil {
 		t.Fatal(err)
@@ -460,6 +462,44 @@ func TestProxyAndEstimate(t *testing.T) {
 	}
 	if got := Inspect(actual); got.Width != 300 || got.Height != 200 {
 		t.Fatalf("render dims unexpected: %+v", got)
+	}
+}
+
+func TestApplyOpsPreviewBoundsLargeResize(t *testing.T) {
+	base := image.NewNRGBA(image.Rect(0, 0, 400, 50))
+	for i := range base.Pix {
+		base.Pix[i] = byte(i * 13)
+	}
+	if same, scale, err := ApplyOpsPreview(base, 1, 400, 50, nil); err != nil || same != base || scale != 1 {
+		t.Fatalf("empty ops preview = %p scale=%v err=%v", same, scale, err)
+	}
+	ops := []Op{{Type: "resize", Width: 8000, Height: 1000}}
+	preview, scale, err := ApplyOpsPreview(base, 1, 400, 50, ops)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Rect.Dx() != ProxyMaxSide || preview.Rect.Dy() != 512 {
+		t.Fatalf("bounded preview dims = %v, want 4096x512", preview.Rect)
+	}
+	if math.Abs(scale-float64(ProxyMaxSide)/8000) > 1e-6 {
+		t.Fatalf("bounded preview scale = %v", scale)
+	}
+	chain := append(ops, Op{Type: "crop", X: 4000, Y: 0, W: 4000, H: 500})
+	cropped, cscale, err := ApplyOpsPreview(base, 1, 400, 50, chain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cropped.Rect.Dx() != 2048 || cropped.Rect.Dy() != 256 || math.Abs(cscale-0.512) > 1e-6 {
+		t.Fatalf("chained crop preview = %v scale=%v", cropped.Rect, cscale)
+	}
+	if _, _, err := ApplyOpsPreview(base, 1, 400, 50, []Op{{Type: "resize", Width: 20000, Height: 20000}}); !errors.Is(err, ErrInvalidOperation) {
+		t.Fatalf("expected invalid operation for over-budget resize, got %v", err)
+	}
+	// Estimating the same resize must stay bounded and return a positive size.
+	doc := &Document{Info: Info{Width: 400, Height: 50, Format: FormatPNG}, Meta: Metadata{}}
+	est, err := EstimateDocumentBytes(base, 1, doc, ops, ExportOptions{Format: FormatPNG})
+	if err != nil || est <= 0 {
+		t.Fatalf("bounded estimate = %d err=%v", est, err)
 	}
 }
 

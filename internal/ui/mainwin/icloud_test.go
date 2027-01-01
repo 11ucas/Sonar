@@ -294,14 +294,14 @@ func TestSidebarICloudVisibilityPlatformAndOptInModal(t *testing.T) {
 		t.Fatal("expected iCloud section hidden on Windows")
 	}
 
-	// Remote host hides iCloud section even on macOS
+	// Sidebar is window-global: viewing a remote host keeps local Locations on screen.
 	fx.app.SetChromePlatform("darwin")
 	sshHost := &stubRemoteProvider{id: "ssh-dev", name: "dev", kind: "ssh", homeDir: "/home/dev", online: true}
 	fx.eng.Registry.Register(sshHost)
 	fx.app.SelectDevice(sshHost.id, sshHost.homeDir)
 	tt.Frame()
-	if tt.HasText("iCloud 云盘") {
-		t.Fatal("expected iCloud section hidden when viewing remote host")
+	if !tt.HasText("iCloud 云盘") || !tt.HasText("dev") {
+		t.Fatal("expected global sidebar to keep local Locations and list remote device while viewing remote host")
 	}
 
 	// 5. macOS when iCloud Drive does NOT exist on disk -> sidebar entry still visible (zero probe),

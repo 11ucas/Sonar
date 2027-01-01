@@ -1,6 +1,8 @@
 # Binaries and build outputs
 /bin/
 /dist/
+/perf-report/
+/perf-hotpaths-report/
 *.exe
 *.dll
 *.so

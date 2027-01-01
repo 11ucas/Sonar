@@ -49,12 +49,36 @@ func TestE2ELocalFileOpsEngine(t *testing.T) {
 	}
 	defer eng.Close()
 
+	// 0. Local ListDir keeps directories first and case-insensitive name order.
+	sortDir := filepath.Join(work, "list-order")
+	_ = os.MkdirAll(filepath.Join(sortDir, "zeta-dir"), 0o755)
+	_ = os.MkdirAll(filepath.Join(sortDir, "Alpha-Dir"), 0o755)
+	for _, name := range []string{"banana.txt", "Apple.txt", "cherry.txt"} {
+		_ = os.WriteFile(filepath.Join(sortDir, name), []byte("x"), 0o644)
+	}
+	localFS := eng.Registry.Local()
+	entries, err := localFS.ListDir(ctx, sortDir)
+	if err != nil {
+		t.Fatalf("local ListDir: %v", err)
+	}
+	wantNames := []string{"Alpha-Dir", "zeta-dir", "Apple.txt", "banana.txt", "cherry.txt"}
+	if len(entries) != len(wantNames) {
+		t.Fatalf("local ListDir entries=%d want %d", len(entries), len(wantNames))
+	}
+	for i, name := range wantNames {
+		if entries[i].Name != name {
+			t.Fatalf("local ListDir[%d]=%q want %q", i, entries[i].Name, name)
+		}
+		if wantDir := i < 2; entries[i].IsDir != wantDir {
+			t.Fatalf("local ListDir[%d] %q IsDir=%v want %v", i, name, entries[i].IsDir, wantDir)
+		}
+	}
+
 	// 1. Safe rename does not overwrite existing files.
 	a := filepath.Join(work, "a.txt")
 	b := filepath.Join(work, "b.txt")
 	_ = os.WriteFile(a, []byte("from-a"), 0o644)
 	_ = os.WriteFile(b, []byte("from-b"), 0o644)
-	localFS := eng.Registry.Local()
 	if err := localFS.Rename(ctx, a, b); !errors.Is(err, provider.ErrConflict) {
 		t.Fatalf("rename over existing = %v, want ErrConflict", err)
 	}

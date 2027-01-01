@@ -14,9 +14,12 @@ import (
 	"github.com/11ucas/sonar/internal/config"
 	"github.com/11ucas/sonar/internal/connectivity"
 	"github.com/11ucas/sonar/internal/daemon"
+	"github.com/11ucas/sonar/internal/execx"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/icloud"
 	"github.com/11ucas/sonar/internal/index"
+	"github.com/11ucas/sonar/internal/oplog"
+	"github.com/11ucas/sonar/internal/policy"
 	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/provider/local"
@@ -25,6 +28,7 @@ import (
 	sshprov "github.com/11ucas/sonar/internal/provider/ssh"
 	"github.com/11ucas/sonar/internal/recent"
 	"github.com/11ucas/sonar/internal/search"
+	"github.com/11ucas/sonar/internal/semantic"
 	spacepkg "github.com/11ucas/sonar/internal/space"
 	"github.com/11ucas/sonar/internal/store"
 	sonarsync "github.com/11ucas/sonar/internal/sync"
@@ -63,15 +67,18 @@ type Engine struct {
 	Identity        *daemon.Identity
 	Store           *store.Store
 	Registry        *provider.Registry
+	PolicyGuard     *policy.Guard
+	Exec            *execx.Service
 	Indexer         *index.Indexer
 	Search          *search.Engine
+	Semantic        *semantic.Manager
 	Recent          *recent.Service
 	FileOps         *fileops.Manager
+	Oplog           *oplog.Service
 	Trash           *trash.Service
 	Clipboard       *fileops.Clipboard
 	SystemClipboard *systemclipboard.Bridge
 	Space           *spacepkg.Service
-	SpaceArchive    *spacepkg.ArchiveService
 	SpaceOps        *spacepkg.Ops
 	Preview         *preview.Manager
 	Transfers       *transfer.Manager
@@ -85,7 +92,12 @@ type Engine struct {
 	indexStatusHooks    map[uint64]func()
 	hostChangeHooks     map[uint64]func(HostChange)
 	sessionS3Creds      map[string]s3prov.Credentials
+	sshSecretStore      sshprov.SecretStore
+	sessionSSHPassword  map[string]string
+	sessionNetworkCreds map[string]config.NetworkCredentials
+	sessionNetworkHosts map[string]bool
 	identityDir         string
+	oplogTempDir        string
 	baseIgnorePrefixes  []string
 	disableWatcher      bool
 	fileIcon            func(path string, size int) ([]byte, error)
@@ -116,7 +128,18 @@ type Options struct {
 	// DisableRemoteHosts skips restoring persisted outbound daemon, SSH, and S3
 	// providers. Host-only embedders still need the local engine for sharing.
 	DisableRemoteHosts bool
-	OnTiming           func(stage string, dur time.Duration)
+	// DisablePreviewServer skips creating the loopback HTTP preview manager so a
+	// headless CLI/MCP run never opens a preview server or materializes a preview
+	// cache directory next to a running Desktop Sonar instance.
+	DisablePreviewServer bool
+	// DisableSync skips creating the folder-sync manager and starting its runners.
+	DisableSync bool
+	// DisableTransferRestore skips constructing the transfer manager. This is
+	// critical for headless runs: transfer.NewManager performs restoreFromStore,
+	// which calls Store.PauseInterruptedTransfers and would otherwise mark a
+	// Desktop Sonar instance's active transfers as paused.
+	DisableTransferRestore bool
+	OnTiming               func(stage string, dur time.Duration)
 	// FileIcon optionally overrides the host OS icon loader used by the Sonar Connect daemon.
 	FileIcon func(path string, size int) ([]byte, error)
 	// ConnectLANAddresses optionally overrides the LAN candidate addresses advertised by the Connect host (primarily tests).
@@ -174,18 +197,40 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 			trash.DeleteTrashMetadata(p)
 		}
 	})
+	oplogBackupDir := filepath.Join(config.DataDir(), "oplog-backups")
+	var oplogTempDir string
+	if dbPath == ":memory:" {
+		if tmp, terr := os.MkdirTemp("", "sonar-oplog-"); terr == nil {
+			oplogBackupDir = tmp
+			oplogTempDir = tmp
+		}
+	}
+	oplogSvc := oplog.New(oplog.Options{Store: st, Registry: reg, BackupDir: oplogBackupDir})
+	_, _ = oplogSvc.Prune(context.Background())
+	fops.SetOperationRecorder(oplogSvc)
 
 	pluginsDir := opts.UserPluginsDir
 	if pluginsDir == "" {
 		pluginsDir = config.PluginsDir()
 	}
-	tPrev := time.Now()
-	prevMgr, err := preview.NewManager(reg, pluginsDir, cfg.CLIAdapters, cfg.Theme)
-	if err != nil {
-		st.Close()
-		return nil, err
+	var prevMgr *preview.Manager
+	if !opts.DisablePreviewServer {
+		tPrev := time.Now()
+		prevMgr, err = preview.NewManager(reg, pluginsDir, cfg.CLIAdapters, cfg.Theme)
+		if err != nil {
+			st.Close()
+			return nil, err
+		}
+		recordTiming("preview.NewManager", tPrev)
 	}
-	recordTiming("preview.NewManager", tPrev)
+
+	homeDir, _ := os.UserHomeDir()
+	policyGuard := policy.NewGuard(policy.GuardOptions{
+		Config:    cfg.Policy,
+		HomeDir:   homeDir,
+		ConfigDir: config.ConfigDir(),
+		DataDir:   config.DataDir(),
+	})
 
 	clipboard := &fileops.Clipboard{}
 	e := &Engine{
@@ -193,14 +238,18 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		Identity:            id,
 		Store:               st,
 		Registry:            reg,
+		PolicyGuard:         policyGuard,
+		Exec:                execx.NewService(policyGuard, st, reg),
 		Search:              searchEng,
 		FileOps:             fops,
+		Oplog:               oplogSvc,
 		Trash:               trashSvc,
 		Clipboard:           clipboard,
 		SystemClipboard:     systemclipboard.NewBridge(systemclipboard.DefaultBackend(), clipboard),
 		Preview:             prevMgr,
 		Updater:             updater.New(updater.Options{}),
 		identityDir:         idDir,
+		oplogTempDir:        oplogTempDir,
 		disableWatcher:      opts.DisableWatcher,
 		fileIcon:            opts.FileIcon,
 		connectLANAddresses: opts.ConnectLANAddresses,
@@ -259,6 +308,7 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 		e.baseIgnorePrefixes = ignorePrefs
 		e.Indexer.SetIgnorePrefixes(ignorePrefs...)
 	}
+	e.initSemantic(cfg)
 	if runtime.GOOS == "darwin" {
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
 			e.applyICloudConfig(cfg.ICloudEnabled, icloud.MobileDocsDir(home))
@@ -272,27 +322,29 @@ func New(cfg *config.Config, opts Options) (*Engine, error) {
 	}
 	recordTiming("loadSavedRemoteHosts", tHosts)
 
-	var transferCache string
-	if dbPath != ":memory:" {
-		transferCache = filepath.Join(config.DataDir(), "transfers")
-	}
-	e.Transfers = transfer.NewManager(reg, st, transfer.Options{
-		CacheDir: transferCache,
-	})
-	e.Sync = sonarsync.NewManager(reg, st, sonarsync.Options{DisableWatchers: opts.DisableWatcher})
-	_ = e.Sync.Start()
-	spaceArtifacts := filepath.Join(config.DataDir(), "space")
-	if dbPath == ":memory:" {
-		if tmp, terr := os.MkdirTemp("", "sonar-space-"); terr == nil {
-			spaceArtifacts = tmp
+	if !opts.DisableTransferRestore {
+		var transferCache string
+		if dbPath != ":memory:" {
+			transferCache = filepath.Join(config.DataDir(), "transfers")
 		}
+		e.Transfers = transfer.NewManager(reg, st, transfer.Options{
+			CacheDir:                  transferCache,
+			BandwidthLimitBytesPerSec: cfg.TransferBandwidthLimitBytesPerSec(),
+			VerifyChecksum:            cfg.TransferVerifyChecksum,
+		})
+		e.Transfers.SetOperationRecorder(oplogSvc)
 	}
-	e.Space = spacepkg.New(st, spaceArtifacts)
-	e.SpaceArchive = spacepkg.NewArchiveService(e.Space, reg)
-	e.SpaceOps = spacepkg.NewOps(e.Space, reg, fops, e.Transfers)
-	_, _ = e.Space.CleanupExpired(context.Background())
-	_ = e.Space.CleanupOrphans(context.Background())
-	e.Space.Start()
+	if !opts.DisableSync {
+		e.Sync = sonarsync.NewManager(reg, st, sonarsync.Options{DisableWatchers: opts.DisableWatcher})
+		_ = e.Sync.Start()
+	}
+	e.Space = spacepkg.New(st)
+	e.SpaceOps = spacepkg.NewOps(e.Space, reg, e.Transfers)
+	if dbPath != ":memory:" {
+		// Legacy staging archives were owned by the old staging space; the
+		// simplified staging area only keeps references.
+		_ = os.RemoveAll(filepath.Join(config.DataDir(), "space"))
+	}
 
 	if cfg.Connect.Enabled && !opts.DisableConnect {
 		if err := e.startAutoConnectHost(context.Background()); err != nil {
@@ -388,9 +440,12 @@ func (e *Engine) loadSavedRemoteHosts(ctx context.Context) {
 			if err := json.Unmarshal([]byte(h.ConfigJSON), &sc); err == nil && sc.Addr != "" {
 				sc.HostID = h.ID
 				sc.Name = h.Name
+				sc = e.sshConfigForConnection(ctx, sc)
 				sp := sshprov.New(sc)
 				e.Registry.Register(sp)
 			}
+		case "smb", "webdav":
+			e.restoreNetworkHost(ctx, h)
 		}
 	}
 }
@@ -432,6 +487,7 @@ func (e *Engine) PairAndAddDaemon(ctx context.Context, displayName, endpoint, pa
 
 // AddSSHHost verifies connectivity to an SSH/SFTP server, registers it, and persists its configuration.
 func (e *Engine) AddSSHHost(ctx context.Context, cfg sshprov.Config) (*sshprov.Provider, error) {
+	cfg = e.sshConfigForConnection(ctx, cfg)
 	sp := sshprov.New(cfg)
 	if err := sp.Connect(ctx); err != nil {
 		return nil, err
@@ -439,15 +495,15 @@ func (e *Engine) AddSSHHost(ctx context.Context, cfg sshprov.Config) (*sshprov.P
 	e.Registry.Register(sp)
 	savedCfg := sp.Config()
 	savedCfg.RootDir = sp.HomeDir()
-	cfgBytes, _ := json.Marshal(savedCfg)
-	if err := e.Store.UpsertHost(ctx, store.HostRecord{
+	var password *string
+	if cfg.Password != "" {
+		value := cfg.Password
+		password = &value
+	}
+	if err := e.persistSSHConfig(ctx, store.HostRecord{
 		ID:         string(sp.HostID()),
-		Name:       sp.DisplayName(),
-		Kind:       "ssh",
-		Endpoint:   savedCfg.Addr,
 		LastSeenAt: time.Now().Unix(),
-		ConfigJSON: string(cfgBytes),
-	}); err != nil {
+	}, savedCfg, password); err != nil {
 		return nil, err
 	}
 	// A newly added SSH host starts fresh; ignore any orphaned favorites for a reused host ID.
@@ -483,6 +539,24 @@ func (e *Engine) RemoveHost(ctx context.Context, hostID provider.HostID) error {
 			}
 		}
 	}
+	_ = e.deleteSSHPassword(string(hostID))
+	if record.Kind == "smb" || record.Kind == "webdav" {
+		networkHost, _, parseErr := parseNetworkHostRecord(record)
+		if parseErr != nil {
+			if p, ok := e.Registry.Get(hostID); ok {
+				if activeHost, ok := networkHostFromActiveProvider(p); ok {
+					networkHost = activeHost
+					parseErr = nil
+				}
+			}
+		}
+		if parseErr == nil {
+			sessionOnly := e.NetworkCredentialsSessionOnly(hostID)
+			if err := e.deleteNetworkCredentials(networkHost); err != nil && !sessionOnly {
+				return err
+			}
+		}
+	}
 	if record.Kind == "daemon" {
 		var dc remote.DaemonConfig
 		if json.Unmarshal([]byte(record.ConfigJSON), &dc) == nil && dc.IsRelay() {
@@ -494,9 +568,7 @@ func (e *Engine) RemoveHost(ctx context.Context, hostID provider.HostID) error {
 	}
 	e.ClearHostFavorites(hostID)
 	if p, ok := e.Registry.Get(hostID); ok {
-		if sp, ok := p.(*sshprov.Provider); ok {
-			_ = sp.Close()
-		}
+		closeNetworkProvider(p)
 	}
 	e.Registry.Unregister(hostID)
 	e.clearSessionS3Credentials(string(hostID))
@@ -659,11 +731,11 @@ func (e *Engine) Close() error {
 	if e.SystemClipboard != nil {
 		e.SystemClipboard.Close()
 	}
-	if e.Space != nil {
-		e.Space.Close()
-	}
 	e.stopLocalSearchIndex()
 	e.stopICloudWorker()
+	if e.Semantic != nil {
+		e.Semantic.Close()
+	}
 	e.StopConnectHost()
 	if e.Sync != nil {
 		e.Sync.Close()
@@ -685,6 +757,9 @@ func (e *Engine) Close() error {
 				}
 			}
 		}
+	}
+	if e.oplogTempDir != "" {
+		_ = os.RemoveAll(e.oplogTempDir)
 	}
 	if e.Store != nil {
 		return e.Store.Close()

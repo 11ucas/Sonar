@@ -178,6 +178,9 @@ func (a *App) applyDirLoadError(t *Tab, hostID provider.HostID, dir string, err 
 	if a.handleSSHHostKeyDirError(t, hostID, dir, err) {
 		return
 	}
+	if a.handleSSHPassphraseDirError(t, hostID, dir, err) {
+		return
+	}
 	if hostID != provider.LocalHostID {
 		if kind := a.remoteUnavailableKind(hostID, err); kind != "" {
 			t.DirAccess = nil

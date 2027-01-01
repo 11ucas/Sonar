@@ -1,0 +1,25 @@
+platform,op,run,ms,ok,extra
+macos-arm64,native_copy_20k,0,4129.9,true,files=20011
+macos-arm64,native_copy_20k,1,4176.5,true,files=20011
+macos-arm64,native_copy_20k,2,4152.4,true,files=20011
+macos-arm64,native_copy_20k,3,4229.7,true,files=20011
+macos-arm64,native_trash_20k,0,9.3,true,rename-into-~/.Trash
+macos-arm64,native_trash_20k,1,10.4,true,rename-into-~/.Trash
+macos-arm64,native_trash_20k,2,10.8,true,rename-into-~/.Trash
+macos-arm64,native_trash_20k,3,10.7,true,rename-into-~/.Trash
+macos-arm64,native_delete_20k,0,1262.3,true,rm-rf
+macos-arm64,native_delete_20k,1,1282.7,true,rm-rf
+macos-arm64,native_delete_20k,2,1282.7,true,rm-rf
+macos-arm64,native_delete_20k,3,1284.5,true,rm-rf
+macos-arm64,native_move_20k,0,11.1,true,files=20011
+macos-arm64,native_move_20k,1,10.9,true,files=20011
+macos-arm64,native_move_20k,2,11.3,true,files=20011
+macos-arm64,native_move_20k,3,10.7,true,files=20011
+macos-arm64,native_extract_zip_10k,0,2285.0,true,ditto files=9900
+macos-arm64,native_extract_zip_10k,1,2231.4,true,ditto files=9900
+macos-arm64,native_extract_zip_10k,2,2341.1,true,ditto files=9900
+macos-arm64,native_extract_zip_10k,3,2352.5,true,ditto files=9900
+macos-arm64,native_ls_100k,0,213.9,true,ls-f
+macos-arm64,native_ls_100k,1,212.6,true,ls-f
+macos-arm64,native_ls_100k,2,212.9,true,ls-f
+macos-arm64,native_ls_100k,3,213.4,true,ls-f

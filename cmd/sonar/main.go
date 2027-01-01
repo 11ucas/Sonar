@@ -24,12 +24,15 @@ import (
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/i18n"
+	mcpgw "github.com/11ucas/sonar/internal/mcp"
+	"github.com/11ucas/sonar/internal/mcp/clientcfg"
 	"github.com/11ucas/sonar/internal/memtrim"
+	"github.com/11ucas/sonar/internal/mountcli"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/search"
 	"github.com/11ucas/sonar/internal/shortcut"
+	"github.com/11ucas/sonar/internal/trash"
 	"github.com/11ucas/sonar/internal/ui/mainwin"
-	"github.com/11ucas/sonar/internal/ui/spacehud"
 	"github.com/11ucas/sonar/internal/ui/theme"
 	"github.com/11ucas/sonar/internal/version"
 	"github.com/egoist/mygo"
@@ -45,6 +48,10 @@ const (
 )
 
 func main() {
+	if os.Getenv("SONAR_PDF_CACHE_WARM") == "1" {
+		runPDFCacheWarm()
+		return
+	}
 	prepareCLIStandardStreams(os.Args[1:])
 	if len(os.Args) > 1 {
 		if handled, code := handleEarlyCLI(os.Args[1:], os.Stdout, os.Stderr); handled {
@@ -65,6 +72,14 @@ func main() {
 			return
 		case "connect":
 			runConnect(os.Args[2:])
+			return
+		case "mcp":
+			runCLIMCP(os.Args[2:])
+			return
+		case "mount", "unmount":
+			if code := mountcli.Main(os.Args[1:]); code != 0 {
+				os.Exit(code)
+			}
 			return
 		case "send":
 			runGUI()
@@ -193,8 +208,35 @@ func parseSendArgs(args []string, workingDir string) (hostID provider.HostID, pa
 }
 
 func runGUI() {
+	// Only the desktop GUI process gets GC tuning and idle memory trimming;
+	// CLI subcommands and short-lived helper processes are left untouched.
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
+	}
+	trayOnly := false
+	dataDirOverride := ""
+	guiArgs := make([]string, 0, len(os.Args[1:]))
+	for i := 0; i < len(os.Args[1:]); i++ {
+		arg := os.Args[1:][i]
+		switch {
+		case arg == "--tray-only":
+			trayOnly = true
+		case strings.HasPrefix(arg, "--data-dir="):
+			dataDirOverride = strings.TrimSpace(strings.TrimPrefix(arg, "--data-dir="))
+		case arg == "--data-dir":
+			if i+1 < len(os.Args[1:]) {
+				dataDirOverride = strings.TrimSpace(os.Args[1:][i+1])
+				i++
+			}
+		default:
+			guiArgs = append(guiArgs, arg)
+		}
+	}
+	if dataDirOverride != "" {
+		if err := os.MkdirAll(dataDirOverride, 0o700); err != nil {
+			log.Printf("data dir override (%s) unavailable: %v", dataDirOverride, err)
+			dataDirOverride = ""
+		}
 	}
 	if err := fileops.EnsureOpenWithRegistered(); err != nil {
 		log.Printf("open-with registration warning: %v", err)
@@ -220,8 +262,8 @@ func runGUI() {
 	mygo.Theme.SetSource(mainwin.ThemeSourceForMode(cfg.Theme))
 
 	var initialOpenTargets []openTarget
-	if !hasInitialSend && !isSendInvocation(os.Args[1:]) {
-		initialOpenTargets = resolveOpenTargets(parseOpenArgs(os.Args[1:], cwd), os.Stat)
+	if !hasInitialSend && !isSendInvocation(guiArgs) {
+		initialOpenTargets = resolveOpenTargets(parseOpenArgs(guiArgs, cwd), os.Stat)
 	}
 	startDir := engine.DefaultStartDir()
 	if !hasInitialSend && len(initialOpenTargets) > 0 {
@@ -243,17 +285,28 @@ func runGUI() {
 	go func() {
 		defer close(engReady)
 		tEng := time.Now()
-		eng, engErr = engine.New(cfg, engine.Options{
-			TrashFn: mygo.Shell.TrashItemResult,
+		engOpts := engine.Options{
+			TrashFn: func(path string) (string, error) {
+				return trash.TrashItemWithFallback(path, mygo.Shell.TrashItemResult)
+			},
 
 			OnTiming: func(stage string, dur time.Duration) {
 				prof.mark("engine."+stage, dur)
 			},
-		})
+		}
+		if dataDirOverride != "" {
+			engOpts.DBPath = filepath.Join(dataDirOverride, "index.db")
+			engOpts.IdentityDir = filepath.Join(dataDirOverride, "identity")
+		}
+		eng, engErr = engine.New(cfg, engOpts)
 		prof.mark("engine.New.total", time.Since(tEng))
 	}()
+	var mcpGateway *mcpgw.Gateway
 	defer func() {
 		<-engReady
+		if mcpGateway != nil {
+			_ = mcpGateway.Stop()
+		}
 		if eng != nil {
 			_ = eng.Close()
 		}
@@ -269,7 +322,6 @@ func runGUI() {
 		winMu            sync.Mutex
 		initialReady     bool
 		openApps         []*mainwin.App
-		spaceWindow      *mainwin.App
 		appsByWindow     = make(map[*mygo.Window]*mainwin.App)
 		menuLang         string
 		menuKey          string
@@ -306,11 +358,6 @@ func runGUI() {
 	}
 
 	var openWindow func(target mainwin.WindowTarget, isInitial bool) *mainwin.App
-	var openSpaceWindow func() *mainwin.App
-	var spaceHUD *spacehud.Controller
-	trayReady := make(chan struct{})
-	var trayReadyOnce sync.Once
-	markTrayReady := func() { trayReadyOnce.Do(func() { close(trayReady) }) }
 
 	// On macOS, install a Finder-aligned native menu bar localized to Sonar's
 	// active language, with tab-aware Close Tab (Cmd+W), dynamic view/sort/nav
@@ -540,9 +587,6 @@ func runGUI() {
 			GoTrash: func(win *mygo.Window) {
 				ensureApp(win, func(a *mainwin.App) { a.GoTrash() })
 			},
-			OpenSpace: func() {
-				go openSpaceWindow()
-			},
 			GoToFolder: func(win *mygo.Window) {
 				ensureApp(win, func(a *mainwin.App) { a.EditPath() })
 			},
@@ -657,6 +701,106 @@ func runGUI() {
 		applyMacAppMenu(eng.Config.Language)
 	}
 
+	// startupIntegrations defers the non-critical OS integrations (updater,
+	// global shortcut, tray icon, search index) until after the initial window
+	// paints its first frame. It is also the startup path for --tray-only,
+	// where no main window exists and firstFrame is nil.
+	startupIntegrations := func(firstFrame <-chan struct{}) {
+		go func() {
+			if firstFrame != nil {
+				select {
+				case <-firstFrame:
+				case <-time.After(150 * time.Millisecond):
+				}
+			}
+
+			if eng.Updater != nil && !version.IsLocalSigned() {
+				eng.Updater.SetRelaunchHandler(func() {
+					mygo.App.Relaunch()
+				})
+				eng.Updater.Start(context.Background())
+			}
+
+			tHot := time.Now()
+			if acc := effectiveGlobalShortcut(); acc != "" {
+				if err := applyGlobalShortcut(acc); err != nil {
+					log.Printf("global shortcut (%s) unavailable: %v", acc, err)
+				}
+			}
+			prof.mark("global_shortcut.register", time.Since(tHot))
+
+			// Register system tray (gracefully skipped on Linux desktops without appindicator3).
+			tTray := time.Now()
+			tr := i18n.New(cfg.Language)
+			trayIcon := renderTrayIconPNG()
+			trayQuickJump = &mygo.MenuItem{
+				Label:       tr.T("tray.quick_jump"),
+				Accelerator: effectiveGlobalShortcut(),
+				Click: func(*mygo.MenuItem, *mygo.Window) {
+					globalHotkeyCallback()
+				},
+			}
+			trayMenu := mygo.NewMenu([]*mygo.MenuItem{
+				{
+					Label: tr.T("tray.open"),
+					Click: func(*mygo.MenuItem, *mygo.Window) {
+						if cur := activeApp(); cur != nil {
+							cur.ShowWindow()
+						} else {
+							go openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
+						}
+					},
+				},
+				trayQuickJump,
+
+				mygo.Separator(),
+				{
+					Label: tr.T("tray.quit"),
+					Role:  mygo.RoleQuit,
+				},
+			})
+			t, err := mygo.NewTray(mygo.TrayOptions{
+				Icon:           trayIcon,
+				IconIsTemplate: true,
+				ToolTip:        "Sonar",
+				Menu:           trayMenu,
+			})
+			if err != nil {
+				log.Printf("system tray unavailable: %v", err)
+			} else {
+				winMu.Lock()
+				tray = t
+				winMu.Unlock()
+			}
+			prof.mark("tray.created", time.Since(tTray))
+
+			// In --tray-only mode there is no window to keep the app alive, so a
+			// failed tray would leave an invisible process holding the MCP
+			// gateway (and the single-instance lock). Exit instead.
+			winMu.Lock()
+			missingTray := tray == nil
+			winMu.Unlock()
+			if trayOnly && missingTray {
+				log.Printf("no window or system tray available; exiting")
+				mygo.App.Quit()
+				return
+			}
+
+			if eng.LocalSearchIndexSupported() {
+				eng.StartLocalSearchIndex(engine.LocalIndexOptions{
+					InitialDelay: 5 * time.Second,
+				})
+			}
+
+			startupLogPath := filepath.Join(config.DataDir(), "startup.log")
+			prof.flushToFile(startupLogPath)
+			mainwin.WarmNativePDFCacheInBackground()
+			time.AfterFunc(1200*time.Millisecond, func() {
+				prof.flushToFile(startupLogPath)
+			})
+		}()
+	}
+
 	openWindow = func(target mainwin.WindowTarget, isInitial bool) *mainwin.App {
 		if target.IsImageEditor() {
 			winMu.Lock()
@@ -680,16 +824,32 @@ func runGUI() {
 		winApp := mainwin.NewAppForWindowTargetDeferred(eng, target)
 		winApp.SetLargeDirectoryLoadHandler(memCtl.NotifyLargeDirectory)
 		winApp.EnableConfigPersistence()
+		winApp.SetMCPStatusProvider(func() mainwin.MCPGatewayStatus {
+			if mcpGateway == nil {
+				return mainwin.MCPGatewayStatus{}
+			}
+			status := mcpGateway.Status()
+			return mainwin.MCPGatewayStatus{
+				Running:          status.Running,
+				IPCAddr:          status.IPCAddr,
+				HTTPAddr:         status.HTTPAddr,
+				ConnectedClients: status.ConnectedClients,
+				Error:            status.Error,
+			}
+		})
+		winApp.SetOnMCPConfigChanged(func(cfg config.MCPConfig) {
+			if mcpGateway == nil {
+				return
+			}
+			if err := mcpGateway.ApplyConfig(cfg); err != nil {
+				log.Printf("MCP gateway reload failed: %v", err)
+			}
+		})
+		winApp.SetMCPClientOptionsProvider(func() clientcfg.Options {
+			return clientcfg.Options{BinaryPath: sonarExecutablePath()}
+		})
 		winApp.SetOpenWindowHandler(func(next mainwin.WindowTarget) {
 			go openWindow(next, false)
-		})
-		winApp.SetOpenSpaceWindowHandler(func() {
-			go openSpaceWindow()
-		})
-		winApp.SetSpaceAlreadyStagedHandler(func() {
-			if spaceHUD != nil {
-				spaceHUD.NotifyAlreadyStaged()
-			}
 		})
 		winApp.SetShortcutCaptureHandler(suspendShortcutCapture)
 		winApp.SetGlobalShortcutHandler(applyGlobalShortcut)
@@ -710,10 +870,6 @@ func runGUI() {
 			applyMacAppMenu(eng.Config.Language)
 			applyJumpListTasks(eng.Config.Language)
 			updateTrayQuickJumpAccelerator(effectiveGlobalShortcut())
-			if spaceHUD != nil {
-				spaceHUD.SetLanguage(eng.Config.Language)
-				spaceHUD.SetEnabled(eng.Config.SpaceNotchEnabled)
-			}
 		})
 
 		firstFrameCh := make(chan struct{})
@@ -759,9 +915,6 @@ func runGUI() {
 		winMu.Lock()
 		openApps = append(openApps, winApp)
 		appsByWindow[win] = winApp
-		if target.IsSpace() {
-			spaceWindow = winApp
-		}
 		winMu.Unlock()
 
 		win.OnClose(func(e *mygo.CloseEvent) {
@@ -772,9 +925,6 @@ func runGUI() {
 			winApp.Close()
 			winMu.Lock()
 			delete(appsByWindow, win)
-			if spaceWindow == winApp {
-				spaceWindow = nil
-			}
 			for i, existing := range openApps {
 				if existing == winApp {
 					openApps = append(openApps[:i], openApps[i+1:]...)
@@ -800,107 +950,13 @@ func runGUI() {
 		})
 
 		if isInitial {
-			// Defer non-critical OS integrations (updater, global shortcut, tray icon) until
-			// after the initial window paints its first frame so launch never stalls behind them.
-			go func() {
-				select {
-				case <-firstFrameCh:
-				case <-time.After(150 * time.Millisecond):
-				}
-
-				if eng.Updater != nil && !version.IsLocalSigned() {
-					eng.Updater.SetRelaunchHandler(func() {
-						mygo.App.Relaunch()
-					})
-					eng.Updater.Start(context.Background())
-				}
-
-				tHot := time.Now()
-				if acc := effectiveGlobalShortcut(); acc != "" {
-					if err := applyGlobalShortcut(acc); err != nil {
-						log.Printf("global shortcut (%s) unavailable: %v", acc, err)
-					}
-				}
-				prof.mark("global_shortcut.register", time.Since(tHot))
-
-				// Register system tray (gracefully skipped on Linux desktops without appindicator3).
-				tTray := time.Now()
-				tr := i18n.New(cfg.Language)
-				trayIcon := renderTrayIconPNG()
-				trayQuickJump = &mygo.MenuItem{
-					Label:       tr.T("tray.quick_jump"),
-					Accelerator: effectiveGlobalShortcut(),
-					Click: func(*mygo.MenuItem, *mygo.Window) {
-						globalHotkeyCallback()
-					},
-				}
-				trayMenu := mygo.NewMenu([]*mygo.MenuItem{
-					{
-						Label: tr.T("tray.open"),
-						Click: func(*mygo.MenuItem, *mygo.Window) {
-							if cur := activeApp(); cur != nil {
-								cur.ShowWindow()
-							} else {
-								go openWindow(mainwin.NewDirectoryWindowTarget(provider.LocalHostID, startDir), false)
-							}
-						},
-					},
-					trayQuickJump,
-
-					mygo.Separator(),
-					{
-						Label: tr.T("tray.quit"),
-						Role:  mygo.RoleQuit,
-					},
-				})
-				t, err := mygo.NewTray(mygo.TrayOptions{
-					Icon:           trayIcon,
-					IconIsTemplate: true,
-					ToolTip:        "Sonar",
-					Menu:           trayMenu,
-				})
-				if err != nil {
-					log.Printf("system tray unavailable: %v", err)
-				} else {
-					winMu.Lock()
-					tray = t
-					winMu.Unlock()
-				}
-				markTrayReady()
-				prof.mark("tray.created", time.Since(tTray))
-
-				if eng.LocalSearchIndexSupported() {
-					eng.StartLocalSearchIndex(engine.LocalIndexOptions{
-						InitialDelay: 5 * time.Second,
-					})
-				}
-
-				startupLogPath := filepath.Join(config.DataDir(), "startup.log")
-				prof.flushToFile(startupLogPath)
-				time.AfterFunc(1200*time.Millisecond, func() {
-					prof.flushToFile(startupLogPath)
-				})
-			}()
+			startupIntegrations(firstFrameCh)
 		}
 
 		return winApp
 	}
 
-	openSpaceWindow = func() *mainwin.App {
-		winMu.Lock()
-		existing := spaceWindow
-		winMu.Unlock()
-		if existing != nil {
-			existing.ShowSpaceView()
-			return existing
-		}
-		return openWindow(mainwin.NewSpaceWindowTarget(), false)
-	}
-
 	defer func() {
-		if spaceHUD != nil {
-			spaceHUD.Close()
-		}
 		winMu.Lock()
 		remaining := append([]*mainwin.App(nil), openApps...)
 		openApps = nil
@@ -1094,6 +1150,16 @@ func runGUI() {
 		if engErr != nil {
 			log.Fatalf("failed to initialize engine: %v", engErr)
 		}
+		gwOpts := mcpgw.GatewayOptions{}
+		if dataDirOverride != "" {
+			gwOpts.DataDir = dataDirOverride
+		}
+		mcpGateway = mcpgw.NewGateway(eng, gwOpts)
+		if eng.Config.MCP.Enabled {
+			if err := mcpGateway.Start(); err != nil {
+				log.Printf("MCP gateway start failed: %v", err)
+			}
+		}
 
 		pendingOpenMu.Lock()
 		earlyOpenPaths := append([]string(nil), pendingOpenPaths...)
@@ -1118,7 +1184,10 @@ func runGUI() {
 			}
 		}
 
-		firstApp := openWindow(initialTarget, true)
+		var firstApp *mainwin.App
+		if !trayOnly {
+			firstApp = openWindow(initialTarget, true)
+		}
 		pendingOpenMu.Lock()
 		routeReady = true
 		latePaths := append([]string(nil), pendingOpenPaths...)
@@ -1131,6 +1200,9 @@ func runGUI() {
 		winMu.Lock()
 		initialReady = true
 		winMu.Unlock()
+		if trayOnly {
+			startupIntegrations(nil)
+		}
 		if firstApp != nil {
 			for _, target := range remainingTargets {
 				firstApp.OpenLocalPath(target.Path)
@@ -1138,29 +1210,6 @@ func runGUI() {
 			if len(latePaths) > 0 {
 				enqueueOpenPaths(latePaths)
 			}
-		}
-		if runtime.GOOS == "darwin" && eng.Space != nil {
-			go func() {
-				// Wait for the system tray so spaceHUD can use a borderless MyGoFlyout
-				// NSPanel (no NSWindowStyleMaskTitled gray rounded bezel on macOS 26/27).
-				select {
-				case <-trayReady:
-				case <-time.After(3 * time.Second):
-				}
-				winMu.Lock()
-				t := tray
-				hud := spacehud.New(spacehud.Options{
-					Service:         eng.Space,
-					Language:        eng.Config.Language,
-					Tray:            t,
-					SonarDragFormat: mainwin.SonarDragFormatString(),
-					DecodeSonarDrag: mainwin.DecodeSonarDragRefs,
-				})
-				hud.SetEnabled(eng.Config.SpaceNotchEnabled)
-				spaceHUD = hud
-				winMu.Unlock()
-				hud.Start()
-			}()
 		}
 		applyMacAppMenu(cfg.Language)
 		applyJumpListTasks(cfg.Language)
@@ -1637,5 +1686,7 @@ Usage:
   sonar search [--in dir] <q> Search the system/path index or scan a specific directory
   sonar daemon [flags]       Run headless mTLS remote host daemon (--listen, --name, --pair, --index, --index-root)
   sonar daemon --connect     Run a Sonar Connect relay host (--relay, --host-secret-file, --index, --index-root)
-  sonar connect clients ...  List or revoke paired Sonar Connect clients while the host is stopped`
+  sonar connect clients ...  List or revoke paired Sonar Connect clients while the host is stopped
+  sonar mcp [flags]          Serve the MCP Safe File Gateway over stdio (--when-closed=launch|headless|error)
+  sonar mount ...            Native disk mount helper (mount / unmount / list / doctor)`
 }

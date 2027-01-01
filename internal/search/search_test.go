@@ -27,6 +27,10 @@ func TestParseQueryPrefixes(t *testing.T) {
 		{`#"客户 发票" invoice`, ModeTag, "客户 发票", true, "", "invoice"},
 		{"?architecture", ModeContent, "", false, "", "architecture"},
 		{"@nas backup", ModeHost, "", false, "nas", "backup"},
+		{"$ echo hi", ModeCommand, "", false, "", "echo hi"},
+		{"  $ ls -la /tmp #1", ModeCommand, "", false, "", "ls -la /tmp #1"},
+		{"$", ModeCommand, "", false, "", ""},
+		{"$ git status @origin", ModeCommand, "", false, "", "git status @origin"},
 	}
 	for _, tc := range cases {
 		pq := ParseQuery(tc.raw)

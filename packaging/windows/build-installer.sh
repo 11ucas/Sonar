@@ -42,7 +42,7 @@ rm -rf "${STAGE}"
 mkdir -p "${STAGE}"
 
 if [[ -n "${SONAR_WINDOWS_BINARIES_DIR:-}" ]]; then
-  for name in sonar.exe sonar-cli.exe; do
+  for name in sonar.exe sonar-cli.exe sonar-mount.exe; do
     if [[ ! -f "${SONAR_WINDOWS_BINARIES_DIR}/${name}" ]]; then
       echo "Missing prebuilt binary: ${SONAR_WINDOWS_BINARIES_DIR}/${name}" >&2
       exit 1

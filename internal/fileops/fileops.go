@@ -56,6 +56,7 @@ type Manager struct {
 	compressInFlight map[string]bool
 	trashRecorder    func(ctx context.Context, originalPath, trashedPath string)
 	trashForgetter   func(ctx context.Context, trashedPaths []string)
+	opRecorder       OperationRecorder
 
 	jobMu        sync.Mutex
 	jobs         map[string]*localJob
@@ -135,34 +136,58 @@ func (m *Manager) CanUndo() bool {
 }
 
 func (m *Manager) Rename(ctx context.Context, hostID provider.HostID, oldPath, newPath string) error {
+	return m.renameOperation(ctx, hostID, oldPath, newPath, OperationActionRename, "Rename "+filepath.Base(oldPath))
+}
+
+func (m *Manager) Move(ctx context.Context, hostID provider.HostID, srcPath, dstDir string) (string, error) {
+	dstPath := filepath.Join(dstDir, filepath.Base(srcPath))
+	if err := m.renameOperation(ctx, hostID, srcPath, dstPath, OperationActionMove, "Move "+filepath.Base(srcPath)); err != nil {
+		return "", err
+	}
+	return dstPath, nil
+}
+
+func (m *Manager) renameOperation(ctx context.Context, hostID provider.HostID, oldPath, newPath, action, label string) error {
 	p, ok := m.reg.Get(hostID)
 	if !ok {
 		return fmt.Errorf("unknown host: %s", hostID)
 	}
+	ev := OperationEvent{
+		Action:  action,
+		HostID:  hostID,
+		Path:    newPath,
+		SrcPath: oldPath,
+		DstPath: newPath,
+		Label:   label,
+		Meta: map[string]any{
+			"src_path": oldPath,
+			"dst_path": newPath,
+		},
+	}
 	if oldPath != newPath {
 		if _, err := p.Stat(ctx, newPath); err == nil {
+			ev.Result = "failed"
+			ev.Reason = provider.ErrConflict.Error()
+			m.recordOperation(ctx, ev)
 			return provider.ErrConflict
 		}
 	}
 	if err := p.Rename(ctx, oldPath, newPath); err != nil {
+		ev.Result = "failed"
+		ev.Reason = err.Error()
+		m.recordOperation(ctx, ev)
 		return err
 	}
+	ev.Result = "success"
+	m.recordOperation(ctx, ev)
 	m.pushUndo(undoItem{
 		kind:   opRename,
 		hostID: hostID,
 		src:    oldPath,
 		dst:    newPath,
-		label:  "Rename " + filepath.Base(oldPath),
+		label:  label,
 	})
 	return nil
-}
-
-func (m *Manager) Move(ctx context.Context, hostID provider.HostID, srcPath, dstDir string) (string, error) {
-	dstPath := filepath.Join(dstDir, filepath.Base(srcPath))
-	if err := m.Rename(ctx, hostID, srcPath, dstPath); err != nil {
-		return "", err
-	}
-	return dstPath, nil
 }
 
 func (m *Manager) Copy(ctx context.Context, hostID provider.HostID, srcPath, dstPath string) error {
@@ -170,15 +195,40 @@ func (m *Manager) Copy(ctx context.Context, hostID provider.HostID, srcPath, dst
 	if !ok {
 		return fmt.Errorf("unknown host: %s", hostID)
 	}
+	ev := OperationEvent{
+		Action:  OperationActionCopy,
+		HostID:  hostID,
+		Path:    dstPath,
+		SrcPath: srcPath,
+		DstPath: dstPath,
+		Label:   "Copy " + filepath.Base(srcPath),
+		Meta: map[string]any{
+			"src_path": srcPath,
+			"dst_path": dstPath,
+		},
+	}
+	if _, err := p.Stat(ctx, dstPath); err == nil {
+		ev.Action = OperationActionOverwrite
+		ev.Meta["overwritten"] = true
+		ev.Meta["overwrite_op"] = "copy"
+		if err := m.prepareOperation(ctx, &ev); err != nil {
+			return err
+		}
+	}
 	if err := p.Copy(ctx, srcPath, dstPath); err != nil {
+		ev.Result = "failed"
+		ev.Reason = err.Error()
+		m.recordOperation(ctx, ev)
 		return err
 	}
+	ev.Result = "success"
+	m.recordOperation(ctx, ev)
 	m.pushUndo(undoItem{
 		kind:   opCopy,
 		hostID: hostID,
 		src:    srcPath,
 		dst:    dstPath,
-		label:  "Copy " + filepath.Base(srcPath),
+		label:  ev.Label,
 	})
 	return nil
 }
@@ -197,18 +247,53 @@ func (m *Manager) CrossHostCopy(ctx context.Context, srcHost provider.HostID, sr
 	if !ok {
 		return fmt.Errorf("unknown destination host: %s", dstHost)
 	}
+	label := fmt.Sprintf("Transfer %s -> @%s", filepath.Base(srcPath), dstHost)
+	ev := OperationEvent{
+		Action:  OperationActionCopy,
+		HostID:  dstHost,
+		Path:    dstPath,
+		SrcPath: srcPath,
+		DstPath: dstPath,
+		Label:   label,
+		Meta: map[string]any{
+			"src_path": srcPath,
+			"dst_path": dstPath,
+		},
+	}
 	if sp.Capabilities().AndroidShare || dp.Capabilities().AndroidShare {
-		return m.TransferSharedFile(ctx, srcHost, srcPath, dstHost, dstPath, nil)
+		err := m.TransferSharedFile(ctx, srcHost, srcPath, dstHost, dstPath, nil)
+		if err != nil {
+			ev.Result = "failed"
+			ev.Reason = err.Error()
+			m.recordOperation(ctx, ev)
+			return err
+		}
+		ev.Result = "success"
+		m.recordOperation(ctx, ev)
+		return nil
+	}
+	if _, err := dp.Stat(ctx, dstPath); err == nil {
+		ev.Action = OperationActionOverwrite
+		ev.Meta["overwritten"] = true
+		ev.Meta["overwrite_op"] = "copy"
+		if err := m.prepareOperation(ctx, &ev); err != nil {
+			return err
+		}
 	}
 	if err := streamCopyRecursive(ctx, sp, srcPath, dp, dstPath); err != nil {
+		ev.Result = "failed"
+		ev.Reason = err.Error()
+		m.recordOperation(ctx, ev)
 		return err
 	}
+	ev.Result = "success"
+	m.recordOperation(ctx, ev)
 	m.pushUndo(undoItem{
 		kind:   opCopy,
 		hostID: dstHost,
 		src:    srcPath,
 		dst:    dstPath,
-		label:  fmt.Sprintf("Transfer %s -> @%s", filepath.Base(srcPath), dstHost),
+		label:  label,
 	})
 	return nil
 }
@@ -271,14 +356,30 @@ func (m *Manager) Mkdir(ctx context.Context, hostID provider.HostID, dirPath str
 	if !ok {
 		return fmt.Errorf("unknown host: %s", hostID)
 	}
+	label := "New folder " + filepath.Base(dirPath)
+	ev := OperationEvent{
+		Action:  OperationActionMkdir,
+		HostID:  hostID,
+		Path:    dirPath,
+		DstPath: dirPath,
+		Label:   label,
+		Meta: map[string]any{
+			"dst_path": dirPath,
+		},
+	}
 	if err := p.Mkdir(ctx, dirPath); err != nil {
+		ev.Result = "failed"
+		ev.Reason = err.Error()
+		m.recordOperation(ctx, ev)
 		return err
 	}
+	ev.Result = "success"
+	m.recordOperation(ctx, ev)
 	m.pushUndo(undoItem{
 		kind:   opMkdir,
 		hostID: hostID,
 		dst:    dirPath,
-		label:  "New folder " + filepath.Base(dirPath),
+		label:  label,
 	})
 	return nil
 }
@@ -288,15 +389,72 @@ func (m *Manager) CreateFile(ctx context.Context, hostID provider.HostID, filePa
 	if !ok {
 		return fmt.Errorf("unknown host: %s", hostID)
 	}
+	label := "New file " + filepath.Base(filePath)
+	ev := OperationEvent{
+		Action:  OperationActionCreateFile,
+		HostID:  hostID,
+		Path:    filePath,
+		DstPath: filePath,
+		Label:   label,
+		Meta: map[string]any{
+			"dst_path": filePath,
+		},
+	}
+	if _, err := p.Stat(ctx, filePath); err == nil {
+		ev.Action = OperationActionOverwrite
+		ev.Meta["overwritten"] = true
+		ev.Meta["overwrite_op"] = "write"
+		if err := m.prepareOperation(ctx, &ev); err != nil {
+			return err
+		}
+	}
 	if err := p.WriteFile(ctx, filePath, bytes.NewReader(nil), time.Time{}); err != nil {
+		ev.Result = "failed"
+		ev.Reason = err.Error()
+		m.recordOperation(ctx, ev)
 		return err
 	}
+	ev.Result = "success"
+	m.recordOperation(ctx, ev)
 	m.pushUndo(undoItem{
 		kind:   opCopy, // undo deletes the newly created file
 		hostID: hostID,
 		dst:    filePath,
-		label:  "New file " + filepath.Base(filePath),
+		label:  label,
 	})
+	return nil
+}
+
+// DeletePermanent removes path without moving it to Trash. The operation
+// recorder is offered a chance to snapshot the item first so the deletion can
+// still be rolled back while backups are retained; hosts that cannot snapshot
+// are recorded as explicitly non-undoable.
+func (m *Manager) DeletePermanent(ctx context.Context, hostID provider.HostID, path string) error {
+	p, ok := m.reg.Get(hostID)
+	if !ok {
+		return fmt.Errorf("unknown host: %s", hostID)
+	}
+	ev := OperationEvent{
+		Action:  OperationActionDeletePermanent,
+		HostID:  hostID,
+		Path:    path,
+		SrcPath: path,
+		Label:   "Delete " + filepath.Base(path),
+		Meta: map[string]any{
+			"src_path": path,
+		},
+	}
+	if err := m.prepareOperation(ctx, &ev); err != nil {
+		return err
+	}
+	if err := p.DeletePermanent(ctx, path); err != nil {
+		ev.Result = "failed"
+		ev.Reason = err.Error()
+		m.recordOperation(ctx, ev)
+		return err
+	}
+	ev.Result = "success"
+	m.recordOperation(ctx, ev)
 	return nil
 }
 
@@ -305,10 +463,30 @@ func (m *Manager) Trash(ctx context.Context, hostID provider.HostID, path string
 	if !ok {
 		return fmt.Errorf("unknown host: %s", hostID)
 	}
+	label := "Trash " + filepath.Base(path)
+	ev := OperationEvent{
+		Action:  OperationActionTrash,
+		HostID:  hostID,
+		Path:    path,
+		SrcPath: path,
+		Label:   label,
+		Meta: map[string]any{
+			"src_path": path,
+		},
+	}
 	trashedPath, err := p.MoveToTrash(ctx, path)
 	if err != nil {
+		ev.Result = "failed"
+		ev.Reason = err.Error()
+		m.recordOperation(ctx, ev)
 		return err
 	}
+	if trashedPath != "" {
+		ev.Meta["trashed_path"] = trashedPath
+		ev.Meta["dst_path"] = trashedPath
+	}
+	ev.Result = "success"
+	m.recordOperation(ctx, ev)
 	if trashedPath != "" {
 		m.recordTrash(ctx, path, trashedPath)
 		m.pushUndo(undoItem{
@@ -316,7 +494,7 @@ func (m *Manager) Trash(ctx context.Context, hostID provider.HostID, path string
 			hostID: hostID,
 			src:    path,
 			dst:    trashedPath,
-			label:  "Trash " + filepath.Base(path),
+			label:  label,
 		})
 	}
 	return nil
@@ -337,18 +515,37 @@ func (m *Manager) BatchTrash(ctx context.Context, hostID provider.HostID, paths 
 	if !ok {
 		return 0, fmt.Errorf("unknown host: %s", hostID)
 	}
+	batchID := newOperationBatchID()
 	var moved []MovePair
 	var trashedPaths []string
 	for _, src := range paths {
+		ev := OperationEvent{
+			Action:  OperationActionTrash,
+			HostID:  hostID,
+			Path:    src,
+			SrcPath: src,
+			BatchID: batchID,
+			Label:   "Trash " + filepath.Base(src),
+			Meta: map[string]any{
+				"src_path": src,
+			},
+		}
 		trashedPath, err := p.MoveToTrash(ctx, src)
 		if err != nil {
+			ev.Result = "failed"
+			ev.Reason = err.Error()
+			m.recordOperation(ctx, ev)
 			return len(moved), err
 		}
 		if trashedPath != "" {
+			ev.Meta["trashed_path"] = trashedPath
+			ev.Meta["dst_path"] = trashedPath
 			m.recordTrash(ctx, src, trashedPath)
 			moved = append(moved, MovePair{Src: src, Dst: trashedPath})
 			trashedPaths = append(trashedPaths, trashedPath)
 		}
+		ev.Result = "success"
+		m.recordOperation(ctx, ev)
 	}
 	if len(moved) > 0 {
 		m.pushUndo(undoItem{
@@ -370,10 +567,22 @@ func (m *Manager) BatchMove(ctx context.Context, hostID provider.HostID, pairs [
 	if !ok {
 		return 0, fmt.Errorf("unknown host: %s", hostID)
 	}
+	batchID := newOperationBatchID()
 	var done []MovePair
 	var replaced []MovePair
 	createdDirSet := make(map[string]struct{})
 	var createdDirs []string
+	var events []*OperationEvent
+	recordRolledBack := func(reason string) {
+		for _, ev := range events {
+			if ev.Result != "" {
+				continue
+			}
+			ev.Result = "failed"
+			ev.Reason = reason
+			m.recordOperation(ctx, *ev)
+		}
+	}
 
 	rollback := func() {
 		for i := len(done) - 1; i >= 0; i-- {
@@ -392,11 +601,26 @@ func (m *Manager) BatchMove(ctx context.Context, hostID provider.HostID, pairs [
 	}
 
 	for _, pair := range pairs {
+		ev := &OperationEvent{
+			Action:  OperationActionMove,
+			HostID:  hostID,
+			Path:    pair.Dst,
+			SrcPath: pair.Src,
+			DstPath: pair.Dst,
+			BatchID: batchID,
+			Label:   label,
+			Meta: map[string]any{
+				"src_path": pair.Src,
+				"dst_path": pair.Dst,
+			},
+		}
+		events = append(events, ev)
 		dstDir := filepath.Dir(pair.Dst)
 		if _, seen := createdDirSet[dstDir]; !seen {
 			if _, statErr := p.Stat(ctx, dstDir); statErr != nil {
 				if err := p.Mkdir(ctx, dstDir); err != nil {
 					rollback()
+					recordRolledBack(err.Error())
 					return 0, err
 				}
 				createdDirSet[dstDir] = struct{}{}
@@ -405,18 +629,29 @@ func (m *Manager) BatchMove(ctx context.Context, hostID provider.HostID, pairs [
 		}
 		if pair.Overwrite {
 			if _, statErr := p.Stat(ctx, pair.Dst); statErr == nil {
+				ev.Action = OperationActionOverwrite
+				ev.Meta["overwritten"] = true
+				ev.Meta["overwrite_op"] = "move"
+				if err := m.prepareOperation(ctx, ev); err != nil {
+					rollback()
+					recordRolledBack(err.Error())
+					return 0, err
+				}
 				trashedPath, trashErr := p.MoveToTrash(ctx, pair.Dst)
 				if trashErr != nil {
 					rollback()
+					recordRolledBack(trashErr.Error())
 					return 0, trashErr
 				}
 				if trashedPath != "" {
+					ev.Meta["trashed_path"] = trashedPath
 					replaced = append(replaced, MovePair{Src: pair.Dst, Dst: trashedPath})
 				}
 			}
 		}
 		if err := p.Rename(ctx, pair.Src, pair.Dst); err != nil {
 			rollback()
+			recordRolledBack(err.Error())
 			return 0, err
 		}
 		done = append(done, pair)
@@ -431,6 +666,16 @@ func (m *Manager) BatchMove(ctx context.Context, hostID provider.HostID, pairs [
 		}
 		if label == "" {
 			label = fmt.Sprintf("Move %d files", len(done))
+		}
+		for _, ev := range events {
+			if ev.Label == "" {
+				ev.Label = label
+			}
+			if len(createdDirs) > 0 {
+				ev.Meta["created_dirs"] = append([]string(nil), createdDirs...)
+			}
+			ev.Result = "success"
+			m.recordOperation(ctx, *ev)
 		}
 		m.pushUndo(undoItem{
 			kind:         opBatchMove,

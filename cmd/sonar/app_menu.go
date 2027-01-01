@@ -51,7 +51,6 @@ type macMenuActions struct {
 	GoLocalDir           func(win *mygo.Window, dir string)
 	GoICloudDrive        func(win *mygo.Window)
 	GoTrash              func(win *mygo.Window)
-	OpenSpace            func()
 	GoToFolder           func(win *mygo.Window)
 	ConnectServer        func(win *mygo.Window)
 	ShowShortcuts        func(win *mygo.Window)
@@ -91,7 +90,7 @@ func safeMenuAccelerator(km *shortcut.Keymap, actionID string) string {
 	if !hasPrimaryMod {
 		return ""
 	}
-	onlyPrimary := b.Mods & ^(shortcut.ModCmdOrCtrl | shortcut.ModCmd) == 0
+	onlyPrimary := b.Mods & ^(shortcut.ModCmdOrCtrl|shortcut.ModCmd) == 0
 	if onlyPrimary {
 		switch b.Key {
 		case ui.KeyBackspace, ui.KeyDelete, ui.KeyEnter, ui.KeySpace, ui.KeyEscape,
@@ -565,10 +564,6 @@ func buildMacMenuTemplate(norm string, km *shortcut.Keymap, state mainwin.MenuSt
 					Label: tr.T("appmenu.trash"),
 					Click: invokeMenuWin(acts.GoTrash),
 				},
-				{
-					Label: tr.T("appmenu.space"),
-					Click: invokeMenu(acts.OpenSpace),
-				},
 				mygo.Separator(),
 				{
 					Label:       tr.T("appmenu.go_to_folder"),
@@ -587,11 +582,6 @@ func buildMacMenuTemplate(norm string, km *shortcut.Keymap, state mainwin.MenuSt
 			Submenu: []*mygo.MenuItem{
 				{Role: mygo.RoleMinimize},
 				{Role: mygo.RoleZoom},
-				mygo.Separator(),
-				{
-					Label: tr.T("appmenu.sonar_space"),
-					Click: invokeMenu(acts.OpenSpace),
-				},
 				mygo.Separator(),
 				{Role: mygo.RoleFront},
 			},

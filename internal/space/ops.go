@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/transfer"
 )
@@ -17,9 +16,8 @@ import (
 type BatchAction string
 
 const (
-	ActionCopy   BatchAction = "copy"
-	ActionMove   BatchAction = "move"
-	ActionDelete BatchAction = "delete"
+	ActionCopy BatchAction = "copy"
+	ActionMove BatchAction = "move"
 )
 
 // ItemResult is the outcome of one selected item in a batch operation.
@@ -58,17 +56,16 @@ func (r BatchResult) FailedCount() int {
 	return n
 }
 
-// Ops runs mixed-host operations for staged items.
+// Ops runs mixed-host move operations for staged items.
 type Ops struct {
 	svc       *Service
 	reg       *provider.Registry
-	fops      *fileops.Manager
 	transfers *transfer.Manager
 }
 
 // NewOps creates the batch operation runner.
-func NewOps(svc *Service, reg *provider.Registry, fops *fileops.Manager, transfers *transfer.Manager) *Ops {
-	return &Ops{svc: svc, reg: reg, fops: fops, transfers: transfers}
+func NewOps(svc *Service, reg *provider.Registry, transfers *transfer.Manager) *Ops {
+	return &Ops{svc: svc, reg: reg, transfers: transfers}
 }
 
 type plannedItem struct {
@@ -77,14 +74,6 @@ type plannedItem struct {
 	destPath string
 	skip     bool
 	skipMsg  string
-}
-
-func handledNames(items []Item) map[string]bool {
-	out := map[string]bool{}
-	for _, it := range items {
-		out[it.ID] = true
-	}
-	return out
 }
 
 func joinDest(dp provider.FileProvider, dir, name string, isDir bool) (string, error) {
@@ -120,13 +109,39 @@ func splitNameExt(name string, isDir bool) (string, string) {
 	return strings.TrimSuffix(name, ext), ext
 }
 
-// planCopies computes destination paths and resolves conflicts across every
-// source host in the batch before anything is written.
-func (o *Ops) planCopies(ctx context.Context, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy) ([]plannedItem, error) {
-	return o.planCopiesWithPolicies(ctx, items, destHost, destDir, policy, nil)
+func baseNameOfPath(p string) string {
+	p = strings.TrimRight(p, "/\\")
+	if i := strings.LastIndexAny(p, "/\\"); i >= 0 {
+		return p[i+1:]
+	}
+	return p
 }
 
-func (o *Ops) planCopiesWithPolicies(ctx context.Context, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy, perSource map[string]transfer.ConflictPolicy) ([]plannedItem, error) {
+// topLevelItems drops items that are inside another selected directory on the same host.
+func topLevelItems(items []Item) []Item {
+	out := make([]Item, 0, len(items))
+	for i, it := range items {
+		nested := false
+		for j, other := range items {
+			if i == j || other.HostID != it.HostID || !other.IsDir {
+				continue
+			}
+			prefix := strings.TrimRight(other.Path, "/\\")
+			if prefix != "" && (strings.HasPrefix(it.Path, prefix+"/") || strings.HasPrefix(it.Path, prefix+`\`)) {
+				nested = true
+				break
+			}
+		}
+		if !nested {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// planMoves computes destination paths and resolves conflicts across every
+// source host in the batch before anything is written.
+func (o *Ops) planItemsWithPolicies(ctx context.Context, action BatchAction, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy, perSource map[string]transfer.ConflictPolicy) ([]plannedItem, error) {
 	dp, ok := o.reg.Get(destHost)
 	if !ok {
 		return nil, fmt.Errorf("destination host not found: %s", destHost)
@@ -156,6 +171,13 @@ func (o *Ops) planCopiesWithPolicies(ctx context.Context, items []Item, destHost
 			baseName = baseNameOfPath(it.Path)
 		}
 		stem, ext := splitNameExt(baseName, it.IsDir)
+		if action == ActionMove && it.HostID == destHost {
+			if dest, err := joinDest(dp, destDir, baseName, it.IsDir); err == nil && dest == it.Path {
+				p.destName, p.destPath = baseName, dest
+				out = append(out, p)
+				continue
+			}
+		}
 		tryName := func(name string) (string, bool) {
 			dest, err := joinDest(dp, destDir, name, it.IsDir)
 			if err != nil {
@@ -219,14 +241,6 @@ func (o *Ops) planCopiesWithPolicies(ctx context.Context, items []Item, destHost
 	return out, nil
 }
 
-func baseNameOfPath(p string) string {
-	p = strings.TrimRight(p, "/\\")
-	if i := strings.LastIndexAny(p, "/\\"); i >= 0 {
-		return p[i+1:]
-	}
-	return p
-}
-
 // CopyItems copies items to destDir on destHost. It supports items from any
 // number of hosts in one call and leaves staged items untouched.
 func (o *Ops) CopyItems(ctx context.Context, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy) (BatchResult, error) {
@@ -241,7 +255,7 @@ func (o *Ops) CopyItemsWithPolicies(ctx context.Context, items []Item, destHost 
 
 // MoveItems moves items to destDir on destHost. Same-host items are renamed;
 // cross-host items are copied, verified, and then removed from the source.
-// Successful items are taken out of Sonar Space.
+// Successful items are taken out of the staging area.
 func (o *Ops) MoveItems(ctx context.Context, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy) (BatchResult, error) {
 	return o.copyOrMove(ctx, ActionMove, items, destHost, destDir, policy, nil)
 }
@@ -251,8 +265,82 @@ func (o *Ops) MoveItemsWithPolicies(ctx context.Context, items []Item, destHost 
 	return o.copyOrMove(ctx, ActionMove, items, destHost, destDir, policy, perSource)
 }
 
+func (o *Ops) copyOrMove(ctx context.Context, action BatchAction, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy, perSource map[string]transfer.ConflictPolicy) (BatchResult, error) {
+	res := BatchResult{Action: action}
+	if o == nil || o.svc == nil || o.reg == nil {
+		return res, fmt.Errorf("space operations unavailable")
+	}
+	items = topLevelItems(items)
+	if len(items) == 0 {
+		return res, nil
+	}
+	planned, err := o.planItemsWithPolicies(ctx, action, items, destHost, destDir, policy, perSource)
+	if err != nil {
+		for _, it := range items {
+			res.Items = append(res.Items, ItemResult{Item: it, Status: "failed", Error: err.Error()})
+		}
+		return res, nil
+	}
+
+	sameHost := map[provider.HostID][]plannedItem{}
+	crossHost := map[provider.HostID][]plannedItem{}
+	for _, p := range planned {
+		if p.skip {
+			continue
+		}
+		if p.item.HostID == destHost {
+			sameHost[p.item.HostID] = append(sameHost[p.item.HostID], p)
+		} else {
+			crossHost[p.item.HostID] = append(crossHost[p.item.HostID], p)
+		}
+	}
+
+	results := make([]ItemResult, len(planned))
+	index := map[string]int{}
+	for i, p := range planned {
+		index[p.item.ID] = i
+		if p.skip {
+			results[i] = ItemResult{Item: p.item, Status: "skipped", Error: p.skipMsg}
+		}
+	}
+
+	for _, group := range sameHost {
+		for _, p := range group {
+			results[index[p.item.ID]] = o.sameHostOne(ctx, action, p, destHost)
+		}
+	}
+
+	if len(crossHost) > 0 {
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		for srcHost, group := range crossHost {
+			srcHost := srcHost
+			group := group
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				gr := o.crossHostGroup(ctx, action, srcHost, destHost, destDir, group)
+				mu.Lock()
+				for _, r := range gr {
+					if idx, ok := index[r.Item.ID]; ok {
+						results[idx] = r
+					}
+				}
+				mu.Unlock()
+			}()
+		}
+		wg.Wait()
+	}
+
+	res.Items = results
+	if action == ActionMove {
+		o.afterResults(ctx, destHost, res.Items)
+	}
+	return res, nil
+}
+
 // ScanConflicts returns top-level destination collisions for items before a
-// paste/move so the UI can show the unified conflict dialog.
+// move so the UI can show the unified conflict dialog.
 func (o *Ops) ScanConflicts(ctx context.Context, items []Item, destHost provider.HostID, destDir string) ([]transfer.ConflictItem, error) {
 	if o == nil || o.reg == nil {
 		return nil, fmt.Errorf("space operations unavailable")
@@ -299,83 +387,6 @@ func (o *Ops) ScanConflicts(ctx context.Context, items []Item, destHost provider
 	return conflicts, nil
 }
 
-func (o *Ops) copyOrMove(ctx context.Context, action BatchAction, items []Item, destHost provider.HostID, destDir string, policy transfer.ConflictPolicy, perSource map[string]transfer.ConflictPolicy) (BatchResult, error) {
-	res := BatchResult{Action: action}
-	if o == nil || o.svc == nil || o.reg == nil {
-		return res, fmt.Errorf("space operations unavailable")
-	}
-	items = topLevelItems(items)
-	if len(items) == 0 {
-		return res, nil
-	}
-	planned, err := o.planCopiesWithPolicies(ctx, items, destHost, destDir, policy, perSource)
-	if err != nil {
-		for _, it := range items {
-			res.Items = append(res.Items, ItemResult{Item: it, Status: "failed", Error: err.Error()})
-		}
-		return res, nil
-	}
-
-	sameHost := map[provider.HostID][]plannedItem{}
-	crossHost := map[provider.HostID][]plannedItem{}
-
-	for _, p := range planned {
-		if p.skip {
-			res.Items = append(res.Items, ItemResult{Item: p.item, Status: "skipped", Error: p.skipMsg})
-			continue
-		}
-		if p.item.HostID == destHost {
-			sameHost[p.item.HostID] = append(sameHost[p.item.HostID], p)
-		} else {
-			crossHost[p.item.HostID] = append(crossHost[p.item.HostID], p)
-		}
-	}
-
-	results := make([]ItemResult, len(planned))
-	index := map[string]int{}
-	for i, p := range planned {
-		index[p.item.ID] = i
-		if p.skip {
-			results[i] = ItemResult{Item: p.item, Status: "skipped", Error: p.skipMsg}
-		}
-	}
-
-	// Same-host items: execute directly per item.
-	for _, group := range sameHost {
-		for _, p := range group {
-			r := o.sameHostOne(ctx, action, p, destHost)
-			results[index[p.item.ID]] = r
-		}
-	}
-
-	// Cross-host groups: one transfer task per source host.
-	if len(crossHost) > 0 {
-		var mu sync.Mutex
-		var wg sync.WaitGroup
-		for srcHost, group := range crossHost {
-			srcHost := srcHost
-			group := group
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				gr := o.crossHostGroup(ctx, action, srcHost, destHost, destDir, group)
-				mu.Lock()
-				for _, r := range gr {
-					if idx, ok := index[r.Item.ID]; ok {
-						results[idx] = r
-					}
-				}
-				mu.Unlock()
-			}()
-		}
-		wg.Wait()
-	}
-
-	res.Items = results
-	o.afterResults(ctx, action, destHost, res.Items)
-	return res, nil
-}
-
 func (o *Ops) sameHostOne(ctx context.Context, action BatchAction, p plannedItem, destHost provider.HostID) ItemResult {
 	r := ItemResult{Item: p.item, DestPath: p.destPath}
 	dp, ok := o.reg.Get(destHost)
@@ -383,12 +394,10 @@ func (o *Ops) sameHostOne(ctx context.Context, action BatchAction, p plannedItem
 		r.Status, r.Error = "failed", "destination host not found"
 		return r
 	}
-	if p.item.Path == p.destPath {
-		r.Status, r.Error = "failed", "source and destination are the same path"
+	if action == ActionMove && p.item.Path == p.destPath {
+		r.Status = "completed"
 		return r
 	}
-	// For overwrite, move any pre-existing target to trash first; restore it if
-	// the copy/move itself fails.
 	var trashedPath string
 	if _, err := dp.Stat(ctx, p.destPath); err == nil {
 		trashed, terr := dp.MoveToTrash(ctx, p.destPath)
@@ -456,7 +465,7 @@ func (o *Ops) crossHostGroup(ctx context.Context, action BatchAction, srcHost, d
 		DestDir:           destDir,
 		ConflictPolicy:    transfer.ConflictOverwrite,
 		RootNameOverrides: overrides,
-		DisplayName:       fmt.Sprintf("Sonar Space (%d)", len(group)),
+		DisplayName:       fmt.Sprintf("Staging Area (%d)", len(group)),
 		OnComplete: func(tv transfer.TaskView) {
 			select {
 			case done <- tv:
@@ -501,7 +510,6 @@ waitLoop:
 			results = append(results, r)
 			continue
 		}
-		// For moves, only delete the source after the destination copy completed.
 		if action == ActionMove {
 			cleanupErr := o.removeMovedSource(ctx, sp, p.item)
 			if cleanupErr != nil {
@@ -529,16 +537,13 @@ func (o *Ops) removeMovedSource(ctx context.Context, sp provider.FileProvider, i
 }
 
 // afterResults updates staging references based on successful operations.
-func (o *Ops) afterResults(ctx context.Context, action BatchAction, destHost provider.HostID, results []ItemResult) {
+func (o *Ops) afterResults(ctx context.Context, destHost provider.HostID, results []ItemResult) {
 	if o.svc == nil {
 		return
 	}
 	var removeIDs []string
 	for _, r := range results {
 		if r.Status != "completed" {
-			continue
-		}
-		if action != ActionMove {
 			continue
 		}
 		if r.Item.ID != "" {
@@ -557,79 +562,4 @@ func (o *Ops) afterResults(ctx context.Context, action BatchAction, destHost pro
 	if len(removeIDs) > 0 {
 		_, _ = o.svc.Remove(ctx, removeIDs)
 	}
-}
-
-// DeleteItems deletes sources (or staging-owned archive files) and removes them
-// from the staging space only when deletion succeeded.
-func (o *Ops) DeleteItems(ctx context.Context, items []Item, permanent bool) (BatchResult, error) {
-	res := BatchResult{Action: ActionDelete}
-	if o == nil || o.svc == nil || o.reg == nil {
-		return res, fmt.Errorf("space operations unavailable")
-	}
-	items = topLevelItems(items)
-	var removeIDs []string
-	var deleteRefs []Item
-	for _, it := range items {
-		if it.Kind == KindManaged {
-			// A managed archive is trashed like any real local file.
-			err := o.fops.Trash(ctx, it.HostID, it.Path)
-			if err != nil && permanent {
-				err = o.deletePermanent(ctx, it)
-			}
-			if err != nil {
-				res.Items = append(res.Items, ItemResult{Item: it, Status: "failed", Error: err.Error()})
-				continue
-			}
-			removeIDs = append(removeIDs, it.ID)
-			res.Items = append(res.Items, ItemResult{Item: it, Status: "completed"})
-			continue
-		}
-		deleteRefs = append(deleteRefs, it)
-	}
-	byHost := map[provider.HostID][]Item{}
-	for _, it := range deleteRefs {
-		byHost[it.HostID] = append(byHost[it.HostID], it)
-	}
-	for host, group := range byHost {
-		prov, ok := o.reg.Get(host)
-		if !ok {
-			for _, it := range group {
-				res.Items = append(res.Items, ItemResult{Item: it, Status: "failed", Error: "host not found"})
-			}
-			continue
-		}
-		for _, it := range group {
-			r := ItemResult{Item: it}
-			var err error
-			if permanent {
-				err = prov.DeletePermanent(ctx, it.Path)
-			} else {
-				_, err = prov.MoveToTrash(ctx, it.Path)
-				if err != nil && prov.Kind() == "s3" {
-					err = prov.DeletePermanent(ctx, it.Path)
-				}
-			}
-			if err != nil {
-				r.Status, r.Error = "failed", err.Error()
-			} else {
-				r.Status = "completed"
-				removeIDs = append(removeIDs, it.ID)
-				// Deleting a directory also invalidates staged descendants.
-				_, _ = o.svc.RemoveMatching(ctx, host, []string{it.Path}, true)
-			}
-			res.Items = append(res.Items, r)
-		}
-	}
-	if len(removeIDs) > 0 {
-		_, _ = o.svc.Remove(ctx, removeIDs)
-	}
-	return res, nil
-}
-
-func (o *Ops) deletePermanent(ctx context.Context, it Item) error {
-	prov, ok := o.reg.Get(it.HostID)
-	if !ok {
-		return fmt.Errorf("host not found: %s", it.HostID)
-	}
-	return prov.DeletePermanent(ctx, it.Path)
 }

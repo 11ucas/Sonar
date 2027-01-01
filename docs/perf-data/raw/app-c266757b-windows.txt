@@ -1,0 +1,115 @@
+binary_bytes=49267712 mib=46.99
+2026/12/31 14:23:52 [startup] +     0ms  main.start
+2026/12/31 14:23:52 [startup] +     1ms  config.Load
+2026/12/31 14:23:52 [startup] +     1ms  mygo.App.Run.enter
+2026/12/31 14:23:52 [startup] +    12ms  mygo.WhenReady
+2026/12/31 14:23:53 [startup] +    48ms  engine.store.Open          (dur=47.889ms)
+2026/12/31 14:23:53 [startup] +    52ms  engine.daemon.Identity     (dur=3.864ms)
+2026/12/31 14:23:53 [startup] +    70ms  engine.preview.NewManager  (dur=2.233ms)
+2026/12/31 14:23:53 [startup] +    70ms  engine.loadSavedRemoteHosts
+2026/12/31 14:23:53 [startup] +    71ms  engine.New.total           (dur=70.174ms)
+2026/12/31 14:23:53 [startup] +   108ms  window.created             (dur=37.614ms)
+2026/12/31 14:23:53 [startup] +   135ms  ui.initial_dir_load        (dur=27.04ms)
+2026/12/31 14:23:53 [startup] +   205ms  ui.first_frame
+neptune: virtgpu: KMD mode WDDM2 (GpuMmu)
+neptune: virtgpu: kernel context virtual (native WDDM2 submit)
+neptune: virtgpu: renderer ready (wire=0x00000002, caps=0x000000f7, max_timeline=64)
+neptune: Neptune device created successfully
+2026/12/31 14:23:53 [startup] +   300ms  global_shortcut.register   (dur=94.473ms)
+2026/12/31 14:23:53 [startup] +   304ms  tray.created               (dur=3.085ms)
+cold_sample 1 first_frame=205ms idle_ws=107.89MiB
+2026/12/31 14:23:56 [startup] +     0ms  main.start
+2026/12/31 14:23:56 [startup] +     1ms  config.Load                (dur=630µs)
+2026/12/31 14:23:56 [startup] +     1ms  mygo.App.Run.enter
+2026/12/31 14:23:56 [startup] +     7ms  mygo.WhenReady
+2026/12/31 14:23:56 [startup] +    42ms  engine.store.Open          (dur=41.143ms)
+2026/12/31 14:23:56 [startup] +    46ms  engine.daemon.Identity     (dur=4.499ms)
+2026/12/31 14:23:56 [startup] +    62ms  engine.preview.NewManager
+2026/12/31 14:23:56 [startup] +    62ms  engine.loadSavedRemoteHosts
+2026/12/31 14:23:56 [startup] +    62ms  engine.New.total           (dur=61.676ms)
+2026/12/31 14:23:56 [startup] +    90ms  window.created             (dur=28.164ms)
+2026/12/31 14:23:56 [startup] +   114ms  ui.initial_dir_load        (dur=23.092ms)
+2026/12/31 14:23:56 [startup] +   152ms  ui.first_frame
+neptune: virtgpu: KMD mode WDDM2 (GpuMmu)
+neptune: virtgpu: kernel context virtual (native WDDM2 submit)
+neptune: virtgpu: renderer ready (wire=0x00000002, caps=0x000000f7, max_timeline=64)
+neptune: Neptune device created successfully
+2026/12/31 14:23:56 [startup] +   246ms  global_shortcut.register   (dur=92.967ms)
+2026/12/31 14:23:56 [startup] +   249ms  tray.created               (dur=2.733ms)
+cold_sample 2 first_frame=152ms idle_ws=115.68MiB
+2026/12/31 14:24:02 [startup] +     0ms  main.start
+2026/12/31 14:24:02 [startup] +     1ms  config.Load                (dur=555µs)
+2026/12/31 14:24:02 [startup] +     1ms  mygo.App.Run.enter
+2026/12/31 14:24:02 [startup] +     6ms  mygo.WhenReady
+2026/12/31 14:24:02 [startup] +    67ms  engine.store.Open          (dur=66.939ms)
+2026/12/31 14:24:02 [startup] +    72ms  engine.daemon.Identity     (dur=4.357ms)
+2026/12/31 14:24:02 [startup] +    92ms  engine.preview.NewManager  (dur=1.769ms)
+2026/12/31 14:24:02 [startup] +    92ms  engine.loadSavedRemoteHosts
+2026/12/31 14:24:02 [startup] +    93ms  engine.New.total           (dur=92.613ms)
+2026/12/31 14:24:02 [startup] +   115ms  window.created             (dur=21.982ms)
+2026/12/31 14:24:02 [startup] +   139ms  ui.initial_dir_load        (dur=23.68ms)
+2026/12/31 14:24:02 [startup] +   180ms  ui.first_frame
+neptune: virtgpu: KMD mode WDDM2 (GpuMmu)
+neptune: virtgpu: kernel context virtual (native WDDM2 submit)
+neptune: virtgpu: renderer ready (wire=0x00000002, caps=0x000000f7, max_timeline=64)
+neptune: Neptune device created successfully
+2026/12/31 14:24:02 [startup] +   270ms  global_shortcut.register   (dur=89.951ms)
+2026/12/31 14:24:02 [startup] +   273ms  tray.created               (dur=2.851ms)
+cold_sample 3 first_frame=180ms idle_ws=112.25MiB
+2026/12/31 14:24:07 [startup] +     0ms  main.start
+2026/12/31 14:24:07 [startup] +     0ms  config.Load
+2026/12/31 14:24:07 [startup] +     1ms  mygo.App.Run.enter
+2026/12/31 14:24:07 [startup] +     7ms  mygo.WhenReady
+2026/12/31 14:24:07 [startup] +    36ms  engine.store.Open          (dur=35.404ms)
+2026/12/31 14:24:07 [startup] +    41ms  engine.daemon.Identity     (dur=4.089ms)
+2026/12/31 14:24:07 [startup] +    57ms  engine.preview.NewManager  (dur=2.456ms)
+2026/12/31 14:24:07 [startup] +    57ms  engine.loadSavedRemoteHosts
+2026/12/31 14:24:07 [startup] +    57ms  engine.New.total           (dur=56.652ms)
+2026/12/31 14:24:07 [startup] +    89ms  window.created             (dur=31.633ms)
+2026/12/31 14:24:07 [startup] +   151ms  ui.first_frame
+neptune: virtgpu: KMD mode WDDM2 (GpuMmu)
+neptune: virtgpu: kernel context virtual (native WDDM2 submit)
+neptune: virtgpu: renderer ready (wire=0x00000002, caps=0x000000f7, max_timeline=64)
+neptune: Neptune device created successfully
+2026/12/31 14:24:07 [startup] +   173ms  ui.initial_dir_load        (dur=83.73ms)
+2026/12/31 14:24:07 [startup] +   225ms  global_shortcut.register   (dur=74.214ms)
+2026/12/31 14:24:07 [startup] +   268ms  tray.created               (dur=43.295ms)
+open100k sample 1 ws=212.83MiB log=+   151ms  ui.first_frame | +   173ms  ui.initial_dir_load        (dur=83.73ms)
+2026/12/31 14:24:09 [startup] +     0ms  main.start
+2026/12/31 14:24:09 [startup] +     0ms  config.Load
+2026/12/31 14:24:09 [startup] +     0ms  mygo.App.Run.enter
+2026/12/31 14:24:09 [startup] +     5ms  mygo.WhenReady
+2026/12/31 14:24:09 [startup] +    36ms  engine.store.Open          (dur=36.329ms)
+2026/12/31 14:24:09 [startup] +    41ms  engine.daemon.Identity     (dur=4.425ms)
+2026/12/31 14:24:09 [startup] +    57ms  engine.preview.NewManager  (dur=1.18ms)
+2026/12/31 14:24:09 [startup] +    57ms  engine.loadSavedRemoteHosts
+2026/12/31 14:24:09 [startup] +    58ms  engine.New.total           (dur=57.615ms)
+2026/12/31 14:24:09 [startup] +    83ms  window.created             (dur=25.758ms)
+2026/12/31 14:24:09 [startup] +   149ms  ui.first_frame
+2026/12/31 14:24:09 [startup] +   163ms  ui.initial_dir_load        (dur=79.077ms)
+neptune: virtgpu: KMD mode WDDM2 (GpuMmu)
+neptune: virtgpu: kernel context virtual (native WDDM2 submit)
+neptune: virtgpu: renderer ready (wire=0x00000002, caps=0x000000f7, max_timeline=64)
+neptune: Neptune device created successfully
+2026/12/31 14:24:09 [startup] +   227ms  global_shortcut.register   (dur=78.343ms)
+2026/12/31 14:24:09 [startup] +   264ms  tray.created               (dur=37.201ms)
+open100k sample 2 ws=212.93MiB log=+   149ms  ui.first_frame | +   163ms  ui.initial_dir_load        (dur=79.077ms)
+2026/12/31 14:24:11 [startup] +     0ms  main.start
+2026/12/31 14:24:11 [startup] +     0ms  config.Load
+2026/12/31 14:24:11 [startup] +     0ms  mygo.App.Run.enter
+2026/12/31 14:24:11 [startup] +     6ms  mygo.WhenReady
+2026/12/31 14:24:11 [startup] +    46ms  engine.store.Open          (dur=45.506ms)
+2026/12/31 14:24:11 [startup] +    51ms  engine.daemon.Identity     (dur=3.936ms)
+2026/12/31 14:24:11 [startup] +    70ms  engine.preview.NewManager  (dur=2.136ms)
+2026/12/31 14:24:11 [startup] +    71ms  engine.loadSavedRemoteHosts
+2026/12/31 14:24:11 [startup] +    71ms  engine.New.total           (dur=70.344ms)
+2026/12/31 14:24:11 [startup] +    97ms  window.created             (dur=25.529ms)
+2026/12/31 14:24:11 [startup] +   159ms  ui.first_frame
+neptune: virtgpu: KMD mode WDDM2 (GpuMmu)
+neptune: virtgpu: kernel context virtual (native WDDM2 submit)
+neptune: virtgpu: renderer ready (wire=0x00000002, caps=0x000000f7, max_timeline=64)
+neptune: Neptune device created successfully
+2026/12/31 14:24:11 [startup] +   178ms  ui.initial_dir_load        (dur=80.427ms)
+2026/12/31 14:24:11 [startup] +   267ms  global_shortcut.register   (dur=107.482ms)
+2026/12/31 14:24:11 [startup] +   310ms  tray.created               (dur=42.542ms)
+open100k sample 3 ws=212.73MiB log=+   159ms  ui.first_frame | +   178ms  ui.initial_dir_load        (dur=80.427ms)

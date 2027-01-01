@@ -14,9 +14,7 @@ import (
 
 func TestDaemonListDirAddedTimeCompatibility(t *testing.T) {
 	added := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	currentEntry := provider.Entry{Name: "current"}
-	currentEntry.SetAddedTime(added)
-	current, err := json.Marshal(currentEntry)
+	current, err := json.Marshal(provider.Entry{Name: "current", Extras: provider.NewEntryExtras(provider.EntryExtras{AddedTime: added})})
 	if err != nil {
 		t.Fatal(err)
 	}

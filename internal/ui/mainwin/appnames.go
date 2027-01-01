@@ -254,11 +254,12 @@ func (a *App) entryDisplayName(ent provider.Entry) string {
 			return a.favoriteDisplayLabelForHost(ent.HostID, item)
 		}
 	}
+	lang := i18n.LangEN
+	if a.tr != nil {
+		lang = a.tr.Lang()
+	}
+
 	if ent.CloudAppDir() && ent.HostID == provider.LocalHostID && a.icloudStatus.Available {
-		lang := i18n.LangEN
-		if a.tr != nil {
-			lang = a.tr.Lang()
-		}
 		if app, ok := icloud.MatchAppContainerRoot(a.icloudStatus.MobileDocsDir, ent.Path, lang); ok && app.DisplayName != "" {
 			return app.DisplayName
 		}
@@ -269,19 +270,14 @@ func (a *App) entryDisplayName(ent provider.Entry) string {
 		if ent.Path == "" || a.appNames == nil {
 			return fallback
 		}
-		lang := i18n.LangEN
-		if a.tr != nil {
-			lang = a.tr.Lang()
-		}
-		path := ent.Path
 		key := appNameKey{
-			path:  path,
+			path:  ent.Path,
 			modNs: ent.ModTime.UnixNano(),
 			lang:  lang,
 			kind:  "macapp",
 		}
 		return a.appNames.Get(key, fallback, a.win == nil, func() string {
-			return resolveMacAppLocalizedName(path, lang)
+			return resolveMacAppLocalizedName(ent.Path, lang)
 		})
 	}
 
@@ -294,19 +290,14 @@ func (a *App) entryDisplayName(ent provider.Entry) string {
 		if ent.Path == "" || a.appNames == nil {
 			return fallback
 		}
-		lang := i18n.LangEN
-		if a.tr != nil {
-			lang = a.tr.Lang()
-		}
-		path := ent.Path
 		key := appNameKey{
-			path:  path,
+			path:  ent.Path,
 			modNs: ent.ModTime.UnixNano(),
 			lang:  lang,
 			kind:  "desktop",
 		}
 		return a.appNames.Get(key, fallback, a.win == nil, func() string {
-			data, err := readFileLimited(path, maxAppMetaFileBytes)
+			data, err := readFileLimited(ent.Path, maxAppMetaFileBytes)
 			if err != nil {
 				return ""
 			}

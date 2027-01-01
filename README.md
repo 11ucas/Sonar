@@ -7,11 +7,11 @@
 </h1>
 
 <p align="center">
-  <strong>Beyond Finder — your native file workspace across every device.</strong>
+  <strong>Beyond Finder — your native workspace for every device, cloud and AI agent.</strong>
 </p>
 
 <p align="center">
-  Go + MyGo Native GPU UI · macOS / Windows / Linux / Android · 154 ms cold start · ~137 MiB RSS · 35.7 MiB single binary
+  Go + MyGo native GPU UI · macOS / Windows / Linux · Android & iOS share endpoints · ~180 ms cold start · ~137 MiB RSS · 47.9 MiB single binary
 </p>
 
 <p align="center">
@@ -20,154 +20,184 @@
 
 <p align="center">
   <a href="https://mysonar.app/">Website</a> ·
+  <a href="https://mysonar.app/features/">All features</a> ·
   <a href="https://github.com/11ucas/Sonar/releases">Download</a> ·
   <a href="https://mysonar.app/alpha/">Alpha builds</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
+  <a href="https://mysonar.app/mcp">MCP Gateway</a> ·
+  <a href="CHANGELOG.en.md">Changelog</a> · <a href="CHANGELOG.md">简体中文</a>
 </p>
 
 <p align="center">
-  <img src="docs/readme/en/hero.gif" alt="Sonar desktop app in action" width="960" />
+  <img src="docs/readme/en/v1-hero.jpg" alt="Sonar workspace with Locations & Devices and native Markdown preview" width="960" />
 </p>
 
 ## Why Sonar?
 
-Your files are scattered across a laptop, a Windows desktop, a NAS, Linux servers, cloud object storage and your phone — forcing you to jump between Finder, Explorer, SSH terminals, SFTP clients, cloud consoles and heavy editors just to move a file or edit two lines of config.
+Your files are scattered across laptops, servers, NAS boxes, cloud buckets, phones and AI tools. Sonar brings them into **one fast, native window**: smooth and consistent on every desktop, with multi-device access, all-native preview and editing, undoable operations, a safe MCP file gateway for AI clients and native OS mounting for S3 / Connect storage.
 
-**Sonar brings them all into one native GPU window**: lightweight and consistent across platforms, with free split panes, in-place previews and editing, and millisecond global search via `Cmd/Ctrl+K`.
+The desktop app is rendered natively with Go and [MyGo](https://mygo.run/zh) — no Electron, no Chromium. Android and iOS share endpoints reuse one Go core, so credentials, permissions and audit data stay in one place.
 
-The desktop app renders natively on the GPU with Go and [MyGo](https://mygo.run/zh) — no Electron and no bundled Chromium. The Android share endpoint uses Kotlin and Jetpack Compose. Both share one Go core.
+## What's new in 1.0
 
-## Core Selling Points
+- **Native OS Mount**: mount S3 and Sonar Connect / Daemon devices as native disks on macOS 26+, Windows (WinFsp) and Linux (FUSE3) with copy-on-write staging and conflict protection.
+- **AI Agent file gateway (MCP)**: Claude Code, Codex CLI, Cursor and Claude Desktop access local files, remote hosts, NAS, cloud storage and phones just like local files — with permissions controlled by Sonar, off and read-only by default, hardcoded sensitive-path blocks and local audit. Optional local semantic search is included.
+- **More devices and storage**: SSH config import, ProxyJump, known_hosts verification and keychain credentials; pure-Go SMB and WebDAV; unified network host model; rclone.conf import.
+- **Workbench depth**: Workspaces, `$` command panel with policy guard, persistent operation log with cross-session rollback, operation timeline, throttled/checksummed transfers and a provider-agnostic Compare/Apply engine behind Sync.
+- **All-native preview & editing**: built-in previews and editors for Markdown, code/JSON, PDF, Word, Excel, CSV/TSV, images, audio, video and archives no longer rely on built-in WebView plugins.
 
-### 1. Native GPU Rendering: Fast, Lean, Cross-Platform
+See the [full feature list](https://mysonar.app/features/) and [CHANGELOG.en.md](CHANGELOG.en.md).
 
-No Electron memory overhead and no sluggish scrolling. Sonar draws its entire desktop interface natively on the GPU with Go and MyGo, mounting a single reused system WebView only when needed for rich previews and editing. Built with `CGO_ENABLED=0` into one self-contained executable with unified shortcuts across macOS, Windows and Linux.
+## Core Features
 
-| Measured on Apple M1 Pro / 32 GB / macOS 26.5.1 (re-measured 2026-12-20) | Result |
+### 1. Native GPU performance: fast, lean, consistent
+
+Go and MyGo draw the desktop UI directly on the GPU. No Electron memory overhead, no bundled Chromium; macOS, Windows and Linux share one interaction model and shortcuts, and the app builds with `CGO_ENABLED=0` into a single executable.
+
+| Measured on Apple M1 Pro / 32 GB / macOS 27.3.1 / Go 1.27.4 (2026-12-26) | Result |
 | --- | --- |
-| Cold start to first frame (fresh data dir, median of 3) | **154 ms** |
-| Idle memory after launch (5 s) | **~137 MiB RSS** |
+| Cold start to first frame (fresh data dir, median) | **~180 ms** |
+| Idle memory 5 s after launch | **~137 MiB RSS** |
 | Fuzzy search over 200,000 paths (core engine, p50 / p95) | **9.6 / 11.4 ms** |
-| Release binary size (`CGO_ENABLED=0`) | **35.7 MiB** |
+| Release binary size (`CGO_ENABLED=0`, compressed PDFium and built-in plugins embedded) | **47.9 MiB** |
 
-> Search uses the core engine over 200k synthetic paths (5 query types × 40 runs); actual numbers depend on machine, library size and runtime state.
+> Performance is protected by CI baselines and hot-path guards (`docs/perf-gate.md`). Actual numbers depend on machine, library size and runtime state.
 
-<p align="center">
-  <img src="docs/readme/en/01-platforms.png" alt="Sonar running natively on macOS, Windows and Linux" width="960" />
-</p>
 
-### 2. Multi-Device Access: One Entry Point for Every Machine
+### 2. Every device and cloud in one entry
 
-Add your **macOS, Windows, Linux and Android** devices to the top-left device picker and manage remote files as naturally as local folders:
+Open **Locations & Devices** in the sidebar and browse local folders, remote hosts, phones and cloud buckets like local directories. Locations and devices share one add dialog; remote favorites merge into the top Favorites list with host badges.
 
-- **Zero-deploy SSH / SFTP**: Reuse existing SSH keys or passwords to browse servers and NAS boxes, pin remote favorites, search and edit configs in place — no server agent required.
-- **Sonar Connect**: Automatically prefers **LAN mTLS direct** on the same network (full local bandwidth, zero relay overhead) and falls back seamlessly to the official relay (`connect.mysonar.app`) or your self-hosted relay when away.
-
-### 3. Real-World Device Flows: Scan or Paste a Link
-
-- **Mac ⇄ Windows**: Enable **Settings → Sonar Connect** to get a persistent link and QR code; paste it once on the other desktop to pair. Enjoy LAN direct transfers, drag-and-drop copying and one-way folder sync with **Sonar Sync**.
-- **Mac / Win ⇄ Android**: Open **Add Device → Sonar Connect → Scan with phone** on desktop, scan the one-time QR code from the Android app and approve only the folders you want to share — preview and export original photos wirelessly with no cables or MTP headaches. Android acts as a share endpoint only.
-- **Local ⇄ Linux / NAS**: Connect over zero-install SSH/SFTP to inspect logs, edit configs with syntax highlighting and pull backups in one window.
-
-<p align="center">
-  <img src="docs/readme/en/04-devices.gif" alt="Switching to a remote device and browsing its files seamlessly" width="960" />
-</p>
-
-### 4. Multi-Cloud Object Storage: Major Global & Domestic Providers
-
-Manage buckets across cloud providers without juggling browser consoles. Pick a built-in preset, enter your region ID and let Sonar derive the S3-compatible endpoint automatically:
-
-| Providers | Built-in Capabilities |
+| Connection | Highlights |
 | --- | --- |
-| **AWS S3 & Cloudflare R2** | Local AWS Profile or key auth, atomic conditional-write protection (`If-Match`) enabled by default |
-| **Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, Volcengine TOS** | Auto-derived endpoints from region ID, custom VPC/acceleration/CNAME override, pre-check conflict protection |
-| **MinIO / Ceph & Custom S3** | Path-style addressing, start prefix scoping and optional read-only mode |
-
-Preview objects in place, upload and replace safely, store credentials in the system keychain, and configure **external URLs / temporary signed links** for one-click copying.
+| **SSH / SFTP** | Zero-deploy access; import `~/.ssh/config`, multi-hop ProxyJump, known_hosts/TOFU fingerprint verification, encrypted key passphrases and passwords in the system keychain |
+| **SMB / WebDAV** | Pure-Go SMB2/3 with read/write/rename/delete; WebDAV over HTTP/HTTPS with Basic or Bearer credentials; shared host model and credentials |
+| **Sonar Connect** | Persistent link or QR pairing; same-LAN mTLS direct preferred, automatic fallback to the official or self-hosted relay; Android and iOS read-only share endpoints |
+| **Object storage** | Built-in presets for AWS S3, Cloudflare R2, Alibaba Cloud OSS, Tencent Cloud COS, Qiniu Kodo, Volcengine TOS, plus MinIO / Ceph / custom S3; conditional writes and external / temporary URLs |
+| **rclone import** | Import supported S3-family, SFTP, SMB and WebDAV devices from `rclone.conf` with a preview; credentials go to the system keychain |
 
 <p align="center">
-  <img src="docs/readme/en/04-storage-presets.png" alt="Object storage provider presets" width="440" />
-  &nbsp;
-  <img src="docs/readme/en/04-storage-browse.png" alt="Browsing and previewing files in an object storage bucket" width="440" />
+  <img src="docs/readme/en/v1-connect.jpg" alt="Locations & Devices with SSH, SMB, WebDAV, Sonar Connect and object storage" width="960" />
 </p>
 
-### 5. Multi-Tab & Free Split Layouts: Stop Juggling Windows
+### 3. All-native preview and in-place editing
 
-Organize assets, compare two files or move data across drives inside a single calm window:
+Built-in formats render natively without the old WebView plugins; third-party preview plugins in `~/.config/sonar/plugins/` and CLI adapters in `config.toml` remain extensible.
 
-- **Multi-Tab Workspace**: Spring-animated tab reordering, cross-pane tab dragging, and drop-a-folder onto the tab bar to open a new tab.
-- **Free Directory Splits (up to 4 panes)**: Mix **vertical splits** and **horizontal splits** freely, or **drag any tab or folder to a pane edge** to split on the fly.
-- **Split Previews**: Open multiple preview tabs and split the preview pane **right or down** to compare two documents, configs or images side by side.
-
-### 6. Full-Format Preview & In-Place Editing
-
-Inspect and edit everyday files right inside Sonar without waiting for heavy apps to launch:
-
-| Capability | Highlights |
+| Format | Highlights |
 | --- | --- |
-| **WYSIWYG Markdown Editing** | Write directly in rendered Markdown (headings, checklists, callouts, tables, code blocks, math, Mermaid diagrams, images, slash menu & selection toolbar), toggle back to CodeMirror source in one click, with encoding/EOL preservation and mtime conflict checks |
-| **In-Place Code & Config Editing** | Syntax-highlighted editing and saving for dozens of languages and configs (Go, TS, Python, YAML, TOML, JSON, Dockerfile) — works locally and over SSH/SFTP |
-| **Multi-Column Archive Preview** | Click `.zip`, `.tar.gz`, `.7z` or `.rar` in List view to expand contents across columns and preview files inside without extracting first |
-| **Dedicated Image Editor** | Open a standalone Liquid Glass editor from any image preview to **rotate, flip, crop, resize, convert formats and compress**, with undo/redo, Save As and full EXIF/ICC preservation |
-
-Also includes built-in previews for **PDF, Word (.docx), Excel / CSV / TSV, JSON, audio and video**, extensible via third-party plugins in `~/.config/sonar/plugins/` or CLI adapters in `config.toml`.
+| **Markdown** | Native rendering, native WYSIWYG and source editing; GFM tables, checklists, alerts, footnotes, code highlighting, outline and collapsible frontmatter; formulas and Mermaid fall back natively without running page scripts |
+| **Code & JSON** | Native MyGo editor for dozens of languages and configs, local and over SSH, with no 4 MiB limit |
+| **PDF** | Embedded PDFium (WebAssembly): streaming range loading for large remote files, unembedded CJK fonts, thumbnails, outline, search, text copy, zoom, dark invert and encrypted PDFs |
+| **Word / Excel / CSV / TSV** | Native Word rendering with outline, search and zoom (outline starts collapsed); virtual-grid Excel with sheets, sort/filter, frozen header, merged cells and TSV copy; virtualized CSV/TSV |
+| **Images** | Native preview with zoom, pan, rotate, 1:1 and two-stage quality; standalone native editor for rotate, flip, crop, resize, format conversion and compression with EXIF/ICC preservation |
+| **Audio & video** | Native players for local and remote streams with seek, speed, volume, fullscreen and shortcuts; remote video falls back to temporary download if needed |
+| **Archives & extras** | Multi-column archive browsing without extraction (.zip / .tar.gz / .7z / .rar), read-only WeChat `.dat` resources and image/audio/video previews |
 
 <p align="center">
-  <img src="docs/readme/en/03-preview.gif" alt="Switching between Markdown, code, table, PDF, archive and video previews" width="960" />
+  <img src="docs/readme/en/v1-preview.jpg" alt="Native Excel preview in Sonar" width="960" />
 </p>
 
-### 7. Millisecond Global Search: `Cmd/Ctrl+K` with Semantic Prefixes
+### 4. Cross-machine workflow
 
-macOS reuses Spotlight, Windows reuses Windows Search, and Linux / SSH / S3 search recursively inside folders — with **9.6 ms (p50)** fuzzy matching over 200,000 paths in the core engine.
+- **Tabs and free split layouts**: up to four independent directory panes with vertical, horizontal and drag-to-edge splits; previews split right or down for side-by-side comparison.
+- **Quick Jump (`Cmd/Ctrl+K`)**: `/` folders · `#` macOS Finder tags · `?` file contents · `@host` / `@all` paired-device federated search. Optional local semantic search (Ollama or OpenAI-compatible embeddings, off by default, incremental, no bundled model) blends into `?` with automatic keyword fallback.
+- **`$` command panel**: run a command on the current local or SSH device/directory, stream output to a read-only tab, and save it as a reusable tool action. Command execution goes through the policy/confirmation gate and audit log.
+- **Workspaces**: collect files and folders from any host into one virtual directory; a two-step editor with a dual-list member picker auto-connects offline hosts.
+- **Staging Area**: a compact bottom grid to collect files across local, remote and cloud folders; drag out to move, put back without touching the source.
+- **Dev Mode**: opening a `.git` folder enables tree view, hidden files and a right-hand Dev sidebar for branches, worktrees, Changes diffs, GitHub PRs via `gh` and default code editing.
+- **Sonar Sync**: one-way folder sync from your machine to paired S3 / SSH / Sonar Connect targets with automatic reconnect and resume.
+- **Finder tags & OS integration**: native macOS color tags with batch editing, shared clipboard with Finder / Explorer, Open With routing, in-app Trash restore and checksum-verified cross-volume moves.
 
-| Prefix | Filter | Example |
+<p align="center">
+  <img src="docs/readme/en/v1-quickjump.jpg" alt="Quick Jump with folder, tag, content, device and command prefixes" width="960" />
+</p>
+
+### 5. Operations you can undo and audit
+
+- **Persistent operation log & rollback**: records moves, deletes, overwrites and transfers; query and undo them across sessions with a table + detail drawer timeline, search, pagination and hover undo.
+- **Transfer hardening**: bandwidth limits, post-transfer checksums and persistent queue history.
+- **Underlying Compare / Apply engine & hash confidence**: powers Sonar Sync and safe file operations with provider-agnostic recursive comparison, filters, confidence levels, two-phase execution, checksums, retries, idempotency and rollback integration — explicitly distinguishing strong content hashes from weak size+mtime checks.
+- **Shared policy & audit**: Provider Exec, the MCP gateway and rollback reuse the local policy guard and `operation_logs` audit store.
+
+<p align="center">
+  <img src="docs/readme/en/v1-history.jpg" alt="Operation history with cross-session undo drawer" width="960" />
+</p>
+
+### 6. AI Agent file gateway (MCP)
+
+`sonar mcp` lets **Claude Code, Codex CLI, Cursor and Claude Desktop** access local files, SSH, SMB, WebDAV, object storage, Sonar Connect and phone share endpoints **just like local files** over standard MCP — with every permission controlled by Sonar.
+
+- **Off by default, read-only by default**: grant access per device and folder; `~/.ssh`, cloud credentials, keychains, browser secrets, `.env` and private keys are hardcoded blocks and never exemptible.
+- **Local-only transport**: Unix Socket on macOS/Linux or Windows Named Pipe; optional loopback Streamable HTTP validates Host, Origin and Bearer Token. Every allowed and denied call goes to the local audit log and is visible in Settings → AI Gateway (MCP).
+- **One-click client setup**: configure clients in Settings or run `sonar mcp --when-closed=launch|headless|error`. Tools include `sonar_list_hosts`, `sonar_search`, `sonar_list_dir`, `sonar_stat`, `sonar_read_file` and `sonar_space_stage`.
+- **Budgeted multi-format reads**: text/code, Word, Excel/CSV, PDF, images, archive members and WeChat `.dat` with byte/line/page/resolution budgets and iCloud CloudOnly protection.
+
+<p align="center">
+  <img src="docs/readme/en/v1-mcp.jpg" alt="AI Gateway (MCP) settings with allowed folders and configured AI clients" width="960" />
+</p>
+
+See the [MCP setup and security documentation](docs/configuration.md#ai-网关mcp) and [mysonar.app/mcp](https://mysonar.app/mcp).
+
+### 7. Native OS Mount
+
+Mount **S3** and **Sonar Connect / Daemon** devices as native filesystems so Finder, Explorer, terminals and any app can read and write them like local disks. The master switch in **Settings → Mount** is off by default.
+
+| Platform | Requirement | Notes |
 | --- | --- | --- |
-| `/` | Folders only | `/design` |
-| `#` | macOS Finder tags | `#important` |
-| `?` | File contents | `?relay` |
-| `@host` / `@all` | Paired device or federated search across all hosts | `@studio` / `@all release` |
+| **macOS 26+** | FSKit file system extension | Ships signed/notarized inside Sonar.app; enable under System Settings → General → Login Items & Extensions → File System Extensions. macOS 13–15 has no Mount |
+| **Windows 10/11** | Official **WinFsp** | Sonar detects WinFsp and guides installation when you enable the switch (at most one UAC, never silent); disabling only unmounts Sonar mounts |
+| **Linux** | `fuse3` (`fusermount3`) | Regular users mount and unmount without root |
+| **Android / iOS** | — | Mount is not provided |
+
+- **Writable with copy-on-write staging**: commit on fsync / flush / close / rename / unmount. Conflicts return explicit errors and **never silently overwrite**; Connect validates modification time and S3 uses ETag `If-Match` / `If-None-Match` with HEAD pre-check fallback for compatible endpoints. Failed commits keep staged data; default staging quota is 1 GiB per mount; crashed leftovers are detected for cleanup or recovery.
+- **Limits**: S3 has no atomic rename/move and returns `ENOTSUP`; read-only connections stay read-only.
+- **CLI**: `sonar mount <device> <mountpoint> [--read-only]`, `sonar mount list [--json]`, `sonar unmount [--force] <mountpoint>`, `sonar mount doctor`.
 
 <p align="center">
-  <img src="docs/readme/en/02-search.gif" alt="Global Quick Jump search with / # ? @ prefixes" width="960" />
+  <img src="docs/readme/en/v1-mount.jpg" alt="S3 bucket mounted as a native disk" width="960" />
 </p>
+
+See the full [Mount guide](docs/mount.md).
 
 ## More Thoughtful Details
 
-- **Dev Mode**: Opening a `.git` folder automatically activates tree view, hidden files and a right-hand Dev sidebar for branches, worktrees, stacked Changes diffs, GitHub PRs via `gh` and default-editable code files.
-- **Sonar Space**: Cross-host staging shelf to collect files from local, remote and cloud devices, then batch copy, move, send or compress (ZIP / TAR / TAR.GZ / TAR.XZ / TAR.ZST), with a macOS top capsule reminder.
-- **Sonar Sync**: One-way folder sync from your machine to another paired device with automatic reconnect and resume when offline targets return.
-- **Native Finder Tags & WeChat Assets**: Read and batch-edit macOS Finder color tags in place, plus optional read-only browsing and export of WeChat app image assets.
-- **Deep OS Integration**: Shared file clipboard with Finder & Windows Explorer, system Open With routing, in-app Trash/Recycle Bin restore, and checksum-verified cross-volume moves.
+- **Liquid Glass components**: settings, toolbar, dialogs and editors use an open-source MyGo Liquid Glass component module with real backdrop refraction and spring motion.
+- **WeChat assets**: optional read-only browsing and export of WeChat app image assets.
+- **iCloud protection**: CloudOnly items are never silently downloaded by previews, sync or MCP reads.
+- **Alpha and Pre-version channels**: on-demand Alpha builds per feature branch; Pre-version candidates go through full multi-platform Release Gate before stable release.
 
 ## Install
 
-Stable builds are on [Releases](https://github.com/11ucas/Sonar/releases). Test builds of feature branches are on the [Alpha page](https://mysonar.app/alpha/).
+Stable builds are on [Releases](https://github.com/11ucas/Sonar/releases). Test builds are on the [Alpha page](https://mysonar.app/alpha/).
 
 | Platform | Requirements | Package |
 | --- | --- | --- |
-| macOS | arm64 / amd64 | `.dmg`, `.zip` |
-| Windows | Windows 10/11, WebView2 Runtime | installer `.exe` (recommended), portable `.zip` |
-| Linux | GTK 3, WebKitGTK 4.1 | `.tar.gz` |
-| Android | Android 13+ | `.apk`, Sonar Connect share endpoint for desktop access |
+| macOS | 13+ (Mount requires 26+); arm64 / amd64 | `.dmg`, `.zip` |
+| Windows | Windows 10/11, WebView2 Runtime; Mount requires official WinFsp | installer `.exe` (recommended), portable `.zip` |
+| Linux | GTK 3, WebKitGTK 4.1; Mount requires `fuse3` | `.tar.gz` |
+| Android | Android 13+ | `.apk`, Sonar Connect share endpoint |
+| iOS | iOS 17+, iPhone & iPad | Sonar Connect share endpoint (TestFlight) |
 
 **Code signing**: Windows releases are code-signed through the SignPath Foundation program. **Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).** macOS releases are signed with an Apple Developer ID and notarized by Apple. See the [Code signing policy](CODE_SIGNING_POLICY.md) and [Privacy policy](docs/privacy.md).
 
-**macOS**: the install script is the easiest way.
+**macOS** — recommended install script:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/11ucas/Sonar/main/packaging/macos/install.sh | bash
 ```
 
-macOS releases are signed with a Developer ID and notarized by Apple, so `.dmg` and `.zip` builds open without Gatekeeper warnings. If you are upgrading from an older ad-hoc build, grant Full Disk Access and other permissions once more after this update; later updates keep them. To build and sign locally from source, see [macOS code signing and notarization](docs/macos-signing.md).
+macOS builds are signed with a Developer ID and notarized by Apple, so `.dmg` and `.zip` open without Gatekeeper warnings. Upgrading from an older ad-hoc build requires granting system permissions such as Full Disk Access once more. See [macOS signing](docs/macos-signing.md).
 
-**Windows**: run `Sonar-<version>-windows-<arch>-setup.exe` and follow the wizard. It installs per user (no administrator rights required), creates Start Menu and optional desktop shortcuts, registers an uninstaller under **Settings → Apps**, and checks for the WebView2 Runtime. The portable `.zip` still works without installing: extract it and run `sonar.exe`. Both packages include `sonar-cli.exe` for command-line use.
+**Windows** — run `Sonar-<version>-windows-<arch>-setup.exe` and follow the wizard. It installs per user (no admin rights), creates Start Menu and optional desktop shortcuts, registers the uninstaller under **Settings → Apps**, and checks WebView2 Runtime. The portable `.zip` still works by extracting and running `sonar.exe`. Both include `sonar-cli.exe` for command-line use.
 
-**Linux**: extract the archive and run the install script. `--with-daemon` also enables a `systemd --user` daemon.
+**Linux** — extract the archive and run the install script; `--with-daemon` also enables a `systemd --user` service.
 
 ```bash
 sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0   # use libgtk-3-0t64 on Ubuntu 24.04+
 ./install.sh
 ```
+
+For Mount on Linux, install `fuse3` and make sure `/dev/fuse` is available.
 
 ### Build from source
 
@@ -180,24 +210,29 @@ make build        # outputs bin/sonar
 
 ## Usage
 
-- Click the address bar or press `Cmd/Ctrl+L` to type a path. `Cmd/Ctrl+/` lists all shortcuts.
-- Switch devices with the picker at the top left. Add devices under **Settings → Devices**; see [Remote devices and object storage](docs/remote-hosts.md).
-- Turn on **Settings → Sonar Connect**; the **Connection** tab automatically shows a QR code and link that stay valid until you regenerate them. Paste the link on another computer to connect — same-LAN peers upgrade to direct automatically.
-- Opening a directory that contains `.git` switches to Dev Mode.
+- Press `Cmd/Ctrl+L` to type a path, `Cmd/Ctrl+K` for Quick Jump, `Cmd/Ctrl+/` for all shortcuts.
+- **Locations & Devices** in the sidebar holds local locations and remote devices; click a remote device to open it in the current tab. Add locations and devices from the header **+** button or **Settings → Devices**; see [Remote devices and object storage](docs/remote-hosts.md).
+- Enable **Settings → Sonar Connect** to generate a persistent link and QR code; same-LAN peers upgrade to mTLS direct automatically.
+- Opening a folder containing `.git` enters Dev Mode.
+- Enable **Settings → AI Gateway (MCP)** to authorize devices/folders for AI clients; see [Configuration](docs/configuration.md#ai-网关mcp).
+- Enable **Settings → Mount** to configure S3 / Sonar Connect mounting; see [Mount](docs/mount.md).
 
 Command line:
 
 ```bash
-sonar search --in ~/Documents "report"                        # search
-sonar daemon --listen 0.0.0.0:9842 --name nas --pair          # run a daemon on a remote machine
-sonar daemon --connect                                        # expose this machine via Sonar Connect
+sonar search --in ~/Documents "report"                          # search
+sonar mcp --when-closed=launch                                  # MCP gateway for AI clients
+sonar mount doctor                                              # check Mount prerequisites
+sonar mount <device> <mountpoint>                               # mount S3 / Connect (writable when supported)
+sonar daemon --listen 0.0.0.0:9842 --name nas --pair             # run a daemon on a remote machine
+sonar daemon --connect                                          # expose this machine via Sonar Connect
 ```
 
-On Windows, use `sonar-cli.exe` (or `sonar.exe` from an existing terminal) for these commands.
+On Windows, use `sonar-cli.exe` (or `sonar.exe` from an existing terminal).
 
 ## Configuration
 
-Settings live in `config.toml`: shortcuts, a self-hosted Sonar Connect relay, preview plugins and more. Most of them can also be changed in the Settings UI. For example, to change shortcuts:
+Settings live in `config.toml` — shortcuts, self-hosted Sonar Connect relay, preview plugins, tool actions, Mount and AI gateway options. Most are also editable in Settings. For example:
 
 ```toml
 [shortcuts]
@@ -205,23 +240,24 @@ quick_jump = ["CmdOrCtrl+K"]
 rename = ["F2", ""]
 ```
 
-See the [configuration guide](docs/configuration.md) for details. Third-party preview plugins go in `~/.config/sonar/plugins/`.
+See the [configuration guide](docs/configuration.md) for MCP, semantic search, policy/audit and tool actions.
 
 ## Documentation
 
-Most documents below are currently written in Chinese.
-
+- [All features](https://mysonar.app/features/)
 - [Architecture](docs/architecture.md)
-- [UI design guidelines](docs/ui-design.md)
 - [Remote devices and object storage](docs/remote-hosts.md)
-- [Configuration](docs/configuration.md)
-- [macOS code signing and notarization](docs/macos-signing.md)
-- [Windows code signing](docs/windows-signing.md)
-- [Android build](android/README.md) · [Sonar Connect relay](connectivity/README.md)
+- [Configuration (MCP, semantic search, tool actions)](docs/configuration.md)
+- [Native OS Mount](docs/mount.md)
+- [Shared policy and operation/audit records](docs/policy-and-audit.md)
+- [Performance gate](docs/perf-gate.md)
+- [macOS code signing and notarization](docs/macos-signing.md) · [Windows code signing](docs/windows-signing.md)
+- [Android build](android/README.md) · [iOS app](ios/README.md) · [Sonar Connect relay](connectivity/README.md)
+- [Changelog (English)](CHANGELOG.en.md) · [更新日志（简体中文）](CHANGELOG.md)
 
 ## Contributing
 
-Issues and pull requests are welcome. Please read [AGENTS.md](AGENTS.md) first; it describes the full workflow: open an Issue, branch from `main` as `feat/<name>-<date>`, add a note under `.changesets/`, then push and let Actions open the PR. For release cadence and CI, see [Development and release process](docs/development.md).
+Issues and pull requests are welcome. Read [AGENTS.md](AGENTS.md) first: it describes the full workflow — open an Issue, branch from the target base as `feat/<name>-<date>` or `fix/<name>-<date>`, add a note under `.changesets/`, push and let Actions open the PR. For release cadence and CI, see [docs/development.md](docs/development.md).
 
 ```bash
 make test    # unit tests

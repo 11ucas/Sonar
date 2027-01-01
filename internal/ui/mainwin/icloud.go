@@ -233,6 +233,34 @@ func (a *App) breadcrumbsForTab(t *Tab) []crumb {
 	if t == nil {
 		return nil
 	}
+	// Q11: inside a workspace member the breadcrumb is virtual:
+	// Workspace › Member › subdirs… (relative crumbs keep real paths).
+	if t.WorkspaceCtxID != "" && t.workspaceCtxValid() {
+		root := cleanPathForHost(t.HostID, t.WorkspaceCtxRoot)
+		label := t.WorkspaceCtxLabel
+		if label == "" {
+			label = wsBaseName(t.HostID, root)
+		}
+		wsName := t.WorkspaceCtxName
+		if wsName == "" {
+			if ws, ok := a.workspaceByID(t.WorkspaceCtxID); ok {
+				wsName = ws.Name
+			}
+		}
+		out := []crumb{
+			{label: wsName, path: workspaceHistoryPrefix + t.WorkspaceCtxID},
+			{label: label, path: root},
+		}
+		rel := relPathBelowRoot(t.HostID, root, t.Dir)
+		if rel != "" {
+			cur := root
+			for _, part := range splitPathParts(t.HostID, rel) {
+				cur = joinPathForHost(t.HostID, cur, part)
+				out = append(out, crumb{label: part, path: cur})
+			}
+		}
+		return out
+	}
 	dir := a.tabDisplayDir(t)
 	if s3, ok := a.s3Provider(t.HostID); ok {
 		return s3Breadcrumbs(dir, s3.Bucket()+"/"+s3.Prefix())
@@ -266,7 +294,7 @@ func (a *App) openICloudSidebarEntry(t *Tab) {
 		a.openICloudEnableModal(t, a.localICloudRootDir(), "", false)
 		return
 	}
-	a.navigateTo(t, provider.LocalHostID, a.icloudStatus.RootDir, "")
+	a.navigateSidebarLocation(t, provider.LocalHostID, a.icloudStatus.RootDir)
 }
 
 func (a *App) openICloudEnableModal(t *Tab, targetPath, selectFile string, openInNewTab bool) {
@@ -451,13 +479,14 @@ func (a *App) handleICloudDirError(hostID provider.HostID, dir string, err error
 }
 
 func (a *App) viewSidebarICloudRow(c *ui.Context, t *Tab) {
-	if t == nil || t.HostID != provider.LocalHostID || !a.showICloudSection() {
+	if t == nil || !a.showICloudSection() {
 		return
 	}
 	p := a.palette
+	locationID := sidebarICloudLocationID
 	rootDir := a.icloudRootDir()
-	cleanCurDir := cleanPathForHost(t.HostID, t.Dir)
-	active := a.icloudActive() && t.CategoryID == "" && cleanCurDir == cleanPathForHost(t.HostID, rootDir)
+	cleanCurDir := cleanPathForHost(provider.LocalHostID, t.Dir)
+	active := a.icloudActive() && t != nil && t.HostID == provider.LocalHostID && t.CategoryID == "" && !t.workspaceCtxValid() && cleanCurDir == cleanPathForHost(provider.LocalHostID, rootDir)
 
 	row := ui.Row(c.Key("sidebar:icloud:drive")).FillWidth().Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).Cursor(ui.CursorPointer)
 	targetBg := transparentOf(p.BgHover)
@@ -484,26 +513,33 @@ func (a *App) viewSidebarICloudRow(c *ui.Context, t *Tab) {
 			ui.Icon(c, theme.IconWarning).Size(13, 13).TextColor(p.TextMuted)
 		}
 	})
+	icloudEnt := provider.Entry{
+		HostID: provider.LocalHostID,
+		Path:   rootDir,
+		Name:   a.icloudDriveLabel(),
+		IsDir:  true,
+	}
+	drag := SidebarDragPayload{Kind: SidebarDragLocation, LocationID: locationID}
 	if a.icloudActive() {
-		icloudEnt := provider.Entry{
-			HostID: provider.LocalHostID,
-			Path:   rootDir,
-			Name:   a.icloudDriveLabel(),
-			IsDir:  true,
+		drag = SidebarDragPayload{
+			Kind:       SidebarDragICloud,
+			HostID:     provider.LocalHostID,
+			Path:       rootDir,
+			Name:       a.icloudDriveLabel(),
+			LocationID: locationID,
 		}
-		row.Drag(SidebarDragPayload{
-			Kind:   SidebarDragICloud,
-			HostID: provider.LocalHostID,
-			Path:   rootDir,
-			Name:   a.icloudDriveLabel(),
-		})
 		if _, over := ui.DragOver[DragPayload](row); over {
 			row.Border(1, p.AccentInfo).Background(p.AccentInfoBg)
 		}
 		if payload, ok := ui.Drop[DragPayload](row); ok {
 			a.handleDropToDir(payload, provider.LocalHostID, rootDir)
 		}
-		row.PopoverMenu(func(m *ui.Menu) {
+	}
+	row.Drag(drag)
+	a.attachSidebarLocationReorder(row, locationID)
+	a.appendSidebarPinnedMarker(c, row, locationID)
+	row.PopoverMenu(func(m *ui.Menu) {
+		if a.icloudActive() {
 			if m.Item(a.t("menu.open_new_tab")).Chosen() {
 				a.openInNewTab(icloudEnt)
 			}
@@ -519,9 +555,11 @@ func (a *App) viewSidebarICloudRow(c *ui.Context, t *Tab) {
 			if m.Item(termLabel).Icon(termIcon).Chosen() {
 				a.openInTerminal(rootDir, true)
 			}
-		}, a.contextMenuOptions())
-	}
-	if row.Clicked() {
+			m.Separator()
+		}
+		a.appendSidebarLocationPinMenuItem(m, locationID)
+	}, a.contextMenuOptions())
+	if row.Clicked() && t != nil {
 		a.openICloudSidebarEntry(t)
 	}
 }
@@ -615,20 +653,20 @@ func (a *App) viewICloudSettings(c *ui.Context) {
 		desc = a.t("settings.icloud_desc_on")
 	}
 
-	ui.Column(c).FillWidth().Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
-		ui.Row(c).FillWidth().Padding(14, 16).AlignItems(ui.Center).Gap(14).Children(func() {
-			ui.Box(c).Size(30, 30).Radius(8).Background(p.BgSidebar).Border(1, p.BorderSubtle).
+	a.settingsCard(c).Children(func() {
+		ui.Row(c).FillWidth().Padding(15, 18).AlignItems(ui.Center).Gap(16).Children(func() {
+			ui.Box(c).Size(32, 32).Radius(9).Background(p.SettingsCardHover).Border(1, p.SettingsCardBorder).
 				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				ui.Icon(c, theme.IconCloud).Size(15, 15).TextColor(iconColor)
 			})
-			ui.Column(c).Grow(1).Gap(3).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, a.t("settings.icloud_title")).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
+					ui.Text(c, a.t("settings.icloud_title")).FontSize(13.5).FontWeight(500).TextColor(p.TextPrimary)
 					ui.Box(c).Padding(1, 6).Radius(99).Background(p.BgActive).Children(func() {
 						ui.Text(c, statusText).FontSize(10.5).FontWeight(600).TextColor(statusColor)
 					})
 				})
-				ui.Text(c, desc).FontSize(11.5).TextColor(p.TextMuted)
+				ui.Text(c, desc).FontSize(12).TextColor(p.TextMuted)
 				if a.icloudSettingsErr != "" {
 					errKey := "settings.icloud_err_unavailable"
 					if a.icloudSettingsErr == "denied" {
@@ -736,7 +774,7 @@ func (a *App) viewICloudPlaceholderPreview(c *ui.Context, dirTab *Tab, pt *Previ
 			card.Children(func() {
 				// Icon + Cloud badge header
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-					ui.Box(c).Size(46, 46).Radius(10).Background(p.BgCanvas).Border(1, p.BorderSubtle).
+					ui.Box(c).Size(46, 46).Radius(12).Background(p.SettingsCard).Border(1, p.SettingsCardBorder).
 						AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 						ui.Image(c, entryIcon(ent)).Size(26, 26)
 						ui.Box(c).Absolute().Right(-4).Bottom(-4).Size(20, 20).Radius(99).
@@ -988,7 +1026,25 @@ func (a *App) confirmICloudDelete() {
 	if t == nil || len(ents) == 0 {
 		return
 	}
-	a.executeTrashEntries(t, ents)
+	ok := a.executeTrashEntries(t, ents)
+	// Workspace-originated real deletes (Q9): drop the references for the
+	// entries that were queued before this confirm modal (pending list).
+	if ok && t.workspaceView() && len(a.workspacePendingRealDelete) > 0 {
+		done := make(map[string]bool, len(ents))
+		for _, e := range ents {
+			done[string(e.HostID)+"\x00"+e.Path] = true
+		}
+		var keys []string
+		for _, e := range a.workspacePendingRealDelete {
+			if done[string(e.HostID)+"\x00"+e.Path] {
+				keys = append(keys, memberKeyForEntry(e))
+			}
+		}
+		a.workspacePendingRealDelete = nil
+		if len(keys) > 0 {
+			a.removeMembersFromWorkspace(t.WorkspaceID, keys)
+		}
+	}
 }
 
 func (a *App) viewICloudDeleteModal(c *ui.Context) {

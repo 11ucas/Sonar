@@ -1,0 +1,9 @@
+platform,metric,unit,commit_before,value_before,commit_after,value_after,delta,pct_change,aggregation,samples,source
+macos-arm64,binary_size,bytes,383395de,50305298,8b03acd6,50388818,83520,+0.17%,single_build,1,PR #622
+macos-arm64,cold_start_first_frame,ms,383395de,246,8b03acd6,180,-66,-26.83%,median,3,PR #622
+macos-arm64,idle_memory_5s,MiB_RSS,383395de,140.66,8b03acd6,139.89,-0.77,-0.55%,median,3,PR #622
+macos-arm64,open_100k_memory_plus_1s,MiB_RSS,383395de,396.08,8b03acd6,288.20,-107.88,-27.24%,median,3,PR #622
+macos-arm64,open_100k_memory_plus_5s,MiB_RSS,383395de,414.81,8b03acd6,290.20,-124.61,-30.04%,median,3,PR #622
+macos-arm64,open_100k_first_frame,ms,383395de,217,8b03acd6,171,-46,-21.20%,median,3,PR #622
+macos-arm64,open_100k_load_duration,ms,383395de,364.0,8b03acd6,281.8,-82.2,-22.58%,median,3,PR #622
+macos-arm64,open_100k_net_memory_plus_1s,MiB_RSS,383395de,255.42,8b03acd6,148.31,-107.11,-41.93%,derived_from_medians,3,PR #622

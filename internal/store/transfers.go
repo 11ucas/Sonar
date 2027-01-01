@@ -192,6 +192,27 @@ func (s *Store) ClearCompletedTransfers(ctx context.Context, hostID string) erro
 	return err
 }
 
+// ClearTerminalTransfers deletes all terminal transfer records
+// (completed/canceled/failed), optionally scoped to hostID.
+func (s *Store) ClearTerminalTransfers(ctx context.Context, hostID string) error {
+	if hostID != "" {
+		_, err := s.db.ExecContext(ctx, `
+			DELETE FROM transfers
+			WHERE status IN ('completed', 'canceled', 'failed')
+			  AND (source_host_id = ? OR dest_host_id = ?)
+		`, hostID, hostID)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM transfers WHERE status IN ('completed', 'canceled', 'failed')`)
+	return err
+}
+
+// ListTransferHistory returns persisted transfer records newest-first,
+// optionally scoped to hostID, for queue history inspection.
+func (s *Store) ListTransferHistory(ctx context.Context, hostID string, limit int) ([]TransferRecord, error) {
+	return s.ListTransfers(ctx, hostID, limit)
+}
+
 // PauseInterruptedTransfers marks any non-terminal active transfer tasks as paused
 // upon application startup so the user can manually resume them from checkpoints.
 func (s *Store) PauseInterruptedTransfers(ctx context.Context) error {

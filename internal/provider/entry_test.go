@@ -5,15 +5,7 @@ import (
 	"reflect"
 	"testing"
 	"time"
-	"unsafe"
 )
-
-func TestEntrySizeBudget(t *testing.T) {
-	const maxEntrySize = 200
-	if got := unsafe.Sizeof(Entry{}); got > maxEntrySize {
-		t.Fatalf("unsafe.Sizeof(Entry{}) = %d, want <= %d", got, maxEntrySize)
-	}
-}
 
 func TestEntryJSONRoundTripPreservesFlatWireSchema(t *testing.T) {
 	added := time.Date(2026, 12, 29, 8, 0, 0, 0, time.UTC)

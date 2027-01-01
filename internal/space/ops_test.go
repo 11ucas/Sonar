@@ -1,10 +1,8 @@
 package space
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"os"
 	"path"
@@ -14,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/11ucas/sonar/internal/fileops"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/11ucas/sonar/internal/store"
 	"github.com/11ucas/sonar/internal/transfer"
@@ -235,43 +232,11 @@ func newOpsFixture(t *testing.T) (*Ops, *Service, *provider.Registry, *memProvid
 	reg.Register(a)
 	reg.Register(b)
 	reg.Register(c)
-	svc := New(st, t.TempDir())
-	fops := fileops.New(reg)
+	svc := New(st)
 	tm := transfer.NewManager(reg, st, transfer.Options{CacheDir: t.TempDir()})
 	t.Cleanup(tm.Close)
-	ops := NewOps(svc, reg, fops, tm)
+	ops := NewOps(svc, reg, tm)
 	return ops, svc, reg, a, b, c
-}
-
-func TestCopyItemsMixedHostsAndGlobalConflictPlan(t *testing.T) {
-	ctx := context.Background()
-	ops, svc, _, a, b, c := newOpsFixture(t)
-	a.put("/one", "report.txt", "from-a")
-	b.put("/two", "report.txt", "from-b")
-	if _, err := svc.AddRefs(ctx, []Ref{
-		{HostID: "host-a", Path: "/one/report.txt", Name: "report.txt"},
-		{HostID: "host-b", Path: "/two/report.txt", Name: "report.txt"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	items, _ := svc.List(ctx)
-	res, err := ops.CopyItems(ctx, items, "host-c", "/dest", transfer.ConflictRename)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.FailedCount() != 0 || res.CompletedCount() != 2 {
-		t.Fatalf("copy result = %+v", res)
-	}
-	got1, ok1 := c.get("/dest/report.txt")
-	got2, ok2 := c.get("/dest/report copy.txt")
-	if !ok1 || !ok2 || !((got1 == "from-a" && got2 == "from-b") || (got1 == "from-b" && got2 == "from-a")) {
-		t.Fatalf("dest files = %q/%v, %q/%v", got1, ok1, got2, ok2)
-	}
-	// Copy leaves both staged references untouched.
-	still, _ := svc.List(ctx)
-	if len(still) != 2 {
-		t.Fatalf("staged after copy = %d, want 2", len(still))
-	}
 }
 
 func TestMoveItemsAcrossHostsCopiesVerifiesThenRemovesSourceAndStage(t *testing.T) {
@@ -311,70 +276,67 @@ func TestMoveItemsAcrossHostsCopiesVerifiesThenRemovesSourceAndStage(t *testing.
 	}
 }
 
-func TestArchiveMixedHostsUsesHostFolders(t *testing.T) {
-	_, svc, reg, a, b, _ := newOpsFixture(t)
+func TestMoveItemsSameHostMovesSourceAndRemovesStage(t *testing.T) {
 	ctx := context.Background()
-	a.put("/docs", "same.txt", "from-a")
-	b.put("/docs", "same.txt", "from-b")
-	_, _ = svc.AddRefs(ctx, []Ref{
-		{HostID: "host-a", Path: "/docs/same.txt", Name: "same.txt"},
-		{HostID: "host-b", Path: "/docs/same.txt", Name: "same.txt"},
-	})
+	ops, svc, _, a, _, _ := newOpsFixture(t)
+	a.put("/src", "note.txt", "hello")
+	_, _ = svc.AddRefs(ctx, []Ref{{HostID: "host-a", Path: "/src/note.txt", Name: "note.txt"}})
 	items, _ := svc.List(ctx)
-	arch := NewArchiveService(svc, reg)
-	item, err := arch.Archive(ctx, items, fileops.ArchiveFormatZip, ArchiveOptions{})
+	res, err := ops.MoveItems(ctx, items, "host-a", "/dest", transfer.ConflictRename)
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(item.Path)
-	if err != nil || info.Size() == 0 {
-		t.Fatalf("archive missing: %v", err)
+	if res.CompletedCount() != 1 || res.FailedCount() != 0 {
+		t.Fatalf("move result = %+v", res)
 	}
-	// Both source references remain staged alongside the new archive.
-	all, _ := svc.List(ctx)
-	if len(all) != 3 {
-		t.Fatalf("staged count = %d, want 3", len(all))
+	if got, ok := a.get("/dest/note.txt"); !ok || got != "hello" {
+		t.Fatalf("dest = %q/%v", got, ok)
 	}
-	if item.Name != "Space Archive.zip" {
-		t.Fatalf("archive name = %q", item.Name)
+	if _, ok := a.get("/src/note.txt"); ok {
+		t.Fatal("source should be gone after same-host move")
 	}
-	zr, err := zip.OpenReader(item.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer zr.Close()
-	got := map[string]bool{}
-	for _, f := range zr.File {
-		got[f.Name] = true
-	}
-	if !got["MacBook/same.txt"] || !got["Linux Box/same.txt"] {
-		t.Fatalf("multi-host archive entries = %v", got)
+	still, _ := svc.List(ctx)
+	if len(still) != 0 {
+		t.Fatalf("staged after move = %+v", still)
 	}
 }
 
-func TestDeleteItemsHandlesMixedHostsAndMissing(t *testing.T) {
+func TestMoveItemsMissingSourceStaysStaged(t *testing.T) {
 	ctx := context.Background()
-	ops, svc, _, a, b, _ := newOpsFixture(t)
-	a.put("/x", "a.txt", "a")
-	b.put("/x", "b.txt", "b")
-	_, _ = svc.AddRefs(ctx, []Ref{
-		{HostID: "host-a", Path: "/x/a.txt", Name: "a.txt"},
-		{HostID: "host-b", Path: "/x/missing.txt", Name: "missing.txt"},
-	})
+	ops, svc, _, _, _, _ := newOpsFixture(t)
+	_, _ = svc.AddRefs(ctx, []Ref{{HostID: "host-a", Path: "/gone.txt", Name: "gone.txt"}})
 	items, _ := svc.List(ctx)
-	res, err := ops.DeleteItems(ctx, items, false)
+	res, err := ops.MoveItems(ctx, items, "host-c", "/dest", transfer.ConflictRename)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.CompletedCount() != 1 || res.FailedCount() != 1 {
-		t.Fatalf("delete result = %+v", res)
-	}
-	if _, ok := a.get("/x/a.txt"); ok {
-		t.Fatal("a should be deleted")
+	if res.FailedCount() != 1 || res.CompletedCount() != 0 {
+		t.Fatalf("move result = %+v", res)
 	}
 	still, _ := svc.List(ctx)
-	if len(still) != 1 || still[0].Name != "missing.txt" {
-		t.Fatalf("staged after partial delete = %+v", still)
+	if len(still) != 1 || still[0].Name != "gone.txt" {
+		t.Fatalf("failed item must stay staged: %+v", still)
 	}
-	_ = fmt.Sprint()
+}
+
+func TestMoveItemsSamePathCompletesAndRemovesStage(t *testing.T) {
+	ctx := context.Background()
+	ops, svc, _, a, _, _ := newOpsFixture(t)
+	a.put("/same", "here.txt", "x")
+	_, _ = svc.AddRefs(ctx, []Ref{{HostID: "host-a", Path: "/same/here.txt", Name: "here.txt"}})
+	items, _ := svc.List(ctx)
+	res, err := ops.MoveItems(ctx, items, "host-a", "/same", transfer.ConflictRename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.CompletedCount() != 1 {
+		t.Fatalf("move result = %+v", res)
+	}
+	if got, ok := a.get("/same/here.txt"); !ok || got != "x" {
+		t.Fatalf("file changed: %q/%v", got, ok)
+	}
+	still, _ := svc.List(ctx)
+	if len(still) != 0 {
+		t.Fatalf("same-path move should unstage: %+v", still)
+	}
 }

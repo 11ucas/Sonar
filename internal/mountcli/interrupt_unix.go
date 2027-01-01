@@ -1,0 +1,10 @@
+//go:build !windows
+
+package mountcli
+
+import (
+	"os"
+	"syscall"
+)
+
+func terminationSignals() []os.Signal { return []os.Signal{os.Interrupt, syscall.SIGTERM} }

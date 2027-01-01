@@ -437,8 +437,12 @@ func TestUpdateSSHHostKeepsAndClearsSavedPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored = readSSHHostConfig(t, st, hostID)
-	if stored.Password != "saved-password" || stored.Name != "ssh-renamed" {
-		t.Fatalf("expected password retained after rename, got %+v", stored)
+	if stored.Password != "" || stored.Name != "ssh-renamed" {
+		t.Fatalf("expected plaintext password removed from config_json after rename, got %+v", stored)
+	}
+	value, err := keyring.Get(sshPasswordService, string(hostID))
+	if err != nil || value != "saved-password" {
+		t.Fatalf("expected password migrated to keychain, value=%q err=%v", value, err)
 	}
 	if got := st.TotalFiles(context.Background(), string(hostID)); got != 1 {
 		t.Fatalf("expected snapshot to survive SSH update, got %d rows", got)

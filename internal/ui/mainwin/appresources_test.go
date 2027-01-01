@@ -22,6 +22,7 @@ import (
 	"github.com/11ucas/sonar/internal/engine"
 	"github.com/11ucas/sonar/internal/i18n"
 	"github.com/11ucas/sonar/internal/locations"
+	"github.com/11ucas/sonar/internal/preview"
 	"github.com/11ucas/sonar/internal/provider"
 	"github.com/egoist/mygo/ui"
 )
@@ -121,7 +122,7 @@ func TestAppResourcesWeChatSidebarViewAndFilters(t *testing.T) {
 
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
-	if !tt.HasText("位置") || !tt.HasText("微信") || !tt.HasText("废纸篓") {
+	if !tt.HasText("位置与设备") || !tt.HasText("微信") || !tt.HasText("废纸篓") {
 		t.Fatalf("expected Locations to show WeChat; texts=%q", tt.Texts())
 	}
 	if tt.HasText("应用资源") {
@@ -158,7 +159,7 @@ func TestAppResourcesWeChatSidebarViewAndFilters(t *testing.T) {
 	if clipEntry.Path == "" || clipEntry.Ext != ".mp4" || clipEntry.MimeType != "video/mp4" {
 		t.Fatalf("video resource metadata = %+v", clipEntry)
 	}
-	if plan := app.eng.Preview.Resolve(clipEntry); plan.PluginID != "sonar.media" || plan.Entry.MimeType != "video/mp4" {
+	if plan := app.eng.Preview.Resolve(clipEntry); plan.Kind != preview.KindNativeVideo || plan.PluginID != "native.video" || plan.StreamURL == "" || plan.Entry.MimeType != "video/mp4" {
 		t.Fatalf("video preview plan = %+v", plan)
 	}
 	names := make([]string, 0, len(tab.Filtered))

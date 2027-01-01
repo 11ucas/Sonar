@@ -31,6 +31,11 @@ var (
 	connectHeroInkLight   = ui.Hex("#FFFFFF")
 )
 
+// connectHeroAspectRatio keeps the Connect onboarding backdrop proportional
+// to the settings content width (height = width / 2). At the 840px content
+// cap it is 840x420 and still fits the minimum window height.
+const connectHeroAspectRatio float32 = 2.0
+
 type connectButtonKind int
 
 const (
@@ -79,34 +84,47 @@ func (a *App) viewConnectOnboarding(c *ui.Context) {
 	if palette.Dark {
 		sloganColor = connectHeroTextDark
 	}
-	ui.Column(c).Fill().Clip().Background(palette.BgElevated).
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			paintConnectHeroBackground(p, r, palette.BgElevated, palette.Dark, reduceMotion)
-		}).
-		AlignItems(ui.Center).Justify(ui.Center).Padding(24).Gap(12).Children(func() {
-		ui.Box(c).Width(270).Height(66).Children(func() {
-			ui.Image(c, theme.ConnectLogo(palette.Dark)).Fill().Fit(ui.Contain)
-		})
-		ui.Text(c, a.t("settings.connect_slogan")).FontSize(12.5).FontWeight(500).
-			TextColor(sloganColor).TextAlign(ui.Center)
-		ui.Box(c).Height(4)
+	// The onboarding backdrop follows the same centered width contract as the
+	// rest of Settings (up to settingsContentMaxWidth) and scales its height
+	// with that width instead of stretching to the remaining pane height. Like
+	// every other settings page it starts directly below the section heading
+	// rather than floating in the vertical middle of the pane.
+	ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Start).
+		Padding(6, settingsContentHorizontalPadding, 22, settingsContentHorizontalPadding).Children(func() {
+		heroShell := ui.Column(c.Key("connect-hero-shell")).FillWidth().
+			MaxWidth(settingsContentMaxWidth-2*settingsContentHorizontalPadding).
+			AspectRatio(connectHeroAspectRatio).Radius(16).Border(1, palette.SettingsCardBorder).Clip()
+		heroShell.Children(func() {
+			ui.Column(c.Key("connect-hero")).Fill().Background(palette.SettingsCard).
+				Draw(func(p *ui.Painter, r ui.Rect) {
+					paintConnectHeroBackground(p, r, palette.SettingsCard, palette.Dark, reduceMotion)
+				}).
+				AlignItems(ui.Center).Justify(ui.Center).Padding(24).Gap(12).Children(func() {
+				ui.Box(c).Width(270).Height(66).Children(func() {
+					ui.Image(c, theme.ConnectLogo(palette.Dark)).Fill().Fit(ui.Contain)
+				})
+				ui.Text(c, a.t("settings.connect_slogan")).FontSize(12.5).FontWeight(500).
+					TextColor(sloganColor).TextAlign(ui.Center)
+				ui.Box(c).Height(4)
 
-		scope := a.glassScope(c)
-		scope.Theme.Accent = connectAccent(palette)
-		if palette.Dark {
-			scope.Theme.AccentText = connectHeroInkDark
-		} else {
-			scope.Theme.AccentText = connectHeroInkLight
-		}
-		enable := lg.Button(c, a.t("settings.connect_enable"), lg.ButtonOptions{
-			Scope:     &scope,
-			Key:       "connect-enable",
-			Label:     a.t("settings.connect_enable"),
-			Prominent: true,
-		}).Padding(0, 24)
-		if enable.Clicked() {
-			a.requestEnableConnect()
-		}
+				scope := a.glassScope(c)
+				scope.Theme.Accent = connectAccent(palette)
+				if palette.Dark {
+					scope.Theme.AccentText = connectHeroInkDark
+				} else {
+					scope.Theme.AccentText = connectHeroInkLight
+				}
+				enable := lg.Button(c, a.t("settings.connect_enable"), lg.ButtonOptions{
+					Scope:     &scope,
+					Key:       "connect-enable",
+					Label:     a.t("settings.connect_enable"),
+					Prominent: true,
+				}).Padding(0, 24)
+				if enable.Clicked() {
+					a.requestEnableConnect()
+				}
+			})
+		})
 	})
 }
 
@@ -250,8 +268,8 @@ func connectAccent(p theme.Palette) ui.Color {
 func (a *App) viewConnectEncryptedDiagram(c *ui.Context) {
 	p := a.palette
 	accent := connectAccent(p)
-	ui.Column(c).FillWidth().Padding(10, 12).Radius(10).Background(p.BgCanvas).
-		Border(1, p.BorderSubtle).Gap(6).Children(func() {
+	ui.Column(c).FillWidth().Padding(10, 12).Radius(12).Background(p.SettingsCard).
+		Border(1, p.SettingsCardBorder).Gap(6).Children(func() {
 		ui.Row(c).Key("connect-confirm-diagram").FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
 			a.connectDiagramNode(c, theme.IconDevice, a.t("settings.connect_diagram_device_a"))
 			a.connectDiagramPipe(c)
@@ -271,7 +289,7 @@ func (a *App) connectDiagramNode(c *ui.Context, icon *ui.SVG, label string) {
 	p := a.palette
 	ui.Column(c).Width(64).AlignItems(ui.Center).Gap(5).Children(func() {
 		ui.Box(c).Size(36, 36).Radius(10).Background(p.BgSidebar).
-			Border(1, p.BorderSubtle).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			Border(1, p.SettingsCardBorder).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			ui.Icon(c, icon).Size(17, 17).TextColor(p.TextSecondary)
 		})
 		ui.Text(c, label).FontSize(10).TextColor(p.TextSecondary).SingleLine()
@@ -351,8 +369,8 @@ func (a *App) viewConnectBanner(c *ui.Context, banner connectBannerInfo) {
 		dot = p.AccentDanger
 		kind = connectButtonDanger
 	}
-	ui.Row(c).FillWidth().Padding(9, 12).Radius(10).Background(p.BgCanvas).
-		Border(1, p.BorderSubtle).AlignItems(ui.Center).Gap(10).Children(func() {
+	ui.Row(c).FillWidth().Padding(9, 12).Radius(12).Background(p.SettingsCard).
+		Border(1, p.SettingsCardBorder).AlignItems(ui.Center).Gap(10).Children(func() {
 		ui.Box(c).Size(7, 7).Radius(99).Background(dot)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Text(c, banner.message).FontSize(12).FontWeight(500).TextColor(p.TextPrimary)
@@ -384,8 +402,8 @@ func (a *App) viewConnectLinkTab(c *ui.Context, status engine.ConnectStatus) {
 					}
 				})
 
-				ui.Row(c).FillWidth().Padding(8, 10).Radius(10).Background(p.BgCanvas).
-					Border(1, p.BorderSubtle).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Row(c).FillWidth().Padding(8, 10).Radius(12).Background(p.SettingsCard).
+					Border(1, p.SettingsCardBorder).AlignItems(ui.Center).Gap(8).Children(func() {
 					urlText := ui.Text(c, status.InviteURL).Font("DejaVu Sans Mono").FontSize(10).
 						TextColor(p.TextSecondary).SingleLine().TruncateMiddle().Grow(1).MinWidth(0)
 					a.glassTooltip(c, urlText, status.InviteURL)
@@ -396,8 +414,8 @@ func (a *App) viewConnectLinkTab(c *ui.Context, status engine.ConnectStatus) {
 				})
 				ui.Text(c, a.t("settings.connect_link_hint")).FontSize(10.5).
 					TextColor(p.TextMuted).TextAlign(ui.Center)
-				ui.Row(c).FillWidth().Padding(7, 10).Radius(9).Background(p.BgCanvas).
-					Border(1, p.BorderSubtle).AlignItems(ui.Center).Gap(7).Children(func() {
+				ui.Row(c).FillWidth().Padding(7, 10).Radius(12).Background(p.SettingsCard).
+					Border(1, p.SettingsCardBorder).AlignItems(ui.Center).Gap(7).Children(func() {
 					dot := p.TextMuted
 					label := a.t("settings.connect_lan_unavailable")
 					if status.LANAvailable {
@@ -418,7 +436,7 @@ func (a *App) viewConnectLinkTab(c *ui.Context, status engine.ConnectStatus) {
 			} else {
 				ui.Column(c).Padding(16, 0, 4, 0).AlignItems(ui.Center).Gap(8).Children(func() {
 					ui.Box(c).Size(46, 46).Radius(13).Background(p.BgCanvas).
-						Border(1, p.BorderSubtle).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+						Border(1, p.SettingsCardBorder).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 						ui.Icon(c, theme.IconConnect).Size(21, 21).TextColor(p.TextMuted)
 					})
 					ui.Text(c, a.t("settings.connect_offline_caption")).FontSize(11).
@@ -445,7 +463,7 @@ func (a *App) viewConnectPairedTab(c *ui.Context) {
 	if len(a.connectPeers) == 0 {
 		ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Padding(24).Gap(8).Children(func() {
 			ui.Box(c).Size(48, 48).Radius(14).Background(p.BgCanvas).
-				Border(1, p.BorderSubtle).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				Border(1, p.SettingsCardBorder).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				ui.Icon(c, theme.IconConnect).Size(22, 22).TextColor(p.TextMuted)
 			})
 			ui.Text(c, a.t("settings.connect_no_peers_title")).FontSize(13).FontWeight(500).
@@ -461,7 +479,7 @@ func (a *App) viewConnectPairedTab(c *ui.Context) {
 			for _, record := range a.connectPeers {
 				peer := record
 				row := ui.Row(c.Key("connect-peer:"+peer.Fingerprint)).FillWidth().
-					Padding(10, 12).Radius(10).Border(1, p.BorderSubtle).
+					Padding(10, 12).Radius(10).Border(1, p.SettingsCardBorder).
 					AlignItems(ui.Center).Gap(12).Clip()
 				hovered := row.Hovered()
 				targetBg := p.BgCanvas
@@ -476,7 +494,7 @@ func (a *App) viewConnectPairedTab(c *ui.Context) {
 				row.Children(func() {
 					icon, platformKey := connectPlatformPresentation(peer.Platform)
 					ui.Box(c).Size(34, 34).Radius(9).Background(p.BgSidebar).
-						Border(1, p.BorderSubtle).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+						Border(1, p.SettingsCardBorder).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 						ui.Icon(c, icon).Size(16, 16).TextColor(p.IconCyan)
 					})
 					name := strings.TrimSpace(peer.Name)

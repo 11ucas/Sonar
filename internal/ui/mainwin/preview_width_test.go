@@ -76,7 +76,7 @@ func TestPreviewWidthTierClassification(t *testing.T) {
 					Kind: preview.KindWebView,
 					Entry: provider.Entry{
 						Path:   filepath.Join(tmp, "remote.go"),
-						Extras: &provider.EntryExtras{CloudState: provider.CloudOnly},
+						Extras: provider.NewEntryExtras(provider.EntryExtras{CloudState: provider.CloudOnly}),
 					},
 				},
 			},
@@ -107,13 +107,36 @@ func TestPreviewWidthTierClassification(t *testing.T) {
 			want: PreviewTierNarrow,
 		},
 		{
-			name: "media image",
+			name: "native image",
 			pt: &PreviewTab{
 				Path: filepath.Join(tmp, "pic.png"),
 				Plan: preview.Plan{
-					Kind:     preview.KindWebView,
-					PluginID: "sonar.media",
-					Entry:    provider.Entry{Path: filepath.Join(tmp, "pic.png"), Ext: ".png"},
+					Kind:  preview.KindNativeImage,
+					Entry: provider.Entry{Path: filepath.Join(tmp, "pic.png"), Ext: ".png"},
+				},
+			},
+			want: PreviewTierStandard,
+		},
+		{
+			name: "native audio",
+			pt: &PreviewTab{
+				Path: filepath.Join(tmp, "song.mp3"),
+				Plan: preview.Plan{
+					Kind:     preview.KindNativeAudio,
+					PluginID: "native.audio",
+					Entry:    provider.Entry{Path: filepath.Join(tmp, "song.mp3"), Ext: ".mp3"},
+				},
+			},
+			want: PreviewTierStandard,
+		},
+		{
+			name: "native video",
+			pt: &PreviewTab{
+				Path: filepath.Join(tmp, "clip.mp4"),
+				Plan: preview.Plan{
+					Kind:     preview.KindNativeVideo,
+					PluginID: "native.video",
+					Entry:    provider.Entry{Path: filepath.Join(tmp, "clip.mp4"), Ext: ".mp4"},
 				},
 			},
 			want: PreviewTierStandard,

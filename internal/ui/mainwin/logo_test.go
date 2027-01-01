@@ -68,10 +68,18 @@ func TestConnectOnboardingRendersDarkPixelHeroAndGreenEnableButton(t *testing.T)
 	if !hasColorNear(img, color.RGBA{R: 0x5c, G: 0xf2, B: 0xa5, A: 0xff}, 36) {
 		t.Fatal("expected Connect green pixels (background accents / enable button)")
 	}
-	// The hero fades into the surrounding settings surface at its edges.
+	// The hero is now a bounded, centered panel (width - 56, 2:1 ratio) rather
+	// than a full-canvas backdrop: outside its corners the widget canvas shows,
+	// while just inside the panel the glow blends into the dark settings card.
 	r, g, b, _ := img.At(4, 4).RGBA()
-	if r>>8 < 20 || g>>8 < 20 || b>>8 < 20 || (r>>8 > 60 && g>>8 > 60 && b>>8 > 60) {
-		t.Fatalf("expected edge pixels to blend into the dark settings surface, got rgb(%d,%d,%d)", r>>8, g>>8, b>>8)
+	if r>>8 < 40 && g>>8 < 40 && b>>8 < 40 {
+		t.Fatalf("expected hero panel not to stretch to widget edge, got rgb(%d,%d,%d)", r>>8, g>>8, b>>8)
+	}
+	for _, pt := range [][2]int{{120, 100}, {1000, 100}, {120, 430}, {1000, 430}} {
+		r, g, b, _ = img.At(pt[0], pt[1]).RGBA()
+		if r>>8 < 20 || g>>8 < 20 || b>>8 < 20 || (r>>8 > 70 && g>>8 > 70 && b>>8 > 70) {
+			t.Fatalf("expected inside-panel pixel %v to blend into the dark settings surface, got rgb(%d,%d,%d)", pt, r>>8, g>>8, b>>8)
+		}
 	}
 }
 
@@ -97,7 +105,7 @@ func TestConnectOnboardingUsesLightSurfaceInLightTheme(t *testing.T) {
 	if !hasColorNear(img, color.RGBA{R: 0x0e, G: 0x9e, B: 0x68, A: 0xff}, 36) {
 		t.Fatal("expected light-theme Connect green branding/button")
 	}
-	for _, pt := range [][2]int{{560, 120}, {560, 760}, {80, 430}, {1040, 430}} {
+	for _, pt := range [][2]int{{120, 100}, {1000, 100}, {120, 430}, {1000, 430}} {
 		r, g, b, _ := img.At(pt[0], pt[1]).RGBA()
 		if r>>8 < 210 || g>>8 < 210 || b>>8 < 210 {
 			t.Fatalf("expected light theme hero background at %v, got rgb(%d,%d,%d)", pt, r>>8, g>>8, b>>8)

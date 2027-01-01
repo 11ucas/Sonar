@@ -83,11 +83,11 @@ func (a *App) viewAppResourceSettingsTabs(c *ui.Context, active string) {
 	if active == appResourceSettingsTabDisabled {
 		idx = 1
 	}
-	ui.Row(c).FillWidth().Padding(14, 24, 0, 24).Children(func() {
+	ui.Row(c).FillWidth().Padding(6, 28, 0, 28).Children(func() {
 		a.glassSegmentedEl(c, "appres-settings-tabs", &idx, []string{
 			a.t("settings.app_resources_tab_enabled"),
 			a.t("settings.app_resources_tab_disabled"),
-		}, "").Grow(1)
+		}, "").Width(280)
 	})
 	if active == appResourceSettingsTabEnabled && idx == 1 {
 		a.settingsAppResourceTab = appResourceSettingsTabDisabled
@@ -99,13 +99,13 @@ func (a *App) viewAppResourceSettingsTabs(c *ui.Context, active string) {
 func (a *App) viewAppResourceSettingsCard(c *ui.Context, app appResourceSettingsApp, enabled bool) {
 	p := a.palette
 	name := a.t(app.nameKey)
-	ui.Column(c.Key("settings-appres-card:"+string(app.id))).FillWidth().Radius(10).
-		Background(p.BgCanvas).Border(1, p.BorderSubtle).Children(func() {
+	ui.Column(c.Key("settings-appres-card:"+string(app.id))).FillWidth().Radius(12).
+		Background(p.SettingsCard).Border(1, p.SettingsCardBorder).Children(func() {
 		ui.Row(c).FillWidth().Padding(14, 16).AlignItems(ui.Center).Gap(14).Children(func() {
 			ui.Image(c, app.logo).Size(44, 44).Fit(ui.Contain).Shrink(0)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, name).FontSize(13).FontWeight(500).TextColor(p.TextPrimary)
-				ui.Text(c, a.t(app.descKey)).FontSize(11.5).TextColor(p.TextMuted)
+				ui.Text(c, name).FontSize(13.5).FontWeight(500).TextColor(p.TextPrimary)
+				ui.Text(c, a.t(app.descKey)).FontSize(12).TextColor(p.TextMuted)
 			})
 			if next, changed := a.viewSwitch(c, "switch:appres:"+string(app.id), name, enabled); changed {
 				a.requestSetAppResourceAppEnabled(app.id, next)

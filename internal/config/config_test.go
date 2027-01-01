@@ -301,6 +301,79 @@ func TestFavoritesConfigPersistence(t *testing.T) {
 	}
 }
 
+func TestWorkspaceConfigCleaningAndRoundTrip(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load default failed: %v", err)
+	}
+	cfg.Workspaces = []WorkspaceConfig{
+		{ID: "  ", Name: "NoID"},
+		{ID: "ws-1", Name: "  Demo  ", Icon: " folder ", Members: []WorkspaceMemberConfig{
+			{HostID: " local ", Path: "/tmp//demo/../demo/a.txt", Name: " a.txt "},
+			{HostID: "local", Path: "/tmp/demo/a.txt"},
+			{HostID: "", Path: "/tmp/nohost"},
+			{HostID: "local", Path: "   "},
+		}},
+	}
+	if err := Save(cfg); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+
+	reloaded, err := Load()
+	if err != nil {
+		t.Fatalf("Load saved config failed: %v", err)
+	}
+	if len(reloaded.Workspaces) != 1 {
+		t.Fatalf("expected 1 cleaned workspace, got %+v", reloaded.Workspaces)
+	}
+	ws := reloaded.Workspaces[0]
+	if ws.Name != "Demo" || ws.Icon != "folder" {
+		t.Fatalf("unexpected cleaned workspace header: %+v", ws)
+	}
+	if len(ws.Members) != 1 {
+		t.Fatalf("expected 1 deduped member, got %+v", ws.Members)
+	}
+	m := ws.Members[0]
+	if m.HostID != "local" || m.Path != filepath.Clean("/tmp/demo/a.txt") || m.Name != "a.txt" {
+		t.Fatalf("unexpected cleaned member: %+v", m)
+	}
+}
+
+func TestWorkspaceConfigCleaningRemotePathsAndDuplicateIDs(t *testing.T) {
+	got := CleanWorkspaceConfigs([]WorkspaceConfig{
+		{ID: "ws-1", Name: " A ", Color: " blue ", Members: []WorkspaceMemberConfig{
+			{HostID: "ssh-1", Path: "/srv//a/../b"},
+			{HostID: "ssh-1", Path: "/srv/b"},
+			{HostID: "ssh-1", Path: "/srv/A"},
+			{HostID: "ssh-win", Path: "c:/work//x/../y"},
+			{HostID: "ssh-win", Path: `C:\work\y`},
+		}},
+		{ID: "ws-1", Name: "Duplicate ID"},
+		{ID: "ws-2", Name: "B"},
+	})
+	if len(got) != 2 {
+		t.Fatalf("expected 2 workspaces (duplicate ID dropped), got %+v", got)
+	}
+	if got[0].Name != "A" || got[0].Color != "blue" || got[1].Name != "B" {
+		t.Fatalf("unexpected workspace headers: %+v", got)
+	}
+	if len(got[0].Members) != 3 {
+		t.Fatalf("expected 3 cleaned/deduped members, got %+v", got[0].Members)
+	}
+	if got[0].Members[0].Path != "/srv/b" {
+		t.Fatalf("remote posix path not cleaned: %+v", got[0].Members[0])
+	}
+	if got[0].Members[1].Path != "/srv/A" {
+		t.Fatalf("remote posix case must be preserved: %+v", got[0].Members[1])
+	}
+	if got[0].Members[2].Path != `C:\work\y` {
+		t.Fatalf("remote windows path not normalized: %+v", got[0].Members[2])
+	}
+}
+
 func TestLoadMergesDefaultIgnoreNames(t *testing.T) {
 	xdg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdg)
@@ -581,5 +654,56 @@ func TestSearchIndexModeDefaultAndRoundTrip(t *testing.T) {
 	}
 	if loaded.SearchIndexMode != SearchIndexOff {
 		t.Fatalf("loaded SearchIndexMode = %q, want %q", loaded.SearchIndexMode, SearchIndexOff)
+	}
+}
+
+func TestTransferHardeningConfigDefaultsAndPersistence(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TransferBandwidthLimitKBps != 0 || cfg.TransferVerifyChecksum {
+		t.Fatalf("expected transfer hardening defaults off/unlimited, got kbps=%d verify=%v", cfg.TransferBandwidthLimitKBps, cfg.TransferVerifyChecksum)
+	}
+	if cfg.TransferBandwidthLimitBytesPerSec() != 0 {
+		t.Fatalf("expected 0 bytes/sec default, got %d", cfg.TransferBandwidthLimitBytesPerSec())
+	}
+
+	cfg.TransferBandwidthLimitKBps = 512
+	cfg.TransferVerifyChecksum = true
+	if err := Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.TransferBandwidthLimitKBps != 512 || !loaded.TransferVerifyChecksum {
+		t.Fatalf("transfer settings did not persist: kbps=%d verify=%v", loaded.TransferBandwidthLimitKBps, loaded.TransferVerifyChecksum)
+	}
+	if got := loaded.TransferBandwidthLimitBytesPerSec(); got != 512*1024 {
+		t.Fatalf("TransferBandwidthLimitBytesPerSec() = %d, want %d", got, 512*1024)
+	}
+
+	// Negative legacy/corrupt values normalize to unlimited.
+	dir := ConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("transfer_bandwidth_limit_kbps = -5\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	normalized, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normalized.TransferBandwidthLimitKBps != 0 {
+		t.Fatalf("negative bandwidth should normalize to 0, got %d", normalized.TransferBandwidthLimitKBps)
+	}
+	if got := NormalizeTransferBandwidthLimitKBps(-1); got != 0 {
+		t.Fatalf("NormalizeTransferBandwidthLimitKBps(-1) = %d, want 0", got)
 	}
 }

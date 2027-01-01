@@ -7,8 +7,10 @@ trap 'rm -rf "$TMP"' EXIT
 
 REPO="$TMP/repo"
 BIN="$TMP/bin"
-mkdir -p "$REPO/packaging/macos/zh-Hans.lproj" "$BIN"
-cp "$ROOT/packaging/macos/build-app.sh" "$ROOT/packaging/macos/hdiutil.sh" "$REPO/packaging/macos/"
+mkdir -p "$REPO/packaging/macos/zh-Hans.lproj" "$REPO/packaging/macos/fskit" "$BIN"
+cp "$ROOT/packaging/go-build-flags.env" "$REPO/packaging/"
+cp "$ROOT/packaging/macos/build-app.sh" "$ROOT/packaging/macos/build-fskit.sh" "$ROOT/packaging/macos/hdiutil.sh" "$REPO/packaging/macos/"
+cp "$ROOT/packaging/macos/fskit/"* "$REPO/packaging/macos/fskit/"
 cp "$ROOT/packaging/macos/Info.plist.tmpl" "$REPO/packaging/macos/"
 cp "$ROOT/packaging/macos/com.11ucas.sonar.daemon.plist" "$REPO/packaging/macos/"
 cp "$ROOT/packaging/macos/zh-Hans.lproj/InfoPlist.strings" "$REPO/packaging/macos/zh-Hans.lproj/"
@@ -45,6 +47,11 @@ STUB
 cat > "$BIN/security" <<'STUB'
 #!/usr/bin/env bash
 exit 0
+STUB
+
+cat > "$BIN/xcrun" <<'STUB'
+#!/usr/bin/env bash
+exit 1
 STUB
 
 cat > "$BIN/xattr" <<'STUB'
@@ -92,7 +99,7 @@ fi
 exit 0
 STUB
 
-chmod +x "$BIN/uname" "$BIN/go" "$BIN/security" "$BIN/xattr" "$BIN/codesign" "$BIN/ditto" "$BIN/hdiutil"
+chmod +x "$BIN/uname" "$BIN/go" "$BIN/security" "$BIN/xcrun" "$BIN/xattr" "$BIN/codesign" "$BIN/ditto" "$BIN/hdiutil"
 
 export PATH="$BIN:$PATH"
 export PACKAGE_CALLS="$TMP/package-calls.log"

@@ -147,17 +147,16 @@ func TestPreviewFABUsesNativeGlassLogic(t *testing.T) {
 	}
 	imgTab := &PreviewTab{
 		Plan: preview.Plan{
-			Kind:     preview.KindWebView,
-			PluginID: "sonar.media",
-			Entry:    provider.Entry{Path: "/tmp/photo.png", Name: "photo.png"},
+			Kind:  preview.KindNativeImage,
+			Entry: provider.Entry{Path: "/tmp/photo.png", Name: "photo.png"},
 		},
 	}
 	if !app.previewFABUsesNativeGlass(imgTab) {
-		t.Fatal("headless media image preview without live WebView should use real refracting glass FAB")
+		t.Fatal("native image preview should use real refracting glass FAB")
 	}
 	app.testPreviewWebView = &mygo.WebView{}
-	if app.previewFABUsesNativeGlass(imgTab) {
-		t.Fatal("live WebView media image preview should use translucent WebView FAB surface")
+	if !app.previewFABUsesNativeGlass(imgTab) {
+		t.Fatal("native image preview has no WebView so it keeps the real refracting glass FAB")
 	}
 	inspectorTab := &PreviewTab{
 		ShowInspector: true,
