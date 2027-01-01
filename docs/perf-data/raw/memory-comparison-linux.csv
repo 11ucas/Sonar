@@ -1,0 +1,9 @@
+platform,metric,unit,commit_before,value_before,commit_after,value_after,delta,pct_change,aggregation,samples,source
+linux-arm64,binary_size,bytes,383395de,48627975,8b03acd6,48693511,65536,+0.13%,single_build,1,PR #622
+linux-arm64,cold_start_first_frame,ms,383395de,132,8b03acd6,129,-3,-2.27%,median,3,PR #622
+linux-arm64,idle_memory_5s,MiB_RSS,383395de,236.48,8b03acd6,239.51,3.03,+1.28%,median,3,PR #622
+linux-arm64,open_100k_memory_plus_1s,MiB_RSS,383395de,354.46,8b03acd6,298.79,-55.67,-15.71%,median,3,PR #622
+linux-arm64,open_100k_memory_plus_5s,MiB_RSS,383395de,451.64,8b03acd6,348.52,-103.12,-22.83%,median,3,PR #622
+linux-arm64,open_100k_first_frame,ms,383395de,143,8b03acd6,141,-2,-1.40%,median,3,PR #622
+linux-arm64,open_100k_load_duration,ms,383395de,272.4,8b03acd6,256.8,-15.6,-5.73%,median,3,PR #622
+linux-arm64,open_100k_net_memory_plus_1s,MiB_RSS,383395de,117.98,8b03acd6,59.28,-58.70,-49.75%,derived_from_medians,3,PR #622
