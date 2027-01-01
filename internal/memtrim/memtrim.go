@@ -1,10 +1,12 @@
 package memtrim
 
 import (
+	"fmt"
+	"log"
 	"math"
 	"os"
-	"runtime"
 	"runtime/debug"
+	"runtime/metrics"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,232 +14,464 @@ import (
 )
 
 const (
-	// DefaultGCPercent is the default GC target percentage applied to the
-	// desktop process when GOGC is not set. A lower value than Go's default
-	// 100 keeps the heap closer to live data, reducing peak and idle RSS.
-	DefaultGCPercent = 75
-
-	// MinPeakBytes is the heap peak required before a trim is considered.
-	MinPeakBytes uint64 = 32 << 20
-
-	// TrimRatio is the fraction of the tracked heap peak below which the heap
-	// must fall before idle pages are returned to the OS.
-	TrimRatio = 0.70
-
-	// PeakResetRatio is multiplied by the current heap after a trim to seed the
-	// new peak baseline, preventing repeated trims while the heap is stable.
-	PeakResetRatio = 1.1
-
-	// MinTrimInterval rate-limits how often debug.FreeOSMemory may run.
-	MinTrimInterval = 5 * time.Second
-
-	// DefaultInterval is the background sampling interval.
-	DefaultInterval = time.Second
+	EnvEnabled                  = "SONAR_MEMTRIM"
+	EnvIdleDelay                = "SONAR_MEMTRIM_IDLE_DELAY"
+	EnvMinInterval              = "SONAR_MEMTRIM_MIN_INTERVAL"
+	EnvPollInterval             = "SONAR_MEMTRIM_POLL_INTERVAL"
+	EnvMinEntries               = "SONAR_MEMTRIM_MIN_ENTRIES"
+	EnvMinHeapMiB               = "SONAR_MEMTRIM_MIN_HEAP_MIB"
+	EnvIdleAllocKBPerSec        = "SONAR_MEMTRIM_IDLE_ALLOC_KB_PER_SEC"
+	DefaultIdleDelay            = 2 * time.Second
+	DefaultMinInterval          = 60 * time.Second
+	DefaultPollInterval         = 2 * time.Second
+	DefaultMinEntries           = 20_000
+	DefaultMinHeapBytes         = 64 << 20
+	DefaultIdleAllocBytesPerSec = 1 << 20
 )
 
-// Snapshot captures the heap measurements used to decide whether to trim.
-type Snapshot struct {
-	HeapAlloc uint64
-	HeapInuse uint64
-	HeapSys   uint64
-	At        time.Time
+// Config controls the background heap trimmer. Defaults are deliberately
+// conservative: only large directory loads arm a trim, and FreeOSMemory is
+// rate-limited so normal browsing never pays repeated GC pauses.
+type Config struct {
+	Enabled              bool
+	IdleDelay            time.Duration
+	MinInterval          time.Duration
+	PollInterval         time.Duration
+	MinEntries           int
+	MinHeapBytes         uint64
+	IdleAllocBytesPerSec uint64
 }
 
-// State tracks the running heap peak and the last trim time.
-type State struct {
-	Peak     uint64
-	LastTrim time.Time
-}
-
-// ConfigureGC applies GC tuning for the desktop process when the user has not
-// explicitly configured GOGC or a Sonar override. Invalid override values are
-// ignored.
-func ConfigureGC() {
-	gogc, gogcSet := os.LookupEnv("GOGC")
-	if percent, ok := gcPercent(gogc, gogcSet, os.Getenv("SONAR_GC_PERCENT")); ok {
-		debug.SetGCPercent(percent)
-	}
-	if limit, ok := parseMemoryLimitBytes(os.Getenv("SONAR_MEMORY_LIMIT_MB")); ok {
-		debug.SetMemoryLimit(limit)
-	}
-}
-
-// gcPercent resolves the GC percent to apply. It returns ok=false when GOGC is
-// already set and therefore takes precedence.
-func gcPercent(gogcValue string, gogcSet bool, override string) (int, bool) {
-	if gogcSet {
-		return 0, false
-	}
-	if percent, ok := parseGCPercent(override); ok {
-		return percent, true
-	}
-	return DefaultGCPercent, true
-}
-
-func parseGCPercent(value string) (int, bool) {
-	raw := strings.TrimSpace(value)
-	if raw == "" {
-		return 0, false
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n <= 0 || n > 10000 {
-		return 0, false
-	}
-	return n, true
-}
-
-func parseMemoryLimitBytes(value string) (int64, bool) {
-	raw := strings.TrimSpace(value)
-	if raw == "" {
-		return 0, false
-	}
-	mb, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || mb <= 0 {
-		return 0, false
-	}
-	if mb > math.MaxInt64/(1<<20) {
-		return 0, false
-	}
-	return mb << 20, true
-}
-
-// shouldTrim updates state with the latest snapshot and reports whether the
-// heap has fallen far enough from its peak to justify returning idle pages.
-// On a positive decision it records the trim time and resets the peak baseline
-// to 1.1x the current heap.
-func shouldTrim(snapshot Snapshot, state *State) bool {
-	peak := state.Peak
-	if snapshot.HeapAlloc > peak {
-		peak = snapshot.HeapAlloc
-	}
-	ready := peak >= MinPeakBytes &&
-		float64(snapshot.HeapAlloc) <= float64(peak)*TrimRatio &&
-		(state.LastTrim.IsZero() || snapshot.At.Sub(state.LastTrim) >= MinTrimInterval)
-	if ready {
-		state.LastTrim = snapshot.At
-		state.Peak = uint64(float64(snapshot.HeapAlloc) * PeakResetRatio)
-		return true
-	}
-	state.Peak = peak
-	return false
-}
-
-// Trimmer samples the Go heap periodically and asks the runtime to return idle
-// pages after a large load subsides.
-type Trimmer struct {
-	interval time.Duration
-	state    State
-
-	mu    sync.Mutex
-	read  func() Snapshot
-	free  func()
-	now   func() time.Time
-	stop  chan struct{}
-	done  chan struct{}
-	start bool
-}
-
-// NewTrimmer returns a trimmer configured with production defaults. Call Start
-// to begin background sampling.
-func NewTrimmer() *Trimmer {
-	return &Trimmer{
-		interval: DefaultInterval,
-		read:     readHeapSnapshot,
-		free:     debug.FreeOSMemory,
-		now:      time.Now,
+// DefaultConfig returns the production-safe memtrim settings.
+func DefaultConfig() Config {
+	return Config{
+		Enabled:              true,
+		IdleDelay:            DefaultIdleDelay,
+		MinInterval:          DefaultMinInterval,
+		PollInterval:         DefaultPollInterval,
+		MinEntries:           DefaultMinEntries,
+		MinHeapBytes:         DefaultMinHeapBytes,
+		IdleAllocBytesPerSec: DefaultIdleAllocBytesPerSec,
 	}
 }
 
-// Start creates and starts a default trimmer. The returned trimmer can be
-// stopped with Stop.
-func Start() *Trimmer {
-	t := NewTrimmer()
-	t.Start()
-	return t
+// ConfigFromEnv parses the SONAR_MEMTRIM* environment overrides.
+func ConfigFromEnv() Config {
+	cfg, warnings := parseConfig(os.LookupEnv)
+	for _, warning := range warnings {
+		log.Printf("memtrim: %s", warning)
+	}
+	return cfg
 }
 
-// Start launches the background sampling goroutine. It is a no-op if already
-// started or stopped.
-func (t *Trimmer) Start() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.start || t.stop != nil {
+// ParseConfig resolves memtrim settings from a lookup function.
+func ParseConfig(lookup func(string) (string, bool)) Config {
+	cfg, _ := parseConfig(lookup)
+	return cfg
+}
+
+func parseConfig(lookup func(string) (string, bool)) (Config, []string) {
+	cfg := DefaultConfig()
+	var warnings []string
+
+	if raw, ok := envValue(lookup, EnvEnabled); ok {
+		if enabled, valid := parseBool(raw); valid {
+			cfg.Enabled = enabled
+		} else {
+			warnings = append(warnings, fmt.Sprintf("ignoring invalid %s=%q", EnvEnabled, raw))
+		}
+	}
+	if raw, ok := envValue(lookup, EnvIdleDelay); ok {
+		if delay, err := time.ParseDuration(raw); err == nil && delay >= 0 {
+			cfg.IdleDelay = delay
+		} else {
+			warnings = append(warnings, fmt.Sprintf("ignoring invalid %s=%q", EnvIdleDelay, raw))
+		}
+	}
+	if raw, ok := envValue(lookup, EnvMinInterval); ok {
+		if interval, err := time.ParseDuration(raw); err == nil && interval >= 0 {
+			cfg.MinInterval = interval
+		} else {
+			warnings = append(warnings, fmt.Sprintf("ignoring invalid %s=%q", EnvMinInterval, raw))
+		}
+	}
+	if raw, ok := envValue(lookup, EnvPollInterval); ok {
+		if interval, err := time.ParseDuration(raw); err == nil && interval > 0 {
+			cfg.PollInterval = interval
+		} else {
+			warnings = append(warnings, fmt.Sprintf("ignoring invalid %s=%q", EnvPollInterval, raw))
+		}
+	}
+	if raw, ok := envValue(lookup, EnvMinEntries); ok {
+		if entries, err := strconv.Atoi(raw); err == nil && entries > 0 {
+			cfg.MinEntries = entries
+		} else {
+			warnings = append(warnings, fmt.Sprintf("ignoring invalid %s=%q", EnvMinEntries, raw))
+		}
+	}
+	if raw, ok := envValue(lookup, EnvMinHeapMiB); ok {
+		mib, err := strconv.ParseFloat(raw, 64)
+		bytes := mib * float64(1<<20)
+		if err == nil && bytes > 0 && bytes < float64(math.MaxUint64) {
+			cfg.MinHeapBytes = uint64(bytes)
+		} else {
+			warnings = append(warnings, fmt.Sprintf("ignoring invalid %s=%q", EnvMinHeapMiB, raw))
+		}
+	}
+	if raw, ok := envValue(lookup, EnvIdleAllocKBPerSec); ok {
+		kb, err := strconv.ParseFloat(raw, 64)
+		bytes := kb * 1024
+		if err == nil && bytes > 0 && bytes < float64(math.MaxUint64) {
+			cfg.IdleAllocBytesPerSec = uint64(bytes)
+		} else {
+			warnings = append(warnings, fmt.Sprintf("ignoring invalid %s=%q", EnvIdleAllocKBPerSec, raw))
+		}
+	}
+
+	return cfg.normalized(), warnings
+}
+
+func (c Config) normalized() Config {
+	def := DefaultConfig()
+	if c.IdleDelay < 0 {
+		c.IdleDelay = def.IdleDelay
+	}
+	if c.MinInterval < 0 {
+		c.MinInterval = def.MinInterval
+	}
+	if c.PollInterval <= 0 {
+		c.PollInterval = def.PollInterval
+	}
+	if c.MinEntries <= 0 {
+		c.MinEntries = def.MinEntries
+	}
+	if c.MinHeapBytes == 0 {
+		c.MinHeapBytes = def.MinHeapBytes
+	}
+	if c.IdleAllocBytesPerSec == 0 {
+		c.IdleAllocBytesPerSec = def.IdleAllocBytesPerSec
+	}
+	return c
+}
+
+func envValue(lookup func(string) (string, bool), key string) (string, bool) {
+	if lookup == nil {
+		return "", false
+	}
+	raw, ok := lookup(key)
+	if !ok {
+		return "", false
+	}
+	raw = strings.TrimSpace(raw)
+	return raw, raw != ""
+}
+
+func parseBool(raw string) (bool, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "on", "yes":
+		return true, true
+	case "0", "false", "off", "no":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+// HeapSample is the subset of runtime heap metrics used by the trimmer.
+type HeapSample struct {
+	Live       uint64
+	Held       uint64
+	Released   uint64
+	AllocBytes uint64
+}
+
+func (s HeapSample) normalized() HeapSample {
+	if s.Held < s.Live {
+		s.Held = s.Live
+	}
+	return s
+}
+
+type heapSampler struct {
+	samples []metrics.Sample
+}
+
+func newHeapSampler() *heapSampler {
+	samples := []metrics.Sample{
+		{Name: "/memory/classes/heap/objects:bytes"},
+		{Name: "/memory/classes/heap/unused:bytes"},
+		{Name: "/memory/classes/heap/free:bytes"},
+		{Name: "/memory/classes/heap/released:bytes"},
+		{Name: "/gc/heap/allocs:bytes"},
+	}
+	return &heapSampler{samples: samples}
+}
+
+func (s *heapSampler) Read() HeapSample {
+	if s == nil {
+		return HeapSample{}
+	}
+	metrics.Read(s.samples)
+	live := metricUint64(s.samples[0].Value)
+	unused := metricUint64(s.samples[1].Value)
+	free := metricUint64(s.samples[2].Value)
+	released := metricUint64(s.samples[3].Value)
+	allocBytes := metricUint64(s.samples[4].Value)
+	return HeapSample{
+		Live:       live,
+		Held:       addUint64Checked(live, unused, free),
+		Released:   released,
+		AllocBytes: allocBytes,
+	}
+}
+
+func metricUint64(value metrics.Value) uint64 {
+	if value.Kind() != metrics.KindUint64 {
+		return 0
+	}
+	return value.Uint64()
+}
+
+func addUint64Checked(values ...uint64) uint64 {
+	var total uint64
+	for _, value := range values {
+		if value > math.MaxUint64-total {
+			return math.MaxUint64
+		}
+		total += value
+	}
+	return total
+}
+
+// Stats exposes a snapshot for tests and diagnostics.
+type Stats struct {
+	Enabled   bool
+	Pending   bool
+	Trimming  bool
+	TrimCount uint64
+	PeakLive  uint64
+	PeakHeld  uint64
+	AllocRate float64
+	LastTrim  time.Time
+}
+
+// Controller observes heap high-water marks and asynchronously returns idle
+// pages after large directory loads.
+type Controller struct {
+	cfg      Config
+	now      func() time.Time
+	sampleFn func() HeapSample
+	trimFn   func()
+
+	mu             sync.Mutex
+	started        bool
+	closed         bool
+	pending        bool
+	trimming       bool
+	lastLoad       time.Time
+	lastTrim       time.Time
+	lastSampleTime time.Time
+	lastAllocBytes uint64
+	allocRate      float64
+	peakLive       uint64
+	peakHeld       uint64
+	trimCount      uint64
+
+	wakeCh chan struct{}
+	stopCh chan struct{}
+	doneCh chan struct{}
+}
+
+// NewController creates a disabled-or-enabled controller using runtime metrics
+// and debug.FreeOSMemory.
+func NewController(cfg Config) *Controller {
+	sampler := newHeapSampler()
+	return newController(cfg, time.Now, sampler.Read, debug.FreeOSMemory)
+}
+
+func newController(cfg Config, now func() time.Time, sampleFn func() HeapSample, trimFn func()) *Controller {
+	if now == nil {
+		now = time.Now
+	}
+	if sampleFn == nil {
+		sampler := newHeapSampler()
+		sampleFn = sampler.Read
+	}
+	if trimFn == nil {
+		trimFn = debug.FreeOSMemory
+	}
+	return &Controller{
+		cfg:      cfg.normalized(),
+		now:      now,
+		sampleFn: sampleFn,
+		trimFn:   trimFn,
+		wakeCh:   make(chan struct{}, 1),
+		stopCh:   make(chan struct{}),
+		doneCh:   make(chan struct{}),
+	}
+}
+
+// Start begins low-frequency heap observation in the background.
+func (c *Controller) Start() {
+	if c == nil || !c.cfg.Enabled {
 		return
 	}
-	if t.interval <= 0 {
-		t.interval = DefaultInterval
-	}
-	if t.read == nil {
-		t.read = readHeapSnapshot
-	}
-	if t.free == nil {
-		t.free = debug.FreeOSMemory
-	}
-	if t.now == nil {
-		t.now = time.Now
-	}
-	t.stop = make(chan struct{})
-	t.done = make(chan struct{})
-	t.start = true
-	stop := t.stop
-	done := t.done
-	interval := t.interval
-	go t.loop(interval, stop, done)
-}
-
-// Stop halts the background goroutine and waits for it to exit. Calling Stop
-// more than once, or before Start, is safe.
-func (t *Trimmer) Stop() {
-	t.mu.Lock()
-	if !t.start {
-		t.mu.Unlock()
+	c.mu.Lock()
+	if c.started || c.closed {
+		c.mu.Unlock()
 		return
 	}
-	stop := t.stop
-	done := t.done
-	t.start = false
-	t.stop = nil
-	t.done = nil
-	t.mu.Unlock()
-	close(stop)
-	<-done
+	c.started = true
+	c.mu.Unlock()
+	go c.loop()
 }
 
-func (t *Trimmer) loop(interval time.Duration, stop <-chan struct{}, done chan<- struct{}) {
-	defer close(done)
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
+// Close stops background observation and waits for the worker to exit.
+func (c *Controller) Close() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	c.closed = true
+	started := c.started
+	c.mu.Unlock()
+	close(c.stopCh)
+	if started {
+		<-c.doneCh
+	}
+}
+
+// NotifyLargeDirectory arms the idle trim window after a large directory load.
+// It never blocks the caller and coalesces bursts into one pending trim.
+func (c *Controller) NotifyLargeDirectory(entries int) {
+	if c == nil || !c.cfg.Enabled || entries < c.cfg.MinEntries {
+		return
+	}
+	if c.notifyAt(c.now(), entries) {
 		select {
-		case <-stop:
-			return
-		case <-ticker.C:
-			t.sample()
+		case c.wakeCh <- struct{}{}:
+		default:
 		}
 	}
 }
 
-func (t *Trimmer) sample() {
-	snapshot := t.read()
-	if snapshot.At.IsZero() {
-		snapshot.At = t.now()
+func (c *Controller) notifyAt(now time.Time, entries int) bool {
+	if c == nil || !c.cfg.Enabled || entries < c.cfg.MinEntries {
+		return false
 	}
-	t.mu.Lock()
-	trim := shouldTrim(snapshot, &t.state)
-	free := t.free
-	t.mu.Unlock()
-	if trim && free != nil {
-		free()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return false
+	}
+	c.pending = true
+	c.lastLoad = now
+	return true
+}
+
+// Stats returns a consistent snapshot of controller state.
+func (c *Controller) Stats() Stats {
+	if c == nil {
+		return Stats{}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return Stats{
+		Enabled:   c.cfg.Enabled,
+		Pending:   c.pending,
+		Trimming:  c.trimming,
+		TrimCount: c.trimCount,
+		PeakLive:  c.peakLive,
+		PeakHeld:  c.peakHeld,
+		AllocRate: c.allocRate,
+		LastTrim:  c.lastTrim,
 	}
 }
 
-func readHeapSnapshot() Snapshot {
-	var ms runtime.MemStats
-	runtime.ReadMemStats(&ms)
-	return Snapshot{
-		HeapAlloc: ms.HeapAlloc,
-		HeapInuse: ms.HeapInuse,
-		HeapSys:   ms.HeapSys,
-		At:        time.Now(),
+func (c *Controller) loop() {
+	defer close(c.doneCh)
+	ticker := time.NewTicker(c.cfg.PollInterval)
+	defer ticker.Stop()
+
+	c.check()
+	for {
+		select {
+		case <-c.stopCh:
+			return
+		case <-c.wakeCh:
+			c.check()
+		case <-ticker.C:
+			c.check()
+		}
 	}
+}
+
+func (c *Controller) check() {
+	now := c.now()
+	c.observeAt(now, c.sampleFn())
+	c.maybeTrimAt(now)
+}
+
+func (c *Controller) observeAt(now time.Time, sample HeapSample) {
+	sample = sample.normalized()
+	c.mu.Lock()
+	if !c.lastSampleTime.IsZero() && now.After(c.lastSampleTime) {
+		var allocated uint64
+		if sample.AllocBytes >= c.lastAllocBytes {
+			allocated = sample.AllocBytes - c.lastAllocBytes
+		}
+		c.allocRate = float64(allocated) / now.Sub(c.lastSampleTime).Seconds()
+	}
+	c.lastSampleTime = now
+	c.lastAllocBytes = sample.AllocBytes
+	if sample.Live > c.peakLive {
+		c.peakLive = sample.Live
+	}
+	if sample.Held > c.peakHeld {
+		c.peakHeld = sample.Held
+	}
+	c.mu.Unlock()
+}
+
+func (c *Controller) maybeTrimAt(now time.Time) bool {
+	c.mu.Lock()
+	if c.closed || !c.cfg.Enabled || !c.pending || c.trimming {
+		c.mu.Unlock()
+		return false
+	}
+	if now.Sub(c.lastLoad) < c.cfg.IdleDelay {
+		c.mu.Unlock()
+		return false
+	}
+	if !c.lastTrim.IsZero() && now.Sub(c.lastTrim) < c.cfg.MinInterval {
+		c.mu.Unlock()
+		return false
+	}
+	if c.peakHeld < c.cfg.MinHeapBytes {
+		c.mu.Unlock()
+		return false
+	}
+	if c.allocRate > float64(c.cfg.IdleAllocBytesPerSec) {
+		c.mu.Unlock()
+		return false
+	}
+
+	c.pending = false
+	c.trimming = true
+	c.lastTrim = now
+	c.trimCount++
+	c.mu.Unlock()
+
+	c.trimFn()
+
+	c.mu.Lock()
+	c.trimming = false
+	c.peakLive = 0
+	c.peakHeld = 0
+	c.mu.Unlock()
+	return true
 }

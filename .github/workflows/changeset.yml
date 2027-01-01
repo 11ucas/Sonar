@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          filter: blob:none
 
       - name: Test changeset tooling
         run: ./packaging/changesets_test.sh
@@ -27,9 +28,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ vars.RELEASE_BASE || 'main' }}
         run: |
-          base_ref="${BASE_REF}"
+          set -euo pipefail
           branch="${{ github.ref_name }}"
-          git fetch origin "$base_ref"
+          if [[ "${BASE_REF}" != "main" ]]; then
+            git fetch origin main "${BASE_REF}"
+          else
+            git fetch origin main
+          fi
+          base_ref="$(./packaging/resolve-base-ref.sh --configured "${BASE_REF}" --head HEAD)"
           ./packaging/changesets.sh check \
             --base "origin/${base_ref}" \
             --head HEAD \

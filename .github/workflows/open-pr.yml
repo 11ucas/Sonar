@@ -22,15 +22,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          filter: blob:none
 
       - name: Check branch and changeset
+        id: check
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ vars.RELEASE_BASE || 'main' }}
         run: |
-          git fetch origin "${BASE_REF}"
+          set -euo pipefail
+          if [[ "${BASE_REF}" != "main" ]]; then
+            git fetch origin main "${BASE_REF}"
+          else
+            git fetch origin main
+          fi
+          base_ref="$(./packaging/resolve-base-ref.sh --configured "${BASE_REF}" --head HEAD)"
+          echo "base_ref=${base_ref}" >> "$GITHUB_OUTPUT"
           ./packaging/changesets.sh check \
-            --base "origin/${BASE_REF}" \
+            --base "origin/${base_ref}" \
             --head HEAD \
             --branch "${{ github.ref_name }}" \
             --repo "${{ github.repository }}" \
@@ -39,7 +48,7 @@ jobs:
       - name: Open pull request
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE_REF: ${{ vars.RELEASE_BASE || 'main' }}
+          BASE_REF: ${{ steps.check.outputs.base_ref }}
         run: |
           set -euo pipefail
           branch="${{ github.ref_name }}"

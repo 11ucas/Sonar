@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/11ucas/sonar/internal/favorites"
 	"github.com/11ucas/sonar/internal/provider"
@@ -646,6 +648,9 @@ func (a *App) sortEntries(out []provider.Entry, sortField SortField, sortDesc bo
 	if n <= 1 {
 		return
 	}
+	if sortField == SortName && !sortDesc && a.entriesSortedDefaultName(out) {
+		return
+	}
 	idx := make([]int, n)
 	for i := range idx {
 		idx[i] = i
@@ -727,6 +732,60 @@ func (a *App) sortEntries(out []provider.Entry, sortField SortField, sortDesc bo
 		}
 		out[cur] = carry
 		idx[cur] = cur
+	}
+}
+
+// isDefaultNameSorted reports whether entries already satisfy the default
+// name-ascending order (directories first, then display and raw names).
+func (a *App) isDefaultNameSorted(entries []provider.Entry) bool {
+	return a.entriesSortedDefaultName(entries)
+}
+
+// compareLowerText compares x and y by their lowercased Unicode code points
+// without allocating for valid UTF-8. It matches strings.Compare(strings.ToLower(x), strings.ToLower(y)).
+func compareLowerText(x, y string) int {
+	for len(x) > 0 && len(y) > 0 {
+		bx, by := x[0], y[0]
+		if bx < utf8.RuneSelf && by < utf8.RuneSelf {
+			if 'A' <= bx && bx <= 'Z' {
+				bx += 'a' - 'A'
+			}
+			if 'A' <= by && by <= 'Z' {
+				by += 'a' - 'A'
+			}
+			if bx != by {
+				if bx < by {
+					return -1
+				}
+				return 1
+			}
+			x = x[1:]
+			y = y[1:]
+			continue
+		}
+		rx, sx := utf8.DecodeRuneInString(x)
+		ry, sy := utf8.DecodeRuneInString(y)
+		if (rx == utf8.RuneError && sx == 1) || (ry == utf8.RuneError && sy == 1) {
+			return strings.Compare(strings.ToLower(x), strings.ToLower(y))
+		}
+		rx = unicode.ToLower(rx)
+		ry = unicode.ToLower(ry)
+		if rx != ry {
+			if rx < ry {
+				return -1
+			}
+			return 1
+		}
+		x = x[sx:]
+		y = y[sy:]
+	}
+	switch {
+	case len(x) == 0 && len(y) == 0:
+		return 0
+	case len(x) == 0:
+		return -1
+	default:
+		return 1
 	}
 }
 
