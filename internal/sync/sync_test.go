@@ -291,6 +291,8 @@ func TestCreateValidationAndOverlap(t *testing.T) {
 	if _, err := m.CreateConfig(ctx, ConfigInput{SourcePath: t.TempDir(), TargetHostID: "t1", TargetPath: filepath.Join(tgtRoot, "missing")}); err == nil {
 		t.Fatal("missing target root must be rejected")
 	}
+	// Stop background runners before t.TempDir cleanup removes their source/target dirs.
+	t.Cleanup(func() { m.Close() })
 }
 
 func TestRealtimeSyncAdditiveRulesAndDrift(t *testing.T) {

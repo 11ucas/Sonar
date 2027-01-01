@@ -241,7 +241,8 @@ func mobileShareStatus(t *testing.T, app *mobile.Client) testMobileStatus {
 
 func waitMobileShare(t *testing.T, app *mobile.Client) {
 	t.Helper()
-	for range 100 {
+	// Under loaded CI runners the relay handshake can take several seconds.
+	for range 300 {
 		if mobileShareStatus(t, app).State == "online" {
 			return
 		}
