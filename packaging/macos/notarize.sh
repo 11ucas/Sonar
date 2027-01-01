@@ -38,16 +38,7 @@ if [[ -d "${TARGET}" && "${TARGET}" == *.app ]]; then
 fi
 
 RESULT_JSON="${TMP_DIR}/result.json"
-echo "==> Submitting ${TARGET} to Apple notary service (this can take a few minutes)"
-set +e
-xcrun notarytool submit "${SUBMIT_PATH}" \
-  --key "${SONAR_NOTARY_KEY_PATH}" \
-  --key-id "${SONAR_NOTARY_KEY_ID}" \
-  --issuer "${SONAR_NOTARY_ISSUER_ID}" \
-  --wait \
-  --output-format json > "${RESULT_JSON}"
-SUBMIT_EXIT=$?
-set -e
+SUBMIT_ERR="${TMP_DIR}/submit.err"
 
 json_field() {
   local file="$1" key="$2"
@@ -58,12 +49,78 @@ json_field() {
   fi
 }
 
-STATUS="$(json_field "${RESULT_JSON}" status 2>/dev/null || true)"
-SUBMISSION_ID="$(json_field "${RESULT_JSON}" id 2>/dev/null || true)"
-if [[ -s "${RESULT_JSON}" ]]; then
-  cat "${RESULT_JSON}"
-  echo
+notary_output_is_transient() {
+  local lower
+  lower="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  case "${lower}" in
+    *"timed out"*|*"timeout"*|*"nsurlerrordomain"*|*"connection reset"*|*"connection refused"*|*"could not connect"*|*"network"*|*"temporarily unavailable"*|*"service unavailable"*|*"internal server error"*|*"bad gateway"*|*"gateway timeout"*|*"http status 5"*|*" 500"*|*" 502"*|*" 503"*|*" 504"*|*"try again"*|*"broken pipe"*|*"eof"*|*"cloudkit"*|*"error 65"*|*"error -100"*)
+      return 0
+      ;;
+  esac
+  return 1
+}
+
+NOTARY_MAX_ATTEMPTS="${SONAR_NOTARY_MAX_ATTEMPTS:-4}"
+NOTARY_DELAY="${SONAR_NOTARY_RETRY_DELAY:-10}"
+if ! [[ "${NOTARY_MAX_ATTEMPTS}" =~ ^[0-9]+$ ]] || [[ "${NOTARY_MAX_ATTEMPTS}" -lt 1 ]]; then
+  NOTARY_MAX_ATTEMPTS=4
 fi
+if ! [[ "${NOTARY_DELAY}" =~ ^[0-9]+$ ]]; then
+  NOTARY_DELAY=10
+fi
+
+ATTEMPT=1
+SUBMIT_EXIT=0
+STATUS=""
+SUBMISSION_ID=""
+while true; do
+  : > "${RESULT_JSON}"
+  : > "${SUBMIT_ERR}"
+  echo "==> Submitting ${TARGET} to Apple notary service (attempt ${ATTEMPT}/${NOTARY_MAX_ATTEMPTS}; this can take a few minutes)"
+  set +e
+  xcrun notarytool submit "${SUBMIT_PATH}" \
+    --key "${SONAR_NOTARY_KEY_PATH}" \
+    --key-id "${SONAR_NOTARY_KEY_ID}" \
+    --issuer "${SONAR_NOTARY_ISSUER_ID}" \
+    --wait \
+    --output-format json > "${RESULT_JSON}" 2> "${SUBMIT_ERR}"
+  SUBMIT_EXIT=$?
+  set -e
+
+  STATUS="$(json_field "${RESULT_JSON}" status 2>/dev/null || true)"
+  SUBMISSION_ID="$(json_field "${RESULT_JSON}" id 2>/dev/null || true)"
+  if [[ -s "${RESULT_JSON}" ]]; then
+    cat "${RESULT_JSON}"
+    echo
+  fi
+  if [[ -s "${SUBMIT_ERR}" ]]; then
+    cat "${SUBMIT_ERR}" >&2
+  fi
+
+  if [[ ${SUBMIT_EXIT} -eq 0 && "${STATUS}" == "Accepted" ]]; then
+    break
+  fi
+
+  # Real notarization rejections must fail immediately without retrying.
+  if [[ "${STATUS}" == "Invalid" || "${STATUS}" == "Rejected" ]]; then
+    break
+  fi
+
+  COMBINED_OUT="$(cat "${RESULT_JSON}" "${SUBMIT_ERR}" 2>/dev/null || true)"
+  if [[ "${ATTEMPT}" -ge "${NOTARY_MAX_ATTEMPTS}" ]] || { [[ -n "${STATUS}" ]] && ! notary_output_is_transient "${COMBINED_OUT}"; } || { [[ -z "${STATUS}" && -n "${COMBINED_OUT}" ]] && ! notary_output_is_transient "${COMBINED_OUT}"; }; then
+    break
+  fi
+
+  echo "==> Transient Apple notary error on attempt ${ATTEMPT}/${NOTARY_MAX_ATTEMPTS}; retrying after ${NOTARY_DELAY}s..." >&2
+  if [[ "${NOTARY_DELAY}" -gt 0 ]]; then
+    sleep "${NOTARY_DELAY}"
+    NOTARY_DELAY=$((NOTARY_DELAY * 2))
+    if [[ "${NOTARY_DELAY}" -gt 60 ]]; then
+      NOTARY_DELAY=60
+    fi
+  fi
+  ATTEMPT=$((ATTEMPT + 1))
+done
 
 if [[ ${SUBMIT_EXIT} -ne 0 || "${STATUS}" != "Accepted" ]]; then
   echo "Error: notarization failed for ${TARGET} (status: ${STATUS:-unknown})" >&2
@@ -77,7 +134,41 @@ if [[ ${SUBMIT_EXIT} -ne 0 || "${STATUS}" != "Accepted" ]]; then
   exit 1
 fi
 
+STAPLER_MAX_ATTEMPTS="${SONAR_STAPLER_MAX_ATTEMPTS:-4}"
+STAPLER_DELAY="${SONAR_STAPLER_RETRY_DELAY:-5}"
+if ! [[ "${STAPLER_MAX_ATTEMPTS}" =~ ^[0-9]+$ ]] || [[ "${STAPLER_MAX_ATTEMPTS}" -lt 1 ]]; then
+  STAPLER_MAX_ATTEMPTS=4
+fi
+if ! [[ "${STAPLER_DELAY}" =~ ^[0-9]+$ ]]; then
+  STAPLER_DELAY=5
+fi
+
 echo "==> Stapling notarization ticket to ${TARGET}"
-xcrun stapler staple "${TARGET}"
+STAPLER_ATTEMPT=1
+while true; do
+  STAPLER_OUT=""
+  STAPLER_EXIT=0
+  set +e
+  STAPLER_OUT="$(xcrun stapler staple "${TARGET}" 2>&1)"
+  STAPLER_EXIT=$?
+  set -e
+  if [[ "${STAPLER_EXIT}" -eq 0 ]]; then
+    [[ -z "${STAPLER_OUT}" ]] || printf '%s\n' "${STAPLER_OUT}"
+    break
+  fi
+  if [[ "${STAPLER_ATTEMPT}" -ge "${STAPLER_MAX_ATTEMPTS}" ]] || ! notary_output_is_transient "${STAPLER_OUT}"; then
+    [[ -z "${STAPLER_OUT}" ]] || printf '%s\n' "${STAPLER_OUT}" >&2
+    exit "${STAPLER_EXIT}"
+  fi
+  printf '==> Transient stapler error (attempt %d/%d): %s\n' "${STAPLER_ATTEMPT}" "${STAPLER_MAX_ATTEMPTS}" "${STAPLER_OUT}" >&2
+  if [[ "${STAPLER_DELAY}" -gt 0 ]]; then
+    sleep "${STAPLER_DELAY}"
+    STAPLER_DELAY=$((STAPLER_DELAY * 2))
+    if [[ "${STAPLER_DELAY}" -gt 30 ]]; then
+      STAPLER_DELAY=30
+    fi
+  fi
+  STAPLER_ATTEMPT=$((STAPLER_ATTEMPT + 1))
+done
 xcrun stapler validate "${TARGET}"
 echo "==> Notarization and stapling succeeded for ${TARGET}"

@@ -81,6 +81,14 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -f "$ipa" ]] || { echo "missing ipa: $ipa" >&2; exit 1; }
 [[ -f "$p8" ]] || { echo "missing API key: $p8" >&2; exit 1; }
+if [[ -n "${ALTOOL_FAIL_COUNT_FILE:-}" && -f "${ALTOOL_FAIL_COUNT_FILE}" ]]; then
+  rem="$(cat "${ALTOOL_FAIL_COUNT_FILE}")"
+  if [[ "$rem" -gt 0 ]]; then
+    echo $((rem - 1)) > "${ALTOOL_FAIL_COUNT_FILE}"
+    echo "${ALTOOL_ERROR:-Error: HTTP 503 Service Unavailable}" >&2
+    exit 1
+  fi
+fi
 STUB
 chmod +x "$BIN/xcrun"
 
@@ -157,5 +165,23 @@ grep -q 'Invalid MARKETING_VERSION' "$OUTPUT" || fail "expected invalid version 
 if grep -q '^xcodebuild ' "$LOG"; then
   fail "invalid version should fail before xcodebuild"
 fi
+
+# Transient altool upload error retries and succeeds.
+echo 1 > "$TMP/altool-fail-count"
+run_package BUILD_NUMBER=43 SONAR_ALTOOL_RETRY_DELAY=0 SONAR_ALTOOL_MAX_ATTEMPTS=3 \
+  ALTOOL_FAIL_COUNT_FILE="$TMP/altool-fail-count" \
+  ALTOOL_ERROR="Error: Could not connect to App Store Connect (NSURLErrorDomain timed out)"
+[[ "$(grep -c '^xcrun altool ' "$LOG")" == "2" ]] || \
+  fail "expected transient altool error to retry once, got: $(grep -c '^xcrun altool ' "$LOG")"
+
+# Non-transient altool validation error fails immediately without retrying.
+echo 3 > "$TMP/altool-fail-count"
+if run_package BUILD_NUMBER=44 SONAR_ALTOOL_RETRY_DELAY=0 SONAR_ALTOOL_MAX_ATTEMPTS=3 \
+  ALTOOL_FAIL_COUNT_FILE="$TMP/altool-fail-count" \
+  ALTOOL_ERROR="ERROR ITMS-90189: Redundant Binary Upload. Invalid CFBundleVersion."; then
+  fail "non-transient altool error must fail"
+fi
+[[ "$(grep -c '^xcrun altool ' "$LOG")" == "1" ]] || \
+  fail "non-transient altool error must not retry, got: $(grep -c '^xcrun altool ' "$LOG")"
 
 echo "ios/package-ios_test.sh: all checks passed"

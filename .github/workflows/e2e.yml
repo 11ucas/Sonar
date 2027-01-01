@@ -8,6 +8,11 @@ on:
         required: false
         default: false
         type: boolean
+      macos_concurrency_group:
+        description: "Concurrency group shared by standalone macOS E2E jobs"
+        required: false
+        default: "e2e-macos-runner"
+        type: string
   workflow_dispatch:
 
 permissions:
@@ -36,6 +41,11 @@ jobs:
     if: ${{ !inputs.skip_macos }}
     runs-on: macos-latest
     timeout-minutes: 25
+    # Serialize standalone manual macOS E2E runs under a dedicated group so
+    # they do not stack on the macOS runner pool or evict release-macos-runner.
+    concurrency:
+      group: ${{ inputs.macos_concurrency_group != '' && inputs.macos_concurrency_group || 'e2e-macos-runner' }}
+      cancel-in-progress: false
     env:
       CGO_ENABLED: "0"
     steps:

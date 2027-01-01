@@ -4,14 +4,14 @@
 # stable Release (release-schedule.sh).
 
 # A transient failure is one where no real test/build/publish job failed: at
-# least one job was cancelled/abandoned/timed out (for example GitHub could not
-# acquire a hosted macOS runner within 15 minutes). Aggregate mirror jobs
+# least one job was cancelled/abandoned/timed out (or failed with 0 executed
+# steps due to hosted runner startup/acquisition failure). Aggregate mirror jobs
 # (pr-gate, notify-failure) only reflect upstream cancelled jobs, so ignore
 # them here.
 workflow_run_failure_is_transient() {
-  local run_id="$1" jobs name conclusion transient=0
-  jobs="$(gh run view "$run_id" --repo "$REPO" --json jobs --jq '.jobs[] | [.name, (.conclusion // "none")] | @tsv')" || return 1
-  while IFS=$'\t' read -r name conclusion; do
+  local run_id="$1" jobs name conclusion step_count transient=0
+  jobs="$(gh run view "$run_id" --repo "$REPO" --json jobs --jq '.jobs[] | [.name, (.conclusion // "none"), ((.steps // []) | length)] | @tsv')" || return 1
+  while IFS=$'\t' read -r name conclusion step_count; do
     [[ -n "$name" ]] || continue
     case "${name##* / }" in
       pr-gate|notify-failure) continue ;;
@@ -21,7 +21,11 @@ workflow_run_failure_is_transient() {
         transient=1
         ;;
       failure)
-        return 1
+        if [[ "${step_count:-}" == "0" ]]; then
+          transient=1
+        else
+          return 1
+        fi
         ;;
     esac
   done <<< "$jobs"

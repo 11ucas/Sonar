@@ -191,8 +191,11 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
 
   DMG_PATH="${ROOT_DIR}/dist/Sonar-${VERSION}-darwin-${ARCH}.dmg"
   rm -f "${DMG_PATH}"
-  hdiutil_retry create -volname "Sonar" -srcfolder "${DMG_STAGE}" -ov -format UDZO "${DMG_PATH}" >/dev/null
-  hdiutil_retry verify "${DMG_PATH}" >/dev/null
+  create_and_verify_dmg() {
+    hdiutil_retry create -volname "Sonar" -srcfolder "${DMG_STAGE}" -ov -format UDZO "${DMG_PATH}" >/dev/null
+    hdiutil_retry verify "${DMG_PATH}" >/dev/null
+  }
+  hdiutil_with_lock create_and_verify_dmg
   if [[ "${NOTARIZE}" == "1" ]]; then
     echo "==> Signing ${DMG_PATH} with ${SIGN_IDENTITY}"
     codesign "${DMG_SIGN_ARGS[@]}" "${DMG_PATH}"

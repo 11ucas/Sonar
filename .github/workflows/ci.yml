@@ -135,7 +135,9 @@ jobs:
           ./ios/package-ios_test.sh
           ./packaging/ios-run-tests_test.sh
           ./packaging/macos/hdiutil_test.sh
+          ./packaging/macos/notarize_test.sh
           ./packaging/macos/build-app_test.sh
+          ./packaging/macos/package-release_test.sh
           ./packaging/macos/run-e2e_test.sh
           ./packaging/alpha-index_test.sh
           ./packaging/alpha-site_test.sh
@@ -174,6 +176,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+
+      - name: Pre-boot iOS simulator in background
+        if: ${{ needs.changes.outputs.ios == 'true' }}
+        run: ./packaging/ios-run-tests.sh --preboot
 
       - name: Run full unit test suite (macOS)
         run: CGO_ENABLED=0 go test -v ./...

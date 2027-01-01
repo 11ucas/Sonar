@@ -182,4 +182,8 @@ unknown="$(areas_for "tooling/new-thing.bin" 2>/dev/null)"
 verdict="$(cd "$ROOT" && "$AREAS" --base HEAD --head HEAD 2>/dev/null | wc -l | tr -d ' ')"
 [[ "$verdict" == "8" ]] || fail "git mode should emit 8 verdicts, got ${verdict}"
 
+# CI-only release notification scripts must stay off the macOS/iOS runner pool.
+got="$(areas_for "packaging/release-gate-notify.sh" "packaging/release-gate-notify_test.sh")"
+[[ "$got" != *macos* && "$got" != *ios* ]] || fail "release-gate-notify scripts should stay CI-only (got '${got}')"
+
 echo "ok"
